@@ -1,5 +1,6 @@
 // Live world/frame services backed by translated boot state, native traffic workers and physics.
 #pragma once
+#include <functional>
 #include "tse/traffic_boot.h"
 #include "tse/world_frame.h"
 #include "tse/physics_runtime.h"
@@ -26,16 +27,24 @@ private:
     physics::NativePhysicsServices physics_;
 };
 
+// d8c8c0's guard reads cached SystemTime.LowPart at7ffe0014 and physical RDTSC.
+// Providers retain those actual clock domains and must outlive all guest jobs.
+struct PopulationProtectionClocks {
+    std::function<uint32_t()> systemTimeLow;
+    std::function<uint64_t()> timestampCounter;
+};
+
 // Construct before boot starts workers and retain through every frame/job. Caller supplies the actual
 // retained GTA TEB and timer, and joins guest workers before destruction. Update is gated by successful
 // boot::frameStack(), and reads the live skeleton; no captured state or pool initialization is provided.
 class BootWorldFrame {
 public:
-    BootWorldFrame(timer::TimerHost& timer,uint64_t teb);
+    BootWorldFrame(timer::TimerHost& timer,uint64_t teb,PopulationProtectionClocks clocks={});
     ~BootWorldFrame();
     void update(uint64_t skeleton,uint32_t mode=2);
 private:
     uint64_t teb_;
+    PopulationProtectionClocks protection_;
     BootTrafficServices traffic_;
     BootPopulationBindings jobs_;
     veh::BootVehicleBindings vehicles_;

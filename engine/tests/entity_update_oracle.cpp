@@ -21,6 +21,9 @@
 #include "tse/world_boot.h"
 #include "tse/ambient_audio.h"
 #include "gta_dump.h"
+#include "../src/boot/protection.h"
+#include "../../tests/boot/protection_clock.h"
+#include <memory>
 
 extern "C" {
 uint64_t entityNativeTarget=0,entityStackRsp=0,entityHostRsp=0;
@@ -3466,8 +3469,8 @@ int populationZoneBoundsOracle() {
         (unsigned long long)empty,(unsigned long long)aliases,(unsigned long long)negative,(unsigned long long)large,(unsigned long long)small,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
 }
 
-// Native5906b63 is the actual guard-selected controller; its guards remain a separate required dependency.
-int populationCyclePhaseOracle() {
+// Native5906b63 controller, optionally entered through originald8c8c0 with oracle-only hardware reads.
+int populationCyclePhaseOracle(bool guarded=false,size_t imageSize=0) {
     constexpr uint32_t roots[]={0x5906b63,0xd8c8d0};constexpr size_t lengths[]={25,588};
     std::array<std::vector<uint8_t>,2> original;
     for(unsigned i=0;i<2;++i) {original[i].resize(lengths[i]);std::memcpy(original[i].data(),(void*)G(roots[i]),lengths[i]);}
@@ -3517,11 +3520,39 @@ int populationCyclePhaseOracle() {
     } service;
     service.heap=&heap;cycleOracleServices=&service;
     struct Clock final:tse::timer::TimerHost {uint64_t counter() final {std::abort();}} clock;
-    tse::traffic::BootWorldFrame frame(clock,(uint64_t)gTeb);tse::traffic::TrafficServiceScope services(service);
+    unsigned actualTicks=0,actualShared=0,phaseCalls=0;
+    tse::traffic::PopulationProtectionClocks clocks;
+    if(guarded) {
+        clocks.timestampCounter=[&]{++actualTicks;return protection_test::stamp;};
+        clocks.systemTimeLow=[&]{++actualShared;return protection_test::low;};
+    }
+    tse::traffic::BootWorldFrame frame(clock,(uint64_t)gTeb,clocks);tse::traffic::TrafficServiceScope services(service);
+    std::unique_ptr<protection_test::ClockSignals> hardware;
+    std::vector<uint8_t> cold,beforeImage,expectedImage;
+    if(guarded) {
+        protection_test::nativeBase=base;hardware=std::make_unique<protection_test::ClockSignals>();
+        cold.resize(imageSize);beforeImage.resize(imageSize);expectedImage.resize(imageSize);
+        std::memcpy(cold.data(),(void*)base,imageSize);
+    }
+    tse::boot::ProtectionServices protection{clocks.systemTimeLow,clocks.timestampCounter,
+        [&](uint32_t target,tse::boot::CallbackRegisters& registers) {
+            if(target!=0x5906b63)std::abort();++phaseCalls;LiftCpu cpu;
+            std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,registers.gpr.data(),sizeof cpu.g);
+            tse::traffic::PopulationCyclePhase(cpu);
+            std::memcpy(registers.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(registers.gpr.data(),cpu.g,sizeof cpu.g);
+        }};
     std::mt19937_64 random(0x5906b63);auto fill=[&](auto& a) {static_assert(sizeof(a)%8==0);for(size_t i=0;i<sizeof(a);i+=8)wr<uint64_t>((uint64_t)&a+i,random());};
     uint64_t checks=0,bad=0,calls=0,initializations=0,resources=0,schedules=0,zones=0,switches=0,maxCalls=0;
-    constexpr uint32_t modes[]={0,1,2,4,8,16,0xffffffff,12};entityNativeTarget=G(0x5906b63);
-    for(unsigned trial=0;trial<50000;++trial) {
+    constexpr uint32_t modes[]={0,1,2,4,8,16,0xffffffff,12};entityNativeTarget=G(guarded?0xd8c8c0:0x5906b63);
+    uint64_t retained=0,ticks=0,shared=0;
+    const unsigned trials=guarded?256:50000;
+    for(unsigned trial=0;trial<trials;++trial) {
+        if(guarded) {
+            if(trial%4==0)std::memcpy((void*)base,cold.data(),imageSize);else ++retained;
+            protection_test::stamp=0x1800030000000000ull+trial*50000000ull;
+            protection_test::low=uint32_t(1735044880u+trial*160000u);
+            protection_test::nativeTicks=protection_test::nativeShared=0;
+        }
         fill(heap);fill(stack);fill(entityInputCpu);heap.effects={};service.trial=trial;service.events.clear();
         for(const auto& global:globals)for(unsigned i=0;i<global.size;i+=8)wr<uint64_t>(G(global.rva)+i,random());
         wr<uint8_t>(G(0x288ec2c),trial%4==0);
@@ -3536,41 +3567,70 @@ int populationCyclePhaseOracle() {
             }
         }
         wr<uint64_t>(G(0x29cafc0),(uint64_t)heap.headers[0].data());
-        entityInputCpu.g[1]=(entityInputCpu.g[1]&0xffffffff00000000ull)|modes[trial%std::size(modes)];entityInputCpu.g[4]=rsp;
+        entityInputCpu.g[1]=(entityInputCpu.g[1]&0xffffffff00000000ull)|(guarded?(trial&2?4:8):modes[trial%std::size(modes)]);entityInputCpu.g[4]=rsp;
         const auto beforeHeap=heap;const auto beforeStack=stack;const auto input=entityInputCpu;
         std::array<std::vector<uint8_t>,5> before,expected;
         for(unsigned i=0;i<5;++i) {before[i].resize(globals[i].size);std::memcpy(before[i].data(),(void*)G(globals[i].rva),globals[i].size);}
-        entityCpuInvoke();entityOutputCpu.g[4]-=8;
+        if(guarded)std::memcpy(beforeImage.data(),(void*)base,imageSize);
+        if(guarded)hardware->run([]{entityCpuInvoke();});else entityCpuInvoke();entityOutputCpu.g[4]-=8;
+        if(guarded)std::memcpy(expectedImage.data(),(void*)base,imageSize);
         const auto expectedCpu=entityOutputCpu;const auto expectedHeap=heap;const auto expectedStack=stack;const auto expectedEvents=service.events;
         for(unsigned i=0;i<5;++i) {expected[i].resize(globals[i].size);std::memcpy(expected[i].data(),(void*)G(globals[i].rva),globals[i].size);}
         calls+=expectedEvents.size();initializations+=heap.effects[0];resources+=heap.effects[3];schedules+=heap.effects[4];zones+=heap.effects[5];maxCalls=std::max(maxCalls,uint64_t(expectedEvents.size()));
         switches+=rd<uint64_t>(G(0x29cafc0))!=(uint64_t)heap.headers[0].data();
         heap=beforeHeap;stack=beforeStack;service.events.clear();
+        if(guarded)std::memcpy((void*)base,beforeImage.data(),imageSize);
+        actualTicks=actualShared=phaseCalls=0;
         for(unsigned i=0;i<5;++i)std::memcpy((void*)G(globals[i].rva),before[i].data(),globals[i].size);
         std::memcpy((void*)rsp,expectedStack.data()+stack.size()-0x108,8);auto cpu=input;
 #ifdef TSE_BOOT_WORLD_FRAME
         tse::boot::CallbackRegisters registers;std::memcpy(registers.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(registers.gpr.data(),cpu.g,sizeof cpu.g);
         tse::boot::runCallback(rsp,entityNativeTarget,registers);std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,registers.gpr.data(),sizeof cpu.g);
 #else
-        tse::traffic::PopulationCyclePhase(cpu);
+        if(guarded) {
+            tse::boot::CallbackRegisters registers;
+            std::memcpy(registers.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(registers.gpr.data(),cpu.g,sizeof cpu.g);
+            tse::boot::populationCycleEntry(registers,protection);
+            std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,registers.gpr.data(),sizeof cpu.g);
+        } else tse::traffic::PopulationCyclePhase(cpu);
 #endif
         const bool cpuSame=!std::memcmp(&cpu,&expectedCpu,sizeof cpu),heapSame=!std::memcmp(&heap,&expectedHeap,sizeof heap),stackSame=stack==expectedStack;
         bool globalsSame=true,eventsSame=service.events.size()==expectedEvents.size();
         for(unsigned i=0;i<5;++i)globalsSame&=!std::memcmp((void*)G(globals[i].rva),expected[i].data(),globals[i].size);
         for(unsigned i=0;i<service.events.size()&&i<expectedEvents.size();++i)eventsSame&=service.events[i].target==expectedEvents[i].target&&!std::memcmp(&service.events[i].cpu,&expectedEvents[i].cpu,sizeof cpu);
-        checks+=5;if((!cpuSame||!heapSame||!stackSame||!globalsSame||!eventsSame)&&bad++<8)std::printf("cycle phase%u CPU%d heap%d stack%d globals%d events%d\n",trial,cpuSame,heapSame,stackSame,globalsSame,eventsSame);
+        bool guardSame=true;
+        if(guarded) {
+            guardSame=!std::memcmp((void*)base,expectedImage.data(),imageSize)&&actualTicks==protection_test::nativeTicks&&actualShared==protection_test::nativeShared;
+#ifndef TSE_BOOT_WORLD_FRAME
+            guardSame&=phaseCalls==1;++checks;
+#endif
+            ticks+=actualTicks;shared+=actualShared;checks+=3;
+        }
+        checks+=5;if((!cpuSame||!heapSame||!stackSame||!globalsSame||!eventsSame||!guardSame)&&bad++<8) {
+            std::printf("cycle phase%u CPU%d heap%d stack%d globals%d events%d guard%d\n",trial,cpuSame,heapSame,stackSame,globalsSame,eventsSame,guardSame);
+            if(guarded) {
+                std::printf("clocks RDTSC%u/%u cached%u/%u phases%u\n",actualTicks,protection_test::nativeTicks,actualShared,protection_test::nativeShared,phaseCalls);
+                for(unsigned i=0;i<16;++i)if(cpu.g[i]!=expectedCpu.g[i])std::printf("gpr%u %llx/%llx\n",i,(unsigned long long)cpu.g[i],(unsigned long long)expectedCpu.g[i]);
+                for(size_t i=0;i<stack.size();++i)if(stack[i]!=expectedStack[i]){std::printf("stack%lld %02x/%02x\n",(long long)((uint64_t)stack.data()+i-rsp),stack[i],expectedStack[i]);break;}
+                for(size_t i=0;i<imageSize;++i)if(rd<uint8_t>(base+i)!=expectedImage[i]){std::printf("image%zx %02x/%02x\n",i,rd<uint8_t>(base+i),expectedImage[i]);break;}
+            }
+        }
     }
     cycleOracleServices=nullptr;cycleServiceTagAddress=originalTag;
     for(unsigned i=0;i<5;++i)std::memcpy((void*)G(globals[i].rva),saved[i].data(),globals[i].size);
     for(unsigned i=0;i<2;++i)if(std::memcmp(original[i].data(),(void*)G(roots[i]),lengths[i]))return 2;
     if(!initializations||!resources||!schedules||!zones||!switches)return 2;
-    std::printf("%spopulation cycle phase50000 cases/%llu flag initializations/%llu resources/%llu schedules/%llu zone tails/%llu live header switches/%llu controlled calls/%llu maximum calls/%llu wholeCPU-heap-stack-globals-order checks/%llu mismatches: %s\n",
+    if(guarded) {
+        if(!ticks||!shared||retained!=192)return 2;
+        std::printf("actual guard→controller256 cases/%llu retained/%llu RDTSC/%llu cachedtime/wholeimage exact\n",(unsigned long long)retained,(unsigned long long)ticks,(unsigned long long)shared);
+    }
+    std::printf("%spopulation cycle phase%u cases/%llu flag initializations/%llu resources/%llu schedules/%llu zone tails/%llu live header switches/%llu controlled calls/%llu maximum calls/%llu wholeCPU-heap-stack-globals-order checks/%llu mismatches: %s\n",
 #ifdef TSE_BOOT_WORLD_FRAME
         "actual boot continuation: ",
 #else
         "direct continuation: ",
 #endif
-        (unsigned long long)initializations,(unsigned long long)resources,(unsigned long long)schedules,(unsigned long long)zones,(unsigned long long)switches,(unsigned long long)calls,(unsigned long long)maxCalls,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
+        trials,(unsigned long long)initializations,(unsigned long long)resources,(unsigned long long)schedules,(unsigned long long)zones,(unsigned long long)switches,(unsigned long long)calls,(unsigned long long)maxCalls,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
 }
 
 // Existing bootd8b150 releases the twelve channels in each population-cycle record, using real18d0.
@@ -4225,6 +4285,7 @@ int main(int argc,char** argv) {
     const bool componentCreation=argc==3&&!std::strcmp(argv[2],"component-create");
     const bool scheduleFile=argc==3&&!std::strcmp(argv[2],"cycle-file");
     const bool cyclePhase=argc==3&&!std::strcmp(argv[2],"cycle-phase");
+    const bool cycleGuard=argc==3&&!std::strcmp(argv[2],"cycle-guard");
     const bool zoneBounds=argc==3&&!std::strcmp(argv[2],"zone-bounds");
     const bool zoneSchedule=argc==3&&!std::strcmp(argv[2],"cycle-zone");
     const bool zoneResource=argc==3&&!std::strcmp(argv[2],"cycle-zone-resource");
@@ -4236,7 +4297,7 @@ int main(int argc,char** argv) {
     const bool componentModelParent=argc==3&&!std::strcmp(argv[2],"component-model-parent");
     const bool vehicleAi=argc==3&&!std::strcmp(argv[2],"vehicle-ai");
     const bool proxies=argc==3&&!std::strcmp(argv[2],"proxies");
-    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!initialized&&!storage&&!storageHelpers&&!zoneArrays&&!enabled&&!component&&!handles&&!resourceLookup&&!nativeWriters&&!resourceParent&&!populationResource&&!populationModel&&!populationModels&&!populationState&&!populationResourceState&&!populationParser&&!populationResourceParser&&!populationContext&&!populationResourceContext&&!populationApplication&&!populationCache&&!populationResourceCache&&!populationReset&&!populationLifetime&&!populationResourceApplication&&!populationCacheHash&&!populationResourceHash&&!activeComponent&&!activeComponentParent&&!entityModel&&!componentModel&&!componentModelParent&&!componentCreation&&!cycleReset&&!cycleSchedule&&!zoneSchedule&&!zoneResource&&!scheduleFile&&!cyclePhase&&!zoneBounds&&!scheduleZoneBounds&&!scheduleZoneResourceBounds)return 2;
+    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!initialized&&!storage&&!storageHelpers&&!zoneArrays&&!enabled&&!component&&!handles&&!resourceLookup&&!nativeWriters&&!resourceParent&&!populationResource&&!populationModel&&!populationModels&&!populationState&&!populationResourceState&&!populationParser&&!populationResourceParser&&!populationContext&&!populationResourceContext&&!populationApplication&&!populationCache&&!populationResourceCache&&!populationReset&&!populationLifetime&&!populationResourceApplication&&!populationCacheHash&&!populationResourceHash&&!activeComponent&&!activeComponentParent&&!entityModel&&!componentModel&&!componentModelParent&&!componentCreation&&!cycleReset&&!cycleSchedule&&!zoneSchedule&&!zoneResource&&!scheduleFile&&!cyclePhase&&!cycleGuard&&!zoneBounds&&!scheduleZoneBounds&&!scheduleZoneResourceBounds)return 2;
     const auto image=[&] {if(scheduleFile||scheduleZoneBounds||scheduleZoneResourceBounds) {gd::load_images(argv[1]);return gd::g_exe;}return pe::map(argv[1]);}();base=image.base;
     if(registration)return registrationOracle();
     if(count)return populationCountOracle();
@@ -4267,7 +4328,7 @@ int main(int argc,char** argv) {
     if(entityModel)return worldEntityModelOracle();
     if(componentCreation)return worldComponentCreationOracle();
     if(cycleReset)return populationCycleResetOracle();
-    if(cyclePhase)return populationCyclePhaseOracle();
+    if(cyclePhase||cycleGuard)return populationCyclePhaseOracle(cycleGuard,image.size);
     if(zoneBounds)return populationZoneBoundsOracle();
     if(cycleSchedule)return populationScheduleOracle();
     if(scheduleFile)return populationScheduleOracle(false,false,true);

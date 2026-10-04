@@ -3410,3 +3410,5 @@ Linux/Windows+nativeportable/Settings4/4PASS48.27s; each100k roots/900k state+
 order0,2550aliases/18510notifications/33305deletes. Original parent+name setters
 intact; allocator/catalogue/free-slot/insertion services required. Typed resource/
 Scene/loader/components/Game Actor stillopen,noFeel. Evidence actor-create.
+
+2026-10-04 11:05 — world-population: actualfile→schedule→zone/resource→bounds1d5a38e9a Linux/Windows+72/72PASS48.79s;fournewmodes1000each/7000wholeCPU-state-order0,1000bounds/941changedgroups each. Originalnative rootsintact/old68inputs retained. Protectedstartup/actualplatformclock/data/heap/model providers+Gameworld remainrequired,noFeel. Logs population-composed-shared-*.

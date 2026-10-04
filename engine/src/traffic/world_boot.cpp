@@ -4,7 +4,9 @@
 #include "tse/native_teb.h"
 #include "tse/ped_runtime.h"
 #include <bit>
+#include <utility>
 #include "boot.h"
+#include "protection.h"
 #include "tse/physics_simulator.h"
 #include "tse/physics_bounds.h"
 #include "../core/lifted/runtime.h"
@@ -13,10 +15,10 @@ namespace tse::traffic {
 namespace {
 constexpr std::array<uint32_t,11> worldCallbacks{0xc4fde0,0xc50bf0,0xfed690,0xf03890,
     0xd6a9d0,0xf7a350,0xf03510,0xf03640,0xf4ff60,0xd8cc60,0xc7fa50};
-enum class RuntimeEntry { Worker, Euphoria, Ped, Entity, EntityClear, EntityRegister, PopulationCount, Slice, WorldEntity, VehicleAI, Bounds, Simulator, PopulationTuning, PopulationFlags, WorldInit, PopulationResource, PopulationModelFlags, PopulationParser, PopulationParserContext, PopulationModelResource, PopulationModelCache, PopulationResourceList, PopulationSchedule, PopulationCyclePhase, PopulationZoneBounds, WorldEntityHelper, WorldList, AmbientList, PoolSlot, FragmentEnabled };
+enum class RuntimeEntry { Worker, Euphoria, Ped, Entity, EntityClear, EntityRegister, PopulationCount, Slice, WorldEntity, VehicleAI, Bounds, Simulator, PopulationTuning, PopulationFlags, WorldInit, PopulationResource, PopulationModelFlags, PopulationParser, PopulationParserContext, PopulationModelResource, PopulationModelCache, PopulationResourceList, PopulationSchedule, PopulationCycleEntry, PopulationCyclePhase, PopulationZoneBounds, WorldEntityHelper, WorldList, AmbientList, PoolSlot, FragmentEnabled };
 struct RuntimeCallback { uint32_t rva; RuntimeEntry entry; };
 // Native worker/frame/entity vtable roots; their complete bodies stay in the domain libraries.
-constexpr std::array<RuntimeCallback,146> runtimeCallbacks{{
+constexpr std::array<RuntimeCallback,148> runtimeCallbacks{{
     {0x21b5660,RuntimeEntry::Worker},{0x21b8bd0,RuntimeEntry::Worker},{0x21b9770,RuntimeEntry::Worker},
     {0x2116e00,RuntimeEntry::Euphoria},{0x2116fd0,RuntimeEntry::Euphoria},
     {0x2112c50,RuntimeEntry::Euphoria},{0x2114060,RuntimeEntry::Euphoria},
@@ -35,6 +37,7 @@ constexpr std::array<RuntimeCallback,146> runtimeCallbacks{{
     {0xd8c030,RuntimeEntry::PopulationModelResource},{0xdadfa0,RuntimeEntry::PopulationResourceList},{0xdae240,RuntimeEntry::PopulationResourceList},{0xd8a890,RuntimeEntry::PopulationResourceList},
     {0xd902b0,RuntimeEntry::PopulationModelCache},
     {0xd90520,RuntimeEntry::PopulationSchedule},{0xd905e0,RuntimeEntry::PopulationSchedule},
+    {0xd8c8c0,RuntimeEntry::PopulationCycleEntry},
     {0x5906b63,RuntimeEntry::PopulationCyclePhase},
     {0xd90c50,RuntimeEntry::PopulationZoneBounds},
     {0xd8b2e0,RuntimeEntry::PopulationSchedule},{0xd8aaa0,RuntimeEntry::PopulationSchedule},{0xd8aea0,RuntimeEntry::PopulationSchedule},{0xd8bc30,RuntimeEntry::PopulationSchedule},{0xdad750,RuntimeEntry::PopulationSchedule},{0xdad890,RuntimeEntry::PopulationSchedule},{0xdadc20,RuntimeEntry::PopulationSchedule},
@@ -52,6 +55,7 @@ constexpr std::array<RuntimeCallback,146> runtimeCallbacks{{
     {0x975500,RuntimeEntry::WorldEntityHelper},
     {0x20e7a30,RuntimeEntry::WorldEntityHelper},
     {0xa84250,RuntimeEntry::WorldEntityHelper},{0xa9c120,RuntimeEntry::WorldEntityHelper},
+    {0xa87520,RuntimeEntry::WorldEntityHelper},
     {0xd8d160,RuntimeEntry::PopulationCount},{0xd8cd20,RuntimeEntry::PopulationTuning},
     {0x1332470,RuntimeEntry::PopulationFlags},
     {0x1e700f0,RuntimeEntry::PoolSlot},{0xff1b00,RuntimeEntry::FragmentEnabled},
@@ -96,8 +100,8 @@ uint64_t BootWorldServices::call(uint64_t rsp,uint64_t target,uint64_t a,uint64_
                                uint64_t c,uint64_t d,uint32_t x) {
     return physics_.call(rsp,target,a,b,c,d,{x,0,0});
 }
-BootWorldFrame::BootWorldFrame(timer::TimerHost& timer,uint64_t teb)
-    : teb_(teb),jobs_(traffic_),vehicles_(traffic_),remaining_(timer,teb),world_(remaining_) {
+BootWorldFrame::BootWorldFrame(timer::TimerHost& timer,uint64_t teb,PopulationProtectionClocks clocks)
+    : teb_(teb),protection_(std::move(clocks)),jobs_(traffic_),vehicles_(traffic_),remaining_(timer,teb),world_(remaining_) {
     // These native entries return void. Forward defined inputs/stack; no volatile output residue is defined.
     for(uint32_t rva:worldCallbacks) {
         const auto target=G(rva);
@@ -108,7 +112,7 @@ BootWorldFrame::BootWorldFrame(timer::TimerHost& timer,uint64_t teb)
     }
     for(const auto& callback:runtimeCallbacks) {
         const auto target=G(callback.rva);
-        boot::setExternalCallback(target,[target,entry=callback.entry,timerHost=&timer](boot::CallbackRegisters& registers) {
+        boot::setExternalCallback(target,[this,target,entry=callback.entry,timerHost=&timer](boot::CallbackRegisters& registers) {
             LiftCpu cpu;
             static_assert(sizeof cpu.x==sizeof registers.xmm && sizeof cpu.g==sizeof registers.gpr);
             std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);
@@ -130,6 +134,13 @@ BootWorldFrame::BootWorldFrame(timer::TimerHost& timer,uint64_t teb)
             case RuntimeEntry::PopulationModelResource: ApplyPopulationModelResource(cpu);break;
             case RuntimeEntry::PopulationModelCache: CachePopulationModelResource(cpu);break;
             case RuntimeEntry::PopulationSchedule: PopulationSchedule(cpu,target);break;
+            case RuntimeEntry::PopulationCycleEntry: {
+                boot::ProtectionServices provider{protection_.systemTimeLow,protection_.timestampCounter,
+                    [](uint32_t rva,boot::CallbackRegisters& state) {
+                        boot::runCallback(state.gpr[4],G(rva),state);
+                    }};
+                boot::populationCycleEntry(registers,provider);return;
+            }
             case RuntimeEntry::PopulationCyclePhase: PopulationCyclePhase(cpu);break;
             case RuntimeEntry::PopulationZoneBounds: PopulationZoneBounds(cpu);break;
             case RuntimeEntry::PopulationResourceList: PopulationResourceList(cpu,target);break;
