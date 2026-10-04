@@ -68,6 +68,10 @@ void WorldEntityHelper(LiftCpu& cpu,uint64_t target);
 // Existing traced791610 selector; actual encoded model/entity pools are caller-owned.
 void EntityRegionIndex(LiftCpu& cpu);
 
+// Existing c1ea30 virtual entity-component lookup/query, retaining native CALL/tail stack and outputs.
+// Live entity/component vtables are required; unrecorded null/type/creation paths stop explicitly.
+void WorldComponentQuery(LiftCpu& cpu);
+
 // Native9412e0 world-list object construction,940940 retained-node replacement and1597e0 manager
 // reset,93e670 reference-store construction and159880 retained storage allocation. Pool/coalescing/
 // allocation/list services and live storage are required.15a180 compacts64B storage,159a90

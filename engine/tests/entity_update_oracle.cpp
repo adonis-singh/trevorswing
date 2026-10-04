@@ -1673,6 +1673,64 @@ int worldPopulationEntryOracle() {
     return bad?1:0;
 }
 
+
+// Existing c1ea30 getter+query closure: actual type3/4 and read-only component tails, no leaf answers.
+int worldComponentOracle() {
+    constexpr uint32_t roots[]={0xc1ea30,0xc1ea70,0x53eef0,0x975500};
+    constexpr size_t lengths[]={52,58,5,176};
+    std::array<std::vector<uint8_t>,4> original;
+    for(unsigned i=0;i<4;++i) {original[i].resize(lengths[i]);std::memcpy(original[i].data(),(void*)G(roots[i]),lengths[i]);}
+    struct alignas(16) Heap {
+        std::array<uint8_t,0xc00> entity{};std::array<uint8_t,0x600> component{};
+        std::array<std::array<uint8_t,0xd0>,2> vtables{};
+    } heap;
+    alignas(16) std::array<uint8_t,4096> stack{};
+    const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x108);
+    struct Clock final:tse::timer::TimerHost {uint64_t counter() final {std::abort();}} clock;
+    tse::traffic::BootWorldFrame frame(clock,reinterpret_cast<uint64_t>(gTeb));
+    std::mt19937_64 random(0xc1ea30c1ea70ull);
+    auto fill=[&](auto& a) {static_assert(sizeof(a)%8==0);for(size_t i=0;i<sizeof(a);i+=8)wr<uint64_t>((uint64_t)&a+i,random());};
+    uint64_t checks=0,bad=0,absent=0;
+    entityNativeTarget=G(0xc1ea30);
+    for(unsigned trial=0;trial<100000;++trial) {
+        fill(heap);fill(stack);fill(entityInputCpu);
+        const auto entity=reinterpret_cast<uint64_t>(heap.entity.data());
+        const uint8_t type=trial&1?3:4;const bool query=trial&2;
+        const auto component=type==4?entity+0x880:reinterpret_cast<uint64_t>(heap.component.data());
+        const auto entityTable=reinterpret_cast<uint64_t>(heap.vtables[0].data());
+        const auto componentTable=reinterpret_cast<uint64_t>(heap.vtables[1].data());
+        wr<uint64_t>(entity,entityTable);wr<uint64_t>(entityTable+0xc8,G(0xc1ea70));wr<uint8_t>(entity+0x28,type);
+        wr<uint64_t>(entity+0x998,component);wr<uint64_t>(component,componentTable);
+        wr<uint64_t>(componentTable+0xc8,G(query?0x975500:0x53eef0));
+        const auto value=trial%7?random():0;wr<uint64_t>(component+0x38,value);absent+=!value;
+        entityInputCpu.g[1]=entity;entityInputCpu.g[2]=query?(random()&0xffffffffffffff00ull):random();entityInputCpu.g[4]=rsp;
+        const auto beforeHeap=heap;const auto beforeStack=stack;
+        entityCpuInvoke();entityOutputCpu.g[4]-=8;
+        const auto expectedCpu=entityOutputCpu;const auto expectedStack=stack;const auto expectedHeap=heap;
+        stack=beforeStack;heap=beforeHeap;
+        std::memcpy(reinterpret_cast<void*>(rsp),expectedStack.data()+stack.size()-0x108,8);
+        LiftCpu cpu=entityInputCpu;
+#ifdef TSE_BOOT_WORLD_FRAME
+        tse::boot::CallbackRegisters r;
+        std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
+        tse::boot::runCallback(rsp,entityNativeTarget,r);
+        std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);
+#else
+        tse::traffic::WorldComponentQuery(cpu);
+#endif
+        const bool cpuSame=!std::memcmp(&cpu,&expectedCpu,sizeof cpu),heapSame=!std::memcmp(&heap,&expectedHeap,sizeof heap),stackSame=stack==expectedStack;
+        checks+=3;if((!cpuSame||!heapSame||!stackSame)&&bad++<8)std::printf("world component query%u CPU%d heap%d stack%d\n",trial,cpuSame,heapSame,stackSame);
+    }
+    for(unsigned i=0;i<4;++i)if(std::memcmp(original[i].data(),(void*)G(roots[i]),lengths[i]))return 2;
+    std::printf("%sworld component100000 cases/50000 type3/50000 type4/50000 actual getter tails/50000 actual read-only query tails/%llu absent resources/%llu fullCPU+heap+stack checks/%llu mismatches: %s\n",
+#ifdef TSE_BOOT_WORLD_FRAME
+        "actual boot: ",
+#else
+        "direct export: ",
+#endif
+        (unsigned long long)absent,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
+}
+
 int worldCallbacksOracle() {
     constexpr uint32_t roots[]={0xc7f560,0xc7f580,0xc7f5a0,0xc7f780,0xc7f7a0,0xc7f940,0xc7f950,0xc7f6b0,0xc7f350,0xc7f5d0,0xc7f7e0,0xc7f370};
     constexpr unsigned sizes[]={0x20,0x20,0x30,0x20,0x40,0x10,0x10,0xd0,0x20,0xe0,0x160,0x1f0};
@@ -1887,9 +1945,10 @@ int main(int argc,char** argv) {
     const bool storage=argc==3&&!std::strcmp(argv[2],"storage");
     const bool storageHelpers=argc==3&&!std::strcmp(argv[2],"storage-helpers");
     const bool enabled=argc==3&&!std::strcmp(argv[2],"entry-enabled");
+    const bool component=argc==3&&!std::strcmp(argv[2],"component");
     const bool vehicleAi=argc==3&&!std::strcmp(argv[2],"vehicle-ai");
     const bool proxies=argc==3&&!std::strcmp(argv[2],"proxies");
-    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!initialized&&!storage&&!storageHelpers&&!enabled)return 2;
+    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!initialized&&!storage&&!storageHelpers&&!enabled&&!component)return 2;
     const auto image=pe::map(argv[1]);base=image.base;
     if(registration)return registrationOracle();
     if(count)return populationCountOracle();
@@ -1905,6 +1964,7 @@ int main(int argc,char** argv) {
     if(storage)return worldStorageOracle();
     if(storageHelpers)return worldStorageHelpersOracle();
     if(enabled)return worldPopulationEntryOracle();
+    if(component)return worldComponentOracle();
     entityNativeTarget=G(0xfed690);
     patch(G(0x241a7bc),(uint64_t)&entityNativeCall);patch(G(0xfed410),(uint64_t)&entityNativeCall);
     // Every table index has a distinct tagged target, so an incorrect popcount index cannot alias a match.

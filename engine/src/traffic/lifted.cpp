@@ -66,6 +66,8 @@ TrafficServiceScope::~TrafficServiceScope() {trafficServices.store(prior_,std::m
 
 void EntityRegionIndex(LiftCpu& cpu) {ff03890::f791610(cpu);}
 
+void WorldComponentQuery(LiftCpu& cpu) {ff03890::fc1ea30(cpu);}
+
 void PopulationJob(LiftCpu& cpu,uint64_t routine) {
     switch(liftCode(routine)) {
     case 0xf02a30: ff02a30::lift_f02a30(cpu); return;

@@ -1937,6 +1937,8 @@ No fullboot/liveworld/Feel. Evidence world-lifecycle-suite.log and docs/log/worl
 
 2026-10-04 04:14 world-population:3f6997855 Linux/Windows16/16PASS; actualstorage15a180/159a90/15d270 direct+boot each150k/600k wholeCPU-heap-stack-order0,28571 installedUCRT moves/11538 actualnestedinsertions/2621 allocationoverlaps. Requiredheap services remain. Parent93e670 actualstorage10b6e8eec Linux/Windows18/18PASS;each2k/12k0 with8000actualpoolpops/8000heapcalls/5,248,000records;two controlled storageanswers removedincomposedmode. Previous20k caller-boundary proof retained.11void+89CPU roots,canonical24 contactAPI ownerproof separate. Fullboot/worldcaller/handles/residency/Feel pending. Evidence world-{storage-helpers,reference-storage}-suite.log and docs/log/world-population.md.
 
+2026-10-04 04:26 world-population:cd31aa135 Linux/Windows8/8PASS; existingff1b00 FragmentChildEnabled query direct+boot each100k/300k wholeCPU-heap-stack0,6unrecordedstops retained;world90CPUroots. Actual9412 world ctor each2k/12k0/5.248Mrecords,boot15a7c0 reused. Completec4f210 mode1 shared37db1599a Linux/Windows8/8PASS;actual15registration→9412/93/storage→940listattach each2k/12k0/5.248Mrecords/12000heapcalls. No controlledconstructor/attach/storage/pool answers in composed mode;liveheapservices remainrequired. Fullboot/Gameworld/handles/residency/Feel pending. Evidence world-{construction,initialized}-suite.log and docs/log/world-population.md.
+
 
 
 
