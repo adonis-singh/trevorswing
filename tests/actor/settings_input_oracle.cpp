@@ -1477,7 +1477,8 @@ int main() {
         Write<uint32_t>(contextGlobals+0x1c,count);Write(contextGlobals+0x20,contextData.data()+100);
         if(!count)Write<void*>(contextGlobals+0x10,reinterpret_cast<void*>(1));
         if(c%53==0) { //Native entry address zero has its own fallback, before reading +f0.
-            Write<uint32_t>(contextGlobals+0x1c,1);contextIds[0]=contextThread;Write<void*>(contextGlobals+8,nullptr);
+            Write<uint32_t>(contextGlobals+0x1c,1);Write(contextGlobals+0x10,contextIds.data());
+            contextIds[0]=contextThread;Write<void*>(contextGlobals+8,nullptr);
         }
         const int32_t offset=c%3==0?-1:int32_t(c%16)*8;
         Write(contextType.data()+0x48,offset);
