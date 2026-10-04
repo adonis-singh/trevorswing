@@ -912,12 +912,13 @@ __attribute__((noinline)) void OriginalDecode(uint64_t entry) {
     asm volatile("xor %%esi,%%esi\n\tcall *%[entry]" : : [entry] "r"(entry)
         : "rax","rbx","rcx","rdx","rsi","rdi","r8","r9","r10","r11","memory","cc");
 }
-//322e066..322e0ea is a caller slice; align its native callsite, retain +70/+78 profile storage.
+//322e066..322e0ea is a caller slice: its call shadow overwrites [rsp], so enter/leave by JMP.
 __attribute__((noinline)) void OriginalEmbeddedBootstrap(uint64_t entry,const char* profile) {
     asm volatile("mov %%rdi,%%r12\n\tmov %%rsi,%%r14\n\tmov %%rsp,%%r13\n\t"
-        "and $-16,%%rsp\n\tsub $0x98,%%rsp\n\txor %%esi,%%esi\n\tcall *%%r12\n\tmov %%r13,%%rsp"
+        "and $-16,%%rsp\n\tsub $0x90,%%rsp\n\txor %%esi,%%esi\n\t"
+        "lea 1f(%%rip),%%r15\n\tjmp *%%r12\n\t1: mov %%r13,%%rsp"
         : "+D"(entry),"+S"(profile) :
-        : "rax","rbx","rcx","rdx","r8","r9","r10","r11","r12","r13","r14","memory","cc");
+        : "rax","rbx","rcx","rdx","r8","r9","r10","r11","r12","r13","r14","r15","memory","cc");
 }
 }
 
@@ -2917,7 +2918,9 @@ int main() {
     if(!bootstrapLowerBytes || !bootstrapModuleFailures || !bootstrapGates) {std::puts("FAIL bootstrap coverage");return 1;}
     //Restore the decoder's endpoint instruction; stop only after its actual30f7ef0 CALL.
     if(*exe.at(0x322e0d0)!=0xc3 || *exe.at(0x322e0ea)!=0x48) {std::puts("FAIL embedded caller endpoints");return 1;}
-    *exe.at(0x322e0d0)=0x41;*exe.at(0x322e0ea)=0xc3;
+    *exe.at(0x322e0d0)=0x41;
+    constexpr uint8_t embeddedReturn[]{0x41,0xff,0xe7};  //jmp r15; only the slice's return boundary
+    std::memcpy(exe.at(0x322e0ea),embeddedReturn,sizeof embeddedReturn);
     const char* installedProfile=reinterpret_cast<const char*>(exe.at(0x52f48e8));  //37329f LEA,not an inferred profile
     if(std::strcmp(installedProfile,"i30")) {std::puts("FAIL installed startup profile identity");return 1;}
     uint64_t embeddedBootstrapRoots=0,embeddedBootstrapBytes=0;
