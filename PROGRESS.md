@@ -2638,6 +2638,13 @@ Evidence settings-expressions;no Feel claim.
   motiontails+8834receivertails,originalbodies reused. Added875parentqueries
   allmissing;successfulparent queue/source coverage next,notclaimed. Actual
   source/registry/event and bootstate required;contact-response-motion-shared.
+- 2026-10-04 08:15 physics-runtime: positive parent motion+materiallimits shared
+  25ba90eb6 sixPASS303.24s,eachnativeportable1.34Mentries/36.72MwholeCPU-stack-
+  state-order0;217validIDs/658missing/178queue advances,actual60predicate
+  11690(8975yes/2715no),6c292(232yes/60no). Original bodies unpatched,
+  source/event/registry providers required. contact-response-limits-shared;
+  actual426 recordupdate parent next,no live/Feel promotion.
+
 
 
 - 2026-10-04 07:28 physics-runtime: canonical packed-key within182 shared

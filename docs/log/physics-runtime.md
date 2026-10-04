@@ -1580,3 +1580,36 @@ Each predicate's actual calls/positive/negative counts are printed, with
 positive invocation coverage mandatory. Together with the independent parent
 source table counts above, both syntax checks pass. Published numerical proof
 pending; no production bodies/API or world producer changes.
+
+
+### 2026-10-04 08:15 — positive parent motion and material-limit proof
+
+Published25ba90eb65dbb6824234db7a8bee5a101c75595d passes6/6 in303.24s.
+Each native/portable build matches1.34M entries/19,365,477 services/36.72M
+wholeCPU-stack-state-order comparisons. Parent835 retains1,718 actual182
+motion tails, now217 hits/658 missing and178 native queue advances.
+Canonical26-ins60 predicate runs11,690 times (8,975 positive/2,715 negative);
+6c runs292 times (232 positive/60 negative). Original bodies are unpatched
+at their parent stage. Direct-root motion branch counts remain1,472 queued/
+18,528 unchanged. Including actual parent calls, packed lookup16,484 with
+2,937 hits/13,547 missing; reference3,776/event4,886,actualCRT11,448.
+Positive parent source/queue evidence replaces the prior all-missing-only
+caller coverage; references/event/source factories still required providers.
+Evidence contact-response-limits-shared/{physics.log,build.json,expected.json}.
+No production body changes, full captured response replay or live/Feel claim.
+
+### 2026-10-04 08:15 — actual persistent record updater caller
+
+Original426-ins1dc33a0 and its full both-owner contract reread. The835
+ported oracle now reuses that canonical Slice body, and restores its untouched
+original entry only at the corresponding parent stage. Required material/
+virtual/resource services reuse the direct updater provider by exact return
+RVA range; nested canonical owner/child/class bodies remain unchanged.
+Actual owner body vtables/model metadata/controller records and retained
+material-property fields form legal inputs; no null-owner native guard or
+register patch. Deterministic model fixture setup is shared with the earlier
+direct oracle without changing its inputs or RNG order. Whole426 writes and
+parent follow-up state remain compared; mandatory actual-call and changed
+classification-flag counters reject an unexecuted body. Both syntax checks
+pass, published6-test check pending. Earlier packet fixtures continue their
+explicit required update provider; production/World/Game files unchanged.
