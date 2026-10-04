@@ -1298,11 +1298,14 @@ int worldStorageOracle() {
     entityLeafHeapNode=reinterpret_cast<uint64_t>(heap.node.data());
     entityLeafReturn=entityLeafHeapHeader;entityLeafTouch=reinterpret_cast<uint64_t>(heap.effect.data());
     const auto manager=reinterpret_cast<uint64_t>(heap.manager.data());entityLeafMerge=manager;
+    unsigned leafIndex=0;
     for(const auto tag:{0x15a180u,0x18b0u,0x18a0u,0x159a90u}) {
-        const auto at=G(tag);
+        // 18a0/18b0 are only16 bytes apart; put24-byte tagged stubs in the fixture page.
+        const auto at=G(0x3200200+32*leafIndex++),entry=G(tag);
         wr<uint16_t>(at,0x05c7);wr<int32_t>(at+2,int32_t(entityLeafTagAddress-(at+10)));
         wr<uint32_t>(at+6,tag);wr<uint16_t>(at+10,0x25ff);wr<uint32_t>(at+12,0);
         wr<uint64_t>(at+16,reinterpret_cast<uint64_t>(&entityNativeLeaf));
+        wr<uint8_t>(entry,0xe9);wr<int32_t>(entry+1,int32_t(at-(entry+5)));
     }
     struct Service final:tse::traffic::TrafficServices {
         std::vector<EntityLeafEvent> events;
