@@ -3550,3 +3550,9 @@ Actual64 wall/raw/mono brackets+64worker waits+1024physicalRDTSC/1670checks0,
 138UIcalls; cache changes only on explicit refresh. Oldguard1539 each+conversion
 1M0 unchanged. Runtime refresh scheduling/zone PEB/first input/window lifecycle
 and boot return stillrequired; no liveworld/Feel. protection-time-shared.log.
+2026-10-04 11:42 — lead: ActorAsset8a1045de1 Linux/Windows+2/2PASS1.88s;
+nativeportable each80k/880k state/order0+160k nativeDAT1queries+actual Peter/
+Miles8placements/64checks0. Initialfixture NULLrefs unload correctedviaactual
+constructor,productionunchanged. Threeinstalledreader regressionsPASS4fba.
+Actualcomponent/ref/heap providers+manager/loader/Game Actor remainrequired;
+no live/Feel. Evidence actor-assets/constructed;docs/log/lead.md.

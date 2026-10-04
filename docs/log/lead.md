@@ -2055,3 +2055,33 @@ reflection/component/loader/storage lifecycle remains required before Game
 Actor. Next port this actual placement/unload using canonical DAT1/name
 readers and required native component/ref services. No Feel promotion.
 Evidence actor-names/{headcheck,checks}.log; native sources actor-asset-*.asm.
+
+2026-10-04 11:42 — Actual Actor asset placement and retirement
+
+4fba07d89 ports full28a6e30/28a7080/28a7150 with canonical borrowed-name
+lifetime and DAT1 header search3099fa0. Both common-reader ownersanim-blend
+andengine-render ACK narrow assets.h/assets.cpp transfer; existing Has/Find
+now use one native sorted search, other readers untouched. Source161/52/19
+lines completely read; no loader/resource/component answer substituted.
+Required reflection component/asset-reference/compiled-release/allocation
+services preserve live pointer/count rereads and mutation order. Scene40 and
+modelpath38 point into the actual retained DAT1; version521beeb8 gate exact.
+
+Initial4fba shared native test crashed in ReleaseReference(0): retained fixture
+placed dirty, unconstructed record; allocation failure storesNULL80 while old
+positive88 survives. Corrected only fixture chain8a1045de1 to initialize using
+the real native/ported constructor before placement/unload, keeping all80k
+seeds and direct branches. Exact GDB/failed pin retained. Shared
+8a1045de157945aab949452abd62f82f5998a26b Linux/Windows+2/2PASS1.88s:each
+80k/880k whole record/DAT1/component/ref/service-order checks0;31647placed/
+8353rejected/13185allocations/37087refreleases/1504physics/20kretainedchains.
+Additional160k deep/duplicate/missing native header queries0;actual installed
+Peter+Miles ctor/place/unload8 placements/64 state/order checks0. External
+component/ref services remain controlled, not actual component factories.
+
+Three installed-reader regressions passed on4fba:msm2_assets_test,
+msm2_suits_test,suit_pose_test;fixture-only change does not repeat them.
+Native component29bf5a0/29bf720 and base asset storage2960ce0 fully located/read;
+actual metadata registry/providers/loader/pool/component startup remain required
+before Game Actor. Bitmap Init312b720 belongs anim owner; backing mandatory.
+No live/reference/Feel claim. actor-assets/{native-crash.log,constructed}.
