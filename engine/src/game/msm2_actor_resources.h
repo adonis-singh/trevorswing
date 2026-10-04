@@ -3,6 +3,7 @@
 #include <memory>
 #include <cstdint>
 
+namespace msm2::assets {class Archives;struct ArchiveLanguageState;}
 namespace tse {
 class Msm2SettingsHost;
 class Msm2ActorHeaps;
@@ -18,6 +19,11 @@ public:
     //295f800 creates a pending resource record. Placement/loading and Actor
     //activation remain separate native operations; this is not a ready Actor.
     void* create(uint64_t assetId,const char* description);
+    //2961000 performs native availability/priority/refcount and queue writes.
+    //The caller supplies its actual FileSystem/locale state; this queues a
+    //pending record and does not claim that data has been loaded or placed.
+    void* acquire(uint64_t assetId,const char* description,const msm2::assets::Archives&,
+                  const msm2::assets::ArchiveLanguageState&);
     void* record(uint64_t assetId);
     bool discard(uint64_t assetId);  //29619e0 then295fc40; actual retained record lifetime.
 private:

@@ -4,6 +4,7 @@
 #include "msm2_settings_host.h"
 #include "msm2_settings.h"
 #include "msm2/assets.h"
+#include "msm2/installed_image.h"
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -68,6 +69,54 @@ int main() {
             }
             //Exercise manager shutdown with one remaining owned pending record.
             Require(resources.create(msm2::assets::AssetId(names[0]),names[0])==first,"pending shutdown record");
+        }
+        {
+            //This startup stage retains the actual installed cold locale. A
+            //live locale producer supplies these references when it is bound;
+            //the resource owner itself supplies no chosen language.
+            auto installed=[&]<class T>(uint32_t rva) {
+                const auto bytes=settings.image().bytes(rva,sizeof(T));return Read<T>(bytes.data());
+            };
+            const int32_t primary=installed.operator()<int32_t>(0xa0160d8);
+            const int32_t secondary=installed.operator()<int32_t>(0xa0160d4);
+            const uint64_t localized=installed.operator()<uint64_t>(0xbd0ef80);
+            const uint32_t initialSequence=installed.operator()<uint32_t>(0xbaa0ed0);
+            const msm2::assets::ArchiveLanguageState languages{primary,secondary,localized};
+            tse::Msm2ActorResources resources(settings,heaps);
+            Require(resources.initialize(),"actual Acquire resource manager startup");
+            const auto* manager=static_cast<const uint8_t*>(resources.manager());
+            Require(resources.acquire(0,"invalid",archives,languages)==nullptr,"native Acquire zero AssetId rejection");
+            Require(Read<uint16_t>(manager+0xc0)==0,"zero ID did not enqueue a record");
+            uint32_t sequence=initialSequence;
+            for(const char* name:names) {
+                const uint64_t id=msm2::assets::AssetId(name);
+                const uint16_t before=Read<uint16_t>(manager+0xc0);
+                auto* record=static_cast<uint8_t*>(resources.acquire(id,name,archives,languages));
+                Require(record&&resources.record(id)==record,"Acquire returned actual UID-backed record");
+                Require(record[0]==2&&Read<uint32_t>(record+4)==1,"Acquire preserved native pending status and owner");
+                Require(Read<void*>(record+0x30)==nullptr,"Acquire did not fabricate placed data");
+                Require(std::strcmp(Read<const char*>(record+0x10),name)==0,"Acquire retained authored name");
+                Require(Read<uint16_t>(manager+0xc0)==uint16_t(before+1),"available BODY entered actual queue");
+                const uint16_t index=Read<uint16_t>(Read<const uint8_t*>(manager+0xb8)+uint32_t(before)*2);
+                Require(Read<const uint8_t*>(manager+0x40)+uint64_t(index)*0x90==record,"queue contains actual record index");
+                Require(Read<uint32_t>(Read<const uint8_t*>(manager+0x88)+uint32_t(index)*4)==++sequence,
+                        "Acquire retained native priority sequence");
+                Require(Read<void*>(Read<const uint8_t*>(manager+0xa0)+uint32_t(index)*8)==nullptr,
+                        "Acquire retains actual null consumer");
+                Require(resources.acquire(id,name,archives,languages)==record,"resident Acquire preserves identity");
+                Require(Read<uint32_t>(record+4)==2,"resident Acquire added actual reference");
+                Require(Read<uint16_t>(manager+0xc0)==uint16_t(before+1),"resident Acquire did not duplicate queue work");
+            }
+            for(const char* name:names)Require(resources.discard(msm2::assets::AssetId(name)),"queued pending discard");
+            Require(Read<uint16_t>(manager+0xc0)==0&&Read<int32_t>(manager+0x6c)==0,
+                    "actual cancellation removed pending queue and bitmap records");
+            //The original explicit '*' description path creates a pending
+            //record without a FileSystem call, preserving deferred loading.
+            const uint64_t id=msm2::assets::AssetId(names[0]);
+            auto* deferred=static_cast<uint8_t*>(resources.acquire(id,"*deferred",archives,languages));
+            Require(deferred&&deferred[0]==2,"authored deferred path is pending");
+            Require(Read<uint16_t>(manager+0xc0)==0,"deferred path did not enqueue loading");
+            Require(resources.discard(id),"deferred native teardown");
         }
         std::printf("actual Actor resource startup/create/discard/shutdown: %llu checks, 0 failures\n",
                     static_cast<unsigned long long>(checks));

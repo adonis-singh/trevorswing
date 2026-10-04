@@ -5,6 +5,7 @@
 #include "msm2_settings.h"
 #include "msm2_settings_host.h"
 #include "msm2/actor.h"
+#include "msm2/assets.h"
 #include "msm2/bitmap.h"
 #include "msm2/installed_image.h"
 #include <array>
@@ -82,6 +83,8 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
     const uint32_t* catalogueOffsets;
     const char* catalogueStrings;
     void* createdCallback;
+    void* acquireFilter;
+    uint32_t acquireSequence;
     msm2::settings::Heap smallAssets,largeAssets;
     uint64_t assetBegin,assetEnd;
     bool attempted=false,ready=false;
@@ -102,6 +105,8 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
          catalogueOffsets(Installed<const uint32_t*>(host.image(),0xbadd190)),
          catalogueStrings(Installed<const char*>(host.image(),0xbadd198)),
          createdCallback(Installed<void*>(host.image(),0xbaa0ed8)),
+         acquireFilter(Installed<void*>(host.image(),0xbaa0ec8)),
+         acquireSequence(Installed<uint32_t>(host.image(),0xbaa0ed0)),
          smallAssets(Installed<msm2::settings::Heap>(host.image(),0xbd519d0)),
          largeAssets(Installed<msm2::settings::Heap>(host.image(),0xbd51ec0)),
          assetBegin(Installed<uint64_t>(host.image(),0xbd52898)),
@@ -209,6 +214,37 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
     const char* ProfileName() override {return Profiles(host.image()).name;}
     const char* ProfilePurpose() override {return Profiles(host.image()).purpose;}
     void SetProfile(const char* name,const char* purpose) override {Profiles(host.image()).set(name,purpose);}
+    struct AcquireServices final : msm2::actor::AssetAcquireServices,msm2::assets::ArchiveLookupServices {
+        Impl& resources;
+        const msm2::assets::Archives& archives;
+        const msm2::assets::ArchiveLanguageState& languages;
+        AcquireServices(Impl& owner,const msm2::assets::Archives& files,const msm2::assets::ArchiveLanguageState& locale)
+            :resources(owner),archives(files),languages(locale) {}
+        [[noreturn]] void DivisionFault() override {resources.DivisionFault();}
+        bool Filter(void*,uint64_t) override {Required("live asset filter callback");}
+        void* Manager(uint8_t kind) override {
+            if(kind>=resources.registered.size())Required("valid registered parent resource class");
+            return resources.registered[kind];
+        }
+        void Activate(void* manager,void*,uint8_t) override {
+            //Actual Actor vf23(+b8)29616e0 is a complete RET0.
+            const auto* table=Read<const uint8_t*>(manager);
+            if(manager!=resources.owner.data() || Read<void*>(table+0xb8)!=
+               reinterpret_cast<void*>(resources.host.image().imageBase()+0x29616e0))
+                Required("actual Actor activation callback");
+        }
+        void* Create(void* manager,uint64_t id,const char* description,void* parent,void* origin,int32_t) override {
+            msm2::actor::AssetResult result;
+            msm2::actor::CreateAssetRecord(manager,result,id,description,parent,origin,resources.createdCallback,resources);
+            return Read<void*>(result.b);
+        }
+        bool CanLoad(uint64_t id,uint32_t flags) override {
+            return archives.CanLoad(id,std::bit_cast<int32_t>(flags),languages,*this);
+        }
+        void Missing(uint64_t,const char*,const char*) override {Required("actual missing-asset diagnostic307e3b0");}
+        void LoadFailure(void*,void*,uint32_t,uint32_t) override {Required("actual asset failure2960500 provider");}
+        void QueueLoad(void* manager,void* record) override {msm2::actor::QueueAssetRecord(manager,record,*this);}
+    };
 };
 Msm2ActorResources::Msm2ActorResources(Msm2SettingsHost& host,Msm2ActorHeaps& heaps)
     :impl_(std::make_unique<Impl>(host,heaps)) {}
@@ -235,6 +271,14 @@ void* Msm2ActorResources::create(uint64_t id,const char* description) {
     msm2::actor::AssetResult result;
     msm2::actor::CreateAssetRecord(manager(),result,id,description,nullptr,nullptr,impl_->createdCallback,*impl_);
     return Read<void*>(result.b);
+}
+void* Msm2ActorResources::acquire(uint64_t id,const char* description,const msm2::assets::Archives& archives,
+                                const msm2::assets::ArchiveLanguageState& languages) {
+    Impl::AcquireServices services(*impl_,archives,languages);
+    //Native2961000 reads the live parsed warning flag, not installed cold data.
+    msm2::actor::AssetAcquireState state{impl_->acquireFilter,impl_->acquireSequence,
+        impl_->host.settings().assetManager().b[0xc1431c1-0xc143090]};
+    return msm2::actor::AcquireAssetRecord(manager(),id,nullptr,description,nullptr,nullptr,0,state,services);
 }
 void* Msm2ActorResources::record(uint64_t id) {
     return msm2::actor::LookupAssetRecord(manager(),id,static_cast<msm2::actor::UidInsertServices&>(*impl_));
