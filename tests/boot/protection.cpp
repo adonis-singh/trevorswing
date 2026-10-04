@@ -2,53 +2,18 @@
 #include "protection.h"
 #include "../math/pe.h"
 #include "../math/site.h"
+#include "protection_clock.h"
 #include <array>
 #include <cstdio>
 #include <cstring>
 #include <random>
 #include <vector>
 #include <stdexcept>
-#include <signal.h>
-#include <sys/prctl.h>
-#include <ucontext.h>
-#include <unistd.h>
-
-namespace {
-uint64_t nativeBase,stamp;
-uint32_t low;
-unsigned nativeTicks,nativeShared;
-bool running;
-void hardwareRead(int,siginfo_t* info,void* context) {
-    auto& regs=static_cast<ucontext_t*>(context)->uc_mcontext.gregs;
-    const auto ip=uint64_t(regs[REG_RIP]);
-    if(running&&(ip==nativeBase+0x54fac||ip==nativeBase+0x54fae)&&
-       *reinterpret_cast<const uint16_t*>(ip)==0x310f) {
-        regs[REG_RAX]=uint32_t(stamp);regs[REG_RDX]=uint32_t(stamp>>32);regs[REG_RIP]+=2;
-        ++nativeTicks;return;
-    }
-    if(running&&ip==nativeBase+0x533d316&&uint64_t(info->si_addr)==0x7ffe0014&&
-       uint64_t(regs[REG_RAX])==0x7ffe0014&&*reinterpret_cast<const uint16_t*>(ip)==0x008b) {
-        regs[REG_RAX]=low;regs[REG_RIP]+=2;++nativeShared;return;
-    }
-    // No original guard/controller code is patched to choose a return target.
-    char message[160];const int count=std::snprintf(message,sizeof message,
-        "unexpected native protection fault ip%llx address%llx\n",
-        (unsigned long long)(ip-nativeBase),(unsigned long long)info->si_addr);
-    (void)write(STDERR_FILENO,message,size_t(count));_exit(3);
-}
-}
+using namespace protection_test;
 int main(int argc,char** argv)try {
     if(argc!=2)return 2;
     const auto image=pe::map(argv[1]);nativeBase=image.base;
-    // Hardware faults must not put a Linux signal frame into the guest stack.
-    alignas(16)std::array<uint8_t,65536> signalStorage{};
-    stack_t alternate{signalStorage.data(),0,signalStorage.size()},oldAlternate{};
-    if(sigaltstack(&alternate,&oldAlternate))throw std::runtime_error("native clock signal stack");
-    struct RestoreStack {stack_t prior;~RestoreStack(){sigaltstack(&prior,nullptr);}} restoreStack{oldAlternate};
-    struct sigaction action{},prior{};action.sa_sigaction=hardwareRead;
-    action.sa_flags=SA_SIGINFO|SA_NODEFER|SA_ONSTACK;sigemptyset(&action.sa_mask);
-    if(sigaction(SIGSEGV,&action,&prior))throw std::runtime_error("native clock fault provider");
-    struct RestoreSignal {struct sigaction prior;~RestoreSignal(){sigaction(SIGSEGV,&prior,nullptr);}} signal{prior};
+    ClockSignals signal;
     // Boundary is the actual guard-selected controller, before its first instruction.
     // The guard entry and every return rewrite/decode instruction remain unpatched.
     site::Patch finish(image.va(0x5906b63));
@@ -77,11 +42,8 @@ int main(int argc,char** argv)try {
         // Caller return and shadow area are preserved, even when RSP alignment changes.
         const auto initialStack=stack;
         std::memcpy(before.data(),reinterpret_cast<void*>(image.base),image.size);
-        nativeTicks=nativeShared=0;running=true;
-        if(prctl(PR_SET_TSC,PR_TSC_SIGSEGV))throw std::runtime_error("native RDTSC provider unavailable");
-        site::run(image.va(0xd8c8c0),input,expected);
-        if(prctl(PR_SET_TSC,PR_TSC_ENABLE))_exit(4);
-        running=false;
+        nativeTicks=nativeShared=0;
+        signal.run([&]{site::run(image.va(0xd8c8c0),input,expected);});
         const auto expectedStack=stack;
         std::memcpy(wanted.data(),reinterpret_cast<void*>(image.base),image.size);
         std::memcpy(reinterpret_cast<void*>(image.base),before.data(),image.size);stack=initialStack;
