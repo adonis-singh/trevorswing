@@ -54,8 +54,12 @@ extern "C" __attribute__((naked,noinline)) void runFurMap() {
         "pop %r15\n pop %r14\n pop %r13\n pop %r12\n pop %rbx\n pop %rbp\n ret\n");
 }
 namespace {
-struct Record {tse::Msm2FurGpu gpu;tse::Msm2FurState state{};uint32_t vertex=0,pixel=0;bool drawn=false;std::vector<uint32_t> order;};
+struct Record {alignas(16) std::array<uint32_t,8> prefix;tse::Msm2FurGpu gpu;tse::Msm2FurState state{};uint32_t vertex=0,pixel=0;bool drawn=false;std::vector<uint32_t> order;};
 std::vector<Record> records;
+std::array<uint32_t,8> prefixPrior;
+alignas(16) std::array<uint32_t,52> bindingExtra;
+std::vector<std::array<uint32_t,4>> bindingOrder;
+bool bindingActive=false;
 std::array<uint32_t,8> materialPrior;
 uint64_t context,device;
 bool aligned=false;
@@ -143,13 +147,39 @@ MSABI void texture(void*,uint32_t format,uint32_t a,uint32_t dimension,uint32_t 
     if(!created.empty()&&(format!=28||width!=8||height!=8||layers!=1||mips!=1))std::abort();
     created.push_back({width,height,layers,mips,format,{data,data+bytes}});
 }
-MSABI uint8_t alignment() {return aligned;}
+MSABI uint8_t alignment() {
+    if(bindingActive)bindingOrder.push_back({0,0,uint32_t(aligned),0});
+    return aligned;
+}
 MSABI void* uniform(void* owner,uint32_t bytes,uint32_t slot,uint32_t align,uint32_t flags) {
-    if(reinterpret_cast<uint64_t>(owner)!=device||bytes!=32||flags!=2)std::abort();
-    if(slot==4&&align==1) {records.emplace_back();return records.back().gpu.model.data();}
+    if(reinterpret_cast<uint64_t>(owner)!=device||flags!=2)std::abort();
+    if(bindingActive && (slot==1||slot==11) && align==(aligned?1u:17u)) {
+        bindingOrder.push_back({bytes,slot,align,flags});
+        if(slot==11&&bytes==192)return bindingExtra.data();
+        if(slot==1&&bytes==16) {records.emplace_back();records.back().prefix=prefixPrior;return records.back().prefix.data();}
+        std::abort();
+    }
+    if(bytes!=32||records.empty())std::abort();
+    if(slot==4&&align==1) {bindingActive=false;return records.back().gpu.model.data();}
     if(slot==2&&align==(aligned?1u:16u)) {records.back().gpu.material=materialPrior;return records.back().gpu.material.data();}
     std::abort();
 }
+struct PrefixServices final:tse::Msm2CasterServices {
+    alignas(16) std::array<uint32_t,8> prefix;
+    alignas(16) std::array<uint32_t,52> extra;
+    std::vector<std::array<uint32_t,4>> order;
+    void bindFx(std::span<uint8_t>,uint32_t)override {std::abort();}
+    bool aligned()override {order.push_back({0,0,uint32_t(::aligned),0});return ::aligned;}
+    std::span<uint8_t> uniform(uint32_t bytes,uint32_t slot,uint32_t flags,uint32_t stages)override {
+        order.push_back({bytes,slot,flags,stages});
+        if(slot==11&&bytes==192)return {reinterpret_cast<uint8_t*>(extra.data()),sizeof extra};
+        if(slot==1&&bytes==16)return {reinterpret_cast<uint8_t*>(prefix.data()),sizeof prefix};
+        std::abort();
+    }
+    void raster(uint32_t)override {std::abort();}
+    void cacheBlend(uint32_t)override {std::abort();}
+    void blend(uint32_t,const std::array<uint32_t,4>&,uint32_t)override {std::abort();}
+};
 MSABI uint64_t vertex(uint32_t id) {records.back().vertex=id;records.back().order.push_back(71);return 0x12340000ull+id;}
 MSABI uint64_t pixel(uint32_t id) {records.back().pixel=id;records.back().order.push_back(97);return 0x56780000ull+id;}
 MSABI void pipeline(void* owner,const void* data) {
@@ -171,7 +201,7 @@ template<class T>void put(void* p,size_t offset,T value) {std::memcpy(static_cas
 }
 int main() {
     const auto image=pe::map(std::string(std::getenv("HOME"))+"/Games/MSM2/Spider-Man2.exe");
-    for(uint32_t rva:{0x29f4a70u,0x2c654d0u,0x2cc5990u,0x2aea040u,0x2c65a60u,0x2c64680u,0x29785f0u})
+    for(uint32_t rva:{0x29f4a70u,0x2c654d0u,0x2cc5990u,0x2c65a60u,0x2c64680u,0x29785f0u})
         jump(image,rva,reinterpret_cast<void*>(&nothing));
     jump(image,0x2ccb440,reinterpret_cast<void*>(&alignment));
     jump(image,0x2cc0e60,reinterpret_cast<void*>(&uniform));
@@ -230,11 +260,14 @@ int main() {
     put(reinterpret_cast<void*>(image.va(0x9f167c0)),0,reinterpret_cast<uint64_t>(subset.data()));
     std::array<std::array<uint8_t,0x60>,4> textures{};
     std::array<uint8_t,0x80> entry{},material{},fur{};
+    std::array<uint8_t,0xb0> graph{};
+    put(material.data(),0x40,reinterpret_cast<uint64_t>(graph.data()));
     put(entry.data(),0x48,reinterpret_cast<uint64_t>(material.data()));put(entry.data(),0x78,reinterpret_cast<uint64_t>(fur.data()));
     for(size_t i=0;i<textures.size();++i)put(fur.data(),0x30+8*i,reinterpret_cast<uint64_t>(textures[i].data()));
     const uint64_t list[]{0,reinterpret_cast<uint64_t>(entry.data())};
     const auto run=reinterpret_cast<void(MSABI*)(const void*,int32_t)>(image.va(0x2b08850));
     std::mt19937 random(0x2b08850);size_t checks=0,differences=0,wind=0,preserved=0;
+    size_t prefixChecks=0,prefixDifferences=0,extraClears=0,sourceFlags=0;
     constexpr uint32_t special[]{0,0x80000000,1,0x80000001,0x007fffff,0x00800000,0x3f000000,0x3f800000,
         0xbf800000,0x7f800000,0xff800000,0x7fc00000,0x7fa12345,0xffa12345};
     records.reserve(1);
@@ -242,6 +275,13 @@ int main() {
         auto bits=[&] {return n<256?special[random()%std::size(special)]:uint32_t(random());};
         for(size_t offset=0;offset<0x2c;offset+=4)put(fur.data(),offset,bits());
         for(auto& word:materialPrior)word=random();
+        for(auto& word:prefixPrior)word=random();
+        for(auto& word:bindingExtra)word=random();
+        for(size_t offset=0;offset<16;offset+=4)put(entry.data(),offset,uint32_t(random()));
+        graph[0xa7]=uint8_t(n%8);
+        auto expectedEntry=entry;
+        PrefixServices prefix;prefix.prefix=prefixPrior;prefix.extra=bindingExtra;
+        const std::span<uint8_t> entries[]{expectedEntry};
         const uint32_t layersBits=n%3?std::bit_cast<uint32_t>(1.f+float(random()%128)/3.f):bits();
         const float layers=std::bit_cast<float>(layersBits),viewWind=std::bit_cast<float>(bits());
         const uint32_t length=bits();put(entry.data(),0x70,layersBits);put(entry.data(),0x74,length);
@@ -249,10 +289,19 @@ int main() {
         entry[0x37]=uint8_t(random());
         const bool forceDoubleSided=n&2;put(reinterpret_cast<void*>(image.va(0xc0b15fe)),0,uint8_t(forceDoubleSided));
         put(view.data(),0x1b94,viewWind);aligned=n&1;
+        // Whole original2aea040 now runs inside the batch. Its b1 uses the same
+        // checked entryMode0/flags17 operation as2ae7db0, before b4/b2 writes.
+        expectedEntry=entry;bindingOrder.clear();bindingActive=true;
         records.clear();run(list,1);
+        tse::msm2BindCasterEntries(entries,expectedEntry,graph[0xa7],17,prefix,0);
         if(records.size()!=1||!records.front().drawn)std::abort();
         tse::Msm2FurGpu expected;expected.material=materialPrior;tse::msm2FurGpu(expected,fur,layers,length,viewWind);
         const auto& actual=records.front();
+        for(size_t i=0;i<8;++i) {++prefixChecks;prefixDifferences+=actual.prefix[i]!=prefix.prefix[i];}
+        for(size_t i=0;i<bindingExtra.size();++i) {++prefixChecks;prefixDifferences+=bindingExtra[i]!=prefix.extra[i];}
+        ++prefixChecks;prefixDifferences+=std::memcmp(entry.data(),expectedEntry.data(),16)!=0;
+        ++prefixChecks;prefixDifferences+=bindingOrder!=prefix.order;
+        extraClears+=graph[0xa7]==2;sourceFlags+=graph[0xa7]==5;
         for(size_t i=0;i<8;++i) {
             checks+=2;differences+=actual.gpu.model[i]!=expected.model[i];differences+=actual.gpu.material[i]!=expected.material[i];
         }
@@ -281,6 +330,9 @@ int main() {
     stateDifferences+=stateGuards!=2;differences+=stateDifferences;
     std::printf("native fur fixed states:172 creations/200000 ordered draw states/%zu checks/%zu differences,guards%zu/2\n%s\n",
                 stateChecks,stateDifferences,stateGuards,stateDifferences?"FAIL":"PASS");
+    differences+=prefixDifferences;
+    std::printf("native fur b1 composition:200000 whole-batch calls/%zu storage/source/order checks/%zu differences,%zu extra clears,%zu source flags\n%s\n",
+                prefixChecks,prefixDifferences,extraClears,sourceFlags,prefixDifferences?"FAIL":"PASS");
     // Sources resolved by the original scene collector before 2b49710. No resource,
     // actor, camera, or render-settings lookup is replaced inside the numeric block.
     std::array<uint8_t,0x228> state{};
