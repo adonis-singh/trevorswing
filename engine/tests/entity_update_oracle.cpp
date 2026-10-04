@@ -3563,17 +3563,39 @@ int populationZonePhaseOracle(bool actualBounds=false) {
         freeCalls+=heap.effects[0];registrations+=heap.effects[2];grows+=heap.effects[3];boundsAppends+=heap.effects[4];calls+=service.events.size();maxCalls=std::max(maxCalls,uint64_t(service.events.size()));
         heap=beforeHeap;stack=beforeStack;service.events.clear();std::memcpy((void*)G(0x4353980),beforeGlobals.data(),beforeGlobals.size());
         std::memcpy((void*)(rsp+0x48),expectedStack.data()+stack.size()-0x150+0x48,8);auto cpu=input;
+        #ifdef TSE_BOOT_WORLD_FRAME
+        tse::boot::CallbackRegisters registers;
+        std::memcpy(registers.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(registers.gpr.data(),cpu.g,sizeof cpu.g);
+        tse::boot::runContinuation(G(0x1a6db12),registers);
+        std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,registers.gpr.data(),sizeof cpu.g);
+#else
         tse::traffic::PopulationZonePhase(cpu);
+#endif
         const bool cpuSame=!std::memcmp(&cpu,&expectedCpu,sizeof cpu),heapSame=!std::memcmp(&heap,&expectedHeap,sizeof heap),stackSame=stack==expectedStack;
         const bool globalsSame=!std::memcmp((void*)G(0x4353980),expectedGlobals.data(),expectedGlobals.size());
         bool eventsSame=service.events.size()==expectedEvents.size();
         for(unsigned i=0;i<service.events.size()&&i<expectedEvents.size();++i)eventsSame&=service.events[i].target==expectedEvents[i].target&&!std::memcmp(&service.events[i].cpu,&expectedEvents[i].cpu,sizeof cpu);
         checks+=5;if((!cpuSame||!heapSame||!stackSame||!globalsSame||!eventsSame)&&bad++<8)std::printf("zone phase%u CPU%d heap%d stack%d globals%d events%d\n",trial,cpuSame,heapSame,stackSame,globalsSame,eventsSame);
     }
+    #ifdef TSE_BOOT_WORLD_FRAME
+    for(unsigned invalid=0;invalid<3;++invalid) {
+        tse::boot::CallbackRegisters registers{};registers.gpr[4]=invalid==0?0:invalid==1?rsp+8:rsp;
+        const auto initial=registers;bool rejected=false;
+        try{tse::boot::runContinuation(G(invalid==2?0xd90a30:0x1a6db12),registers);}
+        catch(const std::invalid_argument&){rejected=true;}
+        ++checks;if(!rejected||std::memcmp(&initial,&registers,sizeof registers))return 2;
+    }
+#endif
     cycleOracleServices=nullptr;cycleServiceTagAddress=oldTag;std::memcpy((void*)G(0x4353980),savedGlobals.data(),savedGlobals.size());
     for(unsigned i=0;i<(actualBounds?3:2);++i)if(std::memcmp(original[i].data(),(void*)G(roots[i]),lengths[i]))return 2;
     if(!initializations||!groups||!freeCalls||!registrations||!grows||!boundsAppends||(actualBounds&&!changed))return 2;
-    std::printf("zone continuation50000 cases/bounds%d/%llu init/%llu group passes/%llu changed/%llu frees/%llu registrations/%llu grows/%llu bound appends/%llu services/%llu max/%llu CPU-heap-stack-globals-order checks/%llu mismatches: %s\n",actualBounds,
+    std::printf("%szone continuation50000 cases/bounds%d/%llu init/%llu group passes/%llu changed/%llu frees/%llu registrations/%llu grows/%llu bound appends/%llu services/%llu max/%llu CPU-heap-stack-globals-order checks/%llu mismatches: %s\n",
+#ifdef TSE_BOOT_WORLD_FRAME
+        "actual boot continuation: ",
+#else
+        "direct continuation: ",
+#endif
+        actualBounds,
         (unsigned long long)initializations,(unsigned long long)groups,(unsigned long long)changed,(unsigned long long)freeCalls,(unsigned long long)registrations,(unsigned long long)grows,(unsigned long long)boundsAppends,(unsigned long long)calls,(unsigned long long)maxCalls,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
 }
 

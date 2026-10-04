@@ -198,6 +198,18 @@ void runCallback(uint64_t rsp, uint64_t routine, CallbackRegisters& registers) {
     std::memcpy(registers.gpr.data(), cpu.g, sizeof cpu.g);
 }
 
+void runContinuation(uint64_t routine, CallbackRegisters& registers) {
+    const auto rsp=registers.gpr[4];
+    if(routine!=G(0x1a6db12)||!rsp||(rsp&15))
+        throw std::invalid_argument("boot: continuation requires native1a6db12 outer frame");
+    LiftCpu cpu{};
+    std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);
+    std::memcpy(cpu.g,registers.gpr.data(),sizeof cpu.g);
+    f10460e0::liftDispatch(cpu,0,0x1a6db12);
+    std::memcpy(registers.xmm.data(),cpu.x,sizeof cpu.x);
+    std::memcpy(registers.gpr.data(),cpu.g,sizeof cpu.g);
+}
+
 void runImportCallback(uint64_t rsp, uint64_t slotRva, CallbackRegisters& registers) {
     if (!rsp || (rsp & 15) != 8) fatal("boot: import callback needs an aligned entry stack");
     LiftCpu cpu{};

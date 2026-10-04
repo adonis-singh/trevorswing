@@ -92,6 +92,10 @@ void setExternalCallback(uint64_t routine, ExternalCallback callback);
 void setCallbackOverride(uint64_t routine, ExternalCallback callback);
 // Sets GPR4 to entry RSP, runs the existing translated body and retains every resulting register.
 void runCallback(uint64_t rsp, uint64_t routine, CallbackRegisters& registers);
+// Guard-selected1a6db12 resumes with d90a30's existing outer frame: GPR4 is
+// rootRSP-0x48 (aligned16), and the continuation restores it to rootRSP.
+// Only that native continuation is supported; creates no CALL or return slot.
+void runContinuation(uint64_t routine, CallbackRegisters& registers);
 // Existing boot import services selected by original IAT slot RVA, never by a host function pointer.
 void runImportCallback(uint64_t rsp, uint64_t slotRva, CallbackRegisters& registers);
 

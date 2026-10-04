@@ -3469,3 +3469,5 @@ Linux/Windows+6/6PASS5.22s;nativeportable name120k/480k0 each incl2334DIV;
 creation200k/1.8M0 each (old100k+100k unpatched catalogue/copy/UID). Native
 resource placement/component/ref services stillrequired before Game Actor;
 located38modelpath/40Scene,not synthesized. No live/Feel. actor-names logs.
+
+2026-10-04 11:31 — world-population: originalzonecontroller1a6db12 9baed1a83 Linux/Windows+78/78PASS70.28s;two50k directmodes/250kCPU-state-order0,12500init/6250group/5755actualbounds changes. Original14+511B intact,149CPU/45Slices route;canonicalpost-guard continuationAPI pending. Actualguard/PEB/heap/hash/data/startup+Game open,noFeel. Logs population-zone-phase-shared-*.
