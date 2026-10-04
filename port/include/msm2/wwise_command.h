@@ -154,7 +154,7 @@ struct AudioEventRegistryEnv : AudioCommandEnv {
   virtual void SignalRegistry(const void* actualEvent) = 0;
 };
 struct AudioEventPostEnv : AudioEventRegistryEnv {
-  virtual uint32_t RegisterPlaying(const void* actualManager,std::span<uint8_t,12> keyAndPlaying,
+  virtual uint32_t RegisterPlaying(const void* actualManager,std::span<uint8_t,36> keyPlayingAndExternal,
                                   uint64_t callback,uint64_t user,uint32_t flags,uint32_t event) = 0; //4d730f0
   virtual void DestroyEventContext(uint8_t*) = 0; //actual event context vf3
 };
@@ -169,4 +169,19 @@ uint32_t PostAudioEvent(AudioEventPostContext&,uint32_t event,uint64_t key,uint3
 //Complete4d59e80/size4d86b60: kind34 event action, actual retained registry context; status102/15/1.
 uint32_t QueueAudioEventAction(uint8_t*& actualRegistry,AudioCommandState&,uint32_t event,uint32_t action,
                               uint64_t key,uint32_t milliseconds,uint32_t curve,uint32_t playing,AudioEventRegistryEnv&);
+using AudioPlayingRegistry = std::span<uint8_t,0x40>; //actualc2e9cd8, buckets0/count8/capacityc/live10/critical18
+struct AudioPlayingRegistryEnv {
+  virtual void EnterPlaying(const void* criticalSection) = 0;
+  virtual void LeavePlaying(const void* criticalSection) = 0;
+  virtual uint8_t* AllocatePlaying(uint32_t bytes) = 0; //4cec980(pool0),112B
+  virtual uint8_t* AllocateBuckets(uint64_t bytes) = 0; //4cec990(pool0,flags0)
+  virtual void FreePlaying(uint8_t*) = 0; //4cec920(pool0)
+};
+uint32_t GrowAudioPlayingRegistry(AudioPlayingRegistry,uint32_t minimum,AudioPlayingRegistryEnv&); //complete4d74860
+uint32_t RegisterAudioPlaying(AudioPlayingRegistry,uint32_t playing,uint64_t key,
+                              std::span<const uint8_t,20> external,uint64_t callback,uint64_t user,
+                              uint32_t flags,uint32_t event,AudioPlayingRegistryEnv&); //complete4d73130
+uint32_t RegisterAudioPlayingRecord(AudioPlayingRegistry,std::span<const uint8_t,36> keyPlayingAndExternal,
+                                    uint64_t callback,uint64_t user,uint32_t flags,uint32_t event,
+                                    AudioPlayingRegistryEnv&); //complete4d730f0
 }  // namespace msm2::wwise

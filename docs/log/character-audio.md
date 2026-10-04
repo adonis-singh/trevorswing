@@ -1654,3 +1654,42 @@ previous proofs retained,combinedcommands11318384/0 perbuild. Logs source-contro
 {oracle,portable}.log. No new fixture/CMake. Event action writer b0220855a shared
 audio4/4PASS30.11s,Linux/Windows. Native playing-token registration4d730f0/4d73130
 next; actual Actor/banks/registry/thread/normalconsumer/positioned PCM remainopen.
+
+## 2026-10-04 08:14 — Native playing registration and bucket growth
+
+Complete4d73130 core +4d730f0 payload adapter +4d74860 registry growth now
+share existing command files. Borrow actual c2e9cd8 manager prefix40B with
+buckets0/count8/capacityc/live10/critical18; nativeheap and locks required.
+Core enters lock, allocates112B, preserves zero/ordered playing-row writes,
+actual source key/playing ID/event/callback/user/flags, opaque external fields
+and plain wrapped cookie retain. Callback0 masks flagsfff02004. Ratio float
+live/count uses SIMD/current rounding; cap0 or ratio>.9 grows. Native insertion
+rereads live count/buckets after growth and returns1 even if growth leaves
+count0 (allocated unlinked row),allocation-null returns52. No generic cleanup.
+
+Growth preserves actual27-entry table8c18750, pointer/count/capacity partial
+clears, allocation/free callbacks and failure restoration, live initialization
+counts, original linked-row rehash order and old-buffer release. Allocation
+uses4cec990(pool0,flags0,64-bit byte size),row allocation4cec980(pool0),free
+4cec920(pool0). Current registry prefix has no fabricated startup fields.
+AudioEventPostEnv payload extent corrected12->36B: native4d730f0 derives20B
+externalinfo atkey+16; every real registration provider must receive those
+bytes. Sole existing owned fixture still hashes first12 for its retained proof.
+
+Same command oracle compares100k unchanged original core/wrapper calls plus
+100k complete growth calls, whole guarded registry/rows/cookies/buckets/payload
+and ordered heap/lock snapshots. Native+portable500001 addedchecks0 each:
+80000registered/20000rowfails/35696growths/86461growfails/388288 existing
+rehashrows/5883inputaliases/75294cookieretains/33334nullcallbacks/5792cookie
+wraps/11428unlinked/86461restored. Every native growth-table boundary tested;
+large allocation requests fail only via required allocator service. Complete
+original core/wrapper/grow remain unpatched. All prior inputs/proofs unchanged,
+combinedcommands11818385/0. Logs playing-registry-{oracle,portable}.log.
+
+SourceControl d3ef99ac2 published0f5bdf80b223064af6c9bfcecd35d332a3307757
+Linux/Windows+audio4/4PASS33.29s,shared-source-control.log;120k/600001 new0.
+Next compose original Post with actual registration instead of controlled
+RegisterPlaying result; then native cancel/release4d747d0/4d73540, whose full
+sources are read in playing-{cancel,release}.asm. Actual Actor/banks/registry
+startup/thread/normalconsumer/positionedPCM remain required; no recorded-set
+verification or audible runtime/Feel claim.

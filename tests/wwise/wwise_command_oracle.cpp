@@ -628,6 +628,7 @@ size_t ExternalCookies(ts::Oracle& o,const std::array<uint8_t,16>& originalRelea
   return bad;
 }
 std::vector<std::array<uint64_t,2>>* sourcePostTrace=nullptr;
+std::array<uint8_t,12> playingRegisterOriginal;
 struct EventPostHeap {
   alignas(8) std::array<std::array<uint8_t,0x160>,2> registries;
   alignas(8) std::array<std::array<uint8_t,0x30>,8> nodes;
@@ -667,11 +668,11 @@ struct EventPostEnv : AudioEventPostEnv {
     context->playingManager=eventPostHeap.registries[1].data();
     return result;
   }
-  uint32_t RegisterPlaying(const void* manager,std::span<uint8_t,12> data,uint64_t callback,uint64_t user,
+  uint32_t RegisterPlaying(const void* manager,std::span<uint8_t,36> data,uint64_t callback,uint64_t user,
                            uint32_t flags,uint32_t event) override {
     const auto* expected=env.reserved+4;
     badBoundary+=manager!=context->playingManager || data.data()!=expected || event!=Load<uint32_t>(node,0x10);
-    Log(4,manager,Hash(data),callback,user,flags,event);
+    Log(4,manager,Hash(data.first<12>()),callback,user,flags,event);
     if(mutation&8)Store(data.data(),8,uint32_t(0x16312eab));
     if(mutation&16) {
       context->commands.queue=env.queues[1].data();context->commands.pendingWrites=reinterpret_cast<int32_t*>(env.queues[1].data()+0xb4);
@@ -689,7 +690,7 @@ MSABI void EventLeave(const void* critical) {eventPostEnv.LeaveRegistry(critical
 MSABI uint32_t EventSignal(const void* event) {eventPostEnv.SignalRegistry(event);return 1;}
 MSABI uint8_t* EventReserve(const void* queue,uint32_t kind,uint16_t bytes) {return eventPostEnv.Reserve(queue,kind,bytes).data();}
 MSABI uint32_t EventRegister(const void* manager,uint8_t* data,uint64_t callback,uint64_t user,uint32_t flags,uint32_t event) {
-  return eventPostEnv.RegisterPlaying(manager,std::span<uint8_t,12>(data,12),callback,user,flags,event);
+  return eventPostEnv.RegisterPlaying(manager,std::span<uint8_t,36>(data,36),callback,user,flags,event);
 }
 MSABI void EventDestroy(uint8_t* object) {eventPostEnv.DestroyEventContext(object);}
 struct PostCookieHeap {
@@ -1498,6 +1499,121 @@ size_t SourceActions(ts::Oracle& o,size_t& totalChecks) {
   totalChecks+=checks;return bad;
 }
 
+struct alignas(16) PlayingHeap {
+  std::array<uint8_t,16> head;
+  std::array<uint8_t,0x40> manager;
+  std::array<uint8_t,36> record;
+  std::array<std::array<uint8_t,128>,32> rows;
+  std::array<std::array<uint8_t*,193>,3> buckets;
+  std::array<uint8_t,16> cookie,tail;
+} playingHeap;
+struct PlayingEnv : AudioPlayingRegistryEnv {
+  uint32_t mutation=0;bool failRow=false,failBuckets=false,aliasBuckets=false;
+  size_t badBoundary=0;
+  std::vector<std::array<uint64_t,5>> calls;
+  void Log(uint32_t kind,const void* object,uint64_t bytes=0) {
+    calls.push_back({kind,uint64_t(object),bytes,Hash({reinterpret_cast<const uint8_t*>(&playingHeap),sizeof playingHeap}),0});
+  }
+  void EnterPlaying(const void* critical) override {
+    badBoundary+=critical!=playingHeap.manager.data()+0x18;Log(0,critical);
+    if(mutation&1)Store(playingHeap.manager.data(),0x10,Load<uint32_t>(playingHeap.manager.data(),8)+1);
+  }
+  void LeavePlaying(const void* critical) override {badBoundary+=critical!=playingHeap.manager.data()+0x18;Log(1,critical);}
+  uint8_t* AllocatePlaying(uint32_t bytes) override {
+    badBoundary+=bytes!=0x70;Log(2,nullptr,bytes);
+    if(mutation&2)Store(playingHeap.manager.data(),0x10,uint32_t(0));
+    return failRow?nullptr:playingHeap.rows[0].data()+8;
+  }
+  uint8_t* AllocateBuckets(uint64_t bytes) override {
+    Log(3,nullptr,bytes);
+    if(mutation&4)Store(playingHeap.manager.data(),0,playingHeap.buckets[2].data());
+    return failBuckets||bytes>sizeof playingHeap.buckets[0]?nullptr:
+      reinterpret_cast<uint8_t*>(playingHeap.buckets[aliasBuckets?0:1].data());
+  }
+  void FreePlaying(uint8_t* object) override {
+    bool bound=false;for(auto& buckets:playingHeap.buckets)bound|=object==reinterpret_cast<uint8_t*>(buckets.data());
+    badBoundary+=!bound;Log(4,object);object[sizeof(playingHeap.buckets[0])-1]^=0x71;
+    if(mutation&8)Store(playingHeap.manager.data(),0x10,Load<uint32_t>(playingHeap.manager.data(),0x10)^1);
+  }
+} playingEnv;
+MSABI void PlayingEnter(const void* critical) {playingEnv.EnterPlaying(critical);}
+MSABI void PlayingLeave(const void* critical) {playingEnv.LeavePlaying(critical);}
+MSABI uint8_t* PlayingAllocate(uint32_t pool,uint32_t bytes) {playingEnv.badBoundary+=pool!=0;return playingEnv.AllocatePlaying(bytes);}
+MSABI uint8_t* PlayingAllocateBuckets(uint32_t pool,uint32_t flags,uint64_t bytes) {
+  playingEnv.badBoundary+=pool||flags;return playingEnv.AllocateBuckets(bytes);
+}
+MSABI void PlayingFree(uint32_t pool,uint8_t* object) {playingEnv.badBoundary+=pool!=0;playingEnv.FreePlaying(object);}
+size_t PlayingRegistries(ts::Oracle& o,size_t& totalChecks) {
+  //Original core+wrapper+growth remain intact, only required heap/critical services controlled.
+  o.exe.set_import("kernel32.dll!EnterCriticalSection",reinterpret_cast<const void*>(&PlayingEnter));
+  o.exe.set_import("kernel32.dll!LeaveCriticalSection",reinterpret_cast<const void*>(&PlayingLeave));
+  o.exe.patch_jump(0x4cec980,(const void*)&PlayingAllocate);o.exe.patch_jump(0x4cec990,(const void*)&PlayingAllocateBuckets);
+  o.exe.patch_jump(0x4cec920,(const void*)&PlayingFree);
+  const auto core=o.fn<MSABI uint32_t (*)(uint8_t*,uint32_t,uint64_t,const uint8_t*,uint64_t,uint64_t,uint32_t,uint32_t)>(0x4d73130);
+  const auto wrapper=o.fn<MSABI uint32_t (*)(uint8_t*,const uint8_t*,uint64_t,uint64_t,uint32_t,uint32_t)>(0x4d730f0);
+  const auto grow=o.fn<MSABI uint32_t (*)(uint8_t*,uint32_t)>(0x4d74860);
+  o.exe.ref<std::array<uint8_t,12>>(0x4d730f0)=playingRegisterOriginal;
+  constexpr uint32_t sizes[]={0,1,28,29,52,53,96,97,192,193,388,389,768,769,1542,1543,3078,3079,
+    6150,6151,12288,12289,24592,24593,49156,49157,98316,98317,196612,196613,393240,393241,
+    786432,786433,1572868,1572869,3145738,3145739,6291468,6291469,12582916,12582917,
+    25165842,25165843,50331652,50331653,100663318,100663319,201326610,201326611,
+    402653188,402653189,805306456,805306457,1610612740,1610612741,UINT32_MAX};
+  constexpr int rounding[]={FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO};
+  std::mt19937 rng(0x4d73130);size_t checks=0,bad=0,registered=0,rowFailures=0,growths=0,growFailures=0,
+    rehashRows=0,aliasedInputs=0,cookies=0,nullCallbacks=0,wrappedCookies=0,unlinked=0,restored=0;
+  const auto check=[&](bool good,unsigned n,const char* what) {++checks;if(!good&&bad++<12)std::printf("playing-registry case%u %s differs\n",n,what);};
+  const uint32_t csr=simd::getcsr();
+  for(unsigned n=0;n<100000;++n) {
+    simd::setcsr(n&1?0x9fc0:0x1f80);std::fesetround(rounding[(n/2)%4]);
+    auto* bytes=reinterpret_cast<uint8_t*>(&playingHeap);for(size_t i=0;i<sizeof playingHeap;++i)bytes[i]=uint8_t(rng());
+    for(auto& buckets:playingHeap.buckets)buckets.fill(nullptr);
+    const uint32_t count=n%7==0?0:n%3==0?29:53;
+    Store(playingHeap.manager.data(),0,playingHeap.buckets[0].data());Store(playingHeap.manager.data(),8,count);
+    Store(playingHeap.manager.data(),0xc,uint32_t(rng()));Store(playingHeap.manager.data(),0x10,n%11?uint32_t(rng()%64):UINT32_MAX);
+    for(size_t i=1;i<=16;++i) {
+      auto* row=playingHeap.rows[i].data()+8;const uint32_t id=rng()%128;
+      Store(row,0x4c,id);Store(row,0x68,count?playingHeap.buckets[0][id%count]:nullptr);
+      if(count)playingHeap.buckets[0][id%count]=row;
+    }
+    const uint32_t reference=n%13?uint32_t(rng()):UINT32_MAX;Store(playingHeap.cookie.data(),0,reference);
+    const bool alias=n%17==0;const auto* record=alias?playingHeap.rows[0].data()+8:playingHeap.record.data();
+    Store(playingHeap.record.data(),0x10,n%5?playingHeap.cookie.data():static_cast<uint8_t*>(nullptr));
+    const uint64_t key=Load<uint64_t>(record,0);const uint32_t playing=Load<uint32_t>(record,8),flags=rng(),event=rng();
+    const uint64_t callback=n%3?uint64_t(rng())<<32|rng():0,user=uint64_t(rng())<<32|rng();
+    playingEnv.mutation=rng()%16;playingEnv.failRow=n%5==0;playingEnv.failBuckets=n%7==0;playingEnv.aliasBuckets=n%19==0;
+    playingEnv.calls.clear();playingEnv.badBoundary=0;const auto before=playingHeap;
+    const uint32_t expected=n&1?wrapper(playingHeap.manager.data(),record,callback,user,flags,event):
+      core(playingHeap.manager.data(),playing,key,record+16,callback,user,flags,event);
+    const auto after=playingHeap;const auto calls=playingEnv.calls;const auto nativeBad=playingEnv.badBoundary;
+    playingHeap=before;playingEnv.calls.clear();playingEnv.badBoundary=0;
+    const uint32_t actual=n&1?RegisterAudioPlayingRecord(AudioPlayingRegistry(playingHeap.manager),std::span<const uint8_t,36>(record,36),callback,user,flags,event,playingEnv):
+      RegisterAudioPlaying(AudioPlayingRegistry(playingHeap.manager),playing,key,std::span<const uint8_t,20>(record+16,20),callback,user,flags,event,playingEnv);
+    check(expected==actual,n,"original core/wrapper status");
+    check(std::memcmp(&playingHeap,&after,sizeof after)==0,n,"whole registry/112B rows/cookie/rehash/storage/input guards");
+    check(calls==playingEnv.calls&&nativeBad==0&&playingEnv.badBoundary==0,n,"ordered actual heap/critical-section arguments and snapshots");
+    registered+=expected==1;rowFailures+=expected==0x34;aliasedInputs+=alias;nullCallbacks+=callback==0;
+    cookies+=Load<uint32_t>(after.cookie.data(),0)!=reference;wrappedCookies+=reference==UINT32_MAX&&Load<uint32_t>(after.cookie.data(),0)==0;
+    for(const auto& call:calls) {growths+=call[0]==3;rehashRows+=call[0]==3&&count?16:0;}
+    unlinked+=expected==1&&Load<uint32_t>(after.manager.data(),8)==0;
+    //Independent complete-growth calls cover every boundary of the native27-entry table and failure restoration.
+    playingHeap=before;playingEnv.calls.clear();playingEnv.badBoundary=0;
+    const uint32_t minimum=sizes[n%std::size(sizes)];const auto growthBefore=playingHeap;
+    const uint32_t expectedGrow=grow(playingHeap.manager.data(),minimum);const auto growthAfter=playingHeap;
+    const auto growthCalls=playingEnv.calls;const auto growthBad=playingEnv.badBoundary;
+    playingHeap=growthBefore;playingEnv.calls.clear();playingEnv.badBoundary=0;
+    const uint32_t actualGrow=GrowAudioPlayingRegistry(AudioPlayingRegistry(playingHeap.manager),minimum,playingEnv);
+    check(expectedGrow==actualGrow&&std::memcmp(&playingHeap,&growthAfter,sizeof growthAfter)==0,n,"full27-size growth/rehash/failure restoration");
+    check(growthCalls==playingEnv.calls&&growthBad==0&&playingEnv.badBoundary==0,n,"growth ordered allocation/free/live-manager snapshots");
+    growFailures+=expectedGrow==2;restored+=expectedGrow==2&&Load<uint8_t*>(playingHeap.manager.data(),0)==Load<uint8_t*>(growthBefore.manager.data(),0);
+  }
+  std::fesetround(FE_TONEAREST);simd::setcsr(csr);
+  check(registered==80000&&rowFailures==20000&&growths>10000&&growFailures>50000&&rehashRows>10000&&aliasedInputs>5000&&
+    cookies>10000&&nullCallbacks>30000&&wrappedCookies>1000&&unlinked>1000&&restored>50000,0,"retained registry/growth/alias/cookie/callback/failure branches");
+  std::printf("playing-registry:100000 core+wrapper/100000 growth/%zu registered/%zu allocationfails/%zu growths/%zu growfails/%zu existing rehashrows/%zu inputaliases/%zu cookies/%zu nullcallbacks/%zu cookiewraps/%zu unlinked/%zu restored/%zu added checks/%zu mismatches\n",
+    registered,rowFailures,growths,growFailures,rehashRows,aliasedInputs,cookies,nullCallbacks,wrappedCookies,unlinked,restored,checks,bad);
+  totalChecks+=checks;return bad;
+}
+
 struct CallbackHeap {
   std::array<uint64_t,1024> bitmap;
   msm2::audio::SourceInstanceRecord instance;
@@ -1576,6 +1692,7 @@ size_t InstanceCallbacks(ts::Oracle& o,size_t& totalChecks) {
 int main() {
   auto& o=ts::Oracle::get();env.oracle=&o;
   sourceControlOriginal=o.exe.ref<std::array<uint8_t,12>>(0x2d50640);
+  playingRegisterOriginal=o.exe.ref<std::array<uint8_t,12>>(0x4d730f0);
   const auto originalReserve=o.exe.ref<std::array<uint8_t,16>>(0x4d85e40);
   const auto originalWait=o.exe.ref<std::array<uint8_t,16>>(0x4d7ed90);
   const auto originalDrain=o.exe.ref<std::array<uint8_t,16>>(0x4d85670);
@@ -2301,6 +2418,7 @@ int main() {
   bad+=SourcePosts(o,checks);
   bad+=SourceActions(o,checks);
   bad+=InstanceCallbacks(o,checks);
+  bad+=PlayingRegistries(o,checks);
   std::printf("wwise-command total:%zu checks/%zu mismatches\n",checks,bad);
   return bad?1:0;
 }

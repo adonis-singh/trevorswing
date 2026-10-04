@@ -563,3 +563,15 @@ First811 host-round differences preserved; private complete Wine6e2f0 sequence
 fixes them across raw/FTZ/all4 caller modes. Actual playing registry registration
 4d730f0/4d73130 next; Actor/thread/normalconsumer/positionedPCM stillrequired.
 Actionwriter b022 sharedaudio4/4PASS30.11s; controlled-native proof only.
+
+
+Native playing registry4d73130/4d730f0 +complete growth4d74860 uses actual112B
+playing rows and27-size table, external cookie retain, callback masks and actual
+source/token/event identity. Required heap/critical services remain external.
+Native+portable100k register+100k growth/500001 added0,80000success/20000null
+allocations/388288 existingrehashrows/5792cookiewraps/5883inputaliases;combined
+commands11818385/0. Native cap0-afterfailedgrow stillsuccess/unlinked retained.
+Post registration payload is actual36B, including20B external data at+16;
+previous12B view corrected,sole owned provider updated. SourceControl0f5b shared
+audio4/4PASS33.29s. ComposedPost+registration and cancel/release next;actual
+registry startup/Actor/thread/normalconsumer/positionedPCM remainrequired.

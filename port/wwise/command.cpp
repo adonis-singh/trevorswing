@@ -432,7 +432,7 @@ uint32_t QueueAudioEvent(AudioEventPostContext& context,uint32_t event,uint64_t 
   const uint32_t playing=std::atomic_ref<uint32_t>(context.playingCounter).fetch_add(1,std::memory_order_seq_cst)+1;
   Put(record,0xc,playing);Put(record,0x10,playingScope);Put(record,4,key);
   const auto* actualEventContext=Get<uint8_t*>(record.data(),0x28);
-  const uint32_t status=env.RegisterPlaying(context.playingManager,std::span<uint8_t,12>(record.data()+4,12),
+  const uint32_t status=env.RegisterPlaying(context.playingManager,std::span<uint8_t,36>(record.data()+4,36),
                                            callback,user,flags,Get<uint32_t>(actualEventContext,0x10));
   uint32_t result=0;
   if(status==1)result=Get<uint32_t>(record.data(),0xc);
@@ -463,5 +463,83 @@ uint32_t QueueAudioEventAction(uint8_t*& registry,AudioCommandState& commands,ui
   Put(record,0x20,curve);Put(record,0x24,playing);Put(record,0xc,eventContext);Put(record,0x14,event);
   Put(record,4,key);Put(record,0x18,action);Put(record,0x1c,milliseconds);
   Publish(commands);return 1;
+}
+uint32_t GrowAudioPlayingRegistry(AudioPlayingRegistry registry,uint32_t minimum,AudioPlayingRegistryEnv& env) {
+  //Native8c18750 growth table shared by the playing manager's original4d74860.
+  constexpr uint32_t sizes[]={29,53,97,193,389,769,1543,3079,6151,12289,24593,49157,98317,196613,
+    393241,786433,1572869,3145739,6291469,12582917,25165843,50331653,100663319,201326611,
+    402653189,805306457,1610612741};
+  uint32_t next=0;
+  for(uint32_t size:sizes)if(size>minimum) {next=size;break;}
+  if(!next)return 2;
+  auto* p=registry.data();const uint32_t oldCapacity=Get<uint32_t>(p,0xc),oldCount=Get<uint32_t>(p,8);
+  auto* oldBuckets=Get<uint8_t*>(p,0);
+  Put(registry,0,uint64_t(0));Put(registry,8,uint64_t(0));
+  auto* buckets=env.AllocateBuckets(uint64_t(next)*8);
+  if(!buckets) {
+    if(auto* current=Get<uint8_t*>(p,0)) {Put(registry,8,uint32_t(0));env.FreePlaying(current);}
+    Put(registry,0,oldBuckets);Put(registry,8,oldCount);Put(registry,0xc,oldCapacity);return 2;
+  }
+  Put(registry,0,buckets);Put(registry,0xc,next);
+  uint32_t capacity=next;
+  for(uint32_t remaining=next;remaining;--remaining) {
+    const uint32_t count=Get<uint32_t>(p,8);
+    if(uint64_t(count)<capacity) {
+      Put(registry,8,count+1);
+      auto* slot=Get<uint8_t*>(p,0)+uint64_t(count)*8;
+      if(slot) {std::memset(slot,0,8);capacity=Get<uint32_t>(p,0xc);}
+    }
+  }
+  for(uint32_t i=0;i<oldCount;++i) {
+    auto* row=Get<uint8_t*>(oldBuckets,uint64_t(i)*8);
+    while(row) {
+      const uint32_t index=Get<uint32_t>(row,0x4c)%next;
+      auto* following=Get<uint8_t*>(row,0x68);
+      auto* current=Get<uint8_t*>(p,0);
+      std::memcpy(row+0x68,current+uint64_t(index)*8,8);
+      current=Get<uint8_t*>(p,0);std::memcpy(current+uint64_t(index)*8,&row,8);
+      row=following;
+    }
+  }
+  if(oldBuckets)env.FreePlaying(oldBuckets);
+  return 1;
+}
+uint32_t RegisterAudioPlaying(AudioPlayingRegistry registry,uint32_t playing,uint64_t key,
+                              std::span<const uint8_t,20> external,uint64_t callback,uint64_t user,
+                              uint32_t flags,uint32_t event,AudioPlayingRegistryEnv& env) {
+  auto* p=registry.data();env.EnterPlaying(p+0x18);
+  auto* row=env.AllocatePlaying(0x70);
+  if(!row) {env.LeavePlaying(p+0x18);return 0x34;}
+  std::memset(row,0,0x70); //native seven ordered16B zero stores, before any aliased external reads
+  auto bytes=std::span<uint8_t>(row,0x70);
+  Put(bytes,0x20,uint32_t(1));Put(bytes,0x24,event);Put(bytes,0x28,key);Put(bytes,0x4c,playing);
+  Put(bytes,0x40,Get<uint64_t>(external.data(),8));Put(bytes,0x48,Get<uint32_t>(external.data(),0x10));
+  auto* cookie=Get<uint8_t*>(external.data(),0);
+  //The newly zeroed row's previous cookie38 is necessarily null; native release branch makes no call.
+  if(cookie) {const uint32_t references=Get<uint32_t>(cookie,0)+1;std::memcpy(cookie,&references,4);}
+  Put(bytes,0x38,cookie);Put(bytes,0x58,user);Put(bytes,0x50,callback);
+  Put(bytes,0x60,callback?flags:flags&0xfff02004u);
+  const uint32_t count=Get<uint32_t>(p,8);
+  bool grow=!count;
+  if(count) {
+    const auto denominator=simd::cvtsi64_ss(simd::setzero_ps(),int64_t(count));
+    const auto numerator=simd::cvtsi64_ss(simd::setzero_ps(),int64_t(Get<uint32_t>(p,0x10)));
+    const auto ratio=simd::div_ss(numerator,denominator);
+    const auto comparison=simd::comi_ss(ratio,simd::set_ss(.9f));grow=!comparison.cf&&!comparison.zf;
+  }
+  if(grow)GrowAudioPlayingRegistry(registry,count,env);
+  const uint32_t current=Get<uint32_t>(p,8);
+  if(current) {
+    const uint32_t index=Get<uint32_t>(row,0x4c)%current;
+    auto* buckets=Get<uint8_t*>(p,0);Put(bytes,0x68,Get<uint8_t*>(buckets,uint64_t(index)*8));
+    buckets=Get<uint8_t*>(p,0);std::memcpy(buckets+uint64_t(index)*8,&row,8);
+    Put(registry,0x10,Get<uint32_t>(p,0x10)+1);
+  }
+  env.LeavePlaying(p+0x18);return 1;
+}
+uint32_t RegisterAudioPlayingRecord(AudioPlayingRegistry registry,std::span<const uint8_t,36> data,
+                                    uint64_t callback,uint64_t user,uint32_t flags,uint32_t event,AudioPlayingRegistryEnv& env) {
+  const uint64_t key=Get<uint64_t>(data.data(),0);const uint32_t playing=Get<uint32_t>(data.data(),8);
+  return RegisterAudioPlaying(registry,playing,key,data.subspan<16,20>(),callback,user,flags,event,env);
 }
 }  // namespace msm2::wwise
