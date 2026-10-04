@@ -178,6 +178,24 @@ def answer_diff(cfg: dict, log: Path) -> list[str]:
     return res.stdout.splitlines()
 
 
+def answer_check(run) -> dict:
+    """Keep completed failed comparisons readable; a failed or incomplete reader cannot pass the SBS."""
+    try:
+        output, error, status = run(), [], 0
+    except subprocess.CalledProcessError as failure:
+        output = (failure.stdout or "").splitlines()
+        error = (failure.stderr or "").splitlines()
+        status = failure.returncode
+    summaries = [re.fullmatch(r"answer_diff: (\d+) missing-hook coverage failures, (\d+) numerical differences", line)
+                 for line in output]
+    summaries = [match for match in summaries if match]
+    summary = summaries[0] if len(summaries) == 1 and output[-1] == summaries[0].group(0) else None
+    coverage, numeric = (map(int, summary.groups()) if summary else (None, None))
+    return {"returncode": status, "complete": summary is not None, "coverage_failures": coverage,
+            "numerical_differences": numeric, "lines": output, "stderr": error,
+            "pass": status == 0 and coverage == 0 and numeric == 0}
+
+
 def compare(m: dict, g: dict, h: int, end: int, cfg: dict) -> dict:
     """Shared channel tolerances for the plugin and standalone logs; rows are [h, end)."""
     ss = range(h, end)
@@ -251,9 +269,14 @@ def compare(m: dict, g: dict, h: int, end: int, cfg: dict) -> dict:
 
 def report(gdir: Path, name: str) -> dict:
     out = compare(*sides(gdir, name))
-    out["answers"] = answers(gdir, name)
+    out["diff_pass"] = out["pass"]
     cfg = json.loads((gdir / f"sbs_{name}.json").read_text())
-    out["gta_answers"] = answer_diff(cfg, gdir / f"sbs_{name}_answers.bin")
+    checked = {"standalone": answer_check(lambda: answers(gdir, name)),
+               "host": answer_check(lambda: answer_diff(cfg, gdir / f"sbs_{name}_answers.bin"))}
+    out["answers"], out["gta_answers"] = checked["standalone"]["lines"], checked["host"]["lines"]
+    out["answer_checks"] = {name: {key: value for key, value in result.items() if key != "lines"}
+                            for name, result in checked.items()}
+    out["pass"] = out["diff_pass"] and all(result["pass"] for result in checked.values())
     return out
 
 
@@ -407,7 +430,18 @@ def lines(rep: dict) -> list[str]:
         out.append(f"  diagnostic channels: {'PASS' if rep['diff_pass'] else 'FAIL'}; "
                    f"acceptance checks: {'PASS' if rep['checks']['pass'] else 'FAIL'}")
         out.append("  standalone checks " + json.dumps(rep["checks"], sort_keys=True))
-    return out + [a for a in rep["answers"] if not a.startswith(" ") or "differs" in a]
+    if "answer_checks" in rep:
+        out.append(f"  diagnostic channels: {'PASS' if rep['diff_pass'] else 'FAIL'}; "
+                   f"answer checks: {'PASS' if all(c['pass'] for c in rep['answer_checks'].values()) else 'FAIL'}")
+        for name, checked in rep["answer_checks"].items():
+            out.append(f"  {name} answer reader: rc {checked['returncode']}, complete {checked['complete']}, "
+                       f"coverage {checked['coverage_failures']}, numerical {checked['numerical_differences']}")
+            out.extend(f"  {name} stderr: {line}" for line in checked["stderr"])
+    for label, field in (("standalone answers", "answers"), ("host answers", "gta_answers")):
+        if rep.get(field):
+            out.append(label + ":")
+            out.extend(a for a in rep[field] if not a.startswith(" ") or "differs" in a)
+    return out
 
 
 def sheet_band(sheet: Path, rep: dict) -> None:

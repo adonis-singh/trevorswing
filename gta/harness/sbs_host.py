@@ -1568,12 +1568,7 @@ def render(gdir: Path, name: str, s_from: int | None, s_to: int | None, out: Pat
     missing = {"msm2": [s for s in ss if s not in mv], "host": [s for s in ss if s not in gv]}
     if any(missing.values()):
         raise RuntimeError(f"incomplete paired reference/host frames: {json.dumps(missing)}")
-    lwant = sorted(set(mv[s] for s in ss))
-    mframes = decode(lsrc / "video.mp4", lwant)
-    gframes = decode(gdir / f"sbs_{name}.mkv", sorted(set(gv[s] for s in ss)))
     out = out or gdir / f"sbs_{name}.mp4"
-    encoded = encode_pair(out, ss, mv, gv, mframes, gframes, mt, gt, ltitle, "Host build: Trevor in GTA V",
-                          lshort, s_from, s_to, entry, dts=msm2_dts(cfg))
     def events(track: dict) -> list:
         ev = []
         for s in range(s_from, s_to):
@@ -1584,20 +1579,26 @@ def render(gdir: Path, name: str, s_from: int | None, s_to: int | None, out: Pat
     info = {"out": str(out), "msm2": str(Path("data") / lsrc.resolve().relative_to((ROOT / "data").resolve())),
             "frames": len(ss), "script_frames": [ss[0], ss[-1]],
             "gta_latency_ms": round(latency_ms, 1), "events": {"msm2": events(mt), "host": events(gt)},
-            "checks": script_checks(gdir, name, meta, ss), "sheet": str(out.with_name(out.stem + "_sheet.png")),
+            "checks": script_checks(gdir, name, meta, ss), "encoded_frames": 0,
             "camera_m": {k: [[t, round(tr[t][2], 2)] for t in ss[::30] if t in tr and tr[t][2] is not None]
                          for k, tr in (("msm2", mt), ("host", gt))}}
-    feelcheck.contact_sheet(out, encoded, Path(info["sheet"]))
     import sbs_diff
     info["sbs_diff"] = sbs_diff.report(gdir, name)
-    sbs_diff.sheet_band(Path(info["sheet"]), info["sbs_diff"])
     out.with_name(out.stem + "_render.json").write_text(json.dumps(info, indent=1))
-    print(json.dumps(info))
-    print("\n".join(sbs_diff.lines(info["sbs_diff"])))
     if not info["checks"]["pass"]:
         raise RuntimeError(f"checks failed: {json.dumps(info['checks'])}")
     if not info["sbs_diff"]["pass"]:
         raise RuntimeError(f"MSM2 comparison failed; details in {out.with_name(out.stem + '_render.json')}")
+    mframes = decode(lsrc / "video.mp4", sorted(set(mv[s] for s in ss)))
+    gframes = decode(gdir / f"sbs_{name}.mkv", sorted(set(gv[s] for s in ss)))
+    encoded = encode_pair(out, ss, mv, gv, mframes, gframes, mt, gt, ltitle, "Host build: Trevor in GTA V",
+                          lshort, s_from, s_to, entry, dts=msm2_dts(cfg))
+    info.update(encoded_frames=encoded, sheet=str(out.with_name(out.stem + "_sheet.png")))
+    feelcheck.contact_sheet(out, encoded, Path(info["sheet"]))
+    sbs_diff.sheet_band(Path(info["sheet"]), info["sbs_diff"])
+    out.with_name(out.stem + "_render.json").write_text(json.dumps(info, indent=1))
+    print(json.dumps(info))
+    print("\n".join(sbs_diff.lines(info["sbs_diff"])))
 
 
 def render_engine(directory: Path, out: Path | None) -> None:

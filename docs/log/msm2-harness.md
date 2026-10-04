@@ -68,6 +68,40 @@
   still requires selected compositor commit/present ID→PipeWire SPA sequence.
 
 
+### 10-04 23:26 — Same capture qualified; answer failures keep SBS blocked
+
+The finished `phase1-fall-present-settled-20261004-225539` is now qualified against
+host-integration's witnessed wall-light obstruction at row 168. All 743 channel
+rows and values remain identical to the original unsplit FAIL report. The existing
+split predicate passes: no channel diverges before 168, and the whole 226-row Swing
+clip run gate passes with its one isolated mismatch still listed. Displayed Feel
+checks pass over the complete segment and upright landing tail. This is channel
+and source qualification, not a passing SBS.
+
+Lead's changed answer reader e23f84c7b completes both saved answer files instead
+of aborting on a missing hook. It returns 1 for each: six missing-hook coverage
+failures, 18,027 host and 18,305 standalone numeric differences. The first tracker,
+Jump/Fall and hunter differences at 117/138/145 precede the geometry split;
+host-integration owns their phase/hosting audit. No unavailable answer, pointer
+identity or post-split difference has been silently replaced or excluded.
+
+The existing report now retains failed reader output, status, completion and
+counters. The renderer saves its failed preflight before decoding/encoding, so
+answer failure cannot discard the report or leave a new apparently passing video.
+Thirteen saved/controlled checks pass, including torn/duplicate/error summaries,
+signal/coverage/numeric failure and the channel-PASS/answer-FAIL integration case.
+The 743-row decoder guard confirms zero encoded frames. Twenty-five source hashes
+are unchanged; no game, replay or encoder was started. Original metadata, full
+FAIL report, raw Follow failures and unencoded native EOS861 are retained.
+
+Evidence: `data/scratch/msm2-harness/delivery-fall/present-remap/matched-host/qualification/`
+contains `qualified-report.json`, `qualified-report.log`, `report-checks.json` and
+`blocked-encoder_render.json`; input/source proof is the peer's
+`fall-present-physical-split.json` and completed lead `answer-coverage` logs.
+Next confirming run is the same-input source-aware SBS after the observed early
+answer/coverage blocker is resolved. No READY or user acceptance.
+
+
 ### 10-04 23:11 — Complete matched capture; displayed camera source checked
 
 `phase1-fall-present-settled-20261004-225539`, pin e2bb6eeb8/core
