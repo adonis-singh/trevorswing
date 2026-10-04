@@ -260,7 +260,7 @@ void checkVoxelEnvironment(Context& context,Programs& gpu,const std::vector<uint
     auto a=gpu.createTargets(size,size,{}),b=gpu.createTargets(size,size,{});
     std::vector<uint32_t> constants(8),input;resources.buffers.push_back({{0,7},Programs::BufferKind::Uniform,&input});
     resources.buffers.push_back({{0,8},Programs::BufferKind::Uniform,&constants});
-    uint64_t checks=0,changed=0,coloured=0,warmBuilds=0;std::set<uint32_t> written;
+    uint64_t checks=0,changed=0,coloured=0,nonfinite=0,warmBuilds=0;std::set<uint32_t> written;
     for(uint32_t frame=0;frame<12;++frame){
         const uint32_t axis=frame%3;const bool negative=(frame/3)%2;
         std::array<std::array<float,2>,3> xy{{{-.5f,-.375f},{.5f,-.375f},{-.5f,.625f}}};
@@ -295,19 +295,33 @@ void checkVoxelEnvironment(Context& context,Programs& gpu,const std::vector<uint
         if(frame>=2)warmBuilds+=after.pipelineBuilds-before.pipelineBuilds;
         context.submitWait(cb);owner.reset();
         std::vector<uint8_t> image(size*size*size*6*3,8);
-        uint64_t frameChanged=0;
+        uint64_t frameChanged=0,frameColoured=0,frameNonfinite=0;
+        std::ofstream raw(output/("environment"+std::to_string(frame)+".bin"),std::ios::binary);
         for(uint32_t v=0;v<6;++v){std::vector<uint8_t> x,y;gpu.readVolume(*actual[v],x);gpu.readVolume(*expected[v],y);
             if(x!=y)throw std::runtime_error("regular voxel PS native GS differs from independent projected inputs");
-            checks+=x.size()/4;
+            checks+=x.size()/4;if(raw)raw.write(reinterpret_cast<const char*>(x.data()),std::streamsize(x.size()));
             for(size_t p=0;p<x.size()/8;++p){uint32_t packed[2];std::memcpy(packed,x.data()+p*8,8);
                 if(packed[0]||packed[1]){++frameChanged;written.insert(v);
-                    coloured+=packed[0]!=0||(packed[1]&0xffff0000u)!=0;
+                    // Native PS packs half R/G in word0 high/low, B in word1 high (base-map.glsl _3795/_3804).
+                    // Nonzero NaN payloads must never count as lit RGB.
+                    const std::array<uint16_t,3> half{uint16_t(packed[0]>>16),uint16_t(packed[0]),uint16_t(packed[1]>>16)};
+                    std::array<float,3> colour{};bool finite=true,positive=false;
+                    for(size_t ch=0;ch<3;++ch){const auto h=half[ch];const uint32_t exponent=h>>10&31;
+                        finite&=exponent!=31;
+                        colour[ch]=(h&0x8000?-1.f:1.f)*std::ldexp(float(h&1023)+(exponent?1024.f:0.f),exponent?int(exponent)-25:-24);
+                        positive|=colour[ch]>0;
+                    }
+                    frameNonfinite+=!finite;frameColoured+=finite&&positive;
                     const size_t x=p%size,y=p/size;
                     const size_t at=(y*size*6+v*size+x)*3;
-                    image[at]=uint8_t(32+(packed[0]>>24));image[at+1]=uint8_t(32+(packed[0]>>8));image[at+2]=uint8_t(32+(packed[1]>>24));}}
+                    for(size_t ch=0;ch<3;++ch){const float c=std::max(0.f,colour[ch]);
+                        image[at+ch]=finite?uint8_t(std::lround(255*std::pow(c/(1+c),1/2.2f))):uint8_t(ch==1?0:255);
+                    }}}
         }
         if(!frameChanged)throw std::runtime_error("regular captured-environment voxel PS wrote no cells");
-        changed+=frameChanged;
+        changed+=frameChanged;coloured+=frameColoured;nonfinite+=frameNonfinite;
+        std::printf("regular voxel frame%u: %llu cells/%llu finite positive RGB/%llu nonfinite\n",frame,
+            (unsigned long long)frameChanged,(unsigned long long)frameColoured,(unsigned long long)frameNonfinite);
         std::vector<uint32_t> az,bz;gpu.readTargets(*a,{},az);gpu.readTargets(*b,{},bz);
         if(az!=bz||!std::all_of(az.begin(),az.end(),[](auto x){return x==bits(1);}))
             throw std::runtime_error("native regular voxel depth/no-write state differs");
@@ -315,9 +329,9 @@ void checkVoxelEnvironment(Context& context,Programs& gpu,const std::vector<uint
         if(!output.empty()&&!stbi_write_png((output/("environment"+std::to_string(frame)+".png")).c_str(),size*6,size*size,3,image.data(),size*6*3))
             throw std::runtime_error("regular voxel environment PNG write");
     }
-    if(warmBuilds||written.size()!=6||!coloured)throw std::runtime_error("regular voxel warm pipeline/axis/lit-colour coverage incomplete");
+    if(warmBuilds||written.size()!=6||!coloured||nonfinite)throw std::runtime_error("regular voxel warm pipeline/axis/finite lit-colour coverage incomplete");
     std::printf("regular PS_BaseMapMaterialVoxel:12 controlled frames/%llu six-volume+depth words0;19 actual captured globalviews/null99;"
-                "%llu written cells/%llu lit RGB/all6 directions;%u input guards;installed samplers/native pass3 binder;warm pipelines0;no captured voxel draw\n",
+                "%llu written cells/%llu finite positive RGB/all6 directions;%u input guards;installed samplers/native pass3 binder;warm pipelines0;no captured voxel draw\n",
         (unsigned long long)checks,(unsigned long long)changed,(unsigned long long)coloured,guards);
 }
 void checkConservative(Context& context,Programs& gpu,const tse::Msm2FixedStates& fixed) {

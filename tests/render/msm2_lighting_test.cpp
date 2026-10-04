@@ -996,7 +996,10 @@ int main(int argc, char** argv) {
             const float d = std::fabs(a - std::bit_cast<float>(other)) / scale;
             maxError = std::max(maxError, std::isfinite(d) ? d : INFINITY);
           }
-          differ += out[k][i] != liftedOut[k][i] || out[k][i] != covOut[k][i];
+          if(out[k][i]!=liftedOut[k][i]||out[k][i]!=covOut[k][i]){
+            if(differ<8)std::printf("  u%u word%zu reference/lifted/coverage %08x/%08x/%08x\n",k,i,out[k][i],liftedOut[k][i],covOut[k][i]);
+            ++differ;
+          }
           hash = (hash ^ out[k][i]) * 1099511628211ull;
         }
       for (uint32_t x : out[0]) written += x != 0, finite += std::isfinite(std::bit_cast<float>(x)), ++words;
