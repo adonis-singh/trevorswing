@@ -1667,6 +1667,11 @@ object-removal-retire*. Active303ff466d Linux/Windows+position/matrix2/2PASS
 21.00s. Requiredstartup/Actor/thread/normalconsumer/positionedPCM stillopen;
 no Game/captured-set/Feel claim.
 
+## 2026-10-04 11:24 (character-audio) Scalar/array emitter allocation teardown
+
+- Ported complete4df03c0 wrapper on checked inner destructor:reverse128B array teardown,cached count/16B preheader,live sized-delete count and unsigned wrap. Same original nativeportable40k roots/120001 new checks0 each,79980 components/10000 scalar+10000 array deletes/2860 empty arrays/3650 live-size changes;combinedposition6,963,591/0. Fullheap/class/result/provider order exact;original parents intact.
+- Initial fixture count3+NULLmetadata crash corrected onlycallback;all cases retained,failedlogs/core kept. Logs data/scratch/character-audio/emitter-allocation-{oracle,portable}.log;details docs/log/character-audio.md. Actual-retire659255571 Linux/Windows+position/matrix2/2PASS23.58s. ActualActor/registry/thread/normalconsumer/positionedPCM required;no Game/Feel claim.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

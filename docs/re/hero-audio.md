@@ -666,7 +666,7 @@ Nativeposition reset4defe90/emitterinner destructor4deff30/listener
 4db7710 ported:pool0/4/5+inline suppression/live nested arrays/classunlink
 exact;actualprobe/owner reload,sharedchecked ReleaseAudioVoiceContext
 (count60/deferred64),conditional160B sizeddelete. Actualmetadata/heap/probe/
-startup services required;emitter arraywrapper4df03c0 remainsunported.
+startup services required;emitter arraywrapper4df03c0 is checked below.
 Nativeportable60k/180001 new0 each,15000 removedprobes/5658 retired/3247
 destroyed/9962 Cppdeletes,combinedposition5,263,584/0. Original parents intact.
 Ctor e5ca17fc4 Linux/Windows+position/matrix2/2PASS7.62s. Shared command
@@ -732,3 +732,14 @@ Fullheap/class/actual24Bregistry/service order exact;combinedposition
 6,843,590/0. Earlier controlled-retire cases retained,all native parents
 unpatched;heap/startup still required. Active303ff466d sharedposition/matrix
 2/2PASS21.00s;actualActor/normalconsumer/thread/positionedPCM remainopen.
+
+
+Complete emitter deleting wrapper4df03c0 ported:cached array count/reverse128B
+inner destruction,16B preheader return,scalar sized128B delete or array LIVE
+count*128+16 sizeddelete/uint64wrap. Required class/allocator remain explicit.
+40k original nativeportable roots/120001 new0 each;79980 components/10000
+scalar+10000 array deletes/2860 empty arrays/3650 live size changes.
+Fullheap/class/result/order exact,combinedposition6,963,591/0. Invalid fixture
+count3+NULLmetadata corrected onlycallback,all cases retained;failedlogs/core
+kept. Actual-retire659255571 sharedposition/matrix2/2PASS23.58s.
+ActualActor/consumer/thread/positionedPCM remainopen.

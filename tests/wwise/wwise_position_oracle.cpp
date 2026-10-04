@@ -78,6 +78,8 @@ bool activeEmitterFixture=false;
 uint8_t* AllocateActiveEmitterBuckets(uint64_t bytes);
 void FreeActiveEmitterBuckets(uint32_t pool,uint8_t* resource);
 uint32_t FixtureEmitterHash(const uint8_t* component);
+bool emitterAllocationFixture=false;
+void FreeEmitterAllocationResource(uint32_t pool,uint8_t* resource);
 MSABI void DestroyPositionComponent(uint8_t* component,uint32_t flags);
 MSABI uint32_t InitializePositionComponent(uint8_t* component,uint64_t object);
 uint32_t InitializeCheckedPositionComponent(uint8_t* component,bool listener);
@@ -206,6 +208,7 @@ MSABI uint8_t* AllocatePositions(uint32_t pool,uint64_t bytes) {
   if(pool!=5) std::abort(); return positionEnv.AllocatePositions(bytes);
 }
 MSABI void FreePositions(uint32_t pool,uint8_t* positions) {
+  if(emitterAllocationFixture) {FreeEmitterAllocationResource(pool,positions);return;}
   if(activeEmitterFixture) {FreeActiveEmitterBuckets(pool,positions);return;}
   if(objectRemovalFixture) {FreeObjectRemovalResource(pool,positions);return;}
   if(objectLifetimeFixture) {FreeObjectLifetimeResource(pool,positions);return;}
@@ -1151,6 +1154,100 @@ std::pair<size_t,size_t> ActiveEmitters(ts::Oracle& o) {
               allocations,frees,revives,found,missing,inserted,removed,zeroed,checks,bad);
   return {checks,bad};
 }
+struct EmitterAllocationEnv : AudioEmitterAllocationEnv {
+  std::vector<PositionCall> calls;
+  uint32_t mutation=0;
+  size_t p0=0,p4=0,p5=0,scalar=0,arrays=0;
+  uint64_t replacementCount=0;
+  void Log(uint32_t kind,uint64_t argument) {
+    calls.push_back({kind,argument,Hash(&positionHeap,sizeof positionHeap)^Hash(positionClasses[0]->list.data(),0x18)});
+  }
+  void FreePositionResource(uint32_t pool,uint8_t* resource) override {
+    if(pool!=0&&pool!=4&&pool!=5)std::abort();
+    Log(90+pool,reinterpret_cast<uint64_t>(resource));
+    if(pool==0)++p0;else if(pool==4)++p4;else ++p5;
+    if(mutation&1)Put(positionHeap.input,0,replacementCount);
+    if(pool==5&&(mutation&2)) {
+      const auto index=(reinterpret_cast<uintptr_t>(resource)-reinterpret_cast<uintptr_t>(positionHeap.storage[1]))/0x80;
+      if(index>=6)std::abort();
+      auto* component=positionHeap.input+0x10+index*0x80;
+      if(Get<uint8_t*>(component,0x28))Put(component,0x30,3u);
+    }
+    if(pool==0&&(mutation&4)&&resource>=positionHeap.storage[2]+0x300&&resource<positionHeap.storage[2]+0x420) {
+      const auto index=(reinterpret_cast<uintptr_t>(resource)-reinterpret_cast<uintptr_t>(positionHeap.storage[2]+0x300))/(3*0x10);
+      Put(positionHeap.input+0x10+index*0x80,0x30,1u);
+    }
+  }
+  void DeleteEmitterAllocation(uint8_t* allocation,uint64_t bytes,bool array) override {
+    if(allocation!=positionHeap.input+(array?0:0x10))std::abort();
+    Log(array?97:96,bytes);if(array)++arrays;else ++scalar;
+    if(mutation&8)Put(positionHeap.input,8,Get<uint64_t>(positionHeap.input,8)^0x8000000000000000ull);
+  }
+  void RemoveDistanceProbe(uint8_t*,uint64_t) override {std::abort();}
+  void RefreshRemovedListener(uint64_t) override {std::abort();}
+  void DeleteListenerAllocation(uint8_t*,uint64_t) override {std::abort();}
+  void RetireVoiceContext(uint8_t*) override {std::abort();}
+  void DestroyVoiceContext(uint8_t*,uint32_t) override {std::abort();}
+  void FreeVoiceContext(uint8_t*) override {std::abort();}
+} emitterAllocationEnv;
+void FreeEmitterAllocationResource(uint32_t pool,uint8_t* resource) {emitterAllocationEnv.FreePositionResource(pool,resource);}
+MSABI void DeleteEmitterScalar(uint8_t* allocation,uint64_t bytes) {emitterAllocationEnv.DeleteEmitterAllocation(allocation,bytes,false);}
+MSABI void DeleteEmitterArray(uint8_t* allocation,uint64_t bytes) {emitterAllocationEnv.DeleteEmitterAllocation(allocation,bytes,true);}
+std::pair<size_t,size_t> EmitterAllocations(ts::Oracle& o) {
+  std::memcpy(reinterpret_cast<void*>(o.exe.base+0x4df03c0),emitterDestroyOriginal.data(),12);
+  o.exe.patch_jump(0x50672ac,reinterpret_cast<void*>(&DeleteEmitterScalar));
+  o.exe.patch_jump(0x5067c4c,reinterpret_cast<void*>(&DeleteEmitterArray));
+  const auto native=o.fn<MSABI uint8_t*(*)(void*,uint32_t)>(0x4df03c0);
+  const auto* destroyedVtable=reinterpret_cast<void*>(o.exe.base+0x8c182a0);
+  const auto context=*positionClasses[0];auto* list=context.list.data();
+  std::mt19937_64 rng(0xdf03c0);
+  size_t checks=0,bad=0,p0=0,p4=0,p5=0,scalar=0,arrays=0,emptyArrays=0,components=0,liveSizes=0;
+  emitterAllocationFixture=true;
+  const auto check=[&](bool equal,unsigned n,const char* label) {
+    ++checks;if(!equal&&bad++<12)std::printf("emitter-allocation case%u %s differs\n",n,label);
+  };
+  for(unsigned n=0;n<40000;++n) {
+    auto* raw=reinterpret_cast<uint8_t*>(&positionHeap);for(size_t j=0;j<sizeof positionHeap;++j)raw[j]=uint8_t(rng());
+    std::memset(list,0,0x18);if(n%11==0)Put(list,0,UINT32_MAX);
+    const uint32_t flags=(uint32_t(rng())&~7u)|(n%8);
+    const uint64_t count=flags&2?(n/8)%7:1;
+    auto* records=positionHeap.input+0x10;Put(positionHeap.input,0,count);
+    for(unsigned i=0;i<count;++i) {
+      auto* component=records+i*0x80;
+      ConstructEmitterComponent(std::span<uint8_t,0x80>(component,0x80),context);
+      Put(component,0x40,n&8?positionHeap.storage[2]+i*0x40:nullptr);
+      Put(component,0x60,n&16?component+0x50:n&32?positionHeap.storage[2]+0x180+i*0x20:nullptr);
+      Put(component,0x20,n&64?positionHeap.storage[1]+i*0x80:nullptr);
+      Put(component,0x38,uint16_t(n&64?2:0));
+      auto* metadata=positionHeap.storage[0]+i*0x80;
+      Put(component,0x28,n&128?metadata:nullptr);Put(component,0x30,n&128?2u:0u);Put(component,0x34,3u);
+      for(unsigned j=0;j<3;++j) {
+        Put(metadata,j*0x18+8,positionHeap.storage[2]+0x300+(i*3+j)*0x10);
+        Put(metadata,j*0x18+0x10,2u);Put(metadata,j*0x18+0x14,2u);
+      }
+    }
+    emitterAllocationEnv.mutation=uint32_t(rng())&15;
+    emitterAllocationEnv.replacementCount=n%3==0?UINT64_MAX:n%3==1?0:6;
+    const auto before=positionHeap;std::array<uint8_t,0x18> beforeList;std::memcpy(beforeList.data(),list,0x18);
+    emitterAllocationEnv.calls.clear();emitterAllocationEnv.p0=emitterAllocationEnv.p4=emitterAllocationEnv.p5=emitterAllocationEnv.scalar=emitterAllocationEnv.arrays=0;
+    auto* want=native(records,flags);const auto expected=positionHeap;const auto calls=emitterAllocationEnv.calls;
+    std::array<uint8_t,0x18> expectedList;std::memcpy(expectedList.data(),list,0x18);
+    p0+=emitterAllocationEnv.p0;p4+=emitterAllocationEnv.p4;p5+=emitterAllocationEnv.p5;
+    scalar+=emitterAllocationEnv.scalar;arrays+=emitterAllocationEnv.arrays;components+=count;
+    emptyArrays+=(flags&2)&&!count;
+    liveSizes+=(flags&3)==3&&emitterAllocationEnv.arrays&&Get<uint64_t>(positionHeap.input,0)!=count;
+    positionHeap=before;std::memcpy(list,beforeList.data(),0x18);emitterAllocationEnv.calls.clear();
+    auto* got=DestroyEmitterPositionAllocation(records,flags,context,destroyedVtable,emitterAllocationEnv);
+    check(want==got,n,"result");
+    check(std::memcmp(&positionHeap,&expected,sizeof expected)==0&&std::memcmp(list,expectedList.data(),0x18)==0,n,"whole heap/class root");
+    check(emitterAllocationEnv.calls==calls,n,"required services/order");
+  }
+  emitterAllocationFixture=false;
+  check(p0&&p4&&p5&&scalar&&arrays&&emptyArrays&&components&&liveSizes,40000,"coverage");
+  std::printf("emitter-allocation:40000 original scalar/array callers/%zu components/%zu pool0/%zu pool4/%zu pool5/%zu scalarCpp/%zu arrayCpp/%zu emptyarrays/%zu livedeletesizes/%zu added checks/%zu mismatches\n",
+              components,p0,p4,p5,scalar,arrays,emptyArrays,liveSizes,checks,bad);
+  return {checks,bad};
+}
 }
 int main() {
   auto& o = ts::Oracle::get();
@@ -1404,6 +1501,8 @@ int main() {
   checks+=activeChecks;bad+=activeBad;
   const auto [actualRetireChecks,actualRetireBad]=ObjectRemovals(o,true);
   checks+=actualRetireChecks;bad+=actualRetireBad;
+  const auto [allocationChecks,allocationBad]=EmitterAllocations(o);
+  checks+=allocationChecks;bad+=allocationBad;
   simd::setcsr(oldCsr);
   std::printf("wwise position: 400000 geometry + 200000 selection + 100000 spatial cases, %zu checks, %zu mismatches\n", checks, bad);
   return bad ? 1 : 0;

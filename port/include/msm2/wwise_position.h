@@ -89,6 +89,13 @@ void DestroyEmitterPositionComponent(std::span<uint8_t, 0x80> component, AudioPo
 uint8_t* DestroyListenerPositionComponent(std::span<uint8_t, 0xa0> component, uint32_t flags,
                                          AudioPositionComponentClass context, const void* destroyedVtable,
                                          AudioPositionLifetimeEnv& env); //0x4db7710, bit1 sized delete
+struct AudioEmitterAllocationEnv : AudioPositionLifetimeEnv {
+  virtual void DeleteEmitterAllocation(uint8_t* allocation,uint64_t bytes,bool array) = 0; //actual sized scalar/array C++ delete
+};
+//Complete4df03c0: flags2 borrows the real16B preheader/count at components−16, destroys backwards.
+//Flags1 deletes with a live header-count reread; returns the preheader for arrays, component otherwise.
+uint8_t* DestroyEmitterPositionAllocation(uint8_t* components,uint32_t flags,AudioPositionComponentClass,
+                                          const void* destroyedVtable,AudioEmitterAllocationEnv&);
 
 // Native leaf4ddaea0, no reference-count mutation. Actual object slots may contain NULL.
 uint8_t* FindAudioObject(std::span<const uint8_t,0x38> registry,uint64_t object);

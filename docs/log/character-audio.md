@@ -2170,3 +2170,31 @@ Active303ff466d Linux/Windows+position/matrix2/2PASS21.00s,
 shared-active-emitter.log. Actual Actor/time/Scene/settings/banks/registry/
 thread/normal consumer and positioned Player PCM initialization remain open;
 this is CPU composition proof, not captured-set/audible Game/Feel acceptance.
+
+
+## 2026-10-04 11:24 — Scalar/array emitter allocation destruction
+
+Complete native4df03c0 deleting wrapper ported on the checked4deff30 inner
+destructor. Flags2 borrows actual16B preheader, caches count for reverse128B
+component destruction and returns preheader even for empty/no-delete arrays.
+Flags1 uses actual sized scalar128B or array LIVE header-count*128+16 delete;
+uint64 size wrap preserved. Actual class metadata/heap providers remain required.
+
+Same oracle40k original scalar/array roots,120001 added checks0 each native
+and portable;79980 component destructions/144944 pool0 frees/20032 pool4/39924
+pool5,10000 scalar and10000 array Cppdeletes,2860 empty arrays/3650 live delete
+size changes. Wholeheap/class roots/result/order exact,combinedposition
+6,963,591/0. Includes reverse linked-class removal,inline suppression,nested
+array live count grow/shrink and preheader changes to0/6/UINT64MAX during
+callbacks. Original wrapper/inner/reset/constructors unpatched. Required
+allocation callbacks remain controlled; no captured-set/audible Game claim.
+
+Initial native+portable crash at original4defed0 proved fixture callback
+set count3 with NULL metadata. Corrected ONLY that callback to grow count
+when allocated metadata exists, retained all40k inputs;production unchanged.
+Failedlogs emitter-allocation-{oracle,portable}-fixture-failed.log/core and
+gdb emitter-allocation-core.log retained;passing logs emitter-allocation-
+{oracle,portable}.log. Prior actual-retire659255571 sharedLinux/Windows+
+position/matrix2/2PASS23.58s,shared-object-removal-retire.log.
+Actual Actor/settings/Scene/banks/registry/thread/normalconsumer/positioned
+PCM remain open.

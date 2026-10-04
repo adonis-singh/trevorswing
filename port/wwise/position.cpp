@@ -317,6 +317,23 @@ uint8_t* DestroyListenerPositionComponent(std::span<uint8_t, 0xa0> component,uin
   return record;
 }
 
+uint8_t* DestroyEmitterPositionAllocation(uint8_t* components,uint32_t flags,AudioPositionComponentClass context,
+                                          const void* destroyedVtable,AudioEmitterAllocationEnv& env) {
+  if(flags&2) {
+    auto* header=components-0x10;uint64_t count=Get<uint64_t>(header,0);
+    uintptr_t end=reinterpret_cast<uintptr_t>(components)+count*0x80;
+    while(count) {
+      end-=0x80;DestroyEmitterPositionComponent(std::span<uint8_t,0x80>(reinterpret_cast<uint8_t*>(end),0x80),context,destroyedVtable,env);
+      --count;
+    }
+    if(flags&1)env.DeleteEmitterAllocation(header,Get<uint64_t>(header,0)*0x80+0x10,true);
+    return header;
+  }
+  DestroyEmitterPositionComponent(std::span<uint8_t,0x80>(components,0x80),context,destroyedVtable,env);
+  if(flags&1)env.DeleteEmitterAllocation(components,0x80,false);
+  return components;
+}
+
 uint8_t* FindAudioObject(std::span<const uint8_t,0x38> registry,uint64_t object) {
   auto* node=FindObjectNode(registry.data(),object);
   return node?Get<uint8_t*>(node,0x10):nullptr;
