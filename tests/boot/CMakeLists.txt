@@ -149,12 +149,14 @@ add_test(NAME boot_input_server_portable_test COMMAND boot_input_server_portable
 add_executable(boot_input_namespace_test input_namespace.cpp)
 target_link_libraries(boot_input_namespace_test PRIVATE tse_boot)
 add_test(NAME boot_input_namespace_test COMMAND boot_input_namespace_test
-  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/lib/wine/x86_64-unix/win32u.so)
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/lib/wine/x86_64-unix/win32u.so
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/lib/wine/x86_64-unix/ntdll.so)
 add_executable(boot_input_namespace_portable_test input_namespace.cpp ../../engine/src/boot/input_namespace.cpp)
 target_compile_definitions(boot_input_namespace_portable_test PRIVATE TSE_SIMD_PORTABLE)
 target_link_libraries(boot_input_namespace_portable_test PRIVATE tse_boot)
 add_test(NAME boot_input_namespace_portable_test COMMAND boot_input_namespace_portable_test
-  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/lib/wine/x86_64-unix/win32u.so)
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/lib/wine/x86_64-unix/win32u.so
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/lib/wine/x86_64-unix/ntdll.so)
 add_executable(boot_input_kernel_test input_kernel.cpp)
 target_link_libraries(boot_input_kernel_test PRIVATE tse_boot)
 add_test(NAME boot_input_kernel_test COMMAND boot_input_kernel_test
