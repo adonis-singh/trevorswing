@@ -47,11 +47,13 @@ T& At(std::vector<uint8_t>& b, uint32_t off) {
   return *reinterpret_cast<T*>(b.data() + off);
 }
 template <class T>
-T At(const std::vector<uint8_t>& b, uint32_t off) {
+T At(const uint8_t* p) {
   T v;
-  std::memcpy(&v, b.data() + off, sizeof(T));
+  std::memcpy(&v, p, sizeof(T));
   return v;
 }
+template <class T>
+T At(const std::vector<uint8_t>& b, uint32_t off) { return At<T>(b.data() + off); }
 
 // Node fields (byte offsets in the node).
 enum : uint32_t { kType = 4, kFlags = 5, kDur = 0xc, kSpeed = 0x10 };
@@ -1003,6 +1005,19 @@ std::vector<Graph::Event> Graph::Events() const {
   return out;
 }
 
+std::vector<Graph::Event> Graph::DescribeEvents(std::span<const pose::CommandEvent> events,
+                                             const Clips& clips) const {
+  std::vector<Event> out;
+  for (const auto& e : events) {
+    const ClipEvent* authored = clips.FindEvent(*data_, e);
+    if (!authored) continue;
+    const Instance* in = ByHandle(e.metadata[3]);
+    if (!in || in->cls->hash() != e.metadata[2]) Fail("native event instance not alive", e.metadata[3]);
+    out.push_back({authored, e.time, in});
+  }
+  return out;
+}
+
 Graph::RootPose Graph::RootMotion(const Instance& in, float t0, float t1, const Clips& clips) const {
   const float end = in.duration - 1e-4f;
   const bool apart = std::fabs(t0 - t1) > 1e-4f;
@@ -1136,16 +1151,49 @@ std::span<const ClipEvent> Clips::Events(const ClipDef& clip) const {
     if (metadata<clip.events.size()) {
       const auto& prior=clip.events[metadata];
       if (prior.type==e.type&&prior.group==e.group&&prior.time==e.time&&prior.kind==e.kind) {
-        events.push_back(prior);++metadata;continue;
+        events.push_back(prior);events.back().nativeIndex=e.index;++metadata;continue;
       }
     }
     if (e.type==0x3609711f||e.type==0xf786c9b6||e.type==0xb3badb74) {
       ClipEvent audio;audio.type=e.type;audio.group=e.group;audio.time=e.time;audio.kind=e.kind;
+      audio.nativeIndex=e.index;
       audio.authored=std::move(e);events.push_back(std::move(audio));
     }
   }
   if (metadata!=clip.events.size()) Fail("event metadata does not match the installed clip",clip.key);
   return events_.emplace(clip.key,std::move(events)).first->second;
+}
+
+const ClipEvent* Clips::FindEvent(const Data& data, const pose::CommandEvent& event) const {
+  const uint64_t payload = event.payload & ~uint64_t(1);
+  for (const auto& [key, loaded] : loaded_) {
+    const auto asset = loaded.clip->Asset();
+    if (asset.size() < 8 || payload < uint64_t(asset.data()) ||
+        payload - uint64_t(asset.data()) > asset.size() - 8) continue;
+    const auto definition = data.clips.find(key);
+    if (definition == data.clips.end()) Fail("native event clip absent from graph data", key);
+    const assets::Dat1 clip(asset);
+    const auto header = clip.Section(0xDBF17DE9), section = clip.Section(0x6962F7DE);
+    if (header.size() < 8) Fail("native event clip header truncated", key);
+    const uint16_t groups = At<uint16_t>(header.data()), count = At<uint16_t>(header.data() + 2);
+    const size_t table = (groups ? 4 * size_t(groups) + 4 : 0) + At<uint32_t>(header.data() + 4);
+    if (table > section.size() || 16 * size_t(count) > section.size() - table)
+      Fail("native event clip table truncated", key);
+    const ClipEvent* found = nullptr;
+    for (const auto& e : Events(definition->second)) {
+      if (e.nativeIndex >= count) Fail("native event table index missing", key);
+      const uint8_t* entry = section.data() + table + 16 * e.nativeIndex;
+      // 293933f..9388: payload offset is u16 words; outputs retain the table's hash/group.
+      const size_t offset = 4 * size_t(At<uint16_t>(entry + 12));
+      if (offset > section.size() || section.size() - offset < 8) Fail("native event payload outside clip", key);
+      if (uint64_t(section.data() + offset) != payload || At<uint32_t>(entry) != event.metadata[1] ||
+          At<uint32_t>(entry + 4) != event.metadata[0]) continue;
+      if (found) Fail("ambiguous native event descriptor", key);
+      found = &e;
+    }
+    return found;
+  }
+  Fail("native event payload not owned by clips");
 }
 
 const pose::Clip& Clips::Get(uint32_t key) const {

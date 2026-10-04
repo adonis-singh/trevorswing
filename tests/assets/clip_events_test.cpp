@@ -125,6 +125,7 @@ void Hero(const assets::Archives& archives,const std::string& dir,const std::str
   for (int cycle=0;cycle<3;++cycle) {
     if (cycle) actor.reset();
     Check(actor.events().empty(),"reset retained stale events");
+    Check(actor.nativeEvents().empty(),"reset retained stale native outputs");
     actor.heroGraph().Request(lifecycleClass,0);
     const auto expected=clips.Events(*authored);
     size_t emitted=0;
@@ -140,6 +141,12 @@ void Hero(const assets::Archives& archives,const std::string& dir,const std::str
         Digest actualPayload,expectedPayload;
         actualPayload.Node(source.payload); expectedPayload.Node(match->authored->payload);
         Check(actualPayload.h==expectedPayload.h,"character altered authored payload");
+        const auto raw=std::find_if(actor.nativeEvents().begin(),actor.nativeEvents().end(),[&](const auto& record) {
+          return record.metadata[0]==source.group && record.metadata[1]==source.hash &&
+                 record.metadata[2]==e.in->cls->hash() && record.metadata[3]==e.in->handle &&
+                 std::bit_cast<uint32_t>(record.time)==std::bit_cast<uint32_t>(e.time);
+        });
+        Check(raw!=actor.nativeEvents().end(),"character event not from actual native output");
         ++emitted;
       }
     }

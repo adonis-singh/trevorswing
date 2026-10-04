@@ -77,6 +77,8 @@ public:
     msm2::anim::SwingAnimEngine& engine() override { return engine_; }
     void frameStart(float dt) override;
     const std::vector<msm2::animgraph::Graph::Event>& events() const override { return events_; }
+    // Actual native32B outputs; payloads borrow this character's Clips, without actor/source dispatch.
+    std::span<const msm2::pose::CommandEvent> nativeEvents() const { return nativeEvents_; }
     void initAnim(msm2::anim::SwingAnimProc& p, const msm2::anim::SwingAnimIn& in, const InitAnimHero& hero) override;
     msm2::anim::SwingAnimSelectState& selection() override { return select_; }
     void tag(uint32_t key, uint32_t value) override { graph_.SetTag(key, value); }
@@ -160,6 +162,7 @@ private:
     std::shared_ptr<const msm2::animgraph::Data> data_;  // <hero>.tsag
     msm2::animgraph::Graph graph_;
     std::vector<msm2::animgraph::Graph::Event> events_;
+    std::vector<msm2::pose::CommandEvent> nativeEvents_;
     std::string bakedPath_;
     mutable std::unordered_map<uint32_t, Baked> baked_;
     mutable bool bakedLoaded_ = false;

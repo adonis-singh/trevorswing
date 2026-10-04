@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -238,7 +239,7 @@ void instanceEvents(ts::Oracle& o, ts::Checker& k, const char* dir) {
   constexpr uint32_t sizes[] = {0,104,56,56,0,60,80,56,76,52,44,44,68};
   constexpr uint32_t types[] = {0, 0xffffffffu, 0xc2b52c3b, 0x430d2232, 0x3609711f, 0xf786c9b6};
   constexpr uint32_t limits[] = {0, 1, 2, 8};
-  uint64_t cases = 0, recordsOut = 0, nonempty = 0;
+  uint64_t cases = 0, recordsOut = 0, nonempty = 0, described = 0, outsideReader = 0;
   std::vector<uint8_t> scratch(16 << 20), storage(1 << 20);
   struct Arena { uint64_t base; uint32_t capacity, mark, reserved, alignment, flags; };
   struct Output { uint64_t base; uint32_t capacity, mark, alignment; };
@@ -247,6 +248,9 @@ void instanceEvents(ts::Oracle& o, ts::Checker& k, const char* dir) {
     const pose::Rig rig(archives.Extract(HeroModel(hero)));
     const auto sets = Animsets(archives, hero);
     const Clips clips(archives, sets, rig);
+    std::set<uint32_t> knownTypes{0x3609711f, 0xf786c9b6, 0xb3badb74};
+    for (const auto& [key, clip] : data->clips)
+      for (const auto& event : clip.events) knownTypes.insert(event.type);
     const assets::Dat1 model(rig.Asset());
     const auto table = model.Section(0x731cbc2e), records = model.Section(0x9f614fab);
     std::array<uint8_t, 0x150> lookup{};
@@ -300,6 +304,22 @@ void instanceEvents(ts::Oracle& o, ts::Checker& k, const char* dir) {
         k.eq_bytes({reinterpret_cast<const uint8_t*>(actual.data()), actual.size() * sizeof(actual[0])},
                    {reinterpret_cast<const uint8_t*>(events), count * sizeof(*events)},
                    "instance whole native event query", cases);
+        for (uint32_t i = 0; i != count; ++i) {
+          const auto& original = events[i];
+          const auto payloadType = get<uint32_t>(reinterpret_cast<const void*>(original.payload & ~uint64_t(1)), 4);
+          const ClipEvent* descriptor = clips.FindEvent(*data, original);
+          k.eq_u32(descriptor != nullptr, knownTypes.contains(payloadType), "original event descriptor scope", cases);
+          if (!descriptor) { ++outsideReader; continue; }
+          ++described;
+          k.eq_u32(descriptor->type, payloadType, "original event descriptor type", cases);
+          k.eq_u32(descriptor->group, original.metadata[0], "original event descriptor group", cases);
+          k.eq_u32(descriptor->nativeIndex != 0xffffffff, 1, "original event table identity", cases);
+          auto wrong = original;
+          wrong.metadata[1] ^= 0x80000000u;
+          k.eq_u32(clips.FindEvent(*data, wrong) == nullptr, 1, "mismatched event hash not described", cases);
+          wrong = original; wrong.metadata[0] ^= 0x80000000u;
+          k.eq_u32(clips.FindEvent(*data, wrong) == nullptr, 1, "mismatched event group not described", cases);
+        }
         k.eq_bytes(in.blob, saved, "event query keeps node input", cases);
         k.eq_u32(get<uint32_t>(state.data(), 0x3c8), 0x12345678, "event query restores native identity", cases);
         k.eq_u32(arena.mark, 0, "event query restores native arena", cases);
@@ -308,8 +328,11 @@ void instanceEvents(ts::Oracle& o, ts::Checker& k, const char* dir) {
     }
   }
   k.eq_u32(recordsOut != 0 && nonempty != 0, 1, "native instance event coverage", cases);
+  k.eq_u32(described != 0, 1, "native descriptor coverage", cases);
   std::printf("native instance queries %llu, %llu records, %llu nonempty\n",
               (unsigned long long)cases, (unsigned long long)recordsOut, (unsigned long long)nonempty);
+  std::printf("native event descriptors %llu, %llu outside traversal/audio reader\n",
+              (unsigned long long)described, (unsigned long long)outsideReader);
 }
 
 void readiness(ts::Oracle& o, ts::Checker& k, const char* dir) {

@@ -1767,3 +1767,23 @@ construction and two subsequent resets for both heroes against installed authore
 class0026247a/27 outputs and Miles00055a92/9 outputs over three lifetimes each retain exact authored
 payload fingerprints. Development170154 checks0, previous170068 clip-table/clock proof retained.
 Previous unbound code fails the actual constructor lifetime check (negative.exit1); repaired code passes170154/0. Sharedb1846e3bf Linux/all-targets+Windows plugin PASS; native queries/events/assets/clip-lifetimes/Run/Ground/Launch/Crawl9/9 PASS38.80s. Actor/audio handlers remain outside this binding fix. Logs command-events/lifetime andreader/{headcheck,shared-tests}.log.
+
+## 2026-10-04 03:54 — Live native frame-event ownership bridge
+
+Clips::Events retains each known traversal/audio event's original table index (runtime only, TSAG is
+unchanged). FindEvent resolves an original32B output only through its actual living clip asset, native
+u16-word payload offset, hash and group. Foreign pointers and ambiguous matches fail; payload types
+outside the existing reader's scope have no invented descriptor. No actor or sound-source ID is inferred.
+
+Graph::DescribeEvents maps supported raw outputs to those retained authored fields and verifies emitted
+metadata2/class and3/handle against the actual living instance. GraphSwingAnim::frameStart now selects
+frame events with pose::Events on its real emitted commands, replacing the manual Graph::Events call;
+raw nativeEvents() keeps all32B outputs, flags/time/value/metadata and borrowed payloads. reset/predecessor
+clear both outputs. Clips and the character rig retain their ownership; event scratch remains explicit.
+
+Extended original28d7820 oracle native+portable each6144 queries/5656 full32B records0, including4326
+known descriptors and1330 types outside the traversal/audio reader. Every known type/group/table identity
+matches; wrong original hash or group produces no descriptor. Total4004059 checks0 perpath, original
+emitter/executor intact and controlled clip/tag resolution only. command-events/bridge/oracle-{native,
+portable}.log. Development actual character6lifetimes/36 authored outputs retain installed fields;
+shared Linux/Windows+frame/graph/host checks follow. Actor dispatch remains owner-input gated, no Feel claim.

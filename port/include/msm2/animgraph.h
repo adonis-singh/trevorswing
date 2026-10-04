@@ -52,6 +52,7 @@ struct ClipEvent {
   std::vector<std::pair<uint32_t, uint32_t>> fields;  // payload {name hash, f32 bits / integer / string hash}
   const uint32_t* Field(uint32_t name) const;          // nullptr if the payload does not set it
   std::optional<assets::AnimEvent> authored;  // native audio names/ids/enums; empty in numeric TSAG metadata
+  uint32_t nativeIndex = 0xffffffff;  // owning installed clip's original event-table index; not in TSAG
 };
 
 // Clip lookup entry referenced by a clip node (+0x2c).
@@ -72,6 +73,7 @@ struct ClipDef {
 // The hero's clips as the pose commands sample them: a clip lookup key resolves in the hero's animset stack (the
 // first animset whose lookup section 0xB79CF1D7 has it: 24-byte {u32 key, u32 kind, i32 -1, u64 asset id, u32 0},
 // sorted by key), its .animclip is decoded from the install on first use.
+struct Data;
 class Clips {
  public:
   Clips(const assets::Archives& archives, std::span<const std::string> animsets, const pose::Rig& rig);
@@ -80,6 +82,9 @@ class Clips {
   // Adds native audio payloads to traversal metadata in the install's original table order.
   // Verifies every existing event against that table; never sorts equal-time events by type.
   std::span<const ClipEvent> Events(const ClipDef& clip) const;
+  // Native32B event identity: actual owned payload pointer and original hash/group. Null for payload types
+  // outside the traversal/audio reader's scope; never maps a foreign pointer or guesses a source instance.
+  const ClipEvent* FindEvent(const Data& data, const pose::CommandEvent& event) const;
 
  private:
   struct Loaded {
@@ -311,6 +316,9 @@ class Graph final : public anim::AnimGraph {
   std::vector<Event> LayerEvents(int layer) const;
   // Every layer's LayerEvents, in layer order.
   std::vector<Event> Events() const;
+  // Describe the already selected native outputs with owned authored fields and their actual live instance.
+  // Types outside the clip reader's scope stay in the caller's raw records, without an invented descriptor.
+  std::vector<Event> DescribeEvents(std::span<const pose::CommandEvent> events, const Clips& clips) const;
   // Root motion of the instance between instance times t0 and t1, 0x28cbdd0: t0 = max(t0, 0); t1 = min(t1,
   // duration - 1e-4), or both min(t0, duration - 1e-4) when |t0 - t1| <= 1e-4; then 0x28d79e0: the instance's
   // commands over [t0, t1] (EvaluateAt) into a 0x2000-byte buffer of stack depth 0x32, run by the root motion
