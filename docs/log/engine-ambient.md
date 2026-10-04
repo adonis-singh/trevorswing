@@ -994,7 +994,8 @@ Authoritative boot/startup-phase-corrected-shared.log.
 Optional registration schema published28bbeadbb exposes actual metadata/
 constructor/registration phase lists. First dump taken after the second78e0
 call revealed232 entries and duplicated group contents: native registration
-appends on each call. This is valid retained fixture behavior but not startup's
+appends group indices on each call (entry table stays232). This is valid retained
+fixture behavior but not startup's
 single registration. Moved optional dump after FIRST78e0 and labeled callcount1;
 cold/warm differential test itself remains unchanged. Original twice-registered
 schema retained as startup-phase-schema-warm.json; corrected shared dump next.
@@ -1006,3 +1007,21 @@ initializer invocation. Existing startup_phase fixture expanded to350k original
 leaf entries/1.4M guarded wholeCPU-stack-fields-object checks, including retained
 linking, already-owned/null/disabled/wrap edges and constructor-to-caller-stack
 aliases. Syntax passed; shared source check pending. No guessed phase ordering.
+
+2026-10-04 06:41: ordinary helpersb1c1704f4 published800fcc50e Linux/Windows.
+Canonical three startup CTests PASS9.60s;350k original leaves/1.4M completeCPU-
+stack-fields-object checks0, retained phase60k/2400010, registry224k/572k0
+and registration5000/7000 remain0. No primitive/domain body copied; original
+atomic CMPXCHG list ownership, cached fields and caller-stack aliases exercised.
+Evidence boot/startup-ordinary-shared.log.
+
+Actual single-registration schema from published original fixture:
+232 entries, ordered phases1/2/4/8/16; group lengths respectively
+[57,11,20]/[31]/[29,2]/[5,84,18]/[3]. Every scheduled index is valid. Both
+feature29cb211=0/1 samples match; this controlled field variation does not
+claim all startup configuration paths. Native second registration duplicates
+group indices, not entry table; first/warm schemas retained distinctly.
+Domain membership handoff:c4f210 phases2/8,d90a30 phases2/4,d8c8c0 phases4/8,
+f64070 phase8,e1f230 phases2/4,f2f4a0 phase2,10478d0 phases2/8. Source-only
+callback RVAs/order schema, no init callback execution/snapshot runtime seed.
+Artifacts boot/startup-phase-schema.json and startup-phase-schema-cold.log.
