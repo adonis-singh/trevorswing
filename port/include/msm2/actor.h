@@ -52,4 +52,13 @@ struct StorageServices {
 // Preserves partial allocation state on failure, as the original whole-manager init does.
 // Caller still owns the other manager storage, allocator, asset records and component lifecycle.
 bool InitializeActorStorage(Pool& pool,const int32_t& actorMax,StorageServices& storage,Services& lifecycle);
+//Native64-bit-key map used by Actor UID storage; retained0x38-byte header, full width storage stride.
+struct UidMapServices {
+    virtual ~UidMapServices()=default;
+    [[noreturn]] virtual void DivisionFault()=0;  //3095591 DIV when wrapped stride+8 is zero
+};
+uint64_t UidStorageBytes(int32_t capacity,uint64_t entryBytes);  //3094670
+bool InitializeUidMap(void* map,void* memory,uint64_t bytes,uint64_t entryBytes,UidMapServices&);  //3095570
+void SetUidUnused(void* map,uint64_t value);  //3096e80
+void ClearUidMap(void* map);  //3096df0;native count0 preserves all storage
 }  // namespace msm2::actor
