@@ -2589,6 +2589,12 @@ Real Select/lexer/map bodies;named-index/expected-token services stillrequired.
 Actual profile/heap/assignment/resource/component/Game actor startup open.
 Evidence settings-expressions;no Feel claim.
 
+- 2026-10-04 07:42 physics-runtime: actual835→166 receiver-tail shared9e598a24e
+  sixPASS303.96s,eachnativeportable1.34Mentries/36.72M wholeCPU-stack-state0;
+  8834actualtails/nativeglobal49aef30+generation/clock writes. Original4PASS/
+  2FAIL stalecontrolled-counter gate retained; correctedactualcoverage+all
+  numericalinputs unchanged.43checked slices;remaining835/source/backend
+  services required. Deferred metadata21→95 shared proofpending,no live/Feel.
 - 2026-10-04 07:28 physics-runtime: canonical packed-key within182 shared
   95b00726e sixPASS321.63s and atomicretain within78/direct+18deferred shared
   d451b1a03 sixPASS299.31s. Each native+portable1.34Mentries/36.72M wholeCPU-

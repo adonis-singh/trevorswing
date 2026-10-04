@@ -1453,3 +1453,20 @@ Corrected scratch assembler audits only. Evidence contact-source-metadata/.
 
 World owner published074fa5c51 all43 checked slice callbacks through its
 existing fullCPU/TEB world router,6checksPASS, without duplicate body ports.
+
+### 2026-10-04 07:42 — actual receiver tail caller proof
+
+Published9e598a24e82ef8a6cd6c37622e62342773c8e7ab corrected caller
+suite passes6/6 in303.96 seconds. Native and portable each match1.34M
+entries,19,440,619 services and36.72M wholeCPU-stack-state-order checks.
+The835 caller executes8834 actual166-ins receiver-history tails. Including
+those calls, controlled spatial/reference service counts are48,844/66,244.
+Actual embedded49aef30 history, slot generations, native tail entry stack,
+all registers and timestamp/count writes compare exactly. No numerical
+mismatch occurred in the original suite: its stale controlled-tail gate
+was repaired to require actual or external tails, with actual receiver
+coverage still mandatory. First4PASS/2FAIL, unusable GDB source breakpoint
+and corrected run remain recorded separately.43 checked slices unchanged;
+other835 subtrees/source/event/metadata/heap/virtual services remain required.
+Evidence contact-response-receiver-{shared,checked}/{physics.log,build.json}.
+No full response replay/runtime/Feel promotion.
