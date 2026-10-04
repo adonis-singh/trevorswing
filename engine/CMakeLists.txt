@@ -24,6 +24,8 @@ target_link_libraries(tse_physics PUBLIC tse_core)
 
 add_library(tse_platform_memory STATIC src/render/vk_platform_memory.cpp)
 target_include_directories(tse_platform_memory PUBLIC include)
+add_library(tse_platform_file STATIC src/render/vk_platform_file.cpp)
+target_link_libraries(tse_platform_file PUBLIC tse_platform_memory)
 add_library(tse_platform_sync STATIC src/render/vk_platform_sync.cpp)
 target_include_directories(tse_platform_sync PUBLIC include)
 add_executable(platform_sync_test tests/platform_sync_test.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)

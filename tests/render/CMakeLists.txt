@@ -9,6 +9,10 @@ add_executable(platform_memory_test platform_memory_test.cpp)
 target_link_libraries(platform_memory_test PRIVATE tse_platform_memory msm2port)
 add_test(NAME platform_memory_test COMMAND platform_memory_test)
 
+add_executable(platform_file_test platform_file_test.cpp)
+target_link_libraries(platform_file_test PRIVATE tse_platform_file)
+add_test(NAME platform_file_test COMMAND platform_file_test "${PROJECT_SOURCE_DIR}/data/scratch/engine-render/platform-file")
+
 # Block-coverage copies of the lifted lighting programs, compiled for their test.
 set(LIGHTING_COVERAGE)
 foreach(program CS_ApplyGBufferLighting_DualAniso CS_ApplyGBufferLighting_Skin CS_ApplyGBufferLighting_Hair
