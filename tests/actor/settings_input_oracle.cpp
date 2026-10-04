@@ -605,6 +605,53 @@ struct ArenaServices final : ArenaEnv {
 void MSABI NativeArenaDiagnostic(const char* format,uint64_t first,uint64_t second) {
     arenaServices.Diagnostic(format,first,std::strstr(format,"Memory size")?second:0);
 }
+struct BackingCall {
+    unsigned kind;Heap* heap;uint32_t flags;void* memory;uint64_t bytes,requested;
+    std::string name;std::array<uint8_t,0x100> prefix;
+    bool operator==(const BackingCall&) const = default;
+};
+std::vector<BackingCall> backingCalls;
+void* backendMemory;uint64_t backendBytes;bool backendSucceeds;unsigned backendMutation;
+struct BackingServices final : HeapBackingEnv {
+    void Diagnostic(const char* text,uint64_t first,uint64_t second) override {arenaServices.Diagnostic(text,first,second);}
+    bool Backing(Heap& heap,uint32_t flags,void*& memory,uint64_t& bytes,uint64_t requested,const char* name) override {
+        BackingCall call{0,&heap,flags,memory,bytes,requested,name,{}};
+        std::memcpy(call.prefix.data(),heap.b,call.prefix.size());backingCalls.push_back(call);
+        memory=backendMemory;bytes=backendBytes;
+        if(backendMutation==1)heap.b[0x140]^=0x55;
+        if(backendMutation==2)Write<uint64_t>(heap.b+0xe0,0x1234);
+        if(backendMutation==3)Write<uint64_t>(heap.b+0xf0,0x5678);
+        return backendSucceeds;
+    }
+    void FreeBacking(uint32_t flags,void* memory) override {
+        BackingCall call{1,initializingHeap,flags,memory,0,0,"",{}};
+        std::memcpy(call.prefix.data(),initializingHeap->b,call.prefix.size());backingCalls.push_back(call);
+        if(backendMutation==1)initializingHeap->b[0x141]^=0x33;
+        if(backendMutation==2)Write<uint64_t>(initializingHeap->b+0xe8,0x9abc);
+        if(backendMutation==3)Write<uint64_t>(initializingHeap->b+0xd8,0xdef0);
+    }
+} backingServices;
+bool MSABI NativeBackendBacking(Heap* heap,uint32_t flags,void** memory,uint64_t* bytes,uint64_t requested,const char* name) {
+    return backingServices.Backing(*heap,flags,*memory,*bytes,requested,name);
+}
+void MSABI NativeBackendFreeBacking(uint32_t flags,void* memory) {backingServices.FreeBacking(flags,memory);}
+void* tlsfReserveCallback;void* tlsfInitializeCallback;void* tlsfSnapshotCallback;
+struct TlsfServices final : HeapEnv {
+    uint64_t Reserve(void* callback,void*) override {
+        if(callback!=tlsfReserveCallback)std::abort();return 0;  //original3131310
+    }
+    void CriticalSection(void* section,uint32_t spin,const char* name,bool tracked) override {
+        heapServices.CriticalSection(section,spin,name,tracked);
+    }
+    uint32_t ThreadId() override {return heapServices.ThreadId();}
+    bool Initialize(void* callback,Heap& heap,void* memory,uint64_t bytes,uint32_t flags,uint64_t reserve,uint64_t) override {
+        if(callback!=tlsfInitializeCallback || flags || reserve)std::abort();
+        return InitializeTlsfHeap(heap,memory,bytes,backingServices);
+    }
+    void Snapshot(void* callback,Heap& heap,std::span<uint8_t,72> out) override {
+        if(callback!=tlsfSnapshotCallback)std::abort();SnapshotTlsfHeap(heap,out);
+    }
+} tlsfServices;
 uint64_t lexerCalls=0,stringCalls=0,numberCalls=0,checks=0,unitCalls=0,filterCalls=0;
 std::array<uint64_t,25> kinds{};
 
@@ -2239,6 +2286,123 @@ int main() {
         ++arenaChains;
     }
     if(!arenaAllocationFailures || !arenaFrees || !arenaErrors) {std::puts("FAIL arena lifecycle coverage");return 1;}
+    //Full original mode1 backend and312cc30 now compose actual TLSF, not controlled allocators.
+    exe.patch_jump(0x312bfa0,reinterpret_cast<void*>(&NativeBackendBacking));
+    exe.patch_jump(0x312c3e0,reinterpret_cast<void*>(&NativeBackendFreeBacking));
+    using BackendInitFn=bool(MSABI*)(Heap*,void*,uint64_t);
+    using BackendResetFn=void(MSABI*)(Heap*);
+    using BackendSnapshotFn=void(MSABI*)(Heap*,uint8_t*);
+    using BackendAllocateFn=void*(MSABI*)(Heap*,uint64_t,const char*,uint64_t);
+    using BackendFreeFn=void(MSABI*)(Heap*,void*);
+    using RecordAllocateFn=void(MSABI*)(Heap*,void*,uint64_t,bool);
+    using RecordFreeFn=void(MSABI*)(Heap*,uint64_t);
+    const auto nativeBackendInitialize=reinterpret_cast<BackendInitFn>(exe.at(0x31310e0));
+    const auto nativeBackendReset=reinterpret_cast<BackendResetFn>(exe.at(0x31311e0));
+    const auto nativeBackendDestroy=reinterpret_cast<BackendResetFn>(exe.at(0x3131190));
+    const auto nativeBackendSnapshot=reinterpret_cast<BackendSnapshotFn>(exe.at(0x3131320));
+    const auto nativeBackendAllocate=reinterpret_cast<BackendAllocateFn>(exe.at(0x3131210));
+    const auto nativeBackendFree=reinterpret_cast<BackendFreeFn>(exe.at(0x3131260));
+    const auto nativeRecordAllocate=reinterpret_cast<RecordAllocateFn>(exe.at(0x312c720));
+    const auto nativeRecordFree=reinterpret_cast<RecordFreeFn>(exe.at(0x312c170));
+    tlsfReserveCallback=exe.at(0x3131310);tlsfInitializeCallback=exe.at(0x31310e0);tlsfSnapshotCallback=exe.at(0x3131320);
+    std::array<uint8_t,72> backendSnapshot,backendSnapshotSaved,backendSnapshotExpected;
+    uint64_t backendInits=0,backendRootInits=0,backendFailures=0,backendResets=0,backendDestroys=0;
+    uint64_t backendBackings=0,backendBackingFrees=0,backendSnapshots=0,backendSnapshotAliases=0,backendOperations=0,backendRecords=0;
+    initializingHeap=&heapFixture.heap;
+    for(unsigned c=0;c<10000;++c) {
+        Dirty(&heapFixture,sizeof heapFixture);Dirty(arenaBytes.data(),arenaBytes.size());Dirty(backendSnapshot.data(),backendSnapshot.size());
+        const bool root=c&1;
+        void* memory=c%3==0?nullptr:arenaBytes.data()+32+(c%4)*8;
+        if(!root && memory && c%17==0)memory=static_cast<uint8_t*>(memory)+1;
+        const uint64_t bytes=c%2?0x8000:0x10000;
+        Write<const char*>(heapFixture.heap.b+0x38,c%7==0?nullptr:"Settings Native Backend");
+        backendMemory=arenaBytes.data()+32+(c%4)*8;backendBytes=c%2?0x10000:0x8000;
+        backendSucceeds=c%11!=0;backendMutation=(c/13)%4;
+        heapPlatformMutation=0;heapThreadValue=Random();heapTypes[1]=exe.at(0xa019d10);
+        heapSaved=heapFixture;arenaSaved=arenaBytes;heapCalls.clear();backingCalls.clear();arenaNotices.clear();
+        const bool expected=root?nativeHeap(&heapFixture.heap,memory,bytes,"Settings Heap",0x2040,8,nullptr,1):
+            nativeBackendInitialize(&heapFixture.heap,memory,bytes);
+        heapExpected=heapFixture;arenaExpected=arenaBytes;const auto expectedCalls=backingCalls;
+        const auto expectedHeapCalls=heapCalls;const auto expectedNotices=arenaNotices;
+        heapFixture=heapSaved;arenaBytes=arenaSaved;heapCalls.clear();backingCalls.clear();arenaNotices.clear();
+        const bool got=root?InitializeHeap(heapFixture.heap,memory,bytes,"Settings Heap",0x2040,8,nullptr,1,heapState,tlsfServices):
+            InitializeTlsfHeap(heapFixture.heap,memory,bytes,backingServices);
+        checks+=5;
+        if(got!=expected || std::memcmp(&heapFixture,&heapExpected,sizeof heapFixture) || arenaBytes!=arenaExpected ||
+           backingCalls!=expectedCalls || heapCalls!=expectedHeapCalls || arenaNotices!=expectedNotices) {
+            std::printf("FAIL TLSF backend initialize%u root%d return%d/%d heap+%zx arena+%zx calls%zu/%zu\n",c,root,got,expected,
+                Difference(reinterpret_cast<uint8_t*>(&heapFixture),reinterpret_cast<uint8_t*>(&heapExpected),sizeof heapFixture),
+                Difference(arenaBytes.data(),arenaExpected.data(),arenaBytes.size()),backingCalls.size(),expectedCalls.size());return 1;
+        }
+        ++backendInits;backendRootInits+=root;backendFailures+=!got;
+        for(const auto& call:backingCalls)backendBackings+=call.kind==0;
+        if(got) {
+            heapSaved=heapFixture;arenaSaved=arenaBytes;arenaNotices.clear();nativeBackendReset(&heapFixture.heap);
+            heapExpected=heapFixture;arenaExpected=arenaBytes;const auto expectedResetNotices=arenaNotices;
+            heapFixture=heapSaved;arenaBytes=arenaSaved;arenaNotices.clear();ResetTlsfHeap(heapFixture.heap,backingServices);checks+=3;
+            if(std::memcmp(&heapFixture,&heapExpected,sizeof heapFixture) || arenaBytes!=arenaExpected || arenaNotices!=expectedResetNotices) {
+                std::printf("FAIL TLSF backend reset%u\n",c);return 1;
+            }
+            ++backendResets;
+        }
+        uint8_t* snapshot=c%4==0?heapFixture.heap.b+0x78:c%4==1?heapFixture.heap.b+0xd8:c%4==2?heapFixture.heap.b+0xe0:backendSnapshot.data();
+        heapSaved=heapFixture;backendSnapshotSaved=backendSnapshot;
+        nativeBackendSnapshot(&heapFixture.heap,snapshot);heapExpected=heapFixture;backendSnapshotExpected=backendSnapshot;
+        heapFixture=heapSaved;backendSnapshot=backendSnapshotSaved;SnapshotTlsfHeap(heapFixture.heap,std::span<uint8_t,72>(snapshot,72));checks+=2;
+        if(std::memcmp(&heapFixture,&heapExpected,sizeof heapFixture) || backendSnapshot!=backendSnapshotExpected) {
+            std::printf("FAIL TLSF backend snapshot%u\n",c);return 1;
+        }
+        ++backendSnapshots;backendSnapshotAliases+=snapshot!=backendSnapshot.data();
+        heapSaved=heapFixture;backingCalls.clear();nativeBackendDestroy(&heapFixture.heap);
+        heapExpected=heapFixture;const auto expectedFrees=backingCalls;heapFixture=heapSaved;backingCalls.clear();
+        DestroyTlsfHeap(heapFixture.heap,backingServices);checks+=2;
+        if(std::memcmp(&heapFixture,&heapExpected,sizeof heapFixture) || backingCalls!=expectedFrees) {
+            std::printf("FAIL TLSF backend destroy%u\n",c);return 1;
+        }
+        ++backendDestroys;for(const auto& call:backingCalls)backendBackingFrees+=call.kind==1;
+    }
+    for(unsigned c=0;c<100000;++c) {
+        Dirty(&heapFixture,sizeof heapFixture);heapSaved=heapFixture;
+        const bool allocate=c%3;
+        void* allocation=c%5==0?nullptr:c%5==1?reinterpret_cast<void*>(1):heapFixture.heap.b+0x80;
+        const uint64_t bytes=Random();const bool skip=(c/5)%2;
+        if(allocate)nativeRecordAllocate(&heapFixture.heap,allocation,bytes,skip);else nativeRecordFree(&heapFixture.heap,bytes);
+        heapExpected=heapFixture;heapFixture=heapSaved;
+        if(allocate)RecordHeapAllocation(heapFixture.heap,allocation,bytes,skip);else RecordHeapFree(heapFixture.heap,bytes);
+        ++checks;++backendRecords;
+        if(std::memcmp(&heapFixture,&heapExpected,sizeof heapFixture)) {std::printf("FAIL TLSF accounting%u\n",c);return 1;}
+    }
+    for(unsigned c=0;c<1000;++c) {
+        Dirty(&heapFixture,sizeof heapFixture);Dirty(arenaBytes.data(),arenaBytes.size());
+        void* memory=arenaBytes.data()+32+(c%4)*8;
+        InitializeTlsfHeap(heapFixture.heap,memory,0x10000,backingServices);
+        std::vector<void*> live;
+        for(unsigned step=0;step<64;++step) {
+            const bool release=step>40 || step%3==2;
+            heapSaved=heapFixture;arenaSaved=arenaBytes;
+            if(release) {
+                const size_t index=live.empty()?0:Random()%live.size();
+                void* allocation=live.empty()?nullptr:live[index];
+                nativeBackendFree(&heapFixture.heap,allocation);heapExpected=heapFixture;arenaExpected=arenaBytes;
+                heapFixture=heapSaved;arenaBytes=arenaSaved;FreeTlsfHeap(heapFixture.heap,allocation);
+                if(allocation)live.erase(live.begin()+index);
+            } else {
+                const uint64_t bytes=1+Random()%4096,alignment=uint64_t(1)<<(3+Random()%6);
+                void* expected=nativeBackendAllocate(&heapFixture.heap,bytes,"Native DDL",alignment);
+                heapExpected=heapFixture;arenaExpected=arenaBytes;heapFixture=heapSaved;arenaBytes=arenaSaved;
+                void* got=AllocateTlsfHeap(heapFixture.heap,bytes,alignment);
+                if(got!=expected) {std::printf("FAIL TLSF backend allocation pointer%u/%u\n",c,step);return 1;}
+                if(got)live.push_back(got);
+            }
+            checks+=2;++backendOperations;
+            if(std::memcmp(&heapFixture,&heapExpected,sizeof heapFixture) || arenaBytes!=arenaExpected) {
+                std::printf("FAIL TLSF backend operation%u/%u release%d heap+%zx arena+%zx\n",c,step,release,
+                    Difference(reinterpret_cast<uint8_t*>(&heapFixture),reinterpret_cast<uint8_t*>(&heapExpected),sizeof heapFixture),
+                    Difference(arenaBytes.data(),arenaExpected.data(),arenaBytes.size()));return 1;
+            }
+        }
+        if(!live.empty()) {std::puts("FAIL TLSF backend release coverage");return 1;}
+    }
     std::printf("settings input original: decode201/%llu bytes0, profile60000/%llu checks0; lexer%llu number%llu string%llu unit%llu filter%llu/%llu whole-reader/value/return checks0; units%llu accepted/%llu null/%llu alias, fatalfilters%llu\n",
         (unsigned long long)decodedBytes,(unsigned long long)profileChecks,(unsigned long long)lexerCalls,(unsigned long long)numberCalls,
         (unsigned long long)stringCalls,(unsigned long long)unitCalls,(unsigned long long)filterCalls,(unsigned long long)checks,
@@ -2310,4 +2474,9 @@ int main() {
     std::printf("settings TLSF original: %llu inits/%llu diagnostics/%llu retained chains/%llu allocations/%llu allocation failures/%llu frees/%llu null frees;whole arena+guards+free-lists+user data+returns+size0\n",
         (unsigned long long)arenaInits,(unsigned long long)arenaErrors,(unsigned long long)arenaChains,
         (unsigned long long)arenaAllocations,(unsigned long long)arenaAllocationFailures,(unsigned long long)arenaFrees,(unsigned long long)arenaNullFrees);
+    std::printf("settings TLSF backend original: %llu initializes/%llu whole heap roots/%llu failed backing/%llu resets/%llu destroys/%llu OS backings/%llu backing frees/%llu snapshots/%llu output aliases/%llu retained operations/%llu accounting;whole heap+arena+guards+ordered platform calls0\n",
+        (unsigned long long)backendInits,(unsigned long long)backendRootInits,(unsigned long long)backendFailures,
+        (unsigned long long)backendResets,(unsigned long long)backendDestroys,(unsigned long long)backendBackings,
+        (unsigned long long)backendBackingFrees,(unsigned long long)backendSnapshots,(unsigned long long)backendSnapshotAliases,
+        (unsigned long long)backendOperations,(unsigned long long)backendRecords);
 }

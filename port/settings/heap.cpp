@@ -45,4 +45,65 @@ bool InitializeHeap(Heap& heap,void* memory,uint64_t bytes,const char* name,uint
     Write(heap.b+0x78,bytes);
     return true;
 }
+
+bool InitializeTlsfHeap(Heap& heap,void* memory,uint64_t bytes,HeapBackingEnv& env) {
+    Write<uint64_t>(heap.b+0xe0,0);Write<uint64_t>(heap.b+0xe8,0);
+    Write<uint64_t>(heap.b+0xd8,0);Write<uint64_t>(heap.b+0xf0,0);
+    if(!memory) {
+        const char* name=Read<const char*>(heap.b+0x38);
+        if(!env.Backing(heap,Read<uint32_t>(heap.b+0x64),memory,bytes,bytes,name?name:"Unnamed"))return false;
+        Write(heap.b+0xe8,memory);
+    }
+    Write(heap.b+0xe0,memory);Write(heap.b+0xf0,bytes);
+    Write(heap.b+0xd8,InitializeArena(memory,bytes,env));
+    return true;
+}
+void ResetTlsfHeap(Heap& heap,ArenaEnv& env) {
+    void* memory=Read<void*>(heap.b+0xe0);
+    const uint64_t bytes=Read<uint64_t>(heap.b+0xf0);
+    Write(heap.b+0xd8,InitializeArena(memory,bytes,env));
+}
+void DestroyTlsfHeap(Heap& heap,HeapBackingEnv& env) {
+    //3131199 calls31362f0, an empty RET;owned backing is released before field clears.
+    if(void* memory=Read<void*>(heap.b+0xe8))env.FreeBacking(Read<uint32_t>(heap.b+0x64),memory);
+    Write<uint64_t>(heap.b+0xd8,0);Write<uint64_t>(heap.b+0xe0,0);
+    Write<uint64_t>(heap.b+0xe8,0);Write<uint64_t>(heap.b+0xf0,0);
+}
+void SnapshotTlsfHeap(Heap& heap,std::span<uint8_t,72> out) {
+    Write(out.data(),Read<uint64_t>(heap.b+0xe0));Write<uint64_t>(out.data()+8,0);
+    Write(out.data()+0x10,Read<uint64_t>(heap.b+0xf0));
+    Write(out.data()+0x18,Read<uint64_t>(heap.b+0x80));
+    Write(out.data()+0x20,Read<uint64_t>(heap.b+0x88));
+    Write<uint32_t>(out.data()+0x40,1);Write<uint32_t>(out.data()+0x38,0);
+}
+void RecordHeapAllocation(Heap& heap,void* allocation,uint64_t bytes,bool skipCount) {
+    if(!allocation) {
+        Write(heap.b+0xb0,Read<uint32_t>(heap.b+0xb0)+1);
+        Write(heap.b+0xb8,Read<uint64_t>(heap.b+0xb8)+bytes);return;
+    }
+    if(!skipCount) {
+        const uint32_t count=Read<uint32_t>(heap.b+0x68)+1;
+        Write(heap.b+0x68,count);
+        const uint32_t peak=Read<uint32_t>(heap.b+0x6c);
+        Write(heap.b+0x6c,std::bit_cast<int32_t>(peak)>std::bit_cast<int32_t>(count)?peak:count);
+    }
+    const uint64_t current=Read<uint64_t>(heap.b+0x80)+bytes;
+    Write(heap.b+0x80,current);
+    const uint64_t prior=Read<uint64_t>(heap.b+0x88);
+    const uint64_t peak=std::bit_cast<int64_t>(prior)>std::bit_cast<int64_t>(current)?prior:current;
+    Write(heap.b+0x88,peak);Write(heap.b+0x90,peak);
+}
+void RecordHeapFree(Heap& heap,uint64_t bytes) {
+    Write(heap.b+0x68,Read<uint32_t>(heap.b+0x68)-1);
+    Write(heap.b+0x80,Read<uint64_t>(heap.b+0x80)-bytes);
+}
+void* AllocateTlsfHeap(Heap& heap,uint64_t bytes,uint64_t alignment) {
+    void* allocation=AllocateArena(Read<void*>(heap.b+0xd8),alignment,bytes);
+    if(allocation)RecordHeapAllocation(heap,allocation,ArenaSize(allocation),false);
+    return allocation;
+}
+void FreeTlsfHeap(Heap& heap,void* allocation) {
+    RecordHeapFree(heap,ArenaSize(allocation));
+    FreeArena(Read<void*>(heap.b+0xd8),allocation);
+}
 }  //namespace msm2::settings

@@ -35,6 +35,11 @@ struct ArenaEnv {
     virtual ~ArenaEnv() = default;
     virtual void Diagnostic(const char* format,uint64_t first,uint64_t second) = 0;  //741160
 };
+struct HeapBackingEnv : ArenaEnv {
+    virtual bool Backing(Heap&,uint32_t flags,void*& memory,uint64_t& bytes,
+                         uint64_t requested,const char* name) = 0;  //312bfa0;actual page/platform provider
+    virtual void FreeBacking(uint32_t flags,void* memory) = 0;  //312c3e0
+};
 struct Errors {
     virtual ~Errors() = default;
     [[noreturn]] virtual void Fatal(Reader&, const char* message) = 0;  // 3151b60
@@ -152,6 +157,14 @@ void* InitializeArena(void* memory,uint64_t bytes,ArenaEnv&);  //3136100;actual 
 void* AllocateArena(void* arena,uint64_t alignment,uint64_t bytes);  //3136430
 void FreeArena(void* arena,void* allocation);  //3136300
 uint64_t ArenaSize(const void* allocation);  //3135cd0
+bool InitializeTlsfHeap(Heap&,void* memory,uint64_t bytes,HeapBackingEnv&);  //31310e0
+void ResetTlsfHeap(Heap&,ArenaEnv&);  //31311e0
+void DestroyTlsfHeap(Heap&,HeapBackingEnv&);  //3131190;arena destroy31362f0 is empty
+void SnapshotTlsfHeap(Heap&,std::span<uint8_t,72> out);  //3131320;ordered/aliased partial writes
+void RecordHeapAllocation(Heap&,void* allocation,uint64_t bytes,bool skipCount);  //312c720
+void RecordHeapFree(Heap&,uint64_t bytes);  //312c170
+void* AllocateTlsfHeap(Heap&,uint64_t bytes,uint64_t alignment);  //3131210
+void FreeTlsfHeap(Heap&,void* allocation);  //3131260
 void ParseAssignment(Reader&,AssignmentEnv&);  //31525b0;literal/argument routing and retained parser restoration
 int32_t FieldIndex(const void* metadata,uint32_t hash);  //30bd000
 void* FieldAddress(const void* metadata,uint32_t index,void* object);  //30bcac0
