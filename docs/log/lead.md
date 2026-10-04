@@ -2336,3 +2336,20 @@ cases positive. Canonical platform_memory_test passed separately. Physical
 page4096 queried from host in fixture, not supplied as Game-ready state.
 Logs physical-memory/{headcheck,checks}.log; actual manager/config/component/
 resource/time/Game hosting still pending, no live Actor or Feel claim.
+
+2026-10-04 17:40 — actual MemoryConfig budget lookup
+
+MemoryBudget30f7cc0 searches initializedc1c4858 array/count32B rows using
+canonical NameHash, then original316cb90 relative-data reread. Common
+msm2::RelativeData3098730 preserves full64 sign test and CDQE low32 relative
+offset; raw arbitrary pointers are compared without dereference in oracle.
+Actual settings/profile/array producer is still required, no budget literal.
+
+Shared785fdbc57c9c7f9369fa1188406dbc64b9d6c656 Linux/Windows+4/4PASS1.78s.
+Nativeportable each100000 budget roots/300000 whole-array/result/reference
+checks0 +100000 full-width raw reference returns0. Original CRC/relative-data/
+index helper and budget parent all intact, no service patch. Duplicates select
+first match; signed nonpositive counts, missing names, random64 values and both
+absolute/relative arrays covered. Existing linear200000 roots unchanged.
+Logs heap-budget/{headcheck,checks}.log. Next configured312c7b0 orchestration
+with required actual backend/bookkeeping/pool/profile providers.

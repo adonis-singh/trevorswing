@@ -3981,3 +3981,9 @@ key-state6d1665475 each800k/800001 whole table+guard0,4/4PASS0.14s. Original
 parents intact; actual heap/desktop/thread/server/queue/input lifecycle still
 required. Startup has not returned. Evidence boot/{mouse-hardware,hardware-
 message,hardware-keys}-shared.log; packet metadata retention renderer-owned.
+
+2026-10-04 17:40 — lead: MemoryBudget30f7cc0 reuses canonicalNameHash and
+shared RelativeData3098730. Shared785fdbc57 Linux/Windows+4/4PASS1.78s; each
+nativeportable100k whole-table/300k0 +100k raw references0, original helpers
+intact. Actual initialized MemoryConfig/profile producer and configured
+manager/Actor/Game remain open. Evidence heap-budget;docs/log/lead.md.
