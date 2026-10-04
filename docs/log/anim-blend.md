@@ -1939,3 +1939,14 @@ Live metadata publication is complete: source9e808be7c, atomic checked-stage
 replacement, Peter688b4bf2/Milese4f7684e SHA prefixes. publication.json records
 full hashes and1133/1269 extents; the only nonzero extensions are actual ab/a3
 bytes proved above. Frozen Run14 copied graph files remain unchanged.
+
+### 2026-10-04 06:40 — Native clock-copy service
+
+CopyNativeClock replaces the original-only BindingEnv clock helper with portable
+28dae90. Partial writes retain the native 3f8-before-3f4 order, held 408 value and
++8 dirty flag even for overlapping inputs.50k direct same/overlapping-buffer cases
+compare whole memory; the retained binding parent now composes that portable
+helper. Total300000 checks0, including the prior250k parent/tag checks. Shared
+2551f4bd4 Linux/all-targets+Windows plugin PASS; graph_binding_oracle1/1 PASS3.99s.
+Logs binding-refresh/clock-{headcheck,shared-test}.log. Native insertion, registry,
+Ready and ownership services remain required; no live graph refresh/Feel claim.
