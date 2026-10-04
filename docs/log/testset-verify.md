@@ -13,7 +13,7 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
   unchanged old-suite rerun or changed-build resume. Root/primary-ownerSTOP aware.
 - Read-only scratch/testset-verify/audit_run14.py --partial checks source/manifest
   hashes, expected job grid, completed counters/statuses against the frozen parser and
-  all existing logs;6852-job checkpoint0 consistency errors/2590 remaining. No tests
+  all existing logs;7897-job checkpoint0 consistency errors/1545 remaining. No tests
   rerun or verification promotion. At completion run without --partial; it refuses
   missing planned jobs. Preserve audit-input-results.json for exact checkpoint SHA.
 - Nonpass evidence now retains saved rc/counters/log first-lines separately for high/
@@ -40,6 +40,27 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
 - tools/verify_run.sh freezes runner and guarded hashes; checkpoints save completion
   order. Existing interruption recovery4/4 and real snapshot/resume/rc/hash4/4 PASS.
   Shared heavy/quiet scheduling stays current-main policy; no duplicate required job.
+
+## 2026-10-04 04:35 — Original graph and Run checkpoint
+
+The saved7897/9442-job checkpoint has0 artifact consistency errors:6441 PASS/
+1252 EMPTY/152 FAIL/52 PART,17511021929 recognized checks/136764 mismatches.
+All228 once checks remain among1545 pending jobs. The exact verifier1949743 and
+completion watcher2114179 continue the same immutable d52d62254 run to its end.
+
+Twenty-seven new nonpass logs retain original rc/counters/first lines and hashes
+in additional-failure-handoff.json, now63 unique cases. Its exact checkpoint source
+SHA is2edc1a1a1fd2316f33c0f4cb409ef841bd6183d0bc4bde916f427ecf85586836.
+Air_tricks graph reports entity490/570,fall71/83,trick95/97 and retag2/3;
+Peterzip_wings635/664+fall39/44;Peterchain1667/1704+fall62/83,24 unsupported;
+Mileschain908/1068+fall70/74,25 unsupported. Native dt6008/5575/6452/6182 includes
+2010/1639/2022/2442 differing from frame dt. The animator received original logs.
+
+Run zip_wall42223/237,air_tricks35754/251,Peterwings43921/242,Peterchain11079/93
+retain driver148/138 differences. Camera-host164731/7211,178757/8008,200854/9637
+retain controller8/38 pointer/numeric differences; the lead received these logs.
+Missing Dive inline inputs, zero-entry DodgeConfig and partial coverage remain
+explicit. No replay, changed-source verdict, domain-cause inference or Feel claim.
 
 ## 2026-10-04 03:57 — Continued immutable run and original failures
 
