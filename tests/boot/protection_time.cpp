@@ -1,5 +1,6 @@
 // Actual OS brackets, retained cache, physical counter and boot-worker/UI marshalling.
 #include "protection_time.h"
+#include "host.h"
 #include "tse/platform_window.h"
 #include <atomic>
 #include <chrono>
@@ -55,7 +56,10 @@ int main()try {
             check(within(source.systemTimeLow(),before,after));check(uiQueries>calls);checks+=2;
         }
         const auto calls=uiQueries;auto previous=source.timestampCounter();
-        for(unsigned trial=0;trial<1024;++trial){const auto value=source.timestampCounter();check(value>previous);previous=value;++checks;}
+        for(unsigned trial=0;trial<1024;++trial){
+            const auto first=source.timestampCounter(),boot=tse::boot::host::rdtsc(),last=source.timestampCounter();
+            check(first>previous);check(boot>=first&&boot<=last);previous=last;checks+=2;
+        }
         check(uiQueries==calls);++checks;
     }catch(...){failure=std::current_exception();}done=true;});
     while(!done)executor.pump(50);worker.join();executor.close();

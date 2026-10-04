@@ -135,14 +135,11 @@ void cpuid(uint64_t* g) {
         }
     fatal("boot: cpuid leaf " + std::to_string(leaf) + " subleaf " + std::to_string(sub));
 }
-// rdtsc: GTA's protection times stretches of its own code with it. A 3 GHz count over the same uptime that also
-// advances kTscPerRead per read, as consecutive reads on one thread do
-// This protection-only timestamp model remains a separate required hardware boundary.
-constexpr uint64_t kTscOriginMs = 3600000, kTscHz = 3000000000, kTscPerRead = 100;
-uint64_t gTscReads = 0;
+// Original protection RDTSC reads the physical counter, independently of game QPC.
 uint64_t rdtsc() {
-    const unsigned __int128 ticks = static_cast<unsigned __int128>(gTimer->counter()) * kTscHz / gFrequency;
-    return kTscOriginMs * (kTscHz / 1000) + static_cast<uint64_t>(ticks) + kTscPerRead * ++gTscReads;
+    const auto counter=simd::hardwareTimestampCounter();
+    if(!counter)throw std::logic_error("boot: physical RDTSC is unavailable");
+    return *counter;
 }
 
 // 0x149060, whose first 28 bytes the dump lost to two jump stubs, rebuilt from its tail and from 0x155390: the
