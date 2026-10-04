@@ -413,6 +413,9 @@ struct AssignmentServices final : AssignmentEnv {
     [[noreturn]] void ExpectedToken(Reader& r,uint32_t kind) override {
         assignmentServiceCalls.push_back({0,kind,0,0,nullptr});Fatal(r,"controlled expected token");
     }
+    [[noreturn]] void FatalName(Reader& r,const char* text,uint32_t length,const char* name) override {
+        assignmentServiceCalls.push_back({6,0,length,0,name});Fatal(r,text);
+    }
     [[noreturn]] void ArgumentError(Reader& r,int32_t index,const char* alias,int32_t count) override {
         assignmentServiceCalls.push_back({1,uint32_t(index),uint32_t(count),0,alias});
         Fatal(r,"Insufficient arguments provided to satisfy $%d when processing command alias \"--%s\". %d were provided.");
@@ -427,16 +430,6 @@ struct AssignmentServices final : AssignmentEnv {
         assignmentDestination[9]^=uint8_t(op+kind);
         MutateAssignment(r);
     }
-    void SelectName(Reader& r,uint32_t op,const char* name,uint32_t length) override {
-        assignmentServiceCalls.push_back({4,op,length,NameHash(name,length),name});
-        while(Read<uint32_t>(r.b+0x118)==19) {
-            nativeLex(&r,r.b+0x118);
-            if(Read<uint32_t>(r.b+0x118)!=0)ExpectedToken(r,0);
-            nativeLex(&r,r.b+0x118);
-        }
-        assignmentDestination[10]^=uint8_t(op+length);
-        MutateAssignment(r);
-    }
     void Array(Reader& r,uint32_t op) override {
         assignmentServiceCalls.push_back({5,op,0,0,nullptr});
         while(Read<uint32_t>(r.b+0x118)!=16 && Read<uint32_t>(r.b+0x118)!=24)
@@ -448,11 +441,11 @@ struct AssignmentServices final : AssignmentEnv {
     }
 } assignmentServices;
 void MSABI NativeAssignString(Reader* r,uint32_t operation,const Token* value) {assignmentServices.String(*r,operation,*value);}
-void MSABI NativeAssignName(Reader* r,uint32_t operation,const char* name,uint32_t length) {assignmentServices.SelectName(*r,operation,name,length);}
 void MSABI NativeAssignArray(Reader* r,uint32_t operation) {assignmentServices.Array(*r,operation);}
 [[noreturn]] void MSABI NativeAssignExpected(Reader* r,uint32_t kind) {assignmentServices.ExpectedToken(*r,kind);}
 [[noreturn]] void MSABI NativeAssignFatal(Reader* r,const char* text,uint64_t first,const char* alias,uint32_t count) {
     if(std::strstr(text,"Insufficient arguments"))assignmentServices.ArgumentError(*r,int32_t(first),alias,int32_t(count));
+    if(std::strstr(text,"%.*s"))assignmentServices.FatalName(*r,text,uint32_t(first),alias);
     if(std::strstr(text,"Unexpected %s token while skipping array"))
         assignmentServices.UnexpectedArrayToken(*r,Read<uint32_t>(r->b+0x118));
     assignmentServices.Fatal(*r,text);
@@ -1616,7 +1609,6 @@ int main() {
     }
     std::memcpy(exe.at(0x31525b0),originalAssignmentCode.data(),originalAssignmentCode.size());
     exe.patch_jump(0x31511a0,reinterpret_cast<void*>(&NativeAssignString));
-    exe.patch_jump(0x3150f70,reinterpret_cast<void*>(&NativeAssignName));
     exe.patch_jump(0x3150510,reinterpret_cast<void*>(&NativeAssignArray));
     exe.patch_jump(0x3151c00,reinterpret_cast<void*>(&NativeAssignExpected));
     exe.patch_jump(0x3151b60,reinterpret_cast<void*>(&NativeAssignFatal));
@@ -1632,6 +1624,16 @@ int main() {
     constexpr const char* argumentTexts[]={"110 K", "true", "\"alias text\"", "Alpha | Beta", "[1,2,3]", "\"$2\"", "", "1.25"};
     std::array<const char*,3> arguments;
     alignas(8) std::array<uint8_t,64> assignData,assignSaved,assignExpected;
+    alignas(8) std::array<uint8_t,0x40> assignNameType;
+    std::array<uint32_t,8> assignNameHashes,assignNameMasks;
+    for(unsigned i=0;i<assignNameHashes.size();++i) {
+        constexpr const char* names[]={"Alpha","Beta","Gamma","None"};
+        assignNameHashes[i]=NameHash(names[i%4]);assignNameMasks[i]=uint32_t(1)<<i;
+    }
+    Dirty(assignNameType.data(),assignNameType.size());
+    Write<uint32_t>(assignNameType.data(),assignNameMasks.size());Write<int32_t>(assignNameType.data()+0xc,assignNameHashes.size());
+    Write(assignNameType.data()+0x18,assignNameMasks.data());Write(assignNameType.data()+0x20,assignNameHashes.data());
+    Write(assignNameType.data()+0x28,assignNameHashes.data());
     assignmentDestination=assignData.data();
     for(unsigned c=0;c<120000;++c) {
         const char* text=assignmentTexts[c%std::size(assignmentTexts)];
@@ -1642,7 +1644,7 @@ int main() {
         const uint8_t group=uint8_t((c/3)%5),type=uint8_t((c/5)%17);
         selected[0]=type;selected[1]=group;
         //Unknown type/group guards precede operator/literal dispatch; null skips those guards.
-        Write<void*>(selected+0x10,c%11==0?nullptr:assignData.data());Write<void*>(selected+0x18,nullptr);
+        Write<void*>(selected+0x10,c%11==0?nullptr:assignData.data());Write<void*>(selected+0x18,assignNameType.data());
         reader.b[0x140]=c%13==0;
         Write<uint32_t>(reader.b+0xd48,c%19==0?0xabcdef:0);
         for(unsigned i=0;i<arguments.size();++i)arguments[i]=argumentTexts[(c/7+i)%std::size(argumentTexts)];
@@ -1673,6 +1675,92 @@ int main() {
         ++assignmentRoots;assignmentSkipped+=savedReader.b[0x140] || Read<uint32_t>(savedReader.b+0xd48);
         assignmentFatal+=fatal;fullAssignmentDivisions+=divisionFault;assignmentCallbacks+=assignmentServiceCount;
         assignmentArguments+=Read<int32_t>(reader.b+0xd78)!=Read<int32_t>(savedReader.b+0xd78);
+    }
+    using SelectValueFn=int32_t(MSABI*)(const void*,uint32_t);
+    using BitMaskFn=bool(MSABI*)(const void*,uint32_t,uint32_t*);
+    using AssignNameFn=void(MSABI*)(Reader*,uint32_t,const char*,uint32_t);
+    const auto nativeSelectValue=reinterpret_cast<SelectValueFn>(exe.at(0x30bcfd0));
+    const auto nativeBitMask=reinterpret_cast<BitMaskFn>(exe.at(0x30bc9a0));
+    const auto nativeAssignName=reinterpret_cast<AssignNameFn>(exe.at(0x3150f70));
+    alignas(8) std::array<uint8_t,0x40> nameMetadata,nameMetadataSaved,nameMetadataExpected;
+    std::array<uint32_t,32> nameHashes,nameHashesSaved,nameHashesExpected,nameMasks,nameMasksSaved,nameMasksExpected;
+    uint64_t nameLookups=0,nameAssignments=0,nameAssignmentFatals=0,nameLookupHits=0,nameLookupAliases=0;
+    for(unsigned c=0;c<100000;++c) {
+        Dirty(nameMetadata.data(),nameMetadata.size());Dirty(nameHashes.data(),sizeof nameHashes);Dirty(nameMasks.data(),sizeof nameMasks);
+        const int32_t selectCount=int32_t(c%23)-5;const uint32_t bitCount=c%33;
+        const uint32_t hash=c%13==0?0:uint32_t(Random());
+        if(c%3 && selectCount>0)nameHashes[c%uint32_t(selectCount)]=hash;
+        if(c%5 && bitCount)nameHashes[(c+2)%bitCount]=hash;
+        if(c%7==0)nameHashes[0]=hash;
+        Write(nameMetadata.data()+0xc,selectCount);Write(nameMetadata.data(),bitCount);
+        Write(nameMetadata.data()+0x20,selectCount<=0?reinterpret_cast<void*>(1):nameHashes.data());
+        Write(nameMetadata.data()+0x28,bitCount?nameHashes.data():reinterpret_cast<uint32_t*>(1));
+        Write(nameMetadata.data()+0x18,nameMasks.data());
+        uint32_t output=uint32_t(Random()),outputSaved=output;
+        uint32_t* out=c%4==1?reinterpret_cast<uint32_t*>(nameMetadata.data()+0xc):
+            c%4==2?nameHashes.data()+c%32:c%4==3?nameMasks.data()+c%32:&output;
+        nameMetadataSaved=nameMetadata;nameHashesSaved=nameHashes;nameMasksSaved=nameMasks;
+        const int32_t expectedIndex=nativeSelectValue(nameMetadata.data(),hash);
+        const bool expectedFound=nativeBitMask(nameMetadata.data(),hash,out);
+        const uint32_t outputExpected=output;
+        nameMetadataExpected=nameMetadata;nameHashesExpected=nameHashes;nameMasksExpected=nameMasks;
+        nameMetadata=nameMetadataSaved;nameHashes=nameHashesSaved;nameMasks=nameMasksSaved;output=outputSaved;
+        const int32_t index=FindSelectValue(nameMetadata.data(),hash);
+        const bool found=FindBitMask(nameMetadata.data(),hash,out);
+        checks+=4;
+        if(index!=expectedIndex || found!=expectedFound || output!=outputExpected ||
+           nameMetadata!=nameMetadataExpected || nameHashes!=nameHashesExpected || nameMasks!=nameMasksExpected) {
+            std::printf("FAIL name lookup%u select%d/%d bits%u found%d/%d\n",c,index,expectedIndex,bitCount,found,expectedFound);return 1;
+        }
+        ++nameLookups;nameLookupHits+=found;nameLookupAliases+=c%4!=0;
+    }
+    //Controlled four-byte CRC preimage tests the native reserved -1 enum-hash gate exactly.
+    constexpr char reservedName[]={char(0xd1),char(0xfe),char(0x97),char(0x92),0};
+    if(NameHash(reservedName,4)!=0xb055de01u) {std::puts("FAIL reserved enum test hash");return 1;}
+    const char* valueNames[]={"Alpha","Beta","Missing",reservedName,nullptr,"None"};
+    constexpr const char* valueTails[]={"| Beta | Gamma next","| Missing","| 4","| Beta || Gamma","next","","| Alpha"};
+    for(unsigned c=0;c<50000;++c) {
+        const char* text=valueTails[c%std::size(valueTails)];
+        InitializeReader(reader,text,std::strlen(text),"actual-enum-input",1,nullptr);
+        const int32_t level=c%11==0?int32_t(c%2):2;Write(reader.b+0x144,level);
+        auto* selected=reader.b+int64_t(level)*32+0x128;
+        constexpr uint8_t types[]={11,12,11,12,10,13,0};
+        const uint8_t type=types[c%std::size(types)],group=(c/3)%5;
+        selected[0]=type;selected[1]=group;
+        Dirty(nameMetadata.data(),nameMetadata.size());Dirty(assignData.data(),assignData.size());
+        for(unsigned i=0;i<nameHashes.size();++i) {
+            constexpr const char* names[]={"Alpha","Beta","Gamma","None"};
+            nameHashes[i]=c%13==0?0:NameHash(names[i%4]);nameMasks[i]=uint32_t(Random());
+        }
+        const uint32_t count=c%17;
+        Write(nameMetadata.data(),count);Write(nameMetadata.data()+0xc,int32_t(count));
+        Write(nameMetadata.data()+0x18,nameMasks.data());Write(nameMetadata.data()+0x20,nameHashes.data());
+        Write(nameMetadata.data()+0x28,nameHashes.data());
+        void* target=assignData.data();
+        if(c%9==0)target=nullptr;
+        else if(c%7==0)target=nameMetadata.data()+0xc;
+        else if(c%5==0)target=nameHashes.data()+c%32;
+        Write(selected+0x10,target);Write(selected+0x18,nameMetadata.data());
+        const char* name=valueNames[(c/7)%std::size(valueNames)];
+        const uint32_t length=name?uint32_t(std::strlen(name)):c%3;
+        const uint32_t operation=(c/5)%5;
+        savedReader=reader;assignSaved=assignData;nameMetadataSaved=nameMetadata;nameHashesSaved=nameHashes;nameMasksSaved=nameMasks;
+        assignmentServiceCalls.clear();fatal=false;fatalText.clear();
+        if(!sigsetjmp(failureJump,1))nativeAssignName(&reader,operation,name,length);
+        const bool expectedFatal=fatal;const auto expectedFatalText=fatalText;const auto expectedCalls=assignmentServiceCalls;
+        expectedReader=reader;assignExpected=assignData;nameMetadataExpected=nameMetadata;nameHashesExpected=nameHashes;nameMasksExpected=nameMasks;
+        reader=savedReader;assignData=assignSaved;nameMetadata=nameMetadataSaved;nameHashes=nameHashesSaved;nameMasks=nameMasksSaved;
+        assignmentServiceCalls.clear();fatal=false;fatalText.clear();
+        if(!sigsetjmp(failureJump,1))AssignName(reader,operation,name,length,assignmentServices);
+        checks+=5;
+        if(fatal!=expectedFatal || fatalText!=expectedFatalText || assignmentServiceCalls!=expectedCalls ||
+           std::memcmp(&reader,&expectedReader,sizeof reader) || assignData!=assignExpected ||
+           nameMetadata!=nameMetadataExpected || nameHashes!=nameHashesExpected || nameMasks!=nameMasksExpected) {
+            std::printf("FAIL name assignment%u type%u group%u op%u reader+%zx value+%zx fatal%d/%d %s/%s\n",c,type,group,operation,
+                Difference(reader.b,expectedReader.b,sizeof reader.b),Difference(assignData.data(),assignExpected.data(),assignData.size()),
+                fatal,expectedFatal,fatalText.c_str(),expectedFatalText.c_str());return 1;
+        }
+        ++nameAssignments;nameAssignmentFatals+=fatal;
     }
     std::printf("settings input original: decode201/%llu bytes0, profile60000/%llu checks0; lexer%llu number%llu string%llu unit%llu filter%llu/%llu whole-reader/value/return checks0; units%llu accepted/%llu null/%llu alias, fatalfilters%llu\n",
         (unsigned long long)decodedBytes,(unsigned long long)profileChecks,(unsigned long long)lexerCalls,(unsigned long long)numberCalls,
@@ -1729,4 +1817,7 @@ int main() {
         (unsigned long long)assignmentRoots,(unsigned long long)assignmentSkipped,(unsigned long long)assignmentFatal,
         (unsigned long long)fullAssignmentDivisions,(unsigned long long)assignmentCallbacks,(unsigned long long)assignmentArguments,
         (unsigned long long)inputSubstitutions,(unsigned long long)inputRestarts);
+    std::printf("settings enum/bitfield original: %llu lookups/%llu hits/%llu output aliases;%llu assignments/%llu fatal edges;whole metadata+hashes+masks+Reader+destination+errors0\n",
+        (unsigned long long)nameLookups,(unsigned long long)nameLookupHits,(unsigned long long)nameLookupAliases,
+        (unsigned long long)nameAssignments,(unsigned long long)nameAssignmentFatals);
 }

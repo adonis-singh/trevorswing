@@ -76,12 +76,16 @@ struct ContextEnv {
     virtual ~ContextEnv() = default;
     virtual uint32_t ThreadId() = 0;  //30836f0;actual platform thread identity
 };
-struct AssignmentEnv : Errors {
+struct NameAssignmentEnv : Errors {
+    [[noreturn]] virtual void ExpectedToken(Reader&,uint32_t kind) = 0;  //3151c00
+    [[noreturn]] virtual void FatalName(Reader&,const char* format,uint32_t length,const char* name) = 0;
+};
+struct AssignmentEnv : NameAssignmentEnv {
     [[noreturn]] virtual void ExpectedToken(Reader&,uint32_t kind) = 0;  //3151c00
     [[noreturn]] virtual void ArgumentError(Reader&,int32_t index,const char* alias,int32_t count) = 0;
     [[noreturn]] virtual void UnexpectedArrayToken(Reader&,uint32_t kind) = 0;
     virtual void String(Reader&,uint32_t operation,const Token&) = 0;  //31511a0
-    virtual void SelectName(Reader&,uint32_t operation,const char* name,uint32_t length) = 0;  //3150f70
+    virtual void SelectName(Reader&,uint32_t operation,const char* name,uint32_t length);  //3150f70;native default
     virtual void Array(Reader&,uint32_t operation) = 0;  //3150510
 };
 
@@ -109,6 +113,9 @@ SceneSettings* ConstructSceneSettings(SceneSettings&);  //2ff7490; zeros full ty
 bool ResetSceneSettings(SceneSettings&);  //2ff7460; native defaults preserve tail padding
 void AssignInteger(Reader&, uint32_t operation, uint64_t value, Errors&);  //314f240; current typed selector
 void AssignDouble(Reader&, uint32_t operation, double value, Errors&);  //314ec70
+int32_t FindSelectValue(const void* metadata,uint32_t hash);  //30bcfd0;first matching enum index
+bool FindBitMask(const void* metadata,uint32_t hash,uint32_t* out);  //30bc9a0;write only on match
+void AssignName(Reader&,uint32_t operation,const char* name,uint32_t length,NameAssignmentEnv&);  //3150f70
 void ParseAssignment(Reader&,AssignmentEnv&);  //31525b0;literal/argument routing and retained parser restoration
 int32_t FieldIndex(const void* metadata,uint32_t hash);  //30bd000
 void* FieldAddress(const void* metadata,uint32_t index,void* object);  //30bcac0

@@ -80,6 +80,71 @@ uint64_t Unsigned64(tse::simd::f64x2 value) {
 }
 }
 
+int32_t FindSelectValue(const void* metadata,uint32_t hash) {
+    const auto* type=static_cast<const uint8_t*>(metadata);
+    const int32_t count=Read<int32_t>(type+0xc);
+    const auto* hashes=Read<const uint8_t*>(type+0x20);
+    for(int64_t index=0;index<count;++index)
+        if(Read<uint32_t>(hashes+index*4)==hash)return int32_t(index);
+    return -1;
+}
+bool FindBitMask(const void* metadata,uint32_t hash,uint32_t* out) {
+    const auto* type=static_cast<const uint8_t*>(metadata);
+    const uint32_t count=Read<uint32_t>(type);
+    if(count) {
+        const auto* hashes=Read<const uint8_t*>(type+0x28);
+        for(uint32_t index=0;index<count;++index)if(Read<uint32_t>(hashes+uint64_t(index)*4)==hash) {
+            const auto* values=Read<const uint8_t*>(type+0x18);
+            const uint32_t value=Read<uint32_t>(values+uint64_t(index)*4);
+            Write(out,value);return true;
+        }
+    }
+    return false;
+}
+void AssignName(Reader& reader,uint32_t operation,const char* name,uint32_t length,NameAssignmentEnv& env) {
+    const int32_t depth=Read<int32_t>(reader.b+0x144);
+    if(depth<2)env.Fatal(reader,"Can't apply a setting without an object");
+    const auto* selected=reader.b+int64_t(depth)*32+0x128;
+    if(!Read<void*>(selected+0x10))return;
+    if(selected[1]>=3)env.Fatal(reader,"Unknown or unsupported assignment");
+    if(selected[0]==11) {
+        if(operation)env.Fatal(reader,"Only vanilla assignment makes sense for selects");
+        const uint32_t hash=NameHash(name,length);
+        const int32_t index=FindSelectValue(Read<const void*>(selected+0x18),hash);
+        if(index==-1 && hash!=0xb055de01u)env.FatalName(reader,"No such select value: \"%.*s\"",length,name);
+        Write<int32_t>(Read<void*>(selected+0x10),index);
+        return;
+    }
+    if(selected[0]!=12)env.Fatal(reader,"Unsupported field type");
+    uint32_t accumulated=0,iteration=0;
+    auto* current=reader.b+0x118;
+    for(;;) {
+        const int32_t prior=std::bit_cast<int32_t>(iteration++);
+        if(prior>0) {
+            if(Read<uint32_t>(current)!=0)env.ExpectedToken(reader,0);
+            Token value;std::memcpy(value.b,current,32);
+            NextToken(reader,current);
+            name=Read<const char*>(value.b+0x10);length=Read<uint32_t>(value.b+0x18);
+        }
+        uint32_t mask;
+        if(!FindBitMask(Read<const void*>(selected+0x18),NameHash(name,length),&mask))
+            env.FatalName(reader,"No such bit in bit field: \"%.*s\"",length,name);
+        accumulated|=mask;
+        if(Read<uint32_t>(current)!=19)break;
+        NextToken(reader,current);
+    }
+    void* target=Read<void*>(selected+0x10);
+    switch(operation) {
+        case 0:Write(target,accumulated);break;
+        case 1:Write(target,Read<uint32_t>(target)|accumulated);break;
+        case 2:Write(target,Read<uint32_t>(target)&~accumulated);break;
+        default:env.Fatal(reader,"Assignment type does not make sense for bitfields");
+    }
+}
+void AssignmentEnv::SelectName(Reader& reader,uint32_t operation,const char* name,uint32_t length) {
+    AssignName(reader,operation,name,length,*this);
+}
+
 void ParseAssignment(Reader& reader,AssignmentEnv& env) {
     auto* current=reader.b+0x118;
     Token operation;
