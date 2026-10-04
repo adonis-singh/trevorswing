@@ -497,6 +497,8 @@ roots+=(--root 6ebec0 --root 4d9a80 --root fe60f0 --root ff0080 --root ff0040)
 roots+=(--root ac2d70 --root ac30e0 --root ac27b0)
 # Native phase156e00 timing poll: actual QPC service + registered callback, no frame-clock shortcut.
 roots+=(--root ce16b0)
+# Native file line wrapper uses the existing buffered reader103bd0/refill1037e0 and device size service.
+roots+=(--root 4f92a0)
 # Native phase156e00 debug drain/barrier and its32-entry message enqueue.
 # Register-held imports retain their actual API identity; callback pointers stay dynamic.
 roots+=(--root 12f8e0 --root 12f620
