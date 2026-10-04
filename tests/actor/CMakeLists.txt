@@ -520,3 +520,13 @@ target_include_directories(model_defaults_portable PRIVATE ${PROJECT_SOURCE_DIR}
 target_compile_definitions(model_defaults_portable PRIVATE TSE_SIMD_PORTABLE=1)
 target_link_libraries(model_defaults_portable PRIVATE msm2port)
 add_test(NAME model_defaults_portable COMMAND model_defaults_portable)
+add_executable(asset_update_oracle asset_update_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(asset_update_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(asset_update_oracle PRIVATE msm2port)
+add_test(NAME asset_update_oracle COMMAND asset_update_oracle)
+add_executable(asset_update_portable asset_update_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp
+    ${PROJECT_SOURCE_DIR}/port/actor/resource_queue.cpp)
+target_include_directories(asset_update_portable PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_compile_definitions(asset_update_portable PRIVATE TSE_SIMD_PORTABLE=1)
+target_link_libraries(asset_update_portable PRIVATE msm2port)
+add_test(NAME asset_update_portable COMMAND asset_update_portable)

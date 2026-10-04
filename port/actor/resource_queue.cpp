@@ -58,4 +58,28 @@ void GatherAssetLoads(void* manager,uint16_t* count,void* assetIds,void* request
     if(all)Write<uint16_t>(manager,0xc0,0);
     Write(count,0,outputCount);Write(consumerCount,0,specialCount);
 }
+void UpdateAssetManagers(std::span<void* const,25> registered,const AssetQueueState& state,
+                         AssetUpdateServices& services){
+    uint32_t pending=0;
+    for(auto* manager:registered)if(manager)pending+=Read<uint16_t>(manager,0xc0);
+    msm2::scratch::Scope scope;
+    services.BeginScratch(scope);
+    void* ids=services.AllocateScratch(uint64_t(pending)*8,0,0);
+    void* indices=services.AllocateScratch(uint64_t(pending)*2,0,0);
+    void* consumers=services.AllocateScratch(uint64_t(pending)*8,0,0);
+    void* requests=services.AllocateScratch(uint64_t(pending)*8,0,0);
+    uint16_t count=0,consumerCount=0;
+    for(auto* manager:registered)if(manager)
+        GatherAssetLoads(manager,&count,ids,requests,&consumerCount,indices,consumers,state,services);
+    alignas(8) uint8_t request[0x38];
+    Write<uint64_t>(request,0x20,0);
+    Write<uint16_t>(request,0x2c,0);
+    Write<uint8_t>(request,0x34,0);
+    Write(request,0,ids);Write(request,8,requests);
+    Write(request,0x10,indices);Write(request,0x18,consumers);
+    Write(request,0x28,count);Write(request,0x2a,consumerCount);
+    Write<uint32_t>(request,0x30,0);
+    services.SubmitLoads(request);
+    services.EndScratch(scope);
+}
 }
