@@ -654,6 +654,7 @@ MSABI void initDebug(void* object, uint32_t key, uint64_t value) {
 void originalManagerInitialize() {
     auto& original = ts::Oracle::get();
     const auto image = uintptr_t(original.exe.base);
+    original.exe.set_import("vcruntime140.dll!memset", original.crt<const void*>("memset"));
     const std::pair<uint32_t, const void*> services[] = {
         {0xf230a0, reinterpret_cast<const void*>(&initCache)},
         {0x3b2dd70, reinterpret_cast<const void*>(&initPrius<0x3b2dd70>)},
