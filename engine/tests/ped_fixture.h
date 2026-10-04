@@ -8,6 +8,7 @@ struct PedFixture final:tse::traffic::TrafficServices {
     void call(LiftCpu& cpu,uint64_t target,bool import) final {
         if(!import)switch(liftCode(target)) {
         case 0x241aa30:case 0xc15d50:return;
+        case 0xff1b00:tse::traffic::FragmentChildEnabled(cpu);return;
         case 0x15f120:if(!heading)liftBadTarget(0,0x15f120);cpu.x[0]=heading(cpu.g[1]);return;
         case 0x15f480:if(!pitch)liftBadTarget(0,0x15f480);cpu.x[0]=pitch(cpu.g[1]);return;
         }

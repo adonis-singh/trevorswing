@@ -944,3 +944,24 @@ runtime710 body unchanged. First failed full logs/source retained. Narrow20k
 retained710 diagnosis links unchanged published710 object; compile waits current
 capture quiet. Unrelated full-suite guard remains, so it will not be reported as
 a CTest PASS. Matching full shared rerun follows. No masks/tolerance changes.
+
+### 2026-10-04 05:12 — canonical fragment query in ped ProcessPhysics
+
+World owner completed ff1b00 and its actual boot dispatch on b8a295c8a: the
+whole-CPU 31-instruction query covers null, default and both authored table
+branches. ProcessPhysics now imports that canonical FragmentChildEnabled
+through CallTrafficService with the original pushed return slot, removing its
+partial duplicate. PedFixture dispatches the required provider to the same
+canonical body. Regeneration retains all original trace unions and changes
+only 1b67620; six other ped .inc SHA values are exact. Runtime services still
+require an actual fragment/model registry. Native and portable syntax PASS; required provider header syntax PASS. Five affected
+recording-session ProcessPhysics comparisons await publication.
+
+Reaction710 diagnostic linked the corrected oracle unit against unchanged
+published bb8 bodies: 40000 calls/720000 checks/0 differences, 7444 events and
+1508 controlled list allocations. The binary retains the unrelated full-suite
+guard and exits1, so this is diagnostic evidence only. Full corrected6 tests
+are pinned to 9a1b4ee69098d36f428265a51255718bb0074dd7. A runner output-path
+error was corrected while its log was open: active outputs moved to
+contact-reactions-fixed; first failure log/fingerprints restored from frozen
+bb8 CTest LastTest.log/source. Both failures and correction remain documented.

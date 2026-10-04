@@ -37,6 +37,10 @@ for root in roots:
         address=args[k+1].split('=')[0]
         if address in ['241aa30','138150','1381b0','15f120','15f480','c15d50','51215ac','5121374','5121f0c']:
             args[k+1]=f'{address}=tse::traffic::CallTrafficService(c,G(0x{address}),{{entry_rsp}}'+(',true);' if args[k]=='--icall' else ');')
+    if root=='1b67620':
+        # ff1b00 is the checked canonical world fragment-child query, with full native CPU/caller stack.
+        if not any(args[i]=='--call' and args[i+1].startswith('ff1b00=') for i in range(len(args)-1)):
+            args+=['--call','ff1b00=tse::traffic::CallTrafficService(c,G(0xff1b00),{entry_rsp});']
     if root in bounded:
         traces=[Path(f'data/scratch/physics-runtime/{name}.trace') for name in bounded[root]]
         observed={}
