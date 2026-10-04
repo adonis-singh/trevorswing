@@ -128,14 +128,19 @@ struct Game::Impl {
         nativeSettings.registerMainThread();
         actorScratch=std::make_unique<Msm2ActorScratch>(nativeSettings,*actorHeaps);
         if(!actorScratch->initialize())fatal("native Actor Scratch startup failed");
+        if(!actorHeaps->initializeAssets())fatal("native Small/Large AssetHeap startup failed");
         actorRegistry=std::make_unique<Msm2ComponentRegistry>(nativeSettings,*actorHeaps,*actorScratch);
         if(!actorRegistry->initialize())fatal("native Actor component registry startup failed");
+        //Model resource startup precedes scene/window drawing and uses the same
+        //physical device even during headless simulation. All borrowers die first.
+        graphicsDevice=std::make_unique<GraphicsDevice>(s.instanceExtensions);
         actorResources=std::make_unique<Msm2ActorResources>(nativeSettings,*actorHeaps);
         if(!actorResources->initialize())fatal("native Actor resource manager startup failed");
         wind::gWindHost = &windHost;
         wind::windInit(ambient.weather);
         if (s.render) {
-            renderer = std::make_unique<Renderer>(cache, groups, s.instanceExtensions, s.msm2Dir);
+            const auto device=graphicsDevice->handle();
+            renderer = std::make_unique<Renderer>(cache, groups, s.instanceExtensions, s.msm2Dir,&device);
         }
         ped.pos = s.pos;
         ped.heading = s.heading;
@@ -151,6 +156,7 @@ struct Game::Impl {
     Boot boot;
     // Actual authored capacities and heap budgets for native Actor creation.
     Msm2SettingsHost nativeSettings;
+    std::unique_ptr<GraphicsDevice> graphicsDevice;
     std::unique_ptr<Msm2ActorHeaps> actorHeaps;
     std::unique_ptr<Msm2ActorScratch> actorScratch;
     std::unique_ptr<Msm2ComponentRegistry> actorRegistry;

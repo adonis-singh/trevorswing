@@ -85,8 +85,6 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
     void* createdCallback;
     void* acquireFilter;
     uint32_t acquireSequence;
-    msm2::settings::Heap smallAssets,largeAssets;
-    uint64_t assetBegin,assetEnd;
     bool attempted=false,ready=false;
     struct Registration {void* callback;void* manager;};
     std::vector<Registration> destructors;
@@ -106,11 +104,7 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
          catalogueStrings(Installed<const char*>(host.image(),0xbadd198)),
          createdCallback(Installed<void*>(host.image(),0xbaa0ed8)),
          acquireFilter(Installed<void*>(host.image(),0xbaa0ec8)),
-         acquireSequence(Installed<uint32_t>(host.image(),0xbaa0ed0)),
-         smallAssets(Installed<msm2::settings::Heap>(host.image(),0xbd519d0)),
-         largeAssets(Installed<msm2::settings::Heap>(host.image(),0xbd51ec0)),
-         assetBegin(Installed<uint64_t>(host.image(),0xbd52898)),
-         assetEnd(Installed<uint64_t>(host.image(),0xbd52d88)) {
+         acquireSequence(Installed<uint32_t>(host.image(),0xbaa0ed0)) {
         host.settings().assetManager(); //Parsed native storage must already exist.
         for(auto* manager:registered)if(manager)Required("live existing resource manager producer");
         //Only the Actor descriptor is selected. Every other installed descriptor
@@ -205,11 +199,9 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
     void FreeBaseVirtual(void* callback,void*,uint64_t allocation) override {
         if(callback!=reinterpret_cast<void*>(host.image().imageBase()+0x2960070))
             Required("Actor resource vf6 allocation release");
-        //2960070→2af3820 selects the actual asset heap pair. Pending records
-        //have no backing allocation; canonical312c2f0 returns before heap reads.
-        if(allocation)Required("initialized asset backing heaps2af3820");
-        auto& heap=allocation>=assetBegin&&allocation<assetEnd?smallAssets:largeAssets;
-        msm2::settings::FreeHeap(heap,reinterpret_cast<void*>(allocation),host.heap());
+        //2960070→2af3820 delegates selection to the actual owned asset heaps.
+        //Its null path requires no initialized backing, preserving pending teardown.
+        heaps.releaseAsset(reinterpret_cast<void*>(allocation));
     }
     const char* ProfileName() override {return Profiles(host.image()).name;}
     const char* ProfilePurpose() override {return Profiles(host.image()).purpose;}
