@@ -112,6 +112,8 @@ int main(){
         auto exe=ts::PeImage::load(std::string(std::getenv("HOME"))+"/Games/MSM2/Spider-Man2.exe");
         auto crt=ts::PeImage::load(std::string(std::getenv("HOME"))+"/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll");
         constexpr std::array<std::pair<uint32_t,uint32_t>,5> roots{{{0x2a42210,0x4b9},{0x3074690,7},{0x3074cb0,7},{0x315b160,0x39},{0x506fbf9,6}}};
+        constexpr std::array<uint64_t,5> hashes{0x4deee63bab728736,0x42e1a960defcf86a,0x6ddad31f7f223664,0x48d478cf5ebe79a5,0xa56bcf82b77b3d6f};
+        for(size_t i=0;i<roots.size();++i)Require(Hash(exe.at(roots[i].first),roots[i].second)==hashes[i],"installed original request/provider source changed");
         std::vector<std::vector<uint8_t>> source;for(auto [r,n]:roots)source.emplace_back(exe.at(r),exe.at(r)+n);
         services.bucket=exe.at(0x9f0d860);services.primary=&exe.ref<int32_t>(0xa0160d8);services.secondary=&exe.ref<int32_t>(0xa0160d4);
         services.sequence=&exe.ref<uint32_t>(0xbb8ef5c);services.localization=&exe.ref<uint64_t>(0xbb8ef60);
