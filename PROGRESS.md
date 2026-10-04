@@ -2894,3 +2894,18 @@ allocations/36k frees/28k size queries/20k child-pool routing,whole heap/arena/
 guards/ordered services0;20.092M combined checks0/path. OS/pool/RNG/failure
 providers remain mandatory;native context/profile/Actor startup stillopen.
 Evidence settings-{tlsf-backend,heap-allocation};docs/log/lead.md. No live/Feel.
+
+## 2026-10-04 08:23 — Dodge manager lifetime and initialized delegates
+
+Host-integration shared79d8fd1f24f9fa3d17ffb36d92da97941e3efa4a,
+Linux/Windows+5/5PASS6.00s. Native deactivate/detach50k retained cases/200k
+original callers/3,617,819 checks0; four native message delegates50k retained
+cases/200k original callers/1,103,701 checks0. Whole manager/event/Actor/component/
+cache, native conditional/fallback order, fresh callback reads and linked targets
+compare. Measured native indexed6248/list6252/create3159/recovery4686 guardPASS.
+Totalbinding8,072,2660,priorinitializer/ctor/baseexit/Dodge2.8M retained.
+Required SDK/registry/reaction/reset helpers controlled; actual Actor/resource/
+metadata/provider and driver lifecycle still open, as lead08:20 confirms.
+No Game/current-set/SBS/Feel. Exact logs/sourceSHA in
+scratch/host-integration/dodge/lifetime-delegates-summary.json and
+lifetime-delegates-check.log;details docs/log/host-integration.md.

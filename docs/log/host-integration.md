@@ -733,3 +733,54 @@ No live manager, Game Actor, complete driver/resource lifecycle, current-set or
 Feel claim. Lead retains actual Actor/resource/config producer.1083d30 deactivate
 and1083dc0 detach have been read in full; narrow ownership transfer requested before
 editing. Harness remains sole capture/SBS writer.
+
+
+## 2026-10-04 08:23 — Native manager deactivate/detach and message delegates
+
+Lead ACK07:49 transferred only1083d30 deactivate/1083dc0 detach. They now use
+canonical DodgeLifecycleEnv, with required target-clear10859b0, hit-reaction
+10f4b90, WAMfbb030 and component-lookup services. Deactivate rereads target count
+at each iteration and live cache/Actor after callbacks; bit2 of1d96 is cleared
+before cache198 release, then1cf0 clears before WAM flags. Detach retains the
+native empty base29b9e30, debugkey3, and fresh Actor88 list/tree selection for
+b1f26d0. It clears cache168 only when found. GetHeroPointerCache is deliberately
+not used: that service creates a missing cache, unlike native detach.
+
+Source aeae0ecc8 merged d893708a9fdc71a0def58275e236e4f2e06611a3:
+Linux/Windows+5/5PASS5.95s.50k retained two-deactivate/two-detach cases execute
+200k untouched original callers/3,617,819 checks0. Whole manager/Actor/cache/hit
+state and ordered target/lookup/debug/WAM arguments compare; mutable counts,
+cache/Actor changes and repeated cleanup covered. Required SDK helpers are
+controlled, not claimed as native helper proofs. Shared LastTest.log was later
+overwritten by a concurrent suite; one same-pin binding run saved verbose
+lifetime-output.log. Scratch runner now saves verbose output for future jobs.
+
+Lead ACK08:05 transferred the four delegates installed by10839d0:
+1087ee0/1087cc0/1087e20/1087da0. DodgeManagerMessage dispatches only those native
+RVA identities. It preserves conditional parameter/resolver/attacker fallback,
+Actor registry plus list/tree component lookup, raw8B reaction handle and16B
+scoped creation record, target reset before count/message reads, first matching
+target links and recovery-mode callback before the final live flag clear.
+Message reads are conditional; the inactive1d97 branch reads no event bytes.
+Reached missing fields and unknown delegate identities fail explicitly.
+Actual target/parameter/registry/component/reaction/reset services remain required.
+
+Initial source e8156c355 merged bc89a8d98,200k original calls/1,103,697 checks0,
+5/5PASS6.23s. The fixture was then strengthened to alternate legal Actor headers
+and count actual native service calls. Final7356b2258 merged
+79d8fd1f24f9fa3d17ffb36d92da97941e3efa4a:Linux/Windows+5/5PASS6.00s.
+50k retained cases/200k untouched original delegates/1,103,701 checks0.
+Native indexed6248/list6252/create3159/recovery4686 all pass positive coverage
+guards. Whole manager/linked targets, event, Actor/component bytes and ordered
+conditional/scoped arguments compare. Native event/Prius/Actor/registry helpers
+are controlled; no retained game input or SDK producer was fabricated.
+Total dodge_binding8,072,266 checks0; initializer1,800,002,constructor400003,
+base exit1,150,509 and nativeDodge2.8M proofs retained.
+
+Exact evidence/source hashes: dodge/lifetime-delegates-summary.json and
+lifetime-delegates-check.log. Prior lifecycle and initial delegate logs retained
+under lifetime-pass-* and delegates-first-pass-*; original import failure remains.
+No gameplay/render/current-set/SBS/Feel claim. Lead08:20 confirms actualActor/time
+producer remains open (resource38/40, Scene/ActorPoolAcquire/component startup,
+Settings/profile/context/storage). Native driver/resource/config and SDK-provider
+inputs remain gates. Harness owns matching capture and acceptance pipeline.
