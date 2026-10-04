@@ -1720,3 +1720,22 @@ positive/null/membership/mapping counts matchdevelopment. No oldnative
 branches/services/recordings/defaults changed. Recording34player-task routes
 continue on SAMEpin; original-recorded failures separate, no live/DRIVING1/Feel.
 Evidence task-queries/shared/{verdict.json,aggregate.log,source-check-final.log}.
+
+2026-10-04 17:20 — seat-query recorded followup stops at remaining mode parent
+
+Shared22dcc3ee nineteen controlled modes/73.3M andfull45held proof remain
+positive. Frozen1374-frame34player routes stop after10completed direct routes
+onAApre:800calls/3110nativechecks90differences,45uncovered16d391f. Existing
+preconsolidation baseline same800calls/3200native0 retained. Failures are the
+remaining partial16d3750 branch, not a numerical mismatch after executing it.
+Original-recorded4799checks50differences onthis AApre route remain independent.
+Watcherexit5,failedlog/firstframe676 preserved; no whole34/full driving claim.
+
+World16:56 transferred canonical16d3750 parent+pure speed helpere2c940;
+complete source/normal relift nowcovers16d391f andentire parent, preserving
+all1295 otherDD bodies andall1430AI/107pre survivors. Existingbootcd50c0
+body16ins unchanged; player/speed/control providers stayrequired. Nativefirst
+modeoracle faultedbeforecomparison atoriginal16d3926 (NULL pendingpointer
+withpedflag2). GDB provedinvalid fixture combination; onlynewfixture clears
+flag2 whenpendingNULL, productionparent unchanged. Allfailedlogs retained.
+New parent numerical andrequired-callee recording integration pending.
