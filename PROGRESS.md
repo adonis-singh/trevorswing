@@ -3643,6 +3643,8 @@ located38modelpath/40Scene,not synthesized. No live/Feel. actor-names logs.
 2026-10-04 11:53 — world-population: actualzonearrays e46f838a4 Linux/Windows+82/82PASS69.87s;native+direct/boot each50k/250k(+3boot)state-order0,23810alloc/constructors/21400frees/5755boundchanges. All5 rootsintact/old80inputs retained. Actualguard/PEB/metadata/heap/data/bootreturn+Gameworld open,noFeel. Logs population-zone-arrays-anchored-shared-*.
 
 2026-10-04 11:59 — world-population: actualtype1 zonehash8e266226f Linux/Windows+84/84PASS71.76s;each50k/250k(+3boot)state-order0,25khashes/23810constructors/5755boundchanges. All8rootsintact/old82inputs retained. Registryupdatesedd1d7a82 existingrouting6/6PASS3.15s,151CPU/45Slices. Actualguard/PEB/metadata/heap/data/bootreturn+Gameworld open,noFeel. Logs population-zone-hash-shared-* andworld-registry-update-routes-shared-*.
+
+2026-10-04 15:56 — world-population: canonical source/registry six world routes7c1996b4f Linux/Windows+6/6 existing routing regressionsPASS2.88s,157CPU/45Slices;physics5b5bef74534checks+45held/225engine0/45SHA reused,no bodycopy/newwholeframe claim. Protectedzone entry58functions remains partial:ebe266aab oldcycle2PASS/newzone nativeGS60 failure10.48s;exactepoch/source audits identify requiredPEB/thread-context/ntdll query/guestFLAGS. Actualruntime producers/fullboot/Gameworld stillrequired,noFeel. Logs world-registry-source-routes-shared-*;docs/log/world-population.md.
 2026-10-04 11:40 — vehicle-runtime: cinematic getter53 shared5fdeab802
 all14modes36.6M0,5/5 tests6.31s,full45held/225engine0,14 source hashes exact.
 Native15f0a0 reads camCinematicDirector,not input controller;labels corrected
