@@ -114,16 +114,17 @@ struct NativeMouse {
     int type;uint64_t window;uint32_t time;unsigned button;
     float x,y;std::array<int32_t,2> point;
     std::optional<WindowPointerPacket> pointer;
+    WindowX11Packet packet;
     bool motionUsed=false,actionUsed=false;
 };
 thread_local std::optional<NativeMouse> nativeMouse;
 void mouseSource(int type,uint64_t window,uint64_t time,unsigned button,double x,double y,double rootX,double rootY,
-                 std::optional<WindowPointerPacket> pointer) {
+                 std::optional<WindowPointerPacket> pointer,WindowX11Packet packet) {
     // Fractional/out-of-range roots cannot satisfy the current integer pixel contract.
     // Retain unavailability instead of inventing a rounded point or querying later.
     if(!(rootX>=INT32_MIN&&rootX<=INT32_MAX&&rootY>=INT32_MIN&&rootY<=INT32_MAX)||
        std::floor(rootX)!=rootX||std::floor(rootY)!=rootY)return;
-    nativeMouse=NativeMouse{type,window,uint32_t(time),button,float(x),float(y),{int32_t(rootX),int32_t(rootY)},pointer};
+    nativeMouse=NativeMouse{type,window,uint32_t(time),button,float(x),float(y),{int32_t(rootX),int32_t(rootY)},pointer,packet};
 }
 WindowPointerPacket corePointer(unsigned state) {return {state&0xffu,(state>>8)&0x1fu,0x1fu};}
 #ifdef TSE_XI2_EVENT_METADATA
@@ -144,12 +145,15 @@ bool SDLCALL nativeEvent(void*,XEvent* event) {
         nativeKey=event->xkey;
     if(!pumpingNativeEvents)return true;
     if(event->type==MotionNotify&&event->xmotion.same_screen) {
-        const auto& m=event->xmotion;mouseSource(MotionNotify,m.window,m.time,0,m.x,m.y,m.x_root,m.y_root,corePointer(m.state));
+        const auto& m=event->xmotion;mouseSource(MotionNotify,m.window,m.time,0,m.x,m.y,m.x_root,m.y_root,corePointer(m.state),
+            {m.serial,m.window,m.root,{double(m.x),double(m.y)},uint32_t(event->type)});
     }else if((event->type==ButtonPress||event->type==ButtonRelease)&&event->xbutton.same_screen) {
-        const auto& m=event->xbutton;mouseSource(event->type,m.window,m.time,m.button,m.x,m.y,m.x_root,m.y_root,corePointer(m.state));
+        const auto& m=event->xbutton;mouseSource(event->type,m.window,m.time,m.button,m.x,m.y,m.x_root,m.y_root,corePointer(m.state),
+            {m.serial,m.window,m.root,{double(m.x),double(m.y)},uint32_t(event->type),{},m.button});
     }else if((event->type==EnterNotify||event->type==LeaveNotify)&&event->xcrossing.same_screen) {
         const auto& m=event->xcrossing;mouseSource(event->type==EnterNotify?EnterNotify:MotionNotify,
-            m.window,m.time,0,m.x,m.y,m.x_root,m.y_root,corePointer(m.state));
+            m.window,m.time,0,m.x,m.y,m.x_root,m.y_root,corePointer(m.state),
+            {m.serial,m.window,m.root,{double(m.x),double(m.y)},uint32_t(event->type)});
     }
 #ifdef TSE_XI2_EVENT_METADATA
     else if(event->type==GenericEvent&&serverClock&&serverClock->xInputOpcode&&
@@ -158,7 +162,8 @@ bool SDLCALL nativeEvent(void*,XEvent* event) {
         // SDL3.4.16 X11_HandleGenericEvent invokes the hook while the XI2 cookie is live.
         const auto& m=*static_cast<const XIDeviceEvent*>(event->xcookie.data);
         const int type=m.evtype==XI_Motion?MotionNotify:m.evtype==XI_ButtonPress?ButtonPress:ButtonRelease;
-        mouseSource(type,m.event,m.time,unsigned(m.detail),m.event_x,m.event_y,m.root_x,m.root_y,xiPointer(m));
+        mouseSource(type,m.event,m.time,unsigned(m.detail),m.event_x,m.event_y,m.root_x,m.root_y,xiPointer(m),
+            {m.serial,m.event,m.root,{m.event_x,m.event_y},uint32_t(event->type),uint32_t(m.evtype),uint32_t(m.detail)});
     }
 #endif
     return true;
@@ -207,7 +212,7 @@ bool SDLCALL enqueuedEvent(void*,SDL_Event* event) {
                       (m.type==ButtonRelease&&event->type==SDL_EVENT_MOUSE_BUTTON_UP));
                 m.actionUsed=same;
             }
-            if(same)record.native=WindowNativeEvent{WindowEventClock::X11ServerMilliseconds,m.time,m.point,m.pointer};
+            if(same)record.native=WindowNativeEvent{WindowEventClock::X11ServerMilliseconds,m.time,m.point,m.pointer,m.packet};
         }
 #endif
         try {if(queuedMouse.size()==65535)queuedMouse.pop_front();queuedMouse.push_back(record);}

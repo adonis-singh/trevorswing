@@ -37,11 +37,19 @@ struct WindowTimeSample {int64_t seconds,subseconds;};
 // occupies bit N-1; core packets know only1..5, XI2 may report more. Consumers
 // must check knownButtons rather than treating an absent higher bit as released.
 struct WindowPointerPacket {uint32_t modifiers,buttons,knownButtons;};
+struct WindowX11Packet {
+    uint64_t serial,window,root; // original Xlib serial and packet XIDs
+    std::array<double,2> localPointer; // original client coordinates, before SDL float conversion
+    uint32_t kind; // original XEvent type; GenericEvent retains its XI2 subtype separately
+    std::optional<uint32_t> xInputType={};
+    std::optional<uint32_t> detail={}; // native button detail; core motion/crossing have none
+};
 struct WindowNativeEvent {
     WindowEventClock clock;
     uint32_t timestampMs; // original native clock, wraps; not SDL ticks or a frame clock
     std::array<int32_t,2> globalPointer; // position carried by this native event
     std::optional<WindowPointerPacket> pointer={}; // same packet; never a later SDL state query
+    std::optional<WindowX11Packet> x11={}; // correlated original pointer packet, not a current window query
 };
 struct WindowEvent {
     WindowEventKind kind=WindowEventKind::Other;

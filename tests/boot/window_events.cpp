@@ -6,6 +6,8 @@
 #include <X11/keysym.h>
 #include <X11/extensions/XTest.h>
 #include <X11/extensions/record.h>
+#include <X11/extensions/XI2proto.h>
+#include <X11/extensions/XI2.h>
 #include <array>
 #include <algorithm>
 #include <cstdio>
@@ -24,15 +26,24 @@ struct Source {
     double x,y,rootX,rootY;
     unsigned state;
 };
+struct Delivered {
+    int type;uint32_t time;
+    WindowX11Packet packet;
+};
 struct Observer {
     Display* display=XOpenDisplay(nullptr);
     Display* recording=nullptr;XRecordContext context=0;bool recordFailed=false;
     ::Window window;
     std::array<int,2> origin{};
     std::vector<Source> sources;
+    std::vector<Delivered> delivered;
+    int xInputOpcode=0;
+    uint64_t coreChecks=0,xiChecks=0;
     explicit Observer(::Window target):window(target) {
         demand(display,"independent X11 connection");
         XSetInputFocus(display,window,RevertToParent,CurrentTime);XSync(display,False);
+        int eventBase,errorBase;
+        XQueryExtension(display,"XInputExtension",&xInputOpcode,&eventBase,&errorBase);
         // Pointer grabs hide releases from a second event-selection client.
         // RECORD observes core device records before grab routing. Root point
         // and time are actual packet fields; local coordinates use the fixed
@@ -41,7 +52,7 @@ struct Observer {
         auto* range=XRecordAllocRange();demand(range,"RECORD range");
         origin=root(0,0);
         range->device_events.first=ButtonPress;range->device_events.last=MotionNotify;
-        range->delivered_events.first=EnterNotify;range->delivered_events.last=EnterNotify;
+        range->delivered_events.first=ButtonPress;range->delivered_events.last=GenericEvent;
         XRecordClientSpec clients=XRecordAllClients;
         context=XRecordCreateContext(display,0,&clients,1,&range,1);XFree(range);demand(context,"RECORD context");
         XSync(display,False);recording=XOpenDisplay(nullptr);demand(recording,"independent RECORD connection");
@@ -55,19 +66,58 @@ struct Observer {
     static void record(XPointer opaque,XRecordInterceptData* data) {
         auto& self=*reinterpret_cast<Observer*>(opaque);
         try {
-            if(data->category==XRecordFromServer&&!data->client_swapped)for(size_t offset=0;offset+sizeof(xEvent)<=data->data_len*4;offset+=sizeof(xEvent)) {
+            if(data->category==XRecordFromServer&&!data->client_swapped)for(size_t offset=0;offset+sizeof(xEvent)<=data->data_len*4;) {
                 xEvent event;std::memcpy(&event,data->data+offset,sizeof event);const auto type=event.u.u.type&0x7f;
+                size_t size=sizeof(xEvent);
+                if(type==GenericEvent) {
+                    xGenericEvent generic;std::memcpy(&generic,data->data+offset,sizeof generic);
+                    size+=uint64_t(generic.length)*4;
+                    demand(size<=data->data_len*4-offset,"truncated recorded generic event");
+                    if(generic.extension==self.xInputOpcode&&size>=sizeof(xXIDeviceEvent)) {
+                        xXIDeviceEvent p;std::memcpy(&p,data->data+offset,sizeof p);
+                        if(p.event==self.window&&(p.evtype==XI_Motion||p.evtype==XI_ButtonPress||p.evtype==XI_ButtonRelease))
+                            self.delivered.push_back({p.evtype==XI_Motion?MotionNotify:p.evtype==XI_ButtonPress?ButtonPress:ButtonRelease,
+                                p.time,{p.sequenceNumber,p.event,p.root,{double(p.event_x)/65536,double(p.event_y)/65536},
+                                    GenericEvent,uint32_t(p.evtype),p.detail}});
+                    }
+                    offset+=size;continue;
+                }
                 const auto& p=event.u.keyButtonPointer;
-                if(type==ButtonPress||type==ButtonRelease||type==MotionNotify||(type==EnterNotify&&p.event==self.window))
+                if(type==ButtonPress||type==ButtonRelease||type==MotionNotify||(type==EnterNotify&&p.event==self.window)) {
                     self.sources.push_back({type,
                         type==MotionNotify||type==EnterNotify?0u:unsigned(event.u.u.detail),p.time,double(p.rootX-self.origin[0]),double(p.rootY-self.origin[1]),
                         double(p.rootX),double(p.rootY),p.state});
+                    if(p.event==self.window)self.delivered.push_back({type,p.time,
+                        {event.u.u.sequenceNumber,p.event,p.root,{double(p.eventX),double(p.eventY)},uint32_t(type),{},
+                            type==ButtonPress||type==ButtonRelease?std::optional<uint32_t>(event.u.u.detail):std::nullopt}});
+                }
+                offset+=size;
             }
         }catch(...){self.recordFailed=true;}
         XRecordFreeData(data);
     }
     void drain() {
         XRecordProcessReplies(recording);demand(!recordFailed,"RECORD packet collection failed");
+    }
+    void checkPacket(const WindowNativeEvent& event,const Source& original) {
+        demand(event.x11.has_value(),"original X11 packet fields missing");drain();
+        const auto& actual=*event.x11;
+        // RECORD wire sequence is 16 bits. Xlib expands the retained serial;
+        // check its low16 independently without guessing its upper bits.
+        for(const auto& source:delivered)if(source.type==original.type&&source.time==original.time&&
+                source.packet.localPointer==std::array<double,2>{original.x,original.y}) {
+            const auto& expected=source.packet;
+            if((actual.serial&0xffff)==expected.serial&&actual.window==expected.window&&actual.root==expected.root&&
+               actual.localPointer==expected.localPointer&&actual.kind==expected.kind&&
+               actual.xInputType==expected.xInputType&&actual.detail==expected.detail) {
+                if(actual.xInputType)++xiChecks;else ++coreChecks;return;
+            }
+        }
+        std::fprintf(stderr,"packet missing from delivered RECORD: type%u xi%d detail%d serial%llu window%llu root%llu local%g,%g time%u; %zu recorded\n",
+            actual.kind,actual.xInputType?int(*actual.xInputType):-1,actual.detail?int(*actual.detail):-1,
+            (unsigned long long)actual.serial,(unsigned long long)actual.window,(unsigned long long)actual.root,
+            actual.localPointer[0],actual.localPointer[1],original.time,delivered.size());
+        throw std::runtime_error("retained X11 fields differ from delivered RECORD packet");
     }
     std::array<int,2> root(int x,int y) {
         int rx,ry;::Window child;
@@ -110,7 +160,7 @@ int main() try {
     const auto properties=SDL_GetWindowProperties(sdl);
     const auto nativeWindow=::Window(SDL_GetNumberProperty(properties,SDL_PROP_WINDOW_X11_WINDOW_NUMBER,0));
     demand(nativeWindow,"actual X11 window");Observer observer(nativeWindow);
-    const auto drain=[&]{while(PlatformWindow::pollEvent()){};observer.drain();observer.sources.clear();};
+    const auto drain=[&]{while(PlatformWindow::pollEvent()){};observer.drain();observer.sources.clear();observer.delivered.clear();};
     observer.motion(3,5);drain();
     uint64_t retained=0,sourceChecks=0;uint32_t oldest=0;unsigned enters=0;
     for(unsigned trial=0;trial<8;++trial) {
@@ -134,6 +184,7 @@ int main() try {
             demand((packet.knownButtons&0x1f)==0x1f&&packet.modifiers==(original.state&0xff)&&
                    (packet.buttons&0x1f)==((original.state>>8)&0x1f),"enter state differs from independent RECORD packet");
             demand(event->timestampNs!=0,"enter SDL timestamp missing");
+            observer.checkPacket(*event->native,original);
             ++enters;sourceChecks+=6;matched=true;
         }
         demand(matched,"actual mouse enter missing from retained queue");
@@ -192,7 +243,8 @@ int main() try {
                 const auto& packet=*event->native->pointer;
                 demand((packet.knownButtons&0x1f)==0x1f&&packet.modifiers==(original.state&0xff)&&
                     (packet.buttons&0x1f)==((original.state>>8)&0x1f),"retained mouse state differs from independent RECORD packet");
-                demand(event->timestampNs!=0,"SDL queue timestamp missing");++retained;sourceChecks+=6;matched=true;
+                demand(event->timestampNs!=0,"SDL queue timestamp missing");observer.checkPacket(*event->native,original);
+                ++retained;sourceChecks+=6;matched=true;
             }
             if(!matched)SDL_Delay(1);
         }while(!matched&&SDL_GetTicks()<deadline);
@@ -237,5 +289,7 @@ int main() try {
     demand(SDL_SetWindowRelativeMouseMode(sdl,false),"release relative mode");
     std::printf("boot_window_events_test: %llu actual RECORD motion/button/wheel events+%u enters/%llu independent timestamp-root-clock-modifier-button-coverage checks/0 through pointer grabs; %u UI-worker synthetic +%u relative events unavailable; queue age up to%u ms; original source survives later modifier/middle-button releases and two pointer moves; higher XI2 buttons not independently covered\n",
         (unsigned long long)retained,enters,(unsigned long long)sourceChecks,synthetic,relative,oldest);
+    std::printf("delivered packet checks: %llu core/%llu XI2 records, original serial low16/window/root/localXY/kind/subtype/detail exact; upper serial bits retained, not independently checked\n",
+        (unsigned long long)observer.coreChecks,(unsigned long long)observer.xiChecks);
     return 0;
 }catch(const std::exception& e){std::fprintf(stderr,"boot_window_events_test: %s\n",e.what());return 1;}
