@@ -313,6 +313,8 @@ add_test(NAME population_resource_context_boot_oracle COMMAND tse_entity_boot_up
 add_test(NAME population_cycle_reset_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe cycle-reset)
 add_test(NAME population_schedule_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe cycle-schedule)
 add_test(NAME population_schedule_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe cycle-schedule)
+add_test(NAME population_file_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe cycle-file)
+add_test(NAME population_file_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe cycle-file)
 add_test(NAME population_zone_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe cycle-zone)
 add_test(NAME population_zone_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe cycle-zone)
 add_test(NAME population_zone_resource_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe cycle-zone-resource)

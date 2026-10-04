@@ -3218,3 +3218,5 @@ complete:actualstartup/helpers/commandwriters/getter4.1M checks0,all10modes
 42198 validations/16908 cached/83092 fallbacks,six output aliases;only1 of
 1290 DD bodies changed,49vehicle routes. Requirednative providers/seats/IK/
 Game remainopen,no Feel. construction/selection/shared/verdict.json.
+
+2026-10-04 10:03 — world-population: schedule→zone+resource parent1cf27ed4f Linux/Windows+62/62PASS44.33s,direct+boot each5000/30k wholeCPU-bank-stack-zone-order0;4182 application/3346 parentchanged zones+indices,actualschedulebank+IEEE/packedwrites. All18prior bodiesexact,139CPU routes;old58 countsretained. Requiredterminalmetadata/context/cleanup/file/heap/model producers+protectedstartup/liveworld open,noFeel. Evidence population-zone-shared-suite.log;docs/log/world-population.md.
