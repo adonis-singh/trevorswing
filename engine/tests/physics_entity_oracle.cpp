@@ -243,7 +243,7 @@ struct Services:tse::traffic::TrafficServices {
     void call(LiftCpu& c,uint64_t target,bool import) override {
         const auto r=uint32_t(target-base);const auto sp=c.g[4];
         if(import&&r!=0x51226fc)std::abort();
-        if(r==0x1074260||r==0x1ef7b50||r==0x1071d60||r==0x1071e10||r==0x104bc10||r==0x104c0b0||r==0x104bf30||r==0x1dbeee0||r==0x1dc1f50||r==0x1dbecb0||r==0x1dbefc0||r==0x1dbed40||r==0x1dbedb0||r==0x1dc1eb0||r==0x1dc1de0||r==0x1dc3c60) {
+        if(r==0x1074260||r==0x1ef7b50||r==0x1071d60||r==0x1071e10||r==0x104bc10||r==0x104c0b0||r==0x104bf30||r==0x1dbeee0||r==0x1dc1f50||r==0x1dbecb0||r==0x1dbefc0||r==0x1dbed40||r==0x1dbedb0||r==0x1dc1eb0||r==0x1dc1de0||r==0x1dc3c60||r==0x98c610) {
             tse::physics::runSlicePhysics(c,target,reinterpret_cast<uint64_t>(tse::nativeTeb()));return;
         }
         if(r==0x2116df0||r==0x2116fc0) {tse::euphoria::runPhysics(c,target);return;}
@@ -290,7 +290,6 @@ struct Services:tse::traffic::TrafficServices {
             if(after==0x1dc3c7a||after==0x1dc3c97)++recordReleases;
             wr<uint64_t>(b,0);return;
         }
-        if(r==0x98c610) {c.g[0]=scenario%3?uint32_t(scenario):0x3329757e;return;}
         if(r==0x132ff90) {
             const unsigned model=a==ptr(heap.models[1]);
             c.g[0]=(scenario+model)%5?ptr(heap.materialRows[model]):0;return;
@@ -621,6 +620,8 @@ void setupLeaf(LiftCpu& input) {
             wr<uint64_t>(ptr(heap.animation[j])+0x48,(scenario+j)%3?ptr(heap.components[j]):0);
             wr<uint64_t>(ptr(heap.components[j]),ptr(heap.entities[1-j]));wr<uint8_t>(ptr(heap.components[j])+0x5c,uint8_t(scenario%3?0:0xe));
             wr<uint64_t>(e+0x998,ptr(heap.entities[j+2]));wr<uint32_t>(ptr(heap.entities[j+2])+0x794,scenario%4);
+            wr<uint64_t>(ptr(heap.entities[j+2])+0x6d8,scenario%4?ptr(heap.entities[j+4]):0);
+            wr<uint64_t>(ptr(heap.entities[j+4])+0x20,ptr(heap.models[j]));wr<uint32_t>(ptr(heap.models[j])+0x18,scenario%3?uint32_t(scenario):0x3329757e);
             wr<float>(e+0x280,scenario%3?0.0f:1.0f);wr<uint8_t>(e+0x2f8,uint8_t(scenario%3?0:2));
             wr<uint32_t>(packet+0x10+j*4,scenario%4);wr<uint64_t>(packet+0x18+j*8,scenario%11?body:0);
             wr<uint64_t>(packet+0x80+j*8,scenario%256);wr<uint64_t>(m+0xa0+j*8,ptr(heap.instances[j]));
@@ -643,10 +644,18 @@ void setupLeaf(LiftCpu& input) {
             wr<uint8_t>(ptr(heap.entities[j])+0x28,uint8_t(2+(scenario+j)%6));
             wr<uint64_t>(record+0x40+j*8,(scenario+j)%4?0:ptr(heap.bodies[j]));
             wr<uint64_t>(record+0x30+j*8,(scenario+j)%3?0:ptr(heap.bodies[j]));
-            wr<uint64_t>(ptr(heap.entities[j])+0x998,ptr(heap.components[j]));
+            wr<uint64_t>(ptr(heap.entities[j])+0x998,ptr(heap.entities[j+2]));
+            wr<uint64_t>(ptr(heap.entities[j+2])+0x6d8,scenario%4?ptr(heap.entities[j+4]):0);
+            wr<uint64_t>(ptr(heap.entities[j+4])+0x20,ptr(heap.models[j]));wr<uint32_t>(ptr(heap.models[j])+0x18,scenario%3?uint32_t(scenario):0x3329757e);
             constexpr uint16_t codes[]={0,3,6,0x23,0xffff};
             wr<uint16_t>(record+0x9c+j*2,codes[(scenario+j)%std::size(codes)]);
         }
+    } else if(currentRoot==0x98c610) {
+        std::mt19937 rng(scenario^currentRoot);auto owner=ptr(heap.entities[scenario%32]);
+        const auto child=scenario%9?ptr(heap.entities[(scenario+1)%32]):owner;
+        input.g[1]=owner;wr<uint64_t>(owner+0x6d8,scenario%7?child:0);
+        wr<uint64_t>(child+0x20,ptr(heap.models[scenario%32]));
+        wr<uint32_t>(ptr(heap.models[scenario%32])+0x18,scenario%3?rng():UINT32_MAX);
     } else if(currentRoot==0x1dc3c60) {
         std::mt19937 rng(scenario^currentRoot);auto record=ptr(heap.manager)+0x80;
         for(unsigned j=0;j<0xb0;j+=4)wr<uint32_t>(record+j,rng());
@@ -744,10 +753,10 @@ uint64_t G(uint64_t r){return base+r;}uint64_t liftCode(uint64_t p){return p-bas
 int main(int argc,char** argv) {
     if(argc!=2)return 2;auto image=pe::map(argv[1]);base=image.base;
     constexpr uint32_t roots[]={0x1047ef0,0x1049b30,0x2116df0,0x2116fc0,0x10485c0,0x1079b40,0x1034b90,
-        0x104acd0,0x1079b90,0x1003f60,0x13bf4f0,0x1074260,0x1ef7b50,0x104af80,0x1071d60,0x1071e10,0x104bc10,0x104c0b0,0x104bf30,0x1dbeee0,0x1dc1f50,0x1dbecb0,0x1dbefc0,0x1db9580,0x1dbed40,0x1dbedb0,0x1dc1eb0,0x1dc1de0,0x1dc3c60};
-    std::array<std::array<uint8_t,14>,25> leafBytes{};
-    for(unsigned i=0;i<25;++i)std::memcpy(leafBytes[i].data(),reinterpret_cast<void*>(base+roots[i+4]),14);
-    for(auto s:sites)if(s.target!=0x1074260&&s.target!=0x1ef7b50&&s.target!=0x1071d60&&s.target!=0x1071e10&&s.target!=0x104bc10&&s.target!=0x104c0b0&&s.target!=0x104bf30&&s.target!=0x1dbeee0&&s.target!=0x1dc1f50&&s.target!=0x1dbecb0&&s.target!=0x1dbefc0&&s.target!=0x1dbed40&&s.target!=0x1dbedb0&&s.target!=0x1dc1eb0&&s.target!=0x1dc1de0&&s.target!=0x1dc3c60&&s.target!=0x51226fc) {
+        0x104acd0,0x1079b90,0x1003f60,0x13bf4f0,0x1074260,0x1ef7b50,0x104af80,0x1071d60,0x1071e10,0x104bc10,0x104c0b0,0x104bf30,0x1dbeee0,0x1dc1f50,0x1dbecb0,0x1dbefc0,0x1db9580,0x1dbed40,0x1dbedb0,0x1dc1eb0,0x1dc1de0,0x1dc3c60,0x98c610};
+    std::array<std::array<uint8_t,14>,26> leafBytes{};
+    for(unsigned i=0;i<26;++i)std::memcpy(leafBytes[i].data(),reinterpret_cast<void*>(base+roots[i+4]),14);
+    for(auto s:sites)if(s.target!=0x1074260&&s.target!=0x1ef7b50&&s.target!=0x1071d60&&s.target!=0x1071e10&&s.target!=0x104bc10&&s.target!=0x104c0b0&&s.target!=0x104bf30&&s.target!=0x1dbeee0&&s.target!=0x1dc1f50&&s.target!=0x1dbecb0&&s.target!=0x1dbefc0&&s.target!=0x1dbed40&&s.target!=0x1dbedb0&&s.target!=0x1dc1eb0&&s.target!=0x1dc1de0&&s.target!=0x1dc3c60&&s.target!=0x98c610&&s.target!=0x51226fc) {
         auto entry=s.target==0x33e90?&entityNativeReference:s.target==0x1dc2d40?&entityNativeResponseTailA:s.target==0x1dc2ff0?&entityNativeResponseTailB:&entityNativeCall;
         patch(base+bodyTarget(s.target),reinterpret_cast<uint64_t>(entry));
     }
@@ -755,7 +764,7 @@ int main(int argc,char** argv) {
     alignas(16) static std::array<uint8_t,0x10000> stack{},hostStack{};
     entityServiceRsp=ptr(hostStack)+hostStack.size()-0x100;rootRsp=ptr(stack)+stack.size()-0x108;
     tse::traffic::TrafficServiceScope scope(services);std::mt19937_64 rng(0x1047ef01049b30);
-    uint64_t checks=0,bad=0,totalCalls=0,classTrue=0,contactActive=0,contactQueued=0,packetCallbacks=0,entryCalls=0,historyWrites=0,responseUpdates=0,responseTails=0,poolHits=0,poolAllocations=0,configAllocations=0,configFallbacks=0,configTables=0,modelReferences=0,modelSlots=0,recordFlags=0,recordReleases=0,eligibleFlags=0;
+    uint64_t checks=0,bad=0,totalCalls=0,classTrue=0,contactActive=0,contactQueued=0,packetCallbacks=0,entryCalls=0,historyWrites=0,responseUpdates=0,responseTails=0,poolHits=0,poolAllocations=0,configAllocations=0,configFallbacks=0,configTables=0,modelReferences=0,modelSlots=0,recordFlags=0,recordReleases=0,eligibleFlags=0,ownerHashes=0,nullMetadata=0;
     std::array<uint8_t,0x60> teb{};tse::NativeTebScope actualThread(teb.data());
     for(unsigned kind=0;kind<std::size(roots);++kind)for(unsigned i=0;i<20000;++i) {
         currentRoot=roots[kind];
@@ -803,6 +812,7 @@ int main(int argc,char** argv) {
         poolHits+=currentRoot==0x1dbecb0&&actual.g[0]!=0;poolAllocations+=currentRoot==0x1dbefc0&&actual.g[0]!=0;
         responseUpdates+=services.responseUpdates;responseTails+=services.responseTails;
         configAllocations+=services.configAllocations;configFallbacks+=services.configFallbacks;
+        ownerHashes+=currentRoot==0x98c610&&actual.g[0]!=0;nullMetadata+=currentRoot==0x98c610&&actual.g[0]==0;
         recordReleases+=services.recordReleases;eligibleFlags+=currentRoot==0x1dc1de0&&(rd<uint8_t>(input.g[2]+0xa5)&8)!=0;
         modelReferences+=services.modelReferences;modelSlots+=currentRoot==0x1dbedb0&&actual.g[0]!=0;
         recordFlags+=currentRoot==0x1dc1eb0&&(rd<uint8_t>(input.g[2]+0xa5)&0x10)!=0;
@@ -823,7 +833,8 @@ int main(int argc,char** argv) {
             return 1;
         }
     }
-    if(!classTrue||!contactActive||!contactQueued||!packetCallbacks||!historyWrites||!responseUpdates||!responseTails||!poolHits||!poolAllocations||!configAllocations||!configFallbacks||configTables!=20000||!modelReferences||!modelSlots||!recordFlags||!recordReleases||!eligibleFlags)return 1;
+    if(!classTrue||!contactActive||!contactQueued||!packetCallbacks||!historyWrites||!responseUpdates||!responseTails||!poolHits||!poolAllocations||!configAllocations||!configFallbacks||configTables!=20000||!modelReferences||!modelSlots||!recordFlags||!recordReleases||!eligibleFlags||!ownerHashes||!nullMetadata)return 1;
+    std::printf("owner metadata: %llu native hashes/%llu null child paths\n",(unsigned long long)ownerHashes,(unsigned long long)nullMetadata);
     std::printf("contact record lifecycle: %llu required owner removals/%llu eligibility flags\n",(unsigned long long)recordReleases,(unsigned long long)eligibleFlags);
     std::printf("model contact history: %llu references/%llu selected slots/%llu record flags (model/resource services controlled)\n",(unsigned long long)modelReferences,(unsigned long long)modelSlots,(unsigned long long)recordFlags);
     std::printf("contact configuration: %llu retained tables/%llu allocations/%llu missing-resource fallbacks (services controlled)\n",(unsigned long long)configTables,(unsigned long long)configAllocations,(unsigned long long)configFallbacks);

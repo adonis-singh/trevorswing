@@ -669,3 +669,22 @@ new direct cases include owner type/code edges and20k two-call release lifetimes
 Metadata98c610 is still a required native service (absent boot body),33580 existing
 boot reference-removal body is reused. No metadata/helper copies or live world
 initialization; syntax native+portable PASS, exact shared rerun pending.
+
+### 2026-10-04 03:25 — contact eligibility/release proof and actual metadata getter
+
+Shared206bc513d94b49e4eae51a8f52e5cf2127abd919 six physics tests PASS:
+native+portable each700,000 entries/17,737,982 required-service calls/20,880,000
+wholeCPU-stack-heap-global-order checks0. Required owner removals35708 and
+eligibility flags12532, including20k retained two-call release lifetimes; prior
+config/pool/model history proof retained. runSlice21 roots checked, helpers
+controlled only in the oracle. Evidence contact-release-shared/physics.log and
+source/build fingerprints. No runtime-created world/Game physics claim.
+
+Native98c610 is8 instructions and absent every prior engine tree. Ambient ACKed
+canonical owner/API03:23, retaining boot caller/model factory ownership. It reads
+the actual object's+6d8 child (nullable), child's+20 model and model's+18 hash.
+Public runSlicePhysics now exposes this getter as22nd root. Oracle removes its
+controlled eligibility answer and uses real chained native-layout objects in
+both the parent and direct cases (null child, aliased child, all32-bit hash bits).
+No model loading/init fallback, helper copy or runtime snapshot. Native+portable
+syntax PASS; matching shared comparison pending.
