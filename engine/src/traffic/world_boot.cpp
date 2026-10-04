@@ -18,7 +18,7 @@ constexpr std::array<uint32_t,11> worldCallbacks{0xc4fde0,0xc50bf0,0xfed690,0xf0
 enum class RuntimeEntry { Worker, Euphoria, Ped, Entity, EntityClear, EntityRegister, PopulationCount, Slice, WorldEntity, VehicleAI, Bounds, Simulator, PopulationTuning, PopulationFlags, WorldInit, PopulationResource, PopulationModelFlags, PopulationParser, PopulationParserContext, PopulationModelResource, PopulationModelCache, PopulationResourceList, PopulationSchedule, PopulationCycleEntry, PopulationZoneEntry, PopulationCyclePhase, PopulationZonePhase, PopulationZoneBounds, WorldEntityHelper, WorldList, AmbientList, PoolSlot, FragmentEnabled };
 struct RuntimeCallback { uint32_t rva; RuntimeEntry entry; };
 // Native worker/frame/entity vtable roots; their complete bodies stay in the domain libraries.
-constexpr std::array<RuntimeCallback,164> runtimeCallbacks{{
+constexpr std::array<RuntimeCallback,168> runtimeCallbacks{{
     {0x21b5660,RuntimeEntry::Worker},{0x21b8bd0,RuntimeEntry::Worker},{0x21b9770,RuntimeEntry::Worker},
     {0x2116e00,RuntimeEntry::Euphoria},{0x2116fd0,RuntimeEntry::Euphoria},
     {0x2112c50,RuntimeEntry::Euphoria},{0x2114060,RuntimeEntry::Euphoria},
@@ -69,6 +69,8 @@ constexpr std::array<RuntimeCallback,164> runtimeCallbacks{{
     {0x1332470,RuntimeEntry::PopulationFlags},
     {0x1e700f0,RuntimeEntry::PoolSlot},{0xff1b00,RuntimeEntry::FragmentEnabled},
     {0x104acd0,RuntimeEntry::Slice},{0x1079b90,RuntimeEntry::Slice},{0x1003f60,RuntimeEntry::Slice},
+    {0x1827650,RuntimeEntry::Slice},{0x1827580,RuntimeEntry::Slice},
+    {0x1827ad0,RuntimeEntry::Slice},{0x1827c80,RuntimeEntry::Slice},
     {0x13bf4f0,RuntimeEntry::Slice},{0x1074260,RuntimeEntry::Slice},{0x1ef7b50,RuntimeEntry::Slice},
     {0x104af80,RuntimeEntry::Slice},{0x1071d60,RuntimeEntry::Slice},{0x1071e10,RuntimeEntry::Slice},
     {0x104bc10,RuntimeEntry::Slice},{0x104c0b0,RuntimeEntry::Slice},{0x104bf30,RuntimeEntry::Slice},
