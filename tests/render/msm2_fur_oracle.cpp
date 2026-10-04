@@ -15,6 +15,20 @@
 // Its original 2c92540/2b4b370/2b597e0/2b596e0 helpers remain untouched.
 // The following pass-queue append is replaced by RET; no LoD instruction is replaced.
 extern "C" {uint64_t nativeFurLod=0;}
+extern "C" {uint64_t nativeFurCollect=0;}
+extern "C" void runFurCollectEnd();
+// Enter only the resolved fur branch. A jump preserves its actual RSP0 home
+// space for allocator/parameter/queue calls; the original block exits to our restore.
+extern "C" __attribute__((naked,noinline)) void runFurCollect(const void*,const void*,const void*,uint64_t) {
+    __asm__ volatile(
+        "push %rbp\n push %rbx\n push %r12\n push %r13\n push %r14\n push %r15\n sub $0x408,%rsp\n"
+        "mov %rdi,%r15\n mov %rsi,%r14\n mov %rcx,%rbx\n lea 0x80(%rsp),%rbp\n"
+        "mov %rdx,0x180(%rbp)\n mov %rdx,-0x28(%rbp)\n mov 0x60(%r14),%rcx\n"
+        "movl $0x3f800000,-0x54(%rbp)\n vxorps %xmm15,%xmm15,%xmm15\n"
+        "jmp *nativeFurCollect(%rip)\n"
+        ".globl runFurCollectEnd\n runFurCollectEnd:\n add $0x408,%rsp\n"
+        "pop %r15\n pop %r14\n pop %r13\n pop %r12\n pop %rbx\n pop %rbp\n ret\n");
+}
 extern "C" {uint64_t nativeFurMap=0;}
 extern "C" {uint64_t nativeFurStates=0,nativeStateDevice=0;}
 extern "C" {uint64_t nativeTextureSampler=0;}
@@ -60,6 +74,49 @@ std::array<uint32_t,8> prefixPrior;
 alignas(16) std::array<uint32_t,52> bindingExtra;
 std::vector<std::array<uint32_t,4>> bindingOrder;
 bool bindingActive=false;
+std::array<uint8_t,0x400> collectorContext;
+std::array<std::array<uint8_t,0x80>,2> collectorOverflow;
+std::vector<std::array<uint64_t,4>> collectorOrder;
+size_t collectorOverflowCalls=0,collectorNullAt=0;
+uint64_t collectorQueueKey=0;
+uint8_t* collectorEntry=nullptr;
+uint64_t* collectorCursor=nullptr;
+uint32_t collectorMutation=0;
+bool collectorExtraTemplate=false;
+MSABI void* collectOverflow(void* owner,uint64_t bytes) {
+    if(owner!=collectorContext.data()+0x240||bytes!=128||collectorOverflowCalls>=2)std::abort();
+    ++collectorOverflowCalls;
+    const bool missing=collectorOverflowCalls==collectorNullAt;
+    collectorOrder.push_back({1,bytes,collectorOverflowCalls,uint64_t(missing)});
+    return missing?nullptr:collectorOverflow[collectorOverflowCalls-1].data();
+}
+MSABI void collectQueue(void* owner,uint32_t pass,uint64_t key,uint8_t* entry) {
+    if(owner!=collectorContext.data()+0x140||pass!=0x25)std::abort();
+    uint32_t flags;std::memcpy(&flags,collectorContext.data()+0x350,4);
+    if(!(flags&8))std::abort();
+    collectorOrder.push_back({2,pass,key,flags});collectorQueueKey=key;collectorEntry=entry;
+    flags^=collectorMutation;std::memcpy(collectorContext.data()+0x350,&flags,4);
+    if(collectorExtraTemplate)*collectorCursor+=0x70;
+}
+struct CollectorServices final:tse::Msm2FurCollectorServices {
+    std::array<std::array<uint8_t,0x80>,2> overflowStorage;
+    std::vector<std::array<uint64_t,4>> order;
+    tse::Msm2FurCollectorFrame* frame=nullptr;
+    size_t calls=0,nullAt=0;
+    uint32_t mutation=0;
+    bool extraTemplate=false;
+    uint64_t key=0;
+    std::span<uint8_t> entry;
+    std::span<uint8_t> overflow(uint32_t bytes)override {
+        if(bytes!=128||calls>=2)std::abort();++calls;const bool missing=calls==nullAt;
+        order.push_back({1,bytes,calls,uint64_t(missing)});
+        return missing?std::span<uint8_t>{}:std::span<uint8_t>{overflowStorage[calls-1]};
+    }
+    void enqueue(uint32_t pass,uint64_t sortKey,std::span<uint8_t> storage)override {
+        order.push_back({2,pass,sortKey,frame->flags});key=sortKey;entry=storage;
+        frame->flags^=mutation;if(extraTemplate)frame->templates=frame->templates.subspan(0x70);
+    }
+};
 std::array<uint32_t,8> materialPrior;
 uint64_t context,device;
 bool aligned=false;
@@ -278,6 +335,9 @@ int main() {
         for(auto& word:prefixPrior)word=random();
         for(auto& word:bindingExtra)word=random();
         for(size_t offset=0;offset<16;offset+=4)put(entry.data(),offset,uint32_t(random()));
+        // The fixture's real subset registry contains only subset0. Keep the
+        // packed material bits random; arbitrary missing subsets skip the draw.
+        put(entry.data(),8,uint32_t(random())&0xfffc0000u);
         graph[0xa7]=uint8_t(n%8);
         auto expectedEntry=entry;
         PrefixServices prefix;prefix.prefix=prefixPrior;prefix.extra=bindingExtra;
@@ -553,7 +613,7 @@ int main() {
             }
         }
     }
-    simd::setcsr(savedCsr);if(syscall(SYS_arch_prctl,ARCH_SET_GS,priorGs))std::abort();
+    simd::setcsr(savedCsr);
     size_t parameterGuards=0;
     for(size_t kind=0;kind<5;++kind) {
         std::array<uint8_t,0x50> base{},out{};std::array<uint8_t,12> block{};
@@ -567,5 +627,123 @@ int main() {
     parameterDifferences+=parameterGuards!=5;differences+=parameterDifferences;
     std::printf("native fur parameters:200000 original retained cases/%zu words/%zu differences,%zu aliases/%zu null blocks/%zu negative counts,guards%zu/5\n%s\n",
                 parameterChecks,parameterDifferences,aliases,emptyBlocks,negativeCounts,parameterGuards,parameterDifferences?"FAIL":"PASS");
+    // Original complete resolved collector branch, with original parameter and
+    // LoD bodies composed. Only arena overflow and pass queue are terminal services.
+    nativeFurCollect=image.va(0x2b4961e);
+    *reinterpret_cast<uint8_t*>(image.va(0x2b498c9))=0x48; // restore original MOV after the earlier isolated LoD proof
+    jump(image,0x2b49902,reinterpret_cast<void*>(&runFurCollectEnd));
+    jump(image,0x2c66940,reinterpret_cast<void*>(&collectOverflow));
+    jump(image,0x2c71da0,reinterpret_cast<void*>(&collectQueue));
+    put(state.data(),0,reinterpret_cast<uint64_t>(collectorContext.data()));
+    put(collectorContext.data(),8,reinterpret_cast<uint64_t>(view.data()));
+    put(collectorContext.data(),0x20,reinterpret_cast<uint64_t>(viewActor.data()));
+    size_t collectChecks=0,collectDifferences=0,queued=0,overflows=0,nullOverrides=0,templateAliases=0;
+    const auto compare=[&](auto actual,auto expected) {
+        ++collectChecks;if(actual!=expected && collectDifferences++<12)
+            std::printf("fur collector mismatch check%zu: %llx/%llx\n",collectChecks,
+                        static_cast<unsigned long long>(actual),static_cast<unsigned long long>(expected));
+    };
+    for(uint32_t mode:{0u,0x40u,0x8000u,0x8040u}) {
+        simd::setcsr((savedCsr&~0x8040u)|mode);
+        for(uint32_t n=0;n<12500;++n) {
+            auto bits=[&] {return n<128?special[random()%std::size(special)]:uint32_t(random());};
+            const auto fill=[&](auto& bytes) {for(size_t offset=0;offset+4<=bytes.size();offset+=4)put(bytes.data(),offset,bits());};
+            std::array<uint8_t,0x400> nativeArena,nativeTemplates;
+            fill(nativeArena);fill(nativeTemplates);auto portArena=nativeArena,portTemplates=nativeTemplates;
+            for(auto& storage:collectorOverflow)fill(storage);
+            CollectorServices services;services.overflowStorage=collectorOverflow;
+            fill(fur);fill(sourceMaterial);fill(sourceSubset);fill(sourceObject);fill(viewActor);
+            const bool enabled=n%8!=0;
+            const uint64_t materialFlags=(uint64_t(random())<<32)|(random()&~(3u<<27))|(uint64_t(enabled)<<28);
+            put(sourceMaterial.data(),0x60,materialFlags);
+            put(sourceMaterial.data(),0x58,reinterpret_cast<uint64_t>(fur.data()));
+            put(sourceSubset.data(),8,uint32_t(random()%5));
+            put(view.data(),0x1b24,bits());put(view.data(),0x1b28,bits());
+            for(size_t i=0;i<std::size(globals);++i) {
+                *fields[i]=std::bit_cast<float>(bits());put(reinterpret_cast<void*>(image.va(globals[i])),0,*fields[i]);
+            }
+            settings.adaptive=n&1;put(reinterpret_cast<void*>(image.va(0x9f5c22c)),0,uint8_t(settings.adaptive));
+            scaleOverride=std::bit_cast<float>(bits());singleLayer=n%11==0;
+            std::array<std::array<uint8_t,0xa0>,2> blocks;
+            std::array<std::span<const uint8_t>,2> parametersInput;
+            for(size_t b=0;b<blocks.size();++b) {
+                auto& block=blocks[b];fill(block);
+                put(block.data(),4,uint32_t(0x60));put(block.data(),8,int16_t(n%19==0?-1:2));
+                put(block.data(),10,int16_t(n%23==0?-2:2));
+                for(size_t j=0;j<4;++j) {
+                    const size_t offset=0x20+j*0x20;
+                    put(block.data(),offset,uint32_t(random()%3));
+                    put(block.data(),offset+4,ids[(j<2?random()%11:11+random()%4)]);
+                }
+                if(n%(b?3:5))parametersInput[b]=block;
+            }
+            const uint64_t first=parametersInput[0].empty()?0:reinterpret_cast<uint64_t>(parametersInput[0].data());
+            const uint64_t second=parametersInput[1].empty()?0:reinterpret_cast<uint64_t>(parametersInput[1].data());
+            put(state.data(),0x88,reinterpret_cast<uint64_t>(&first));put(state.data(),0x80,reinterpret_cast<uint64_t>(&second));
+            const size_t capacity=std::array<size_t,5>{0,127,128,255,256}[n%5];
+            const bool alias=n%4==0;templateAliases+=alias;
+            const size_t aliasOffset=n&16?16:64;
+            const auto nativeStart=alias?nativeArena.data()+aliasOffset:nativeTemplates.data();
+            const auto portStart=alias?portArena.data()+aliasOffset:portTemplates.data();
+            uint64_t cursor=reinterpret_cast<uint64_t>(nativeStart);collectorCursor=&cursor;
+            put(state.data(),0xf0,reinterpret_cast<uint64_t>(&cursor));
+            put(collectorContext.data(),0x240,reinterpret_cast<uint64_t>(nativeArena.data()+32));
+            put(collectorContext.data(),0x248,reinterpret_cast<uint64_t>(nativeArena.data()+32+capacity));
+            const uint32_t flags=random();put(collectorContext.data(),0x350,flags);
+            tse::Msm2FurCollectorFrame frame{{portArena.data()+32,capacity},{portStart,0x300},flags};
+            services.frame=&frame;
+            services.nullAt=collectorNullAt=n%17==0?(capacity<128?2:1):0;
+            services.mutation=collectorMutation=n%7==0?0x80000008u:0;
+            services.extraTemplate=collectorExtraTemplate=n%9==0;
+            collectorOverflowCalls=0;collectorEntry=nullptr;collectorQueueKey=0;collectorOrder.clear();
+            const uint64_t key=(uint64_t(random())<<32)|random();
+            runFurCollect(state.data(),sourceMaterial.data(),sourceSubset.data(),key);
+            const tse::Msm2FurCollectorInput input{{fur,sourceSubset,sourceMaterial,sourceObject,view,viewActor,
+                                                   scaleOverride,bool(singleLayer),&settings},
+                                                  parametersInput[0],parametersInput[1],key};
+            const auto entry=tse::msm2CollectFur(frame,input,services);
+            compare(collectorOverflowCalls,services.calls);overflows+=collectorOverflowCalls;
+            ++collectChecks;collectDifferences+=collectorOrder!=services.order;
+            compare(collectorQueueKey,services.key);compare(bool(collectorEntry),!entry.empty());queued+=bool(collectorEntry);
+            uint32_t actualFlags;uint64_t head;
+            std::memcpy(&actualFlags,collectorContext.data()+0x350,4);std::memcpy(&head,collectorContext.data()+0x240,8);
+            compare(actualFlags,frame.flags);
+            compare(head-reinterpret_cast<uint64_t>(nativeArena.data()),uint64_t(frame.arena.data()-portArena.data()));
+            compare(cursor-reinterpret_cast<uint64_t>(nativeStart),uint64_t(frame.templates.data()-portStart));
+            const auto location=[](const uint8_t* pointer,const auto& arena,const auto& overflow,const uint8_t* base) {
+                const auto p=reinterpret_cast<uintptr_t>(pointer),a=reinterpret_cast<uintptr_t>(arena.data());
+                if(pointer==base)return uint64_t(0x10000);
+                if(p>=a&&p<a+arena.size())return uint64_t(p-a);
+                for(size_t i=0;i<overflow.size();++i) {
+                    const auto start=reinterpret_cast<uintptr_t>(overflow[i].data());
+                    if(p>=start&&p<start+overflow[i].size())return uint64_t(0x1000+i*0x100+p-start);
+                }
+                if(!pointer)return uint64_t(UINT64_MAX);
+                std::abort();
+            };
+            compare(location(collectorEntry,nativeArena,collectorOverflow,fur.data()),
+                    location(entry.data(),portArena,services.overflowStorage,fur.data()));
+            if(collectorEntry) {
+                uint64_t actual,expected;std::memcpy(&actual,collectorEntry+0x78,8);std::memcpy(&expected,entry.data()+0x78,8);
+                const auto nativeLocation=location(reinterpret_cast<const uint8_t*>(actual),nativeArena,collectorOverflow,fur.data());
+                compare(nativeLocation,location(reinterpret_cast<const uint8_t*>(expected),portArena,services.overflowStorage,fur.data()));
+                nullOverrides+=collectorNullAt&&collectorOverflowCalls>=collectorNullAt;
+                // Pointer identity is checked above; normalize only that checked field
+                // to compare every other written and unwritten arena/pool word.
+                std::memcpy(collectorEntry+0x78,&nativeLocation,8);std::memcpy(entry.data()+0x78,&nativeLocation,8);
+            }
+            const auto words=[&](const auto& actual,const auto& expected) {
+                for(size_t offset=0;offset<actual.size();offset+=4) {
+                    uint32_t a,e;std::memcpy(&a,actual.data()+offset,4);std::memcpy(&e,expected.data()+offset,4);compare(a,e);
+                }
+            };
+            words(nativeArena,portArena);words(nativeTemplates,portTemplates);
+            for(size_t i=0;i<collectorOverflow.size();++i)words(collectorOverflow[i],services.overflowStorage[i]);
+        }
+    }
+    simd::setcsr(savedCsr);if(syscall(SYS_arch_prctl,ARCH_SET_GS,priorGs))std::abort();
+    differences+=collectDifferences;
+    std::printf("native fur collector:50000 original resolved branches/%zu arena/cursor/queue/source checks/%zu differences,%zu queued/%zu overflows/%zu null overrides/%zu template aliases\n%s\n",
+                collectChecks,collectDifferences,queued,overflows,nullOverrides,templateAliases,collectDifferences?"FAIL":"PASS");
     return differences?1:0;
 }

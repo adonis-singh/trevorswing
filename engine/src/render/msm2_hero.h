@@ -72,6 +72,29 @@ struct Msm2FurLodInput {
 // Original 2b49710..2b498c9 plus 2c92540/2b4b370/2b597e0: actual view/scale/distance LoD.
 // Returns raw entry +70 layer count and +74 draw length, before the pass-0x25 queue append.
 std::array<uint32_t,2> msm2FurLod(const Msm2FurLodInput& input);
+struct Msm2FurCollectorFrame {
+    std::span<uint8_t> arena; // unconsumed head/end range of native frame context+240
+    std::span<const uint8_t> templates; // current0x70-byte mesh template and remaining entries
+    uint32_t flags; // native frame context+350, retained across queues
+};
+struct Msm2FurCollectorInput {
+    Msm2FurLodInput lod; // fur is the resolved material+58, not an authored layer-count substitute
+    std::span<const uint8_t> firstParameters,secondParameters; // resolved collector+88/+80
+    uint64_t sortKey;
+};
+struct Msm2FurCollectorServices {
+    // Native2c66940 overflow service. Its optional override allocation may be null;
+    // primary entry allocation must succeed. Returned storage stays owned until the frame fence.
+    virtual std::span<uint8_t> overflow(uint32_t bytes)=0;
+    // Native2c71da0 queue; entry and its placed-fur pointer borrow frame storage.
+    virtual void enqueue(uint32_t pass,uint64_t key,std::span<uint8_t> entry)=0;
+    virtual ~Msm2FurCollectorServices()=default;
+};
+// Only the fur branch2b4961e..49902, after the real parent resolves its sources.
+// Copies0x70 bytes into0x80 storage, applies native parameters/LoD and queues pass25.
+// Advances the template cursor even for non-fur; does not port the rest of2b45460.
+std::span<uint8_t> msm2CollectFur(Msm2FurCollectorFrame& frame,const Msm2FurCollectorInput& input,
+                                 Msm2FurCollectorServices& services);
 // TextureDefaultsInit 2d9ebd9..2d9ee81: original local default RNG, 32 128x128 layers and four mips.
 msm2::assets::Texture msm2FurLayerMap();
 

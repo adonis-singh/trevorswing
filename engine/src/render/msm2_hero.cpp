@@ -309,6 +309,49 @@ std::array<uint32_t,2> msm2FurLod(const Msm2FurLodInput& input) {
     }
     return {std::bit_cast<uint32_t>(layers),word(input.fur,8)};
 }
+std::span<uint8_t> msm2CollectFur(Msm2FurCollectorFrame& frame,const Msm2FurCollectorInput& input,
+                                 Msm2FurCollectorServices& services) {
+    if(input.lod.material.size()<0x68 || frame.templates.size()<0x70)
+        throw std::invalid_argument("native fur collector sources too short");
+    uint64_t flags;std::memcpy(&flags,input.lod.material.data()+0x60,8);
+    std::span<uint8_t> entry;
+    if(flags&(uint64_t(1)<<28)) {
+        const auto allocate=[&]() {
+            if(frame.arena.size()<0x80)return services.overflow(0x80);
+            const auto storage=frame.arena.first(0x80);frame.arena=frame.arena.subspan(0x80);return storage;
+        };
+        entry=allocate();
+        if(entry.size()<0x80 || frame.templates.size()<0x70 || input.lod.fur.size()<0x50)
+            throw std::invalid_argument("native fur collector requires live entry and placed fur");
+        // Native32/32/32/16 ordered loads/stores preserve partially overlapping templates.
+        std::array<uint8_t,32> chunk;
+        for(size_t offset:{size_t(0),size_t(32),size_t(64),size_t(96)}) {
+            const size_t bytes=offset==96?16:32;
+            std::memcpy(chunk.data(),frame.templates.data()+offset,bytes);
+            std::memcpy(entry.data()+offset,chunk.data(),bytes);
+        }
+        auto fur=input.lod.fur;
+        uint64_t pointer=reinterpret_cast<uintptr_t>(fur.data());std::memcpy(entry.data()+0x78,&pointer,8);
+        if(!input.firstParameters.empty() || !input.secondParameters.empty()) {
+            auto override=allocate();
+            if(!override.empty()) {
+                if(override.size()<0x80 || input.lod.subset.size()<12)
+                    throw std::invalid_argument("native fur collector override storage too short");
+                uint32_t subset;std::memcpy(&subset,input.lod.subset.data()+8,4);
+                msm2FurParameters(override,fur,input.firstParameters,input.secondParameters,subset);
+                fur=override.first(0x50);pointer=reinterpret_cast<uintptr_t>(fur.data());
+                std::memcpy(entry.data()+0x78,&pointer,8);
+            }
+        }
+        auto lod=input.lod;lod.fur=fur;const auto values=msm2FurLod(lod);
+        std::memcpy(entry.data()+0x70,values.data(),sizeof values);
+        frame.flags|=8;
+        services.enqueue(0x25,input.sortKey|0x800000000000ull,entry);
+    }
+    if(frame.templates.size()<0x70)throw std::invalid_argument("native fur collector cursor unavailable");
+    frame.templates=frame.templates.subspan(0x70);
+    return entry;
+}
 msm2::assets::Texture msm2FurLayerMap() {
     // 307eba0 resets a private/default state for this group; 2d9f016 restores the live global state.
     uint32_t random[]{0x75bcd15,0x159a55e5,0x1f123bb5,0x5491333};
