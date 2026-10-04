@@ -1503,3 +1503,31 @@ to its prior8 bytes. No production body, native branch, count, or tolerance
 changed. This corrects the address stated in the07:38 note above; neither
 failed suite establishes metadata proof. Native and portable syntax pass.
 A single originalGDB diagnostic stays pinned to the failedb022 build.
+
+
+Pinned stagedGDB confirms the second native fault reads actual3fa0400:
+RSI143fa0400, R10de91040 stale dump chunks, index22/count23 at nativea96ee0.
+This is the untouched manager the wrong-address fixture left behind, not an
+index/bucket defect in the initialized input. stage-fault.log is retained.
+Corrected6-test address watcher is pinned to publishedd893708a9fdc71a0def58275e236e4f2e06611a3.
+
+### 2026-10-04 08:00 — actual special-motion tail caller
+
+The835-ins caller fixture correlated owner2f8 bit2 with1109390 returning
+null, which prevented all special-motion tails. Original22f0/23ac gates
+read that bit after type5; they do not read body+3c or owner+280 there.
+The flag now varies independently of the required source getter, preserving
+both absent/present branches. Both source objects carry valid packed tables,
+raw clock histories and both motion-speed modes; the native192xD0 queue's
+whole storage, fullness/skip IDs and thresholds are retained inputs.
+Native1dc2ff0 is restored only before the835 test. Ported calls reuse the
+existing182-ins slice and canonical boot packed lookup, with originalCRT
+sqrtf at the three actual leaf return sites. Parent import sites remain on
+their prior required provider. Leaf reference/event calls are distinguished
+by original return RVA, not a changed parent root or register patch.
+A mandatory counter rejects zero actual182 tail coverage. Existing direct
+motion inputs share the fixture helper without changing their random draw
+order. Native and portable syntax pass; published numerical check follows.
+Production slice/boot bodies, runtime services and all API ownership remain
+unchanged. Actual source/registry/event and boot-created persistent state
+remain required; no Game/Feel/player-ragdoll policy claim.
