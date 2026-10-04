@@ -69,6 +69,7 @@ void InitializePopulationResource(LiftCpu& cpu);
 // selector. Live region tables/pools and reaction callees are required; unseen selector paths stop.
 // c6fd40/c67000 resolve/build native entity resource handles; encoded pools and handle services remain required.
 // 93b6e0 reads the constructed resource registry's three native chained hash tables and active slots.
+// c10830 resolves authored model keys through the native unsigned tree into A8 descriptor records.
 void WorldEntityHelper(LiftCpu& cpu,uint64_t target);
 
 // Existing traced791610 selector; actual encoded model/entity pools are caller-owned.

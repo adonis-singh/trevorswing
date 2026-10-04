@@ -2021,6 +2021,8 @@ Complete fragment/resource-handle queries: b8a295c8a10/10PASS, ff1b00 each100k/3
 
 Resource parent and absent components: e634e95c7 query8/8PASS,c6fd40 actual93b6e0 each100k/500k CPU-heap-stack-registry-pool0/62858childcalls,zero answers. 9aaaee902 query6/6PASS,c1ea30/70 each100k/300k0/50knulls;disabledtype5/otherabsent types now nativezero,activecreation remains explicit. f03890 regeneration2144/2144bodySHAexact;shared60e55bb37 affected45held port/native45/0 +engine225/0,all45captureSHApinned/no recapture. Actual boot-created registry/pools/protectedinitializers still required. Evidence world-resource-parent/component-null-suite.log and docs/log/world-population.md.
 
+2026-10-04 05:49 world-population:cd9f3dd5d Linux/Windows+8/8PASS. Native population resource d8cb20 direct+actualboot each100k/500k CPUheapstackglobalsorder0;70588 first typeB/29412defaults/20000disabledtails,626647 modelcallbacks,40002 count/12548 list/12547 registry mutations. Original313B unchanged;previousbudget/flags bodiesSHAexact. Parser/reset/model services mandatory;104CPU worldroots,no live/Feel. Evidence population-resource-shared-suite.log and docs/log/world-population.md.
+
 
 
 
