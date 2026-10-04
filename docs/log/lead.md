@@ -2085,3 +2085,43 @@ Native component29bf5a0/29bf720 and base asset storage2960ce0 fully located/read
 actual metadata registry/providers/loader/pool/component startup remain required
 before Game Actor. Bitmap Init312b720 belongs anim owner; backing mandatory.
 No live/reference/Feel claim. actor-assets/{native-crash.log,constructed}.
+
+
+2026-10-04 11:59 — actual resource manager storage and full Actor manager initializer
+
+Original2960ce0 storage (145-line source) now composes common bitmap::Init
+312b720 and actual UID sizing/setup, sharing canonical integer bodies rather
+than treating them as answers. Actual record array/stride/capacity and required
+2af4460 allocator remain caller-provided. Exact unsigned wrapping/aligned
+partitions, short lists, UID, three index arrays, consumer pointers, optional
+0xe8-byte job storage and native class byte in each record preserve original
+ordering and failure partial state. The allocator may mutate the manager.
+
+Full28a7220 (72 lines) initializes actual default recordba9c820, allocates the
+three replacement tables with live capacity rereads, allocates/clears0x90-byte
+records, calls the actual per-record constructor, then full2960ce0. Replacement
+NULL results remain published without premature failure, as native does. Only
+record/backing failures return false. Default28a6d40 shares partial-reset fields
+with constructor28a7150 but preserves its extra flag/write order. No fallback
+record, AssetId cast, malloc provider or chosen resource capacity introduced.
+
+Shared ee527b2c52d24034c4d5d3ae310475a1c0a067f8 Linux/all-targets and Windows
+plugin PASS; six tests PASS6.70s: manager native+portable, prior actor storage
+native+portable and ActorAsset native+portable. New each30000 storage roots/
+180000 whole-state/result/order checks0:25713 success/4287 rejected/10000
+mutating allocation callbacks/12907 optional jobs/six large boundary inputs/
+4287 overlapping strides. Full native constructor each20000 roots/140000
+whole-state/order checks0:13825 success/6175 failure/8294 successful retained
+NULL replacement tables/9927 owned-default-name branches. Original whole
+parents, default/name/record constructors, bitmap and alternate native UID
+3094630/30954b0 remain unpatched; only mandatory alloc/free boundaries controlled.
+Prior storage/ActorAsset outputs retained. Evidence actor-manager/checks.log and
+exact pin Testing/Temporary/LastTest.log; no failure/tolerance correction.
+
+Startup295dae0 fully read (249 instructions): static manager table9efd0a0 has
+Actor entry at9efd0e0/class2, real manager9efbfa0, capacity pointerc143118;
+initialization publishes registered managerbaa0dd0[index], class+7a and metadata
+5d28df0+12*index before vf0(capacity). Scene.ActorMax is a different capacity.
+Actual registered capacity/allocator/metadata/loader/component lifecycle remains
+required before live Game Actor. Anim owner continues component29bf5a0/720/510.
+No live frame/reference/Feel claim.

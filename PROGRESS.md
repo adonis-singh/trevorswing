@@ -3550,6 +3550,12 @@ Actual64 wall/raw/mono brackets+64worker waits+1024physicalRDTSC/1670checks0,
 138UIcalls; cache changes only on explicit refresh. Oldguard1539 each+conversion
 1M0 unchanged. Runtime refresh scheduling/zone PEB/first input/window lifecycle
 and boot return stillrequired; no liveworld/Feel. protection-time-shared.log.
+2026-10-04 11:59 — lead: resource storage2960ce0 +Actor manager28a7220
+sharedee527b2c5 Linux/Windows+6/6PASS6.70s. Nativeportable each50k/320k
+whole-manager/default/records/backing/result/order0;original parents+UID+bitmap
+constructors intact. Actual capacity/heap/registry/loader/components/startup
+required before Game Actor;no live/Feel. Logs actor-manager/{headcheck,checks}.log.
+
 2026-10-04 11:42 — lead: ActorAsset8a1045de1 Linux/Windows+2/2PASS1.88s;
 nativeportable each80k/880k state/order0+160k nativeDAT1queries+actual Peter/
 Miles8placements/64checks0. Initialfixture NULLrefs unload correctedviaactual
