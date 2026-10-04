@@ -103,6 +103,18 @@ int32_t fsyncAllocate(uint32_t signaled,uint32_t value){
     event(15,{signaled,value});return trial%17?int32_t(109):int32_t(-1);
 }
 void fsyncFree(uint32_t index){event(16,{index});}
+int32_t pollControl(int32_t pollFd,uint32_t operation,int32_t fd,const void* input){
+    const auto words=read<std::array<uint32_t,3>>((uint64_t)input);
+    if(words[2])throw std::runtime_error("poll fixture packed high-index word");
+    event(17,{uint32_t(pollFd),uint64_t(operation)|(uint64_t(uint32_t(fd))<<32),uint64_t(words[0])|(uint64_t(words[1])<<32)});
+    if(trial%11==0)fdState().pollDescriptors=pointer(0x1c00);
+    const auto object=read<uint64_t>(fdState().pollUsers,uint32_t(words[1])*8);write(object,0xc4,uint32_t(107));
+    nativeErrno=trial%2?12:22;return trial%7?0:-1;
+}
+void reportError(const char* name){
+    if(std::string_view(name)!="epoll_ctl")throw std::runtime_error("poll fixture diagnostic");event(18);
+    if(trial%13==0)fdState().pollDescriptors=pointer(0x1800);
+}
 }
 int main(int argc,char** argv)try{
     if(argc!=2)throw std::runtime_error("installed wineserver path required");
@@ -175,8 +187,9 @@ int main(int argc,char** argv)try{
         throw std::runtime_error("native FD/object root modified");}
     // Separate original image keeps the earlier12k providers/inputs unchanged.
     NativeElf syncImage(argv[1]);imageBase=syncImage.memory;
-    const std::array<std::pair<unsigned,unsigned>,8> syncRoots{{{0x30d30,0x7e},{0x34940,0x108},{0x34a60,0xec},
-        {0x28d40,0x56},{0x3d500,0xd1},{0x3d3d0,0x57},{0x348d0,0x6d},{0x16d6a,0x1f}}};
+    const std::array<std::pair<unsigned,unsigned>,12> syncRoots{{{0x30d30,0x7e},{0x34940,0x108},{0x34a60,0xec},
+        {0x28d40,0x56},{0x3d500,0xd1},{0x3d3d0,0x57},{0x348d0,0x6d},{0x16d6a,0x1f},
+        {0x2ba80,0x171},{0x168e2,0x37},{0x2ce50,0x6a},{0x2a4b0,0x2b1}}};
     std::array<std::vector<uint8_t>,syncRoots.size()> syncBodies;
     for(unsigned k=0;k<syncRoots.size();++k)syncBodies[k]={imageBase+syncRoots[k].first,imageBase+syncRoots[k].first+syncRoots[k].second};
     ops={(uint64_t)imageBase+0xb3ae0,(uint64_t)imageBase+0xb3fc0,(uint64_t)imageBase+0xb3de0,(uint64_t)imageBase+0xb4140};
@@ -187,6 +200,8 @@ int main(int argc,char** argv)try{
     syncImage.bind("malloc",&allocate);syncImage.bind("memset",&std::memset);syncImage.bind("getenv",&environment);
     syncImage.bind("__isoc23_strtol",&parseSigned);syncImage.bind("open",&openDevice);syncImage.bind("fwrite",&diagnostic);
     syncImage.bind("syscall",&futexProbe);syncImage.bind("__errno_location",&errorNumber);syncImage.bind("ioctl",&ioctlEvent);
+    syncImage.bind("realloc",&reallocate);syncImage.bind("free",&freeMemory);syncImage.bind("epoll_create",&poll);
+    syncImage.bind("epoll_ctl",&pollControl);syncImage.bind("perror",&reportError);
     InputSyncServices syncServices{
         [](std::string_view name){return environment(name.data());},[](const char* text,int32_t base){return parseSigned(text,nullptr,base);},
         [](std::string_view name,uint32_t flags){return openDevice(name.data(),int32_t(flags));},
@@ -250,6 +265,39 @@ int main(int argc,char** argv)try{
             std::fprintf(stderr,"input_sync lifetime%u result%d memory%d globals%d order%d\n",trial,actual==expected,
                 arena==expectedArena,globals()==expectedGlobals,order==expectedOrder);return 1;}
     }
+    InputFdEventServices eventServices{
+        [](int32_t pollFd,uint32_t operation,int32_t fd,const auto& input){return pollControl(pollFd,operation,fd,input.data());},
+        []{return *errorNumber();},[](std::string_view name){reportError(name.data());},[](int32_t fd){closeFd(fd);}};
+    auto nativeEvents=reinterpret_cast<void(*)(uint64_t,uint32_t)>(imageBase+0x2ba80);
+    nativeAnonymous=reinterpret_cast<uint64_t(*)(uint64_t,int32_t,uint64_t,uint32_t)>(imageBase+0x2ce50);
+    uint64_t eventChecks=0,registered=0,controls=0,pollClosed=0;
+    constexpr unsigned registrations=4000;
+    for(unsigned n=0;n<registrations;++n){
+        trial=n+1;for(auto& b:arena)b=uint8_t(rng());const auto head=(uint64_t)imageBase+0xb7920;
+        globals({0,pointer(0x1400),pointer(0x1000),trial%2?pointer(0xe00):0,16,0,3,uint32_t(rng()),uint32_t(rng()),uint32_t(rng()),
+            trial%3?int32_t(83):int32_t(-1),{head,head},0,0,97,0,22});
+        const std::array<uint32_t,6> masks{UINT32_MAX,0,1,0x8001,0xffff8001,0x10001};const auto events=masks[trial%6];
+        const auto before=arena;const auto beforeGlobals=globals();order.clear();
+        auto run=[&](bool native){
+            auto s=fdState();const auto object=native?nativeAnonymous((uint64_t)imageBase+0xaf700,89,pointer(0xe00),0):
+                createInputAnonymousFd((uint64_t)imageBase+0xaf700,89,pointer(0xe00),0,ops,s,services);
+            if(object){
+                const auto descriptor=s.pollDescriptors+uint64_t(read<uint32_t>(object,0xd0))*8;
+                write(descriptor,0,trial%5?int32_t(89):int32_t(-1));
+                write(descriptor,4,trial%2?uint16_t(events):uint16_t(rng()));
+                if(native)nativeEvents(object,events);else setInputFdEvents(object,events,s,eventServices);
+            }
+            return object;
+        };
+        // Preserve the independent event mask input on both executions.
+        const auto beforeRng=rng;const auto expected=run(true);const auto afterRng=rng;
+        const auto expectedArena=arena;const auto expectedGlobals=globals();const auto expectedOrder=order;
+        registered+=expected!=0;for(const auto& e:order){controls+=e.kind==17;pollClosed+=e.kind==7&&e.args[0]==83;}
+        arena=before;globals(beforeGlobals);order.clear();rng=beforeRng;const auto actual=run(false);rng=afterRng;eventChecks+=4;
+        if(actual!=expected||arena!=expectedArena||globals()!=expectedGlobals||order!=expectedOrder){
+            std::fprintf(stderr,"input_fd events%u result%d memory%d globals%d order%d\n",trial,actual==expected,
+                arena==expectedArena,globals()==expectedGlobals,order==expectedOrder);return 1;}
+    }
     InputSyncStorage coldSync;auto coldSyncState=coldSync.state(global<uint64_t>(0xb8b18),global<uint32_t>(0xb8b10));
     syncChecks+=2;if(coldSyncState.deviceFd!=-2||coldSyncState.fsync!=-1)throw std::runtime_error("native cold sync state");
     for(unsigned k=0;k<syncRoots.size();++k){++syncChecks;if(std::memcmp(syncBodies[k].data(),imageBase+syncRoots[k].first,syncRoots[k].second))
@@ -261,5 +309,7 @@ int main(int argc,char** argv)try{
         (unsigned long long)deviceOpens,(unsigned long long)ioctls,(unsigned long long)fsyncCalls,(unsigned long long)syncChecks);
     std::printf("input_sync_lifetime:%u intact create-to-destroy roots/%llu released/%llu close calls;%llu whole-arena+globals+order checks/0; actual destructor/type assertion retained\n",lifetimes,
         (unsigned long long)released,(unsigned long long)closed,(unsigned long long)destroyChecks);
+    std::printf("input_fd_events:%u actual anonymous-FD-to-registration roots/%llu registered/%llu controls/%llu closes;%llu whole-arena+poll+globals+order checks/0; real polling/kernel/error services required\n",registrations,
+        (unsigned long long)registered,(unsigned long long)controls,(unsigned long long)pollClosed,(unsigned long long)eventChecks);
     return 0;
 }catch(const std::exception& e){std::fprintf(stderr,"input_fd:%s\n",e.what());return 2;}

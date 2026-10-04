@@ -226,6 +226,29 @@ uint64_t createInputAnonymousFd(uint64_t fdOps,int32_t rawFd,uint64_t user,uint3
     write(fd,0x48,fdOps);write(fd,0x78,user);write(fd,0xc4,rawFd);write(fd,0xa4,options);
     return fd;
 }
+void setInputFdEvents(uint64_t fd,uint32_t events,InputFdState& state,InputFdEventServices& services){
+    const auto index=read<uint32_t>(fd,0xd0);
+    const auto offset=uint64_t(int64_t(std::bit_cast<int32_t>(index)))*8;
+    if(read<uint64_t>(state.pollUsers+offset)!=fd)throw std::logic_error("input kernel native poll-user assertion");
+    auto descriptor=state.pollDescriptors+offset;
+    const auto pollFd=state.pollFd;
+    if(pollFd!=-1){
+        const auto oldFd=read<uint32_t>(descriptor);
+        uint32_t operation=0;
+        if(events==UINT32_MAX){if(oldFd!=UINT32_MAX)operation=2;}
+        else if(oldFd==UINT32_MAX)operation=1;
+        else if(int32_t(read<int16_t>(descriptor,4))!=std::bit_cast<int32_t>(events))operation=3;
+        if(operation){
+            if(call(services.control,pollFd,operation,read<int32_t>(fd,0xc4),std::array<uint32_t,3>{events,index,0})==-1){
+                if(call(services.errorNumber)==12){call(services.close,pollFd);state.pollFd=-1;}
+                else call(services.reportError,std::string_view("epoll_ctl"));
+            }
+            descriptor=state.pollDescriptors+offset;
+        }
+    }
+    if(events==UINT32_MAX)write(descriptor,0,uint64_t(0x8ffffffff));
+    else{write(descriptor,4,uint16_t(events));write(descriptor,0,read<uint32_t>(fd,0xc4));}
+}
 int32_t inputFsyncSupported(InputSyncServices& services){
     call(services.probeFutexWait);
     if(call(services.environment,std::string_view("WINEFSYNC"))&&

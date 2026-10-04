@@ -97,6 +97,14 @@ uint64_t allocateInputHandleTable(uint64_t process,int32_t initialSize,const Inp
 uint64_t allocateInputFd(const InputKernelObjectOps&,InputFdState&,InputKernelObjectServices&);
 uint64_t createInputAnonymousFd(uint64_t fdOps,int32_t fd,uint64_t user,uint32_t options,
                                const InputKernelObjectOps&,InputFdState&,InputKernelObjectServices&);
+struct InputFdEventServices {
+    // Native packed epoll_event12B: {events, signed poll-index bits, 0}.
+    std::function<int32_t(int32_t pollFd,uint32_t operation,int32_t fd,const std::array<uint32_t,3>&)> control;
+    std::function<int32_t()> errorNumber;
+    std::function<void(std::string_view name)> reportError;
+    std::function<void(int32_t)> close;
+};
+void setInputFdEvents(uint64_t fd,uint32_t events,InputFdState&,InputFdEventServices&);
 // Only the native cold poll-registry globals are owned here. Object/type/FD and
 // synchronization providers remain required and preserve their native lifetime.
 class InputFdStorage {
