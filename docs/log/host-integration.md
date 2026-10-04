@@ -950,3 +950,41 @@ per-pass copy;2c65d60's actual source/owner binding and capture phase must be
 proved. Renderer owns pass discrimination, harness owns narrow PRE/POST capture
 and reader changes. No nearest-eye match, guessed frame shift or camera math
 change. Evidence camera/reference-view-roles.json and final-view-command-build.asm.
+
+## 2026-10-04 19:58 — actual render clock lineage for Phase1 reference
+
+The remaining confirming run is the changed Peter Fall/Swing/release/landing
+reference, published harness d06c56fc7. Its new25-hook schema adds actual
+2c65d60 source role/owning context; producer-ready MONOTONIC timestamps join
+native SPA sequence without modifying images. The sole harness checked240/240
+numbered images/241 metadata joins,13 native bytes and94 production guards.
+Higher refresh/no-frame-limit experiments retained all numbered images but did
+not remove the existing native mapping holes; no native map or gate promotion.
+
+The existing native render_world context already captures scene-submit clock
+fields. Original2cfbc60 stores +790=u32[img+C10E708], +798=f32 selected native
+dt, +79c=f32[img+C10E710], +7a0=selected native f64 time. Mode9F5C70C selects
+scaled E6E8/E6E0 when zero, raw E700/E6F8 otherwise. Native2dad7a0 at scene
+caller2af681a increments clock+28 every invocation; clock+14 advances only
+when the native paused gate allows it. View+f9c instead comes from command
+batch allocation2c72000 and is not a game-frame identifier.
+
+Frozen reference SHA bd79f0562b5a5f7fbfa03faf24b97eb010dff442ca8193ece90ef1b690a7b18f:
+25027 actual PrimaryView context records contain1725 distinct contiguous clock
+ticks, with0 missing native ticks and exact dt/time within each tick.25025
+records carry recorder frame N-1; two carry N, at3862. The same native tick3862
+crosses recorder headers3862/3863.25022 dt fields match FRAME(N-1) f64 cast to
+f32, two match N, and three earlier FRAME rows were absent. All six captured
+state-entry clocks match their own recorder N. The recorder uses a separate
+InterlockedIncrement64 on XInput polls; native and recorder counters are not
+an interchangeable mapping rule. Evidence/source hashes:
+camera/context-clock-audit.json, native-clock-render-qpc.json and
+native-clock-update.asm. No recording, runtime, camera or physics edits.
+
+Old GTA window0..420 ends before actual handback436. Its recorded tail ends450,
+only14 rows/0.233 seconds later, so it cannot prove the required two seconds
+upright. The next same-input host uses fresh actual PAD/dt and a full landing
+tail. Old split131 remains recorded geometry provenance; it is not blindly
+retimed onto a new reference. Source ownership/producer mapping must pass
+before native final-view limits and hosted post-blend/rendered cameras are
+compared. Old failures are retained; no READY or pacing reconfirmation.
