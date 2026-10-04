@@ -232,6 +232,15 @@ add_test(NAME boot_input_temporary_file_portable_test COMMAND boot_input_tempora
   $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver
   ${CMAKE_SOURCE_DIR}/data/scratch/engine-render/temporary-file)
 add_executable(boot_messages_test messages.cpp)
+add_executable(boot_input_desktop_test input_desktop.cpp)
+target_link_libraries(boot_input_desktop_test PRIVATE tse_boot)
+add_test(NAME boot_input_desktop_test COMMAND boot_input_desktop_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
+add_executable(boot_input_desktop_portable_test input_desktop.cpp ../../engine/src/boot/input_desktop.cpp)
+target_compile_definitions(boot_input_desktop_portable_test PRIVATE TSE_SIMD_PORTABLE)
+target_link_libraries(boot_input_desktop_portable_test PRIVATE tse_boot)
+add_test(NAME boot_input_desktop_portable_test COMMAND boot_input_desktop_portable_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
 target_link_libraries(boot_messages_test PRIVATE tse_boot)
 add_executable(boot_startup_registry_test startup_registry.cpp ../math/pe.cpp)
 target_link_libraries(boot_startup_registry_test PRIVATE tse_boot)
