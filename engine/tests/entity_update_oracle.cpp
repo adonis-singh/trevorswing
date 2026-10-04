@@ -653,7 +653,7 @@ int worldInitializeOracle() {
     struct Span {uint32_t rva;std::vector<uint8_t> before,expected;};
     std::vector<Span> spans;
     for(const auto [rva,size]:std::array<std::pair<uint32_t,unsigned>,7>{{
-        {0x444b220,0x118},{0x3ed9998,0x18},{0x3ed69a0,0x20},{0x42eb640,0x10},
+        {0x4454460,0x140},{0x3ed9998,0x18},{0x3ed69a0,0x20},{0x42eb640,0x10},
         {0x42e6b38,0x20},{0x28b533c,0x10},{0x289b4b8,0x18}}})
         spans.push_back({rva,std::vector<uint8_t>(size),std::vector<uint8_t>(size)});
     std::mt19937_64 random(0xc4f210fed280ull);
