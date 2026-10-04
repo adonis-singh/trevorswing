@@ -93,6 +93,85 @@ void* MSABI NativeMapAllocate(void* heap,uint64_t bytes,const char* name,uint32_
 }
 void MSABI NativeMapFree(void* heap,void* allocation) { mapServices.Free(heap,allocation); }
 
+struct SystemCall {
+    unsigned kind;void* first;void* second;uint64_t count;uint64_t stride;std::string name;
+    uint32_t flags;uint64_t alignment;void* parent;uint32_t options;uint8_t initialized;
+    bool operator==(const SystemCall&) const = default;
+};
+std::vector<SystemCall> systemCalls;
+SystemState* initializingSystem;
+std::array<ContainerEntry,32> systemTable,alternateSystemTable;
+unsigned systemMutation,systemCallbacks;
+using RawSort=void(MSABI*)(void*,int64_t,uint64_t,const void*,uint64_t);
+using SceneDefaults=void(MSABI*)(void*,SceneSettings*);
+RawSort originalSort;
+SceneDefaults originalSceneDefaults;
+void* sortContext;void* containerCompare;void* profileCompare;void* sceneResetCallback;
+void SystemMutation() {
+    if(systemCallbacks++)return;
+    if(systemMutation==4)initializingSystem->table=alternateSystemTable.data();
+    if(systemMutation==5)initializingSystem->containerCount=-3;
+}
+void SystemBody(void* object,bool initialize) {
+    auto* b=static_cast<uint8_t*>(object);
+    b[0]^=initialize?0x39:0x17;
+    Write<uint32_t>(b+8,Read<uint32_t>(b+8)+(initialize?13:7));
+    SystemMutation();
+}
+void MSABI NativeSystemInitialize(void* object,void* heap);
+void MSABI NativeSystemReset(void* object);
+void MSABI NativeSystemSceneReset(void* object);
+struct SystemServices final : SystemEnv {
+    void HeapInitialize(void* heap,void* memory,uint64_t bytes,const char* name,uint32_t flags,
+                        uint64_t alignment,void* parent,uint32_t options) override {
+        systemCalls.push_back({0,heap,memory,bytes,0,name,flags,alignment,parent,options,initializingSystem->initialized});
+        std::memset(heap,0x5a,32);std::memset(memory,0xa5,128);
+        if(systemMutation==1)++initializingSystem->containerCount;
+    }
+    void* Allocate(void* heap,uint64_t bytes,const char* name,uint32_t alignment) override {
+        systemCalls.push_back({1,heap,nullptr,bytes,0,name,0,alignment,nullptr,0,initializingSystem->initialized});
+        if(systemMutation==2 && initializingSystem->containerCount>0)--initializingSystem->containerCount;
+        return initializingSystem->containerCount>0?systemTable.data():reinterpret_cast<void*>(1);
+    }
+    void Sort(void* data,int64_t count,uint64_t stride,SortKey key) override {
+        systemCalls.push_back({key==SortKey::Container?2u:3u,data,nullptr,uint64_t(count),stride,"",0,0,nullptr,0,initializingSystem->initialized});
+        //Original3080580's two context records, invoking unchanged307f6a0 and native comparator.
+        if(count>0) {
+            const void* compare[2]={key==SortKey::Container?containerCompare:profileCompare,nullptr};
+            const void* wrapper[2]={sortContext,compare};
+            originalSort(data,count,stride,wrapper,0);
+        }
+        if(key==SortKey::Container && systemMutation==3)--initializingSystem->profileCount;
+    }
+    void Initialize(void* callback,void* object,void* heap) override {
+        systemCalls.push_back({4,callback,object,0,0,"",0,0,heap,0,initializingSystem->initialized});
+        SystemBody(object,true);
+    }
+    void Reset(void* callback,void* object) override {
+        systemCalls.push_back({5,callback,object,0,0,"",0,0,nullptr,0,initializingSystem->initialized});
+        if(callback==sceneResetCallback) {ResetSceneSettings(*static_cast<SceneSettings*>(object));SystemMutation();}
+        else SystemBody(object,false);
+    }
+} systemServices;
+void MSABI NativeSystemHeap(void* heap,void* memory,uint64_t bytes,const char* name,uint32_t flags,
+                            uint64_t alignment,void* parent,uint32_t options) {
+    systemServices.HeapInitialize(heap,memory,bytes,name,flags,alignment,parent,options);
+}
+void* MSABI NativeSystemAllocate(void* heap,uint64_t bytes,const char* name,uint32_t alignment) {
+    return systemServices.Allocate(heap,bytes,name,alignment);
+}
+void MSABI NativeSystemSort(void* data,int64_t count,uint64_t stride,const void* compare) {
+    systemServices.Sort(data,count,stride,Read<void*>(compare)==containerCompare?SortKey::Container:SortKey::Profile);
+}
+void MSABI NativeSystemInitialize(void* object,void* heap) {
+    systemServices.Initialize(reinterpret_cast<void*>(&NativeSystemInitialize),object,heap);
+}
+void MSABI NativeSystemReset(void* object) {systemServices.Reset(reinterpret_cast<void*>(&NativeSystemReset),object);}
+void MSABI NativeSystemSceneReset(void* object) {
+    systemCalls.push_back({5,sceneResetCallback,object,0,0,"",0,0,nullptr,0,initializingSystem->initialized});
+    originalSceneDefaults(nullptr,static_cast<SceneSettings*>(object));SystemMutation();
+}
+
 using Lex=bool(MSABI*)(Reader*,void*);
 using StringLex=bool(MSABI*)(Reader*,void*,uint32_t);
 using Unit=bool(MSABI*)(Reader*,void*);
@@ -769,6 +848,71 @@ int main() {
         }
         ++typeRegistrations;typeInitializations+=first;
     }
+    using SystemCallFn=void(MSABI*)();
+    const auto nativeSystem=reinterpret_cast<SystemCallFn>(exe.at(0x31543f0));
+    originalSort=reinterpret_cast<RawSort>(exe.at(0x307f6a0));sortContext=exe.at(0x307f690);
+    containerCompare=exe.at(0x3153fe0);profileCompare=exe.at(0x3153ff0);
+    originalSceneDefaults=reinterpret_cast<SceneDefaults>(exe.at(0x2ff7500));sceneResetCallback=exe.at(0x2ff7460);
+    exe.patch_jump(0x312cc30,reinterpret_cast<void*>(&NativeSystemHeap));
+    exe.patch_jump(0x312bd60,reinterpret_cast<void*>(&NativeSystemAllocate));
+    exe.patch_jump(0x3080580,reinterpret_cast<void*>(&NativeSystemSort));
+    exe.patch_jump(0x2ff7460,reinterpret_cast<void*>(&NativeSystemSceneReset));
+    auto* systemGlobals=exe.at(0xc1b3800);
+    std::vector<uint8_t> systemGlobalsSaved(0x11080),systemGlobalsExpected(0x11080);
+    std::array<Container,32> systemNodes,systemNodesSaved,systemNodesExpected;
+    std::array<std::array<uint8_t,0x110>,32> systemMetadata,systemMetadataSaved,systemMetadataExpected;
+    std::array<SceneSettings,32> systemObjects,systemObjectsSaved,systemObjectsExpected;
+    std::array<ContainerEntry,32> systemTableSaved,systemTableExpected,alternateSaved,alternateExpected;
+    SystemState systemState{exe.ref<uint8_t>(0xc1b3d58),exe.at(0xc1b3870),exe.at(0xc1b3d60),
+        *registryCount,containerHead,const_cast<ContainerEntry*&>(registryTable),
+        exe.ref<int32_t>(0xc1c3f78),reinterpret_cast<uint32_t*>(exe.at(0xc1c3f80))};
+    initializingSystem=&systemState;
+    constexpr const char* containerNames[]={"Scene","Actors","Audio","Scene", "",nullptr,"aBc","ABC","\x80\xff"};
+    uint64_t systemInitializations=0,systemGates=0,systemCustomCalls=0,systemDefaultCalls=0,systemMutations=0;
+    for(unsigned c=0;c<20000;++c) {
+        Dirty(systemGlobals,systemGlobalsSaved.size());Dirty(systemNodes.data(),sizeof systemNodes);
+        Dirty(systemMetadata.data(),sizeof systemMetadata);Dirty(systemObjects.data(),sizeof systemObjects);
+        Dirty(systemTable.data(),sizeof systemTable);Dirty(alternateSystemTable.data(),sizeof alternateSystemTable);
+        systemState.containerCount=c%13==0?-2:int32_t(c%17);
+        systemState.profileCount=c%29==0?-3:int32_t(c%32);
+        systemState.containers=systemNodes.data();systemState.table=alternateSystemTable.data();
+        for(unsigned i=0;i<systemNodes.size();++i) {
+            systemNodes[i]={containerNames[(c+i)%std::size(containerNames)],&systemObjects[i],systemMetadata[i].data(),
+                i+1<systemNodes.size()?&systemNodes[i+1]:nullptr};
+            Write(systemMetadata[i].data()+0x100,(c+i)%3==0?reinterpret_cast<void*>(&NativeSystemInitialize):nullptr);
+            Write(systemMetadata[i].data()+0xd8,reinterpret_cast<void*>(&NativeSystemReset));
+            if((c+i)%7==0)systemNodes[i].metadata=const_cast<uint8_t*>(sceneType);
+            alternateSystemTable[i].container=&systemNodes[(i+c)%systemNodes.size()];
+            systemState.profiles[i]=c%5==0?0:uint32_t(Random());
+        }
+        systemMutation=c%6;systemCallbacks=0;systemCalls.clear();
+        systemNodesSaved=systemNodes;systemMetadataSaved=systemMetadata;systemObjectsSaved=systemObjects;
+        systemTableSaved=systemTable;alternateSaved=alternateSystemTable;
+        std::memcpy(systemGlobalsSaved.data(),systemGlobals,systemGlobalsSaved.size());
+        nativeSystem();
+        const auto expectedSystemCalls=systemCalls;
+        systemNodesExpected=systemNodes;systemMetadataExpected=systemMetadata;systemObjectsExpected=systemObjects;
+        systemTableExpected=systemTable;alternateExpected=alternateSystemTable;
+        std::memcpy(systemGlobalsExpected.data(),systemGlobals,systemGlobalsExpected.size());
+        systemNodes=systemNodesSaved;systemMetadata=systemMetadataSaved;systemObjects=systemObjectsSaved;
+        systemTable=systemTableSaved;alternateSystemTable=alternateSaved;
+        std::memcpy(systemGlobals,systemGlobalsSaved.data(),systemGlobalsSaved.size());
+        systemCallbacks=0;systemCalls.clear();InitializeSystem(systemState,systemServices);checks+=7;
+        if(systemCalls!=expectedSystemCalls || systemMetadata!=systemMetadataExpected ||
+           std::memcmp(systemObjects.data(),systemObjectsExpected.data(),sizeof systemObjects) ||
+           std::memcmp(systemNodes.data(),systemNodesExpected.data(),sizeof systemNodes) ||
+           std::memcmp(systemTable.data(),systemTableExpected.data(),sizeof systemTable) ||
+           std::memcmp(alternateSystemTable.data(),alternateExpected.data(),sizeof alternateSystemTable) ||
+           std::memcmp(systemGlobals,systemGlobalsExpected.data(),systemGlobalsSaved.size())) {
+            std::printf("FAIL settings system%u mutation%u services%zu/%zu globals+%zx objects+%zx table+%zx\n",
+                c,systemMutation,systemCalls.size(),expectedSystemCalls.size(),
+                Difference(systemGlobals,systemGlobalsExpected.data(),systemGlobalsSaved.size()),
+                Difference(reinterpret_cast<const uint8_t*>(systemObjects.data()),reinterpret_cast<const uint8_t*>(systemObjectsExpected.data()),sizeof systemObjects),
+                Difference(reinterpret_cast<const uint8_t*>(systemTable.data()),reinterpret_cast<const uint8_t*>(systemTableExpected.data()),sizeof systemTable));return 1;
+        }
+        ++systemInitializations;systemGates+=systemCallbacks==0;systemMutations+=systemMutation && systemCallbacks;
+        for(const auto& call:systemCalls) {systemCustomCalls+=call.kind==4;systemDefaultCalls+=call.kind==5;}
+    }
     std::printf("settings input original: decode201/%llu bytes0, profile60000/%llu checks0; lexer%llu number%llu string%llu unit%llu filter%llu/%llu whole-reader/value/return checks0; units%llu accepted/%llu null/%llu alias, fatalfilters%llu\n",
         (unsigned long long)decodedBytes,(unsigned long long)profileChecks,(unsigned long long)lexerCalls,(unsigned long long)numberCalls,
         (unsigned long long)stringCalls,(unsigned long long)unitCalls,(unsigned long long)filterCalls,(unsigned long long)checks,
@@ -800,4 +944,7 @@ int main() {
         (unsigned long long)mapFaults,(unsigned long long)mapAllocations,(unsigned long long)mapFrees);
     std::printf("settings type registration original: %llu/%llu first-use, actual Scene metadata+retained registry/storage/order0\n",
         (unsigned long long)typeRegistrations,(unsigned long long)typeInitializations);
+    std::printf("settings system original: %llu initializations/%llu gated callback lists/%llu custom/%llu default/%llu mutated lifetimes, native sorted table+profiles and whole state/order0\n",
+        (unsigned long long)systemInitializations,(unsigned long long)systemGates,(unsigned long long)systemCustomCalls,
+        (unsigned long long)systemDefaultCalls,(unsigned long long)systemMutations);
 }

@@ -31,10 +31,26 @@ struct MapEnv : Errors {
     virtual void* Allocate(void* heap,uint64_t bytes,const char* name,uint32_t alignment) = 0;  //312bd60
     virtual void Free(void* heap,void* allocation) = 0;  //312c2f0
 };
+struct SystemState {
+    uint8_t& initialized;void* heap;void* memory;
+    int32_t& containerCount;Container*& containers;ContainerEntry*& table;
+    int32_t& profileCount;uint32_t* profiles;
+};
+enum class SortKey { Container,Profile };
+struct SystemEnv {
+    virtual ~SystemEnv() = default;
+    virtual void HeapInitialize(void* heap,void* memory,uint64_t bytes,const char* name,
+                                uint32_t flags,uint64_t alignment,void* parent,uint32_t options) = 0;  //312cc30
+    virtual void* Allocate(void* heap,uint64_t bytes,const char* name,uint32_t alignment) = 0;  //312bd60
+    virtual void Sort(void* data,int64_t count,uint64_t stride,SortKey) = 0;  //3080580;3153fe0/3153ff0
+    virtual void Initialize(void* callback,void* object,void* heap) = 0;  //DDL+100
+    virtual void Reset(void* callback,void* object) = 0;  //DDL+d8
+};
 
 void DecodeEmbedded(std::span<uint8_t> text, std::array<uint8_t,32>& key);  // 322e077..322e0d0
 uint32_t ProfileHash(const char* name, uint32_t length);  // 3154650 prefix
 uint32_t NameHash(const char* name,uint32_t length);  //307b020; case-sensitive, signed length gate
+uint32_t NameHash(const char* name);  //307b620; case-sensitive NUL-terminated container name
 bool ProfileActive(const char* name, uint32_t length, std::span<const uint32_t> sortedProfiles);
 void AddProfile(const char* name, uint8_t enabled, uint8_t initialized, int32_t& count, uint32_t* hashes);  //3154000
 void RegisterContainer(Container*,uint8_t enabled,uint8_t initialized,int32_t& count,Container*& head);  //3154750
@@ -60,6 +76,7 @@ bool SetupMap(HashMap&,void* storage,uint64_t bytes,uint64_t stride,Reader&,Erro
 int32_t MapSlot(const HashMap&,uint32_t hash,Reader&,Errors&);  //3093cf0; first matching or empty slot
 void* InsertMap(HashMap&,uint32_t hash,Reader&,MapEnv&);  //3093350; retained allocation/growth
 void RegisterStruct(TypeRegistry&,void* storage,void* metadata,Reader&,MapEnv&);  //30bc4c0; native0x4b000 storage
+void InitializeSystem(SystemState&,SystemEnv&);  //31543f0;actual heap/table/profiles/default callbacks
 void Select(Reader&,const char* name,uint32_t length,const int32_t& containerCount,
             const ContainerEntry* const& table,SelectorEnv&);  //3153360
 }  // namespace msm2::settings

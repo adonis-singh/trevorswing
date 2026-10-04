@@ -48,6 +48,12 @@ uint32_t NameHash(const char* name,uint32_t length) {
     while(length--) hash=(hash>>8)^profileCrc[uint8_t(*name++)^uint8_t(hash)];
     return hash;
 }
+uint32_t NameHash(const char* name) {
+    if(!name || !*name) return 0;
+    uint32_t hash=0xedb88320;
+    while(*name) hash=(hash>>8)^profileCrc[uint8_t(*name++)^uint8_t(hash)];
+    return hash;
+}
 bool ProfileActive(const char* name,uint32_t length,std::span<const uint32_t> profiles) {
     return std::binary_search(profiles.begin(),profiles.end(),ProfileHash(name,length));
 }
@@ -69,6 +75,44 @@ void RegisterContainer(Container* container,uint8_t enabled,uint8_t initialized,
     Write<uint32_t>(&count,Read<uint32_t>(&count)+1);
     Write(reinterpret_cast<uint8_t*>(container)+0x18,saved);
     Write(&head,container);
+}
+void InitializeSystem(SystemState& s,SystemEnv& env) {
+    s.initialized=1;
+    env.HeapInitialize(s.heap,s.memory,0x10000,"Settings Heap",0x2040,8,nullptr,1);
+    const uint64_t bytes=uint64_t(int64_t(s.containerCount))<<4;
+    auto* allocated=static_cast<ContainerEntry*>(env.Allocate(s.heap,bytes,"Settings::InitSystem",0));
+    Container* container=Read<Container*>(&s.containers);
+    Write(&s.table,allocated);
+    int64_t remaining=s.containerCount;
+    ContainerEntry* sortData=allocated;
+    if(remaining>0) {
+        uint64_t offset=0;
+        do {
+            const uint32_t hash=NameHash(Read<const char*>(container));
+            sortData=Read<ContainerEntry*>(&s.table);
+            auto* entry=reinterpret_cast<uint8_t*>(sortData)+offset;
+            Write(entry,hash);
+            Write(entry+8,container);
+            container=Read<Container*>(reinterpret_cast<const uint8_t*>(container)+0x18);
+            offset+=16;
+        } while(--remaining);
+    }
+    env.Sort(sortData,int64_t(s.containerCount),16,SortKey::Container);
+    env.Sort(s.profiles,int64_t(s.profileCount),4,SortKey::Profile);
+    remaining=s.containerCount;
+    if(remaining>0) {
+        uint64_t offset=0;
+        do {
+            const auto* table=Read<const uint8_t*>(&s.table);
+            const auto* node=Read<const uint8_t*>(table+offset+8);
+            const auto* metadata=Read<const uint8_t*>(node+0x10);
+            void* object=Read<void*>(node+8);
+            void* initialize=Read<void*>(metadata+0x100);
+            if(initialize) env.Initialize(initialize,object,s.heap);
+            else env.Reset(Read<void*>(metadata+0xd8),object);
+            offset+=16;
+        } while(--remaining);
+    }
 }
 Binding* FindContainer(Binding* out,uint32_t hash,const int32_t& count,const ContainerEntry* const& table) {
     //31546e6 captures count before zeroing the output; table is loaded afterwards and reread on hit.
