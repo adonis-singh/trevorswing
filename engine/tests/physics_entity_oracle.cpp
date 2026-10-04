@@ -560,7 +560,11 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
             else if(r==0x61e0)c.g[0]=(scenario+index)%4?ptr(heap.bodies[index%2]):0;
             else if(r==0x6e60)c.g[0]=ptr(heap.contactMatrices[index%2]);
             else if(r==0xa12360)c.g[0]=ptr(heap.entities[2+index%2]);
-            else if(r==0xa4b5b0) {wr<uint64_t>(a+0x20,0);wr<uint64_t>(a+0x28,0);}
+            else if(r==0xa4b5b0) {
+                wr<uint64_t>(a+0x20,0);wr<uint64_t>(a+0x28,0);
+                // Native a4b609/a4b673 clear both retained materials before either side is refreshed.
+                wr<uint64_t>(a+0x80,0);wr<uint64_t>(a+0x88,0);
+            }
             else if(r==0x1dc33a0) {
                 ++responseUpdates;wr<uint32_t>(b+0x30,rd<uint32_t>(b+0x30)+1);
             } else if(r==0x1dbfa30) {wr<uint64_t>(b+0x20,0);wr<uint64_t>(b+0x28,0);}

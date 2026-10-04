@@ -1613,3 +1613,18 @@ parent follow-up state remain compared; mandatory actual-call and changed
 classification-flag counters reject an unexecuted body. Both syntax checks
 pass, published6-test check pending. Earlier packet fixtures continue their
 explicit required update provider; production/World/Game files unchanged.
+
+
+### 2026-10-04 08:26 — temporary-record material contract correction
+
+First parent-updater suite144866cd2fd49664e90dfeba9747c18caf84d5ae passes
+four update/frame checks but both entity builds SIGSEGV (119.03s total).
+Pinned native GDB faults at1dc3ab2: record is the parent's temporary stack
+record, and its opposite material+88 contains random11b2e9604704a54a.
+The explicit controlled a4b5b0 provider previously cleared only owner refs,
+leaving retained material slots uninitialized. Canonical boot a4b609/a4b673
+explicitly clear both slots. Corrected only those required-provider outputs;
+body/branches/null tests and direct-root inputs are unchanged. This remains
+a controlled initializer boundary, not proof of actual a4b5b0 composition.
+Failed suite/contact-response-record-shared and fault.gdb/fault.log retained.
+Changed-source published check follows, no 426 parent proof yet.
