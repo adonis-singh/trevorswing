@@ -6,10 +6,13 @@
 Gamescope publishes its composited output as a PipeWire Video/Source node named `gamescope`, owned by the
 gamescope process. This finds the node of the given gamescope PID, scales and encodes it on the GPU (CUDA,
 NVENC H.264, 1280x720; the CPU videoconvert dropped frames when the machine was loaded) into a Matroska file and writes one CSV line per frame in the file:
-`video_frame,mono_ns,raw_ns,mono_after_ns`. These are source-arrival CLOCK_MONOTONIC,
+`video_frame,mono_ns,raw_ns,mono_after_ns,source_seq,source_pts_ns,capture_start_ns,gamescope_pid`.
+The first clock fields are source-arrival CLOCK_MONOTONIC,
 CLOCK_MONOTONIC_RAW and CLOCK_MONOTONIC samples in that order; the two MONOTONIC
 samples bracket the RAW read. Existing readers still use mono_ns. This clock pairing
-does not measure game-to-display latency. The line is written when the frame enters the muxer,
+does not measure game-to-display latency. source_seq is PipeWire's SPA header sequence,
+exposed as GstBuffer.offset; source_pts_ns is the source buffer's stream PTS, not a
+presentation timestamp (gamescope 3.16.31 supplies header pts=-1). The line is written when the frame enters the muxer,
 so frames dropped by the parser or still in the pipeline at EOS do not get one). Prints `capturing` once the first frame arrived.
 Runs until SIGINT/SIGTERM, then finishes the file cleanly.
 
@@ -59,9 +62,9 @@ def main():
         f"nvh264enc name=enc bframes=0 bitrate={KBPS} ! h264parse name=parse ! matroskamux ! "
         f"filesink location={out}")
     f = open(csv, "w", buffering=1)  # line-buffered: frame times survive the game dying mid-capture
-    f.write("video_frame,mono_ns,raw_ns,mono_after_ns\n")
+    f.write("video_frame,mono_ns,raw_ns,mono_after_ns,source_seq,source_pts_ns,capture_start_ns,gamescope_pid\n")
     n = [0]
-    arrived = collections.deque()  # (source PTS, mono, raw, mono_after)
+    arrived = collections.deque()  # (source PTS, mono, raw, mono_after, source sequence)
     encoded_q = collections.deque()  # same source clock samples with encoder PTS
     pts_shift = []
     started = threading.Event()
@@ -70,21 +73,23 @@ def main():
         mono = time.monotonic_ns()
         raw = time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)
         mono_after = time.monotonic_ns()
-        arrived.append((info.get_buffer().pts, mono, raw, mono_after))
+        buf = info.get_buffer()
+        seq = "" if buf.offset == Gst.BUFFER_OFFSET_NONE else buf.offset
+        arrived.append((buf.pts, mono, raw, mono_after, seq))
         started.set()
         return Gst.PadProbeReturn.OK
 
     # GStreamer swallows exceptions raised in probes, so a mismatch exits the process.
     def encoded(pad, info):
         # Frames come out of the encoder in source order (bframes=0) with the encoder's constant PTS shift.
-        pts, mono, raw, mono_after = arrived.popleft()
+        pts, mono, raw, mono_after, seq = arrived.popleft()
         shift = info.get_buffer().pts - pts
         if not pts_shift:
             pts_shift.append(shift)
         if shift != pts_shift[0]:
             print(f"encoded frame {n[0]}: PTS shift {shift} != {pts_shift[0]}", file=sys.stderr, flush=True)
             os._exit(1)
-        encoded_q.append((info.get_buffer().pts, mono, raw, mono_after))
+        encoded_q.append((info.get_buffer().pts, mono, raw, mono_after, seq, pts))
         return Gst.PadProbeReturn.OK
 
     def to_mux(pad, info):
@@ -100,8 +105,8 @@ def main():
         if not encoded_q or encoded_q[0][0] != pts:
             print(f"capture: muxer got PTS {pts} that the encoder did not emit", file=sys.stderr, flush=True)
             os._exit(1)
-        _, mono, raw, mono_after = encoded_q.popleft()
-        f.write(f"{n[0]},{mono},{raw},{mono_after}\n")
+        _, mono, raw, mono_after, seq, pts = encoded_q.popleft()
+        f.write(f"{n[0]},{mono},{raw},{mono_after},{seq},{pts},{capture_start_ns},{pid}\n")
         n[0] += 1
         return Gst.PadProbeReturn.OK
 
@@ -111,6 +116,7 @@ def main():
     stop = threading.Event()
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    capture_start_ns = time.monotonic_ns()
     pipe.set_state(Gst.State.PLAYING)
     bus = pipe.get_bus()
     said = False

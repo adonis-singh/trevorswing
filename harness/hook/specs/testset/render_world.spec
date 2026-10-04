@@ -21,3 +21,13 @@ hook render_view 2c61a80
   pre prior [rdx+0x650]+0x530 0x40
   post regs
   post uniform @rcx 0x260
+# 2c65d60 loads argument6 from entry RSP+30, copies 530B to RCX+40, then calls 2c65fb0.
+# Capture the source role separately; only exact context/R9 nesting can identify a per-pass camera.
+hook render_context 2c65d60
+  max_calls_per_frame 64
+  pre regs
+  pre ret rsp 8
+  pre stack rsp+0x28 0x20
+  pre source [rsp+0x30] 0x530
+  pre source_role [rsp+0x30]+0xf94 4
+  post view @rcx+0x40 0x530

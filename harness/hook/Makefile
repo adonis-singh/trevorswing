@@ -5,6 +5,7 @@ CFLAGS = -O2 -I$(MH)/include -Isrc
 CXXFLAGS = $(CFLAGS) -std=c++20 -Wall -Wno-unused-function
 LDFLAGS = -shared -static -static-libgcc -static-libstdc++ -s
 OUT = ../../build/hook
+HOSTCC = cc
 
 SRCS = src/main.cpp src/hooks.cpp src/recorder.cpp src/pad.cpp src/ctl.cpp src/scan.cpp src/watch.cpp
 MHSRCS = $(MH)/src/buffer.c $(MH)/src/hook.c $(MH)/src/trampoline.c $(MH)/src/hde/hde64.c
@@ -12,6 +13,11 @@ OBJS = $(SRCS:src/%.cpp=$(OUT)/%.o) $(MHSRCS:$(MH)/src/%.c=$(OUT)/mh/%.o) $(OUT)
 
 $(OUT)/version.dll: $(OBJS) src/version.def
 	$(CXX) $(LDFLAGS) -o $@ $(OBJS) src/version.def -lws2_32
+
+# Native Linux observer for the owned gamescope producer; never loaded into the Wine game.
+$(OUT)/capture_clock.so: ../capture_clock.c
+	@mkdir -p $(dir $@)
+	$(HOSTCC) -shared -fPIC -O2 -Wall -Wextra -Werror $$(pkg-config --cflags libpipewire-0.3) $< -ldl -pthread -lpipewire-0.3 -o $@
 
 $(OUT)/post_address.exe: tests/post_address.cpp $(OUT)/hooks.o $(OUT)/recorder.o $(OUT)/stubs.o $(MHSRCS:$(MH)/src/%.c=$(OUT)/mh/%.o)
 	$(CXX) $(CXXFLAGS) -static -static-libgcc -static-libstdc++ -o $@ $^

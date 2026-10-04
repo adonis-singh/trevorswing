@@ -2,6 +2,41 @@
 
 ## Handoff
 
+- Delivery target 10-04 18:30: Peter Fall→Swing→release→upright landing with
+  host-integration, using actual native PAD/f64 dt on the host. Charge-pacing
+  diagnostic is accepted and closed; no reconfirmation or full-testset rerun.
+- Current native dev/peter_fall_reference_1004 is frozen:1725 frames,769 scripted
+  PADs/12.854245s,105 actual neutral tail rows. Native JumpLand700→Run770→Idle771
+  permits a full2s landing window. Viewed9-sheet:Peter crouches on a perch,jumps,
+  swings,releases,dives and lands beside a truck. Legacy map has17 script holes;
+  first-camera-turn calibration45.6975ms leaves13, not a proven frame-identity map.
+- Capture now retains actual SPA sequence and stream PTS plus source-start/PID.
+  Gamescope3.16.31 headerPTS is -1; GStreamer assigns stream PTS downstream.
+  Optional capture_clock.so observes original pw_stream_queue_buffer clocks,
+  sequence and return without changing pixels/buffers; launcher excludes it
+  from the Wine game. Build with make -C harness/hook ../../build/hook/capture_clock.so;
+  set TS_CAPTURE_CLOCK_SO and TS_CAPTURE_PRODUCER_CLOCK via existing MSM2_ENV.
+  File path must be new. A producer-ready clock still does not identify a native
+  simulation frame or prove its final displayed camera; retain that distinction.
+- Native render_context2c65d60 records actual source argument6 (entryRSP+30),
+  source0x530 bytes/roleDWORD+f94 and returned entryRCX+40 view0x530. Exact13 native
+  byte checks and94 production address/extent/null/protection/cap guards pass;
+  unchanged DLL/full57-spec union2779 is valid. The next changed natural reference
+  will join source owner/role to render_view by actual context,TID and nesting,
+  rather than choosing a nearby eye/frame. This source has not yet been captured.
+- Numbered X11 fixture retained240/240 actual images at60Hz,120Hz and120Hz without
+  compositor limiter; all delivered~60Hz. Higher-refresh strategy disproved and
+  launcher changes removed. Prototype producer241 rows exactly join241 encoded
+  packets; ready→arrival median0.051ms/p990.078ms (startup30.76ms). Fixture sheets
+  viewed:binary frame identifiers/complements, not a character/render verdict.
+  Current ignored evidence lives in scratch/msm2-harness/delivery-fall/.
+- Current host8bac3bf3e/core72f006 capture completes420 rows,318/327playing/root24.4°;
+  rawFeel retains2 camera failures and original geometry split131. Published host
+  commanded-camera telemetry9eb0ddee8 needs an actual confirming capture; source
+  and native displayed-view phase remain explicit. No READY or new Feel acceptance.
+
+### Prior completed work and frozen failures
+
 - Current ten-owner Sol/xhigh scope: sole hooks/specs/game-capture writer; pinned
   validation and native Peter/Miles SBS. No domain port duplication or extra agents.
 - Next-natural ordinary contact1dc1f50 now has exact caller/manager gates and one

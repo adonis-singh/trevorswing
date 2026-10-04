@@ -18,7 +18,14 @@ export TS_HOOK_DIR="$TS_REPO\\$hookdir"
 export TS_SPEC="${TS_SPEC:-Z:\\home\\adityas\\Projects\\trevorswing\\harness\\hook\\specs\\boot.spec}"
 export TS_PAD="${TS_PAD:-on}" TS_CTL_PORT=$port
 export DXVK_FILTER_DEVICE_NAME="RTX 5090" VKD3D_FILTER_DEVICE_NAME="RTX 5090"
+capture_env=()
+game_env=()
+if [ -n "${TS_CAPTURE_PRODUCER_CLOCK:-}" ]; then
+    # Observe the compositor's real SPA sequence/queue clock; preserve the child's original preload.
+    capture_env=(env "LD_PRELOAD=${TS_CAPTURE_CLOCK_SO:?TS_CAPTURE_CLOCK_SO required}${LD_PRELOAD:+:$LD_PRELOAD}")
+    game_env=(env -u TS_CAPTURE_PRODUCER_CLOCK -u TS_CAPTURE_CLOCK_SO "LD_PRELOAD=${LD_PRELOAD:-}")
+fi
 mkdir -p "$WINEPREFIX" "$logs" "$HOME/Projects/trevorswing/${hookdir//\\//}"
 cd "$HOME/Games/MSM2"
-exec systemd-run --user --scope --quiet --slice=games.slice gamescope --backend headless --prefer-vk-device 10de:2b85 -W 1920 -H 1080 -r 60 -- \
-    umu-run "$HOME/Games/MSM2/Spider-Man2.exe" -nolauncher "$@"
+exec systemd-run --user --scope --quiet --slice=games.slice "${capture_env[@]}" gamescope --backend headless --prefer-vk-device 10de:2b85 -W 1920 -H 1080 -r 60 -- \
+    "${game_env[@]}" umu-run "$HOME/Games/MSM2/Spider-Man2.exe" -nolauncher "$@"
