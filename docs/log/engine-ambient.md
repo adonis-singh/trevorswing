@@ -1673,3 +1673,40 @@ Actor/lifter/platform provider transfer instead of guessing another leaf family.
 Actual server desktop/thread/window registration, hardware dequeue/client
 processing and synchronous lifecycle remain required for the full posted-input
 bridge. Empty source callbacks or synthesized MSG records do not unblock it.
+
+2026-10-04 19:56 — actual boot packet provenance and reached client parent.
+Opt-in WindowNativeEvents original Xlib FIFO e14d1fd90→186317ff7 retains
+Expose/Focus/Map/Configure fields independently of SDL notifications, actual
+XID/root and explicit unsupported Generic headers; no lifecycle timestamps.
+PropertyNotify atom/state/originaltime bde8b5178→714988a3d matches two real
+change/delete RECORD packets; four lifecycle packets and previous96pointer/
+576checks0 retained. UI/duplicate owner/boundedwait/SDLqueue preservation
+checks pass, Linux/Windows+boot_window_events_test1/1PASS3.16s. Renderer header/
+backend/test ownership returned after proof. Files native-{feed,property}-shared.log.
+
+One changed original-packet startup run on714988 took11.5s/rc134; exact source/
+pin/argv/source+binary hashes in delivery-property-source.json. Actual first
+own-window packets: XdndAware263, _NET_WM_ICON248, Expose12(0,0,1920,1080),
+Enter7(time23056898), focus9/10, XI2extension131/subtype7. Outside clipboard
+SelectionNotify31 is a separate native window. The isolated diagnostic prints
+real atom names and stops without producing a MSG. Property19c00 ignores the
+two observed properties after its actual atom table; Expose is the first live
+driver-record consumer. No successful boot or playable change. Earlier actual
+source and failed SDL-notification provenance runs remain intact.
+
+Reached X11DRV_Expose1dcb0 parent b2354cd55→892e6ac7e now uses required actual
+window record/clear_padding/root mapper/serverA6/HwndParam1c DPI/1b redraw.
+Original parent bytes unpatched; each nativeportable20k/100001 whole-event,
+driver,root and callback-order checks0,6032server rectangles/5000root mappings/
+16000redraws/4000no-record returns. Both new and retained mouse-event checks
+4/4PASS0.15s, Linux/Windows. Required leaves controlled; production live records
+and surface/redraw services are not provided by this check. API window_events.h.
+
+World owns actual userhandle/driver/server-window producer and lifetime; current
+create/remove hook proposal in scratch boot/input-provider-handoff.md. +58 whole
+XID and+60 attached client XID are distinct, not both assigned SDL topwindow.
+Expose/creation need actual gdiDisplay/defaultVisual/context plus server process/
+thread/desktop/shared/class producers. Requested narrow renderer backend context
+owner transfer before editing; World sends constructor API, Ambient wires boot.
+No unchanged boot rerun while these providers are missing. All own observers/
+watchers and boot probes completed; no game/SDK locks or detached tests remain.

@@ -1241,3 +1241,28 @@ Under `swarm/DELIVERY.md`, lead is wiring the first real Peter Actor walk/jump/
 land session. Full GTA startup remains the world/frame/driving readiness gate;
 remaining helper work must be tied to the observed runnable failure or an agreed
 narrow first-session transfer. Current logs prove no successful full boot.
+
+### Original packet bridge and reached Expose (2026-10-04 19:56)
+
+The optional `WindowNativeEvents` UI owner records original Xlib packets even
+when SDL reduces or suppresses a notification. It preserves the SDL queue;
+Expose/Focus/Map/Configure have no native timestamp, while PropertyNotify
+retains its real atom/state/time. Independent RECORD checks2property+4lifecycle
+packets; original96pointer/576field checks remain positive. Shared714988a3d,
+Linux/Windows+one X11 checkPASS3.16s. Backend hunks returned to renderer.
+
+Exact same full boot with the original feed now identifies own-window
+XdndAware/_NET_WM_ICON changes and then full-window Expose12. It still exits134
+after11.5s and produces no MSG/boot return. These two properties take19c00's
+unhandled return; they do not authorize a dummy wake. The source/pin/argv/hashes
+are in `data/scratch/engine-ambient/boot/delivery-property-source.json`. Current
+probe source is `probe-property-source.cpp`; earlier unbound reproduction needs
+`probe-shared.py PIN --source probe-unbound-source.cpp`.
+
+`handleWindowExpose` in `window_events.cpp` ports original1dcb0: borrow driver
+data, clear emulated fullscreen padding, map whole/client rectangle, serverA6,
+release, HwndParam1c DPI then1b redraw. Shared892e6ac7e original+portable each
+20k/100001 whole-event/driver/root/order checks0;new2+retained2PASS0.15s. Only
+required external leaves are bound in the oracle. Actual world/window registry
+and backend surface/redraw providers are required to run this path in startup.
+WholeXID+58 and attached clientXID+60 remain distinct native producers.

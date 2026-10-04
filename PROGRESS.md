@@ -4187,3 +4187,12 @@ generators retained,16 authored allocator parses208/0 each. Raw callbacks and
 annotations remain required checked-provider identities. No live Actor or
 playable change; lead's actual startup/heap/component binding is next. Evidence
 components/ddl-source-complete logs;docs/log/anim-blend.md.
+
+2026-10-04 19:56 — engine-ambient: reached boot packet bridge provenance is
+published714988a3d Linux/Windows+actualX11check1/1PASS3.16s;2property+4lifecycle
+RECORD packets exact, old96pointer/576checks0 retained. Same actual fullboot
+now identifies XdndAware/_NET_WM_ICON then Expose, still exits134/noMSG orreturn.
+Expose CPU parent892e6ac7e nativeportable each20k/100001 state/order0;related
+4/4PASS0.15s. World live driver/server records and actual context/surface/redraw
+providers remain required. No playable change. Evidence boot/delivery-property-
+source.{json,log},window-expose-shared.log;docs/log/engine-ambient.md.
