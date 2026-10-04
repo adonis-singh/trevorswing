@@ -32,6 +32,7 @@ void WorldEntityCallback(LiftCpu& cpu,uint64_t target) {
 
 
 void PopulationTuning(LiftCpu& cpu) {fd8cd20::lift_d8cd20(cpu);}
+void PopulationEntryFlags(LiftCpu& cpu) {fd8cd20::lift_1332470(cpu);}
 void InitializeWorld(LiftCpu& cpu) {fc4f210::lift_c4f210(cpu);}
 void WorldList(LiftCpu& cpu,uint64_t target) {
     switch(liftCode(target)) {

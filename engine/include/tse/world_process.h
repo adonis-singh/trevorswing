@@ -50,6 +50,9 @@ void PopulationPedCount(LiftCpu& cpu);
 // model/player queries and sqrt import require TrafficServiceScope; no resident state is initialized.
 void PopulationTuning(LiftCpu& cpu);
 
+// 1332470: indexed flags at [[RCX+d0]]+uint32(EDX)*70+4c in the live population-entry table.
+void PopulationEntryFlags(LiftCpu& cpu);
+
 // All12 native c7f entity registry callbacks registered by CGameWorld c4f210. Domain/reference
 // calls and virtual queries/tails require TrafficServiceScope with actual entity/context/stack inputs.
 void WorldEntityCallback(LiftCpu& cpu,uint64_t target);

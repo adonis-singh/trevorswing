@@ -26,7 +26,7 @@ static_assert(sizeof(EntityLeafEvent)==400);
 std::array<EntityLeafEvent,32> entityLeafEvents{};
 uint64_t entityLeafCursor=0,entityLeafSavedR11=0,entityLeafTagAddress=0;
 uint32_t entityLeafZeroTag=0;
-uint64_t entityLeafSettings=0,entityLeafPlayer=0,entityLeafFlags=0;
+uint64_t entityLeafSettings=0,entityLeafPlayer=0;
 uint64_t entityLeafCalls=0,entityLeafReturn=0,entityLeafTouch=0;
 uint64_t entityLeafCount=0,entityLeafCountAt=0;uint32_t entityLeafNewCount=0;
 alignas(16) std::array<uint32_t,4> entityLeafVector{};
@@ -199,8 +199,6 @@ cmp $0x4b9000,%eax
 je entityNativeSettingsReturn
 cmp $0xc3ed60,%eax
 je entityNativePlayerReturn
-cmp $0x1332470,%eax
-je entityNativeFlagsReturn
 mov entityLeafReturn(%rip),%rax
 ret
 entityNativeZeroReturn:
@@ -211,9 +209,6 @@ mov entityLeafSettings(%rip),%rax
 ret
 entityNativePlayerReturn:
 mov entityLeafPlayer(%rip),%rax
-ret
-entityNativeFlagsReturn:
-mov entityLeafFlags(%rip),%rax
 ret
 )ASM");
 namespace {
@@ -494,20 +489,73 @@ int vehicleAiRegistersOracle() {
     return bad?1:0;
 }
 
-// Native d8cd20 keeps original13b9040 interpolation and13d37b0 getter; other leaves are controlled.
+int populationFlagsOracle() {
+    std::array<uint8_t,21> original{};std::memcpy(original.data(),(void*)G(0x1332470),original.size());
+    struct alignas(16) Heap {
+        std::array<uint8_t,0xe0> owner{};std::array<uint64_t,2> link{};
+        std::array<uint8_t,32*0x70> entries{};
+    } heap;
+    alignas(16) std::array<uint8_t,4096> stack{};
+    const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x108);
+    std::mt19937_64 random(0x1332470d8cd20ull);uint64_t checks=0,bad=0;
+#ifdef TSE_BOOT_WORLD_FRAME
+    struct Clock final:tse::timer::TimerHost {uint64_t counter() final {std::abort();}} clock;
+    tse::traffic::BootWorldFrame frame(clock,reinterpret_cast<uint64_t>(gTeb));
+#endif
+    entityNativeTarget=G(0x1332470);
+    for(unsigned trial=0;trial<100000;++trial) {
+        for(auto& b:heap.owner)b=uint8_t(random());heap.link[1]=random();
+        for(unsigned i=0;i<32;++i)wr<uint32_t>(reinterpret_cast<uint64_t>(heap.entries.data())+0x70*i+0x4c,uint32_t(random()));
+        wr<uint64_t>(reinterpret_cast<uint64_t>(heap.owner.data())+0xd0,reinterpret_cast<uint64_t>(heap.link.data()));
+        heap.link[0]=reinterpret_cast<uint64_t>(heap.entries.data());const auto beforeHeap=heap;
+        for(auto& b:stack)b=uint8_t(random());const auto beforeStack=stack;
+        for(unsigned i=0;i<sizeof(LiftCpu)/8;++i)wr<uint64_t>((uint64_t)&entityInputCpu+8*i,random());
+        entityInputCpu.g[1]=reinterpret_cast<uint64_t>(heap.owner.data());entityInputCpu.g[4]=rsp;
+        entityInputCpu.g[2]=(random()&0xffffffff00000000ull)|(trial%32);
+        entityCpuInvoke();entityOutputCpu.g[4]-=8;const auto expectedCpu=entityOutputCpu;const auto expectedStack=stack;
+        const bool nativeHeapSame=!std::memcmp(&heap,&beforeHeap,sizeof heap);stack=beforeStack;
+        std::memcpy(reinterpret_cast<void*>(rsp),expectedStack.data()+stack.size()-0x108,8);
+        LiftCpu cpu=entityInputCpu;
+#ifdef TSE_BOOT_WORLD_FRAME
+        tse::boot::CallbackRegisters r;
+        std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
+        tse::boot::runCallback(rsp,entityNativeTarget,r);
+        std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);
+#else
+        tse::traffic::PopulationEntryFlags(cpu);
+#endif
+        const bool cpuSame=!std::memcmp(&expectedCpu,&cpu,sizeof cpu),stackSame=stack==expectedStack;
+        const bool heapSame=nativeHeapSame&&!std::memcmp(&heap,&beforeHeap,sizeof heap);checks+=3;
+        if((!cpuSame||!stackSame||!heapSame)&&bad++<8)
+            std::printf("population flags%u CPU%d heap%d stack%d\n",trial,cpuSame,heapSame,stackSame);
+    }
+    if(std::memcmp(original.data(),(void*)G(0x1332470),original.size()))return 2;
+    std::printf("%spopulation flags100000 cases/%llu fullCPU+heap+stack checks/%llu mismatches: %s\n",
+#ifdef TSE_BOOT_WORLD_FRAME
+        "actual boot: ",
+#else
+        "direct export: ",
+#endif
+        (unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
+}
+
+// Native d8cd20 keeps original13b9040 interpolation,13d37b0 getter and1332470 entry flags.
 int populationTuningOracle() {
     std::array<uint8_t,1085> original{};std::memcpy(original.data(),(void*)G(0xd8cd20),original.size());
+    std::array<uint8_t,21> flagsOriginal{};std::memcpy(flagsOriginal.data(),(void*)G(0x1332470),flagsOriginal.size());
     struct alignas(16) Heap {
         std::array<uint8_t,0x40> config{},params{};std::array<uint8_t,0xb0> settings{};
         std::array<uint8_t,0x10> zone{};std::array<uint8_t,0x40> manager{},node{};
         std::array<uint8_t,0xc0> player{};std::array<uint8_t,16> effect{};
+        std::array<uint8_t,0xe0> entryOwner{};std::array<uint64_t,1> entryLink{};
+        std::array<uint8_t,4*0x70> entries{};
     } heap;
     alignas(16) std::array<uint8_t,8192> stack{};
     const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x108);
     entityLeafTagAddress=G(0x3200ff0);entityLeafZeroTag=0xffffffff;
     const auto sqrtLeaf=G(0x3200400);
     for(unsigned i=0;i<24;++i)if(rd<uint8_t>(sqrtLeaf+i))return 2;
-    const std::array<uint32_t,4> tags{0x4b9000,0xc3ed60,0x1332470,0x51226fc};
+    const std::array<uint32_t,3> tags{0x4b9000,0xc3ed60,0x51226fc};
     for(const auto tag:tags) {
         const auto at=tag==0x51226fc?sqrtLeaf:G(tag);
         wr<uint16_t>(at,0x05c7);wr<int32_t>(at+2,int32_t(entityLeafTagAddress-(at+10)));
@@ -521,13 +569,14 @@ int populationTuningOracle() {
         void call(LiftCpu& cpu,uint64_t target,bool import) final {
             const auto rva=liftCode(target);
             if(rva==0x13b9040&&!import) {tse::traffic::PopulationConfigInit(cpu,target);return;}
+            if(rva==0x1332470&&!import) {tse::traffic::PopulationEntryFlags(cpu);return;}
             if(rva==0x13d37b0&&!import) {
                 tse::boot::CallbackRegisters r;std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
                 tse::boot::runCallback(cpu.g[4],target,r);std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);return;
             }
-            if(import!=(rva==0x51226fc) || (rva!=0x4b9000&&rva!=0xc3ed60&&rva!=0x1332470&&rva!=0x51226fc))std::abort();
+            if(import!=(rva==0x51226fc) || (rva!=0x4b9000&&rva!=0xc3ed60&&rva!=0x51226fc))std::abort();
             events.push_back({cpu,rva});wr<uint8_t>(entityLeafTouch,0x3e);
-            cpu.g[0]=rva==0x4b9000?entityLeafSettings:rva==0xc3ed60?entityLeafPlayer:rva==0x1332470?entityLeafFlags:entityLeafReturn;
+            cpu.g[0]=rva==0x4b9000?entityLeafSettings:rva==0xc3ed60?entityLeafPlayer:entityLeafReturn;
             std::memcpy(&cpu.x[0],entityLeafVector.data(),16);
         }
     } service;
@@ -564,8 +613,11 @@ int populationTuningOracle() {
         wr<uint32_t>(G(0x47125b4),floats[(trial/9)%std::size(floats)]);
         wr<uint64_t>(G(0x42eab78),trial%5?reinterpret_cast<uint64_t>(heap.manager.data()):0);
         wr<uint64_t>(reinterpret_cast<uint64_t>(heap.manager.data())+0x30,trial%3?reinterpret_cast<uint64_t>(heap.node.data()):0);
-        wr<uint64_t>(reinterpret_cast<uint64_t>(heap.node.data())+0x20,reinterpret_cast<uint64_t>(heap.player.data()));
-        wr<int32_t>(G(0x28ba990),int32_t(trial%5)-2);entityLeafFlags=random();
+        wr<uint64_t>(reinterpret_cast<uint64_t>(heap.node.data())+0x20,reinterpret_cast<uint64_t>(heap.entryOwner.data()));
+        wr<uint64_t>(reinterpret_cast<uint64_t>(heap.entryOwner.data())+0xd0,reinterpret_cast<uint64_t>(heap.entryLink.data()));
+        heap.entryLink[0]=reinterpret_cast<uint64_t>(heap.entries.data());
+        for(auto& b:heap.entries)b=uint8_t(random());
+        wr<int32_t>(G(0x28ba990),int32_t(trial%5)-2);
         entityLeafPlayer=trial%5?reinterpret_cast<uint64_t>(heap.player.data()):0;
         wr<uint32_t>(reinterpret_cast<uint64_t>(heap.player.data())+0xb8,trial%9);
         wr<uint8_t>(G(0x29cb211),uint8_t(random()));
@@ -607,6 +659,7 @@ int populationTuningOracle() {
     }
     syscall(SYS_arch_prctl,ARCH_SET_GS,oldGs);
     if(std::memcmp(original.data(),(void*)G(0xd8cd20),original.size()))return 2;
+    if(std::memcmp(flagsOriginal.data(),(void*)G(0x1332470),flagsOriginal.size()))return 2;
     std::printf("%spopulation tuning50000 cases/%llu calls/%llu nullzones/%llu sqrt imports/%llu positive budgets/%llu CPU+heap+stack+globals+order checks/%llu mismatches: %s\n",
 #ifdef TSE_BOOT_WORLD_FRAME
         "actual boot: ",
@@ -1142,9 +1195,10 @@ int main(int argc,char** argv) {
     const bool initialize=argc==3&&!std::strcmp(argv[2],"initialize");
     const bool helpers=argc==3&&!std::strcmp(argv[2],"helpers");
     const bool lists=argc==3&&!std::strcmp(argv[2],"lists");
+    const bool flags=argc==3&&!std::strcmp(argv[2],"entry-flags");
     const bool vehicleAi=argc==3&&!std::strcmp(argv[2],"vehicle-ai");
     const bool proxies=argc==3&&!std::strcmp(argv[2],"proxies");
-    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists)return 2;
+    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags)return 2;
     const auto image=pe::map(argv[1]);base=image.base;
     if(registration)return registrationOracle();
     if(count)return populationCountOracle();
@@ -1154,6 +1208,7 @@ int main(int argc,char** argv) {
     if(initialize)return worldInitializeOracle();
     if(helpers)return worldHelpersOracle();
     if(lists)return worldListOracle();
+    if(flags)return populationFlagsOracle();
     entityNativeTarget=G(0xfed690);
     patch(G(0x241a7bc),(uint64_t)&entityNativeCall);patch(G(0xfed410),(uint64_t)&entityNativeCall);
     // Every table index has a distinct tagged target, so an incorrect popcount index cannot alias a match.
