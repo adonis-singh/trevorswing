@@ -38,13 +38,13 @@ struct Env final : AssetSettingsEnv {
         if(mutation==3 && freeCalls==1)Write<void*>(object.b+0x158,allocation.data()+16);
     }
 } env;
-void* MSABI DefaultContext() {return env.DefaultContext();}
+void* MSABI NativeDefaultContext() {return env.DefaultContext();}
 void MSABI FreeAllocation(void* heap,void* pointer) {env.Free(heap,pointer);}
 }
 int main() {
     const std::string home=std::getenv("HOME");
     auto exe=ts::PeImage::load(home+"/Games/MSM2/Spider-Man2.exe");
-    exe.patch_jump(0x30a47d0,reinterpret_cast<void*>(&DefaultContext));
+    exe.patch_jump(0x30a47d0,reinterpret_cast<void*>(&NativeDefaultContext));
     exe.patch_jump(0x312c2f0,reinterpret_cast<void*>(&FreeAllocation));
     const auto typeConstructor=reinterpret_cast<void*(MSABI*)(void*)>(exe.at(0x2fdfe30));
     const auto typeDefaults=reinterpret_cast<bool(MSABI*)(void*)>(exe.at(0x2fdfd30));
