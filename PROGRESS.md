@@ -3727,6 +3727,17 @@ order0,2550aliases/18510notifications/33305deletes. Original parent+name setters
 intact; allocator/catalogue/free-slot/insertion services required. Typed resource/
 Scene/loader/components/Game Actor stillopen,noFeel. Evidence actor-create.
 
+### 2026-10-04 19:10 — Installed BODY class input for Actor placement
+
+InstalledComponentTypes reads29 real cold ClassInfo declarations from native
+static writers (26BODY class names+three inheritance records), with live UID
+and parent links. Shared178d0938b Linux/WindowsPASS; new original-parent
+29029 whole-record/count/order checks0, prior static native/portable unchanged,
+Settings input2/2PASS44.93s. InstalledImage's declared PE zero-tail support fixes
+actual cold ClassInfo and SettingsHeap source rejection. Failed source/fixture
+logs retained; components/installed-types-*.log. Actual Prius DDL registration,
+heap/services and Game Actor creation still required; no playable/Feel claim.
+
 ### 2026-10-04 18:18 — Native AnimControllerComponent construction
 
 anim-blend shared0963aee3d Linux/Windows+nativeportable2/2PASS1.24s: each

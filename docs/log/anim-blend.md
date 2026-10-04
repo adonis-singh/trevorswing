@@ -2468,3 +2468,45 @@ bindings remain required; no Game Actor/wholegraph/Feel verification claim.
 Evidence components/anim-controller-{headcheck,tests}.log, exit0 and exact
 published CTest log. Sources lead/game-loop/anim-controller-{source,constructor}.asm
 and components/anim-controller-helpers.asm. No game/render/capture jobs launched.
+
+
+## 2026-10-04 19:10 — Installed BODY class source for live Actor placement
+
+Observed integration dependency from lead: PlaceActorAsset28a6e30 calls
+ComponentPriusList Init29bf5a0, whose actual LookupType29bfbe0 must resolve
+the installed Peter29/Miles11 authored rows. InstalledComponentTypes now owns
+cold0xe8-byte ClassInfo records from the installed PE and extracts declaration
+names/sizes/flags/callback identities from bounded, validated native static
+writer schemas. No game code executes in this reader. The inheritance closure
+is29 records:26 authored class names plus Component, AnimListener and
+SkinManagerBase. AnimListener250550 was omitted by the RTTI-derived index; its
+complete source was read and the actual parent restored. Constructor/update
+addresses remain opaque identities for checked C++ dispatchers, never callable
+native pointers. InitializeStaticType now preserves all declaration slots and
+the separate native property bytes/29ba870 wrapping UID counter. Real class
+registration, BuildTypes and InitializeRegistry remain the canonical services.
+
+InstalledImage previously rejected these cold records: .data has virtual extent
+0x2a349a8 versus raw0x131f400 from RVA0x991c000. The narrow fix reads only the
+raw overlap and zero-fills the declared virtual tail, matching the PE loader;
+this also unblocks the independently observed SettingsHeap source failure.
+No runtime/captured global or selected capacity replaces the installed input.
+The first source failure is retained in installed-types-tests.log and GDB;
+subsequent unresolved AnimListener and mistaken256B fixture extent failures
+are retained too. Actual ClassInfo ends at0xe8; adjacent Component+f4 is the
+separate BAE4924 property sequence, now compared separately rather than copied
+into each owned class record.
+
+Shared178d0938b Linux/alltargets+Windows PASS. New original-parent source
+oracle29classes/29029 full-record/count/UID/registration/diagnostic checks0,
+including5800disabled/5800duplicates/17400created and a complete cold sequence.
+Existing native+portable component_static regressions passed unchanged on the
+loader change; existing settings_input native+portable2/2PASS44.93s on the final
+source pin. Authoritative components/installed-types-{extent,settings} logs.
+
+SimpleEnterVolume has a Prius schema but no class name/static producer/RTTI or
+class hash in installed code/data (only the Prius descriptor hash). No class
+is invented for that authored row; the actual native lookup must still be
+queried and its absence reported. Full registered Prius DDL ownership, real
+permanent/scratch/limit providers and Game integration remain open. This is
+component input proof, not a live Actor, playable change or Feel acceptance.
