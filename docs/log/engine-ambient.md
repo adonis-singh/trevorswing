@@ -1905,3 +1905,47 @@ input-socket-pair-shared.log, input-platform-process-release-complete-shared.log
 input-namespace-shared.log, input-directory-shared.log,
 input-platform-nt-directory-shared.log and input-platform-socket-thread-shared.log.
 All earlier named-service failures remain. Watchers completed0, no own jobs/locks.
+
+
+## 2026-10-04 23:45 — client policy proved; actual namespace reaches root startup
+
+Published fc0893030ad1b47d41332579377bc8abf296799d completes native win32u
+winstation_init16a500 CPU policy, preserving its full1599B plus directory237B
+parents. Shared Linux/Windows and new native/portable client2/2 PASS0.16s;
+each12000 roots/48002 whole-state, provider-order, launch and ownership checks0,
+11666 station creations/11733 desktops/457 registry queries/1334 existing-thread
+lookups. InputClientWindowServices requires actual launch/context, window/registry,
+heap and namespace providers. WinSta0/Default remain authored policy branches,
+not supplied provider answers. Defined seven station arguments, exact descriptor
+lengths/options, mutable launch/name callbacks and all owned buffer releases are
+compared. Production CPU remains unchanged across two fixture fixes: audited
+free@plt.got uses GLOB_DAT1ddfc8; an eighth stack padding word is not an argument.
+Both failed pins/logs are retained beside the positive call-ABI log.
+
+Same canonical actual namespace probe now constructs its real process/thread
+before requestf4, then borrows payload through actual thread+17c/+1b8 and restores
+those fields. Published World51221 directory handler now reaches named required
+init_directories27f80, not an absent current-thread record. Shared pin6cc97c15c
+log input-platform-directory-root-shared.log retains actual process32/thread36,
+request244/name68/access6 and the root-producer stop. No original ELF, recorded
+header, assigned Desktop or synthetic root is used. World owns complete root
+startup and its creation/link virtuals; the next changed preflight will bind that
+actual producer in native startup order before process/thread creation. Client
+PEB/session handshake and launch parameters are still required; preflight session1
+is only actual server-produced protocol evidence.
+
+The client API borrows DesktopInfo bytes/string, ImagePath and actual native
+thread ID rather than constructing a substitute PEB. Source audit now located
+ntdll init_startup_info16d80 (8400B) and startup serialization18e50 (1307B): the
+received startup record's DesktopInfo length+54 is copied into process parameters
++c0/+c8; native current-process setup supplies those records. Existing boot
+GetModuleFileName maps GTA's actual launch image, but GetStartupInfo/process
+parameter provider is absent. Actual initialization must supply that contract,
+not a literal Default/empty value. Fullboot remains original firstExpose714988;
+no unchanged fullboot/capture or playable/loadedActor/acceptance claim.
+
+Evidence: data/scratch/engine-ambient/boot/input-client-{shared,free-got-shared,
+call-abi-shared}.log, input-platform-directory-root-shared.log and source dumps
+under probe/native-client-startup-*.asm. All own watchers completed0, no game/UI/
+quiet locks. Existing clock/socket/process/namespace proofs remain retained and
+are not rerun for documentation.

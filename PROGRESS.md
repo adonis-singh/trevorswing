@@ -4543,6 +4543,15 @@ Evidence data/scratch/lead/game-loop/actor-scratch/{header-fix,game} and
 actor-ref-inventory.log. Next actual resource completion→Place→Actor creation.
 
 
+2026-10-04 23:45 engine-ambient: client policyfc0893030 Linux/Windows+
+new2/2PASS0.16s, each12k/48002 whole-state/order/launch/ownership0; original1599+
+237B intact. Required actual launch/window/registry providers remain explicit.
+Same canonical actual process32/thread36 namespace preflight on6cc97c15c now
+binds checked server directory handler and reaches requiredroot init27f80; World
+owns that startup. No fake PEB, Desktop/root seed, fullboot return/live input or
+playable promotion. Failed fixture evidence retained; docs/log/engine-ambient.md
+23:45 and boot/input-platform-directory-root-shared.log.
+
 2026-10-04 23:12 engine-ambient: same actual freshprocess canonical release
 at e27bffe14 now restores heap/list/type/FD and frees nativeID32; only three
 owned poll/ID backing allocations remain. Real endpoint factoryf056ee5d9 kernel
