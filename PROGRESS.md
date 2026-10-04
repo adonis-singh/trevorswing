@@ -1974,6 +1974,8 @@ No fullboot/liveworld/Feel. Evidence world-lifecycle-suite.log and docs/log/worl
 
 World component query and ordinary zone arrays: shared bd1423bbe component/region/fragment6/6PASS, original c1ea30 direct/boot each100k/300k0 using actual type3/4 getter/read-only tails; shared019bddb2c zone/storage/construction/init8/8PASS, dae3e0/dae510 each100k/400k CPU-heap-stack-order0 with12118 allocator overlaps. Previous8 world bodies unchanged. BootWorldFrame11void+96CPU routes; protected initializers and actual runtime heap/world handles remain required, fullboot neverreturned. Evidence world-{component,zone-arrays}-suite.log and docs/log/world-population.md.
 
+Complete fragment/resource-handle queries: b8a295c8a10/10PASS, ff1b00 each100k/300k0 across all4paths and c6fd40/c67000 each100k/500k0 with mandatory child providers. e9badd6e06/6PASS, actual93b6e0 each100k/300k0/150k hashcollisions. 3c1778afc8/8PASS, c67000 each50k/250k0 nowuses complete existingboot15a9c0+93f550,33333actuallookups/25000writes/zero controlledcalls. 9a1b4ee69 worldinit2/2PASS;103CPU callbacks compose31checked slice roots,710pending excluded. Constructed registry/live pool startup still required;fullbootneverreturned. Evidence world-{complete-queries,resource,handle-writers,source-routes}-suite.log and docs/log/world-population.md.
+
 
 
 
