@@ -1502,8 +1502,25 @@ int main() {
             std::printf("FAIL installed Scene rebased table%x\n",offset);return 1;
         }
     }
-    for(uint32_t offset:{0u,0x30u,0x38u,0x40u,0x50u,0x60u,0x78u})if(Read<uint64_t>(sourceScene+offset)) {
-        std::puts("FAIL installed Scene exposed unsupported native pointer");return 1;
+    //The common DDL owner now retains names/key-kind/descriptors as well as
+    //the original scalar selectors. Compare their source content and ownership.
+    for(uint32_t offset:{0u,0x30u,0x38u,0x40u}) {
+        const char* actual=Read<const char*>(sourceScene+offset);
+        const char* original=Read<const char*>(sceneType+offset);
+        if(bool(actual)!=bool(original) || (actual && (actual==original || std::strcmp(actual,original)))) {
+            std::puts("FAIL installed Scene owned declaration string");return 1;
+        }
+    }
+    for(const auto [offset,stride]:{std::pair<uint32_t,uint32_t>{0x50,8},{0x78,1}}) {
+        const void* actual=Read<const void*>(sourceScene+offset);
+        const void* original=Read<const void*>(sceneType+offset);
+        if(bool(actual)!=bool(original) || (actual && (actual==original || std::memcmp(actual,original,uint64_t(sceneFields)*stride)))) {
+            std::puts("FAIL installed Scene owned auxiliary table");return 1;
+        }
+    }
+    const auto* ownedNames=Read<const char* const*>(sourceScene+0x60);
+    for(uint32_t i=0;i<sceneFields;++i)if(ownedNames[i]==sceneNames[i] || std::strcmp(ownedNames[i],sceneNames[i])) {
+        std::puts("FAIL installed Scene owned field name");return 1;
     }
     uint64_t installedSceneSelectors=0;
     for(unsigned c=0;c<sceneFields;++c) {
