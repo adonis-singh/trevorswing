@@ -807,3 +807,25 @@ Rectangle-store1c39340 queued88147b3b4: actual16-byte copy then native flag gett
 Published139fe8f41 messagecheck66/0: original WM_CHAR TranslateMessage returns1, preserves whole48B input/guard/error/productionGPR/XMM/stack. Changed native --window-key-messages fixture observes fourcontrolled Shift/Caps combinations a/A/A/a; CHAR is queued with a newtime/point, not copied from KEY. MSG+c is indeterminatepadding, not aUnicode tag (varies0/5555 on sameUnicodewindow). Thecontrolled PostMessage/SetKeyboardState fixture is not physicalinput proof. Native keytranslation and original-clock mapping remain required. Renderer992ba28d9 nowretains originalX11key time/rootpoint across laterwarps; SDLprocessingtime is not Win32 MSG time. Windowcreation stillrequires nativeShow/focus/nonclient/erase lifecycle before initialSDLnotifications canbe acknowledged. Noempty-source parking substitute.
 
 2026-10-04 03:18: published639c7ca4c Linux/WindowsPASS show/query stage. ActualUIwindow20creates/2GPUpaints/112geometry/273DPI/48monitor/10nativepuredefault routes/2567guardedcontracts0. Native explicitShow18 delivered before physicalshow; perwindowGetIcon0/1,UIstate129 andpalette30f have originalzero/preserveDEAD/geometry-style-focus unchanged. Existing installedclassicon retained; no perwindowSETICON occurred. Fullactivation/focus/nonclient/erase protocol remainsrequired. Native --window-create nowlogs scalarLP and realeraseDCrelationship(type3/windowSame1); native defaultprobe COMPLETE/outer139 separate. Evidence boot/window-show-query-shared.log and probe/window-lifecycle.out.
+
+2026-10-04 04:05: TimeGetTime now consumes the required PlatformVideo nativeClock
+on the UI executor. Renderer c2c896ea7 independently checked its actual X11
+PropertyNotify roundtrip, available before any window. Published e6b753d80 passes
+Linux/Windows and 2,649 window contracts: 20 actual creations, two real GPU paints,
+112 geometry, 273 DPI, 48 monitor, ten default and ten character routes. Nine
+pre-window clock brackets preserve production GPR/XMM/stack/LastError and verify
+the actual unsigned timestamp lies between independent backend readings; unbound
+calls reject. The removed fabricated uptime constant also fed the retained
+protection RDTSC model; failed build 5150632b0 is preserved and that model's origin
+is now named separately, without claiming real hardware timing. The compound
+syntax/commit command was corrected to gate mutation on successful checks.
+
+The physical-key Wine fixture still receives zero keyboard MSGs despite its
+independent X11 observer seeing keys, so no Win32 posted-key clock conversion is
+inferred. Published-library startup prints NATIVE PAINT 0, then stops at missing
+posted-message source (boot-clock-shared.log). No empty source, fabricated events,
+or boot-return claim. CPU3030 startup ordering audit found missing prefix/tail and
+factory stores 30d8/30f4; canonical intelligence constructors remain world-owned.
+Native registry-start aa52f0 and full group preparation aa5a60 are being translated
+as the first dependency. Initial differential scope is ready groups/empty registry
+and retained counter wraparound; cold allocation/sort paths remain unchecked.

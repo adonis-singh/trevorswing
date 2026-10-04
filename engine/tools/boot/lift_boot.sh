@@ -481,6 +481,8 @@ roots+=(--taken d39210)
 roots+=(--taken 15b8ea0)
 # Adapter-selection 15b916d calls device vf+60: pdata-less1eccd90 sets ready+40 and clears+8.
 roots+=(--root 1eccd90)
+# Native startup3030 first retains/prepares the enum registry, before system registration78e0.
+roots+=(--root aa52f0)
 for f in $config_taken; do roots+=(--taken "$f"); done
 # the routines of the threads the tree creates (the first argument of 0x12c930 and 0x138370, which the thread
 # wrapper 0x138660 calls): the streaming init 0x1276b90's (0x1279090 RageHddStreamer, 0x127a6b0 the request queue's),

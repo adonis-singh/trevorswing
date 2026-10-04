@@ -1991,6 +1991,18 @@ Published a0392b829 binds actualXInput provider throughoriginalIAT2/3; vehicle/l
 
 Published5810a111b actualSDL/UI window checks20creations/2GPUpaints/2497 guardedcontracts0, including112originalposition-default routes,273 DPIpointcalls and48 liveMonitorFromWindow calls. Native rectangle-store1c39340 originalcallback1.7Mchecks0 on9e267b853; earlymonitor-null tail checked, fullmonitor-manager paths stillrequired. ActualGPU/UIstartup paints then stops at missingposted source; fullboot has NEVERreturned. Published139fe8f41 nativeposted/WM_CHAR contracts66productionGPR/XMM/stack/error/wholeMSG checks0. Native keytranslation/newCHAR queueclock and fullShow/focus/erase lifecycle remainrequired. Details docs/log/engine-ambient.md; no runtime/Feel claim.
 
+### 2026-10-04 04:05 — Actual current platform clock (engine-ambient)
+
+Published e6b753d80 passes Linux/Windows builds and the actual SDL/UI window test:
+20 creations, two GPU paints and 2,649 guarded contracts, zero differences. Nine
+pre-window brackets exercise TimeGetTime through its production IAT against the
+real X11 server clock; removing that service rejects the call. WM_CHAR dispatch
+also retains ten original routes. Startup paints and still stops at the required
+posted-message producer. The protection timestamp model and physical Win32
+posted-key clock conversion remain unproved. Full boot has never returned.
+Evidence `data/scratch/engine-ambient/boot/window-clock-shared.log` and
+`boot-clock-shared.log`; no runtime or Feel acceptance claim.
+
 ## 2026-10-04 02:29 physics-runtime: public native state boundaries
 
 Shared1064f4be62137b7c057dcdffcce96dd723e9c9c3 public simulator fullCPU/
