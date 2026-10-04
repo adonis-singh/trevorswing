@@ -353,6 +353,10 @@ void ClearString(void* field,void* heap,MapEnv& env) {
     if(allocation && !(uint64_t(uintptr_t(allocation))>>63))env.Free(heap,allocation);
     Write<void*>(field,nullptr);
 }
+void ClearScalarString(void* field,void* heap,MapEnv& env) {
+    ClearString(field,heap,env);
+    Write<uint64_t>(field,0);Write<uint64_t>(static_cast<uint8_t*>(field)+8,0);
+}
 void SetString(void* field,const char* text,uint32_t length,uint32_t hash,void* heap,bool raw,MapEnv& env) {
     ClearString(field,heap,env);
     const uint32_t bytes=length+1;

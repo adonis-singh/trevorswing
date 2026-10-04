@@ -15,6 +15,8 @@ struct ContainerEntry { uint32_t hash,padding; const Container* container; };
 struct alignas(8) Binding { uint8_t b[16]{}; };
 // SceneSettings type a003090; ctor2ff7490/default callback2ff7460 ->2ff7500.
 struct alignas(4) SceneSettings { uint8_t b[0x70]{}; };
+struct alignas(4) AssetTypeSettings {uint8_t b[8]{};};  //9ffc910,MaxCount+0/AutoReloadEnable+4
+struct alignas(8) AssetManagerSettings {uint8_t b[0x170]{};};  //9ffca60, actual context+168
 //3093290/3095330 map;30bc4c0 owns the ready byte and map at registry+0x10.
 struct alignas(8) HashMap { uint8_t b[0x30]{}; };
 struct alignas(8) TypeRegistry { uint8_t b[0x40]{}; };
@@ -71,6 +73,9 @@ struct SelectorEnv : Errors {
 struct MapEnv : Errors {
     virtual void* Allocate(void* heap,uint64_t bytes,const char* name,uint32_t alignment) = 0;  //312bd60
     virtual void Free(void* heap,void* allocation) = 0;  //312c2f0
+};
+struct AssetSettingsEnv : MapEnv {
+    virtual void* DefaultContext()=0;  //30a47d0;actual platform/thread-backed settings context
 };
 struct SystemState {
     uint8_t& initialized;void* heap;void* memory;
@@ -217,6 +222,12 @@ bool ReadFilter(Reader&, std::span<const uint32_t> sortedProfiles, Errors&);  //
 void SkipFilters(Reader&,Errors&);  //3153af0; inactive/alias statement prefix
 SceneSettings* ConstructSceneSettings(SceneSettings&);  //2ff7490; zeros full type
 bool ResetSceneSettings(SceneSettings&);  //2ff7460; native defaults preserve tail padding
+AssetTypeSettings* ConstructAssetTypeSettings(AssetTypeSettings&);  //2fdfe30
+bool ResetAssetTypeSettings(AssetTypeSettings&);  //2fdfd30;padding retained
+void DefaultAssetTypeField(AssetTypeSettings&,int32_t index);  //2fdfd10
+AssetManagerSettings* ConstructAssetManagerSettings(AssetManagerSettings&);  //2fdfe50;only strings/context zeroed
+bool ResetAssetManagerSettings(AssetManagerSettings&,AssetSettingsEnv&);  //2fe0880
+bool InitializeAssetManagerSettings(AssetManagerSettings&,void* context,AssetSettingsEnv&);  //2fdfe80
 void AssignInteger(Reader&, uint32_t operation, uint64_t value, Errors&);  //314f240; current typed selector
 void AssignDouble(Reader&, uint32_t operation, double value, Errors&);  //314ec70
 int32_t FindSelectValue(const void* metadata,uint32_t hash);  //30bcfd0;first matching enum index
@@ -228,6 +239,7 @@ void SetArrayElement(void* array,int32_t index,const Token&,uint8_t type,void* c
                      StringAssignmentEnv&);  //314f9c0;unsupported token/type pairs preserve storage
 void AssignArray(Reader&,uint32_t operation,ArrayEnv&);  //3150510;actual selected array required
 void ClearString(void* field,void* heap,MapEnv&);  //30986a0;owned vs high-bit borrowed pointer
+void ClearScalarString(void* field,void* heap,MapEnv&);  //30c9170;clear then zero full16-byte record
 void SetString(void* field,const char* text,uint32_t length,uint32_t hash,
                void* heap,bool raw,MapEnv&);  //30c9440;clear then allocate/copy in native order
 bool InitializeHeap(Heap&,void* memory,uint64_t bytes,const char* name,uint32_t flags,
