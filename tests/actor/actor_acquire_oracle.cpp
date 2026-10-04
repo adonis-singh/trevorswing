@@ -141,7 +141,16 @@ int main() {
            globals.filter!=expectedFilter || globals.sequence!=expectedSequence || globals.warnMissing!=expectedWarning || events!=expectedEvents) {
             std::printf("FAIL asset acquire%u resident%d result%d manager%d parent%d memory%d filter%d sequence%u/%u warning%d events%zu/%zu\n",
                 c,resident,actual!=expected,manager!=expectedManager,parentManager!=expectedParent,memory!=expectedMemory,
-                globals.filter!=expectedFilter,globals.sequence,expectedSequence,globals.warnMissing!=expectedWarning,events.size(),expectedEvents.size());return 1;
+                globals.filter!=expectedFilter,globals.sequence,expectedSequence,globals.warnMissing!=expectedWarning,events.size(),expectedEvents.size());
+            for(size_t i=0;i<events.size()&&i<expectedEvents.size();++i)if(events[i]!=expectedEvents[i]) {
+                const auto& a=events[i];const auto& b=expectedEvents[i];
+                size_t offset=0;while(offset<a.memory.size()&&a.memory[offset]==b.memory[offset])++offset;
+                std::printf("event%zu kind%u/%u id%llx/%llx first%llx/%llx second%llx/%llx policy%d/%d desc%d name%d mgr%d parent%d memory+%zx filter%d seq%u/%u warn%u/%u\n",
+                    i,a.kind,b.kind,(unsigned long long)a.id,(unsigned long long)b.id,(unsigned long long)a.first,(unsigned long long)b.first,
+                    (unsigned long long)a.second,(unsigned long long)b.second,a.policy,b.policy,a.description!=b.description,a.ownerName!=b.ownerName,
+                    a.manager!=b.manager,a.parent!=b.parent,offset,a.filter!=b.filter,a.sequence,b.sequence,a.warning,b.warning);break;
+            }
+            return 1;
         }
         residents+=resident;wraps+=savedSequence==UINT32_MAX&&globals.sequence!=savedSequence;
         for(const auto& event:events) {filters+=event.kind==0;parentCalls+=event.kind==1;activations+=event.kind==2;creates+=event.kind==3;loads+=event.kind==6;failures+=event.kind==7;}
