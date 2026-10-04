@@ -65,7 +65,13 @@ add_executable(wallrun_host wallrun_host.cpp ${TS_HOST}/wallrun.cpp ${TS_HOST}/w
 target_link_libraries(wallrun_host PRIVATE msm2port tsrec)
 target_include_directories(wallrun_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/port ${PROJECT_SOURCE_DIR}/volumes/runtime
                                                 ${CMAKE_SOURCE_DIR}/tests/camera)
-add_test(NAME wallrun_box_ledge COMMAND ${PROJECT_SOURCE_DIR}/volumes/.venv/bin/python
+# Shared head snapshots contain tracked files; use the installed fixture interpreter from the common checkout.
+execute_process(COMMAND git -C ${PROJECT_SOURCE_DIR} rev-parse --path-format=absolute --git-common-dir
+                OUTPUT_VARIABLE WALLRUN_COMMON_GIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+get_filename_component(WALLRUN_REPOSITORY "${WALLRUN_COMMON_GIT}" DIRECTORY)
+find_program(WALLRUN_FIXTURE_PYTHON NAMES python python3
+             HINTS ${PROJECT_SOURCE_DIR}/volumes/.venv/bin ${WALLRUN_REPOSITORY}/volumes/.venv/bin REQUIRED)
+add_test(NAME wallrun_box_ledge COMMAND ${WALLRUN_FIXTURE_PYTHON}
          ${CMAKE_CURRENT_SOURCE_DIR}/gen_box_ledge.py ${CMAKE_CURRENT_BINARY_DIR})
 set_tests_properties(wallrun_box_ledge PROPERTIES FIXTURES_SETUP wallrun_box)
 add_test(NAME wallrun_host COMMAND wallrun_host ${PROJECT_SOURCE_DIR}/data/gta/tuning/wallrun.tswr7

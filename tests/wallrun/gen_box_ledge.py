@@ -3,7 +3,7 @@ writes them (0.1 m inside the edge, on the top). MSM2 space, x -20..20.
   wallrun_box.tslp       the roof edge of the face z = 0, top y = 30
   wallrun_overhang.tslp  the front edge of a slab y 30..31 standing 1.5 m out over that face (z = -1.5)
   wallrun_low.tslp       the roof edge of a low face z = 0, top y = 7
-Usage: volumes/.venv/bin/python tests/wallrun/gen_box_ledge.py <out dir>"""
+Usage: python tests/wallrun/gen_box_ledge.py <out dir> (installed volumes dependencies required)"""
 import sys
 from pathlib import Path
 
