@@ -1,0 +1,115 @@
+#include "input_objects.h"
+#include <algorithm>
+#include <cstring>
+#include <stdexcept>
+#include <utility>
+
+namespace tse::boot {
+namespace {
+template<class T>T read(uint64_t p,unsigned off=0){T v;std::memcpy(&v,reinterpret_cast<void*>(p+off),sizeof v);return v;}
+template<class T>void write(uint64_t p,unsigned off,T v){std::memcpy(reinterpret_cast<void*>(p+off),&v,sizeof v);}
+template<class F,class... A>decltype(auto) call(F& f,A&&... a){
+    if(!f)throw std::logic_error("input object provider required");return f(std::forward<A>(a)...);
+}
+uint64_t address(std::array<uint64_t,2>& head){return reinterpret_cast<uint64_t>(head.data());}
+void check(bool value,const char* message){if(!value)throw std::logic_error(message);}
+void unlink(uint64_t link){
+    const auto next=read<uint64_t>(link),previous=read<uint64_t>(link,8);
+    write(next,8,previous);write(previous,0,read<uint64_t>(link));
+}
+void error(InputObjectState& state,uint32_t value){state.error=value;if(state.currentThread)write(state.currentThread,0x170,value);}
+}
+uint64_t allocateInputMemory(uint64_t bytes,InputObjectState& state,InputObjectServices& services){
+    const auto p=call(services.allocate,bytes);
+    if(p)std::memset(reinterpret_cast<void*>(p),0x55,bytes);else error(state,0xc0000017);
+    return p;
+}
+uint64_t allocateInputObject(uint64_t ops,InputObjectState& state,InputObjectServices& services){
+    check(ops!=0,"input object actual ops required");
+    const auto p=allocateInputMemory(read<uint64_t>(ops),state,services);if(!p)return 0;
+    write(p,0x20,std::array<uint64_t,2>{});write(p,0,uint64_t(1));
+    write(p,0x30,uint8_t(read<uint8_t>(p,0x30)&0xfeu));
+    write(p,0x18,p+0x10);write(p,8,std::array<uint64_t,2>{ops,p+0x10});
+    write(p,0x38,state.objects[0]);write(p,0x40,address(state.objects));
+    state.objects[0]=p+0x38;write(read<uint64_t>(p,0x38),8,p+0x38);
+    const auto type=read<uint64_t>(ops,8);
+    write(type,0x28,read<uint32_t>(type,0x28)+1u);
+    write(type,0x30,std::max(read<uint32_t>(type,0x30),read<uint32_t>(type,0x28)));
+    return p;
+}
+uint64_t grabInputObject(uint64_t p){
+    const auto refs=read<uint32_t>(p);
+    check(refs<=0x7ffffffeu,"input object reference overflow");write(p,0,refs+1u);return p;
+}
+void releaseInputObject(uint64_t p,InputObjectServices& services){
+    auto refs=read<uint32_t>(p);check(refs!=0,"input object empty reference");write(p,0,--refs);if(refs)return;
+    check(read<uint32_t>(p,4)==0,"input object live handles at destruction");
+    check(read<uint64_t>(p,0x10)==p+0x10,"input object live waiters at destruction");
+    call(services.freeKernelObjects,p);call(services.unlinkNamedObject,p);
+    call(services.destroy,read<uint64_t>(read<uint64_t>(p,8),0xa0),p);
+    call(services.free,read<uint64_t>(p,0x28));
+    const auto type=read<uint64_t>(read<uint64_t>(p,8),8);
+    write(type,0x28,read<uint32_t>(type,0x28)-1u);unlink(p+0x38);call(services.free,p);
+}
+uint64_t allocateInputShared(uint64_t bytes,InputSharedState& state,InputSharedServices& services){
+    const auto size=std::max(uint64_t(0x220),bytes)+0x30;
+    uint64_t block=state.freeBlocks[0];const auto freeHead=address(state.freeBlocks);
+    while(block!=freeHead){
+        const auto available=read<uint64_t>(block,0x18);
+        if((size==0x250&&available==0x250)||(size>0x250&&available>=size))break;
+        block=read<uint64_t>(block);
+    }
+    if(block!=freeHead)unlink(block);
+    else{
+        auto region=state.blocks[0];const auto head=address(state.blocks);
+        while(region!=head){
+            const auto length=read<uint64_t>(region,0x28),used=read<uint64_t>(region,0x20);
+            if(size<length&&used<length-size)break;
+            region=read<uint64_t>(region);
+        }
+        if(region==head){
+            check(state.mapping!=0,"input shared actual mapping required");
+            const auto old=read<uint64_t>(state.mapping,0x48);
+            const auto requested=std::max(old+std::max(uint64_t(0x10000),size),(old*3u)>>1);
+            const auto grown=(requested+state.pageMask)&~state.pageMask;
+            check(grown>old,"input shared mapping growth overflow");
+            const auto fd=call(services.unixFd,read<uint64_t>(state.mapping,0x58));
+            if(call(services.writeZero,fd,grown)==-1){call(services.fileError);return 0;}
+            call(services.truncate,fd,grown); // Native ignores this return.
+            region=call(services.allocateMemory,uint64_t(0x30));if(!region)return 0;
+            const auto memory=call(services.map,fd,old,grown-old);
+            if(memory==~uint64_t(0)){call(services.fileError);call(services.freeMemory,region);return 0;}
+            write(region,0x10,memory);write(region,0x20,uint64_t(0));write(region,0x18,old);write(region,0x28,grown-old);
+            write(state.mapping,0x48,grown);write(region,0,head);write(region,8,state.blocks[1]);
+            write(state.blocks[1],0,region);state.blocks[1]=region;
+        }
+        const auto used=read<uint64_t>(region,0x20);
+        block=read<uint64_t>(region,0x10)+used;
+        write(block,0x10,std::array<uint64_t,2>{used+read<uint64_t>(region,0x18)+0x20,size});
+        write(region,0x20,used+size);
+    }
+    const auto sequence=read<uint64_t>(block,0x20);
+    check(!(sequence&1u),"input shared allocation odd sequence");write(block,0x20,sequence+1u);
+    const auto payload=block+0x30;std::memset(reinterpret_cast<void*>(payload),0x55,bytes);
+    write(block,0x28,++state.nextId);
+    check(read<uint64_t>(block,0x20)==sequence+1u,"input shared allocation concurrent write");write(block,0x20,sequence+2u);
+    return payload;
+}
+void freeInputShared(uint64_t payload,InputSharedState& state){
+    const auto size=read<uint64_t>(payload-0x18)-0x30;
+    const auto sequence=read<uint64_t>(payload-0x10);
+    check(!(sequence&1u),"input shared free odd sequence");write(payload-0x10,0,sequence+1u);
+    std::memset(reinterpret_cast<void*>(payload),0xfe,size);write(payload-8,0,uint64_t(0));
+    check(read<uint64_t>(payload-0x10)==sequence+1u,"input shared free concurrent write");write(payload-0x10,0,sequence+2u);
+    const auto block=payload-0x30;write(block,0,address(state.freeBlocks));write(block,8,state.freeBlocks[1]);
+    write(state.freeBlocks[1],0,block);state.freeBlocks[1]=block;
+}
+std::array<uint64_t,2> inputSharedLocator(uint64_t payload){
+    return {read<uint64_t>(payload-8),read<uint64_t>(payload-0x20)};
+}
+InputObjectStorage::InputObjectStorage(){
+    for(auto* head:{&objects_,&blocks_,&freeBlocks_})*head={address(*head),address(*head)};
+}
+InputObjectState InputObjectStorage::objects(uint64_t& current,uint32_t& error){return {objects_,current,error};}
+InputSharedState InputObjectStorage::shared(uint64_t& mapping,uint64_t pageMask){return {blocks_,freeBlocks_,nextId_,mapping,pageMask};}
+}
