@@ -54,6 +54,11 @@ struct MouseMetadata {
 std::deque<MouseMetadata> queuedMouse;
 unsigned metadataOwners=0;
 thread_local bool pumpingNativeEvents=false;
+struct NativeEventFeed {
+    std::deque<WindowX11Event> events;
+    std::exception_ptr failure;
+};
+NativeEventFeed* nativeEventFeed=nullptr; // borrowed opt-in UI owner
 #ifdef TSE_X11_EVENT_METADATA
 // PropertyNotify carries the server's current time. A separate owned connection
 // and unmapped InputOnly window keep the query out of SDL's event stream.
@@ -139,7 +144,61 @@ std::optional<WindowPointerPacket> xiPointer(const XIDeviceEvent& event) {
     return result;
 }
 #endif
+void retainNativeEvent(const XEvent& source) {
+    if(!nativeEventFeed||nativeEventFeed->failure)return;
+    // Never unwind through SDL's C callback. The UI consumer reports failure.
+    try {
+        if(nativeEventFeed->events.size()==4096)throw std::runtime_error("native window event queue overflow");
+        WindowX11Event out;out.type=uint32_t(source.type);out.serial=source.xany.serial;
+        out.sent=source.xany.send_event!=0;out.window=source.xany.window;
+        using P=WindowX11Payload;
+        switch(source.type) {
+        case KeyPress:case KeyRelease: {
+            const auto& e=source.xkey;out.payload=P::Key;out.root=e.root;out.child=e.subwindow;out.time=e.time;
+            out.geometry={e.x,e.y,0,0};out.rootPointer={e.x_root,e.y_root};out.state=e.state;
+            out.detail=e.keycode;out.sameScreen=e.same_screen!=0;break;
+        }
+        case ButtonPress:case ButtonRelease: {
+            const auto& e=source.xbutton;out.payload=P::Button;out.root=e.root;out.child=e.subwindow;out.time=e.time;
+            out.geometry={e.x,e.y,0,0};out.rootPointer={e.x_root,e.y_root};out.state=e.state;
+            out.detail=e.button;out.sameScreen=e.same_screen!=0;break;
+        }
+        case MotionNotify: {
+            const auto& e=source.xmotion;out.payload=P::Motion;out.root=e.root;out.child=e.subwindow;out.time=e.time;
+            out.geometry={e.x,e.y,0,0};out.rootPointer={e.x_root,e.y_root};out.state=e.state;
+            out.detail=uint8_t(e.is_hint);out.sameScreen=e.same_screen!=0;break;
+        }
+        case EnterNotify:case LeaveNotify: {
+            const auto& e=source.xcrossing;out.payload=P::Crossing;out.root=e.root;out.child=e.subwindow;out.time=e.time;
+            out.geometry={e.x,e.y,0,0};out.rootPointer={e.x_root,e.y_root};out.state=e.state;
+            out.mode=e.mode;out.detail=e.detail;out.sameScreen=e.same_screen!=0;out.focus=e.focus!=0;break;
+        }
+        case FocusIn:case FocusOut: {
+            const auto& e=source.xfocus;out.payload=P::Focus;out.mode=e.mode;out.detail=e.detail;break;
+        }
+        case Expose: {
+            const auto& e=source.xexpose;out.payload=P::Exposure;out.geometry={e.x,e.y,e.width,e.height};out.count=e.count;break;
+        }
+        case MapNotify: {
+            const auto& e=source.xmap;out.payload=P::Map;out.event=e.event;out.window=e.window;
+            out.overrideRedirect=e.override_redirect!=0;break;
+        }
+        case ConfigureNotify: {
+            const auto& e=source.xconfigure;out.payload=P::Configure;out.event=e.event;out.window=e.window;
+            out.geometry={e.x,e.y,e.width,e.height};out.border=e.border_width;out.child=e.above;
+            out.overrideRedirect=e.override_redirect!=0;break;
+        }
+        case GenericEvent:
+            // The cookie may contain pointer-owned variable data. Retain only
+            // its actual header and force the client to require its decoder.
+            out.window=0;out.extension=source.xcookie.extension;out.subtype=source.xcookie.evtype;break;
+        default:break;
+        }
+        nativeEventFeed->events.push_back(std::move(out));
+    }catch(...){nativeEventFeed->failure=std::current_exception();}
+}
 bool SDLCALL nativeEvent(void*,XEvent* event) {
+    retainNativeEvent(*event);
     nativeKey.reset();nativeMouse.reset();
     if(pumpingNativeEvents&&(event->type==KeyPress||event->type==KeyRelease)&&event->xkey.same_screen)
         nativeKey=event->xkey;
@@ -469,6 +528,43 @@ WindowPointer PlatformVideo::pointer(bool global) const {
     return result;
 }
 void PlatformVideo::warpGlobal(float x,float y) {mainThread();checked(SDL_WarpMouseGlobal(x,y),"SDL global pointer warp");}
+struct WindowNativeEvents::Impl {
+    PlatformVideo& video;
+    NativeEventFeed feed;
+    bool enabled=false;
+    explicit Impl(PlatformVideo& owner):video(owner) {
+        mainThread();
+#ifdef TSE_X11_EVENT_METADATA
+        if(std::string_view(SDL_GetCurrentVideoDriver())=="x11") {
+            if(nativeEventFeed)throw std::logic_error("native window event owner already bound");
+            nativeEventFeed=&feed;enabled=true;
+        }
+#endif
+    }
+    ~Impl(){if(enabled)nativeEventFeed=nullptr;}
+};
+WindowNativeEvents::WindowNativeEvents(PlatformVideo& video):impl_(std::make_unique<Impl>(video)){}
+WindowNativeEvents::~WindowNativeEvents()=default;
+bool WindowNativeEvents::available()const {mainThread();return impl_->enabled;}
+std::optional<WindowX11Event> WindowNativeEvents::poll() {
+    mainThread();auto& i=*impl_;if(!i.enabled)return {};
+    i.video.pumpEvents();if(i.feed.failure)std::rethrow_exception(i.feed.failure);
+    if(i.feed.events.empty())return {};
+    auto out=std::move(i.feed.events.front());i.feed.events.pop_front();return out;
+}
+std::optional<WindowX11Event> WindowNativeEvents::wait(uint32_t timeoutMs) {
+    mainThread();if(timeoutMs>50)throw std::invalid_argument("native window event wait exceeds50ms");
+    if(auto out=poll())return out;
+    if(!impl_->enabled)return {};
+    const auto until=SDL_GetTicksNS()+uint64_t(timeoutMs)*1000000;
+    // SDL_WaitEvent would consume its queue; a retained old SDL event makes a
+    // null-event wait return immediately. Pump actual OS input between bounded
+    // UI sleeps instead, without generating a guest message/timer wake.
+    while(SDL_GetTicksNS()<until) {
+        SDL_Delay(1);if(auto out=poll())return out;
+    }
+    return {};
+}
 struct PlatformWindow::Impl {
     PlatformVideo video;
     SDL_Window* window=nullptr;
@@ -491,6 +587,20 @@ struct PlatformWindow::Impl {
 PlatformWindow::PlatformWindow(const WindowSpec& spec):impl_(std::make_unique<Impl>(spec)){}
 PlatformWindow::~PlatformWindow()=default;
 void* PlatformWindow::handle() const{return impl_->window;}
+std::optional<WindowX11Identity> PlatformWindow::nativeX11Identity()const {
+    mainThread();
+#ifdef TSE_X11_EVENT_METADATA
+    if(std::string_view(SDL_GetCurrentVideoDriver())=="x11") {
+        const auto properties=SDL_GetWindowProperties(impl_->window);
+        const auto window=SDL_GetNumberProperty(properties,SDL_PROP_WINDOW_X11_WINDOW_NUMBER,0);
+        const auto screen=SDL_GetNumberProperty(properties,SDL_PROP_WINDOW_X11_SCREEN_NUMBER,-1);
+        auto* display=static_cast<Display*>(SDL_GetPointerProperty(properties,SDL_PROP_WINDOW_X11_DISPLAY_POINTER,nullptr));
+        if(!window||!display||screen<0||screen>=ScreenCount(display))throw std::runtime_error("native X11 window identity unavailable");
+        return WindowX11Identity{uint64_t(window),uint64_t(RootWindow(display,int(screen)))};
+    }
+#endif
+    return {};
+}
 std::vector<const char*> PlatformWindow::instanceExtensions() const {return impl_->video.instanceExtensions();}
 
 WindowRect PlatformWindow::rectangle() const {

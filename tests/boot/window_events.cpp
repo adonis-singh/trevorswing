@@ -40,6 +40,7 @@ struct Observer {
     std::array<int,2> origin{};
     std::vector<Source> sources;
     std::vector<Delivered> delivered;
+    std::vector<WindowX11Event> lifecycle;
     int xInputOpcode=0;
     uint64_t coreChecks=0,xiChecks=0;
     explicit Observer(::Window target):window(target) {
@@ -86,6 +87,20 @@ struct Observer {
                                 p.time,p.sequenceNumber,p.event,p.root,GenericEvent,uint32_t(p.evtype),p.detail,{}});
                     }
                     offset+=size;continue;
+                }
+                if(data->id_base&&(type==Expose||type==FocusIn||type==FocusOut||type==MapNotify||type==ConfigureNotify)) {
+                    WindowX11Event p;p.type=type;p.serial=event.u.u.sequenceNumber;p.sent=bool(event.u.u.type&0x80);
+                    using P=WindowX11Payload;
+                    if(type==Expose){const auto& w=event.u.expose;p.payload=P::Exposure;p.window=w.window;
+                        p.geometry={w.x,w.y,w.width,w.height};p.count=w.count;}
+                    if(type==FocusIn||type==FocusOut){p.payload=P::Focus;p.window=event.u.focus.window;
+                        p.mode=event.u.focus.mode;p.detail=event.u.u.detail;}
+                    if(type==MapNotify){const auto& w=event.u.mapNotify;p.payload=P::Map;p.window=w.window;
+                        p.event=w.event;p.overrideRedirect=w.override;}
+                    if(type==ConfigureNotify){const auto& w=event.u.configureNotify;p.payload=P::Configure;p.window=w.window;
+                        p.event=w.event;p.geometry={w.x,w.y,w.width,w.height};p.border=w.borderWidth;
+                        p.child=w.aboveSibling;p.overrideRedirect=w.override;}
+                    if(p.window==self.window)self.lifecycle.push_back(p);
                 }
                 const auto& p=event.u.keyButtonPointer;
                 if(type==ButtonPress||type==ButtonRelease||type==MotionNotify||(type==EnterNotify&&p.event==self.window)) {
@@ -160,12 +175,22 @@ struct Observer {
 int main() try {
     if(!std::getenv("DISPLAY")){std::puts("boot_window_events_test requires actual X11 (e.g. xvfb-run)");return 77;}
     PlatformVideo video;
+    WindowNativeEvents originalPackets(video);
+    demand(originalPackets.available(),"original X11 event feed unavailable");
+    bool duplicateRejected=false;try{WindowNativeEvents duplicate(video);}catch(const std::logic_error&){duplicateRejected=true;}
+    demand(duplicateRejected,"duplicate original packet owner accepted");
+    demand(std::async(std::launch::async,[&]{try{originalPackets.poll();return false;}catch(const std::runtime_error&){return true;}}).get(),
+           "worker original packet query accepted");
     PlatformWindow window({"native mouse provenance",320,240,64,64,false,false,false,false});
     auto* sdl=static_cast<SDL_Window*>(window.handle());
     demand(SDL_SyncWindow(sdl),"actual window synchronization");
     const auto properties=SDL_GetWindowProperties(sdl);
     const auto nativeWindow=::Window(SDL_GetNumberProperty(properties,SDL_PROP_WINDOW_X11_WINDOW_NUMBER,0));
     demand(nativeWindow,"actual X11 window");Observer observer(nativeWindow);
+    const auto identity=window.nativeX11Identity();::Window independentRoot,parent,*children=nullptr;unsigned childrenCount=0;
+    demand(XQueryTree(observer.display,nativeWindow,&independentRoot,&parent,&children,&childrenCount),"independent native window identity");
+    if(children)XFree(children);
+    demand(identity&&identity->window==nativeWindow&&identity->root==independentRoot,"native window identity differs from X11 tree");
     const auto drain=[&]{while(PlatformWindow::pollEvent()){};observer.drain();observer.sources.clear();observer.delivered.clear();};
     observer.motion(3,5);drain();
     uint64_t retained=0,sourceChecks=0;uint32_t oldest=0;unsigned enters=0;
@@ -318,5 +343,51 @@ int main() try {
     std::printf("delivered packet checks: %llu core/%llu XI2 records, serial low16/window/root/kind/subtype/detail exact; core localXY from wire, XI2 localXY from RECORD root minus independent fixed origin; upper serial bits retained, not independently checked\n",
         (unsigned long long)observer.coreChecks,(unsigned long long)observer.xiChecks);
     std::puts("original packet localXY survives native window relocation before SDL queue processing");
+    // Send real server packets with an independent RECORD witness. SDL may
+    // suppress/reduce the corresponding notification; the original feed must
+    // retain its mode/rectangle/serial and absent lifecycle timestamp regardless.
+    while(originalPackets.poll()){};
+    XEvent expose{};expose.xexpose.type=Expose;expose.xexpose.window=nativeWindow;
+    expose.xexpose.x=11;expose.xexpose.y=13;expose.xexpose.width=23;expose.xexpose.height=29;expose.xexpose.count=7;
+    demand(XSendEvent(observer.display,nativeWindow,False,ExposureMask,&expose),"actual exposed-region packet");
+    XEvent focus{};focus.xfocus.type=FocusIn;focus.xfocus.window=nativeWindow;
+    focus.xfocus.mode=NotifyNormal;focus.xfocus.detail=NotifyNonlinear;
+    demand(XSendEvent(observer.display,nativeWindow,False,FocusChangeMask,&focus),"actual focus-detail packet");
+    XEvent configure{};configure.xconfigure.type=ConfigureNotify;configure.xconfigure.event=nativeWindow;
+    configure.xconfigure.window=nativeWindow;configure.xconfigure.x=41;configure.xconfigure.y=43;
+    configure.xconfigure.width=307;configure.xconfigure.height=211;configure.xconfigure.border_width=3;
+    demand(XSendEvent(observer.display,nativeWindow,False,StructureNotifyMask,&configure),"actual configuration packet");
+    XEvent map{};map.xmap.type=MapNotify;map.xmap.event=nativeWindow;map.xmap.window=nativeWindow;map.xmap.override_redirect=True;
+    demand(XSendEvent(observer.display,nativeWindow,False,StructureNotifyMask,&map),"actual map packet");
+    XSync(observer.display,False);
+    std::vector<WindowX11Event> packets;const auto deadline=SDL_GetTicks()+1000;
+    unsigned matched=0;
+    do {
+        while(auto packet=originalPackets.poll())if(packet->sent&&packet->window==nativeWindow&&
+            (packet->type==Expose||packet->type==FocusIn||packet->type==ConfigureNotify||packet->type==MapNotify))packets.push_back(*packet);
+        observer.drain();matched=0;
+        for(const auto& p:packets)for(const auto& wire:observer.lifecycle) {
+            if(p.type==wire.type&&p.sent==wire.sent&&(p.serial&0xffff)==wire.serial&&p.window==wire.window&&
+               p.event==wire.event&&p.geometry==wire.geometry&&p.count==wire.count&&p.mode==wire.mode&&
+               p.detail==wire.detail&&p.border==wire.border&&p.child==wire.child&&p.overrideRedirect==wire.overrideRedirect){
+                demand(!p.time,"lifecycle original packet acquired invented time");++matched;break;
+            }
+        }
+        if(matched<4)SDL_Delay(1);
+    }while(matched<4&&SDL_GetTicks()<deadline);
+    demand(matched==4,"original lifecycle packets differ from independent RECORD");
+    // A poll/wait leaves existing SDL notifications and synthetic application
+    // events in their queue. Retained old SDL events must not cause a busy wait.
+    while(originalPackets.poll()){};
+    SDL_Event marker{};marker.type=SDL_EVENT_USER;marker.user.code=0x7abc;
+    demand(SDL_PushEvent(&marker),"retained SDL application marker");
+    const auto beforeWait=SDL_GetTicks();demand(!originalPackets.wait(20),"native event manufactured from SDL application marker");
+    const auto elapsed=SDL_GetTicks()-beforeWait;demand(elapsed>=15&&elapsed<250,"native bounded wait did not wait with retained SDL queue");
+    bool markerRetained=false;while(auto event=PlatformWindow::pollEvent())if(event->platformType==SDL_EVENT_USER)markerRetained=true;
+    demand(markerRetained,"original event consumer lost SDL application marker");
+    bool waitRejected=false;try{originalPackets.wait(51);}catch(const std::invalid_argument&){waitRejected=true;}
+    demand(waitRejected,"unbounded native wait accepted");
+    std::printf("original lifecycle: %u independent RECORD packets/0, no fabricated timestamps; native window/root identity, duplicate/worker guards and retained SDL marker PASS, bounded wait%llums\n",
+        matched,(unsigned long long)elapsed);
     return 0;
 }catch(const std::exception& e){std::fprintf(stderr,"boot_window_events_test: %s\n",e.what());return 1;}

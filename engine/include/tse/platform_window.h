@@ -44,6 +44,24 @@ struct WindowX11Packet {
     std::optional<uint32_t> xInputType={};
     std::optional<uint32_t> detail={}; // native button detail; core motion/crossing have none
 };
+// Original platform packets are independent of SDL's reduced/synthetic window
+// notifications. Only fields selected by payload are valid; no timestamp is
+// assigned to X11 lifecycle events, which do not carry one.
+enum class WindowX11Payload { Unsupported,Key,Button,Motion,Crossing,Focus,Exposure,Map,Configure };
+struct WindowX11Event {
+    WindowX11Payload payload=WindowX11Payload::Unsupported;
+    uint32_t type=0;
+    uint64_t serial=0,window=0,event=0,root=0,child=0;
+    bool sent=false;
+    std::optional<uint64_t> time;
+    std::array<int32_t,4> geometry{}; // local x,y,width,height
+    std::array<int32_t,2> rootPointer{};
+    uint32_t state=0,detail=0,mode=0;
+    int32_t count=0,border=0;
+    bool sameScreen=false,focus=false,overrideRedirect=false;
+    uint32_t extension=0,subtype=0; // GenericEvent header; payload remains unsupported
+};
+struct WindowX11Identity {uint64_t window,root;};
 struct WindowNativeEvent {
     WindowEventClock clock;
     uint32_t timestampMs; // original native clock, wraps; not SDL ticks or a frame clock
@@ -122,6 +140,22 @@ public:
     WindowPointer pointer(bool global) const; // window-relative to mouse-focus window when global=false
     void warpGlobal(float x,float y);
 };
+// Opt-in UI owner, created before the native boot window. Captures original
+// Xlib packets even when SDL emits no corresponding event, retaining SDL's
+// queue and its existing input provenance. Unsupported backends report absence.
+// One owner at a time; video outlives it. Overflow fails rather than losing input.
+class WindowNativeEvents {
+public:
+    explicit WindowNativeEvents(PlatformVideo&);
+    ~WindowNativeEvents();
+    WindowNativeEvents(const WindowNativeEvents&)=delete;
+    WindowNativeEvents& operator=(const WindowNativeEvents&)=delete;
+    bool available() const;
+    std::optional<WindowX11Event> poll();
+    std::optional<WindowX11Event> wait(uint32_t timeoutMs); // bounded0..50, never consumes SDL events
+private:
+    struct Impl;std::unique_ptr<Impl> impl_;
+};
 class PlatformWindow {
 public:
     explicit PlatformWindow(const WindowSpec&);
@@ -129,6 +163,7 @@ public:
     PlatformWindow(const PlatformWindow&)=delete;
     PlatformWindow& operator=(const PlatformWindow&)=delete;
     void* handle() const;
+    std::optional<WindowX11Identity> nativeX11Identity() const;
     std::vector<const char*> instanceExtensions() const;
     WindowRect rectangle() const;
     WindowBorders borders() const; // requires an existing window; unavailable border metrics fail
