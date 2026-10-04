@@ -10,11 +10,16 @@
 - Explicit native_ground configuration launches existing Game --ground1 and compares from the
   requested window start, with a preceding physics row retained. Native Idle/Run/JumpLand map
   to installed MSM2 state names; this mode rejects GTA-plugin use. Current ground dev sessions
-  lack camera watches, so complete ground comparison still needs the repaired daily union.
+  lack camera watches. Repaired34-session1004-0159 corpus is now published with the
+  frozen union, but no new matched ground image/Feel verdict follows from publication.
 - Actual native Game e87ff3a94 image diagnostic:58 PNGs668..725,10 suitdraws/playing58,
   234 joints/prior continuity,Vulkan clean. Six paired sheet viewed:both Peters swing/animate.
   MP4 refuses real-reference gaps692/705/717. No substituted frames or acceptance claim.
-- Latest594145003 once-only tracker/SwingCam/follower history headless668/91.2:
+- Latest changed-code1064f4be6 root-cache check kept all726 rows/105 common CSV
+  columns and native_pose.csv byte-identical to frozen594145003. Exact same pad/
+  request/graph/tracker/camera/follower seed;13 new telemetry columns only. No images.
+  Same-reader reports retained under resume/native-third-rootcache/1064f4be6/91.2.
+- Frozen594145003 once-only tracker/SwingCam/follower history headless668/91.2:
   allcamera58within,pose/playing58;velocity27/57 and path3/58 FAIL,max0.507m. Full726-row
   source/seed provenance retained in resume/native-third-follow. Native avoidance first686
   versus LS clear40m is a documented world geometry divergence; no per-frame answers/search.
