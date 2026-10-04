@@ -14,6 +14,14 @@
 extern "C" {uint64_t nativeFurLod=0;}
 extern "C" {uint64_t nativeFurMap=0;}
 extern "C" {uint64_t nativeFurStates=0,nativeStateDevice=0;}
+extern "C" {uint64_t nativeTextureSampler=0;}
+extern "C" __attribute__((naked,noinline)) void runTextureSampler(const void*,void*) {
+    __asm__ volatile(
+        "push %rbp\n push %rbx\n push %r12\n push %r13\n push %r14\n push %r15\n sub $0x300,%rsp\n"
+        "mov %rdi,%r14\n mov %rsi,%rdi\n xor %ebx,%ebx\n lea 0x100(%rsp),%rbp\n"
+        "call *nativeTextureSampler(%rip)\n add $0x300,%rsp\n"
+        "pop %r15\n pop %r14\n pop %r13\n pop %r12\n pop %rbx\n pop %rbp\n ret\n");
+}
 // Original three state-creation loops; the unrelated following input-layout/TLS initialization is outside this slice.
 extern "C" __attribute__((naked,noinline)) void runFurStates() {
     __asm__ volatile(
@@ -50,7 +58,9 @@ std::vector<msm2::assets::Texture> created;
 std::vector<std::array<uint32_t,66>> blendStates;
 std::vector<std::array<uint32_t,12>> rasterStates;
 std::vector<std::array<uint32_t,13>> depthStates;
+std::vector<std::array<uint32_t,13>> samplerStates,textureSamplers;
 std::array<uint32_t,4> blendFactor;
+uint64_t deviceReference;
 template<size_t N>MSABI int32_t createState(void* owner,const uint32_t* data,uint64_t* output,
                                          std::vector<std::array<uint32_t,N>>& states,uint64_t first) {
     if(reinterpret_cast<uint64_t>(owner)!=nativeStateDevice)std::abort();
@@ -65,6 +75,14 @@ MSABI int32_t createRaster(void* owner,const uint32_t* data,uint64_t* output) {
 }
 MSABI int32_t createDepth(void* owner,const uint32_t* data,uint64_t* output) {
     return createState(owner,data,output,depthStates,3000);
+}
+MSABI int32_t createSampler(void* owner,const uint32_t* data,uint64_t* output) {
+    return createState(owner,data,output,samplerStates,4000);
+}
+MSABI void textureSampler(void* owner,const void* name,const uint32_t* data,uint64_t* output) {
+    if(reinterpret_cast<uint64_t>(owner)!=deviceReference||name)std::abort();
+    std::array<uint32_t,13> copy;std::memcpy(copy.data(),data,sizeof copy);textureSamplers.push_back(copy);
+    *output=5000+textureSamplers.size();
 }
 MSABI void bindBlend(void* owner,uint64_t state,const void* factor,uint32_t mask) {
     if(reinterpret_cast<uint64_t>(owner)!=device||state<1000||state>=1024||mask!=UINT32_MAX||
@@ -133,6 +151,7 @@ int main() {
     const uint64_t object=reinterpret_cast<uint64_t>(vtable.data());device=reinterpret_cast<uint64_t>(&object);
     std::array<uint64_t,24> stateVtable{};stateVtable.fill(reinterpret_cast<uint64_t>(&nothing));
     stateVtable[20]=reinterpret_cast<uint64_t>(&createBlend);stateVtable[21]=reinterpret_cast<uint64_t>(&createDepth);
+    stateVtable[23]=reinterpret_cast<uint64_t>(&createSampler);
     const uint64_t stateObject=reinterpret_cast<uint64_t>(stateVtable.data());nativeStateDevice=reinterpret_cast<uint64_t>(&stateObject);
     put(reinterpret_cast<void*>(image.va(0xc0afad0)),0,nativeStateDevice);
     jump(image,0x2cdbfb0,reinterpret_cast<void*>(&createRaster));
@@ -140,6 +159,10 @@ int main() {
     nativeFurStates=image.va(0x2c8867f);*reinterpret_cast<uint8_t*>(image.va(0x2c888ec))=0xc3;
     const tse::Msm2FurFixedStates fixed(std::string(std::getenv("HOME"))+"/Games/MSM2");
     size_t stateChecks=0,stateDifferences=0;
+    for(uint32_t rva:{0x3134290u,0x31342b0u,0x31342d0u})jump(image,rva,reinterpret_cast<void*>(&nothing));
+    reinterpret_cast<void(MSABI*)()>(image.va(0x2c884a0))();
+    if(samplerStates.size()!=9)std::abort();
+    for(size_t i=0;i<9;++i)for(size_t j=0;j<13;++j){++stateChecks;stateDifferences+=samplerStates[i][j]!=fixed.samplers[i][j];}
     for(uint8_t feature:{uint8_t(0),uint8_t(1)}) {
         put(reinterpret_cast<void*>(image.va(0xc0afc94)),0,feature);
         blendStates.clear();rasterStates.clear();depthStates.clear();runFurStates();
@@ -312,5 +335,33 @@ int main() {
     simd::setcsr(savedCsr);differences+=textureDifferences;
     std::printf("native FurLayerMap:4 FTZ/DAZ modes,32 layers/4 mips/%zu byte+retained-RNG checks/%zu differences\n%s\n",
                 textureChecks,textureDifferences,textureDifferences?"FAIL":"PASS");
+    jump(image,0x2c6b2f0,reinterpret_cast<void*>(&textureSampler));
+    deviceReference=image.va(0xc0afad0);nativeTextureSampler=image.va(0x2d984e5);
+    *reinterpret_cast<uint8_t*>(image.va(0x2d9859d))=0xc3;
+    std::array<uint8_t,32> textureHeader{};std::array<uint8_t,0x100> textureObject{};
+    size_t samplerChecks=0,samplerDifferences=0;
+    for(uint32_t mode:{0u,0x40u,0x8000u,0x8040u}) {
+        simd::setcsr((savedCsr&~0x8040u)|mode);
+        for(size_t n=0;n<50000;++n) {
+            for(auto& byte:textureHeader)byte=uint8_t(random());
+            if(n%3)textureHeader[0x1c]=uint8_t(n%8);
+            const auto raw=[&]{return n<256?special[random()%std::size(special)]:uint32_t(random());};
+            put(textureHeader.data(),0x14,raw());
+            textureObject.fill(0);textureObject[0xc4]=6;textureObject[0xc9]=(textureHeader[0x19]&8)?0:4;
+            uint16_t type;std::memcpy(&type,textureHeader.data()+0x12,2);put(textureObject.data(),0x80,type);
+            textureSamplers.clear();runTextureSampler(textureHeader.data(),textureObject.data());
+            if(textureSamplers.size()!=5)std::abort();
+            const auto expected=tse::msm2TextureSampler(textureHeader);
+            for(size_t word=0;word<13;++word) {
+                ++samplerChecks;if(expected[word]!=textureSamplers[0][word]&&samplerDifferences++<12)
+                    std::printf("sampler mode%x case%zu word%zu native%08x port%08x\n",mode,n,word,textureSamplers[0][word],expected[word]);
+            }
+        }
+    }
+    simd::setcsr(savedCsr);differences+=samplerDifferences;
+    bool samplerGuard=false;try {tse::msm2TextureSampler({textureHeader.data(),31});}catch(const std::invalid_argument&){samplerGuard=true;}
+    differences+=!samplerGuard;
+    std::printf("native texture sampler:200000 original header+primary-factory cases/%zu words/%zu differences,guard%u\n%s\n",
+                samplerChecks,samplerDifferences,unsigned(samplerGuard),samplerDifferences?"FAIL":"PASS");
     return differences?1:0;
 }

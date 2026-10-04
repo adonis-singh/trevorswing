@@ -6,6 +6,7 @@
 #include <cstring>
 #include <fstream>
 #include <map>
+#include <limits>
 #include <stdexcept>
 
 #include "msm2/programs.h"
@@ -182,6 +183,21 @@ Msm2FurState msm2FurState(std::span<const uint8_t> entry,std::span<const uint8_t
     const bool stencil=entry[0x2e]&4;
     return {0,uint32_t((forceDoubleSided||(material[0x60]&1))?2:0)+uint32_t((flags>>59)&1),
             stencil?12u:0u,stencil?uint32_t(entry[0x37]):255u};
+}
+std::array<uint32_t,13> msm2TextureSampler(std::span<const uint8_t> header) {
+    if(header.size()<0x20)throw std::invalid_argument("native texture sampler requires authored header");
+    uint16_t flags;uint32_t bias;std::memcpy(&flags,header.data()+0x12,2);std::memcpy(&bias,header.data()+0x14,4);
+    uint32_t filter=21,anisotropy=1;
+    switch(header[0x1c]) {
+        case 0:filter=0;break;
+        case 2:filter=85;anisotropy=2;break;
+        case 3:filter=85;anisotropy=4;break;
+        case 4:filter=85;anisotropy=8;break;
+    }
+    if(flags&0x8000)bias=0;
+    if(!(header[0x19]&8))bias=std::bit_cast<uint32_t>(simd::add_ss(std::bit_cast<float>(bias),50.f)); // 52fd0f8
+    return {filter,header[0x1d],header[0x1e],header[0x1f],bias,anisotropy,1,0,0,0,0,
+            std::bit_cast<uint32_t>(-std::numeric_limits<float>::max()),std::bit_cast<uint32_t>(std::numeric_limits<float>::max())};
 }
 namespace {
 
@@ -524,6 +540,7 @@ Msm2FurFixedStates::Msm2FurFixedStates(const std::string& dir) {
         const auto d=native.bytes(0x9f5e530+(i?12:0)*0x34,sizeof depth[i]);
         std::memcpy(depth[i].data(),d.data(),d.size());
     }
+    const auto s=native.bytes(0x9f5ed20,sizeof samplers);std::memcpy(samplers.data(),s.data(),s.size());
 }
 
 void msm2InitSceneTemplate(Msm2SceneObject& a) {

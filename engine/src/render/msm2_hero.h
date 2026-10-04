@@ -76,8 +76,12 @@ struct Msm2FurFixedStates {
     std::array<uint32_t,66> blend;
     std::array<std::array<uint32_t,12>,4> raster;
     std::array<std::array<uint32_t,13>,2> depth; // native indices 0 and 12
+    std::array<std::array<uint32_t,13>,9> samplers; // 2c884a0's native default sampler table
     explicit Msm2FurFixedStates(const std::string& gameDir);
 };
+// Authored texture-header sampler setup2d984e5..598 followed by2d9ad70's primary
+// descriptor, including the native streamed-resource bias controlled by header+19 bit3.
+std::array<uint32_t,13> msm2TextureSampler(std::span<const uint8_t> textureHeader);
 
 // Global noise t107, skin profiles t88 and default BRDF t63. The textures come from installed assets;
 // TextureDefaultsInit 0x2d9f630 assembles BRDF layers from installed PE data. No graphics API dependency.
