@@ -532,3 +532,31 @@ Run14 remains the single live waiter1652002,not yet started. Its explicit fresh
 corpus manifest and all-replay+once plan remain unchanged. launch.json's live-main
 verifier hash is launcher observation; the wrapper's runner.json will name/hash the
 actual pinned verifier. No old-set rerun or current corpus verification claim.
+
+## 2026-10-04 02:09 — Full repaired corpus run14 is active
+
+Single existing harness-verify14 waiter1652002 launched at01:59:43 on immutable
+published d52d622541ff7578c022eb55d6d9bd7f49e731b3 and explicit34 passing capture paths
+in testset.1004-0159. Current registry has271 session replays/228 once checks, no
+unbuilt commands:9214+228=9442 planned jobs. All run to end, four heavy workers and
+existing bounded light scheduling; no old-set rerun or second waiter. The snapshot
+runner SHA413195d3e2cf7a854882c60175decf68e1104b0717782faaf5188572d74bf147 includes
+native graph-counter and coverage-label corrections; quiet.sh/hash and shared-heavy
+policy are recorded in runner.json. Generated data and actual session paths remain
+pinned even as main/specs/testset symlink move. Root/primary-owner STOP is enforced.
+
+Capture audit:34/34 states/metadata/magic/size/frozen union pass,78340 native frames,
+19 Miles/15 Peter. All4443 mapped video gaps and288 uncalled/44 never-readable dump
+labels remain explicit; source clocks do not prove exact displayed game rows.
+First three completed sessions are Peter wallcrawl,Peter swinglaunch and fall_rt130.
+Early failures were handed to owners, not reclassified as numerical passes. Missing
+inline Fall Held/HoldTime caller coverage is a harness spec gap: existing Jump-only
+query filters were corrected for next-natural captures, leaving this corpus/run
+unchanged. Camera and Zip numeric failures and graph28 unsupported updates remain
+in their original logs. DodgeConfig entry0 currently reports a coverage failure.
+No blanket differential verification or Feel conclusion from partial results.
+
+Live verifier1949743/wrapper1949711 under owned unit; run/log/manifests/checkpoint in
+scratch/testset-verify/d52d622. registry-audit.json lists planned tests and actual
+runner/source provenance; early-failure-handoff.json is a timestamped partial audit,
+not final totals. Daily recorder1698001 exited; scheduler610260 waits for next day.
