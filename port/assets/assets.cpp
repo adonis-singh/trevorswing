@@ -220,7 +220,7 @@ const Archives::Entry* Archives::Locate(uint64_t id, uint32_t nth) const {
 }
 
 bool Archives::CanLoad(uint64_t id,int32_t flags,const ArchiveLanguageState& language,
-                       actor::UidMapServices& services) const {
+                       ArchiveLookupServices& services) const {
   const ArchiveLookupTable table{spans_.data(),ids_.data(),entries_.data()};
   return CanLoadArchiveAsset(table,id,flags,language,services);
 }

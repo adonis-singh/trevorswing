@@ -20,7 +20,7 @@ template<class T> T Read(const void* p){T value;std::memcpy(&value,p,sizeof valu
 template<class T> void Write(void* p,T value){std::memcpy(p,&value,sizeof value);}
 uint64_t checks=0,positive=0,absent=0;
 void Require(bool value,const char* label){++checks;if(!value)throw std::runtime_error(label);}
-struct Errors final:msm2::actor::UidMapServices {
+struct Errors final:msm2::assets::ArchiveLookupServices {
  [[noreturn]] void DivisionFault() override {throw std::runtime_error("native archive constant stride divided by zero");}
 } errors;
 uint64_t Random(){static uint64_t state=0xcf21387247f208a3ull;state^=state<<13;state^=state>>7;state^=state<<17;return state;}
