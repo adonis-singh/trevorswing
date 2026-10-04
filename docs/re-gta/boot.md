@@ -930,3 +930,38 @@ following completion, so a clean launcher exit is not claimed. Actual shared
 page cadence and a portable timestamp-counter provider remain required.
 Evidence: probe/{shared-system-time.out,shared-time-audit.json},
 boot/{cycle-guard-taken,cycle-guard-union}.json.
+
+
+### Physical keys and character translation (2026-10-04 11:14)
+
+The installed user32 `wine_probe --window-input-clock` uses the same successful
+physical activating click as the mouse probe, then ordinary XTest letter,
+Return, Shift and Control edges. An independent RECORD connection captures the
+original core packets before the user32 pump. Both processes finish rc0. No
+PostMessage, keyboard-state injection, focus override, game or hook is used.
+
+The run has33 actual packets and34 key-range MSGs:13 KEYDOWN,13 KEYUP and8 CHAR.
+All26 physical edges match virtual key, scan/transition LPARAM, root POINT,
+window, LastError and GetMessageTime. All34 TranslateMessage calls return1,
+preserve LastError and the entire original48-byte input. Together these318
+checks have zero differences. This does not extend the observed contract to
+unrecorded key/layout/system messages.
+
+Actual characters are a/A/Ctrl-A, Return13/Ctrl-Return10 and b; Shift+Control+
+Return emits none in this corpus. CHAR keeps the source scan/POINT but obtains
+a later queue timestamp,4..10ms after its KEYDOWN; copying the physical timestamp
+would be wrong. Physical key timestamps have one observed5295ms X11/native
+clock offset, distinct from the prior mouse run's5264ms. Neither offset is a
+runtime constant or proof of the first clock anchor. The second held-B down
+was suppressed by X11 (34 actions/33 packets), so no repeat-message claim follows.
+
+Evidence: probe/input-clock-{run.log,observer.out,correspondence.json},
+window-input-clock.out. Actual first-clock/input/layout/lifecycle producers and
+runtime key translation are still required; startup has never returned.
+
+The guard's hardware fault fixture is shared in tests/boot/protection_clock.h:
+protection_test::{nativeBase,stamp,low,nativeTicks,nativeShared,ClockSignals::run}.
+It controls only original RDTSC/shared-time reads on an alternate signal stack.
+Shared01f849e4f native/portable2/2 pass9.07s, retaining all256 entries/192 retained/
+1539 fullCPU-stack-image-clock comparisons0 per side. This is a test helper,
+not a physical runtime clock provider.
