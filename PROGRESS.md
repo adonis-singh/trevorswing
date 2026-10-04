@@ -1837,6 +1837,10 @@ Sharedddb09b403 original Fx body nowcomposes400k calls/38.4M words0,
 266666views/66666ID-output aliases/4guards,native+portable. Both192/384B
 allocations/unwrittenbytes/mode56 exact;entry103.2M/state600k0. Normal
 graphlessroot passes separate entryMode0;Fx requiredonlymodes2..5.
+Shared11037351e wholegraphless2ae8f20 caller200k/1.2M state-cache-result0
+native+portable;11765 post-raster rereads,12212 nativeextra-clears,168416Fx/
+219372skip cases;entry103.2M/Fx-clear38.4M0 and2 pre-service guards.
+Actual2adfea0/3133b60 andFx body unpatched;services/frame producers required.
 
 Native retained rope CRC/old-spline resampling/packed previous positions checked
 against20k original chains:7.67GB defined GPU bytes0. Shared790a41d9b12-frame
