@@ -1680,6 +1680,14 @@ actor resource38/40 placement/loading/release/component startup remain required.
 Game has no live native actor yet;wind/audio must not use a metadata AssetId or
 invented sender. Evidence data/scratch/lead/game-loop/actor-pool.
 
+Pool reset2cef7f0 extends the same oracle to10 roots:shared da1fbb3d5 Linux/Windows
+PASS,20k chains/320k whole-state+order0;403187 requiredactor teardown calls,28092 UID
+map clears,4090 zero-capacity branches. Actual lifecycle callback capacity changes
+are reread;0-capacity leaves list/map/bitset state untouched. Original native memory
+import is bound to installed Wine CRT;first unbound-import stop retained. Actual
+resource/storage/teardown implementations remain open;no Game identity claim.
+
+
 2026-10-04 01:31 — Actual SDL input provider bound to standalone Game/native imports (lead)
 
 Shared d751ee319 Linux/Windows PASS. Existing live_pad fixture now uses the actual

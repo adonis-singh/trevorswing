@@ -1016,3 +1016,29 @@ source hashes compare exact to worktree for actorheader/source/oracle;all target
 compiled and originalcall oracle finished0. No Git object/maintenance edits made.
 Artifacts actor-pool/{revision,headcheck,oracle,initial-oracle}.log/txt. Puredependency
 port;no actualGame actor/wind/audio/wholecorpus/Feel or native resource-placement claim.
+
+
+2026-10-04 02:03 — Stored actor pool reset
+
+2cef7f0 nowuses required28a4ea0 actor teardown and3096df0 UID-map clear services,
+rebuilds theactualalreadyconfigured free queue,clears bitsets/extra/active+inverse
+lists/counts in native order, rereads capacity after each lifecycle callback.
+Zero capacity clears onlylive/free/scheduled counters and leaves active/map/flags
+state asnative (4090 controlledcases). No guessedcapacity/allocateddummyactor.
+
+Sharedda1fbb3d5 Linux/WindowsPASS;sameoracle20k retainedchains/320k calls,10roots,
+0 wholeRoot-state/order diffs. Callsroot0..9=32095/31794/32024/32134/31839/32126/
+31904/51190/12712/32182;warning2179/scene16333/owned32954/empty1160/destroy403187/
+UIDclear28092. OriginalReset/Initialize/tableCtor/retain/ID/lookup/acquire/free and
+poolreset remainreal;required scene/owned/warning/actor destructor/map boundaries
+are controlled and mutate state/capacity,not implemented runtime substitutes.
+Firstf18 attemptstopped unbound vcruntime!memset (exit134,no comparisonclaim);
+installed Wineucrtbase export now bound directly with existingPEloader,original
+memory tree otherwise unchanged. reset-unbound-crt-* artifacts retained.
+
+ActorScene settings ctor2ff7490 zeroswhole0x70 schema;it supplies NO nonzeroactor
+capacity. Reflectiontablea003090 typeSceneSettings,generalreader30a38f0 magic3150044
+writesfield descriptors; actual configuredprofile/source remainsunlocated. Metadata
+field audit underactor-scene-* and installed DAG pathaudit findsno namedmemorybudget
+asset. Do notbootstrap empty/defaultcapacity or invent a live sender. Actorresource
+38/40 placement/componentstartup/release remain required before Game actorhosting.
