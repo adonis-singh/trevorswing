@@ -31,6 +31,8 @@ sys.argv = ["engine/tools/lift.py", "d8c8c0", "liftedCycleGuard", "->void",
             "--site", "59629f9=zonePushFlags(c);",
             "--dispatch-fallback", "cycleContinuation(c,target)",
             "--executed", "engine/tools/boot/protection.executed"]
+for slot in "5121404 51213f4 5122974 51215b4 51214b4 51213dc".split():
+    sys.argv.extend(("--icall", f"{slot}=zoneImport(c,0x{slot},{{entry_rsp}});"))
 for target in "13fd6a 734679 cd02c9 d6efe9 d751f9 11d513a 12e51ba 1774c2a 1c5fa49 1ce6229 1da9039 2adf1a 672a9a 14a23fe 18057f9 1a9545a 1bed40f 1cf7e3c 1d1bb23 1dc70aa 217b99a 581971e 595eb9b".split():
     sys.argv.extend(("--root", target))
 print("// Regenerate: python3 engine/tools/boot/lift_protection.py > engine/src/boot/protection.inc")

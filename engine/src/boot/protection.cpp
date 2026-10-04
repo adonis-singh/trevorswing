@@ -1,5 +1,6 @@
 #include "protection.h"
 #include "../core/lifted/crt.h"
+#include "../core/lifted/teb.h"
 #include "tse/gta_image.h"
 #include "tse/simd.h"
 #include <cstring>
@@ -51,7 +52,27 @@ void zoneCompare(LiftCpu& cpu,bool& cf,bool& zf,bool& sf,bool& of,bool& pf) {
     of=bits&0x800;pf=bits&4;
 }
 void zonePushFlags(LiftCpu& cpu) {zoneFlags->push(cpu.g[4]);}
+// Original IAT calls use boot's existing full-CPU import service. The generated
+// CALL retains its native return-slot write; the service sees the real callee RSP.
+void zoneImport(LiftCpu& cpu,uint64_t slot,uint64_t entryRsp) {
+    CallbackRegisters state;
+    std::memcpy(state.xmm.data(),cpu.x,sizeof cpu.x);
+    std::memcpy(state.gpr.data(),cpu.g,sizeof cpu.g);
+    runImportCallback(entryRsp,slot,state);
+    if(state.gpr[4]!=entryRsp)
+        throw std::logic_error("boot: zone import changed its entry stack");
+    state.gpr[4]=cpu.g[4];
+    std::memcpy(cpu.x,state.xmm.data(),sizeof cpu.x);
+    std::memcpy(cpu.g,state.gpr.data(),sizeof cpu.g);
+}
 template<class T>T protectionRead(uint64_t address) {
+    // GS:60 is the required process provider, outside the default TLS-only TEB.
+    if constexpr(sizeof(T)==8)if(address==reinterpret_cast<uint64_t>(::tse::nativeTeb())+0x60) {
+        if(!services->processEnvironmentBlock)
+            throw std::logic_error("boot: protection PEB provider is not bound");
+        const uint64_t pointer=services->processEnvironmentBlock();
+        T value;std::memcpy(&value,&pointer,sizeof value);return value;
+    }
     if(address>=0x7ffe0000&&address<0x7ffe1000) {
         if constexpr(sizeof(T)==4)if(address==0x7ffe0014)return T(services->systemTimeLow());
         throw std::logic_error("boot: unmeasured shared-page protection read");
