@@ -97,7 +97,7 @@ void* AcquireAssetRecord(void* manager,uint64_t assetId,void* consumer,const cha
     else {
         if(state.warnMissing)services.Missing(assetId,description?description:"(null)",parent?
             Read<const char*>(static_cast<const uint8_t*>(parent)+0x10):"(nowhere)");
-        services.BeginLoad(manager,record,0,1);
+        services.BeginLoad(manager,record,uint32_t(index),1);
     }
     return record;
 }

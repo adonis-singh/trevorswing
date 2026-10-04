@@ -74,8 +74,8 @@ struct Services final : AssetAcquireServices {
         Log(5,id,0,0,0,description,ownerName);
         if(mutation&1)++state->sequence;
     }
-    void BeginLoad(void* owner,void* record,uint32_t flags,uint32_t force) override {
-        Log(6,flags,reinterpret_cast<uintptr_t>(owner),reinterpret_cast<uintptr_t>(record),force);
+    void BeginLoad(void* owner,void* record,uint32_t recordIndex,uint32_t force) override {
+        Log(6,recordIndex,reinterpret_cast<uintptr_t>(owner),reinterpret_cast<uintptr_t>(record),force);
         static_cast<uint8_t*>(record)[3]^=0x42;
     }
     void Failed(void* owner,void* record) override {

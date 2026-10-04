@@ -81,7 +81,7 @@ struct AssetAcquireServices : UidMapServices {
                          void* origin,int32_t policy)=0;  //295f800;actual loader/record producer
     virtual bool Deferred(uint64_t assetId,uint32_t flags)=0;  //2a41c50
     virtual void Missing(uint64_t assetId,const char* description,const char* ownerName)=0;  //307e3b0;native diagnostic provider
-    virtual void BeginLoad(void* manager,void* record,uint32_t flags,uint32_t force)=0;  //2960500
+    virtual void BeginLoad(void* manager,void* record,uint32_t recordIndex,uint32_t force)=0;  //2960500;native R12d from new-record index
     virtual void Failed(void* manager,void* record)=0;  //295f4f0
 };
 void* AcquireAssetRecord(void* manager,uint64_t assetId,void* consumer,const char* description,
