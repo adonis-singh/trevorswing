@@ -2308,6 +2308,14 @@ Viewed12 live-play/release-gate/sheet.jpg:Petercharge/air/ground,menus,
 Mileswalk. ValidationOFF warm1280completed24.36ms/first2.72s,not attributed
 speedup; actualliveframe profile next. RealActor/reference/Feel stillopen.
 
+2026-10-04 20:28 actual GPU-backed live loop b4cc:360rows/app0,
+draw10/positive234current-prior,standardVulkanvalidationclean with optional
+gamescopeWSIlayer disabled for this launch. Warm1280/60Hz16.64630ms; no shader/
+simulation/pacing change. Viewed6 live-play/compositor-standard/sheet.jpg:
+Peter stands in sunny plaza. Stockgamescope faults during post-app global
+command-buffer teardown through an unmapped vkFreeCommandBuffers pointer;
+core/source proof retained, no clean outer exit/Actor/reference/Feel claim.
+
 
 ## 2026-10-04 00:01 — Phase 1 fresh camera entry (host-integration)
 
