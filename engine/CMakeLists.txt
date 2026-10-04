@@ -448,7 +448,7 @@ foreach(kind native portable)
     add_executable(tse_physics_entity_${kind}_oracle tests/physics_entity_oracle.cpp src/physics/simulator/entity_pass.cpp
                    ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
     target_sources(tse_physics_entity_${kind}_oracle PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/site.cpp)
-    target_link_libraries(tse_physics_entity_${kind}_oracle tse_simulator tsrec tse_ambient_audio)
+    target_link_libraries(tse_physics_entity_${kind}_oracle tse_simulator tsrec tse_ambient_audio tse_boot)
     if(kind STREQUAL portable)
         target_compile_definitions(tse_physics_entity_${kind}_oracle PRIVATE TSE_SIMD_PORTABLE)
         target_sources(tse_physics_entity_${kind}_oracle PRIVATE src/ambient/ambient_audio.cpp)

@@ -1341,3 +1341,20 @@ caller context and cannot justify a phase bypass. The first heredoc launch
 through systemd scope consumed no stdin and emitted no evidence; the actual
 file-based bounded run is retained ininitialization/10478d0-guard-return-file.log.
 No unchanged native run or startup implementation was attempted.
+
+### 2026-10-04 07:17 — actual motion-event packed-key composition
+
+The controlled a9b510 answer was deleted from the182-ins motion caller
+oracle. Its ported boundary now reuses boot::runCallback with the existing
+29-ins canonical body and all registers; the native caller executes its
+unpatched original. No boot body or dispatcher copy was added. Borrowed
+packed storage uses native signed count+5 and unsigned sorted key/value
+pairs at+9/+d, stride8. Cases retain null/empty/negative-count/missing-key
+and seven raw IDs, including ffffffff, with whole surrounding storage.
+The source registry and deferred event backend remain required services.
+The entity test links the existing boot library; the integer-only query
+contains no SIMD operation. Native/portable syntax checks pass. Shared
+whole-call proof pending;43 slices stay checked independently. No runtime
+fixture or Game/Feel promotion. First edit follow-up used an incorrect
+print-label marker and stopped before writing; corrected marker only.
+Evidence contact-motion-query/{syntax-native.log,syntax-portable.log,edit-note.txt}.

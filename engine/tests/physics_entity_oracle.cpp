@@ -16,6 +16,7 @@
 #include "tse/euphoria.h"
 #include "tse/native_teb.h"
 #include "../src/core/lifted/runtime.h"
+#include "../src/boot/boot.h"
 extern "C" {
 LiftCpu entityInput{},entityOutput{},entityCallCpu{};
 uint64_t entityHostRsp{},entityTarget{},entityServiceRsp{};
@@ -276,6 +277,7 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
     uint64_t materialResponseCurves=0,materialResponseMetadata=0,materialResponseTails=0;
     uint64_t receiverQueries=0,receiverReferences=0;
     uint64_t motionQueries=0,motionReferences=0,motionEvents=0,motionMathImports=0;
+    uint64_t motionQueryHits=0,motionQueryMisses=0;
     uint64_t contactSourceLookups=0,contactSourceCreates=0,contactSourceFactory=0,contactSourceReferences=0;
     void call(tse::audio::AmbientRegisters registers,uint32_t importRva) override {
         LiftCpu cpu;std::memcpy(cpu.x,registers.x,sizeof cpu.x);std::memcpy(cpu.g,registers.g,sizeof cpu.g);
@@ -290,6 +292,15 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
         if(r==0xa9ccc0) {++maintenanceRamps;tse::audio::updateLinearRamp({c.x,c.g});return;}
         if(currentRoot==0x20e84a0&&r==0x20e84f0) {
             tse::physics::runSlicePhysics(c,target,reinterpret_cast<uint64_t>(tse::nativeTeb()));return;
+        }
+        if(currentRoot==0x1dc2ff0&&r==0xa9b510) {
+            // Reuse the boot-owned packed-key body; the native caller executes its unpatched original.
+            ++motionQueries;const auto output=c.g[2];tse::boot::CallbackRegisters registers;
+            std::memcpy(registers.xmm.data(),c.x,sizeof c.x);std::memcpy(registers.gpr.data(),c.g,sizeof c.g);
+            tse::boot::runCallback(sp,target,registers);
+            std::memcpy(c.x,registers.xmm.data(),sizeof c.x);std::memcpy(c.g,registers.gpr.data(),sizeof c.g);
+            motionQueryHits+=rd<uint32_t>(output)!=0xffffffff;motionQueryMisses+=rd<uint32_t>(output)==0xffffffff;
+            return;
         }
         const auto continuation=rd<uint64_t>(sp),returnRva=continuation-base;
         const bool motionSqrt=currentRoot==0x1dc2ff0&&r==0x51226fc;
@@ -366,11 +377,6 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
             std::fprintf(stderr,"unhandled contact source queue service%x\n",r);std::abort();
         }
         if(currentRoot==0x1dc2ff0) {
-            if(r==0xa9b510) {
-                ++motionQueries;
-                constexpr uint32_t ids[]={0,0xffffffff,0xfffffffe,1,2,7,0x7fffffff};
-                wr<uint32_t>(b,ids[scenario%std::size(ids)]);c.g[0]=(scenario%3)!=0;return;
-            }
             if(r==0x33e90) {++motionReferences;wr<uint64_t>(a,b);return;}
             if(r==0x784030) {++motionEvents;c.g[0]=scenario^0x86618e11;return;}
             std::fprintf(stderr,"unhandled contact motion service%x\n",r);std::abort();
@@ -906,6 +912,17 @@ void setupLeaf(LiftCpu& input) {
     } else if(currentRoot==0x1dc2ff0) {
         std::mt19937 random(scenario^currentRoot);const auto source=ptr(heap.components[0]),owner=ptr(heap.entities[0]);
         for(unsigned off=0;off<0x100;off+=4)wr<uint32_t>(source+off,random());
+        const auto table=ptr(heap.reactionParameters[0]);
+        for(unsigned off=0;off<heap.reactionParameters[0].size();off+=4)wr<uint32_t>(table+off,random());
+        constexpr uint32_t keys[]={0,1,0x7fffffff,0x80000000,0x86618e10,0x86618e11,0x86618e12,0xffffffff};
+        constexpr uint32_t ids[]={0,0xffffffff,0xfffffffe,1,2,7,0x7fffffff};
+        constexpr int32_t tableCounts[]={-1,0,4,8};
+        wr<uint64_t>(source+0x68,scenario%11?table:0);
+        wr<int32_t>(table+5,tableCounts[(scenario/3)%std::size(tableCounts)]);
+        for(unsigned index=0;index<std::size(keys);++index) {
+            wr<uint32_t>(table+9+index*8,keys[index]);
+            wr<uint32_t>(table+0xd+index*8,ids[(scenario/13+index)%std::size(ids)]);
+        }
         constexpr uint32_t clocks[]={0,1,999,1000,1001,0x7fffffff,0xfffffffe,0xffffffff};
         wr<uint32_t>(base+0x3fa02a0,clocks[scenario%std::size(clocks)]);
         wr<uint32_t>(source+0xd4,clocks[(scenario/8)%std::size(clocks)]);
@@ -1345,7 +1362,7 @@ int main(int argc,char** argv) {
     std::array<std::array<uint8_t,14>,std::size(roots)-4> leafBytes{};
     std::array<uint8_t,14> curveBytes{};std::memcpy(curveBytes.data(),reinterpret_cast<void*>(base+0xa85280),14);
     for(unsigned i=0;i<leafBytes.size();++i)std::memcpy(leafBytes[i].data(),reinterpret_cast<void*>(base+roots[i+4]),14);
-    for(auto s:sites)if(s.target!=0x20e84f0&&s.target!=0xa859e0&&s.target!=0xa9ccc0&&s.target!=0xa31cf0&&s.target!=0x97e250&&s.target!=0x1074260&&s.target!=0x1ef7b50&&s.target!=0x1071d60&&s.target!=0x1071e10&&s.target!=0x104bc10&&s.target!=0x104c0b0&&s.target!=0x104bf30&&s.target!=0x1dbeee0&&s.target!=0x1dc1f50&&s.target!=0x1dbecb0&&s.target!=0x1dbefc0&&s.target!=0x1dbed40&&s.target!=0x1dbedb0&&s.target!=0x1dc1eb0&&s.target!=0x1dc1de0&&s.target!=0x1dc3c60&&s.target!=0x98c610&&s.target!=0x1dbddb0&&s.target!=0x1dbce10&&s.target!=0x966a80&&s.target!=0x1dc1d10&&s.target!=0x1dbe4f0&&s.target!=0x1dbe8f0&&s.target!=0x97f9f0&&s.target!=0x51226a4&&s.target!=0x51226d4&&s.target!=0x51226fc) {
+    for(auto s:sites)if(s.target!=0xa9b510&&s.target!=0x20e84f0&&s.target!=0xa859e0&&s.target!=0xa9ccc0&&s.target!=0xa31cf0&&s.target!=0x97e250&&s.target!=0x1074260&&s.target!=0x1ef7b50&&s.target!=0x1071d60&&s.target!=0x1071e10&&s.target!=0x104bc10&&s.target!=0x104c0b0&&s.target!=0x104bf30&&s.target!=0x1dbeee0&&s.target!=0x1dc1f50&&s.target!=0x1dbecb0&&s.target!=0x1dbefc0&&s.target!=0x1dbed40&&s.target!=0x1dbedb0&&s.target!=0x1dc1eb0&&s.target!=0x1dc1de0&&s.target!=0x1dc3c60&&s.target!=0x98c610&&s.target!=0x1dbddb0&&s.target!=0x1dbce10&&s.target!=0x966a80&&s.target!=0x1dc1d10&&s.target!=0x1dbe4f0&&s.target!=0x1dbe8f0&&s.target!=0x97f9f0&&s.target!=0x51226a4&&s.target!=0x51226d4&&s.target!=0x51226fc) {
         auto entry=s.target==0x33e90?&entityNativeReference:s.target==0x1dc2d40?&entityNativeResponseTailA:s.target==0x1dc2ff0?&entityNativeResponseTailB:&entityNativeCall;
         patch(base+bodyTarget(s.target),reinterpret_cast<uint64_t>(entry));
     }
@@ -1520,10 +1537,12 @@ int main(int argc,char** argv) {
     std::printf("contact source creators: %llu metadata lookups/%llu creations/%llu property calls/%llu retained refs/%llu queued+%llu unchanged/%llu positive+%llu rejected (registry/property/ref services controlled)\n",
         (unsigned long long)services.contactSourceLookups,(unsigned long long)services.contactSourceCreates,(unsigned long long)services.contactSourceFactory,(unsigned long long)services.contactSourceReferences,
         (unsigned long long)sourceQueueAdded,(unsigned long long)sourceQueueUnchanged,(unsigned long long)sourceQueueYes,(unsigned long long)sourceQueueNo);
-    if(!services.motionQueries||!services.motionReferences||!services.motionEvents||!services.motionMathImports||!motionQueued||!motionUnchanged) {
+    if(!services.motionQueries||!services.motionQueryHits||!services.motionQueryMisses||!services.motionReferences||!services.motionEvents||!services.motionMathImports||!motionQueued||!motionUnchanged) {
         std::fprintf(stderr,"contact motion coverage missing\n");return 1;
     }
-    std::printf("contact motion: %llu source queries/%llu registered writes/%llu deferred events/%llu actualCRT square roots/%llu queued+%llu unchanged across20000 two-frame sources (source/event services controlled)\n",
+    std::printf("contact motion packed query: %llu canonical calls/%llu hits/%llu missing IDs (actual unpatched native packed table)\n",
+        (unsigned long long)services.motionQueries,(unsigned long long)services.motionQueryHits,(unsigned long long)services.motionQueryMisses);
+    std::printf("contact motion: %llu source queries/%llu registered writes/%llu deferred events/%llu actualCRT square roots/%llu queued+%llu unchanged across20000 two-frame sources (packed query actual; reference/event services controlled)\n",
         (unsigned long long)services.motionQueries,(unsigned long long)services.motionReferences,(unsigned long long)services.motionEvents,(unsigned long long)services.motionMathImports,
         (unsigned long long)motionQueued,(unsigned long long)motionUnchanged);
     if(!services.receiverQueries||!services.receiverReferences||!receiverCountChanges||!receiverRetained) {
