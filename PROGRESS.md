@@ -2809,3 +2809,5 @@ First unresolved-import failure retained. Constructor400003/baseexit1,150,509/
 nativeDodge2.8M0 retained; totalbinding3,350,7460. Actual Actor/registry/config/
 driver/resource lifecycle and Game/current-set/SBS/Feel remain open. Evidence
 scratch/host-integration/dodge/initialize-summary.json and docs/log/host-integration.md.
+
+2026-10-04 07:50 — world-population: canonical bootreset+actual warmTLS free shared2cb7dfa17 Linux/Windows+33/33PASS20.77s,100k/600k wholeCPU-state-stack-TLS-order0,995863 allocator calls/69614 live allocator switches. Actual lifetime in4 application/list roots sharedb0220855a direct+boot each100k/600k0,35/35PASS24.47s;391901 actualfrees/25k resets/61899 nestedhelpers/62815 switches. Original bodies unchanged;heap/lookup/virtual services mandatory,coldinit explicitstop,no boot/live/Feel. Evidence population-reset-shared-suite.log and population-lifetime-shared-suite.log;docs/log/world-population.md.
