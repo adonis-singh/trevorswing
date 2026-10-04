@@ -4284,6 +4284,14 @@ logs; docs/log/world-population.md21:40. Atom/NLS19c8aa55d native+portable
 new2PASS0.42s/retained6PASS3.26s;153494 checks0 each,16 original parents
 intact,actual installed2694B case-map bytes exact. Runtime boot binding open.
 
+2026-10-04 22:43 — world-population: actual process release reached3e870;
+getter/destructor+ACKed handle/ID helpers published6c6138171 Linux/Windows.
+Native+portable new2 PASS0.11s, each8000/32028 whole-state/order/fault checks0,
+4000 destructions,12 original parents intact. Retained kernel/cleanup4 PASS0.17s.
+Canonical object release and actual ID bank reused; signal/fsync providers
+remain required. API returned Ambient for same real process-release probe;
+no boot-return/live-frame/playable claim. input-process-lifetime-shared logs.
+
 
 ## 2026-10-04 20:08 — physics-runtime: actual Actor settings host
 
