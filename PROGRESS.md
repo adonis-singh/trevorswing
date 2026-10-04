@@ -1877,6 +1877,11 @@ GPU/hero/scene3/3PASS:14.7456M fur+1.47456M caster words0,all36 PNGs exact,
 Vulkan clean. Viewed packet-gpu sheets:hood/gloves rotate,raised-arm rooftop
 Peter/Miles crouches. Actual Game packet/Actor/LoD-wind and frame services remain
 required;controlled diagnostics only,no full-catalogue/runtime/Feel claim.
+Shared6b49fa0b5 actualoptionalGS:12 nativevoxel stage frames/5,880,852 all7
+attribute-colour-depth words0;caster18-strip/absent/restore101394depth0.
+Geometry/fur/scene3/3PASS,warm pipelines0,all36PNGs exact,Vulkan clean.
+Viewed voxel/checked sheets:projected trianglesflip,Peter/Miles roofcrouch.
+Actual voxel fragment volumes/environment/frame providers remainrequired.
 
 Native retained rope CRC/old-spline resampling/packed previous positions checked
 against20k original chains:7.67GB defined GPU bytes0. Shared790a41d9b12-frame
