@@ -1331,3 +1331,36 @@ results do not establish actual boot-produced vehicle/player objects,seat
 placement,IK,Game driving or Feel. Evidence construction/gate/shared/
 {verdict.json,aa-gate.log,ctest.log,traffic_22.log,traffic_23.log,traffic_24.log,
 source-check-final.log,owned-source-check-final.log};job exit0.
+
+## 2026-10-04 11:06 — native group lookup and existing clip residency chain
+
+World transferred15d1e30:47 instructions/152 bytes,previously absent from both
+canonical DD and boot. Added only this body/export and52nd full-register
+vehicle binding;all1292 prior DD body hashes unchanged. Its clip selection
+CALL requires the actual native dispatcher,which reuses existing complete
+boot15c96a0,15d0ae0 andcea490. The gate also uses the existing15ed40 getter.
+These four bodies are unchanged from pinned shared3c1b5504867ac7ceadfabb41c0e64778aa5e1b1e;
+no new clip/group/pool/residency implementation or forced provider is present.
+
+Existing vehicle_entry_oracle adds --aa-groups. Original startup,helper,gate,
+group,clip,pool and residency functions remain unpatched. Typed input registry
+and resource pools are fixture-owned,not runtime objects or capture substitutes.
+Unsigned sorted lookup,duplicate groups/clip keys,NULL groups,missing keys,
+empty filters/buckets,NULL values,zero-length residency table,inactive pool
+slots,negative/uncached/warm indices,hash collisions,failed cold resolution and
+low-byte parent-fallback flags are compared. Actual resolver cache writes and
+all fixture state/returns/RSP/service order match direct and registered boot.
+
+Native+portable development each6.1M checks0:previous5.5M chain plus600k
+group comparisons for100k original chains. Final14787 hits/85213 missing/
+11695 cache writes/11147 input aliases/5477 positive parent hits;gate42229
+positive AL. Controller getter and group lookup controlled service counts
+are zero;all remaining7 required gate services have positive coverage. First
+edge set retained(12541 cache writes);final test-only recompile changes only
+new mode's inputs/counters against the same two owned production objects and
+snapshot. All prior12 modes24.4M0 each retained unchanged.
+
+construction/groups/{body-audit.json,boot-body-audit.json,dev.status,dev.exit,
+native.log,portable.log,native-edges.log,portable-edges.log,edges.status,edges.exit}.
+Shared publication/full45 regression follows;no live vehicle/loaded registry,
+profile/frame producer,seat/IK/Game or Feel claim.

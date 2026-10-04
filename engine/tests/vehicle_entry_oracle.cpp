@@ -407,6 +407,100 @@ int seatedStateChecks(pe::Image& image,uint64_t cases) {
     return 0;
 }
 
+// Native15d1e30/15c96a0/15d0ae0 layouts. These typed registry inputs exist only in this oracle.
+struct AnimationGroupState {
+    struct Entry {
+        uint32_t key{},padding{};uint64_t value{};
+        bool operator==(const Entry&) const=default;
+    };
+    struct Node {
+        uint32_t key{},padding{};uint64_t value{},next{};
+        bool operator==(const Node&) const=default;
+    };
+    struct Index {
+        uint32_t key{};int32_t slot{},next{};
+        bool operator==(const Index&) const=default;
+    };
+    struct Resident {
+        uint32_t value{},flags{};
+        bool operator==(const Resident&) const=default;
+    };
+    std::array<Entry,6> entries{};
+    alignas(16) std::array<std::array<uint8_t,0x60>,4> groups{};
+    alignas(16) std::array<std::array<uint8_t,0x40>,4> dictionaries{};
+    std::array<std::array<Entry,6>,4> filters{};
+    std::array<std::array<Node,6>,4> nodes{};
+    std::array<std::array<uint64_t,7>,4> clipBuckets{};
+    std::array<Index,8> indices{};
+    std::array<int32_t,7> resourceBuckets{};
+    std::array<uint64_t,4> pool{};
+    std::array<uint8_t,4> available{};
+    std::array<Resident,8> resident{};
+    alignas(16) std::array<std::array<uint8_t,0x20>,4> values{};
+    uint32_t groupQuery{},clipQuery{},flags{},residentCount{},residentOffset{};
+    uint16_t count{};
+    bool operator==(const AnimationGroupState&) const=default;
+    void initialize(uint64_t i) {
+        *this={};resourceBuckets.fill(-1);residentOffset=uint32_t(i%3);
+        residentCount=i%23?uint32_t(resident.size()):0;
+        constexpr std::array<uint32_t,6> groupKeys{0x10,0x637a9ca8,0x82519374,0x82519374,0xf1234567,0xffffffff};
+        constexpr std::array<uint32_t,6> clipKeys{1,0x193d658b,0x7a3158c2,0x8429c731,0xfedcba98,0xffffffff};
+        for(size_t g=0;g<groups.size();++g) {
+            auto* group=groups[g].data();const auto resourceHash=uint32_t(0x38192000+g*7);
+            put(group+8,g+1<groups.size()?reinterpret_cast<uint64_t>(groups[g+1].data()):uint64_t(0));
+            put(group+0x14,resourceHash);
+            put(group+0x20,reinterpret_cast<uint64_t>(filters[g].data()));
+            put(group+0x28,uint16_t((i+g)%5?filters[g].size():0));
+            put(group+0x50,(i+g)%17==0?int32_t(-2):(i+g)%4==0?int32_t(-1):int32_t(g));
+            available[g]=(i+g)%7?uint8_t((i+g)&0x7f):uint8_t(0x80);
+            pool[g]=(i+g)%19?reinterpret_cast<uint64_t>(dictionaries[g].data()):uint64_t(0);
+            resident[residentOffset+g]={uint32_t((i+g)%3?1:0),uint32_t((i+g)%6)|uint32_t(((i+g)%5==0)<<25)};
+            for(size_t n=0;n<2;++n) {
+                auto& index=indices[2*g+n];
+                index.key=resourceHash+(n==0?1u:(i+g)%29==0?0x100u:0u);
+                index.slot=n==0 || (i+g)%31==0?int32_t(-1):int32_t(g);
+                auto& bucket=resourceBuckets[index.key%resourceBuckets.size()];
+                index.next=bucket;bucket=int32_t(2*g+n);
+            }
+            put(dictionaries[g].data()+0x28,reinterpret_cast<uint64_t>(clipBuckets[g].data()));
+            put(dictionaries[g].data()+0x30,uint16_t((i+g)%7?clipBuckets[g].size():0));
+            for(size_t n=0;n<nodes[g].size();++n) {
+                auto& node=nodes[g][n];node.key=clipKeys[n];
+                if(n==2&&(i+g)%19==0)node.key=clipKeys[1];
+                node.value=(i+n+g)%11?reinterpret_cast<uint64_t>(values[g].data()+8*(n%4)):uint64_t(0);
+                auto& bucket=clipBuckets[g][node.key%clipBuckets[g].size()];
+                node.next=bucket;bucket=reinterpret_cast<uint64_t>(&node);
+                filters[g][n].key=node.key;
+            }
+            std::sort(filters[g].begin(),filters[g].end(),[](const auto& a,const auto& b){return a.key<b.key;});
+        }
+        for(size_t n=0;n<entries.size();++n) {
+            entries[n].key=groupKeys[n];
+            entries[n].value=(i+n)%13?reinterpret_cast<uint64_t>(groups[n%groups.size()].data()):uint64_t(0);
+        }
+        count=i%11?uint16_t(entries.size()):uint16_t(0);
+        groupQuery=i%9<groupKeys.size()?groupKeys[i%9]:i%9==6?uint32_t(0x11111111):
+            i%9==7?*reinterpret_cast<const uint32_t*>(G(0x47a0698)):uint32_t(0x80000000);
+        clipQuery=(i/9)%8<clipKeys.size()?clipKeys[(i/9)%8]:(i/9)%8==6?
+            *reinterpret_cast<const uint32_t*>(G(0x47a0694)):uint32_t(0x71528493);
+        constexpr std::array<uint32_t,6> flagValues{0,1,2,0x100,0xffffffff,0x80000000};
+        flags=flagValues[(i/11)%flagValues.size()];
+    }
+    void bind() {
+        put(reinterpret_cast<void*>(G(0x47a24d0)),reinterpret_cast<uint64_t>(entries.data()));
+        put(reinterpret_cast<void*>(G(0x47a24d8)),count);
+        put(reinterpret_cast<void*>(G(0x3ed8b00)),reinterpret_cast<uint64_t>(resourceBuckets.data()));
+        put(reinterpret_cast<void*>(G(0x3ed8b08)),uint32_t(resourceBuckets.size()));
+        put(reinterpret_cast<void*>(G(0x3ed8af8)),reinterpret_cast<uint64_t>(indices.data()));
+        put(reinterpret_cast<void*>(G(0x3ed8ac0)),reinterpret_cast<uint64_t>(pool.data()));
+        put(reinterpret_cast<void*>(G(0x3ed8ac8)),reinterpret_cast<uint64_t>(available.data()));
+        put(reinterpret_cast<void*>(G(0x3ed8ad4)),uint32_t(sizeof(pool[0])));
+        put(reinterpret_cast<void*>(G(0x3ed8a88)),residentOffset);
+        put(reinterpret_cast<void*>(G(0x42f9e48)),reinterpret_cast<uint64_t>(resident.data()));
+        put(reinterpret_cast<void*>(G(0x42f9e50)),residentCount);
+    }
+};
+
 struct StartupFixture final : tse::traffic::TrafficServices {
     using Event=FactoryFixture::Event;
     struct State {
@@ -427,6 +521,7 @@ struct StartupFixture final : tse::traffic::TrafficServices {
         std::array<uint64_t,8> tlsSlots{},controllerVtable{};
         alignas(16) std::array<uint8_t,0x700> tls{};
         uint32_t guard{},cachedGroup{};
+        AnimationGroupState animationGroups;
         std::array<uint32_t,8> tagValues{};
         uint64_t playerPointer{};
         uint32_t random{};
@@ -438,12 +533,16 @@ struct StartupFixture final : tse::traffic::TrafficServices {
     } state;
     tse::traffic::BootTrafficServices boot;
     std::vector<Event> events;
-    bool actualHelpers{},actualCommands{},actualRoles{},actualInitialize{},actualGate{};
+    bool actualHelpers{},actualCommands{},actualRoles{},actualInitialize{},actualGate{},actualGroups{};
     uint64_t gateProbe{};
     void restoreGateGlobals() {
         if(!actualGate)return;
         put(reinterpret_cast<void*>(G(0x47b5b84)),state.guard);
         put(reinterpret_cast<void*>(G(0x47b5b7c)),state.cachedGroup);
+        if(actualGroups) {
+            state.animationGroups.bind();
+            put(reinterpret_cast<void*>(G(0x2e9e730)),state.gateController?reinterpret_cast<uint64_t>(state.roleManager.data()):uint64_t(0));
+        }
     }
     void captureGateGlobals() {
         if(!actualGate)return;
@@ -625,6 +724,7 @@ struct StartupFixture final : tse::traffic::TrafficServices {
         if(actualRoles && rva==0x16e7d50) {boot.call(cpu,target,imported);return;}
         if(actualInitialize && rva==0x16e3310) {boot.call(cpu,target,imported);return;}
         if(actualGate && rva==0x16e40e0) {boot.call(cpu,target,imported);return;}
+        if(actualGroups && (rva==0x15ed40 || rva==0x15d1e30)) {boot.call(cpu,target,imported);return;}
         switch(rva) {
         case 0xe939c0:case 0x18a0:case 0xe0b060:case 0x165a480:case 0xd62460:
         case 0xdec150:case 0x1b38870:case 0xcd4070:case 0x512292c:
@@ -667,7 +767,7 @@ struct NativeGateThread {
     }
     ~NativeGateThread() {if(active && syscall(SYS_arch_prctl,ARCH_SET_GS,prior)!=0)std::abort();}
 };
-int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=false,bool packets=false,bool selection=false,bool initialize=false,bool gate=false) {
+int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=false,bool packets=false,bool selection=false,bool initialize=false,bool gate=false,bool groups=false) {
     // Controller query and transition inputs are explicit. Actual ctor, seat lookup and registry are unmodified.
     constexpr std::array<std::pair<uint32_t,uint32_t>,34> callees{{
         {0x16d92e3,0xe939c0},{0x16d931c,0xdec150},{0x16d936e,0x18a0},{0x16d93d3,0xe0b060},
@@ -723,7 +823,8 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
             {0x16e4126,0x1b5f3d0},{0x16e4172,0x1b4adc0},{0x16e41a7,0x1b38870},
             {0x16e41b0,0x160120},{0x16e41f2,0x160120},{0x16e41bf,0x16e64a0},
             {0x16e427e,0xe08af0},{0x16e42df,0x15d1e30},{0x16e42f9,0x241a5bc},{0x16e4318,0x241a624}}};
-        patches.insert(patches.end(),gateCallees.begin(),gateCallees.end());
+        for(auto item:gateCallees)
+            if(!groups || (item.second!=0x15ed40 && item.second!=0x15d1e30))patches.push_back(item);
         patches.emplace_back(0xfffffffe,0xfffffff0); // Controlled virtual controller service, not a runtime class.
     }
     auto* thunks=static_cast<uint8_t*>(mmap(reinterpret_cast<void*>(image.base+image.size+0x100000),
@@ -750,7 +851,7 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
     StartupFixture fixture;startupFixture=&fixture;fixture.actualHelpers=helpers;fixture.actualCommands=packets;
     fixture.actualRoles=selection;
     fixture.actualInitialize=initialize;
-    fixture.actualGate=gate;fixture.gateProbe=controllerProbe;
+    fixture.actualGate=gate;fixture.gateProbe=controllerProbe;fixture.actualGroups=groups;
     NativeGateThread nativeThread(gate?fixture.state.teb.data():nullptr);
     std::optional<tse::NativeTebScope> borrowedThread;
     if(gate)borrowedThread.emplace(fixture.state.teb.data());
@@ -775,6 +876,8 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
     const auto nativeInitialize=reinterpret_cast<NativeInitialize>(image.va(0x16e3310));
     using NativeGate=uint32_t(__attribute__((ms_abi)) *)(void*,uint32_t);
     const auto nativeGate=reinterpret_cast<NativeGate>(image.va(0x16e40e0));
+    using NativeGroup=uint64_t(__attribute__((ms_abi)) *)(const uint32_t*,const uint32_t*,uint32_t);
+    const auto nativeGroup=reinterpret_cast<NativeGroup>(image.va(0x15d1e30));
     alignas(16) std::array<uint8_t,0x10000> stack{};
     const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x100+8);
     std::mt19937_64 random(0x16d9240);
@@ -789,6 +892,7 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
     std::array<uint64_t,7> initializeCalls{};
     uint64_t gateChecks=0,gatePositive=0;
     std::array<uint64_t,9> gateCalls{};
+    uint64_t groupChecks=0,groupHits=0,groupMissing=0,groupCachedWrites=0,groupAliases=0,groupParentHits=0;
     for(uint64_t i=0;i<cases;++i) {
         fixture.state={};
         for(auto& byte:fixture.state.task)byte=uint8_t(random());
@@ -909,6 +1013,7 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
             fixture.state.ped[0x1470]=i%7?0:0x80;fixture.state.ped[0x14b9]=i%5?0:0x80;
             constexpr std::array<uint32_t,6> durations{0,0x80000000,0x3f800000,0xbf800000,0x7fc12345,0x7f800000};
             put(reinterpret_cast<void*>(task+0x1fc),durations[(i/13)%durations.size()]);
+            if(groups)fixture.state.animationGroups.initialize(i);
             fixture.restoreGateGlobals();
         }
         put(reinterpret_cast<void*>(image.va(0x2e97268)),uint32_t(random()));
@@ -1049,6 +1154,46 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
                 }
             }
         }
+        if(groups) {
+            fixture.state=before;fixture.restoreGateGlobals();fixture.events.clear();
+            auto& lookup=fixture.state.animationGroups;
+            const uint32_t* group=&lookup.groupQuery;const uint32_t* clip=&lookup.clipQuery;
+            if(i%17==0){group=&lookup.entries[(i/17)%lookup.entries.size()].key;++groupAliases;}
+            if(i%19==0){clip=&lookup.nodes[(i/19)%lookup.nodes.size()][1].key;++groupAliases;}
+            const auto groupBefore=fixture.state;
+            const auto expected=nativeGroup(group,clip,lookup.flags);
+            const auto groupAfter=fixture.state;const auto groupEvents=fixture.events;
+            if(expected) {
+                ++groupHits;
+                auto entry=std::find_if(groupBefore.animationGroups.entries.begin(),
+                    groupBefore.animationGroups.entries.begin()+groupBefore.animationGroups.count,
+                    [&](const auto& row){return row.key==*group;});
+                if(entry==groupBefore.animationGroups.entries.begin()+groupBefore.animationGroups.count)return 1;
+                for(size_t n=0;n<lookup.values.size();++n) {
+                    const auto begin=reinterpret_cast<uint64_t>(lookup.values[n].data());
+                    if(expected>=begin && expected<begin+lookup.values[n].size() &&
+                       entry->value!=reinterpret_cast<uint64_t>(lookup.groups[n].data()))++groupParentHits;
+                }
+            }else ++groupMissing;
+            for(size_t n=0;n<lookup.groups.size();++n)
+                groupCachedWrites+=*reinterpret_cast<const uint32_t*>(groupBefore.animationGroups.groups[n].data()+0x50)!=
+                    *reinterpret_cast<const uint32_t*>(groupAfter.animationGroups.groups[n].data()+0x50);
+            for(unsigned route=0;route<2;++route) {
+                fixture.state=groupBefore;fixture.restoreGateGlobals();fixture.events.clear();
+                LiftCpu cpu{};cpu.g[4]=rsp;cpu.g[1]=reinterpret_cast<uint64_t>(group);
+                cpu.g[2]=reinterpret_cast<uint64_t>(clip);cpu.g[8]=lookup.flags;
+                if(route==0)tse::traffic::SeatedTaskCall(cpu,G(0x15d1e30));
+                else {
+                    tse::boot::CallbackRegisters regs{};regs.gpr[1]=cpu.g[1];regs.gpr[2]=cpu.g[2];regs.gpr[8]=cpu.g[8];
+                    tse::boot::runCallback(rsp,G(0x15d1e30),regs);cpu.g[0]=regs.gpr[0];cpu.g[4]=regs.gpr[4];
+                }
+                groupChecks+=3;
+                if(cpu.g[0]!=expected || cpu.g[4]!=rsp || fixture.state!=groupAfter || fixture.events!=groupEvents) {
+                    std::fprintf(stderr,"AA group case%llu route%u return/stack/registry-state/order differs\n",
+                        (unsigned long long)i,route);return 1;
+                }
+            }
+        }
         if(packets)for(auto target:{0x162d430u,0x162d380u}) {
             fixture.state=before;fixture.events.clear();
             constexpr std::array<uint32_t,6> tags{0,1,31,32,63,0xffffffff};
@@ -1125,8 +1270,16 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
         std::printf("seated vehicle gate:%llu original callers/%llu direct+boot return/stack/TLS/globals/order checks/0; "
             "%llu positive; services:",(unsigned long long)cases,(unsigned long long)gateChecks,(unsigned long long)gatePositive);
         for(auto count:gateCalls)std::printf("%llu/",(unsigned long long)count);
-        std::printf(" (required player/controller/guard/lookup services controlled)\n");
+        std::printf(groups?" (actual group/clip/pool lookup; required player/controller/guard services controlled)\n":
+            " (required player/controller/guard/lookup services controlled)\n");
     }
+    if(groups)std::printf("native animation groups:%llu original chains/%llu direct+boot return/stack/registry-state checks/0; "
+        "%llu hits/%llu missing/%llu cache writes/%llu input aliases/%llu parent hits; three existing boot callees unchanged\n",
+        (unsigned long long)cases,(unsigned long long)groupChecks,(unsigned long long)groupHits,
+        (unsigned long long)groupMissing,(unsigned long long)groupCachedWrites,(unsigned long long)groupAliases,
+        (unsigned long long)groupParentHits);
+    bool gateCoverage=true;
+    if(gate)for(size_t n=0;n<gateCalls.size();++n)if((!groups || (n!=0 && n!=5))&&!gateCalls[n])gateCoverage=false;
     bool roleCoverage=true;
     if(roles)for(size_t n=0;n<roleCalls.size();++n)
         if((!helpers || (n!=7 && n!=8)) && (!initialize || n!=3) && !roleCalls[n])roleCoverage=false;
@@ -1140,7 +1293,7 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
             std::all_of(outputAliases.begin(),outputAliases.end(),[](auto count){return count!=0;}))) &&
         (!initialize || (initialized && initializationAppends && initializationFrames &&
             std::all_of(initializeCalls.begin(),initializeCalls.end(),[](auto count){return count!=0;}))) &&
-        (!gate || (gatePositive && std::all_of(gateCalls.begin(),gateCalls.end(),[](auto count){return count!=0;})))?0:1;
+        (!gate || (gatePositive && gateCoverage)) && (!groups || (groupHits && groupMissing && groupCachedWrites && groupAliases && groupParentHits))?0:1;
 }
 
 int animationTagChecks(pe::Image& image,uint64_t cases) {
@@ -1353,9 +1506,10 @@ int main(int argc, char** argv) {
     const bool packetsOnly = argc == 4 && std::strcmp(argv[3], "--aa-commands") == 0;
     const bool selectionOnly = argc == 4 && std::strcmp(argv[3], "--aa-selection") == 0;
     const bool initializeOnly = argc == 4 && std::strcmp(argv[3], "--aa-initialize") == 0;
+    const bool groupsOnly = argc == 4 && std::strcmp(argv[3], "--aa-groups") == 0;
     const bool gateOnly = argc == 4 && std::strcmp(argv[3], "--aa-gate") == 0;
     const bool tagsOnly = argc == 4 && std::strcmp(argv[3], "--move-tags") == 0;
-    if (argc != 2 && argc != 3 && !factoryOnly && !childOnly && !carOnly && !seatedOnly && !startupOnly && !rolesOnly && !helpersOnly && !packetsOnly && !selectionOnly && !initializeOnly && !gateOnly && !tagsOnly) return 2;
+    if (argc != 2 && argc != 3 && !factoryOnly && !childOnly && !carOnly && !seatedOnly && !startupOnly && !rolesOnly && !helpersOnly && !packetsOnly && !selectionOnly && !initializeOnly && !gateOnly && !groupsOnly && !tagsOnly) return 2;
     const uint64_t cases = argc >= 3 ? std::strtoull(argv[2], nullptr, 10) : 100000;
     if (!cases) return 2;
     auto image = pe::map(argv[1]);
@@ -1364,10 +1518,10 @@ int main(int argc, char** argv) {
     if(tagsOnly)return animationTagChecks(image,cases);
     if (factoryOnly) return factoryChecks(image, cases);
     if (seatedOnly) return seatedStateChecks(image, cases);
-    if (startupOnly || rolesOnly || helpersOnly || packetsOnly || selectionOnly || initializeOnly || gateOnly)
-        return startupChecks(image,cases,rolesOnly||helpersOnly||packetsOnly||selectionOnly||initializeOnly||gateOnly,
-            helpersOnly||packetsOnly||selectionOnly||initializeOnly||gateOnly,packetsOnly||selectionOnly||initializeOnly||gateOnly,
-            selectionOnly||initializeOnly||gateOnly,initializeOnly||gateOnly,gateOnly);
+    if (startupOnly || rolesOnly || helpersOnly || packetsOnly || selectionOnly || initializeOnly || gateOnly || groupsOnly)
+        return startupChecks(image,cases,rolesOnly||helpersOnly||packetsOnly||selectionOnly||initializeOnly||gateOnly||groupsOnly,
+            helpersOnly||packetsOnly||selectionOnly||initializeOnly||gateOnly||groupsOnly,packetsOnly||selectionOnly||initializeOnly||gateOnly||groupsOnly,
+            selectionOnly||initializeOnly||gateOnly||groupsOnly,initializeOnly||gateOnly||groupsOnly,gateOnly||groupsOnly,groupsOnly);
     if (childOnly || carOnly) return childChecks(image,cases,carOnly);
     using Native = void*(__attribute__((ms_abi)) *)(void*, void*, int32_t, int32_t,
                                                    const void*, float, float, void*, const void*);
