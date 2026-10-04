@@ -912,6 +912,13 @@ __attribute__((noinline)) void OriginalDecode(uint64_t entry) {
     asm volatile("xor %%esi,%%esi\n\tcall *%[entry]" : : [entry] "r"(entry)
         : "rax","rbx","rcx","rdx","rsi","rdi","r8","r9","r10","r11","memory","cc");
 }
+//322e066..322e0ea is a caller slice; align its native callsite, retain +70/+78 profile storage.
+__attribute__((noinline)) void OriginalEmbeddedBootstrap(uint64_t entry,const char* profile) {
+    asm volatile("mov %%rdi,%%r12\n\tmov %%rsi,%%r14\n\tmov %%rsp,%%r13\n\t"
+        "and $-16,%%rsp\n\tsub $0x98,%%rsp\n\txor %%esi,%%esi\n\tcall *%%r12\n\tmov %%r13,%%rsp"
+        : "+D"(entry),"+S"(profile) :
+        : "rax","rbx","rcx","rdx","r8","r9","r10","r11","r12","r13","r14","memory","cc");
+}
 }
 
 int main() {
@@ -2908,6 +2915,61 @@ int main() {
         bootstrapInputProfiles+=count>0?count:0;bootstrapGates+=!enabled || initialized;
     }
     if(!bootstrapLowerBytes || !bootstrapModuleFailures || !bootstrapGates) {std::puts("FAIL bootstrap coverage");return 1;}
+    //Restore the decoder's endpoint instruction; stop only after its actual30f7ef0 CALL.
+    if(*exe.at(0x322e0d0)!=0xc3 || *exe.at(0x322e0ea)!=0x48) {std::puts("FAIL embedded caller endpoints");return 1;}
+    *exe.at(0x322e0d0)=0x41;*exe.at(0x322e0ea)=0xc3;
+    const char* installedProfile=reinterpret_cast<const char*>(exe.at(0x52f48e8));  //37329f LEA,not an inferred profile
+    if(std::strcmp(installedProfile,"i30")) {std::puts("FAIL installed startup profile identity");return 1;}
+    uint64_t embeddedBootstrapRoots=0,embeddedBootstrapBytes=0;
+    std::vector<uint8_t> embeddedInput(embeddedSize),embeddedExpected(embeddedSize);
+    std::array<uint8_t,32> embeddedKey,embeddedExpectedKey;
+    for(unsigned c=0;c<201;++c) {
+        embeddedInput=installed;embeddedKey=installedKey;
+        if(c) {Dirty(embeddedInput.data(),embeddedInput.size());Dirty(embeddedKey.data(),embeddedKey.size());}
+        std::memcpy(exe.at(0xa0282f0),embeddedInput.data(),embeddedInput.size());
+        std::memcpy(exe.at(0xa0282d0),embeddedKey.data(),embeddedKey.size());
+        Dirty(bootstrapSaved.data(),bootstrapSaved.size());
+        std::memcpy(exe.at(0xc1c3f78),bootstrapSaved.data(),bootstrapSaved.size());
+        bootstrapState.profileCount=c%9;
+        const uint8_t enabled=c==0?1:c%7==0?0:1,initialized=c==0?0:c%11==0?1:0,complete=uint8_t(Random());
+        const_cast<uint8_t&>(bootstrapState.enabled)=enabled;const_cast<uint8_t&>(bootstrapState.initialized)=initialized;
+        bootstrapState.complete=complete;
+        bootstrapModule.fill(char(0x65));const char* path=bootstrapPaths[c==0?1:c%std::size(bootstrapPaths)];
+        std::memcpy(bootstrapModule.data(),path,std::strlen(path)+1);
+        const auto savedNames=bootstrapNames;
+        bootstrapMutation=c%8;bootstrapFilenameAvailable=c==0 || c%5!=0;
+        const char* profile=c?bootstrapProfiles[c%std::size(bootstrapProfiles)]:installedProfile;
+        std::memcpy(bootstrapSaved.data(),exe.at(0xc1c3f78),bootstrapSaved.size());
+        bootstrapCalls.clear();bootstrapLowerCalls=0;
+        OriginalEmbeddedBootstrap(exe.base+0x322e066,profile);
+        std::memcpy(embeddedExpected.data(),exe.at(0xa0282f0),embeddedExpected.size());
+        std::memcpy(embeddedExpectedKey.data(),exe.at(0xa0282d0),embeddedExpectedKey.size());
+        std::memcpy(bootstrapExpected.data(),exe.at(0xc1c3f78),bootstrapExpected.size());
+        const auto expectedCalls=bootstrapCalls;const auto expectedNames=bootstrapNames;
+        const uint8_t expectedEnabled=bootstrapState.enabled,expectedInitialized=bootstrapState.initialized,expectedComplete=bootstrapState.complete;
+        const unsigned expectedLower=bootstrapLowerCalls;
+        std::memcpy(exe.at(0xa0282f0),embeddedInput.data(),embeddedInput.size());
+        std::memcpy(exe.at(0xa0282d0),embeddedKey.data(),embeddedKey.size());
+        std::memcpy(exe.at(0xc1c3f78),bootstrapSaved.data(),bootstrapSaved.size());bootstrapNames=savedNames;
+        const_cast<uint8_t&>(bootstrapState.enabled)=enabled;const_cast<uint8_t&>(bootstrapState.initialized)=initialized;
+        bootstrapState.complete=complete;bootstrapCalls.clear();bootstrapLowerCalls=0;
+        BootstrapEmbedded(std::span<uint8_t,0x16481>(exe.at(0xa0282f0),0x16481),exe.ref<std::array<uint8_t,32>>(0xa0282d0),
+            profile,bootstrapState,bootstrapServices);
+        checks+=9;
+        if(std::memcmp(exe.at(0xa0282f0),embeddedExpected.data(),embeddedExpected.size()) ||
+           std::memcmp(exe.at(0xa0282d0),embeddedExpectedKey.data(),embeddedExpectedKey.size()) ||
+           std::memcmp(exe.at(0xc1c3f78),bootstrapExpected.data(),bootstrapExpected.size()) ||
+           bootstrapCalls!=expectedCalls || bootstrapNames!=expectedNames || bootstrapLowerCalls!=expectedLower ||
+           bootstrapState.enabled!=expectedEnabled || bootstrapState.initialized!=expectedInitialized || bootstrapState.complete!=expectedComplete) {
+            std::printf("FAIL embedded bootstrap%u text+%zx key+%zx profile+%zx calls%zu/%zu\n",c,
+                Difference(exe.at(0xa0282f0),embeddedExpected.data(),embeddedExpected.size()),
+                Difference(exe.at(0xa0282d0),embeddedExpectedKey.data(),embeddedExpectedKey.size()),
+                Difference(exe.at(0xc1c3f78),bootstrapExpected.data(),bootstrapExpected.size()),bootstrapCalls.size(),expectedCalls.size());return 1;
+        }
+        ++embeddedBootstrapRoots;embeddedBootstrapBytes+=embeddedInput.size()+embeddedKey.size();
+    }
+    std::printf("settings embedded bootstrap original: %llu caller slices/%llu decoded text+key bytes;actual mutable decoder+profiles+flags+ordered module/system/parser services0\n",
+        (unsigned long long)embeddedBootstrapRoots,(unsigned long long)embeddedBootstrapBytes);
     std::printf("settings module bootstrap original: %llu roots/%llu failed filenames/%llu native UCRT lowercase bytes/%llu supplied profiles/%llu initialgates;whole profile table+caller array+enabled/completion+ordered services0\n",
         (unsigned long long)bootstrapRoots,(unsigned long long)bootstrapModuleFailures,(unsigned long long)bootstrapLowerBytes,
         (unsigned long long)bootstrapInputProfiles,(unsigned long long)bootstrapGates);

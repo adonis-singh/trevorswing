@@ -246,4 +246,6 @@ void InitializeContexts(void* const* fallback,ContextLifecycleState&,ContextLife
 void DestroyContexts(ContextLifecycleState&,ContextLifecycleEnv&);  //30a44e0
 void Bootstrap(const char* const* profiles,int32_t count,const char* text,uint64_t bytes,
                 BootstrapState&,BootstrapEnv&);  //30f7ef0;native module/profile/bootstrap order
+void BootstrapEmbedded(std::span<uint8_t,0x16481> text,std::array<uint8_t,32>& key,
+                        const char* profile,BootstrapState&,BootstrapEnv&);  //322e066..322e0ea
 }  // namespace msm2::settings

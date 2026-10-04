@@ -718,4 +718,10 @@ void Bootstrap(const char* const* profiles,int32_t count,const char* text,uint64
     env.LoadBuffer(text,bytes,"embedded",nullptr,nullptr,1,nullptr);
     s.complete=1;  //Native completion is written even when the parser reports an error.
 }
+void BootstrapEmbedded(std::span<uint8_t,0x16481> text,std::array<uint8_t,32>& key,
+                        const char* profile,BootstrapState& state,BootstrapEnv& env) {
+    const char* profiles[]={"game",profile};
+    DecodeEmbedded(text,key);
+    Bootstrap(profiles,2,reinterpret_cast<const char*>(text.data()),text.size(),state,env);
+}
 }  // namespace msm2::settings
