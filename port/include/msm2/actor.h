@@ -29,4 +29,18 @@ uint32_t* Acquire(Pool& pool, uint32_t* out, Creation& creation, double now, Ser
 //2ce9260 only resets/enqueues. Caller must run actual actor/component/asset teardown before Free.
 bool Free(Pool& pool, Actor& actor, double now, Services& services);
 void ResetPool(Pool& pool, Services& services);  //2cef7f0, already configured/allocated storage
+
+// EntityManager init's actor storage step2ceb145..2ceb3bf. These services remain native manager boundaries.
+// ActorMax must come from the installed Scene settings, not a smaller test/gameplay capacity.
+struct StorageServices {
+    virtual ~StorageServices()=default;
+    virtual void* Allocate(uint64_t bytes,uint32_t alignment,const char* purpose)=0;  //2af4460
+    virtual void ClearLarge(void* memory,uint64_t bytes)=0;  //3133b60(memory,0,bytes)
+    virtual uint64_t UidStorageBytes(int32_t capacity,uint32_t entryBytes)=0;  //3094670
+    virtual void InitializeUidMap(void* map,void* memory,uint64_t bytes,uint32_t entryBytes)=0;  //3095570
+    virtual void SetUidUnused(void* map,uint64_t value)=0;  //3096e80
+};
+// Preserves partial allocation state on failure, as the original whole-manager init does.
+// Caller still owns the other manager storage, allocator, asset records and component lifecycle.
+bool InitializeActorStorage(Pool& pool,const int32_t& actorMax,StorageServices& storage,Services& lifecycle);
 }  // namespace msm2::actor
