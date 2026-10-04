@@ -3144,3 +3144,19 @@ device-order checks, zero differences; EOF/errors/CR/LF/NUL/pending writes and
 tests pass in13.74s. Device leaves controlled, original readers/UCRT intact.
 Installed population schedule loading and successful startup remain required.
 Evidence: data/scratch/engine-ambient/boot/file-lines-shared.log.
+
+## 2026-10-04 09:54 — Charge-jump diagnostic now uses the live clock
+
+Host-integration and sole capture owner msm2-harness reproduced the user’s
+scene.mkv speed complaint: authored1/30 seconds per60Hz tick advanced simulation
+2.000748× real time. Removed that diagnostic override, preserving native tuning
+and timing bodies. Published e5ca17fc4 capture phase1-charge-clock-1004 validates
+both no-dt replay and no-plugin-script device input: hosted sim/QPC0.999722/
+0.999771; airborne3.700677/3.701576 real seconds (old1.852854), both50.000m.
+840 controls+1511 native-clock rows have zero errors; both full2s landings pass,
+animation712/720/root19.9deg/voice0. Unretimed video1529frames/25.419s matches
+capture wall-time. Viewed9-sheet:Trevor charges, jumps above the plaza, lands and
+stands twice. Rawcamera6FAIL/matchedMSM2 reference remain; diagnostic,noREADY/
+Feel acceptance. Evidence data/recordings/gta/phase1-charge-clock-1004/{scene.mkv,
+sheet.png,timing-audit.json}; independent host charge-timing/live-clock-audit.json.
+Details docs/log/host-integration.md.

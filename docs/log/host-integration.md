@@ -823,3 +823,47 @@ checks and a full two-second landing window. Preserve native physics/tuning,
 old capture and reference/camera failures. No runtime slowdown is indicated.
 The pad-script API comment now distinguishes differential replay time from live
 clock time; there is no executable change. Replacement capture is pending.
+
+## 2026-10-04 09:54 — Normal-speed charge capture and live-clock validation
+
+The harness completed `data/recordings/gta/phase1-charge-clock-1004` on published
+`e5ca17fc4e71bdb9501f5dc0c5e95d24992a16c3`, core SHA1
+`8167df6ff5d99fbe36eac3a9b7f5fc8f4b816354`. Its source audit confirms unchanged
+host clock, pad-script implementation, main, and Idle/Jump timing bodies against
+old `9cb877262`; other published source changes are retained in `source-diff.json`.
+No second boot or physics/tuning change was made for this timing task.
+
+Both phases keep the original 420 device-control rows, including 140 A rows, but
+omit the authored dt column. First uses the measured raw-N/plugin-N+1 device
+clock; second never arms a plugin pad script. Results independently recomputed
+from actual CSV with each current dt aligned to preceding-row QPC:
+
+| Phase | Hosted sim / QPC seconds | Ratio | Airborne sim / QPC seconds | Rise |
+| --- | --- | --- | --- | --- |
+| No-dt device script | 5.999830 / 6.001500 | 0.999722 | 3.699997 / 3.700677 | 50.000 m |
+| Device input, no plugin script | 6.000055 / 6.001429 | 0.999771 | 3.700164 / 3.701576 | 50.000 m |
+
+The old airborne QPC duration was 1.852854 seconds. The new duration matches
+native simulation time without slowing the encoded video. All 840 actual
+consumer control rows match; 1,511 actual input clock rows match the native
+six-frame mean within 0.667 microseconds (CSV rounding). Full two-second native
+upright return windows pass for both landings; sampled windows span 2.250 and
+2.266 seconds. Animation 712/720, maximum root step 19.9 degrees, zero
+post-landing falls/ragdolls or invalid fall voice lines. The raw-camera comparator
+still reports six failures, and the matched MSM2 reference is absent: overall
+Feel remains failed/unaccepted. This result closes the reported diagnostic clock
+speedup, not the whole charged-jump acceptance row.
+
+The 1,529 video frames span 25.419 seconds by first/last PTS versus 25.418158
+seconds by capture monotonic timestamps, ratio 1.000033. Harness whole-format
+video duration is 25.419313 seconds, ratio 1.000045; both are normal wall time.
+No row-display latency or reference-SBS mapping is claimed. Viewed the nine-frame
+sheet: Trevor charges, leaps above the plaza, falls, lands upright and stands in
+both runs. Old video and failures remain intact.
+
+Primary evidence: recording `timing-audit.json`, `scene.mkv`, `sheet.png` and
+`session.json`; independent review with source SHA hashes at
+`data/scratch/host-integration/charge-timing/live-clock-audit.json`.
+API comment/documentation source1844aef18 merged114493e47; no executable change
+or additional unit-test run was needed for that clarification. The actual two
+captures provide the runtime timing evidence.
