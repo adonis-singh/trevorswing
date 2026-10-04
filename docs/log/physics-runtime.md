@@ -1429,5 +1429,6 @@ receiver-call coverage. Every other coverage condition is unchanged, now
 reported by name on failure. Full numerical comparisons and inputs unchanged.
 Native and portable syntax passes; corrected shared run next. Initial suite
 and LastTest evidence retained, not a caller proof. The attempted GDB source
-breakpoint found no oracle source/debug symbols; stopped its owned diagnostic
-inferior, no current test was interrupted. No production code was changed.
+breakpoint found no oracle source/debug symbols; its diagnostic completed
+with the same rc1 before the explicit termination attempt (PID already absent).
+No current test was interrupted. No production code was changed.
