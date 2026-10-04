@@ -1268,3 +1268,15 @@ CPU/stack/header/source/semantics sharedverdict pending. Existingphase guard
 now removes dynamicdomain target, rejects in isolated child withoutcoredump;
 oldunbound-debug negative expired asdebug got a defaultbody. Whole drain/barrier
 root differential coverage pending; not verified.
+
+2026-10-04 09:22: debug closurecd5f3190b published70d95418a
+Linux/Windows; callback/nativeportable+phase+collectors4/4 PASS12.55s.
+Enqueue30k retainedoriginal roots/150k wholeCPU-stack-owner-message-semaphore
+checks0;13332appends/16668full/416wraps/24000sourcealiases. Runtime actual
+registeredsemaphore; nativeRelease boundary controlled. Missingdomain570f000
+rejects atoriginal156ed9 inisolatedchild(no core), priorphase240001 checks0.
+Full drain/barrier originalroot fixture nowWIP in samephase oracle: controlled
+OS/callback ABIs, warmcurrentTLS, actualruntime semaphore/event/criticalservice;
+worker0..32messages, ringindices, flag2/4 packetedges, callbackremoval, task
+wait/refcounts andbarrier0/1 gates. Source syntaxPASS; sharedverdict pending.
+No actualworkercreate/input/lifecycle/full3030/boot-return claim.

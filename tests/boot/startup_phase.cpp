@@ -24,7 +24,10 @@ extern "C" {
 uint64_t bootPollCounter=0,bootPollCounterCalls=0;
 void nativePollCounter();
 uint64_t bootDebugReleases=0,bootDebugReleaseHandle=0,bootDebugReleaseCount=0;
+uint64_t bootDebugHandles[17][3]{},bootDebugHandleCount=0,bootDebugWaits=0;
+uint64_t bootDebugThread=0,bootDebugSavedRax=0;
 void nativeDebugRelease();
+void nativeDebugWait();void nativeDebugSet();void nativeDebugEnter();void nativeDebugLeave();
 }
 __asm__(R"(
 .text
@@ -43,8 +46,81 @@ nativeDebugRelease:
     incq bootDebugReleases(%rip)
     movq %rcx,bootDebugReleaseHandle(%rip)
     movq %rdx,bootDebugReleaseCount(%rip)
+    cmpq $0,bootDebugHandleCount(%rip)
+    je .LdebugReleased
+    leaq bootDebugHandles(%rip),%rax
+.LdebugReleaseFind:
+    cmpq $0,(%rax)
+    je .LdebugInvalidHandle
+    cmpq %rcx,(%rax)
+    je .LdebugReleaseFound
+    addq $24,%rax
+    jmp .LdebugReleaseFind
+.LdebugReleaseFound:
+    addl %edx,8(%rax)
+.LdebugReleased:
     movl $1,%eax
     ret
+.globl nativeDebugWait
+.type nativeDebugWait,@function
+nativeDebugWait:
+    incq bootDebugWaits(%rip)
+    leaq bootDebugHandles(%rip),%rax
+.LdebugWaitFind:
+    cmpq $0,(%rax)
+    je .LdebugInvalidHandle
+    cmpq %rcx,(%rax)
+    je .LdebugWaitFound
+    addq $24,%rax
+    jmp .LdebugWaitFind
+.LdebugWaitFound:
+    cmpl $0,8(%rax)
+    je .LdebugTimeout
+    cmpq $0,16(%rax)
+    jne .LdebugSignaled
+    decl 8(%rax)
+.LdebugSignaled:
+    xorl %eax,%eax
+    ret
+.LdebugTimeout:
+    movl $0x102,%eax
+    ret
+.globl nativeDebugSet
+.type nativeDebugSet,@function
+nativeDebugSet:
+    leaq bootDebugHandles(%rip),%rax
+.LdebugSetFind:
+    cmpq $0,(%rax)
+    je .LdebugInvalidHandle
+    cmpq %rcx,(%rax)
+    je .LdebugSetFound
+    addq $24,%rax
+    jmp .LdebugSetFind
+.LdebugSetFound:
+    movl $1,8(%rax)
+    movl $1,%eax
+    ret
+.globl nativeDebugEnter
+.type nativeDebugEnter,@function
+nativeDebugEnter:
+    movq %rax,bootDebugSavedRax(%rip)
+    incl 8(%rcx)
+    incl 12(%rcx)
+    movq bootDebugThread(%rip),%rax
+    movq %rax,16(%rcx)
+    movq bootDebugSavedRax(%rip),%rax
+    ret
+.globl nativeDebugLeave
+.type nativeDebugLeave,@function
+nativeDebugLeave:
+    decl 8(%rcx)
+    decl 12(%rcx)
+    jne .LdebugStillOwned
+    movq $0,16(%rcx)
+.LdebugStillOwned:
+    ret
+.LdebugInvalidHandle:
+    ud2
 )");
 
 namespace {
@@ -400,6 +476,160 @@ bool checkDebugEnqueue(const pe::Image& image,uint64_t returned) {
         (unsigned long long)wraps,(unsigned long long)aliases);
     return calls&&appends&&full&&wraps&&aliases;
 }
+
+struct DebugEvent {
+    uint64_t kind,id,value,depth;
+    bool operator==(const DebugEvent&)const=default;
+};
+std::vector<DebugEvent> debugEvents;
+alignas(16)std::array<std::array<uint64_t,3>,4> debugNodes;
+alignas(16)std::array<std::array<uint64_t,2>,4> debugContexts;
+alignas(16)std::array<std::array<uint8_t,64>,4> debugTasks;
+alignas(16)std::array<std::array<uint64_t,4>,8> debugRefs;
+bool debugUnlink=false;
+__attribute__((ms_abi)) void debugWorkerBound(uint64_t context,uint64_t message) {
+    const auto id=read<uint64_t>(context),value=read<uint64_t>(message+8);
+    debugEvents.push_back({0,id,value,read<uint32_t>(address(gTlsBlock)+0x180)});
+    write(context+8,read<uint64_t>(context+8)^value);
+    // The intrusive iterator must reload the next link after a callback removes it.
+    if(debugUnlink&&id==0)debugNodes[0][2]=address(debugNodes[2]);
+}
+__attribute__((ms_abi)) void debugWorkerUnbound(uint64_t message) {
+    debugWorkerBound(address(debugContexts[0]),message);
+}
+__attribute__((ms_abi)) void debugTaskBound(uint64_t context,uint64_t begin) {
+    const auto id=read<uint64_t>(context);const auto value=uint8_t(begin);
+    debugEvents.push_back({1,id,value,read<uint32_t>(address(gTlsBlock)+0x180)});
+    write(context+8,read<uint64_t>(context+8)+value+1);
+    write(address(debugTasks[id])+8,read<uint32_t>(address(debugTasks[id])+8)^uint32_t(0x73+value));
+}
+__attribute__((ms_abi)) void debugTaskUnbound(uint64_t begin) {
+    debugTaskBound(address(debugContexts[0]),begin);
+}
+
+bool checkDebugDrain(const pe::Image& image,uint64_t returned) {
+    struct Counter final:tse::timer::TimerHost{uint64_t counter()override{++bootPollCounterCalls;return bootPollCounter++;}} counter;
+    tse::boot::host::init("data/scratch/engine-ambient/boot/startup-debug-cache","",counter,10000000);
+    bootDebugThread=tse::boot::host::hostGetCurrentThreadId();
+    constexpr std::array<uint32_t,6> imports{0x5121784,0x5121654,0x51216ac,0x5121374,0x51215ac,0x512162c};
+    const std::array<uint64_t,6> nativeImports{address(nativeDebugWait),address(nativeDebugRelease),address(nativeDebugSet),
+                                             address(nativeDebugEnter),address(nativeDebugLeave),address(nativePollCounter)};
+    std::array<uint64_t,6> oldImports;
+    for(unsigned k=0;k<imports.size();++k){oldImports[k]=read<uint64_t>(image.va(imports[k]));write(image.va(imports[k]),nativeImports[k]);}
+    struct RestoreImports{const pe::Image& image;const std::array<uint32_t,6>& slots;const std::array<uint64_t,6>& old;
+        ~RestoreImports(){for(unsigned k=0;k<slots.size();++k)write(image.va(slots[k]),old[k]);bootDebugHandleCount=0;}} restoreImports{image,imports,oldImports};
+    uint64_t oldGs=0;if(syscall(SYS_arch_prctl,ARCH_GET_GS,&oldGs)||syscall(SYS_arch_prctl,ARCH_SET_GS,gTeb))return false;
+    struct RestoreGs{uint64_t value;~RestoreGs(){if(syscall(SYS_arch_prctl,ARCH_SET_GS,value))std::abort();}} restoreGs{oldGs};
+    write(image.va(0x2e97518),uint32_t(0));useTls(address(gTlsBlock));
+    constexpr std::array<uint32_t,4> tokens{0x570f600,0x570f620,0x570f640,0x570f660};
+    const std::array<uint64_t,4> callbacks{address(debugWorkerBound),address(debugWorkerUnbound),address(debugTaskBound),address(debugTaskUnbound)};
+    std::vector<LeafPatch> patches;patches.reserve(4);debugEvents.reserve(256);
+    for(unsigned k=0;k<tokens.size();++k) {
+        patches.emplace_back(image.va(tokens[k]),callbacks[k]);
+        tse::boot::setExternalCallback(image.va(tokens[k]),[&,k](auto& registers){
+            site::Ctx input{},output{};
+            std::memcpy(input.xmm,registers.xmm.data(),sizeof input.xmm);std::memcpy(input.gpr,registers.gpr.data(),sizeof input.gpr);
+            const auto entry=input.gpr[site::RSP],continuation=read<uint64_t>(entry);
+            if((entry&15)!=8)std::abort();site::Patch finish(continuation);
+            // Controlled callback's original ABI/spills on both sides, not a replacement runtime task.
+            site::run(image.va(tokens[k]),input,output);if(output.gpr[site::RSP]!=entry+8)std::abort();output.gpr[site::RSP]-=8;
+            std::memcpy(registers.xmm.data(),output.xmm,sizeof output.xmm);std::memcpy(registers.gpr.data(),output.gpr,sizeof output.gpr);
+        });
+    }
+    constexpr uint32_t globalsBegin=0x2e1d380,globalsSize=0xd40;
+    const auto worker=image.va(0x2e1d398),barrier=image.va(0x2e1dc60),queue=image.va(0x2e1de80);
+    alignas(16)std::array<uint8_t,16384> stack;const auto rsp=address(stack)+stack.size()-512+8;
+    std::mt19937_64 random(0x12f8e0);uint64_t calls=0,checks=0,callbacksRun=0,waits=0,releases=0,barriers=0,unlinks=0;
+    for(uint32_t root:{0x12f6e0u,0x12f930u,0x12f8e0u})for(unsigned trial=0;trial<4000;++trial) {
+        std::array<uint8_t,globalsSize> globals;for(auto& byte:globals)byte=uint8_t(random());
+        std::memcpy(reinterpret_cast<void*>(image.va(globalsBegin)),globals.data(),globals.size());
+        for(auto& byte:stack)byte=uint8_t(random());write(rsp,returned);
+        for(auto& task:debugTasks)for(auto& byte:task)byte=uint8_t(random());
+        for(auto& ref:debugRefs)for(auto& word:ref)word=random();
+        for(size_t k=0;k<sizeof gTlsBlock;++k)gTlsBlock[k]=uint8_t(random());
+        gTlsBlock[0x638]=1;write(address(gTlsBlock)+0x180,uint32_t(trial%4));
+        const unsigned jobs=trial%33,head=(trial/3)%32,taskCount=trial%5,nodeCount=trial%5;
+        debugUnlink=(trial&1)&&nodeCount>=3;unlinks+=debugUnlink;
+        std::memset(bootDebugHandles,0,sizeof bootDebugHandles);bootDebugHandleCount=0;
+        const auto addHandle=[&](bool manual,unsigned initial){
+            const auto handle=manual?tse::boot::host::hostCreateEvent(1,initial,0):tse::boot::host::hostCreateSemaphore(initial,65535,0);
+            auto& record=bootDebugHandles[bootDebugHandleCount++];record[0]=handle;record[1]=initial;record[2]=manual;return handle;
+        };
+        const auto queueSemaphore=addHandle(false,jobs),completion=addHandle(true,0);
+        write(image.va(0x2e1e0b8),queueSemaphore);write(image.va(0x2e1dc70),completion);
+        write(queue+0x200,uint64_t(0));write(queue+0x228,uint32_t(head));write(queue+0x230,uint32_t(jobs));
+        write(image.va(0x2e1e0ac),uint32_t(head));
+        for(unsigned k=0;k<32;++k)write(queue+16*k+8,(uint64_t(1+k%7)<<32)|((trial+k)%3?uint32_t(random()):0u));
+        write(image.va(0x2e1de50),uint8_t(trial&1));write(image.va(0x2e1de52),uint8_t(trial%11==0));
+        if(trial&2)tse::boot::host::hostInitializeCriticalSection(queue+0x200,0);
+        write(worker+0x18,nodeCount?address(debugNodes[0]):uint64_t(0));write(worker+0x30,uint64_t(0));
+        std::array<uint64_t,4> taskPointers;
+        for(unsigned k=0;k<4;++k) {
+            debugContexts[k]={k,random()};
+            debugNodes[k]={k==1?uint64_t(0):address(debugContexts[k]),image.va(tokens[k==1?1:0]),k+1<nodeCount?address(debugNodes[k+1]):uint64_t(0)};
+            taskPointers[k]=address(debugTasks[k]);
+            const auto context=k==1?uint64_t(0):address(debugContexts[k]);
+            write(address(debugTasks[k])+0x10,context);write(address(debugTasks[k])+0x18,image.va(tokens[k==1?3:2]));
+            write(address(debugTasks[k])+0x20,address(debugRefs[k*2]));write(address(debugTasks[k])+0x28,address(debugRefs[k*2+1]));
+            if(k<taskCount){
+                debugRefs[k*2][0]=addHandle(true,1);write(address(debugRefs[k*2])+8,int32_t(trial%3)-1);write(address(debugRefs[k*2])+0xc,uint32_t(trial%4));
+                debugRefs[k*2+1][0]=addHandle(false,0);write(address(debugRefs[k*2+1])+8,int32_t(trial%3)-1);
+            }
+        }
+        write(image.va(0x2e1d3a0),address(taskPointers));write(image.va(0x2e1d3a8),uint16_t(taskCount));
+        write(barrier+0x18,addHandle(true,0));write(barrier+0x20,addHandle(true,1));
+        write(barrier+0x28,addHandle(false,0));write(barrier+0x30,addHandle(true,1));
+        write(barrier+0x38,addHandle(false,0));write(barrier+0x40,addHandle(true,1));
+        write(barrier+0x1f1,uint8_t(trial%7!=0));write(barrier+0x1f2,uint8_t(trial%13!=0));
+        // The global notification list shares worker+18; keep its traversal-frame head defined.
+        write(image.va(0x2e1d3b0),nodeCount?address(debugNodes[0]):uint64_t(0));write(image.va(0x2e1d3c8),uint64_t(0));
+        bootPollCounter=random();bootPollCounterCalls=0;bootDebugReleases=0;bootDebugWaits=0;
+        const auto beforeCounter=bootPollCounter;
+        std::memcpy(globals.data(),reinterpret_cast<void*>(image.va(globalsBegin)),globals.size());
+        const auto beforeGlobals=globals;const auto beforeNodes=debugNodes;const auto beforeContexts=debugContexts;
+        const auto beforeTasks=debugTasks;const auto beforeRefs=debugRefs;const auto beforeStack=stack;
+        std::array<uint8_t,sizeof gTlsBlock> beforeTls;std::memcpy(beforeTls.data(),gTlsBlock,beforeTls.size());
+        site::Ctx input{},expected{};for(auto& x:input.xmm)for(auto& word:x)write(address(word),uint32_t(random()));
+        for(auto& g:input.gpr)g=random();input.gpr[site::RSP]=rsp;input.gpr[site::RCX]=root==0x12f930?barrier:worker;
+        debugEvents.clear();site::run(image.va(root),input,expected);expected.gpr[site::RSP]-=8;
+        const auto wantedNodes=debugNodes;const auto wantedContexts=debugContexts;const auto wantedTasks=debugTasks;
+        const auto wantedRefs=debugRefs;const auto wantedStack=stack;const auto wantedEvents=debugEvents;
+        std::array<uint8_t,sizeof gTlsBlock> wantedTls;std::memcpy(wantedTls.data(),gTlsBlock,wantedTls.size());
+        std::memcpy(globals.data(),reinterpret_cast<void*>(image.va(globalsBegin)),globals.size());
+        const auto wantedGlobals=globals;const auto wantedCounter=bootPollCounter;const auto wantedQpc=bootPollCounterCalls;
+        callbacksRun+=debugEvents.size();waits+=bootDebugWaits;releases+=bootDebugReleases;barriers+=wantedQpc!=0;
+        debugNodes=beforeNodes;debugContexts=beforeContexts;debugTasks=beforeTasks;debugRefs=beforeRefs;stack=beforeStack;
+        std::memcpy(gTlsBlock,beforeTls.data(),beforeTls.size());std::memcpy(reinterpret_cast<void*>(image.va(globalsBegin)),beforeGlobals.data(),beforeGlobals.size());
+        bootPollCounter=beforeCounter;bootPollCounterCalls=0;debugEvents.clear();
+        tse::boot::CallbackRegisters actual;std::memcpy(actual.xmm.data(),input.xmm,sizeof input.xmm);std::memcpy(actual.gpr.data(),input.gpr,sizeof input.gpr);
+        tse::boot::runCallback(rsp,image.va(root),actual);++calls;checks+=8;
+        const bool sameCpu=!std::memcmp(actual.xmm.data(),expected.xmm,sizeof expected.xmm)&&!std::memcmp(actual.gpr.data(),expected.gpr,sizeof expected.gpr);
+        if(!sameCpu||debugNodes!=wantedNodes||debugContexts!=wantedContexts||debugTasks!=wantedTasks||debugRefs!=wantedRefs||stack!=wantedStack||
+           debugEvents!=wantedEvents||std::memcmp(gTlsBlock,wantedTls.data(),wantedTls.size())||
+           std::memcmp(reinterpret_cast<void*>(image.va(globalsBegin)),wantedGlobals.data(),wantedGlobals.size())||
+           bootPollCounter!=wantedCounter||bootPollCounterCalls!=wantedQpc) {
+            std::fprintf(stderr,"debug root%x trial%u CPU%d nodes%d context%d tasks%d refs%d stack%d events%d TLS%d globals%d QPC%d\n",root,trial,
+                sameCpu,debugNodes==wantedNodes,debugContexts==wantedContexts,debugTasks==wantedTasks,debugRefs==wantedRefs,stack==wantedStack,
+                debugEvents==wantedEvents,!std::memcmp(gTlsBlock,wantedTls.data(),wantedTls.size()),
+                !std::memcmp(reinterpret_cast<void*>(image.va(globalsBegin)),wantedGlobals.data(),wantedGlobals.size()),bootPollCounter==wantedCounter&&bootPollCounterCalls==wantedQpc);
+            for(unsigned k=0;k<16;++k)if(actual.gpr[k]!=expected.gpr[k])std::fprintf(stderr,"GPR%u %llx/%llx\n",k,(unsigned long long)actual.gpr[k],(unsigned long long)expected.gpr[k]);
+            return false;
+        }
+        for(unsigned k=0;k<bootDebugHandleCount;++k) {
+            const auto handle=bootDebugHandles[k][0];const auto count=uint32_t(bootDebugHandles[k][1]);const bool manual=bootDebugHandles[k][2]!=0;
+            for(unsigned n=0;n<(manual?1u:count+1);++n){
+                const auto expectedWait=manual?(count?0u:0x102u):(n<count?0u:0x102u);
+                ++checks;if(tse::boot::host::hostWaitForSingleObject(handle,0)!=expectedWait)return false;
+            }
+            tse::boot::host::hostCloseHandle(handle);
+        }
+    }
+    for(auto token:tokens)tse::boot::setExternalCallback(image.va(token),{});
+    std::printf("startup debug drain/barrier:%llu original roots/%llu CPU-stack-global-list-task-TLS-clock-order+handle checks/0; %llu callbacks/%llu waits/%llu releases/%llu active barriers/%llu removal cases; native API/callback boundaries controlled, real production boot handles\n",
+        (unsigned long long)calls,(unsigned long long)checks,(unsigned long long)callbacksRun,(unsigned long long)waits,
+        (unsigned long long)releases,(unsigned long long)barriers,(unsigned long long)unlinks);
+    return calls&&callbacksRun&&waits&&releases&&barriers&&unlinks;
+}
 }
 
 int main(int argc,char** argv) {
@@ -412,7 +642,7 @@ int main(int argc,char** argv) {
                                           address(f570f000),address(f570f020),address(f570f040),address(f570f060)};
     const auto returned=image.va(0x570f200);
     site::Patch finish(returned); // Return outside the91-instruction body; its156e95 RET overlaps a live branch.
-    if(!checkCoreLeaves(image,returned)||!checkArrayInsert(image,returned)||!checkPoll(image,returned)||!checkDebugEnqueue(image,returned))return 1;
+    if(!checkCoreLeaves(image,returned)||!checkArrayInsert(image,returned)||!checkPoll(image,returned)||!checkDebugEnqueue(image,returned)||!checkDebugDrain(image,returned))return 1;
     std::vector<LeafPatch> patches;patches.reserve(targets.size());
     for(unsigned k=0;k<targets.size();++k)patches.emplace_back(image.va(targets[k]),functions[k]);
     uint64_t serviceCalls=0,stackChecks=0;
