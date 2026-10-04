@@ -1697,6 +1697,16 @@ explicit,all other parents unpatched. Prior623b audio6/6PASS76.05s.
 Logs subscription-observer-removal-*. Actor/thread/normalconsumer/positioned
 Player PCM stillopen;no captured-set/audible Game/Feel.
 
+## 2026-10-04 15:41 — character-audio: property entry removal
+
+Preserved shutdownWIP/output:complete4e18940/query/erase/four-levelcache
+nativeportable each100k roots/400001 new0,actual outerparent composition
+included;862 actualunregisters/2361 livepostfreecounts,14,448,396commands0.
+Required lower4e18d10+heap remain explicit. New depth reuse+raw-array fixture
+corrections checked;failedlogs/core retained. Prior76638 audio6/6PASS77.27s.
+Logs subscription-property-*. ActualActor/thread/normalconsumer/positioned
+Player PCM remainopen;no captured-set/audible Game/Feel.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

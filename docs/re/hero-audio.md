@@ -794,3 +794,17 @@ actual cache/row/unregistration/release. 1926 releases/1446 actual removals,
 zero parent/registry answers controlled;property matcher+heap remain required.
 Whole heaps/guards/result/order0;commands14,048,395/0. Prior unregistration
 623b1d9d6 audio6/6PASS76.05s;metadata/Actor/thread/consumer/positionedPCM open.
+
+
+Subscription entry4e18940 +uint32-key24B query4e1a0c0/erase4e1d010
+and cache4e1c790 ported. Native cache has four24B levels(depth3), reusing
+checked destruction;private key reader retains explicit32/64-bit widths.
+Live property storage/cached matching pointers/descriptor aliases/row/free-
+list and before/after-free ordering match. Nativeportable100k original
+roots400001 new0 each,including actual4e19060→unpatched4e18940;19203
+required lower-matcher calls/862 actual unregistrations/2361 live post-free
+counts. Wholeheap/result/order0,combined14,448,396commands0. Required
+4e18d10 matcher+heap remain explicit. Initial raw-array fixture fault and
+new depth reuse corrected;failedlogs/core retained. Pre-shutdown passing
+outputs recovered after explicit resume. Prior76638d audio6/6PASS77.27s;
+Actor/thread/normalconsumer/positionedPCM remainopen.

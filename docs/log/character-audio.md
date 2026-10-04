@@ -2330,3 +2330,42 @@ First100k-only check was also positive, retained in subscription-removal-
 follow publication because the private key reader moved. Actual Actor,
 metadata creation, banks, thread, normal consumer and positioned Player
 PCM remain required; no captured-set/audible Game/Feel claim.
+
+
+## 2026-10-04 15:41 — Property entry removal resumed after shutdown
+
+Preserved four owned dirty files and checked saved outputs before starting
+any jobs. Pre-shutdown corrected native/portable logs both completed
+100k original query/erase/cache/entry/outer-parent roots with400001 new
+checks and zero differences. This continuation resumes that result; it
+does not repeat completed ports.
+
+Complete4e18940 entry parent,4e1a0c0 uint32-key24B query,4e1d010 erase
+and4e1c790 cache destruction are ported. Private sorted-key helper now
+reads the native key width; existing uint64 queries retain their exact
+behavior. Four24B array levels reuse the checked depth3 destruction.
+One shared row-return helper keeps cached index/live free-list head and
+flag clearing between the entry and outer parent. Native signed pointer
+difference/24 followed by wrapping32-bit move size is retained. Required
+lower4e18d10 matching remains explicit.
+
+Same oracle100k original roots/400001 added0 each:5629 finds/5682 erases/
+19203 lower-matcher calls/9745 free-list changes/86068 pool0 frees/1720
+pool16/38462 descriptor aliases/6622 storage relocations/168 signed-negative
+counts/862 actual unregistrations/2361 post-free counts. Actual outer
+4e19060→unpatched4e18940 composition is included. Entire arrays, cache,
+rows, reference slots, guards, result and ordered provider state snapshots
+match; only lower matcher and heap are controlled. Original parents, query,
+erase, destruction and unregistration bodies remain intact. All prior
+14,048,395 checks/inputs retain zero differences; combined14,448,396/0.
+
+First failed original4e1c7e7 core proved fixture Store copied24B raw node
+array instead of a pointer. Fixed explicit decay and added a compile-time
+raw-array rejection to the fixture helper; all prior inputs still compile
+unchanged. Source audit also corrected the new cache reuse from depth2
+to depth3 and provided the actual four-level tree. Failed native/portable
+depth logs/core are retained alongside passing subscription-property-
+{oracle,portable}.log. Prior removal76638d07b Linux/Windows+audio6/6
+PASS77.27s,shared-subscription-removal.log;position7,353,593/0.
+Actual metadata creation, Actor, banks, thread, normal consumer and
+positioned Player PCM remain required; no captured-set/audible Game/Feel.

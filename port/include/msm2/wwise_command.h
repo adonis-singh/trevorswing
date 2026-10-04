@@ -253,6 +253,18 @@ struct AudioSubscriptionRemovalEnv : AudioSubscriptionLifetimeEnv {
 bool RemoveAudioSubscriptions(std::span<uint8_t,24> active,std::span<uint8_t,48> deferred,
   std::span<const uint8_t,48> info,std::span<uint8_t,48> scratch,std::span<uint8_t,48> removed,
   const void* observerVtable,AudioSubscriptionRemovalEnv&);
+//4e1a0c0/4e1d010 and4e1c790: unsigned32-key24B properties, four24B array levels.
+uint8_t* FindAudioSubscriptionProperty(std::span<uint8_t,16> properties,uint32_t key);
+bool EraseAudioSubscriptionProperty(std::span<uint8_t,16> properties,uint32_t key);
+void DestroyAudioSubscriptionProperty(std::span<uint8_t,24>,AudioSubscriptionLifetimeEnv&);
+struct AudioSubscriptionPropertyRemovalEnv : AudioSubscriptionLifetimeEnv {
+  virtual bool RemoveSubscriptionProperty(std::span<uint8_t,24> property,std::span<uint8_t,48> deferred,
+    std::span<const uint8_t,32> infoTail,std::span<uint8_t,48> scratch,std::span<uint8_t,32> removedTail)=0; //required4e18d10
+};
+//Complete4e18940: live property storage, cached matching pointers and native row/free-list teardown.
+bool RemoveAudioSubscriptionEntry(std::span<uint8_t,32> entry,std::span<uint8_t,48> deferred,
+  std::span<const uint8_t,40> infoTail,std::span<uint8_t,48> scratch,std::span<uint8_t,40> removedTail,
+  const void* observerVtable,AudioSubscriptionPropertyRemovalEnv&);
 struct AudioPlayingObserverEnv : AudioRegistryLockEnv {
   //4e19060: the same initialized 48B empty descriptor is passed as native fourth AND fifth argument.
   virtual void RemoveSubscriptions(uint8_t* active,uint8_t* deferred,std::span<const uint8_t,48> info,
