@@ -18,6 +18,9 @@ __attribute__((ms_abi)) uint64_t nativeShow(uint64_t handle,uint64_t command) {
     showHandle=handle;showCommand=command;
     return tse::boot::host::hostShowWindow(handle,command);
 }
+__attribute__((ms_abi)) uint64_t nativeOnce(uint64_t once,uint64_t flags,uint64_t pending,uint64_t context) {
+    return tse::boot::host::hostInitOnceBeginInitialize(once,flags,pending,context);
+}
 int main(int argc,char** argv) {
     if(argc!=2)return 2;
     auto image=pe::map(argv[1]);
@@ -35,6 +38,8 @@ int main(int argc,char** argv) {
     const auto show=(Show)image.va(0x1c39a90);
     using Fullscreen=uint32_t(__attribute__((ms_abi)) *)(void*);
     const auto fullscreenQuery=(Fullscreen)image.va(0x1e97440);
+    using Rect=void(__attribute__((ms_abi)) *)(void*,const void*);
+    const auto rectangle=(Rect)image.va(0x1c39340);
     // Native caller guards require its own current TLS state. Both CPU paths
     // use the same measured invalid-HWND API boundary, preserving all object bytes.
     useTls((uint64_t)gTlsBlock);gTlsBlock[0x638]=1;gTlsBlock[0x590]=0;
@@ -44,6 +49,10 @@ int main(int argc,char** argv) {
     std::memcpy((void*)image.va(0x2e1db08),&invalidWindow,8);
     std::memcpy((void*)image.va(0x51219a4),&showImport,8);
     std::memcpy((void*)image.va(0x4e87ac0),&invalidWindow,8); // Native pre-swapchain fallback, not a hosted GPU answer.
+    const uint64_t completedOnce=2,onceImport=(uint64_t)&nativeOnce;
+    std::memcpy((void*)image.va(0x479fc48),&completedOnce,8);
+    std::memcpy((void*)image.va(0x5121564),&onceImport,8);
+    std::memcpy((void*)image.va(0x2e1db10),&invalidWindow,8); // Early monitor branch has no current HWND.
     alignas(16)std::array<uint8_t,4096> stack{};
     const auto rsp=(uint64_t)stack.data()+stack.size()-256+8;
     const auto storeWorker=image.va(0xf02a30),pointWorker=image.va(0x94ec30);
@@ -152,6 +161,21 @@ int main(int argc,char** argv) {
             ++checks;if(nativeFlags!=actualFlags||(!writes&&uint32_t(hostFlag)!=nativeFlag)||actual!=expected||stack!=flagStack)
                 return std::fprintf(stderr,"native window flag%llx case%u\n",(unsigned long long)target,i),1;
         }
+        // Actual WM_SIZE virtual, with overlapping RECT sources and both native
+        // flag branches. False reaches the real getter/monitor routine's NULL
+        // HWND edge; a live monitor lookup is a separate platform contract.
+        const auto table=image.va(0x2708e00);std::memcpy(nativeBytes,&table,8);
+        actual=expected;const auto rectOffset=std::array{0x10u,0x18u,0x20u,0x28u,0x80u}[i%5];
+        const uint8_t heldFlag=(i%17)?uint8_t(1+rng()%255):0;
+        std::memcpy((void*)image.va(0x481db0a),&heldFlag,1);
+        const auto rectangleStack=stack;
+        rectangle(expected.data(),nativeBytes+rectOffset);
+        tse::boot::runCallback(rsp,image.va(0x1c39340),(uint64_t)actual.data(),(uint64_t)actual.data()+rectOffset);
+        afterStack=stack;std::memcpy(afterStack.data()+frame-256,rectangleStack.data()+frame-256,256);
+        uint8_t afterFlag=0;uint64_t afterOnce=0;
+        std::memcpy(&afterFlag,(void*)image.va(0x481db0a),1);std::memcpy(&afterOnce,(void*)image.va(0x479fc48),8);
+        ++checks;if(actual!=expected||afterStack!=rectangleStack||afterFlag!=heldFlag||afterOnce!=completedOnce)
+            return std::fprintf(stderr,"native window rectangle case%u\n",i),1;
     }
     // A process binding is visible to a different host worker and supports nested
     // native dispatch. Its provider cannot disappear during an active invocation.
@@ -162,5 +186,5 @@ int main(int argc,char** argv) {
     if(workerState[18]!=0xdeadbeef||!activeRemovalRejected)return 1;
     tse::boot::setExternalCallback(storeWorker,{});tse::boot::setExternalCallback(pointWorker,{});
     if(syscall(SYS_arch_prctl,ARCH_SET_GS,oldGs))std::abort();
-    std::printf("boot_callback_test:1600000 native leaf calls/%u guarded output+return checks/0; external workers/lifetime/thread PASS\n",checks);
+    std::printf("boot_callback_test:1700000 native calls/%u guarded output+return checks/0; external workers/lifetime/thread PASS\n",checks);
 }
