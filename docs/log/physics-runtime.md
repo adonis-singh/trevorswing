@@ -1370,3 +1370,29 @@ is unpatched. Fixture references cover all four byte alignments and raw
 passes. No shared lifter/SIMD/body edit or copied implementation. Shared
 six-check caller proof follows publication; source registry and property
 services stay required. Evidence contact-motion-query/syntax-atomic-*.log.
+
+### 2026-10-04 07:27 — actual receiver-history tail within collision response
+
+The835-ins collision response now invokes its existing166-ins receiver
+history tail on both sides of the oracle. The original tail is restored
+before the parent test; the translated parent routes through runSlicePhysics
+with the same native entry stack and all registers. The actual global
+49aef30 history is included in save/restore and whole-state comparison.
+Its fixture retains native generation-table+instance indices, ten existing
+key/reference rows, raw timestamps and0/8/9/10/ffffffff count cases. Spatial
+lookup and reference service sites remain explicitly controlled; no body
+was duplicated or regenerated. Both syntax checks pass; shared proof pending.
+
+The dependency watchers originally fingerprinted allboot.inc, but ambient's
+new unrelated stream insertion entered the same merge batch. Before either
+numeric run, those waiting expectations were preserved as expected-whole-boot
+and scripts as*-whole-boot.py. The replacement checks pin the entire boot
+API/header files plus the exact canonicala9b510 body and dispatch case,
+with every previous physics/runtime/ambient/SIMD source unchanged. Query
+95b00726e and retain d451b1a03 pinned successfully; native oracles pass,
+portable checks running. No numerical job was stopped or failure omitted.
+
+Read-only init_5 audit used the existing recording.py reader: no10478d0,
+10478e3,10460e0,1c90d16 or156e00 hook/PRE exists. Its other31 paired init
+calls and page changes cannot prove the protected physics callback's path.
+Evidence initialization/init5-hook-audit.json. No runtime snapshot seed.
