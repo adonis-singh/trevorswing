@@ -2961,3 +2961,12 @@ actual Wine UCRT lowercase bytes/378931 caller profiles/13247 gated starts0.
 Whole profile table/caller array/flags/completion/order0;21.052M combined0/path.
 Native module/profile normalizers unchanged;actual platform/SystemInit/parser
 providers mandatory. settings-module-bootstrap;no Game Actor/Feel claim.
+
+2026-10-04 08:46 engine-ambient: mouse MSG Translate/Dispatch84f14e57b
+shared Linux/WindowsPASS,542imports/0 (15kind×6raw64-bit pairs),whole80B
+guard/CPU/XMM/stack/error/callbackorder/thread/stalewindow. Existing actual
+window/lifetime20creates/4635contracts0 incloldgeometry/DPI/monitor/default/
+character routes. Installeduser3290controlledpostedcases COMPLETE; GUIwrapper
+139 happenedaftercompletion andisretained. No physicalevent→MSG producer or
+bootreturn claim. Evidence boot/mouse-msg-shared.log; previousbackend12frame
+sheet viewed withallpaintframes:colours/whiteUI thenblack/solidbrushes,nocharacter.

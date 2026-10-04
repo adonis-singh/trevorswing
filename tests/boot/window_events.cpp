@@ -1,9 +1,8 @@
-// Independent XI2 observer of the real server events retained by the SDL queue bridge.
+// Independent RECORD observer of server inputs retained by the SDL queue bridge.
 #include "tse/platform_window.h"
 #include <SDL3/SDL.h>
 #include <X11/Xlib.h>
 #include <X11/Xproto.h>
-#include <X11/extensions/XInput2.h>
 #include <X11/extensions/XTest.h>
 #include <X11/extensions/record.h>
 #include <array>
@@ -22,24 +21,15 @@ void demand(bool condition,const char* message) {
 struct Source {
     int type;unsigned button;uint32_t time;
     double x,y,rootX,rootY;
-    bool recorded=false;
 };
 struct Observer {
     Display* display=XOpenDisplay(nullptr);
     Display* recording=nullptr;XRecordContext context=0;bool recordFailed=false;
-    ::Window window;int opcode=0;
+    ::Window window;
     std::array<int,2> origin{};
     std::vector<Source> sources;
     explicit Observer(::Window target):window(target) {
-        demand(display,"independent X11 connection");int eventBase,errorBase;
-        demand(XQueryExtension(display,"XInputExtension",&opcode,&eventBase,&errorBase),"XI2 extension");
-        int major=2,minor=2;demand(XIQueryVersion(display,&major,&minor)==Success,"XI2 version");
-        std::array<unsigned char,XIMaskLen(XI_LASTEVENT)> bits{};
-        XISetMask(bits.data(),XI_Motion);XISetMask(bits.data(),XI_ButtonPress);XISetMask(bits.data(),XI_ButtonRelease);
-        // SDL receives source-device button events while the master pointer is
-        // grabbed. Observe both device classes; master-only selection loses up.
-        XIEventMask mask{XIAllDevices,int(bits.size()),bits.data()};
-        demand(XISelectEvents(display,window,&mask,1)==Success,"independent XI2 selection");
+        demand(display,"independent X11 connection");
         XSetInputFocus(display,window,RevertToParent,CurrentTime);XSync(display,False);
         // Pointer grabs hide releases from a second event-selection client.
         // RECORD observes core device records before grab routing. Root point
@@ -66,25 +56,15 @@ struct Observer {
                 xEvent event;std::memcpy(&event,data->data+offset,sizeof event);const auto type=event.u.u.type&0x7f;
                 const auto& p=event.u.keyButtonPointer;
                 if(type==ButtonPress||type==ButtonRelease||type==MotionNotify)
-                    self.sources.push_back({type==MotionNotify?XI_Motion:type==ButtonPress?XI_ButtonPress:XI_ButtonRelease,
+                    self.sources.push_back({type,
                         type==MotionNotify?0u:unsigned(event.u.u.detail),p.time,double(p.rootX-self.origin[0]),double(p.rootY-self.origin[1]),
-                        double(p.rootX),double(p.rootY),true});
+                        double(p.rootX),double(p.rootY)});
             }
         }catch(...){self.recordFailed=true;}
         XRecordFreeData(data);
     }
     void drain() {
         XRecordProcessReplies(recording);demand(!recordFailed,"RECORD packet collection failed");
-        while(XPending(display)) {
-            XEvent event;XNextEvent(display,&event);
-            if(event.type!=GenericEvent||event.xcookie.extension!=opcode||!XGetEventData(display,&event.xcookie))continue;
-            if(event.xcookie.evtype==XI_Motion||event.xcookie.evtype==XI_ButtonPress||event.xcookie.evtype==XI_ButtonRelease) {
-                const auto& source=*static_cast<const XIDeviceEvent*>(event.xcookie.data);
-                if(source.event==window)sources.push_back({source.evtype,unsigned(source.detail),uint32_t(source.time),
-                    source.event_x,source.event_y,source.root_x,source.root_y});
-            }
-            XFreeEventData(display,&event.xcookie);
-        }
     }
     std::array<int,2> root(int x,int y) {
         int rx,ry;::Window child;
@@ -125,7 +105,7 @@ int main() try {
     demand(nativeWindow,"actual X11 window");Observer observer(nativeWindow);
     const auto drain=[&]{while(PlatformWindow::pollEvent()){};observer.drain();observer.sources.clear();};
     observer.motion(3,5);drain();
-    uint64_t retained=0,sourceChecks=0,recorded=0;uint32_t oldest=0;
+    uint64_t retained=0,sourceChecks=0;uint32_t oldest=0;
     // The action is observed before SDL receives it. A later server move occurs
     // before the UI pump, and a second move occurs before the retained queue is read.
     for(unsigned trial=0;trial<8;++trial)for(unsigned action=0;action<11;++action) {
@@ -136,8 +116,7 @@ int main() try {
         const bool down=action==1||action==3||(action>=5&&action<=8)||action==9;
         observer.motion(x,y);
         if(!isMotion){drain();observer.button(button,down);}
-        const auto original=observer.observe(isMotion?XI_Motion:down?XI_ButtonPress:XI_ButtonRelease,isMotion?0:button,x,y);
-        recorded+=original.recorded;
+        const auto original=observer.observe(isMotion?MotionNotify:down?ButtonPress:ButtonRelease,isMotion?0:button,x,y);
         demand(original.time!=0,"original timestamp unavailable");
         SDL_Delay(25);
         observer.motion(170+int(trial),130+int(action));
@@ -207,7 +186,7 @@ int main() try {
     }while(!relative&&SDL_GetTicks()<deadline);
     demand(relative!=0,"actual relative mouse movement missing");
     demand(SDL_SetWindowRelativeMouseMode(sdl,false),"release relative mode");
-    std::printf("boot_window_events_test: %llu actual motion/button/wheel events/%llu independent timestamp-root-clock checks/0; %llu RECORD packets through pointer grabs; %u UI-worker synthetic +%u relative events unavailable; queue age up to%u ms; original source survives two later pointer moves\n",
-        (unsigned long long)retained,(unsigned long long)sourceChecks,(unsigned long long)recorded,synthetic,relative,oldest);
+    std::printf("boot_window_events_test: %llu actual RECORD motion/button/wheel events/%llu independent timestamp-root-clock checks/0 through pointer grabs; %u UI-worker synthetic +%u relative events unavailable; queue age up to%u ms; original source survives two later pointer moves\n",
+        (unsigned long long)retained,(unsigned long long)sourceChecks,synthetic,relative,oldest);
     return 0;
 }catch(const std::exception& e){std::fprintf(stderr,"boot_window_events_test: %s\n",e.what());return 1;}

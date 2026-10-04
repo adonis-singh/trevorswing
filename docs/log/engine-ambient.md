@@ -1222,3 +1222,19 @@ lifetimes; whole80B guard,actualCallbackRegisters/XMM/stack/LastError +callback
 count/thread/deadwindow checks. Source syntaxPASS;2preexisting missing-field
 warnings unchanged. Numericalsharedproof pending. Full actual event→MSG
 producer/lifecycle/firstclockinit remainopen, bootNEVERreturned.
+
+2026-10-04 08:46: mouse MSG5af803b71 published84f14e57b Linux/Windows;
+sharedWindowCreate20actual windows/4635production contracts0 withallold112
+geometry/273DPI/48monitor/10default/10character routesretained. 542 newmouse
+imports(all15kind×6raw64bit pairs ×Translate/liveDispatch/threadDispatch +
+2deadwindow checks);whole80B guard/CPU/XMM/stack/LastError/callorder0. Original
+user32 controlledposts retained, actualprovider/callbackowner supplied bysame
+existingNativeWindow; no event→MSG source or keyboard/focus guess. Evidence
+boot/mouse-msg-shared.log +probe/window-mouse-messages.out. OriginalouterGUI139
+separateAFTERCOMPLETE. Expandedpreviousplatformsheet toall12presented+paint
+frames andviewed:colourfields+whiteUI,thenblack/solidbrushes,nocharacter.
+
+Cleanup: successful88/88 source records allcamefromRECORD, so removedunused
+XI2 observer anditsXi linkdependency in SAMEreplacementcommit. Runtimebackend
+stillhandlesactualXI2 cookies; testnowonepre-routingserver-record observer.
+Changedfixture syntax/sharedproof next;existingbackend/API proofs unchanged.
