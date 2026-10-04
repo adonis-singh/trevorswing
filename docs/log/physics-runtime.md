@@ -1531,3 +1531,22 @@ order. Native and portable syntax pass; published numerical check follows.
 Production slice/boot bodies, runtime services and all API ownership remain
 unchanged. Actual source/registry/event and boot-created persistent state
 remain required; no Game/Feel/player-ragdoll policy claim.
+
+
+### 2026-10-04 08:03 — actual deferred metadata caller proof
+
+Corrected publishedd893708a9fdc71a0def58275e236e4f2e06611a3 suite passes6/6
+in321.01s. Each native/portable build matches1.34M entries,19,400,619 service
+calls and36.72M wholeCPU-stack-state-order comparisons. The actual21→95
+lookup executes40,000 times:18,566 hits/21,434 missing, with original wrapper,
+chunk search and optional-lock no-op guards untouched. Actual embedded manager
+is3fa0400, as corrected above. Bucket spans/unsigned sort/reverse chunk priority/
+zero keys/packed offsets and full surrounding storage remain compared.
+Queue branch changes now give17,632 actual retains,18,044 advances+21,956
+unchanged and13,431 positive+26,569 rejected rawEAX results. Sourcecreation/
+property services stay controlled (54,856 calls each); initialized critical
+sections still require their actual host. Both failed4PASS/2SEGV suites and
+GDB traces are preserved under source-metadata-shared/-checked and source-
+metadata/fault*.log; only fixture staging/address changed. No runtime/Feel
+promotion, and43 slice APIs remain unchanged. Evidence source-metadata-address/
+physics.log,build.json,expected.json,boot-query.json,cmake-target.json.

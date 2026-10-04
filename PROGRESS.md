@@ -2622,6 +2622,13 @@ Evidence settings-expressions;no Feel claim.
   2FAIL stalecontrolled-counter gate retained; correctedactualcoverage+all
   numericalinputs unchanged.43checked slices;remaining835/source/backend
   services required. Deferred metadata21→95 shared proofpending,no live/Feel.
+- 2026-10-04 08:03 physics-runtime: actualdeferred21→95 metadata lookup shared
+  d893708a9 sixPASS321.01s,eachnativeportable1.34Mentries/36.72MwholeCPU-stack-
+  state-order0;40000lookups/18566hits/21434missing. Actualembedded3fa0400,
+  originaloptional-lock absentbranch only;source/property/initializedlocks
+  remainrequired. TwofixtureSEGV suites+GDB kept;staging/address corrected,
+  bodies/thresholds unchanged. source-metadata-address evidence;no live/Feel.
+
 - 2026-10-04 07:28 physics-runtime: canonical packed-key within182 shared
   95b00726e sixPASS321.63s and atomicretain within78/direct+18deferred shared
   d451b1a03 sixPASS299.31s. Each native+portable1.34Mentries/36.72M wholeCPU-
