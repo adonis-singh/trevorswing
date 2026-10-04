@@ -1809,3 +1809,9 @@ Artifacts: data/recordings/gta/phase1-charge-clock-1004/{scene.mp4,sheet.png,
 timing-audit.json,remux-audit.json,session.json}; reproducible capture/clock audit
 in data/scratch/msm2-harness/charge-timing and the existing capture runner.
 Host-integration's independent review is charge-timing/live-clock-audit.json.
+
+At09:55 the user reviewed the replacement scene.mp4 and said, verbatim,
+"yes that video looks good". This accepts the shown charge-jump pacing and closes
+the sped-up diagnostic complaint. It does not clear the camera/reference failures
+or promote Phase1/standalone/whole-row Feel acceptance. No further capture is
+needed to reconfirm this pacing. Original clock evidence/video are retained.

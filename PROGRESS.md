@@ -2130,7 +2130,8 @@ Both flights take3.70s wall time versus old1.85s, retaining50m height/native phy
 All840 controls/1511 clock rows match; both full2s upright landings pass.
 Replacement data/recordings/gta/phase1-charge-clock-1004/scene.mp4 preserves all1529 MKV
 relative packet timestamps exactly. Viewed9-sheet: Trevor launches/falls/lands/stands.
-Rawcamera6FAIL and missing MSM2 reference remain; diagnostic only, no READY/Feel.
+User09:55: "yes that video looks good" accepts replacement pacing; charge-speed complaint closed.
+Rawcamera6FAIL and missing MSM2 reference remain; diagnostic only, no whole-row READY/Feel.
 Evidence docs/log/msm2-harness.md and timing-audit.json/remux-audit.json beside the video.
 
 ## 2026-10-04 01:20 — Recording and validation timing fidelity (msm2-harness)
