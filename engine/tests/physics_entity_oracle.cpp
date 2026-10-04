@@ -2971,7 +2971,9 @@ int explosionWaveProducer() {
         patch(base+targets[index],reinterpret_cast<uint64_t>(&entityNativeCall));
     }
     alignas(16) std::array<uint8_t,0x2000> stack{};
-    rootRsp=ptr(stack)+stack.size()-0x108;services.explosionWave=true;
+    alignas(16) std::array<uint8_t,0x10000> hostStack{};
+    rootRsp=ptr(stack)+stack.size()-0x108;
+    entityServiceRsp=ptr(hostStack)+hostStack.size()-0x100;services.explosionWave=true;
     services.waveQueries=services.wavePredicates=0;
     tse::NativeTebScope thread(gd::g_teb);tse::traffic::TrafficServiceScope callbacks(services);
     std::mt19937_64 random(0x18276501827580ull);
