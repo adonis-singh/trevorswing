@@ -137,11 +137,12 @@ void cpuid(uint64_t* g) {
 }
 // rdtsc: GTA's protection times stretches of its own code with it. A 3 GHz count over the same uptime that also
 // advances kTscPerRead per read, as consecutive reads on one thread do
-constexpr uint64_t kTscHz = 3000000000, kTscPerRead = 100;
+// This protection-only timestamp model remains a separate required hardware boundary.
+constexpr uint64_t kTscOriginMs = 3600000, kTscHz = 3000000000, kTscPerRead = 100;
 uint64_t gTscReads = 0;
 uint64_t rdtsc() {
     const unsigned __int128 ticks = static_cast<unsigned __int128>(gTimer->counter()) * kTscHz / gFrequency;
-    return kUptimeMs * (kTscHz / 1000) + static_cast<uint64_t>(ticks) + kTscPerRead * ++gTscReads;
+    return kTscOriginMs * (kTscHz / 1000) + static_cast<uint64_t>(ticks) + kTscPerRead * ++gTscReads;
 }
 
 // 0x149060, whose first 28 bytes the dump lost to two jump stubs, rebuilt from its tail and from 0x155390: the
