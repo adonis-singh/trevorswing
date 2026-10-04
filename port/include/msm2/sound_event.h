@@ -31,6 +31,13 @@ static_assert(sizeof(EventPlayPolicy) == 24);
 bool ReadEventPlayPolicy(std::span<const EventPolicyRow>, const std::byte* resources,
                          uint32_t event, EventPlayPolicy& out);
 
+//Native FootstepEvent record; borrowed type chain+130, sender+2c and authored fields retain their storage.
+//The type id and local hero id are the actual runtime c13e3d8->u16 and99c92c0 values, not asset ids.
+using FootstepEventRecord = std::span<std::byte,0x1d8>;
+void InitializeFootstepAudioFields(FootstepEventRecord); //2f5f3d0; only Footstep's fields/dirty masks
+void PrepareFootstepAudioEvent(FootstepEventRecord,const uint16_t& footstepTypeId,
+                              const uint32_t& localHeroActor); //c40a20; before GroundEvent collision processing
+
 enum class SourceEventKind : uint8_t { Other, Sound, Dialog };
 struct SourceSoundEvent {
   SourceEventKind kind = SourceEventKind::Sound;

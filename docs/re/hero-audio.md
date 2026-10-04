@@ -295,3 +295,14 @@ frees/clears,49/61 preserve released pointer bytes. Native+portable100000 cases/
 227401 records/300000 whole bytes/refcount/callback-order checks0;11484 wraps/
 6962 history callbacks. Combined command3720002 checks0 per build. Actual
 quiescence/resources/callbacks required; normal4d82b80 execution still unported.
+
+Native Footstep preparationc40a20 searches the actual runtime type chain then
+sets left/right locator hashes6c8e2082/96811de1 for foot0/1. The actual local
+hero sender enables a0.2m collision query; other senders preserve authored
+collision settings. PrepareFootstepAudioEvent and subtype defaults2f5f3d0
+retain the native record/dirty masks. Original native+portable120000 records/
+320000 whole bytes/order checks0, existing policy800000 checks0 retained.
+GroundEvent collision3439cb0/34399f0 is located, not ported: real actor/joint,
+controller, ray/result and material-response services remain required. The
+post-material c21b288 callbackc40ab0 is Handplant audio only. No sound name or
+actor identity synthesized; authored Footstep view and graph delivery unchanged.

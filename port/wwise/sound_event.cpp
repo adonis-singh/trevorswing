@@ -2,8 +2,44 @@
 #include "msm2/assets.h"
 #include "event_search.h"
 #include <stdexcept>
+#include <cstring>
 
 namespace msm2::audio {
+namespace {
+template<class T> T EventValue(const void* p,size_t at) {
+  T value;std::memcpy(&value,static_cast<const std::byte*>(p)+at,sizeof value);return value;
+}
+template<class T> void EventValue(void* p,size_t at,T value) {
+  std::memcpy(static_cast<std::byte*>(p)+at,&value,sizeof value);
+}
+}
+void InitializeFootstepAudioFields(FootstepEventRecord event) {
+  auto* p=event.data();
+  EventValue<uint64_t>(p,0x1c8,1);
+  EventValue<uint64_t>(p,0x1c0,0);
+  EventValue<uint32_t>(p,0x1d0,UINT32_MAX);
+  EventValue<uint64_t>(p,8,EventValue<uint64_t>(p,8)&UINT64_C(0xffffffffff07ffff));
+  EventValue<uint64_t>(p,0x18,EventValue<uint64_t>(p,0x18)|UINT64_C(0xf80000));
+}
+void PrepareFootstepAudioEvent(FootstepEventRecord event,const uint16_t& footstepTypeId,
+                              const uint32_t& localHeroActor) {
+  auto* p=event.data();
+  const auto* type=EventValue<const std::byte*>(p,0x130);
+  if(!type)return;
+  const uint16_t id=footstepTypeId;
+  while(EventValue<uint16_t>(type,0)!=id) {
+    type=EventValue<const std::byte*>(type,0x18);
+    if(!type)return;
+  }
+  const uint32_t foot=EventValue<uint32_t>(p,0x1c0);
+  if(foot==0)EventValue<uint32_t>(p,0x144,0x6c8e2082);
+  else if(foot==1)EventValue<uint32_t>(p,0x144,0x96811de1);
+  if(EventValue<uint32_t>(p,0x2c)!=localHeroActor)return;
+  EventValue<uint8_t>(p,0x160,1);
+  EventValue<uint32_t>(p,0x148,0x3e4ccccd);
+  EventValue<uint64_t>(p,8,EventValue<uint64_t>(p,8)|UINT64_C(0x1400));
+  EventValue<uint64_t>(p,0x18,EventValue<uint64_t>(p,0x18)|UINT64_C(0x1400));
+}
 std::optional<SourceSoundEvent> BindAuthoredSoundEvent(const assets::AnimEvent& authored) {
   const auto fields=authored.Sound();
   if(!fields)return {};

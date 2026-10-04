@@ -1273,6 +1273,12 @@ command1/1PASS. Normal consumer/engine startup/registry/voice/Player and actual
 parent quiescence/services remain required; no audible/Feel claim.
 Evidence docs/log/character-audio.md and command-discard*.log.
 
+## 2026-10-04 03:06 (character-audio) Native Footstep preparation
+
+- Complete prequeuec40a20 and subtype defaults2f5f3d0 ported in existing sound event files. Actual type chain/sender/local hero values retained; foot0/1 selects native locator; local hero collision0.2m and dirty masks exact. Ground collision/material response only located; actor/event bus/audible Player still open.
+- Native+portable120000 records/320000 whole-record/type/actual shared-ID ordering checks0;66616 matching types,60035 no-write records. Same policy fixture keeps400000queries/800000checks0; combined1120000checks0 per build. Logs data/scratch/character-audio/footstep-prequeue{,-portable}.log.
+- Discard publishedc8948ef74; shared6aa5 command1/1PASS3720002checks0, shared-command-discard.log. No audible/Feel claim.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

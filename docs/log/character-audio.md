@@ -873,3 +873,41 @@ Linux/WindowsPASS and shared command1/1PASS (shared-command-release.log).
 Full engine startup/normal consumer/registry/voice/listener/PCM/HDR thread still
 required. Actual actor/resource identity remains lead-owned unavailable, event
 executor animator-owned; no sender/source/listener/probe fabricated and no Feel.
+
+## 2026-10-04 03:06 — Native footstep preparation
+
+Complete nativec40a20 prequeue hook and2f5f3d0 Footstep field defaults now
+port in existing sound_event.cpp/header. The hook searches the actual borrowed
++130 type chain against current c13e3d8->u16, preserves non-Footstep records,
+sets left/right locator hashes6c8e2082/96811de1 for foot0/1, leaves other
+authored locator values intact, then reads actual99c92c0 local hero ID. Only
+a matching sender enables DoCollision,CheckDistance0.2 and dirty masks1400.
+Defaults overwrite only native subtype fields and masks; all base-event fields,
+reserved words and pointers retained. IDs/record/type chain remain actual
+caller-owned state; no Actor/AssetID/source substitute or event bus instantiated.
+
+SAME existing sound_event_oracle fixture executes both original roots unchanged:
+native+portable100000 retained records,66616 matching type chains,13314left/
+13337right,60035 no-write cases,300000 full record/guards/type immutability
+checks0;20000 additional mapped-image records overlap actual hero global with
+written locator/collision/masks,20000 whole-record/order checks0. Native ID
+reading occurs after locator writes, confirmed by true shared-cell cases.
+Prior400000 policy queries/800000 checks0 retained, combined1120000checks0
+PER build. Logs footstep-prequeue{,-portable}.log. Existing packed player and
+common authored payload reader unchanged. Shared build check pending queue.
+
+Read-only collision trace:GroundEvent parent type7ec34fe2; EventBasebedf127a.
+Complete3439cb0 OnGroundEventQueue selects actual actor/controller/joint
+transform and ray; complete34399f0 consumes its collision result, records
+material198/asset1a0/found1b1, applies native GroundEventMaterialOverride or
+actual locator material, normalizes only material-1 to0 and invokes optional
+c21b288. These are located, NOTported as audio. c40c80 registers footstep
+c40a20 and handplant hooks; c21b288 targetc40ab0 sets hand_material only for
+actual hero HandplantEvent, not footstep sounds. Footstep audio material
+response still to trace; no inferred sound event name. Complete grounded
+loudness roots3c94d0/3c96d0/3c9a20 send authored reduction3af373a3 to existing
+SetParameter; material/source/resource resolution must stay real.
+
+Discard40bdcad09 publishedc8948ef7472ea187fda14b75e4cf01efb8f2b138; published
+6aa5dbc1573f6dc807c2d32c630bc35d15e96cd9 command1/1PASS. Actual
+shared-command-discard.log reports12.33s,3720002checks0. No audible/Feel claim.
