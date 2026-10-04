@@ -301,6 +301,14 @@ hook zip_aim 1148b20
   pre  flags  rcx+0x15020 0x24
   pre  hero   [[rcx+0x10]] 64
   post aim    @rdx 12
+# Native Zip helper 1393a70 calls 11618b0 -> tail-jump11618c0 at return1393eb8.
+hook zip_aim_upd 11618c0
+  callers 1393eb8-1393eb9
+  pre  regs
+  pre  target r8 12
+  pre  actorxf [[rcx+0x10]] 0x40
+  pre  aim rcx+0xd4 0x28
+  post aim @rcx+0xd4 0x28
 # HeroCameraManager vf16 (this, Mat4* out): the current camera matrix read by the aim.
 hook cam_matrix 1059030
   callers 1148b20-1149002 1396a30-13977e0

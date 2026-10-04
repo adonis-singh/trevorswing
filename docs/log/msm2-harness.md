@@ -1497,3 +1497,24 @@ unreadable children retain the recorder's absent-input behavior. Evidence:
 scratch/msm2-harness/ad-pre-child-spec-check.json. Completed vehicle/nightly
 captures remain frozen. These inputs are next-natural only; no retake or runtime
 implementation change, and the ongoing Run14 pin is untouched.
+
+## 2026-10-04 03:28 — Native Zip aim boundary and render-view provenance
+
+The host owner requested the actual per-frame1393a70 aim inputs. Original CALL
+1393eb3 returns1393eb8 into11618b0, which tail-jumps11618c0. Added only that
+caller range to zip_aim_upd: PRE regs (including dt/chest arguments), target12B,
+actor matrix64B and aim40B; POST aim40B. Native actor access+10 and378800's
+matrix+30 position return independently confirm the matrix expression. Complete
+MSM2 union57/2773 passes with no conflicts. Evidence: zip-aim-spec-check.json and
+zip-aim-source.asm. Next-natural only; frozen Run14/vehicle/Swing inputs unchanged.
+
+Read-only Petercrawl4010..4073 census preserves1126 existing render_world calls,
+64 Follow posts and71 readable view owners with all sequence/thread/QPC/matrix
+provenance. Repeated calls to one view keep exact matrix bits; probe views also
+appear. Render calls precede same-label Follow on a different thread. Native
+WorldCB consumes view+30 eye, but this proves neither the main-view role nor final
+post-effects basis. No nearest-eye selection or camera-reference substitution.
+The originally proposed2c629b0 is an interior byte; chained native unwind instead
+locates2c61a80, called by2c66037/2c660f7 and2c4ce36 for260B view uniforms. Their
+separate R8/R9 sources still need role proof. Data: daily-final-view-census.json
+and native-viewport-source.asm. No render/runtime/gate changes or new game take.
