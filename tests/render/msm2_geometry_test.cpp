@@ -214,21 +214,24 @@ void checkConservative(Context& context,Programs& gpu,const tse::Msm2FixedStates
     if(guards!=3||gpu.stats().pipelineBuilds!=beforeGuards.pipelineBuilds||gpu.stats().submissions!=beforeGuards.submissions)
         throw std::runtime_error("native voxel state guards did not reject before GPU work");
     uint64_t checks=0;
-    for(uint32_t pass=0;pass<4;++pass) {
-        draw.conservativeRaster=pass%2;
-        const auto before=gpu.stats();const auto cb=context.begin();gpu.beginBatch(cb);gpu.clearTargets(*target);
+    constexpr bool conservative[]{false,true,true,false,true,true};
+    constexpr VkCompareOp comparison[]{VK_COMPARE_OP_ALWAYS,VK_COMPARE_OP_ALWAYS,VK_COMPARE_OP_LESS,
+        VK_COMPARE_OP_LESS,VK_COMPARE_OP_LESS,VK_COMPARE_OP_ALWAYS};
+    for(uint32_t pass=0;pass<6;++pass) {
+        draw.conservativeRaster=conservative[pass];draw.depthCompare=comparison[pass];
+        const auto before=gpu.stats();const auto cb=context.begin();gpu.beginBatch(cb);gpu.clearTargets(*target,true,.25f);
         gpu.draw(draw,resources);auto retained=gpu.endBatch();const auto after=gpu.stats();
-        if((pass>=2&&after.pipelineBuilds!=before.pipelineBuilds)||after.imageUploads!=before.imageUploads||
+        if((pass>=4&&after.pipelineBuilds!=before.pipelineBuilds)||after.imageUploads!=before.imageUploads||
            after.imageReadbacks!=before.imageReadbacks||after.submissions!=before.submissions)
             throw std::runtime_error("conservative pipeline restore rebuilt or left the GPU");
         context.submitWait(cb);retained.reset();
         std::vector<uint32_t> depth;gpu.readTargets(*target,{},depth);
         for(size_t p=0;p<depth.size();++p) {
-            const uint32_t expected=bits(draw.conservativeRaster&&p==size+1?.5f:1.f);++checks;
+            const uint32_t expected=bits(draw.conservativeRaster&&comparison[pass]==VK_COMPARE_OP_ALWAYS&&p==size+1?.5f:.25f);++checks;
             if(depth[p]!=expected)throw std::runtime_error("conservative subpixel-triangle coverage differs");
         }
     }
-    std::printf("native conservative coverage:4 ordinary/overestimate/restore frames/%llu exact depth words/0;"
+    std::printf("native conservative coverage:6 ordinary/overestimate/depth-LESS/depth-ALWAYS/restore frames/%llu exact depth words/0;"
                 "subpixel triangle ordinary0/conservative1pixel;guards%u/3,warm pipelines0\n",(unsigned long long)checks,guards);
 }
 }
