@@ -21,4 +21,10 @@ void Destroy(void* list, Services&);  // 0x29bf510, held signed count, live allo
 // 3093b20 map search. Reader/Errors supply its existing division-fault policy.
 void* LookupType(const settings::HashMap&, void* const* const& table, uint32_t hash,
                  settings::Reader&, settings::Errors&);
+struct ReferenceServices {
+  virtual ~ReferenceServices() = default;
+  virtual void DeleteObject(void* type, void* object) = 0;  // actual type vf10, +0x50.
+  virtual void FreeReference(void* reference) = 0;  // 0x2af3ee0.
+};
+void ReleaseReference(void* reference, ReferenceServices&);  // 0x29ba8f0, plain u32 decrement.
 }  // namespace msm2::components

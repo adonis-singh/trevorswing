@@ -78,4 +78,13 @@ void* LookupType(const settings::HashMap& map,void* const* const& table,uint32_t
   const void* slot=settings::FindMap(map,hash,reader,errors);
   return slot?table[Read<uint32_t>(slot)]:nullptr;
 }
+void ReleaseReference(void* reference,ReferenceServices& services) {
+  auto* record=static_cast<uint8_t*>(reference);
+  const uint32_t count=Read<uint32_t>(record+8)-1;
+  Write(record+8,count);
+  if(count)return;
+  services.DeleteObject(Read<void*>(record),Read<void*>(record+0x10));
+  Write<uint64_t>(record,0);Write<uint64_t>(record+0x10,0);
+  services.FreeReference(reference);
+}
 }  // namespace msm2::components

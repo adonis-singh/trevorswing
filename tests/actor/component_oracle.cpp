@@ -34,6 +34,9 @@ void* registry;
 uint32_t mutation,lookupIndex,releaseIndex;
 bool failed,missingAll;
 bool actualRegistry=false;
+bool actualReferences=false;
+void* referenceType;
+uint8_t* currentReference;
 msm2::settings::HashMap* typeMap;
 void* const* const* typeTable;
 msm2::settings::Reader mapReader;
@@ -51,7 +54,7 @@ struct Event {
   bool operator==(const Event&) const=default;
 };
 std::vector<Event> events;
-struct Services final : msm2::components::Services {
+struct Services final : msm2::components::Services,msm2::components::ReferenceServices {
   void Log(uint32_t kind,uint64_t value,const char* label="",uint32_t alignment=0) {
     Event e{kind,value,alignment,label,list,{}};
     if(activeEntry)std::copy_n(activeEntry,32,e.entry.begin());
@@ -79,6 +82,7 @@ struct Services final : msm2::components::Services {
     return failed?nullptr:allocation;
   }
   void ReleaseReference(void* object) override {
+    if(actualReferences) {msm2::components::ReleaseReference(object,*this);return;}
     activeEntry=nullptr;Log(2,uintptr_t(object));++releaseIndex;
     if(mutation&1)Write(list.data()+8,memory.data()+196608);
     if(mutation&2)Write<uint16_t>(list.data()+0x10,0);
@@ -90,11 +94,26 @@ struct Services final : msm2::components::Services {
     activeEntry=nullptr;Log(3,uintptr_t(p));
     if(mutation&32)Write<uint64_t>(list.data()+0x20,0x9988776655443322);
   }
+  void DeleteObject(void* type,void* object) override {
+    if(type!=referenceType)std::abort();
+    const uintptr_t offset=uintptr_t(object)-uintptr_t(memory.data()+48000);
+    if(offset>256 || offset%16)std::abort();
+    currentReference=memory.data()+32768+offset*2;
+    activeEntry=nullptr;Log(4,uintptr_t(object));
+    if(mutation&1)Write(list.data()+8,memory.data()+196608);
+    if(mutation&2)Write<uint16_t>(list.data()+0x10,0);
+    if(mutation&4)Write<uint16_t>(list.data()+0x12,0);
+    if(mutation&8)Write<uint16_t>(list.data()+0x12,73);
+    if(mutation&16)Write<uint64_t>(currentReference+0x10,0x12345678);
+    if(mutation&32)Write<uint32_t>(currentReference+8,17);
+  }
+  void FreeReference(void* reference) override {Free(reference);}
 } services;
 void* MSABI Lookup(void* owner,uint32_t hash) {if(owner!=registry)std::abort();return services.LookupType(hash);}
 void* MSABI Allocate(uint64_t bytes,const char* label,uint32_t alignment) {return services.Allocate(bytes,label,alignment);}
 void MSABI Release(void* object) {services.ReleaseReference(object);}
 void MSABI Free(void* p) {services.Free(p);}
+void MSABI DeleteObject(void* object) {services.DeleteObject(referenceType,object);}
 uint64_t checks=0,roots=0,lookups=0,allocations=0,failures=0,empty=0,releases=0,frees=0,
          liveRereads=0,extentWraps=0,aliasCases=0;
 template<class Native,class Port> bool Compare(Native native,Port port,const char* label,unsigned trial) {
@@ -149,6 +168,8 @@ int main() {
   typeTable=reinterpret_cast<void* const* const*>(exe.at(0xbae4930));
   std::array<uint8_t,12> originalLookup;
   std::copy_n(exe.at(0x29bfbe0),originalLookup.size(),originalLookup.begin());
+  std::array<uint8_t,12> originalRelease;
+  std::copy_n(exe.at(0x29ba8f0),originalRelease.size(),originalRelease.begin());
   exe.patch_jump(0x29bfbe0,reinterpret_cast<void*>(&Lookup));
   exe.patch_jump(0x2af3e10,reinterpret_cast<void*>(&Allocate));
   exe.patch_jump(0x29ba8f0,reinterpret_cast<void*>(&Release));
@@ -284,4 +305,48 @@ int main() {
       (unsigned long long)divisionFaults,(unsigned long long)composedRoots);
   std::printf("component combined:%llu retained roots/%llu state-order plus%llu direct lookup checks0\n",
       (unsigned long long)roots,(unsigned long long)checks,(unsigned long long)directChecks);
+  // Retain all prior lists/lookups. Original reference teardown is now inside
+  // original list destruction; only the actual class vf10 and heap stay services.
+  std::copy(originalRelease.begin(),originalRelease.end(),exe.at(0x29ba8f0));
+  const auto nativeReference=reinterpret_cast<void(MSABI*)(void*)>(exe.at(0x29ba8f0));
+  std::array<void*,11> type{};type[10]=reinterpret_cast<void*>(&DeleteObject);referenceType=type.data();
+  actualReferences=true;const uint64_t priorChecks=checks,priorRoots=roots;
+  uint64_t lastOwners=0,retainedReferences=0,composedReleases=0;
+  constexpr uint32_t counts[]{0,1,2,7,0x80000000,0xffffffff};
+  for(unsigned trial=0;trial<100000;++trial) {
+    Dirty(list.data(),list.size());Dirty(entries.data(),entries.size());Dirty(memory.data(),memory.size());
+    mutation=trial%64;currentReference=memory.data()+32768;
+    const uint32_t count=counts[trial%std::size(counts)];
+    Write(currentReference,referenceType);Write(currentReference+8,count);
+    Write(currentReference+0x10,memory.data()+48000);
+    Compare([&] {nativeReference(currentReference);return true;},
+      [&] {msm2::components::ReleaseReference(currentReference,services);return true;},"reference",trial);
+    lastOwners+=count==1;retainedReferences+=count!=1;
+  }
+  for(unsigned trial=0;trial<10000;++trial) {
+    Dirty(list.data(),list.size());Dirty(entries.data(),entries.size());Dirty(memory.data(),memory.size());
+    mutation=trial%64;const uint16_t count=trial%17;
+    Write(list.data()+8,memory.data()+65536);Write<uint16_t>(list.data()+0x10,count);
+    Write<uint16_t>(list.data()+0x12,trial%7==0?0:count*32);
+    // Each pair of row arrays refers to the same live wrappers. Release callback
+    // can swap the allocation, alter count/free flag and mutate its own wrapper.
+    for(uint32_t i=0;i<count;++i) {
+      auto* reference=memory.data()+32768+i*32;
+      Write(reference,referenceType);Write<uint32_t>(reference+8,1+i%3);
+      Write(reference+0x10,memory.data()+48000+i*16);
+      Write(memory.data()+65536+i*32+0x18,i%4==0?nullptr:reference);
+      Write(memory.data()+196608+i*32+0x18,i%4==0?nullptr:reference);
+    }
+    // Mutation writes use the deleting wrapper, recovered from this fixture's
+    // owned object argument by the same required native/ported type callback.
+    currentReference=nullptr;
+    Compare([&] {nativeDestroy(list.data());return true;},
+      [&] {msm2::components::Destroy(list.data(),services);return true;},"actual references",trial);
+    composedReleases+=count;
+  }
+  if(!lastOwners || !retainedReferences || !composedReleases)std::abort();
+  std::printf("component reference:%llu roots/%llu new state-heap-order checks0;last-owner%llu retained%llu composed-row-visits%llu;combined%llu +lookup%llu checks0\n",
+      (unsigned long long)(roots-priorRoots),(unsigned long long)(checks-priorChecks),
+      (unsigned long long)lastOwners,(unsigned long long)retainedReferences,(unsigned long long)composedReleases,
+      (unsigned long long)checks,(unsigned long long)directChecks);
 }
