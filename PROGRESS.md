@@ -2395,6 +2395,16 @@ Harness owns matching Zip/Sling SBS prerequisite audit; no images/Feel/READY.
 Evidence docs/log/host-integration.md05:30 and scratch/host-integration/zip/
 aim-shared-verdict.json, aim-shared-*.log, aim-captured-inputs.json.
 
+- 2026-10-04 06:17 vehicle-runtime: repaired driving branches sourcea17f55826,
+  shared77b8ad31 exact7 fingerprints,5CTestsPASS. Four takes134 scheduled routes
+  finish;130 positive routes261636 port-native checks0. Four older AA routes
+  originalNULL fault at162d445/zero checks;oldplayer ExitDecision TLS missing
+  excluded. Original-record211544/4158FAIL retained. Newcontact36routes25306
+  calls95684port-native0,79702/122recordFAIL;actual803ADchild PRE+753exitTLS,
+  exit exact,initialvehiclePRE/AA MoVE gaps remain. Viewed9sheet:Trevor enters
+  Sultan,driveswall,exitsupright,re-enters. contact-1004/shared/aggregate.json;
+  no whole-set verification,liveGame,IK or Feel claim.
+
 - 2026-10-04 05:37 physics-runtime: shared2b3d39be9 complete contact-manager
   maintenance native+portable and4 retained checks6/6PASS233.82s. Each1.04M
   entries/19,921,357 service calls/29.52M wholeCPU-stack-state checks0;20k
@@ -2454,3 +2464,4 @@ Linux/Windows+nativeportable2/2PASS29.70s;each100k calls/77477 fatal edges,
 combined12.689M0. Required array/context/DDL/string services explicit. Native
 profile/assignment/heap/resource/component/Game Actor startup remains open.
 Evidence settings-named-index;no Feel claim.
+

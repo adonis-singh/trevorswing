@@ -818,3 +818,50 @@ counted overlapped AD calls as unique; actual logs and correction are preserved.
 Shared whole-set replay follows normal publication.
 Evidence driving/contact-1004/{pre-input-audit.json,first-vehicle-provenance.json,
 source.sha256,snapshot.log,verdict.json,body-audit.json,trace,dev,portable}.
+
+## 2026-10-04 06:17 — repaired task branches, complete available shared regression
+
+Source80f842e09 merged a17f55826; shared77b8ad31aca9 matches all seven owned
+source fingerprints before and after. Five vehicle CTests pass. All134 scheduled
+routes finish across vehicle-contact-inputs-1004, vehicle-player-inputs-1004,
+exit-device-history-1003 and exit-history-1003. Of these130 have positive port-
+native comparisons:261,636 checks0,69,444 calls on those routes. The remaining
+four older device-history AA vf118/vfa8 routes fault in the original at162d445
+on NULL in all181/180 calls; their zero checks are coverage failures, not passes.
+Old player ExitDecision has no outer PRE TLS and remains explicitly excluded.
+Original-record comparisons retain211,544 checks/4,158 differences. No whole-
+recorded-set verification or Feel claim. Frozen source/SHA checks remain exact.
+
+The new contact take alone runs36 direct/actualboot routes/25,306 calls/95,684
+port-native checks0;79,702 original-record checks/122 differences remain.
+Actual ADchild PRE inputs cover803 calls and outer exit TLS753 full0x640-byte
+blocks. ExitDecision is recorded-exact; initial AD vehicle PRE and AA MoVE-state
+inputs remain gaps. Previously viewed nine-frame sheet shows Trevor entering
+Sultan, driving into the plaza wall, exiting upright and re-entering.
+Evidence driving/contact-1004/shared/{verdict.json,aggregate.json,ctest.log,
+source-check-final.log,capture-source-check.log,vehicle-contact-inputs-1004}.
+
+## 2026-10-04 06:17 — existing seated helper16d5b00 development extension
+
+After world-population's ownership transfer, complete only existing canonical
+16d5b00 in dd2140.inc. All1,287 functions remain; body hashes show only this
+helper changed. Nine unseen stops become actual native control flow; its two
+new cd4070 calls require existing fullCPU TrafficServices. The existing168cca0
+query and generic cd4070 bodies retain their separate, incomplete coverage.
+No extra body/root, query answer, allocator or task-base implementation is added.
+
+Existing --state oracle now includes the1,818 previously excluded state2/stage1
+cases. Actual ped query-false flag input is explicit; native168cca0 executes.
+Height cases include signed zero, finite/subnormal values, infinities and NaNs;
+packed flags and pointer aliases exercise both helper states. Native+portable
+each100,000 calls/600,000 direct+actualboot return/whole-state/call-order checks0,
+27,154 controlled external calls,1,818 AA-create callers; helper state0 reaches
+667 calls and state6 reaches919. The17 callee services are controlled equally
+in both runs; real scheduler/base-task, allocation-null INT3 and query-true
+expansion are not claimed. Existing lifecycle mode retains100k/4.8M checks0
+in each build. Development links only two owned objects against shared77b8ad31.
+The first scratch validator named nonexistent include paths and failed before
+compile; corrected to enumerate actual includes, all unchanged-unit hashes exact.
+Shared state+five-CTest+45-held traffic regression follows normal publication.
+Evidence driving/construction/helper/{body-audit.json,dev-build*.log,
+native-state.log,portable-state.log,native-existing.log,portable-existing.log}.

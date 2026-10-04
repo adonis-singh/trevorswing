@@ -104,11 +104,12 @@ asm(".text\n.global factoryNativeLeaf\nfactoryNativeLeaf:\n"
 
 int factoryChecks(pe::Image& image, uint64_t cases) {
     // Only the previously unexecuted external CALL boundaries are controlled identically in both runs.
-    constexpr std::array<std::pair<uint32_t, uint32_t>, 15> calls{{
+    constexpr std::array<std::pair<uint32_t, uint32_t>, 17> calls{{
         {0x16d57df,0x33e90},{0x16d582d,0xe8de40},{0x16d5886,0x1392b0},{0x16d58a5,0x16d6950},
         {0x16d58dc,0xe0b060},{0x16d590b,0x1392b0},{0x16d5931,0x16d6ba0},{0x16d5959,0x1392b0},
         {0x16d5978,0x1934e10},{0x16d5983,0xcd45e0},{0x16d59dd,0xcd4070},{0x16d59f6,0xcd4070},
-        {0x16d5a62,0xcd4070},{0x16d5ab9,0xe0b060},{0x16d5adc,0xcd4070}}};
+        {0x16d5a62,0xcd4070},{0x16d5ab9,0xe0b060},{0x16d5adc,0xcd4070},
+        {0x16d5b7c,0xcd4070},{0x16d5b8f,0xcd4070}}};
     auto* thunks = static_cast<uint8_t*>(mmap(reinterpret_cast<void*>(image.base + image.size + 0x100000),
         4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0));
     if (thunks == MAP_FAILED) return 2;
@@ -132,11 +133,14 @@ int factoryChecks(pe::Image& image, uint64_t cases) {
     alignas(16) std::array<uint8_t, 0x10000> stack{};
     const uint64_t rsp = reinterpret_cast<uint64_t>(stack.data() + stack.size() - 0x100 + 8);
     std::mt19937_64 random(0x16d5790);
-    uint64_t checks = 0, nativeCalls = 0, externalCalls = 0, carCreates = 0, existingHelperSkipped = 0;
+    uint64_t checks = 0, nativeCalls = 0, externalCalls = 0, carCreates = 0, helperCases = 0;
+    uint64_t helperState0 = 0, helperState6 = 0;
+    constexpr std::array<uint32_t,12> helperHeights{
+        0,0x80000000,0x3f800000,0xbf800000,1,0x80000001,
+        0x7f800000,0xff800000,0x7fc00001,0xffc00001,0x7f800001,0xff800001};
+    constexpr std::array<uint32_t,5> helperPacked{0,0x7ff,0x800,0x1000,0x2000};
     for (uint64_t i = 0; i < cases; ++i) {
         const int32_t state = int32_t(i % 11) - 2, stage = int32_t((i / 11) % 5) - 1;
-        // Existing16d5b00's captured route stays covered by the full traffic corpus; its unseen branches still stop.
-        if (state == 2 && stage == 1) { ++existingHelperSkipped; continue; }
         fixture.state = {};
         for (auto& byte : fixture.state.task) byte = uint8_t(random());
         for (auto& byte : fixture.state.ped) byte = uint8_t(random());
@@ -148,6 +152,17 @@ int factoryChecks(pe::Image& image, uint64_t cases) {
         put(fixture.state.vehicle.data() + 0x960, reinterpret_cast<uint64_t>(fixture.state.model.data()));
         put(fixture.state.query.data() + 0x38, uint32_t(random() % 6));
         fixture.state.queryPresent = i % 3;
+        if (state == 2 && stage == 1) {
+            ++helperCases;
+            // Actual query-false input gate168ccab; no query return or recorded answer is patched.
+            fixture.state.ped[0x144b] &= ~uint8_t(0x40);
+            fixture.state.ped[0x1465] = uint8_t((helperCases % 4) ? 2 : 0);
+            put(fixture.state.ped.data()+0x1098, helperPacked[helperCases % helperPacked.size()]);
+            put(fixture.state.ped.data()+0x280, helperHeights[helperCases % helperHeights.size()]);
+            const auto vehicle = reinterpret_cast<uint64_t>(fixture.state.vehicle.data());
+            put(fixture.state.ped.data()+0x30, helperCases % 3 ? vehicle : 0);
+            put(fixture.state.ped.data()+0x1430, helperCases % 2 ? vehicle : 0);
+        }
         const auto before = fixture.state;
         fixture.events.clear();
         const auto result = original(reinterpret_cast<void*>(task), state, stage);
@@ -156,6 +171,10 @@ int factoryChecks(pe::Image& image, uint64_t cases) {
         ++nativeCalls;
         externalCalls += events.size();
         carCreates += state == 2 && stage == 0;
+        for (const auto& event : events) {
+            helperState0 += event.returnSlot == G(0x16d5b81);
+            helperState6 += event.returnSlot == G(0x16d5b94);
+        }
         for (bool boot : {false, true}) {
             fixture.state = before;
             fixture.events.clear();
@@ -188,10 +207,11 @@ int factoryChecks(pe::Image& image, uint64_t cases) {
         }
     }
     std::printf("vehicle task state: %llu native calls/%llu direct+boot return+whole-state+call-order checks/0; "
-                "%llu controlled external calls/%llu AA-create callers; %llu existing-helper cases excluded\n",
+                "%llu controlled external calls/%llu AA-create callers; %llu helper callers/state0 %llu/state6 %llu\n",
                 (unsigned long long)nativeCalls,(unsigned long long)checks,(unsigned long long)externalCalls,
-                (unsigned long long)carCreates,(unsigned long long)existingHelperSkipped);
-    return carCreates && externalCalls ? 0 : 1;
+                (unsigned long long)carCreates,(unsigned long long)helperCases,
+                (unsigned long long)helperState0,(unsigned long long)helperState6);
+    return carCreates && externalCalls && helperState0 && helperState6 ? 0 : 1;
 }
 
 int main(int argc, char** argv) {
