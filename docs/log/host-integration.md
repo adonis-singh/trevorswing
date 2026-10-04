@@ -988,3 +988,53 @@ tail. Old split131 remains recorded geometry provenance; it is not blindly
 retimed onto a new reference. Source ownership/producer mapping must pass
 before native final-view limits and hosted post-blend/rendered cameras are
 compared. Old failures are retained; no READY or pacing reconfirmation.
+
+## 2026-10-04 20:38 — full landing diagnostic and native presentation identity
+
+The changed host run completed on published125d7ead5/core95babe84:
+data/gta/sessions/phase1-fall-landing-20261004-202248. Sole harness used872
+actual fresh-reference PAD/dt rows,14.573745 native seconds. GTA handback is555;
+the two-second window ends675, and316 later rows cover5.267s without a fall or
+ragdoll and remain on foot. Playing427/437, root maximum18.6deg, voice/facing0.
+Viewed delivery-sheet.jpg: Trevor jumps from the roof, swings, releases,
+crouch-lands and stands upright. Original raw Feel retains two entry camera
+failures; a separate read-only actual next-rendered camera diagnostic passes
+all unchanged limits. This removes the old short landing-window gap. It does
+not establish final native-camera limits, native image identity or SBS acceptance.
+
+The new camera_written/host_cam telemetry matches the next rendered pose through
+hosting. The final command at555 is0.235m from shown556 because exit retains the
+previous rendered view; the displayed handback stays continuous. No observed
+camera cut justifies a native camera/physics/tuning change. Independent saved
+written PAD versus actual plugin CSV checks872 rows/seven controls with zero
+differences at declared column precision; camera/fall-landing-controls.json
+retains source hashes. The harness owns its audit and comparison reader.
+
+Fresh reference c9342d has complete assigned-camera clock coverage without a
+cap-only retake:7517 actual Primary2c65d60 PREs join the same captured world
+pointer and exact0x530 source bytes; POST context+40 basis is exact. No unmatched
+parents,1653 native clock ticks, one pose per tick,769/769 script ticks covered.
+Artifacts camera/view-clock/parent-clock-{join,packets}.json. The147 missing B5
+leaves remain separately labeled as cap coverage. Producer1064/1064 exact
+encoded-packet joins do not prove native image tick;17 mapping holes remain.
+
+Read-only original source now identifies the retained presentation counter:
+2c72010 snapshotsC10E708 to batch+58;2c729f0 passes it inR9D to2c8c860, which
+writesC0B4C08. DXGISwapChainDX12vf8=2cbbf40 calls getter2c8c680 and stores
+this+70. Queued2cbb770 copies it into firstDWORD of0x58packet. NxAppImplvf15
+317cf60 retains the packet atApp+9c0; synchronized command3 via317ebd0 and
+renderthread317b110 reachesNxSwapChainImplvf12=3207200, thenNxDXGIImplvf10
+31a8550 with the unchanged packet inRDX. ActualIDXGISwapChainPresent is31a8d5f,
+its HRESULT is available at31a8d62; TEST31a86be is a distinct path. Native Reflex
+markers4/5 receive the same packet counter immediately before/after Present.
+camera/native-present-clock.json contains18 exact instruction sites and10
+original-function hashes. This is static lineage, not dynamic image identity.
+
+Handed the sole harness this exact metadata boundary. It must measure retained
+packet counter versus Primary context+790 phase and bridge actual successful
+Present to compositor commit, producer sequence and encoded image. Reading the
+live counter at Present or filling holes by timing proximity would not prove it.
+The next offline numerical comparison also awaits harness's narrow saved-session
+config reader; fresh geometry divergence needs its own evidence, not oldsplit131.
+No new capture, hook, recording mutation, runtime behavior change or READY claim
+from this audit. The standalone Actor dependency remains independent.
