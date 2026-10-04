@@ -68,8 +68,8 @@ void WorldEntityHelper(LiftCpu& cpu,uint64_t target);
 // Existing traced791610 selector; actual encoded model/entity pools are caller-owned.
 void EntityRegionIndex(LiftCpu& cpu);
 
-// Native9412e0 world-list object construction and940940 retained-node replacement. Actual manager,
-// lock/pool/allocation/destruction services and caller-owned object/list storage are required.
+// Native9412e0 world-list object construction,940940 retained-node replacement and1597e0 manager
+// reset. Actual pool/allocation/reference-construction/list services and live storage are required.
 void WorldList(LiftCpu& cpu,uint64_t target);
 
 // fed690/fed6e0: update registered entities whose flags match mask. The callback table and registry are live

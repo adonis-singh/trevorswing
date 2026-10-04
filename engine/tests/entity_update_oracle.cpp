@@ -991,6 +991,92 @@ int worldListOracle() {
         (unsigned long long)invalid,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
 }
 
+// Native1597e0 resets retained manager slots/blocks; allocator/free/list-tail services stay controlled.
+int worldManagerOracle() {
+    std::array<uint8_t,153> original{};std::memcpy(original.data(),(void*)G(0x1597e0),original.size());
+    struct alignas(16) Heap {
+        std::array<uint8_t,0x60> manager{};
+        std::array<uint64_t,18> oldSlots{},newSlots{};
+        std::array<std::array<uint64_t,2>,16> nodes{};std::array<uint8_t,16> effect{};
+    } heap;
+    alignas(16) std::array<uint8_t,4096> stack{};
+    const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x108);
+    entityLeafTagAddress=G(0x3200ff0);entityLeafZeroTag=0xffffffff;
+    for(const auto tag:{0x18b0u,0x18d0u,0xccca30u}) {
+        const auto at=G(tag);
+        wr<uint16_t>(at,0x05c7);wr<int32_t>(at+2,int32_t(entityLeafTagAddress-(at+10)));
+        wr<uint32_t>(at+6,tag);wr<uint16_t>(at+10,0x25ff);wr<uint32_t>(at+12,0);
+        wr<uint64_t>(at+16,reinterpret_cast<uint64_t>(&entityNativeLeaf));
+    }
+    entityLeafReturn=reinterpret_cast<uint64_t>(heap.newSlots.data());
+    entityLeafTouch=reinterpret_cast<uint64_t>(heap.effect.data());
+    struct Service final:tse::traffic::TrafficServices {
+        std::vector<EntityLeafEvent> events;
+        void call(LiftCpu& cpu,uint64_t target,bool import) final {
+            const auto rva=liftCode(target);
+            if(import||(rva!=0x18b0&&rva!=0x18d0&&rva!=0xccca30))std::abort();
+            events.push_back({cpu,rva});wr<uint8_t>(entityLeafTouch,0x3e);
+            cpu.g[0]=entityLeafReturn;std::memcpy(&cpu.x[0],entityLeafVector.data(),16);
+        }
+    } service;
+    struct Clock final:tse::timer::TimerHost {uint64_t counter() final {std::abort();}} clock;
+    tse::traffic::BootWorldFrame frame(clock,reinterpret_cast<uint64_t>(gTeb));
+    tse::traffic::TrafficServiceScope services(service);
+    std::mt19937_64 random(0x1597e09412e0ull);
+    uint64_t checks=0,bad=0,calls=0,allocations=0,frees=0,empty=0;
+    entityNativeTarget=G(0x1597e0);
+    for(unsigned trial=0;trial<50000;++trial) {
+        for(unsigned i=0;i<sizeof heap;++i)reinterpret_cast<uint8_t*>(&heap)[i]=uint8_t(random());
+        const auto manager=reinterpret_cast<uint64_t>(heap.manager.data());const auto n=trial%17;
+        const auto oldSlots=reinterpret_cast<uint64_t>(heap.oldSlots.data());
+        wr<uint16_t>(manager+0x1a,trial&1?uint16_t(random())|1:0);
+        wr<uint64_t>(manager+0x10,(trial&1)||trial%3?oldSlots:0);
+        for(unsigned i=0;i<16;++i) {
+            heap.nodes[i][0]=trial%(i+2)?random()|1:0;
+            heap.nodes[i][1]=i+1<n?reinterpret_cast<uint64_t>(heap.nodes[i+1].data()):0;
+        }
+        wr<uint64_t>(manager+0x20,n?reinterpret_cast<uint64_t>(heap.nodes[0].data()):0);empty+=!n;
+        for(unsigned i=0;i<sizeof(LiftCpu)/8;++i)wr<uint64_t>((uint64_t)&entityInputCpu+8*i,random());
+        entityInputCpu.g[1]=manager;entityInputCpu.g[4]=rsp;
+        for(auto& lane:entityLeafVector)lane=uint32_t(random());
+        for(auto& b:stack)b=uint8_t(random());const auto beforeStack=stack;const auto beforeHeap=heap;
+        entityLeafCalls=0;entityLeafEvents={};entityLeafCursor=reinterpret_cast<uint64_t>(entityLeafEvents.data());
+        entityCpuInvoke();entityOutputCpu.g[4]-=8;
+        const auto expectedCpu=entityOutputCpu;const auto expectedStack=stack;const auto expectedHeap=heap;
+        const auto expectedEvents=entityLeafEvents;const auto expectedCalls=entityLeafCalls;
+        stack=beforeStack;heap=beforeHeap;
+        std::memcpy(reinterpret_cast<void*>(rsp),expectedStack.data()+stack.size()-0x108,8);
+        LiftCpu cpu=entityInputCpu;service.events.clear();
+#ifdef TSE_BOOT_WORLD_FRAME
+        tse::boot::CallbackRegisters r;
+        std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
+        tse::boot::runCallback(rsp,entityNativeTarget,r);
+        std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);
+#else
+        tse::traffic::WorldList(cpu,entityNativeTarget);
+#endif
+        const bool cpuSame=!std::memcmp(&expectedCpu,&cpu,sizeof cpu),stackSame=stack==expectedStack;
+        const bool heapSame=!std::memcmp(&expectedHeap,&heap,sizeof heap);
+        bool eventsSame=service.events.size()==expectedCalls;if(expectedCalls>expectedEvents.size())return 2;
+        for(unsigned i=0;i<service.events.size()&&i<expectedCalls;++i) {
+            eventsSame&=service.events[i].target==expectedEvents[i].target&&!std::memcmp(&service.events[i].cpu,&expectedEvents[i].cpu,sizeof cpu);
+            allocations+=service.events[i].target==0x18b0;frees+=service.events[i].target==0x18d0;
+        }
+        calls+=expectedCalls;checks+=4;
+        if((!cpuSame||!stackSame||!heapSame||!eventsSame)&&bad++<8)
+            std::printf("world manager%u CPU%d heap%d stack%d events%d\n",trial,cpuSame,heapSame,stackSame,eventsSame);
+    }
+    if(std::memcmp(original.data(),(void*)G(0x1597e0),original.size()))return 2;
+    std::printf("%sworld manager50000 cases/%llu controlled calls/%llu allocations/%llu frees/%llu empty chains/%llu fullCPU+heap+stack+order checks/%llu mismatches: %s\n",
+#ifdef TSE_BOOT_WORLD_FRAME
+        "actual boot: ",
+#else
+        "direct export: ",
+#endif
+        (unsigned long long)calls,(unsigned long long)allocations,(unsigned long long)frees,(unsigned long long)empty,
+        (unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
+}
+
 int worldCallbacksOracle() {
     constexpr uint32_t roots[]={0xc7f560,0xc7f580,0xc7f5a0,0xc7f780,0xc7f7a0,0xc7f940,0xc7f950,0xc7f6b0,0xc7f350,0xc7f5d0,0xc7f7e0,0xc7f370};
     constexpr unsigned sizes[]={0x20,0x20,0x30,0x20,0x40,0x10,0x10,0xd0,0x20,0xe0,0x160,0x1f0};
@@ -1196,9 +1282,10 @@ int main(int argc,char** argv) {
     const bool helpers=argc==3&&!std::strcmp(argv[2],"helpers");
     const bool lists=argc==3&&!std::strcmp(argv[2],"lists");
     const bool flags=argc==3&&!std::strcmp(argv[2],"entry-flags");
+    const bool manager=argc==3&&!std::strcmp(argv[2],"manager");
     const bool vehicleAi=argc==3&&!std::strcmp(argv[2],"vehicle-ai");
     const bool proxies=argc==3&&!std::strcmp(argv[2],"proxies");
-    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags)return 2;
+    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager)return 2;
     const auto image=pe::map(argv[1]);base=image.base;
     if(registration)return registrationOracle();
     if(count)return populationCountOracle();
@@ -1209,6 +1296,7 @@ int main(int argc,char** argv) {
     if(helpers)return worldHelpersOracle();
     if(lists)return worldListOracle();
     if(flags)return populationFlagsOracle();
+    if(manager)return worldManagerOracle();
     entityNativeTarget=G(0xfed690);
     patch(G(0x241a7bc),(uint64_t)&entityNativeCall);patch(G(0xfed410),(uint64_t)&entityNativeCall);
     // Every table index has a distinct tagged target, so an incorrect popcount index cannot alias a match.
