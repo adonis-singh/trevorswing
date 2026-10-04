@@ -634,7 +634,8 @@ int main(int argc, char** argv) {
   const std::vector<an::Record> log = an::read(argv[2]);
   const ts::Recording rec = ts::Recording::load(
       dir, {"trk_update", "fn_132b040", "anim_ia_chase", "anim_ia_indoor", "anim_ia_axis", "tm_pointlaunch", "sph_input",
-            "zip_p_enter", "TM_TransitionSwingJump", "HeroStateJumpLocal_OnEnter", "gt_gather"});
+            "zip_p_enter", "TM_TransitionSwingJump", "HeroStateJumpLocal_OnEnter", "gt_gather",
+            "HeroStateJump_vf30_inputs", "JumpLocal_vf27_inputs"});
   std::printf("answer_diff %s (script frame 0 = recording frame %llu), %zu answers\n", dir.c_str(),
               (unsigned long long)s0, log.size());
   uint32_t coverageFailures = 0;
@@ -656,7 +657,32 @@ int main(int argc, char** argv) {
   if (captured("zip_p_enter")) zipEnter(rec, s0, log);
   if (captured("TM_TransitionSwingJump")) zipExit(rec, s0, log);
   if (captured("HeroStateJumpLocal_OnEnter")) jumpEnter(rec, s0, log);
+  //The new PRE records cannot be silently discarded by an older comparison.
+  //An available native hook still needs a field/source adapter before it is evidence.
+  uint32_t unpairedProbeBoundaries = 0, unpairedProbeRecords = 0;
+  for (auto [kind, hook] : {std::pair{an::Kind::JumpRate, "HeroStateJump_vf30_inputs"},
+                            std::pair{an::Kind::JumpExit, "JumpLocal_vf27_inputs"}}) {
+    uint32_t count = 0, first = UINT32_MAX;
+    for (const auto& r : log) if (r.kind == kind) {
+      if (r.data.size() != sizeof(an::JumpProbe)) tracker_rec::fail("Jump PRE answer size", r.frame);
+      ++count;
+      first = std::min(first, r.frame);
+    }
+    if (!count) continue;
+    ++unpairedProbeBoundaries;
+    unpairedProbeRecords += count;
+    if (!rec.hook_by_name(hook)) captured(hook);
+    std::printf("COVERAGE FAIL: Jump PRE kind %u has %u host records (first row %u); %s %s, "
+                "native PRE comparison is unavailable\n", uint32_t(kind), count, first, hook,
+                rec.hook_by_name(hook) ? "is captured" : "is absent");
+  }
+  uint32_t unknownRecords = 0;
+  for (const auto& r : log) if (uint32_t(r.kind) < 1 || uint32_t(r.kind) > uint32_t(an::Kind::JumpExit)) {
+    if (!unknownRecords++) std::printf("COVERAGE FAIL: unknown answer kind %u at row %u\n", uint32_t(r.kind), r.frame);
+  }
+  std::printf("answer_diff: %u unpaired Jump PRE boundaries (%u records), %u unknown records\n",
+              unpairedProbeBoundaries, unpairedProbeRecords, unknownRecords);
   std::printf("answer_diff: %u missing-hook coverage failures, %llu numerical differences\n", coverageFailures,
               static_cast<unsigned long long>(numericFailures));
-  return coverageFailures || numericFailures ? 1 : 0;
+  return coverageFailures || numericFailures || unpairedProbeBoundaries || unknownRecords ? 1 : 0;
 }
