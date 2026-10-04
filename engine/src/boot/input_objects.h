@@ -43,6 +43,20 @@ uint64_t allocateInputShared(uint64_t bytes,InputSharedState&,InputSharedService
 void freeInputShared(uint64_t shared,InputSharedState&);
 std::array<uint64_t,2> inputSharedLocator(uint64_t shared);
 
+struct InputSessionMappingServices {
+    std::function<uint64_t(uint64_t root,uint64_t ops,uint64_t name,uint32_t attributes,
+                           uint64_t descriptor)> namedObject;
+    std::function<int32_t(uint64_t bytes)> temporaryFile;
+    std::function<uint64_t(uint64_t fdOps,int32_t fd,uint64_t user,uint32_t options)> anonymousFd;
+    std::function<void(uint64_t fd)> allowFdCaching;
+    std::function<void(uint64_t)> releaseObject;
+};
+// Native38430 fixes SEC_COMMIT/filehandle0/access3, then37920's exact temporary
+// mapping path. Root/name/security and the FD ops are real required identities.
+uint64_t createInputSessionMapping(uint64_t root,uint64_t name,uint32_t attributes,uint64_t descriptor,
+                                    uint64_t pageMask,uint64_t mappingOps,uint64_t mappingFdOps,
+                                    InputObjectState&,InputSessionMappingServices&);
+
 // Own only native cold list/counter globals. Actual ops/type metadata, process,
 // thread, mapping object, backing file and destructor providers remain required.
 class InputObjectStorage {
@@ -55,5 +69,18 @@ public:
 private:
     std::array<uint64_t,2> objects_,blocks_,freeBlocks_;
     uint64_t nextId_=0;
+};
+enum class InputObjectKind {Process,Thread,Window,Desktop,Mapping};
+// Native linker definitions. Code fields hold source identities for the required
+// typed dispatcher; they are never callable host pointers. Type counters are live.
+class InputObjectTypes {
+public:
+    InputObjectTypes();
+    InputObjectTypes(const InputObjectTypes&)=delete;
+    InputObjectTypes& operator=(const InputObjectTypes&)=delete;
+    uint64_t ops(InputObjectKind);
+private:
+    std::array<std::array<uint64_t,21>,5> ops_;
+    alignas(8) std::array<std::array<uint32_t,14>,5> types_;
 };
 }

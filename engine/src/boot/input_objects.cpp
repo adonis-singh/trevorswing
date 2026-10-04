@@ -107,9 +107,47 @@ void freeInputShared(uint64_t payload,InputSharedState& state){
 std::array<uint64_t,2> inputSharedLocator(uint64_t payload){
     return {read<uint64_t>(payload-8),read<uint64_t>(payload-0x20)};
 }
+uint64_t createInputSessionMapping(uint64_t root,uint64_t name,uint32_t attributes,uint64_t descriptor,
+                                    uint64_t pageMask,uint64_t mappingOps,uint64_t mappingFdOps,
+                                    InputObjectState& state,InputSessionMappingServices& services){
+    auto bytes=(uint64_t(0x143d00)+pageMask)&~pageMask;
+    const auto p=call(services.namedObject,root,mappingOps,name,attributes,descriptor);if(!p)return 0;
+    const auto status=state.currentThread?read<uint32_t>(state.currentThread,0x170):state.error;
+    if(status==0x40000000)return p;
+    write(p,0x48,bytes);write(p,0x58,uint64_t(0));write(p,0xd0,uint64_t(0));write(p,0xd8,uint32_t(0));
+    write(p,0xc0,std::array<uint64_t,2>{});write(p,0x50,uint32_t(0x08000000));
+    // Native mapping file granularity is4096 even when host pages differ.
+    bytes=(bytes+0xfff)&~uint64_t(0xfff);write(p,0x48,bytes);
+    const auto fd=call(services.temporaryFile,bytes);
+    if(fd==-1){call(services.releaseObject,p);return 0;}
+    const auto object=call(services.anonymousFd,mappingFdOps,fd,p,uint32_t(0x20));write(p,0x58,object);
+    if(!object){call(services.releaseObject,p);return 0;}
+    call(services.allowFdCaching,object);return p;
+}
 InputObjectStorage::InputObjectStorage(){
     for(auto* head:{&objects_,&blocks_,&freeBlocks_})*head={address(*head),address(*head)};
 }
 InputObjectState InputObjectStorage::objects(uint64_t& current,uint32_t& error){return {objects_,current,error};}
 InputSharedState InputObjectStorage::shared(uint64_t& mapping,uint64_t pageMask){return {blocks_,freeBlocks_,nextId_,mapping,pageMask};}
+InputObjectTypes::InputObjectTypes(){
+    // Installed process_ops b5340/thread b67e0/window b6ba0/desktop b6c60/mapping b4680.
+    ops_={{
+        {0x2c8,0,0x3ef60,0,0,0,0,0x3cfb0,0x3cfe0,0x3ee60,0x3eb60,0x3f190,0x3e1b0,0x3e580,0x3d1f0,0x3e590,0,0x3d080,0x3e870,0x3d0b0,0x3f5d0},
+        {0x298,0,0x63100,0,0,0,0,0x3cfb0,0x3cfe0,0x630e0,0x63030,0x3d050,0x3e1b0,0x3e580,0x3d1f0,0x3e590,0,0x3d080,0x62940,0x3d0b0,0x62f90},
+        {0x170,0,0x80390,0x3cf70,0,0,0,0x3cfb0,0x3cfe0,0x3d2e0,0x3d010,0x3d050,0x3e1b0,0x3e580,0x3d1f0,0x3e590,0,0x3d080,0x25370,0x3d0b0,0x7feb0},
+        {0x158,0,0x87960,0x3cf70,0,0,0,0x3cfb0,0x3cfe0,0x3d2e0,0x3d010,0x3d050,0x3e1b0,0x3d0e0,0x3d1f0,0x87990,0x3d060,0x3d080,0x25370,0x877e0,0x87db0},
+        {0xe0,0,0x36290,0x3cf70,0,0,0,0x3cfb0,0x360f0,0x3d2e0,0x3d010,0x3d050,0x3e1b0,0x3d0e0,0x3d1f0,0x27ee0,0x3d060,0x3d080,0x25370,0x3d0b0,0x36230}}};
+    types_={{
+        {0,0,14,0,2097151,132112,134122,1183745,2097151,0,0,0,0,0},
+        {0,0,12,0,2097151,131144,132151,1185792,2097151,0,0,0,0,0},
+        {0,0,0,0,983040,131072,131072,131072,983040,0,0,0,0,0},
+        {0,0,14,0,983551,131137,131262,131328,983551,0,0,0,0,0},
+        {0,0,14,0,2031647,131077,131074,131080,983071,0,0,0,0,0}}};
+    const char16_t* names[]={u"Process",u"Thread",nullptr,u"Desktop",u"Section"};
+    for(unsigned i=0;i<ops_.size();++i){
+        ops_[i][1]=reinterpret_cast<uint64_t>(types_[i].data());
+        const auto name=reinterpret_cast<uint64_t>(names[i]);std::memcpy(types_[i].data(),&name,8);
+    }
+}
+uint64_t InputObjectTypes::ops(InputObjectKind kind){return reinterpret_cast<uint64_t>(ops_.at(unsigned(kind)).data());}
 }
