@@ -1998,3 +1998,12 @@ helpers/resources mandatory. contact-model-shared/physics.log+fingerprints.
 Adjacent record eligibility/release21-root API shared check pending;boot-created
 world/Game and player ragdoll choice remain open.
 2026-10-04 03:23 anim-blend: native instance-event query28d7820/28db610 through the original emitter/executor:12288 cases/11312 complete32-byte records0 across native/portable SIMD, controlled clip/tag resolution only. Typed/limited command event oracle20k Peter/Miles trees/304194 comparisons0. GraphSwingAnim range consumes the same API with owned rig/clips and retained caller scratch. Shared063bf54f4 Linux/Windows PASS, focused pose/query/host13/13 PASS87.05s. No actor delivery or whole-graph/Feel promotion. command-events/{instance-query,filter-query,instance-final}; docs/log/anim-blend.md.
+
+2026-10-04 03:52 — physics-runtime: shared023c678ca contact owner classification
+1dbddb0 retains85 native instructions and passes6/6 physics tests. Each native+
+portable entity suite740,000 entries/17,745,711 required-service calls/22,320,000
+fullCPU-stack-heap-global-order checks0, including3612 fragment-child queries
+and19963 positive categories. Fixture-only coverage correction; original failed
+logs retained. PublicrunSlice23 roots checked, resource/reaction/fragment services
+mandatory, boot-created world/Game integration pending. Evidence
+`data/scratch/physics-runtime/contact-owner-class-fixed/physics.log`.

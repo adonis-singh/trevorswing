@@ -722,3 +722,28 @@ body diagnostic now3612 fragment-child queries/19963 positive classifications/
 zero differences; unrelated full-suite guard remains -> rc1, not a CTest pass.
 First logs/source and corrected diagnostic retained in contact-owner-class-shared/
 coverage-diagnostic. Full matching native+portable suite rerun pending.
+
+### 2026-10-04 03:52 — owner classification shared proof and child lookup
+
+Published023c678ca60ebbeb062eb927d93c6a11b8e4295a passes6/6 physics tests.
+Native+portable entity suites each740,000 entries/17,745,711 required-service
+calls/22,320,000 wholeCPU-stack-heap-global-order checks0. Classifier covers3612
+fragment-child queries and19963 positive categories. The fixture-only model/
+fragment-header correction closes the prior coverage failure; runtime85 native
+instructions unchanged. All reaction/resource services remain mandatory. Evidence
+contact-owner-class-fixed/{physics.log,build.json,expected.json}. PublicrunSlice
+23 checked; no boot-created state/Game/Feel claim.
+
+New1dbce10 child-property lookup34 instructions uses actual selected model array,
+unsigned child bounds, native hash validation and existinga977d0 registry helper
+(required, already complete boot body). Low R8B controls original-model/null
+fallback. Parent oracle now executes actual body; direct cases include null
+model, unsigned index edges,0/ffffffff/fffffffe hashes, registry misses and low-
+byte flags with independent upper bits. Selected inline child IDs overlap the
+inactive model variants, so the fixture initializes only the active array. Native
++portable syntax PASS;24th publicroot pending matching shared proof.
+
+Audit correction:ff1b00 is not absent: traffic/f03890.inc and ped/1b67620.inc each
+contain a31-instruction partial body with6unreached sites. Removed newly generated
+third copy before commit. Canonical traffic reuse/exposure requested from world
+owner; existing ped partial is ours. No other owner's files edited.

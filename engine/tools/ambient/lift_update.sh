@@ -83,7 +83,8 @@ for rva,name,sig,out in [(0x1047ef0,'liftedEntityPhysics','xmm0:f32,rdx:u32->voi
                           (0x1dc1de0,'liftedContactRecordEligibility','rcx:ptr,rdx:ptr->al','contact_record_eligibility.inc'),
                           (0x1dc3c60,'liftedReleaseContactOwners','rcx:ptr->void','contact_release.inc'),
                           (0x98c610,'liftedContactOwnerModelHash','rcx:ptr->eax','contact_owner_hash.inc'),
-                          (0x1dbddb0,'liftedContactOwnerClass','rcx:ptr,rdx:ptr->eax','contact_owner_class.inc')]:
+                          (0x1dbddb0,'liftedContactOwnerClass','rcx:ptr,rdx:ptr->eax','contact_owner_class.inc'),
+                          (0x1dbce10,'liftedContactChildModel','rcx:ptr,rdx:u32,r8:u32->rax','contact_child_model.inc')]:
     ins,_,skip,tails=lift.function_insns(im,md,rva,open_sites=True)
     args=['python3','engine/tools/lift.py',f'{rva:x}',name,sig,'--rsp-arg','--open-sites','--gs','entityTeb','--export',f'{rva:x}']
     # Native resource-format helpers retain these caller .rdata pointers in their CPU inputs.
