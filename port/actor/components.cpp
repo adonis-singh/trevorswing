@@ -19,6 +19,15 @@ void Construct(void* object,const void* componentVtable) {
   Write<uint32_t>(component+0x20,0xffffffff);  // 2d695d0, only this word is written.
   Write<uint32_t>(component+0x44,0);
 }
+void ConstructHeroLocal(void* object,const void* componentVtable,const void* heroLocalVtable) {
+  Construct(object,componentVtable);
+  auto* hero=static_cast<uint8_t*>(object);
+  Write(hero,heroLocalVtable);
+  Write<uint32_t>(hero+0xf0,0);
+  Write<uint64_t>(hero+0x110,0);
+  Write<uint32_t>(hero+0x118,0);
+  Write<uint32_t>(hero+0x124,0);
+}
 bool InitPointers(void* header,const void* entries,const void* const* payloads,
                   int32_t count,const void* backing,Services& services) {
   auto* list=static_cast<uint8_t*>(header);

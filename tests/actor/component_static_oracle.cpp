@@ -309,4 +309,18 @@ int main() {
     if(component!=expected) {std::printf("FAIL base Component constructor%u offset%u\n",trial,trial%16);return 1;}
   }
   std::printf("original base Component constructor +original handle leaf:50000 roots/%llu full-object/guard/retained-byte checks0; supplied callable vtable required\n",(unsigned long long)componentChecks);
+  Write<uint32_t>(exe.at(inputs[1].record)+0x7c,0);
+  reinterpret_cast<void(MSABI*)()>(exe.at(inputs[1].root))();
+  const auto nativeHeroConstruct=reinterpret_cast<void(MSABI*)(void*)>(Read<void*>(exe.at(inputs[1].record)+0xd0));
+  if(reinterpret_cast<void*>(nativeHeroConstruct)!=exe.at(0xf017c0))std::abort();
+  const void* heroLocalVtable=relative(0xf017e5);
+  alignas(16) std::array<uint8_t,0x180> hero;
+  uint64_t heroChecks=0;
+  for(unsigned trial=0;trial<50000;++trial) {
+    Dirty(hero.data(),hero.size());const auto before=hero;auto* object=hero.data()+trial%16;
+    nativeHeroConstruct(object);const auto expected=hero;hero=before;
+    msm2::components::ConstructHeroLocal(object,componentVtable,heroLocalVtable);++heroChecks;
+    if(hero!=expected) {std::printf("FAIL HeroLocal constructor%u offset%u\n",trial,trial%16);return 1;}
+  }
+  std::printf("original HeroLocal class +d0 -> full object constructor:50000 roots/%llu full-object/guard/retained-byte checks0; actual Actor/cache and callable vtables required\n",(unsigned long long)heroChecks);
 }
