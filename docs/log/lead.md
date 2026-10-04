@@ -2521,3 +2521,31 @@ resource proof, not a real Actor/playable/Feel result. ComponentRegistry normal
 scratch startup/placement, loaded asset completion, Actor Pool activation and
 live graph binding remain next. Source6a97c9511 queued. Evidence
 data/scratch/lead/game-loop/actor-resources-{game,create}/{headcheck,checks}.log.
+
+2026-10-04 22:32 — actual Engine settings, Scratch and registry in Game
+
+Game now constructs the fifth native Engine settings container from installed
+metadata/defaults and whole91265B text parsing. ScratchSize/Persistent fields
+are read from that actual object; DebugScratch comes from authored Allocator.
+Normal backing is borrowed InitAllocator storage, debug backing uses real page
+reservations. Actual PE module TLS+b0 supplies thread identity; explicit main
+registration preserves native counter/query behavior and per-host-thread TLS.
+Worker selection still requires its real scheduler/table instead of a fallback.
+Game then initializes actual29-class ComponentRegistry over normal Scratch.
+
+Shared6bf557e07 Linux/Windows passed. Settings/Scratch/resource/registry4/4PASS
+1.13s: Settings213 checks/93964 bytes/38 strings0; new intact original configured
+Scratch/module TLS/scopes/capacity +actual registry97 checks0; prior resource411
+and registry209 unchanged. The native Scratch startup test skips unrelated heap
+stages only; original allocator/Dynamic/Scratch bodies use independent physical
+OS mappings. One missing strings.h test include caused first compile failure;
+failed source/log retained, production unchanged.
+
+Same unseeded1160-row Peter and Miles playable.pad each rc0/playing1160; all13
+motion/state columns exactly match prior actor-resources-game baseline. This
+removes normal Scratch/registry startup prerequisites in Game, not real Actor
+loading/activation. Actual BODY references are50 Peter/38 Miles; model kind
+A4070B70 maps native manager9F16630 and needs its real resource load producer.
+No loaded status/Actor identity or captured manager seed. No images/Feel claim.
+Evidence data/scratch/lead/game-loop/actor-scratch/{header-fix,game} and
+actor-ref-inventory.log. Next actual resource completion→Place→Actor creation.
