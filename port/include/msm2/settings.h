@@ -52,11 +52,17 @@ struct StatementEnv : MapEnv {
     virtual void Assignment(Reader&) = 0;  //31525b0
     virtual void* AllocateAlias(void* heap,uint64_t bytes,uint32_t alignment,uint32_t options) = 0;  //3131670
 };
+struct ExpressionEnv : SelectorEnv {
+    virtual void Index(Reader&,const Token&) = 0;  //3152fe0; named array selector
+    virtual void* Insert(HashMap&,uint32_t hash,Reader&) = 0;  //3093350
+    [[noreturn]] virtual void ExpectedToken(Reader&,uint32_t kind) = 0;  //3151c00
+};
 
 void DecodeEmbedded(std::span<uint8_t> text, std::array<uint8_t,32>& key);  // 322e077..322e0d0
 uint32_t ProfileHash(const char* name, uint32_t length);  // 3154650 prefix
 uint32_t NameHash(const char* name,uint32_t length);  //307b020; case-sensitive, signed length gate
 uint32_t NameHash(const char* name);  //307b620; case-sensitive NUL-terminated container name
+uint32_t TokenHash(const Token&);  //314f8c0; raw or escaped string CRC
 bool ProfileActive(const char* name, uint32_t length, std::span<const uint32_t> sortedProfiles);
 void AddProfile(const char* name, uint8_t enabled, uint8_t initialized, int32_t& count, uint32_t* hashes);  //3154000
 void RegisterContainer(Container*,uint8_t enabled,uint8_t initialized,int32_t& count,Container*& head);  //3154750
@@ -89,4 +95,6 @@ void ParseStatement(Reader&,StatementEnv&);  //3151dc0; filters, scope unwind an
 void ParseAll(Reader&,StatementEnv&);  //314ec40; until actual EOF token
 void Select(Reader&,const char* name,uint32_t length,const int32_t& containerCount,
             const ContainerEntry* const& table,SelectorEnv&);  //3153360
+int32_t SelectExpression(Reader&,const int32_t& containerCount,
+                         const ContainerEntry* const& table,ExpressionEnv&);  //3152290
 }  // namespace msm2::settings

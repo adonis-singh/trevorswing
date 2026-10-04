@@ -270,6 +270,41 @@ void MSABI NativeStatementAssignment(Reader* r) {statementServices.Assignment(*r
 void* MSABI NativeAliasAllocate(void* heap,uint64_t bytes,uint32_t alignment,uint32_t options) {
     return statementServices.AllocateAlias(heap,bytes,alignment,options);
 }
+struct ExpressionCall {
+    unsigned kind;uint32_t expected;Token index;
+    bool operator==(const ExpressionCall& other) const {
+        return kind==other.kind && expected==other.expected && !std::memcmp(&index,&other.index,sizeof index);
+    }
+};
+std::vector<ExpressionCall> expressionCalls;
+void* expressionType;void* expressionObject;
+unsigned expressionMutation;
+struct ExpressionServices final : ExpressionEnv {
+    [[noreturn]] void Fatal(Reader& r,const char* text) override {errors.Fatal(r,text);}
+    [[noreturn]] void DivisionFault(Reader& r) override {errors.DivisionFault(r);}
+    [[noreturn]] void FatalName(Reader& r,const char* text,uint32_t n,const char* name) override {errors.FatalName(r,text,n,name);}
+    void Warning(Reader& r,const char* text,uint32_t n,const char* name) override {errors.Warning(r,text,n,name);}
+    void* StructType(uint32_t hash) override {return errors.StructType(hash);}
+    [[noreturn]] void ExpectedToken(Reader& r,uint32_t kind) override {
+        expressionCalls.push_back({0,kind,{}});Fatal(r,"controlled expected token");
+    }
+    void Index(Reader& r,const Token& index) override {
+        expressionCalls.push_back({1,0,index});
+        const int32_t depth=Read<int32_t>(r.b+0x144);
+        if(depth==64)Fatal(r,"controlled index depth");
+        auto* parent=r.b+int64_t(depth)*32+0x128;
+        auto* child=parent+32;std::memcpy(child,parent,32);
+        child[0]=13;child[1]=0;Write(child+0x10,expressionObject);Write(child+0x18,expressionType);
+        Write<uint32_t>(r.b+0x144,uint32_t(depth)+1);
+        auto* token=r.b+0x118;
+        while(Read<uint32_t>(token)!=16 && Read<uint32_t>(token)!=24)nativeLex(&r,token);
+        if(expressionMutation==1)std::strcpy(reinterpret_cast<char*>(r.b+0x948),"index.callback.path");
+        if(expressionMutation==2)Write<int32_t>(r.b+0x144,depth);
+    }
+    void* Insert(HashMap& map,uint32_t hash,Reader& r) override {return InsertMap(map,hash,r,mapServices);}
+} expressionServices;
+void MSABI NativeExpressionIndex(Reader* r,const Token* index) {expressionServices.Index(*r,*index);}
+[[noreturn]] void MSABI NativeExpectedToken(Reader* r,uint32_t kind) {expressionServices.ExpectedToken(*r,kind);}
 uint64_t lexerCalls=0,stringCalls=0,numberCalls=0,checks=0,unitCalls=0,filterCalls=0;
 std::array<uint64_t,25> kinds{};
 
@@ -1043,6 +1078,8 @@ int main() {
     using StatementFn=void(MSABI*)(Reader*);
     const auto nativeStatement=reinterpret_cast<StatementFn>(exe.at(0x3151dc0));
     const auto nativeParseAll=reinterpret_cast<StatementFn>(exe.at(0x314ec40));
+    std::array<uint8_t,12> originalExpressionCode;
+    std::memcpy(originalExpressionCode.data(),exe.at(0x3152290),originalExpressionCode.size());
     exe.patch_jump(0x3152290,reinterpret_cast<void*>(&NativeStatementSelect));
     exe.patch_jump(0x31525b0,reinterpret_cast<void*>(&NativeStatementAssignment));
     exe.patch_jump(0x3131670,reinterpret_cast<void*>(&NativeAliasAllocate));
@@ -1130,6 +1167,99 @@ int main() {
         statementAliasMutations+=aliasAllocations && statementMutation;statementExistingAliases+=c%4!=0;
         for(const auto& call:statementCalls) {statementScopes+=call.kind==0;statementAssignments+=call.kind==1;}
     }
+    using TokenHashFn=uint32_t(MSABI*)(const Token*);
+    const auto nativeTokenHash=reinterpret_cast<TokenHashFn>(exe.at(0x314f8c0));
+    std::array<char,512> hashText,hashTextSaved;
+    uint64_t tokenHashes=0,tokenHashGates=0,tokenHashRaw=0;
+    constexpr const char* hashPieces[]={"Ab","X9","\\n","\\r","\\t","\\\\","\\\"","\\q","\\z"};
+    for(unsigned c=0;c<120000;++c) {
+        Dirty(hashText.data(),hashText.size());size_t n=0;hashText[n++]='"';
+        for(unsigned i=0;i<c%25;++i) {
+            const char* piece=hashPieces[Random()%std::size(hashPieces)];
+            const size_t length=std::strlen(piece);std::memcpy(hashText.data()+n,piece,length);n+=length;
+        }
+        hashText[n++]='"';std::memset(hashText.data()+n,0,hashText.size()-n);
+        Dirty(&reader,sizeof reader);InitializeReader(reader,hashText.data(),n,"token.cfg",0,nullptr);
+        if(Read<uint32_t>(reader.b+0x118)!=5) {std::puts("FAIL controlled token string");return 1;}
+        std::memcpy(token.b,reader.b+0x118,sizeof token.b);
+        if(c%7==0) {token.b[0x20]=uint8_t(1+c%255);Write(token.b+0x10,hashText.data());Write<uint64_t>(token.b+0x18,n);}
+        if(c%19==0)Write<void*>(token.b+0x10,nullptr);
+        if(c%23==0) {Write<uint64_t>(token.b+0x18,0);Write<void*>(token.b+0x10,reinterpret_cast<void*>(1));}
+        if(c%31==0) {token.b[0x20]=1;Write<uint64_t>(token.b+0x18,uint64_t(1)<<32);}
+        if(c%37==0) {token.b[0x20]=1;Write<uint64_t>(token.b+0x18,UINT32_MAX);}
+        savedToken=token;hashTextSaved=hashText;
+        const uint32_t expected=nativeTokenHash(&token);
+        expectedToken=token;const auto hashTextExpected=hashText;
+        token=savedToken;hashText=hashTextSaved;
+        const uint32_t got=TokenHash(token);checks+=3;
+        if(got!=expected || std::memcmp(&token,&expectedToken,sizeof token) || hashText!=hashTextExpected) {
+            std::printf("FAIL token hash%u raw%u length%llu %x/%x\n",c,token.b[0x20],
+                (unsigned long long)Read<uint64_t>(token.b+0x18),got,expected);return 1;
+        }
+        ++tokenHashes;tokenHashGates+=!Read<void*>(token.b+0x10) || !Read<uint64_t>(token.b+0x18);
+        tokenHashRaw+=token.b[0x20]!=0;
+    }
+    using ExpressionFn=int32_t(MSABI*)(Reader*);
+    //Restore native selector after statement's controlled provider; original expression+Select now run.
+    exe.patch_jump(0x3152fe0,reinterpret_cast<void*>(&NativeExpressionIndex));
+    exe.patch_jump(0x3151c00,reinterpret_cast<void*>(&NativeExpectedToken));
+    //3152290 was patched by the statement fixture; restore its actual prologue from the installed image.
+    //Saved below before the fixture patches are applied.
+    std::memcpy(exe.at(0x3152290),originalExpressionCode.data(),originalExpressionCode.size());
+    const auto nativeExpression=reinterpret_cast<ExpressionFn>(exe.at(0x3152290));
+    SceneSettings expressionScene;expressionObject=&expressionScene;expressionType=const_cast<uint8_t*>(sceneType);
+    Container expressionContainer{"Scene",expressionObject,expressionType,nullptr};
+    constexpr const char* expressions[]={"Scene.ActorMax = 1", "Scene.Missing", "Missing.Unknown", "Scene.",
+        "[\"foo\"]", "[\"a\\n\\q\"] .ActorMax", "[||raw||]", "[key=0].ActorMax", "[key]", "[key=0",
+        "[3]", "[\"foo\"", "[\"foo\"] .Missing", "Scene[\"foo\"]", ".Scene", "= 1", "[key=0][\"foo\"]", "[key=0]."};
+    HashMap expressionMap,expressionMapSaved,expressionMapExpected;
+    alignas(8) std::array<uint8_t,384> expressionStorage,expressionStorageSaved,expressionStorageExpected;
+    uint64_t expressionRoots=0,expressionFatals=0,expressionIndices=0,expressionExpectedTokens=0,expressionWarnings=0;
+    for(unsigned c=0;c<60000;++c) {
+        const char* input=expressions[c%std::size(expressions)];
+        Dirty(&reader,sizeof reader);InitializeReader(reader,input,std::strlen(input),"expression.cfg",0,nullptr);
+        constexpr int32_t depths[]={0,1,2,3,63,64};const int32_t depth=depths[(c/std::size(expressions))%std::size(depths)];
+        Write(reader.b+0x144,depth);
+        size_t pathLength=c%13==0?1022:c%17==0?1000:c%11;
+        if(pathLength>1000 && (std::strchr(input,'.') || std::strstr(input,"][")))pathLength=980;
+        std::memset(reader.b+0x948,'x',pathLength);reader.b[0x948+pathLength]=0;
+        reader.b[0x140]=c%4==0?uint8_t(0x80):0;
+        Dirty(&expressionMap,sizeof expressionMap);Dirty(expressionStorage.data(),expressionStorage.size());
+        SetupMap(expressionMap,expressionStorage.data(),expressionStorage.size(),8,reader,errors);
+        Write<void*>(expressionMap.b+0x28,nullptr);
+        for(unsigned i=0;i<c%32;++i)InsertMap(expressionMap,uint32_t(i+1),reader,mapServices);
+        //Selected parent fields are retained native cache input, not fabricated runtime identities.
+        if(depth>0) {
+            auto* parent=reader.b+int64_t(depth)*32+0x128;
+            parent[0]=13;parent[1]=uint8_t(c%5==0?0:3);parent[4]=c%7==0?9:10;
+            Write(parent+0x10,reader.b[0x140]?reinterpret_cast<void*>(1):&expressionMap);
+            Write(parent+0x18,expressionType);
+            if(c%9==0)parent[1]=0;
+            if(!parent[1])Write(parent+0x10,expressionObject);
+        }
+        entries[0]={NameHash("Scene",5),0,&expressionContainer};*registryCount=1;registryTable=entries.data();
+        selectorMutation=0;expressionMutation=c%3;
+        savedReader=reader;expressionMapSaved=expressionMap;expressionStorageSaved=expressionStorage;
+        expressionCalls.clear();notices.clear();fatal=false;fatalText.clear();
+        int32_t expected=0;if(!sigsetjmp(failureJump,1))expected=nativeExpression(&reader);
+        expectedReader=reader;expressionMapExpected=expressionMap;expressionStorageExpected=expressionStorage;
+        const bool expectedFatal=fatal;const auto expectedFatalText=fatalText;
+        const auto expectedCalls=expressionCalls;const auto expectedNotices=notices;
+        reader=savedReader;expressionMap=expressionMapSaved;expressionStorage=expressionStorageSaved;
+        expressionCalls.clear();notices.clear();fatal=false;fatalText.clear();
+        int32_t got=0;if(!sigsetjmp(failureJump,1))got=SelectExpression(reader,*registryCount,registryTable,expressionServices);
+        checks+=7;
+        if(got!=expected || fatal!=expectedFatal || fatalText!=expectedFatalText || std::memcmp(&reader,&expectedReader,sizeof reader) ||
+           std::memcmp(&expressionMap,&expressionMapExpected,sizeof expressionMap) || expressionStorage!=expressionStorageExpected ||
+           expressionCalls!=expectedCalls || notices!=expectedNotices) {
+            std::printf("FAIL expression%u depth%d path%zu result%d/%d fatal%d/%d reader+%zx map+%zx calls%zu/%zu notice%zu/%zu\n",c,
+                depth,pathLength,got,expected,fatal,expectedFatal,Difference(reader.b,expectedReader.b,sizeof reader.b),
+                Difference(expressionStorage.data(),expressionStorageExpected.data(),expressionStorage.size()),
+                expressionCalls.size(),expectedCalls.size(),notices.size(),expectedNotices.size());return 1;
+        }
+        ++expressionRoots;expressionFatals+=fatal;expressionWarnings+=notices.size();
+        for(const auto& call:expressionCalls) {expressionIndices+=call.kind==1;expressionExpectedTokens+=call.kind==0;}
+    }
     std::printf("settings input original: decode201/%llu bytes0, profile60000/%llu checks0; lexer%llu number%llu string%llu unit%llu filter%llu/%llu whole-reader/value/return checks0; units%llu accepted/%llu null/%llu alias, fatalfilters%llu\n",
         (unsigned long long)decodedBytes,(unsigned long long)profileChecks,(unsigned long long)lexerCalls,(unsigned long long)numberCalls,
         (unsigned long long)stringCalls,(unsigned long long)unitCalls,(unsigned long long)filterCalls,(unsigned long long)checks,
@@ -1170,4 +1300,9 @@ int main() {
         (unsigned long long)statementRoots,(unsigned long long)statementScopes,(unsigned long long)statementAssignments,
         (unsigned long long)statementFatals,(unsigned long long)statementAliasCalls,
         (unsigned long long)statementAliasMutations,(unsigned long long)statementExistingAliases);
+    std::printf("settings token hash original: %llu calls/%llu null-empty gates/%llu raw, token/input/hash0\n",
+        (unsigned long long)tokenHashes,(unsigned long long)tokenHashGates,(unsigned long long)tokenHashRaw);
+    std::printf("settings expression original: %llu roots/%llu fatals/%llu named indices/%llu expected-token errors/%llu notices, whole reader+map+ordered-calls0\n",
+        (unsigned long long)expressionRoots,(unsigned long long)expressionFatals,(unsigned long long)expressionIndices,
+        (unsigned long long)expressionExpectedTokens,(unsigned long long)expressionWarnings);
 }

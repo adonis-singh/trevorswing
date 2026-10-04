@@ -158,6 +158,76 @@ void RegisterStruct(TypeRegistry& registry,void* storage,void* metadata,Reader& 
     if(slot) Write(slot,metadata);
 }
 
+int32_t SelectExpression(Reader& reader,const int32_t& count,
+                         const ContainerEntry* const& table,ExpressionEnv& env) {
+    auto* token=reader.b+0x118;
+    uint32_t selected=0;
+    for(;;) {
+        uint32_t kind=Read<uint32_t>(token);
+        if(!kind) {
+            std::array<uint8_t,32> name;
+            std::memcpy(name.data(),token,name.size());
+            NextToken(reader,token);
+            ++selected;
+            Select(reader,Read<const char*>(name.data()+0x10),Read<uint32_t>(name.data()+0x18),count,table,env);
+            kind=Read<uint32_t>(token);
+            if(kind==1) {NextToken(reader,token);continue;}
+        }
+        if(kind!=15) return std::bit_cast<int32_t>(selected);
+        std::array<uint8_t,32> bracket;
+        std::memcpy(bracket.data(),token,bracket.size());
+        NextToken(reader,token);
+        kind=Read<uint32_t>(token);
+        if(!kind) {
+            Token index;
+            std::memcpy(index.b,token,sizeof index.b);
+            NextToken(reader,token);
+            if(Read<uint32_t>(token)!=2) env.ExpectedToken(reader,2);
+            NextToken(reader,token);
+            env.Index(reader,index);
+        } else {
+            if(kind!=5) env.Fatal(reader,"Unsupported indexer");
+            Token key;
+            std::memcpy(key.b,token,sizeof key.b);
+            NextToken(reader,token);
+            const int32_t depth=Read<int32_t>(reader.b+0x144);
+            if(!depth) env.Fatal(reader,"No map selected");
+            if(depth==64) env.Fatal(reader,"Too many nested selectors in scope");
+            auto* parent=reader.b+int64_t(depth)*32+0x128;
+            if(parent[1]!=3) env.Fatal(reader,"Object is not a map");
+            if(parent[4]!=10) env.Fatal(reader,"Only string map keys supported right now");
+            auto* child=parent+32;
+            std::memcpy(child,parent,32);
+            child[1]=0;
+            void* value=nullptr;
+            if(!reader.b[0x140]) {
+                const uint32_t hash=TokenHash(key);
+                value=env.Insert(*Read<HashMap*>(parent+0x10),hash,reader);
+            }
+            Write(child+0x10,value);
+            Write<uint32_t>(reader.b+0x144,uint32_t(depth)+1);
+        }
+        if(Read<uint32_t>(token)!=16) env.ExpectedToken(reader,16);
+        NextToken(reader,token);
+        const auto end=Read<uintptr_t>(reader.b+0x120);
+        const int32_t previous=int32_t(std::strlen(reinterpret_cast<const char*>(reader.b+0x948)));
+        //Native R15 is relative to the expression's own pushes, even inside an existing scope.
+        Write(reader.b+uint64_t(selected)*32+0x150,previous);
+        if(previous<1023) reader.b[0x948+int64_t(previous)]='.';
+        const uintptr_t begin=Read<uintptr_t>(bracket.data()+8);
+        const int64_t length=std::bit_cast<int64_t>(uint64_t(end-begin));
+        const int32_t room=1022-previous;
+        const int32_t copied=int64_t(room)<length?room:std::bit_cast<int32_t>(uint32_t(length));
+        std::memcpy(reader.b+0x949+int64_t(previous),reinterpret_cast<const void*>(begin),size_t(int64_t(copied)));
+        const int64_t total=std::bit_cast<int64_t>(uint64_t(int64_t(previous))+uint64_t(end-begin)+1);
+        const int32_t offset=total>1023?1023:std::bit_cast<int32_t>(uint32_t(total));
+        ++selected;
+        reader.b[0x948+int64_t(offset)]=0;
+        if(Read<uint32_t>(token)!=1) return std::bit_cast<int32_t>(selected);
+        NextToken(reader,token);
+    }
+}
+
 //3153360 writes only selected fields on hits, zeroes unknown children and retains name-path offsets.
 void Select(Reader& reader,const char* name,uint32_t length,const int32_t& containerCount,
             const ContainerEntry* const& table,SelectorEnv& env) {

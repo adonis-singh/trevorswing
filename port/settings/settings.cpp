@@ -139,6 +139,33 @@ uint32_t NameHash(const char* name) {
     while(*name) hash=(hash>>8)^profileCrc[uint8_t(*name++)^uint8_t(hash)];
     return hash;
 }
+uint32_t TokenHash(const Token& token) {
+    const auto* text=Read<const uint8_t*>(token.b+0x10);
+    uint64_t remaining=Read<uint64_t>(token.b+0x18);
+    if(!text || !remaining) return 0;
+    if(token.b[0x20]) return NameHash(reinterpret_cast<const char*>(text),uint32_t(remaining));
+    uint32_t hash=0xedb88320;
+    uint8_t previous=0;
+    do {
+        uint8_t c=*text++;
+        const uint64_t prior=remaining--;
+        if(c=='\\') {
+            if(previous!=c) {remaining=prior;previous=c;continue;}
+            previous=0;
+        } else if(previous=='\\') {
+            switch(c) {
+                case '"':break;
+                case 'n':c='\n';break;
+                case 'r':c='\r';break;
+                case 't':c='\t';break;
+                default:hash=(hash>>8)^profileCrc[uint8_t(hash)^'\\'];--remaining;break;
+            }
+            previous=0;
+        }
+        hash=(hash>>8)^profileCrc[uint8_t(hash)^c];
+    } while(remaining);
+    return hash;
+}
 bool ProfileActive(const char* name,uint32_t length,std::span<const uint32_t> profiles) {
     return std::binary_search(profiles.begin(),profiles.end(),ProfileHash(name,length));
 }
