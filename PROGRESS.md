@@ -2091,6 +2091,16 @@ checks repeated after gate/router changes. Actual upload/environment/Actor/
 frame/Feel remainrequired. Existing14555 modules contain no native voxel draw;
 real lighting environment exports located for bounded reuse audit,no newtake.
 
+2026-10-04 explicit native-null SRVs f031ca810/2ab9b3204: actual enabled-device
+capability, never missing-resource fallback. Shared4d2c990c4 volume/geometry/fur/scene
+4/4PASS:6272 null/regular float,uint,array,3D words0,6guards,2pending fences,warm
+alloc/pipelines0; prior72PNGs exact/Vulkan clean. Viewed voxel/null-checked/sheet.jpg:
+Peter/Miles roof crouches/raised arm, sunny/dusk and rolled views. Offline14555
+7-view export35,703,872B plus11 retained views proves actual global99 NULL;19 globals
+available without copied large exports. Regular voxel fixture first stopped on
+actual sampler5 border10000; no voxel draw verdict. Custom-border feature tests
+queued fe4080baf. Actual Actor/frame/Feel remains open.
+
 ## 2026-10-04 00:01 — Phase 1 fresh camera entry (host-integration)
 
 Fresh GTA seeds now use the native previous-view camera activation, consumed
