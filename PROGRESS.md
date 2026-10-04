@@ -1880,6 +1880,21 @@ remain active,exit-decision PRE TLS unavailable. Five fresh entry cases expose
 unported4d6fae and are being traced. No fullboot/live driving/IK/Feel claim.
 Evidence control/native-physics/shared/verdict.json and docs/log/vehicle-runtime.md.
 
+2026-10-04 03:29 vehicle-runtime: fresh player instruction unions published639c7ca4c;
+complete34 direct/actualboot routes23,550 calls/88,704 port-native checks0,
+5CTests/Linux/Windows and frozen221pages/source hashesPASS. Entry187 and AAframe798
+now recorded-exact; original-recorded75,724 checks/3,304FAIL retained (AApre50,
+signals4,ADpre1598 per route). ExitDecision missing PRE TLS remains explicit;
+ADpre ped50/child PRE spec queued next-natural, no historical inputs fabricated.
+Held player compose12,342writtenwords0 contains0solverrecords, no IK claim.
+Native seatedAA/AD constructors shared115f4e6cb100k/1.8M direct+actualboot checks0,
+native+portable development same, existing lifecycle1.6M0 and4/4 shared testsPASS.
+Binding now33 fullCPU roots; actual scheduler/ped/world/vehicle/network producers
+remain required. Teardown uses existing shared task bases next. Viewed preserved
+9-sheet:Trevor drives into plaza wall, exits upright and re-enters Sultan.
+No fullboot/live Peter/Miles driving/DRIVING1/READY claim.
+Evidence driving/player-1004/shared/verdict.json,driving/construction/shared/ctest.log.
+
 2026-10-04 01:35 anim-blend: native marked root-from-start5b0 now exposed alongside frame538 from the same
 2938e10 pass; GraphFacing replaces its interval reconstruction. Original native+portable Peter/Miles400k
 command trees/2.8M checks0; shared build/regression pending, no Feel claim. docs/log/anim-blend.md.

@@ -625,3 +625,22 @@ shared existing entry/control/driving/model checks follow normal merge.
 Evidence driving/construction/{vtable-xrefs.json,constructor-callers.json,
 dev-build.txt,dev.log,portable/dev.log}. Teardown audit requires reuse of the
 existing traffic task base1642ab0 before publishing an end-to-end lifetime.
+
+## 2026-10-04 03:29 — shared fresh-task and constructor proof
+
+Published639c7ca4c completes all34 direct/actualboot routes on the unchanged
+1374-frame source and221-page snapshot:23,550 calls/88,704 port-native checks0,
+75,724 original-recorded checks/3,304FAIL. Five selected native CTests and
+Linux/Windows headcheck pass. Every previously uncovered fresh task branch now
+runs. Entry187 and AAframe798 calls are also recorded-exact; AApre50,signals4,
+ADpre1598 recorded differences per route remain. Stable exit TLS is unavailable;
+next-natural ADpre ped50/child PRE schema17157 is harness-owned and queued.
+The ignored report parser initially inherited the baseline directory; repaired
+only that writer, then rebuilt shared/verdict.json from all34 saved logs, without
+replaying or changing sources. Counts and SHA checks were independently read.
+
+Seated construction published115f4e6cb;shared existing entry/control/driving/model
+4/4PASS,100k/1.8M AA/AD direct+boot0 and old1.6M lifecycle0. Both SIMD development
+paths remain exact. No live scheduler/vehicle/player/pose/IK/Feel claim. Teardown
+base1642ab0 and15d5590 routing is transferred to world-population03:27, reusing
+its existing f7a350 bodies. Evidence driving/{player-1004/shared,construction/shared}.
