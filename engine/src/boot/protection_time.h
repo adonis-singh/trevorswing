@@ -17,6 +17,9 @@ public:
     // No fixed-period worker or hidden refresh inside a cached-time read.
     void refresh();
     uint32_t systemTimeLow()const;
+    // Installed ntdll NtGetTickCount5c410 reads the retained shared page+320.
+    // X11 event conversion uses this cached millisecond value, not fresh WinMM.
+    uint32_t tickCountLow()const;
     uint64_t timestampCounter()const;
 private:
     struct Impl;std::unique_ptr<Impl> impl_;

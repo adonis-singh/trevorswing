@@ -16,7 +16,8 @@ static_assert(sizeof(WindowMessage)==48);
 static_assert(offsetof(WindowMessage,wparam)==0x10&&offsetof(WindowMessage,time)==0x20);
 
 // Installed GE-Proton11-3 winex11.so EVENT_x11_time_to_win32_time (1d380):
-// retain adjustment76b68 and supply the actual uptime sampled for this event.
+// Retain adjustment76b68. NtGetTickCount5c410 supplies cached shared-page+320
+// for this event; fresh WinMM timeGetTime is a different source.
 // Event timestamp0 is not a request for the current/frame time.
 struct WindowMessageClock {
     uint32_t adjustment=0;

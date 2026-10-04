@@ -38,22 +38,26 @@ int main()try {
     });
     std::atomic<bool> done=false;
     std::thread worker([&]{try {
-        for(unsigned kind=0;kind<3;++kind) {
-            bool rejected=false;try {if(!kind)source.systemTimeLow();else if(kind==1)source.timestampCounter();else source.refresh();}
+        for(unsigned kind=0;kind<4;++kind) {
+            bool rejected=false;try {if(!kind)source.systemTimeLow();else if(kind==1)source.timestampCounter();else if(kind==2)source.refresh();else source.tickCountLow();}
             catch(const std::logic_error&){rejected=true;}check(rejected);++checks;
         }
         bool affinity=false;try{video.wallTime();}catch(const std::runtime_error&){affinity=true;}check(affinity);++checks;
+        const auto initialFirst=uint32_t(monotonic(true)/1000000);
         source.initialise();
+        check(within(source.tickCountLow(),initialFirst,uint32_t(monotonic(true)/1000000)));++checks;
         bool duplicate=false;const auto queried=uiQueries;
         try{source.initialise();}catch(const std::logic_error&){duplicate=true;}
         check(duplicate&&uiQueries==queried);++checks;
         for(unsigned trial=0;trial<64;++trial) {
-            const auto old=source.systemTimeLow(),calls=uiQueries;const auto ticks=source.timestampCounter();
+            const auto old=source.systemTimeLow(),oldTick=source.tickCountLow(),calls=uiQueries;const auto ticks=source.timestampCounter();
             std::this_thread::sleep_for(std::chrono::milliseconds(2));++waits;
             check(source.systemTimeLow()==old&&uiQueries==calls);
-            check(source.timestampCounter()>ticks);checks+=2;
-            const auto before=uint32_t(wall());source.refresh();const auto after=uint32_t(wall());
+            check(source.tickCountLow()==oldTick&&uiQueries==calls);
+            check(source.timestampCounter()>ticks);checks+=3;
+            const auto before=uint32_t(wall()),firstTick=uint32_t(monotonic(true)/1000000);source.refresh();const auto after=uint32_t(wall());
             check(within(source.systemTimeLow(),before,after));check(uiQueries>calls);checks+=2;
+            check(within(source.tickCountLow(),firstTick,uint32_t(monotonic(true)/1000000)));++checks;
         }
         const auto calls=uiQueries;auto previous=source.timestampCounter();
         for(unsigned trial=0;trial<1024;++trial){

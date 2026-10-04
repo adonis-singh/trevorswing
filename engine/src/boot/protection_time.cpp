@@ -53,6 +53,9 @@ void ProtectionTimeSource::refresh(){auto& i=*impl_;i.requireReady();refreshShar
 uint32_t ProtectionTimeSource::systemTimeLow()const {
     impl_->requireReady();uint32_t result;std::memcpy(&result,impl_->page.data()+0x14,4);return result;
 }
+uint32_t ProtectionTimeSource::tickCountLow()const {
+    impl_->requireReady();uint32_t result;std::memcpy(&result,impl_->page.data()+0x320,4);return result;
+}
 uint64_t ProtectionTimeSource::timestampCounter()const {
     impl_->requireReady();const auto sample=simd::hardwareTimestampCounter();
     if(!sample)throw std::logic_error("boot: physical RDTSC is unavailable");return *sample;

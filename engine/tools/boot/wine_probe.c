@@ -1105,7 +1105,21 @@ static int windowKeyClock(void) {
 
 // Physical mouse packets use a separate native popup. Independent RECORD/XTest
 // supplies real server actions; no PostMessage/SetKeyboardState injection here.
+// Optional read-only installed winex11.so adjust.1 observation; this never writes the converter state.
+static UINT_PTR clockAdjustmentAddress;
+static void clockSnapshot(const char* stage,UINT message) {
+    if(!clockAdjustmentAddress)return;
+    DWORD prior=GetLastError(),adjustment=0;SIZE_T count=0;
+    ULONGLONG before=GetTickCount64();DWORD cachedBefore=*(volatile DWORD*)(UINT_PTR)0x7ffe0320;
+    BOOL read=ReadProcessMemory(GetCurrentProcess(),(const void*)clockAdjustmentAddress,&adjustment,4,&count);
+    DWORD error=GetLastError(),cachedAfter=*(volatile DWORD*)(UINT_PTR)0x7ffe0320;ULONGLONG after=GetTickCount64();
+    printf("ClockAnchor stage%s message%x read%d count%llu value%lu before%llu after%llu cachedBefore%lu cachedAfter%lu error%lu\n",
+        stage,message,read,(unsigned long long)count,adjustment,(unsigned long long)before,(unsigned long long)after,cachedBefore,cachedAfter,error);
+    SetLastError(prior);
+    if(!read||count!=4)ExitProcess(6);
+}
 static LRESULT CALLBACK mouseClockWindow(HWND window,UINT message,WPARAM wparam,LPARAM lparam) {
+    clockSnapshot("callback",message);
     if(message==WM_ACTIVATE||message==WM_SETFOCUS||message==WM_KILLFOCUS||message==WM_MOUSEACTIVATE)
         printf("MouseClockLifecycle message%x w%llu l%llu\n",message,(unsigned long long)wparam,(unsigned long long)lparam);
     return DefWindowProcW(window,message,wparam,lparam);
@@ -1114,10 +1128,22 @@ static int windowMouseClock(BOOL keyboard) {
     WNDCLASSW wc={0};wc.lpfnWndProc=mouseClockWindow;wc.hInstance=GetModuleHandleW(0);
     wc.lpszClassName=L"TrevorSwingMouseClockProbe";
     if(!RegisterClassW(&wc))return 2;
+    clockSnapshot("register",0);
     HWND window=CreateWindowExW(0,wc.lpszClassName,L"TrevorSwing physical mouse clock",WS_VISIBLE|WS_POPUP,40,50,640,360,0,0,wc.hInstance,0);
     if(!window)return 3;
+    clockSnapshot("create",0);
     SetForegroundWindow(window);SetFocus(window);
-    MSG message;while(PeekMessageW(&message,0,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);}
+    clockSnapshot("activate",0);
+    MSG message;
+    if(!clockAdjustmentAddress)while(PeekMessageW(&message,0,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);}
+    else for(;;){
+        clockSnapshot("initial_peek_before",0);
+        BOOL found=PeekMessageW(&message,0,0,0,PM_REMOVE);
+        clockSnapshot("initial_peek_after",found?message.message:0);
+        if(!found)break;
+        printf("AnchorInitialMessage getMessageTime%lu bytes",(DWORD)GetMessageTime());bytes(&message,sizeof message);puts("");
+        TranslateMessage(&message);DispatchMessageW(&message);
+    }
     char display[128]={0},auth[256]={0};GetEnvironmentVariableA("DISPLAY",display,sizeof display);
     GetEnvironmentVariableA("XAUTHORITY",auth,sizeof auth);
     RECT client,outer;POINT origin={0,0};GetClientRect(window,&client);GetWindowRect(window,&outer);ClientToScreen(window,&origin);
@@ -1126,8 +1152,11 @@ static int windowMouseClock(BOOL keyboard) {
         client.right,client.bottom,origin.x,origin.y,outer.left,outer.top,outer.right,outer.bottom);
     unsigned count=0,keyCount=0;ULONGLONG start=GetTickCount64();
     while(GetTickCount64()-start<8000){
+        clockSnapshot("peek_before",0);
         ULONGLONG before=GetTickCount64();memset(&message,0xcd,sizeof message);SetLastError(0xdeadbeef);
-        if(!PeekMessageW(&message,0,0,0,PM_REMOVE)){Sleep(10);continue;}
+        BOOL found=PeekMessageW(&message,0,0,0,PM_REMOVE);
+        clockSnapshot("peek_after",found?message.message:0);
+        if(!found){Sleep(10);continue;}
         DWORD error=GetLastError();ULONGLONG after=GetTickCount64();
         if(message.message>=WM_MOUSEFIRST&&message.message<=WM_MOUSELAST){
             printf("MouseClockMessage index%u sameWindow%u tickBefore%llu tickAfter%llu getMessageTime%lu error%lu bytes",count++,
@@ -1151,6 +1180,21 @@ static int windowMouseClock(BOOL keyboard) {
     puts("COMPLETE");return 0;
 }
 
+static const unsigned char anchorIdentity[]="TrevorSwingClockAnchorIdentity";
+static int windowClockAnchor(const char* gate) {
+    // Force the real X11 backend to load before reporting its map to the observer.
+    POINT point;if(!GetCursorPos(&point))return 2;
+    printf("ClockAnchorReady pid%lu tick%llu marker%llx\n",GetCurrentProcessId(),(unsigned long long)GetTickCount64(),(unsigned long long)(UINT_PTR)anchorIdentity);fflush(stdout);
+    const ULONGLONG start=GetTickCount64();unsigned long long address=0;
+    while(GetTickCount64()-start<10000){
+        FILE* file=fopen(gate,"rb");if(file){int found=fscanf(file,"%llx",&address);fclose(file);if(found==1&&address)break;}
+        Sleep(10);
+    }
+    if(!address)return 3;
+    clockAdjustmentAddress=(UINT_PTR)address;clockSnapshot("before_window",0);
+    return windowMouseClock(TRUE);
+}
+
 static int keyboardLayout(void) {
     const DWORD threads[]={0,GetCurrentThreadId()};
     for(unsigned i=0;i<2;++i){SetLastError(0xdeadbeef);HKL layout=GetKeyboardLayout(threads[i]);
@@ -1164,6 +1208,10 @@ static int keyboardLayout(void) {
 }
 
 int main(int argc, char** argv) {
+    if(argc==4&&!strcmp(argv[1],"--window-clock-anchor")){
+        if(!freopen(argv[2],"wb",stdout))return 4;
+        setvbuf(stdout,0,_IOLBF,0);return windowClockAnchor(argv[3]);
+    }
     if(argc==4&&!strcmp(argv[1],"--time-clock")){
         if(!freopen(argv[2],"wb",stdout))return 4;
         setvbuf(stdout,0,_IOLBF,0);return timeClock(argv[3]);
