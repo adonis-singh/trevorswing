@@ -2247,7 +2247,16 @@ uint64_t hostMonitorFromPoint(uint64_t point, uint64_t flags) {
 }
 //15b9381: native NULL HWND sets ERROR_INVALID_WINDOW_HANDLE, with primary fallback for flags1/2.
 uint64_t hostMonitorFromWindow(uint64_t window, uint64_t flags) {
-    if (window || static_cast<uint32_t>(flags) > 2) fatal("boot: unmeasured MonitorFromWindow request");
+    if (static_cast<uint32_t>(flags) > 2) fatal("boot: unmeasured MonitorFromWindow flags");
+    if(window){
+        auto* actual=windowOf(window);if(!actual)fatal("boot: unmeasured dead-window monitor fallback");
+        WindowDisplay selected{};std::vector<WindowDisplay> displays;
+        gWindowInvoke([&]{selected=actual->platform->display();displays=gWindowVideo->displays();});
+        // Native output descriptors use opaque monitor1. Bind that identity to
+        // the actual sole SDL display; multiple-display selection still needs its schema.
+        if(displays.size()!=1||selected.id!=displays[0].id)fatal("boot: multi-display native monitor mapping remains required");
+        return 1;
+    }
     hostSetLastError(1400);
     return static_cast<uint32_t>(flags) ? 1 : 0;
 }

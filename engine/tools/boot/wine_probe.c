@@ -668,6 +668,11 @@ static int windowGeometry(void) {
         if(!window)return 3;
         RECT client={0};POINT origin={0};GetClientRect(window,&client);ClientToScreen(window,&origin);
         printf("GeometryBounds width%ld height%ld x%ld y%ld\n",client.right,client.bottom,origin.x,origin.y);
+        HMONITOR primary=MonitorFromPoint((POINT){0,0},MONITOR_DEFAULTTOPRIMARY);
+        for(DWORD flag=0;flag<=2;++flag){
+            SetLastError(0xdeadbeef);HMONITOR monitor=MonitorFromWindow(window,flag);DWORD error=GetLastError();
+            printf("GeometryMonitor flags%lu valid%u primary%u error%lu\n",flag,monitor!=0,monitor==primary,error);
+        }
         RECT outer={0};GetWindowRect(window,&outer);
         const POINT points[]={{0,40},{1,-120},{-1,0x7fffffff},{40,(LONG)0x80000000},{-120,640},
             {0x7fffffff,360},{(LONG)0x80000000,0},{640,1},{360,-1},{outer.left,outer.top},
