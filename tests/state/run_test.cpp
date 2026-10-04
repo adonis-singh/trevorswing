@@ -215,8 +215,20 @@ struct Replay final : Seq, RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
 
   // RunPhaseEnv
   float PhaseClock() override {
+    const st::Node* alias = nullptr;
+    if (peek() && peek()->name() == "statevalue_set") alias = kid("statevalue_set");
     const st::Node* k = kid("rn_setphase");
-    return k ? st::load<float>(k->post_dump("start")) : 0.0f;
+    if (!alias && peek() && peek()->name() == "statevalue_set") alias = kid("statevalue_set");
+    if (!k) return 0.0f;
+    // 0x3676910 receives driver+0x144; its captured callee clock is at timer+4.
+    // The legacy rn_setphase start expression used timer+0x148. Its same-call alias has the correct bytes.
+    if (alias) {
+      arg(alias->dump_addr(1, "sv") == k->pre_regs().rcx, true, "phase timer alias address");
+      return st::load<float>(alias->post_dump("sv"), 4);
+    }
+    if (k->dump_addr(1, "start") == k->pre_regs().rcx + 4) return st::load<float>(k->post_dump("start"));
+    fail("recording lacks phase timer clock");
+    return 0.0f;
   }
   float GraphTime() override {
     // RunMotion's current-clip lookup is a pure read; the port reads the already supplied graph root.
@@ -994,7 +1006,7 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   st::SessionChecks all{"state_run"};
   std::set<std::string> keep = {"run_motion", "run_dmotion", "run_dcheck", "run_dphaseb", "run_denter", "run_dexit",
-                                "run_paction", "run_penter", "run_pexit", "jl_panim",
+                                "run_paction", "run_penter", "run_pexit", "jl_panim", "statevalue_set",
                                 "gm_speedcfg", "gm_walkcfg", "gm_sprintcfg", "gm_steercfg", "gm_steerwalk",
                                 "gm_steersprint", "gm_timestate", "gm_timephase", "gm_graphphase", "gm_goto", "gm_push"};
   keep.insert(kInline.begin(), kInline.end());
