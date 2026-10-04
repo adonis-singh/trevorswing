@@ -122,6 +122,9 @@ void runEntityPhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 // initialized resource arrays and the registry remain required native services.
 // 1dc33a0 retains record category scaling/flags/material selection on actual owners.
 // It requires both native owner references: the original dereferences them before its late null test.
+// 1dbe8f0 writes native severity/curve outputs through R9 and entryRSP+28 pointers,
+// preserving the original scalar/log approximation and entryRSP+30 curve-choice flag.
+// 97f9f0 reads actual owner+558 nullable component/+188 bit0. Curve/resource services are required.
 // Initialized material state and remaining FX/threshold/virtual services are required.
 void runSlicePhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 

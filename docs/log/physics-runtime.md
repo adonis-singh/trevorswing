@@ -800,3 +800,27 @@ material queries/7168 flags. Unrelated full-suite guard stays -> rc1, not a CTes
 pass. First failed full logs, original/corrected source and GDB retained under
 contact-record-update-shared/diagnostic. Matching complete native+portable rerun
 pending. No runtime guard, input-output mask or tolerance change.
+
+### 2026-10-04 04:13 — persistent record update shared proof
+
+Shared10b6e8eecd0e02bd05950b1fc9934b6f7e8db2c1 passes6/6 physics tests.
+Native+portable entity suites each800,000 entries/17,997,344 required-service
+calls/23,760,000 wholeCPU-stack-heap-global-order checks0. Record updater covers
+59008 material queries/7168 owner flags across20k retained two-call records.
+Corrected only fixture's previous material refs80/88;426body unchanged and first
+SEGV/GDB evidence retained. PublicrunSlice25 checked. Broad835parent still
+controls this answer until a legal recorded ordinary contact is available.
+Remaining actual asset/material/virtual and world producers are mandatory.
+Evidencecontact-record-update-fixed/{physics.log,expected.json,build.json}.
+
+Next1dbe8f0(110native instructions) derives actual contact intensity from resource
+54/4c/50 and record50 scalar fields, calls existing boot curve helpers, writes
+DWORD throughR9 and float throughentryRSP28 pointer, and applies exact native
+log polynomial/float-bit extraction. EntryRSP30 byte chooses authored curve,
+R8D selects side; complete fullCPU/gueststack retained. Requireda84e90/a84ed0/
+a85280 already have completeboot bodies4/136/413ins,not copied. Oracle supplies
+controlled curve samples covering raw NaN/Inf/subnormal/signedzero bits, missing
+resources and output aliasing. 97f9f0 native8ins reads object558 nullable child/
+child188bit0, with direct aliased/null child cases. Both truly absent roots are
+ported as26/27; native+portable syntaxPASS, shared comparison pending. Full710
+reaction still required, no runtime/Game/Feel promotion.

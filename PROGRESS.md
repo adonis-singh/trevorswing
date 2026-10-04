@@ -2079,3 +2079,12 @@ is explicit; dirty token bytes/null/alias/overflow/fatal boundaries retained.
 Actual profile discovery/container/DDL assignment/resource startup still required;
 no actual Game actor or wind/audio producer claim. scratch/lead/game-loop/settings-input.
 2026-10-04 04:00 anim-blend: live GraphSwingAnim frame events now use native commands/executor, replacing manual selection. Actual clip payload pointer/table index/hash/group maps authored fields; class/handle checked on living graph. Original-wrapper12288 queries/11312 whole32B outputs0,8652 known descriptors0,2660 outside typed reader retained raw; mismatched hashes/groups reject. Actual Peter/Miles6lifetimes/36 authored outputs retain fields and raw class/handle/time. Shared5284c5f26 Linux/Windows+11 executed CTests PASS; wallrun118/0 after exact published fixture with installed interpreter (CTest snapshot missing ignored venv retained). Actor dispatch/initial native workspace/retained replay gaps remain; no whole-graph or Feel claim. command-events/bridge; docs/log/anim-blend.md.
+
+2026-10-04 04:13 — physics-runtime: shared10b6e8eec native contact record updater
+1dc33a0 retains426instructions;6/6 physics checksPASS. Eachnative+portable800k
+entries/17,997,344 required-service calls/23.76MwholeCPU-stack-statechecks0,
+59008material queries/7168flags over20k two-call recordlifetimes. Fixture-only
+retained materialref correction; firstnativeSEGV/GDB retained/body unchanged.
+25runSlice roots checked;835parent fixture stillcontrolled until real legal
+ordinary contact, remainingasset/material/virtual/world providers mandatory.
+Evidence `data/scratch/physics-runtime/contact-record-update-fixed/physics.log`.
