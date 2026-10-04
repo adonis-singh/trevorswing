@@ -645,6 +645,18 @@ void ParseStatement(Reader& reader,StatementEnv& env) {
 void ParseAll(Reader& reader,StatementEnv& env) {
     while(Read<uint32_t>(reader.b+0x118)!=24) ParseStatement(reader,env);
 }
+bool ParserEnv::IsProfileActive(const char* text,uint32_t length) {
+    return ProfileActive(text,length,{profiles_,size_t(profileCount_)});
+}
+int32_t ParserEnv::SelectExpression(Reader& reader) {
+    return settings::SelectExpression(reader,containerCount_,table_,*this);
+}
+void ParserEnv::Assignment(Reader& reader) {ParseAssignment(reader,*this);}
+void ParserEnv::Index(Reader& reader,const Token& token) {SelectNamedIndex(reader,token,*this);}
+void* ParserEnv::Insert(HashMap& map,uint32_t hash,Reader& reader) {return InsertMap(map,hash,reader,*this);}
+void ParserEnv::String(void* field,const char* text,uint32_t length,uint32_t hash,void* context,bool raw) {
+    StringField(field,text,length,hash,context,raw);
+}
 bool RunParser(ParseCallback callback,Reader& reader,void* context) {
     const uint32_t csr=tse::simd::getcsr();
     try {callback(reader,context);return true;}

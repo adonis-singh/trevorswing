@@ -179,6 +179,21 @@ struct AssignmentEnv : StringAssignmentEnv {
     virtual void SelectName(Reader&,uint32_t operation,const char* name,uint32_t length);  //3150f70;native default
     virtual void Array(Reader&,uint32_t operation) = 0;  //3150510
 };
+//Canonical parser composition. Tables belong to the initialized registry; storage/DDL/diagnostics remain required.
+struct ParserEnv : StatementEnv,ExpressionEnv,AssignmentEnv,IndexEnv {
+    ParserEnv(const int32_t& containerCount,const ContainerEntry* const& table,
+              const int32_t& profileCount,const uint32_t* profiles)
+        :containerCount_(containerCount),table_(table),profileCount_(profileCount),profiles_(profiles) {}
+    bool IsProfileActive(const char*,uint32_t) override;
+    int32_t SelectExpression(Reader&) override;
+    void Assignment(Reader&) override;
+    void Index(Reader&,const Token&) override;
+    void* Insert(HashMap&,uint32_t,Reader&) override;
+    void String(void* field,const char* text,uint32_t length,uint32_t hash,void* context,bool raw) override;
+private:
+    const int32_t& containerCount_;const ContainerEntry* const& table_;
+    const int32_t& profileCount_;const uint32_t* profiles_;
+};
 
 void DecodeEmbedded(std::span<uint8_t> text, std::array<uint8_t,32>& key);  // 322e077..322e0d0
 uint32_t ProfileHash(const char* name, uint32_t length);  // 3154650 prefix

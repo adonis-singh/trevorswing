@@ -616,9 +616,8 @@ void MSABI NativeSettingsAssetField(void* field,const char* text,uint32_t bytes,
 void MSABI NativeAssignArray(Reader* r,uint32_t operation) {assignmentServices.Array(*r,operation);}
 
 //Complete installed text, intentionally one registered native container; absent containers use native null selection.
-struct SceneParser final : StatementEnv,ExpressionEnv,AssignmentEnv,IndexEnv {
-    const ContainerEntry* table{};std::span<const uint32_t> profiles;
-    int32_t count=1;
+struct SceneParser final : ParserEnv {
+    using ParserEnv::ParserEnv;
     [[noreturn]] static void Unsupported() {throw std::logic_error("Scene scalar parser requested an unsupported storage service");}
     [[noreturn]] void Fatal(Reader& r,const char* text) override {errors.Fatal(r,text);}
     [[noreturn]] void DivisionFault(Reader& r) override {errors.DivisionFault(r);}
@@ -629,11 +628,6 @@ struct SceneParser final : StatementEnv,ExpressionEnv,AssignmentEnv,IndexEnv {
     void* Allocate(void*,uint64_t,const char*,uint32_t) override {Unsupported();}
     void Free(void*,void*) override {Unsupported();}
     void* AllocateAlias(void*,uint64_t,uint32_t,uint32_t) override {Unsupported();}
-    bool IsProfileActive(const char* text,uint32_t n) override {return ProfileActive(text,n,profiles);}
-    int32_t SelectExpression(Reader& r) override {return msm2::settings::SelectExpression(r,count,table,*this);}
-    void Assignment(Reader& r) override {ParseAssignment(r,*this);}
-    void Index(Reader& r,const Token& index) override {SelectNamedIndex(r,index,*this);}
-    void* Insert(HashMap& map,uint32_t hash,Reader& r) override {return InsertMap(map,hash,r,*this);}
     void* StructContext(void*,void*) override {Unsupported();}
     uint32_t Append(void*,uint32_t*,uint32_t*,uint32_t,void*,void*) override {Unsupported();}
     void Construct(void*,void*) override {Unsupported();}
@@ -3177,10 +3171,13 @@ int main() {
     std::memcpy(exe.at(0x3152fe0),originalNamedIndexCode.data(),originalNamedIndexCode.size());
     std::memcpy(exe.at(0x3150510),originalArrayCode.data(),originalArrayCode.size());
     selectorMutation=0;expressionMutation=0;assignmentMutation=0;
-    SceneSettings parsedScene;SceneParser sceneParser;
+    SceneSettings parsedScene;SceneParser sceneParser(*registryCount,registryTable,*statementProfileCount,statementProfiles);
     Container sceneContainer{"Scene",&parsedScene,const_cast<uint8_t*>(sceneType),nullptr};
-    ContainerEntry sceneEntry{NameHash("Scene"),0,&sceneContainer};sceneParser.table=&sceneEntry;
+    ContainerEntry sceneEntry{NameHash("Scene"),0,&sceneContainer};
     *registryCount=1;registryTable=&sceneEntry;
+    const int32_t actorMaxIndex=FieldIndex(sceneType,NameHash("ActorMax"));
+    if(actorMaxIndex<0) {std::puts("FAIL installed ActorMax metadata");return 1;}
+    const auto* actorMaxField=FieldAddress(sceneType,uint32_t(actorMaxIndex),parsedScene.b);
     const char* installedProfile=reinterpret_cast<const char*>(exe.at(0x52f48e8));
     constexpr uint8_t nativeProfileCall[]{0x48,0x8d,0x0d};
     if(std::memcmp(exe.at(0x37329f),nativeProfileCall,3) ||
@@ -3192,7 +3189,7 @@ int main() {
     for(unsigned c=0;c<16;++c) {
         profiles.clear();
         for(unsigned p=0;p<std::size(sourceProfiles);++p)if(c%8!=p+1)profiles.push_back(ProfileHash(sourceProfiles[p],std::strlen(sourceProfiles[p])));
-        std::sort(profiles.begin(),profiles.end());sceneParser.profiles=profiles;
+        std::sort(profiles.begin(),profiles.end());
         *statementProfileCount=profiles.size();std::memcpy(statementProfiles,profiles.data(),profiles.size()*4);
         ConstructSceneSettings(parsedScene);ResetSceneSettings(parsedScene);
         const auto sceneSaved=parsedScene;
@@ -3207,8 +3204,8 @@ int main() {
             std::printf("FAIL installed Scene parse%u result%d/%d scene+%zx warnings%zu/%zu fatal%d/%d\n",c,got,expected,
                 Difference(parsedScene.b,sceneExpected.b,sizeof parsedScene),notices.size(),expectedNotices.size(),fatal,expectedFatal);return 1;
         }
-        if(c==8)installedActorMax=Read<int32_t>(parsedScene.b);
-        std::printf("settings installed Scene case%u result%d ActorMax%d warnings%zu fatal%d\n",c,got,Read<int32_t>(parsedScene.b),notices.size(),fatal);
+        if(c==8)installedActorMax=Read<int32_t>(actorMaxField);
+        std::printf("settings installed Scene case%u result%d ActorMax%d warnings%zu fatal%d\n",c,got,Read<int32_t>(actorMaxField),notices.size(),fatal);
         ++sceneParses;sceneParseWarnings+=notices.size();
     }
     parserRunMode=0;tse::simd::setcsr(savedCsr);
