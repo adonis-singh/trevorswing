@@ -3298,3 +3298,9 @@ clock/lifecycle and full startup remain required. Evidence:
 data/scratch/engine-ambient/boot/mouse-packet-restored-shared.log.
 
 2026-10-04 10:37 — world-population: actualguard-selected5906b63 controller f12f3d14b Linux/Windows+66/66PASS45.59s;direct+boot50keach/250kfullCPU-state-order0,12500firstinit/6250resources/2474schedules/2263zones/1923liveheader switches. Original25/588B intact,old64inputs retained;callee terminals controlled,actualguard/platformtime/fullstartup/liveworld remainrequired,noFeel. Logs population-phase-shared-*.
+2026-10-04 10:38 — vehicle-runtime: nativegraph initialization16e3310
+shared4e5103974 all11modes18.9M checks0,5/5CTests6.28s,FULL45held/225engine0,
+13SHAexact. Actual100kinit/600k direct+boot0,66241success/260202appends;
+profile/resource/vf118 outputscontrolled,nonlastowneronly.50vehicle roots,
+1290prior DD bodiesexact. No live/seats/IK/Game/Feel. Evidence
+construction/initialize/shared/verdict.json;docs/log/vehicle-runtime.md.

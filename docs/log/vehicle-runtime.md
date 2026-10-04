@@ -1269,3 +1269,14 @@ native.log,portable.log,native-*.log,portable-*.log,native-first.log,
 dev-first.exit,native-fault.log,native-callback.log}. Sharedregression follows
 publication;actualboot-created profiles/owningped/heap/frame/scheduler/seats/
 IK/Game remainrequired and original-record/Feel gates unchanged.
+
+Shared4e5103974 initialization50 completes11focused modes18.9M checks0,
+5/5CTests6.28s and FULL45held traffic22/23/24 port-native45/0+engine225/0;
+13source SHA exact before/after. construction/initialize/shared/verdict.json
+asserts allcounts/positive coverage/identity. Actualframe/profile/last-owner/
+boot-created ped/world/seats/IK/Game providers remainrequired,no Feel.
+
+2026-10-04 10:30 cleanup: after9:49notice/deadline10:21 and noobjections,
+removed83 retired development objectfiles/oracle executables,2467MiB. Exact
+manifest construction/retired-dev-artifacts.txt;all source/scripts/logs/
+verdicts/captures and currentselection/initialization/gate artifacts retained.
