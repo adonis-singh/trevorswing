@@ -118,6 +118,47 @@ Msm2CasterState msm2CasterState(std::span<const uint8_t> entry,std::span<const u
     }
     return {(renderMode==41?7u:4u)+std::min(index,2u),blend};
 }
+void msm2CasterFx(std::span<uint8_t> output,const Msm2CasterFxInput& in) {
+    if(output.size()<0xc0 || in.firstEntry.size()<0x1bc || in.material.size()<0x78)
+        throw std::invalid_argument("native caster Fx records too short");
+    const auto read=[]<class T>(std::span<const uint8_t> source,size_t offset) {
+        T value;std::memcpy(&value,source.data()+offset,sizeof(value));return value;
+    };
+    if(read.operator()<uint64_t>(in.firstEntry,0x88) && (in.firstBuffer.size()<4||in.secondBuffer.size()<4))
+        throw std::invalid_argument("native caster Fx buffer registry IDs unresolved");
+    const auto write=[&](size_t offset,uint32_t value) {std::memcpy(output.data()+offset,&value,4);};
+    const auto copy=[&](size_t dst,size_t src,size_t bytes) {
+        std::array<uint8_t,32> value;std::memcpy(value.data(),in.firstEntry.data()+src,bytes);
+        std::memcpy(output.data()+dst,value.data(),bytes);
+    };
+    // Preserve original load/store order, including its 32-byte vector chunks.
+    copy(0,0x14c,8);copy(8,0x154,4);write(0xc,in.renderMode==56?in.modeValue4CC:0);
+    copy(0x10,0xc8,32);copy(0x30,0xe8,32);copy(0x70,0x108,8);copy(0x78,0x110,4);
+    copy(0x80,0x114,8);copy(0x88,0x11c,4);copy(0x90,0x120,8);copy(0x98,0x128,4);copy(0x9c,0x168,4);
+    write(0x6c,read.operator()<uint32_t>(in.material,0x74));copy(0x68,0x188,4);
+    copy(0x60,0x194,4);copy(0x64,0x198,4);copy(0x50,0x180,4);copy(0x54,0x184,4);
+    copy(0x58,0x18c,4);copy(0x5c,0x190,4);write(0xa0,read.operator()<uint16_t>(in.firstEntry,0x1b4));
+    write(0x8c,UINT32_MAX);
+    if(read.operator()<uint64_t>(in.firstEntry,0x88)) {
+        write(0xa8,1);write(0xa4,0);write(0x8c,read.operator()<uint32_t>(in.firstBuffer,0));
+        write(0xac,read.operator()<uint32_t>(in.secondBuffer,0));
+    }else {
+        const bool flag=read.operator()<uint8_t>(in.firstEntry,0x158)&8;
+        write(0xa4,flag?read.operator()<uint32_t>(in.firstEntry,0x1b8)-1:0);
+        write(0xa8,(read.operator()<uint8_t>(in.firstEntry,0x158)&8)?UINT32_MAX:1);
+        const auto shifted=[&](size_t offset) {
+            const auto value=read.operator()<int32_t>(in.firstEntry,offset);
+            return uint32_t(uint64_t(int64_t(value))>>4);
+        };
+        write(0x8c,shifted(0x19c));write(0xac,shifted(0x1a0));
+    }
+    write(0xb0,read.operator()<uint8_t>(in.firstEntry,0x1aa));copy(0xb4,0x12c,8);copy(0xbc,0x134,4);
+}
+void msm2BindCasterFx(const Msm2CasterFxInput& input,uint32_t flags,bool extended,Msm2CasterServices& services) {
+    if(services.aligned()&&(flags&0x1f))flags=(flags&0xffffffe1u)|1;
+    const auto output=services.uniform(extended?0x180:0xc0,11,flags,2);
+    msm2CasterFx(output,input);
+}
 std::array<uint32_t,4> msm2SkinKernel(int32_t width,int32_t height,std::array<float,2> projection) {
     const auto dimension=[](int32_t v) { return simd::cvtss_f32(simd::cvtsi32_ss(simd::setzero_ps(),v)); };
     return {std::bit_cast<uint32_t>(simd::div_ss(1.f,dimension(width))),

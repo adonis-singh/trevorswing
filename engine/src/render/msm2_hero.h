@@ -208,6 +208,15 @@ struct Msm2CasterState {uint32_t raster,blend;};
 // classification. The caller binds these native identities and caches blend.
 Msm2CasterState msm2CasterState(std::span<const uint8_t> firstEntry,std::span<const uint8_t> material,
                                bool forceDoubleSided,uint32_t renderMode);
+struct Msm2CasterFxInput {
+    std::span<const uint8_t> firstEntry,material,firstBuffer,secondBuffer;
+    uint32_t renderMode,modeValue4CC; //actual c0b177c/c1444cc, raw bits
+};
+// Whole2dd61e0's b11 numeric writer; retains unwritten bytes and copies resolved
+// buffer registry IDs only when the native entry's extra-view pointer is present.
+void msm2CasterFx(std::span<uint8_t> output,const Msm2CasterFxInput& input);
+void msm2BindCasterFx(const Msm2CasterFxInput& input,uint32_t bindingFlags,bool extended,
+                      Msm2CasterServices& services);
 
 using Msm2SceneObject = std::array<uint8_t, 320>;
 // 0x2b16b20: initializes only the native fields; preserves the caller's unwritten bytes.
