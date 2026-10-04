@@ -114,6 +114,28 @@ struct ContextEnv {
     virtual ~ContextEnv() = default;
     virtual uint32_t ThreadId() = 0;  //30836f0;actual platform thread identity
 };
+struct ContextLifecycleState {
+    const uint32_t& capacity;const uint64_t& pageBytes;const uint8_t& createFallback;
+    const uint64_t& fallbackBytes;void* const& parent;  //c1c47f4/837c948/c1c47f8/837c930/c1c4800
+    uint8_t*& entries;uint64_t*& threadIds;uint32_t& spin;int32_t& count;
+    void*& fallback;uint8_t& owned;Heap& defaultHeap;int32_t& staticGuard;
+    void* sharedContext;const void* linearType;const void* heapType;void* destructor;
+    //c14df68..88/c14dfb0/c14e498/c14df98; actual initialized DDL metadata and storage.
+};
+struct ContextLifecycleEnv {
+    virtual ~ContextLifecycleEnv() = default;
+    [[noreturn]] virtual void DivisionFault() = 0;  //30a40e6;native unsigned DIV
+    virtual void* AllocatePages(uint64_t pageBytes,uint64_t pages,uint32_t flags,const char* name) = 0;  //3133e00
+    virtual void FreePages(void* allocation,uint64_t pageBytes,const char* name) = 0;  //3134090
+    virtual int32_t ThreadEpoch() = 0;  //actual TLS[c349cf0]+160,only on static fallback path
+    virtual void BeginStatic(int32_t& guard) = 0;  //50673c8
+    virtual void EndStatic(int32_t& guard) = 0;  //506735c
+    virtual void RegisterDestructor(void* callback) = 0;  //50678b8
+    virtual void ConstructHeap(Heap&) = 0;  //312bc80
+    virtual void ConfigureHeap(Heap&,uint64_t bytes,const char* name,uint32_t flags,
+                               uint64_t alignment,void* parent,int32_t mode) = 0;  //312cb60
+    virtual void DestroyHeap(void* heap) = 0;  //312c1b0
+};
 struct NameAssignmentEnv : Errors {
     [[noreturn]] virtual void ExpectedToken(Reader&,uint32_t kind) = 0;  //3151c00
     [[noreturn]] virtual void FatalName(Reader&,const char* format,uint32_t length,const char* name) = 0;
@@ -208,4 +230,6 @@ int32_t SelectExpression(Reader&,const int32_t& containerCount,
 void SelectNamedIndex(Reader&,const Token& name,IndexEnv&);  //3152fe0
 void* DefaultContext(const ContextState&,ContextEnv&);  //30a47d0 ->308e490
 void* StructContext(void* object,const void* metadata,const ContextState&,ContextEnv&);  //30bc7d0
+void InitializeContexts(void* const* fallback,ContextLifecycleState&,ContextLifecycleEnv&);  //30a40a0
+void DestroyContexts(ContextLifecycleState&,ContextLifecycleEnv&);  //30a44e0
 }  // namespace msm2::settings

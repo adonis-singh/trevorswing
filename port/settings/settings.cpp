@@ -1,5 +1,6 @@
 #include "msm2/settings.h"
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <cstring>
 
@@ -642,5 +643,51 @@ void ParseStatement(Reader& reader,StatementEnv& env) {
 }
 void ParseAll(Reader& reader,StatementEnv& env) {
     while(Read<uint32_t>(reader.b+0x118)!=24) ParseStatement(reader,env);
+}
+void InitializeContexts(void* const* fallback,ContextLifecycleState& s,ContextLifecycleEnv& env) {
+    const uint32_t count=s.capacity;
+    const uint64_t entryBytes=uint64_t(count)*0xf8,identityBytes=uint64_t(count)*8;
+    const uint64_t pageBytes=s.pageBytes;
+    if(!pageBytes)env.DivisionFault();
+    const uint64_t pages=(entryBytes-1+identityBytes+pageBytes)/pageBytes;
+    auto* entries=static_cast<uint8_t*>(env.AllocatePages(pageBytes,pages,0,"DDL::Init()"));
+    for(uint32_t i=0;i<count;++i) {
+        auto* entry=entries+uint64_t(i)*0xf8;
+        //30a412f..418c writes every entry byte;30f9700 installs the actual heap allocator.
+        std::memset(entry,0,0xf8);
+        Write<uint64_t>(entry+0xa0,8);Write(entry+0xc0,s.linearType);Write(entry+0xe0,s.heapType);
+    }
+    auto* identities=reinterpret_cast<uint64_t*>(uintptr_t(entries)+entryBytes);
+    std::memset(identities,0,size_t(identityBytes));
+    s.entries=entries;s.threadIds=identities;s.count=std::bit_cast<int32_t>(count);
+    std::atomic_ref<uint32_t>(s.spin).exchange(0,std::memory_order_seq_cst);  //3083330 XCHG
+    void* heap=*fallback;
+    if(heap)s.fallback=heap;
+    else heap=s.fallback;
+    if(!heap) {
+        if(!s.createFallback)return;
+        heap=&s.defaultHeap;
+        if(s.staticGuard>env.ThreadEpoch()) {
+            env.BeginStatic(s.staticGuard);
+            if(s.staticGuard==-1) {
+                env.ConstructHeap(s.defaultHeap);
+                env.RegisterDestructor(s.destructor);
+                env.EndStatic(s.staticGuard);
+            }
+        }
+        env.ConfigureHeap(s.defaultHeap,s.fallbackBytes,"DDL Default Fallback Heap",0xc0,4,s.parent,4);
+        s.fallback=heap;s.owned=1;
+    }
+    //30f9850 writes only +8; the shared allocator's type and remaining bytes are retained.
+    Write(static_cast<uint8_t*>(s.sharedContext)+8,heap);
+}
+void DestroyContexts(ContextLifecycleState& s,ContextLifecycleEnv& env) {
+    if(void* heap=s.fallback) {
+        if(s.owned)env.DestroyHeap(heap);
+        Write<uint64_t>(static_cast<uint8_t*>(s.sharedContext)+8,0);
+        s.fallback=nullptr;s.owned=0;
+    }
+    env.FreePages(s.entries,s.pageBytes,"DDL");
+    s.entries=nullptr;s.threadIds=nullptr;s.count=0;
 }
 }  // namespace msm2::settings

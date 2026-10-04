@@ -13,6 +13,9 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include <asm/prctl.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 
 using namespace msm2::settings;
 #define MSABI __attribute__((ms_abi))
@@ -391,6 +394,74 @@ struct ContextServices final : ContextEnv {
     }
 } contextServices;
 uint32_t MSABI NativeContextThreadId() {return contextServices.ThreadId();}
+
+struct ContextLifeCall {
+    unsigned kind;void* pointer;uint64_t first,second;uint32_t flags;std::string name;
+    std::array<uint8_t,0x48> globals;
+    bool operator==(const ContextLifeCall&) const = default;
+};
+std::vector<ContextLifeCall> contextLifeCalls;
+ContextLifecycleState* contextLife;
+uint8_t* contextLifeGlobals;
+alignas(64) std::array<uint8_t,16*0xf8+16*8+64> contextLifeMemory;
+alignas(64) std::array<uint8_t,512> contextLifeThread;
+unsigned contextLifeMutation,contextLifeBegins;
+void ContextLifeLog(unsigned kind,void* pointer=nullptr,uint64_t first=0,uint64_t second=0,
+                    uint32_t flags=0,const char* name="") {
+    ContextLifeCall call{kind,pointer,first,second,flags,name,{}};
+    std::memcpy(call.globals.data(),contextLifeGlobals,call.globals.size());contextLifeCalls.push_back(call);
+}
+struct ContextLifeServices final : ContextLifecycleEnv {
+    [[noreturn]] void DivisionFault() override {divisionFault=1;siglongjmp(failureJump,1);}
+    void* AllocatePages(uint64_t pageBytes,uint64_t pages,uint32_t flags,const char* name) override {
+        ContextLifeLog(0,nullptr,pageBytes,pages,flags,name);
+        if(contextLifeMutation==1)const_cast<uint32_t&>(contextLife->capacity)^=7;
+        if(contextLifeMutation==2)const_cast<uint64_t&>(contextLife->pageBytes)=8192;
+        if(contextLifeMutation==3)contextLife->fallback=&contextLife->defaultHeap;
+        if(contextLifeMutation==4)contextLife->owned^=1;
+        if(contextLifeMutation==5)const_cast<uint8_t&>(contextLife->createFallback)^=1;
+        return contextLifeMemory.data()+32;
+    }
+    void FreePages(void* allocation,uint64_t pageBytes,const char* name) override {
+        ContextLifeLog(1,allocation,pageBytes,0,0,name);
+        contextLife->count^=3;contextLife->threadIds=reinterpret_cast<uint64_t*>(contextLifeMemory.data()+40);
+    }
+    int32_t ThreadEpoch() override {return Read<int32_t>(contextLifeThread.data()+0x160);}
+    void BeginStatic(int32_t& guard) override {
+        ContextLifeLog(2,&guard,0,0,0);++contextLifeBegins;
+        guard=contextLifeMutation==6?13:-1;
+    }
+    void EndStatic(int32_t& guard) override {ContextLifeLog(3,&guard);guard=7;}
+    void RegisterDestructor(void* callback) override {ContextLifeLog(4,callback);}
+    void ConstructHeap(Heap& heap) override {ContextLifeLog(5,&heap);std::memset(heap.b,0,sizeof heap.b);}
+    void ConfigureHeap(Heap& heap,uint64_t bytes,const char* name,uint32_t flags,
+                       uint64_t alignment,void* parent,int32_t mode) override {
+        ContextLifeLog(6,&heap,bytes,alignment,flags,name);
+        ContextLifeLog(7,parent,uint32_t(mode));
+        Write<uint64_t>(heap.b+0x38,NameHash(name));Write(heap.b+0x60,mode);Write(heap.b+0x64,flags);Write(heap.b+0x70,parent);
+        if(contextLifeMutation==7)contextLife->fallback=contextLifeMemory.data()+32;
+    }
+    void DestroyHeap(void* heap) override {
+        ContextLifeLog(8,heap);std::memset(heap,0x69,16);
+        if(contextLifeMutation==8)const_cast<uint64_t&>(contextLife->pageBytes)=1024;
+        if(contextLifeMutation==9)contextLife->entries=contextLifeMemory.data()+40;
+    }
+} contextLifeServices;
+void* MSABI NativeContextPages(uint64_t pageBytes,uint64_t pages,uint32_t flags,const char* name) {
+    return contextLifeServices.AllocatePages(pageBytes,pages,flags,name);
+}
+bool MSABI NativeContextPagesFree(void* allocation,uint64_t pageBytes,const char* name) {
+    contextLifeServices.FreePages(allocation,pageBytes,name);return true;
+}
+void MSABI NativeContextBegin(int32_t* guard) {contextLifeServices.BeginStatic(*guard);}
+void MSABI NativeContextEnd(int32_t* guard) {contextLifeServices.EndStatic(*guard);}
+int MSABI NativeContextRegister(void* callback) {contextLifeServices.RegisterDestructor(callback);return 0;}
+Heap* MSABI NativeContextConstruct(Heap* heap) {contextLifeServices.ConstructHeap(*heap);return heap;}
+void MSABI NativeContextConfigure(Heap* heap,uint64_t bytes,const char* name,uint32_t flags,
+                                 uint64_t alignment,void* parent,int32_t mode) {
+    contextLifeServices.ConfigureHeap(*heap,bytes,name,flags,alignment,parent,mode);
+}
+void MSABI NativeContextDestroy(void* heap) {contextLifeServices.DestroyHeap(heap);}
 struct AssignmentCall {
     uint32_t kind,operation,length;uint64_t value;const char* text;
     std::string copied;void* field{};void* context{};bool raw{};
@@ -2628,6 +2699,101 @@ int main() {
                 Difference(reinterpret_cast<uint8_t*>(routingHeaps.data()),reinterpret_cast<uint8_t*>(routingExpected.data()),sizeof routingHeaps));return 1;
         }
     }
+    //Whole30a40a0/30a44e0 and leaf entry/scope/spin helpers stay original.
+    //The actual GS TLS read uses retained test storage; only page/heap/CRT services are controlled.
+    contextLifeGlobals=exe.at(0xc14df60);
+    auto* contextLifeConfig=exe.at(0xc1c47f4);
+    auto* contextPageBytes=exe.at(0x837c948);
+    ContextLifecycleState contextLifecycle{
+        exe.ref<uint32_t>(0xc1c47f4),exe.ref<uint64_t>(0x837c948),exe.ref<uint8_t>(0xc1c47f8),
+        exe.ref<uint64_t>(0x837c930),exe.ref<void*>(0xc1c4800),
+        exe.ref<uint8_t*>(0xc14df68),exe.ref<uint64_t*>(0xc14df70),exe.ref<uint32_t>(0xc14df78),exe.ref<int32_t>(0xc14df7c),
+        exe.ref<void*>(0xc14df80),exe.ref<uint8_t>(0xc14df88),exe.ref<Heap>(0xc14dfb0),exe.ref<int32_t>(0xc14e498),
+        exe.at(0xc14df98),exe.at(0x837a4d0),exe.at(0x837b668),exe.at(0x5291400)};
+    contextLife=&contextLifecycle;
+    exe.patch_jump(0x3133e00,reinterpret_cast<void*>(&NativeContextPages));
+    exe.patch_jump(0x3134090,reinterpret_cast<void*>(&NativeContextPagesFree));
+    exe.patch_jump(0x50673c8,reinterpret_cast<void*>(&NativeContextBegin));
+    exe.patch_jump(0x506735c,reinterpret_cast<void*>(&NativeContextEnd));
+    exe.patch_jump(0x50678b8,reinterpret_cast<void*>(&NativeContextRegister));
+    exe.patch_jump(0x312bc80,reinterpret_cast<void*>(&NativeContextConstruct));
+    exe.patch_jump(0x312cb60,reinterpret_cast<void*>(&NativeContextConfigure));
+    exe.patch_jump(0x312c1b0,reinterpret_cast<void*>(&NativeContextDestroy));
+    using ContextInit=void(MSABI*)(void* const*);
+    using ContextDestroy=void(MSABI*)();
+    const auto nativeContextInit=reinterpret_cast<ContextInit>(exe.at(0x30a40a0));
+    const auto nativeContextDestroy=reinterpret_cast<ContextDestroy>(exe.at(0x30a44e0));
+    alignas(64) std::array<uint8_t,128> contextTeb{};
+    std::array<void*,4> contextTls{};contextTls[2]=contextLifeThread.data();
+    Write(contextTeb.data()+0x58,contextTls.data());
+    const uint32_t oldTlsIndex=exe.ref<uint32_t>(0xc349cf0);exe.ref<uint32_t>(0xc349cf0)=2;
+    uint64_t priorGs=0;
+    if(syscall(SYS_arch_prctl,ARCH_GET_GS,&priorGs)||syscall(SYS_arch_prctl,ARCH_SET_GS,contextTeb.data()))std::abort();
+    struct RestoreContextGs {uint64_t prior;~RestoreContextGs(){if(syscall(SYS_arch_prctl,ARCH_SET_GS,prior))std::abort();}} restoreContextGs{priorGs};
+    std::array<uint8_t,0x540> contextLifeSaved,contextLifeExpected;
+    std::array<uint8_t,0x14> contextConfigSaved,contextConfigExpected;
+    std::array<uint8_t,64> contextForeign,contextForeignSaved,contextForeignExpected;
+    constexpr int32_t staticGuards[]={-1,0,1,10,INT32_MIN,INT32_MAX};
+    uint64_t contextInitializations=0,contextDestructions=0,contextFaults=0,contextStaticBegins=0,
+        contextConstructs=0,contextFallbackConfigurations=0,contextOwnedReleases=0,contextArgumentAliases=0;
+    for(unsigned c=0;c<60000;++c) {
+        Dirty(contextLifeGlobals,contextLifeSaved.size());Dirty(contextLifeConfig,contextConfigSaved.size());
+        Dirty(contextLifeMemory.data(),contextLifeMemory.size());Dirty(contextForeign.data(),contextForeign.size());
+        Write<uint32_t>(contextLifeConfig,c%17);
+        const uint64_t pageBytes=c%97==0?0:c%13==0?1:c%7==0?64:4096;
+        Write(contextPageBytes,pageBytes);Write<uint64_t>(exe.at(0x837c930),uint64_t(c)*0x1000);
+        Write<uint8_t>(contextLifeConfig+4,uint8_t(c%4!=0));Write<void*>(contextLifeConfig+12,contextForeign.data()+16);
+        contextLifecycle.entries=contextLifeMemory.data()+32;
+        contextLifecycle.threadIds=reinterpret_cast<uint64_t*>(contextLifeMemory.data()+40);
+        contextLifecycle.count=int32_t(c%17);
+        contextLifecycle.fallback=c%3==0?nullptr:c%3==1?static_cast<void*>(contextForeign.data()):static_cast<void*>(&contextLifecycle.defaultHeap);
+        contextLifecycle.owned=uint8_t(c%3);
+        contextLifecycle.staticGuard=staticGuards[(c/3)%std::size(staticGuards)];
+        Write(contextLifeThread.data()+0x160,staticGuards[(c/7)%std::size(staticGuards)]);
+        void* provided=c%5==0?contextForeign.data()+32:nullptr;
+        void* const* argument=c%11==0?&contextLifecycle.fallback:&provided;
+        const bool initialize=(c&1)==0;contextLifeMutation=(c/2)%10;
+        std::memcpy(contextLifeSaved.data(),contextLifeGlobals,contextLifeSaved.size());
+        std::memcpy(contextConfigSaved.data(),contextLifeConfig,contextConfigSaved.size());
+        const auto memorySaved=contextLifeMemory;contextForeignSaved=contextForeign;
+        contextLifeCalls.clear();contextLifeBegins=0;divisionFault=0;
+        if(!sigsetjmp(failureJump,1)) {if(initialize)nativeContextInit(argument);else nativeContextDestroy();}
+        const bool expectedFault=divisionFault;const auto expectedCalls=contextLifeCalls;
+        const uint64_t expectedPageBytes=Read<uint64_t>(contextPageBytes);
+        const unsigned expectedBegins=contextLifeBegins;
+        std::memcpy(contextLifeExpected.data(),contextLifeGlobals,contextLifeExpected.size());
+        std::memcpy(contextConfigExpected.data(),contextLifeConfig,contextConfigExpected.size());
+        const auto memoryExpected=contextLifeMemory;contextForeignExpected=contextForeign;
+        std::memcpy(contextLifeGlobals,contextLifeSaved.data(),contextLifeSaved.size());
+        std::memcpy(contextLifeConfig,contextConfigSaved.data(),contextConfigSaved.size());
+        Write(contextPageBytes,pageBytes);contextLifeMemory=memorySaved;contextForeign=contextForeignSaved;
+        contextLifeCalls.clear();contextLifeBegins=0;divisionFault=0;
+        if(!sigsetjmp(failureJump,1)) {
+            if(initialize)InitializeContexts(argument,contextLifecycle,contextLifeServices);
+            else DestroyContexts(contextLifecycle,contextLifeServices);
+        }
+        checks+=9;
+        if(bool(divisionFault)!=expectedFault || contextLifeCalls!=expectedCalls || contextLifeBegins!=expectedBegins ||
+           std::memcmp(contextLifeGlobals,contextLifeExpected.data(),contextLifeExpected.size()) ||
+           std::memcmp(contextLifeConfig,contextConfigExpected.data(),contextConfigExpected.size()) ||
+           contextLifeMemory!=memoryExpected || contextForeign!=contextForeignExpected || Read<uint64_t>(contextPageBytes)!=expectedPageBytes) {
+            std::printf("FAIL context lifetime%u init%d mutation%u globals+%zx memory+%zx calls%zu/%zu fault%d/%d\n",
+                c,initialize,contextLifeMutation,Difference(contextLifeGlobals,contextLifeExpected.data(),contextLifeExpected.size()),
+                Difference(contextLifeMemory.data(),memoryExpected.data(),memoryExpected.size()),contextLifeCalls.size(),expectedCalls.size(),bool(divisionFault),expectedFault);
+            return 1;
+        }
+        contextInitializations+=initialize;contextDestructions+=!initialize;contextFaults+=expectedFault;
+        contextStaticBegins+=expectedBegins;contextArgumentAliases+=initialize && c%11==0;
+        for(const auto& call:expectedCalls) {contextConstructs+=call.kind==5;contextFallbackConfigurations+=call.kind==6;contextOwnedReleases+=call.kind==8;}
+    }
+    exe.ref<uint32_t>(0xc349cf0)=oldTlsIndex;
+    if(!contextConstructs || !contextStaticBegins || !contextFallbackConfigurations || !contextOwnedReleases) {
+        std::puts("FAIL context lifecycle coverage");return 1;
+    }
+    std::printf("settings context lifecycle original: %llu initializes/%llu destroys/%llu DIV faults/%llu static begins/%llu constructors/%llu fallback configurations/%llu owned releases/%llu argument aliases;whole globals+entries+TLS+heap+guards+ordered platform calls0\n",
+        (unsigned long long)contextInitializations,(unsigned long long)contextDestructions,(unsigned long long)contextFaults,
+        (unsigned long long)contextStaticBegins,(unsigned long long)contextConstructs,(unsigned long long)contextFallbackConfigurations,
+        (unsigned long long)contextOwnedReleases,(unsigned long long)contextArgumentAliases);
     std::printf("settings input original: decode201/%llu bytes0, profile60000/%llu checks0; lexer%llu number%llu string%llu unit%llu filter%llu/%llu whole-reader/value/return checks0; units%llu accepted/%llu null/%llu alias, fatalfilters%llu\n",
         (unsigned long long)decodedBytes,(unsigned long long)profileChecks,(unsigned long long)lexerCalls,(unsigned long long)numberCalls,
         (unsigned long long)stringCalls,(unsigned long long)unitCalls,(unsigned long long)filterCalls,(unsigned long long)checks,
