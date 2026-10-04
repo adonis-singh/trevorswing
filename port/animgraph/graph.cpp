@@ -1485,7 +1485,9 @@ uint32_t Graph::Ready(const Instance& in) const {
 }
 
 uint32_t Graph::Request(uint32_t anim, float blend) {
-  const ClassDef& cls = data_->Class(anim);
+  const auto found = data_->classes.find(anim);
+  if (found == data_->classes.end()) return kMissingClassHandle;  // 28d0580 rejects before slot/blend writes.
+  const ClassDef& cls = found->second;
   UpdateBlends(0.0f, false);
   int layer = int(cls.layer());
   const bool newSlot = !layers_.count(layer);

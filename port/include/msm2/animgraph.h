@@ -101,6 +101,7 @@ std::string HeroModel(std::string_view hero);
 
 constexpr uint32_t kTagAny = 0xfe3ea8d6;
 constexpr uint32_t kUnresolved = 0xffffffff;
+constexpr uint32_t kMissingClassHandle = 0x80000004;  // 28d05c9: failed class lookup; graph is unchanged
 
 struct Data {
   std::unordered_map<uint32_t, ClassDef> classes;

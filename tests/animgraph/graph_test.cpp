@@ -138,6 +138,7 @@ struct Count {
 };
 
 struct Stats {
+  Count rejectedRequests;  // 28d0580's missing-class output; keeps the current layer intact
   Count swing, swingApprox, other, otherApprox;
   Count event, eventApprox;  // 0x3257000 first-event times
   // Root delta instances' sync window (+0x3d0): phase, and when it is >= 0 the floats 0x28b9c30 and the states read;
@@ -269,6 +270,11 @@ int main(int, char** argv) {
     const Clips& heroClips = *clips.at(hero);
     std::map<uint64_t, std::pair<Instance, const ts::CallRecord*>> pendingRoot;  // seq -> (recorded instance, pre)
     std::map<uint64_t, float> dt;
+    std::map<uint64_t, uint32_t> requestResults;
+    for (const auto& r : rec.records)
+      if (r.phase == 1 && rec.hooks.at(r.hook).name == "anim_request")
+        if (const auto* out = dump(rec, r, "out"); out && out->data.size() == 4)
+          requestResults[r.seq] = u32(out);
     for (auto& f : rec.frames)
       if (f.dt.size() == 8) dt[f.index] = float(f.dt_f64());
 
@@ -500,6 +506,13 @@ int main(int, char** argv) {
           ++s.requests;
           auto it = d.classes.find(anim);
           if (it == d.classes.end()) {
+            if (const auto out = requestResults.find(r.seq);
+                out != requestResults.end() && out->second == kMissingClassHandle) {
+              ++s.rejectedRequests.checked;
+              s.rejectedRequests.failed += g.Request(anim, blend) != out->second;
+              // The native rejected before slot/blend writes; do not invalidate the known base layer.
+              continue;
+            }
             // Not in the hero's animset: its layer is unknown, assume the base layer.
             if (s.missingClass++ < 3)
               std::fprintf(stderr, "  %s frame %llu: class %08x not in the data\n", dir.c_str(),
@@ -763,6 +776,7 @@ int main(int, char** argv) {
     total.rootUnknown += s.rootUnknown;
     total.rootMaxT = std::max(total.rootMaxT, s.rootMaxT), total.rootMaxQ = std::max(total.rootMaxQ, s.rootMaxQ);
     total.swing.add(s.swing);
+    total.rejectedRequests.add(s.rejectedRequests);
     total.swingApprox.add(s.swingApprox);
     total.other.add(s.other);
     total.otherApprox.add(s.otherApprox);
@@ -806,6 +820,8 @@ int main(int, char** argv) {
               (unsigned long long)total.advanceLegacy);
   std::printf("animgraph: %llu unsupported native updates without node clocks\n",
               (unsigned long long)total.advanceUnsupported);
+  std::printf("animgraph: missing-class request rejections %s (%llu failed)\n",
+              total.rejectedRequests.str().c_str(), (unsigned long long)total.rejectedRequests.failed);
   std::printf("animgraph: current of class (0x28cc1a0) %s match (%llu failed, %llu on unknown layers); retagged "
               "instance (0x28f3b50 + 0x28d7b40) %s (%llu failed)\n",
               total.findLayer.str().c_str(), (unsigned long long)total.findLayer.failed,
@@ -813,7 +829,8 @@ int main(int, char** argv) {
               (unsigned long long)total.instanceTag.failed);
   return total.swing.failed || total.event.failed || total.window.failed || total.trick.failed ||
                  total.fallMode.failed || total.root.failed || total.findLayer.failed || total.instanceTag.failed ||
-                 total.jointAnim.failed || total.jointEntity.failed || total.advanceUnsupported
+                 total.jointAnim.failed || total.jointEntity.failed || total.advanceUnsupported ||
+                 total.rejectedRequests.failed
              ? 1
              : 0;
 }

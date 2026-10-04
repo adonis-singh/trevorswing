@@ -344,6 +344,46 @@ void clipMetadata(ts::Oracle& o, ts::Checker& k, const char* dir) {
   std::printf("native clip event metadata %llu emitted commands across %llu installed classes\n",
               (unsigned long long)cases, (unsigned long long)classes);
 }
+
+MSABI void missingClass(void*, void** cls, void** set, uint32_t) { *cls = nullptr; *set = nullptr; }
+void rejectedRequests(ts::Oracle& o, ts::Checker& k) {
+  o.exe.patch_jump(0x28f8cb0, reinterpret_cast<const void*>(&missingClass));
+  const auto native = o.fn<MSABI void* (*)(void*, void*, uint32_t, uint32_t, float, uint64_t)>(0x28c7080);
+  auto data = std::make_shared<Data>();
+  ClassDef cls{}; cls.w[0] = 1;
+  data->classes.emplace(1, cls);
+  for (uint64_t j = 0; j != 100000; ++j) {
+    Graph graph(data, [](int) { return 0; });
+    const uint32_t handle = graph.Request(1, .25f);
+    auto* retained = const_cast<Instance*>(graph.ByHandle(handle));
+    retained->flags = kActive | (j % 2 ? kBlendIn : kBlendOut);
+    retained->blendElapsed = j % 2 ? .1f : 0.f;
+    retained->weight = .875f;  // An unintended UpdateBlends(0) would rewrite/drop these retained entries.
+    const Instance saved = *graph.ByHandle(handle);
+    alignas(16) std::array<uint8_t, 0xd30> component, before;
+    for (auto& byte : component) byte = uint8_t(draw());
+    before = component;
+    std::array<uint32_t, 3> out{draw(), draw(), draw()}, expected = out;
+    uint32_t hash;
+    do { hash = draw(); } while (hash == 1);
+    const float blend = number();
+    const void* result = native(component.data(), out.data() + 1, hash, draw(), blend, draw());
+    expected[1] = kMissingClassHandle;
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(out.data()), sizeof out},
+               {reinterpret_cast<const uint8_t*>(expected.data()), sizeof expected}, "native rejected request output/guards", j);
+    k.eq_u32(result == out.data() + 1, 1, "native rejected request return", j);
+    k.eq_bytes(component, before, "native rejected request keeps graph", j);
+    k.eq_u32(graph.Request(hash, blend), out[1], "missing class handle", j);
+    const auto* after = graph.ByHandle(handle);
+    k.eq_u32(graph.Layer(0).size(), 1, "rejected request keeps layer", j);
+    k.eq_u32(after && after->handle == saved.handle && after->flags == saved.flags &&
+             after->updates == saved.updates && after->blob == saved.blob &&
+             std::bit_cast<uint32_t>(after->blendElapsed) == std::bit_cast<uint32_t>(saved.blendElapsed) &&
+             std::bit_cast<uint32_t>(after->weight) == std::bit_cast<uint32_t>(saved.weight),
+             1, "rejected request keeps instance", j);
+  }
+  std::printf("native public rejected requests 100000, output/guards/return and retained graph unchanged\n");
+}
 }
 int main(int argc, char** argv) {
   if (argc != 2) { std::fprintf(stderr, "usage: graph_query_oracle <graph dir>\n"); return 2; }
@@ -355,5 +395,6 @@ int main(int argc, char** argv) {
   masks(o, k);
   readiness(o, k, argv[1]);
   clipMetadata(o, k, argv[1]);
+  rejectedRequests(o, k);
   return k.report();
 }

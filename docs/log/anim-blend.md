@@ -1670,3 +1670,26 @@ Retained graph replay consumption is still pending. Fresh run14 fall_rt100 has e
 fall-event differences; Peter Swing-launch28 retained updates remain explicit unsupported in that pin.
 The immutable full34 verifier is not rerun or changed. Actor/resource identity and event/audio delivery
 remain required owner inputs; no runtime/Feel promotion.
+
+## 2026-10-04 02:53 — Command-event oracle completion and rejected requests
+
+The identical-workspace event executor checks completed for both heroes and SIMD paths:
+200000 command trees, 300000 retained command shifts, 2340872 comparisons, zero differences.
+Full pose plus events on another8000 trees passes4672872 comparisons0. Caller scratch remains an
+explicit retained input; separate process runs can produce different event totals from different
+actual pre-call workspace bytes. No zeroing or output masking. Shared8d27f42bf Linux/all-targets and
+Windows plugin PASS, existing pose/query/Run/Ground/Perch/Launch/Crawl8/8 plus command-time/facing3/3
+PASS. Logs command-events/executor-workspace, shared-tests.log and time-facing.log.
+
+Fresh fall_rt100's frame4396 CornerBump_High_Lf_Partial/Additive requests both return80000004 in the
+original. Both definitions are absent from all24 actor-configured installed animsets. Original28c7080
+through28d0580 rejects a missing lookup before any graph/slot/blend/listener mutation. Graph::Request
+now returns that same error without updating retained layers; the replay distinguishes recorded
+rejections from missing successful classes and preserves the known base layer on a rejection.
+Native public-wrapper oracle100000 cases per SIMD path verifies whole component, guarded output,
+return pointer and retained port instance; query totals3946051 checks0 per path. Missing-class lookup
+is the controlled boundary, the public wrapper and error-writing instructions remain original.
+Logs command-events/rejected-request and corner-{class,request}-audit.{json,log}.
+
+Changed recorded-reader and final shared checks follow. Entity4302-4303 and four fall-event differences
+remain unresolved; the immutable run14 pin is unchanged. No whole-graph or Feel verification.
