@@ -388,6 +388,7 @@ struct HostRun::Impl::DriverEnv final : st::RunLifeEnv, st::RunTransitionsEnv, s
     }
 
     // RunMotionEnv
+    void MotionClipLookup() override { (void)m.graph.Current(0); }  // 0x13031ed: actual current lookup, result unused
     const st::RunSpeedCfg& SpeedCfg(int32_t gait) override {
         return m.tun->speed[gait == st::kGaitWalk ? 0 : gait == st::kGaitSprint ? 2 : 1];
     }

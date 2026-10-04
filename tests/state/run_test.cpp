@@ -171,6 +171,7 @@ struct Replay final : Seq, RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
 
   // RunStateEnv
   Vec3 MoverVelocity() override { return vec(kid("rn_movervel"), "v"); }
+  void MotionClipLookup() override { calls("rn_cliplookup"); }
   float TimeInState() override { return xmm0(kid("gm_timestate")); }
   float TimeInPhase() override { return xmm0(kid("gm_timephase")); }
   Mat4 ActorXform() override {
@@ -231,8 +232,6 @@ struct Replay final : Seq, RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
     return 0.0f;
   }
   float GraphTime() override {
-    // RunMotion's current-clip lookup is a pure read; the port reads the already supplied graph root.
-    if (peek() && peek()->name() == "rn_cliplookup") calls("rn_cliplookup");
     return xmm0(kid("gm_graphphase"));
   }
   bool GraphNearEnd() override { return call("rn_nearend"); }

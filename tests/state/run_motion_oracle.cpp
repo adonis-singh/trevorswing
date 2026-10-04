@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <vector>
 
 #include "msm2/state_run.h"
 #include "oracle.h"
@@ -58,21 +59,25 @@ struct Ctx {
   Mat4 m{};
   alignas(16) uint8_t cfg[kCfgs][0x40]{};
   int times = 0, vels = 0, tiss = 0, handles = 0, lookups = 0, roots = 0, speedCfg = -1, speedCalls = 0, steerCfg = -1;
+  std::vector<uint8_t> calls;
 } c;
 
 MSABI float s_time(const void* graph, uint32_t idx) {
   if (graph != c.graph || idx != 0 || c.times > 1) std::abort();
+  c.calls.push_back(3);
   return c.time[c.times++];
 }
 MSABI uint32_t* s_handle(const void* h, uint32_t* out, uint64_t z) {
   if (h != static_cast<const uint8_t*>(c.graph) + 0x70 || z != 0) std::abort();
   c.handles++;
+  c.calls.push_back(1);
   *out = 0x1234;
   return out;
 }
 MSABI void* s_lookup(const void*, uint32_t id) {
   if (id != 0x1234) std::abort();
   c.lookups++;
+  c.calls.push_back(2);
   return nullptr;
 }
 MSABI const void* s_root(const void* src) {
@@ -100,14 +105,17 @@ MSABI Mat4* s_xform(const void* actor, Mat4* out) {
 MSABI Vec3* s_vel(const void* mover, Vec3* out, uint8_t exclude) {
   if (mover != c.mover || exclude != 1) std::abort();
   c.vels++;
+  c.calls.push_back(4);
   *out = c.vel;
   return out;
 }
 
 struct Env : RunMotionEnv {
-  int times = 0, vels = 0, tiss = 0, speedCfg = -1, speedCalls = 0, steerCfg = -1;
-  float GraphTime() override { return c.time[times++]; }
-  Vec3 MoverVelocity() override { return vels++, c.vel; }
+  int times = 0, vels = 0, tiss = 0, lookups = 0, speedCfg = -1, speedCalls = 0, steerCfg = -1;
+  std::vector<uint8_t> calls;
+  void MotionClipLookup() override { ++lookups;calls.push_back(1);calls.push_back(2); }
+  float GraphTime() override { calls.push_back(3);return c.time[times++]; }
+  Vec3 MoverVelocity() override { calls.push_back(4);return vels++, c.vel; }
   float TimeInState() override { return tiss++, c.tis; }
   float TimeInPhase() override { std::abort(); }
   float PhaseTimerAge() override { std::abort(); }
@@ -216,6 +224,7 @@ int main(int argc, char** argv) {
     c.vel = vec(r, 8);
     for (int j = 0; j < 4; ++j) c.m.r[j] = {val(r, -1, 1), val(r, -1, 1), val(r, -1, 1), val(r, -1, 1)};
     c.times = c.vels = c.tiss = c.handles = c.lookups = c.roots = c.speedCalls = 0;
+    c.calls.clear();
     c.speedCfg = c.steerCfg = -1;
 
     alignas(16) RunDriver e = d;
@@ -235,6 +244,8 @@ int main(int argc, char** argv) {
     k.eq_u32(uint32_t(env.speedCfg), uint32_t(c.speedCfg), "speed config", i);
     k.eq_u32(uint32_t(env.steerCfg), uint32_t(c.steerCfg), "steering config", i);
     k.eq_u32(c.handles, c.lookups, "graph entity lookups", i);
+    k.eq_u32(env.lookups, c.lookups, "ported graph entity lookups", i);
+    k.eq_bytes(env.calls, c.calls, "handle/lookup/time/velocity call order", i);
     paths[c.handles == 0 ? (c.speedCalls ? 0 : 1) : (c.speedCalls ? 2 : c.times ? 3 : 4)]++;
   }
   std::fprintf(stderr, "speed %d, early zero %d, start then speed %d, root motion return %d, velocity/zero %d\n",

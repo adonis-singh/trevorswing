@@ -1003,6 +1003,7 @@ Vec3 RunMotion(RunDriver& d, const Vec3& dir, float speed, float target, float d
   if ((d.f34d & 8) && m.pubMode == 1) return {0.0f, 0.0f, 0.0f};
   if (uint8_t(d.phase - 2) <= 1 && (d.f34c & 8)) {
     if (d.f21a) d.f34c &= 0xfe;
+    env.MotionClipLookup();
     if (d.flags150 & 1) {
       if (d.phase != 3) return {0.0f, 0.0f, 0.0f};
       const Vec3 vel = env.MoverVelocity();

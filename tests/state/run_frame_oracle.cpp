@@ -68,7 +68,7 @@ enum Ev : uint8_t {
   eBump, eWallComp, eWallOk, eWallPoint, eWallEnded, eDrift, ePush, eSend, eTrav, eForced, eTimers, eSprint, eWant, eEffect, eCam, eGraph, eReq, eVel,
   eComp, eStick, eMag, eHalf, eMod, eMode, e150, eBtn, eTracker, eTblOverride, eTblMgr, eFull, eCut, eEnd1, eEnd2,
   eAvail, eResolve, eReady, eRelease, eVar, eEnum, eCombat, eInitDrv, eMsgType, eDriftHandle, eSubscribe, eBaseEnter,
-  eForcedOn, eTimersOn, eTimerTag, eBaseExit, eReleaseDrift, eHtt, eMmExit, eExitComp
+  eForcedOn, eTimersOn, eTimerTag, eBaseExit, eReleaseDrift, eHtt, eMmExit, eExitComp, eMotionClip
 };
 
 struct Log {
@@ -344,7 +344,10 @@ MSABI bool s_request(const void*, Vec3* facing, const wallrun::FacingRequest* q)
   return c.reqOk;
 }
 MSABI uint32_t* s_handle(const void*, uint32_t* out, uint64_t) { return *out = 0x1234, out; }
-MSABI void* s_lookup(const void*, uint32_t h) { return h == 0x77 && c.inst ? (void*)g_inst : nullptr; }
+MSABI void* s_lookup(const void*, uint32_t h) {
+  if(reinterpret_cast<uintptr_t>(__builtin_return_address(0))==g_base+0x13031f2)c.log.add(eMotionClip);
+  return h == 0x77 && c.inst ? (void*)g_inst : nullptr;
+}
 // vf110's callees
 MSABI bool s_end1(const void* g, float t, uint32_t z) {
   if (g != c.graph || t != 0.05f || z != 0) std::abort();
@@ -470,6 +473,7 @@ struct Env : RunLifeEnv {
   float PhaseTimerAge() override { return log.add(eAge), c.age; }
   bool CameraFacing(Vec3* dir) override { return log.add(eCam), *dir = c.cam, c.camOk; }
   float GraphTime() override { return log.add(eGraph), c.gtime; }
+  void MotionClipLookup() override { log.add(eMotionClip); }
   bool RequestFacing(Vec3* facing, const wallrun::FacingRequest& q) override {
     log.add(eReq, &q, 0x1b);
     *facing = facingOut(q);

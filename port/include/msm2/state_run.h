@@ -392,6 +392,7 @@ struct RunMotionIn {
 
 
 struct RunMotionEnv : virtual RunStateEnv {
+  virtual void MotionClipLookup() = 0;               // 0x13031ed: Handle_Get(graph+70), then28b6720; result unused
   virtual float GraphTime() = 0;                     // 0x28cc750([cache+0x50], 0)
   virtual const RunSpeedCfg& SpeedCfg(int32_t gait) = 0;
   // 0x107c820, then 0x107cfe0 for walk, then 0x107ccc0 when sprinting; the last one counts.
