@@ -41,6 +41,7 @@ struct Observer {
         auto* range=XRecordAllocRange();demand(range,"RECORD range");
         origin=root(0,0);
         range->device_events.first=ButtonPress;range->device_events.last=MotionNotify;
+        range->delivered_events.first=EnterNotify;range->delivered_events.last=EnterNotify;
         XRecordClientSpec clients=XRecordAllClients;
         context=XRecordCreateContext(display,0,&clients,1,&range,1);XFree(range);demand(context,"RECORD context");
         XSync(display,False);recording=XOpenDisplay(nullptr);demand(recording,"independent RECORD connection");
@@ -57,9 +58,9 @@ struct Observer {
             if(data->category==XRecordFromServer&&!data->client_swapped)for(size_t offset=0;offset+sizeof(xEvent)<=data->data_len*4;offset+=sizeof(xEvent)) {
                 xEvent event;std::memcpy(&event,data->data+offset,sizeof event);const auto type=event.u.u.type&0x7f;
                 const auto& p=event.u.keyButtonPointer;
-                if(type==ButtonPress||type==ButtonRelease||type==MotionNotify)
+                if(type==ButtonPress||type==ButtonRelease||type==MotionNotify||(type==EnterNotify&&p.event==self.window))
                     self.sources.push_back({type,
-                        type==MotionNotify?0u:unsigned(event.u.u.detail),p.time,double(p.rootX-self.origin[0]),double(p.rootY-self.origin[1]),
+                        type==MotionNotify||type==EnterNotify?0u:unsigned(event.u.u.detail),p.time,double(p.rootX-self.origin[0]),double(p.rootY-self.origin[1]),
                         double(p.rootX),double(p.rootY),p.state});
             }
         }catch(...){self.recordFailed=true;}
@@ -111,7 +112,35 @@ int main() try {
     demand(nativeWindow,"actual X11 window");Observer observer(nativeWindow);
     const auto drain=[&]{while(PlatformWindow::pollEvent()){};observer.drain();observer.sources.clear();};
     observer.motion(3,5);drain();
-    uint64_t retained=0,sourceChecks=0;uint32_t oldest=0;
+    uint64_t retained=0,sourceChecks=0;uint32_t oldest=0;unsigned enters=0;
+    for(unsigned trial=0;trial<8;++trial) {
+        observer.motion(-12,20+int(trial));drain();
+        if(trial&1)observer.key(XK_Shift_L,true);
+        if(trial&2)observer.key(XK_Control_L,true);
+        drain();
+        const int x=23+int(trial),y=37+int(trial);
+        observer.motion(x,y);const auto original=observer.observe(EnterNotify,0,x,y);
+        SDL_Delay(25);observer.motion(170+int(trial),130+int(trial));video.pumpEvents();
+        observer.motion(210+int(trial),180+int(trial));observer.drain();
+        bool matched=false;
+        while(auto event=PlatformWindow::pollEvent())if(event->kind==WindowEventKind::MouseEnter) {
+            demand(event->native.has_value(),"actual queued enter lacks original crossing packet");
+            const auto& native=*event->native;
+            demand(native.clock==WindowEventClock::X11ServerMilliseconds&&native.timestampMs==original.time&&
+                   native.globalPointer==std::array<int32_t,2>{int32_t(original.rootX),int32_t(original.rootY)},
+                   "enter time/root came from a later pointer event");
+            demand(native.pointer.has_value(),"enter packet state missing");
+            const auto& packet=*native.pointer;
+            demand((packet.knownButtons&0x1f)==0x1f&&packet.modifiers==(original.state&0xff)&&
+                   (packet.buttons&0x1f)==((original.state>>8)&0x1f),"enter state differs from independent RECORD packet");
+            demand(event->timestampNs!=0,"enter SDL timestamp missing");
+            ++enters;sourceChecks+=6;matched=true;
+        }
+        demand(matched,"actual mouse enter missing from retained queue");
+        if(trial&1)observer.key(XK_Shift_L,false);
+        if(trial&2)observer.key(XK_Control_L,false);
+        drain();
+    }
     // The action is observed before SDL receives it. A later server move occurs
     // before the UI pump, and a second move occurs before the retained queue is read.
     for(unsigned trial=0;trial<8;++trial)for(unsigned action=0;action<11;++action) {
@@ -179,16 +208,18 @@ int main() try {
     // UI and worker SDL producers have no native OS event, even when field values
     // coincide with real button/motion fields. Queue conversion must retain absence.
     unsigned synthetic=0;
-    for(bool worker:{false,true})for(unsigned action=0;action<4;++action) {
+    for(bool worker:{false,true})for(unsigned action=0;action<5;++action) {
         SDL_Event event{};const auto id=SDL_GetWindowID(sdl);const float marker=5000+float(action);
         if(action==0){event.type=SDL_EVENT_MOUSE_MOTION;event.motion.windowID=id;event.motion.x=marker;event.motion.y=marker;}
         if(action==1||action==2){event.type=action==1?SDL_EVENT_MOUSE_BUTTON_DOWN:SDL_EVENT_MOUSE_BUTTON_UP;
             event.button.windowID=id;event.button.button=SDL_BUTTON_LEFT;event.button.down=action==1;event.button.x=marker;event.button.y=marker;}
         if(action==3){event.type=SDL_EVENT_MOUSE_WHEEL;event.wheel.windowID=id;event.wheel.x=marker;event.wheel.y=marker;}
+        if(action==4){event.type=SDL_EVENT_WINDOW_MOUSE_ENTER;event.window.windowID=id;event.window.data1=int(marker);}
         if(worker)demand(std::async(std::launch::async,[&]{return SDL_PushEvent(&event);}).get(),"worker synthetic event");
         else demand(SDL_PushEvent(&event),"UI synthetic event");
         bool got=false;
-        while(auto converted=PlatformWindow::pollEvent())if(converted->platformType==event.type&&converted->x==marker) {
+        while(auto converted=PlatformWindow::pollEvent())if(converted->platformType==event.type&&
+                (action==4?converted->a==int(marker):converted->x==marker)) {
             demand(!converted->native,"synthetic SDL pointer event acquired native provenance");got=true;++synthetic;
         }
         demand(got,"synthetic event lost");
@@ -204,7 +235,7 @@ int main() try {
     }while(!relative&&SDL_GetTicks()<deadline);
     demand(relative!=0,"actual relative mouse movement missing");
     demand(SDL_SetWindowRelativeMouseMode(sdl,false),"release relative mode");
-    std::printf("boot_window_events_test: %llu actual RECORD motion/button/wheel events/%llu independent timestamp-root-clock-modifier-button-coverage checks/0 through pointer grabs; %u UI-worker synthetic +%u relative events unavailable; queue age up to%u ms; original source survives later modifier/middle-button releases and two pointer moves; higher XI2 buttons not independently covered\n",
-        (unsigned long long)retained,(unsigned long long)sourceChecks,synthetic,relative,oldest);
+    std::printf("boot_window_events_test: %llu actual RECORD motion/button/wheel events+%u enters/%llu independent timestamp-root-clock-modifier-button-coverage checks/0 through pointer grabs; %u UI-worker synthetic +%u relative events unavailable; queue age up to%u ms; original source survives later modifier/middle-button releases and two pointer moves; higher XI2 buttons not independently covered\n",
+        (unsigned long long)retained,enters,(unsigned long long)sourceChecks,synthetic,relative,oldest);
     return 0;
 }catch(const std::exception& e){std::fprintf(stderr,"boot_window_events_test: %s\n",e.what());return 1;}

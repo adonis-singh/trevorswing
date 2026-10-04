@@ -148,7 +148,8 @@ bool SDLCALL nativeEvent(void*,XEvent* event) {
     }else if((event->type==ButtonPress||event->type==ButtonRelease)&&event->xbutton.same_screen) {
         const auto& m=event->xbutton;mouseSource(event->type,m.window,m.time,m.button,m.x,m.y,m.x_root,m.y_root,corePointer(m.state));
     }else if((event->type==EnterNotify||event->type==LeaveNotify)&&event->xcrossing.same_screen) {
-        const auto& m=event->xcrossing;mouseSource(MotionNotify,m.window,m.time,0,m.x,m.y,m.x_root,m.y_root,corePointer(m.state));
+        const auto& m=event->xcrossing;mouseSource(event->type==EnterNotify?EnterNotify:MotionNotify,
+            m.window,m.time,0,m.x,m.y,m.x_root,m.y_root,corePointer(m.state));
     }
 #ifdef TSE_XI2_EVENT_METADATA
     else if(event->type==GenericEvent&&serverClock&&serverClock->xInputOpcode&&
@@ -177,7 +178,7 @@ bool SDLCALL enqueuedEvent(void*,SDL_Event* event) {
     // Their events remain unavailable and never touch this UI-owned side queue.
     if(!SDL_IsMainThread())return true;
     if(event->type==SDL_EVENT_MOUSE_MOTION||event->type==SDL_EVENT_MOUSE_BUTTON_DOWN||
-       event->type==SDL_EVENT_MOUSE_BUTTON_UP||event->type==SDL_EVENT_MOUSE_WHEEL) {
+       event->type==SDL_EVENT_MOUSE_BUTTON_UP||event->type==SDL_EVENT_MOUSE_WHEEL||event->type==SDL_EVENT_WINDOW_MOUSE_ENTER) {
         MouseMetadata record{*event,{}};
 #ifdef TSE_X11_EVENT_METADATA
         if(nativeMouse&&pumpingNativeEvents) {
@@ -186,8 +187,11 @@ bool SDLCALL enqueuedEvent(void*,SDL_Event* event) {
                 SDL_PROP_WINDOW_X11_WINDOW_NUMBER,0))==m.window;
             bool same=false;
             if(sameWindow&&event->type==SDL_EVENT_MOUSE_MOTION&&!m.motionUsed&&
-               (m.type==MotionNotify||m.type==ButtonPress)&&event->motion.x==m.x&&event->motion.y==m.y) {
+               (m.type==MotionNotify||m.type==EnterNotify||m.type==ButtonPress)&&event->motion.x==m.x&&event->motion.y==m.y) {
                 same=true;m.motionUsed=true;
+            }else if(sameWindow&&event->type==SDL_EVENT_WINDOW_MOUSE_ENTER&&m.type==EnterNotify&&!m.actionUsed) {
+                // SDL's enter and motion outputs can share the same original crossing packet.
+                same=true;m.actionUsed=true;
             }else if(sameWindow&&!m.actionUsed&&event->type==SDL_EVENT_MOUSE_WHEEL&&m.type==ButtonPress) {
                 // X11_HandleButtonPress: 4/5 vertical,6/7 horizontal; releases emit no wheel.
                 const float x=m.button==6?-1.f:m.button==7?1.f:0.f;
@@ -245,6 +249,8 @@ std::optional<WindowNativeEvent> takeMouseMetadata(const SDL_Event& event) {
     const auto bits=[](float a,float b){return std::bit_cast<uint32_t>(a)==std::bit_cast<uint32_t>(b);};
     const auto same=[&](const MouseMetadata& r){
         const auto& e=r.event;if(e.type!=event.type||e.common.timestamp!=event.common.timestamp)return false;
+        if(e.type==SDL_EVENT_WINDOW_MOUSE_ENTER){const auto& a=e.window;const auto& b=event.window;
+            return a.windowID==b.windowID&&a.data1==b.data1&&a.data2==b.data2;}
         if(e.type==SDL_EVENT_MOUSE_MOTION){const auto& a=e.motion;const auto& b=event.motion;
             return a.windowID==b.windowID&&a.which==b.which&&a.state==b.state&&bits(a.x,b.x)&&bits(a.y,b.y)&&bits(a.xrel,b.xrel)&&bits(a.yrel,b.yrel);}
         if(e.type==SDL_EVENT_MOUSE_WHEEL){const auto& a=e.wheel;const auto& b=event.wheel;
@@ -296,7 +302,7 @@ WindowEvent convert(const SDL_Event& event) {
     case SDL_EVENT_WINDOW_RESTORED:out.kind=K::Restored;break;
     case SDL_EVENT_WINDOW_FOCUS_GAINED:out.kind=K::FocusGained;break;
     case SDL_EVENT_WINDOW_FOCUS_LOST:out.kind=K::FocusLost;break;
-    case SDL_EVENT_WINDOW_MOUSE_ENTER:out.kind=K::MouseEnter;break;
+    case SDL_EVENT_WINDOW_MOUSE_ENTER:out.kind=K::MouseEnter;out.native=takeMouseMetadata(event);break;
     case SDL_EVENT_WINDOW_MOUSE_LEAVE:out.kind=K::MouseLeave;break;
     case SDL_EVENT_KEY_DOWN:case SDL_EVENT_KEY_UP:
         out.kind=event.type==SDL_EVENT_KEY_DOWN?K::KeyDown:K::KeyUp;

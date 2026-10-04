@@ -52,7 +52,7 @@ struct WindowEvent {
     float x=0,y=0;
     std::string text;
     // Present only when the backend captured and correlated the original event.
-    // X11 keys and correlated absolute pointer events carry time/root coordinates;
+    // X11 keys, mouse enters and correlated absolute pointer events carry time/root coordinates;
     // focus, raw relative motion and synthetic SDL events do not. An absent value
     // must not become a later cursor query. Fractional root pixels remain unavailable.
     std::optional<WindowNativeEvent> native;
