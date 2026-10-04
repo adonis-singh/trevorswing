@@ -282,7 +282,7 @@ void checkVoxelEnvironment(Context& context,Programs& gpu,const std::vector<uint
         msm2VoxelRasterDepth(native,fixed,services.selectedRaster);
         auto reference=native;reference.vs=&referenceVertex;reference.gs=nullptr;reference.resident=b.get();
         const auto before=gpu.stats();const auto cb=context.begin();gpu.beginBatch(cb);
-        // Keep six captured far-range negative cases; six local voxel-camera cases must read lit GI.
+        // Keep six captured far-range cases; also cover six local voxel-camera clip ranges.
         // Only fixture clip-range changes. The capture's eye/basis/world/light data remain actual.
         if(frame==6)(*viewport)[35*4+1]=bits(8.1f);
         gpu.updateBuffer(*viewportGpu,*viewport);

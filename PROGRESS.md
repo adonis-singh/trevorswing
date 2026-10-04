@@ -2111,6 +2111,23 @@ available without copied large exports. Regular voxel fixture first stopped on
 actual sampler5 border10000; no voxel draw verdict. Custom-border feature tests
 queued fe4080baf. Actual Actor/frame/Feel remains open.
 
+
+2026-10-04 physical border/environment shader: shared eedb9924a actual enabled
+formatless custom-border colours retained by raw float4 cache,333312 channels0,
+9guards/warm0. Volume/fur/scene pass and all72priorPNGs exact/Vulkan clean;
+viewed custom-border-checked scene/fur sheets retain rooftop crouches/parts.
+Regular PS_BaseMapMaterialVoxel b35811e51 controlled12frames/74496 six-UAV+depth
+words0/152 finite-positive RGB cells/all6directions,0nonfinite,warm0. Actual19
+captured globals/CB0/6 retained except explicit voxel viewport/clip-range fixture;
+primary65 is controlled capturedwhite choice. Viewed lighting-finite/environment-
+sheet.jpg:bluefar/warmnear smallvoxelmarks,nocharacter. EarlierRGB0 inference
+was wrong PNG byte unpack,notshader. Four actual captured Hair/Dual/Skin/SSS
+lighting dispatches0 after identical-alias repair; skin PASS and validation clean.
+Synthetic Skin16 red/alpha1–2ulp failures persist on old/current builds,retained
+for diagnosis;no tolerance widened. Existing14555 has no voxel draw,so no actual
+voxel capture/Actor/frame/full-suit/Feel claim. Logs voxel/lighting-{valid,finite}
+and custom-border-checked; native CPU/GPU frame producers remain required.
+
 ## 2026-10-04 00:01 — Phase 1 fresh camera entry (host-integration)
 
 Fresh GTA seeds now use the native previous-view camera activation, consumed
