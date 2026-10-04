@@ -71,7 +71,7 @@ import capstone
 from gta5 import BASE, img
 im = img()
 md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
-for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20):
+for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20, 0x16d9240):
     begin, end = im.func_of(routine, root=False)
     for ins in md.disasm(im.bytes(begin, end - begin), BASE + begin):
         print(f'{ins.address - BASE:x}')
@@ -79,7 +79,8 @@ PY
 )
     complete=(--executed "/dev/fd/$vehicle_clip_coverage_fd")
     factory=(--export 16d5790 --export cd45e0 --export 16d8e20
-             --export 16d9b20 --export 16db300 --export 16db600)
+             --export 16d9b20 --export 16db300 --export 16db600
+             --entry '16d9240=initializeSeatedTask=rcx:ptr->eax' --export 16d9240)
     local factory_sites=()
     mapfile -t factory_sites < <(python3 - <<'PY'
 import sys
@@ -89,7 +90,7 @@ from gta5 import BASE, img
 im = img()
 md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
 md.detail = True
-for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20):
+for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20, 0x16d9240):
     begin, end = im.func_of(routine, root=False)
     for ins in md.disasm(im.bytes(begin, end - begin), BASE + begin):
         if ins.mnemonic != 'call' or ins.address - BASE in (0x16d5a71, 0x16d5b1d):
@@ -97,6 +98,11 @@ for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20):
         if ins.address - BASE == 0xcd4601:
             print('cd4601=wr<uint64_t>(g[4]-8,G(0xcd4604)); '
                   'CallTrafficService(c,rd<uint64_t>(g[0]+0x30),g[4]-8);')
+            continue
+        if ins.operands[0].type == capstone.x86.X86_OP_MEM and ins.operands[0].mem.base == capstone.x86.X86_REG_RIP:
+            slot = ins.address + ins.size + ins.operands[0].mem.disp - BASE
+            print(f'{ins.address-BASE:x}=wr<uint64_t>(g[4]-8,G(0x{ins.address+ins.size-BASE:x})); '
+                  f'CallTrafficService(c,G(0x{slot:x}),g[4]-8,true);')
             continue
         if ins.operands[0].type != capstone.x86.X86_OP_IMM:
             raise RuntimeError('unexpected indirect factory call')

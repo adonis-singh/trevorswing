@@ -402,6 +402,174 @@ int seatedStateChecks(pe::Image& image,uint64_t cases) {
     return 0;
 }
 
+struct StartupFixture final : tse::traffic::TrafficServices {
+    using Event=FactoryFixture::Event;
+    struct State {
+        alignas(16) std::array<uint8_t,0x350> task{};
+        alignas(16) std::array<uint8_t,0x1700> ped{};
+        alignas(16) std::array<uint8_t,0x1600> vehicle{};
+        alignas(16) std::array<uint8_t,0x80> physics{},auxiliary{};
+        alignas(16) std::array<uint8_t,0x40> descriptor{},control{};
+        ReferenceState references;
+        std::array<uint64_t,9> calls{};
+        uint32_t random{};
+        bool contactAllowed{};
+        bool operator==(const State&) const=default;
+    } state;
+    tse::traffic::BootTrafficServices boot;
+    std::vector<Event> events;
+    uint64_t task() {return reinterpret_cast<uint64_t>(state.task.data()+16);}
+    uint64_t auxiliary() {return reinterpret_cast<uint64_t>(state.auxiliary.data()+16);}
+    uint64_t invoke(uint64_t target,uint64_t a,uint64_t b,uint64_t c,uint64_t d,uint64_t rsp) {
+        Event event{target,a,0,0,0,*reinterpret_cast<const uint64_t*>(rsp)};
+        unsigned slot;
+        switch(target) {
+        case 0xe939c0:slot=0;event.b=b;break;
+        case 0x18a0:slot=1;break;
+        case 0xe0b060:slot=2;event.b=b&255;event.c=c&255;event.d=uint32_t(d);break;
+        case 0x165a480:slot=3;event.b=b;break;
+        case 0xd62460:slot=4;break;
+        case 0xdec150:slot=5;event.b=uint32_t(b);break;
+        case 0x1b38870:slot=6;break;
+        case 0xcd4070:slot=7;event.b=uint32_t(b);break;
+        case 0x512292c:slot=8;event.a=0;break;
+        default:liftBadTarget(0x16d9240,target);
+        }
+        ++state.calls[slot];events.push_back(event);
+        switch(target) {
+        case 0xe939c0:return state.contactAllowed;
+        case 0x18a0:if(a!=0x60)liftBadTarget(0x16d936e,a);return auxiliary();
+        case 0xe0b060:
+            put(reinterpret_cast<void*>(a+0xc28),uint32_t(state.random&1?0:3));break;
+        case 0x165a480:return 0; // Explicit query-false fixture; animation-role branches remain outside this oracle.
+        case 0xd62460:put(reinterpret_cast<void*>(a+0x28),state.calls[slot]);break;
+        case 0xdec150:return reinterpret_cast<uint64_t>(state.descriptor.data());
+        case 0x1b38870:return 0;
+        case 0xcd4070:
+            if(uint32_t(b)!=1)liftBadTarget(0x16d96e4,b);
+            put(reinterpret_cast<void*>(a+0x38),uint32_t(b));break;
+        case 0x512292c:return state.random;
+        }
+        return state.calls[slot];
+    }
+    void call(LiftCpu& cpu,uint64_t target,bool imported) final {
+        const auto rva=liftCode(target);
+        switch(rva) {
+        case 0xe939c0:case 0x18a0:case 0xe0b060:case 0x165a480:case 0xd62460:
+        case 0xdec150:case 0x1b38870:case 0xcd4070:case 0x512292c:
+            if(imported!=(rva==0x512292c))liftBadTarget(0x16d9240,rva);
+            cpu.g[0]=invoke(rva,cpu.g[1],cpu.g[2],cpu.g[8],cpu.g[9],cpu.g[4]);return;
+        default:boot.call(cpu,target,imported);
+        }
+    }
+};
+extern "C" {
+uint64_t startupLeafTarget{},startupLeafRsp{};
+StartupFixture* startupFixture{};
+void startupNativeLeaf();
+uint64_t __attribute__((ms_abi)) startupNativeBody(uint64_t a,uint64_t b,uint64_t c,uint64_t d) {
+    return startupFixture->invoke(startupLeafTarget,a,b,c,d,startupLeafRsp);
+}
+}
+asm(".text\n.global startupNativeLeaf\nstartupNativeLeaf:\n"
+    "mov %r11,startupLeafTarget(%rip)\nmov %rsp,startupLeafRsp(%rip)\njmp startupNativeBody\n");
+int startupChecks(pe::Image& image,uint64_t cases) {
+    // Query-false/transition input gates are explicit. Actual ctor, seat lookup and registry are unmodified.
+    constexpr std::array<std::pair<uint32_t,uint32_t>,11> callees{{
+        {0x16d92e3,0xe939c0},{0x16d931c,0xdec150},{0x16d936e,0x18a0},{0x16d93d3,0xe0b060},
+        {0x16d9413,0x165a480},{0x16d94a0,0x165a480},{0x16d9607,0xd62460},
+        {0x16d969c,0xdec150},{0x16d96b0,0x1b38870},{0x16d96e4,0xcd4070},{0,0x512292c}}};
+    auto* thunks=static_cast<uint8_t*>(mmap(reinterpret_cast<void*>(image.base+image.size+0x100000),
+        4096,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0));
+    if(thunks==MAP_FAILED)return 2;
+    for(size_t n=0;n<callees.size();++n) {
+        const auto [site,target]=callees[n];
+        uint8_t code[]{0x49,0xbb,0,0,0,0,0,0,0,0,0x48,0xb8,0,0,0,0,0,0,0,0,0xff,0xe0};
+        put(code+2,uint64_t(target));put(code+12,reinterpret_cast<uint64_t>(&startupNativeLeaf));
+        std::memcpy(thunks+32*n,code,sizeof code);
+        if(!site)put(reinterpret_cast<void*>(image.va(target)),uint64_t(thunks+32*n));
+        else {
+            auto* instruction=reinterpret_cast<uint8_t*>(image.va(site));
+            if(*instruction!=0xe8)return 2;
+            put(instruction+1,int32_t(uint64_t(thunks+32*n)-uint64_t(instruction+5)));
+        }
+    }
+    // Original startup's actual transition input flag, not a code patch or inferred runtime value.
+    put(reinterpret_cast<void*>(image.va(0x47b5970)),uint8_t(1));
+    put(reinterpret_cast<void*>(image.va(0x2e97430)),uint64_t(0));
+    StartupFixture fixture;startupFixture=&fixture;
+    tse::traffic::TrafficServiceScope serviceScope(fixture);
+    tse::veh::BootVehicleBindings vehicleBindings(fixture);
+    using NativeCtor=void*(__attribute__((ms_abi)) *)(void*,void*,void*);
+    using NativeStart=uint32_t(__attribute__((ms_abi)) *)(void*);
+    const auto nativeAA=reinterpret_cast<NativeCtor>(image.va(0x16d6950));
+    const auto nativeAux=reinterpret_cast<NativeCtor>(image.va(0x16f2a10));
+    const auto nativeStart=reinterpret_cast<NativeStart>(image.va(0x16d9240));
+    alignas(16) std::array<uint8_t,0x10000> stack{};
+    const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x100+8);
+    std::mt19937_64 random(0x16d9240);
+    uint64_t checks=0,allocations=0,prior=0,early=0,drivers=0,timers=0,baseTransitions=0;
+    for(uint64_t i=0;i<cases;++i) {
+        fixture.state={};
+        for(auto& byte:fixture.state.task)byte=uint8_t(random());
+        for(auto& byte:fixture.state.ped)byte=uint8_t(random());
+        for(auto& byte:fixture.state.vehicle)byte=uint8_t(random());
+        for(auto& byte:fixture.state.auxiliary)byte=uint8_t(random());
+        initializeReferencePool(image,fixture.state.references,random(),i);
+        const auto task=fixture.task(),ped=reinterpret_cast<uint64_t>(fixture.state.ped.data());
+        const auto vehicle=reinterpret_cast<uint64_t>(fixture.state.vehicle.data());
+        put(fixture.state.ped.data()+8,uint16_t(0xffff));put(fixture.state.vehicle.data()+8,uint16_t(0xffff));
+        nativeAA(reinterpret_cast<void*>(task),reinterpret_cast<void*>(vehicle),nullptr);
+        put(reinterpret_cast<void*>(task+0x10),ped);
+        put(fixture.state.ped.data()+0xd0,i&1?reinterpret_cast<uint64_t>(fixture.state.physics.data()):uint64_t(0));
+        put(fixture.state.vehicle.data()+0xd0,i&2?reinterpret_cast<uint64_t>(fixture.state.physics.data()):uint64_t(0));
+        fixture.state.physics[0x4b]=uint8_t((i/4)&1);
+        put(fixture.state.vehicle.data()+0xc28,uint32_t(i%17));
+        fixture.state.vehicle[0xca0]=uint8_t(i%3);
+        fixture.state.vehicle[0xca1]=uint8_t(int(i/3%3)-1);
+        for(unsigned n=0;n<2;++n)put(fixture.state.vehicle.data()+0xca8+8*n,(i+n)%4?ped:uint64_t(0));
+        const auto control=reinterpret_cast<uint64_t>(fixture.state.control.data());
+        put(fixture.state.ped.data()+0x10d8,i%3?control:uint64_t(0));
+        put(fixture.state.ped.data()+0x20,reinterpret_cast<uint64_t>(fixture.state.descriptor.data()));
+        put(fixture.state.descriptor.data()+0x24,uint32_t(random()));
+        fixture.state.random=uint32_t(random()&0x7fff);fixture.state.contactAllowed=i%7;
+        put(reinterpret_cast<void*>(image.va(0x2e97268)),uint32_t(random()));
+        if(i%4==0) {
+            ++prior;
+            nativeAux(reinterpret_cast<void*>(fixture.auxiliary()+0x10),reinterpret_cast<void*>(vehicle),
+                      reinterpret_cast<void*>(ped));
+            put(reinterpret_cast<void*>(task+0x250),fixture.auxiliary());
+        }
+        const auto before=fixture.state;fixture.events.clear();
+        const auto result=nativeStart(reinterpret_cast<void*>(task));
+        const auto after=fixture.state;const auto events=fixture.events;
+        allocations+=after.calls[1];early+=!after.calls[7];baseTransitions+=after.calls[7];
+        timers+=after.calls[8];drivers+=after.vehicle[0xae8]!=before.vehicle[0xae8];
+        for(unsigned route=0;route<3;++route) {
+            fixture.state=before;fixture.events.clear();uint32_t got;
+            if(route==0)got=tse::veh::initializeDrivingAA(rsp,task);
+            else {
+                tse::boot::CallbackRegisters regs{};regs.gpr[1]=task;
+                const auto target=route==1?0x16d9240:0x16d8e20;
+                if(route==2)regs.gpr[8]=1; // Actual outer state0/stage1 calls the new startup body.
+                tse::boot::runCallback(rsp,G(target),regs);if(regs.gpr[4]!=rsp)return 1;
+                got=uint32_t(regs.gpr[0]);
+            }
+            checks+=3;
+            if(got!=result || fixture.state!=after || fixture.events!=events) {
+                std::fprintf(stderr,"AA startup case%llu route%u return/state/registry/services differs\n",
+                    (unsigned long long)i,route);return 1;
+            }
+        }
+    }
+    std::printf("seated AA startup:%llu native calls/%llu direct+boot+outer whole-state/registry/return/order checks/0; "
+        "%llu actualaux constructors/%llu prioraux/%llu early exits/%llu driver resets/%llu timers/%llu base transitions\n",
+        (unsigned long long)cases,(unsigned long long)checks,(unsigned long long)allocations,
+        (unsigned long long)prior,(unsigned long long)early,(unsigned long long)drivers,(unsigned long long)timers,
+        (unsigned long long)baseTransitions);
+    return allocations&&prior&&early&&timers&&baseTransitions?0:1;
+}
+
 struct ChildFixture final : tse::traffic::TrafficServices {
     struct State {
         alignas(16) std::array<uint8_t, 0x1e0> parent{}, old{};
@@ -543,13 +711,15 @@ int main(int argc, char** argv) {
     const bool childOnly = argc == 4 && std::strcmp(argv[3], "--child") == 0;
     const bool carOnly = argc == 4 && std::strcmp(argv[3], "--car") == 0;
     const bool seatedOnly = argc == 4 && std::strcmp(argv[3], "--aa-state") == 0;
-    if (argc != 2 && argc != 3 && !factoryOnly && !childOnly && !carOnly && !seatedOnly) return 2;
+    const bool startupOnly = argc == 4 && std::strcmp(argv[3], "--aa-startup") == 0;
+    if (argc != 2 && argc != 3 && !factoryOnly && !childOnly && !carOnly && !seatedOnly && !startupOnly) return 2;
     const uint64_t cases = argc >= 3 ? std::strtoull(argv[2], nullptr, 10) : 100000;
     if (!cases) return 2;
     auto image = pe::map(argv[1]);
     imageBase = image.base;
     if (factoryOnly) return factoryChecks(image, cases);
     if (seatedOnly) return seatedStateChecks(image, cases);
+    if (startupOnly) return startupChecks(image, cases);
     if (childOnly || carOnly) return childChecks(image,cases,carOnly);
     using Native = void*(__attribute__((ms_abi)) *)(void*, void*, int32_t, int32_t,
                                                    const void*, float, float, void*, const void*);

@@ -997,3 +997,47 @@ AA constructor and registry compose with controlled allocation; old-child
 virtual deletion is also controlled. No owning heap, task activation, seats/IK
 or Game driving proof. Evidence construction/child/shared/{verdict.json,
 ctest.log,child.log,car.log,state.log,source-check-final.log,status}.
+
+## 2026-10-04 07:47 — native seated startup and repaired replay routing
+
+Complete transferred16d9240 (449 instructions/38 CALL sites) as one new body in
+canonical dd. It initializes actual AA task/vehicle state, may create its0x60-byte
+auxiliary, consumes native seat/driver/timer inputs and selects required task/
+world/animation operations. Reuse existing16f2a10 auxiliary constructor and
+133ced0 seat lookup through fullCPU boot services; add startup and existing
+seat-lookup routes (44 bindings). There is no new constructor/lookup, default
+allocator, task activation or animation-role provider. Every unresolved callee
+and import remains mandatory. SeatedTaskStartup/initializeDrivingAA expose the
+body; state0/stage1 of the actual outer callback reaches it.
+
+Existing startup fixture native+portable each100k calls/900k direct+actualboot+
+outer return/whole-state/registry/service-order checks0:21,006 actual auxiliary
+constructors,25,000 prior auxiliaries,3,572 early returns,6,915 driver resets,
+72,419 rand-driven timers and96,428 base-transition calls. Actual AA/auxiliary
+constructors, seat lookup and reference pool are unmodified in the original.
+Eleven CALL/IAT boundaries are controlled identically. Query165a480=false and
+native transition input47b5970=1 are explicit fixture inputs; animation-role/
+resource expansion is outside this proof. Heap/base/world providers are required.
+All prior AAstate800k,child/car/state600k each and default5.25M checks remain0
+in both builds. Four owned units link against one shared1aceaa3a1 snapshot.
+
+Regeneration adopts the published native LOCKINC/DEC emitter, as world-population
+acknowledged07:34:8 existing bodies/9 sites change only from load/store to actual
+lockedAdd with identical flags. Every non-LOCK prior body hash remains exact;
+1287→1288 bodies, only16d9240 added. No atomic or unrelated body is reverted.
+
+Earlier AAshared95b00726e passes2.6M controlled-mode checks and5CTests, but its
+traffic22 ped-AI replay aborts because the common recording fixture rejects
+16db600. World transferred that three-case adapter block. SeatedTaskCall now
+routes16d9b20/16db300/16db600 to their actual canonical fullCPU bodies; both
+vehicle boot and the common fixture reuse it, preserving CALL stack and TEB.
+No native callee is patched in the held recording. The first wide vehicle-router
+attempt failed linking traffic-only targets; required ctor/seat boot services
+and the narrow traffic wrapper keep that library independent, without new link
+libraries or duplicate bodies. Focused held traffic22 ped-AI now completes all
+3 calls/3 port-native checks0 and6 original-record checks0. This development
+result uses two owned objects and the same pin; full shared45 regression follows.
+Evidence construction/startup/{body-audit.json,dev.status,dev-build*.log,
+native-aa-startup.log,portable-aa-startup.log,traffic22-ped-ai.log,
+traffic-dev.status,router-wide-link/traffic-dev-build.log} and
+construction/aa/shared/{exit.status,traffic_22.log,traffic/traffic_22/ped_ai.txt}.

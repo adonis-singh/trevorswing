@@ -44,6 +44,11 @@ void TaskReleaseCall(LiftCpu& cpu, uint64_t routine);
 void VehicleTaskState(LiftCpu& cpu);
 // Native16d8e20 seated AA state callback; all nineteen numeric states/stages retain required callee boundaries.
 void SeatedTaskState(LiftCpu& cpu);
+// Existing guarded AA callees16d9b20/16db300/16db600; preserve complete caller CPU, stack and TLS.
+void SeatedTaskCall(LiftCpu& cpu, uint64_t routine);
+// Native16d9240 startup on an actual AA task/ped/vehicle; may allocate/initialize its auxiliary+250.
+// Canonical constructor/seat lookup are reused; allocation, task state and world/animation services required.
+void SeatedTaskStartup(LiftCpu& cpu);
 // Nativecd45e0 installs RDX child into RCX parent+28, releasing a nonnull old child's vf+30
 // through mandatory native services, then using the actual reference registry. Caller owns all task/heap state.
 void InstallTaskChild(LiftCpu& cpu);

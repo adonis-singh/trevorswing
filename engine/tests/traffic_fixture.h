@@ -18,6 +18,9 @@ struct TrafficFixture final : tse::traffic::TrafficServices {
             }
         }
         switch(rva) {
+        // Native AA state callees retain their canonical bodies and entry CPU/stack/TLS.
+        case 0x16d9b20:case 0x16db300:case 0x16db600:
+            tse::traffic::SeatedTaskCall(cpu,target);return;
         case 0x1392b0: g[0]=allocate(g[2]);return;
         case 0x139650:case 0x33580:case 0x33f90: return;
         case 0x1388f0:case 0x138920:case 0x138150:case 0x1381b0: return; // single-thread physics fixture only

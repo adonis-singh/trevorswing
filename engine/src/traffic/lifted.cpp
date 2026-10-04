@@ -88,6 +88,15 @@ void TaskReleaseCall(LiftCpu& cpu,uint64_t routine) {
 
 void VehicleTaskState(LiftCpu& cpu) {fdd2140::lift_16d5790(cpu);}
 void SeatedTaskState(LiftCpu& cpu) {fdd2140::lift_16d8e20(cpu);}
+void SeatedTaskCall(LiftCpu& cpu,uint64_t routine) {
+    switch(liftCode(routine)) {
+    case 0x16d9b20: fdd2140::lift_16d9b20(cpu);return;
+    case 0x16db300: fdd2140::lift_16db300(cpu);return;
+    case 0x16db600: fdd2140::lift_16db600(cpu);return;
+    default: liftBadTarget(0x16d8e20,liftCode(routine));
+    }
+}
+void SeatedTaskStartup(LiftCpu& cpu) {fdd2140::lift_16d9240(cpu);}
 void InstallTaskChild(LiftCpu& cpu) {fdd2140::lift_cd45e0(cpu);}
 
 void PopulationSlotAllocate(LiftCpu& cpu) {ff7a350::f1e700f0(cpu);}
