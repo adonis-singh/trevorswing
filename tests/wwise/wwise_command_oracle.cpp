@@ -70,7 +70,7 @@ struct alignas(16) MessageHeap {
   std::array<uint64_t,4> sizes;
   std::array<uint8_t,16> tail;
 } messageHeap;
-std::array<uint8_t,12> sourcePeekCode,sourceConsumeCode;
+std::array<uint8_t,12> sourcePeekCode,sourceConsumeCode,messageCopyCode;
 size_t SourceMessages(ts::Oracle& o,size_t& totalChecks) {
   const auto construct=o.fn<MSABI void (*)(void*)>(0x3097700);
   const auto initialize=o.fn<MSABI bool (*)(void*,uint8_t*,uint64_t)>(0x30978c0);
@@ -80,6 +80,7 @@ size_t SourceMessages(ts::Oracle& o,size_t& totalChecks) {
   const auto copy=o.fn<MSABI bool (*)(void*,const void* const*,const uint64_t*,int32_t)>(0x3097bf0);
   std::memcpy(sourcePeekCode.data(),o.exe.at(0x3097930),sourcePeekCode.size());
   std::memcpy(sourceConsumeCode.data(),o.exe.at(0x3097b80),sourceConsumeCode.size());
+  std::memcpy(messageCopyCode.data(),o.exe.at(0x3097bf0),messageCopyCode.size());
   std::mt19937 rng(0x3097bf0);size_t checks=0,bad=0,copies=0,failed=0,wrapped=0,aliases=0,overlaps=0,nonpositive=0;
   const auto check=[&](bool good,unsigned n,const char* label) {
     ++checks;if(!good&&bad++<12)std::printf("source-message case%u %s differs\n",n,label);
@@ -88,6 +89,9 @@ size_t SourceMessages(ts::Oracle& o,size_t& totalChecks) {
   const auto snapshot=[&] {std::array<uint8_t,sizeof messageHeap> bytes;std::memcpy(bytes.data(),&messageHeap,bytes.size());return bytes;};
   const auto restore=[&](const auto& bytes) {std::memcpy(&messageHeap,bytes.data(),bytes.size());};
   const auto same=[&](const auto& bytes) {return std::memcmp(&messageHeap,bytes.data(),bytes.size())==0;};
+  const auto statusName=o.fn<MSABI const char* (*)(uint8_t)>(0x2d53ef0);
+  for(unsigned status=0;status<256;++status)check(std::strcmp(statusName(uint8_t(status)),msm2::audio::WwiseBankStatusName(uint8_t(status)))==0,
+                                              status,"native bank status complete enum/fallback");
   constexpr uint64_t capacities[]={0,4,40,64,128,512,1024};
   for(unsigned n=0;n<10000;++n) {
     randomize();const auto before=snapshot();construct(&messageHeap.queue);const auto after=snapshot();
@@ -843,7 +847,8 @@ struct SourcePostEnv : msm2::audio::SourcePostEnv,msm2::audio::SourceInstanceEnv
   msm2::audio::EventPlayPolicy externalPolicy;
   const char* caller=nullptr;const char* name=nullptr;
   uint32_t event=0,handle=0,mutations=0;
-  bool externalReady=true,delayed=true,dialog=false;
+  bool externalReady=true,delayed=true,dialog=false,pauseAnswer=true,delayPauseTest=false;
+  uint32_t pauseMutation=0;msm2::audio::SourceDelayedEvent lastDelayed{};
   size_t badBoundary=0;
   std::vector<SourcePostCall> calls;
   std::vector<std::array<uint64_t,2>> trace;
@@ -872,6 +877,8 @@ struct SourcePostEnv : msm2::audio::SourcePostEnv,msm2::audio::SourceInstanceEnv
     Log(40,id);policy=externalPolicy;return externalReady;
   }
   bool Delay(const msm2::audio::SourceDelayedEvent& req) override {
+    lastDelayed.bank=req.bank;lastDelayed.event=req.event;lastDelayed.source=req.source;lastDelayed.callback=req.callback;
+    lastDelayed.user=req.user;lastDelayed.instance=req.instance;lastDelayed.flags=req.flags;
     Log(41,uint64_t(req.bank),req.event,req.source,req.callback,req.user,req.instance,req.flags);
     if(mutations&4)Store(sourcePostHeap.instances[req.instance].bytes.data(),0x10,uint32_t(0x876a5132));
     return delayed;
@@ -889,8 +896,10 @@ struct SourcePostEnv : msm2::audio::SourcePostEnv,msm2::audio::SourceInstanceEnv
     if(mutations&64)Store(sourcePostHeap.sources[1].bytes.data(),0x60,std::bit_cast<float>(uint32_t(0x7fc163a1)));
     if(mutations&128)Store(sourcePostHeap.sources[1].bytes.data(),0x6e,uint16_t(2));
   }
-  void Pause(uint32_t source,uint32_t id,const char* eventName,const char* context,uint32_t flags,float time,uint16_t instance) override {
+  bool Pause(uint32_t source,uint32_t id,const char* eventName,const char* context,uint32_t flags,float time,uint16_t instance) override {
     Log(48,source,id,flags,std::bit_cast<uint32_t>(time),instance);calls.back().names[0]=Text(eventName);calls.back().names[1]=Text(context);
+    if(flags==2&&delayPauseTest&&(pauseMutation&1))ts::Oracle::get().exe.ref<uint32_t>(0x9f6a688)=0;
+    return pauseAnswer;
   }
   void AllocationFailed(uint32_t line,const char* context,uint32_t maximum,const char* sourceName) override {
     Log(50,line,maximum);calls.back().names[0]=Text(context);calls.back().names[1]=Text(sourceName);
@@ -924,7 +933,7 @@ MSABI void SourceCallback(const std::byte* bank,uint32_t id,uint32_t source,uint
 }
 MSABI void SourceTrack(uint32_t source,const char* bank,const char* name,float distance,uint8_t flags) {sourcePostEnv.Track(source,bank,name,distance,flags);}
 MSABI bool SourcePause(uint32_t source,uint32_t event,const char* name,const char* context,uint32_t flags,float time,uint16_t instance) {
-  sourcePostEnv.Pause(source,event,name,context,flags,time,instance);return true;
+  return sourcePostEnv.Pause(source,event,name,context,flags,time,instance);
 }
 MSABI uint8_t* SourceActor(uint32_t* id) {return sourcePostEnv.Actor(*id);}
 MSABI void SourcePosition(uint8_t* queue,uint32_t key,const std::array<float,4>* info) {sourcePostEnv.Position(queue,key,*info);}
@@ -1048,7 +1057,7 @@ MSABI void SourceWarning(const char*,uint32_t line,const char* format,...) {
     case 0x201:info.kind=SourcePostNotice::NoInstance;info.sourceName=__builtin_va_arg(args,const char*);break;
     case 0x210:info.kind=SourcePostNotice::InvalidExternalEvent;info.sourceName=__builtin_va_arg(args,const char*);break;
     case 0x21c:info.kind=SourcePostNotice::NullBank;info.sourceName=__builtin_va_arg(args,const char*);break;
-    case 0x221:info.kind=SourcePostNotice::BankError;info.sourceName=__builtin_va_arg(args,const char*);info.bankName=__builtin_va_arg(args,const char*);
+    case 0x7a6:case 0x221:info.kind=SourcePostNotice::BankError;info.sourceName=__builtin_va_arg(args,const char*);info.bankName=__builtin_va_arg(args,const char*);
       info.assetStatus=__builtin_va_arg(args,const char*);info.wwiseStatus=__builtin_va_arg(args,const char*);break;
     case 0x261:info.kind=SourcePostNotice::InvalidEvent;info.sourceName=__builtin_va_arg(args,const char*);(void)__builtin_va_arg(args,const char*);
       info.bankName=__builtin_va_arg(args,const char*);break;
@@ -1079,6 +1088,92 @@ MSABI void SourceNotice(const char* format,...) {
   }
   __builtin_ms_va_end(args);sourcePostEnv.Diagnostic(info);
 }
+struct alignas(16) DelayedHeap {
+  std::array<uint8_t,16> head;
+  std::array<msm2::audio::SourceDelayedEvent,3> requests;
+  std::array<uint32_t,8> events,sources;
+  std::array<uint8_t,16> tail;
+} delayedHeap;
+size_t CheckDelayed(ts::Oracle& o,msm2::audio::SourcePostContext& runtime,unsigned n,std::mt19937& rng,size_t& bad,
+                    size_t& waits,size_t& errors,size_t& posts,size_t& pauses) {
+  using namespace msm2::audio;
+  const auto held=sourcePostEnv.lastDelayed;
+  if(held.instance>=16||Load<uint16_t>(sourcePostHeap.instances[held.instance].bytes.data(),4)==0xffff)return 0;
+  auto& queue=o.exe.ref<SourceMessageQueue>(0x9f6a5d0);
+  auto& eventList=o.exe.ref<uint32_t*>(0x9f6a678);auto& sourceList=o.exe.ref<uint32_t*>(0x9f6a680);
+  auto& count=o.exe.ref<uint32_t>(0x9f6a688);auto& capacity=o.exe.ref<uint32_t>(0x9f6a68c);
+  std::array<uint8_t,sizeof delayedHeap> raw;for(auto& b:raw)b=uint8_t(rng());std::memcpy(&delayedHeap,raw.data(),raw.size());
+  auto& request=delayedHeap.requests[0];
+  request.bank=held.bank;request.event=held.event;request.source=held.source;request.callback=held.callback;
+  request.user=held.user;request.instance=held.instance;request.flags=held.flags;
+  eventList=delayedHeap.events.data()+1;sourceList=delayedHeap.sources.data()+1;capacity=4;count=rng()%5;
+  if(count&&rng()%4) {const uint32_t slot=rng()%count;eventList[slot]=held.event;sourceList[slot]=held.source;}
+  constexpr uint8_t firstStatuses[]={0,1,2,3,4,5,6,9};
+  const uint8_t first=firstStatuses[rng()%std::size(firstStatuses)],asset=rng()%3?3:5;
+  Store(sourcePostHeap.bank.data(),0x43,first);Store(sourcePostHeap.bank.data(),0,asset);
+  const uint8_t second=rng()%3?3:2,secondAsset=rng()%4?3:0;
+  const bool waiting=first!=3&&first!=2&&first!=5&&asset!=5&&asset!=0;
+  waits+=waiting;errors+=first==2||first==5||(first!=3&&(asset==5||asset==0));posts+=first==3;
+  InitializeSourceMessageQueue(queue,reinterpret_cast<uint8_t*>(delayedHeap.requests.data()),sizeof delayedHeap.requests);
+  const void* packet=&request;const uint64_t size=sizeof request;
+  if(!CopySourceMessages(queue,&packet,&size,1))std::abort();
+  const char* empty=reinterpret_cast<const char*>(o.exe.base+0x52fa863);
+  SourceDelayedConsumerContext context{runtime,queue,eventList,sourceList,count,capacity,empty};
+  sourcePostEnv.caller=empty;sourcePostEnv.pauseAnswer=rng()%3!=0;sourcePostEnv.delayPauseTest=true;sourcePostEnv.pauseMutation=rng()%4;
+  const auto memory=[&](bool restore,std::vector<uint8_t>& snapshot) {
+    size_t at=0;
+    const auto bytes=[&](void* p,size_t length) {
+      if(restore)std::memcpy(p,snapshot.data()+at,length);
+      else {const auto* b=static_cast<const uint8_t*>(p);snapshot.insert(snapshot.end(),b,b+length);}
+      at+=length;
+    };
+    const auto object=[&]<class T>(T& value){bytes(&value,sizeof value);};
+    object(sourcePostHeap);bytes(sourcePostEnv.manager,0x398);object(eventPostHeap);object(postCookieHeap);
+    object(env.record);object(env.queues);object(delayedHeap);object(queue);object(*env.state);
+    object(o.exe.ref<uint32_t>(0x9f6a5c0));object(o.exe.ref<uint64_t>(0x9f6ab08));object(o.exe.ref<uint64_t>(0xbae7c78));
+    object(runtime.callbackCount);object(eventList);object(sourceList);object(count);object(capacity);
+    object(runtime.audio.eventRegistry);object(runtime.audio.playingCounter);object(runtime.audio.playingManager);
+  };
+  const auto reset=[&](bool native) {
+    eventPostEnv.native=env.native=native;eventPostEnv.calls.clear();eventPostEnv.badBoundary=0;eventPostEnv.enters=0;env.calls.clear();
+    postCookieEnv.calls.clear();postCookieEnv.allocations=0;postCookieEnv.badBoundary=0;
+    sourcePostEnv.calls.clear();sourcePostEnv.trace.clear();sourcePostEnv.badBoundary=0;
+    o.exe.ref<uint8_t>(0xc2e9c5c)=env.state->ready;o.exe.ref<const void*>(0xc2e9cf8)=env.state->queue;
+  };
+  //Original queue code, not controlled answers, composes with original delayed consumer and SourcePost.
+  std::memcpy(o.exe.at(0x3097930),sourcePeekCode.data(),sourcePeekCode.size());
+  std::memcpy(o.exe.at(0x3097b80),sourceConsumeCode.data(),sourceConsumeCode.size());
+  const auto copyCode=messageCopyCode;
+  std::memcpy(o.exe.at(0x3097bf0),copyCode.data(),copyCode.size());
+  const auto native=o.fn<MSABI void (*)()>(0x2d51340);
+  std::vector<uint8_t> before,after,actual;memory(false,before);reset(true);
+  native();Store(sourcePostHeap.bank.data(),0x43,second);Store(sourcePostHeap.bank.data(),0,secondAsset);native();memory(false,after);
+  const auto sourceCalls=sourcePostEnv.calls;const auto eventCalls=eventPostEnv.calls;const auto cookieCalls=postCookieEnv.calls;
+  const auto trace=sourcePostEnv.trace;const auto queueCalls=env.calls;
+  const auto nativeBad=sourcePostEnv.badBoundary+eventPostEnv.badBoundary+postCookieEnv.badBoundary;
+  memory(true,before);reset(false);
+  DrainSourceDelayedEvents(context,sourcePostEnv,sourcePostEnv,eventPostEnv,postCookieEnv);
+  Store(sourcePostHeap.bank.data(),0x43,second);Store(sourcePostHeap.bank.data(),0,secondAsset);
+  DrainSourceDelayedEvents(context,sourcePostEnv,sourcePostEnv,eventPostEnv,postCookieEnv);memory(false,actual);
+  if(after!=actual&&bad<2) {
+    unsigned shown=0;for(size_t i=0;i<after.size()&&shown<8;++i)if(after[i]!=actual[i]) {
+      std::printf("  delayed+%zx native%02x port%02x\n",i,after[i],actual[i]);++shown;
+    }
+  }
+  const auto check=[&](bool good,const char* label){if(!good&&bad++<12)std::printf("delayed case%u first%u %s differs\n",n,first,label);};
+  check(after==actual,"whole actual queue/source/instances/callbacks/pause arrays/globals/guards");
+  check(sourceCalls==sourcePostEnv.calls&&eventCalls==eventPostEnv.calls&&cookieCalls==postCookieEnv.calls&&queueCalls==env.calls,
+        "ordered native delayed+SourcePost services/arguments/snapshots");
+  check(trace==sourcePostEnv.trace,"native cross-stage pause/failure/rotation order");
+  check(nativeBad==0&&sourcePostEnv.badBoundary==0&&eventPostEnv.badBoundary==0&&postCookieEnv.badBoundary==0,
+        "actual queue/post/source/registry required boundaries");
+  for(const auto& call:sourceCalls)pauses+=call.data[0]==48&&call.data[3]==2;
+  memory(true,before);sourcePostEnv.pauseAnswer=true;sourcePostEnv.delayPauseTest=false;sourcePostEnv.pauseMutation=0;
+  o.exe.patch_jump(0x3097930,(const void*)&ConsumerPeek);o.exe.patch_jump(0x3097b80,(const void*)&ConsumerConsume);
+  o.exe.patch_jump(0x3097bf0,(const void*)&SourceDelay);
+  return 4;
+}
+
 size_t SourcePosts(ts::Oracle& o,size_t& totalChecks) {
   using namespace msm2::audio;
   //Parent2d51bf0 and checked native lookup/instance/policy/radius/cookie/writer stay intact.
@@ -1091,7 +1186,8 @@ size_t SourcePosts(ts::Oracle& o,size_t& totalChecks) {
   const auto post=o.fn<MSABI SourceEventResult* (*)(SourceEventResult*,uint32_t,const std::byte*,uint32_t,const char*,const char*,uint64_t,uint64_t,uint16_t,uint32_t)>(0x2d51bf0);
   const auto acquire=o.fn<MSABI SourceInstanceRecord* (*)(uint8_t*,SourceRecord*,uint32_t,const char*)>(0x2d4d4c0);
   o.exe.patch_jump(0x3097930,(const void*)&ConsumerPeek);o.exe.patch_jump(0x3097b80,(const void*)&ConsumerConsume);
-  std::mt19937 consumerRng(0x2d51090);size_t consumerChecks=0,consumerLoops=0;
+  std::mt19937 consumerRng(0x2d51090);std::mt19937 delayRng(0x2d51340);
+  size_t delayedChecks=0,delayWaits=0,delayErrors=0,delayPosts=0,delayPauses=0;size_t consumerChecks=0,consumerLoops=0;
 
   o.exe.set_import("vcruntime140.dll!memset",o.crt<const void*>("memset"));
   std::array<void*,4> vtable{};vtable[3]=reinterpret_cast<void*>(&EventDestroy);
@@ -1196,6 +1292,7 @@ size_t SourcePosts(ts::Oracle& o,size_t& totalChecks) {
     check(sourcePostEnv.calls==expectedCalls&&eventPostEnv.calls==expectedEventCalls&&postCookieEnv.calls==expectedCookieCalls&&env.calls==expectedQueues&&sourcePostEnv.trace==expectedTrace&&
       nativeBad==0&&sourcePostEnv.badBoundary==0&&eventPostEnv.badBoundary==0&&postCookieEnv.badBoundary==0,n,"all ordered native service arguments/snapshots/callback boundaries");
     if(output->status==0&&output->token<16)consumerChecks+=CheckConsumer(o,runtime,output->token,n,consumerRng,bad,consumerLoops);
+    else if(output->status==2)delayedChecks+=CheckDelayed(o,runtime,n,delayRng,bad,delayWaits,delayErrors,delayPosts,delayPauses);
     success+=output->status==0;delays+=output->status==2;suppressed+=output->status==3;external+=uintptr_t(bank)==0x1274b991;preallocated+=instance!=0xffff;
     for(const auto& call:expectedCalls) {callbacks+=call.data[0]==46;positions+=call.data[0]==52;}
   }
@@ -1205,7 +1302,10 @@ size_t SourcePosts(ts::Oracle& o,size_t& totalChecks) {
     success,delays,suppressed,callbacks,positions,external,preallocated,checks,bad);
   check(consumerChecks>4000&&consumerLoops>500,0,"consumer retained successful release/reload coverage");
   std::printf("source-callback-consumer:%zu retained successful lifetimes/%zu looping/mock+actual queues/%zu composed checks/%zu mismatches\n",consumerChecks/8,consumerLoops,consumerChecks,bad);
-  totalChecks+=checks+consumerChecks;return bad;
+  check(delayedChecks>1000&&delayWaits>100&&delayErrors>100&&delayPosts>100&&delayPauses>20,0,"delayed retained ready/error/rotation/pause coverage");
+  std::printf("source-delayed-consumer:%zu retained two-step lifetimes/%zu waits/%zu errors/%zu ready/%zu pauses/%zu composed checks/%zu mismatches\n",
+              delayedChecks/4,delayWaits,delayErrors,delayPosts,delayPauses,delayedChecks,bad);
+  totalChecks+=checks+consumerChecks+delayedChecks;return bad;
 }
 
 struct CallbackHeap {

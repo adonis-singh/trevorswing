@@ -1549,3 +1549,42 @@ still required. No recorded-set verification or audible/Feel claim.
 Previous consumer7415f97d8 shared sound/source/release/command4/4PASS29.41s,
 Linux/Windows. Queue-specific shared proof follows publication. Delayed native
 consumer2d51340 complete252-line source read next; no implementation yet.
+
+## 2026-10-04 07:34 — Delayed bank-event consumer
+
+DrainSourceDelayedEvents ports complete2d51340 (all252 source lines/chunks) in
+existing sound_event files. Borrows checked actual9f6a5d0 queue and pendingpause
+event/source arrays9f6a678/680 with live count688/capacity68c. Ready43==3 reposts
+the retained request with native stable blank names BEFORE consuming, then
+retains native pending pause query/boolean result/append+swap removal, live array
+pointers/count rereads and signed compare/last-index behavior. SourcePostEnv::
+Pause corrected to actual bool return (sole owned fixture implementation);
+existing Post automaticpause still ignores return. Failed43==2/5 orasset0/5
+retains actual source lookup/inline bank status/asset diagnostic/early callback,
+then signextends instance word for checked release, consumes, swap-removes first
+pending pair. First still-loading request copies ALL40B before consume, requeues
+through same checked scatter-copy, ignores its status and returns; it does not
+loop over unchanged waiting requests. Native bank status2d53ef0 canonical pure
+mapper also ported, reused for actual inline branch;256 original enum/fallback
+names match without adding a fictitious status-provider call to that branch.
+Actual bank/source/queue/pause/registry services remain required.
+
+Same command oracle adds2127 actual retained delayed requests from unchanged
+60k SourcePosts, two calls with bank status transition:889 waits/961 errors/277
+ready/515 pendingpause calls. Original consumer+queue peek/consume/copy+SourcePost/
+instance/policy/radius/cookie/writer remain unmodified. Pause/asset/dialog/Actor/
+position/registry services controlled. Wholeheap/source/instance/callback/ring/
+pausearrays/globals/guards and full cross-stage ordered arguments/snapshots:
+8508 addedchecks0 native+portable each. Includes failedpause append, callback
+pause-count reset and guarded native negative last index. All prior proofs
+retained,256 bank status checks added;combinedcommands10118382/0 perbuild.
+source-delayed-consumer-{oracle,portable}.log. No captured-set/audible/Feel claim.
+
+Initial fixture coverage gate incorrectly used play-kind byte0 as allocation;
+actual delayed allocated row keeps kind0 until post. Corrected ONLY fixture gate
+to held source index+4!=ffff; all2127 retained requests now tested. Zero-coverage
+failure retained in source-delayed-consumer-kind-gate.log; production unchanged.
+
+Queue d451b1a03 shared sound/source/release/command4/4PASS29.25s,Linux/Windows;
+combined10109617/0. Actual Actor/asset+banks/playingregistry/thread/normalWwise
+consumer/positioned Player remain open; shared delayed checks follow publish.

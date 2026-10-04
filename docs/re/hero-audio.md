@@ -528,3 +528,16 @@ aliases/423 wraps. Source callback consumer adds actual original queue reader/
 consume composition:3006 retained lifetimes/1486loops/24048 checks0,combined
 commands10109617/0. Actual normal consumer/Actor/banks/registry/thread/positioned
 PCM still open. Consumer7415f97d8 shared4/4PASS29.41s.
+
+
+Complete2d51340 delayed consumer now reuses actual source queue/Post/Release.
+Loaded posts before consume then resolves pendingpause pair; failed banks
+diagnose/callback/release before consume+remove; first waiting row copies40B,
+consumes/requeues and RETURNS. Pending array live count/pointers, boolean Pause,
+signed last-index/append-swap ordering retained. Pure2d53ef0 status names reused
+for inline branch,256 original checks0. Native+portable2127 retained two-step
+requests/8508 checks0,889 waits/961 errors/277ready/515pauses;original consumer+
+queues+checked children intact,controlled actual engine services. Combined
+commands10118382/0. Allocated delayed instances have kind0; source+4!=ffff is
+the fixture live gate. Actual Actor/banks/registry/thread/normalconsumer/
+positionedPCM remain required. Queued451b1a03 shared4/4PASS29.25s.

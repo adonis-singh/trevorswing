@@ -151,7 +151,7 @@ struct SourcePostEnv {
   virtual void Callback(uint64_t callback,const std::byte* bank,uint32_t event,uint32_t source,
                         uint16_t instance,uint64_t user,uint32_t type,uint16_t data) = 0;
   virtual void Track(uint32_t source,const char* bank,const char* name,float distance,uint8_t flags) = 0; //2d396e0
-  virtual void Pause(uint32_t source,uint32_t event,const char* name,const char* context,
+  virtual bool Pause(uint32_t source,uint32_t event,const char* name,const char* context,
                      uint32_t flags,float time,uint16_t instance) = 0; //2d50640
 };
 //Complete2d51bf0: writes defined status/token only; actual source address feeds checked Wwise post.
@@ -182,6 +182,16 @@ struct SourceCallbackConsumerEnv {
 //Complete2d51090: completion/reload/duration handling; real queue+source/post/dialog services required.
 void DrainSourceInstanceCallbacks(SourceCallbackConsumerContext&,SourceCallbackConsumerEnv&,SourcePostEnv&,
                                   SourceInstanceEnv&,wwise::AudioEventPostEnv&,wwise::ExternalAudioCookieEnv&);
+
+struct SourceDelayedConsumerContext {
+  SourcePostContext& post;wwise::SourceMessageQueue& queue; //actual9f6a5d0, initialized storage required
+  uint32_t*& pauseEvents;uint32_t*& pauseSources;uint32_t& pauseCount;const uint32_t& pauseCapacity; //9f6a678/680/688/68c
+  const char* emptyName; //native stable empty resource52fa863
+};
+const char* WwiseBankStatusName(uint8_t); //complete2d53ef0; also inlined at2d51566
+//Complete2d51340: ready posts/error cleanup then drain; first still-loading request rotates once and returns.
+void DrainSourceDelayedEvents(SourceDelayedConsumerContext&,SourcePostEnv&,SourceInstanceEnv&,
+                              wwise::AudioEventPostEnv&,wwise::ExternalAudioCookieEnv&);
 
 using ConduitSoundResponseRecord = std::span<std::byte,0x190>;
 struct ConduitSoundResponseContext {

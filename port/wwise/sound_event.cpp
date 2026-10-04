@@ -529,6 +529,86 @@ void DrainSourceInstanceCallbacks(SourceCallbackConsumerContext& context,SourceC
   }
 }
 
+const char* WwiseBankStatusName(uint8_t status) {
+  constexpr const char* names[]={"None","Loading","Load Error","Loaded","Unloading","Unload Error","Unloaded"};
+  return status<7?names[status]:"Unknown";
+}
+void DrainSourceDelayedEvents(SourceDelayedConsumerContext& context,SourcePostEnv& env,SourceInstanceEnv& instances,
+                              wwise::AudioEventPostEnv& audio,wwise::ExternalAudioCookieEnv& cookies) {
+  auto& runtime=context.post;
+  while(auto* bytes=wwise::PeekSourceMessage(context.queue,40)) {
+    auto* request=reinterpret_cast<SourceDelayedEvent*>(bytes);
+    const auto* bank=request->bank;
+    if(!bank)throw std::invalid_argument("native delayed event bank is unbound");
+    if(EventValue<uint8_t>(bank,0x43)==3) {
+      SourceEventResult ignored;
+      PostSourceEvent(ignored,request->source,request->bank,request->event,context.emptyName,context.emptyName,
+                      request->callback,request->user,request->instance,request->flags,runtime,env,instances,audio,cookies);
+      wwise::ConsumeSourceMessage(context.queue,40);
+      const uint32_t count=context.pauseCount;
+      if(count) {
+        if(!context.pauseEvents||!context.pauseSources)throw std::invalid_argument("native delayed pause lists are unbound");
+        const uint32_t source=request->source;
+        auto* sources=context.pauseSources;auto* events=context.pauseEvents;
+        for(uint32_t index=0;index<count;++index) {
+          if(sources[index]!=source)continue;
+          const uint32_t event=request->event;
+          if(events[index]!=event)continue;
+          if(int32_t(index)<0)break;
+          if(!env.Pause(source,event,context.emptyName,context.emptyName,2,0,0xffff)) {
+            const uint32_t live=context.pauseCount;
+            if(live<context.pauseCapacity) {
+              context.pauseEvents[live]=event;context.pauseSources[live]=source;++context.pauseCount;
+            }
+          }
+          const uint32_t live=context.pauseCount;
+          if(int32_t(index)<=int32_t(live)) {
+            const int64_t last=int32_t(live-1);
+            context.pauseEvents[int32_t(index)]=context.pauseEvents[last];
+            context.pauseSources[int32_t(index)]=context.pauseSources[last];--context.pauseCount;
+          }
+          break;
+        }
+      }
+    } else if(EventValue<uint8_t>(request->bank,0x43)==2||EventValue<uint8_t>(request->bank,0x43)==5||
+              EventValue<uint8_t>(request->bank,0)==5||EventValue<uint8_t>(request->bank,0)==0) {
+      const auto* source=FindPoolSource(runtime.sources,request->source);
+      const char* sourceName=source?EventValue<const char*>(source->bytes.data(),0x40):"<unknown source>";
+      const char* wwiseStatus=WwiseBankStatusName(EventValue<uint8_t>(bank,0x43));
+      const char* bankName=EventValue<const char*>(bank,0x10);
+      const char* assetStatus=env.AssetLoadStatus(EventValue<uint8_t>(bank,0));
+      SourcePostDiagnostic detail{SourcePostNotice::BankError,0x7a6,context.emptyName,context.emptyName};
+      detail.sourceName=sourceName;detail.bankName=bankName;detail.assetStatus=assetStatus;detail.wwiseStatus=wwiseStatus;
+      env.Diagnostic(detail);
+      if(request->callback)env.Callback(request->callback,request->bank,request->event,request->source,
+                                      request->instance,request->user,0,0);
+      ReleaseSourceInstance(runtime.instances,uint32_t(int32_t(int16_t(request->instance))),instances);
+      wwise::ConsumeSourceMessage(context.queue,40);
+      const uint32_t count=context.pauseCount;
+      if(count) {
+        if(!context.pauseEvents||!context.pauseSources)throw std::invalid_argument("native delayed pause lists are unbound");
+        const uint32_t sourceID=request->source;
+        auto* sources=context.pauseSources;auto* events=context.pauseEvents;
+        for(uint32_t index=0;index<count;++index) {
+          if(sources[index]!=sourceID||events[index]!=request->event)continue;
+          if(int32_t(index)<0)break;
+          if(int32_t(index)<=int32_t(count)) {
+            const int64_t last=int32_t(count-1);
+            events[int32_t(index)]=events[last];
+            context.pauseSources[int32_t(index)]=context.pauseSources[last];--context.pauseCount;
+          }
+          break;
+        }
+      }
+    } else {
+      std::array<uint8_t,40> held;std::memcpy(held.data(),bytes,held.size());
+      wwise::ConsumeSourceMessage(context.queue,40);
+      const void* message=held.data();const uint64_t size=held.size();
+      wwise::CopySourceMessages(context.queue,&message,&size,1);return;
+    }
+  }
+}
+
 SourceEventResult DispatchSourceEvent(SourceEventContext& context, const SourceSoundEvent& event,
                                       uint64_t callback, uint64_t user, uint8_t postFlag, SourceEventEnv& env) {
   SourceEventResult result;

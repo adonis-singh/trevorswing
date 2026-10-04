@@ -1494,6 +1494,21 @@ sharedcommand result follows.
 - Consumer7415f97d8 shared audio4/4PASS29.41s,Linux/Windows; queue shared checks
   follow publication. No rendered session.
 
+## 2026-10-04 07:34 (character-audio) Delayed native bank-event consumer
+
+- Complete2d51340 uses actual queue/Post/Release; loaded post-before-consume,
+  failed-bank cleanup, first-wait40B rotation-and-return and pendingpause
+  boolean/append/swap/live rereads match native. Actual source/bank/pause/registry
+  services required; SourcePostEnv Pause now retains real bool return.
+- Same oracle native+portable2127 retained two-step requests/8508 added whole
+  state/order checks0 each;889 waits/961 errors/277 ready/515 pauses. Original
+  consumer+queue+checked children intact. Complete256 bankstatus names0;
+  combinedcommands10118382/0. Logs scratch/character-audio/source-delayed-consumer-{oracle,portable}.log.
+  Initial fixture kind0/live gate corrected, no production workaround.
+- Queue d451b1a03 shared4/4PASS29.25s,Linux/Windows. Actual Actor/asset+banks/
+  playingregistry/thread/normalconsumer/positionedPCM still open. No rendered
+  session or recorded-set/audible acceptance.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.
