@@ -1786,3 +1786,28 @@ known descriptors and1330 types outside the traversal/audio reader. Every known 
 matches; wrong original hash or group produces no descriptor. Total4004059 checks0 perpath, original
 emitter/executor intact and controlled clip/tag resolution only. command-events/bridge/oracle-{native,
 portable}.log. Actual character6lifetimes/36 authored outputs retain installed fields and correlate hash/group/class/handle/time with raw native outputs; final clip_events170196/0. Shared5284c5f26 Linux/all-targets+Windows plugin PASS;11 executed event/query/assets/Run/Ground/Perch/Launch/Crawl/Crest CTests PASS. Wallrun fixture/host could not start in CTest because ignored volumes/.venv is absent from published sources; exact published fixture script/host arguments using the existing installed interpreter PASS118/0. Original not-run log retained; no source or tolerance change. Logs bridge/{headcheck,shared-tests,wallrun-fixture,wallrun-host}. Actor dispatch remains owner-input gated, no Feel claim.
+
+## 2026-10-04 04:25 — Bound native queries and frame consumers
+
+BindEvents now borrows the actual character Clips, Rig and retained query workspace. FirstEvent runs
+original28d7820's maxCount1 before final sorting; EventsOf uses the unlimited native query, then retains
+only owned descriptors. The query validates emitted class/handle against the actual input instance,
+including probes which need not belong to a live layer. Unbound numerical replays still use TSAG metadata.
+Original native+portable each3072 bound queries/2340 described outputs0, across both installed heroes;
+full query suite4014152 comparisons0/path. The recycled oracle workspace outlives the bound Graph.
+
+Graph::SetFrameEvents retains the actual character's native descriptor outputs. Bound Events() returns
+that frame cache, so existing Run landing and Ground Idle/Roll consumers receive the same native
+selection as GraphSwingAnim.events(). The separate character descriptor cache is deleted. No Run,
+Ground, Ported or actor/audio handlers are edited. Character reset/predecessor clears the actual cache.
+
+Existing clip_events test now checks100 installed leaf classes/6000 native frames against emitted
+payload identity/time/class/handle, replacing its manual-clock comparison. Actual constructor plus
+two resets per hero keep query context and both frame APIs consistent:36 authored outputs over6
+lifetimes; complete table/payload+frame/lifetime suite172273 checks0. Initial native recording workspace
+and pre-emission retained trees remain absent and explicit; no whole-graph or Feel promotion.
+
+Shared d62a132d4 Linux/all-targets+Windows plugin PASS;13/13 affected CTests PASS45.18s, including
+Run/Ground/Perch/Launch/Crawl/Wallrun/Crest, native event queries and assets. Lead's published fixture
+interpreter fix removes the prior wallrun not-run boundary. Logs command-events/frame-cache/{headcheck,
+shared-tests,check}.log and bound-query/oracle-{native,portable}.log.

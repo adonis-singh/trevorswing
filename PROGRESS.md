@@ -2119,3 +2119,5 @@ retained materialref correction; firstnativeSEGV/GDB retained/body unchanged.
 25runSlice roots checked;835parent fixture stillcontrolled until real legal
 ordinary contact, remainingasset/material/virtual/world providers mandatory.
 Evidence `data/scratch/physics-runtime/contact-record-update-fixed/physics.log`.
+
+2026-10-04 04:25 anim-blend: bound FirstEvent/EventsOf now use actual Clips/Rig/native query arena; first-query max1 applies before sorting. Original native+portable each3072 bound queries/2340 owned outputs0, full query4.014M0/path. Bound graph Events() now shares character's actual native frame cache with existing Run/Ground consumers; separate descriptor cache removed.100 leaf classes/6000 native frames plus6character lifetimes/36 authored outputs1722730. Sharedd62a132d4 Linux/Windows+13/13 CTests PASS45.18s. Unbound TSAG replay path/recorded initial-workspace gaps and actor dispatch remain; no whole-graph/Feel claim. command-events/frame-cache/shared-tests.log.
