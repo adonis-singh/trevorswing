@@ -5,13 +5,15 @@
 #include <cstring>
 #include <deque>
 #include <filesystem>
+#include <memory>
 #include <stdexcept>
 #include <string>
 namespace tse::vk::test {
 [[noreturn]] inline void CaptureFail(const char* message) {throw std::runtime_error(message);}
 template <typename T>
 std::vector<T> ReadFile(const std::string& path) {
-  FILE* f = std::fopen(path.c_str(), "rb");
+  const std::unique_ptr<FILE,decltype(&std::fclose)> owner(std::fopen(path.c_str(),"rb"),&std::fclose);
+  FILE* f=owner.get();
   if (!f) CaptureFail(("open " + path).c_str());
   std::fseek(f, 0, SEEK_END);
   const long n = std::ftell(f);
@@ -19,7 +21,6 @@ std::vector<T> ReadFile(const std::string& path) {
   if(n<0 || size_t(n)%sizeof(T))CaptureFail(("invalid byte size " + path).c_str());
   std::vector<T> v(size_t(n) / sizeof(T));
   if (std::fread(v.data(), sizeof(T), v.size(), f) != v.size()) CaptureFail(("read " + path).c_str());
-  std::fclose(f);
   return v;
 }
 
@@ -107,7 +108,8 @@ struct CaptureDispatch {
 
 inline void LoadBindings(const std::string& dir, const char* file, CaptureDispatch& c, Bindings& out, bool strict = false) {
   using K = Programs::BufferKind;
-  FILE* f = std::fopen((dir + "/" + file).c_str(), "r");
+  const std::unique_ptr<FILE,decltype(&std::fclose)> owner(std::fopen((dir+"/"+file).c_str(),"r"),&std::fclose);
+  FILE* f=owner.get();
   if (!f) CaptureFail(("open " + dir + "/" + file).c_str());
   char line[512];
   while (std::fgets(line, sizeof line, f)) {
@@ -173,7 +175,6 @@ inline void LoadBindings(const std::string& dir, const char* file, CaptureDispat
       }
     }
   }
-  std::fclose(f);
 }
 
 } // namespace tse::vk::test
