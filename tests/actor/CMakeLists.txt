@@ -476,3 +476,14 @@ target_include_directories(asset_queue_portable PRIVATE ${PROJECT_SOURCE_DIR}/te
 target_compile_definitions(asset_queue_portable PRIVATE TSE_SIMD_PORTABLE=1)
 target_link_libraries(asset_queue_portable PRIVATE msm2port)
 add_test(NAME asset_queue_portable COMMAND asset_queue_portable)
+
+add_executable(asset_load_request_oracle asset_load_request_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(asset_load_request_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(asset_load_request_oracle PRIVATE msm2port)
+add_test(NAME asset_load_request_oracle COMMAND asset_load_request_oracle)
+add_executable(asset_load_request_portable asset_load_request_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp
+    ${PROJECT_SOURCE_DIR}/port/actor/resource_request.cpp)
+target_include_directories(asset_load_request_portable PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_compile_definitions(asset_load_request_portable PRIVATE TSE_SIMD_PORTABLE=1)
+target_link_libraries(asset_load_request_portable PRIVATE msm2port)
+add_test(NAME asset_load_request_portable COMMAND asset_load_request_portable)
