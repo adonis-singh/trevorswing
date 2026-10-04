@@ -2376,3 +2376,31 @@ MXCSR modes and callback-mutated config covered. Shared-body refactor retains
 all prior settings tests and their original input/RNG sequences unchanged.
 Evidence game-loop/configured-heap/{headcheck,checks}.log. Native multiheap
 startup, actual profile/registered metadata/component/Actor/time/Game pending.
+
+2026-10-04 18:18 — actual heap backing and native mode1 physical chains
+
+Complete312bfa0 page rounding/protection/output gates and312c3e0 release now
+reuse canonical heap functions. AllocateMemoryPages3133e00 composes existing
+Reserve/Commit/Release, including failed-commit rollback without an extra error
+query. Release3134090 is byte-identical in behavior to3134190, so no duplicate
+port/API was added. Native heap argument and selected free page/name are unused.
+Required actual small/large quanta and OS/diagnostic services stay explicit.
+
+Shared6929c938760488af2a822663a1e62c6e8126161e Linux/Windows+6/6PASS5.17s:
+new nativeportable each160000 roots/960000 output/page/error/import-order0,
+5599 original DIV faults/8000 output aliases/33029 failed-commit rollbacks.
+Original backing/platform parents remain intact; only OS imports+diagnostic
+are controlled. Callback-mutated page sources, names/output words, signed BOOL,
+NULL gates, protection priorities and wrapped products remain compared exactly.
+Prior linear nativeportable/platform regression retained.
+
+Msm2Memory now implements HeapBackingEnv over the sole owned PlatformMemory;
+caller supplies both native quanta and mandatory arena diagnostic service.
+Actual original mode1 Init/Allocate/Free/Destroy→original backing/platform→OS
+chains64 vs portable API64 compare10560 whole heap/offset/size/payload checks0,
+1560064 real payload bytes/704 reuse frees. Only three owned pointer fields are
+normalized across independent physical reservations; remaining header bytes and
+allocation offsets/sizes/payloads match. Original UCRT memset remains native.
+Prior64 InitAllocator physical chains7039447/7008256 bytes unchanged. Logs
+heap-backing/{headcheck,checks}.log. Actual authored profile/pool/settings/type/
+component/Actor/time/Game startup remains open; no live Actor or Feel claim.

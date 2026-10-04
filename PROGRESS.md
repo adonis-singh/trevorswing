@@ -4059,3 +4059,10 @@ routes23550calls/88704native0, recording/memory/snapshotSHA exact,exit0.
 Previous45uncovered16d391f/90AApre differences repaired. Original-recorded
 75724checks/3304failures remain unchanged; no full driving/Feel.
 Evidence construction/mode-query/recorded-shared/verdict.json.
+
+2026-10-04 18:18 — lead: complete backing312bfa0/312c3e0→3133e00/platform
+binds Msm2Memory mode1. Shared6929c9387 Linux/Windows+6/6PASS5.17s;nativeportable
+each160k/960k state/order0,5599DIV/33029rollback. Real64 original/runtime TLSF
+chains10560 heap/offset/size/payload0,1.56M bytes/704 reuse frees;prior physical
+and linear inputs unchanged. Actual profile/pool/type/Actor/Game startup open,
+no live/Feel. Evidence game-loop/heap-backing;docs/log/lead.md.
