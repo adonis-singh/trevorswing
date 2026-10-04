@@ -124,9 +124,9 @@ std::array<uint32_t,2> msm2FurLod(const Msm2FurLodInput& input) {
                           mul(dz,f(input.viewActor,0x28)));
     const float objectScale=maximum(maximum(f(input.object,0x78),f(input.object,0x74)),f(input.object,0x70));
     const float distance=maximum(sub(depth,mul(objectScale,radius)),0.f);
-    const float offset=settings.value700>=0.f?-settings.value700:1.f;
+    const float offset=settings.value700>=0.f?-settings.value700:std::bit_cast<float>(0x40155555u);
     if(0.f<=settings.value700)hint=0.f;
-    const float inverse=hint>0.f?div(1.f,hint):0.f;
+    const float inverse=hint>0.f?div(std::bit_cast<float>(0x40555555u),hint):0.f;
     float layers=1.f; // native 2b4571e initializes the retained entry-local value
     if(!input.singleLayer) {
         const float fraction=minimum(maximum(sub(mul(distance,inverse),offset),0.f),1.f);

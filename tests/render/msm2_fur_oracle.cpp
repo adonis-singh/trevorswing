@@ -115,8 +115,9 @@ int main() {
     std::array<uint8_t,0x28> scene{};
     std::array<uint8_t,0x80> sourceMaterial{},sourceSubset{},sourceObject{},viewActor{},lodEntry{};
     float scaleOverride=0;uint8_t singleLayer=0;
+    const uint64_t objectPointer=reinterpret_cast<uint64_t>(sourceObject.data());
     put(state.data(),0,reinterpret_cast<uint64_t>(scene.data()));
-    put(state.data(),0x10,reinterpret_cast<uint64_t>(sourceObject.data()));
+    put(state.data(),0x10,reinterpret_cast<uint64_t>(&objectPointer));
     put(state.data(),0x68,reinterpret_cast<uint64_t>(&scaleOverride));
     put(state.data(),0x220,reinterpret_cast<uint64_t>(&singleLayer));
     put(scene.data(),8,reinterpret_cast<uint64_t>(view.data()));
