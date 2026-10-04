@@ -4607,3 +4607,11 @@ first failure logs preserved. No mode1/size/pointer fallback or loaded Actor
 claim. Next confirmingrun is Vehicle's same authored Asset prefix before Lead
 normal Resource/Model Acquire. Details docs/log/character-audio.md23:12,
 evidence data/scratch/character-audio/private-heap/{manifest.json,*comparison.log}.
+
+
+2026-10-04 23:10 lead: owned native Actor Acquire48d6ecd65 Linux/Windows+
+runtime1PASS442checks0: actual BODY records/queue/reacquire/cancellation with
+explicit archive/locale, no loaded Actor. Harness-transferred answer_diff reader
+now preserves available frozen15ab comparisons and fails6 missing hooks instead
+of abort;18027/18305 numeric differences remain. No traversal/Feel acceptance.
+Evidence docs/log/lead.md and scratch/lead/game-loop/answer-coverage.

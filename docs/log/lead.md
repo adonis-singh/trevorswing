@@ -2580,3 +2580,39 @@ and shared17fd Testing/Temporary/LastTest.log. Concrete next blockers transferre
 Vehicle actual mode4 AssetHeap wrappers, Character physical private-heap,
 Physics actual DAT1/load/queue/failure, Renderer Model default/GPU producers,
 Anim actual RenderSettings source; lead owns their runtime composition.
+
+
+2026-10-04 23:10 — owned Actor Acquire and complete answer coverage reporting
+
+Normal Actor resource consumer243bb8938 published48d6ecd65; shared Linux/
+Windows+msm2_actor_resources_test1/1PASS0.02s,442 runtime checks0. Existing16
+Create/discard lifetimes are retained. Added actual installed Peter/Miles BODY
+Acquire→availability→native c0 queue→resident reacquire→cancel/discard checks,
+real UID/bitmap/owned names/priority sequence/refcounts and '*' deferred path.
+The caller supplies Archives and ArchiveLanguageState explicitly. Actual parsed
+AssetManager warning storage and installed filter/sequence are retained; no
+implicit language or loaded state/Actor identity. Future live locale startup
+must use295dae0's authored language setters, not the test's cold fixture.
+
+Physics completion writer identified at whole29606f0→2960330; LoadAssetRecord
+returns4/5 but never publishes ready state. The completed load/DAT1/queue/failure
+API482576 checks0 perpath is reused; the same Physics owner now owns complete
+HandleLoad/state producer. Actual AssetHeap mode4 wrappers and physicalheap,
+Render container and Model default/GPU providers remain the runtime blockers.
+
+Harness23:03 transferred answer_diff missing-hook reader. Sourcee23f84c7b
+shared Linux/Windows passed. Both exact frozen15ab matched-host/standalone files
+now print available tracker/hunter/InitAnim/Zip/Jump comparisons to the end:
+6 missing-hook coverage failures each,18027 host/18305 standalone numerical
+differences; both rc1 instead of abort134 on tm_pointlaunch. Existing tolerances,
+frame pairing, raw fields and first differences are unchanged. Missing children
+are explicit unavailable coverage; absent roots are skipped without answers.
+All numeric differences also contribute rc1. No defaults or acceptance claim.
+
+Controlled scratch-only reflink of the same reference adds only a zero-call
+launch hook definition: absence6 becomes coverage5, recorded launch0 explicit,
+available tracker/hunter output byte-identical and rc1 retained. Original source
+and answer files untouched. Unreadable/size/schema errors still fail normally.
+Evidence scratch/lead/game-loop/actor-acquire-runtime and answer-coverage
+{headcheck,host,standalone,controls,captured-zero-launch}.log. No game/render
+rerun. Returned available first differences to Harness/Host owners.
