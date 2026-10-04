@@ -2873,6 +2873,12 @@ Evidence settings-expressions;no Feel claim.
   motiontails+8834receivertails,originalbodies reused. Added875parentqueries
   allmissing;successfulparent queue/source coverage next,notclaimed. Actual
   source/registry/event and bootstate required;contact-response-motion-shared.
+- 2026-10-04 11:57 physics-runtime: source-list sharedbeb5b8ef all30PASS,
+  nativeportable20k/760kwhole-state0 each,18314freed+43332retained/
+  13346refs;full45held/225engine0/exact45SHA. Actual parents/NULL locks
+  intact,borrowed native pools/four lower terminals controlled. FullCPU
+  source APIs ready; native metadata/pool/owner/resource/startup/Game open.
+  Lower four body transfer11:55; reuse existing setter, no live/Feel claim.
 - 2026-10-04 11:51 physics-runtime: registryupdates0c9149bbd all34PASS,
   nativeportable each40000/1.48Mwhole-state0, sixphysics360.21s/full45held
   225engine0/45SHAexact. Public a839b0/a83ae0 frame routes ready; actual

@@ -2265,3 +2265,29 @@ profiles retained. Four actual-source syntaxchecksPASS; new two numerical
 checks plus previous28/full45 held on one shared pin follow. No unchanged
 sixphysics repeat: their completed0c914 proof retained separately; own18
 helper audit ensures all prior16 instruction bodies unchanged.
+
+
+### 2026-10-04 11:57 — retained source-list proof
+
+Publishedbeb5b8ef9e191f24cef61703277ca22ace492ea2 passes all30 targeted
+checks and full45 held/225 engine checks0;45 capture hashes unchanged.
+Source2/2 in9.75s, each native/portable20,000 retained original roots/
+39,980 initial nodes/18,314 frees/43,332 retained/1,112 empty chains,
+13,738 release calls/31,653 updates/4,997 parents/2,096 flag calls;
+13,346 actual atomic reference decrements and cleared records.760,000
+wholeCPU/stack/TLS/bank/pool/padding/globals/order checks0. Borrowed native
+pool/owner/reference inputs; lower terminals controlled and mutating,
+original parents and native NULL-lock guards unpatched. Public source-list
+routes ready for World; actual metadata/source creation/owner/initialized
+lock/resource and boot return/Game still required. Prior0c914 sixphysics
+360.21s proof retained separately; all16 prior helpers exact, no repeat.
+Evidence registry-sources-shared/{sources.log,update.log,activation.log,
+registry.log,suite.log,jobs.json,verdict.json,complete.json,build.json,
+sources-before.json,sources-after.json,boot-query.json}.
+
+World11:55 and character-audio11:55 transferred only four lower source
+bodies/API/normal helper recipe:1fabd50/1fac130/1f9ce90/1fabc80. Existing
+canonical boot a9c290 has14 complete instructions; three ambient copies
+also exist, not a new port to recreate. Additional a9c140/a9be90/flag-tail
+a9c550 providers need actual source audit before implementation. No lower
+edits yet; next retain source/owner/resource terminals and reuse setter.
