@@ -1,5 +1,6 @@
 // Installed GE-Proton11-3 wineserver alloc_hardware_message444f0.
 #pragma once
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <span>
@@ -63,4 +64,26 @@ struct HardwareQueueServices {
 // lifetime. Required services remain explicit on each used native branch.
 void queueHardwareMessage(uint64_t desktop,uint64_t message,uint32_t flags,
                           HardwareQueueState&,HardwareQueueServices&);
+struct HardwareMouseServerState {
+    uint64_t& currentThread;
+    uint32_t& error;
+    uint64_t rawProcessList; // actual process-list sentinel, nodes at process+1c0
+};
+using HardwareRawMousePacket=std::array<uint8_t,80>;
+struct HardwareMouseServerServices {
+    std::function<uint64_t(uint64_t thread,uint32_t flags)> createQueue;
+    std::function<uint64_t(uint64_t object)> grabObject;
+    std::function<uint64_t()> visibleWindowStation;
+    std::function<uint64_t(uint64_t station)> inputDesktop;
+    std::function<uint32_t(uint64_t station,uint64_t desktop)> setInputDesktop;
+    std::function<uint32_t(uint32_t window)> fullWindowHandle;
+    std::function<void(uint64_t desktop,uint64_t process,HardwareRawMousePacket&)> rawInput;
+    std::function<uint32_t(uint64_t desktop,uint64_t message,uint32_t hook,
+                           uint64_t wparam,uint64_t queue)> lowLevelHook;
+};
+// Installed request7A parent4b380, mouse branch only. Actual live server state,
+// heap, registration and external raw/hook services are mandatory on used edges.
+void sendServerMouse(std::span<const uint8_t,68> request,std::span<uint8_t,28> reply,
+                     HardwareMouseServerState&,HardwareMouseServerServices&,
+                     HardwareMessageHeap&,HardwareQueueState&,HardwareQueueServices&);
 }
