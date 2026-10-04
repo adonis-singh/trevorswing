@@ -351,6 +351,18 @@ bool ReadUnit(Reader& reader,void* value) {
     }
     return true;
 }
+void SkipFilters(Reader& reader,Errors& errors) {
+    if(!reader.b[0x140] && !Read<uint32_t>(reader.b+0xd48)) return;
+    auto* token=reader.b+0x118;
+    while(Read<uint32_t>(token)==4) {
+        NextToken(reader,token);
+        if(Read<uint32_t>(token)==3) {
+            NextToken(reader,token);
+            if(Read<uint32_t>(token)!=0) errors.Fatal(reader,"A filter name must follow a !");
+        } else if(Read<uint32_t>(token)!=0) errors.Fatal(reader,"A filter name or ! must follow a ?");
+        NextToken(reader,token);
+    }
+}
 bool ReadFilter(Reader& reader,std::span<const uint32_t> profiles,Errors& errors) {
     const bool invert=Read<uint32_t>(reader.b+0x118)==3;
     if (invert) NextToken(reader,reader.b+0x118);

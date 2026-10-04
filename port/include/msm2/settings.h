@@ -40,6 +40,7 @@ bool ReadNumber(Reader&, void* token);  // 31516f0
 bool ReadString(Reader&, void* token, uint32_t mode);  // 31518f0
 bool ReadUnit(Reader&, void* value);  // 314f7a0; optional value+10 uint64, aliasing allowed
 bool ReadFilter(Reader&, std::span<const uint32_t> sortedProfiles, Errors&);  // 31521f0
+void SkipFilters(Reader&,Errors&);  //3153af0; inactive/alias statement prefix
 SceneSettings* ConstructSceneSettings(SceneSettings&);  //2ff7490; zeros full type
 bool ResetSceneSettings(SceneSettings&);  //2ff7460; native defaults preserve tail padding
 void AssignInteger(Reader&, uint32_t operation, uint64_t value, Errors&);  //314f240; current typed selector

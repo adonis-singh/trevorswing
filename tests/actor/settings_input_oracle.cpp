@@ -608,6 +608,28 @@ int main() {
            std::memcmp(containerGlobals,registrationExpected.data(),registrationExpected.size())) {std::printf("FAIL container registration%u\n",c);return 1;}
         ++registrations;registrationGates+=!enabled || initialized;registrationAliases+=enabled && !initialized && c%3<2;
     }
+    using SkipCall=void(MSABI*)(Reader*);
+    const auto nativeSkip=reinterpret_cast<SkipCall>(exe.at(0x3153af0));
+    constexpr const char* skippedFilters[]={"?game Scene {", "?!game ?final ActorMax", "?i30 ?!other Scene", "?23 X", "?\"bad\" X", "?!23 X",
+        "?!\"bad\" X", "?!!game X", "?? X", "? X", "?! X", "?game ?!i30 ?prod Scene", "Scene {", "", "?" "?!game", "?game ?", "?game ?!", "%file settings.cfg\n?game Scene"};
+    uint64_t skipCalls=0,skipFatals=0,skipGates=0;
+    for(unsigned c=0;c<60000;++c) {
+        const auto* input=skippedFilters[c%std::size(skippedFilters)];const size_t n=std::strlen(input);
+        std::memcpy(text.data(),input,n);std::memset(text.data()+n,0,text.size()-n);Prepare(text.data(),n);
+        nativeLex(&reader,reader.b+0x118);
+        reader.b[0x140]=c%3==0?0:uint8_t(1+Random()%255);
+        Write<uint32_t>(reader.b+0xd48,c%5==0?uint32_t(Random())|1:0);
+        const bool gated=!reader.b[0x140] && !Read<uint32_t>(reader.b+0xd48);
+        if(gated) {Write(reader.b,reinterpret_cast<const char*>(1));Write(reader.b+8,reinterpret_cast<const char*>(1));}
+        savedReader=reader;savedToken=token;fatal=false;fatalText.clear();
+        if(!sigsetjmp(failureJump,1))nativeSkip(&reader);
+        const bool expectedFatal=fatal;const auto expectedText=fatalText;expectedReader=reader;expectedToken=token;
+        reader=savedReader;token=savedToken;fatal=false;fatalText.clear();
+        if(!sigsetjmp(failureJump,1))SkipFilters(reader,errors);
+        Equal(false,false,c,"skipped-filters");checks+=2;
+        if(fatal!=expectedFatal || fatalText!=expectedText) {std::printf("FAIL skipped-filter fatal%u\n",c);return 1;}
+        ++skipCalls;skipFatals+=fatal;skipGates+=gated;
+    }
     std::printf("settings input original: decode201/%llu bytes0, profile60000/%llu checks0; lexer%llu number%llu string%llu unit%llu filter%llu/%llu whole-reader/value/return checks0; units%llu accepted/%llu null/%llu alias, fatalfilters%llu\n",
         (unsigned long long)decodedBytes,(unsigned long long)profileChecks,(unsigned long long)lexerCalls,(unsigned long long)numberCalls,
         (unsigned long long)stringCalls,(unsigned long long)unitCalls,(unsigned long long)filterCalls,(unsigned long long)checks,
@@ -632,4 +654,6 @@ int main() {
         (unsigned long long)typeQueries,(unsigned long long)typeHits,(unsigned long long)typeDivisions,(unsigned long long)typeGates);
     std::printf("settings container registration original: %llu/%llu gates/%llu count-head aliases, retained node/global checks0\n",
         (unsigned long long)registrations,(unsigned long long)registrationGates,(unsigned long long)registrationAliases);
+    std::printf("settings skipped filters original: %llu/%llu fatal/%llu gated calls, retained reader/token/error checks0\n",
+        (unsigned long long)skipCalls,(unsigned long long)skipFatals,(unsigned long long)skipGates);
 }
