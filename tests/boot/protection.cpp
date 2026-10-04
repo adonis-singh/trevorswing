@@ -40,7 +40,8 @@ int main(int argc,char** argv)try {
         low=uint32_t(1735044880u+trial*160000u);stamp=0x1800030000000000ull+trial*50000000ull;
         tickDelta=zone?std::array<uint64_t,3>{0,1,1000}[(trial/4)%3]:0;
         for(auto& byte:stack)byte=uint8_t(random());
-        const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-2048)+(trial%2?8:0);
+        // Zone entry MOVAPS saves require the real Windows CALL alignment; cycle has no outer save.
+        const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-2048)+(zone||trial%2?8:0);
         site::Ctx input{},expected{};
         for(auto& x:input.xmm)for(auto& value:x){const uint32_t bits=uint32_t(random());std::memcpy(&value,&bits,4);}
         for(auto& g:input.gpr)g=random();input.gpr[site::RSP]=rsp;input.gpr[site::RCX]=trial&2?4:8;
