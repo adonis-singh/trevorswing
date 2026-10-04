@@ -2084,3 +2084,33 @@ single shared arithmetic body. Evidence binding-refresh/blend-clock-* and
 retained-snapshots/blend-step.asm. Native Actor/time/registry/initial-pose providers,
 owned binding integration and the three captured binding PRE gaps stay required;
 no whole-set/Feel promotion or unchanged corpus rerun.
+
+### 2026-10-04 08:28 — Borrowed graph-instance registry reader
+
+LookupNativeInstance ports leaf28b6720 in the character animation API. Native
+zero/negative handles reject before registry access. The low14 bits select a
+16-byte slot through registry+2a0; the16-bit generation at slot+a must equal
+uint16(handle>>14). Bit30 is ignored, unlike the sign bit. No invented count guard
+or actor-handle semantics are added. The caller must own the actual16384-slot
+registry table and its pointed-to instance lifetimes.
+
+The binding oracle's required registry provider now executes the unmodified
+original lookup versus this reader. Its controlled ownership still defines the
+records; allocation/registration/retirement are not replaced or fabricated.
+500k direct queries cover matching/stale generations, null slots, arbitrary
+handles, zero/sign and bit30 aliases. Complete borrowed registry/table snapshots
+are checked throughout the query batches. Shareded877c379 Linux/all-targets+Windows
+plugin+graph/actor5/5PASS51.15s; exact native/portable total2655991 checks0,
+194709 resolved/71429 bit30-alias handles. Test-only12ec60409 additionally supplies
+a null registry to zero/sign handles, exercising the native no-read edges. Final
+shared12ec60409 Linux/all-targets+Windows plugin+graph/actor5/5PASS56.64s; exact
+native/portable binding each2655991 checks0. Source
+retained-snapshots/instance-registry.asm, binding-refresh/instance-registry-guards-* logs.
+
+Lead08:25 confirms the actual Actor/time producer is unavailable:resource38/40,
+retained pool, Scene, ActorPoolAcquire and component startup still require real
+Settings/profile/context/storage. Canonical actor::Time is ready, but neither an
+owned Actor nor actual global clock can be handed off yet. Owned graph binding
+integration must preserve this prerequisite. Harness's three retained binding PRE
+gaps and target Miles6eb97095 emission remain unavailable; next-natural spec is
+already on main. No whole-graph, live factory or Feel claim.
