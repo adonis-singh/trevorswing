@@ -2541,6 +2541,13 @@ Real Select/lexer/map bodies;named-index/expected-token services stillrequired.
 Actual profile/heap/assignment/resource/component/Game actor startup open.
 Evidence settings-expressions;no Feel claim.
 
+- 2026-10-04 07:10 physics-runtime: transferred source creators50/18 +queue78
+  shared4405cad9d physics6/6PASS305.22s. Native+portable each1.34M calls/
+  19,489,810 services/36.72M CPU-stack-state0;80000 metadata lookups/
+  54856 creation+property calls/40012 held references/22856 queued.
+  Public43 slices checked;actual registry/property/atomic services and
+  boot-created state remain required. contact-source-creators-shared;no Feel.
+
 - 2026-10-04 06:55 physics-runtime: motion event1dc2ff0 shared895fb8d07
   sixchecksPASS273.74s,native+portable each1.22M calls/19,374,948 services/
   34.56M CPU-stack-state comparisons0.31218 queries/16916refs/22298events/

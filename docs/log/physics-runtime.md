@@ -1318,3 +1318,26 @@ config payloads and whole CPU/stack/heap/global/order are compared. Native
 and portable syntax pass; shared check pending:43 ported/40 checked slices.
 Actual source registry, property service, boot-created queues and consumer
 remain required. No Game/Feel/player ragdoll choice.
+
+### 2026-10-04 07:10 — source creation and queue proof
+
+Published4405cad9d9eae0f1ad06e56467b4fd6ef1ec6a26 passes six physics
+checks in305.22 seconds. Native and portable oracle executables each match
+1,340,000 entries,19,489,810 services and36,720,000 wholeCPU-stack-state-order
+comparisons. Each oracle counts80,000 controlled metadata lookups,54,856
+creation/property calls and40,012 controlled reference retains across its
+native/ported comparisons. Queue cases produce22,856 advances/17,144
+unchanged,17,142 positive/22,858 rejected raw returns. Direct78 and composed18
+execute the actual native queue; default config/output slot aliases/last
+capacity/ref wraps retain exact surrounding bytes. Canonical memory helper
+reused; no creator/property/atomic implementation substitute in runtime.
+43 public slices checked. Registry/property/atomic services remain required.
+Evidence contact-source-creators-shared/{physics.log,build.json,expected.json}.
+No runtime/Feel or player policy claim.
+
+Startup guard audit used the existing guard emulator with zero registers at
+1c90d16. It finds nine other return targets, not10478e3; this is insufficient
+caller context and cannot justify a phase bypass. The first heredoc launch
+through systemd scope consumed no stdin and emitted no evidence; the actual
+file-based bounded run is retained ininitialization/10478d0-guard-return-file.log.
+No unchanged native run or startup implementation was attempted.
