@@ -2342,3 +2342,11 @@ no whole-current-set verification. FrozenRun14 and raw recordings unchanged.
 Harness owns matching Zip/Sling SBS prerequisite audit; no images/Feel/READY.
 Evidence docs/log/host-integration.md05:30 and scratch/host-integration/zip/
 aim-shared-verdict.json, aim-shared-*.log, aim-captured-inputs.json.
+
+- 2026-10-04 05:37 physics-runtime: shared2b3d39be9 complete contact-manager
+  maintenance native+portable and4 retained checks6/6PASS233.82s. Each1.04M
+  entries/19,921,357 service calls/29.52M wholeCPU-stack-state checks0;20k
+  retained two-frame managers reclaim64000slots and expire110624owner
+  histories.33publicslice roots checked. Actual source/FX/math/reference
+  providers remain required,canonical existing helpers reused. Logs
+  data/scratch/physics-runtime/contact-maintenance-shared;no liveGame/Feel.

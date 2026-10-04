@@ -1045,3 +1045,25 @@ are pinned; only1b67620 changed from the previous source, canonical full
 ff1b00 imported via fullCPU/caller stack and required PedFixture provider.
 Six other bodies retained exact SHA. Evidence ped-canonical-child-shared/
 {build.json,expected.json,summary.json,totals.json,five pp_process logs}.
+
+### 2026-10-04 05:37 — contact-maintenance caller proof
+
+Published2b3d39be96be9d3f325340d874e1f3f11313b476 passes6/6 physics tests
+in233.82s. Native and portable each1040000 entries/19921357 required-service
+calls/29520000 wholeCPU-stack-heap-global-order checks0. Across20k two-frame
+manager lifetimes:64000 reclaimed pool slots/55999 cleared model histories/
+20001 required source creations/36000 releases/128002 parameter updates/
+110624 expired owner histories. Mandatory source/FX/math/reference services
+remain controlled in the caller oracle. Public33 slice roots checked.
+Evidence contact-maintenance-shared/{physics.log,build.json,expected.json}.
+
+Callee audit finds complete canonical boot a4b5b0(57),132ff90(55),a9cc10(8),
+a9cc30(2),a9c320(13),a9c290(14),1fab960(72),1fabcc0(54),55e0a0(55), plus
+world c1ea30 and ambient a859e0(32)/a9ccc0(43). Ambient fullCPU export request
+posted; no copied helper bodies. Only source creation20e8370 is absent, along
+with actual virtual/registry/audio ownership. Runtime construction/Game
+physics remains pending. Maintenance-services.json stores the exact audit.
+The scratch audit's output-variable shadow briefly overwrote a31ea0.inc in
+this worktree; recovered intended JSON and restored source byte-exactly to
+the prior clean HEAD (SHA c09a91c1f58c4e3d26db104dac323b09e51120b64b67d809950082ea8c390cc6).
+No such edit was committed, published or tested.
