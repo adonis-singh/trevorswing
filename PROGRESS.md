@@ -2240,3 +2240,11 @@ independent Linux raw-monotonic brackets; the adjusted X11 clock is about
 A separate actual nativeUptime backend and production correction are ported,
 shared build/live regressions pending. No offset guess/tolerance change.
 Evidence `data/scratch/engine-ambient/probe/time-clock-*`; fullboot neverreturned.
+
+- 2026-10-04 05:16 physics-runtime: shared9a1b4ee690 full1dbfa30 reaction caller
+  native+portable and4 retained physics checks6/6PASS228.06s. Each1M entries/
+  18,393,093 required-service calls/28.8M wholeCPU-stack-state comparisons0;
+  7444 actual native-payload events/1508 controlled list allocations. Public
+  slice32roots checked. First provider-fixture failure retained, runtime
+  unchanged; FX/audio/heap/virtual/math providers remain mandatory. Evidence
+  data/scratch/physics-runtime/contact-reactions-fixed. No liveGame/Feel claim.

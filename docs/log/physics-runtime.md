@@ -965,3 +965,17 @@ are pinned to 9a1b4ee69098d36f428265a51255718bb0074dd7. A runner output-path
 error was corrected while its log was open: active outputs moved to
 contact-reactions-fixed; first failure log/fingerprints restored from frozen
 bb8 CTest LastTest.log/source. Both failures and correction remain documented.
+
+### 2026-10-04 05:16 — complete reaction caller comparison
+
+Published9a1b4ee69098d36f428265a51255718bb0074dd7 passes all6 physics tests
+in228.06s. Native and portable each1000000 entries/18393093 required-service
+calls/28800000 wholeCPU-stack-heap-global-order comparisons/0 differences.
+Native payloads include7444 emitted reaction events and1508 controlled list
+allocations over20000 retained two-call records;32 public slice roots checked.
+FX/audio/heap/virtual/math providers remain required and are controlled only
+in this differential caller oracle. Firstbb8 mismatch and its native source
+provider fixture correction remain retained; runtime710 is unchanged.
+Evidence contact-reactions-fixed/{physics.log,build.json,expected.json}.
+World may now compose1dbfa30 through runSlicePhysics with actual CPU/TEB.
+This does not initialize live owners, pools, registries or Game physics.
