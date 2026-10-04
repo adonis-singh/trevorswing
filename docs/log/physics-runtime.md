@@ -1417,3 +1417,17 @@ lookups still controlled; deferred reference/event services still required.
 The43 root count is unchanged; this closes tested caller dependencies only.
 Evidence contact-{motion-query,source-retain}-shared/{physics.log,build.json,
 expected.json,boot-query.json,cmake-target.json}. No runtime/Feel promotion.
+
+### 2026-10-04 07:35 — receiver caller coverage gate repair
+
+The first1aceaa3a1 six-check run completed4PASS/2FAIL. Both entity tests
+returned1 without a register/state mismatch report. Its original aggregate
+coverage gate still required a controlled special-tail counter although
+that tail is now executed by the actual receiver body. Coverage now accepts
+an actual or required special-tail call, then separately requires actual
+receiver-call coverage. Every other coverage condition is unchanged, now
+reported by name on failure. Full numerical comparisons and inputs unchanged.
+Native and portable syntax passes; corrected shared run next. Initial suite
+and LastTest evidence retained, not a caller proof. The attempted GDB source
+breakpoint found no oracle source/debug symbols; stopped its owned diagnostic
+inferior, no current test was interrupted. No production code was changed.

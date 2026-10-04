@@ -1532,7 +1532,47 @@ int main(int argc,char** argv) {
             return 1;
         }
     }
-    if(!classTrue||!contactActive||!contactQueued||!packetCallbacks||!historyWrites||!responseUpdates||!responseTails||!poolHits||!poolAllocations||!configAllocations||!configFallbacks||configTables!=20000||!modelReferences||!modelSlots||!recordFlags||!recordReleases||!eligibleFlags||!ownerHashes||!nullMetadata||!fragmentQueries||!ownerClasses||!childLookups||!childNulls||!childFallbacks||!childProperties||!recordMaterialQueries||!recordUpdateFlags||!severityCurves||!componentFlags||!reactionSources||!predicateTails||!sourceAllocations||!sourceBindings||!sourceTails||!reactionEvents||!reactionAllocations)return 1;
+    bool covered=true;
+    auto coverage=[&](bool pass,const char* name) {
+        if(!pass) {std::fprintf(stderr,"entity coverage missing: %s\n",name);covered=false;}
+    };
+    coverage(classTrue!=0,"classTrue");
+    coverage(contactActive!=0,"contactActive");
+    coverage(contactQueued!=0,"contactQueued");
+    coverage(packetCallbacks!=0,"packetCallbacks");
+    coverage(historyWrites!=0,"historyWrites");
+    coverage(responseUpdates!=0,"responseUpdates");
+    coverage(responseTails||services.responseReceiverCalls,"actual/required special tails");
+    coverage(poolHits!=0,"poolHits");
+    coverage(poolAllocations!=0,"poolAllocations");
+    coverage(configAllocations!=0,"configAllocations");
+    coverage(configFallbacks!=0,"configFallbacks");
+    coverage(configTables==20000,"contact config tables");
+    coverage(modelReferences!=0,"modelReferences");
+    coverage(modelSlots!=0,"modelSlots");
+    coverage(recordFlags!=0,"recordFlags");
+    coverage(recordReleases!=0,"recordReleases");
+    coverage(eligibleFlags!=0,"eligibleFlags");
+    coverage(ownerHashes!=0,"ownerHashes");
+    coverage(nullMetadata!=0,"nullMetadata");
+    coverage(fragmentQueries!=0,"fragmentQueries");
+    coverage(ownerClasses!=0,"ownerClasses");
+    coverage(childLookups!=0,"childLookups");
+    coverage(childNulls!=0,"childNulls");
+    coverage(childFallbacks!=0,"childFallbacks");
+    coverage(childProperties!=0,"childProperties");
+    coverage(recordMaterialQueries!=0,"recordMaterialQueries");
+    coverage(recordUpdateFlags!=0,"recordUpdateFlags");
+    coverage(severityCurves!=0,"severityCurves");
+    coverage(componentFlags!=0,"componentFlags");
+    coverage(reactionSources!=0,"reactionSources");
+    coverage(predicateTails!=0,"predicateTails");
+    coverage(sourceAllocations!=0,"sourceAllocations");
+    coverage(sourceBindings!=0,"sourceBindings");
+    coverage(sourceTails!=0,"sourceTails");
+    coverage(reactionEvents!=0,"reactionEvents");
+    coverage(reactionAllocations!=0,"reactionAllocations");
+    if(!covered)return 1;
     std::printf("contact reactions: %llu actual native-payload events/%llu list allocations over20000 two-call records (FX/audio/heap services controlled)\n",(unsigned long long)reactionEvents,(unsigned long long)reactionAllocations);
     std::printf("contact source lifetime: %llu pool allocations/%llu binding queries/%llu virtual tails over20000 retained cases (services controlled)\n",(unsigned long long)sourceAllocations,(unsigned long long)sourceBindings,(unsigned long long)sourceTails);
     std::printf("contact reaction selection: %llu source queries/%llu original predicate tails (entity/component services controlled)\n",(unsigned long long)reactionSources,(unsigned long long)predicateTails);
