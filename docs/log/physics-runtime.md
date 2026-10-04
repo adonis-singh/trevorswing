@@ -2337,3 +2337,36 @@ not any production body/input generator or virtual-tail guard. Failed
 registry-leaves-shared/leaves.log and registry-leaves-fault.{gdb,sh,log}
 retained. Optional manager still explicit NULL; nonnull virtual tail and
 complex1fac130 independent numerical proof stay open. New shared pin next.
+
+
+### 2026-10-04 12:30 — small-leaf shared proof and complex source fixture
+
+Fixed pin3db1c33b78cc9569bf9f47cf1e3d9c3fa2dcaefb all32 targeted
+CTests PASS. New leaves2/2 7.55s; eachnative+portable20k retained roots,
+760k wholeCPU/stack/TLS/state/order comparisons0;12350 actual reference
+releases/6385 original parent traversals/2096 ring flag updates. Existing
+source/update/activation/registry and22 earlier checks retained. Full45
+held jobs finish with3 failed traffic22 ped_ai processes(two engine cases
+and their held oracle), exact newly-required e8de40 from vehiclequery55.
+Other43 engine cases pass; all45 captured files retain exact SHA. This is
+not a positive full-set result. Vehicle alias repair acknowledged World
+12:23 and queued12:26; no route/default edits made by physics. Proof
+registry-leaves-fixed-shared/{leaves,sources,update,activation,registry,
+suite}.log +jobs/verdict/build/shared-boundary-sources/sources-before/
+sources-after/boot-query JSON. Prior0c914 sixphysics proof remains separate.
+
+New --contact-registry-pose keeps original1fac130 and1fabc80+a9c550 flag
+tail intact, and reuses canonical boot a9c290 rather than another setter
+body. Required referencea9c140/packeta9be90 and declared owner/target/
+manager virtual services supply independent inputs with full CPU callback
+events and mutations. Position notification uses existing boot external
+callback registration, so the canonical setter's nonnull-manager tail
+runs unchanged. No boot source edits or callbacks override actual bodies.
+Borrowed native banks/source/records and aligned Vec4/U64 output buffers;
+5000 cases/two roots/two retained calls, ring0..3, NULL/nonnull manager,
+invalid recordff, signed8a modes0/7f/80/ff, nullable owners/targets and
+record flags0/4/10/14/32/40/72/ff. Compare complete state/padding, stack,
+TLS, globals,16GPR+16XMM and callback order/output payloads. Parent/setter
+originals intact; source-manager metadata/actual virtual/resource provider
+creation NOT claimed, boot setter SIMD shared. Native+portable actual-
+source syntax2PASS; new numeric verdict pending.

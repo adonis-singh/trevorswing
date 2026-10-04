@@ -2910,6 +2910,14 @@ Evidence settings-expressions;no Feel claim.
   motiontails+8834receivertails,originalbodies reused. Added875parentqueries
   allmissing;successfulparent queue/source coverage next,notclaimed. Actual
   source/registry/event and bootstate required;contact-response-motion-shared.
+- 2026-10-04 12:30 physics-runtime: actual3 sourceleaves3db1c33 all32CTests
+  PASS;each20k/760k whole-state0,12350ref/6385parent/2096ring updates.
+  Full45 finishes3 knownvehicle55 e8de40 route failures,other43 engine
+  PASS/all45 SHAexact; no full-set promotion. Firste1819 fixturewrong
+  manageraddress corrected28fdc90→289dc90 only,original155ins unchanged.
+  Complex1fac130+nonnull manager tail independent20k fixture prepared;
+  canonicalboot setter reused/nativeportable syntax2PASS,numericpending.
+  Actual pool/owner/resource/metadata/initializedlock/startup/Game open.
 - 2026-10-04 12:09 physics-runtime: four lower source155ins ported,
   all18 prior helpers exact; actual3 small-leaf composition/native ring0..3
   oracle prepared, syntax4PASS/shared32+45 pending. Complex1fac130 remains

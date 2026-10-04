@@ -291,6 +291,9 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
     bool registryUpdate=false;
     bool registrySources=false;
     bool registrySmallLeaves=false;
+    bool registryPose=false;
+    std::array<uint32_t,4> registryPoseVector{};
+    uint64_t registryPoseIdentity=0;
     std::array<uint64_t,3> registrySmallLeafCalls{};
     uint64_t registrySourceParent=0;
     std::array<uint32_t,4> registryUpdateTargets{};
@@ -318,6 +321,38 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
     uint64_t checks=0,responseUpdates=0,responseTails=0,configAllocations=0,configFallbacks=0,modelReferences=0,recordReleases=0,childLookups=0,recordMaterialQueries=0,severityCurves=0,reactionSources=0,predicateTails=0,sourceAllocations=0,sourceBindings=0,sourceTails=0,reactionEvents=0,reactionAllocations=0;
     void call(LiftCpu& c,uint64_t target,bool import) override {
         const auto r=uint32_t(target-base);const auto sp=c.g[4];
+        if(registryPose) {
+            if(import)std::abort();
+            if(r==0xa9c290) {
+                // Reuse the complete canonical setter, including its required full-CPU virtual tail.
+                tse::boot::CallbackRegisters registers;
+                std::memcpy(registers.xmm.data(),c.x,sizeof c.x);std::memcpy(registers.gpr.data(),c.g,sizeof c.g);
+                tse::boot::runCallback(sp,target,registers);
+                std::memcpy(c.x,registers.xmm.data(),sizeof c.x);std::memcpy(c.g,registers.gpr.data(),sizeof c.g);return;
+            }
+            Event event{};event.target=r;std::memcpy(event.g.data(),c.g,sizeof c.g);std::memcpy(event.x.data(),c.x,sizeof c.x);
+            switch(r) {
+            case 0x6400:case 0x6440:
+                std::memcpy(reinterpret_cast<void*>(c.g[2]),registryPoseVector.data(),16);break;
+            case 0x6420:case 0x6460:
+                wr<uint64_t>(c.g[2],registryPoseIdentity);break;
+            case 0x6480:case 0x64c0:case 0x64e0:
+                wr<uint8_t>(c.g[1]+0x70,rd<uint8_t>(c.g[1]+0x70)^uint8_t(scenario+1));break;
+            case 0x6500:
+                std::memcpy(event.payload.data(),reinterpret_cast<void*>(c.g[8]),16);
+                wr<uint8_t>(c.g[1]+0x71,rd<uint8_t>(c.g[1]+0x71)^uint8_t(scenario+3));break;
+            case 0x64a0:
+                wr<uint8_t>(c.g[1]+0x72,rd<uint8_t>(c.g[1]+0x72)^uint8_t(scenario+5));break;
+            case 0xa9c140:
+                wr<uint8_t>(c.g[1]+0x1b0,rd<uint8_t>(c.g[1]+0x1b0)^uint8_t(scenario+7));break;
+            case 0xa9be90:
+                std::memcpy(event.payload.data(),reinterpret_cast<void*>(c.g[8]),16);
+                wr<uint8_t>(c.g[1]+0x1b1,rd<uint8_t>(c.g[1]+0x1b1)^uint8_t(scenario+9));break;
+            default:std::fprintf(stderr,"source pose required target%x\n",r);std::abort();
+            }
+            events.push_back(event);c.g[0]=uint32_t(0xbeef0000u|scenario);
+            c.x[0]=simd::set_ss(std::bit_cast<float>(uint32_t(scenario*0x10203u)));return;
+        }
         if(registrySources) {
             if(registrySmallLeaves&&!import&&(r==0x1fabd50||r==0x1f9ce90||r==0x1fabc80)) {
                 ++registrySmallLeafCalls[r==0x1fabd50?0:r==0x1f9ce90?1:2];
@@ -1606,6 +1641,23 @@ extern "C" void entityServiceBody() {
         services.call(entityCallCpu,base+target,false);return;
     }
     const auto after=rd<uint64_t>(entityCallCpu.g[4])-base;
+    if(services.registryPose) {
+        uint32_t target=0;
+        if(currentRoot==0x1fabc80&&entityCallCpu.g[4]==rootRsp)target=uint32_t(entityCallCpu.g[8]-base);
+        else switch(after) {
+        case 0x1fac1a5:target=0x6400;break;
+        case 0x1fac1d1:target=0x6420;break;
+        case 0x1fac1fb:target=0x6440;break;
+        case 0x1fac218:target=0x6460;break;
+        case 0x1fac239:target=0x6480;break;
+        case 0x1fac266:target=0x64a0;break;
+        case 0x1fac1c2:case 0x1fac206:target=0x6500;break;
+        case 0x1fac241:target=0xa9c140;break;
+        case 0x1fac273:target=0xa9be90;break;
+        default:std::fprintf(stderr,"native source-pose callback after%llx\n",(unsigned long long)after);std::abort();
+        }
+        services.call(entityCallCpu,base+target,false);return;
+    }
     if(services.registrySources) {
         uint32_t target=0;
         switch(after) {
@@ -1957,6 +2009,100 @@ int contactRegistrySources(bool smallLeaves=false) {
         (unsigned long long)services.registrySmallLeafCalls[0],(unsigned long long)services.registrySmallLeafCalls[1],(unsigned long long)services.registrySmallLeafCalls[2]);
     const bool leafCoverage=smallLeaves?services.registrySmallLeafCalls[0]&&services.registrySmallLeafCalls[1]&&services.registrySmallLeafCalls[2]:releases&&parents&&flagCalls;
     return bad||calls!=20000||!initialSources||!freed||!retained||!empty||!leafCoverage||!updates||!referenceDecrements||!referenceClears?1:0;
+}
+
+int contactRegistryPose() {
+    struct State {
+        alignas(16) std::array<std::array<uint8_t,0x83d0>,3> banks{};
+        alignas(16) std::array<std::array<std::array<uint8_t,0x200>,8>,3> nodes{},records{};
+        alignas(16) std::array<std::array<uint8_t,0xa0>,2> owners{};
+        alignas(16) std::array<uint8_t,0x80> manager{};
+        std::array<uint64_t,0x12> ownerVtable{},managerVtable{};
+        std::array<uint8_t,16> descriptor{};
+        bool operator==(const State&) const=default;
+    };
+    alignas(16) static State state{};
+    alignas(16) static std::array<uint8_t,0x10000> stack{},hostStack{};
+    rootRsp=ptr(stack)+stack.size()-0x108;entityServiceRsp=ptr(hostStack)+hostStack.size()-0x100;
+    std::mt19937_64 random(0x1fac130a9c550);
+    tse::traffic::TrafficServiceScope scope(services);services.registryPose=true;
+    // Declared virtual services supply independent pose/identity inputs; no virtual body is mirrored.
+    constexpr std::array<uint32_t,11> boundaries{0x6400,0x6420,0x6440,0x6460,0x6480,0x64a0,0x64c0,0x64e0,0x6500,0xa9c140,0xa9be90};
+    std::array<std::array<uint8_t,14>,boundaries.size()> saved;
+    for(unsigned index=0;index<boundaries.size();++index) {
+        auto target=boundaries[index];std::memcpy(saved[index].data(),reinterpret_cast<void*>(base+target),14);
+        patch(base+target,reinterpret_cast<uint64_t>(&entityNativeCall));
+        if(target>=0x6400&&target<=0x6500)tse::boot::setExternalCallback(base+target,[target](tse::boot::CallbackRegisters& registers) {
+            LiftCpu c;std::memcpy(c.x,registers.xmm.data(),sizeof c.x);std::memcpy(c.g,registers.gpr.data(),sizeof c.g);
+            services.call(c,base+target,false);
+            std::memcpy(registers.xmm.data(),c.x,sizeof c.x);std::memcpy(registers.gpr.data(),c.g,sizeof c.g);
+        });
+    }
+    uint64_t checks=0,bad=0,calls=0,invalidRecords=0,nullManagers=0;
+    std::array<uint64_t,11> boundaryCalls{};
+    for(unsigned caseIndex=0;caseIndex<5000;++caseIndex)for(auto routine:std::array<uint32_t,2>{0x1fac130,0x1fabc80}) {
+        scenario=caseIndex;currentRoot=routine;
+        auto* bytes=reinterpret_cast<uint8_t*>(&state);for(size_t index=0;index<sizeof state;++index)bytes[index]=uint8_t(random());
+        for(auto& byte:stack)byte=uint8_t(random());
+        for(auto& g:entityInput.g)g=random();
+        for(auto& x:entityInput.x) {std::array<uint64_t,2> words{random(),random()};std::memcpy(&x,words.data(),16);}
+        wr<uint64_t>(base+0x4f1c920,ptr(state.banks));wr<uint32_t>(base+0x4f1c8f8,0x200);wr<uint32_t>(base+0x4f1c8fc,0x200);
+        wr<uint32_t>(base+0x3fa37c0,caseIndex%4);wr<uint64_t>(base+0x289dc90,caseIndex%3?ptr(state.manager):0);
+        nullManagers+=caseIndex%3==0;
+        for(unsigned bank=0;bank<3;++bank) {
+            wr<uint64_t>(ptr(state.banks[bank])+0x83b8,ptr(state.nodes[bank]));
+            wr<uint64_t>(ptr(state.banks[bank])+0x83c0,ptr(state.records[bank]));
+        }
+        state.ownerVtable[1]=base+0x6400;state.ownerVtable[2]=base+0x6420;
+        state.ownerVtable[0x80/8]=base+0x6440;state.ownerVtable[0x88/8]=base+0x6460;state.ownerVtable[0x60/8]=base+0x64a0;
+        state.managerVtable[1]=base+0x64c0;state.managerVtable[2]=base+0x64e0;
+        state.managerVtable[0x58/8]=base+0x6500;state.managerVtable[0x68/8]=base+0x6480;
+        for(auto& owner:state.owners)wr<uint64_t>(ptr(owner),ptr(state.ownerVtable));
+        wr<uint64_t>(ptr(state.manager),ptr(state.managerVtable));
+        const unsigned bank=caseIndex%3,index=caseIndex%8;
+        const auto source=ptr(state.nodes[bank][index]),record=ptr(state.records[bank][index]);
+        const bool invalid=routine==0x1fac130&&caseIndex%17==0;invalidRecords+=invalid;
+        wr<uint8_t>(source+0x62,bank);wr<uint8_t>(source+0x80,invalid?0xff:index);
+        constexpr std::array<uint8_t,4> ownerModes{0,0x7f,0x80,0xff};wr<uint8_t>(source+0x8a,ownerModes[caseIndex%4]);
+        wr<uint64_t>(source+0x18,caseIndex%3?ptr(state.owners[0]):0);wr<uint64_t>(source+0x20,caseIndex%5?ptr(state.owners[1]):0);
+        constexpr std::array<uint8_t,8> recordFlags{0,4,0x10,0x14,0x32,0x40,0x72,0xff};wr<uint8_t>(record+0x1aa,recordFlags[(caseIndex/4)%recordFlags.size()]);
+        for(auto& word:services.registryPoseVector)word=uint32_t(random());services.registryPoseIdentity=random();
+        for(unsigned phase=0;phase<2;++phase) {
+            auto input=entityInput;input.g[1]=source;input.g[2]=uint32_t(random());input.g[8]=ptr(state.descriptor);input.g[4]=rootRsp;
+            const auto before=state;const auto beforeStack=stack;const auto beforeGlobals=saveGlobals();
+            std::array<uint8_t,sizeof gd::g_tls_block> beforeTls{};std::memcpy(beforeTls.data(),gd::g_tls_block,beforeTls.size());
+            events.clear();entityInput=input;entityTarget=base+routine;const auto csr=0x1f80u|(caseIndex&4?0x8040:0);simd::setcsr(csr);
+            entityNativeInvoke();entityOutput.g[4]-=8;
+            const auto expected=state;const auto expectedStack=stack;const auto expectedGlobals=saveGlobals();const auto expectedEvents=events;
+            std::array<uint8_t,sizeof gd::g_tls_block> expectedTls{};std::memcpy(expectedTls.data(),gd::g_tls_block,expectedTls.size());
+            state=before;stack=beforeStack;restoreGlobals(beforeGlobals);std::memcpy(gd::g_tls_block,beforeTls.data(),beforeTls.size());
+            wr<uint64_t>(rootRsp,rd<uint64_t>(ptr(expectedStack)+stack.size()-0x108));
+            events.clear();auto actual=input;simd::setcsr(csr);tse::traffic::WorldEntityHelper(actual,base+routine);
+            auto check=[&](bool pass,const char* what) {++checks;if(!pass&&bad++<8)std::printf("source-pose%x case%u phase%u %s differs\n",routine,caseIndex,phase,what);};
+            check(state==expected,"whole native pools/owners/records/manager/descriptor/padding");
+            check(stack==expectedStack,"whole guest stack");check(saveGlobals()==expectedGlobals,"whole globals");
+            check(events==expectedEvents,"fullCPU output buffers/callback order");check(std::memcmp(gd::g_tls_block,expectedTls.data(),expectedTls.size())==0,"actual TLS");
+            for(unsigned r=0;r<16;++r) {
+                check(actual.g[r]==entityOutput.g[r],("g"+std::to_string(r)).c_str());
+                check(std::memcmp(&actual.x[r],&entityOutput.x[r],16)==0,("x"+std::to_string(r)).c_str());
+            }
+            for(const auto& event:events) {
+                const auto found=std::find(boundaries.begin(),boundaries.end(),event.target);
+                if(found==boundaries.end())std::abort();++boundaryCalls[found-boundaries.begin()];
+            }
+            entityInput=actual;++calls;
+        }
+    }
+    services.registryPose=false;
+    for(unsigned index=0;index<boundaries.size();++index) {
+        const auto target=boundaries[index];std::memcpy(reinterpret_cast<void*>(base+target),saved[index].data(),14);
+        if(target>=0x6400&&target<=0x6500)tse::boot::setExternalCallback(base+target,{});
+    }
+    std::printf("native source pose: %llu retained roots/%llu invalid records/%llu NULL managers/%llu wholeCPU-stack-TLS-state-order checks/%llu differences%s; callbacks",
+        (unsigned long long)calls,(unsigned long long)invalidRecords,(unsigned long long)nullManagers,(unsigned long long)checks,(unsigned long long)bad,bad?"":" PASS");
+    for(auto count:boundaryCalls)std::printf(" %llu",(unsigned long long)count);
+    std::printf(" (original pose/flag roots+canonical setter intact; required reference/packet/virtual services controlled; shared boot SIMD)\n");
+    return bad||calls!=20000||!invalidRecords||!nullManagers||std::any_of(boundaryCalls.begin(),boundaryCalls.end(),[](auto count){return count==0;})?1:0;
 }
 
 int contactRegistryUpdate() {
@@ -2463,8 +2609,9 @@ int main(int argc,char** argv) {
     const bool activation=argc==3&&std::string(argv[2])=="--contact-activation";
     const bool registryUpdate=argc==3&&std::string(argv[2])=="--contact-registry-update";
     const bool registrySources=argc==3&&std::string(argv[2])=="--contact-registry-sources";
+    const bool registryPose=argc==3&&std::string(argv[2])=="--contact-registry-pose";
     const bool registryLeaves=argc==3&&std::string(argv[2])=="--contact-registry-leaves";
-    if(argc!=2&&!construction&&!registry&&!activation&&!registryUpdate&&!registrySources&&!registryLeaves&&!(argc==4&&std::string(argv[2])=="--contact-manager"))return 2;
+    if(argc!=2&&!construction&&!registry&&!activation&&!registryUpdate&&!registrySources&&!registryLeaves&&!registryPose&&!(argc==4&&std::string(argv[2])=="--contact-manager"))return 2;
     gd::load_images(argv[1]);const auto& image=gd::g_exe;base=image.base;
     if(argc==4)return contactManagerSnapshots(argv[3]);
     uint64_t priorGs=0;if(syscall(SYS_arch_prctl,ARCH_GET_GS,&priorGs))return 2;
@@ -2476,6 +2623,7 @@ int main(int argc,char** argv) {
     if(registryUpdate)return contactRegistryUpdate();
     if(registrySources)return contactRegistrySources();
     if(registryLeaves)return contactRegistrySources(true);
+    if(registryPose)return contactRegistryPose();
     constexpr uint32_t roots[]={0x1047ef0,0x1049b30,0x2116df0,0x2116fc0,0x10485c0,0x1079b40,0x1034b90,
         0x104acd0,0x1079b90,0x1003f60,0x13bf4f0,0x1074260,0x1ef7b50,0x104af80,0x1071d60,0x1071e10,0x104bc10,0x104c0b0,0x104bf30,0x1dbeee0,0x1dc1f50,0x1dbecb0,0x1dbefc0,0x1db9580,0x1dbed40,0x1dbedb0,0x1dc1eb0,0x1dc1de0,0x1dc3c60,0x98c610,0x1dbddb0,0x1dbce10,0x1dc33a0,0x1dbe8f0,0x97f9f0,0x1dbe4f0,0x966a80,0x1dc1d10,0x1dbc870,0x1dbfa30,0x1dbbff0,0xa31cf0,0x97e250,0x1dc3bc0,0x1dc3c10,0x1dbdec0,0x1dc2d40,0x1dc2ff0,0x20e8370,0x20e84f0,0x20e84a0};
     std::array<std::array<uint8_t,14>,std::size(roots)-4> leafBytes{};
