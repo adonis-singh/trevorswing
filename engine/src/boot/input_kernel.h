@@ -105,6 +105,21 @@ struct InputFdEventServices {
     std::function<void(int32_t)> close;
 };
 void setInputFdEvents(uint64_t fd,uint32_t events,InputFdState&,InputFdEventServices&);
+struct InputFdLifetimeServices {
+    std::function<uint64_t(uint64_t fd,uint64_t keyOutput)> completion;
+    std::function<void(uint64_t async,uint32_t status)> terminateAsync;
+    std::function<void(uint64_t mapping,uint64_t address)> freeMapAddress;
+    std::function<void(uint64_t lock,int32_t removeUnix)> removeLock;
+    std::function<void(uint64_t fd,uint64_t start,uint64_t end)> removeUnixLocks;
+    // Native epoll_ctl DEL ignores its uninitialized event packet.
+    std::function<void(int32_t poll,int32_t fd)> removePoll;
+    std::function<void(uint64_t inode,uint64_t closedFd)> unlinkClosedFd;
+    std::function<void(uint64_t)> releaseObject,freeMemory;
+    std::function<void(int32_t fd)> close;
+};
+// Complete native19f20/2a160; all reached lower ownership services are required.
+void freeInputAsyncQueue(uint64_t queue,InputFdLifetimeServices&);
+void destroyInputFd(uint64_t fd,InputFdState&,InputFdLifetimeServices&);
 // Only the native cold poll-registry globals are owned here. Object/type/FD and
 // synchronization providers remain required and preserve their native lifetime.
 class InputFdStorage {

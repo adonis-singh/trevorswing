@@ -164,6 +164,15 @@ target_compile_definitions(boot_input_kernel_fd_portable_test PRIVATE TSE_SIMD_P
 target_link_libraries(boot_input_kernel_fd_portable_test PRIVATE tse_boot)
 add_test(NAME boot_input_kernel_fd_portable_test COMMAND boot_input_kernel_fd_portable_test
   $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
+add_executable(boot_input_fd_lifetime_test input_fd_lifetime.cpp)
+target_link_libraries(boot_input_fd_lifetime_test PRIVATE tse_boot)
+add_test(NAME boot_input_fd_lifetime_test COMMAND boot_input_fd_lifetime_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
+add_executable(boot_input_fd_lifetime_portable_test input_fd_lifetime.cpp ../../engine/src/boot/input_kernel.cpp)
+target_compile_definitions(boot_input_fd_lifetime_portable_test PRIVATE TSE_SIMD_PORTABLE)
+target_link_libraries(boot_input_fd_lifetime_portable_test PRIVATE tse_boot)
+add_test(NAME boot_input_fd_lifetime_portable_test COMMAND boot_input_fd_lifetime_portable_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
 add_executable(boot_input_driver_test input_driver.cpp)
 target_link_libraries(boot_input_driver_test PRIVATE tse_boot)
 add_test(NAME boot_input_driver_test COMMAND boot_input_driver_test

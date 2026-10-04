@@ -249,6 +249,84 @@ void setInputFdEvents(uint64_t fd,uint32_t events,InputFdState& state,InputFdEve
     if(events==UINT32_MAX)write(descriptor,0,uint64_t(0x8ffffffff));
     else{write(descriptor,4,uint16_t(events));write(descriptor,0,read<uint32_t>(fd,0xc4));}
 }
+void freeInputAsyncQueue(uint64_t head,InputFdLifetimeServices& services){
+    const auto first=read<uint64_t>(head),following=read<uint64_t>(first);
+    if(first==head)return;
+    auto async=first-0x50,next=following-0x50;
+    for(;;){
+        if(!read<uint64_t>(async,0xd8))
+            write(async,0xd8,call(services.completion,read<uint64_t>(async,0x78),async+0xe0));
+        write(async,0x78,uint64_t(0));call(services.terminateAsync,async,uint32_t(0x8000000a));
+        write(async,0x70,uint64_t(0));call(services.releaseObject,async);
+        async=next;const auto following=read<uint64_t>(next,0x50)-0x50;
+        if(head==next+0x50)return;next=following;
+    }
+}
+void destroyInputFd(uint64_t fd,InputFdState& state,InputFdLifetimeServices& services){
+    for(unsigned off:{0xd8,0xe8,0xf8})freeInputAsyncQueue(fd+off,services);
+    if(const auto mapping=read<uint64_t>(fd,0x90))call(services.freeMapAddress,mapping,read<uint64_t>(fd,0x98));
+    if(const auto completion=read<uint64_t>(fd,0x108))call(services.releaseObject,completion);
+    const auto locks=fd+0x80;auto entry=read<uint64_t>(locks);
+    if(entry&&entry!=locks){
+        uint64_t first=UINT64_MAX,last=0;
+        do{
+            if(!entry)break;
+            first=std::min(first,read<uint64_t>(entry,0x28));
+            last=std::max(last,read<uint64_t>(entry,0x30)-1u);
+            call(services.removeLock,entry-0x58,int32_t(0));entry=read<uint64_t>(locks);
+        }while(entry!=locks);
+        if(first<last)call(services.removeUnixLocks,fd,first,last+1u);
+    }
+    auto next=read<uint64_t>(fd,0x60),previous=read<uint64_t>(fd,0x68);
+    write(next,8,previous);write(previous,0,read<uint64_t>(fd,0x60));
+    const auto index=read<int32_t>(fd,0xd0);
+    if(index!=-1){
+        if(index<0)throw std::logic_error("input FD native poll-index assertion37f");
+        const auto offset=uint64_t(int64_t(index))<<3,user=state.pollUsers+offset;
+        if(read<uint64_t>(user)!=fd)throw std::logic_error("input FD native poll-user assertion380");
+        const auto descriptor=state.pollDescriptors+offset;
+        const auto poll=state.pollFd;
+        if(poll!=-1&&read<uint32_t>(descriptor)!=UINT32_MAX)
+            call(services.removePoll,poll,read<int32_t>(fd,0xc4));
+        --state.active;write(descriptor,0,uint64_t(UINT32_MAX));
+        const auto free=state.freeList;state.freeList=user;write(user,0,free);
+    }
+    call(services.freeMemory,read<uint64_t>(fd,0xb8));
+    const auto inode=read<uint64_t>(fd,0x58);
+    if(inode){
+        const auto record=read<uint64_t>(fd,0x70),openHead=inode+0x78,closedHead=inode+0x88;
+        auto appendClosed=[&]{
+            const auto next=read<uint64_t>(closedHead);write(record,0,std::array<uint64_t,2>{next,closedHead});
+            write(read<uint64_t>(closedHead),8,record);write(closedHead,0,record);
+        };
+        if(read<uint64_t>(openHead)!=openHead)appendClosed();
+        else{
+            const auto flags=read<uint32_t>(record,0x14);
+            bool retain=false,unlink=false;
+            if((~flags&3u)==0)unlink=true;
+            else if(flags&1u){
+                const auto name=read<uint64_t>(record,0x18);auto entry=read<uint64_t>(closedHead);
+                while(entry!=closedHead){
+                    if(std::strcmp(reinterpret_cast<const char*>(read<uint64_t>(entry,0x18)),
+                                   reinterpret_cast<const char*>(name))==0)break;
+                    entry=read<uint64_t>(entry);
+                }
+                retain=entry==closedHead;
+            }
+            if(const auto raw=read<int32_t>(record,0x10);raw!=-1)call(services.close,raw);
+            if(retain){write(record,0x10,int32_t(-1));appendClosed();}
+            else{
+                if(unlink)call(services.unlinkClosedFd,inode,record);
+                call(services.freeMemory,read<uint64_t>(record,0x18));call(services.freeMemory,record);
+            }
+        }
+        call(services.releaseObject,read<uint64_t>(fd,0x58));
+    }else{
+        if(const auto raw=read<int32_t>(fd,0xc4);raw!=-1)call(services.close,raw);
+        call(services.freeMemory,read<uint64_t>(fd,0xb0));
+    }
+    if(const auto sync=read<uint64_t>(fd,0x50))call(services.releaseObject,sync);
+}
 int32_t inputFsyncSupported(InputSyncServices& services){
     call(services.probeFutexWait);
     if(call(services.environment,std::string_view("WINEFSYNC"))&&
