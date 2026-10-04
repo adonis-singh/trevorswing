@@ -15,6 +15,9 @@ struct ContainerEntry { uint32_t hash,padding; const Container* container; };
 struct alignas(8) Binding { uint8_t b[16]{}; };
 // SceneSettings type a003090; ctor2ff7490/default callback2ff7460 ->2ff7500.
 struct alignas(4) SceneSettings { uint8_t b[0x70]{}; };
+struct alignas(4) EngineEventSettings {uint8_t b[0x14]{};};  //9ffbb20, five scalar event limits
+struct alignas(8) EngineSettings {uint8_t b[0x118]{};};  //9ffbc70, actual context+110
+struct EngineSettingsDefaults {const char* archiveTocPath;const char* archiveManifestTempDir;};
 struct alignas(4) AssetTypeSettings {uint8_t b[8]{};};  //9ffc910,MaxCount+0/AutoReloadEnable+4
 struct alignas(8) AssetManagerSettings {uint8_t b[0x170]{};};  //9ffca60, actual context+168
 struct alignas(8) HeapTemplate {uint8_t b[0x60]{};};  //a024ee0, name+0/context+58
@@ -290,6 +293,11 @@ bool ReadFilter(Reader&, std::span<const uint32_t> sortedProfiles, Errors&);  //
 void SkipFilters(Reader&,Errors&);  //3153af0; inactive/alias statement prefix
 SceneSettings* ConstructSceneSettings(SceneSettings&);  //2ff7490; zeros full type
 bool ResetSceneSettings(SceneSettings&);  //2ff7460; native defaults preserve tail padding
+EngineSettings* ConstructEngineSettings(EngineSettings&);  //2fdae50;strings/LightBar/context only
+void ClearEngineSettings(EngineSettings&,AssetSettingsEnv&);  //2fdc620;five canonical scalar strings
+void DefaultEngineSettings(EngineSettings&,const EngineSettingsDefaults&,AssetSettingsEnv&);  //2fdce20
+bool ResetEngineSettings(EngineSettings&,const EngineSettingsDefaults&,AssetSettingsEnv&);  //2fdc8e0
+bool InitializeEngineSettings(EngineSettings&,void* context,const EngineSettingsDefaults&,AssetSettingsEnv&);  //2fdaf70
 AssetTypeSettings* ConstructAssetTypeSettings(AssetTypeSettings&);  //2fdfe30
 bool ResetAssetTypeSettings(AssetTypeSettings&);  //2fdfd30;padding retained
 void DefaultAssetTypeField(AssetTypeSettings&,int32_t index);  //2fdfd10

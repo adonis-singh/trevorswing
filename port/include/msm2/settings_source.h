@@ -18,6 +18,10 @@ public:
     std::span<const uint8_t> text() const;
     const std::string& projectProfile() const;
     const void* sceneSelectorMetadata() const;  //owned selector prefix; primitive group0 fields, opaque DDL callbacks
+    const void* engineSelectorMetadata() const;  //9ffbc70; authored Engine fields and actual Event child
+    const void* engineEventSelectorMetadata() const;  //9ffbb20; register in the same native DDL registry
+    settings::EngineSettingsDefaults engineDefaults() const;  //owned installed default strings, not chosen settings
+    uint64_t engineScratchBytes(const settings::EngineSettings&,bool persistent) const;
     int32_t actorMax(const settings::SceneSettings&) const;  //native metadata field lookup, no chosen capacity
     const void* assetManagerSelectorMetadata() const;  //owned nested/enum selector tables; not a runtime DDL registry
     const void* assetTypeSelectorMetadata() const;

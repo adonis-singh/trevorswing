@@ -35,6 +35,7 @@ struct Selector final : DdlMetadata {
                 if(hash==0xc48959d2)width=sizeof(settings::AssetTypeSettings);
                 else if(hash==0x7234d044)width=sizeof(settings::HeapTemplate);
                 else if(hash==0xe5d717d8)width=sizeof(settings::AllocationLimit);
+                else if(hash==0xd25568d4)width=sizeof(settings::EngineEventSettings);
                 else Schema();
             }
             if(groups[i]==1)width*=Read<uint32_t>(counts+i*4);
@@ -47,7 +48,10 @@ struct Selector final : DdlMetadata {
 struct SettingsSource::Impl {
     std::vector<uint8_t> text;
     std::string profile;
-    Selector scene,assetManager,assetType,allocator,heapTemplate,systemMemory,allocationLimit;
+    Selector scene,assetManager,assetType,allocator,heapTemplate,systemMemory,allocationLimit,engine,engineEvent;
+    std::array<char,4> toc;
+    std::array<char,9> temporaryDir;
+    int32_t scratchIndex=-1,persistentScratchIndex=-1;
     int32_t actorIndex=-1,actorAssetIndex=-1,maxCountIndex=-1;
 
     explicit Impl(InstalledImage& source):scene(source,0xa003090,sizeof(settings::SceneSettings),false),
@@ -56,7 +60,15 @@ struct SettingsSource::Impl {
         allocator(source,0x9ffbdc0,sizeof(settings::EngineAllocatorSettings),true),
         heapTemplate(source,0xa024ee0,sizeof(settings::HeapTemplate),true),
         systemMemory(source,0xa025c30,sizeof(settings::SystemMemorySettings),true),
-        allocationLimit(source,0xa025ae0,sizeof(settings::AllocationLimit),true) {
+        allocationLimit(source,0xa025ae0,sizeof(settings::AllocationLimit),true),
+        engine(source,0x9ffbc70,sizeof(settings::EngineSettings),true),
+        engineEvent(source,0x9ffbb20,sizeof(settings::EngineEventSettings),false) {
+        //2fdca25/2fdca56 source operands and lengths, shared by direct2fdce20 defaults.
+        const auto tocBytes=source.bytes(0x83530dc,toc.size());
+        const auto temporaryBytes=source.bytes(0x83530e0,temporaryDir.size());
+        std::memcpy(toc.data(),tocBytes.data(),toc.size());std::memcpy(temporaryDir.data(),temporaryBytes.data(),temporaryDir.size());
+        if(toc.back() || temporaryDir.back())Schema();
+        scratchIndex=engine.field("ScratchSize",3);persistentScratchIndex=engine.field("ScratchSizePersistent",3);
         //322e066 caller: encrypted text a0282f0/0x16481 and mutable32-byte key a0282d0.
         text=source.bytes(0xa0282f0,0x16481);
         std::array<uint8_t,32> key;
@@ -86,6 +98,13 @@ SettingsSource& SettingsSource::operator=(SettingsSource&&) noexcept=default;
 std::span<const uint8_t> SettingsSource::text() const {return impl_->text;}
 const std::string& SettingsSource::projectProfile() const {return impl_->profile;}
 const void* SettingsSource::sceneSelectorMetadata() const {return impl_->scene.metadata();}
+const void* SettingsSource::engineSelectorMetadata() const {return impl_->engine.metadata();}
+const void* SettingsSource::engineEventSelectorMetadata() const {return impl_->engineEvent.metadata();}
+settings::EngineSettingsDefaults SettingsSource::engineDefaults() const {return {impl_->toc.data(),impl_->temporaryDir.data()};}
+uint64_t SettingsSource::engineScratchBytes(const settings::EngineSettings& engine,bool persistent) const {
+    const auto index=persistent?impl_->persistentScratchIndex:impl_->scratchIndex;
+    return Read<uint64_t>(settings::FieldAddress(impl_->engine.metadata(),uint32_t(index),const_cast<uint8_t*>(engine.b)));
+}
 int32_t SettingsSource::actorMax(const settings::SceneSettings& scene) const {
     const auto* field=settings::FieldAddress(impl_->scene.metadata(),uint32_t(impl_->actorIndex),const_cast<uint8_t*>(scene.b));
     return Read<int32_t>(field);
