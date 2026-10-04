@@ -90,9 +90,7 @@ struct Msm2SettingsHost::Impl final : Msm2SettingsServices,Msm2HeapServices,Msm2
             if(!end)Required("installed allocation statistic name extent");
             objectNames[i].assign(reinterpret_cast<const char*>(bytes.data()),size_t(end-bytes.data()));
         }
-        const uint32_t pe=Installed<uint32_t>(installed,0x3c);
-        const uint16_t sections=Installed<uint16_t>(installed,pe+6),optionalBytes=Installed<uint16_t>(installed,pe+0x14);
-        const auto headers=installed.bytes(0,uint64_t(pe)+0x18+optionalBytes+uint64_t(sections)*40);
+        const auto headers=installed.headers();
         moduleHeaders.assign(headers.begin(),headers.end());
         exeName=objectNames[3].c_str();threadsName=objectNames[4].c_str();
         initAllocatorName=objectNames[5].c_str();threadScratchName=objectNames[6].c_str();
