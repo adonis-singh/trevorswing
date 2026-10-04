@@ -3346,3 +3346,5 @@ loader/residency/last-owner services/components/Game Actor stillrequired.
 Evidence actor-resource;docs/log/lead.md.
 
 2026-10-04 10:47 — world-population: canonicalregistry lifetime boot routes7955fb5ad Linux/Windows+6/6PASS3.02s,145CPU/45Slices. Two fullCPU entriesreusephysics actual15k/6308120 each+full45held/225engine0;no copied helperbody. Guardedstartup,actualmanager/pools/lock services andGame/liveworld remainrequired,noFeel. Evidence world-registry-routes-shared-*.
+
+2026-10-04 10:54 — world-population: d90c50 groupedzones3c1b55048 Linux/Windows+68/68PASS46.78s,direct+boot100keach/400kCPU-state0;3031empty/14286aliases/899392negativecenters/1.2Mlarge+.4Msmall flags. Complete542B intact,all20prior bodiesexact,146CPU/45Slices. Actualzone arrays/count/guard/platform/installeddata required,no live/Feel. Logs population-bound-shared-*.
