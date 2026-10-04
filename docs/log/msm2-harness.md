@@ -2,71 +2,69 @@
 
 ## Handoff
 
-- Delivery target 10-04 18:30: Peter Fall→Swing→release→upright landing with
-  host-integration, using actual native PAD/f64 dt on the host. Charge-pacing
-  diagnostic is accepted and closed; no reconfirmation or full-testset rerun.
-- Both native references are frozen. First dev/peter_fall_reference_1004 has769
-  scripted PADs/12.854245s plus105 actual tail rows. Latest dev/peter_fall_view_1004
-  (recSHA c9342d8e6ab6baadf6ec8dff8c89fe13675d40a746ad1953c2e01050bf0d2177)
-  has769 scripted PADs/12.852172s plus103 actual tail rows (14.573745s total),
-  1786 frames and1064 video packets. Viewed9-sheet:Peter crouches on the perch,
-  jumps/swings/releases/dives and lands on a beam. Native JumpLand611→BeamMove612;
-  no Run/Idle in this take. Legacy map retains17 holes; no image/tick promotion.
-- New capture_clock.so observes original gamescope pw_stream_queue_buffer
-  clocks/SPA sequence/return without modifying pixels or buffers; launcher
-  excludes it from the Wine game. Latest1064/1064 encoded packets join actual
-  producer records by PID/sequence/start boundary. Native2c65d60 source argument6
-  (entryRSP+30)/roleDWORD+f94→contextRCX+40 pose are now recorded. Exact same-TID
-  nested6604 B5 copies agree; capped leaf has147 scripted frame-label gaps.
-  Host's exact world-pointer/0x530-byte parent join nevertheless proves769/769
-  Primary camera clock ticks. This is assigned camera proof, not displayed-image
-  identity. Host owns native Present/fence audit; harness owns capture mapping.
-- Existing SBS writer now exports actual PAD source, and explicit recorded_tail
-  selects observed source-0 controls for the host landing window. No generated
-  neutral extension: missing source provenance or any missing PAD row rejects.
-  Fresh872 rows match all native f64 dt/control fields; existing production pad
-  parser reads872 f32 dt/buttons with0 differences. Two negative coverage cases
-  pass. Frozen source/session/map unchanged. recorded-tail/check.json.
-- Numbered X11 fixture retained240/240 actual images at60Hz,120Hz and120Hz without
-  compositor limiter; all delivered~60Hz. Higher-refresh strategy disproved and
-  launcher changes removed. Prototype producer241 rows exactly join241 encoded
-  packets; ready→arrival median0.051ms/p990.078ms (startup30.76ms). Fixture sheets
-  viewed:binary frame identifiers/complements, not a character/render verdict.
-  Stream-rate120 experiment also retained240/240 images without proving game
-  image identity. Current evidence lives in scratch/msm2-harness/delivery-fall/.
-- Full host125d7ead5/core95babe84a4c23d7cd6adcb6f0a8a196ba782b156 completed
-  phase1-fall-landing-20261004-202248:872 actual PAD/dt rows,427/437playing/root18.6°.
-  Saved written PADs match native f64 exactly; CSV872 input rows0 differences at
-  authored precision (initial audit wrongly inverted y; corrected, failed artifact
-  retained). Handback555→675 full2s onfoot/upright0fall/ragdoll/voice;5.267s total
-  tail. Viewed9-sheet:Trevorroofjump→Swing/release→crouchland→stand. Original raw
-  FollowFeel retains2entry cameraFAIL; independent actual next-rendered-camera
-  diagnostic passes unchanged limits. Actual native image/tick and passing SBS
-  remain required; no READY. Host/native camera source stages stay separate.
-- Capture-specific SBS readers now consume the configuration frozen in the actual
-  sbs_<name>.json, preserving source/PAD/window/seed instead of reopening mutable
-  tracked presets. Legacy7306 channel values exact; fresh753 derived rows work
-  without any tracked peter_fall_landing.json and do not inherit old split131.
-  Strict paired-frame guard still rejects every missing-reference/host case before
-  decoding. No numeric tolerance, recording, runtime or acceptance edits.
-- Saved872-row numerical comparison on the actual125d7ead5 pin is FAIL, with no
-  inherited geometry split: Swing clips/X/Swing_Angle pass; first velocity/energy
-  divergence186, camera distance169, height196/path199 and Lean260. Both host and
-  standalone answer_diff abort because this curated native recording has no
-  trk_update hook. This is missing coverage, not a port result. Original inputs,
-  gates and comparison failures are retained in delivery-fall/full-comparison/.
-- Next-natural presentation spec records the actual retained58B packet at
-  NxDXGIImpl31a8550, exact caller320724e. Nested native Reflex markers31f5a50 at
-  returns31a8d48/31a8d7b bracket the actual Present31a8d5f. Packet DWORD0 is the
-  retained native tick; marker5 entry EDI is actual Present HRESULT, copied at
-  31a8d62. Caller RBP+298 points to the actual swapchain slot; object+10 is status,
-  not a swapchain pointer. TEST/occluded/unmarked parents remain explicit.
-  Static35 sites/chunk hashes +all661 original instructions match installed
-  bytes; production68 expression/extent/cap/same-thread/null/guard checks pass.
-  Full57-spec/2781-hook union merges. No actual Present/image join has been
-  captured, and no reference map/runtime/tolerance changed. Native image identity
-  still requires selected compositor commit/present ID→PipeWire SPA sequence.
+- Current delivery target: Peter Fall→Swing→release→complete upright landing with
+  host-integration. Charge pacing is accepted and closed. No full test set,
+  unchanged render, duplicate game or diagnostic labeled READY.
+- Valid native reference is `dev/peter_fall_answer_1004`, rec SHA6484fac6:
+  874 actual PAD/f64 rows, six newly present answer families with2894 complete
+  pairs/0unreadable. Its independent Primary/PAD/image map98816587 covers0..872;
+  final873 and four after-recording encoded images remain unavailable. All1068
+  encoded images and original raw alias/gap evidence remain intact.
+- The next host input is frozen in delivery-fall/answer-reference/host-input.json:
+  all874 rows match the actual native pad, input SHA6714df19. No inherited split;
+  the host must execute the full tail and meet the existing answer/Feel gates.
+- One changed48-hook diagnostic `dev/peter_fall_jump_gate_1005` supplies missing
+  native Jump processor/predictor/TTL/flags/instance queries. It records no Swing,
+  so it is not the acceptance reference. FirstJump117/type28 differs from prior
+  takeoff118; no shift is inferred. Its strict image map fails two EOS inputs.
+  Raw98Vf27/106Vf30 inputs and132 exact queries have proven parent/TID/pointer
+  lineage. Viewed9sheet:Peter perches, jumps onto roof, leaps and lands.
+- Host owns the observed gravity-message consumer and shared Kind10/11 telemetry;
+  Lead owns the matching answer reader. Native proc3b8 changes while the host
+  discards the actual JumpAction gravity field. No paired GTA until the causal
+  change passes native and integrated checks. Existing225539/743-row failures,
+  18027/18305 answer differences and old reference gaps remain frozen.
+- Capture and audit units are finished; games/quiet locks are free. All current
+  source contracts/raw checks live in delivery-fall/{answer-reference,
+  jump-gate-reference}. Standalone real Actor loading remains lead-owned and
+  unready for a live capture. Preserve inherited worktrees and current WIP.
 
+### 10-05 00:19 — Jump-gate diagnostic supplies the missing call-time inputs
+
+The sole changed48-hook take completed on332cd62d2, rec SHA
+7399e4b71dddd3c7a55765111fe43aed920afa03689ff1d6d2b8db5dfea411a1.
+Actual769 scripted plus109 source0-tail rows produce878 PAD/f64 values,
+14.675480 seconds; original seven controls and measured millisecond spans stay
+unchanged. Native firstJump2970/script117 enters type28 and class053a4e47.
+No previous118/123 source phase or gravity is substituted.
+
+All98 Vf27 PRE processor/driver/graph/mover/clock dumps and106 Vf30 PRE processor/
+graph/clock dumps are readable. Exact same-TID parent QPC bounds and actual
+register/dump identities prove98 driver associations and106 batch-A associations.
+Vf30 has106 actual12dd07b instance lookups. The exact driver queries are98 times,
+32 durations and2 NearEnd calls. All281 Vf27 and284 batch-A pairs remain complete;
+three native-null instance results stay unreadable. Full raw seeds and contexts
+are exported unchanged in jump-boundaries.jsonl and jump-entry-seeds.jsonl;
+lineage/seed checks and878 native PAD comparisons report0 errors.
+
+The take never enters Swing. Viewed9sheet:Peter perches, jumps onto the roof,
+later leaps and lands. It remains a Jump diagnostic. The strict native-image
+join rejects its two final input rows: last captured Present3728, finalPAD3730,
+with3729/3730 actual Present scopes after the complete recorder boundary. Original
+failure/audit log and all1069 images remain; no companion is installed or gap
+rule relaxed. Capture unit78e21eec and audit909a5a3b are finished, locks released.
+
+Host's direct inspection identifies native Jump gravityproc3b8 evolving while
+its message bridge discards the emitted field; the exact native12dc5e0 consumer
+is host-owned after Lead's ACK. This capture provides the requested inputs, not
+a physics fix or accepted SBS. The valid37-hook reference map is now installed:
+all873 available PAD/image rows, five raw aliases resolved by unique actual
+source owner plus whole530-byte source, six negative proof cases pass. Its874
+future host inputs match actual native controls/f64 exactly, SHA6714df19;
+all old numeric/geometry/Feel failures remain. No new GTA, rerun or READY.
+Evidence delivery-fall/jump-gate-reference/{check,jump-seed-check,
+jump-lineage-check,image-map-failure}.json and answer-reference/{native-map-check,
+final-map-check,primary-source-proof,host-input}.json.
 
 ### 10-04 23:54 — Exact Jump rate and exit inputs for the observed phase failure
 

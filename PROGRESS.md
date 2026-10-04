@@ -2571,6 +2571,9 @@ video indices only. Exact native-row/display-latency correspondence remains unpr
 
 Verifier a0392b829 pins runner source/hash with the build and propagates exceptions through tee;
 four shell/reflink snapshot/resume/failure checks pass, preserving shared heavy scheduling.
+2026-10-05 00:19 — msm2-harness supplies the missing Jump-gate inputs for the same Fall→Swing→landing blocker.
+One changed48-hook diagnostic7399 supplies98Vf27/106Vf30 readable PRE inputs and132 exactdriver queries,0 parent/TID/pointer/PAD errors; actual878 PAD/f64 rows. NativefirstJump117/type28 differs from old118;0Swing makes this diagnostic-only. Viewed9sheet:Peterperch→roofjump→leap/land. Strictmap rejects2EOSinputs, originalfailedlog/all1069images retained/no companion. Host found discarded JumpAction gravity field and owns exactconsumer; no runtime/Feel fix claimed. Valid37hook6484 map98816587 nowcovers873images, five rawaliases resolve byowner+whole530source/sixnegativesPASS. Prepared874actualhost PAD/f64 rows exact; final873+4EOSimages unavailable. Games/locksfree, no pairedGTA/retake/READY. Evidence docs/log/msm2-harness.md00:19.
+
 2026-10-04 23:47 — msm2-harness closes six missing native answer definitions for the Fall→Swing→landing target.
 One bounded37-hook reference has2894 new complete pairs/0unreadable and874actualPAD/f64 rows.1064native image identities proven; all1068encoded images retained,4 after-recorder EOS images/finalscript873 unavailable. Seventeen suffix-reader guardsPASS and savedv1 map unchanged. Viewed9sheet:Peterjump/Swing/dive/railing landing. Independent Primary/PAD proof and early host Jump/Fall phase remain blocked; no pairedGTA/SBS/READY. Oldreference/743-row failures retained. Evidence docs/log/msm2-harness.md23:47 andanswer-reference/.
 
