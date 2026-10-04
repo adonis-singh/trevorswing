@@ -1,4 +1,5 @@
 #include "msm2/wwise_position.h"
+#include "sorted_keys.h"
 
 #include <bit>
 #include <cstring>
@@ -339,21 +340,8 @@ uint8_t* FindAudioObject(std::span<const uint8_t,0x38> registry,uint64_t object)
   return node?Get<uint8_t*>(node,0x10):nullptr;
 }
 namespace {
-struct SortedAudioKey {const uint64_t* slot;bool found;};
-SortedAudioKey FindSortedAudioKey(const uint8_t* keys,uint64_t object) {
-  const auto* data=Get<const uint64_t*>(keys,0x10);
-  uint32_t remaining=Get<uint32_t>(keys,0x18),begin=0;
-  while(remaining) {
-    const uint32_t middle=begin+(remaining>>1);
-    const auto* slot=reinterpret_cast<const uint64_t*>(reinterpret_cast<uintptr_t>(data)+
-                           int64_t(std::bit_cast<int32_t>(middle))*8);
-    const uint64_t value=Get<uint64_t>(reinterpret_cast<const uint8_t*>(slot),0);
-    if(value==object)return {slot,true};
-    if(value<object) {begin=middle+1;--remaining;}
-    remaining>>=1;
-  }
-  return {reinterpret_cast<const uint64_t*>(reinterpret_cast<uintptr_t>(data)+
-                int64_t(std::bit_cast<int32_t>(begin))*8),false};
+detail::SortedAudioKey FindSortedAudioKey(const uint8_t* keys,uint64_t object) {
+  return detail::FindSortedAudioKey(Get<const uint8_t*>(keys,0x10),Get<uint32_t>(keys,0x18),8,object);
 }
 uint8_t* AudioKeyEnd(uint8_t* data,uint32_t count) {
   return reinterpret_cast<uint8_t*>(reinterpret_cast<uintptr_t>(data)+uint64_t(count)*8);
@@ -361,11 +349,11 @@ uint8_t* AudioKeyEnd(uint8_t* data,uint32_t count) {
 }
 const uint64_t* FindAudioListenerKey(std::span<const uint8_t,0x20> keys,uint64_t object) {
   const auto result=FindSortedAudioKey(keys.data(),object);
-  return result.found?result.slot:nullptr;
+  return result.found?reinterpret_cast<const uint64_t*>(result.slot):nullptr;
 }
 uint64_t* FindAudioPositionDirtyKey(AudioPositionDirtyKeys keys,uint64_t object,bool& found) {
   const auto result=FindSortedAudioKey(keys.data(),object);found=result.found;
-  return const_cast<uint64_t*>(result.slot);
+  return reinterpret_cast<uint64_t*>(const_cast<uint8_t*>(result.slot));
 }
 bool GrowAudioPositionDirtyKeys(AudioPositionDirtyKeys keys,uint32_t additional,AudioPositionDirtyEnv& env) {
   auto* record=keys.data();const uint32_t count=Get<uint32_t>(record,0x18);

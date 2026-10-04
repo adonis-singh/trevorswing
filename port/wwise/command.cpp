@@ -1,4 +1,5 @@
 #include "msm2/wwise_command.h"
+#include "sorted_keys.h"
 #include "tse/simd.h"
 #include <atomic>
 #include <bit>
@@ -679,14 +680,16 @@ void DestroyAudioSubscriptionEntry(std::span<uint8_t,0x20> entry,AudioSubscripti
     DestroySubscriptionBranch(SubscriptionAt(Get<uint8_t*>(record,0x10),index,24),3,env);
   FreeSubscriptionBuffer(record,0x10,env);record[0xa]=0;
 }
+void ResetAudioSubscriptionRow(std::span<uint8_t,40> row,const void* vtable,AudioSubscriptionLifetimeEnv& env) {
+  DestroySubscriptionObject(row.data(),vtable,env);Put(row,0x10,0u);
+  const uint8_t flags=row[0x18];row[0x18]=(flags&0xfe)|uint8_t((flags&0xfc)!=0);
+}
 void ResetAudioSubscriptionState(std::span<uint8_t,0x18> state,const void* vtable,AudioSubscriptionLifetimeEnv& env) {
   auto* record=state.data();auto* row=Get<uint8_t*>(record,0);uint32_t count=Get<uint32_t>(record,8);
   auto* end=SubscriptionAt(row,count,40);
   if(row!=end) {
     for(;;) {
-      DestroySubscriptionObject(row,vtable,env);
-      Put(std::span<uint8_t>(row,40),0x10,0u);
-      const uint8_t flags=row[0x18];row[0x18]=(flags&0xfe)|uint8_t((flags&0xfc)!=0);
+      ResetAudioSubscriptionRow(std::span<uint8_t,40>(row,40),vtable,env);
       row+=40;count=Get<uint32_t>(record,8);auto* data=Get<uint8_t*>(record,0);
       if(row==SubscriptionAt(data,count,40)) {row=data;break;}
     }
@@ -708,6 +711,56 @@ void ReleaseAudioSubscriptions(std::span<uint8_t,0x30> state,const void* vtable,
     DestroyAudioSubscriptionEntry(std::span<uint8_t,0x20>(SubscriptionAt(Get<uint8_t*>(record,0x20),index,32),32),env);
   FreeSubscriptionBuffer(record,0x20,env);record[0x1c]=0;
   ResetAudioSubscriptionState(std::span<uint8_t,0x18>(record,0x18),vtable,env);
+}
+uint8_t* FindAudioSubscriptionEntry(std::span<uint8_t,16> entries,uint64_t key) {
+  const auto result=detail::FindSortedAudioKey(Get<const uint8_t*>(entries.data(),0),Get<uint32_t>(entries.data(),8),32,key);
+  return result.found?const_cast<uint8_t*>(result.slot):nullptr;
+}
+bool EraseAudioSubscriptionEntry(std::span<uint8_t,16> entries,uint64_t key) {
+  auto* slot=FindAudioSubscriptionEntry(entries,key);
+  if(!slot)return false;
+  auto* last=SubscriptionAt(Get<uint8_t*>(entries.data(),0),uint64_t(Get<uint32_t>(entries.data(),8)-1u),32);
+  if(slot<last)std::memmove(slot,slot+32,uint32_t(reinterpret_cast<uintptr_t>(last)-reinterpret_cast<uintptr_t>(slot))&0xffffffe0u);
+  Put(entries,8,Get<uint32_t>(entries.data(),8)-1u);return true;
+}
+bool RemoveAudioSubscriptions(std::span<uint8_t,24> active,std::span<uint8_t,48> deferred,
+  std::span<const uint8_t,48> info,std::span<uint8_t,48> scratch,std::span<uint8_t,48> removed,
+  const void* vtable,AudioSubscriptionRemovalEnv& env) {
+  const uint64_t key=Get<uint64_t>(info.data(),0);
+  auto entries=active.subspan<8,16>();
+  const auto remove=[&](uint8_t* entry) {
+    return env.RemoveSubscriptionEntry(std::span<uint8_t,32>(entry,32),deferred,info.subspan<8,40>(),scratch,removed.subspan<8,40>());
+  };
+  if(!key) {
+    for(int64_t index=SubscriptionLast(Get<uint32_t>(active.data(),0x10));index>=0;--index) {
+      auto* entry=SubscriptionAt(Get<uint8_t*>(active.data(),8),index,32);
+      Put(removed,0,Get<uint64_t>(entry,0));
+      if(remove(entry)) {
+        DestroyAudioSubscriptionEntry(std::span<uint8_t,32>(entry,32),env);
+        auto* slot=SubscriptionAt(Get<uint8_t*>(active.data(),8),index,32);
+        const uint32_t count=Get<uint32_t>(active.data(),0x10);
+        if(uint32_t(index)+1<count)std::memmove(slot,slot+32,uint32_t((count-uint32_t(index)-1u)*32));
+        Put(active,0x10,Get<uint32_t>(active.data(),0x10)-1u);
+      }
+    }
+  } else if(auto* entry=FindAudioSubscriptionEntry(entries,key)) {
+    Put(removed,0,key);
+    if(remove(entry)) {
+      DestroyAudioSubscriptionEntry(std::span<uint8_t,32>(entry,32),env);
+      EraseAudioSubscriptionEntry(entries,Get<uint64_t>(info.data(),0));
+    }
+  }
+  Put(removed,0,uint64_t(0));
+  if(!Get<uint64_t>(info.data(),0)&&!Get<uint32_t>(info.data(),8)&&!Get<uint32_t>(info.data(),0x10)&&
+     info[0x18]==0xff&&info[0x20]==0xff&&!Get<uint64_t>(info.data(),0x28)&&active[4]&&Get<uint64_t>(scratch.data(),0)) {
+    const uint16_t index=Get<uint16_t>(active.data(),2);
+    auto* row=SubscriptionAt(Get<uint8_t*>(deferred.data(),0),index,40);
+    ResetAudioSubscriptionRow(std::span<uint8_t,40>(row,40),vtable,env);
+    Put(std::span<uint8_t,40>(row,40),0x20,Get<uint16_t>(deferred.data(),0x10));
+    Put(deferred,0x10,index);active[4]=0;
+  }
+  if(!Get<uint32_t>(active.data(),0x10))FreeSubscriptionBuffer(active.data(),8,env);
+  return !active[4]&&!Get<uint32_t>(active.data(),0x10);
 }
 void RemoveAudioObserverSubscriptions(std::span<uint8_t,0x60> node,std::span<const uint8_t,48> info,
                                        AudioPlayingObserverEnv& env) {

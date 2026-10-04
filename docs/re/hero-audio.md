@@ -779,3 +779,18 @@ zero controlled unregister answers. Fullheap/reference/slots/order exact,
 commands13,528,393/0;requiredheap+reference creation/metadata remain explicit.
 Old40k mock-registry lifetime inputs retained;teardown5cc1676f6 sharedaudio
 6/6PASS76.07s. Actor/thread/consumer/positionedPCM remainopen.
+
+
+Subscription parent4e19060/query4e1a210/erase4e1d0d0/row reset4e1ca80
+ported. Borrowed active24/deferred48,actual observer metadata and required
+4e18940 lower matching remain explicit. Private sorted-key reader shared
+with owned positioned/listener queries(stride8/32);signed32 midpoint,
+unsigned64 keys and original missing/slot semantics retained. Cached
+reverse bounds/entry pointers,live array/count rereads,conditional32B moves,
+defined descriptor aliasing,free-list and before/after-free ordering exact.
+Nativeportable100k original roots400001 new0 each plus30k original observer
+callers120001 new0 each;overlapping records/same48B scratch+output compose
+actual cache/row/unregistration/release. 1926 releases/1446 actual removals,
+zero parent/registry answers controlled;property matcher+heap remain required.
+Whole heaps/guards/result/order0;commands14,048,395/0. Prior unregistration
+623b1d9d6 audio6/6PASS76.05s;metadata/Actor/thread/consumer/positionedPCM open.

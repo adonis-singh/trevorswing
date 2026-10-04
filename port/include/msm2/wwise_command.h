@@ -236,10 +236,23 @@ struct AudioSubscriptionLifetimeEnv {
 };
 //4e1c560: four nested24B arrays, cached reverse counts/live storage pointers and native flag clears.
 void DestroyAudioSubscriptionEntry(std::span<uint8_t,0x20>,AudioSubscriptionLifetimeEnv&);
+//4e1ca80: observer teardown/count reset/flag update; the row's property buffer stays owned.
+void ResetAudioSubscriptionRow(std::span<uint8_t,40>,const void* observerVtable,AudioSubscriptionLifetimeEnv&);
 //4e1c920: two live/cached40B-row passes,actual observer metadata,then owned buffers/free-list sentinel.
 void ResetAudioSubscriptionState(std::span<uint8_t,0x18>,const void* observerVtable,AudioSubscriptionLifetimeEnv&);
 //4e1c2d0: reverse32B deferred entries,current buffer free,flag1c clear and native state reset.
 void ReleaseAudioSubscriptions(std::span<uint8_t,0x30>,const void* observerVtable,AudioSubscriptionLifetimeEnv&);
+//4e1a210/4e1d0d0: header=data0/count8/capc, sorted32B entries with unsigned64 key0.
+uint8_t* FindAudioSubscriptionEntry(std::span<uint8_t,16> entries,uint64_t key);
+bool EraseAudioSubscriptionEntry(std::span<uint8_t,16> entries,uint64_t key);
+struct AudioSubscriptionRemovalEnv : AudioSubscriptionLifetimeEnv {
+  virtual bool RemoveSubscriptionEntry(std::span<uint8_t,32> entry,std::span<uint8_t,48> deferred,
+    std::span<const uint8_t,40> infoTail,std::span<uint8_t,48> scratch,std::span<uint8_t,40> removedTail)=0; //required4e18940
+};
+//Complete4e19060: active24/deferred48, actual observer metadata; scratch and removed may alias.
+bool RemoveAudioSubscriptions(std::span<uint8_t,24> active,std::span<uint8_t,48> deferred,
+  std::span<const uint8_t,48> info,std::span<uint8_t,48> scratch,std::span<uint8_t,48> removed,
+  const void* observerVtable,AudioSubscriptionRemovalEnv&);
 struct AudioPlayingObserverEnv : AudioRegistryLockEnv {
   //4e19060: the same initialized 48B empty descriptor is passed as native fourth AND fifth argument.
   virtual void RemoveSubscriptions(uint8_t* active,uint8_t* deferred,std::span<const uint8_t,48> info,

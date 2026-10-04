@@ -2289,3 +2289,44 @@ failure or original body patch. Previous teardown5cc1676f6 Linux/Windows+
 audio6/6PASS76.07s,shared-subscription-lifetime.log;position7,353,593/0.
 Subscription match/removal metadata,actualActor/thread/banks/normalconsumer/
 positioned Player PCM remain required;no captured-set/audible Game/Feel claim.
+
+
+## 2026-10-04 12:17 — Subscription removal parent and observer caller
+
+Complete4e19060 parent,4e1ca80 row reset,4e1a210 query and4e1d0d0
+erase are ported. The active24/deferred48 records and actual observer
+vtable remain borrowed. One private sorted-key helper serves existing
+position/listener stride8 queries and command stride32 queries with the
+same unsigned64 comparisons and signed32 midpoint addressing. Row reset
+reuses the checked observer teardown and preserves its property buffer.
+
+The parent caches reverse iteration bounds and entry pointers, rereads
+current storage/counts after matching and teardown, moves following32B
+entries, tests the live defined descriptor fields and returns the native
+flag/count result. Free-list release caches the row index but reads the
+live head after row teardown. Empty-array free clears count before the
+provider and clears pointer/capacity afterward. Scratch/output/info aliases
+and provider count/storage/descriptor changes remain observable. Required
+4e18940 lower property matching is explicit; it is not a completed backend.
+
+Same command oracle100k original query/erase/row/parent roots400001 added
+checks0 each native/portable:7120 finds/7040 erases/13712 property calls/
+4853 free-list changes/37225 pool0 frees/2384 pool16/38462 aliases/5076
+storage relocations/210 negative signed counts/1209 actual unregistrations/
+1837 live post-free counts. Another30k original4e1d230 observer callers
+compose actual overlapping active/deferred records, the same48B fourth
+and fifth scratch argument and original conditional4e1c2d0 release.
+120001 added0 each,16557 property calls/4412 free-list changes/6051
+relocations/1446 actual unregistrations/2185 post-free counts/1926 releases.
+Entire arrays/descriptors/nested heap/reference slots/guards/result and
+ordered provider state snapshots match. Original parents/query/erase/row/
+cache/unregistration bodies remain unpatched; only required property matcher
+and heap are controlled. No new failure; all prior inputs retained.
+
+Combined commands14,048,395/0;subscription-observer-removal-{oracle,portable}.log.
+First100k-only check was also positive, retained in subscription-removal-
+{oracle,portable}.log. Previous unregistration623b1d9d6 Linux/Windows+audio
+6/6PASS76.05s;shared-subscription-unregister.log. Shared position regressions
+follow publication because the private key reader moved. Actual Actor,
+metadata creation, banks, thread, normal consumer and positioned Player
+PCM remain required; no captured-set/audible Game/Feel claim.

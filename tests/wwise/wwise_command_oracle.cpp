@@ -2055,10 +2055,11 @@ MSABI void ObserverLifetimeLeave(const void* critical) {
 MSABI uint32_t ObserverLifetimeSet(const void* event) {
   return event==observerHeap.event.data()?ObserverSignal(event):LifetimeSet(event);
 }
-std::array<uint8_t,12> subscriptionReleaseOriginal;
+std::array<uint8_t,12> subscriptionReleaseOriginal,subscriptionRemovalOriginal;
 size_t ObserverRemovals(ts::Oracle& o,size_t& totalChecks) {
   //Original typed/event routers, entry cleanup and leaf argument forwarding remain unpatched.
   o.exe.ref<std::array<uint8_t,12>>(0x4da3ab0)=playingObserverOriginal;
+  subscriptionRemovalOriginal=o.exe.ref<std::array<uint8_t,12>>(0x4e19060);
   o.exe.patch_jump(0x4e19060,reinterpret_cast<const void*>(&ObserverSubscriptions));
   subscriptionReleaseOriginal=o.exe.ref<std::array<uint8_t,12>>(0x4e1c2d0);
   o.exe.patch_jump(0x4e1c2d0,reinterpret_cast<const void*>(&ObserverRelease));
@@ -2340,6 +2341,177 @@ size_t SubscriptionUnregisters(ts::Oracle& o,size_t& totalChecks) {
   check(found&&missing&&last&&duplicates&&nullObjects&&empty,100000,"coverage");
   std::printf("subscription-unregister:100000 original pointer-list roots/%zu found/%zu missing/%zu lastmatches/%zu duplicates/%zu nullobjects/%zu empty/%zu added checks/%zu mismatches\n",
               found,missing,last,duplicates,nullObjects,empty,checks,bad);
+  totalChecks+=checks;return bad;
+}
+
+struct alignas(16) SubscriptionRemovalHeap {
+  uint8_t guard[16],active[24],arrays[2][4][32],info[48],scratch[48],removed[48],node[0x60],tail[16];
+} subscriptionRemovalHeap;
+struct SubscriptionRemovalEnv : AudioSubscriptionRemovalEnv {
+  uint32_t mutation=0;bool result=false,composition=false;
+  uint8_t* active=nullptr;uint8_t* deferred=nullptr;
+  uint8_t* info=nullptr;uint8_t* scratch=nullptr;uint8_t* removed=nullptr;
+  size_t badBoundary=0,entryCalls=0,p0=0,p16=0;
+  std::vector<std::array<uint64_t,8>> calls;
+  void Log(uint32_t kind,uint64_t a,uint64_t b=0,uint64_t c=0,uint64_t d=0,uint64_t e=0) {
+    calls.push_back({kind,a,b,c,d,e,
+      Hash({reinterpret_cast<const uint8_t*>(&subscriptionRemovalHeap),sizeof subscriptionRemovalHeap}),
+      Hash({reinterpret_cast<const uint8_t*>(&subscriptionHeap),sizeof subscriptionHeap})^
+      Hash({reinterpret_cast<const uint8_t*>(&subscriptionReferenceHeap),sizeof subscriptionReferenceHeap})});
+  }
+  bool RemoveSubscriptionEntry(std::span<uint8_t,32> entry,std::span<uint8_t,48> deferred,
+      std::span<const uint8_t,40> infoTail,std::span<uint8_t,48> work,std::span<uint8_t,40> removedTail) override {
+    if(composition) {scratch=work.data();removed=removedTail.data()-8;badBoundary+=scratch!=removed;}
+    Log(32,uint64_t(entry.data()),uint64_t(deferred.data()),uint64_t(infoTail.data()),
+      composition?DefinedObserverInfo(work):uint64_t(work.data()),
+      composition?DefinedObserverInfo(std::span<const uint8_t,48>(removed,48)):uint64_t(removedTail.data()));
+    badBoundary+=deferred.data()!=this->deferred||infoTail.data()!=info+8||work.data()!=scratch||removedTail.data()!=removed+8;
+    bool real=false;for(auto& array:subscriptionRemovalHeap.arrays)for(auto& row:array)real|=entry.data()==row;badBoundary+=!real;
+    ++entryCalls;
+    if(mutation&1) {
+      auto* data=Load<uint8_t*>(active,8);
+      auto* next=data==subscriptionRemovalHeap.arrays[0][0]?subscriptionRemovalHeap.arrays[1][0]:subscriptionRemovalHeap.arrays[0][0];
+      std::memcpy(next,data,sizeof subscriptionRemovalHeap.arrays[0]);Store(active,8,next);
+    }
+    if(mutation&2)Store(active,0x10,uint32_t(4));
+    if(mutation&4) {
+      Store(info,0,uint64_t(0));Store(info,8,uint32_t(0));Store(info,0x10,uint32_t(0));
+      info[0x18]=info[0x20]=0xff;Store(info,0x28,uint64_t(0));
+    }
+    if(mutation&8)Store(scratch,0,uint64_t(0x12345678));
+    if(mutation&16)active[4]=0;
+    if(mutation&32)Store(info,0,uint64_t(30));
+    removedTail[0x19]^=0x37;
+    return result;
+  }
+  void FreeSubscriptionResource(uint32_t pool,uint8_t* resource) override {
+    badBoundary+=pool!=0&&pool!=16;Log(pool,uint64_t(resource));
+    if(pool==0)++p0;else ++p16;
+    if(mutation&64)Store(deferred,0x10,uint16_t(0x7ed3));
+    if((mutation&128)&&resource==subscriptionHeap.objects[0])Store(active,2,uint16_t(2));
+    if((mutation&256)&&resource==Load<uint8_t*>(active,8))Store(active,0x10,uint32_t(2));
+  }
+  void UnregisterSubscriptionObject(uint8_t* reference,uint8_t* object) override {
+    UnregisterAudioSubscriptionObject(std::span<uint8_t,0x34>(reference,0x34),object);
+  }
+} subscriptionRemovalEnv;
+MSABI bool RemoveSubscriptionEntry(uint8_t* entry,uint8_t* deferred,const uint8_t* info,uint8_t* scratch,uint8_t* removed) {
+  return subscriptionRemovalEnv.RemoveSubscriptionEntry(std::span<uint8_t,32>(entry,32),std::span<uint8_t,48>(deferred,48),
+    std::span<const uint8_t,40>(info,40),std::span<uint8_t,48>(scratch,48),std::span<uint8_t,40>(removed,40));
+}
+MSABI void FreeRemovedSubscriptionResource(uint32_t pool,uint8_t* resource) {subscriptionRemovalEnv.FreeSubscriptionResource(pool,resource);}
+struct SubscriptionRemovalObserverEnv : AudioPlayingObserverEnv {
+  const void* vtable=nullptr;size_t releases=0;
+  void EnterRegistry(const void*) override {std::abort();}
+  void LeaveRegistry(const void*) override {std::abort();}
+  void SignalRegistry(const void*) override {std::abort();}
+  void RemoveEventSubscriptions(uint8_t*,uint8_t*,std::span<const uint8_t,48>) override {std::abort();}
+  void DestroyObserverContext(uint8_t*) override {std::abort();}
+  void RemoveSubscriptions(uint8_t* active,uint8_t* deferred,std::span<const uint8_t,48> info,std::span<uint8_t,48> empty) override {
+    RemoveAudioSubscriptions(std::span<uint8_t,24>(active,24),std::span<uint8_t,48>(deferred,48),info,empty,empty,vtable,subscriptionRemovalEnv);
+  }
+  void ReleaseSubscriptions(uint8_t* deferred) override {
+    ++releases;ReleaseAudioSubscriptions(std::span<uint8_t,48>(deferred,48),vtable,subscriptionRemovalEnv);
+  }
+} subscriptionRemovalObserverEnv;
+size_t SubscriptionRemovals(ts::Oracle& o,size_t& totalChecks,bool composition=false) {
+  //Only the unported property matcher and actual heap remain controlled. All parent/lookup/erase/reset/tree/registry bodies are original.
+  o.exe.ref<std::array<uint8_t,12>>(0x4e19060)=subscriptionRemovalOriginal;
+  o.exe.ref<std::array<uint8_t,12>>(0x4d8a300)=subscriptionUnregisterOriginal;
+  o.exe.patch_jump(0x4e18940,reinterpret_cast<const void*>(&RemoveSubscriptionEntry));
+  o.exe.patch_jump(0x4cec920,reinterpret_cast<const void*>(&FreeRemovedSubscriptionResource));
+  o.exe.set_import("vcruntime140.dll!memmove",o.crt<const void*>("memmove"));
+  const auto find=o.fn<MSABI uint8_t*(*)(uint8_t*,uint64_t)>(0x4e1a210);
+  const auto erase=o.fn<MSABI bool(*)(uint8_t*,uint64_t)>(0x4e1d0d0);
+  const auto reset=o.fn<MSABI void(*)(uint8_t*)>(0x4e1ca80);
+  const auto remove=o.fn<MSABI bool(*)(uint8_t*,uint8_t*,const uint8_t*,uint8_t*,uint8_t*)>(0x4e19060);
+  const auto outer=o.fn<MSABI void(*)(uint8_t*,const uint8_t*)>(0x4e1d230);
+  const auto* vtable=reinterpret_cast<const void*>(o.exe.base+0x8c20d30);
+  std::mt19937_64 rng(0xe19060);
+  subscriptionRemovalObserverEnv.vtable=vtable;subscriptionRemovalEnv.composition=composition;
+  size_t checks=0,bad=0,finds=0,erases=0,entries=0,freelist=0,p0=0,p16=0,aliases=0,relocations=0,negative=0,actualRemoved=0,liveFreeCounts=0,releases=0;
+  const auto check=[&](bool equal,unsigned n,const char* label) {
+    ++checks;if(!equal&&bad++<12)std::printf("subscription-removal case%u %s differs\n",n,label);
+  };
+  const unsigned cases=composition?30000:100000;
+  for(unsigned n=0;n<cases;++n) {
+    auto fill=[&](auto& heap) {auto* bytes=reinterpret_cast<uint8_t*>(&heap);for(size_t i=0;i<sizeof heap;++i)bytes[i]=uint8_t(rng());};
+    fill(subscriptionRemovalHeap);fill(subscriptionHeap);fill(subscriptionReferenceHeap);
+    auto* active=subscriptionRemovalHeap.active;auto* deferred=subscriptionHeap.state;
+    const unsigned mode=composition?3:n%4;const uint32_t count=uint32_t(rng()%5);
+    Store(active,8,count||n&8?subscriptionRemovalHeap.arrays[0][0]:nullptr);Store(active,0x10,count);Store(active,0x14,uint32_t(4));
+    Store(active,2,uint16_t(0));active[4]=uint8_t(n%3!=0);
+    for(unsigned entry=0;entry<4;++entry) {
+      auto* row=subscriptionRemovalHeap.arrays[0][entry];Store(row,0,uint64_t((entry+1)*10));
+      Store(row,0x10,entry<2?subscriptionHeap.levels[entry][0][0]:nullptr);Store(row,0x18,uint32_t(entry<2?rng()%3:0));Store(row,0x1c,uint32_t(2));
+      if(entry<2)for(unsigned depth=0;depth<4;++depth)for(unsigned index=0;index<(2u<<depth);++index) {
+        auto* node=subscriptionHeap.levels[entry][depth][index];const uint32_t children=uint32_t(rng()%3);
+        auto* data=depth<3?subscriptionHeap.levels[entry][depth+1][index*2]:subscriptionHeap.leaves[entry][index];
+        Store(node,8,children||n&16?data:nullptr);Store(node,0x10,children);Store(node,0x14,uint32_t(2));
+      }
+    }
+    std::memcpy(subscriptionRemovalHeap.arrays[1],subscriptionRemovalHeap.arrays[0],sizeof subscriptionRemovalHeap.arrays[0]);
+    Store(subscriptionHeap.state,0,subscriptionHeap.rows[0]+0);Store(subscriptionHeap.state,8,uint32_t(3));Store(subscriptionHeap.state,0xc,uint32_t(3));
+    Store(subscriptionHeap.state,0x10,uint16_t(rng()));
+    for(unsigned i=0;i<3;++i) {
+      Store(subscriptionHeap.rows[i],0,n&(1u<<i)?subscriptionHeap.objects[i]:nullptr);
+      Store(subscriptionHeap.rows[i],8,subscriptionHeap.rowData[i]+0);Store(subscriptionHeap.rows[i],0x10,uint32_t(rng()%4));Store(subscriptionHeap.rows[i],0x14,uint32_t(4));
+      auto* reference=subscriptionReferenceHeap.references[i];Store(reference,0x28,static_cast<uint8_t**>(subscriptionReferenceHeap.observers[i]));Store(reference,0x30,uint32_t(3));
+      for(unsigned k=0;k<5;++k)subscriptionReferenceHeap.observers[i][k]=subscriptionHeap.objects[(i+k)%4];
+      Store(subscriptionHeap.objects[i],0x10,n&32?reference:nullptr);
+    }
+    uint64_t key=n%7==0?uint64_t(0):n%7==1?UINT64_MAX:n%7==2?uint64_t(25):uint64_t((rng()%4+1)*10);
+    auto* info=subscriptionRemovalHeap.info;auto* scratch=subscriptionRemovalHeap.scratch;auto* removed=n%3?subscriptionRemovalHeap.removed:scratch;
+    if(n%13==0)info=removed;
+    Store(info,0,key);Store(info,8,uint32_t(0));Store(info,0x10,uint32_t(0));info[0x18]=info[0x20]=0xff;Store(info,0x28,uint64_t(0));
+    if(n%11==0)info[0x20]=0;
+    if(composition) {
+      std::memcpy(subscriptionRemovalHeap.node+0x30,subscriptionHeap.state,48);
+      std::memcpy(subscriptionRemovalHeap.node+0x48,active,24);
+      active=subscriptionRemovalHeap.node+0x48;deferred=subscriptionRemovalHeap.node+0x30;
+    }
+    subscriptionRemovalEnv.mutation=uint32_t(rng())&511u;subscriptionRemovalEnv.result=n%5!=0;
+    subscriptionRemovalEnv.info=info;subscriptionRemovalEnv.scratch=scratch;subscriptionRemovalEnv.removed=removed;
+    subscriptionRemovalEnv.active=active;subscriptionRemovalEnv.deferred=deferred;
+    aliases+=removed==scratch||info==removed;
+    //Negative signed counts are legal no-iteration inputs only on the all-entry branch.
+    if(mode==3&&!key&&n%17==0) {Store(active,0x10,UINT32_MAX);++negative;}
+    const auto before=subscriptionRemovalHeap;const auto beforeHeap=subscriptionHeap;const auto beforeReferences=subscriptionReferenceHeap;
+    const size_t activeOffset=active-reinterpret_cast<uint8_t*>(&subscriptionRemovalHeap);
+    const auto clear=[&] {subscriptionRemovalEnv.calls.clear();subscriptionRemovalEnv.badBoundary=subscriptionRemovalEnv.entryCalls=subscriptionRemovalEnv.p0=subscriptionRemovalEnv.p16=0;
+      subscriptionRemovalObserverEnv.releases=0;};
+    clear();uint64_t want=0;
+    if(composition)outer(subscriptionRemovalHeap.node,info);
+    else if(mode==0)want=uint64_t(find(active+8,key));else if(mode==1)want=erase(active+8,key);
+    else if(mode==2)reset(subscriptionHeap.rows[0]);else want=remove(active,deferred,info,scratch,removed);
+    const auto expected=subscriptionRemovalHeap;const auto expectedHeap=subscriptionHeap;const auto expectedReferences=subscriptionReferenceHeap;
+    const auto calls=subscriptionRemovalEnv.calls;const auto boundary=subscriptionRemovalEnv.badBoundary;
+    finds+=mode==0&&want;erases+=mode==1&&want;entries+=subscriptionRemovalEnv.entryCalls;p0+=subscriptionRemovalEnv.p0;p16+=subscriptionRemovalEnv.p16;
+    const auto* beforeActive=reinterpret_cast<const uint8_t*>(&before)+activeOffset;
+    const auto* expectedActive=reinterpret_cast<const uint8_t*>(&expected)+activeOffset;
+    const auto* beforeDeferred=composition?before.node+0x30:beforeHeap.state;
+    const auto* expectedDeferred=composition?expected.node+0x30:expectedHeap.state;
+    relocations+=Load<uint8_t*>(beforeActive,8)!=Load<uint8_t*>(expectedActive,8)&&subscriptionRemovalEnv.entryCalls;
+    freelist+=mode==3&&expectedActive[4]==0&&Load<uint16_t>(beforeDeferred,0x10)!=Load<uint16_t>(expectedDeferred,0x10);
+    liveFreeCounts+=mode==3&&(subscriptionRemovalEnv.mutation&256)&&Load<uint32_t>(expectedActive,0x10)==2&&!Load<uint8_t*>(expectedActive,8);
+    for(unsigned i=0;i<3;++i)actualRemoved+=Load<uint32_t>(beforeReferences.references[i],0x30)-Load<uint32_t>(expectedReferences.references[i],0x30);
+    subscriptionRemovalHeap=before;subscriptionHeap=beforeHeap;subscriptionReferenceHeap=beforeReferences;clear();uint64_t got=0;
+    if(composition)RemoveAudioObserverSubscriptions(std::span<uint8_t,0x60>(subscriptionRemovalHeap.node,0x60),std::span<const uint8_t,48>(info,48),subscriptionRemovalObserverEnv);
+    else if(mode==0)got=uint64_t(FindAudioSubscriptionEntry(std::span<uint8_t,16>(active+8,16),key));
+    else if(mode==1)got=EraseAudioSubscriptionEntry(std::span<uint8_t,16>(active+8,16),key);
+    else if(mode==2)ResetAudioSubscriptionRow(std::span<uint8_t,40>(subscriptionHeap.rows[0],40),vtable,subscriptionRemovalEnv);
+    else got=RemoveAudioSubscriptions(std::span<uint8_t,24>(active,24),std::span<uint8_t,48>(deferred,48),
+      std::span<const uint8_t,48>(info,48),std::span<uint8_t,48>(scratch,48),std::span<uint8_t,48>(removed,48),vtable,subscriptionRemovalEnv);
+    check(want==got,n,"native result/pointer");
+    check(std::memcmp(&subscriptionRemovalHeap,&expected,sizeof expected)==0&&std::memcmp(&subscriptionHeap,&expectedHeap,sizeof expectedHeap)==0&&
+      std::memcmp(&subscriptionReferenceHeap,&expectedReferences,sizeof expectedReferences)==0,n,"whole arrays/descriptors/tree/rows/observer registry/guards");
+    check(calls==subscriptionRemovalEnv.calls,n,"required property-matcher/heap args/order/whole-state snapshots");
+    check(!boundary&&!subscriptionRemovalEnv.badBoundary,n,"actual property/heap/metadata bindings");
+    releases+=subscriptionRemovalObserverEnv.releases;
+  }
+  check((composition?releases:finds&&erases)&&entries&&freelist&&p0&&p16&&aliases&&relocations&&negative&&actualRemoved&&liveFreeCounts,cases,"coverage");
+  std::printf("subscription-removal%s:%u original roots/%zu finds/%zu erases/%zu propertycalls/%zu freelists/%zu pool0/%zu pool16/%zu aliases/%zu relocations/%zu negativecounts/%zu actualunregisters/%zu livefreecounts/%zu releases/%zu added checks/%zu mismatches\n",
+    composition?"-observer":"",cases,finds,erases,entries,freelist,p0,p16,aliases,relocations,negative,actualRemoved,liveFreeCounts,releases,checks,bad);
   totalChecks+=checks;return bad;
 }
 
@@ -3158,6 +3330,8 @@ int main() {
   bad+=SubscriptionLifetimes(o,checks);
   bad+=SubscriptionLifetimes(o,checks,true);
   bad+=SubscriptionUnregisters(o,checks);
+  bad+=SubscriptionRemovals(o,checks);
+  bad+=SubscriptionRemovals(o,checks,true);
   std::printf("wwise-command total:%zu checks/%zu mismatches\n",checks,bad);
   return bad?1:0;
 }

@@ -1687,6 +1687,16 @@ no Game/captured-set/Feel claim.
 - Ported complete4d8a300 pointer-list leaf:actual reference/identity/swap-last/preserved tail/live count/status1/2. Original nativeportable100k direct roots200001new0 each plus40k cache lifetime→unpatched unregistration120001new0 each;3499 actual removals/zero controlled unregister answers. Wholeheap/reference/slot/provider order exact,commands13,528,393/0. Required heap/reference creation/metadata remain explicit;old lifetime cases retained.
 - Logs data/scratch/character-audio/subscription-unregister-{oracle,portable}.log;previous teardown5cc1676f6 Linux/Windows+audio6/6PASS76.07s,position7,353,593/0. Actualmatching/Actor/thread/normalconsumer/positionedPCM required;no captured-set/Game/Feel claim.
 
+## 2026-10-04 12:17 — character-audio: subscription removal parent
+
+Complete4e19060+query/erase/rowreset,one private sorted-key reader reused
+by ownedposition. Nativeportable each100k roots/400001new0 plus30k original
+observer callers/120001new0,1926 releases/1446 actualunregisters;wholeheap/
+result/order0,14,048,395commands0. Required4e18940 matching+heap remain
+explicit,all other parents unpatched. Prior623b audio6/6PASS76.05s.
+Logs subscription-observer-removal-*. Actor/thread/normalconsumer/positioned
+Player PCM stillopen;no captured-set/audible Game/Feel.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.
