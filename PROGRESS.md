@@ -1946,6 +1946,12 @@ Sharedde2369d93 wholevoxelpass3 binder native/portable2/2PASS:200k roots,
 73.8M storage/state/order0 each,133334uniform aliases/18182callback snapshots,
 6guards;canonicalentry/Fx tail retained. Actualdepth/raster GPU states,
 regularvoxelPS/environment/Actor/frame providers remainrequired.
+Sharedc248ff92a nativefixedstates/GPU6/6PASS;final3a2c3f0bb geometryPASS.
+Whole state tables1,009,857checks0 eachnative/portable.12 binder-fed frames
+73728volume+768preserveddepth0,6conservative/6ordinary;subpixelLESS/ALWAYS
+sixframes384depth0/3guards/cache0. All60priorPNGs exact,Vulkan clean.
+Viewed state-final payloadplanes +state-checked Peter/Miles roofcrouches.
+Regularvoxelprogram/environment/Actor/frame remainsrequired,no Feel.
 
 Native retained rope CRC/old-spline resampling/packed previous positions checked
 against20k original chains:7.67GB defined GPU bytes0. Shared790a41d9b12-frame
