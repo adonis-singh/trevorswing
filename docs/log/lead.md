@@ -1685,3 +1685,25 @@ registry/resources/components remain required; Game has no native Actor.
 Next bootstrap30f7ef0 IAT529a530 is GetModuleFileNameA (confirmed PE import),
 not a machine-name query; its extension/basename/lowercase profile needs actual
 platform input. No live startup or Feel claim.
+
+
+2026-10-04 08:44 — Native Settings module/profile bootstrap
+
+d356f0d0a ports full30f7ef0 in the existing settings source. It adds the
+3074b30(2) Windows data profile,final/nixxes/prod,then the actual process module
+basename with native30d0c60 extension trimming/30cfaf0 trailing slash semantics/
+3081050 locale-aware signed-byte lowercase. Caller profiles remain ordered and
+live. System initialization precedes LoadBuffer(text,bytes,embedded,0,0,1,0);
+completion is written even if the parser reports failure. No i30/ActorMax or
+filename substitution is provided. ModuleFileNameA/UCRT/system/parser services
+are mandatory. Existing checked AddProfile is reused, not another hash/parser.
+
+Original30f7ef0/3154000/3074b30/30d0c60/30cfaf0/3081050 stay intact. Native
+lowercase executes installed Wine UCRT tolower, observed at its IAT only. Required
+module/system/parser boundaries are controlled. Linux/Windows+nativeportable
+2/2PASS47.69s: each60k roots/12k failed filename queries/216k actual UCRT lowercase
+bytes/378931 supplied profiles/13247 initial gates; whole profile table/caller
+array/flags/completion/ordered services0. Combined21,052,117 native/21,052,389
+portable comparisons0. Logs settings-module-bootstrap and shared LastTest.log.
+Native Settings initialization/LoadBuffer and actual Actor resources/component
+startup still require concrete providers; no Game/live/Feel promotion.

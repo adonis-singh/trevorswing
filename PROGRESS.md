@@ -2954,3 +2954,10 @@ unavailable. Linux/WindowsPASS. Runtime/header identical to1fd6f8c7c's
 colourfields+whiteUI,nocharacter. Production postedMSGsource and complete
 CPU startup remain required; boot has never returned. Logs under
 scratch/engine-ambient/boot/{startup-poll,mouse-observer-device-records}-shared.log.
+
+2026-10-04 08:44 — lead: native Settings module/profile bootstrapd356f0d0a
+Linux/Windows+nativeportable2/2PASS47.69s;60k roots/12k filename failures/216k
+actual Wine UCRT lowercase bytes/378931 caller profiles/13247 gated starts0.
+Whole profile table/caller array/flags/completion/order0;21.052M combined0/path.
+Native module/profile normalizers unchanged;actual platform/SystemInit/parser
+providers mandatory. settings-module-bootstrap;no Game Actor/Feel claim.
