@@ -3032,7 +3032,7 @@ int explosionWaveProducer() {
         wr<uint64_t>(owner+0xca8,caseIndex%11?ptr(state.model):rd<uint64_t>(source+8));
         wr<uint8_t>(owner+0x147e,caseIndex%2?2:0);wr<uint32_t>(owner+0x1098,uint32_t(caseIndex%7));
         wr<float>(owner+0x280,float(caseIndex%3)-1.0f);
-        wr<uint8_t>(base+0x29cb211,caseIndex%3?1:0);
+        wr<uint8_t>(base+0x29cb211,(caseIndex/6)%3?1:0);
         for(unsigned index=0;index<3;++index) {
             state.sourceKindPointers[index]=ptr(state.sourceKinds[index]);
             wr<uint32_t>(ptr(state.sourceKinds[index])+0x10,100*(index+1));
