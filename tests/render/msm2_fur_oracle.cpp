@@ -15,11 +15,14 @@ extern "C" {uint64_t nativeFurLod=0;}
 extern "C" {uint64_t nativeFurMap=0;}
 extern "C" {uint64_t nativeFurStates=0,nativeStateDevice=0;}
 extern "C" {uint64_t nativeTextureSampler=0;}
+extern "C" void runTextureSamplerEnd();
 extern "C" __attribute__((naked,noinline)) void runTextureSampler(const void*,void*) {
     __asm__ volatile(
         "push %rbp\n push %rbx\n push %r12\n push %r13\n push %r14\n push %r15\n sub $0x300,%rsp\n"
         "mov %rdi,%r14\n mov %rsi,%rdi\n xor %ebx,%ebx\n lea 0x100(%rsp),%rbp\n"
-        "call *nativeTextureSampler(%rip)\n add $0x300,%rsp\n"
+        // A function-body slice uses its own caller home space. A CALL return here would be overwritten by 2d9ad70.
+        "sub $8,%rsp\n jmp *nativeTextureSampler(%rip)\n"
+        ".globl runTextureSamplerEnd\n runTextureSamplerEnd:\n add $8,%rsp\n add $0x300,%rsp\n"
         "pop %r15\n pop %r14\n pop %r13\n pop %r12\n pop %rbx\n pop %rbp\n ret\n");
 }
 // Original three state-creation loops; the unrelated following input-layout/TLS initialization is outside this slice.
@@ -337,7 +340,7 @@ int main() {
                 textureChecks,textureDifferences,textureDifferences?"FAIL":"PASS");
     jump(image,0x2c6b2f0,reinterpret_cast<void*>(&textureSampler));
     deviceReference=image.va(0xc0afad0);nativeTextureSampler=image.va(0x2d984e5);
-    *reinterpret_cast<uint8_t*>(image.va(0x2d9859d))=0xc3;
+    jump(image,0x2d9859d,reinterpret_cast<void*>(&runTextureSamplerEnd));
     std::array<uint8_t,32> textureHeader{};std::array<uint8_t,0x100> textureObject{};
     size_t samplerChecks=0,samplerDifferences=0;
     for(uint32_t mode:{0u,0x40u,0x8000u,0x8040u}) {
