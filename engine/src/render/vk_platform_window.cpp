@@ -21,6 +21,8 @@
 #if defined(SDL_PLATFORM_LINUX) && __has_include(<X11/Xlib.h>)
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
+#include <X11/Xutil.h>
+#include <X11/Xresource.h>
 #define TSE_X11_EVENT_METADATA 1
 #if __has_include(<X11/extensions/XInput2.h>)
 #include <X11/extensions/XInput2.h>
@@ -568,6 +570,88 @@ std::optional<WindowX11Event> WindowNativeEvents::wait(uint32_t timeoutMs) {
         SDL_Delay(1);if(auto out=poll())return out;
     }
     return {};
+}
+struct WindowX11Context::Impl {
+#ifdef TSE_X11_EVENT_METADATA
+    SDL_SharedObject* library=nullptr;
+    Display* display=nullptr;
+    decltype(&XCloseDisplay) close=nullptr;
+    decltype(&XSaveContext) save=nullptr;
+    decltype(&XFindContext) find=nullptr;
+    decltype(&XDeleteContext) erase=nullptr;
+    template<class T> T function(const char* name) {
+        const auto value=SDL_LoadFunction(library,name);checked(value,"X11 context function");
+        return reinterpret_cast<T>(value);
+    }
+    void release() {
+        if(display)close(display);
+        if(library)SDL_UnloadObject(library);
+    }
+#endif
+    std::optional<WindowX11ContextInfo> info;
+    explicit Impl(PlatformVideo&) {
+        mainThread();
+#ifdef TSE_X11_EVENT_METADATA
+        if(std::string_view(SDL_GetCurrentVideoDriver())!="x11")return;
+        try {
+            library=SDL_LoadObject("libX11.so.6");checked(library,"X11 context library");
+            const auto open=function<decltype(&XOpenDisplay)>("XOpenDisplay");
+            close=function<decltype(close)>("XCloseDisplay");
+            save=function<decltype(save)>("XSaveContext");find=function<decltype(find)>("XFindContext");
+            erase=function<decltype(erase)>("XDeleteContext");
+            const auto unique=function<decltype(&XrmUniqueQuark)>("XrmUniqueQuark");
+            const auto getVisual=function<decltype(&XGetVisualInfo)>("XGetVisualInfo");
+            const auto visualId=function<decltype(&XVisualIDFromVisual)>("XVisualIDFromVisual");
+            const auto free=function<decltype(&XFree)>("XFree");
+            display=open(nullptr);if(!display)throw std::runtime_error("X11 context display unavailable");
+            XVisualInfo selector{};selector.screen=DefaultScreen(display);
+            selector.visualid=visualId(DefaultVisual(display,selector.screen));
+            int count=0;auto* visuals=getVisual(display,VisualScreenMask|VisualIDMask,&selector,&count);
+            if(!visuals||count!=1){if(visuals)free(visuals);throw std::runtime_error("X11 default visual unavailable");}
+            const auto& v=*visuals;
+            const WindowX11Visual visual{v.visual,uint64_t(v.visualid),v.screen,v.depth,v.c_class,
+                uint64_t(v.red_mask),uint64_t(v.green_mask),uint64_t(v.blue_mask),v.colormap_size,v.bits_per_rgb};
+            free(visuals);
+            const auto context=unique();
+            if(!context)throw std::runtime_error("X11 unique context unavailable");
+            info=WindowX11ContextInfo{display,uint32_t(context),uint64_t(RootWindow(display,visual.screen)),visual};
+        }catch(...){release();throw;}
+#endif
+    }
+    ~Impl(){
+#ifdef TSE_X11_EVENT_METADATA
+        release();
+#endif
+    }
+};
+WindowX11Context::WindowX11Context(PlatformVideo& video):impl_(std::make_unique<Impl>(video)){}
+WindowX11Context::~WindowX11Context()=default;
+std::optional<WindowX11ContextInfo> WindowX11Context::info() const {mainThread();return impl_->info;}
+int32_t WindowX11Context::save(uint64_t key,uint64_t value) {
+    mainThread();if(!impl_->info)throw std::runtime_error("X11 context unavailable");
+#ifdef TSE_X11_EVENT_METADATA
+    return impl_->save(impl_->display,XID(key),XContext(impl_->info->context),reinterpret_cast<const char*>(value));
+#else
+    throw std::runtime_error("X11 context unavailable");
+#endif
+}
+int32_t WindowX11Context::find(uint64_t key,uint64_t& value) const {
+    mainThread();if(!impl_->info)throw std::runtime_error("X11 context unavailable");
+#ifdef TSE_X11_EVENT_METADATA
+    XPointer data=reinterpret_cast<char*>(value);
+    const auto result=impl_->find(impl_->display,XID(key),XContext(impl_->info->context),&data);
+    value=reinterpret_cast<uint64_t>(data);return result;
+#else
+    throw std::runtime_error("X11 context unavailable");
+#endif
+}
+int32_t WindowX11Context::erase(uint64_t key) {
+    mainThread();if(!impl_->info)throw std::runtime_error("X11 context unavailable");
+#ifdef TSE_X11_EVENT_METADATA
+    return impl_->erase(impl_->display,XID(key),XContext(impl_->info->context));
+#else
+    throw std::runtime_error("X11 context unavailable");
+#endif
 }
 struct PlatformWindow::Impl {
     PlatformVideo video;

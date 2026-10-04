@@ -63,6 +63,21 @@ struct WindowX11Event {
     uint64_t atom=0; // Property: actual native atom; state/time are from the same packet
 };
 struct WindowX11Identity {uint64_t window,root;};
+// Named XVisualInfo fields from the owner's actual X11 connection. The visual
+// pointer is borrowed until that connection closes; it is not a guest handle.
+struct WindowX11Visual {
+    void* visual;
+    uint64_t id;
+    int32_t screen,depth,visualClass;
+    uint64_t redMask,greenMask,blueMask;
+    int32_t colormapSize,bitsPerRgb;
+};
+struct WindowX11ContextInfo {
+    void* display; // owned physical connection, borrowed by driver services
+    uint32_t context; // actual XrmUniqueQuark, not a generated guest identifier
+    uint64_t root;
+    WindowX11Visual visual;
+};
 struct WindowNativeEvent {
     WindowEventClock clock;
     uint32_t timestampMs; // original native clock, wraps; not SDL ticks or a frame clock
@@ -154,6 +169,26 @@ public:
     bool available() const;
     std::optional<WindowX11Event> poll();
     std::optional<WindowX11Event> wait(uint32_t timeoutMs); // bounded0..50, never consumes SDL events
+private:
+    struct Impl;std::unique_ptr<Impl> impl_;
+};
+// UI-only Xlib context owner, available before window creation. The caller uses
+// PlatformExecutor to marshal guest-worker requests and retains this owner for
+// the whole driver-record lifetime. Closing the display releases its context
+// associations; saved values are borrowed and are never freed by this owner.
+// Unsupported backends report absence; context operations then fail explicitly.
+class WindowX11Context {
+public:
+    explicit WindowX11Context(PlatformVideo&);
+    ~WindowX11Context();
+    WindowX11Context(const WindowX11Context&)=delete;
+    WindowX11Context& operator=(const WindowX11Context&)=delete;
+    std::optional<WindowX11ContextInfo> info() const;
+    // Preserve the native XSave/Find/DeleteContext status and find output,
+    // including replacement, absent keys, and zero-valued stored pointers.
+    int32_t save(uint64_t key,uint64_t value);
+    int32_t find(uint64_t key,uint64_t& value) const;
+    int32_t erase(uint64_t key);
 private:
     struct Impl;std::unique_ptr<Impl> impl_;
 };
