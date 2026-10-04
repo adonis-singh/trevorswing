@@ -609,3 +609,11 @@ missing-resource fallback and native index-cache edges. Required helper answers
 are controlled in that test; constructor/assets/world state are not substituted
 in runtime. Native+portable syntax PASS; shared differential result pending.
 Peter/Miles ragdoll choice remains open. No initialized world/frame or Feel claim.
+
+Configuration first shared9a63e5d130063bb50dfd72f026ddd34718c85eeb retained
+in `contact-configure-shared/physics.log`: both entity oracles fail case1 only at
+helper fullCPU string-pointer identities (27dd767/27fdfcf became local literal
+arrays). The same original/port heap, globals and stack match through that case.
+Owned recipe now uses existing `--rdata-global` for this boundary, preserving
+actual installed-image pointers and removing copied literals. Shared lifter and
+boot helper bodies unchanged; matching rerun pending.
