@@ -1748,6 +1748,14 @@ for >25/unordered. Four FTZ/DAZ modes200k/8.4M words0,70195 marker paths;
 GPU788 cases/201728 exact channels0,decoded/restored caches0,5 guards.12 scene
 PNGs exact,Vulkan clean;viewed device-sampler sheets show rooftop crouches/
 cones and six brown sampling grids. No guessed clamp or live streaming proof.
+Shared6d72327cf native fur primitive:original ordinary/Wind VS+PS,four authored
+2D textures,procedural t2 and fixed/retained-primary samplers. Three actual suit
+parts(TheEnd/Peter+Miles FlyFresh),12 native bind-rotation frames compare
+14,745,600 exact colour/depth/stencil words0 against independent expanded
+triangles/resource packets,18 guards,no resident uploads/readbacks/submissions.
+Ordinary hero PASS and12 scene PNGs exact,Vulkan clean;viewed fur/draw sheets
+show isolated hood/blue-purple gloves and rooftop crouches/cones. Actual live
+fur per-mesh LoD/wind and native shadow26 still required;diagnostic/noFeel.
 
 Native retained rope CRC/old-spline resampling/packed previous positions checked
 against20k original chains:7.67GB defined GPU bytes0. Shared790a41d9b12-frame
