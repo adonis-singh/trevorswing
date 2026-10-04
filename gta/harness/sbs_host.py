@@ -321,10 +321,9 @@ def run(cfg_path: Path) -> None:
         return float(send("native GET_GAMEPLAY_CAM_ROT v3 i:2").split(",")[2])
 
     def settled_yaw() -> float:
-        """The camera yaw once it stops moving: after a relative heading set GTA's camera keeps easing for ~2 s
-        (sbs-20261002-152047: 89.4 -> 92.2 deg over 100 frames)."""
+        """Wait for actual GTA easing before the script; long teleports can exceed 300 frames."""
         y = cam_yaw()
-        for _ in range(30):
+        for _ in range(90):  # 221610 still moved 0.172 degrees/10 frames at the former limit.
             frames(10)
             y, last = cam_yaw(), y
             if abs((y - last + 540) % 360 - 180) < 0.02:
