@@ -1476,6 +1476,9 @@ uint32_t hostTranslateMessage(uint64_t input) {
     // Original --window-key-messages: WM_CHAR is recognized (BOOL1), but
     // produces no further character message and preserves its entire input.
     if(message.message==0x102)return 1;
+    // Installed user32 --window-mouse-messages: all15 non-key mouse kinds
+    // return0 and preserve the original MSG48 and LastError.
+    if(message.message>=0x200&&message.message<=0x20e)return 0;
     // Original WM_APP probe: non-keyboard translation returns0/preserves error.
     // Key/text and other system-message cases require their own native contracts.
     if(message.message<0x8000)throw std::logic_error("boot: system/key message translation remains required");
@@ -1483,7 +1486,8 @@ uint32_t hostTranslateMessage(uint64_t input) {
 }
 uint64_t hostDispatchMessage(uint64_t input) {
     const auto message=rd<WindowMessage>(input);
-    if(message.message<0x8000&&message.message!=0x102)
+    const bool mouse=message.message>=0x200&&message.message<=0x20e;
+    if(message.message<0x8000&&message.message!=0x102&&!mouse)
         throw std::logic_error("boot: system/timer/paint message dispatch remains required");
     if(!message.window)return 0; // Measured thread-message edge, no callback/error mutation.
     auto* window=windowOf(message.window);if(!window)return 0;

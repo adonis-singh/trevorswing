@@ -95,6 +95,40 @@ std::vector<WindowDefaultReference> readDefaults(const char* path){
     return cases;
 }
 struct CharacterReference {tse::boot::WindowMessage message{};uint64_t result=0;uint32_t error=0;};
+struct MouseReference {
+    tse::boot::WindowMessage message{};
+    uint64_t dispatch,thread;
+    uint32_t translate,translateError,dispatchError,threadError;
+};
+std::vector<MouseReference> readMouseMessages(const char* path){
+    std::ifstream input(path);std::vector<MouseReference> cases;
+    unsigned translations=0,dispatches=0,threads=0;bool complete=false,dead=false;
+    for(std::string line;std::getline(input,line);){
+        unsigned index=0,error=0,calls=0,same=0,translated=0,found=0;unsigned long long result=0;
+        if(std::sscanf(line.c_str(),"MouseMessage index%u found%u error%u sameWindow%u bytes",&index,&found,&error,&same)==4){
+            if(index!=cases.size()||found!=1||error!=0xdeadbeef||same!=1)throw std::runtime_error("native mouse MSG order/error/identity");
+            MouseReference test{};std::istringstream bytes(line.substr(line.find("bytes ")+6));unsigned value=0;
+            auto* out=reinterpret_cast<uint8_t*>(&test.message);
+            for(unsigned i=0;i<sizeof test.message;++i){if(!(bytes>>std::hex>>value)||value>255)throw std::runtime_error("native mouse MSG bytes");out[i]=uint8_t(value);}
+            if(!test.message.window||test.message.message!=0x200+index%15)throw std::runtime_error("native mouse MSG identity");
+            cases.push_back(test);
+        }else if(std::sscanf(line.c_str(),"MouseTranslate index%u result%u error%u inputSame%u",&index,&translated,&error,&same)==4){
+            if(index!=translations++||index>=cases.size()||!same)throw std::runtime_error("native mouse translation order/input");
+            cases[index].translate=translated;cases[index].translateError=error;
+        }else if(std::sscanf(line.c_str(),"MouseDispatch index%u result%llu error%u calls%u inputSame%u",&index,&result,&error,&calls,&same)==5){
+            if(index!=dispatches++||index>=cases.size()||calls!=index+1||!same)throw std::runtime_error("native mouse dispatch order/input");
+            cases[index].dispatch=result;cases[index].dispatchError=error;
+        }else if(std::sscanf(line.c_str(),"MouseThreadDispatch index%u result%llu error%u calls%u inputSame%u",&index,&result,&error,&calls,&same)==5){
+            if(index!=threads++||index>=cases.size()||calls!=index+1||!same)throw std::runtime_error("native mouse thread dispatch order/input");
+            cases[index].thread=result;cases[index].threadError=error;
+        }else if(std::sscanf(line.c_str(),"DeadMouseDispatch result%llu error%u calls%u",&result,&error,&calls)==3){
+            if(result||error!=1400||calls!=90)throw std::runtime_error("native mouse stale window dispatch");dead=true;
+        }else if(line=="COMPLETE")complete=true;
+    }
+    if(!complete||!dead||cases.size()!=90||translations!=90||dispatches!=90||threads!=90)
+        throw std::runtime_error("incomplete native mouse message probe");
+    return cases;
+}
 std::vector<CharacterReference> readCharacters(const char* path){
     std::ifstream input(path);std::vector<CharacterReference> cases;unsigned dispatches=0;bool complete=false,dead=false;
     for(std::string line;std::getline(input,line);){
@@ -117,10 +151,11 @@ std::vector<CharacterReference> readCharacters(const char* path){
     return cases;
 }
 int main(int argc,char** argv) try {
-    if(argc<3||argc>7)return 2;
+    if(argc<3||argc>8)return 2;
     const auto geometry=argc>=5?readGeometry(argv[4]):GeometryReference{};
     const auto defaults=argc>=6?readDefaults(argv[5]):std::vector<WindowDefaultReference>{};
-    const auto characters=argc==7?readCharacters(argv[6]):std::vector<CharacterReference>{};
+    const auto characters=argc>=7?readCharacters(argv[6]):std::vector<CharacterReference>{};
+    const auto mouse=argc==8?readMouseMessages(argv[7]):std::vector<MouseReference>{};
     tse::boot::WindowMessage postedReference{};bool havePostedReference=false;
     if(argc>=4){
         std::ifstream input(argv[3]);
@@ -138,7 +173,7 @@ int main(int argc,char** argv) try {
         if(std::this_thread::get_id()!=uiThread||color)throw std::runtime_error("native paint service context/colour");
         tse::paintWindow(window,device,{uint8_t(color),uint8_t(color>>8),uint8_t(color>>16)});++paints;
     });
-    std::atomic<bool> done=false;std::exception_ptr failure;unsigned checks=0,creates=0,geometryCalls=0,pointCalls=0,monitorCalls=0,defaultCalls=0,characterCalls=0;
+    std::atomic<bool> done=false;std::exception_ptr failure;unsigned checks=0,creates=0,geometryCalls=0,pointCalls=0,monitorCalls=0,defaultCalls=0,characterCalls=0,mouseCalls=0;
     Counter counter;
     std::thread worker([&]{try {
         auto check=[&](bool ok){++checks;if(!ok)throw std::runtime_error("window-create check"+std::to_string(checks));};
@@ -198,7 +233,8 @@ int main(int argc,char** argv) try {
                 if(message==3||message==5)geometryNotifications.push_back({message,r.gpr[8],data,r.gpr[0]});
                 return;
             }
-            if(message==0x8017||message==0x102){++postedDispatches;r.gpr[0]=r.gpr[8]^r.gpr[9];return;}
+            if(message==0x8017||message==0x102||(message>=0x200&&message<=0x20e)){
+                ++postedDispatches;r.gpr[0]=r.gpr[8]^r.gpr[9];return;}
             if(message==0x81||message==1) {
                 check(read.template operator()<uint32_t>(data,48)==requested);
                 check(read.template operator()<uint32_t>(data,72)==((requested&0xc00000)?0x100u:0));
@@ -309,7 +345,31 @@ int main(int argc,char** argv) try {
                 check(hostGetLastError()==test.error&&postedDispatches==beforeDispatches+1&&stack==guarded);
                 check(!std::memcmp(&message,&input,sizeof message));
             }
+            const auto mouseImport=[&](uint64_t slot,tse::boot::WindowMessage message,uint64_t result,uint32_t error){
+                std::array<uint8_t,80> output;output.fill(0xcd);std::memcpy(output.data()+17,&message,sizeof message);
+                const auto expected=output;const auto guarded=stack;
+                tse::boot::CallbackRegisters r;
+                for(unsigned i=0;i<16;++i){r.gpr[i]=0xa5a5a5a500000000ull+i;r.xmm[i].fill(0xabcd0000+i);}
+                r.gpr[1]=(uint64_t)(output.data()+17);r.gpr[4]=rsp;const auto before=r;
+                hostSetLastError(0xdeadbeef);tse::boot::runImportCallback(rsp,slot,r);++mouseCalls;
+                auto wanted=before;wanted.gpr[0]=result;
+                check(r.gpr==wanted.gpr&&r.xmm==wanted.xmm&&stack==guarded);
+                check(output==expected&&hostGetLastError()==error);
+            };
+            for(const auto& test:mouse){
+                auto message=test.message;message.window=handle;const auto beforeDispatches=postedDispatches;
+                mouseImport(0x51219b4,message,test.translate,test.translateError);
+                check(postedDispatches==beforeDispatches);
+                mouseImport(0x5121814,message,test.dispatch,test.dispatchError);
+                check(postedDispatches==beforeDispatches+1&&messages.back()==message.message);
+                message.window=0;mouseImport(0x5121814,message,test.thread,test.threadError);
+                check(postedDispatches==beforeDispatches+1);
+            }
             check(invoke(0x512180c,handle)==1);check(messages[messages.size()-2]==2&&messages.back()==0x82);
+            if(!mouse.empty()){
+                auto message=mouse.back().message;message.window=handle;const auto beforeDispatches=postedDispatches;
+                mouseImport(0x5121814,message,0,1400);check(postedDispatches==beforeDispatches);
+            }
             if(!characters.empty()){
                 auto message=characters.back().message;message.window=handle;const auto input=message;
                 const auto guarded=stack;const auto beforeDispatches=postedDispatches;
@@ -377,4 +437,5 @@ int main(int argc,char** argv) try {
     try{tse::boot::host::hostTimeGetTime();}catch(const std::logic_error&){clockRejected=true;}
     ++checks;if(!clockRejected)throw std::runtime_error("unbound clock returned a fabricated uptime");
     std::printf("boot_window_create_test:%u actual creations/%u actual device paints/%u native geometry routes/%u native DPI point routes/%u native monitor routes/%u native default routes/%u native character routes/%u callback/rectangle/style/DPI/rejection/lifetime checks/0\n",creates,paints,geometryCalls,pointCalls,monitorCalls,defaultCalls,characterCalls,checks);
+    if(!mouse.empty())std::printf("boot_window_create_test:%u native mouse MSG imports/0; all15 kinds,6 raw64-bit parameter pairs,whole80B guard/CPU/stack/LastError/thread/dead window contracts\n",mouseCalls);
 }catch(const std::exception& e){std::fprintf(stderr,"boot_window_create_test:%s\n",e.what());return 1;}

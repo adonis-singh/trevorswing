@@ -1205,3 +1205,20 @@ Engine-render receivesactualWindowEvent.native withclockX11ServerMilliseconds,
 originaluint32time/int32rootpoint; unavailableabsent onsynthetic/rawrelative/
 fractionalroot/otherbackend. NativeWindowsconversion/owner/messageproduction
 isboot-owned and remainsopen. Nextnative non-keymouse Translate/Dispatch.
+
+2026-10-04 08:43: original installeduser32 --window-mouse-messages COMPLETE,
+90 controlled actualposted MSG cases(all15 mousekinds0x200..20e ×6 raw64bit
+wparam/lparam pairs). Translate0 preservesLastError/input;customWndProc xor
+return/callorder full64 preserved; threadHWND0 returns0, deadwindow0/error1400.
+Probe uses separatecallback so old app/character fixtures unchanged. Existing
+installedicon+manifest resources linked into ownscratch probe. GUIwrapper139
+AFTERnativeCOMPLETE retainedseparately; no GTA/MSM2 game/capture/hook involved.
+Nativecontrolledposts areAPIproof, not physicaltimestamp/root ingress.
+
+CanonicalhostTranslate/Dispatch nowpermitonly measuredmouse kinds alongside
+existingapp/WM_CHAR; otherkeyboard/system/timer/paint cases remainrequired.
+Existingwindow_create oracle accepts exact90-case reference +20actualSDLwindow
+lifetimes; whole80B guard,actualCallbackRegisters/XMM/stack/LastError +callback
+count/thread/deadwindow checks. Source syntaxPASS;2preexisting missing-field
+warnings unchanged. Numericalsharedproof pending. Full actual event→MSG
+producer/lifecycle/firstclockinit remainopen, bootNEVERreturned.

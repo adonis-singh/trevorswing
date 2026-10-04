@@ -991,6 +991,48 @@ static int windowKeyMessages(void) {
     puts("COMPLETE");return 0;
 }
 
+// Actual user32 non-key mouse translation/dispatch. Controlled posts test API
+// semantics only; physical event time/root ingress has its independent fixture.
+static LRESULT CALLBACK mouseMessageWindow(HWND window,UINT message,WPARAM wparam,LPARAM lparam) {
+    if(message>=0x200&&message<=0x20e){++messageDispatches;return (LRESULT)(wparam^(UINT_PTR)lparam);}
+    return DefWindowProcW(window,message,wparam,lparam);
+}
+static int windowMouseMessages(void) {
+    WNDCLASSW wc={0};wc.lpfnWndProc=mouseMessageWindow;wc.hInstance=GetModuleHandleW(0);
+    wc.lpszClassName=L"TrevorSwingMouseMessageProbe";
+    if(!RegisterClassW(&wc))return 2;
+    HWND window=CreateWindowExW(0,wc.lpszClassName,L"Mouse message API probe",0x90000000,40,50,640,360,0,0,wc.hInstance,0);
+    if(!window)return 3;
+    MSG message;while(PeekMessageW(&message,0,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);}
+    messageDispatches=0;
+    const UINT_PTR values[]={0,1,0xffffffffu,0x8000000000000000ull,0x1122334455667788ull,0xffffffffffffffffull};
+    unsigned index=0;
+    for(unsigned value=0;value<6;++value)for(UINT kind=0x200;kind<=0x20e;++kind){
+        const UINT_PTR wparam=values[value],lparam=values[5-value];
+        if(!PostMessageW(window,kind,wparam,(LPARAM)lparam))return 4;
+        memset(&message,0xcd,sizeof message);SetLastError(0xdeadbeef);
+        BOOL found=PeekMessageW(&message,window,kind,kind,PM_REMOVE);DWORD error=GetLastError();
+        printf("MouseMessage index%u found%d error%lu sameWindow%u bytes",index,found,error,message.hwnd==window);
+        bytes(&message,sizeof message);puts("");if(!found)return 5;
+        MSG before=message;
+        SetLastError(0xdeadbeef);BOOL translated=TranslateMessage(&message);error=GetLastError();
+        printf("MouseTranslate index%u result%d error%lu inputSame%u\n",index,translated,error,!memcmp(&before,&message,sizeof message));
+        SetLastError(0xdeadbeef);LRESULT result=DispatchMessageW(&message);error=GetLastError();
+        printf("MouseDispatch index%u result%llu error%lu calls%u inputSame%u\n",index,(unsigned long long)result,error,
+            messageDispatches,!memcmp(&before,&message,sizeof message));
+        MSG thread=message;thread.hwnd=0;MSG threadBefore=thread;
+        SetLastError(0xdeadbeef);result=DispatchMessageW(&thread);error=GetLastError();
+        printf("MouseThreadDispatch index%u result%llu error%lu calls%u inputSame%u\n",index,(unsigned long long)result,error,
+            messageDispatches,!memcmp(&threadBefore,&thread,sizeof thread));
+        ++index;
+    }
+    if(!DestroyWindow(window))return 6;
+    SetLastError(0xdeadbeef);LRESULT result=DispatchMessageW(&message);DWORD error=GetLastError();
+    printf("DeadMouseDispatch result%llu error%lu calls%u\n",(unsigned long long)result,error,messageDispatches);
+    UnregisterClassW(wc.lpszClassName,wc.hInstance);
+    puts("COMPLETE");return 0;
+}
+
 // Physical X11/XTest key fixture: an independent native X11 observer records
 // original event clock/root coordinates, then this delayed queue is compared.
 static LRESULT CALLBACK keyClockWindow(HWND window,UINT message,WPARAM wparam,LPARAM lparam){
@@ -1059,6 +1101,7 @@ int main(int argc, char** argv) {
     if (argc >= 2 && !strcmp(argv[1], "--keyboard-layout")) return keyboardLayout();
     if (argc >= 2 && !strcmp(argv[1], "--window-messages")) return windowMessages();
     if (argc >= 2 && !strcmp(argv[1], "--window-key-messages")) return windowKeyMessages();
+    if (argc >= 2 && !strcmp(argv[1], "--window-mouse-messages")) return windowMouseMessages();
     if (argc >= 2 && !strcmp(argv[1], "--window-key-clock")) return windowKeyClock();
     if (argc >= 2 && !strcmp(argv[1], "--monitors")) return monitors();
     if (argc >= 2 && !strcmp(argv[1], "--display-config")) return displayConfig();
