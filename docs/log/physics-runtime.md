@@ -1267,3 +1267,26 @@ and portable syntax pass. Shared comparison pending:40 ported/39 checked
 slices. Parent835 still controls special tails until its legal full closure
 is supplied; boot-created state/Game/Feel and player ragdoll choice remain
 open.
+
+### 2026-10-04 06:55 — complete motion-event proof
+
+Published 895fb8d070fee9bb4807353c925334af6148c55e passes six physics
+checks in 273.74 seconds. Native and portable each match 1,220,000 calls,
+19,374,948 services and 34,560,000 whole CPU, stack, heap, global and order
+comparisons. Motion records exercise 31,218 source queries, 16,916 held
+references, 22,298 deferred events and 10,776 actual installed CRT square
+roots. Of 20,000 two-frame sources, 7,053 queue and 12,947 leave the count
+unchanged. The 155-byte copy uses the canonical checked memory helper,
+including actual volatile register and stack effects. Forty public slices
+are checked; source/reference/event providers remain controlled for this
+caller test. Evidence contact-motion-event-shared/{physics.log,expected.json,
+build.json}. No runtime fixture initialization, live Game or Feel claim.
+
+Ambient transferred source creators 20e8370/20e84a0 and protected physics
+phase callback10478d0; its existing CPhysics10460e0 init remains canonical
+boot-owned. Static source of10478d0 is four prologue instructions followed
+by a VM trampoline fb0846->1fdb5d8. Generic CFG expands7,212 VM instructions
+and573 call sites; it is not an ordinary init leaf and is not ported from
+that unobserved VM graph. Existing ordered physics-init notes and preserved
+traces must be used before implementation. Source/audit retained under
+initialization/. No shared boot or lifter edit was made.
