@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "msm2/camera.h"
 #include "msm2/launch_tm.h"
 #include "msm2/state.h"
 #include "msm2/tracker_update.h"
@@ -14,8 +15,18 @@ namespace msm2host::answers {
 
 enum class Kind : uint32_t {
     TrackerUpdate = 1, InitAnim = 2, LaunchStart = 3, HunterInput = 4, ZipEnter = 5, ZipExit = 6, JumpEnter = 7,
-    PerchGather = 8
+    PerchGather = 8, CameraCollision = 9
 };
+
+// CameraCollision_Query 0x334a440: actual host query arguments and returned distances/samples.
+struct CameraCollision {
+    msm2::Vec3 from, direction;
+    float margin, minDistance, targetRadius, limitRadius, targetDistance, limitDistance;
+    uint32_t enabled, platform;
+    msm2::Vec3 platformOffset;
+    msm2::camera::CollisionLine line;
+};
+static_assert(sizeof(CameraCollision) == 0x254 && offsetof(CameraCollision, line) == 0x44);
 
 constexpr uint32_t kSwingConfigSize = 0x10a0;  // HeroSwingConfig, tracker_update.spec swcfg0/1
 constexpr uint32_t kSetupSize = 0x3c0;         // SwingSetupConfig as dumped (psec8)

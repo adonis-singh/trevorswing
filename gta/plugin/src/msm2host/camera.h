@@ -9,6 +9,7 @@
 // controller and mover fields through controller() and mover(). Everything is MSM2 space; call inside
 // GameMxcsr. Contract: docs/re/swing-camera.md "Host camera".
 #pragma once
+#include "answers.h"
 #include "msm2/camera.h"
 #include "msm2/camera_blend.h"
 #include "msm2/camera_target.h"
@@ -85,6 +86,10 @@ public:
     const cam::CollisionLine& query(const msm2::Vec3& from, const msm2::Vec3& dir, float margin, float min_dist,
                                     float& d_target, float& d_limit) override {
         cam::CameraCollision_Query(line_, cfg_, game_, from, dir, margin, min_dist, d_target, d_limit, sweeps_);
+        const answers::CameraCollision answer{from, dir, margin, min_dist, cfg_.r_target, cfg_.r_limit,
+                                               d_target, d_limit, uint32_t(cfg_.enabled), uint32_t(game_.platform),
+                                               game_.offset, line_};
+        answers::put(answers::Kind::CameraCollision, &answer, sizeof answer);
         return line_;
     }
     void enable(bool on) { cfg_.enabled = on; }
