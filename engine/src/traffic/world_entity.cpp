@@ -7,6 +7,7 @@ namespace tse::traffic {
 namespace {
 #include "lifted/world_entity.inc"
 #include "lifted/world_init.inc"
+#include "lifted/world_list.inc"
 #include "lifted/world_helpers.inc"
 #include "lifted/population_tuning.inc"
 }
@@ -32,6 +33,13 @@ void WorldEntityCallback(LiftCpu& cpu,uint64_t target) {
 
 void PopulationTuning(LiftCpu& cpu) {fd8cd20::lift_d8cd20(cpu);}
 void InitializeWorld(LiftCpu& cpu) {fc4f210::lift_c4f210(cpu);}
+void WorldList(LiftCpu& cpu,uint64_t target) {
+    switch(liftCode(target)) {
+    case 0x9412e0:f9412e0::lift_9412e0(cpu);return;
+    case 0x940940:f9412e0::lift_940940(cpu);return;
+    default:liftBadTarget(0xc4f210,liftCode(target));
+    }
+}
 void WorldEntityHelper(LiftCpu& cpu,uint64_t target) {
     switch(liftCode(target)) {
     case 0x787030:f787030::lift_787030(cpu);return;

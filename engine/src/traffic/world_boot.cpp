@@ -12,10 +12,10 @@ namespace tse::traffic {
 namespace {
 constexpr std::array<uint32_t,11> worldCallbacks{0xc4fde0,0xc50bf0,0xfed690,0xf03890,
     0xd6a9d0,0xf7a350,0xf03510,0xf03640,0xf4ff60,0xd8cc60,0xc7fa50};
-enum class RuntimeEntry { Worker, Euphoria, Ped, Entity, EntityClear, EntityRegister, PopulationCount, Slice, WorldEntity, VehicleAI, Bounds, Simulator, PopulationTuning, WorldInit, WorldEntityHelper };
+enum class RuntimeEntry { Worker, Euphoria, Ped, Entity, EntityClear, EntityRegister, PopulationCount, Slice, WorldEntity, VehicleAI, Bounds, Simulator, PopulationTuning, WorldInit, WorldEntityHelper, WorldList };
 struct RuntimeCallback { uint32_t rva; RuntimeEntry entry; };
 // Native worker/frame/entity vtable roots; their complete bodies stay in the domain libraries.
-constexpr std::array<RuntimeCallback,67> runtimeCallbacks{{
+constexpr std::array<RuntimeCallback,70> runtimeCallbacks{{
     {0x21b5660,RuntimeEntry::Worker},{0x21b8bd0,RuntimeEntry::Worker},{0x21b9770,RuntimeEntry::Worker},
     {0x2116e00,RuntimeEntry::Euphoria},{0x2116fd0,RuntimeEntry::Euphoria},
     {0x2112c50,RuntimeEntry::Euphoria},{0x2114060,RuntimeEntry::Euphoria},
@@ -30,6 +30,7 @@ constexpr std::array<RuntimeCallback,67> runtimeCallbacks{{
     {0x10485c0,RuntimeEntry::Entity},{0x1079b40,RuntimeEntry::Entity},{0x1034b90,RuntimeEntry::Entity},
     {0xfed200,RuntimeEntry::EntityClear},{0xfed280,RuntimeEntry::EntityRegister},
     {0xc4f210,RuntimeEntry::WorldInit},
+    {0x9412e0,RuntimeEntry::WorldList},{0x940940,RuntimeEntry::WorldList},
     {0x787030,RuntimeEntry::WorldEntityHelper},{0xc1f7a0,RuntimeEntry::WorldEntityHelper},
     {0x15c6d30,RuntimeEntry::WorldEntityHelper},{0xe153e0,RuntimeEntry::WorldEntityHelper},
     {0x791610,RuntimeEntry::WorldEntityHelper},
@@ -39,6 +40,7 @@ constexpr std::array<RuntimeCallback,67> runtimeCallbacks{{
     {0x104af80,RuntimeEntry::Slice},{0x1071d60,RuntimeEntry::Slice},{0x1071e10,RuntimeEntry::Slice},
     {0x104bc10,RuntimeEntry::Slice},{0x104c0b0,RuntimeEntry::Slice},{0x104bf30,RuntimeEntry::Slice},
     {0x1dbeee0,RuntimeEntry::Slice},
+    {0x1dc1f50,RuntimeEntry::Slice},
     {0x9513d0,RuntimeEntry::Bounds},{0x93a450,RuntimeEntry::Bounds},
     {0xc7f350,RuntimeEntry::WorldEntity},{0xc7f560,RuntimeEntry::WorldEntity},{0xc7f580,RuntimeEntry::WorldEntity},{0xc7f5a0,RuntimeEntry::WorldEntity},
     {0xc7f6b0,RuntimeEntry::WorldEntity},{0xc7f780,RuntimeEntry::WorldEntity},{0xc7f7a0,RuntimeEntry::WorldEntity},
@@ -87,6 +89,7 @@ BootWorldFrame::BootWorldFrame(timer::TimerHost& timer,uint64_t teb)
             case RuntimeEntry::EntityClear: InitializeEntityCallbacks(cpu);break;
             case RuntimeEntry::EntityRegister: RegisterEntityCallback(cpu);break;
             case RuntimeEntry::WorldInit: InitializeWorld(cpu);break;
+            case RuntimeEntry::WorldList: WorldList(cpu,target);break;
             case RuntimeEntry::WorldEntityHelper: WorldEntityHelper(cpu,target);break;
             case RuntimeEntry::PopulationCount: PopulationPedCount(cpu);break;
             case RuntimeEntry::PopulationTuning: PopulationTuning(cpu);break;
