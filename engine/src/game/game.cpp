@@ -24,6 +24,8 @@
 #include "tse/wind.h"
 #include "msm2_settings_host.h"
 #include "msm2_settings.h"
+#include "msm2_actor_heaps.h"
+#include "msm2_actor_resources.h"
 
 namespace tse {
 
@@ -119,6 +121,10 @@ struct Game::Impl {
         if (hero != "peter" && hero != "miles") fatal("hero must be peter or miles");
         if (!nativeSettings.initializeSettings())
             fatal("native Actor settings: " + nativeSettings.settings().parseFailure());
+        actorHeaps=std::make_unique<Msm2ActorHeaps>(nativeSettings);
+        if(!actorHeaps->initialize())fatal("native Actor heap startup failed");
+        actorResources=std::make_unique<Msm2ActorResources>(nativeSettings,*actorHeaps);
+        if(!actorResources->initialize())fatal("native Actor resource manager startup failed");
         wind::gWindHost = &windHost;
         wind::windInit(ambient.weather);
         if (s.render) {
@@ -138,6 +144,8 @@ struct Game::Impl {
     Boot boot;
     // Actual authored capacities and heap budgets for native Actor creation.
     Msm2SettingsHost nativeSettings;
+    std::unique_ptr<Msm2ActorHeaps> actorHeaps;
+    std::unique_ptr<Msm2ActorResources> actorResources;
     FrameCounter frameCounter;
     Cache cache;
     ambient::Ambient ambient;
