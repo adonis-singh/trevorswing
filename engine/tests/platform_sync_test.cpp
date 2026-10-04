@@ -33,10 +33,10 @@ uint32_t MSABI ThreadId() {return PlatformSync::threadId();}
 int main() {
     PlatformSync provider;providerBinding=&provider;
     const auto exe=ts::PeImage::load(std::string(std::getenv("HOME"))+"/Games/MSM2/Spider-Man2.exe");
-    exe.set_import("KERNEL32.dll!InitializeCriticalSectionAndSpinCount",reinterpret_cast<void*>(&Initialize));
-    exe.set_import("KERNEL32.dll!EnterCriticalSection",reinterpret_cast<void*>(&Enter));
-    exe.set_import("KERNEL32.dll!LeaveCriticalSection",reinterpret_cast<void*>(&Leave));
-    exe.set_import("KERNEL32.dll!GetCurrentThreadId",reinterpret_cast<void*>(&ThreadId));
+    exe.set_import("kernel32.dll!InitializeCriticalSectionAndSpinCount",reinterpret_cast<void*>(&Initialize));
+    exe.set_import("kernel32.dll!EnterCriticalSection",reinterpret_cast<void*>(&Enter));
+    exe.set_import("kernel32.dll!LeaveCriticalSection",reinterpret_cast<void*>(&Leave));
+    exe.set_import("kernel32.dll!GetCurrentThreadId",reinterpret_cast<void*>(&ThreadId));
     using InitFn=bool(MSABI*)(void*,uint32_t,const char*,uint8_t);
     using LockFn=void(MSABI*)(void*);
     using IdFn=uint64_t(MSABI*)();
