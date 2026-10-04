@@ -124315,25 +124315,35 @@ static void fff1b00(Cpu& c) {
     // ff1b29: jne 0x140ff1b3a
     if (!zf) goto Lff1b3a;
     // ff1b2b: add rax, 0x18
-    liftUnreached(0xff1b2b);
+    { uint64_t a = (g[0] & ~0ull), b = (static_cast<uint64_t>(static_cast<int64_t>(24)) & ~0ull), r = (a + b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+      cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> 63) & 1;
+      g[0] = r;
+    }
     // ff1b2f: jmp 0x140ff1b3e
-    liftUnreached(0xff1b2f);
+    goto Lff1b3e;
 Lff1b31:
     // ff1b31: xor eax, eax
-    liftUnreached(0xff1b31);
+    { uint64_t a = (g[0] & 0xffffffffull), b = (g[0] & 0xffffffffull), r = (a ^ b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+      cf = of = false;
+      g[0] = (r) & 0xffffffffull;
+    }
     // ff1b33: ret
-    liftUnreached(0xff1b33);
+    goto Lret;
 Lff1b34:
     // ff1b34: add rax, 0x20
-    liftUnreached(0xff1b34);
+    { uint64_t a = (g[0] & ~0ull), b = (static_cast<uint64_t>(static_cast<int64_t>(32)) & ~0ull), r = (a + b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+      cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> 63) & 1;
+      g[0] = r;
+    }
     // ff1b38: jmp 0x140ff1b3e
-    liftUnreached(0xff1b38);
+    goto Lff1b3e;
 Lff1b3a:
     // ff1b3a: add rax, 0x10
     { uint64_t a = (g[0] & ~0ull), b = (static_cast<uint64_t>(static_cast<int64_t>(16)) & ~0ull), r = (a + b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> 63) & 1;
       g[0] = r;
     }
+Lff1b3e:
     // ff1b3e: mov rax, qword ptr [rax]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[0])));
     // ff1b41: mov rax, qword ptr [rax + 0xd0]

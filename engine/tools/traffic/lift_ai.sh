@@ -102,6 +102,22 @@ PY
   elif [[ "$rva" == f03890 || "$rva" == 1b64bf0 ]]; then
     factory=(--extern 16d5790)
   fi
+  if [[ "$rva" == f03890 ]]; then
+    # Originalff1b00 null owner and all three tables: world_fragment_child_enabled_oracle.
+    exec {vehicle_clip_coverage_fd}< <(python3 - <<'FF_NATIVE'
+import sys
+sys.path.insert(0, 'gta-re')
+import capstone
+from gta5 import BASE, img
+im = img()
+md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+begin, end = im.func_of(0xff1b00, root=False)
+for ins in md.disasm(im.bytes(begin, end - begin), BASE + begin):
+    print(f'{ins.address - BASE:x}')
+FF_NATIVE
+)
+    complete=(--executed "/dev/fd/$vehicle_clip_coverage_fd")
+  fi
   python3 engine/tools/lift.py "$rva" "$name" "$sig" --follow --open-sites --rdata-global --gs gTeb --rsp-arg \
     "${EXECUTED[@]}" "${complete[@]}" "${factory[@]}" "${LOCKS[@]}" "${HOST[@]}" "${SITES[@]}" "$@" > "$output"
   [[ -z "${vehicle_clip_coverage_fd:-}" ]] || exec {vehicle_clip_coverage_fd}<&-

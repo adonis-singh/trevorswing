@@ -47,8 +47,8 @@ void VehicleTaskState(LiftCpu& cpu);
 // their original failure edges; pool head/count and complete register outputs are caller-owned.
 void PopulationSlotAllocate(LiftCpu& cpu);
 
-// Existing tracedff1b00 queries a fragment child (RCX fragment,RDX signed child index), returning AL.
-// Full CPU outputs/live descriptors are caller-owned; unrecorded null/type1/type2 branches stop.
+// Existingff1b00 queries a fragment child (RCX fragment,RDX signed child index), returning AL.
+// Null owner and all three native tables are retained; full CPU outputs/live descriptors are caller-owned.
 void FragmentChildEnabled(LiftCpu& cpu);
 
 // Existing d69050 factory constructor and d4e8d0 pool initialization. Uses live game config/count,
