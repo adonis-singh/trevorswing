@@ -2448,3 +2448,9 @@ Evidence settings-expressions;no Feel claim.
   22396negative/34884upperRAX outputs.37publicslice roots checked,actual
   parent/source/factory closure remains required. Logs
   data/scratch/physics-runtime/contact-material-limits-shared;no live/Feel.
+2026-10-04 06:12 — lead: native named array index3152fe0/0624b9a2f shared
+Linux/Windows+nativeportable2/2PASS29.70s;each100k calls/77477 fatal edges,
+2534 appends/5077 found/9091 skip inputs,whole reader/array/DDL/lifecycle0;
+combined12.689M0. Required array/context/DDL/string services explicit. Native
+profile/assignment/heap/resource/component/Game Actor startup remains open.
+Evidence settings-named-index;no Feel claim.

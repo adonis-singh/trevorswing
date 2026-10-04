@@ -1461,3 +1461,22 @@ named-index and expected-token services are explicitly controlled in oracle.
 Combined11,389,455 checks0/path. Actual indexed allocation/other assignments,
 profile/heap/resources/components/Game actor startup remain required.
 Evidence scratch/lead/game-loop/settings-expressions and shared LastTest.log.
+
+2026-10-04 06:12 — Native named array selector lifecycle
+
+0624b9a2f ports whole3152fe0:nullable-parent zero/push order,required string
+find keys,field lookup,existing-element hash search,append/cache placement,
+DDL constructor/initializer and new key string write. Cached parent/depth/type
+and live reloads match native callback mutation order;negative wrapped append
+offsets preserve the original signed addressing. Array/context/DDL/string
+services remain mandatory,not allocator or initialization substitutes.
+
+Shared Linux/Windows+nativeportable2/2PASS29.70s. Each100k retained calls with
+77477 fatal edges/11929 notices,2534 appended and5077 found elements,9091 skip
+inputs;whole reader/name/array data/header/metadata/ordered lifecycle0.
+Callbacks exercise stride/storage/metadata/target/initializer/depth/field-offset
+changes and wrapped append indices. Original3152fe0,field lookup/addressing,
+lexer/hash stay unchanged;required external services controlled explicitly.
+Combined12,689,455 checks0/path. Actual DDL context/array allocation/string
+writer and full assignments/profile/heap/Actor resources still required.
+Evidence scratch/lead/game-loop/settings-named-index and shared LastTest.log.
