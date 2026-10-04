@@ -3260,3 +3260,9 @@ Linux/Windows+Settings nativeportable2/2PASS48.24s; six actualranges/92065B
 match plus4badaddress/section rejects. Narrow renderer-reader transfer ACK,
 no renderer logic/voxel edits. Portable target source dependency corrected;
 actual Settings/runtime registry/Actor stillopen. settings-installed-image.
+
+2026-10-04 10:29 — lead: owned installed Settingsd4bb3fd8c Linux/Windows+
+2/2PASS47.16s;91265decodedB/five rebasedtables/28fields/64bootstrap roots0,
+16fullScene parses/6354 exactnotice offsets0;metadataActorMax112640. Separate
+owned-address observer corrected only. Scalarprefix notfullDDL/resource;
+actual registry/Actor hosting stillrequired,noFeel. settings-owned-source.

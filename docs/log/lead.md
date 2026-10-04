@@ -1879,3 +1879,27 @@ conversion and four bad address/section rejections. Existing native Settings
 whole-state suites retained. Initial failed build retained. Evidence
 settings-installed-image/portable-link; actual Settings producer/registry/
 Actor still pending. Data-only move needs no new visual acceptance claim.
+
+
+2026-10-04 10:29 — Owned installed Settings input and Scene scalar tables
+
+181cb76cb loads actual encrypted91265B/key32 through shared InstalledImage,
+decodes with canonical322e077..d0 and resolves project profile from original
+37329f LEA. Five owned arrays populate a scalar selector prefix only; all28
+fields validated group0/primitive/type extent, unsupported native pointers
+absent. No full DDL type/callback or resource record is implied. Move retains
+allocation/table addresses. ActorMax uses actual metadata lookup; bootstrap
+uses canonical30f7ef0 with platform/registry/parser providers still required.
+
+Initial original/port compares failed only raw notice-name addresses in
+separate text allocations: whole Scene112B/result/fatal exact. Fixture-only
+d4bb3fd8c compares exact source offset/extent/content then normalizes that
+owned allocation address. No production change. Shared
+d4bb3fd8c8fc660dcc2dc1088155a70ca2ffdf4b Linux/Windows+nativeportable2/2PASS
+47.16s. Each16 full parses/6354 exact notice source offsets/28 fields/five
+rebased tables/64 bootstrap roots0; complete decoded91265B and retained move
+pointers exact. Installed ActorMax112640, removed i30 counterfactual16384,
+other earlier Settings checks retained. Failed logs preserved. Runtime
+registry/Actor pool/resource/component hosting still open; no live/Feel.
+Evidence settings-owned-source/notice-address. Next canonical UID-map backend
+3094670/3095570/3096df0/3096e80 closes four controlled storage dependencies.
