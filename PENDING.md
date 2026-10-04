@@ -55,6 +55,8 @@ Details:`docs/log/{msm2-harness,testset-verify}.md`.
 
 ## Phase 1 — MSM2 traversal ported, GTA V as host
 
+Current finishing target (host-integration+harness, Oct4 21:16): Peter Fall→Swing→release→upright landing. Actual872-row125d host has complete5.267s upright tail and passing Swing clip selection; fresh comparison still fails camera169/attach186. Published390422 camera-query telemetry enables the next diagnosis. Native image identity still requires measured native→NVAPI-deviceID→worker-presentID→selected-commit→SPA-sequence proof; same-ID/constant-offset joins are invalid. Harness owns the neutral proof and next changed capture. No inherited geometry split, smoothing, pacing reconfirmation or READY.
+
 ### Step 1–2: harness and reverse engineering
 
 | Item | Status | Evidence / notes |

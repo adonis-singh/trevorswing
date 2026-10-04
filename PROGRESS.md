@@ -4251,3 +4251,15 @@ preserve invalid-release count/full-empty slab/owned-borrowed teardown writes.
 Removes absent pool routines from required Actor-startup path; real DynamicHeap
 binding vehicle-owned, actual Actor resource/Create/Place lead-owned. No
 live/physics/Feel promotion. Evidence data/scratch/physics-runtime/pool/pool.log.
+
+## 2026-10-04 21:16 — Phase 1 fresh comparison remains failing (host-integration)
+
+The full872-row Fall→Swing→landing host retains its upright5.267s tail; fresh
+comparison fails camera169 and velocity/energy186, with different recorded
+attach points. No geometry split or runtime fix claimed. Camera query logging
+390422aeb is published after initial linking failure: Linux/WindowsPASS,shared
+camera_activate_oracle+ground_host2/2,48 observer cases624 exact checks0.
+Installed presentation source shows NVAPI remaps native frame IDs before vkd3d;
+explicit native/device/worker/compositor/image joins remain required. Harness
+owns numbered-image proof and next changed capture; no new video/READY.
+Evidence docs/log/host-integration.md21:16 and scratch/host-integration/camera.

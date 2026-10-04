@@ -1038,3 +1038,52 @@ The next offline numerical comparison also awaits harness's narrow saved-session
 config reader; fresh geometry divergence needs its own evidence, not oldsplit131.
 No new capture, hook, recording mutation, runtime behavior change or READY claim
 from this audit. The standalone Actor dependency remains independent.
+
+## 2026-10-04 21:16 — Fresh Fall comparison blockers and camera query evidence
+
+The completed 872-row host on125d7ead5 has matching controls/dt and complete
+upright landing tail. The fresh numerical comparison still fails: camera distance
+at169, velocity/energy/rope at186, height196, path199, Lean260. Swing clip selection
+passes. Both existing answer_diff routes stop because this curated reference has
+no trk_update hook; this is missing input coverage, not a port verdict.
+
+Read-only original field audit camera/fall-numeric-source.json shows the host
+enters Swing186 and MSM2 enters187. Native OnEnter has null entity reference,
+localP(157.200,126.733,-47.200), rope48.357384m. Its mapped point is
+(306.543,-55.545,116.286), versus actual host hunter selected point
+(308.650,-59.383,111.730). Native camera collision scale remains~1 at168..170;
+host camera-to-feet distance falls4.927→3.175m at169. Different selected anchors
+are observed; a geometry split before169 is still unproved. No old131 split,
+recorded per-frame world answers, camera smoothing or physics/tuning edits.
+
+390422aeb publishes actual camera query answer Kind9,596B: from/direction,
+margin/minDistance,radii,returned distances,enabled/platform/offset,and complete
+native CollisionLine samples at+44. Query output is copied after the original
+port call. Only Traversal installs the optional observer; camera-only consumers
+have none. Lead21:06 approved the ctor-only ported.cpp handoff. Initial5c0 build
+link failure is retained; optional observer fixes the missing answers dependency.
+Shared bb54ba311 source-matching camera_activate_oracle+ground_host2/2PASS;
+48 enabled/disabled,solid/soft/clear/platform query cases624 output/order/payload
+checks0, including whole returned line. Linux/Windows headcheckPASS. Logs
+camera/query-telemetry-verify.log; no new game or live query evidence yet.
+
+The installed presentation source audit is camera/installed-present-id-source.json:
+exact local vkd3d3dfc6f07 sources(7 hashed ranges),4 installed DLL hashes.
+Vkd3d retains its device frameID in the actual request ring and brackets worker
+vkQueuePresentKHR with OOB markers on the same VkSwapchain. KHR presentID is a
+separate monotonic max(previous+1,requestCount), conditional on actual FIFO/wait
+support; S_OK on DXGI enqueue is not proof of a shown image.
+Upstream DXVK-NVAPIv0.9.2 remaps application IDs to new sequential device IDs
+with a1000-entry cache; native counter equality/constant offset is invalid.
+Source: [native-to-device ID generator](https://github.com/jp7677/dxvk-nvapi/blob/v0.9.2/src/nvapi/low_latency_frame_id_generator.cpp).
+Required join is measured native marker→NVAPI deviceID→worker KHR ID→selected
+compositor commit→actual SPA sequence. NVAPI trace+vkd3d latency logging can
+expose the synchronous application/device-ID scope with WindowsTID and returns;
+trace overhead/timing must be retained. This is a capture option handed to the
+sole harness, not an independently installed hook or an image identity claim.
+
+Target remains Peter Fall→Swing→release→upright landing. Existing runnable capture
+command/config is in the20:38 entry. Next confirming run is one changed metadata
+capture after harness proves its compositor bridge with numbered images. User
+21:03/21:04 removed VPN disconnection from local run/capture prerequisites; no
+network settings changed. Fresh SBS/Feel gates remain open; noREADY.
