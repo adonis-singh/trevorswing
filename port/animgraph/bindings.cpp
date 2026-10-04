@@ -48,6 +48,27 @@ void FingerprintTags(void *tags) {
   write(tags, 8, uint32_t(0));
 }
 
+void CopyNativeClock(void *out, const void *source) {
+  write(out, 0xc, read<uint16_t>(source, 0xc));
+  write(out, 0x3c8, read<uint32_t>(source, 0x3c8));
+  write(out, 0x3cc, read<uint16_t>(source, 0x3cc));
+  // 28daeb2..daf28: ref phase3f8 is copied before phase3f4; overlapping inputs
+  // preserve this order.
+  for (size_t offset : {0x3e4u, 0x3e8u, 0x3ecu, 0x3f0u, 0x3f8u, 0x3f4u})
+    write(out, offset, read<uint32_t>(source, offset));
+  write(out, 0x3fc, read<uint16_t>(source, 0x3fc));
+  write(out, 0x3fe, read<uint16_t>(source, 0x3fe));
+  write(out, 0x400, read<uint32_t>(source, 0x400));
+  write(out, 0x404, read<uint32_t>(source, 0x404));
+  const uint32_t rate = read<uint32_t>(source, 0x408);
+  write(out, 8, read<uint32_t>(out, 8) | 1);
+  write(out, 0x408, rate);
+}
+
+void BindingEnv::CopyClock(void *out, void *source) {
+  CopyNativeClock(out, source);
+}
+
 void RefreshNativeBindings(void *runtime, BindingEnv &env) {
   auto *graph = static_cast<uint8_t *>(runtime);
   FingerprintTags(graph + 0xe8);

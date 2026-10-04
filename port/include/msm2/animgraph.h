@@ -145,6 +145,8 @@ bool FindSyncTime(float& out, const ClipDef& clip, const SyncRecord* source, boo
 // 28f3a60: actual inline native tag set, including dirty/empty flags and terminator.
 // Caller supplies the header plus count*8 entries and one writable terminator (offset +0xc).
 void FingerprintTags(void* tags);
+//28dae90: copy the native phase/cache fields in instruction order, retaining aliasing and +8 dirty bit.
+void CopyNativeClock(void* out, const void* source);
 
 // 28d2b60: native retained graph binding lifecycle. Caller owns runtime (0x470 bytes), linked layer slots,
 // current-handle table and registry/pool. Services are required; allocation may return null.
@@ -155,7 +157,7 @@ struct BindingEnv {
   virtual uint32_t Ready(void* instance, bool resolve) = 0;         //28d7b40
   virtual void* Allocate(size_t size) = 0;                         //28b3cd0
   virtual void Clone(void* out, void* blob, void* source) = 0;      //28d9290
-  virtual void CopyClock(void* out, void* source) = 0;              //28dae90
+  virtual void CopyClock(void* out, void* source);                 //28dae90, portable default
   virtual void Insert(void* runtime, uint32_t* result, void* instance, float blend,
                       std::span<const uint8_t, 0x28> options) = 0; //28cff60
   virtual void BlendOut(void* instance, float seconds, bool restart) = 0; //28daba0

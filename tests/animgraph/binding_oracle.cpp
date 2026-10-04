@@ -47,11 +47,13 @@ struct Event {
 struct Env : BindingEnv {
   ts::Oracle &oracle;
   uint32_t mode = 0, allocations = 0;
+  bool originalSide = true;
   std::vector<Event> events;
   explicit Env(ts::Oracle &o) : oracle(o) {}
   uint64_t id(const void *p) { return uint64_t(p) - uint64_t(&state); }
-  void reset(uint32_t m) {
+  void reset(uint32_t m, bool native = true) {
     mode = m;
+    originalSide = native;
     allocations = 0;
     events.clear();
   }
@@ -86,7 +88,10 @@ struct Env : BindingEnv {
   }
   void CopyClock(void *out, void *source) override {
     events.push_back({4, id(out), id(source)});
-    oracle.fn<MSABI void (*)(void *, void *)>(0x28dae90)(out, source);
+    if (originalSide)
+      oracle.fn<MSABI void (*)(void *, void *)>(0x28dae90)(out, source);
+    else
+      BindingEnv::CopyClock(out, source);
     if (mode & 2)
       put(source, 0x428, uint32_t(0x3e800000 + ((mode & 255) << 10)));
   }
@@ -265,7 +270,7 @@ void lifecycle(ts::Oracle &o, ts::Checker &k) {
         allocations - std::count_if(events.begin(), events.end(),
                                     [](const auto &e) { return e.kind == 3; });
     state = before;
-    services.reset(uint32_t(n));
+    services.reset(uint32_t(n), false);
     RefreshNativeBindings(runtime, services);
     k.eq_bytes({reinterpret_cast<const uint8_t *>(&state), sizeof state},
                {reinterpret_cast<const uint8_t *>(&expected), sizeof expected},
@@ -283,6 +288,19 @@ void lifecycle(ts::Oracle &o, ts::Checker &k) {
               (unsigned long long)lookupCount, (unsigned long long)readyCount,
               (unsigned long long)cloneCount, (unsigned long long)nullAlloc);
 }
+void clockCopies(ts::Oracle &o, ts::Checker &k) {
+  const auto native = o.fn<MSABI void (*)(void *, const void *)>(0x28dae90);
+  constexpr int64_t shifts[] = {-0x400, -32, -8, -4, -2, 0, 2, 4, 8, 32, 0x400};
+  for (uint64_t n = 0; n != 50000; ++n) {
+    std::array<uint8_t, 0x2000> a, b;
+    fill(a.data(), a.size());
+    b = a;
+    const auto shift = shifts[n % std::size(shifts)];
+    native(a.data() + 0x800 + shift, a.data() + 0x800);
+    CopyNativeClock(b.data() + 0x800 + shift, b.data() + 0x800);
+    k.eq_bytes(a, b, "native ordered clock copy/aliases", n);
+  }
+}
 } // namespace
 int main() {
   auto &o = ts::Oracle::get();
@@ -293,6 +311,7 @@ int main() {
   ts::set_game_mxcsr();
   ts::Checker k{"graph_binding_oracle"};
   fingerprints(o, k);
+  clockCopies(o, k);
   lifecycle(o, k);
   return k.report();
 }
