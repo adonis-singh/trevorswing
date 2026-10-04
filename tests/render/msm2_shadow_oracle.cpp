@@ -1,6 +1,7 @@
 // Whole native material-shadow selection 2ae8830: original pass clamp, resource bits, stage packet,
 // debug pixel-state override and displacement return. Only terminal device bindings are adapted.
 #include "msm2_hero.h"
+#include "msm2/programs.h"
 #include "../math/pe.h"
 #include <algorithm>
 #include <array>
@@ -11,11 +12,34 @@
 #include <random>
 #include <stdexcept>
 #include <vector>
+#include <string_view>
 #define MSABI __attribute__((ms_abi))
 namespace {
 tse::Msm2ShadowPassGpu actual;
 std::vector<uint32_t> calls;
 uint64_t context,device,resource32,resource33;
+uint64_t hullContext,hullTable,hullOwner,hullFlags,hullData,hullState;
+std::string_view selectedHull;
+bool missingHull=false;
+MSABI const void* hullLookup(void* source,uint32_t index) {
+    if(reinterpret_cast<uint64_t>(source)!=hullContext||index>=4)std::abort();
+    uint64_t record,name;std::memcpy(&record,reinterpret_cast<void*>(hullTable+index*8),8);
+    std::memcpy(&name,reinterpret_cast<void*>(record+16),8);
+    selectedHull=reinterpret_cast<const char*>(name);selectedHull=selectedHull.substr(selectedHull.rfind('/')+1);
+    calls.push_back(2);hullData=record;
+    return missingHull?nullptr:reinterpret_cast<void*>(record);
+}
+MSABI void hullDescriptor(void* destination,const void* data,uint64_t owner,uint64_t flags,
+                         uint64_t extra,uint64_t link,uint64_t unused) {
+    if(owner!=0x5544||flags!=hullFlags||extra||link!=0x1234||unused||
+       std::memcmp(data,reinterpret_cast<void*>(hullData),16))std::abort();
+    std::memcpy(destination,data,16);calls.push_back(3);
+}
+MSABI uint64_t hullProgram(void* source,void* cache,const void* descriptor) {
+    if(reinterpret_cast<uint64_t>(source)!=hullContext||cache!=reinterpret_cast<void*>(hullOwner)||
+       std::memcmp(descriptor,reinterpret_cast<void*>(hullData),16))std::abort();
+    calls.push_back(4);return hullState;
+}
 MSABI void pipeline(void* source,const void* packet) {
     if(reinterpret_cast<uint64_t>(source)!=context)std::abort();
     std::memcpy(actual.pipeline.data(),packet,40);calls.push_back(0);
@@ -79,5 +103,36 @@ int main() {
     differences+=rejected!=3;
     std::printf("native material shadow:200000 cases/%zu checks/%zu differences,%zu ordered bindings,%zu clamped,%zu debug,%zu displaced,guards%zu/3\n%s\n",
                 checks,differences,bindings,clamped,debug,displaced,rejected,differences?"FAIL":"PASS");
+    // Execute the installed static initializers to populate the actual HS table,
+    // then run the original full selection helper with terminal GPU services only.
+    using Initialize=void(MSABI*)();
+    put(reinterpret_cast<void*>(image.va(0xc0b95b0)),0,uint32_t(0));
+    for(const uint32_t rva:{0x271b70u,0x271ba0u,0x271bd0u,0x271c00u})
+        reinterpret_cast<Initialize>(image.va(rva))();
+    hullContext=image.va(0x9f68d40);hullTable=image.va(0xc0b95b8);hullOwner=0x2af0380;
+    jump(image,0x2caee10,reinterpret_cast<void*>(&hullLookup));
+    jump(image,0x2cae2b0,reinterpret_cast<void*>(&hullDescriptor));
+    jump(image,0x2cae600,reinterpret_cast<void*>(&hullProgram));
+    using Hull=void(MSABI*)(void*,void*,uint64_t,uint64_t,uint64_t);
+    const auto hull=reinterpret_cast<Hull>(image.va(0x2af0380));
+    size_t hullChecks=0,hullDifferences=0,noWrite=0,missing=0;
+    for(uint32_t n=0;n<200000;++n) {
+        std::array<uint64_t,3> output{};for(auto& word:output)word=(uint64_t(rng())<<32)|rng();
+        const auto prior=output;hullFlags=(uint64_t(rng())<<32)|rng();hullState=(uint64_t(rng())<<32)|rng();
+        missingHull=n%9==0;selectedHull={};calls.clear();
+        hull(reinterpret_cast<void*>(hullOwner),output.data(),0x5544,hullFlags,0x1234);
+        const auto expected=msm2::programs::GraphHullProgramName(hullFlags);
+        ++hullChecks;hullDifferences+=selectedHull!=expected;
+        if(expected.empty()||missingHull) {
+            hullChecks+=3;hullDifferences+=output!=prior;noWrite+=expected.empty();missing+=!expected.empty();
+            ++hullChecks;hullDifferences+=calls!=(expected.empty()?std::vector<uint32_t>{}:std::vector<uint32_t>{2});
+        }else {
+            hullChecks+=3;hullDifferences+=output!=std::array<uint64_t,3>{hullState,0,0};
+            ++hullChecks;hullDifferences+=calls!=std::vector<uint32_t>{2,3,4};
+        }
+    }
+    std::printf("native hull selection:200000 cases/%zu checks/%zu differences,%zu no-write/%zu missing-program preserves\n%s\n",
+                hullChecks,hullDifferences,noWrite,missing,hullDifferences?"FAIL":"PASS");
+    differences+=hullDifferences;
     return differences?1:0;
 }

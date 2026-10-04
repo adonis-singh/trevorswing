@@ -29,6 +29,9 @@ struct GraphPass {
 };
 uint32_t GraphPassCount(const assets::Archives& a,std::string_view graph);
 GraphPass GraphPassSource(const assets::Archives& a,std::string_view graph,uint32_t passIndex=0);
+// 2af0380: installed HS program selected by displacement/curvature/fade flags.
+// Empty means no write to the prior hull state, not a replacement shader.
+std::string_view GraphHullProgramName(uint64_t flags);
 
 bool HasProgram(const assets::Archives& a, std::string_view graph, Slot slot,uint32_t passIndex=0);
 // The DXIL container of a graph's program in that slot (the IGSH record's second container).

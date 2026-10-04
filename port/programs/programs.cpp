@@ -104,6 +104,11 @@ GraphPass GraphPassSource(const assets::Archives& a,std::string_view graph,uint3
   return {At<uint64_t>(pass,0x108),At<uint32_t>(pass,0x114),uint32_t(
       (At<uint64_t>(slots,11*24)|At<uint64_t>(slots,12*24)|At<uint64_t>(slots,13*24))>>32)&3};
 }
+std::string_view GraphHullProgramName(uint64_t flags) {
+  if(!(flags&0xc0))return {};
+  if(flags&0x100)return flags&0x40?"HS_CustomMaterialCurvedFade":"HS_CustomMaterialFlatFade";
+  return flags&0x40?"HS_CustomMaterialCurved":"HS_CustomMaterialFlat";
+}
 bool HasProgram(const assets::Archives& a, std::string_view graph, Slot slot,uint32_t index) {
   const std::vector<uint8_t> g = a.Extract(graph);
   return Filled(PassSlots(assets::Dat1(g),index), slot);
