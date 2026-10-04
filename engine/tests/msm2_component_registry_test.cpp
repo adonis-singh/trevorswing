@@ -141,9 +141,9 @@ int main() {
                 Write(copy.data()+0xc8,actualMetadata);
                 Require(!std::memcmp(copy.data(),actual,copy.size()),"actual complete ClassInfo differs");checks+=4;
             }
-            const auto nativeLookup=reinterpret_cast<void*(MSABI*)(uint32_t)>(exe.at(0x29bfbe0));
+            const auto nativeLookup=reinterpret_cast<void*(MSABI*)(void*,uint32_t)>(exe.at(0x29bfbe0));
             for(uint32_t hash:{0u,0xffffffffu,0xdeadbeefu,msm2::settings::NameHash("SimpleEnterVolume")}) {
-                Require(!nativeLookup(hash)&&!registry.lookup(hash),"absent component class fabricated");++absent;++checks;
+                Require(!nativeLookup(exe.at(0xbae4948),hash)&&!registry.lookup(hash),"absent component class fabricated");++absent;++checks;
             }
             References references;
             msm2::assets::Archives archives(gameDir);
