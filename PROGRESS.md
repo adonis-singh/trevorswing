@@ -3803,3 +3803,10 @@ shareda245b64dd Linux/Windows+4/4PASS3.99s; nativeportable each80k lifecycle/
 Prior120k allocator and70k manager/storage cases unchanged. Actual platform
 backing/multiheap settings/context/Actor/Game remain required; no live/Feel.
 Evidence linear-heap/lifecycle;docs/log/lead.md.
+
+2026-10-04 16:38 — physics-runtime bank initialization order dcc2bef9d:
+Linux/Windows+two changed checksPASS2.21s,each2000 retained roots/3000
+lock callbacks/78000 whole CPU-stack-TLS-state-order checks0. Earlier
+26d694ea1 all40+45held/225engine0/45SHAexact retained separately; runtime
+producer173 instructions unchanged. Actual allocator/backing/resource/
+startup/Game required;no live/Feel. registry-bank-lock-order-shared.

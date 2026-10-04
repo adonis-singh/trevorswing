@@ -2517,3 +2517,18 @@ variant will verify3000 required lock-call order/inputs. Two changedbank
 tests only; prior40/full45 proof remains separately preserved. No repeated
 production or held sweep required for this fixture-only order addition.
 Actual allocator/backing/resource/owner/startup/Game remain mandatory.
+
+
+### 2026-10-04 16:38 — bank lock callback order checked
+
+Shared dcc2bef9dfedf6dff4eeff076c5d33e15dabae57 Linux/Windows build
+passed; two changed bank checks PASS2.21s. Each native/portable wrapper
+retains all2000 roots and records3000 canonical lock-init callbacks, with
+78000 whole CPU/stack/TLS/state/order comparisons0. Production bank
+producer173 instructions and all24 previous helper bodies unchanged.
+Earlier26d694ea1 all40 CTests/full45 held225 engine checks0/source45SHA
+exact proof preserved separately; no unchanged full sweep on this pin.
+Evidence registry-bank-lock-order-shared/{complete,build,boot-query}.json
+and banks.log; earlier full proof registry-banks-shared/complete.json.
+World bank APIs ready with actual backing/allocator/resource/startup/Game
+providers still required; no runtime or Feel claim.
