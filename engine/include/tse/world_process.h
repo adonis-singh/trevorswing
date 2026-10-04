@@ -102,6 +102,8 @@ void PopulationResourceList(LiftCpu& cpu,uint64_t target);
 // 1109390 queries the native embedded type5 component, retaining both required model-vf78 calls.
 // 20e7a30 tears down an actual registered GameObject: deferred queue/capacity scan,
 // both native handles, base vtable and protected stack writes; registry/audio services required.
+// a84250 removes its registered source links/slot and native pool references; lock services required.
+// a9c120 atomically releases a live native handle count. Both use actual caller-owned managers/pools.
 void WorldEntityHelper(LiftCpu& cpu,uint64_t target);
 
 // Native entity vf78 getters4831d0/f33740/1b849c0 from installed c1ea70 vtables (e.g.26cf240).

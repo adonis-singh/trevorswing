@@ -2783,6 +2783,12 @@ Evidence settings-expressions;no Feel claim.
   motiontails+8834receivertails,originalbodies reused. Added875parentqueries
   allmissing;successfulparent queue/source coverage next,notclaimed. Actual
   source/registry/event and bootstate required;contact-response-motion-shared.
+- 2026-10-04 10:28 physics-runtime: canonical base traffic consolidation
+  shared7a94 passes22 targeted tests14.61s. Full45 held snapshots completed:
+  two traffic22 ped_population processes abort on required a84250;43 engine
+  cases pass, so full45 is not verified. Complete canonical registry/atomic
+  handle helpers and actual recording-fixture routes prepared; native
+  retained-state comparison pending. Evidence traffic-base-shared.
 - 2026-10-04 10:13 physics-runtime: constructed native manager teardown shared
   2a573069f all8PASS;two lifecycle checks1.70s,each400managers/263680refs/
   266sources/266registry+300handles/200queued+66capacity scans/2805aliases/

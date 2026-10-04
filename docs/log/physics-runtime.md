@@ -1967,3 +1967,34 @@ builds and numeric evidence above had always compiled the queued sources;
 no numeric result changes. Shared traffic/held replay follows. Actual boot,
 installed-data registry producers and Game integration remain open; player
 Peter/Miles ragdoll policy remains undecided.
+
+
+### 2026-10-04 10:28 — held traffic regression and actual registry closure
+
+Published7a94d4d5938975a5d5254e549d729a92870a0bda passes all22 targeted
+world/vehicle-entry/lifecycle CTests in14.61s. All45 immutable held snapshots
+were processed;43 engine cases pass, but traffic22 ped_population aborts
+in both native-vs-port held and engine-memory replay at required a84250.
+No full45 passing verdict is claimed. Existing two traffic copies have
+unreached source-chain/head branches; boot has no body. The canonical base
+now calls the explicit service boundary, exposing the missing fixture route.
+Evidence traffic-base-shared/{suite.log,jobs.json,verdict.json} and frozen
+before/after45 source hashes; no capture rerun.
+
+World transferred narrow WorldEntityHelper/recipe and TrafficFixture
+include/two-case hunks at10:21/10:23. Added one complete canonical a84250
+source/slot removal and a9c120 atomic handle release; all ten prior helper
+bodies remain byte-identical. Base required-service boundary stays intact.
+Recording fixtures route those services to actual fullCPU implementations,
+without substitute answers. Locks remain explicit services. Old helper
+copies retire after native state proof; other AA fixture cases untouched.
+
+New --contact-registry runs original unpatched helpers and base on the
+same retained legal registry, pooled source nodes, nullable/aliased source
+references, neighbour links, free-list headers, live handle counters and
+queue counts. Only identical serialized lock leaves are controlled.
+Whole CPU/stack/TLS/storage/padding/globals/order are compared, including
+positive source chains, null owners, both neighbours, list heads, zero/full
+free counts, signed handle bounds and native protected base stack writes.
+Five actual-source syntax checks plus traffic syntax pass; shared numerical
+proof follows. Actual registry producers/startup/Game remain required.
