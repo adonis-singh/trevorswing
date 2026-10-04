@@ -2469,3 +2469,25 @@ AllocateReplacement2af3e10 requires real DynamicHeapbd523b0; normal memory
 startup2af3fa0 source actor-permanent-boot.asm, narrow runtime transfer requested
 vehicle owner. Class/DDL producers available, actor creation/pool/component
 activation remain required.
+
+2026-10-04 20:58 — actual descriptor registration for Actor resource startup
+
+The resource consumer now has the original295dae0 registration step
+295db20..295dbb1 and live KeepLoaded policy295dc2f..295dd85. All25 mutable
+32-byte installed descriptors are walked with the caller mask; kind and
+manager publication, descriptions, vf0 callback/capacity and success byte are
+read/written at native points. Failure returns its descriptor index. Parent
+FP/loader policy, diagnostics and worker startup remain required separately;
+this is not a claim that whole295dae0 or Actor/Game creation has completed.
+Shared99690a659 Linux/Windows+2/2PASS0.90s. Each nativeportable adds12000
+original25-entry roots/79684 whole-state/result/order checks0,4316 failures,
+388 empty masks,11612 positive roots and27272 config aliases. Existing25000
+UID/constructor roots/100000 checks0 remain unchanged. Only manager vf0 is
+controlled for the new descriptor test; registration/policy instructions intact.
+First3a1a fixture hung because the cropped step wrote RBP, omitted from my
+trampoline clobbers. Stopped only owned PIDs, retained original logs and parent
+GDB trace; corrected fixture preserves RBP and source port is unchanged.
+Evidence game-loop/actor-manager-register{-rbp}; no unchanged fullsuite repeat.
+Vehicle owns actual DynamicHeap stage; physics owns required native pool. Lead
+continues real manager/Create/Place/BuildCreation/Pool consumer after those
+providers publish. No captured manager, chosen capacity/budget or Actor ID.
