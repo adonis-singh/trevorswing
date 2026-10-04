@@ -1758,3 +1758,38 @@ shared-playing-post.log. Next compose actual Post->registered token->Cancel/
 Release, then observer registry and normal consumer prerequisites. Actual
 Actor/banks/registry startup/thread/positionedPCM remainopen; no recorded-set
 verification/audible runtime/Feel claim.
+
+
+## 2026-10-04 08:51 — Actual event-post tokens through native cancellation
+
+The same command oracle now runs 50k unchanged native Post4d5d700 ->
+Register4d730f0/4d73130 -> Cancel4d747d0 -> Release4d73540 lifetimes. The
+returned token is passed directly to Cancel, including successful zero-ID
+counter wrap. Only required reservation/heap/critical/context/event/voice
+services are controlled. Native observer drain and cookie release remain
+intact; the registered row is actually linked and removed from the same
+seven-bucket manager. No growth in these legal empty-manager inputs; full
+growth coverage remains in the retained earlier fixture. Actual callback
+pointers or null are used, with the native callback-null flags mask.
+
+Native+portable each200001 new whole-heap/live-global/cross-stage order checks0:
+24884 registered/released,4147 allocation failures,8361 End callbacks,2774
+cookie frees,1087 successful zero-ID wraps and2265 command aliases. Current
+queue/reservation aliases, registry signal/reader-lock mutations, callback
+flags/cache timing and live completion-event handle changes are retained.
+All old proof inputs/counters unchanged;combined commands12518388/0 each.
+Logs data/scratch/character-audio/playing-token-{oracle,portable}.log.
+
+The first new fixture run crashed at native4d7370b calling null: its mock
+FinishVoice had illegally enabled End on a null-callback registered row.
+Corrected only that mock-service mutation, preserving the null-callback
+inputs and original production parents. Both failed logs and the saved
+core/backtrace remain in playing-token-*-fixture-failed.log and
+playing-token-crash.log. No production change or tolerance/input restriction.
+
+Lifetime f337c8a52 published55d681b2d8b4b3fe99467ab3a91002ff33efee0c
+Linux/Windows+sharedaudio4/4PASS45.19s,shared-playing-lifetime.log. Next
+native observer routing4da3ab0/4e1d230/4dbd1c0 (complete source read), with
+actual subscription/metadata services still mandatory. Actual Actor/banks/
+registry startup/thread/normal consumer/positioned PCM remain open; no
+recorded-set verification, audible Game or Feel claim.

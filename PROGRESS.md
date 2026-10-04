@@ -1543,6 +1543,11 @@ sharedcommand result follows.
 - Complete native4d747d0/4d73540/4df88d0 cancel/release/observer drain ports reuse checked cookie release;original parents intact. Native+portable100k/300001 new whole-heap/global/ordered-service/defined-payload checks0 each:76376releases/148113observers/16965context destroys/24463cookie frees/27948End+Reset-Set pairs;old proofs retained,12318387 combined commands0. Undefined observer scratch padding excluded;fully-defined24BEnd compared whole. Logs data/scratch/character-audio/playing-lifetime-{oracle,portable}.log.
 - Post7de1c205f shared Linux/Windows+audio4/4PASS42.80s. Actual Post-token lifetime composition next;heap/critical/context/observer/event/startup providers remain required. Actor/normalconsumer/thread/positionedPCM still open,no recorded-set verification/audible runtime/Feel claim.
 
+## 2026-10-04 08:51 (character-audio) Actual posted-token cancellation composition
+
+- Original Post->Register->Cancel->Release50k lifetimes native+portable200001 new whole-state/global/ordered-service checks0 each:24884 registered/released,8361End callbacks,2774cookie frees,1087successful zero-ID wraps,2265command aliases;all previous proofinputs retained,commands12518388/0. Logs data/scratch/character-audio/playing-token-{oracle,portable}.log. First null-End fixture crash preserved and illegal mock voice mutation fixed only;production unchanged.
+- Lifetime55d681 shared Linux/Windows+audio4/4PASS45.19s. Native observer routing next;actual subscription/metadata/Actor/banks/startup/thread/normalconsumer/positionedPCM still required. No recorded-set/audible runtime/Feel claim.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

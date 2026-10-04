@@ -596,3 +596,14 @@ descriptor undefined padding excluded;24BEnd compared whole. Required
 heap/voice/context/observer/event/callback services explicit;no startup/thread
 claim. Post7de1 sharedaudio4/4PASS42.80s. ActualPost-token lifetime composition
 next;Actor/registry startup/normalconsumer/positionedPCM remainopen.
+
+
+Actual Post->Register->Cancel->Release returned-token composition now checked
+50k original parent lifetimes/200001 new whole-state/global/order checks0
+nativeportable;24884 registered and released/8361End/2774cookiefrees/1087
+successful zero-ID wraps/2265 aliases,commands12518388/0. Required native
+heap/registry/voice/event services only controlled. First fixture null End
+crash corrected only illegal mock voice mutation; original production
+unchanged, failure/core retained. Lifetime55d681 sharedaudio4/4PASS45.19s.
+Observer routing/metadata backend next;Actor/thread/normalconsumer/positioned
+PCM integration remain open.
