@@ -1,5 +1,7 @@
 // Native3030 calls156e00 with the retained registry; stream/debug/poll and domain init services remain required.
 #include "boot.h"
+#include "host.h"
+#include "tse/simd.h"
 #include "../../engine/src/core/lifted/teb.h"
 #include "../math/pe.h"
 #include "../math/site.h"
@@ -13,6 +15,25 @@
 #include <asm/prctl.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+
+// Controlled native QPC service preserves the ABI represented by the existing
+// boot import. It writes the sampled counter and returns BOOL1, no guest spills.
+extern "C" {
+uint64_t bootPollCounter=0,bootPollCounterCalls=0;
+void nativePollCounter();
+}
+__asm__(R"(
+.text
+.globl nativePollCounter
+.type nativePollCounter,@function
+nativePollCounter:
+    movq bootPollCounter(%rip),%rax
+    movq %rax,(%rcx)
+    incq bootPollCounter(%rip)
+    incq bootPollCounterCalls(%rip)
+    movl $1,%eax
+    ret
+)");
 
 namespace {
 template<class T> T read(uint64_t p) { T v;std::memcpy(&v,reinterpret_cast<void*>(p),sizeof v);return v; }
@@ -80,6 +101,80 @@ struct LeafPatch {
     }
     ~LeafPatch(){std::memcpy(reinterpret_cast<void*>(target),saved.data(),saved.size());}
 };
+
+alignas(16)std::array<uint8_t,0x30c70> pollObject;
+unsigned pollCallbackCalls;
+__attribute__((ms_abi)) void pollCallback(){
+    write(address(pollObject)+8,read<uint64_t>(address(pollObject)+8)+1);
+    bootPollCounter+=read<uint32_t>(address(pollObject)+16);
+    ++pollCallbackCalls;
+}
+bool checkPoll(const pe::Image& image,uint64_t returned){
+    struct Counter final:tse::timer::TimerHost{
+        uint64_t counter()override{++bootPollCounterCalls;return bootPollCounter++;}
+    } counter;
+    tse::boot::host::init("data/scratch/engine-ambient/boot/startup-poll-cache","",counter,10000000);
+    const auto slot=image.va(0x512162c),savedSlot=read<uint64_t>(slot);
+    write(slot,address(nativePollCounter));
+    struct RestoreSlot{uint64_t slot,value;~RestoreSlot(){write(slot,value);}} restoreSlot{slot,savedSlot};
+    constexpr uint32_t token=0x570f500;
+    LeafPatch callback(image.va(token),address(pollCallback));
+    uint64_t serviceCalls=0;
+    tse::boot::setExternalCallback(image.va(token),[&](auto& registers){
+        site::Ctx input{},output{};
+        std::memcpy(input.xmm,registers.xmm.data(),sizeof input.xmm);std::memcpy(input.gpr,registers.gpr.data(),sizeof input.gpr);
+        const auto entry=input.gpr[site::RSP];
+        if((entry&15)!=8||read<uint64_t>(entry)!=image.va(0xce16eb))std::abort();
+        site::Patch finish(image.va(0xce16eb));site::run(image.va(token),input,output);
+        if(output.gpr[site::RSP]!=entry+8)std::abort();output.gpr[site::RSP]-=8;
+        std::memcpy(registers.xmm.data(),output.xmm,sizeof output.xmm);std::memcpy(registers.gpr.data(),output.gpr,sizeof output.gpr);++serviceCalls;
+    });
+    std::mt19937_64 random(0xce16b0);
+    alignas(16)std::array<uint8_t,2048> stack;
+    std::array<uint8_t,32> lastCounter;
+    const auto region=image.va(0x432ad88),rsp=address(stack)+stack.size()-128+8;
+    uint64_t roots=0,checks=0,queries=0,callbacks=0;
+    pollObject.fill(0x73);
+    for(unsigned trial=0;trial<50000;++trial){
+        tse::simd::setcsr(0x1f80|((trial&1)?0x40:0)|((trial&2)?0x8000:0));
+        for(auto& byte:lastCounter)byte=uint8_t(random());
+        // The original multiplier/threshold are installed constants; retain them.
+        const uint64_t now=trial%7==0?UINT64_MAX:trial%7==1?uint64_t(0):random();
+        const uint64_t before=trial%3?now-uint64_t(trial%7000000):random();
+        write(address(lastCounter)+16,before);std::memcpy(reinterpret_cast<void*>(region),lastCounter.data(),lastCounter.size());
+        write(address(pollObject)+8,random());write(address(pollObject)+16,uint32_t(random()%10000000));
+        write(address(pollObject)+0x30c38,trial%5?image.va(token):uint64_t(0));
+        bootPollCounter=now;
+        for(unsigned retained=0;retained<3;++retained){
+            for(auto& byte:stack)byte=uint8_t(random());write(rsp,returned);
+            site::Ctx input{},expected{};
+            for(auto& x:input.xmm)for(auto& word:x)write(address(word),uint32_t(random()));
+            for(auto& g:input.gpr)g=random();input.gpr[site::RSP]=rsp;input.gpr[site::RCX]=address(pollObject);
+            const auto beforeStack=stack;const auto beforeObject=pollObject;const auto beforeNow=bootPollCounter;
+            std::memcpy(lastCounter.data(),reinterpret_cast<void*>(region),lastCounter.size());const auto beforeLast=lastCounter;
+            bootPollCounterCalls=0;pollCallbackCalls=0;site::run(image.va(0xce16b0),input,expected);expected.gpr[site::RSP]-=8;
+            const auto wantedStack=stack;const auto wantedObject=pollObject;const auto wantedNow=bootPollCounter;
+            const auto wantedQueries=bootPollCounterCalls,wantedCallbacks=uint64_t(pollCallbackCalls);
+            std::memcpy(lastCounter.data(),reinterpret_cast<void*>(region),lastCounter.size());const auto wantedLast=lastCounter;
+            stack=beforeStack;pollObject=beforeObject;bootPollCounter=beforeNow;bootPollCounterCalls=0;pollCallbackCalls=0;
+            std::memcpy(reinterpret_cast<void*>(region),beforeLast.data(),beforeLast.size());
+            tse::boot::CallbackRegisters actual;
+            std::memcpy(actual.xmm.data(),input.xmm,sizeof input.xmm);std::memcpy(actual.gpr.data(),input.gpr,sizeof input.gpr);
+            tse::boot::runCallback(rsp,image.va(0xce16b0),actual);++roots;checks+=5;queries+=wantedQueries;callbacks+=wantedCallbacks;
+            const bool sameCpu=!std::memcmp(actual.xmm.data(),expected.xmm,sizeof expected.xmm)&&!std::memcmp(actual.gpr.data(),expected.gpr,sizeof expected.gpr);
+            if(!sameCpu||stack!=wantedStack||pollObject!=wantedObject||bootPollCounter!=wantedNow||bootPollCounterCalls!=wantedQueries||pollCallbackCalls!=wantedCallbacks||
+               std::memcmp(reinterpret_cast<void*>(region),wantedLast.data(),wantedLast.size())){
+                std::fprintf(stderr,"startup poll trial%u retained%u CPU%d stack%d object%d clock%d queries%llu/%llu callbacks%u/%llu last%d\n",trial,retained,sameCpu,
+                    stack==wantedStack,pollObject==wantedObject,bootPollCounter==wantedNow,(unsigned long long)bootPollCounterCalls,(unsigned long long)wantedQueries,
+                    pollCallbackCalls,(unsigned long long)wantedCallbacks,!std::memcmp(reinterpret_cast<void*>(region),wantedLast.data(),wantedLast.size()));return false;
+            }
+        }
+    }
+    tse::boot::setExternalCallback(image.va(token),{});tse::simd::setcsr(0x1f80);
+    if(!callbacks||queries<=roots||serviceCalls!=callbacks)return false;
+    std::printf("startup poll:%llu retained original roots/%llu wholeCPU-stack-object-clock-guard checks/0; %llu actual QPC queries/%llu registered callbacks; production counter required\n",
+        (unsigned long long)roots,(unsigned long long)checks,(unsigned long long)queries,(unsigned long long)callbacks);return true;
+}
 
 alignas(16) std::array<uint8_t,16384> arrayHeap;
 size_t arrayCursor;
@@ -244,11 +339,11 @@ int main(int argc,char** argv) {
                                            0x570f000,0x570f020,0x570f040,0x570f060};
     const std::array<uint64_t,8> functions{address(fac30e0),address(fac27b0),address(f12f8e0),address(fce16b0),
                                           address(f570f000),address(f570f020),address(f570f040),address(f570f060)};
-    std::vector<LeafPatch> patches;patches.reserve(targets.size());
-    for(unsigned k=0;k<targets.size();++k)patches.emplace_back(image.va(targets[k]),functions[k]);
     const auto returned=image.va(0x570f200);
     site::Patch finish(returned); // Return outside the91-instruction body; its156e95 RET overlaps a live branch.
-    if(!checkCoreLeaves(image,returned)||!checkArrayInsert(image,returned))return 1;
+    if(!checkCoreLeaves(image,returned)||!checkArrayInsert(image,returned)||!checkPoll(image,returned))return 1;
+    std::vector<LeafPatch> patches;patches.reserve(targets.size());
+    for(unsigned k=0;k<targets.size();++k)patches.emplace_back(image.va(targets[k]),functions[k]);
     uint64_t serviceCalls=0,stackChecks=0;
     for(auto target:targets)tse::boot::setExternalCallback(image.va(target),[&,target](auto& registers) {
         site::Ctx input{},output{};

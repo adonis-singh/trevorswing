@@ -1121,3 +1121,22 @@ collectors and unbind remaining mandatory debug12f8e0 on explicit phase13/group.
 All9508 prior generatedbody hashes exact; two newcollector bodies only.
 First17.12s suite/GDB retained in boot/stream-collectors-shared.log and
 stream-phase-first-fault.log. Corrected shared check next; no port/guard bypass.
+
+2026-10-04 08:01: corrected collector+phase suite publishedd893708a9
+Linux/Windows+2/2PASS10.41s. Actualcollectors60k/420k wholeCPU-stack-manager-
+heap-TLS-global-order0;28232nested/437934queued/4620busyguarded;
+72344allocator/661100execution/1178896destruction/1452002free calls across
+bothsides. Native manager lockDebugInfo0 +worker0 blocking fixture scope
+retained, real OS lock/wait composition open. Phase60k/2400010,ordinary
+350k/1.4M0,array60k/300k0 unchanged; mandatorydebug unbound rejection passes.
+All9508 existing generatedbody hashes identical. Source/CPU proof only,
+no boot-return or live streaming claim. boot/stream-collectors-corrected-shared.log.
+
+Startup timing pollce16b0 full19ins nowcanonicaldefaultbody in boot recipe;
+existing12c8a0 QPC wrapper reused. Original controlled QPCleaf matches current
+import ABI only in test; production uses borrowed TimerHost, callback remains
+actualregistered code. Existingphase oracle extended150k retained roots with
+fullCPU/stack/context/counterguard/callback-resampling order across4FTZ/DAZ
+modes. Native multiplier+threshold installed bytes untouched. SyntaxPASS;
+shared numerical pending. Original callback+QPC state after polling must match,
+no dt/framecounter substitute.

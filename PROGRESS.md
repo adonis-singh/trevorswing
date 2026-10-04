@@ -2716,6 +2716,13 @@ Evidence boot/message-clock-conversion-shared.log. Stream collectors
 ac30e0/ac27b0 canonical bodies now compiling with retained-manager oracle;
 whole startup and boot return still open.
 
+Collectors ac30e0/ac27b0 sharedd893708a9 Linux/Windows+phase2/2PASS10.41s:
+60k retained original roots/420k wholeCPU-stack-manager-heap-TLS-global-order0;
+28232nested,437934queued,4620busyguarded. Existing phase60k/2400010,
+ordinary1.4M0,array300k0 retained. Only obsolete phase guard fixture corrected;
+9508 prior generatedbody hashes identical. Actual lock/wait/window producer
+stillrequired,boot neverreturned. boot/stream-collectors-corrected-shared.log.
+
 Canonical a91950 retain shared e2da58a93 native+portable each300k originals/
 1,800,001 CPU-stack-object checks0 +8workers/200k atomic increments perpath;
 6/6CTest PASS10.60s. Stream insertion95b00726e60k retained originals/300k
