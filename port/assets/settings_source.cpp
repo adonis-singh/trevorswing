@@ -36,6 +36,8 @@ struct Selector final : DdlMetadata {
                 else if(hash==0x7234d044)width=sizeof(settings::HeapTemplate);
                 else if(hash==0xe5d717d8)width=sizeof(settings::AllocationLimit);
                 else if(hash==0xd25568d4)width=sizeof(settings::EngineEventSettings);
+                else if(hash==0xa95aa937)width=0x28;  //DDLVector2 header+two floats
+                else if(hash==0xde5d99a1)width=0x30;  //DDLVector3 header+three floats
                 else Schema();
             }
             if(groups[i]==1)width*=Read<uint32_t>(counts+i*4);
@@ -48,9 +50,11 @@ struct Selector final : DdlMetadata {
 struct SettingsSource::Impl {
     std::vector<uint8_t> text;
     std::string profile;
-    Selector scene,assetManager,assetType,allocator,heapTemplate,systemMemory,allocationLimit,engine,engineEvent;
+    Selector scene,assetManager,assetType,allocator,heapTemplate,systemMemory,allocationLimit,engine,engineEvent,render,renderVector2,renderVector3;
     std::array<char,4> toc;
     std::array<char,9> temporaryDir;
+    std::array<char,29> windowTitle;
+    int32_t renderIndex=-1,modelSubsetIndex=-1;
     int32_t scratchIndex=-1,persistentScratchIndex=-1;
     int32_t actorIndex=-1,actorAssetIndex=-1,maxCountIndex=-1;
 
@@ -62,7 +66,14 @@ struct SettingsSource::Impl {
         systemMemory(source,0xa025c30,sizeof(settings::SystemMemorySettings),true),
         allocationLimit(source,0xa025ae0,sizeof(settings::AllocationLimit),true),
         engine(source,0x9ffbc70,sizeof(settings::EngineSettings),true),
-        engineEvent(source,0x9ffbb20,sizeof(settings::EngineEventSettings),false) {
+        engineEvent(source,0x9ffbb20,sizeof(settings::EngineEventSettings),false),
+        render(source,0xa000690,sizeof(settings::RenderSettings),true),
+        renderVector2(source,0xa00ba90,0x28,false),renderVector3(source,0xa00bd30,0x30,false) {
+        //2ff28c0 source operand, shared by2ff3c8f;28 bytes plus terminator.
+        const auto titleBytes=source.bytes(0x8363550,windowTitle.size());
+        std::memcpy(windowTitle.data(),titleBytes.data(),windowTitle.size());
+        if(windowTitle.back())Schema();
+        renderIndex=render.field("RenderEnable",15);modelSubsetIndex=render.field("ModelSubsetGpuRegistrySize",6);
         //2fdca25/2fdca56 source operands and lengths, shared by direct2fdce20 defaults.
         const auto tocBytes=source.bytes(0x83530dc,toc.size());
         const auto temporaryBytes=source.bytes(0x83530e0,temporaryDir.size());
@@ -104,6 +115,16 @@ settings::EngineSettingsDefaults SettingsSource::engineDefaults() const {return 
 uint64_t SettingsSource::engineScratchBytes(const settings::EngineSettings& engine,bool persistent) const {
     const auto index=persistent?impl_->persistentScratchIndex:impl_->scratchIndex;
     return Read<uint64_t>(settings::FieldAddress(impl_->engine.metadata(),uint32_t(index),const_cast<uint8_t*>(engine.b)));
+}
+const void* SettingsSource::renderSelectorMetadata() const {return impl_->render.metadata();}
+const void* SettingsSource::renderVector2SelectorMetadata() const {return impl_->renderVector2.metadata();}
+const void* SettingsSource::renderVector3SelectorMetadata() const {return impl_->renderVector3.metadata();}
+settings::RenderSettingsDefaults SettingsSource::renderDefaults() const {return {impl_->windowTitle.data()};}
+uint8_t SettingsSource::renderEnable(const settings::RenderSettings& render) const {
+    return Read<uint8_t>(settings::FieldAddress(impl_->render.metadata(),uint32_t(impl_->renderIndex),const_cast<uint8_t*>(render.b)));
+}
+int32_t SettingsSource::modelSubsetGpuRegistrySize(const settings::RenderSettings& render) const {
+    return Read<int32_t>(settings::FieldAddress(impl_->render.metadata(),uint32_t(impl_->modelSubsetIndex),const_cast<uint8_t*>(render.b)));
 }
 int32_t SettingsSource::actorMax(const settings::SceneSettings& scene) const {
     const auto* field=settings::FieldAddress(impl_->scene.metadata(),uint32_t(impl_->actorIndex),const_cast<uint8_t*>(scene.b));

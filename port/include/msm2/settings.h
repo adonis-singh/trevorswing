@@ -18,6 +18,8 @@ struct alignas(4) SceneSettings { uint8_t b[0x70]{}; };
 struct alignas(4) EngineEventSettings {uint8_t b[0x14]{};};  //9ffbb20, five scalar event limits
 struct alignas(8) EngineSettings {uint8_t b[0x118]{};};  //9ffbc70, actual context+110
 struct EngineSettingsDefaults {const char* archiveTocPath;const char* archiveManifestTempDir;};
+struct alignas(8) RenderSettings {uint8_t b[0x2d8]{};};  //a000690, native title+158/context+2d0
+struct RenderSettingsDefaults {const char* windowTitle;};
 struct alignas(4) AssetTypeSettings {uint8_t b[8]{};};  //9ffc910,MaxCount+0/AutoReloadEnable+4
 struct alignas(8) AssetManagerSettings {uint8_t b[0x170]{};};  //9ffca60, actual context+168
 struct alignas(8) HeapTemplate {uint8_t b[0x60]{};};  //a024ee0, name+0/context+58
@@ -298,6 +300,11 @@ void ClearEngineSettings(EngineSettings&,AssetSettingsEnv&);  //2fdc620;five can
 void DefaultEngineSettings(EngineSettings&,const EngineSettingsDefaults&,AssetSettingsEnv&);  //2fdce20
 bool ResetEngineSettings(EngineSettings&,const EngineSettingsDefaults&,AssetSettingsEnv&);  //2fdc8e0
 bool InitializeEngineSettings(EngineSettings&,void* context,const EngineSettingsDefaults&,AssetSettingsEnv&);  //2fdaf70
+RenderSettings* ConstructRenderSettings(RenderSettings&);  //2fece80; masks/title/context only
+void ClearRenderSettings(RenderSettings&,AssetSettingsEnv&);  //2fed0f0
+void DefaultRenderSettings(RenderSettings&,const RenderSettingsDefaults&,AssetSettingsEnv&);  //2ff3760
+bool ResetRenderSettings(RenderSettings&,const RenderSettingsDefaults&,AssetSettingsEnv&);  //2ff2370
+bool InitializeRenderSettings(RenderSettings&,void* context,const RenderSettingsDefaults&,AssetSettingsEnv&);  //2fedbe0
 AssetTypeSettings* ConstructAssetTypeSettings(AssetTypeSettings&);  //2fdfe30
 bool ResetAssetTypeSettings(AssetTypeSettings&);  //2fdfd30;padding retained
 void DefaultAssetTypeField(AssetTypeSettings&,int32_t index);  //2fdfd10

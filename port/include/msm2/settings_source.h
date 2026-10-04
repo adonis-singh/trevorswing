@@ -22,6 +22,12 @@ public:
     const void* engineEventSelectorMetadata() const;  //9ffbb20; register in the same native DDL registry
     settings::EngineSettingsDefaults engineDefaults() const;  //owned installed default strings, not chosen settings
     uint64_t engineScratchBytes(const settings::EngineSettings&,bool persistent) const;
+    const void* renderSelectorMetadata() const;  //a000690; actual string/enum/vector selectors
+    const void* renderVector2SelectorMetadata() const;  //a00ba90; required native child registry
+    const void* renderVector3SelectorMetadata() const;  //a00bd30
+    settings::RenderSettingsDefaults renderDefaults() const;
+    uint8_t renderEnable(const settings::RenderSettings&) const;
+    int32_t modelSubsetGpuRegistrySize(const settings::RenderSettings&) const;
     int32_t actorMax(const settings::SceneSettings&) const;  //native metadata field lookup, no chosen capacity
     const void* assetManagerSelectorMetadata() const;  //owned nested/enum selector tables; not a runtime DDL registry
     const void* assetTypeSelectorMetadata() const;
