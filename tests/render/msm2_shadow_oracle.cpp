@@ -22,6 +22,9 @@ uint64_t hullContext,hullTable,hullOwner,hullFlags,hullData,hullState;
 std::string_view selectedHull;
 bool missingHull=false;
 uint64_t casterVertex,casterPixel,casterOutput;
+bool selectingVoxel=false;
+uint64_t voxelGeometry,voxelSelectedView;
+std::array<uint32_t,4> voxelBoundView{};
 uint32_t casterCount,casterFlags;
 uint32_t casterInputFlags;
 bool casterAligned;
@@ -39,18 +42,32 @@ tse::Msm2CasterState casterState{};
 const pe::Image* casterImage;
 MSABI void casterReset() {calls.push_back(10);}
 MSABI uint64_t casterVertexState(uint32_t index) {
-    if(index!=9)std::abort();
+    uint32_t expected=9;if(selectingVoxel)std::memcpy(&expected,reinterpret_cast<void*>(casterImage->va(0xc0bc4c0)),4);
+    if(index!=expected)std::abort();
     uint64_t record,name;std::memcpy(&record,reinterpret_cast<void*>(casterImage->va(0xc0bbc18)+8*index),8);
     std::memcpy(&name,reinterpret_cast<void*>(record+16),8);
-    if(std::string_view(reinterpret_cast<const char*>(name))!="VertexShaders/VS_ModelShadowCaster")std::abort();
+    if(std::string_view(reinterpret_cast<const char*>(name))!=(selectingVoxel?"VertexShaders/VS_DefaultMaterialForward":"VertexShaders/VS_ModelShadowCaster"))std::abort();
     calls.push_back(11);return casterVertex;
 }
 MSABI uint64_t casterPixelState(uint32_t index) {
-    if(index!=13)std::abort();
+    uint32_t expected=13;if(selectingVoxel)std::memcpy(&expected,reinterpret_cast<void*>(casterImage->va(0xc0ba9e4)),4);
+    if(index!=expected)std::abort();
     uint64_t record,name;std::memcpy(&record,reinterpret_cast<void*>(casterImage->va(0xc0b9628)+8*index),8);
     std::memcpy(&name,reinterpret_cast<void*>(record+16),8);
-    if(std::string_view(reinterpret_cast<const char*>(name))!="PixelShaders/PS_ShadowCaster")std::abort();
+    if(std::string_view(reinterpret_cast<const char*>(name))!=(selectingVoxel?"PixelShaders/PS_DefaultMaterialVoxel":"PixelShaders/PS_ShadowCaster"))std::abort();
     calls.push_back(12);return casterPixel;
+}
+MSABI uint64_t voxelGeometryState(uint32_t index) {
+    uint32_t expected;std::memcpy(&expected,reinterpret_cast<void*>(casterImage->va(0xc0b9590)),4);
+    if(!selectingVoxel||index!=expected)std::abort();
+    uint64_t record,name;std::memcpy(&record,reinterpret_cast<void*>(casterImage->va(0xc0b9568)+8*index),8);
+    std::memcpy(&name,reinterpret_cast<void*>(record+16),8);
+    if(std::string_view(reinterpret_cast<const char*>(name))!="GeometryShaders/GS_DefaultMaterialVoxel")std::abort();
+    calls.push_back(22);return voxelGeometry;
+}
+MSABI void voxelTexture(void* source,uint32_t slot,uint32_t count,const void* const* views,uint32_t bytes) {
+    if(!selectingVoxel||reinterpret_cast<uint64_t>(source)!=context||slot||count!=1||bytes!=16)std::abort();
+    voxelSelectedView=reinterpret_cast<uint64_t>(views[0]);std::memcpy(voxelBoundView.data(),views[0],16);calls.push_back(21);
 }
 MSABI bool casterAlignment(void* source) {
     if(reinterpret_cast<uint64_t>(source)!=context)std::abort();
@@ -289,6 +306,72 @@ int main() {
     std::printf("native graphless caster:200000 whole selections/%zu checks/%zu differences,%zu forced defaults,guard%u/1\n%s\n",
                 casterChecks,casterDifferences,forced,unsigned(rejectedReady),casterDifferences?"FAIL":"PASS");
     differences+=casterDifferences;std::fflush(stdout);
+    // Whole2ae81c0 graphless pass3, including original registrations and actual
+    // material override/base/default texture selection. Device lookups stay terminal.
+    put(reinterpret_cast<void*>(image.va(0xc0b9560)),0,uint32_t(0));
+    for(uint32_t rva:{0x276df0u,0x271a80u,0x2731c0u})reinterpret_cast<Initialize>(image.va(rva))();
+    jump(image,0x2caebb0,reinterpret_cast<void*>(&voxelGeometryState));
+    jump(image,0x2c65a60,reinterpret_cast<void*>(&voxelTexture));
+    selectingVoxel=true;
+    std::span<uint8_t> defaultTexture(reinterpret_cast<uint8_t*>(image.va(0x9f93e80)),0x90);
+    size_t voxelPassChecks=0,voxelPassDifferences=0,defaultViews=0,overrideViews=0,baseViews=0,viewAliases=0;
+    for(uint32_t n=0;n<200000;++n) {
+        for(auto source:{std::span<uint8_t>(material),std::span<uint8_t>(texture),std::span<uint8_t>(overrideTexture),defaultTexture})
+            for(auto& byte:source)byte=uint8_t(rng());
+        uint32_t runtime=rng();const bool force=n%3==0;if(!force)runtime&=~0x80u;
+        put(material.data(),0x68,runtime);put(reinterpret_cast<void*>(image.va(0xc0b12ba)),0,uint8_t(force));
+        const bool hasOverride=n%3!=0,alias=hasOverride&&n%5==0;viewAliases+=alias;
+        auto* overrideSource=alias?texture.data():overrideTexture.data();
+        put(material.data(),0x80,reinterpret_cast<uint64_t>(texture.data()));
+        put(material.data(),0x88,hasOverride?reinterpret_cast<uint64_t>(overrideSource):0);
+        put(texture.data(),0x80,uint16_t(rng()));put(overrideSource,0x80,uint16_t(rng()));
+        const uint8_t active=uint8_t(n%8);put(reinterpret_cast<void*>(image.va(0xc0bcd40)),0,active);
+        put(reinterpret_cast<void*>(context),8*active,device);
+        casterVertex=(uint64_t(rng())<<32)|rng();voxelGeometry=(uint64_t(rng())<<32)|rng();casterPixel=(uint64_t(rng())<<32)|rng();
+        const tse::Msm2VoxelPassInput input{runtime,force,texture,
+            hasOverride?std::optional<std::span<const uint8_t>>{std::span<const uint8_t>(overrideSource,overrideTexture.size())}:std::nullopt,
+            defaultTexture,{casterVertex,voxelGeometry,casterPixel}};
+        const auto expected=tse::msm2GraphlessVoxelPass(input);
+        const auto beforeMaterial=material,beforeTexture=texture,beforeOverride=overrideTexture;
+        std::array<uint8_t,0x90> beforeDefault;std::copy(defaultTexture.begin(),defaultTexture.end(),beforeDefault.begin());
+        actual={};calls.clear();voxelSelectedView=0;voxelBoundView={};
+        const auto returned=std::bit_cast<uint32_t>(casterPass(material.data(),3,rng(),rng()));
+        for(size_t i=0;i<expected.pipeline.size();++i) {
+            const auto a=std::bit_cast<std::array<uint32_t,2>>(actual.pipeline[i]);
+            const auto e=std::bit_cast<std::array<uint32_t,2>>(expected.pipeline[i]);
+            for(size_t j=0;j<2;++j){++voxelPassChecks;voxelPassDifferences+=a[j]!=e[j];}
+        }
+        const auto a=std::bit_cast<std::array<uint32_t,2>>(actual.pixelState);
+        const auto e=std::bit_cast<std::array<uint32_t,2>>(expected.pixelState);
+        for(size_t j=0;j<2;++j){++voxelPassChecks;voxelPassDifferences+=a[j]!=e[j];}
+        voxelPassChecks+=4;voxelPassDifferences+=returned||
+            voxelSelectedView!=reinterpret_cast<uint64_t>(expected.textureView.data())||expected.textureView.size()!=16||
+            calls!=std::vector<uint32_t>{10,11,22,0,12,1,21};
+        for(size_t i=0;i<4;++i) {
+            uint32_t word;std::memcpy(&word,expected.textureView.data()+4*i,4);++voxelPassChecks;
+            voxelPassDifferences+=word!=voxelBoundView[i];
+        }
+        auto unchanged=[&](std::span<const uint8_t> now,std::span<const uint8_t> prior) {
+            for(size_t i=0;i<now.size();i+=4){++voxelPassChecks;voxelPassDifferences+=std::memcmp(now.data()+i,prior.data()+i,4)!=0;}
+        };
+        unchanged(material,beforeMaterial);unchanged(texture,beforeTexture);unchanged(overrideTexture,beforeOverride);unchanged(defaultTexture,beforeDefault);
+        if(expected.textureView.data()==defaultTexture.data()+0x40)++defaultViews;
+        else if(hasOverride)++overrideViews;else ++baseViews;
+    }
+    selectingVoxel=false;
+    size_t voxelPassGuards=0;
+    const auto rejectPass=[&](auto input){try{tse::msm2GraphlessVoxelPass(input);}catch(const std::invalid_argument&){++voxelPassGuards;}};
+    put(texture.data(),0x80,uint16_t(0x10));
+    tse::Msm2VoxelPassInput invalidPass{0x80,false,texture,std::nullopt,defaultTexture,{1,2,3}};
+    rejectPass(invalidPass);invalidPass.runtimeFlags=0;
+    auto shortPass=invalidPass;shortPass.primaryTexture={texture.data(),0x81};rejectPass(shortPass);
+    shortPass=invalidPass;shortPass.overrideTexture=std::span<const uint8_t>{};rejectPass(shortPass);
+    put(texture.data(),0x80,uint16_t(0));shortPass=invalidPass;shortPass.defaultTexture={defaultTexture.data(),0x4f};rejectPass(shortPass);
+    voxelPassDifferences+=voxelPassGuards!=4||!baseViews||!overrideViews||!defaultViews||!viewAliases;
+    std::printf("native voxel program/texture:200000 whole2ae81c0 roots/%zu packet+source+order checks/%zu differences;"
+                "%zu base/%zu override/%zu default/%zu source aliases;guards%zu/4\n%s\n",
+        voxelPassChecks,voxelPassDifferences,baseViews,overrideViews,defaultViews,viewAliases,voxelPassGuards,voxelPassDifferences?"FAIL":"PASS");
+    differences+=voxelPassDifferences;std::fflush(stdout);
     // Whole2ae7db0 pass4, preserving allocator ordering and each ordered source
     // bit-write/load/store, including overlapping entries and output.
     jump(image,0x2ccb440,reinterpret_cast<void*>(&casterAlignment));

@@ -76,6 +76,21 @@ Msm2ShadowProgram msm2GraphlessCasterProgram(const std::string& install,const st
     return {0,0,msm2::programs::CachedTranslate(cache,msm2::programs::ExeProgram(install,"VS_ModelShadowCaster")),
                 msm2::programs::CachedTranslate(cache,msm2::programs::ExeProgram(install,"PS_ShadowCaster")),{}};
 }
+Msm2VoxelPassGpu msm2GraphlessVoxelPass(const Msm2VoxelPassInput& in) {
+    if((in.runtimeFlags&0x80)&&!in.forceDefault)
+        throw std::invalid_argument("native ready graph requires its voxel graph selection");
+    auto source=in.overrideTexture.value_or(in.primaryTexture);
+    if(source.size()<0x82)throw std::invalid_argument("native voxel primary texture metadata unresolved");
+    uint16_t flags;std::memcpy(&flags,source.data()+0x80,2);
+    if((flags&0x70)!=0x10&&(flags&0x70)!=0x20)source=in.defaultTexture;
+    if(source.size()<0x50)throw std::invalid_argument("native voxel default texture view unresolved");
+    return {{{in.programStates[0],0,0,in.programStates[1],uint64_t(4)<<32}},in.programStates[2],source.subspan(0x40,16)};
+}
+Msm2VoxelProgram msm2GraphlessVoxelProgram(const std::string& install,const std::string& cache) {
+    return {msm2::programs::CachedTranslate(cache,msm2::programs::ExeProgram(install,"VS_DefaultMaterialForward")),
+            msm2::programs::CachedTranslate(cache,msm2::programs::ExeProgram(install,"GS_DefaultMaterialVoxel")),
+            msm2::programs::CachedTranslate(cache,msm2::programs::ExeProgram(install,"PS_DefaultMaterialVoxel"))};
+}
 uint32_t msm2CasterEntries(std::span<uint8_t> output,std::span<const std::span<uint8_t>> entries,
                            uint8_t shaderType,uint32_t flags,bool aligned) {
     if(entries.size()>UINT32_MAX/16 || output.size()<entries.size()*16)

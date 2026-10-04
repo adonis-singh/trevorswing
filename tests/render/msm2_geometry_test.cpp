@@ -238,7 +238,8 @@ void checkConservative(Context& context,Programs& gpu,const tse::Msm2FixedStates
 int main(int argc,char** argv) {
     const std::string install=std::string(std::getenv("HOME"))+"/Games/MSM2";
     const std::string cache="data/engine/cache/msm2_programs";
-    const auto voxel=msm2::programs::CachedTranslate(cache,msm2::programs::ExeProgram(install,"GS_DefaultMaterialVoxel"));
+    const auto voxelPrograms=tse::msm2GraphlessVoxelProgram(install,cache);
+    const auto& voxel=voxelPrograms.gs;
     const auto caster=msm2::programs::CachedTranslate(cache,msm2::programs::ExeProgram(install,"GS_ModelShadowCaster"));
     const auto diagnosticPixel=msm2::programs::CachedTranslate(cache,msm2::programs::ExeProgram(install,"PS_InvalidMaterialVoxel"));
     const std::filesystem::path output=argc==2?argv[1]:"";

@@ -219,6 +219,25 @@ Msm2ShadowProgram msm2ShadowProgram(const msm2::assets::Archives& archives,const
 Msm2ShadowPassGpu msm2GraphlessCasterPass(uint32_t runtimeFlags,bool forceDefault,
                                         uint64_t vertexState,uint64_t pixelState);
 Msm2ShadowProgram msm2GraphlessCasterProgram(const std::string& install,const std::string& cache);
+struct Msm2VoxelPassGpu {
+    std::array<uint64_t,5> pipeline; // VS/HS/DS/GS/input-layout+triangle topology
+    uint64_t pixelState;
+    std::span<const uint8_t> textureView; // actual borrowed16B view at selected texture+40
+};
+struct Msm2VoxelPassInput {
+    uint32_t runtimeFlags;
+    bool forceDefault;
+    std::span<const uint8_t> primaryTexture;
+    std::optional<std::span<const uint8_t>> overrideTexture;
+    std::span<const uint8_t> defaultTexture;
+    std::array<uint64_t,3> programStates; // actual native VS/GS/PS identities
+};
+//2ae81c0 graphless pass3: native default programs and primary t0 view selection.
+// The caller retains every program/view owner through the submitted frame fence.
+Msm2VoxelPassGpu msm2GraphlessVoxelPass(const Msm2VoxelPassInput& input);
+struct Msm2VoxelProgram {std::vector<uint32_t> vs,gs,ps;};
+// Installed initializers276df0/271a80/2731c0, without a diagnostic PS replacement.
+Msm2VoxelProgram msm2GraphlessVoxelProgram(const std::string& install,const std::string& cache);
 // Numeric2ae7e34..ebc of2ae7db0 copies each native16B ModelCaster entry in order, after its
 // shader-type5 source-bit write. Entry spans are borrowed and may alias output.
 // Return the actual allocator binding flags after its alignment-service query.
