@@ -4224,6 +4224,19 @@ providers remain required. No playable change. Evidence boot/delivery-property-
 source.{json,log},window-expose-shared.log;docs/log/engine-ambient.md.
 
 
+2026-10-04 21:40 — world-population: reached first-Expose object/session/class
+providers published1588bf62a/3c6be2d39/ec1b669d2. Native+portable changed checks
+2/2 each PASS; whole-arena/order outputs0, original parents intact. Retained
+object/session inputs and12 actual ops/7 type definitions245ef9c5a each112283
+checks0. Runtime heap/name/atom/Desktop/FD/security/window providers remain
+required. Lead assigned Desktop/token to existing owners; Ambient retains
+kernel+boot hook integration. Same fullboot has not returned and no playable
+change is claimed. Evidence input-{objects,session,classes,bootstrap-types}-shared
+logs; docs/log/world-population.md21:40. Atom/NLS19c8aa55d native+portable
+new2PASS0.42s/retained6PASS3.26s;153494 checks0 each,16 original parents
+intact,actual installed2694B case-map bytes exact. Runtime boot binding open.
+
+
 ## 2026-10-04 20:08 — physics-runtime: actual Actor settings host
 
 Lead's required four-container settings consumer now has Msm2SettingsHost over
