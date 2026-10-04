@@ -2161,3 +2161,36 @@ Next actual initialized resource manager→record→placement→creation→Actor
 composition, with canonical bitmap/components rather than answer stubs. Actual
 metadata class-table/factory, heap/reference providers, startup and clock still
 required before native Game Actor; no live frame/Feel claim.
+
+
+2026-10-04 15:50 — Actor asset reference placement/lifetime, resumed saved proof
+
+Complete2964f50/2964de0 (87/46 instructions) in actor/references.cpp. Ordinary
+references require high bit, actual ManagerByKind295d6f0, and exclusion of native
+manager identities9f9ace0/9f103f0. Success retains manager, acquired record and
+its live ID after publication; failure clears id/record/manager in native order.
+Bundle IDs have top bytee0, require global9f740e8 ready4 and actual2d54400 entry,
+then2965440/29655c0. Bundle success keeps authored id only. Destruction releases
+ordinary records only when their complete retained identity still matches. All
+manager/bundle/record providers remain explicit; no guessed loader result.
+
+Saved pre-shutdown65f2c0ee6c72eb46ea3517be46f8680623e68d43 Linux/Windows and
+four reference/resource tests PASS2.13s. Nativeportable each150000 roots/600000
+whole-memory/result/provider-order checks0:15586 bundle/28849 ordinary acquire/
+59684 failed/46613 release/15751 stale/no-release/16254 overlapping references/
+50000 retained chains. Original parents unpatched, only required services
+controlled and allowed to mutate reference, record and bundle global. Prior
+resource200000 roots/880000 checks0 preserved. Saved PID3245251 dead after
+reboot; build/test exits0 read, no unchanged job restarted.
+
+New shared ece517006ef2a61d79ad1e0f60b796c6dddeafd0 Linux/Windows and both
+acquire tests PASS1.16s. Each adds20000 complete reference→original acquire→
+original UID/record lookup→original release chains/160000 full-manager/memory/
+globals/ordered checks0,16067 successes/2284 last-owner calls/2858 stale probes.
+Second destruction retains the native cleared-state edge. Whole2961000/29618e0
+and numeric helpers stay unpatched; only existing creation/loader/manager/
+last-owner providers controlled. Prior50000 acquire roots/400000 checks0 and
+inputs retained. Actual bundle loader/type mapping/heap/metadata startup still
+required. Logs actor-references and actor-references/composition; no new image/
+live Actor/Feel claim. Initial fixture Acquire name ambiguity corrected before
+commit/syntax; production unchanged.

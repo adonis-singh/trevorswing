@@ -3644,6 +3644,13 @@ Actual64 wall/raw/mono brackets+64worker waits+1024physicalRDTSC/1670checks0,
 138UIcalls; cache changes only on explicit refresh. Oldguard1539 each+conversion
 1M0 unchanged. Runtime refresh scheduling/zone PEB/first input/window lifecycle
 and boot return stillrequired; no liveworld/Feel. protection-time-shared.log.
+2026-10-04 15:50 — lead: Actor asset reference/lifetime nativeportable
+each150k/600k0 saved65f2c0ee6 Linux/Windows+4/4PASS2.13s before shutdown.
+Complete reference→original acquire/UID/release ece517006 Linux/Windows
++2/2PASS1.16s,each20k/160k0,2284lastowners/2858stale/doubleDestroy.
+Required bundle/type/heap/loader providers remain;no liveGame/Feel.
+Evidence actor-references/{checks.log,composition/checks.log}.
+
 2026-10-04 12:23 — lead: installed AssetManager settings source/defaults
 shared67815c319 Linux/Windows+4/4PASS48.01s. Nativeportable each60k/300k0
 +16 full91265B parses/6266 notices0;actual Actor.MaxCount3072 from nested
