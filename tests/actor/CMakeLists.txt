@@ -296,3 +296,15 @@ target_include_directories(actor_manager_lifecycle_portable PRIVATE ${PROJECT_SO
 target_compile_definitions(actor_manager_lifecycle_portable PRIVATE TSE_SIMD_PORTABLE=1)
 target_link_libraries(actor_manager_lifecycle_portable PRIVATE msm2port)
 add_test(NAME actor_manager_lifecycle_portable COMMAND actor_manager_lifecycle_portable)
+
+add_executable(actor_resource_lifecycle_oracle actor_resource_lifecycle_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(actor_resource_lifecycle_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(actor_resource_lifecycle_oracle PRIVATE msm2port)
+add_test(NAME actor_resource_lifecycle_oracle COMMAND actor_resource_lifecycle_oracle)
+add_executable(actor_resource_lifecycle_portable actor_resource_lifecycle_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp
+    ${PROJECT_SOURCE_DIR}/port/actor/resource_lifecycle.cpp ${PROJECT_SOURCE_DIR}/port/actor/resources.cpp
+    ${PROJECT_SOURCE_DIR}/port/actor/uid.cpp ${PROJECT_SOURCE_DIR}/port/math/bitmap.cpp)
+target_include_directories(actor_resource_lifecycle_portable PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_compile_definitions(actor_resource_lifecycle_portable PRIVATE TSE_SIMD_PORTABLE=1)
+target_link_libraries(actor_resource_lifecycle_portable PRIVATE msm2port)
+add_test(NAME actor_resource_lifecycle_portable COMMAND actor_resource_lifecycle_portable)

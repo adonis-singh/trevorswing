@@ -160,6 +160,21 @@ void ClearAssetManagerRecords(void* manager,AssetManagerLifecycleServices&);  //
 void ShutdownAssetStorage(void* manager,UidInsertServices&);  //2961ef0
 void ShutdownActorAssetManager(void* manager,AssetManagerLifecycleServices&);  //28a7360, records retained by permanent allocator
 void DestroyAssetManagerBase(void* manager,const void* baseVtable);  //295f230;3093330 is a no-op
+// Active record teardown; virtual identities/profile TLS remain actual runtime providers.
+struct AssetRecordLifecycleServices : AssetNameServices,UidMapServices {
+    virtual void FinishRelease(void* manager,void* record)=0;  //295f610;state4 deferred release
+    virtual void CancelVirtual(void* callback,void* manager,void* record)=0;  //vf25(+c8), no force argument
+    virtual void RemoveVirtual(void* callback,void* manager,void* record,uint32_t force)=0;  //vf24(+c0),force0
+    virtual void FreeBaseVirtual(void* callback,void* manager,uint64_t allocation)=0;  //vf6(+30)
+    virtual const char* ProfileName()=0;  //3134290 TLS+c8
+    virtual const char* ProfilePurpose()=0;  //31342b0 TLS+c0
+    virtual void SetProfile(const char* name,const char* purpose)=0;  //31342d0, actual null fallback policy
+};
+bool EraseUidMap(void* map,uint64_t key,UidMapServices&);  //3095dd0;cluster rehash/retained rows
+void* DetachOwnedAssetName(void* record);  //295be70;clear ownership only, borrowed name returnsnull
+void FreeAssetBase(void* manager,void* record,uint64_t allocation,AssetRecordLifecycleServices&);  //295fea0
+void CancelAssetRecord(void* manager,void* record,AssetRecordLifecycleServices&);  //29619e0;callerforce unused
+void RemoveAssetRecord(void* manager,void* record,AssetRecordLifecycleServices&);  //295fc40;callerforce unused
 struct ActorAssetServices : AssetNameServices {
     virtual void PlaceComponents(void* destination,void* entries,uint32_t count,void* dat1,void* ownerName)=0;  //29bf5a0
     virtual void* AllocateReferences(uint64_t bytes,const char* purpose,int32_t alignment)=0;  //2af3e10
