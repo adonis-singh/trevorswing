@@ -310,6 +310,18 @@ struct AudioRegistrationDrainEnv {
 void DrainAudioRegistrations(std::span<uint8_t,0x44> reference,const void*& actualManager,AudioRegistrationDrainEnv&);
 //4e15b10: statec0=3 before drain, state98=0 after; other caller fields retain their bytes.
 void FinishAudioRegistrations(std::span<uint8_t,0xc4> reference,const void*& actualManager,AudioRegistrationDrainEnv&);
+struct AudioRegistrationRemovalEnv : AudioSubscriptionLifetimeEnv,AudioRegistryLockEnv {
+  virtual std::span<const uint8_t,48> RegistrationDescriptor(uint8_t* reference)=0; //actual reference vf0
+  virtual uint8_t* SelectTypedRegistrationRows(std::span<uint8_t,48> state,std::span<uint8_t,48> descriptor)=0; //required4e1a420
+  virtual uint8_t* SelectEventRegistrationRows(std::span<uint8_t,40> state,std::span<uint8_t,48> descriptor)=0; //required4e04a10
+  virtual void DestroyRegistrationContext(uint8_t*)=0; //actual event context vf3
+};
+uint32_t RemoveAudioTypedRegistration(std::span<uint8_t,0x71> node,uint8_t* reference,AudioRegistrationRemovalEnv&); //4e1b040
+uint32_t RemoveAudioEventRegistrationReference(std::span<uint8_t,0x80> node,uint8_t* reference,AudioRegistrationRemovalEnv&); //4e06e90
+uint32_t RemoveAudioEventRegistration(uint8_t* actualEventRegistry,uint32_t event,uint8_t* reference,AudioRegistrationRemovalEnv&); //4da37c0
+//4da3730: type3 uses actualc2e9c80, type4 actualc2e9cc8; neither reads the typed manager.
+uint32_t RemoveAudioRegistration(std::span<uint8_t> actualManager,uint64_t observer,uint8_t* reference,
+  uint8_t* actualSource,uint8_t* actualEventRegistry,AudioRegistrationRemovalEnv&);
 struct AudioPlayingObserverEnv : AudioRegistryLockEnv {
   //4e19060: the same initialized 48B empty descriptor is passed as native fourth AND fifth argument.
   virtual void RemoveSubscriptions(uint8_t* active,uint8_t* deferred,std::span<const uint8_t,48> info,

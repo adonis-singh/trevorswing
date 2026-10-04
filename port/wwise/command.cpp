@@ -386,7 +386,7 @@ uint32_t BuildExternalAudioCookie(uint32_t count,std::span<const uint8_t> source
   return 1;
 }
 namespace {
-//Original reader-lock/retention sequence shared by4d5d700/4d59e80(108) and4dbd1c0(268).
+//Original reader-lock/retention sequence shared by4d5d700/4d59e80(108),4dbd1c0/4da37c0(268).
 uint8_t* RetainAudioRegistryContext(uint8_t* registry,uint32_t event,size_t readerOffset,AudioRegistryLockEnv& env) {
   if(!registry)throw std::invalid_argument("audio event registry has no native binding");
   auto readers=std::atomic_ref<uint32_t>(*reinterpret_cast<uint32_t*>(registry+readerOffset));
@@ -1033,6 +1033,45 @@ void DrainAudioRegistrations(std::span<uint8_t,0x44> reference,const void*& actu
 }
 void FinishAudioRegistrations(std::span<uint8_t,0xc4> reference,const void*& actualManager,AudioRegistrationDrainEnv& env) {
   Put(reference,0xc0,3u);DrainAudioRegistrations(reference.first<0x44>(),actualManager,env);Put(reference,0x98,0u);
+}
+uint32_t RemoveAudioTypedRegistration(std::span<uint8_t,0x71> node,uint8_t* reference,AudioRegistrationRemovalEnv& env) {
+  const auto info=env.RegistrationDescriptor(reference);std::array<uint8_t,48> descriptor;
+  std::memcpy(descriptor.data(),info.data(),48);
+  auto* row=env.SelectTypedRegistrationRows(std::span<uint8_t,48>(node.data()+0x30,48),descriptor);
+  auto* rows=row?row+8:node.data()+0x60;
+  return RemoveAudioRegistrationReference(std::span<uint8_t,0x11>(rows,0x11),reference);
+}
+uint32_t RemoveAudioEventRegistrationReference(std::span<uint8_t,0x80> node,uint8_t* reference,AudioRegistrationRemovalEnv& env) {
+  const auto info=env.RegistrationDescriptor(reference);std::array<uint8_t,48> descriptor;
+  std::memcpy(descriptor.data(),info.data(),48);
+  auto* row=env.SelectEventRegistrationRows(std::span<uint8_t,40>(node.data()+0x58,40),descriptor);
+  auto* context=row?Get<uint8_t*>(row,0):nullptr;
+  auto* rows=context?context+0x48:node.data()+0x18;
+  return RemoveAudioRegistrationReference(std::span<uint8_t,0x11>(rows,0x11),reference);
+}
+uint32_t RemoveAudioEventRegistration(uint8_t* registry,uint32_t event,uint8_t* reference,AudioRegistrationRemovalEnv& env) {
+  auto* node=RetainAudioRegistryContext(registry,event,0x268,env);
+  if(!node)return 15;
+  const uint32_t status=RemoveAudioEventRegistrationReference(std::span<uint8_t,0x80>(node,0x80),reference,env);
+  const auto prior=std::atomic_ref<uint32_t>(*reinterpret_cast<uint32_t*>(node+0x14)).fetch_sub(1,std::memory_order_seq_cst);
+  if(prior==1)env.DestroyRegistrationContext(node);
+  return status;
+}
+uint32_t RemoveAudioRegistration(std::span<uint8_t> manager,uint64_t observer,uint8_t* reference,
+  uint8_t* source,uint8_t* registry,AudioRegistrationRemovalEnv& env) {
+  const uint8_t type=uint8_t(observer>>32);
+  if(type==3) {
+    if(!source)throw std::invalid_argument("audio registration source has no native binding");
+    return RemoveAudioRegistrationSource(std::span<uint8_t,0x3a>(source,0x3a),reference,env);
+  }
+  if(type==4)return RemoveAudioEventRegistration(registry,uint32_t(observer),reference,env);
+  const size_t at=size_t(type)*24;
+  if(at+12>manager.size())throw std::invalid_argument("audio registration type table has no native binding");
+  const uint32_t count=Get<uint32_t>(manager.data(),at+8);
+  if(!count)return 15;
+  auto* node=Get<uint8_t**>(manager.data(),at)[uint32_t(observer)%count];
+  while(node&&Get<uint32_t>(node,0xc)!=uint32_t(observer))node=Get<uint8_t*>(node,0);
+  return node?RemoveAudioTypedRegistration(std::span<uint8_t,0x71>(node,0x71),reference,env):15;
 }
 void RemoveAudioObserverSubscriptions(std::span<uint8_t,0x60> node,std::span<const uint8_t,48> info,
                                        AudioPlayingObserverEnv& env) {

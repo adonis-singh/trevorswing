@@ -1753,6 +1753,19 @@ Priorce8f2399c Linux/Windows+audio8/8PASS83.22s,including264 actual suit
 looks and position7,353,593/0. Actor/registry/thread/normal consumer/
 positionedPCM remain required; no audible Game or Feel claim.
 
+
+## 2026-10-04 16:56 (character-audio) Native registration routing and finalizer composition
+
+Complete4da3730/4da37c0/4e1b040/4e06e90 ported around checked source/
+reference removal and registry retention. Nativeportable100k original
+node/event/router/finalizer roots/400001 new checks0 each;68634 typed/
+45051 event selections/12527 last-owner destroys/9961 locks/1850 signals,
+40061 manager changes/3794 source changes. All original parents intact;
+actual descriptor/selector/OS/heap/vf3 boundaries required and controlled.
+Wholeheap/globals/result/order0;combined15,808,400commands0. Logs
+registration-routing-{oracle,portable}.log. Prior5fe8ce75a Linux/Windows
++audio6/6PASS85.71s. Actual Actor/registry/thread/normal consumer/PCM open.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

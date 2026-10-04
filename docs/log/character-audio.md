@@ -2473,3 +2473,27 @@ each; registration-cleanup-{oracle,portable}.log, compiles clean.
 Priorce8f2399c combined shared8/8PASS83.22s includes typed removal,
 actual264 suit looks and source/position regressions. No Game/PCM claim.
 Actor/registry creation/thread/normal consumer/positioned mix stay open.
+
+### 2026-10-04 16:56 registration routing through native finalizer
+
+Complete4da3730 dispatch preserves uint8(observer>>32):type3 uses actual
+c2e9c80 source, type4 actualc2e9cc8 event registry, other types use24B
+manager table/bucket/id-c chain. Type3/4 do not read typed manager.
+4da37c0 reuses RetainAudioRegistryContext(+268), actual node retention/
+reader decrement/lock/signal, then reference removal and atomic last-owner
+vf3. Native status15 miss,1/2 reference result retained.4e1b040 copies
+actual vf0 descriptor48B and selects typed row+8 or node+60 fallback.
+4e06e90 selects event row's context+48 or node+18 fallback. Both use
+checked first-reference16B remove. Actual selectors4e1a420/4e04a10, vf0,
+vf3, OS/heap remain explicit services; no Actor/registry defaults.
+
+Added same-oracle100k five original root modes,20k actual finalizer→drain
+→original router lifetimes. All original parents/source/reference removal
+intact; only required selectors/descriptor/OS/heap/vf3 controlled. Separate
+heap/RNG preserve old15,408,399 inputs. Nativeportable each400001 new0:
+58035 found/16176 missing/5789 unregistered/68634 typed/45051 event,
+12527 destroys/9961 locks/1850 signals/10165 heap/40061 manager changes/
+3794 source changes/5883 aliased descriptors. Wholeheap/globals/result/
+service order0;combined15,808,400checks0. registration-routing-*.log.
+Prior5fe8ce75a Linux/Windows+audio6/6PASS85.71s, cleanup80k/3200010.
+Actual registry creation/Actor/thread/normal consumer/positioned PCM open.

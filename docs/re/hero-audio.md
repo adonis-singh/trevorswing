@@ -853,3 +853,14 @@ count; finalizer writesc0=3 before/98=0 after. Original parents intact,
 state/global/result/order0;combined15,408,399commands0. Priorce8f2399c
 sharedaudio8/8PASS83.22s. Actual Actor/registry/thread/normal consumer/
 positionedPCM remain open.
+
+
+Registration routing4da3730(type3 source/type4 event/typed buckets),
+event retention4da37c0 and descriptor/reference wrappers4e1b040/4e06e90
+ported. Checked retention/ordered16B remove reused. Actual vf0 descriptor,
+4e1a420/4e04a10 selection, OS/heap/vf3 remain mandatory. Nativeportable
+100k original roots/400001 new0 each includes20k finalizer→original drain
+→router chains;12527 last-owner destroys/40061 manager changes/3794
+source changes. Original parents intact,wholeheap/global/result/order0;
+combined15,808,400commands0. Prior5fe8ce75a sharedaudio6/6PASS85.71s.
+Actual registry creation/Actor/thread/normal consumer/positioned PCM open.

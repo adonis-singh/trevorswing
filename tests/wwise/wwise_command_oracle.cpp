@@ -3024,8 +3024,10 @@ MSABI uint32_t RemoveAudioRegistration(const void* manager,uint64_t observer,uin
   return audioRegistrationEnv.RemoveRegistration(manager,observer,reference);
 }
 MSABI void FreeAudioRegistration(uint32_t pool,uint8_t* resource) {audioRegistrationEnv.FreeSubscriptionResource(pool,resource);}
+std::array<uint8_t,12> registrationRemovalOriginal;
 size_t AudioRegistrations(ts::Oracle& o,size_t& totalChecks) {
   //Original flat rows, source list, ID drain and finalizer remain intact; only4da3730 and heap are controlled.
+  registrationRemovalOriginal=o.exe.ref<std::array<uint8_t,12>>(0x4da3730);
   o.exe.patch_jump(0x4da3730,reinterpret_cast<const void*>(&RemoveAudioRegistration));
   o.exe.patch_jump(0x4cec920,reinterpret_cast<const void*>(&FreeAudioRegistration));
   const auto removeRows=o.fn<MSABI uint32_t(*)(uint8_t*,const void*)>(0x4e06b50);
@@ -3095,6 +3097,169 @@ size_t AudioRegistrations(ts::Oracle& o,size_t& totalChecks) {
   check(found&&missing&&duplicates&&nulls&&inlineNodes&&heapNodes&&deferredNodes&&removals&&liveManagers&&shiftedBounds&&expandedBounds&&lateCounts&&empty,cases,"coverage");
   std::printf("audio-registration:%u original row/source/drain/finalizer roots/%zu found/%zu missing/%zu duplicates/%zu nulls/%zu inline/%zu heap/%zu deferred/%zu removals/%zu liveManagers/%zu shifted/%zu expanded/%zu latecounts/%zu empty/%zu added checks/%zu mismatches\n",
     cases,found,missing,duplicates,nulls,inlineNodes,heapNodes,deferredNodes,removals,liveManagers,shiftedBounds,expandedBounds,lateCounts,empty,checks,bad);
+  totalChecks+=checks;return bad;
+}
+
+struct alignas(16) AudioRegistrationRouterHeap {
+  uint8_t managers[2][72],registries[2][0x2c0],typedNodes[3][0x88],eventNodes[3][0xa0];
+  uint8_t* typedBuckets[3][7];uint8_t* eventBuckets[7];
+  uint8_t reference[0xc4],descriptor[48],typedRow[40],eventRow[16],context[0x80],rows[4][6][16];
+  uint8_t sources[2][64],sourceNodes[8][24],event[16],guard[16];uint64_t observers[6];
+} audioRegistrationRouterHeap;
+struct RegistrationRouterEnv : AudioRegistrationRemovalEnv,AudioRegistrationDrainEnv {
+  uint32_t mutation=0,enters=0;bool retry=false,selected=false,alias=false;size_t badBoundary=0;
+  std::vector<std::array<uint64_t,8>> calls;
+  void Log(uint32_t kind,const void* object,uint64_t a=0,uint64_t b=0) {
+    auto& exe=ts::Oracle::get().exe;
+    calls.push_back({kind,uint64_t(object),a,b,Hash({reinterpret_cast<const uint8_t*>(&audioRegistrationRouterHeap),sizeof audioRegistrationRouterHeap}),
+      uint64_t(exe.ref<const void*>(0xc2e9cd0)),uint64_t(exe.ref<uint8_t*>(0xc2e9cc8)),uint64_t(exe.ref<uint8_t*>(0xc2e9c80))});
+  }
+  std::span<const uint8_t,48> RegistrationDescriptor(uint8_t* reference) override {
+    badBoundary+=reference!=audioRegistrationRouterHeap.reference;Log(0,reference);
+    auto* info=alias?reference+0x78:audioRegistrationRouterHeap.descriptor;
+    if(mutation&1)info[0]^=0xa1;
+    return std::span<const uint8_t,48>(info,48);
+  }
+  uint8_t* SelectTypedRegistrationRows(std::span<uint8_t,48> state,std::span<uint8_t,48> descriptor) override {
+    bool bound=false;for(auto& node:audioRegistrationRouterHeap.typedNodes)bound|=state.data()==node+0x30;
+    badBoundary+=!bound;Log(1,state.data(),Hash(descriptor));
+    if(mutation&2) {Store(descriptor.data(),0,uint64_t(0));descriptor[0x18]=0xff;}
+    if(mutation&4)Store(state.data()+0x30,8,uint32_t(1));
+    ChangeManager();return selected?audioRegistrationRouterHeap.typedRow:nullptr;
+  }
+  uint8_t* SelectEventRegistrationRows(std::span<uint8_t,40> state,std::span<uint8_t,48> descriptor) override {
+    bool bound=false;for(auto& node:audioRegistrationRouterHeap.eventNodes)bound|=state.data()==node+0x58;
+    badBoundary+=!bound;Log(2,state.data(),Hash(descriptor));
+    if(mutation&2) {Store(descriptor.data(),0,uint64_t(0));descriptor[0x20]=0xff;}
+    if(mutation&8)Store(audioRegistrationRouterHeap.eventRow,0,static_cast<uint8_t*>(nullptr));
+    if(mutation&16)Store(state.data()-0x58,0x14,uint32_t(1));
+    ChangeManager();return selected?audioRegistrationRouterHeap.eventRow:nullptr;
+  }
+  void ChangeManager() {
+    if(mutation&32) {
+      auto& manager=ts::Oracle::get().exe.ref<const void*>(0xc2e9cd0);
+      manager=manager==audioRegistrationRouterHeap.managers[0]?audioRegistrationRouterHeap.managers[1]:audioRegistrationRouterHeap.managers[0];
+    }
+  }
+  void EnterRegistry(const void* critical) override {
+    badBoundary+=critical!=audioRegistrationRouterHeap.registries[0]+0x270&&critical!=audioRegistrationRouterHeap.registries[1]+0x270;Log(3,critical);
+    if(retry&&!enters++)Store(const_cast<uint8_t*>(static_cast<const uint8_t*>(critical))-0x270,0x268,uint32_t(0));
+  }
+  void LeaveRegistry(const void* critical) override {
+    badBoundary+=critical!=audioRegistrationRouterHeap.registries[0]+0x270&&critical!=audioRegistrationRouterHeap.registries[1]+0x270;Log(4,critical);
+    if(mutation&128)Store(const_cast<uint8_t*>(static_cast<const uint8_t*>(critical))-0x270,0x268,uint32_t(0));
+  }
+  void SignalRegistry(const void* event) override {
+    badBoundary+=event!=audioRegistrationRouterHeap.event;Log(5,event);
+    if(mutation&64)ts::Oracle::get().exe.ref<uint8_t*>(0xc2e9cc8)=audioRegistrationRouterHeap.registries[1];
+  }
+  void DestroyRegistrationContext(uint8_t* node) override {Log(6,node);node[0x90]^=0x73;}
+  void FreeSubscriptionResource(uint32_t pool,uint8_t* resource) override {
+    badBoundary+=pool!=0;Log(7,resource,pool);
+    if(mutation&256)ts::Oracle::get().exe.ref<uint8_t*>(0xc2e9c80)=audioRegistrationRouterHeap.sources[1];
+  }
+  void UnregisterSubscriptionObject(uint8_t*,uint8_t*) override {++badBoundary;}
+  uint32_t RemoveRegistration(const void* manager,uint64_t observer,uint8_t* reference) override {
+    auto& exe=ts::Oracle::get().exe;
+    const uint8_t type=uint8_t(observer>>32);
+    badBoundary+=manager!=audioRegistrationRouterHeap.managers[0]&&manager!=audioRegistrationRouterHeap.managers[1];
+    return msm2::wwise::RemoveAudioRegistration(type==3||type==4?std::span<uint8_t>():
+      std::span<uint8_t>(const_cast<uint8_t*>(static_cast<const uint8_t*>(manager)),72),observer,reference,
+      exe.ref<uint8_t*>(0xc2e9c80),exe.ref<uint8_t*>(0xc2e9cc8),*this);
+  }
+} registrationRouterEnv;
+MSABI const uint8_t* RegistrationDescriptor(uint8_t* reference) {return registrationRouterEnv.RegistrationDescriptor(reference).data();}
+MSABI uint8_t* RegistrationTypedRows(uint8_t* state,uint8_t* descriptor) {
+  return registrationRouterEnv.SelectTypedRegistrationRows(std::span<uint8_t,48>(state,48),std::span<uint8_t,48>(descriptor,48));
+}
+MSABI uint8_t* RegistrationEventRows(uint8_t* state,uint8_t* descriptor) {
+  return registrationRouterEnv.SelectEventRegistrationRows(std::span<uint8_t,40>(state,40),std::span<uint8_t,48>(descriptor,48));
+}
+MSABI void RegistrationRouterEnter(const void* critical) {registrationRouterEnv.EnterRegistry(critical);}
+MSABI void RegistrationRouterLeave(const void* critical) {registrationRouterEnv.LeaveRegistry(critical);}
+MSABI uint32_t RegistrationRouterSignal(const void* event) {registrationRouterEnv.SignalRegistry(event);return 1;}
+MSABI void RegistrationRouterDestroy(uint8_t* node) {registrationRouterEnv.DestroyRegistrationContext(node);}
+MSABI void RegistrationRouterFree(uint32_t pool,uint8_t* resource) {registrationRouterEnv.FreeSubscriptionResource(pool,resource);}
+size_t AudioRegistrationRouting(ts::Oracle& o,size_t& totalChecks) {
+  //All original routing, retention, reference/source removal and drain/finalizer parents remain intact.
+  o.exe.ref<std::array<uint8_t,12>>(0x4da3730)=registrationRemovalOriginal;
+  o.exe.patch_jump(0x4e1a420,reinterpret_cast<const void*>(&RegistrationTypedRows));
+  o.exe.patch_jump(0x4e04a10,reinterpret_cast<const void*>(&RegistrationEventRows));
+  o.exe.patch_jump(0x4cec920,reinterpret_cast<const void*>(&RegistrationRouterFree));
+  o.exe.set_import("kernel32.dll!EnterCriticalSection",reinterpret_cast<const void*>(&RegistrationRouterEnter));
+  o.exe.set_import("kernel32.dll!LeaveCriticalSection",reinterpret_cast<const void*>(&RegistrationRouterLeave));
+  o.exe.set_import("kernel32.dll!SetEvent",reinterpret_cast<const void*>(&RegistrationRouterSignal));
+  const auto typed=o.fn<MSABI uint32_t(*)(uint8_t*,uint8_t*)>(0x4e1b040);
+  const auto eventReference=o.fn<MSABI uint32_t(*)(uint8_t*,uint8_t*)>(0x4e06e90);
+  const auto event=o.fn<MSABI uint32_t(*)(const void*,uint32_t,uint8_t*)>(0x4da37c0);
+  const auto remove=o.fn<MSABI uint32_t(*)(const void*,uint64_t,uint8_t*)>(0x4da3730);
+  const auto finish=o.fn<MSABI void(*)(uint8_t*)>(0x4e15b10);
+  auto& manager=o.exe.ref<const void*>(0xc2e9cd0);auto& registry=o.exe.ref<uint8_t*>(0xc2e9cc8);auto& source=o.exe.ref<uint8_t*>(0xc2e9c80);
+  std::array<void*,4> vtable{};vtable[0]=reinterpret_cast<void*>(&RegistrationDescriptor);vtable[3]=reinterpret_cast<void*>(&RegistrationRouterDestroy);
+  std::mt19937_64 rng(0x4da3730);size_t checks=0,bad=0,found=0,missing=0,unregistered=0,typedCalls=0,eventCalls=0,
+    destroys=0,locks=0,signals=0,heapFrees=0,managerChanges=0,sourceChanges=0,aliases=0,finalizers=0;
+  const auto check=[&](bool good,unsigned n,const char* label) {++checks;if(!good&&bad++<12)std::printf("registration-router case%u %s differs\n",n,label);};
+  constexpr unsigned cases=100000;
+  for(unsigned n=0;n<cases;++n) {
+    auto* bytes=reinterpret_cast<uint8_t*>(&audioRegistrationRouterHeap);
+    for(size_t i=0;i<sizeof audioRegistrationRouterHeap;++i)bytes[i]=uint8_t(rng());
+    auto& heap=audioRegistrationRouterHeap;const uint32_t id=uint32_t(rng()),kind=(n/5)%5;const unsigned mode=n%5;
+    uint8_t* reference=heap.reference;Store(reference,0,vtable.data());
+    for(auto& table:heap.typedBuckets)std::fill(std::begin(table),std::end(table),nullptr);std::fill(std::begin(heap.eventBuckets),std::end(heap.eventBuckets),nullptr);
+    for(unsigned type=0;type<3;++type) {
+      for(auto& actual:heap.managers) {Store(actual,type*24,heap.typedBuckets[type]+0);Store(actual,type*24+8,uint32_t(n%13?7:0));}
+      if(n%11)heap.typedBuckets[type][id%7]=heap.typedNodes[0];
+    }
+    const auto rows=[&](uint8_t* header,unsigned index) {Store(header,0,heap.rows[index][0]+0);Store(header,8,uint32_t(rng()%7));Store(header,0xc,uint32_t(6));};
+    for(unsigned i=0;i<3;++i) {
+      auto* node=heap.typedNodes[i];Store(node,0,i<2?heap.typedNodes[i+1]:nullptr);Store(node,0xc,i==n%3?id:id+7*(i+1));rows(node+0x60,0);
+      node=heap.eventNodes[i];Store(node,0,vtable.data());Store(node,8,i<2?heap.eventNodes[i+1]:nullptr);Store(node,0x10,i==n%3?id:id+7*(i+1));
+      Store(node,0x14,uint32_t(rng()));rows(node+0x18,2);
+    }
+    rows(heap.typedRow+8,1);rows(heap.context+0x48,3);Store(heap.eventRow,0,n%7?heap.context:nullptr);
+    for(auto& table:heap.rows)for(unsigned i=0;i<6;++i)Store(table[i],0,n%9&&i%3==0?reference:heap.guard);
+    if(n%11)heap.eventBuckets[id%7]=heap.eventNodes[0];
+    for(auto& actual:heap.registries) {
+      Store(actual,0x268,n%3?uint32_t(rng()%5):uint32_t(-1));Store(actual,0x298,int32_t(rng()%3)-1);
+      Store(actual,0x2a0,heap.event+0);Store(actual,0x2a8,heap.eventBuckets+0);Store(actual,0x2b0,uint32_t(n%13?7:0));
+    }
+    const uint32_t nodes=uint32_t(rng()%9);Store(heap.sources[0],0x10,nodes?heap.sourceNodes[0]:nullptr);
+    Store(heap.sources[0],0x18,nodes?heap.sourceNodes[nodes-1]:nullptr);Store(heap.sources[0],0x20,static_cast<uint8_t*>(nullptr));
+    Store(heap.sources[0],0x28,heap.sourceNodes[2]+0);Store(heap.sources[0],0x30,uint32_t(rng()%7));Store(heap.sources[0],0x34,uint32_t(rng()));
+    heap.sources[0][0x38]=uint8_t(n%3==0);Store(heap.sources[1],0x10,static_cast<uint8_t*>(nullptr));
+    for(unsigned i=0;i<8;++i) {Store(heap.sourceNodes[i],0,i+1<nodes?heap.sourceNodes[i+1]:nullptr);Store(heap.sourceNodes[i],8,i%3==0?reference:heap.guard);}
+    for(unsigned i=0;i<6;++i)heap.observers[i]=(rng()&0xffffff0000000000ull)|(uint64_t(i%5)<<32)|id;
+    Store(reference,0x38,heap.observers+0);Store(reference,0x40,uint32_t(rng()%7));
+    registrationRouterEnv.mutation=uint32_t(rng())&511;registrationRouterEnv.retry=n%7==0;
+    registrationRouterEnv.selected=n%3!=0;registrationRouterEnv.alias=n%17==0;aliases+=registrationRouterEnv.alias;
+    manager=heap.managers[0];registry=heap.registries[0];source=heap.sources[0];const auto before=heap;
+    const uint64_t observer=(rng()&0xffffff0000000000ull)|(uint64_t(kind)<<32)|id;
+    const auto clear=[&] {registrationRouterEnv.calls.clear();registrationRouterEnv.enters=0;registrationRouterEnv.badBoundary=0;};
+    clear();uint32_t want=0;
+    if(mode==0)want=typed(heap.typedNodes[n%3],reference);
+    else if(mode==1)want=eventReference(heap.eventNodes[n%3],reference);
+    else if(mode==2)want=event(nullptr,id,reference);
+    else if(mode==3)want=remove(kind==3||kind==4?nullptr:manager,observer,reference);
+    else finish(reference);
+    const auto expected=heap;const auto calls=registrationRouterEnv.calls;const auto nativeBad=registrationRouterEnv.badBoundary;
+    const auto wantManager=manager;auto* wantRegistry=registry;auto* wantSource=source;
+    found+=mode!=4&&want==1;missing+=mode!=4&&want==2;unregistered+=mode!=4&&want==15;finalizers+=mode==4;
+    managerChanges+=manager!=heap.managers[0];sourceChanges+=source!=heap.sources[0];
+    for(const auto& call:calls) {typedCalls+=call[0]==1;eventCalls+=call[0]==2;destroys+=call[0]==6;locks+=call[0]==3;signals+=call[0]==5;heapFrees+=call[0]==7;}
+    heap=before;manager=heap.managers[0];registry=heap.registries[0];source=heap.sources[0];clear();uint32_t got=0;
+    if(mode==0)got=RemoveAudioTypedRegistration(std::span<uint8_t,0x71>(heap.typedNodes[n%3],0x71),reference,registrationRouterEnv);
+    else if(mode==1)got=RemoveAudioEventRegistrationReference(std::span<uint8_t,0x80>(heap.eventNodes[n%3],0x80),reference,registrationRouterEnv);
+    else if(mode==2)got=RemoveAudioEventRegistration(registry,id,reference,registrationRouterEnv);
+    else if(mode==3)got=msm2::wwise::RemoveAudioRegistration(kind==3||kind==4?std::span<uint8_t>():std::span<uint8_t>(heap.managers[0],72),observer,reference,source,registry,registrationRouterEnv);
+    else FinishAudioRegistrations(std::span<uint8_t,0xc4>(reference,0xc4),manager,registrationRouterEnv);
+    check(got==want,n,"native status");
+    check(std::memcmp(&heap,&expected,sizeof expected)==0&&manager==wantManager&&registry==wantRegistry&&source==wantSource,n,"whole manager/registry/rows/source/reference/global/guards");
+    check(calls==registrationRouterEnv.calls,n,"actual descriptor/selector/lock/signal/free/destruction order and snapshots");
+    check(!nativeBad&&!registrationRouterEnv.badBoundary,n,"required descriptor/selector/registry/heap bindings");
+  }
+  check(found&&missing&&unregistered&&typedCalls&&eventCalls&&destroys&&locks&&signals&&heapFrees&&managerChanges&&sourceChanges&&aliases&&finalizers,cases,"coverage");
+  std::printf("registration-router:%u original node/event/router/finalizer roots/%zu found/%zu missing/%zu unregistered/%zu typed/%zu event/%zu destroys/%zu locks/%zu signals/%zu heap/%zu managerchanges/%zu sourcechanges/%zu aliases/%zu finalizers/%zu added checks/%zu mismatches\n",
+    cases,found,missing,unregistered,typedCalls,eventCalls,destroys,locks,signals,heapFrees,managerChanges,sourceChanges,aliases,finalizers,checks,bad);
   totalChecks+=checks;return bad;
 }
 
@@ -3919,6 +4084,7 @@ int main() {
   bad+=SubscriptionValues(o,checks);
   bad+=SubscriptionTrees(o,checks);
   bad+=AudioRegistrations(o,checks);
+  bad+=AudioRegistrationRouting(o,checks);
   std::printf("wwise-command total:%zu checks/%zu mismatches\n",checks,bad);
   return bad?1:0;
 }
