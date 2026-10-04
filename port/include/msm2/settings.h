@@ -12,9 +12,12 @@ struct alignas(8) Token { uint8_t b[0x28]{}; };
 struct Container { const char* name; void* object; void* metadata; Container* next; };
 struct ContainerEntry { uint32_t hash,padding; const Container* container; };
 struct alignas(8) Binding { uint8_t b[16]{}; };
+// SceneSettings type a003090; ctor2ff7490/default callback2ff7460 ->2ff7500.
+struct alignas(4) SceneSettings { uint8_t b[0x70]{}; };
 struct Errors {
     virtual ~Errors() = default;
     [[noreturn]] virtual void Fatal(Reader&, const char* message) = 0;  // 3151b60
+    [[noreturn]] virtual void DivisionFault(Reader&) = 0;  //314f240 DIV/IDIV exception
 };
 
 void DecodeEmbedded(std::span<uint8_t> text, std::array<uint8_t,32>& key);  // 322e077..322e0d0
@@ -30,4 +33,7 @@ bool ReadNumber(Reader&, void* token);  // 31516f0
 bool ReadString(Reader&, void* token, uint32_t mode);  // 31518f0
 bool ReadUnit(Reader&, void* value);  // 314f7a0; optional value+10 uint64, aliasing allowed
 bool ReadFilter(Reader&, std::span<const uint32_t> sortedProfiles, Errors&);  // 31521f0
+SceneSettings* ConstructSceneSettings(SceneSettings&);  //2ff7490; zeros full type
+bool ResetSceneSettings(SceneSettings&);  //2ff7460; native defaults preserve tail padding
+void AssignInteger(Reader&, uint32_t operation, uint64_t value, Errors&);  //314f240; current typed selector
 }  // namespace msm2::settings

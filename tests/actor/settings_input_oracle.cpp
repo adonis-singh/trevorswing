@@ -1,10 +1,12 @@
 // Original settings bootstrap decoder, profile matcher, lexer, units and filters.
 // Imported character/string operations use the installed Wine UCRT; its locale provider is controlled.
 #include "msm2/settings.h"
+#include "tse/simd.h"
 #include "pe.h"
 #include <algorithm>
 #include <array>
 #include <csetjmp>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -23,12 +25,15 @@ Reader reader,savedReader,expectedReader;
 Token token,savedToken,expectedToken;
 std::array<uint8_t,0x30> localeInfo{};
 void* MSABI NativeLocale() { return localeInfo.data(); }
-std::jmp_buf failureJump;
+sigjmp_buf failureJump;
 bool fatal;
+volatile sig_atomic_t divisionFault;
 std::string fatalText;
 struct Env final : Errors {
-    [[noreturn]] void Fatal(Reader&,const char* message) override { fatal=true; fatalText=message; std::longjmp(failureJump,1); }
+    [[noreturn]] void Fatal(Reader&,const char* message) override { fatal=true; fatalText=message; siglongjmp(failureJump,1); }
+    [[noreturn]] void DivisionFault(Reader&) override { divisionFault=1; siglongjmp(failureJump,1); }
 } errors;
+void NativeDivisionFault(int) { divisionFault=1; siglongjmp(failureJump,1); }
 [[noreturn]] void MSABI NativeFatal(Reader* r,const char* text) { errors.Fatal(*r,text); }
 
 using Lex=bool(MSABI*)(Reader*,void*);
@@ -84,6 +89,8 @@ __attribute__((noinline)) void OriginalDecode(uint64_t entry) {
 }
 
 int main() {
+    struct sigaction action{};action.sa_handler=NativeDivisionFault;sigemptyset(&action.sa_mask);
+    if(sigaction(SIGFPE,&action,nullptr))return 1;
     const std::string home=std::getenv("HOME");
     auto exe=ts::PeImage::load(home+"/Games/MSM2/Spider-Man2.exe");
     const auto crt=ts::PeImage::load(home+"/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll");
@@ -216,11 +223,11 @@ int main() {
         std::memcpy(text.data(),filter,n);std::memset(text.data()+n,0,text.size()-n);Prepare(text.data(),n);
         nativeLex(&reader,reader.b+0x118);savedReader=reader;savedToken=token;
         fatal=false;fatalText.clear();bool expected=false;
-        if(!setjmp(failureJump))expected=nativeFilter(&reader);
+        if(!sigsetjmp(failureJump,1))expected=nativeFilter(&reader);
         const bool expectedFatal=fatal;const std::string expectedMessage=fatalText;
         expectedReader=reader;expectedToken=token;reader=savedReader;token=savedToken;
         fatal=false;fatalText.clear();bool got=false;
-        if(!setjmp(failureJump))got=ReadFilter(reader,profiles,errors);
+        if(!sigsetjmp(failureJump,1))got=ReadFilter(reader,profiles,errors);
         Equal(got,expected,c,"filter");checks++;
         if(fatal!=expectedFatal || fatalText!=expectedMessage) {std::printf("FAIL filter fatal %u\n",c);return 1;}
         fatalFilters+=fatal;++filterCalls;
@@ -306,6 +313,88 @@ int main() {
         ++lookups;containerAliases+=out==reinterpret_cast<Binding*>(&containers[c%64].object);
         countAliases+=out==reinterpret_cast<Binding*>(registryCount);hits+=found;
     }
+    //Scene defaults are applied by the registered metadata callback, after the zero constructor.
+    using SceneCtor=SceneSettings*(MSABI*)(SceneSettings*);
+    using SceneDefault=bool(MSABI*)(SceneSettings*);
+    const auto nativeSceneCtor=reinterpret_cast<SceneCtor>(exe.at(0x2ff7490));
+    const auto nativeSceneDefault=reinterpret_cast<SceneDefault>(exe.at(0x2ff7460));
+    SceneSettings scene,sceneSaved,sceneExpected;
+    uint64_t sceneCalls=0;
+    for(unsigned c=0;c<50000;++c) {
+        Dirty(&scene,sizeof scene);sceneSaved=scene;
+        const auto* expected=nativeSceneCtor(&scene);sceneExpected=scene;scene=sceneSaved;
+        const auto* got=ConstructSceneSettings(scene);checks+=2;
+        if(got!=expected || std::memcmp(&scene,&sceneExpected,sizeof scene)) {std::printf("FAIL Scene ctor%u\n",c);return 1;}
+        Dirty(&scene,sizeof scene);sceneSaved=scene;
+        const bool expectedDefault=nativeSceneDefault(&scene);sceneExpected=scene;scene=sceneSaved;
+        checks+=2;
+        if(ResetSceneSettings(scene)!=expectedDefault || std::memcmp(&scene,&sceneExpected,sizeof scene)) {std::printf("FAIL Scene defaults%u\n",c);return 1;}
+        sceneCalls+=2;
+    }
+    //314f240 retains the current selector and its destination; count/type/target can alias.
+    using Assign=void(MSABI*)(Reader*,uint32_t,uint64_t);
+    const auto nativeAssign=reinterpret_cast<Assign>(exe.at(0x314f240));
+    std::array<uint8_t,64> destination,destinationSaved,destinationExpected;
+    constexpr uint64_t operands[]={0,1,UINT64_MAX,0x80,0x8000,0x80000000,0x8000000000000000ULL,
+        0x7fffffffffffffffULL,0xff,0xffff,0xffffffff,0x100,0x10000,0x100000000ULL,
+        0x100000001ULL,0xffffffffffff0000ULL};
+    constexpr uint64_t specialBits[]={0,0x8000000000000000ULL,0x7ff0000000000000ULL,
+        0xfff0000000000000ULL,0x7ff8000000001234ULL,0x7ff0000000001234ULL,
+        1,0x8000000000000001ULL,0x7fc12345,0x7f800123,0x7f800000,0xff800000};
+    uint64_t assignmentCalls=0,assignmentFatals=0,assignmentDivisions=0,assignmentNulls=0,assignmentAliases=0;
+    std::array<uint64_t,16> assignmentKinds{};
+    const uint32_t savedCsr=tse::simd::getcsr();
+    for(unsigned c=0;c<300000;++c) {
+        Dirty(&reader,sizeof reader);Dirty(destination.data(),destination.size());
+        const int32_t depth=c%31==0?int32_t(c%5)-3:2+int32_t(Random()%7);
+        Write<int32_t>(reader.b+0x144,depth);
+        auto* selector=reader.b+std::max<int32_t>(depth,2)*32+0x128;
+        const uint8_t kind=c%17==0?uint8_t(Random()):uint8_t(c%16);
+        selector[0]=kind;selector[1]=c%19==0?uint8_t(3+Random()%253):uint8_t(Random()%3);
+        const uint32_t operation=c%41==0?uint32_t(Random()):c%7;
+        void* target;
+        switch(c%11) {
+            case 0: target=nullptr;break;
+            case 1: target=reader.b+0x144;break;
+            case 2: target=selector+0x10;break;
+            case 3: target=selector;break;
+            default: target=destination.data()+c%16;break;
+        }
+        Write(selector+0x10,target);
+        uint64_t operand=c&1?Random():operands[(c/2)%std::size(operands)];
+        if(c%5==0 && target && c%11>3) Write<uint64_t>(target,specialBits[(c/5)%std::size(specialBits)]);
+        //Native signed byte/word division does not trap on min/-1; DWORD/QWORD does.
+        if(c%101==0) {
+            selector[0]=uint8_t(4+c%4);selector[1]=0;
+            target=destination.data();Write(selector+0x10,target);operand=UINT64_MAX;
+            const uint64_t minimum=uint64_t(1)<<(8*(uint64_t(1)<<(selector[0]-4))-1);
+            Write<uint64_t>(target,minimum);
+        }
+        const uint32_t effectiveOperation=c%101==0?4:operation;
+        const uint32_t csr=c&2?0x9fc0:0x1f80;
+        savedReader=reader;destinationSaved=destination;
+        fatal=false;divisionFault=0;fatalText.clear();tse::simd::setcsr(csr);
+        if(!sigsetjmp(failureJump,1))nativeAssign(&reader,effectiveOperation,operand);
+        const bool expectedFatal=fatal,expectedDivision=divisionFault;
+        const std::string expectedText=fatalText;expectedReader=reader;destinationExpected=destination;
+        reader=savedReader;destination=destinationSaved;
+        fatal=false;divisionFault=0;fatalText.clear();tse::simd::setcsr(csr);
+        if(!sigsetjmp(failureJump,1))AssignInteger(reader,effectiveOperation,operand,errors);
+        checks+=5;
+        if(std::memcmp(&reader,&expectedReader,sizeof reader) || destination!=destinationExpected ||
+           fatal!=expectedFatal || bool(divisionFault)!=expectedDivision || fatalText!=expectedText) {
+            std::printf("FAIL assign%u depth%d kind%u group%u op%u operand%llx reader+%zx dst+%zx fatal%d/%d div%d/%d\n",
+                c,depth,savedReader.b[std::max<int32_t>(depth,2)*32+0x128],savedReader.b[std::max<int32_t>(depth,2)*32+0x129],
+                effectiveOperation,(unsigned long long)operand,Difference(reader.b,expectedReader.b,sizeof reader),
+                Difference(destination.data(),destinationExpected.data(),destination.size()),fatal,expectedFatal,int(divisionFault),expectedDivision);
+            return 1;
+        }
+        ++assignmentCalls;assignmentFatals+=fatal;assignmentDivisions+=divisionFault;
+        assignmentNulls+=!target;assignmentAliases+=target && c%11<4;
+        const auto actualKind=savedReader.b[std::max<int32_t>(depth,2)*32+0x128];
+        if(actualKind<assignmentKinds.size())++assignmentKinds[actualKind];
+    }
+    tse::simd::setcsr(savedCsr);
     std::printf("settings input original: decode201/%llu bytes0, profile60000/%llu checks0; lexer%llu number%llu string%llu unit%llu filter%llu/%llu whole-reader/value/return checks0; units%llu accepted/%llu null/%llu alias, fatalfilters%llu\n",
         (unsigned long long)decodedBytes,(unsigned long long)profileChecks,(unsigned long long)lexerCalls,(unsigned long long)numberCalls,
         (unsigned long long)stringCalls,(unsigned long long)unitCalls,(unsigned long long)filterCalls,(unsigned long long)checks,
@@ -315,4 +404,8 @@ int main() {
         (unsigned long long)profileAdds,(unsigned long long)gatedAdds,(unsigned long long)duplicateAdds,
         (unsigned long long)lookups,(unsigned long long)containerAliases,(unsigned long long)countAliases,(unsigned long long)hits);
     std::printf("lexer observed kinds:");for(unsigned i=0;i<kinds.size();++i)if(kinds[i])std::printf(" %u:%llu",i,(unsigned long long)kinds[i]);std::puts("");
+    std::printf("settings assignment original: Scene%llu calls; integer%llu/%llu fatals/%llu DIV faults/%llu null/%llu aliased destinations; all retained-buffer/error comparisons0 SIMD%s\n",
+        (unsigned long long)sceneCalls,(unsigned long long)assignmentCalls,(unsigned long long)assignmentFatals,
+        (unsigned long long)assignmentDivisions,(unsigned long long)assignmentNulls,(unsigned long long)assignmentAliases,TSE_SIMD_NATIVE?"native":"portable");
+    std::printf("assignment observed kinds:");for(unsigned i=0;i<assignmentKinds.size();++i)if(assignmentKinds[i])std::printf(" %u:%llu",i,(unsigned long long)assignmentKinds[i]);std::puts("");
 }

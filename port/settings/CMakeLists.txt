@@ -1,1 +1,1 @@
-target_sources(msm2port PRIVATE settings.cpp)
+target_sources(msm2port PRIVATE settings.cpp assign.cpp)
