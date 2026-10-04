@@ -2198,3 +2198,37 @@ gdb emitter-allocation-core.log retained;passing logs emitter-allocation-
 position/matrix2/2PASS23.58s,shared-object-removal-retire.log.
 Actual Actor/settings/Scene/banks/registry/thread/normalconsumer/positioned
 PCM remain open.
+
+
+## 2026-10-04 11:33 — Actual positioned-audio dirty queues
+
+Complete global dirty-list union4defb10/listener insertion4d869d0 and native
+find4d7ee20/growth4d80980 ported. Actual c2ea56032B list and emitter+50
+subscription list use inlinekey0/data10/count18/cap1c. One private sorted-key
+query serves existing4d692e0 listener query and new slot+found semantics.
+Growth preserves oldcapacity+additional unsigned wrap,inline<=1,distinct
+Allocate versus Reallocate pool4/16alignment,cached oldcount/32B copy extent.
+Listener insert keeps cached search/count/index and actual extra1.5capacity
+(or1),live capacity gate/live count/sorted overlapping move order. Union
+keeps intersection-size calculation,inline/temp heap allocation,live input
+header rereads after allocator,oldcount0/free4/inline suppression/cap clear
+and final install. Required heap/list initialization remains explicit.
+
+Same oracle100k original find/grow/mark/merge roots300001 new checks0 each
+nativeportable:4564 allocations/48300 reallocations/20201 frees/4085 failure
+inputs/2403 duplicate inserts/10991 inline results/862 capacity wraps/2273
+source aliases. Required callbacks mutate count/cap/source/buffer and retain
+same-pointer reallocation. Wholeheap/result/found/provider order exact.
+Another30k ORIGINAL emitter/listener/registry Update roots through unpatched
+dirty queues/find/grow90001 new checks0 each:450 allocations/16632 reallocs/
+11073 frees/22936 dirty-global changes/11722 position allocs/13217 position
+frees/769 missing objects. Entire positionedheap/keysheap/actual global32
+and interleaved required-provider trace exact. Zero controlled queue answers.
+Combinedposition7,353,593/0. Initial run reached unbound vcruntime memmove
+import; fixture now binds actual Wine UCRTmemmove+memcpy,parents unchanged.
+Logs position-dirty-keys-{oracle,portable}.log;failed *-import-unbound.log kept.
+
+Prior emitter898c63063 Linux/Windows+position/matrix2/2PASS25.96s,
+shared-emitter-allocation.log. ActualActor/settings/Scene/banks/audio-thread/
+normalconsumer/positioned Player PCM remain required. These are CPU original
+boundary/composition checks,not captured-set verification or audible Game/Feel.

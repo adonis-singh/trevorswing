@@ -50,6 +50,21 @@ uint32_t UpdateAudioObjectPositions(std::span<uint8_t, 0x38> registry, uint64_t 
                                    const uint8_t* positions, uint32_t count, uint8_t type,
                                    uint8_t flags, AudioObjectPositionEnv& env);
 
+// Actual c2ea560 dirty-object keys and emitter+50 subscriptions: inline key0/data10/count18/cap1c.
+using AudioPositionDirtyKeys=std::span<uint8_t,0x20>;
+struct AudioPositionDirtyEnv {
+  virtual uint8_t* AllocateDirtyKeys(uint64_t bytes)=0; //native pool4/16B alignment
+  virtual uint8_t* ReallocateDirtyKeys(uint8_t* current,uint64_t bytes)=0;
+  virtual void FreeDirtyKeys(uint8_t* current)=0;
+  virtual ~AudioPositionDirtyEnv()=default;
+};
+uint64_t* FindAudioPositionDirtyKey(AudioPositionDirtyKeys,uint64_t object,bool& found); //4d7ee20
+bool GrowAudioPositionDirtyKeys(AudioPositionDirtyKeys,uint32_t additional,AudioPositionDirtyEnv&); //4d80980
+uint64_t* MarkAudioListenerPositionDirty(AudioPositionDirtyKeys,uint64_t object,bool& found,
+                                        AudioPositionDirtyEnv&); //4d869d0
+bool MergeAudioEmitterPositionDirtyKeys(AudioPositionDirtyKeys,std::span<const uint8_t,0x20> subscriptions,
+                                        AudioPositionDirtyEnv&); //4defb10
+
 struct AudioPositionComponentEnv {
   virtual uint8_t* AllocateComponent(uint64_t bytes) = 0;  // native pool4, emitter128/listener160
   virtual uint8_t* ConstructComponent(uint8_t* allocation, bool listener) = 0;

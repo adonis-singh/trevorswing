@@ -743,3 +743,15 @@ Fullheap/class/result/order exact,combinedposition6,963,591/0. Invalid fixture
 count3+NULLmetadata corrected onlycallback,all cases retained;failedlogs/core
 kept. Actual-retire659255571 sharedposition/matrix2/2PASS23.58s.
 ActualActor/consumer/thread/positionedPCM remainopen.
+
+
+Position update dirty backend4defb10/4d869d0 +find4d7ee20/grow4d80980 ported.
+Actual32B c2ea560 list/inline1+pool4 aligned buffers remain borrowed;no startup
+keys fabricated. Checked sorted-key helper reused with existing4d692e0.
+Intersection sizing/merge/live callback rereads,oldbuffer free+inline suppression,
+cached sorted insertion/livecap/count and oldcap+additional wrap exact.
+100k original nativeportable roots300001new0 each,plus30k actual positioned
+Update→unpatched queues/find/grow90001new0 each;wholeheap/actualglobal32/order
+exact. 22936 globalchanges/zero controlledqueue answers;position7,353,593/0.
+Requiredheap/registry/Actor/consumer/thread/positionedPCM remainopen.
+Prior emitter898c63063 sharedposition/matrix2/2PASS25.96s.

@@ -1672,6 +1672,11 @@ no Game/captured-set/Feel claim.
 - Ported complete4df03c0 wrapper on checked inner destructor:reverse128B array teardown,cached count/16B preheader,live sized-delete count and unsigned wrap. Same original nativeportable40k roots/120001 new checks0 each,79980 components/10000 scalar+10000 array deletes/2860 empty arrays/3650 live-size changes;combinedposition6,963,591/0. Fullheap/class/result/provider order exact;original parents intact.
 - Initial fixture count3+NULLmetadata crash corrected onlycallback;all cases retained,failedlogs/core kept. Logs data/scratch/character-audio/emitter-allocation-{oracle,portable}.log;details docs/log/character-audio.md. Actual-retire659255571 Linux/Windows+position/matrix2/2PASS23.58s. ActualActor/registry/thread/normalconsumer/positionedPCM required;no Game/Feel claim.
 
+## 2026-10-04 11:33 (character-audio) Position update dirty queues
+
+- Ported complete union4defb10/insertion4d869d0 and nativefind/growth;shared sorted-key helper preserves existing listener query. Actual32B dirty/subscription lists,inline1/heap,live callback header rereads,overlapping sorted move and capacity wrap retained. Same oracle100k nativeportable roots300001new0 each,plus30k original positionedUpdate→unpatched queues/find/grow90001new0 each;22936 actualglobal changes/zero controlledqueue answers,wholeheap/global/provider order exact,position7,353,593/0.
+- Unbound memmove fixture import bound to actual Wine UCRTmemmove+memcpy,parents unchanged;failedlogs retained. Logs data/scratch/character-audio/position-dirty-keys-{oracle,portable}.log. Prior emitter898c63063 Linux/Windows+position/matrix2/2PASS25.96s. ActualActor/startup/thread/normalconsumer/positionedPCM required;no captured-set/Game/Feel claim.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

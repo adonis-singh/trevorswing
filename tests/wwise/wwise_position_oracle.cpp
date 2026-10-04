@@ -78,6 +78,9 @@ bool activeEmitterFixture=false;
 uint8_t* AllocateActiveEmitterBuckets(uint64_t bytes);
 void FreeActiveEmitterBuckets(uint32_t pool,uint8_t* resource);
 uint32_t FixtureEmitterHash(const uint8_t* component);
+bool dirtyKeysFixture=false;
+void FreePositionDirtyKeys(uint32_t pool,uint8_t* resource);
+std::array<uint8_t,12> emitterRefreshOriginal,listenerRefreshOriginal;
 bool emitterAllocationFixture=false;
 void FreeEmitterAllocationResource(uint32_t pool,uint8_t* resource);
 MSABI void DestroyPositionComponent(uint8_t* component,uint32_t flags);
@@ -208,6 +211,7 @@ MSABI uint8_t* AllocatePositions(uint32_t pool,uint64_t bytes) {
   if(pool!=5) std::abort(); return positionEnv.AllocatePositions(bytes);
 }
 MSABI void FreePositions(uint32_t pool,uint8_t* positions) {
+  if(dirtyKeysFixture&&pool==4) {FreePositionDirtyKeys(pool,positions);return;}
   if(emitterAllocationFixture) {FreeEmitterAllocationResource(pool,positions);return;}
   if(activeEmitterFixture) {FreeActiveEmitterBuckets(pool,positions);return;}
   if(objectRemovalFixture) {FreeObjectRemovalResource(pool,positions);return;}
@@ -236,6 +240,8 @@ std::pair<size_t,size_t> ObjectPositions(ts::Oracle& o) {
   o.exe.patch_jump(0x4dda510,reinterpret_cast<void*>(&AcquireListener));
   o.exe.patch_jump(0x4cec980,reinterpret_cast<void*>(&AllocatePositions));
   o.exe.patch_jump(0x4cec920,reinterpret_cast<void*>(&FreePositions));
+  std::memcpy(emitterRefreshOriginal.data(),reinterpret_cast<void*>(o.exe.base+0x4defb10),12);
+  std::memcpy(listenerRefreshOriginal.data(),reinterpret_cast<void*>(o.exe.base+0x4d869d0),12);
   o.exe.patch_jump(0x4defb10,reinterpret_cast<void*>(&RefreshEmitter));
   o.exe.patch_jump(0x4d869d0,reinterpret_cast<void*>(&RefreshListener));
   std::mt19937_64 rng(0xddc440);
@@ -1248,6 +1254,197 @@ std::pair<size_t,size_t> EmitterAllocations(ts::Oracle& o) {
               components,p0,p4,p5,scalar,arrays,emptyArrays,liveSizes,checks,bad);
   return {checks,bad};
 }
+struct PositionDirtyHeap {
+  alignas(16) uint8_t keys[2][0x20];
+  alignas(16) uint8_t buffers[5][0x200];
+} positionDirtyHeap;
+struct PositionDirtyEnv : AudioPositionDirtyEnv {
+  std::vector<PositionCall> calls;
+  uint8_t* record=positionDirtyHeap.keys[0];
+  uint8_t* source=positionDirtyHeap.keys[1];
+  bool composition=false;
+  uint32_t mutation=0;
+  bool fail=false,alias=false;
+  size_t allocations=0,reallocations=0,frees=0;
+  void Log(uint32_t kind,uint64_t argument) {
+    const PositionCall call{kind,argument,Hash(&positionDirtyHeap,sizeof positionDirtyHeap)^
+      (composition?Hash(record,0x20)^Hash(&positionHeap,sizeof positionHeap):0)};
+    calls.push_back(call);if(positionTrace)positionTrace->push_back(call);
+  }
+  void Mutate() {
+    if(mutation&1)Put(record,0x18,0u);
+    if(mutation&2)Put(record,0x1c,1u);
+    if(mutation&4)Put(record,0x10,positionDirtyHeap.buffers[3]);
+    if(mutation&8)Put(source,0x18,0u);
+  }
+  uint8_t* Result(uint8_t* current,uint64_t bytes) {
+    if(bytes>0x200)std::abort();
+    Mutate();if(fail)return nullptr;
+    auto* result=current&&alias?current:positionDirtyHeap.buffers[2];
+    if(current&&result!=current)std::memmove(result,current,0x200);
+    return result;
+  }
+  uint8_t* AllocateDirtyKeys(uint64_t bytes) override {
+    ++allocations;Log(100,bytes);return Result(nullptr,bytes);
+  }
+  uint8_t* ReallocateDirtyKeys(uint8_t* current,uint64_t bytes) override {
+    ++reallocations;Log(101,bytes^reinterpret_cast<uint64_t>(current));return Result(current,bytes);
+  }
+  void FreeDirtyKeys(uint8_t* current) override {
+    ++frees;Log(102,reinterpret_cast<uint64_t>(current));Mutate();
+  }
+} positionDirtyEnv;
+void FreePositionDirtyKeys(uint32_t pool,uint8_t* resource) {
+  if(pool!=4)std::abort();positionDirtyEnv.FreeDirtyKeys(resource);
+}
+MSABI uint8_t* AllocatePositionDirtyKeys(uint32_t pool,uint64_t bytes,uint32_t alignment) {
+  if(pool!=4||alignment!=16)std::abort();return positionDirtyEnv.AllocateDirtyKeys(bytes);
+}
+MSABI uint8_t* ReallocatePositionDirtyKeys(uint32_t pool,uint8_t* current,uint64_t bytes,uint32_t alignment) {
+  if(pool!=4||alignment!=16)std::abort();return positionDirtyEnv.ReallocateDirtyKeys(current,bytes);
+}
+std::pair<size_t,size_t> PositionDirtyKeys(ts::Oracle& o) {
+  o.exe.set_import("vcruntime140.dll!memmove",o.crt<const void*>("memmove"));
+  o.exe.set_import("vcruntime140.dll!memcpy",o.crt<const void*>("memcpy"));
+  std::memcpy(reinterpret_cast<void*>(o.exe.base+0x4defb10),emitterRefreshOriginal.data(),12);
+  std::memcpy(reinterpret_cast<void*>(o.exe.base+0x4d869d0),listenerRefreshOriginal.data(),12);
+  o.exe.patch_jump(0x4cec970,reinterpret_cast<void*>(&AllocatePositionDirtyKeys));
+  o.exe.patch_jump(0x4cec9a0,reinterpret_cast<void*>(&ReallocatePositionDirtyKeys));
+  const auto find=o.fn<MSABI uint64_t*(*)(void*,uint64_t,bool*)>(0x4d7ee20);
+  const auto grow=o.fn<MSABI bool(*)(void*,uint32_t)>(0x4d80980);
+  const auto mark=o.fn<MSABI uint64_t*(*)(void*,uint64_t,bool*)>(0x4d869d0);
+  const auto merge=o.fn<MSABI bool(*)(void*,const void*)>(0x4defb10);
+  std::mt19937_64 rng(0xdefb10);
+  size_t checks=0,bad=0,allocations=0,reallocations=0,frees=0,failed=0,duplicates=0,inlines=0,wraps=0,aliases=0;
+  dirtyKeysFixture=true;
+  const auto check=[&](bool equal,unsigned n,const char* label) {
+    ++checks;if(!equal&&bad++<12)std::printf("position-dirty-keys case%u %s differs\n",n,label);
+  };
+  for(unsigned n=0;n<100000;++n) {
+    auto* raw=reinterpret_cast<uint8_t*>(&positionDirtyHeap);
+    for(size_t i=0;i<sizeof positionDirtyHeap;++i)raw[i]=uint8_t(rng());
+    const unsigned mode=n%4;
+    for(unsigned i=0;i<2;++i) {
+      auto* record=positionDirtyHeap.keys[i];uint32_t count=uint32_t(rng()%13),capacity=count+uint32_t(rng()%3);
+      if(n%7==i) {count=n%2;capacity=count;}
+      auto* data=capacity<=1?record:positionDirtyHeap.buffers[i];
+      if(!capacity&&(n&8))data=nullptr;
+      Put(record,0x10,data);Put(record,0x18,count);Put(record,0x1c,capacity);
+      for(unsigned j=0;j<count;++j)Put(data,j*8,uint64_t(j*3+i+(n%3)));
+      if(!i)std::memcpy(positionDirtyHeap.buffers[3],data?data:record,count*8);
+    }
+    auto* record=positionDirtyHeap.keys[0];
+    if(mode==1&&n%29==0) {Put(record,0x1c,UINT32_MAX);Put(record,0x18,0u);++wraps;}
+    const auto* source=mode==3&&n%11==0?record:positionDirtyHeap.keys[1];aliases+=source==record&&mode==3;
+    const uint64_t key=n%5==0?UINT64_MAX:uint64_t(rng()%43);
+    const uint32_t additional=mode==1&&n%29==0?1:uint32_t(rng()%7);
+    positionDirtyEnv.fail=n%13==0;positionDirtyEnv.alias=n&16;positionDirtyEnv.mutation=uint32_t(rng())&15;
+    if(mode==1&&n%29==0)positionDirtyEnv.mutation=0;
+    positionDirtyEnv.calls.clear();positionDirtyEnv.allocations=positionDirtyEnv.reallocations=positionDirtyEnv.frees=0;
+    const auto before=positionDirtyHeap;bool nativeFound=n&2,portedFound=nativeFound;
+    uintptr_t want=0,got=0;
+    if(mode==0)want=reinterpret_cast<uintptr_t>(find(record,key,&nativeFound));
+    else if(mode==1)want=grow(record,additional);
+    else if(mode==2)want=reinterpret_cast<uintptr_t>(mark(record,key,&nativeFound));
+    else want=merge(record,source);
+    const auto expected=positionDirtyHeap;const auto calls=positionDirtyEnv.calls;
+    allocations+=positionDirtyEnv.allocations;reallocations+=positionDirtyEnv.reallocations;frees+=positionDirtyEnv.frees;
+    failed+=positionDirtyEnv.fail&&!calls.empty();duplicates+=mode==2&&nativeFound;
+    inlines+=Get<uint8_t*>(record,0x10)==record;
+    positionDirtyHeap=before;positionDirtyEnv.calls.clear();
+    if(mode==0)got=reinterpret_cast<uintptr_t>(FindAudioPositionDirtyKey(AudioPositionDirtyKeys(record,0x20),key,portedFound));
+    else if(mode==1)got=GrowAudioPositionDirtyKeys(AudioPositionDirtyKeys(record,0x20),additional,positionDirtyEnv);
+    else if(mode==2)got=reinterpret_cast<uintptr_t>(MarkAudioListenerPositionDirty(AudioPositionDirtyKeys(record,0x20),key,portedFound,positionDirtyEnv));
+    else got=MergeAudioEmitterPositionDirtyKeys(AudioPositionDirtyKeys(record,0x20),std::span<const uint8_t,0x20>(source,0x20),positionDirtyEnv);
+    check(want==got&&nativeFound==portedFound,n,"result/found");
+    check(std::memcmp(&positionDirtyHeap,&expected,sizeof expected)==0,n,"whole heap/keys");
+    check(positionDirtyEnv.calls==calls,n,"required services/order");
+  }
+  dirtyKeysFixture=false;
+  check(allocations&&reallocations&&frees&&failed&&duplicates&&inlines&&wraps&&aliases,100000,"coverage");
+  std::printf("position-dirty-keys:100000 original find/grow/listener/emitter callers/%zu allocations/%zu reallocations/%zu frees/%zu failureinputs/%zu duplicates/%zu inlines/%zu wraps/%zu aliases/%zu added checks/%zu mismatches\n",
+              allocations,reallocations,frees,failed,duplicates,inlines,wraps,aliases,checks,bad);
+  return {checks,bad};
+}
+
+struct PositionDirtyUpdateEnv : AudioObjectPositionEnv {
+  uint8_t* AcquireEmitter(uint8_t* object) override {return positionEnv.AcquireEmitter(object);}
+  uint8_t* AcquireListener(uint8_t* object) override {return positionEnv.AcquireListener(object);}
+  uint8_t* AllocatePositions(uint64_t bytes) override {return positionEnv.AllocatePositions(bytes);}
+  void FreePositions(uint8_t* positions) override {positionEnv.FreePositions(positions);}
+  void RefreshEmitter(uint8_t* subscriptions) override {
+    MergeAudioEmitterPositionDirtyKeys(AudioPositionDirtyKeys(positionDirtyEnv.record,0x20),
+        std::span<const uint8_t,0x20>(subscriptions,0x20),positionDirtyEnv);
+  }
+  void RefreshListener(uint64_t object) override {
+    bool found=false;MarkAudioListenerPositionDirty(AudioPositionDirtyKeys(positionDirtyEnv.record,0x20),object,found,positionDirtyEnv);
+  }
+} positionDirtyUpdateEnv;
+std::pair<size_t,size_t> PositionDirtyUpdates(ts::Oracle& o) {
+  const auto emitter=o.fn<MSABI void(*)(void*,const void*,uint32_t,uint8_t)>(0x4df0f30);
+  const auto listener=o.fn<MSABI uint32_t(*)(void*,const SoundPosition*)>(0x4dbbb40);
+  const auto object=o.fn<MSABI uint32_t(*)(void*,uint64_t,const void*,uint32_t,uint8_t,uint8_t)>(0x4ddc440);
+  auto* dirty=reinterpret_cast<uint8_t*>(o.exe.base+0xc2ea560);std::array<uint8_t,0x20> originalDirty;
+  std::memcpy(originalDirty.data(),dirty,0x20);
+  std::mt19937_64 rng(0xc2ea560);
+  size_t checks=0,bad=0,allocations=0,reallocations=0,frees=0,changed=0,positionAllocations=0,positionFrees=0,missing=0;
+  positionDirtyEnv.record=dirty;positionDirtyEnv.composition=true;dirtyKeysFixture=true;
+  const auto check=[&](bool equal,unsigned n,const char* label) {
+    ++checks;if(!equal&&bad++<12)std::printf("position-dirty-update case%u %s differs\n",n,label);
+  };
+  std::vector<PositionCall> trace;positionTrace=&trace;
+  for(unsigned n=0;n<30000;++n) {
+    auto* raw=reinterpret_cast<uint8_t*>(&positionHeap);for(size_t i=0;i<sizeof positionHeap;++i)raw[i]=uint8_t(rng());
+    raw=reinterpret_cast<uint8_t*>(&positionDirtyHeap);for(size_t i=0;i<sizeof positionDirtyHeap;++i)raw[i]=uint8_t(rng());
+    for(auto& bucket:positionHeap.buckets)bucket=nullptr;
+    auto* owner=positionHeap.owners[0];auto* component=positionHeap.emitters[0];auto* ear=positionHeap.listeners[0];
+    const uint64_t key=rng()%23;const uint32_t count=uint32_t(rng()%9),mode=n%3;const uint8_t flags=n%4,type=uint8_t(rng());
+    Put(owner,8,component);Put(owner,0x20,ear);Put(owner,0x58,key);Put(component,8,owner);Put(ear,8,owner);
+    Put(component,0x20,positionHeap.storage[0]);Put(component,0x38,uint16_t(rng()%10));
+    auto* subscriptions=component+0x50;positionDirtyEnv.source=subscriptions;
+    const uint32_t subscribed=uint32_t(rng()%9);Put(subscriptions,0x10,positionDirtyHeap.buffers[1]);
+    Put(subscriptions,0x18,subscribed);Put(subscriptions,0x1c,9u);
+    for(unsigned i=0;i<subscribed;++i)Put(positionDirtyHeap.buffers[1],i*8,uint64_t(i*3+(n%3)));
+    const uint32_t dirtyCount=uint32_t(rng()%9),capacity=dirtyCount+uint32_t(rng()%3);
+    auto* data=capacity<=1?dirty:positionDirtyHeap.buffers[0];
+    for(unsigned i=0;i<0x20;++i)dirty[i]=uint8_t(rng());
+    if(!capacity&&(n&8))data=nullptr;
+    Put(dirty,0x10,data);Put(dirty,0x18,dirtyCount);Put(dirty,0x1c,capacity);
+    for(unsigned i=0;i<dirtyCount;++i)Put(data,i*8,uint64_t(i*3+(n%5)));
+    std::memcpy(positionDirtyHeap.buffers[3],data?data:dirty,dirtyCount*8);
+    Put(positionHeap.registry,0x28,positionHeap.buckets);Put(positionHeap.registry,0x30,7u);
+    Put(positionHeap.nodes[0],0,static_cast<uint8_t*>(nullptr));Put(positionHeap.nodes[0],8,key);
+    Put(positionHeap.nodes[0],0x10,owner);
+    if(n%13)positionHeap.buckets[uint32_t(key)%7]=positionHeap.nodes[0];
+    positionEnv.emitter=component;positionEnv.mutation=uint32_t(rng())&24;positionEnv.allocation=1;positionEnv.fail=n%17==0;
+    positionEnv.calls.clear();positionEnv.allocs=positionEnv.frees=0;
+    positionDirtyEnv.mutation=uint32_t(rng())&15;positionDirtyEnv.alias=n&16;positionDirtyEnv.fail=n%11==0;
+    positionDirtyEnv.calls.clear();positionDirtyEnv.allocations=positionDirtyEnv.reallocations=positionDirtyEnv.frees=0;
+    const auto before=positionHeap;const auto beforeKeys=positionDirtyHeap;std::array<uint8_t,0x20> beforeDirty;
+    std::memcpy(beforeDirty.data(),dirty,0x20);trace.clear();uint32_t want=1,got=1;
+    if(mode==0)emitter(component,positionHeap.input,count,type);
+    else if(mode==1)want=listener(ear,reinterpret_cast<const SoundPosition*>(positionHeap.input));
+    else want=object(positionHeap.registry,key,positionHeap.input,count,type,flags);
+    const auto expected=positionHeap;const auto expectedKeys=positionDirtyHeap;const auto calls=trace;
+    std::array<uint8_t,0x20> expectedDirty;std::memcpy(expectedDirty.data(),dirty,0x20);
+    allocations+=positionDirtyEnv.allocations;reallocations+=positionDirtyEnv.reallocations;frees+=positionDirtyEnv.frees;
+    changed+=std::memcmp(beforeDirty.data(),dirty,0x20)!=0;positionAllocations+=positionEnv.allocs;positionFrees+=positionEnv.frees;missing+=want==2;
+    positionHeap=before;positionDirtyHeap=beforeKeys;std::memcpy(dirty,beforeDirty.data(),0x20);trace.clear();
+    if(mode==0)UpdateEmitterPositions(std::span<uint8_t,0x80>(component,0x80),positionHeap.input,count,type,positionDirtyUpdateEnv);
+    else if(mode==1)got=UpdateListenerPosition(std::span<uint8_t,0xa0>(ear,0xa0),reinterpret_cast<const SoundPosition*>(positionHeap.input),positionDirtyUpdateEnv);
+    else got=UpdateAudioObjectPositions(std::span<uint8_t,0x38>(positionHeap.registry,0x38),key,positionHeap.input,count,type,flags,positionDirtyUpdateEnv);
+    check(want==got,n,"result");
+    check(std::memcmp(&positionHeap,&expected,sizeof expected)==0&&std::memcmp(&positionDirtyHeap,&expectedKeys,sizeof expectedKeys)==0&&std::memcmp(dirty,expectedDirty.data(),0x20)==0,n,"whole heap/global");
+    check(trace==calls,n,"required services/order");
+  }
+  positionTrace=nullptr;positionDirtyEnv.record=positionDirtyHeap.keys[0];positionDirtyEnv.source=positionDirtyHeap.keys[1];
+  positionDirtyEnv.composition=false;dirtyKeysFixture=false;std::memcpy(dirty,originalDirty.data(),0x20);
+  check(allocations&&reallocations&&frees&&changed&&positionAllocations&&positionFrees&&missing,30000,"coverage");
+  std::printf("position-dirty-update:30000 original emitter/listener/registry roots/%zu allocations/%zu reallocations/%zu frees/%zu dirtychanges/%zu positionallocations/%zu positionfrees/%zu missing/%zu added checks/%zu mismatches\n",
+              allocations,reallocations,frees,changed,positionAllocations,positionFrees,missing,checks,bad);
+  return {checks,bad};
+}
+
 }
 int main() {
   auto& o = ts::Oracle::get();
@@ -1503,6 +1700,10 @@ int main() {
   checks+=actualRetireChecks;bad+=actualRetireBad;
   const auto [allocationChecks,allocationBad]=EmitterAllocations(o);
   checks+=allocationChecks;bad+=allocationBad;
+  const auto [dirtyChecks,dirtyBad]=PositionDirtyKeys(o);
+  checks+=dirtyChecks;bad+=dirtyBad;
+  const auto [dirtyUpdateChecks,dirtyUpdateBad]=PositionDirtyUpdates(o);
+  checks+=dirtyUpdateChecks;bad+=dirtyUpdateBad;
   simd::setcsr(oldCsr);
   std::printf("wwise position: 400000 geometry + 200000 selection + 100000 spatial cases, %zu checks, %zu mismatches\n", checks, bad);
   return bad ? 1 : 0;

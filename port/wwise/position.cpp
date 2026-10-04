@@ -338,20 +338,114 @@ uint8_t* FindAudioObject(std::span<const uint8_t,0x38> registry,uint64_t object)
   auto* node=FindObjectNode(registry.data(),object);
   return node?Get<uint8_t*>(node,0x10):nullptr;
 }
-const uint64_t* FindAudioListenerKey(std::span<const uint8_t,0x20> keys,uint64_t object) {
-  const auto* data=Get<const uint64_t*>(keys.data(),0x10);
-  uint32_t remaining=Get<uint32_t>(keys.data(),0x18),begin=0;
+namespace {
+struct SortedAudioKey {const uint64_t* slot;bool found;};
+SortedAudioKey FindSortedAudioKey(const uint8_t* keys,uint64_t object) {
+  const auto* data=Get<const uint64_t*>(keys,0x10);
+  uint32_t remaining=Get<uint32_t>(keys,0x18),begin=0;
   while(remaining) {
     const uint32_t middle=begin+(remaining>>1);
     const auto* slot=reinterpret_cast<const uint64_t*>(reinterpret_cast<uintptr_t>(data)+
                            int64_t(std::bit_cast<int32_t>(middle))*8);
     const uint64_t value=Get<uint64_t>(reinterpret_cast<const uint8_t*>(slot),0);
-    if(value==object)return slot;
+    if(value==object)return {slot,true};
     if(value<object) {begin=middle+1;--remaining;}
     remaining>>=1;
   }
-  return nullptr;
+  return {reinterpret_cast<const uint64_t*>(reinterpret_cast<uintptr_t>(data)+
+                int64_t(std::bit_cast<int32_t>(begin))*8),false};
 }
+uint8_t* AudioKeyEnd(uint8_t* data,uint32_t count) {
+  return reinterpret_cast<uint8_t*>(reinterpret_cast<uintptr_t>(data)+uint64_t(count)*8);
+}
+}
+const uint64_t* FindAudioListenerKey(std::span<const uint8_t,0x20> keys,uint64_t object) {
+  const auto result=FindSortedAudioKey(keys.data(),object);
+  return result.found?result.slot:nullptr;
+}
+uint64_t* FindAudioPositionDirtyKey(AudioPositionDirtyKeys keys,uint64_t object,bool& found) {
+  const auto result=FindSortedAudioKey(keys.data(),object);found=result.found;
+  return const_cast<uint64_t*>(result.slot);
+}
+bool GrowAudioPositionDirtyKeys(AudioPositionDirtyKeys keys,uint32_t additional,AudioPositionDirtyEnv& env) {
+  auto* record=keys.data();const uint32_t count=Get<uint32_t>(record,0x18);
+  const uint32_t capacity=Get<uint32_t>(record,0x1c)+additional;
+  const uint64_t bytes=uint64_t(capacity)*8;auto* buffer=record;
+  if(bytes>8) {
+    auto* old=Get<uint8_t*>(record,0x10);
+    if(old==record) {
+      buffer=env.AllocateDirtyKeys(bytes);
+      if(!buffer)return false;
+      std::memcpy(buffer,record,uint32_t(count*8));
+    } else buffer=env.ReallocateDirtyKeys(old,bytes);
+  }
+  if(!buffer)return false;
+  Put(record,0x10,buffer);Put(record,0x1c,capacity);return true;
+}
+uint64_t* MarkAudioListenerPositionDirty(AudioPositionDirtyKeys keys,uint64_t object,bool& found,
+                                        AudioPositionDirtyEnv& env) {
+  auto* record=keys.data();auto* slot=FindAudioPositionDirtyKey(keys,object,found);
+  if(found)return slot;
+  const uint32_t count=Get<uint32_t>(record,0x18),capacity=Get<uint32_t>(record,0x1c);
+  uint32_t index=0;
+  const bool insertion=slot!=nullptr;
+  if(insertion)index=uint32_t((reinterpret_cast<intptr_t>(slot)-
+                    reinterpret_cast<intptr_t>(Get<uint8_t*>(record,0x10)))>>3);
+  if(count>=capacity&&!GrowAudioPositionDirtyKeys(keys,capacity?capacity+(capacity>>1):1,env))return nullptr;
+  if(count>=Get<uint32_t>(record,0x1c))return nullptr;
+  if(insertion) {
+    auto* destination=AudioKeyEnd(Get<uint8_t*>(record,0x10),index);
+    const uint32_t liveCount=Get<uint32_t>(record,0x18);
+    if(index<liveCount)std::memmove(destination+8,destination,uint32_t((liveCount-index)*8));
+    Put(record,0x18,Get<uint32_t>(record,0x18)+1u);
+    slot=reinterpret_cast<uint64_t*>(AudioKeyEnd(Get<uint8_t*>(record,0x10),index));
+  } else {
+    const uint32_t liveCount=Get<uint32_t>(record,0x18);Put(record,0x18,liveCount+1u);
+    slot=reinterpret_cast<uint64_t*>(AudioKeyEnd(Get<uint8_t*>(record,0x10),liveCount));
+  }
+  if(slot)Put(reinterpret_cast<uint8_t*>(slot),0,object);
+  return slot;
+}
+bool MergeAudioEmitterPositionDirtyKeys(AudioPositionDirtyKeys keys,std::span<const uint8_t,0x20> subscriptions,
+                                        AudioPositionDirtyEnv& env) {
+  auto* record=keys.data();const auto* source=subscriptions.data();
+  auto* left=Get<uint8_t*>(record,0x10);auto* right=Get<uint8_t*>(source,0x10);
+  const uint32_t oldCount=Get<uint32_t>(record,0x18);uint32_t shared=0;
+  const auto* leftEnd=AudioKeyEnd(left,oldCount);
+  const auto* rightEnd=AudioKeyEnd(right,Get<uint32_t>(source,0x18));
+  while(left!=leftEnd&&right!=rightEnd) {
+    const auto a=Get<uint64_t>(left,0),b=Get<uint64_t>(right,0);
+    if(a==b) {++shared;left+=8;right+=8;}
+    else if(a<b)left+=8;else right+=8;
+  }
+  const uint32_t count=oldCount-shared+Get<uint32_t>(source,0x18);
+  uint64_t inlineKey=0;uint8_t* allocation=nullptr;
+  if(count) {
+    if(uint64_t(count)*8<=8)allocation=reinterpret_cast<uint8_t*>(&inlineKey);
+    else {allocation=env.ReallocateDirtyKeys(nullptr,uint64_t(count)*8);if(!allocation)return false;}
+  }
+  auto* output=allocation;left=Get<uint8_t*>(record,0x10);right=Get<uint8_t*>(source,0x10);
+  for(;;) {
+    const auto* liveRightEnd=AudioKeyEnd(Get<uint8_t*>(source,0x10),Get<uint32_t>(source,0x18));
+    const auto* liveLeftEnd=AudioKeyEnd(Get<uint8_t*>(record,0x10),Get<uint32_t>(record,0x18));
+    if(right==liveRightEnd) {
+      if(left==liveLeftEnd)break;
+      Put(output,0,Get<uint64_t>(left,0));left+=8;
+    } else if(left==liveLeftEnd||Get<uint64_t>(left,0)>Get<uint64_t>(right,0)) {
+      Put(output,0,Get<uint64_t>(right,0));right+=8;
+    } else {
+      const uint64_t value=Get<uint64_t>(left,0);left+=8;
+      Put(output,0,value);if(value==Get<uint64_t>(right,0))right+=8;
+    }
+    output+=8;
+  }
+  if(auto* old=Get<uint8_t*>(record,0x10)) {
+    Put(record,0x18,0u);if(old!=record)env.FreeDirtyKeys(old);Put(record,0x1c,0u);
+  }
+  if(allocation==reinterpret_cast<uint8_t*>(&inlineKey)) {Put(record,0,inlineKey);allocation=record;}
+  Put(record,0x10,allocation);Put(record,0x18,count);Put(record,0x1c,count);return true;
+}
+
 namespace {
 uint32_t AudioEmitterPointerHash(const uint8_t* emitter) {
   uint32_t hash=uint32_t(reinterpret_cast<uintptr_t>(emitter));
