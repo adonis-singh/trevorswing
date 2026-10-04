@@ -111,8 +111,12 @@ int main(int argc, char** argv) {
         for (auto& record : records) {
             for (auto& byte : record) byte = uint8_t(random());
             // Names end before the native explicit flag/priority bytes at30/31.
-            const unsigned nameLength = unsigned(random() % 27);
+            const unsigned nameLength = 4 + unsigned(random() % 23);
             for (unsigned j = 0; j != nameLength; ++j) record[0x14 + j] = uint8_t(1 + random() % 255);
+            // Native name comparators trap on distinct entries with equal names.
+            const unsigned identity = unsigned(&record - records.data());
+            for (unsigned j = 0, value = identity; j != 4; ++j, value /= 10)
+                record[0x17 - j] = uint8_t('0' + value % 10);
             record[0x14 + nameLength] = 0;
             record[0x30] = uint8_t(random() % 3);
             const uint32_t key = trial % 4 ? uint32_t(random()) : uint32_t(random() % 5);
