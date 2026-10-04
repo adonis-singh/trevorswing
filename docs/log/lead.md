@@ -1498,3 +1498,23 @@ count0 branch.70a01665e corrects only fixture pointer, port unchanged; failed
 logs/GDB preserved. Actual context table/heap/bootstrap, assignment services,
 Actor resources/components/Game identity remain required. Evidence
 scratch/lead/game-loop/settings-context/recheck and shared LastTest.log.
+
+2026-10-04 06:42 — Native full assignment and input substitution
+
+8a84333f1 ports31525b0 literal routing,typed-string special handling,numeric/
+boolean assignment,skipped names/arrays,command alias arguments and exact
+normal-return parser restoration. Native3153d40 saves input prefix+token before
+substitution;3153b80 uses the existing installed C-locale whitespace rules.
+Integer/double assignment and unit reader are actual previously checked bodies;
+string/select/array writers and variadic errors remain explicit required services.
+Original grammar and input helpers remain unchanged in the oracle.
+
+Shared Linux/Windows+nativeportable2/2PASS30.78s. Each120k retained roots/15061
+skips/83528 fatal edges/371 actual DIV faults/24203 writer callbacks/5982
+argument state changes,plus10k substitutions+10k whitespace restarts. Whole
+Reader/destination/input snapshot and ordered writer/error arguments0. Native
+error unwinds do not restore input; normal alias returns restore only native
+prefix+token while keeping DDL/service state. Combined15,149,455 checks0/path.
+Actual heap/context/profile startup,string/array/enum writers,Actor resource
+manager/component/Game identity remain pending. Evidence
+scratch/lead/game-loop/settings-assignment-router and shared LastTest.log.

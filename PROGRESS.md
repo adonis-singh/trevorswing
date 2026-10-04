@@ -2543,3 +2543,9 @@ whole live tables+objects+identity order0, combined14.489M0. Fixture protected
 pointer corrected, original failure retained. Actual context/heap/bootstrap/
 assignments/resources/components/Game Actor startup stillrequired; no Feel.
 Evidence settings-context/recheck.
+
+2026-10-04 06:42 — lead: full settings assignment31525b0 +input substitution/
+whitespace8a84333f1 shared Linux/Windows+nativeportable2/2PASS30.78s; each120k
+roots/83528 fatal edges/371 DIV faults+20k input lifetimes,whole parser/value/
+service order0,combined15.149M0. String/array/enum writers and actual heap/
+profile/resources/components/Game Actor stillrequired. settings-assignment-router.
