@@ -2041,3 +2041,11 @@ original30f7d30; the corrected positive absolute pointer leaves production
 unchanged. Failed GDB/log evidence remains in dynamic-heap/dev. Shared changed
 Actor-heaps check and retained heap regression follow the merge queue. No actual
 Actor, Game integration, rendered session or Feel claim from this component proof.
+
+Published ec1b669d29876d573fba8a9dda89116fd12ac465 passes Linux/Windows headcheck
+and both relevant shared CTests2/2 in1.09s. msm2_actor_heaps_test retains230
+whole-state/offset/size checks and16954713600 bytes0; msm2_heap_test retains all
+14631 comparisons0. Source hashes match the pinned build. Watcher finished0,
+logs dynamic-heap/shared/{pin,source-hashes.json,ctest.log,exit.status}. Lead
+received initialize/allocate/release/permanent API for its actual resource
+consumer; the next confirming run is lead's actual Actor acquisition.
