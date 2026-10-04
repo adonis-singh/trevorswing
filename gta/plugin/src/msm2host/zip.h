@@ -318,6 +318,9 @@ public:
     Vec3 motion(const ZipFrame& f, World& w);
     // Batch A's mover up this frame (BatchUp), set before the move.
     Vec3 moverUp(const ZipFrame& f) const;
+    // 0x139259f / 0x1393fb5: after mover facing, before its queued translation and lines vf27.
+    void updateAim(float dt, const Mat4& actor);
+    const msm2::webline::AimState& aimState() const;
     // Zip frame, after the move: batch A's last call vf27 0x1392010, the web lines (ZipLines) at game time now.
     void lines(double now, msm2::webline::StateLineCalls& c);
     // OnExit 0x1391040's web part, after check() ended the zip: nextAnim is the next state's clip (the jump's

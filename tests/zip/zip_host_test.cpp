@@ -26,6 +26,7 @@
 #include "msm2/camera.h"
 #include "msm2/state.h"
 #include "msm2/zip.h"
+#include "msm2/anim_zip.h"
 #include "msm2/zip_crest.h"
 #include "msm2/zip_manager.h"
 #include "msm2/zip_target.h"
@@ -340,13 +341,14 @@ msm2host::ZipState state_of(uint32_t cls, bool isa_jump) {
 int main(int argc, char** argv) {
   if (argc != 3) return 2;
   ts::set_game_mxcsr();
-  ts::Checker q{"zip_host_query"}, st{"zip_host_start"}, zp{"zip_host_zip"}, tg{"zip_host_target"};
+  ts::Checker q{"zip_host_query"}, st{"zip_host_start"}, zp{"zip_host_zip"}, tg{"zip_host_target"}, aim{"zip_host_aim"};
   const std::string tuning = std::string(argv[1]) + "/../gta/tuning/zip.tzt";
   uint64_t nattach = 0, nframes = 0, nstart = 0, nzip = 0, nexit = 0, nmotion = 0, ncrest = 0, nsling = 0, nsling_td = 0, rc_points = 0,
-           rc_records = 0, nplatform = 0, graphInputs = 0, entryGraphs = 0, legacyEntryGraphs = 0, dodgeEntries = 0;
+           rc_records = 0, nplatform = 0, graphInputs = 0, entryGraphs = 0, legacyEntryGraphs = 0, dodgeEntries = 0,
+           aimEntries = 0, aimFrames = 0, aimRotations = 0;
   Unmodelled um;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
-    zt::SessionLines lines(dir, q, st, zp, tg);
+    zt::SessionLines lines(dir, q, st, zp, tg, aim);
     std::set<std::string> keep = {"SSM_RequestState", "anim_request", "TM_TransitionSwingJump", "cam_matrix", "ctx_floor",
                                          "ctx_fov", "ctx_lock", "fn_1138620", "fn_f2fcd0", "hero_request_transition",
                                          "stick_world_dir", "stk_set", "stk_set_stick", "swing_volume", "zip_aim", "zip_cam_mod2",
@@ -358,7 +360,7 @@ int main(int argc, char** argv) {
                                          "zip_lc_handle", "zip_mgr_isa", "zip_mgr_state", "zip_mgr_update",
                                          "zip_motion", "zip_p_enter", "zip_pbatch", "zip_plat_pt", "zip_plat_yaw", "zip_probes", "zip_setup", "zip_sling_check", "zip_sling_enter",
                                          "zip_target_query", "zip_td_point", "zip_tm_down", "zip_tm_press",
-                                         "zip_tm_webzip", "zip_volh", "zip_anim_restart", "state_enter"};
+                                         "zip_tm_webzip", "zip_volh", "zip_anim_restart", "state_enter", "zip_aim_upd"};
     // The union can name the same graph setter differently in each spec; discover aliases by RVA.
     {
       auto defs = ts::Recording::load(dir, {"hook definitions only"});
@@ -448,6 +450,8 @@ int main(int argc, char** argv) {
     std::vector<std::pair<int, const ts::Call*>> ev;
     for (int i = 0; i < (int)lists.size(); i++)
       for (auto& c : lists[i]) ev.push_back({i, &c});
+    const auto aimUpdates = rec.calls("zip_aim_upd");
+    for (const auto& c : aimUpdates) ev.push_back({15, &c});
     // The platform callbacks (zip_dbatch / zip_pbatch, absent before 9b03fe03's zip.spec): event 11 per driver batch.
     std::vector<ts::Call> dbatches, pbatches, plat_yaws, plat_pts;
     if (rec.hook_by_name("zip_dbatch")) {
@@ -476,7 +480,8 @@ int main(int argc, char** argv) {
                  zt::idx(rec, c.pre) < zt::idx(rec, entry.post);
         };
         if (std::any_of(p_enters.begin(), p_enters.end(), insideEntry) ||
-            std::any_of(lists[9].begin(), lists[9].end(), insideEntry)) continue;
+            std::any_of(lists[9].begin(), lists[9].end(), insideEntry) ||
+            std::any_of(aimUpdates.begin(), aimUpdates.end(), insideEntry)) continue;
         graphWrites.push_back(c);
       }
     }
@@ -549,6 +554,40 @@ int main(int argc, char** argv) {
       const ts::Call& c = *cp;
       w.frame = host.frame = c.frame;
       switch (kind) {
+        case 15: {  // Exact 1393eb8 caller: native entry dt0 or post-facing BatchA update.
+          const auto inside = [&](const ts::Call& outer) {
+            return outer.pre->tid == c.pre->tid && zt::idx(rec, outer.pre) < zt::idx(rec, c.pre) &&
+                   zt::idx(rec, c.post) < zt::idx(rec, outer.post);
+          };
+          const bool entry = std::any_of(p_enters.begin(), p_enters.end(), inside);
+          if (entry) {
+            aim.eq_f32(c.pre_regs().xmm_f(1), 0.0f, "entry dt", c.frame);
+            ++aimEntries;  // enterRequested already made this update before its class request.
+          } else {
+            aim.eq_bytes({reinterpret_cast<const uint8_t*>(&z.aimState()), sizeof z.aimState()},
+                         c.pre_dump("aim"), "retained aim input", c.frame);
+            const ts::Call* motion = nullptr;
+            for (const auto& x : lists[6])
+              if (x.frame == c.frame && x.pre->tid == c.pre->tid &&
+                  zt::idx(rec, x.post) < zt::idx(rec, c.pre)) motion = &x;
+            if (!motion) fail("Zip aim frame without prior native motion input", c.frame);
+            const auto actor = c.pre_dump("actorxf"), before = motion->pre_dump("xform");
+            // MoverStandard_Move queues translation; only its FacingTurn changes this actor before aim.
+            aim.eq_bytes(actor.subspan(48, 12), before.subspan(48, 12), "aim before queued translation", c.frame);
+            aim.eq_f32(c.pre_regs().xmm_f(1), motion->pre_regs().xmm_f(2), "aim native scaled dt", c.frame);
+            aimRotations += !std::equal(actor.begin(), actor.begin() + 48, before.begin());
+            z.updateAim(c.pre_regs().xmm_f(1), zt::load<Mat4>(actor));
+            ++aimFrames;
+          }
+          aim.eq_bytes({reinterpret_cast<const uint8_t*>(&z.aimState()), sizeof z.aimState()},
+                       c.post_dump("aim"), "native aim output", c.frame);
+          for (const auto [key, value] : {std::pair<uint32_t, float>{msm2::anim::kVarDirectionYaw, z.aimState().yaw},
+                                         std::pair<uint32_t, float>{msm2::anim::kVarDirectionPitch, z.aimState().pitch},
+                                         std::pair<uint32_t, float>{msm2::anim::kVarAimHorizontal, z.aimState().yaw},
+                                         std::pair<uint32_t, float>{msm2::anim::kVarAimVertical, z.aimState().pitch}})
+            aim.eq_f32(z.heroGraph().Var(key), value, "aim graph variable", c.frame);
+          break;
+        }
         case 14:
           ManagerDodge(z.manager());
           ++dodgeEntries;
@@ -953,6 +992,8 @@ int main(int argc, char** argv) {
   std::printf("camera re-aims %llu, camera exits %llu, stick locks %llu\n", (unsigned long long)RecCamera::reaims,
               (unsigned long long)RecCamera::exits, (unsigned long long)RecHost::nlocks);
   std::printf("recorded predecessor graph writes %llu\n", (unsigned long long)graphInputs);
+  std::printf("captured aim entries %llu, frame updates %llu, facing bases changed %llu\n",
+              (unsigned long long)aimEntries, (unsigned long long)aimFrames, (unsigned long long)aimRotations);
   std::printf("captured traversal dodge driver entries %llu\n", (unsigned long long)dodgeEntries);
   std::printf("entry graph snapshots %llu, legacy entries without snapshots %llu (mismatches retained)\n",
               (unsigned long long)entryGraphs, (unsigned long long)legacyEntryGraphs);
@@ -980,5 +1021,5 @@ int main(int argc, char** argv) {
               (unsigned long long)um.volume,
               (unsigned long long)um.state_class, (unsigned long long)um.mgr_args,
               (unsigned long long)um.zip_comp);
-  return q.report() | st.report() | zp.report() | tg.report();
+  return q.report() | st.report() | zp.report() | tg.report() | aim.report();
 }

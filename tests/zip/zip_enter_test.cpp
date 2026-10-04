@@ -31,14 +31,14 @@ int main(int argc, char** argv) {
   std::map<std::string, std::shared_ptr<const animgraph::Data>> data;
   for (const char* hero : {"miles", "peter"})
     data[hero] = animgraph::Data::Load((graphDir / (std::string(hero) + ".tsag")).string());
-  ts::Checker enter{"zip_p_enter"}, anim{"zip_anim"};
+  ts::Checker enter{"zip_p_enter"}, anim{"zip_anim"}, aimChecks{"zip_aim_update"};
   uint64_t n = 0, aligned = 0, rated = 0;
   const char* kAnimHooks[] = {"zip_anim_restart", "zip_anim_rezip", "zip_anim_ldur", "zip_anim_rate", "zip_anim_tag"};
   for (auto& dir : ts::testset(argv[1], argv[2])) {
-    zt::SessionLines lines(dir, enter, anim);
+    zt::SessionLines lines(dir, enter, anim, aimChecks);
     auto rec = ts::Recording::load(dir, {"zip_p_enter", "zip_setup", "anim_request", "anim_setvari",
                                          "zip_anim_restart", "zip_anim_rezip", "zip_anim_ldur", "zip_anim_rate",
-                                         "zip_anim_tag"});
+                                         "zip_anim_tag", "zip_aim_upd"});
     if (!rec.hook_by_name("zip_p_enter")) continue;
     const bool animHooks = rec.hook_by_name("zip_anim_tag") != nullptr;
     std::map<std::string, std::vector<ts::Call>> calls;
@@ -50,6 +50,15 @@ int main(int argc, char** argv) {
     const std::vector<ts::Call> setups = rec.calls("zip_setup");
     const std::vector<ts::Call> tagWrites = rec.calls("anim_setvari");
     const auto& heroData = data.at(ts::session_hero(dir));
+    // Original helper calls compare complete caller-owned state at actual dt; no frame-dt substitution.
+    for (const auto& c : rec.calls("zip_aim_upd")) {
+      auto aim = zt::load<webline::AimState>(c.pre_dump("aim"));
+      animgraph::Graph graph(heroData, [](int) { return 0; });
+      webline::AimUpdate(aim, zt::load<Mat4>(c.pre_dump("actorxf")), zt::vec(c.pre_dump("target")),
+                         c.pre_regs().xmm_f(1), (c.pre_regs().r9 & 0xff) != 0, graph);
+      aimChecks.eq_bytes({reinterpret_cast<const uint8_t*>(&aim), sizeof aim}, c.post_dump("aim"),
+                        "complete aim output", c.frame);
+    }
     for (auto& c : rec.calls("zip_p_enter")) {
       WebZipProc p = zt::load<WebZipProc>(c.pre_dump("proc"));
       auto mv = c.pre_dump("mover");  // MoverStandard +0x2c0
@@ -120,5 +129,5 @@ int main(int argc, char** argv) {
   }
   std::printf("zip processor enters: %llu, anim_align set: %llu, rate set: %llu\n", (unsigned long long)n,
               (unsigned long long)aligned, (unsigned long long)rated);
-  return enter.report() | anim.report();
+  return enter.report() | anim.report() | aimChecks.report();
 }

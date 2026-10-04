@@ -106,18 +106,22 @@ uint32_t AnimClass(const WebZipProc& p, const uint8_t* td) {
   return kind == 1 ? 0xd0019cfd : kind == 4 ? 0x1c1951a1 : 0x78a6128;
 }
 
-void RequestAnim(const WebZipProc& p, const uint8_t* td, const Mat4& hero, webline::AimState& aim, animgraph::Graph& g) {
-  g.Restart(0);
-  if (uint32_t rezip = rd<uint32_t>(td, 0x9f)) g.SetTag(0x3b8958d4, rezip);
+void UpdateAim(const WebZipProc& p, const Mat4& hero, float dt, webline::AimState& aim, anim::AnimGraph& g) {
   // 0x1393a70's world-point branch. Entity-local attachments and target joints are caller-owned inputs.
   Vec3 target = p.has168 ? p.p168 : p.p174;
   if (p.has168 && p.has174)
     target = detail::V3((sf(p.p168.x) + p.p174.x) * 0.5f, (sf(p.p168.y) + p.p174.y) * 0.5f,
                        (sf(p.p168.z) + p.p174.z) * 0.5f);
-  aim.flags |= 1;
   aim.yawMin = -180.0f;
   aim.yawMax = 180.0f;
-  webline::AimUpdate(aim, hero, target, 0.0f, true, g);
+  webline::AimUpdate(aim, hero, target, dt, true, g);
+}
+
+void RequestAnim(const WebZipProc& p, const uint8_t* td, const Mat4& hero, webline::AimState& aim, animgraph::Graph& g) {
+  g.Restart(0);
+  if (uint32_t rezip = rd<uint32_t>(td, 0x9f)) g.SetTag(0x3b8958d4, rezip);
+  aim.flags |= 1;
+  UpdateAim(p, hero, 0.0f, aim, g);
   if (!p.b1b5) g.Request(AnimClass(p, td), -1.0f);
 }
 

@@ -834,6 +834,12 @@ Vec3 HostZip::motion(const ZipFrame& f, World& w) {
 
 Vec3 HostZip::moverUp(const ZipFrame& f) const { return z::BatchUp(m_->p, static_cast<float>(f.now - m_->enter)); }
 
+void HostZip::updateAim(float dt, const Mat4& actor) {
+    z::UpdateAim(m_->p, actor, dt, m_->aim, m_->anim->heroGraph());
+}
+
+const msm2::webline::AimState& HostZip::aimState() const { return m_->aim; }
+
 void HostZip::lines(double now, msm2::webline::StateLineCalls& c) {
     z::ZipLines(m_->p, static_cast<float>(now - m_->enter), c);
 }

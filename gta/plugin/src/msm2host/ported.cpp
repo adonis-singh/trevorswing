@@ -1616,8 +1616,9 @@ private:
     }
 
     // Batch A 0x1392450: the motion vf25, the mover up, then MoverStandard_Move with the facing vf26 (processor
-    // +0x150; +0x1bc, the snap, is never set), whose facing spring turns the hero toward the zip, then the web
-    // lines vf27.
+    // +0x150; +0x1bc, the snap, is never set), whose facing spring turns the hero toward the zip, then the
+    // web-shooter aim 0x1393a70, then the web lines vf27. Move queues translation; its facing changes the actor
+    // basis immediately, so aim reads xf_ here (actual13 native calls), before the later mover job places it.
     void zipMotion() {
         if (zipEnterMover_) msm2::zip::ProcEnterMover(zip_.processor(), moverFull());
         zipEnterMover_ = false;
@@ -1626,6 +1627,7 @@ private:
         disp_ = zip_.motion(f, *world_);
         msm2::mover::SetUp(moverFull(), zip_.moverUp(f));
         moverFacing(zip_.processor().dir, false);
+        zip_.updateAim(dt_, xf_);
         zip_.lines(now_, stateLines_);
     }
 

@@ -141,6 +141,9 @@ void ProcExitMover(mover::MoverStandard& m);
 // The td's anim id +0x87, else by the td flags +0x83 (bits 7, 4, 3) and, for the other zips, the kind +0x93 and
 // the attach sides (+0x1b8 left, +0x1b9 right).
 uint32_t AnimClass(const WebZipProc& p, const uint8_t* td);
+// 0x1393a70's world-point aim branch; actor is the current matrix after facing, before queued translation.
+// Entity-local attachments and target joints remain caller-owned world resolution.
+void UpdateAim(const WebZipProc& p, const Mat4& actor, float dt, webline::AimState& aim, anim::AnimGraph& graph);
 // vf20's hero-graph calls: layer 0 restarted (0x28cb150), tag 0x3b8958d4 = the td's +0x9f when set (0xfbb0a0),
 // then web-shooter aim reset/update (0x1160dc0/0x1393a70) and, unless +0x1b5, the AnimClass request at the
 // graph's default blend (0x28c7080, blend -1). Attach points must be resolved world points; target entities/joints
