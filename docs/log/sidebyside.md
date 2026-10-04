@@ -74,9 +74,10 @@ there is no direct Zip seed in Game or this runner. Headless Game must therefore
 reproduce the preceding native state sequence with current native poses, graph,
 physics and camera. Earlier Game pilot never entered Dodge; lead owns that hosting.
 Keep every prior/state-change row in checks, even when --frames-from393 skips images.
-Require numeric sbs_diff and same-frame pose/playback/draw/prior/root/camera gates
-before any image run; retain landing/handback coverage as unavailable here. Then use
-render-engine with the complete real reference map and view a contact sheet. The
+Require headless numeric path/camera and native graph/pose/prior checks before an
+image run; actual same-frame draw/source gates must then pass on rendered frames.
+Retain landing/handback coverage as unavailable here. Use render-engine with the
+complete real reference map and view a contact sheet. The
 extended video currently cannot pass; do not crop away a failed boundary for READY.
 
 Phase1 may separately use existing GTA run/render with Trevor and Peter graph clips,
