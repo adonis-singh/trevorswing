@@ -1628,3 +1628,22 @@ body/branches/null tests and direct-root inputs are unchanged. This remains
 a controlled initializer boundary, not proof of actual a4b5b0 composition.
 Failed suite/contact-response-record-shared and fault.gdb/fault.log retained.
 Changed-source published check follows, no 426 parent proof yet.
+
+
+### 2026-10-04 08:31 — actual material-response caller composition
+
+Reread the complete373-ins1dbdec0 original and both parent callsites.
+Parent835 now invokes the already-ported Slice body with its actual record,
+side and three output pointers. Original native entry is restored only at
+that parent stage. Curve/metadata/resource providers follow the direct373
+contract, selected by original return RVAs; the a12ae0 ped tail preserves
+the parent's existing return slot1dc2bfd/1dc2c90. Both owner references and
+material fields remain caller-owned, with no added native null guard.
+Legal per-owner1090/188/c0 flags, native D24 age and49aedf0 mode input vary
+to exercise actual parent eligibility and output paths. Direct373 inputs
+and random draws are unchanged. Mandatory counts require actual parent
+calls, positive/zero outputs and curve/ped-tail branches. FullCPU, output
+slots, surrounding records, stack and service order stay compared.
+Native and portable syntax pass. Shared six-test proof pending; production
+bodies, public APIs and World/Game files are unchanged. Curve/material/ped
+providers and boot-created persistent objects remain required, no live/Feel.

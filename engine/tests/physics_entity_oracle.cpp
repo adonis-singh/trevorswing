@@ -280,6 +280,8 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
     uint64_t responseReceiverCalls=0,responseMotionCalls=0;
     uint64_t responseMotionHits=0,responseMotionMisses=0,responseMotionQueued=0;
     uint64_t responseRecordCalls=0,responseRecordFlags=0;
+    uint64_t responseMaterialCalls=0,responseMaterialPositive=0,responseMaterialZero=0;
+    uint64_t responseMaterialCurves=0,responseMaterialTails=0;
     std::array<uint64_t,2> responseLimitCalls{},responseLimitYes{},responseLimitNo{};
     uint64_t motionQueries=0,motionReferences=0,motionEvents=0,motionMathImports=0;
     uint64_t motionQueryHits=0,motionQueryMisses=0;
@@ -326,6 +328,11 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
             tse::physics::runSlicePhysics(c,target,reinterpret_cast<uint64_t>(tse::nativeTeb()));
             responseRecordFlags+=rd<uint8_t>(record+0xa6)!=flags;return;
         }
+        if(currentRoot==0x1dc1f50&&r==0x1dbdec0) {
+            ++responseMaterialCalls;const auto output=c.g[9];
+            tse::physics::runSlicePhysics(c,target,reinterpret_cast<uint64_t>(tse::nativeTeb()));
+            if(rd<uint32_t>(output))++responseMaterialPositive;else ++responseMaterialZero;return;
+        }
         if((currentRoot==0x20e84a0||currentRoot==0x20e84f0)&&r==0xa91950) {
             ++contactSourceReferences;tse::audio::retainSound({c.x,c.g});return;
         }
@@ -366,6 +373,7 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
         known|=sp==rootRsp&&currentRoot==0x13bf4f0&&r==0x13bd360;
         known|=r==0x6260&&sp==rootRsp&&currentRoot==0x1dbc870;
         known|=r==0xa12ae0&&sp==rootRsp&&currentRoot==0x1dbdec0;
+        known|=r==0xa12ae0&&currentRoot==0x1dc1f50&&(after==0x1dc2bfd||after==0x1dc2c90);
         known|=r==0x15efa0&&((sp==rootRsp&&currentRoot==0x966a80)||after==0x1dbe54e||after==0x1dc0240||after==0x1dc03a2);
         known|=sp==rootRsp&&currentRoot==0x1dbeee0&&r==0x33e90;
         known|=r==0x33e90&&((sp==rootRsp&&currentRoot==0x1dbed40)||after==0x1dc2512||after==0x1dc251d);
@@ -422,9 +430,12 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
             if(r==0x33e90) {++receiverReferences;wr<uint64_t>(a,b);return;}
             std::fprintf(stderr,"unhandled contact receiver history service%x\n",r);std::abort();
         }
-        if(currentRoot==0x1dbdec0) {
+        if(currentRoot==0x1dbdec0||(currentRoot==0x1dc1f50&&
+            ((after>=0x1dbdf28&&after<=0x1dbe411)||
+             (r==0xa12ae0&&(after==0x1dc2bfd||after==0x1dc2c90))))) {
             if(r==0x2a9ab0||r==0xc1ac90) {c.g[0]=scenario%3!=0;return;}
             if(r==0xa12ae0) {
+                responseMaterialTails+=currentRoot==0x1dc1f50;
                 ++materialResponseTails;wr<uint32_t>(c.g[9],scenario%17);
                 wr<float>(rd<uint64_t>(sp+0x28),float(scenario%9));wr<float>(rd<uint64_t>(sp+0x30),float(scenario%7));return;
             }
@@ -432,6 +443,7 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
             if(r==0xa84ed0) {wr<uint32_t>(a,uint32_t(b));wr<uint64_t>(a+8,ptr(heap.models[b%32]));c.g[0]=(scenario+b)%3!=0;return;}
             if(r==0xa97770) {++materialResponseMetadata;c.g[0]=scenario%5?ptr(heap.models[b%32]):0;return;}
             if(r==0xa85280) {
+                responseMaterialCurves+=currentRoot==0x1dc1f50;
                 ++materialResponseCurves;
                 constexpr uint32_t values[]={0,0x80000000,1,0x80000001,0x00800000,0x80800000,0x3f800000,0xbf800000,0x7f800000,0xff800000,0x7fc00000,0x7fa12345,0x41200000,0x3e800000};
                 c.x[0]=simd::set_ss(std::bit_cast<float>(scenario%24<std::size(values)?values[(scenario+uint32_t(after==0x1dbe3f2))%std::size(values)]:scenario*0x40000013u));return;
@@ -931,6 +943,7 @@ void setupLeaf(LiftCpu& input) {
         wr<uint32_t>(receiver+0x1e10,historyCounts[scenario%std::size(historyCounts)]);
         wr<uint8_t>(base+0x49f09b7,uint8_t((scenario/7)%2));wr<float>(base+0x2943efc,float(int(scenario%5)-2));
         wr<uint32_t>(base+0x2e97268,scenario*0x40000013u);
+        wr<uint8_t>(base+0x49aedf0,uint8_t(scenario%2));
         constexpr uint32_t clockEdges[]={0,0xffff,0x10000,0xfffffffe,0xffffffff};
         wr<uint32_t>(base+0x3fa02a0,scenario%7<std::size(clockEdges)?clockEdges[scenario%7]:scenario*0x40000013u);
         input.g[1]=base+0x499e3e0;input.g[2]=packet;input.g[8]=m;input.g[9]=scenario%7==0;
@@ -947,6 +960,11 @@ void setupLeaf(LiftCpu& input) {
             wr<uint64_t>(body,ptr(heap.vtable));wr<uint64_t>(e+0x1298,ptr(heap.instances[j]));
             wr<uint8_t>(ptr(heap.instances[j])+0xc,uint8_t((scenario/6+j)%6));
             wr<uint32_t>(e+0x1098,scenario%3?0x70000:0);
+            wr<uint8_t>(e+0x1090,uint8_t((scenario/5+j)%4));
+            wr<uint8_t>(e+0x188,uint8_t((scenario/7+j)%2));
+            wr<uint8_t>(e+0xc0,uint8_t((scenario+j)%2?0x80:0));
+            constexpr uint32_t responseAges[]={0,1,999,1000,0xffffffff};
+            wr<uint32_t>(e+0xd24,rd<uint32_t>(base+0x3fa02a0)-responseAges[(scenario/2+j)%std::size(responseAges)]);
             const auto model=ptr(heap.models[j]);
             wr<uint8_t>(model+0x9d,uint8_t(scenario%5?5:0));wr<uint32_t>(model+0x340,(scenario/6+j)%17);
             wr<uint32_t>(model+0x4e4,scenario%4?0:scenario);wr<uint32_t>(model+0x18,recordModelHashes[(scenario/6+j)%std::size(recordModelHashes)]);
@@ -1475,6 +1493,7 @@ int main(int argc,char** argv) {
     std::array<std::array<uint8_t,14>,2> materialLimitBytes{};
     for(unsigned index=0;index<2;++index)std::memcpy(materialLimitBytes[index].data(),reinterpret_cast<void*>(base+materialLimitRoots[index]),14);
     std::array<uint8_t,14> recordBytes{};std::memcpy(recordBytes.data(),reinterpret_cast<void*>(base+0x1dc33a0),14);
+    std::array<uint8_t,14> materialResponseBytes{};std::memcpy(materialResponseBytes.data(),reinterpret_cast<void*>(base+0x1dbdec0),14);
     std::array<uint8_t,14> motionBytes{};std::memcpy(motionBytes.data(),reinterpret_cast<void*>(base+0x1dc2ff0),14);
     std::array<uint8_t,14> receiverBytes{};std::memcpy(receiverBytes.data(),reinterpret_cast<void*>(base+0x1dc2d40),14);
     std::array<uint8_t,14> curveBytes{};std::memcpy(curveBytes.data(),reinterpret_cast<void*>(base+0xa85280),14);
@@ -1504,6 +1523,7 @@ int main(int argc,char** argv) {
                 std::memcpy(reinterpret_cast<void*>(base+0x1dc2d40),receiverBytes.data(),14);
                 std::memcpy(reinterpret_cast<void*>(base+0x1dc2ff0),motionBytes.data(),14);
                 std::memcpy(reinterpret_cast<void*>(base+0x1dc33a0),recordBytes.data(),14);
+                std::memcpy(reinterpret_cast<void*>(base+0x1dbdec0),materialResponseBytes.data(),14);
                 for(unsigned index=0;index<2;++index)std::memcpy(reinterpret_cast<void*>(base+materialLimitRoots[index]),materialLimitBytes[index].data(),14);
             }
             // The710 caller oracle controls source allocation; its159 direct-root proof is separate.
@@ -1730,6 +1750,14 @@ int main(int argc,char** argv) {
     if(!services.responseRecordCalls||!services.responseRecordFlags) {std::fprintf(stderr,"contact response actual record-update coverage missing\n");return 1;}
     std::printf("contact response record update: %llu actual426-ins calls/%llu changed classification flags within835 (material/resource services required)\n",
         (unsigned long long)services.responseRecordCalls,(unsigned long long)services.responseRecordFlags);
+    if(!services.responseMaterialCalls||!services.responseMaterialCurves||!services.responseMaterialTails||
+       !services.responseMaterialPositive||!services.responseMaterialZero) {
+        std::fprintf(stderr,"contact response actual material-response coverage missing\n");return 1;
+    }
+    std::printf("contact response material: %llu actual373-ins calls/%llu positive+%llu zero outputs/%llu curves+%llu ped tails within835 (required services controlled)\n",
+        (unsigned long long)services.responseMaterialCalls,(unsigned long long)services.responseMaterialPositive,
+        (unsigned long long)services.responseMaterialZero,(unsigned long long)services.responseMaterialCurves,
+        (unsigned long long)services.responseMaterialTails);
     std::printf("contact response receiver: %llu actual166-ins early tails within835/native global history compared\n",
         (unsigned long long)services.responseReceiverCalls);
     std::printf("contact receiver history: %llu spatial queries/%llu retained reference writes/%llu count advances+%llu unchanged across20000 two-frame receivers (services controlled)\n",
