@@ -262,4 +262,13 @@ uint32_t QueueAudioSwitch(AudioCommandState& state,uint32_t group,uint32_t value
   Put(record,4,key);Put(record,12,group);Put(record,16,value);
   Publish(state);return 1;
 }
+uint32_t QueueResetRtpc(AudioCommandState& state,uint32_t id,uint64_t key,uint32_t milliseconds,uint32_t curve,
+                        uint8_t bypass,AudioCommandEnv& env) {
+  if(!state.ready)return 102;
+  const bool faded=milliseconds||bypass;
+  auto record=Reserve(state,faded?6:5,faded?32:20,env);
+  if(faded) {Put(record,0x14,milliseconds);Put(record,0x18,curve);record[0x1c]=bypass;}
+  Put(record,4,key);Put(record,0x10,uint32_t(0));Put(record,0x0c,id);
+  Publish(state);return 1;
+}
 }  // namespace msm2::wwise

@@ -138,6 +138,24 @@ bool SetSourceSwitch(uint32_t handle,uint32_t group,uint32_t value,const char* g
   if(!source) {detail.kind=SourceGamesyncDiagnosticKind::InvalidSource;diagnostics.Diagnostic(detail);return false;}
   return wwise::QueueAudioSwitch(runtime.commands,group,value,uint64_t(source),commands)==1;
 }
+bool ResetSourceRtpc(uint32_t handle,uint32_t id,const char* name,const char* context,float time,uint32_t curve,
+                     SourceRtpcContext& runtime,SourceRtpcDiagnosticEnv& diagnostics,wwise::AudioCommandEnv& commands) {
+  SourceRtpcDiagnostic detail{SourceRtpcDiagnosticKind::MissingName,handle,id,0,time,curve,name,context,nullptr,nullptr,true};
+  if(!name) {diagnostics.Diagnostic(detail);return false;}
+  if(runtime.flags&0x20)return true;
+  auto* source=FindPoolSource(runtime.sources,handle);
+  if(!KnownPolicy(runtime.metadata,id,0x20)) {
+    detail.kind=SourceRtpcDiagnosticKind::InvalidId;
+    detail.sourceName=source?RtpcValue<const char*>(source->bytes.data(),0x40):"<INVALID SOURCE>";
+    diagnostics.Diagnostic(detail);return false;
+  }
+  if(!source) {detail.kind=SourceRtpcDiagnosticKind::InvalidSource;diagnostics.Diagnostic(detail);return false;}
+  const auto milliseconds=uint32_t(simd::cvttss_si32(simd::set_ss(std::round(simd::mul_ss(time,1000.0f)))));
+  const uint32_t interpolation=curve==1?5:4;
+  detail.kind=SourceRtpcDiagnosticKind::Reset;detail.sourceName=RtpcValue<const char*>(source->bytes.data(),0x40);
+  diagnostics.Diagnostic(detail);
+  return wwise::QueueResetRtpc(runtime.commands,id,uint64_t(source),milliseconds,interpolation,0,commands)==1;
+}
 bool SetAudioState(uint32_t group,uint32_t value,const char* groupName,const char* valueName,const char* context,
                    SourceGamesyncContext& runtime,SourceGamesyncDiagnosticEnv& diagnostics,wwise::AudioCommandEnv& commands) {
   SourceGamesyncDiagnostic detail{SourceGamesyncDiagnosticKind::MissingGroupName,true,0,group,value,groupName,valueName,context};

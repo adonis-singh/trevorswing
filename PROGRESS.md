@@ -1364,6 +1364,12 @@ Initial fixture pointer fault and bus-offset mismatch logs retained; no toleranc
 change. voice-observer-{oracle,portable}.log. State/switch148d4d126 shared2/2PASS.
 Enclosing4e3aa80 and actual positioned Player remain open; no audible/Feel claim.
 
+## 2026-10-04 04:44 (character-audio) Native RTPC reset
+
+- Complete2d52830/4d60c40 source reset and kind5/6 writers reuse native source-pool/metadata/queue ports. Actual SourceRecord key, roundf/CVTT fade, diagnostics at all log levels,20/32-byte payloads and current-queue publication preserved.
+- Same command oracle: native+portable100k direct writers/300k checks0 +120k retained backends/480001 checks0 each;4076 real source keys/66231 diagnostics/53769 bypasses/309 curve5. Combined6080005 checks0; source-reset-{oracle,portable}.log.
+- Registry/actor/voice/thread/normal-consumer services and positioned Player PCM remain open. Numeric controlled-service port, no audible or recorded-set/Feel claim.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

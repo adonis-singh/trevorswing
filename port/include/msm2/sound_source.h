@@ -87,11 +87,12 @@ struct SourceRtpcContext {
   SourcePool& sources;
   wwise::AudioCommandState& commands;
 };
-enum class SourceRtpcDiagnosticKind { MissingName, InvalidSource, InvalidId, Set };
+enum class SourceRtpcDiagnosticKind { MissingName, InvalidSource, InvalidId, Set, Reset };
 struct SourceRtpcDiagnostic {
   SourceRtpcDiagnosticKind kind;
   uint32_t source,id;float value,time;uint32_t curve;
   const char* name;const char* context;const char* sourceName=nullptr;const char* curveName=nullptr;
+  bool reset=false;
 };
 struct SourceRtpcDiagnosticEnv {
   virtual void Diagnostic(const SourceRtpcDiagnostic&) = 0; //actual2d2d430/2d2f1a0 diagnostics
@@ -99,6 +100,8 @@ struct SourceRtpcDiagnosticEnv {
 //Complete2d53300 plus2d32f90 policy query, checked source pool and4d63b20 writer; actual SourceRecord address is key.
 bool SetSourceRtpc(uint32_t source,uint32_t id,float value,const char* name,const char* context,
                    float time,uint32_t curve,SourceRtpcContext&,SourceRtpcDiagnosticEnv&,wwise::AudioCommandEnv&);
+bool ResetSourceRtpc(uint32_t source,uint32_t id,const char* name,const char* context,float time,uint32_t curve,
+                     SourceRtpcContext&,SourceRtpcDiagnosticEnv&,wwise::AudioCommandEnv&); //complete2d52830
 struct SourceGamesyncContext {
   uint8_t& flags; //actual9f6a5c0; state bypass40, switches have no bypass flag
   const std::byte*& metadata; //actual9f6aed8, native policy bits2/4/8

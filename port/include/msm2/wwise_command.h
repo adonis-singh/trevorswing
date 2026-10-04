@@ -112,4 +112,6 @@ uint32_t QueueRtpcValue(AudioCommandState&,uint32_t id,float value,uint64_t key,
 //4d640e0/4d642f0, complete native state/switch writers; actual initialized queue/readiness required.
 uint32_t QueueAudioState(AudioCommandState&,uint32_t group,uint32_t value,AudioCommandEnv&);
 uint32_t QueueAudioSwitch(AudioCommandState&,uint32_t group,uint32_t value,uint64_t key,AudioCommandEnv&);
+uint32_t QueueResetRtpc(AudioCommandState&,uint32_t id,uint64_t key,uint32_t milliseconds,uint32_t curve,
+                        uint8_t bypass,AudioCommandEnv&); //complete4d60c40, native kinds5/6
 }  // namespace msm2::wwise

@@ -1152,3 +1152,31 @@ State/switch e59373483 published148d4d12600a16fc02693a3ffe6756b83f0ee506
 Linux/Windows/sharedsound-source+command2/2PASS (18.55s),5300004 checks0,
 shared-source-gamesync.log. Enclosing4e3aa80, actual voice/actor/registry/thread
 creation and positioned PCM remain open. No audible runtime/Feel claim.
+
+
+## 2026-10-04 04:44 — Native RTPC reset backend and queue writer
+
+Complete2d52830/4d60c40 now port in the existing source/command files and command
+fixture. Reset checks a non-null name before flags20 suppression, resolves the
+actual source before metadata policy20, and always diagnoses an invalid ID (with
+actual source name or native <INVALID SOURCE>) and a valid reset regardless of
+log verbosity. Fade retains roundf(seconds*1000), signed CVTT bits and curve1-to5,
+other-to4. Wwise key is the actual stable SourceRecord address, never actorID.
+Kind5/6 records preserve native20/32-byte fields, playingID0 and current-queue
+publication; no arbitrary key-validation gate. Actual source pool/metadata/queue,
+diagnostics, reservations, engine startup and normal consumer remain required.
+
+Native+portable100000 direct writer calls/300000 whole record/state/order checks0:
+2192 plain/72808 faded/5769 aliases. Native+portable120000 retained backend calls/
+480001 whole source/slot/metadata/command/counter/guard/diagnostic-order/coverage
+checks0:4076 posts/66231 diagnostics/53769 suppressed/4076 actual source keys/
+7059 metadata aliases/309 curve5. Original backend/policy/pool/size-getters/writer
+remain unchanged; only diagnostics and actual reservation services controlled.
+PE fallback literal is compared by content, real source-owned name pointers must
+agree. Native/portable each combined6080005 checks0. Same fixture, no new binary
+or CMake entry. Logs source-reset-{oracle,portable}.log.
+
+Voice observer236b3a2b7 published b90fe18c3f4e7837c652d716d46c919a6c1d1d17:
+Linux/Windows/sharedwwise_mix1/1PASS0.96s,shared-voice-observer.log.
+Actual actor/voice/registry/thread creation and positioned Player PCM remain open;
+no audible runtime, whole recorded-set verification or Feel claim.

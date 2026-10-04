@@ -400,3 +400,13 @@ manufactured. Native+portable100k retained cases/300001 defined-payload/state/
 order/scratch checks0 each; combinedmix1420001/0. First bus-offset mismatch and
 fixture-pointer fault retained, exact native order corrected without tolerances.
 Enclosing4e3aa80 and actual Player positioning remain open.
+
+
+ResetSourceRtpc ports complete2d52830 and QueueResetRtpc complete4d60c40,
+reusing actual SourcePool and native metadata policy20. Name precedes flags20;
+invalid ID and valid reset always diagnose, unlike Set verbosity gates. Source
+address is key; fade roundf/CVTT and curve1-to5 retain exact native timing.
+Command kind5/6 sizes20/32, playingID0, reservation/publication and unwritten
+bytes are preserved. Original backend/policy/pool/getters/writer compare0 over
+native+portable120k backend+100k writer cases/780001 added checks each;
+combined6080005/0. Actual metadata/queue/services/consumer remain required.
