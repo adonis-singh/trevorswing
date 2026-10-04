@@ -2,6 +2,7 @@
 // original parents, temporary stack arrays and installed UCRT copies retained.
 #include "msm2/components.h"
 #include "pe.h"
+#include <asm/prctl.h>
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -9,6 +10,9 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include <pthread.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 
 #define MSABI __attribute__((ms_abi))
 namespace {
@@ -109,6 +113,18 @@ template<class Native,class Port> bool Compare(Native native,Port port,const cha
 }
 }
 int main() {
+  // Original __chkstk reads TEB.StackLimit. Supply this thread's real mapped
+  // stack bounds and retain the original probe, rather than patching it away.
+  alignas(16) std::array<uint8_t,0x100> teb{};
+  pthread_attr_t threadAttributes;void* stackBase=nullptr;size_t stackBytes=0;
+  if(pthread_getattr_np(pthread_self(),&threadAttributes) ||
+     pthread_attr_getstack(&threadAttributes,&stackBase,&stackBytes))std::abort();
+  pthread_attr_destroy(&threadAttributes);
+  Write(teb.data()+8,reinterpret_cast<void*>(uintptr_t(stackBase)+stackBytes));
+  Write(teb.data()+0x10,stackBase);
+  uintptr_t priorGs=0;
+  if(syscall(SYS_arch_prctl,ARCH_GET_GS,&priorGs) || syscall(SYS_arch_prctl,ARCH_SET_GS,teb.data()))std::abort();
+  struct RestoreGs {uintptr_t prior;~RestoreGs(){if(syscall(SYS_arch_prctl,ARCH_SET_GS,prior))std::abort();}} restoreGs{priorGs};
   const std::string home=std::getenv("HOME");auto exe=ts::PeImage::load(home+"/Games/MSM2/Spider-Man2.exe");
   const auto crt=ts::PeImage::load(home+"/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll");
   exe.set_import("vcruntime140.dll!memcpy",reinterpret_cast<void*>(crt.export_va("memcpy")));
