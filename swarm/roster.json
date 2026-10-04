@@ -4,7 +4,7 @@
   "max_agents": 10,
   "agents": {
     "lead": {
-      "scope": "Standalone Game integration and traversal/cameras: finish native Peter/Miles playable walk/swing loop, trace current Swing velocity/pitch failures, wire suit menu and native Renderer. Maintain overall milestones. Host-integration owns Phase 1 plugin hosting; coordinate before shared port edits.",
+      "scope": "Own exact standalone playable-session delivery and coordination. Maintain one runnable Game launch and observed blocker list; prioritize real Peter Actor/graph + live input + city walk/jump/land, then swing/land/walk and Miles. Finish current heap/profile prerequisite only as required by that session, integrate each published dependency and rerun. Assign narrow blocker handoffs to available owners; host-integration owns Phase 1 finishing work. Preserve traversal/camera exactness and inherited WIP. Follow swarm/DELIVERY.md.",
       "sources": [
         "lead",
         "abilities",
@@ -17,27 +17,27 @@
       ]
     },
     "anim-blend": {
-      "scope": "Peter/Miles native animation, ground graph inputs and held Run pose failure, pose/part binding, suit catalogue and cloth controls/runtime. Keep existing dirty graph WIP. Character-audio owns voice/audio now. Coordinate common actor readers and rig APIs.",
+      "scope": "Remove actual Actor/graph startup and live locomotion blockers for the standalone session: finish required AnimController constructor/Init and real frame graph inputs/pose binding, coordinate with lead. Prove Peter walk/jump/fall/land in integrated Game, then Miles. Defer additional suits/cloth/effect refinement unless required by that session. Preserve existing WIP and checked APIs. Follow swarm/DELIVERY.md.",
       "sources": [
         "anim-blend",
         "engine-world"
       ]
     },
     "engine-ambient": {
-      "scope": "Standalone GTA boot/init/streaming and portable lifter/SIMD. Complete translated CPU startup and publish actual device/window/resource boundary schemas to engine-render and lead. Transfer TRAILER/driving to vehicle-runtime, population to world-population, physics/Euphoria to physics-runtime; no duplicates.",
+      "scope": "Close the observed standalone boot/input failure with actual platform services: bind desktop/thread/window/posted-message delivery and real time so the runnable Game can advance frames from live input. After each necessary dependency, rerun the actual session and publish the next concrete failure; bound Wine/platform expansion to required semantics. Preserve lifter/SIMD exactness and current WIP. Coordinate service ownership with renderer/lead. Follow swarm/DELIVERY.md.",
       "sources": [
         "engine-ambient"
       ]
     },
     "engine-render": {
-      "scope": "Native Peter/Miles suit + GTA world renderer, live performance, web-line draw, real SDL/Vulkan device/window/buffer services requested by boot. Consume checked current/prior pose/binding/cloth APIs and keep frame evidence honest. Own vk/render plumbing; coordinate GPU memory with physics/runtime.",
+      "scope": "Supply actual window/device/resource services and render the live Peter/Miles Game session in Los Santos. Integrate current pose/Actor/frame APIs; eliminate session-blocking asset load failures. Finish current cache WIP safely, then defer micro-optimizations/suit polish unless measured session performance prevents play. Show continuous live simulation, not static/seeded-pose rendering. Follow swarm/DELIVERY.md.",
       "sources": [
         "engine-render",
         "webline-render"
       ]
     },
     "msm2-harness": {
-      "scope": "SOLE recording/hook/spec writer and game-capture owner. Native Peter/Miles comparison, repaired captures, pinned verification, side-by-side video/acceptance. Finish current seeded native Swing render before another capture. No domain implementation duplication.",
+      "scope": "Sole hook/spec/recording and capture owner. Resume concrete Phase 1 finishing assignment with host-integration: select existing nearly-ready traversal, establish same-input real MSM2/host reference, resolve capture/provenance/camera evidence gaps and produce passing SBS/Feel video/contact sheet. Capture standalone live sessions when runnable; preserve existing failures. No repeat charge-pacing take, duplicate full testset or diagnostic mislabeled READY. Follow swarm/DELIVERY.md.",
       "sources": [
         "msm2-harness",
         "testset-verify",
@@ -45,31 +45,31 @@
       ]
     },
     "vehicle-runtime": {
-      "scope": "Standalone native vehicles and DRIVING1 end-to-end: handling/TRAILER runtime-write mismatch, vehicle tasks/timers, seats/entry/exit, native clip composition and hand/foot IK, physics/control and Game API. GTA driving retarget approved ONLY for standalone Peter/Miles; Phase 1 remains Trevor. Inherit engine-ambient vehicle work and engine-vehicle dirty WIP; coordinate physics/world boot states.",
+      "scope": "Finish current pinned proof and preserve driving/task/seat WIP. Prioritize actual startup/world/player metadata services only if they block the live standalone session; offer narrow transfer to lead/ambient when driving work is not on that path. After walk/swing session, own exact live vehicle entry/control/exit with Peter/Miles GTA timing/IK. Phase 1 remains Trevor. Defer additional query/mode coverage without a named integrated failure. Follow swarm/DELIVERY.md.",
       "sources": [
         "engine-vehicle"
       ]
     },
     "world-population": {
-      "scope": "Standalone GTA world frame state, traffic routing/AI, vehicle and pedestrian population, pools/model infos/world regions and reactions. Connect translated population/frame scheduler to boot-created state, eliminate replay-only snapshots from runtime. Inherit engine-traffic WIP; engine-ambient owns boot, vehicle-runtime owns driving/control, physics-runtime owns physics.",
+      "scope": "Bind real boot-produced world/frame/zone/TLS/metadata state required for live standalone city collision and frame advancement. Finish current pinned proof, then rerun actual integration through lead/ambient; remove required runtime seeds with checked APIs. Defer extra traffic/population/explosion expansion until the walk/swing session works unless a named startup failure needs it. Offer narrow blocker transfers; preserve inherited WIP. Follow swarm/DELIVERY.md.",
       "sources": [
         "engine-traffic"
       ]
     },
     "physics-runtime": {
-      "scope": "Standalone GTA collision/dynamic physics, ped solver, Euphoria/ragdoll runtime integration and actual persistent state. Inherit preserved euphoria and engine-ambient physics evidence/WIP. Publish explicit runtime APIs to world/vehicle/Game. Player Peter/Miles ragdoll choice remains open: present concrete options when reached; do not silently choose. Shared SIMD/lifter edits coordinate with engine-ambient.",
+      "scope": "Prioritize actual collision/landing/dynamic state and required physics initialization for the live standalone walk/jump/swing/land session. Finish current pinned producer proof and preserve Euphoria/explosion WIP; defer additional explosion/passenger/ragdoll refinements without a named integrated blocker. Offer narrow dependency handoffs to lead/world/ambient. Preserve exact replay/original proof and explicit player ragdoll decision. Follow swarm/DELIVERY.md.",
       "sources": [
         "euphoria"
       ]
     },
     "character-audio": {
-      "scope": "Standalone Peter/Miles voice/efforts/footsteps and native positioned audio: wire Player attenuation, emitter/listener geometry, parameter subscriptions, HDR timing and gameplay event/suit bindings. Reuse already exe-free packed decoder/player ports. Inherit swing-port audio WIP. Cloth/graph edits remain anim-blend; request common reader changes on board.",
+      "scope": "Finish current pinned audio proof and preserve voice/event WIP. Implement only audio/thread/Actor services required by the live session or its correctness; otherwise offer a narrow observed startup/input/Actor blocker transfer through lead. Defer exhaustive subscription/backend/consumer refinements until first playable session unless it aborts there. Reuse checked decoder/player code and batch related regression runs. Follow swarm/DELIVERY.md.",
       "sources": [
         "swing-port"
       ]
     },
     "host-integration": {
-      "scope": "Phase 1 GTA/Trevor host playable milestones: normal GTA walking/driving, correct native MSM2 traversal hosting, landing/zip/perch/wall-run/charged-jump integration and real side-by-side regressions. Inherit gta-host preserved work; lead owns current standalone/Swing camera trace, coordinate port/plugin changes. Harness is sole capture writer; request its captures and acceptance pipeline, no independent hooks.",
+      "scope": "Own Phase 1 finishing delivery with harness: choose existing nearly-ready traversal segment, reproduce current camera/transition/native-reference failure, fix native host/camera behavior and deliver same-input passing SBS/Feel comparison. Keep Trevor normal GTA walking/driving and exact native traversal handovers. Publish runnable build/command and observed next failure; request concrete source/capture handoffs instead of waiting indefinitely. No charge-pacing reconfirmation. Follow swarm/DELIVERY.md.",
       "sources": [
         "gta-host"
       ]

@@ -53,7 +53,7 @@ while ! stopped; do
       printf 'This is your first turn in this assigned scope. Read the complete handoff at %s/handoff.md first.\n' "$D"
       printf 'Read the migration handoff and preserved source logs/WIP; do not recreate finished ports.\n'
     fi
-    printf 'Read current AGENTS.md, GOAL.md, PENDING.md and PROGRESS.md from %s, plus docs/ENVIRONMENT.md.\n' "$REPO"
+    printf 'Read current AGENTS.md, GOAL.md, swarm/DELIVERY.md, PENDING.md and PROGRESS.md from %s, plus docs/ENVIRONMENT.md.\n' "$REPO"
     printf 'Work in %s. Preserve its uncommitted work and continue your existing claim; inspect git status before changing anything. Do not blindly rebase a dirty worktree.\n' "$WT"
     python3 - "$REPO/swarm/roster.json" "$NAME" <<'PY'
 import json, sys
@@ -64,7 +64,7 @@ print("You inherit these former workstreams: " + ", ".join(role["sources"]) + ".
 PY
     printf 'Read %s/consolidated-handoff.md before resuming; read the complete source handoff before editing that inherited workstream. Own only the current roster scope; sequence work by dependencies and the standalone goal. Read migration-handoff.md before editing.\n' "$D"
     printf 'Inherited dirty worktrees and unmerged branches remain intact. You may work in your listed source worktrees as this SAME CLI agent, inspect status first, commit only their owned paths and queue their branches normally. Do not copy/rebase away WIP or restart the former agents.\n'
-    printf 'Post ASTRA RESUMED with your current claim and next concrete playable milestone on the first turn after migration; coordinate scope transfers before editing shared files. Verify inherited background jobs/PIDs before starting duplicates.\n'
+    printf 'Follow swarm/DELIVERY.md: acknowledge changed delivery priorities with your target session, observed blocker and next confirming run. Coordinate narrow transfers before shared-file edits; verify existing jobs before duplicates.\n'
     printf 'End goal: standalone C++ runtime, loading the user\047s GTA/MSM2 data; Peter/Miles, their own locomotion, traversal, suits and shaders. GTA host is also an oracle, not the final deliverable.\n'
     printf 'Coordinate through %s/swarm/board.md and swarm/post.sh. Read recent/new posts, not the entire multi-megabyte history; your own historical posts are in the handoff. AGENTS.md is newer than the old subagent brief on ownership.\n' "$REPO"
     [ -s "$D/codex_session_id" ] || printf 'Post a short RESUMED acknowledgment naming your claim, WIP and next concrete step, then do the work.\n'
@@ -72,7 +72,7 @@ PY
     printf 'Only the ten names in %s/swarm/roster.json may run; no extra agents, renamed replacements or built-in subagents. Existing-owner restarts use swarm/spawn.sh only. All use gpt-6.1-sol/xhigh. Do not launch Cursor, paid API fallbacks, or change billing/auth.\n' "$REPO"
     printf 'Do not repeat quota-error retries or poll without work. If blocked, update your handoff and work on another unclaimed useful item; if none exists, touch %s/STOP and finish.\n' "$D"
     printf 'Model processes were paused for migration; detached jobs may still run. Verify named PID/lock owners before starting any duplicate. Follow game locks, shared builds, VPN and private-repo rules. Stop when root STOP/DONE exists.\n'
-    [ "$NAME" != lead ] || printf 'You are one peer on the board: maintain overall progress, resolve handoffs, and continue your traversal dodge/swing-entry work. DRIVING1 is approved for standalone only; player ragdoll choice remains open when reached.\n'
+    [ "$NAME" != lead ] || printf 'Own exact playable-session delivery and observed blocker coordination per swarm/DELIVERY.md. Rerun the integrated session after required dependencies publish; coordinate available owners and Phase 1 finishing work. DRIVING1 is standalone only; player ragdoll choice remains open when reached.\n'
     printf '\nNew/recent board posts: %s/board_updates.md\n' "$D"
     cat "$D/board_updates.md"
   } > "$prompt"

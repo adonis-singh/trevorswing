@@ -13,6 +13,10 @@ chosen so the game feels like GTA where the player looks, and we are smart about
 knowledge (CodeWalker's format readers, the modding community's documented structures) wherever it saves
 work without lowering the standard.
 
+## Immediate delivery sequence (user, 2026-10-04)
+
+The user wants playable and exact sooner. Follow `swarm/DELIVERY.md`: close an exact Phase 1 host comparison in parallel with a real standalone Peter walk/jump/land session, then extend the same live runtime through swing/landing, Miles, driving and world behavior. These are intermediate demonstrations; all final scope, exactness and acceptance requirements below still apply. Prioritize observed integrated blockers over additional isolated component coverage or refinement.
+
 ## Two phases, one repo
 
 **Phase 1 — host build (the current work; keep going).** GTA V runs as the host, a ScriptHookV plugin drives

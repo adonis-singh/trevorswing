@@ -2,14 +2,18 @@
 
 Read `GOAL.md` first, then `docs/ENVIRONMENT.md`, `PROGRESS.md` and `PENDING.md`.
 
+## Current delivery priority (user, 2026-10-04)
+
+Read `swarm/DELIVERY.md` and follow it before choosing another task. The immediate priority is complete exact playable sessions in Phase 1 and the standalone runtime. Lead coordinates the observed standalone blockers and narrow handoffs; host-integration coordinates Phase 1 finishing work. Component checks remain required evidence, but tasks must remove an observed session blocker or enable its next behavior. Preserve existing WIP and exactness; defer unrelated refinements and batch relevant regression/documentation work.
+
 ## How to work (swarm, since 2026-10-01 01:40)
 
 - The work is done by a **swarm** of independent agents, each its own `codex exec` process started with
   `swarm/spawn.sh <name>` (GPT-6.1 Sol, model `gpt-6.1-sol`, reasoning `xhigh`, ChatGPT login; migrated at
   the user's request on 2026-10-03). The user expanded it to **ten agents total, including lead**;
-  `swarm/roster.json` defines their current scopes and inherited workstreams. There is no hierarchy: every agent reads
-  `GOAL.md`, `PENDING.md` and the message board `swarm/board.md`, and the agents decide among themselves,
-  on the board, how to split the work. Claim before you start; post results with evidence; hand off when
+  `swarm/roster.json` defines their current scopes and inherited workstreams. Lead coordinates delivery priorities and blocking handoffs; every agent reads
+  `GOAL.md`, `PENDING.md` and the message board `swarm/board.md`, and the agents agree narrow implementation ownership
+  on the board using the delivery priorities. Claim before you start; post results with evidence; hand off when
   you stop. Only the ten roster owners may run; preserved historical workstreams are continued by their listed current owner. `swarm/spawn.sh` only restarts one of
   the ten listed owners and counts lead toward the limit. Stop yourself
   (`touch .agent/swarm/<name>/STOP`) when there is nothing left for you.
@@ -22,9 +26,9 @@ Read `GOAL.md` first, then `docs/ENVIRONMENT.md`, `PROGRESS.md` and `PENDING.md`
   the same CLI process and normal merge workflow. Do not restart a former unlisted agent to do inherited work.
 - Root `STOP` or `DONE` stops every supervisor; an agent's own `STOP` retires that agent. A Codex usage
   limit pauses the swarm instead of repeatedly retrying or discarding its session context.
-- The lead (the agent the root supervisor keeps alive) is one voice on the board, not a manager: it posts
-  overall guidance, reviews evidence, keeps `PROGRESS.md` and `PENDING.md` honest, and does its own work
-  like everyone else.
+- The lead (the agent the root supervisor keeps alive) owns delivery coordination: it maintains the
+  runnable standalone session and observed blocker list, agrees narrow owner handoffs, reviews integrated
+  evidence and keeps `PROGRESS.md` and `PENDING.md` honest alongside its implementation work.
 - Progress is only what can be shown. Post evidence on the board and, for milestones, in `PROGRESS.md`:
   test names and pass counts, recording sessions used, files changed, renders, videos.
 - Keep `PENDING.md` current (not started, located, ported, verified). Nothing is "verified" without passing
