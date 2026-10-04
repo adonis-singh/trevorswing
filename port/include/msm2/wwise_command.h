@@ -4,6 +4,17 @@
 #include <span>
 
 namespace msm2::wwise {
+//Actual initialized ring fields+10/+18/+20/+28/+b4; producer/consumer accesses must use atomic references.
+struct AudioCommandRing {
+  uint8_t* read;
+  uint8_t* write;
+  uint8_t* begin;
+  uint8_t* end;
+  int32_t pendingWrites;
+};
+//4d85d50: rounds the requested size, reserves with native four-byte guard and wrap marker63.
+//Success retains one pending writer for the caller to publish; failure rolls it back. No wait/drain substitute.
+uint8_t* TryReserveAudioCommand(AudioCommandRing&,uint32_t& bytes);
 struct AudioCommandState {
   uint8_t ready;                 //actual engine c2e9c5c
   const void* queue;             //actual live queue c2e9cf8

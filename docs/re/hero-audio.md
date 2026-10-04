@@ -242,3 +242,12 @@ scope and atomic publication to the current queue. Reservation/drain/thread
 services remain mandatory. Native+portable400000 cases/1600000 checks0,
 including live queue replacement and record/counter aliases; command-* logs.
 This does not initialize the native registry or connect audible Player playback.
+
+`TryReserveAudioCommand` ports complete4d85d50 fast ring leaf. Actual queue+10 read,
++18 write,+20 begin,+28 end,+b4 pending writers are required. Increment precedes
+uint32 rounding; CAS uses strict size+4 guard, wrap emits kind63 then truncated
+length, and failed/null reservations roll back. Native+portable120000 cases/
+360000 checks0 (6547 wraps/3871 size aliases), plus eight-thread511/511 unique
+reservations and exact full bytes/pointers/counter. Slow4d85e40 still requires
+actual critical section, writer wait and4d82b80 consume; no initialized queue or
+thread is inferred by this API.

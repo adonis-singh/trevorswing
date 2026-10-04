@@ -720,3 +720,21 @@ Read COMPLETE4d85e40 reservation and4d85d50 fast ring body (command-reserve*.asm
 The slow path retains critical-section/counter/wait/4d82b80 consume services.
 command-consume.asm2383lines has been created but NOT completely read or ported.
 Source component vf5 2d33e10 is a destructor, not its per-frame position update.
+
+## 2026-10-04 02:03 — Native command ring fast reservation
+
+TryReserveAudioCommand ports complete4d85d50: actual borrowed ring read/write/
+begin/end, atomic writer increment before uint32 size rounding, compare-exchange
+reservation and strict four-byte guard. Wraps preserve native kind63/length store
+order and the no-marker edge at the end. Success retains a pending writer for
+publication; failure/null result rolls it back. No wait/drain or storage defaults.
+
+The same command oracle now runs original fast leaf unmodified. Native+portable
+120000 cases/108468 reservations/6547 wraps/3871 size-counter aliases/360000 whole
+ring/header/size/return checks0. Oversized uint32 rounding, signed counter wrap,
+empty/full/near-end and every unused guard byte are included. Eight contending
+threads reserve511 distinct16B records on BOTH sides; full contents/write pointer/
+writer count match, all publications complete. Combined writer/fast fixture
+1960002 checks0 on each build. Logs command-fast{,-portable}.log. Slow4d85e40
+critical-section/wait/consume and actual queue initialization remain required;
+registry/audio thread/Player still unbound, no audible/Feel claim.

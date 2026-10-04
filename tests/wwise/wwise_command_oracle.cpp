@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <random>
+#include <thread>
 #include <vector>
 
 #define MSABI __attribute__((ms_abi))
@@ -92,5 +93,72 @@ int main() {
   }
   std::printf("wwise-command:%zu cases/%zu reservations/%zu queue changes/%zu overlapping counters/%zu checks/%zu mismatches\n",
               cases,reservations,queueChanges,overlaps,checks,bad);
+
+  const auto reserveFast=o.fn<MSABI uint8_t* (*)(void*,uint32_t*)>(0x4d85d50);
+  alignas(16) std::array<uint8_t,1024> ringBytes;
+  size_t fastCases=0,fastSuccess=0,wrapCases=0,sizeAliases=0;
+  constexpr uint32_t sizes[]={0,1,3,4,12,16,24,36,63,64,125,0xfffffffd,0xfffffffc,0xfffffffe,0xffffffff};
+  const auto put=[]<class T>(void* p,size_t at,const T& value) {std::memcpy(static_cast<uint8_t*>(p)+at,&value,sizeof value);};
+  for(unsigned n=0;n<120000;++n) {
+    for(auto& b:ringBytes)b=uint8_t(rng());
+    for(auto& b:env.queues[0])b=uint8_t(rng());
+    auto* begin=ringBytes.data()+16;auto* end=begin+768;
+    auto* read=begin+4*(rng()%193);auto* write=begin+4*(rng()%193);
+    put(env.queues[0].data(),0x10,read);put(env.queues[0].data(),0x18,write);
+    put(env.queues[0].data(),0x20,begin);put(env.queues[0].data(),0x28,end);
+    const int32_t pending=std::bit_cast<int32_t>(uint32_t(rng()));put(env.queues[0].data(),0xb4,pending);
+    uint32_t requested=n%2?sizes[rng()%std::size(sizes)]:uint32_t(rng()%130),actualSize=requested;
+    const bool alias=n%31==0;
+    const auto beforeRing=ringBytes;const auto beforeQueue=env.queues[0];
+    auto* size=alias?reinterpret_cast<uint32_t*>(env.queues[0].data()+0xb4):&requested;
+    auto* expected=reserveFast(env.queues[0].data(),size);
+    const auto expectedRing=ringBytes;const auto expectedQueue=env.queues[0];const uint32_t expectedSize=*size;
+    ringBytes=beforeRing;env.queues[0]=beforeQueue;
+    AudioCommandRing ring{read,write,begin,end,pending};
+    auto* actual=TryReserveAudioCommand(ring,alias?*reinterpret_cast<uint32_t*>(&ring.pendingWrites):actualSize);
+    auto actualQueue=beforeQueue;
+    put(actualQueue.data(),0x10,ring.read);put(actualQueue.data(),0x18,ring.write);
+    put(actualQueue.data(),0x20,ring.begin);put(actualQueue.data(),0x28,ring.end);put(actualQueue.data(),0xb4,ring.pendingWrites);
+    check(expected==actual,n,"fast reservation actual address");
+    check(actualQueue==expectedQueue&&ringBytes==expectedRing,n,"fast whole ring/header/guards/counters/wrap");
+    check(expectedSize==(alias?std::bit_cast<uint32_t>(ring.pendingWrites):actualSize),n,"fast aligned size/counter alias");
+    ++fastCases;fastSuccess+=actual!=nullptr;wrapCases+=actual==begin&&write!=begin;sizeAliases+=alias;
+  }
+  //Both original and port contend on the same initialized ring: unique reservations, exact contents and published count.
+  alignas(16) std::array<uint8_t,8192> concurrentBytes{};
+  const auto beforeConcurrent=concurrentBytes;
+  std::array<std::array<uint8_t,8192>,2> completed;
+  std::array<uintptr_t,2> completedWrite{};std::array<uint32_t,2> completedCount{};
+  std::array<int32_t,2> completedPending{};
+  for(unsigned side=0;side<2;++side) {
+    concurrentBytes=beforeConcurrent;
+    AudioCommandRing ring{concurrentBytes.data(),concurrentBytes.data(),concurrentBytes.data(),concurrentBytes.data()+concurrentBytes.size(),0};
+    put(env.queues[0].data(),0x10,ring.read);put(env.queues[0].data(),0x18,ring.write);
+    put(env.queues[0].data(),0x20,ring.begin);put(env.queues[0].data(),0x28,ring.end);put(env.queues[0].data(),0xb4,int32_t(0));
+    std::atomic<uint32_t> total=0;
+    std::vector<std::thread> workers;
+    for(unsigned worker=0;worker<8;++worker)workers.emplace_back([&] {
+      for(unsigned n=0;n<256;++n) {
+        uint32_t bytes=16;auto* slot=side?TryReserveAudioCommand(ring,bytes):reserveFast(env.queues[0].data(),&bytes);
+        if(!slot)continue;
+        const uint32_t marker=uint32_t(slot-concurrentBytes.data())^0x23719468;
+        std::memcpy(slot,&marker,4);
+        auto* counter=side?&ring.pendingWrites:reinterpret_cast<int32_t*>(env.queues[0].data()+0xb4);
+        std::atomic_ref<int32_t>(*counter).fetch_sub(1,std::memory_order_seq_cst);
+        total.fetch_add(1,std::memory_order_relaxed);
+      }
+    });
+    for(auto& worker:workers)worker.join();
+    completed[side]=concurrentBytes;completedCount[side]=total;
+    uint8_t* write=nullptr;int32_t pending=0;
+    std::memcpy(&write,env.queues[0].data()+0x18,sizeof write);std::memcpy(&pending,env.queues[0].data()+0xb4,4);
+    completedWrite[side]=reinterpret_cast<uintptr_t>(side?ring.write:write);
+    completedPending[side]=side?ring.pendingWrites:pending;
+  }
+  check(completed[0]==completed[1],0,"contended native/port entire reservation contents/guards");
+  check(completedCount[0]==511&&completedCount[1]==511&&completedWrite[0]==completedWrite[1]&&
+        completedPending[0]==0&&completedPending[1]==0,0,"contended native/port unique reservations/write/counter");
+  std::printf("command-fast:%zu cases/%zu successes/%zu wraps/%zu size-counter aliases;8-thread native/port %u/%u reservations;%zu checks/%zu mismatches\n",
+              fastCases,fastSuccess,wrapCases,sizeAliases,completedCount[0],completedCount[1],checks,bad);
   return bad?1:0;
 }

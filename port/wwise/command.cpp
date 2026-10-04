@@ -19,6 +19,42 @@ void Publish(AudioCommandState& state) {
   std::atomic_ref<int32_t>(*state.pendingWrites).fetch_sub(1,std::memory_order_seq_cst);
 }
 }
+uint8_t* TryReserveAudioCommand(AudioCommandRing& ring,uint32_t& bytes) {
+  std::atomic_ref<int32_t> pending(ring.pendingWrites);
+  pending.fetch_add(1,std::memory_order_seq_cst);
+  bytes=(bytes+3)&~3u;
+  auto writer=std::atomic_ref<uint8_t*>(ring.write);
+  for(;;) {
+    auto* current=writer.load(std::memory_order_acquire);
+    const uintptr_t at=reinterpret_cast<uintptr_t>(current);
+    const uintptr_t read=reinterpret_cast<uintptr_t>(std::atomic_ref<uint8_t*>(ring.read).load(std::memory_order_acquire));
+    uintptr_t next=0;bool wrap=false;
+    const uintptr_t amount=uint32_t(bytes+4);
+    if(read>at) {
+      if(amount>=read-at)break;
+      next=at+bytes;
+    } else if(amount<reinterpret_cast<uintptr_t>(ring.end)-at)next=at+bytes;
+    else {
+      const uintptr_t begin=reinterpret_cast<uintptr_t>(ring.begin);
+      if(amount>=read-begin)break;
+      next=begin+bytes;wrap=true;
+    }
+    if(!writer.compare_exchange_strong(current,reinterpret_cast<uint8_t*>(next),std::memory_order_seq_cst))continue;
+    if(wrap) {
+      const uintptr_t end=reinterpret_cast<uintptr_t>(ring.end);
+      if(at+4<=end) {
+        const uint16_t kind=63,length=uint16_t(end-at);
+        std::memcpy(reinterpret_cast<void*>(at+2),&kind,2);
+        std::memcpy(reinterpret_cast<void*>(at),&length,2);
+      }
+      current=ring.begin;
+    }
+    if(current)return current;
+    break;
+  }
+  pending.fetch_sub(1,std::memory_order_seq_cst);
+  return nullptr;
+}
 uint32_t QueueRegisterAudioObject(AudioCommandState& state,uint64_t key,AudioCommandEnv& env) {
   if(!state.ready)return 102;
   if(key>=UINT64_MAX-31)return 31;

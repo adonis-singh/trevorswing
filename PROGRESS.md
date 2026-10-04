@@ -1220,6 +1220,16 @@ record is native Wwise object key; actor identity remains separate. Reservation,
 registry/drain/actual audio thread and Player playback remain required; no Feel.
 Evidence docs/log/character-audio.md and scratch/character-audio/command-*.
 
+## 2026-10-04 02:03 — Native command ring reservation (character-audio)
+
+Complete4d85d50 fast ring leaf preserves native atomic increment/CAS/rollback,
+uint32 size rounding, four-byte guard and wrap marker writes. Native+portable
+120000 cases/360000 whole ring/header/return checks0, including6547 wraps and
+3871 size-counter aliases. Eight-thread contention:511 native/511 port unique
+records, full bytes/pointers/counters exact. Combined command fixture1960002
+checks0 per build. Slow wait/drain, initialized queue/registry/Player remain
+required; no audible/Feel claim. Evidence command-fast{,-portable}.log.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.
