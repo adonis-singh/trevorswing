@@ -84,6 +84,120 @@ struct Manager final : st::DodgeStartEnv {
     void SetCooldown(const char*, uint32_t, float) override { unused(); }
 };
 
+struct Base final : st::FallProcEnv {
+    st::DodgeManager& manager;
+    Manager& managerServices;
+    Trace& trace;
+    uint32_t graphFlags = 0x101;
+    uint8_t event[0x180]{};
+    Base(st::DodgeManager& m, Manager& s, Trace& t) : manager(m), managerServices(s), trace(t) {}
+    void FarEnd(Vec3*, uint32_t*) override { unused(); }
+    const Mat4& Transform() override { unused(); }
+    float TransformScale() override { return 1; }
+    float TransformScaleZ() override { return 1; }
+    st::FallMover& Mover() override { unused(); }
+    float TimeInState() override { unused(); }
+    float TimeInPhase() override { unused(); }
+    double FrameDt() override { unused(); }
+    double FrameNow() override { unused(); }
+    uint32_t ActorHandle() override { return 17; }
+    uint32_t LayerHandle() override { unused(); }
+    const st::FallAnimInstance* Instance(uint32_t) override { unused(); }
+    uint32_t AnimRequest(uint32_t, float) override { unused(); }
+    float AnimLocalTime() override { unused(); }
+    float AnimLocalDuration() override { unused(); }
+    bool AnimNearEnd(float) override { unused(); }
+    void AnimSetVar(uint32_t, float) override { unused(); }
+    float AnimGetVar(uint32_t) override { unused(); }
+    void AnimSetRate(float) override { unused(); }
+    void AnimRestart(uint8_t) override { unused(); }
+    void AnimIflag2(const st::FallAnimInstance*, uint32_t) override { unused(); }
+    void Anim28ce660(float) override { unused(); }
+    uint32_t Anim28ce180(uint32_t, bool) override { unused(); }
+    void Anim28cc150(uint32_t) override { unused(); }
+    float Anim3257000(const st::FallAnimInstance*, uint32_t) override { unused(); }
+    uint32_t Anim3256bd0(const st::FallAnimInstance*, uint32_t, uint32_t[3]) override { unused(); }
+    void AnimSetState(const st::FallAnimInstance*, bool, uint32_t, uint32_t) override { unused(); }
+    uint64_t Lookup(uint32_t) override { unused(); }
+    uint64_t CacheTracker() override { unused(); }
+    uint32_t TrackerState(uint64_t) override { unused(); }
+    uint8_t TrackerFlag(uint64_t) override { unused(); }
+    uint8_t TrackerByte76c(uint64_t) override { unused(); }
+    bool TrackerFcc0(uint64_t) override { unused(); }
+    bool TrackerF70(uint64_t) override { unused(); }
+    bool TrackerB80(uint64_t) override { unused(); }
+    uint32_t TrackerFda0(uint64_t, uint32_t) override { unused(); }
+    void TrackerSetState(uint64_t, int32_t, int32_t, bool) override { unused(); }
+    bool Landing() override { unused(); }
+    bool TmLandCheck() override { unused(); }
+    float Faa920(uint64_t) override { unused(); }
+    bool AbilityLocked(uint32_t) override { unused(); }
+    uint8_t* Event(const st::FallEvent&, uint32_t h) override { check(h == 17, "base actual Actor handle"); trace.add("baseEvent"); std::memset(event, 0, sizeof event); return event; }
+    void PredictLanding(st::FallProc&, const Vec3&, const Vec3&, float, float) override { unused(); }
+    uint64_t SoundSource() override { return 0; }
+    void SoundParam(uint64_t, uint32_t, float) override { unused(); }
+    const float* Cfg478() override { unused(); }
+    uint64_t Cache320() override { return 0; }
+    void LandType(uint64_t, uint32_t, uint32_t) override { unused(); }
+    uint64_t Platform() override { unused(); }
+    void PlatformRelease(uint64_t) override { unused(); }
+    Vec3 PlatformDir(uint64_t, const Vec3&, const Vec3&) override { unused(); }
+    msm2::webline::StateLineCalls& Lines() override { unused(); }
+    uint64_t ClassInfo(uint32_t) override { unused(); }
+    uint32_t TrackerHandle(uint64_t) override { unused(); }
+    uint64_t FindComponent(uint32_t) override { return 0; }
+    uint32_t ComponentHandle(uint64_t) override { unused(); }
+    float ComponentF60(uint64_t) override { unused(); }
+    void CreateStatsComponent(uint8_t t) override { check(t == 0x2c || t == 0x11, "base stats type"); trace.add("stats"); }
+    bool TypeF3c960(uint32_t) override { unused(); }
+    bool TypeF3c920(uint32_t) override { unused(); }
+    uint64_t Cache1d8() override { return 0; }
+    bool Obj10b5220(uint64_t) override { unused(); }
+    void Obj10b46e0(uint64_t) override { unused(); }
+    void Obj10b4640(uint64_t) override { unused(); }
+    void Subscribe(st::FallProc&, uint32_t key, uint32_t flags) override {
+        check((key == 0xc2750c8 || key == 0xba45e08) && flags == 0x10101, "base subscription");
+        trace.add(key == 0xba45e08 ? "activateSubscribe" : "subscribe");
+    }
+    void TmF828() override { unused(); }
+    bool TmF810() override { return false; }
+    void WeaponC8() override { unused(); }
+    void WeaponD8() override { unused(); }
+    void AnimIflag(const st::FallAnimInstance*, uint32_t) override { unused(); }
+    void AnimSetVarI(uint32_t, uint32_t) override { unused(); }
+    void AnimSetBool(uint32_t, bool) override { unused(); }
+    uint32_t AnimVarTable(int8_t) override { unused(); }
+    uint32_t* GraphFlags() override { return &graphFlags; }
+    uint32_t* Cache2d8() override { return nullptr; }
+    void CfgBegin(const st::FallAnimInstance*) override { unused(); }
+    float CfgFloat(uint32_t) override { unused(); }
+    const float* CfgEvent(uint32_t) override { unused(); }
+    float CfgActor(uint32_t hash) override { check(hash == 0x85074850, "base actor config hash"); return 0; }
+    uint64_t StartWebLineCfg() override { unused(); }
+    bool JumpPeakFlag() override { unused(); }
+    float StartLeansTime() override { unused(); }
+    void JumpVf37() override { unused(); }
+    void JumpVf42(st::FallProc&) override { trace.add("baseCamera"); }
+    void ResetPredictor(st::FallProc&) override { unused(); }
+    uint64_t TraversalConfig() override { return 0; }
+    uint64_t ConfigHandle(uint64_t) override { return 0; }
+    uint64_t ConfigLookup(uint64_t) override { unused(); }
+    uint64_t CacheA8() override { return 1; }
+    void MacroClear() override { trace.add("baseMacroClear"); }
+    bool IsA(uint64_t, uint32_t) override { unused(); }
+    const st::FallAnimInstance* AnimFindLayer(uint32_t) override { unused(); }
+    void AnimRemove(uint32_t) override { unused(); }
+    void SoundDeinit(uint64_t, uint32_t) override {}
+    void Component29ba570(uint64_t) override { unused(); }
+    uint64_t Cache2e8() override { return 1; }
+    uint64_t Cache108() override { return 0; }
+    void Camera105c6b0(uint64_t, uint32_t) override { unused(); }
+    uint64_t Cache168() override { return 1; }
+    void DodgeEnd() override { st::DodgeManagerContinue(manager, 100, managerServices); }
+    uint64_t HeroPointerCache() override { trace.add("baseCache"); return 0x12345678; }  // controlled fixture only
+    void MacroSet(uint32_t bits) override { check(bits == 0x20, "base activation macro"); trace.add("baseMacroSet"); }
+};
+
 struct Actor final : st::DodgeProcCalls, st::DodgeProcExitCalls, st::DodgeLeaveCalls, st::TraversalDodgeCalls {
     st::DodgeManager& manager;
     const st::DodgeConfig& config;
@@ -264,8 +378,10 @@ void lifecycle(const char* graph, const char* assets, const AirTuning& air, cons
     Trace trace;
     Manager managerServices(manager, config, trace);
     Actor actor(manager, config, trace);
+    Base base(manager, managerServices, trace);
+    st::FallGlobals baseGlobals{0, 0, 0, .01f, {}};
     Jump jump(config, tuning, trace);
-    AirDodgeBinding binding{manager, config, tuning, managerServices, managerServices, jump, jump, actor, actor,
+    AirDodgeBinding binding{manager, config, tuning, managerServices, managerServices, jump, jump, actor, actor, {base, baseGlobals},
                            actor, actor, air.pointLaunchJump, get<uint32_t>(captured.jump, 0),
                            [](const AirFrame& f) { st::TransitionJumpWorld w{}; w.frameTime = uint32_t(f.now);
                              w.moverDt = f.dt; w.moverF6e0 = 30; w.stickMin = .1f; return w; }, [] { return false; }};
@@ -320,6 +436,15 @@ void lifecycle(const char* graph, const char* assets, const AirTuning& air, cons
     check(zip.c4c == 1 && tracker.fallMode == 0, "Dodge zip/tracker entry");
     check(trace.at("start") < trace.at("damage") && trace.at("damage") < trace.at("enterSound"), "native entry order");
     check(trace.count("start") == 1 && trace.count("ignore") == 1, "native entry count");
+    check(trace.at("baseEvent") < trace.at("stats") && trace.at("stats") < trace.at("start") &&
+          trace.at("start") < trace.at("baseCamera") && trace.at("baseCamera") < trace.at("subscribe") &&
+          trace.at("subscribe") < trace.at("damage"), "base Actor/derived start/camera/subscription order");
+    check(trace.at("baseCache") < trace.at("activateSubscribe") && trace.at("activateSubscribe") < trace.at("baseMacroSet") &&
+          trace.at("baseMacroSet") < trace.at("baseEvent"), "native base activation order");
+    check(get<uint32_t>(base.event, 0x138) == 0x2c && get<uint32_t>(base.event, 0x13c) == captured.jump[0x92] &&
+          (get<uint64_t>(base.event, 8) & 0x600) == 0x600 && get<uint64_t>(base.event, 0x18) == 0x600,
+          "base native event payload");
+    check(base.graphFlags == 5, "borrowed native graph flags preserved");
     check(anim.heroGraph().Current(0) && anim.heroGraph().Current(0)->cls->hash() == 0xbf687ec9, "native Dodge graph class");
     rejects([&] { driver.reset(); }, "active Dodge reset without native exit");
     anim.frameStart(f.dt);
@@ -333,6 +458,8 @@ void lifecycle(const char* graph, const char* assets, const AirTuning& air, cons
     normal.f80 = 0;  // controlled eligible Jump; the snapshot's request may retain a transition hold.
     driver.enterJumpData(kJumpSwing, normal, f);
     check(!driver.dodging() && get<uint32_t>(manager.b, 0x1d30) == 0, "native Dodge exit retained state");
+    check(trace.count("baseEvent") == 1 && trace.count("stats") == 1 && trace.count("baseCamera") == 1,
+          "ordinary Jump did not use Dodge base services");
     check(trace.at("hintClear") < trace.at("baseExit") && trace.at("baseExit") < trace.at("release") &&
           trace.at("release") < trace.at("continue") && trace.at("continue") < trace.at("macroClear") &&
           trace.at("unignore") < trace.at("channel0") && trace.at("channel1") < trace.at("exitSound"), "native exit order");

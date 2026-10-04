@@ -167,6 +167,8 @@ struct AirDodgeBinding {
     msm2::state::DodgeTransitionCalls& transitionEnv;
     msm2::state::DodgeProcCalls& actorEnter;
     msm2::state::DodgeProcExitCalls& actorExit;
+    // Base12db620/12dc930 terminal Actor/event/component/config services. Graph/mover/predictor stay host-owned.
+    HostFallProc::JumpServices processorServices;
     msm2::state::TraversalDodgeCalls& motionEnv;
     msm2::state::DodgeLeaveCalls& leaveEnv;
     const AirTuning::Kind& air;

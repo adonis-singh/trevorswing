@@ -32,6 +32,12 @@ enum : uint32_t {
 
 class HostFallProc {
 public:
+    // Borrowed native Actor/component services and mutable 0xb245df8/0x993a5ec/sound-id globals.
+    // Only the bound Dodge processor uses these; existing Jump/Fall callers retain their environment.
+    struct JumpServices {
+        msm2::state::FallProcEnv& calls;
+        msm2::state::FallGlobals& globals;
+    };
     // animVars: [[0x9e9ba70]+0x20]+0x88, 64 entries.
     HostFallProc(msm2::animgraph::Graph& graph, HostPredict& predict, const uint32_t* animVars)
         : graph_(graph), predict_(predict), animVars_(animVars) {}
@@ -42,7 +48,7 @@ public:
     // HeroStateJump_OnEnter for the Jump states, on the processor image of the state's snapshot.
     void jumpEnter(msm2::state::FallProc& p, const msm2::state::FallData& d, const AirFrame& f,
                    const msm2::state::TransitionManager& tm, const msm2::state::JumpClass& c,
-                   std::function<void()> vf37 = {});
+                   std::function<void()> vf37 = {}, JumpServices* services = nullptr);
     // One Fall frame after the driver's Motion: batch A (dt = frame dt x +0x18), then batch B.
     void update(msm2::state::FallProc& p, const AirFrame& f, const msm2::state::TransitionManager& tm);
     // next: a ClassInfo above; nextData: the next Fall's transition data (read only when next is Fall).

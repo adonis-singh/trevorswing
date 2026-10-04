@@ -52,20 +52,21 @@ bool typeF3c920(uint32_t t) { return t >= 0x20 && t <= 0x27 && t != 0x23; }
 class HostFallProc::Env final : public st::FallProcEnv {
 public:
     Env(HostFallProc& o, st::FallProc& p, const AirFrame& f, const st::TransitionManager& tm,
-        std::function<void()> vf37 = {})
-        : o_(o), p_(p), f_(f), tm_(tm), mover_(*reinterpret_cast<st::FallMover*>(f.mover)), vf37_(std::move(vf37)) {}
+        std::function<void()> vf37 = {}, st::FallProcEnv* services = nullptr)
+        : o_(o), p_(p), f_(f), tm_(tm), mover_(*reinterpret_cast<st::FallMover*>(f.mover)),
+          vf37_(std::move(vf37)), services_(services) {}
 
     const Mat4& Transform() override { return f_.xf; }
-    // The hero actor is unscaled.
-    float TransformScale() override { return 1.0f; }
-    float TransformScaleZ() override { return 1.0f; }
+    // Bound Dodge reads the actual Actor scale; the existing host hero is unscaled.
+    float TransformScale() override { return services_ ? services_->TransformScale() : 1.0f; }
+    float TransformScaleZ() override { return services_ ? services_->TransformScaleZ() : 1.0f; }
     // The mover placement (HostMover) reads +0x77c bit 28, which batch A sets on a fall frame (0x12df76b).
     st::FallMover& Mover() override { return mover_; }
     float TimeInState() override { return static_cast<float>(f_.now - p_.enterTime); }
     float TimeInPhase() override { return g().LayerTime(0); }
     double FrameDt() override { return f_.dt; }
     double FrameNow() override { return f_.now; }
-    uint32_t ActorHandle() override { return 1; }
+    uint32_t ActorHandle() override { return services_ ? services_->ActorHandle() : 1; }
 
     uint32_t LayerHandle() override {
         const ag::Instance* in = g().Current(0);
@@ -138,8 +139,9 @@ public:
     }
     float Faa920(uint64_t) override { unreached("component 0xb215ce0"); }
     bool AbilityLocked(uint32_t id) override { return msm2::abilitylock::Locked(*f_.lock, id, f_.now); }
-    // STAND-IN: the processor's events (sound, stats, camera shake) have no listener on the host.
-    uint8_t* Event(const st::FallEvent&, uint32_t) override {
+    // Existing unbound host events have no listener; bound Dodge must supply the actual event sender.
+    uint8_t* Event(const st::FallEvent& e, uint32_t handle) override {
+        if (services_) return services_->Event(e, handle);
         std::memset(event_, 0, sizeof event_);
         return event_;
     }
@@ -148,14 +150,14 @@ public:
         std::memcpy(reinterpret_cast<uint8_t*>(&p) + 0x108, &o_.predict_.result(), sizeof(msm2::predict::TrajectoryResult));
     }
     // STAND-IN: no sound component, landing-type sink (cache +0x320), moving platform or web line on the host.
-    uint64_t SoundSource() override { return 0; }
-    void SoundParam(uint64_t, uint32_t, float) override { unreached("the sound component"); }
-    const float* Cfg478() override { unreached("the fall-distance event config"); }
-    uint64_t Cache320() override { return 0; }
-    void LandType(uint64_t, uint32_t, uint32_t) override { unreached("the landing-type sink"); }
-    uint64_t Platform() override { return 0; }
-    void PlatformRelease(uint64_t) override {}
-    Vec3 PlatformDir(uint64_t, const Vec3&, const Vec3& dir) override { return dir; }
+    uint64_t SoundSource() override { return services_ ? services_->SoundSource() : 0; }
+    void SoundParam(uint64_t c, uint32_t h, float v) override { if (services_) return services_->SoundParam(c, h, v); unreached("the sound component"); }
+    const float* Cfg478() override { if (services_) return services_->Cfg478(); unreached("the fall-distance event config"); }
+    uint64_t Cache320() override { return services_ ? services_->Cache320() : 0; }
+    void LandType(uint64_t o, uint32_t t, uint32_t s) override { if (services_) return services_->LandType(o, t, s); unreached("the landing-type sink"); }
+    uint64_t Platform() override { return services_ ? services_->Platform() : 0; }
+    void PlatformRelease(uint64_t p) override { if (services_) services_->PlatformRelease(p); }
+    Vec3 PlatformDir(uint64_t p, const Vec3& pos, const Vec3& dir) override { return services_ ? services_->PlatformDir(p, pos, dir) : dir; }
     msm2::webline::StateLineCalls& Lines() override { return *f_.lines; }
     // HeroStateFall's vf36 0x12ddf90.
     void FarEnd(Vec3* at, uint32_t* entity) override {
@@ -168,24 +170,22 @@ public:
         tracker(trk);
         return kTrackerHandle;
     }
-    // STAND-IN: none of the components the processor looks up (stats 0xb1f3cd0, 0xb215ce0, sound 0xc0db720,
-    // 0xb1f3dd0, 0xb1f3ec0) exists on the host, nor the objects at cache +0x1d8, +0x2d8, +0xa8, +0x2e8, +0x108 and
-    // +0x168 (dodge, camera target, weapon manager, macro state); their calls are left out.
-    uint64_t FindComponent(uint32_t) override { return 0; }
-    uint32_t ComponentHandle(uint64_t) override { unreached("a component handle"); }
-    float ComponentF60(uint64_t) override { unreached("a component"); }
-    void CreateStatsComponent(uint8_t) override {}
+    // Existing host components are absent. Bound Dodge forwards native component/cache calls to its owner.
+    uint64_t FindComponent(uint32_t c) override { return services_ ? services_->FindComponent(c) : 0; }
+    uint32_t ComponentHandle(uint64_t c) override { if (services_) return services_->ComponentHandle(c); unreached("a component handle"); }
+    float ComponentF60(uint64_t c) override { if (services_) return services_->ComponentF60(c); unreached("a component"); }
+    void CreateStatsComponent(uint8_t t) override { if (services_) services_->CreateStatsComponent(t); }
     bool TypeF3c960(uint32_t type) override { return typeF3c960(type); }
     bool TypeF3c920(uint32_t type) override { return typeF3c920(type); }
-    uint64_t Cache1d8() override { return 0; }
-    bool Obj10b5220(uint64_t) override { unreached("cache +0x1d8"); }
-    void Obj10b46e0(uint64_t) override { unreached("cache +0x1d8"); }
-    void Obj10b4640(uint64_t) override { unreached("cache +0x1d8"); }
-    void Subscribe(st::FallProc&, uint32_t, uint32_t) override {}
-    void TmF828() override {}
-    bool TmF810() override { return false; }
-    void WeaponC8() override {}
-    void WeaponD8() override { unreached("the weapon manager"); }
+    uint64_t Cache1d8() override { return services_ ? services_->Cache1d8() : 0; }
+    bool Obj10b5220(uint64_t o) override { if (services_) return services_->Obj10b5220(o); unreached("cache +0x1d8"); }
+    void Obj10b46e0(uint64_t o) override { if (services_) return services_->Obj10b46e0(o); unreached("cache +0x1d8"); }
+    void Obj10b4640(uint64_t o) override { if (services_) return services_->Obj10b4640(o); unreached("cache +0x1d8"); }
+    void Subscribe(st::FallProc& p, uint32_t key, uint32_t flags) override { if (services_) services_->Subscribe(p, key, flags); }
+    void TmF828() override { if (services_) services_->TmF828(); }
+    bool TmF810() override { return services_ ? services_->TmF810() : false; }
+    void WeaponC8() override { if (services_) services_->WeaponC8(); }
+    void WeaponD8() override { if (services_) return services_->WeaponD8(); unreached("the weapon manager"); }
     void AnimIflag(const FallAnimInstance* e, uint32_t hash) override {
         select(e);
         g().SetInstanceFlag(hash);
@@ -197,8 +197,8 @@ public:
         return o_.animVars_[i];
     }
     // STAND-IN: the ported graph has no +0x74 flags.
-    uint32_t* GraphFlags() override { return &graphFlags_; }
-    uint32_t* Cache2d8() override { return nullptr; }
+    uint32_t* GraphFlags() override { return services_ ? services_->GraphFlags() : &graphFlags_; }
+    uint32_t* Cache2d8() override { return services_ ? services_->Cache2d8() : nullptr; }
     void CfgBegin(const FallAnimInstance* e) override { cfg_ = e ? find(handleOf(e)) : nullptr; }
     float CfgFloat(uint32_t hash) override {
         const auto ev = cfg_ ? g().FirstEvent(*cfg_, hash) : std::nullopt;
@@ -211,6 +211,7 @@ public:
         return record_;
     }
     float CfgActor(uint32_t hash) override {
+        if (services_) return services_->CfgActor(hash);
         const ag::Instance* in = g().Current(0);
         const auto ev = in ? g().FirstEvent(*in, hash) : std::nullopt;
         return ev ? ev->time : -1.0f;
@@ -225,31 +226,31 @@ public:
         return v ? __builtin_bit_cast(float, *v) : 0.0f;
     }
     void JumpVf37() override { if (vf37_) vf37_(); }
-    void JumpVf42(st::FallProc&) override {}
+    void JumpVf42(st::FallProc& p) override { if (services_) services_->JumpVf42(p); }
     void ResetPredictor(st::FallProc& p) override {
         o_.predict_.reset(true);
         std::memcpy(reinterpret_cast<uint8_t*>(&p) + 0x108, &o_.predict_.result(), sizeof(msm2::predict::TrajectoryResult));
     }
-    uint64_t TraversalConfig() override { return 0; }
-    uint64_t ConfigHandle(uint64_t) override { return 0; }
-    uint64_t ConfigLookup(uint64_t) override { unreached("the config lookup"); }
-    uint64_t CacheA8() override { return 0; }
-    void MacroClear() override { unreached("the macro state"); }
+    uint64_t TraversalConfig() override { return services_ ? services_->TraversalConfig() : 0; }
+    uint64_t ConfigHandle(uint64_t c) override { return services_ ? services_->ConfigHandle(c) : 0; }
+    uint64_t ConfigLookup(uint64_t h) override { if (services_) return services_->ConfigLookup(h); unreached("the config lookup"); }
+    uint64_t CacheA8() override { return services_ ? services_->CacheA8() : 0; }
+    void MacroClear() override { if (services_) return services_->MacroClear(); unreached("the macro state"); }
     bool IsA(uint64_t cls, uint32_t base) override { return isA(cls, base); }
     const FallAnimInstance* AnimFindLayer(uint32_t hash) override {
         const ag::Instance* in = g().CurrentOf(hash);
         return in ? view(*in) : nullptr;
     }
     void AnimRemove(uint32_t hash) override { g().Remove(hash); }
-    void SoundDeinit(uint64_t, uint32_t) override { unreached("the sound component"); }
-    void Component29ba570(uint64_t) override { unreached("components 0xb1f3dd0 / 0xb1f3ec0"); }
-    uint64_t Cache2e8() override { return 0; }
-    uint64_t Cache108() override { return 0; }
-    void Camera105c6b0(uint64_t, uint32_t) override { unreached("the camera target"); }
-    uint64_t Cache168() override { return 0; }
-    void DodgeEnd() override { unreached("the dodge manager"); }
-    uint64_t HeroPointerCache() override { return kHeroCache; }
-    void MacroSet(uint32_t) override {}
+    void SoundDeinit(uint64_t c, uint32_t h) override { if (services_) return services_->SoundDeinit(c, h); unreached("the sound component"); }
+    void Component29ba570(uint64_t c) override { if (services_) return services_->Component29ba570(c); unreached("components 0xb1f3dd0 / 0xb1f3ec0"); }
+    uint64_t Cache2e8() override { return services_ ? services_->Cache2e8() : 0; }
+    uint64_t Cache108() override { return services_ ? services_->Cache108() : 0; }
+    void Camera105c6b0(uint64_t c, uint32_t h) override { if (services_) return services_->Camera105c6b0(c, h); unreached("the camera target"); }
+    uint64_t Cache168() override { return services_ ? services_->Cache168() : 0; }
+    void DodgeEnd() override { if (services_) return services_->DodgeEnd(); unreached("the dodge manager"); }
+    uint64_t HeroPointerCache() override { return services_ ? services_->HeroPointerCache() : kHeroCache; }
+    void MacroSet(uint32_t bits) override { if (services_) services_->MacroSet(bits); }
 
 private:
     ag::Graph& g() { return o_.graph_; }
@@ -295,6 +296,7 @@ private:
     st::FallMover& mover_;
     // HeroStateJump_OnEnter12db620 dispatches the derived vf37 before its caller's damage/sound tail.
     std::function<void()> vf37_;
+    st::FallProcEnv* services_;
     std::deque<std::pair<FallAnimInstance, uint32_t>> views_;
     const ag::Instance* cfg_ = nullptr;
     std::optional<ag::Graph::Event> cfgEvent_;
@@ -311,10 +313,13 @@ void HostFallProc::enter(st::FallProc& p, const st::FallData& d, const AirFrame&
 }
 
 void HostFallProc::jumpEnter(st::FallProc& p, const st::FallData& d, const AirFrame& f,
-                             const st::TransitionManager& tm, const st::JumpClass& c, std::function<void()> vf37) {
-    Env env(*this, p, f, tm, std::move(vf37));
+                             const st::TransitionManager& tm, const st::JumpClass& c, std::function<void()> vf37,
+                             JumpServices* services) {
+    Env env(*this, p, f, tm, std::move(vf37), services ? &services->calls : nullptr);
     p.enterTime = f.now;
-    st::JumpOnEnter(p, reinterpret_cast<const st::FallEnterData&>(d), g_, env, c);
+    // TraversalDodge inherits HeroStateJump vf10 12dc8b0; its actual cache/macro/subscription are mandatory.
+    if (services) st::FallActivate(p, env);
+    st::JumpOnEnter(p, reinterpret_cast<const st::FallEnterData&>(d), services ? services->globals : g_, env, c);
 }
 
 void HostFallProc::update(st::FallProc& p, const AirFrame& f, const st::TransitionManager& tm) {

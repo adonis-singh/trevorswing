@@ -1502,7 +1502,8 @@ void AirDriver::jumpProcEnter(const FallData& d, const AirFrame& f) {
         DodgeStartHost start(*dodge_, f.now);
         DodgeProcStart(*reinterpret_cast<const DodgeProcTail*>(proc_ + 0x498), start);
     };
-    fallProc_.jumpEnter(*reinterpret_cast<FallProc*>(proc_), d, f, tm_, jumpProcClass(d.type), std::move(vf37));
+    fallProc_.jumpEnter(*reinterpret_cast<FallProc*>(proc_), d, f, tm_, jumpProcClass(d.type), std::move(vf37),
+                        dodge_ ? &dodge_->processorServices : nullptr);
 }
 
 void AirDriver::enterSwingJump(const SwingJumpRequest& r, const AirFrame& f) {
