@@ -1620,7 +1620,7 @@ int worldStorageHelpersOracle(bool zones=false) {
 }
 
 
-// Original tracedff1b00 fragment-child bit query; preserve upper RAX bits and signed slot addressing.
+// Originalff1b00 fragment-child bit query; null owner and all three native tables, signed slot addressing.
 int worldPopulationEntryOracle() {
     std::array<uint8_t,105> original{};std::memcpy(original.data(),(void*)G(0xff1b00),original.size());
     struct alignas(16) Heap {
@@ -1628,9 +1628,9 @@ int worldPopulationEntryOracle() {
         std::array<uint8_t,0x170> owner{};
         std::array<uint8_t,0x100> descriptor{};
         std::array<uint8_t,0x30> collections{};
-        std::array<uint8_t,0xe0> collection{};
-        std::array<uint64_t,17> slots{};
-        std::array<std::array<uint8_t,0x20>,17> properties{};
+        std::array<std::array<uint8_t,0xe0>,3> collection{};
+        std::array<std::array<uint64_t,17>,3> slots{};
+        std::array<std::array<std::array<uint8_t,0x20>,17>,3> properties{};
         std::array<uint32_t,8> bits{};
         uint64_t bitPointer=0;
     } heap;
@@ -1640,7 +1640,8 @@ int worldPopulationEntryOracle() {
     tse::traffic::BootWorldFrame frame(clock,reinterpret_cast<uint64_t>(gTeb));
     std::mt19937_64 random(0xff1b001dbddb0ull);
     auto fill=[&](auto& a) {static_assert(sizeof(a)%8==0);for(size_t i=0;i<sizeof(a);i+=8)wr<uint64_t>((uint64_t)&a+i,random());};
-    uint64_t checks=0,bad=0,on=0,off=0,negative=0;
+    uint64_t checks=0,bad=0,on=0,off=0,negative=0,upper=0;
+    std::array<uint64_t,4> branches{};
     entityNativeTarget=G(0xff1b00);
     for(unsigned trial=0;trial<100000;++trial) {
         fill(heap);fill(stack);fill(entityInputCpu);
@@ -1648,19 +1649,27 @@ int worldPopulationEntryOracle() {
         const auto owner=reinterpret_cast<uint64_t>(heap.owner.data());
         const auto descriptor=reinterpret_cast<uint64_t>(heap.descriptor.data());
         const auto collections=reinterpret_cast<uint64_t>(heap.collections.data());
-        const auto collection=reinterpret_cast<uint64_t>(heap.collection.data());
+        const bool missing=trial%4==0;
+        const uint32_t mode=trial%4==1?1:trial%4==2?2:uint32_t(random())|3u;
+        const unsigned variant=mode==1?1:mode==2?2:0;
+        ++branches[missing?0:variant+1];
         heap.bitPointer=reinterpret_cast<uint64_t>(heap.bits.data());
-        wr<uint64_t>(object+0x68,owner);wr<uint64_t>(owner+0x160,reinterpret_cast<uint64_t>(&heap.bitPointer));
-        wr<uint64_t>(object+0x78,descriptor);wr<uint64_t>(descriptor+0xf0,collections);
-        wr<uint32_t>(object+0xb8,trial%7==0?0:uint32_t(random())|3u);
-        wr<uint64_t>(collections+0x10,collection);wr<uint64_t>(collection+0xd0,reinterpret_cast<uint64_t>(heap.slots.data()+1));
-        for(unsigned i=0;i<17;++i)heap.slots[i]=reinterpret_cast<uint64_t>(heap.properties[i].data());
+        wr<uint64_t>(object+0x68,missing?0:owner);wr<uint64_t>(owner+0x160,reinterpret_cast<uint64_t>(&heap.bitPointer));
+        wr<uint64_t>(object+0x78,missing?0:descriptor);wr<uint64_t>(descriptor+0xf0,collections);
+        wr<uint32_t>(object+0xb8,mode);
+        for(unsigned v=0;v<3;++v) {
+            const auto collection=reinterpret_cast<uint64_t>(heap.collection[v].data());
+            wr<uint64_t>(collections+0x10+v*8,collection);
+            wr<uint64_t>(collection+0xd0,reinterpret_cast<uint64_t>(heap.slots[v].data()+1));
+            for(unsigned i=0;i<17;++i)heap.slots[v][i]=reinterpret_cast<uint64_t>(heap.properties[v][i].data());
+        }
         const int32_t index=int32_t(trial%17)-1;negative+=index<0;
         entityInputCpu.g[1]=object;entityInputCpu.g[2]=(random()&0xffffffff00000000ull)|uint32_t(index);entityInputCpu.g[4]=rsp;
         const auto beforeHeap=heap;const auto beforeStack=stack;
         entityCpuInvoke();entityOutputCpu.g[4]-=8;
         const auto expectedCpu=entityOutputCpu;const auto expectedStack=stack;const auto expectedHeap=heap;
         on+=(expectedCpu.g[0]&255)==1;off+=(expectedCpu.g[0]&255)==0;
+        upper+=(expectedCpu.g[0]&~255ull)!=0;
         stack=beforeStack;heap=beforeHeap;
         std::memcpy(reinterpret_cast<void*>(rsp),expectedStack.data()+stack.size()-0x108,8);
         LiftCpu cpu=entityInputCpu;
@@ -1676,13 +1685,14 @@ int worldPopulationEntryOracle() {
         checks+=3;if((!cpuSame||!heapSame||!stackSame)&&bad++<8)std::printf("world enable query%u CPU%d heap%d stack%d\n",trial,cpuSame,heapSame,stackSame);
     }
     if(std::memcmp(original.data(),(void*)G(0xff1b00),original.size()))return 2;
-    std::printf("%sworld fragment child enabled100000 cases/%llu enabled/%llu disabled/%llu negative slots/%llu fullCPU+heap+stack checks/%llu mismatches: %s\n",
+    std::printf("%sworld fragment child enabled100000 cases/%llu null/%llu default/%llu table1/%llu table2/%llu enabled/%llu disabled/%llu negative slots/%llu preserved upper-bit results/%llu fullCPU+heap+stack checks/%llu mismatches: %s\n",
 #ifdef TSE_BOOT_WORLD_FRAME
         "actual boot: ",
 #else
         "direct export: ",
 #endif
-        (unsigned long long)on,(unsigned long long)off,(unsigned long long)negative,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");
+        (unsigned long long)branches[0],(unsigned long long)branches[1],(unsigned long long)branches[2],(unsigned long long)branches[3],
+        (unsigned long long)on,(unsigned long long)off,(unsigned long long)negative,(unsigned long long)upper,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");
     return bad?1:0;
 }
 
