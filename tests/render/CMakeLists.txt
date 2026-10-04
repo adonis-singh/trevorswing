@@ -5,6 +5,10 @@ if(CMAKE_CROSSCOMPILING)
 endif()
 find_package(Vulkan REQUIRED)
 
+add_executable(gpu_device_memory_test gpu_device_memory_test.cpp)
+target_link_libraries(gpu_device_memory_test PRIVATE tse_render Vulkan::Vulkan)
+add_test(NAME gpu_device_memory_test COMMAND gpu_device_memory_test)
+
 add_executable(platform_memory_test platform_memory_test.cpp)
 target_link_libraries(platform_memory_test PRIVATE tse_platform_memory msm2port)
 add_test(NAME platform_memory_test COMMAND platform_memory_test)
