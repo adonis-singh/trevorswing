@@ -2,9 +2,11 @@
 #include "msm2_settings.h"
 #include "msm2_heap.h"
 #include "msm2/scratch.h"
+#include "msm2/object_allocation.h"
 #include "tse/platform_sync.h"
 #include <array>
 #include <cstring>
+#include <cstdlib>
 #include <filesystem>
 #include <locale>
 #include <stdexcept>
@@ -24,31 +26,34 @@ template<class T> T Installed(msm2::assets::InstalledImage& image,uint32_t rva) 
 }
 struct ModuleThreads {
     uint32_t nextIndex,mainIndex,initialCurrent;
+    uint8_t initialSuppression;
     explicit ModuleThreads(msm2::assets::InstalledImage& image)
         :nextIndex(Installed<uint32_t>(image,0xa018c94)),mainIndex(Installed<uint32_t>(image,0xa018c98)) {
         //The PE loader copies the installed TLS template for every real thread.
-        //Only the native+b0 slot is consumed here; no OS TID is used as its value.
+        //Native+b0 is the thread index, +b8 is object-accounting suppression.
         const auto bounds=Installed<std::array<uint64_t,2>>(image,0x8ce1380);
-        if(bounds[1]<bounds[0] || bounds[1]-bounds[0]<0xb4)Required("installed module TLS thread-index extent");
+        if(bounds[1]<bounds[0] || bounds[1]-bounds[0]<0xb9)Required("installed module TLS object/thread extent");
         initialCurrent=Installed<uint32_t>(image,image.rva(bounds[0])+0xb0);
+        initialSuppression=Installed<uint8_t>(image,image.rva(bounds[0])+0xb8);
     }
 };
-uint32_t& CurrentThread(const std::shared_ptr<ModuleThreads>& module) {
-    struct Slot {std::weak_ptr<ModuleThreads> module;uint32_t index;};
+struct ModuleThreadSlot {std::weak_ptr<ModuleThreads> module;uint32_t index;uint8_t suppression;};
+ModuleThreadSlot& CurrentThread(const std::shared_ptr<ModuleThreads>& module) {
     //Real C++ TLS dies with its host thread. Weak module ownership prevents a
     //later SettingsHost at a reused address from inheriting an old thread slot.
-    thread_local std::vector<std::unique_ptr<Slot>> slots;
+    thread_local std::vector<std::unique_ptr<ModuleThreadSlot>> slots;
     for(auto i=slots.begin();i!=slots.end();) {
         const auto owner=(*i)->module.lock();
         if(!owner)i=slots.erase(i);
-        else if(owner==module)return (*i)->index;
+        else if(owner==module)return **i;
         else ++i;
     }
-    slots.push_back(std::make_unique<Slot>(Slot{module,module->initialCurrent}));
-    return slots.back()->index;
+    slots.push_back(std::make_unique<ModuleThreadSlot>(ModuleThreadSlot{module,module->initialCurrent,module->initialSuppression}));
+    return *slots.back();
 }
 }
-struct Msm2SettingsHost::Impl final : Msm2SettingsServices,Msm2HeapServices,Msm2MemoryDiagnostics {
+struct Msm2SettingsHost::Impl final : Msm2SettingsServices,Msm2HeapServices,Msm2MemoryDiagnostics,
+                                    msm2::settings::ObjectAllocationServices,msm2::settings::ObjectStatisticsStartup {
     msm2::assets::InstalledImage installed;
     uint64_t pageBytes,largePageBytes;
     PlatformSync sync;
@@ -60,6 +65,9 @@ struct Msm2SettingsHost::Impl final : Msm2SettingsServices,Msm2HeapServices,Msm2
     void* fallback;
     std::string module;
     std::shared_ptr<ModuleThreads> threads;
+    msm2::settings::ObjectStatistics objectStats;
+    std::array<std::string,7> objectNames;
+    std::vector<uint8_t> moduleHeaders;
     std::unique_ptr<Msm2Settings> owner; // Released before every borrowed service/state above.
 
     explicit Impl(const std::string& gameDir)
@@ -74,8 +82,43 @@ struct Msm2SettingsHost::Impl final : Msm2SettingsServices,Msm2HeapServices,Msm2
         // they cannot be replaced by a selected default context or captured table.
         if(entries || ids || contextCount || fallback)Required("live initialized DDL context producer");
         owner=std::make_unique<Msm2Settings>(installed,dispatch,*this);
+        objectStats=Installed<msm2::settings::ObjectStatistics>(installed,0xc1b0e40);
+        constexpr std::array<uint32_t,7> strings{0x837b140,0x837b160,0x837b178,0x837b148,0x837b158,0x52f5450,0x5d39d48};
+        for(size_t i=0;i<strings.size();++i) {
+            const auto bytes=installed.bytes(strings[i],256);
+            const auto* end=static_cast<const uint8_t*>(std::memchr(bytes.data(),0,bytes.size()));
+            if(!end)Required("installed allocation statistic name extent");
+            objectNames[i].assign(reinterpret_cast<const char*>(bytes.data()),size_t(end-bytes.data()));
+        }
+        const uint32_t pe=Installed<uint32_t>(installed,0x3c);
+        const uint16_t sections=Installed<uint16_t>(installed,pe+6),optionalBytes=Installed<uint16_t>(installed,pe+0x14);
+        const auto headers=installed.bytes(0,uint64_t(pe)+0x18+optionalBytes+uint64_t(sections)*40);
+        moduleHeaders.assign(headers.begin(),headers.end());
+        exeName=objectNames[3].c_str();threadsName=objectNames[4].c_str();
+        initAllocatorName=objectNames[5].c_str();threadScratchName=objectNames[6].c_str();
+        //2af63c0 ->30f7d90 requires parser-complete c1b10a4, then2a6bcd0 ->30f7670.
+        //Both native startup callbacks used here (2a6bcc0,3073ab0) are return-only.
+        for(uint32_t rva:{0x2a6bcc0u,0x3073ab0u}) {
+            const auto body=installed.bytes(rva,3);
+            if(body[0]!=0xc2 || body[1] || body[2])Required("installed native statistics return-only callback");
+        }
         dispatch.setBudgetProvider([this](const char* name) {return owner->budget(name);});
     }
+    msm2::settings::ObjectAllocationState ObjectState() {
+        return {owner->memoryState().b,objectStats,objectNames[0].c_str(),objectNames[1].c_str(),objectNames[2].c_str()};
+    }
+    void* Malloc(uint64_t bytes) override {return std::malloc(size_t(bytes));}
+    void Free(void* allocation) override {std::free(allocation);}
+    uint8_t TrackingSuppressed() override {return CurrentThread(threads).suppression;}
+    void BudgetExceeded(void* callback,uint32_t,const char*,uint64_t,uint64_t) override {
+        if(reinterpret_cast<uintptr_t>(callback)!=installed.imageBase()+0x2a6bcc0)
+            Required("live memory budget callback");
+        //Installed2a6bcc0 RET0: no diagnostic/state write, not a selected fallback.
+    }
+    void NegativeBalance(const char*,const char*) override {Required("native negative allocation diagnostic307e3b0");}
+    const void* ModuleImage() override {return moduleHeaders.data();}
+    void TrackingStart() override {} //Installed3073ab0 RET0, checked before startup.
+    void StartupCallback(void*) override {Required("live native statistics startup callback");}
     uint32_t ModuleFilename(std::span<char,256> out) override {
         if(module.size()>=out.size())Required("installed module filename fitting the native buffer");
         std::memcpy(out.data(),module.c_str(),module.size()+1);return uint32_t(module.size());
@@ -119,17 +162,25 @@ struct Msm2SettingsHost::Impl final : Msm2SettingsServices,Msm2HeapServices,Msm2
 };
 Msm2SettingsHost::Msm2SettingsHost(const std::string& gameDir):impl_(std::make_unique<Impl>(gameDir)) {}
 Msm2SettingsHost::~Msm2SettingsHost()=default;
-bool Msm2SettingsHost::initializeSettings() {return impl_->owner->initialize();}
+bool Msm2SettingsHost::initializeSettings() {
+    if(!impl_->owner->initialize())return false;
+    msm2::settings::InitializeObjectStatistics(reinterpret_cast<void*>(impl_->installed.imageBase()+0x2a6bcc0),impl_->ObjectState(),*impl_);
+    return true;
+}
 uint32_t Msm2SettingsHost::registerMainThread() {
     auto& module=*impl_->threads;
-    msm2::scratch::MainThreadState state{module.nextIndex,module.mainIndex,CurrentThread(impl_->threads)};
+    msm2::scratch::MainThreadState state{module.nextIndex,module.mainIndex,CurrentThread(impl_->threads).index};
     return msm2::scratch::RegisterMainThread(state);
 }
 bool Msm2SettingsHost::isMainThread() {
     auto& module=*impl_->threads;
-    const msm2::scratch::MainThreadState state{module.nextIndex,module.mainIndex,CurrentThread(impl_->threads)};
+    const msm2::scratch::MainThreadState state{module.nextIndex,module.mainIndex,CurrentThread(impl_->threads).index};
     return msm2::scratch::IsMainThread(state);
 }
+void* Msm2SettingsHost::allocateObject(uint64_t bytes) {return msm2::settings::AllocateTrackedObject(bytes,impl_->ObjectState(),*impl_);}
+void Msm2SettingsHost::releaseObject(void* allocation) {msm2::settings::FreeTrackedObject(allocation,impl_->ObjectState(),*impl_);}
+uint8_t Msm2SettingsHost::trackingSuppressed() {return impl_->TrackingSuppressed();}
+const msm2::settings::ObjectStatistics& Msm2SettingsHost::objectStatistics() const {return impl_->objectStats;}
 msm2::assets::InstalledImage& Msm2SettingsHost::image() {return impl_->installed;}
 Msm2Memory& Msm2SettingsHost::memory() {return impl_->backing;}
 Msm2Heap& Msm2SettingsHost::heap() {return impl_->dispatch;}

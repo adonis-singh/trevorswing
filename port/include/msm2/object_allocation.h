@@ -23,6 +23,7 @@ struct ObjectAllocationServices : ObjectStatisticsServices {
 };
 struct ObjectStatisticsStartup : ObjectStatisticsServices {
     virtual const void* ModuleImage()=0; //GetModuleHandleA(NULL), readable PE headers
+    virtual int32_t LowerCase(int32_t byte)=0; //3082490 consumes signed bytes through actual UCRT locale
     virtual void TrackingStart()=0; //3073ab0; native return-only implementation
     virtual void StartupCallback(void* callback)=0; //stats+10, only when nonnull
     const char* exeName;

@@ -212,6 +212,7 @@ const msm2::settings::SceneSettings& Msm2Settings::scene() const {impl_->ready()
 const msm2::settings::AssetManagerSettings& Msm2Settings::assetManager() const {impl_->ready();return impl_->assetManager;}
 const msm2::settings::EngineAllocatorSettings& Msm2Settings::allocator() const {impl_->ready();return impl_->allocator;}
 const msm2::settings::SystemMemorySettings& Msm2Settings::memory() const {impl_->ready();return impl_->memory;}
+const msm2::settings::SystemMemorySettings& Msm2Settings::memoryState() const {return impl_->memory;}
 const msm2::settings::EngineSettings& Msm2Settings::engine() const {impl_->ready();return impl_->engine;}
 const msm2::settings::RenderSettings& Msm2Settings::render() const {impl_->ready();return impl_->render;}
 uint8_t Msm2Settings::renderEnable() const {return impl_->source.renderEnable(render());}

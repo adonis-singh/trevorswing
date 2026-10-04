@@ -5,6 +5,7 @@
 #include <string>
 
 namespace msm2::assets {class InstalledImage;}
+namespace msm2::settings {struct ObjectStatistics;}
 namespace tse {
 class Msm2Memory;
 class Msm2Heap;
@@ -18,6 +19,10 @@ public:
     bool initializeSettings();
     uint32_t registerMainThread(); //3083b80 over installed module counter and actual host-thread TLS.
     bool isMainThread(); //30838d0; never registers a thread as a query side effect.
+    void* allocateObject(uint64_t bytes); //30f7460 over actual CRT, authored MemoryConfig and module TLS+b8.
+    void releaseObject(void* allocation); //30f74e0, including native non-prefix/null handling.
+    uint8_t trackingSuppressed(); //Reads this real host thread's installed module TLS template/slot.
+    const msm2::settings::ObjectStatistics& objectStatistics() const;
     msm2::assets::InstalledImage& image();
     Msm2Memory& memory();
     Msm2Heap& heap();

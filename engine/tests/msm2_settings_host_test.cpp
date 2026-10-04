@@ -5,6 +5,7 @@
 #include "msm2/settings_source.h"
 #include "msm2/assets.h"
 #include "msm2/strings.h"
+#include "msm2/object_allocation.h"
 #include "pe.h"
 #include "tse/platform_sync.h"
 #include <array>
@@ -21,6 +22,8 @@ template<class T> void Write(void* p,T value) {std::memcpy(p,&value,sizeof value
 void Require(bool value,const char* message) {if(!value)throw std::runtime_error(message);}
 #define MSABI __attribute__((ms_abi))
 tse::PlatformSync* nativeSync;
+void* nativeModuleImage;
+void* MSABI ModuleImage(const char* name) {Require(!name,"statistics module source must be NULL");return nativeModuleImage;}
 std::string moduleFilename;
 std::array<uint8_t,32> localeInfo;
 uint64_t notices,lockInitializations,locks,unlocks,threadQueries;
@@ -89,6 +92,7 @@ int main() {
         auto crt=ts::PeImage::load(prefix+"ucrtbase.dll");
         auto ntdll=ts::PeImage::load(prefix+"ntdll.dll");
         tse::PlatformSync synchronization;nativeSync=&synchronization;moduleFilename=gameDir+"/Spider-Man2.exe";
+        nativeModuleImage=exe.at(0);exe.ref<void*>(0x529a798)=reinterpret_cast<void*>(&ModuleImage);
         for(const auto& [name,callback]:std::array<std::pair<const char*,const void*>,6>{{
             {"InitializeCriticalSectionAndSpinCount",reinterpret_cast<void*>(&InitializeSection)},
             {"EnterCriticalSection",reinterpret_cast<void*>(&Lock)},
@@ -126,6 +130,8 @@ int main() {
         std::memcpy(exe.at(0x322e0ea),returnBoundary,sizeof returnBoundary);
         Require(OriginalEmbeddedBootstrap(exe.base+0x322e066,source.projectProfile().c_str())==0,"original full bootstrap/parser failed");
         Require(exe.ref<uint8_t>(0xc1b3d58)==1 && exe.ref<uint8_t>(0xc1b10a4)==1,"original startup did not finish");
+        reinterpret_cast<void(MSABI*)(void*)>(exe.at(0x30f7670))(exe.at(0x2a6bcc0));
+        Require(std::memcmp(exe.at(0xc1b0e40),host.objectStatistics().b,sizeof host.objectStatistics().b)==0,"original statistics startup differs");
         Require(exe.ref<int32_t>(0xc1c3d60)==int32_t(containers.size()) && exe.ref<int32_t>(0xc1c3f78)==7,"original registered startup counts differ");
         Require(lockInitializations==1 && locks && locks==unlocks && threadQueries,"original startup missed real OS services");
         Comparison comparison{.expectedHeap=nativeHeap,.actualHeap=Read<const void*>(actual.memory().b+0x30)};

@@ -26,6 +26,8 @@ template<class T>void Dirty(T& v){auto* p=reinterpret_cast<uint8_t*>(&v);for(siz
 alignas(16)std::array<uint8_t,0x180> tls;
 alignas(16)std::array<uint8_t,0x100> teb;
 std::array<void*,1> slots{tls.data()};
+std::array<uint8_t,32> localeInfo;
+int32_t(MSABI* originalLower)(int32_t);
 alignas(16)std::array<uint8_t,0x400> allocation;
 alignas(16)std::array<uint8_t,0x400> moduleImage;
 uint8_t* configuration;ObjectStatistics* statistics;
@@ -59,6 +61,7 @@ struct Services final:ObjectAllocationServices,ObjectStatisticsStartup {
  }
  void NegativeBalance(const char* format,const char* name)override{Observe(4,{uintptr_t(format),uintptr_t(name)});++negative;}
  const void* ModuleImage()override{Observe(5);if(trial%17==0){configuration[0x28]^=1;++mutations;}return moduleImage.data();}
+ int32_t LowerCase(int32_t byte)override {Observe(7,{uint64_t(int64_t(byte))});return originalLower(byte);}
  void TrackingStart()override{} //Original3073ab0 RET0, no observable work or substituted result.
  void StartupCallback(void* callback)override{Observe(6,{uintptr_t(callback)});++startups;statistics->b[0x10]^=0x47;}
 }services;
@@ -67,6 +70,8 @@ void MSABI Free(void* p){services.Free(p);}
 void MSABI Budget(uint32_t i,const char* n,uint64_t p,uint64_t b){services.BudgetExceeded(reinterpret_cast<void*>(&Budget),i,n,p,b);}
 void MSABI Negative(const char* f,const char* n){services.NegativeBalance(f,n);}
 const void* MSABI Module(const char* n){Require(!n,"native module query must be NULL");return services.ModuleImage();}
+void* MSABI Locale(){return localeInfo.data();}
+int32_t MSABI Lower(int32_t b){return services.LowerCase(b);}
 void MSABI Startup(){services.StartupCallback(reinterpret_cast<void*>(&Startup));}
 void Compare(const State& expected,const std::vector<Event>& events,unsigned trial,const char* label){
  const auto actual=Save();checks+=3;++roots;
@@ -97,6 +102,8 @@ int main(){try{
  exe.ref<void*>(0x529b758)=reinterpret_cast<void*>(&Malloc);exe.ref<void*>(0x529b750)=reinterpret_cast<void*>(&Free);
  exe.ref<void*>(0x529a798)=reinterpret_cast<void*>(&Module);exe.patch_jump(0x307e3b0,reinterpret_cast<void*>(&Negative));
  exe.set_import("vcruntime140.dll!memset",reinterpret_cast<void*>(crt.export_va("memset")));
+ Write(localeInfo.data(),0,reinterpret_cast<const uint16_t*>(crt.export_va("_wctype"))+1);Write<uint32_t>(localeInfo.data(),8,1);crt.patch_jump(0x59660,reinterpret_cast<void*>(&Locale));
+ originalLower=reinterpret_cast<int32_t(MSABI*)(int32_t)>(crt.export_va("tolower"));exe.set_import("api-ms-win-crt-string-l1-1-0.dll!tolower",reinterpret_cast<void*>(&Lower));
  const uint32_t tlsIndex=exe.ref<uint32_t>(0xc349cf0);Require(tlsIndex==0,"fixture TLS module index extent");Write(teb.data(),0x58,slots.data());
  uintptr_t priorGs=0;Require(!syscall(SYS_arch_prctl,ARCH_GET_GS,&priorGs)&&!syscall(SYS_arch_prctl,ARCH_SET_GS,teb.data()),"owned GS/TLS");
  struct RestoreGs{uintptr_t p;~RestoreGs(){if(syscall(SYS_arch_prctl,ARCH_SET_GS,p))std::abort();}}restoreGs{priorGs};
@@ -115,7 +122,7 @@ int main(){try{
   const unsigned rotation=trial%33;
   for(unsigned i=0;i<33;++i){std::snprintf(names[i].data(),names[i].size(),"ObjectBudget%u",i);const char* n=i<special.size()?special[i]:names[i].data();const unsigned row=(i+rotation)%33;Write(configuration,0x40+row*32+0xc,NameHash(n));Write(configuration,0x40+row*32+0x10,trial%7==0?uint64_t(0):Random());}
   std::memset(moduleImage.data(),0,moduleImage.size());Write<int32_t>(moduleImage.data(),0x3c,0x80);Write<uint16_t>(moduleImage.data(),0x86,uint16_t(trial%5));Write<uint16_t>(moduleImage.data(),0x94,0x70);
-  for(unsigned i=0;i<4;++i){auto* section=moduleImage.data()+0x108+i*40;std::memcpy(section,i==trial%4?".tls":".text",i==trial%4?5:6);Write<uint32_t>(section,8,trial%13==0?0:uint32_t(Random()%0x100000));Write<uint32_t>(section,0x10,trial%11==0?0:uint32_t(Random()%0x100000));}
+  for(unsigned i=0;i<4;++i){auto* section=moduleImage.data()+0x108+i*40;std::memcpy(section,i==trial%4?(trial%2?".TLS":".tls"):".text",i==trial%4?5:6);Write<uint32_t>(section,8,trial%13==0?0:uint32_t(Random()%0x100000));Write<uint32_t>(section,0x10,trial%11==0?0:uint32_t(Random()%0x100000));}
   const unsigned family=trial%4;const uint64_t amount=trial%11==0?uint64_t(0):trial%13==0?0xfffffffffffffff0ULL:Random();
   void* argument=trial%5==0?nullptr:trial%7==0?allocation.data()+32:allocation.data()+16;
   Write(allocation.data(),0,trial%7==0?allocation.data()+1:allocation.data());Write(allocation.data(),8,amount);
