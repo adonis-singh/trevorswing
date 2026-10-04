@@ -6,16 +6,22 @@
   validation and native Peter/Miles SBS. No domain port duplication or extra agents.
 - Next-natural Run SendUpdate3678e20 now retains PRE packet438B/type2c8B/clock8B;
   player exit164fa10 retains direct PRE nativeTLS640B. Existing filters/caps unchanged,
-  no retake or frozen-corpus mutation. Full MSM2 union57/2772 passes conflict validation.
+  no retake or frozen-corpus mutation. Full MSM2 union57/2773 passes conflict validation.
+- Next-natural ADpre ped50/child PRE256B each merged42591f185; Zip aim11618c0
+  caller1393eb8 target/actor/state+regs PRE/state POST merged51af4bbde. Original
+  instruction/return/matrix-chain bytes independently checked, existing filters/caps
+  retained. Neither completed vehicle nor nightly includes these new fields.
 - Daily `testset.1004-0159` published34/34 state+metadataPASS,78340 frames/208.27GB,
-  frozen57 specs/2769 hooks. Current next-natural57/2772 differs; no frozen-set mutation.
+  frozen57 specs/2769 hooks. Current next-natural57/2773 differs; no frozen-set mutation.
   Source9-sheet viewed;4443 actual video holes retained. No Feel claim.
 - Run14 is ACTIVE on immutable d52d62254/34 explicit sessions,271 replays+228 once,
   9442 planned jobs. Owner unit1652002/verifier1949743; daily610260 waits next day00:05.
   STOP/DONE-aware; do not duplicate or retire this owner while verification is required.
   scratch/testset-verify/audit_run14.py --partial checks completed artifact counters/hash
   and missing job-grid without replays. At completion run without --partial; final
-  numerical/coverage classification and owner handoffs remain required.
+  numerical/coverage classification and owner handoffs remain required. The existing
+  completion unit2114179 already waits exact verifier1949743 via pidfd and performs
+  the final audit automatically; do not start another watcher or suite.
 - `vehicle-player-inputs-1004` finished1374 frames/6397 paired8-task calls,0 non-null
   unreadables/pointer errors. Native NULLs/first AD null vehicle retained;4.40GB memory,
   no skipped pages. Viewed9-sheet:Trevor enters,steers into plaza wall,exits/re-enters.
