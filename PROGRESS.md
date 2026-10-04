@@ -3950,3 +3950,11 @@ published865e68d9b/66afcb14f Linux/Windows+5/5PASS0.10s. Each native/portable
 converter/800005 whole-input-thread-window-clock-order checks0. Clock1M0 retained.
 Actual cached tick/root/window/thread/cursor/hardware services required; no MSG
 synthesis or successful startup claim. Evidence boot/mouse-events-shared.log.
+
+2026-10-04 17:31 — lead: Msm2Memory binds checked guest3134*/LinearHeap calls
+to sole PlatformMemory backing. Shared7b83d6145 Linux/Windows+2/2PASS2.42s:
+64 original/runtime full heap chains/7,039,447 field-offset-payload/error0,
+7,008,256 physical bytes, base-only normalization. OS/query/diagnostic and
+thread paths checked; actual configured manager/Actor/Game still pending.
+Dodge canonical Component prefix shared175f8f0fb dodge_binding8,072,266/0.
+Evidence physical-memory,dodge-component;docs/log/lead.md.

@@ -2311,3 +2311,28 @@ Shared175f8f0fbce33ca77070ac67c63823eca6f6bd25 Linux/Windows+dodge_binding
 target constructor guards/4000030. Existing initialization/lifecycle/mutable
 terminal-service cases retained. Actual Actor/cache/metadata providers remain
 required. Evidence game-loop/dodge-component/{headcheck,checks}.log.
+
+2026-10-04 17:31 — real portable memory binding for native heap services
+
+engine/src/game/msm2_memory.{h,cpp} owns guest flags/error adaptation and
+delegates all backing to renderer's sole PlatformMemory owner. Native page
+quantum and diagnostic/failure callback provider are required. Physical host
+page incompatibility and unported raw allocation types stop explicitly; native
+reserve/commit/free flags are supported, including NULL commits, address
+rounding and whole-reservation decommit via owner's reservationBytes query.
+Actual OS errors retain numeric value/category per thread across successful
+calls; portable diagnostics do not claim Win32 error-number equivalence.
+VirtualAlloc/VirtualFree contract checked against Microsoft memoryapi docs.
+
+Shared7b83d61451acad9ca0c7996501e6a964d4d41c13 Linux/Windows+2/2PASS2.42s:
+MSM2 actual backing64 original/runtime InitAllocator chains/7039447 field/
+offset/payload/error checks0,7008256 real payload bytes. Original3131ab0/
+3131670/3131960 and four3134* wrappers intact, only OS imports+diagnostic bound
+to actual runtime provider. Independently owned reservations normalize ONLY
+base field+8; all other bytes exact, allocations compared by offset. NativeOS
+1671 allocations/129 frees/5 errors. Original protection/default-name failure,
+unaligned commit, whole-reservation decommit, zero-recommit and thread error
+cases positive. Canonical platform_memory_test passed separately. Physical
+page4096 queried from host in fixture, not supplied as Game-ready state.
+Logs physical-memory/{headcheck,checks}.log; actual manager/config/component/
+resource/time/Game hosting still pending, no live Actor or Feel claim.
