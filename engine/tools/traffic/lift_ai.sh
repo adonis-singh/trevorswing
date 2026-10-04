@@ -88,6 +88,8 @@ PY
              --entry '16e40e0=seatedVehicleGate=rcx:ptr,rdx:u32->eax' --export 16e40e0
              --export 15d1e30 --export 15f0a0 --export 164e20 --export 16e64a0
              --export 162d430 --export 162d380
+             --export e8de40 --export e89bb0 --export 16d3980 --export 16d3750 --export de87f0
+             --export 1b60c10 --export 1bb0
              --root 1fc2c70 --root de87f0)  # Retain the existing allocation tree after its callers acquire required services.
     local factory_sites=()
     mapfile -t factory_sites < <(python3 - <<'PY'

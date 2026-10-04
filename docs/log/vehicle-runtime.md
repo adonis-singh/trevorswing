@@ -1553,3 +1553,26 @@ personality answers;old16 native modes51.2M0 retained. Mainfixturemodel expanded
 toactualindexoffset14a,oldRNGseeds/inputcases retained. Native metadata startup,
 CPed/frame/Game producers remain required. Evidence personality/{getter-body.json,
 production.sha256,production-check-final.log,native.log,portable.log,dev-verdict.json}.
+
+2026-10-04 12:24 — fix55 canonical helper dispatch,all bodies unchanged
+
+WorldACK12:23 coversfive existingDD helperexports/binding aliases andtwo
+existingfixture-onlyexports. Complete all1295 DD bodyhashes identical to55;
+no sourceinstructions/guards/defaults/traces changed. Add60 totalvehicleboot
+routes (five previouslyunregisteredhelpers) toexistingordinarydispatch. Known
+boot1b60c10/1bb0 remain nativeboot-owned,only canonicalexport aliases addedfor
+TrafficFixture. Recordingfixture nowroutes those7 andexisting15d1e30 through
+SeatedTaskCall with actual callerCPU/stack/TLS;no callee return orstate fabricated.
+Absentdf5670 andallunobserved existinghelperedges stillfail explicitly. New
+--aa-personality fixture is test-only;actualtable/model metadata producers remain
+required. Sharedheadcheck+17modes59.7M+5tests+full45held/225engine nextpin;
+failed9bc255held log/core retained,nopositivefull55 claim yet.
+
+Existing helper source hashes and guarded instructioncounts:
+- `e8de40`: `b9a6a946fc786b339e1b9a8db3b06b773f5bd099619bc74a1affd8ded4341304`, 43 instruction comments/6 explicit unobserved stops.
+- `e89bb0`: `cca4eb19f1cae1644b4c3a68beb50c341d3db80a4db566dcacf310b98006e18a`, 13 instruction comments/3 explicit unobserved stops.
+- `16d3980`: `0c68a4d8d09e203820e346dcc9fe91b46f83378168bbdb35824876d1e1d908d0`, 23 instruction comments/7 explicit unobserved stops.
+- `16d3750`: `66e55de10cf4550fc92fba63974f1e12b959e34f2c6ef9f541847240ef021daf`, 133 instruction comments/55 explicit unobserved stops.
+- `de87f0`: `b4e4c32fedcdc7ef5599c467c7faf241337f9bbcc769e2fa7b1bf29409a9c5cf`, 22 instruction comments/7 explicit unobserved stops.
+- `1b60c10`: `84e659ec4ea57285f69e88fe18c89a9eace264b94795729430df0343a38cfc91`, 40 instruction comments/19 explicit unobserved stops.
+- `1bb0`: `5cf43855381fcafc35ede81daf6d95e823aebe625c0f8a39f87704502738e63e`, 11 instruction comments/0 explicit unobserved stops.
