@@ -2660,3 +2660,45 @@ emit.py is scratch only; original sources are renderer/model-manager/
 render-settings-*.asm. Next confirming run belongs lead: actual sixth-container
 initialization→ModelManager startup with actual enabled GPU/device/default
 providers. No loaded Actor, live animation or Feel promotion.
+
+
+## 2026-10-04 23:34 — named-object creation for reached namespace startup
+
+Lead/world23:23–25 transferred complete wineserver create_named_object3e210
+and cold1745e into new input_names.h/.cpp. Ambient23:33's same real-thread
+namespace preflight now reaches root initializer27f80; this helper is required
+by that actual startup, not an invented Sessions tree. World retains root,
+directory and namespace initialization. Existing lookupInputNamedObject,
+allocateInputObject/Memory and grab/release APIs remain canonical.
+
+createInputNamedObject(root,ops,name,attributes,descriptor,state,directory,
+namedServices) preserves native empty-name allocation, OBJ_OPENIF existing-object
+status/type gates, length-captured inline name allocation, security rollback,
+actual live ops+78 link dispatch and OBJ_PERMANENT reference/flag writes. Name
+storage is length+0x26, filled55; copied bytes at+24 do not invent a terminator.
+Failure discards the new object directly in native free/type-count/list order;
+it does not run release/destructor/unlink virtuals. Security and link callbacks
+may mutate current thread, descriptor/type fields and name storage; live rereads
+and untouched padding are retained. setSecurity receives descriptor, previous,
+mask15 and actual current process token. linkName receives live callback identity,
+object, record and resolved directory and preserves raw int32 truth semantics.
+Both providers are required; missing security stops explicitly.
+
+Source c9ab06bff990b31b7b61fc5fcf934453c0ae99d0 shared Linux/alltargets+Windows
+PASS. New native/portable2/2PASS2.73s: each30000 original creation calls/150015
+whole-arena/guards/globals/result/callback-state/order/cold/body checks0. Ten
+original parents, including lookup/allocator/mem_alloc/ref/cold, remain intact;
+only required set_sd_from_token_internal and link/lookup virtual boundaries are
+controlled. Fixtures include allocation failures, failed/reused security,
+collision/type errors, raw negative link success and original reference-overflow
+assertions. Existing objects/directory/object_cleanup native+portable6/6PASS7.08s
+same pin; old inputs retained, no repeated full set. No numerical fixture failure
+or tolerance change. Final logs data/scratch/anim-blend/input-names/c9ab06bff/
+{headcheck,test,regression}.log, exit0. Code rebase queue9f6984595.
+
+Character owns the checked descriptor merge3dbe0 and is exporting its return-
+pointer API; no duplicate security body added. World owns directory link27ee0
+and lookup279b0; actual root/type/heap/token/name provider startup stays required.
+Next confirming run: World root27f80 composition and ambient's same namespace
+preflight after real startup binding. This is component proof only: no namespace
+boot return, loaded Actor, playable locomotion or Feel promotion.

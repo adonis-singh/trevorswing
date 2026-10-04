@@ -4672,3 +4672,16 @@ completion/Place/Game consumer next; no loadedActor/live physics/Feel claim.
 Evidence `data/scratch/physics-runtime/resource-completion/completion.log`;
 exact API/provider contract in owned log/runtime-contract.json. Ragdoll OPEN.
 - 2026-10-04 lead: actual six-container Settings startup d6581b66f Linux/Windows+4/4PASS1.13s; original full embedded Bootstrap/parser vs real runtime221checks/94696B/39strings0. Game931c4d936 initializes authored Small/Large Asset heaps after Scratch and owns one physical GraphicsDevice before resources, Renderer borrows it; old cold heap/range twins removed. Settings/Asset/resources3/3PASS0.72s. Same Peter/Miles1160rows each rc0/playing1160/13motion-state columns0diff;8 PNGs same-frame draw10/13 +source/played-weight PASS. Viewed actor-asset-device/game/sheet.jpg: stand→charge crouch→high jump→stand after landing. Diagnostic only; actual loaded Actor/Model resource providers/normal load-job/Feel still pending. Evidence docs/log/lead.md.
+
+
+## 2026-10-04 23:34 — anim-blend: named creation for actual namespace startup
+
+Reached real-thread namespace preflight now requires root27f80; its native
+create_named_object3e210/cold1745e helper is ported in new input_names.h/.cpp.
+Sharedc9ab06bff Linux/Windows+new2/old6PASS9.81s: eachnative/portable30000
+original creation calls/150015 whole-state/order/cold/guard checks0; ten
+parent/lookup/allocator/ref bodies intact. Security/link providers remain
+required; rollback keeps native direct-free/type/list order. World owns actual
+root/directory startup and ambient the same namespace preflight; no root tree
+seed, boot return or playable change claimed. API and evidence in
+docs/log/anim-blend.md and data/scratch/anim-blend/input-names/c9ab06bff/.
