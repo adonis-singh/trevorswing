@@ -8,7 +8,8 @@
 
 namespace tse::vk {
 
-// Original D3D sampler descriptor words, supplied by the checked native header/default/view path.
+// Retained native D3D11 shim descriptor words from the checked header/default/view path.
+// Decode the original shim's streamed-bias marker before constructing the Vulkan sampler.
 // Unsupported reduction, mirror-once and custom border states reject instead of substituting another sampler.
 Programs::Sampler msm2Sampler(Programs::At at,const std::array<uint32_t,13>& descriptor);
 

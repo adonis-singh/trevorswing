@@ -82,6 +82,9 @@ struct Msm2FurFixedStates {
 // Authored texture-header setup2d984e5..598 followed by2d9ad70's primary and four
 // quality descriptors, including native streamed bias and resource-kind anisotropy.
 std::array<std::array<uint32_t,13>,5> msm2TextureSamplers(std::span<const uint8_t> textureHeader);
+// D3D11Device shim2cd43e0 preserves GetDesc's retained words but decodes its >25
+// streamed-bias marker by subtracting50 before the actual D3D12 CreateSampler call.
+std::array<uint32_t,13> msm2DeviceSampler(std::array<uint32_t,13> retainedDescriptor);
 
 // Global noise t107, skin profiles t88 and default BRDF t63. The textures come from installed assets;
 // TextureDefaultsInit 0x2d9f630 assembles BRDF layers from installed PE data. No graphics API dependency.

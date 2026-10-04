@@ -64,6 +64,33 @@ std::vector<std::array<uint32_t,13>> depthStates;
 std::vector<std::array<uint32_t,13>> samplerStates,textureSamplers;
 std::array<uint32_t,4> blendFactor;
 uint64_t deviceReference;
+std::array<uint8_t,0x900> samplerDevice;
+std::array<uint8_t,0x60> samplerObject;
+std::array<uint32_t,13> samplerPhysical,markerDescriptor;
+uint64_t samplerCache=0;
+std::vector<uint32_t> samplerOrder;
+MSABI void* samplerLookup(void* owner,uint32_t) {
+    if(owner!=samplerDevice.data()+8)std::abort();samplerOrder.push_back(1);return nullptr;
+}
+MSABI void* samplerAllocate(uint32_t bytes) {
+    if(bytes!=samplerObject.size())std::abort();samplerOrder.push_back(2);return samplerObject.data();
+}
+MSABI void samplerDescriptor(void* owner,uint64_t* output) {
+    if(owner!=samplerDevice.data()+0x850)std::abort();samplerOrder.push_back(3);*output=0x123456789abcdef0;
+}
+MSABI uint32_t samplerIndex(void* owner,uint64_t handle) {
+    if(owner!=samplerDevice.data()+0x850||handle!=0x123456789abcdef0)std::abort();samplerOrder.push_back(4);return 0xaabbccdd;
+}
+uint64_t samplerGpuDevice;
+MSABI void samplerGpuCreate(void* owner,const uint32_t* words,uint64_t handle) {
+    if(reinterpret_cast<uint64_t>(owner)!=samplerGpuDevice||handle!=0x123456789abcdef0)std::abort();
+    samplerOrder.push_back(5);std::memcpy(samplerPhysical.data(),words,sizeof samplerPhysical);
+}
+MSABI void* samplerInsert(void* owner,uint32_t) {
+    if(owner==samplerDevice.data()+8){samplerOrder.push_back(6);return &samplerCache;}
+    if(owner==samplerDevice.data()+0x38){samplerOrder.push_back(7);return markerDescriptor.data();}
+    std::abort();
+}
 template<size_t N>MSABI int32_t createState(void* owner,const uint32_t* data,uint64_t* output,
                                          std::vector<std::array<uint32_t,N>>& states,uint64_t first) {
     if(reinterpret_cast<uint64_t>(owner)!=nativeStateDevice)std::abort();
@@ -367,5 +394,48 @@ int main() {
     differences+=!samplerGuard;
     std::printf("native texture samplers:200000 original header+five-descriptor factory cases/%zu words/%zu differences,guard%u\n%s\n",
                 samplerChecks,samplerDifferences,unsigned(samplerGuard),samplerDifferences?"FAIL":"PASS");
+    // Whole original D3D11Device shim: retained GetDesc words and the descriptor actually sent to D3D12.
+    // Only cache/heap/descriptor allocation and terminal device services are adapted; native CRC stays live.
+    jump(image,0x3093b20,reinterpret_cast<void*>(&samplerLookup));
+    jump(image,0x30f7460,reinterpret_cast<void*>(&samplerAllocate));
+    jump(image,0x2cba9e0,reinterpret_cast<void*>(&samplerDescriptor));
+    jump(image,0x2cbaf40,reinterpret_cast<void*>(&samplerIndex));
+    jump(image,0x3093350,reinterpret_cast<void*>(&samplerInsert));
+    std::array<uint64_t,23> samplerVtable{};samplerVtable[22]=reinterpret_cast<uint64_t>(&samplerGpuCreate);
+    const uint64_t samplerGpuObject=reinterpret_cast<uint64_t>(samplerVtable.data());
+    samplerGpuDevice=reinterpret_cast<uint64_t>(&samplerGpuObject);put(samplerDevice.data(),0x188,samplerGpuDevice);
+    using NativeSampler=int32_t(MSABI *)(void*,const uint32_t*,uint64_t*);
+    const auto nativeSampler=reinterpret_cast<NativeSampler>(image.va(0x2cd43e0));
+    size_t deviceChecks=0,deviceDifferences=0,marked=0;
+    for(uint32_t mode:{0u,0x40u,0x8000u,0x8040u}) {
+        simd::setcsr((savedCsr&~0x8040u)|mode);
+        for(uint32_t n=0;n<50000;++n) {
+            std::array<uint32_t,13> raw;for(auto& word:raw)word=random();
+            raw[4]=n<256?special[random()%std::size(special)]:uint32_t(random());
+            if(n%8==0)raw[4]=std::bit_cast<uint32_t>(50.f+float(int(n%129)-64)/16.f);
+            if(n%8==1)raw[4]=std::bit_cast<uint32_t>(25.f+float(int(n%3)-1)/65536.f);
+            samplerObject.fill(0xa5);markerDescriptor.fill(0x12345678);samplerCache=0;samplerOrder.clear();
+            uint64_t output=0;const auto result=nativeSampler(samplerDevice.data(),raw.data(),&output);
+            if(result||output!=reinterpret_cast<uint64_t>(samplerObject.data())||samplerCache!=output||
+               samplerOrder.size()<6||!std::equal(samplerOrder.begin(),samplerOrder.begin()+6,std::array<uint32_t,6>{1,2,3,4,5,6}.begin()))std::abort();
+            const bool marker=samplerOrder.size()==7;marked+=marker;
+            const auto physical=tse::msm2DeviceSampler(raw);
+            for(size_t word=0;word<raw.size();++word) {
+                uint32_t retained;std::memcpy(&retained,samplerObject.data()+0x18+word*4,4);
+                deviceChecks+=2;
+                if((physical[word]!=samplerPhysical[word]||raw[word]!=retained)&&deviceDifferences++<12)
+                    std::printf("device sampler mode%x case%u word%zu physical%08x/%08x retained%08x/%08x\n",
+                                mode,n,word,samplerPhysical[word],physical[word],retained,raw[word]);
+                ++deviceChecks;deviceDifferences+=markerDescriptor[word]!=(marker?physical[word]:0x12345678);
+            }
+            uint32_t refs,index;uint64_t handle;
+            std::memcpy(&refs,samplerObject.data()+0x10,4);std::memcpy(&index,samplerObject.data()+0x58,4);
+            std::memcpy(&handle,samplerObject.data()+0x50,8);deviceChecks+=3;
+            deviceDifferences+=refs!=2||index!=0xaabbccdd||handle!=0x123456789abcdef0;
+        }
+    }
+    simd::setcsr(savedCsr);differences+=deviceDifferences;
+    std::printf("native device sampler:200000 whole original shim cases/%zu retained+physical/cache/lifetime words/%zu differences,%zu marker paths\n%s\n",
+                deviceChecks,deviceDifferences,marked,deviceDifferences?"FAIL":"PASS");
     return differences?1:0;
 }

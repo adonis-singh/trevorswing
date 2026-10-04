@@ -107,14 +107,23 @@ int main(int argc,char** argv) {
                 if(border==VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE)for(size_t i=7;i<11;++i)raw[i]=std::bit_cast<uint32_t>(1.f);
                 run(msm2Sampler({3,0},raw),0,0,{VkSamplerAddressMode(u),VkSamplerAddressMode(v),VkSamplerAddressMode(w)},border,linear);
             }
-        for(uint32_t test=0;test<6;++test) {
+        for(uint32_t test=0;test<10;++test) {
             Programs::Sampler sampler{{3,0},VK_FILTER_NEAREST,VK_SAMPLER_MIPMAP_MODE_NEAREST,
                 VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,VK_COMPARE_OP_NEVER,0};
             uint32_t mip=0;
             if(test<4)sampler.bias=float(mip=test);
             else if(test==4)sampler.minLod=sampler.maxLod=float(mip=2);
-            else sampler.bias=3,sampler.maxLod=0;
+            else if(test==5)sampler.bias=3,sampler.maxLod=0;
+            else {
+                mip=test-6;
+                const std::array<uint32_t,13> retained{0,3,3,3,std::bit_cast<uint32_t>(50.f+float(mip)),1,1,0,0,0,0,
+                    0,std::bit_cast<uint32_t>(VK_LOD_CLAMP_NONE)};
+                sampler=msm2Sampler({3,0},retained);
+            }
+            const auto beforeDecoded=gpu.stats().samplerBuilds;
             run(sampler,1,mip,{VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE},VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK);
+            if(test>=6&&gpu.stats().samplerBuilds!=beforeDecoded)
+                throw std::runtime_error("native streamed marker changed the physical sampler cache identity");
         }
         if(repeat&&(gpu.stats().samplerBuilds!=before.samplerBuilds||gpu.stats().pipelineBuilds!=before.pipelineBuilds))
             throw std::runtime_error("restored sampler or pipeline state rebuilt");
@@ -135,6 +144,6 @@ int main(int argc,char** argv) {
     bad.bias=0;bad.minLod=2;bad.maxLod=1;reject(bad);
     bad.minLod=0;bad.maxLod=1;bad.addressW=VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE;reject(bad);
     bad.addressW={};bad.magFilter=VkFilter(99);reject(bad);
-    std::printf("actual samplers:768 3D axis/border/point+linear cases+12 implicit bias/LOD cases/%llu exact channels0,restored sampler/pipeline builds0,guards%zu\nPASS\n",
+    std::printf("actual samplers:768 3D axis/border/point+linear cases+20 implicit bias/LOD/native-marker cases/%llu exact channels0,decoded+restored sampler/pipeline builds0,guards%zu\nPASS\n",
         (unsigned long long)checks,guards);
 }

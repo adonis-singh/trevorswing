@@ -8,7 +8,8 @@
 #include <stdexcept>
 
 namespace tse::vk {
-Programs::Sampler msm2Sampler(Programs::At at,const std::array<uint32_t,13>& d) {
+Programs::Sampler msm2Sampler(Programs::At at,const std::array<uint32_t,13>& retained) {
+    const auto d=msm2DeviceSampler(retained);
     const auto address=[](uint32_t value) {
         switch(value) {
             case 1:return VK_SAMPLER_ADDRESS_MODE_REPEAT;

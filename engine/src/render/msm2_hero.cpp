@@ -213,6 +213,13 @@ std::array<std::array<uint32_t,13>,5> msm2TextureSamplers(std::span<const uint8_
     }
     return result;
 }
+std::array<uint32_t,13> msm2DeviceSampler(std::array<uint32_t,13> descriptor) {
+    const float bias=std::bit_cast<float>(descriptor[4]);
+    // VCOMISS/setb also takes the marker branch for unordered inputs.
+    if(simd::comi_ss(simd::setr_ps(25.f,0,0,0),simd::setr_ps(bias,0,0,0)).cf)
+        descriptor[4]=std::bit_cast<uint32_t>(simd::sub_ss(bias,50.f));
+    return descriptor;
+}
 namespace {
 
 // Fixed game-owned tables used by native render setup. Read only the requested PE section bytes; no PE code
