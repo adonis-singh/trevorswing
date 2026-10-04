@@ -5,7 +5,7 @@
 // mask, flags), model matrices and root motion (0x2936380, quaternion + translation) word for word.
 // Public joint hashes/queries identify matrices by the original rig table, rather than the raw sample stream.
 // Needs the game files.
-// Usage: pose_oracle [trees] [peter|miles] [roots|phase]
+// Usage: pose_oracle [trees] [peter|miles] [roots|phase|events]
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -122,7 +122,8 @@ int main(int argc, char** argv) {
   const uint64_t trees = argc > 1 ? std::strtoull(argv[1], nullptr, 10) : 2000;
   const std::string hero = argc > 2 ? argv[2] : "peter";
   if (hero != "peter" && hero != "miles") return 2;
-  const bool rootsOnly = argc > 3 && std::string(argv[3]) == "roots";
+  const bool eventsOnly = argc > 3 && std::string(argv[3]) == "events";
+  const bool rootsOnly = eventsOnly || (argc > 3 && std::string(argv[3]) == "roots");
   const bool phaseOnly = argc > 3 && std::string(argv[3]) == "phase";
   if (argc > 3 && !rootsOnly && !phaseOnly) return 2;
 
@@ -140,6 +141,7 @@ int main(int argc, char** argv) {
   const msm2::assets::Dat1 locatorData(rigAsset);
   const auto locatorTable = locatorData.Section(0x731CBC2E);
   const auto locatorRecords = locatorData.Section(0x9F614FAB);
+  if (eventsOnly) std::fprintf(stderr, "event model bytes: lookup%zu records%zu\n", locatorTable.size(), locatorRecords.size());
   std::array<uint8_t, 0x150> locatorModel{};
   std::array<uint8_t, 0xe0> locatorInstance{};
   const uint16_t locatorCount = uint16_t(locatorTable.size() / 8);
@@ -147,6 +149,7 @@ int main(int argc, char** argv) {
   const void* tablePtr = locatorTable.data();
   const void* modelPtr = locatorModel.data();
   std::memcpy(locatorModel.data()+0x50, &locatorCount, 2);
+  std::memcpy(locatorModel.data()+0x138, &exeRig, 8);
   std::memcpy(locatorModel.data()+0x140, &recordPtr, 8);
   std::memcpy(locatorModel.data()+0x148, &tablePtr, 8);
   std::memcpy(locatorInstance.data()+0x80, &modelPtr, 8);
@@ -188,6 +191,10 @@ int main(int argc, char** argv) {
     std::memcpy(&nativeEvents, c->exe + 0x78, 8);
     std::memcpy(&portEvents, c->port->record + 0x78, 8);
     k.eq_u32(portEvents != 0, nativeEvents != 0, "native event track presence", clips.size());
+    k.eq_u32(c->port->record[0x48], c->exe[0x48], "native clip segments", clips.size());
+    k.eq_bytes({c->port->record + 0x30, 4}, {c->exe + 0x30, 4}, "native clip flags", clips.size());
+    k.eq_bytes({c->port->record + 0x40, 8}, {c->exe + 0x40, 8}, "native clip rates", clips.size());
+    k.eq_bytes({c->port->record + 0xc0, 2}, {c->exe + 0xc0, 2}, "native event hash count", clips.size());
     if (nativeEvents && portEvents) {
       ++eventTracks;
       std::array<uint8_t, 0x20> expected;
@@ -215,6 +222,7 @@ int main(int argc, char** argv) {
   uint64_t ran = 0, joints = 0, locators = 0, marked = 0;
   uint64_t descending = 0, looping = 0, reverse = 0, held = 0, mirrors = 0, blends = 0;
   uint64_t phaseCalls = 0, phasePositive = 0, phaseNegative = 0, phaseZero = 0;
+  uint64_t commandEvents = 0, eventTrees = 0, eventAdvances = 0;
   for (uint64_t tree = 0; tree < trees; ++tree) {
     for (int row = 0; row < 4; ++row)
       for (int col = 0; col < 3; ++col) parent.m[row][col] = r.uni(-2.0f, 2.0f);
@@ -414,6 +422,54 @@ int main(int argc, char** argv) {
     k.eq_bytes({reinterpret_cast<const uint8_t*>(&roots.fromStart.t), sizeof roots.fromStart.t},
                {controller + 0x5c4, sizeof roots.fromStart.t}, "root-from-start translation", tree);
     k.eq_u32(arena.mark, 0, "frame arena restored", tree);
+    if (eventsOnly || !rootsOnly) {
+      // Retained event output comes from the same commands after 291f4a0 clocks them, without rebuilding nodes.
+      if (eventsOnly && tree % 2) {
+        uint16_t nativeTop;
+        std::memcpy(&nativeTop, exeCmd.data() + 0x1e, 2);
+        msm2::pose::SyncRecord nativeRecord{}, portRecord{};
+        nativeRecord.phase = portRecord.phase = -1.f;
+        for (uint32_t step = 0; step != 3; ++step) {
+          const float delta = step == 0 ? 0.f : step == 1 ? 1.f / 30.f : -1.f / 60.f;
+          cmdAdvance(exeCmd.data(), &nativeRecord, delta, nativeTop);
+          port.Advance(nativeTop, delta, portRecord);
+          k.eq_bytes({reinterpret_cast<const uint8_t*>(&portRecord), sizeof portRecord},
+                     {reinterpret_cast<const uint8_t*>(&nativeRecord), sizeof nativeRecord},
+                     "event retained phase record", tree);
+          ++eventAdvances;
+        }
+      }
+      std::vector<uint8_t> eventStorage((size_t(port.Nodes()) + 1) * 128 * sizeof(msm2::pose::CommandEvent));
+      struct EventArena { uint64_t base; uint32_t capacity, mark, alignment; } output{
+          uint64_t(eventStorage.data()), uint32_t(eventStorage.size()), 0, 16};
+      std::memcpy(reinterpret_cast<void*>(o.exe.base + 0xba9daa0), &output, sizeof output);
+      const msm2::pose::CommandEvent* events = nullptr;
+      uint32_t count = 0;
+      // 293c220 skips event-mask initialization for clips without event flags; later blends can read it.
+      // Give both executors the same caller-owned workspace before the original writes its outputs.
+      std::vector<uint8_t> eventScratch(arena.base, arena.base + arena.capacity);
+      frameRun(&events, &count, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+               locatorModel.data(), exeCmd.data(), nullptr, 0, 0, 2, &arena, 0);
+      const auto actual = msm2::pose::Events(port, rig, eventScratch);
+      k.eq_u32(uint32_t(actual.size()), count, "native command event count", tree);
+      if (count > eventStorage.size() / sizeof(*events) || (count && !events)) return 1;
+      std::vector<msm2::pose::CommandEvent> expected;
+      if (count) expected.assign(events, events + count);
+      for (auto& e : expected) {
+        const uint64_t payload = e.payload & ~uint64_t(1);
+        const auto c = std::find_if(clips.begin(), clips.end(), [&](const auto& c) {
+          return payload >= uint64_t(c->exeAsset.data()) && payload < uint64_t(c->exeAsset.data()+c->exeAsset.size());
+        });
+        if (c == clips.end()) { std::fprintf(stderr, "unknown native event payload tree%llu ptr%llx\n",
+            (unsigned long long)tree, (unsigned long long)e.payload); return 1; }
+        e.payload = uint64_t((*c)->clip->Asset().data()) + (payload-uint64_t((*c)->exeAsset.data())) + (e.payload & 1);
+      }
+      k.eq_bytes({reinterpret_cast<const uint8_t*>(actual.data()), actual.size()*sizeof(actual[0])},
+                 {reinterpret_cast<const uint8_t*>(expected.data()), expected.size()*sizeof(expected[0])},
+                 "whole native command events", tree);
+      k.eq_u32(arena.mark, 0, "event arena restored", tree);
+      commandEvents += count; eventTrees += count != 0;
+    }
     ++ran;
     if (!rootsOnly) joints += n;
   }
@@ -421,6 +477,10 @@ int main(int argc, char** argv) {
               hero.c_str(), clips.size(), (unsigned long long)ran,
               (unsigned long long)joints, (unsigned long long)locators, locatorCount, staticLocators);
   std::printf("native event placement: %zu whole tracks, %zu clip presence checks\n", eventTracks, clips.size());
+  if (eventsOnly || !rootsOnly) std::printf("native command events: %llu records, %llu nonempty trees\n",
+      (unsigned long long)commandEvents, (unsigned long long)eventTrees);
+  if (eventsOnly) std::printf("retained event advances: %llu (zero/positive/negative)\n", (unsigned long long)eventAdvances);
+  if (eventsOnly && !commandEvents) { std::fprintf(stderr, "no native event coverage\n"); return 1; }
   if (!phaseOnly) std::printf("native frame root: %llu current-subtree marks, every seventh tree unmarked\n", (unsigned long long)marked);
   std::printf("command windows: %llu descending, %llu loop, %llu reverse, %llu held; %llu mirrors, %llu blends\n",
               (unsigned long long)descending, (unsigned long long)looping, (unsigned long long)reverse,

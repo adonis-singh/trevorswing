@@ -33,7 +33,7 @@ data/venv/bin/python re/lift_msm2.py 0x2921c50 animOpsRun \
   --entry 0x293fc90=modifierBuild='rcx:u64,rdx:ptr,r8:u32,xmm3:f32,s28:f32->rax' \
   --entry 0x2940780=modifierApply='rcx:ptr,rdx:ptr->void' \
   --entry 0x2928670=modelMatrices='rcx:ptr,rdx:ptr,r8:ptr,r9:u32->void' \
-  --global 0x9efcdf0=kCompact --global 0x9efcc70=kMirrorMasks --global 0xc10e6a0='&g_cmdTimeScale' \
+  --global 0x9efcbe0=kCommandSizes --global 0x9efcdf0=kCompact --global 0x9efcc70=kMirrorMasks --global 0xc10e6a0='&g_cmdTimeScale' \
   --global 0x9efc190=kTranslationScale --global 0xa0199c0=kIdentityQuat \
   "${root_globals[@]}" \
   --call 0x3132ba0='g[0] = poseAlloc(g[1], g[2], g[8]);' \
@@ -52,5 +52,5 @@ data/venv/bin/python re/lift_msm2.py 0x2921c50 animOpsRun \
   --call 0x292c040='poseUnported(0x292c040);' --call 0x50672d0=';' \
   --call 0x30838d0='poseUnported(0x30838d0);' --call 0x2a6c730='poseUnported(0x2a6c730);' \
   --call 0x2938a90='poseUnported(0x2938a90);' --call 0x28f8f00='poseUnported(0x28f8f00);' \
-  --call 0x3080580='poseUnported(0x3080580);' \
+  --call 0x3080580='poseSort(c);' \
   | sed 's/[[:blank:]]*$//' > port/pose/vm.inc

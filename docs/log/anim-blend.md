@@ -1637,3 +1637,36 @@ Native event executor2938e10 produces32-byte array/count through its first two a
 joint lookup input at s50 is required. Rig.Record is only the50-byte skeleton and must not be cast to that
 model resource. Event collection/retained graph replay integration remains pending; no actor/audio hosting
 or full-suite/Feel claim. Scratch command-events/*.asm retains complete caller/callee disassembly.
+
+
+## 2026-10-04 02:29 — Native command events and graph delivery metadata
+
+pose::Events runs original2938e10/293c830/293e8c0 command selection and blend execution,
+returning its32-byte records in native order. It requires the owning Rig's installed model locator/joint
+tables and caller-owned retained scratch. Payloads borrow the living Clips, preserve their native low-bit
+flag, and are not dispatched to any actor/audio handler. The output bump allocator ba9daa0 is scoped to
+this call; comparator3080840/293e760 uses the existing native Qsort. Command descriptor9efcbe0's consumed
+byte and clip segment48/authored hash tablea0/c0 are placed from original/installed inputs.
+
+Initial broad50k Peter event comparison exposed15 differences in8 trees. Original empty-clip293c220
+preserves event joint-mask scratch bytes, which later blending reads; the original and port fixtures had
+different recycled workspaces. The API now requires that workspace as an actual caller input, and the
+oracle copies the identical native pre-call bytes before either execution. No output masks, event skips,
+zeroing patch, ordering relaxation or tolerance. Earlier failure logs and GDB evidence are retained in
+command-events/executor-full and trace-{nodes,filter}-rare.log.
+
+Native Peter50k command trees/75k zero-positive-negative retained updates now pass585172 comparisons0;
+217703 actual output records across30768 nonempty trees. Peter full2000-tree pose including event output
+passes1156172 checks0. Miles/portable broad checks are still active at this checkpoint, so this is not a
+whole-graph or full-suite claim. Logs command-events/executor-workspace.
+
+Graph::Evaluate also omitted original28de0e4..28de267's post-emitter command fields: node time mapping,
+instance duration, handle, class and flags. It now copies the same original fields after a successful
+clip emitter. Extended graph_query_oracle executes that actual write block via Site on emitted commands
+from64 installed single-clip classes,64k cases per SIMD path: native+portable each3346051 total checks0
+(includes prior phase/mask/retained/Ready proof). Logs command-events/metadata/{native,portable}.log.
+
+Retained graph replay consumption is still pending. Fresh run14 fall_rt100 has entity4302-4303 and four
+fall-event differences; Peter Swing-launch28 retained updates remain explicit unsupported in that pin.
+The immutable full34 verifier is not rerun or changed. Actor/resource identity and event/audio delivery
+remain required owner inputs; no runtime/Feel promotion.

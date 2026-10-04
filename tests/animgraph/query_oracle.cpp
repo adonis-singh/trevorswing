@@ -1,6 +1,7 @@
 // Native 28dbb30 phase clock, 28d4560 completion masks and 28d7b40 selected-clip readiness.
 // Ready receives already resolved node inputs: only 28d9da0's duration/resolution boundary is hosted;
 // native 28db610, node dispatch, command emission, identity hashing and save/restore run unchanged.
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -12,6 +13,7 @@
 
 #include "msm2/animgraph.h"
 #include "oracle.h"
+#include "../math/site.h"
 
 #define MSABI __attribute__((ms_abi))
 namespace {
@@ -276,6 +278,72 @@ void readiness(ts::Oracle& o, ts::Checker& k, const char* dir) {
   std::printf("native ready %llu cases, %llu empty, %llu resolved\n", (unsigned long long)cases,
               (unsigned long long)empty, (unsigned long long)ready);
 }
+
+// Compare the graph's actual emitted clip commands with the original post-emitter write block. Pose/root
+// sampling does not consume these event fields, so its existing command oracle could not cover this write.
+void clipMetadata(ts::Oracle& o, ts::Checker& k, const char* dir) {
+  site::Patch stop(o.exe.base + 0x28de26a);
+  const assets::Archives archives(std::string(std::getenv("HOME")) + "/Games/MSM2");
+  uint64_t cases = 0, classes = 0;
+  for (const char* hero : {"peter", "miles"}) {
+    const auto data = Data::Load(std::string(dir) + "/" + hero + ".tsag");
+    const pose::Rig rig(archives.Extract(HeroModel(hero)));
+    const auto sets = Animsets(archives, hero);
+    const Clips clips(archives, sets, rig);
+    std::vector<uint32_t> roots;
+    for (const auto& [hash, cls] : data->classes)
+      if (cls.nodes() == 1 && cls.blob.at(cls.root() + 4) == 1) roots.push_back(hash);
+    std::sort(roots.begin(), roots.end());
+    uint32_t checkedClasses = 0;
+    for (const uint32_t hash : roots) {
+      Graph graph(data, [](int) { return 0; });
+      graph.SetTag(0x06341694, 0x4796a3f6);
+      graph.SetTag(0x5398d53b, 0xf467ab84);
+      graph.SetTag(0x6db5aa73, 0x0434dc07);
+      const auto& probe = graph.Probe(hash);
+      if (!graph.NodeClip(probe, probe.cls->root()) || probe.cls->layer() >= 24) continue;
+      const auto handle = graph.Request(hash, 0.f);
+      auto* in = const_cast<Instance*>(graph.ByHandle(handle));
+      const auto off = in->cls->root();
+      for (uint32_t j = 0; j != 1000; ++j) {
+        // Authored node mapping fields include arbitrary bit patterns; the native write is a copy.
+        put(in->blob.data(), off + 0x5c, draw());
+        put(in->blob.data(), off + 0x60, draw());
+        in->flags &= ~(kAutoOut | kBlendIn | kBlendOut);
+        pose::Commands commands(0x4000, 0x32, 0);
+        const Graph::Emit emit{commands, clips};
+        graph.Advance(0.f, &emit);
+        if (commands.Nodes() != 1 || commands.Top() == 0xffff) std::abort();
+        const auto* command = reinterpret_cast<const uint8_t*>(get<uint64_t>(commands.Data(), 0x10)) + commands.Top();
+        if (command[0] != 1) std::abort();
+        std::array<uint8_t, 72> expected;
+        std::memcpy(expected.data(), command, expected.size());
+        // Restore 291fea0's original defaults before running the original graph's metadata writes.
+        put(expected.data(), 0x18, uint64_t(0x3f800000));
+        put(expected.data(), 0x20, uint64_t(0));
+        put(expected.data(), 0x28, uint64_t(0));
+        put(expected.data(), 0x30, uint32_t(0));
+        alignas(16) std::array<uint8_t, 0x470> nativeInstance{};
+        put(nativeInstance.data(), 0, hash);
+        put(nativeInstance.data(), 4, in->flags & ~kPushed);  // Clock sets kPushed only after Evaluate.
+        put(nativeInstance.data(), 0x400, in->duration);
+        put(nativeInstance.data(), 0x42c, in->handle);
+        auto context = site::fresh();
+        context.gpr[site::RAX] = uint64_t(expected.data());
+        context.gpr[site::RDI] = uint64_t(in->blob.data() + off);
+        context.gpr[site::RSI] = uint64_t(nativeInstance.data());
+        site::Ctx result;
+        site::run(o.exe.base + 0x28de0e4, context, result);
+        k.eq_bytes({command, expected.size()}, expected, "native graph clip event metadata", cases++);
+      }
+      ++classes;
+      if (++checkedClasses == 32) break;
+    }
+    k.eq_u32(checkedClasses != 0, 1, "clip metadata class coverage", cases);
+  }
+  std::printf("native clip event metadata %llu emitted commands across %llu installed classes\n",
+              (unsigned long long)cases, (unsigned long long)classes);
+}
 }
 int main(int argc, char** argv) {
   if (argc != 2) { std::fprintf(stderr, "usage: graph_query_oracle <graph dir>\n"); return 2; }
@@ -286,5 +354,6 @@ int main(int argc, char** argv) {
   retained(o, k, argv[1]);
   masks(o, k);
   readiness(o, k, argv[1]);
+  clipMetadata(o, k, argv[1]);
   return k.report();
 }

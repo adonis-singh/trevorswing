@@ -171,4 +171,17 @@ struct ControllerRoots {
 // Other controller outputs (events/entity pose) are not run.
 ControllerRoots FrameRoots(const Commands& commands);
 
+// 2938e10's 32-byte event output, in native order. Payload pointer bit0 carries the native flag; the remaining
+// values/metadata are preserved without translating them into an actor/event service. Payloads borrow Clips.
+struct CommandEvent {
+  uint64_t payload;
+  float time, value;
+  uint32_t metadata[4];
+};
+static_assert(sizeof(CommandEvent) == 32);
+// Native command event selection/blending, using the installed model's real locator/joint tables from Rig.
+// Runs no actor handler or audio dispatch. The Commands and their Clips must remain alive through consumption.
+// Scratch is caller-owned and retained: native empty-clip paths preserve some joint-mask allocation bytes.
+std::vector<CommandEvent> Events(const Commands& commands, const Rig& rig, std::span<uint8_t> scratch);
+
 }  // namespace msm2::pose

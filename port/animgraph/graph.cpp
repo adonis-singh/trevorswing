@@ -758,7 +758,18 @@ void Graph::Evaluate(Instance& in, uint32_t off, const Emit* emit, uint32_t* cli
           if (in.flags & 0x10000000) Fail("clip node of an instance with flag 0x10000000 (0x291fba0, not ported)");
           // 0x28dbef0 resolves the clip and its animset/model modifier together (0x28f87c0). A recorded blob's
           // +0x48 is a game-pool handle; the host builds the same modifier from this stack's bone data.
-          cmds->ClipModified(emit->clips.Get(c->key), emit->clips.Modifier(c->key), t, t, t0, flags, tag);
+          if (uint8_t* cmd = cmds->ClipModified(emit->clips.Get(c->key), emit->clips.Modifier(c->key),
+                                               t, t, t0, flags, tag)) {
+            // 28de0e4..28de267: instance/node event time mapping and delivery identity after the emitter.
+            auto put = [cmd]<class T>(uint32_t offset, T value) { std::memcpy(cmd + offset, &value, sizeof value); };
+            put(0x18, At<uint32_t>(b, off + 0x10));
+            put(0x1c, in.duration);
+            put(0x20, At<uint32_t>(b, off + 0x5c));
+            put(0x24, At<uint32_t>(b, off + 0x60));
+            put(0x28, in.handle);
+            put(0x2c, in.cls->hash());
+            put(0x30, in.flags);
+          }
         }
         ClipRecord(Rec(b, off), *c, t);
         if (clipHash)

@@ -7,6 +7,7 @@
 
 #include "../../engine/src/core/lifted/crt.h"
 #include "msm2/assets.h"
+#include "msm2/qsort.h"
 #include "tse/simd.h"
 
 namespace msm2::pose {
@@ -16,6 +17,11 @@ namespace lifted {
   std::fprintf(stderr, "msm2 pose: %s\n", what);
   std::abort();
 }
+
+// 2921050 reads only byte0 of each 16-byte command descriptor at image+9efcbe0.
+struct CommandSize { uint8_t bytes, unused[15]; };
+const CommandSize kCommandSizes[9] = {{8, {}}, {72, {}}, {192, {}}, {24, {}}, {24, {}},
+                                     {24, {}}, {32, {}}, {12, {}}, {216, {}}};
 
 // .data 0x149efcdf0: pshufb masks gathering the 16-bit lanes of a 4-bit mask's set bits (16 x 16 B).
 alignas(16) const uint8_t kCompact[0x100] = {
@@ -139,7 +145,19 @@ uint64_t poseModifier(uint64_t handle) {
 
 #include "../../engine/src/core/lifted/runtime.h"
 
-uint64_t G(uint64_t rva) { return rva; }
+// 312a050's event-output bump allocator at ba9daa0: base/capacity/mark/alignment (+10).
+struct EventArena {
+  uint64_t base;
+  uint32_t capacity, mark, alignment;
+};
+thread_local EventArena* eventArena = nullptr;
+uint64_t G(uint64_t rva) {
+  if (rva == 0xba9daa0) {
+    if (!eventArena) Fail("event allocation outside command evaluation");
+    return uint64_t(eventArena);
+  }
+  return rva;
+}
 [[noreturn]] void liftBadTarget(uint64_t site, uint64_t target) {
   std::fprintf(stderr, "msm2 pose: jump at %#llx to %#llx\n", (unsigned long long)site, (unsigned long long)target);
   std::abort();
@@ -165,6 +183,30 @@ void poseSample(LiftCpu& c, bool simd) {
   std::memcpy(reinterpret_cast<void*>(g[8]), hashes.data(), hashes.size() * 4);
   const uint32_t end = 0xffffffffu;
   std::memcpy(reinterpret_cast<uint8_t*>(g[8]) + hashes.size() * 4, &end, 4);
+}
+
+// 3080580 uses the canonical native Qsort; its two event-path comparators are 3080840 and 293e760.
+void poseSort(LiftCpu& c) {
+  const auto* g = c.g;
+  if (int64_t(g[2]) <= 0) return;
+  const auto comparator = rd<uint64_t>(g[9] + 8);
+  msm2::QsortCmp cmp;
+  if (comparator == G(0x3080840)) {
+    if (g[8] != 4) Fail("unexpected event joint sort width");
+    cmp = [](const void* a, const void* b) {
+      const auto x = rd<uint32_t>(uint64_t(a)), y = rd<uint32_t>(uint64_t(b));
+      return (x > y) - (x < y);
+    };
+  } else if (comparator == G(0x293e760)) {
+    if (g[8] != 32) Fail("unexpected event record sort width");
+    cmp = [](const void* a, const void* b) {
+      const auto x = rd<float>(uint64_t(a) + 8), y = rd<float>(uint64_t(b) + 8);
+      return (x > y) - (x < y);  // native unordered/equal comparisons both return zero
+    };
+  } else {
+    Fail("unported event comparator");
+  }
+  msm2::Qsort(reinterpret_cast<void*>(g[1]), size_t(g[2]), size_t(g[8]), cmp);
 }
 
 #include "vm.inc"
@@ -320,9 +362,14 @@ Clip::Clip(const assets::AnimClip& c) : clip(c) {
   Put<uint16_t>(record + 0x34, c.frames);
   Put<float>(record + 0x40, c.fps);
   Put<float>(record + 0x44, c.duration);
+  record[0x48] = h[0x14];  // 28b6ad7: clip segment count, used by native event times
   Put<uint64_t>(record + 0x68, uint64_t(motion.data()));
   // 28b722a..28b72b7 places the event header while preserving its unwritten bytes.
   const assets::Dat1 d(c.Asset());
+  // 28b6ba6/28b6bfd: 293f170 uses the full authored hash table to build event joint masks.
+  const auto hashes = d.Find(0xa3b26640);
+  Put<uint64_t>(record + 0xa0, uint64_t(hashes.data()));
+  Put<uint16_t>(record + 0xc0, uint16_t(hashes.size() / 4));
   const auto events = d.Find(0xdbf17de9);
   if (!events.empty()) {
     if (events.size() < 10 || events.data() + sizeof events_ > d.base + d.size)
@@ -462,6 +509,43 @@ ControllerRoots FrameRoots(const Commands& commands) {
   std::memcpy(&r.fromStart.q, controller + 0x5b4, sizeof r.fromStart.q);
   std::memcpy(&r.fromStart.t, controller + 0x5c4, sizeof r.fromStart.t);
   return r;
+}
+
+std::vector<CommandEvent> Events(const Commands& commands, const Rig& rig, std::span<uint8_t> scratch) {
+  const ModifierScope modifiers(commands);
+  if (Get<uint32_t>(commands.Data()) & 0xf0000) Fail("command buffer with errors");
+  // Only these model members are read by 2afcb10/2afca60, the original event-group locator/joint lookup.
+  // Populate them from the owning installed model, rather than casting the 50-byte skeleton as a model.
+  const assets::Dat1 model(rig.Asset());
+  const auto table = model.Find(0x731cbc2e), records = model.Find(0x9f614fab);
+  if (table.size() % 8 || table.size() / 8 > 0xffff)
+    Fail("invalid event model locator tables");
+  // The record section also contains variable-size authored data after its 64-byte locator records.
+  for (size_t off = 0; off < table.size(); off += 8)
+    if (Get<uint32_t>(table.data() + off + 4) >= records.size() / 64)
+      Fail("event locator index outside the model record section");
+  alignas(16) uint8_t lookup[0x150] = {};
+  Put<uint16_t>(lookup + 0x50, uint16_t(table.size() / 8));
+  Put<uint64_t>(lookup + 0x138, uint64_t(rig.Record()));
+  Put<uint64_t>(lookup + 0x140, uint64_t(records.data()));
+  Put<uint64_t>(lookup + 0x148, uint64_t(table.data()));
+  if (scratch.empty() || scratch.size() > 0xffffffffu) Fail("invalid command event scratch capacity");
+  thread_local std::vector<uint8_t> storage;
+  storage.resize((size_t(commands.Nodes()) + 1) * 128 * sizeof(CommandEvent));
+  Arena arena{uint64_t(scratch.data()), uint32_t(scratch.size()), 0, 0, 16, 0};
+  EventArena output{uint64_t(storage.data()), uint32_t(storage.size()), 0, 16};
+  if (eventArena) Fail("nested command event evaluation");
+  eventArena = &output;
+  const void* events = nullptr;
+  uint32_t count = 0;
+  frameRun(&events, &count, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, lookup,
+           commands.Data(), nullptr, 0, 0, 2, &arena, 0);
+  eventArena = nullptr;
+  if (arena.mark != 0) Fail("command event executor left the arena mark");
+  if (count > storage.size() / sizeof(CommandEvent) || (count && !events)) Fail("invalid command event output");
+  std::vector<CommandEvent> out(count);
+  if (count) std::memcpy(out.data(), events, count * sizeof(CommandEvent));
+  return out;
 }
 
 Mat4 Pose::Joint(uint32_t hash) const {

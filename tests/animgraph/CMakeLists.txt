@@ -5,7 +5,7 @@ add_executable(instance_param_oracle instance_param_oracle.cpp ${PROJECT_SOURCE_
 target_link_libraries(instance_param_oracle PRIVATE msm2port)
 add_test(NAME instance_param_oracle COMMAND instance_param_oracle ${PROJECT_SOURCE_DIR}/data/anim/graph)
 
-add_executable(graph_query_oracle query_oracle.cpp)
+add_executable(graph_query_oracle query_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/site.cpp)
 target_link_libraries(graph_query_oracle PRIVATE swingoracle)
 add_test(NAME graph_query_oracle COMMAND graph_query_oracle ${PROJECT_SOURCE_DIR}/data/anim/graph)
 add_executable(graph_blend_oracle blend_oracle.cpp)
