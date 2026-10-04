@@ -96,6 +96,28 @@ def camera_pose(rows: dict[int, dict], n: int) -> tuple[list[float], tuple[float
     return [float(r[f"{k}_{a}"]) for a in "xyz"], (-math.sin(rz) * math.cos(rx), math.cos(rz) * math.cos(rx), math.sin(rx))
 
 
+def displayed_camera_pose(rows: dict[int, dict], n: int) -> tuple[list[float], tuple[float, float, float]]:
+    """Validate active SET_CAM against its next rendered getter; GTA owns the hand-back view."""
+    command, shown = rows[n], rows[n + 1]
+    if not all(math.isfinite(float(shown[f'cam_{field}'])) for field in ('x', 'y', 'z', 'rx', 'ry', 'rz', 'fov')):
+        raise RuntimeError(f'row {n}: nonfinite rendered camera')
+    if command['host'] != 'gta':
+        if command.get('camera_written') != '1':
+            raise RuntimeError(f'row {n}: no actual host camera command')
+        for field in ('x', 'y', 'z', 'rx', 'ry', 'rz', 'fov'):
+            expected = float(command[f'host_cam_{field}'])
+            actual = float(shown[f'cam_{field}'])
+            if not math.isfinite(expected) or not math.isfinite(actual):
+                raise RuntimeError(f'row {n}: nonfinite camera {field}')
+            angle = field in ('rx', 'ry', 'rz')
+            delta = abs((actual - expected + 180) % 360 - 180) if angle else abs(actual - expected)
+            # main.cpp prints angles to .001 degrees; position/FOV matched exactly on all438 active rows.
+            if delta > (0.001000001 if angle else 0):
+                raise RuntimeError(f'row {n}: camera command does not match its rendered {field}')
+    rx, rz = math.radians(float(shown['cam_rx'])), math.radians(float(shown['cam_rz']))
+    return [float(shown[f'cam_{a}']) for a in 'xyz'], (-math.sin(rz) * math.cos(rx), math.cos(rz) * math.cos(rx), math.sin(rx))
+
+
 def cut_excess(eye: list[list[float]], ped: list[list[float]]) -> float:
     """Over three frames: how much more the camera's position changes its motion than the hero's does (m). Near 0 when
     the camera follows (a landing stops both), large when it jumps while the hero moves on."""
@@ -111,10 +133,11 @@ def view_angle(a, b) -> float:
     return math.degrees(math.atan2(math.hypot(*cross), sum(x * y for x, y in zip(a, b))))
 
 
-def camera_steps(rows: dict[int, dict], s: int) -> tuple[float, float]:
+def camera_steps(rows: dict[int, dict], s: int, pose=None) -> tuple[float, float]:
     """From row s - 1 to s: the change of the camera's offset from the ped (m) and of its view (deg). Per frame, as the
     user's rule: a collision pull-in is one frame at any frame rate (MSM2 runs ~38 fps, GTA 60)."""
-    (ea, fa), (eb, fb) = camera_pose(rows, s - 1), camera_pose(rows, s)
+    pose = camera_pose if pose is None else pose
+    (ea, fa), (eb, fb) = pose(rows, s - 1), pose(rows, s)
     off = [eb[i] - float(rows[s][k]) - ea[i] + float(rows[s - 1][k]) for i, k in enumerate("xyz")]
     ang = view_angle(fa, fb)
     return math.hypot(*off), ang
@@ -138,7 +161,10 @@ def swing_facing(rows: dict[int, dict], frames: list[int]) -> tuple[list, list[s
     return over, sorted(unknown)
 
 
-def checks(rows: dict[int, dict], root: dict[int, Mat], frames: list[int]) -> dict:
+def checks(rows: dict[int, dict], root: dict[int, Mat], frames: list[int], *, camera_source: str = 'follow') -> dict:
+    if camera_source not in ('follow', 'displayed'):
+        raise ValueError(f'unknown camera source {camera_source}')
+    pose = camera_pose if camera_source == 'follow' else displayed_camera_pose
     trav = [s for s in frames if rows[s]["host"] != "gta" and s + 1 in rows]
     playing = sum(rows[s + 1]["anim_playing"] == "1" for s in trav)
     steps = [(turn_deg(root[s], root[s + 1]), s) for s in frames
@@ -172,7 +198,7 @@ def checks(rows: dict[int, dict], root: dict[int, Mat], frames: list[int]) -> di
     over = []
     for s, hs in held.items():
         if hs <= limits.keys() and s + 1 in rows:
-            pos, ang = camera_steps(rows, s)
+            pos, ang = camera_steps(rows, s, pose)
             lim = max(limits[h][0] for h in hs), max(limits[h][1] for h in hs)
             if pos > lim[0] or ang > lim[1]:
                 over.append([s, "/".join(sorted(hs)), round(pos, 1), round(ang), round(lim[0], 1), round(lim[1])])
@@ -184,7 +210,7 @@ def checks(rows: dict[int, dict], root: dict[int, Mat], frames: list[int]) -> di
             continue
         lim = max(limits[h][2] for h in hs)
         for g in (s, s + 1):
-            eye = [camera_pose(rows, n)[0] for n in (g - 2, g - 1, g)]
+            eye = [pose(rows, n)[0] for n in (g - 2, g - 1, g)]
             ped = [[float(rows[n][k]) for k in "xyz"] for n in (g - 2, g - 1, g)]
             if (x := cut_excess(eye, ped)) > lim:
                 over.append([g, "cut " + ">".join((rows[s - 1]["host"], rows[s]["host"])), round(x, 2), round(lim, 2)])

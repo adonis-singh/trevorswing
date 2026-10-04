@@ -68,6 +68,44 @@
   still requires selected compositor commit/present ID→PipeWire SPA sequence.
 
 
+### 10-04 23:11 — Complete matched capture; displayed camera source checked
+
+`phase1-fall-present-settled-20261004-225539`, pin e2bb6eeb8/core
+9ce93045a8adf69d23639e6845873cda3146987e, passes the former preparation abort
+and completes862 actual native PAD/f64 dt rows. Written PAD and all input CSV
+fields match exactly at authored precision.430/438 traversal rows play, root
+step17.5deg; hand-back556→676 retains the full2s upright/on-foot observation
+with0 falls/ragdolls, minimum root-up0.680 and5.083s total tail. Viewed nine-frame
+sheet:Trevor jumps, swings, dives, crouch-lands and stands. Unit2913f41e exited0,
+owners667245/667247/667747 ended, GTA/quiet locks released.
+
+The numerical comparison keeps743 rows and no inherited city split: camera
+distance first169, velocity/energy/height/rope186, path188, class530 and state556
+fail. Host independently reproduces four167..170 collision queries exactly;
+prop_wall_light_02a at276.430/−52.321/83.494 obstructs camera168, while the native
+query is clear until177. This is retained physical geometry evidence, not a
+camera-math fix or acceptance. Source/provenance boundaries are now concrete.
+
+The actual displayed-camera checker validates all438 active SET_CAM commands
+against next GET_FINAL XYZ/FOV exactly and Euler angles within their printed
+0.001deg precision. The inactive hand-back556 command was not displayed; the
+checker retains GTA's actual rendered getter there. It selects this source only
+with the validated native Primary/image/PAD map and retains raw Follow checks.
+All unchanged Feel limits pass for the displayed stage; raw Follow keeps its two
+failures. Missing command/wrong position/wrong angle guards reject, and the saved
+legacy872-row check remains identical. Limits SHAd5b6ebcd2eac74659f70e7c59f36b0a9afbc10d787c0ab28f4dc181b619d09a8 is unchanged.
+
+Correction to the earlier answers-scope assumption:15ab actually captures1588
+trk_update/sph_input calls and1202 collision pairs. The two new pinned answers
+checks both abort on absent tm_pointlaunch; the old source lacked trk_update.
+Both failures remain in `comparison-answers`. Lead owns absent-family→explicit
+coverage failure/continue reading, without default answers. No passing SBS or
+READY; physical/numerical failures and reference EOS861 stay explicit.
+
+Evidence: named session `delivery-summary.json`/`delivery-sheet.jpg`; scratch
+`delivery-fall/present-remap/matched-host/{camera-source-check,comparison/channels,
+comparison-answers/manifest}.json` and host camera source/query witness.
+
 ### 10-04 22:54 — Native preparation shake measured; wait preserves its completion
 
 Session `phase1-fall-preparation-getters-20261004-224659` on published5c777d32c

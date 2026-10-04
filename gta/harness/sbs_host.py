@@ -1457,7 +1457,16 @@ def script_checks(gdir: Path, name: str, meta: dict, ss: list[int]) -> dict:
         # the checks; no camera/root step may be hidden inside the traversal segment.
         rows = {s: r for s, r in rows.items() if s >= start}
         root = {s: r for s, r in root.items() if s >= start}
-    return feelcheck.checks(rows, root, ss)
+    raw = feelcheck.checks(rows, root, ss)
+    sys.path.insert(0, str(ROOT / 'harness'))
+    from presentation import native_video_map
+    if native_video_map(ROOT / meta['msm2']) is None:
+        return raw
+    # The measured native Primary view is final; pair it with the proven host command/display stage.
+    displayed = feelcheck.checks(rows, root, ss, camera_source='displayed')
+    displayed['camera_source'] = 'actual SET_CAM / next GET_FINAL; GTA getter on hand-back'
+    displayed['raw_follow_checks'] = raw
+    return displayed
 
 
 def font(size: int):
