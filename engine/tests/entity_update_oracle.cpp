@@ -3181,7 +3181,7 @@ int populationScheduleOracle() {
                 ++hashes;tse::boot::CallbackRegisters r;std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
                 tse::boot::runCallback(cpu.g[4],target,r);std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);return;
             }
-            if(events.size()>=2048)std::abort();events.push_back({cpu,rva});
+            if(events.size()>=16384)std::abort();events.push_back({cpu,rva});
             if(import||rva==0x11ade0||rva==0x247a2f0) {
                 if(import&&rva!=0x5122784)std::abort();
                 tse::boot::CallbackRegisters r;std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
