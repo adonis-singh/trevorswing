@@ -193,8 +193,39 @@ float LandMinRate(const FallProc& p, bool dismount, bool overLedge) {
     return dismount ? 0.1f : overLedge ? 0.25f : JumpProcessorRate(p);
 }
 
-// HeroStateJump vf30 0x12dd030's calls: the hero graph's layer 0 and the processor's rate virtuals vf22-vf25 and
-// vf28 (HeroStateJumpDismount's vf22 0x12e00b0 is 1).
+// Capture the live host records before the native rate/exit translations consume them.
+void putJumpProbe(answers::Kind kind, const JumpLocal& driver, const FallProc& processor, const AirFrame& f,
+                  const msm2::animgraph::Graph& graph, const HeroObj50* hero50 = nullptr) {
+    if (!answers::enabled()) return;
+    answers::JumpProbe a{};
+    a.now = f.now;
+    a.enteredTime = driver.enterTime;
+    a.dt = f.dt;
+    a.moverLandProbe = reinterpret_cast<const MoverStandard*>(f.mover)->landProbe;
+    if (const auto* clip = graph.Current(0)) {
+        a.clipPresent = 1;
+        a.classId = clip->cls->hash();
+        a.handle = clip->handle;
+        a.clipFlags = clip->flags;
+        a.phase = clip->phase;
+        a.duration = clip->duration;
+        a.rate = clip->rate;
+        a.weight = clip->weight;
+    }
+    const auto masks = graph.Completion();
+    a.endedLayers = masks.ended;
+    a.settledLayers = masks.settled;
+    if (hero50) {
+        a.hero50Present = 1;
+        a.hero50A0 = hero50->fa0;
+        a.hero50A8 = hero50->fa8;
+    }
+    std::memcpy(a.driver, &driver, sizeof a.driver);
+    std::memcpy(a.processor, &processor, sizeof a.processor);
+    answers::put(kind, &a, sizeof a);
+}
+
+// HeroStateJump vf30 0x12dd030's calls: layer 0 and rate virtuals vf22-vf25/vf28.
 class JumpRateCalls final : public JumpRateEnv {
 public:
     JumpRateCalls(msm2::animgraph::Graph& g, const FallProc& p, float timeInState, bool dismount, bool overLedge)
@@ -298,8 +329,9 @@ class CheckEnv final : public AirExitEnv, public SwingStartEnv {
 public:
     // clip: the hero graph's layer-0 current instance (0x28b6720(0xba9da60, 0x28d2480([cache+0x50]+0x70, 0))).
     CheckEnv(JumpLocal& d, const AirFrame& f, AirHooks& h, const JumpProcessor& proc, const AirMover& mover,
-             const msm2::animgraph::Instance* clip)
-        : d_(d), f_(f), h_(h), proc_(proc), mover_(mover), clip_(clip) {
+             const msm2::animgraph::Graph& graph)
+        : d_(d), f_(f), h_(h), proc_(proc), mover_(mover), graph_(graph), clip_(graph.Current(0)) {
+        const auto* clip = clip_;
         if (!clip) return;
         ent_.id = clip->cls->hash();
         ent_.flags = static_cast<uint8_t>(clip->flags);
@@ -366,6 +398,8 @@ public:
     }
     bool Vf27() override {
         ExitEnv env(*this);
+        putJumpProbe(answers::Kind::JumpExit, d_, reinterpret_cast<const FallProc&>(proc_), f_,
+                     graph_, &env.Hero50());
         return JumpVf27(d_, env);
     }
     bool Landing() override {
@@ -645,6 +679,7 @@ private:
     AirHooks& h_;
     const JumpProcessor& proc_;
     const AirMover& mover_;
+    const msm2::animgraph::Graph& graph_;
     const msm2::animgraph::Instance* clip_;
     AirEntity ent_{};
 };
@@ -1746,7 +1781,7 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
     if (windup_) return checkWindup(f, hooks);
     const FrameClock clk = frameClock(f);
     CheckEnv env(as<JumpLocal>(), f, hooks, *reinterpret_cast<const JumpProcessor*>(proc_),
-                 *reinterpret_cast<const AirMover*>(f.mover), anim_.heroGraph().Current(0));
+                 *reinterpret_cast<const AirMover*>(f.mover), anim_.heroGraph());
     env.tm = &tm_;
     env.clk = &clk;
     env.land = [&] { return land(f, hooks); };
@@ -1861,7 +1896,7 @@ void AirDriver::cameraCallback(float dt, const Vec3& hero, const uint8_t* mover,
 AirDriver::Result AirDriver::checkTrick(const AirFrame& f, AirHooks& hooks) {
     const FrameClock clk = frameClock(f);
     CheckEnv jump(as<JumpLocal>(), f, hooks, *reinterpret_cast<const JumpProcessor*>(proc_),
-                  *reinterpret_cast<const AirMover*>(f.mover), anim_.heroGraph().Current(0));
+                  *reinterpret_cast<const AirMover*>(f.mover), anim_.heroGraph());
     jump.tm = &tm_;
     jump.clk = &clk;
     jump.land = [&] { return land(f, hooks); };
@@ -1914,7 +1949,7 @@ AirDriver::Result AirDriver::checkTrick(const AirFrame& f, AirHooks& hooks) {
 bool AirDriver::transitionSwing(const AirFrame& f, AirHooks& hooks) {
     const FrameClock clk = frameClock(f);
     CheckEnv env(as<JumpLocal>(), f, hooks, *reinterpret_cast<const JumpProcessor*>(proc_),
-                 *reinterpret_cast<const AirMover*>(f.mover), anim_.heroGraph().Current(0));
+                 *reinterpret_cast<const AirMover*>(f.mover), anim_.heroGraph());
     const bool taken = TransitionSwing(tm_, clk, nullptr, env);
     if (env.swing) hooks.startSwing(*env.swing);
     return taken;
@@ -1965,6 +2000,7 @@ void AirDriver::jumpRate(const FallProc& p, const AirFrame& f) {
     }
     if (tricking_) return g.SetRate(1.0f, 0);
     if (windup_) return;
+    putJumpProbe(answers::Kind::JumpRate, as<JumpLocal>(), p, f, g);
     JumpRateCalls env(g, p, static_cast<float>(f.now - as<msm2::state::AirDriver>().enterTime), dismount(), overLedge_);
     JumpVf30(p, env);
 }

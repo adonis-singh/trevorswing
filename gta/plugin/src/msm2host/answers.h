@@ -15,8 +15,22 @@ namespace msm2host::answers {
 
 enum class Kind : uint32_t {
     TrackerUpdate = 1, InitAnim = 2, LaunchStart = 3, HunterInput = 4, ZipEnter = 5, ZipExit = 6, JumpEnter = 7,
-    PerchGather = 8, CameraCollision = 9
+    PerchGather = 8, CameraCollision = 9, JumpRate = 10, JumpExit = 11
 };
+
+// Actual host PRE inputs to Jump vf30 0x12dd030 and vf27 0x12e9f30.
+// Completion is the last graph evaluation; Hero50 records the current exit adapter's answers, not native proof.
+struct JumpProbe {
+    double now, enteredTime;
+    float dt, moverLandProbe;
+    uint32_t clipPresent, classId, handle, clipFlags;
+    float phase, duration, rate, weight;
+    uint64_t endedLayers, settledLayers;
+    uint32_t hero50Present, hero50A0, hero50A8, reserved;
+    uint8_t driver[0x3c0], processor[0x498];
+};
+static_assert(offsetof(JumpProbe, driver) == 0x58 && offsetof(JumpProbe, processor) == 0x418 &&
+              sizeof(JumpProbe) == 0x8b0);
 
 // CameraCollision_Query 0x334a440: actual host query arguments and returned distances/samples.
 struct CameraCollision {
@@ -99,6 +113,7 @@ struct JumpEnter {
 
 void open(const std::string& path);
 void close();
+bool enabled();
 void frame(uint32_t scriptFrame);
 void put(Kind kind, const void* data, uint32_t size);
 
