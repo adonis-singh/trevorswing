@@ -1854,3 +1854,54 @@ Evidence: data/scratch/engine-ambient/boot/input-platform-token-process-shared.l
 input-platform-thread-association-shared.log, input-process-threads-shared.log
 and shared pin9e680054087340faf240a7218debf091d9a7413d. All earlier failed named
 service logs stay intact. Association watcher COMPLETE0; no own game/quiet locks.
+
+
+## 2026-10-04 23:12 — actual cold process release and namespace request
+
+Shared5c777d32c retained64-bit clock getter passed Linux/Windows and three
+clock CTests5.56s; actualOS/UI3148 checks0, retained cache requires no new UI
+query or hidden clock refresh. Native/portable shared writer proof is retained.
+Renderer-approved physical connected-stream factory28e9c615a→f056ee5d9 passed
+Linux/Windows and platform_file_kernel_test0.01s. Four real UNIX pairs compare
+independent domain/type/flags/connected peers, bidirectional bytes and owned
+close; a forked-child-only EMFILE limit compares the actual kernel error. Both
+process and thread endpoints in the canonical runtime probe now use this API.
+
+Same real fresh process release on e27bffe14 now binds World's HandleTable31680
+and returns through canonical26a10/3d9e0→3f5d0→table/token/FD ownership. NativeID32
+is freed, its ID-bank slot is zero, actual object list/type counts and rawFD are
+restored; only three independently tracked poll/ID backing allocations remain.
+No original ELF/header or controlled service answers are used in this probe.
+This proves fresh-process release, not associated-thread shutdown or full boot.
+
+Namespace19e2573f3→e27bffe14 preserves complete win32u1683a0's session→UTF16
+name/NT attributes/status protocol: native/portable each12000 roots/48001checks0,
+4000 positives; two CTests0.03s. The actual process-produced session1 protocol
+preflight requests access6 to \Sessions\1\Windows\WindowStations, then stops
+at the required NT directory provider. This preflight does not pretend the
+client PEB/session handshake or launch parameters already exist.
+
+NTdirectory ce866b077→0a87c3f0d adds complete ntdll5a190+56970 validation and
+requestf4 encoding. Shared Linux/Windows and two CTests0.05s: each20000 direct
+NT roots+4000 complete win32u→NT chains/64002newchecks0,9165valid/10835rejected/
+1000 positives. Earlier12000 inputs/RNG and48001checks0 are unchanged. Three
+original parents237+226+79B remain intact. The comparison covers null/invalid
+attributes, odd buffers/lengths, root-handle narrowing, output cleared before
+validation, complete defined64B request/name payload and signed reply handle
+on success/error. Server namespace answers are controlled only in the oracle.
+The API requires the actual server service; there is no successful fallback.
+
+Same actual namespace preflight on0a87 emits request244/name68/access6/attrs0/
+root0 and reaches the required server/root startup. World resumed for precisely
+req28500/open32560/lookup3d770/getRoot27f60; init_directories27f80 is its actual
+producer, with directory virtuals/services still required. No Sessions tree,
+root, Desktop0 or PEB is seeded. Native process/thread constructors continue to
+return32/36, but thread Desktop handle0 is unassigned and lookup returns native
+c0000008. Fullboot's original firstExpose714988 is unchanged; no unchanged boot
+or capture rerun, playable, loadedActor or acceptance claim.
+
+Evidence: scratch/engine-ambient/boot/input-current-time-shared.log,
+input-socket-pair-shared.log, input-platform-process-release-complete-shared.log,
+input-namespace-shared.log, input-directory-shared.log,
+input-platform-nt-directory-shared.log and input-platform-socket-thread-shared.log.
+All earlier named-service failures remain. Watchers completed0, no own jobs/locks.

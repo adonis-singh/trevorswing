@@ -4509,6 +4509,17 @@ Evidence data/scratch/lead/game-loop/actor-scratch/{header-fix,game} and
 actor-ref-inventory.log. Next actual resource completion→Place→Actor creation.
 
 
+2026-10-04 23:12 engine-ambient: same actual freshprocess canonical release
+at e27bffe14 now restores heap/list/type/FD and frees nativeID32; only three
+owned poll/ID backing allocations remain. Real endpoint factoryf056ee5d9 kernel
+CTestPASS0.01s; current_time5c777 clocks3PASS5.56s. Namespace0a87 Linux/Windows
++nativeportable2PASS0.05s: each20k NT+4k wholeclient chains/64002new0 and prior
+12k/48001unchanged. Original237+226+79B intact. Actualsession1 preflight emits
+requestf4/name68/access6→required directory server/root startup; World owns that
+reached lookup/producer. Client launch parameters/handshake, Desktop assignment,
+firstExpose and fullboot return remain required. No playable/verified/Feel claim.
+Details docs/log/engine-ambient.md23:12 and boot/input-platform-nt-directory-shared.log.
+
 2026-10-04 22:45 engine-ambient: shared9e6800540 native thread/process association
 new2+retained kernel2 PASS0.56s, each12000/48003 new checks0; two original parents
 intact, previous12000/64004 checks0 unchanged. Actual cold bootstrap now creates
