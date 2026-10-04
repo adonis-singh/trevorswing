@@ -1063,3 +1063,26 @@ through30f7ef0 before3154060 parses. Scratch decoder vs actual original322e077..
 located,units/profile application not yet differential checked. Scene constructor zeros0x70;
 there is no authored capacity default there. No reduced runtime pool/resource pointer created.
 Evidence data/scratch/lead/game-loop/actor-{embedded-settings.txt,settings-decode.*}.
+
+## 2026-10-04 02:35 — Camera replay recording-local asset identity
+
+Fresh run14 Petercrawl's recorded-world camera pass was exact; only the GTA-world pass failed,
+starting at4080 with an extra settings apply, then pointer/FOV/offset differences. The fixed
+camera.tct5 snapshot retained another session's heap addresses. Its comment that those addresses
+stay fixed no longer holds. `camera_host` now matches address identity through actual cam_sel
+asset roles, mv_sel stick roles and ms_b holder slots. It retains all tuning configuration bytes,
+maps no address by a guessed heap delta, and rejects inconsistent role presence/identity.
+No runtime camera math or camera_world code changed; whole numerical/pointer checks remain.
+
+Shared efa6b01b2 Linux/WindowsPASS. Four saved sessions: fresh1004-0159 Peterwallcrawl/Peterground/
+Swingwalls and old1002-1507 air_tricks;33 populated total counters/262632 checks/0 mismatches.
+Fresh sessions each relocate17 typed native addresses; the old session relocates0. Freshcrawl
+alone removes all924 previous failures. Scratch probe precedes the shared run; first frozen
+run14 log stays unchanged. This is replay correctness, not Feel/whole-set verification.
+Evidence data/scratch/lead/camera-selector/{revision.txt,headcheck.log,regression.log,check.sh}.
+
+Run14 fall_rt150n4336 audit (read-only): inherited Run hooks run JumpLand driver544a738 and
+processor544a000. BaseEnter reader currently consumes3678b70 without its3673ab0 writes:
+statee8|=4, statee9=request21, driver100=request21. Native pre/post shows220103->220307 and
+processor3->307. Derived vf21/vf25 are12e5ef0/12e5ec0; their capture/reader nesting still needs
+audit. The13 saved mismatches remain unresolved; no runtime fix is claimed from this audit.
