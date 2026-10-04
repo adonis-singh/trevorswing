@@ -1733,3 +1733,15 @@ indices reset),28d4ac0 skips absent variables and28d9be0 never reads binding+4 s
 or graph-math patch. Native web-aim/default production and HostZip wiring stay host-integration-owned.
 The diagnostic root+34 assertion assumed node type5; corrected on board, do not infer a root input before
 checking its actual node type. Logs command-events/query-audit/query.log and instance-{init-bind,vars}.asm.
+
+## 2026-10-04 03:27 — Authored Conduit root reader
+
+LoadConduit extracts the installed asset's CEB30E68 root through the existing ConfigReader, requiring
+its declared root extent to equal the section. It returns the owned ConfigNode tree, preserving
+field order, scalar type/bits and authored identifiers;2F4056CE references remain in the actual asset.
+No audio response, actor/source identity, handler or frame dispatch is supplied by this reader.
+
+Existing msm2_assets_test gains four independent config.py typed-reader fingerprints: Peter/Miles
+vanity defaults and base hero audio roots.397208 serialized bytes,12964 nodes,215592 canonical bytes;
+whole field order/kind/type/text/exact scalar bits compared. Python reference and root ends:
+data/scratch/anim-blend/conduit-reader/reference.{py,json}. Shared assets/suit/event checks follow.

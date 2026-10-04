@@ -561,6 +561,18 @@ Config LoadConfig(const Archives& a, std::string_view path) {
   return c;
 }
 
+ConfigNode LoadConduit(const Archives& a, std::string_view path) {
+  const auto b = a.Extract(path);
+  const Dat1 d(b);
+  const auto s = d.Section(0xCEB30E68);
+  if (s.size() < 16 || Get<uint32_t>(s.data() + 12) != s.size() - 16)
+    Fail("bad conduit root extent:", path);
+  ConfigNode root;
+  if (ConfigReader{d, s.data()}.Object(s.data(), root) != s.data() + s.size())
+    Fail("bad conduit root end:", path);
+  return root;
+}
+
 namespace {
 
 template<class T> std::optional<T> EventNumber(const ConfigNode& object, const char* name) {

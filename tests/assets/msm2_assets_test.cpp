@@ -53,6 +53,35 @@ uint64_t UvHash(const msm2::assets::Model& m) {
   return Fnv(b);
 }
 
+// Independent config.py typed-reader fingerprint: field order, node kind/type and exact scalar bits.
+std::pair<uint64_t, size_t> ConfigHash(const msm2::assets::ConfigNode& root) {
+  using Node = msm2::assets::ConfigNode;
+  std::vector<uint8_t> bytes;
+  size_t nodes = 0;
+  auto word = [&bytes](uint64_t x, size_t n) {
+    for (size_t i = 0; i < n; ++i) bytes.push_back(uint8_t(x >> (8 * i)));
+  };
+  auto text = [&bytes](const std::string& s) {
+    bytes.insert(bytes.end(), s.c_str(), s.c_str() + s.size() + 1);
+  };
+  auto visit = [&](auto&& self, const Node& v) -> void {
+    ++nodes;
+    bytes.push_back(uint8_t(v.kind));
+    bytes.push_back(v.type);
+    if (v.kind == Node::Kind::Number) word(v.bits, 8);
+    else if (v.kind == Node::Kind::String) text(v.text);
+    else if (v.kind == Node::Kind::Object || v.kind == Node::Kind::Array) {
+      word(v.items.size(), 4);
+      for (size_t i = 0; i < v.items.size(); ++i) {
+        if (v.kind == Node::Kind::Object) text(v.names.at(i));
+        self(self, v.items[i]);
+      }
+    }
+  };
+  visit(visit, root);
+  return {Fnv(bytes), nodes};
+}
+
 }  // namespace
 
 int main() {
@@ -74,6 +103,20 @@ int main() {
   for (const auto& e : assets) {
     std::vector<uint8_t> b = a.Extract(e.path);
     Check(b.size() == e.size && Fnv(b) == e.fnv, e.path);
+  }
+
+  // Four installed Conduit roots, parsed independently by config.py on 2026-10-04.
+  for (const auto& expected : {
+           std::tuple{"conduit/characters/hero/hero_aud_vanity_spim_default/hero_aud_vanity_spip_default.conduit",
+                      uint64_t(0xba65d5468bb11efe), size_t(1744)},
+           std::tuple{"conduit/characters/hero/hero_aud_vanity_spim_default/hero_aud_vanity_spim_default.conduit",
+                      uint64_t(0x096e7ad143719f81), size_t(1986)},
+           std::tuple{"conduit/characters/hero/hero_aud_spider_pete/hero_aud_spiderpete.conduit",
+                      uint64_t(0xfb623ac97c3ec2b5), size_t(5580)},
+           std::tuple{"conduit/characters/hero/hero_aud_spider_miles/hero_aud_spidermiles.conduit",
+                      uint64_t(0xae8ba33a5d02ccfb), size_t(3654)}}) {
+    const auto& [path, fingerprint, nodes] = expected;
+    Check(ConfigHash(LoadConduit(a, path)) == std::pair{fingerprint, nodes}, path);
   }
 
   Material m = LoadMaterial(a, "material/visualeffects/global/equipment/gbl_webline_spline_core/gbl_webline_spline_core.material");
