@@ -5,6 +5,10 @@ if(CMAKE_CROSSCOMPILING)
 endif()
 find_package(Vulkan REQUIRED)
 
+add_executable(platform_memory_test platform_memory_test.cpp)
+target_link_libraries(platform_memory_test PRIVATE tse_platform_memory msm2port)
+add_test(NAME platform_memory_test COMMAND platform_memory_test)
+
 # Block-coverage copies of the lifted lighting programs, compiled for their test.
 set(LIGHTING_COVERAGE)
 foreach(program CS_ApplyGBufferLighting_DualAniso CS_ApplyGBufferLighting_Skin CS_ApplyGBufferLighting_Hair

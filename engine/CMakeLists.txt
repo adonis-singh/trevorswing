@@ -22,6 +22,9 @@ add_test(NAME native_xinput_oracle COMMAND tse_native_xinput_oracle ${TSE_XINPUT
 add_library(tse_physics STATIC src/physics/collision.cpp)
 target_link_libraries(tse_physics PUBLIC tse_core)
 
+add_library(tse_platform_memory STATIC src/render/vk_platform_memory.cpp)
+target_include_directories(tse_platform_memory PUBLIC include)
+
 set(TSE_SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 file(MAKE_DIRECTORY ${TSE_SHADER_DIR})
 set(TSE_SHADER_INCS)
