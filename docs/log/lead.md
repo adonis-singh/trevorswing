@@ -2275,3 +2275,28 @@ Next actual configured heap312c7b0 and native manager/resource/Actor startup;
 permanent platform backing requested from engine-render, not a literal capacity
 or emulated successful allocation. Graph actor identity/time plus actual world
 producers remain prerequisites for audio/cloth and Game integration.
+
+2026-10-04 17:06 — native virtual page wrappers and original heap composition
+
+Complete31341e0/3133f50/3134020/3134190 source read. Canonical heap unit now
+ports wrapped64 page multiplication, protection flags, exact commit-address
+equality (including NULL==NULL), signed32 OS BOOL success, low32 diagnostic
+sizes, LastError only on failed reserve/free and native unused-name arguments.
+PageMemoryEnv requires actual AllocateVirtual/FreeVirtual/LastError and typed
+diagnostics. No OS implementation or allocator substitute lives in the port.
+
+Shared2712a72662448a7f530937da2702a109953103e5 Linux/Windows+2/2PASS1.06s.
+Nativeportable each100000 direct roots+2000 original Init→Allocate→Destroy→
+original platform→OS chains/816000 whole-state/result/allocation/import/order
+checks0. 40250 failures/2500 NULL-equality cases/45435 wrapped products, every
+wrapper has success+failure coverage. Original wrappers restored in oracle; only
+OS imports and diagnostic boundary replaced. All prior200000 roots and retained
+operations/counts unchanged. Logs linear-heap/pages/{headcheck,checks}.log.
+
+Installed837c948/837c938 both4096 and PE .rdata characteristics40000040:
+all found direct/absolute xrefs read, no stores/address registration. Earlier
+board64k/writable-field inferences corrected. Values remain explicit inputs
+while actual startup is bound. Engine-render PlatformMemory actual backing
+b8bacba69 positive independently; next adapter owns guest flags/diagnostics
+and canonical heap calls, platform owner retains OS implementation. Actual
+configured manager/resource/Actor/time/Game remains required; no live/Feel.

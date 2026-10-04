@@ -3882,3 +3882,10 @@ InitializeHeap null-memory path, no duplicate port/API. Shared70b42dba8 Linux/
 Windows+settings2/2PASS45.52s; nativeportable each20k/140k whole-state/order0,
 prior complete settings/RNG retained. Actual OS/backend/context/startup/Game
 providers stillrequired; no live/Feel. Logs heap-configure;docs/log/lead.md.
+
+2026-10-04 17:06 — lead: page reserve/commit/decommit/release wrappers3134*
+share canonical heap unit. Shared2712a7266 Linux/Windows+2/2PASS1.06s; native/
+portable each100k direct+2k original heap→platform→OS chains/816k whole-state/
+result/import/order checks0; prior200k roots unchanged. Actual OS services and
+diagnostics required; renderer backing positive separately, runtime binding
+next. No live Actor/Feel. Evidence linear-heap/pages;docs/log/lead.md.
