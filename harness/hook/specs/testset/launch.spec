@@ -596,6 +596,8 @@ hook pr_motion 139c090
   pre  proc  rcx 0x540
   pre  hero  [[rcx+0x10]] 64
   pre  gflags [[rcx+0xf0]+0x50]+0x48 4
+  # Native FlyToTarget13a29a0 reads graph+54c/554 without calling FollowRoot13a4310.
+  pre  gvel  [[rcx+0xf0]+0x50]+0x54c 12
   post proc  @rcx 0x540
 hook pr_tip 3673d20
   callers 139c3a3-139c3a4

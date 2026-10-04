@@ -1464,3 +1464,20 @@ still outstanding and all228 once tests pending. Its8249484688 recognized checks
 28302 mismatches are partial. The same1949743 verifier remains active; final audit
 and domain failure handoffs are still required. Both inherited log refreshes merged
 5810a111b; all source worktree WIP was preserved.
+
+## 2026-10-04 03:00 — Reproduce launch phase reader crash
+
+Run14 beam_launch launch_proc exits139 with an empty original log. One exact pinned
+GDB reproduction stops in ts::Call::pre_dump with RDI0, from Replay::GraphRootVelocity
+through PhaseMotion. The reader only sets froot from nested FollowRoot captures;
+actual beam_launch has121 pr_motion pairs and0 pr_froot pairs. First Fly entry4594/
+seq87 has Phase96f1cbfd,Substate1 and the native TimeInPhase call, without FollowRoot.
+
+Original139c090 calls13a29a0 on this Fly branch. Native13a2a7b reads graph+54c8B and
+13a2ac6 reads+5544B through processor+f0/owner+50. Existing pr_motion now captures
+that exact12B input before motion for next-natural sessions, alongside its existing
+graph flags. No replacement value, game retry or frozen pin/source/result change.
+The lead owns the reader guard and coverage classification. Existing complete57/
+2772 union conflict check passes with this added label. Evidence: scratch/testset-verify/
+launch-proc-crash/{gdb.log,reproduction.json,recorded-nesting.json,native-motion.asm,
+native-fly.asm}; debug unit finished successfully, original139 remains a failure.
