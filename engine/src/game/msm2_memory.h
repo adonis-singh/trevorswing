@@ -12,12 +12,14 @@ struct Msm2MemoryDiagnostics {
     virtual void ReserveFailure(uint32_t bytes,const char* name,uint32_t error)=0;
     virtual void DecommitFailure(void* address,uint32_t bytes,uint32_t error)=0;
     virtual void ReleaseFailure(void* address,uint32_t error)=0;
+    virtual void ArenaDiagnostic(const char* format,uint64_t first,uint64_t second)=0;
 };
-class Msm2Memory final : public msm2::settings::PageMemoryEnv,public msm2::settings::LinearHeapBackingEnv {
+class Msm2Memory final : public msm2::settings::HeapPageEnv,public msm2::settings::LinearHeapBackingEnv,
+                        public msm2::settings::HeapBackingEnv {
 public:
     // Native page quantum comes from initialized source state. Physical backing
     // must support it; incompatible host pages fail explicitly at construction.
-    Msm2Memory(uint64_t nativePageBytes,Msm2MemoryDiagnostics&);
+    Msm2Memory(uint64_t nativePageBytes,uint64_t nativeLargePageBytes,Msm2MemoryDiagnostics&);
     uint64_t hostPageSize() const;
     // Per-thread actual platform error, retained across successful calls. The
     // category remains available alongside the numeric native diagnostic field.
@@ -35,9 +37,13 @@ public:
     bool Commit(void*,uint64_t page,uint64_t pages,uint32_t flags,const char* name) override;
     bool Decommit(void*,uint64_t page,uint64_t pages,const char* name) override;
     void Release(void*,uint64_t page,const char* name) override;
+    void Diagnostic(const char* format,uint64_t first,uint64_t second) override;
+    bool Backing(msm2::settings::Heap&,uint32_t flags,void*& memory,uint64_t& bytes,
+                 uint64_t requested,const char* name) override;
+    void FreeBacking(uint32_t flags,void* memory) override;
 private:
     PlatformMemory memory_;
-    uint64_t nativePage_;
+    uint64_t nativePage_,nativeLargePage_;
     Msm2MemoryDiagnostics& diagnostics_;
 };
 } // namespace tse

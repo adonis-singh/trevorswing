@@ -54,6 +54,28 @@ bool ReleaseMemoryPages(void* address,PageMemoryEnv& env) {
     if(env.FreeVirtual(address,0,0x8000))return true;
     const uint32_t error=env.LastError();env.ReleaseFailure(address,error);return false;
 }
+void* AllocateMemoryPages(uint64_t pageSize,uint64_t pages,uint32_t flags,const char* name,PageMemoryEnv& env) {
+    void* memory=ReserveMemoryPages(pageSize,pages,flags,name,env);
+    if(!memory)return nullptr;
+    if(CommitMemoryPages(memory,pageSize,pages,flags,env))return memory;
+    ReleaseMemoryPages(memory,env);return nullptr;
+}
+bool AllocateHeapBacking(uint32_t flags,void*& memory,uint64_t& bytes,uint64_t requested,const char* name,
+                         const LinearHeapState& state,HeapPageEnv& env) {
+    const uint64_t page=(flags&0x400)?state.largePageSize:state.pageSize;
+    if(!page)env.DivisionFault();
+    const uint64_t pages=(requested-1+page)/page;
+    const uint32_t protection=(flags&0x4000)?2:(flags&0x8000)?1:(flags&0x10000)?3:0;
+    if(void* backing=AllocateMemoryPages(page,pages,protection,name,env)) {
+        memory=backing;bytes=pages*page;return true;
+    }
+    return false;
+}
+bool FreeHeapBacking(uint32_t flags,void* memory,const LinearHeapState& state,PageMemoryEnv& env) {
+    //312c3e0 reads the selected page quantum;3134090 does not consume it.
+    const uint64_t page=(flags&0x400)?state.largePageSize:state.pageSize;(void)page;
+    return ReleaseMemoryPages(memory,env);
+}
 
 void DestroyLinearHeap(LinearHeap& heap,const LinearHeapState& state,LinearHeapBackingEnv& env) {
     const uint32_t flags=Read<uint32_t>(heap.b+0x24);

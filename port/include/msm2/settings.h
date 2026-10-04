@@ -50,6 +50,13 @@ void* ReserveMemoryPages(uint64_t pageSize,uint64_t pages,uint32_t flags,const c
 bool CommitMemoryPages(void* address,uint64_t pageSize,uint64_t pages,uint32_t flags,PageMemoryEnv&);  //3133f50, exact returned-address equality
 bool DecommitMemoryPages(void* address,uint64_t pageSize,uint64_t pages,PageMemoryEnv&);  //3134020, name argument unused
 bool ReleaseMemoryPages(void* address,PageMemoryEnv&);  //3134190, page/name arguments unused
+void* AllocateMemoryPages(uint64_t pageSize,uint64_t pages,uint32_t flags,const char* name,PageMemoryEnv&);  //3133e00; reserve/commit, release on failed commit
+struct HeapPageEnv : PageMemoryEnv {
+    [[noreturn]] virtual void DivisionFault()=0;  //312bfde when selected native page size is0
+};
+bool AllocateHeapBacking(uint32_t flags,void*& memory,uint64_t& bytes,uint64_t requested,const char* name,
+                         const LinearHeapState&,HeapPageEnv&);  //312bfa0; heap argument unused, outputs written only on success
+bool FreeHeapBacking(uint32_t flags,void* memory,const LinearHeapState&,PageMemoryEnv&);  //312c3e0→3134090; same release body as3134190
 struct HeapState {
     const uint8_t* const* types;const uint32_t& limitedMode;  //837c688/a019448;live native providers
 };

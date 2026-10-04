@@ -15,10 +15,12 @@ bool Access(uint32_t protection,MemoryAccess& access) {
     }
 }
 }
-Msm2Memory::Msm2Memory(uint64_t nativePageBytes,Msm2MemoryDiagnostics& diagnostics)
-    :nativePage_(nativePageBytes),diagnostics_(diagnostics) {
-    if(!nativePage_||(nativePage_&(nativePage_-1)))throw std::invalid_argument("MSM2 memory requires its actual page quantum");
-    if(nativePage_%memory_.pageSize())throw std::system_error(std::make_error_code(std::errc::operation_not_supported),"MSM2 page quantum on this host");
+Msm2Memory::Msm2Memory(uint64_t nativePageBytes,uint64_t nativeLargePageBytes,Msm2MemoryDiagnostics& diagnostics)
+    :nativePage_(nativePageBytes),nativeLargePage_(nativeLargePageBytes),diagnostics_(diagnostics) {
+    for(const auto page:{nativePage_,nativeLargePage_}) {
+        if(!page||(page&(page-1)))throw std::invalid_argument("MSM2 memory requires its actual page quanta");
+        if(page%memory_.pageSize())throw std::system_error(std::make_error_code(std::errc::operation_not_supported),"MSM2 page quantum on this host");
+    }
 }
 uint64_t Msm2Memory::hostPageSize() const {return memory_.pageSize();}
 std::error_code Msm2Memory::hostError() {return memoryError;}
@@ -74,4 +76,13 @@ void* Msm2Memory::Reserve(uint64_t page,uint64_t pages,uint32_t flags,const char
 bool Msm2Memory::Commit(void* address,uint64_t page,uint64_t pages,uint32_t flags,const char*) {return msm2::settings::CommitMemoryPages(address,page,pages,flags,*this);}
 bool Msm2Memory::Decommit(void* address,uint64_t page,uint64_t pages,const char*) {return msm2::settings::DecommitMemoryPages(address,page,pages,*this);}
 void Msm2Memory::Release(void* address,uint64_t,const char*) {msm2::settings::ReleaseMemoryPages(address,*this);}
+void Msm2Memory::Diagnostic(const char* format,uint64_t first,uint64_t second) {diagnostics_.ArenaDiagnostic(format,first,second);}
+bool Msm2Memory::Backing(msm2::settings::Heap&,uint32_t flags,void*& memory,uint64_t& bytes,uint64_t requested,const char* name) {
+    const msm2::settings::LinearHeapState state{nativePage_,nativeLargePage_,nullptr};
+    return msm2::settings::AllocateHeapBacking(flags,memory,bytes,requested,name,state,*this);
+}
+void Msm2Memory::FreeBacking(uint32_t flags,void* memory) {
+    const msm2::settings::LinearHeapState state{nativePage_,nativeLargePage_,nullptr};
+    msm2::settings::FreeHeapBacking(flags,memory,state,*this);
+}
 } // namespace tse

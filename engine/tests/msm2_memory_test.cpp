@@ -25,6 +25,7 @@ struct Diagnostics : tse::Msm2MemoryDiagnostics {
     void ReserveFailure(uint32_t bytes,const char* name,uint32_t error) override {failures.push_back({0,bytes,error,name});}
     void DecommitFailure(void*,uint32_t bytes,uint32_t error) override {failures.push_back({1,bytes,error,{}});}
     void ReleaseFailure(void*,uint32_t error) override {failures.push_back({2,0,error,{}});}
+    void ArenaDiagnostic(const char*,uint64_t,uint64_t) override {throw std::runtime_error("unexpected native arena diagnostic");}
 };
 tse::Msm2Memory* backing;uint64_t image;uint64_t nativeAllocations,nativeFrees,nativeErrors;
 void* MSABI Allocate(void* address,uint64_t bytes,uint32_t type,uint32_t protection) {++nativeAllocations;return backing->AllocateVirtual(address,bytes,type,protection);}
@@ -44,10 +45,19 @@ void SameHeap(const LinearHeap& native,const LinearHeap& port,uint64_t& checks) 
     Write<void*>(a.b+8,nullptr);Write<void*>(b.b+8,nullptr);
     Require(std::memcmp(a.b,b.b,sizeof a.b)==0,"native heap fields differ");++checks;
 }
+void SameTlsfHeap(const Heap& native,const Heap& port,uintptr_t nativeBase,uintptr_t portBase,uint64_t& checks) {
+    auto a=native,b=port;
+    for(unsigned offset:{0xd8u,0xe0u,0xe8u}) {
+        const uintptr_t pa=Read<uintptr_t>(a.b+offset),pb=Read<uintptr_t>(b.b+offset);
+        if(pa)Write(a.b+offset,pa-nativeBase);
+        if(pb)Write(b.b+offset,pb-portBase);
+    }
+    Require(std::memcmp(a.b,b.b,sizeof a.b)==0,"physical TLSF heap fields differ");++checks;
+}
 }
 int main() {
     Diagnostics diagnostics;tse::PlatformMemory host;
-    const uint64_t page=host.pageSize();tse::Msm2Memory memory(page,diagnostics);backing=&memory;
+    const uint64_t page=host.pageSize();tse::Msm2Memory memory(page,page,diagnostics);backing=&memory;
     auto exe=ts::PeImage::load(std::string(std::getenv("HOME"))+"/Games/MSM2/Spider-Man2.exe");image=exe.base;
     unsigned imports=0;
     for(const auto& [name,slot]:exe.iat) {
@@ -56,6 +66,8 @@ int main() {
         if(slot==exe.base+0x529a7b8) {exe.set_import(name,reinterpret_cast<void*>(&LastError));++imports;}
     }
     Require(imports==3,"missing original OS imports");exe.patch_jump(0x307e3b0,reinterpret_cast<void*>(&Report));
+    auto crt=ts::PeImage::load(std::string(std::getenv("HOME"))+"/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll");
+    exe.set_import("vcruntime140.dll!memset",reinterpret_cast<void*>(crt.export_va("memset")));
     auto& small=exe.ref<uint64_t>(0x837c948);auto& large=exe.ref<uint64_t>(0x837c938);small=large=page;
     const LinearHeapState state{small,large,reinterpret_cast<const char*>(exe.at(0x5d29e38))};
     const auto initialize=reinterpret_cast<bool(MSABI*)(LinearHeap*,uint64_t,uint64_t,uint64_t,uint64_t,const char*,void*,int32_t,uint8_t)>(exe.at(0x3131ab0));
@@ -85,6 +97,39 @@ int main() {
         Require(!allocate(&native,reserved+1,8,purpose)&&!AllocateLinearHeap(port,reserved+1,8,purpose,state,memory),"native capacity failure bypassed");++checks;
         SameHeap(native,port,checks);destroy(&native);DestroyLinearHeap(port,state,memory);SameHeap(native,port,checks);
     }
+    // Actual full mode1 backend→backing→reserve/commit→OS; only OS imports
+    // are replaced. Independent reservations normalize its three pointer fields.
+    const auto tlsfInit=reinterpret_cast<bool(MSABI*)(Heap*,void*,uint64_t)>(exe.at(0x31310e0));
+    const auto tlsfAllocate=reinterpret_cast<void*(MSABI*)(Heap*,uint64_t,const char*,uint64_t)>(exe.at(0x3131210));
+    const auto tlsfFree=reinterpret_cast<void(MSABI*)(Heap*,void*)>(exe.at(0x3131260));
+    const auto tlsfDestroy=reinterpret_cast<void(MSABI*)(Heap*)>(exe.at(0x3131190));
+    const auto tlsfSize=reinterpret_cast<uint64_t(MSABI*)(const void*)>(exe.at(0x3135cd0));
+    uint64_t tlsfChecks=0,tlsfPayloads=0,tlsfReuse=0;
+    for(unsigned trial=0;trial<64;++trial) {
+        Heap native,port;std::memset(&native,0x53,sizeof native);
+        Write(native.b+0x64,uint32_t(trial%2?0x400:0));Write(native.b+0x38,purpose);port=native;
+        const uint64_t requested=65536+trial*123;
+        Require(tlsfInit(&native,nullptr,requested)&&InitializeTlsfHeap(port,nullptr,requested,memory),"real-backed TLSF initialization failed");tlsfChecks+=2;
+        const auto nativeBase=Read<uintptr_t>(native.b+0xe0),portBase=Read<uintptr_t>(port.b+0xe0);
+        Require(nativeBase&&portBase&&nativeBase!=portBase,"independent physical TLSF backings missing");++tlsfChecks;
+        SameTlsfHeap(native,port,nativeBase,portBase,tlsfChecks);
+        std::vector<std::pair<void*,void*>> live;
+        for(unsigned step=0;step<32;++step) {
+            const uint64_t bytes=1+(trial*53+step*113)%1536,alignment=uint64_t(1)<<(step%8);
+            auto* a=static_cast<uint8_t*>(tlsfAllocate(&native,bytes,purpose,alignment));
+            auto* b=static_cast<uint8_t*>(AllocateTlsfHeap(port,bytes,alignment));
+            Require(a&&b&&uintptr_t(a)-nativeBase==uintptr_t(b)-portBase,"physical TLSF allocation offsets differ");++tlsfChecks;
+            Require(tlsfSize(a)==ArenaSize(b),"physical TLSF allocation sizes differ");++tlsfChecks;
+            for(uint64_t i=0;i<bytes;++i) {a[i]=b[i]=uint8_t(i+step+trial);++tlsfPayloads;}
+            Require(std::memcmp(a,b,bytes)==0,"physical TLSF payload differs");++tlsfChecks;
+            SameTlsfHeap(native,port,nativeBase,portBase,tlsfChecks);
+            if(step%3==0) {tlsfFree(&native,a);FreeTlsfHeap(port,b);++tlsfReuse;SameTlsfHeap(native,port,nativeBase,portBase,tlsfChecks);}
+            else live.emplace_back(a,b);
+        }
+        for(const auto& [a,b]:live) {tlsfFree(&native,a);FreeTlsfHeap(port,b);SameTlsfHeap(native,port,nativeBase,portBase,tlsfChecks);}
+        tlsfDestroy(&native);DestroyTlsfHeap(port,memory);SameTlsfHeap(native,port,nativeBase,portBase,tlsfChecks);
+    }
+    Require(tlsfReuse&&tlsfPayloads,"physical TLSF reuse coverage missing");
     Require(diagnostics.failures.empty(),"unexpected real heap platform failures");
     // Original wrapper diagnostics compare actual failed OS operations. No
     // precomputed error code or successful pointer answer is supplied.
@@ -120,4 +165,6 @@ int main() {
     std::printf("MSM2 real memory:64 original/runtime InitAllocator chains/%llu field-offset-payload/error checks0, %llu actual payload bytes; nativeOS alloc%llu free%llu error%llu; base-only normalization, actual host page%llu\n",
         (unsigned long long)checks,(unsigned long long)payloads,(unsigned long long)nativeAllocations,
         (unsigned long long)nativeFrees,(unsigned long long)nativeErrors,(unsigned long long)page);
+    std::printf("MSM2 real TLSF:64 original/runtime backend→page→OS chains/%llu whole-heap/offset/size/payload checks0,%llu actual payload bytes/%llu reuse frees;only three owned heap pointers normalized\n",
+        (unsigned long long)tlsfChecks,(unsigned long long)tlsfPayloads,(unsigned long long)tlsfReuse);
 }
