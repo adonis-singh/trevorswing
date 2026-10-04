@@ -152,16 +152,16 @@ int main(int argc,char** argv) try {
             tse::boot::runImportCallback(rsp,slot,r);check(r.gpr[4]==rsp);return r.gpr[0];
         };
         for(unsigned sample=0;sample<9;++sample){
-            std::optional<tse::WindowClockSample> before,after;
-            executor.invoke([&]{before=video.nativeClock();});
+            std::optional<uint32_t> before,after;
+            executor.invoke([&]{before=video.nativeUptime();});
             const auto guarded=stack;hostSetLastError(0xdeadbeef);
             tse::boot::CallbackRegisters r{};
             for(unsigned i=0;i<16;++i){r.gpr[i]=0x1122334455667788ull+i;r.xmm[i].fill(0xaabbccdd+sample+i);}
             const auto input=r;
             tse::boot::runImportCallback(rsp,0x5121f0c,r);
-            executor.invoke([&]{after=video.nativeClock();});
-            check(before&&after&&before->clock==after->clock&&before->clock==tse::WindowEventClock::X11ServerMilliseconds);
-            check(r.gpr[0]<=UINT32_MAX&&uint32_t(r.gpr[0]-before->timestampMs)<=uint32_t(after->timestampMs-before->timestampMs));
+            executor.invoke([&]{after=video.nativeUptime();});
+            check(before&&after);
+            check(r.gpr[0]<=UINT32_MAX&&uint32_t(r.gpr[0]-*before)<=uint32_t(*after-*before));
             r.gpr[0]=input.gpr[0];r.gpr[4]=input.gpr[4];
             check(r.gpr==input.gpr&&r.xmm==input.xmm&&stack==guarded&&hostGetLastError()==0xdeadbeef);
         }

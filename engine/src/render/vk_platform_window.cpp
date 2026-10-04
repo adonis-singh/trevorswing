@@ -1,4 +1,7 @@
 #include "tse/platform_window.h"
+#if defined(__linux__)
+#include <time.h>
+#endif
 #include "tse/render_device.h"
 #include <vulkan/vulkan.h>
 #include <SDL3/SDL.h>
@@ -281,6 +284,16 @@ std::optional<WindowClockSample> PlatformVideo::nativeClock() const {
     }
 #endif
     return {};
+}
+std::optional<uint32_t> PlatformVideo::nativeUptime() const {
+    mainThread();
+#if defined(__linux__)
+    timespec sample{};
+    if(clock_gettime(CLOCK_MONOTONIC_RAW,&sample))throw std::runtime_error("platform raw uptime unavailable");
+    return uint32_t(uint64_t(sample.tv_sec)*1000+uint64_t(sample.tv_nsec)/1000000);
+#else
+    return {};
+#endif
 }
 void* PlatformVideo::defaultCursor() const {mainThread();auto* cursor=SDL_GetDefaultCursor();checked(cursor,"SDL default cursor");return cursor;}
 void PlatformVideo::setCursor(void* cursor) {mainThread();checked(SDL_SetCursor(static_cast<SDL_Cursor*>(cursor)),"SDL cursor");}

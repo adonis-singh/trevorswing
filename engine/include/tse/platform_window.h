@@ -86,6 +86,9 @@ public:
     // Actual server timestamp, available before a window exists. UI-thread only;
     // unsupported backends return no value, never an SDL/frame-clock substitute.
     std::optional<WindowClockSample> nativeClock() const;
+    // WinMM/GetTickCount domain of this Wine reference: Linux monotonic RAW,
+    // wrapping milliseconds. Distinct from X11 event time; unavailable elsewhere.
+    std::optional<uint32_t> nativeUptime() const;
     void* defaultCursor() const; // borrowed actual SDL cursor, valid while video remains initialized
     void setCursor(void* cursor);
     bool cursorVisible() const;

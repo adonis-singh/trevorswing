@@ -1414,14 +1414,14 @@ PlatformVideo* gWindowVideo = nullptr;
 UiInvoke gWindowInvoke;
 WindowPaint gWindowPaint;
 // Platform time is distinct from the deterministic frame/QPC counter. Use the
-// actual source clock shared by queued native events; never invent an uptime.
+// actual WinMM/GetTickCount domain, distinct from X11 event time; never invent an uptime.
 uint32_t hostTimeGetTime() {
     if(!gWindowVideo||!gWindowInvoke)throw std::logic_error("boot: actual platform clock service is not bound");
-    std::optional<WindowClockSample> sample;
-    gWindowInvoke([&]{sample=gWindowVideo->nativeClock();});
-    if(!sample||sample->clock!=WindowEventClock::X11ServerMilliseconds)
+    std::optional<uint32_t> sample;
+    gWindowInvoke([&]{sample=gWindowVideo->nativeUptime();});
+    if(!sample)
         throw std::logic_error("boot: this platform clock domain remains required");
-    return sample->timestampMs;
+    return *sample;
 }
 // Borrowed SDL cursor and owned native brush/class metadata; every platform query runs on the UI owner.
 uint64_t gWindowCursor = 0;

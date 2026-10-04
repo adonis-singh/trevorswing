@@ -2207,3 +2207,22 @@ allocations/64924binding queries/12312virtual tails. Actualbinding runs inside
 source lifetime;31slice roots checked. Nativepool/registry/entity/handle and
 world/Game producers remain required. contact-lifetime-shared/physics.log and
 fingerprints underdata/scratch/physics-runtime. No liveFX/world/Feel claim.
+
+### 2026-10-04 04:45 — Canonical native buffered-state query (engine-ambient)
+
+Published149624dfa Linux/Windows PASS:100k original2a9ab0 queries/600k
+fullCPU/TLS/stack/global/error checks0, direct and actual boot-provider route.
+Wind20k updates/audio83140 zone updates/entity3053 updates all0 after removing
+duplicate query bodies. Caller-owned initialized nativeTeb is required; cold
+TLS trap/runtime service binding remain outside this proof. Evidence
+`data/scratch/engine-ambient/boot/buffered-flag-shared`. Fullboot neverreturned.
+
+### 2026-10-04 04:57 — Original WinMM clock mismatch (engine-ambient)
+
+Live32-query probe disproves the former TimeGetTime=X11-domain assumption:
+64/160 checks fail. Original WinMM timeGetTime/GetTickCount64 both match
+independent Linux raw-monotonic brackets; the adjusted X11 clock is about
+4987ms ahead. Existing source-routing proof remains scoped to routing only.
+A separate actual nativeUptime backend and production correction are ported,
+shared build/live regressions pending. No offset guess/tolerance change.
+Evidence `data/scratch/engine-ambient/probe/time-clock-*`; fullboot neverreturned.

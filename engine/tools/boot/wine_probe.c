@@ -49,6 +49,42 @@ static void bytes(const void* p, size_t n) {
     for (size_t k = 0; k < n; k++) printf(" %02x", ((const BYTE*)p)[k]);
 }
 
+// Compare the actual WinMM clock with an independently bracketed platform clock.
+// File handshakes bound the query without assuming either clock's origin.
+static int timeClock(const char* prefix) {
+    typedef DWORD (WINAPI *ClockFunction)(void);
+    HMODULE library=LoadLibraryW(L"winmm.dll");
+    ClockFunction query=(ClockFunction)GetProcAddress(library,"timeGetTime");
+    if(!query)return 2;
+    char request[1024],answer[1024],temporary[1024];
+    if(snprintf(request,sizeof request,"%s.request",prefix)>=sizeof request ||
+       snprintf(answer,sizeof answer,"%s.answer",prefix)>=sizeof answer ||
+       snprintf(temporary,sizeof temporary,"%s.answer.tmp",prefix)>=sizeof temporary)return 2;
+    printf("TimeClockPaths request%s answer%s tick%llu\n",request,answer,(unsigned long long)GetTickCount64());
+    puts("TimeClockReady");fflush(stdout);
+    for(unsigned sequence=1;sequence<=32;++sequence){
+        ULONGLONG deadline=GetTickCount64()+(sequence==1?10000:3000);
+        unsigned observed=0;
+        do {
+            FILE* input=fopen(request,"rb");
+            if(input){if(fscanf(input,"%u",&observed)!=1)observed=0;fclose(input);}
+            if(observed==sequence)break;
+            Sleep(1);
+        } while(GetTickCount64()<deadline);
+        if(observed!=sequence){printf("TimeClockTimeout sequence%u observed%u tick%llu error%lu\n",sequence,observed,(unsigned long long)GetTickCount64(),GetLastError());return 3;}
+        SetLastError(0xdeadbeef);
+        DWORD clock=query(),error=GetLastError();
+        ULONGLONG tick=GetTickCount64();
+        FILE* output=fopen(temporary,"wb");
+        if(!output)return 4;
+        fprintf(output,"%u %lu %llu %lu\n",sequence,clock,(unsigned long long)tick,error);
+        if(fclose(output)||!MoveFileExA(temporary,answer,MOVEFILE_REPLACE_EXISTING))return 4;
+        printf("TimeClock sequence%u clock%lu tick%llu error%lu\n",sequence,clock,(unsigned long long)tick,error);
+        fflush(stdout);
+    }
+    puts("COMPLETE");return 0;
+}
+
 static void wide(const char* tag, const wchar_t* s) {
     printf("%s '", tag);
     for (; *s; s++) printf(*s < 128 ? "%c" : "\\u%04x", *s);
@@ -1001,6 +1037,10 @@ static int keyboardLayout(void) {
 }
 
 int main(int argc, char** argv) {
+    if(argc==4&&!strcmp(argv[1],"--time-clock")){
+        if(!freopen(argv[2],"wb",stdout))return 4;
+        setvbuf(stdout,0,_IOLBF,0);return timeClock(argv[3]);
+    }
     if (argc == 3 && !freopen(argv[2], "wb", stdout)) return 4;
     setvbuf(stdout, 0, _IONBF, 0);
     if (argc >= 2 && !strcmp(argv[1], "--window-icon")) return windowIcon();

@@ -34,3 +34,5 @@ add_test(NAME boot_startup_registry_test COMMAND boot_startup_registry_test ${CM
 add_executable(boot_buffered_flag_test buffered_flag.cpp ../math/pe.cpp ../math/site.cpp)
 target_link_libraries(boot_buffered_flag_test PRIVATE tse_boot tse_ambient)
 add_test(NAME boot_buffered_flag_test COMMAND boot_buffered_flag_test ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
+add_executable(boot_clock_test clock.cpp)
+target_link_libraries(boot_clock_test PRIVATE tse_boot tse_render)

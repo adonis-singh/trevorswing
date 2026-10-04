@@ -847,3 +847,36 @@ registry cold-guard initialization, duplicate-name error behavior and actual
 runtime allocator construction are outside this result.3030 itself remains
 unwired, and its protected78e0 registration/core initialization ordering still
 requires translation. No boot-return, live-world or Feel claim.
+
+2026-10-04 04:45: canonical buffered-state query2a9ab0 published149624dfa,
+shared Linux/Windows PASS. Original100k caller-owned TEB queries compare every
+GPR/XMM, stack, TLS, selected raw byte and LastError directly and through the
+required boot provider:600k checks/0. Legal initialized TLS only; the original
+uninitialized638 trap remains. Wind20k updates, audio83140 zone updates and3053
+entity updates all0 mismatches after dedup/regeneration. Audio now routes both
+old duplicate query bodies to the existing wind closure; native/replay use the
+actual scoped nativeTeb, not the wind-private default TEB. Physics/world owners
+received wind::queryBufferedFlag(fullCPU); actual runtime binding remains theirs.
+Evidence boot/buffered-flag-shared/{buffered-flag,wind,ambient-audio,ambient-entity}.log.
+No fullboot or liveworld claim.
+
+2026-10-04 04:57: live WinMM clock-domain probe disproves the TimeGetTime X11
+assumption:32 actual timeGetTime/GetTickCount64 pairs fall about4987ms outside
+X11 server brackets,64/160 differences. Independent CLOCK_MONOTONIC_RAW brackets
+match all32 native pairs, while the existing production host yields32/160
+failures. No epoch subtraction/guessed offset is applied. The renderer owner
+ACKed narrow platform_window.h/vk_platform_window.cpp ownership04:55. Added
+nativeUptime() using actual raw clock on Linux and unavailable elsewhere;
+nativeClock still retains its original X11 event domain. Boot TimeGetTime now
+consumes that distinct required uptime service. Canonical clock fixture32 pairs
+uses independent raw POSIX brackets, actual WinMM DLL and LastError guards;
+canonical window fixture retains nine production-IAT CPU/stack/error brackets.
+Shared build/tests pending, not yet original-clock success.
+
+First handshake failures were fixture readiness buffering: Wine's redirected
+stdio did not flush the line-buffered marker until exit. Added explicit fflush,
+retained handshake-incomplete/path-incomplete/readiness-buffered traces. Exact
+live X11-domain failure stays probe/time-clock-*.x11-domain-fail; independent
+raw-clock run stays probe/time-clock-*.raw-domain-before-fix. Original physical
+posted-key/MSG conversion still unproved; this clock test creates no window and
+sends no keys. No game lock taken or original game launched.
