@@ -1873,6 +1873,9 @@ No fullboot/liveworld/Feel. Evidence world-lifecycle-suite.log and docs/log/worl
 
 2026-10-04 03:30 world-population:21a6bfada Linux/Windows+11/11PASS. Existingambientccca30 nowcanonicalfullCPU service/API+boot route,onebody;direct+boot each50k/200k0 inclmutatedheads,399979 frees. Manager actualtail each50k/200k0/734701 frees;controlledtailanswer removed. Ambient setup/entity/metadata3/3PASS aftercurrentlifterregen. 11void+73CPU roots,no fullboot/liveframe/Feel. Evidence world-linked-suite.log and docs/log/world-population.md.
 
+2026-10-04 03:42 world-population:dc256be74 Linux/Windows+10/10PASS. Native93e670 reference-store constructor direct+boot each20k/100k fullCPU-heap-stack-global-order0;80k actualexisting pool pops/40k controlled storage calls/679944 records each. Four pool answers removed;prior world bodiesSHAexact. Canonical22 contact API composed,11void+83CPU roots;owner physics proof separate. Storage allocator/world handles/fullboot/liveframe/Feel pending. Evidence world-reference{-slots,}-suite.log and docs/log/world-population.md.
+
+
 
 
 
