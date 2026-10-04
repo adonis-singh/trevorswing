@@ -3605,6 +3605,16 @@ order0,2550aliases/18510notifications/33305deletes. Original parent+name setters
 intact; allocator/catalogue/free-slot/insertion services required. Typed resource/
 Scene/loader/components/Game Actor stillopen,noFeel. Evidence actor-create.
 
+### 2026-10-04 16:36 — Component registry with the permanent allocator
+
+anim-blend sharedc41e88212 Linux/Windows+nativeportable2/2PASS1.11s:each
+10000 added original five-class→Build→metadata→registry→permanent allocator
+chains/110000 checks0;2879 ready,6212 allocation failures,3440 commits/374
+rejected/1127 mutating callbacks. Original2af4460/3131670/3131a10 intact;
+canonical LinearHeap reused,prior1108568 checks/RNG unchanged. Actual platform
+backing/page sizes/scratch/DDL/class bindings/startup remain required,no Game/
+Feel claim. components/static-permanent-*.log.
+
 ### 2026-10-04 16:17 — Native hero class record producer
 
 anim-blend shared InitializeStaticType preserves full native gate/hash/field/

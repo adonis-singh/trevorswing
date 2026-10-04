@@ -2374,3 +2374,27 @@ open. No Actor identity, wholegraph or Feel verification.
 
 Authoritative components/static-{headcheck,tests}.log and static-composed-*
 plus each exact published CTest LastTest.log. No game/render/input capture.
+
+## 2026-10-04 16:36 — Class registry through the permanent allocator
+
+The static class oracle now appends10000 full five-class→Build→Prius→registry
+chains with original2af4460/3131670/3131a10 left intact. The port uses lead's
+canonical LinearHeap API. Only scratch allocation and final OS commitment/
+failure/diagnostic services are controlled. No production heap body changed.
+Prior100000 constructors+71428 retained+10000 class chains and their RNG inputs
+still produce1108568 checks0 on each path.
+
+Sharedc41e88212 Linux/alltargets+Windows plugin passed; both changed tests
+PASS1.11s. Each native+portable adds110000 whole-class/table/backing/header/log/
+global/result/order comparisons0:2879 ready chains,6212 allocation failures,
+3440 OS commit calls,374 rejected commits,1127 mutating commit callbacks and
+6212 actual failure callbacks. Commit callbacks mutate committed/used/peak,
+base address and log pointer; native held offsets versus live field rereads are
+preserved. Unused log bytes and heap state are compared; authored log purpose
+strings compare by contents across PE .rdata/C++ literal address domains.
+
+Actual platform page sizes/backing, heap startup, scratch lifecycle, constructed
+DDL registry and callable class bindings remain required before Game Actor
+startup. This fixture does not supply runtime IDs, component factories or global
+graph clocks. Authoritative components/static-permanent-{headcheck,tests}.log,
+exit0 and exact published CTest log; no game/capture/render or Feel claim.
