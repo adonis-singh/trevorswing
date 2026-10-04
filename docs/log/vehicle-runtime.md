@@ -989,3 +989,11 @@ shareda673f5b71 snapshot. Shared full regression follows normal publication.
 Evidence construction/aa/{body-audit.json,relift.status,dev.status,
 native-aa-state-corrected.log,portable-aa-state-corrected.log,dev-test.status,
 native-{child,car,state,default}.log,portable-{child,car,state,default}.log}.
+
+Shared childbd0451cab (sourcef3e194d38) finishes child/car/state each100k/600k
+checks0, five CTests and all45 held traffic22/23/24 port-native45/0+actual
+engine225/0. All six source fingerprints remain exact before/after. The actual
+AA constructor and registry compose with controlled allocation; old-child
+virtual deletion is also controlled. No owning heap, task activation, seats/IK
+or Game driving proof. Evidence construction/child/shared/{verdict.json,
+ctest.log,child.log,car.log,state.log,source-check-final.log,status}.
