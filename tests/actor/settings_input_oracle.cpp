@@ -2204,11 +2204,15 @@ int main() {
                 ++arenaFrees;arenaNullFrees+=!allocation;
                 if(allocation)live.erase(live.begin()+index);
             } else {
-                const uint64_t alignment=step%13==0?0:uint64_t(1)<<(Random()%11);
+                uint64_t alignment=step%13==0?0:uint64_t(1)<<(Random()%11);
                 uint64_t request=1+Random()%8192;
                 if(step%11==0)request=0;
                 if(step%17==0)request=0x100000000ull;
                 if(step%19==0)request=0xffffffffull;
+                //312bd60 rejects zero before the backend. TLSF's alignment>8 path
+                //requires a positive adjusted size; malformed requests split0 and
+                //overwrite their size with the previous-block pointer in the original.
+                if(!request || request>0xffffffffull)alignment=8;
                 arenaSaved=arenaBytes;expected=nativeArenaAllocate(arena,alignment,request);arenaExpected=arenaBytes;
                 const uint64_t expectedSize=nativeArenaSize(expected);
                 arenaBytes=arenaSaved;got=AllocateArena(arena,alignment,request);checks+=3;
