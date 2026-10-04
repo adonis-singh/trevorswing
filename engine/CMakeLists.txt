@@ -312,6 +312,8 @@ add_test(NAME world_reference_storage_oracle COMMAND tse_entity_update_oracle ${
 add_test(NAME world_reference_storage_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe reference-storage)
 add_test(NAME world_construction_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe construction)
 add_test(NAME world_construction_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe construction)
+add_test(NAME world_initialized_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe initialized)
+add_test(NAME world_initialized_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe initialized)
 add_test(NAME world_storage_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe storage)
 add_test(NAME world_storage_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe storage)
 add_test(NAME world_storage_helpers_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe storage-helpers)
