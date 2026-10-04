@@ -1949,3 +1949,52 @@ call-abi-shared}.log, input-platform-directory-root-shared.log and source dumps
 under probe/native-client-startup-*.asm. All own watchers completed0, no game/UI/
 quiet locks. Existing clock/socket/process/namespace proofs remain retained and
 are not rerun for documentation.
+
+
+## 2026-10-05 00:31 — actual NLS startup advances to native name production
+
+The same firstExpose input prerequisite now follows startup7e700 before native
+process/thread construction. Published1516122cc implements the complete1067B
+NLS parent, consuming World's sole canonical readInputCaseMap. Native/portable
+2 PASS0.37s; each2400 intact roots/9602 path, read, global, heap and ownership
+checks0,1628 successful/376 invalid/396 missing paths. Duplicate parser proposal
+d7376d56b was rejected; only our input_atoms hunks were removed. No alternate
+parser remains. Caller install metadata, actual executable identity, real file
+read and native FD object are mandatory.
+
+Published a88a70239 completes open_fd2c670 (2006B) and get_unix_fd2cf00 (53B).
+The first original comparison failed trial16 on flags after mkdir; the next
+failed trial270 on directory access conversion. Native both directory edges
+jump directly to open and clear its exact2c0 create mask. Corrected new2
+PASS0.38s; each18k original roots/75601 state, args, order and ownership checks0,
+1127 successes/714 inode calls/611 sharing checks/1800 descriptor errors.
+Failed917aa/e4e7 logs and pinned original GDB retained. Failed native fstat
+would consume uninitialized stack metadata; it remains an explicit uncovered
+stop, not synthetic stat0. All physical/file/inode/sharing services are required.
+
+Actual preflight then reached file_set_error2fb40 on the absent derived path.
+Published55f2d219c preserves the950B hot/53B cold parents and exact76-entry
+jump table93fc4, including required perror before current/global status writes.
+Original error child is unpatched inside the opening proof. New2 PASS0.44s;
+each18k opening+6k direct error roots/81601 checks0,5975 cold error cases and
+provider state changes. Actual probe now opens the installed NLS file and
+stops at required dup_nt_name2abf0. Publishedad2ed composes its437B+memdup88B
+intact: new2 PASS0.62s, each18k+6k+12k roots/93601 checks0,2035 name failures
+and2400 output aliases. The same actual probe then advances to required UNIX
+name264B producer2bfd0. No returned FD yet supplies World's checked27f80 root.
+
+One canonical scratch input-platform-probe.cpp is compiled as one TU against
+published boot/file/memory libraries only. Namespace mode borrows explicit
+TSE_INPUT_INSTALL_ROOT installation metadata and real executable realpath,
+physical open/errno/pread, canonical allocation/destruction and SID/UID. No
+original ELF, captured header, raw-FD substitute, Sessions tree or PEB seed is
+used. Namespace startup precedes process/thread32/36; previous constructor
+proofs remain retained. Scratch POSIX diagnostic leaves do not replace the
+normal Renderer-owned platform boundary. Current firstExpose/fullboot714988,
+client launch/session/PEB, Desktop/window services and live input remain open.
+No boot return, loaded Actor, playable change or user acceptance is claimed.
+
+Evidence: boot/input-intl-shared.log, input-file-{shared,mkdir-shared,
+directory-flags-shared,error-shared}.log, input-file-first-gdb.log and
+input-platform-{intl-required,file-errno-required,file-name-required}-shared.log.
+Each changed oracle ran once per pin; unchanged boot/capture was not rerun.

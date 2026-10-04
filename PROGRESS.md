@@ -568,6 +568,7 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
 - Open: user 18:31 first-swing facing and 18:37 (1) forward lean (swing-host: vf15 0x1328ec0 not hosted);
   crawl reference take at full rate (two takes ran at 31 ms/frame under load; quiet lock in progress).
 
+
 ## 2026-10-02 23:45 (lead) fall_rt140 ACCEPTED by the user; tse_play runs with the suit menu; Peter's suit shading and cloth exact
 - Feel: ACCEPTED fall_rt140 (user 22:46, "accepted actually, this is nice"; sbs-20261002-215521, READY sidebyside
   22:24): checks pass, sbs_diff PASS, lead review OK with
@@ -4589,6 +4590,19 @@ No loaded status/Actor identity or captured manager seed. No images/Feel claim.
 Evidence data/scratch/lead/game-loop/actor-scratch/{header-fix,game} and
 actor-ref-inventory.log. Next actual resource completion→Place→Actor creation.
 
+
+
+## 2026-10-05 00:31 — actual input startup reaches NLS name production
+
+Same firstExpose prerequisite: published151612 NLS parent2 PASS, each2400/9602
+checks0;55f2d FD-opening/descriptor+unpatched native error chain2 PASS0.44s,
+each18k+6k roots/81601 state/order/ownership checks0. Actual configured-path
+probe opens the installed NLS file after native missing-path error handling,
+then advances through checkedNT namead2ed (new2/93601checks0 each) to required
+UNIX-name producer. Native FD object return/root27f80,
+client context/Desktop/window and fullboot remain open. No playable change.
+Evidence: scratch/engine-ambient/boot/input-{intl,file-error}-shared.log and
+input-platform-file-name-required-shared.log; failed flags pins retained.
 
 2026-10-04 23:45 engine-ambient: client policyfc0893030 Linux/Windows+
 new2/2PASS0.16s, each12k/48002 whole-state/order/launch/ownership0; original1599+
