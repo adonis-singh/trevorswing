@@ -3,6 +3,33 @@
 hook HeroStateSwingLocal_OnEnter 132f260
   keep hero_runtime [[rcx+0x128]+0x50]+0x70 12
   pre regs
+# f02225 reads HeroLocal+108 as HeroPointerCache (+b8 is TM; graph component is +50).
+# Refresh only this actual hero's owner each tick; retain a separate bounded budget from anim_emit.
+hook hero_update f02130
+  keep retained_runtime [[rcx+0x108]+0x50]+0x70 12
+  pre retained_cache rcx+0x108 8
+  pre retained_graph [rcx+0x108]+0x50 8
+  pre retained_tm [rcx+0x108]+0xb8 8
+# 28d45f5/28d463b read resident header at runtime+408; PRE precedes native clear/time shifting.
+# Cold-start calls before the first hero tick remain unowned, not complete retained coverage.
+hook anim_retained 28d4560
+  when rcx in retained_runtime
+  pre regs
+  pre runtime rcx 0x470
+  pre commands_header [rcx+0x408] 0x40
+  pre commands [[rcx+0x408]+0x10] bytes:w[[rcx+0x408]+4] capacity:w[[rcx+0x408]+6] 0x2000
+  pre slots [rcx+0x50] 0x40
+  post regs
+# 28d46c9 CALL/return28d46ce resolves actual layer instances before retained clock291f4a0.
+# Preserve header used/cap/blob length for explicit truncation; null lookup stays unreadable.
+hook anim_retained_instance 28b6720
+  callers 28d46ce-28d46cf
+  within anim_retained
+  max_calls_per_frame 96
+  pre regs
+  post regs
+  post inst rax 0x470
+  post blob [rax+0x20] bytes:w[rax+0xe] 0x1000
 # 28d4b80 emits the hero's layer command tree; owner comes from Swing OnEnter 132f260.
 hook anim_emit 28d4b80
   when rcx in hero_runtime

@@ -12,13 +12,18 @@
   Serializer fixed offline on that same entry; incomplete hold retained, no retry.
 - Next-natural Run SendUpdate3678e20 now retains PRE packet438B/type2c8B/clock8B;
   player exit164fa10 retains direct PRE nativeTLS640B. Existing filters/caps unchanged,
-  no retake or frozen-corpus mutation. Full MSM2 union57/2773 passes conflict validation.
+  no retake or frozen-corpus mutation. Full MSM2 union57/2775 passes conflict validation.
 - Next-natural ADpre ped50/child PRE256B each merged42591f185; Zip aim11618c0
   caller1393eb8 target/actor/state+regs PRE/state POST merged51af4bbde. Original
   instruction/return/matrix-chain bytes independently checked, existing filters/caps
-  retained. Neither completed vehicle nor nightly includes these new fields.
+  retained. Fresh vehicle includes the AD children; frozen nightly lacks the Zip aim.
+- Next-natural retained graph inputs use the actual HeroLocal cache+108/graph+50/
+  runtime+70 before Swing entry, with a separate12-call budget per observed hero tick.
+  PRE resident header/tree/slots and same-thread nested lookup instance/blob are
+  bounded8192/4096B. Native-null/oversize/cold-start gaps remain unavailable. No new
+  fields have been captured or replayed; original Run14 and anim_emit unchanged.
 - Daily `testset.1004-0159` published34/34 state+metadataPASS,78340 frames/208.27GB,
-  frozen57 specs/2769 hooks. Current next-natural57/2773 differs; no frozen-set mutation.
+  frozen57 specs/2769 hooks. Current next-natural57/2775 differs; no frozen-set mutation.
   Source9-sheet viewed;4443 actual video holes retained. No Feel claim.
 - Run14 is ACTIVE on immutable d52d62254/34 explicit sessions,271 replays+228 once,
   9442 planned jobs. Owner unit1652002/verifier1949743; daily610260 waits next day00:05.
@@ -58,6 +63,33 @@
 - Existing frozen mixed input/lifecycle evidence and Peter charged camera counterexample
   handed to host-integration; no matched reference/READY. Original raw/native return
   failures remain useful in dated sections below and ignored per-owner handoff.
+
+## 2026-10-04 04:49 — Bounded retained graph inputs for a future natural take
+
+Animator's retained-capture.md identifies native28d4560 PRE resident header at
+runtime+408 and nested28b6720 lookup return28d46ce. HeroLocal f02225 reads its
+cache+108; cache+50 is HeroCharacter/public graph, whose runtime begins+70. A
+separate12-call owner budget refreshes at the actual hero tick, without consuming
+the existing Swing-entry anim_emit budget or selecting pedestrian runtimes.
+
+anim_retained saves PRE runtime/header/commands/first-slot metadata; resident data
+extent uses actualu16 used/cap with8192B limit. Scoped anim_retained_instance saves
+actual PRE/POST registers, instance470B and its declaredu16 blob extent,4096B limit,
+at the exact native return with96/frame cap. Production rejects unreadable/oversize
+inputs; declared lengths stay in the headers for explicit incomplete coverage.
+
+Fourteen untouched-original byte checks and full57-spec/2775-hook union PASS.
+The Windows fixture uses production hook owner/expression/bounds/scope code:
+62 owner checks/two12-call budgets,31 dynamic extent checks, foreign/null/reset/
+protected exclusions, same-thread parent and foreign-thread/return/cap guards PASS.
+No harness implementation, graph reader, clock or native runtime body changed.
+
+Existing three prefixes contain49 retained flags3c calls before the first captured
+emission (air_dodge21,Peterlaunch28,fall_rt1000).47 have an earlier TM whose actual
+actor and cache match the recorded hero/Swing entry; two cold-start calls do not.
+Old prefixes still lack the resident tree and graph-pointer input snapshots; this
+audit supplies provenance, not repaired replay inputs. No new take or replay.
+Evidence: scratch/msm2-harness/retained-spec/check.json and retained-owner-audit.json.
 
 ## 2026-10-04 04:25 — Repaired natural vehicle inputs and incomplete hold
 
