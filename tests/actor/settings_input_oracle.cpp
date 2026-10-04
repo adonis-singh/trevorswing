@@ -618,14 +618,17 @@ void MSABI NativeSettingsAssetField(void* field,const char* text,uint32_t bytes,
 void MSABI NativeAssignArray(Reader* r,uint32_t operation) {assignmentServices.Array(*r,operation);}
 
 //Complete installed text, intentionally one registered native container; absent containers use native null selection.
-struct SceneParser final : ParserEnv {
+struct SettingsParser final : ParserEnv {
     using ParserEnv::ParserEnv;
-    [[noreturn]] static void Unsupported() {throw std::logic_error("Scene scalar parser requested an unsupported storage service");}
+    const void* typeRegistry=nullptr;
+    [[noreturn]] static void Unsupported() {throw std::logic_error("Settings parser requested an unsupported storage service");}
     [[noreturn]] void Fatal(Reader& r,const char* text) override {errors.Fatal(r,text);}
     [[noreturn]] void DivisionFault(Reader& r) override {errors.DivisionFault(r);}
     [[noreturn]] void FatalName(Reader& r,const char* text,uint32_t n,const char* name) override {errors.FatalName(r,text,n,name);}
     void Warning(Reader& r,const char* text,uint32_t n,const char* name) override {errors.Warning(r,text,n,name);}
-    void* StructType(uint32_t) override {Unsupported();}
+    void* StructType(uint32_t hash) override {
+        if(!typeRegistry)Unsupported();return LookupStruct(typeRegistry,hash,reader,errors);
+    }
     [[noreturn]] void ExpectedToken(Reader& r,uint32_t kind) override {expressionServices.ExpectedToken(r,kind);}
     void* Allocate(void*,uint64_t,const char*,uint32_t) override {Unsupported();}
     void Free(void*,void*) override {Unsupported();}
@@ -3211,7 +3214,7 @@ int main() {
     std::memcpy(exe.at(0x3152fe0),originalNamedIndexCode.data(),originalNamedIndexCode.size());
     std::memcpy(exe.at(0x3150510),originalArrayCode.data(),originalArrayCode.size());
     selectorMutation=0;expressionMutation=0;assignmentMutation=0;
-    SceneSettings parsedScene;SceneParser sceneParser(*registryCount,registryTable,*statementProfileCount,statementProfiles);
+    SceneSettings parsedScene;SettingsParser sceneParser(*registryCount,registryTable,*statementProfileCount,statementProfiles);
     Container sceneContainer{"Scene",&parsedScene,const_cast<uint8_t*>(sceneType),nullptr};
     ContainerEntry sceneEntry{NameHash("Scene"),0,&sceneContainer};
     *registryCount=1;registryTable=&sceneEntry;
@@ -3264,6 +3267,81 @@ int main() {
         std::printf("settings installed Scene case%u result%d ActorMax%d warnings%zu fatal%d\n",c,got,Read<int32_t>(actorMaxField),notices.size(),fatal);
         ++sceneParses;sceneParseWarnings+=notices.size();
     }
+    //Full installed text now composes original nested type registry/selector/enum/number writers.
+    //Only AssetManager is registered in this proof; other containers retain native missing notices.
+    AssetManagerSettings parsedAssets;
+    SettingsParser assetParser(*registryCount,registryTable,*statementProfileCount,statementProfiles);
+    assetParser.typeRegistry=&nativeRegistry;
+    Container assetContainer{"AssetManager",&parsedAssets,exe.at(0x9ffca60),nullptr};
+    ContainerEntry assetEntry{NameHash("AssetManager"),0,&assetContainer};
+    *registryCount=1;registryTable=&assetEntry;
+    const auto nativeAssetCtor=reinterpret_cast<void*(MSABI*)(void*)>(exe.at(0x2fdfe50));
+    const auto nativeAssetDefaults=reinterpret_cast<bool(MSABI*)(void*)>(exe.at(0x2fe0880));
+    alignas(8) std::array<uint8_t,64> assetContext{};
+    struct AssetDefaultsEnv final : AssetSettingsEnv {
+        [[noreturn]] void Fatal(Reader&,const char*) override {std::abort();}
+        [[noreturn]] void DivisionFault(Reader&) override {std::abort();}
+        void* Allocate(void*,uint64_t,const char*,uint32_t) override {std::abort();}
+        void Free(void*,void*) override {std::abort();}
+        void* DefaultContext() override {std::abort();}  //native caller supplies the actual retained context in this fixture
+    } assetDefaultsEnv;
+    uint64_t assetParses=0,assetWarnings=0;int32_t installedActorAssets=0;
+    const auto* nativeAssetType=exe.at(0x9ffca60);const auto* nativeAssetLeaf=exe.at(0x9ffc910);
+    const int32_t actorAssetIndex=FieldIndex(nativeAssetType,NameHash("Actor"));
+    const int32_t maxCountIndex=FieldIndex(nativeAssetLeaf,NameHash("MaxCount"));
+    if(actorAssetIndex<0 || maxCountIndex<0 ||
+       FieldAddress(nativeAssetType,uint32_t(actorAssetIndex),exe.at(0xc143090))!=exe.at(0xc143118)) {
+        std::puts("FAIL original asset capacity table/schema linkage");return 1;
+    }
+    for(unsigned c=0;c<16;++c) {
+        profiles.clear();
+        for(unsigned p=0;p<std::size(sourceProfiles);++p)if(c%8!=p+1)profiles.push_back(ProfileHash(sourceProfiles[p],std::strlen(sourceProfiles[p])));
+        std::sort(profiles.begin(),profiles.end());*statementProfileCount=profiles.size();
+        std::memcpy(statementProfiles,profiles.data(),profiles.size()*4);
+        std::memset(&parsedAssets,0,sizeof parsedAssets);nativeAssetCtor(&parsedAssets);
+        Write(parsedAssets.b+0x168,assetContext.data());nativeAssetDefaults(&parsedAssets);
+        const auto savedAssets=parsedAssets;
+        std::memset(&nativeRegistry,0,sizeof nativeRegistry);mapMutation=0;allocationFails=false;
+        nativeTypeRegister(nullptr,const_cast<uint8_t*>(nativeAssetType));nativeTypeRegister(nullptr,const_cast<uint8_t*>(nativeAssetLeaf));
+        assetContainer.metadata=const_cast<uint8_t*>(nativeAssetType);
+        fatal=false;fatalText.clear();notices.clear();parserRunMode=1;tse::simd::setcsr(0x1f80);
+        const int32_t expected=nativeLoadBuffer(reinterpret_cast<const char*>(decoded.data()),embeddedSize,"embedded",nullptr,nullptr,c/8,nullptr);
+        const auto expectedAssets=parsedAssets;const auto expectedNotices=notices;
+        const bool expectedFatal=fatal;const auto expectedText=fatalText;
+        std::memset(&parsedAssets,0,sizeof parsedAssets);ConstructAssetManagerSettings(parsedAssets);
+        Write(parsedAssets.b+0x168,assetContext.data());ResetAssetManagerSettings(parsedAssets,assetDefaultsEnv);
+        if(std::memcmp(&parsedAssets,&savedAssets,sizeof parsedAssets)) {std::puts("FAIL installed asset defaults composition");return 1;}
+        std::memset(&nativeRegistry,0,sizeof nativeRegistry);
+        RegisterStruct(nativeRegistry,registryStorage,const_cast<void*>(installedSettings.assetManagerSelectorMetadata()),reader,mapServices);
+        RegisterStruct(nativeRegistry,registryStorage,const_cast<void*>(installedSettings.assetTypeSelectorMetadata()),reader,mapServices);
+        assetContainer.metadata=const_cast<void*>(installedSettings.assetManagerSelectorMetadata());
+        fatal=false;fatalText.clear();notices.clear();parserRunMode=2;tse::simd::setcsr(0x1f80);
+        const int32_t got=LoadBuffer(reinterpret_cast<const char*>(installedSettings.text().data()),installedSettings.text().size(),"embedded",nullptr,nullptr,c/8,nullptr,assetParser);
+        auto sourceNotices=notices;
+        for(auto& notice:sourceNotices) {
+            const uintptr_t begin=uintptr_t(installedSettings.text().data()),address=uintptr_t(notice.name);
+            if(address>=begin && address-begin<installedSettings.text().size()) {
+                const uint64_t offset=address-begin;
+                if(notice.length>installedSettings.text().size()-offset || std::memcmp(notice.name,decoded.data()+offset,notice.length)) {
+                    std::puts("FAIL installed asset notice source extent/content");return 1;
+                }
+                notice.name=reinterpret_cast<const char*>(decoded.data()+offset);++sourceNoticePointers;
+            }
+        }
+        void* actorField=FieldAddress(nativeAssetType,uint32_t(actorAssetIndex),parsedAssets.b);
+        const int32_t capacity=Read<int32_t>(FieldAddress(nativeAssetLeaf,uint32_t(maxCountIndex),actorField));
+        checks+=7;
+        if(got!=expected || std::memcmp(&parsedAssets,&expectedAssets,sizeof parsedAssets) || sourceNotices!=expectedNotices ||
+           fatal!=expectedFatal || fatalText!=expectedText || installedSettings.actorAssetMax(parsedAssets)!=capacity) {
+            std::printf("FAIL installed AssetManager parse%u result%d/%d data+%zx notices%zu/%zu fatal%d/%d\n",c,got,expected,
+                Difference(parsedAssets.b,expectedAssets.b,sizeof parsedAssets),notices.size(),expectedNotices.size(),fatal,expectedFatal);return 1;
+        }
+        if(c==8)installedActorAssets=capacity;
+        ++assetParses;assetWarnings+=notices.size();
+        std::printf("settings installed AssetManager case%u result%d Actor.MaxCount%d warnings%zu fatal%d\n",c,got,capacity,notices.size(),fatal);
+    }
+    std::printf("settings installed AssetManager:%llu full91265B parses/%llu exact notices0,Actor.MaxCount%d vs Scene.ActorMax%d;required registry/context only in fixture\n",
+        (unsigned long long)assetParses,(unsigned long long)assetWarnings,installedActorAssets,installedActorMax);
     parserRunMode=0;tse::simd::setcsr(savedCsr);
     //30f7ef0 profile assembly uses unchanged3154000 +native extension/basename/lowercase bodies.
     //Only actual platform filename, UCRT observer and required system/parser services are boundaries.

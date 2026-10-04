@@ -17,8 +17,11 @@ public:
     SettingsSource& operator=(const SettingsSource&)=delete;
     std::span<const uint8_t> text() const;
     const std::string& projectProfile() const;
-    const void* sceneSelectorMetadata() const;  //owned0x90 prefix; primitive group0 fields only, no callable DDL
+    const void* sceneSelectorMetadata() const;  //owned selector prefix; primitive group0 fields only, no callable DDL
     int32_t actorMax(const settings::SceneSettings&) const;  //native metadata field lookup, no chosen capacity
+    const void* assetManagerSelectorMetadata() const;  //owned nested/enum selector tables; not a runtime DDL registry
+    const void* assetTypeSelectorMetadata() const;
+    int32_t actorAssetMax(const settings::AssetManagerSettings&) const;  //Actor.MaxCount from both native metadata fields
     void bootstrap(settings::BootstrapState&,settings::BootstrapEnv&) const;  //actual platform/registry/parser providers required
 private:
     struct Impl;

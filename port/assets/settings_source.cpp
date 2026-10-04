@@ -10,15 +10,68 @@ namespace msm2::assets {
 namespace {
 template<class T> T Read(const void* p) {T v;std::memcpy(&v,p,sizeof v);return v;}
 template<class T> void Write(void* p,T v) {std::memcpy(p,&v,sizeof v);}
-[[noreturn]] void Schema() {throw std::runtime_error("MSM2 installed Settings: unsupported Scene scalar schema");}
+[[noreturn]] void Schema() {throw std::runtime_error("MSM2 installed Settings: unsupported selector schema");}
+// Owned selector data only: preserve native field layouts, and rebase every table the selector reads.
+struct Selector {
+    alignas(8) std::array<uint8_t,0x98> header{};
+    std::vector<uint8_t> hashes,kinds,groups,counts,offsets,typeHashes,descriptors;
+    struct Select {
+        alignas(8) std::array<uint8_t,0x28> header{};
+        std::vector<uint8_t> hashes;
+        const void* pointer=nullptr;
+    };
+    std::vector<std::unique_ptr<Select>> selects;
+    Selector(InstalledImage& source,uint32_t rva,uint32_t bytes,bool nested) {
+        const auto metadata=source.bytes(rva,header.size());
+        const uint16_t fields=Read<uint16_t>(metadata.data()+0x18);
+        if(Read<uint32_t>(metadata.data()+0x14)!=bytes || !fields)Schema();
+        std::memcpy(header.data()+8,metadata.data()+8,0x18);
+        std::memcpy(header.data()+0x48,metadata.data()+0x48,8);
+        auto table=[&](uint32_t field,uint32_t stride,std::vector<uint8_t>& out) {
+            out=source.bytes(source.rva(Read<uint64_t>(metadata.data()+field)),uint32_t(fields)*stride);
+            Write(header.data()+field,out.data());
+        };
+        table(0x58,4,hashes);table(0x68,1,kinds);table(0x70,1,groups);
+        table(0x80,4,counts);table(0x88,4,offsets);
+        if(nested) {table(0x90,4,typeHashes);descriptors.resize(size_t(fields)*8);Write(header.data()+0x50,descriptors.data());}
+        constexpr uint8_t widths[]{1,2,4,8,1,2,4,8,4,8,16,4,0,8,0,1};
+        for(uint32_t i=0;i<fields;++i) {
+            const uint8_t kind=kinds[i];
+            if(groups[i] || kind>=std::size(widths) || !widths[kind] ||
+               (!nested && (kind==10 || kind==11 || kind==13)) ||
+               uint64_t(Read<uint32_t>(offsets.data()+i*4))+widths[kind]>bytes)Schema();
+            if(kind==13 && Read<uint32_t>(typeHashes.data()+i*4)!=0xc48959d2)Schema();
+            if(kind!=11)continue;
+            const uint32_t pointers=source.rva(Read<uint64_t>(metadata.data()+0x50));
+            const auto wrapper=source.bytes(pointers+i*8,8);
+            const auto pointer=source.bytes(source.rva(Read<uint64_t>(wrapper.data())),8);
+            const auto original=source.bytes(source.rva(Read<uint64_t>(pointer.data())),0x28);
+            const int32_t count=Read<int32_t>(original.data()+0xc);
+            if(count<0 || count>65536)Schema();
+            auto select=std::make_unique<Select>();
+            std::memcpy(select->header.data()+8,original.data()+8,8);
+            select->hashes=source.bytes(source.rva(Read<uint64_t>(original.data()+0x20)),uint32_t(count)*4);
+            Write(select->header.data()+0x20,select->hashes.data());
+            select->pointer=select->header.data();
+            Write(descriptors.data()+i*8,&select->pointer);
+            selects.push_back(std::move(select));
+        }
+    }
+    int32_t field(const char* name,uint8_t kind) const {
+        const int32_t index=settings::FieldIndex(header.data(),settings::NameHash(name));
+        if(index<0 || kinds[uint32_t(index)]!=kind)Schema();return index;
+    }
+};
 }
 struct SettingsSource::Impl {
-    std::vector<uint8_t> text,hashes,kinds,groups,counts,offsets;
+    std::vector<uint8_t> text;
     std::string profile;
-    alignas(8) std::array<uint8_t,0x90> selector{};
-    int32_t actorIndex=-1;
+    Selector scene,assetManager,assetType;
+    int32_t actorIndex=-1,actorAssetIndex=-1,maxCountIndex=-1;
 
-    explicit Impl(InstalledImage& source) {
+    explicit Impl(InstalledImage& source):scene(source,0xa003090,sizeof(settings::SceneSettings),false),
+        assetManager(source,0x9ffca60,sizeof(settings::AssetManagerSettings),true),
+        assetType(source,0x9ffc910,sizeof(settings::AssetTypeSettings),false) {
         //322e066 caller: encrypted text a0282f0/0x16481 and mutable32-byte key a0282d0.
         text=source.bytes(0xa0282f0,0x16481);
         std::array<uint8_t,32> key;
@@ -37,26 +90,8 @@ struct SettingsSource::Impl {
         if(end==name.end())throw std::runtime_error("MSM2 installed Settings: unterminated project profile");
         profile.assign(reinterpret_cast<const char*>(name.data()),size_t(end-name.begin()));
 
-        //a003090 Scene DDL: keep only scalar selector fields, with owned table pointers.
-        const auto metadata=source.bytes(0xa003090,0x90);
-        const uint16_t fields=Read<uint16_t>(metadata.data()+0x18);
-        if(Read<uint32_t>(metadata.data()+0x14)!=sizeof(settings::SceneSettings) || !fields)Schema();
-        std::memcpy(selector.data()+8,metadata.data()+8,0x18);
-        std::memcpy(selector.data()+0x48,metadata.data()+0x48,8);
-        auto table=[&](uint32_t field,uint32_t stride,std::vector<uint8_t>& out) {
-            out=source.bytes(source.rva(Read<uint64_t>(metadata.data()+field)),uint32_t(fields)*stride);
-            Write(selector.data()+field,out.data());
-        };
-        table(0x58,4,hashes);table(0x68,1,kinds);table(0x70,1,groups);
-        table(0x80,4,counts);table(0x88,4,offsets);
-        constexpr uint8_t widths[]{1,2,4,8,1,2,4,8,4,8,0,0,0,0,0,1};
-        for(uint32_t i=0;i<fields;++i) {
-            const uint8_t kind=kinds[i];
-            if(groups[i] || kind>=std::size(widths) || !widths[kind] ||
-               uint64_t(Read<uint32_t>(offsets.data()+i*4))+widths[kind]>sizeof(settings::SceneSettings))Schema();
-        }
-        actorIndex=settings::FieldIndex(selector.data(),settings::NameHash("ActorMax"));
-        if(actorIndex<0 || kinds[uint32_t(actorIndex)]!=6)Schema();
+        actorIndex=scene.field("ActorMax",6);
+        actorAssetIndex=assetManager.field("Actor",13);maxCountIndex=assetType.field("MaxCount",6);
     }
 };
 SettingsSource::SettingsSource(InstalledImage& source):impl_(std::make_unique<Impl>(source)) {}
@@ -65,10 +100,16 @@ SettingsSource::SettingsSource(SettingsSource&&) noexcept=default;
 SettingsSource& SettingsSource::operator=(SettingsSource&&) noexcept=default;
 std::span<const uint8_t> SettingsSource::text() const {return impl_->text;}
 const std::string& SettingsSource::projectProfile() const {return impl_->profile;}
-const void* SettingsSource::sceneSelectorMetadata() const {return impl_->selector.data();}
+const void* SettingsSource::sceneSelectorMetadata() const {return impl_->scene.header.data();}
 int32_t SettingsSource::actorMax(const settings::SceneSettings& scene) const {
-    const auto* field=settings::FieldAddress(impl_->selector.data(),uint32_t(impl_->actorIndex),const_cast<uint8_t*>(scene.b));
+    const auto* field=settings::FieldAddress(impl_->scene.header.data(),uint32_t(impl_->actorIndex),const_cast<uint8_t*>(scene.b));
     return Read<int32_t>(field);
+}
+const void* SettingsSource::assetManagerSelectorMetadata() const {return impl_->assetManager.header.data();}
+const void* SettingsSource::assetTypeSelectorMetadata() const {return impl_->assetType.header.data();}
+int32_t SettingsSource::actorAssetMax(const settings::AssetManagerSettings& settings) const {
+    void* actor=settings::FieldAddress(impl_->assetManager.header.data(),uint32_t(impl_->actorAssetIndex),const_cast<uint8_t*>(settings.b));
+    return Read<int32_t>(settings::FieldAddress(impl_->assetType.header.data(),uint32_t(impl_->maxCountIndex),actor));
 }
 void SettingsSource::bootstrap(settings::BootstrapState& state,settings::BootstrapEnv& env) const {
     const char* profiles[]{"game",impl_->profile.c_str()};
