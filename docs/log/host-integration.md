@@ -1247,3 +1247,69 @@ pairs first compress at177; next actual GTA Kind9 must establish its own solid
 hit/divergence. Old wall-light168 evidence is preserved, never retimed as a split.
 No independent capture, shake removal, smoothing, tuning/filter edits or pacing
 reconfirmation. Standalone Actor creation is not this Phase1 dependency.
+
+## 2026-10-04 23:07 — Matching Phase 1 run passes preparation and full landing tail
+
+The former pre-PAD camera preparation blocker is removed. Actual neutral native
+getters31 packets (5c777d32c) showed gameplayROT=finalROT on31, constant relative
+heading73.023079/pitch−2.999997,26 shaken samples then natural completion at4030.
+Three steps under the existing0.02deg threshold occurred while shake1. Full native
+IS_GAMEPLAY_CAM_SHAKING handler1be0650→15f0d0→160850 checks director+2d0 nonnull.
+Harness published e2bb6eeb8 preparation-only shake0 guard, retaining gameplay
+getter,0.02deg/10frames and900 deadline. No shake stop/filter/source substitution.
+Actual31 replay rejects all3 false-stable samples and returns4042; stationary and
+permanent-shake negatives retained. Viewed7-sheet: Trevor stands/looks about on roof.
+Own raw/hash/source audit: camera/preparation-getter-source-audit.json.
+
+Sole harness's matching session is
+`data/gta/sessions/phase1-fall-present-settled-20261004-225539`, rc0,
+pin e2bb6eeb84a1a23d5b6faa75bfc9102ecaaf307c and loaded core
+9ce93045a8adf69d23639e6845873cda3146987e. All862 actual PAD controls/f64 durations
+and plugin telemetry equal the frozen15ab source; no synthetic tail or phase shift.
+Three yaw preparations near0deg and orbit4.466m vs4.464m required now succeed.
+430/438 animation playing, root17.5deg@420, handback556→676 has the complete2s
+upright/on-foot observation,0fall/ragdoll and5.083s tail. Viewed delivery-sheet.jpg:
+Trevor jumps, swings, dives, crouch-lands and stands. Raw Follow2 camera FAIL
+and full743-row numeric first camera169/velocity186/path188/state556 FAIL remain;
+no geometry split or READY. Native map0..860 complete; EOS861 remains unencoded.
+
+Own new Kind9 query audit retains440 actual queries across439 rows, including
+BOTH entry118 calls. Initial uniqueness assertion/log retained, corrected analysis
+keeps actual within-row order without inventing native activation scope identity.
+All actual enabled1/platform0/radii0.25/0.15/margin0.13. First host obstruction168
+has requested4.479241m/target2.143198m; same consumed native PAD168 is clear4.446378m,
+and native first compression177. Actual answer SHA
+ed605c71f5c2f1eb44d6ef2c0168bdacf588eaefd9c63437251ca2c8f694adc6.
+New source is862 rows; neither old872 nor intermediate875 phase/split is reused.
+Compiled the existing map witness against EXACT shared e2bb libraries, replayed
+actual rows167..170 and matched all12 target/limit/count bit comparisons. Hit is
+prop_wall_light_02a entity94083/METAL_HOLLOW_MEDIUM at
+276.430298,−52.3212738,83.4943619; reverse cast sees hw1_07_0.ybn/concrete.
+This documents physical split168, not a camera-math fix or acceptance permission.
+No collision filter/material/tuning/body change. Artifacts
+camera/fall-present-settled-query-actual.json and map-query-present-{witness.csv,
+witness.log,compile.log}; actual-host-query-audit.py is an ignored read-only
+scientific diagnosis, not a second capture/spec/comparison writer.
+
+The raw entry failure mixes pre-Blend Follow with GTA's displayed camera. Source
+Host::tick writes Output.camera after native CameraBlend/effects; main log retains
+rawFollow separately and GET_FINAL_RENDERED_CAM reads the last rendered frame.
+All438 active SET_CAM XYZ and FOV exactly equal NEXT actual GET_FINAL at CSV
+precision; Euler maximum0.001deg is native roundtrip/logprecision, not a new gate.
+Same-log XYZ matches0;47 raw Follow rows differ from post-Blend commands. Entry118
+rawFollow270.9798,−46.8708,85.4455 vs actualcommand271.2110,−47.5374,85.5816.
+At inactive handback556, the last written command differs from actual next render
+by0.235m because Host::exit begins GTA's native1s camera ease. Do not substitute a
+command for actual rendered source on GTA/handback/tail rows. Artifact
+camera/fall-present-settled-command-source.json records438 comparisons, source
+hashes, boundary values and explicit non-matrix-bitproof/precision limitations.
+
+Handoff23:03/04: harness owns actual-command/displayed camera checker with exact
+nativePrimary source/proof map, preserving rawFollow2FAIL/all existing limits/full
+numeric failures and entire landing tail. Confirm same existing capture; no game
+retake. Lead owns answer_diff absent-hook→explicit coverage failure while available
+boundaries continue (tracker present1588, tm_pointlaunch absent), preserving old134
+failures. Next integrated gate: correct actual displayed source checks, then source-
+documented world split and full native/host SBS. No runtime math/physics tuning,
+encoded pacing, original recordings, acceptance rule or standalone Actor dependency
+changed. Own tracked work is documentation only; all read-only audits are finished.

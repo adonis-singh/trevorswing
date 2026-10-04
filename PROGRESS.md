@@ -4572,3 +4572,21 @@ parser intact, required heap/context hosted only in proof. Existing Engine2
 retained. Lead owns sixth-container integration/actual Actor/Model run, renderer
 actual GPU/default geometry; no cold disable/loaded Actor/live/Feel claim.
 Evidence data/scratch/anim-blend/render-settings/4ab58ab86*/{test,regression}.log.
+
+## 2026-10-04 23:07 — Phase 1 matching run reaches full landing (host-integration + harness)
+
+The e2bb6eeb8 matching host now passes the former camera preparation abort: actual
+native shake must finish naturally before the unchanged yaw stability check.
+All862 inputs/durations match frozen15ab,430/438 animation frames play,root17.5deg,
+and handback556→676 has full2s upright0fall/ragdoll plus5.083s tail. Viewed225539
+nine-sheet: Trevor jumps, swings, dives, lands crouched and stands. No READY:
+rawFollow2cameraFAIL and full743-row camera169/velocity186/state556 failures remain.
+
+New installed-map replay reproduces all12 target/limit/count bits for actual
+queries167..170. First host obstruction168 is walllight prop_wall_light_02a entity
+94083; native samePAD168 is clear,first177. Physical split168 is now evidenced,
+not applied. All438 active camera commands match NEXT actual rendered XYZ/FOV
+at CSV precision;47 raw Follow rows differ after nativeBlend. Handback keeps GTA's
+actual rendered view. Harness owns source-aware same-capture comparison next;
+lead owns absent-hook coverage handling. Old failures/referenceEOS remain intact.
+Details docs/log/host-integration.md23:07 and scratch/host-integration/camera/.
