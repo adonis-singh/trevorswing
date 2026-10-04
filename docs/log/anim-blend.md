@@ -1744,4 +1744,4 @@ No audio response, actor/source identity, handler or frame dispatch is supplied 
 Existing msm2_assets_test gains four independent config.py typed-reader fingerprints: Peter/Miles
 vanity defaults and base hero audio roots.397208 serialized bytes,12964 nodes,215592 canonical bytes;
 whole field order/kind/type/text/exact scalar bits compared. Python reference and root ends:
-data/scratch/anim-blend/conduit-reader/reference.{py,json}. Shared assets/suit/event checks follow.
+data/scratch/anim-blend/conduit-reader/reference.{py,json}. Shareded787df5b Linux/all-targets and Windows plugin PASS; assets/suits/part binding/clip events/native event queries7/7 PASS39.53s. Logs conduit-reader/{headcheck,shared-tests}.log. No authored response or runtime audio claim.
