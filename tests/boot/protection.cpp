@@ -44,7 +44,7 @@ int main(int argc,char** argv)try {
         const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-2048)+(zone||trial%2?8:0);
         site::Ctx input{},expected{};
         for(auto& x:input.xmm)for(auto& value:x){const uint32_t bits=uint32_t(random());std::memcpy(&value,&bits,4);}
-        for(auto& g:input.gpr)g=random();input.gpr[site::RSP]=rsp;input.gpr[site::RCX]=trial&2?4:8;
+        for(auto& g:input.gpr)g=random();input.gpr[site::RSP]=rsp;input.gpr[site::RCX]=zone?std::array<uint32_t,4>{2,4,8,1}[trial%4]:(trial&2?4:8);
         // Caller return and shadow area are preserved, even when RSP alignment changes.
         const auto initialStack=stack;
         std::memcpy(before.data(),reinterpret_cast<void*>(image.base),image.size);

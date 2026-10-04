@@ -772,3 +772,5 @@ Extendedexisting native/portable protection executable with zone argument andtwo
 ## 2026-10-04 12:11 — Zone fixture incoming alignment
 
 Firste2cd7aafdaf7bd7c618d20346877f1c69fc775e3 nativeandportable zone tests stopbeforeanycomparison:originald90a37 MOVAPS has#GP/address0 becauseoldcyclefixture's firstRSPmod16=0 isnotlegal forzoneouterpush3/sub30/savedXMM6. Cyclehasno outeralignedsave andretains itsbothalignments. Corrected ONLYnewzonefixture RSPmod16=8 (actualWindowsCALL contract);all256 RNG/states/counters/nativecode/portedbodies unchanged. Oldcycle256inputs stillbothalignments;no comparisonmask/tolerance/expectedoutput correction. First86suite savedpopulation-zone-guard-shared-* stillfinishingold84;newnumericalzoneverdict pending.
+
+Firstzoneguard watcher29113 nowcollectedrc8:84/86PASS72.74s,onlytwozone nativealignment stopsfail;oldcycle256state/clock counts andallprior82domainchecks pass. Correctednewzonefixture includesactualscheduledphases2/4 plus8/1 (oldcycle4/8 unchanged). Onechanged-source86 runfollowslatestpublication;no duplicatefirstjob.
