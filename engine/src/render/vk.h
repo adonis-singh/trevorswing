@@ -66,6 +66,7 @@ public:
     VkCommandPool pool = VK_NULL_HANDLE;
     VkPhysicalDeviceMemoryProperties memProps{};
     bool conservativeRasterization=false;
+    bool nullDescriptor=false;
 
 private:
     void createPool();

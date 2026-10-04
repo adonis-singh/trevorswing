@@ -2726,7 +2726,7 @@ Renderer::Renderer(const Cache& cache, const std::unordered_set<std::string>& ip
 Renderer::~Renderer() = default;
 RenderDevice Renderer::device() const {
     const vk::Context& c = impl_->ctx;
-    return {c.instance, c.phys, c.dev, c.queueFamily};
+    return {c.instance,c.phys,c.dev,c.queueFamily,c.conservativeRasterization,c.nullDescriptor};
 }
 uint64_t Renderer::present(const Camera& cam, const Conditions& cond, std::span<const SkinnedMesh> meshes,
                            const NativeCharacter* character) {

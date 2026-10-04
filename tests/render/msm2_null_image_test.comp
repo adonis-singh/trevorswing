@@ -1,0 +1,22 @@
+// Physical native-null SRVs: float/integer fetch and filtered sampling across view dimensions.
+#version 460
+#extension GL_EXT_samplerless_texture_functions : require
+layout(local_size_x=8) in;
+layout(set=0,binding=0) uniform texture2D floatImage;
+layout(set=0,binding=1) uniform utexture2D uintImage;
+layout(set=0,binding=2) uniform texture2DArray arrayImage;
+layout(set=0,binding=3) uniform texture3D volumeImage;
+layout(set=0,binding=4) uniform sampler imageSampler;
+layout(set=0,binding=5,std430) buffer Results { uvec4 result[]; };
+void main() {
+    uint lane=gl_GlobalInvocationID.x,at=lane*7;
+    ivec2 xy=ivec2(int(lane%4),int(lane/4));
+    vec2 uv=(vec2(xy)+.5)/4.;
+    result[at]=floatBitsToUint(texelFetch(floatImage,xy,0));
+    result[at+1]=texelFetch(uintImage,xy,0);
+    result[at+2]=floatBitsToUint(texelFetch(arrayImage,ivec3(xy,int(lane%2)),0));
+    result[at+3]=floatBitsToUint(texelFetch(volumeImage,ivec3(xy,int(lane%4)),0));
+    result[at+4]=floatBitsToUint(textureLod(sampler2D(floatImage,imageSampler),uv,0.));
+    result[at+5]=floatBitsToUint(textureLod(sampler2DArray(arrayImage,imageSampler),vec3(uv,float(lane%2)),0.));
+    result[at+6]=floatBitsToUint(textureLod(sampler3D(volumeImage,imageSampler),vec3(uv,(float(lane%4)+.5)/4.),0.));
+}

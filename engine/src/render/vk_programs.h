@@ -138,6 +138,8 @@ class Programs {
     std::vector<StorageImage> storageImages;
     std::vector<uint32_t> pushConstants;  // from offset 0, every stage
     std::vector<ResidentImage> residentImages;
+    // Explicit native null SRVs (e.g. recorded GlobalTextures1[99]). Missing image data is an error.
+    std::vector<At> nullSampledImages;
   };
   struct Target {  // colour attachment, cleared to 0, read back tightly packed
     VkFormat format;
@@ -219,6 +221,7 @@ class Programs {
   std::unique_ptr<Context> owned_;
   void init(Context& context);
   bool conservativeRasterization_=false;
+  bool nullDescriptor_=false;
   struct BufferPool;
   std::shared_ptr<BufferPool> hostBuffers_;
   struct Bound;

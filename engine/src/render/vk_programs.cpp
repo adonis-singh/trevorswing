@@ -130,6 +130,7 @@ Programs::Programs() : owned_(std::make_unique<Context>(std::vector<const char*>
 Programs::Programs(Context& context) { init(context); }
 void Programs::init(Context& context) {
   conservativeRasterization_=context.conservativeRasterization;
+  nullDescriptor_=context.nullDescriptor;
   instance_ = context.instance;
   gpu_ = context.phys;
   device_ = context.dev;
@@ -594,6 +595,8 @@ void Programs::readStencil(Targets& targets,std::vector<uint8_t>& stencil) {
 }
 
 VkImageView Programs::uploadTexture(VkCommandBuffer cb, Bound& allocation, Bound& uploads, const Image& i) {
+    if(!i.data || !i.width || !i.height || !i.depth || !i.layers || !i.mips)
+      throw std::invalid_argument("sampled image data/dimensions missing");
     VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     const bool cube = i.view == VK_IMAGE_VIEW_TYPE_CUBE || i.view == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY;
     ici.flags = cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
@@ -678,6 +681,15 @@ uint32_t Programs::programId(const std::vector<uint32_t>& program) {
   const uint32_t id=nextProgramId_++;bucket.push_back({program,id});return id;
 }
 void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t>* cs, uint32_t groups, uint32_t groupsY, uint32_t groupsZ, DeviceBuffer* indirect, size_t indirectOffset) {
+  if(!r.nullSampledImages.empty() && !nullDescriptor_)
+    throw std::invalid_argument("native null descriptors are not enabled on this device");
+  for(const auto& image:r.images)
+    if((!image.resident && (!image.data || !image.width || !image.height || !image.depth || !image.layers || !image.mips)) ||
+       (image.resident && !image.resident->view))
+      throw std::invalid_argument("sampled image data/resource missing");
+  for(const auto& image:r.residentImages)
+    if(!image.surface || !image.surface->image || !image.surface->view || image.surface->layout==VK_IMAGE_LAYOUT_UNDEFINED)
+      throw std::invalid_argument("resident image is missing or uninitialized");
   for(const auto& s:r.samplers) {
     if(!std::isfinite(s.bias)||!std::isfinite(s.minLod)||!std::isfinite(s.maxLod)||
        !std::isfinite(s.anisotropy)||s.maxLod<s.minLod||std::abs(s.bias)>limits_.maxSamplerLodBias||
@@ -757,6 +769,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
   };
   for (const Buffer& b : r.buffers) place(b.at, TypeOf(b.kind));
   for (const Image& i : r.images) place(i.at, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
+  for (const At& at : r.nullSampledImages) place(at, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
   for (const Sampler& s : r.samplers) place(s.at, VK_DESCRIPTOR_TYPE_SAMPLER);
   for (const StorageImage& s : r.storageImages) place(s.at, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
   for (const ResidentImage& i : r.residentImages) {
@@ -891,6 +904,9 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     data.pSampledImage = &ii;
     write(i.at, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, data);
   }
+  // VkDescriptorDataEXT permits a NULL pSampledImage when nullDescriptor is enabled.
+  // https://docs.vulkan.org/refpages/latest/refpages/source/VkDescriptorDataEXT.html
+  for(const At& at:r.nullSampledImages)write(at,VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,VkDescriptorDataEXT{});
   // Several descriptors may view one image (environment cube and cube-array). Transition it once and keep
   // every alias coherent. Simultaneous UAV/SRV views use GENERAL for both descriptors.
   std::map<VkImage,VkImageLayout> imageLayouts;

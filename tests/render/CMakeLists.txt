@@ -96,7 +96,14 @@ target_link_libraries(msm2_geometry_test PRIVATE tse_render msm2programs)
 add_test(NAME msm2_geometry_test COMMAND msm2_geometry_test)
 
 add_executable(msm2_volume_test msm2_volume_test.cpp)
-target_include_directories(msm2_volume_test PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render)
+add_custom_command(
+  OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/msm2_null_image_test.comp.inc
+  COMMAND ${GLSLC} --target-env=vulkan1.3 -O -mfmt=num
+          -o ${CMAKE_CURRENT_BINARY_DIR}/msm2_null_image_test.comp.inc
+          ${CMAKE_CURRENT_SOURCE_DIR}/msm2_null_image_test.comp
+  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/msm2_null_image_test.comp)
+target_sources(msm2_volume_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/msm2_null_image_test.comp.inc)
+target_include_directories(msm2_volume_test PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render ${CMAKE_CURRENT_BINARY_DIR})
 target_include_directories(msm2_volume_test SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/engine/third_party)
 target_compile_options(msm2_volume_test PRIVATE -Wno-missing-field-initializers)
 target_link_libraries(msm2_volume_test PRIVATE tse_render msm2programs)

@@ -3,6 +3,7 @@
 #include "vk_programs.h"
 #include "msm2/programs.h"
 #include "queue_gate.h"
+#include "tse/render_device.h"
 #include "stb_image_write.h"
 #include <algorithm>
 #include <array>
@@ -16,6 +17,9 @@
 #include <stdexcept>
 using namespace tse::vk;
 namespace {
+const std::vector<uint32_t> nullImageProgram={
+#include "msm2_null_image_test.comp.inc"
+};
 constexpr uint32_t W=13,H=11,D=10;
 using Data=std::array<std::vector<uint32_t>,7>;
 using Volumes=std::array<std::unique_ptr<Programs::Volume>,7>;
@@ -70,12 +74,87 @@ void save(std::span<const uint8_t> data,uint32_t slice,const std::filesystem::pa
     if(!stbi_write_png(path.c_str(),W,H,3,rgb.data(),W*3))throw std::runtime_error("volume PNG write");
 }
 void check(VkResult result){if(result!=VK_SUCCESS)throw std::runtime_error("volume Vulkan error "+std::to_string(result));}
+void checkNullImages(Context& context,Programs& gpu) {
+    constexpr uint32_t lanes=16,operations=7,wordCount=lanes*operations*4;
+    const std::array<uint32_t,4> floats{bits(.25f),bits(.5f),bits(.75f),bits(1)};
+    const std::array<uint32_t,4> integers{0x12345678,0x80000001,37,0xffffffff};
+    auto source=[&](uint32_t texels,const auto& values){std::vector<uint8_t> out(texels*16);
+        for(uint32_t p=0;p<texels;++p)std::memcpy(out.data()+p*16,values.data(),16);
+        return out;};
+    const auto floatData=source(16,floats),uintData=source(16,integers),arrayData=source(32,floats),volumeData=source(64,floats);
+    Programs::Image a{{0,0},VK_FORMAT_R32G32B32A32_SFLOAT,VK_IMAGE_VIEW_TYPE_2D,4,4,1,1,1,&floatData};
+    Programs::Image b{{0,1},VK_FORMAT_R32G32B32A32_UINT,VK_IMAGE_VIEW_TYPE_2D,4,4,1,1,1,&uintData};
+    Programs::Image c{{0,2},VK_FORMAT_R32G32B32A32_SFLOAT,VK_IMAGE_VIEW_TYPE_2D_ARRAY,4,4,1,2,1,&arrayData};
+    Programs::Image d{{0,3},VK_FORMAT_R32G32B32A32_SFLOAT,VK_IMAGE_VIEW_TYPE_3D,4,4,4,1,1,&volumeData};
+    auto ta=gpu.createTexture(a),tb=gpu.createTexture(b),tc=gpu.createTexture(c),td=gpu.createTexture(d);
+    a.resident=ta.get();b.resident=tb.get();c.resident=tc.get();d.resident=td.get();
+    a.data=b.data=c.data=d.data=nullptr;
+    auto output=gpu.createBuffer(std::vector<uint32_t>(wordCount,0xdeadbeef));
+    auto resources=[&](bool isNull,Programs::DeviceBuffer& target){Programs::Resources r;
+        r.buffers={{{0,5},Programs::BufferKind::Storage,nullptr,VK_FORMAT_UNDEFINED,&target}};
+        r.samplers={{{0,4},VK_FILTER_LINEAR,VK_SAMPLER_MIPMAP_MODE_NEAREST,VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,VK_COMPARE_OP_NEVER,0}};
+        if(isNull)r.nullSampledImages={{0,0},{0,1},{0,2},{0,3}};else r.images={a,b,c,d};return r;};
+    uint64_t checks=0;
+    auto verify=[&](Programs::DeviceBuffer& target,bool isNull){std::vector<uint32_t> actual(wordCount);gpu.readBuffer(target,actual);
+        for(uint32_t lane=0;lane<lanes;++lane)for(uint32_t op=0;op<operations;++op)for(uint32_t component=0;component<4;++component){
+            const uint32_t expected=isNull?0:(op==1?integers:floats)[component];++checks;
+            if(actual[(lane*operations+op)*4+component]!=expected)
+                throw std::runtime_error("physical native-null/regular image load differs");}};
+    for(uint32_t frame=0;frame<12;++frame){
+        const bool isNull=frame%2;auto r=resources(isNull,*output);const auto before=gpu.stats();
+        const auto cb=context.begin();gpu.beginBatch(cb);gpu.compute(nullImageProgram,2,r);auto owner=gpu.endBatch();
+        const auto after=gpu.stats();
+        if(after.imageUploads!=before.imageUploads||after.imageReadbacks!=before.imageReadbacks||after.submissions!=before.submissions||
+           (frame&&(after.hostBufferAllocations!=before.hostBufferAllocations||after.pipelineBuilds!=before.pipelineBuilds)))
+            throw std::runtime_error("null/regular descriptor restore allocated or rebuilt a warm frame");
+        context.submitWait(cb);owner.reset();verify(*output,isNull);
+    }
+    // Separate captured descriptors survive two pending submissions even though the second is null.
+    auto secondOutput=gpu.createBuffer(std::vector<uint32_t>(wordCount,0xdeadbeef));
+    std::array<std::unique_ptr<Programs::Recorded>,2> owners;
+    std::array<VkCommandBuffer,2> commands{};std::array<VkFence,2> fences{};
+    {
+        test::QueueGate gate(context.dev,context.queue);
+        for(uint32_t frame=0;frame<2;++frame){auto r=resources(frame!=0,frame?*secondOutput:*output);
+            commands[frame]=context.begin();gpu.beginBatch(commands[frame]);gpu.compute(nullImageProgram,2,r);owners[frame]=gpu.endBatch();
+            check(vkEndCommandBuffer(commands[frame]));VkFenceCreateInfo create{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+            check(vkCreateFence(context.dev,&create,nullptr,&fences[frame]));
+            VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};submit.commandBufferCount=1;submit.pCommandBuffers=&commands[frame];
+            check(vkQueueSubmit(context.queue,1,&submit,fences[frame]));gate.requirePending();
+            if(vkGetFenceStatus(context.dev,fences[frame])!=VK_NOT_READY)throw std::runtime_error("null image fence completed prematurely");
+        }
+        gate.release();check(vkWaitForFences(context.dev,2,fences.data(),VK_TRUE,5000000000ull));
+    }
+    for(auto& owner:owners)owner.reset();for(auto fence:fences)vkDestroyFence(context.dev,fence,nullptr);
+    vkFreeCommandBuffers(context.dev,context.pool,2,commands.data());verify(*output,false);verify(*secondOutput,true);
+    uint32_t guards=0;auto reject=[&](auto action){const auto before=gpu.stats();bool threw=false;
+        try{action();}catch(const std::invalid_argument&){threw=true;}
+        const auto after=gpu.stats();if(!threw||after.pipelineBuilds!=before.pipelineBuilds||after.hostBufferAllocations!=before.hostBufferAllocations||
+           after.imageUploads!=before.imageUploads||after.submissions!=before.submissions)throw std::runtime_error("invalid null/image request mutated GPU state");++guards;};
+    reject([&]{auto r=resources(true,*output);r.images.push_back(a);gpu.compute(nullImageProgram,2,r);});
+    reject([&]{auto r=resources(true,*output);r.nullSampledImages.push_back({0,0});gpu.compute(nullImageProgram,2,r);});
+    reject([&]{auto r=resources(false,*output);r.images[0].resident=nullptr;gpu.compute(nullImageProgram,2,r);});
+    reject([&]{auto r=resources(true,*output);r.nullSampledImages.pop_back();r.residentImages.push_back({{0,3},nullptr});gpu.compute(nullImageProgram,2,r);});
+    reject([&]{auto r=resources(true,*output);r.nullSampledImages.pop_back();Programs::Surface absent;
+        r.residentImages.push_back({{0,3},&absent});gpu.compute(nullImageProgram,2,r);});
+    // A borrowed device's enabled feature declaration is mandatory, even on capable hardware.
+    tse::RenderDevice disabled{context.instance,context.phys,context.dev,context.queueFamily,context.conservativeRasterization,false};
+    Context borrowed({},true,&disabled);Programs withoutNull(borrowed);bool rejected=false;
+    try{auto r=resources(true,*output);withoutNull.compute(nullImageProgram,2,r);}catch(const std::invalid_argument&){rejected=true;}
+    if(!rejected||withoutNull.stats().pipelineBuilds||withoutNull.stats().hostBufferAllocations)
+        throw std::runtime_error("borrowed device without nullDescriptor was accepted");
+    ++guards;
+    std::printf("physical native-null SRVs:12 regular/null/restore+2 held frames/%llu float,uint,array,3D fetch/sample words0;"
+                "%u guards;warm pipeline/host allocations0\n",(unsigned long long)checks,guards);
+}
 }
 int main(int argc,char** argv){
     const std::string install=std::string(std::getenv("HOME"))+"/Games/MSM2";
     const auto program=msm2::programs::CachedTranslate("data/engine/cache/msm2_programs",msm2::programs::ExeProgram(install,"CS_CopyVoxels"));
     const std::filesystem::path output=argc==2?argv[1]:"";if(!output.empty())std::filesystem::create_directories(output);
-    Context context({},true);Programs gpu(context);
+    tse::GraphicsDevice device;const auto handle=device.handle();Context context({},true,&handle);Programs gpu(context);
+    if(!handle.nullDescriptor||!context.nullDescriptor)throw std::runtime_error("actual nullDescriptor capability lost");
+    checkNullImages(context,gpu);
     const auto original=pattern(0x4f37581);auto expected=pattern(0xa75237);
     Volumes source,destination,later;allocate(gpu,source,original);allocate(gpu,destination,expected);
     Data expectedLater;for(size_t v=0;v<7;++v)expectedLater[v].resize(expected[v].size());

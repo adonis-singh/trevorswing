@@ -16,6 +16,7 @@ Context::Context(const std::vector<const char*>& instanceExtensions, bool msm2Pr
         dev=static_cast<VkDevice>(sharedDevice->device);
         queueFamily=sharedDevice->queueFamily;
         conservativeRasterization=sharedDevice->conservativeRasterization;
+        nullDescriptor=sharedDevice->nullDescriptor;
         if(!instance||!phys||!dev)fatal("missing shared render device");
         ownsDevice_=false;
         vkGetPhysicalDeviceMemoryProperties(phys,&memProps);
@@ -146,6 +147,7 @@ Context::Context(const std::vector<const char*>& instanceExtensions, bool msm2Pr
     dci.enabledExtensionCount = uint32_t(extensions.size());
     dci.ppEnabledExtensionNames = extensions.data();
     VK(vkCreateDevice(phys, &dci, nullptr, &dev));
+    nullDescriptor=msm2Programs && robust.nullDescriptor;
     vkGetDeviceQueue(dev, queueFamily, 0, &queue);
     createPool();
 }
