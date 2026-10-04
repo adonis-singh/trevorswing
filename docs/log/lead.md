@@ -1984,3 +1984,25 @@ ownership and resource+38/+40 placement still needed before Game live Actor.
 Full295f800 source127lines and295bd70/295bdf0/30cfb30 names read. Next producer
 will reuse canonical UID and required metadata/allocator services; no full
 runtime/whole-set/Feel claim. Evidence actor-acquire/{event-audit,load-index}.
+
+2026-10-04 11:08 — Native asset creation295f800 and name ownership
+
+9464b078fd54a579c27f99269372ff2f801aa674 Linux/Windows headcheck PASS;
+actor_create native/portable and Settings regression4/4PASS48.27s. Each
+100k mixed roots (33334 producer, owned/borrowed setters)/900k whole manager,
+record storage, output, copied strings, callback globals and ordered service
+comparisons0;2550 output aliases/4626 rejections/18510 notifications/33305
+owned-name deletes. The original parent295f800, setters295bd70/295bdf0 and
+basename30cfb30 remain unpatched. Required free-slot/catalogue/allocator/
+format/UID insertion/immediate/created callbacks are controlled and mutate
+manager base/count/stride, output and ownership state at native boundaries.
+Final output7bytes remain untouched. Shared basename is one implementation
+for byte-identical30cfb30/30cfaf0 and Settings regressions remain exact.
+
+Public AssetResult/CreateAssetRecord+owned/borrowed names preserve status,
+reference initialization, signed free-slot index, high-water writes, parent/
+origin links and publication-before-notification order. Actual free-slot
+312af80, UID insertion3093650 and their retained storage producers are next;
+actual catalogue/name heap/typed resource38/Scene40/loader/component startup
+remain required before live Game Actor. No resource residency/Feel claim.
+Evidence data/scratch/lead/game-loop/actor-create/{headcheck,checks}.log.

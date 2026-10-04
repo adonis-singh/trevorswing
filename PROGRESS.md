@@ -3398,3 +3398,8 @@ Linux/Windows+nativeportable2/2PASS8.36s;each256 actuald8c8c0 entries/192retaine
 4-byte RDTSC slot +alternate fault-provider stack corrected. Requiredphysical
 clock/controller services remainexplicit; no bootreturn/liveworld.
 Evidence protection-corrected-shared.log;docs/log/engine-ambient.md.
+2026-10-04 11:08 — lead: native295f800 record creation/name ownership9464b078f
+Linux/Windows+nativeportable/Settings4/4PASS48.27s; each100k roots/900k state+
+order0,2550aliases/18510notifications/33305deletes. Original parent+name setters
+intact; allocator/catalogue/free-slot/insertion services required. Typed resource/
+Scene/loader/components/Game Actor stillopen,noFeel. Evidence actor-create.
