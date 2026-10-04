@@ -3032,7 +3032,7 @@ int explosionWaveProducer() {
         wr<uint8_t>(base+0x47cb678+0x59,(caseIndex/17)&1);wr<uint8_t>(base+0x47cb678+0x5a,(caseIndex/19)&1);
         wr<uint8_t>(base+0x47cb678+0x7b,uint8_t((caseIndex/6)%9));
         const auto type=types[caseIndex%types.size()];wr<uint8_t>(owner+0x28,type);wr<uint8_t>(owner+0x29,caseIndex%7?2:0);
-        wr<uint64_t>(owner+0x20,caseIndex%5?ptr(state.model):0);wr<uint8_t>(owner+0x2f8,caseIndex%3?0x80:0);
+        wr<uint64_t>(owner+0x20,type==3||caseIndex%5?ptr(state.model):0);wr<uint8_t>(owner+0x2f8,caseIndex%3?0x80:0);
         wr<uint32_t>(ptr(state.model)+0x18,uint32_t(caseIndex));wr<uint32_t>(ptr(state.model)+0x580,caseIndex%2?0x4000:0);
         wr<uint64_t>(owner+0x50,caseIndex%5?ptr(state.intelligence):0);
         wr<uint64_t>(ptr(state.intelligence)+0x48,caseIndex%3?ptr(state.model):0);
@@ -3077,6 +3077,8 @@ int explosionWaveProducer() {
         wr<uint32_t>(base+0x47cb660,count);
         for(auto root:std::array<uint32_t,4>{0x1827580,0x1827650,0x1827ad0,0x1827c80}) {
             currentRoot=root;
+            // These two entries take an actual vehicle; its model is a native required input.
+            if(root==0x1827ad0||root==0x1827c80){wr<uint8_t>(owner+0x28,3);wr<uint64_t>(owner+0x20,ptr(state.model));}
             for(unsigned phase=0;phase<2;++phase) {
                 if(root==0x1827580&&rd<uint32_t>(base+0x47cb660)>=256)wr<uint32_t>(base+0x47cb660,0);
                 // The parent checks capacity once; leave room for its optional passenger writes.
