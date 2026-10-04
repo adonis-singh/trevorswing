@@ -496,11 +496,26 @@ def run(cfg_path: Path) -> None:
         send(f"zip_hands {hands}")
     if rngs:
         send(f"initanim_rng {rngs}")
+    log = gtactl.CTL / f"sbs_{name}.csv"
+
+    def landing_tail() -> None:
+        """Keep logging until the last hand-back has feelcheck.LANDING_S of rows after it: a hand-back near the
+        script's end still gets its whole landing window (003511 handed back at script row 805 and the log ended
+        1.67 s later). The plugin flushes the log every frame; a row still being written is not read."""
+        frames(30)
+        while True:
+            text = log.read_text()
+            rs = list(csv.DictReader(text[:text.rfind("\n") + 1].splitlines()))
+            backs = [i for i in range(1, len(rs)) if rs[i]["host"] == "gta" != rs[i - 1]["host"]]
+            if not backs or int(rs[-1]["game_ms"]) - int(rs[backs[-1]]["game_ms"]) >= feelcheck.LANDING_S * 1000:
+                return
+            frames(10)
+
     pos = gtactl.out_size()
     crash = None
     try:
         done = parse(send(f"padscript {play_pad}", cfg["window"][1] / 30 + 60))
-        frames(30)
+        landing_tail()
         send("log off")
     except (TimeoutError, gtactl.GtaError) as e:
         crash = e
@@ -508,7 +523,6 @@ def run(cfg_path: Path) -> None:
     cap.send_signal(signal.SIGINT)
     cap.wait(30)
     start = parse(gtactl.wait_event("padscript_start", pos, 5))
-    log = gtactl.CTL / f"sbs_{name}.csv"
     for f in (log, gtactl.CTL / f"sbs_{name}_bones.csv", gtactl.CTL / f"sbs_{name}_world.csv"):
         shutil.copy2(f, sdir / f.name)
     script_answers(gtactl.CTL / f"sbs_{name}_answers.bin", sdir / f"sbs_{name}_answers.bin", int(start["frame"]))
@@ -1457,6 +1471,8 @@ def script_checks(gdir: Path, name: str, meta: dict, ss: list[int]) -> dict:
         # the checks; no camera/root step may be hidden inside the traversal segment.
         rows = {s: r for s, r in rows.items() if s >= start}
         root = {s: r for s, r in root.items() if s >= start}
+    # The rows logged after the shown window (run's landing tail) complete a late hand-back's landing window.
+    ss = ss + [s for s in sorted(rows) if s > ss[-1]]
     raw = feelcheck.checks(rows, root, ss)
     sys.path.insert(0, str(ROOT / 'harness'))
     from presentation import native_video_map
