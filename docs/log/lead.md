@@ -1086,3 +1086,41 @@ processor544a000. BaseEnter reader currently consumes3678b70 without its3673ab0 
 statee8|=4, statee9=request21, driver100=request21. Native pre/post shows220103->220307 and
 processor3->307. Derived vf21/vf25 are12e5ef0/12e5ec0; their capture/reader nesting still needs
 audit. The13 saved mismatches remain unresolved; no runtime fix is claimed from this audit.
+
+2026-10-04 02:59 — Fresh Run replay inherited boundaries and phase capture
+
+Reader-only a5cc30894/43130fe65; both shared Linux/Windows headchecks PASS.
+JumpLand processor vf21 uses its actual jl_panim result, checked separately by
+state_jump_land_oracle. Its vf25 runs the existing checked JumpLandProcVf25 with
+RunProcStopRate; inline capture flattening retains the native subcall order.
+Base enter applies actual3673ab0 e8|4/e9=request21 and driver3678b70 +100.
+29bd730 releases and clears the drift handle on every branch. No runtime host edits.
+
+rn_setphase's legacy post expression incorrectly reads timer+148, although
+3676910 takes driver+144 and writes timer+4. Existing statevalue_set captures
+the correct8B for the same invocation; the reader consumes both aliases,
+requires their timer addresses to match, then supplies that callee clock to the
+already checked SetPhase body. Missing/misaddressed legacy inputs fail explicitly.
+phase-alias-audit.json retains exact TID/order/address provenance at4336.
+
+Fresh1004-0159 fall_rt150n/Peter_ground/abilities_ground/air_dodge on43130fe65:
+104059checks/118mismatches, zero call desync. Counts697/2,41632/8,51973/87,
+9757/21 respectively. Run14 originals retain fall13, Peter45, dodge92 failures;
+the first reader patch had104016checks/160, then43 phase-address guards reduced
+to118. Remaining fall/Peter differences are messageTime108. Other takes retain
+straightBlend258 and frame flag138 differences plus sender timestamps; no masks,
+whole-root output feeding, corpus mutation or verified/Feel claim.
+3678e20 only updates108 from the clock when type1c1+packet434<=125. Existing
+rn_sendupd lacks these PRE inputs, so no inferred timestamp write is introduced.
+Harness next-natural schema now includes packet438/type2c8/clock8 and correct
+rn_setphase timer+4. No retake or full34 duplication requested.
+Evidence data/scratch/lead/run-boundaries/{check.sh,regression.log,phase-alias-audit.json,
+phase-clock/check.sh,phase-clock/headcheck.log,phase-clock/regression.log}.
+
+Scene settings prerequisite: scratch original314f7a0 unit parser200k cases/
+800k whole-parser/value/return/order checks0, including null value, aliased value,
+overflow and rejected lowercase tokens. 506fc2f is native memcmp, not casefold.
+Authored i30 Scene ActorMax110K becomes112640; no hardcoded allocation/default.
+Embedded decode201cases/18.35M bytes0 retained. Profile application and actual
+asset manager resource38/40 producer remain unhosted; no live actor/sender claim.
+Evidence game-loop/actor-settings-{decode,units}.{cpp,log} under lead scratch.
