@@ -9,6 +9,17 @@ target_include_directories(archive_lookup_portable PRIVATE ${PROJECT_SOURCE_DIR}
 target_compile_definitions(archive_lookup_portable PRIVATE TSE_SIMD_PORTABLE=1)
 target_link_libraries(archive_lookup_portable PRIVATE msm2port)
 add_test(NAME archive_lookup_portable COMMAND archive_lookup_portable)
+
+add_executable(archive_language_oracle archive_language_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(archive_language_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(archive_language_oracle PRIVATE tse_msm2_settings_host)
+add_test(NAME archive_language_oracle COMMAND archive_language_oracle)
+add_executable(archive_language_portable archive_language_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp
+    ${PROJECT_SOURCE_DIR}/port/assets/archive_language.cpp)
+target_include_directories(archive_language_portable PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_compile_definitions(archive_language_portable PRIVATE TSE_SIMD_PORTABLE=1)
+target_link_libraries(archive_language_portable PRIVATE tse_msm2_settings_host)
+add_test(NAME archive_language_portable COMMAND archive_language_portable)
 target_include_directories(actor_pool_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
 target_link_libraries(actor_pool_oracle PRIVATE msm2port)
 add_test(NAME actor_pool_oracle COMMAND actor_pool_oracle)
