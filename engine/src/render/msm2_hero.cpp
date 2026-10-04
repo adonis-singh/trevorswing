@@ -93,12 +93,19 @@ uint32_t msm2CasterEntries(std::span<uint8_t> output,std::span<const std::span<u
     return flags;
 }
 void msm2BindCasterEntries(std::span<const std::span<uint8_t>> entries,std::span<uint8_t> first,
-                           uint8_t shaderType,uint32_t flags,Msm2CasterServices& services) {
+                           uint8_t shaderType,uint32_t flags,Msm2CasterServices& services,uint32_t entryMode) {
     if(entries.size()>UINT32_MAX/16 || first.size()<16 || (!entries.empty()&&first.data()!=entries[0].data()))
         throw std::invalid_argument("native caster pointer list unsupported");
     for(auto source:entries)if(source.size()<16)
         throw std::invalid_argument("native caster entry extent unsupported");
-    services.bindFx(first,flags);
+    if(entryMode>=2 && entryMode<=5)services.bindFx(first,flags);
+    else if(entryMode<=1 && shaderType==2) {
+        uint32_t extraFlags=flags;
+        if(services.aligned()&&(extraFlags&0x1f))extraFlags=(extraFlags&0xffffffe1u)|1;
+        const auto extra=services.uniform(0xc0,11,extraFlags,2); //whole2adfea0
+        if(extra.size()<0xc0)throw std::invalid_argument("native caster extra uniform too short");
+        std::fill_n(extra.data(),0xc0,uint8_t(0)); //original3133b60(0xc0) writes24 zero qwords
+    }
     if(services.aligned()&&(flags&0x1f))flags=(flags&0xffffffe1u)|1;
     const auto output=services.uniform(uint32_t(entries.size()*16),1,flags,2);
     msm2CasterEntries(output,entries,shaderType,flags,false);
@@ -158,6 +165,19 @@ void msm2BindCasterFx(const Msm2CasterFxInput& input,uint32_t flags,bool extende
     if(services.aligned()&&(flags&0x1f))flags=(flags&0xffffffe1u)|1;
     const auto output=services.uniform(extended?0x180:0xc0,11,flags,2);
     msm2CasterFx(output,input);
+}
+uint64_t msm2BindGraphlessCaster(std::span<const std::span<uint8_t>> entries,std::span<uint8_t> first,
+                                 std::span<const uint8_t> material,uint8_t shaderType,uint32_t entryMode,
+                                 bool forceDefault,bool forceDoubleSided,uint32_t renderMode,Msm2CasterServices& services) {
+    if(material.size()<0x6c)throw std::invalid_argument("native graphless caster material too short");
+    uint32_t runtime;std::memcpy(&runtime,material.data()+0x68,4);
+    if((runtime&0x80)&&!forceDefault)throw std::invalid_argument("native ready graph needs its graph binding caller");
+    services.raster(msm2CasterState(first,material,forceDoubleSided,renderMode).raster);
+    //Original2aea600 rereads entry/material blend classification AFTER raster binding.
+    const auto blend=msm2CasterState(first,material,forceDoubleSided,renderMode).blend;
+    services.cacheBlend(blend);services.blend(blend,{0x3f800000,0x3f800000,0x3f800000,0x3f800000},UINT32_MAX);
+    msm2BindCasterEntries(entries,first,shaderType,0x11,services,entryMode);
+    return 0;
 }
 std::array<uint32_t,4> msm2SkinKernel(int32_t width,int32_t height,std::array<float,2> projection) {
     const auto dimension=[](int32_t v) { return simd::cvtss_f32(simd::cvtsi32_ss(simd::setzero_ps(),v)); };

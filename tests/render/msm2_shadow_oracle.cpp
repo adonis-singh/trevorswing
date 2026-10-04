@@ -26,6 +26,9 @@ uint32_t casterCount,casterFlags;
 uint32_t casterInputFlags;
 bool casterAligned;
 bool fxExtended;
+bool zeroExtra;
+bool mutateRaster;
+uint8_t* nativeFirstEntry;
 uint32_t fxMode,fxValue;
 alignas(16)std::array<uint8_t,0x180> nativeFx{},portedFx{};
 std::span<const uint8_t> fxMaterial,fxFirstBuffer,fxSecondBuffer;
@@ -54,7 +57,7 @@ MSABI void* casterAllocate(void* source,uint32_t bytes,uint32_t slot,uint32_t fl
     if(reinterpret_cast<uint64_t>(source)!=device||flags!=casterFlags||stages!=2)
         std::abort();
     if(slot==11) {
-        if(bytes!=uint32_t(fxExtended?0x180:0xc0))std::abort();calls.push_back(18);return nativeFx.data();
+        if(bytes!=uint32_t(!zeroExtra&&fxExtended?0x180:0xc0))std::abort();calls.push_back(18);return nativeFx.data();
     }
     if(bytes!=casterCount*16||slot!=1)std::abort();
     calls.push_back(14);return reinterpret_cast<void*>(casterOutput);
@@ -62,6 +65,10 @@ MSABI void* casterAllocate(void* source,uint32_t bytes,uint32_t slot,uint32_t fl
 MSABI void casterRaster(void* owner,uint64_t state) {
     if(reinterpret_cast<uint64_t>(owner)!=device||state<2000||state>=2025)std::abort();
     casterState.raster=uint32_t(state-2000);calls.push_back(16);
+    if(mutateRaster) {
+        uint64_t flags;std::memcpy(&flags,nativeFirstEntry+0x28,8);flags=(flags&~(uint64_t(127)<<40))|(uint64_t(24)<<40);
+        std::memcpy(nativeFirstEntry+0x28,&flags,8);
+    }
 }
 MSABI void casterBlend(void* owner,uint64_t state,const uint32_t* factor,uint32_t mask) {
     if(reinterpret_cast<uint64_t>(owner)!=device||state<1000||state>=1024||mask!=UINT32_MAX)std::abort();
@@ -71,6 +78,7 @@ MSABI void casterBlend(void* owner,uint64_t state,const uint32_t* factor,uint32_
 struct CasterServices final:tse::Msm2CasterServices {
     std::span<uint8_t> first,output;
     std::vector<uint32_t> order;
+    tse::Msm2CasterState selected{};uint32_t cached=UINT32_MAX;
     void bindFx(std::span<uint8_t> entry,uint32_t flags)override {
         if(entry.data()!=first.data()||flags!=casterInputFlags)std::abort();
         tse::msm2BindCasterFx({entry,fxMaterial,fxFirstBuffer,fxSecondBuffer,fxMode,fxValue},flags,fxExtended,*this);
@@ -79,9 +87,21 @@ struct CasterServices final:tse::Msm2CasterServices {
     std::span<uint8_t> uniform(uint32_t bytes,uint32_t slot,uint32_t flags,uint32_t stages)override {
         if(flags!=casterFlags||stages!=2)std::abort();
         if(slot==11) {
-            if(bytes!=uint32_t(fxExtended?0x180:0xc0))std::abort();order.push_back(18);return {portedFx.data(),bytes};
+            if(bytes!=uint32_t(!zeroExtra&&fxExtended?0x180:0xc0))std::abort();order.push_back(18);return {portedFx.data(),bytes};
         }
         if(bytes!=casterCount*16||slot!=1)std::abort();order.push_back(14);return output;
+    }
+    void raster(uint32_t index)override {
+        selected.raster=index;order.push_back(16);
+        if(mutateRaster) {
+            uint64_t flags;std::memcpy(&flags,first.data()+0x28,8);flags=(flags&~(uint64_t(127)<<40))|(uint64_t(24)<<40);
+            std::memcpy(first.data()+0x28,&flags,8);
+        }
+    }
+    void cacheBlend(uint32_t index)override {cached=index;}
+    void blend(uint32_t index,const std::array<uint32_t,4>& factor,uint32_t mask)override {
+        if(cached!=index||mask!=UINT32_MAX||factor!=std::array<uint32_t,4>{0x3f800000,0x3f800000,0x3f800000,0x3f800000})std::abort();
+        selected.blend=index;order.push_back(17);
     }
 };
 MSABI const void* hullLookup(void* source,uint32_t index) {
@@ -244,7 +264,8 @@ int main() {
     jump(image,0x2cc0e60,reinterpret_cast<void*>(&casterAllocate));
     using Entries=void(MSABI*)(const void*,uint32_t,void* const*,uint32_t,uint32_t);
     const auto entryWriter=reinterpret_cast<Entries>(image.va(0x2ae7db0));
-    const auto stateWriter=reinterpret_cast<Entries>(image.va(0x2aea600));
+    using Bind=uint64_t(MSABI*)(const void*,uint32_t,uint32_t,void* const*,uint32_t);
+    const auto binder=reinterpret_cast<Bind>(image.va(0x2ae8f20));
     vtable[43]=reinterpret_cast<uint64_t>(&casterRaster);vtable[35]=reinterpret_cast<uint64_t>(&casterBlend);
     for(uint32_t i=0;i<24;++i)put(reinterpret_cast<void*>(image.va(0xc0b3940)),8*i,uint64_t(1000+i));
     for(uint32_t i=0;i<25;++i)put(reinterpret_cast<void*>(image.va(0xc0b3a00)),8*i,uint64_t(2000+i));
@@ -253,21 +274,24 @@ int main() {
     std::array<uint8_t,0xb0> entryGraph{};put(material.data(),0x40,reinterpret_cast<uint64_t>(entryGraph.data()));
     fxMaterial=material;
     std::array<uint32_t,2> viewIds{};
-    size_t entryChecks=0,entryDifferences=0,zero=0,aliases=0,type5=0,aligned=0,stateChecks=0,special=0,fxChecks=0,fxViews=0,fxAliases=0;
+    size_t entryChecks=0,entryDifferences=0,zero=0,aliases=0,type5=0,aligned=0,stateChecks=0,special=0,fxChecks=0,fxViews=0,fxAliases=0,fxCalls=0,clearCalls=0,skipFx=0,rereads=0;
     for(const bool withState:{false,true})
     for(uint32_t n=0;n<200000;++n) {
         for(auto& byte:nativeStorage)byte=uint8_t(rng());portStorage=nativeStorage;
-        casterCount=withState?1+n%8:n%9;const uint8_t type=n%4==0?5:uint8_t(rng());put(entryGraph.data(),0xa7,type);
+        casterCount=withState?1+n%8:n%9;const uint8_t type=n%7==0?2:n%4==0?5:uint8_t(rng());put(entryGraph.data(),0xa7,type);
         const size_t outputOffset=16*(rng()%20);casterOutput=reinterpret_cast<uint64_t>(nativeStorage.data()+outputOffset);
         for(size_t i=0;i<std::max(casterCount,1u);++i) {
             const size_t offset=16*(rng()%(i?64:36));nativeEntries[i]=nativeStorage.data()+offset;
             portEntries[i]={portStorage.data()+offset,i?16u:0x1bcu};
             aliases+=offset>=outputOffset&&offset<outputOffset+casterCount*16;
         }
-        const uint32_t flags=rng();casterInputFlags=flags;casterAligned=n%2;
+        const uint32_t flags=withState?0x11:rng();casterInputFlags=flags;casterAligned=n%2;
         casterFlags=casterAligned&&(flags&31)?(flags&0xffffffe1u)|1:flags;
         const bool force=n%3==0;const uint32_t mode=n%7==0?41:n%3==0?56:rng()%60;
         fxMode=mode;fxValue=rng();fxExtended=n%3;
+        const uint32_t entryMode=n%19==0?UINT32_MAX:n%9;
+        const bool writesFx=entryMode>=2&&entryMode<=5;zeroExtra=entryMode<=1&&type==2;
+        fxCalls+=writesFx;clearCalls+=zeroExtra;skipFx+=!writesFx&&!zeroExtra;
         put(reinterpret_cast<void*>(image.va(0xc0b177c)),0,mode);
         put(reinterpret_cast<void*>(image.va(0xc1444cc)),0,fxValue);
         put(reinterpret_cast<void*>(image.va(0xc0afca0)),0,uint8_t(fxExtended));
@@ -281,7 +305,7 @@ int main() {
         if(n%13==0)put(nativeEntries[0],0x1b8,uint32_t(0)),put(portEntries[0].data(),0x1b8,uint32_t(0));
         fxFirstBuffer={aliased?portedFx.data()+firstOffset:reinterpret_cast<uint8_t*>(&viewIds[0]),4};
         fxSecondBuffer={aliased?portedFx.data()+secondOffset:reinterpret_cast<uint8_t*>(&viewIds[1]),4};
-        fxViews+=extra;fxAliases+=extra&&aliased;
+        fxViews+=writesFx&&extra;fxAliases+=writesFx&&extra&&aliased;
         if(withState) {
             uint64_t sourceFlags=(uint64_t(rng())<<32)|rng();sourceFlags&=~(uint64_t(127)<<40);
             sourceFlags|=uint64_t(n%2?24:rng()%24)<<40;
@@ -289,17 +313,32 @@ int main() {
             put(material.data(),0x60,(uint64_t(rng())<<32)|rng());
             put(reinterpret_cast<void*>(image.va(0xc0b15fe)),0,uint8_t(force));
             put(reinterpret_cast<void*>(image.va(0xc0b177c)),0,mode);special+=((sourceFlags>>40)&127)==24;
+            const bool forceDefault=n%5==0;uint32_t runtime=rng();if(!forceDefault)runtime&=~0x80u;
+            put(material.data(),0x68,runtime);put(reinterpret_cast<void*>(image.va(0xc0b12ba)),0,uint8_t(forceDefault));
         }
-        const auto expectedState=withState?tse::msm2CasterState(portEntries[0],material,force,mode):tse::Msm2CasterState{};
-        calls.clear();casterState={};(withState?stateWriter:entryWriter)(material.data(),4,nativeEntries.data(),casterCount,flags);
+        mutateRaster=withState&&n%17==0;nativeFirstEntry=reinterpret_cast<uint8_t*>(nativeEntries[0]);rereads+=mutateRaster;
+        auto expectedState=withState?tse::msm2CasterState(portEntries[0],material,force,mode):tse::Msm2CasterState{};
+        if(mutateRaster) {
+            std::array<uint8_t,0x35> predicted;std::copy_n(portEntries[0].data(),predicted.size(),predicted.begin());
+            uint64_t flags;std::memcpy(&flags,predicted.data()+0x28,8);flags=(flags&~(uint64_t(127)<<40))|(uint64_t(24)<<40);
+            put(predicted.data(),0x28,flags);expectedState.blend=tse::msm2CasterState(predicted,material,force,mode).blend;
+        }
+        calls.clear();casterState={};uint64_t actualReturn=0;
+        if(withState)actualReturn=binder(material.data(),4,entryMode,nativeEntries.data(),casterCount);
+        else entryWriter(material.data(),entryMode,nativeEntries.data(),casterCount,flags);
         CasterServices services;services.first=portEntries[0];services.output={portStorage.data()+outputOffset,casterCount*16};
-        if(withState)services.order={16,17};
-        tse::msm2BindCasterEntries({portEntries.data(),casterCount},portEntries[0],type,flags,services);
+        if(withState) {
+            const auto result=tse::msm2BindGraphlessCaster({portEntries.data(),casterCount},portEntries[0],material,type,entryMode,n%5==0,force,mode,services);
+            ++stateChecks;entryDifferences+=result!=actualReturn;
+        }else tse::msm2BindCasterEntries({portEntries.data(),casterCount},portEntries[0],type,flags,services,entryMode);
         entryChecks+=2;entryDifferences+=calls!=services.order;
-        entryDifferences+=calls!=(withState?std::vector<uint32_t>{16,17,13,18,13,14}:std::vector<uint32_t>{13,18,13,14});
+        std::vector<uint32_t> expectedOrder;if(withState)expectedOrder={16,17};
+        if(writesFx||zeroExtra)expectedOrder.insert(expectedOrder.end(),{13,18});expectedOrder.insert(expectedOrder.end(),{13,14});
+        entryDifferences+=calls!=expectedOrder;
         if(withState) {
             uint32_t cache;std::memcpy(&cache,reinterpret_cast<void*>(image.va(0xc0bc790)),4);stateChecks+=3;
             entryDifferences+=casterState.raster!=expectedState.raster||casterState.blend!=expectedState.blend||cache!=expectedState.blend;
+            stateChecks+=2;entryDifferences+=services.selected.raster!=casterState.raster||services.selected.blend!=casterState.blend;
         }
         for(size_t off=0;off<nativeStorage.size();off+=4) {
             uint32_t aw,ew;std::memcpy(&aw,nativeStorage.data()+off,4);std::memcpy(&ew,portStorage.data()+off,4);
@@ -326,10 +365,18 @@ int main() {
     shortFx=malformedFx;shortFx.material={material.data(),0x77};rejectFx(shortFx,portedFx);
     put(nativeStorage.data(),0x88,uint64_t(1));malformedFx.firstBuffer={};rejectFx(malformedFx,portedFx);
     entryDifferences+=fxGuards!=4||portedFx!=fxPrior;
+    CasterServices rejectedServices;size_t bindGuards=0;
+    put(material.data(),0x68,uint32_t(0x80));
+    try {tse::msm2BindGraphlessCaster({},portEntries[0],material,0,0,false,false,0,rejectedServices);}
+    catch(const std::invalid_argument&) {++bindGuards;}
+    try {tse::msm2BindGraphlessCaster({},portEntries[0],{material.data(),0x6b},0,0,true,false,0,rejectedServices);}
+    catch(const std::invalid_argument&) {++bindGuards;}
+    entryDifferences+=bindGuards!=2||!rejectedServices.order.empty();
     std::printf("native ModelCaster entries:400000 retained cases/%zu words+order+flag checks/%zu differences,%zu zero/%zu aliases/%zu type5/%zu aligned,guards%zu/2\n%s\n",
                 entryChecks,entryDifferences,zero,aliases,type5,aligned,entryGuards,entryDifferences?"FAIL":"PASS");
-    std::printf("native caster state:200000 whole roots/%zu state+cache checks,%zu special24 branches,required Fx service/ordered entry composition\n",stateChecks,special);
-    std::printf("native caster Fx:400000 untouched original calls/%zu retained words,%zu views/%zu buffer aliases,guards%zu/4\n",fxChecks,fxViews,fxAliases,fxGuards);
+    std::printf("native graphless binding:200000 whole2ae8f20 roots/%zu state+cache+result checks,%zu special24/%zu post-raster rereads;entry modes clear%zu/Fx%zu/skip%zu\n",stateChecks,special,rereads,clearCalls,fxCalls,skipFx);
+    std::printf("native graphless binding guards:%zu/2, no service calls\n",bindGuards);
+    std::printf("native caster Fx/clear:400000 composed cases/%zu retained words,%zu views/%zu buffer aliases,guards%zu/4\n",fxChecks,fxViews,fxAliases,fxGuards);
     differences+=entryDifferences;
     return differences?1:0;
 }

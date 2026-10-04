@@ -197,12 +197,17 @@ struct Msm2CasterServices {
     virtual void bindFx(std::span<uint8_t> firstEntry,uint32_t bindingFlags)=0;
     virtual bool aligned()=0;
     virtual std::span<uint8_t> uniform(uint32_t bytes,uint32_t slot,uint32_t flags,uint32_t stages)=0;
+    virtual void raster(uint32_t index)=0;
+    virtual void cacheBlend(uint32_t index)=0;
+    virtual void blend(uint32_t index,const std::array<uint32_t,4>& factor,uint32_t mask)=0;
     virtual ~Msm2CasterServices()=default;
 };
-// Whole pass4 orchestration, including required Fx binding BEFORE alignment and
-// allocation. firstEntry is the pointer-list's first slot even when count is zero.
+// Whole2ae7db0 orchestration: entryModes2..5 require Fx,0/1 have shader-type2
+// extra-clear; others go directly to the prefix copy. firstEntry is the pointer
+// list's first slot even when count is zero. These are NOT the shader pipeline pass.
 void msm2BindCasterEntries(std::span<const std::span<uint8_t>> entries,std::span<uint8_t> firstEntry,
-                           uint8_t graphShaderType,uint32_t bindingFlags,Msm2CasterServices& services);
+                           uint8_t graphShaderType,uint32_t bindingFlags,Msm2CasterServices& services,
+                           uint32_t entryMode);
 struct Msm2CasterState {uint32_t raster,blend;};
 //2aea600's installed5d43f80/90 raster choices and special blend24 material/entry
 // classification. The caller binds these native identities and caches blend.
@@ -217,6 +222,11 @@ struct Msm2CasterFxInput {
 void msm2CasterFx(std::span<uint8_t> output,const Msm2CasterFxInput& input);
 void msm2BindCasterFx(const Msm2CasterFxInput& input,uint32_t bindingFlags,bool extended,
                       Msm2CasterServices& services);
+// Whole2ae8f20's graphless pipeline-pass4 branch, with explicit separate R8
+// entry mode. Ready graphs require their own caller. Returns native null pass.
+uint64_t msm2BindGraphlessCaster(std::span<const std::span<uint8_t>> entries,std::span<uint8_t> firstEntry,
+                                 std::span<const uint8_t> material,uint8_t graphShaderType,uint32_t entryMode,
+                                 bool forceDefault,bool forceDoubleSided,uint32_t renderMode,Msm2CasterServices& services);
 
 using Msm2SceneObject = std::array<uint8_t, 320>;
 // 0x2b16b20: initializes only the native fields; preserves the caller's unwritten bytes.
