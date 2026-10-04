@@ -3104,3 +3104,5 @@ canonical command-body evidence. Existing callback/startup/stream tests pass.
 The full startup has **never returned**. Actual input/posted-message producer,
 first clock ordering, window lifecycle and complete3030 domain integration
 remain open; `frameStack()` is still gated on successful startup.
+
+2026-10-04 09:25 — world-population: canonicalcycle reset b46a7f4fa Linux/Windows+56/56PASS37.37s;50k/250k wholeCPU-banks-stack-TLS-order0,3.823M actual warm frees,positive pointer/allocator/count/capacity changes,max166calls. Original390/97B intact,production unchanged;onlyallocatorvf50 controlled. Actual bank/TLS/model producers,cold allocator,protectedstartup/live world remainrequired,no Feel. Evidence population-cycle-reset-shared-suite.log;docs/log/world-population.md.

@@ -85,6 +85,10 @@ void ApplyPopulationModelResource(LiftCpu& cpu);
 // then resets model flags. Getter/table, heap, resource application and flag services are required.
 void CachePopulationModelResource(LiftCpu& cpu);
 
+// d8b2e0 parses authored POP_SCHEDULE data; six native record helpers retain their own lifetimes.
+// File/token/integer/hash and heap services, plus constructed model banks, remain mandatory.
+void PopulationSchedule(LiftCpu& cpu,uint64_t target);
+
 // dadfa0 grows32B resource records; dae240 copies their nested16B references;
 // d8a890 releases the three-list bank. Native heap and virtual clone/release are mandatory.
 void PopulationResourceList(LiftCpu& cpu,uint64_t target);

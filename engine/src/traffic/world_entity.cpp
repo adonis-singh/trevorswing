@@ -41,6 +41,18 @@ void ParsePopulationResource(LiftCpu& cpu) {fd8cd20::lift_9398e0(cpu);}
 void CreatePopulationParserContext(LiftCpu& cpu) {fd8cd20::lift_939940(cpu);}
 void ApplyPopulationModelResource(LiftCpu& cpu) {fd8cd20::lift_d8c030(cpu);}
 void CachePopulationModelResource(LiftCpu& cpu) {fd8cd20::lift_d902b0(cpu);}
+void PopulationSchedule(LiftCpu& cpu,uint64_t target) {
+    switch(liftCode(target)) {
+    case 0xd8b2e0:fd8cd20::lift_d8b2e0(cpu);return;
+    case 0xd8aaa0:fd8cd20::lift_d8aaa0(cpu);return;
+    case 0xd8aea0:fd8cd20::lift_d8aea0(cpu);return;
+    case 0xd8bc30:fd8cd20::lift_d8bc30(cpu);return;
+    case 0xdad750:fd8cd20::lift_dad750(cpu);return;
+    case 0xdad890:fd8cd20::lift_dad890(cpu);return;
+    case 0xdadc20:fd8cd20::lift_dadc20(cpu);return;
+    default:liftBadTarget(0xd8b2e0,liftCode(target));
+    }
+}
 void PopulationResourceList(LiftCpu& cpu,uint64_t target) {
     switch(liftCode(target)) {
     case 0xdadfa0:fd8cd20::lift_dadfa0(cpu);return;

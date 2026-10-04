@@ -4,6 +4,8 @@
 #include <sys/mman.h>
 #include <unistd.h>
 #include <array>
+#include <algorithm>
+#include <string>
 #include <bit>
 #include <cstdio>
 #include <cstdlib>
@@ -22,6 +24,9 @@
 extern "C" {
 uint64_t entityNativeTarget=0,entityStackRsp=0,entityHostRsp=0;
 LiftCpu entityInputCpu{},entityOutputCpu{};
+LiftCpu cycleServiceCpu{};
+uint64_t cycleServiceSavedR11=0,cycleServiceTagAddress=0;
+void cycleNativeService();void cycleNativeServiceBody();
 struct alignas(16) EntityLeafEvent {LiftCpu cpu;uint64_t target;};
 static_assert(sizeof(EntityLeafEvent)==400);
 // Composed d8cb20 -> d902b0 -> d90100 emits more than 64 mandatory service calls.
@@ -358,6 +363,87 @@ entityNativePlayerReturn:
 mov entityLeafPlayer(%rip),%rax
 ret
 )ASM");
+asm(R"ASM(
+ .text
+.global cycleNativeService
+cycleNativeService:
+mov %r11,cycleServiceSavedR11(%rip)
+movdqu %xmm0,cycleServiceCpu+0(%rip)
+movdqu %xmm1,cycleServiceCpu+16(%rip)
+movdqu %xmm2,cycleServiceCpu+32(%rip)
+movdqu %xmm3,cycleServiceCpu+48(%rip)
+movdqu %xmm4,cycleServiceCpu+64(%rip)
+movdqu %xmm5,cycleServiceCpu+80(%rip)
+movdqu %xmm6,cycleServiceCpu+96(%rip)
+movdqu %xmm7,cycleServiceCpu+112(%rip)
+movdqu %xmm8,cycleServiceCpu+128(%rip)
+movdqu %xmm9,cycleServiceCpu+144(%rip)
+movdqu %xmm10,cycleServiceCpu+160(%rip)
+movdqu %xmm11,cycleServiceCpu+176(%rip)
+movdqu %xmm12,cycleServiceCpu+192(%rip)
+movdqu %xmm13,cycleServiceCpu+208(%rip)
+movdqu %xmm14,cycleServiceCpu+224(%rip)
+movdqu %xmm15,cycleServiceCpu+240(%rip)
+mov %rax,cycleServiceCpu+256(%rip)
+mov %rcx,cycleServiceCpu+264(%rip)
+mov %rdx,cycleServiceCpu+272(%rip)
+mov %rbx,cycleServiceCpu+280(%rip)
+mov %rsp,cycleServiceCpu+288(%rip)
+mov %rbp,cycleServiceCpu+296(%rip)
+mov %rsi,cycleServiceCpu+304(%rip)
+mov %rdi,cycleServiceCpu+312(%rip)
+mov %r8,cycleServiceCpu+320(%rip)
+mov %r9,cycleServiceCpu+328(%rip)
+mov %r10,cycleServiceCpu+336(%rip)
+mov %r12,cycleServiceCpu+352(%rip)
+mov %r13,cycleServiceCpu+360(%rip)
+mov %r14,cycleServiceCpu+368(%rip)
+mov %r15,cycleServiceCpu+376(%rip)
+mov cycleServiceSavedR11(%rip),%r11
+mov %r11,cycleServiceCpu+344(%rip)
+mov entityHostRsp(%rip),%rsp
+and $-16,%rsp
+call cycleNativeServiceBody
+movdqu cycleServiceCpu+0(%rip),%xmm0
+movdqu cycleServiceCpu+16(%rip),%xmm1
+movdqu cycleServiceCpu+32(%rip),%xmm2
+movdqu cycleServiceCpu+48(%rip),%xmm3
+movdqu cycleServiceCpu+64(%rip),%xmm4
+movdqu cycleServiceCpu+80(%rip),%xmm5
+movdqu cycleServiceCpu+96(%rip),%xmm6
+movdqu cycleServiceCpu+112(%rip),%xmm7
+movdqu cycleServiceCpu+128(%rip),%xmm8
+movdqu cycleServiceCpu+144(%rip),%xmm9
+movdqu cycleServiceCpu+160(%rip),%xmm10
+movdqu cycleServiceCpu+176(%rip),%xmm11
+movdqu cycleServiceCpu+192(%rip),%xmm12
+movdqu cycleServiceCpu+208(%rip),%xmm13
+movdqu cycleServiceCpu+224(%rip),%xmm14
+movdqu cycleServiceCpu+240(%rip),%xmm15
+mov cycleServiceCpu+256(%rip),%rax
+mov cycleServiceCpu+264(%rip),%rcx
+mov cycleServiceCpu+272(%rip),%rdx
+mov cycleServiceCpu+280(%rip),%rbx
+mov cycleServiceCpu+288(%rip),%rsp
+mov cycleServiceCpu+296(%rip),%rbp
+mov cycleServiceCpu+304(%rip),%rsi
+mov cycleServiceCpu+312(%rip),%rdi
+mov cycleServiceCpu+320(%rip),%r8
+mov cycleServiceCpu+328(%rip),%r9
+mov cycleServiceCpu+336(%rip),%r10
+mov cycleServiceCpu+344(%rip),%r11
+mov cycleServiceCpu+352(%rip),%r12
+mov cycleServiceCpu+360(%rip),%r13
+mov cycleServiceCpu+368(%rip),%r14
+mov cycleServiceCpu+376(%rip),%r15
+ret
+)ASM");
+tse::traffic::TrafficServices* cycleOracleServices=nullptr;
+extern "C" void cycleNativeServiceBody() {
+    if(!cycleOracleServices)std::abort();
+    const auto tag=rd<uint32_t>(cycleServiceTagAddress);
+    cycleOracleServices->call(cycleServiceCpu,G(tag),tag==0x5122784);
+}
 namespace {
 uint64_t base;
 uint8_t* oracleTls=gTlsBlock;
@@ -3059,6 +3145,149 @@ int worldComponentOracle() {
         (unsigned long long)absent,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
 }
 
+// d8b2e0's complete schedule/record closure; only terminal file, CRT and heap services controlled.
+int populationScheduleOracle() {
+    constexpr uint32_t roots[]={0xd8b2e0,0xd8aaa0,0xd8aea0,0xd8bc30,0xdad750,0xdad890,0xdadc20,0xaa4680,0xaa3e60,0x11a530};
+    constexpr size_t lengths[]={2382,1018,643,366,305,901,882,25,15,139};
+    std::array<std::vector<uint8_t>,std::size(roots)> original;
+    for(unsigned i=0;i<std::size(roots);++i) {original[i].resize(lengths[i]);std::memcpy(original[i].data(),(void*)G(roots[i]),lengths[i]);}
+    struct alignas(16) Heap {
+        std::array<uint8_t,16> header{};
+        std::array<uint8_t,4*0x260> records{};
+        std::array<uint8_t,2*32*32> models{};
+        std::array<uint8_t,2*2*32*8> oldWeights{};
+        std::array<uint8_t,131072> arena{};
+        std::array<uint64_t,4> effects{};
+    } heap;
+    alignas(16) std::array<uint8_t,16384> stack{};
+    const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x108);
+    const auto oldHash=rd<uint64_t>(G(0x41518d8)),oldAtoi=rd<uint64_t>(G(0x5122784));
+    wr<uint64_t>(G(0x41518d8),G(0xaa3e60));
+    const auto atoiTarget=G(0x3201500);wr<uint64_t>(G(0x5122784),atoiTarget);
+    const std::pair<uint32_t,uint32_t> leaves[]={{0x4f8450,0x4f8450},{0x4f92a0,0x4f92a0},{0x4f85d0,0x4f85d0},
+        {0x11ade0,0x11ade0},{0x247a2f0,0x247a2f0},{0x2479f30,0x2479f30},{0x18b0,0x18b0},{0x18d0,0x18d0},{0x3201500,0x5122784}};
+    for(const auto& [rva,tag]:leaves) {
+        cycleServiceTagAddress=G(0x32014f0);
+        const auto at=G(rva);wr<uint16_t>(at,0x05c7);wr<int32_t>(at+2,int32_t(cycleServiceTagAddress-(at+10)));
+        wr<uint32_t>(at+6,tag);wr<uint16_t>(at+10,0x25ff);wr<uint32_t>(at+12,0);wr<uint64_t>(at+16,reinterpret_cast<uint64_t>(&cycleNativeService));
+    }
+    struct Service final:tse::traffic::TrafficServices {
+        Heap* heap=nullptr;std::vector<std::string> lines;std::vector<EntityLeafEvent> events;
+        size_t row=0,cursor=0;uint64_t hashes=0,allocations=0,frees=0,reads=0;
+        void reset() {row=0;cursor=0;hashes=allocations=frees=reads=0;events.clear();}
+        void call(LiftCpu& cpu,uint64_t target,bool import) final {
+            const auto rva=liftCode(target);
+            if(!import&&rva==0xaa4680) {
+                ++hashes;tse::boot::CallbackRegisters r;std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
+                tse::boot::runCallback(cpu.g[4],target,r);std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);return;
+            }
+            if(events.size()>=2048)std::abort();events.push_back({cpu,rva});
+            if(import||rva==0x11ade0||rva==0x247a2f0) {
+                if(import&&rva!=0x5122784)std::abort();
+                tse::boot::CallbackRegisters r;std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
+                if(import)tse::boot::runImportCallback(cpu.g[4],rva,r);else tse::boot::runCallback(cpu.g[4],target,r);
+                std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);return;
+            }
+            switch(rva) {
+            case 0x4f8450: cpu.g[0]=G(0x3201800);break;
+            case 0x4f92a0:
+                if(cpu.g[1]!=G(0x3201800)||uint32_t(cpu.g[8])!=0x400)std::abort();
+                ++reads;
+                if(row<lines.size()) {const auto& line=lines[row++];if(line.size()+1>0x400)std::abort();std::memcpy((void*)cpu.g[2],line.c_str(),line.size()+1);cpu.g[0]=1;}
+                else cpu.g[0]=0;break;
+            case 0x4f85d0: if(cpu.g[1]!=G(0x3201800))std::abort();cpu.g[0]=0xc1ea30f000000003ull;break;
+            case 0x18b0: {
+                ++allocations;cursor=(cursor+7)&~size_t(7);const auto size=cpu.g[1];
+                if(size>heap->arena.size()||cursor+size>heap->arena.size())std::abort();
+                cpu.g[0]=reinterpret_cast<uint64_t>(heap->arena.data()+cursor);cursor+=size;break;
+            }
+            case 0x18d0: ++frees;heap->effects[0]+=cpu.g[1];++heap->effects[1];cpu.g[0]=0x18d000000001ull;break;
+            case 0x2479f30: std::memset((void*)cpu.g[1],int(cpu.g[2]),size_t(cpu.g[8]));cpu.g[0]=cpu.g[1];break;
+            default:std::abort();
+            }
+        }
+    } service;
+    service.heap=&heap;cycleOracleServices=&service;
+    struct Clock final:tse::timer::TimerHost {uint64_t counter() final {std::abort();}} clock;
+    tse::traffic::BootWorldFrame frame(clock,reinterpret_cast<uint64_t>(gTeb));tse::traffic::TrafficServiceScope services(service);
+    std::array<std::array<std::string,32>,2> names;std::array<std::array<uint32_t,32>,2> keys;
+    for(unsigned bank=0;bank<2;++bank)for(unsigned i=0;i<32;++i) {
+        names[bank][i]=(bank?"car_":"ped_")+std::to_string(i);
+        LiftCpu cpu{};cpu.g[1]=0;cpu.g[2]=reinterpret_cast<uint64_t>(names[bank][i].c_str());cpu.g[4]=rsp;
+        service.call(cpu,G(0xaa4680),false);keys[bank][i]=uint32_t(cpu.g[0]);
+    }
+    std::mt19937_64 random(0xd8b2e0dad750ull);
+    auto fill=[&](auto& a) {static_assert(sizeof(a)%8==0);for(size_t i=0;i<sizeof(a);i+=8)wr<uint64_t>((uint64_t)&a+i,random());};
+    uint64_t checks=0,bad=0,allocations=0,frees=0,hashes=0,reads=0,parsed=0,weighted=0,growth=0,maxCalls=0;
+    entityNativeTarget=G(0xd8b2e0);
+    for(unsigned trial=0;trial<5000;++trial) {
+        fill(heap);fill(stack);fill(entityInputCpu);
+        std::memset(heap.records.data(),0,heap.records.size());heap.effects={};
+        const unsigned initial=trial%3,capacity=initial+(trial%4?1:0);
+        wr<uint64_t>((uint64_t)heap.header.data(),reinterpret_cast<uint64_t>(heap.records.data()));
+        wr<uint16_t>((uint64_t)heap.header.data()+8,initial);wr<uint16_t>((uint64_t)heap.header.data()+10,capacity);
+        for(unsigned record=0;record<initial;++record)for(unsigned array=0;array<2;++array) {
+            const auto slot=reinterpret_cast<uint64_t>(heap.records.data())+record*0x260+8+array*16+16;
+            const unsigned count=1+(trial+array+record)%20;const auto ptr=reinterpret_cast<uint64_t>(heap.oldWeights.data())+(record*2+array)*32*8;
+            wr<uint64_t>(slot,ptr);wr<uint16_t>(slot+8,count);wr<uint16_t>(slot+10,count);
+            for(unsigned i=0;i<count;++i) {wr<uint32_t>(ptr+8*i,keys[array][i]);wr<uint32_t>(ptr+8*i+4,1+i);}
+        }
+        const auto models=reinterpret_cast<uint64_t>(heap.models.data());
+        for(unsigned bank=0;bank<2;++bank)for(unsigned i=0;i<32;++i)wr<uint32_t>(models+(bank*32+i)*32,keys[bank][i]);
+        wr<uint64_t>(G(0x4352910),models);wr<uint64_t>(G(0x4352920),models+32*32);
+        const auto modelCount=uint16_t(trial%23?20:0);wr<uint16_t>(G(0x4352918),modelCount);wr<uint16_t>(G(0x4352928),modelCount);
+        service.lines={"/ population fixture comment","","x","xy"};
+        const unsigned groups=trial%11?1+(trial%3):0;
+        for(unsigned group=0;group<groups;++group) {
+            service.lines.push_back("POP_SCHEDULE:");service.lines.push_back("group_"+std::to_string(group));
+            const unsigned rows=1+(trial+group)%12;
+            for(unsigned row=0;row<rows;++row) {
+                std::string line;
+                for(unsigned i=0;i<10;++i)line+=std::to_string(int((trial+row+i)%1024)-256)+(i%2?",":" ");
+                line+="0 ";const unsigned pairs=(trial+row+group)%25;
+                for(unsigned i=0;i<pairs;++i)line+=names[0][(i+row)%32]+" "+std::to_string(trial%17?1+(i*13)%255:0)+" ";
+                if(trial%5) {line+="cars ";for(unsigned i=0;i<pairs;++i)line+=names[1][(i+row)%32]+" "+std::to_string(1+(i*7)%255)+" ";}
+                service.lines.push_back(std::move(line));
+            }
+            if(trial%7)service.lines.push_back("END_POP_SCHEDULE");
+        }
+        entityInputCpu.g[1]=reinterpret_cast<uint64_t>(heap.header.data());entityInputCpu.g[2]=G(0x27da46d);entityInputCpu.g[4]=rsp;
+        const auto beforeHeap=heap;const auto beforeStack=stack;
+        std::array<uint8_t,32> globals;std::memcpy(globals.data(),(void*)G(0x4352910),globals.size());
+        service.reset();entityCpuInvoke();entityOutputCpu.g[4]-=8;
+        const auto expectedCpu=entityOutputCpu;const auto expectedHeap=heap;const auto expectedStack=stack;const auto expectedEvents=service.events;
+        const auto expectedAllocations=service.allocations,expectedFrees=service.frees,expectedReads=service.reads;
+        parsed+=rd<uint16_t>((uint64_t)heap.header.data()+8)-initial;growth+=rd<uint16_t>((uint64_t)heap.header.data()+10)!=capacity;
+        allocations+=expectedAllocations;frees+=expectedFrees;reads+=expectedReads;maxCalls=std::max(maxCalls,uint64_t(expectedEvents.size()));
+        if(expectedAllocations)++weighted;
+        heap=beforeHeap;stack=beforeStack;std::memcpy((void*)G(0x4352910),globals.data(),globals.size());
+        std::memcpy((void*)rsp,expectedStack.data()+stack.size()-0x108,8);service.reset();LiftCpu cpu=entityInputCpu;
+#ifdef TSE_BOOT_WORLD_FRAME
+        tse::boot::CallbackRegisters r;std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
+        tse::boot::runCallback(rsp,entityNativeTarget,r);std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);
+#else
+        tse::traffic::PopulationSchedule(cpu,entityNativeTarget);
+#endif
+        hashes+=service.hashes;
+        const bool cpuSame=!std::memcmp(&cpu,&expectedCpu,sizeof cpu),heapSame=!std::memcmp(&heap,&expectedHeap,sizeof heap),stackSame=stack==expectedStack;
+        const bool globalsSame=!std::memcmp(globals.data(),(void*)G(0x4352910),globals.size());
+        bool eventsSame=service.events.size()==expectedEvents.size()&&service.allocations==expectedAllocations&&service.frees==expectedFrees&&service.reads==expectedReads;
+        for(unsigned i=0;i<service.events.size()&&i<expectedEvents.size();++i)eventsSame&=service.events[i].target==expectedEvents[i].target&&!std::memcmp(&service.events[i].cpu,&expectedEvents[i].cpu,sizeof cpu);
+        checks+=5;
+        if((!cpuSame||!heapSame||!stackSame||!globalsSame||!eventsSame)&&bad++<8)std::printf("population schedule%u CPU%d heap%d stack%d globals%d events%d\n",trial,cpuSame,heapSame,stackSame,globalsSame,eventsSame);
+    }
+    cycleOracleServices=nullptr;wr<uint64_t>(G(0x41518d8),oldHash);wr<uint64_t>(G(0x5122784),oldAtoi);
+    for(unsigned i=0;i<std::size(roots);++i)if(std::memcmp(original[i].data(),(void*)G(roots[i]),lengths[i]))return 2;
+    if(!parsed||!weighted||!growth||!hashes||!allocations||!frees)return 2;
+    std::printf("%spopulation schedule5000 cases/%llu parsed groups/%llu positive allocation cases/%llu bank growths/%llu allocations/%llu frees/%llu actual hash calls/%llu line reads/%llu max service calls/%llu wholeCPU+bank+stack+globals+order checks/%llu mismatches: %s\n",
+#ifdef TSE_BOOT_WORLD_FRAME
+        "actual boot: ",
+#else
+        "direct export: ",
+#endif
+        (unsigned long long)parsed,(unsigned long long)weighted,(unsigned long long)growth,(unsigned long long)allocations,(unsigned long long)frees,(unsigned long long)hashes,(unsigned long long)reads,(unsigned long long)maxCalls,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
+}
+
 // Existing bootd8b150 releases the twelve channels in each population-cycle record, using real18d0.
 int populationCycleResetOracle() {
     std::array<uint8_t,390> original{};std::array<uint8_t,97> freeOriginal{};
@@ -3709,12 +3938,13 @@ int main(int argc,char** argv) {
     const bool activeComponentParent=argc==3&&!std::strcmp(argv[2],"component-active-parent");
     const bool entityModel=argc==3&&!std::strcmp(argv[2],"entity-model");
     const bool componentCreation=argc==3&&!std::strcmp(argv[2],"component-create");
+    const bool cycleSchedule=argc==3&&!std::strcmp(argv[2],"cycle-schedule");
     const bool cycleReset=argc==3&&!std::strcmp(argv[2],"cycle-reset");
     const bool componentModel=argc==3&&!std::strcmp(argv[2],"component-model");
     const bool componentModelParent=argc==3&&!std::strcmp(argv[2],"component-model-parent");
     const bool vehicleAi=argc==3&&!std::strcmp(argv[2],"vehicle-ai");
     const bool proxies=argc==3&&!std::strcmp(argv[2],"proxies");
-    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!initialized&&!storage&&!storageHelpers&&!zoneArrays&&!enabled&&!component&&!handles&&!resourceLookup&&!nativeWriters&&!resourceParent&&!populationResource&&!populationModel&&!populationModels&&!populationState&&!populationResourceState&&!populationParser&&!populationResourceParser&&!populationContext&&!populationResourceContext&&!populationApplication&&!populationCache&&!populationResourceCache&&!populationReset&&!populationLifetime&&!populationResourceApplication&&!populationCacheHash&&!populationResourceHash&&!activeComponent&&!activeComponentParent&&!entityModel&&!componentModel&&!componentModelParent&&!componentCreation&&!cycleReset)return 2;
+    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!initialized&&!storage&&!storageHelpers&&!zoneArrays&&!enabled&&!component&&!handles&&!resourceLookup&&!nativeWriters&&!resourceParent&&!populationResource&&!populationModel&&!populationModels&&!populationState&&!populationResourceState&&!populationParser&&!populationResourceParser&&!populationContext&&!populationResourceContext&&!populationApplication&&!populationCache&&!populationResourceCache&&!populationReset&&!populationLifetime&&!populationResourceApplication&&!populationCacheHash&&!populationResourceHash&&!activeComponent&&!activeComponentParent&&!entityModel&&!componentModel&&!componentModelParent&&!componentCreation&&!cycleReset&&!cycleSchedule)return 2;
     const auto image=pe::map(argv[1]);base=image.base;
     if(registration)return registrationOracle();
     if(count)return populationCountOracle();
@@ -3745,6 +3975,7 @@ int main(int argc,char** argv) {
     if(entityModel)return worldEntityModelOracle();
     if(componentCreation)return worldComponentCreationOracle();
     if(cycleReset)return populationCycleResetOracle();
+    if(cycleSchedule)return populationScheduleOracle();
     if(componentModel||componentModelParent)return worldActiveComponentOracle(componentModelParent,true);
     if(handles||nativeWriters)return worldHandlesOracle(nativeWriters);
     if(resourceLookup||resourceParent)return worldResourceLookupOracle(resourceParent);

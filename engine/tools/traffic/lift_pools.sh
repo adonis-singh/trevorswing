@@ -41,8 +41,8 @@ python3 engine/tools/lift.py d8d160 liftedPopulationPedCount '->rax' --rdata-glo
   --export d8d160 > engine/src/traffic/lifted/population_count.inc
 
 # d8cd20 derives live spawn budgets from authored zone/density and existing quality interpolation.
-python3 engine/tools/lift.py d8cd20 liftedPopulationTuning '->void' --rdata-global --rsp-arg --gs gTeb --open-sites \
-  --export d8cd20 --export 1332470 --export d8cb20 --export d90100 --export 9398e0 --export 939940 --export d8c030 --export dadfa0 --export dae240 --export d8a890 --export d902b0 \
+python3 engine/tools/lift.py d8cd20 liftedPopulationTuning '->void' --follow --rdata-global --rsp-arg --gs gTeb --open-sites \
+  --export d8cd20 --export 1332470 --export d8cb20 --export d90100 --export 9398e0 --export 939940 --export d8c030 --export dadfa0 --export dae240 --export d8a890 --export d902b0 --export d8b2e0 --export d8aea0 --export d8aaa0 --export d8bc30 --export dad750 --export dad890 --export dadc20 \
   --call 'aa4680=CallTrafficService(c,G(0xaa4680),{entry_rsp});' \
   --call 'd8c030=CallTrafficService(c,G(0xd8c030),{entry_rsp});' \
   --call 'ac68a0=CallTrafficService(c,G(0xac68a0),{entry_rsp});' \
@@ -67,4 +67,21 @@ python3 engine/tools/lift.py d8cd20 liftedPopulationTuning '->void' --rdata-glob
   --call '13d37b0=CallTrafficService(c,G(0x13d37b0),{entry_rsp});' \
   --call '1332470=CallTrafficService(c,G(0x1332470),{entry_rsp});' \
   --call 'c3ed60=CallTrafficService(c,G(0xc3ed60),{entry_rsp});' \
+  --call '4f8450=CallTrafficService(c,G(0x4f8450),{entry_rsp});' \
+  --call '4f92a0=CallTrafficService(c,G(0x4f92a0),{entry_rsp});' \
+  --call '4f85d0=CallTrafficService(c,G(0x4f85d0),{entry_rsp});' \
+  --call '11ade0=CallTrafficService(c,G(0x11ade0),{entry_rsp});' \
+  --call '247a2f0=CallTrafficService(c,G(0x247a2f0),{entry_rsp});' \
+  --call '2479f30=CallTrafficService(c,G(0x2479f30),{entry_rsp});' \
+  --site 'd8b429=wr<uint64_t>(g[4]-8,G(0xd8b42b)); CallTrafficService(c,G(0x5122784),g[4]-8,true);' \
+  --site 'd8b43d=wr<uint64_t>(g[4]-8,G(0xd8b43f)); CallTrafficService(c,G(0x5122784),g[4]-8,true);' \
+  --site 'd8b451=wr<uint64_t>(g[4]-8,G(0xd8b453)); CallTrafficService(c,G(0x5122784),g[4]-8,true);' \
+  --site 'd8b465=wr<uint64_t>(g[4]-8,G(0xd8b467)); CallTrafficService(c,G(0x5122784),g[4]-8,true);' \
+  --site 'd8b479=wr<uint64_t>(g[4]-8,G(0xd8b47b)); CallTrafficService(c,G(0x5122784),g[4]-8,true);' \
+  --site 'd8b48d=wr<uint64_t>(g[4]-8,G(0xd8b48f)); CallTrafficService(c,G(0x5122784),g[4]-8,true);' \
+  --site 'd8b4a1=wr<uint64_t>(g[4]-8,G(0xd8b4a3)); CallTrafficService(c,G(0x5122784),g[4]-8,true);' \
+  --site 'd8b4b5=wr<uint64_t>(g[4]-8,G(0xd8b4b7)); CallTrafficService(c,G(0x5122784),g[4]-8,true);' \
+  --site 'd8b4c9=wr<uint64_t>(g[4]-8,G(0xd8b4cb)); CallTrafficService(c,G(0x5122784),g[4]-8,true);' \
+  --site 'd8b4dd=wr<uint64_t>(g[4]-8,G(0xd8b4df)); CallTrafficService(c,G(0x5122784),g[4]-8,true);' \
+  --icall '5122784=CallTrafficService(c,G(0x5122784),{entry_rsp},true);' \
   --icall '51226fc=CallTrafficService(c,G(0x51226fc),{entry_rsp},true);' > engine/src/traffic/lifted/population_tuning.inc
