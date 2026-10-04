@@ -1,4 +1,4 @@
-//Native Wwise command writers4d60390/4d65e60/4d63b20/4d66460; queue reservation/drain remain actual services.
+//Native Wwise command writers4d60390/4d65e60/4d63b20/4d66460; actual queue initialization/drain/thread services remain required.
 #pragma once
 #include <cstdint>
 #include <span>
@@ -11,10 +11,29 @@ struct AudioCommandRing {
   uint8_t* begin;
   uint8_t* end;
   int32_t pendingWrites;
+  uint32_t capacity;             //actual queue+30; slow path guard after each failed retry
 };
 //4d85d50: rounds the requested size, reserves with native four-byte guard and wrap marker63.
 //Success retains one pending writer for the caller to publish; failure rolls it back. No wait/drain substitute.
 uint8_t* TryReserveAudioCommand(AudioCommandRing&,uint32_t& bytes);
+struct AudioCommandWaitEnv {
+  //Actual QueryPerformanceCounter/Sleep imports and platform CPU spin hint; return from Counter is ignored.
+  virtual void Counter(int64_t&) = 0;
+  virtual void SpinPause() = 0;
+  virtual void Sleep(uint32_t milliseconds) = 0;
+};
+//4d7ed90: actual c2ea234 ticks-per-millisecond scalar, native0.01ms spin deadline, then one-millisecond sleeps.
+void WaitForAudioCommandWriters(int32_t& pending,const float& ticksPerMillisecond,AudioCommandWaitEnv&);
+struct AudioCommandReserveEnv {
+  //Actual global c2e9dc0 critical section and4d7ed90 outstanding-writer wait.
+  virtual void EnterCriticalSection() = 0;
+  virtual void LeaveCriticalSection() = 0;
+  virtual void WaitForWriters(int32_t&) = 0;
+  //4d82b80: actual queue consumption; the returned status is ignored by this caller.
+  virtual void Consume(AudioCommandRing&,uint8_t halfBuffer,uint8_t& notification) = 0;
+};
+//4d85e40: fast attempt, then locked wait/drain/retry. Success retains its writer until publication.
+uint8_t* ReserveAudioCommand(AudioCommandRing&,uint16_t kind,uint32_t bytes,AudioCommandReserveEnv&);
 struct AudioCommandState {
   uint8_t ready;                 //actual engine c2e9c5c
   const void* queue;             //actual live queue c2e9cf8

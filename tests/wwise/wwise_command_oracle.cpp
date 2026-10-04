@@ -1,6 +1,7 @@
 //Complete original command writers/size getters; only actual queue reservation is controlled.
 #include "msm2/wwise_command.h"
 #include "oracle.h"
+#include "tse/simd.h"
 #include <array>
 #include <atomic>
 #include <bit>
@@ -43,9 +44,108 @@ struct Env : AudioCommandEnv {
 MSABI void* Reserve(const void* queue,uint32_t kind,uint16_t bytes) {
   return env.Reserve(queue,kind,bytes).data();
 }
+template<class T> T Load(const void* p,size_t at) {
+  T value;std::memcpy(&value,static_cast<const uint8_t*>(p)+at,sizeof value);return value;
+}
+template<class T> void Store(void* p,size_t at,const T& value) {
+  std::memcpy(static_cast<uint8_t*>(p)+at,&value,sizeof value);
+}
+struct RingCall {
+  uint32_t kind;AudioCommandRing ring;uint64_t bytesHash;
+  bool operator==(const RingCall& b) const {
+    return kind==b.kind&&ring.read==b.ring.read&&ring.write==b.ring.write&&ring.begin==b.ring.begin&&
+           ring.end==b.ring.end&&ring.pendingWrites==b.ring.pendingWrites&&ring.capacity==b.ring.capacity&&bytesHash==b.bytesHash;
+  }
+};
+struct RingEnv : AudioCommandReserveEnv {
+  AudioCommandRing* ring=nullptr;
+  uint8_t* nativeQueue=nullptr;
+  const void* critical=nullptr;
+  std::span<uint8_t> bytes;
+  bool native=false,allowEnter=false,shrinkAfterLeave=false;
+  unsigned releaseAfter=1,consumes=0;
+  std::vector<RingCall> calls;
+  AudioCommandRing Read() const {
+    if(!native)return *ring;
+    return {Load<uint8_t*>(nativeQueue,0x10),Load<uint8_t*>(nativeQueue,0x18),Load<uint8_t*>(nativeQueue,0x20),
+            Load<uint8_t*>(nativeQueue,0x28),Load<int32_t>(nativeQueue,0xb4),Load<uint32_t>(nativeQueue,0x30)};
+  }
+  void Write(const AudioCommandRing& value) {
+    if(!native) {*ring=value;return;}
+    Store(nativeQueue,0x10,value.read);Store(nativeQueue,0x18,value.write);
+    Store(nativeQueue,0x20,value.begin);Store(nativeQueue,0x28,value.end);
+    Store(nativeQueue,0xb4,value.pendingWrites);Store(nativeQueue,0x30,value.capacity);
+  }
+  void Record(uint32_t kind) {
+    uint64_t hash=0xcbf29ce484222325;
+    for(auto b:bytes)hash=(hash^b)*0x100000001b3;
+    calls.push_back({kind,Read(),hash});
+  }
+  void EnterCriticalSection() override {
+    Record(0);
+    if(allowEnter) {auto value=Read();value.read=value.begin+512;Write(value);}
+  }
+  void LeaveCriticalSection() override {
+    Record(1);
+    if(shrinkAfterLeave) {auto value=Read();value.capacity=0;Write(value);}
+  }
+  void WaitForWriters(int32_t& pending) override {
+    if(&pending!=(native?reinterpret_cast<int32_t*>(nativeQueue+0xb4):&ring->pendingWrites))std::abort();
+    Record(2);auto value=Read();value.pendingWrites=0;Write(value);
+  }
+  void Consume(AudioCommandRing&,uint8_t halfBuffer,uint8_t& rendered) override {
+    if(halfBuffer!=1)std::abort();
+    Record(3);
+    if(++consumes>=releaseAfter) {auto value=Read();value.read=value.write;Write(value);}
+    rendered=uint8_t(consumes);
+  }
+} ringEnv;
+MSABI void Enter(const void* critical) {
+  if(critical!=ringEnv.critical)std::abort();ringEnv.EnterCriticalSection();
+}
+MSABI void Leave(const void* critical) {
+  if(critical!=ringEnv.critical)std::abort();ringEnv.LeaveCriticalSection();
+}
+MSABI void Wait(int32_t* pending) {ringEnv.WaitForWriters(*pending);}
+MSABI uint8_t Consume(void* queue,uint8_t halfBuffer,uint8_t* rendered) {
+  if(queue!=ringEnv.nativeQueue)std::abort();
+  AudioCommandRing ignored{};ringEnv.Consume(ignored,halfBuffer,*rendered);return 0;
+}
+struct WaitCall {
+  uint32_t kind;int32_t pending;int64_t before,counter;uint32_t frequency,arg;
+  bool operator==(const WaitCall&) const = default;
+};
+struct WaitEnv : AudioCommandWaitEnv {
+  int32_t* pending=nullptr;
+  float* frequency=nullptr;
+  std::array<int64_t,5> counters{};
+  std::vector<WaitCall> calls;
+  uint32_t changedFrequency=0,writeMask=0;
+  unsigned counterCalls=0,sleepCalls=0,releaseCounter=4,releaseSleep=1;
+  bool native=false,changeFrequency=false,startWriters=false;
+  void Counter(int64_t& out) override {
+    const unsigned index=counterCalls++;
+    if(index>=counters.size())std::abort();
+    if(native&&index)SpinPause(); //The original PAUSE precedes each counter read after the first.
+    calls.push_back({0,*pending,out,counters[index],std::bit_cast<uint32_t>(*frequency),(writeMask>>index)&1});
+    if((writeMask>>index)&1)out=counters[index];
+    if(index==0&&changeFrequency)*frequency=std::bit_cast<float>(changedFrequency);
+    if(index==0&&startWriters)std::atomic_ref<int32_t>(*pending).store(5,std::memory_order_seq_cst);
+    if(index==releaseCounter)std::atomic_ref<int32_t>(*pending).store(0,std::memory_order_seq_cst);
+  }
+  void SpinPause() override {calls.push_back({1,*pending,0,0,std::bit_cast<uint32_t>(*frequency),0});}
+  void Sleep(uint32_t milliseconds) override {
+    calls.push_back({2,*pending,0,0,std::bit_cast<uint32_t>(*frequency),milliseconds});
+    if(++sleepCalls>=releaseSleep)std::atomic_ref<int32_t>(*pending).store(0,std::memory_order_seq_cst);
+  }
+} waitEnv;
+MSABI uint32_t Counter(int64_t* out) {waitEnv.Counter(*out);return 1;}
+MSABI void Sleep(uint32_t milliseconds) {waitEnv.Sleep(milliseconds);}
 }
 int main() {
   auto& o=ts::Oracle::get();env.oracle=&o;
+  const auto originalReserve=o.exe.ref<std::array<uint8_t,16>>(0x4d85e40);
+  const auto originalWait=o.exe.ref<std::array<uint8_t,16>>(0x4d7ed90);
   o.exe.patch_jump(0x4d85e40,(const void*)&Reserve);
   const auto registerObject=o.fn<MSABI uint32_t (*)(uint64_t,const char*)>(0x4d60390);
   const auto unregisterObject=o.fn<MSABI uint32_t (*)(uint64_t)>(0x4d65e60);
@@ -114,7 +214,7 @@ int main() {
     auto* expected=reserveFast(env.queues[0].data(),size);
     const auto expectedRing=ringBytes;const auto expectedQueue=env.queues[0];const uint32_t expectedSize=*size;
     ringBytes=beforeRing;env.queues[0]=beforeQueue;
-    AudioCommandRing ring{read,write,begin,end,pending};
+    AudioCommandRing ring{read,write,begin,end,pending,768};
     auto* actual=TryReserveAudioCommand(ring,alias?*reinterpret_cast<uint32_t*>(&ring.pendingWrites):actualSize);
     auto actualQueue=beforeQueue;
     put(actualQueue.data(),0x10,ring.read);put(actualQueue.data(),0x18,ring.write);
@@ -132,7 +232,7 @@ int main() {
   std::array<int32_t,2> completedPending{};
   for(unsigned side=0;side<2;++side) {
     concurrentBytes=beforeConcurrent;
-    AudioCommandRing ring{concurrentBytes.data(),concurrentBytes.data(),concurrentBytes.data(),concurrentBytes.data()+concurrentBytes.size(),0};
+    AudioCommandRing ring{concurrentBytes.data(),concurrentBytes.data(),concurrentBytes.data(),concurrentBytes.data()+concurrentBytes.size(),0,8192};
     put(env.queues[0].data(),0x10,ring.read);put(env.queues[0].data(),0x18,ring.write);
     put(env.queues[0].data(),0x20,ring.begin);put(env.queues[0].data(),0x28,ring.end);put(env.queues[0].data(),0xb4,int32_t(0));
     std::atomic<uint32_t> total=0;
@@ -160,5 +260,82 @@ int main() {
         completedPending[0]==0&&completedPending[1]==0,0,"contended native/port unique reservations/write/counter");
   std::printf("command-fast:%zu cases/%zu successes/%zu wraps/%zu size-counter aliases;8-thread native/port %u/%u reservations;%zu checks/%zu mismatches\n",
               fastCases,fastSuccess,wrapCases,sizeAliases,completedCount[0],completedCount[1],checks,bad);
+
+  o.exe.ref<std::array<uint8_t,16>>(0x4d85e40)=originalReserve;
+  o.exe.set_import("kernel32.dll!EnterCriticalSection",(const void*)&Enter);
+  o.exe.set_import("kernel32.dll!LeaveCriticalSection",(const void*)&Leave);
+  o.exe.patch_jump(0x4d7ed90,(const void*)&Wait);
+  o.exe.patch_jump(0x4d82b80,(const void*)&Consume);
+  const auto reserve=o.fn<MSABI uint8_t* (*)(void*,uint16_t,uint32_t)>(0x4d85e40);
+  ringEnv.nativeQueue=env.queues[0].data();ringEnv.bytes=ringBytes;
+  ringEnv.critical=&o.exe.ref<uint8_t>(0xc2e9dc0);
+  size_t slowCases=0,slowSuccess=0,waits=0,drains=0,retries=0;
+  for(unsigned n=0;n<100000;++n) {
+    for(auto& b:ringBytes)b=uint8_t(rng());
+    for(auto& b:env.queues[0])b=uint8_t(rng());
+    auto* begin=ringBytes.data()+16;auto* end=begin+768;
+    auto* read=n%3?begin:begin+4*(rng()%193);
+    auto* write=n%3?end-4:begin+4*(rng()%193);
+    const int32_t pending=std::bit_cast<int32_t>(uint32_t(rng()));
+    const uint32_t capacity=n%17?768:uint32_t(rng()%80);
+    const uint16_t kind=uint16_t(rng());
+    const uint32_t requested=n%11?uint32_t(rng()%129):uint32_t(769+rng()%64);
+    AudioCommandRing ring{read,write,begin,end,pending,capacity};ringEnv.ring=&ring;
+    ringEnv.allowEnter=n%7==0;ringEnv.shrinkAfterLeave=n%13==0;ringEnv.releaseAfter=1+n%4;
+    Store(env.queues[0].data(),0x10,read);Store(env.queues[0].data(),0x18,write);
+    Store(env.queues[0].data(),0x20,begin);Store(env.queues[0].data(),0x28,end);
+    Store(env.queues[0].data(),0xb4,pending);Store(env.queues[0].data(),0x30,capacity);
+    const auto beforeRing=ringBytes;const auto beforeQueue=env.queues[0];
+    ringEnv.calls.clear();ringEnv.consumes=0;ringEnv.native=true;
+    auto* expected=reserve(env.queues[0].data(),kind,requested);
+    const auto expectedRing=ringBytes;const auto expectedQueue=env.queues[0];const auto expectedCalls=ringEnv.calls;
+    ringBytes=beforeRing;env.queues[0]=beforeQueue;ringEnv.calls.clear();ringEnv.consumes=0;ringEnv.native=false;
+    auto* actual=ReserveAudioCommand(ring,kind,requested,ringEnv);
+    auto actualQueue=beforeQueue;
+    Store(actualQueue.data(),0x10,ring.read);Store(actualQueue.data(),0x18,ring.write);
+    Store(actualQueue.data(),0x20,ring.begin);Store(actualQueue.data(),0x28,ring.end);
+    Store(actualQueue.data(),0xb4,ring.pendingWrites);Store(actualQueue.data(),0x30,ring.capacity);
+    check(actual==expected,n,"slow reservation actual address/size rejection");
+    check(actualQueue==expectedQueue&&ringBytes==expectedRing,n,"slow whole ring/header/guards/counters");
+    check(ringEnv.calls==expectedCalls,n,"slow ordered actual lock/wait/drain state/bytes");
+    ++slowCases;slowSuccess+=actual!=nullptr;
+    const auto count=[&](uint32_t kind) {size_t total=0;for(const auto& c:expectedCalls)total+=c.kind==kind;return total;};
+    waits+=count(2);drains+=count(3);retries+=count(0)>1;
+  }
+  std::printf("command-reserve:%zu cases/%zu successes/%zu waits/%zu drains/%zu repeated locks;%zu checks/%zu mismatches\n",
+              slowCases,slowSuccess,waits,drains,retries,checks,bad);
+
+  o.exe.ref<std::array<uint8_t,16>>(0x4d7ed90)=originalWait;
+  o.exe.set_import("kernel32.dll!QueryPerformanceCounter",(const void*)&Counter);
+  o.exe.set_import("kernel32.dll!Sleep",(const void*)&Sleep);
+  const auto wait=o.fn<MSABI void (*)(int32_t*)>(0x4d7ed90);
+  const auto oldCsr=simd::getcsr();
+  size_t waitCases=0,counterCalls=0,sleepCalls=0,frequencyChanges=0;
+  constexpr uint32_t frequencies[]={0,0x80000000,1,0x80000001,0x4b189680,0x3f800000,0xbf800000,0x7f800000,
+                                   0xff800000,0x7fc34567,0x7f7fffff,0x5f800000};
+  for(unsigned n=0;n<100000;++n) {
+    simd::setcsr(n&1?0x9fc0:0x1f80);
+    int32_t pending=n%3?std::bit_cast<int32_t>(uint32_t(rng())):0;const auto beforePending=pending;
+    const float frequency=std::bit_cast<float>(n%3?frequencies[rng()%std::size(frequencies)]:uint32_t(rng()));
+    float actualFrequency=frequency;
+    waitEnv.pending=&pending;waitEnv.frequency=&o.exe.ref<float>(0xc2ea234);*waitEnv.frequency=frequency;
+    for(auto& counter:waitEnv.counters)counter=std::bit_cast<int64_t>(rng());
+    waitEnv.writeMask=rng();waitEnv.changedFrequency=uint32_t(rng());waitEnv.changeFrequency=n%11==0;
+    waitEnv.startWriters=n%13==0;waitEnv.releaseCounter=n%7?4:0;waitEnv.releaseSleep=1+n%5;
+    waitEnv.counterCalls=waitEnv.sleepCalls=0;waitEnv.calls.clear();waitEnv.native=true;
+    wait(&pending);
+    const auto expectedPending=pending;const auto expectedCalls=waitEnv.calls;
+    const uint32_t expectedFrequency=std::bit_cast<uint32_t>(*waitEnv.frequency);
+    pending=beforePending;waitEnv.frequency=&actualFrequency;
+    waitEnv.counterCalls=waitEnv.sleepCalls=0;waitEnv.calls.clear();waitEnv.native=false;
+    WaitForAudioCommandWriters(pending,actualFrequency,waitEnv);
+    check(pending==expectedPending,n,"writer wait actual atomic count");
+    check(std::bit_cast<uint32_t>(actualFrequency)==expectedFrequency,n,"writer wait live frequency after counter service");
+    check(waitEnv.calls==expectedCalls,n,"writer wait exact spin/counter/sleep order/inputs");
+    ++waitCases;counterCalls+=waitEnv.counterCalls;sleepCalls+=waitEnv.sleepCalls;frequencyChanges+=waitEnv.changeFrequency;
+  }
+  simd::setcsr(oldCsr);
+  std::printf("command-wait:%zu cases/%zu actual counter reads/%zu sleeps/%zu live frequency changes;%zu checks/%zu mismatches\n",
+              waitCases,counterCalls,sleepCalls,frequencyChanges,checks,bad);
   return bad?1:0;
 }

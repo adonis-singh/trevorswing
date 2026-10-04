@@ -1,4 +1,5 @@
 #include "msm2/wwise_command.h"
+#include "tse/simd.h"
 #include <atomic>
 #include <bit>
 #include <cstring>
@@ -54,6 +55,42 @@ uint8_t* TryReserveAudioCommand(AudioCommandRing& ring,uint32_t& bytes) {
   }
   pending.fetch_sub(1,std::memory_order_seq_cst);
   return nullptr;
+}
+uint8_t* ReserveAudioCommand(AudioCommandRing& ring,uint16_t kind,uint32_t bytes,AudioCommandReserveEnv& env) {
+  auto* record=TryReserveAudioCommand(ring,bytes);
+  while(!record) {
+    if(bytes>ring.capacity)return nullptr;
+    env.EnterCriticalSection();
+    record=TryReserveAudioCommand(ring,bytes);
+    if(!record) {
+      env.WaitForWriters(ring.pendingWrites);
+      std::atomic_thread_fence(std::memory_order_seq_cst);
+      uint8_t notification;
+      env.Consume(ring,1,notification);
+      record=TryReserveAudioCommand(ring,bytes);
+    }
+    env.LeaveCriticalSection();
+  }
+  const uint16_t length=uint16_t(bytes);
+  std::memcpy(record,&length,2);
+  std::memcpy(record+2,&kind,2);
+  return record;
+}
+void WaitForAudioCommandWriters(int32_t& pending,const float& ticksPerMillisecond,AudioCommandWaitEnv& env) {
+  int64_t deadline=0,current=0;
+  env.Counter(deadline);
+  const auto duration=simd::mul_sd(simd::cvtps_pd(simd::set_ss(ticksPerMillisecond)),simd::set_sd(0.01));
+  deadline=std::bit_cast<int64_t>(uint64_t(deadline)+uint64_t(simd::cvttsd_si64(duration)));
+  auto writers=std::atomic_ref<int32_t>(pending);
+  if(writers.load(std::memory_order_acquire)) {
+    do {
+      env.SpinPause();env.Counter(current);
+      if(current>deadline)break;
+    } while(writers.load(std::memory_order_acquire));
+  }
+  if(writers.load(std::memory_order_acquire)) {
+    do {env.Sleep(1);} while(writers.load(std::memory_order_acquire));
+  }
 }
 uint32_t QueueRegisterAudioObject(AudioCommandState& state,uint64_t key,AudioCommandEnv& env) {
   if(!state.ready)return 102;

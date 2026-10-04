@@ -251,3 +251,15 @@ length, and failed/null reservations roll back. Native+portable120000 cases/
 reservations and exact full bytes/pointers/counter. Slow4d85e40 still requires
 actual critical section, writer wait and4d82b80 consume; no initialized queue or
 thread is inferred by this API.
+
+`ReserveAudioCommand` ports complete4d85e40 using the checked fast leaf for both
+inline slow attempts. Capacity is checked only after failed fast/retry; actual
+critical section, outstanding-writer wait, fence and consume1 precede the second
+retry, then Leave before header writes. `WaitForAudioCommandWriters` ports
+complete4d7ed90, using actual counter/CPU hint/Sleep and scalarc2ea234. Complete
+4db3ba0 producer stores QueryPerformanceFrequency*0.001: ticks-per-millisecond;
+the native0.01 factor is a0.01ms spin window followed by1ms sleeps. Outputs start
+0, failed reads retain values, signed deadline addition wraps and frequency is
+reloaded after Counter. Native+portable100000 reserve300000 checks0 and100000
+wait300000 checks0; combined command fixture2560002 checks0 per build. Actual
+queue initialization/4d82b80 consumer/registry/audio thread are still required.

@@ -738,3 +738,37 @@ writer count match, all publications complete. Combined writer/fast fixture
 1960002 checks0 on each build. Logs command-fast{,-portable}.log. Slow4d85e40
 critical-section/wait/consume and actual queue initialization remain required;
 registry/audio thread/Player still unbound, no audible/Feel claim.
+
+## 2026-10-04 02:17 — Complete reservation and writer wait
+
+ReserveAudioCommand ports complete4d85e40: a fast attempt precedes the native
+capacity guard; a failed attempt enters actual global critical section, retries,
+waits for outstanding writers, fences and consumes with half-buffer flag1, then
+retries and leaves. Failure repeats the outer guard/lock cycle. Both success
+paths retain the writer and write rounded length then kind. Actual critical
+section and4d82b80 consumption remain mandatory; no dummy storage, drain or lock.
+The same fast leaf is reused for the two identical inline slow reservations.
+
+WaitForAudioCommandWriters ports complete4d7ed90. It initializes both counter
+outputs0, reads actual Counter, then reloads actual timing scalar and forms the
+wrapping signed deadline with native double conversion/multiply/truncate. Native
+4db3ba0 initialization stores float(QueryPerformanceFrequency*0.001) atc2ea234:
+this is ticks PER MILLISECOND, so the spin factor0.01 is0.01ms, not10ms. It spins
+with actual CPU hint/counter services, switches after a strictly greater signed
+counter to actual1ms Sleep, and observes actual atomic writer count throughout.
+Failed counter writes retain prior values; both CSR modes and raw scalar payloads
+preserve native conversion behavior. No clock or platform sleep default is added.
+
+Original complete reservation/fast/wait roots remain unmodified; only lock,
+consume and counter/Sleep imports are controlled on their respective runs.
+Native+portable100000 reservations/85233 successes/124462 waits+drains/36167
+repeated locks/300000 whole ring/header/return/callback-state checks0. Wait has
+100000 cases/232124 counter reads/120237 sleeps/9091 live frequency changes/
+300000 exact count/scalar/order checks0. Both scalar zeros, NaNs, infinity,
+signed deadline wrap, in-flight writers completing/starting during Counter and
+non-writing imports are covered. Combined command fixture2560002 checks0 PER
+build, including earlier400000 writers/120000 fast cases and eight-thread proof.
+Logs command-reserve-wait{,-portable}.log. Earlier fast publication056b4e1d0
+Linux/WindowsPASS, shared command1/1PASS shared-command-fast.log. Full consumer
+4d82b80 is still only partially read and unported; initialized registry/audio
+thread/voice/listener/Player playback remain required, no audible/Feel claim.

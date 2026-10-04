@@ -1230,6 +1230,18 @@ records, full bytes/pointers/counters exact. Combined command fixture1960002
 checks0 per build. Slow wait/drain, initialized queue/registry/Player remain
 required; no audible/Feel claim. Evidence command-fast{,-portable}.log.
 
+## 2026-10-04 02:17 — Native command reservation/writer wait (character-audio)
+
+Complete4d85e40 reservation preserves fast-first capacity checks, actual lock/
+wait/fence/drain/retry order and header publication. Native+portable100000 cases/
+300000 whole ring/header/order checks0;124462 waits+drains,36167 repeated locks.
+Complete4d7ed90 writer wait:100000 cases/232124 counter reads/120237 sleeps/
+300000 count/scalar/order checks0, including9091 live scalar changes and failed
+reads. Actual ticks-per-millisecond scalar gives native0.01ms spin then1ms sleep.
+Combined command fixture2560002 checks0 per build. Initialized queue/consumer/
+registry/audio thread and audible Player remain required; no Feel claim.
+Evidence docs/log/character-audio.md, command-reserve-wait{,-portable}.log.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.
