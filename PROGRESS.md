@@ -3672,6 +3672,16 @@ retained with corrections;native/port code unchanged. Actual camera/player/
 resource/frame providers,seats/IK/Game remainopen,no live/Feel.
 Evidence construction/cinematic-query/shared/verdict.json.
 
+2026-10-04 15:58 — vehicle-runtime: canonical helper dispatch60/personality
+shared4ee020c3eb4b937019b34f216357f0a75bf7efd9 COMPLETE:17 modes59.7M checks0,
+5/5 tests6.28s,full45 held/225 engine0,16 source hashes exact. Resume retained
+completed mode/tests and restarted only interrupted held replay; partial logs/
+captures and9bc e8de40 failure retained. Seven canonical export aliases/five
+bindings/fixture routing change no1295 helper bodies. Original personality
+getter1b38870 atstartup/cachedrole/gate/direct,zero controlledgetter answers.
+Actual native metadata/player/frame/vehicle providers,seats/IK/Game remain
+required;no live driving/Feel. Evidence construction/personality/shared/verdict.json.
+
 
 2026-10-04 11:46 — engine-ambient: actual protected clock sources4d2c990c4
 Linux/Windows+5/5PASS11.50s. Shared writer native20k/15kretained/80002wholeELF-

@@ -1576,3 +1576,23 @@ Existing helper source hashes and guarded instructioncounts:
 - `de87f0`: `b4e4c32fedcdc7ef5599c467c7faf241337f9bbcc769e2fa7b1bf29409a9c5cf`, 22 instruction comments/7 explicit unobserved stops.
 - `1b60c10`: `84e659ec4ea57285f69e88fe18c89a9eace264b94795729430df0343a38cfc91`, 40 instruction comments/19 explicit unobserved stops.
 - `1bb0`: `5cf43855381fcafc35ede81daf6d95e823aebe625c0f8a39f87704502738e63e`, 11 instruction comments/0 explicit unobserved stops.
+
+2026-10-04 15:58 — alias60/personality full shared regression after reboot
+
+Source5db6d3ae7 publishedebe266aab; frozen shared4ee020c3eb4b937019b34f216357f0a75bf7efd9
+has exact12 owned and16 whole-path source hashes. All17 modes59.7M/0 and5/5
+focused tests6.28s completed before shutdown. Resumed only the interrupted
+traffic22 then23/24 replay onthe same published build; full45 held port-native
+comparisons and225 engine-memory checks0. Aggregate strictcoverage assertions
+PASS. Preserved interrupted22 logs/captures andexit130,prior9bc abort/core.
+No unchanged numerical retries or duplicate jobs; no game/capture launched.
+This closes the e8de40 routing failure,not the guarded helpers'unobserved
+edges. All1295 canonical helper instruction bodies remained byte-identical.
+Personality1b38870 executes itsoriginal rawbyte getter usingexplicit valid
+modelindex/table inputs; actual metadata/table producer stillrequired.
+Evidence construction/personality/shared/{verdict.json,aggregate.log,status,
+exit.status,source.sha256,source-check-final.log,owned-source-check-final.log,
+traffic_22.log,traffic_23.log,traffic_24.log,traffic_22.interrupted.log,
+traffic-interrupted,exit.interrupted.status}. Actual vehicle/player/frame,
+seat placement/IK/Peter+Miles Game and original-record gaps remain open;
+no live driving,ragdoll or Feel claim.
