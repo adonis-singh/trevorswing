@@ -185,6 +185,157 @@ MSABI void ObserverNotifyPlaying(const void* manager,uint32_t id,std::byte* payl
 MSABI void ObserverNotifyBus(const void* manager,uint32_t id,std::byte* payload) {
   observerEnv.errors+=manager!=observerBusManager;observerEnv.NotifyBus(id,VoiceMatrixObservation(payload,0x48));
 }
+struct UpdateState {
+  alignas(16) std::array<uint8_t,0x1b8> root;
+  alignas(16) std::array<uint8_t,0x50> inputs;
+  alignas(16) std::array<uint8_t,0x1e0> routing;
+  alignas(16) std::array<std::array<uint8_t,0x128>,4> children;
+  alignas(16) std::array<uint8_t,0x8000> heap;
+  std::array<uint8_t,0x30> object;
+  std::array<uint8_t,0xa0> listener;
+  std::array<uint8_t,0x38> overrideObject;
+  std::array<AttenuationRay,8> rays;
+  uint32_t used,receiver;
+  bool aliasInputs;
+  uint8_t* Root() {return root.data()+8;}
+  uint8_t* Inputs() {return aliasInputs?children[3].data()+0x58:inputs.data()+8;}
+  uint8_t* Routing() {return routing.data()+8;}
+  bool operator==(const UpdateState& b) const {
+    return root==b.root&&inputs==b.inputs&&routing==b.routing&&children==b.children&&heap==b.heap&&
+      object==b.object&&listener==b.listener&&overrideObject==b.overrideObject&&
+      std::memcmp(rays.data(),b.rays.data(),sizeof rays)==0&&used==b.used&&receiver==b.receiver&&aliasInputs==b.aliasInputs;
+  }
+};
+struct UpdateEnv : VoiceUpdateEnv {
+  UpdateState state;
+  ts::Oracle* oracle=nullptr;
+  std::array<uint8_t,16> originalSelect{};
+  bool native=false,failInput=false,failOutput=false,objectFound=true,listenerFound=true;
+  uint32_t mutation=0,tick=0;
+  std::byte* lastChild=nullptr;
+  size_t errors=0;
+  std::vector<std::vector<uint64_t>> calls;
+  VoiceUpdateRecord Root() {return VoiceUpdateRecord(reinterpret_cast<std::byte*>(state.Root()),0x1a8);}
+  void Effect(uint32_t kind) {
+    ++tick;
+    if(kind<=2&&(mutation&1))Put(state.Inputs(),0x18,uint8_t(tick%3));
+    if(kind<=2&&(mutation&2))state.Inputs()[0x28]^=1;
+    if(kind==3&&(mutation&4))state.children[0][0x70]^=1;
+    if(kind>=5&&(mutation&8))state.children[3][0x118]^=1;
+  }
+  uint32_t SelectRays(VoiceUpdateRecord root,std::span<std::byte,0x10> header,
+    std::span<const AttenuationRay*> rays,std::span<float> gains,float& minimum,uint32_t& minimumIndex,
+    const float& threshold) override {
+    errors+=root.data()!=reinterpret_cast<std::byte*>(state.Root())||header.data()!=reinterpret_cast<std::byte*>(state.Routing()+0x198)||
+      &minimum!=reinterpret_cast<float*>(state.Inputs()+0x1c)||&minimumIndex!=reinterpret_cast<uint32_t*>(state.Inputs()+0x20);
+    uint32_t count=0;
+    if(native) {
+      std::memcpy(reinterpret_cast<void*>(oracle->exe.base+0x4dbaa70),originalSelect.data(),originalSelect.size());
+      const auto select=oracle->fn<MSABI uint32_t (*)(void*,void*,const AttenuationRay**,float*,float*,uint32_t*)>(0x4dbaa70);
+      count=select(root.data(),header.data(),rays.data(),gains.data(),&minimum,&minimumIndex);
+      oracle->exe.patch_jump(0x4dbaa70,(const void*)nativeSelect);
+    } else {
+      auto selected=SelectListenerRays({Get<const AttenuationRay*>(header.data(),0),Get<uint32_t>(header.data(),8)},
+        Get<uint64_t>(root.data(),0x180),Get<uint32_t>(root.data(),0x1a4),Get<float>(root.data(),0x14),threshold);
+      count=selected.rays.size();minimum=selected.minimum;minimumIndex=selected.minimumIndex;
+      for(uint32_t i=0;i<count;++i) {rays[i]=selected.rays[i].ray;gains[i]=selected.rays[i].gain;}
+    }
+    std::vector<uint64_t> call{0,uint64_t(root.data()),uint64_t(header.data()),count,std::bit_cast<uint32_t>(minimum),minimumIndex};
+    for(uint32_t i=0;i<count;++i) {call.push_back(uint64_t(rays[i]));call.push_back(std::bit_cast<uint32_t>(gains[i]));}
+    calls.push_back(std::move(call));Effect(0);return count;
+  }
+  static MSABI uint32_t nativeSelect(void*,void*,const AttenuationRay**,float*,float*,uint32_t*);
+  uint8_t SpreadOverride(std::byte* context) override {
+    errors+=context!=reinterpret_cast<std::byte*>(state.overrideObject.data());
+    const auto value=Get<uint8_t>(context,8);calls.push_back({1,uint64_t(context),value});Effect(1);return value;
+  }
+  std::byte* ListenerObject(uint64_t key) override {
+    calls.push_back({2,key});Effect(2);
+    Put(state.object.data(),0x20,listenerFound?state.listener.data():nullptr);
+    return objectFound?reinterpret_cast<std::byte*>(state.object.data()):nullptr;
+  }
+  uint8_t* Allocate(uint32_t pool,uint32_t bytes,uint32_t alignment) override {
+    auto* pointer=state.heap.data()+state.used;
+    errors+=alignment!=16||bytes>state.heap.size()-state.used;
+    const bool fail=pool==6?failInput:failOutput;
+    calls.push_back({3,pool,bytes,alignment,fail?0:uint64_t(pointer)});
+    if(!fail)state.used+=(bytes+15)&~15u;
+    Effect(3);return fail?nullptr:pointer;
+  }
+  void Free(uint32_t pool,uint8_t* pointer) override {
+    calls.push_back({4,pool,uint64_t(pointer)});Effect(4);
+    if(mutation&16)state.children[3][0x104]^=0x40;
+  }
+  void PrepareFrames(const SpatialFrame& base,std::span<const AttenuationRay* const> rays,uint8_t transform,
+    uint8_t type,std::byte* listener,std::byte* spread,std::byte* focus,std::span<SpatialFrame> frames) override {
+    errors+=listener!=reinterpret_cast<std::byte*>(state.listener.data())||frames.size()!=rays.size();
+    std::vector<uint64_t> call{5,uint64_t(&base),rays.size(),transform,type,uint64_t(listener),uint64_t(spread),uint64_t(focus)};
+    const auto* words=reinterpret_cast<const uint32_t*>(&base);
+    for(unsigned i=0;i<sizeof base/4;++i)call.push_back(words[i]);
+    for(unsigned i=0;i<rays.size();++i) {
+      call.push_back(uint64_t(rays[i]));frames[i]=base;
+      frames[i].position[0]=simd::add_ss(base.position[0],float(i));
+      frames[i].channelMask^=type|uint32_t(transform)<<8;
+    }
+    calls.push_back(std::move(call));Effect(5);
+    if(mutation&32)Put(state.Inputs(),0x18,uint8_t((type+1)%3));
+    if(mutation&512)Put(reinterpret_cast<uint8_t*>(const_cast<SpatialFrame*>(&base))-0x28,0x70,uint8_t((transform+2)%3));
+  }
+  void ChannelGains(std::byte* listener,std::span<const AttenuationRay* const> rays,std::span<const float> gains,
+    std::span<const SpatialFrame> frames,uint8_t force,uint32_t input,VoiceUpdateRecord root,std::byte* child) override {
+    errors+=listener!=reinterpret_cast<std::byte*>(state.listener.data())||root.data()!=reinterpret_cast<std::byte*>(state.Root())||
+      frames.size()!=rays.size()||gains.size()!=rays.size();
+    std::vector<uint64_t> call{6,uint64_t(listener),rays.size(),force,input,uint64_t(root.data()),uint64_t(child),
+      uint64_t(Get<float*>(child,0x108)),uint64_t(Get<float*>(child,0x110))};
+    for(unsigned i=0;i<rays.size();++i) {
+      call.push_back(uint64_t(rays[i]));call.push_back(std::bit_cast<uint32_t>(gains[i]));
+      const auto* words=reinterpret_cast<const uint32_t*>(&frames[i]);
+      for(unsigned j=0;j<sizeof(SpatialFrame)/4;++j)call.push_back(words[j]);
+    }
+    calls.push_back(std::move(call));
+    lastChild=child;
+    const uint32_t config=Get<uint32_t>(child,0xc8);
+    const uint32_t output=((config&0xf00)==0x300?Get<uint32_t>(child,0xd0):config)&255;
+    auto* matrix=Get<float*>(child,0x108);
+    for(unsigned i=0;i<((output+7)&~7u)*(input&255);++i)
+      matrix[i]=simd::add_ss(gains[i%gains.size()],frames[i%frames.size()].position[0]);
+    Effect(6);
+    if(mutation&1024)Put(child,0xd0,Get<uint32_t>(child,0xd0)^0x40000000u);
+    const auto index=size_t(child-reinterpret_cast<std::byte*>(state.children.data()))/0x128;
+    if(mutation&64)Put<uint32_t>(state.Root(),0x158,index+1);
+    else if(mutation&128)Put<uint32_t>(state.Root(),0x158,4);
+  }
+  void Observe(const uint32_t& receiver,VoiceUpdateRecord root) override {
+    errors+=&receiver!=&state.receiver||root.data()!=reinterpret_cast<std::byte*>(state.Root());
+    calls.push_back({7,receiver,uint64_t(root.data())});Effect(7);
+    if(mutation&256)state.children[3][0x118]^=1;
+    if(mutation&2048)Put<uint32_t>(lastChild,0xc8,0x100);
+    if((mutation&4096)&&(Get<uint32_t>(lastChild,0xd0)&255)>1)Put(lastChild,0xd0,Get<uint32_t>(lastChild,0xd0)-1);
+    if(mutation&8192) {
+      const auto current=Get<float*>(lastChild,0x108),previous=Get<float*>(lastChild,0x110);
+      Put(lastChild,0x108,previous);Put(lastChild,0x110,current);
+    }
+  }
+} updateEnv;
+MSABI uint32_t UpdateEnv::nativeSelect(void* root,void* header,const AttenuationRay** rays,float* gains,float* minimum,uint32_t* index) {
+  const auto capacity=Get<uint32_t>(header,8);
+  return updateEnv.SelectRays(VoiceUpdateRecord(static_cast<std::byte*>(root),0x1a8),
+    std::span<std::byte,0x10>(static_cast<std::byte*>(header),0x10),{rays,capacity},{gains,capacity},*minimum,*index,
+    updateEnv.oracle->exe.ref<float>(0xaaaf1c8));
+}
+MSABI uint8_t UpdateOverride(std::byte* context) {return updateEnv.SpreadOverride(context);}
+MSABI std::byte* UpdateListener(const void* registry,uint64_t key) {
+  updateEnv.errors+=registry!=updateEnv.state.object.data();return updateEnv.ListenerObject(key);
+}
+MSABI void UpdateFrames(const SpatialFrame* base,uint32_t count,const AttenuationRay** rays,uint8_t transform,uint8_t type,
+  std::byte* listener,std::byte* spread,std::byte* focus,SpatialFrame* out) {
+  updateEnv.PrepareFrames(*base,{rays,count},transform,type,listener,spread,focus,{out,count});
+}
+MSABI void UpdateGains(std::byte* listener,uint32_t count,const AttenuationRay** rays,const float* gains,const SpatialFrame* frames,
+  uint8_t force,uint32_t input,std::byte* root,std::byte* child) {
+  updateEnv.ChannelGains(listener,{rays,count},{gains,count},{frames,count},force,input,VoiceUpdateRecord(root,0x1a8),child);
+}
+MSABI void UpdateObserve(uint32_t* receiver,std::byte* root) {updateEnv.Observe(*receiver,VoiceUpdateRecord(root,0x1a8));}
 }
 int main() {
   auto& o=ts::Oracle::get();*reinterpret_cast<uint8_t*>(o.exe.base+0x50672d0)=0xc3;
@@ -471,5 +622,80 @@ int main() {
   check(playingObservers>10000&&busObservers>10000&&singleVoices>10000&&objectFallbacks>10000&&observerNodes>10000,0,0,"matrix observer positive playing/bus/single/object/node coverage");
   std::printf("voice-observer:100000 retained entries/%zu playing/%zu bus/%zu single voices/%zu object/fallback configs/%zu nodes/300001 added checks/%zu combined checks/%zu differences\n",
     playingObservers,busObservers,singleVoices,objectFallbacks,observerNodes,checks,bad);
+  updateEnv.oracle=&o;activeMemory=&updateEnv;
+  updateEnv.originalSelect=o.exe.ref<std::array<uint8_t,16>>(0x4dbaa70);
+  o.exe.patch_jump(0x4dbaa70,(const void*)&UpdateEnv::nativeSelect);
+  o.exe.patch_jump(0x4ddaea0,(const void*)&UpdateListener);
+  o.exe.patch_jump(0x4db7870,(const void*)&UpdateFrames);
+  o.exe.patch_jump(0x4db9730,(const void*)&UpdateGains);
+  o.exe.patch_jump(0x4db7520,(const void*)&UpdateObserve);
+  const auto update=o.fn<MSABI void (*)(void*,void*,void*,const uint32_t*)>(0x4e3aa80);
+  std::array<uintptr_t,7> updateVtable{};updateVtable[6]=uintptr_t(&UpdateOverride);
+  auto& minimumGain=o.exe.ref<float>(0xaaaf1c8);minimumGain=std::bit_cast<float>(0x37800000u);
+  size_t updateAllocations=0,updateFrames=0,updateGains=0,updateObservers=0,updateAliases=0,updateShortened=0,updateExpanded=0,updateNoListener=0;
+  for(unsigned n=0;n<100000;++n) {
+    simd::setcsr(n<50000?0x1f80:0x9fc0);
+    auto& state=updateEnv.state;
+    if(n%4==0) {
+      for(auto& b:state.root)b=uint8_t(rng());for(auto& b:state.inputs)b=uint8_t(rng());
+      for(auto& b:state.routing)b=uint8_t(rng());for(auto& row:state.children)for(auto& b:row)b=uint8_t(rng());
+      for(auto& b:state.heap)b=uint8_t(rng());for(auto& b:state.object)b=uint8_t(rng());
+      for(auto& b:state.listener)b=uint8_t(rng());for(auto& b:state.overrideObject)b=uint8_t(rng());
+      state.used=0x1000;
+      for(unsigned i=0;i<4;++i) {
+        auto* child=state.children[i].data();const uint32_t inputs=1+rng()%7,outputs=1+rng()%7;
+        Put<uint32_t>(child,0xc8,n%9==0?0x300:0x100|outputs);
+        Put<uint32_t>(child,0xd0,0x100|inputs);Put(child,0xf0,state.heap.data()+i*0x300);
+        Put(child,0xf8,n%13?state.heap.data()+i*0x300+0x80:nullptr);
+        Put<uint32_t>(child,0x100,inputs*(n%9==0?inputs:outputs)*64);
+        Put(child,0x108,reinterpret_cast<float*>(state.heap.data()+i*0x300+0x80));
+        Put(child,0x110,reinterpret_cast<float*>(state.heap.data()+i*0x300+0x180));
+      }
+    }
+    state.aliasInputs=n%29==0;state.receiver=rng();
+    auto* root=state.Root();auto* inputs=state.Inputs();auto* route=state.Routing();
+    Put(root,0x150,state.children.data());const uint32_t childCount=rng()%5;Put(root,0x158,childCount);
+    Put<uint64_t>(root,0x180,1);Put<uint32_t>(root,0x1a4,rng()%5);
+    Put<float>(root,0x14,knobs[rng()%std::size(knobs)]);
+    Put<float>(root,0x190,float(rng()%300)-100);Put<float>(root,0x194,float(rng()%300)-100);
+    Put(route,0x198,state.rays.data());Put<uint32_t>(route,0x1a0,8);
+    Put(state.overrideObject.data(),0,updateVtable.data());state.overrideObject[8]=uint8_t(rng()%255);
+    Put(route,0x1c8,n%7?state.overrideObject.data():nullptr);
+    Put(state.object.data(),0x20,state.listener.data());o.exe.ref<const void*>(0xc2e9cb8)=state.object.data();
+    for(unsigned i=0;i<8;++i) {
+      auto& ray=state.rays[i];auto* bytes=reinterpret_cast<uint8_t*>(&ray);for(unsigned j=0;j<sizeof ray;++j)bytes[j]=uint8_t(rng());
+      Put(&ray,0x80,uint64_t(n%11?1+rng()%2:2));Put<float>(&ray,0x64,knobs[rng()%std::size(knobs)]);
+      ray.dry=knobs[rng()%std::size(knobs)];ray.gameAux=knobs[rng()%std::size(knobs)];ray.userAux=knobs[rng()%std::size(knobs)];
+      Put<float>(&ray,0x8c,float(rng()%300)-100);Put<float>(&ray,0x90,float(rng()%300)-100);
+    }
+    ChannelMixSettings contribution{knobs[rng()%5],knobs[rng()%5],knobs[rng()%5],knobs[rng()%5],knobs[rng()%5],
+      uint8_t(rng()%3),uint8_t(rng()%3),uint8_t(rng()),uint8_t(rng()),knobs[rng()%5],uint32_t(rng()),uint8_t(rng()),{}};
+    Put(inputs,4,contribution);inputs[0x28]=uint8_t(rng()%3);
+    Put(inputs,0x30,n%3?state.object.data():nullptr);Put(inputs,0x38,n%5?state.overrideObject.data():nullptr);
+    for(unsigned i=0;i<4;++i) {
+      Put<uint32_t>(state.children[i].data(),0x11c,n%3?0x100|uint32_t(1+rng()%7):Get<uint32_t>(state.children[i].data(),0xd0));
+      state.children[i][0x118]=uint8_t(rng()%3);
+    }
+    updateEnv.failInput=n%13==0;updateEnv.failOutput=n%17==0;
+    updateEnv.objectFound=n%19!=0;updateEnv.listenerFound=n%23!=0;
+    updateEnv.mutation=rng()%16384;updateEnv.native=true;updateEnv.tick=0;updateEnv.lastChild=nullptr;updateEnv.errors=0;updateEnv.calls.clear();
+    const auto before=state;
+    update(root,inputs,route,n%5?&state.receiver:nullptr);
+    const auto expected=state;const auto expectedCalls=updateEnv.calls;const auto expectedTick=updateEnv.tick;const auto expectedErrors=updateEnv.errors;
+    state=before;updateEnv.native=false;updateEnv.tick=0;updateEnv.lastChild=nullptr;updateEnv.errors=0;updateEnv.calls.clear();
+    UpdateVoiceMatrices(updateEnv.Root(),VoiceUpdateInputs(reinterpret_cast<std::byte*>(inputs),0x40),
+      VoiceUpdateRouting(reinterpret_cast<std::byte*>(route),0x1d0),n%5?&state.receiver:nullptr,minimumGain,updateEnv);
+    check(state==expected,0,n,"voice update entire root/input/routing/children/heap/guards/history");
+    check(updateEnv.calls==expectedCalls,0,n,"voice update complete selector/registry/allocator/frames/gain/observer arguments/order");
+    check(updateEnv.tick==expectedTick&&!updateEnv.errors&&!expectedErrors,0,n,"voice update actual boundary/storage identity");
+    for(const auto& call:expectedCalls) {updateAllocations+=call[0]==3;updateFrames+=call[0]==5;updateGains+=call[0]==6;updateObservers+=call[0]==7;}
+    updateAliases+=state.aliasInputs;updateShortened+=Get<uint32_t>(expected.root.data()+8,0x158)<childCount;
+    updateExpanded+=Get<uint32_t>(expected.root.data()+8,0x158)>childCount;updateNoListener+=!updateEnv.objectFound||!updateEnv.listenerFound;
+  }
+  activeMemory=nullptr;simd::setcsr(oldCsr);
+  check(updateAllocations>10000&&updateFrames>10000&&updateGains==updateFrames&&updateObservers>10000&&updateAliases>1000&&
+    updateShortened>1000&&updateExpanded>1000&&updateNoListener>1000,0,0,"voice update allocation/failure/dynamic-count/alias/listener/history coverage");
+  std::printf("voice-update:100000 retained entries/%zu allocations/%zu frames/%zu gains/%zu observers/%zu aliases/%zu shorten/%zu expand/%zu no listener;300001 added checks/%zu combined checks/%zu differences\n",
+    updateAllocations,updateFrames,updateGains,updateObservers,updateAliases,updateShortened,updateExpanded,updateNoListener,checks,bad);
   return bad?1:0;
 }

@@ -288,4 +288,79 @@ void ObserveVoiceMatrix(const uint32_t& id,VoiceMatrixObserverRecord record,Voic
     env.NotifyBus(bus,scratch);
   }
 }
+void UpdateVoiceMatrices(VoiceUpdateRecord record,VoiceUpdateInputs inputs,VoiceUpdateRouting routing,
+                         const uint32_t* receiver,const float& minimumGain,VoiceUpdateEnv& env) {
+  auto* root=record.data();auto* contribution=inputs.data();auto* route=routing.data();
+  const auto capacity=ObservationValue<uint32_t>(route,0x1a0);
+  std::vector<const AttenuationRay*> rays(capacity);
+  std::vector<float> gains(capacity);
+  const auto count=env.SelectRays(record,std::span<std::byte,0x10>(route+0x198,0x10),rays,gains,
+    *reinterpret_cast<float*>(contribution+0x1c),*reinterpret_cast<uint32_t*>(contribution+0x20),minimumGain);
+  if(count>capacity)throw std::invalid_argument("native voice selection exceeded routing storage");
+  rays.resize(count);gains.resize(count);
+  if(count>1) {
+    auto* context=ObservationValue<std::byte*>(route,0x1c8);
+    if(context&&env.SpreadOverride(context)) {
+      std::vector<RayMix> mixes(count);
+      for(uint32_t i=0;i<count;++i)mixes[i]={rays[i],gains[i]};
+      NormalizeRaySpread(ObservationValue<float>(root,0x190),ObservationValue<float>(root,0x194),mixes);
+      for(uint32_t i=0;i<count;++i)gains[i]=mixes[i].gain;
+    }
+  }
+  //4dbacd0 performs the real registry query even when the selected ray count is zero.
+  auto* object=env.ListenerObject(ObservationValue<uint64_t>(root,0x180));
+  auto* listener=object?ObservationValue<std::byte*>(object,0x20):nullptr;
+  if(!count||!listener)return;
+  std::vector<SpatialFrame> frames(count);
+  auto* child=ObservationValue<std::byte*>(root,0x150);
+  auto end=[&] {return reinterpret_cast<std::byte*>(uintptr_t(ObservationValue<std::byte*>(root,0x150))+
+    size_t(ObservationValue<uint32_t>(root,0x158))*0x128);};
+  if(child==end())return;
+  do {
+    const uint32_t config=ObservationValue<uint32_t>(child,0x11c);
+    const uint32_t channels=config&255;
+    bool fresh=false;
+    auto& input=*reinterpret_cast<VoiceInputMatrix*>(child+0xd0);
+    auto& output=*reinterpret_cast<VoiceOutputMatrices*>(child+0xf8);
+    if(channels!=(input.config&255)) {
+      if(ResetVoiceInputMatrix(input,config,env)!=1)goto next;
+      const auto authored=ObservationValue<uint32_t>(child,0xc8);
+      const uint32_t outputs=((authored&0xf00)==0x300?input.config:authored)&255;
+      ReleaseVoiceOutputMatrices(output,env);
+      if(EnsureVoiceOutputMatrices(output,channels,outputs,env)!=1)goto next;
+      const uint32_t words=((outputs+7)&~7u)*channels;
+      if(words) {
+        std::memset(output.previous,0,size_t(words)*4);
+        std::memset(output.current,0,size_t(words)*4);
+      }
+      fresh=true;
+    }
+    if(!output.allocation)goto next;
+    {
+      std::swap(output.current,output.previous);
+      MergeVoiceChannelSettings(*reinterpret_cast<ChannelMixSettings*>(child+0x5c),
+        *reinterpret_cast<const ChannelMixSettings*>(contribution+4));
+      {
+        const uint8_t transform=ObservationValue<uint8_t>(child,0x70);
+        env.PrepareFrames(*reinterpret_cast<const SpatialFrame*>(child+0x28),rays,transform,
+          ObservationValue<uint8_t>(contribution,0x18),listener,ObservationValue<std::byte*>(contribution,0x30),
+          ObservationValue<std::byte*>(contribution,0x38),frames);
+        const auto type=ObservationValue<uint8_t>(contribution,0x18);
+        if(type>transform)ObservationValue(child,0x70,type);
+      }
+      const auto force=ObservationValue<uint8_t>(contribution,0x28);
+      env.ChannelGains(listener,rays,gains,frames,uint8_t(force||fresh),
+        input.config,record,child);
+      if(receiver)env.Observe(*receiver,record);
+      if(fresh&&ObservationValue<uint8_t>(child,0x118)) {
+        const auto authored=ObservationValue<uint32_t>(child,0xc8);
+        const uint32_t outputs=((authored&0xf00)==0x300?input.config:authored)&255;
+        const uint32_t words=((outputs+7)&~7u)*(input.config&255);
+        if(words)std::memcpy(output.previous,output.current,size_t(words)*4);
+      }
+    }
+  next:
+    child+=0x128;
+  } while(child!=end());
+}
 }  // namespace msm2::wwise

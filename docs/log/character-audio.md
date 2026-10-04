@@ -1180,3 +1180,45 @@ Voice observer236b3a2b7 published b90fe18c3f4e7837c652d716d46c919a6c1d1d17:
 Linux/Windows/sharedwwise_mix1/1PASS0.96s,shared-voice-observer.log.
 Actual actor/voice/registry/thread creation and positioned Player PCM remain open;
 no audible runtime, whole recorded-set verification or Feel claim.
+
+
+## 2026-10-04 05:02 — Retained native voice-update caller
+
+Complete4e3aa80 +small4d6c110/4dbacd0 now ports in the existing mix files and
+fixture. It borrows actual1a8B root,40B mix contribution,1d0B routing and actual
+128B children; selection writes borrowed minimum/index, registry lookup still
+runs on zero selected rays. Actual optional context vf6 controls the already
+checked spread normalization. Registry lookup returns actual object+20 listener;
+no object or listener is created. Missing listener/rays/children preserves the
+native no-write path. Native configured minimumGain is a required reference.
+
+The caller holds requested input config/count across allocator calls, reuses the
+checked Reset/Release/Ensure/Settings ports on actual child matrices, zeros both
+buffers after a successful reconfiguration, then swaps current/prior before
+mixing. Frame callback is followed by native max-type write using the held prior
+byte. Gain, optional observer and fresh+118 history copy use the same root/child,
+with native callback reloads for config/pointers/count. Child loop reevaluates
+actual live count and base after each pass. Allocation failures preserve partial
+native state; nothing is truncated or replaced with synthetic rows.
+
+Selection/frame/gain/observer remain mandatory VoiceUpdateEnv adapters to their
+existing checked ports with actual registry/curve/parameter/subscription context.
+This commit is the complete retained caller orchestration, not an audible Player
+or real actor/thread/voice startup implementation. No new geometry/panning
+algorithm and no default stage answers were added.
+
+Native+portable100000 retained entries/300001 whole root/input/routing/children/
+heap/guard/history, exact service-input/order and boundary/coverage checks0 each:
+144324 allocations,109163 frame+gain stages,87994 observers,3449 aliased
+contributions,19417 shortened/10003 expanded child lists,9383 missing listeners.
+Callback mutations change type, force, config, pointers/history flags and live
+count; original parent/optional getter/registry getter/selector/normalization/
+settings/matrix lifecycle bodies execute unchanged. Frame/gain/observer and
+pool/virtual/registry services are controlled explicitly. All old1120000 mix+
+300001 observer checks retained;combined1720002/0 native+portable. Portable build
+includes the actual owned mix AND position units. Same fixture/CMake unchanged.
+Logs voice-update-{oracle,portable}.log. Runtime controlled-adapter boundary,
+not recorded-set verification or audible/Feel acceptance.
+
+RTPCresetf42872e6a published691901dc973942b95b64999c5810d6f997ac282c
+Linux/Windows/sharedsound-source+command2/2PASS15.71s,shared-source-reset.log.

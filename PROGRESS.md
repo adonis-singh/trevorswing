@@ -1370,6 +1370,12 @@ Enclosing4e3aa80 and actual positioned Player remain open; no audible/Feel claim
 - Same command oracle: native+portable100k direct writers/300k checks0 +120k retained backends/480001 checks0 each;4076 real source keys/66231 diagnostics/53769 bypasses/309 curve5. Combined6080005 checks0; source-reset-{oracle,portable}.log.
 - Registry/actor/voice/thread/normal-consumer services and positioned Player PCM remain open. Numeric controlled-service port, no audible or recorded-set/Feel claim.
 
+## 2026-10-04 05:02 (character-audio) Retained native voice-update caller
+
+- Complete4e3aa80 +4d6c110/4dbacd0 orchestration reuses checked matrix lifecycle/settings/spread normalization; actual retained records, registry/listener and mandatory existing selector/frame/gain/observer adapters required.
+- Same mix fixture native+portable100k caller entries/300001 whole record/heap/history/service-order/coverage checks0 each;144324 allocations/109163 frame+gain updates/87994 observers,3449 aliases and29420 dynamic child-count changes. Combined1720002/0; voice-update-{oracle,portable}.log.
+- Actual voice/actor/thread/registry/curve/parameter providers and positioned Player PCM remain open. Controlled stage-boundary caller evidence, no recorded-set/Feel or audible claim.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

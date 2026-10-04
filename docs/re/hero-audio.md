@@ -410,3 +410,16 @@ Command kind5/6 sizes20/32, playingID0, reservation/publication and unwritten
 bytes are preserved. Original backend/policy/pool/getters/writer compare0 over
 native+portable120k backend+100k writer cases/780001 added checks each;
 combined6080005/0. Actual metadata/queue/services/consumer remain required.
+
+
+UpdateVoiceMatrices ports complete4e3aa80 retained caller with native optional
+4d6c110 query and4dbacd0 registry-to-listener20 lookup. Native root/routing/child
+records and configured threshold are borrowed; stage adapters must connect the
+existing checked selector/frame/gain/observer ports to actual runtime bindings.
+Reset/Release/Ensure/Settings and spread normalization are reused directly.
+Dynamic child count, held allocation dimensions, buffer swap/clears, max-type
+reload, optional observer and fresh-history copy preserve full native order.
+Native+portable100k caller entries/300001 state+service-order+coverage checks0
+each,combinedmix1720002/0. Original selector/normalization/lifecycle/settings
+run intact; frame/gain/observer/pool/virtual/registry boundaries are controlled.
+This is caller orchestration, not a real voice registry or positioned Player.

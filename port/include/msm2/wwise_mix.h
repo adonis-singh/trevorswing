@@ -94,4 +94,25 @@ struct VoiceMatrixObserverEnv {
 };
 //Complete4db7520. Playing scratch retains native unset fields00/10; bus clears them. id is the actual receiver's first dword.
 void ObserveVoiceMatrix(const uint32_t& id,VoiceMatrixObserverRecord,VoiceMatrixObservation,VoiceMatrixObserverEnv&);
+using VoiceUpdateRecord = std::span<std::byte,0x1a8>;
+using VoiceUpdateInputs = std::span<std::byte,0x40>;
+using VoiceUpdateRouting = std::span<std::byte,0x1d0>;
+struct VoiceUpdateEnv : VoiceMatrixAllocator {
+  //4dbaa70: adapter to the checked selector with actual root/header and borrowed minimum fields.
+  virtual uint32_t SelectRays(VoiceUpdateRecord,std::span<std::byte,0x10> header,
+    std::span<const AttenuationRay*> rays,std::span<float> gains,float& minimum,uint32_t& minimumIndex,
+    const float& minimumGain) = 0;
+  virtual uint8_t SpreadOverride(std::byte* context) = 0; //actual routing+1c8 vf6
+  virtual std::byte* ListenerObject(uint64_t key) = 0; //4ddaea0(actual c2e9cb8); listener is object+20
+  //4db7870: checked frame adapter; listener and curve identities/cursors remain actual runtime bindings.
+  virtual void PrepareFrames(const SpatialFrame&,std::span<const AttenuationRay* const>,uint8_t transform,
+    uint8_t type,std::byte* listener,std::byte* spread,std::byte* focus,std::span<SpatialFrame> out) = 0;
+  //4db9730: checked gain adapter with actual root/child/context/parameter/routing records.
+  virtual void ChannelGains(std::byte* listener,std::span<const AttenuationRay* const>,std::span<const float> gains,
+    std::span<const SpatialFrame> frames,uint8_t force,uint32_t input,VoiceUpdateRecord,std::byte* child) = 0;
+  virtual void Observe(const uint32_t& receiver,VoiceUpdateRecord) = 0; //checked4db7520 adapter
+};
+//Complete4e3aa80 +4d6c110/4dbacd0. Actual retained child/input/output matrices are modified in native order.
+void UpdateVoiceMatrices(VoiceUpdateRecord,VoiceUpdateInputs,VoiceUpdateRouting,const uint32_t* receiver,
+                         const float& minimumGain,VoiceUpdateEnv&);
 }  // namespace msm2::wwise
