@@ -3464,3 +3464,8 @@ inputs;actual resource/camera/player/frame providers,seats/IK/Game remainopen,
 no live/Feel. construction/groups/shared/verdict.json.
 
 2026-10-04 11:24 — world-population: protectedoriginalcycle→controller93545c9c4 Linux/Windows+76/76PASS70.27s;each256cases/192retained/64RDTSC/64cachedtime/537events,2304direct+2048boot checks0 inclwholeimage. Fixturetagwrite corrected,productionunchanged148CPU/45Slices. Actualclock/data/heap/model producers+bootreturn/liveGame open,noFeel. Evidence population-guard-corrected-shared-*.
+2026-10-04 11:25 — lead: catalogue/name+creation composition46113ce92
+Linux/Windows+6/6PASS5.22s;nativeportable name120k/480k0 each incl2334DIV;
+creation200k/1.8M0 each (old100k+100k unpatched catalogue/copy/UID). Native
+resource placement/component/ref services stillrequired before Game Actor;
+located38modelpath/40Scene,not synthesized. No live/Feel. actor-names logs.

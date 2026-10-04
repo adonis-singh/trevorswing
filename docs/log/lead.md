@@ -2028,3 +2028,30 @@ independent work after checking its own STOP, absent tmux/jobs and root stops.
 No extra worker or duplicated bitmap implementation. Resource catalogue/name
 heap/loader/typed38/Scene40/component startup still mandatory before Game Actor.
 Logs actor-insert/release-name; no loading/live/Feel claim.
+
+2026-10-04 11:25 — Native catalogue/name allocation and creation composition
+
+46113ce92b7d9d32e8819779f64e6b946e28f6b6 Linux/Windows+6/6PASS5.22s.
+Each native/portable newname120k/480k whole-buffer/result/fault/order0;2334DIV/
+28704found/48962missing/35732allocations/40000releases. Original29673b0+
+308dd70 sorted lookup and2af3e60/2af3ee0 copy/release execute intact against
+actual borrowed catalogue fields and required heap boundaries. Allocator
+changes source text after native extent capture; exact copied tail checked.
+
+Creation now200k mixed roots/1.8M whole-state+order0 perpath:old100k controlled
+inputs retained,additional100k restore original catalogue/name-copy/UID
+insertion bodies. Public canonical APIs compose the same chain. 66667 total
+producer roots/5098 output aliases/9251 rejected/36998notifications/66845
+ownershipdeletes. Required free-slot/name heap/format/notification providers
+still controlled; no installed catalogue registration or live resource claim.
+Existing fullacquire2checks remainPASS, no further unchanged tests repeated.
+
+Located actual ActorAssetManager vf22→28a6e30 placement:record+30DAT1,
++38model-path pointer (not a separately constructed object),+40Scene data,
++48reflection-built component index,+80 asset refs. Full161-line placement
+and52-line unload28a7080 read. Native manager init28a7220/72lines allocates
+0x90-byte record array and delegates2960ce0 storage; not yet hosted. Actual
+reflection/component/loader/storage lifecycle remains required before Game
+Actor. Next port this actual placement/unload using canonical DAT1/name
+readers and required native component/ref services. No Feel promotion.
+Evidence actor-names/{headcheck,checks}.log; native sources actor-asset-*.asm.
