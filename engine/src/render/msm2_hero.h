@@ -105,7 +105,9 @@ std::array<uint32_t, 24> msm2MaterialGpu(const msm2::assets::Material& asset, co
 // Native material shadow pass 2ae8830(pass4), including 2ae8150/2ae7ef0/2ae80b0.
 // Each source is an actual placed 0x280-byte graph pass; program/state handles remain caller-owned identities.
 struct Msm2ShadowPassGpu {
-    std::array<uint64_t,5> pipeline; // exact 40-byte 2c64e90 packet, including stage mask/flags
+    // 2c64e90 binds VS/HS/DS/GS, then IA input-layout index (low32) and
+    // primitive topology (high32): 4 triangle list or 35 three-point patch.
+    std::array<uint64_t,5> pipeline;
     uint64_t pixelState;
     uint32_t resourceMask; // native t32/t33 writes, in that order; actual source views are required by the caller
     uint32_t displacementBits;
