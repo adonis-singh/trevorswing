@@ -8,6 +8,7 @@
 #include "msm2/math.h"
 #include "msm2/state.h"
 #include "msm2/webline.h"
+#include "msm2/web_aim.h"
 
 namespace msm2::mover {
 struct MoverStandard;
@@ -141,9 +142,11 @@ void ProcExitMover(mover::MoverStandard& m);
 // the attach sides (+0x1b8 left, +0x1b9 right).
 uint32_t AnimClass(const WebZipProc& p, const uint8_t* td);
 // vf20's hero-graph calls: layer 0 restarted (0x28cb150), tag 0x3b8958d4 = the td's +0x9f when set (0xfbb0a0),
-// then unless +0x1b5 the AnimClass request at the graph's default blend (0x28c7080, blend -1). anim_align (+0x1bc,
+// then web-shooter aim reset/update (0x1160dc0/0x1393a70) and, unless +0x1b5, the AnimClass request at the
+// graph's default blend (0x28c7080, blend -1). Attach points must be resolved world points; target entities/joints
+// require the caller's native world boundary. anim_align (+0x1bc,
 // set when the requested instance's transform 0x28ccad0 is not identity) is not ported: no recorded enter sets it.
-void RequestAnim(const WebZipProc& p, const uint8_t* td, animgraph::Graph& g);
+void RequestAnim(const WebZipProc& p, const uint8_t* td, const Mat4& hero, webline::AimState& aim, animgraph::Graph& g);
 // OnEnter after vf23 (0x1390daf): with the sling data's ScaleAnim, layer 0 plays at max(min(its duration, 0.35)
 // / T, 1) (0x28ce590); tag 0xb7f0930d = 0x5d36fbe1 with td+0x83 bit 11, else 0xfac72791. Returns min(duration,
 // 0.35), OnEnter's argument to vf21.

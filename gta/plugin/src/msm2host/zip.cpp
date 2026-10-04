@@ -271,6 +271,7 @@ struct HostZip::Impl final : z::FanWorld,
     msm2::tracker::TrackerHost* trackerHost;
     const msm2::tracker::MomentumConfig* momentum;
     z::WebZipProc p{};
+    msm2::webline::AimState aim;
     z::AutoLaunchSlingDrv sd{};
     z::WebZipDrv& d = sd.z;
     bool sling = false;  // the zip is HeroStateAutoLaunchSling
@@ -304,6 +305,7 @@ struct HostZip::Impl final : z::FanWorld,
         mgr.b60 = 1;
         std::memcpy(&d, tun->drv, sizeof d);
         std::memcpy(&p, tun->proc, sizeof p);
+        aim = {};
         stickLock = {};
         hands.clear();
         zips = 0;
@@ -729,7 +731,7 @@ void HostZip::enterRequested(const ZipFrame& f) {
     putEnter(data, f);
     m.countZip();
     z::ProcEnter(m.p, data, f.hero, f.moverUp, f.moverVel);
-    z::RequestAnim(m.p, data, m.anim->heroGraph());
+    z::RequestAnim(m.p, data, f.hero, m.aim, m.anim->heroGraph());
     z::LineEvent(m.p, lineEvent(m.anim->heroGraph()));
     z::SetDuration(m.p, m.tun->sling);
     z::SetupMotion(m.p, m.tun->sling, hp);
@@ -760,7 +762,7 @@ void HostZip::Impl::enterSlingTD(const uint8_t (&td)[0xb4]) {
     putEnter(data, *f);
     countZip();
     z::ProcEnter(p, data, f->hero, f->moverUp, f->moverVel);
-    z::RequestAnim(p, data, anim->heroGraph());
+    z::RequestAnim(p, data, f->hero, aim, anim->heroGraph());
     z::LineEvent(p, lineEvent(anim->heroGraph()));
     z::SetDurationAutoLaunchSling(p);
     z::SetupMotion(p, tun->sling, hp);

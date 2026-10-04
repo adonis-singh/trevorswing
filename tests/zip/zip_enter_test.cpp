@@ -84,7 +84,8 @@ int main(int argc, char** argv) {
         for (auto& t : tagWrites)
           if (t.pre < c.pre && t.pre_regs().rcx == req->pre_regs().rcx)
             graph.SetTag(uint32_t(t.pre_regs().rdx), uint32_t(t.pre_regs().r8));
-      RequestAnim(p, td, graph);
+      webline::AimState aim;
+      RequestAnim(p, td, zt::load<Mat4>(c.pre_dump("xform")), aim, graph);
       const std::vector<animgraph::Instance*>& layer = graph.Layer(0);
       anim.eq_u32(!layer.empty(), req != nullptr, "requested", f);
       if (req && !layer.empty()) {

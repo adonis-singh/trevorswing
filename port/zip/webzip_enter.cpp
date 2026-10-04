@@ -1,7 +1,9 @@
 // HeroStateWebZip (processor) OnEnter 0x1390520 and attach points 0x13928e0 (docs/re/webzip.md section 1).
 #include <cstring>
 
+#include "../math/sse.h"
 #include "msm2/animgraph.h"
+#include "msm2/anim_zip.h"
 #include "msm2/mover.h"
 #include "msm2/zip.h"
 
@@ -104,9 +106,18 @@ uint32_t AnimClass(const WebZipProc& p, const uint8_t* td) {
   return kind == 1 ? 0xd0019cfd : kind == 4 ? 0x1c1951a1 : 0x78a6128;
 }
 
-void RequestAnim(const WebZipProc& p, const uint8_t* td, animgraph::Graph& g) {
+void RequestAnim(const WebZipProc& p, const uint8_t* td, const Mat4& hero, webline::AimState& aim, animgraph::Graph& g) {
   g.Restart(0);
   if (uint32_t rezip = rd<uint32_t>(td, 0x9f)) g.SetTag(0x3b8958d4, rezip);
+  // 0x1393a70's world-point branch. Entity-local attachments and target joints are caller-owned inputs.
+  Vec3 target = p.has168 ? p.p168 : p.p174;
+  if (p.has168 && p.has174)
+    target = detail::V3((sf(p.p168.x) + p.p174.x) * 0.5f, (sf(p.p168.y) + p.p174.y) * 0.5f,
+                       (sf(p.p168.z) + p.p174.z) * 0.5f);
+  aim.flags |= 1;
+  aim.yawMin = -180.0f;
+  aim.yawMax = 180.0f;
+  webline::AimUpdate(aim, hero, target, 0.0f, true, g);
   if (!p.b1b5) g.Request(AnimClass(p, td), -1.0f);
 }
 
@@ -123,3 +134,43 @@ Vec3 FacingRates(const WebZipProc& p, float x) {
 }
 
 }  // namespace msm2::zip
+
+namespace msm2::webline {
+namespace {
+// 0x1161b36..0x1161bb4: the native near-zero range keeps its below/equal/above branches, including NaNs.
+float aimRange(sf angle, sf low, sf high) {
+  const sf range = high - low;
+  if (fabs_bits(range) > sf(1e-4f)) return float(Sat((angle - low) / range));
+  if (!(angle >= low)) return 0.0f;
+  return angle > low ? 1.0f : 0.5f;
+}
+}  // namespace
+
+void AimUpdate(AimState& s, const Mat4& actor, const Vec3& target, float dt, bool chest, anim::AnimGraph& graph) {
+  using namespace detail;
+  Vec3 dir = Norm(V3(sf(target.x) - actor.r[3].x, sf(target.y) - (sf(chest ? 1.0f : 0.0f) + actor.r[3].y),
+                    sf(target.z) - actor.r[3].z));
+  Mat3 basis;
+  for (unsigned i = 0; i < 3; ++i) basis.r[i] = {actor.r[i].x, actor.r[i].y, actor.r[i].z};
+  const Mat3 inverse = Inverse(basis);
+  const sf x = (sf(dir.y) * inverse.r[1].x + sf(dir.x) * inverse.r[0].x) + sf(dir.z) * inverse.r[2].x;
+  const sf y = (sf(dir.y) * inverse.r[1].y + sf(dir.x) * inverse.r[0].y) + sf(dir.z) * inverse.r[2].y;
+  const sf z = (sf(dir.y) * inverse.r[1].z + sf(dir.x) * inverse.r[0].z) + sf(dir.z) * inverse.r[2].z;
+  const float yaw = aimRange(sf(Atan2(float(x), float(z))) * F(0x42652ee0), s.yawMin, s.yawMax);
+  const float pitch = aimRange(sf(Atan2(float(y), float(LenXZ_MaxZX(x, z)))) * F(0xc2652ee0), s.pitchMin, s.pitchMax);
+  // The native JE also takes an unordered yaw comparison. Reset preserves the remaining manager flag bits.
+  if (!(s.yaw < 1e30f || s.yaw > 1e30f) || (s.flags & 1)) {
+    s.flags &= ~1u;
+    s.yaw = yaw;
+    s.pitch = pitch;
+    s.yawVelocity = s.pitchVelocity = 0.0f;
+  } else {
+    s.yaw = SpringStep(s.yaw, yaw, &s.yawVelocity, -720.0f, -720.0f, 540.0f, dt);
+    s.pitch = SpringStep(s.pitch, pitch, &s.pitchVelocity, -720.0f, -720.0f, 540.0f, dt);
+  }
+  graph.SetVar(anim::kVarDirectionYaw, s.yaw);
+  graph.SetVar(anim::kVarDirectionPitch, s.pitch);
+  graph.SetVar(anim::kVarAimHorizontal, s.yaw);
+  graph.SetVar(anim::kVarAimVertical, s.pitch);
+}
+}  // namespace msm2::webline

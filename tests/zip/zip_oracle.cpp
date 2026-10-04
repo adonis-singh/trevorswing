@@ -2,6 +2,7 @@
 // tests/math/pe.h) against the port on generated inputs, bit for bit. Needs the game files.
 
 #include <cstdio>
+#include <array>
 #include <cstdlib>
 #include <cstring>
 #include <random>
@@ -12,6 +13,7 @@
 #include "msm2/zip_ledge_crest.h"
 #include "msm2/zip_stick_lock.h"
 #include "msm2/zip_target.h"
+#include "msm2/web_aim.h"
 #include "recording.h"
 
 using namespace msm2;
@@ -266,6 +268,113 @@ void redirect(pe::Image& exe, uint64_t rva, uint64_t to) {
 bool same(const Vec3& a, const Vec3& b) { return std::memcmp(&a, &b, sizeof a) == 0; }
 uint32_t bits(float f) { return __builtin_bit_cast(uint32_t, f); }
 
+// Original 0x11618c0 retains matrix inverse/atan/normalization/spring; only its four graph writes are terminal.
+struct AimGraph final : anim::AnimGraph {
+  struct Write { uint32_t key, value; };
+  std::array<Write, 4> writes{};
+  size_t count = 0;
+  static inline AimGraph* native;
+  void SetVar(uint32_t key, float value) override {
+    if (count == writes.size()) __builtin_trap();
+    writes[count++] = {key, bits(value)};
+  }
+  static MSABI bool WriteNative(void* graph, uint32_t key, float value) {
+    if (graph != native) __builtin_trap();
+    native->SetVar(key, value);
+    return true;
+  }
+  float LayerTime(int) override { __builtin_trap(); }
+  float LayerDuration(int) override { __builtin_trap(); }
+  float LayerPhase(int) override { __builtin_trap(); }
+  bool NearEnd(float, int) override { __builtin_trap(); }
+  void Restart(int) override { __builtin_trap(); }
+  void SetRate(float, int) override { __builtin_trap(); }
+  uint32_t Request(uint32_t, float) override { __builtin_trap(); }
+  bool LayerInstance(int) override { __builtin_trap(); }
+  bool HandleInstance(uint32_t) override { __builtin_trap(); }
+  void SetInstanceFlag(uint32_t) override { __builtin_trap(); }
+  void TrackerReset() override { __builtin_trap(); }
+};
+
+uint64_t aimOracle(pe::Image& exe) {
+  const pe::Image ucrt = pe::map(std::string(getenv("HOME")) + "/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll");
+  pe::bind_imports(exe, [&](const std::string& dll, const std::string& name) -> uint64_t {
+    const auto it = ucrt.exports.find(name);
+    return dll.rfind("api-ms-win-crt-math", 0) == 0 && it != ucrt.exports.end() ? it->second : 0;
+  });
+  redirect(exe, 0x28cebc0, (uint64_t)&AimGraph::WriteNative);
+  using Original = MSABI void (*)(void*, float, const Vec3*, bool);
+  const Original original = (Original)exe.va(0x11618c0);
+  Gen g;
+  std::uniform_real_distribution<float> finite(-1.0f, 1.0f);
+  uint64_t bad = 0, reset = 0, springs = 0;
+  constexpr uint64_t n = 300000;
+  for (uint64_t i = 0; i < n; ++i) {
+    // Same caller-owned manager bytes on both sides, including unrelated flags/padding and retained velocities.
+    webline::AimState state;
+    state.flags = uint8_t(g.r());
+    state.unused = uint32_t(g.r());
+    for (auto& v : state.pad) v = uint8_t(g.r());
+    float dt = 0.0f;
+    if (i % 3 == 0) state.flags |= 1;
+    else {
+      state.flags &= ~1u;
+      state.yaw = finite(g.r);
+      state.pitch = finite(g.r);
+      state.yawVelocity = finite(g.r) * 5.0f;
+      state.pitchVelocity = finite(g.r) * 5.0f;
+      if (i % 3 == 2) dt = 1.0f / float(30 + g.r() % 120);
+    }
+    if (i % 7 == 0) state.yawMin = state.yawMax = finite(g.r) * 90.0f;
+    if (i % 11 == 0) state.pitchMin = state.pitchMax = finite(g.r) * 90.0f;
+    if (i % 13 == 0) state.yawMax = state.yawMin - 90.0f;
+    if (i % 17 == 0) state.pitchMax = state.pitchMin + 0.00001f;
+    Mat4 actor = QuatToMat4(AxisAngle({0.0f, 1.0f, 0.0f}, finite(g.r) * 3.14f));
+    for (unsigned row = 0; row < 3; ++row) {
+      const float scale = 0.5f + float(g.r() % 300) / 100.0f;
+      actor.r[row].x *= scale; actor.r[row].y *= scale; actor.r[row].z *= scale;
+    }
+    actor.r[3] = {finite(g.r) * 500.0f, finite(g.r) * 500.0f, finite(g.r) * 500.0f, 1.0f};
+    Vec3 target{finite(g.r) * 500.0f, finite(g.r) * 500.0f, finite(g.r) * 500.0f};
+    const bool chest = (i & 1) != 0;
+    if (i % 19 == 0) target = {actor.r[3].x, actor.r[3].y + (chest ? 1.0f : 0.0f), actor.r[3].z};
+    if (i % 23 == 0) actor.r[0] = actor.r[1];  // singular inverse keeps the original zero matrix.
+    if (i % 3 == 0 && i % 5 == 0) {
+      target = g.v();  // NaNs/denormals/huge inputs never enter the CRT spring branch.
+      state.yaw = g.f();
+    }
+    AimGraph want, got;
+    AimGraph::native = &want;
+    alignas(16) std::array<uint8_t, 0x100> manager{};
+    std::array<uint8_t, 0x58> cache{};
+    const Mat4* matrix = &actor;
+    const void* actorPtr = &matrix;
+    const void* cachePtr = cache.data();
+    const void* graphPtr = &want;
+    std::memcpy(manager.data() + 0x10, &actorPtr, 8);
+    std::memcpy(manager.data() + 0x48, &cachePtr, 8);
+    std::memcpy(cache.data() + 0x50, &graphPtr, 8);
+    std::memcpy(manager.data() + 0xd4, &state, sizeof state);
+    const auto before = manager;
+    original(manager.data(), dt, &target, chest);
+    webline::AimUpdate(state, actor, target, dt, chest, got);
+    const bool equal = std::memcmp(&state, manager.data() + 0xd4, sizeof state) == 0 && want.count == 4 && got.count == 4 &&
+                       std::memcmp(want.writes.data(), got.writes.data(), sizeof want.writes) == 0 &&
+                       std::memcmp(before.data(), manager.data(), 0xd4) == 0 &&
+                       std::memcmp(before.data() + 0xfc, manager.data() + 0xfc, 4) == 0;
+    reset += (before[0xf8] & 1) != 0 || bits(state.yaw) == bits(1e30f);
+    springs += dt > 0;
+    if (!equal && bad++ < 5)
+      std::printf("web aim mismatch %llu: yaw %08x/%08x pitch %08x/%08x\n", (unsigned long long)i,
+                  bits(state.yaw), *(const uint32_t*)(manager.data() + 0xd4), bits(state.pitch),
+                  *(const uint32_t*)(manager.data() + 0xdc));
+  }
+  std::printf("zip_oracle_web_aim: %llu cases (%llu reset/%llu spring), %llu mismatches -> %s\n",
+              (unsigned long long)n, (unsigned long long)reset, (unsigned long long)springs,
+              (unsigned long long)bad, bad ? "FAIL" : "PASS");
+  return bad;
+}
+
 }  // namespace
 
 int main() {
@@ -299,7 +408,7 @@ int main() {
   }
   std::printf("zip_oracle_cone: %llu checks, %llu mismatches -> %s\n", (unsigned long long)N, (unsigned long long)bad,
               bad ? "FAIL" : "PASS");
-  uint64_t fails = bad;
+  uint64_t fails = bad + aimOracle(exe);
 
   // 0x1380750(driver, Vec3* vel, float* rise, float* fall, float* ttp): hero position [[driver+0x10]]+0x30.
   using Sling = MSABI void (*)(const zip::WebZipDrv*, Vec3*, float*, float*, float*);
