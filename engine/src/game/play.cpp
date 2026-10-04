@@ -162,7 +162,7 @@ int main(int argc, char** argv) {
             const auto milliseconds = [](auto end, auto begin) {
                 return std::chrono::duration<double, std::milli>(end - begin).count();
             };
-            // Scene time includes its completion fence; SDL draw/menu enqueue work and final WSI presentation are separate.
+            // Scene covers preparation/submission and prior-slot waits; SDL present also waits on queued GPU work.
             std::fprintf(trace.get(), ",%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n",
                          milliseconds(stepStart, frameStart), milliseconds(stepEnd, stepStart), milliseconds(sceneEnd, stepEnd),
                          milliseconds(drawEnd, sceneEnd), milliseconds(menuEnd, drawEnd), milliseconds(presentEnd, menuEnd));
