@@ -1908,3 +1908,44 @@ stops at actual posted-message source boot.cpp335 after native paint (ambient
 No playable-session behavior became possible from this documentation update.
 PENDING now summarizes these live blockers and points to preserved detailed
 source/oracle evidence rather than listing every completed helper as progress.
+
+## 2026-10-04 19:09 — actual Actor SettingsHeap backend transfer
+
+Lead18:42 assigned the observed Game Actor bootstrap dependency: configured
+HeapEnv has no production dispatcher for installed backend vf0/vf48/vf58 and
+allocation/free/query callbacks. First reached path is InitializeSystem31543f0
+→InitializeHeap312cc30 on native SettingsHeap: actual static c1b3d60/64KiB,
+flags0x2040, alignment8, parentNULL, explicitmode1. No dynamic budget or pool
+is required by this first path. New msm2_heap.{h,cpp} supplies Msm2Heap over
+borrowed Msm2Memory and required platform/pool/diagnostic services. It copies
+installed837c688 backend tables, a019448/c1b1290 cold states and failure text;
+opaque callback VAs dispatch only to checked C++ TLSF bodies. Unknown backend
+modes fail explicitly. Budget binding is mandatory on later configured calls.
+Complete312bc80→30830c0 constructor is retained; backend destruction is only
+vf1, not a new outer Heap lifecycle implementation. No allocator design,
+selected capacity, generic malloc fallback or captured Game state is added.
+
+First test stopped before comparison because InstalledImage did not read PE
+.data zero-tail containing c1b1290 and static c1b3d60. Actual installed section
+RVA991c000/rawendac3b400/virtualendc3509a8 proves both lie in declared zero-fill.
+Anim independently fixed the same ClassInfo failure, e664d1940; its implementation
+is reused with no duplicate source edit. First failed log/core retained under
+actor-heap/pe-gap-*. Development replaces only our changed units against
+published e664 libs, plus published ea8dd4c11 PlatformSync for actual recursive
+locks and native32 OS thread identity. Two support pins are explicitly
+development, not a whole shared/Game verdict; source/support hashes retained.
+
+Original312bc80/312cc30/312bd60/312c2f0/312c640/312ce60/3131320 roots and TLSF
+callees stay intact. Required platform imports now use real PlatformSync; only
+allocation-failure diagnostic is controlled. Each original/runtime chain uses
+same arena bytes and whole heap/state/order/failure comparison; only owned
+metadata table address normalizes after all128 table bytes compare exact.
+32native SettingsHeap constructor/init chains +2048 allocation/free operations
+pass13126checks0,864 allocations/32 capacity failures, unchanged source/support
+hashes. Flags2040 actual tuple plus native ThreadId branch retained. No Game
+Actor/runtime creation, configured budget/pool or Feel claim.
+
+Physics19:04 owns newly required312d1a0 ReallocateHeap canonical port for audio
+SystemMemory.Limits append30c1450; Msm2Heap will consume its checked fallback
+without duplicating the body. Final shared backend regression waits matching
+PE/sync/reallocate dependencies; lead consumes production API in actual Game.

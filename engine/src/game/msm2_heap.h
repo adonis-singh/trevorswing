@@ -1,0 +1,64 @@
+// Installed heap callback identities routed to the checked backend; no executable mapping.
+#pragma once
+#include "msm2_memory.h"
+#include "msm2/installed_image.h"
+#include <functional>
+#include <memory>
+
+namespace tse {
+// Actual platform, pool and diagnostics remain owned by the runtime using the heap.
+struct Msm2HeapServices {
+    virtual ~Msm2HeapServices()=default;
+    virtual void CriticalSection(void*,uint32_t,const char*,bool)=0;
+    virtual uint32_t ThreadId()=0;
+    virtual void Lock(void*)=0;
+    virtual void Unlock(void*)=0;
+    virtual void* AllocateBookkeeping(void*,uint64_t,uint32_t,const char*)=0;
+    virtual void InitializePool(void*,uint64_t,const uint16_t*,int64_t,uint32_t,const char*,uint32_t)=0;
+    virtual void* PoolAllocate(void*,uint64_t)=0;
+    virtual bool PoolFree(void*,void*)=0;
+    virtual uint64_t PoolSize(void*,void*)=0;
+    virtual uint32_t Random()=0;
+    virtual void Pattern(void*,uint64_t)=0;
+    virtual void Failure(msm2::settings::Heap&,uint32_t)=0;
+};
+class Msm2Heap final : public msm2::settings::ConfiguredHeapEnv,public msm2::settings::HeapAllocationEnv {
+public:
+    // Copies only installed metadata/static initial state. Borrowed backing and
+    // services, and this owned callback table, must outlive every initialized heap.
+    Msm2Heap(msm2::assets::InstalledImage&,Msm2Memory&,Msm2HeapServices&);
+    ~Msm2Heap();
+    Msm2Heap(const Msm2Heap&)=delete;
+    Msm2Heap& operator=(const Msm2Heap&)=delete;
+    msm2::settings::HeapState heapState() const;
+    msm2::settings::HeapAllocationState allocationState();
+    uint32_t& limitedMode();  // Actual live a019448, initialized from installed data.
+    void setBudgetProvider(std::function<uint64_t(const char*)>);
+    void construct(msm2::settings::Heap&);  // Complete312bc80/30830c0; no allocation or provider call.
+    void destroyBackend(msm2::settings::Heap&);  // Backend vf1 only; caller retains outer heap lifecycle.
+    uint64_t Reserve(void*,void*) override;
+    void CriticalSection(void*,uint32_t,const char*,bool) override;
+    uint32_t ThreadId() override;
+    bool Initialize(void*,msm2::settings::Heap&,void*,uint64_t,uint32_t,uint64_t,uint64_t) override;
+    bool InitializeBookkeeping(void*,msm2::settings::Heap&,void*,uint64_t,void*,uint64_t,uint64_t) override;
+    void Snapshot(void*,msm2::settings::Heap&,std::span<uint8_t,72>) override;
+    uint64_t Budget(const char*) override;
+    void* AllocateBookkeeping(void*,uint64_t,uint32_t,const char*) override;
+    void InitializePool(void*,uint64_t,const uint16_t*,int64_t,uint32_t,const char*,uint32_t) override;
+    void Lock(void*) override;
+    void Unlock(void*) override;
+    void* BackendAllocate(void*,msm2::settings::Heap&,uint64_t,const char*,uint64_t) override;
+    void BackendFree(void*,msm2::settings::Heap&,void*) override;
+    uint64_t BackendSize(void*,msm2::settings::Heap&,void*) override;
+    bool BackendContains(void*,msm2::settings::Heap&,void*) override;
+    void* PoolAllocate(void*,uint64_t) override;
+    bool PoolFree(void*,void*) override;
+    uint64_t PoolSize(void*,void*) override;
+    uint32_t Random() override;
+    void Pattern(void*,uint64_t) override;
+    void Failure(msm2::settings::Heap&,uint32_t) override;
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+} // namespace tse

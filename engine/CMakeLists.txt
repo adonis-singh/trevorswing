@@ -659,3 +659,12 @@ add_executable(tse_ped_host_replay tests/ped_host_replay.cpp src/physics/gta_cap
 target_include_directories(tse_ped_host_replay PRIVATE include)
 target_link_libraries(tse_ped_host_replay tsrec tse_ped_runtime)
 target_compile_options(tse_ped_host_replay PRIVATE -g)
+
+# Actual SettingsHeap callback dispatch for configured Game Actor allocations.
+add_library(tse_msm2_heap STATIC src/game/msm2_heap.cpp)
+target_include_directories(tse_msm2_heap PUBLIC src/game)
+target_link_libraries(tse_msm2_heap PUBLIC tse_msm2_memory msm2port)
+add_executable(msm2_heap_test tests/msm2_heap_test.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(msm2_heap_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(msm2_heap_test PRIVATE tse_msm2_heap tse_platform_sync)
+add_test(NAME msm2_heap_test COMMAND msm2_heap_test)
