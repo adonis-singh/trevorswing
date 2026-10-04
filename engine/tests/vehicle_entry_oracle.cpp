@@ -440,11 +440,12 @@ struct AnimationGroupState {
     uint32_t groupQuery{},clipQuery{},flags{},residentCount{},residentOffset{};
     uint16_t count{};
     bool operator==(const AnimationGroupState&) const=default;
-    void initialize(uint64_t i) {
+    void initialize(uint64_t i,bool seatRole=false) {
         *this={};resourceBuckets.fill(-1);residentOffset=uint32_t(i%3);
         residentCount=i%23?uint32_t(resident.size()):0;
-        constexpr std::array<uint32_t,6> groupKeys{0x10,0x637a9ca8,0x82519374,0x82519374,0xf1234567,0xffffffff};
-        constexpr std::array<uint32_t,6> clipKeys{1,0x193d658b,0x7a3158c2,0x8429c731,0xfedcba98,0xffffffff};
+        std::array<uint32_t,6> groupKeys{0x10,0x637a9ca8,0x82519374,0x82519374,0xf1234567,0xffffffff};
+        std::array<uint32_t,6> clipKeys{1,0x193d658b,0x7a3158c2,0x8429c731,0xfedcba98,0xffffffff};
+        if(seatRole) {groupKeys[4]=0x193d658b;groupKeys[5]=0x8429c731;clipKeys[4]=0xf2a994e0;clipKeys[5]=0x82519374;}
         for(size_t g=0;g<groups.size();++g) {
             auto* group=groups[g].data();const auto resourceHash=uint32_t(0x38192000+g*7);
             put(group+8,g+1<groups.size()?reinterpret_cast<uint64_t>(groups[g+1].data()):uint64_t(0));
@@ -549,6 +550,31 @@ struct CinematicQueryState {
     }
 };
 
+// Native16e64a0 current-vehicle input and explicit required callbacks; fixture data is not a runtime producer.
+struct SeatRoleState {
+    alignas(16) std::array<uint8_t,0x1c00> vehicle{};
+    std::array<uint64_t,145> vtable{};
+    uint32_t guard{},cachedGroup{},firstQuery{},secondQuery{},virtualQuery{},damaged{},blocked{};
+    bool operator==(const SeatRoleState&) const=default;
+    void initialize(uint64_t i,uint64_t ped,uint64_t probe) {
+        *this={};vtable[0x480/8]=probe;
+        put(vehicle.data(),reinterpret_cast<uint64_t>(vtable.data()));
+        constexpr std::array<uint32_t,12> kinds{0,1,2,3,8,9,10,11,31,32,0x80000000,0xffffffff};
+        put(vehicle.data()+0xc28,kinds[(i/17)%kinds.size()]);
+        vehicle[0xca0]=uint8_t((i/11)%3);vehicle[0xca1]=uint8_t(int((i/13)%3)-1);
+        for(size_t n=0;n<2;++n)put(vehicle.data()+0xca8+8*n,(i+n)%4?ped:uint64_t(0));
+        constexpr std::array<uint32_t,9> scalars{0,0x80000000,1,0x80000001,0x3f800000,0xbf800000,0x7f800000,0x7fc12345,0x7f812345};
+        put(vehicle.data()+0x1a24,scalars[(i/23)%scalars.size()]);
+        put(vehicle.data()+0x1a28,scalars[(i/29)%scalars.size()]);
+        vehicle[0x1a9d]=uint8_t(i%31==0);
+        constexpr std::array<uint32_t,6> answers{0,1,2,0x100,0xffffffff,0x80000000};
+        firstQuery=answers[(i/19)%answers.size()];secondQuery=answers[(i/37)%answers.size()];
+        virtualQuery=answers[(i/41)%answers.size()];damaged=answers[(i/43)%answers.size()];
+        blocked=answers[(i/47)%answers.size()];
+        guard=i%5?2:0;cachedGroup=0x82519374;
+    }
+};
+
 struct StartupFixture final : tse::traffic::TrafficServices {
     using Event=FactoryFixture::Event;
     struct State {
@@ -564,13 +590,14 @@ struct StartupFixture final : tse::traffic::TrafficServices {
         alignas(16) std::array<uint8_t,0x1700> player{};
         alignas(16) std::array<uint8_t,0x600> vehicleModel{};
         ReferenceState references;
-        std::array<uint64_t,57> calls{};
+        std::array<uint64_t,62> calls{};
         alignas(16) std::array<uint8_t,0x60> teb{};
         std::array<uint64_t,8> tlsSlots{},cameraVtable{};
         alignas(16) std::array<uint8_t,0x700> tls{};
         uint32_t guard{},cachedGroup{};
         AnimationGroupState animationGroups;
         CinematicQueryState cinematic;
+        SeatRoleState seatRole;
         std::array<uint32_t,8> tagValues{};
         uint64_t playerPointer{};
         uint32_t random{};
@@ -582,12 +609,16 @@ struct StartupFixture final : tse::traffic::TrafficServices {
     } state;
     tse::traffic::BootTrafficServices boot;
     std::vector<Event> events;
-    bool actualHelpers{},actualCommands{},actualRoles{},actualInitialize{},actualGate{},actualGroups{},actualDirector{},actualCamera{};
-    uint64_t gateProbe{},cameraTypeProbe{},cameraActiveProbe{};
+    bool actualHelpers{},actualCommands{},actualRoles{},actualInitialize{},actualGate{},actualGroups{},actualDirector{},actualCamera{},actualSeatRole{};
+    uint64_t gateProbe{},cameraTypeProbe{},cameraActiveProbe{},seatRoleProbe{};
     void restoreGateGlobals() {
         if(!actualGate)return;
         put(reinterpret_cast<void*>(G(0x47b5b84)),state.guard);
         put(reinterpret_cast<void*>(G(0x47b5b7c)),state.cachedGroup);
+        if(actualSeatRole) {
+            put(reinterpret_cast<void*>(G(0x47b5b8c)),state.seatRole.guard);
+            put(reinterpret_cast<void*>(G(0x47b5b88)),state.seatRole.cachedGroup);
+        }
         if(actualGroups) {
             state.animationGroups.bind();
             const auto camera=actualCamera?reinterpret_cast<uint64_t>(state.cinematic.objects[3].data()):
@@ -601,6 +632,10 @@ struct StartupFixture final : tse::traffic::TrafficServices {
         if(!actualGate)return;
         state.guard=*reinterpret_cast<const uint32_t*>(G(0x47b5b84));
         state.cachedGroup=*reinterpret_cast<const uint32_t*>(G(0x47b5b7c));
+        if(actualSeatRole) {
+            state.seatRole.guard=*reinterpret_cast<const uint32_t*>(G(0x47b5b8c));
+            state.seatRole.cachedGroup=*reinterpret_cast<const uint32_t*>(G(0x47b5b88));
+        }
     }
     uint64_t task() {return reinterpret_cast<uint64_t>(state.task.data()+16);}
     uint64_t auxiliary() {return reinterpret_cast<uint64_t>(state.auxiliary.data()+16);}
@@ -682,6 +717,11 @@ struct StartupFixture final : tse::traffic::TrafficServices {
         case 0xffffffe0:slot=55;break;
         case 0xffffffe1:slot=56;event.b=b&255;event.c=c&255;
             if(event.b!=1 || event.c!=1)liftBadTarget(0x164ea7,target);break;
+        case 0x16d3980:slot=57;event.b=b;break;
+        case 0x16d3750:slot=58;event.b=b;break;
+        case 0xffffffd0:slot=59;break;
+        case 0xde87f0:slot=60;break;
+        case 0xdf5670:slot=61;break;
         case 0xe08af0:slot=23;
             if(actualGate && event.returnSlot==G(0x16e4283))event.a=0;
             else event.b=b;
@@ -764,6 +804,11 @@ struct StartupFixture final : tse::traffic::TrafficServices {
         case 0xfffffff0:return state.gateLookup;
         case 0xffffffe0:return state.cinematic.type(a);
         case 0xffffffe1:return state.cinematic.active(a);
+        case 0x16d3980:return state.seatRole.firstQuery;
+        case 0x16d3750:return state.seatRole.secondQuery;
+        case 0xffffffd0:return state.seatRole.virtualQuery;
+        case 0xde87f0:return state.seatRole.damaged;
+        case 0xdf5670:return state.seatRole.blocked;
         case 0xe08af0:return state.random&1;
         }
         return state.calls[slot];
@@ -775,6 +820,9 @@ struct StartupFixture final : tse::traffic::TrafficServices {
         if(actualCamera && (target==cameraTypeProbe || target==cameraActiveProbe)) {
             cpu.g[0]=invoke(target==cameraTypeProbe?0xffffffe0:0xffffffe1,
                 cpu.g[1],cpu.g[2],cpu.g[8],cpu.g[9],cpu.g[4],0,0);return;
+        }
+        if(actualSeatRole && target==seatRoleProbe) {
+            cpu.g[0]=invoke(0xffffffd0,cpu.g[1],cpu.g[2],cpu.g[8],cpu.g[9],cpu.g[4],0,0);return;
         }
         const auto rva=liftCode(target);
         if(actualHelpers && (rva==0x16e3610 || rva==0x16e36a0)) {
@@ -789,6 +837,7 @@ struct StartupFixture final : tse::traffic::TrafficServices {
         if(actualGroups && (rva==0x15ed40 || rva==0x15d1e30)) {boot.call(cpu,target,imported);return;}
         if(actualDirector && rva==0x15f0a0) {boot.call(cpu,target,imported);return;}
         if(actualCamera && rva==0x164e20) {boot.call(cpu,target,imported);return;}
+        if(actualSeatRole && rva==0x16e64a0) {boot.call(cpu,target,imported);return;}
         switch(rva) {
         case 0xe939c0:case 0x18a0:case 0xe0b060:case 0x165a480:case 0xd62460:
         case 0xdec150:case 0x1b38870:case 0xcd4070:case 0x512292c:
@@ -802,6 +851,7 @@ struct StartupFixture final : tse::traffic::TrafficServices {
         case 0xf332e0:case 0x15ca050:case 0x15caff0:case 0x16e0140:
         case 0x15ed40:case 0x15f0a0:case 0x164e20:case 0x1b4adc0:case 0x16e64a0:
         case 0x15d1e30:case 0x241a5bc:case 0x241a624:
+        case 0x16d3980:case 0x16d3750:case 0xde87f0:case 0xdf5670:
             if(imported!=(rva==0x512292c))liftBadTarget(0x16d9240,rva);
             cpu.g[0]=invoke(rva,cpu.g[1],cpu.g[2],cpu.g[8],cpu.g[9],cpu.g[4],
                 std::bit_cast<uint32_t>(simd::cvtss_f32(cpu.x[0])),std::bit_cast<uint32_t>(simd::cvtss_f32(cpu.x[2])),
@@ -831,7 +881,7 @@ struct NativeGateThread {
     }
     ~NativeGateThread() {if(active && syscall(SYS_arch_prctl,ARCH_SET_GS,prior)!=0)std::abort();}
 };
-int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=false,bool packets=false,bool selection=false,bool initialize=false,bool gate=false,bool groups=false,bool director=false,bool camera=false) {
+int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=false,bool packets=false,bool selection=false,bool initialize=false,bool gate=false,bool groups=false,bool director=false,bool camera=false,bool seatRole=false) {
     // Controller query and transition inputs are explicit. Actual ctor, seat lookup and registry are unmodified.
     constexpr std::array<std::pair<uint32_t,uint32_t>,34> callees{{
         {0x16d92e3,0xe939c0},{0x16d931c,0xdec150},{0x16d936e,0x18a0},{0x16d93d3,0xe0b060},
@@ -889,16 +939,25 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
             {0x16e427e,0xe08af0},{0x16e42df,0x15d1e30},{0x16e42f9,0x241a5bc},{0x16e4318,0x241a624}}};
         for(auto item:gateCallees)
             if((!groups || (item.second!=0x15ed40 && item.second!=0x15d1e30)) &&
-               (!director || item.second!=0x15f0a0) && (!camera || item.second!=0x164e20))patches.push_back(item);
+               (!director || item.second!=0x15f0a0) && (!camera || item.second!=0x164e20) &&
+               (!seatRole || item.second!=0x16e64a0))patches.push_back(item);
         patches.emplace_back(0xfffffffe,0xfffffff0); // Controlled virtual camera service, not a runtime class.
     }
     if(camera) {
         patches.emplace_back(0xfffffffd,0xffffffe0);patches.emplace_back(0xfffffffc,0xffffffe1);
     }
+    if(seatRole) {
+        constexpr std::array<std::pair<uint32_t,uint32_t>,9> required{{
+            {0x16e65b8,0xe8de40},{0x16e65d8,0x1b60c10},{0x16e65eb,0xe89bb0},
+            {0x16e663a,0x16d3980},{0x16e6649,0x16d3750},{0x16e6718,0xde87f0},
+            {0x16e6728,0xdf5670},{0x16e6741,0x241a5bc},{0x16e6764,0x241a624}}};
+        patches.insert(patches.end(),required.begin(),required.end());
+        patches.emplace_back(0xfffffffb,0xffffffd0);
+    }
     auto* thunks=static_cast<uint8_t*>(mmap(reinterpret_cast<void*>(image.base+image.size+0x100000),
         4096,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0));
     if(thunks==MAP_FAILED)return 2;
-    uint64_t cameraProbe{},typeProbe{},activeProbe{};
+    uint64_t cameraProbe{},typeProbe{},activeProbe{},seatProbe{};
     for(size_t n=0;n<patches.size();++n) {
         const auto [site,target]=patches[n];
         uint8_t code[]{0x49,0xbb,0,0,0,0,0,0,0,0,0x48,0xb8,0,0,0,0,0,0,0,0,0xff,0xe0};
@@ -907,6 +966,7 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
         if(site==0xfffffffe)cameraProbe=uint64_t(thunks+32*n);
         else if(site==0xfffffffd)typeProbe=uint64_t(thunks+32*n);
         else if(site==0xfffffffc)activeProbe=uint64_t(thunks+32*n);
+        else if(site==0xfffffffb)seatProbe=uint64_t(thunks+32*n);
         else if(site==0xffffffff)std::memcpy(reinterpret_cast<void*>(image.va(target)),code,sizeof code);
         else if(!site)put(reinterpret_cast<void*>(image.va(target)),uint64_t(thunks+32*n));
         else {
@@ -923,6 +983,7 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
     fixture.actualInitialize=initialize;
     fixture.actualGate=gate;fixture.gateProbe=cameraProbe;fixture.actualGroups=groups;fixture.actualDirector=director;fixture.actualCamera=camera;
     fixture.cameraTypeProbe=typeProbe;fixture.cameraActiveProbe=activeProbe;
+    fixture.actualSeatRole=seatRole;fixture.seatRoleProbe=seatProbe;
     NativeGateThread nativeThread(gate?fixture.state.teb.data():nullptr);
     std::optional<tse::NativeTebScope> borrowedThread;
     if(gate)borrowedThread.emplace(fixture.state.teb.data());
@@ -947,6 +1008,7 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
     const auto nativeInitialize=reinterpret_cast<NativeInitialize>(image.va(0x16e3310));
     using NativeGate=uint32_t(__attribute__((ms_abi)) *)(void*,uint32_t);
     const auto nativeGate=reinterpret_cast<NativeGate>(image.va(0x16e40e0));
+    const auto nativeSeatRole=reinterpret_cast<NativeGate>(image.va(0x16e64a0));
     using NativeGroup=uint64_t(__attribute__((ms_abi)) *)(const uint32_t*,const uint32_t*,uint32_t);
     const auto nativeGroup=reinterpret_cast<NativeGroup>(image.va(0x15d1e30));
     using NativeCamera=uint64_t(__attribute__((ms_abi)) *)(void*,uint32_t);
@@ -967,6 +1029,8 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
     std::array<uint64_t,9> gateCalls{};
     uint64_t groupChecks=0,groupHits=0,groupMissing=0,groupCachedWrites=0,groupAliases=0,groupParentHits=0;
     uint64_t cameraChecks=0,cameraPositive=0,cameraTypes=0,cameraActivities=0,cameraIndexChanges=0;
+    uint64_t seatChecks=0,seatPositive=0,seatEarly=0,seatCold=0,seatGroupWrites=0;
+    std::array<uint64_t,5> seatCalls{};
     for(uint64_t i=0;i<cases;++i) {
         fixture.state={};
         for(auto& byte:fixture.state.task)byte=uint8_t(random());
@@ -1089,6 +1153,7 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
             put(reinterpret_cast<void*>(task+0x1fc),durations[(i/13)%durations.size()]);
             if(groups)fixture.state.animationGroups.initialize(i);
             if(camera)fixture.state.cinematic.initialize(i,typeProbe,activeProbe,cameraProbe);
+            if(seatRole)fixture.state.seatRole.initialize(i,ped,seatProbe);
             fixture.restoreGateGlobals();
         }
         put(reinterpret_cast<void*>(image.va(0x2e97268)),uint32_t(random()));
@@ -1254,6 +1319,48 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
                 }
             }
         }
+        if(seatRole) {
+            fixture.state=before;fixture.events.clear();
+            auto& input=fixture.state.seatRole;
+            fixture.state.animationGroups.initialize(i,true);
+            // Each entry starts from its own explicit timer/seat/mode inputs; native ctor and body stay intact.
+            constexpr std::array<uint32_t,8> elapsed{0,1,499,500,501,0x7fffffff,0xfffffffe,0xffffffff};
+            const auto now=*reinterpret_cast<const uint32_t*>(image.va(0x2e97268));
+            put(reinterpret_cast<void*>(task+0x23c),uint32_t(now-elapsed[i%elapsed.size()]));
+            constexpr std::array<int8_t,7> modes{-1,0,1,10,13,127,-128};
+            put(reinterpret_cast<void*>(task+0x36),modes[(i/7)%modes.size()]);
+            put(reinterpret_cast<void*>(task+0x276),uint8_t((i/13)%2?2:0));
+            if(i%17==0)put(reinterpret_cast<void*>(task+0x1a8),uint64_t(0));
+            fixture.state.ped[0x144b]=uint8_t(i%7?0x40:0);
+            put(fixture.state.ped.data()+0x1530,i%11?reinterpret_cast<uint64_t>(input.vehicle.data()):uint64_t(0));
+            const auto defaultRole=*reinterpret_cast<const uint32_t*>(image.va(0x47a0698));
+            put(fixture.state.descriptor.data()+0x20,i%19?uint32_t(0x193d658b):defaultRole);
+            constexpr std::array<uint32_t,9> rates{0,0x80000000,1,0x3eaaaaab,0x3f800000,0xbf800000,0x7f800000,0x7fc12345,0x7f812345};
+            put(reinterpret_cast<void*>(task+0x3c),rates[(i/31)%rates.size()]);
+            put(fixture.state.tls.data()+0x634,i%5?uint32_t(3):uint32_t(0xffffffff));
+            fixture.restoreGateGlobals();const auto seatBefore=fixture.state;
+            constexpr std::array<uint32_t,6> flags{0,1,2,0x100,0xffffffff,0x80000000};
+            const auto flag=flags[(i/17)%flags.size()];
+            const auto expected=nativeSeatRole(reinterpret_cast<void*>(task),flag);
+            fixture.captureGateGlobals();const auto seatAfter=fixture.state;const auto seatEvents=fixture.events;
+            seatPositive+=(expected&255)!=0;seatEarly+=elapsed[i%elapsed.size()]<500;
+            seatCold+=seatAfter.calls[52];seatGroupWrites+=seatBefore.seatRole.cachedGroup!=seatAfter.seatRole.cachedGroup;
+            for(size_t n=0;n<seatCalls.size();++n)seatCalls[n]+=seatAfter.calls[n+57];
+            for(unsigned route=0;route<2;++route) {
+                fixture.state=seatBefore;fixture.restoreGateGlobals();fixture.events.clear();
+                LiftCpu cpu{};cpu.g[4]=rsp;cpu.g[1]=task;cpu.g[2]=flag;
+                if(route==0)tse::traffic::SeatedTaskCall(cpu,G(0x16e64a0));
+                else {
+                    tse::boot::CallbackRegisters regs{};regs.gpr[1]=task;regs.gpr[2]=flag;
+                    tse::boot::runCallback(rsp,G(0x16e64a0),regs);cpu.g[0]=regs.gpr[0];cpu.g[4]=regs.gpr[4];
+                }
+                fixture.captureGateGlobals();seatChecks+=4;
+                if(uint32_t(cpu.g[0])!=expected || cpu.g[4]!=rsp || fixture.state!=seatAfter || fixture.events!=seatEvents) {
+                    std::fprintf(stderr,"seat-role query case%llu route%u raw-return/stack/TLS/state/order differs\n",
+                        (unsigned long long)i,route);return 1;
+                }
+            }
+        }
         if(groups) {
             fixture.state=before;fixture.restoreGateGlobals();fixture.events.clear();
             auto& lookup=fixture.state.animationGroups;
@@ -1384,8 +1491,16 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
         "%llu positive/%llu type calls/%llu activity calls/%llu index changes (required virtual outputs controlled)\n",
         (unsigned long long)cases,(unsigned long long)cameraChecks,(unsigned long long)cameraPositive,
         (unsigned long long)cameraTypes,(unsigned long long)cameraActivities,(unsigned long long)cameraIndexChanges);
+    if(seatRole) {
+        std::printf("vehicle seat-role query:%llu original callers/%llu direct+boot raw-return/stack/TLS/state/order checks/0; "
+            "%llu positive/%llu early timers/%llu guard calls/%llu group writes; services:",(unsigned long long)cases,
+            (unsigned long long)seatChecks,(unsigned long long)seatPositive,(unsigned long long)seatEarly,
+            (unsigned long long)seatCold,(unsigned long long)seatGroupWrites);
+        for(auto count:seatCalls)std::printf("%llu/",(unsigned long long)count);
+        std::printf(" (actual role/group callees; required vehicle callbacks controlled)\n");
+    }
     bool gateCoverage=true;
-    if(gate)for(size_t n=0;n<gateCalls.size();++n)if((!groups || (n!=0 && n!=5)) && (!director || n!=1) && (!camera || n!=2) && !gateCalls[n])gateCoverage=false;
+    if(gate)for(size_t n=0;n<gateCalls.size();++n)if((!groups || (n!=0 && n!=5)) && (!director || n!=1) && (!camera || n!=2) && (!seatRole || n!=4) && !gateCalls[n])gateCoverage=false;
     bool roleCoverage=true;
     if(roles)for(size_t n=0;n<roleCalls.size();++n)
         if((!helpers || (n!=7 && n!=8)) && (!initialize || n!=3) && !roleCalls[n])roleCoverage=false;
@@ -1400,7 +1515,9 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
         (!initialize || (initialized && initializationAppends && initializationFrames &&
             std::all_of(initializeCalls.begin(),initializeCalls.end(),[](auto count){return count!=0;}))) &&
         (!gate || (gatePositive && gateCoverage)) && (!groups || (groupHits && groupMissing && groupCachedWrites && groupAliases && groupParentHits)) &&
-        (!camera || (cameraPositive && cameraTypes && cameraActivities && cameraIndexChanges))?0:1;
+        (!camera || (cameraPositive && cameraTypes && cameraActivities && cameraIndexChanges)) &&
+        (!seatRole || (seatPositive && seatEarly && seatCold && seatGroupWrites &&
+            std::all_of(seatCalls.begin(),seatCalls.end(),[](auto count){return count!=0;})))?0:1;
 }
 
 int animationTagChecks(pe::Image& image,uint64_t cases) {
@@ -1613,12 +1730,13 @@ int main(int argc, char** argv) {
     const bool packetsOnly = argc == 4 && std::strcmp(argv[3], "--aa-commands") == 0;
     const bool selectionOnly = argc == 4 && std::strcmp(argv[3], "--aa-selection") == 0;
     const bool initializeOnly = argc == 4 && std::strcmp(argv[3], "--aa-initialize") == 0;
+    const bool seatRoleOnly = argc == 4 && std::strcmp(argv[3], "--aa-seat-role") == 0;
     const bool cameraOnly = argc == 4 && std::strcmp(argv[3], "--aa-camera") == 0;
     const bool directorOnly = argc == 4 && std::strcmp(argv[3], "--aa-director") == 0;
     const bool groupsOnly = argc == 4 && std::strcmp(argv[3], "--aa-groups") == 0;
     const bool gateOnly = argc == 4 && std::strcmp(argv[3], "--aa-gate") == 0;
     const bool tagsOnly = argc == 4 && std::strcmp(argv[3], "--move-tags") == 0;
-    if (argc != 2 && argc != 3 && !factoryOnly && !childOnly && !carOnly && !seatedOnly && !startupOnly && !rolesOnly && !helpersOnly && !packetsOnly && !selectionOnly && !initializeOnly && !gateOnly && !groupsOnly && !directorOnly && !cameraOnly && !tagsOnly) return 2;
+    if (argc != 2 && argc != 3 && !factoryOnly && !childOnly && !carOnly && !seatedOnly && !startupOnly && !rolesOnly && !helpersOnly && !packetsOnly && !selectionOnly && !initializeOnly && !gateOnly && !groupsOnly && !directorOnly && !cameraOnly && !seatRoleOnly && !tagsOnly) return 2;
     const uint64_t cases = argc >= 3 ? std::strtoull(argv[2], nullptr, 10) : 100000;
     if (!cases) return 2;
     auto image = pe::map(argv[1]);
@@ -1627,10 +1745,10 @@ int main(int argc, char** argv) {
     if(tagsOnly)return animationTagChecks(image,cases);
     if (factoryOnly) return factoryChecks(image, cases);
     if (seatedOnly) return seatedStateChecks(image, cases);
-    if (startupOnly || rolesOnly || helpersOnly || packetsOnly || selectionOnly || initializeOnly || gateOnly || groupsOnly || directorOnly || cameraOnly)
-        return startupChecks(image,cases,rolesOnly||helpersOnly||packetsOnly||selectionOnly||initializeOnly||gateOnly||groupsOnly||directorOnly||cameraOnly,
-            helpersOnly||packetsOnly||selectionOnly||initializeOnly||gateOnly||groupsOnly||directorOnly||cameraOnly,packetsOnly||selectionOnly||initializeOnly||gateOnly||groupsOnly||directorOnly||cameraOnly,
-            selectionOnly||initializeOnly||gateOnly||groupsOnly||directorOnly||cameraOnly,initializeOnly||gateOnly||groupsOnly||directorOnly||cameraOnly,gateOnly||groupsOnly||directorOnly||cameraOnly,groupsOnly||directorOnly||cameraOnly,directorOnly||cameraOnly,cameraOnly);
+    if (startupOnly || rolesOnly || helpersOnly || packetsOnly || selectionOnly || initializeOnly || gateOnly || groupsOnly || directorOnly || cameraOnly || seatRoleOnly)
+        return startupChecks(image,cases,rolesOnly||helpersOnly||packetsOnly||selectionOnly||initializeOnly||gateOnly||groupsOnly||directorOnly||cameraOnly||seatRoleOnly,
+            helpersOnly||packetsOnly||selectionOnly||initializeOnly||gateOnly||groupsOnly||directorOnly||cameraOnly||seatRoleOnly,packetsOnly||selectionOnly||initializeOnly||gateOnly||groupsOnly||directorOnly||cameraOnly||seatRoleOnly,
+            selectionOnly||initializeOnly||gateOnly||groupsOnly||directorOnly||cameraOnly||seatRoleOnly,initializeOnly||gateOnly||groupsOnly||directorOnly||cameraOnly||seatRoleOnly,gateOnly||groupsOnly||directorOnly||cameraOnly||seatRoleOnly,groupsOnly||directorOnly||cameraOnly||seatRoleOnly,directorOnly||cameraOnly||seatRoleOnly,cameraOnly||seatRoleOnly,seatRoleOnly);
     if (childOnly || carOnly) return childChecks(image,cases,carOnly);
     using Native = void*(__attribute__((ms_abi)) *)(void*, void*, int32_t, int32_t,
                                                    const void*, float, float, void*, const void*);

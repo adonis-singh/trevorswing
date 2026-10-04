@@ -1482,3 +1482,49 @@ Evidence data/scratch/vehicle-runtime/driving/construction/cinematic-query/share
 source.sha256,source-check-final.log,owned-source-check-final.log,status,exit.status}.
 Actual camera/player/profile/resource/frame producers,seat placement/IK/Game and
 original-record failures remain open. No live driving or Feel verification.
+
+2026-10-04 12:07 — canonical seat-role query55 and duplicate retirement
+
+Complete native16e64a0 174 instructions/718 bytes replaces its74 canonical
+unreached instructions. Native unsigned500-ms delay/32-bit wrap,signed seat
+lookup,count/membership,role descriptor/fallback,current vehicle predicates,
+NaN/zero comparison order andGS58/TLS634 guard are preserved. Actualcachedrole
+16e7d50 body retained;15d1e30 reuses checked canonical group/clip/pool path.
+Nine direct terminals andvf480 remain required fullCPU services;no camera,
+player,vehicle,profile or runtime provider manufactured.55 boot routes;
+previous two MoVE callback overrides unchanged. WorldACK11:52 covers recipe
+and1b64bf0 retirement,12:00 covers nine additional generatedLOCK corrections.
+
+DD1295 bodies:only16e64a0 changed/all1294 others byte-exact;no body add/remove.
+Two oldpartial16e64a0 copies removed via normal--extern generation,1b64bf0
+1436→1435 anddriving_pre112→111;each16e57c0 calls canonicalexport at unchanged
+normalCALL returnslot. Existingcallee trees retained as explicit dispatch roots.
+Currentcommitted lifter additionally emits actual lockedAdd in existingbodies:
+1b64bf0:116d790,15d5030,15d5480,162b9d0,18a7260,92e4d0,9414a0,bc15c0,fea1d0;
+driving_pre:92e4d0,92e590. No other body changes:1b64bf01425/driving_pre108
+hashes exact. Full body-only diff and before/after audits ineligibility.
+Initial recorded16e666a single-target override conflicted withrequiredvf480;
+onlythat DD site filtered from legacy targets,alltrace unions remain. First
+pruned regeneration retained inbody-audit-pruned.json;explicitroots corrected
+pruning before tests. Failed compiler testsetup misplacedblock correctedonly
+infixture;failedlog retained. Generated source never hand-edited.
+
+Native+portable development each7.7M comparisons0 plusprior15modes43.5M0 each,
+100k directquery/800k rawreturn/RSP/TLS/whole-state/order0 with actualoriginal
+root,startup,helpers,camera,getters,role/group callees unpatched.12038positive,
+37500early timer cases,1316cold guards/group writes;five vehicle-terminal calls
+22658/11297/15085/3160/1542. Newtypedtest-only currentvehicle0x1c00,vf480
+outputs,metadata,guards and ±0/subnormal/Inf/qNaN/sNaN inputs. Oldmainvehicle,
+RNGseeds/caseinputs retained. ActualnativeGS and borrowedNativeTebScope share
+explicitfixtureTEB;no initializedguard bypass. Separate47b5b8c/47b5b88 state
+captures nativef2a994e0 cold group writes. Actualtimer global notrefreshed or
+seeded bythis port. Installedcinematic class identities unchanged.
+
+Development snapshot7c867e210a39abd6ca92d6999964297d42e069f6 withonlyfourowned
+units replaced;unchangeddependencies asserted. Portable boot remains shared
+archive,not an independently compiled portable boot claim. Shared16mode51.2M,
+5focusedtests andfull45held/225engine watcher prepared;no shared55 verdict yet.
+Logs data/scratch/vehicle-runtime/driving/construction/eligibility/{source.txt,
+source.json,before-bodies.json,body-audit.json,body-diff.txt,dev-verdict.json,
+native.log,portable.log,old-*.log}. Actualnative providers/registry/TLS/vehicle/
+frame,seats/IK/Game andrecord4158 failures remainopen;no live/Feel claim.
