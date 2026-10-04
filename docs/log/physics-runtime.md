@@ -996,3 +996,17 @@ The own CMake oracle target only adds existing tsrec; native syntax PASS and
 shared actual-data comparison pending. Default controlled caller test remains
 unchanged. Actual frozen session vehicle-contact-inputs-1004; harness's held
 seq344 still lacks serialized pages/POST and is not consumed.
+
+### 2026-10-04 05:24 — real manager leaves pass
+
+Published ec56c2758871126f903273ee3df22beef5e3fac3, native and portable
+each135 actual paired calls/270 verbatim PRE+POST manager snapshots,400
+lookups/195 hits/540 retained allocations/540 selected/33840 wholeCPU-stack-
+object-index-global comparisons0. No required-service substitutions: both
+leaves are complete original bodies, input owner keys remain opaque. Actual
+rec.bin SHA e54d47b919b5fe89c298d9142c3400fc0ee6a4684b0d8aa9169ad022c5e59172
+was checked before and after both runs. This verifies operations on actual
+manager state, not captured1dc1f50 reaction POST results or boot initialization.
+Evidence contact-manager-snapshots-shared/{native.log,portable.log,build.json,
+recording.json,expected.json,summary.json}. Default6-test reaction proof is
+retained separately on9a1b4ee690; no further default replay was requested.

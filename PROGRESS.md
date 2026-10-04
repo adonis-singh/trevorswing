@@ -2306,3 +2306,11 @@ custom+default callbacks/14479 callback-mutated lists,combined10.189M
 whole-global/table/profile/object/service-order0. Native original sort and
 Scene defaults retained. Required heap/sort/metadata providers,profile grammar
 and Game actor/resource startup remain open. settings-system logs;no Feel claim.
+
+- 2026-10-04 05:24 physics-runtime: shared ec56c2758 actual ordinary-contact
+  manager leaf operations native+portable each135paired calls/270PRE+POST
+  snapshots/400lookups/540retainedallocations/33840wholeCPU-stack-object-
+  index-global comparisons0. RecordingSHA checked before/after. Existing
+  oracle consumes canonicalTSREC,opaque owner keys unchanged. Evidence
+  data/scratch/physics-runtime/contact-manager-snapshots-shared; snapshot
+  leaves only,no captured reaction POST,live boot/Game or Feel claim.
