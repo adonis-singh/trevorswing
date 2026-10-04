@@ -1032,3 +1032,16 @@ portable syntax PASS; full shared comparison pending,33 slice roots ported/
 32 checked. Narrow selected-root regeneration preserves existing bodies.
 Service audit contact-response/maintenance-services.json. No runtime seeds
 or player ragdoll choice.
+
+### 2026-10-04 05:33 — ped canonical-query regression
+
+Publishedde6c90249318e2dea7767c863adb05ab83c80142 completes all5 affected
+ProcessPhysics sessions (walk_stop/turns/run_stop/sprint_stop/terrain):7841
+calls,1886 original native faults,0 uncovered translation paths,5955 complete
+equal comparisons and0 differences,5/5 replay exits0. Original-fault exclusions
+remain explicit; this is not verification of those failed native paths or a
+new whole-ped/live-world verdict. All seven ped generated-body fingerprints
+are pinned; only1b67620 changed from the previous source, canonical full
+ff1b00 imported via fullCPU/caller stack and required PedFixture provider.
+Six other bodies retained exact SHA. Evidence ped-canonical-child-shared/
+{build.json,expected.json,summary.json,totals.json,five pp_process logs}.
