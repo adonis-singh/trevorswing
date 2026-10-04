@@ -78,6 +78,8 @@ void TaskReleaseCall(LiftCpu& cpu,uint64_t routine) {
     switch(liftCode(routine)) {
     case 0x162b9d0: ff7a350::f162b9d0(cpu); return;
     case 0xcd3dc0: ff7a350::fcd3dc0(cpu); return;
+    case 0x1642ab0: ff7a350::f1642ab0(cpu); return;
+    case 0x15d5590: ff7a350::f15d5590(cpu); return;
     default: liftBadTarget(0x165c0a0,liftCode(routine));
     }
 }

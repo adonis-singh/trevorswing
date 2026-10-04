@@ -35,7 +35,7 @@ void CallTrafficService(LiftCpu& cpu, uint64_t target, uint64_t entryRsp, bool i
 // actual job service; this executes only the selected population job and never enqueues or resets state.
 void PopulationJob(LiftCpu& cpu, uint64_t routine);
 
-// Existing task base destructors162b9d0/cd3dc0, reused by vehicle entry teardown. Caller supplies the
+// Existing task bases162b9d0/cd3dc0/1642ab0/15d5590, reused by vehicle teardown. Caller supplies the
 // actual native register file and entry RSP; reference/resource services remain mandatory.
 void TaskReleaseCall(LiftCpu& cpu, uint64_t routine);
 
