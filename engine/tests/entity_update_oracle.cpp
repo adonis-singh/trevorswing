@@ -32,6 +32,7 @@ uint64_t entityLeafCalls=0,entityLeafReturn=0,entityLeafTouch=0;
 uint64_t entityLeafCount=0,entityLeafCountAt=0;uint32_t entityLeafNewCount=0;
 uint64_t entityLeafLink=0,entityLeafLinkAt=0,entityLeafNewLink=0;
 uint64_t entityLeafReturns=0;
+uint64_t entityLeafMerge=0,entityLeafHeapHeader=0,entityLeafHeapNode=0;uint32_t entityLeafMergedCapacity=0;
 alignas(16) std::array<uint32_t,4> entityLeafVector{};
 void entityNativeLeaf();
 static_assert(offsetof(LiftCpu,g)==256&&sizeof(LiftCpu)==384);
@@ -193,6 +194,18 @@ mov entityLeafNewCount(%rip),%r11d
 mov %r11d,(%rax)
 mov entityLeafSavedR11(%rip),%r11
 entityNativeCountDone:
+mov entityLeafTagAddress(%rip),%rax
+cmpl $0x15a180,(%rax)
+jne entityNativeMergeDone
+mov entityLeafMerge(%rip),%rax
+test %rax,%rax
+je entityNativeMergeDone
+movw $1,0x18(%rax)
+mov 0x10(%rax),%rax
+mov entityLeafMergedCapacity(%rip),%r11d
+mov %r11d,4(%rax)
+mov entityLeafSavedR11(%rip),%r11
+entityNativeMergeDone:
 mov entityLeafLink(%rip),%rax
 test %rax,%rax
 je entityNativeLinkDone
@@ -213,6 +226,19 @@ cmp $0x4b9000,%eax
 je entityNativeSettingsReturn
 cmp $0xc3ed60,%eax
 je entityNativePlayerReturn
+cmp $0x18b0,%eax
+jne entityNativeHeapNodeCheck
+mov entityLeafHeapHeader(%rip),%rax
+test %rax,%rax
+jne entityNativeHeapReturn
+jmp entityNativeReturnTable
+entityNativeHeapNodeCheck:
+cmp $0x18a0,%eax
+jne entityNativeReturnTable
+mov entityLeafHeapNode(%rip),%rax
+test %rax,%rax
+jne entityNativeHeapReturn
+entityNativeReturnTable:
 mov entityLeafReturns(%rip),%rax
 test %rax,%rax
 je entityNativeDefaultReturn
@@ -223,6 +249,7 @@ mov entityLeafSavedR11(%rip),%r11
 ret
 entityNativeDefaultReturn:
 mov entityLeafReturn(%rip),%rax
+entityNativeHeapReturn:
 ret
 entityNativeZeroReturn:
 xor %eax,%eax
@@ -1256,6 +1283,107 @@ int worldReferenceConstructorOracle() {
         (unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
 }
 
+// Original159880 operates on retained free blocks; coalescing/allocation/reinsert services controlled.
+int worldStorageOracle() {
+    std::array<uint8_t,523> original{};std::memcpy(original.data(),(void*)G(0x159880),original.size());
+    struct alignas(16) Heap {
+        std::array<uint8_t,0x60> manager{},header{};std::array<uint8_t,0x30> node{};
+        std::array<uint64_t,18> blocks{};std::array<uint8_t,64*64> data{};
+        std::array<uint8_t,16> effect{};
+    } heap;
+    alignas(16) std::array<uint8_t,4096> stack{};
+    const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x108);
+    entityLeafTagAddress=G(0x3200ff0);entityLeafZeroTag=0xffffffff;
+    entityLeafHeapHeader=reinterpret_cast<uint64_t>(heap.header.data());
+    entityLeafHeapNode=reinterpret_cast<uint64_t>(heap.node.data());
+    entityLeafReturn=entityLeafHeapHeader;entityLeafTouch=reinterpret_cast<uint64_t>(heap.effect.data());
+    const auto manager=reinterpret_cast<uint64_t>(heap.manager.data());entityLeafMerge=manager;
+    for(const auto tag:{0x15a180u,0x18b0u,0x18a0u,0x159a90u}) {
+        const auto at=G(tag);
+        wr<uint16_t>(at,0x05c7);wr<int32_t>(at+2,int32_t(entityLeafTagAddress-(at+10)));
+        wr<uint32_t>(at+6,tag);wr<uint16_t>(at+10,0x25ff);wr<uint32_t>(at+12,0);
+        wr<uint64_t>(at+16,reinterpret_cast<uint64_t>(&entityNativeLeaf));
+    }
+    struct Service final:tse::traffic::TrafficServices {
+        std::vector<EntityLeafEvent> events;
+        void call(LiftCpu& cpu,uint64_t target,bool import) final {
+            const auto rva=liftCode(target);
+            if(import||(rva!=0x15a180&&rva!=0x18b0&&rva!=0x18a0&&rva!=0x159a90))std::abort();
+            events.push_back({cpu,rva});wr<uint8_t>(entityLeafTouch,0x3e);
+            if(rva==0x15a180) {
+                wr<uint16_t>(entityLeafMerge+0x18,1);
+                wr<uint32_t>(rd<uint64_t>(entityLeafMerge+0x10)+4,entityLeafMergedCapacity);
+            }
+            cpu.g[0]=rva==0x18a0?entityLeafHeapNode:entityLeafHeapHeader;
+            std::memcpy(cpu.x,entityLeafVector.data(),16);
+        }
+    } service;
+    struct Clock final:tse::timer::TimerHost {uint64_t counter() final {std::abort();}} clock;
+    tse::traffic::BootWorldFrame frame(clock,reinterpret_cast<uint64_t>(gTeb));
+    tse::traffic::TrafficServiceScope services(service);
+    std::mt19937_64 random(0x15988093e670ull);uint64_t checks=0,bad=0,calls=0,merges=0,allocations=0,reinsert=0,empty=0;
+    entityNativeTarget=G(0x159880);
+    for(unsigned trial=0;trial<50000;++trial) {
+        for(unsigned i=0;i<sizeof heap;++i)reinterpret_cast<uint8_t*>(&heap)[i]=uint8_t(random());
+        const auto kind=trial%7;const uint16_t n=kind==0?0:uint16_t(1+trial%17);
+        empty+=!n;uint32_t request=1+random()%64,sum=0;
+        for(unsigned i=0;i<18;++i) {
+            uint32_t capacity=1+random()%20;
+            if(kind==1&&i==0)capacity=request+random()%64;
+            if(kind==2)capacity=i==n/2?request+random()%64:0;
+            if(kind==5)capacity=0x40000000;
+            heap.blocks[i]=(uint64_t(capacity)<<32)|(random()%64);if(i<n)sum+=capacity;
+        }
+        if(kind==3)request=sum;
+        if(kind==4)request=sum+1;
+        if(kind==5)request=0x80000000;
+        if(kind==6)request=0;
+        entityLeafMergedCapacity=sum;
+        wr<uint64_t>(manager+8,reinterpret_cast<uint64_t>(heap.data.data()));
+        wr<uint64_t>(manager+0x10,reinterpret_cast<uint64_t>(heap.blocks.data()));wr<uint16_t>(manager+0x18,n);
+        for(unsigned i=0;i<sizeof(LiftCpu)/8;++i)wr<uint64_t>((uint64_t)&entityInputCpu+8*i,random());
+        entityInputCpu.g[1]=manager;entityInputCpu.g[2]=(random()&0xffffffff00000000ull)|request;entityInputCpu.g[4]=rsp;
+        for(auto& lane:entityLeafVector)lane=uint32_t(random());
+        for(auto& v:stack)v=uint8_t(random());const auto beforeStack=stack;const auto beforeHeap=heap;
+        entityLeafCalls=0;entityLeafEvents={};entityLeafCursor=reinterpret_cast<uint64_t>(entityLeafEvents.data());
+        entityCpuInvoke();entityOutputCpu.g[4]-=8;
+        const auto expectedCpu=entityOutputCpu;const auto expectedStack=stack;const auto expectedHeap=heap;
+        const auto expectedEvents=entityLeafEvents;const auto expectedCalls=entityLeafCalls;
+        if(expectedCalls>4)return 2;
+        stack=beforeStack;heap=beforeHeap;
+        std::memcpy(reinterpret_cast<void*>(rsp),expectedStack.data()+stack.size()-0x108,8);
+        LiftCpu cpu=entityInputCpu;service.events.clear();
+#ifdef TSE_BOOT_WORLD_FRAME
+        tse::boot::CallbackRegisters r;
+        std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
+        tse::boot::runCallback(rsp,entityNativeTarget,r);
+        std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);
+#else
+        tse::traffic::WorldList(cpu,entityNativeTarget);
+#endif
+        const bool cpuSame=!std::memcmp(&cpu,&expectedCpu,sizeof cpu),heapSame=!std::memcmp(&heap,&expectedHeap,sizeof heap);
+        const bool stackSame=stack==expectedStack;bool eventsSame=service.events.size()==expectedCalls;
+        for(unsigned i=0;i<service.events.size();++i) {
+            eventsSame&=service.events[i].target==expectedEvents[i].target&&!std::memcmp(&service.events[i].cpu,&expectedEvents[i].cpu,sizeof cpu);
+            merges+=service.events[i].target==0x15a180;allocations+=service.events[i].target==0x18b0;
+            reinsert+=service.events[i].target==0x159a90;
+        }
+        calls+=expectedCalls;checks+=4;
+        if((!cpuSame||!heapSame||!stackSame||!eventsSame)&&bad++<8)
+            std::printf("world storage%u CPU%d heap%d stack%d events%d\n",trial,cpuSame,heapSame,stackSame,eventsSame);
+    }
+    entityLeafMerge=entityLeafHeapHeader=entityLeafHeapNode=0;
+    if(std::memcmp(original.data(),(void*)G(0x159880),original.size()))return 2;
+    std::printf("%sworld storage50000 cases/%llu controlled calls/%llu coalesces/%llu allocations/%llu remainder inserts/%llu empty/%llu fullCPU+heap+stack+order checks/%llu mismatches: %s\n",
+#ifdef TSE_BOOT_WORLD_FRAME
+        "actual boot: ",
+#else
+        "direct export: ",
+#endif
+        (unsigned long long)calls,(unsigned long long)merges,(unsigned long long)allocations,(unsigned long long)reinsert,
+        (unsigned long long)empty,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
+}
+
 int worldCallbacksOracle() {
     constexpr uint32_t roots[]={0xc7f560,0xc7f580,0xc7f5a0,0xc7f780,0xc7f7a0,0xc7f940,0xc7f950,0xc7f6b0,0xc7f350,0xc7f5d0,0xc7f7e0,0xc7f370};
     constexpr unsigned sizes[]={0x20,0x20,0x30,0x20,0x40,0x10,0x10,0xd0,0x20,0xe0,0x160,0x1f0};
@@ -1464,9 +1592,10 @@ int main(int argc,char** argv) {
     const bool manager=argc==3&&!std::strcmp(argv[2],"manager");
     const bool linked=argc==3&&!std::strcmp(argv[2],"linked");
     const bool reference=argc==3&&!std::strcmp(argv[2],"reference");
+    const bool storage=argc==3&&!std::strcmp(argv[2],"storage");
     const bool vehicleAi=argc==3&&!std::strcmp(argv[2],"vehicle-ai");
     const bool proxies=argc==3&&!std::strcmp(argv[2],"proxies");
-    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference)return 2;
+    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!storage)return 2;
     const auto image=pe::map(argv[1]);base=image.base;
     if(registration)return registrationOracle();
     if(count)return populationCountOracle();
@@ -1479,6 +1608,7 @@ int main(int argc,char** argv) {
     if(flags)return populationFlagsOracle();
     if(manager||linked)return worldManagerOracle(linked);
     if(reference)return worldReferenceConstructorOracle();
+    if(storage)return worldStorageOracle();
     entityNativeTarget=G(0xfed690);
     patch(G(0x241a7bc),(uint64_t)&entityNativeCall);patch(G(0xfed410),(uint64_t)&entityNativeCall);
     // Every table index has a distinct tagged target, so an incorrect popcount index cannot alias a match.
