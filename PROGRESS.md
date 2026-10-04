@@ -3735,3 +3735,10 @@ read bracketed only,observed adjustments never constants. MouseEnter retention
 6d1ebfffa shared88prior+8crossings/576 independent checks0;10synthetic+1relative
 remain unavailable. Input/lifecycle/runtime refresh/boot return stillrequired;
 no gameplay/Feel. Logs input-cache-shared,enter-metadata-shared,clock-anchor-audit.
+
+2026-10-04 16:14 — lead: permanent Actor allocator/commit3131670/3131a10,
+shared7eb99b731 Linux/Windows+4/4PASS3.42s. Eachnativeportable192k retained
+operations/1.344M state/order/fault0 +20k original manager→permanent allocator
+constructors/180k0; prior50k inputs/320k0 unchanged. Actual backing/platform
+commit/heap startup/class/Actor/Game still required; no live/Feel.
+Evidence linear-heap/composition;docs/log/lead.md.

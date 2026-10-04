@@ -2194,3 +2194,36 @@ inputs retained. Actual bundle loader/type mapping/heap/metadata startup still
 required. Logs actor-references and actor-references/composition; no new image/
 live Actor/Feel claim. Initial fixture Acquire name ambiguity corrected before
 commit/syntax; production unchanged.
+
+2026-10-04 16:14 — permanent allocation below Actor manager
+
+Actor storage wrapper2af4460 (5 instructions) calls permanent linear3131670
+(86 instructions), while owned name/replacement2af3e10/ee0 uses TLSF. Added
+complete linear allocate and commit3131a10 (48) to canonical settings/heap.cpp;
+actual page sizes837c948/837c938 and unknown-name asset remain required inputs.
+Signed alignment/min/max, unsigned wrapped rounding/capacity, DIV fault,
+mutable commit count and native log/failure call order retained. Commit3133f50,
+allocation-failure callback+40 and exhausted-log307e3b0 remain explicit services.
+No backing allocation/reserve default or real Game heap startup claim.
+
+Shared2bfd2656310ea5261f224979779a4dd4a79b001a Linux/Windows and both direct
+native/portable tests PASS0.88s. Each120000 roots/192000 retained operations/
+1344000 whole-header/log/page/result/fault/order comparisons0;86257 successes/
+94924 rejected/10819 DIV faults/51367 commit calls/71473 failure callbacks/
+3774 log exhaustions/48296 negative log indices/24000 retained chains. Original
+3131670/3131a10/2af4460 bodies unpatched, required platform/observer services
+may mutate current/base/log/count/flags/page state. No tolerance/output masking.
+
+New shared7eb99b731ea8fa9f5dc484aceeecb280655be6a5 Linux/Windows+4/4PASS3.42s
+retains direct proof and adds each20000 original complete ActorManager→
+original permanent wrapper→original linear allocate/commit constructor chains/
+180000 whole-memory/default/header/log/result/order comparisons0;11029 success/
+8971 rejected/9677 commit-enabled. Prior30000 storage/180000 and20000 manager/
+140000 inputs/RNG/counts unchanged. Authored log purpose string bytes compared
+across PE .rdata and C++ literal addresses; every other log byte exact. Separate
+owned-replacement/name allocator still required and controlled; platform commit
+remains required. Actual manager capacity/settings available, but native heap
+initialization/backing, class/registry/startup/Actor/clock hosting still required.
+Logs linear-heap/{checks,headcheck}.log and linear-heap/composition. No images/
+live Actor/Feel claim. Next native permanent heap initializer and configured
+manager/resource→Create→Place→BuildCreation→Actor pool composition.
