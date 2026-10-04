@@ -3620,6 +3620,16 @@ order0,2550aliases/18510notifications/33305deletes. Original parent+name setters
 intact; allocator/catalogue/free-slot/insertion services required. Typed resource/
 Scene/loader/components/Game Actor stillopen,noFeel. Evidence actor-create.
 
+### 2026-10-04 16:54 — Native component object constructors
+
+anim-blend sharedd3d13e0ee Linux/Windows+nativeportable2/2PASS1.07s:each
+250000 original class+d0→object constructor cases/whole-record+guards checks0,
+prior1218568 static/registry/allocator checks unchanged. Base/HeroBase share
+Construct; HeroCharacter/HeroLocal share ConstructHero; Physics full constructor
+and handle leaf ported. StaticTypeDefinition+d0 renamed constructor after source
+audit. Actual callable vtables/Actor/cache/time/startup remain required; no Game/
+wholegraph/Feel claim. components/object-family-*.log.
+
 ### 2026-10-04 16:36 — Component registry with the permanent allocator
 
 anim-blend sharedc41e88212 Linux/Windows+nativeportable2/2PASS1.11s:each

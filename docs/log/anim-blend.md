@@ -2398,3 +2398,37 @@ DDL registry and callable class bindings remain required before Game Actor
 startup. This fixture does not supply runtime IDs, component factories or global
 graph clocks. Authoritative components/static-permanent-{headcheck,tests}.log,
 exit0 and exact published CTest log; no game/capture/render or Feel claim.
+
+## 2026-10-04 16:54 — Native object constructor family
+
+The class record's+d0 slot is a constructor, not a destructor: original
+Component25ce60 supplies29ba280 and HeroLocal102e00 suppliesf017c0.
+StaticTypeDefinition now calls this member constructor; write/layout behavior
+is unchanged. Reference teardown's actual+50 function is separate. The initial
+board description incorrectly said f017c0 calls29ba280; it inlines those base
+writes and calls only2d695d0. The correction and full source are retained.
+
+components::Construct writes the native base+0/+1c/+20/+44 fields and retains
+the Actor/owner and all other bytes. HeroBase347ccb0 uses the same final writes
+with its supplied vtable. ConstructHero shares identical HeroCharacteref68a0/
+HeroLocalf017c0 fields (+f0/+110/+118/+124). ConstructPhysics implements full
+2be3e80 pointer/count clears plus native2bd6b80 invalid handle at+3bc. Actual
+callable vtable bindings are required arguments; none is read from a native
+executable or fabricated by production code. No Actor/cache/time/heap value is
+initialized beyond the native constructor writes.
+
+Sharedd3d13e0ee Linux/alltargets+Windows passed; native+portable changed tests
+2/2PASS1.07s. Each executes the original static class registration, then calls
+its actual+d0 function unpatched:50000 object cases per class/250000 full-object,
+guard and retained-byte comparisons0. All earlier base/HeroLocal cases and RNG
+inputs remain intact, alongside prior1218568 static/registry/allocator checks0
+(combined1468568/path). Base-only d77950k and HeroLocal19ab100k proofs remain
+available; final family reuses one hero initializer. Source files include
+base-component-complete.asm,hero-local-constructor-complete.asm and
+remaining-object-constructors.asm; both native handle leaves are unpatched.
+
+Lead owns replacing DodgeManagerConstruct's copied base prefix after publication,
+and real Actor/heap/class callback hosting. Actual virtual methods/destruction,
+DDL/platform/startup and the missing graph binding clocks/emission remain open.
+Authoritative components/object-family-{headcheck,tests}.log +exit0 and exact
+published CTest log. No Game Actor, wholegraph, render or Feel claim.
