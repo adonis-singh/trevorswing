@@ -874,3 +874,29 @@ No higher-bit differential claim follows. Runtime/header/observer blobs on the
 restored head exactly match736611831; failed follow-up logs remain in scratch.
 Actual native posted-MSG construction, first-clock ordering and lifecycle remain
 required before successful startup.
+
+
+### Physical mouse to native MSG (2026-10-04 10:22)
+
+The isolated installed user32 popup probe `wine_probe --window-mouse-clock`
+uses physical XTest actions and independent core RECORD packets, with ordinary
+native activation and DefWindowProc. It never posts mouse messages or injects
+keyboard state. One run completes55 actual mouse MSGs and71 server packets/
+actions (including physical modifiers and wheel releases). Seven fields per
+MSG match385 checks exactly: message kind, full64-bit WPARAM/LPARAM, global MSG
+point, actual window, preserved LastError and GetMessageTime. Client origin is
+independently40,50. Button-down includes its new MK bit; button-up clears it.
+Shift/Control become MK4/MK8. Wheel LPARAM contains the screen point; other
+mouse LPARAM contains the client point. Wheel4/5 press gives signed120/-120
+in the high16 bits, while release creates no wheel message. Buttons8/9 produce
+XBUTTON1/2 and their MK bits. This is a measured controlled-action corpus,
+not proof for button remapping, high-button packet state or all desktop inputs.
+
+All55 MSG times differ from their original server packet by the same5264ms
+in this specific prefix/display run. The first native conversion may precede
+probe readiness; this does not identify its initialization event. Never put that
+observed offset in production or substitute raw X11 time for Win32 MSG time.
+The already checked native converter still needs actual uptime and first-event
+ordering. Evidence: data/scratch/engine-ambient/probe/{window-mouse-clock.out,
+mouse-clock-observer.out,mouse-clock-correspondence.json}. Both processes exit0
+with COMPLETE. No GTA/MSM2 recording, hooks or runtime clock changes.

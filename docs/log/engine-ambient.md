@@ -1352,3 +1352,29 @@ Window backend ownership returns to engine-render. Actual posted input producer,
 first clock mapping and activation/erase lifecycle are still required; boot has
 never returned. Next own useful task: native physical mouse→MSG clock/state
 probe in the isolated SDK prefix, not a GTA/MSM2 recording or capture hook.
+
+## 2026-10-04 10:22 — actual mouse/MSG protocol in the SDK prefix
+
+Added --window-mouse-clock to owned wine_probe.c. Physical XTest input in own
+Xvfb and isolated probe/umu prefix; native popup, focus/activation and ordinary
+DefWindowProc. No PostMessage/SetKeyboardState, game/harness hooks or game lock.
+Independent scratch mouse-clock-observer records actual core packets before
+routing and supplies left/middle/right/wheel4/5/Xbuttons8/9 plus Shift/Control.
+Actual mouse actions71/packets71, native messages55 (eight wheel releases and
+physical modifier keys do not produce mouse MSGs). Seven fields per native MSG,
+385 checks0: IDs,64-bit WPARAM/LPARAM, global point, HWND ownership, preserved
+DEADBEEF LastError and GetMessageTime. Client origin40,50; wheel LPARAM is screen,
+others client. Native after-edge MK state, wheel signed120 and highword Xbutton
+identities agree exactly with the actual action sequence/core packet fields.
+Higher pre-packet bits remain separately unproved by the earlier XI2 observer.
+
+All55 clock offsets are exactly5264ms for this run; not a production constant.
+Actual first converter call occurs before readiness or at a prior event, so this
+corpus does not establish first-event ordering. No runtime source/time policy
+changed. Both native SDK and observer COMPLETE/rc0. Evidence in probe:
+window-mouse-clock.out,mouse-clock-observer.out,mouse-clock-correspondence.json.
+Run wrapper/observer under scratch mouse-clock-run.py/cpp. First launch stopped
+before observer because its compilation lacked<cstdint>; fixed include and
+compiled before one actual input run. Missing-observer logs retained separately.
+No further unchanged runs required; next useful extension is actual keyboard
++Translate result after this mouse activation, using the same native window.

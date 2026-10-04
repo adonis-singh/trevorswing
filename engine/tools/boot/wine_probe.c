@@ -1071,6 +1071,45 @@ static int windowKeyClock(void) {
     puts("COMPLETE");return 0;
 }
 
+// Physical mouse packets use a separate native popup. Independent RECORD/XTest
+// supplies real server actions; no PostMessage/SetKeyboardState injection here.
+static LRESULT CALLBACK mouseClockWindow(HWND window,UINT message,WPARAM wparam,LPARAM lparam) {
+    if(message==WM_ACTIVATE||message==WM_SETFOCUS||message==WM_KILLFOCUS||message==WM_MOUSEACTIVATE)
+        printf("MouseClockLifecycle message%x w%llu l%llu\n",message,(unsigned long long)wparam,(unsigned long long)lparam);
+    return DefWindowProcW(window,message,wparam,lparam);
+}
+static int windowMouseClock(void) {
+    WNDCLASSW wc={0};wc.lpfnWndProc=mouseClockWindow;wc.hInstance=GetModuleHandleW(0);
+    wc.lpszClassName=L"TrevorSwingMouseClockProbe";
+    if(!RegisterClassW(&wc))return 2;
+    HWND window=CreateWindowExW(0,wc.lpszClassName,L"TrevorSwing physical mouse clock",WS_VISIBLE|WS_POPUP,40,50,640,360,0,0,wc.hInstance,0);
+    if(!window)return 3;
+    SetForegroundWindow(window);SetFocus(window);
+    MSG message;while(PeekMessageW(&message,0,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);}
+    char display[128]={0},auth[256]={0};GetEnvironmentVariableA("DISPLAY",display,sizeof display);
+    GetEnvironmentVariableA("XAUTHORITY",auth,sizeof auth);
+    RECT client,outer;POINT origin={0,0};GetClientRect(window,&client);GetWindowRect(window,&outer);ClientToScreen(window,&origin);
+    printf("MouseClockReady display%s auth%s tick%llu focus%u active%u client%d,%d origin%d,%d outer%d,%d,%d,%d\n",
+        display,auth,(unsigned long long)GetTickCount64(),GetFocus()==window,GetActiveWindow()==window,
+        client.right,client.bottom,origin.x,origin.y,outer.left,outer.top,outer.right,outer.bottom);
+    unsigned count=0;ULONGLONG start=GetTickCount64();
+    while(GetTickCount64()-start<8000){
+        ULONGLONG before=GetTickCount64();memset(&message,0xcd,sizeof message);SetLastError(0xdeadbeef);
+        if(!PeekMessageW(&message,0,0,0,PM_REMOVE)){Sleep(10);continue;}
+        DWORD error=GetLastError();ULONGLONG after=GetTickCount64();
+        if(message.message>=WM_MOUSEFIRST&&message.message<=WM_MOUSELAST){
+            printf("MouseClockMessage index%u sameWindow%u tickBefore%llu tickAfter%llu getMessageTime%lu error%lu bytes",count++,
+                message.hwnd==window,(unsigned long long)before,(unsigned long long)after,(DWORD)GetMessageTime(),error);
+            bytes(&message,sizeof message);puts("");
+        }
+        TranslateMessage(&message);DispatchMessageW(&message);
+    }
+    DestroyWindow(window);UnregisterClassW(wc.lpszClassName,wc.hInstance);
+    printf("MouseClockEnd count%u tick%llu\n",count,(unsigned long long)GetTickCount64());
+    if(!count)return 4;
+    puts("COMPLETE");return 0;
+}
+
 static int keyboardLayout(void) {
     const DWORD threads[]={0,GetCurrentThreadId()};
     for(unsigned i=0;i<2;++i){SetLastError(0xdeadbeef);HKL layout=GetKeyboardLayout(threads[i]);
@@ -1103,6 +1142,7 @@ int main(int argc, char** argv) {
     if (argc >= 2 && !strcmp(argv[1], "--window-key-messages")) return windowKeyMessages();
     if (argc >= 2 && !strcmp(argv[1], "--window-mouse-messages")) return windowMouseMessages();
     if (argc >= 2 && !strcmp(argv[1], "--window-key-clock")) return windowKeyClock();
+    if (argc >= 2 && !strcmp(argv[1], "--window-mouse-clock")) return windowMouseClock();
     if (argc >= 2 && !strcmp(argv[1], "--monitors")) return monitors();
     if (argc >= 2 && !strcmp(argv[1], "--display-config")) return displayConfig();
     if (argc >= 2 && !strcmp(argv[1], "--streamline")) return streamline();
