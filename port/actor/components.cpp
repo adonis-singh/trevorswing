@@ -19,14 +19,24 @@ void Construct(void* object,const void* componentVtable) {
   Write<uint32_t>(component+0x20,0xffffffff);  // 2d695d0, only this word is written.
   Write<uint32_t>(component+0x44,0);
 }
-void ConstructHeroLocal(void* object,const void* componentVtable,const void* heroLocalVtable) {
+void ConstructHero(void* object,const void* componentVtable,const void* heroVtable) {
   Construct(object,componentVtable);
   auto* hero=static_cast<uint8_t*>(object);
-  Write(hero,heroLocalVtable);
+  Write(hero,heroVtable);
   Write<uint32_t>(hero+0xf0,0);
   Write<uint64_t>(hero+0x110,0);
   Write<uint32_t>(hero+0x118,0);
   Write<uint32_t>(hero+0x124,0);
+}
+void ConstructPhysics(void* object,const void* componentVtable,const void* physicsVtable) {
+  Construct(object,componentVtable);
+  auto* physics=static_cast<uint8_t*>(object);
+  Write(physics,physicsVtable);
+  for(const uint32_t offset:{0x48u,0x50u,0x58u,0x60u,0x80u,0x88u,0x90u,0x98u,
+      0xc0u,0xc8u,0xd0u,0xd8u,0xf8u,0x100u,0x108u,0x110u})Write<uint64_t>(physics+offset,0);
+  for(const uint32_t offset:{0x39cu,0x3b0u,0x3b8u})Write<uint32_t>(physics+offset,0);
+  Write<uint32_t>(physics+0x3bc,0xffffffff);  // 2bd6b80, complete invalid-handle leaf.
+  Write<uint32_t>(physics+0x3c0,0);
 }
 bool InitPointers(void* header,const void* entries,const void* const* payloads,
                   int32_t count,const void* backing,Services& services) {

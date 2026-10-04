@@ -6,7 +6,9 @@ namespace msm2::components {
 // 29ba280 +2d695d0: caller supplies its actual callable Component vtable;
 // actor/owner and other retained bytes are not initialized by this constructor.
 void Construct(void* component,const void* componentVtable);
-void ConstructHeroLocal(void* heroLocal,const void* componentVtable,const void* heroLocalVtable);  // f017c0; preserves Actor/cache fields.
+// f017c0/ef68a0 share their writes; HeroBase347ccb0 uses Construct with its own vtable.
+void ConstructHero(void* hero,const void* componentVtable,const void* heroVtable);
+void ConstructPhysics(void* physics,const void* componentVtable,const void* physicsVtable);  // 2be3e80 +2bd6b80; retained Actor/flags untouched.
 // ComponentPriusList: borrowed source +0, owned allocation +8, u16 count/+0x10
 // and allocation bytes/+0x12. Authored entries and allocated rows are 0x20 bytes.
 // Init callers supply a nonnegative count and readable entry/payload extents.

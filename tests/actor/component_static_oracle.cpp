@@ -319,8 +319,36 @@ int main() {
   for(unsigned trial=0;trial<50000;++trial) {
     Dirty(hero.data(),hero.size());const auto before=hero;auto* object=hero.data()+trial%16;
     nativeHeroConstruct(object);const auto expected=hero;hero=before;
-    msm2::components::ConstructHeroLocal(object,componentVtable,heroLocalVtable);++heroChecks;
+    msm2::components::ConstructHero(object,componentVtable,heroLocalVtable);++heroChecks;
     if(hero!=expected) {std::printf("FAIL HeroLocal constructor%u offset%u\n",trial,trial%16);return 1;}
   }
   std::printf("original HeroLocal class +d0 -> full object constructor:50000 roots/%llu full-object/guard/retained-byte checks0; actual Actor/cache and callable vtables required\n",(unsigned long long)heroChecks);
+  // Complete the same five-class family with actual registered constructors;
+  // old base/HeroLocal records and RNG inputs above stay unchanged.
+  enum class Kind {Base,Hero,Physics};
+  struct Extra {unsigned input;uint32_t constructor,vtableSite;Kind kind;};
+  const std::array<Extra,3> extras{{
+    {3,0xef68a0,0xef68c5,Kind::Hero},
+    {4,0x347ccb0,0x347ccd3,Kind::Base},
+    {2,0x2be3e80,0x2be3ead,Kind::Physics}}};
+  alignas(16) std::array<uint8_t,0x480> extraObject;
+  for(const auto& extra:extras) {
+    const auto& input=inputs[extra.input];
+    Write<uint32_t>(exe.at(input.record)+0x7c,0);
+    reinterpret_cast<void(MSABI*)()>(exe.at(input.root))();
+    const auto original=reinterpret_cast<void(MSABI*)(void*)>(Read<void*>(exe.at(input.record)+0xd0));
+    if(reinterpret_cast<void*>(original)!=exe.at(extra.constructor))std::abort();
+    const void* vtable=relative(extra.vtableSite);
+    for(unsigned trial=0;trial<50000;++trial) {
+      Dirty(extraObject.data(),extraObject.size());const auto before=extraObject;auto* object=extraObject.data()+trial%16;
+      original(object);const auto expected=extraObject;extraObject=before;
+      switch(extra.kind) {
+        case Kind::Base:msm2::components::Construct(object,vtable);break;
+        case Kind::Hero:msm2::components::ConstructHero(object,componentVtable,vtable);break;
+        case Kind::Physics:msm2::components::ConstructPhysics(object,componentVtable,vtable);break;
+      }
+      if(extraObject!=expected) {std::printf("FAIL %s object constructor%u offset%u\n",input.definition.name,trial,trial%16);return 1;}
+    }
+    std::printf("original %s class +d0 -> full object constructor:50000 full-object/guard/retained-byte checks0; callable class bindings required\n",input.definition.name);
+  }
 }
