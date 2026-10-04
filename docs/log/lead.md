@@ -1214,3 +1214,24 @@ allocator/UID/resource/component initialization and live Game actor remain open;
 these input stages do not manufacture Scene settings or identity.
 Evidence data/scratch/lead/game-loop/settings-input/{revision.txt,headcheck.log,
 checks.log,fault.log}; exact counts in published Testing/Temporary/LastTest.log.
+
+2026-10-04 04:01 — Native settings reader/bootstrap lookup
+
+0754cd4ea shared Linux/WindowsPASS; settings_input_oracle1/1PASS. Added full
+reader31514a0 (including bounded filename30822a0 and initial real lexer), profile
+3154000 C-string hash/disabled/initialized/duplicate append gates, and registry
+31546e0 sorted table lookup.16k initialization cases include942 filename and1231
+input aliases;60k profile calls include12528 unreadable-name gating paths and
+15388 duplicate suppressions;60k registry calls include8572 object aliases and
+8572 count/output aliases,32560 hits. Native count snapshot before output zero
+and table/descriptor read order preserved; duplicate hashes select the original
+binary-search midpoint, not a generic first-match lookup. Complete input-stage
+oracle now4,683,175 whole-reader/value/return checks0; decoder18.35Mbytes0 and
+profile120k0 unchanged. Original imported Ctype/string numerics retained.
+
+Actual registry initialization/sorting/DDL descriptors, native Scene default
+initializer and profile-driven assignment remain required. SceneSettings is not
+merely its zero-storage constructor: SettingsInit calls native reset2ff7460,
+which jumps2ff7500. No shipped capacity or synthetic Game identity installed.
+Evidence data/scratch/lead/game-loop/settings-bootstrap/{revision.txt,
+headcheck.log,checks.log}; published Testing/Temporary/LastTest.log has counts.
