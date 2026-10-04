@@ -24,7 +24,9 @@ uint64_t entityNativeTarget=0,entityStackRsp=0,entityHostRsp=0;
 LiftCpu entityInputCpu{},entityOutputCpu{};
 struct alignas(16) EntityLeafEvent {LiftCpu cpu;uint64_t target;};
 static_assert(sizeof(EntityLeafEvent)==400);
-std::array<EntityLeafEvent,64> entityLeafEvents{};
+// Composed d8cb20 -> d902b0 -> d90100 emits more than 64 mandatory service calls.
+std::array<EntityLeafEvent,256> entityLeafEvents{};
+static_assert(entityLeafEvents.size()==256); // Keep the native logging bound below in sync.
 uint64_t entityLeafCursor=0,entityLeafSavedR11=0,entityLeafTagAddress=0;
 uint32_t entityLeafZeroTag=0;
 uint64_t entityLeafSettings=0,entityLeafPlayer=0;
@@ -141,6 +143,10 @@ asm(R"ASM(
 .text
 .global entityNativeLeaf
 entityNativeLeaf:
+cmpq $256,entityLeafCalls(%rip)
+jb 1f
+ud2
+1:
 mov %r11,entityLeafSavedR11(%rip)
 mov entityLeafCursor(%rip),%r11
 movdqu %xmm0,0(%r11)
@@ -893,7 +899,7 @@ int populationResourceOracle(bool actualQuery=false,bool actualFlags=false,bool 
     tse::NativeTebScope actual(gTeb);
     std::mt19937_64 random(0xd8cb20d90100ull);
     auto fill=[&](auto& a) {static_assert(sizeof(a)%8==0);for(size_t i=0;i<sizeof(a);i+=8)wr<uint64_t>((uint64_t)&a+i,random());};
-    uint64_t checks=0,bad=0,calls=0,fallback=0,matched=0,invalid=0,assertions=0,modelCalls=0,countWrites=0,listWrites=0,registryWrites=0;
+    uint64_t checks=0,bad=0,calls=0,fallback=0,matched=0,invalid=0,assertions=0,modelCalls=0,countWrites=0,listWrites=0,registryWrites=0,maxCalls=0;
     entityNativeTarget=G(0xd8cb20);entityLeafCountWidth=2;
     for(unsigned trial=0;trial<100000;++trial) {
         fill(heap);fill(stack);fill(entityInputCpu);if(actualCache)fill(cacheModels);
@@ -986,7 +992,7 @@ int populationResourceOracle(bool actualQuery=false,bool actualFlags=false,bool 
             eventsSame&=service.events[i].target==expectedEvents[i].target&&!std::memcmp(&service.events[i].cpu,&expectedEvents[i].cpu,sizeof cpu);
         const bool tlsSame=!actualContext||!std::memcmp(expectedTLS.data(),gTlsBlock,expectedTLS.size());
         globalsSame&=tlsSame;
-        calls+=expectedCalls;fallback+=!select;matched+=select;invalid+=disabled;assertions+=assertion;
+        calls+=expectedCalls;maxCalls=std::max(maxCalls,expectedCalls);fallback+=!select;matched+=select;invalid+=disabled;assertions+=assertion;
         const bool countWritten=entityLeafCount&&entityLeafCountAt<=expectedCalls&&expectedEvents[entityLeafCountAt-1].target==entityLeafCountTag;
         const bool linkWritten=entityLeafLink&&entityLeafLinkAt<=expectedCalls;
         countWrites+=countWritten;listWrites+=linkWritten&&entityLeafLink==G(0x4352940);registryWrites+=linkWritten&&entityLeafLink==G(0x29cafc0);
@@ -1002,7 +1008,7 @@ int populationResourceOracle(bool actualQuery=false,bool actualFlags=false,bool 
     if(actualParser&&std::memcmp(parserOriginal.data(),(void*)G(0x9398e0),parserOriginal.size()))return 2;
     if(actualContext&&std::memcmp(contextOriginal.data(),(void*)G(0x939940),contextOriginal.size()))return 2;
     if(actualCache&&(std::memcmp(cacheOriginal.data(),(void*)G(0xd902b0),cacheOriginal.size())||std::memcmp(getterOriginal.data(),(void*)G(0xaa4680),getterOriginal.size())))return 2;
-    std::printf("%spopulation resource100000 cases/%llu actual contexts/%llu actual model caches/%llu actual getter wrappers/%llu actual parser wrappers/%llu actual flag resets/%llu actual model queries/%llu first matches/%llu default descriptors/%llu disabled tails/%llu nonempty assertion inputs/%llu model callbacks/%llu count mutations/%llu list mutations/%llu registry mutations/%llu controlled calls/%llu CPU+heap+stack+globals+order checks/%llu mismatches: %s\n",
+    std::printf("%spopulation resource100000 cases/%llu actual contexts/%llu actual model caches/%llu actual getter wrappers/%llu actual parser wrappers/%llu actual flag resets/%llu actual model queries/%llu first matches/%llu default descriptors/%llu disabled tails/%llu nonempty assertion inputs/%llu model callbacks/%llu count mutations/%llu list mutations/%llu registry mutations/%llu controlled calls/%llu maximum calls per case/%llu CPU+heap+stack+globals+order checks/%llu mismatches: %s\n",
 #ifdef TSE_BOOT_WORLD_FRAME
         "actual boot: ",
 #else
@@ -1010,7 +1016,7 @@ int populationResourceOracle(bool actualQuery=false,bool actualFlags=false,bool 
 #endif
         (unsigned long long)service.contexts,(unsigned long long)service.caches,(unsigned long long)service.getters,(unsigned long long)service.parsers,(unsigned long long)service.flags,(unsigned long long)service.queries,(unsigned long long)matched,(unsigned long long)fallback,(unsigned long long)invalid,(unsigned long long)assertions,
         (unsigned long long)modelCalls,(unsigned long long)countWrites,(unsigned long long)listWrites,(unsigned long long)registryWrites,
-        (unsigned long long)calls,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
+        (unsigned long long)calls,(unsigned long long)maxCalls,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
 }
 
 // Original model cache caller plus canonical bootaa4680; the actual getter-table target remains a service.
