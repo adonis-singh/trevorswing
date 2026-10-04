@@ -1278,3 +1278,26 @@ Reader/profile/DDL selector/statement/registry startup remains needed before
 actual Scene profile loading and native Game actor creation. No settings/profile
 values manufactured. Evidence settings-double/{revision.txt,headcheck.log,
 checks.log} under scratch/lead/game-loop; published LastTest.log holds counts.
+
+2026-10-04 04:34 — Native settings selector and DDL fields
+
+f71a57941 shared Linux/WindowsPASS,native+portable settings2/2PASS. Native
+3153360 selector,307b020 case-sensitive name hash,30bd000 field index and
+30bcac0 address are ported. Each path120k direct field calls/60k selectors,
+combined8,363,455 retained reader/metadata/object/error/notice comparisons0;
+3961 fatal paths/17726 warnings/1907 required struct lookups/8572 name aliases.
+Zero/unknown parents, skip gate, mutable warning/struct callback effects, group
+0..4 scalar/fixed/dynamic/shape writes and enum/bitfield descriptor retention
+match original. Installed Scene descriptora003090 all28 names/hashes/offsets/
+types bound through56 actual native+ported root/field selections; no fabricated
+Scene schema.30bd000 actually reads hash array+58,names+60 (earlier scratch
+field-table annotations had these reversed). Struct registry lookup and warnings
+remain required actual services, controlled only in selector oracle. Native
+path copy limits are preserved, not redesigned; overflowing path-length misuse
+is outside the controlled finite-name fixture.
+
+Full profile discovery/registry initialization/statement and nonnumeric
+assignment grammar still required before Scene settings/actor creation in Game.
+No live actor or wind/audio identity claim. Evidence settings-select/{revision.txt,
+headcheck.log,checks.log} under scratch/lead/game-loop; original tests/recordings
+not rewritten or repeated.

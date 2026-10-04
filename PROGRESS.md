@@ -2108,6 +2108,13 @@ edge/domain cases1,198,221 calls plus200k number/string/unit/filter calls,
 is explicit; dirty token bytes/null/alias/overflow/fatal boundaries retained.
 Actual profile discovery/container/DDL assignment/resource startup still required;
 no actual Game actor or wind/audio producer claim. scratch/lead/game-loop/settings-input.
+2026-10-04 04:34 lead: native settings selector/DDL fieldsf71a57941
+Linux/Windows+native/portable2/2PASS, each120k field calls/60k selectors/
+8,363,455 combined retained-buffer/error/notice checks0; installed Scene28
+actual fields/56 root+field selections exact.3961 fatal/17726 warning/1907
+required struct calls retained. Actual registry/profile/statement/resource
+startup still required; no Game actor/wind/audio/Feel claim.
+
 2026-10-04 04:24 lead: double-token nativeDDL314ec70 a2698d7de
 Linux/Windows+native/portable2/2PASS,each300k double assignments/7,883,175
 combined retained reader/destination/error checks0.13143 real DIV faults/82090
