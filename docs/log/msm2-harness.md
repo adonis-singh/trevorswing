@@ -7,7 +7,9 @@
 - Next-natural ordinary contact1dc1f50 now has exact caller/manager gates and one
   call/frame. PRE/POST manager68112B, packet208B/manifold256B, actual TEB96B/TLS16KiB
   and seven separate globals match physics's bounded contract. Existing published
-  completion consumer supports native discovery only; no held contact/game yet.
+  completion consumer supports native discovery only. Fresh regular135 pairs are
+  readable; held seq344 entry exists but discovery/page fetch/POST never started.
+  Serializer fixed offline on that same entry; incomplete hold retained, no retry.
 - Next-natural Run SendUpdate3678e20 now retains PRE packet438B/type2c8B/clock8B;
   player exit164fa10 retains direct PRE nativeTLS640B. Existing filters/caps unchanged,
   no retake or frozen-corpus mutation. Full MSM2 union57/2773 passes conflict validation.
@@ -30,6 +32,12 @@
   unreadables/pointer errors. Native NULLs/first AD null vehicle retained;4.40GB memory,
   no skipped pages. Viewed9-sheet:Trevor enters,steers into plaza wall,exits/re-enters.
   GTA locks free; both capture/check units finished. Exact pad/spec/DLL hashes saved.
+- Fresh `vehicle-contact-inputs-1004` finished1386 frames/6421 paired8-task calls,
+  803 readableAD ped50/child and753 exitTLS inputs,0 pointer/non-null read errors.
+  Natural Y enter/drive/exit/reenter complete;4.398GB memory/0 skipped pages.
+  Raw804 inputs exact;180 known steering proxy telemetry differences retained.
+  Viewed9-sheet:Trevor drives into plaza wall,exits/reenters. No READY/IK/Feel;
+  game stopped/lock released. Source script SHA preserved, no original-log rewrites.
 - `compose_job_vehicle_player_1004`: native player director/emission root/state link
   to held job; frozen AA/AD both still own the actual player.63 pages/12342 written
   words native/lift0;14 outside game writes retained. Actual block2expressions/0solver
@@ -50,6 +58,35 @@
 - Existing frozen mixed input/lifecycle evidence and Peter charged camera counterexample
   handed to host-integration; no matched reference/READY. Original raw/native return
   failures remain useful in dated sections below and ignored per-owner handoff.
+
+## 2026-10-04 04:25 — Repaired natural vehicle inputs and incomplete hold
+
+One new natural GTA5b take uses the existing Y entry, RT/stick/LT driving, Y exit
+and Y re-entry script with the newly merged AD-child/exit-TLS/vehicle helper fields.
+Source spec/plugin commit ca5f4c257 and the discovery binary copied from published
+10b6e8eec are pinned in session.json; no forced tasks or synthetic input pointers.
+The take completes1386 frames/413545596B,6421 paired8-task calls,803 readable AD
+ped50/child inputs and753 readable exitTLS inputs. Pointer/pair/non-null readability
+errors are0;6422 native nulls and four initial null-vehicle dumps remain explicit.
+Full memory4398744072B has0 skipped pages. Native dt ranges0.0110056..0.0423079s.
+
+All804 raw packets match the authored input. The plugin consumerN+1 has all804
+rows;180 steering rows retain the known rounded proxy difference, no control/dt
+bit-exact claim. CSV fall/ragdoll rows0. Viewed9-frame sheet:Trevor enters the
+Sultan, drives into the plaza wall, brakes, exits upright and re-enters. Data:
+data/recordings/gta/vehicle-contact-inputs-1004, including sheet.png, the immutable
+executed capture.py/SHA and original session failure. No READY/Feel/DRIVING1 claim.
+
+Regular contact_response has135 readable PRE/POST pairs,31 dumps and0 pairing/
+input-pointer errors. The separate held entry is seq344/frame2080/TID384, actual
+TLS index0; all requested input extents and full400B context are retained. My
+on_hold audit failed serializing XMM memoryviews before discovery or page fetch.
+The serializer now encodes exact XMM bytes and the same saved entry passes offline
+audit; no game restart or original-output substitution. Neither pre.bin nor
+post.bin exists, so the held discovery remains incomplete, never a native reaction
+comparison. Artifacts contact_vehicle_player_1004/{input-audit,discovery-status}.json
+and scratch/msm2-harness/vehicle-contact-pairs.json. Both owners received data and
+the limitation. Unit finished1 after cleanup; owned game stopped and lock released.
 
 ## 2026-10-04 04:05 — Bounded ordinary-contact inputs
 
