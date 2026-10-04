@@ -1,7 +1,9 @@
 #include "input_platform.h"
 #include <bit>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <utility>
 
 namespace tse::boot {
@@ -31,5 +33,19 @@ InputFdEventServices inputFdPlatformServices(PlatformFile& file){
 void bindInputKernelPlatform(InputKernelObjectServices& services,PlatformFile& file){
     services.createPoll=[&](int32_t size){return file.createPoll(size).fd;};
     services.close=[&](int32_t fd){file.closeDescriptor(fd);};
+}
+InputTokenServices inputTokenPlatformServices(InputObjectServices objects,
+    std::function<uint32_t()> userId,
+    std::function<int32_t(uint64_t,uint32_t)> validDescriptor,
+    std::function<int32_t(uint64_t,uint64_t,uint32_t,uint64_t)> setDescriptor){
+    return {std::move(objects),std::move(userId),std::move(validDescriptor),std::move(setDescriptor),
+        [](const char* path,const char* mode){return reinterpret_cast<uint64_t>(std::fopen(path,mode));},
+        [](void* buffer,uint64_t size,uint64_t count,uint64_t file){
+            return uint64_t(std::fread(buffer,size,count,reinterpret_cast<FILE*>(file)));
+        },[](uint64_t file){return int32_t(std::fclose(reinterpret_cast<FILE*>(file)));},
+        [](const char* text,char** end,int32_t base){return uint64_t(std::strtoull(text,end,base));},
+        []{return int32_t(errno);},[](int32_t error){return std::strerror(error);},
+        [](const char* format,const char* error){std::fprintf(stderr,format,error);}
+    };
 }
 }
