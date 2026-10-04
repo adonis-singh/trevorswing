@@ -158,6 +158,18 @@ struct WarpReplay final : WarpEngine {
   }
 };
 
+struct MissingLaunchInput { const char* detail; };
+
+const ts::Dump* optionalRaw(const ts::Call& c, int phase, const char* name) {
+  const auto* record = phase ? c.post : c.pre;
+  if (!record) return nullptr;
+  for (const auto& def : c.hook->dumps)
+    if (def.phase == phase && def.label == name)
+      for (const auto& dump : record->dumps)
+        if (dump.id == def.id) return &dump;
+  return nullptr;
+}
+
 struct Replay : anim::AnimGraph, ProcEngine {
   uint64_t frame;
   ts::Checker* chk;
@@ -165,6 +177,7 @@ struct Replay : anim::AnimGraph, ProcEngine {
   const ZipToPointLaunch* want;
   Queue ldur, ttt, setrate, setup, request, iflag, attach, height, hash, warp, tpt, ltime, lroot, tis, pready, pres, face, hold, hmove, mmove, tscale;
   const ts::Call* froot = nullptr;
+  const ts::Dump* motionRootVelocity = nullptr;
   const ts::Call* change = nullptr;
   Queue ghash, wclip, fdone, kind, tip;
   WarpReplay warpq;
@@ -258,8 +271,11 @@ struct Replay : anim::AnimGraph, ProcEngine {
   }
   float TimeInState() override { return tis.pop(frame, "TimeInState not recorded")->post_regs().xmm_f(0); }
   Vec3 GraphRootVelocity() override {
+    const ts::Dump* source = froot ? optionalRaw(*froot, 0, "gvel") : motionRootVelocity;
+    if (!source || !source->ok || source->data.size() < sizeof(Vec3))
+      throw MissingLaunchInput{"motion graph-root velocity input missing"};
     Vec3 v;
-    std::memcpy(&v, froot->pre_dump("gvel").data(), sizeof v);
+    std::memcpy(&v, source->data.data(), sizeof v);
     return v;
   }
   Vec3 ClipRootMotion() override { fail(frame, "0x28ccbe0 clip root motion not recorded"); }

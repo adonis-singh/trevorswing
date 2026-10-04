@@ -132,6 +132,7 @@ int main(int argc, char** argv) {
       }
     }
     size_t nHold = 0, nFace = 0, nTrk = 0, nAlign = 0, nIfly = 0, nRoot = 0, nMotion = 0, nChange = 0;
+    size_t nMotionMissing = 0;
     if (rec.hook_by_name("pr_hold")) {
       auto face = rec.calls("pr_face"), up = rec.calls("pr_up"), mset = rec.calls("pr_mset"), tpt = rec.calls("pr_tpt");
       for (auto& c : rec.calls("pr_hold")) {
@@ -203,6 +204,8 @@ int main(int argc, char** argv) {
         if (!h.empty() && !a.empty()) fail(c.frame, "hold and align in one motion");
         q.align = a.empty() ? nullptr : a[0];
         q.froot = r.empty() ? nullptr : r[0];
+        // Fly13a29a0 reads graph+54c directly and does not call FollowRoot13a4310.
+        q.motionRootVelocity = optionalRaw(c, 0, "gvel");
         q.face.v = inside(face, c);
         q.tpt.v = inside(tpt, c), q.ltime.v = inside(ltime, c), q.lroot.v = inside(lroot, c);
         q.tis.v = inside(tis, c), q.pready.v = inside(pready, c), q.pres.v = inside(pres, c);
@@ -218,7 +221,13 @@ int main(int argc, char** argv) {
           q.warpq.alive = en.size() == 1;
           if (q.warpq.alive) q.warpq.hero = &raw(*en[0], 0, "hero"), q.warpq.instance = en[0]->post_regs().rax != 0;
         }
-        PhaseMotion(p, q.hero, c.pre_regs().xmm_f(1), q, q);
+        try {
+          PhaseMotion(p, q.hero, c.pre_regs().xmm_f(1), q, q);
+        } catch (const MissingLaunchInput& missing) {
+          chk.eq_u32(0, 1, missing.detail, c.frame);
+          ++nMotionMissing;
+          continue;
+        }
         if (!q.done()) fail(c.frame, (std::string("motion calls left over: ") + q.left()).c_str());
         checkProc(chk, p, c.post_dump("proc"), "motion processor", c.frame);
         nMotion++;
@@ -249,9 +258,10 @@ int main(int argc, char** argv) {
     }
     std::printf("%s: %zu play rate (%zu SetRate not in the spec's pr_setrate callers, unchecked), %zu intro exit, "
                 "%zu planted, %zu window, %zu start flying calls; %zu speed setups; "
-                "%zu holds (%zu facing, %zu tracker), %zu aligns, %zu intro fly, %zu follow root; %zu motions, %zu phase changes\n",
+                "%zu holds (%zu facing, %zu tracker), %zu aligns, %zu intro fly, %zu follow root; %zu motions, "
+                "%zu motions missing inputs, %zu phase changes\n",
                 dir.c_str(), n[0], nRateUnrecorded, n[1], n[2], n[3], n[4], nSetup, nHold, nFace, nTrk, nAlign, nIfly,
-                nRoot, nMotion, nChange);
+                nRoot, nMotion, nMotionMissing, nChange);
     total += chk.checked;
     rc |= chk.report();
   }
