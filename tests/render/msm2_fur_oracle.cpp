@@ -173,8 +173,7 @@ int main() {
     put(reinterpret_cast<void*>(image.va(0x9f167a8)),0,uint32_t(1));put(reinterpret_cast<void*>(image.va(0x9f16790)),0,uint32_t(0));
     put(reinterpret_cast<void*>(image.va(0x9f167c0)),0,reinterpret_cast<uint64_t>(subset.data()));
     std::array<std::array<uint8_t,0x60>,4> textures{};
-    std::array<uint8_t,0x80> entry{},material{},fur{},layerMapView{};
-    put(reinterpret_cast<void*>(image.va(0x9f94ac8)),0,reinterpret_cast<uint64_t>(layerMapView.data()));
+    std::array<uint8_t,0x80> entry{},material{},fur{};
     put(entry.data(),0x48,reinterpret_cast<uint64_t>(material.data()));put(entry.data(),0x78,reinterpret_cast<uint64_t>(fur.data()));
     for(size_t i=0;i<textures.size();++i)put(fur.data(),0x30+8*i,reinterpret_cast<uint64_t>(textures[i].data()));
     const uint64_t list[]{0,reinterpret_cast<uint64_t>(entry.data())};
@@ -191,7 +190,7 @@ int main() {
         const float layers=std::bit_cast<float>(layersBits),viewWind=std::bit_cast<float>(bits());
         const uint32_t length=bits();put(entry.data(),0x70,layersBits);put(entry.data(),0x74,length);
         put(entry.data(),0x28,(uint64_t(random())<<32)|random());material[0x60]=uint8_t(random());
-        layerMapView[0x2e]=uint8_t(random());layerMapView[0x37]=uint8_t(random());
+        entry[0x37]=uint8_t(random());
         const bool forceDoubleSided=n&2;put(reinterpret_cast<void*>(image.va(0xc0b15fe)),0,uint8_t(forceDoubleSided));
         put(view.data(),0x1b94,viewWind);aligned=n&1;
         records.clear();run(list,1);
@@ -203,7 +202,7 @@ int main() {
         }
         checks+=3;differences+=actual.gpu.instances!=expected.instances;
         differences+=actual.vertex!=(expected.windShader?83u:71u);differences+=actual.pixel!=97;
-        const auto expectedState=tse::msm2FurState(entry,material,layerMapView,forceDoubleSided);
+        const auto expectedState=tse::msm2FurState(entry,material,forceDoubleSided);
         const uint32_t actualWords[]{actual.state.blend,actual.state.raster,actual.state.depth,actual.state.stencilReference};
         const uint32_t expectedWords[]{expectedState.blend,expectedState.raster,expectedState.depth,expectedState.stencilReference};
         for(size_t i=0;i<4;++i){++stateChecks;stateDifferences+=actualWords[i]!=expectedWords[i];}
@@ -218,14 +217,13 @@ int main() {
     std::printf("native fur batch:200000 cases/%zu record/count/program checks/%zu differences,%zu wind,%zu preserved tails,guard%u\n%s\n",
                 checks,differences,wind,preserved,unsigned(guarded),differences?"FAIL":"PASS");
     size_t stateGuards=0;
-    for(size_t missing=0;missing<3;++missing) {
-        try {tse::msm2FurState({entry.data(),missing==0?0x2fu:entry.size()},
-                              {material.data(),missing==1?0x60u:material.size()},
-                              {layerMapView.data(),missing==2?0x37u:layerMapView.size()},false);}
+    for(size_t missing=0;missing<2;++missing) {
+        try {tse::msm2FurState({entry.data(),missing==0?0x37u:entry.size()},
+                              {material.data(),missing==1?0x60u:material.size()},false);}
         catch(const std::invalid_argument&){++stateGuards;}
     }
-    stateDifferences+=stateGuards!=3;differences+=stateDifferences;
-    std::printf("native fur fixed states:172 creations/200000 ordered draw states/%zu checks/%zu differences,guards%zu/3\n%s\n",
+    stateDifferences+=stateGuards!=2;differences+=stateDifferences;
+    std::printf("native fur fixed states:172 creations/200000 ordered draw states/%zu checks/%zu differences,guards%zu/2\n%s\n",
                 stateChecks,stateDifferences,stateGuards,stateDifferences?"FAIL":"PASS");
     // Sources resolved by the original scene collector before 2b49710. No resource,
     // actor, camera, or render-settings lookup is replaced inside the numeric block.

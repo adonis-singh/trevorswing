@@ -67,11 +67,11 @@ std::array<uint32_t,2> msm2FurLod(const Msm2FurLodInput& input);
 // TextureDefaultsInit 2d9ebd9..2d9ee81: original local default RNG, 32 128x128 layers and four mips.
 msm2::assets::Texture msm2FurLayerMap();
 
-// Fixed-state choices in 2b08850. The layer-map SRV (+2e/+37), rather than the mesh,
-// supplies the optional stencil mode/reference. Indices address 2c88630's native state tables.
+// Fixed-state choices in 2b08850: retained mesh entry +2e/+37 supplies the optional
+// stencil mode/reference. Indices address 2c88630's native state tables.
 struct Msm2FurState { uint32_t blend,raster,depth,stencilReference; };
 Msm2FurState msm2FurState(std::span<const uint8_t> entry,std::span<const uint8_t> material,
-                         std::span<const uint8_t> layerMapView,bool forceDoubleSided);
+                         bool forceDoubleSided);
 struct Msm2FurFixedStates {
     std::array<uint32_t,66> blend;
     std::array<std::array<uint32_t,12>,4> raster;

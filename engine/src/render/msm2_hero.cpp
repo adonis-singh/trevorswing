@@ -175,13 +175,13 @@ msm2::assets::Texture msm2FurLayerMap() {
     return texture;
 }
 Msm2FurState msm2FurState(std::span<const uint8_t> entry,std::span<const uint8_t> material,
-                        std::span<const uint8_t> layerMapView,bool forceDoubleSided) {
-    if(entry.size()<0x30||material.size()<0x61||layerMapView.size()<0x38)
-        throw std::invalid_argument("native fur fixed states require entry, material and layer-map view");
+                        bool forceDoubleSided) {
+    if(entry.size()<0x38||material.size()<0x61)
+        throw std::invalid_argument("native fur fixed states require entry and material");
     uint64_t flags;std::memcpy(&flags,entry.data()+0x28,8);
-    const bool stencil=layerMapView[0x2e]&4;
+    const bool stencil=entry[0x2e]&4;
     return {0,uint32_t((forceDoubleSided||(material[0x60]&1))?2:0)+uint32_t((flags>>59)&1),
-            stencil?12u:0u,stencil?uint32_t(layerMapView[0x37]):255u};
+            stencil?12u:0u,stencil?uint32_t(entry[0x37]):255u};
 }
 namespace {
 
