@@ -2868,6 +2868,12 @@ Evidence settings-expressions;no Feel claim.
   motiontails+8834receivertails,originalbodies reused. Added875parentqueries
   allmissing;successfulparent queue/source coverage next,notclaimed. Actual
   source/registry/event and bootstate required;contact-response-motion-shared.
+- 2026-10-04 11:51 physics-runtime: registryupdates0c9149bbd all34PASS,
+  nativeportable each40000/1.48Mwhole-state0, sixphysics360.21s/full45held
+  225engine0/45SHAexact. Public a839b0/a83ae0 frame routes ready; actual
+  metadata/source/virtual/lock/startup/Game providers required. New sole
+  source-list134/193ins ports/all16 prior exact+retained20k oracle prepared,
+  syntax4PASS; new30+full45 sharedproof pending. No live/Feel promotion.
 - 2026-10-04 11:33 physics-runtime: registryupdates9ba native40000/1.48M
   checks0; portable fixture aborts at documented setcsr non-nearest guard,
   pinnedGDB+ELF branch proof. Uses supported nearest+FTZ/DAZ now; native

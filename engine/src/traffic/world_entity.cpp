@@ -100,6 +100,8 @@ void WorldEntityHelper(LiftCpu& cpu,uint64_t target) {
     case 0xa87520:f787030::lift_a87520(cpu);return;
     case 0xa839b0:f787030::lift_a839b0(cpu);return;
     case 0xa83ae0:f787030::lift_a83ae0(cpu);return;
+    case 0xa83720:f787030::lift_a83720(cpu);return;
+    case 0xa83d40:f787030::lift_a83d40(cpu);return;
     case 0x4831d0:case 0xf33740:case 0x1b849c0:EntityModelInfo(cpu,target);return;
     case 0x791610:EntityRegionIndex(cpu);return;
     case 0xc1ea30:WorldComponentQuery(cpu);return;

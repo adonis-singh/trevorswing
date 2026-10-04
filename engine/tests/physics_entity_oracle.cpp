@@ -289,6 +289,8 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
     bool registryActivation=false;
     bool registryLifetime=false;
     bool registryUpdate=false;
+    bool registrySources=false;
+    uint64_t registrySourceParent=0;
     std::array<uint32_t,4> registryUpdateTargets{};
     uint64_t maintenanceCurves=0,maintenanceRamps=0,maintenanceMathImports=0;
     uint64_t materialResponseCurves=0,materialResponseMetadata=0,materialResponseTails=0;
@@ -314,6 +316,21 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
     uint64_t checks=0,responseUpdates=0,responseTails=0,configAllocations=0,configFallbacks=0,modelReferences=0,recordReleases=0,childLookups=0,recordMaterialQueries=0,severityCurves=0,reactionSources=0,predicateTails=0,sourceAllocations=0,sourceBindings=0,sourceTails=0,reactionEvents=0,reactionAllocations=0;
     void call(LiftCpu& c,uint64_t target,bool import) override {
         const auto r=uint32_t(target-base);const auto sp=c.g[4];
+        if(registrySources) {
+            if(!import&&(r==0x1388f0||r==0x138920)) {
+                tse::boot::CallbackRegisters registers;
+                std::memcpy(registers.xmm.data(),c.x,sizeof c.x);std::memcpy(registers.gpr.data(),c.g,sizeof c.g);
+                tse::boot::runCallback(sp,target,registers);
+                std::memcpy(c.x,registers.xmm.data(),sizeof c.x);std::memcpy(c.g,registers.gpr.data(),sizeof c.g);return;
+            }
+            if(import||(r!=0x1fabd50&&r!=0x1fac130&&r!=0x1f9ce90&&r!=0x1fabc80))std::abort();
+            Event event{};event.target=r;std::memcpy(event.g.data(),c.g,sizeof c.g);std::memcpy(event.x.data(),c.x,sizeof c.x);
+            if(r==0x1fac130)std::memcpy(event.payload.data(),reinterpret_cast<void*>(c.g[8]),16);
+            // Mutating terminal services remain independent fixture inputs, not implementations of these leaves.
+            wr<uint8_t>(c.g[1]+0x89,rd<uint8_t>(c.g[1]+0x89)^uint8_t(scenario+1));
+            events.push_back(event);c.g[0]=r==0x1f9ce90?registrySourceParent:uint32_t(0xface0000u|scenario);
+            c.x[0]=simd::set_ss(std::bit_cast<float>(uint32_t(scenario*0x10203u)));return;
+        }
         if(registryUpdate) {
             if(!import&&(r==0x1388f0||r==0x138920)) {
                 tse::boot::CallbackRegisters registers;
@@ -1583,6 +1600,17 @@ extern "C" void entityServiceBody() {
         services.call(entityCallCpu,base+target,false);return;
     }
     const auto after=rd<uint64_t>(entityCallCpu.g[4])-base;
+    if(services.registrySources) {
+        uint32_t target=0;
+        switch(after) {
+        case 0xa838ca:case 0xa83ff6:target=0x1fabd50;break;
+        case 0xa83de6:target=0x1fac130;break;
+        case 0xa83e9f:target=0x1f9ce90;break;
+        case 0xa83f6b:target=0x1fabc80;break;
+        default:std::fprintf(stderr,"native source-list callback after%llx\n",(unsigned long long)after);std::abort();
+        }
+        services.call(entityCallCpu,base+target,false);return;
+    }
     if(services.registryUpdate) {
         uint32_t target=0;
         switch(after) {
@@ -1811,6 +1839,107 @@ int contactRegistry() {
 }
 
 // Original a87520 initializes the registry's retained free lists after mandatory metadata success.
+int contactRegistrySources() {
+    struct State {
+        std::array<uint8_t,0xd080> manager{};
+        std::array<std::array<uint8_t,0x83d0>,3> banks{};
+        std::array<std::array<std::array<uint8_t,0x200>,8>,3> nodes{},records{};
+        std::array<std::array<uint8_t,0x80>,4> references{};
+        std::array<uint64_t,4> externalReferences{};
+        std::array<uint8_t,16> descriptor{};
+        bool operator==(const State&) const=default;
+    };
+    alignas(16) static State state{};
+    alignas(16) static std::array<uint8_t,0x10000> stack{},hostStack{};
+    rootRsp=ptr(stack)+stack.size()-0x108;entityServiceRsp=ptr(hostStack)+hostStack.size()-0x100;
+    std::mt19937_64 random(0xa83720a83d40);
+    tse::traffic::TrafficServiceScope scope(services);services.registrySources=true;
+    constexpr std::array<uint32_t,4> boundaries{0x1fabd50,0x1fac130,0x1f9ce90,0x1fabc80};
+    std::array<std::array<uint8_t,14>,4> saved;
+    for(unsigned index=0;index<boundaries.size();++index) {
+        std::memcpy(saved[index].data(),reinterpret_cast<void*>(base+boundaries[index]),14);
+        patch(base+boundaries[index],reinterpret_cast<uint64_t>(&entityNativeCall));
+    }
+    uint64_t checks=0,bad=0,calls=0,initialSources=0,freed=0,retained=0,empty=0;
+    uint64_t releases=0,updates=0,parents=0,flagCalls=0,referenceDecrements=0,referenceClears=0;
+    for(unsigned caseIndex=0;caseIndex<5000;++caseIndex)for(auto routine:std::array<uint32_t,2>{0xa83720,0xa83d40}) {
+        scenario=caseIndex;currentRoot=routine;
+        auto* bytes=reinterpret_cast<uint8_t*>(&state);for(size_t index=0;index<sizeof state;++index)bytes[index]=uint8_t(random());
+        for(auto& byte:stack)byte=uint8_t(random());
+        const auto manager=ptr(state.manager),row=manager+0x2000+(caseIndex%128)*16;
+        const unsigned length=caseIndex%9;wr<uint16_t>(row+0xc,length?0:0xffff);initialSources+=length;empty+=length==0;
+        wr<uint64_t>(manager+0xd020,0);wr<uint32_t>(manager+0xd018,caseIndex%3?8:0xffff);
+        wr<uint64_t>(base+0x4f1c920,ptr(state.banks));wr<uint32_t>(base+0x4f1c8f8,0x200);wr<uint32_t>(base+0x4f1c8fc,0x200);
+        constexpr std::array<uint8_t,6> modes{0,0x3f,0x40,0xbf,0xc0,0xff};
+        for(unsigned bank=0;bank<3;++bank) {
+            wr<uint64_t>(ptr(state.banks[bank])+0x83b8,ptr(state.nodes[bank]));
+            wr<uint64_t>(ptr(state.banks[bank])+0x83c0,ptr(state.records[bank]));
+            for(unsigned index=0;index<8;++index) {
+                const auto source=ptr(state.nodes[bank][index]),record=ptr(state.records[bank][index]);
+                wr<uint8_t>(source+0x62,bank);wr<uint8_t>(source+0x80,index);
+                wr<uint8_t>(source+0x82,(caseIndex+index)%3?0xff:uint8_t((index+1)%8));
+                wr<uint8_t>(source+0x8d,modes[(caseIndex+index)%modes.size()]);
+                wr<uint64_t>(source+0x18,(caseIndex+index)%3?ptr(state.references[(bank+index)%4]):0);
+                wr<uint64_t>(source+0x20,(caseIndex+index)%4?ptr(state.references[(bank+index+1)%4]):0);
+                wr<uint64_t>(source+0x28,(caseIndex+index)%3?ptr(state.externalReferences[(bank+index)%4]):0);
+                wr<uint64_t>(record+0x198,(caseIndex+index)%3?ptr(state.references[(bank+index)%4]):0);
+            }
+        }
+        for(unsigned index=0;index<8;++index) {
+            wr<uint16_t>(manager+index*4,index+1<length?index+1:0xffff);
+            wr<uint8_t>(manager+index*4+2,index%3);wr<uint8_t>(manager+index*4+3,index);
+        }
+        for(auto& reference:state.references)wr<uint32_t>(ptr(reference)+0x50,uint32_t(random()%32+8));
+        services.registrySourceParent=ptr(state.nodes[2][7]);
+        wr<uint8_t>(services.registrySourceParent+0x8d,caseIndex%2?0xc0:0x3f);
+        for(auto& g:entityInput.g)g=random();
+        for(auto& x:entityInput.x) {std::array<uint64_t,2> words{random(),random()};std::memcpy(&x,words.data(),16);}
+        auto chainLength=[&]() {
+            unsigned count=0;auto index=rd<uint16_t>(row+0xc);
+            while(index!=0xffff&&count<9) {if(index>=8)return 9u;++count;index=rd<uint16_t>(manager+index*4);}
+            return count;
+        };
+        for(unsigned phase=0;phase<2;++phase) {
+            auto input=entityInput;input.g[1]=manager;input.g[2]=row;input.g[8]=uint32_t(random());input.g[9]=ptr(state.descriptor);input.g[4]=rootRsp;
+            const auto before=state;const auto beforeStack=stack;const auto beforeGlobals=saveGlobals();const auto beforeLength=chainLength();
+            std::array<uint8_t,sizeof gd::g_tls_block> beforeTls{};std::memcpy(beforeTls.data(),gd::g_tls_block,beforeTls.size());
+            events.clear();entityInput=input;entityTarget=base+routine;const auto csr=0x1f80u|(caseIndex&4?0x8040:0);simd::setcsr(csr);
+            entityNativeInvoke();entityOutput.g[4]-=8;
+            const auto expected=state;const auto expectedStack=stack;const auto expectedGlobals=saveGlobals();const auto expectedEvents=events;
+            std::array<uint8_t,sizeof gd::g_tls_block> expectedTls{};std::memcpy(expectedTls.data(),gd::g_tls_block,expectedTls.size());
+            state=before;stack=beforeStack;restoreGlobals(beforeGlobals);std::memcpy(gd::g_tls_block,beforeTls.data(),beforeTls.size());
+            wr<uint64_t>(rootRsp,rd<uint64_t>(ptr(expectedStack)+stack.size()-0x108));
+            events.clear();auto actual=input;simd::setcsr(csr);tse::traffic::WorldEntityHelper(actual,base+routine);
+            auto check=[&](bool pass,const char* what) {++checks;if(!pass&&bad++<8)std::printf("source-list%x case%u phase%u %s differs\n",routine,caseIndex,phase,what);};
+            check(state==expected,"whole manager/banks/sources/records/references/descriptor/padding");
+            check(stack==expectedStack,"whole guest stack");check(saveGlobals()==expectedGlobals,"whole globals");
+            check(events==expectedEvents,"fullCPU descriptor/callback order");check(std::memcmp(gd::g_tls_block,expectedTls.data(),expectedTls.size())==0,"actual TLS");
+            for(unsigned r=0;r<16;++r) {
+                check(actual.g[r]==entityOutput.g[r],("g"+std::to_string(r)).c_str());
+                check(std::memcmp(&actual.x[r],&entityOutput.x[r],16)==0,("x"+std::to_string(r)).c_str());
+            }
+            const auto afterLength=chainLength();check(afterLength<=beforeLength,"retained native source chain remains bounded");
+            freed+=beforeLength-afterLength;retained+=afterLength;
+            for(unsigned index=0;index<state.references.size();++index)
+                referenceDecrements+=uint32_t(rd<uint32_t>(ptr(before.references[index])+0x50)-rd<uint32_t>(ptr(state.references[index])+0x50));
+            for(unsigned bank=0;bank<3;++bank)for(unsigned index=0;index<8;++index)
+                referenceClears+=rd<uint64_t>(ptr(before.records[bank][index])+0x198)!=0&&rd<uint64_t>(ptr(state.records[bank][index])+0x198)==0;
+            for(const auto& event:events) {
+                releases+=event.target==0x1fabd50;updates+=event.target==0x1fac130;
+                parents+=event.target==0x1f9ce90;flagCalls+=event.target==0x1fabc80;
+            }
+            entityInput=actual;++calls;
+        }
+    }
+    services.registrySources=false;
+    for(unsigned index=0;index<boundaries.size();++index)std::memcpy(reinterpret_cast<void*>(base+boundaries[index]),saved[index].data(),14);
+    std::printf("native source lists: %llu retained roots/%llu initial nodes/%llu freed+%llu retained/%llu empty chains/%llu release+%llu update+%llu parent+%llu flag calls/%llu atomic refs+%llu cleared records/%llu wholeCPU-stack-TLS-state-order checks/%llu differences%s (borrowed native pools; lower services controlled; actual NULL locks)\n",
+        (unsigned long long)calls,(unsigned long long)initialSources,(unsigned long long)freed,(unsigned long long)retained,(unsigned long long)empty,
+        (unsigned long long)releases,(unsigned long long)updates,(unsigned long long)parents,(unsigned long long)flagCalls,
+        (unsigned long long)referenceDecrements,(unsigned long long)referenceClears,(unsigned long long)checks,(unsigned long long)bad,bad?"":" PASS");
+    return bad||calls!=20000||!initialSources||!freed||!retained||!empty||!releases||!updates||!parents||!flagCalls||!referenceDecrements||!referenceClears?1:0;
+}
+
 int contactRegistryUpdate() {
     struct State {
         std::array<uint8_t,0xd080> manager{};
@@ -2314,7 +2443,8 @@ int main(int argc,char** argv) {
     const bool registry=argc==3&&std::string(argv[2])=="--contact-registry";
     const bool activation=argc==3&&std::string(argv[2])=="--contact-activation";
     const bool registryUpdate=argc==3&&std::string(argv[2])=="--contact-registry-update";
-    if(argc!=2&&!construction&&!registry&&!activation&&!registryUpdate&&!(argc==4&&std::string(argv[2])=="--contact-manager"))return 2;
+    const bool registrySources=argc==3&&std::string(argv[2])=="--contact-registry-sources";
+    if(argc!=2&&!construction&&!registry&&!activation&&!registryUpdate&&!registrySources&&!(argc==4&&std::string(argv[2])=="--contact-manager"))return 2;
     gd::load_images(argv[1]);const auto& image=gd::g_exe;base=image.base;
     if(argc==4)return contactManagerSnapshots(argv[3]);
     uint64_t priorGs=0;if(syscall(SYS_arch_prctl,ARCH_GET_GS,&priorGs))return 2;
@@ -2324,6 +2454,7 @@ int main(int argc,char** argv) {
     if(registry)return contactRegistry();
     if(activation)return contactActivation();
     if(registryUpdate)return contactRegistryUpdate();
+    if(registrySources)return contactRegistrySources();
     constexpr uint32_t roots[]={0x1047ef0,0x1049b30,0x2116df0,0x2116fc0,0x10485c0,0x1079b40,0x1034b90,
         0x104acd0,0x1079b90,0x1003f60,0x13bf4f0,0x1074260,0x1ef7b50,0x104af80,0x1071d60,0x1071e10,0x104bc10,0x104c0b0,0x104bf30,0x1dbeee0,0x1dc1f50,0x1dbecb0,0x1dbefc0,0x1db9580,0x1dbed40,0x1dbedb0,0x1dc1eb0,0x1dc1de0,0x1dc3c60,0x98c610,0x1dbddb0,0x1dbce10,0x1dc33a0,0x1dbe8f0,0x97f9f0,0x1dbe4f0,0x966a80,0x1dc1d10,0x1dbc870,0x1dbfa30,0x1dbbff0,0xa31cf0,0x97e250,0x1dc3bc0,0x1dc3c10,0x1dbdec0,0x1dc2d40,0x1dc2ff0,0x20e8370,0x20e84f0,0x20e84a0};
     std::array<std::array<uint8_t,14>,std::size(roots)-4> leafBytes{};

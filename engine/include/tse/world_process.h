@@ -122,6 +122,10 @@ void PopulationResourceList(LiftCpu& cpu,uint64_t target);
 // a839b0 updates live registered owners, preserving filter gates and active-counter transitions;
 // a83ae0 retires inactive reference objects and updates their source lists with the native clock descriptor.
 // Actual source-list a83720/a83d40, owner/reference virtual calls and lock services remain mandatory.
+// a83720 drains a native owner's source chain, preserving retained links and pooled reference releases;
+// a83d40 processes that chain using RDX owner-row/R8d tick/R9 16B descriptor, returning freed node IDs to D018.
+// Actual4f1c920 banks/4f1c8f8 source stride/4f1c8fc record stride, source owners and initialized locks are required.
+// Lower1fabd50/1fac130/1f9ce90/1fabc80 remain explicit fullCPU services; no metadata/pool input is synthesized.
 void WorldEntityHelper(LiftCpu& cpu,uint64_t target);
 
 // Native entity vf78 getters4831d0/f33740/1b849c0 from installed c1ea70 vtables (e.g.26cf240).

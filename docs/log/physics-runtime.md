@@ -2222,3 +2222,46 @@ previous pending narrative: the portable header supports only nearest.
 No shared SIMD change, relaxed comparison or tolerance. Changed shared
 34-check/full45 pin follows; source/virtual/resource/metadata/initialized
 locks and boot return/Game remain required.
+
+
+### 2026-10-04 11:51 — registry update closure and source-list ports
+
+Published0c9149bbd5c529b6e83d50feb124b1910441d1eb passes all34 checks:
+updates2/2 in6.41s, activation2/2 15.01s, registry2/2 16.72s, old22
+14.48s, sixphysics360.21s. Each native/portable update path40,000 retained
+roots/1,480,000 comparisons0; all transition/filter/reference/queue counters
+match the prior native result. Full45 held/225 engine checks0; exact45
+capture hashes. Metadata/source/virtual terminals still controlled; actual
+NULL lock guards and update parents unpatched. Actual source/resource/lock
+providers, boot return and Game remain open. Final complete.json, not an
+earlier intermediate held verdict, supports the34-check claim. Evidence
+registry-update-fixed-shared; callback/constructor query plus owned helper
+route/API frozen, whole shared boundary files recorded without blocking on
+unrelated peer additions. Failed9ba unsupported-CSR evidence retained.
+
+World11:36 and character-audio11:35 transferred only a83720/a83d40
+source-list body/recipe/API. Corrected source counts134/193 (earlier board
+135/231 labels were wrong). Added only those two complete bodies; all16
+previous helpers byte-identical. Existing owner updates keep mandatory
+service calls, ready to route through these sole implementations. API
+requires RCX manager/RDX owner row, plus R8d tick/R9 16B descriptor for
+a83d40, actual native banks/source and record strides/owners/locks.
+Lower1fabd50/1fac130/1f9ce90/1fabc80 remain explicit fullCPU services;
+no automatic follow, duplicate or terminal default. Source audit saved all
+complete bodies and lower boundaries. Lower source8/27/89ins plus31-ins
+flag tail include additional resource/virtual dependencies; no lower port
+or source-owner initialization claim made here.
+
+New --contact-registry-sources uses borrowed native bank/chain/reference
+inputs, compares both complete original parents twice on retained state,
+and controls only mutating lower terminals. Native NULL-lock guards remain
+unpatched and use canonical boot on the port side. Empty/mixed/free/keep
+chains, nullable/aliased reference links, source flags/parent outputs,
+atomic ref decrements, slot clears, actual node free head and16B descriptor
+compare with every CPU/stack/TLS/global/storage/padding byte and event.
+This is a pool-input oracle, not actual source allocation/startup. Lower
+mock writes do not reimplement their bodies. Supported nearest+FTZ/DAZ
+profiles retained. Four actual-source syntaxchecksPASS; new two numerical
+checks plus previous28/full45 held on one shared pin follow. No unchanged
+sixphysics repeat: their completed0c914 proof retained separately; own18
+helper audit ensures all prior16 instruction bodies unchanged.
