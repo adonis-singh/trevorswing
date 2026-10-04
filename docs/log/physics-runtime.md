@@ -1639,7 +1639,7 @@ that parent stage. Curve/metadata/resource providers follow the direct373
 contract, selected by original return RVAs; the a12ae0 ped tail preserves
 the parent's existing return slot1dc2bfd/1dc2c90. Both owner references and
 material fields remain caller-owned, with no added native null guard.
-Legal per-owner1090/188/c0 flags, native D24 age and49aedf0 mode input vary
+Legal per-owner1090/188/c0 flags, native D24 age and49aedf1 mode input vary
 to exercise actual parent eligibility and output paths. Direct373 inputs
 and random draws are unchanged. Mandatory counts require actual parent
 calls, positive/zero outputs and curve/ped-tail branches. FullCPU, output
@@ -1651,7 +1651,7 @@ providers and boot-created persistent objects remain required, no live/Feel.
 
 ### 2026-10-04 08:33 — persistent record-updater caller proof
 
-Corrected publisheb9c0aa91f095fe311f0d47bc27e2b086b973c7e passes6/6
+Corrected published eb9c0aa91f095fe311f0d47bc27e2b086b973c7e passes6/6
 in307.14s. Each native/portable build matches1.34M entries,19,473,486
 services and36.72M wholeCPU-stack-state-order comparisons. Parent835
 executes17,302 actual426-ins updater calls with3,763 classification-flag
@@ -1666,3 +1666,27 @@ retained, fixed required material outputs only. Public43 slices and original
 production bodies remain unchanged. Evidence contact-response-record-fixed/
 {physics.log,build.json,expected.json,boot-query.json,cmake-target.json}.
 Next actual373 parent composition is queued/checking separately, not proved.
+
+
+### 2026-10-04 08:39 — material-response coverage diagnosis
+
+First e1114390fbe7849ac4b99076928c8b0588e74e8f native entity run
+finishes without numerical differences, then fails the new required parent
+material-response coverage guard. Its full log is retained; no success
+claimed. Read-only attach to the owned portable process was rejected by
+ptrace policy, so no attach retry. Complete original caller audit shows
+1dc2b9f/1dc2c32 use49aedf1, not49aedf0. Corrected that legal fixture input
+to vary the actual mode gate independently; D24 age remains actual input.
+Coverage failure now prints every required count without weakening guards.
+Changed-source check follows; native bodies/thresholds remain untouched.
+
+
+The bounded pinned native hardware-watch diagnostic now completes: parent
+actual373 calls882, positive63/zero819, ped tails132, curves0. It stops as
+currentRoot becomes1dbecb0; full GDB transcript retained coverage.log.
+Both adjacent type3/4/5 owners had complementary188 bit0 fixture inputs,
+so native1dbdfb0/1dbdfc5 always rejected the full curve branch; the ped tail
+occurs earlier and remains positive. Changed only legal owner flags so both
+can clear bit0, retaining set-bit cases. Strict coverage guards unchanged.
+Mode49aedf1 address correction remains; no numerical body/input-register
+patch or further unchanged diagnostic retry. Changed-source suite next.

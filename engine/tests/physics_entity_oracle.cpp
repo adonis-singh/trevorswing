@@ -943,7 +943,8 @@ void setupLeaf(LiftCpu& input) {
         wr<uint32_t>(receiver+0x1e10,historyCounts[scenario%std::size(historyCounts)]);
         wr<uint8_t>(base+0x49f09b7,uint8_t((scenario/7)%2));wr<float>(base+0x2943efc,float(int(scenario%5)-2));
         wr<uint32_t>(base+0x2e97268,scenario*0x40000013u);
-        wr<uint8_t>(base+0x49aedf0,uint8_t(scenario%2));
+        // Native 1dc2b9f/1dc2c32 use mode49aedf1 before the per-owner D24 age gate.
+        wr<uint8_t>(base+0x49aedf1,uint8_t(scenario%3));
         constexpr uint32_t clockEdges[]={0,0xffff,0x10000,0xfffffffe,0xffffffff};
         wr<uint32_t>(base+0x3fa02a0,scenario%7<std::size(clockEdges)?clockEdges[scenario%7]:scenario*0x40000013u);
         input.g[1]=base+0x499e3e0;input.g[2]=packet;input.g[8]=m;input.g[9]=scenario%7==0;
@@ -961,7 +962,8 @@ void setupLeaf(LiftCpu& input) {
             wr<uint8_t>(ptr(heap.instances[j])+0xc,uint8_t((scenario/6+j)%6));
             wr<uint32_t>(e+0x1098,scenario%3?0x70000:0);
             wr<uint8_t>(e+0x1090,uint8_t((scenario/5+j)%4));
-            wr<uint8_t>(e+0x188,uint8_t((scenario/7+j)%2));
+            // Both native owners may clear bit0; complementary bits would reject every curve branch.
+            wr<uint8_t>(e+0x188,uint8_t((scenario/7+j)%3==0));
             wr<uint8_t>(e+0xc0,uint8_t((scenario+j)%2?0x80:0));
             constexpr uint32_t responseAges[]={0,1,999,1000,0xffffffff};
             wr<uint32_t>(e+0xd24,rd<uint32_t>(base+0x3fa02a0)-responseAges[(scenario/2+j)%std::size(responseAges)]);
@@ -1752,7 +1754,10 @@ int main(int argc,char** argv) {
         (unsigned long long)services.responseRecordCalls,(unsigned long long)services.responseRecordFlags);
     if(!services.responseMaterialCalls||!services.responseMaterialCurves||!services.responseMaterialTails||
        !services.responseMaterialPositive||!services.responseMaterialZero) {
-        std::fprintf(stderr,"contact response actual material-response coverage missing\n");return 1;
+        std::fprintf(stderr,"contact response actual material-response coverage missing calls%llu/positive%llu/zero%llu/curves%llu/tails%llu\n",
+            (unsigned long long)services.responseMaterialCalls,(unsigned long long)services.responseMaterialPositive,
+            (unsigned long long)services.responseMaterialZero,(unsigned long long)services.responseMaterialCurves,
+            (unsigned long long)services.responseMaterialTails);return 1;
     }
     std::printf("contact response material: %llu actual373-ins calls/%llu positive+%llu zero outputs/%llu curves+%llu ped tails within835 (required services controlled)\n",
         (unsigned long long)services.responseMaterialCalls,(unsigned long long)services.responseMaterialPositive,
