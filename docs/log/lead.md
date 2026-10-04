@@ -2353,3 +2353,26 @@ first match; signed nonpositive counts, missing names, random64 values and both
 absolute/relative arrays covered. Existing linear200000 roots unchanged.
 Logs heap-budget/{headcheck,checks}.log. Next configured312c7b0 orchestration
 with required actual backend/bookkeeping/pool/profile providers.
+
+2026-10-04 18:05 — configured heap and full bookkeeping parent
+
+InitializeConfiguredHeap312c7b0 now composes actual named MemoryBudget,
+native percentage rounding and small-block fraction conversion, cached size
+count and live config rereads, tracking selection and required pool service.
+InitializeHeapWithBookkeeping312d3b0 preserves the full pointer passed in R9;
+non-NULL bookkeeping selects native mode2. Existing plain InitializeHeap uses
+the same field/backend/snapshot body, with its HeapEnv contract unchanged.
+Backend, bookkeeping allocation, pool31323b0, profile and thread providers
+remain explicit; this does not create a Game Actor or install a heap profile.
+
+Shared ed4c5e743b004307d73146a2610c3d6a2805f425 Linux/Windows builds and
+configured_heap_oracle/portable + settings_input_oracle/portable4/4PASS48.00s.
+Each new path60000 configured+40000 bookkeeping roots/600000 whole heap,
+config, pool, state and ordered service checks0;88112 success/11888 failure,
+30000 percentages/20000 non-NULL bookkeeping bodies/19958 pool calls.
+Original configured/initialize/MemoryBudget/CRC/reference parents remain intact;
+only mandatory backend/pool/allocator/platform services are controlled. Both
+MXCSR modes and callback-mutated config covered. Shared-body refactor retains
+all prior settings tests and their original input/RNG sequences unchanged.
+Evidence game-loop/configured-heap/{headcheck,checks}.log. Native multiheap
+startup, actual profile/registered metadata/component/Actor/time/Game pending.

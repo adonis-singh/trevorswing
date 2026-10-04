@@ -4017,3 +4017,10 @@ original CDtask-list helper reused. Samepin34player routes continue; previous
 seat3 AApre uncovered16d391f failure retained until recordedproof completes.
 Actual vehicle/player/profile/frame providers,seats/IK/Game remain required.
 Evidence construction/mode-query/shared; no live driving/Feel.
+
+2026-10-04 18:05 — lead: complete configured312c7b0/bookkeeping312d3b0 heap
+parents reuse canonical field writes and MemoryBudget. Shared ed4c5e743
+Linux/Windows+new nativeportable and old settings4/4PASS48.00s;each100k roots/
+600k whole-state/order0,19958 pool calls. Original parents intact; required
+backend/bookkeeping/pool/profile services controlled. Actual multiheap startup,
+registered Actor/Game providers remain open,no live/Feel. Logs configured-heap.
