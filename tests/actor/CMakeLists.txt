@@ -498,3 +498,14 @@ target_include_directories(asset_load_request_portable PRIVATE ${PROJECT_SOURCE_
 target_compile_definitions(asset_load_request_portable PRIVATE TSE_SIMD_PORTABLE=1)
 target_link_libraries(asset_load_request_portable PRIVATE msm2port)
 add_test(NAME asset_load_request_portable COMMAND asset_load_request_portable)
+
+add_executable(model_defaults_oracle model_defaults_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(model_defaults_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(model_defaults_oracle PRIVATE msm2port)
+add_test(NAME model_defaults_oracle COMMAND model_defaults_oracle)
+add_executable(model_defaults_portable model_defaults_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp
+    ${PROJECT_SOURCE_DIR}/port/actor/model_defaults.cpp)
+target_include_directories(model_defaults_portable PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_compile_definitions(model_defaults_portable PRIVATE TSE_SIMD_PORTABLE=1)
+target_link_libraries(model_defaults_portable PRIVATE msm2port)
+add_test(NAME model_defaults_portable COMMAND model_defaults_portable)
