@@ -7,6 +7,7 @@
 namespace tse {
 struct FileWriteResult {int64_t count=-1;std::error_code error;};
 struct FileMapping {void* address=nullptr;uint64_t bytes=0;std::error_code error;};
+struct FileDescriptorResult {int32_t fd=-1;std::error_code error;};
 class PlatformFile {
 public:
     PlatformFile();
@@ -14,6 +15,11 @@ public:
     PlatformFile(const PlatformFile&)=delete;
     PlatformFile& operator=(const PlatformFile&)=delete;
     uint64_t pageSize() const;
+    // Physical memfd_create leaf only. Native create_temp_file36650 supplies
+    // its actual name/flags and owns directory fallback; no replacement here.
+    // A successful descriptor belongs to the caller, including its close.
+    FileDescriptorResult createAnonymous(const char* name,uint32_t flags);
+    std::error_code closeDescriptor(int32_t fd);
     // Descriptors are borrowed POSIX/CRT descriptors, never guest fd-object IDs.
     // Writes exactly one zero at offset without changing the descriptor position.
     // Windows has no checked pwrite service yet; it returns operation_not_supported.

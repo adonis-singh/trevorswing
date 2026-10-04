@@ -47,6 +47,24 @@ struct PlatformFile::Impl {
 PlatformFile::PlatformFile():impl_(std::make_unique<Impl>()){}
 PlatformFile::~PlatformFile()=default;
 uint64_t PlatformFile::pageSize() const{return impl_->memory.pageSize();}
+FileDescriptorResult PlatformFile::createAnonymous(const char* name,uint32_t flags){
+#if defined(__linux__)
+    const auto fd=memfd_create(name,flags);
+    return {fd,fd<0?osError():std::error_code{}};
+#else
+    (void)name;(void)flags;return {-1,unsupported()};
+#endif
+}
+std::error_code PlatformFile::closeDescriptor(int32_t fd){
+#if defined(_WIN32)
+    if(fd<0)return badFd();
+    return _close(fd)?std::error_code(errno,std::generic_category()):std::error_code{};
+#elif defined(__unix__) || defined(__APPLE__)
+    return close(fd)?osError():std::error_code{};
+#else
+    (void)fd;return unsupported();
+#endif
+}
 FileWriteResult PlatformFile::writeZero(int32_t fd,uint64_t offset){
 #if defined(__unix__) || defined(__APPLE__)
     static_assert(sizeof(off_t)==sizeof(offset));

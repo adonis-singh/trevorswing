@@ -118,6 +118,31 @@ int main(int argc,char** argv){
         require(!backing.unmap(second.address)&&!backing.unmap(tail.address),"remaining owned views failed teardown");
         require(!backing.truncate(file.fd,page)&&length(file.fd)==page,"file shrink after teardown failed");
         require(lseek(file.fd,0,SEEK_CUR)==137,"failure/teardown changed actual fd position");
+#if defined(__linux__)
+        const auto oldChecks=checks;
+        // Installed36650 actual name/flags; independently inspect real fd/link.
+        const auto anonymous=backing.createAnonymous("wine-mapping",0x10);
+        require(anonymous.fd>=0&&!anonymous.error&&length(anonymous.fd)==0,"actual executable anonymous fd creation failed");
+        std::array<char,256> link{};
+        const auto linkLength=readlink(("/proc/self/fd/"+std::to_string(anonymous.fd)).c_str(),link.data(),link.size());
+        require(linkLength>0&&std::string(link.data(),size_t(linkLength))=="/memfd:wine-mapping (deleted)","caller name not retained by actual anonymous fd");
+        require(fcntl(anonymous.fd,F_GETFD)==0,"anonymous fd caller flags silently changed");
+        require(backing.writeZero(anonymous.fd,page*2).count==1&&!backing.truncate(anonymous.fd,page*2),"anonymous fd backing initialization failed");
+        const auto anonymousA=backing.mapShared(anonymous.fd,page,page),anonymousB=backing.mapShared(anonymous.fd,page,page);
+        require(anonymousA.address&&anonymousB.address&&!anonymousA.error&&!anonymousB.error,"actual anonymous shared views failed");
+        for(size_t i=0;i<page;++i)static_cast<uint8_t*>(anonymousA.address)[i]=uint8_t(i*29+23);
+        require(!backing.closeDescriptor(anonymous.fd),"actual anonymous fd close failed");
+        struct stat closedStat{};require(fstat(anonymous.fd,&closedStat)==-1&&errno==EBADF,"anonymous descriptor remained open");
+        for(size_t i=0;i<page;++i)require(static_cast<uint8_t*>(anonymousB.address)[i]==uint8_t(i*29+23),"closing fd discarded retained shared mapping");
+        require(!backing.unmap(anonymousA.address)&&!backing.unmap(anonymousB.address),"closed-fd map release failed");
+        const auto invalidFlags=backing.createAnonymous("actual-error",UINT32_MAX);
+        const auto nativeInvalid=memfd_create("actual-error",UINT32_MAX);const auto nativeError=errno;
+        require(nativeInvalid==-1&&invalidFlags.fd==-1&&invalidFlags.error.value()==nativeError&&invalidFlags.error.category()==std::generic_category(),"anonymous flags/error not passed to actual OS");
+        const auto invalidName=backing.createAnonymous(nullptr,0x10);
+        require(invalidName.fd==-1&&invalidName.error==std::errc::bad_address,"anonymous invalid pointer replaced by a default name");
+        require(backing.closeDescriptor(-1)==std::errc::bad_file_descriptor,"actual close error lost");
+        std::printf("anonymous file:installed wine-mapping/flags10, actual name/flags/errors/two-map lifetime after close/%llu new checks0 (old%llu retained)\n",(unsigned long long)(checks-oldChecks),(unsigned long long)oldChecks);
+#endif
         std::printf("platform file:actual page%llu/%llu checks0; pwrite1/position/truncate/two-map/cross-process/growth/owned teardown/errors PASS\n",(unsigned long long)page,(unsigned long long)checks);
         return 0;
     }catch(const std::exception& error){std::fprintf(stderr,"platform file: %s\n",error.what());return 1;}
