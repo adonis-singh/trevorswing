@@ -1160,7 +1160,7 @@ int worldManagerOracle(bool linked=false) {
 }
 
 // Original93e670 builds its encoded-pool reference stores; allocation services are controlled.
-int worldReferenceConstructorOracle() {
+int worldReferenceConstructorOracle(bool nativeStorage=false) {
     std::array<uint8_t,1293> original{};std::memcpy(original.data(),(void*)G(0x93e670),original.size());
     struct alignas(16) Heap {
         std::array<uint8_t,0x60> object{},poolA{},poolB{},manager{};
@@ -1170,22 +1170,32 @@ int worldReferenceConstructorOracle() {
         std::array<std::array<uint8_t,33*0x40>,2> records{};
         std::array<uint8_t,16> effect{};
     } heap;
+    struct alignas(16) Storage {
+        std::array<std::array<uint8_t,0x20>,2> nodes{};
+        std::array<uint64_t,18> blocks{};
+        std::array<uint8_t,2720*64> data{};
+    } storage;
     alignas(16) std::array<uint8_t,4096> stack{};
     const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x108);
-    std::array<uint64_t,2> returns{reinterpret_cast<uint64_t>(heap.headers[0].data()),
-        reinterpret_cast<uint64_t>(heap.headers[1].data())};
+    std::array<uint64_t,4> returns{reinterpret_cast<uint64_t>(heap.headers[0].data()),
+        nativeStorage?reinterpret_cast<uint64_t>(storage.nodes[0].data()):reinterpret_cast<uint64_t>(heap.headers[1].data()),
+        reinterpret_cast<uint64_t>(heap.headers[1].data()),reinterpret_cast<uint64_t>(storage.nodes[1].data())};
     entityLeafReturns=reinterpret_cast<uint64_t>(returns.data());
     entityLeafTagAddress=G(0x3200ff0);entityLeafZeroTag=0xffffffff;
     entityLeafTouch=reinterpret_cast<uint64_t>(heap.effect.data());
-    for(const auto tag:{0x159880u}) {
-        const auto at=G(tag);
+    const std::vector<uint32_t> leaves=nativeStorage?std::vector<uint32_t>{0x18b0,0x18a0}:std::vector<uint32_t>{0x159880};
+    unsigned leafIndex=0;
+    for(const auto tag:leaves) {
+        const auto at=nativeStorage?G(0x3200200+32*leafIndex++):G(tag);
         wr<uint16_t>(at,0x05c7);wr<int32_t>(at+2,int32_t(entityLeafTagAddress-(at+10)));
         wr<uint32_t>(at+6,tag);wr<uint16_t>(at+10,0x25ff);wr<uint32_t>(at+12,0);
         wr<uint64_t>(at+16,reinterpret_cast<uint64_t>(&entityNativeLeaf));
+        if(nativeStorage) {wr<uint8_t>(G(tag),0xe9);wr<int32_t>(G(tag)+1,int32_t(at-(G(tag)+5)));}
     }
     struct Service final:tse::traffic::TrafficServices {
-        std::vector<EntityLeafEvent> events;const std::array<uint64_t,2>& returns;
-        explicit Service(const std::array<uint64_t,2>& r):returns(r) {}
+        std::vector<EntityLeafEvent> events;const std::array<uint64_t,4>& returns;
+        bool nativeStorage;tse::traffic::BootTrafficServices boot;
+        explicit Service(const std::array<uint64_t,4>& r,bool actual):returns(r),nativeStorage(actual) {}
         void call(LiftCpu& cpu,uint64_t target,bool import) final {
             const auto rva=liftCode(target);
             if(!import&&rva==0x1e700f0) {
@@ -1201,19 +1211,28 @@ int worldReferenceConstructorOracle() {
 #endif
                 return;
             }
-            if(import||rva!=0x159880||events.size()>=returns.size())std::abort();
+            if(nativeStorage&&!import&&(rva==0x159880||rva==0x159a90||rva==0x15a180||rva==0x15d270)) {
+#ifdef TSE_BOOT_WORLD_FRAME
+                boot.call(cpu,target,false);
+#else
+                tse::traffic::WorldList(cpu,target);
+#endif
+                return;
+            }
+            if(import||(nativeStorage?(rva!=0x18b0&&rva!=0x18a0):rva!=0x159880)||events.size()>=(nativeStorage?4u:2u))std::abort();
             events.push_back({cpu,rva});wr<uint8_t>(entityLeafTouch,0x3e);
             cpu.g[0]=returns[events.size()-1];std::memcpy(cpu.x,entityLeafVector.data(),16);
         }
-    } service(returns);
+    } service(returns,nativeStorage);
     struct Clock final:tse::timer::TimerHost {uint64_t counter() final {std::abort();}} clock;
     tse::traffic::BootWorldFrame frame(clock,reinterpret_cast<uint64_t>(gTeb));
     tse::traffic::TrafficServiceScope services(service);
     std::mt19937_64 random(0x93e6709412e0ull);
     uint64_t checks=0,bad=0,smallDivisions=0,wideDivisions=0,recordCount=0;
     entityNativeTarget=G(0x93e670);
-    for(unsigned trial=0;trial<20000;++trial) {
+    for(unsigned trial=0;trial<(nativeStorage?2000u:20000u);++trial) {
         for(unsigned i=0;i<sizeof heap;++i)reinterpret_cast<uint8_t*>(&heap)[i]=uint8_t(random());
+        if(nativeStorage)for(size_t i=0;i<sizeof storage;i+=8)wr<uint64_t>((uint64_t)&storage+i,random());
         std::array<uint8_t,0x140> beforeGlobals{};for(auto& v:beforeGlobals)v=uint8_t(random());
         std::memcpy((void*)G(0x3ed9940),beforeGlobals.data(),beforeGlobals.size());
         const auto pa=reinterpret_cast<uint64_t>(heap.poolA.data()),pb=reinterpret_cast<uint64_t>(heap.poolB.data());
@@ -1235,22 +1254,32 @@ int worldReferenceConstructorOracle() {
             wr<uint64_t>(pool+8,first-stride*index);wr<uint64_t>(pool+0x20,stride);
             wr<uint64_t>(pool+0x38,reinterpret_cast<uint64_t>((i?heap.bitmapB:heap.bitmapA).data()));
             wideDivisions+=stride>0xffffffff;smallDivisions+=stride<=0xffffffff;
-            const auto n=uint32_t(1+(trial*(i?7:1))%33);recordCount+=n;
-            wr<uint32_t>(returns[i]+8,(uint32_t(random())&0xffff0000)|n);
-            wr<uint64_t>(returns[i]+0x10,reinterpret_cast<uint64_t>(heap.records[i].data()));
+            const auto n=nativeStorage?(i?64u:2560u):uint32_t(1+(trial*(i?7:1))%33);recordCount+=n;
+            if(!nativeStorage) {
+                wr<uint32_t>(returns[i]+8,(uint32_t(random())&0xffff0000)|n);
+                wr<uint64_t>(returns[i]+0x10,reinterpret_cast<uint64_t>(heap.records[i].data()));
+            }
+        }
+        if(nativeStorage) {
+            const auto manager=reinterpret_cast<uint64_t>(heap.manager.data());
+            const uint32_t start=trial%64,capacity=2624+trial%32;
+            wr<uint32_t>(manager,2720);wr<uint64_t>(manager+8,reinterpret_cast<uint64_t>(storage.data.data()));
+            wr<uint64_t>(manager+0x10,reinterpret_cast<uint64_t>(storage.blocks.data()));
+            wr<uint16_t>(manager+0x18,1);wr<uint16_t>(manager+0x1a,18);wr<uint64_t>(manager+0x20,0);
+            storage.blocks[0]=(uint64_t(capacity)<<32)|start;
         }
         const auto globalsBefore=rd<std::array<uint8_t,0x140>>(G(0x3ed9940));
         for(unsigned i=0;i<sizeof(LiftCpu)/8;++i)wr<uint64_t>((uint64_t)&entityInputCpu+8*i,random());
         entityInputCpu.g[1]=reinterpret_cast<uint64_t>(heap.object.data());entityInputCpu.g[4]=rsp;
         for(auto& lane:entityLeafVector)lane=uint32_t(random());
-        for(auto& v:stack)v=uint8_t(random());const auto beforeStack=stack;const auto beforeHeap=heap;
+        for(auto& v:stack)v=uint8_t(random());const auto beforeStack=stack;const auto beforeHeap=heap;const auto beforeStorage=storage;
         entityLeafCalls=0;entityLeafEvents={};entityLeafCursor=reinterpret_cast<uint64_t>(entityLeafEvents.data());
         entityCpuInvoke();entityOutputCpu.g[4]-=8;
-        const auto expectedCpu=entityOutputCpu;const auto expectedStack=stack;const auto expectedHeap=heap;
+        const auto expectedCpu=entityOutputCpu;const auto expectedStack=stack;const auto expectedHeap=heap;const auto expectedStorage=storage;
         const auto expectedGlobals=rd<std::array<uint8_t,0x140>>(G(0x3ed9940));
         const auto expectedEvents=entityLeafEvents;const auto expectedCalls=entityLeafCalls;
-        if(expectedCalls!=2)return 2;
-        stack=beforeStack;heap=beforeHeap;
+        if(expectedCalls!=(nativeStorage?4u:2u))return 2;
+        stack=beforeStack;heap=beforeHeap;storage=beforeStorage;
         std::memcpy((void*)G(0x3ed9940),globalsBefore.data(),globalsBefore.size());
         std::memcpy(reinterpret_cast<void*>(rsp),expectedStack.data()+stack.size()-0x108,8);
         LiftCpu cpu=entityInputCpu;service.events.clear();
@@ -1267,18 +1296,21 @@ int worldReferenceConstructorOracle() {
         bool eventsSame=service.events.size()==expectedCalls;
         for(unsigned i=0;i<service.events.size();++i)
             eventsSame&=service.events[i].target==expectedEvents[i].target&&!std::memcmp(&service.events[i].cpu,&expectedEvents[i].cpu,sizeof cpu);
-        checks+=5;
-        if((!cpuSame||!heapSame||!stackSame||!globalsSame||!eventsSame)&&bad++<8)
-            std::printf("world reference%u CPU%d heap%d stack%d globals%d events%d\n",trial,cpuSame,heapSame,stackSame,globalsSame,eventsSame);
+        const bool storageSame=!nativeStorage||!std::memcmp(&storage,&expectedStorage,sizeof storage);
+        checks+=nativeStorage?6:5;
+        if((!cpuSame||!heapSame||!stackSame||!globalsSame||!eventsSame||!storageSame)&&bad++<8)
+            std::printf("world reference%u CPU%d heap%d stack%d globals%d events%d storage%d\n",trial,cpuSame,heapSame,stackSame,globalsSame,eventsSame,storageSame);
     }
     entityLeafReturns=0;
     if(std::memcmp(original.data(),(void*)G(0x93e670),original.size()))return 2;
-    std::printf("%sworld reference20000 cases/80000 actual slot pops/40000 controlled storage calls/%llu narrow divisions/%llu wide divisions/%llu retained records/%llu fullCPU+heap+stack+globals+order checks/%llu mismatches: %s\n",
+    std::printf("%sworld reference%u cases/%u actual slot pops/%u %s calls/%llu narrow divisions/%llu wide divisions/%llu retained records/%llu fullCPU+heap+stack+globals+order checks/%llu mismatches: %s\n",
 #ifdef TSE_BOOT_WORLD_FRAME
         "actual boot: ",
 #else
         "direct export: ",
 #endif
+        nativeStorage?2000u:20000u,nativeStorage?8000u:80000u,nativeStorage?8000u:40000u,
+        nativeStorage?"controlled allocation (actual storage)":"controlled storage",
         (unsigned long long)smallDivisions,(unsigned long long)wideDivisions,(unsigned long long)recordCount,
         (unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
 }
@@ -1750,11 +1782,12 @@ int main(int argc,char** argv) {
     const bool manager=argc==3&&!std::strcmp(argv[2],"manager");
     const bool linked=argc==3&&!std::strcmp(argv[2],"linked");
     const bool reference=argc==3&&!std::strcmp(argv[2],"reference");
+    const bool referenceStorage=argc==3&&!std::strcmp(argv[2],"reference-storage");
     const bool storage=argc==3&&!std::strcmp(argv[2],"storage");
     const bool storageHelpers=argc==3&&!std::strcmp(argv[2],"storage-helpers");
     const bool vehicleAi=argc==3&&!std::strcmp(argv[2],"vehicle-ai");
     const bool proxies=argc==3&&!std::strcmp(argv[2],"proxies");
-    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!storage&&!storageHelpers)return 2;
+    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!storage&&!storageHelpers)return 2;
     const auto image=pe::map(argv[1]);base=image.base;
     if(registration)return registrationOracle();
     if(count)return populationCountOracle();
@@ -1766,7 +1799,7 @@ int main(int argc,char** argv) {
     if(lists)return worldListOracle();
     if(flags)return populationFlagsOracle();
     if(manager||linked)return worldManagerOracle(linked);
-    if(reference)return worldReferenceConstructorOracle();
+    if(reference||referenceStorage)return worldReferenceConstructorOracle(referenceStorage);
     if(storage)return worldStorageOracle();
     if(storageHelpers)return worldStorageHelpersOracle();
     entityNativeTarget=G(0xfed690);
