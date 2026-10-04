@@ -13,7 +13,7 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
   unchanged old-suite rerun or changed-build resume. Root/primary-ownerSTOP aware.
 - Read-only scratch/testset-verify/audit_run14.py --partial checks source/manifest
   hashes, expected job grid, completed counters/statuses against the frozen parser and
-  all existing logs;7897-job checkpoint0 consistency errors/1545 remaining. No tests
+  all existing logs;8477-job checkpoint0 consistency errors/965 remaining. No tests
   rerun or verification promotion. At completion run without --partial; it refuses
   missing planned jobs. Preserve audit-input-results.json for exact checkpoint SHA.
 - Nonpass evidence now retains saved rc/counters/log first-lines separately for high/
@@ -26,6 +26,9 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
 - Beam launch_proc original139/emptylog reproduced exactly once under GDB: null
   Replay::froot on native Fly13a29a0. Lead owns reader guard/coverage; next-natural
   gvel capture merged9a63e5d13. Original result/pin stays unchanged.
+- Original low_swings graph134 reproduced once:ClipNode→Node→Clock→Advance throws
+  index164/size164. Mileschain Run134 is actual17points versus16 dumped; lead owns
+  typed input guard. Original errors remain in Run14, never replaced by current fixes.
 - Early fresh failures handed to owners: Dive inlineFall caller capture/reader gap,
   camera recording-local controller roles, Zip byte58, Miles Run4336 clip/rate and
   actual graph events/joints. Lead/animator own fixes; run14 stays unchanged to end.
@@ -40,6 +43,27 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
 - tools/verify_run.sh freezes runner and guarded hashes; checkpoints save completion
   order. Existing interruption recovery4/4 and real snapshot/resume/rc/hash4/4 PASS.
   Shared heavy/quiet scheduling stays current-main policy; no duplicate required job.
+
+## 2026-10-04 05:15 — Additional original aborts and coverage
+
+Saved8477/9442 jobs have0 artifact consistency errors,965 remaining including all
+228 once checks.6937PASS/1325EMPTY/163FAIL/52PART retain18,957,150,888 recognized
+checks/163,615 mismatches. Verifier1949743 and exact completion watcher2114179
+continue the same immutable d52d62254 pin. Capture quiet windows briefly paused
+heavy jobs; no suite restart, changed-source resume or numerical promotion.
+
+Eleven new original nonpass records bring additional-failure-handoff.json to74
+unique cases. Exact8477 source43c17531da6aaab63192e521b18436f95642bf8d47325df436ae47cbf527da05
+and the earlier7897 source remain separate immutable artifacts. New abilities_ground
+graph entity181/290,fall47/47/root75/75,17unsupported retain the original failures;
+7002 native dt inputs include2927 differing from frame dt. Owners received the logs.
+
+low_swings graph original134 is reproduced ONCE by exact pinned binary/argv under
+GDB:Graph::ClipNode→Node→Clock→Advance throws vector index164/size164. Debug unit
+completion does not imply test PASS. Separate Mileschain state_run134 at6476 has
+actual17points requiring612B versus576B captured. Exact raw header/sequence/pointer
+are retained; no second replay was needed. Typed reader guard remains lead-owned,
+future count-sized capture is harness-owned. Frozen log/results are unchanged.
 
 ## 2026-10-04 04:35 — Original graph and Run checkpoint
 
