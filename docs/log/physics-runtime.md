@@ -2310,7 +2310,7 @@ Native a83c90 descriptor uses constant lanes1/3 at261ba30 and mask3 at
 indexes record+BE with ring*34. Existing caller-only tests' raw descriptors
 remain valid; their narrative clock label meant callback-fed numeric inputs,
 not actual wall-clock providers. New actual leaf fixture selects ring0..3
-and explicitly NULL optional28fdc90 source manager. No runtime time/pool
+and explicitly NULL optional289dc90 source manager. No runtime time/pool
 state injected; real initialized producer remains required.
 
 Added --contact-registry-leaves beside the unchanged lower-controlled
@@ -2323,3 +2323,17 @@ this NULL-branch fixture. Four actual-source native/portable syntaxchecks
 PASS. Newtwo numeric+old30/full45 held shared pin next; no full4-lower or
 startup/Game/Feel verification claimed. Actual owner/resource/metadata/lock
 producers and complex pose oracle remain open.
+
+
+### 2026-10-04 12:22 — small-leaf fixture address correction
+
+Shared e1819c4e0 native/portable both faulted before comparison(0.89s),
+so none of the older30 or held45 replay jobs ran. One bounded pinned GDB
+identified original78f862 hash lookup through the real source-manager
+virtual tail. The fixture incorrectly null-initialized28fdc90; the actual
+a9c579 RIP-relative read is289dc90(a9c580+1e01710), also used at1fac224.
+Corrected only that fixture global and its whole-state snapshot address,
+not any production body/input generator or virtual-tail guard. Failed
+registry-leaves-shared/leaves.log and registry-leaves-fault.{gdb,sh,log}
+retained. Optional manager still explicit NULL; nonnull virtual tail and
+complex1fac130 independent numerical proof stay open. New shared pin next.
