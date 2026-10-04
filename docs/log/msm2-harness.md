@@ -25,14 +25,56 @@
   Lead owns the matching answer reader. Native proc3b8 changes while the host
   discarded the actual JumpAction gravity field. The changed consumer passes
   native200k handler/order checks and restores the old27-frame graph-time/rate
-  prefix and Fall145. Next confirming run is the same valid6484 full874-row host
-  session on its published build; newKind10/11 native coverage remains absent
-  from that37-hook reference and must stay an explicit failure. Existing225539/743-row failures,
+  prefix and Fall145. The full874-row host003511 run completes onfc192/core729f,
+  but its full channels/answers still fail: host30818/standalone30164 differences,
+  first camera169, clip173 and velocity186. NewKind10/11 native coverage remains
+  absent from that37-hook reference; the current reader also ignores311 such
+  host records. Lead owns explicit rejection and the next causal boundary.
+  Existing225539/743-row failures,
   18027/18305 answer differences and old reference gaps remain frozen.
-- Capture and audit units are finished; games/quiet locks are free. All current
+- Capture and audit units are finished; games/quiet locks are free. Host003511
+  has470/486 playing, root step19.2deg, shown camera0 cuts/raw Follow2FAIL. First
+  hand-back557→677 has2s upright/no fall; later805 has only1.134s and fails.
+  No video is encoded or labeled READY. All current
   source contracts/raw checks live in delivery-fall/{answer-reference,
   jump-gate-reference}. Standalone real Actor loading remains lead-owned and
   unready for a live capture. Preserve inherited worktrees and current WIP.
+
+### 10-05 00:43 — Full changed-gravity session retains the next actual failures
+
+One GTA session, phase1-fall-gravity-20261005-003511, completes on published
+fc192fe9608cc77eb3bb4cfe46ff32153e14b10c with actually loaded core SHA1
+729f9132a0650cee272fd99b6bd6acc371633f33. All874 controls and written native f64
+dt values match the valid6484 reference, with no split or tail crop. Handover is
+its own117. Unit320373a4/owner855136/session855138/game855574 finishes rc0;
+all game/quiet locks are released. No native retake, pacing or full-set rerun.
+
+Playback is470/486, maximum root yaw step19.2deg. The actual displayed-camera
+source passes every cut check; raw Follow retains2 failures. First hand-back557
+through677 supplies two upright seconds, no fall/ragdoll/on-foot violations;
+minimum root-up0.6797. A later wall-crawl hand-back805 has only1.134 seconds
+before the frozen874-row ending and fails the required observation. The first
+collector aborted on that unavailable two-second end; its original StopIteration
+log stays intact. The changed collector reports missing tail evidence and saves
+the contact sheet. Viewed9sheet:Trevor jumps, swings, dives, crouch-lands, walks,
+hangs briefly on a wall and stands. No new capture was needed for this review.
+
+The full production report retains756 channel rows and fails: camera distance
+first169, Fall clip173, velocity/energy/rope186, height192 and path199. Both
+answer runs complete rc1: host30818 and standalone30164 numerical differences.
+The older six missing definitions are captured in6484, but newKinds10/11 have
+99/212 host records and no native Vf30/Vf27 PRE coverage there. The current
+reader ignores those311 records; this is separately handed to Lead for explicit
+coverage rejection, never treated as a zero-difference result. Earliest116
+tracker differences include ASLR pointer words plus mover716/TM inputs; Lead
+owns source/hosting diagnosis. The old15ab physical split is not copied to this
+new source. No tolerance, omitted mismatch, inferred native field or encoding.
+
+Evidence: session delivery-summary.json and delivery-sheet.jpg;
+delivery-fall/answer-reference/gravity-comparison/{manifest,report}.json,
+gravity-answer-kind-census.json, gravity-audit.log and gravity-audit-tail.log.
+Next confirming run requires the observed reader/hosting or source blocker to
+change. Standalone Actor remains unavailable for a live capture. No READY.
 
 ### 10-05 00:32 — Measured two-input EOS boundary preserves missing cameras
 

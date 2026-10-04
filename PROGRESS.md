@@ -2585,6 +2585,9 @@ video indices only. Exact native-row/display-latency correspondence remains unpr
 
 Verifier a0392b829 pins runner source/hash with the build and propagates exceptions through tee;
 four shell/reflink snapshot/resume/failure checks pass, preserving shared heavy scheduling.
+2026-10-05 00:43 — msm2-harness confirms the published gravity fix through one full host session.
+fc192/core729f run003511 completes874 exact controls/f64 rows;470/486playing/root19.2deg, displayedcamera0cuts/rawFollow2FAIL. Handback557..677 has2s upright0fall/rag; later805 leaves1.134sFAIL. Viewed9sheet:TrevorSwing/dive/crouchland/walk/wallhang. Full756-row channelFAIL; host30818/standalone30164 answerdifferences retained, plus311ignoredKind10/11 records lackingnativePRE (Leadreader handoff). Firstcamera169/clip173/velocity186; no oldphysicalsplit copied, no encode/READY. Collector nowpreservesmissing-tail failure+sheet; originalabortlog kept. Games/jobsfinished, docs/log/msm2-harness.md00:43.
+
 2026-10-05 00:32 — msm2-harness closes the measured multi-input EOS reader blocker.
 Version3 accepts only a measured contiguous post-recording suffix, preserving all missing cameras/PAD/sequence fields.39 saved/controlled guardsPASS; savedv1/v2 maps exact. Existing7399 join proves1067images/876candidate input rows; final876/877+2encoded images remain unavailable, independentPrimary/PAD proof absent/no companion. Originalfailure/source hashes untouched. Previously viewed9sheet:Peterroofjump/leap/land,0Swing; no game/render/READY. Next confirming run is changedgravity consumer +valid6484 full874host inputs, retaining Kind10/11 nativecoverageFAIL. docs/log/msm2-harness.md00:32.
 
