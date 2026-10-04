@@ -3042,3 +3042,8 @@ helpers16e3610/16e36a0 complete;100k startup900k+200k helper1.2M checks0,
 6.69s+full45held traffic22/23/24 port-native45/0+engine225/0,11SHAexact.
 46boot routes;1288 prior body hashes retained. Runtime providers/seats/IK/Game
 remain open,no Feel. construction/role-helpers/shared;docs/log/vehicle-runtime.md.
+2026-10-04 09:26 — lead: native array assignment3150510 shared495938c6c
+Linux/Windows+nativeportable2/2PASS47.85s;30k roots/27300 fatal edges/715
+resets/1636 appends/475 substitutions,whole Reader/owner/order0;21.954M/
+21.953M total0. Boolean dispatch corrected in production; unused reset arg
+excluded by actual call contract. Typed backends/Actor remain required.

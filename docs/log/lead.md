@@ -1751,3 +1751,29 @@ Shared75218e5876841800c4b0b45271d8f88bd5cb4973 Linux/Windows+nativeportable
 pairs; whole array+token+Reader+service order0 across all four FTZ/DAZ modes.
 Combined21,772,862 comparisons0/path. Array3150510 orchestration and actual
 backing/context/parser/Actor providers still required; no live/Feel claim.
+
+
+2026-10-04 09:26 — Native Settings array assignment
+
+4ab8f3f59 ports3150510 using canonical lexer/unit/input substitution and
+314f9c0 element writer. Initial nonnull selected array is a native precondition
+provided by31525b0; unsupported mode guards precede context lookup. Context,
+typed reset/append and string clear/store backends remain mandatory. Fixed
+arrays zero at authored width, ignore excess writes, then warn; dynamic arrays
+use returned append index and reread storage/type after the callback. Argument
+substitution restores only native0x140 Reader prefix; max argument persists.
+
+First original comparison exposed my omitted boolean literal (mask accepts
+5/9/10); productionaff36810a fixes it with native/fixtures unchanged. Next
+comparison exposed numeric reset adapter reading an unused third register.
+495938c6c restricts context to actual string-reset calls in the public contract
+and fixture adapter. Failed logs retained; no range/tolerance/source patch.
+
+Shared495938c6c5718de298e8fcd92802fa66ebacd27d Linux/Windows+nativeportable
+2/2PASS47.85s. Each30k parent calls/27300 fatal edges/715 resets/1636 appends/
+171 warnings/475 substitutions/15 string stores,whole Reader/buffers/owner/
+service order0. Combined21,954,058 native/21,952,790 portable comparisons0;
+address-dependent allocator stream differences explain totals. Existing120k
+element calls and201 embedded caller roots retained. Source typed backends/
+actual parser error boundary/resource/component/Actor hosting remain open.
+Evidence settings-array-assignment/{boolean,reset-contract} and LastTest.log.
