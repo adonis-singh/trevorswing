@@ -277,7 +277,7 @@ void AssignArray(Reader& reader,uint32_t operation,ArrayEnv& env) {
     int32_t index=0;
     if(selected[1]==2) {
         array=Read<uint8_t*>(selected+0x10);
-        if(!operation)env.ResetArray(selected[0],Read<void*>(array),reinterpret_cast<uint32_t*>(array+8),context);
+        if(!operation)env.ResetArray(selected[0],Read<void*>(array),reinterpret_cast<uint32_t*>(array+8),selected[0]==10?context:nullptr);
     } else if(selected[1]==1) {
         void* storage=Read<void*>(selected+0x10);
         const uint32_t count=Read<uint32_t>(selected+4);

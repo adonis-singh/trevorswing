@@ -161,7 +161,7 @@ struct StringAssignmentEnv : NameAssignmentEnv {
     virtual void AssetField(void* field,const char* text,uint32_t bytes,uint64_t hash,void* context) = 0;  //30c8730
 };
 struct ArrayEnv : StringAssignmentEnv {
-    virtual void ResetArray(uint8_t type,void* storage,uint32_t* count,void* context) = 0;  //315060b..3150732 typed reset calls
+    virtual void ResetArray(uint8_t type,void* storage,uint32_t* count,void* context) = 0;  //315060b..3150732;context only for string type10
     virtual void ClearStrings(void* storage,uint32_t count,void* context) = 0;  //30c4910
     virtual uint32_t AppendArray(uint8_t type,void* array,uint32_t* count,uint32_t* capacity,void* context) = 0;  //3150b00..3150bab
     virtual void ArrayWarning(Reader&,const char* format,uint64_t first,uint64_t second) = 0;  //314fc00

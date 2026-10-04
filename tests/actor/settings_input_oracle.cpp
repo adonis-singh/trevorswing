@@ -663,7 +663,7 @@ struct ArrayServices final : ArrayEnv {
 } arrayServices;
 void* MSABI NativeArrayContext(void* object,void* metadata) {return arrayServices.StructContext(object,metadata);}
 template<uint8_t Type> void MSABI NativeArrayReset(void* storage,uint32_t* count,void* context) {
-    arrayServices.ResetArray(Type,Type==15?storage:Read<void*>(storage),count,context);
+    arrayServices.ResetArray(Type,Type==15?storage:Read<void*>(storage),count,Type==10?context:nullptr);
 }
 template<uint8_t Type> uint32_t MSABI NativeArrayAppend(void* array,uint32_t* count,uint32_t* capacity,void* context) {
     return arrayServices.AppendArray(Type,array,count,capacity,context);
