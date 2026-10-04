@@ -108,6 +108,7 @@ void SeatedTaskCall(LiftCpu& cpu,uint64_t routine) {
     case 0x16e36a0: fdd2140::lift_16e36a0(cpu);return;
     case 0x16e7d50: fdd2140::lift_16e7d50(cpu);return;
     case 0x16e3310: fdd2140::lift_16e3310(cpu);return;
+    case 0x16e40e0: fdd2140::lift_16e40e0(cpu);return;
     case 0x162d430: fdd2140::lift_162d430(cpu);return;
     case 0x162d380: fdd2140::lift_162d380(cpu);return;
     default: liftBadTarget(0x16d8e20,liftCode(routine));

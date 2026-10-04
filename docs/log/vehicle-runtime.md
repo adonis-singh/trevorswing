@@ -1280,3 +1280,38 @@ boot-created ped/world/seats/IK/Game providers remainrequired,no Feel.
 removed83 retired development objectfiles/oracle executables,2467MiB. Exact
 manifest construction/retired-dev-artifacts.txt;all source/scripts/logs/
 verdicts/captures and currentselection/initialization/gate artifacts retained.
+
+## 2026-10-04 10:40 — native vehicle gate and actual caller TLS
+
+World transferred16e40e0 new canonical151-instruction body/export10:16.
+DDadds ONLYthisbody1291→1292,all1291 prior body hashesexact,no otherbody
+change/removal. Existingactualcached-role16e7d50 reused via native services;
+player/controller/seat/group/CRTguard services remainmandatory. Actualvehicle/
+ped flag tests and ordered nativecalls retained,includingcontroller vf28.
+PublicSeatedTaskCall/nativebinder expose51st root on completecallerCPU/stack,
+existing2 knownboot command overrides unchanged. NativeGS58/TLS634/static
+guard and cached group read/write stay source-driven,no initialized bypass.
+
+Existingoracle --aa-gate runs actualoriginalstartup/helpers/packetwriters/
+getter/initialization/gate unpatched. Requiredprofile/frame/player/controller/
+lookup/guard services controlled identically. Test's controller virtual service
+is explicitly fixture-only,not a runtimeclass/provider. Nativecode and lifted
+code borrow SAMEownedTEB via actualGS and NativeTebScope;GS restored onexit.
+TypedTLSslots vary2..5;coldguard0/epoch−1 andwarmguard2/epoch3 inputs exercise
+actualheader/footer/cached-ID path. EntireTLS/slot/guard/group/state/order/RSP
+and rawEAX return compared. Sourceboolean isAL;rawEAX pointer-prefixbits
+remainexact and are not normalized to1/0. Player/menu/seat/rawflag/duration
+inputs include±0/finite/Inf/NaN andcontroller virtual present/missing cases.
+Every13th directcase suppliesNULLtaskvehicle;originalreturnsarepreserved.
+
+Native+portable each100k startup900k+helpers1.2M+writers1.2M+getter800k+
+initialization600k+gate800k=5.5M checks0. Finaldirectgate100k/800k0,53056
+ALpositive,9service counts100000/100000/100000/80870/11824/21089/3244/3244/
+9916 allpositive;3244 coldguardheader+footer callbacks. Originalnon-null
+edge set retained separately(51947positive). Prior11modes18.9M0 eachretained;
+onlyoracleobject rebuilt for additionalnullvehiclecases;the two previously
+built owned production objects retained against the same shared70f7b888f pin. construction/gate/{body-audit.json,
+dev.status,dev.exit,native.log,portable.log,native-edges.log,portable-edges.log,
+edges.status,edges.exit,native-*.log,portable-*.log}. Sharedfullregression
+follows publication. Actualboot-created profiles/heap/player/TEB/guard/
+controller/frame producers,seats/IK/Game and original-record/Feel remainopen.
