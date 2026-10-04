@@ -102,7 +102,7 @@ rewritten slot 0x1d0644c. The targets do not depend on the caller, so `engine/to
 by emulating each call of the tree into the protection's `.text` on the dump; they are `lift_boot.sh`'s roots
 `guarded` (25; a second pass over the tree they add finds none).
 
-The obfuscated code also reads `rdtsc` (the host counts from the frame counter at 3 GHz, 100 ticks per read) and
+The obfuscated code also reads physical `rdtsc`, through tse/simd.h independently of the game frame counter, and
 `cpuid`: the host answers leaves 0, 1, 7 and 0x80000000-0x80000004 with the recording machine's values (AMD Ryzen 9
 9950X3D). 0x238d0d0 reports AES-NI only on GenuineIntel, so GTA's software AES runs for the packfile, as on the
 reference; the `aes*` instructions elsewhere go through tse/simd.h.
@@ -918,8 +918,8 @@ runtime validates either observed native layout. No startup bypass/boot return.
 
 `ProtectionServices` requires two physical clock readers and the actual
 controller. `timestampCounter` supplies the original RDTSC value; `systemTimeLow`
-supplies the cached DWORD read at `7ffe0014` by `533d316`. The existing boot's
-protection timestamp model is not silently reused by this entry. The installed
+supplies the cached DWORD read at `7ffe0014` by `533d316`. Both the guard and
+boot now use physical counter sources; the 3GHz/+100-read model is removed. The installed
 OS SDK probe `wine_probe --shared-system-time` made512 page reads: both high
 words and preserved LastError matched on512;34 actual shared-time changes.
 Shared time lagged the fresh FILETIME API by355..160497 hundred-nanosecond units;
@@ -998,3 +998,14 @@ calls. All5 clock/guard tests pass11.50s; old guard1539 each,shared writer80,002
 and conversion1M checks remain exact. Runtime scheduling is still required;
 full startup has never returned and first native posted input,
 window lifecycle, protected-zone PEB and domain initialization remain required.
+
+
+Published e195f8412 also removes the legacy boot::host::rdtsc QPC-derived model.
+The actual source test adds1024 independent physical boot-counter brackets
+without any Game/QPC initialization:2694 checks0,1/1PASS3.35s. The bounded
+shared-library startup probe reaches native black paint, then its window worker
+aborts at the required unbound posted-message source (rc134). Startup does not
+return; no gameplay/render acceptance follows. Evidence:
+boot/physical-rdtsc-shared.log,physical-clock-boot.log. The next input work reads
+the installed X11 converter's adjustment during actual native window events,
+rather than using a measured clock offset as a production constant.

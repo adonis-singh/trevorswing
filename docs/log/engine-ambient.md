@@ -1482,3 +1482,12 @@ advancesit,within actualgettimeofday brackets. Threeuninitializedguards+
 duplicateinit reject,offUIgetter reject. Oldguard1539each/sharedwriter80002/
 conversion1M0 retained. Watcher20582complete0; physicalbootclock6102 remains
 queued,newwatcher57622 runs ONLYchanged actualsource test afterpublish.
+
+Physicalbootcounter6102→e195f8412 Linux/Windows+1/1PASS3.35s,2694checks0 incl1024
+bootcounter brackets withoutGame/QPCinit. Old3GHz/+100stand-in removed. Allprior
+clock/writer/guard positives retained. Realclock boundedXvfbstartup10616 (probe
+PID3155064) reachesnativepaint0,thenabort134 unboundactualposted-message source;
+no bootreturn. Probe/workerPID verifieddead,no game/prefix jobs. Test57622ended0.
+Renderer clockgettertransfer returned52; sharedprotectionzone extension handed
+World49(requiredactualgs60PEB+2,no zero default). Nextfirstinputanchor SDKreads
+actualwinex11adjustment acrosscreation/pump+earlyindependentX11events;no gamehook.
