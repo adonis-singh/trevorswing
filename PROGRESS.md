@@ -2571,6 +2571,9 @@ video indices only. Exact native-row/display-latency correspondence remains unpr
 
 Verifier a0392b829 pins runner source/hash with the build and propagates exceptions through tee;
 four shell/reflink snapshot/resume/failure checks pass, preserving shared heavy scheduling.
+2026-10-04 23:47 — msm2-harness closes six missing native answer definitions for the Fall→Swing→landing target.
+One bounded37-hook reference has2894 new complete pairs/0unreadable and874actualPAD/f64 rows.1064native image identities proven; all1068encoded images retained,4 after-recorder EOS images/finalscript873 unavailable. Seventeen suffix-reader guardsPASS and savedv1 map unchanged. Viewed9sheet:Peterjump/Swing/dive/railing landing. Independent Primary/PAD proof and early host Jump/Fall phase remain blocked; no pairedGTA/SBS/READY. Oldreference/743-row failures retained. Evidence docs/log/msm2-harness.md23:47 andanswer-reference/.
+
 2026-10-04 23:26 — msm2-harness qualifies the same finished capture and preserves its remaining SBS failure.
 Separate witnessed split168 report keeps all743 original channel rows/values, complete862-input execution/full landing tail and226Swing clip rows; channels and displayed Feel pass. Original unsplit comparison/raw Follow failures remain. Lead e23f completed answer logs rc1 each:6 missing hooks,18027 host/18305 standalone numeric differences; early117/138/145 phase/hosting audit remains host-owned. Existing report now saves failed outputs/status/counters and stops before encoding;13 saved/controlled guardsPASS,25 source hashes unchanged,0 games/replays/encodes. No passing SBS/READY. Evidence docs/log/msm2-harness.md23:26 andpresent-remap/matched-host/qualification.
 

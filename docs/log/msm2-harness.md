@@ -68,6 +68,44 @@
   still requires selected compositor commit/present ID→PipeWire SPA sequence.
 
 
+### 10-04 23:47 — Missing answer families captured; EOS stays unavailable
+
+One bounded native take, `dev/peter_fall_answer_1004` (rec SHA256
+6484fac627d946dda1cb6487e9bef125dfc00dbb8fd8eac98b33dd98350514d2), adds six
+canonical definitions to the unchanged 31-hook presentation reference. All six
+were genuinely absent definitions in the old reference. The new 37-hook take
+has 2,894 complete pairs across them, with no unreadable dumps: three InitAnim
+queries once each, tm_pointlaunch 1,328, gt_gather 1,562 and SwingJump once.
+Four other defined hooks remain captured-zero; no missing input is replaced.
+
+The original seven controls and measured millisecond spans remain unchanged;
+the new actual 769 scripted plus 105 observed tail rows are authoritative: 874
+PAD/f64 rows, 14.609332 seconds. Host must use these inputs after independent
+Primary/PAD phase proof. The frozen 15ab reference, 225539 host, original failures
+and legacy timestamp maps remain intact. Viewed nine-frame answer-reference
+sheet: Peter jumps, swings, dives and settles upright on a railing. Capture unit
+d1d5b176/owner728841/game728926 finished rc0; game and quiet locks released.
+
+Exact same-thread application/device IDs and QueuePresent→commit→fence→ordered
+PipeWire image evidence prove 1,064 images through native tick 3870. All 1,068
+encoded images remain retained. Four final images have measured IDs 3871..3874
+whose synchronous scope starts after the complete recorder boundary QPC
+376158910990. The final PAD3871/script873 has no captured Present/final basis;
+it remains unavailable. One further producer buffer was not encoded at EOS.
+No nearest-time or constant-ID offset, camera fill, discarded image or retake.
+
+The existing presentation reader now accepts an explicit audited unavailable
+EOS suffix only after a complete recording boundary and a continuous proved
+prefix. It rejects interior gaps, guessed camera/PAD/hook identity, torn tails,
+wrong boundary and hidden missing inputs. Seventeen saved/controlled cases pass;
+the saved version-1 map is unchanged. New map publication waits for the host's
+independent Primary/PAD proof. Early host Jump/Fall phase remains unresolved;
+the deferred-entry experiment changed no prefix values and is not a fix.
+No paired GTA, SBS encode, READY or acceptance promotion. Evidence:
+`data/scratch/msm2-harness/delivery-fall/answer-reference/` (hook coverage,
+image join, suffix-reader checks and sheet); original failed audit log retained.
+
+
 ### 10-04 23:26 — Same capture qualified; answer failures keep SBS blocked
 
 The finished `phase1-fall-present-settled-20261004-225539` is now qualified against

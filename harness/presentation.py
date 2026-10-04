@@ -9,7 +9,8 @@ SOURCE_FILES = ('rec.bin', 'session.json', 'video.mp4', 'video_frames.csv')
 
 def validate_map(data: dict, hashes: dict) -> dict[int, int]:
     """Validate the frozen source and complete encoded sequence; gaps stay gaps."""
-    if data.get('version') != 1:
+    version = data.get('version')
+    if version not in (1, 2):
         raise RuntimeError('unsupported native presentation map')
     if any(data.get('source_hashes', {}).get(name) != hashes[name] for name in SOURCE_FILES):
         raise RuntimeError('native presentation map belongs to a different recording/video')
@@ -22,9 +23,12 @@ def validate_map(data: dict, hashes: dict) -> dict[int, int]:
            for v in data['proof_hashes'].values()):
         raise RuntimeError('invalid native presentation proof hash')
     images = data.get('images', [])
-    if not images or len(images) != data.get('encoded_images'):
+    unavailable = data.get('unavailable_images', [])
+    if version == 1 and unavailable:
+        raise RuntimeError('legacy native map cannot hide unavailable images')
+    if not images or len(images) + len(unavailable) != data.get('encoded_images'):
         raise RuntimeError('incomplete native encoded image sequence')
-    if [r['video_frame'] for r in images] != list(range(len(images))):
+    if [r['video_frame'] for r in images + unavailable] != list(range(data['encoded_images'])):
         raise RuntimeError('native encoded image sequence is missing or repeated')
     start, count = data['script_start_frame'], data['actual_pad_rows']
     vmap, basis = {}, {}
@@ -49,6 +53,26 @@ def validate_map(data: dict, hashes: dict) -> dict[int, int]:
     missing = [i for i in range(count) if i not in vmap]
     if data.get('missing_script_images') != missing:
         raise RuntimeError('native presentation map conceals missing script images')
+    if unavailable:
+        # Recorder stops before video EOS; measured later IDs remain visible as
+        # unavailable suffixes, never as a fabricated final camera/PAD sample.
+        end = data.get('recording_end', {})
+        last_tick = data['native_script_start_tick'] + count - 1
+        if (end.get('qpc', 0) <= 0 or end.get('file_size', 0) <= 0 or
+                end.get('complete_bytes') != end['file_size'] or
+                end.get('final_pad_frame') != start + count - 1 or
+                end.get('final_captured_present_tick') != last_tick - 1 or
+                max(r['native_tick'] for r in images) != last_tick - 1 or
+                missing != [count - 1]):
+            raise RuntimeError('unavailable native suffix lacks its complete recording boundary')
+        for row in unavailable:
+            if (row.get('reason') != 'Present after hook recording ended' or
+                    row.get('native_tick', -1) < last_tick or
+                    row.get('observed_qpc_low', 0) <= end['qpc'] or
+                    row.get('observed_qpc_high', 0) <= row['observed_qpc_low'] or
+                    row.get('device_id', 0) <= 0 or row.get('present_tid', 0) <= 0 or
+                    any(row.get(k) is not None for k in ('basis_hex', 'pad_frame', 'script_frame', 'present_seq'))):
+                raise RuntimeError('unavailable native suffix contains an inferred camera/PAD identity')
     return vmap
 
 
