@@ -784,3 +784,42 @@ No gameplay/render/current-set/SBS/Feel claim. Lead08:20 confirms actualActor/ti
 producer remains open (resource38/40, Scene/ActorPoolAcquire/component startup,
 Settings/profile/context/storage). Native driver/resource/config and SDK-provider
 inputs remain gates. Harness owns matching capture and acceptance pipeline.
+
+## 2026-10-04 09:48 — User charge-jump speed complaint: diagnostic clock cause
+
+The user reports that charge jump feels sped up in
+`data/recordings/gta/phase1-device-1004/scene.mkv`. This task is independent of
+standalone Actor creation. The preserved old capture used
+`charge_charge.pad`, explicitly authoring 1/30 second for every actual GTA
+consumer frame, while the consumer ran near 60 Hz. `Host::tick` applies that
+column through `padScriptDt`, replacing its usual six-frame native clock.
+
+Actual current-row intervals, including each row's dt and beginning at the
+preceding CSV row's QPC timestamp:
+
+- Hosted frames 3353–3601: 8.299917 simulation seconds over 4.148407 QPC seconds,
+  ratio 2.000748.
+- Airborne frames 3491–3601: 3.699963 simulation seconds over 1.852854 QPC seconds,
+  ratio 1.996899.
+- Within charge (3353–3490, excluding the first dt to match the endpoint interval):
+  4.566621 simulation seconds over 2.269454 QPC seconds, ratio 2.012211.
+
+The encoded video is correctly timed: 2,479 frames have PTS elapsed 42.014 seconds
+against capture monotonic elapsed 42.014634 seconds, ratio 0.999985. Changing its
+playback speed would conceal the simulation clock error. On 1,297 actual rows
+outside authored script intervals, `input_dt` agrees with the six-frame mean of
+native `dt` within 0.667 microseconds, the CSV rounding bound. These inactive rows
+prove the existing fallback input clock; they do not prove an active no-script
+jump. The old charge starts before video frame zero, so no complete native-row
+mapping or SBS timing is claimed. Viewed `charge-sheet.png`: Trevor crouches,
+jumps above the plaza, lands and stands.
+
+Evidence and input SHA hashes:
+`data/scratch/host-integration/charge-timing/old-clock-audit.json`.
+Harness ACK 09:47: reuse its existing runner for one bounded capture containing
+(1) the same 420 raw input rows without the authored dt column and
+(2) raw device input with no plugin pad script. Both require actual clock/video
+checks and a full two-second landing window. Preserve native physics/tuning,
+old capture and reference/camera failures. No runtime slowdown is indicated.
+The pad-script API comment now distinguishes differential replay time from live
+clock time; there is no executable change. Replacement capture is pending.

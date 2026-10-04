@@ -37,7 +37,8 @@ int padScriptLoadDevice(const std::string& path, int startFrame, int currentFram
 bool padScriptStep(int frameCount);
 
 // The traversal's step on this frame: the dt of the row read on it when the script has a dt column (MSM2's frame
-// time, so both games cover the same time per row), else GTA's frame time.
+// time for differential replay), else the supplied live clock. Host::tick supplies the native six-frame mean;
+// an authored dt is not paced to wall time and must be omitted in a real-time diagnostic capture.
 float padScriptDt(int frameCount, float frameTime);
 
 }  // namespace msm2host
