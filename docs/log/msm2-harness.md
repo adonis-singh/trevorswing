@@ -68,6 +68,43 @@
   still requires selected compositor commit/present ID→PipeWire SPA sequence.
 
 
+### 10-04 22:19 — Measured native image identity and matching-host preparation
+
+The changed native reference `dev/peter_fall_present_remap_1004` preserves the
+seven original controls,31 curated hooks and the installed recorder/observer.
+Original installed NVAPI trace plus vkd3d latency logging measures3654 complete
+same-Windows-thread application-ID→device-ID→OK scopes; no offset is assumed.
+All1510 captured native Present packets/markers/status checks match one measured
+scope and one actual Vulkan marker4/5 pair. The worker's actual OOB markers,
+QueuePresent, immutable Wayland commit, selected texture, completed GPU fence,
+whole ordered PipeWire sequence and encoded prefix link all1052 encoded images
+without an identity gap. One sequence reset and one unencoded EOS buffer remain.
+The legacy timestamp map retains its17 holes unchanged.
+
+Host-integration independently matches all1510 Present ticks to one actual
+Primary context clock/basis;4904 native source/copy/B5 checks are exact. Raw
+nonprimary/null-view dump gaps remain explicitly counted. Actual761 scripted
+PADs plus101 observed source-0 tail rows provide862 native f64 dt rows,14.536883s.
+Candidate displayed rows0..860 are contiguous; row861 has no encoded image.
+PAD→hero/camera consumption phase is still being audited before this candidate
+becomes the SBS map. Viewed nine-frame sheet:Peter perches, jumps, swings,
+releases/dives, lands and stands upright. Capture exited0 and released its locks.
+
+The first matching GTA confirmation on dc8a5b22a/core0a958e99a89c56e87fe06ac717158aa18fc3f52a
+stopped before playing any traversal inputs: GTA camera yaw still moved0.172deg
+per10frames at the300-frame preparation deadline. The preparation wait now allows
+900frames while retaining the0.02deg stability threshold and all acceptance
+limits. Failed session `phase1-fall-present-matched-20261004-221610` is preserved;
+this is no traversal verdict or camera-runtime change. Python syntax/diff pass;
+queued normally and published6e0ea1340. Next confirming run uses the same actual
+PADs after the phase audit; no pacing reconfirmation/full suite/READY.
+
+Evidence: `delivery-fall/present-remap/{native-image-join,native-image-packets,
+check,host-input}.json`, `sheet.jpg`; independent source proof in
+`scratch/host-integration/camera/peter_fall_present_remap_1004-view-clock.json`.
+Native recSHA15ab1061cec47a96a9e2d545ceec7c6573f55085740cf7db7780e31ec1966bc8;
+NVAPI traceSHA5f1a789b2cfb93708f79206392500dd81fbb1bf51e536838d2185d9971e2007c.
+
 ### 10-04 21:41 — Current displayed-image blocker
 
 The local capture-only Gamescope3.16.31 observer removes the neutral protocol/encoder
