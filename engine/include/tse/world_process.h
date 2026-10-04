@@ -86,6 +86,7 @@ void ApplyPopulationModelResource(LiftCpu& cpu);
 void CachePopulationModelResource(LiftCpu& cpu);
 
 // d8b2e0 parses authored POP_SCHEDULE data; six native record helpers retain their own lifetimes.
+// d90520 parses the authored zone overrides; d905e0 applies them to live zones and schedule indices.
 // File/token/integer/hash and heap services, plus constructed model banks, remain mandatory.
 void PopulationSchedule(LiftCpu& cpu,uint64_t target);
 

@@ -50,6 +50,8 @@ void PopulationSchedule(LiftCpu& cpu,uint64_t target) {
     case 0xdad750:fd8cd20::lift_dad750(cpu);return;
     case 0xdad890:fd8cd20::lift_dad890(cpu);return;
     case 0xdadc20:fd8cd20::lift_dadc20(cpu);return;
+    case 0xd90520:fd8cd20::lift_d90520(cpu);return;
+    case 0xd905e0:fd8cd20::lift_d905e0(cpu);return;
     default:liftBadTarget(0xd8b2e0,liftCode(target));
     }
 }

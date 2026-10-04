@@ -3190,3 +3190,5 @@ Details docs/log/host-integration.md.
 "yes that video looks good". Charge-jump timing complaint closed with measured
 native/live-clock evidence above. Camera/reference failures and full charged-jump
 SBS/Feel remain open; no additional pacing reconfirmation capture requested.
+
+2026-10-04 09:48 — world-population: schedule7roots e5ca17fc4 Linux/Windows+58/58PASS39.09s,direct+boot each5000/25k wholeCPU-bank-stack-globals-order0;7790groups/2922grows/229129allocs/145402frees/2.356M canonicalhashcalls,max5312. All11prior bodies exact,137CPU routes. Fixture2048-bound/target-name failures corrected,failedlogs retained;required file/CRT/heap/model producers+protectedstartup/liveworld open,noFeel. Evidence population-schedule-checked-suite.log;docs/log/world-population.md.
