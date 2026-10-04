@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <random>
 #include <vector>
 #include <asm/prctl.h>
@@ -18,6 +19,31 @@ alignas(16) std::array<uint8_t,1<<20> heap;
 size_t cursor=0;
 uint64_t allocatorOwner=0;
 std::vector<Call> calls;
+template<class T> T read(uint64_t p){T v;std::memcpy(&v,reinterpret_cast<void*>(p),sizeof v);return v;}
+void writePhaseSchema(std::ostream& out,uint64_t base,uint8_t feature){
+    const auto owner=base+0x29c7b10,entries=read<uint64_t>(owner+0x18);
+    const auto count=read<uint16_t>(owner+0x20);
+    out<<"{\"feature29cb211\":"<<unsigned(feature)<<",\"entry_count\":"<<count<<",\"entries\":[";
+    for(unsigned k=0;k<count;++k){
+        if(k)out<<',';
+        out<<"{\"index\":"<<k<<",\"init_rva\":"<<read<uint64_t>(entries+k*40)-base<<'}';
+    }
+    out<<"],\"phases\":[";unsigned phases=0;
+    // Field sources are the actual156e00 traversal, not guessed registration order.
+    for(auto node=read<uint64_t>(owner+0x130);node;node=read<uint64_t>(node+0x10)){
+        if(phases++)out<<',';
+        out<<"{\"phase\":"<<read<uint32_t>(node)<<",\"groups\":[";unsigned groups=0;
+        for(auto group=read<uint64_t>(node+8);group;group=read<uint64_t>(group+0x18)){
+            if(groups++)out<<',';
+            const auto indices=read<uint64_t>(group+8);const auto length=read<uint16_t>(group+0x10);
+            out<<'[';
+            for(unsigned k=0;k<length;++k){if(k)out<<',';out<<read<uint32_t>(indices+k*4);}
+            out<<']';
+        }
+        out<<"]}";
+    }
+    out<<"]}";
+}
 __attribute__((ms_abi)) uint64_t allocate(uint64_t owner,uint64_t size,uint64_t alignment,uint64_t flags){
     if(owner!=allocatorOwner||alignment>4096||(alignment&&(alignment&(alignment-1))))std::abort();
     const auto align=alignment?alignment:16;
@@ -37,7 +63,9 @@ __attribute__((ms_abi)) uint64_t allocatorGroup(uint64_t owner,uint32_t group){
 }
 
 int main(int argc,char** argv){
-    if(argc!=3)return 2;
+    if(argc!=3&&argc!=4)return 2;
+    std::ofstream schema;
+    if(argc==4){schema.open(argv[3]);if(!schema)return 2;schema<<"{\"source\":\"native aa2f70,1561f0,78e0; traversal156e00\",\"samples\":[";}
     auto image=pe::map(argv[1]);
     auto library=pe::map(argv[2],0x5e0000000000);
     const auto memsetImport=library.export_va("memset");
@@ -82,6 +110,7 @@ int main(int argc,char** argv){
         std::memcpy(reinterpret_cast<void*>(image.va(0x3fd17f0)),metadataGuard.data(),metadataGuard.size());
         vtable[8]=reinterpret_cast<uint64_t>(&allocate);vtable[10]=reinterpret_cast<uint64_t>(&release);vtable[12]=reinterpret_cast<uint64_t>(&allocatorGroup);
         cursor=0;calls.clear();initializeMetadata();initializeMetadata();construct(image.va(0x29c7b10));registration();registration();
+        if(schema&&trial<2){if(trial)schema<<',';writePhaseSchema(schema,image.base,feature);if(trial==1)schema<<"]}\n";}
         std::array<uint8_t,0x188> expected{};
         std::memcpy(expected.data(),reinterpret_cast<void*>(image.va(0x29c7af0)),expected.size());
         auto expectedMetadata=metadata;auto expectedMetadataGuard=metadataGuard;
