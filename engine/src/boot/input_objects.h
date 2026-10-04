@@ -70,7 +70,7 @@ private:
     std::array<uint64_t,2> objects_,blocks_,freeBlocks_;
     uint64_t nextId_=0;
 };
-enum class InputObjectKind {Process,Thread,Window,Desktop,Mapping};
+enum class InputObjectKind {Process,Thread,Window,Desktop,Mapping,EventSync,Fd,HandleTable};
 // Native linker definitions. Code fields hold source identities for the required
 // typed dispatcher; they are never callable host pointers. Type counters are live.
 class InputObjectTypes {
@@ -80,7 +80,7 @@ public:
     InputObjectTypes& operator=(const InputObjectTypes&)=delete;
     uint64_t ops(InputObjectKind);
 private:
-    std::array<std::array<uint64_t,21>,5> ops_;
+    std::array<std::array<uint64_t,21>,8> ops_;
     alignas(8) std::array<std::array<uint32_t,14>,5> types_;
 };
 }
