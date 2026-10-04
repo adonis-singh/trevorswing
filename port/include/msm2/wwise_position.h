@@ -95,11 +95,14 @@ uint8_t* FindAudioObject(std::span<const uint8_t,0x38> registry,uint64_t object)
 // Native4d692e0, sorted listener-key array+10/count18 at actual audio context+c0.
 const uint64_t* FindAudioListenerKey(std::span<const uint8_t,0x20> keys,uint64_t object);
 using AudioObjectRegistry=std::span<uint8_t,0x40>; //buckets28/count30/cap34/live38
-struct AudioObjectRegistryEnv : AudioObjectPositionEnv {
-  virtual uint8_t* AllocateObject(uint32_t bytes) = 0; //pool4,120B
-  virtual uint8_t* AllocateObjectNode() = 0;           //pool0,24B
+struct AudioObjectBucketEnv {
   virtual uint8_t* AllocateObjectBuckets(uint64_t bytes) = 0; //pool0/flags0
   virtual void FreeObjectResource(uint32_t pool,uint8_t* resource) = 0;
+  virtual ~AudioObjectBucketEnv() = default;
+};
+struct AudioObjectRegistryEnv : AudioObjectPositionEnv,AudioObjectBucketEnv {
+  virtual uint8_t* AllocateObject(uint32_t bytes) = 0; //pool4,120B
+  virtual uint8_t* AllocateObjectNode() = 0;           //pool0,24B
   virtual void DestroyObject(uint8_t* object) = 0; //complete4df0340 still required
   virtual bool UsesListener(uint8_t* actualContextKeys,uint64_t object) = 0; //4d692e0
 };
@@ -109,7 +112,7 @@ struct AudioObjectRegistrationContext {
   std::span<uint8_t,0x38> defaultPosition; //actualmutablec2ea070; nativepadding34 is preserved
   uint8_t*& audioContexts;              //actualc2e8d28 list, next10
 };
-uint32_t GrowAudioObjectRegistry(std::span<uint8_t,0x10> buckets,uint32_t minimum,AudioObjectRegistryEnv& env); //4ddb760
+uint32_t GrowAudioObjectRegistry(std::span<uint8_t,0x10> buckets,uint32_t minimum,AudioObjectBucketEnv& env); //4ddb760
 uint32_t RegisterAudioObject(AudioObjectRegistrationContext&,uint64_t object,AudioObjectRegistryEnv& env); //4ddb2d0
 struct AudioObjectLifetimeEnv : AudioObserverDrainEnv,AudioVoiceContextDestroyEnv {
   virtual void FreeObjectObserverList(uint8_t*) = 0; //pool0
@@ -124,6 +127,16 @@ struct AudioObjectRemovalEnv : AudioVoiceContextReleaseEnv {
 void RemoveAudioObject(AudioObjectRegistry,uint64_t object,AudioObjectRemovalEnv&); //4ddcad0
 //4ddc900: retain key−2 and optional actual sorted listener keys; no invented hero/listener IDs.
 void RemoveUnretainedAudioObjects(AudioObjectRegistry,uint8_t* actualContextKeys,AudioObjectRemovalEnv&);
+struct AudioObjectRetainEnv {
+  virtual void ReviveVoiceContext(uint8_t*) = 0; //4d8ba20→4ddb5c0, actual active-emitter registry required
+  virtual ~AudioObjectRetainEnv() = default;
+};
+uint8_t* RetainAudioObject(std::span<const uint8_t,0x38>,uint64_t object,AudioObjectRetainEnv&); //4ddaef0
+//Actual c2ea998 ptr0/count8/capc/live10; native low32 ADDRESS hash and component next70.
+using ActiveAudioEmitterRegistry=std::span<uint8_t,0x18>;
+uint32_t GrowActiveAudioEmitterRegistry(std::span<uint8_t,0x10>,uint32_t minimum,AudioObjectBucketEnv&); //4ddb8c0
+uint32_t AddActiveAudioEmitter(ActiveAudioEmitterRegistry,std::span<const uint8_t,0x20> context,AudioObjectBucketEnv&); //4ddb5c0
+void RetireActiveAudioEmitter(ActiveAudioEmitterRegistry,std::span<const uint8_t,0x20> context); //4ddcb80
 
 // Changes only distance/+0x30, emitter angle/+0x34, listener angle/+0x38 and scale/+0x60.
 // Object identity comparison selects whether emitter scaling contributes; it is not a numeric-id guess.

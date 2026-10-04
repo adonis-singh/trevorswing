@@ -73,6 +73,9 @@ std::array<uint8_t,12> objectDestroyOriginal;
 void DestroyRegisteredObject(uint8_t* object);
 bool objectRemovalFixture=false;
 void FreeObjectRemovalResource(uint32_t pool,uint8_t* resource);
+bool activeEmitterFixture=false;
+uint8_t* AllocateActiveEmitterBuckets(uint64_t bytes);
+void FreeActiveEmitterBuckets(uint32_t pool,uint8_t* resource);
 MSABI void DestroyPositionComponent(uint8_t* component,uint32_t flags);
 MSABI uint32_t InitializePositionComponent(uint8_t* component,uint64_t object);
 uint32_t InitializeCheckedPositionComponent(uint8_t* component,bool listener);
@@ -201,6 +204,7 @@ MSABI uint8_t* AllocatePositions(uint32_t pool,uint64_t bytes) {
   if(pool!=5) std::abort(); return positionEnv.AllocatePositions(bytes);
 }
 MSABI void FreePositions(uint32_t pool,uint8_t* positions) {
+  if(activeEmitterFixture) {FreeActiveEmitterBuckets(pool,positions);return;}
   if(objectRemovalFixture) {FreeObjectRemovalResource(pool,positions);return;}
   if(objectLifetimeFixture) {FreeObjectLifetimeResource(pool,positions);return;}
   if(objectRegistryFixture) {FreeObjectResource(pool,positions);return;}
@@ -614,7 +618,8 @@ uint8_t* AllocateObjectResource(uint32_t pool,uint64_t bytes) {
 }
 void FreeObjectResource(uint32_t pool,uint8_t* resource) {objectRegistryEnv.FreeObjectResource(pool,resource);}
 MSABI uint8_t* AllocateObjectBuckets(uint32_t pool,uint32_t flags,uint64_t bytes) {
-  if(pool||flags)std::abort();return objectRegistryEnv.AllocateObjectBuckets(bytes);
+  if(pool||flags)std::abort();
+  return activeEmitterFixture?AllocateActiveEmitterBuckets(bytes):objectRegistryEnv.AllocateObjectBuckets(bytes);
 }
 MSABI void DestroyObject(uint8_t* owner) {objectRegistryEnv.DestroyObject(owner);}
 std::pair<size_t,size_t> ObjectRegistries(ts::Oracle& o,bool actualDestruction=false) {
@@ -994,6 +999,125 @@ std::pair<size_t,size_t> ObjectRemovals(ts::Oracle& o) {
               nodes,retired,destroyed,freed,retainedInputs,sentinels,missing,emitterFrees,listenerFrees,checks,bad);
   return {checks,bad};
 }
+struct ActiveEmitterEnv : AudioObjectBucketEnv,AudioObjectRetainEnv {
+  ts::Oracle* oracle=nullptr;
+  std::vector<PositionCall> calls;
+  uint32_t mutation=0;bool fail=false,compose=false;
+  size_t allocations=0,frees=0,revives=0;
+  ActiveAudioEmitterRegistry Registry() {return ActiveAudioEmitterRegistry(reinterpret_cast<uint8_t*>(oracle->exe.base+0xc2ea998),0x18);}
+  void Log(uint32_t kind,uint64_t argument) {
+    calls.push_back({kind,argument,Hash(&positionHeap,sizeof positionHeap)^Hash(Registry().data(),0x18)});
+  }
+  uint8_t* AllocateObjectBuckets(uint64_t bytes) override {
+    Log(80,bytes);++allocations;
+    if(mutation&8)Put(positionHeap.nodes[1],0x10,positionHeap.owners[2]);
+    if(fail||bytes>sizeof positionHeap.storage[2]-0x100) {
+      if(mutation&1) {
+        Put(Registry().data(),0,positionHeap.storage[2]+0x100);
+        Put(Registry().data(),8,3u);Put(Registry().data(),0xc,9u);
+      }
+      return nullptr;
+    }
+    return positionHeap.storage[2]+0x100;
+  }
+  void FreeObjectResource(uint32_t pool,uint8_t* resource) override {
+    if(pool)std::abort();Log(81,reinterpret_cast<uint64_t>(resource));++frees;
+    if(mutation&2)Put(Registry().data(),0x10,Get<uint32_t>(Registry().data(),0x10)+3u);
+    if(mutation&4)Put(positionHeap.owners[1],8,positionHeap.emitters[2]);
+  }
+  void ReviveVoiceContext(uint8_t* context) override {
+    if(compose) {AddActiveAudioEmitter(Registry(),std::span<const uint8_t,0x20>(context,0x20),*this);return;}
+    Log(82,reinterpret_cast<uint64_t>(context));++revives;
+    if(mutation&16)Put(positionHeap.nodes[1],0x10,positionHeap.owners[2]);
+    if(mutation&32)Put(context,0x60,Get<uint32_t>(context,0x60)^0x80000000u);
+  }
+} activeEmitterEnv;
+uint8_t* AllocateActiveEmitterBuckets(uint64_t bytes) {return activeEmitterEnv.AllocateObjectBuckets(bytes);}
+void FreeActiveEmitterBuckets(uint32_t pool,uint8_t* resource) {activeEmitterEnv.FreeObjectResource(pool,resource);}
+MSABI void ReviveActiveEmitter(uint8_t* context) {activeEmitterEnv.ReviveVoiceContext(context);}
+uint32_t FixtureEmitterHash(const uint8_t* component) {
+  uint32_t hash=uint32_t(reinterpret_cast<uintptr_t>(component));
+  hash=(hash^(hash>>16))*0x85ebca6bu;hash=(hash^(hash>>13))*0xc2b2ae35u;return hash^(hash>>16);
+}
+std::pair<size_t,size_t> ActiveEmitters(ts::Oracle& o) {
+  const auto grow=o.fn<MSABI uint32_t(*)(void*,uint32_t)>(0x4ddb8c0);
+  const auto add=o.fn<MSABI uint32_t(*)(void*,void*)>(0x4ddb5c0);
+  const auto retire=o.fn<MSABI void(*)(void*,void*)>(0x4ddcb80);
+  const auto retain=o.fn<MSABI uint8_t*(*)(void*,uint64_t)>(0x4ddaef0);
+  std::array<uint8_t,12> reviveOriginal;std::memcpy(reviveOriginal.data(),reinterpret_cast<void*>(o.exe.base+0x4d8ba20),12);
+  activeEmitterEnv.oracle=&o;activeEmitterFixture=true;
+  auto registry=activeEmitterEnv.Registry();
+  const auto* voiceVtable=reinterpret_cast<void*>(o.exe.base+0x8c194e0);
+  std::mt19937_64 rng(0xddb5c0);
+  size_t checks=0,bad=0,allocations=0,frees=0,revives=0,found=0,missing=0,inserted=0,removed=0,zeroed=0;
+  const auto check=[&](bool equal,unsigned n,const char* label) {
+    ++checks;if(!equal&&bad++<12)std::printf("active-emitter case%u %s differs\n",n,label);
+  };
+  constexpr int modes[]{FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO};
+  for(unsigned n=0;n<60000;++n) {
+    simd::setcsr(n&1?0x9fc0:0x1f80);std::fesetround(modes[n%4]);
+    auto* raw=reinterpret_cast<uint8_t*>(&positionHeap);for(size_t j=0;j<sizeof positionHeap;++j)raw[j]=uint8_t(rng());
+    for(size_t j=0;j<0x18;++j)registry[j]=uint8_t(rng());
+    const unsigned route=n%6;const uint64_t key=rng();const uint32_t count=n%11==0?0:n%7==0?1:7;
+    auto* buckets=positionHeap.storage[0];std::memset(buckets,0,7*8);
+    for(unsigned i=0;i<3;++i) {
+      ConstructAudioVoiceContext(std::span<uint8_t,0x68>(positionHeap.owners[i],0x68),key+i,voiceVtable);
+      Put(positionHeap.owners[i],8,n%13?positionHeap.emitters[i]:nullptr);
+      Put(positionHeap.owners[i],0x18,n%5?positionHeap.listeners[i]:nullptr);
+      Put(positionHeap.emitters[i],0x70,static_cast<uint8_t*>(nullptr));
+      if(count&&i<n%4) {
+        const uint32_t index=FixtureEmitterHash(positionHeap.emitters[i])%count;
+        Put(positionHeap.emitters[i],0x70,Get<uint8_t*>(buckets,index*8));Put(buckets,index*8,positionHeap.emitters[i]);
+      }
+      Put(positionHeap.nodes[i],0,static_cast<uint8_t*>(nullptr));Put(positionHeap.nodes[i],8,key+uint64_t(i+1)*0x100000000ull);
+      Put(positionHeap.nodes[i],0x10,positionHeap.owners[i]);
+    }
+    Put(registry.data(),0,buckets);Put(registry.data(),8,count);Put(registry.data(),0xc,7u);
+    Put(registry.data(),0x10,n%9?n%4:UINT32_MAX);
+    for(auto& bucket:positionHeap.buckets)bucket=nullptr;
+    positionHeap.buckets[uint32_t(key)%7]=positionHeap.nodes[0];Put(positionHeap.nodes[0],0,positionHeap.nodes[1]);Put(positionHeap.nodes[1],0,positionHeap.nodes[2]);
+    if(n%17)Put(positionHeap.nodes[1],8,key);
+    Put(positionHeap.registry,0x28,positionHeap.buckets);Put(positionHeap.registry,0x30,n%19?7u:0u);
+    const uint32_t references[]{0,1,2,UINT32_MAX};
+    Put(positionHeap.owners[1],0x60,references[(n/6)%4]);Put(positionHeap.owners[1],0x64,uint8_t(n%7!=0));
+    activeEmitterEnv.compose=route==4;activeEmitterEnv.fail=n%23==0;activeEmitterEnv.mutation=uint32_t(rng())&63;
+    if(route==3)o.exe.patch_jump(0x4d8ba20,reinterpret_cast<void*>(&ReviveActiveEmitter));
+    else std::memcpy(reinterpret_cast<void*>(o.exe.base+0x4d8ba20),reviveOriginal.data(),12);
+    const uint32_t bounds[]{0,28,29,53,97,1610612741u,UINT32_MAX};const uint32_t minimum=bounds[(n/6)%7];
+    const auto before=positionHeap;std::array<uint8_t,0x18> beforeRegistry;std::memcpy(beforeRegistry.data(),registry.data(),0x18);
+    activeEmitterEnv.calls.clear();activeEmitterEnv.allocations=activeEmitterEnv.frees=activeEmitterEnv.revives=0;
+    uint32_t want=0,got=0;uint8_t *wantPointer=nullptr,*gotPointer=nullptr;
+    if(route==0)want=grow(registry.data(),minimum);
+    else if(route==1)want=add(nullptr,positionHeap.owners[1]);
+    else if(route==2)retire(nullptr,positionHeap.owners[1]);
+    else if(route<5)wantPointer=retain(positionHeap.registry,key);
+    else {want=add(nullptr,positionHeap.owners[1]);retire(nullptr,positionHeap.owners[1]);}
+    const auto expected=positionHeap;const auto calls=activeEmitterEnv.calls;
+    std::array<uint8_t,0x18> expectedRegistry;std::memcpy(expectedRegistry.data(),registry.data(),0x18);
+    allocations+=activeEmitterEnv.allocations;frees+=activeEmitterEnv.frees;revives+=activeEmitterEnv.revives;
+    if(route==3||route==4) {if(wantPointer)++found;else ++missing;}
+    const uint32_t delta=Get<uint32_t>(registry.data(),0x10)-Get<uint32_t>(beforeRegistry.data(),0x10);
+    if((route==1||route==4)&&delta)++inserted;
+    if(route==2&&delta)++removed;
+    if((route==2||route==5)&&Get<uint16_t>(positionHeap.listeners[1],0x48)==0&&Get<uint16_t>(before.listeners[1],0x48)!=0)++zeroed;
+    positionHeap=before;std::memcpy(registry.data(),beforeRegistry.data(),0x18);activeEmitterEnv.calls.clear();
+    auto context=std::span<const uint8_t,0x20>(positionHeap.owners[1],0x20);
+    if(route==0)got=GrowActiveAudioEmitterRegistry(registry.first<0x10>(),minimum,activeEmitterEnv);
+    else if(route==1)got=AddActiveAudioEmitter(registry,context,activeEmitterEnv);
+    else if(route==2)RetireActiveAudioEmitter(registry,context);
+    else if(route<5)gotPointer=RetainAudioObject(std::span<const uint8_t,0x38>(positionHeap.registry,0x38),key,activeEmitterEnv);
+    else {got=AddActiveAudioEmitter(registry,context,activeEmitterEnv);RetireActiveAudioEmitter(registry,context);}
+    check(want==got&&wantPointer==gotPointer,n,"result");
+    check(std::memcmp(&positionHeap,&expected,sizeof expected)==0&&std::memcmp(registry.data(),expectedRegistry.data(),0x18)==0,n,"whole heap/actual registry");
+    check(activeEmitterEnv.calls==calls,n,"required services/order");
+  }
+  std::memcpy(reinterpret_cast<void*>(o.exe.base+0x4d8ba20),reviveOriginal.data(),12);
+  activeEmitterFixture=false;std::fesetround(FE_TONEAREST);
+  check(allocations&&frees&&revives&&found&&missing&&inserted&&removed&&zeroed,60000,"coverage");
+  std::printf("active-emitter:60000 original grow/add/retire/retain/composed callers/%zu allocations/%zu frees/%zu controlledrevives/%zu found/%zu missing/%zu changedadd/%zu changedretire/%zu zeroed/%zu added checks/%zu mismatches\n",
+              allocations,frees,revives,found,missing,inserted,removed,zeroed,checks,bad);
+  return {checks,bad};
+}
 }
 int main() {
   auto& o = ts::Oracle::get();
@@ -1243,6 +1367,8 @@ int main() {
   checks+=registryLifetimeChecks;bad+=registryLifetimeBad;
   const auto [removalChecks,removalBad]=ObjectRemovals(o);
   checks+=removalChecks;bad+=removalBad;
+  const auto [activeChecks,activeBad]=ActiveEmitters(o);
+  checks+=activeChecks;bad+=activeBad;
   simd::setcsr(oldCsr);
   std::printf("wwise position: 400000 geometry + 200000 selection + 100000 spatial cases, %zu checks, %zu mismatches\n", checks, bad);
   return bad ? 1 : 0;

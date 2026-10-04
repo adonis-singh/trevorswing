@@ -2107,3 +2107,41 @@ shared-object-lifetime.log,commands13,088,390/0; current position/matrix
 shared checks follow publication. Actor/time/Scene/settings/banks/registry
 startup/thread/normal consumer/positionedPCM remain required. No captured-set
 verification, audible Game or Feel claim.
+
+
+## 2026-10-04 10:59 — Native retaining lookup and active-emitter registry
+
+Ported retaining object query4ddaef0, active emitter add4ddb5c0, growth
+4ddb8c0 and retire4ddcb80. Retain preserves ref60/flag64 branch+wrap,
+zero-to-one versus one-to-two revival behavior, and returns the live object
+slot after callback. Actual context emitter+8 address drives the native
+low32 Murmur finalizer/hash-only bucket identity and next70 chain. Add caches
+emitter before growth, retains .9 unsigned ratio/growth failure/count reread,
+duplicate hash and status1 edges; retire keeps null-emitter suppression,
+context+18 component word48 clearing and native unlink/live-count behavior.
+Actual24B c2ea998 registry initialization remains a required provider.
+
+One narrow AudioObjectBucketEnv factors existing allocation/free methods;
+private GrowPositionBuckets shares the identical allocation/header-clear/
+failure-restore/slot-zero/free stages. Explicit rehash policy preserves object
+key8/next0/live count versus emitter address/next70/cached selected prime,
+including next-pointer read order. Existing object inputs pass unchanged;
+playing growth continues using the same checked27-prime selector.
+
+Same position oracle60k original grow/add/retire/retain/composed callers,
+180001 added checks0 each nativeportable;11381 allocations/10441 frees/1910
+controlled revives/17834 found/2166 missing/5463 changed add counts/4196
+changed retirement counts/14770 cleared component words. All four rounding
+modes/FTZ, ref0/1/2/MAX, zero/no-emitter/duplicate/missing paths, allocator
+partial-state failure/restore, old-table free live count/emitter replacement,
+and actual retain→original revive→add/grow with live slot replacement retained.
+Original parents and actual revive wrapper remain unpatched in composition;
+only required heap services controlled there. Separate mock-revive route
+checks callback ref/slot changes. Whole heap/actual registry/result/order0;
+combinedposition6,603,589/0. Logs active-emitter-{oracle,portable}.log. No failed
+numeric run. This is CPU boundary proof, not captured-set verification.
+
+Previous removal6230aab84 Linux/Windows+position/matrix2/2PASS21.00s,
+shared-object-removal.log. Full object/base/drain ea89a25af audio6/6PASS64.40s
+remains positive. Actor/time/Scene/settings/banks/class-registry/thread/normal
+consumer/positioned Player PCM still required; no audible Game or Feel claim.

@@ -335,7 +335,13 @@ const uint64_t* FindAudioListenerKey(std::span<const uint8_t,0x20> keys,uint64_t
   }
   return nullptr;
 }
-uint32_t GrowAudioObjectRegistry(std::span<uint8_t,0x10> buckets,uint32_t minimum,AudioObjectRegistryEnv& env) {
+namespace {
+uint32_t AudioEmitterPointerHash(const uint8_t* emitter) {
+  uint32_t hash=uint32_t(reinterpret_cast<uintptr_t>(emitter));
+  hash=(hash^(hash>>16))*0x85ebca6bu;hash=(hash^(hash>>13))*0xc2b2ae35u;
+  return hash^(hash>>16);
+}
+uint32_t GrowPositionBuckets(std::span<uint8_t,0x10> buckets,uint32_t minimum,AudioObjectBucketEnv& env,bool emitters) {
   auto* record=buckets.data();const uint32_t next=NextAudioBucketCountAbove(minimum);
   if(!next)return 2;
   const uint32_t oldCount=Get<uint32_t>(record,8),oldCapacity=Get<uint32_t>(record,0xc);
@@ -358,14 +364,23 @@ uint32_t GrowAudioObjectRegistry(std::span<uint8_t,0x10> buckets,uint32_t minimu
   for(uint32_t i=0;i<oldCount;++i) {
     auto* node=Get<uint8_t*>(oldBuckets,uint64_t(i)*8);
     while(node) {
-      const uint32_t index=Get<uint32_t>(node,8)%Get<uint32_t>(record,8);
-      auto* following=Get<uint8_t*>(node,0);auto* current=Get<uint8_t*>(record,0);
-      Put(node,0,Get<uint8_t*>(current,uint64_t(index)*8));
+      uint32_t index;uint8_t* following;const size_t link=emitters?0x70:0;
+      if(emitters) {following=Get<uint8_t*>(node,link);index=AudioEmitterPointerHash(node)%next;}
+      else {index=Get<uint32_t>(node,8)%Get<uint32_t>(record,8);following=Get<uint8_t*>(node,link);}
+      auto* current=Get<uint8_t*>(record,0);
+      Put(node,link,Get<uint8_t*>(current,uint64_t(index)*8));
       current=Get<uint8_t*>(record,0);Put(current,uint64_t(index)*8,node);node=following;
     }
   }
   if(oldBuckets)env.FreeObjectResource(0,oldBuckets);
   return 1;
+}
+}
+uint32_t GrowAudioObjectRegistry(std::span<uint8_t,0x10> buckets,uint32_t minimum,AudioObjectBucketEnv& env) {
+  return GrowPositionBuckets(buckets,minimum,env,false);
+}
+uint32_t GrowActiveAudioEmitterRegistry(std::span<uint8_t,0x10> buckets,uint32_t minimum,AudioObjectBucketEnv& env) {
+  return GrowPositionBuckets(buckets,minimum,env,true);
 }
 uint32_t RegisterAudioObject(AudioObjectRegistrationContext& context,uint64_t object,AudioObjectRegistryEnv& env) {
   auto* registry=context.registry.data();auto* node=FindObjectNode(registry,object);
@@ -491,6 +506,45 @@ void RemoveUnretainedAudioObjects(AudioObjectRegistry registry,uint8_t* retained
     env.FreeObjectNode(node);Put(table,0x10,Get<uint32_t>(table,0x10)-1u);
     bucket=nextBucket;node=next;previous=nextPrevious;
   }
+}
+
+uint8_t* RetainAudioObject(std::span<const uint8_t,0x38> registry,uint64_t object,AudioObjectRetainEnv& env) {
+  auto* node=FindObjectNode(registry.data(),object);if(!node)return nullptr;
+  auto* context=Get<uint8_t*>(node,0x10);const uint32_t before=Get<uint32_t>(context,0x60);
+  if(before<=1&&Get<uint8_t>(context,0x64)!=0) {
+    const uint32_t count=before+1;Put(context,0x60,count);
+    if(count>1||Get<uint8_t>(context,0x64)==0)env.ReviveVoiceContext(context);
+  } else Put(context,0x60,before+1);
+  return Get<uint8_t*>(node,0x10);
+}
+uint32_t AddActiveAudioEmitter(ActiveAudioEmitterRegistry registry,std::span<const uint8_t,0x20> context,AudioObjectBucketEnv& env) {
+  auto* emitter=Get<uint8_t*>(context.data(),8);if(!emitter)return 1;
+  auto* record=registry.data();uint32_t count=Get<uint32_t>(record,8);bool grow=!count;
+  if(count) {
+    const auto numerator=simd::cvtsi64_ss(simd::setzero_ps(),int64_t(Get<uint32_t>(record,0x10)));
+    const auto denominator=simd::cvtsi64_ss(simd::setzero_ps(),int64_t(count));
+    const auto cmp=simd::comi_ss(simd::div_ss(numerator,denominator),simd::set_ss(.9f));grow=!cmp.cf&&!cmp.zf;
+  }
+  if(grow) {GrowActiveAudioEmitterRegistry(registry.first<0x10>(),count,env);count=Get<uint32_t>(record,8);}
+  if(!count)return 1;
+  const uint32_t hash=AudioEmitterPointerHash(emitter),index=hash%count;
+  auto* first=Get<uint8_t*>(Get<uint8_t*>(record,0),uint64_t(index)*8);
+  for(auto* current=first;current;current=Get<uint8_t*>(current,0x70))
+    if(AudioEmitterPointerHash(current)==hash)return 1;
+  Put(emitter,0x70,first);Put(Get<uint8_t*>(record,0),uint64_t(index)*8,emitter);
+  Put(record,0x10,Get<uint32_t>(record,0x10)+1u);return 1;
+}
+void RetireActiveAudioEmitter(ActiveAudioEmitterRegistry registry,std::span<const uint8_t,0x20> context) {
+  auto* emitter=Get<uint8_t*>(context.data(),8);if(!emitter)return;
+  if(auto* component=Get<uint8_t*>(context.data(),0x18))Put(component,0x48,uint16_t(0));
+  auto* record=registry.data();const uint32_t count=Get<uint32_t>(record,8);if(!count)return;
+  const uint32_t hash=AudioEmitterPointerHash(emitter),index=hash%count;
+  auto* bucket=Get<uint8_t*>(record,0)+uint64_t(index)*8;
+  auto* current=Get<uint8_t*>(bucket,0);uint8_t* previous=nullptr;
+  while(current&&AudioEmitterPointerHash(current)!=hash) {previous=current;current=Get<uint8_t*>(current,0x70);}
+  if(!current)return;
+  if(previous)Put(previous,0x70,Get<uint8_t*>(current,0x70));else Put(bucket,0,Get<uint8_t*>(current,0x70));
+  Put(record,0x10,Get<uint32_t>(record,0x10)-1u);
 }
 
 float PositionRay(const AudioListener& listener, float emitterScaling, bool sameObject, AttenuationRay& ray) {

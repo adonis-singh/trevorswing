@@ -709,3 +709,16 @@ unchanged and all cases retained. Prior registration cleanup proved450
 listeners/zeroemitters, not positive emitter teardown. Fullteardownea89a25af
 sharedaudio6/6PASS64.40s; retirement registry/startup/Actor/normalconsumer/PCM
 remainrequired.
+
+
+Retaining object query4ddaef0/active emitter Add4ddb5c0/Grow4ddb8c0/Retire
+4ddcb80 ported. Actual24B registry c2ea998 provider required;low32 ADDRESS
+Murmur-finalizer/hash-only identity+next70 retained, no Actor IDs substituted.
+Shared bucket allocation/reset/restore/zero/free body preserves explicit
+object/live-count versus emitter/cached-prime rehash/read order. Nativeportable
+60k/180001 new0 each,11381 alloc/10441 frees/17834 found/2166 missing/14770
+cleared words;all4rounding/FTZ and actualRetain→originalRevive→Add/Grow exact.
+Fullheap/registry/result/order0,combinedposition6,603,589/0. Originalparents
+unpatched,heap required;separate mock-revive mutation proof retained. Previous
+removal6230a sharedposition/matrix2/2PASS21.00s. Registry startup/Actor/thread/
+normalconsumer/positionedPCM remainopen.
