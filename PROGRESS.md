@@ -1242,6 +1242,16 @@ Combined command fixture2560002 checks0 per build. Initialized queue/consumer/
 registry/audio thread and audible Player remain required; no Feel claim.
 Evidence docs/log/character-audio.md, command-reserve-wait{,-portable}.log.
 
+## 2026-10-04 02:23 — Native audio queue storage (character-audio)
+
+Complete4d7e6e0/4db5210 construction and4d80b50 initialization preserve original
+0xd0 record, required stamp/configuration/allocator/Counter, two32-slot pools and
+partial allocation failures. Ring now borrows actual queue fields for atomics.
+Native+portable100000 cases/232629 allocations/62106 failures/500000 whole record/
+heap/ordered service checks0. Combined command3060002 checks0 per build.
+Parent engine startup/teardown/consume/registry/Player remain open; no audible/
+Feel claim. Evidence docs/log/character-audio.md and command-queue*.log.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

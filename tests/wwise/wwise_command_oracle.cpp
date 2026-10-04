@@ -50,8 +50,12 @@ template<class T> T Load(const void* p,size_t at) {
 template<class T> void Store(void* p,size_t at,const T& value) {
   std::memcpy(static_cast<uint8_t*>(p)+at,&value,sizeof value);
 }
+struct RingState {
+  uint8_t* read;uint8_t* write;uint8_t* begin;uint8_t* end;int32_t pendingWrites;uint32_t capacity;
+  AudioCommandRing View() {return {read,write,begin,end,pendingWrites,capacity};}
+};
 struct RingCall {
-  uint32_t kind;AudioCommandRing ring;uint64_t bytesHash;
+  uint32_t kind;RingState ring;uint64_t bytesHash;
   bool operator==(const RingCall& b) const {
     return kind==b.kind&&ring.read==b.ring.read&&ring.write==b.ring.write&&ring.begin==b.ring.begin&&
            ring.end==b.ring.end&&ring.pendingWrites==b.ring.pendingWrites&&ring.capacity==b.ring.capacity&&bytesHash==b.bytesHash;
@@ -65,13 +69,16 @@ struct RingEnv : AudioCommandReserveEnv {
   bool native=false,allowEnter=false,shrinkAfterLeave=false;
   unsigned releaseAfter=1,consumes=0;
   std::vector<RingCall> calls;
-  AudioCommandRing Read() const {
-    if(!native)return *ring;
+  RingState Read() const {
+    if(!native)return {ring->read,ring->write,ring->begin,ring->end,ring->pendingWrites,ring->capacity};
     return {Load<uint8_t*>(nativeQueue,0x10),Load<uint8_t*>(nativeQueue,0x18),Load<uint8_t*>(nativeQueue,0x20),
             Load<uint8_t*>(nativeQueue,0x28),Load<int32_t>(nativeQueue,0xb4),Load<uint32_t>(nativeQueue,0x30)};
   }
-  void Write(const AudioCommandRing& value) {
-    if(!native) {*ring=value;return;}
+  void Write(const RingState& value) {
+    if(!native) {
+      ring->read=value.read;ring->write=value.write;ring->begin=value.begin;ring->end=value.end;
+      ring->pendingWrites=value.pendingWrites;ring->capacity=value.capacity;return;
+    }
     Store(nativeQueue,0x10,value.read);Store(nativeQueue,0x18,value.write);
     Store(nativeQueue,0x20,value.begin);Store(nativeQueue,0x28,value.end);
     Store(nativeQueue,0xb4,value.pendingWrites);Store(nativeQueue,0x30,value.capacity);
@@ -109,7 +116,7 @@ MSABI void Leave(const void* critical) {
 MSABI void Wait(int32_t* pending) {ringEnv.WaitForWriters(*pending);}
 MSABI uint8_t Consume(void* queue,uint8_t halfBuffer,uint8_t* rendered) {
   if(queue!=ringEnv.nativeQueue)std::abort();
-  AudioCommandRing ignored{};ringEnv.Consume(ignored,halfBuffer,*rendered);return 0;
+  ringEnv.Consume(*ringEnv.ring,halfBuffer,*rendered);return 0;
 }
 struct WaitCall {
   uint32_t kind;int32_t pending;int64_t before,counter;uint32_t frequency,arg;
@@ -141,6 +148,33 @@ struct WaitEnv : AudioCommandWaitEnv {
 } waitEnv;
 MSABI uint32_t Counter(int64_t* out) {waitEnv.Counter(*out);return 1;}
 MSABI void Sleep(uint32_t milliseconds) {waitEnv.Sleep(milliseconds);}
+uint64_t Hash(std::span<const uint8_t> bytes) {
+  uint64_t hash=0xcbf29ce484222325;for(auto b:bytes)hash=(hash^b)*0x100000001b3;return hash;
+}
+struct QueueEnv : AudioCommandQueueEnv {
+  alignas(16) std::array<std::array<uint8_t,1024>,3> memory;
+  AudioCommandQueue* queue=nullptr;
+  std::vector<std::array<uint64_t,6>> calls;
+  unsigned allocation=0,failAt=0;
+  bool writeClock=false;
+  int64_t clock=0;
+  uint32_t changedPending=0;
+  uint8_t* Allocate(uint32_t pool,uint32_t bytes) override {
+    if(allocation>=memory.size())std::abort();
+    auto* result=++allocation==failAt?nullptr:memory[allocation-1].data()+16;
+    calls.push_back({0,pool,bytes,reinterpret_cast<uintptr_t>(result),Hash({reinterpret_cast<uint8_t*>(queue),sizeof *queue}),
+                     Hash(memory[allocation-1])});
+    queue->pendingWrites=std::bit_cast<int32_t>(changedPending+allocation);
+    return result;
+  }
+  void Counter(int64_t& out) override {
+    if(&out!=&queue->countera0)std::abort();
+    calls.push_back({1,uint64_t(out),uint64_t(clock),writeClock,Hash({reinterpret_cast<uint8_t*>(queue),sizeof *queue}),0});
+    if(writeClock)out=clock;
+  }
+} queueEnv;
+MSABI uint8_t* Allocate(uint32_t pool,uint32_t bytes) {return queueEnv.Allocate(pool,bytes);}
+MSABI uint32_t QueueCounter(int64_t* out) {queueEnv.Counter(*out);return queueEnv.writeClock;}
 }
 int main() {
   auto& o=ts::Oracle::get();env.oracle=&o;
@@ -214,7 +248,7 @@ int main() {
     auto* expected=reserveFast(env.queues[0].data(),size);
     const auto expectedRing=ringBytes;const auto expectedQueue=env.queues[0];const uint32_t expectedSize=*size;
     ringBytes=beforeRing;env.queues[0]=beforeQueue;
-    AudioCommandRing ring{read,write,begin,end,pending,768};
+    RingState state{read,write,begin,end,pending,768};auto ring=state.View();
     auto* actual=TryReserveAudioCommand(ring,alias?*reinterpret_cast<uint32_t*>(&ring.pendingWrites):actualSize);
     auto actualQueue=beforeQueue;
     put(actualQueue.data(),0x10,ring.read);put(actualQueue.data(),0x18,ring.write);
@@ -232,7 +266,8 @@ int main() {
   std::array<int32_t,2> completedPending{};
   for(unsigned side=0;side<2;++side) {
     concurrentBytes=beforeConcurrent;
-    AudioCommandRing ring{concurrentBytes.data(),concurrentBytes.data(),concurrentBytes.data(),concurrentBytes.data()+concurrentBytes.size(),0,8192};
+    RingState state{concurrentBytes.data(),concurrentBytes.data(),concurrentBytes.data(),concurrentBytes.data()+concurrentBytes.size(),0,8192};
+    auto ring=state.View();
     put(env.queues[0].data(),0x10,ring.read);put(env.queues[0].data(),0x18,ring.write);
     put(env.queues[0].data(),0x20,ring.begin);put(env.queues[0].data(),0x28,ring.end);put(env.queues[0].data(),0xb4,int32_t(0));
     std::atomic<uint32_t> total=0;
@@ -280,7 +315,7 @@ int main() {
     const uint32_t capacity=n%17?768:uint32_t(rng()%80);
     const uint16_t kind=uint16_t(rng());
     const uint32_t requested=n%11?uint32_t(rng()%129):uint32_t(769+rng()%64);
-    AudioCommandRing ring{read,write,begin,end,pending,capacity};ringEnv.ring=&ring;
+    RingState state{read,write,begin,end,pending,capacity};auto ring=state.View();ringEnv.ring=&ring;
     ringEnv.allowEnter=n%7==0;ringEnv.shrinkAfterLeave=n%13==0;ringEnv.releaseAfter=1+n%4;
     Store(env.queues[0].data(),0x10,read);Store(env.queues[0].data(),0x18,write);
     Store(env.queues[0].data(),0x20,begin);Store(env.queues[0].data(),0x28,end);
@@ -337,5 +372,43 @@ int main() {
   simd::setcsr(oldCsr);
   std::printf("command-wait:%zu cases/%zu actual counter reads/%zu sleeps/%zu live frequency changes;%zu checks/%zu mismatches\n",
               waitCases,counterCalls,sleepCalls,frequencyChanges,checks,bad);
+
+  o.exe.patch_jump(0x4cec980,(const void*)&Allocate);
+  o.exe.set_import("kernel32.dll!QueryPerformanceCounter",(const void*)&QueueCounter);
+  const auto construct=o.fn<MSABI AudioCommandQueue* (*)(AudioCommandQueue*)>(0x4d7e6e0);
+  const auto initialize=o.fn<MSABI uint32_t (*)(AudioCommandQueue*)>(0x4d80b50);
+  queueEnv.queue=reinterpret_cast<AudioCommandQueue*>(env.queues[0].data());
+  size_t queueCases=0,allocations=0,allocationFailures=0,zeroCapacities=0,omittedClockWrites=0;
+  for(unsigned n=0;n<100000;++n) {
+    for(auto& b:env.queues[0])b=uint8_t(rng());
+    const auto beforeConstructor=env.queues[0];const uint64_t stamp=rng();o.exe.ref<uint64_t>(0xc2ea780)=stamp;
+    auto* expectedObject=construct(queueEnv.queue);const auto expectedConstructed=env.queues[0];
+    env.queues[0]=beforeConstructor;auto* actualObject=ConstructAudioCommandQueue(*queueEnv.queue,stamp);
+    check(actualObject==expectedObject,n,"queue constructor actual record address");
+    check(env.queues[0]==expectedConstructed,n,"queue constructor whole fields/reserved/guards/native stamp");
+    //Some initialized inputs retain prior native field bytes, to expose partial failure and overwrite edges.
+    if(n%3==0)env.queues[0]=beforeConstructor;
+    for(auto& block:queueEnv.memory)for(auto& b:block)b=uint8_t(rng());
+    queueEnv.allocation=0;queueEnv.failAt=n%5;queueEnv.clock=std::bit_cast<int64_t>(rng());
+    queueEnv.writeClock=n%7!=0;queueEnv.changedPending=uint32_t(rng());
+    uint32_t capacity=n%11?uint32_t(rng()%769):0;
+    if(n%19==0) {capacity=UINT32_MAX;queueEnv.failAt=1;}
+    o.exe.ref<uint32_t>(0xc2e9d1c)=capacity;
+    const auto beforeQueue=env.queues[0];const auto beforeMemory=queueEnv.memory;
+    queueEnv.calls.clear();const auto expected=initialize(queueEnv.queue);
+    const auto expectedQueue=env.queues[0];const auto expectedMemory=queueEnv.memory;const auto expectedCalls=queueEnv.calls;
+    env.queues[0]=beforeQueue;queueEnv.memory=beforeMemory;queueEnv.calls.clear();queueEnv.allocation=0;
+    const auto actual=InitializeAudioCommandQueue(*queueEnv.queue,capacity,queueEnv);
+    check(actual==expected,n,"queue initialization native1/2/52 status");
+    check(env.queues[0]==expectedQueue&&queueEnv.memory==expectedMemory,n,"queue entire partial metadata/free chains/payload/guards");
+    check(queueEnv.calls==expectedCalls,n,"queue actual pool/size/counter/side-effect order");
+    auto borrowed=queueEnv.queue->Ring();
+    if(&borrowed.pendingWrites!=&queueEnv.queue->pendingWrites||&borrowed.read!=&queueEnv.queue->read||
+       &borrowed.capacity!=&queueEnv.queue->capacity)std::abort();
+    ++queueCases;allocations+=queueEnv.allocation;allocationFailures+=actual!=1;zeroCapacities+=capacity==0;
+    omittedClockWrites+=!queueEnv.writeClock;
+  }
+  std::printf("command-queue:%zu cases/%zu actual allocations/%zu allocation failures/%zu zero capacities/%zu omitted clock writes;%zu checks/%zu mismatches\n",
+              queueCases,allocations,allocationFailures,zeroCapacities,omittedClockWrites,checks,bad);
   return bad?1:0;
 }

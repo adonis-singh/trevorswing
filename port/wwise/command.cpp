@@ -20,6 +20,43 @@ void Publish(AudioCommandState& state) {
   std::atomic_ref<int32_t>(*state.pendingWrites).fetch_sub(1,std::memory_order_seq_cst);
 }
 }
+AudioCommandQueue* ConstructAudioCommandQueue(AudioCommandQueue& queue,uint64_t actualStamp) {
+  queue.read=queue.write=queue.begin=queue.end=nullptr;
+  queue.head38=queue.tail40=0;queue.free48=queue.owned50=nullptr;queue.count58=queue.live5c=0;
+  queue.head60=queue.tail68=0;queue.free70=queue.owned78=nullptr;queue.count80=queue.live84=0;
+  queue.count88=queue.frameMarkers=0;queue.stamp90=actualStamp;queue.flag98=0;
+  queue.countera0=0;queue.valuea8=0;queue.valueb0=0;queue.pendingWrites=0;queue.valueb8=0;
+  queue.flagbc=0;queue.valuec0=queue.valuec8=0;
+  return &queue;
+}
+uint32_t InitializeAudioCommandQueue(AudioCommandQueue& queue,uint32_t configuredCapacity,AudioCommandQueueEnv& env) {
+  uint32_t status=2;
+  queue.begin=env.Allocate(16,configuredCapacity);
+  if(queue.begin) {
+    queue.read=queue.begin;queue.write=queue.begin;queue.capacity=configuredCapacity;
+    queue.end=reinterpret_cast<uint8_t*>(reinterpret_cast<uintptr_t>(queue.begin)+configuredCapacity);
+    queue.owned50=env.Allocate(0,0x300);
+    if(queue.owned50) {
+      queue.count58=32;queue.free48=queue.owned50;
+      auto* row=queue.owned50;
+      for(uint32_t n=0;n<queue.count58;++n,row+=24) {
+        auto* next=n+1<queue.count58?row+24:nullptr;
+        std::memcpy(row,&next,sizeof next);
+      }
+      queue.owned78=env.Allocate(0,0x300);
+      if(queue.owned78) {
+        queue.count80=32;queue.free70=queue.owned78;row=queue.owned78;
+        for(uint32_t n=0;n<queue.count80;++n,row+=24) {
+          auto* next=n+1<queue.count80?row+24:nullptr;
+          std::memcpy(row,&next,sizeof next);
+        }
+        status=1;
+      } else status=52;
+    } else status=52;
+  }
+  env.Counter(queue.countera0);
+  return status;
+}
 uint8_t* TryReserveAudioCommand(AudioCommandRing& ring,uint32_t& bytes) {
   std::atomic_ref<int32_t> pending(ring.pendingWrites);
   pending.fetch_add(1,std::memory_order_seq_cst);

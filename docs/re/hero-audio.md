@@ -263,3 +263,13 @@ the native0.01 factor is a0.01ms spin window followed by1ms sleeps. Outputs star
 reloaded after Counter. Native+portable100000 reserve300000 checks0 and100000
 wait300000 checks0; combined command fixture2560002 checks0 per build. Actual
 queue initialization/4d82b80 consumer/registry/audio thread are still required.
+
+`AudioCommandQueue` owns the original0xd0 record; `Ring()` borrows its fields so
+atomics and capacity reads share actual queue storage. `ConstructAudioCommandQueue`
+ports4d7e6e0 plus4db5210 native stamp initialization, preserving every unwritten
+field. `InitializeAudioCommandQueue` ports4d80b50: required actual configured
+capacity/allocator/Counter, pool16 ring and two pool0 32x24B chains, partial
+failure/status2/52 and unconditional Counter exact. Native+portable100000 cases/
+500000 whole record/heap/order checks0;62106 failures/8730 zero sizes/14286
+non-writing Counter calls. Combined command3060002 checks0 per build.
+Actual parent4d5bba0 engine startup, teardown/consume/thread/registry still open.

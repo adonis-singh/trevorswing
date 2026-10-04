@@ -772,3 +772,34 @@ Logs command-reserve-wait{,-portable}.log. Earlier fast publication056b4e1d0
 Linux/WindowsPASS, shared command1/1PASS shared-command-fast.log. Full consumer
 4d82b80 is still only partially read and unported; initialized registry/audio
 thread/voice/listener/Player playback remain required, no audible/Feel claim.
+
+## 2026-10-04 02:23 — Native command queue construction/storage
+
+AudioCommandQueue preserves original0xd0 layout. ConstructAudioCommandQueue ports
+complete4d7e6e0/4db5210: only native fields cleared, capacity/reserved bytes kept,
+actual globalc2ea780 stamp copied, byte98 cleared. InitializeAudioCommandQueue
+ports complete4d80b50 using actual settingsc2e9d1c: pool16 ring allocation, actual
+read/write/end/capacity writes, two pool0 allocations of32x24B and exact free
+links. Failure retains partial fields/allocations with native status2 or52;
+every path calls actual Counter onqueue+a0 without changing an unwritten result.
+No size/default/allocator/clock is inferred and this is not whole engine startup.
+
+AudioCommandRing is now a borrowed field view, returned by AudioCommandQueue::Ring:
+CAS/read/pending counter and capacity accesses address the actual owned queue,
+not copied bookkeeping. Existing algorithms unchanged and the SAME oracle retains
+all original writer/fast/reserve/wait roots; fixture snapshots own their copies
+only in tests. Native+portable100000 queue lifecycle cases/232629 allocations/
+62106 allocation failures/8730 zero sizes/14286 omitted Counter writes/500000
+whole record/heap/guard/address/ordered service checks0. Allocator side effects
+on actual writer counts are checked at each callback. Combined command fixture
+3060002 checks0 per build, including all earlier contention/aliases/order proof.
+Logs command-queue{,-portable}.log. Prior slow/waitb437f85ea published3fd10e539
+Linux/WindowsPASS/shared command1/1PASS shared-command-reserve-wait.log.
+
+Complete parent4d5bba0 engine init is located/read, not ported: actual memory/
+stream-manager/global services, settings/defaults, engine boot and final thread
+start still required. Native queue teardown4d87b40/4d7e820 and list4d87a50
+completely read for next owned lifecycle milestone. Consume4d82b80 still only
+partially read/unported. Actual actor/resource/event services remain lead/
+anim-blend dependencies; registry/voice/listener/PCM/HDR thread not bound.
+No audible/Feel claim and no game or detached job owned.
