@@ -38,7 +38,7 @@ __attribute__((noinline)) int32_t RegistrationStep(uint64_t entry,uint32_t mask,
         "mov %%rsp,%%r12\n\tand $-16,%%rsp\n\tsub $32,%%rsp\n\t"
         "lea 1f(%%rip),%%r13\n\tjmp *%%r11\n\t1: mov %%r12,%%rsp"
         : "=a"(result),"+D"(entry),"+S"(mask),"+d"(image) :
-        : "rbx","rcx","r8","r9","r10","r11","r12","r13","r14","r15",
+        : "rbx","rbp","rcx","r8","r9","r10","r11","r12","r13","r14","r15",
           "xmm0","xmm1","xmm2","xmm3","xmm4","xmm5","memory","cc");
     return result;
 }
