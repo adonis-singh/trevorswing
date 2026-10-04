@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint>
+#include "tse/simd.h"
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -98,6 +99,21 @@ struct AmbientHost {
 };
 
 extern AmbientHost* gAmbientHost;
+
+// Full native register view shared with the existing private/replay translation CPU.
+struct AmbientRegisters {
+    simd::f32x4 (&x)[16];
+    uint64_t (&g)[16];
+};
+struct AmbientListServices {
+    virtual ~AmbientListServices() = default;
+    // 18d0 with the native CALL return slot at g[4]; may update all registers/memory.
+    virtual void free(AmbientRegisters registers) = 0;
+};
+// ccca30 clears the retained singly linked nodes. Reuses the ambient Init closure body;
+// the fullCPU entry requires actual free services and caller-owned stack/list storage.
+void clearLinkedList(AmbientRegisters registers, AmbientListServices& services);
+
 
 // 0x1df8970 audAmbientZone update: zone (0x1a0), time ms, listener position, rain (rules with flag 0xc = 4 do not
 // start), distance beyond which playing rules stop, minute of day

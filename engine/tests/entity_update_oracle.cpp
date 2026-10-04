@@ -17,18 +17,20 @@
 #include "../src/core/lifted/runtime.h"
 #include "../src/boot/boot.h"
 #include "tse/world_boot.h"
+#include "tse/ambient_audio.h"
 
 extern "C" {
 uint64_t entityNativeTarget=0,entityStackRsp=0,entityHostRsp=0;
 LiftCpu entityInputCpu{},entityOutputCpu{};
 struct alignas(16) EntityLeafEvent {LiftCpu cpu;uint64_t target;};
 static_assert(sizeof(EntityLeafEvent)==400);
-std::array<EntityLeafEvent,32> entityLeafEvents{};
+std::array<EntityLeafEvent,64> entityLeafEvents{};
 uint64_t entityLeafCursor=0,entityLeafSavedR11=0,entityLeafTagAddress=0;
 uint32_t entityLeafZeroTag=0;
 uint64_t entityLeafSettings=0,entityLeafPlayer=0;
 uint64_t entityLeafCalls=0,entityLeafReturn=0,entityLeafTouch=0;
 uint64_t entityLeafCount=0,entityLeafCountAt=0;uint32_t entityLeafNewCount=0;
+uint64_t entityLeafLink=0,entityLeafLinkAt=0,entityLeafNewLink=0;
 alignas(16) std::array<uint32_t,4> entityLeafVector{};
 void entityNativeLeaf();
 static_assert(offsetof(LiftCpu,g)==256&&sizeof(LiftCpu)==384);
@@ -190,6 +192,17 @@ mov entityLeafNewCount(%rip),%r11d
 mov %r11d,(%rax)
 mov entityLeafSavedR11(%rip),%r11
 entityNativeCountDone:
+mov entityLeafLink(%rip),%rax
+test %rax,%rax
+je entityNativeLinkDone
+mov entityLeafCalls(%rip),%rax
+cmp entityLeafLinkAt(%rip),%rax
+jne entityNativeLinkDone
+mov entityLeafLink(%rip),%rax
+mov entityLeafNewLink(%rip),%r11
+mov %r11,(%rax)
+mov entityLeafSavedR11(%rip),%r11
+entityNativeLinkDone:
 movdqu entityLeafVector(%rip),%xmm0
 mov entityLeafTagAddress(%rip),%rax
 mov (%rax),%eax
@@ -991,9 +1004,10 @@ int worldListOracle() {
         (unsigned long long)invalid,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
 }
 
-// Native1597e0 resets retained manager slots/blocks; allocator/free/list-tail services stay controlled.
-int worldManagerOracle() {
-    std::array<uint8_t,153> original{};std::memcpy(original.data(),(void*)G(0x1597e0),original.size());
+// Native1597e0 resets retained manager slots/blocks; allocator/free services stay controlled; actual ccca30 clears its linked nodes.
+int worldManagerOracle(bool linked=false) {
+    std::array<uint8_t,153> original{};
+    std::array<uint8_t,87> listOriginal{};std::memcpy(listOriginal.data(),(void*)G(0xccca30),listOriginal.size());std::memcpy(original.data(),(void*)G(0x1597e0),original.size());
     struct alignas(16) Heap {
         std::array<uint8_t,0x60> manager{};
         std::array<uint64_t,18> oldSlots{},newSlots{};
@@ -1002,7 +1016,7 @@ int worldManagerOracle() {
     alignas(16) std::array<uint8_t,4096> stack{};
     const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x108);
     entityLeafTagAddress=G(0x3200ff0);entityLeafZeroTag=0xffffffff;
-    for(const auto tag:{0x18b0u,0x18d0u,0xccca30u}) {
+    for(const auto tag:{0x18b0u,0x18d0u}) {
         const auto at=G(tag);
         wr<uint16_t>(at,0x05c7);wr<int32_t>(at+2,int32_t(entityLeafTagAddress-(at+10)));
         wr<uint32_t>(at+6,tag);wr<uint16_t>(at+10,0x25ff);wr<uint32_t>(at+12,0);
@@ -1010,13 +1024,35 @@ int worldManagerOracle() {
     }
     entityLeafReturn=reinterpret_cast<uint64_t>(heap.newSlots.data());
     entityLeafTouch=reinterpret_cast<uint64_t>(heap.effect.data());
-    struct Service final:tse::traffic::TrafficServices {
+    struct Service final:tse::traffic::TrafficServices,tse::audio::AmbientListServices {
         std::vector<EntityLeafEvent> events;
         void call(LiftCpu& cpu,uint64_t target,bool import) final {
             const auto rva=liftCode(target);
-            if(import||(rva!=0x18b0&&rva!=0x18d0&&rva!=0xccca30))std::abort();
+            if(!import&&rva==0xccca30) {
+#ifdef TSE_BOOT_WORLD_FRAME
+                tse::boot::CallbackRegisters registers;
+                std::memcpy(registers.xmm.data(),cpu.x,sizeof cpu.x);
+                std::memcpy(registers.gpr.data(),cpu.g,sizeof cpu.g);
+                tse::boot::runCallback(cpu.g[4],target,registers);
+                std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);
+                std::memcpy(cpu.g,registers.gpr.data(),sizeof cpu.g);
+#else
+                tse::audio::clearLinkedList({cpu.x,cpu.g},*this);
+#endif
+                return;
+            }
+            if(import||(rva!=0x18b0&&rva!=0x18d0))std::abort();
             events.push_back({cpu,rva});wr<uint8_t>(entityLeafTouch,0x3e);
+            if(entityLeafLink&&events.size()==entityLeafLinkAt)wr<uint64_t>(entityLeafLink,entityLeafNewLink);
             cpu.g[0]=entityLeafReturn;std::memcpy(&cpu.x[0],entityLeafVector.data(),16);
+        }
+        void free(tse::audio::AmbientRegisters registers) final {
+            LiftCpu cpu;
+            std::memcpy(cpu.x,registers.x,sizeof cpu.x);
+            std::memcpy(cpu.g,registers.g,sizeof cpu.g);
+            call(cpu,G(0x18d0),false);
+            std::memcpy(registers.x,cpu.x,sizeof cpu.x);
+            std::memcpy(registers.g,cpu.g,sizeof cpu.g);
         }
     } service;
     struct Clock final:tse::timer::TimerHost {uint64_t counter() final {std::abort();}} clock;
@@ -1024,7 +1060,7 @@ int worldManagerOracle() {
     tse::traffic::TrafficServiceScope services(service);
     std::mt19937_64 random(0x1597e09412e0ull);
     uint64_t checks=0,bad=0,calls=0,allocations=0,frees=0,empty=0;
-    entityNativeTarget=G(0x1597e0);
+    entityNativeTarget=G(linked?0xccca30:0x1597e0);
     for(unsigned trial=0;trial<50000;++trial) {
         for(unsigned i=0;i<sizeof heap;++i)reinterpret_cast<uint8_t*>(&heap)[i]=uint8_t(random());
         const auto manager=reinterpret_cast<uint64_t>(heap.manager.data());const auto n=trial%17;
@@ -1036,8 +1072,15 @@ int worldManagerOracle() {
             heap.nodes[i][1]=i+1<n?reinterpret_cast<uint64_t>(heap.nodes[i+1].data()):0;
         }
         wr<uint64_t>(manager+0x20,n?reinterpret_cast<uint64_t>(heap.nodes[0].data()):0);empty+=!n;
+        entityLeafLink=0;entityLeafLinkAt=1;
+        if(linked&&n&&trial%4) {
+            entityLeafLink=manager+0x20;
+            entityLeafNewLink=trial%4==1?0:manager+0x30;
+            wr<uint64_t>(manager+0x38,trial%4==2?(n>1?reinterpret_cast<uint64_t>(heap.nodes[1].data()):0):manager+0x40);
+            wr<uint64_t>(manager+0x48,n>2?reinterpret_cast<uint64_t>(heap.nodes[2].data()):0);
+        }
         for(unsigned i=0;i<sizeof(LiftCpu)/8;++i)wr<uint64_t>((uint64_t)&entityInputCpu+8*i,random());
-        entityInputCpu.g[1]=manager;entityInputCpu.g[4]=rsp;
+        entityInputCpu.g[1]=manager+(linked?0x20:0);entityInputCpu.g[4]=rsp;
         for(auto& lane:entityLeafVector)lane=uint32_t(random());
         for(auto& b:stack)b=uint8_t(random());const auto beforeStack=stack;const auto beforeHeap=heap;
         entityLeafCalls=0;entityLeafEvents={};entityLeafCursor=reinterpret_cast<uint64_t>(entityLeafEvents.data());
@@ -1053,7 +1096,8 @@ int worldManagerOracle() {
         tse::boot::runCallback(rsp,entityNativeTarget,r);
         std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);
 #else
-        tse::traffic::WorldList(cpu,entityNativeTarget);
+        if(linked)tse::audio::clearLinkedList({cpu.x,cpu.g},service);
+        else tse::traffic::WorldList(cpu,entityNativeTarget);
 #endif
         const bool cpuSame=!std::memcmp(&expectedCpu,&cpu,sizeof cpu),stackSame=stack==expectedStack;
         const bool heapSame=!std::memcmp(&expectedHeap,&heap,sizeof heap);
@@ -1064,16 +1108,17 @@ int worldManagerOracle() {
         }
         calls+=expectedCalls;checks+=4;
         if((!cpuSame||!stackSame||!heapSame||!eventsSame)&&bad++<8)
-            std::printf("world manager%u CPU%d heap%d stack%d events%d\n",trial,cpuSame,heapSame,stackSame,eventsSame);
+            std::printf("world %s%u CPU%d heap%d stack%d events%d\n",linked?"linked":"manager",trial,cpuSame,heapSame,stackSame,eventsSame);
     }
-    if(std::memcmp(original.data(),(void*)G(0x1597e0),original.size()))return 2;
-    std::printf("%sworld manager50000 cases/%llu controlled calls/%llu allocations/%llu frees/%llu empty chains/%llu fullCPU+heap+stack+order checks/%llu mismatches: %s\n",
+    if(std::memcmp(original.data(),(void*)G(0x1597e0),original.size())||std::memcmp(listOriginal.data(),(void*)G(0xccca30),listOriginal.size()))return 2;
+    entityLeafLink=0;
+    std::printf("%sworld %s50000 cases/%llu controlled calls/%llu allocations/%llu frees/%llu empty chains/%llu fullCPU+heap+stack+order checks/%llu mismatches: %s\n",
 #ifdef TSE_BOOT_WORLD_FRAME
         "actual boot: ",
 #else
         "direct export: ",
 #endif
-        (unsigned long long)calls,(unsigned long long)allocations,(unsigned long long)frees,(unsigned long long)empty,
+        linked?"linked":"manager",(unsigned long long)calls,(unsigned long long)allocations,(unsigned long long)frees,(unsigned long long)empty,
         (unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
 }
 
@@ -1283,9 +1328,10 @@ int main(int argc,char** argv) {
     const bool lists=argc==3&&!std::strcmp(argv[2],"lists");
     const bool flags=argc==3&&!std::strcmp(argv[2],"entry-flags");
     const bool manager=argc==3&&!std::strcmp(argv[2],"manager");
+    const bool linked=argc==3&&!std::strcmp(argv[2],"linked");
     const bool vehicleAi=argc==3&&!std::strcmp(argv[2],"vehicle-ai");
     const bool proxies=argc==3&&!std::strcmp(argv[2],"proxies");
-    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager)return 2;
+    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked)return 2;
     const auto image=pe::map(argv[1]);base=image.base;
     if(registration)return registrationOracle();
     if(count)return populationCountOracle();
@@ -1296,7 +1342,7 @@ int main(int argc,char** argv) {
     if(helpers)return worldHelpersOracle();
     if(lists)return worldListOracle();
     if(flags)return populationFlagsOracle();
-    if(manager)return worldManagerOracle();
+    if(manager||linked)return worldManagerOracle(linked);
     entityNativeTarget=G(0xfed690);
     patch(G(0x241a7bc),(uint64_t)&entityNativeCall);patch(G(0xfed410),(uint64_t)&entityNativeCall);
     // Every table index has a distinct tagged target, so an incorrect popcount index cannot alias a match.

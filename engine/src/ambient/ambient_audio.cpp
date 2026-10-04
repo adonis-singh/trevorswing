@@ -111,6 +111,23 @@ uint64_t hostSpeechRequest(uint64_t spec, uint64_t context) {
 void hostSpeechStop(uint64_t spec) { gAmbientHost->speechStop(spec); }
 uint64_t hostAlloc(uint64_t size, uint64_t align) { return gAmbientHost->alloc(size, align); }
 void hostFree(uint64_t p) { gAmbientHost->free(p); }
+namespace {
+thread_local AmbientListServices* listServices = nullptr;
+}
+template<class Cpu>
+void hostListFree(Cpu& cpu,uint64_t entryRsp) {
+    const auto callerRsp=cpu.g[4];
+    cpu.g[4]=entryRsp;
+    if(listServices) {
+        listServices->free({cpu.x,cpu.g});
+        if(cpu.g[4]!=entryRsp) fatal("ambient list: free service changed its entry stack");
+    } else {
+        // Preserve the legacy audio host boundary; the public fullCPU entry always binds services.
+        hostFree(cpu.g[1]);
+    }
+    cpu.g[4]=callerRsp;
+}
+
 uint64_t hostPoolNew(uint64_t size) { return gAmbientHost->poolNew(size); }
 void hostPoolDelete(uint64_t p) { gAmbientHost->poolDelete(p); }
 uint64_t hostWaveSlotByName(uint32_t hash) { return gAmbientHost->waveSlotByName(hash); }
@@ -159,6 +176,20 @@ void store(uint64_t rva, T v) {
     std::memcpy(reinterpret_cast<void*>(gtaAddr(rva)), &v, sizeof v);
 }
 }  // namespace
+
+void clearLinkedList(AmbientRegisters registers,AmbientListServices& services) {
+    struct Scope {
+        AmbientListServices* prior;
+        ~Scope() {listServices=prior;}
+    } scope{listServices};
+    listServices=&services;
+    f1df1e30::Cpu cpu;
+    std::memcpy(cpu.x,registers.x,sizeof cpu.x);
+    std::memcpy(cpu.g,registers.g,sizeof cpu.g);
+    f1df1e30::fccca30(cpu);
+    std::memcpy(registers.x,cpu.x,sizeof cpu.x);
+    std::memcpy(registers.g,cpu.g,sizeof cpu.g);
+}
 
 uint64_t metadataObject(uint32_t managerRva, uint32_t hash, uint32_t type) {
     return fa97770::liftedObject(reinterpret_cast<const void*>(gtaAddr(managerRva)), hash, type);

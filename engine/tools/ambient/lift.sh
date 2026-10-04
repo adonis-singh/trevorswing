@@ -131,7 +131,9 @@ lift 958ee0 liftedWeatherAudioInit 'rcx:ptr->void' "${frame[@]}" "${weather[@]}"
 lift a31ea0 liftedWeatherAudioUpdate 'rcx:ptr,rdx:u32->void' "${frame[@]}" "${weather[@]}" \
   > engine/src/ambient/lifted/a31ea0.inc
 lift 1e09d50 liftedStaticSetup '->void' "${setup[@]}" > engine/src/ambient/lifted/1e09d50.inc
-lift 1df1e30 liftedInit 'rcx:ptr->void' "${setup[@]}" > engine/src/ambient/lifted/1df1e30.inc
+# ccca30 remains the single canonical body; its free call can carry full native registers.
+init=(--site 'ccca53=wr<uint64_t>(g[4]-8,G(0xccca58));hostListFree(c,g[4]-8);')
+lift 1df1e30 liftedInit 'rcx:ptr->void' "${setup[@]}" "${init[@]}" > engine/src/ambient/lifted/1df1e30.inc
 lift a95510 liftedMetadataLoad 'rcx:ptr,rdx:ptr,r8:ptr,r9:u64,s28:u32->al' "${loader[@]}" \
   > engine/src/ambient/lifted/a95510.inc
 # the engine host's lookups: a metadata object by name hash and type byte, a game variable by name hash; the engine's
