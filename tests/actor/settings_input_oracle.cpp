@@ -592,6 +592,19 @@ void MSABI NativeHeapSnapshot(Heap* heap,uint8_t* out) {
 void MSABI NativeHeapAlternateSnapshot(Heap* heap,uint8_t* out) {
     heapServices.Snapshot(reinterpret_cast<void*>(&NativeHeapAlternateSnapshot),*heap,std::span<uint8_t,72>(out,72));
 }
+struct ArenaNotice {
+    std::string format;uint64_t first,second;
+    bool operator==(const ArenaNotice&) const = default;
+};
+std::vector<ArenaNotice> arenaNotices;
+struct ArenaServices final : ArenaEnv {
+    void Diagnostic(const char* format,uint64_t first,uint64_t second) override {
+        arenaNotices.push_back({format,first,second});
+    }
+} arenaServices;
+void MSABI NativeArenaDiagnostic(const char* format,uint64_t first,uint64_t second) {
+    arenaServices.Diagnostic(format,first,std::strstr(format,"Memory size")?second:0);
+}
 uint64_t lexerCalls=0,stringCalls=0,numberCalls=0,checks=0,unitCalls=0,filterCalls=0;
 std::array<uint64_t,25> kinds{};
 
@@ -2137,6 +2150,91 @@ int main() {
     if(!heapMode4 || !heapSnapshots || !heapFailures || !heapCriticalSections || !heapReserves) {
         std::puts("FAIL heap initializer branch coverage");return 1;
     }
+    //Actual retained TLSF roots and all seven free-list helpers execute unchanged in the original.
+    exe.patch_jump(0x741160,reinterpret_cast<void*>(&NativeArenaDiagnostic));
+    using ArenaInitFn=void*(MSABI*)(void*,uint64_t);
+    using ArenaAllocateFn=void*(MSABI*)(void*,uint64_t,uint64_t);
+    using ArenaFreeFn=void(MSABI*)(void*,void*);
+    using ArenaSizeFn=uint64_t(MSABI*)(const void*);
+    const auto nativeArenaInitialize=reinterpret_cast<ArenaInitFn>(exe.at(0x3136100));
+    const auto nativeArenaAllocate=reinterpret_cast<ArenaAllocateFn>(exe.at(0x3136430));
+    const auto nativeArenaFree=reinterpret_cast<ArenaFreeFn>(exe.at(0x3136300));
+    const auto nativeArenaSize=reinterpret_cast<ArenaSizeFn>(exe.at(0x3135cd0));
+    alignas(64) std::array<uint8_t,0x11000> arenaBytes,arenaSaved,arenaExpected;
+    uint64_t arenaInits=0,arenaErrors=0,arenaChains=0,arenaAllocations=0,arenaAllocationFailures=0,arenaFrees=0,arenaNullFrees=0;
+    constexpr uint64_t arenaSizes[]={0,1,0x1998,0x19a8,0x19b0,0x19c0,0x1a00,0x2000,0x4000,0x10000,
+        UINT64_MAX,0x100002000,0x8000000000000000};
+    for(unsigned c=0;c<10000;++c) {
+        Dirty(arenaBytes.data(),arenaBytes.size());
+        void* memory=arenaBytes.data()+32+(c%8);
+        const uint64_t bytes=arenaSizes[(c/8)%std::size(arenaSizes)];
+        arenaSaved=arenaBytes;arenaNotices.clear();
+        void* expected=nativeArenaInitialize(memory,bytes);arenaExpected=arenaBytes;
+        const auto expectedNotices=arenaNotices;arenaBytes=arenaSaved;arenaNotices.clear();
+        void* got=InitializeArena(memory,bytes,arenaServices);checks+=3;
+        if(got!=expected || arenaBytes!=arenaExpected || arenaNotices!=expectedNotices) {
+            std::printf("FAIL arena initialize%u memory%p bytes%llx return%p/%p buffer+%zx notices%zu/%zu\n",
+                c,memory,(unsigned long long)bytes,got,expected,
+                Difference(arenaBytes.data(),arenaExpected.data(),arenaBytes.size()),arenaNotices.size(),expectedNotices.size());return 1;
+        }
+        ++arenaInits;arenaErrors+=arenaNotices.size();
+    }
+    for(unsigned c=0;c<2000;++c) {
+        Dirty(arenaBytes.data(),arenaBytes.size());
+        void* arena=arenaBytes.data()+32+(c%4)*8;
+        const uint64_t bytes=c%2?0x8000:0x10000;
+        arenaSaved=arenaBytes;arenaNotices.clear();void* expected=nativeArenaInitialize(arena,bytes);
+        arenaExpected=arenaBytes;arenaBytes=arenaSaved;
+        void* got=InitializeArena(arena,bytes,arenaServices);checks+=2;
+        if(got!=expected || arenaBytes!=arenaExpected || !arenaNotices.empty()) {
+            std::printf("FAIL arena chain initialization%u\n",c);return 1;
+        }
+        std::vector<void*> live;
+        for(unsigned step=0;step<160;++step) {
+            const bool free=step>120 || (Random()%3==0);
+            if(free) {
+                const size_t index=live.empty()?0:Random()%live.size();
+                void* allocation=live.empty()?nullptr:live[index];
+                arenaSaved=arenaBytes;nativeArenaFree(arena,allocation);arenaExpected=arenaBytes;
+                arenaBytes=arenaSaved;FreeArena(arena,allocation);checks+=1;
+                if(arenaBytes!=arenaExpected) {
+                    std::printf("FAIL arena free%u/%u allocation%p buffer+%zx\n",c,step,allocation,
+                        Difference(arenaBytes.data(),arenaExpected.data(),arenaBytes.size()));return 1;
+                }
+                ++arenaFrees;arenaNullFrees+=!allocation;
+                if(allocation)live.erase(live.begin()+index);
+            } else {
+                const uint64_t alignment=step%13==0?0:uint64_t(1)<<(Random()%11);
+                uint64_t request=1+Random()%8192;
+                if(step%11==0)request=0;
+                if(step%17==0)request=0x100000000ull;
+                if(step%19==0)request=0xffffffffull;
+                arenaSaved=arenaBytes;expected=nativeArenaAllocate(arena,alignment,request);arenaExpected=arenaBytes;
+                const uint64_t expectedSize=nativeArenaSize(expected);
+                arenaBytes=arenaSaved;got=AllocateArena(arena,alignment,request);checks+=3;
+                if(got!=expected || arenaBytes!=arenaExpected || ArenaSize(got)!=expectedSize) {
+                    std::printf("FAIL arena allocate%u/%u alignment%llu bytes%llu return%p/%p buffer+%zx size%llu/%llu\n",
+                        c,step,(unsigned long long)alignment,(unsigned long long)request,got,expected,
+                        Difference(arenaBytes.data(),arenaExpected.data(),arenaBytes.size()),
+                        (unsigned long long)ArenaSize(got),(unsigned long long)expectedSize);return 1;
+                }
+                ++arenaAllocations;arenaAllocationFailures+=!got;
+                if(got) {
+                    live.push_back(got);
+                    //Retain user data between allocator calls; never write beyond the native size.
+                    const size_t touch=std::min<uint64_t>(expectedSize,128);
+                    std::memset(got,uint8_t(c+step),touch);
+                }
+            }
+        }
+        for(void* allocation:live) {
+            arenaSaved=arenaBytes;nativeArenaFree(arena,allocation);arenaExpected=arenaBytes;
+            arenaBytes=arenaSaved;FreeArena(arena,allocation);checks+=1;++arenaFrees;
+            if(arenaBytes!=arenaExpected) {std::printf("FAIL arena final release%u\n",c);return 1;}
+        }
+        ++arenaChains;
+    }
+    if(!arenaAllocationFailures || !arenaFrees || !arenaErrors) {std::puts("FAIL arena lifecycle coverage");return 1;}
     std::printf("settings input original: decode201/%llu bytes0, profile60000/%llu checks0; lexer%llu number%llu string%llu unit%llu filter%llu/%llu whole-reader/value/return checks0; units%llu accepted/%llu null/%llu alias, fatalfilters%llu\n",
         (unsigned long long)decodedBytes,(unsigned long long)profileChecks,(unsigned long long)lexerCalls,(unsigned long long)numberCalls,
         (unsigned long long)stringCalls,(unsigned long long)unitCalls,(unsigned long long)filterCalls,(unsigned long long)checks,
@@ -2205,4 +2303,7 @@ int main() {
         (unsigned long long)heapRoots,(unsigned long long)heapReserves,(unsigned long long)heapCriticalSections,
         (unsigned long long)heapThreadIds,(unsigned long long)heapBackends,(unsigned long long)heapSnapshots,
         (unsigned long long)heapFailures,(unsigned long long)heapMode4,(unsigned long long)heapAliases,(unsigned long long)heapMutations);
+    std::printf("settings TLSF original: %llu inits/%llu diagnostics/%llu retained chains/%llu allocations/%llu allocation failures/%llu frees/%llu null frees;whole arena+guards+free-lists+user data+returns+size0\n",
+        (unsigned long long)arenaInits,(unsigned long long)arenaErrors,(unsigned long long)arenaChains,
+        (unsigned long long)arenaAllocations,(unsigned long long)arenaAllocationFailures,(unsigned long long)arenaFrees,(unsigned long long)arenaNullFrees);
 }

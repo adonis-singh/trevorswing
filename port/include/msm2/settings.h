@@ -31,6 +31,10 @@ struct HeapEnv {
                             uint64_t reserve,uint64_t alignment) = 0;  //backend vf0
     virtual void Snapshot(void* callback,Heap&,std::span<uint8_t,72> out) = 0;  //backend+58
 };
+struct ArenaEnv {
+    virtual ~ArenaEnv() = default;
+    virtual void Diagnostic(const char* format,uint64_t first,uint64_t second) = 0;  //741160
+};
 struct Errors {
     virtual ~Errors() = default;
     [[noreturn]] virtual void Fatal(Reader&, const char* message) = 0;  // 3151b60
@@ -144,6 +148,10 @@ void SetString(void* field,const char* text,uint32_t length,uint32_t hash,
                void* heap,bool raw,MapEnv&);  //30c9440;clear then allocate/copy in native order
 bool InitializeHeap(Heap&,void* memory,uint64_t bytes,const char* name,uint32_t flags,
                     uint64_t alignment,void* parent,int32_t mode,const HeapState&,HeapEnv&);  //312cc30
+void* InitializeArena(void* memory,uint64_t bytes,ArenaEnv&);  //3136100;actual mode1 TLSF storage
+void* AllocateArena(void* arena,uint64_t alignment,uint64_t bytes);  //3136430
+void FreeArena(void* arena,void* allocation);  //3136300
+uint64_t ArenaSize(const void* allocation);  //3135cd0
 void ParseAssignment(Reader&,AssignmentEnv&);  //31525b0;literal/argument routing and retained parser restoration
 int32_t FieldIndex(const void* metadata,uint32_t hash);  //30bd000
 void* FieldAddress(const void* metadata,uint32_t index,void* object);  //30bcac0
