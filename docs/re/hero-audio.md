@@ -584,3 +584,15 @@ answer removed onlynewmode;all original bodies and old proofinputs unchanged,
 commands12018386/0. Playingregistrybe5f sharedaudio4/4PASS41.56s. Native token
 cancel/release next;completion imports are actualResetEvent/SetEvent,not
 semaphores. Registry startup/Actor/thread/normalconsumer/positionedPCM remainopen.
+
+
+Native token cancel4d747d0/release4d73540+observerdrain4df88d0 now preserve
+plain ref guards/wrap, already-held lock, live pointers/counts, cached End
+payload and resource order through checked cookie release. ActualResetEvent/
+callback1/SetEvent use reread event handle40. Native+portable100k/300001 new
+whole-state/order/defined-payload0;76376releases/148113observers/16965context
+destroys/24463cookiefrees/27948End+event pairs,commands12318387/0. Observer
+descriptor undefined padding excluded;24BEnd compared whole. Required
+heap/voice/context/observer/event/callback services explicit;no startup/thread
+claim. Post7de1 sharedaudio4/4PASS42.80s. ActualPost-token lifetime composition
+next;Actor/registry startup/normalconsumer/positionedPCM remainopen.

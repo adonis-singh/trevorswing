@@ -184,4 +184,26 @@ uint32_t RegisterAudioPlaying(AudioPlayingRegistry,uint32_t playing,uint64_t key
 uint32_t RegisterAudioPlayingRecord(AudioPlayingRegistry,std::span<const uint8_t,36> keyPlayingAndExternal,
                                     uint64_t callback,uint64_t user,uint32_t flags,uint32_t event,
                                     AudioPlayingRegistryEnv&); //complete4d730f0
+struct AudioPlayingLifetimeContext {
+  AudioPlayingRegistry registry;
+  const void*& voiceManager;const void*& observerManager; //actualc2e9cb0/c2e9cd0
+  const void*& completionEvent; //actual playing manager+40, reread after callback
+};
+struct AudioPlayingLifetimeEnv : AudioPlayingRegistryEnv {
+  virtual void FinishVoice(const void* actualManager,uint32_t playing) = 0; //4db0f60
+  virtual void RemoveObserver(const void* actualManager,uint64_t observer,std::span<const uint8_t,48> info) = 0; //4da3ab0
+  virtual void RetireVoiceContext(uint8_t*) = 0; //4d8ba30
+  virtual void DestroyVoiceContext(uint8_t*,uint32_t argument) = 0; //actual context vf0
+  virtual void FreeVoiceContext(uint8_t*) = 0; //4cec920(pool4)
+  virtual void ResetCompletionEvent(const void*) = 0; //actualResetEvent, return ignored
+  virtual void SetCompletionEvent(const void*) = 0; //actualSetEvent, return ignored
+  virtual void EndCallback(uint64_t callback,uint32_t type,std::span<const uint8_t,24> info) = 0;
+};
+void DrainAudioPlayingObservers(std::span<uint8_t,112> row,std::span<const uint8_t,48> info,
+                                const void*& actualObserverManager,AudioPlayingLifetimeEnv&); //complete4df88d0
+//Complete4d73540: caller already holds the actual playing critical section; every return releases it.
+void ReleaseAudioPlaying(AudioPlayingLifetimeContext&,uint32_t playing,std::span<uint8_t,112> row,
+                          AudioPlayingLifetimeEnv&,ExternalAudioCookieEnv&);
+void CancelAudioPlaying(AudioPlayingLifetimeContext&,uint32_t playing,AudioPlayingLifetimeEnv&,
+                         ExternalAudioCookieEnv&); //complete4d747d0, decrements native ref before release
 }  // namespace msm2::wwise

@@ -1717,3 +1717,44 @@ are ResetEvent/SetEvent (not semaphore calls), manager event handle at40.
 Observation drain4df88d0 and route4da3ab0 complete sources read. Native
 registered-token lifetime next; actualActor/banks/registry startup/thread/
 normalconsumer/positionedPCM remainopen. No audible/captured-set/Feel claim.
+
+## 2026-10-04 08:34 — Native playing cancellation and completion lifetime
+
+Complete CancelAudioPlaying4d747d0, ReleaseAudioPlaying4d73540 and
+DrainAudioPlayingObservers4df88d0 reuse checked external-cookie release.
+Actual registry prefix+completion event40 and voice/observer globals are
+borrowed. Cancel enters playing lock, looks up actual token, decrements plain
+ref20 including wrap, then releases under that same lock. Missing token only
+unlocks. Release guardrow18/20 only unlocks; otherwise native pending free,
+optional FinishVoice, cached callback/flags/fully-defined24B end payload,
+first matching token unlink/live--, observer drain with live count/manager,
+voice-context reload/ref60/flag64/retire/vf0/pool4 free, live cookie release,
+observer/row pool0 free. Cached flag1 invokes actual ResetEvent, unlock,
+callback1, then SetEvent with event handle reread after callback. Every release
+return unlocks; no duplicate lock acquisition. Actual heap/critical/event/
+voice/context/observer/callback providers mandatory. No generic handles.
+
+Observer48B descriptor has native undefined scratch padding. Compare only
+its six defined fields0ptr/8token/10zero/18ff/20ff/28zero; port initializes
+padding0 without a semantic claim. End callback24B is fully defined and
+compared whole. Native observer drain original remains unpatched, its
+4da3ab0 removal service remains a required registry backend; read complete
+removal/entries in playing-observation*.asm. No native observer-registry
+startup/consumer or actual audio-thread claim.
+
+Same command oracle100k original release/cancel cases, three-entry collision
+chains, live-context/resource/cookie inputs and mutating free/observer/event
+callbacks: native+portable300001 added whole-heap/globals/service-order/
+defined-payload checks0 each.76376released/23624retained/14785missing-or-
+retained cancels/148113observers/20348retired/16965destroyed/27948endcallbacks/
+45844FinishVoice/24463cookiefrees/27948Reset-Set pairs. Original cancel/release/
+observerdrain/cookierelease intact; required native services controlled only.
+All previous proofinputs/counters retained,commands12318387/0 perbuild.
+playing-lifetime-{oracle,portable}.log. Initial compile only needed explicit
+fixed-span constructors in fixture wrappers; no numeric failed run.
+
+Post composition7de1c205f shared Linux/Windows+audio4/4PASS42.80s,
+shared-playing-post.log. Next compose actual Post->registered token->Cancel/
+Release, then observer registry and normal consumer prerequisites. Actual
+Actor/banks/registry startup/thread/positionedPCM remainopen; no recorded-set
+verification/audible runtime/Feel claim.

@@ -629,6 +629,7 @@ size_t ExternalCookies(ts::Oracle& o,const std::array<uint8_t,16>& originalRelea
 }
 std::vector<std::array<uint64_t,2>>* sourcePostTrace=nullptr;
 std::array<uint8_t,12> playingRegisterOriginal;
+std::array<uint8_t,12> playingCancelOriginal;
 bool playingComposition=false;
 uint8_t* ActualPlayingManager();
 uint32_t RegisterCheckedPlaying(const void*,std::span<uint8_t,36>,uint64_t,uint64_t,uint32_t,uint32_t);
@@ -1702,6 +1703,156 @@ size_t PlayingPosts(ts::Oracle& o,size_t& totalChecks) {
   totalChecks+=checks;return bad;
 }
 
+struct alignas(16) PlayingLifetimeHeap {
+  std::array<uint8_t,0x48> manager;
+  std::array<std::array<uint8_t,128>,3> rows;
+  std::array<uint8_t*,7> buckets;
+  std::array<uint64_t,8> observers;
+  std::array<uint8_t,32> pending;
+  std::array<std::array<uint8_t,112>,2> voices;
+  std::array<uint8_t,72> cookie;
+  std::array<std::array<uint8_t,16>,2> filenames,voiceManagers,observerManagers,events;
+  std::array<uint8_t,16> guard;
+} playingLifetimeHeap;
+struct PlayingLifetimeEnv : AudioPlayingLifetimeEnv,ExternalAudioCookieEnv {
+  uint32_t mutation=0;size_t badBoundary=0;unsigned removed=0;
+  std::vector<std::array<uint64_t,10>> calls;
+  uint8_t* Row() {return playingLifetimeHeap.rows[0].data()+8;}
+  void Log(uint32_t kind,const void* object,uint64_t a=0,uint64_t b=0,uint64_t c=0,uint64_t d=0,uint64_t e=0) {
+    auto& o=ts::Oracle::get();calls.push_back({kind,uint64_t(object),a,b,c,d,e,
+      Hash({reinterpret_cast<const uint8_t*>(&playingLifetimeHeap),sizeof playingLifetimeHeap}),
+      uint64_t(o.exe.ref<const void*>(0xc2e9cb0)),uint64_t(o.exe.ref<const void*>(0xc2e9cd0))});
+  }
+  void EnterPlaying(const void* critical) override {badBoundary+=critical!=playingLifetimeHeap.manager.data()+0x18;Log(0,critical);}
+  void LeavePlaying(const void* critical) override {badBoundary+=critical!=playingLifetimeHeap.manager.data()+0x18;Log(1,critical);}
+  uint8_t* AllocatePlaying(uint32_t) override {std::abort();}
+  uint8_t* AllocateBuckets(uint64_t) override {std::abort();}
+  uint8_t* Allocate(uint32_t) override {std::abort();}
+  uint32_t InspectMemory(const uint8_t*,uint32_t) override {std::abort();}
+  void FreePlaying(uint8_t* object) override {FreeStorage(0,object);}
+  void FreeVoiceContext(uint8_t* object) override {FreeStorage(4,object);}
+  void Free(uint8_t* object) override {FreeStorage(0,object);}
+  void FreeStorage(uint32_t pool,uint8_t* object) {
+    Log(2,object,pool);bool bound=false;
+    for(auto& voice:playingLifetimeHeap.voices)bound|=pool==4&&object==voice.data();
+    bound|=pool==0&&(object==Row()||object==playingLifetimeHeap.pending.data()||object==playingLifetimeHeap.cookie.data()||
+      object==reinterpret_cast<uint8_t*>(playingLifetimeHeap.observers.data()));
+    for(auto& name:playingLifetimeHeap.filenames)bound|=pool==0&&object==name.data();badBoundary+=!bound;
+    object[0]^=0x35;
+    if(object==playingLifetimeHeap.pending.data()&&(mutation&1)) {
+      Store(Row(),0x60,Load<uint32_t>(Row(),0x60)^0x400001u);
+      ts::Oracle::get().exe.ref<const void*>(0xc2e9cb0)=playingLifetimeHeap.voiceManagers[1].data();
+    }
+    if(object==playingLifetimeHeap.filenames[0].data()&&(mutation&16))Store(playingLifetimeHeap.cookie.data(),4,uint32_t(0));
+  }
+  void FinishVoice(const void* manager,uint32_t playing) override {
+    Log(3,manager,playing);if(mutation&2)Store(Row(),0x60,Load<uint32_t>(Row(),0x60)^1u);
+  }
+  void RemoveObserver(const void* manager,uint64_t observer,std::span<const uint8_t,48> info) override {
+    Log(4,manager,observer,Load<uint64_t>(info.data(),0),Load<uint32_t>(info.data(),8),Load<uint32_t>(info.data(),0x10),
+      uint64_t(info[0x18])|(uint64_t(info[0x20])<<8));
+    badBoundary+=Load<uint64_t>(info.data(),0x28)!=0;
+    if(!removed++&&(mutation&4)) {
+      Store(Row(),8,uint32_t(1));ts::Oracle::get().exe.ref<const void*>(0xc2e9cd0)=playingLifetimeHeap.observerManagers[1].data();
+      Store(Row(),0x30,playingLifetimeHeap.voices[1].data());
+    }
+  }
+  void RetireVoiceContext(uint8_t* voice) override {Log(5,voice);if(mutation&8)Store(voice,0x60,uint32_t(0));}
+  void DestroyVoiceContext(uint8_t* voice,uint32_t argument) override {badBoundary+=argument!=0;Log(6,voice,argument);voice[0x68]^=0x61;}
+  void ResetCompletionEvent(const void* event) override {
+    Log(7,event);if(mutation&32)Store(playingLifetimeHeap.manager.data(),0x40,static_cast<const void*>(playingLifetimeHeap.events[1].data()));
+  }
+  void SetCompletionEvent(const void* event) override {Log(8,event);}
+  void EndCallback(uint64_t callback,uint32_t type,std::span<const uint8_t,24> info) override {
+    Log(9,reinterpret_cast<const void*>(callback),type,Load<uint64_t>(info.data(),0),Load<uint64_t>(info.data(),8),
+      Load<uint32_t>(info.data(),0x10),Load<uint32_t>(info.data(),0x14));
+    if(mutation&64)Store(playingLifetimeHeap.manager.data(),0x40,static_cast<const void*>(playingLifetimeHeap.events[0].data()));
+  }
+} playingLifetimeEnv;
+MSABI void LifetimeEnter(const void* critical) {playingLifetimeEnv.EnterPlaying(critical);}
+MSABI void LifetimeLeave(const void* critical) {playingLifetimeEnv.LeavePlaying(critical);}
+MSABI void LifetimeFree(uint32_t pool,uint8_t* object) {playingLifetimeEnv.FreeStorage(pool,object);}
+MSABI void LifetimeFinish(const void* manager,uint32_t playing) {playingLifetimeEnv.FinishVoice(manager,playing);}
+MSABI void LifetimeObserver(const void* manager,uint64_t observer,const uint8_t* info) {
+  playingLifetimeEnv.RemoveObserver(manager,observer,std::span<const uint8_t,48>(info,48));
+}
+MSABI void LifetimeRetire(uint8_t* voice) {playingLifetimeEnv.RetireVoiceContext(voice);}
+MSABI void LifetimeDestroy(uint8_t* voice,uint32_t argument) {playingLifetimeEnv.DestroyVoiceContext(voice,argument);}
+MSABI uint32_t LifetimeReset(const void* event) {playingLifetimeEnv.ResetCompletionEvent(event);return 0;}
+MSABI uint32_t LifetimeSet(const void* event) {playingLifetimeEnv.SetCompletionEvent(event);return 0;}
+MSABI void LifetimeCallback(uint32_t type,const uint8_t* info) {
+  playingLifetimeEnv.EndCallback(uint64_t(&LifetimeCallback),type,std::span<const uint8_t,24>(info,24));
+}
+size_t PlayingLifetimes(ts::Oracle& o,size_t& totalChecks) {
+  //Cancel/release/observer drain/cookie release original bodies are all intact.
+  o.exe.ref<std::array<uint8_t,12>>(0x4d747d0)=playingCancelOriginal;
+  o.exe.set_import("kernel32.dll!EnterCriticalSection",reinterpret_cast<const void*>(&LifetimeEnter));
+  o.exe.set_import("kernel32.dll!LeaveCriticalSection",reinterpret_cast<const void*>(&LifetimeLeave));
+  o.exe.set_import("kernel32.dll!ResetEvent",reinterpret_cast<const void*>(&LifetimeReset));
+  o.exe.set_import("kernel32.dll!SetEvent",reinterpret_cast<const void*>(&LifetimeSet));
+  o.exe.patch_jump(0x4cec920,(const void*)&LifetimeFree);o.exe.patch_jump(0x4db0f60,(const void*)&LifetimeFinish);
+  o.exe.patch_jump(0x4da3ab0,(const void*)&LifetimeObserver);o.exe.patch_jump(0x4d8ba30,(const void*)&LifetimeRetire);
+  const auto release=o.fn<MSABI void (*)(uint8_t*,uint32_t,uint8_t*)>(0x4d73540);
+  const auto cancel=o.fn<MSABI void (*)(uint8_t*,uint32_t)>(0x4d747d0);
+  std::array<void*,1> vtable{reinterpret_cast<void*>(&LifetimeDestroy)};
+  auto& voices=o.exe.ref<const void*>(0xc2e9cb0);auto& observers=o.exe.ref<const void*>(0xc2e9cd0);
+  auto& event=*reinterpret_cast<const void**>(playingLifetimeHeap.manager.data()+0x40);
+  std::mt19937 rng(0x4d73540);size_t checks=0,bad=0,released=0,retained=0,missing=0,observerCalls=0,retired=0,destroyed=0,
+    endCallbacks=0,finished=0,cookieFrees=0,events=0;
+  const auto check=[&](bool good,unsigned n,const char* what) {++checks;if(!good&&bad++<12)std::printf("playing-lifetime case%u %s differs\n",n,what);};
+  for(unsigned n=0;n<100000;++n) {
+    auto* heap=reinterpret_cast<uint8_t*>(&playingLifetimeHeap);for(size_t i=0;i<sizeof playingLifetimeHeap;++i)heap[i]=uint8_t(rng());
+    playingLifetimeHeap.buckets.fill(nullptr);auto* row=playingLifetimeEnv.Row();
+    const uint32_t id=rng();Store(playingLifetimeHeap.manager.data(),0,playingLifetimeHeap.buckets.data());
+    Store(playingLifetimeHeap.manager.data(),8,uint32_t(n%17?7:0));Store(playingLifetimeHeap.manager.data(),0x10,uint32_t(rng()));
+    for(size_t i=0;i<3;++i) {
+      auto* node=playingLifetimeHeap.rows[i].data()+8;Store(node,0x4c,i?id+7*uint32_t(i):id);
+      Store(node,0x68,static_cast<uint8_t*>(nullptr));
+    }
+    if(n%11) {
+      constexpr uint8_t orders[][3]={{0,1,2},{1,0,2},{1,2,0}};const auto& order=orders[n%3];
+      playingLifetimeHeap.buckets[id%7]=playingLifetimeHeap.rows[order[0]].data()+8;
+      for(size_t i=0;i<2;++i)Store(playingLifetimeHeap.rows[order[i]].data()+8,0x68,playingLifetimeHeap.rows[order[i+1]].data()+8);
+    }
+    const bool isCancel=n&1;
+    Store(row,0,playingLifetimeHeap.observers.data());Store(row,8,uint32_t(rng()%7));Store(row,0xc,uint32_t(8));
+    Store(row,0x10,n%3?playingLifetimeHeap.pending.data():static_cast<uint8_t*>(nullptr));
+    Store(row,0x18,uint32_t(n%13?0:1));Store(row,0x20,isCancel?uint32_t(n%7?1:rng()%4):uint32_t(n%7?0:rng()%4));
+    Store(row,0x30,n%5?playingLifetimeHeap.voices[0].data():static_cast<uint8_t*>(nullptr));
+    Store(row,0x38,n%7?playingLifetimeHeap.cookie.data():static_cast<uint8_t*>(nullptr));Store(row,0x50,uint64_t(&LifetimeCallback));
+    Store(row,0x60,uint32_t((n%3?1:0)|(n%5?0x400000:0)));
+    for(auto& voice:playingLifetimeHeap.voices) {Store(voice.data(),0,vtable.data());Store(voice.data(),0x60,uint32_t(rng()%5));voice[0x64]=uint8_t(rng()%2);}
+    Store(playingLifetimeHeap.cookie.data(),0,uint32_t(1+rng()%3));Store(playingLifetimeHeap.cookie.data(),4,uint32_t(2));
+    for(size_t i=0;i<2;++i)Store(playingLifetimeHeap.cookie.data(),0x10+i*32,playingLifetimeHeap.filenames[i].data());
+    voices=playingLifetimeHeap.voiceManagers[0].data();observers=playingLifetimeHeap.observerManagers[0].data();event=playingLifetimeHeap.events[0].data();
+    playingLifetimeEnv.mutation=rng()%128;playingLifetimeEnv.calls.clear();playingLifetimeEnv.badBoundary=playingLifetimeEnv.removed=0;
+    const auto before=playingLifetimeHeap;const auto beforeVoices=voices;const auto beforeObservers=observers;
+    if(isCancel)cancel(playingLifetimeHeap.manager.data(),id);else release(playingLifetimeHeap.manager.data(),id,row);
+    const auto after=playingLifetimeHeap;const auto afterVoices=voices;const auto afterObservers=observers;
+    const auto calls=playingLifetimeEnv.calls;const auto nativeBad=playingLifetimeEnv.badBoundary;
+    playingLifetimeHeap=before;voices=beforeVoices;observers=beforeObservers;
+    playingLifetimeEnv.calls.clear();playingLifetimeEnv.badBoundary=playingLifetimeEnv.removed=0;
+    AudioPlayingLifetimeContext context{AudioPlayingRegistry(playingLifetimeHeap.manager.data(),0x40),voices,observers,event};
+    if(isCancel)CancelAudioPlaying(context,id,playingLifetimeEnv,playingLifetimeEnv);
+    else ReleaseAudioPlaying(context,id,std::span<uint8_t,112>(row,112),playingLifetimeEnv,playingLifetimeEnv);
+    check(std::memcmp(&playingLifetimeHeap,&after,sizeof after)==0,n,"whole manager/playing rows/contexts/cookies/resources/guards");
+    check(voices==afterVoices&&observers==afterObservers,n,"live native voice/observer manager rereads");
+    check(calls==playingLifetimeEnv.calls&&nativeBad==0&&playingLifetimeEnv.badBoundary==0,n,"ordered frees/observer/removal/context/event/end callback defined payloads");
+    bool freed=false;
+    for(const auto& call:calls) {
+      freed|=call[0]==2&&call[1]==uint64_t(row);observerCalls+=call[0]==4;retired+=call[0]==5;destroyed+=call[0]==6;
+      endCallbacks+=call[0]==9;finished+=call[0]==3;events+=call[0]==7;
+      cookieFrees+=call[0]==2&&call[1]==uint64_t(playingLifetimeHeap.cookie.data());
+    }
+    released+=freed;retained+=!freed;missing+=isCancel&&calls.size()==2;
+  }
+  check(released>40000&&retained>10000&&missing>5000&&observerCalls>50000&&retired>10000&&destroyed>10000&&
+    endCallbacks>10000&&finished>20000&&cookieFrees>5000&&events==endCallbacks,0,"cancel/release/retained/missing/context/cookie/observer/end-event coverage");
+  std::printf("playing-lifetime:100000 retained release/cancel cases/%zu released/%zu retained/%zu missing-or-retained cancels/%zu observers/%zu retired/%zu destroyed/%zu endcallbacks/%zu finishvoices/%zu cookiefrees/%zu reset-set pairs/%zu added checks/%zu mismatches\n",
+    released,retained,missing,observerCalls,retired,destroyed,endCallbacks,finished,cookieFrees,events,checks,bad);
+  totalChecks+=checks;return bad;
+}
+
 struct CallbackHeap {
   std::array<uint64_t,1024> bitmap;
   msm2::audio::SourceInstanceRecord instance;
@@ -1781,6 +1932,7 @@ int main() {
   auto& o=ts::Oracle::get();env.oracle=&o;
   sourceControlOriginal=o.exe.ref<std::array<uint8_t,12>>(0x2d50640);
   playingRegisterOriginal=o.exe.ref<std::array<uint8_t,12>>(0x4d730f0);
+  playingCancelOriginal=o.exe.ref<std::array<uint8_t,12>>(0x4d747d0);
   const auto originalReserve=o.exe.ref<std::array<uint8_t,16>>(0x4d85e40);
   const auto originalWait=o.exe.ref<std::array<uint8_t,16>>(0x4d7ed90);
   const auto originalDrain=o.exe.ref<std::array<uint8_t,16>>(0x4d85670);
@@ -2508,6 +2660,7 @@ int main() {
   bad+=InstanceCallbacks(o,checks);
   bad+=PlayingRegistries(o,checks);
   bad+=PlayingPosts(o,checks);
+  bad+=PlayingLifetimes(o,checks);
   std::printf("wwise-command total:%zu checks/%zu mismatches\n",checks,bad);
   return bad?1:0;
 }

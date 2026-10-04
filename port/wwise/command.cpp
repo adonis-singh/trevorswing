@@ -542,4 +542,72 @@ uint32_t RegisterAudioPlayingRecord(AudioPlayingRegistry registry,std::span<cons
   const uint64_t key=Get<uint64_t>(data.data(),0);const uint32_t playing=Get<uint32_t>(data.data(),8);
   return RegisterAudioPlaying(registry,playing,key,data.subspan<16,20>(),callback,user,flags,event,env);
 }
+void DrainAudioPlayingObservers(std::span<uint8_t,112> row,std::span<const uint8_t,48> info,
+                                const void*& manager,AudioPlayingLifetimeEnv& env) {
+  int32_t index=0;
+  while(index<Get<int32_t>(row.data(),8)) {
+    const auto* observers=Get<uint8_t*>(row.data(),0);
+    env.RemoveObserver(manager,Get<uint64_t>(observers,uint64_t(uint32_t(index))*8),info);
+    index=std::bit_cast<int32_t>(uint32_t(index)+1);
+  }
+  Put(row,8,uint32_t(0));
+}
+void ReleaseAudioPlaying(AudioPlayingLifetimeContext& context,uint32_t playing,std::span<uint8_t,112> row,
+                          AudioPlayingLifetimeEnv& env,ExternalAudioCookieEnv& cookies) {
+  auto registry=context.registry;auto* p=registry.data();auto* r=row.data();
+  if(Get<uint32_t>(r,0x18)||Get<uint32_t>(r,0x20)) {env.LeavePlaying(p+0x18);return;}
+  if(auto* pending=Get<uint8_t*>(r,0x10)) {
+    Put(row,0x18,uint32_t(0));env.FreePlaying(pending);Put(row,0x10,uint64_t(0));Put(row,0x1c,uint32_t(0));
+  }
+  if(Get<uint32_t>(r,0x60)&0x400000)env.FinishVoice(context.voiceManager,playing);
+  const uint64_t callback=Get<uint64_t>(r,0x50);const uint32_t flags=Get<uint32_t>(r,0x60);
+  std::array<uint8_t,24> info;
+  Put(info,0,Get<uint64_t>(r,0x58));Put(info,8,Get<uint64_t>(r,0x28));Put(info,0x10,playing);Put(info,0x14,Get<uint32_t>(r,0x24));
+  const uint32_t count=Get<uint32_t>(p,8);
+  if(count) {
+    auto* bucket=Get<uint8_t*>(p,0)+uint64_t(playing%count)*8;
+    auto* current=Get<uint8_t*>(bucket,0);uint8_t* previous=nullptr;
+    while(current&&Get<uint32_t>(current,0x4c)!=playing) {previous=current;current=Get<uint8_t*>(current,0x68);}
+    if(current) {
+      auto* next=Get<uint8_t*>(current,0x68);
+      if(previous)std::memcpy(previous+0x68,&next,8);else std::memcpy(bucket,&next,8);
+      Put(registry,0x10,Get<uint32_t>(p,0x10)-1);
+    }
+  }
+  //Native scratch descriptor has undefined padding; only these six fields belong to its callback contract.
+  std::array<uint8_t,48> observerInfo{};
+  Put(observerInfo,0,Get<uint8_t*>(r,0x30));Put(observerInfo,8,Get<uint32_t>(r,0x4c));Put(observerInfo,0x10,uint32_t(0));
+  Put(observerInfo,0x18,uint8_t(0xff));Put(observerInfo,0x20,uint8_t(0xff));Put(observerInfo,0x28,uint64_t(0));
+  DrainAudioPlayingObservers(row,observerInfo,context.observerManager,env);
+  if(auto* voice=Get<uint8_t*>(r,0x30)) {
+    const uint32_t before=Get<uint32_t>(voice,0x60);
+    const bool notify=before>1||Get<uint8_t>(voice,0x64)==0;
+    const uint32_t after=before-1;std::memcpy(voice+0x60,&after,4);
+    if(!after||(notify&&after<=1&&Get<uint8_t>(voice,0x64)!=0))env.RetireVoiceContext(voice);
+    if(Get<uint32_t>(voice,0x60)==0) {env.DestroyVoiceContext(voice,0);env.FreeVoiceContext(voice);}
+  }
+  if(auto* cookie=Get<uint8_t*>(r,0x38))ReleaseExternalAudioCookie(cookie,cookies);
+  if(auto* observers=Get<uint8_t*>(r,0)) {
+    Put(row,8,uint32_t(0));env.FreePlaying(observers);Put(row,0,uint64_t(0));Put(row,0xc,uint32_t(0));
+  }
+  env.FreePlaying(r);
+  if(flags&1) {
+    env.ResetCompletionEvent(context.completionEvent);env.LeavePlaying(p+0x18);
+    env.EndCallback(callback,1,info);env.SetCompletionEvent(context.completionEvent);
+  } else env.LeavePlaying(p+0x18);
+}
+void CancelAudioPlaying(AudioPlayingLifetimeContext& context,uint32_t playing,AudioPlayingLifetimeEnv& env,
+                         ExternalAudioCookieEnv& cookies) {
+  auto* p=context.registry.data();env.EnterPlaying(p+0x18);
+  const uint32_t count=Get<uint32_t>(p,8);
+  if(count) {
+    auto* row=Get<uint8_t*>(Get<uint8_t*>(p,0),uint64_t(playing%count)*8);
+    while(row&&Get<uint32_t>(row,0x4c)!=playing)row=Get<uint8_t*>(row,0x68);
+    if(row) {
+      const uint32_t references=Get<uint32_t>(row,0x20)-1;std::memcpy(row+0x20,&references,4);
+      ReleaseAudioPlaying(context,playing,std::span<uint8_t,112>(row,112),env,cookies);return;
+    }
+  }
+  env.LeavePlaying(p+0x18);
+}
 }  // namespace msm2::wwise
