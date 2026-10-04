@@ -19,11 +19,11 @@ extern "C" {uint64_t nativeFurCollect=0;}
 extern "C" void runFurCollectEnd();
 // Enter only the resolved fur branch. A jump preserves its actual RSP0 home
 // space for allocator/parameter/queue calls; the original block exits to our restore.
-extern "C" __attribute__((naked,noinline)) void runFurCollect(const void*,const void*,const void*,uint64_t) {
+extern "C" __attribute__((naked,noinline)) void runFurCollect(const void*,const void*,const void*,uint64_t,const void*) {
     __asm__ volatile(
         "push %rbp\n push %rbx\n push %r12\n push %r13\n push %r14\n push %r15\n sub $0x408,%rsp\n"
         "mov %rdi,%r15\n mov %rsi,%r14\n mov %rcx,%rbx\n lea 0x80(%rsp),%rbp\n"
-        "mov %rdx,0x180(%rbp)\n mov %rdx,-0x28(%rbp)\n mov 0x60(%r14),%rcx\n"
+        "mov %rdx,0x180(%rbp)\n mov %r8,-0x28(%rbp)\n mov 0x60(%r14),%rcx\n"
         "movl $0x3f800000,-0x54(%rbp)\n vxorps %xmm15,%xmm15,%xmm15\n"
         "jmp *nativeFurCollect(%rip)\n"
         ".globl runFurCollectEnd\n runFurCollectEnd:\n add $0x408,%rsp\n"
@@ -658,11 +658,12 @@ int main() {
             for(auto& storage:collectorOverflow)fill(storage);
             CollectorServices services;services.overflowStorage=collectorOverflow;
             fill(fur);fill(sourceMaterial);fill(sourceSubset);fill(sourceObject);fill(viewActor);
+            std::array<uint8_t,0x10> subsetDescriptor;fill(subsetDescriptor);
+            const uint32_t subsetId=random()%5;put(subsetDescriptor.data(),8,subsetId);
             const bool enabled=n%8!=0;
             const uint64_t materialFlags=(uint64_t(random())<<32)|(random()&~(3u<<27))|(uint64_t(enabled)<<28);
             put(sourceMaterial.data(),0x60,materialFlags);
             put(sourceMaterial.data(),0x58,reinterpret_cast<uint64_t>(fur.data()));
-            put(sourceSubset.data(),8,uint32_t(random()%5));
             put(view.data(),0x1b24,bits());put(view.data(),0x1b28,bits());
             for(size_t i=0;i<std::size(globals);++i) {
                 *fields[i]=std::bit_cast<float>(bits());put(reinterpret_cast<void*>(image.va(globals[i])),0,*fields[i]);
@@ -702,10 +703,10 @@ int main() {
             services.extraTemplate=collectorExtraTemplate=n%9==0;
             collectorOverflowCalls=0;collectorEntry=nullptr;collectorQueueKey=0;collectorOrder.clear();
             const uint64_t key=(uint64_t(random())<<32)|random();
-            runFurCollect(state.data(),sourceMaterial.data(),sourceSubset.data(),key);
+            runFurCollect(state.data(),sourceMaterial.data(),sourceSubset.data(),key,subsetDescriptor.data());
             const tse::Msm2FurCollectorInput input{{fur,sourceSubset,sourceMaterial,sourceObject,view,viewActor,
                                                    scaleOverride,bool(singleLayer),&settings},
-                                                  parametersInput[0],parametersInput[1],key};
+                                                  parametersInput[0],parametersInput[1],subsetId,key};
             const auto entry=tse::msm2CollectFur(frame,input,services);
             compare(collectorOverflowCalls,services.calls);overflows+=collectorOverflowCalls;
             ++collectChecks;collectDifferences+=collectorOrder!=services.order;

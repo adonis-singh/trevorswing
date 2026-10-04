@@ -80,6 +80,7 @@ struct Msm2FurCollectorFrame {
 struct Msm2FurCollectorInput {
     Msm2FurLodInput lod; // fur is the resolved material+58, not an authored layer-count substitute
     std::span<const uint8_t> firstParameters,secondParameters; // resolved collector+88/+80
+    uint32_t subsetId; // separate16B resource descriptor+8; not the ModelSubsetData LoD record
     uint64_t sortKey;
 };
 struct Msm2FurCollectorServices {

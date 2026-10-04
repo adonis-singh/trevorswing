@@ -335,10 +335,9 @@ std::span<uint8_t> msm2CollectFur(Msm2FurCollectorFrame& frame,const Msm2FurColl
         if(!input.firstParameters.empty() || !input.secondParameters.empty()) {
             auto override=allocate();
             if(!override.empty()) {
-                if(override.size()<0x80 || input.lod.subset.size()<12)
+                if(override.size()<0x80)
                     throw std::invalid_argument("native fur collector override storage too short");
-                uint32_t subset;std::memcpy(&subset,input.lod.subset.data()+8,4);
-                msm2FurParameters(override,fur,input.firstParameters,input.secondParameters,subset);
+                msm2FurParameters(override,fur,input.firstParameters,input.secondParameters,input.subsetId);
                 fur=override.first(0x50);pointer=reinterpret_cast<uintptr_t>(fur.data());
                 std::memcpy(entry.data()+0x78,&pointer,8);
             }
