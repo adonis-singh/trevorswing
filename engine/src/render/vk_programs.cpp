@@ -45,7 +45,7 @@ FormatSize SizeOf(VkFormat f) {
     case VK_FORMAT_R32G32_UINT: case VK_FORMAT_R32G32_SFLOAT: case VK_FORMAT_R16G16B16A16_SFLOAT: case VK_FORMAT_R16G16B16A16_SINT:
       return {8, false};
     case VK_FORMAT_R32G32B32A32_UINT: case VK_FORMAT_R32G32B32A32_SFLOAT: return {16, false};
-    default: Fail("format not handled");
+    default: throw std::invalid_argument("format not handled: "+std::to_string(f));
   }
 }
 
@@ -57,6 +57,13 @@ size_t MipBytes(VkFormat f, uint32_t w, uint32_t h, uint32_t d) {
 VkImageAspectFlags AspectOf(VkFormat f) {
   if(f==VK_FORMAT_D32_SFLOAT_S8_UINT)return VK_IMAGE_ASPECT_DEPTH_BIT|VK_IMAGE_ASPECT_STENCIL_BIT;
   return f == VK_FORMAT_D32_SFLOAT || f == VK_FORMAT_D16_UNORM ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+}
+
+void DestroySurface(VkDevice device,Programs::Surface& surface) {
+  if(surface.attachmentView)vkDestroyImageView(device,surface.attachmentView,nullptr);
+  if(surface.view)vkDestroyImageView(device,surface.view,nullptr);
+  if(surface.image)vkDestroyImage(device,surface.image,nullptr);
+  if(surface.memory)vkFreeMemory(device,surface.memory,nullptr);
 }
 
 VkDescriptorType TypeOf(Programs::BufferKind k) {
@@ -399,29 +406,26 @@ void Programs::updateBuffer(DeviceBuffer& buffer, std::span<const uint32_t> data
 
 Programs::Targets::Targets(VkDevice device, uint32_t width, uint32_t height) : width(width), height(height), device_(device) {}
 Programs::Targets::~Targets() {
-  auto destroy = [&](Surface& s) {
-    if(s.attachmentView)vkDestroyImageView(device_,s.attachmentView,nullptr);
-    if (s.view) vkDestroyImageView(device_, s.view, nullptr);
-    if (s.image) vkDestroyImage(device_, s.image, nullptr);
-    if (s.memory) vkFreeMemory(device_, s.memory, nullptr);
-  };
-  for (auto& s : colour) destroy(s);
-  destroy(depth);
+  for(auto& s:colour)DestroySurface(device_,s);
+  DestroySurface(device_,depth);
 }
+Programs::Volume::~Volume() {DestroySurface(device_,surface);}
 
-Programs::Surface Programs::surface(uint32_t width, uint32_t height, VkFormat format) {
+Programs::Surface Programs::surface(uint32_t width,uint32_t height,VkFormat format,uint32_t volumeDepth,VkImageType type) {
   if (!width || !height) Fail("zero target size");
   Surface s{VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE, format, VK_IMAGE_LAYOUT_UNDEFINED, width, height};
+  s.depth=volumeDepth;s.imageType=type;
   VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-  ici.imageType = VK_IMAGE_TYPE_2D;
+  ici.imageType = type;
   ici.format = format;
-  ici.extent = {width, height, 1};
+  ici.extent = {width,height,volumeDepth};
   ici.mipLevels = ici.arrayLayers = 1;
   ici.samples = VK_SAMPLE_COUNT_1_BIT;
   ici.tiling = VK_IMAGE_TILING_OPTIMAL;
   const bool depth = AspectOf(format)&VK_IMAGE_ASPECT_DEPTH_BIT;
   ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-              (depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT);
+              (depth?VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT:VK_IMAGE_USAGE_STORAGE_BIT |
+               (type==VK_IMAGE_TYPE_2D?VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT:0));
   Check(vkCreateImage(device_, &ici, nullptr, &s.image), "vkCreateImage");
   VkMemoryRequirements mr;
   vkGetImageMemoryRequirements(device_, s.image, &mr);
@@ -431,7 +435,7 @@ Programs::Surface Programs::surface(uint32_t width, uint32_t height, VkFormat fo
   Check(vkBindImageMemory(device_, s.image, s.memory, 0), "vkBindImageMemory");
   VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
   vci.image = s.image;
-  vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+  vci.viewType = type==VK_IMAGE_TYPE_3D?VK_IMAGE_VIEW_TYPE_3D:VK_IMAGE_VIEW_TYPE_2D;
   vci.format = format;
   vci.subresourceRange = {depth?VK_IMAGE_ASPECT_DEPTH_BIT:VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
   Check(vkCreateImageView(device_, &vci, nullptr, &s.view), "vkCreateImageView");
@@ -456,6 +460,61 @@ std::unique_ptr<Programs::Targets> Programs::createTargets(uint32_t width, uint3
   return targets;
 }
 
+std::unique_ptr<Programs::Volume> Programs::createVolume(uint32_t width,uint32_t height,uint32_t depth,VkFormat format) {
+  if(!width||!height||!depth||AspectOf(format)!=VK_IMAGE_ASPECT_COLOR_BIT)
+    throw std::invalid_argument("volume dimensions/colour format required");
+  VkImageFormatProperties properties{};
+  constexpr VkImageUsageFlags usage=VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_STORAGE_BIT|
+      VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+  if(vkGetPhysicalDeviceImageFormatProperties(gpu_,format,VK_IMAGE_TYPE_3D,VK_IMAGE_TILING_OPTIMAL,usage,0,&properties)!=VK_SUCCESS||
+     width>properties.maxExtent.width||height>properties.maxExtent.height||depth>properties.maxExtent.depth)
+    throw std::invalid_argument("volume format/dimensions unsupported by device");
+  if(MipBytes(format,width,height,depth)>properties.maxResourceSize)
+    throw std::invalid_argument("volume exceeds device resource size");
+  auto volume=std::unique_ptr<Volume>(new Volume(device_));
+  volume->surface=surface(width,height,format,depth,VK_IMAGE_TYPE_3D);++stats_.volumeAllocations;
+  return volume;
+}
+
+void Programs::clearVolume(Volume& volume) {
+  if(volume.device_!=device_)throw std::invalid_argument("volume belongs to another device");
+  auto submission=batch_?nullptr:std::make_unique<Submission>(device_,queue_,family_);
+  const VkCommandBuffer cb=batch_?batch_->cb:submission->cb;
+  auto& s=volume.surface;Transition(cb,s,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+  const VkClearColorValue zero{};const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
+  vkCmdClearColorImage(cb,s.image,s.layout,&zero,1,&range);
+  if(submission){submission->finish();++stats_.submissions;}
+}
+
+void Programs::updateVolume(Volume& volume,std::span<const uint8_t> data) {
+  auto& s=volume.surface;
+  if(volume.device_!=device_||data.size()!=MipBytes(s.format,s.width,s.height,s.depth))
+    throw std::invalid_argument("volume source size/device differs");
+  auto allocation=std::make_unique<Bound>(Bound{device_,{},{},{},{}});
+  allocation->pool=hostBuffers_;vkGetPhysicalDeviceMemoryProperties(gpu_,&allocation->mp);
+  const auto buffer=allocation->HostBuffer(data.data(),data.size(),VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+  auto submission=batch_?nullptr:std::make_unique<Submission>(device_,queue_,family_);
+  const VkCommandBuffer cb=batch_?batch_->cb:submission->cb;
+  Transition(cb,s,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+  const VkBufferImageCopy region{0,0,0,{VK_IMAGE_ASPECT_COLOR_BIT,0,0,1},{0,0,0},{s.width,s.height,s.depth}};
+  vkCmdCopyBufferToImage(cb,buffer,s.image,s.layout,1,&region);++stats_.imageUploads;
+  if(submission){submission->finish();++stats_.submissions;}
+  else batch_->resources.push_back(std::move(allocation));
+}
+
+void Programs::readVolume(Volume& volume,std::vector<uint8_t>& data) {
+  auto& s=volume.surface;
+  if(batch_||volume.device_!=device_||s.layout==VK_IMAGE_LAYOUT_UNDEFINED)
+    throw std::invalid_argument("volume read device/initialization/batch differs");
+  data.resize(MipBytes(s.format,s.width,s.height,s.depth));
+  Bound staging{device_,{},{},{},{}};vkGetPhysicalDeviceMemoryProperties(gpu_,&staging.mp);
+  const auto buffer=staging.HostBuffer(nullptr,data.size(),VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+  Submission submission(device_,queue_,family_);Transition(submission.cb,s,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+  const VkBufferImageCopy region{0,0,0,{VK_IMAGE_ASPECT_COLOR_BIT,0,0,1},{0,0,0},{s.width,s.height,s.depth}};
+  vkCmdCopyImageToBuffer(submission.cb,s.image,s.layout,buffer,1,&region);submission.finish();
+  ++stats_.imageReadbacks;++stats_.submissions;staging.Read(buffer,data.data(),data.size());
+}
+
 void Programs::clearTargets(Targets& targets, bool clearDepth, float farDepth,uint32_t stencil) {
   if(stencil>255)throw std::invalid_argument("target stencil clear outside8-bit range");
   if (targets.device_ != device_) Fail("targets belong to a different device");
@@ -477,7 +536,8 @@ void Programs::clearTargets(Targets& targets, bool clearDepth, float farDepth,ui
 
 void Programs::copySurface(Surface& source, Surface& destination) {
   if (!source.image || !destination.image || source.image == destination.image || source.layout == VK_IMAGE_LAYOUT_UNDEFINED ||
-      source.format != destination.format || source.width != destination.width || source.height != destination.height)
+      source.format != destination.format || source.width != destination.width || source.height != destination.height ||
+      source.depth != destination.depth || source.imageType != destination.imageType)
     Fail("surface copy format/dimensions/initialization");
   auto submission = batch_ ? nullptr : std::make_unique<Submission>(device_, queue_, family_);
   const VkCommandBuffer cb = batch_ ? batch_->cb : submission->cb;
@@ -486,7 +546,7 @@ void Programs::copySurface(Surface& source, Surface& destination) {
   std::vector<VkImageCopy> regions;
   for(auto aspect:{VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_ASPECT_DEPTH_BIT,VK_IMAGE_ASPECT_STENCIL_BIT})if(AspectOf(source.format)&aspect) {
     const VkImageSubresourceLayers subresource{VkImageAspectFlags(aspect),0,0,1};
-    regions.push_back({subresource,{0,0,0},subresource,{0,0,0},{source.width,source.height,1}});
+    regions.push_back({subresource,{0,0,0},subresource,{0,0,0},{source.width,source.height,source.depth}});
   }
   vkCmdCopyImage(cb, source.image, source.layout, destination.image, destination.layout, uint32_t(regions.size()), regions.data());
   if (submission) { submission->finish(); ++stats_.submissions; }
@@ -633,6 +693,10 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
   }
   if(d) {
     const Surface* depth=d->resident?&d->resident->depth:d->borrowedDepth;
+    if((depth&&(depth->depth!=1||depth->imageType!=VK_IMAGE_TYPE_2D))||
+       (d->resident&&std::any_of(d->resident->colour.begin(),d->resident->colour.end(),
+        [](const auto& s){return s.depth!=1||s.imageType!=VK_IMAGE_TYPE_2D;})))
+      throw std::invalid_argument("3D volumes cannot be used as draw attachments");
     if(depth&&depth->format==VK_FORMAT_D32_SFLOAT_S8_UINT&&!depth->attachmentView)
       throw std::invalid_argument("retained depth/stencil attachment view missing");
     if(d->stencilReference&&(*d->stencilReference>255||!depth||depth->format!=VK_FORMAT_D32_SFLOAT_S8_UINT||!depth->attachmentView))

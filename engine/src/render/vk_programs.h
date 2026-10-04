@@ -97,6 +97,21 @@ class Programs {
     VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
     uint32_t width = 0, height = 0;
     VkImageView attachmentView = VK_NULL_HANDLE; // combined depth/stencil; view remains depth-only for sampling
+    uint32_t depth = 1;
+    VkImageType imageType = VK_IMAGE_TYPE_2D;
+  };
+  // A real 3D image/view for native voxel UAVs and SRVs, including depth-one
+  // volumes. The caller retains it through every submitted frame that uses it.
+  class Volume {
+   public:
+    ~Volume();
+    Volume(const Volume&) = delete;
+    Volume& operator=(const Volume&) = delete;
+    Surface surface;
+   private:
+    friend class Programs;
+    explicit Volume(VkDevice device) : device_(device) {}
+    VkDevice device_;
   };
   class Targets {
    public:
@@ -164,6 +179,11 @@ class Programs {
   std::unique_ptr<Targets> createTargets(uint32_t width, uint32_t height, std::span<const VkFormat> formats,
                                         VkFormat depthFormat = VK_FORMAT_D32_SFLOAT);
   void clearTargets(Targets& targets, bool clearDepth = true, float farDepth = 1.f,uint32_t stencil = 0);
+  std::unique_ptr<Volume> createVolume(uint32_t width,uint32_t height,uint32_t depth,VkFormat format);
+  void clearVolume(Volume& volume);
+  // Full tightly packed source snapshot, retained until the current frame fence.
+  void updateVolume(Volume& volume,std::span<const uint8_t> data);
+  void readVolume(Volume& volume,std::vector<uint8_t>& data); // diagnostic, outside a frame batch
   // Same-format GPU copy, including borrowed renderer images; updates both tracked layouts.
   void copySurface(Surface& source, Surface& destination);
   void readTargets(Targets& targets, std::span<std::vector<uint32_t>> colour, std::vector<uint32_t>& depth);
@@ -189,7 +209,7 @@ class Programs {
   void beginBatch(VkCommandBuffer external = VK_NULL_HANDLE);
   std::unique_ptr<Recorded> endBatch();
   bool recording() const { return bool(batch_); }
-  struct Stats { uint64_t pipelineBuilds = 0, imageReadbacks = 0, bufferUploads = 0, bufferReadbacks = 0, imageUploads = 0, submissions = 0, hostBufferAllocations = 0, samplerBuilds = 0; };
+  struct Stats { uint64_t pipelineBuilds = 0, imageReadbacks = 0, bufferUploads = 0, bufferReadbacks = 0, imageUploads = 0, submissions = 0, hostBufferAllocations = 0, samplerBuilds = 0, volumeAllocations = 0; };
   Stats stats() const;
 
  private:
@@ -208,7 +228,7 @@ class Programs {
   uint32_t programId(const std::vector<uint32_t>& program);
   std::map<std::array<uint32_t,13>,VkSampler> samplers_;  // all effective fields, independent of descriptor slot
   Stats stats_;
-  Surface surface(uint32_t width, uint32_t height, VkFormat format);
+  Surface surface(uint32_t width,uint32_t height,VkFormat format,uint32_t depth=1,VkImageType type=VK_IMAGE_TYPE_2D);
   VkImageView uploadTexture(VkCommandBuffer cb, Bound& allocation, Bound& staging, const Image& image);
   void run(const Resources& r, const Draw* d, const std::vector<uint32_t>* cs, uint32_t groups, uint32_t groupsY = 1, uint32_t groupsZ = 1, DeviceBuffer* indirect = nullptr, size_t indirectOffset = 0);
   VkInstance instance_;

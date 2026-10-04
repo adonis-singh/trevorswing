@@ -95,6 +95,13 @@ target_compile_options(msm2_geometry_test PRIVATE -Wno-missing-field-initializer
 target_link_libraries(msm2_geometry_test PRIVATE tse_render msm2programs)
 add_test(NAME msm2_geometry_test COMMAND msm2_geometry_test)
 
+add_executable(msm2_volume_test msm2_volume_test.cpp)
+target_include_directories(msm2_volume_test PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render)
+target_include_directories(msm2_volume_test SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/engine/third_party)
+target_compile_options(msm2_volume_test PRIVATE -Wno-missing-field-initializers)
+target_link_libraries(msm2_volume_test PRIVATE tse_render msm2programs)
+add_test(NAME msm2_volume_test COMMAND msm2_volume_test)
+
 add_executable(msm2_shadow_oracle msm2_shadow_oracle.cpp ${CMAKE_SOURCE_DIR}/tests/math/pe.cpp)
 target_include_directories(msm2_shadow_oracle PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render)
 target_link_libraries(msm2_shadow_oracle PRIVATE tse_render)
