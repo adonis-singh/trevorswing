@@ -51,7 +51,7 @@ uint64_t service(uint32_t kind,uint64_t argument) {
         if(mode&1)write(address(state.groups[0])+0x10,uint16_t(mode%7));
         if(mode&2)write(address(state.owner)+0x20,uint16_t(mode%9));
     }else if(kind==0xce16b0) {
-        if(argument!=base+0x4308030)std::abort();
+        if(argument!=base+0x42fa028)std::abort(); // Native156efb LEA target.
         state.owner[0x24]^=uint8_t(events.size());
     }else {
         if(kind<0x570f000||kind>=0x570f080||argument>UINT32_MAX)std::abort();
