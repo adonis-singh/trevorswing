@@ -1160,8 +1160,9 @@ int worldManagerOracle(bool linked=false) {
 }
 
 // Original93e670 builds its encoded-pool reference stores; allocation services are controlled.
-int worldReferenceConstructorOracle(bool nativeStorage=false) {
-    std::array<uint8_t,1293> original{};std::memcpy(original.data(),(void*)G(0x93e670),original.size());
+int worldReferenceConstructorOracle(bool nativeStorage=false,bool worldConstruction=false) {
+    const uint32_t root=worldConstruction?0x9412e0:0x93e670;
+    std::vector<uint8_t> original(worldConstruction?152:1293);std::memcpy(original.data(),(void*)G(root),original.size());
     struct alignas(16) Heap {
         std::array<uint8_t,0x60> object{},poolA{},poolB{},manager{};
         std::array<std::array<uint8_t,0x30>,2> a{},b{};
@@ -1171,6 +1172,7 @@ int worldReferenceConstructorOracle(bool nativeStorage=false) {
         std::array<uint8_t,16> effect{};
     } heap;
     struct alignas(16) Storage {
+        std::array<uint8_t,0x20> world{};std::array<uint8_t,0x60> pool{};std::array<uint8_t,16> flags{};
         std::array<std::array<uint8_t,0x20>,2> nodes{};
         std::array<uint64_t,18> blocks{};
         std::array<uint8_t,2720*64> data{};
@@ -1211,13 +1213,16 @@ int worldReferenceConstructorOracle(bool nativeStorage=false) {
 #endif
                 return;
             }
-            if(nativeStorage&&!import&&(rva==0x159880||rva==0x159a90||rva==0x15a180||rva==0x15d270)) {
+            if(nativeStorage&&!import&&(rva==0x159880||rva==0x159a90||rva==0x15a180||rva==0x15d270||rva==0x1597e0||rva==0x93e670)) {
 #ifdef TSE_BOOT_WORLD_FRAME
                 boot.call(cpu,target,false);
 #else
                 tse::traffic::WorldList(cpu,target);
 #endif
                 return;
+            }
+            if(nativeStorage&&!import&&(rva==0x15a7c0||rva==0xccca30)) {
+                boot.call(cpu,target,false);return;
             }
             if(import||(nativeStorage?(rva!=0x18b0&&rva!=0x18a0):rva!=0x159880)||events.size()>=(nativeStorage?4u:2u))std::abort();
             events.push_back({cpu,rva});wr<uint8_t>(entityLeafTouch,0x3e);
@@ -1229,7 +1234,7 @@ int worldReferenceConstructorOracle(bool nativeStorage=false) {
     tse::traffic::TrafficServiceScope services(service);
     std::mt19937_64 random(0x93e6709412e0ull);
     uint64_t checks=0,bad=0,smallDivisions=0,wideDivisions=0,recordCount=0;
-    entityNativeTarget=G(0x93e670);
+    entityNativeTarget=G(root);
     for(unsigned trial=0;trial<(nativeStorage?2000u:20000u);++trial) {
         for(unsigned i=0;i<sizeof heap;++i)reinterpret_cast<uint8_t*>(&heap)[i]=uint8_t(random());
         if(nativeStorage)for(size_t i=0;i<sizeof storage;i+=8)wr<uint64_t>((uint64_t)&storage+i,random());
@@ -1262,25 +1267,37 @@ int worldReferenceConstructorOracle(bool nativeStorage=false) {
         }
         if(nativeStorage) {
             const auto manager=reinterpret_cast<uint64_t>(heap.manager.data());
-            const uint32_t start=trial%64,capacity=2624+trial%32;
+            const uint32_t start=worldConstruction?0:trial%64,capacity=worldConstruction?2720:2624+trial%32;
             wr<uint32_t>(manager,2720);wr<uint64_t>(manager+8,reinterpret_cast<uint64_t>(storage.data.data()));
             wr<uint64_t>(manager+0x10,reinterpret_cast<uint64_t>(storage.blocks.data()));
             wr<uint16_t>(manager+0x18,1);wr<uint16_t>(manager+0x1a,18);wr<uint64_t>(manager+0x20,0);
             storage.blocks[0]=(uint64_t(capacity)<<32)|start;
         }
+        if(worldConstruction) {
+            const auto pool=reinterpret_cast<uint64_t>(storage.pool.data());const auto key=std::rotl(random(),29);
+            const auto encoded=std::rotr(std::rotr(~pool,32),int((key&31)+1))^key;
+            wr<uint8_t>(G(0x3ed99a8),uint8_t(random())|1);
+            wr<uint64_t>(G(0x3ed99b0),encoded);wr<uint64_t>(G(0x3ed99b8),std::rotr(key,29));
+            wr<uint64_t>(pool+8,reinterpret_cast<uint64_t>(heap.object.data()));
+            wr<uint64_t>(pool+0x10,reinterpret_cast<uint64_t>(storage.flags.data()));
+            wr<uint32_t>(pool+0x1c,0x60);wr<uint32_t>(pool+0x20,0);
+            wr<uint32_t>(reinterpret_cast<uint64_t>(heap.object.data()),trial&1?0xffffffff:1);
+            wr<uint64_t>(G(0x3ed9ac0),random());
+        }
+        const auto publishedBefore=rd<uint64_t>(G(0x3ed9ac0));
         const auto globalsBefore=rd<std::array<uint8_t,0x140>>(G(0x3ed9940));
         for(unsigned i=0;i<sizeof(LiftCpu)/8;++i)wr<uint64_t>((uint64_t)&entityInputCpu+8*i,random());
-        entityInputCpu.g[1]=reinterpret_cast<uint64_t>(heap.object.data());entityInputCpu.g[4]=rsp;
+        entityInputCpu.g[1]=reinterpret_cast<uint64_t>(worldConstruction?storage.world.data():heap.object.data());entityInputCpu.g[4]=rsp;
         for(auto& lane:entityLeafVector)lane=uint32_t(random());
         for(auto& v:stack)v=uint8_t(random());const auto beforeStack=stack;const auto beforeHeap=heap;const auto beforeStorage=storage;
         entityLeafCalls=0;entityLeafEvents={};entityLeafCursor=reinterpret_cast<uint64_t>(entityLeafEvents.data());
         entityCpuInvoke();entityOutputCpu.g[4]-=8;
         const auto expectedCpu=entityOutputCpu;const auto expectedStack=stack;const auto expectedHeap=heap;const auto expectedStorage=storage;
-        const auto expectedGlobals=rd<std::array<uint8_t,0x140>>(G(0x3ed9940));
+        const auto expectedGlobals=rd<std::array<uint8_t,0x140>>(G(0x3ed9940));const auto expectedPublished=rd<uint64_t>(G(0x3ed9ac0));
         const auto expectedEvents=entityLeafEvents;const auto expectedCalls=entityLeafCalls;
         if(expectedCalls!=(nativeStorage?4u:2u))return 2;
         stack=beforeStack;heap=beforeHeap;storage=beforeStorage;
-        std::memcpy((void*)G(0x3ed9940),globalsBefore.data(),globalsBefore.size());
+        std::memcpy((void*)G(0x3ed9940),globalsBefore.data(),globalsBefore.size());wr<uint64_t>(G(0x3ed9ac0),publishedBefore);
         std::memcpy(reinterpret_cast<void*>(rsp),expectedStack.data()+stack.size()-0x108,8);
         LiftCpu cpu=entityInputCpu;service.events.clear();
 #ifdef TSE_BOOT_WORLD_FRAME
@@ -1292,7 +1309,7 @@ int worldReferenceConstructorOracle(bool nativeStorage=false) {
         tse::traffic::WorldList(cpu,entityNativeTarget);
 #endif
         const bool cpuSame=!std::memcmp(&cpu,&expectedCpu,sizeof cpu),heapSame=!std::memcmp(&heap,&expectedHeap,sizeof heap);
-        const bool stackSame=stack==expectedStack,globalsSame=expectedGlobals==rd<std::array<uint8_t,0x140>>(G(0x3ed9940));
+        const bool stackSame=stack==expectedStack,globalsSame=expectedGlobals==rd<std::array<uint8_t,0x140>>(G(0x3ed9940))&&expectedPublished==rd<uint64_t>(G(0x3ed9ac0));
         bool eventsSame=service.events.size()==expectedCalls;
         for(unsigned i=0;i<service.events.size();++i)
             eventsSame&=service.events[i].target==expectedEvents[i].target&&!std::memcmp(&service.events[i].cpu,&expectedEvents[i].cpu,sizeof cpu);
@@ -1302,14 +1319,14 @@ int worldReferenceConstructorOracle(bool nativeStorage=false) {
             std::printf("world reference%u CPU%d heap%d stack%d globals%d events%d storage%d\n",trial,cpuSame,heapSame,stackSame,globalsSame,eventsSame,storageSame);
     }
     entityLeafReturns=0;
-    if(std::memcmp(original.data(),(void*)G(0x93e670),original.size()))return 2;
-    std::printf("%sworld reference%u cases/%u actual slot pops/%u %s calls/%llu narrow divisions/%llu wide divisions/%llu retained records/%llu fullCPU+heap+stack+globals+order checks/%llu mismatches: %s\n",
+    if(std::memcmp(original.data(),(void*)G(root),original.size()))return 2;
+    std::printf("%s%s%u cases/%u actual slot pops/%u %s calls/%llu narrow divisions/%llu wide divisions/%llu retained records/%llu fullCPU+heap+stack+globals+order checks/%llu mismatches: %s\n",
 #ifdef TSE_BOOT_WORLD_FRAME
         "actual boot: ",
 #else
         "direct export: ",
 #endif
-        nativeStorage?2000u:20000u,nativeStorage?8000u:80000u,nativeStorage?8000u:40000u,
+        worldConstruction?"world construction":"world reference",nativeStorage?2000u:20000u,nativeStorage?8000u:80000u,nativeStorage?8000u:40000u,
         nativeStorage?"controlled allocation (actual storage)":"controlled storage",
         (unsigned long long)smallDivisions,(unsigned long long)wideDivisions,(unsigned long long)recordCount,
         (unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
@@ -1850,12 +1867,13 @@ int main(int argc,char** argv) {
     const bool linked=argc==3&&!std::strcmp(argv[2],"linked");
     const bool reference=argc==3&&!std::strcmp(argv[2],"reference");
     const bool referenceStorage=argc==3&&!std::strcmp(argv[2],"reference-storage");
+    const bool construction=argc==3&&!std::strcmp(argv[2],"construction");
     const bool storage=argc==3&&!std::strcmp(argv[2],"storage");
     const bool storageHelpers=argc==3&&!std::strcmp(argv[2],"storage-helpers");
     const bool enabled=argc==3&&!std::strcmp(argv[2],"entry-enabled");
     const bool vehicleAi=argc==3&&!std::strcmp(argv[2],"vehicle-ai");
     const bool proxies=argc==3&&!std::strcmp(argv[2],"proxies");
-    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!storage&&!storageHelpers&&!enabled)return 2;
+    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!storage&&!storageHelpers&&!enabled)return 2;
     const auto image=pe::map(argv[1]);base=image.base;
     if(registration)return registrationOracle();
     if(count)return populationCountOracle();
@@ -1867,7 +1885,7 @@ int main(int argc,char** argv) {
     if(lists)return worldListOracle();
     if(flags)return populationFlagsOracle();
     if(manager||linked)return worldManagerOracle(linked);
-    if(reference||referenceStorage)return worldReferenceConstructorOracle(referenceStorage);
+    if(reference||referenceStorage||construction)return worldReferenceConstructorOracle(referenceStorage||construction,construction);
     if(storage)return worldStorageOracle();
     if(storageHelpers)return worldStorageHelpersOracle();
     if(enabled)return worldPopulationEntryOracle();
