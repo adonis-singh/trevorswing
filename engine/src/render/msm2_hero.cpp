@@ -9,6 +9,7 @@
 #include <stdexcept>
 
 #include "msm2/programs.h"
+#include "msm2/anim_initanim.h"
 #include "msm2/ledge.h"
 #include "tse/renderer.h"
 #include "lights.h"
@@ -134,6 +135,40 @@ std::array<uint32_t,2> msm2FurLod(const Msm2FurLodInput& input) {
         layers=simd::cvtss_f32(simd::round_ss<2>(simd::setzero_ps(),simd::set_ss(value)));
     }
     return {std::bit_cast<uint32_t>(layers),word(input.fur,8)};
+}
+msm2::assets::Texture msm2FurLayerMap() {
+    // 307eba0 resets a private/default state for this group; 2d9f016 restores the live global state.
+    uint32_t random[]{0x75bcd15,0x159a55e5,0x1f123bb5,0x5491333};
+    std::vector<uint8_t> base(0x80000);
+    for(uint32_t x=0;x<128;++x)for(uint32_t y=0;y<128;++y) {
+        const uint32_t bits=msm2::anim::Xorshift128(random)>>8;
+        const float value=simd::cvtss_f32(simd::cvtsi64_ss(simd::setzero_ps(),int64_t(bits)));
+        const float squared=simd::mul_ss(value,value);
+        const uint32_t count=std::min(uint32_t(simd::cvttss_si64(simd::set_ss(
+            simd::mul_ss(squared,std::bit_cast<float>(0x2a000002u)))))+1,32u);
+        const float inverse=simd::div_ss(1.f,float(count));
+        for(uint32_t layer=0;layer<count;++layer) {
+            const float coordinate=simd::sub_ss(simd::mul_ss(simd::add_ss(float(layer+1),float(layer+1)),inverse),1.f);
+            const float clamped=msm2::fmax_sse(coordinate,0.f);
+            const float strength=simd::sub_ss(1.f,simd::mul_ss(simd::mul_ss(clamped,clamped),.8f));
+            const float density=simd::mul_ss(msm2::fmin_sse(msm2::fmax_sse(strength,0.f),1.f),255.f);
+            base[size_t(layer)*16384+size_t(y)*128+x]|=uint8_t(simd::cvttss_si64(simd::set_ss(density)));
+        }
+    }
+    msm2::assets::Texture texture{128,128,32,4,61,std::vector<uint8_t>(0xaa000)};
+    for(size_t layer=0;layer<32;++layer) {
+        size_t offset=layer*0x5500;
+        std::memcpy(texture.data.data()+offset,base.data()+layer*16384,16384);
+        for(uint32_t size=64;size>=16;size>>=1) {
+            const size_t previous=offset;offset+=size_t(size*2)*(size*2);
+            for(uint32_t y=0;y<size;++y)for(uint32_t x=0;x<size;++x) {
+                const size_t at=previous+size_t(y*2)*(size*2)+x*2;
+                const uint32_t sum=texture.data[at]+texture.data[at+1]+texture.data[at+size*2]+texture.data[at+size*2+1];
+                texture.data[offset+size_t(y)*size+x]=uint8_t(sum>>2);
+            }
+        }
+    }
+    return texture;
 }
 namespace {
 

@@ -12,6 +12,7 @@
 // Its original 2c92540/2b4b370/2b597e0/2b596e0 helpers remain untouched.
 // The following pass-queue append is replaced by RET; no LoD instruction is replaced.
 extern "C" {uint64_t nativeFurLod=0;}
+extern "C" {uint64_t nativeFurMap=0;}
 extern "C" __attribute__((naked,noinline)) void runFurLod(const void*,const void*,const void*,void*) {
     __asm__ volatile(
         "push %rbp\n push %rbx\n push %r12\n push %r13\n push %r14\n push %r15\n sub $0x408,%rsp\n"
@@ -20,13 +21,35 @@ extern "C" __attribute__((naked,noinline)) void runFurLod(const void*,const void
         "call *nativeFurLod(%rip)\n add $0x408,%rsp\n"
         "pop %r15\n pop %r14\n pop %r13\n pop %r12\n pop %rbx\n pop %rbp\n ret\n");
 }
+// Complete original fur/default-texture group through 2d9f016's live RNG restoration.
+extern "C" __attribute__((naked,noinline)) void runFurMap() {
+    __asm__ volatile(
+        "push %rbp\n push %rbx\n push %r12\n push %r13\n push %r14\n push %r15\n sub $0x20508,%rsp\n"
+        "lea 0x100(%rsp),%rbp\n xor %r15d,%r15d\n mov $32,%r14d\n"
+        "mov $0x3f800000,%eax\n vmovd %eax,%xmm7\n vxorps %xmm8,%xmm8,%xmm8\n"
+        "call *nativeFurMap(%rip)\n add $0x20508,%rsp\n"
+        "pop %r15\n pop %r14\n pop %r13\n pop %r12\n pop %rbx\n pop %rbp\n ret\n");
+}
 namespace {
 struct Record {tse::Msm2FurGpu gpu;uint32_t vertex=0,pixel=0;bool drawn=false;};
 std::vector<Record> records;
 std::array<uint32_t,8> materialPrior;
 uint64_t context,device;
 bool aligned=false;
+std::vector<std::vector<uint8_t>> allocations;
+std::vector<msm2::assets::Texture> created;
 MSABI void nothing() {}
+MSABI void* allocate(uint32_t bytes,uint32_t flags,const void*) {
+    if(flags||(bytes!=0x80000&&bytes!=0xaa000))std::abort();
+    allocations.emplace_back(bytes);return allocations.back().data();
+}
+MSABI void texture(void*,uint32_t format,uint32_t a,uint32_t dimension,uint32_t width,uint32_t height,
+                   uint32_t layers,const uint8_t* data,const void*,uint32_t mips) {
+    if(a!=1||(created.empty()&&(format!=61||dimension||width!=128||height!=128||layers!=32||mips!=4)))std::abort();
+    const size_t bytes=created.empty()?0xaa000:256;
+    if(!created.empty()&&(format!=28||width!=8||height!=8||layers!=1||mips!=1))std::abort();
+    created.push_back({width,height,layers,mips,format,{data,data+bytes}});
+}
 MSABI uint8_t alignment() {return aligned;}
 MSABI void* uniform(void* owner,uint32_t bytes,uint32_t slot,uint32_t align,uint32_t flags) {
     if(reinterpret_cast<uint64_t>(owner)!=device||bytes!=32||flags!=2)std::abort();
@@ -171,5 +194,30 @@ int main() {
     std::printf("native fur LoD:200000 original producer blocks/%zu words/%zu differences,%zu single-layer\n%s\n",
                 lodChecks,lodDifferences,forced,lodDifferences?"FAIL":"PASS");
     differences+=lodDifferences;
+    const auto crt=pe::map(std::string(std::getenv("HOME"))+"/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll");
+    jump(image,0x506fc05,reinterpret_cast<void*>(crt.export_va("memset")));
+    jump(image,0x506fbf9,reinterpret_cast<void*>(crt.export_va("memcpy")));
+    jump(image,0x2af4490,reinterpret_cast<void*>(&allocate));
+    jump(image,0x2af35f0,reinterpret_cast<void*>(&nothing));
+    jump(image,0x2d98880,reinterpret_cast<void*>(&texture));
+    *reinterpret_cast<uint8_t*>(image.va(0x2d9f01b))=0xc3;nativeFurMap=image.va(0x2d9ebd9);
+    const uint32_t savedCsr=simd::getcsr();size_t textureChecks=0,textureDifferences=0;
+    for(uint32_t mode:{0u,0x40u,0x8000u,0x8040u}) {
+        simd::setcsr((savedCsr&~0x8040u)|mode);
+        std::array<uint32_t,4> rng{};for(auto& word:rng)word=random();
+        std::memcpy(reinterpret_cast<void*>(image.va(0xc149df8)),rng.data(),16);
+        allocations.clear();created.clear();runFurMap();
+        if(created.size()!=4)std::abort();
+        const auto expected=tse::msm2FurLayerMap();const auto& actual=created.front();
+        if(actual.data.size()!=expected.data.size())std::abort();
+        for(size_t i=0;i<expected.data.size();++i){++textureChecks;textureDifferences+=actual.data[i]!=expected.data[i];}
+        for(size_t i=0;i<4;++i) {
+            uint32_t word;std::memcpy(&word,reinterpret_cast<const void*>(image.va(0xc149df8)+4*i),4);
+            ++textureChecks;textureDifferences+=word!=rng[i];
+        }
+    }
+    simd::setcsr(savedCsr);differences+=textureDifferences;
+    std::printf("native FurLayerMap:4 FTZ/DAZ modes,32 layers/4 mips/%zu byte+retained-RNG checks/%zu differences\n%s\n",
+                textureChecks,textureDifferences,textureDifferences?"FAIL":"PASS");
     return differences?1:0;
 }

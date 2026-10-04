@@ -64,6 +64,8 @@ struct Msm2FurLodInput {
 // Original 2b49710..2b498c9 plus 2c92540/2b4b370/2b597e0: actual view/scale/distance LoD.
 // Returns raw entry +70 layer count and +74 draw length, before the pass-0x25 queue append.
 std::array<uint32_t,2> msm2FurLod(const Msm2FurLodInput& input);
+// TextureDefaultsInit 2d9ebd9..2d9ee81: original local default RNG, 32 128x128 layers and four mips.
+msm2::assets::Texture msm2FurLayerMap();
 
 // Global noise t107, skin profiles t88 and default BRDF t63. The textures come from installed assets;
 // TextureDefaultsInit 0x2d9f630 assembles BRDF layers from installed PE data. No graphics API dependency.
