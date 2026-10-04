@@ -1,0 +1,212 @@
+#include "msm2_settings.h"
+#include "msm2_heap.h"
+#include "msm2/assets.h"
+#include <array>
+#include <cstring>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+namespace tse {
+namespace {
+using namespace msm2::settings;
+template<class T> T Read(const void* p) {T v;std::memcpy(&v,p,sizeof v);return v;}
+template<class T> void Installed(msm2::assets::InstalledImage& image,uint32_t rva,T& object) {
+    const auto bytes=image.bytes(rva,sizeof object);std::memcpy(&object,bytes.data(),bytes.size());
+}
+[[noreturn]] void Required(const char* name) {
+    throw std::logic_error(std::string("MSM2 Actor settings requires ")+name);
+}
+struct SettingsTables {
+    int32_t containerCount=0,profileCount=0;
+    Container* containers=nullptr;
+    ContainerEntry* table=nullptr;
+    const ContainerEntry* parserTable=nullptr;
+    // Bootstrap adds exactly four native, one module and two installed profiles.
+    std::array<uint32_t,7> profiles{};
+};
+}
+struct Msm2Settings::Impl final : SettingsTables,ParserEnv,ArrayEnv,AssetSettingsEnv,StructArrayEnv,ContextEnv,SystemEnv,BootstrapEnv {
+    msm2::assets::InstalledImage& image;
+    msm2::assets::SettingsSource source;
+    Msm2Heap& dispatch;
+    Msm2SettingsServices& services;
+    SceneSettings scene;
+    AssetManagerSettings assetManager;
+    EngineAllocatorSettings allocator;
+    SystemMemorySettings memory;
+    Heap settingsHeap;
+    alignas(16) std::array<uint8_t,0x10000> arena; //31543f0 borrows c1b3d60/65536.
+    TypeRegistry registry;
+    alignas(16) std::array<uint8_t,0x4b000> registryStorage; //30bc4c0 c14e4f0.
+    Reader lookupReader;
+    uint8_t enabled,initialized,complete;
+    std::array<Container,4> nodes;
+    std::array<std::string,4> names;
+    bool heapInitialized=false;
+    int32_t result=1;
+    uint64_t warnings=0;
+    std::string failure;
+
+    Impl(msm2::assets::InstalledImage& installed,Msm2Heap& heap,Msm2SettingsServices& required)
+        :ParserEnv(containerCount,parserTable,profileCount,profiles.data()),image(installed),source(installed),dispatch(heap),services(required) {
+        Installed(image,0xa022340,enabled);Installed(image,0xc1b3d58,initialized);Installed(image,0xc1b10a4,complete);
+        Installed(image,0xc1c3d60,containerCount);Installed(image,0xc1c3f78,profileCount);
+        uint64_t oldContainers,oldTable;
+        Installed(image,0xc1c3d68,oldContainers);Installed(image,0xc1c3f70,oldTable);
+        if(initialized || complete || containerCount || profileCount || oldContainers || oldTable)
+            Required("cold registered startup state");
+        Installed(image,0xc1b3870,settingsHeap);Installed(image,0xc1b3d60,arena);
+        Installed(image,0xc14e4b0,registry);Installed(image,0xc14e4f0,registryStorage);
+        // Native static containers select these objects/metadata. Rebase only
+        // their owned data pointers; no installed callback is executed.
+        const std::array<uint32_t,4> records{0xa0031d8,0x9ffcba8,0x9ffc078,0xa025f88};
+        const std::array<uint32_t,4> types{0xa003090,0x9ffca60,0x9ffbdc0,0xa025c30};
+        const std::array<void*,4> objects{&scene,&assetManager,&allocator,&memory};
+        const std::array<uint32_t,4> sizes{sizeof scene,sizeof assetManager,sizeof allocator,sizeof memory};
+        const std::array<const void*,4> metadata{source.sceneSelectorMetadata(),source.assetManagerSelectorMetadata(),
+            source.engineAllocatorSelectorMetadata(),source.systemMemorySelectorMetadata()};
+        for(size_t i=0;i<nodes.size();++i) {
+            const auto record=image.bytes(records[i],32);
+            if(Read<uint64_t>(record.data()+0x10)!=image.imageBase()+types[i] || Read<uint64_t>(record.data()+0x18))
+                Required("installed container descriptor");
+            const auto name=image.bytes(image.rva(Read<uint64_t>(record.data())),128);
+            const auto* end=static_cast<const uint8_t*>(std::memchr(name.data(),0,name.size()));
+            if(!end)Required("terminated installed container name");
+            names[i].assign(reinterpret_cast<const char*>(name.data()),size_t(end-name.data()));
+            const auto object=image.bytes(image.rva(Read<uint64_t>(record.data()+8)),sizes[i]);
+            std::memcpy(objects[i],object.data(),object.size());
+            nodes[i]={names[i].c_str(),objects[i],const_cast<void*>(metadata[i]),nullptr};
+        }
+        dispatch.construct(settingsHeap);
+        ConstructSceneSettings(scene);ConstructAssetManagerSettings(assetManager);
+        ConstructEngineAllocatorSettings(allocator);ConstructSystemMemorySettings(memory);
+        for(const void* metadata:{source.sceneSelectorMetadata(),source.assetManagerSelectorMetadata(),source.assetTypeSelectorMetadata(),
+            source.engineAllocatorSelectorMetadata(),source.heapTemplateSelectorMetadata(),source.systemMemorySelectorMetadata(),source.allocationLimitSelectorMetadata()})
+            RegisterStruct(registry,registryStorage.data(),const_cast<void*>(metadata),lookupReader,static_cast<AssetSettingsEnv&>(*this));
+        for(auto& node:nodes)RegisterContainer(&node,enabled,initialized,containerCount,containers);
+    }
+    ~Impl() {
+        if(heapInitialized) {
+            ClearSystemMemorySettings(memory,*this);
+            for(unsigned i=0;i<7;++i)ClearHeapTemplate(*reinterpret_cast<HeapTemplate*>(allocator.b+i*0x60),*this);
+            void* context=Read<void*>(assetManager.b+0x168);
+            if(!context)context=DefaultContext();
+            ClearScalarString(assetManager.b+0x148,context,*this);
+            ClearScalarString(assetManager.b+0x158,context,*this);
+            services.DestroyHeap(settingsHeap);
+        }
+    }
+    uint32_t callback(void* address) const {return image.rva(reinterpret_cast<uintptr_t>(address));}
+    void ready() const {if(!complete || result)Required("successful authored startup before reading settings");}
+    void* Allocate(void* context,uint64_t bytes,const char* name,uint32_t alignment) override {
+        if(!context)Required("actual allocation context");
+        auto state=dispatch.allocationState();
+        return AllocateHeap(*static_cast<Heap*>(context),bytes,name,alignment,state,dispatch);
+    }
+    void Free(void* context,void* pointer) override {
+        if(!context)Required("actual free context");
+        FreeHeap(*static_cast<Heap*>(context),pointer,dispatch);
+    }
+    void* Reallocate(void* context,uint64_t bytes,const char* name,uint32_t alignment,void* old) override {
+        if(!context)Required("actual reallocation context");
+        auto state=dispatch.allocationState();
+        return ReallocateHeap(*static_cast<Heap*>(context),bytes,name,alignment,old,state,dispatch);
+    }
+    uint32_t ThreadId() override {return dispatch.ThreadId();}
+    void* DefaultContext() override {return msm2::settings::DefaultContext(services.Contexts(),*this);}
+    void* StructContext(void* object,void* metadata) override {return msm2::settings::StructContext(object,metadata,services.Contexts(),*this);}
+    void* StructType(uint32_t hash) override {return LookupStruct(&registry,hash,lookupReader,static_cast<AssetSettingsEnv&>(*this));}
+    void Construct(void* address,void* object) override {
+        switch(callback(address)) {
+        case 0x316aa60:ConstructAllocationLimit(*static_cast<AllocationLimit*>(object));break;
+        case 0x3169b60:ConstructHeapTemplate(*static_cast<HeapTemplate*>(object));break;
+        default:Required("checked DDL constructor callback");
+        }
+    }
+    void Initialize(void* address,void* object,void* context) override {
+        switch(callback(address)) {
+        case 0x2fdfe80:InitializeAssetManagerSettings(*static_cast<AssetManagerSettings*>(object),context,*this);break;
+        case 0x2fdafa0:InitializeEngineAllocatorSettings(*static_cast<EngineAllocatorSettings*>(object),context,*this);break;
+        case 0x3169bf0:InitializeHeapTemplate(*static_cast<HeapTemplate*>(object),context,*this);break;
+        case 0x316aca0:InitializeSystemMemorySettings(*static_cast<SystemMemorySettings*>(object),context,*this);break;
+        case 0x316ac20:InitializeAllocationLimit(*static_cast<AllocationLimit*>(object),context,*this);break;
+        default:Required("checked DDL initialization callback");
+        }
+    }
+    void Reset(void* address,void* object) override {
+        switch(callback(address)) {
+        case 0x2ff7460:ResetSceneSettings(*static_cast<SceneSettings*>(object));break;
+        default:Required("checked DDL reset callback");
+        }
+    }
+    void Copy(void* address,void* object,const void* old) override {services.CopyStruct(address,object,old);}
+    uint32_t Append(void* array,uint32_t* count,uint32_t* capacity,uint32_t stride,void* metadata,void* context) override {
+        return AppendStructArray(array,count,capacity,stride,metadata,context,*this);
+    }
+    void String(void* field,const char* text,uint32_t length,uint32_t hash,void* context,bool raw) override {
+        StringField(field,text,length,hash,context,raw);
+    }
+    void StringField(void* field,const char* text,uint32_t length,uint32_t hash,void* context,bool raw) override {
+        SetString(field,text,length,hash,context,raw,static_cast<AssetSettingsEnv&>(*this));
+    }
+    void HeapInitialize(void* heap,void* storage,uint64_t bytes,const char* name,uint32_t flags,uint64_t alignment,void* parent,uint32_t mode) override {
+        if(!msm2::settings::InitializeHeap(*static_cast<Heap*>(heap),storage,bytes,name,flags,alignment,parent,mode,dispatch.heapState(),dispatch))
+            throw std::runtime_error("MSM2 settings heap initialization failed");
+        heapInitialized=true;
+    }
+    void Sort(void* data,int64_t count,uint64_t,SortKey key) override {SortHashes(data,count,key);}
+    void InitializeSystem() override {
+        SystemState state{initialized,&settingsHeap,arena.data(),containerCount,containers,table,profileCount,profiles.data()};
+        msm2::settings::InitializeSystem(state,*this);
+        parserTable=table;
+    }
+    uint32_t ModuleFilename(void*,std::span<char,256> out) override {return services.ModuleFilename(out);}
+    int32_t LowerCase(int32_t byte) override {return services.LowerCase(byte);}
+    int32_t LoadBuffer(const char* text,uint64_t bytes,const char* name,void* map,void* heap,uint8_t mode,void* context) override {
+        result=msm2::settings::LoadBuffer(text,bytes,name,map,heap,mode,context,*this);return result;
+    }
+    void* AllocateAlias(void* heap,uint64_t bytes,uint32_t align,uint32_t options) override {return services.AllocateAlias(heap,bytes,align,options);}
+    void Array(Reader& reader,uint32_t operation) override {AssignArray(reader,operation,*this);}
+    // These are required only if a registered container uses such fields. They
+    // cannot silently supply empty assets or replacement array storage.
+    uint64_t AssetHash(const char*) override {Required("native asset hash provider");}
+    void AssetField(void*,const char*,uint32_t,uint64_t,void*) override {Required("native asset-reference field provider");}
+    void ResetArray(uint8_t,void*,uint32_t*,void*) override {Required("native array reset provider");}
+    void ClearStrings(void*,uint32_t,void*) override {Required("native string-array clear provider");}
+    uint32_t AppendArray(uint8_t,void*,uint32_t*,uint32_t*,void*) override {Required("native scalar-array append provider");}
+    void Warning(Reader&,const char*,uint32_t,const char*) override {++warnings;}
+    void ArrayWarning(Reader&,const char*,uint64_t,uint64_t) override {++warnings;}
+    [[noreturn]] void Fatal(Reader&,const char* message) override {failure=message;throw ParseFailure{};}
+    [[noreturn]] void DivisionFault(Reader&) override {throw std::runtime_error("MSM2 settings native division fault");}
+    [[noreturn]] void FatalName(Reader& reader,const char* message,uint32_t,const char*) override {Fatal(reader,message);}
+    [[noreturn]] void ExpectedToken(Reader& reader,uint32_t) override {Fatal(reader,"Expected settings token");}
+    [[noreturn]] void ArgumentError(Reader& reader,int32_t,const char*,int32_t) override {Fatal(reader,"Settings argument index outside range");}
+    [[noreturn]] void StringArgumentError(Reader& reader,int32_t,int32_t) override {Fatal(reader,"Settings string argument index outside range");}
+    [[noreturn]] void UnexpectedArrayToken(Reader& reader,uint32_t) override {Fatal(reader,"Unexpected settings array token");}
+    [[noreturn]] void ArrayArgumentError(Reader& reader,int32_t,const char*,int32_t) override {Fatal(reader,"Settings array argument index outside range");}
+    [[noreturn]] void ArrayRangeError(Reader& reader,uint64_t,uint8_t) override {Fatal(reader,"Settings array value outside range");}
+    [[noreturn]] void ArrayLiteralError(Reader& reader,uint32_t) override {Fatal(reader,"Unexpected settings array literal");}
+};
+Msm2Settings::Msm2Settings(msm2::assets::InstalledImage& image,Msm2Heap& heap,Msm2SettingsServices& services)
+    :impl_(std::make_unique<Impl>(image,heap,services)) {}
+Msm2Settings::~Msm2Settings()=default;
+bool Msm2Settings::initialize() {
+    if(impl_->initialized)throw std::logic_error("MSM2 Actor settings startup already initialized");
+    BootstrapState state{impl_->enabled,impl_->initialized,impl_->profileCount,impl_->profiles.data(),impl_->complete};
+    impl_->source.bootstrap(state,*impl_);return impl_->result==0;
+}
+const msm2::settings::SceneSettings& Msm2Settings::scene() const {impl_->ready();return impl_->scene;}
+const msm2::settings::AssetManagerSettings& Msm2Settings::assetManager() const {impl_->ready();return impl_->assetManager;}
+const msm2::settings::EngineAllocatorSettings& Msm2Settings::allocator() const {impl_->ready();return impl_->allocator;}
+const msm2::settings::SystemMemorySettings& Msm2Settings::memory() const {impl_->ready();return impl_->memory;}
+int32_t Msm2Settings::actorCapacity() const {return impl_->source.actorMax(scene());}
+int32_t Msm2Settings::actorAssetCapacity() const {return impl_->source.actorAssetMax(assetManager());}
+uint64_t Msm2Settings::budget(const char* name) const {return msm2::settings::MemoryBudget(memory().b,name);}
+void* Msm2Settings::lookupType(uint32_t hash) {return impl_->StructType(hash);}
+void Msm2Settings::registerType(void* metadata) {
+    RegisterStruct(impl_->registry,impl_->registryStorage.data(),metadata,impl_->lookupReader,static_cast<AssetSettingsEnv&>(*impl_));
+}
+uint64_t Msm2Settings::warningCount() const {return impl_->warnings;}
+const std::string& Msm2Settings::parseFailure() const {return impl_->failure;}
+} // namespace tse

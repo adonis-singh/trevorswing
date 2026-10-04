@@ -1,0 +1,45 @@
+// Installed Actor settings startup; registered containers use actual heap/DDL services.
+#pragma once
+#include "msm2/settings_source.h"
+#include <memory>
+#include <span>
+#include <string>
+
+namespace tse {
+class Msm2Heap;
+struct Msm2SettingsServices {
+    virtual ~Msm2SettingsServices()=default;
+    // The installed data executable supplies the module profile. Contexts are
+    // the live native DDL context state, including its valid cold state.
+    virtual uint32_t ModuleFilename(std::span<char,256>)=0;
+    virtual int32_t LowerCase(int32_t)=0;
+    virtual msm2::settings::ContextState Contexts()=0;
+    virtual void* AllocateAlias(void*,uint64_t,uint32_t,uint32_t)=0;
+    virtual void CopyStruct(void*,void*,const void*)=0;
+    virtual void DestroyHeap(msm2::settings::Heap&)=0;
+};
+class Msm2Settings {
+public:
+    // Borrowed image, heap dispatch and services outlive this owner. This is the
+    // four-container startup needed by Actor creation, not all engine settings.
+    Msm2Settings(msm2::assets::InstalledImage&,Msm2Heap&,Msm2SettingsServices&);
+    ~Msm2Settings();
+    Msm2Settings(const Msm2Settings&)=delete;
+    Msm2Settings& operator=(const Msm2Settings&)=delete;
+    bool initialize();
+    const msm2::settings::SceneSettings& scene() const;
+    const msm2::settings::AssetManagerSettings& assetManager() const;
+    const msm2::settings::EngineAllocatorSettings& allocator() const;
+    const msm2::settings::SystemMemorySettings& memory() const;
+    int32_t actorCapacity() const;
+    int32_t actorAssetCapacity() const;
+    uint64_t budget(const char*) const;
+    void* lookupType(uint32_t hash);
+    void registerType(void* metadata); // Borrowed owned DDL must outlive the registry.
+    uint64_t warningCount() const;
+    const std::string& parseFailure() const;
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+} // namespace tse
