@@ -3,6 +3,7 @@
 #include "../core/lifted/runtime.h"
 #include <array>
 #include <cstring>
+#include <utility>
 
 extern "C" {
 void lift_165d590(LiftCpu&);
@@ -102,7 +103,7 @@ void runVehicleTask(LiftCpu& cpu,uint64_t routine) {
 BootVehicleBindings::BootVehicleBindings(traffic::TrafficServices& services) : services_(services) {
     for(auto rva:roots) {
         const auto routine=G(rva);
-        boot::setExternalCallback(routine,[routine](boot::CallbackRegisters& registers) {
+        boot::ExternalCallback callback=[routine](boot::CallbackRegisters& registers) {
             LiftCpu cpu;
             static_assert(sizeof cpu.x==sizeof registers.xmm && sizeof cpu.g==sizeof registers.gpr);
             std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);
@@ -110,10 +111,15 @@ BootVehicleBindings::BootVehicleBindings(traffic::TrafficServices& services) : s
             runVehicleTask(cpu,routine);
             std::memcpy(registers.xmm.data(),cpu.x,sizeof cpu.x);
             std::memcpy(registers.gpr.data(),cpu.g,sizeof cpu.g);
-        });
+        };
+        if(rva==0x162d430 || rva==0x162d380)boot::setCallbackOverride(routine,std::move(callback));
+        else boot::setExternalCallback(routine,std::move(callback));
     }
 }
 BootVehicleBindings::~BootVehicleBindings() {
-    for(auto rva:roots)boot::setExternalCallback(G(rva),{});
+    for(auto rva:roots) {
+        if(rva==0x162d430 || rva==0x162d380)boot::setCallbackOverride(G(rva),{});
+        else boot::setExternalCallback(G(rva),{});
+    }
 }
 } // namespace tse::veh

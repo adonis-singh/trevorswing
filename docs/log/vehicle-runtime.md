@@ -1143,3 +1143,49 @@ Sharedca3d9c112 (source8994295d2) completes allseven controlled modes6.5M0,
 11 source fingerprints exact before/after. Actual command append9148/growth4453
 counts retain equality. construction/role-helpers/shared/verdict.json has final
 aggregate. No runtime/role-provider/seat/IK/Game or Feel acceptance.
+
+## 2026-10-04 09:15 — actual MoVE packet producers and explicit routing
+
+World transferred canonical162d430 completion/export and162d380 export/growth
+boundary08:32. Complete false bool branch's18 guarded instructions in the
+existing67-instruction body;the46-instruction float writer was already complete.
+Both use required1fc2c70 at their3 actual CALL sites. After regeneration only
+these2 of1290 bodies differ;all1288 others exact,no addition/removal. Preserve
+prior allocation tree1fc2c70/1fcfa70 via explicit --root,not another copy or a
+claim about allocator behavior. First missing-tree audit retained.
+
+Initial commands dev139 occurred in translated boot1fcfa70,not original code:
+runCallback's known boot body bypassed the registered vehicle callback. Ambient
+published explicit setCallbackOverride for only162d430/162d380 (1e90ebfdd;
+4/4PASS12.90s,18432 CPU-stack-object checks/path). Vehicle binder chooses/removes
+that API for exactly these2 roots;remaining46 use ordinary fallback. Internal
+calls in generated boot stay intact;no broad priority change or boot-tree edit.
+WIP committedf1bde52ee before clean dependency rebase,PROGRESS keptbothappends.
+Source/native-fault.log remains evidence of the uncovered integration gap.
+
+The same --aa-commands oracle now runs actual original startup,helpers and
+bool/float writers unpatched. It compares100k startup900k0+200k helpers1.2M0+
+200k directwriters1.2M0 =3.3M0 in native and portable development builds pinned
+e33bbe61d;3 owned objects,all other dependencies exact. Native helpers produce
+117672 command appends/80119 controlled growth calls;directwriters171428 appends/
+34284 growth calls. Raw bool values0/1/2/100/ffffffff/80000000,tagIDs0/1/31/32/
+63/ffffffff,float±0/subnormals/finite/±Inf/qNaN/sNaN cover source bit packing.
+Actual graph segment/block bytes,dirty flag/bit masks,guarded state,defined call
+arguments,order and RSP are compared;allocation/player/profile/role services
+remain mandatory and controlled equally. Earlier6.5M modes remain exact.
+
+--move-tags reuses complete existing boot15c95c0(44 instructions),no new getter
+body or copy.100k original calls/300k actualboot whole-state/return/stack checks0:
+59225 hits/40775 missing/20004 empty/14714 aliases/7693 duplicates. Includes
+capacity0/1/5/11/13,colliding/raw keys and output aliases to query/node/header.
+The selected boot getter is pure integer code;the repeat in the portable oracle
+uses that same shared boot body,not a separately rebuilt portable boot tree.
+No production source changed for this getter. OldrealAA bucketPRE capture gap
+remains,so this is not original-record reconciliation or a live source producer.
+
+Development final10.1M checks0 per build;shared snapshot5-CTest/full45-held
+regression follows normal publication. Evidence construction/commands/{build.txt,
+body-audit.json,body-audit-missing-allocation.json,dev-first.exit,native-fault.log,
+dev.status,dev.exit,native.log,portable.log,native-*.log,portable-*.log} and
+construction/tags/{native.log,dev.status}.48 vehicle routes require actual
+ped/world/scheduler/heap/MoVE and native solver inputs;Game/seats/IK/Feel remain open.
