@@ -476,6 +476,38 @@ void MSABI NativeAssignArray(Reader* r,uint32_t operation) {assignmentServices.A
         assignmentServices.UnexpectedArrayToken(*r,Read<uint32_t>(r->b+0x118));
     assignmentServices.Fatal(*r,text);
 }
+struct StringStorageCall {
+    unsigned kind;void* heap;void* allocation;uint64_t bytes;uint32_t alignment;
+    std::string name;uint64_t fieldPointer;uint32_t fieldLength,fieldHash;
+    bool operator==(const StringStorageCall&) const = default;
+};
+std::vector<StringStorageCall> stringStorageCalls;
+uint8_t* storingStringField;uint8_t* storingStringText;void* stringStorageAllocation;
+unsigned stringStorageMutation;
+struct StringStorageServices final : MapEnv {
+    [[noreturn]] void Fatal(Reader& r,const char* message) override {errors.Fatal(r,message);}
+    [[noreturn]] void DivisionFault(Reader& r) override {errors.DivisionFault(r);}
+    void* Allocate(void* heap,uint64_t bytes,const char* name,uint32_t alignment) override {
+        stringStorageCalls.push_back({0,heap,stringStorageAllocation,bytes,alignment,name,
+            Read<uint64_t>(storingStringField),Read<uint32_t>(storingStringField+8),Read<uint32_t>(storingStringField+12)});
+        if(stringStorageMutation==5)Write<uint64_t>(storingStringField,0x12345678);
+        if(stringStorageMutation==6)Write<uint64_t>(storingStringField+8,0x567812349abcdef0);
+        if(stringStorageMutation==7)storingStringText[1]='\\';
+        return stringStorageAllocation;
+    }
+    void Free(void* heap,void* allocation) override {
+        stringStorageCalls.push_back({1,heap,allocation,0,0,"",
+            Read<uint64_t>(storingStringField),Read<uint32_t>(storingStringField+8),Read<uint32_t>(storingStringField+12)});
+        if(stringStorageMutation==1)Write<uint64_t>(storingStringField,0x8000000000001234);
+        if(stringStorageMutation==2)Write<uint64_t>(storingStringField+8,0x9876123456789abc);
+        if(stringStorageMutation==3)storingStringText[0]^=1;
+        if(stringStorageMutation==4)static_cast<uint8_t*>(stringStorageAllocation)[0]^=0x40;
+    }
+} stringStorageServices;
+void* MSABI NativeStringStorageAllocate(void* heap,uint64_t bytes,const char* name,uint32_t alignment) {
+    return stringStorageServices.Allocate(heap,bytes,name,alignment);
+}
+void MSABI NativeStringStorageFree(void* heap,void* allocation) {stringStorageServices.Free(heap,allocation);}
 uint64_t lexerCalls=0,stringCalls=0,numberCalls=0,checks=0,unitCalls=0,filterCalls=0;
 std::array<uint64_t,25> kinds{};
 
@@ -1443,6 +1475,8 @@ int main() {
     std::memcpy(originalStructContextCode.data(),exe.at(0x30bc7d0),originalStructContextCode.size());
     exe.patch_jump(0x30bc7d0,reinterpret_cast<void*>(&NativeIndexContext));
     exe.patch_jump(0x30c1280,reinterpret_cast<void*>(&NativeIndexAppend));
+    std::array<uint8_t,12> originalStringFieldCode;
+    std::memcpy(originalStringFieldCode.data(),exe.at(0x30c9440),originalStringFieldCode.size());
     exe.patch_jump(0x30c9440,reinterpret_cast<void*>(&NativeIndexString));indexRawCopy=exe.at(0x3153ed0);
     alignas(8) std::array<uint8_t,0x110> indexType,indexTypeSaved,indexTypeExpected,indexAltType,indexAltTypeSaved,indexAltTypeExpected;
     alignas(8) std::array<uint8_t,16> indexHeader,indexHeaderSaved,indexHeaderExpected;
@@ -1882,6 +1916,65 @@ int main() {
         }
         ++stringAssignments;stringAssignmentFatals+=fatal;stringServiceCalls+=assignmentServiceCount;
     }
+    //Original storage/clear/copy bodies; only actual heap allocation/free are required providers.
+    std::memcpy(exe.at(0x30c9440),originalStringFieldCode.data(),originalStringFieldCode.size());
+    exe.patch_jump(0x312bd60,reinterpret_cast<void*>(&NativeStringStorageAllocate));
+    exe.patch_jump(0x312c2f0,reinterpret_cast<void*>(&NativeStringStorageFree));
+    using ClearStringFn=void(MSABI*)(void*,void*);
+    using SetStringFn=void(MSABI*)(void*,const char*,uint32_t,uint32_t,void*,void*);
+    const auto nativeClearString=reinterpret_cast<ClearStringFn>(exe.at(0x30986a0));
+    const auto nativeSetString=reinterpret_cast<SetStringFn>(exe.at(0x30c9440));
+    alignas(8) std::array<uint8_t,256> scalarStringField,scalarStringSaved,scalarStringExpected;
+    std::array<uint8_t,2048> scalarStringText,scalarTextSaved,scalarTextExpected;
+    std::array<uint8_t,1024> scalarStringAllocation,scalarAllocationSaved,scalarAllocationExpected;
+    storingStringField=scalarStringField.data();storingStringText=scalarStringText.data();
+    uint64_t stringClears=0,stringSets=0,stringStorageFrees=0,stringStorageAllocations=0,stringStorageAliases=0,stringWrappedLengths=0;
+    for(unsigned c=0;c<200000;++c) {
+        Dirty(scalarStringField.data(),scalarStringField.size());Dirty(scalarStringText.data(),scalarStringText.size());
+        Dirty(scalarStringAllocation.data(),scalarStringAllocation.size());
+        const bool set=c&1;
+        const uint32_t length=c%97==0?UINT32_MAX:c%129;
+        const uint32_t hash=uint32_t(Random());
+        const bool raw=length==UINT32_MAX?false:(c/2)%2;
+        if(c%7==0)for(unsigned i=0;i<scalarStringText.size();++i) {
+            constexpr char pattern[]="\\n\\q\\\\\\t";
+            scalarStringText[i]=uint8_t(pattern[i%(sizeof(pattern)-1)]);
+        }
+        switch(c%5) {
+            case 0:Write<void*>(scalarStringField.data(),nullptr);break;
+            case 1:Write<uint64_t>(scalarStringField.data(),0x8000000000000000ull|uint64_t(c));break;
+            case 2:Write(scalarStringField.data(),scalarStringAllocation.data()+100);break;
+            case 3:Write(scalarStringField.data(),scalarStringField.data()+24);break;
+            default:Write(scalarStringField.data(),scalarStringText.data()+5);break;
+        }
+        stringStorageAllocation=(c/2)%5==0?static_cast<void*>(scalarStringAllocation.data()):
+            static_cast<void*>(scalarStringField.data()+((c/2)%5-1)*8);
+        stringStorageMutation=(c/3)%8;
+        void* heap=scalarStringField.data()+64;
+        const char* text=length?reinterpret_cast<const char*>(scalarStringText.data()):reinterpret_cast<const char*>(1);
+        scalarStringSaved=scalarStringField;scalarTextSaved=scalarStringText;scalarAllocationSaved=scalarStringAllocation;
+        stringStorageCalls.clear();
+        if(set)nativeSetString(scalarStringField.data(),text,length,hash,heap,raw?static_cast<void*>(exe.at(0x3153ed0)):exe.at(0x3153f40));
+        else nativeClearString(scalarStringField.data(),heap);
+        const auto expectedCalls=stringStorageCalls;
+        scalarStringExpected=scalarStringField;scalarTextExpected=scalarStringText;scalarAllocationExpected=scalarStringAllocation;
+        scalarStringField=scalarStringSaved;scalarStringText=scalarTextSaved;scalarStringAllocation=scalarAllocationSaved;
+        stringStorageCalls.clear();
+        if(set)SetString(scalarStringField.data(),text,length,hash,heap,raw,stringStorageServices);
+        else ClearString(scalarStringField.data(),heap,stringStorageServices);
+        checks+=5;
+        if(scalarStringField!=scalarStringExpected || scalarStringText!=scalarTextExpected ||
+           scalarStringAllocation!=scalarAllocationExpected || stringStorageCalls!=expectedCalls) {
+            std::printf("FAIL string storage%u set%d len%u raw%d mutation%u field+%zx text+%zx allocation+%zx calls%zu/%zu\n",
+                c,set,length,raw,stringStorageMutation,Difference(scalarStringField.data(),scalarStringExpected.data(),scalarStringField.size()),
+                Difference(scalarStringText.data(),scalarTextExpected.data(),scalarStringText.size()),
+                Difference(scalarStringAllocation.data(),scalarAllocationExpected.data(),scalarStringAllocation.size()),
+                stringStorageCalls.size(),expectedCalls.size());return 1;
+        }
+        stringClears+=!set;stringSets+=set;
+        for(const auto& call:stringStorageCalls) {stringStorageFrees+=call.kind==1;stringStorageAllocations+=call.kind==0;}
+        stringStorageAliases+=set && (c/2)%5;stringWrappedLengths+=set && length==UINT32_MAX;
+    }
     std::printf("settings input original: decode201/%llu bytes0, profile60000/%llu checks0; lexer%llu number%llu string%llu unit%llu filter%llu/%llu whole-reader/value/return checks0; units%llu accepted/%llu null/%llu alias, fatalfilters%llu\n",
         (unsigned long long)decodedBytes,(unsigned long long)profileChecks,(unsigned long long)lexerCalls,(unsigned long long)numberCalls,
         (unsigned long long)stringCalls,(unsigned long long)unitCalls,(unsigned long long)filterCalls,(unsigned long long)checks,
@@ -1943,4 +2036,7 @@ int main() {
     std::printf("settings string original: %llu copies/%llu nullable gates/%llu ordered aliases;%llu writers/%llu fatal edges/%llu terminal calls;whole buffers+Reader+token+destination+order0\n",
         (unsigned long long)stringCopies,(unsigned long long)stringCopyGates,(unsigned long long)stringCopyAliases,
         (unsigned long long)stringAssignments,(unsigned long long)stringAssignmentFatals,(unsigned long long)stringServiceCalls);
+    std::printf("settings string storage original: %llu clears/%llu sets/%llu heap frees/%llu allocations/%llu allocation aliases/%llu wrapped lengths;whole field+text+allocation+ordered heap calls0\n",
+        (unsigned long long)stringClears,(unsigned long long)stringSets,(unsigned long long)stringStorageFrees,
+        (unsigned long long)stringStorageAllocations,(unsigned long long)stringStorageAliases,(unsigned long long)stringWrappedLengths);
 }

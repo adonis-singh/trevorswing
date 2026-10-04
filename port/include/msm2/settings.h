@@ -126,6 +126,9 @@ bool FindBitMask(const void* metadata,uint32_t hash,uint32_t* out);  //30bc9a0;w
 void AssignName(Reader&,uint32_t operation,const char* name,uint32_t length,NameAssignmentEnv&);  //3150f70
 char* CopyString(char* destination,const char* source,uint64_t bytes,bool raw);  //3153ed0/3153f40
 void AssignString(Reader&,uint32_t operation,const Token&,StringAssignmentEnv&);  //31511a0
+void ClearString(void* field,void* heap,MapEnv&);  //30986a0;owned vs high-bit borrowed pointer
+void SetString(void* field,const char* text,uint32_t length,uint32_t hash,
+               void* heap,bool raw,MapEnv&);  //30c9440;clear then allocate/copy in native order
 void ParseAssignment(Reader&,AssignmentEnv&);  //31525b0;literal/argument routing and retained parser restoration
 int32_t FieldIndex(const void* metadata,uint32_t hash);  //30bd000
 void* FieldAddress(const void* metadata,uint32_t index,void* object);  //30bcac0

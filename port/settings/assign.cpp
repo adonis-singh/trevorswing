@@ -222,6 +222,19 @@ void AssignString(Reader& reader,uint32_t operation,const Token& input,StringAss
 void AssignmentEnv::String(Reader& reader,uint32_t operation,const Token& value) {
     AssignString(reader,operation,value,*this);
 }
+void ClearString(void* field,void* heap,MapEnv& env) {
+    void* allocation=Read<void*>(field);
+    if(allocation && !(uint64_t(uintptr_t(allocation))>>63))env.Free(heap,allocation);
+    Write<void*>(field,nullptr);
+}
+void SetString(void* field,const char* text,uint32_t length,uint32_t hash,void* heap,bool raw,MapEnv& env) {
+    ClearString(field,heap,env);
+    const uint32_t bytes=length+1;
+    void* allocation=env.Allocate(heap,uint64_t(int64_t(std::bit_cast<int32_t>(bytes))),"Scalar String Set Length Hash",1);
+    Write(field,allocation);Write(static_cast<uint8_t*>(field)+8,length);Write(static_cast<uint8_t*>(field)+12,hash);
+    if(!length)Write<uint8_t>(allocation,0);
+    else CopyString(static_cast<char*>(allocation),text,bytes,raw);
+}
 
 void ParseAssignment(Reader& reader,AssignmentEnv& env) {
     auto* current=reader.b+0x118;
