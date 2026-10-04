@@ -70,6 +70,24 @@ helper still passes a5030-job partial audit with0 consistency errors,4412 remain
 replay result or recording is edited. This unit must not be duplicated or retired
 while the required verifier is active.
 
+## 2026-10-04 03:30 — Additional original-log handoffs
+
+The completed zip_back session exposes Run6301 call ordering: both run_motion and
+run_dmotion expect rn_movervel while the next recorded call is rn_cliplookup;
+one desync each,54103 total checks/330 mismatches. The lead owns its reader/native
+audit. The same session's graph reports entity749/828 and fall37/53, with4946
+actual dt inputs (1852 differ from frame dt) and0 unsupported updates. Exact
+failure ranges and saved-log hashes were handed to the animator in the existing
+d52d622/additional-failure-handoff.json. No test replay or cause substitution.
+
+The next read-only5769/9442-job checkpoint has0 artifact consistency errors,
+3673 jobs remaining and all228 once checks pending.4615 PASS/1004 EMPTY/107 FAIL/
+43 PART retain12176210125 recognized checks/73612 mismatches. These counts remain
+partial, with no DIFFPASS aggregate possible until all pinned sessions complete.
+The exact verifier1949743 and completion audit2114179 remain active; their frozen
+runner/corpus/pin stay unchanged. AD child and Zip aim input additions are for the
+next natural capture only and do not repair this completed corpus.
+
 ## Verdicts
 
 Current aggregate evidence labels: DIFFPASS requires a positive-check PASS on every pinned session;
