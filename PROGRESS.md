@@ -1961,6 +1961,11 @@ now recorded-exact; original-recorded75,724 checks/3,304FAIL retained (AApre50,
 signals4,ADpre1598 per route). ExitDecision missing PRE TLS remains explicit;
 ADpre ped50/child PRE spec queued next-natural, no historical inputs fabricated.
 Held player compose12,342writtenwords0 contains0solverrecords, no IK claim.
+Existing retarget test shared2a262d628 now consumes its checked full-block output:
+Peter+Miles172 aim/root checks0,7bad-source rejects,old90clips131580/0 retained;
+282native bone identities/546tag maps/296parents/846translations match cache.
+Source is executed native/lift-checked output,not emission-only gamepost. Actual
+seat placement and Game pose consumption remain open.
 Native seatedAA/AD constructors shared115f4e6cb100k/1.8M direct+actualboot checks0,
 native+portable development same, existing lifecycle1.6M0 and4/4 shared testsPASS.
 Seated release85424c064 shared4/4PASS; active-clip fixturef7113b015 shared1/1PASS,

@@ -722,3 +722,10 @@ Evidence driving/player-1004/composed-retarget/{export.log,source.sha256,
 composed.sha256,dev-build.txt,peter.log,miles.log,negative-*.log,legacy-*.log}.
 Reproduce with tse_driving_retarget CACHE --composed composed.bin 0x73bf9070
 0x673ac20 0x6ffff6ca0000 anim/bonemap.tsv peter (or miles).
+
+Shared2a262d628 held-source mode PASS for both actual native models,172 aim/root
+checks0;seven bad-source cases reject. Legacy90-clip/3060-pose/131580 checks0.
+Linux/Windows headcheckPASS;source and composed-image hashes unchanged. Actual
+Game consumption remains blocked on boot-created GTA task/resource/world state.
+Evidence driving/player-1004/composed-retarget/shared/{build.txt,peter.log,
+miles.log,negative-*.log,legacy-*.log,source-check.log,composed-check.log,status}.
