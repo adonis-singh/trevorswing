@@ -31,3 +31,24 @@ hook render_context 2c65d60
   pre source [rsp+0x30] 0x530
   pre source_role [rsp+0x30]+0xf94 4
   post view @rcx+0x40 0x530
+# NxSwapChainImpl3207200 copies the 58B packet unchanged, then vf10 CALL320724a returns320724e.
+# Packet DWORD0 is the retained render tick; TEST/occluded paths remain recorded, not treated as images.
+hook render_present 31a8550
+  callers 320724e-320724f
+  max_calls_per_frame 4
+  pre regs
+  pre ret rsp 8
+  pre packet rdx 0x58
+  post regs
+  post packet @rdx 0x58
+  post status @rcx+0x10 4
+# Native markers4/5 immediately bracket IDXGISwapChain::Present31a8d5f; marker5 entry RDI is its HRESULT.
+# Caller RBP+298 holds a pointer to the actual swapchain slot, independent of the parent object's status+10.
+hook render_present_marker 31f5a50
+  within render_present
+  callers 31a8d48-31a8d49 31a8d7b-31a8d7c
+  max_calls_per_frame 8
+  pre regs
+  pre ret rsp 8
+  pre packet r15 0x58
+  pre swapchain_slot [rbp+0x298] 8

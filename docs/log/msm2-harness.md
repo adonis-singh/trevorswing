@@ -49,6 +49,23 @@
   without any tracked peter_fall_landing.json and do not inherit old split131.
   Strict paired-frame guard still rejects every missing-reference/host case before
   decoding. No numeric tolerance, recording, runtime or acceptance edits.
+- Saved872-row numerical comparison on the actual125d7ead5 pin is FAIL, with no
+  inherited geometry split: Swing clips/X/Swing_Angle pass; first velocity/energy
+  divergence186, camera distance169, height196/path199 and Lean260. Both host and
+  standalone answer_diff abort because this curated native recording has no
+  trk_update hook. This is missing coverage, not a port result. Original inputs,
+  gates and comparison failures are retained in delivery-fall/full-comparison/.
+- Next-natural presentation spec records the actual retained58B packet at
+  NxDXGIImpl31a8550, exact caller320724e. Nested native Reflex markers31f5a50 at
+  returns31a8d48/31a8d7b bracket the actual Present31a8d5f. Packet DWORD0 is the
+  retained native tick; marker5 entry EDI is actual Present HRESULT, copied at
+  31a8d62. Caller RBP+298 points to the actual swapchain slot; object+10 is status,
+  not a swapchain pointer. TEST/occluded/unmarked parents remain explicit.
+  Static35 sites/chunk hashes +all661 original instructions match installed
+  bytes; production68 expression/extent/cap/same-thread/null/guard checks pass.
+  Full57-spec/2781-hook union merges. No actual Present/image join has been
+  captured, and no reference map/runtime/tolerance changed. Native image identity
+  still requires selected compositor commit/present ID→PipeWire SPA sequence.
 
 
 ### Prior completed work and frozen failures
