@@ -729,3 +729,41 @@ Linux/Windows headcheckPASS;source and composed-image hashes unchanged. Actual
 Game consumption remains blocked on boot-created GTA task/resource/world state.
 Evidence driving/player-1004/composed-retarget/shared/{build.txt,peter.log,
 miles.log,negative-*.log,legacy-*.log,source-check.log,composed-check.log,status}.
+
+## 2026-10-04 04:53 — canonical seated task-state callback
+
+World-population transferred existing16d5790's completion04:13 and acknowledged
+canonicalization04:18. dd2140 retains the one native body and exports its full
+CPU entry. f03890/1b64bf0 import it; their redundant16d5790/16d5b00/168cca0/e90d30
+closure is removed. Only16d5790's body changes; every remaining unrelated body
+matches after the import-call rename, and the other four traffic trees keep
+whole-file hashes. The recipe retains all inherited trace unions and optionally
+selects roots with TRAFFIC_LIFT_ROOTS; there is no second regeneration recipe.
+
+The previously185-stopped root now has0 stops. Fifteen previously unexecuted
+CALL sites require native allocator/reference/query/constructor/link providers.
+AA16d6950 uses the existing vehicle constructor binding. The already traced
+16d5a71 call retains the existing16d5b00 body and its explicit unseen stops.
+VehicleTaskState(LiftCpu&) and drivingADState(rsp,task,state,stage) preserve the
+native numeric states/stages. BootVehicleBindings adds this callback,36 roots;
+no pool, scheduler, task, ped or vehicle is fabricated by the runtime.
+
+The existing entry oracle --state mode controls only those15 external CALL
+boundaries identically in native and ported runs. ONE46584cb0c published pin
+plus four changed objects: native and portable each98,182 native calls/589,092
+direct+actualboot return/whole-state/call-order comparisons0;25,572 controlled
+calls and1,818 AA-creation caller paths. This is caller proof, not execution of
+the controlled allocator/constructors or a live lifecycle. The1,818 state2,
+stage1 cases remain excluded from this fixture; the old helper route still needs
+the complete45-held traffic regression. Native allocation-null INT3 is untested.
+Existing constructor/release/clip suite100k/4.8M0 remains exact.
+
+First fixture mismatch compared undefined R9 at the three-argument1934e10 call:
+return and state already agreed; corrected only the argument comparison. Failed
+logs retained. Native disassembly shows RCX/RDX/R8 input saves; R9 is not an
+argument. The installed protected executable's raw jump table was rejected;
+the actual gta-re dump used by the original oracle/lifter provides states0..6.
+Portable launch initially used the wrong binary filename; corrected launcher
+without runtime changes. Shared36-root+45-held regression follows publication.
+Evidence driving/construction/factory/{existing-body-audit.json,body-audit.json,
+unchanged-check.log,dev-build.txt,dev-state*.log,portable-state.log,dev-existing.log}.

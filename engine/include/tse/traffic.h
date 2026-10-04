@@ -39,6 +39,10 @@ void PopulationJob(LiftCpu& cpu, uint64_t routine);
 // actual native register file and entry RSP; reference/resource services remain mandatory.
 void TaskReleaseCall(LiftCpu& cpu, uint64_t routine);
 
+// Canonical16d5790 seated task-state callback: RCX task, signed EDX state, R8D stage, RAX result.
+// Uses live native task/vehicle fields; new allocator/constructor/query/link calls require bound services.
+void VehicleTaskState(LiftCpu& cpu);
+
 // Existing1e700f0 pops a slot from a constructed native pool. Size/free-count guards retain
 // their original failure edges; pool head/count and complete register outputs are caller-owned.
 void PopulationSlotAllocate(LiftCpu& cpu);

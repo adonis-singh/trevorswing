@@ -1,6 +1,7 @@
 // Native164b4b0 construction with actual33f90 reference registration and1e700f0 pool allocation.
 // The controlled pool uses native layouts; the game constructor and all its callees remain unmodified.
 #include "tse/vehicle_tasks.h"
+#include "tse/vehicle_driving.h"
 #include "tse/vehicle_boot.h"
 #include "tse/traffic_boot.h"
 #include "boot.h"
@@ -11,6 +12,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <random>
+#include <vector>
+#include <sys/mman.h>
 
 template<class T> void put(void* destination, T value) { std::memcpy(destination, &value, sizeof value); }
 namespace { uint64_t imageBase; }
@@ -22,6 +25,7 @@ uint64_t liftCode(uint64_t address) { return address - imageBase; }
     std::exit(2);
 }
 [[noreturn]] void liftUnreached(uint64_t site) { liftBadTarget(site, site); }
+#include "../src/core/lifted/runtime.h"
 
 struct ReferenceState {
     alignas(16) std::array<uint8_t, 0x40> pool{};
@@ -40,12 +44,164 @@ struct ExitConfigState {
     bool operator==(const ExitConfigState&) const = default;
 };
 
+struct FactoryFixture final : tse::traffic::TrafficServices {
+    struct Event {
+        uint64_t target, a, b, c, d, returnSlot;
+        bool operator==(const Event&) const = default;
+    };
+    struct State {
+        alignas(16) std::array<uint8_t, 0x350> task{};
+        alignas(16) std::array<uint8_t, 0x1700> ped{};
+        alignas(16) std::array<uint8_t, 0x1600> vehicle{};
+        alignas(16) std::array<uint8_t, 0x200> model{};
+        alignas(16) std::array<uint8_t, 0x40> query{};
+        alignas(16) std::array<uint8_t, 0x330> allocated{};
+        uint64_t callbackWrites{};
+        bool queryPresent{};
+        bool operator==(const State&) const = default;
+    } state;
+    std::vector<Event> events;
+    uint64_t task() { return reinterpret_cast<uint64_t>(state.task.data() + 16); }
+    uint64_t invoke(uint64_t target, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t rsp) {
+        Event event{target, a, b, 0, 0, *reinterpret_cast<const uint64_t*>(rsp)};
+        switch (target) {
+        case 0x1392b0: case 0x16d6950: case 0x1934e10: event.c = c; break;
+        case 0x16d6ba0: event.c = c; event.d = d; break;
+        case 0xe0b060: event.b &= 255; event.c = c & 255; event.d = uint32_t(d); break;
+        default: break;
+        }
+        events.push_back(event);
+        ++state.callbackWrites;
+        switch (target) {
+        case 0x1392b0: return reinterpret_cast<uint64_t>(state.allocated.data());
+        case 0xe8de40: return state.queryPresent ? reinterpret_cast<uint64_t>(state.query.data()) : 0;
+        case 0x33e90: put(reinterpret_cast<void*>(a), b); break;
+        case 0xcd4070: put(reinterpret_cast<void*>(a + 0x38), uint32_t(b)); break;
+        case 0xcd45e0: put(reinterpret_cast<void*>(a + 0x20), b); break;
+        case 0x16d6950: case 0x16d6ba0: case 0x1934e10:
+            put(reinterpret_cast<void*>(a + 0x80), uint64_t(target)); break;
+        case 0xe0b060: break;
+        default: liftBadTarget(0x16d5790, target);
+        }
+        return state.callbackWrites & 1;
+    }
+    void call(LiftCpu& cpu, uint64_t target, bool imported) final {
+        if (imported) liftBadTarget(0x16d5790, target);
+        cpu.g[0] = invoke(liftCode(target), cpu.g[1], cpu.g[2], cpu.g[8], cpu.g[9], cpu.g[4]);
+    }
+};
+
+extern "C" {
+uint64_t factoryLeafTarget{}, factoryLeafRsp{};
+FactoryFixture* factoryFixture{};
+void factoryNativeLeaf();
+uint64_t __attribute__((ms_abi)) factoryNativeBody(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
+    return factoryFixture->invoke(factoryLeafTarget, a, b, c, d, factoryLeafRsp);
+}
+}
+asm(".text\n.global factoryNativeLeaf\nfactoryNativeLeaf:\n"
+    "mov %r11,factoryLeafTarget(%rip)\nmov %rsp,factoryLeafRsp(%rip)\njmp factoryNativeBody\n");
+
+int factoryChecks(pe::Image& image, uint64_t cases) {
+    // Only the previously unexecuted external CALL boundaries are controlled identically in both runs.
+    constexpr std::array<std::pair<uint32_t, uint32_t>, 15> calls{{
+        {0x16d57df,0x33e90},{0x16d582d,0xe8de40},{0x16d5886,0x1392b0},{0x16d58a5,0x16d6950},
+        {0x16d58dc,0xe0b060},{0x16d590b,0x1392b0},{0x16d5931,0x16d6ba0},{0x16d5959,0x1392b0},
+        {0x16d5978,0x1934e10},{0x16d5983,0xcd45e0},{0x16d59dd,0xcd4070},{0x16d59f6,0xcd4070},
+        {0x16d5a62,0xcd4070},{0x16d5ab9,0xe0b060},{0x16d5adc,0xcd4070}}};
+    auto* thunks = static_cast<uint8_t*>(mmap(reinterpret_cast<void*>(image.base + image.size + 0x100000),
+        4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0));
+    if (thunks == MAP_FAILED) return 2;
+    for (size_t i = 0; i < calls.size(); ++i) {
+        const auto [site, target] = calls[i];
+        uint8_t code[]{0x49,0xbb,0,0,0,0,0,0,0,0,0x48,0xb8,0,0,0,0,0,0,0,0,0xff,0xe0};
+        put(code + 2, uint64_t(target));
+        put(code + 12, reinterpret_cast<uint64_t>(&factoryNativeLeaf));
+        std::memcpy(thunks + 32 * i, code, sizeof code);
+        auto* instruction = reinterpret_cast<uint8_t*>(image.va(site));
+        if (*instruction != 0xe8 || int64_t(uint64_t(thunks + 32 * i)) - int64_t(uint64_t(instruction + 5)) > INT32_MAX)
+            return 2;
+        put(instruction + 1, int32_t(uint64_t(thunks + 32 * i) - uint64_t(instruction + 5)));
+    }
+    FactoryFixture fixture;
+    factoryFixture = &fixture;
+    tse::traffic::TrafficServiceScope scope(fixture);
+    tse::veh::BootVehicleBindings bindings(fixture);
+    using NativeState = uint32_t(__attribute__((ms_abi)) *)(void*, int32_t, int32_t);
+    const auto original = reinterpret_cast<NativeState>(image.va(0x16d5790));
+    alignas(16) std::array<uint8_t, 0x10000> stack{};
+    const uint64_t rsp = reinterpret_cast<uint64_t>(stack.data() + stack.size() - 0x100 + 8);
+    std::mt19937_64 random(0x16d5790);
+    uint64_t checks = 0, nativeCalls = 0, externalCalls = 0, carCreates = 0, existingHelperSkipped = 0;
+    for (uint64_t i = 0; i < cases; ++i) {
+        const int32_t state = int32_t(i % 11) - 2, stage = int32_t((i / 11) % 5) - 1;
+        // Existing16d5b00's captured route stays covered by the full traffic corpus; its unseen branches still stop.
+        if (state == 2 && stage == 1) { ++existingHelperSkipped; continue; }
+        fixture.state = {};
+        for (auto& byte : fixture.state.task) byte = uint8_t(random());
+        for (auto& byte : fixture.state.ped) byte = uint8_t(random());
+        for (auto& byte : fixture.state.vehicle) byte = uint8_t(random());
+        for (auto& byte : fixture.state.model) byte = uint8_t(random());
+        const uint64_t task = fixture.task(), ped = reinterpret_cast<uint64_t>(fixture.state.ped.data());
+        put(reinterpret_cast<void*>(task + 0x10), ped);
+        put(reinterpret_cast<void*>(task + 0x120), i & 1 ? reinterpret_cast<uint64_t>(fixture.state.vehicle.data()) : 0);
+        put(fixture.state.vehicle.data() + 0x960, reinterpret_cast<uint64_t>(fixture.state.model.data()));
+        put(fixture.state.query.data() + 0x38, uint32_t(random() % 6));
+        fixture.state.queryPresent = i % 3;
+        const auto before = fixture.state;
+        fixture.events.clear();
+        const auto result = original(reinterpret_cast<void*>(task), state, stage);
+        const auto after = fixture.state;
+        const auto events = fixture.events;
+        ++nativeCalls;
+        externalCalls += events.size();
+        carCreates += state == 2 && stage == 0;
+        for (bool boot : {false, true}) {
+            fixture.state = before;
+            fixture.events.clear();
+            uint32_t got;
+            if (boot) {
+                tse::boot::CallbackRegisters registers{};
+                registers.gpr[1] = task; registers.gpr[2] = uint32_t(state); registers.gpr[8] = uint32_t(stage);
+                tse::boot::runCallback(rsp, image.va(0x16d5790), registers);
+                got = uint32_t(registers.gpr[0]);
+            } else got = tse::veh::drivingADState(rsp, task, state, stage);
+            checks += 3;
+            if (result != got || fixture.state != after || fixture.events != events) {
+                std::fprintf(stderr,"vehicle state case%llu state%d stage%d %s return/state/calls differs\n",
+                    (unsigned long long)i, state, stage, boot ? "boot" : "direct");
+                std::fprintf(stderr,"return %u/%u stateEqual%d events%zu/%zu\n", result, got,
+                    fixture.state == after, events.size(), fixture.events.size());
+                for (size_t n = 0; n < events.size() && n < fixture.events.size(); ++n)
+                    if (events[n] != fixture.events[n]) {
+                        const auto& a = events[n]; const auto& b = fixture.events[n];
+                        std::fprintf(stderr,"event%zu target%llx/%llx args %llx,%llx,%llx,%llx / "
+                            "%llx,%llx,%llx,%llx returnSlot%llx/%llx\n", n,
+                            (unsigned long long)a.target,(unsigned long long)b.target,
+                            (unsigned long long)a.a,(unsigned long long)a.b,(unsigned long long)a.c,(unsigned long long)a.d,
+                            (unsigned long long)b.a,(unsigned long long)b.b,(unsigned long long)b.c,(unsigned long long)b.d,
+                            (unsigned long long)a.returnSlot,(unsigned long long)b.returnSlot);
+                        break;
+                    }
+                return 1;
+            }
+        }
+    }
+    std::printf("vehicle task state: %llu native calls/%llu direct+boot return+whole-state+call-order checks/0; "
+                "%llu controlled external calls/%llu AA-create callers; %llu existing-helper cases excluded\n",
+                (unsigned long long)nativeCalls,(unsigned long long)checks,(unsigned long long)externalCalls,
+                (unsigned long long)carCreates,(unsigned long long)existingHelperSkipped);
+    return carCreates && externalCalls ? 0 : 1;
+}
+
 int main(int argc, char** argv) {
-    if (argc != 2 && argc != 3) return 2;
-    const uint64_t cases = argc == 3 ? std::strtoull(argv[2], nullptr, 10) : 100000;
+    const bool factoryOnly = argc == 4 && std::strcmp(argv[3], "--state") == 0;
+    if (argc != 2 && argc != 3 && !factoryOnly) return 2;
+    const uint64_t cases = argc >= 3 ? std::strtoull(argv[2], nullptr, 10) : 100000;
     if (!cases) return 2;
     auto image = pe::map(argv[1]);
     imageBase = image.base;
+    if (factoryOnly) return factoryChecks(image, cases);
     using Native = void*(__attribute__((ms_abi)) *)(void*, void*, int32_t, int32_t,
                                                    const void*, float, float, void*, const void*);
     const auto native = reinterpret_cast<Native>(image.va(0x164b4b0));
