@@ -749,11 +749,15 @@ int worldHelpersOracle() {
     tse::traffic::BootWorldFrame frame(clock,reinterpret_cast<uint64_t>(gTeb));
     tse::traffic::TrafficServiceScope services(service);
     // Override only test leaves; the production selector reuses its existing recorded translation.
-    for(const auto rva:leaves)tse::boot::setExternalCallback(G(rva),[&service,rva](tse::boot::CallbackRegisters& r) {
+    for(const auto rva:leaves) {
+        // This fixture owns the frame binding; replace its selector with the same controlled native leaf.
+        tse::boot::setExternalCallback(G(rva),{});
+        tse::boot::setExternalCallback(G(rva),[&service,rva](tse::boot::CallbackRegisters& r) {
         LiftCpu cpu;std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);
         service.call(cpu,G(rva),false);
         std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
-    });
+        });
+    }
     struct Span {uint32_t rva;std::array<uint8_t,32> before{},expected{};};
     std::array<Span,3> spans{{{0x3e31ac0},{0x2e9e7d0},{0x3e2d628}}};
     std::mt19937_64 random(0x787030c1f7a0ull);
@@ -1003,11 +1007,15 @@ int worldCallbacksOracle() {
     tse::traffic::TrafficServiceScope services(service);
 #endif
     // Direct wrapper reuses canonical boot helpers too; their virtual query leaves need this same binding.
-    for(const auto target:controlledTargets)tse::boot::setExternalCallback(target,[&service,target](tse::boot::CallbackRegisters& r) {
+    for(const auto target:controlledTargets) {
+        // New production helper bindings belong to this fixture's frame; retain controlled-child coverage here.
+        tse::boot::setExternalCallback(target,{});
+        tse::boot::setExternalCallback(target,[&service,target](tse::boot::CallbackRegisters& r) {
         LiftCpu cpu;std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);
         service.call(cpu,target,false);
         std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
-    });
+        });
+    }
     std::mt19937_64 random(0xc7f560c7f950ull);
     uint64_t checks=0,bad=0,calls=0,references=0,classifications=0,clears=0,registryUpdates=0,deferred=0;std::array<uint64_t,std::size(roots)> coverage{};
     for(unsigned routine=0;routine<std::size(roots);++routine)for(unsigned trial=0;trial<20000;++trial) {
