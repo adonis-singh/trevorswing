@@ -2821,3 +2821,5 @@ scratch/host-integration/dodge/initialize-summary.json and docs/log/host-integra
 free calls,whole arena/guards/free-lists/user data0;19.397M total checks0/path.
 Original malformed aligned-size fixture crash retained/fixed,port unchanged.
 Real mode1 backend/platform/Actor producer remainsopen,no Feel. settings-arena.
+
+2026-10-04 08:00 — world-population: full native resource initializer/application/list/reset/free closure sharedd893708a9 Linux/Windows+37/37PASS26.45s,direct+boot each100k/600k wholeCPU-state-stack-TLS-order0;690173 applications/793699helpers/790173 resets/3450865 explicitfree wrappers,max188 events. All original bytes intact,older35 inputs retained;newwarmTEB scoped,coldallocator stop+stream/lookup/heap providers remain mandatory. No liveboot/world/Feel. Evidence population-resource-application-shared-suite.log;docs/log/world-population.md.
