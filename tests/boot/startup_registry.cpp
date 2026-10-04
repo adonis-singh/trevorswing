@@ -4,11 +4,23 @@
 #include "../math/pe.h"
 #include <array>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <random>
 #include <asm/prctl.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+
+namespace {
+uint64_t allocationResult = 0, allocationOwner = 0, allocationSize = 0;
+unsigned allocationCalls = 0;
+__attribute__((ms_abi)) uint64_t nativeAllocation(uint64_t owner, uint64_t size,
+                                               uint64_t alignment, uint64_t flags) {
+    if (owner != allocationOwner || size != allocationSize || alignment != 16 || flags) std::abort();
+    ++allocationCalls;
+    return allocationResult;
+}
+}
 
 int main(int argc, char** argv) {
     if (argc != 3) return 2;
@@ -131,10 +143,86 @@ int main(int argc, char** argv) {
             }
         }
     }
+    // Cold preparation uses the existing native18a0/16b0 allocator dispatch.
+    // Only its actual vf8 service is controlled; no allocator body is copied or skipped.
+    std::array<uint64_t, 12> allocationVtable{};
+    std::array<uint64_t, 4> allocator{};
+    allocator[0] = reinterpret_cast<uint64_t>(allocationVtable.data());
+    allocationOwner = reinterpret_cast<uint64_t>(allocator.data());
+    std::array<uint8_t, 24> oldAllocators{};
+    std::memcpy(oldAllocators.data(), gTlsBlock + 0x5c0, oldAllocators.size());
+    for (unsigned offset : {0x5c0u, 0x5c8u, 0x5d0u}) std::memcpy(gTlsBlock + offset, &allocationOwner, 8);
+    const uint64_t service = image.va(0x8002000);
+    tse::boot::setExternalCallback(service, [&](auto& cpu) {
+        cpu.gpr[0] = nativeAllocation(cpu.gpr[1], cpu.gpr[2], cpu.gpr[8], cpu.gpr[9]);
+    });
+    using Prepare = void (__attribute__((ms_abi)) *)(void*);
+    const auto prepare = reinterpret_cast<Prepare>(image.va(0xaa5a60));
+    std::array<uint64_t, 100> storage{};
+    alignas(16) std::array<uint8_t, 48> group{};
+    unsigned preparationChecks = 0;
+    for (unsigned trial = 0; trial != 6000; ++trial) {
+        const uint32_t count = 1 + trial % 96;
+        uint32_t fixedCount = 0;
+        for (unsigned j = 0; j != count; ++j) {
+            auto& record = records[j];
+            for (auto& byte : record) byte = uint8_t(random());
+            std::snprintf(reinterpret_cast<char*>(record.data() + 0x14), 20, "%04u-%014llx", j,
+                          static_cast<unsigned long long>(random()));
+            record[0x30] = uint8_t(random() % 3 == 0);
+            fixedCount += bool(record[0x30]);
+            const uint32_t id = trial % 3 ? uint32_t(random() % 128) : uint32_t(random());
+            std::memcpy(record.data() + 0xc, &id, 4);
+            const uint64_t next = j + 1 == count ? 0 : reinterpret_cast<uint64_t>(records[j + 1].data());
+            std::memcpy(record.data() + 0x28, &next, 8);
+        }
+        for (auto& byte : group) byte = uint8_t(random());
+        const uint64_t head = reinterpret_cast<uint64_t>(records.data()), zero = 0;
+        std::memcpy(group.data(), &head, 8);
+        std::memcpy(group.data() + 8, &zero, 8);
+        std::memcpy(group.data() + 0x10, &count, 4);
+        std::memcpy(group.data() + 0x14, &fixedCount, 4);
+        for (auto& pointer : storage) pointer = random();
+        const auto initialRecords = records;
+        const auto initialStorage = storage;
+        const auto initialGroup = group;
+        allocationSize = uint64_t(count) * 8;
+        allocationResult = reinterpret_cast<uint64_t>(storage.data() + 2);
+        allocationVtable[8] = reinterpret_cast<uint64_t>(&nativeAllocation);
+        allocationCalls = 0;
+        prepare(group.data()); prepare(group.data());
+        const auto nativeRecords = records;
+        const auto nativeStorage = storage;
+        const auto nativeGroup = group;
+        const unsigned nativeCalls = allocationCalls;
+        records = initialRecords; storage = initialStorage; group = initialGroup;
+        allocationVtable[8] = service;
+        allocationCalls = 0;
+        const auto callerStack = stack;
+        std::array<uint8_t, 128> tlsBefore{};
+        std::memcpy(tlsBefore.data(), gTlsBlock + 0x580, tlsBefore.size());
+        tse::boot::runCallback(rsp, image.va(0xaa5a60), reinterpret_cast<uint64_t>(group.data()));
+        tse::boot::runCallback(rsp, image.va(0xaa5a60), reinterpret_cast<uint64_t>(group.data()));
+        std::array<uint8_t, 128> tlsAfter{};
+        std::memcpy(tlsAfter.data(), gTlsBlock + 0x580, tlsAfter.size());
+        const auto callerOffset = size_t(rsp - reinterpret_cast<uint64_t>(stack.data()));
+        const bool callerIntact = !std::memcmp(stack.data() + callerOffset, callerStack.data() + callerOffset,
+                                             stack.size() - callerOffset);
+        preparationChecks += 6;
+        if (records != nativeRecords || storage != nativeStorage || group != nativeGroup ||
+            allocationCalls != nativeCalls || nativeCalls != 1 || tlsAfter != tlsBefore || !callerIntact) {
+            std::fprintf(stderr, "startup group preparation case %u\n", trial);
+            return 1;
+        }
+    }
+    tse::boot::setExternalCallback(service, {});
+    std::memcpy(gTlsBlock + 0x5c0, oldAllocators.data(), oldAllocators.size());
     if (syscall(SYS_arch_prctl, ARCH_SET_GS, oldGs)) return 2;
     std::printf("boot_startup_registry_test:100000 retained pairs/200000 native calls/%u checks/0;"
-                " prepared visits %u/counter wraps %u; cold allocation/sort paths not exercised\n",
+                " prepared visits %u/counter wraps %u; registry cold guard not exercised\n",
                 checks, preparedVisits, overflowEdges);
     std::printf("startup group sorts:12000 native roots/%u pointer-order/record/caller checks/0;"
-                " insertion/partition/heap branches; allocation remains unchecked\n", sortChecks);
+                " insertion/partition/heap branches\n", sortChecks);
+    std::printf("startup group preparation:6000 retained cold/warm pairs/12000 native roots/%u checks/0;"
+                " 6000 controlled native allocator-vf8 calls; duplicate-name trap not exercised\n", preparationChecks);
 }
