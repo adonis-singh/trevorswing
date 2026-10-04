@@ -3184,3 +3184,9 @@ stands twice. Rawcamera6FAIL/matchedMSM2 reference remain; diagnostic,noREADY/
 Feel acceptance. Evidence data/recordings/gta/phase1-charge-clock-1004/{scene.mkv,
 sheet.png,timing-audit.json}; independent host charge-timing/live-clock-audit.json.
 Details docs/log/host-integration.md.
+
+2026-10-04 09:55 — User accepted the normal-speed replacement
+`data/recordings/gta/phase1-charge-clock-1004/scene.mp4`, verbatim:
+"yes that video looks good". Charge-jump timing complaint closed with measured
+native/live-clock evidence above. Camera/reference failures and full charged-jump
+SBS/Feel remain open; no additional pacing reconfirmation capture requested.

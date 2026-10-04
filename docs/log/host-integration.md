@@ -867,3 +867,10 @@ Primary evidence: recording `timing-audit.json`, `scene.mkv`, `sheet.png` and
 API comment/documentation source1844aef18 merged114493e47; no executable change
 or additional unit-test run was needed for that clarification. The actual two
 captures provide the runtime timing evidence.
+
+User verdict on the replacement `scene.mp4`, board09:55, verbatim:
+"yes that video looks good". This accepts the shown replacement and charge-jump
+timing and closes the sped-up diagnostic complaint. It does not clear retained
+camera/reference failures or grant full charged-jump SBS/Feel acceptance. No
+further capture is needed solely to reconfirm this approved pacing. The harness
+owns the video artifact; normal wall-time capture and encoding were preserved.
