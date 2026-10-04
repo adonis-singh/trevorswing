@@ -1804,3 +1804,36 @@ Reader deliberately not claimed. Combined22,163,786/22,163,966 checks0.
 All15 texts cover each of3 roots, four FTZ/DAZ combinations retained. Actual
 platform/metadata/type/backing/diagnostic/resource/Actor hosting still open.
 Evidence settings-parse-boundary/{headcheck.log,checks.log,fp-observer}.
+
+
+2026-10-04 09:58 — Complete installed Settings stream with Scene registry
+
+f38a72266 compares original3154060→314ec40→3152290→31525b0 with the
+complete decoded91265-byte installed stream and actuala003090 metadata.
+The intentionally single registered Scene container uses native warning/null
+selection for all other containers; no text extraction, settings edits, chosen
+ActorMax or fabricated objects. Scene's28 authored fields are numeric/bool
+scalars with group0. Required storage/DDL/error providers stay explicit.
+
+8fdff91ac moves six canonical composition defaults into public ParserEnv:
+profile query, expression, assignment, named index, map insert, string setter.
+Actual table/count references remain borrowed and reread; all storage and
+diagnostic virtuals remain required. New installed test uses this production
+composition. Original full parser/selector/assignment/index/array bodies stay
+unpatched; only native diagnostics and Windows jump-unwind services controlled.
+
+Shared8fdff91acd6e6491e2c8f6ac72483024a125cd65 Linux/Windows+nativeportable
+2/2PASS48.37s. Each16 complete-buffer parses,whole112-byte Scene+6354 notice
+records+failure/result0. Seven source profiles include installed37329f i30
+LEA; removing each separately preserves actual counterfactual filtering.
+Both input string modes parse fully without fatal; actual ActorMax resolved by
+metadata index19/+4c is112640. Removing only i30 retains native default16384.
+Initial display erroneously called Scene+0 TransformMax ActorMax; whole-state
+comparison was exact, corrected observation now metadata-derived. Combined
+22,163,960 native/22,163,450 portable checks0.
+
+This closes parser composition/profile causality for Scene; the installed PE
+data reader/runtime registration/actual Actor resource and components remain
+open. Requested shared InstalledRenderData reader transfer from engine-render
+to avoid duplicating PE readers; no renderer hunk edited before ACK. Evidence
+settings-installed-scene/{checks.log,canonical}; no Game Actor/Feel claim.
