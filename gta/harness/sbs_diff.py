@@ -35,7 +35,8 @@ Channels and tolerances (TOL):
                over the whole window, not cut by the split
 `split` in the config ({"row", "why"}) is the documented physical split (where the city, not the port, parts the
 two); the report passes when no channel but swing_clip diverges before it (no split: the window end) and swing_clip
-never does.
+never does. A split documented after a capture lives in the tracked sbs/<cfg>.json and applies to a capture whose
+frozen inputs equal every other field of that file.
 
 Answers (lead's answer_diff): tse_game --answers from the GTA run's start and hand-over camera (as sbs_host engine,
 without frames) logs the env answers the host gives the ported code; tests/host/answer_diff diffs them against the
@@ -89,10 +90,21 @@ def wrap(a: float) -> float:
     return (a + 540) % 360 - 180
 
 
+def documented_split(meta: dict, name: str) -> dict:
+    """The frozen capture configuration with the split the tracked sbs/<name>.json documents for exactly its inputs."""
+    path = Path(__file__).parent / "sbs" / f"{name}.json"
+    doc = json.loads(path.read_text()) if path.exists() else {}
+    if "split" not in doc or any(meta.get(k) != v for k, v in doc.items() if k != "split"):
+        return meta
+    if meta.get("split", doc["split"]) != doc["split"]:
+        raise RuntimeError(f"capture split {meta['split']} differs from {path}'s {doc['split']}")
+    return meta | {"split": doc["split"]}
+
+
 def sides(gdir: Path, name: str) -> tuple[dict, dict, int, int, dict]:
     """script frame -> channel values for MSM2 and the host, the hand-over row, the end row, the config."""
     meta = json.loads((gdir / f"sbs_{name}.json").read_text())
-    cfg = meta  # sbs_host.run freezes the complete input configuration with this capture.
+    cfg = documented_split(meta, name)  # sbs_host.run freezes the complete input configuration with this capture.
     sdir = sbs_host.ROOT / cfg["msm2"]
     export, s0 = sbs_host.msm2_export(sdir)
     recorded = sbs_host.msm2_rec(sdir)
