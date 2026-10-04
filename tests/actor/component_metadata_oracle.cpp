@@ -73,7 +73,7 @@ int main() {
     if(!expectedFault)lengthResult=nativeLength(guard+page-1,bound);
     const bool actualFault=sigsetjmp(failure,1)!=0;
     if(!actualFault)lengthResult=msm2::BoundedLength(guard+page-1,bound);
-    if(expectedFault!=actualFault || actualFault!=bool(bound)) {std::printf("FAIL bounded name guard%llu\n",(unsigned long long)bound);return 1;}
+    if(expectedFault!=actualFault || actualFault!=bool(bound)) {std::printf("FAIL bounded name guard%llu fault%d/%d\n",(unsigned long long)bound,actualFault,expectedFault);return 1;}
     ++checks;
   }
   munmap(guard,page*2);

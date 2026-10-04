@@ -16,14 +16,15 @@ inline const char* PathBasename(const char* text) {
 // 3082be0: nullable source, reads through text[limit] when it has no earlier NUL.
 inline uint64_t BoundedLength(const char* text,uint64_t limit) {
     if(!text)return 0;
+    const volatile char* cursor=text;
     uint64_t length=0;
-    if(!*text)return length;
+    if(!*cursor)return length;
     do {
         const uint64_t remaining=limit;
-        ++text;--limit;
+        ++cursor;--limit;
         if(!remaining)break;
         ++length;
-    } while(*text);
+    } while(*cursor);
     return length;
 }
 // 30822a0: nonnull sources require capacity >= 1; only copied bytes and NUL are written.
