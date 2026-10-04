@@ -4731,3 +4731,4 @@ unchanged/log saved. API/actual persistent layout delivered Renderer; lower
 31cf450/31d1c90/31d17a0 resource/lock services remain mandatory. No runtimeActor/
 GPU/Feel claim. Evidence scratch/physics-runtime/gpu-allocation/{build.json,
 allocation.log,runtime-contract.json}; docs/log/physics-runtime.md23:42.
+- 2026-10-04 lead: native pending queue2961410 +authored archive-language Game consumer00dd84931 Linux/Windows and3/3PASS0.92s. Each native/portable40k original roots/240004 whole-state/order checks0; resource4570. Original failed fixture count/decrement pin retained and corrected without production change. Game same Peter/Miles1160rows eachrc0/playing1160/13motion-state columns0diff. No repeated render/loadedActor/Feel claim. Actual identity getters, loader/Place/completion and Model GPU/default resources are the reached dependencies; evidence docs/log/lead.md23:49 and scratch/lead/game-loop/actor-language-runtime.

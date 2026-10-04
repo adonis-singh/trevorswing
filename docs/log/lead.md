@@ -2662,3 +2662,35 @@ Next actual blockers remain Model GPU resource/cache/default geometry services
 language setters (character-audio transfer), and normal load-job/Place/completion
 consumer. Completion17a389's canonical state4 writer is delivered; no manual
 loaded status, captured Actor identity, disabled GPU or cold locale substitute.
+
+
+## 2026-10-04 23:49 — native queue and normal archive-language consumer
+
+AssetManagerBase2961410 is ported as GatherAssetLoads with live admission and
+sequence references, exact mutable queue/count rereads, EventBank/localization
+identity gates, aliased output stores and native EventBank post-decrement.
+Actual requests retain authored kind/index/padding, timestamps and negative
+consumer records; no load job, loaded status or Actor is synthesized. Original
+parent0x2be/hashba4668da5eb693a5 remains intact in the native wrapper oracle.
+First shared3fa3513b0 pin faulted before comparison: a controlled getter reduced
+c0 to0 then the original EventBank decrement wrapped toFFFF. GDB trial38 proved
+that invalid fixture extent. Only the fixture retains at least1 before that
+decrement; unchanged40k RNG inputs and production parent remain. First logs and
+cores remain in asset-queue/. Final shared00dd84931008e496a565b563566a6403ba8d3d52
+Linux/all-targets +WindowsPASS; each native/portable40k original roots/240004
+whole-state/order checks0,33563 emissions/11816 retained queues/4445 empty
+roots/5660 output aliases/168262 getter calls. Identity getters remain mandatory.
+Native cold admissionbaa0ee4=0 is retained; no caller for2961d80 is yet proven.
+
+Game now owns ArchiveLanguages and applies actual AssetManager authored Audio
+then Text selectors before resource startup. The resource test retains its cold
+locale case and adds actual parsed-locale Acquire of both BODY assets, UID and
+queue identity/refcount/null placed-data checks and normal teardown:457 checks0.
+Queue2+resource1 =3/3PASS0.92s on the same shared00dd pin. Same unseeded Game
+Peter/Miles1160rows each rc0/playing1160, all13 motion/state columns identical to
+actor-resources-game; no repeated images for this startup-only change. Logs
+actor-language-runtime/{headcheck,tests}.log and game/{checks.log,per-hero
+invocation/check JSON}. Current native graph/render is diagnostic, not a loaded
+resource-backed Actor or Feel acceptance. Next bind actual identity producers,
+queue/FileSystem load jobs and canonical Place/completion; Model manager's real
+GPU/default geometry services remain assigned to Renderer/Vehicle.
