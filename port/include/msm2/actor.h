@@ -138,4 +138,10 @@ struct ActorAssetServices : AssetNameServices {
 void InitializeActorAsset(void* record,const ActorAssetConstants&,AssetNameServices&);  //28a7150;retained0x90-byte record
 bool PlaceActorAsset(void* record,void* dat1,uint32_t flags,const ActorAssetConstants&,ActorAssetServices&);  //28a6e30
 void DestroyActorAsset(void* record,const ActorAssetConstants&,ActorAssetServices&);  //28a7080
+struct AssetStorageServices : UidMapServices {
+    virtual void* AllocateAssetStorage(uint64_t bytes,uint32_t alignment,const char* purpose)=0;  //2af4460
+};
+//2960ce0: actual records and capacity supplied by the registered manager's initializer.
+// Owns no allocator or record lifetime; native partial state remains on allocation failure.
+bool InitializeAssetStorage(void* manager,void* records,uint64_t stride,int32_t capacity,uint16_t flags,AssetStorageServices&);
 }  // namespace msm2::actor

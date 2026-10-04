@@ -1,4 +1,5 @@
 #include "msm2/actor.h"
+#include "msm2/bitmap.h"
 #include <bit>
 #include <cstring>
 
@@ -57,6 +58,47 @@ bool InitializeActorStorage(Pool& pool,const int32_t& actorMax,StorageServices& 
     Write(pool.b+0x1948,s.Allocate(Bytes(actorMax,4),4,"ActorTimeStepUpdates"));
     Write(pool.b+0x192c,actorMax);
     ResetPool(pool,life);
+    return true;
+}
+bool InitializeAssetStorage(void* manager,void* records,uint64_t stride,int32_t capacity,uint16_t flags,AssetStorageServices& services) {
+    auto* owner=static_cast<uint8_t*>(manager);
+    const uint64_t count=uint64_t(int64_t(capacity));
+    const uint64_t top=((count+0x3ffff)>>15)&0x1fffffffffff8;
+    const uint64_t middle=((count+0xfff)>>9)&0x7ffffffffffff8;
+    const uint64_t leaves=((count+0x3f)>>3)&0x1ffffffffffffff8;
+    const uint64_t bitmapBytes=(top+middle+leaves+15)&~uint64_t(15);
+    const uint64_t shortBytes=(count*2+15)&~uint64_t(15);
+    const uint64_t integerBytes=(count*4+15)&~uint64_t(15);
+    const uint64_t pointerBytes=(count*8+15)&~uint64_t(15);
+    const uint64_t uidBytes=(UidStorageBytes(capacity,4)+15)&~uint64_t(15);
+    const uint16_t retainedFlags=flags&0x80;
+    const uint64_t jobBytes=retainedFlags?(count*0xe8+15)&~uint64_t(15):0;
+    const uint64_t bytes=3*(shortBytes+integerBytes)+pointerBytes+uidBytes+bitmapBytes+jobBytes;
+    void* backing=services.AllocateAssetStorage(bytes,0x80,"AssetManagerBase");
+    if(bytes && !backing)return false;
+    Write(owner+0x40,records);Write(owner+0x48,stride);
+    bitmap::Init(owner+0x50,capacity,backing);
+    uintptr_t cursor=uintptr_t(backing)+bitmapBytes;
+    Write(owner+0xb8,reinterpret_cast<void*>(cursor));Write<uint16_t>(owner+0xc0,0);cursor+=shortBytes;
+    Write(owner+0xd8,reinterpret_cast<void*>(cursor));Write<uint32_t>(owner+0xe0,0);cursor+=shortBytes;
+    Write(owner+0xe8,reinterpret_cast<void*>(cursor));Write<uint16_t>(owner+0xf0,0);cursor+=shortBytes;
+    InitializeUidMap(owner+8,reinterpret_cast<void*>(cursor),uidBytes,4,services);cursor+=uidBytes;
+    Write<uint16_t>(owner+0x100,0);Write(owner+0x88,reinterpret_cast<void*>(cursor));cursor+=integerBytes;
+    Write<uint32_t>(owner+0x104,UINT32_MAX);Write(owner+0x90,reinterpret_cast<void*>(cursor));cursor+=integerBytes;
+    Write(owner+0x98,reinterpret_cast<void*>(cursor));cursor+=integerBytes;
+    Write(owner+0xa0,reinterpret_cast<void*>(cursor));cursor+=pointerBytes;
+    Write(owner+0xf8,jobBytes?reinterpret_cast<void*>(cursor):nullptr);
+    for(int64_t i=0;i<capacity;++i) {
+        Write<uint32_t>(Read<uint8_t*>(owner+0x88)+i*4,UINT32_MAX);
+        Write<uint32_t>(Read<uint8_t*>(owner+0x90)+i*4,UINT32_MAX);
+        Write<uint32_t>(Read<uint8_t*>(owner+0x98)+i*4,UINT32_MAX);
+        Write<uint64_t>(Read<uint8_t*>(owner+0xa0)+i*8,0);
+        const uint64_t offset=uint64_t(i)*Read<uint64_t>(owner+0x48);
+        Read<uint8_t*>(owner+0x40)[offset+2]=owner[0x7a]|0x80;
+    }
+    Write<uint16_t>(owner+0xa8,0);Write<uint64_t>(owner+0xb0,0);
+    Write<uint16_t>(owner+0x78,0);Write<uint16_t>(owner+0x102,0);
+    if(retainedFlags)Write<uint16_t>(owner+0x78,0x80);
     return true;
 }
 }  // namespace msm2::actor

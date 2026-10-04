@@ -13,6 +13,17 @@ target_include_directories(actor_storage_portable PRIVATE ${PROJECT_SOURCE_DIR}/
 target_compile_definitions(actor_storage_portable PRIVATE TSE_SIMD_PORTABLE=1)
 target_link_libraries(actor_storage_portable PRIVATE msm2port)
 add_test(NAME actor_storage_portable COMMAND actor_storage_portable)
+add_executable(actor_manager_oracle actor_manager_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(actor_manager_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(actor_manager_oracle PRIVATE msm2port)
+add_test(NAME actor_manager_oracle COMMAND actor_manager_oracle)
+add_executable(actor_manager_portable actor_manager_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp
+    ${PROJECT_SOURCE_DIR}/port/actor/storage.cpp ${PROJECT_SOURCE_DIR}/port/actor/uid.cpp
+    ${PROJECT_SOURCE_DIR}/port/math/bitmap.cpp)
+target_include_directories(actor_manager_portable PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_compile_definitions(actor_manager_portable PRIVATE TSE_SIMD_PORTABLE=1)
+target_link_libraries(actor_manager_portable PRIVATE msm2port)
+add_test(NAME actor_manager_portable COMMAND actor_manager_portable)
 add_executable(actor_uid_oracle actor_uid_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
 target_include_directories(actor_uid_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
 target_link_libraries(actor_uid_oracle PRIVATE msm2port)
