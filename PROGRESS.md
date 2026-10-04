@@ -2933,3 +2933,11 @@ scratch/host-integration/dodge/lifetime-delegates-summary.json and
 lifetime-delegates-check.log;details docs/log/host-integration.md.
 
 2026-10-04 08:19 — world-population: canonical metadatahash cache0f5bdf80b Linux/Windows+39/39PASS26.95s,direct+boot each100k/500k wholeCPU-state-stack-order0,100k getter answers removed. Full initializer30829f08e Linux/Windows+41/41PASS29.68s,each100k/600k0,739274 applications/842800 list helpers/839274 resets/3696370 free wrappers,max161;all original bytes intact. Actual table init/streams/lookup/backend/warmTEB and fullboot remain required,no live/Feel. Evidence population-cache-hash-shared-suite.log,population-resource-hash-shared-suite.log;docs/log/world-population.md.
+
+2026-10-04 08:35 — lead: native DDL context30a40a0/30a44e0 shared6fb019d90
+Linux/Windows+nativeportable2/2PASS46.40s;each30k init/30k destroy/310 DIV/
+705 static begins(140 peer-completed)/2969 fallback heaps/20k owned releases0.
+Whole globals/entries/GS TLS/heap/guards/ordered services0;20.632M combined0/path.
+Initial portc0/c8 layout error fixed in production; failed logs retained. Actual
+OS/CRT/fallback heap/profile/Actor startup remainsopen. settings-context-lifecycle;
+no live/Feel promotion.

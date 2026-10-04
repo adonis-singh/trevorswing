@@ -1659,3 +1659,29 @@ and20,092,027 portable comparisons0; address-dependent arena paths account
 for differing totals. Logs settings-heap-allocation and shared LastTest.log.
 No live Actor/system initialization claim: actual OS/context/profile/array/
 resource/component providers remain required. Game still has no native Actor.
+
+
+2026-10-04 08:35 — Native DDL context lifecycle
+
+064fdd2a5 ports whole30a40a0 initialize and30a44e0 destroy. Entry/spin/scope
+helpers30f9700/3083330/30f9850 remain native in the oracle. Capacity is cached
+before page allocation; table/fallback/ownership globals stay live at native
+reads. Static fallback uses actual GS TLS[c349cf0]+160 and required CRT
+begin/end/destructor registration. Required page allocation and heap constructor/
+configuration/destruction are controlled services, not fabricated context IDs.
+
+Initial shared native/portable each failed at entry+c0: my linear allocator
+pointer was eight bytes early. Source MOV[RBX+38] with RBX=entry+90 requires
+entry+c8.1fd709e95 corrects production only; original bodies and inputs unchanged.
+The recheck passed2/2 in46.32s.6fb019d90 independently adds the peer-completed
+static initialization case; final Linux/Windows+2/2PASS46.40s. Each30k init/
+30k destroy/310 DIV faults/705 static begins/565 constructors/2969 fallback
+configurations/20k owned releases/2728 argument aliases; whole globals/entries/
+TLS/heap/guards/ordered services0. Combined20,632,027 native/20,631,607 portable
+comparisons0; arena alignment produces the differing path totals.
+Evidence settings-context-lifecycle/{initial,recheck,guard-coverage} and shared
+LastTest.log. Actual platform pages/CRT, configured fallback heap/profile/type
+registry/resources/components remain required; Game has no native Actor.
+Next bootstrap30f7ef0 IAT529a530 is GetModuleFileNameA (confirmed PE import),
+not a machine-name query; its extension/basename/lowercase profile needs actual
+platform input. No live startup or Feel claim.
