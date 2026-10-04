@@ -2912,3 +2912,42 @@ in retained cases. Return API handed Anim for canonical input_names binding,
 not a namespace/bootstrap success claim. Evidence archive-language/descriptor-
 shared{,-comparison}.log and exactpin file. Prior audio/voice/privateheap evidence
 and WIP remain intact; exhaustive audio/backend work stays deferred.
+
+## 2026-10-04 23:55 — reached pending-load queue identity providers
+
+Lead23:42 transferred the two missing identity services of normal Actor queue
+2961410: EventBank2d54730 and Localization2adc1e0 with lazy path2adc210. New
+`msm2/asset_queue_identity.h` / `port/assets/asset_queue_identity.cpp` supply
+`AssetQueueIdentities(normalSettingsHost.image())`. Queue services delegate to
+`eventBankIdentity(out)` and `localizationIdentity(out)`; the owner survives
+callbacks/load jobs. Both return the supplied output pointer and write the native
+eight-byte wrapper. Lead owns the queue, Game consumer and live admission state.
+
+The runtime derives and checks actual installed RIP-relative sources: Event
+81320a8, localization filename5d43028, separator5d43048 and directory5d22a20.
+It copies cold512B bd50bf0 and raw flagbd50df0. Cold path construction retains
+capacity511, untouched final byte, null-sentinel ordering and post-copy flag1;
+any nonzero flag preserves the entire buffer. Canonical `assets::AssetId` and
+`msm2::CopyBounded` are reused; native separator trimming precedes the existing
+CRC. No alternate CRC, string reader, Settings registry or Archives lookup.
+Admissionbaa0ee4 and live localizedAssetBD0EF80 remain required normal producers.
+
+Source7cd4f0ee7 published985fa6592; first shared native/portable pin aborted before
+comparison because the fixture requested an absent CRT memcpy import. Fixture
+only fixee438fc72 binds installed vcruntime140 memcpy to actual Wine UCRT; the
+runtime and all original source bodies are unchanged. First failed logs remain.
+Final332cd62d287a3e0fe8df1ea1096e97de6e345285 Linux/Windows headcheck PASS and
+native/portable identity2/2 PASS0.88s. Each40000 roots/240037 whole-state-output-
+source checks0,11430 output aliases,5007 cold/54993 retained calls and1818
+truncation checks. Whole540B path/flag/tail,64B output guards and all mutable
+source strings are retained; null/empty/slash/case paths, raw flags, repeated
+calls, path/flag output aliases and installed owner/self-output are checked.
+Six original Event/Localization/LazyPath/AssetRef/CRC/Concat parents stay intact.
+Actual EventBank identitya81ab0a616889cc2 and lazy installed path checked.
+
+Evidence `data/scratch/character-audio/queue-identities/{manifest.json,
+runtime-handoff.md,fixed-shared.log,fixed-shared-comparison.log,first-import*.log}`.
+Lead receives the API for the same normal pending Actor queue confirming run;
+this is component proof, with no loaded Actor, playable session or Feel claim.
+No own jobs/locks. Prior audio/voice/locale/SD/private-heap evidence and WIP remain
+preserved; completed unchanged suites were not repeated.

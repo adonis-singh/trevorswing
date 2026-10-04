@@ -4732,3 +4732,19 @@ unchanged/log saved. API/actual persistent layout delivered Renderer; lower
 GPU/Feel claim. Evidence scratch/physics-runtime/gpu-allocation/{build.json,
 allocation.log,runtime-contract.json}; docs/log/physics-runtime.md23:42.
 - 2026-10-04 lead: native pending queue2961410 +authored archive-language Game consumer00dd84931 Linux/Windows and3/3PASS0.92s. Each native/portable40k original roots/240004 whole-state/order checks0; resource4570. Original failed fixture count/decrement pin retained and corrected without production change. Game same Peter/Miles1160rows eachrc0/playing1160/13motion-state columns0diff. No repeated render/loadedActor/Feel claim. Actual identity getters, loader/Place/completion and Model GPU/default resources are the reached dependencies; evidence docs/log/lead.md23:49 and scratch/lead/game-loop/actor-language-runtime.
+
+
+## 2026-10-04 23:55 — character-audio: normal-load queue identity services
+
+Reached missing EventBank2d54730/Localization2adc1e0/lazy2adc210 providers are
+ported as AssetQueueIdentities(image), using actual installed strings/cold state
+and canonical AssetId/CopyBounded. Published332cd62d2 Linux/Windows and
+nativeportable2/2PASS0.88s: each40000 roots/240037 state-output-source checks0,
+5007cold/54993retained/11430outputAliases/1818truncation checks; six original
+getter/AssetRef/CRC/Concat parents intact. First985fa fixture import failure
+retained, corrected only to actual vcruntime memcpy boundary. Lead receives
+actual pending Actor queue bindings; admission/localized live asset/normal jobs/
+Place/completion remain required. No loaded Actor, playable or Feel claim.
+Prior audio/voice/locale/SD/private-heap proof preserved, no extra unchanged run.
+Evidence docs/log/character-audio.md23:55 and
+`data/scratch/character-audio/queue-identities/{manifest.json,fixed-shared*.log}`.
