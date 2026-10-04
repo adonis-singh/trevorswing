@@ -1,5 +1,6 @@
 // Actual sampler address axes/LOD/border cache identity against an independent 3D texel reference.
 #include "vk_msm2_hero.h"
+#include "tse/render_device.h"
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -37,7 +38,12 @@ void save(const std::vector<uint32_t>& data,const std::filesystem::path& path) {
 }
 }
 int main(int argc,char** argv) {
-    Programs gpu;
+    tse::GraphicsDevice device;const auto handle=device.handle();Context context({},true,&handle);Programs gpu(context);
+    if(!handle.customBorderColorWithoutFormat||!context.customBorderColorWithoutFormat)
+        throw std::runtime_error("actual custom-border feature unavailable or lost on borrowed device");
+    const std::string install=std::string(std::getenv("HOME"))+"/Games/MSM2";
+    const tse::Msm2FixedStates fixed(install,context.conservativeRasterization);
+    std::array<float,4> nativeBorder;for(size_t c=0;c<4;++c)nativeBorder[c]=std::bit_cast<float>(fixed.samplers[5][7+c]);
     const std::filesystem::path output=argc>1?argv[1]:"";
     if(!output.empty())std::filesystem::create_directories(output);
     std::vector<uint8_t> bytes;
@@ -53,7 +59,8 @@ int main(int argc,char** argv) {
     Programs::Resources resources;resources.images={image};resources.pushConstants={0};
     uint64_t checks=0;uint32_t saved=0;
     auto run=[&](Programs::Sampler sampler,uint32_t implicit,uint32_t mip,
-                 std::array<VkSamplerAddressMode,3> axes,VkBorderColor border,bool linear=false) {
+                 std::array<VkSamplerAddressMode,3> axes,VkBorderColor border,bool linear=false,
+                 std::optional<std::array<float,4>> custom={}) {
         resources.samplers={sampler};resources.pushConstants={implicit};
         std::vector<uint32_t> actual;
         Programs::Draw draw{&vertex,&fragment,3,W,W,{{VK_FORMAT_R32G32B32A32_SFLOAT,&actual}}};
@@ -70,6 +77,7 @@ int main(int argc,char** argv) {
                 if(x<0||y<0||z<0) {
                     if(border==VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK)result[3]=std::bit_cast<uint32_t>(1.f);
                     if(border==VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE)result.fill(std::bit_cast<uint32_t>(1.f));
+                    if(custom)for(size_t c=0;c<4;++c)result[c]=std::bit_cast<uint32_t>((*custom)[c]);
                 } else result=texel(x,y,z,mip);
                 return result;
             };
@@ -107,6 +115,17 @@ int main(int argc,char** argv) {
                 if(border==VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE)for(size_t i=7;i<11;++i)raw[i]=std::bit_cast<uint32_t>(1.f);
                 run(msm2Sampler({3,0},raw),0,0,{VkSamplerAddressMode(u),VkSamplerAddressMode(v),VkSamplerAddressMode(w)},border,linear);
             }
+        for(const auto& colour:{nativeBorder,std::array<float,4>{2.5f,-.25f,10000.f,.75f}})
+            for(uint32_t u=0;u<4;++u)for(uint32_t v=0;v<4;++v)for(uint32_t w=0;w<4;++w)for(bool linear:{false,true}) {
+                std::array<uint32_t,13> raw{linear?21u:0u,u+1,v+1,w+1,0,0,1,0,0,0,0,
+                    std::bit_cast<uint32_t>(-std::numeric_limits<float>::max()),std::bit_cast<uint32_t>(std::numeric_limits<float>::max())};
+                for(size_t c=0;c<4;++c)raw[7+c]=std::bit_cast<uint32_t>(colour[c]);
+                run(msm2Sampler({3,0},raw),0,0,{VkSamplerAddressMode(u),VkSamplerAddressMode(v),VkSamplerAddressMode(w)},
+                    VK_BORDER_COLOR_FLOAT_CUSTOM_EXT,linear,colour);
+            }
+        run(msm2Sampler({3,0},fixed.samplers[5]),0,0,
+            {VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER,VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER,VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE},
+            VK_BORDER_COLOR_FLOAT_CUSTOM_EXT,false,nativeBorder);
         for(uint32_t test=0;test<10;++test) {
             Programs::Sampler sampler{{3,0},VK_FILTER_NEAREST,VK_SAMPLER_MIPMAP_MODE_NEAREST,
                 VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,VK_COMPARE_OP_NEVER,0};
@@ -144,6 +163,16 @@ int main(int argc,char** argv) {
     bad.bias=0;bad.minLod=2;bad.maxLod=1;reject(bad);
     bad.minLod=0;bad.maxLod=1;bad.addressW=VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE;reject(bad);
     bad.addressW={};bad.magFilter=VkFilter(99);reject(bad);
-    std::printf("actual samplers:768 3D axis/border/point+linear cases+20 implicit bias/LOD/native-marker cases/%llu exact channels0,decoded+restored sampler/pipeline builds0,guards%zu\nPASS\n",
+    bad.magFilter={};bad.border=VK_BORDER_COLOR_FLOAT_CUSTOM_EXT;reject(bad);
+    bad.customBorder=std::array<float,4>{1,2,3,std::numeric_limits<float>::infinity()};reject(bad);
+    bad.customBorder=nativeBorder;bad.border=VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;reject(bad);
+    auto disabled=handle;disabled.customBorderColorWithoutFormat=false;
+    Context borrowed({},true,&disabled);Programs withoutCustom(borrowed);auto absent=resources;
+    absent.samplers={msm2Sampler({3,0},fixed.samplers[5])};bool rejected=false;
+    try{withoutCustom.compute(vertex,1,absent);}catch(const std::invalid_argument&){rejected=true;}
+    if(!rejected||withoutCustom.stats().samplerBuilds||withoutCustom.stats().pipelineBuilds||withoutCustom.stats().submissions)
+        throw std::runtime_error("borrowed device without custom-border feature accepted a request");
+    ++guards;
+    std::printf("actual samplers:768 prior+512 custom+2 original-border cases+20 implicit bias/LOD/native-marker cases/%llu exact channels0,decoded+restored sampler/pipeline builds0,guards%zu\nPASS\n",
         (unsigned long long)checks,guards);
 }

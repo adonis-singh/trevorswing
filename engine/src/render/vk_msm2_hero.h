@@ -10,7 +10,7 @@ namespace tse::vk {
 
 // Retained native D3D11 shim descriptor words from the checked header/default/view path.
 // Decode the original shim's streamed-bias marker before constructing the Vulkan sampler.
-// Unsupported reduction, mirror-once and custom border states reject instead of substituting another sampler.
+// Unsupported reduction/mirror-once states reject. Custom float borders require the actual device feature.
 Programs::Sampler msm2Sampler(Programs::At at,const std::array<uint32_t,13>& descriptor);
 
 struct HeroFrame {

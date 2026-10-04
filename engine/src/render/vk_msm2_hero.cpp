@@ -33,7 +33,11 @@ Programs::Sampler msm2Sampler(Programs::At at,const std::array<uint32_t,13>& ret
     if(colour==std::array<uint32_t,4>{0,0,0,0})s.border=VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
     else if(colour==std::array<uint32_t,4>{0,0,0,0x3f800000})s.border=VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;
     else if(colour==std::array<uint32_t,4>{0x3f800000,0x3f800000,0x3f800000,0x3f800000})s.border=VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
-    else throw std::invalid_argument("native sampler custom border colour unsupported");
+    else {
+        s.border=VK_BORDER_COLOR_FLOAT_CUSTOM_EXT;
+        s.customBorder=std::array<float,4>{std::bit_cast<float>(colour[0]),std::bit_cast<float>(colour[1]),
+            std::bit_cast<float>(colour[2]),std::bit_cast<float>(colour[3])};
+    }
     return s;
 }
 namespace {

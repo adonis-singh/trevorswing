@@ -131,6 +131,7 @@ Programs::Programs(Context& context) { init(context); }
 void Programs::init(Context& context) {
   conservativeRasterization_=context.conservativeRasterization;
   nullDescriptor_=context.nullDescriptor;
+  customBorderColorWithoutFormat_=context.customBorderColorWithoutFormat;
   instance_ = context.instance;
   gpu_ = context.phys;
   device_ = context.dev;
@@ -691,6 +692,10 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     if(!image.surface || !image.surface->image || !image.surface->view || image.surface->layout==VK_IMAGE_LAYOUT_UNDEFINED)
       throw std::invalid_argument("resident image is missing or uninitialized");
   for(const auto& s:r.samplers) {
+    if(bool(s.customBorder)!=(s.border==VK_BORDER_COLOR_FLOAT_CUSTOM_EXT)||
+       (s.customBorder&&(!customBorderColorWithoutFormat_||
+         std::any_of(s.customBorder->begin(),s.customBorder->end(),[](float colour){return !std::isfinite(colour);}))))
+      throw std::invalid_argument("native custom border colour is invalid or not enabled on this device");
     if(!std::isfinite(s.bias)||!std::isfinite(s.minLod)||!std::isfinite(s.maxLod)||
        !std::isfinite(s.anisotropy)||s.maxLod<s.minLod||std::abs(s.bias)>limits_.maxSamplerLodBias||
        s.anisotropy<0||s.anisotropy>limits_.maxSamplerAnisotropy)
@@ -701,7 +706,8 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
        (s.magFilter&&*s.magFilter!=VK_FILTER_NEAREST&&*s.magFilter!=VK_FILTER_LINEAR)||
        (s.mipmap!=VK_SAMPLER_MIPMAP_MODE_NEAREST&&s.mipmap!=VK_SAMPLER_MIPMAP_MODE_LINEAR)||
        s.compare<VK_COMPARE_OP_NEVER||s.compare>VK_COMPARE_OP_ALWAYS||
-       s.border<VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK||s.border>VK_BORDER_COLOR_INT_OPAQUE_WHITE)
+       ((s.border<VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK||s.border>VK_BORDER_COLOR_INT_OPAQUE_WHITE)&&
+        s.border!=VK_BORDER_COLOR_FLOAT_CUSTOM_EXT))
       throw std::invalid_argument("unsupported sampler filter/address/compare/border state");
   }
   if(d) {
@@ -927,6 +933,11 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
   }
   for (const Sampler& s : r.samplers) {
     VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    VkSamplerCustomBorderColorCreateInfoEXT custom{VK_STRUCTURE_TYPE_SAMPLER_CUSTOM_BORDER_COLOR_CREATE_INFO_EXT};
+    if(s.customBorder) {
+      std::copy(s.customBorder->begin(),s.customBorder->end(),custom.customBorderColor.float32);
+      custom.format=VK_FORMAT_UNDEFINED;sci.pNext=&custom;
+    }
     sci.minFilter = s.filter;sci.magFilter=s.magFilter.value_or(s.filter);
     sci.mipmapMode = s.mipmap;
     sci.addressModeU = s.address;sci.addressModeV=s.addressV.value_or(s.address);sci.addressModeW=s.addressW.value_or(s.address);
@@ -935,10 +946,12 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     sci.maxAnisotropy = s.anisotropy;
     sci.compareEnable = s.comparison.value_or(s.compare != VK_COMPARE_OP_NEVER);
     sci.compareOp = s.compare;
-    const std::array<uint32_t,13> state{uint32_t(sci.minFilter),uint32_t(sci.mipmapMode),uint32_t(sci.addressModeU),
+    std::array<uint32_t,18> state{uint32_t(sci.minFilter),uint32_t(sci.mipmapMode),uint32_t(sci.addressModeU),
       uint32_t(sci.compareOp),std::bit_cast<uint32_t>(sci.maxAnisotropy),uint32_t(sci.addressModeV),
       uint32_t(sci.addressModeW),uint32_t(sci.magFilter),std::bit_cast<uint32_t>(sci.mipLodBias),
       std::bit_cast<uint32_t>(sci.minLod),std::bit_cast<uint32_t>(sci.maxLod),uint32_t(sci.borderColor),uint32_t(sci.compareEnable)};
+    state[13]=bool(s.customBorder);
+    if(s.customBorder)for(size_t channel=0;channel<4;++channel)state[14+channel]=std::bit_cast<uint32_t>((*s.customBorder)[channel]);
     auto [cached,fresh]=samplers_.try_emplace(state,VK_NULL_HANDLE);
     if(fresh){Check(vkCreateSampler(device_,&sci,nullptr,&cached->second),"vkCreateSampler");++stats_.samplerBuilds;}
     VkDescriptorDataEXT data;

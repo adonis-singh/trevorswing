@@ -67,6 +67,7 @@ public:
     VkPhysicalDeviceMemoryProperties memProps{};
     bool conservativeRasterization=false;
     bool nullDescriptor=false;
+    bool customBorderColorWithoutFormat=false;
 
 private:
     void createPool();

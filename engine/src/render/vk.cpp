@@ -17,6 +17,7 @@ Context::Context(const std::vector<const char*>& instanceExtensions, bool msm2Pr
         queueFamily=sharedDevice->queueFamily;
         conservativeRasterization=sharedDevice->conservativeRasterization;
         nullDescriptor=sharedDevice->nullDescriptor;
+        customBorderColorWithoutFormat=sharedDevice->customBorderColorWithoutFormat;
         if(!instance||!phys||!dev)fatal("missing shared render device");
         ownsDevice_=false;
         vkGetPhysicalDeviceMemoryProperties(phys,&memProps);
@@ -132,6 +133,7 @@ Context::Context(const std::vector<const char*>& instanceExtensions, bool msm2Pr
     dci.queueCreateInfoCount = 1;
     dci.pQueueCreateInfos = &qci;
     std::vector<const char*> extensions;
+    VkPhysicalDeviceCustomBorderColorFeaturesEXT custom{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CUSTOM_BORDER_COLOR_FEATURES_EXT};
     if (!instanceExtensions.empty()) extensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
     if (msm2Programs) {
         extensions.insert(extensions.end(), {VK_EXT_MUTABLE_DESCRIPTOR_TYPE_EXTENSION_NAME, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME,
@@ -143,6 +145,17 @@ Context::Context(const std::vector<const char*>& instanceExtensions, bool msm2Pr
             return std::string_view(extension.extensionName)==VK_EXT_CONSERVATIVE_RASTERIZATION_EXTENSION_NAME;
         });
         if(conservativeRasterization)extensions.push_back(VK_EXT_CONSERVATIVE_RASTERIZATION_EXTENSION_NAME);
+        if(std::any_of(supported.begin(),supported.end(),[](const auto& extension) {
+            return std::string_view(extension.extensionName)==VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME;
+        })) {
+            VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,&custom};
+            vkGetPhysicalDeviceFeatures2(phys,&features);
+            if(custom.customBorderColors&&custom.customBorderColorWithoutFormat) {
+                custom.pNext=f2.pNext;f2.pNext=&custom;
+                extensions.push_back(VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME);
+                customBorderColorWithoutFormat=true;
+            }
+        }
     }
     dci.enabledExtensionCount = uint32_t(extensions.size());
     dci.ppEnabledExtensionNames = extensions.data();

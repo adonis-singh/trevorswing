@@ -79,6 +79,7 @@ class Programs {
     float bias = 0, minLod = 0, maxLod = VK_LOD_CLAMP_NONE;
     VkBorderColor border = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
     std::optional<bool> comparison = {}; // native comparison-NEVER is distinct from comparison disabled
+    std::optional<std::array<float,4>> customBorder = {}; // native float colours, requires FLOAT_CUSTOM_EXT
   };
   struct StorageImage {  // 2D, cleared to 0 or filled from initial (tightly packed), read back tightly packed
     At at;
@@ -222,6 +223,7 @@ class Programs {
   void init(Context& context);
   bool conservativeRasterization_=false;
   bool nullDescriptor_=false;
+  bool customBorderColorWithoutFormat_=false;
   struct BufferPool;
   std::shared_ptr<BufferPool> hostBuffers_;
   struct Bound;
@@ -233,7 +235,7 @@ class Programs {
   std::unordered_map<size_t,std::vector<ProgramCode>> programCodes_;
   uint32_t nextProgramId_=0;
   uint32_t programId(const std::vector<uint32_t>& program);
-  std::map<std::array<uint32_t,13>,VkSampler> samplers_;  // all effective fields, independent of descriptor slot
+  std::map<std::array<uint32_t,18>,VkSampler> samplers_;  // all effective fields and custom colour bits, independent of descriptor slot
   Stats stats_;
   Surface surface(uint32_t width,uint32_t height,VkFormat format,uint32_t depth=1,VkImageType type=VK_IMAGE_TYPE_2D);
   VkImageView uploadTexture(VkCommandBuffer cb, Bound& allocation, Bound& staging, const Image& image);
