@@ -96,6 +96,7 @@ class Programs {
     VkFormat format = VK_FORMAT_UNDEFINED;
     VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
     uint32_t width = 0, height = 0;
+    VkImageView attachmentView = VK_NULL_HANDLE; // combined depth/stencil; view remains depth-only for sampling
   };
   class Targets {
    public:
@@ -148,6 +149,7 @@ class Programs {
     uint32_t instances = 1,firstInstance = 0; // native fur shells use SV_InstanceID
     VkCullModeFlags cull = VK_CULL_MODE_NONE;
     VkFrontFace frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE; // framebuffer winding, after viewport transform
+    std::optional<uint32_t> stencilReference; // native fur depth12: KEEP operations, EQUAL, read/write masks255
   };
 
   Programs();  // owns a descriptor-buffer Context for offscreen runs
@@ -158,11 +160,13 @@ class Programs {
   void compute(const std::vector<uint32_t>& spirv, uint32_t groups, const Resources& r, uint32_t groupsY = 1, uint32_t groupsZ = 1);
   void computeIndirect(const std::vector<uint32_t>& spirv, DeviceBuffer& arguments, const Resources& r, size_t offset = 0);
   void draw(const Draw& d, const Resources& r);
-  std::unique_ptr<Targets> createTargets(uint32_t width, uint32_t height, std::span<const VkFormat> formats);
-  void clearTargets(Targets& targets, bool clearDepth = true, float farDepth = 1.f);
+  std::unique_ptr<Targets> createTargets(uint32_t width, uint32_t height, std::span<const VkFormat> formats,
+                                        VkFormat depthFormat = VK_FORMAT_D32_SFLOAT);
+  void clearTargets(Targets& targets, bool clearDepth = true, float farDepth = 1.f,uint32_t stencil = 0);
   // Same-format GPU copy, including borrowed renderer images; updates both tracked layouts.
   void copySurface(Surface& source, Surface& destination);
   void readTargets(Targets& targets, std::span<std::vector<uint32_t>> colour, std::vector<uint32_t>& depth);
+  void readStencil(Targets& targets,std::vector<uint8_t>& stencil); // diagnostic, outside a frame batch
   std::unique_ptr<DeviceBuffer> createBuffer(std::span<const uint32_t> data);
   void updateBuffer(DeviceBuffer& buffer, std::span<const uint32_t> data);
   // Diagnostic readback only; not permitted inside a frame batch.

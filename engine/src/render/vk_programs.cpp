@@ -55,6 +55,7 @@ size_t MipBytes(VkFormat f, uint32_t w, uint32_t h, uint32_t d) {
 }
 
 VkImageAspectFlags AspectOf(VkFormat f) {
+  if(f==VK_FORMAT_D32_SFLOAT_S8_UINT)return VK_IMAGE_ASPECT_DEPTH_BIT|VK_IMAGE_ASPECT_STENCIL_BIT;
   return f == VK_FORMAT_D32_SFLOAT || f == VK_FORMAT_D16_UNORM ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
 }
 
@@ -399,6 +400,7 @@ void Programs::updateBuffer(DeviceBuffer& buffer, std::span<const uint32_t> data
 Programs::Targets::Targets(VkDevice device, uint32_t width, uint32_t height) : width(width), height(height), device_(device) {}
 Programs::Targets::~Targets() {
   auto destroy = [&](Surface& s) {
+    if(s.attachmentView)vkDestroyImageView(device_,s.attachmentView,nullptr);
     if (s.view) vkDestroyImageView(device_, s.view, nullptr);
     if (s.image) vkDestroyImage(device_, s.image, nullptr);
     if (s.memory) vkFreeMemory(device_, s.memory, nullptr);
@@ -417,7 +419,7 @@ Programs::Surface Programs::surface(uint32_t width, uint32_t height, VkFormat fo
   ici.mipLevels = ici.arrayLayers = 1;
   ici.samples = VK_SAMPLE_COUNT_1_BIT;
   ici.tiling = VK_IMAGE_TILING_OPTIMAL;
-  const bool depth = AspectOf(format) == VK_IMAGE_ASPECT_DEPTH_BIT;
+  const bool depth = AspectOf(format)&VK_IMAGE_ASPECT_DEPTH_BIT;
   ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
               (depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT);
   Check(vkCreateImage(device_, &ici, nullptr, &s.image), "vkCreateImage");
@@ -431,23 +433,35 @@ Programs::Surface Programs::surface(uint32_t width, uint32_t height, VkFormat fo
   vci.image = s.image;
   vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
   vci.format = format;
-  vci.subresourceRange = {AspectOf(format), 0, 1, 0, 1};
+  vci.subresourceRange = {depth?VK_IMAGE_ASPECT_DEPTH_BIT:VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
   Check(vkCreateImageView(device_, &vci, nullptr, &s.view), "vkCreateImageView");
+  if(format==VK_FORMAT_D32_SFLOAT_S8_UINT) {
+    vci.subresourceRange.aspectMask=AspectOf(format);
+    Check(vkCreateImageView(device_,&vci,nullptr,&s.attachmentView),"vkCreateImageView depth/stencil");
+  }
   return s;
 }
 
-std::unique_ptr<Programs::Targets> Programs::createTargets(uint32_t width, uint32_t height, std::span<const VkFormat> formats) {
+std::unique_ptr<Programs::Targets> Programs::createTargets(uint32_t width, uint32_t height, std::span<const VkFormat> formats,
+                                                         VkFormat depthFormat) {
+  if(depthFormat!=VK_FORMAT_D32_SFLOAT&&depthFormat!=VK_FORMAT_D32_SFLOAT_S8_UINT)
+    throw std::invalid_argument("unsupported target depth format");
+  VkFormatProperties properties;vkGetPhysicalDeviceFormatProperties(gpu_,depthFormat,&properties);
+  constexpr auto needed=VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT|VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+  if((properties.optimalTilingFeatures&needed)!=needed)
+    throw std::invalid_argument("target depth format unsupported by device");
   auto targets = std::unique_ptr<Targets>(new Targets(device_, width, height));
   for (VkFormat format : formats) targets->colour.push_back(surface(width, height, format));
-  targets->depth = surface(width, height, VK_FORMAT_D32_SFLOAT);
+  targets->depth = surface(width, height, depthFormat);
   return targets;
 }
 
-void Programs::clearTargets(Targets& targets, bool clearDepth, float farDepth) {
+void Programs::clearTargets(Targets& targets, bool clearDepth, float farDepth,uint32_t stencil) {
+  if(stencil>255)throw std::invalid_argument("target stencil clear outside8-bit range");
   if (targets.device_ != device_) Fail("targets belong to a different device");
   auto submission = batch_ ? nullptr : std::make_unique<Submission>(device_, queue_, family_);
   const VkCommandBuffer cb = batch_ ? batch_->cb : submission->cb;
-  const VkImageSubresourceRange colour{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}, depth{VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+  const VkImageSubresourceRange colour{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}, depth{AspectOf(targets.depth.format), 0, 1, 0, 1};
   const VkClearColorValue zero{};
   for (auto& s : targets.colour) {
     Transition(cb, s, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
@@ -455,7 +469,7 @@ void Programs::clearTargets(Targets& targets, bool clearDepth, float farDepth) {
   }
   if (clearDepth) {
     Transition(cb, targets.depth, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    const VkClearDepthStencilValue one{farDepth, 0};
+    const VkClearDepthStencilValue one{farDepth, stencil};
     vkCmdClearDepthStencilImage(cb, targets.depth.image, targets.depth.layout, &one, 1, &depth);
   }
   if (submission) { submission->finish(); ++stats_.submissions; }
@@ -469,9 +483,12 @@ void Programs::copySurface(Surface& source, Surface& destination) {
   const VkCommandBuffer cb = batch_ ? batch_->cb : submission->cb;
   Transition(cb, source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
   Transition(cb, destination, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-  const VkImageSubresourceLayers subresource{AspectOf(source.format), 0, 0, 1};
-  const VkImageCopy region{subresource, {0,0,0}, subresource, {0,0,0}, {source.width,source.height,1}};
-  vkCmdCopyImage(cb, source.image, source.layout, destination.image, destination.layout, 1, &region);
+  std::vector<VkImageCopy> regions;
+  for(auto aspect:{VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_ASPECT_DEPTH_BIT,VK_IMAGE_ASPECT_STENCIL_BIT})if(AspectOf(source.format)&aspect) {
+    const VkImageSubresourceLayers subresource{VkImageAspectFlags(aspect),0,0,1};
+    regions.push_back({subresource,{0,0,0},subresource,{0,0,0},{source.width,source.height,1}});
+  }
+  vkCmdCopyImage(cb, source.image, source.layout, destination.image, destination.layout, uint32_t(regions.size()), regions.data());
   if (submission) { submission->finish(); ++stats_.submissions; }
 }
 
@@ -484,11 +501,12 @@ void Programs::readTargets(Targets& targets, std::span<std::vector<uint32_t>> co
   std::vector<VkBuffer> staging;
   auto copy = [&](Surface& s, std::vector<uint32_t>& out) {
     if (s.layout == VK_IMAGE_LAYOUT_UNDEFINED) Fail("read of an uninitialized target");
-    out.resize(MipBytes(s.format, s.width, s.height, 1) / 4);
+    out.resize(s.format==VK_FORMAT_D32_SFLOAT_S8_UINT?size_t(s.width)*s.height:MipBytes(s.format, s.width, s.height, 1) / 4);
     const VkBuffer b = bound.HostBuffer(nullptr, out.size() * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
     staging.push_back(b);
     Transition(submission.cb, s, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-    const VkBufferImageCopy region{0, 0, 0, {AspectOf(s.format), 0, 0, 1}, {0, 0, 0}, {s.width, s.height, 1}};
+    const auto aspect=(AspectOf(s.format)&VK_IMAGE_ASPECT_DEPTH_BIT)?VK_IMAGE_ASPECT_DEPTH_BIT:VK_IMAGE_ASPECT_COLOR_BIT;
+    const VkBufferImageCopy region{0, 0, 0, {VkImageAspectFlags(aspect), 0, 0, 1}, {0, 0, 0}, {s.width, s.height, 1}};
     vkCmdCopyImageToBuffer(submission.cb, s.image, s.layout, b, 1, &region);
   };
   for (size_t i = 0; i < colour.size(); ++i) copy(targets.colour[i], colour[i]);
@@ -498,6 +516,20 @@ void Programs::readTargets(Targets& targets, std::span<std::vector<uint32_t>> co
   stats_.imageReadbacks += colour.size() + 1;
   for (size_t i = 0; i < colour.size(); ++i) bound.Read(staging[i], colour[i].data(), colour[i].size() * 4);
   bound.Read(staging.back(), depth.data(), depth.size() * 4);
+}
+
+void Programs::readStencil(Targets& targets,std::vector<uint8_t>& stencil) {
+  if(batch_||targets.device_!=device_||targets.depth.format!=VK_FORMAT_D32_SFLOAT_S8_UINT||
+     targets.depth.layout==VK_IMAGE_LAYOUT_UNDEFINED)throw std::invalid_argument("stencil read target/batch differs");
+  Bound bound{device_,{},{},{},{}};vkGetPhysicalDeviceMemoryProperties(gpu_,&bound.mp);
+  stencil.resize(size_t(targets.width)*targets.height);
+  const auto buffer=bound.HostBuffer(nullptr,stencil.size(),VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+  Submission submission(device_,queue_,family_);
+  Transition(submission.cb,targets.depth,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+  const VkBufferImageCopy region{0,0,0,{VK_IMAGE_ASPECT_STENCIL_BIT,0,0,1},{0,0,0},{targets.width,targets.height,1}};
+  vkCmdCopyImageToBuffer(submission.cb,targets.depth.image,targets.depth.layout,buffer,1,&region);
+  submission.finish();++stats_.submissions;++stats_.imageReadbacks;
+  bound.Read(buffer,stencil.data(),stencil.size());
 }
 
 VkImageView Programs::uploadTexture(VkCommandBuffer cb, Bound& allocation, Bound& uploads, const Image& i) {
@@ -600,6 +632,11 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
       throw std::invalid_argument("unsupported sampler filter/address/compare/border state");
   }
   if(d) {
+    const Surface* depth=d->resident?&d->resident->depth:d->borrowedDepth;
+    if(depth&&depth->format==VK_FORMAT_D32_SFLOAT_S8_UINT&&!depth->attachmentView)
+      throw std::invalid_argument("retained depth/stencil attachment view missing");
+    if(d->stencilReference&&(*d->stencilReference>255||!depth||depth->format!=VK_FORMAT_D32_SFLOAT_S8_UINT||!depth->attachmentView))
+      throw std::invalid_argument("draw stencil requires an8-bit retained stencil attachment");
     if(!d->vs || d->vs->empty() || (d->fs&&d->fs->empty()) || !d->width || !d->height)
       throw std::invalid_argument("draw program/dimensions missing");
     const size_t colours=d->resident?d->resident->colour.size():d->targets.size();
@@ -607,7 +644,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     if(d->borrowedDepth) {
       const auto& depth=*d->borrowedDepth;
       if(d->resident || !d->targets.empty() || d->depth || !depth.image || !depth.view ||
-         depth.format!=VK_FORMAT_D32_SFLOAT || depth.width!=d->width || depth.height!=d->height ||
+         (depth.format!=VK_FORMAT_D32_SFLOAT&&depth.format!=VK_FORMAT_D32_SFLOAT_S8_UINT) || depth.width!=d->width || depth.height!=d->height ||
          depth.layout==VK_IMAGE_LAYOUT_UNDEFINED)throw std::invalid_argument("borrowed draw depth differs or is uninitialized");
     }
     if(d->region) {
@@ -678,6 +715,9 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     key.push_back(d->reversedDepth);
     key.push_back(d->inclusiveDepth);key.push_back(bool(d->depthBias));
     key.push_back(d->cull);key.push_back(uint32_t(d->frontFace));
+    const Surface* depth=d->resident?&d->resident->depth:d->borrowedDepth;
+    key.push_back(depth?uint32_t(depth->format):uint32_t(VK_FORMAT_D32_SFLOAT));
+    key.push_back(bool(d->stencilReference));if(d->stencilReference)key.push_back(*d->stencilReference);
     if(d->depthBias)for(float factor:*d->depthBias)key.push_back(std::bit_cast<uint32_t>(factor));
     programKey(*d->vs);key.push_back(bool(d->fs));if(d->fs)programKey(*d->fs);
   } else programKey(*cs);
@@ -944,6 +984,10 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     ds.depthTestEnable = ds.depthWriteEnable = VK_TRUE;
     ds.depthCompareOp = d->reversedDepth ? (d->inclusiveDepth?VK_COMPARE_OP_GREATER_OR_EQUAL:VK_COMPARE_OP_GREATER) :
                                          (d->inclusiveDepth?VK_COMPARE_OP_LESS_OR_EQUAL:VK_COMPARE_OP_LESS);
+    if(d->stencilReference) {
+      ds.stencilTestEnable=VK_TRUE;
+      ds.front=ds.back={VK_STENCIL_OP_KEEP,VK_STENCIL_OP_KEEP,VK_STENCIL_OP_KEEP,VK_COMPARE_OP_EQUAL,255,255,*d->stencilReference};
+    }
     std::vector<VkFormat> formats;
     if (d->resident) for (const Surface& s : d->resident->colour) formats.push_back(s.format);
     else for (const Target& t : d->targets) formats.push_back(t.format);
@@ -955,7 +999,10 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     VkPipelineRenderingCreateInfo rci{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
     rci.colorAttachmentCount = uint32_t(formats.size());
     rci.pColorAttachmentFormats = formats.data();
-    rci.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT;
+    const Surface* suppliedDepth=d->resident?&d->resident->depth:d->borrowedDepth;
+    rci.depthAttachmentFormat = suppliedDepth?suppliedDepth->format:VK_FORMAT_D32_SFLOAT;
+    const bool stencil=rci.depthAttachmentFormat==VK_FORMAT_D32_SFLOAT_S8_UINT;
+    if(stencil)rci.stencilAttachmentFormat=rci.depthAttachmentFormat;
     VkGraphicsPipelineCreateInfo gpci{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &rci};
     gpci.stageCount = d->fs?2:1;
     gpci.pStages = stages;
@@ -1029,7 +1076,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     const bool loadDepth = retainedDepth || (d->depth && !d->depth->empty());
     if (retainedDepth) {
       if (retainedDepth->layout == VK_IMAGE_LAYOUT_UNDEFINED) Fail("draw to uninitialized resident depth");
-      Transition(cb, *retainedDepth, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+      Transition(cb, *retainedDepth, stencil?VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
     } else if (loadDepth) {
       if (d->depth->size() != size_t(d->width) * d->height) Fail("depth initial data size");
       const VkBuffer staging = bound.HostBuffer(d->depth->data(), d->depth->size() * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
@@ -1041,8 +1088,8 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
       Barrier(cb, depth, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
     }
     VkRenderingAttachmentInfo da{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-    da.imageView = retainedDepth ? retainedDepth->view : view2d(depth, VK_FORMAT_D32_SFLOAT, VK_IMAGE_ASPECT_DEPTH_BIT);
-    da.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+    da.imageView = retainedDepth ? (stencil?retainedDepth->attachmentView:retainedDepth->view) : view2d(depth, VK_FORMAT_D32_SFLOAT, VK_IMAGE_ASPECT_DEPTH_BIT);
+    da.imageLayout = stencil?VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
     da.loadOp = loadDepth ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
     da.storeOp = retainedDepth || d->depth ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
     da.clearValue.depthStencil = {d->reversedDepth ? 0.f : 1.f, 0};
@@ -1052,6 +1099,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     ri.colorAttachmentCount = uint32_t(colour.size());
     ri.pColorAttachments = colour.data();
     ri.pDepthAttachment = &da;
+    if(stencil)ri.pStencilAttachment=&da;
     vkCmdBeginRendering(cb, &ri);
     vkCmdBindPipeline(cb, point, pipeline);
     vkCmdSetViewport(cb,0,1,&viewport);

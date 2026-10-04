@@ -193,12 +193,89 @@ void checkAtlas(Context& context,Programs& gpu,const std::filesystem::path& outp
     std::printf("Actual culling:64 viewport/winding/front/cull cases/%llu independent colour+depth words0, restored pipeline reuse; depth equality4 cases/%llu words0\n",
                 (unsigned long long)rasterChecks,(unsigned long long)equalityChecks);
 }
+void checkStencil(Programs& gpu,const std::filesystem::path& output) {
+    const std::vector<uint32_t> vs={
+#include "msm2_shadow_atlas_test.vert.inc"
+    },fs={
+#include "msm2_raster_test.frag.inc"
+    };
+    constexpr uint32_t W=31,H=19;
+    const VkFormat colourFormat=VK_FORMAT_R32_SFLOAT;
+    auto source=gpu.createTargets(W,H,{},VK_FORMAT_D32_SFLOAT_S8_UINT);
+    auto target=gpu.createTargets(W,H,{&colourFormat,1},VK_FORMAT_D32_SFLOAT_S8_UINT);
+    auto depthOnly=gpu.createTargets(W,H,{});
+    Programs::Draw draw{&vs,&fs,3,W,H,{},nullptr,nullptr,target.get()};
+    draw.inclusiveDepth=true;draw.region=VkRect2D{{2,1},{W-4,H-2}};
+    uint64_t checks=0;uint32_t images=0;
+    for(uint32_t repeat=0;repeat<2;++repeat) {
+        const auto before=gpu.stats().pipelineBuilds;
+        for(uint32_t seed:{0u,1u,127u,255u})for(int ref:{-1,0,1,127,255})
+        for(uint32_t reversed=0;reversed<2;++reversed)for(uint32_t equal=0;equal<2;++equal) {
+            draw.reversedDepth=reversed;
+            draw.stencilReference=ref<0?std::nullopt:std::optional<uint32_t>(uint32_t(ref));
+            const float z=equal?.5f:(reversed?.75f:.25f);
+            Programs::Resources resources;resources.pushConstants={std::bit_cast<uint32_t>(z),std::bit_cast<uint32_t>(z),0};
+            gpu.clearTargets(*source,true,.5f,seed);gpu.clearTargets(*target,true,.125f,seed^255);
+            const auto counters=gpu.stats();gpu.beginBatch();
+            gpu.copySurface(source->depth,target->depth);gpu.draw(draw,resources);
+            if(gpu.stats().submissions!=counters.submissions||gpu.stats().imageReadbacks!=counters.imageReadbacks)
+                throw std::runtime_error("stencil draw submitted/read back inside batch");
+            auto retained=gpu.endBatch();
+            std::array<std::vector<uint32_t>,1> colour;std::vector<uint32_t> depth;std::vector<uint8_t> stencil;
+            for(uint32_t load=0;load<2;++load) {
+                if(load){gpu.clearTargets(*target,false);gpu.draw(draw,resources);}
+                gpu.readTargets(*target,colour,depth);gpu.readStencil(*target,stencil);
+                for(uint32_t y=0;y<H;++y)for(uint32_t x=0;x<W;++x) {
+                    const auto p=size_t(y)*W+x;
+                    const bool pass=(ref<0||uint32_t(ref)==seed)&&x>=2&&x<W-2&&y>=1&&y<H-1;
+                    if(colour[0][p]!=std::bit_cast<uint32_t>(pass?.5f:0.f)||
+                       depth[p]!=std::bit_cast<uint32_t>(pass?z:.5f)||stencil[p]!=seed)
+                        throw std::runtime_error("native EQUAL/KEEP stencil, depth, copy or colour-only clear differs");
+                    checks+=3;
+                }
+            }
+            if(!repeat&&!reversed&&!equal&&((seed==0)||(seed==1&&ref==1))&&!output.empty()) {
+                std::vector<uint8_t> rgb(W*H*3);
+                for(size_t p=0;p<size_t(W)*H;++p)for(size_t c=0;c<3;++c)rgb[p*3+c]=colour[0][p]?255:0;
+                const auto path=(output/("stencil"+std::to_string(images++)+".png")).string();
+                if(!stbi_write_png(path.c_str(),W,H,3,rgb.data(),W*3))throw std::runtime_error("stencil PNG write");
+            }
+        }
+        if(repeat&&gpu.stats().pipelineBuilds!=before)throw std::runtime_error("restored stencil/format state rebuilt pipelines");
+    }
+    // The depth-only borrowed boundary preserves the same stencil plane without owning it.
+    gpu.clearTargets(*target,true,.5f,127);
+    draw.resident=nullptr;draw.borrowedDepth=&target->depth;draw.fs=nullptr;draw.stencilReference=127;
+    Programs::Resources resources;resources.pushConstants={std::bit_cast<uint32_t>(.75f),0,0};
+    gpu.draw(draw,resources);
+    std::array<std::vector<uint32_t>,1> colour;std::vector<uint32_t> depth;std::vector<uint8_t> stencil;
+    gpu.readTargets(*target,colour,depth);gpu.readStencil(*target,stencil);
+    for(uint32_t y=0;y<H;++y)for(uint32_t x=0;x<W;++x) {
+        const auto p=size_t(y)*W+x;const bool inside=x>=2&&x<W-2&&y>=1&&y<H-1;
+        if(depth[p]!=std::bit_cast<uint32_t>(inside?.75f:.5f)||stencil[p]!=127)
+            throw std::runtime_error("borrowed stencil depth differs");
+        checks+=2;
+    }
+    const auto before=gpu.stats();uint32_t guards=0;
+    const auto invalid=[&](auto call){try{call();}catch(const std::invalid_argument&){++guards;}};
+    invalid([&]{draw.borrowedDepth=&depthOnly->depth;gpu.draw(draw,resources);});
+    invalid([&]{draw.borrowedDepth=&target->depth;draw.stencilReference=256;gpu.draw(draw,resources);});
+    invalid([&]{draw.borrowedDepth=nullptr;draw.stencilReference=0;gpu.draw(draw,resources);});
+    invalid([&]{gpu.createTargets(W,H,{},VK_FORMAT_D16_UNORM);});
+    invalid([&]{gpu.clearTargets(*target,true,0,256);});
+    invalid([&]{gpu.readStencil(*depthOnly,stencil);});
+    if(guards!=6||gpu.stats().submissions!=before.submissions||gpu.stats().pipelineBuilds!=before.pipelineBuilds)
+        throw std::runtime_error("stencil validation ran after GPU work");
+    std::printf("Actual stencil:160 EQUAL/disabled/reference/reversed/equal-depth cases + LOAD/copy/colour-only clear, %llu exact colour/depth/stencil checks0; borrowed plane, restored pipelines0, guards%u\n",
+                (unsigned long long)checks,guards);
+}
 }
 int main(int argc,char** argv) {
     Context context({},true);Programs gpu(context);
     const std::filesystem::path output=argc>1?argv[1]:"";
     if(!output.empty())std::filesystem::create_directories(output);
     checkAtlas(context,gpu,output);
+    checkStencil(gpu,output);
     constexpr uint32_t W=126,H=94,S=64,C=64,mips=7;
     std::mt19937 random(0x951724);
     std::uniform_real_distribution<float> unit(0,1);
