@@ -19,4 +19,11 @@ void freeInputProcessId(uint32_t id,InputProcessIds&);
 // releases payloads only; canonical releaseInputObject owns the header/SD/free.
 void destroyInputProcess(uint64_t process,uint64_t processOps,InputProcessIds&,int32_t& fsync,
                          InputProcessLifetimeServices&);
+struct InputHandleTableLifetimeServices {
+    InputObjectServices& objects;
+    // Native ops+98 result is ignored by31680, but the actual virtual identity,
+    // process, handle and side effects remain required whenever table+48 is set.
+    std::function<int32_t(uint64_t close,uint64_t object,uint64_t process,uint32_t handle)> closeHandle;
+};
+void destroyInputHandleTable(uint64_t table,uint64_t handleTableOps,InputHandleTableLifetimeServices&);
 }

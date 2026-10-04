@@ -55,4 +55,26 @@ void destroyInputProcess(uint64_t p,uint64_t ops,InputProcessIds& ids,int32_t& f
     call(services.objects.free,read<uint64_t>(p,0x190));
     call(services.objects.free,read<uint64_t>(p,0xf8));
 }
+void destroyInputHandleTable(uint64_t table,uint64_t ops,InputHandleTableLifetimeServices& services){
+    check(read<uint64_t>(table,8)==ops,"input handle table type mismatch");
+    auto entry=read<uint64_t>(table,0x60);
+    if(read<int32_t>(table,0x54)>=0){
+        uint32_t index=0;
+        do{
+            const auto object=read<uint64_t>(entry);write(entry,0,uint64_t(0));
+            if(object){
+                if(const auto process=read<uint64_t>(table,0x48))
+                    call(services.closeHandle,read<uint64_t>(read<uint64_t>(object,8),0x98),object,process,index*4u+4u);
+                check(read<uint32_t>(object,4)!=0,"input handle table object has no handles");
+                const auto type=read<uint64_t>(read<uint64_t>(object,8),8);
+                write(type,0x2c,read<uint32_t>(type,0x2c)-1u);
+                write(object,4,read<uint32_t>(object,4)-1u);
+                releaseInputObject(object,services.objects);
+            }
+            ++index;entry+=16;
+        }while(read<int32_t>(table,0x54)>=static_cast<int32_t>(index));
+        entry=read<uint64_t>(table,0x60);
+    }
+    call(services.objects.free,entry);
+}
 }

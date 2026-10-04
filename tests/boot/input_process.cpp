@@ -20,22 +20,26 @@ uint64_t allocation;
 unsigned trial;
 int32_t supportResult;
 bool mutations;
+uint64_t activeTable;
+bool tableMutations;
 struct Globals {
     std::array<uint64_t,2> objects;
     uint64_t current,entries,allocation;
     uint32_t error,freeCount,lastFree,nextFree,capacity,used;
-    std::array<uint32_t,4> counts;
+    std::array<uint32_t,6> counts;
     int32_t fsync;
     bool operator==(const Globals&)const=default;
 };
 Globals globals(){auto bank=ids();return {global<std::array<uint64_t,2>>(0xb7920),global<uint64_t>(0xb8b18),bank.entries,allocation,
     global<uint32_t>(0xb8b10),bank.freeCount,bank.lastFree,bank.nextFree,bank.capacity,bank.used,
-    {global<uint32_t>(0xb7a68),global<uint32_t>(0xb7a70),global<uint32_t>(0xb79e8),global<uint32_t>(0xb79f0)},global<int32_t>(0xb7778)};}
+    {global<uint32_t>(0xb7a68),global<uint32_t>(0xb7a70),global<uint32_t>(0xb79e8),global<uint32_t>(0xb79f0),
+     global<uint32_t>(0xb7a6c),global<uint32_t>(0xb79ec)},global<int32_t>(0xb7778)};}
 void restore(const Globals& g){auto bank=ids();global<std::array<uint64_t,2>>(0xb7920)=g.objects;
     global<uint64_t>(0xb8b18)=g.current;bank.entries=g.entries;allocation=g.allocation;global<uint32_t>(0xb8b10)=g.error;
     bank.freeCount=g.freeCount;bank.lastFree=g.lastFree;bank.nextFree=g.nextFree;bank.capacity=g.capacity;bank.used=g.used;
     global<uint32_t>(0xb7a68)=g.counts[0];global<uint32_t>(0xb7a70)=g.counts[1];
-    global<uint32_t>(0xb79e8)=g.counts[2];global<uint32_t>(0xb79f0)=g.counts[3];global<int32_t>(0xb7778)=g.fsync;}
+    global<uint32_t>(0xb79e8)=g.counts[2];global<uint32_t>(0xb79f0)=g.counts[3];
+    global<uint32_t>(0xb7a6c)=g.counts[4];global<uint32_t>(0xb79ec)=g.counts[5];global<int32_t>(0xb7778)=g.fsync;}
 struct Call {unsigned kind;std::array<uint64_t,3> args;Globals state;decltype(arena) bytes;bool operator==(const Call&)const=default;};
 std::vector<Call> calls;
 void event(unsigned kind,std::array<uint64_t,3> args={}){calls.push_back({kind,args,globals(),arena});}
@@ -49,6 +53,15 @@ void childDestroy(uint64_t p){event(2,{p});write(p,0x60,uint32_t(0x3f5d0));
 void signal(uint64_t sync){event(3,{sync});if(mutations)write(at(0x1000),0x158,at(0x2600));}
 int32_t support(){event(4);if(mutations)write(at(0x1000),0x190,at(0x46a0));return supportResult;}
 void cleanupFsync(uint32_t id){event(5,{id});if(mutations)write(at(0x1000),0xf8,at(0x46c0));}
+int32_t closeHandle(uint64_t object,uint64_t process,uint32_t handle){
+    event(6,{object,process,handle});
+    if(tableMutations){
+        if(handle==4)write(activeTable,0x54,int32_t(0));
+        write(activeTable,0x60,at(0x3c00));
+        write(object,8,at(0x900));
+    }
+    return int32_t(trial%3)-1;
+}
 std::jmp_buf faultJump;
 uint32_t faultLine;
 void assertion(const char*,const char*,unsigned line,const char*){faultLine=line;std::longjmp(faultJump,1);}
@@ -58,11 +71,13 @@ void bindLeaf(NativeElf& image,const char* name,uint64_t target){
 }
 int main(int argc,char** argv)try{
     if(argc!=2)return 2;NativeElf image(argv[1]);imageBase=image.memory;
-    const std::array<std::pair<const char*,size_t>,12> roots{{
+    const std::array<std::pair<const char*,size_t>,16> roots{{
         {"process_get_kernel_obj_list",8},{"process_destroy",0x19d},{"process_destroy.cold",0x7c},
         {"close_process_handles",0x21},{"free_ptid",0x5b},{"release_object",0x8e},
         {"free_kernel_objects",0x12e},{"unlink_named_object",0x4e},{"no_kernel_obj_list",3},
-        {"alloc_object",0xd1},{"mem_alloc",0x57},{"grab_object",0x16}}};
+        {"alloc_object",0xd1},{"mem_alloc",0x57},{"grab_object",0x16},
+        {"handle_table_destroy",0xa1},{"handle_table_destroy.cold",0x24},
+        {"release_object_from_handle.part.0",0x23},{"alloc_handle_table",0x7e}}};
     if(image.symbol("process_destroy")!=0x3f5d0||image.symbol("process_get_kernel_obj_list")!=0x3e870||
        read<uint64_t>(base(),0xb5340)!=0x2c8)throw std::runtime_error("installed process source changed");
     std::vector<std::vector<uint8_t>> bodies;for(const auto& [name,size]:roots){auto* p=image.memory+image.symbol(name);bodies.emplace_back(p,p+size);}
@@ -77,13 +92,19 @@ int main(int argc,char** argv)try{
     const auto nativeClose=reinterpret_cast<Drop>(image.memory+image.symbol("close_process_handles"));
     const auto nativeFreeId=reinterpret_cast<Id>(image.memory+image.symbol("free_ptid"));
     const auto nativeGetter=reinterpret_cast<One>(image.memory+image.symbol("process_get_kernel_obj_list"));
+    const auto nativeTableDestroy=reinterpret_cast<Drop>(image.memory+image.symbol("handle_table_destroy"));
+    const auto nativeTableAllocate=reinterpret_cast<uint64_t(*)(uint64_t,int32_t)>(image.memory+image.symbol("alloc_handle_table"));
     write(base()+0xb5340,8,base()+0xb7a40);write(base()+0xb5340,0x90,base()+0x3e870);write(base()+0xb5340,0xa0,base()+0x3f5d0);
+    write(base()+0xb3fc0,8,base()+0xb79c0);write(base()+0xb3fc0,0x90,base()+image.symbol("no_kernel_obj_list"));write(base()+0xb3fc0,0xa0,base()+0x31680);
     InputObjectCleanupServices objectCleanup;
     InputObjectServices objects{[](auto bytes){return reinterpret_cast<uint64_t>(allocate(bytes));},[](auto p){freeMemory(reinterpret_cast<void*>(p));},
         [&](auto p){freeInputKernelObjects(p,objectCleanup);},[&](auto p){unlinkInputNamedObject(p,objectCleanup);}, {}};
     InputProcessLifetimeServices services{objects,signal,cleanupFsync,support};
+    InputHandleTableLifetimeServices tableServices{objects,[](auto function,auto object,auto process,auto handle){
+        if(function!=reinterpret_cast<uint64_t>(&closeHandle))throw std::runtime_error("process fixture close virtual identity");return closeHandle(object,process,handle);}};
     objects.destroy=[&](auto function,auto p){
         if(function==base()+0x3f5d0){auto bank=ids();destroyInputProcess(p,base()+0xb5340,bank,global<int32_t>(0xb7778),services);}
+        else if(function==base()+0x31680)destroyInputHandleTable(p,base()+0xb3fc0,tableServices);
         else if(function==reinterpret_cast<uint64_t>(&childDestroy))childDestroy(p);
         else throw std::runtime_error("process fixture destructor identity");};
     objectCleanup.kernelList=[&](auto function,auto p){
@@ -144,8 +165,72 @@ int main(int argc,char** argv)try{
         bool rejected=false;try{auto bank=ids();destroyInputProcess(p,base()+0xb5340,bank,global<int32_t>(0xb7778),services);}catch(const std::logic_error&){rejected=true;}
         check(rejected);check(arena==before&&globals()==beforeGlobals&&calls.empty());
     }
+    const auto oldChecks=checks;
+    uint64_t tables=0,closed=0,empty=0,lastOwners=0;
+    InputKernelObjectServices kernelObjects;
+    kernelObjects.allocateObject=[&](auto ops){InputObjectState state{global<std::array<uint64_t,2>>(0xb7920),global<uint64_t>(0xb8b18),global<uint32_t>(0xb8b10)};return allocateInputObject(ops,state,objects);};
+    kernelObjects.allocateMemory=[&](auto bytes){InputObjectState state{global<std::array<uint64_t,2>>(0xb7920),global<uint64_t>(0xb8b18),global<uint32_t>(0xb8b10)};return allocateInputMemory(bytes,state,objects);};
+    kernelObjects.releaseObject=[&](auto object){releaseInputObject(object,objects);};
+    const InputKernelObjectOps kernelOps{0,base()+0xb3fc0,0,0};
+    for(unsigned n=0;n<8000;++n){
+        trial=n+8000;mutations=false;tableMutations=n%7==0;
+        for(unsigned off=0;off<arena.size();off+=8)write(at(off),0,rng());
+        const auto head=base()+0xb7920;
+        restore({{head,head},0,at(0x3800),at(0x1000),uint32_t(rng()),0,0,0,32,32,{0,0,0,0,uint32_t(rng()),uint32_t(rng())},0});
+        calls.clear();nativeAllocate(base()+0xb5340);
+        const auto process=at(0x1000);write(process,0x68,std::array<uint64_t,2>{process+0x68,process+0x68});
+        write(process,0x118,std::array<uint64_t,2>{process+0x118,process+0x118});write(process,0xa8,uint64_t(0));
+        write(process,0x1d0,std::array<uint64_t,2>{process+0x1d0,process+0x1d0});
+        for(const auto off:{0x100u,0x148u,0x90u,0x160u,0x170u,0x48u,0x158u,0x1a0u,0x190u,0xf8u})write(process,off,uint64_t(0));
+        write(process,0x98,uint32_t(0));write(process,0x150,uint32_t(0));
+        write(at(0x600),0,std::array<uint64_t,2>{process+0x1c0,process+0x1c0});write(process,0x1c0,std::array<uint64_t,2>{at(0x600),at(0x600)});
+        const auto childOps=at(0x800);
+        for(const auto ops:{childOps,at(0x900)}){
+            write(ops,0,uint64_t(0x80));write(ops,8,ops==childOps?base()+0xb79c0:base()+0xb7a40);
+            write(ops,0x90,base()+image.symbol("no_kernel_obj_list"));write(ops,0xa0,reinterpret_cast<uint64_t>(&childDestroy));write(ops,0x98,reinterpret_cast<uint64_t>(&closeHandle));
+        }
+        for(unsigned k=0;k<4;++k){allocation=at(0x2000+k*0x100);nativeAllocate(childOps);}
+        // Original alloc_handle_table is retained and independently compared to
+        // the checked constructor before its produced table is destroyed.
+        allocation=at(0x1400);const auto beforeAllocation=arena;const auto beforeAllocationGlobals=globals();calls.clear();
+        const auto owner=n%3?process:uint64_t(0);const auto table=nativeTableAllocate(owner,int32_t(n%40)-4);
+        const auto allocatedArena=arena;const auto allocatedGlobals=globals();const auto allocatedCalls=calls;
+        arena=beforeAllocation;restore(beforeAllocationGlobals);calls.clear();const auto portableTable=allocateInputHandleTable(owner,int32_t(n%40)-4,kernelOps,kernelObjects);
+        check(portableTable==table);check(arena==allocatedArena);check(globals()==allocatedGlobals);check(calls==allocatedCalls);
+        if(bad){std::fprintf(stderr,"table allocation mismatch %u\n",n);return 1;}
+        activeTable=table;const auto entries=read<uint64_t>(table,0x60);const auto last=int32_t(n%10)-2;write(table,0x54,last);
+        std::array<uint32_t,4> handles{};
+        for(unsigned k=0;k<32;++k){
+            const auto object=k<=7&&int32_t(k)<=last&&((n>>unsigned(k%5))&1)?at(0x2000+(k%4)*0x100):0;
+            write(entries+k*16,0,object);if(object)++handles[k%4];
+        }
+        for(unsigned k=0;k<4;++k){write(at(0x2000+k*0x100),0,std::max(1u,handles[k])+uint32_t(n%2));write(at(0x2000+k*0x100),4,handles[k]);}
+        write(process,0x88,table);
+        const auto before=arena;const auto beforeGlobals=globals();calls.clear();
+        if(n%3==0)nativeTableDestroy(table);else if(n%3==1)nativeRelease(table);else nativeRelease(process);
+        const auto expectedArena=arena;const auto expectedGlobals=globals();const auto expectedCalls=calls;
+        for(const auto& c:calls){closed+=c.kind==6;lastOwners+=c.kind==2;}empty+=last<0;++tables;
+        arena=before;restore(beforeGlobals);calls.clear();
+        if(n%3==0)destroyInputHandleTable(table,base()+0xb3fc0,tableServices);else if(n%3==1)releaseInputObject(table,objects);else releaseInputObject(process,objects);
+        check(arena==expectedArena);check(globals()==expectedGlobals);check(calls==expectedCalls);
+        if(bad){std::fprintf(stderr,"table destruction mismatch %u mode%u arena%d globals%d order%d\n",n,n%3,arena==expectedArena,globals()==expectedGlobals,calls==expectedCalls);return 1;}
+    }
+    // Native type and zero-handle assertions retain their exact partial writes.
+    const auto table=activeTable;
+    for(unsigned fault=0;fault<2;++fault){
+        write(table,8,base()+0xb3fc0);write(table,0x48,uint64_t(0));write(table,0x54,int32_t(0));write(table,0x60,at(0x3c00));
+        write(at(0x3c00),0,at(0x2000));write(at(0x2000),4,uint32_t(0));if(fault==0)write(table,8,uint64_t(1));
+        const auto before=arena;const auto beforeGlobals=globals();calls.clear();faultLine=0;
+        if(setjmp(faultJump)==0)nativeTableDestroy(table);
+        const auto expectedArena=arena;const auto expectedGlobals=globals();const auto expectedCalls=calls;
+        check(faultLine==(fault?0x70u:0xb0u));arena=before;restore(beforeGlobals);calls.clear();
+        bool rejected=false;try{destroyInputHandleTable(table,base()+0xb3fc0,tableServices);}catch(const std::logic_error&){rejected=true;}
+        check(rejected);check(arena==expectedArena);check(globals()==expectedGlobals);check(calls==expectedCalls);
+    }
     for(unsigned k=0;k<roots.size();++k)check(std::memcmp(image.memory+image.symbol(roots[k].first),bodies[k].data(),bodies[k].size())==0);
-    std::printf("input_process roots%u checks%llu mismatches%llu destructions%llu signals%llu supportqueries%llu fsynccleanups%llu;12 original parents intact\n",trials,
+    std::printf("input_process roots%u checks%llu mismatches%llu destructions%llu signals%llu supportqueries%llu fsynccleanups%llu;16 original parents intact\n",trials,
         (unsigned long long)checks,(unsigned long long)bad,(unsigned long long)destructions,(unsigned long long)signals,(unsigned long long)queries,(unsigned long long)cleanups);
+    std::printf("input_handle_table roots%llu newchecks%llu mismatches%llu closecalls%llu empty%llu lastowners%llu;prior8000 inputs/RNG retained\n",
+        (unsigned long long)tables,(unsigned long long)(checks-oldChecks),(unsigned long long)bad,(unsigned long long)closed,(unsigned long long)empty,(unsigned long long)lastOwners);
     return bad?1:0;
 }catch(const std::exception& e){std::fprintf(stderr,"input process: %s\n",e.what());return 2;}
