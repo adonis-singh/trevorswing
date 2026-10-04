@@ -235,9 +235,9 @@ void SetArrayElement(void* array,int32_t index,const Token& token,uint8_t type,v
             case 2:case 6:Write<uint32_t>(data+offset*4,uint32_t(value));break;
             case 3:case 7:Write(data+offset*8,value);break;
             case 8:tse::simd::store_ss(reinterpret_cast<float*>(data+offset*4),
-                       tse::simd::cvtsi64_ss(tse::simd::zero_ps(),std::bit_cast<int64_t>(value)));break;
+                       tse::simd::cvtsi64_ss(tse::simd::setzero_ps(),std::bit_cast<int64_t>(value)));break;
             case 9:tse::simd::store_sd(reinterpret_cast<double*>(data+offset*8),
-                       tse::simd::cvtsi64_sd(tse::simd::zero_pd(),std::bit_cast<int64_t>(value)));break;
+                       tse::simd::cvtsi64_sd(tse::simd::setzero_pd(),std::bit_cast<int64_t>(value)));break;
         }
     } else if(kind==5 && type==10) {
         void* field=data+offset*16;
@@ -256,7 +256,7 @@ void SetArrayElement(void* array,int32_t index,const Token& token,uint8_t type,v
             case 6:Write<uint32_t>(data+offset*4,uint32_t(tse::simd::cvttsd_si32(value)));break;
             case 7:Write<uint64_t>(data+offset*8,uint64_t(tse::simd::cvttsd_si64(value)));break;
             case 8:tse::simd::store_ss(reinterpret_cast<float*>(data+offset*4),
-                       tse::simd::cvtsd_ss(tse::simd::zero_ps(),value));break;
+                       tse::simd::cvtsd_ss(tse::simd::setzero_ps(),value));break;
             case 9:tse::simd::store_sd(reinterpret_cast<double*>(data+offset*8),value);break;
         }
     }
