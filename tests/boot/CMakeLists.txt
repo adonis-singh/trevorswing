@@ -146,6 +146,16 @@ target_compile_definitions(boot_input_server_portable_test PRIVATE TSE_SIMD_PORT
 target_link_libraries(boot_input_server_portable_test PRIVATE tse_boot)
 add_test(NAME boot_input_server_portable_test COMMAND boot_input_server_portable_test
   $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
+add_executable(boot_input_file_test input_file.cpp)
+target_link_libraries(boot_input_file_test PRIVATE tse_boot)
+add_test(NAME boot_input_file_test COMMAND boot_input_file_test
+    "/home/adityas/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver")
+add_executable(boot_input_file_portable_test input_file.cpp ../../engine/src/boot/input_file.cpp)
+target_compile_definitions(boot_input_file_portable_test PRIVATE TSE_SIMD_PORTABLE)
+target_link_libraries(boot_input_file_portable_test PRIVATE tse_boot)
+add_test(NAME boot_input_file_portable_test COMMAND boot_input_file_portable_test
+    "/home/adityas/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver")
+
 add_executable(boot_input_intl_test input_intl.cpp)
 target_link_libraries(boot_input_intl_test PRIVATE tse_boot)
 add_test(NAME boot_input_intl_test COMMAND boot_input_intl_test

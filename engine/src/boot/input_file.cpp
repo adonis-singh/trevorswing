@@ -1,0 +1,126 @@
+#include "input_file.h"
+#include <cstring>
+#include <stdexcept>
+#include <utility>
+
+namespace tse::boot {
+namespace {
+template<class T>T read(uint64_t p,unsigned off=0){T v;std::memcpy(&v,reinterpret_cast<void*>(p+off),sizeof v);return v;}
+template<class T>void write(uint64_t p,unsigned off,T v){std::memcpy(reinterpret_cast<void*>(p+off),&v,sizeof v);}
+template<class F,class... A>decltype(auto) call(F& f,const char* name,A&&... a){
+    if(!f)throw std::logic_error(name);return f(std::forward<A>(a)...);
+}
+void error(InputFileState& s,uint32_t e){s.error=e;if(s.currentThread)write(s.currentThread,0x170,e);}
+}
+int32_t inputFileDescriptor(uint64_t object,InputFileState& s){
+    auto result=read<int32_t>(object,0xc4);
+    if(result==-1){error(s,read<uint32_t>(object,0xc8));result=read<int32_t>(object,0xc4);}
+    return result;
+}
+uint64_t openInputFile(const InputIntlOpenRequest& r,InputFileState& s,InputFileServices& v){
+    const auto optionDelete=r.options&0x1000u,optionDirectory=r.options&1u;
+    if((optionDelete&&!(r.access&0x10000u))||(optionDirectory&&(r.flags&0x200u))){error(s,0xc000000d);return 0;}
+    const auto fd=call(v.allocateFd,"input file canonical FD allocator required");if(!fd)return 0;
+    write(fd,0xa4,r.options);
+    auto closed=call(v.allocateMemory,"input file closed-FD heap required",uint64_t(32));
+    if(!closed){call(v.releaseObject,"input file object release required",fd);return 0;}
+    int32_t rootFd=-1;
+    auto cleanup=[&](bool restore=true){
+        call(v.releaseObject,"input file object release required",fd);
+        call(v.freeMemory,"input file heap release required",closed);
+        if(restore&&rootFd!=-1)call(v.changeDirectory,"input file actual directory provider required",s.serverDirectoryFd);
+        return uint64_t(0);
+    };
+    if(r.root){
+        rootFd=read<int32_t>(r.root,0xc4);
+        if(rootFd==-1){error(s,read<uint32_t>(r.root,0xc8));rootFd=read<int32_t>(r.root,0xc4);if(rootFd==-1)return cleanup(false);}
+        if(call(v.changeDirectory,"input file actual directory provider required",rootFd)==-1){
+            call(v.fileError,"input file errno/status provider required");return cleanup(false);
+        }
+    }
+    uint32_t flags=r.flags;
+    const auto writeAccess=r.access&0x116u;
+    auto physicalFlags=[&](uint32_t value){value&=~0x200u;if(writeAccess){const auto both=value|2u;value|=1u;if(r.access&0x89u)value=both;}return value;};
+    if(optionDirectory&&(flags&0x40u)){
+        if(call(v.makeDirectory,"input file actual mkdir provider required",r.path,r.mode)==-1){
+            if(call(v.errorNumber,"input file actual errno required")!=17||(flags&0x80u)){
+                call(v.fileError,"input file errno/status provider required");return cleanup();
+            }
+        }
+        flags&=~0x240u;
+    }
+    auto raw=call(v.open,"input file actual open provider required",r.path,physicalFlags(flags),r.mode);write(fd,0xc4,raw);
+    InputFileStat info;
+    bool haveInfo=false,allowMissingSocket=false;
+    if(raw==-1){
+        auto err=call(v.errorNumber,"input file actual errno required");
+        if(err==21){
+            if((flags&0x40u)||writeAccess){
+                raw=call(v.open,"input file actual open provider required",r.path,flags&~0x240u,r.mode);write(fd,0xc4,raw);
+                err=call(v.errorNumber,"input file actual errno required");
+            }else{
+                if(optionDirectory||err!=20){call(v.fileError,"input file errno/status provider required");return cleanup();}
+            }
+        }
+        if(err==95||err==6){
+            if(call(v.stat,"input file actual stat provider required",r.path,info)==0){
+                haveInfo=true;allowMissingSocket=(info.mode&0xf000u)==0xc000u&&optionDelete;
+            }
+        }
+        if(raw==-1&&!allowMissingSocket){
+            err=call(v.errorNumber,"input file actual errno required");
+            if(err==2||(!optionDirectory&&err==20)){
+                const auto length=std::strlen(r.path);
+                if(r.path[length-1]=='/'){error(s,0xc0000033);return cleanup();}
+            }
+            call(v.fileError,"input file errno/status provider required");return cleanup();
+        }
+    }
+    auto& ntBytes=*reinterpret_cast<uint32_t*>(fd+0xc0);
+    const auto nt=call(v.duplicateNtName,"input file native NT name producer required",r.root,r.ntName,ntBytes);
+    write(fd,0xb0,uint64_t(0));write(fd,0xb8,nt);
+    const auto name=call(v.duplicateFdName,"input file native FD name producer required",r.root,r.path);
+    if(name){write(fd,0xb0,call(v.realPath,"input file actual realpath required",reinterpret_cast<const char*>(name)));call(v.freeMemory,"input file heap release required",name);}
+    write(closed,0x14,uint32_t(0));write(closed,0x10,read<int32_t>(fd,0xc4));write(closed,0x18,read<uint64_t>(fd,0xb0));
+    raw=read<int32_t>(fd,0xc4);
+    if(raw!=-1){
+        if(call(v.descriptorStat,"input file actual fstat provider required",raw,info)!=0)
+            throw std::logic_error("input file native failed-fstat stack data uncovered");
+        haveInfo=true;
+    }
+    if(!haveInfo)throw std::logic_error("input file native uninitialized stat data uncovered");
+    r.mode=info.mode;
+    const auto type=info.mode&0xf000u;
+    if(type==0x8000u||(info.mode&0x7000u)==0x4000u){
+        const auto inode=call(v.getInode,"input file native inode producer required",info.device,info.inode,raw);
+        if(!inode)return cleanup();
+        const auto extra=call(v.duplicateFdName,"input file native FD name producer required",r.root,r.path);
+        if(extra){write(fd,0xb0,call(v.realPath,"input file actual realpath required",reinterpret_cast<const char*>(extra)));call(v.freeMemory,"input file heap release required",extra);}
+        write(closed,0x10,read<int32_t>(fd,0xc4));write(closed,0x14,uint32_t(0));write(closed,0x18,read<uint64_t>(fd,0xb0));
+        write(fd,0x58,inode);write(fd,0x70,closed);
+        const auto device=read<uint64_t>(inode,0x58);auto bits=read<uint8_t>(fd,0xcc)&0xfeu;
+        bits|=read<uint32_t>(device,0x60)==0;write(fd,0xcc,uint8_t(bits));
+        const auto head=inode+0x68,next=read<uint64_t>(head);write(fd,0x60,std::array<uint64_t,2>{next,head});write(next,8,fd+0x60);write(head,0,fd+0x60);
+        if(optionDirectory){
+            if(type!=0x4000u){error(s,0xc0000103);closed=0;return cleanup();}
+            if(r.options&0x40u){error(s,0xc00000ba);closed=0;return cleanup();}
+        }else if((r.options&0x40u)&&type==0x4000u){error(s,0xc00000ba);closed=0;return cleanup();}
+        const auto shared=call(v.checkSharing,"input file native sharing provider required",fd,r.access,r.sharing,flags,r.options);
+        if(shared){error(s,shared);closed=0;return cleanup();}
+        if(optionDelete&&!(info.mode&0x92u)&&!(flags&0x40u)){error(s,0xc0000121);closed=0;return cleanup();}
+        write(read<uint64_t>(fd,0x70),0x14,(r.options>>12)&1u);
+        if(flags&0x200u){
+            if(type==0x4000u){error(s,0xc0000035);closed=0;return cleanup();}
+            call(v.truncate,"input file actual truncate provider required",read<int32_t>(fd,0xc4),uint64_t(0));
+        }
+    }else{
+        if(optionDelete){error(s,0xc000000d);return cleanup();}
+        call(v.freeMemory,"input file heap release required",closed);write(fd,0xcc,uint8_t(read<uint8_t>(fd,0xcc)|1u));
+    }
+    const auto advice=r.options&0x804u;
+    if(advice==4u)call(v.advise,"input file actual fadvise provider required",read<int32_t>(fd,0xc4),uint64_t(0),uint64_t(0),int32_t(2));
+    else if(advice==0x800u)call(v.advise,"input file actual fadvise provider required",read<int32_t>(fd,0xc4),uint64_t(0),uint64_t(0),int32_t(1));
+    if(rootFd!=-1)call(v.changeDirectory,"input file actual directory provider required",s.serverDirectoryFd);
+    return fd;
+}
+}

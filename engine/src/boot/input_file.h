@@ -1,0 +1,35 @@
+// Installed wineserver open_fd2c670/get_unix_fd2cf00; real FD/inode providers required.
+#pragma once
+#include "input_intl.h"
+
+namespace tse::boot {
+struct InputFileState {
+    uint64_t& currentThread;
+    uint32_t& error;
+    const int32_t& serverDirectoryFd;
+};
+// Only the three fields consumed from native struct stat. The physical provider
+// supplies actual dev/ino/mode; neither the CPU parent nor storage invents them.
+struct InputFileStat {uint64_t device,inode;uint32_t mode;};
+struct InputFileServices {
+    std::function<uint64_t()> allocateFd;
+    std::function<uint64_t(uint64_t)> allocateMemory;
+    std::function<void(uint64_t)> releaseObject,freeMemory;
+    std::function<int32_t(int32_t)> changeDirectory;
+    std::function<int32_t(const char*,uint32_t,uint32_t)> open;
+    std::function<int32_t(const char*,uint32_t)> makeDirectory;
+    std::function<int32_t(const char*,InputFileStat&)> stat;
+    std::function<int32_t(int32_t,InputFileStat&)> descriptorStat;
+    std::function<int32_t()> errorNumber;
+    std::function<void()> fileError;
+    std::function<uint64_t(uint64_t root,InputUnicodeString,uint32_t& outputBytes)> duplicateNtName;
+    std::function<uint64_t(uint64_t root,const char* path)> duplicateFdName;
+    std::function<uint64_t(const char* path)> realPath;
+    std::function<uint64_t(uint64_t device,uint64_t inode,int32_t fd)> getInode;
+    std::function<uint32_t(uint64_t fd,uint32_t access,uint32_t sharing,uint32_t flags,uint32_t options)> checkSharing;
+    std::function<void(int32_t,uint64_t)> truncate;
+    std::function<void(int32_t,uint64_t,uint64_t,int32_t)> advise;
+};
+uint64_t openInputFile(const InputIntlOpenRequest&,InputFileState&,InputFileServices&);
+int32_t inputFileDescriptor(uint64_t object,InputFileState&);
+}
