@@ -18,6 +18,19 @@ struct alignas(4) SceneSettings { uint8_t b[0x70]{}; };
 //3093290/3095330 map;30bc4c0 owns the ready byte and map at registry+0x10.
 struct alignas(8) HashMap { uint8_t b[0x30]{}; };
 struct alignas(8) TypeRegistry { uint8_t b[0x40]{}; };
+struct alignas(8) Heap { uint8_t b[0x4e8]{}; };  //312cc30;backend and platform state are retained
+struct HeapState {
+    const uint8_t* const* types;const uint32_t& limitedMode;  //837c688/a019448;live native providers
+};
+struct HeapEnv {
+    virtual ~HeapEnv() = default;
+    virtual uint64_t Reserve(void* callback,void* parent) = 0;  //backend+48
+    virtual void CriticalSection(void* section,uint32_t spin,const char* name,bool tracked) = 0;  //3083310
+    virtual uint32_t ThreadId() = 0;  //30836f0;actual platform identity
+    virtual bool Initialize(void* callback,Heap&,void* memory,uint64_t bytes,uint32_t flags,
+                            uint64_t reserve,uint64_t alignment) = 0;  //backend vf0
+    virtual void Snapshot(void* callback,Heap&,std::span<uint8_t,72> out) = 0;  //backend+58
+};
 struct Errors {
     virtual ~Errors() = default;
     [[noreturn]] virtual void Fatal(Reader&, const char* message) = 0;  // 3151b60
@@ -129,6 +142,8 @@ void AssignString(Reader&,uint32_t operation,const Token&,StringAssignmentEnv&);
 void ClearString(void* field,void* heap,MapEnv&);  //30986a0;owned vs high-bit borrowed pointer
 void SetString(void* field,const char* text,uint32_t length,uint32_t hash,
                void* heap,bool raw,MapEnv&);  //30c9440;clear then allocate/copy in native order
+bool InitializeHeap(Heap&,void* memory,uint64_t bytes,const char* name,uint32_t flags,
+                    uint64_t alignment,void* parent,int32_t mode,const HeapState&,HeapEnv&);  //312cc30
 void ParseAssignment(Reader&,AssignmentEnv&);  //31525b0;literal/argument routing and retained parser restoration
 int32_t FieldIndex(const void* metadata,uint32_t hash);  //30bd000
 void* FieldAddress(const void* metadata,uint32_t index,void* object);  //30bcac0

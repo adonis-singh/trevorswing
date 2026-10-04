@@ -508,6 +508,90 @@ void* MSABI NativeStringStorageAllocate(void* heap,uint64_t bytes,const char* na
     return stringStorageServices.Allocate(heap,bytes,name,alignment);
 }
 void MSABI NativeStringStorageFree(void* heap,void* allocation) {stringStorageServices.Free(heap,allocation);}
+struct HeapCall {
+    unsigned kind;void* callback;void* first;void* second;uint64_t bytes,reserve,alignment;
+    uint32_t flags;std::string name;std::array<uint8_t,0x80> prefix;
+    std::array<uint8_t,72> snapshot;
+    bool operator==(const HeapCall&) const = default;
+};
+std::vector<HeapCall> heapCalls;
+Heap* initializingHeap;
+const uint8_t** heapTypes;uint32_t* heapLimit;
+std::array<std::array<uint8_t,0x60>,7> heapMetadata;
+uint64_t heapReserve,heapThreadValue;
+unsigned heapReserveMutation,heapPlatformMutation,heapBackendMutation,heapSnapshotMutation;
+bool heapBackendSuccess;
+void* heapSnapshotBase;
+HeapCall HeapEvent(unsigned kind,void* callback,void* first,void* second,
+                   uint64_t bytes=0,uint64_t reserve=0,uint64_t alignment=0,uint32_t flags=0,
+                   const char* name="") {
+    HeapCall call{kind,callback,first,second,bytes,reserve,alignment,flags,name,{},{}};
+    std::memcpy(call.prefix.data(),initializingHeap->b,call.prefix.size());return call;
+}
+struct HeapServices final : HeapEnv {
+    uint64_t Reserve(void* callback,void* parent) override {
+        heapCalls.push_back(HeapEvent(0,callback,parent,nullptr));
+        if(heapReserveMutation==1)*heapLimit^=1;
+        if(heapReserveMutation==2)for(unsigned i=0;i<5;++i)heapTypes[i]=heapMetadata[5].data();
+        if(heapReserveMutation==3)Write<uint64_t>(initializingHeap->b+0x4d8,0x123456789abcdef0);
+        if(heapReserveMutation==4)Write<uint64_t>(initializingHeap->b+0x48,heapReserve);
+        return heapReserve;
+    }
+    void PlatformMutation() {
+        if(heapPlatformMutation==1)Write(initializingHeap->b,heapMetadata[6].data());
+        if(heapPlatformMutation==2)Write<uint32_t>(initializingHeap->b+0x64,0x5a5a5a5a);
+        if(heapPlatformMutation==3)Write<uint64_t>(initializingHeap->b+0x4e0,~heapThreadValue);
+    }
+    void CriticalSection(void* section,uint32_t spin,const char* name,bool tracked) override {
+        heapCalls.push_back(HeapEvent(1,nullptr,section,nullptr,spin,0,0,tracked,name));
+        std::memset(section,0x35,32);PlatformMutation();
+    }
+    uint32_t ThreadId() override {
+        heapCalls.push_back(HeapEvent(2,nullptr,nullptr,nullptr));PlatformMutation();return uint32_t(heapThreadValue);
+    }
+    bool Initialize(void* callback,Heap& heap,void* memory,uint64_t bytes,uint32_t flags,
+                    uint64_t reserve,uint64_t alignment) override {
+        heapCalls.push_back(HeapEvent(3,callback,&heap,memory,bytes,reserve,alignment,flags));
+        heap.b[0x4d7]=0x63;
+        if(heapBackendMutation==1)Write(heap.b,heapMetadata[5].data());
+        if(heapBackendMutation==2)Write<const void*>(heap.b,nullptr);
+        if(heapBackendMutation==3)Write(heap.b,heapMetadata[6].data());
+        if(heapBackendMutation==4)Write<uint64_t>(heap.b+0x70,0x123456789abcdef0);
+        if(heapBackendMutation==5)Write<uint64_t>(heap.b+0x78,0x9876543210abcdef);
+        if(heapBackendMutation==6)*heapLimit^=0x80000000u;
+        return heapBackendSuccess;
+    }
+    void Snapshot(void* callback,Heap& heap,std::span<uint8_t,72> out) override {
+        auto call=HeapEvent(4,callback,&heap,nullptr);
+        std::memcpy(call.snapshot.data(),out.data(),out.size());heapCalls.push_back(call);
+        for(unsigned i=0;i<out.size();++i)out[i]=uint8_t(i*13+heapSnapshotMutation);
+        Write(out.data(),heapSnapshotBase);
+        if(heapSnapshotMutation&1)Write<uint64_t>(heap.b+0x70,0xaaaaaaaa55555555);
+        if(heapSnapshotMutation&2)Write<uint64_t>(heap.b+0x78,0xbbbbbbbb77777777);
+        if(heapSnapshotMutation&4)heap.b[0x4e7]^=0x17;
+    }
+} heapServices;
+uint64_t MSABI NativeHeapReserve(void* parent) {
+    return heapServices.Reserve(reinterpret_cast<void*>(&NativeHeapReserve),parent);
+}
+uint64_t MSABI NativeHeapThreadId() {
+    heapServices.ThreadId();return heapThreadValue;  //original30836f0 zero-extends the returned DWORD
+}
+int MSABI NativeHeapCriticalSection(void* section,uint32_t spin,const char* name,bool tracked) {
+    heapServices.CriticalSection(section,spin,name,tracked);return int(heapThreadValue&1);
+}
+bool MSABI NativeHeapInitialize(Heap* heap,void* memory,uint64_t bytes,uint32_t flags,uint64_t reserve,uint64_t alignment) {
+    return heapServices.Initialize(reinterpret_cast<void*>(&NativeHeapInitialize),*heap,memory,bytes,flags,reserve,alignment);
+}
+bool MSABI NativeHeapAlternateInitialize(Heap* heap,void* memory,uint64_t bytes,uint32_t flags,uint64_t reserve,uint64_t alignment) {
+    return heapServices.Initialize(reinterpret_cast<void*>(&NativeHeapAlternateInitialize),*heap,memory,bytes,flags,reserve,alignment);
+}
+void MSABI NativeHeapSnapshot(Heap* heap,uint8_t* out) {
+    heapServices.Snapshot(reinterpret_cast<void*>(&NativeHeapSnapshot),*heap,std::span<uint8_t,72>(out,72));
+}
+void MSABI NativeHeapAlternateSnapshot(Heap* heap,uint8_t* out) {
+    heapServices.Snapshot(reinterpret_cast<void*>(&NativeHeapAlternateSnapshot),*heap,std::span<uint8_t,72>(out,72));
+}
 uint64_t lexerCalls=0,stringCalls=0,numberCalls=0,checks=0,unitCalls=0,filterCalls=0;
 std::array<uint64_t,25> kinds{};
 
@@ -1181,6 +1265,8 @@ int main() {
     originalSceneDefaults=reinterpret_cast<SceneDefaults>(exe.at(0x2ff7500));sceneResetCallback=exe.at(0x2ff7460);
     std::array<uint8_t,12> sortWrapper;
     std::memcpy(sortWrapper.data(),exe.at(0x3080580),sortWrapper.size());
+    std::array<uint8_t,12> originalHeapInitialize;
+    std::memcpy(originalHeapInitialize.data(),exe.at(0x312cc30),originalHeapInitialize.size());
     exe.patch_jump(0x312cc30,reinterpret_cast<void*>(&NativeSystemHeap));
     exe.patch_jump(0x312bd60,reinterpret_cast<void*>(&NativeSystemAllocate));
     exe.patch_jump(0x3080580,reinterpret_cast<void*>(&NativeSystemSort));
@@ -1975,6 +2061,82 @@ int main() {
         for(const auto& call:stringStorageCalls) {stringStorageFrees+=call.kind==1;stringStorageAllocations+=call.kind==0;}
         stringStorageAliases+=set && (c/2)%5;stringWrappedLengths+=set && length==UINT32_MAX;
     }
+    //Whole original312cc30+platform wrappers; only mandatory backend/OS providers are controlled.
+    std::memcpy(exe.at(0x312cc30),originalHeapInitialize.data(),originalHeapInitialize.size());
+    unsigned heapImports=0;
+    for(const auto& [name,address]:exe.iat) {
+        if(address==exe.base+0x529a928) {exe.set_import(name,reinterpret_cast<void*>(&NativeHeapThreadId));++heapImports;}
+        if(address==exe.base+0x529a6b8) {exe.set_import(name,reinterpret_cast<void*>(&NativeHeapCriticalSection));++heapImports;}
+    }
+    if(heapImports!=2) {std::puts("FAIL native heap platform imports");return 1;}
+    using HeapFn=bool(MSABI*)(Heap*,void*,uint64_t,const char*,uint32_t,uint64_t,void*,int32_t);
+    const auto nativeHeap=reinterpret_cast<HeapFn>(exe.at(0x312cc30));
+    struct HeapFixture {std::array<uint8_t,16> before;Heap heap;std::array<uint8_t,24> after;};
+    HeapFixture heapFixture,heapSaved,heapExpected;
+    heapTypes=reinterpret_cast<const uint8_t**>(exe.at(0x837c688));heapLimit=reinterpret_cast<uint32_t*>(exe.at(0xa019448));
+    const HeapState heapState{heapTypes,*heapLimit};
+    initializingHeap=&heapFixture.heap;
+    std::array<uint8_t,512> heapMemory,heapMemorySaved,heapMemoryExpected;
+    std::array<const uint8_t*,5> savedHeapTypes,expectedHeapTypes;
+    decltype(heapMetadata) savedHeapMetadata,expectedHeapMetadata;
+    uint64_t heapRoots=0,heapReserves=0,heapCriticalSections=0,heapThreadIds=0,heapBackends=0,heapSnapshots=0;
+    uint64_t heapFailures=0,heapMode4=0,heapAliases=0,heapMutations=0;
+    constexpr uint64_t heapSizes[]={0,1,0xffff,0x100000,0x100001,0x7fffffff,0x80000000,
+        0xffffffff,0x100000003,0x7fffffffffffffff,0x80000000ffffffff,0xffffffffffffffff};
+    constexpr uint64_t heapAlignments[]={0,1,7,8,9,16,0x7fffffff,0x80000000,0xffffffff,
+        0x100000003,0x10000000f,0x7fffffffffffffff,0x8000000000000000,0xffffffffffffffff};
+    for(unsigned c=0;c<200000;++c) {
+        Dirty(&heapFixture,sizeof heapFixture);Dirty(heapMemory.data(),heapMemory.size());Dirty(heapMetadata.data(),sizeof heapMetadata);
+        for(unsigned i=0;i<heapMetadata.size();++i) {
+            Write(heapMetadata[i].data(),i==6?reinterpret_cast<void*>(&NativeHeapAlternateInitialize):reinterpret_cast<void*>(&NativeHeapInitialize));
+            Write(heapMetadata[i].data()+0x48,c%7==0?nullptr:reinterpret_cast<void*>(&NativeHeapReserve));
+            Write(heapMetadata[i].data()+0x58,i==5?nullptr:i==6?reinterpret_cast<void*>(&NativeHeapAlternateSnapshot):reinterpret_cast<void*>(&NativeHeapSnapshot));
+        }
+        for(unsigned i=0;i<5;++i)heapTypes[i]=heapMetadata[i].data();
+        const int32_t mode=c%5;
+        *heapLimit=uint32_t((c/5)%3);
+        void* memory=c%3==0?nullptr:c%3==1?static_cast<void*>(heapMemory.data()+3):static_cast<void*>(heapFixture.heap.b+0x70);
+        const uint64_t bytes=heapSizes[(c/3)%std::size(heapSizes)],alignment=heapAlignments[(c/7)%std::size(heapAlignments)];
+        const uint32_t flags=uint32_t(Random());
+        const char* name=c%11==0?reinterpret_cast<const char*>(heapFixture.heap.b+0xd8):"Actual Settings heap";
+        void* parent=c%13==0?static_cast<void*>(heapFixture.heap.b+0x48):static_cast<void*>(heapMemory.data()+8);
+        heapReserve=c%23==0?UINT64_MAX:c%29==0?0xffff:c%31==0?0x10000:Random();
+        heapThreadValue=Random();heapReserveMutation=(c/17)%5;heapPlatformMutation=(c/23)%4;
+        heapBackendMutation=(c/31)%7;heapSnapshotMutation=(c/37)%8;heapBackendSuccess=(c/3)%4!=0;
+        heapSnapshotBase=c%17==0?nullptr:c%17==1?static_cast<void*>(heapFixture.heap.b+0x38):static_cast<void*>(heapMemory.data()+7);
+        //Nullable reserve type is legal here because the actual final mode4 backend remains present.
+        if(!mode && *heapLimit && !memory && c%19==0)heapTypes[1]=nullptr;
+        heapSaved=heapFixture;heapMemorySaved=heapMemory;savedHeapMetadata=heapMetadata;
+        const uint32_t savedLimit=*heapLimit;
+        std::copy_n(heapTypes,5,savedHeapTypes.begin());heapCalls.clear();
+        const bool expected=nativeHeap(&heapFixture.heap,memory,bytes,name,flags,alignment,parent,mode);
+        heapExpected=heapFixture;heapMemoryExpected=heapMemory;expectedHeapMetadata=heapMetadata;
+        const uint32_t expectedLimit=*heapLimit;
+        std::copy_n(heapTypes,5,expectedHeapTypes.begin());const auto expectedCalls=heapCalls;
+        heapFixture=heapSaved;heapMemory=heapMemorySaved;heapMetadata=savedHeapMetadata;*heapLimit=savedLimit;
+        std::copy(savedHeapTypes.begin(),savedHeapTypes.end(),heapTypes);heapCalls.clear();
+        const bool got=InitializeHeap(heapFixture.heap,memory,bytes,name,flags,alignment,parent,mode,heapState,heapServices);
+        checks+=7;
+        if(got!=expected || std::memcmp(&heapFixture,&heapExpected,sizeof heapFixture) || heapMemory!=heapMemoryExpected ||
+           heapMetadata!=expectedHeapMetadata || *heapLimit!=expectedLimit ||
+           !std::equal(expectedHeapTypes.begin(),expectedHeapTypes.end(),heapTypes) || heapCalls!=expectedCalls) {
+            std::printf("FAIL heap initialize%u mode%d memory%p bytes%llx alignment%llx flags%x mutation%u/%u/%u/%u result%d/%d heap+%zx calls%zu/%zu\n",
+                c,mode,memory,(unsigned long long)bytes,(unsigned long long)alignment,flags,heapReserveMutation,
+                heapPlatformMutation,heapBackendMutation,heapSnapshotMutation,got,expected,
+                Difference(reinterpret_cast<uint8_t*>(&heapFixture),reinterpret_cast<uint8_t*>(&heapExpected),sizeof heapFixture),
+                heapCalls.size(),expectedCalls.size());return 1;
+        }
+        ++heapRoots;heapFailures+=!got;heapMode4+=!mode && Read<int32_t>(heapFixture.heap.b+0x60)==4;
+        heapAliases+=memory==heapFixture.heap.b+0x70 || parent==heapFixture.heap.b+0x48;
+        heapMutations+=heapReserveMutation || heapPlatformMutation || heapBackendMutation || heapSnapshotMutation;
+        for(const auto& call:heapCalls) {
+            heapReserves+=call.kind==0;heapCriticalSections+=call.kind==1;heapThreadIds+=call.kind==2;
+            heapBackends+=call.kind==3;heapSnapshots+=call.kind==4;
+        }
+    }
+    if(!heapMode4 || !heapSnapshots || !heapFailures || !heapCriticalSections || !heapReserves) {
+        std::puts("FAIL heap initializer branch coverage");return 1;
+    }
     std::printf("settings input original: decode201/%llu bytes0, profile60000/%llu checks0; lexer%llu number%llu string%llu unit%llu filter%llu/%llu whole-reader/value/return checks0; units%llu accepted/%llu null/%llu alias, fatalfilters%llu\n",
         (unsigned long long)decodedBytes,(unsigned long long)profileChecks,(unsigned long long)lexerCalls,(unsigned long long)numberCalls,
         (unsigned long long)stringCalls,(unsigned long long)unitCalls,(unsigned long long)filterCalls,(unsigned long long)checks,
@@ -2039,4 +2201,8 @@ int main() {
     std::printf("settings string storage original: %llu clears/%llu sets/%llu heap frees/%llu allocations/%llu allocation aliases/%llu wrapped lengths;whole field+text+allocation+ordered heap calls0\n",
         (unsigned long long)stringClears,(unsigned long long)stringSets,(unsigned long long)stringStorageFrees,
         (unsigned long long)stringStorageAllocations,(unsigned long long)stringStorageAliases,(unsigned long long)stringWrappedLengths);
+    std::printf("settings heap original: %llu lifetimes/%llu reserves/%llu critical sections/%llu thread identities/%llu backend inits/%llu snapshots/%llu failures/%llu mode4/%llu aliases/%llu mutated chains;whole heap+guards+memory+types+globals+ordered services0\n",
+        (unsigned long long)heapRoots,(unsigned long long)heapReserves,(unsigned long long)heapCriticalSections,
+        (unsigned long long)heapThreadIds,(unsigned long long)heapBackends,(unsigned long long)heapSnapshots,
+        (unsigned long long)heapFailures,(unsigned long long)heapMode4,(unsigned long long)heapAliases,(unsigned long long)heapMutations);
 }
