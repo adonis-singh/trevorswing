@@ -2688,3 +2688,27 @@ World final routing handoff: runSlicePhysics fullCPU entries1827650,
 already-existing scalar getter. Actual level/mask/metadata, e90c30/e7f760
 vehicle policy, damage/event/reference and initialization providers remain
 required. No body choice, heap allocation, recorded reaction or Game claim.
+
+### 2026-10-04 18:34 — queue composition retained; redirect to playable landing
+
+Shared d87d856fa two wave checks pass. The unchanged96k producer generator
+retains3,648,000 whole CPU-stack-TLS-state-order comparisons0 per wrapper.
+It now feeds its retained queue (initial opaque fixture entries plus actual
+native appends) through original1828060 and the unchanged completion port,
+then calls both again on the emptied state. Each24k completion calls compare
+144k state/payload/order fields0;916081 groups/979271 retained records/306
+submits/5616 releases. Reaction1828490/event batch services remain controlled.
+This is component composition proof, with no playable-session change.
+
+The watcher stopped on a missing producer PASS suffix after CTest2/2 passed;
+the formatter's equality condition was inverted. Saved outputs were checked
+without a numerical rerun, and only that suffix/retained-record label corrected.
+Evidence explosion-wave-completion/{build,complete}.json and producer.log.
+Existing source529 instructions and67df completion/regressions unchanged.
+
+Read swarm/DELIVERY.md: defer further explosion/passenger/ragdoll refinements.
+Next target is the lead's unseeded walk/jump/upright landing session, auditing
+EngineWorld static ray/capsule/overlap, native mover contact and landing state.
+Game currently uses cache collision; GTA physicsFrame/BootWorldFrame are not
+connected. Actual Actor creation stays lead/anim-owned. No new player ragdoll
+choice, capture or runtime initialization is supplied by this fixture.

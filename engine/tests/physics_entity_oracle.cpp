@@ -3178,7 +3178,7 @@ int explosionWaveProducer() {
             }
         }
 
-        // Consume the actual retained producer queue, then retain the emptied result through a second call.
+        // Consume native appends plus the retained fixture entries, then keep the empty result through a second call.
         for(unsigned frame=0;frame<2;++frame) {
             const auto beforeState=state;const auto beforeQueue=save();const auto beforeGlobals=saveGlobals(),beforeCompletion=saveCompletion();
             waveCompletionEvents.clear();originalComplete();
@@ -3202,12 +3202,12 @@ int explosionWaveProducer() {
     for(unsigned index=0;index<targets.size();++index)std::memcpy(reinterpret_cast<void*>(base+targets[index]),original[index].data(),14);
     std::printf("explosion wave: %llu retained roots/%llu queued/%llu rejected/%llu retained appends/%llu damage events/%llu references+%llu releases/%llu wholeCPU-stack-TLS-state-order checks/%llu differences%s (original producer+enqueue+canonical queries intact; damage/reference/event services controlled)\n",
         (unsigned long long)calls,(unsigned long long)queued,(unsigned long long)rejected,(unsigned long long)retained,
-        (unsigned long long)damageEvents,(unsigned long long)references,(unsigned long long)releases,(unsigned long long)checks,(unsigned long long)(bad-completionBad),bad==completionBad?"":" PASS");
+        (unsigned long long)damageEvents,(unsigned long long)references,(unsigned long long)releases,(unsigned long long)checks,(unsigned long long)(bad-completionBad),bad!=completionBad?"":" PASS");
     for(unsigned index=0;index<targets.size();++index)std::printf("wave service%x=%llu\n",targets[index],(unsigned long long)serviceCalls[index]);
     std::printf("canonical source-kind queries%llu/type predicates%llu/passenger queries%llu/actual CPed instance reads%llu\n",
         (unsigned long long)services.waveQueries,(unsigned long long)services.wavePredicates,
         (unsigned long long)services.wavePassengers,(unsigned long long)services.waveInstances);
-    std::printf("produced wave completion: %llu retained calls/%llu state-payload-order checks/%llu groups/%llu actual queued records/%llu submits/%llu releases/%llu differences%s (original producers/sort/group parent intact; reaction boundary controlled)\n",
+    std::printf("produced wave completion: %llu retained calls/%llu state-payload-order checks/%llu groups/%llu retained queued records/%llu submits/%llu releases/%llu differences%s (original producers/sort/group parent intact; reaction boundary controlled)\n",
         (unsigned long long)completionFrames,(unsigned long long)completionChecks,(unsigned long long)completionGroups,
         (unsigned long long)completionRecords,(unsigned long long)completionSubmits,(unsigned long long)completionReleases,(unsigned long long)completionBad,completionBad?"":" PASS");
     return completionFrames!=24000||completionChecks!=144000||!completionGroups||!completionRecords||!completionSubmits||!completionReleases||bad||calls!=96000||!queued||!rejected||!retained||!damageEvents||references!=releases||!services.waveQueries||!services.wavePredicates||!services.wavePassengers||!services.waveInstances||
