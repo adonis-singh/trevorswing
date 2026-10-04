@@ -4,6 +4,13 @@
 
 - Current owner msm2-harness continues preserved SBS worktree; no active game/render/SBS job.
   Exact native graph/playback/pose/draw readers and selected entry142/364/668 are published.
+- Final camera provenance remains incomplete. The repaired daily world-view census
+  retains1126 render calls/64 Follow posts/71 owners, including probes. Render QPC
+  precedes same-label Follow; view+30 is a proven consumed eye, not a proven final
+  basis/main role. Native view-uniform writer is2c61a80 with separate R8/R9 sources.
+  Keep current Follow reference labeled; no nearest-eye/frame-shift substitution or
+  new render until the camera/physics evidence justifies it. Data: msm2-harness/
+  daily-final-view-census.json and native-viewport-source.asm under shared scratch.
 - Ground graph discovery now uses actor-matched native Idle/Run dumps; ground-outputs gains1275
   request frames and Miles ground-boundaries2408. Old Swing frames unchanged; missing capture
   coverage remains explicit. No playback/render acceptance from a request timeline alone.
