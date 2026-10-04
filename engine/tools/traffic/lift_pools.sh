@@ -33,6 +33,8 @@ python3 engine/tools/lift.py f781a0 liftedVehicleIntelligenceFactory 'rcx:ptr->r
 # AI-LOD registries resize24-byte ped and16-byte vehicle entries; native allocation/free stay required.
 python3 engine/tools/lift.py d93a80 liftedPedLodResize 'rcx:ptr,rdx:u32->void' --follow --open-sites \
   --rdata-global --gs gTeb --rsp-arg --export d93a80 --export f64d50 \
+  --call '102020=CallTrafficService(c,G(0x102020),{entry_rsp});' \
+  --call '938dc0=CallTrafficService(c,G(0x938dc0),{entry_rsp});' \
   --call '18b0=CallTrafficService(c,G(0x18b0),{entry_rsp});' \
   --call '18d0=CallTrafficService(c,G(0x18d0),{entry_rsp});' > engine/src/traffic/lifted/population_lod.inc
 
@@ -42,7 +44,7 @@ python3 engine/tools/lift.py d8d160 liftedPopulationPedCount '->rax' --rdata-glo
 
 # d8cd20 derives live spawn budgets from authored zone/density and existing quality interpolation.
 python3 engine/tools/lift.py d8cd20 liftedPopulationTuning '->void' --rdata-global --rsp-arg \
-  --export d8cd20 --export 1332470 --export d8cb20 --export d90100 \
+  --export d8cd20 --export 1332470 --export d8cb20 --export d90100 --export 9398e0 \
   --call '18b0=CallTrafficService(c,G(0x18b0),{entry_rsp});' \
   --call '18d0=CallTrafficService(c,G(0x18d0),{entry_rsp});' \
   --call '4d50b0=CallTrafficService(c,G(0x4d50b0),{entry_rsp});' \

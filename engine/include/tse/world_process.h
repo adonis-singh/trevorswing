@@ -69,6 +69,10 @@ void InitializePopulationResource(LiftCpu& cpu);
 // Native heap services and constructed32B model records remain mandatory.
 void ResetPopulationModelFlags(LiftCpu& cpu);
 
+// 9398e0 builds the native resource path and parses into the retained request descriptor.
+// Existing102020/938dc0 parser services and actual streams remain required.
+void ParsePopulationResource(LiftCpu& cpu);
+
 // Native region/reaction wrappers787030/c1f7a0/15c6d30/e153e0, plus the existing traced791610
 // selector. Live region tables/pools and reaction callees are required; unseen selector paths stop.
 // c6fd40/c67000 resolve/build native entity resource handles; encoded pools and handle services remain required.
