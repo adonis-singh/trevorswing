@@ -710,3 +710,15 @@ material rows remain material rows), fragment/resource headers and child results
 Direct cases include null owner/model, category/count/instance mismatch, signed
 count edges and skipped/missing child resources. Native+portable syntax PASS;
 matching shared differential test pending. No boot-created world/Game/Feel claim.
+
+2026-10-04 03:39 classifier first sharedad31f563d1904a57b1457ecf2a93a8e02293549a
+native+portable finish with no state/CPU/order difference, then fail fragment-scan
+coverage. Direct vehicle fixtures use scenario%6==3 while the header mismatch
+selector was scenario%3==0: every direct vehicle got a mismatched child count.
+Both model-property variants also shared one resource header. Fixed fixture uses
+a separate fragment/header for each model and independent scenario%11 mismatch
+selection. Runtime85-instruction body unchanged. Narrow20k original/published
+body diagnostic now3612 fragment-child queries/19963 positive classifications/
+zero differences; unrelated full-suite guard remains -> rc1, not a CTest pass.
+First logs/source and corrected diagnostic retained in contact-owner-class-shared/
+coverage-diagnostic. Full matching native+portable suite rerun pending.

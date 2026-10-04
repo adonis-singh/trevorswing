@@ -297,9 +297,9 @@ struct Services:tse::traffic::TrafficServices {
         }
         if(r==0x61e0&&(after==0x1dbde1a||after==0x1dbde2f)) {
             const bool missing=after==0x1dbde1a?scenario%4==0:scenario%4==2;
-            c.g[0]=missing?0:ptr(heap.groups[0]);return;
+            c.g[0]=missing?0:ptr(heap.groups[index%2]);return;
         }
-        if(r==0x10079e0) {c.g[0]=ptr(heap.entities[9]);return;}
+        if(r==0x10079e0) {c.g[0]=ptr(heap.entities[a==ptr(heap.intelligence)?11:10]);return;}
         if(r==0xff1b00) {c.g[0]=(scenario+b)%3==0;return;}
         if(r==0x1dbce10) {c.g[0]=(scenario+b)%7?ptr(heap.physicsModels[b%2]):0;return;}
         if(r==0x1fabcc0) {wr<uint32_t>(a+0x148,rd<uint32_t>(a+0x148)+1);return;}
@@ -475,10 +475,15 @@ void setup() {
         wr<uint8_t>(model+0x40,uint8_t((scenario+j)%5));wr<uint8_t>(model+0x41,uint8_t((scenario+j)%4));
         for(unsigned k=0;k<4;++k)wr<int32_t>(model+0x44+k*8,scenario%17==0?-1:int32_t((scenario+j+k)%8));
     }
-    wr<uint64_t>(ptr(heap.groups[0])+0x78,ptr(heap.entities[8]));wr<uint64_t>(ptr(heap.entities[8])+0xf0,ptr(heap.level));
-    wr<uint32_t>(ptr(heap.groups[0])+0xb8,scenario%8);wr<uint64_t>(ptr(heap.entities[9])+0xe8,ptr(heap.models[3]));
-    const auto count=rd<uint32_t>(ptr(heap.physicsModels[scenario%2])+0x44+((scenario+scenario%2)%4)*8);
-    wr<uint16_t>(ptr(heap.models[3])+0xa2,uint16_t(scenario%3?count:count+1));
+    for(unsigned j=0;j<2;++j) {
+        wr<uint64_t>(ptr(heap.groups[j])+0x78,ptr(heap.entities[8+j]));
+        wr<uint64_t>(ptr(heap.entities[8+j])+0xf0,j?ptr(heap.intelligence):ptr(heap.level));
+        wr<uint32_t>(ptr(heap.groups[j])+0xb8,scenario%8);
+        wr<uint64_t>(ptr(heap.entities[10+j])+0xe8,ptr(heap.models[3+j]));
+        const auto count=rd<uint32_t>(ptr(heap.physicsModels[j])+0x44+((scenario+j)%4)*8);
+        // Vehicle-type cases are scenario%6==3; an independent mismatch selector exercises both paths.
+        wr<uint16_t>(ptr(heap.models[3+j])+0xa2,uint16_t(scenario%11?count:count+1));
+    }
     for(unsigned j=0;j<2;++j) {heap.thresholds[j][1]=float(scenario%11)-3.0f;heap.thresholds[j][3]=float((scenario+j)%7)-2.0f;}
 }
 std::vector<uint8_t> saveGlobals(){std::vector<uint8_t> v;for(auto g:globals){auto p=(uint8_t*)(base+g.rva);v.insert(v.end(),p,p+g.size);}return v;}
