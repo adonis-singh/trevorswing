@@ -92,8 +92,9 @@ int main() {
         exe.patch_jump(0x307e3b0,reinterpret_cast<void*>(&Notice));
         StackLimit stack;
         constexpr uint64_t scratchBytes=1<<20;
-        void* scratchBacking=host.memory().AllocateVirtual(nullptr,scratchBytes,0x3000,4);
+        void* scratchBacking=host.memory().AllocateVirtual(nullptr,scratchBytes,0x2000,4);
         Require(scratchBacking,"real test scratch backing allocation failed");
+        Require(host.memory().AllocateVirtual(scratchBacking,scratchBytes,0x1000,4)==scratchBacking,"real test scratch backing commitment failed");
         reinterpret_cast<void(MSABI*)(void*,void*,uint64_t,uint32_t,uint32_t,const char*,void*,uint32_t)>(exe.at(0x3132ed0))(
             exe.at(0xbd539a8),scratchBacking,scratchBytes,8,0,"ComponentRegistry oracle",nullptr,0);
         OriginalScratch scratch(exe);
