@@ -377,3 +377,14 @@ writer oracle120000 calls/480001 checks0 in each SIMD mode, including2665 exact
 source keys; current command suite combined4200003/0. Runtime metadata, source
 allocations, queue/readiness, diagnostics, reservation and normal consumer are
 required. Source reset/switch/state/trigger backends are not claimed by this port.
+
+
+State2d53550/switch2d536a0 complete backends and kind7/8 writers now ported.
+State name checks precede flags40 suppression; groupbit2 and nonzero valuebit4
+use actual policy metadata. Native value0 logs None. Switch validates groupbit8
+only and has no flags bypass; actual SourceRecord address is key. Names can be
+empty but not null. Queue writers preserve original16/20-byte fields/header and
+current-queue counter publication. Native+portable100k direct writer /300k checks0
+and200k backend /800001 checks0 each;2625 switch posts with unknown value IDs
+prove no invented value-metadata gate. Combined command fixture5300004/0.
+Metadata/source/queue/diagnostic/reservation and normal consumer remain required.

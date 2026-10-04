@@ -250,4 +250,16 @@ uint32_t QueueRtpcValue(AudioCommandState& state,uint32_t id,float value,uint64_
   Put(record,0x0c,id);Put(record,0x10,value);Put(record,4,key);Put(record,0x14,playing);
   Publish(state);return 1;
 }
+uint32_t QueueAudioState(AudioCommandState& state,uint32_t group,uint32_t value,AudioCommandEnv& env) {
+  if(!state.ready)return 102;
+  auto record=Reserve(state,7,16,env);
+  Put(record,8,value);Put(record,4,group);Put(record,12,uint32_t(0));
+  Publish(state);return 1;
+}
+uint32_t QueueAudioSwitch(AudioCommandState& state,uint32_t group,uint32_t value,uint64_t key,AudioCommandEnv& env) {
+  if(!state.ready)return 102;
+  auto record=Reserve(state,8,20,env);
+  Put(record,4,key);Put(record,12,group);Put(record,16,value);
+  Publish(state);return 1;
+}
 }  // namespace msm2::wwise

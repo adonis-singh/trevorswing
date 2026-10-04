@@ -1342,6 +1342,17 @@ Original full backend+lookup+pool+writer native+portable120k calls/480001 checks
 Conduit cache315757b05 sharedsound-event1/1PASS2260003/0,Linux/WindowsPASS.
 Actual actor/registry/subscription/thread and positioned PCM remain open.
 
+## 2026-10-04 04:15 — Native state/switch command binding (character-audio)
+
+Complete2d53550/2d536a0 now bind actual metadata/source policy and native
+kind7/8 command writers4d640e0/4d642f0. Names/flags/order/None semantics exact;
+switches validate group only, with actual SourceRecord pointer keys.
+Native+portable100k direct writers/300k checks0 plus200k retained backends/800001
+checks0 each;1541 state posts/7994 switch posts/2625 unknown switch values/464
+None states. Combined command fixture5300004/0. Required actual runtime services
+and positioned PCM remain open. Logs source-gamesync-{oracle,portable}.log.
+LowerRTPC10b6e8eec sharedsound-source+command2/2PASS,Linux/WindowsPASS.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

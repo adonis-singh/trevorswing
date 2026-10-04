@@ -1086,3 +1086,35 @@ Conduit cache bff875992 published315757b059ab2678844ec4aea8cf480950fc2839
 Linux/Windows/sharedsound-event1/1PASS2260003/0 (1.74s), shared-conduit-cache.log.
 Actual scene/actor/source creation, native registry/thread, subscriptions and
 positioned PCM remain open. No audible runtime or Feel claim.
+
+
+## 2026-10-04 04:15 — Native state/switch backends and commands
+
+Complete 2d53550 state and 2d536a0 switch backends now use the actual installed
+policy metadata and checked command writers. Both require nonnull names first;
+empty names remain valid. State then supports flags40 bypass, verifies groupbit2
+and nonzero valuebit4, and logs value0 as native None. Switch has no flags bypass,
+looks up the actual live source before groupbit8, and does not validate valuebit16.
+That distinction preserves authored switches whose value has no metadata row.
+Missing names/IDs/sources preserve diagnostic order, including native Unknown
+name substitution. SourceRecord address remains the switch object key. Actual
+metadata, source pool, flags/readiness/queue and diagnostic/reservation services
+are required. No replacement actor, ID, policy or command-consumer answers.
+
+Native complete writers 4d640e0 and4d642f0 emit kinds7/8 and exact16/20-byte
+records, preserve the supplied header, then publish against the current queue
+counter. Existing command test compares100000 direct writer calls /300000 checks0,
+including75000 writes, arbitrary/reserved keys, readiness, queue changes and
+buffer aliases. Complete original backends retain the native policy search,
+source lookup and both actual command writers; only diagnostics/reservation
+are controlled. Native+portable200000 retained backend calls /800001 added
+whole command/counters/state, ordered-service, source/slot/metadata guard and
+coverage checks0 each:1541 state posts,7994 switch posts,144727 diagnostics,
+43407 state bypasses,2625 unknown switch values and464 None states. Combined
+existing command/RTPC/state/switch fixture5300004 checks0 each. Same fixture,
+no CMake/new binary. Logs source-gamesync-{oracle,portable}.log.
+
+Lower RTPC8d91b0641 published10b6e8eecd0e02bd05950b1fc9934b6f7e8db2c1
+Linux/Windows/shared sound-source+command2/2PASS (15.03s), shared-source-rtpc.log.
+Actual runtime registry, thread, subscriptions, actor event dispatch and positioned
+PCM remain open. No audible or Feel claim.

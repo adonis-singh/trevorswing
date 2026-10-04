@@ -97,11 +97,11 @@ namespace {
 template<class T> T RtpcValue(const void* p,size_t offset) {
   T result;std::memcpy(&result,static_cast<const std::byte*>(p)+offset,sizeof result);return result;
 }
-bool KnownRtpc(const std::byte* metadata,uint32_t id) {
+bool KnownPolicy(const std::byte* metadata,uint32_t id,uint32_t mask) {
   if(!metadata)return false;
   const auto* rows=RtpcValue<const uint8_t*>(metadata,0x50);
   const auto index=FindEventKey(rows,RtpcValue<uint16_t>(metadata,0x3a),16,id);
-  return index>=0&&(RtpcValue<uint16_t>(rows,size_t(index)*16+6)&0x20);
+  return index>=0&&(RtpcValue<uint16_t>(rows,size_t(index)*16+6)&mask);
 }
 }
 bool SetSourceRtpc(uint32_t handle,uint32_t id,float value,const char* name,const char* context,
@@ -111,7 +111,7 @@ bool SetSourceRtpc(uint32_t handle,uint32_t id,float value,const char* name,cons
   if(!name) {diagnostics.Diagnostic(detail);return false;}
   if(runtime.flags&0x20)return true;
   auto* source=FindPoolSource(runtime.sources,handle);
-  if(!KnownRtpc(runtime.metadata,id)) {
+  if(!KnownPolicy(runtime.metadata,id,0x20)) {
     if(runtime.logLevel>=1) {detail.kind=SourceRtpcDiagnosticKind::InvalidId;diagnostics.Diagnostic(detail);}
     return false;
   }
@@ -126,5 +126,29 @@ bool SetSourceRtpc(uint32_t handle,uint32_t id,float value,const char* name,cons
     diagnostics.Diagnostic(detail);
   }
   return wwise::QueueRtpcValue(runtime.commands,id,value,uint64_t(source),0,milliseconds,interpolation,0,commands)==1;
+}
+bool SetSourceSwitch(uint32_t handle,uint32_t group,uint32_t value,const char* groupName,const char* valueName,
+                     const char* context,SourceGamesyncContext& runtime,SourceGamesyncDiagnosticEnv& diagnostics,
+                     wwise::AudioCommandEnv& commands) {
+  SourceGamesyncDiagnostic detail{SourceGamesyncDiagnosticKind::MissingGroupName,false,handle,group,value,groupName,valueName,context};
+  if(!groupName) {if(!detail.valueName)detail.valueName="<Unknown>";diagnostics.Diagnostic(detail);return false;}
+  if(!valueName) {detail.kind=SourceGamesyncDiagnosticKind::MissingValueName;diagnostics.Diagnostic(detail);return false;}
+  auto* source=FindPoolSource(runtime.sources,handle);
+  if(!KnownPolicy(runtime.metadata,group,8)) {detail.kind=SourceGamesyncDiagnosticKind::InvalidIds;diagnostics.Diagnostic(detail);return false;}
+  if(!source) {detail.kind=SourceGamesyncDiagnosticKind::InvalidSource;diagnostics.Diagnostic(detail);return false;}
+  return wwise::QueueAudioSwitch(runtime.commands,group,value,uint64_t(source),commands)==1;
+}
+bool SetAudioState(uint32_t group,uint32_t value,const char* groupName,const char* valueName,const char* context,
+                   SourceGamesyncContext& runtime,SourceGamesyncDiagnosticEnv& diagnostics,wwise::AudioCommandEnv& commands) {
+  SourceGamesyncDiagnostic detail{SourceGamesyncDiagnosticKind::MissingGroupName,true,0,group,value,groupName,valueName,context};
+  if(!groupName) {if(!detail.valueName)detail.valueName="<Unknown>";diagnostics.Diagnostic(detail);return false;}
+  if(!valueName) {detail.kind=SourceGamesyncDiagnosticKind::MissingValueName;diagnostics.Diagnostic(detail);return false;}
+  if(runtime.flags&0x40)return true;
+  if(!KnownPolicy(runtime.metadata,group,2)||(value&&!KnownPolicy(runtime.metadata,value,4))) {
+    detail.kind=SourceGamesyncDiagnosticKind::InvalidIds;diagnostics.Diagnostic(detail);return false;
+  }
+  detail.kind=SourceGamesyncDiagnosticKind::SetState;if(!value)detail.valueName="None";
+  diagnostics.Diagnostic(detail);
+  return wwise::QueueAudioState(runtime.commands,group,value,commands)==1;
 }
 }  // namespace msm2::audio

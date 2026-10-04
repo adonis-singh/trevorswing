@@ -109,4 +109,7 @@ uint32_t QueueUnregisterAudioObject(AudioCommandState&,uint64_t key,AudioCommand
 //4d63b20 uses the same writer with playing0. Status95 is an invalid float; no RTPC/playing id is manufactured.
 uint32_t QueueRtpcValue(AudioCommandState&,uint32_t id,float value,uint64_t key,uint32_t playing,
                         uint32_t milliseconds,uint32_t curve,uint8_t bypass,AudioCommandEnv&);
+//4d640e0/4d642f0, complete native state/switch writers; actual initialized queue/readiness required.
+uint32_t QueueAudioState(AudioCommandState&,uint32_t group,uint32_t value,AudioCommandEnv&);
+uint32_t QueueAudioSwitch(AudioCommandState&,uint32_t group,uint32_t value,uint64_t key,AudioCommandEnv&);
 }  // namespace msm2::wwise

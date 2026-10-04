@@ -291,6 +291,46 @@ MSABI void SourceRtpcSetLog(const char*,const char* context,const char* name,dou
   SourceRtpcDiagnostic d{SourceRtpcDiagnosticKind::Set,sourceRtpcEnv.handle,sourceRtpcEnv.id,float(value),float(time),sourceRtpcEnv.curve,name,context,source,curve};
   sourceRtpcEnv.Diagnostic(d);
 }
+struct SourceGamesyncCall {
+  msm2::audio::SourceGamesyncDiagnosticKind kind;bool state;
+  uint32_t source,group,value;
+  std::string groupName,valueName,context;
+  bool operator==(const SourceGamesyncCall&) const = default;
+};
+struct SourceGamesyncEnv : msm2::audio::SourceGamesyncDiagnosticEnv {
+  std::vector<SourceGamesyncCall> calls;
+  uint32_t source=0,group=0,value=0,mutation=0;
+  bool state=false,native=false;
+  uint8_t* flags=nullptr;
+  AudioCommandState* commands=nullptr;
+  void Diagnostic(const msm2::audio::SourceGamesyncDiagnostic& d) override {
+    calls.push_back({d.kind,d.state,d.source,d.group,d.value,d.groupName?d.groupName:"<null>",
+      d.valueName?d.valueName:"<null>",d.context?d.context:"<null>"});
+    if(mutation&1)*flags^=0x60;
+    if(mutation&2) {
+      commands->ready^=1;
+      if(native)env.oracle->exe.ref<uint8_t>(0xc2e9c5c)=commands->ready;
+    }
+  }
+} sourceGamesyncEnv;
+MSABI void SourceGamesyncWarning(const char*,uint32_t line,const char*,const char* context,uint64_t a,uint64_t b,uint64_t c,uint64_t d) {
+  using namespace msm2::audio;
+  SourceGamesyncDiagnostic detail{SourceGamesyncDiagnosticKind::MissingGroupName,sourceGamesyncEnv.state,sourceGamesyncEnv.source,
+    sourceGamesyncEnv.group,sourceGamesyncEnv.value,nullptr,nullptr,context};
+  switch(line) {
+    case 0x5d0:case 0x4d1:detail.group=uint32_t(a);detail.valueName=reinterpret_cast<const char*>(b);detail.value=uint32_t(c);break;
+    case 0x5d1:case 0x4d2:detail.kind=SourceGamesyncDiagnosticKind::MissingValueName;detail.groupName=reinterpret_cast<const char*>(a);detail.value=uint32_t(b);break;
+    case 0x5e1:detail.kind=SourceGamesyncDiagnosticKind::InvalidIds;detail.groupName=reinterpret_cast<const char*>(a);detail.valueName=reinterpret_cast<const char*>(b);break;
+    case 0x4e6:detail.kind=SourceGamesyncDiagnosticKind::InvalidSource;detail.groupName=reinterpret_cast<const char*>(a);detail.valueName=reinterpret_cast<const char*>(b);detail.source=uint32_t(c);break;
+    case 0x4ea:detail.kind=SourceGamesyncDiagnosticKind::InvalidIds;detail.groupName=reinterpret_cast<const char*>(a);detail.valueName=reinterpret_cast<const char*>(b);detail.group=uint32_t(c);detail.value=uint32_t(d);break;
+    default:std::abort();
+  }
+  sourceGamesyncEnv.Diagnostic(detail);
+}
+MSABI void SourceGamesyncLog(const char*,const char* context,const char* group,const char* value) {
+  sourceGamesyncEnv.Diagnostic({msm2::audio::SourceGamesyncDiagnosticKind::SetState,true,0,
+    sourceGamesyncEnv.group,sourceGamesyncEnv.value,group,value,context});
+}
 }
 int main() {
   auto& o=ts::Oracle::get();env.oracle=&o;
@@ -738,9 +778,8 @@ int main() {
       metadata==beforeMetadata&&policies==beforeRows,n,"source RTPC actual borrowed source/slot/metadata/guards unchanged");
     backendPosts+=!expectedCalls.empty();backendLogs+=expectedLogs.size();backendSkip+=name&&(beforeFlags&0x20);
     if(!expectedCalls.empty()) {
-      const auto& call=expectedCalls.back();
       const auto* record=env.alias?expectedQueues[0].data()+0xa0:expectedRecord.data()+8;
-      const uint64_t key=Load<uint64_t>(record,call.kind==10?8:4);
+      const uint64_t key=Load<uint64_t>(record,4);
       bool actualKey=false;for(auto& source:sources)actualKey|=key==uint64_t(&source);
       sourceKeys+=actualKey;
     }
@@ -750,5 +789,83 @@ int main() {
   simd::setcsr(0x1f80);
   std::printf("source-rtpc:120000 retained calls/%zu posts/%zu diagnostics/%zu suppressed/%zu actual source keys/%zu aliases;480001 added checks/%zu combined checks/%zu mismatches\n",
     backendPosts,backendLogs,backendSkip,sourceKeys,backendAliases,checks,bad);
+  const auto stateWriter=o.fn<MSABI uint32_t (*)(uint32_t,uint32_t)>(0x4d640e0);
+  const auto switchWriter=o.fn<MSABI uint32_t (*)(uint32_t,uint32_t,uint64_t)>(0x4d642f0);
+  size_t gamesyncWrites=0;
+  for(unsigned n=0;n<100000;++n) {
+    const uint32_t group=rng(),value=rng();const uint64_t key=n%3?keys[rng()%std::size(keys)]:rng();
+    AudioCommandState state{uint8_t(n%4?rng()%255+1:0),env.queues[0].data(),reinterpret_cast<int32_t*>(env.queues[0].data()+0xb4)};
+    env.state=&state;env.replace=n%11==0;env.alias=n%13==0;
+    for(auto& b:env.record)b=uint8_t(rng());
+    for(auto& queue:env.queues)for(auto& b:queue)b=uint8_t(rng());
+    const auto beforeRecord=env.record;const auto beforeQueues=env.queues;const auto beforeState=state;
+    env.calls.clear();env.native=true;
+    o.exe.ref<uint8_t>(0xc2e9c5c)=state.ready;o.exe.ref<const void*>(0xc2e9cf8)=state.queue;
+    const uint32_t expected=n%2?switchWriter(group,value,key):stateWriter(group,value);
+    const auto expectedRecord=env.record;const auto expectedQueues=env.queues;const auto expectedState=state;const auto expectedCalls=env.calls;
+    env.record=beforeRecord;env.queues=beforeQueues;state=beforeState;env.calls.clear();env.native=false;
+    const auto actual=n%2?QueueAudioSwitch(state,group,value,key,env):QueueAudioState(state,group,value,env);
+    check(actual==expected,n,"state/switch writer status/readiness");
+    check(env.record==expectedRecord&&env.queues==expectedQueues&&state.queue==expectedState.queue&&state.pendingWrites==expectedState.pendingWrites,
+      n,"state/switch writer complete record/counters/queue");
+    check(env.calls==expectedCalls,n,"state/switch writer exact reservation/kind/size");gamesyncWrites+=expectedCalls.size();
+  }
+  std::printf("gamesync-writers:100000 state/switch calls/%zu writes/300000 added checks\n",gamesyncWrites);
+  o.exe.patch_jump(0x2d2d430,(const void*)&SourceGamesyncWarning);o.exe.patch_jump(0x2d2f1a0,(const void*)&SourceGamesyncLog);
+  const auto setState=o.fn<MSABI bool (*)(uint32_t,uint32_t,const char*,const char*,const char*)>(0x2d53550);
+  const auto setSwitch=o.fn<MSABI bool (*)(uint32_t,uint32_t,uint32_t,const char*,const char*,const char*)>(0x2d536a0);
+  size_t statePosts=0,switchPosts=0,gamesyncLogs=0,stateSkipped=0,switchUnknownValues=0,noneStates=0;
+  for(unsigned n=0;n<200000;++n) {
+    for(auto& record:sources)for(auto& b:record.bytes)b=uint8_t(rng());
+    for(auto& b:metadata)b=uint8_t(rng());
+    for(auto& row:policies)for(auto& b:row)b=uint8_t(rng());
+    for(unsigned i=0;i<sources.size();++i) {
+      sourceSlots[i].source=&sources[i];sourceSlots[i].index=uint16_t(i);sourceSlots[i].generation=uint16_t(1+rng()%0x7fff);
+      sourceSlots[i].reserved=uint32_t(rng());
+      Store(policies[i*2].data(),0,uint32_t(i));Store(policies[i*2+1].data(),0,uint32_t(i));
+      Store(policies[i*2].data(),6,uint16_t(rng()));Store(policies[i*2+1].data(),6,uint16_t(rng()));
+    }
+    uint32_t handle=(uint32_t(sourceSlots[n%8].generation)<<16)|(n%8);
+    if(n%5==0)handle=0x8001;if(n%11==0)handle^=0x10000;
+    if(n%17==0)sourceSlots[n%8].generation|=0x8000;
+    const bool isState=n%2==0;const uint32_t group=rng()%10,value=rng()%12;
+    const char* groupName=n%13==0?nullptr:n%7==0?"":"material";
+    const char* valueName=n%17==0?nullptr:n%11==0?"":"suit";
+    const char* context=n%19==0?nullptr:"Native suit audio";
+    Store(metadata.data(),0x50,policies.data());Store(metadata.data(),0x3a,uint16_t(rng()%17));
+    o.exe.ref<const std::byte*>(0x9f6aed8)=n%9==0?nullptr:reinterpret_cast<const std::byte*>(metadata.data());
+    auto& flags=o.exe.ref<uint8_t>(0x9f6a5c0);flags=uint8_t(rng());
+    AudioCommandState state{uint8_t(rng()%3),env.queues[0].data(),reinterpret_cast<int32_t*>(env.queues[0].data()+0xb4)};
+    env.state=&state;env.replace=n%11==0;env.alias=n%13==0;
+    for(auto& b:env.record)b=uint8_t(rng());
+    for(auto& queue:env.queues)for(auto& b:queue)b=uint8_t(rng());
+    const auto beforeRecord=env.record;const auto beforeQueues=env.queues;const auto beforeState=state;const auto beforeFlags=flags;
+    const auto beforeSources=sources;const auto beforeSlots=sourceSlots;const auto beforeMetadata=metadata;const auto beforeRows=policies;
+    sourceGamesyncEnv.source=isState?0:handle;sourceGamesyncEnv.group=group;sourceGamesyncEnv.value=value;
+    sourceGamesyncEnv.state=isState;sourceGamesyncEnv.flags=&flags;sourceGamesyncEnv.commands=&state;sourceGamesyncEnv.mutation=rng()%4;
+    sourceGamesyncEnv.native=true;sourceGamesyncEnv.calls.clear();env.calls.clear();env.native=true;
+    o.exe.ref<uint8_t>(0xc2e9c5c)=state.ready;o.exe.ref<const void*>(0xc2e9cf8)=state.queue;
+    const bool expected=isState?setState(group,value,groupName,valueName,context):setSwitch(handle,group,value,groupName,valueName,context);
+    const auto expectedRecord=env.record;const auto expectedQueues=env.queues;const auto expectedState=state;const auto expectedFlags=flags;
+    const auto expectedCalls=env.calls;const auto expectedLogs=sourceGamesyncEnv.calls;
+    env.record=beforeRecord;env.queues=beforeQueues;state=beforeState;flags=beforeFlags;env.calls.clear();env.native=false;
+    sourceGamesyncEnv.calls.clear();sourceGamesyncEnv.native=false;
+    msm2::audio::SourceGamesyncContext runtime{flags,o.exe.ref<const std::byte*>(0x9f6aed8),sourcePool,state};
+    const bool actual=isState?msm2::audio::SetAudioState(group,value,groupName,valueName,context,runtime,sourceGamesyncEnv,env):
+      msm2::audio::SetSourceSwitch(handle,group,value,groupName,valueName,context,runtime,sourceGamesyncEnv,env);
+    check(actual==expected,n,"source state/switch status/policy/name/skip gates");
+    check(env.record==expectedRecord&&env.queues==expectedQueues&&state.queue==expectedState.queue&&state.ready==expectedState.ready&&
+      state.pendingWrites==expectedState.pendingWrites&&flags==expectedFlags,n,"source state/switch entire command/counters/current queue/state");
+    check(env.calls==expectedCalls&&sourceGamesyncEnv.calls==expectedLogs,n,"source state/switch diagnostic and reservation args/order");
+    check(std::memcmp(sources.data(),beforeSources.data(),sizeof sources)==0&&std::memcmp(sourceSlots.data(),beforeSlots.data(),sizeof sourceSlots)==0&&
+      metadata==beforeMetadata&&policies==beforeRows,n,"source state/switch borrowed source/slot/metadata/guards unchanged");
+    statePosts+=isState&&!expectedCalls.empty();switchPosts+=!isState&&!expectedCalls.empty();gamesyncLogs+=expectedLogs.size();
+    stateSkipped+=isState&&groupName&&valueName&&(beforeFlags&0x40);
+    switchUnknownValues+=!isState&&value>=8&&!expectedCalls.empty();noneStates+=isState&&value==0&&!expectedCalls.empty();
+  }
+  check(statePosts>1000&&switchPosts>1000&&gamesyncLogs>10000&&stateSkipped>10000&&switchUnknownValues>500&&noneStates>100,
+    0,"source state/switch branch coverage, unknown switch values and native None state");
+  std::printf("source-gamesync:200000 retained entries/%zu state posts/%zu switch posts/%zu diagnostics/%zu state bypasses/%zu unknown switch values/%zu None states;1100001 added checks/%zu combined checks/%zu mismatches\n",
+    statePosts,switchPosts,gamesyncLogs,stateSkipped,switchUnknownValues,noneStates,checks,bad);
   return bad?1:0;
 }

@@ -99,5 +99,24 @@ struct SourceRtpcDiagnosticEnv {
 //Complete2d53300 plus2d32f90 policy query, checked source pool and4d63b20 writer; actual SourceRecord address is key.
 bool SetSourceRtpc(uint32_t source,uint32_t id,float value,const char* name,const char* context,
                    float time,uint32_t curve,SourceRtpcContext&,SourceRtpcDiagnosticEnv&,wwise::AudioCommandEnv&);
+struct SourceGamesyncContext {
+  uint8_t& flags; //actual9f6a5c0; state bypass40, switches have no bypass flag
+  const std::byte*& metadata; //actual9f6aed8, native policy bits2/4/8
+  SourcePool& sources;
+  wwise::AudioCommandState& commands;
+};
+enum class SourceGamesyncDiagnosticKind { MissingGroupName,MissingValueName,InvalidSource,InvalidIds,SetState };
+struct SourceGamesyncDiagnostic {
+  SourceGamesyncDiagnosticKind kind;bool state;
+  uint32_t source,group,value;
+  const char* groupName;const char* valueName;const char* context;
+};
+struct SourceGamesyncDiagnosticEnv {
+  virtual void Diagnostic(const SourceGamesyncDiagnostic&) = 0; //actual2d2d430/2d2f1a0
+};
+bool SetSourceSwitch(uint32_t source,uint32_t group,uint32_t value,const char* groupName,const char* valueName,
+                     const char* context,SourceGamesyncContext&,SourceGamesyncDiagnosticEnv&,wwise::AudioCommandEnv&); //2d536a0
+bool SetAudioState(uint32_t group,uint32_t value,const char* groupName,const char* valueName,const char* context,
+                   SourceGamesyncContext&,SourceGamesyncDiagnosticEnv&,wwise::AudioCommandEnv&); //2d53550
 
 }  // namespace msm2::audio
