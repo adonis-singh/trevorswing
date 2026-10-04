@@ -1661,3 +1661,41 @@ CTests not rerun. Sharedverdict.json/aggregate.log/source checks COMPLETE.
 Samepin16-route eight-hook direct/actualboot physics replay is stillrunning.
 Original-recorded6206 baseline failures remain separate; no fullrecord/live
 vehicle/DRIVING1/Feel claim.
+
+2026-10-04 16:43 — canonical seat queries; shared regression pending
+
+Complete original sources read e8de40(16ins/48B)→133ced0→tail135c1a0
+(16ins/58B)→e7b0b0(11ins/32B), e89bb0(13ins/43B),16d3980(23ins/101B).
+Canonical DD roots preserve signed seat/count handling, table/mapping bounds,
+nullable descriptor/query branches, ped/vehicle flags and rawAL/highRAX.
+Native e8de40 calls original133ced0 and original model/descriptor tails intact;
+port requires fullCPU service to the existing checkedVehicle33/boot133ced0,
+with its exact return slot. No new helper body/provider/model defaults.
+
+World16:19/16:22 transferred canonical bodies/recipes+matching copy retirement.
+16d3750 remains unchanged with mandatory six-call parent services. Recipes
+retire ten partialcopies: e8de40 four(signals/frames/pre/AI), e89bb0 four
+(frames/exit/population/AI),16d3980 two(pre/AI). DD1296 retains1289 exact bodies;
+only three roots/135c1a0 plus three existingfused-tail callers gain the same
+source coverage. AI1434→1431, population2112→2111, pre110→108,signals43→42,
+frames54→52,exit48→47; other surviving bodies differ only where normalCALL
+or tail invokes the canonical export. No trace/input/default changes, manual
+generated edits, or new engine dependency. Existing recording VehicleCall
+pointer now also routes133ced0; absent injection remains explicit failure.
+
+Native and portable fourchanged-unit development each100k original roots/
+6.8M comparisons0 across all16GPR+16XMM lanes, whole stack/state; positive
+roots5478/7070/2427,3922 nullqueries,20000 membership patterns,14286 mapped
+inputs. Counts0/1/2/3/7/127/128/254/255,seats−128/−1/0/1/2/127 and raw
+flag combinations retained, valid negative-index backing supplied. Original
+parents/helper/tails unpatched and actualboot compared; sharedboot archive
+is native, not an independentportableboot claim. All18 oldmodes66.5M0.
+Frozen development37925a9b replaces onlytrafficlifted/driving/tasks/oracle
+objects; unchangedcore/physics/boot dependencies checked.
+
+Shared19mode73.3M+fiveCTests/full45held and34 frozenplayer-task routes planned
+on one publishedpin. Known original-recorded3304 task failures stay separate.
+Evidence construction/task-queries/{native-source.json,before-bodies.json,
+body-audit.json,unchanged-dependencies.json,native.log,portable.log,dev-verdict.json}.
+Actual vehicle/model/player/frame/allocator providers, seats/entry/exit runtime
+placement, clips/hand-foot IK and Game remain open; no DRIVING1/Feel claim.

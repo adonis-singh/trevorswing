@@ -1768,7 +1768,7 @@ int childChecks(pe::Image& image,uint64_t cases,bool carFactory) {
     return 0;
 }
 
-// Native-only oracle trampoline: unchanged 13662f0/de87f0/df5670 on every register lane.
+// Native-only oracle trampoline: unchanged model/seat query roots on every register lane.
 extern "C" {
 LiftCpu vehicleLookupInput{},vehicleLookupOutput{};
 uint64_t vehicleLookupHostRsp{},vehicleLookupTarget{};
@@ -1982,7 +1982,107 @@ int vehicleModelChecks(pe::Image& image,uint64_t cases) {
     return 0;
 }
 
+
+// Native e8de40+135c1a0/e7b0b0 descriptor and e89bb0/16d3980 seat predicates.
+struct VehicleSeatState {
+    alignas(16) std::array<uint8_t,0x2100> vehicle{};
+    alignas(16) std::array<uint8_t,0x1700> ped{};
+    alignas(16) std::array<uint8_t,0x620> model{};
+    alignas(16) std::array<uint8_t,0x400> config{};
+    alignas(16) std::array<uint8_t,0x20> table{};
+    std::array<std::array<uint64_t,2>,128> descriptors{};
+    bool operator==(const VehicleSeatState&) const=default;
+};
+int vehicleSeatChecks(pe::Image& image,uint64_t cases) {
+    struct Services final:tse::traffic::TrafficServices {
+        void call(LiftCpu& cpu,uint64_t target,bool imported) final {
+            if(imported || liftCode(target)!=0x133ced0)liftBadTarget(0,target);
+            tse::veh::runVehicleTask(cpu,target);
+        }
+    } services;
+    tse::veh::BootVehicleBindings vehicleBindings(services);
+    VehicleSeatState state{},before{},expected{};
+    alignas(16) std::array<uint8_t,0x1000> stack{},stackBefore{},stackExpected{};
+    const auto rsp=reinterpret_cast<uint64_t>(stack.data()+0x808);
+    const auto vehicle=reinterpret_cast<uint64_t>(state.vehicle.data());
+    const auto ped=reinterpret_cast<uint64_t>(state.ped.data());
+    constexpr std::array<uint8_t,9> counts{0,1,2,3,7,127,128,254,255};
+    constexpr std::array<int8_t,6> seats{-128,-1,0,1,2,127};
+    constexpr std::array<uint32_t,4> pedFlags{0,0x1000000,0x40000000,0x41000000};
+    std::mt19937_64 random(0xe8de4016d3980ull);
+    uint64_t checks=0,nulls=0,found=0,mapped=0;
+    std::array<uint64_t,3> positives{},roots{};
+    auto fill=[&](auto& value) {
+        static_assert(sizeof(value)%8==0);
+        for(size_t offset=0;offset<sizeof(value);offset+=8)put(reinterpret_cast<uint8_t*>(&value)+offset,random());
+    };
+    for(uint64_t i=0;i<cases;++i) {
+        fill(state);fill(stack);fill(vehicleLookupInput);
+        put(state.vehicle.data()+0x20,reinterpret_cast<uint64_t>(state.model.data()));
+        put(state.model.data()+0xb0,reinterpret_cast<uint64_t>(state.config.data()));
+        put(state.model.data()+0x500,i%13?reinterpret_cast<uint64_t>(state.table.data()):uint64_t(0));
+        put(state.table.data()+8,reinterpret_cast<uint64_t>(state.descriptors.data()));
+        put(state.table.data()+0x10,uint16_t((i/17)%129));
+        for(unsigned n=0;n<128;++n) {
+            state.config[0x319+n]=uint8_t((i+n)%131);
+            state.descriptors[n][1]=(i+n)%11?reinterpret_cast<uint64_t>(state.ped.data()+16+(n%64)*16):uint64_t(0);
+        }
+        state.config[0x34a]=uint8_t((i/19)%129);
+        state.vehicle[0xca0]=counts[(i/3)%counts.size()];state.vehicle[0xca1]=uint8_t(seats[(i/7)%seats.size()]);
+        state.ped[0x14c6]=uint8_t((i/11)%2?0x20:0);put(state.ped.data()+0x1450,pedFlags[(i/23)%pedFlags.size()]);
+        state.vehicle[0x972]=uint8_t((i/29)%2?0x10:0);state.vehicle[0x974]=uint8_t((i/31)%2?4:0);
+        state.vehicle[0x969]=uint8_t((i/37)%2?0x10:0);put(state.vehicle.data()+0xc28,uint32_t((i/41)%3));
+        const uint32_t root=i%3==0?0xe8de40:i%3==1?0xe89bb0:0x16d3980;
+        const auto query=root!=0x16d3980 && i%17==0?uint64_t(0):ped;
+        nulls+=query==0;++roots[i%3];
+        for(unsigned n=0;n<127;++n)put(state.vehicle.data()+0xca8+n*8,(i+n)%5?ped+8:uint64_t(0));
+        if(i%5==0) {
+            const auto seat=int8_t(state.vehicle[0xca1]);
+            put(state.vehicle.data()+0xca8+int(seat)*8,query);++found;
+        }
+        if(i%7==0) {
+            state.vehicle[0xca0]=2;state.vehicle[0xca1]=0;put(state.vehicle.data()+0xca8,query);
+            state.ped[0x14c6]=0;put(state.ped.data()+0x1450,uint32_t(i%2?0:0x40000000));
+            state.vehicle[0x972]=0;state.vehicle[0x974]=4;state.vehicle[0x969]=uint8_t(i%2?0:0x10);
+            put(state.vehicle.data()+0xc28,uint32_t(0));state.config[0x34a]=2;state.config[0x319]=0;
+            put(state.table.data()+0x10,uint16_t(2));state.descriptors[0][1]=ped;
+            put(state.model.data()+0x500,reinterpret_cast<uint64_t>(state.table.data()));++mapped;
+        }
+        vehicleLookupTarget=image.va(root);vehicleLookupInput.g[4]=rsp;
+        vehicleLookupInput.g[1]=vehicle;vehicleLookupInput.g[2]=query;
+        const auto input=vehicleLookupInput;before=state;stackBefore=stack;
+        vehicleLookupInvoke();vehicleLookupOutput.g[4]-=8;expected=state;stackExpected=stack;
+        positives[i%3]+=root==0xe8de40?vehicleLookupOutput.g[0]!=0:(vehicleLookupOutput.g[0]&255)!=0;
+        for(bool boot:{false,true}) {
+            state=before;stack=stackBefore;std::memcpy(reinterpret_cast<void*>(rsp),stackExpected.data()+0x808,8);
+            LiftCpu cpu=input;
+            if(boot) {
+                tse::boot::CallbackRegisters regs;
+                std::memcpy(regs.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(regs.gpr.data(),cpu.g,sizeof cpu.g);
+                tse::boot::runCallback(rsp,image.va(root),regs);
+                std::memcpy(cpu.x,regs.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,regs.gpr.data(),sizeof cpu.g);
+            }else tse::veh::runVehicleTask(cpu,image.va(root));
+            checks+=34;
+            if(state!=expected || stack!=stackExpected || std::memcmp(&cpu,&vehicleLookupOutput,sizeof cpu)) {
+                std::fprintf(stderr,"vehicle seat case%llu root%x %s raw-CPU/stack/metadata differs\n",
+                    (unsigned long long)i,root,boot?"boot":"direct");
+                for(unsigned n=0;n<16;++n)if(cpu.g[n]!=vehicleLookupOutput.g[n])
+                    std::fprintf(stderr,"g%u:%llx/%llx\n",n,(unsigned long long)cpu.g[n],(unsigned long long)vehicleLookupOutput.g[n]);
+                return 1;
+            }
+        }
+    }
+    if(!nulls || !mapped || !found || std::any_of(positives.begin(),positives.end(),[](auto n){return !n;}))return 1;
+    std::printf("vehicle seats:%llu original roots/%llu direct+boot whole-CPU/stack/metadata checks/0; "
+        "roots%llu/%llu/%llu positive%llu/%llu/%llu null%llu membership%llu mapped%llu; original133ced0/tails intact\n",
+        (unsigned long long)cases,(unsigned long long)checks,(unsigned long long)roots[0],(unsigned long long)roots[1],(unsigned long long)roots[2],
+        (unsigned long long)positives[0],(unsigned long long)positives[1],(unsigned long long)positives[2],
+        (unsigned long long)nulls,(unsigned long long)found,(unsigned long long)mapped);
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    const bool vehicleSeatsOnly = argc == 4 && std::strcmp(argv[3], "--vehicle-seats") == 0;
     const bool vehicleModelOnly = argc == 4 && std::strcmp(argv[3], "--vehicle-model") == 0;
     const bool factoryOnly = argc == 4 && std::strcmp(argv[3], "--state") == 0;
     const bool childOnly = argc == 4 && std::strcmp(argv[3], "--child") == 0;
@@ -2001,12 +2101,13 @@ int main(int argc, char** argv) {
     const bool groupsOnly = argc == 4 && std::strcmp(argv[3], "--aa-groups") == 0;
     const bool gateOnly = argc == 4 && std::strcmp(argv[3], "--aa-gate") == 0;
     const bool tagsOnly = argc == 4 && std::strcmp(argv[3], "--move-tags") == 0;
-    if (argc != 2 && argc != 3 && !factoryOnly && !childOnly && !carOnly && !seatedOnly && !startupOnly && !rolesOnly && !helpersOnly && !packetsOnly && !selectionOnly && !initializeOnly && !gateOnly && !groupsOnly && !directorOnly && !cameraOnly && !seatRoleOnly && !personalityOnly && !vehicleModelOnly && !tagsOnly) return 2;
+    if (argc != 2 && argc != 3 && !factoryOnly && !childOnly && !carOnly && !seatedOnly && !startupOnly && !rolesOnly && !helpersOnly && !packetsOnly && !selectionOnly && !initializeOnly && !gateOnly && !groupsOnly && !directorOnly && !cameraOnly && !seatRoleOnly && !personalityOnly && !vehicleModelOnly && !vehicleSeatsOnly && !tagsOnly) return 2;
     const uint64_t cases = argc >= 3 ? std::strtoull(argv[2], nullptr, 10) : 100000;
     if (!cases) return 2;
     auto image = pe::map(argv[1]);
     imageBase = image.base;
     imageEnd = image.base+image.size;
+    if(vehicleSeatsOnly)return vehicleSeatChecks(image,cases);
     if(vehicleModelOnly)return vehicleModelChecks(image,cases);
     if(tagsOnly)return animationTagChecks(image,cases);
     if (factoryOnly) return factoryChecks(image, cases);

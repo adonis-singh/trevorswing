@@ -25,7 +25,7 @@ struct TrafficFixture final : tse::traffic::TrafficServices {
         case 0xe8de40:case 0xe89bb0:case 0x16d3980:case 0x16d3750:case 0xde87f0:case 0xdf5670:
         case 0x1b60c10:case 0x1bb0:case 0x15d1e30:
             tse::traffic::SeatedTaskCall(cpu,target);return;
-        case 0x13662f0:
+        case 0x13662f0:case 0x133ced0:
             if(!vehicle)liftBadTarget(0,rva);
             vehicle(cpu,target);return;
         // Canonical GameObject lifetime helpers run on the recorded native manager/pool state.
