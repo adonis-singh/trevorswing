@@ -1,7 +1,9 @@
 #include "input_atoms.h"
 #include <cstring>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <stdexcept>
 #include <utility>
 
@@ -21,19 +23,34 @@ uint64_t atomEntry(uint64_t table,uint32_t atom){
     return 0;
 }
 }
-InputCaseMap::InputCaseMap(std::span<const uint8_t> file){
+uint32_t readInputCaseMap(int32_t fd,const char* path,uint64_t& caseMap,InputCaseMapReadServices& services){
+    auto fatal=[&](){call(services.fatal,path);throw std::logic_error("input NLS fatal provider returned");};
+    std::array<uint8_t,2> header;
     auto word=[&](uint32_t offset){
-        if(uint64_t(offset)+2>file.size())throw std::runtime_error("input l_intl.nls truncated");
-        return uint16_t(file[offset]|uint16_t(file[offset+1])<<8);
+        if(call(services.read,fd,reinterpret_cast<uint64_t>(header.data()),uint64_t(2),uint64_t(offset))!=2)fatal();
+        const auto value=uint32_t(header[0]|uint16_t(header[1])<<8);if(!value)fatal();return value;
     };
-    // Native three pread headers choose the uppercase table, not the lowercase one.
-    const uint32_t first=word(0);if(!first)throw std::runtime_error("input l_intl.nls header");
-    const uint32_t second=word(first*2);if(!second)throw std::runtime_error("input l_intl.nls header");
-    const uint32_t offset=(first+second)*2,count=word(offset);
-    if(!count)throw std::runtime_error("input l_intl.nls header");
-    const uint32_t bytes=count*2-2;
-    if(uint64_t(offset)+2+bytes>file.size())throw std::runtime_error("input l_intl.nls case map truncated");
-    words_.reserve(bytes/2);for(uint32_t i=0;i<bytes;i+=2)words_.push_back(word(offset+2+i));
+    const uint32_t first=word(0),second=word(first*2),offset=(first+second)*2;
+    const uint32_t bytes=word(offset)*2-2;
+    caseMap=call(services.allocate,uint64_t(bytes));if(!caseMap)fatal();
+    if(call(services.read,fd,caseMap,uint64_t(bytes),uint64_t(offset+2))!=int64_t(bytes))fatal();
+    return bytes;
+}
+InputCaseMap::InputCaseMap(std::span<const uint8_t> file){
+    std::unique_ptr<void,decltype(&std::free)> allocation(nullptr,&std::free);uint64_t decoded=0;
+    InputCaseMapReadServices services{
+        [&](int32_t,uint64_t buffer,uint64_t bytes,uint64_t offset)->int64_t{
+            const auto available=offset<file.size()?std::min(bytes,uint64_t(file.size())-offset):0;
+            if(available)std::memcpy(reinterpret_cast<void*>(buffer),file.data()+offset,size_t(available));return int64_t(available);
+        },
+        [&](uint64_t bytes){allocation.reset(std::malloc(size_t(bytes)));return reinterpret_cast<uint64_t>(allocation.get());},
+        [](const char*){throw std::runtime_error("input l_intl.nls invalid");}
+    };
+    const auto bytes=readInputCaseMap(0,nullptr,decoded,services);words_.resize(bytes/2);
+    if(bytes)std::memcpy(words_.data(),allocation.get(),bytes);validate();
+}
+InputCaseMap::InputCaseMap(std::span<const uint16_t> words):words_(words.begin(),words.end()){validate();}
+void InputCaseMap::validate() const {
     if(words_.size()<256)throw std::runtime_error("input l_intl.nls case map index");
     for(uint32_t c=0;c<65536;++c){
         const auto a=uint32_t(words_[c>>8])+((c>>4)&15);

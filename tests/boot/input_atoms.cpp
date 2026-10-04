@@ -2,6 +2,7 @@
 #include "input_atoms.h"
 #include "native_elf.h"
 #include <array>
+#include <csetjmp>
 #include <cstdio>
 #include <cstdlib>
 #include <fcntl.h>
@@ -48,13 +49,41 @@ void* allocate(size_t bytes){
 }
 void deallocate(void* p){event(1,reinterpret_cast<uint64_t>(p));}
 int actualNlsFd;
+const char* nlsPath;
 uint64_t openNls(uint64_t root,const char* path,uint64_t,uint64_t,uint32_t flags,uint64_t mode,
                  uint32_t sharing,uint32_t disposition,uint32_t options){
     if(root||!path||flags||read<uint32_t>(mode)!=0x180||sharing!=1||disposition!=7||options!=0x60)
         throw std::runtime_error("native NLS open contract");
-    return at(0x900);
+    nlsPath=path;return at(0x900);
 }
 int unixNlsFd(uint64_t p){if(p!=at(0x900))throw std::runtime_error("native NLS fd object");return actualNlsFd;}
+struct NlsCall {
+    uint32_t kind;int32_t fd;uint64_t bytes,offset;uint32_t published;
+    bool operator==(const NlsCall&)const=default;
+};
+std::vector<NlsCall> nlsCalls;
+uint64_t* nlsMap;void* nlsAllocation;size_t nlsBytes;uint32_t nlsReads,nlsMode;
+bool nlsDiagnostic;std::jmp_buf nlsAbort;
+uint32_t nlsPublication(){return *nlsMap==at(0x980)?0:!*nlsMap?1:*nlsMap==reinterpret_cast<uint64_t>(nlsAllocation)?2:3;}
+ssize_t readNls(int fd,void* output,size_t bytes,off_t offset){
+    nlsCalls.push_back({0,fd,bytes,uint64_t(offset),nlsPublication()});++nlsReads;
+    const auto result=::pread(fd,output,bytes,offset);
+    if(nlsMode>=1&&nlsMode<=4&&nlsReads==nlsMode)return -1;
+    if(nlsMode>=5&&nlsMode<=7&&nlsReads==nlsMode-4)std::memset(output,0,2);
+    if(nlsMode==9&&nlsReads==3)write(reinterpret_cast<uint64_t>(output),0,uint16_t(1));
+    if(nlsMode==10&&nlsReads==4)write(reinterpret_cast<uint64_t>(output),0,uint16_t(0xffff));
+    return result;
+}
+void* allocateNls(size_t bytes){
+    if(nlsReads!=3)return std::malloc(bytes);
+    nlsCalls.push_back({1,0,bytes,0,nlsPublication()});nlsBytes=bytes;
+    return nlsAllocation=nlsMode==8?nullptr:std::malloc(bytes);
+}
+void fatalNls(const char* format,const char* path){
+    nlsDiagnostic=format==reinterpret_cast<const char*>(base()+0x92c50)&&path==nlsPath;
+    nlsCalls.push_back({2,0,0,0,nlsPublication()});std::longjmp(nlsAbort,1);
+}
+struct NlsFailure {};
 void bindLeaf(NativeElf& image,const char* name,uint64_t target){
     const uint8_t jump[6]={0xff,0x25,0,0,0,0};auto* address=image.memory+image.symbol(name);
     std::memcpy(address,jump,6);std::memcpy(address+6,&target,8);
@@ -84,7 +113,46 @@ int main(int argc,char** argv)try{
     const auto map=InputCaseMap::load(argv[2]);uint64_t checks=0,bad=0;
     auto check=[&](bool value){++checks;if(!value)++bad;};
     check(std::memcmp(reinterpret_cast<void*>(originalMap),map.words().data(),map.words().size_bytes())==0);
-    check(std::memcmp(image.memory+nlsRoot,nlsBody.data(),nlsBody.size())==0);::close(actualNlsFd);
+    check(std::memcmp(image.memory+nlsRoot,nlsBody.data(),nlsBody.size())==0);
+    const auto decoded=InputCaseMap(map.words());check(decoded.words().size_bytes()==map.words().size_bytes());
+    check(std::memcmp(decoded.words().data(),map.words().data(),map.words().size_bytes())==0);
+    // Retain the original complete NLS root for read/allocation/global/fatal comparisons.
+    const auto originalDir=read<uint64_t>(base(),0xb7cc0);
+    image.bind("malloc",&allocateNls);image.bind("pread",&readNls);bindLeaf(image,"fatal_error",reinterpret_cast<uint64_t>(&fatalNls));
+    uint64_t nlsChecks=0;
+    auto nlsCheck=[&](bool value){++nlsChecks;check(value);};
+    for(nlsMode=0;nlsMode<11;++nlsMode){
+        nlsMap=reinterpret_cast<uint64_t*>(image.memory+0xb8b78);*nlsMap=at(0x980);
+        nlsAllocation=nullptr;nlsBytes=0;nlsReads=0;nlsDiagnostic=true;nlsPath=nullptr;nlsCalls.clear();
+        bool expectedFailure;
+        if(setjmp(nlsAbort)==0){reinterpret_cast<NoArgs>(image.memory+nlsRoot)();expectedFailure=false;}
+        else expectedFailure=true;
+        const auto expectedCalls=nlsCalls;const auto expectedPublication=nlsPublication();const auto expectedBytes=nlsBytes;
+        std::vector<uint8_t> expectedPayload(expectedBytes);
+        if(nlsAllocation&&expectedBytes)std::memcpy(expectedPayload.data(),nlsAllocation,expectedBytes);
+        nlsCheck(nlsDiagnostic);std::free(nlsAllocation);if(expectedFailure)std::free(const_cast<char*>(nlsPath));
+        std::free(reinterpret_cast<void*>(read<uint64_t>(base(),0xb7cc0)));
+        uint64_t portableMap=at(0x980);nlsMap=&portableMap;nlsAllocation=nullptr;nlsBytes=0;nlsReads=0;nlsCalls.clear();
+        InputCaseMapReadServices parser{
+            [](int32_t fd,uint64_t output,uint64_t bytes,uint64_t offset){return int64_t(readNls(fd,reinterpret_cast<void*>(output),size_t(bytes),off_t(offset)));},
+            [](uint64_t bytes){return reinterpret_cast<uint64_t>(allocateNls(size_t(bytes)));},
+            [&](const char* path){nlsCheck(path==argv[2]);nlsCalls.push_back({2,0,0,0,nlsPublication()});throw NlsFailure{};}
+        };
+        bool actualFailure=false;uint32_t tableBytes=0;
+        try{tableBytes=readInputCaseMap(actualNlsFd,argv[2],portableMap,parser);}catch(const NlsFailure&){actualFailure=true;}
+        nlsCheck(actualFailure==expectedFailure);nlsCheck(nlsCalls==expectedCalls);nlsCheck(nlsPublication()==expectedPublication);
+        nlsCheck(nlsBytes==expectedBytes);
+        nlsCheck(!nlsAllocation||!expectedBytes||std::memcmp(nlsAllocation,expectedPayload.data(),expectedBytes)==0);
+        if(!actualFailure){
+            nlsCheck(tableBytes==expectedBytes);bool valid=true;
+            try{InputCaseMap fromRead(std::span<const uint16_t>(reinterpret_cast<const uint16_t*>(portableMap),tableBytes/2));}
+            catch(const std::runtime_error&){valid=false;}
+            nlsCheck(valid==(nlsMode==0));
+        }
+        std::free(nlsAllocation);
+        if(bad){std::fprintf(stderr,"NLS parser mismatch mode%u\n",nlsMode);return 1;}
+    }
+    write(base(),0xb8b78,originalMap);write(base(),0xb7cc0,originalDir);::close(actualNlsFd);
     image.bind("malloc",&allocate);image.bind("free",&deallocate);image.bind("memset",&std::memset);
     write(base()+0xb2340,8,base()+0xb79c0); // relocate the native type pointer, never its metadata
     using One=uint64_t(*)(uint64_t);using Atom=uint32_t(*)(uint64_t,InputUnicodeString*);
@@ -160,7 +228,7 @@ int main(int argc,char** argv)try{
     check(std::memcmp(image.memory+nlsRoot,nlsBody.data(),nlsBody.size())==0);
     InputAtomStorage storage;check(storage.userTable()==0);
     std::free(reinterpret_cast<void*>(originalMap));std::free(reinterpret_cast<void*>(read<uint64_t>(base(),0xb7cc0)));
-    std::printf("input_atoms cold600 retained5000 unicode65536 checks%llu mismatches%llu created%llu registered%llu removed%llu reused%llu failed%llu NLS%zu\n",
+    std::printf("input_atoms cold600 retained5000 unicode65536 checks%llu mismatches%llu created%llu registered%llu removed%llu reused%llu failed%llu NLS%zu parser11/%llu\n",
         (unsigned long long)checks,(unsigned long long)bad,(unsigned long long)created,(unsigned long long)registered,
-        (unsigned long long)removed,(unsigned long long)reused,(unsigned long long)failed,map.words().size_bytes());return bad?1:0;
+        (unsigned long long)removed,(unsigned long long)reused,(unsigned long long)failed,map.words().size_bytes(),(unsigned long long)nlsChecks);return bad?1:0;
 }catch(const std::exception& e){std::fprintf(stderr,"input atoms: %s\n",e.what());return 2;}

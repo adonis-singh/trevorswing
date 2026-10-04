@@ -6,15 +6,24 @@
 #include <vector>
 
 namespace tse::boot {
+struct InputCaseMapReadServices {
+    std::function<int64_t(int32_t fd,uint64_t buffer,uint64_t bytes,uint64_t offset)> read;
+    std::function<uint64_t(uint64_t bytes)> allocate;
+    std::function<void(const char* path)> fatal; // native invalid-file diagnostic, must not return
+};
+// Native7e993..7ea57: three headers, malloc, live casemap write, then payload read.
+uint32_t readInputCaseMap(int32_t fd,const char* path,uint64_t& caseMap,InputCaseMapReadServices&);
 class InputCaseMap {
 public:
     // Decode the actual installed l_intl.nls data consumed by load_intl_file.
     explicit InputCaseMap(std::span<const uint8_t> file);
+    explicit InputCaseMap(std::span<const uint16_t> decodedWords);
     static InputCaseMap load(const std::filesystem::path&);
     uint16_t upper(uint16_t) const;
     std::span<const uint16_t> words() const {return words_;}
 private:
     std::vector<uint16_t> words_;
+    void validate() const;
 };
 uint32_t hashInputUnicode(InputUnicodeString,uint32_t buckets,const InputCaseMap&);
 int32_t compareInputUnicode(uint64_t left,uint64_t right,uint32_t bytes,const InputCaseMap&);
