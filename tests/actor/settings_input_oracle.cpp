@@ -1,5 +1,5 @@
 // Original settings bootstrap decoder, profile matcher, lexer, units and filters.
-// Imported character/string operations use the installed Wine UCRT, not replacement token answers.
+// Imported character/string operations use the installed Wine UCRT; its locale provider is controlled.
 #include "msm2/settings.h"
 #include "pe.h"
 #include <algorithm>
@@ -21,6 +21,8 @@ uint64_t Random() { state^=state<<13; state^=state>>7; state^=state<<17; return 
 void Dirty(void* p,size_t n) { auto* b=static_cast<uint8_t*>(p); while(n--) *b++=uint8_t(Random()); }
 Reader reader,savedReader,expectedReader;
 Token token,savedToken,expectedToken;
+std::array<uint8_t,0x30> localeInfo{};
+void* MSABI NativeLocale() { return localeInfo.data(); }
 std::jmp_buf failureJump;
 bool fatal;
 std::string fatalText;
@@ -85,6 +87,11 @@ int main() {
     const std::string home=std::getenv("HOME");
     auto exe=ts::PeImage::load(home+"/Games/MSM2/Spider-Man2.exe");
     const auto crt=ts::PeImage::load(home+"/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll");
+    // Wine59660 obtains locinfo through a Windows TLS thread. Supply the C-locale provider only;
+    // original_isctype_l and the installed classification table still calculate every answer.
+    Write(localeInfo.data(),reinterpret_cast<const uint16_t*>(crt.export_va("_wctype"))+1);
+    Write<uint32_t>(localeInfo.data()+8,1);
+    crt.patch_jump(0x59660,reinterpret_cast<void*>(&NativeLocale));
     for (const char* name : {"isspace","isdigit"}) exe.set_import(std::string("api-ms-win-crt-string-l1-1-0.dll!")+name,reinterpret_cast<void*>(crt.export_va(name)));
     for (const char* name : {"memcmp","memcpy","memchr"}) exe.set_import(std::string("vcruntime140.dll!")+name,reinterpret_cast<void*>(crt.export_va(name)));
     exe.patch_jump(0x3151b60,reinterpret_cast<void*>(&NativeFatal));
