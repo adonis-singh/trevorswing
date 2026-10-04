@@ -26,17 +26,31 @@
 #include <cstring>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <type_traits>
 #include <utility>
 
+#if defined(__x86_64__)
+#include <immintrin.h>
+#endif
 #if defined(__x86_64__) && !defined(TSE_SIMD_PORTABLE)
 #define TSE_SIMD_NATIVE 1
-#include <immintrin.h>
 #else
 #define TSE_SIMD_NATIVE 0
 #endif
 
 namespace tse::simd {
+
+// Physical RDTSC boundary for GTA's protected startup (54fac after self-decode).
+// TSE_SIMD_PORTABLE changes arithmetic, not the host's physical counter. Other
+// architectures expose unavailable until a checked counter contract exists.
+inline std::optional<uint64_t> hardwareTimestampCounter() {
+#if defined(__x86_64__)
+  return __rdtsc();
+#else
+  return {};
+#endif
+}
 
 // The streamer's full memory barrier (GTA 0x127987f); C++ keeps it portable across host architectures.
 inline void mfence() { std::atomic_thread_fence(std::memory_order_seq_cst); }

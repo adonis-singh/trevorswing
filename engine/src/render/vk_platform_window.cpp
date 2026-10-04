@@ -1,6 +1,7 @@
 #include "tse/platform_window.h"
 #if defined(__linux__)
 #include <time.h>
+#include <sys/time.h>
 #endif
 #include "tse/render_device.h"
 #include <vulkan/vulkan.h>
@@ -412,6 +413,26 @@ std::optional<uint32_t> PlatformVideo::nativeUptime() const {
     return uint32_t(uint64_t(sample.tv_sec)*1000+uint64_t(sample.tv_nsec)/1000000);
 #else
     return {};
+#endif
+}
+std::optional<WindowTimeSample> PlatformVideo::wallTime() const {
+    mainThread();
+#if defined(__linux__)
+    timeval sample{};
+    if(gettimeofday(&sample,nullptr))throw std::runtime_error("platform wall clock unavailable");
+    return WindowTimeSample{sample.tv_sec,sample.tv_usec};
+#else
+    return {};
+#endif
+}
+std::optional<WindowTimeSample> PlatformVideo::monotonicTime(bool raw) const {
+    mainThread();
+#if defined(__linux__)
+    timespec sample{};
+    if(clock_gettime(raw?CLOCK_MONOTONIC_RAW:CLOCK_MONOTONIC,&sample))return {};
+    return WindowTimeSample{sample.tv_sec,sample.tv_nsec};
+#else
+    (void)raw;return {};
 #endif
 }
 void* PlatformVideo::defaultCursor() const {mainThread();auto* cursor=SDL_GetDefaultCursor();checked(cursor,"SDL default cursor");return cursor;}

@@ -32,6 +32,7 @@ struct WindowClockSample {
     WindowEventClock clock;
     uint32_t timestampMs; // same wrapping domain as native event timestamps
 };
+struct WindowTimeSample {int64_t seconds,subseconds;};
 // X11 packet state, before interpreting button edges as Win32 input. Button N
 // occupies bit N-1; core packets know only1..5, XI2 may report more. Consumers
 // must check knownButtons rather than treating an absent higher bit as released.
@@ -95,6 +96,12 @@ public:
     // WinMM/GetTickCount domain of this Wine reference: Linux monotonic RAW,
     // wrapping milliseconds. Distinct from X11 event time; unavailable elsewhere.
     std::optional<uint32_t> nativeUptime() const;
+    // Installed OS clock leaves used by boot's retained shared-time writer.
+    // wallTime subseconds are microseconds; monotonicTime uses nanoseconds.
+    // These query actual clocks and do not pump input or refresh the guest cache.
+    // Unsupported hosts return unavailable; raw failure permits the native fallback.
+    std::optional<WindowTimeSample> wallTime() const;
+    std::optional<WindowTimeSample> monotonicTime(bool raw) const;
     void* defaultCursor() const; // borrowed actual SDL cursor, valid while video remains initialized
     void setCursor(void* cursor);
     bool cursorVisible() const;
