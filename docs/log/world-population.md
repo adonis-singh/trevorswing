@@ -435,3 +435,9 @@
 - Canonical1dc1f50 fourteenth physics slice additionally composed using owner's currentTEB/fullCPU
   API;owner15.12M0 proof stays separate. BootWorldFrame11void+70fullCPU roots. Native startup has
   never returned;world caller,live handles,pools/residency,actor and reference producers remain open.
+
+## 2026-10-04 03:22 — Actual population flags and manager reset
+
+- Published c78c306f7d467ca3ef7524d52df476a2e654110a Linux/Windows PASS; flags/budget four targeted CTests PASS. Native1332470 direct+boot each100000 cases/300000 fullCPU,heap,stack checks0. Budget fixture now uses original+canonical flags reader as well as existing quality interpolation/getter; obsolete controlled flags stub removed. Each budget route50000 cases/299520 controlled calls/250000 checks0,7143 null zones,9520 sqrt imports,20744 positive budgets. d8cd20 body SHA unchanged; settings/player/sqrt services and parent population-cycle composition remain open. Evidence population-flags-{pin.txt,suite.log,body-check.json}.
+- Published62db24edd0a4b4223dce01df50cdbd17030ae6b7 Linux/Windows PASS; world init/list/manager6/6 CTests PASS. Complete153-byte1597e0 reset direct+boot each50000 cases/409722 controlled calls/200000 fullCPU,heap,stack,order checks0;25000 allocations,334722 frees,2942 empty chains. Retained slots,zero-capacity allocation,slot0 encoding and linked payload releases are native. Existing9412e0/940940 body SHAs unchanged. Allocation/free andccca30 tail are controlled in this root oracle and mandatory at runtime. Evidence world-manager-{pin.txt,suite.log,body-check.json}.
+- BootWorldFrame now11 void+72 fullCPU roots. Ambient transferred narrowccca30 closure/API/recipe boundary03:15; existing ambient body must remain canonical, with fullCPU18d0 service. No fullboot, live world frame, handles/residency or Feel claim.
