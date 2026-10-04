@@ -1196,3 +1196,33 @@ Shared677019b51 packet composition completes nine focused modes10.1M/0,
 Actualhelpers117672 appends/directwriters171428 retained. Aggregate asserts
 positive coverage and source identity; construction/commands/shared/verdict.json.
 This supersedes the pending shared verdict above. No live/seat/IK/Game/Feel claim.
+
+## 2026-10-04 09:45 — native cached-role selection
+
+World transferred existing16e7d50 completion/export09:37. Native69-instruction
+body now complete,30 old guards removed; required e8de40/1b38870/15c9630/
+4d7570 boundaries preserve all4 CALL slots and defined stack arguments.
+Task+248 cached role is written before validation, then retained only if its
+validation/current-global/resource checks pass. Otherwise native seat descriptor
++24 or its nested role+10/+8 supplies the value; null vehicle/descriptor falls
+back to actual47a0698 default. No new registry/resource/cache provider.
+
+Only this1 of1290 canonical DD bodies changes;all1289 others byte-exact,
+no added/removed bodies. Existing SeatedTaskCall+ordinary boot fallback route
+the getter on full caller CPU/stack/TLS;49 vehicle roots. Existing2 known-root
+command overrides unchanged. Source body-audit.json pins the narrow change.
+
+Existingoracle --aa-selection keeps actualoriginal startup,helpers,packet
+writers and getter unpatched. Required validation/resource/player/heap services
+controlled identically;ctors/seat lookup/reference registry remainactual.
+Directgetter tests null vehicle,missing descriptor,cached default/nondefault,
+validator no-result/value-write,globals/resource availability,nested/default
+fallbacks and six output aliases (including cache field/pointer and descriptor).
+Native+portable development each100k startup900k+200k helpers1.2M+200k writers
+1.2M+100k getters800k=4.1M checks0. Directgetter42198 validations/16908 cached/
+83092 fallbacks;helper115900 appends,directwriter171428. Prior9modes10.1M0
+retained. One shared677019b51 snapshot+3owned changed units,unchanged source
+fingerprints asserted;construction/selection/{body-audit.json,dev.status,
+dev.exit,native.log,portable.log,native-*.log,portable-*.log}. Shared regression
+pending publication. Live native providers/heap/owningped/seats/IK/Game remain
+required;oldoriginal-record discrepancies and MoVE PRE gaps unchanged.

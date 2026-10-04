@@ -71,7 +71,7 @@ import capstone
 from gta5 import BASE, img
 im = img()
 md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
-for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20, 0x16d9240, 0x16e3610, 0x16e36a0, 0x162d430, 0x162d380):
+for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20, 0x16d9240, 0x16e3610, 0x16e36a0, 0x16e7d50, 0x162d430, 0x162d380):
     begin, end = im.func_of(routine, root=False)
     for ins in md.disasm(im.bytes(begin, end - begin), BASE + begin):
         print(f'{ins.address - BASE:x}')
@@ -83,7 +83,7 @@ PY
              --entry '16d9240=initializeSeatedTask=rcx:ptr->eax' --export 16d9240
              --entry '16e3610=controlSeatedAnimation=rcx:ptr,rdx:u32->void' --export 16e3610
              --entry '16e36a0=synchronizeSeatedAnimation=rcx:ptr->void' --export 16e36a0
-             --export 162d430 --export 162d380
+             --export 16e7d50 --export 162d430 --export 162d380
              --root 1fc2c70)  # Retain the existing allocation tree after its callers acquire required services.
     local factory_sites=()
     mapfile -t factory_sites < <(python3 - <<'PY'
@@ -94,7 +94,7 @@ from gta5 import BASE, img
 im = img()
 md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
 md.detail = True
-for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20, 0x16d9240, 0x16e3610, 0x16e36a0, 0x162d430, 0x162d380):
+for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20, 0x16d9240, 0x16e3610, 0x16e36a0, 0x16e7d50, 0x162d430, 0x162d380):
     begin, end = im.func_of(routine, root=False)
     for ins in md.disasm(im.bytes(begin, end - begin), BASE + begin):
         if ins.address - BASE == 0x16e3691:

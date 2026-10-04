@@ -411,19 +411,21 @@ struct StartupFixture final : tse::traffic::TrafficServices {
         alignas(16) std::array<uint8_t,0x80> physics{},auxiliary{};
         alignas(16) std::array<uint8_t,0x40> descriptor{},control{},pedModel{},role{},move{},parameters{},roleManager{},playerManager{};
         alignas(16) std::array<uint8_t,0x200> graph{},commands{};
+        alignas(16) std::array<uint8_t,0x40> cachedRole{};
         alignas(16) std::array<uint8_t,0x1700> player{};
         alignas(16) std::array<uint8_t,0x600> vehicleModel{};
         ReferenceState references;
-        std::array<uint64_t,37> calls{};
+        std::array<uint64_t,38> calls{};
         std::array<uint32_t,8> tagValues{};
         uint64_t playerPointer{};
         uint32_t random{};
         bool contactAllowed{},controlAllowed{},profileAllowed{},roleAvailable{},roleActive{},roleStart{},roleHelper{};
+        bool roleValid{},roleReset{},rolePed{},descriptorPresent{};
         bool operator==(const State&) const=default;
     } state;
     tse::traffic::BootTrafficServices boot;
     std::vector<Event> events;
-    bool actualHelpers{},actualCommands{};
+    bool actualHelpers{},actualCommands{},actualRoles{};
     uint64_t task() {return reinterpret_cast<uint64_t>(state.task.data()+16);}
     uint64_t auxiliary() {return reinterpret_cast<uint64_t>(state.auxiliary.data()+16);}
     uint64_t invoke(uint64_t target,uint64_t a,uint64_t b,uint64_t c,uint64_t d,uint64_t rsp,uint32_t xmm0,uint32_t xmm2) {
@@ -481,6 +483,7 @@ struct StartupFixture final : tse::traffic::TrafficServices {
         case 0x162d430:slot=34;event.b=uint32_t(b);event.c=*reinterpret_cast<const uint32_t*>(c);break;
         case 0x16d8a40:slot=35;break;
         case 0x1fc2c70:slot=36;break;
+        case 0x15c9630:slot=37;event.a=*reinterpret_cast<const uint32_t*>(a);break;
         case 0xe08af0:slot=23;event.b=b;break;
         default:liftBadTarget(0x16d9240,target);
         }
@@ -494,7 +497,7 @@ struct StartupFixture final : tse::traffic::TrafficServices {
             *reinterpret_cast<const uint64_t*>(b+0x10d8)!=0; // Explicit controller-query inputs.
         case 0xd62460:put(reinterpret_cast<void*>(a+0x28),state.calls[slot]);break;
         case 0xdec150:return reinterpret_cast<uint64_t>(state.descriptor.data());
-        case 0x1b38870:return 0;
+        case 0x1b38870:return state.rolePed;
         case 0xcd4070:
             if(uint32_t(b)!=1 && uint32_t(b)!=2 && uint32_t(b)!=5 && uint32_t(b)!=10 && uint32_t(b)!=16)
                 liftBadTarget(0x16d96e4,b);
@@ -509,7 +512,8 @@ struct StartupFixture final : tse::traffic::TrafficServices {
         case 0xd616b0:put(reinterpret_cast<void*>(a+0x18),uint32_t(b));break;
         case 0x4d7570:return state.roleAvailable;
         case 0x4d6cf0:return state.roleActive;
-        case 0xe8de40:return state.random%13?reinterpret_cast<uint64_t>(state.descriptor.data()):0;
+        case 0xe8de40:return (actualRoles?state.descriptorPresent:state.random%13!=0)?
+            reinterpret_cast<uint64_t>(state.descriptor.data()):0;
         case 0x16e3310:return state.roleStart;
         case 0x15c95c0:put(reinterpret_cast<void*>(b),*reinterpret_cast<const uint32_t*>(state.graph.data()+0x18));break;
         case 0x15d7850:put(state.graph.data()+0x18,uint32_t(event.b));break;
@@ -530,6 +534,9 @@ struct StartupFixture final : tse::traffic::TrafficServices {
         case 0x16d8a40:return (state.random>>4)&1;
         case 0x1fc2c70:
             put(reinterpret_cast<void*>(a+0x52),uint16_t(*reinterpret_cast<const uint16_t*>(a+0x52)+1));break;
+        case 0x15c9630:
+            if(state.roleReset)put(reinterpret_cast<void*>(a),*reinterpret_cast<const uint32_t*>(G(0x47a0698)));
+            return state.roleValid?reinterpret_cast<uint64_t>(state.cachedRole.data()):0;
         case 0xe08af0:return state.random&1;
         }
         return state.calls[slot];
@@ -542,6 +549,7 @@ struct StartupFixture final : tse::traffic::TrafficServices {
         if(actualCommands && (rva==0x162d430 || rva==0x162d380)) {
             boot.call(cpu,target,imported);return;
         }
+        if(actualRoles && rva==0x16e7d50) {boot.call(cpu,target,imported);return;}
         switch(rva) {
         case 0xe939c0:case 0x18a0:case 0xe0b060:case 0x165a480:case 0xd62460:
         case 0xdec150:case 0x1b38870:case 0xcd4070:case 0x512292c:
@@ -550,7 +558,7 @@ struct StartupFixture final : tse::traffic::TrafficServices {
         case 0x4d7570:case 0x4d6cf0:case 0xe8de40:case 0x16e3310:case 0x15c95c0:case 0x15d7850:
         case 0xdfbec0:case 0x16e3610:case 0x16e36a0:case 0x16e39e0:case 0x16d26b0:case 0x16e3120:
         case 0x160120:case 0x16e7d50:case 0x4d7000:case 0x15f0c0:case 0x16e40e0:
-        case 0x162d380:case 0x162d430:case 0x16d8a40:case 0x1fc2c70:case 0xe08af0:
+        case 0x162d380:case 0x162d430:case 0x16d8a40:case 0x1fc2c70:case 0xe08af0:case 0x15c9630:
             if(imported!=(rva==0x512292c))liftBadTarget(0x16d9240,rva);
             cpu.g[0]=invoke(rva,cpu.g[1],cpu.g[2],cpu.g[8],cpu.g[9],cpu.g[4],
                 std::bit_cast<uint32_t>(simd::cvtss_f32(cpu.x[0])),std::bit_cast<uint32_t>(simd::cvtss_f32(cpu.x[2])));return;
@@ -570,7 +578,7 @@ uint64_t __attribute__((ms_abi)) startupNativeBody(uint64_t a,uint64_t b,uint64_
 asm(".text\n.global startupNativeLeaf\nstartupNativeLeaf:\n"
     "mov %r11,startupLeafTarget(%rip)\nmov %rsp,startupLeafRsp(%rip)\nmovd %xmm0,startupLeafXmm0(%rip)\n"
     "movd %xmm2,startupLeafXmm2(%rip)\njmp startupNativeBody\n");
-int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=false,bool packets=false) {
+int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=false,bool packets=false,bool selection=false) {
     // Controller query and transition inputs are explicit. Actual ctor, seat lookup and registry are unmodified.
     constexpr std::array<std::pair<uint32_t,uint32_t>,34> callees{{
         {0x16d92e3,0xe939c0},{0x16d931c,0xdec150},{0x16d936e,0x18a0},{0x16d93d3,0xe0b060},
@@ -595,12 +603,18 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
             {0x16e38c8,0x162d430},{0x16e38e0,0x162d430},{0x16e38ef,0x16d8a40},{0x16e3900,0x162d430},
             {0x16e3947,0x1fc2c70}}};
         for(auto item:helperCallees)
-            if(!packets || (item.second!=0x162d430 && item.second!=0x162d380))patches.push_back(item);
+            if((!packets || (item.second!=0x162d430 && item.second!=0x162d380)) &&
+               (!selection || item.second!=0x16e7d50))patches.push_back(item);
         if(packets) {
             constexpr std::array<std::pair<uint32_t,uint32_t>,3> packetCallees{{
                 {0x162d46d,0x1fc2c70},{0x162d4b6,0x1fc2c70},{0x162d3bc,0x1fc2c70}}};
             patches.insert(patches.end(),packetCallees.begin(),packetCallees.end());
         }
+    }
+    if(selection) {
+        constexpr std::array<std::pair<uint32_t,uint32_t>,4> roleCallees{{
+            {0x16e7d72,0xe8de40},{0x16e7da4,0x1b38870},{0x16e7de1,0x15c9630},{0x16e7e26,0x4d7570}}};
+        patches.insert(patches.end(),roleCallees.begin(),roleCallees.end());
     }
     auto* thunks=static_cast<uint8_t*>(mmap(reinterpret_cast<void*>(image.base+image.size+0x100000),
         4096,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0));
@@ -621,6 +635,7 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
     put(reinterpret_cast<void*>(image.va(0x47b5970)),uint8_t(1));
     put(reinterpret_cast<void*>(image.va(0x2e97430)),uint64_t(0));
     StartupFixture fixture;startupFixture=&fixture;fixture.actualHelpers=helpers;fixture.actualCommands=packets;
+    fixture.actualRoles=selection;
     tse::traffic::TrafficServiceScope serviceScope(fixture);
     tse::veh::BootVehicleBindings vehicleBindings(fixture);
     using NativeCtor=void*(__attribute__((ms_abi)) *)(void*,void*,void*);
@@ -636,6 +651,8 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
     using NativeFloat=void(__attribute__((ms_abi)) *)(void*,const uint32_t*,float);
     const auto nativeBool=reinterpret_cast<NativeBool>(image.va(0x162d430));
     const auto nativeFloat=reinterpret_cast<NativeFloat>(image.va(0x162d380));
+    using NativeRole=uint32_t*(__attribute__((ms_abi)) *)(void*,uint32_t*);
+    const auto nativeRole=reinterpret_cast<NativeRole>(image.va(0x16e7d50));
     alignas(16) std::array<uint8_t,0x10000> stack{};
     const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x100+8);
     std::mt19937_64 random(0x16d9240);
@@ -644,6 +661,8 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
     std::array<uint64_t,12> roleCalls{};
     std::array<uint64_t,9> helperCalls{};
     uint64_t helperChecks=0,commands=0,packetChecks=0,packetAppends=0,packetGrowth=0;
+    uint64_t selectionChecks=0,validations=0,cached=0,fallback=0;
+    std::array<uint64_t,6> outputAliases{};
     for(uint64_t i=0;i<cases;++i) {
         fixture.state={};
         for(auto& byte:fixture.state.task)byte=uint8_t(random());
@@ -720,6 +739,15 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
             put(segment+0x52,uint16_t(i%3+(i%5?1:0)));
             put(fixture.state.commands.data(),uint16_t(i%4));
         }
+        if(selection) {
+            const auto defaultRole=*reinterpret_cast<const uint32_t*>(image.va(0x47a0698));
+            put(reinterpret_cast<void*>(task+0x248),i%3?reinterpret_cast<uint64_t>(fixture.state.cachedRole.data()):uint64_t(0));
+            put(fixture.state.cachedRole.data()+4,i%5?uint32_t(0x193d658b):defaultRole);
+            put(fixture.state.role.data()+0x18,i%7?uint32_t(0x8429c731):defaultRole);
+            put(fixture.state.role.data()+8,reinterpret_cast<uint64_t>(fixture.state.role.data()+0x18));
+            fixture.state.roleValid=(i/11)%2;fixture.state.roleReset=i%19==0;
+            fixture.state.rolePed=i%23==0;fixture.state.descriptorPresent=i%13!=0;
+        }
         put(reinterpret_cast<void*>(image.va(0x2e97268)),uint32_t(random()));
         if(i%4==0) {
             ++prior;
@@ -748,6 +776,37 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
             if(got!=result || fixture.state!=after || fixture.events!=events) {
                 std::fprintf(stderr,"AA startup case%llu route%u return/state/registry/services differs\n",
                     (unsigned long long)i,route);return 1;
+            }
+        }
+        if(selection) {
+            fixture.state=before;fixture.events.clear();
+            if(i%7==0)put(reinterpret_cast<void*>(task+0x1a8),uint64_t(0));
+            std::array<uint32_t*,6> outputs{
+                reinterpret_cast<uint32_t*>(fixture.state.role.data()+0x38),
+                reinterpret_cast<uint32_t*>(fixture.state.cachedRole.data()+4),
+                reinterpret_cast<uint32_t*>(fixture.state.descriptor.data()+0x24),
+                reinterpret_cast<uint32_t*>(fixture.state.graph.data()+0x18),
+                reinterpret_cast<uint32_t*>(task+0x238),reinterpret_cast<uint32_t*>(task+0x248)};
+            auto* output=outputs[i%outputs.size()];++outputAliases[i%outputs.size()];
+            const auto selectionBefore=fixture.state;
+            if(nativeRole(reinterpret_cast<void*>(task),output)!=output)return 1;
+            const auto selectionAfter=fixture.state;const auto selectionEvents=fixture.events;
+            validations+=selectionAfter.calls[37];
+            if(*output==uint32_t(0x193d658b))++cached;else ++fallback;
+            for(unsigned route=0;route<2;++route) {
+                fixture.state=selectionBefore;fixture.events.clear();
+                LiftCpu cpu{};cpu.g[4]=rsp;cpu.g[1]=task;cpu.g[2]=reinterpret_cast<uint64_t>(output);
+                if(route==0)tse::traffic::SeatedTaskCall(cpu,G(0x16e7d50));
+                else {
+                    tse::boot::CallbackRegisters regs{};regs.gpr[1]=task;regs.gpr[2]=cpu.g[2];
+                    tse::boot::runCallback(rsp,G(0x16e7d50),regs);cpu.g[0]=regs.gpr[0];cpu.g[4]=regs.gpr[4];
+                }
+                selectionChecks+=4;
+                if(cpu.g[0]!=reinterpret_cast<uint64_t>(output) || cpu.g[4]!=rsp ||
+                   fixture.state!=selectionAfter || fixture.events!=selectionEvents) {
+                    std::fprintf(stderr,"AA role selection case%llu route%u return/stack/state/order differs\n",
+                        (unsigned long long)i,route);return 1;
+                }
             }
         }
         if(helpers)for(auto target:{0x16e3610u,0x16e36a0u}) {
@@ -837,15 +896,20 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
     if(packets)std::printf("MoVE packet writers:%llu original callers/%llu direct+boot state/order/stack checks/0; "
         "%llu command appends/%llu controlled growth calls\n",(unsigned long long)(2*cases),
         (unsigned long long)packetChecks,(unsigned long long)packetAppends,(unsigned long long)packetGrowth);
+    if(selection)std::printf("seated role selection:%llu original callers/%llu direct+boot return/stack/state/order checks/0; "
+        "%llu validations/%llu cached/%llu fallbacks; six output aliases\n",(unsigned long long)cases,
+        (unsigned long long)selectionChecks,(unsigned long long)validations,(unsigned long long)cached,(unsigned long long)fallback);
     bool roleCoverage=true;
     if(roles)for(size_t n=0;n<roleCalls.size();++n)
         if((!helpers || (n!=7 && n!=8)) && !roleCalls[n])roleCoverage=false;
     bool helperCoverage=true;
     if(helpers)for(size_t n=0;n<helperCalls.size();++n)
-        if((!packets || (n!=5 && n!=6)) && !helperCalls[n])helperCoverage=false;
+        if((!packets || (n!=5 && n!=6)) && (!selection || n!=1) && !helperCalls[n])helperCoverage=false;
     return allocations&&prior&&early&&timers&&baseTransitions &&
         std::all_of(controllerCalls.begin(),controllerCalls.end(),[](auto count){return count!=0;}) &&
-        roleCoverage && (!helpers || (commands && helperCoverage)) && (!packets || (packetAppends && packetGrowth))?0:1;
+        roleCoverage && (!helpers || (commands && helperCoverage)) && (!packets || (packetAppends && packetGrowth)) &&
+        (!selection || (validations && cached && fallback &&
+            std::all_of(outputAliases.begin(),outputAliases.end(),[](auto count){return count!=0;})))?0:1;
 }
 
 int animationTagChecks(pe::Image& image,uint64_t cases) {
@@ -1056,8 +1120,9 @@ int main(int argc, char** argv) {
     const bool rolesOnly = argc == 4 && std::strcmp(argv[3], "--aa-roles") == 0;
     const bool helpersOnly = argc == 4 && std::strcmp(argv[3], "--aa-helpers") == 0;
     const bool packetsOnly = argc == 4 && std::strcmp(argv[3], "--aa-commands") == 0;
+    const bool selectionOnly = argc == 4 && std::strcmp(argv[3], "--aa-selection") == 0;
     const bool tagsOnly = argc == 4 && std::strcmp(argv[3], "--move-tags") == 0;
-    if (argc != 2 && argc != 3 && !factoryOnly && !childOnly && !carOnly && !seatedOnly && !startupOnly && !rolesOnly && !helpersOnly && !packetsOnly && !tagsOnly) return 2;
+    if (argc != 2 && argc != 3 && !factoryOnly && !childOnly && !carOnly && !seatedOnly && !startupOnly && !rolesOnly && !helpersOnly && !packetsOnly && !selectionOnly && !tagsOnly) return 2;
     const uint64_t cases = argc >= 3 ? std::strtoull(argv[2], nullptr, 10) : 100000;
     if (!cases) return 2;
     auto image = pe::map(argv[1]);
@@ -1066,8 +1131,9 @@ int main(int argc, char** argv) {
     if(tagsOnly)return animationTagChecks(image,cases);
     if (factoryOnly) return factoryChecks(image, cases);
     if (seatedOnly) return seatedStateChecks(image, cases);
-    if (startupOnly || rolesOnly || helpersOnly || packetsOnly)
-        return startupChecks(image,cases,rolesOnly||helpersOnly||packetsOnly,helpersOnly||packetsOnly,packetsOnly);
+    if (startupOnly || rolesOnly || helpersOnly || packetsOnly || selectionOnly)
+        return startupChecks(image,cases,rolesOnly||helpersOnly||packetsOnly||selectionOnly,
+            helpersOnly||packetsOnly||selectionOnly,packetsOnly||selectionOnly,selectionOnly);
     if (childOnly || carOnly) return childChecks(image,cases,carOnly);
     using Native = void*(__attribute__((ms_abi)) *)(void*, void*, int32_t, int32_t,
                                                    const void*, float, float, void*, const void*);
