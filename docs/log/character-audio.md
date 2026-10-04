@@ -1513,3 +1513,39 @@ No rendered session; no contact sheet/audible/recorded-set acceptance claimed.
 NormalWwise consumer4d82b80, actual Actor/asset+banks/playingregistry/thread/delay
 startup and positioned Player still required. GTAcontact source creators now
 physics-runtime-owned; no GTA audio edits in this workstream.
+
+## 2026-10-04 07:22 — Actual callback/delay scatter queue
+
+Existing command files now port complete3097700 constructor/30978c0 initialize/
+3097930 peek/3097b80 consume/3097bd0 reset/3097bf0 scatter-copy. SourceMessageQueue
+borrows native storage0/capacityc/read10/packedwrite20. Native partial constructor
+writes and64-bit initialize shift/truncation retained. Peek/consume preserve
+unsigned packed-index subtraction, wrap normalization,64-bit size gate and field
+load order. Producer prevalidates every chunk before copying, keeps strict read
+guard on wrapped writes, copies each chunk in native order, then publishes low32
+write/high32 max contiguous-end. Nonpositive counts still normalize final packed
+indices. Native source/header overlaps retained via portable memmove (original
+WineCRT memcpy unchanged in oracle). read/write acquire/release atomic references
+preserve published lifetime; producer serialization/storage allocation/quiesced
+init/reset remain caller-owned. No new common-reader or engine/Game edits.
+
+Same command oracle:10k init/constructor/reset,100k rawpeek/consume cases,10k
+retained24-step lifetimes and50k storage/header aliases;985558 added wholeheap/
+return/partialfield/guards checks0 native+portable each. 91961 successful copies/
+44859 failures/423 wraps/182243 buffer sources/1197 actual source-destination
+overlaps/58453 nonpositive counts. Original six bodies +actual WineCRT memcpy
+retained, not controlled queue answers. Logs source-message-queue-{oracle,portable}.log.
+
+Retained SourcePost consumer fixture now runs both overwrite-on-consume service
+mode and actual9f6a620 ring mode on the same3006 live sources/1486 loops. Native
+consumer's Peek/Consume original code is restored unchanged for actual mode;
+ported parent borrows checked real queue directly. Queue storage/indices included
+in full snapshot; callback pool cleanup/repost/service trace and full20B consume
+agree,24048 composed checks0 each (prior12024 still retained). Combinedcommand
+10109617/0 perbuild. Runtime callback/delay providers can reuse this same API;
+actual Actor/banks/registry/thread producers+normalWwise consumer/positioned PCM
+still required. No recorded-set verification or audible/Feel claim.
+
+Previous consumer7415f97d8 shared sound/source/release/command4/4PASS29.41s,
+Linux/Windows. Queue-specific shared proof follows publication. Delayed native
+consumer2d51340 complete252-line source read next; no implementation yet.

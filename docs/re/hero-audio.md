@@ -517,3 +517,14 @@ combinedcommands9112035/0; fullheap/globals/guards/cross-stage order, original
 consumer+checked children intact. Actual Actor/banks/registry/thread/delay/normal
 consumer/positioned PCM remainopen. Callback6f6158ea4 shared5/5PASS42.52s including
 fulltube20k/19972built0 after canonicalhalf fix.
+
+
+Actual source callback/delay queue3097700/30978c0/3097930/3097b80/3097bd0/3097bf0
+now shares one borrowed SourceMessageQueue API in existing command files. Partial
+init, packed producer/end, wrap/read guard, unsigned raw-size and ordered scatter
+copy retained; storage/thread/serialization remain actual caller requirements.
+Native+portable985558 fullheap/guard/return checks0,1197 actual overlaps/50k header
+aliases/423 wraps. Source callback consumer adds actual original queue reader/
+consume composition:3006 retained lifetimes/1486loops/24048 checks0,combined
+commands10109617/0. Actual normal consumer/Actor/banks/registry/thread/positioned
+PCM still open. Consumer7415f97d8 shared4/4PASS29.41s.

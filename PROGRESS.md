@@ -1478,6 +1478,22 @@ sharedcommand result follows.
   after canonical half rounding fix. Native normal consumer/thread/Actor startup
   and positioned Player remain open. No rendered session.
 
+## 2026-10-04 07:22 (character-audio) Actual source callback/delay queue
+
+- Complete six native queue constructor/init/peek/consume/reset/scatter-copy
+  bodies now use borrowed SourceMessageQueue in existing command files; native
+  wrap guard/packed indices/partial writes/ordered overlap copies preserved.
+  Actual storage and producer serialization/lifetime required.
+- Native+portable985558 wholeheap/return checks0 each:10k initialization,100k
+  raw gates,10k retained24-step lifetimes,50k header aliases;1197 actual overlaps
+  and423 wraps. Original functions/actual WineCRT copy intact.
+- Original callback consumer also uses unpatched native Peek/Consume on real
+  queue9f6a620;3006 retained lifetimes/1486loops/24048 composedchecks0 each,
+  combinedcommands10109617/0. Logs scratch/character-audio/source-message-queue-{oracle,portable}.log.
+  No recorded-set/Actor/thread/normalconsumer/positionedPCM acceptance.
+- Consumer7415f97d8 shared audio4/4PASS29.41s,Linux/Windows; queue shared checks
+  follow publication. No rendered session.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

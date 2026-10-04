@@ -27,6 +27,71 @@ void Publish(AudioCommandState& state) {
   std::atomic_ref<int32_t>(*state.pendingWrites).fetch_sub(1,std::memory_order_seq_cst);
 }
 }
+void ConstructSourceMessageQueue(SourceMessageQueue& queue) {
+  queue.storage=nullptr;queue.capacity=queue.read=0;queue.write=0;
+}
+bool InitializeSourceMessageQueue(SourceMessageQueue& queue,uint8_t* storage,uint64_t bytes) {
+  queue.capacity=uint32_t(bytes);queue.read=0;queue.write=bytes<<32;queue.storage=storage;
+  return true;
+}
+namespace {
+struct SourceQueueRead {
+  uint8_t* storage;uint32_t offset,available;
+};
+SourceQueueRead ReadSourceQueue(uint8_t* storage,uint32_t read,uint64_t packed) {
+  const uint32_t write=uint32_t(packed),end=uint32_t(packed>>32);
+  if(read>write&&read>=end)read=0;
+  return {storage,read,(write<read?end:write)-read};
+}
+}
+uint8_t* PeekSourceMessage(SourceMessageQueue& queue,uint64_t bytes) {
+  const uint32_t read=std::atomic_ref<uint32_t>(queue.read).load(std::memory_order_acquire);
+  auto* storage=std::atomic_ref<uint8_t*>(queue.storage).load(std::memory_order_acquire);
+  const uint64_t packed=std::atomic_ref<uint64_t>(queue.write).load(std::memory_order_acquire);
+  const auto state=ReadSourceQueue(storage,read,packed);
+  if(!state.storage||bytes>state.available)return nullptr;
+  return reinterpret_cast<uint8_t*>(reinterpret_cast<uintptr_t>(state.storage)+state.offset);
+}
+bool ConsumeSourceMessage(SourceMessageQueue& queue,uint64_t bytes) {
+  const uint32_t read=std::atomic_ref<uint32_t>(queue.read).load(std::memory_order_acquire);
+  const uint64_t packed=std::atomic_ref<uint64_t>(queue.write).load(std::memory_order_acquire);
+  auto* storage=std::atomic_ref<uint8_t*>(queue.storage).load(std::memory_order_acquire);
+  const auto state=ReadSourceQueue(storage,read,packed);
+  if(!state.storage||bytes>state.available||reinterpret_cast<uintptr_t>(state.storage)+state.offset==0)return false;
+  std::atomic_ref<uint32_t>(queue.read).store(state.offset+uint32_t(bytes),std::memory_order_release);
+  return true;
+}
+void ResetSourceMessageQueue(SourceMessageQueue& queue) {
+  const uint64_t end=uint64_t(queue.capacity)<<32;
+  std::atomic_ref<uint32_t>(queue.read).store(0,std::memory_order_release);
+  std::atomic_ref<uint64_t>(queue.write).store(end,std::memory_order_release);
+}
+bool CopySourceMessages(SourceMessageQueue& queue,const void* const* messages,const uint64_t* sizes,int32_t count) {
+  auto* storage=std::atomic_ref<uint8_t*>(queue.storage).load(std::memory_order_acquire);
+  const uint32_t read=std::atomic_ref<uint32_t>(queue.read).load(std::memory_order_acquire);
+  const uint64_t packed=std::atomic_ref<uint64_t>(queue.write).load(std::memory_order_acquire);
+  uint32_t write=uint32_t(packed),end=uint32_t(packed>>32);
+  const uint32_t capacity=queue.capacity;
+  if(!storage)return false;
+  if(count>0&&(!messages||!sizes))throw std::invalid_argument("native source queue chunks are unbound");
+  bool wrapped=write<read;uint64_t total=write;
+  for(int32_t i=0;i<count;++i) {
+    const uint64_t size=sizes[i];total+=size;
+    if(!wrapped&&total>capacity) {total=size;wrapped=true;}
+  }
+  if(wrapped&&total>=read)return false;
+  for(int32_t i=0;i<count;++i) {
+    const uint64_t size=sizes[i];
+    uint32_t offset=write,nextEnd=end;
+    if(uint64_t(write)+size>capacity) {offset=0;nextEnd=write;}
+    //Native CRT memcpy permits retained source/destination overlap; chunks copy in authored order.
+    std::memmove(reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(storage)+offset),messages[i],size_t(size));
+    write=offset+uint32_t(size);end=nextEnd;
+  }
+  const uint32_t high=end>write?end:write;
+  std::atomic_ref<uint64_t>(queue.write).store(uint64_t(high)<<32|write,std::memory_order_release);
+  return true;
+}
 AudioCommandQueue* ConstructAudioCommandQueue(AudioCommandQueue& queue,uint64_t actualStamp) {
   queue.read=queue.write=queue.begin=queue.end=nullptr;
   queue.list38={nullptr,nullptr,nullptr,nullptr,0,0};queue.list60={nullptr,nullptr,nullptr,nullptr,0,0};

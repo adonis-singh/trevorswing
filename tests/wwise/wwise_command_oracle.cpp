@@ -59,6 +59,126 @@ template<class T> T Load(const void* p,size_t at) {
 template<class T> void Store(void* p,size_t at,const T& value) {
   std::memcpy(static_cast<uint8_t*>(p)+at,&value,sizeof value);
 }
+//Complete callback/delay queue primitives; original parent and actual WineCRT memcpy remain intact.
+struct alignas(16) MessageHeap {
+  std::array<uint8_t,16> head;
+  SourceMessageQueue queue;
+  std::array<uint8_t,16> padding;
+  std::array<uint8_t,1024> buffer;
+  std::array<std::array<uint8_t,64>,4> input;
+  std::array<const void*,4> pointers;
+  std::array<uint64_t,4> sizes;
+  std::array<uint8_t,16> tail;
+} messageHeap;
+std::array<uint8_t,12> sourcePeekCode,sourceConsumeCode;
+size_t SourceMessages(ts::Oracle& o,size_t& totalChecks) {
+  const auto construct=o.fn<MSABI void (*)(void*)>(0x3097700);
+  const auto initialize=o.fn<MSABI bool (*)(void*,uint8_t*,uint64_t)>(0x30978c0);
+  const auto peek=o.fn<MSABI uint8_t* (*)(void*,uint64_t)>(0x3097930);
+  const auto consume=o.fn<MSABI bool (*)(void*,uint64_t)>(0x3097b80);
+  const auto reset=o.fn<MSABI void (*)(void*)>(0x3097bd0);
+  const auto copy=o.fn<MSABI bool (*)(void*,const void* const*,const uint64_t*,int32_t)>(0x3097bf0);
+  std::memcpy(sourcePeekCode.data(),o.exe.at(0x3097930),sourcePeekCode.size());
+  std::memcpy(sourceConsumeCode.data(),o.exe.at(0x3097b80),sourceConsumeCode.size());
+  std::mt19937 rng(0x3097bf0);size_t checks=0,bad=0,copies=0,failed=0,wrapped=0,aliases=0,overlaps=0,nonpositive=0;
+  const auto check=[&](bool good,unsigned n,const char* label) {
+    ++checks;if(!good&&bad++<12)std::printf("source-message case%u %s differs\n",n,label);
+  };
+  const auto randomize=[&] {for(auto& b:std::span(reinterpret_cast<uint8_t*>(&messageHeap),sizeof messageHeap))b=uint8_t(rng());};
+  const auto snapshot=[&] {std::array<uint8_t,sizeof messageHeap> bytes;std::memcpy(bytes.data(),&messageHeap,bytes.size());return bytes;};
+  const auto restore=[&](const auto& bytes) {std::memcpy(&messageHeap,bytes.data(),bytes.size());};
+  const auto same=[&](const auto& bytes) {return std::memcmp(&messageHeap,bytes.data(),bytes.size())==0;};
+  constexpr uint64_t capacities[]={0,4,40,64,128,512,1024};
+  for(unsigned n=0;n<10000;++n) {
+    randomize();const auto before=snapshot();construct(&messageHeap.queue);const auto after=snapshot();
+    restore(before);ConstructSourceMessageQueue(messageHeap.queue);check(same(after),n,"constructor defined writes/whole guards");
+    auto* storage=n%7?messageHeap.buffer.data():n%2?reinterpret_cast<uint8_t*>(&messageHeap.queue)+8:nullptr;
+    const uint64_t size=n%3?capacities[rng()%std::size(capacities)]:uint64_t(rng())<<32|rng();
+    const auto beforeInit=snapshot();const bool expected=initialize(&messageHeap.queue,storage,size);const auto afterInit=snapshot();
+    restore(beforeInit);check(InitializeSourceMessageQueue(messageHeap.queue,storage,size)==expected,n,"initialize status/raw64 capacity");
+    check(same(afterInit),n,"initialize order/storage alias/defined fields");
+    const auto beforeReset=snapshot();reset(&messageHeap.queue);const auto afterReset=snapshot();
+    restore(beforeReset);ResetSourceMessageQueue(messageHeap.queue);check(same(afterReset),n,"reset whole fields/packed producer");
+  }
+  size_t nulls=0,zero=0,huge=0;
+  for(unsigned n=0;n<100000;++n) {
+    randomize();auto& queue=messageHeap.queue;
+    queue.storage=n%7?messageHeap.buffer.data():nullptr;queue.read=uint32_t(rng());queue.write=uint64_t(rng())<<32|rng();
+    const uint64_t bytes=n%4?uint64_t(rng())<<32|rng():n%3?0:uint64_t(uint32_t(queue.write)-queue.read);
+    nulls+=!queue.storage;zero+=bytes==0;huge+=bytes>UINT32_MAX;
+    const auto before=snapshot();const auto expected=peek(&queue,bytes);const auto after=snapshot();
+    restore(before);check(PeekSourceMessage(queue,bytes)==expected,n,"peek raw packed underflow/null/zero/64-bit gate");
+    check(same(after),n,"peek entire borrowed queue unchanged");
+    const bool consumed=consume(&queue,bytes);const auto afterConsume=snapshot();restore(before);
+    check(ConsumeSourceMessage(queue,bytes)==consumed,n,"consume status/raw gate");
+    check(same(afterConsume),n,"consume only read offset/native normalization");
+  }
+  constexpr unsigned lifetimes=10000,steps=24;
+  for(unsigned n=0;n<lifetimes;++n) {
+    randomize();auto& queue=messageHeap.queue;
+    const uint32_t capacity=uint32_t(capacities[rng()%std::size(capacities)]);
+    InitializeSourceMessageQueue(queue,messageHeap.buffer.data(),capacity);
+    for(unsigned step=0;step<steps;++step) {
+      const unsigned serial=n*steps+step,op=rng()%7;
+      if(op<4) {
+        const int32_t count=int32_t(rng()%7)-2;nonpositive+=count<=0;
+        for(size_t i=0;i<4;++i) {
+          messageHeap.sizes[i]=step%3?uint64_t(rng()%65):i%2?4:40;
+          messageHeap.pointers[i]=(n+step+i)%3?messageHeap.input[i].data():messageHeap.buffer.data()+rng()%(messageHeap.buffer.size()-64);
+          aliases+=messageHeap.pointers[i]>=static_cast<const void*>(messageHeap.buffer.data())&&
+                   messageHeap.pointers[i]<static_cast<const void*>(messageHeap.buffer.data()+messageHeap.buffer.size());
+        }
+        const auto* pointers=count<=0&&step%2?nullptr:messageHeap.pointers.data();
+        const auto* sizes=count<=0&&step%2?nullptr:messageHeap.sizes.data();
+        const uint32_t prior=uint32_t(queue.write);const auto before=snapshot();
+        const bool expected=copy(&queue,pointers,sizes,count);const auto after=snapshot();
+        copies+=expected;failed+=!expected;wrapped+=expected&&uint32_t(queue.write)<prior;
+        if(expected) {
+          uint32_t position=prior;
+          for(int32_t i=0;i<count;++i) {
+            const uint64_t length=messageHeap.sizes[i];
+            if(uint64_t(position)+length>capacity)position=0;
+            const uintptr_t destination=reinterpret_cast<uintptr_t>(messageHeap.buffer.data())+position;
+            const uintptr_t source=reinterpret_cast<uintptr_t>(messageHeap.pointers[i]);
+            overlaps+=length&&source<destination+length&&destination<source+length;
+            position+=uint32_t(length);
+          }
+        }
+        restore(before);check(CopySourceMessages(queue,pointers,sizes,count)==expected,serial,"scatter-copy retained status/full/negative/zero");
+        check(same(after),serial,"scatter-copy whole heap/overlaps/multi-chunk/native publication");
+      } else if(op==4) {
+        const uint64_t size=step%3?uint64_t(rng()%65):0;const auto before=snapshot();
+        const auto expected=peek(&queue,size);const auto after=snapshot();restore(before);
+        check(PeekSourceMessage(queue,size)==expected,serial,"retained peek contiguous end/wrap");
+        check(same(after),serial,"retained peek guards");
+      } else if(op==5) {
+        const uint64_t size=step%3?uint64_t(rng()%65):0;const auto before=snapshot();
+        const bool expected=consume(&queue,size);const auto after=snapshot();restore(before);
+        check(ConsumeSourceMessage(queue,size)==expected,serial,"retained consume contiguous end/wrap");
+        check(same(after),serial,"retained consume whole indices/storage guards");
+      } else {
+        const auto before=snapshot();reset(&queue);const auto after=snapshot();restore(before);
+        ResetSourceMessageQueue(queue);check(same(after),serial,"retained reset current configured capacity");
+      }
+    }
+  }
+  for(unsigned n=0;n<50000;++n) {
+    randomize();auto& queue=messageHeap.queue;queue.storage=reinterpret_cast<uint8_t*>(&queue)+8;
+    queue.capacity=64;queue.read=rng()%65;queue.write=uint64_t(rng()%65)<<32|rng()%65;
+    const int32_t count=1+int32_t(rng()%2);
+    for(size_t i=0;i<4;++i) {messageHeap.sizes[i]=rng()%33;messageHeap.pointers[i]=messageHeap.input[i].data();}
+    const auto before=snapshot();const bool expected=copy(&queue,messageHeap.pointers.data(),messageHeap.sizes.data(),count);
+    const auto after=snapshot();restore(before);
+    check(CopySourceMessages(queue,messageHeap.pointers.data(),messageHeap.sizes.data(),count)==expected,n,"storage aliases queue header/status");
+    check(same(after),n,"storage aliases header/input/guards, captured native metadata");
+  }
+  check(copies>50000&&failed>10000&&wrapped>100&&aliases>10000&&overlaps>100&&nonpositive>10000&&nulls>10000&&zero>10000&&huge>10000,
+        0,"native source message queue branch/retained lifetime coverage");
+  std::printf("source-messages:10000 init/100000 raw gates/10000 retained24-step lifetimes/%zu copies/%zu failures/%zu wraps/%zu buffer sources/%zu actual overlaps/%zu nonpositive/50000 headeraliases/%zu added checks/%zu mismatches\n",
+              copies,failed,wrapped,aliases,overlaps,nonpositive,checks,bad);
+  totalChecks+=checks;return bad;
+}
+
 struct RingState {
   uint8_t* read;uint8_t* write;uint8_t* begin;uint8_t* end;int32_t pendingWrites;uint32_t capacity;
   AudioCommandRing View() {return {read,write,begin,end,pendingWrites,capacity};}
@@ -814,12 +934,14 @@ struct ConsumerHeap {
   std::array<msm2::audio::SourceCompletionRecord,4> completions;
 } consumerHeap;
 struct ConsumerEnv : msm2::audio::SourceCallbackConsumerEnv {
-  uint32_t cursor=0,mutation=0;uint16_t slot=0;
+  uint32_t cursor=0,mutation=0;uint16_t slot=0;SourceMessageQueue* actualQueue=nullptr;
   const std::array<uint16_t,2>* PeekCallback() override {
+    if(actualQueue)return reinterpret_cast<const std::array<uint16_t,2>*>(PeekSourceMessage(*actualQueue,4));
     sourcePostEnv.Log(60,cursor,cursor<5?consumerHeap.packets[cursor][0]:0,cursor<5?consumerHeap.packets[cursor][1]:0);
     return cursor<5?&consumerHeap.packets[cursor]:nullptr;
   }
   void ConsumeCallback() override {
+    if(actualQueue) {if(!ConsumeSourceMessage(*actualQueue,4))std::abort();return;}
     sourcePostEnv.Log(61,cursor);
     consumerHeap.packets[cursor][0]^=0xfffc;consumerHeap.packets[cursor][1]^=0xa372;++cursor;
     if((mutation&1)&&cursor==1)sourcePostHeap.callbackMask&=~(UINT64_C(0x8000000000000000)>>(slot&63));
@@ -849,6 +971,11 @@ size_t CheckConsumer(ts::Oracle& o,msm2::audio::SourcePostContext& runtime,uint1
   completions=consumerHeap.completions.data();count=rng()%5;
   SourceCallbackConsumerContext context{runtime,completions,count};
   consumerEnv.slot=slot;consumerEnv.mutation=rng()%2;sourcePostEnv.caller="Bank Reload - Looping Event Repost";
+  auto& actualQueue=o.exe.ref<SourceMessageQueue>(0x9f6a620);
+  InitializeSourceMessageQueue(actualQueue,reinterpret_cast<uint8_t*>(consumerHeap.packets.data()),sizeof consumerHeap.packets);
+  const void* packet=consumerHeap.packets.data();const uint64_t packetBytes=sizeof consumerHeap.packets;
+  //Populate through the checked actual scatter queue; native parent below uses original Peek/Consume unchanged.
+  if(!CopySourceMessages(actualQueue,&packet,&packetBytes,1))std::abort();
   const auto memory=[&](bool restore,std::vector<uint8_t>& snapshot) {
     size_t at=0;
     const auto bytes=[&](void* p,size_t length) {
@@ -858,7 +985,7 @@ size_t CheckConsumer(ts::Oracle& o,msm2::audio::SourcePostContext& runtime,uint1
     };
     const auto object=[&]<class T>(T& value){bytes(&value,sizeof value);};
     object(sourcePostHeap);bytes(sourcePostEnv.manager,0x398);object(eventPostHeap);object(postCookieHeap);
-    object(env.record);object(env.queues);object(consumerHeap);object(*env.state);
+    object(env.record);object(env.queues);object(consumerHeap);object(actualQueue);object(*env.state);
     object(o.exe.ref<uint32_t>(0x9f6a5c0));object(o.exe.ref<uint64_t>(0x9f6ab08));object(o.exe.ref<uint64_t>(0xbae7c78));
     object(runtime.callbackCount);object(completions);object(count);
     object(runtime.audio.eventRegistry);object(runtime.audio.playingCounter);object(runtime.audio.playingManager);
@@ -869,21 +996,39 @@ size_t CheckConsumer(ts::Oracle& o,msm2::audio::SourcePostContext& runtime,uint1
     sourcePostEnv.calls.clear();sourcePostEnv.trace.clear();sourcePostEnv.badBoundary=0;consumerEnv.cursor=0;
     o.exe.ref<uint8_t>(0xc2e9c5c)=env.state->ready;o.exe.ref<const void*>(0xc2e9cf8)=env.state->queue;
   };
-  std::vector<uint8_t> before,after,actual;memory(false,before);reset(true);
-  o.fn<MSABI void (*)()>(0x2d51090)();memory(false,after);
-  const auto sourceCalls=sourcePostEnv.calls;const auto eventCalls=eventPostEnv.calls;const auto cookieCalls=postCookieEnv.calls;
-  const auto trace=sourcePostEnv.trace;const auto queueCalls=env.calls;const auto nativeBad=sourcePostEnv.badBoundary+eventPostEnv.badBoundary+postCookieEnv.badBoundary;
-  memory(true,before);reset(false);
-  DrainSourceInstanceCallbacks(context,consumerEnv,sourcePostEnv,sourcePostEnv,eventPostEnv,postCookieEnv);memory(false,actual);
-  if(after!=actual&&bad<2) {
-    unsigned shown=0;for(size_t i=0;i<after.size()&&shown<8;++i)if(after[i]!=actual[i]) {std::printf("  consumer+%zx native%02x port%02x\n",i,after[i],actual[i]);++shown;}
+  std::vector<uint8_t> before;memory(false,before);
+  for(unsigned mode=0;mode<2;++mode) {
+    memory(true,before);consumerEnv.actualQueue=mode?&actualQueue:nullptr;
+    if(mode) {
+      std::memcpy(o.exe.at(0x3097930),sourcePeekCode.data(),sourcePeekCode.size());
+      std::memcpy(o.exe.at(0x3097b80),sourceConsumeCode.data(),sourceConsumeCode.size());
+    } else {
+      o.exe.patch_jump(0x3097930,(const void*)&ConsumerPeek);
+      o.exe.patch_jump(0x3097b80,(const void*)&ConsumerConsume);
+    }
+    std::vector<uint8_t> after,actual;reset(true);
+    o.fn<MSABI void (*)()>(0x2d51090)();memory(false,after);
+    const auto sourceCalls=sourcePostEnv.calls;const auto eventCalls=eventPostEnv.calls;const auto cookieCalls=postCookieEnv.calls;
+    const auto trace=sourcePostEnv.trace;const auto queueCalls=env.calls;
+    const auto nativeBad=sourcePostEnv.badBoundary+eventPostEnv.badBoundary+postCookieEnv.badBoundary;
+    memory(true,before);reset(false);
+    DrainSourceInstanceCallbacks(context,consumerEnv,sourcePostEnv,sourcePostEnv,eventPostEnv,postCookieEnv);memory(false,actual);
+    if(after!=actual&&bad<2) {
+      unsigned shown=0;for(size_t i=0;i<after.size()&&shown<8;++i)if(after[i]!=actual[i]) {
+        std::printf("  consumer mode%u +%zx native%02x port%02x\n",mode,i,after[i],actual[i]);++shown;
+      }
+    }
+    const auto check=[&](bool good,const char* label){if(!good&&bad++<12)std::printf("consumer case%u mode%u %s differs\n",n,mode,label);};
+    check(after==actual,"whole native retained sources/instances/callbacks/metadata/queue/guards/globals");
+    check(sourceCalls==sourcePostEnv.calls&&eventCalls==eventPostEnv.calls&&cookieCalls==postCookieEnv.calls&&queueCalls==env.calls,
+          "ordered original consumer+SourcePost service arguments/snapshots");
+    check(trace==sourcePostEnv.trace,"whole queue consumption-before-dispatch/order");
+    check(nativeBad==0&&sourcePostEnv.badBoundary==0&&eventPostEnv.badBoundary==0&&postCookieEnv.badBoundary==0&&(!mode||actualQueue.read==packetBytes),
+          "actual queue/post/dialog boundaries and complete consumption");
   }
-  const auto check=[&](bool good,const char* label){if(!good&&bad++<12)std::printf("consumer case%u %s differs\n",n,label);};
-  check(after==actual,"whole native retained sources/instances/callbacks/metadata/queue/guards/globals");
-  check(sourceCalls==sourcePostEnv.calls&&eventCalls==eventPostEnv.calls&&cookieCalls==postCookieEnv.calls&&queueCalls==env.calls,"ordered original consumer+SourcePost service arguments/snapshots");
-  check(trace==sourcePostEnv.trace,"whole queue consumption-before-dispatch/order");
-  check(nativeBad==0&&sourcePostEnv.badBoundary==0&&eventPostEnv.badBoundary==0&&postCookieEnv.badBoundary==0,"actual queue/post/dialog boundaries");
-  return 4;
+  consumerEnv.actualQueue=nullptr;
+  o.exe.patch_jump(0x3097930,(const void*)&ConsumerPeek);o.exe.patch_jump(0x3097b80,(const void*)&ConsumerConsume);
+  return 8;
 }
 MSABI void SourceWarning(const char*,uint32_t line,const char* format,...) {
   using namespace msm2::audio;
@@ -1059,7 +1204,7 @@ size_t SourcePosts(ts::Oracle& o,size_t& totalChecks) {
   std::printf("source-post:60000 retained entries/%zu successes/%zu delays/%zu suppressed/%zu earlycallbacks/%zu positions/%zu external/%zu preallocated/%zu added checks/%zu mismatches\n",
     success,delays,suppressed,callbacks,positions,external,preallocated,checks,bad);
   check(consumerChecks>4000&&consumerLoops>500,0,"consumer retained successful release/reload coverage");
-  std::printf("source-callback-consumer:%zu retained successful lifetimes/%zu looping/%zu composed checks/%zu mismatches\n",consumerChecks/4,consumerLoops,consumerChecks,bad);
+  std::printf("source-callback-consumer:%zu retained successful lifetimes/%zu looping/mock+actual queues/%zu composed checks/%zu mismatches\n",consumerChecks/8,consumerLoops,consumerChecks,bad);
   totalChecks+=checks+consumerChecks;return bad;
 }
 
@@ -1861,6 +2006,7 @@ int main() {
     triggerPosts,triggerLogs,triggerNoBypass,triggerKeys,triggerAliases,triggerNoBank,checks,bad);
   bad+=ExternalCookies(o,originalCookieRelease,checks);
   bad+=EventPosts(o,checks);
+  bad+=SourceMessages(o,checks);
   bad+=SourcePosts(o,checks);
   bad+=InstanceCallbacks(o,checks);
   std::printf("wwise-command total:%zu checks/%zu mismatches\n",checks,bad);

@@ -6,6 +6,22 @@
 #include <span>
 
 namespace msm2::wwise {
+//3097700/30978c0/3097930/3097b80/3097bd0/3097bf0: actual9f6a620 callbacks and9f6a5d0 delayed events.
+//Borrows initialized storage; producer serialization and storage lifetime belong to the native caller.
+struct SourceMessageQueue {
+  uint8_t* storage;uint32_t reserved08,capacity,read;
+  std::array<uint8_t,12> reserved14;
+  uint64_t write; //low32 producer offset,high32 retained contiguous end
+};
+static_assert(sizeof(SourceMessageQueue)==0x28&&offsetof(SourceMessageQueue,capacity)==0xc&&
+              offsetof(SourceMessageQueue,read)==0x10&&offsetof(SourceMessageQueue,write)==0x20);
+void ConstructSourceMessageQueue(SourceMessageQueue&);
+bool InitializeSourceMessageQueue(SourceMessageQueue&,uint8_t* storage,uint64_t bytes);
+uint8_t* PeekSourceMessage(SourceMessageQueue&,uint64_t bytes);
+bool ConsumeSourceMessage(SourceMessageQueue&,uint64_t bytes);
+void ResetSourceMessageQueue(SourceMessageQueue&);
+//Complete scatter-copy3097bf0. Nonpositive native count retains final packed-index normalization.
+bool CopySourceMessages(SourceMessageQueue&,const void* const* messages,const uint64_t* sizes,int32_t count);
 //Actual initialized ring fields+10/+18/+20/+28/+b4; producer/consumer accesses must use atomic references.
 struct AudioCommandRing {
   uint8_t*& read;
