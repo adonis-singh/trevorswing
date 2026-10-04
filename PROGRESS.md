@@ -4100,3 +4100,13 @@ Nativeportable each120k/8.4M0 original speed/player/profile parent queries,
 13partials retired. Samepin34player+16physics continue, knownoriginal-record
 3304/6206 gaps separate. Actual providers/seats/IK/Game stillrequired.
 Evidence construction/profile-queries/shared; no live driving/Feel.
+
+2026-10-04 18:39 — engine-ambient: no playable change. Existing constructor
+failure input+150 versus native+50 repaired7e0106e40→8bac3bf3e; changed native/
+portable2/2PASS0.17s,40000 retained roots/160001 whole-state-order checks0 each,
+failed logs retained. One full-boot run on5090 with actual OS100ns Counter instead
+of zero still exits134 after11.5s at required posted-message source boot.cpp335.
+Window worker1f43400 reaches WaitMessage; startup has never returned. Lead/world
+received exact pinned command+next required bridge; further helper expansion
+paused for delivery coordination. Evidence scratch/engine-ambient/boot/
+delivery-boot.{json,log},hardware-creation-shared.log;docs/log/engine-ambient.md.

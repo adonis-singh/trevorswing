@@ -1215,3 +1215,29 @@ native/portable20k direct counter roots/80000 whole-image/state/order0 plus
 old writer80002 unchanged; actual fresh brackets/cache preservation3018/0.
 Five checks pass5.63s, Linux/Windows. Actual desktop/thread/window/raw-input/hook
 registration, message dequeue, NT state and full boot return remain required.
+
+### Current runnable startup gate (2026-10-04 18:39)
+
+The full translated boot diagnostic on shared `8bac3bf3e` and the sole RTX5090
+still stops at `boot.cpp:335`: the actual posted-window-message source is not
+bound. It reaches native worker `1f43400`/WaitMessage after real window creation
+and paint. `boot()` does not return and `frameStack()` remains unavailable.
+The reproduction, complete argv/pin and output are in
+`data/scratch/engine-ambient/boot/delivery-boot.{json,log}`; `probe-shared.py`
+links only that shared build. The diagnostic TimerHost now uses the canonical
+actual OS100ns sample at10MHz, replacing its former zero-counter placeholder.
+No unchanged startup retry or empty event source is appropriate.
+
+The server mouse request root `4b380` and input/queue constructors `44600`/
+`44840` are checked CPU stages in `hardware_server.cpp`/`hardware_creation.cpp`.
+The corrected input store is QWORD1 at `input+50`, not `+150`. Constructor
+original/portable40000 retained roots each/160001 whole-state-order checks0;
+server original/portable20000 intact request→allocator→queue→finder roots each/
+80001 checks0. Actual object/shared allocation, desktop/thread/window/ref/sync,
+raw input, hook and hardware dequeue/client processing providers remain required.
+These controlled compositions do not supply the live posted-message bridge.
+
+Under `swarm/DELIVERY.md`, lead is wiring the first real Peter Actor walk/jump/
+land session. Full GTA startup remains the world/frame/driving readiness gate;
+remaining helper work must be tied to the observed runnable failure or an agreed
+narrow first-session transfer. Current logs prove no successful full boot.

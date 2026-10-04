@@ -1636,3 +1636,40 @@ shared.log and server-clock-shared.log. Actual rawInput/hook/desktop/window/heap
 registration/dequeue remains required; mouse server request parent currently
 queued4253343bd, no new verdict yet. Renderer original X11 packet proof received
 e3ded8ff1; no platform/header edits from me.
+
+2026-10-04 18:39 — delivery priority and actual startup blocker.
+The already-running input/queue constructor check first failed at trial2:
+original44600 writes QWORD1 at input+50, while the port used+150. Only this
+address changed; failed logs remain hardware-creation-first-{shared,watcher}.log.
+Corrected7e0106e40→8bac3bf3e Linux/Windows+changed2/2PASS0.17s. Each native/
+portable40000 retained intact input/queue roots/160001 whole-arena/order checks0,
+14666 positive input roots/14785 positive queue roots,10000 owned/10000 borrowed
+input lifetimes/26782 required releases. Actual object/shared/sync/desktop
+providers remain controlled. Previous server4253343bd→28e70d1cc12/12PASS3.19s:
+each20000 original request→allocator→queue→finder chains/80001 whole-state/order0,
+4686 deliveries/629 hook waits/1584 denied/29858 allocations. No playable change.
+
+Read user delivery brief. Stop further isolated input/helper expansion pending
+an observed integrated dependency/handoff. Current runnable full-boot diagnostic
+was relinked from shared8bac3bf3eea313bd389362f9f853aabe5ca9412b only. Removed
+scratch Counter0: TimerHost now samples canonical ProtectionTimeSource actual
+OS100ns clock at10MHz, without refreshing cached shared state. One bounded
+post-reboot run on5090 took11.5s/rc134. It creates the real window, executes native
+paint and stops at boot.cpp335: actual posted-window-message source unbound.
+Neither a missing LoadLibrary nor a zero timer is the current first stop. The
+worker reaches WaitMessage from native1f43400; boot never returns, frameStack
+remains gated. Full source/argv/pin/exit are retained under scratch/engine-ambient/
+boot/{probe.cpp,probe-shared.py,delivery-boot.json,delivery-boot.log}. No game lock
+or active diagnostic job remains. This is negative CPU startup evidence, not a
+render/playable acceptance result.
+
+Exact reproduction from repository root, after linking the shared pin:
+python3 data/scratch/engine-ambient/boot/probe-shared.py 8bac3bf3eea313bd389362f9f853aabe5ca9412b
+xvfb-run -a -s '-screen 0 1920x1080x24' timeout -s INT -k5 90 data/scratch/engine-ambient/boot/probe-shared data/engine/cache /home/adityas/Games/GTAV
+
+Lead owns first Peter walk/jump/land Actor integration; full GTA boot is required
+before World's actual native frame/traffic/driving. Offered a narrow reached
+Actor/lifter/platform provider transfer instead of guessing another leaf family.
+Actual server desktop/thread/window registration, hardware dequeue/client
+processing and synchronous lifecycle remain required for the full posted-input
+bridge. Empty source callbacks or synthesized MSG records do not unblock it.
