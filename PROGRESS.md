@@ -2842,6 +2842,13 @@ Evidence settings-expressions;no Feel claim.
   motiontails+8834receivertails,originalbodies reused. Added875parentqueries
   allmissing;successfulparent queue/source coverage next,notclaimed. Actual
   source/registry/event and bootstate required;contact-response-motion-shared.
+- 2026-10-04 11:14 physics-runtime: actual produced registry lifetime
+  shared01f849e4f all26PASS; each4922 boot-prepared managers/51622native
+  base ctors/51616 registrations+removals,6full2048+6rejects/39,536,412
+  CPU-state-order0. Activation13.42s,registry14.98s,old22 14.72s. Boot
+  constructor/register SIMD shared; metadata/update/initialized-lock
+  providers stillrequired. Prior6230 full45 proof unchanged. Evidence
+  registry-produced-constructor-shared; no runtime/Game/Feel promotion.
 - 2026-10-04 11:10 physics-runtime: shared303ff object composition failed
   only4,922 final-head assertions each; all29.26M native/port state checks
   otherwise exact. Fixture omitted mandatory existing a834c0 row-link
