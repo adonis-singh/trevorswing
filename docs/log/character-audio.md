@@ -842,3 +842,34 @@ this leaf does not invent a writer wait. Next port this existing required drain
 with original two-level switch tables. Engine Init/term/normal consumer and
 registry/positioned Player remain open. Lead confirms actual live actor identity
 still unavailable; graph delivery remains animator-owned. No audible/Feel claim.
+
+## 2026-10-04 02:47 — Native queued command discard
+
+DiscardAudioCommands ports COMPLETE4d85670 including original two-level tables
+4d85888/4d858b8 (all1..63 classes, all others cursor-only). It retains actual
+playing cancellation/context atomic release, optional cookie4d607f0, native
+kind25 double release for action3, unconditional43 Free(null)+clear versus
+conditional18 clear/49+61 no-clear, history first-ID lookup and registered callback.
+History callback receives ADDRESS of row+8 and payload+8 with headerLength-4,
+not a copied context/value or adjusted span. The callback may change history
+count and subsequent records observe it. Cursor advance reloads actual read after
+services and header length after callbacks; marker63 uses rounded capacity.
+Actual quiesced/published queue, resource and callback services mandatory. This
+is teardown discard, NOT normal4d82b80 command execution or fake queue consumption.
+The three resource operations are shared with checked queue teardown.
+
+Native+portable100000 cases/227401 records/11484 wraps/6962 callbacks/8492 cookies/
+31764 cancellation calls/37915 payload frees/300000 whole queue/ring/owned words/
+context refs/history/state/guards/ordered service inputs checks0. Empty queues,
+unknown kinds, nullable fields, reference underflow, first duplicate history ID,
+misses and callbacks changing history count are retained. Original4d85670 body
+and jump tables run unchanged; only required resource/cookie/callback services
+controlled. Same-address heap restores compare every byte, including payload
+clears and reserved matrix/pool words. Combined command fixture3720002 checks0
+PER build, retaining all prior original roots and contended reservation proof.
+Logs command-discard{,-portable}.log. Queue initialization4a1819e67 published
+3fbd6abb0; teardownf0c24230f published2b2ff4e8cff69cf7080836b9a5d5593b6cf191fd,
+Linux/WindowsPASS and shared command1/1PASS (shared-command-release.log).
+Full engine startup/normal consumer/registry/voice/listener/PCM/HDR thread still
+required. Actual actor/resource identity remains lead-owned unavailable, event
+executor animator-owned; no sender/source/listener/probe fabricated and no Feel.

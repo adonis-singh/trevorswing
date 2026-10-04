@@ -215,11 +215,44 @@ MSABI void Cancel(const void* manager,uint32_t playing) {
 MSABI void DestroyContext(uint8_t* context) {releaseEnv.DestroyActionContext(context);}
 MSABI void DestroyAction(uint8_t* action,uint32_t flags) {releaseEnv.DestroyPendingAction(action,flags);}
 MSABI void Free(uint32_t pool,void* object) {releaseEnv.Free(pool,object);}
+struct DrainEnv : AudioCommandDrainEnv {
+  alignas(16) std::array<std::array<uint8_t,160>,8> contexts;
+  alignas(16) std::array<std::array<uint8_t,96>,8> payloads;
+  alignas(16) std::array<AudioCommandHistory,8> history;
+  AudioCommandQueue* queue=nullptr;
+  const void* manager=nullptr;
+  uint64_t mutations=0,callback=0;
+  std::vector<std::array<uint64_t,7>> calls;
+  void Record(uint64_t kind,const void* object,uint64_t argument=0,const void* other=nullptr) {
+    calls.push_back({kind,reinterpret_cast<uintptr_t>(object),argument,reinterpret_cast<uintptr_t>(other),
+                     Hash({reinterpret_cast<uint8_t*>(queue),sizeof *queue}),Hash(queueEnv.memory[0]),
+                     Hash({reinterpret_cast<uint8_t*>(contexts.data()),sizeof contexts})});
+  }
+  void CancelPlaying(uint32_t playing) override {Record(0,manager,playing);queue->reserved00[5]+=uint8_t(playing);}
+  void DestroyActionContext(uint8_t* context) override {Record(1,context);context[0x3c]^=0x5b;}
+  void Free(uint32_t pool,void* object) override {Record(2,object,pool);}
+  void ReleaseCookie(uint8_t* cookie) override {Record(3,cookie);cookie[8]^=0x79;}
+  void HistoryCallback(uint64_t actual,uint8_t* payload,uint32_t bytes,uint8_t* state) override {
+    if(actual!=callback)std::abort();
+    Record(4,payload,bytes,state);std::memcpy(state,&mutations,8);
+    if(mutations&1)queue->historyCount=0;
+  }
+} drainEnv;
+MSABI void DrainCancel(const void* manager,uint32_t playing) {
+  if(manager!=drainEnv.manager)std::abort();drainEnv.CancelPlaying(playing);
+}
+MSABI void DrainDestroy(uint8_t* context) {drainEnv.DestroyActionContext(context);}
+MSABI void DrainFree(uint32_t pool,void* object) {drainEnv.Free(pool,object);}
+MSABI void Cookie(uint8_t* cookie) {drainEnv.ReleaseCookie(cookie);}
+MSABI void HistoryCallback(uint8_t* payload,uint32_t bytes,uint8_t* state) {
+  drainEnv.HistoryCallback(drainEnv.callback,payload,bytes,state);
+}
 }
 int main() {
   auto& o=ts::Oracle::get();env.oracle=&o;
   const auto originalReserve=o.exe.ref<std::array<uint8_t,16>>(0x4d85e40);
   const auto originalWait=o.exe.ref<std::array<uint8_t,16>>(0x4d7ed90);
+  const auto originalDrain=o.exe.ref<std::array<uint8_t,16>>(0x4d85670);
   o.exe.patch_jump(0x4d85e40,(const void*)&Reserve);
   const auto registerObject=o.fn<MSABI uint32_t (*)(uint64_t,const char*)>(0x4d60390);
   const auto unregisterObject=o.fn<MSABI uint32_t (*)(uint64_t)>(0x4d65e60);
@@ -527,5 +560,70 @@ int main() {
   }
   std::printf("command-release:%zu cases/%zu active nodes/%zu outside pool frees/%zu context destroys/%zu history frees;%zu checks/%zu mismatches\n",
               releaseCases,activeNodes,outsideFrees,contextDestroys,historyFrees,checks,bad);
+
+  o.exe.ref<std::array<uint8_t,16>>(0x4d85670)=originalDrain;
+  o.exe.patch_jump(0x4d747d0,(const void*)&DrainCancel);
+  o.exe.patch_jump(0x4cec920,(const void*)&DrainFree);
+  o.exe.patch_jump(0x4d607f0,(const void*)&Cookie);
+  contextVtable[3]=reinterpret_cast<uintptr_t>(&DrainDestroy);
+  drainEnv.queue=queueEnv.queue;drainEnv.manager=&drainEnv;drainEnv.callback=reinterpret_cast<uintptr_t>(&HistoryCallback);
+  o.exe.ref<const void*>(0xc2e9cd8)=drainEnv.manager;
+  const auto discard=o.fn<MSABI void (*)(AudioCommandQueue*)>(0x4d85670);
+  constexpr uint16_t commandKinds[]={1,2,3,11,12,18,25,34,35,36,40,43,49,57,61,0,64,0xffff};
+  size_t drainCases=0,drainRecords=0,drainWraps=0,callbacks=0,cookies=0,cancels=0,payloadFrees=0;
+  for(unsigned n=0;n<100000;++n) {
+    for(auto& b:env.queues[0])b=uint8_t(rng());
+    for(auto& block:queueEnv.memory)for(auto& b:block)b=uint8_t(rng());
+    for(auto& block:drainEnv.contexts)for(auto& b:block)b=uint8_t(rng());
+    for(auto& block:drainEnv.payloads)for(auto& b:block)b=uint8_t(rng());
+    for(auto& row:drainEnv.history) {
+      std::array<uint8_t,32> raw;for(auto& b:raw)b=uint8_t(rng());std::memcpy(&row,raw.data(),32);
+    }
+    o.exe.ref<uint64_t>(0xc2ea780)=rng();construct(queueEnv.queue);
+    o.exe.ref<uint32_t>(0xc2e9d1c)=768;queueEnv.allocation=0;queueEnv.failAt=0;queueEnv.calls.clear();
+    if(initialize(queueEnv.queue)!=1)std::abort();
+    drainEnv.mutations=rng();
+    drainEnv.queue->history=reinterpret_cast<uint8_t*>(drainEnv.history.data());drainEnv.queue->historyCount=n%7?3:0;
+    for(unsigned i=0;i<3;++i) {drainEnv.history[i].id=i==1?11:7;drainEnv.history[i].callback=drainEnv.callback;}
+    auto* begin=queueEnv.queue->begin;
+    const unsigned count=n%11?1+rng()%4:0;
+    const bool wrap=n%4==0&&count>2;const unsigned start=n%4==0?384:0;
+    queueEnv.queue->read=begin+start;
+    unsigned at=start;
+    for(unsigned i=0;i<count;++i) {
+      if(at==640&&n%4==0) {Store(begin+at,0,uint16_t(128));Store(begin+at,2,uint16_t(63));at=0;}
+      auto* record=begin+at;const uint16_t kind=commandKinds[rng()%std::size(commandKinds)];
+      Store(record,0,uint16_t(128));Store(record,2,kind);
+      auto* context=drainEnv.contexts[i].data()+16;auto* owned=drainEnv.payloads[i].data()+16;
+      Store(context,0,contextTable);Store(context,0x14,refs[rng()%std::size(refs)]);Store(context,0x74,uint32_t(rng()));
+      if(kind==1) {Store(record,0x0c,uint32_t(rng()));Store(record,0x28,context);Store(record,0x14,n%3?owned:nullptr);}
+      else if(kind==25) {Store(record,4,context);Store(record,0x0c,uint32_t(n%2?3:rng()));}
+      else if(kind==34||kind==35||kind==36||kind==40) {
+        Store(record,0x0c,kind==36&&n%3==0?nullptr:context);
+        if(kind==35)Store(record,0x18,uint32_t(rng()));
+      } else if(kind==18)Store(record,0x0c,n%3?owned:nullptr);
+      else if(kind==43||kind==49)Store(record,4,n%3?owned:nullptr);
+      else if(kind==61)Store(record,0x14,n%3?owned:nullptr);
+      else if(kind==57)Store(record,4,uint32_t(n%3?7:99));
+      at+=128;
+    }
+    queueEnv.queue->write=begin+at;
+    const auto beforeQueue=env.queues[0];const auto beforeMemory=queueEnv.memory;
+    const auto beforeContexts=drainEnv.contexts;const auto beforePayloads=drainEnv.payloads;const auto beforeHistory=drainEnv.history;
+    drainEnv.calls.clear();discard(drainEnv.queue);
+    const auto expectedQueue=env.queues[0];const auto expectedMemory=queueEnv.memory;
+    const auto expectedContexts=drainEnv.contexts;const auto expectedPayloads=drainEnv.payloads;const auto expectedHistory=drainEnv.history;
+    const auto expectedCalls=drainEnv.calls;
+    env.queues[0]=beforeQueue;queueEnv.memory=beforeMemory;drainEnv.contexts=beforeContexts;drainEnv.payloads=beforePayloads;
+    drainEnv.history=beforeHistory;drainEnv.calls.clear();DiscardAudioCommands(*drainEnv.queue,drainEnv);
+    check(env.queues[0]==expectedQueue&&queueEnv.memory==expectedMemory,n,"discard whole queue/ring/owned payload clears/guards/cursors");
+    check(drainEnv.contexts==expectedContexts&&drainEnv.payloads==expectedPayloads&&
+          std::memcmp(drainEnv.history.data(),expectedHistory.data(),sizeof expectedHistory)==0,n,"discard context refs/cookie/history user-state/guards");
+    check(drainEnv.calls==expectedCalls,n,"discard exact cancel/ref/destructor/free/cookie/registered callback inputs/order");
+    for(const auto& call:expectedCalls) {callbacks+=call[0]==4;cookies+=call[0]==3;cancels+=call[0]==0;payloadFrees+=call[0]==2;}
+    ++drainCases;drainRecords+=count;drainWraps+=wrap;
+  }
+  std::printf("command-discard:%zu cases/%zu records/%zu wraps/%zu callbacks/%zu cookies/%zu cancels/%zu payload frees;%zu checks/%zu mismatches\n",
+              drainCases,drainRecords,drainWraps,callbacks,cookies,cancels,payloadFrees,checks,bad);
   return bad?1:0;
 }

@@ -13,6 +13,10 @@ template<class T> void Put(std::span<uint8_t> record,size_t at,const T& value) {
 template<class T> T Get(const uint8_t* record,size_t at) {
   T value;std::memcpy(&value,record+at,sizeof value);return value;
 }
+void ReleaseContext(uint8_t* context,AudioCommandResourceEnv& env) {
+  const auto prior=std::atomic_ref<int32_t>(*reinterpret_cast<int32_t*>(context+0x14)).fetch_sub(1,std::memory_order_seq_cst);
+  if(prior==1)env.DestroyActionContext(context);
+}
 std::span<uint8_t> Reserve(AudioCommandState& state,uint32_t kind,uint16_t bytes,AudioCommandEnv& env) {
   auto record=env.Reserve(state.queue,kind,bytes);
   if(record.size()<bytes)throw std::invalid_argument("incomplete native audio command reservation");
@@ -89,8 +93,7 @@ void CancelPendingList(AudioCommandPendingList& list,AudioCommandQueueReleaseEnv
     list.head=next;if(node==list.tail)list.tail=nullptr;
     node->next=list.free;--list.live;list.free=node;
     context=Get<uint8_t*>(action,8);
-    const auto prior=std::atomic_ref<int32_t>(*reinterpret_cast<int32_t*>(context+0x14)).fetch_sub(1,std::memory_order_seq_cst);
-    if(prior==1)env.DestroyActionContext(context);
+    ReleaseContext(context,env);
     env.DestroyPendingAction(action,0);env.Free(0,action);
     node=next;
   }
@@ -106,6 +109,48 @@ void DestroyAudioCommandQueue(AudioCommandQueue& queue,AudioCommandQueueReleaseE
   if(queue.history) {
     auto* history=queue.history;queue.historyCount=0;env.Free(0,history);
     queue.history=nullptr;queue.historyCapacity=0;
+  }
+}
+void DiscardAudioCommands(AudioCommandQueue& queue,AudioCommandDrainEnv& env) {
+  auto read=std::atomic_ref<uint8_t*>(queue.read),write=std::atomic_ref<uint8_t*>(queue.write);
+  while(read.load(std::memory_order_acquire)!=write.load(std::memory_order_acquire)) {
+    auto* record=read.load(std::memory_order_acquire);const auto kind=Get<uint16_t>(record,2);
+    switch(kind) { //Original two-level table4d85888/4d858b8; unlisted0..65535 kinds only advance.
+      case 1:
+        env.CancelPlaying(Get<uint32_t>(record,0x0c));ReleaseContext(Get<uint8_t*>(record,0x28),env);
+        if(auto* cookie=Get<uint8_t*>(record,0x14))env.ReleaseCookie(cookie);
+        break;
+      case 25:
+        if(Get<uint32_t>(record,0x0c)==3) {
+          env.CancelPlaying(Get<uint32_t>(Get<uint8_t*>(record,4),0x74));
+          ReleaseContext(Get<uint8_t*>(record,4),env);
+        }
+        ReleaseContext(Get<uint8_t*>(record,4),env);break;
+      case 34:case 40:ReleaseContext(Get<uint8_t*>(record,0x0c),env);break;
+      case 35:
+        env.CancelPlaying(Get<uint32_t>(record,0x18));ReleaseContext(Get<uint8_t*>(record,0x0c),env);break;
+      case 36:if(auto* context=Get<uint8_t*>(record,0x0c))ReleaseContext(context,env);break;
+      case 43: {
+        env.Free(0,Get<uint8_t*>(record,4));uint8_t* empty=nullptr;std::memcpy(record+4,&empty,sizeof empty);break;
+      }
+      case 18:
+        if(auto* owned=Get<uint8_t*>(record,0x0c)) {env.Free(0,owned);uint8_t* empty=nullptr;std::memcpy(record+0x0c,&empty,sizeof empty);}break;
+      case 49:if(auto* owned=Get<uint8_t*>(record,4))env.Free(0,owned);break;
+      case 61:if(auto* owned=Get<uint8_t*>(record,0x14))env.Free(0,owned);break;
+      case 57: {
+        const auto id=Get<uint32_t>(record,4);
+        auto* row=reinterpret_cast<AudioCommandHistory*>(queue.history);
+        for(uint32_t n=0;n<queue.historyCount;++n,++row) {
+          if(row->id!=id)continue;
+          env.HistoryCallback(row->callback,record+8,uint32_t(Get<uint16_t>(record,0))-4,reinterpret_cast<uint8_t*>(&row->state));
+          break;
+        }
+        break;
+      }
+    }
+    const uint32_t bytes=kind==63?(queue.capacity+3)&~3u:(uint32_t(Get<uint16_t>(record,0))+3)&~3u;
+    const uintptr_t next=reinterpret_cast<uintptr_t>(read.load(std::memory_order_acquire))+bytes;
+    read.store(next>=reinterpret_cast<uintptr_t>(queue.end)?queue.begin:reinterpret_cast<uint8_t*>(next),std::memory_order_release);
   }
 }
 uint8_t* TryReserveAudioCommand(AudioCommandRing& ring,uint32_t& bytes) {

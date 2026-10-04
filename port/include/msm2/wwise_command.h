@@ -45,18 +45,32 @@ struct AudioCommandQueueEnv {
 };
 //4d80b50: configured c2e9d1c capacity, pool16 ring and two pool0 32x24-byte free lists; no failure cleanup here.
 uint32_t InitializeAudioCommandQueue(AudioCommandQueue&,uint32_t configuredCapacity,AudioCommandQueueEnv&);
-struct AudioCommandQueueReleaseEnv {
+struct AudioCommandResourceEnv {
+  virtual void CancelPlaying(uint32_t playing) = 0; //4d747d0 on actual current c2e9cd8
+  virtual void DestroyActionContext(uint8_t*) = 0;  //actual context vf3 when refcount+14 was1
+  virtual void Free(uint32_t pool,void*) = 0;
+};
+struct AudioCommandQueueReleaseEnv : AudioCommandResourceEnv {
   virtual void DrainPending(AudioCommandQueue&) = 0; //4d85670; required native action/queue processing
   virtual void PrepareActionContext(uint8_t*) = 0;  //4dfef70 for native kind503
   virtual void ResetActionContext(uint8_t*,uint32_t& state) = 0; //actual context vf10 for kind403/503
-  virtual void CancelPlaying(uint32_t playing) = 0; //4d747d0 on actual current c2e9cd8
-  virtual void DestroyActionContext(uint8_t*) = 0;  //actual context vf3 when refcount+14 was1
   virtual void DestroyPendingAction(uint8_t*,uint32_t flags) = 0; //actual pending-action vf1
-  virtual void Free(uint32_t pool,void*) = 0;
 };
 void ReleaseAudioCommandPendingList(AudioCommandPendingList&,AudioCommandQueueReleaseEnv&); //4d87a50
 void ReleaseAudioCommandQueue(AudioCommandQueue&,AudioCommandQueueReleaseEnv&); //4d87b40; drain/cancel then free storage
 void DestroyAudioCommandQueue(AudioCommandQueue&,AudioCommandQueueReleaseEnv&); //4d7e820; only history, record free is caller's
+struct AudioCommandHistory {
+  uint32_t id,reserved04;uint64_t state,callback,reserved18;
+};
+static_assert(sizeof(AudioCommandHistory)==32);
+struct AudioCommandDrainEnv : AudioCommandResourceEnv {
+  virtual void ReleaseCookie(uint8_t*) = 0; //4d607f0
+  //Actual registered callback and ADDRESS of row+8, not the stored state value; native payload length is headerLength-4.
+  virtual void HistoryCallback(uint64_t callback,uint8_t* payload,uint32_t bytes,uint8_t* state) = 0;
+};
+//4d85670: discard queued records during teardown, releasing their ownership; distinct from normal command execution.
+//The caller supplies an initialized, published queue with quiesced producers, as the native parent does.
+void DiscardAudioCommands(AudioCommandQueue&,AudioCommandDrainEnv&);
 //4d85d50: rounds the requested size, reserves with native four-byte guard and wrap marker63.
 //Success retains one pending writer for the caller to publish; failure rolls it back. No wait/drain substitute.
 uint8_t* TryReserveAudioCommand(AudioCommandRing&,uint32_t& bytes);

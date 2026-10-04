@@ -284,3 +284,14 @@ after, preserving callback effects/null no-write. Native+portable120000 cases/
 outside frees/32000 history frees. Combined command3420002 checks0 per build.
 Queue discard4d85670 COMPLETEread next, distinct from unported normal4d82b80
 consumer. Actual parent quiescence/startup/registry/thread still required.
+
+`DiscardAudioCommands` ports complete4d85670 native queued-message cleanup. Its
+two-level table routes reference/cancellation/cookie/payload ownership and
+registered history callbacks; all unknown commands only advance. History passes
+row+8 ADDRESS and payload+8/headerLength-4 exactly. Callback-updated metadata/
+headers and current read pointer are reloaded as native;63 advances by capacity.
+Kind25/action3 releases twice; kind43 frees null and clears,18 conditionally
+frees/clears,49/61 preserve released pointer bytes. Native+portable100000 cases/
+227401 records/300000 whole bytes/refcount/callback-order checks0;11484 wraps/
+6962 history callbacks. Combined command3720002 checks0 per build. Actual
+quiescence/resources/callbacks required; normal4d82b80 execution still unported.

@@ -1262,6 +1262,17 @@ Borrowed ring/0xd0 layout retained; combined command3420002 checks0 per build.
 Actual processing/destructor/allocator/queue-parent/registry/thread and positioned
 Player remain required; no audible/Feel claim. Evidence command-release*.log.
 
+## 2026-10-04 02:47 — Native queued audio command discard (character-audio)
+
+Complete4d85670 teardown discard preserves reference/cancel/cookie/payload
+ownership, registered callback address/length, post-callback cursor reload and
+capacity wrap markers. Native+portable100000 cases/227401 records/300000 whole
+queue/heap/context/history/order checks0;11484 wraps/6962 history callbacks.
+Combined command3720002 checks0 per build; published teardown2b2ff4e8c shared
+command1/1PASS. Normal consumer/engine startup/registry/voice/Player and actual
+parent quiescence/services remain required; no audible/Feel claim.
+Evidence docs/log/character-audio.md and command-discard*.log.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.
