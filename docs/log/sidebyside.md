@@ -10,8 +10,10 @@
   basis/main role. Native view-uniform writer is2c61a80 with separate R8/R9 sources.
   Native bytes prove positive-projection R9 basis0..3f copied to b5 uniform0..3f;
   context+650 separately supplies history+530. Current render_world does not record
-  that R9; main displayed pass/phase still need proof. Nine byte checks PASS in
-  msm2-harness/native-view-writer-proof.json, no new hook or image rerun.
+  that R9; main displayed pass/phase still need proof. Future render_view hook
+  mergedac094021e records that R9/current uniform at three proved caller returns,
+  separately from prior history;12 native byte and production source/range/filter
+  checks pass. New fields are not captured. No image rerun/reference replacement.
   Keep current Follow reference labeled; no nearest-eye/frame-shift substitution or
   new render until the camera/physics evidence justifies it. Data: msm2-harness/
   daily-final-view-census.json and native-viewport-source.asm under shared scratch.
@@ -39,8 +41,52 @@
   preserves measured floats/uses stable view_angle;424 native samples/selfbounds PASS.
 - No images rerun while numeric/coverage gates fail. Native voice/ragdoll boundaries remain
   unavailable; no cropped READY. Domain owners have exact diagnostics and own runtime changes.
+- Fresh Peter retained-graph source contains regularZip393..404 (native4106..4117),
+  complete12-row real video/path/Follow camera and553 actual pad rows/f64dt0diff.
+  Its actual predecessor isDodge292→Fall323; exit isSwingJump405. Extended299..485
+  reference has five real video holes; no grounded handback or full Zip entity-joint
+  output, and no Sling in this source. Pipeline/prerequisites are recorded below;
+  no new game/headless/render or READY follows from the native aim caller PASS.
 - Legacy accepted rt140 retained; removed GTA-adapter standalone branch/bone_pose stays deleted.
   Current numeric/draw/source render gates fail closed. Code uses hero-specific native metadata.
+
+## 2026-10-04 05:37 — Fresh Zip comparison prerequisites
+
+Host-integration requested a matching comparison after its13 actual aim calls and
+102 state-chain checks pass. Existing sbs_host native export/companion readers load
+the frozen dev/peter_retained_graph_1004 source without error. Actual script0 begins
+at3713; Zip4106..4117 is393..404, after nativeDodge292→Fall323 and beforeSwingJump405.
+This source has no Sling. Its553 contiguous actual pad rows preserve native f64 dt
+with0 differences through the production write_pad path;562 recorded dt rows include
+the uncommanded tail. No source command, recording or tolerance changes.
+
+All12 Zip rows have finite path, Follow camera and exact real video mapping, including
+adjacent4105/4118. Actual dt defines surrounding299..485 (two seconds either side);
+real video holes349/409/466/470/476 remain. The source stays airborne through final
+SwingJump555, so there is no grounded landing/handback acceptance window. Swing-only
+joint queries do not provide a full Zip entity pose output; Follow remains before
+effects and displayed final view role is unresolved. No alternate view/frame fills gaps.
+
+Use the existing sbs_host pipeline, with this exact source and553-row pad. First pin
+the published native aim caller and matching graph/data, then prove a GTA spot's
+hero/camera collision along this route. The available seed is actual firstJump137;
+there is no direct Zip seed in Game or this runner. Headless Game must therefore
+reproduce the preceding native state sequence with current native poses, graph,
+physics and camera. Earlier Game pilot never entered Dodge; lead owns that hosting.
+Keep every prior/state-change row in checks, even when --frames-from393 skips images.
+Require numeric sbs_diff and same-frame pose/playback/draw/prior/root/camera gates
+before any image run; retain landing/handback coverage as unavailable here. Then use
+render-engine with the complete real reference map and view a contact sheet. The
+extended video currently cannot pass; do not crop away a failed boundary for READY.
+
+Phase1 may separately use existing GTA run/render with Trevor and Peter graph clips,
+as GOAL Feel specifies; it still needs the same actual pad/dt, collision/latency and
+all feelcheck/sbs_diff gates. Standalone output uses Peter's native rig and shaders.
+Sling must use its own Peter slingshot source, with fresh provenance/input/camera
+audits; regularZip evidence cannot cover it. No capture, render or acceptance post
+has been started. Read-only unit harness-sbs-zip-prerequisites completed successfully.
+Artifacts: scratch/sidebyside/resume/zip-prerequisites/{prerequisites,stream}.json,
+script.pad and audit.log; source hashes, exact row IDs and missing coverage retained.
 
 ## 2026-10-01 01:40 — Pipeline
 
