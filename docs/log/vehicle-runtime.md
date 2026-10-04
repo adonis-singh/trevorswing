@@ -688,3 +688,37 @@ Shared f7113b015 active-clip fixture1/1PASS,100k/4.8M checks0 including100k acti
 clips/50k parents/100k native decreases. Linux/Windows headcheckPASS. Export of
 full held compose output is a separate next step; post.bin remains emission-only.
 Evidence driving/construction/active-clip/shared/{build.txt,ctest.log,status}.
+
+## 2026-10-04 04:05 — actual held player pose into the approved driving adapter
+
+The frozen compose_job_vehicle_player_1004 held job2057/frame2089 belongs to the
+actual player ped736e18c0 and the independently audited AA/AD task chain. Game
+post.bin contains emitted commands only. Existing shared1d470c75f compose_held
+executes the whole command block against original handlers and exports its
+checked result via --chain-out:12,342 written words/0 differences,0 stack/residue
+words. Fourteen game writes outside this execution remain documented separately.
+Capture hashes remain unchanged; exported composed.bin SHA256 starts5c86c3e2.
+
+With anim-blend's04:00 acknowledgment, only existing driving_retarget.cpp gains
+an actual-composed-source mode. It checks the owning completed22d6c00 command,
+native layout signature,546 tag/bone map entries, all282 rotation identities,
+296 hierarchy entries and846 bit-identical default translation components
+against peds.tsc before consuming the original/lifted object matrices. Native
+axis rows and translation row transpose into the existing Mat34 API; unused
+fourth vector lanes are not treated as affine matrix elements. Native commands,
+frame, matrix buffer and source bone order remain explicit; no clip lookup or
+pose is invented. Generic retarget/compose/rig implementations are unchanged.
+
+Development links ONE changed test object to ONE315757b05 shared build. Actual
+held Peter and Miles each pass2 identity/controlled-turned-parent poses/86
+aim/root checks0, worst0.000926deg. The turned parent checks adapter placement
+math, not a recorded seat transform. Seven negatives reject pending work,
+wrong handler, bone tag/order, hierarchy, default translation, nonfinite matrix
+and emission-only post.bin. Existing90 stock clips each retain1530 poses/65,790
+checks0 (Peter worst0.001380deg,Miles0.001417deg). No solver was present in this
+hold; hand/foot IK, actual seat attachment, runtime scheduling/Game consumption
+and gameplay/Feel remain open. Shared test publication follows normal merge.
+Evidence driving/player-1004/composed-retarget/{export.log,source.sha256,
+composed.sha256,dev-build.txt,peter.log,miles.log,negative-*.log,legacy-*.log}.
+Reproduce with tse_driving_retarget CACHE --composed composed.bin 0x73bf9070
+0x673ac20 0x6ffff6ca0000 anim/bonemap.tsv peter (or miles).
