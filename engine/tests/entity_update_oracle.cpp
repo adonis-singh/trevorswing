@@ -1145,25 +1145,36 @@ int worldReferenceConstructorOracle() {
     } heap;
     alignas(16) std::array<uint8_t,4096> stack{};
     const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x108);
-    std::array<uint64_t,6> returns{reinterpret_cast<uint64_t>(heap.a[0].data()),
-        reinterpret_cast<uint64_t>(heap.b[0].data()),reinterpret_cast<uint64_t>(heap.headers[0].data()),
-        reinterpret_cast<uint64_t>(heap.a[1].data()),reinterpret_cast<uint64_t>(heap.b[1].data()),
+    std::array<uint64_t,2> returns{reinterpret_cast<uint64_t>(heap.headers[0].data()),
         reinterpret_cast<uint64_t>(heap.headers[1].data())};
     entityLeafReturns=reinterpret_cast<uint64_t>(returns.data());
     entityLeafTagAddress=G(0x3200ff0);entityLeafZeroTag=0xffffffff;
     entityLeafTouch=reinterpret_cast<uint64_t>(heap.effect.data());
-    for(const auto tag:{0x1e700f0u,0x159880u}) {
+    for(const auto tag:{0x159880u}) {
         const auto at=G(tag);
         wr<uint16_t>(at,0x05c7);wr<int32_t>(at+2,int32_t(entityLeafTagAddress-(at+10)));
         wr<uint32_t>(at+6,tag);wr<uint16_t>(at+10,0x25ff);wr<uint32_t>(at+12,0);
         wr<uint64_t>(at+16,reinterpret_cast<uint64_t>(&entityNativeLeaf));
     }
     struct Service final:tse::traffic::TrafficServices {
-        std::vector<EntityLeafEvent> events;const std::array<uint64_t,6>& returns;
-        explicit Service(const std::array<uint64_t,6>& r):returns(r) {}
+        std::vector<EntityLeafEvent> events;const std::array<uint64_t,2>& returns;
+        explicit Service(const std::array<uint64_t,2>& r):returns(r) {}
         void call(LiftCpu& cpu,uint64_t target,bool import) final {
             const auto rva=liftCode(target);
-            if(import||(rva!=0x1e700f0&&rva!=0x159880)||events.size()>=returns.size())std::abort();
+            if(!import&&rva==0x1e700f0) {
+#ifdef TSE_BOOT_WORLD_FRAME
+                tse::boot::CallbackRegisters registers;
+                std::memcpy(registers.xmm.data(),cpu.x,sizeof cpu.x);
+                std::memcpy(registers.gpr.data(),cpu.g,sizeof cpu.g);
+                tse::boot::runCallback(cpu.g[4],target,registers);
+                std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);
+                std::memcpy(cpu.g,registers.gpr.data(),sizeof cpu.g);
+#else
+                tse::traffic::PopulationSlotAllocate(cpu);
+#endif
+                return;
+            }
+            if(import||rva!=0x159880||events.size()>=returns.size())std::abort();
             events.push_back({cpu,rva});wr<uint8_t>(entityLeafTouch,0x3e);
             cpu.g[0]=returns[events.size()-1];std::memcpy(cpu.x,entityLeafVector.data(),16);
         }
@@ -1187,15 +1198,19 @@ int worldReferenceConstructorOracle() {
         wr<uint64_t>(G(0x3ed9970),encodedB);wr<uint64_t>(G(0x3ed9978),std::rotr(keyB,27));
         wr<uint64_t>(G(0x3ed9998),reinterpret_cast<uint64_t>(heap.manager.data()));
         for(unsigned i=0;i<2;++i) {
-            const auto pool=i?pb:pa;const auto first=i?returns[1]:returns[0];
+            const auto pool=i?pb:pa;auto& allocations=i?heap.b:heap.a;
+            const auto first=reinterpret_cast<uint64_t>(allocations[0].data());
+            wr<uint64_t>(first,reinterpret_cast<uint64_t>(allocations[1].data()));
+            wr<uint64_t>(reinterpret_cast<uint64_t>(allocations[1].data()),0);
+            wr<uint64_t>(pool+0x18,2);wr<uint64_t>(pool+0x28,first);
             const uint64_t stride=(trial&(1u<<i))?(0x100000000ull+(random()&0xffff)):0x30;
             const auto index=random()%96;
             wr<uint64_t>(pool+8,first-stride*index);wr<uint64_t>(pool+0x20,stride);
             wr<uint64_t>(pool+0x38,reinterpret_cast<uint64_t>((i?heap.bitmapB:heap.bitmapA).data()));
             wideDivisions+=stride>0xffffffff;smallDivisions+=stride<=0xffffffff;
             const auto n=uint32_t(1+(trial*(i?7:1))%33);recordCount+=n;
-            wr<uint32_t>(returns[i?5:2]+8,(uint32_t(random())&0xffff0000)|n);
-            wr<uint64_t>(returns[i?5:2]+0x10,reinterpret_cast<uint64_t>(heap.records[i].data()));
+            wr<uint32_t>(returns[i]+8,(uint32_t(random())&0xffff0000)|n);
+            wr<uint64_t>(returns[i]+0x10,reinterpret_cast<uint64_t>(heap.records[i].data()));
         }
         const auto globalsBefore=rd<std::array<uint8_t,0x140>>(G(0x3ed9940));
         for(unsigned i=0;i<sizeof(LiftCpu)/8;++i)wr<uint64_t>((uint64_t)&entityInputCpu+8*i,random());
@@ -1207,7 +1222,7 @@ int worldReferenceConstructorOracle() {
         const auto expectedCpu=entityOutputCpu;const auto expectedStack=stack;const auto expectedHeap=heap;
         const auto expectedGlobals=rd<std::array<uint8_t,0x140>>(G(0x3ed9940));
         const auto expectedEvents=entityLeafEvents;const auto expectedCalls=entityLeafCalls;
-        if(expectedCalls!=6)return 2;
+        if(expectedCalls!=2)return 2;
         stack=beforeStack;heap=beforeHeap;
         std::memcpy((void*)G(0x3ed9940),globalsBefore.data(),globalsBefore.size());
         std::memcpy(reinterpret_cast<void*>(rsp),expectedStack.data()+stack.size()-0x108,8);
@@ -1231,7 +1246,7 @@ int worldReferenceConstructorOracle() {
     }
     entityLeafReturns=0;
     if(std::memcmp(original.data(),(void*)G(0x93e670),original.size()))return 2;
-    std::printf("%sworld reference20000 cases/120000 controlled calls/%llu narrow divisions/%llu wide divisions/%llu retained records/%llu fullCPU+heap+stack+globals+order checks/%llu mismatches: %s\n",
+    std::printf("%sworld reference20000 cases/80000 actual slot pops/40000 controlled storage calls/%llu narrow divisions/%llu wide divisions/%llu retained records/%llu fullCPU+heap+stack+globals+order checks/%llu mismatches: %s\n",
 #ifdef TSE_BOOT_WORLD_FRAME
         "actual boot: ",
 #else
