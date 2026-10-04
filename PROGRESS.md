@@ -1774,7 +1774,10 @@ fur per-mesh LoD/wind, native voxel pass0x26 and graphless caster selection stil
 Native parameter placement09005e05f:200k original warm-TLS roots/9.6M raw
 words0,171428 base/output aliases,33572 null blocks,26256 negative counts,
 5 guards;actual original name hash/order/subset filters retained. Actual Actor
-parameter buffers remain required;portable and GPU composition checks pending.
+parameter buffers remain required. Sharedb84f199b0 portable-SIMD original proofs
+retain0,including9.6M placement words; native parameter-to-GPU composition12
+frames/14.7456M exact words0/18guards andall12PNGs exact,Vulkan clean. Viewed
+fur/composed/sheet.jpg:isolated rotating hood/blue-purple gloves;no live/Feel.
 
 Native retained rope CRC/old-spline resampling/packed previous positions checked
 against20k original chains:7.67GB defined GPU bytes0. Shared790a41d9b12-frame
