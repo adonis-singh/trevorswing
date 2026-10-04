@@ -4535,3 +4535,18 @@ installedTOC resolves all88 authored BODY references+both Actor assets; retained
 Acquire/reference50000+20000 roots560000 checks0 each. Runtime language, loading,
 asset mode4 backing and Model providers remain required: no loaded Actor/Feel.
 Evidence docs/log/lead.md and scratch/lead/game-loop/archive-lookup/header-fix.
+## 2026-10-04 22:59 — physics-runtime: loaded-buffer/queue/failure prerequisite
+
+Lead22:33 actual resource pending→Place dependency: canonical3099e70 DAT1
+endian/relocations,295f9e0 vf22/23 loading,295f4f0 queues and2960500 failure
+APIs publishede27bffe14. Linux/Windows +sharednative/portable2/2PASS1.14s;
+each48258 intact original calls/482576 whole-state/payload/order/result
+checks0 (1.13GB),2000 actual2960290 vf17 chains,1790/256 queue writes.
+Nine original source bodies+actual Actor vtable intact. Two installed BODY
+buffers34032B exact,0 authoredrelocs; controlled positive endian/self-edit
+relocs and live callbacks covered. First e2bb final coverage guard failed
+secondary0; retained all48k inputs/RNG and appended256 cases,source unchanged.
+Proof virtual/diagnostic services controlled only; actual loader/Place/Game
+lead-owned, real AssetHeap backing vehicle-owned, no loadedActor/Feel claim.
+Evidence `data/scratch/physics-runtime/resource-loading/loading.log`; details
+and exact ABI in `docs/log/physics-runtime.md`. Ragdoll OPEN.

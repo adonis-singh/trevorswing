@@ -2993,3 +2993,59 @@ claim from these allocator checks. No later Euphoria/ragdoll expansion.
 Evidence `data/scratch/physics-runtime/{scratch,scratch-thread}`: source manifests,
 shared-build fingerprints, exact original/portable logs, complete.json and
 runtime-contract.json. Sole watchers finished, no own games/input/GPU locks.
+
+## 2026-10-04 22:59 — reached loaded-buffer validation, queue and failure gates
+
+Lead22:33 actual pending→Place dependency delivered in new
+`port/actor/resource_loading.cpp` with additive `msm2/actor.h` APIs:
+PrepareAssetData3099e70, LoadAssetRecord295f9e0, QueueAssetRecord295f4f0,
+FailAssetRecord2960500 and complete ParentAssetRecord295bb30 /
+AssetOriginDescription295bb70 helpers. Existing resource, UID, bitmap, name,
+loader and Game consumers stay with their owners.
+
+DAT1 preparation preserves native magic/endian mutation order, live u16
+section/relocation reads, full owned-buffer writes and self-modifying
+relocation entries. It adds no selected version/type/bounds/loader answer.
+Load uses context+28→buffer, invokes actual vf22 identity, retains its raw
+u8 result (including 2/80/ff), packs buffer<<16 with post-callback low16,
+reloads live vf23 and forwards the full result byte, then returns4/5.
+Queue preserves held state/capacity, signed wrapped bounds, full64 stride,
+u16 sentinel and counter-alias reload after the queue write. Failure holds
+the name before vf17, forwards incoming R8 index, saves48 bytes after that
+virtual, uses live force/held warning flags and exact reason1/2/3 gates,
+reloads virtuals/parent/origin and restores only those48 bytes at the end.
+
+Actual Actor vtable is5d20f70 from constructor24ecdf, vf21=295f9e0,
+vf22=28a73a0→PlaceActorAsset28a6e30 flags0 and vf23=29616e0 RET0. Initial
+source audit mistakenly treated interior5d20fc0 as the table base; corrected
+on board before edits and retained an independent whole actual-table guard.
+R8 in failure2960500 is forwarded implicitly to vf17=2960290, not unused.
+Failure constants borrow installed5d29e38/ec0/e48/e80/f20/f48 strings; real
+vf17/28/29, Report2961da0 and logger307e3b0 providers remain mandatory.
+
+Initial c684 implementation published e2bb6eeb8; all480k comparisons reached
+the final coverage guard, which failed because state/capacity sampling was
+correlated and admitted no secondary queue. Preserved all48k inputs/RNG and
+appended256 explicit secondary cases plus two actual installed BODY inputs;
+no production/source changes. Failed log/build/source retained under
+`resource-loading/coverage-e2bb6eeb8`. Final1960d4f2c published
+e27bffe14d75dd8f92e024d41caf3aa180aca6cb: Linux/Windows headcheck and
+native/portable2/2PASS1.14s. Each48258 original calls/482576 whole-state,
+payload, result and ordered-callback checks0,1131154672 compared bytes;
+4267 loaded/3733 rejected,33544 callbacks,2000 original vf17 queue/status
+compositions,1790 primary/256 secondary writes and1084 alias fixture cases.
+Two installed Peter/Miles BODY buffers total34032 bytes compare exactly;
+they have0 authored relocations, so positive endian/header/next-entry
+relocation coverage is controlled. Nine original bodies plus actual Actor
+vtable guarded unchanged. No copied expected algorithm or patched parent.
+
+NEW `tests/actor/asset_load_oracle.cpp` compares saved/restored full manager,
+records, payload, queue, context, names and flags plus ordered whole-state
+callback snapshots. Placement/failure virtual and diagnostic responses are
+controlled ONLY in proof; original2960290 is executed intact as an explicit
+vf17 provider in2000 chains. Lead owns actual resource completion/loader,
+Place and Game; vehicle owns actual AssetHeap backing. No loadedActor,
+live physics or Feel claim and player ragdoll remains OPEN. Evidence:
+`data/scratch/physics-runtime/resource-loading/{source.json,build.json,
+complete.json,loading.log,runtime-contract.json}`; no own jobs/game/input
+locks. Offer only next concrete reached initializer/physics/provider gap.
