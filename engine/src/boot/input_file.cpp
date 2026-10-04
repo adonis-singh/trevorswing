@@ -50,7 +50,7 @@ uint64_t openInputFile(const InputIntlOpenRequest& r,InputFileState& s,InputFile
         }
         flags&=~0x2c0u;
     }
-    auto raw=call(v.open,"input file actual open provider required",r.path,createdDirectory?flags:physicalFlags(flags),r.mode);write(fd,0xc4,raw);
+    auto raw=call(v.open,"input file actual open provider required",r.path,optionDirectory?flags:physicalFlags(flags),r.mode);write(fd,0xc4,raw);
     InputFileStat info;
     bool haveInfo=false,allowMissingSocket=false;
     if(raw==-1){
