@@ -48,6 +48,111 @@ void* LookupStruct(const void* registry,uint32_t hash,Reader& reader,Errors& err
     return Read<void*>(rows+offset);
 }
 
+HashMap* ConstructMap(HashMap& map) {
+    Write<uint64_t>(map.b,0);
+    Write<uint64_t>(map.b+8,0);
+    Write<uint64_t>(map.b+0x10,0);
+    Write<uint64_t>(map.b+0x28,0);
+    Write<uint32_t>(map.b+0x1c,0);
+    return &map;
+}
+bool SetupMap(HashMap& map,void* storage,uint64_t bytes,uint64_t stride,Reader& reader,Errors& errors) {
+    const uint64_t divisor=stride+4;
+    if(!divisor) errors.DivisionFault(reader);
+    const uint32_t capacity=uint32_t(bytes/divisor)&0xfffffffe;
+    if(std::bit_cast<int32_t>(capacity)<8) {
+        ConstructMap(map);
+        return false;
+    }
+    const uint64_t entries=uint64_t(int64_t(std::bit_cast<int32_t>(capacity)));
+    Write(map.b,storage);
+    Write<uint32_t>(map.b+0x1c,uint32_t(stride));
+    Write(map.b+8,reinterpret_cast<void*>(uintptr_t(storage)+entries*4));
+    std::memset(storage,0,size_t(entries*4));
+    std::memset(Read<void*>(map.b+8),0,size_t(entries*stride));
+    Write<uint32_t>(map.b+0x10,0);
+    Write<uint64_t>(map.b+0x28,0);
+    Write<uint32_t>(map.b+0x18,0);
+    Write(map.b+0x14,capacity);
+    return true;
+}
+int32_t MapSlot(const HashMap& map,uint32_t hash,Reader& reader,Errors& errors) {
+    const int32_t capacity=Read<int32_t>(map.b+0x14);
+    const auto base=reinterpret_cast<uintptr_t>(Read<const void*>(map.b));
+    const uint64_t product=uint64_t(hash)*0x9e3779b1;
+    const uint32_t mixed=uint32_t(product)^uint32_t(product>>32);
+    if(!capacity) errors.DivisionFault(reader);
+    const uintptr_t end=base+uint64_t(int64_t(capacity))*4;
+    const uint32_t remainder=mixed%uint32_t(capacity);
+    const uintptr_t first=base+uint64_t(int64_t(std::bit_cast<int32_t>(remainder)))*4;
+    for(uintptr_t p=first;p<end;p+=4) {
+        const uint32_t key=Read<uint32_t>(reinterpret_cast<const void*>(p));
+        if(!key || key==hash) return int32_t(std::bit_cast<int64_t>(uint64_t(p-base))>>2);
+    }
+    for(uintptr_t p=base;p<first;p+=4) {
+        const uint32_t key=Read<uint32_t>(reinterpret_cast<const void*>(p));
+        if(!key || key==hash) return int32_t(std::bit_cast<int64_t>(uint64_t(p-base))>>2);
+    }
+    return -1;
+}
+void* InsertMap(HashMap& map,uint32_t hash,Reader& reader,MapEnv& env) {
+    if(!hash || !Read<void*>(map.b)) return nullptr;
+    void* heap=Read<void*>(map.b+0x28);
+    if(heap) {
+        const uint32_t count4=Read<uint32_t>(map.b+0x10)<<2;
+        const int32_t oldCapacity=Read<int32_t>(map.b+0x14);
+        const uint32_t capacity3=uint32_t(oldCapacity)*3;
+        if(std::bit_cast<int32_t>(count4)>std::bit_cast<int32_t>(capacity3)) {
+            const uint32_t nextCapacity=uint32_t(oldCapacity)*2;
+            const uint64_t entries=uint64_t(int64_t(std::bit_cast<int32_t>(nextCapacity)));
+            const uint64_t bytes=(uint64_t(Read<uint32_t>(map.b+0x1c))+4)*entries;
+            void* allocation=env.Allocate(heap,bytes,Read<const char*>(map.b+0x20),16);
+            if(allocation) {
+                auto* oldRows=Read<const uint8_t*>(map.b+8);
+                auto* oldKeys=Read<const uint8_t*>(map.b);
+                Write(map.b+8,reinterpret_cast<void*>(uintptr_t(allocation)+entries*4));
+                Write<uint32_t>(map.b+0x10,0);
+                Write(map.b+0x14,nextCapacity);
+                Write(map.b,allocation);
+                std::memset(allocation,0,size_t(entries*4));
+                const uint32_t rowBytes=nextCapacity*Read<uint32_t>(map.b+0x1c);
+                std::memset(Read<void*>(map.b+8),0,rowBytes);
+                for(int64_t i=0;i<oldCapacity;++i) {
+                    const uint32_t key=Read<uint32_t>(oldKeys+i*4);
+                    if(!key) continue;
+                    const uint32_t offset=uint32_t(i)*Read<uint32_t>(map.b+0x1c);
+                    const auto* row=oldRows+offset;
+                    void* inserted=InsertMap(map,key,reader,env);
+                    if(inserted) std::memcpy(inserted,row,Read<uint32_t>(map.b+0x1c));
+                }
+                env.Free(Read<void*>(map.b+0x28),const_cast<uint8_t*>(oldKeys));
+            }
+        }
+    }
+    const uint32_t limit=Read<uint32_t>(map.b+0x14)-1;
+    if(Read<int32_t>(map.b+0x10)>=std::bit_cast<int32_t>(limit)) return nullptr;
+    const int32_t index=MapSlot(map,hash,reader,env);
+    if(index<0) return nullptr;
+    auto* key=reinterpret_cast<uint8_t*>(Read<void*>(map.b))+int64_t(index)*4;
+    if(Read<uint32_t>(key)!=hash) {
+        Write(key,hash);
+        Write<uint32_t>(map.b+0x10,Read<uint32_t>(map.b+0x10)+1);
+    }
+    const uint32_t offset=uint32_t(index)*Read<uint32_t>(map.b+0x1c);
+    return reinterpret_cast<void*>(uintptr_t(Read<void*>(map.b+8))+offset);
+}
+void RegisterStruct(TypeRegistry& registry,void* storage,void* metadata,Reader& reader,MapEnv& env) {
+    auto& map=*reinterpret_cast<HashMap*>(registry.b+0x10);
+    if(!registry.b[2]) {
+        std::memset(map.b,0,sizeof map.b);
+        ConstructMap(map);
+        SetupMap(map,storage,0x4b000,8,reader,env);
+        registry.b[2]=1;
+    }
+    void* slot=InsertMap(map,Read<uint32_t>(Bytes(metadata)+8),reader,env);
+    if(slot) Write(slot,metadata);
+}
+
 //3153360 writes only selected fields on hits, zeroes unknown children and retains name-path offsets.
 void Select(Reader& reader,const char* name,uint32_t length,const int32_t& containerCount,
             const ContainerEntry* const& table,SelectorEnv& env) {

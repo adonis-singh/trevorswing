@@ -63,6 +63,36 @@ void NativeDivisionFault(int) { divisionFault=1; siglongjmp(failureJump,1); }
 void MSABI NativeWarning(Reader* r,const char* format,uint32_t length,const char* name) { errors.Warning(*r,format,length,name); }
 void* MSABI NativeStruct(void*,uint32_t hash) { return errors.StructType(hash); }
 
+struct MapCall {
+    unsigned kind;void* heap;uint64_t bytes;const char* name;uint32_t alignment;void* allocation;
+    bool operator==(const MapCall&) const = default;
+};
+std::vector<MapCall> mapCalls;
+HashMap* growingMap;
+std::array<uint8_t,8192> growthStorage;
+unsigned mapMutation;
+bool allocationFails;
+struct MapServices final : MapEnv {
+    [[noreturn]] void Fatal(Reader& r,const char* text) override { errors.Fatal(r,text); }
+    [[noreturn]] void DivisionFault(Reader& r) override { errors.DivisionFault(r); }
+    void* Allocate(void* heap,uint64_t bytes,const char* name,uint32_t alignment) override {
+        mapCalls.push_back({0,heap,bytes,name,alignment,nullptr});
+        if(mapMutation==1)Write<void*>(growingMap->b+0x28,nullptr);
+        if(mapMutation==2)Write<uint32_t>(growingMap->b+0x1c,16);
+        if(mapMutation==3)Write<uint32_t>(growingMap->b+0x10,29);
+        if(bytes>growthStorage.size()) {std::printf("FAIL controlled map allocation extent\n");std::exit(1);}
+        return allocationFails?nullptr:growthStorage.data();
+    }
+    void Free(void* heap,void* allocation) override {
+        mapCalls.push_back({1,heap,0,nullptr,0,allocation});
+        if(mapMutation==4)Write<int32_t>(growingMap->b+0x10,-1);
+    }
+} mapServices;
+void* MSABI NativeMapAllocate(void* heap,uint64_t bytes,const char* name,uint32_t alignment) {
+    return mapServices.Allocate(heap,bytes,name,alignment);
+}
+void MSABI NativeMapFree(void* heap,void* allocation) { mapServices.Free(heap,allocation); }
+
 using Lex=bool(MSABI*)(Reader*,void*);
 using StringLex=bool(MSABI*)(Reader*,void*,uint32_t);
 using Unit=bool(MSABI*)(Reader*,void*);
@@ -630,6 +660,115 @@ int main() {
         if(fatal!=expectedFatal || fatalText!=expectedText) {std::printf("FAIL skipped-filter fatal%u\n",c);return 1;}
         ++skipCalls;skipFatals+=fatal;skipGates+=gated;
     }
+    using MapCtorCall=HashMap*(MSABI*)(HashMap*);
+    using MapSetupCall=bool(MSABI*)(HashMap*,void*,uint64_t,uint64_t);
+    using MapSlotCall=int32_t(MSABI*)(const HashMap*,uint32_t);
+    using MapInsertCall=void*(MSABI*)(HashMap*,uint32_t);
+    const auto nativeMapCtor=reinterpret_cast<MapCtorCall>(exe.at(0x3093290));
+    const auto nativeMapSetup=reinterpret_cast<MapSetupCall>(exe.at(0x3095330));
+    const auto nativeMapSlot=reinterpret_cast<MapSlotCall>(exe.at(0x3093cf0));
+    const auto nativeMapInsert=reinterpret_cast<MapInsertCall>(exe.at(0x3093350));
+    exe.patch_jump(0x312bd60,reinterpret_cast<void*>(&NativeMapAllocate));
+    exe.patch_jump(0x312c2f0,reinterpret_cast<void*>(&NativeMapFree));
+    HashMap map,mapSaved,mapExpected;
+    std::array<uint8_t,8192> mapStorage,mapStorageSaved,mapStorageExpected,growthSaved,growthExpected;
+    uint64_t mapConstructors=0,mapSetups=0,mapSlots=0,mapInserts=0,mapFaults=0,mapAllocations=0,mapFrees=0;
+    for(unsigned c=0;c<60000;++c) {
+        Dirty(&map,sizeof map);mapSaved=map;
+        auto* want=nativeMapCtor(&map);mapExpected=map;map=mapSaved;
+        auto* got=ConstructMap(map);checks+=2;
+        if(got!=want || std::memcmp(&map,&mapExpected,sizeof map)) {std::printf("FAIL map constructor%u\n",c);return 1;}
+        ++mapConstructors;
+        Dirty(&map,sizeof map);Dirty(mapStorage.data(),mapStorage.size());mapSaved=map;mapStorageSaved=mapStorage;
+        uint64_t stride=c%33;
+        uint64_t bytes=(stride+4)*(c%66)+(Random()%(stride+4));
+        if(c%29==0) {stride=UINT64_MAX-3;bytes=Random();}
+        else if(c%17==0) {stride=UINT64_C(1)<<34;bytes=(stride+4)*3;}
+        void* storage=stride+4 && (uint32_t(bytes/(stride+4))&0xfffffffe)>=8?mapStorage.data()+128:reinterpret_cast<void*>(1);
+        divisionFault=0;bool expectedSetup=false;
+        if(!sigsetjmp(failureJump,1))expectedSetup=nativeMapSetup(&map,storage,bytes,stride);
+        const bool expectedFault=divisionFault;mapExpected=map;mapStorageExpected=mapStorage;
+        map=mapSaved;mapStorage=mapStorageSaved;divisionFault=0;bool actualSetup=false;
+        if(!sigsetjmp(failureJump,1))actualSetup=SetupMap(map,storage,bytes,stride,reader,errors);
+        checks+=4;
+        if(actualSetup!=expectedSetup || bool(divisionFault)!=expectedFault || std::memcmp(&map,&mapExpected,sizeof map) || mapStorage!=mapStorageExpected) {
+            std::printf("FAIL map setup%u stride%llu bytes%llu\n",c,(unsigned long long)stride,(unsigned long long)bytes);return 1;
+        }
+        ++mapSetups;mapFaults+=divisionFault;
+
+        Dirty(&map,sizeof map);Dirty(mapStorage.data(),mapStorage.size());
+        const uint32_t capacity=c%31+2;
+        Write(map.b,mapStorage.data()+128);Write(map.b+0x14,capacity);
+        uint32_t hash=uint32_t(Random())|1;
+        for(uint32_t i=0;i<capacity;++i)Write<uint32_t>(mapStorage.data()+128+i*4,c%7==0?uint32_t(Random())|1:c%5==0?hash:c%3==0?0:uint32_t(Random()));
+        if(c%19==0)Write<uint32_t>(map.b+0x14,0);
+        mapSaved=map;mapStorageSaved=mapStorage;divisionFault=0;int32_t expectedSlot=-2;
+        if(!sigsetjmp(failureJump,1))expectedSlot=nativeMapSlot(&map,hash);
+        const bool expectedSlotFault=divisionFault;mapExpected=map;mapStorageExpected=mapStorage;
+        map=mapSaved;mapStorage=mapStorageSaved;divisionFault=0;int32_t actualSlot=-2;
+        if(!sigsetjmp(failureJump,1))actualSlot=MapSlot(map,hash,reader,errors);
+        checks+=4;
+        if(actualSlot!=expectedSlot || bool(divisionFault)!=expectedSlotFault || std::memcmp(&map,&mapExpected,sizeof map) || mapStorage!=mapStorageExpected) {
+            std::printf("FAIL map slot%u result%d/%d\n",c,actualSlot,expectedSlot);return 1;
+        }
+        ++mapSlots;mapFaults+=divisionFault;
+
+        Dirty(&map,sizeof map);Dirty(mapStorage.data(),mapStorage.size());Dirty(growthStorage.data(),growthStorage.size());
+        const uint32_t count=c%(capacity+1),rowStride=c&1?8:16;
+        Write(map.b,mapStorage.data()+128);Write(map.b+8,mapStorage.data()+1024);
+        Write(map.b+0x10,count);Write(map.b+0x14,capacity);Write(map.b+0x1c,rowStride);
+        Write(map.b+0x20,static_cast<const char*>("settings-map-oracle"));
+        Write(map.b+0x28,c%3?nullptr:reinterpret_cast<void*>(1));
+        for(uint32_t i=0;i<capacity;++i)Write<uint32_t>(mapStorage.data()+128+i*4,i<count?uint32_t(Random())|1:0);
+        hash=c%11==0?0:uint32_t(Random())|1;
+        if(c%13==0)Write<void*>(map.b,nullptr);
+        if(c%23==0 && count)hash=Read<uint32_t>(mapStorage.data()+128+(c%count)*4);
+        growingMap=&map;mapMutation=c%5;allocationFails=c%7==0;
+        mapSaved=map;mapStorageSaved=mapStorage;growthSaved=growthStorage;
+        mapCalls.clear();void* expectedInsert=nativeMapInsert(&map,hash);
+        const auto expectedMapCalls=mapCalls;mapExpected=map;mapStorageExpected=mapStorage;growthExpected=growthStorage;
+        map=mapSaved;mapStorage=mapStorageSaved;growthStorage=growthSaved;mapCalls.clear();
+        void* actualInsert=InsertMap(map,hash,reader,mapServices);checks+=5;
+        if(actualInsert!=expectedInsert || std::memcmp(&map,&mapExpected,sizeof map) || mapStorage!=mapStorageExpected ||
+           growthStorage!=growthExpected || mapCalls!=expectedMapCalls) {
+            std::printf("FAIL map insert%u capacity%u count%u map+%zx mutation%u calls%zu/%zu result%p/%p\n",
+                c,capacity,count,Difference(map.b,mapExpected.b,sizeof map.b),mapMutation,mapCalls.size(),expectedMapCalls.size(),actualInsert,expectedInsert);return 1;
+        }
+        ++mapInserts;for(const auto& call:mapCalls) {mapAllocations+=call.kind==0;mapFrees+=call.kind==1;}
+    }
+    using TypeRegisterCall=void(MSABI*)(void*,void*);
+    const auto nativeTypeRegister=reinterpret_cast<TypeRegisterCall>(exe.at(0x30bc4c0));
+    auto& nativeRegistry=*reinterpret_cast<TypeRegistry*>(exe.at(0xc14e4b0));
+    auto* registryStorage=exe.at(0xc14e4f0);
+    TypeRegistry registrySaved,registryExpected;
+    std::vector<uint8_t> registryStorageSaved(0x4b000),registryStorageExpected(0x4b000);
+    std::array<uint8_t,0x20> registeredType;
+    uint64_t typeRegistrations=0,typeInitializations=0;
+    for(unsigned c=0;c<2000;++c) {
+        Dirty(&nativeRegistry,sizeof nativeRegistry);Dirty(registryStorage,0x4b000);Dirty(registeredType.data(),registeredType.size());
+        nativeRegistry.b[2]=c%3?uint8_t(1+Random()%255):0;
+        auto& existingMap=*reinterpret_cast<HashMap*>(nativeRegistry.b+0x10);
+        if(nativeRegistry.b[2]) {
+            SetupMap(existingMap,registryStorage,384,8,reader,errors);
+            Write(existingMap.b+0x20,static_cast<const char*>("settings-types-oracle"));
+        }
+        const bool first=!nativeRegistry.b[2];
+        Write<uint32_t>(registeredType.data()+8,c%11==0?0:uint32_t(Random())|1);
+        void* registeredMetadata=c%7==0?const_cast<uint8_t*>(sceneType):c%13==0?nativeRegistry.b+8:registeredType.data();
+        registrySaved=nativeRegistry;std::memcpy(registryStorageSaved.data(),registryStorage,0x4b000);
+        mapCalls.clear();nativeTypeRegister(reinterpret_cast<void*>(1),registeredMetadata);
+        registryExpected=nativeRegistry;std::memcpy(registryStorageExpected.data(),registryStorage,0x4b000);
+        const auto expectedMapCalls=mapCalls;
+        nativeRegistry=registrySaved;std::memcpy(registryStorage,registryStorageSaved.data(),0x4b000);mapCalls.clear();
+        RegisterStruct(nativeRegistry,registryStorage,registeredMetadata,reader,mapServices);checks+=3;
+        if(std::memcmp(&nativeRegistry,&registryExpected,sizeof nativeRegistry) ||
+           std::memcmp(registryStorage,registryStorageExpected.data(),0x4b000) || mapCalls!=expectedMapCalls) {
+            std::printf("FAIL type registration%u registry+%zx storage+%zx\n",c,
+                Difference(nativeRegistry.b,registryExpected.b,sizeof nativeRegistry.b),
+                Difference(registryStorage,registryStorageExpected.data(),0x4b000));return 1;
+        }
+        ++typeRegistrations;typeInitializations+=first;
+    }
     std::printf("settings input original: decode201/%llu bytes0, profile60000/%llu checks0; lexer%llu number%llu string%llu unit%llu filter%llu/%llu whole-reader/value/return checks0; units%llu accepted/%llu null/%llu alias, fatalfilters%llu\n",
         (unsigned long long)decodedBytes,(unsigned long long)profileChecks,(unsigned long long)lexerCalls,(unsigned long long)numberCalls,
         (unsigned long long)stringCalls,(unsigned long long)unitCalls,(unsigned long long)filterCalls,(unsigned long long)checks,
@@ -656,4 +795,9 @@ int main() {
         (unsigned long long)registrations,(unsigned long long)registrationGates,(unsigned long long)registrationAliases);
     std::printf("settings skipped filters original: %llu/%llu fatal/%llu gated calls, retained reader/token/error checks0\n",
         (unsigned long long)skipCalls,(unsigned long long)skipFatals,(unsigned long long)skipGates);
+    std::printf("settings map original: ctor%llu/setup%llu/slot%llu/insert%llu/%llu DIV faults/%llu allocations/%llu frees, retained map/storage/order/return0\n",
+        (unsigned long long)mapConstructors,(unsigned long long)mapSetups,(unsigned long long)mapSlots,(unsigned long long)mapInserts,
+        (unsigned long long)mapFaults,(unsigned long long)mapAllocations,(unsigned long long)mapFrees);
+    std::printf("settings type registration original: %llu/%llu first-use, actual Scene metadata+retained registry/storage/order0\n",
+        (unsigned long long)typeRegistrations,(unsigned long long)typeInitializations);
 }

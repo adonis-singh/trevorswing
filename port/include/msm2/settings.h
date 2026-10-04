@@ -14,6 +14,9 @@ struct ContainerEntry { uint32_t hash,padding; const Container* container; };
 struct alignas(8) Binding { uint8_t b[16]{}; };
 // SceneSettings type a003090; ctor2ff7490/default callback2ff7460 ->2ff7500.
 struct alignas(4) SceneSettings { uint8_t b[0x70]{}; };
+//3093290/3095330 map;30bc4c0 owns the ready byte and map at registry+0x10.
+struct alignas(8) HashMap { uint8_t b[0x30]{}; };
+struct alignas(8) TypeRegistry { uint8_t b[0x40]{}; };
 struct Errors {
     virtual ~Errors() = default;
     [[noreturn]] virtual void Fatal(Reader&, const char* message) = 0;  // 3151b60
@@ -23,6 +26,10 @@ struct SelectorEnv : Errors {
     virtual void* StructType(uint32_t hash) = 0;  //30bc390; actual initialized DDL registry
     virtual void Warning(Reader&,const char* format,uint32_t length,const char* name) = 0;  //314fc00
     [[noreturn]] virtual void FatalName(Reader&,const char* format,uint32_t length,const char* name) = 0;
+};
+struct MapEnv : Errors {
+    virtual void* Allocate(void* heap,uint64_t bytes,const char* name,uint32_t alignment) = 0;  //312bd60
+    virtual void Free(void* heap,void* allocation) = 0;  //312c2f0
 };
 
 void DecodeEmbedded(std::span<uint8_t> text, std::array<uint8_t,32>& key);  // 322e077..322e0d0
@@ -48,6 +55,11 @@ void AssignDouble(Reader&, uint32_t operation, double value, Errors&);  //314ec7
 int32_t FieldIndex(const void* metadata,uint32_t hash);  //30bd000
 void* FieldAddress(const void* metadata,uint32_t index,void* object);  //30bcac0
 void* LookupStruct(const void* registry,uint32_t hash,Reader&,Errors&);  //30bc390 ->3093b20; actual initialized registry
+HashMap* ConstructMap(HashMap&);  //3093290; retained bytes preserved
+bool SetupMap(HashMap&,void* storage,uint64_t bytes,uint64_t stride,Reader&,Errors&);  //3095330
+int32_t MapSlot(const HashMap&,uint32_t hash,Reader&,Errors&);  //3093cf0; first matching or empty slot
+void* InsertMap(HashMap&,uint32_t hash,Reader&,MapEnv&);  //3093350; retained allocation/growth
+void RegisterStruct(TypeRegistry&,void* storage,void* metadata,Reader&,MapEnv&);  //30bc4c0; native0x4b000 storage
 void Select(Reader&,const char* name,uint32_t length,const int32_t& containerCount,
             const ContainerEntry* const& table,SelectorEnv&);  //3153360
 }  // namespace msm2::settings
