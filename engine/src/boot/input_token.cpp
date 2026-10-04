@@ -36,7 +36,7 @@ const auto authenticatedSid=sid(5,std::array<uint32_t,1>{11});
 const auto domainSid=sid(5,std::array<uint32_t,5>{21,0,0,0,513});
 const auto highSid=sid(16,std::array<uint32_t,1>{0x3000});
 }
-InputTokenStorage::InputTokenStorage():localUserSid_(sid(5,std::array<uint32_t,5>{21,0,0,0,0})){}
+InputTokenStorage::InputTokenStorage():localUserSid_(sid(5,std::array<uint32_t,5>{21,0,0,0,1000})){}
 InputTokenState InputTokenStorage::state(uint64_t ops,InputObjectState objects){return {previousLuid_,localUserSid_,ops,objects};}
 uint64_t createInputDefaultDacl(InputTokenState& state,InputTokenServices& services){
     const auto p=allocateInputMemory(0x40,state.objects,services.objects);if(!p)return 0;

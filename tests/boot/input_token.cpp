@@ -185,8 +185,12 @@ int main(int argc,char** argv)try{
                             a.defaultDacl,a.modifiedId,a.primaryGroup,a.session,a.elevation):createInputToken(a,s,services);
                     }else if(mode<=4){result=uint32_t(original?label(at(0x1000),at(0x400)):assignInputTokenLabel(at(0x1000),at(0x400),s,services));}
                     else if(mode==5)result=original?dacl():createInputDefaultDacl(s,services);
-                    else{if(original)init();else initializeInputUserSid(s,services);}
-                    if(result&&mode<=2&&trial%2){if(original)release(result);else releaseInputObject(result,services.objects);}
+                    else{
+                        if(original)init();else initializeInputUserSid(s,services);
+                        if(mode==7)result=original?admin(a.primary,a.session,a.elevation,a.impersonation):
+                            createInputAdminToken(a.primary,a.session,a.elevation,a.impersonation,s,services);
+                    }
+                    if(result&&(mode<=2||mode==7)&&trial%2){if(original)release(result);else releaseInputObject(result,services.objects);}
                 }catch(const std::logic_error& e){
                     if(std::string(e.what()).find("sd_is_valid")!=std::string::npos){event(14,{0x2fb},"sd_is_valid( sd, sd_size )");escaped=0x2fb;}
                     else if(std::string(e.what()).find("primary_group")!=std::string::npos){event(14,{0x345},"token->primary_group");escaped=0x345;}
@@ -199,7 +203,7 @@ int main(int argc,char** argv)try{
         arena=initial;restore(g);const auto ported=run(false);
         check(result==ported,"return");check(escaped==expectedEscape,"fault");check(arena==expectedMemory,"whole arena");
         check(globals()==expectedGlobals,"whole globals");check(events==expectedEvents,"whole callback state/order");
-        if(result&&mode<=2){++created;if(trial%2)++released;}if(mode<=4&&mode>=3&&result)++labels;
+        if(result&&(mode<=2||mode==7)){++created;if(trial%2)++released;}if(mode<=4&&mode>=3&&result)++labels;
         guards+=expectedEscape>0;failures+=expectedEscape<0||(!result&&mode<=5);
         if(bad){
             for(size_t k=0;k<std::min(events.size(),expectedEvents.size());++k)if(!(events[k]==expectedEvents[k])){
