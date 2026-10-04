@@ -1647,3 +1647,22 @@ slots, surrounding records, stack and service order stay compared.
 Native and portable syntax pass. Shared six-test proof pending; production
 bodies, public APIs and World/Game files are unchanged. Curve/material/ped
 providers and boot-created persistent objects remain required, no live/Feel.
+
+
+### 2026-10-04 08:33 — persistent record-updater caller proof
+
+Corrected publisheb9c0aa91f095fe311f0d47bc27e2b086b973c7e passes6/6
+in307.14s. Each native/portable build matches1.34M entries,19,473,486
+services and36.72M wholeCPU-stack-state-order comparisons. Parent835
+executes17,302 actual426-ins updater calls with3,763 classification-flag
+changes. Receiver8,834 tails and motion1,718 tails/217 hits/658 missing/178
+queue advances remain exact. Actual material60 predicate11,690 now gives
+10,510 positive/1,180 negative;6c292 gives224/68 after the real updater
+refreshes material refs. Direct373 response and existing math/maintenance
+regressions remain exact. Required initializer/resource/body/metadata and
+reference/event services are still controlled; actual boot-created state is
+not established by this fixture. First failed144 suite and native GDB are
+retained, fixed required material outputs only. Public43 slices and original
+production bodies remain unchanged. Evidence contact-response-record-fixed/
+{physics.log,build.json,expected.json,boot-query.json,cmake-target.json}.
+Next actual373 parent composition is queued/checking separately, not proved.
