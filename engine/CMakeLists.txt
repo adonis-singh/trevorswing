@@ -46,6 +46,13 @@ add_library(tse_msm2_settings STATIC src/game/msm2_settings.cpp)
 target_include_directories(tse_msm2_settings PUBLIC src/game)
 target_link_libraries(tse_msm2_settings PUBLIC tse_msm2_heap msm2port)
 
+add_library(tse_msm2_settings_host STATIC src/game/msm2_settings_host.cpp)
+target_link_libraries(tse_msm2_settings_host PUBLIC tse_msm2_settings tse_msm2_memory tse_platform_sync)
+add_executable(msm2_settings_host_test tests/msm2_settings_host_test.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(msm2_settings_host_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(msm2_settings_host_test PRIVATE tse_msm2_settings_host)
+add_test(NAME msm2_settings_host_test COMMAND msm2_settings_host_test)
+
 set(TSE_SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 file(MAKE_DIRECTORY ${TSE_SHADER_DIR})
 set(TSE_SHADER_INCS)
