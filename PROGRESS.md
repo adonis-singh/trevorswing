@@ -2316,6 +2316,13 @@ Peter stands in sunny plaza. Stockgamescope faults during post-app global
 command-buffer teardown through an unmapped vkFreeCommandBuffers pointer;
 core/source proof retained, no clean outer exit/Actor/reference/Feel claim.
 
+2026-10-04 21:04 required Expose12 file backing8a281→3c6be2d39:
+PlatformFile borrows realFD,owns shared views;pwrite1/truncate/position,
+two-map/cross-process/growth/lifetime/actual errors36979checks0,shared
+platform_file_test1/1PASS0.01s. Linux/Windows build positive; Windows
+positionedwrite explicitly unsupported,no seek/write replacement. Native
+session/fd-object/temp-file producers+live bootstrap still required.
+
 
 ## 2026-10-04 00:01 — Phase 1 fresh camera entry (host-integration)
 
