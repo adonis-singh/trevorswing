@@ -2324,8 +2324,15 @@ positionedwrite explicitly unsupported,no seek/write replacement. Native
 session/fd-object/temp-file producers+live bootstrap still required.
 Physical memfd/close557a→bb54:actual wine-mapping/flags10/name/OSerrors and
 two sharedviews afterfdclose4108new/41087totalchecks0,old36979retained;
-sharedplatform_file_test1/1PASS. Native temporaryFile36650 parent/fallback
-and FD-object/runtime binding remain ambient/world-owned,not boot return.
+sharedplatform_file_test1/1PASS. World21:13 transferred native temporaryFile36650
+parent: shared4bab04b4a native/portable2/2PASS, each24000 intact roots/318209
+differential+24695 physicalmemfd/map checks0; required directory/name/error
+helpers remain explicit. First failed name fixture retained; production384B
+parent unchanged. Physicalkernel ab1c→a29a3a8ac Linux/Windows+2/2PASS:
+actual/dev/ntsync+CLOEXEC/4eventFDs,epoll128 packed12B ADD/MOD/DEL/readiness,
+futex5zeros(-1/EINVAL),requesting-thread errno61new+41087retained checks0.
+APIs handed ambient/world for sameExpose boot; actual session/FD/object/kernel
+binding and live process/Desktop/Actor remain required,not boot return.
 
 
 ## 2026-10-04 00:01 — Phase 1 fresh camera entry (host-integration)
