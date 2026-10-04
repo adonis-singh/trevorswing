@@ -1,5 +1,6 @@
 #include "msm2/settings.h"
 #include "msm2/strings.h"
+#include "tse/simd.h"
 #include <bit>
 #include <cstring>
 
@@ -142,17 +143,16 @@ void* AllocateLinearHeap(LinearHeap& heap,uint64_t bytes,uint64_t alignment,cons
     return allocation;
 }
 
-bool InitializeHeap(Heap& heap,void* memory,uint64_t bytes,const char* name,uint32_t flags,
-                    uint64_t alignment,void* parent,int32_t mode,const HeapState& state,HeapEnv& env) {
-    //312cc79..ca8: reserve is optional and precedes the live mode0 configuration read.
-    uint64_t reserve=0;
-    const uint8_t* type=state.types[mode?mode:1];
-    if(type)if(void* callback=Read<void*>(type+0x48))
-        reserve=(env.Reserve(callback,parent)+0xffffu)&~uint64_t(0xffffu);
+namespace {
+template<class Initialize>
+bool InitializeHeapBody(Heap& heap,void* memory,uint64_t bytes,void* bookkeeping,uint64_t reserve,
+                        const char* name,uint32_t flags,uint64_t alignment,int32_t mode,
+                        const HeapState& state,HeapEnv& env,Initialize initialize) {
     Write(heap.b+0x4d8,alignment);
     Write<uint64_t>(heap.b+0x48,0);Write<uint64_t>(heap.b+0x50,0);Write<uint64_t>(heap.b+0x58,0);
     if(!mode) {
-        if(state.limitedMode && !memory) {
+        if(bookkeeping)mode=2;
+        else if(state.limitedMode && !memory) {
             mode=4;flags&=~uint32_t(0x40);
             //312cce9..cef: signed64 cap followed by unconditional signed32 extension.
             if(std::bit_cast<int64_t>(bytes)>0x100000)bytes=0x100000;
@@ -167,8 +167,8 @@ bool InitializeHeap(Heap& heap,void* memory,uint64_t bytes,const char* name,uint
     if(flags&0x40)env.CriticalSection(heap.b+8,0x50,"Unnamed Critical Section",true);
     else Write<uint64_t>(heap.b+0x4e0,env.ThreadId());
     //312cd67: platform initialization may replace the backend. Its vf0 is mandatory.
-    type=Read<const uint8_t*>(heap.b);
-    if(!env.Initialize(Read<void*>(type),heap,memory,bytes,0,reserve,alignment))return false;
+    const uint8_t* type=Read<const uint8_t*>(heap.b);
+    if(!initialize(Read<void*>(type),heap,memory,bytes,bookkeeping,reserve,alignment))return false;
     Write(heap.b+0x70,memory);
     if(!memory) {
         std::array<uint8_t,72> snapshot{};
@@ -177,6 +177,88 @@ bool InitializeHeap(Heap& heap,void* memory,uint64_t bytes,const char* name,uint
         Write(heap.b+0x70,Read<uint64_t>(snapshot.data()));
     }
     Write(heap.b+0x78,bytes);
+    return true;
+}
+}
+bool InitializeHeap(Heap& heap,void* memory,uint64_t bytes,const char* name,uint32_t flags,
+                    uint64_t alignment,void* parent,int32_t mode,const HeapState& state,HeapEnv& env) {
+    //312cc79..ca8: reserve is optional and precedes the live mode0 configuration read.
+    uint64_t reserve=0;
+    const uint8_t* type=state.types[mode?mode:1];
+    if(type)if(void* callback=Read<void*>(type+0x48))
+        reserve=(env.Reserve(callback,parent)+0xffffu)&~uint64_t(0xffffu);
+    return InitializeHeapBody(heap,memory,bytes,nullptr,reserve,name,flags,alignment,mode,state,env,
+        [&env](void* callback,Heap& h,void* m,uint64_t b,void*,uint64_t r,uint64_t a) {return env.Initialize(callback,h,m,b,0,r,a);});
+}
+bool InitializeHeapWithBookkeeping(Heap& heap,void* memory,uint64_t bytes,void* bookkeeping,uint64_t reserve,
+                                   const char* name,uint32_t flags,uint64_t alignment,int32_t mode,
+                                   const HeapState& state,ConfiguredHeapEnv& env) {
+    return InitializeHeapBody(heap,memory,bytes,bookkeeping,reserve,name,flags,alignment,mode,state,env,
+        [&env](void* callback,Heap& h,void* m,uint64_t b,void* book,uint64_t r,uint64_t a) {return env.InitializeBookkeeping(callback,h,m,b,book,r,a);});
+}
+bool InitializeConfiguredHeap(Heap& heap,const char* name,const void* configuration,void* pool,Heap* tracking,
+                              void* allocator,const void* percentage,const uint64_t& largePageBytes,
+                              const HeapState& state,ConfiguredHeapEnv& env) {
+    const auto* config=static_cast<const uint8_t*>(configuration);
+    uint64_t bytes;
+    if(percentage) {
+        const auto* source=static_cast<const uint8_t*>(percentage);
+        const uint64_t budget=env.Budget(Read<const char*>(source));
+        const uint32_t percent=Read<uint32_t>(source+8);
+        const uint64_t product=budget*percent;
+        const uint64_t high=uint64_t((static_cast<unsigned __int128>(product)*0x47ae147ae147ae15ull)>>64);
+        uint64_t part=(((product-high)>>1)+high)>>6;
+        const uint64_t page=largePageBytes;
+        if(percent<50)part=part-1+page;
+        part&=~(page-1);
+        bytes=part>0x10000?part:0x10000;
+    } else bytes=env.Budget(name);
+    const uint64_t page=largePageBytes;
+    int32_t mode=Read<int32_t>(config+0x10);
+    if(!mode)mode=state.limitedMode?4:1;
+    const float fraction=Read<float>(config+0x2c);
+    double budget;
+    if(std::bit_cast<int64_t>(bytes)<0) {
+        const uint64_t half=(bytes>>1)|(bytes&1);
+        budget=simd::cvtsd_f64(simd::cvtsi64_sd(simd::setzero_pd(),int64_t(half)));
+        budget=simd::add_sd(budget,budget);
+    } else budget=simd::cvtsd_f64(simd::cvtsi64_sd(simd::setzero_pd(),int64_t(bytes)));
+    double split=simd::mul_sd(simd::cvtss_sd(fraction),budget);
+    uint64_t upper=0;
+    if(!simd::comi_sd(simd::set_sd(split),simd::set_sd(0x1p63)).cf) {
+        split=simd::sub_sd(split,0x1p63);
+        if(simd::comi_sd(simd::set_sd(split),simd::set_sd(0x1p63)).cf)upper=uint64_t(1)<<63;
+    }
+    uint64_t poolBytes=(uint64_t(simd::cvttsd_si64(simd::set_sd(split)))+upper-1+page)&~(page-1);
+    const uint64_t total=bytes;bytes-=poolBytes;
+    int32_t count=0;while(count<16&&Read<uint16_t>(config+0x30+count*2))++count;
+    const bool fractionZero=simd::comi_ss(simd::set_ss(fraction),simd::setzero_ps()).zf;
+    if(fractionZero?(pool||count):(!pool||!count)) {bytes=total;poolBytes=0;}
+    uint32_t flags=Read<uint32_t>(config+0x14);
+    const uint64_t alignment=Read<uint64_t>(config+0x18);
+    void* parent=reinterpret_cast<void*>(uint64_t(int64_t(Read<int32_t>(config+0x28))));
+    if(flags&0x18000) {
+        uint64_t reserve=0;
+        if(const uint8_t* type=state.types[mode?mode:1])if(void* callback=Read<void*>(type+0x48))
+            reserve=(env.Reserve(callback,parent)+0xffffu)&~uint64_t(0xffffu);
+        void* bookkeeping=env.AllocateBookkeeping(allocator,reserve,0x40,"Bookkeeping");
+        if(!bookkeeping)return false;
+        flags=Read<uint32_t>(config+0x14);
+        if(!InitializeHeapWithBookkeeping(heap,nullptr,bytes,bookkeeping,reserve,name,flags,alignment,mode,state,env))return false;
+    } else if(!InitializeHeap(heap,nullptr,bytes,name,flags,alignment,parent,mode,state,env))return false;
+    if(Read<uint32_t>(config+0x50)) {
+        Write(heap.b+0x98,tracking?tracking:&heap);Write<uint64_t>(heap.b+0xa0,0);Write<uint64_t>(heap.b+0xa8,0);
+    }
+    if(poolBytes) {
+        uint32_t exponent=0;
+        for(int32_t i=0;i<count;++i) {
+            const uint32_t size=Read<uint16_t>(config+0x30+i*2);
+            while(size>=std::rotl(uint32_t(1),int(exponent)))++exponent;
+        }
+        env.InitializePool(pool,poolBytes,reinterpret_cast<const uint16_t*>(config+0x30),count,
+                           exponent>12?exponent:12,name,Read<uint32_t>(config+0x14));
+        Write(heap.b+0x48,pool);Write(heap.b+0x58,Read<uint64_t>(static_cast<const uint8_t*>(pool)+0x20));
+    }
     return true;
 }
 

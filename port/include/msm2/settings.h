@@ -63,6 +63,20 @@ struct HeapEnv {
                             uint64_t reserve,uint64_t alignment) = 0;  //backend vf0
     virtual void Snapshot(void* callback,Heap&,std::span<uint8_t,72> out) = 0;  //backend+58
 };
+struct ConfiguredHeapEnv : HeapEnv {
+    virtual uint64_t Budget(const char* name)=0;  //30f7cc0;actual initialized MemoryConfig
+    virtual void* AllocateBookkeeping(void* callback,uint64_t bytes,uint32_t alignment,const char* name)=0;
+    virtual bool InitializeBookkeeping(void* callback,Heap&,void* memory,uint64_t bytes,
+                                      void* bookkeeping,uint64_t reserve,uint64_t alignment)=0;  //backend vf0 full-width R9
+    virtual void InitializePool(void* pool,uint64_t bytes,const uint16_t* sizes,int64_t count,
+                                uint32_t exponent,const char* name,uint32_t flags)=0;  //31323b0 actual pool/platform services
+};
+bool InitializeHeapWithBookkeeping(Heap&,void* memory,uint64_t bytes,void* bookkeeping,uint64_t reserve,
+                                   const char* name,uint32_t flags,uint64_t alignment,int32_t mode,
+                                   const HeapState&,ConfiguredHeapEnv&);  //312d3b0, shared header/backend/snapshot path
+bool InitializeConfiguredHeap(Heap&,const char* name,const void* config,void* pool,Heap* tracking,
+                              void* allocator,const void* percentage,const uint64_t& largePageBytes,
+                              const HeapState&,ConfiguredHeapEnv&);  //312c7b0;actual config readable through+53
 struct ArenaEnv {
     virtual ~ArenaEnv() = default;
     virtual void Diagnostic(const char* format,uint64_t first,uint64_t second) = 0;  //741160
