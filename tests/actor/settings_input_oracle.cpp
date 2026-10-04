@@ -3280,7 +3280,6 @@ int main() {
     *exe.at(0x322e0d0)=0x41;
     constexpr uint8_t embeddedReturn[]{0x41,0xff,0xe7};  //jmp r15; only the slice's return boundary
     std::memcpy(exe.at(0x322e0ea),embeddedReturn,sizeof embeddedReturn);
-    const char* installedProfile=reinterpret_cast<const char*>(exe.at(0x52f48e8));  //37329f LEA,not an inferred profile
     if(std::strcmp(installedProfile,"i30")) {std::puts("FAIL installed startup profile identity");return 1;}
     uint64_t embeddedBootstrapRoots=0,embeddedBootstrapBytes=0;
     std::vector<uint8_t> embeddedInput(embeddedSize),embeddedExpected(embeddedSize);
