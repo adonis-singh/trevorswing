@@ -51,7 +51,7 @@ struct Services final : UidInsertServices {
     }
 } services;
 void* MSABI Allocate(void* heap,uint64_t bytes,const char* purpose,uint32_t alignment) {return services.AllocateUid(heap,bytes,purpose,alignment);}
-void MSABI Free(void* heap,void* allocation) {services.FreeUid(heap,allocation);}
+void MSABI FreeAllocation(void* heap,void* allocation) {services.FreeUid(heap,allocation);}
 }
 int main() {
     struct sigaction handler{};handler.sa_handler=Division;sigemptyset(&handler.sa_mask);
@@ -63,7 +63,7 @@ int main() {
     const auto slot=reinterpret_cast<int32_t(MSABI*)(const void*,uint64_t)>(exe.at(0x3093e00));
     const auto insert=reinterpret_cast<void*(MSABI*)(void*,uint64_t)>(exe.at(0x3093650));
     const auto initialize=reinterpret_cast<bool(MSABI*)(void*,void*,uint64_t,uint64_t)>(exe.at(0x3095570));
-    exe.patch_jump(0x312bd60,reinterpret_cast<void*>(&Allocate));exe.patch_jump(0x312c2f0,reinterpret_cast<void*>(&Free));
+    exe.patch_jump(0x312bd60,reinterpret_cast<void*>(&Allocate));exe.patch_jump(0x312c2f0,reinterpret_cast<void*>(&FreeAllocation));
     uint64_t checks=0,faults=0,growth=0,releases=0,found=0,missing=0,rejected=0,retained=0;
     for(unsigned c=0;c<90000;++c) {
         const unsigned family=c%3;
