@@ -130,7 +130,9 @@ void checkNullImages(Context& context,Programs& gpu) {
     uint32_t guards=0;auto reject=[&](auto action){const auto before=gpu.stats();bool threw=false;
         try{action();}catch(const std::invalid_argument&){threw=true;}
         const auto after=gpu.stats();if(!threw||after.pipelineBuilds!=before.pipelineBuilds||after.hostBufferAllocations!=before.hostBufferAllocations||
-           after.imageUploads!=before.imageUploads||after.submissions!=before.submissions)throw std::runtime_error("invalid null/image request mutated GPU state");++guards;};
+           after.imageUploads!=before.imageUploads||after.submissions!=before.submissions)
+            throw std::runtime_error("invalid null/image request mutated GPU state");
+        ++guards;};
     reject([&]{auto r=resources(true,*output);r.images.push_back(a);gpu.compute(nullImageProgram,2,r);});
     reject([&]{auto r=resources(true,*output);r.nullSampledImages.push_back({0,0});gpu.compute(nullImageProgram,2,r);});
     reject([&]{auto r=resources(false,*output);r.images[0].resident=nullptr;gpu.compute(nullImageProgram,2,r);});
