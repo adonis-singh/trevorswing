@@ -2,12 +2,15 @@
 #include "tse/platform_window.h"
 #include <SDL3/SDL.h>
 #include <X11/Xlib.h>
+#include <X11/Xproto.h>
 #include <X11/extensions/XInput2.h>
 #include <X11/extensions/XTest.h>
+#include <X11/extensions/record.h>
 #include <array>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <future>
 #include <stdexcept>
 #include <vector>
@@ -19,9 +22,11 @@ void demand(bool condition,const char* message) {
 struct Source {
     int type;unsigned button;uint32_t time;
     double x,y,rootX,rootY;
+    bool recorded=false;
 };
 struct Observer {
     Display* display=XOpenDisplay(nullptr);
+    Display* recording=nullptr;XRecordContext context=0;bool recordFailed=false;
     ::Window window;int opcode=0;
     std::vector<Source> sources;
     explicit Observer(::Window target):window(target) {
@@ -35,9 +40,37 @@ struct Observer {
         XIEventMask mask{XIAllDevices,int(bits.size()),bits.data()};
         demand(XISelectEvents(display,window,&mask,1)==Success,"independent XI2 selection");
         XSetInputFocus(display,window,RevertToParent,CurrentTime);XSync(display,False);
+        // Pointer grabs hide releases from a second event-selection client.
+        // RECORD observes the actual core packet delivered to SDL, including its
+        // original time/point, without competing for the grab or querying later.
+        int recordMajor,recordMinor;demand(XRecordQueryVersion(display,&recordMajor,&recordMinor),"RECORD extension");
+        auto* range=XRecordAllocRange();demand(range,"RECORD range");
+        range->delivered_events.first=ButtonPress;range->delivered_events.last=MotionNotify;
+        XRecordClientSpec clients=XRecordAllClients;
+        context=XRecordCreateContext(display,0,&clients,1,&range,1);XFree(range);demand(context,"RECORD context");
+        XSync(display,False);recording=XOpenDisplay(nullptr);demand(recording,"independent RECORD connection");
+        demand(XRecordEnableContextAsync(recording,context,record,reinterpret_cast<XPointer>(this)),"asynchronous RECORD observer");
     }
-    ~Observer(){if(display)XCloseDisplay(display);}
+    ~Observer(){
+        if(context){XRecordDisableContext(display,context);XSync(display,False);if(recording)XRecordProcessReplies(recording);
+            XRecordFreeContext(display,context);}
+        if(recording)XCloseDisplay(recording);if(display)XCloseDisplay(display);
+    }
+    static void record(XPointer opaque,XRecordInterceptData* data) {
+        auto& self=*reinterpret_cast<Observer*>(opaque);
+        try {
+            if(data->category==XRecordFromServer&&!data->client_swapped)for(size_t offset=0;offset+sizeof(xEvent)<=data->data_len*4;offset+=sizeof(xEvent)) {
+                xEvent event;std::memcpy(&event,data->data+offset,sizeof event);const auto type=event.u.u.type&0x7f;
+                const auto& p=event.u.keyButtonPointer;
+                if((type==ButtonPress||type==ButtonRelease||type==MotionNotify)&&p.event==self.window&&p.sameScreen)
+                    self.sources.push_back({type==MotionNotify?XI_Motion:type==ButtonPress?XI_ButtonPress:XI_ButtonRelease,
+                        type==MotionNotify?0u:unsigned(event.u.u.detail),p.time,double(p.eventX),double(p.eventY),double(p.rootX),double(p.rootY),true});
+            }
+        }catch(...){self.recordFailed=true;}
+        XRecordFreeData(data);
+    }
     void drain() {
+        XRecordProcessReplies(recording);demand(!recordFailed,"RECORD packet collection failed");
         while(XPending(display)) {
             XEvent event;XNextEvent(display,&event);
             if(event.type!=GenericEvent||event.xcookie.extension!=opcode||!XGetEventData(display,&event.xcookie))continue;
@@ -88,7 +121,7 @@ int main() try {
     demand(nativeWindow,"actual X11 window");Observer observer(nativeWindow);
     const auto drain=[&]{while(PlatformWindow::pollEvent()){};observer.drain();observer.sources.clear();};
     observer.motion(3,5);drain();
-    uint64_t retained=0,sourceChecks=0;uint32_t oldest=0;
+    uint64_t retained=0,sourceChecks=0,recorded=0;uint32_t oldest=0;
     // The action is observed before SDL receives it. A later server move occurs
     // before the UI pump, and a second move occurs before the retained queue is read.
     for(unsigned trial=0;trial<8;++trial)for(unsigned action=0;action<11;++action) {
@@ -100,6 +133,7 @@ int main() try {
         observer.motion(x,y);
         if(!isMotion){drain();observer.button(button,down);}
         const auto original=observer.observe(isMotion?XI_Motion:down?XI_ButtonPress:XI_ButtonRelease,isMotion?0:button,x,y);
+        recorded+=original.recorded;
         demand(original.time!=0,"original timestamp unavailable");
         SDL_Delay(25);
         observer.motion(170+int(trial),130+int(action));
@@ -169,7 +203,7 @@ int main() try {
     }while(!relative&&SDL_GetTicks()<deadline);
     demand(relative!=0,"actual relative mouse movement missing");
     demand(SDL_SetWindowRelativeMouseMode(sdl,false),"release relative mode");
-    std::printf("boot_window_events_test: %llu actual XI2 motion/button/wheel events/%llu independent timestamp-root-clock checks/0; %u UI-worker synthetic +%u relative events unavailable; queue age up to%u ms; original source survives two later pointer moves\n",
-        (unsigned long long)retained,(unsigned long long)sourceChecks,synthetic,relative,oldest);
+    std::printf("boot_window_events_test: %llu actual motion/button/wheel events/%llu independent timestamp-root-clock checks/0; %llu RECORD packets through pointer grabs; %u UI-worker synthetic +%u relative events unavailable; queue age up to%u ms; original source survives two later pointer moves\n",
+        (unsigned long long)retained,(unsigned long long)sourceChecks,(unsigned long long)recorded,synthetic,relative,oldest);
     return 0;
 }catch(const std::exception& e){std::fprintf(stderr,"boot_window_events_test: %s\n",e.what());return 1;}

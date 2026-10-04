@@ -1176,3 +1176,13 @@ grab. Primary SDL commit0fc9db9b82c318b44562778cd4709e9638a57087 documents
 source-device delivery independent ofmastergrab. Observer nowselectsXIAllDevices
 rather thanmasteronly; restoresactualdefault autoCapture. No runtime edits.
 All failurelogs preserved. Numerical sharedproof follows changedfixture.
+
+Mouseobserver ae929c1fd still lacks release: XIAllDevices selection doesnot
+bypass SDL/server grab on this actual Xvfb. Retained same failure; no unchanged
+retry. Added independentXRECORD corepacket observer (libXtst alreadylinked):
+actual delivered packet time/root/local points, no statequery inference or grab
+competition. XI2 selection remains for ungrabbed events. Original grabbed
+packets expose the exact same event to independentserverinstrumentation.
+XRecordProcessReplies is bounded/nonblocking per officialrecordlib; callback
+reads native-order32B Xproto events and leaves unsupported/swapped packets out.
+Syntaxinitialclosurecast corrected; sharedproof pending, runtimeunchanged.
