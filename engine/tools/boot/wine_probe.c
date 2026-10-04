@@ -1223,6 +1223,34 @@ static int threadContext(void) {
     puts("COMPLETE");return 0;
 }
 
+static int processDebugQuery(void) {
+    typedef LONG (WINAPI *Query)(HANDLE,ULONG,void*,ULONG,ULONG*);
+    SetLastError(0xdeadbeef);HMODULE module=LoadLibraryA("ntdll.dll");
+    FARPROC address=module?GetProcAddress(module,"NtQueryInformationProcess"):0;
+    printf("ProcessQuery module%p procedure%p error%lu\n",module,address,GetLastError());
+    if(!address)return 2;
+    Query query=(Query)address;HANDLE duplicate;
+    if(!DuplicateHandle(GetCurrentProcess(),GetCurrentProcess(),GetCurrentProcess(),&duplicate,0,FALSE,DUPLICATE_SAME_ACCESS))return 3;
+    const HANDLE handles[]={GetCurrentProcess(),duplicate,GetCurrentThread(),0,duplicate};
+    const ULONG lengths[]={0,3,4,8};
+    for(unsigned kind=0;kind<5;++kind) {
+        if(kind==4&&!CloseHandle(duplicate))return 4;
+        for(unsigned size=0;size<4;++size)for(unsigned pointers=0;pointers<3;++pointers) {
+            unsigned char output[16];memset(output,0xcd,sizeof output);ULONG returned=0xa5a5a5a5;
+            for(unsigned retained=0;retained<2;++retained) {
+                printf("ProcessQuery kind%u len%lu pointers%u retained%u before",kind,lengths[size],pointers,retained);
+                bytes(output,sizeof output);printf(" returnLen%lu\n",returned);
+                SetLastError(0xdeadbeef);
+                LONG status=query(handles[kind],31,pointers==2?0:output,lengths[size],pointers==1?0:&returned);
+                printf("ProcessQuery kind%u len%lu pointers%u retained%u status%08lx error%lu after",
+                    kind,lengths[size],pointers,retained,(unsigned long)status,GetLastError());
+                bytes(output,sizeof output);printf(" returnLen%lu\n",returned);
+            }
+        }
+    }
+    FreeLibrary(module);puts("COMPLETE");return 0;
+}
+
 static int keyboardLayout(void) {
     const DWORD threads[]={0,GetCurrentThreadId()};
     for(unsigned i=0;i<2;++i){SetLastError(0xdeadbeef);HKL layout=GetKeyboardLayout(threads[i]);
@@ -1236,6 +1264,10 @@ static int keyboardLayout(void) {
 }
 
 int main(int argc, char** argv) {
+    if(argc==3&&!strcmp(argv[1],"--process-debug-query")){
+        if(!freopen(argv[2],"wb",stdout))return 4;
+        setvbuf(stdout,0,_IOLBF,0);return processDebugQuery();
+    }
     if(argc==3&&!strcmp(argv[1],"--thread-context")){
         if(!freopen(argv[2],"wb",stdout))return 4;
         setvbuf(stdout,0,_IOLBF,0);return threadContext();
