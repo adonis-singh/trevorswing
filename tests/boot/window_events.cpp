@@ -68,6 +68,9 @@ struct Observer {
                 if(source.type==type&&source.button==button&&source.x==x&&source.y==y)return source;
             SDL_Delay(1);
         }while(SDL_GetTicks()<deadline);
+        std::fprintf(stderr,"observer missing type%d button%u local%d,%d after %zu actual events\n",type,button,x,y,sources.size());
+        for(const auto& source:sources)std::fprintf(stderr," observed type%d button%u time%u local%g,%g root%g,%g\n",
+            source.type,source.button,source.time,source.x,source.y,source.rootX,source.rootY);
         throw std::runtime_error("independent target pointer event missing");
     }
 };
