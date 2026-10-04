@@ -2006,3 +2006,25 @@ origin links and publication-before-notification order. Actual free-slot
 actual catalogue/name heap/typed resource38/Scene40/loader/component startup
 remain required before live Game Actor. No resource residency/Feel claim.
 Evidence data/scratch/lead/game-loop/actor-create/{headcheck,checks}.log.
+
+2026-10-04 11:16 — Full retained UID insertion3093650
+
+d28bfa5de881f6378ae2f9bd636b72ede4e791bc Linux/Windows+UID native/portable
+insertion and prior storage4/4PASS3.57s. Each90000 roots/630000 whole header,
+32KiB storage, result, fault, retained row-chain and allocator-order checks0;
+1765 nativeDIV/57849 growth requests/40737 releases/24326 found/3909 missing/
+5101 rejected/30000 retained chains. Original3093650, bounded two-pass slot
+3093e00, setup3095570 and installed UCRT memset/memcpy remain intact. Only
+required heap alloc/free are controlled; callbacks change entry size/row base/
+heap/count at native boundaries, recursive rehash preserves actual row copies.
+Public UidInsertServices allocator remains required, no runtime fabricated pool.
+Initial shared8067402a3 rejected compile: fixture Free wrapper conflicted with
+actor::Free overload. Corrected wrapper name only; failed pin retained.
+
+Actual312af80 already exists in partial cloth lift with17 unreached branches.
+Requested owneranim-blend canonical shared complete helper+recipe integration
+(or narrow transfer); restarted that existing roster owner for this specific
+independent work after checking its own STOP, absent tmux/jobs and root stops.
+No extra worker or duplicated bitmap implementation. Resource catalogue/name
+heap/loader/typed38/Scene40/component startup still mandatory before Game Actor.
+Logs actor-insert/release-name; no loading/live/Feel claim.

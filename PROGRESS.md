@@ -3430,3 +3430,8 @@ intact; allocator/catalogue/free-slot/insertion services required. Typed resourc
 Scene/loader/components/Game Actor stillopen,noFeel. Evidence actor-create.
 
 2026-10-04 11:05 — world-population: actualfile→schedule→zone/resource→bounds1d5a38e9a Linux/Windows+72/72PASS48.79s;fournewmodes1000each/7000wholeCPU-state-order0,1000bounds/941changedgroups each. Originalnative rootsintact/old68inputs retained. Protectedstartup/actualplatformclock/data/heap/model providers+Gameworld remainrequired,noFeel. Logs population-composed-shared-*.
+2026-10-04 11:16 — lead: native UID insertion3093650+doubled rehash d28bfa5de
+Linux/Windows+4/4PASS3.57s;nativeportable each90k/630k state+order0,57849growth/
+40737free/1765DIV/30000retained. Original insert/setup/slot/UCRT intact; heap
+provider mandatory. Existingcloth owner resumedfor canonical full312af80 pool;
+actual resource/Actor/Game stillopen,noFeel. actor-insert/release-name logs.
