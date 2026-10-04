@@ -351,13 +351,34 @@ void RemoveAudioEventSubscriptionProperty(std::span<uint8_t,40>,uint8_t flag,std
   std::span<const uint8_t,8> control,std::span<uint8_t,40> scratch,AudioEventSubscriptionEnv&); //4e03720
 void RemoveAudioEventSubscriptions(std::span<uint8_t,40>,uint8_t flag,std::span<const uint8_t,48> info,
   AudioEventSubscriptionEnv&); //complete4e01dd0, caller-private descriptor/control
-struct AudioPlayingObserverEnv : AudioRegistryLockEnv {
+struct AudioObserverLifetimeEnv : AudioRegistryLockEnv {
+  virtual void DestroyObserverContext(uint8_t*) = 0; //actual event context vf3
+};
+struct AudioPlayingObserverEnv : AudioObserverLifetimeEnv {
   //4e19060: the same initialized 48B empty descriptor is passed as native fourth AND fifth argument.
   virtual void RemoveSubscriptions(uint8_t* active,uint8_t* deferred,std::span<const uint8_t,48> info,
                                     std::span<uint8_t,48> empty) = 0;
   virtual void ReleaseSubscriptions(uint8_t* deferred) = 0; //4e1c2d0
   virtual void RemoveEventSubscriptions(uint8_t* active,uint8_t flag,std::span<const uint8_t,48> info) = 0; //4e01dd0
-  virtual void DestroyObserverContext(uint8_t*) = 0; //actual event context vf3
+};
+//Concrete checked typed/event backend; all native lifetime/metadata/manager providers are borrowed.
+class AudioPlayingObserverBackend final : public AudioPlayingObserverEnv {
+ public:
+  AudioPlayingObserverBackend(AudioObserverLifetimeEnv&,const void* actualObserverVtable,
+    AudioSubscriptionLifetimeEnv&,const void*& actualRegistrationManager,AudioRegistrationDrainEnv&);
+  void EnterRegistry(const void*) override;
+  void LeaveRegistry(const void*) override;
+  void SignalRegistry(const void*) override;
+  void DestroyObserverContext(uint8_t*) override;
+  void RemoveSubscriptions(uint8_t* active,uint8_t* deferred,std::span<const uint8_t,48> info,std::span<uint8_t,48> empty) override;
+  void ReleaseSubscriptions(uint8_t* deferred) override;
+  void RemoveEventSubscriptions(uint8_t* active,uint8_t flag,std::span<const uint8_t,48> info) override;
+ private:
+  AudioObserverLifetimeEnv& lifetime_;
+  const void* vtable_;
+  AudioSubscriptionLifetimeEnv& heap_;
+  const void*& manager_;
+  AudioRegistrationDrainEnv& registrations_;
 };
 void RemoveAudioObserverSubscriptions(std::span<uint8_t,0x60> node,std::span<const uint8_t,48> info,
                                        AudioPlayingObserverEnv&); //complete4e1d230

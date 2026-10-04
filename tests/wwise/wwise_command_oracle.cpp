@@ -1991,8 +1991,6 @@ uint64_t DefinedObserverInfo(std::span<const uint8_t,48> info) {
   Store(defined.data(),0x10,Load<uint32_t>(info.data(),0x10));defined[0x18]=info[0x18];defined[0x20]=info[0x20];
   Store(defined.data(),0x28,Load<uint64_t>(info.data(),0x28));return Hash(defined);
 }
-bool observerFullEventTree=false;
-AudioEventSubscriptionEnv* observerEventTreeFinalizer=nullptr;
 struct ObserverEnv : AudioPlayingObserverEnv {
   uint32_t mutation=0,enters=0;bool retry=false;size_t badBoundary=0;
   std::vector<std::array<uint64_t,10>> calls;
@@ -2026,11 +2024,6 @@ struct ObserverEnv : AudioPlayingObserverEnv {
   }
   void ReleaseSubscriptions(uint8_t* deferred) override {Log(4,deferred);deferred[0x1c]^=0x52;}
   void RemoveEventSubscriptions(uint8_t* active,uint8_t flag,std::span<const uint8_t,48> info) override {
-    if(observerFullEventTree) {
-      badBoundary+=flag!=0;
-      if(!observerEventTreeFinalizer)std::abort();
-      RemoveAudioEventSubscriptions(std::span<uint8_t,40>(active,40),flag,info,*observerEventTreeFinalizer);return;
-    }
     auto* node=active-0x58;bool bound=false;for(auto& row:observerHeap.eventNodes)bound|=row.data()+8==node;
     badBoundary+=!bound||flag!=0;Log(5,node,uint64_t(flag),observerComposition?DefinedObserverInfo(info):uint64_t(info.data()),
       observerComposition?DefinedObserverInfo(info):Hash(info));
@@ -2836,8 +2829,9 @@ size_t SubscriptionValues(ts::Oracle& o,size_t& totalChecks) {
 struct alignas(16) SubscriptionTreeHeap {
   uint8_t guard[16],contexts[2][4][4][2][2][2][4][16],tail[16];
 } subscriptionTreeHeap;
+struct alignas(16) SubscriptionObserverNode {uint8_t node[0x60],guard[16];} subscriptionObserverNode;
 struct SubscriptionTreeHeapEnv : AudioSubscriptionLifetimeEnv {
-  uint8_t* info=nullptr;uint8_t* scratch=nullptr;uint8_t* target=nullptr;uint8_t* targetData=nullptr;uint32_t mutation=0;
+  uint8_t* info=nullptr;uint8_t* scratch=nullptr;uint8_t* target=nullptr;uint8_t* targetData=nullptr;uint8_t* deferred=nullptr;uint32_t mutation=0;
   size_t badBoundary=0,p0=0,p16=0,relocations=0;
   std::vector<std::array<uint64_t,4>> calls;
   void FreeSubscriptionResource(uint32_t pool,uint8_t* resource) override {
@@ -2847,9 +2841,10 @@ struct SubscriptionTreeHeapEnv : AudioSubscriptionLifetimeEnv {
       Hash({reinterpret_cast<const uint8_t*>(&subscriptionValueHeap),sizeof subscriptionValueHeap})^
       Hash({reinterpret_cast<const uint8_t*>(&subscriptionPropertyHeap),sizeof subscriptionPropertyHeap}),
       Hash({reinterpret_cast<const uint8_t*>(&subscriptionHeap),sizeof subscriptionHeap})^
-      Hash({reinterpret_cast<const uint8_t*>(&subscriptionReferenceHeap),sizeof subscriptionReferenceHeap})});
+      Hash({reinterpret_cast<const uint8_t*>(&subscriptionReferenceHeap),sizeof subscriptionReferenceHeap})^
+      (deferred?Hash({reinterpret_cast<const uint8_t*>(&subscriptionObserverNode),sizeof subscriptionObserverNode}):0)});
     if(pool==0)++p0;else ++p16;
-    if(mutation&1)Store(subscriptionHeap.state,0x10,uint16_t(0x736b));
+    if(mutation&1)Store(deferred?deferred:subscriptionHeap.state,0x10,uint16_t(0x736b));
     if(pool==16) {
       if(mutation&2)Store(info,0x28,uint64_t(30));
       if(mutation&4)Store(scratch,0,uint64_t(0));
@@ -2871,7 +2866,7 @@ struct SubscriptionTreeHeapEnv : AudioSubscriptionLifetimeEnv {
   }
 } subscriptionTreeEnv;
 MSABI void FreeSubscriptionTreeResource(uint32_t pool,uint8_t* resource) {subscriptionTreeEnv.FreeSubscriptionResource(pool,resource);}
-size_t SubscriptionTrees(ts::Oracle& o,size_t& totalChecks) {
+size_t SubscriptionTrees(ts::Oracle& o,size_t& totalChecks,bool observer=false) {
   //Every native typed matcher/cache/row/registry body is original. Only the real heap boundary is controlled.
   o.exe.ref<std::array<uint8_t,12>>(0x4e18400)=subscriptionValueRemovalOriginal;
   o.exe.patch_jump(0x4cec920,reinterpret_cast<const void*>(&FreeSubscriptionTreeResource));
@@ -2888,14 +2883,18 @@ size_t SubscriptionTrees(ts::Oracle& o,size_t& totalChecks) {
   const auto removeValue=o.fn<MSABI bool(*)(uint8_t*,uint8_t*,const uint8_t*,uint8_t*,uint8_t*)>(0x4e18400);
   const auto removeTree=o.fn<MSABI bool(*)(uint8_t*,uint8_t*,const uint8_t*,uint8_t*,uint8_t*)>(0x4e19060);
   const auto* vtable=reinterpret_cast<const void*>(o.exe.base+0x8c20d30);
-  std::mt19937_64 rng(0xe18210);
-  size_t checks=0,bad=0,finds=0,erases=0,freelist=0,p0=0,p16=0,aliases=0,relocations=0,negative=0,actualRemoved=0,liveFreeCounts=0,retainedKeyedBuffers=0;
+  const auto removeObserver=o.fn<MSABI void(*)(uint8_t*,const uint8_t*)>(0x4e1d230);
+  struct UnusedEventDrain : AudioRegistrationDrainEnv {uint32_t RemoveRegistration(const void*,uint64_t,uint8_t*) override {std::abort();}} eventDrain;
+  AudioPlayingObserverBackend backend(observerEnv,vtable,subscriptionTreeEnv,o.exe.ref<const void*>(0xc2e9cd0),eventDrain);
+  std::mt19937_64 rng(observer?0x4e1d230:0xe18210);
+  size_t checks=0,bad=0,finds=0,erases=0,freelist=0,p0=0,p16=0,aliases=0,relocations=0,negative=0,actualRemoved=0,liveFreeCounts=0,retainedKeyedBuffers=0,releases=0;
   const auto check=[&](bool equal,unsigned n,const char* label) {++checks;if(!equal&&bad++<12)std::printf("subscription-tree case%u %s differs\n",n,label);};
-  constexpr unsigned cases=60000;
+  const unsigned cases=observer?20000:60000;
+  subscriptionTreeEnv.deferred=observer?subscriptionObserverNode.node+0x30:nullptr;
   for(unsigned n=0;n<cases;++n) {
     auto fill=[&](auto& heap) {auto* bytes=reinterpret_cast<uint8_t*>(&heap);for(size_t i=0;i<sizeof heap;i+=8) {const auto word=rng();std::memcpy(bytes+i,&word,std::min(size_t(8),sizeof heap-i));}};
     fill(subscriptionTreeHeap);fill(subscriptionValueHeap);fill(subscriptionPropertyHeap);fill(subscriptionHeap);fill(subscriptionReferenceHeap);
-    const unsigned mode=n%12,pattern=n/12,owner=pattern%2,p=pattern%4,v=(pattern/4)%4,b=(pattern/16)%2,l=(pattern/32)%2;
+    const unsigned mode=observer?11:n%12,pattern=observer?n:n/12,owner=pattern%2,p=pattern%4,v=(pattern/4)%4,b=(pattern/16)%2,l=(pattern/32)%2;
     auto* active=subscriptionPropertyHeap.active;auto* value=subscriptionValueHeap.values[owner][p][0][v];
     auto* kind=subscriptionValueHeap.branches[owner][p][v][b];auto* leaf=subscriptionValueHeap.leaves[owner][p][v][b][l];
     Store(active,2,uint16_t(rng()%3));active[4]=uint8_t(pattern%3!=0);Store(active,8,subscriptionPropertyHeap.entries[0]+0);
@@ -2950,11 +2949,14 @@ size_t SubscriptionTrees(ts::Oracle& o,size_t& totalChecks) {
     if(mode==8&&!contextKey&&pattern%17==0) {Store(leaf,0x10,UINT32_MAX);leaf[4]=0;++negative;}
     subscriptionTreeEnv.info=info;subscriptionTreeEnv.scratch=scratch;subscriptionTreeEnv.target=leaf;
     subscriptionTreeEnv.targetData=subscriptionTreeHeap.contexts[owner][p][v][b][l][0][0];subscriptionTreeEnv.mutation=uint32_t(rng())&127u;
+    if(observer) {fill(subscriptionObserverNode);std::memcpy(subscriptionObserverNode.node+0x30,subscriptionHeap.state,24);std::memcpy(subscriptionObserverNode.node+0x48,active,24);}
+    const auto beforeNode=subscriptionObserverNode;
     const auto before=subscriptionPropertyHeap;const auto beforeValues=subscriptionValueHeap;const auto beforeTree=subscriptionTreeHeap;
     const auto beforeHeap=subscriptionHeap;const auto beforeReferences=subscriptionReferenceHeap;
     const auto clear=[&] {subscriptionTreeEnv.calls.clear();subscriptionTreeEnv.badBoundary=subscriptionTreeEnv.p0=subscriptionTreeEnv.p16=subscriptionTreeEnv.relocations=0;};
     clear();uint64_t want=0;
-    if(mode==0)want=uint64_t(findKind(value+8,byteKey));else if(mode==1)want=uint64_t(findLeaf(kind+8,byteKey));
+    if(observer)removeObserver(subscriptionObserverNode.node,info);
+    else if(mode==0)want=uint64_t(findKind(value+8,byteKey));else if(mode==1)want=uint64_t(findLeaf(kind+8,byteKey));
     else if(mode==2)want=eraseKind(value+8,byteKey);else if(mode==3)want=eraseLeaf(kind+8,byteKey);
     else if(mode==4)want=uint64_t(findContext(leaf+8,contextKey));else if(mode==5)want=eraseContext(leaf+8,contextKey);
     else if(mode==6)destroyKind(kind);else if(mode==7)destroyLeaf(leaf);
@@ -2962,19 +2964,22 @@ size_t SubscriptionTrees(ts::Oracle& o,size_t& totalChecks) {
     else if(mode==9)want=removeKind(kind,subscriptionHeap.state,info+32,scratch,removed+32);
     else if(mode==10)want=removeValue(value,subscriptionHeap.state,info+24,scratch,removed+24);
     else want=removeTree(active,subscriptionHeap.state,info,scratch,removed);
+    const auto expectedNode=subscriptionObserverNode;
+    releases+=observer&&!Load<uint8_t*>(expectedNode.node,0x30)&&Load<uint8_t*>(beforeNode.node,0x30);
     const auto expected=subscriptionPropertyHeap;const auto expectedValues=subscriptionValueHeap;const auto expectedTree=subscriptionTreeHeap;
     const auto expectedHeap=subscriptionHeap;const auto expectedReferences=subscriptionReferenceHeap;
     const auto calls=subscriptionTreeEnv.calls;const auto boundary=subscriptionTreeEnv.badBoundary;
     finds+=mode<2&&want;finds+=mode==4&&want;erases+=(mode==2||mode==3||mode==5)&&want;
     p0+=subscriptionTreeEnv.p0;p16+=subscriptionTreeEnv.p16;relocations+=subscriptionTreeEnv.relocations;
-    freelist+=Load<uint16_t>(beforeHeap.state,0x10)!=Load<uint16_t>(expectedHeap.state,0x10);
+    freelist+=observer?Load<uint16_t>(beforeNode.node,0x40)!=Load<uint16_t>(expectedNode.node,0x40):Load<uint16_t>(beforeHeap.state,0x10)!=Load<uint16_t>(expectedHeap.state,0x10);
     const auto* expectedLeaf=expectedValues.leaves[owner][p][v][b][l];
     liveFreeCounts+=(subscriptionTreeEnv.mutation&64)&&Load<uint32_t>(expectedLeaf,0x10)==2&&!Load<uint8_t*>(expectedLeaf,8);
     retainedKeyedBuffers+=mode==8&&contextKey&&Load<uint32_t>(leaf,0x10)==0&&Load<uint8_t*>(leaf,8)!=nullptr;
     for(unsigned i=0;i<3;++i)actualRemoved+=Load<uint32_t>(beforeReferences.references[i],0x30)-Load<uint32_t>(expectedReferences.references[i],0x30);
-    subscriptionPropertyHeap=before;subscriptionValueHeap=beforeValues;subscriptionTreeHeap=beforeTree;subscriptionHeap=beforeHeap;subscriptionReferenceHeap=beforeReferences;clear();uint64_t got=0;
+    subscriptionObserverNode=beforeNode;subscriptionPropertyHeap=before;subscriptionValueHeap=beforeValues;subscriptionTreeHeap=beforeTree;subscriptionHeap=beforeHeap;subscriptionReferenceHeap=beforeReferences;clear();uint64_t got=0;
     auto deferred=std::span<uint8_t,48>(subscriptionHeap.state,48);auto work=std::span<uint8_t,48>(scratch,48);
-    if(mode<2)got=uint64_t(FindAudioSubscriptionKind(std::span<uint8_t,16>((mode?kind:value)+8,16),byteKey));
+    if(observer)RemoveAudioObserverSubscriptions(std::span<uint8_t,0x60>(subscriptionObserverNode.node,0x60),std::span<const uint8_t,48>(info,48),backend);
+    else if(mode<2)got=uint64_t(FindAudioSubscriptionKind(std::span<uint8_t,16>((mode?kind:value)+8,16),byteKey));
     else if(mode==2||mode==3)got=EraseAudioSubscriptionKind(std::span<uint8_t,16>((mode==3?kind:value)+8,16),byteKey);
     else if(mode==4)got=uint64_t(FindAudioSubscriptionContext(std::span<uint8_t,16>(leaf+8,16),contextKey));
     else if(mode==5)got=EraseAudioSubscriptionContext(std::span<uint8_t,16>(leaf+8,16),contextKey);
@@ -2987,13 +2992,14 @@ size_t SubscriptionTrees(ts::Oracle& o,size_t& totalChecks) {
     check(want==got,n,"native result/pointer");
     check(std::memcmp(&subscriptionPropertyHeap,&expected,sizeof expected)==0&&std::memcmp(&subscriptionValueHeap,&expectedValues,sizeof expectedValues)==0&&
       std::memcmp(&subscriptionTreeHeap,&expectedTree,sizeof expectedTree)==0&&std::memcmp(&subscriptionHeap,&expectedHeap,sizeof expectedHeap)==0&&
-      std::memcmp(&subscriptionReferenceHeap,&expectedReferences,sizeof expectedReferences)==0,n,"whole typed tree/descriptors/row/free-list/registry/guards");
+      std::memcmp(&subscriptionReferenceHeap,&expectedReferences,sizeof expectedReferences)==0&&(!observer||std::memcmp(&subscriptionObserverNode,&expectedNode,sizeof expectedNode)==0),n,"whole typed tree/descriptors/row/free-list/registry/guards");
     check(calls==subscriptionTreeEnv.calls,n,"actual heap args/order/whole-state snapshots");
     check(!boundary&&!subscriptionTreeEnv.badBoundary,n,"actual heap/metadata bindings");
   }
-  check(finds&&erases&&freelist&&p0&&p16&&aliases&&relocations&&negative&&actualRemoved&&liveFreeCounts&&retainedKeyedBuffers,cases,"coverage");
-  std::printf("subscription-tree:%u original query/erase/cache/context/kind/value/whole-tree roots/%zu finds/%zu erases/%zu freelists/%zu pool0/%zu pool16/%zu aliases/%zu relocations/%zu negativecounts/%zu actualunregisters/%zu livefreecounts/%zu keyedbuffersretained/%zu added checks/%zu mismatches\n",
-    cases,finds,erases,freelist,p0,p16,aliases,relocations,negative,actualRemoved,liveFreeCounts,retainedKeyedBuffers,checks,bad);
+  subscriptionTreeEnv.deferred=nullptr;
+  check(observer?(freelist&&p0&&p16&&aliases&&relocations&&actualRemoved&&releases):(finds&&erases&&freelist&&p0&&p16&&aliases&&relocations&&negative&&actualRemoved&&liveFreeCounts&&retainedKeyedBuffers),cases,"coverage");
+  std::printf("subscription-%s:%u original query/erase/cache/context/kind/value/whole-tree roots/%zu finds/%zu erases/%zu freelists/%zu pool0/%zu pool16/%zu aliases/%zu relocations/%zu negativecounts/%zu actualunregisters/%zu livefreecounts/%zu keyedbuffersretained/%zu actualreleases/%zu added checks/%zu mismatches\n",
+    observer?"observer-backend":"tree",cases,finds,erases,freelist,p0,p16,aliases,relocations,negative,actualRemoved,liveFreeCounts,retainedKeyedBuffers,releases,checks,bad);
   totalChecks+=checks;return bad;
 }
 
@@ -3575,16 +3581,6 @@ size_t EventSubscriptionBranches(ts::Oracle& o,size_t& totalChecks,bool outer=fa
 }
 
 
-struct EventObserverFinalizerEnv : AudioEventSubscriptionEnv {
-  size_t badBoundary=0;
-  void FinishRegistration(uint8_t* reference) override {
-    bool bound=false;for(auto& row:eventSubscriptionBranchHeap.references)bound|=reference==row;
-    badBoundary+=!bound;if(!bound)return;
-    //Actual finalizer/drain/source router; no controlled selector/finalizer answer or entry log.
-    FinishAudioRegistrations(std::span<uint8_t,0xc4>(reference,0xc4),
-      ts::Oracle::get().exe.ref<const void*>(0xc2e9cd0),registrationRouterEnv);
-  }
-} eventObserverFinalizerEnv;
 struct alignas(16) EventObserverIds {uint64_t rows[8][3];uint8_t guard[16];} eventObserverIds;
 size_t EventObserverSubscriptionLifetimes(ts::Oracle& o,size_t& totalChecks) {
   //Original observer/leaf/outer/lower/query/finalizer/drain/router/source bodies all intact.
@@ -3598,7 +3594,8 @@ size_t EventObserverSubscriptionLifetimes(ts::Oracle& o,size_t& totalChecks) {
   std::array<void*,4> vtable{};vtable[3]=reinterpret_cast<void*>(&ObserverDestroy);
   std::mt19937_64 rng(0x4e04d10);size_t checks=0,bad=0,finalized=0,drained=0,removed=0,deferred=0,locks=0,signals=0,destroys=0,aliases=0,negative=0,missing=0;
   const auto check=[&](bool good,unsigned n,const char* label) {++checks;if(!good&&bad++<12)std::printf("event-observer-lifetime case%u %s differs\n",n,label);};
-  constexpr unsigned cases=40000;observerFullEventTree=true;observerEventTreeFinalizer=&eventObserverFinalizerEnv;
+  constexpr unsigned cases=40000;
+  AudioPlayingObserverBackend backend(observerEnv,reinterpret_cast<const void*>(o.exe.base+0x8c20d30),subscriptionTreeEnv,manager,registrationRouterEnv);
   for(unsigned n=0;n<cases;++n) {
     InitRegistrationSelectors(rng);auto& trees=registrationSelectorHeap;auto& h=eventSubscriptionBranchHeap;auto& routes=audioRegistrationRouterHeap;
     const auto randomize=[&](auto& object) {auto* bytes=reinterpret_cast<uint8_t*>(&object);for(size_t i=0;i<sizeof object;++i)bytes[i]=uint8_t(rng());};
@@ -3637,20 +3634,19 @@ size_t EventObserverSubscriptionLifetimes(ts::Oracle& o,size_t& totalChecks) {
     registrationRouterEnv.mutation=0;registrationRouterEnv.retry=false;
     manager=routes.managers[0];registry=observerHeap.registries[0].data();source=routes.sources[0];
     const auto before=h;const auto beforeTrees=trees;const auto beforeRoutes=routes;const auto beforeObserver=observerHeap;const auto beforeIds=eventObserverIds;
-    const auto clear=[&] {observerEnv.calls.clear();observerEnv.enters=observerEnv.badBoundary=0;registrationRouterEnv.calls.clear();registrationRouterEnv.badBoundary=0;eventObserverFinalizerEnv.badBoundary=0;};
+    const auto clear=[&] {observerEnv.calls.clear();observerEnv.enters=observerEnv.badBoundary=0;registrationRouterEnv.calls.clear();registrationRouterEnv.badBoundary=0;};
     clear();native(nullptr,id,info);const auto after=h;const auto afterTrees=trees;const auto afterRoutes=routes;const auto afterObserver=observerHeap;const auto afterIds=eventObserverIds;
     const auto calls=observerEnv.calls;auto* wantRegistry=registry;const auto wantManager=manager;auto* wantSource=source;const auto nativeBad=observerEnv.badBoundary;
     for(unsigned i=0;i<8;++i) {finalized+=Load<uint32_t>(after.references[i],0xc0)==3;drained+=Load<uint32_t>(before.references[i],0x40)>0&&Load<uint32_t>(after.references[i],0x40)==0;deferred+=!Load<uint8_t*>(afterRoutes.sourceNodes[i],8);}
     removed+=8-Load<uint32_t>(afterRoutes.sources[0],0x34);for(const auto& call:calls) {locks+=call[0]==0;signals+=call[0]==2;destroys+=call[0]==6;}
     h=before;trees=beforeTrees;routes=beforeRoutes;observerHeap=beforeObserver;eventObserverIds=beforeIds;
     manager=routes.managers[0];registry=observerHeap.registries[0].data();source=routes.sources[0];clear();
-    RemoveAudioEventObserver(registry,id,std::span<const uint8_t,48>(info,48),observerEnv);
+    RemoveAudioEventObserver(registry,id,std::span<const uint8_t,48>(info,48),backend);
     check(std::memcmp(&h,&after,sizeof h)==0&&std::memcmp(&trees,&afterTrees,sizeof trees)==0&&std::memcmp(&routes,&afterRoutes,sizeof routes)==0&&std::memcmp(&observerHeap,&afterObserver,sizeof observerHeap)==0&&std::memcmp(&eventObserverIds,&afterIds,sizeof eventObserverIds)==0,n,"whole observer/tree/reference/ID/source/free-list/guards");
     check(registry==wantRegistry&&manager==wantManager&&source==wantSource,n,"actual globals after native signal callback");
     check(calls==observerEnv.calls,n,"actual OS/vf3 order/whole observer snapshots");
-    check(!nativeBad&&!observerEnv.badBoundary&&!registrationRouterEnv.badBoundary&&!eventObserverFinalizerEnv.badBoundary&&registrationRouterEnv.calls.empty(),n,"required OS/vf3 binding with original finalizer/source router");
+    check(!nativeBad&&!observerEnv.badBoundary&&!registrationRouterEnv.badBoundary&&registrationRouterEnv.calls.empty(),n,"required OS/vf3 binding with original finalizer/source router");
   }
-  observerFullEventTree=false;observerEventTreeFinalizer=nullptr;
   check(finalized&&drained&&removed&&deferred&&locks&&signals&&destroys&&aliases&&negative&&missing,cases,"coverage");
   std::printf("event-observer-lifetime:%u intact observer-to-outer/finalizer/source roots/%zu finalized/%zu drained/%zu removed/%zu deferred/%zu locks/%zu signals/%zu destroys/%zu aliases/%zu signednegative/%zu missing/%zu added checks/%zu mismatches\n",cases,finalized,drained,removed,deferred,locks,signals,destroys,aliases,negative,missing,checks,bad);
   totalChecks+=checks;return bad;
@@ -4476,6 +4472,7 @@ int main() {
   bad+=SubscriptionProperties(o,checks);
   bad+=SubscriptionValues(o,checks);
   bad+=SubscriptionTrees(o,checks);
+  bad+=SubscriptionTrees(o,checks,true);
   bad+=AudioRegistrations(o,checks);
   bad+=AudioRegistrationRouting(o,checks);
   bad+=AudioRegistrationSelectors(o,checks);

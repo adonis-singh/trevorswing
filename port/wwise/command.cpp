@@ -1255,6 +1255,27 @@ void RemoveAudioEventSubscriptions(std::span<uint8_t,40> record,uint8_t flag,std
     }
   } else if(auto* row=FindAudioEventSubscriptionEntry(record.subspan<0x18,16>(),key))visit(row,key);
 }
+AudioPlayingObserverBackend::AudioPlayingObserverBackend(AudioObserverLifetimeEnv& lifetime,const void* vtable,
+  AudioSubscriptionLifetimeEnv& heap,const void*& manager,AudioRegistrationDrainEnv& registrations)
+  :lifetime_(lifetime),vtable_(vtable),heap_(heap),manager_(manager),registrations_(registrations) {}
+void AudioPlayingObserverBackend::EnterRegistry(const void* critical) {lifetime_.EnterRegistry(critical);}
+void AudioPlayingObserverBackend::LeaveRegistry(const void* critical) {lifetime_.LeaveRegistry(critical);}
+void AudioPlayingObserverBackend::SignalRegistry(const void* event) {lifetime_.SignalRegistry(event);}
+void AudioPlayingObserverBackend::DestroyObserverContext(uint8_t* context) {lifetime_.DestroyObserverContext(context);}
+void AudioPlayingObserverBackend::RemoveSubscriptions(uint8_t* active,uint8_t* deferred,std::span<const uint8_t,48> info,std::span<uint8_t,48> empty) {
+  RemoveAudioSubscriptionTree(std::span<uint8_t,24>(active,24),std::span<uint8_t,48>(deferred,48),info,empty,empty,vtable_,heap_);
+}
+void AudioPlayingObserverBackend::ReleaseSubscriptions(uint8_t* deferred) {
+  ReleaseAudioSubscriptions(std::span<uint8_t,48>(deferred,48),vtable_,heap_);
+}
+void AudioPlayingObserverBackend::RemoveEventSubscriptions(uint8_t* active,uint8_t flag,std::span<const uint8_t,48> info) {
+  struct Finalizer final : AudioEventSubscriptionEnv {
+    const void*& manager;AudioRegistrationDrainEnv& registrations;
+    Finalizer(const void*& manager,AudioRegistrationDrainEnv& registrations):manager(manager),registrations(registrations) {}
+    void FinishRegistration(uint8_t* reference) override {FinishAudioRegistrations(std::span<uint8_t,0xc4>(reference,0xc4),manager,registrations);}
+  } finalizer(manager_,registrations_);
+  RemoveAudioEventSubscriptions(std::span<uint8_t,40>(active,40),flag,info,finalizer);
+}
 void RemoveAudioObserverSubscriptions(std::span<uint8_t,0x60> node,std::span<const uint8_t,48> info,
                                        AudioPlayingObserverEnv& env) {
   std::array<uint8_t,48> empty{};empty[0x18]=empty[0x20]=0xff;

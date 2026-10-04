@@ -1816,6 +1816,10 @@ Original4e01dd0 and all lower/query bodies retained: native/portable40k roots/12
 
 Original observer/leaf/outer/lower/query/finalizer/drain/router/source all intact: nativeportable40k/160001 new0 each,10561 finalized/7911 drained/6322 inline removed/1589 deferred/15199 destroyed/2106 aliases. Whole heap/free-list/globals/order exact; only required OS/vf3 controlled. API flag0 corrected; old inputs retained. Commands17,048,406/0. Prior0f5e566eb Linux/Windows+audio6/6PASS89.92s. Logs data/scratch/character-audio/event-observer-lifetime-*. Actual startup/Actor/thread/consumer/positioned PCM open.
 
+## 2026-10-04 18:11 (character-audio) Concrete checked typed/event observer backend
+
+AudioPlayingObserverBackend composes checked trees/cache/finalizer with mandatory actual vtable/heap/manager/drain/lock/vf3 providers. Nativeportable20k intact typed observer roots/80001 new0 each,3020 last-row releases/3682 unregisters/415342 storage relocations. Existing40k full event chain unchanged and now uses backend; whole-state/order exact. Commands17,128,407/0. Prior3e47c3a9e Linux/Windows+audio6/6PASS90.52s. Logs data/scratch/character-audio/observer-backend-*. Actual startup/Actor/thread/consumer/positioned PCM open.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

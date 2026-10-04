@@ -933,3 +933,24 @@ prior16,888,405 inputs. Combined17,048,406checks0 per build. Logs
 event-observer-lifetime-{oracle,portable}. Prior0f5e566eb Linux/Windows+audio6/6
 PASS89.92s. Actual Actor/time/metadata/banks/registry/thread/normal consumer/
 positioned PCM remain required; no live/audible/Feel claim.
+
+## 2026-10-04 18:11 concrete checked observer backend
+
+AudioPlayingObserverBackend composes complete typed tree/removal/cache release
+and event traversal→finalizer/drain through required borrowed actual vtable,
+heap/unregistration, registration manager/drain and lock/vf3 providers. Narrow
+AudioObserverLifetimeEnv separates those required lock/destructor services;
+no fabricated registry/Actor/thread/default allocator. Removed test-only full
+event finalizer adapter; existing40k event inputs/expected chain unchanged and
+now use this concrete backend directly.
+
+Added20k original4e1d230→full typed tree→4e1c2d0 cases with actual overlapping
+node deferred30/active48 and cached empty-descriptor alias. Only heap controlled;
+all parents/cache/registry bodies intact. Nativeportable each80001 new0,8495
+free-list changes/56801 pool0/7274 pool16/7693 aliases/415342 current-storage
+relocations/3682 actual unregisters/3020 last-row releases. Whole node/tree/
+references/guards/heap call snapshots/order exact. Old60k inputs/RNG and every
+prior command proof retained. Combined17,128,407checks0 each; observer-backend-
+{oracle,portable}. Prior3e47c3a9e Linux/Windows+audio6/6PASS90.52s.
+Actual source/metadata/registry startup/Actor/time/thread/normal consumer/
+positioned PCM still required; no audible Game or Feel claim.
