@@ -471,3 +471,67 @@ parity/capture and exact callback request;no retrofilled timing or new take.
 Native Peter A90 and Miles counterexamples retain current broad-cut failure;
 matching A140/native-dt side-by-side and user Feel acceptance still required.
 No additional owned runtime change is justified by saved source.
+
+
+## 2026-10-04 03:29 — Native Zip entry aim and traversal-dodge replay
+
+Resumed the handed-off run14 Zip4114 failure without changing its frozen d52d622 pin or recordings.
+Read the complete inherited zip-port handoff before the lead transferred the narrow web_aim/header,
+webzip_enter and existing oracle boundary at03:06. Graph implementation remained anim-blend-owned.
+
+The native HeroStateWebZip vf20(13913b0) restarts layer0, applies its optional rezip tag, then calls
+1160dc0(reset) and1393a70(dt0) BEFORE Request. 1393a70 resolves the attach target and calls
+HeroWebShooterManager11618b0→11618c0. This helper writes DirectionYaw14c28d6c,
+DirectionPitch9d1aea3d, AimHorizontalb9381d66 and AimVertical9de5bef1, in that order.
+HostZip omitted those writes. AtPeter4114 its missing yaw selected an authored side clip whose
+StartWebLineEvent fraction is21662; actual native aiming selects the center clip(fraction21712).
+The requested class stays04fe87a1. Event time changes0.165270463→0.165651947, matching native+180.
+This is an input-hosting omission, not an animation-graph initialization/default-variable defect.
+The earlier explicit-yaw0 experiment did not fix it; raw class/blob evidence and failing logs remain.
+
+web_aim.h mirrors the manager's d4..f8 aim/spring/range fields. Initialization115f340 supplies yaw±180,
+pitch±90 and sentinel1e30;11618c0 uses a chest offset1m, robust normalization, actual3x3 inverse,
+engine atan2, native range branches and retained SpringStep(-720,-720,540). RequestAnim now receives
+the actual actor matrix and retained aim state, performs the reset/update before Request, and is wired
+for regular Zip and AutoLaunchSling. The GTA host supports world-point attachments; entity/joint
+resolution remains the existing explicit unhosted boundary, not a guessed entity transform.
+
+Aim commit01b438c53 merged612980fea, Linux/Windows PASS. The extended original-machine zip_oracle
+compares300k cases:100k reset,100k dt0 retained,100k spring; complete retained state and four ordered
+writes match exactly. Cases include scaled/singular bases, chest/no-chest, zero/inverted/tiny ranges,
+zero directions, NaNs and denormals. Existing zip_oracle cases remain exact. Fresh Zip entry286+132
+checks and ground/crawl/crest/oracle4/4 PASS. Petercrawl45917 andSwing88130 Zip checks became exact;
+air_dodge retained11 non-time failures after its13 aim failures disappeared.
+
+Those11 were a second reader gap. Saved state_enter identifies the actual traversal-dodge DRIVER
+(vtable5463180, native1388420) on the same hero actor at4373,4901,5290; the native manager's c4c
+increments at exactly those entries. The processor vtable5462fd0 must not increment it again.
+The reader now consumes these typed input events in captured record order and calls the already
+ported ManagerDodge. HostZip::manager() exposes the same live manager for native DodgeEnterCalls;
+it does not host the rest of traversal dodge. No recorded counter/post-state was injected.
+Commit77dc7e1ba mergeddea843596, Linux/Windows PASS.
+
+Final SOURCE PIN:dea843596484754311e072606bb42bd599a16aaf. Unchanged testset.1004-0159 records:
+
+| Session | Zip checks | Differences |
+|---|---:|---:|
+| peter_wallcrawl |45917|0 (old11)|
+| swing_walls |88130|0 (old8)|
+| air_dodge |135756|0 (old24)|
+| web_zip (Miles) |384219|0|
+
+Total654022/0; actual traversal-dodge driver inputs3. Native state_dodge_oracle2.8M/0;
+final ground_host/wallcrawl_host/crest_host/zip_oracle4/4 PASS. Aim original300k/0 remains exact.
+Evidence:data/scratch/host-integration/zip/shared-final-{fresh,miles,tests}.log,
+shared-dodge-oracle.log, shared-entry.log, air-dodge-native-{entry,counters}.json.
+Legacy dev/tracker-1 stops because anim_request was never captured; the SAME pinned old d52d622
+reader stops identically. Both failure logs remain. No legacy coverage promotion or full34 rerun.
+These are bounded numerical regressions, not Feel acceptance; no render, READY or user verdict.
+
+Next native boundary: BatchA1392450 calls1393a70 at139259f AFTER MoverStandard_Move and before lines;
+1393ee0 similarly calls at1393fb5. Host per-frame aim timing must consume the actual matrix/state
+at that point. Harness ACK03:27 owns next-natural11618c0 capture(return1393eb8): PRE regs, targetr8:12,
+actorxf[[rcx+10]]:64, aimrcx+d4:28; POST aim@rcx+d4:28. Do not guess the movement/input phase or
+start a duplicate game/hook. The earlier matching PeterA140 charged-camera/callback dependency
+also remains open. Lead received explicit narrow run.cpp MotionClipLookup transfer ACK03:27;
+there is no host-integration WIP in that file.
