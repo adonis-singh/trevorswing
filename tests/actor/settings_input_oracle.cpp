@@ -916,6 +916,8 @@ struct AllocationCall {
 std::vector<AllocationCall> allocationCalls;
 Heap* allocatingHeap;
 bool actualAllocationBackend,allocationBackendFails,allocationPoolSucceeds,allocationMember;
+bool reallocationMutate=false;
+unsigned reallocationTrial=0;
 void* allocationResult;uint64_t allocationSizeValue;uint32_t allocationRandomValue;
 using ActualBackendAllocate=void*(MSABI*)(Heap*,uint64_t,const char*,uint64_t);
 using ActualBackendFree=void(MSABI*)(Heap*,void*);
@@ -928,10 +930,12 @@ void* MSABI NativeAllocationBackend(Heap*,uint64_t,const char*,uint64_t);
 void MSABI NativeFreeBackend(Heap*,void*);
 uint64_t MSABI NativeSizeBackend(Heap*,void*);
 bool MSABI NativeContainsBackend(Heap*,void*);
-struct AllocationServices final : HeapAllocationEnv {
+void* MSABI NativeReallocationBackend(Heap*,void*,uint64_t,const char*,uint64_t);
+struct AllocationServices final : HeapReallocationEnv {
     void Lock(void* section) override {
         auto* heap=reinterpret_cast<Heap*>(static_cast<uint8_t*>(section)-8);
         allocationCalls.push_back(AllocationEvent(0,heap,section));
+        if(reallocationMutate && reallocationTrial%3==0)Write(heap->b+0x64,Read<uint32_t>(heap->b+0x64)&~0x40u);
     }
     void Unlock(void* section) override {
         auto* heap=reinterpret_cast<Heap*>(static_cast<uint8_t*>(section)-8);
@@ -967,6 +971,7 @@ struct AllocationServices final : HeapAllocationEnv {
     }
     uint64_t PoolSize(void* pool,void* allocation) override {
         allocationCalls.push_back(AllocationEvent(8,allocatingHeap,pool,reinterpret_cast<uintptr_t>(allocation)));
+        if(reallocationMutate)Write<void*>(allocatingHeap->b+0x50,nullptr);
         return allocationPoolSucceeds?allocationSizeValue:0;
     }
     uint32_t Random() override {
@@ -979,7 +984,16 @@ struct AllocationServices final : HeapAllocationEnv {
     void Failure(Heap& heap,uint32_t flags) override {
         allocationCalls.push_back(AllocationEvent(11,&heap,nullptr,flags));
     }
+    void* BackendReallocate(void* callback,Heap& heap,void* allocation,uint64_t bytes,const char* name,uint64_t alignment) override {
+        if(callback!=reinterpret_cast<void*>(&NativeReallocationBackend) || actualAllocationBackend)std::abort();
+        allocationCalls.push_back(AllocationEvent(12,&heap,allocation,bytes,alignment,name));
+        if(reallocationMutate)Write(heap.b+0x64,Read<uint32_t>(heap.b+0x64)^0x40u);
+        return allocationBackendFails?nullptr:allocationResult;
+    }
 } allocationServices;
+void* MSABI NativeReallocationBackend(Heap* heap,void* allocation,uint64_t bytes,const char* name,uint64_t alignment) {
+    return allocationServices.BackendReallocate(reinterpret_cast<void*>(&NativeReallocationBackend),*heap,allocation,bytes,name,alignment);
+}
 void MSABI NativeAllocationLock(void* section) {allocationServices.Lock(section);}
 void MSABI NativeAllocationUnlock(void* section) {allocationServices.Unlock(section);}
 void* MSABI NativeAllocationBackend(Heap* heap,uint64_t bytes,const char* name,uint64_t alignment) {
@@ -3520,6 +3534,97 @@ int main() {
         }
         ++embeddedBootstrapRoots;embeddedBootstrapBytes+=embeddedInput.size()+embeddedKey.size();
     }
+    //Append after every retained settings input/RNG. Original312d1a0 and all
+    //Allocate/Free/Size/Contains parents stay intact; only declared services are controlled.
+    const auto nativeReallocate=reinterpret_cast<void*(MSABI*)(Heap*,uint64_t,const char*,uint64_t,void*)>(exe.at(0x312d1a0));
+    uint64_t reallocationRoots=0,reallocationChecks=0,reallocationBackendCalls=0,reallocationFailures=0;
+    uint64_t reallocationNullOld=0,reallocationZero=0,reallocationMutations=0;
+    actualAllocationBackend=true;
+    for(unsigned c=0;c<128;++c) {
+        Dirty(&heapFixture,sizeof heapFixture);Dirty(arenaBytes.data(),arenaBytes.size());
+        allocatingHeap=&heapFixture.heap;
+        InitializeTlsfHeap(*allocatingHeap,arenaBytes.data()+32,0x10000,backingServices);
+        Write(allocatingHeap->b,allocationType.data());Write<uint64_t>(allocatingHeap->b+0x40,8);
+        Write<void*>(allocatingHeap->b+0x48,nullptr);Write<void*>(allocatingHeap->b+0x50,nullptr);
+        Write(allocatingHeap->b+0x64,allocationFlags[c%std::size(allocationFlags)]);
+        Write<int32_t>(allocatingHeap->b+0x60,c%7==0?4:1);
+        Write<uint32_t>(allocatingHeap->b+0xb0,0);Write<uint64_t>(allocatingHeap->b+0xc8,0);
+        allocationState.failed=uint8_t(Random());allocationRandomValue=uint32_t(Random());
+        void* current=nullptr;
+        for(unsigned step=0;step<24;++step) {
+            const uint64_t bytes=step%9==0?0:step%11==0?0x20000:1+Random()%8192;
+            const uint64_t alignment=step%5==0?0:uint64_t(1)<<(3+Random()%5);
+            const char* name=step%7==0?nullptr:"Dynamic Array Struct Reserve";
+            heapSaved=heapFixture;arenaSaved=arenaBytes;const uint8_t savedFailure=allocationState.failed;
+            allocationCalls.clear();void* expected=nativeReallocate(allocatingHeap,bytes,name,alignment,current);
+            heapExpected=heapFixture;arenaExpected=arenaBytes;const auto expectedCalls=allocationCalls;
+            const uint8_t expectedFailure=allocationState.failed;
+            heapFixture=heapSaved;arenaBytes=arenaSaved;allocationState.failed=savedFailure;allocationCalls.clear();
+            void* got=ReallocateHeap(*allocatingHeap,bytes,name,alignment,current,allocationState,allocationServices);
+            if(got!=expected || std::memcmp(&heapFixture,&heapExpected,sizeof heapFixture) || arenaBytes!=arenaExpected ||
+               allocationCalls!=expectedCalls || allocationState.failed!=expectedFailure) {
+                std::printf("FAIL retained heap reallocation%u/%u flags%x return%p/%p calls%zu/%zu heap+%zx arena+%zx\n",c,step,
+                    allocationFlags[c%16],got,expected,allocationCalls.size(),expectedCalls.size(),
+                    Difference(reinterpret_cast<uint8_t*>(&heapFixture),reinterpret_cast<uint8_t*>(&heapExpected),sizeof heapFixture),
+                    Difference(arenaBytes.data(),arenaExpected.data(),arenaBytes.size()));return 1;
+            }
+            ++reallocationRoots;reallocationChecks+=5;reallocationNullOld+=!current;reallocationZero+=!bytes;
+            reallocationFailures+=bytes&&!got;
+            if(got || !bytes)current=got;
+        }
+        heapSaved=heapFixture;arenaSaved=arenaBytes;allocationCalls.clear();nativeFreeHeap(allocatingHeap,current);
+        heapExpected=heapFixture;arenaExpected=arenaBytes;const auto expectedCalls=allocationCalls;
+        heapFixture=heapSaved;arenaBytes=arenaSaved;allocationCalls.clear();FreeHeap(*allocatingHeap,current,allocationServices);
+        if(std::memcmp(&heapFixture,&heapExpected,sizeof heapFixture) || arenaBytes!=arenaExpected || allocationCalls!=expectedCalls) {
+            std::printf("FAIL reallocation retained teardown%u\n",c);return 1;
+        }
+        reallocationChecks+=3;
+    }
+    actualAllocationBackend=false;allocationResult=arenaBytes.data()+512;allocationSizeValue=0x900;
+    for(reallocationTrial=0;reallocationTrial<20000;++reallocationTrial) {
+        const unsigned c=reallocationTrial;
+        Dirty(routingHeaps.data(),sizeof routingHeaps);Dirty(arenaBytes.data(),arenaBytes.size());
+        allocatingHeap=&routingHeaps[0];
+        for(auto& heap:routingHeaps) {
+            Write(heap.b,allocationType.data());Write<uint64_t>(heap.b+0x40,8);
+            Write<void*>(heap.b+0x48,c%5==0?arenaBytes.data()+16:nullptr);Write<void*>(heap.b+0x50,nullptr);
+            Write(heap.b+0x64,allocationFlags[(c/3)%std::size(allocationFlags)]);
+            Write<int32_t>(heap.b+0x60,c%7==0?4:1);Write<uint64_t>(heap.b+0x58,c%3==0?0:0x2000);
+            Write(heap.b+0xb0,uint32_t(c%4));Write<uint64_t>(heap.b+0xc8,0);
+        }
+        if(c%7!=0)Write(routingHeaps[0].b+0x50,&routingHeaps[1]);
+        Write<void*>(allocationType.data()+0x28,c%4==0?nullptr:reinterpret_cast<void*>(&NativeReallocationBackend));
+        allocationBackendFails=(c/4)%2;allocationPoolSucceeds=(c/11)%2;allocationMember=(c/13)%2;
+        reallocationMutate=c%2;allocationRandomValue=uint32_t(Random());
+        void* old=c%17==0?nullptr:arenaBytes.data()+0x8000;
+        const uint64_t bytes=c%19==0?0:1+Random()%4096,alignment=c%13==0?0:16;
+        const char* name=c%23==0?nullptr:"Dynamic Array Struct Reserve";
+        allocationState.failed=uint8_t(Random());const uint8_t savedFailure=allocationState.failed;
+        routingSaved=routingHeaps;arenaSaved=arenaBytes;allocationCalls.clear();
+        void* expected=nativeReallocate(allocatingHeap,bytes,name,alignment,old);
+        routingExpected=routingHeaps;arenaExpected=arenaBytes;const auto expectedCalls=allocationCalls;
+        const uint8_t expectedFailure=allocationState.failed;
+        routingHeaps=routingSaved;arenaBytes=arenaSaved;allocationState.failed=savedFailure;allocationCalls.clear();
+        void* got=ReallocateHeap(*allocatingHeap,bytes,name,alignment,old,allocationState,allocationServices);
+        if(got!=expected || std::memcmp(routingHeaps.data(),routingExpected.data(),sizeof routingHeaps) || arenaBytes!=arenaExpected ||
+           allocationCalls!=expectedCalls || allocationState.failed!=expectedFailure) {
+            std::printf("FAIL routed heap reallocation%u return%p/%p calls%zu/%zu heaps+%zx arena+%zx\n",c,got,expected,
+                allocationCalls.size(),expectedCalls.size(),
+                Difference(reinterpret_cast<uint8_t*>(routingHeaps.data()),reinterpret_cast<uint8_t*>(routingExpected.data()),sizeof routingHeaps),
+                Difference(arenaBytes.data(),arenaExpected.data(),arenaBytes.size()));return 1;
+        }
+        ++reallocationRoots;reallocationChecks+=5;reallocationNullOld+=!old;reallocationZero+=!bytes;
+        reallocationFailures+=bytes&&!got;reallocationMutations+=reallocationMutate;
+        for(const auto& call:allocationCalls)reallocationBackendCalls+=call.kind==12;
+    }
+    reallocationMutate=false;
+    if(!reallocationBackendCalls || !reallocationFailures || !reallocationNullOld || !reallocationZero) {
+        std::puts("FAIL heap reallocation branch coverage");return 1;
+    }
+    std::printf("settings reallocation original: %llu roots/%llu whole-state-payload-order checks0/%llu backend calls/%llu failures/%llu null old/%llu zero bytes/%llu mutated cases;128 retained TLSF chains,original parents intact\n",
+        (unsigned long long)reallocationRoots,(unsigned long long)reallocationChecks,(unsigned long long)reallocationBackendCalls,
+        (unsigned long long)reallocationFailures,(unsigned long long)reallocationNullOld,(unsigned long long)reallocationZero,
+        (unsigned long long)reallocationMutations);
     std::printf("settings parse boundary original: %llu callbacks/%llu bound roots/%llu loads/%llu failures/%llu actual native register restores;partial Reader+ordered providers+result+failure FPcontrol0\n",
         (unsigned long long)parseRoots,(unsigned long long)parseBoundRoots,(unsigned long long)parseLoads,
         (unsigned long long)parseFailures,(unsigned long long)parseRestoreCalls);

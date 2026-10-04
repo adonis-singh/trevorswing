@@ -109,6 +109,10 @@ struct HeapAllocationEnv {
     virtual void Pattern(void* allocation,uint64_t bytes) = 0;  //3133850
     virtual void Failure(Heap&,uint32_t flags) = 0;  //312c060
 };
+struct HeapReallocationEnv : HeapAllocationEnv {
+    virtual void* BackendReallocate(void* callback,Heap&,void* allocation,uint64_t bytes,
+                                    const char* name,uint64_t alignment)=0;  //backend+28; actual required provider
+};
 struct Errors {
     virtual ~Errors() = default;
     [[noreturn]] virtual void Fatal(Reader&, const char* message) = 0;  // 3151b60
@@ -318,6 +322,8 @@ void* AllocateLinearHeap(LinearHeap&,uint64_t bytes,uint64_t alignment,const cha
                          const LinearHeapState&,LinearHeapEnv&);  //3131670;2af4460 permanent allocation parent
 void* AllocateHeap(Heap&,uint64_t bytes,const char* name,uint64_t alignment,
                     const HeapAllocationState&,HeapAllocationEnv&);  //312bd60
+void* ReallocateHeap(Heap&,uint64_t bytes,const char* name,uint64_t alignment,void* allocation,
+                      const HeapAllocationState&,HeapReallocationEnv&);  //312d1a0; cached backend/child and signed copy-count selection
 void FreeHeap(Heap&,void* allocation,HeapAllocationEnv&);  //312c2f0
 uint64_t HeapAllocationSize(Heap&,void* allocation,HeapAllocationEnv&);  //312c640
 bool HeapContains(Heap&,void* allocation,HeapAllocationEnv&);  //312ce60

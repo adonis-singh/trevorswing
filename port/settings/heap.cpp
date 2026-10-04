@@ -445,4 +445,35 @@ void FreeHeap(Heap& heap,void* allocation,HeapAllocationEnv& env) {
     if(!freed)if(const uint8_t* type=Read<const uint8_t*>(heap.b))env.BackendFree(Read<void*>(type+0x20),heap,allocation);
     if(Read<uint32_t>(heap.b+0x64)&0x40)env.Unlock(heap.b+8);
 }
+void* ReallocateHeap(Heap& heap,uint64_t bytes,const char* name,uint64_t alignment,void* allocation,
+                     const HeapAllocationState& state,HeapReallocationEnv& env) {
+    if(!allocation)return AllocateHeap(heap,bytes,name,alignment,state,env);
+    if(!bytes) {FreeHeap(heap,allocation,env);return nullptr;}
+    Heap* child=Read<Heap*>(heap.b+0x50);
+    const uint8_t* type=Read<const uint8_t*>(heap.b);
+    if(Read<void*>(type+0x28)) {
+        void* pool=Read<void*>(heap.b+0x48);
+        if((!pool || !env.PoolSize(pool,allocation)) && child && HeapContains(*child,allocation,env)) {
+            if(Read<uint32_t>(heap.b+0x64)&0x40)env.Lock(heap.b+8);
+            void* result=env.BackendReallocate(Read<void*>(type+0x28),heap,allocation,bytes,name,alignment);
+            if(Read<uint32_t>(heap.b+0x64)&0x40)env.Unlock(heap.b+8);
+            return result;
+        }
+    }
+    void* result=AllocateHeap(heap,bytes,name,alignment,state,env);
+    if(!result)return nullptr;
+    const uint64_t oldSize=HeapAllocationSize(heap,allocation,env);
+    //312d28a..295: signed CMOVL selects low32, then MOVSXD; tail growth uses unsigned JAE.
+    const uint32_t selected=std::bit_cast<int64_t>(oldSize)<std::bit_cast<int64_t>(bytes)?uint32_t(oldSize):uint32_t(bytes);
+    const uint64_t copyBytes=uint64_t(int64_t(std::bit_cast<int32_t>(selected)));
+    if(oldSize<bytes) {
+        const uint32_t flags=Read<uint32_t>(heap.b+0x64);
+        void* tail=reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(result)+oldSize);
+        if(flags&4)env.Pattern(tail,bytes-oldSize);
+        else if(flags&2)std::memset(tail,0,size_t(bytes-oldSize));
+    }
+    std::memcpy(result,allocation,size_t(copyBytes));
+    FreeHeap(heap,allocation,env);
+    return result;
+}
 }  //namespace msm2::settings
