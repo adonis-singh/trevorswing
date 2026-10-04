@@ -125,7 +125,10 @@ void PopulationResourceList(LiftCpu& cpu,uint64_t target);
 // a83720 drains a native owner's source chain, preserving retained links and pooled reference releases;
 // a83d40 processes that chain using RDX owner-row/R8d tick/R9 16B descriptor, returning freed node IDs to D018.
 // Actual4f1c920 banks/4f1c8f8 source stride/4f1c8fc record stride, source owners and initialized locks are required.
-// Lower1fabd50/1fac130/1f9ce90/1fabc80 remain explicit fullCPU services; no metadata/pool input is synthesized.
+// Lower source entries1fabd50/1fac130/1f9ce90/1fabc80 retain native owner refs/pose/parent chain/ring flags.
+// Ring3fa37c0 must be initialized0..3; pose settera9c290 reuses canonical boot through required fullCPU services.
+// Pose refresha9c140, packet updatea9be90 and actual owner/resource virtual calls remain mandatory.
+// No metadata/pool input is synthesized.
 void WorldEntityHelper(LiftCpu& cpu,uint64_t target);
 
 // Native entity vf78 getters4831d0/f33740/1b849c0 from installed c1ea70 vtables (e.g.26cf240).

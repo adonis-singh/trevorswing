@@ -2883,6 +2883,11 @@ Evidence settings-expressions;no Feel claim.
   motiontails+8834receivertails,originalbodies reused. Added875parentqueries
   allmissing;successfulparent queue/source coverage next,notclaimed. Actual
   source/registry/event and bootstate required;contact-response-motion-shared.
+- 2026-10-04 12:09 physics-runtime: four lower source155ins ported,
+  all18 prior helpers exact; actual3 small-leaf composition/native ring0..3
+  oracle prepared, syntax4PASS/shared32+45 pending. Complex1fac130 remains
+  controlled in composition, its own numeric proof pending. Existing boot
+  setter reused; pose/packet/virtual providers remain required. No live/Feel.
 - 2026-10-04 11:57 physics-runtime: source-list sharedbeb5b8ef all30PASS,
   nativeportable20k/760kwhole-state0 each,18314freed+43332retained/
   13346refs;full45held/225engine0/exact45SHA. Actual parents/NULL locks

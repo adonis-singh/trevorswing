@@ -2291,3 +2291,35 @@ canonical boot a9c290 has14 complete instructions; three ambient copies
 also exist, not a new port to recreate. Additional a9c140/a9be90/flag-tail
 a9c550 providers need actual source audit before implementation. No lower
 edits yet; next retain source/owner/resource terminals and reuse setter.
+
+
+### 2026-10-04 12:09 — lower source bodies and actual small-leaf composition
+
+Transferred four complete lower sources total155 instructions:1fabd50(8),
+1f9ce90(27),1fabc80 with flag tail(31),1fac130(89). Canonical World
+helpers add exactly four bodies, all18 previous instruction bodies exact.
+Normal recipe explicitly keeps a9c290/a9c140/a9be90 and owner/resource
+virtuals as required services; no ancestor auto-follow or setter duplication.
+a9c290 existing boot body14 instructions is the reuse boundary. a9c140
+is12 pose-copy instructions, a9be90 is112 packet/wait/velocity instructions;
+complete sources read, neither ported by this transfer. New larger1fac130
+body is ported but its independent native numerical proof is still pending.
+
+Native a83c90 descriptor uses constant lanes1/3 at261ba30 and mask3 at
+25ea6f0:3fa37c0 is the four-slot ring index, not an OS clock. a9c550
+indexes record+BE with ring*34. Existing caller-only tests' raw descriptors
+remain valid; their narrative clock label meant callback-fed numeric inputs,
+not actual wall-clock providers. New actual leaf fixture selects ring0..3
+and explicitly NULL optional28fdc90 source manager. No runtime time/pool
+state injected; real initialized producer remains required.
+
+Added --contact-registry-leaves beside the unchanged lower-controlled
+source-list mode. Same5000 cases/two roots/two retained calls, now original
+1fabd50/1f9ce90/1fabc80 stay unpatched and port services dispatch their
+sole translated bodies. Only complex1fac130 stays controlled. Counts track
+actual lower calls, preserving fullCPU/stack/TLS/pools/reference flags/
+ring-slot writes/order. Optional source-manager virtual tail not claimed by
+this NULL-branch fixture. Four actual-source native/portable syntaxchecks
+PASS. Newtwo numeric+old30/full45 held shared pin next; no full4-lower or
+startup/Game/Feel verification claimed. Actual owner/resource/metadata/lock
+producers and complex pose oracle remain open.
