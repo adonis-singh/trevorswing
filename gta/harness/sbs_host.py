@@ -99,10 +99,16 @@ STRIP = 150
 
 
 def pad_rows(cfg: dict) -> list[list[str]]:
-    """The pad state MSM2 got on each script frame (buttons lt rt lx ly rx ry), from the recording's pad records:
-    the hook plays pad lines by game time, so a line covers a different number of frames in every take."""
-    return [[r[k] for k in ("buttons", "lt", "rt", "lx", "ly", "rx", "ry")]
-            for r in csv.DictReader(open(msm2_rec(ROOT / cfg["msm2"])[2])) if r["buttons"]]
+    """Actual native PADs; recorded_tail includes observed source-0 rows after script completion.
+    The hook plays pad lines by game time, so a line covers different frame counts in every take."""
+    frames = list(csv.DictReader(open(msm2_rec(ROOT / cfg["msm2"])[2])))
+    tail = cfg.get("recorded_tail", False)
+    if tail and any("pad_source" not in r for r in frames):
+        raise RuntimeError("recorded_tail requires source-tagged actual native PAD records")
+    selected = [r for r in frames if r["buttons"] and (tail or r.get("pad_source", "1") != "0")]
+    if [int(r["script_frame"]) for r in selected] != list(range(len(selected))):
+        raise RuntimeError("native PAD rows are incomplete; do not synthesize missing controls")
+    return [[r[k] for k in ("buttons", "lt", "rt", "lx", "ly", "rx", "ry")] for r in selected]
 
 
 def write_pad(rows: list[list[str]], dts: list[float], path: Path) -> None:
@@ -634,8 +640,8 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, init
     takeoff: script frame and hex of the first HeroStateJumpLocal_OnEnter request (pre 'data', the FallData the
     Jump enters with, state-machine.spec) at or after script frame 0, and the hero's forward x z there (pre 'xform'
     row 2; MSM2 often jumps off at an angle to it).
-    dtf, per script frame from 0: the game's frame time (the recording's per-frame dt, seconds) and, while the pad
-    script plays, the pad state the game got (buttons '-' or hex, triggers, sticks; empty after the script).
+    dtf, per script frame from 0: the game's frame time (the recording's per-frame dt, seconds) and actual PAD
+    state/source, including source-0 rows after completion (buttons '-' or hex; empty only if unrecorded).
     handsf: per web zip entry from script frame 0 (zip_p_enter pre 'td', zip.spec), the hand it attached with: L
     (td +0x83 bit 0x1000), R (0x2000), - (neither or both); the plugin's zip_hands.
     initanimf: per swing InitAnim from script frame 0 (fn_132b040 pre 'rng', anim.spec), the game's RNG state 0xc149df8
@@ -727,15 +733,15 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, init
             f.write(f"{fr - s0} {data.hex()} " +
                     " ".join(f"{v:.9g}" for v in (*xf[3, :3], *velocities[fr], *xf[2, [0, 2]],
                                                    *cam[:, :3].flat)) + "\n")
-    pads = {p.frame: p for p in rec.pads if p.source}
+    pads = {p.frame: p for p in rec.pads}
     with open(dtf, "w") as f:
-        f.write("script_frame,dt,buttons,lt,rt,lx,ly,rx,ry\n")
+        f.write("script_frame,dt,buttons,lt,rt,lx,ly,rx,ry,pad_source\n")
         for fr in rec.frames:
             if fr.index >= s0:
                 p = pads.get(fr.index)
                 pad = (f"{f'{p.buttons:#x}' if p.buttons else '-'},{p.lt},{p.rt},{p.lx},{p.ly},{p.rx},{p.ry}"
                        if p else ",,,,,,")
-                f.write(f"{fr.index - s0},{struct.unpack('<d', fr.dt)[0]:.17g},{pad}\n")
+                f.write(f"{fr.index - s0},{struct.unpack('<d', fr.dt)[0]:.17g},{pad},{p.source if p else ''}\n")
 
 
 def msm2_path_dir(sdir: Path) -> float:

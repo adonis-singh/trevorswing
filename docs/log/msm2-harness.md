@@ -5,31 +5,35 @@
 - Delivery target 10-04 18:30: Peter Fall→Swing→release→upright landing with
   host-integration, using actual native PAD/f64 dt on the host. Charge-pacing
   diagnostic is accepted and closed; no reconfirmation or full-testset rerun.
-- Current native dev/peter_fall_reference_1004 is frozen:1725 frames,769 scripted
-  PADs/12.854245s,105 actual neutral tail rows. Native JumpLand700→Run770→Idle771
-  permits a full2s landing window. Viewed9-sheet:Peter crouches on a perch,jumps,
-  swings,releases,dives and lands beside a truck. Legacy map has17 script holes;
-  first-camera-turn calibration45.6975ms leaves13, not a proven frame-identity map.
-- Capture now retains actual SPA sequence and stream PTS plus source-start/PID.
-  Gamescope3.16.31 headerPTS is -1; GStreamer assigns stream PTS downstream.
-  Optional capture_clock.so observes original pw_stream_queue_buffer clocks,
-  sequence and return without changing pixels/buffers; launcher excludes it
-  from the Wine game. Build with make -C harness/hook ../../build/hook/capture_clock.so;
-  set TS_CAPTURE_CLOCK_SO and TS_CAPTURE_PRODUCER_CLOCK via existing MSM2_ENV.
-  File path must be new. A producer-ready clock still does not identify a native
-  simulation frame or prove its final displayed camera; retain that distinction.
-- Native render_context2c65d60 records actual source argument6 (entryRSP+30),
-  source0x530 bytes/roleDWORD+f94 and returned entryRCX+40 view0x530. Exact13 native
-  byte checks and94 production address/extent/null/protection/cap guards pass;
-  unchanged DLL/full57-spec union2779 is valid. The next changed natural reference
-  will join source owner/role to render_view by actual context,TID and nesting,
-  rather than choosing a nearby eye/frame. This source has not yet been captured.
+- Both native references are frozen. First dev/peter_fall_reference_1004 has769
+  scripted PADs/12.854245s plus105 actual tail rows. Latest dev/peter_fall_view_1004
+  (recSHA c9342d8e6ab6baadf6ec8dff8c89fe13675d40a746ad1953c2e01050bf0d2177)
+  has769 scripted PADs/12.852172s plus103 actual tail rows (14.573745s total),
+  1786 frames and1064 video packets. Viewed9-sheet:Peter crouches on the perch,
+  jumps/swings/releases/dives and lands on a beam. Native JumpLand611→BeamMove612;
+  no Run/Idle in this take. Legacy map retains17 holes; no image/tick promotion.
+- New capture_clock.so observes original gamescope pw_stream_queue_buffer
+  clocks/SPA sequence/return without modifying pixels or buffers; launcher
+  excludes it from the Wine game. Latest1064/1064 encoded packets join actual
+  producer records by PID/sequence/start boundary. Native2c65d60 source argument6
+  (entryRSP+30)/roleDWORD+f94→contextRCX+40 pose are now recorded. Exact same-TID
+  nested6604 B5 copies agree; capped leaf has147 scripted frame-label gaps.
+  Host's exact world-pointer/0x530-byte parent join nevertheless proves769/769
+  Primary camera clock ticks. This is assigned camera proof, not displayed-image
+  identity. Host owns native Present/fence audit; harness owns capture mapping.
+- Existing SBS writer now exports actual PAD source, and explicit recorded_tail
+  selects observed source-0 controls for the host landing window. No generated
+  neutral extension: missing source provenance or any missing PAD row rejects.
+  Fresh872 rows match all native f64 dt/control fields; existing production pad
+  parser reads872 f32 dt/buttons with0 differences. Two negative coverage cases
+  pass. Frozen source/session/map unchanged. recorded-tail/check.json.
 - Numbered X11 fixture retained240/240 actual images at60Hz,120Hz and120Hz without
   compositor limiter; all delivered~60Hz. Higher-refresh strategy disproved and
   launcher changes removed. Prototype producer241 rows exactly join241 encoded
   packets; ready→arrival median0.051ms/p990.078ms (startup30.76ms). Fixture sheets
   viewed:binary frame identifiers/complements, not a character/render verdict.
-  Current ignored evidence lives in scratch/msm2-harness/delivery-fall/.
+  Stream-rate120 experiment also retained240/240 images without proving game
+  image identity. Current evidence lives in scratch/msm2-harness/delivery-fall/.
 - Current host8bac3bf3e/core72f006 capture completes420 rows,318/327playing/root24.4°;
   rawFeel retains2 camera failures and original geometry split131. Published host
   commanded-camera telemetry9eb0ddee8 needs an actual confirming capture; source
