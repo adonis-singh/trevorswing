@@ -92,6 +92,21 @@ uint32_t hostGetThreadContext(uint64_t handle,uint64_t context) {
     return status==0;
 }
 
+std::mutex gProcessDebugMutex;
+struct ProcessDebugBinding { ProcessDebugServices* services; };
+std::shared_ptr<ProcessDebugBinding> gProcessDebugBinding;
+uint32_t hostNtQueryInformationProcess(uint64_t handle,uint64_t informationClass,
+                                      uint64_t output,uint64_t size,uint64_t returnLength) {
+    std::shared_ptr<ProcessDebugBinding> binding;
+    {
+        std::lock_guard lock(gProcessDebugMutex);
+        if(!gProcessDebugBinding)
+            throw std::logic_error("boot: actual process debug-information services are not bound");
+        binding=gProcessDebugBinding;
+    }
+    return queryProcessDebug(handle,uint32_t(informationClass),output,uint32_t(size),returnLength,*binding->services);
+}
+
 uint64_t hostCounter() { return gTimer->counter(); }
 uint64_t hostFrequency() { return gFrequency; }
 // cpuid: the recording machine's answers (AMD Ryzen 9 9950X3D; Wine passes the instruction through), captured on its
@@ -1307,6 +1322,9 @@ struct Module {
 // D3D12Core.dll's data export RVA461be0 in the native display probe; owned data, no DLL execution.
 const uint32_t kD3d12SdkVersion = 619;
 const Module kModules[] = {
+    // Ordinary SDK --process-debug-query: actual module identity plus installed
+    // export RVAed20, metadata only. Calls go through the required CPU services.
+    {"ntdll.dll",0x6fffffef0000,{{"NtQueryInformationProcess",0x6fffffefed20}}},
     {"kernel32.dll",
      0x6fffffe70000,
      {{"GetLogicalProcessorInformation", 0x6fffffe7e6dc},
@@ -1862,6 +1880,9 @@ uint64_t hostGetProcAddress(uint64_t module, uint64_t name) {
 }
 void checkTarget(uint64_t target, const char* module, const char* name) {
     if (target != procAddress(moduleNamed(module), name)) fatal(std::string("boot: call meant for ") + name);
+}
+void hostCheckProcessQueryTarget(uint64_t target) {
+    checkTarget(target,"ntdll.dll","NtQueryInformationProcess");
 }
 // 23a6630 private IDs: DXVK-NVAPI0.9.2 reports three absent; Initialize resolves to DLL RVA43e80.
 uint64_t hostNvQueryInterface(uint64_t target, uint64_t id) {
@@ -3385,6 +3406,15 @@ void setThreadContextServices(ThreadContextServices* services) {
         throw std::logic_error("boot: thread-context service has an active import");
     host::gThreadContextBinding=services?
         std::make_shared<host::ThreadContextBinding>(host::ThreadContextBinding{services}):nullptr;
+}
+void setProcessDebugServices(ProcessDebugServices* services) {
+    if(services&&(!services->information||!services->close))
+        throw std::invalid_argument("boot: both process debug-information/object services are required");
+    std::lock_guard lock(host::gProcessDebugMutex);
+    if(host::gProcessDebugBinding&&host::gProcessDebugBinding.use_count()!=1)
+        throw std::logic_error("boot: process debug-information service has an active export call");
+    host::gProcessDebugBinding=services?
+        std::make_shared<host::ProcessDebugBinding>(host::ProcessDebugBinding{services}):nullptr;
 }
 void setBufferFactory(BufferFactory factory) {
     if(!host::gResources.empty()) fatal("boot: cannot replace GPU service with live resources");

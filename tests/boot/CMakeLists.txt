@@ -34,6 +34,15 @@ add_executable(boot_thread_context_test thread_context.cpp ../math/pe.cpp)
 target_link_libraries(boot_thread_context_test PRIVATE tse_boot)
 add_test(NAME boot_thread_context_test COMMAND boot_thread_context_test
   $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/lib/wine/x86_64-windows/kernelbase.dll)
+add_executable(boot_process_debug_test process_debug.cpp)
+target_link_libraries(boot_process_debug_test PRIVATE tse_boot)
+add_test(NAME boot_process_debug_test COMMAND boot_process_debug_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/lib/wine/x86_64-unix/ntdll.so)
+add_executable(boot_process_debug_portable_test process_debug.cpp ../../engine/src/boot/process_debug.cpp)
+target_compile_definitions(boot_process_debug_portable_test PRIVATE TSE_SIMD_PORTABLE)
+target_link_libraries(boot_process_debug_portable_test PRIVATE tse_boot)
+add_test(NAME boot_process_debug_portable_test COMMAND boot_process_debug_portable_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/lib/wine/x86_64-unix/ntdll.so)
 add_executable(boot_messages_test messages.cpp)
 target_link_libraries(boot_messages_test PRIVATE tse_boot)
 add_executable(boot_startup_registry_test startup_registry.cpp ../math/pe.cpp)

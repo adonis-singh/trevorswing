@@ -60,6 +60,9 @@ uint64_t hostResumeThread(uint64_t h);
 uint64_t hostGetCurrentThreadId();
 uint64_t hostGetCurrentThread();
 uint32_t hostGetThreadContext(uint64_t handle, uint64_t context);
+uint32_t hostNtQueryInformationProcess(uint64_t handle,uint64_t informationClass,
+                                      uint64_t output,uint64_t size,uint64_t returnLength);
+void hostCheckProcessQueryTarget(uint64_t target);
 uint64_t hostWaitForSingleObject(uint64_t h, uint64_t milliseconds);
 void hostSleep(uint64_t milliseconds);
 void hostYield();

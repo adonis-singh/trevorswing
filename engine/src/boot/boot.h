@@ -17,6 +17,7 @@
 #include <functional>
 #include <vector>
 #include "messages.h"
+#include "process_debug.h"
 #include "tse/gpu_buffer.h"
 #include "tse/gpu_queue.h"
 #include <string>
@@ -66,6 +67,9 @@ struct ThreadContextServices {
 // Borrowed services must outlive imports; replacement during a call fails.
 // Passing nullptr unbinds. Missing either required leaf is rejected.
 void setThreadContextServices(ThreadContextServices* services);
+// Required class31 kernel debug-information/object services; the same borrowed
+// lifetime and active-call replacement guards as thread-context services apply.
+void setProcessDebugServices(ProcessDebugServices* services);
 
 // Required posted-message source, called only on a serialized guest turn.
 // Marshal actual UI/event collection to its owner; never dispatch a guest WndProc
@@ -110,6 +114,10 @@ void runCallback(uint64_t rsp, uint64_t routine, CallbackRegisters& registers);
 void runContinuation(uint64_t routine, CallbackRegisters& registers);
 // Existing boot import services selected by original IAT slot RVA, never by a host function pointer.
 void runImportCallback(uint64_t rsp, uint64_t slotRva, CallbackRegisters& registers);
+// Dispatch the actual resolved ntdll!NtQueryInformationProcess identity through
+// its portable class31 CPU boundary. RSP is normal Windows CALL entry (mod16=8),
+// returnLength is the fifth argument at+28. Unknown export identities reject.
+void runExportCallback(uint64_t rsp,uint64_t target,CallbackRegisters& registers);
 
 // Dispatch translated code at the image VA with the four Windows register arguments and return RAX.
 // The supplied entry RSP and current host/TLS services also support simulator submission1053e30.

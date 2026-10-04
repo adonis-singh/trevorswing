@@ -221,6 +221,15 @@ void runImportCallback(uint64_t rsp, uint64_t slotRva, CallbackRegisters& regist
     std::memcpy(registers.gpr.data(), cpu.g, sizeof cpu.g);
 }
 
+void runExportCallback(uint64_t rsp,uint64_t target,CallbackRegisters& registers) {
+    if(!rsp||(rsp&15)!=8)throw std::invalid_argument("boot: export callback needs an aligned entry stack");
+    host::hostCheckProcessQueryTarget(target);
+    registers.gpr[4]=rsp;
+    uint64_t returnLength;std::memcpy(&returnLength,reinterpret_cast<const void*>(rsp+0x28),8);
+    registers.gpr[0]=host::hostNtQueryInformationProcess(registers.gpr[1],registers.gpr[2],
+        registers.gpr[8],registers.gpr[9],returnLength);
+}
+
 uint64_t runCallback(uint64_t rsp, uint64_t routine, uint64_t rcx, uint64_t rdx, uint64_t r8, uint64_t r9,
                      std::array<uint32_t, 3> xmm) {
     CallbackRegisters registers{};
