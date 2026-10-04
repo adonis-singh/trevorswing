@@ -720,6 +720,8 @@ void setupLeaf(LiftCpu& input) {
             wr<uint32_t>(owner+0x2f8,uint32_t((scenario+j)%2)<<24);
             wr<uint8_t>(model+0x9d,uint8_t(scenario%5?5:0));wr<uint32_t>(model+0x340,(scenario/6+j)%17);
             wr<uint32_t>(model+0x4e4,scenario%4?0:scenario);wr<uint32_t>(model+0x18,hashes[(scenario/6+j)%std::size(hashes)]);
+            // Native compares both retained material refs before the second side is refreshed.
+            wr<uint64_t>(record+0x80+j*8,(scenario+j)%5?ptr(heap.models[j+2]):0);
             wr<uint16_t>(record+0x9c+j*2,uint16_t((scenario+j)%16));
             wr<uint64_t>(ptr(heap.contactPacket)+0x80+j*8,(scenario+j)%256);
             for(unsigned k=0x50+j*4;k<=0x60+j*4;k+=8)wr<float>(record+k,float(int(rng()%100)-50)/16.0f);

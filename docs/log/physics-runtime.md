@@ -787,3 +787,16 @@ retained through existing--rdata-global. Both owner references are required by
 original1dc3840 before its late null check. Broad835caller fixture still controls
 its update answer until a legal recorded call is available; no runtime null guard
 or fake owner was introduced. Native+portable syntaxPASS, shared proof pending.
+
+2026-10-04 04:08 record updater first sharede83df7d586d3b7cb61908dd8ca21176109d309ad
+passes existing4 update/frame tests, then native+portable entitySEGV before
+comparison. Focused original-case0 GDB stops1dc3ab2: the randomized fixture's
+previous other-side material pointer at record+88 is not a pointer. Native
+compares both retained material references before refreshing the second side.
+Initialized those two fixture refs to actual nullable model objects, retaining
+random numeric fields. Runtime426body unchanged. Narrow20k two-call diagnostic
+linked to the identical published body now40,000 entries/720,000 checks0,59008
+material queries/7168 flags. Unrelated full-suite guard stays -> rc1, not a CTest
+pass. First failed full logs, original/corrected source and GDB retained under
+contact-record-update-shared/diagnostic. Matching complete native+portable rerun
+pending. No runtime guard, input-output mask or tolerance change.
