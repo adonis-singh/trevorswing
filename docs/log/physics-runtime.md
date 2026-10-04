@@ -583,3 +583,29 @@ words andrequiresactualmaterialresource tables;not declaredinitialized.
 Native1dbfa30 is710instructions ofreactions, not a simpledeallocator. Reuseboot
 complete33e90/1dbcf10/a4b5b0; corresponding solver/ped bodies aretrace-limited.
 Body/constructor audit contact-response/{existing-callees,constructor-writers}.
+
+### 2026-10-04 03:00 — native contact pool and configuration boundary
+
+Published shared `9e267b8532390913e58e9da0cf40b8e9a606501b`: all six physics
+oracles PASS. Native and portable entity suites each execute520,000 entries,
+3,603,770 required-service calls and16,560,000 wholeCPU/stack/heap/global/order
+checks, zero differences. Actual1dbecb0/1dbefc0 bodies replace controlled lookup
+and allocation answers:12,625 selected pairs and18,181 retained second allocations.
+The parent retains21,591 controlled reaction updates; actual pool state persists
+between entries. Other reaction/material/event services remain mandatory and are
+controlled only in the oracle. Evidence: `data/scratch/physics-runtime/contact-pool-shared/physics.log`;
+matching source fingerprints and shared build in `build.json`.
+
+Next boundary `configureContactManager(LiftCpu&, actualTeb)`, original1db9580,
+is translated335 instructions without following/copying its helpers. RCX must
+point at the actual1db8850-constructed manager with fields through109e0.
+This resets the300-record pool and resolves real material/event resources,
+including retained499df10/18/1a binding table and native cached material index.
+All eight direct helpers already exist in boot; the ambient owner ACKed reuse
+through fullCPU/currentTEB/native entry-stack services. Boot recipe/caller and
+asset/material provider remain ambient-owned. New oracle cases compare two
+retained configurations, empty/populated material tables, allocation/reuse,
+missing-resource fallback and native index-cache edges. Required helper answers
+are controlled in that test; constructor/assets/world state are not substituted
+in runtime. Native+portable syntax PASS; shared differential result pending.
+Peter/Miles ragdoll choice remains open. No initialized world/frame or Feel claim.

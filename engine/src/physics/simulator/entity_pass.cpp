@@ -27,6 +27,7 @@ thread_local const uint8_t* entityTeb=nullptr;
 #include "contact_response.inc"
 #include "contact_lookup.inc"
 #include "contact_allocate.inc"
+#include "contact_configure.inc"
 struct ThreadScope {
     const uint8_t* prior=entityTeb;
     explicit ThreadScope(uint64_t teb) {entityTeb=reinterpret_cast<const uint8_t*>(teb);}
@@ -69,5 +70,10 @@ void runSlicePhysics(LiftCpu& cpu,uint64_t target,uint64_t teb) {
     case 0x1dbefc0:f1dbefc0::lift_1dbefc0(cpu);return;
     default:liftBadTarget(0,liftCode(target));
     }
+}
+void configureContactManager(LiftCpu& cpu,uint64_t teb) {
+    NativeTebScope thread(reinterpret_cast<const uint8_t*>(teb));
+    ThreadScope scope(teb);
+    f1db9580::lift_1db9580(cpu);
 }
 } // namespace tse::physics

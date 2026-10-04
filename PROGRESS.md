@@ -1898,3 +1898,12 @@ caller input. Graph delivery metadata64000 emitted commands per path exact. Miss
 public request200k cases/1.2M added checks0; fresh fall_rt100 rejection2/2 retains base layer and
 restores160 query comparisons0. Entity128/130 and fall8/12 still fail, no whole-graph/Feel promotion.
 Shared8d27f42bf Linux/Windows+11 CTests PASS; final0d06bdaac Linux/Windows+query/facing/Run/Ground4/4PASS. docs/log/anim-blend.md.
+
+2026-10-04 03:00 — physics-runtime: shared9e267b853 native300-slot contact
+lookup/allocation and retained parent state pass all6physics oracles. Native and
+portable each520kentries/16.56M wholeCPU-stack-heap-global-order checks0,
+12,625 selected owner pairs/18,181 retained second allocations. Public runSlice16
+roots; native material/event/reaction services remain required. Logs
+`data/scratch/physics-runtime/contact-pool-shared/physics.log` and fingerprints.
+Configuration1db9580 API/oracle ported; its shared differential check pending.
+Boot-created world/Game integration and player ragdoll choice remain open.
