@@ -306,6 +306,7 @@ add_library(tse_boot STATIC src/boot/boot.cpp src/boot/lifted.cpp src/boot/windo
 target_sources(tse_boot PRIVATE src/boot/window_events.cpp)
 target_sources(tse_boot PRIVATE src/boot/input_server.cpp)
 target_sources(tse_boot PRIVATE src/boot/input_driver.cpp)
+target_sources(tse_boot PRIVATE src/boot/input_kernel.cpp)
 target_include_directories(tse_boot PUBLIC src/boot)
 target_link_libraries(tse_boot PUBLIC tse_core tse_winemath tse_render tse_native_xinput)
 add_library(tse_traffic_boot STATIC src/traffic/boot_services.cpp)
