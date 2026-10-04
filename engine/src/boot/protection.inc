@@ -17518,10 +17518,11 @@ L1075a94:
     liftUnreached(0x126e65a);
     // 126e660: jmp 0x14589d6e8
     liftUnreached(0x126e660);
+L1487614:
     // 1487614: mov dword ptr [rbp + 0x7c], 0
-    liftUnreached(0x1487614);
+    wr<uint32_t>((g[5] + 0x7cull), static_cast<uint32_t>(static_cast<uint64_t>(0x0ull)));
     // 148761b: jmp 0x14529fc3b
-    liftUnreached(0x148761b);
+    goto L529fc3b;
     // 1551159: jmp 0x14557ff23
     liftUnreached(0x1551159);
     // 1cd3e40: add qword ptr [rbp + 0x28], 8
@@ -17617,7 +17618,7 @@ L1d57e45:
     // 1d57e84: je 0x140f47c14
     if (zf) goto Lf47c14;
     // 1d57e8a: jmp 0x141487614
-    liftUnreached(0x1d57e8a);
+    goto L1487614;
     // 1d73932: mov dword ptr [rbp + 0xc], eax
     liftUnreached(0x1d73932);
     // 1d73935: mov eax, dword ptr [rbp + 0xc]
@@ -21525,10 +21526,11 @@ Lbbec56:
 L1dc70aa:
     // 1dc70aa: ret
     goto Lret;
+L1e68e29:
     // 1e68e29: push 0x18
-    liftUnreached(0x1e68e29);
+    { uint64_t v = static_cast<uint64_t>(0x18ull); g[4] -= 8; wr<uint64_t>(g[4], v); }
     // 1e68e2b: jmp 0x140045f7b
-    liftUnreached(0x1e68e2b);
+    goto L45f7b;
 L212f662:
     // 212f662: add rsp, qword ptr [rsp + 8]
     { uint64_t a = (g[4] & ~0ull), b = static_cast<uint64_t>(rd<uint64_t>((g[4] + 0x8ull))), r = (a + b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
@@ -21563,7 +21565,7 @@ L582a262:
     // 582a26f: jne 0x140045f7b
     if (!zf) goto L45f7b;
     // 582a275: jmp 0x141e68e29
-    liftUnreached(0x582a275);
+    goto L1e68e29;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
@@ -22329,9 +22331,9 @@ L55ab4c1:
     goto L5645ae8;
 L55ad034:
     // 55ad034: mov dword ptr [rbp + 0x94], 1
-    liftUnreached(0x55ad034);
+    wr<uint32_t>((g[5] + 0x94ull), static_cast<uint32_t>(static_cast<uint64_t>(0x1ull)));
     // 55ad03e: jmp 0x1455ab4c1
-    liftUnreached(0x55ad03e);
+    goto L55ab4c1;
     // 55baad4: mov eax, dword ptr [rip - 0x4005da2]
     liftUnreached(0x55baad4);
     // 55baada: mov edx, dword ptr [rbp + 0xc]
@@ -23447,10 +23449,11 @@ static void f591f3ca(Cpu& c) {
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     goto L591f3ca;
+L434499:
     // 434499: push 0x18
-    liftUnreached(0x434499);
+    { uint64_t v = static_cast<uint64_t>(0x18ull); g[4] -= 8; wr<uint64_t>(g[4], v); }
     // 43449b: jmp 0x140886834
-    liftUnreached(0x43449b);
+    goto L886834;
 L886834:
     // 886834: sub rsp, 8
     { uint64_t a = (g[4] & ~0ull), b = (static_cast<uint64_t>(static_cast<int64_t>(8)) & ~0ull), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
@@ -23545,7 +23548,7 @@ L591f3ca:
     // 591f407: jne 0x140886834
     if (!zf) goto L886834;
     // 591f40d: jmp 0x140434499
-    liftUnreached(0x591f40d);
+    goto L434499;
 Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
@@ -23939,9 +23942,9 @@ L57dbe79:
     liftUnreached(0x57e6d34);
 L57ea71a:
     // 57ea71a: mov dword ptr [rbp + 0x5b8], 1
-    liftUnreached(0x57ea71a);
+    wr<uint32_t>((g[5] + 0x5b8ull), static_cast<uint32_t>(static_cast<uint64_t>(0x1ull)));
     // 57ea724: jmp 0x1454643fc
-    liftUnreached(0x57ea724);
+    goto L54643fc;
 L58196c4:
     // 58196c4: mov rax, qword ptr [rip - 0x3909933]
     g[0] = static_cast<uint64_t>(rd<uint64_t>(G(0x1f0fd98ull)));
