@@ -8,6 +8,7 @@ namespace msm2::settings {
 // Native31514a0 reader and314ff30 token. Unwritten bytes belong to the retained parser.
 struct alignas(8) Reader { uint8_t b[0xd98]{}; };
 struct alignas(8) Token { uint8_t b[0x28]{}; };
+struct alignas(8) InputState { uint8_t b[0x140]{}; };  //3153d40 retained input prefix+token
 //31543f0/31546e0 registered container list and sorted hash table; metadata is runtime DDL.
 struct Container { const char* name; void* object; void* metadata; Container* next; };
 struct ContainerEntry { uint32_t hash,padding; const Container* container; };
@@ -75,6 +76,14 @@ struct ContextEnv {
     virtual ~ContextEnv() = default;
     virtual uint32_t ThreadId() = 0;  //30836f0;actual platform thread identity
 };
+struct AssignmentEnv : Errors {
+    [[noreturn]] virtual void ExpectedToken(Reader&,uint32_t kind) = 0;  //3151c00
+    [[noreturn]] virtual void ArgumentError(Reader&,int32_t index,const char* alias,int32_t count) = 0;
+    [[noreturn]] virtual void UnexpectedArrayToken(Reader&,uint32_t kind) = 0;
+    virtual void String(Reader&,uint32_t operation,const Token&) = 0;  //31511a0
+    virtual void SelectName(Reader&,uint32_t operation,const char* name,uint32_t length) = 0;  //3150f70
+    virtual void Array(Reader&,uint32_t operation) = 0;  //3150510
+};
 
 void DecodeEmbedded(std::span<uint8_t> text, std::array<uint8_t,32>& key);  // 322e077..322e0d0
 uint32_t ProfileHash(const char* name, uint32_t length);  // 3154650 prefix
@@ -91,6 +100,8 @@ bool InitializeReader(Reader&, const char* text, uint64_t bytes, const char* fil
 bool NextToken(Reader&, void* token);  // 314ff30; token can alias reader+118
 bool ReadNumber(Reader&, void* token);  // 31516f0
 bool ReadString(Reader&, void* token, uint32_t mode);  // 31518f0
+void RestartStringInput(Reader&);  //3153b80;actual C-locale whitespace/line count
+InputState* SubstituteInput(Reader&,InputState&,const char* text,int32_t length);  //3153d40
 bool ReadUnit(Reader&, void* value);  // 314f7a0; optional value+10 uint64, aliasing allowed
 bool ReadFilter(Reader&, std::span<const uint32_t> sortedProfiles, Errors&);  // 31521f0
 void SkipFilters(Reader&,Errors&);  //3153af0; inactive/alias statement prefix
@@ -98,6 +109,7 @@ SceneSettings* ConstructSceneSettings(SceneSettings&);  //2ff7490; zeros full ty
 bool ResetSceneSettings(SceneSettings&);  //2ff7460; native defaults preserve tail padding
 void AssignInteger(Reader&, uint32_t operation, uint64_t value, Errors&);  //314f240; current typed selector
 void AssignDouble(Reader&, uint32_t operation, double value, Errors&);  //314ec70
+void ParseAssignment(Reader&,AssignmentEnv&);  //31525b0;literal/argument routing and retained parser restoration
 int32_t FieldIndex(const void* metadata,uint32_t hash);  //30bd000
 void* FieldAddress(const void* metadata,uint32_t index,void* object);  //30bcac0
 void* LookupStruct(const void* registry,uint32_t hash,Reader&,Errors&);  //30bc390 ->3093b20; actual initialized registry

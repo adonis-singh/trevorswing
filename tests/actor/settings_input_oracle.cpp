@@ -391,6 +391,72 @@ struct ContextServices final : ContextEnv {
     }
 } contextServices;
 uint32_t MSABI NativeContextThreadId() {return contextServices.ThreadId();}
+struct AssignmentCall {
+    uint32_t kind,operation,length;uint64_t value;const char* text;
+    bool operator==(const AssignmentCall&) const = default;
+};
+std::vector<AssignmentCall> assignmentServiceCalls;
+unsigned assignmentMutation,assignmentServiceCount;
+uint8_t* assignmentDestination;
+void MutateAssignment(Reader& r) {
+    ++assignmentServiceCount;
+    if(assignmentMutation==1)Write<uint32_t>(r.b+0x144,1);
+    if(assignmentMutation==2)Write<void*>(r.b+0x178,assignmentDestination+32);
+    if(assignmentMutation==3)Write<uint32_t>(r.b+0x10,0xffffffff);
+    if(assignmentMutation==4)Write<uint32_t>(r.b+0xd78,77);
+    if(assignmentMutation==5)r.b[0x14]^=0x40;
+    if(assignmentMutation==6)errors.Fatal(r,"controlled assignment service failure");
+}
+struct AssignmentServices final : AssignmentEnv {
+    [[noreturn]] void Fatal(Reader& r,const char* message) override {errors.Fatal(r,message);}
+    [[noreturn]] void DivisionFault(Reader& r) override {errors.DivisionFault(r);}
+    [[noreturn]] void ExpectedToken(Reader& r,uint32_t kind) override {
+        assignmentServiceCalls.push_back({0,kind,0,0,nullptr});Fatal(r,"controlled expected token");
+    }
+    [[noreturn]] void ArgumentError(Reader& r,int32_t index,const char* alias,int32_t count) override {
+        assignmentServiceCalls.push_back({1,uint32_t(index),uint32_t(count),0,alias});
+        Fatal(r,"Insufficient arguments provided to satisfy $%d when processing command alias \"--%s\". %d were provided.");
+    }
+    [[noreturn]] void UnexpectedArrayToken(Reader& r,uint32_t kind) override {
+        assignmentServiceCalls.push_back({2,kind,0,0,nullptr});Fatal(r,"Unexpected %s token while skipping array");
+    }
+    void String(Reader& r,uint32_t op,const Token& value) override {
+        const uint32_t kind=Read<uint32_t>(value.b);
+        assignmentServiceCalls.push_back({3,op,kind==5?Read<uint32_t>(value.b+0x18):0,
+            kind==5?TokenHash(value):Read<uint32_t>(value.b+0x10),kind==5?Read<const char*>(value.b+0x10):nullptr});
+        assignmentDestination[9]^=uint8_t(op+kind);
+        MutateAssignment(r);
+    }
+    void SelectName(Reader& r,uint32_t op,const char* name,uint32_t length) override {
+        assignmentServiceCalls.push_back({4,op,length,NameHash(name,length),name});
+        while(Read<uint32_t>(r.b+0x118)==19) {
+            nativeLex(&r,r.b+0x118);
+            if(Read<uint32_t>(r.b+0x118)!=0)ExpectedToken(r,0);
+            nativeLex(&r,r.b+0x118);
+        }
+        assignmentDestination[10]^=uint8_t(op+length);
+        MutateAssignment(r);
+    }
+    void Array(Reader& r,uint32_t op) override {
+        assignmentServiceCalls.push_back({5,op,0,0,nullptr});
+        while(Read<uint32_t>(r.b+0x118)!=16 && Read<uint32_t>(r.b+0x118)!=24)
+            nativeLex(&r,r.b+0x118);
+        if(Read<uint32_t>(r.b+0x118)!=16)ExpectedToken(r,16);
+        nativeLex(&r,r.b+0x118);
+        assignmentDestination[11]^=uint8_t(op+1);
+        MutateAssignment(r);
+    }
+} assignmentServices;
+void MSABI NativeAssignString(Reader* r,uint32_t operation,const Token* value) {assignmentServices.String(*r,operation,*value);}
+void MSABI NativeAssignName(Reader* r,uint32_t operation,const char* name,uint32_t length) {assignmentServices.SelectName(*r,operation,name,length);}
+void MSABI NativeAssignArray(Reader* r,uint32_t operation) {assignmentServices.Array(*r,operation);}
+[[noreturn]] void MSABI NativeAssignExpected(Reader* r,uint32_t kind) {assignmentServices.ExpectedToken(*r,kind);}
+[[noreturn]] void MSABI NativeAssignFatal(Reader* r,const char* text,uint64_t first,const char* alias,uint32_t count) {
+    if(std::strstr(text,"Insufficient arguments"))assignmentServices.ArgumentError(*r,int32_t(first),alias,int32_t(count));
+    if(std::strstr(text,"Unexpected %s token while skipping array"))
+        assignmentServices.UnexpectedArrayToken(*r,Read<uint32_t>(r->b+0x118));
+    assignmentServices.Fatal(*r,text);
+}
 uint64_t lexerCalls=0,stringCalls=0,numberCalls=0,checks=0,unitCalls=0,filterCalls=0;
 std::array<uint64_t,25> kinds{};
 
@@ -1166,6 +1232,8 @@ int main() {
     const auto nativeParseAll=reinterpret_cast<StatementFn>(exe.at(0x314ec40));
     std::array<uint8_t,12> originalExpressionCode;
     std::memcpy(originalExpressionCode.data(),exe.at(0x3152290),originalExpressionCode.size());
+    std::array<uint8_t,12> originalAssignmentCode;
+    std::memcpy(originalAssignmentCode.data(),exe.at(0x31525b0),originalAssignmentCode.size());
     exe.patch_jump(0x3152290,reinterpret_cast<void*>(&NativeStatementSelect));
     exe.patch_jump(0x31525b0,reinterpret_cast<void*>(&NativeStatementAssignment));
     exe.patch_jump(0x3131670,reinterpret_cast<void*>(&NativeAliasAllocate));
@@ -1511,6 +1579,101 @@ int main() {
         contextHits+=contextThreadCalls && got!=contextState.fallback;contextFallbacks+=contextThreadCalls && got==contextState.fallback;
         contextMutations+=contextThreadCalls && contextMutation;
     }
+    using RestartFn=void(MSABI*)(Reader*);
+    using SubstituteFn=InputState*(MSABI*)(Reader*,InputState*,const char*,int32_t);
+    const auto nativeRestart=reinterpret_cast<RestartFn>(exe.at(0x3153b80));
+    const auto nativeSubstitute=reinterpret_cast<SubstituteFn>(exe.at(0x3153d40));
+    constexpr const char* replacementTexts[]={"", "1 K next", "true", "\"text\"", "Alpha | Beta", "\n\t42\n"};
+    constexpr const char* restartTexts[]={"", " \t\n\r\v\f text", "   ", "\n\n\n", "\x80", "\t x\n"};
+    InputState savedInput,expectedInput;
+    uint64_t inputSubstitutions=0,inputRestarts=0,assignmentRoots=0,assignmentSkipped=0,assignmentFatal=0,
+        fullAssignmentDivisions=0,assignmentCallbacks=0,assignmentArguments=0;
+    for(unsigned c=0;c<20000;++c) {
+        const bool substitute=c&1;
+        const char* text=substitute?replacementTexts[(c/2)%std::size(replacementTexts)]:restartTexts[(c/2)%std::size(restartTexts)];
+        const uint64_t bytes=std::strlen(text);
+        Dirty(&reader,sizeof reader);
+        if(substitute) {
+            const unsigned filenameLength=c%256;
+            for(unsigned i=0;i<filenameLength;++i)reader.b[0x14+i]=uint8_t('a'+i%26);
+            reader.b[0x14+filenameLength]=0;
+            Write(reader.b+0x118,uint32_t(24));
+        } else {
+            Write(reader.b,text);Write(reader.b+8,text+bytes);Write<uint32_t>(reader.b+0x10,c%7==0?UINT32_MAX:c);
+        }
+        savedReader=reader;Dirty(&savedInput,sizeof savedInput);expectedInput=savedInput;
+        if(substitute)nativeSubstitute(&reader,&expectedInput,text,int32_t(bytes));else nativeRestart(&reader);
+        expectedReader=reader;reader=savedReader;
+        InputState* result=nullptr;
+        if(substitute)result=SubstituteInput(reader,savedInput,text,int32_t(bytes));else RestartStringInput(reader);
+        checks+=3;
+        if(std::memcmp(&reader,&expectedReader,sizeof reader) || std::memcmp(&savedInput,&expectedInput,sizeof savedInput) ||
+           (substitute && result!=&savedInput)) {
+            std::printf("FAIL assignment input%u substitute%d reader+%zx saved+%zx\n",c,substitute,
+                Difference(reader.b,expectedReader.b,sizeof reader.b),Difference(savedInput.b,expectedInput.b,sizeof savedInput.b));return 1;
+        }
+        inputSubstitutions+=substitute;inputRestarts+=!substitute;
+    }
+    std::memcpy(exe.at(0x31525b0),originalAssignmentCode.data(),originalAssignmentCode.size());
+    exe.patch_jump(0x31511a0,reinterpret_cast<void*>(&NativeAssignString));
+    exe.patch_jump(0x3150f70,reinterpret_cast<void*>(&NativeAssignName));
+    exe.patch_jump(0x3150510,reinterpret_cast<void*>(&NativeAssignArray));
+    exe.patch_jump(0x3151c00,reinterpret_cast<void*>(&NativeAssignExpected));
+    exe.patch_jump(0x3151b60,reinterpret_cast<void*>(&NativeAssignFatal));
+    const auto nativeAssignment=reinterpret_cast<StatementFn>(exe.at(0x31525b0));
+    constexpr const char* assignmentTexts[]={
+        "= 42 next", "+= 1 K tail", "-= -9", "*= 1.25", "/= 0", "= true next", "+= false",
+        "= \"text\" tail", "= ||raw\\text|| tail", "= Alpha | Beta tail", "= Alpha | 4", "= [1 K,2 MB,3 G] tail",
+        "= [\"one\", true, $1, \"$2\", 1.2] tail", "= [] tail", "= [Alpha]", "= [1 unknown]", "= [1, 2",
+        "= $1 tail", "= \"$1\" tail", "= $2 tail", "= $3 tail", "= $9 tail", "= $1 | Beta tail",
+        "= bare string\n", "= \"unterminated", "= ||x", "= \"$0\"", "Alpha", "=", "= @", "= [1 K,, 2]",
+        "= [1 KB,2 M,3 GB] next", "= [false $2 9.5]", "= [1 k]", "= [1 MB,2 KB,3 G,4 GB] tail"
+    };
+    constexpr const char* argumentTexts[]={"110 K", "true", "\"alias text\"", "Alpha | Beta", "[1,2,3]", "\"$2\"", "", "1.25"};
+    std::array<const char*,3> arguments;
+    alignas(8) std::array<uint8_t,64> assignData,assignSaved,assignExpected;
+    assignmentDestination=assignData.data();
+    for(unsigned c=0;c<120000;++c) {
+        const char* text=assignmentTexts[c%std::size(assignmentTexts)];
+        InitializeReader(reader,text,std::strlen(text),"actual-settings-input",uint8_t(c%2),nullptr);
+        const int32_t level=c%17==0?int32_t(c%2):2;
+        Write(reader.b+0x144,level);
+        auto* selected=reader.b+int64_t(level)*32+0x128;
+        const uint8_t group=uint8_t((c/3)%5),type=uint8_t((c/5)%17);
+        selected[0]=type;selected[1]=group;
+        //Unknown type/group guards precede operator/literal dispatch; null skips those guards.
+        Write<void*>(selected+0x10,c%11==0?nullptr:assignData.data());Write<void*>(selected+0x18,nullptr);
+        reader.b[0x140]=c%13==0;
+        Write<uint32_t>(reader.b+0xd48,c%19==0?0xabcdef:0);
+        for(unsigned i=0;i<arguments.size();++i)arguments[i]=argumentTexts[(c/7+i)%std::size(argumentTexts)];
+        Write<int32_t>(reader.b+0xd68,int32_t(c%4));Write(reader.b+0xd70,arguments.data());
+        Write<int32_t>(reader.b+0xd78,int32_t(c%7)-3);Write(reader.b+0xd80,"ActualAlias");
+        assignmentMutation=(c/11)%7;
+        Dirty(assignData.data(),assignData.size());assignSaved=assignData;savedReader=reader;
+        assignmentServiceCalls.clear();assignmentServiceCount=0;fatal=false;fatalText.clear();divisionFault=0;
+        if(!sigsetjmp(failureJump,1))nativeAssignment(&reader);
+        const bool expectedFatal=fatal;const bool expectedDivision=divisionFault;
+        const auto expectedFatalText=fatalText;
+        const auto expectedCalls=assignmentServiceCalls;
+        const unsigned expectedServiceCount=assignmentServiceCount;
+        expectedReader=reader;assignExpected=assignData;
+        reader=savedReader;assignData=assignSaved;
+        assignmentServiceCalls.clear();assignmentServiceCount=0;fatal=false;fatalText.clear();divisionFault=0;
+        if(!sigsetjmp(failureJump,1))ParseAssignment(reader,assignmentServices);
+        checks+=5;
+        if(fatal!=expectedFatal || bool(divisionFault)!=expectedDivision || fatalText!=expectedFatalText ||
+           std::memcmp(&reader,&expectedReader,sizeof reader) || assignData!=assignExpected ||
+           assignmentServiceCount!=expectedServiceCount || assignmentServiceCalls!=expectedCalls) {
+            std::printf("FAIL assignment-root%u group%u type%u level%d mutation%u text=%s reader+%zx value+%zx fatal%d/%d division%d/%d services%zu/%zu\n",
+                c,group,type,level,assignmentMutation,text,Difference(reader.b,expectedReader.b,sizeof reader.b),
+                Difference(assignData.data(),assignExpected.data(),assignData.size()),fatal,expectedFatal,
+                bool(divisionFault),expectedDivision,assignmentServiceCalls.size(),expectedCalls.size());
+            std::printf(" fatal text=%s / %s\n",fatalText.c_str(),expectedFatalText.c_str());return 1;
+        }
+        ++assignmentRoots;assignmentSkipped+=savedReader.b[0x140] || Read<uint32_t>(savedReader.b+0xd48);
+        assignmentFatal+=fatal;fullAssignmentDivisions+=divisionFault;assignmentCallbacks+=assignmentServiceCount;
+        assignmentArguments+=Read<int32_t>(reader.b+0xd78)!=Read<int32_t>(savedReader.b+0xd78);
+    }
     std::printf("settings input original: decode201/%llu bytes0, profile60000/%llu checks0; lexer%llu number%llu string%llu unit%llu filter%llu/%llu whole-reader/value/return checks0; units%llu accepted/%llu null/%llu alias, fatalfilters%llu\n",
         (unsigned long long)decodedBytes,(unsigned long long)profileChecks,(unsigned long long)lexerCalls,(unsigned long long)numberCalls,
         (unsigned long long)stringCalls,(unsigned long long)unitCalls,(unsigned long long)filterCalls,(unsigned long long)checks,
@@ -1562,4 +1725,8 @@ int main() {
     std::printf("settings context original: %llu default/%llu struct/%llu local shortcuts/%llu table hits/%llu fallbacks/%llu callback-mutated states, whole tables+objects+identity order0\n",
         (unsigned long long)defaultContexts,(unsigned long long)structContexts,(unsigned long long)contextShortcuts,
         (unsigned long long)contextHits,(unsigned long long)contextFallbacks,(unsigned long long)contextMutations);
+    std::printf("settings full assignment original: %llu roots/%llu skip/%llu fatal/%llu DIV faults/%llu service callbacks/%llu argument state changes;input %llu substitutes/%llu restarts;whole parser+destination+service order0\n",
+        (unsigned long long)assignmentRoots,(unsigned long long)assignmentSkipped,(unsigned long long)assignmentFatal,
+        (unsigned long long)fullAssignmentDivisions,(unsigned long long)assignmentCallbacks,(unsigned long long)assignmentArguments,
+        (unsigned long long)inputSubstitutions,(unsigned long long)inputRestarts);
 }

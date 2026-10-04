@@ -267,6 +267,34 @@ bool InitializeReader(Reader& reader,const char* text,uint64_t bytes,const char*
     Write<uint32_t>(reader.b+0xd48,0);
     return NextToken(reader,reader.b+0x118);
 }
+void RestartStringInput(Reader& reader) {
+    const char* current=Read<const char*>(reader.b);
+    const char* end=Read<const char*>(reader.b+8);
+    while(current!=end && Space(int8_t(*current))) {
+        if(*current=='\n')Write<uint32_t>(reader.b+0x10,Read<uint32_t>(reader.b+0x10)+1);
+        ++current;
+    }
+    Write(reader.b,current);
+}
+InputState* SubstituteInput(Reader& reader,InputState& saved,const char* text,int32_t length) {
+    //3153d40 saves0x118 bytes, then the distinct40-byte current token before redirecting input.
+    for(unsigned offset=0;offset<0x110;offset+=16) {
+        std::array<uint8_t,16> word;
+        std::memcpy(word.data(),reader.b+offset,16);std::memcpy(saved.b+offset,word.data(),16);
+    }
+    Write(saved.b+0x110,Read<uint64_t>(reader.b+0x110));
+    std::array<uint8_t,32> token;
+    std::memcpy(token.data(),reader.b+0x118,32);std::memcpy(saved.b+0x118,token.data(),32);
+    Write(saved.b+0x138,Read<uint64_t>(reader.b+0x138));
+    Write(reader.b,text);
+    Write(reader.b+8,reinterpret_cast<const char*>(uintptr_t(text)+uint64_t(int64_t(length))));
+    Write<uint32_t>(reader.b+0x10,1);
+    const auto* filename=reinterpret_cast<const char*>(saved.b+0x14);
+    const size_t bytes=std::min<size_t>(std::strlen(filename),255);
+    std::memcpy(reader.b+0x14,filename,bytes);reader.b[0x14+bytes]=0;
+    NextToken(reader,reader.b+0x118);
+    return &saved;
+}
 
 bool ReadNumber(Reader& reader,void* out) {
     auto* token=static_cast<uint8_t*>(out);

@@ -1,11 +1,13 @@
 #include "msm2/settings.h"
 #include "tse/simd.h"
+#include <algorithm>
 #include <bit>
 #include <cstring>
 #include <limits>
 #include <type_traits>
 
 namespace msm2::settings {
+
 namespace {
 template<class T> T Read(const void* p) { T v; std::memcpy(&v,p,sizeof v); return v; }
 template<class T> void Write(void* p,T v) { std::memcpy(p,&v,sizeof v); }
@@ -76,6 +78,126 @@ uint64_t Unsigned64(tse::simd::f64x2 value) {
     }
     return uint64_t(tse::simd::cvttsd_si64(value))+high;
 }
+}
+
+void ParseAssignment(Reader& reader,AssignmentEnv& env) {
+    auto* current=reader.b+0x118;
+    Token operation;
+    std::memcpy(operation.b,current,sizeof operation.b);
+    const bool skipped=reader.b[0x140] || Read<uint32_t>(reader.b+0xd48);
+    const int32_t depth=Read<int32_t>(reader.b+0x144);
+    if(depth<2)env.Fatal(reader,"Can't apply a setting without an object");
+    auto* selected=reader.b+int64_t(depth)*32+0x128;
+    if(!Read<void*>(selected+0x10))selected=nullptr;
+    const uint32_t op=Read<uint32_t>(operation.b+0x10);
+    if(selected) {
+        const uint8_t group=selected[1];
+        if((group&0xfd)!=0 && group!=1)env.Fatal(reader,"Unknown or unsupported assignment");
+        if(group==0 && (selected[0]==10 || selected[0]==16)) {
+            if(Read<uint32_t>(current)!=2)env.Fatal(reader,"Did not find assignment operator following string setting");
+            if(Read<uint32_t>(reader.b+0x128))env.Fatal(reader,"Only basic assignment makes sense for strings");
+            const uint32_t mode=reader.b[0xd88]&1;
+            if(mode)RestartStringInput(reader);
+            Token value;
+            if(!ReadString(reader,value.b,mode)) {
+                const uint32_t kind=Read<uint32_t>(value.b);
+                if(kind==24)env.Fatal(reader,"Ran out of input data before finding the end of a string");
+                if(kind==23)env.Fatal(reader,"An error occurred while parsing a string, likely a problem with the strings delimiters");
+                env.Fatal(reader,"An unhandled error occurred while parsing a string.");
+            }
+            NextToken(reader,current);
+            if(!skipped)env.String(reader,0,value);
+            return;
+        }
+    }
+    if(Read<uint32_t>(current)!=2)env.ExpectedToken(reader,2);
+    NextToken(reader,current);
+    bool substituted=false;
+    InputState saved;
+    //3152735/282a allow one token17 and then one token7 substitution, preserving the last saved input.
+    for(uint32_t kind:{17u,7u})if(Read<uint32_t>(current)==kind) {
+        Token argument;
+        std::memcpy(argument.b,current,sizeof argument.b);
+        NextToken(reader,current);
+        if(skipped)return;
+        const int32_t index=Read<int32_t>(argument.b+0x10);
+        const int32_t count=Read<int32_t>(reader.b+0xd68);
+        if(index>count)env.ArgumentError(reader,index,Read<const char*>(reader.b+0xd80),count);
+        Write<int32_t>(reader.b+0xd78,std::max(index,Read<int32_t>(reader.b+0xd78)));
+        const char* text=Read<const char*>(Read<const uint8_t*>(reader.b+0xd70)+int64_t(index)*8-8);
+        SubstituteInput(reader,saved,text,int32_t(std::strlen(text)));
+        substituted=true;
+    }
+    const uint32_t kind=Read<uint32_t>(current);
+    switch(kind) {
+        case 8: {
+            Token value;std::memcpy(value.b,current,sizeof value.b);
+            NextToken(reader,current);ReadUnit(reader,value.b);
+            if(!skipped)AssignInteger(reader,op,Read<uint64_t>(value.b+0x10),env);
+            break;
+        }
+        case 9: {
+            Token value;std::memcpy(value.b,current,32);
+            NextToken(reader,current);
+            if(!skipped)AssignDouble(reader,op,Read<double>(value.b+0x10),env);
+            break;
+        }
+        case 5: {
+            Token value;std::memcpy(value.b,current,sizeof value.b);
+            NextToken(reader,current);
+            if(!skipped)env.String(reader,op,value);
+            break;
+        }
+        case 10: {
+            Token value;std::memcpy(value.b,current,32);
+            NextToken(reader,current);
+            if(!skipped) {
+                const int32_t level=Read<int32_t>(reader.b+0x144);
+                if(level<2)env.Fatal(reader,"Can't apply a setting without an object");
+                const auto* selection=reader.b+int64_t(level)*32+0x128;
+                void* target=Read<void*>(selection+0x10);
+                if(target) {
+                    if(selection[1]>=3)env.Fatal(reader,"Unknown or unsupported assignment");
+                    if(op)env.Fatal(reader,"Only basic assignment makes sense for booleans");
+                    if(selection[0]!=15)env.Fatal(reader,"unsupported type");
+                    Write<uint8_t>(target,value.b[0x10]!=0);
+                }
+            }
+            break;
+        }
+        case 0: {
+            Token value;std::memcpy(value.b,current,32);
+            NextToken(reader,current);
+            if(!skipped && selected)env.SelectName(reader,op,Read<const char*>(value.b+0x10),Read<uint32_t>(value.b+0x18));
+            else while(Read<uint32_t>(current)==19) {
+                NextToken(reader,current);
+                if(Read<uint32_t>(current)!=0)env.ExpectedToken(reader,0);
+                NextToken(reader,current);
+            }
+            break;
+        }
+        case 15:
+            NextToken(reader,current);
+            if(!skipped && selected)env.Array(reader,op);
+            else {
+                for(;;) {
+                    const uint32_t item=Read<uint32_t>(current);
+                    if(item==16) {NextToken(reader,current);break;}
+                    if(item==8) {NextToken(reader,current);ReadUnit(reader,nullptr);}
+                    else {
+                        if(item>17 || !(0x206e0u&(1u<<item)))env.UnexpectedArrayToken(reader,item);
+                        NextToken(reader,current);
+                    }
+                    if(Read<uint32_t>(current)==21)NextToken(reader,current);
+                }
+            }
+            break;
+        default:env.Fatal(reader,"unsupported literal value");
+    }
+    if(substituted) {
+        std::memcpy(reader.b,saved.b,0x118);
+        std::memcpy(current,saved.b+0x118,0x28);
+    }
 }
 
 SceneSettings* ConstructSceneSettings(SceneSettings& scene) {
