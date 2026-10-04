@@ -315,6 +315,8 @@ add_test(NAME population_resource_cache_boot_oracle COMMAND tse_entity_boot_upda
 add_test(NAME population_cache_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe population-cache)
 add_test(NAME population_cache_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe population-cache)
 add_test(NAME population_reset_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe population-reset)
+add_test(NAME population_lifetime_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe population-lifetime)
+add_test(NAME population_lifetime_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe population-lifetime)
 add_test(NAME population_application_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe population-application)
 add_test(NAME population_application_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe population-application)
 add_test(NAME population_entry_flags_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe entry-flags)
