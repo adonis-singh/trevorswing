@@ -784,3 +784,16 @@ provenance; native clock conversion remains open. Initial native Show/focus/
 nonclient paint/erase callbacks remain required before physical SDL events can
 be folded into the posted queue. No recorded lifecycle replay or empty provider
 may replace those callbacks.
+
+### Required current platform clock
+
+TimeGetTime now reads the actual PlatformVideo native millisecond clock on the
+UI executor, even before window creation. The fixed one-hour plus frame-counter
+uptime is removed. Bind video/executor before startup; retain both through all
+clock reads and guest workers. Missing or unsupported clock domains stop. This
+is separate from the deterministic QPC/frame TimerHost. Current X11 clock
+samples and keyboard metadata share the explicit X11ServerMilliseconds domain.
+Native Win32 posted-key time conversion remains unproven: the physical Wine
+fixture deactivates and receives no key MSGs. It supplies no conversion proof
+and does not authorize a fixed offset or later cursor query. Actual posted
+producer and full activation/erase lifecycle remain required.

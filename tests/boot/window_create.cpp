@@ -151,6 +151,20 @@ int main(int argc,char** argv) try {
             tse::boot::CallbackRegisters r{};r.gpr[1]=a;r.gpr[2]=b;r.gpr[8]=c;r.gpr[9]=d;
             tse::boot::runImportCallback(rsp,slot,r);check(r.gpr[4]==rsp);return r.gpr[0];
         };
+        for(unsigned sample=0;sample<9;++sample){
+            std::optional<tse::WindowClockSample> before,after;
+            executor.invoke([&]{before=video.nativeClock();});
+            const auto guarded=stack;hostSetLastError(0xdeadbeef);
+            tse::boot::CallbackRegisters r{};
+            for(unsigned i=0;i<16;++i){r.gpr[i]=0x1122334455667788ull+i;r.xmm[i].fill(0xaabbccdd+sample+i);}
+            const auto input=r;
+            tse::boot::runImportCallback(rsp,0x5121f0c,r);
+            executor.invoke([&]{after=video.nativeClock();});
+            check(before&&after&&before->clock==after->clock&&before->clock==tse::WindowEventClock::X11ServerMilliseconds);
+            check(r.gpr[0]<=UINT32_MAX&&uint32_t(r.gpr[0]-before->timestampMs)<=uint32_t(after->timestampMs-before->timestampMs));
+            r.gpr[0]=input.gpr[0];r.gpr[4]=input.gpr[4];
+            check(r.gpr==input.gpr&&r.xmm==input.xmm&&stack==guarded&&hostGetLastError()==0xdeadbeef);
+        }
         auto put=[]<class T>(void* pointer,unsigned offset,T value){std::memcpy((uint8_t*)pointer+offset,&value,sizeof value);};
         auto read=[]<class T>(uint64_t pointer,unsigned offset){T value;std::memcpy(&value,(void*)(pointer+offset),sizeof value);return value;};
         const auto icon=invoke(0x51218e4,tse::kGtaImageBase,32512),cursor=invoke(0x51218dc,0,32512),brush=invoke(0x5121f44,4);
@@ -359,5 +373,8 @@ int main(int argc,char** argv) try {
     while(!done)executor.pump(10);
     worker.join();if(failure)std::rethrow_exception(failure);
     tse::boot::setWindowServices(nullptr);executor.close();
+    bool clockRejected=false;
+    try{tse::boot::host::hostTimeGetTime();}catch(const std::logic_error&){clockRejected=true;}
+    ++checks;if(!clockRejected)throw std::runtime_error("unbound clock returned a fabricated uptime");
     std::printf("boot_window_create_test:%u actual creations/%u actual device paints/%u native geometry routes/%u native DPI point routes/%u native monitor routes/%u native default routes/%u native character routes/%u callback/rectangle/style/DPI/rejection/lifetime checks/0\n",creates,paints,geometryCalls,pointCalls,monitorCalls,defaultCalls,characterCalls,checks);
 }catch(const std::exception& e){std::fprintf(stderr,"boot_window_create_test:%s\n",e.what());return 1;}

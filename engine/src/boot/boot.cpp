@@ -72,9 +72,6 @@ uint32_t hostXInputSetState(uint64_t user,uint64_t input) {
 
 uint64_t hostCounter() { return gTimer->counter(); }
 uint64_t hostFrequency() { return gFrequency; }
-// timeGetTime counts from Windows' start, so it is never 0 (0x145ad0 waits for a nonzero value to seed its random)
-constexpr uint32_t kUptimeMs = 3600000;
-uint32_t hostTimeGetTime() { return kUptimeMs + static_cast<uint32_t>(gTimer->counter() * 1000 / gFrequency); }
 // cpuid: the recording machine's answers (AMD Ryzen 9 9950X3D; Wine passes the instruction through), captured on its
 // logical processor 8 (APIC id 0x10, which leaves 1, 0x8000001e and 0x80000026 report) for the leaves GTA reads. A
 // leaf with subleaves only for the subleaf GTA passes: 0x119d00 walks every extended leaf with the ECX the previous
@@ -1415,6 +1412,16 @@ uint64_t hostSetProcessDpiAwarenessContext(uint64_t context) {
 PlatformVideo* gWindowVideo = nullptr;
 UiInvoke gWindowInvoke;
 WindowPaint gWindowPaint;
+// Platform time is distinct from the deterministic frame/QPC counter. Use the
+// actual source clock shared by queued native events; never invent an uptime.
+uint32_t hostTimeGetTime() {
+    if(!gWindowVideo||!gWindowInvoke)throw std::logic_error("boot: actual platform clock service is not bound");
+    std::optional<WindowClockSample> sample;
+    gWindowInvoke([&]{sample=gWindowVideo->nativeClock();});
+    if(!sample||sample->clock!=WindowEventClock::X11ServerMilliseconds)
+        throw std::logic_error("boot: this platform clock domain remains required");
+    return sample->timestampMs;
+}
 // Borrowed SDL cursor and owned native brush/class metadata; every platform query runs on the UI owner.
 uint64_t gWindowCursor = 0;
 const uint64_t gBlackBrush[2] = {0,0}; // Native LOGBRUSH: BS_SOLID0,RGB0,hatch0.
