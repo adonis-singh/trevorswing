@@ -54,3 +54,29 @@ enum class MouseEventKind { Motion,Enter,ButtonPress,ButtonRelease };
 uint32_t handleMouseEvent(MouseEventKind,uint64_t window,const void* rawEvent,MouseInput&,
                          WindowMessageClock&,const MouseGeometry&,MouseEventServices&);
 }
+
+namespace tse::boot {
+using MouseHardwarePacket=std::array<uint8_t,68>;
+using MouseRectangle=std::array<uint32_t,4>;
+struct MouseHardwareServices {
+    std::function<void(uint64_t window,uint32_t reset)> clipFullscreen;
+    std::function<uint32_t()> threadDpi;
+    std::function<MouseRectangle(MouseRectangle,uint32_t dpi)> rawToVirtual,virtualToRaw;
+    // Installed server request7A. Complete initialized bytes are supplied;
+    // provider owns actual queue/state and writes its reply in the same packet:
+    // wait+8, oldXY+c/+10, newXY+14/+18. No captured/default reply is provided.
+    std::function<uint32_t(MouseHardwarePacket&)> server;
+    std::function<void(uint32_t x,uint32_t y)> cursorPosition;
+    std::function<void(uint32_t flags)> waitMessageReply;
+    // retrieve_reply({type7,window,packedBuffer0,replyBuffer0}, size0,packet).
+    // Other native frame slots are uninitialized and not provider inputs.
+    // The result is ignored; actual reply/LastError side effects are required.
+    std::function<void(uint64_t window,MouseHardwarePacket&)> retrieveReply;
+};
+// Installed win32u.so send_hardware_message dbbf0, INPUT_MOUSE branch only.
+// Keyboard/HID branches stop explicitly. No installed code executes in runtime.
+uint32_t sendHardwareMouse(uint64_t window,uint32_t deliveryFlags,MouseInput&,MouseHardwareServices&);
+// Native NtUserCallHwndParam15ccc0 case1a descriptor flags/input/extra. For a
+// mouse input extra is unused; the wrapper sign-extends returned NTSTATUS.
+uint64_t callMouseHardware(uint64_t window,uint32_t deliveryFlags,MouseInput&,MouseHardwareServices&);
+}

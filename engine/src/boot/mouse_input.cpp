@@ -103,3 +103,39 @@ uint32_t handleMouseEvent(MouseEventKind kind,uint64_t window,const void* event,
     return 1;
 }
 }
+
+namespace tse::boot {
+uint32_t sendHardwareMouse(uint64_t window,uint32_t deliveryFlags,MouseInput& input,MouseHardwareServices& services){
+    if(input.type)throw std::invalid_argument("non-mouse hardware input unavailable");
+    if(input.flags&0xa)required(services.clipFullscreen,"mouse fullscreen clip provider required")(window,0);
+    MouseHardwarePacket packet{};
+    write(packet.data(),0,uint32_t(0x7a));write(packet.data(),12,uint32_t(window));
+    write(packet.data(),16,input.type);write(packet.data(),56,deliveryFlags);
+    if(input.type)throw std::invalid_argument("non-mouse hardware input unavailable after clipping");
+    auto x=input.x,y=input.y;
+    if((input.flags&0x8000)&&(deliveryFlags&2)){
+        const auto dpi=required(services.threadDpi,"mouse thread DPI provider required")();
+        const auto rect=required(services.rawToVirtual,"mouse raw-to-virtual DPI provider required")({x,y,x,y},dpi);
+        const auto mapped=required(services.virtualToRaw,"mouse virtual-to-raw DPI provider required")(rect,dpi);
+        x=mapped[0];y=mapped[1];
+    }
+    write(packet.data(),20,x);write(packet.data(),24,y);write(packet.data(),28,input.data);
+    write(packet.data(),32,input.flags);write(packet.data(),36,input.time);write(packet.data(),40,input.extraInfo);
+    const auto status=required(services.server,"mouse hardware server provider required")(packet);
+    // Read all reply coordinates before the optional driver callback. It may
+    // alter queue/packet state; the saved wait gate and status remain native.
+    const auto wait=read<uint32_t>(packet.data(),8);
+    const auto oldX=read<uint32_t>(packet.data(),12),oldY=read<uint32_t>(packet.data(),16);
+    const auto newX=read<uint32_t>(packet.data(),20),newY=read<uint32_t>(packet.data(),24);
+    if(!status&&(deliveryFlags&1)&&(oldX!=newX||oldY!=newY))
+        required(services.cursorPosition,"mouse driver cursor provider required")(newX,newY);
+    if(wait){
+        required(services.waitMessageReply,"mouse reply wait provider required")(0);
+        required(services.retrieveReply,"mouse reply retrieval provider required")(window,packet);
+    }
+    return status;
+}
+uint64_t callMouseHardware(uint64_t window,uint32_t deliveryFlags,MouseInput& input,MouseHardwareServices& services){
+    return uint64_t(int64_t(int32_t(sendHardwareMouse(window,deliveryFlags,input,services))));
+}
+}
