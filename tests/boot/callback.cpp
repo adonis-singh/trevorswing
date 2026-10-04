@@ -9,6 +9,7 @@
 #include "../math/site.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cstdio>
 #include <cstring>
@@ -235,9 +236,104 @@ static bool checkSoundRetain(const pe::Image& image) {
     std::printf("sound retain:300000 original roots/%u direct+hosted wholeCPU-stack-object checks/0; %u caller-stack aliases; 8-worker/200000 native+ported atomic updates each\n",checks,aliases);
     return true;
 }
+// Known boot roots162d430/380 used to ignore the canonical vehicle provider.
+// This is an API/ownership fixture; the vehicle owner's original-code oracle
+// checks those bodies. Poisoned vehicle arguments must never reach boot's copy.
+static bool checkCallbackOverrides(const pe::Image& image) {
+    using namespace tse::boot;
+    const std::array roots{image.va(0x162d430),image.va(0x162d380)};
+    unsigned guards=0;
+    for(const auto bad:{uint64_t(0),uint64_t(0x162d430),image.va(0x1c39f90),image.base+uint64_t(UINT32_MAX)+1}) {
+        bool rejected=false;
+        try{setCallbackOverride(bad,[](auto&){});}catch(const std::invalid_argument&){rejected=true;}
+        ++guards;if(!rejected)return false;
+    }
+    // A fallback and an override share one retained binding, including removal.
+    setExternalCallback(roots[0],[](auto&){});
+    bool rejected=false;
+    try{setCallbackOverride(roots[0],[](auto&){});}catch(const std::logic_error&){rejected=true;}
+    ++guards;if(!rejected)return false;
+    setExternalCallback(roots[0],{});
+    std::atomic<unsigned> calls{0},activeGuards{0};
+    for(unsigned index=0;index<roots.size();++index) {
+        setCallbackOverride(roots[index],[&,index](auto& registers){
+            if(calls.fetch_add(1)==0) {
+                for(unsigned action=0;action<4;++action) {
+                    bool refused=false;
+                    try {
+                        if(action==0)setCallbackOverride(roots[index],{});
+                        if(action==1)setExternalCallback(roots[index],{});
+                        if(action==2)setCallbackOverride(roots[index],[](auto&){});
+                        if(action==3)setExternalCallback(roots[index],[](auto&){});
+                    }catch(const std::logic_error&){refused=true;}
+                    if(!refused)throw std::logic_error("callback override lost active binding guard");
+                    ++activeGuards;
+                }
+            }
+            // Nested dispatch remains the existing translated scalar store1082320.
+            // Its object belongs to the caller/worker; no global fixture state.
+            auto nested=registers;nested.gpr[1]=registers.gpr[9];
+            runCallback(registers.gpr[4],image.va(0x1082320),nested);
+            std::memcpy(reinterpret_cast<void*>(registers.gpr[1]),registers.xmm[5].data(),8);
+            for(unsigned reg=0;reg<16;++reg) {
+                if(reg!=4)registers.gpr[reg]^=0x1827364554637281ull+reg+index;
+                for(unsigned lane=0;lane<4;++lane)registers.xmm[reg][lane]^=uint32_t(0x91827364u+17*reg+lane+index);
+            }
+        });
+    }
+    const auto run=[&](unsigned count,uint64_t seed) {
+        std::mt19937_64 random(seed);
+        alignas(16)std::array<uint8_t,4096> stack;
+        alignas(16)std::array<uint32_t,32> object;
+        const auto rsp=reinterpret_cast<uint64_t>(stack.data())+stack.size()-256+8;
+        for(unsigned trial=0;trial<count;++trial) {
+            const auto index=unsigned((trial+seed)&1);
+            for(auto& byte:stack)byte=uint8_t(random());
+            for(auto& word:object)word=uint32_t(random());
+            CallbackRegisters actual;
+            for(auto& reg:actual.gpr)reg=random();
+            for(auto& reg:actual.xmm)for(auto& lane:reg)lane=uint32_t(random());
+            actual.gpr[1]=rsp+0x28+8*(trial%4);
+            actual.gpr[9]=reinterpret_cast<uint64_t>(object.data());
+            // runCallback owns entry RSP, even when the supplied register slot differs.
+            actual.gpr[4]=random();auto expected=actual;expected.gpr[4]=rsp;
+            auto expectedStack=stack;auto expectedObject=object;
+            expectedObject[18]=actual.xmm[1][0];
+            std::memcpy(expectedStack.data()+size_t(actual.gpr[1]-reinterpret_cast<uint64_t>(stack.data())),actual.xmm[5].data(),8);
+            for(unsigned reg=0;reg<16;++reg) {
+                if(reg!=4)expected.gpr[reg]^=0x1827364554637281ull+reg+index;
+                for(unsigned lane=0;lane<4;++lane)expected.xmm[reg][lane]^=uint32_t(0x91827364u+17*reg+lane+index);
+            }
+            runCallback(rsp,roots[index],actual);
+            if(actual.gpr!=expected.gpr||actual.xmm!=expected.xmm||stack!=expectedStack||object!=expectedObject)return false;
+        }
+        return true;
+    };
+    if(!run(4096,0x162d430))return false;
+    std::array<bool,8> workerResults{};std::vector<std::thread> workers;
+    for(unsigned index=0;index<workerResults.size();++index)
+        workers.emplace_back([&,index]{workerResults[index]=run(256,0x162d380+index);});
+    for(auto& worker:workers)worker.join();
+    for(bool success:workerResults)if(!success)return false;
+    if(calls!=6144||activeGuards!=4)return false;
+    // Throwing providers release their retained reference too; both removal APIs work.
+    setExternalCallback(roots[0],{});setCallbackOverride(roots[1],{});
+    setCallbackOverride(roots[0],[](auto&){throw std::runtime_error("controlled callback failure");});
+    alignas(16)std::array<uint8_t,256> stack{};CallbackRegisters registers;
+    bool propagated=false;
+    try{runCallback(reinterpret_cast<uint64_t>(stack.data())+232,roots[0],registers);}
+    catch(const std::runtime_error&){propagated=true;}
+    ++guards;if(!propagated)return false;
+    setCallbackOverride(roots[0],{});
+    setExternalCallback(roots[0],[](auto&){});setCallbackOverride(roots[0],{});
+    std::printf("callback overrides:6144 API calls/18432 wholeCPU-stack-object checks/0; 8 workers/nested dispatch/%u invalid-duplicate-active-throw guards PASS; no original vehicle-body claim\n",guards+activeGuards.load());
+    return true;
+}
+
 int main(int argc,char** argv) {
     if(argc!=2)return 2;
     gd::load_images(argv[1]);const auto& image=gd::g_exe;
+    if(!checkCallbackOverrides(image))return std::fprintf(stderr,"callback override contract failed\n"),1;
     if(!checkAmbientMath(image)||!checkPackedKeys(image)||!checkSoundRetain(image))return 1;
     using Set=void(__attribute__((ms_abi)) *)(void*,float);
     using Within=uint8_t(__attribute__((ms_abi)) *)(void*,void*,float);
@@ -287,6 +383,8 @@ int main(int argc,char** argv) {
     catch(const std::invalid_argument&){invalidRejected=true;}
     if(!duplicateRejected||!invalidRejected)return 1;
     std::mt19937_64 rng(0x1077360);
+    unsigned fallbackCalls=0;
+    tse::boot::setExternalCallback(image.va(0x1c39f90),[&](auto&){++fallbackCalls;});
     unsigned checks=0;
     for(unsigned i=0;i<100000;++i) {
         alignas(16)std::array<uint32_t,256> expected{},actual{};
@@ -400,6 +498,8 @@ int main(int argc,char** argv) {
     });worker.join();
     if(workerState[18]!=0xdeadbeef||!activeRemovalRejected)return 1;
     tse::boot::setExternalCallback(storeWorker,{});tse::boot::setExternalCallback(pointWorker,{});
+    tse::boot::setExternalCallback(image.va(0x1c39f90),{});
+    if(fallbackCalls)return std::fprintf(stderr,"ordinary callback replaced known boot body\n"),1;
     if(syscall(SYS_arch_prctl,ARCH_SET_GS,oldGs))std::abort();
     std::printf("boot_callback_test:1700000 native calls/%u guarded output+return checks/0; external workers/lifetime/thread PASS\n",checks);
 }

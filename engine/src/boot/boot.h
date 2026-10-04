@@ -85,6 +85,11 @@ struct alignas(16) CallbackRegisters {
 // in GPR4 and retains all outputs; it must not execute the mapped executable's code.
 using ExternalCallback = std::function<void(CallbackRegisters&)>;
 void setExternalCallback(uint64_t routine, ExternalCallback callback);
+// Explicit runCallback override for vehicle command roots162d430/162d380 only.
+// Their canonical translations belong to vehicle-runtime. The same duplicate/active
+// lifetime guards apply; ordinary fallback bindings keep boot-body priority. This
+// does not replace direct internal calls within the generated boot tree.
+void setCallbackOverride(uint64_t routine, ExternalCallback callback);
 // Sets GPR4 to entry RSP, runs the existing translated body and retains every resulting register.
 void runCallback(uint64_t rsp, uint64_t routine, CallbackRegisters& registers);
 // Existing boot import services selected by original IAT slot RVA, never by a host function pointer.

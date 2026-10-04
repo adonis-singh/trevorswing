@@ -31,14 +31,18 @@ void liftCpuid(uint64_t* g) { cpuid(g); }
 // One guest process can schedule these workers on several host threads. Copy the
 // retained provider while locked; never hold a registry lock across translated code.
 std::mutex gExternalMutex;
-std::map<uint64_t,std::shared_ptr<ExternalCallback>> gExternalCallbacks;
-bool dispatchExternal(LiftCpu& cpu,uint64_t target) {
+struct CallbackBinding {
+    std::shared_ptr<ExternalCallback> callback;
+    bool overrideBody;
+};
+std::map<uint64_t,CallbackBinding> gExternalCallbacks;
+bool dispatchExternal(LiftCpu& cpu,uint64_t target,bool onlyOverride=false) {
     std::shared_ptr<ExternalCallback> callback;
     {
         std::lock_guard lock(gExternalMutex);
         const auto found=gExternalCallbacks.find(target);
-        if(found==gExternalCallbacks.end())return false;
-        callback=found->second;
+        if(found==gExternalCallbacks.end()||(onlyOverride&&!found->second.overrideBody))return false;
+        callback=found->second.callback;
     }
     CallbackRegisters registers;
     std::memcpy(registers.xmm.data(),cpu.x,sizeof cpu.x);
@@ -47,6 +51,25 @@ bool dispatchExternal(LiftCpu& cpu,uint64_t target) {
     std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);
     std::memcpy(cpu.g,registers.gpr.data(),sizeof cpu.g);
     return true;
+}
+
+void bindCallback(uint64_t routine,ExternalCallback callback,bool overrideBody) {
+    if(routine<kGtaImageBase||routine-kGtaImageBase>UINT32_MAX)
+        throw std::invalid_argument("boot: external callback requires a guest image VA");
+    const auto target=liftCode(routine);
+    // These two vehicle command roots have canonical bodies owned by vehicle-runtime.
+    // Ordinary providers remain fallbacks; replacing any other boot body requires a separate contract.
+    if(overrideBody&&target!=0x162d430&&target!=0x162d380)
+        throw std::invalid_argument("boot: callback override requires a supported vehicle root");
+    std::lock_guard lock(gExternalMutex);
+    const auto found=gExternalCallbacks.find(target);
+    if(callback) {
+        if(found!=gExternalCallbacks.end())throw std::logic_error("boot: external callback already bound");
+        gExternalCallbacks.emplace(target,CallbackBinding{std::make_shared<ExternalCallback>(std::move(callback)),overrideBody});
+    }else if(found!=gExternalCallbacks.end()) {
+        if(found->second.callback.use_count()!=1)throw std::logic_error("boot: external callback still active");
+        gExternalCallbacks.erase(found);
+    }
 }
 
 // Declared before the generated namespace; actual stream and timer-poll bodies live there.
@@ -100,18 +123,11 @@ bool startupCpuService(LiftCpu& cpu,uint64_t target) {
 }  // namespace
 
 void setExternalCallback(uint64_t routine,ExternalCallback callback) {
-    if(routine<kGtaImageBase||routine-kGtaImageBase>UINT32_MAX)
-        throw std::invalid_argument("boot: external callback requires a guest image VA");
-    std::lock_guard lock(gExternalMutex);
-    const auto target=liftCode(routine);
-    const auto found=gExternalCallbacks.find(target);
-    if(callback) {
-        if(found!=gExternalCallbacks.end())throw std::logic_error("boot: external callback already bound");
-        gExternalCallbacks.emplace(target,std::make_shared<ExternalCallback>(std::move(callback)));
-    }else if(found!=gExternalCallbacks.end()) {
-        if(found->second.use_count()!=1)throw std::logic_error("boot: external callback still active");
-        gExternalCallbacks.erase(found);
-    }
+    bindCallback(routine,std::move(callback),false);
+}
+
+void setCallbackOverride(uint64_t routine,ExternalCallback callback) {
+    bindCallback(routine,std::move(callback),true);
 }
 
 void host::runThread(const host::ThreadStart& t) {
@@ -175,7 +191,8 @@ void runCallback(uint64_t rsp, uint64_t routine, CallbackRegisters& registers) {
     std::memcpy(cpu.x, registers.xmm.data(), sizeof cpu.x);
     std::memcpy(cpu.g, registers.gpr.data(), sizeof cpu.g);
     cpu.g[4] = rsp;
-    f10460e0::liftDispatch(cpu, 0, liftCode(routine));
+    const auto target=liftCode(routine);
+    if(!dispatchExternal(cpu,target,true))f10460e0::liftDispatch(cpu,0,target);
     std::memcpy(registers.xmm.data(), cpu.x, sizeof cpu.x);
     std::memcpy(registers.gpr.data(), cpu.g, sizeof cpu.g);
 }
