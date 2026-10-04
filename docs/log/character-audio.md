@@ -1991,3 +1991,38 @@ Actual Actor/time/Scene/settings startup lead-owned/open; banks/registry/
 thread/normal consumer/subscriptions/positioned Player PCM remain open.
 No captured-set/current Game/Feel verification. Shared command lifetime
 regressions run after publication for the factored helper.
+
+
+## 2026-10-04 10:24 — Native audio-object registration
+
+Ported object lookup4ddaea0, sorted listener-key query4d692e0, base voice
+constructor4d8b810, object bucket growth4ddb760 and complete registration
+4ddb2d0. The position parent shares one private node reader with lookup;
+playing/object growth share the identical native27-prime selector. Actual
+registry40, metadata identities, mutable56B default position row and audio
+context list are borrowed from required runtime providers. No Actor key or
+class startup is invented.
+
+Registration preserves null object slots, cached components, pool4/120B
+allocation, original constructor fields/padding, unsigned live/count .9
+threshold, growth failure restore, cached node bucket index with live bucket
+pointer reloads, pool0/24B nodes, authored default transform/channel mask,
+actual component constructors and listener initialization, live context-next
+reads and failure destruction/unlink/free order. Complete object destruction
+4df0340 remains a required service until its own composition is checked.
+
+Same position oracle100k original growth/lookup/listener-key/voice-constructor/
+registration callers,400001 added checks0 each nativeportable. Whole heap,
+actual class globals/default-row padding, result and cross-stage service order
+match:6363 object allocations/5968 node allocations/17443 bucket allocations/
+20537 frees/2037 cleanups/16580 successful registrations/3420 failures.
+Original parents, constructors, acquires and VF initializers stay unpatched;
+required heap/destructor/spatial services are controlled. Combined position
+5,663,585/0 each. Logs object-registry-{oracle,portable}.log; no failed run.
+
+Previous teardown a4aafdf09 published e58c4105cb04d92bb365a6ceaff5ca84e5533098
+Linux/Windows+audio6/6PASS56.77s,shared-position-lifetime.log. Existing command
+13,088,390/0 after context-release factoring. New shared checks follow publish.
+Actual Actor/Scene/time/settings, banks/class registry initialization, thread,
+normal consumer and positioned Player PCM remain open. This is CPU boundary
+proof, not captured-set verification, audible gameplay or Feel acceptance.

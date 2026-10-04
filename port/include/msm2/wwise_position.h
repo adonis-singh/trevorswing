@@ -90,6 +90,28 @@ uint8_t* DestroyListenerPositionComponent(std::span<uint8_t, 0xa0> component, ui
                                          AudioPositionComponentClass context, const void* destroyedVtable,
                                          AudioPositionLifetimeEnv& env); //0x4db7710, bit1 sized delete
 
+// Native leaf4ddaea0, no reference-count mutation. Actual object slots may contain NULL.
+uint8_t* FindAudioObject(std::span<const uint8_t,0x38> registry,uint64_t object);
+// Native4d692e0, sorted listener-key array+10/count18 at actual audio context+c0.
+const uint64_t* FindAudioListenerKey(std::span<const uint8_t,0x20> keys,uint64_t object);
+using AudioObjectRegistry=std::span<uint8_t,0x40>; //buckets28/count30/cap34/live38
+struct AudioObjectRegistryEnv : AudioObjectPositionEnv {
+  virtual uint8_t* AllocateObject(uint32_t bytes) = 0; //pool4,120B
+  virtual uint8_t* AllocateObjectNode() = 0;           //pool0,24B
+  virtual uint8_t* AllocateObjectBuckets(uint64_t bytes) = 0; //pool0/flags0
+  virtual void FreeObjectResource(uint32_t pool,uint8_t* resource) = 0;
+  virtual void DestroyObject(uint8_t* object) = 0; //complete4df0340 still required
+  virtual bool UsesListener(uint8_t* actualContextKeys,uint64_t object) = 0; //4d692e0
+};
+struct AudioObjectRegistrationContext {
+  AudioObjectRegistry registry;
+  const void* voiceVtable;const void* objectVtable;
+  std::span<uint8_t,0x38> defaultPosition; //actualmutablec2ea070; nativepadding34 is preserved
+  uint8_t*& audioContexts;              //actualc2e8d28 list, next10
+};
+uint32_t GrowAudioObjectRegistry(std::span<uint8_t,0x10> buckets,uint32_t minimum,AudioObjectRegistryEnv& env); //4ddb760
+uint32_t RegisterAudioObject(AudioObjectRegistrationContext&,uint64_t object,AudioObjectRegistryEnv& env); //4ddb2d0
+
 // Changes only distance/+0x30, emitter angle/+0x34, listener angle/+0x38 and scale/+0x60.
 // Object identity comparison selects whether emitter scaling contributes; it is not a numeric-id guess.
 float PositionRay(const AudioListener& listener, float emitterScaling, bool sameObject, AttenuationRay& ray);

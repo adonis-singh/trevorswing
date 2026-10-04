@@ -671,3 +671,16 @@ Nativeportable60k/180001 new0 each,15000 removedprobes/5658 retired/3247
 destroyed/9962 Cppdeletes,combinedposition5,263,584/0. Original parents intact.
 Ctor e5ca17fc4 Linux/Windows+position/matrix2/2PASS7.62s. Shared command
 lifetimes check required after helper factoring;Game/normalconsumer/PCM open.
+
+
+Object lookup4ddaea0/listener-key query4d692e0/base voice constructor4d8b810/
+object growth4ddb760/registration4ddb2d0 ported. Actual registry40 and borrowed
+metadata/default56B row/context list required; one private lookup and one
+native27-prime selector shared with positioned parent/playing growth.
+Original registration, growth, constructors/acquires/VF initializers remain
+unpatched in100k nativeportable cases/400001 added checks0 each;6363 object/
+5968 node/17443 bucket allocations,16580 registered/3420 failures. Full heap,
+class roots/default padding/result/service order exact;combinedposition
+5,663,585/0. Complete object destruction remains a required provider; actual
+Actor/startup/normal consumer/thread/positionedPCM remain open. Prior teardown
+sharedaudio6/6PASS56.77s,commands13,088,390/0.

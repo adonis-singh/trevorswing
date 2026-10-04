@@ -1605,6 +1605,20 @@ Ctor e5ca17fc4 Linux/Windows+position/matrix2/2PASS7.62s. Shared command
 checks next;emitter arraywrapper/actualstartup/Actor/normalconsumer/PCM open.
 No current-set/Game/Feel claim.
 
+## 2026-10-04 10:24 (character-audio) Native audio-object registration
+
+Complete4ddb2d0 registration/4ddb760 growth/4ddaea0 lookup/4d692e0 listener-key
+query/4d8b810 voice constructor ported. Native27-prime selector shared with
+playing growth; actual metadata/default56B row/context list borrowed, required
+heap/destruction/spatial services explicit. Nativeportable100k original roots,
+400001 new checks0 each:6363 object/5968 node/17443 bucket allocations/16580
+registered/3420 failures. Full heap+actual globals/default padding+result+
+provider order exact;combinedposition5,663,585/0. Logs object-registry*. Original
+parents/constructors/VF intact; no controlled component answers. Previous
+teardown e58c4105c Linux/Windows+audio6/6PASS56.77s,commands13,088,390/0.
+Actual Actor/startup/banks/normalconsumer/thread/positionedPCM open; no audible
+Game/captured-set/Feel claim. Details docs/log/character-audio.md.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

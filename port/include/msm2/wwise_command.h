@@ -171,6 +171,10 @@ uint32_t PostAudioEvent(AudioEventPostContext&,uint32_t event,uint64_t key,uint3
 uint32_t QueueAudioEventAction(uint8_t*& actualRegistry,AudioCommandState&,uint32_t event,uint32_t action,
                               uint64_t key,uint32_t milliseconds,uint32_t curve,uint32_t playing,AudioEventRegistryEnv&);
 using AudioPlayingRegistry = std::span<uint8_t,0x40>; //actualc2e9cd8, buckets0/count8/capacityc/live10/critical18
+// Identical native prime tables8c18750/8c1e210; zero means no larger supported bucket count.
+uint32_t NextAudioBucketCountAbove(uint32_t minimum);
+// Complete base constructor4d8b810: supplied class metadata, actual key58/ref60/deferred64.
+uint8_t* ConstructAudioVoiceContext(std::span<uint8_t,0x68>,uint64_t key,const void* vtable);
 struct AudioPlayingRegistryEnv {
   virtual void EnterPlaying(const void* criticalSection) = 0;
   virtual void LeavePlaying(const void* criticalSection) = 0;

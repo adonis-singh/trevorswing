@@ -464,13 +464,21 @@ uint32_t QueueAudioEventAction(uint8_t*& registry,AudioCommandState& commands,ui
   Put(record,4,key);Put(record,0x18,action);Put(record,0x1c,milliseconds);
   Publish(commands);return 1;
 }
-uint32_t GrowAudioPlayingRegistry(AudioPlayingRegistry registry,uint32_t minimum,AudioPlayingRegistryEnv& env) {
-  //Native8c18750 growth table shared by the playing manager's original4d74860.
+uint32_t NextAudioBucketCountAbove(uint32_t minimum) {
+  //Native8c18750/8c1e210, compared across all27 entries before sharing the playing/object policy.
   constexpr uint32_t sizes[]={29,53,97,193,389,769,1543,3079,6151,12289,24593,49157,98317,196613,
     393241,786433,1572869,3145739,6291469,12582917,25165843,50331653,100663319,201326611,
     402653189,805306457,1610612741};
-  uint32_t next=0;
-  for(uint32_t size:sizes)if(size>minimum) {next=size;break;}
+  for(uint32_t size:sizes)if(size>minimum)return size;
+  return 0;
+}
+uint8_t* ConstructAudioVoiceContext(std::span<uint8_t,0x68> context,uint64_t key,const void* vtable) {
+  Put(context,0x58,key);Put(context,0x60,1u);Put(context,0,vtable);Put(context,0x64,uint8_t(1));
+  for(size_t offset=8;offset<0x58;offset+=0x10)std::memset(context.data()+offset,0,0x10);
+  return context.data();
+}
+uint32_t GrowAudioPlayingRegistry(AudioPlayingRegistry registry,uint32_t minimum,AudioPlayingRegistryEnv& env) {
+  const uint32_t next=NextAudioBucketCountAbove(minimum);
   if(!next)return 2;
   auto* p=registry.data();const uint32_t oldCapacity=Get<uint32_t>(p,0xc),oldCount=Get<uint32_t>(p,8);
   auto* oldBuckets=Get<uint8_t*>(p,0);

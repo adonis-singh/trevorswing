@@ -19,6 +19,14 @@ void CopyPositionChunk(uint8_t* destination, const uint8_t* source) {
   std::memcpy(chunk.data(), source, chunk.size());
   std::memcpy(destination, chunk.data(), chunk.size());
 }
+uint8_t* FindObjectNode(const uint8_t* registry,uint64_t key) {
+  const uint32_t count=Get<uint32_t>(registry,0x30);
+  if(!count)return nullptr;
+  auto* buckets=Get<uint8_t* const*>(registry,0x28);
+  auto* node=buckets[uint32_t(key)%count];
+  while(node&&Get<uint64_t>(node,8)!=key)node=Get<uint8_t*>(node,0);
+  return node;
+}
 using simd::add_ss;
 using simd::sub_ss;
 using simd::mul_ss;
@@ -136,11 +144,7 @@ uint32_t UpdateListenerPosition(std::span<uint8_t, 0xa0> listener, const SoundPo
 uint32_t UpdateAudioObjectPositions(std::span<uint8_t, 0x38> registry, uint64_t object,
                                    const uint8_t* positions, uint32_t count, uint8_t type,
                                    uint8_t flags, AudioObjectPositionEnv& env) {
-  const uint32_t buckets = Get<uint32_t>(registry.data(), 0x30);
-  if (!buckets) return 2;
-  auto* table = Get<uint8_t* const*>(registry.data(), 0x28);
-  auto* node = table[uint32_t(object) % buckets];
-  while (node && Get<uint64_t>(node, 8) != object) node = Get<uint8_t*>(node, 0);
+  auto* node=FindObjectNode(registry.data(),object);
   if (!node) return 2;
   // The entry's object pointer remains live across required acquire/refresh callbacks.
   if (flags & 1) {
@@ -309,6 +313,118 @@ uint8_t* DestroyListenerPositionComponent(std::span<uint8_t, 0xa0> component,uin
   UnlinkPositionComponent(record,context,destroyedVtable);
   if(flags&1)env.DeleteListenerAllocation(record,0xa0);
   return record;
+}
+
+uint8_t* FindAudioObject(std::span<const uint8_t,0x38> registry,uint64_t object) {
+  auto* node=FindObjectNode(registry.data(),object);
+  return node?Get<uint8_t*>(node,0x10):nullptr;
+}
+const uint64_t* FindAudioListenerKey(std::span<const uint8_t,0x20> keys,uint64_t object) {
+  const auto* data=Get<const uint64_t*>(keys.data(),0x10);
+  uint32_t remaining=Get<uint32_t>(keys.data(),0x18),begin=0;
+  while(remaining) {
+    const uint32_t middle=begin+(remaining>>1);
+    const auto* slot=reinterpret_cast<const uint64_t*>(reinterpret_cast<uintptr_t>(data)+
+                           int64_t(std::bit_cast<int32_t>(middle))*8);
+    const uint64_t value=Get<uint64_t>(reinterpret_cast<const uint8_t*>(slot),0);
+    if(value==object)return slot;
+    if(value<object) {begin=middle+1;--remaining;}
+    remaining>>=1;
+  }
+  return nullptr;
+}
+uint32_t GrowAudioObjectRegistry(std::span<uint8_t,0x10> buckets,uint32_t minimum,AudioObjectRegistryEnv& env) {
+  auto* record=buckets.data();const uint32_t next=NextAudioBucketCountAbove(minimum);
+  if(!next)return 2;
+  const uint32_t oldCount=Get<uint32_t>(record,8),oldCapacity=Get<uint32_t>(record,0xc);
+  auto* oldBuckets=Get<uint8_t*>(record,0);
+  Put(record,0,uint64_t(0));Put(record,8,uint64_t(0));
+  auto* allocation=env.AllocateObjectBuckets(uint64_t(next)*8);
+  if(!allocation) {
+    if(auto* current=Get<uint8_t*>(record,0)) {Put(record,8,0u);env.FreeObjectResource(0,current);}
+    Put(record,0,oldBuckets);Put(record,8,oldCount);Put(record,0xc,oldCapacity);return 2;
+  }
+  Put(record,0,allocation);Put(record,0xc,next);uint32_t capacity=next;
+  for(uint32_t remaining=next;remaining;--remaining) {
+    const uint32_t count=Get<uint32_t>(record,8);
+    if(uint64_t(count)<capacity) {
+      Put(record,8,count+1);
+      const uintptr_t slot=reinterpret_cast<uintptr_t>(Get<uint8_t*>(record,0))+uint64_t(count)*8;
+      if(slot) {Put(reinterpret_cast<uint8_t*>(slot),0,uint64_t(0));capacity=Get<uint32_t>(record,0xc);}
+    }
+  }
+  for(uint32_t i=0;i<oldCount;++i) {
+    auto* node=Get<uint8_t*>(oldBuckets,uint64_t(i)*8);
+    while(node) {
+      const uint32_t index=Get<uint32_t>(node,8)%Get<uint32_t>(record,8);
+      auto* following=Get<uint8_t*>(node,0);auto* current=Get<uint8_t*>(record,0);
+      Put(node,0,Get<uint8_t*>(current,uint64_t(index)*8));
+      current=Get<uint8_t*>(record,0);Put(current,uint64_t(index)*8,node);node=following;
+    }
+  }
+  if(oldBuckets)env.FreeObjectResource(0,oldBuckets);
+  return 1;
+}
+uint32_t RegisterAudioObject(AudioObjectRegistrationContext& context,uint64_t object,AudioObjectRegistryEnv& env) {
+  auto* registry=context.registry.data();auto* node=FindObjectNode(registry,object);
+  auto* owner=node?Get<uint8_t*>(node,0x10):nullptr;
+  if(!node) {
+    owner=env.AllocateObject(0x78);
+    if(!owner)return 2;
+    ConstructAudioVoiceContext(std::span<uint8_t,0x68>(owner,0x68),object,context.voiceVtable);
+    Put(owner,0x68,uint64_t(0));Put(owner,0,context.objectVtable);Put(owner,0x70,uint64_t(0));
+    const uint32_t count=Get<uint32_t>(registry,0x30);bool grow=!count;
+    if(count) {
+      const auto numerator=simd::cvtsi64_ss(simd::setzero_ps(),int64_t(Get<uint32_t>(registry,0x38)));
+      const auto denominator=simd::cvtsi64_ss(simd::setzero_ps(),int64_t(count));
+      const auto cmp=simd::comi_ss(simd::div_ss(numerator,denominator),simd::set_ss(.9f));grow=!cmp.cf&&!cmp.zf;
+    }
+    if(grow)GrowAudioObjectRegistry(std::span<uint8_t,0x10>(registry+0x28,0x10),count,env);
+    const uint32_t current=Get<uint32_t>(registry,0x30);
+    if(current) {
+      const uint32_t index=uint32_t(object)%current;
+      node=FindObjectNode(registry,object);
+      if(!node) {
+        node=env.AllocateObjectNode();
+        if(node) {
+          auto* buckets=Get<uint8_t*>(registry,0x28);
+          Put(node,0,Get<uint8_t*>(buckets,uint64_t(index)*8));Put(node,8,object);
+          buckets=Get<uint8_t*>(registry,0x28);Put(buckets,uint64_t(index)*8,node);
+          Put(registry,0x38,Get<uint32_t>(registry,0x38)+1u);
+        }
+      }
+      if(node)Put(node,0x10,owner);
+    }
+  }
+  bool success=false;
+  if(node&&owner) {
+    if(Get<uint8_t*>(owner,8))success=true;
+    else if(auto* emitter=env.AcquireEmitter(owner)) {
+      auto* row=context.defaultPosition.data();
+      const std::array<uint32_t,4> zero{};
+      std::memcpy(row+0x18,zero.data(),0x10);Put(row,8,0x3f800000u);
+      Put(row,0x28,uint64_t(0));Put(row,0xc,uint64_t(0x3f80000000000000ull));
+      Put(row,0,uint64_t(0));Put(row,0x14,0u);Put(row,0x30,0x3ff3fu);
+      UpdateEmitterPositions(std::span<uint8_t,0x80>(emitter,0x80),row,1,0,env);success=true;
+    }
+    for(auto* audio=context.audioContexts;audio;audio=Get<uint8_t*>(audio,0x10))
+      if(env.UsesListener(audio+0xc0,object)&&env.AcquireListener(owner))success=true;
+    if(success)return 1;
+  }
+  if(owner) {env.DestroyObject(owner);env.FreeObjectResource(4,owner);}
+  if(node) {
+    const uint32_t count=Get<uint32_t>(registry,0x30);
+    if(count) {
+      const uint32_t index=uint32_t(object)%count;auto* buckets=Get<uint8_t*>(registry,0x28);
+      auto* current=Get<uint8_t*>(buckets,uint64_t(index)*8);uint8_t* previous=nullptr;
+      while(current&&Get<uint64_t>(current,8)!=object) {previous=current;current=Get<uint8_t*>(current,0);}
+      if(current) {
+        if(previous)Put(previous,0,Get<uint8_t*>(current,0));else Put(buckets,uint64_t(index)*8,Get<uint8_t*>(current,0));
+        env.FreeObjectResource(0,current);Put(registry,0x38,Get<uint32_t>(registry,0x38)-1u);
+      }
+    }
+  }
+  return 2;
 }
 
 float PositionRay(const AudioListener& listener, float emitterScaling, bool sameObject, AttenuationRay& ray) {
