@@ -240,7 +240,8 @@ void instanceEvents(ts::Oracle& o, ts::Checker& k, const char* dir) {
   constexpr uint32_t types[] = {0, 0xffffffffu, 0xc2b52c3b, 0x430d2232, 0x3609711f, 0xf786c9b6};
   constexpr uint32_t limits[] = {0, 1, 2, 8};
   uint64_t cases = 0, recordsOut = 0, nonempty = 0, described = 0, outsideReader = 0;
-  std::vector<uint8_t> scratch(16 << 20), storage(1 << 20);
+  uint64_t boundQueries = 0, boundOutputs = 0;
+  std::vector<uint8_t> scratch(16 << 20), storage(1 << 20), boundScratch(scratch.size());
   struct Arena { uint64_t base; uint32_t capacity, mark, reserved, alignment, flags; };
   struct Output { uint64_t base; uint32_t capacity, mark, alignment; };
   for (const char* hero : {"peter", "miles"}) {
@@ -269,6 +270,7 @@ void instanceEvents(ts::Oracle& o, ts::Checker& k, const char* dir) {
     std::sort(hashes.begin(), hashes.end());
     for (size_t index = 0; index != std::min<size_t>(128, hashes.size()); ++index) {
       Graph graph(data, [](int) { return 0; });
+      graph.BindEvents(clips, rig, boundScratch);
       graph.SetTag(0x06341694, 0x4796a3f6); graph.SetTag(0x5398d53b, 0xf467ab84);
       graph.SetTag(0x6db5aa73, 0x0434dc07); graph.SetTag(0xcf48f8a7, 0xc2b934e1);
       graph.SetVar(0xf8d44865, .25f); graph.SetVar(0x14c28d6c, .5f); graph.SetVar(0x9d1aea3d, .961525977f);
@@ -297,6 +299,7 @@ void instanceEvents(ts::Oracle& o, ts::Checker& k, const char* dir) {
         std::memcpy(o.exe.at(0xba9daa0), &output, sizeof output);
         const pose::CommandEvent* events = nullptr;
         std::vector<uint8_t> portScratch = scratch;  // identical actual pre-call recycled workspace
+        if (limit <= 1) boundScratch = scratch;
         const auto count = native(state.data(), &events, lookup.data(), 0.f, FLT_MAX, type, nullptr, &arena, limit);
         if (count > storage.size() / sizeof(*events) || (count && !events)) std::abort();
         const auto actual = graph.InstanceEvents(in, type, clips, rig, portScratch, limit);
@@ -320,6 +323,22 @@ void instanceEvents(ts::Oracle& o, ts::Checker& k, const char* dir) {
           wrong = original; wrong.metadata[0] ^= 0x80000000u;
           k.eq_u32(clips.FindEvent(*data, wrong) == nullptr, 1, "mismatched event group not described", cases);
         }
+        if (limit <= 1) {
+          std::vector<Graph::Event> expected;
+          for (uint32_t i = 0; i != count; ++i)
+            if (const auto* descriptor = clips.FindEvent(*data, events[i]))
+              expected.push_back({descriptor, events[i].time, &in});
+          std::vector<Graph::Event> bound;
+          if (limit == 0) bound = graph.EventsOf(in, type);
+          else if (const auto first = graph.FirstEvent(in, type)) bound.push_back(*first);
+          k.eq_u32(uint32_t(bound.size()), uint32_t(expected.size()), "bound native query count", cases);
+          for (size_t i = 0; i != std::min(bound.size(), expected.size()); ++i) {
+            k.eq_u32(bound[i].ev == expected[i].ev, 1, "bound native query owned descriptor", cases);
+            k.eq_f32(bound[i].time, expected[i].time, "bound native query time", cases);
+            k.eq_u32(bound[i].in == &in, 1, "bound native query probe identity", cases);
+          }
+          ++boundQueries; boundOutputs += bound.size();
+        }
         k.eq_bytes(in.blob, saved, "event query keeps node input", cases);
         k.eq_u32(get<uint32_t>(state.data(), 0x3c8), 0x12345678, "event query restores native identity", cases);
         k.eq_u32(arena.mark, 0, "event query restores native arena", cases);
@@ -329,10 +348,13 @@ void instanceEvents(ts::Oracle& o, ts::Checker& k, const char* dir) {
   }
   k.eq_u32(recordsOut != 0 && nonempty != 0, 1, "native instance event coverage", cases);
   k.eq_u32(described != 0, 1, "native descriptor coverage", cases);
+  k.eq_u32(boundOutputs != 0, 1, "bound native query coverage", cases);
   std::printf("native instance queries %llu, %llu records, %llu nonempty\n",
               (unsigned long long)cases, (unsigned long long)recordsOut, (unsigned long long)nonempty);
   std::printf("native event descriptors %llu, %llu outside traversal/audio reader\n",
               (unsigned long long)described, (unsigned long long)outsideReader);
+  std::printf("bound native event queries %llu, %llu described outputs\n",
+              (unsigned long long)boundQueries, (unsigned long long)boundOutputs);
 }
 
 void readiness(ts::Oracle& o, ts::Checker& k, const char* dir) {

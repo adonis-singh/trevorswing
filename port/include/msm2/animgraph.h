@@ -190,8 +190,13 @@ using Pick = std::function<int(int count)>;
 // AnimGraph interface.
 class Graph final : public anim::AnimGraph {
  public:
-  // The caller retains Clips for this graph's lifetime. Unbound replay graphs use TSAG metadata.
-  void BindEvents(const Clips& clips) { eventSource_ = &clips; }
+  // The caller retains Clips, Rig and recycled native workspace for this graph's lifetime. Bound instance
+  // queries use 28d7820; numerical replay graphs without those actual assets use TSAG metadata.
+  void BindEvents(const Clips& clips, const pose::Rig& rig, std::span<uint8_t> scratch) {
+    eventSource_ = &clips;
+    eventRig_ = &rig;
+    eventScratch_ = scratch;
+  }
   Graph(std::shared_ptr<const Data> data, Pick pick);
 
   // Per frame: 0x28d5050 (crossfade weights, finished instances removed, layer currents), then 0x28d4b80 clocks
@@ -294,7 +299,8 @@ class Graph final : public anim::AnimGraph {
     const Instance* in;  // the instance it belongs to
   };
   std::optional<Event> FirstEvent(const Instance& in, uint32_t type) const;
-  // Every event of a payload type over the whole instance, in FirstEvent's order (0x3256bd0 copies the first n).
+  // Every described event of a payload type over the whole instance, in native final order. FirstEvent limits
+  // the native executor to one output before sorting, so it need not be the first item of this unlimited query.
   std::vector<Event> EventsOf(const Instance& in, uint32_t type) const;
   // 28d7820: native commands over 0..end, with its payload type/count filtering and final ordering.
   // Keeps the instance intact. Returned payloads borrow clips; scratch is retained caller input.
@@ -360,6 +366,8 @@ class Graph final : public anim::AnimGraph {
   };
   std::shared_ptr<const Data> data_;
   const Clips* eventSource_ = nullptr;
+  const pose::Rig* eventRig_ = nullptr;
+  std::span<uint8_t> eventScratch_;
   Pick pick_;
   std::unordered_map<uint32_t, VarValue> vars_;
   std::unordered_map<uint32_t, uint32_t> tags_;
@@ -380,6 +388,7 @@ class Graph final : public anim::AnimGraph {
   std::unique_ptr<Instance> Make(const ClassDef& cls);  // 0x28d3aa0 instance init
   // frame: the window of the last clock (+0x3f0 to +0x3f4), else 0 to instance time `end`.
   bool NodeEvents(const Instance& in, uint32_t off, bool frame, float end, std::vector<Event>& out) const;
+  std::vector<Event> BoundEvents(const Instance& in, uint32_t type, uint32_t maxEvents) const;
   // A clip node's clip time at instance phase p after `loops` laps (0x28dddf0 without a bound phase).
   float ClipTime(const Instance& in, uint32_t off, const ClipDef& c, float p, uint16_t loops) const;
   void UpdateBlends(float dt, bool setCurrent);  // 0x28d5050

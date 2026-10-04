@@ -82,6 +82,7 @@ void Hero(const assets::Archives& archives,const std::string& dir,const std::str
   std::printf("%s: %zu sound/%zu foot/%zu traversal, digest %016llx\n",hero.c_str(),countSound,countFoot,metadata,(unsigned long long)digest.h);
   Check(digest.h==wanted,"independent complete audio payload digest");
   size_t classes=0,frames=0;
+  std::vector<uint8_t> eventScratch(1u << 20);
   std::vector<uint32_t> classKeys;for(const auto& [key,c]:data->classes)classKeys.push_back(key);
   std::sort(classKeys.begin(),classKeys.end());
   for(auto key:classKeys) {
@@ -90,7 +91,7 @@ void Hero(const assets::Archives& archives,const std::string& dir,const std::str
     uint32_t clip;std::memcpy(&clip,c.blob.data()+c.root()+0x2c,4);
     const auto found=data->clips.find(clip);if(found==data->clips.end()||found->second.kind!=animgraph::ClipDef::Clip)continue;
     animgraph::Graph original(data,[](int){return 0;}),enriched(data,[](int){return 0;});
-    enriched.BindEvents(clips);original.Request(key,0);enriched.Request(key,0);
+    enriched.BindEvents(clips,rig,eventScratch);original.Request(key,0);enriched.Request(key,0);
     for(int f=0;f<60;++f) {
       original.Advance(1.f/60,nullptr);enriched.Advance(1.f/60,nullptr);
       const auto before=original.Events();auto after=enriched.Events();
@@ -126,6 +127,11 @@ void Hero(const assets::Archives& archives,const std::string& dir,const std::str
     if (cycle) actor.reset();
     Check(actor.events().empty(),"reset retained stale events");
     Check(actor.nativeEvents().empty(),"reset retained stale native outputs");
+    const auto& probe=actor.heroGraph().Probe(lifecycleClass);
+    const auto first=actor.heroGraph().FirstEvent(probe,0x3609711f);
+    Check(first && first->ev->authored && first->in==&probe,"character reset dropped native query context");
+    const auto queried=actor.heroGraph().EventsOf(probe,0x3609711f);
+    Check(!queried.empty(),"character native query lost authored sounds");
     actor.heroGraph().Request(lifecycleClass,0);
     const auto expected=clips.Events(*authored);
     size_t emitted=0;

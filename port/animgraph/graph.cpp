@@ -947,16 +947,31 @@ bool Graph::NodeEvents(const Instance& in, uint32_t off, bool frame, float end, 
 }
 
 std::optional<Graph::Event> Graph::FirstEvent(const Instance& in, uint32_t type) const {
-  std::vector<Event> e = EventsOf(in, type);
+  std::vector<Event> e = eventSource_ ? BoundEvents(in, type, 1) : EventsOf(in, type);
   if (e.empty()) return std::nullopt;
   return e.front();
 }
 
 std::vector<Graph::Event> Graph::EventsOf(const Instance& in, uint32_t type) const {
+  if (eventSource_) return BoundEvents(in, type, 0);
   std::vector<Event> all;
   NodeEvents(in, in.cls->root(), false, in.duration - 1e-4f, all);  // 0x28db610: to FLT_MAX, clamped to the duration
   std::erase_if(all, [&](const Event& e) { return e.ev->type != type; });
   return all;
+}
+
+std::vector<Graph::Event> Graph::BoundEvents(const Instance& in, uint32_t type, uint32_t maxEvents) const {
+  const auto native = InstanceEvents(in, type, *eventSource_, *eventRig_, eventScratch_, maxEvents);
+  std::vector<Event> out;
+  for (const auto& e : native) {
+    const ClipEvent* authored = eventSource_->FindEvent(*data_, e);
+    if (!authored) continue;
+    // Probed instances need not belong to a live layer, but the emitted identity must still be theirs.
+    if (e.metadata[2] != in.cls->hash() || e.metadata[3] != in.handle)
+      Fail("native query instance identity mismatch", in.handle);
+    out.push_back({authored, e.time, &in});
+  }
+  return out;
 }
 
 std::vector<pose::CommandEvent> Graph::InstanceEvents(const Instance& in, uint32_t type, const Clips& clips,

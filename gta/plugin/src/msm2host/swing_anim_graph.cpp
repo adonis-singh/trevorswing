@@ -153,7 +153,7 @@ void GraphSwingAnim::loadBaked() const {
 
 void GraphSwingAnim::reset() {
     graph_ = ag::Graph(data_, picker());
-    graph_.BindEvents(clips_);
+    graph_.BindEvents(clips_, rig_, eventScratch_);
     events_.clear();
     nativeEvents_.clear();
     pose_.reset();
