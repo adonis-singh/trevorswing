@@ -13,10 +13,10 @@ template<class T> void Write(void* p,T v) {std::memcpy(p,&v,sizeof v);}
 [[noreturn]] void Schema(uint32_t rva) {
   throw std::runtime_error("MSM2 installed component: unsupported static writer at RVA "+std::to_string(rva));
 }
-// Native BODY class static writers, plus their Component/SkinManagerBase
+// Native BODY class static writers, plus their Component/AnimListener/SkinManagerBase
 // inheritance closure. Values come from the installed writer, not this list.
 constexpr uint32_t Initializers[]{0x25ce60,0x280b70,0x11d1a0,0x25ee40,0x2c08c0,0xaa570,
-  0x281e50,0x2ac10,0x250680,0xc04f0,0x250380,0x25dda0,0x10a280,0xa9bb0,0xc7590,
+  0x281e50,0x2ac10,0x250550,0x250680,0xc04f0,0x250380,0x25dda0,0x10a280,0xa9bb0,0xc7590,
   0x106e30,0xba860,0x2a6250,0x2b4b30,0x3038d0,0xa5750,0x2509b0,0x2df9d0,
   0x25d1f0,0xac270,0x2fd410,0x2fd2c0,0x266820};
 struct Input {
