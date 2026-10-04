@@ -32,8 +32,8 @@ int32_t SelectPoolClass(const void* heap,const void* description,int32_t explici
     if(flags&1)return first+1;
     return (flags&2)?first+2:first;
 }
-void* AllocateGpuResource(void* owner,const void* heap,uint32_t initialState,const void* description,
-                          uint32_t heapFlags,const void* clear,int32_t explicitClass,uint32_t options,
+void* AllocateGpuResource(void* owner,const void* heap,uint32_t heapFlags,const void* description,
+                          uint32_t initialState,const void* clear,int32_t explicitClass,uint32_t options,
                           GpuAllocationServices& services) {
     auto* state=static_cast<uint8_t*>(owner);
     const int32_t poolClass=SelectPoolClass(heap,description,explicitClass);
@@ -73,7 +73,7 @@ void* AllocateGpuResource(void* owner,const void* heap,uint32_t initialState,con
                             Read<uint32_t>(pool,0x68)==Read<uint32_t>(heap,16);
                 }
                 if(matches&&type==1) {
-                    matches=Read<uint32_t>(pool,0x78)==initialState&&Read<uint32_t>(pool,0xb8)==heapFlags;
+                    matches=Read<uint32_t>(pool,0x78)==heapFlags&&Read<uint32_t>(pool,0xb8)==initialState;
                     for(size_t offset:{size_t(0),size_t(0x20),size_t(0x24),size_t(0x28),size_t(0x2c),size_t(0x30)}) {
                         if(matches)matches=Read<uint32_t>(pool,0x80+offset)==Read<uint32_t>(description,offset);
                     }
@@ -93,7 +93,7 @@ void* AllocateGpuResource(void* owner,const void* heap,uint32_t initialState,con
                                             requestedAlignment?requestedAlignment:8)) {
                         if(options&1) {if(services.TryLock(pool)==0)return nullptr;}
                         else services.Lock(pool);
-                        void* allocation=services.AllocateFromPool(pool,description,heapFlags,clear,poolClass,options);
+                        void* allocation=services.AllocateFromPool(pool,description,initialState,clear,poolClass,options);
                         services.Unlock(pool);
                         if(!allocation)return nullptr;
                         Write<uint16_t>(allocation,0x6a,uint16_t(Read<uint16_t>(allocation,0x6a)|uint16_t(uint32_t(0x100)<<(current&31))));
@@ -112,8 +112,8 @@ void* AllocateGpuResource(void* owner,const void* heap,uint32_t initialState,con
         Write<uint32_t>(localHeap.data(),4,1);Write<uint32_t>(localHeap.data(),8,1);
     }
     (void)rounded;
-    void* allocation=services.CreatePlaced(owner,localHeap.data(),initialState,localDescription.data(),heapFlags,clear,poolClass,options);
-    if(!allocation)allocation=services.CreateCommitted(owner,localHeap.data(),initialState,localDescription.data(),heapFlags,clear,poolClass,options);
+    void* allocation=services.CreatePlaced(owner,localHeap.data(),heapFlags,localDescription.data(),initialState,clear,poolClass,options);
+    if(!allocation)allocation=services.CreateCommitted(owner,localHeap.data(),heapFlags,localDescription.data(),initialState,clear,poolClass,options);
     return allocation;
 }
 }  //namespace msm2::graphics
