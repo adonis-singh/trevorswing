@@ -69,6 +69,18 @@ uint64_t duplicateInputFileNtName(uint64_t root,InputUnicodeString name,uint32_t
     }
     outputBytes=uint32_t(end-output);return output;
 }
+uint64_t duplicateInputFileName(uint64_t root,const char* path,InputFileServices& v){
+    // Complete native2bfd0: cached root name, one-dot policy, authored slash insertion.
+    if(!root)return call(v.duplicateString,"input file physical strdup required",path);
+    const auto base=read<uint64_t>(root,0xb0);if(!base)return 0;
+    const auto prefix=reinterpret_cast<const char*>(base);const auto bytes=std::strlen(prefix);
+    if(path[0]=='.'&&(!path[1]||path[1]=='/'))++path;
+    const auto output=call(v.allocateName,"input file physical name heap required",uint64_t(bytes+std::strlen(path)+2));
+    if(!output)return 0;
+    auto p=reinterpret_cast<char*>(output);std::memcpy(p,prefix,bytes+1);
+    if(*path&&*path!='/'){p[bytes]='/';p[bytes+1]=0;}
+    std::strcat(p,path);return output;
+}
 uint64_t openInputFile(const InputIntlOpenRequest& r,InputFileState& s,InputFileServices& v){
     const auto optionDelete=r.options&0x1000u,optionDirectory=r.options&1u;
     if((optionDelete&&!(r.access&0x10000u))||(optionDirectory&&(r.flags&0x200u))){error(s,0xc000000d);return 0;}
