@@ -34,7 +34,7 @@ python3 engine/tools/lift.py c4f210 liftedInitializeWorld 'rcx:u32->rax' --rdata
 
 # Native entity region/reaction wrappers reuse the existing entity-to-region selector791610.
 python3 engine/tools/lift.py 787030 liftedWorldEntityQuery 'rcx:ptr->rax' --follow --rdata-global --rsp-arg \
-  --export 787030 --export c1f7a0 --export 15c6d30 --export e153e0 --export c6fd40 --export c67000 \
+  --export 787030 --export c1f7a0 --export 15c6d30 --export e153e0 --export c6fd40 --export c67000 --export 93b6e0 \
   --call '791610=CallTrafficService(c,G(0x791610),{entry_rsp});' \
   --call 'e14fa0=CallTrafficService(c,G(0xe14fa0),{entry_rsp});' \
   --call '93b6e0=CallTrafficService(c,G(0x93b6e0),{entry_rsp});' \

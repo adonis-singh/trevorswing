@@ -1713,6 +1713,81 @@ int worldPopulationEntryOracle() {
 }
 
 
+// Original93b6e0: active-slot gates and three constructed native chained hash tables.
+int worldResourceLookupOracle() {
+    std::array<uint8_t,264> original{};std::memcpy(original.data(),(void*)G(0x93b6e0),original.size());
+    struct alignas(16) Heap {
+        std::array<uint8_t,0x220> registry{};
+        std::array<uint8_t,32> flags{};std::array<std::array<uint8_t,16>,24> records{};
+        std::array<uint64_t,7> firstBuckets{};std::array<uint64_t,5> secondBuckets{};std::array<uint64_t,11> thirdBuckets{};
+        std::array<std::array<uint8_t,16>,4> firstNodes{},thirdNodes{};
+        std::array<std::array<uint8_t,32>,4> secondNodes{};
+        std::array<uint8_t,16> outputs{};
+    } heap;
+    alignas(16) std::array<uint8_t,4096> stack{};
+    const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x108);
+    struct Clock final:tse::timer::TimerHost {uint64_t counter() final {std::abort();}} clock;
+    tse::traffic::BootWorldFrame frame(clock,reinterpret_cast<uint64_t>(gTeb));
+    std::mt19937_64 random(0x93b6e0c6fd40ull);
+    auto fill=[&](auto& a) {static_assert(sizeof(a)%8==0);for(size_t i=0;i<sizeof(a);i+=8)wr<uint64_t>((uint64_t)&a+i,random());};
+    uint64_t checks=0,bad=0,absent=0,unmapped=0,found=0,negative=0,negativeGroup=0,collisions=0;
+    entityNativeTarget=G(0x93b6e0);
+    for(unsigned trial=0;trial<100000;++trial) {
+        fill(heap);fill(stack);fill(entityInputCpu);
+        const auto registry=reinterpret_cast<uint64_t>(heap.registry.data());
+        const int32_t index=int32_t(trial%17)-3;const int32_t group=int32_t(uint32_t(random()));
+        const auto scenario=trial%3;const unsigned count=1+trial%4;
+        const auto record=reinterpret_cast<uint64_t>(heap.records[size_t(index+4)].data());
+        heap.flags[size_t(index+4)]=scenario==0?uint8_t(random())|0x80:uint8_t(random())&0x7f;
+        wr<uint8_t>(record+0xf,scenario==2?uint8_t(random())|0x20:uint8_t(random())&~0x20);
+        wr<uint64_t>(registry+0x48,reinterpret_cast<uint64_t>(heap.flags.data()+4));
+        wr<uint64_t>(registry+0x40,reinterpret_cast<uint64_t>(heap.records[4].data()));wr<uint32_t>(registry+0x54,16);
+        wr<uint64_t>(registry+0x200,reinterpret_cast<uint64_t>(heap.firstBuckets.data()));wr<uint16_t>(registry+0x208,7);
+        wr<uint64_t>(registry+0x1f0,reinterpret_cast<uint64_t>(heap.secondBuckets.data()));wr<uint16_t>(registry+0x1f8,5);
+        heap.firstBuckets[uint64_t(int64_t(index))%7]=reinterpret_cast<uint64_t>(heap.firstNodes[0].data());
+        heap.secondBuckets[uint64_t(int64_t(group))%5]=reinterpret_cast<uint64_t>(heap.secondNodes[0].data());
+        heap.thirdBuckets[uint64_t(int64_t(index))%11]=reinterpret_cast<uint64_t>(heap.thirdNodes[0].data());
+        for(unsigned i=0;i<count;++i) {
+            const auto first=reinterpret_cast<uint64_t>(heap.firstNodes[i].data()),second=reinterpret_cast<uint64_t>(heap.secondNodes[i].data()),third=reinterpret_cast<uint64_t>(heap.thirdNodes[i].data());
+            const bool match=i+1==count;
+            wr<uint32_t>(first,match?uint32_t(index):uint32_t(index)^0x80000000u);wr<uint32_t>(first+4,uint32_t(group));
+            wr<uint64_t>(first+8,reinterpret_cast<uint64_t>(heap.firstNodes[match?i:i+1].data()));
+            wr<uint32_t>(second,match?uint32_t(group):uint32_t(group)^0x80000000u);
+            wr<uint64_t>(second+8,reinterpret_cast<uint64_t>(heap.thirdBuckets.data()));wr<uint16_t>(second+0x10,11);
+            wr<uint64_t>(second+0x18,reinterpret_cast<uint64_t>(heap.secondNodes[match?i:i+1].data()));
+            wr<uint32_t>(third,match?uint32_t(index):uint32_t(index)^0x80000000u);
+            wr<uint64_t>(third+8,reinterpret_cast<uint64_t>(heap.thirdNodes[match?i:i+1].data()));
+        }
+        entityInputCpu.g[1]=registry;entityInputCpu.g[2]=(random()&0xffffffff00000000ull)|uint32_t(index);
+        entityInputCpu.g[8]=reinterpret_cast<uint64_t>(heap.outputs.data());entityInputCpu.g[9]=entityInputCpu.g[8]+4;entityInputCpu.g[4]=rsp;
+        const auto beforeHeap=heap;const auto beforeStack=stack;entityCpuInvoke();entityOutputCpu.g[4]-=8;
+        const auto expectedCpu=entityOutputCpu;const auto expectedHeap=heap;const auto expectedStack=stack;
+        stack=beforeStack;heap=beforeHeap;std::memcpy(reinterpret_cast<void*>(rsp),expectedStack.data()+stack.size()-0x108,8);
+        LiftCpu cpu=entityInputCpu;
+#ifdef TSE_BOOT_WORLD_FRAME
+        tse::boot::CallbackRegisters r;
+        std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
+        tse::boot::runCallback(rsp,entityNativeTarget,r);
+        std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);
+#else
+        tse::traffic::WorldEntityHelper(cpu,entityNativeTarget);
+#endif
+        const bool cpuSame=!std::memcmp(&cpu,&expectedCpu,sizeof cpu),heapSame=!std::memcmp(&heap,&expectedHeap,sizeof heap),stackSame=stack==expectedStack;
+        checks+=3;absent+=scenario==0;unmapped+=scenario==1;found+=scenario==2;negative+=scenario==2&&index<0;negativeGroup+=scenario==2&&group<0;collisions+=scenario==2?3*(count-1):0;
+        if((!cpuSame||!heapSame||!stackSame)&&bad++<8)std::printf("world resource lookup%u CPU%d heap%d stack%d\n",trial,cpuSame,heapSame,stackSame);
+    }
+    if(std::memcmp(original.data(),(void*)G(0x93b6e0),original.size()))return 2;
+    std::printf("%sworld resource lookup100000 cases/%llu inactive/%llu unmapped/%llu found/%llu negative slots/%llu negative groups/%llu chained collisions/%llu fullCPU+heap+stack checks/%llu mismatches: %s\n",
+#ifdef TSE_BOOT_WORLD_FRAME
+        "actual boot: ",
+#else
+        "direct export: ",
+#endif
+        (unsigned long long)absent,(unsigned long long)unmapped,(unsigned long long)found,(unsigned long long)negative,(unsigned long long)negativeGroup,
+        (unsigned long long)collisions,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");return bad?1:0;
+}
+
+
 // Native resource-handle wrappers; only the three absent/uncomposed handle services are controlled.
 int worldHandlesOracle() {
     constexpr uint32_t roots[]={0xc6fd40,0xc67000};constexpr size_t lengths[]={222,117};
@@ -2103,11 +2178,12 @@ int main(int argc,char** argv) {
     const bool storageHelpers=argc==3&&!std::strcmp(argv[2],"storage-helpers");
     const bool zoneArrays=argc==3&&!std::strcmp(argv[2],"zone-arrays");
     const bool enabled=argc==3&&!std::strcmp(argv[2],"entry-enabled");
+    const bool resourceLookup=argc==3&&!std::strcmp(argv[2],"resource-lookup");
     const bool handles=argc==3&&!std::strcmp(argv[2],"handles");
     const bool component=argc==3&&!std::strcmp(argv[2],"component");
     const bool vehicleAi=argc==3&&!std::strcmp(argv[2],"vehicle-ai");
     const bool proxies=argc==3&&!std::strcmp(argv[2],"proxies");
-    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!initialized&&!storage&&!storageHelpers&&!zoneArrays&&!enabled&&!component&&!handles)return 2;
+    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!initialized&&!storage&&!storageHelpers&&!zoneArrays&&!enabled&&!component&&!handles&&!resourceLookup)return 2;
     const auto image=pe::map(argv[1]);base=image.base;
     if(registration)return registrationOracle();
     if(count)return populationCountOracle();
@@ -2125,6 +2201,7 @@ int main(int argc,char** argv) {
     if(enabled)return worldPopulationEntryOracle();
     if(component)return worldComponentOracle();
     if(handles)return worldHandlesOracle();
+    if(resourceLookup)return worldResourceLookupOracle();
     entityNativeTarget=G(0xfed690);
     patch(G(0x241a7bc),(uint64_t)&entityNativeCall);patch(G(0xfed410),(uint64_t)&entityNativeCall);
     // Every table index has a distinct tagged target, so an incorrect popcount index cannot alias a match.

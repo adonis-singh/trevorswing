@@ -324,6 +324,8 @@ add_test(NAME world_zone_arrays_oracle COMMAND tse_entity_update_oracle ${CMAKE_
 add_test(NAME world_zone_arrays_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe zone-arrays)
 add_test(NAME world_handles_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe handles)
 add_test(NAME world_handles_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe handles)
+add_test(NAME world_resource_lookup_oracle COMMAND tse_entity_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe resource-lookup)
+add_test(NAME world_resource_lookup_boot_oracle COMMAND tse_entity_boot_update_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe resource-lookup)
 add_executable(tse_path_junction_boot_oracle tests/path_junction_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_compile_definitions(tse_path_junction_boot_oracle PRIVATE TSE_BOOT_WORLD_FRAME)
 target_link_libraries(tse_path_junction_boot_oracle tse_world_boot)

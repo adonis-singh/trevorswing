@@ -57,6 +57,7 @@ void WorldEntityHelper(LiftCpu& cpu,uint64_t target) {
     case 0xe153e0:f787030::lift_e153e0(cpu);return;
     case 0xc6fd40:f787030::lift_c6fd40(cpu);return;
     case 0xc67000:f787030::lift_c67000(cpu);return;
+    case 0x93b6e0:f787030::lift_93b6e0(cpu);return;
     case 0x791610:EntityRegionIndex(cpu);return;
     case 0xc1ea30:WorldComponentQuery(cpu);return;
     default:liftBadTarget(0xc7f370,liftCode(target));
