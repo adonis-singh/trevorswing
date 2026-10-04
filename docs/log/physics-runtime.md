@@ -2054,7 +2054,7 @@ ending a8779d, cleared reference slots at a877b5, manager publication
 3fa3278 at a877c1. It was absent from every engine tree. Constructor
 a834c0 and registration a84190 already exist in canonical boot; no
 duplicate body or direct-entry bootstrap bypass. World10:41 transferred
-only a87520/body/recipe/public WorldEntityHelper route. The complete153
+only a87520/body/recipe/public WorldEntityHelper route. The complete134
 instruction source and both update callees have been read. Required
 a87810 metadata and a839b0/a83ae0 updates stay explicit services; this
 port does not claim their production providers or successful startup.
@@ -2071,3 +2071,32 @@ CPU/stack/TLS/storage/padding/globals. Only required metadata/update
 terminal services controlled; original activation/UCRT unpatched. Five
 actual-source syntax checks pass; shared26checks+45held+6physics follows.
 Peter/Miles ragdoll policy still open; no Game/live/Feel claim.
+
+
+### 2026-10-04 10:58 — activation proof and produced object lifetimes
+
+Published6230aab84b1afe346a96cdcf79a3fbe871196cf1 passes32 checks:activation2/2 in3.68s, registry2/2 and
+old22 retained, six physics regressions in306.99s. Activation paths each
+10,000 original roots/4,922 cold/3,078 warm/2,000 rejected/616 callback-
+initialized/8,000 clock rereads/23,111,342 wholeCPU-stack-TLS-state-order
+checks0. Full45 held/225 engine0, exact45 capture hashes. Actual134ins
+and UCRT unpatched; required metadata/update answers remain controlled.
+Correction: previous narrative source count153 was a transcription error.
+Evidence registry-activation-shared/{activation.log,registry.log,suite.log,
+physics.log,jobs.json,verdict.json,build.json}. Native state creation and
+publication proven with services, not successful startup/Game hosting.
+
+Extended the same activation fixture: cold a87520-produced IDs now feed
+existing canonical boot base constructor20e7a10 and registration20e7b00/
+a84190, then the sole actual20e7a30/a84250 teardown. No helper body copied;
+no used bitmap/index seeded. Native original constructor/register/destructor
+remain unpatched. NULL lock field is an explicit serialized fixture input:
+both original and actual boot1388f0/138920 retain their native NULL guard,
+without mocked return. External deferred queue headers remain controlled.
+Every manager/object/padding/global/guest-stack/TLS byte and fullCPU output
+is compared after each call; normal8-object plus full2048-slot lifetimes
+exercise native capacity rejection and real reverse-order removal. Both
+wrappers share canonical boot constructor/register SIMD, explicitly. Five
+actual-source syntax checks pass; composed numerical proof pending.
+Actual metadata/update/initialized-lock producers, boot return and Game
+integration remain required; player ragdoll policy remains undecided.

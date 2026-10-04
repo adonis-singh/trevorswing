@@ -2819,6 +2819,13 @@ Evidence settings-expressions;no Feel claim.
   motiontails+8834receivertails,originalbodies reused. Added875parentqueries
   allmissing;successfulparent queue/source coverage next,notclaimed. Actual
   source/registry/event and bootstate required;contact-response-motion-shared.
+- 2026-10-04 10:58 physics-runtime: actual registry activation shared6230aab84
+  all32 checks PASS (activation2/2 3.68s,six physics306.99s), full45held/225
+  engine0/45SHAexact. Native/portable each10k/4922cold+3078warm+2000reject/
+  23.11M state-order0; native free IDs/3fa3278 publication and clock reread.
+  Metadata/update services controlled. Actual base constructor→registration→
+  teardown composition on produced IDs prepared; no used-state seed or new
+  body copy. registry-activation-shared; actual boot/Game still required.
 - 2026-10-04 10:49 physics-runtime: registry consolidation shared7955fb5ad
   all24 checks+45 held/225 engine0,45SHAexact; four guarded helper copies
   removed with surviving instructions exact. Complete activationa87520

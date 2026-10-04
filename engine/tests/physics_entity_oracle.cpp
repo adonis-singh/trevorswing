@@ -287,6 +287,7 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
     bool constructedManager=false;
     bool actualRegistry=false;
     bool registryActivation=false;
+    bool registryLifetime=false;
     uint64_t maintenanceCurves=0,maintenanceRamps=0,maintenanceMathImports=0;
     uint64_t materialResponseCurves=0,materialResponseMetadata=0,materialResponseTails=0;
     uint64_t receiverQueries=0,receiverReferences=0;
@@ -311,6 +312,19 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
     uint64_t checks=0,responseUpdates=0,responseTails=0,configAllocations=0,configFallbacks=0,modelReferences=0,recordReleases=0,childLookups=0,recordMaterialQueries=0,severityCurves=0,reactionSources=0,predicateTails=0,sourceAllocations=0,sourceBindings=0,sourceTails=0,reactionEvents=0,reactionAllocations=0;
     void call(LiftCpu& c,uint64_t target,bool import) override {
         const auto r=uint32_t(target-base);const auto sp=c.g[4];
+        if(registryLifetime) {
+            if(!import&&(r==0xa84250||r==0xa9c120)) {
+                tse::traffic::WorldEntityHelper(c,target);return;
+            }
+            if(!import&&(r==0x1388f0||r==0x138920)) {
+                // Actual optional-lock bodies, using the native NULL-lock guard in this serialized fixture.
+                tse::boot::CallbackRegisters registers;
+                std::memcpy(registers.xmm.data(),c.x,sizeof c.x);std::memcpy(registers.gpr.data(),c.g,sizeof c.g);
+                tse::boot::runCallback(sp,target,registers);
+                std::memcpy(c.x,registers.xmm.data(),sizeof c.x);std::memcpy(c.g,registers.gpr.data(),sizeof c.g);return;
+            }
+            std::fprintf(stderr,"unhandled constructed registry lifetime%x\n",r);std::abort();
+        }
         if(registryActivation) {
             if(import||(r!=0xa87810&&r!=0xa839b0&&r!=0xa83ae0))std::abort();
             Event event{};event.target=r;std::memcpy(event.g.data(),c.g,sizeof c.g);std::memcpy(event.x.data(),c.x,sizeof c.x);
@@ -1750,6 +1764,7 @@ int contactRegistry() {
 // Original a87520 initializes the registry's retained free lists after mandatory metadata success.
 int contactActivation() {
     alignas(16) static std::array<uint8_t,0xd080> manager{};
+    alignas(16) static std::array<std::array<uint8_t,0x20>,2049> objects{};
     alignas(16) static std::array<uint8_t,0x10000> stack{},hostStack{};
     activationOwner=ptr(manager);rootRsp=ptr(stack)+stack.size()-0x108;
     entityServiceRsp=ptr(hostStack)+hostStack.size()-0x100;
@@ -1762,6 +1777,7 @@ int contactActivation() {
         patch(base+boundaries[index],reinterpret_cast<uint64_t>(&entityNativeCall));
     }
     uint64_t checks=0,bad=0,calls=0,cold=0,warm=0,rejected=0,changedRead=0,callbackWarm=0;
+    uint64_t constructedObjects=0,registeredObjects=0,removedObjects=0,fullRegistries=0,rejectedObjects=0;
     for(unsigned caseIndex=0;caseIndex<10000;++caseIndex) {
         scenario=caseIndex;currentRoot=0xa87520;
         for(auto& byte:manager)byte=uint8_t(random());for(auto& byte:stack)byte=uint8_t(random());
@@ -1815,6 +1831,63 @@ int contactActivation() {
             check(events[1].target==0xa839b0&&events[2].target==0xa83ae0,"native update order");
             check(uint32_t(events[1].g[2])==firstTick&&uint32_t(events[2].g[2])==uint32_t(firstTick+scenario+1),"actual tick reread after callback");++changedRead;
         }
+        if(metadata&&!initialized) {
+            // Registry IDs came from a87520. Existing boot bodies construct/register actual GameObjects.
+            // Only the nullable lock field and external deferred queue headers are explicit test inputs.
+            wr<uint64_t>(activationOwner+0xd020,0);
+            wr<uint32_t>(base+0x4f40330,0);wr<uint32_t>(base+0x4f3ff20,0);
+            for(auto& object:objects)for(auto& byte:object)byte=uint8_t(random());
+            services.registryLifetime=true;
+            auto exerciseObject=[&](uint32_t routine,uint64_t owner) {
+                currentRoot=routine;auto input=entityOutput;input.g[1]=owner;input.g[4]=rootRsp;
+                const auto beforeManager=manager;const auto beforeObjects=objects;const auto beforeStack=stack;
+                const auto beforeGlobals=saveGlobals();
+                std::array<uint8_t,sizeof gd::g_tls_block> beforeTls{};std::memcpy(beforeTls.data(),gd::g_tls_block,beforeTls.size());
+                events.clear();entityInput=input;entityTarget=base+routine;entityNativeInvoke();entityOutput.g[4]-=8;
+                const auto expectedManager=manager;const auto expectedObjects=objects;const auto expectedStack=stack;
+                const auto expectedGlobals=saveGlobals();const auto expectedEvents=events;
+                std::array<uint8_t,sizeof gd::g_tls_block> expectedTls{};std::memcpy(expectedTls.data(),gd::g_tls_block,expectedTls.size());
+                manager=beforeManager;objects=beforeObjects;stack=beforeStack;restoreGlobals(beforeGlobals);
+                std::memcpy(gd::g_tls_block,beforeTls.data(),beforeTls.size());
+                wr<uint64_t>(rootRsp,rd<uint64_t>(ptr(expectedStack)+stack.size()-0x108));
+                events.clear();auto actual=input;
+                if(routine==0x20e7a30)tse::traffic::WorldEntityHelper(actual,base+routine);
+                else {
+                    tse::boot::CallbackRegisters registers;
+                    std::memcpy(registers.xmm.data(),actual.x,sizeof actual.x);std::memcpy(registers.gpr.data(),actual.g,sizeof actual.g);
+                    tse::boot::runCallback(rootRsp,base+routine,registers);
+                    std::memcpy(actual.x,registers.xmm.data(),sizeof actual.x);std::memcpy(actual.g,registers.gpr.data(),sizeof actual.g);
+                }
+                check(manager==expectedManager,"constructed registry after real object call");
+                check(objects==expectedObjects,"every constructed object/padding");
+                check(stack==expectedStack,"constructed object whole guest stack");
+                check(saveGlobals()==expectedGlobals,"constructed object globals");
+                check(events==expectedEvents,"constructed object service order");
+                check(std::memcmp(gd::g_tls_block,expectedTls.data(),expectedTls.size())==0,"constructed object TLS");
+                for(unsigned r=0;r<16;++r) {
+                    check(actual.g[r]==entityOutput.g[r],("constructed g"+std::to_string(r)).c_str());
+                    check(std::memcmp(&actual.x[r],&entityOutput.x[r],16)==0,("constructed x"+std::to_string(r)).c_str());
+                }
+            };
+            const unsigned count=caseIndex%1000==1?2049:8;fullRegistries+=count==2049;
+            for(unsigned index=0;index<count;++index) {
+                const auto object=ptr(objects[index]);exerciseObject(0x20e7a10,object);++constructedObjects;
+                check(rd<uint32_t>(object+8)==0xffffffff,"actual constructor clears both handles");
+                exerciseObject(0x20e7b00,object);
+                check(rd<uint16_t>(object+8)==(index<2048?index:0xffff),"native produced registry index");
+                if(index<2048)++registeredObjects;else ++rejectedObjects;
+            }
+            check(rd<uint16_t>(activationOwner+0xd072)==std::min(count,2048u),"native registration count");
+            for(unsigned index=count;index-->0;) {
+                exerciseObject(0x20e7a30,ptr(objects[index]));removedObjects+=index<2048;
+                check(rd<uint16_t>(ptr(objects[index])+8)==0xffff,"actual destruction unregisters owner");
+                check(rd<uint64_t>(rootRsp-8)==base+0x46212,"constructed object actual guard stack");
+            }
+            check(rd<uint16_t>(activationOwner+0xd072)==0&&rd<uint16_t>(activationOwner+0xd070)==0xffff,"actual registry lifetime emptied");
+            for(unsigned index=0;index<std::min(count,2048u);++index)
+                check(rd<uint64_t>(activationOwner+0x2000+index*16)==0,"every actual registered slot released");
+            services.registryLifetime=false;currentRoot=0xa87520;
+        }
         callbackWarm+=metadata&&callbackInitialized;++calls;
     }
     services.registryActivation=false;
@@ -1822,7 +1895,11 @@ int contactActivation() {
     std::printf("actual registry activation: %llu roots/%llu cold/%llu warm/%llu rejected/%llu callback-warm/%llu tick rereads/%llu wholeCPU-stack-TLS-state-order checks/%llu differences%s (metadata/update services required)\n",
         (unsigned long long)calls,(unsigned long long)cold,(unsigned long long)warm,(unsigned long long)rejected,
         (unsigned long long)callbackWarm,(unsigned long long)changedRead,(unsigned long long)checks,(unsigned long long)bad,bad?"":" PASS");
-    return bad||calls!=10000||!cold||!warm||!rejected||!callbackWarm||!changedRead?1:0;
+    std::printf("constructed registry objects: %llu native base constructors/%llu actual registrations/%llu removals/%llu full2048 lifetimes/%llu capacity rejections (boot constructor/register SIMD; actual NULL-lock guard)\n",
+        (unsigned long long)constructedObjects,(unsigned long long)registeredObjects,(unsigned long long)removedObjects,
+        (unsigned long long)fullRegistries,(unsigned long long)rejectedObjects);
+    return bad||calls!=10000||!cold||!warm||!rejected||!callbackWarm||!changedRead||!constructedObjects||
+        registeredObjects!=removedObjects||!registeredObjects||!fullRegistries||!rejectedObjects?1:0;
 }
 
 int contactConstruction() {
