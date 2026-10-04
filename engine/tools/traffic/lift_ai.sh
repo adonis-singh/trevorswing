@@ -63,7 +63,7 @@ PY
     complete=(--executed "/dev/fd/$vehicle_clip_coverage_fd")
   fi
   if [[ "$rva" == dd2140 ]]; then
-    # Native16d5790 state/factory and existing16d5b00 helper: one body, external new-call boundaries.
+    # Native16d5790 state/factory, existing16d5b00 helper and cd45e0 child link: one body, external new-call boundaries.
     exec {vehicle_clip_coverage_fd}< <(python3 - <<'PY'
 import sys
 sys.path.insert(0, 'gta-re')
@@ -71,14 +71,14 @@ import capstone
 from gta5 import BASE, img
 im = img()
 md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
-for routine in (0x16d5790, 0x16d5b00):
+for routine in (0x16d5790, 0x16d5b00, 0xcd45e0):
     begin, end = im.func_of(routine, root=False)
     for ins in md.disasm(im.bytes(begin, end - begin), BASE + begin):
         print(f'{ins.address - BASE:x}')
 PY
 )
     complete=(--executed "/dev/fd/$vehicle_clip_coverage_fd")
-    factory=(--export 16d5790)
+    factory=(--export 16d5790 --export cd45e0)
     local factory_sites=()
     mapfile -t factory_sites < <(python3 - <<'PY'
 import sys
@@ -88,11 +88,15 @@ from gta5 import BASE, img
 im = img()
 md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
 md.detail = True
-for routine in (0x16d5790, 0x16d5b00):
+for routine in (0x16d5790, 0x16d5b00, 0xcd45e0):
     begin, end = im.func_of(routine, root=False)
     for ins in md.disasm(im.bytes(begin, end - begin), BASE + begin):
         if ins.mnemonic != 'call' or ins.address - BASE in (0x16d5a71, 0x16d5b1d):
             continue  # Retain the existing helper and168cca0 query bodies.
+        if ins.address - BASE == 0xcd4601:
+            print('cd4601=wr<uint64_t>(g[4]-8,G(0xcd4604)); '
+                  'CallTrafficService(c,rd<uint64_t>(g[0]+0x30),g[4]-8);')
+            continue
         if ins.operands[0].type != capstone.x86.X86_OP_IMM:
             raise RuntimeError('unexpected indirect factory call')
         target, after = ins.operands[0].imm - BASE, ins.address + ins.size - BASE

@@ -87,6 +87,7 @@ void TaskReleaseCall(LiftCpu& cpu,uint64_t routine) {
 }
 
 void VehicleTaskState(LiftCpu& cpu) {fdd2140::lift_16d5790(cpu);}
+void InstallTaskChild(LiftCpu& cpu) {fdd2140::lift_cd45e0(cpu);}
 
 void PopulationSlotAllocate(LiftCpu& cpu) {ff7a350::f1e700f0(cpu);}
 

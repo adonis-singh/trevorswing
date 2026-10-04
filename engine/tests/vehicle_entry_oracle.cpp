@@ -51,6 +51,33 @@ uint64_t __attribute__((ms_abi)) auxiliaryHeapFree(void* allocation) {
     std::memcpy(&observation[4], bytes + 0x10, 8);
     return observation[0];
 }
+void initializeReferencePool(pe::Image& image, ReferenceState& references, uint64_t key, uint64_t caseIndex) {
+    const uint64_t nodes = reinterpret_cast<uint64_t>(references.nodes.data());
+    // Native1e700f0 pops pool+28 and decrements+18; node stride is pool+20.
+    put(references.pool.data() + 8, nodes);
+    put(references.pool.data() + 0x18, uint64_t(28));
+    put(references.pool.data() + 0x20, uint64_t(16));
+    put(references.pool.data() + 0x28, nodes + 4 * 16);
+    for (unsigned n = 4; n < 32; ++n)
+        put(references.nodes.data() + n * 16, n == 31 ? uint64_t(0) : nodes + (n + 1) * 16);
+    // Existing lists cover both insertion and removal. Their unrelated reference slots remain valid.
+    put(references.nodes.data(), reinterpret_cast<uint64_t>(references.vehicle.data() + 0x20));
+    put(references.nodes.data() + 8, uint16_t(0xffff));
+    put(references.nodes.data() + 10, uint16_t(0xffff));
+    put(references.nodes.data() + 16, reinterpret_cast<uint64_t>(references.reference.data() + 0x20));
+    put(references.nodes.data() + 24, uint16_t(0xffff));
+    put(references.nodes.data() + 26, uint16_t(0xffff));
+    put(references.vehicle.data() + 8, caseIndex % 5 ? uint16_t(0xffff) : uint16_t(0));
+    put(references.reference.data() + 8, caseIndex % 7 ? uint16_t(0xffff) : uint16_t(1));
+    const uint64_t rotatedKey = std::rotl(key, 29);
+    const uint64_t pool = reinterpret_cast<uint64_t>(references.pool.data());
+    // Native33f90 decoding: complement(rotl(rotl(encoded^rotl(key,29),keyLow5+1),32)).
+    const uint64_t encoded = std::rotr(std::rotr(~pool, 32), int(rotatedKey & 31) + 1) ^ rotatedKey;
+    put(reinterpret_cast<void*>(image.va(0x2e97468)), key);
+    put(reinterpret_cast<void*>(image.va(0x2e97460)), encoded);
+    put(reinterpret_cast<void*>(image.va(0x2e97458)), uint8_t(1));
+}
+
 struct EntryServices final : tse::traffic::TrafficServices {
     tse::traffic::BootTrafficServices boot;
     void call(LiftCpu& cpu, uint64_t target, bool imported) final {
@@ -238,14 +265,154 @@ int factoryChecks(pe::Image& image, uint64_t cases) {
     return carCreates && externalCalls && helperState0 && helperState6 ? 0 : 1;
 }
 
+
+struct ChildFixture final : tse::traffic::TrafficServices {
+    struct State {
+        alignas(16) std::array<uint8_t, 0x1e0> parent{}, old{};
+        alignas(16) std::array<uint8_t, 0x350> child{};
+        alignas(16) std::array<uint8_t, 0x30> vehicle{};
+        ReferenceState references;
+        std::array<uint64_t, 5> allocation{}, release{};
+        bool operator==(const State&) const = default;
+    } state;
+    tse::traffic::BootTrafficServices boot;
+    uint64_t parent() { return reinterpret_cast<uint64_t>(state.parent.data()+16); }
+    uint64_t child() { return reinterpret_cast<uint64_t>(state.child.data()+16); }
+    uint64_t old() { return reinterpret_cast<uint64_t>(state.old.data()+16); }
+    uint64_t allocate(uint64_t a, uint64_t b, uint64_t c, uint64_t ret) {
+        auto& event=state.allocation;
+        ++event[0]; event[1]=a;event[2]=b;event[3]=c;event[4]=ret;
+        return child();
+    }
+    uint64_t release(uint64_t task, uint64_t flags, uint64_t ret) {
+        auto& event=state.release;
+        ++event[0];event[1]=task;event[2]=uint32_t(flags);event[3]=ret;
+        event[4]=*reinterpret_cast<const uint64_t*>(task+0x28);
+        // Required virtual-destructor effects are controlled equally, without claiming a live heap owner.
+        put(reinterpret_cast<void*>(task+0x58), event[0]);
+        return event[0];
+    }
+    void call(LiftCpu& cpu,uint64_t target,bool imported) final;
+};
+namespace { ChildFixture* childFixture; }
+uint64_t __attribute__((ms_abi,noinline)) childAllocation(uint64_t a,uint64_t b,uint64_t c) {
+    return childFixture->allocate(a,b,c,reinterpret_cast<uint64_t>(__builtin_return_address(0)));
+}
+uint64_t __attribute__((ms_abi,noinline)) childRelease(void* task,uint32_t flags) {
+    return childFixture->release(reinterpret_cast<uint64_t>(task),flags,
+                                 reinterpret_cast<uint64_t>(__builtin_return_address(0)));
+}
+void ChildFixture::call(LiftCpu& cpu,uint64_t target,bool imported) {
+    if(!imported && target==G(0x1392b0)) {
+        cpu.g[0]=allocate(cpu.g[1],cpu.g[2],cpu.g[8],*reinterpret_cast<const uint64_t*>(cpu.g[4]));
+        return;
+    }
+    if(!imported && target==reinterpret_cast<uint64_t>(&childRelease)) {
+        cpu.g[0]=release(cpu.g[1],cpu.g[2],*reinterpret_cast<const uint64_t*>(cpu.g[4]));
+        return;
+    }
+    boot.call(cpu,target,imported);
+}
+int childChecks(pe::Image& image,uint64_t cases,bool carFactory) {
+    ChildFixture fixture;childFixture=&fixture;
+    tse::traffic::TrafficServiceScope serviceScope(fixture);
+    tse::veh::BootVehicleBindings vehicleBindings(fixture);
+    alignas(16) std::array<uint8_t,0x10000> stack{};
+    const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x100+8);
+    alignas(16) std::array<uint64_t,7> oldVtable{};
+    oldVtable[6]=reinterpret_cast<uint64_t>(&childRelease);
+    using NativeAD=void*(__attribute__((ms_abi)) *)(void*);
+    using NativeInstall=void(__attribute__((ms_abi)) *)(void*,void*);
+    using NativeState=uint32_t(__attribute__((ms_abi)) *)(void*,int32_t,int32_t);
+    using NativeRegister=void(__attribute__((ms_abi)) *)(void*,void*);
+    const auto nativeAD=reinterpret_cast<NativeAD>(image.va(0x16d4100));
+    const auto nativeInstall=reinterpret_cast<NativeInstall>(image.va(0xcd45e0));
+    const auto nativeState=reinterpret_cast<NativeState>(image.va(0x16d5790));
+    const auto nativeRegister=reinterpret_cast<NativeRegister>(image.va(0x33f90));
+    put(reinterpret_cast<void*>(image.va(0x2e97430)),uint64_t(0));
+    if(carFactory) {
+        // Only the actual allocation CALL is controlled. Constructor, child link and registry remain original.
+        auto* thunk=static_cast<uint8_t*>(mmap(reinterpret_cast<void*>(image.base+image.size+0x300000),
+            4096,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0));
+        if(thunk==MAP_FAILED)return 2;
+        thunk[0]=0x48;thunk[1]=0xb8;put(thunk+2,reinterpret_cast<uint64_t>(&childAllocation));
+        thunk[10]=0xff;thunk[11]=0xe0;
+        const auto after=image.va(0x16d588b);
+        put(reinterpret_cast<void*>(after-4),int32_t(reinterpret_cast<uint64_t>(thunk)-after));
+    }
+    std::mt19937_64 random(carFactory?0x16d58a5:0xcd45e0);
+    uint64_t checks=0,releases=0,allocations=0,clears=0;
+    for(uint64_t i=0;i<cases;++i) {
+        fixture.state={};
+        for(auto* storage:{&fixture.state.parent,&fixture.state.old})for(auto& byte:*storage)byte=uint8_t(random());
+        for(auto& byte:fixture.state.child)byte=uint8_t(random());
+        for(auto& byte:fixture.state.vehicle)byte=uint8_t(random());
+        for(auto& byte:fixture.state.references.nodes)byte=uint8_t(random());
+        initializeReferencePool(image,fixture.state.references,random(),i);
+        put(fixture.state.vehicle.data()+8,uint16_t(0xffff));
+        nativeAD(reinterpret_cast<void*>(fixture.parent()));
+        nativeAD(reinterpret_cast<void*>(fixture.old()));
+        nativeAD(reinterpret_cast<void*>(fixture.child()));
+        const auto child=carFactory?fixture.child():(i&2?fixture.child():uint64_t(0));
+        clears+=!child;
+        if(!carFactory && (i&1)) {
+            put(reinterpret_cast<void*>(fixture.old()),reinterpret_cast<uint64_t>(oldVtable.data()));
+            put(reinterpret_cast<void*>(fixture.parent()+0x28),fixture.old());
+            nativeRegister(reinterpret_cast<void*>(fixture.old()),reinterpret_cast<void*>(fixture.parent()+0x28));
+        }
+        if(carFactory)put(reinterpret_cast<void*>(fixture.parent()+0x120),i&1
+            ?reinterpret_cast<uint64_t>(fixture.state.vehicle.data()):uint64_t(0));
+        const auto before=fixture.state;
+        uint32_t nativeResult=0;
+        if(carFactory)nativeResult=nativeState(reinterpret_cast<void*>(fixture.parent()),2,0);
+        else nativeInstall(reinterpret_cast<void*>(fixture.parent()),reinterpret_cast<void*>(child));
+        const auto after=fixture.state;
+        releases+=after.release[0];allocations+=after.allocation[0];
+        for(bool boot:{false,true}) {
+            fixture.state=before;
+            uint32_t result=0;
+            if(carFactory) {
+                if(boot) {
+                    tse::boot::CallbackRegisters regs{};regs.gpr[1]=fixture.parent();regs.gpr[2]=2;regs.gpr[8]=0;
+                    tse::boot::runCallback(rsp,G(0x16d5790),regs);result=uint32_t(regs.gpr[0]);
+                    if(regs.gpr[4]!=rsp)return 1;
+                } else result=tse::veh::drivingADState(rsp,fixture.parent(),2,0);
+            } else {
+                if(boot) {
+                    tse::boot::CallbackRegisters regs{};regs.gpr[1]=fixture.parent();regs.gpr[2]=child;
+                    tse::boot::runCallback(rsp,G(0xcd45e0),regs);if(regs.gpr[4]!=rsp)return 1;
+                } else {
+                    LiftCpu cpu{};cpu.g[4]=rsp;cpu.g[1]=fixture.parent();cpu.g[2]=child;
+                    tse::traffic::InstallTaskChild(cpu);if(cpu.g[4]!=rsp)return 1;
+                }
+            }
+            checks+=3;
+            if(fixture.state!=after || (carFactory && result!=nativeResult) ||
+               *reinterpret_cast<const uint64_t*>(fixture.parent()+0x28)!=child) {
+                std::fprintf(stderr,"%s case%llu %s state/registry/service/child/return differs\n",
+                    carFactory?"car factory":"child link",(unsigned long long)i,boot?"boot":"direct");return 1;
+            }
+        }
+    }
+    std::printf("%s:%llu native cases/%llu direct+boot whole-state+registry+service+stack checks/0; "
+                "%llu controlled allocations/%llu controlled old-owner releases/%llu clears\n",
+                carFactory?"car factory actual AA construction":"task child install",(unsigned long long)cases,
+                (unsigned long long)checks,(unsigned long long)allocations,(unsigned long long)releases,
+                (unsigned long long)clears);
+    return 0;
+}
+
 int main(int argc, char** argv) {
     const bool factoryOnly = argc == 4 && std::strcmp(argv[3], "--state") == 0;
-    if (argc != 2 && argc != 3 && !factoryOnly) return 2;
+    const bool childOnly = argc == 4 && std::strcmp(argv[3], "--child") == 0;
+    const bool carOnly = argc == 4 && std::strcmp(argv[3], "--car") == 0;
+    if (argc != 2 && argc != 3 && !factoryOnly && !childOnly && !carOnly) return 2;
     const uint64_t cases = argc >= 3 ? std::strtoull(argv[2], nullptr, 10) : 100000;
     if (!cases) return 2;
     auto image = pe::map(argv[1]);
     imageBase = image.base;
     if (factoryOnly) return factoryChecks(image, cases);
+    if (childOnly || carOnly) return childChecks(image,cases,carOnly);
     using Native = void*(__attribute__((ms_abi)) *)(void*, void*, int32_t, int32_t,
                                                    const void*, float, float, void*, const void*);
     const auto native = reinterpret_cast<Native>(image.va(0x164b4b0));
@@ -362,30 +529,7 @@ int main(int argc, char** argv) {
         for (auto& byte : references.nodes) byte = uint8_t(rng());
         for (auto& byte : references.vehicle) byte = uint8_t(rng());
         for (auto& byte : references.reference) byte = uint8_t(rng());
-        const uint64_t nodes = reinterpret_cast<uint64_t>(references.nodes.data());
-        // Native1e700f0 pops pool+28 and decrements+18; node stride is pool+20.
-        put(references.pool.data() + 8, nodes);
-        put(references.pool.data() + 0x18, uint64_t(28));
-        put(references.pool.data() + 0x20, uint64_t(16));
-        put(references.pool.data() + 0x28, nodes + 4 * 16);
-        for (unsigned n = 4; n < 32; ++n)
-            put(references.nodes.data() + n * 16, n == 31 ? uint64_t(0) : nodes + (n + 1) * 16);
-        // Existing lists cover both insertion and removal. Their unrelated reference slots remain valid.
-        put(references.nodes.data(), reinterpret_cast<uint64_t>(references.vehicle.data() + 0x20));
-        put(references.nodes.data() + 8, uint16_t(0xffff));
-        put(references.nodes.data() + 10, uint16_t(0xffff));
-        put(references.nodes.data() + 16, reinterpret_cast<uint64_t>(references.reference.data() + 0x20));
-        put(references.nodes.data() + 24, uint16_t(0xffff));
-        put(references.nodes.data() + 26, uint16_t(0xffff));
-        put(references.vehicle.data() + 8, i % 5 ? uint16_t(0xffff) : uint16_t(0));
-        put(references.reference.data() + 8, i % 7 ? uint16_t(0xffff) : uint16_t(1));
-        const uint64_t key = rng(), rotatedKey = std::rotl(key, 29);
-        const uint64_t pool = reinterpret_cast<uint64_t>(references.pool.data());
-        // Native33f90 decoding: complement(rotl(rotl(encoded^rotl(key,29),keyLow5+1),32)).
-        const uint64_t encoded = std::rotr(std::rotr(~pool, 32), int(rotatedKey & 31) + 1) ^ rotatedKey;
-        put(reinterpret_cast<void*>(image.va(0x2e97468)), key);
-        put(reinterpret_cast<void*>(image.va(0x2e97460)), encoded);
-        put(reinterpret_cast<void*>(image.va(0x2e97458)), uint8_t(1));
+        initializeReferencePool(image, references, rng(), i);
         input.vehicle = (i & 1) ? reinterpret_cast<uint64_t>(references.vehicle.data()) : 0;
         input.reference = (i & 2) ? reinterpret_cast<uint64_t>(references.reference.data()) : 0;
         if (i % 11 == 0 && input.vehicle && input.reference) input.reference = input.vehicle;

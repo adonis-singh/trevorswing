@@ -916,3 +916,40 @@ roots checked; native+portable development agrees. Existing allocated cleanup
 branch is checked with a controlled heap service; full creator and runtime heap
 remain open. Evidence construction/auxiliary/shared/{ctest.log,state.log,
 verdict.json,source-check-final.log,status}. All owned check jobs have finished.
+
+## 2026-10-04 07:00 — canonical child link and real seated car composition
+
+World-population transferred the narrow cd45e0 body/export/recipe dependency at
+06:48. Complete its existing18 native instructions: three unseen stops become
+native nonnull-old-child release followed by reference replacement/clear.
+InstallTaskChild exports the original fullCPU boundary and BootVehicleBindings
+adds its38th route. There is no separate boot body. Audit retains all1,287 dd
+bodies; only cd45e0 changes, the other1,286 hashes match. The virtual destructor
+at old-child vf+30 remains a required native service with the actual CALL return
+slot; registry33f90/33e90 remain canonical. No base-task/scheduler/heap shortcut.
+
+Extend the existing vehicle_entry_oracle with --child and --car. Child mode
+covers null/nonnull replacement and clearing with the actual reference pool,
+50k controlled old-owner releases and50k clears. Car mode invokes the original
+16d5790 state2/stage0 and compares direct/actualboot calls while using actual
+16d6950 AA construction, cd45e0 linking and reference registration. Only its
+required allocation CALL is controlled;100k allocations retain size/context/
+alignment/return-slot observations. Whole guarded task, registry, service state,
+child pointer, return and stack checks agree. Native and portable development
+each100k cases/600k checks0 per new mode. Existing state100k/600k0 and default
+lifecycle5.25M0 remain unchanged. Only three owned units link against one pinned
+sharedf951b327d build; unchanged dependency fingerprints match. Runtime allocation,
+actual old-owner destruction, task activation/seats/IK/Game and Feel remain open.
+Shared five-CTest/new-mode/full45-held traffic regression follows publication.
+Evidence construction/child/{body-audit.json,dev-build*.log,dev.status,
+native-{child,car,state,default}.log,portable-{child,car,state,default}.log}.
+
+Read-only actual AA MoVE audit identifies native155475 as the count writer:
+PRE header has bucketCount11/entryCount1, native replay inserts e4df46d5/c6a9839d
+and increments to2 while recorded POST remains1. The88-byte bucket table and
+16-byte linked nodes have no declared call-time PRE coverage in all1,605
+nonempty AA pre/signal maps. This is an input gap, not attribution of every
+remaining55/4 recorded difference. No snapshot substitution or production change.
+Next-natural capture schema handed to msm2-harness, with no new take requested.
+Evidence contact-1004/aa-inputs/{count-watch.log,bucket-watch.log,
+bucket-provenance.json,map-coverage.json,capture-handoff.md}.
