@@ -174,4 +174,33 @@ void RegisterDependency(void* relation,TypeRegistrationState& state) {
   if(state.dependencies)Write(relation,state.dependencies);
   state.dependencies=relation;
 }
+void InitializeStaticType(void* object,const StaticTypeDefinition& definition,
+                          TypeRegistrationState& state,StaticTypeServices& services) {
+  if(!state.dependencyEnabled)return;
+  auto* type=static_cast<uint8_t*>(object);
+  const uint32_t hash=settings::NameHash(definition.name);
+  if(Read<uint32_t>(type+0x7c)==hash) {
+    services.DuplicateClass(Read<const char*>(type+0x60));
+    return;
+  }
+  Write(type+0x7c,hash);
+  Write<uint64_t>(type+8,0);
+  Write(type+0xd0,definition.destructor);
+  Write(type,definition.updateA);
+  Write<uint64_t>(type+0xc0,0);
+  std::memset(type+0x80,0,0x20);
+  Write(type+0x18,definition.updateB);
+  Write(type+0x80,definition.parent);
+  Write<uint64_t>(type+0x10,0);
+  std::memset(type+0x20,0,0x40);
+  Write(type+0x60,definition.name);
+  Write<uint64_t>(type+0x70,0);
+  Write(type+0x78,definition.size);
+  Write<uint32_t>(type+0xde,0xffffffff);
+  Write(type+0xe2,definition.capacityFlags);
+  Write<uint32_t>(type+0xd8,0);
+  Write(type+0xe6,definition.parentFlags);
+  std::memset(type+0xa0,0,0x20);
+  RegisterType(type,state);
+}
 }  // namespace msm2::components

@@ -63,4 +63,16 @@ struct TypeRegistrationState {
 };  // actual BAE4930/38/40 and 9F017B8 startup gate.
 void RegisterType(void* type,TypeRegistrationState&);  // identical 29bfb00/29bfb60.
 void RegisterDependency(void* relation,TypeRegistrationState&);  // identical 29bfb30/29bfb90.
+struct StaticTypeDefinition {
+  const char* name;
+  void *updateA,*updateB,*destructor,*parent;
+  uint32_t size,capacityFlags; uint16_t parentFlags;
+};  // Actual static-class callbacks/parent; no default factory or executable address is supplied.
+struct StaticTypeServices {
+  virtual ~StaticTypeServices() = default;
+  virtual void DuplicateClass(const char* previousName) = 0;  // 307e3b0, native duplicate-constructor diagnostic.
+};
+// Shared record writes in Component25ce60/HeroLocal102e00/PhysicsComponent266820.
+// Preserves +0x68,+0xc8,+0xdc and the tail; gate and name hash guard precede writes.
+void InitializeStaticType(void* type,const StaticTypeDefinition&,TypeRegistrationState&,StaticTypeServices&);
 }  // namespace msm2::components
