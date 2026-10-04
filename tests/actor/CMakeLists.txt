@@ -273,3 +273,14 @@ target_include_directories(settings_input_portable PRIVATE ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/port/include ${PROJECT_SOURCE_DIR}/engine/include)
 target_compile_definitions(settings_input_portable PRIVATE TSE_SIMD_PORTABLE=1)
 add_test(NAME settings_input_portable COMMAND settings_input_portable)
+
+add_executable(pool_oracle pool_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(pool_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(pool_oracle PRIVATE msm2port tse_platform_sync)
+add_test(NAME pool_oracle COMMAND pool_oracle)
+add_executable(pool_portable pool_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp
+    ${PROJECT_SOURCE_DIR}/port/settings/pool.cpp ${PROJECT_SOURCE_DIR}/port/settings/heap.cpp)
+target_include_directories(pool_portable PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_compile_definitions(pool_portable PRIVATE TSE_SIMD_PORTABLE=1)
+target_link_libraries(pool_portable PRIVATE msm2port tse_platform_sync)
+add_test(NAME pool_portable COMMAND pool_portable)
