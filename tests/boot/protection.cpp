@@ -3,12 +3,14 @@
 #include "../math/pe.h"
 #include "../math/site.h"
 #include "protection_clock.h"
+#include "protection_imports.h"
 #include <array>
 #include <cstdio>
 #include <cstring>
 #include <random>
 #include <vector>
 #include <stdexcept>
+#include <memory>
 using namespace protection_test;
 // Test input only: initial nonarithmetic flags of the native oracle's processor.
 static uint64_t nativeProcessorFlags() {
@@ -67,6 +69,9 @@ int main(int argc,char** argv)try {
     const auto image=pe::map(argv[1]);nativeBase=image.base;
     if(flags)return flagsOracle(image.base);
     ClockSignals signal;
+    std::array<uint8_t,64> peb{};
+    std::unique_ptr<NativeZoneImports> imports;
+    if(zone)imports=std::make_unique<NativeZoneImports>(image.base,peb.data());
     // Boundary is the actual guard-selected controller, before its first instruction.
     // The guard entry and every return rewrite/decode instruction remain unpatched.
     const uint32_t root=zone?0xd90a30:0xd8c8c0,target=zone?0x1a6db12:0x5906b63;
@@ -75,7 +80,6 @@ int main(int argc,char** argv)try {
     std::memcpy(cold.data(),reinterpret_cast<void*>(image.base),image.size);
     alignas(16)std::array<uint8_t,16384> stack{};
     std::mt19937_64 random(zone?0xd90a30:0xd8c8c0);
-    std::array<uint8_t,64> peb{};
     unsigned checks=0,retained=0,ticks=0,shared=0,continuations=0;
     unsigned actualTicks=0,actualShared=0,actualContinuation=0;
     tse::boot::ProtectionServices services;
@@ -104,18 +108,22 @@ int main(int argc,char** argv)try {
         const auto initialStack=stack;
         std::memcpy(before.data(),reinterpret_cast<void*>(image.base),image.size);
         nativeTicks=nativeShared=0;
+        if(imports)imports->events.clear();
         signal.run([&]{site::run(image.va(root),input,expected);});
+        const auto expectedEvents=imports?imports->events:std::vector<NativeZoneImports::Event>{};
         const auto expectedStack=stack;
         std::memcpy(wanted.data(),reinterpret_cast<void*>(image.base),image.size);
         std::memcpy(reinterpret_cast<void*>(image.base),before.data(),image.size);stack=initialStack;
         tse::boot::CallbackRegisters actual;
         static_assert(sizeof actual==sizeof input);std::memcpy(&actual,&input,sizeof actual);
         actualTicks=actualShared=actualContinuation=0;
+        if(imports)imports->events.clear();
         if(zone)tse::boot::populationZoneEntry(actual,services);else tse::boot::populationCycleEntry(actual,services);
-        checks+=6;
+        checks+=zone?7:6;
         if(std::memcmp(&actual,&expected,sizeof actual)||stack!=expectedStack||
            std::memcmp(reinterpret_cast<void*>(image.base),wanted.data(),image.size)||
-           actualTicks!=nativeTicks||actualShared!=nativeShared||actualContinuation!=1) {
+           actualTicks!=nativeTicks||actualShared!=nativeShared||actualContinuation!=1||
+           (imports&&imports->events!=expectedEvents)) {
             std::fprintf(stderr,"guard trial%u cpu%d stack%d image%d ticks%u/%u shared%u/%u continuation%u\n",trial,
                 std::memcmp(&actual,&expected,sizeof actual)==0,stack==expectedStack,
                 std::memcmp(reinterpret_cast<void*>(image.base),wanted.data(),image.size)==0,

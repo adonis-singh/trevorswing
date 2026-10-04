@@ -65,6 +65,18 @@ void zoneImport(LiftCpu& cpu,uint64_t slot,uint64_t entryRsp) {
     std::memcpy(cpu.x,state.xmm.data(),sizeof cpu.x);
     std::memcpy(cpu.g,state.gpr.data(),sizeof cpu.g);
 }
+// The late call uses GetProcAddress's real metadata identity, not an IAT slot.
+void zoneExport(LiftCpu& cpu,uint64_t target,uint64_t entryRsp) {
+    CallbackRegisters state;
+    std::memcpy(state.xmm.data(),cpu.x,sizeof cpu.x);
+    std::memcpy(state.gpr.data(),cpu.g,sizeof cpu.g);
+    runExportCallback(entryRsp,target,state);
+    if(state.gpr[4]!=entryRsp)
+        throw std::logic_error("boot: zone export changed its entry stack");
+    state.gpr[4]=cpu.g[4];
+    std::memcpy(cpu.x,state.xmm.data(),sizeof cpu.x);
+    std::memcpy(cpu.g,state.gpr.data(),sizeof cpu.g);
+}
 template<class T>T protectionRead(uint64_t address) {
     // GS:60 is the required process provider, outside the default TLS-only TEB.
     if constexpr(sizeof(T)==8)if(address==reinterpret_cast<uint64_t>(::tse::nativeTeb())+0x60) {

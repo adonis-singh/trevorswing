@@ -29,6 +29,7 @@ sys.argv = ["engine/tools/lift.py", "d8c8c0", "liftedCycleGuard", "->void",
             "--site", "278499=zoneRdtsc(c,0x278499);",
             "--site", "53df036=zoneCompare(c,cf,zf,sf,of,pf);",
             "--site", "59629f9=zonePushFlags(c);",
+            "--site", "5973681=wr<uint64_t>(g[4]-8,G(0x5973683));zoneExport(c,g[0],g[4]-8);",
             "--dispatch-fallback", "cycleContinuation(c,target)",
             "--executed", "engine/tools/boot/protection.executed"]
 for slot in "5121404 51213f4 5122974 51215b4 51214b4 51213dc".split():
