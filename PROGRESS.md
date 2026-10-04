@@ -4425,3 +4425,20 @@ label replacement without controlled SD answers. 4810 positive/1190 zero/965
 invalid/6 overflow/15 actual file cases. Ambient realSID/token consumer next;
 actual heap/UID/file/object/destructor remain required. No bootreturn/Actor/
 audio/Feel claim. Evidence character-audio/token-sd/shared.log+comparison logs.
+
+
+## 2026-10-04 22:30 — character-audio reached input Token release provider
+
+Ambient actual SID/Admin construction on dc8a5b22a passed with real UID/FILE/
+heap, then canonical release reached Token ops+90 getter68290. Transferred
+68290/68370 plus process session getter69cd0 now published3750192af, reusing
+World common cleanup. Shared Linux/Windows buildsPASS; changed security
+native/portable2/2PASS16.88s +retained token2/2PASS3.92s. Each6000cases/42024
+new whole-state/order/fault/getter checks0 and24000/120013 prior checks0;
+23 original parents intact. Original Admin→actual SD→canonical cleanup→ported
+destructor composed; actual heap/OS state required at runtime. Names corrected
+for session+a4 and impersonation+b0 without changing numeric argument slots.
+Bindings delivered for ambient's same process/release→firstExpose probe; no
+boot-return/playable/Actor/Feel claim. Evidence data/scratch/character-audio/
+token-lifetime/{shared.log,security-comparison.log,retained-comparison.log},
+details docs/log/character-audio.md22:30. Earlier audio/voice WIP preserved.

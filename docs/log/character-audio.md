@@ -2777,3 +2777,42 @@ object cleanup/typed destructor remain required. Offered narrow token68290/
 68370 lifetime virtuals if that real probe reaches them; no peer edits without
 scope ACK. Evidence data/scratch/character-audio/token-sd/{shared.log,shared-pin.txt,
 security-comparison.log,retained-comparison.log}; earlier firstcold log retained.
+
+
+## 2026-10-04 22:30 — reached Token release and process session getter
+
+Ambient's actual dc8a5b22a bootstrap passed InitSID→Admin with real UID, FILE,
+heap and the supplied security closure, then stopped in canonical release at
+Token ops+90 getter68290. Ambient22:16 explicitly transferred this getter and
++a0 destructor68370, then22:17 requested process-required session getter69cd0.
+Only the owned input_token.{h,cpp} and its existing original/portable oracle
+changed. Reuse World freeInputKernelObjects/unlinkInputNamedObject; no duplicate
+common body or peer file. Native kernel getter returns object+48 with wrapping
+u64 addition. Native destructor validates actual ops, frees user SID, unlinks
+and frees cached-next privilege/group nodes, then frees default DACL. Canonical
+release owns descriptor+28, object/type/list teardown; no pointer clearing.
+Session getter reads u32+a4. Existing request/Admin names had session and
+impersonation reversed; corrected names while preserving aggregate slots,
+call argument order and all stored numeric values. Admin now names its original
+slots(primary,impersonation,elevation,session);+b0 primary gets -1 as before.
+
+Source b8ac9dac3 publishedbf8b62fd8, followup359da981b published
+3750192af96dcf5c6f5f8bb6189447efa47bf2ca, shared Linux/Windows buildsPASS.
+One related pin: boot_input_token_security_test and portable2/2PASS16.88s,
+retained boot_input_token_test and portable2/2PASS3.92s. Each new run6000cases/
+42024 whole-arena/global/service-order/fault/body/getter checks0;4810 positive,
+1190 zero,965 invalid,6 label-size overflows,15 actualfiles. Twenty-three
+original bodies remain intact, including native canonical release/kernel/name
+cleanup and token destructor/getters. New composition uses checked World
+cleanup and ported typed destructor, not controlled cleanup/SD answers. Native
+wrong-ops assertion and u64 kernel-head wrapping additionally compared. Old
+24000/120013 checks0 each retained unchanged, including9864 creates/4703
+releases/5217 labels/365 guards/2606 failures/59 actualfiles.
+
+Evidence token-lifetime/{shared.log,shared-pin.txt,security-comparison.log,
+retained-comparison.log}; earlier token-sd and cold-failure logs preserved.
+API/runtime handoff input-token-runtime-handoff.md delivered ambient22:30.
+Its same actual SID/Admin/release→process probe is the next confirming run;
+no firstExpose/boot-return/Actor/Feel claim. Actual heap/UID/file/live object
+providers still required. No own running jobs/game/input/GPU locks; existing
+audio and voice/event WIP preserved, exhaustive refinement remains deferred.
