@@ -2176,3 +2176,5 @@ providers and runtime integration remain required. Fresh135ordinarycontact pairs
 show41created/12retained two-owner records;input audit only,held discovery incomplete.
 Evidence contact-source-shared/physics.log and contact-response/actual-pairs/audit.json
 under data/scratch/physics-runtime. No liveworld/Feel acceptance claim.
+
+2026-10-04 04:39 anim-blend: Material/LoadMaterial preserve native suit fur D9B12454's nine raw words/four optional authored paths; sceneHeader+8bit28 bypasses absent graph. Independent8installed catalogue materials/72words/32paths/3102bytes match exact fingerprints. Shared6ff5d2227 Linux/Windows+5/5 asset/material CTests PASS12.43s. Original LoD fixture2b497e2 crash retained, renderer6e081 corrected it before final pin. No authored texture fallback or runtime wind inferred; actual fur draw/visual acceptance remains renderer-owned. fur-reader/final/shared-tests.log.

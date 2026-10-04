@@ -1811,3 +1811,26 @@ Shared d62a132d4 Linux/all-targets+Windows plugin PASS;13/13 affected CTests PAS
 Run/Ground/Perch/Launch/Crawl/Wallrun/Crest, native event queries and assets. Lead's published fixture
 interpreter fix removes the prior wallrun not-run boundary. Logs command-events/frame-cache/{headcheck,
 shared-tests,check}.log and bound-query/oracle-{native,portable}.log.
+
+## 2026-10-04 04:39 — Authored suit fur material reader
+
+Renderer handed native2ae6375..64cd/source-load.asm: material sceneHeader+8 bit28 selects section
+D9B12454. Its nine u32 words are copied verbatim, followed by four texture string offsets relative
+to DAT1. FFFFFFFF leaves the native default handle; it is represented as absent optional text.
+Material::fur now exposes owned words[9]/optional textures[4]. The reader validates section size
+52, texture bounds and terminating NULs, normalizes authored paths through the existing reader.
+No float conversion, shader constants, graph or runtime wind values are invented. Header/BRDF
+reads precede the branch; normal material graph/default/slot handling remains the existing path.
+Fur materials have no authored graph: the string after Built File is their first texture.
+
+Independent Python DAT1 reader compares all8 installed catalogue fur materials:72 raw words,
+32 authored paths,3102 canonical bytes. Exact digests are checked by existing msm2_assets_test;
+normal web/body materials,264 suits and native part binding are retained. Shared faa7c6293
+Linux/Windows and assets/suits/binding/material4/4 passed, but the added native fur LoD oracle
+crashed original2b497e2 in its collector indirection fixture (no LoadMaterial call). GDB/failure
+logs retained; renderer corrected its fixture/decoded constants in6e081f914.
+
+Clean rebase6ff5d2227 Linux/all-targets+Windows plugin PASS; all5 assets/suits/binding/material/
+fur CTests PASS12.43s. Logs fur-reader/{reference.json,initial-gdb.log,shared-tests.log} and
+final/{headcheck,shared-tests}.log. Renderer owns native LoD/length/layer texture/default handles
+and actual mesh integration. No runtime fur draw, visual match, whole-set or Feel claim.
