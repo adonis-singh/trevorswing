@@ -125,7 +125,7 @@ int main() {
         if(family==0)initialize(record.data());
         else if(family==1)expected=place(record.data(),data.data(),flags);
         else if(family==2)destroy(record.data());
-        else {expected=place(record.data(),data.data(),flags);destroy(record.data());}
+        else {initialize(record.data());expected=place(record.data(),data.data(),flags);destroy(record.data());}
         expectedRecord=record;expectedData=data;expectedComponents=components;expectedReferences=references;
         const auto expectedEvents=events;const unsigned expectedCalls=referenceCalls;
         record=savedRecord;data=savedData;components=savedComponents;references=savedReferences;events.clear();referenceCalls=0;
@@ -133,7 +133,7 @@ int main() {
         if(family==0)InitializeActorAsset(record.data(),constants,services);
         else if(family==1)actual=PlaceActorAsset(record.data(),data.data(),flags,constants,services);
         else if(family==2)DestroyActorAsset(record.data(),constants,services);
-        else {actual=PlaceActorAsset(record.data(),data.data(),flags,constants,services);DestroyActorAsset(record.data(),constants,services);}
+        else {InitializeActorAsset(record.data(),constants,services);actual=PlaceActorAsset(record.data(),data.data(),flags,constants,services);DestroyActorAsset(record.data(),constants,services);}
         checks+=7;
         if(actual!=expected || record!=expectedRecord || data!=expectedData || components!=expectedComponents || references!=expectedReferences || events!=expectedEvents || referenceCalls!=expectedCalls) {
             std::printf("FAIL ActorAsset%u family%u flags%u result%d/%d record%d data%d components%d refs%d events%zu/%zu calls%u/%u\n",
