@@ -2814,8 +2814,9 @@ Original322e066 installed decoder→30f7ef0 Bootstrap→31543f0 InitSystem→
 3154060 parser, constructors/defaults/CRC/array and native TLSF roots intact.
 Only caller return boundary, parser diagnostics, actual OS imports and initial
 CRT locale SDK boundary are bound. Original native SettingsHeap uses its real
-PE65536-byte arena; production owns a separate real65536-byte arena. Both
-consume native allocator parents and actual OS recursive locks/thread IDs.
+PE65536-byte arena; production owns a separate real65536-byte arena. Original
+native heap roots stay intact; production uses checked canonical translations.
+Both use actual OS recursive locks/thread IDs.
 
 Whole Scene/AssetManager/EngineAllocator/SystemMemory objects, all24 Limits
 rows,33 strings,7 budget queries and warning count compare exactly after only
