@@ -14,7 +14,7 @@
 #include <chrono>
 
 int main(int argc,char** argv) {
-    if(argc!=2&&argc!=3)return 2;
+    if(argc<2||argc>4)return 2;
     std::ifstream input(argv[1]);if(!input)return 2;
     std::array<std::array<uint8_t,48>,4> native{};
     unsigned found=0;bool completed=false,waited=false;
@@ -42,7 +42,7 @@ int main(int argc,char** argv) {
     // Production import + actual serialized guest wait. The original MSG time and
     // point are the controlled source inputs; this does not invent a platform clock.
     struct Counter final:tse::timer::TimerHost {uint64_t counter()override{return 0;}} counter;
-    tse::boot::host::init(argc==3?argv[2]:"data/scratch/engine-ambient/boot/message-cache","",counter,10000000);
+    tse::boot::host::init(argc>=3?argv[2]:"data/scratch/engine-ambient/boot/message-cache","",counter,10000000);
     const auto owner=uint32_t(tse::boot::host::hostGetCurrentThreadId());
     std::mutex mutex;std::condition_variable ready;
     std::vector<tse::boot::PostedMessage> pending{{owner,first}};
@@ -96,5 +96,27 @@ int main(int argc,char** argv) {
     bool badOwner=false;try{import(0x51219cc);}catch(const std::invalid_argument&){badOwner=true;}check(badOwner);
     tse::boot::setMessageSource({});
     bool missing=false;try{import(0x51219cc);}catch(const std::logic_error&){missing=true;}check(missing);
+    if(argc==4){
+        std::ifstream keys(argv[3]);unsigned chars=0,returns=0;bool complete=false;
+        for(std::string line;std::getline(keys,line);){
+            if(line=="COMPLETE")complete=true;
+            if(line.starts_with("CharTranslate index")){
+                unsigned index=0,result=0,error=0;
+                check(std::sscanf(line.c_str(),"CharTranslate index%u result%u error%u",&index,&result,&error)==3&&index==returns++&&result==1&&error==0xdeadbeef);
+            }
+            if(!line.starts_with("CharMessage index"))continue;
+            unsigned index=0,foundChar=0,error=0,same=0;
+            check(std::sscanf(line.c_str(),"CharMessage index%u found%u error%u sameWindow%u",&index,&foundChar,&error,&same)==4&&index==chars++&&foundChar==1&&error==0xdeadbeef&&same==1);
+            std::istringstream data(line.substr(line.find("bytes ")+6));std::array<uint8_t,48> message{};unsigned byte=0;
+            for(auto& value:message){if(!(data>>std::hex>>byte)||byte>255)return 2;value=uint8_t(byte);}
+            auto expected=guard;std::memcpy(expected.data()+17,message.data(),message.size());output=expected;
+            // Deliberately retain actual native padding/time/point; translation
+            // has no provider/window/keyboard-state prerequisite on this edge.
+            tse::boot::host::hostSetLastError(0xdeadbeef);
+            check(import(0x51219b4,(uint64_t)(output.data()+17))==1);
+            check(output==expected&&tse::boot::host::hostGetLastError()==0xdeadbeef);
+        }
+        check(complete&&chars==4&&returns==4);
+    }
     std::printf("boot_messages_test:original posted/wake/peek/remove capture,%u whole48B+guard+newness+productionGPR/XMM/stack/error/lifetime checks0; source clock/service not substituted\n",checks);
 }

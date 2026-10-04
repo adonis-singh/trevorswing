@@ -1465,6 +1465,9 @@ uint64_t windowMessage(uint64_t handle,uint32_t message,uint64_t wparam,uint64_t
 }
 uint32_t hostTranslateMessage(uint64_t input) {
     const auto message=rd<WindowMessage>(input);
+    // Original --window-key-messages: WM_CHAR is recognized (BOOL1), but
+    // produces no further character message and preserves its entire input.
+    if(message.message==0x102)return 1;
     // Original WM_APP probe: non-keyboard translation returns0/preserves error.
     // Key/text and other system-message cases require their own native contracts.
     if(message.message<0x8000)throw std::logic_error("boot: system/key message translation remains required");

@@ -899,6 +899,38 @@ static int windowMessages(void) {
     puts("COMPLETE");return 0;
 }
 
+// Real user32 translation/dispatch with explicit queue and keyboard-state inputs.
+// Posted keys are controlled API fixtures, not evidence of physical key delivery.
+static int windowKeyMessages(void) {
+    WNDCLASSW wc={0};wc.lpfnWndProc=DefWindowProcW;wc.hInstance=GetModuleHandleW(0);
+    wc.lpszClassName=L"TrevorSwingKeyMessageProbe";
+    if(!RegisterClassW(&wc))return 2;
+    HWND window=CreateWindowExW(0,wc.lpszClassName,L"Key message API probe",0x90000000,40,50,640,360,0,0,wc.hInstance,0);
+    if(!window)return 3;
+    MSG message;while(PeekMessageW(&message,0,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);}
+    BYTE before[256],state[256];if(!GetKeyboardState(before))return 4;
+    for(unsigned test=0;test<4;++test){
+        memset(state,0,sizeof state);state[VK_SHIFT]=(test&1)?0x80:0;state[VK_CAPITAL]=(test&2)?1:0;
+        if(!SetKeyboardState(state)||!PostMessageW(window,WM_KEYDOWN,'A',0x001e0001))return 5;
+        Sleep(20);memset(&message,0xcd,sizeof message);SetLastError(0xdeadbeef);
+        BOOL found=PeekMessageW(&message,window,WM_KEYDOWN,WM_KEYDOWN,PM_REMOVE);DWORD error=GetLastError();
+        printf("KeyMessage index%u found%d error%lu sameWindow%u bytes",test,found,error,message.hwnd==window);
+        bytes(&message,sizeof message);puts("");if(!found)return 6;
+        Sleep(20);SetLastError(0xdeadbeef);BOOL translated=TranslateMessage(&message);error=GetLastError();
+        printf("KeyTranslate index%u result%d error%lu\n",test,translated,error);
+        SetLastError(0xdeadbeef);LRESULT result=DispatchMessageW(&message);error=GetLastError();
+        printf("KeyDispatch index%u result%lld error%lu\n",test,(long long)result,error);
+        memset(&message,0xcd,sizeof message);SetLastError(0xdeadbeef);
+        found=PeekMessageW(&message,window,WM_CHAR,WM_CHAR,PM_REMOVE);error=GetLastError();
+        printf("CharMessage index%u found%d error%lu sameWindow%u bytes",test,found,error,message.hwnd==window);
+        bytes(&message,sizeof message);puts("");if(!found)return 7;
+        SetLastError(0xdeadbeef);translated=TranslateMessage(&message);error=GetLastError();
+        printf("CharTranslate index%u result%d error%lu\n",test,translated,error);
+    }
+    SetKeyboardState(before);DestroyWindow(window);UnregisterClassW(wc.lpszClassName,wc.hInstance);
+    puts("COMPLETE");return 0;
+}
+
 static int keyboardLayout(void) {
     const DWORD threads[]={0,GetCurrentThreadId()};
     for(unsigned i=0;i<2;++i){SetLastError(0xdeadbeef);HKL layout=GetKeyboardLayout(threads[i]);
@@ -924,6 +956,7 @@ int main(int argc, char** argv) {
     if (argc >= 2 && !strcmp(argv[1], "--window-position")) return windowPosition();
     if (argc >= 2 && !strcmp(argv[1], "--keyboard-layout")) return keyboardLayout();
     if (argc >= 2 && !strcmp(argv[1], "--window-messages")) return windowMessages();
+    if (argc >= 2 && !strcmp(argv[1], "--window-key-messages")) return windowKeyMessages();
     if (argc >= 2 && !strcmp(argv[1], "--monitors")) return monitors();
     if (argc >= 2 && !strcmp(argv[1], "--display-config")) return displayConfig();
     if (argc >= 2 && !strcmp(argv[1], "--streamline")) return streamline();
