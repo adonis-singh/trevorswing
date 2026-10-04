@@ -200,6 +200,17 @@ target_compile_definitions(boot_input_classes_portable_test PRIVATE TSE_SIMD_POR
 target_link_libraries(boot_input_classes_portable_test PRIVATE tse_boot)
 add_test(NAME boot_input_classes_portable_test COMMAND boot_input_classes_portable_test
   $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
+add_executable(boot_input_temporary_file_test input_temporary_file.cpp)
+target_link_libraries(boot_input_temporary_file_test PRIVATE tse_boot tse_platform_file)
+add_test(NAME boot_input_temporary_file_test COMMAND boot_input_temporary_file_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver
+  ${CMAKE_SOURCE_DIR}/data/scratch/engine-render/temporary-file)
+add_executable(boot_input_temporary_file_portable_test input_temporary_file.cpp ../../engine/src/boot/input_temporary_file.cpp)
+target_compile_definitions(boot_input_temporary_file_portable_test PRIVATE TSE_SIMD_PORTABLE)
+target_link_libraries(boot_input_temporary_file_portable_test PRIVATE tse_boot tse_platform_file)
+add_test(NAME boot_input_temporary_file_portable_test COMMAND boot_input_temporary_file_portable_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver
+  ${CMAKE_SOURCE_DIR}/data/scratch/engine-render/temporary-file)
 add_executable(boot_messages_test messages.cpp)
 target_link_libraries(boot_messages_test PRIVATE tse_boot)
 add_executable(boot_startup_registry_test startup_registry.cpp ../math/pe.cpp)
