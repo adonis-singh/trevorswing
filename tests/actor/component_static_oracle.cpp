@@ -22,6 +22,13 @@ void **head,**dependencies;
 int32_t* count;
 uint8_t* gate;
 unsigned mutation;
+alignas(128) std::array<uint8_t,32768> heap;
+uint32_t cursor,permanentCalls,failureCall;
+std::vector<std::array<uint64_t,4>> allocations;
+msm2::settings::Reader reader;
+msm2::settings::HashMap* typeMap;
+msm2::components::TypeMetadataState* metadata;
+msm2::components::TypeBuildState* builder;
 struct Event {
   const char* name;std::array<uint8_t,256> type;
   void* head;void* dependencies;int32_t count;uint8_t gate;
@@ -42,6 +49,37 @@ struct Services final : msm2::components::StaticTypeServices {
   }
 } services;
 void MSABI Duplicate(const char*,const char* name) {services.DuplicateClass(name);}
+struct BuildServices final : msm2::components::TypeBuildServices,msm2::components::RegistryServices {
+  void BeginScratch() override {allocations.push_back({0,0,0,0});}
+  void EndScratch() override {allocations.push_back({1,0,0,0});}
+  void* AllocatePermanent(uint64_t bytes,uint32_t alignment,const char* label) override {
+    if(std::strcmp(label,"ComponentRegistry"))std::abort();
+    allocations.push_back({2,bytes,alignment,0});
+    if(++permanentCalls==failureCall)return nullptr;
+    return AllocateBytes(bytes,alignment);
+  }
+  void* AllocateScratch(uint64_t bytes,uint32_t alignment,uint32_t flags) override {
+    allocations.push_back({3,bytes,alignment,flags});return AllocateBytes(bytes,alignment);
+  }
+  void* AllocateBytes(uint64_t bytes,uint32_t alignment) {
+    cursor=(cursor+alignment-1)&~(alignment-1);
+    if(bytes>32768 || cursor+bytes+16>heap.size())std::abort();
+    auto* p=heap.data()+cursor;cursor+=uint32_t(bytes)+16;return p;
+  }
+  void InitializeType(void* type) override {msm2::components::InitializeType(type,*metadata,reader,*this);}
+  bool BuildTypes() override {return msm2::components::BuildTypes(*builder,*this);}
+  [[noreturn]] void DivisionFault() override {std::abort();}
+  [[noreturn]] void DivisionFault(msm2::settings::Reader&) override {std::abort();}
+  [[noreturn]] void Fatal(msm2::settings::Reader&,const char*) override {std::abort();}
+  void ReducedCapacity(const char*,uint32_t,int32_t,uint32_t,uint32_t) override {std::abort();}
+  void DuplicateType(const char*,const char*) override {std::abort();}
+  void* Allocate(void*,uint64_t,const char*,uint32_t) override {std::abort();}
+  void Free(void*,void*) override {std::abort();}
+} buildServices;
+void MSABI Begin(void*) {buildServices.BeginScratch();}
+void MSABI End(void*) {buildServices.EndScratch();}
+void* MSABI Permanent(uint64_t bytes,uint32_t alignment,const char* label) {return buildServices.AllocatePermanent(bytes,alignment,label);}
+void* MSABI Scratch(uint64_t bytes,uint32_t alignment,uint32_t flags) {return buildServices.AllocateScratch(bytes,alignment,flags);}
 }
 int main() {
   const std::string home=std::getenv("HOME");auto exe=ts::PeImage::load(home+"/Games/MSM2/Spider-Man2.exe");
@@ -51,21 +89,24 @@ int main() {
   msm2::components::TypeRegistrationState state{*head,*count,*dependencies,*gate};
   auto relative=[&](uint32_t site)->void* {return exe.at(site+7+Read<int32_t>(exe.at(site+3)));};
   struct Input {uint32_t root,record;msm2::components::StaticTypeDefinition definition;};
-  const std::array<Input,3> inputs{{
+  const std::array<Input,5> inputs{{
     {0x25ce60,0xbae4830,{static_cast<const char*>(relative(0x25ce7b)),nullptr,nullptr,relative(0x25cebe),nullptr,0x48,0x1000001,0x200}},
     {0x102e00,0xb1eff90,{static_cast<const char*>(relative(0x102e1b)),relative(0x102e73),relative(0x102e83),relative(0x102e5e),relative(0x102e99),0x140,0x90001,0x201}},
-    {0x266820,0xbe27550,{static_cast<const char*>(relative(0x26683b)),relative(0x266893),relative(0x2668a3),relative(0x26687e),relative(0x2668b9),0x428,0x90100,0x201}}
+    {0x266820,0xbe27550,{static_cast<const char*>(relative(0x26683b)),relative(0x266893),relative(0x2668a3),relative(0x26687e),relative(0x2668b9),0x428,0x90100,0x201}},
+    {0xf4060,0xb1e7120,{static_cast<const char*>(relative(0xf407b)),relative(0xf40d3),relative(0xf40e3),relative(0xf40be),relative(0xf40f9),0x128,0x1090001,0x201}},
+    {0x2d4530,0xc2200c0,{static_cast<const char*>(relative(0x2d454b)),nullptr,nullptr,relative(0x2d458e),relative(0x2d45c2),0x60,0x1000001,0x201}}
   }};
   uint64_t checks=0,disabled=0,duplicates=0,created=0,wraps=0,retained=0;
-  for(unsigned trial=0;trial<60000;++trial) {
+  for(unsigned trial=0;trial<100000;++trial) {
     const auto& input=inputs[trial/20000];active=exe.at(input.record);
     const auto native=reinterpret_cast<void(MSABI*)()>(exe.at(input.root));
     Dirty(active,256);*gate=trial%6?uint8_t(Random()|1):0;
-    *head=trial%3?exe.at(inputs[(trial+1)%inputs.size()].record):nullptr;
+    const size_t caseTypes=trial<60000?3:inputs.size();
+    *head=trial%3?exe.at(inputs[(trial+1)%caseTypes].record):nullptr;
     *dependencies=trial%5?active+0x80:nullptr;*count=std::bit_cast<int32_t>(uint32_t(Random()));
     if(trial%17==0)*count=-1;
     const bool repeat=trial%7==0;
-    Write(active+0x60,inputs[(trial+2)%inputs.size()].definition.name);
+    Write(active+0x60,inputs[(trial+2)%caseTypes].definition.name);
     Write(active+0x7c,repeat?msm2::settings::NameHash(input.definition.name):0);
     mutation=trial%128;
     std::array<uint8_t,256> before,expected;
@@ -102,7 +143,72 @@ int main() {
     }
   }
   if(!disabled || !duplicates || !created || !wraps || !retained)std::abort();
-  std::printf("original Component/HeroLocal/PhysicsComponent static constructors:60000 roots+%llu retained/%llu whole-record-globals-order checks0;disabled%llu duplicates%llu created%llu wrapping-count%llu\n",
+  std::printf("original five hero static constructors:100000 roots+%llu retained/%llu whole-record-globals-order checks0;disabled%llu duplicates%llu created%llu wrapping-count%llu\n",
     (unsigned long long)retained,(unsigned long long)checks,(unsigned long long)disabled,(unsigned long long)duplicates,
     (unsigned long long)created,(unsigned long long)wraps);
+  const auto crt=ts::PeImage::load(home+"/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll");
+  exe.set_import("vcruntime140.dll!memset",reinterpret_cast<void*>(crt.export_va("memset")));
+  exe.set_import("vcruntime140.dll!memcpy",reinterpret_cast<void*>(crt.export_va("memcpy")));
+  exe.patch_jump(0x2af35f0,reinterpret_cast<void*>(&Begin));exe.patch_jump(0x2af3660,reinterpret_cast<void*>(&End));
+  exe.patch_jump(0x2af4460,reinterpret_cast<void*>(&Permanent));exe.patch_jump(0x2af4490,reinterpret_cast<void*>(&Scratch));
+  auto& initialized=exe.ref<uint8_t>(0xbae4928);auto& limit=exe.ref<int32_t>(0xc144c08);
+  typeMap=reinterpret_cast<msm2::settings::HashMap*>(exe.at(0xbae4948));
+  auto* ddl=exe.at(0xc14e4b0);auto& baseUid=exe.ref<uint32_t>(0xbae48ac);
+  msm2::components::TypeMetadataState metadataState{ddl,baseUid};metadata=&metadataState;
+  msm2::components::TypeBuildState builderState{*head,*count,*dependencies,limit};builder=&builderState;
+  const auto& constHead=reinterpret_cast<void*const* const&>(*head);
+  const msm2::components::RegistryState registryState{constHead,*count,initialized};
+  const auto nativeRegistry=reinterpret_cast<bool(MSABI*)(void*)>(exe.at(0x29bfcc0));
+  std::array<uint32_t,64> schemaKeys;
+  std::array<void*,64> schemaRows;
+  std::array<std::array<uint8_t,256>,5> beforeClasses,expectedClasses;
+  const auto saveClasses=[&](auto& output) {for(unsigned i=0;i<inputs.size();++i)std::memcpy(output[i].data(),exe.at(inputs[i].record),256);};
+  const auto restoreClasses=[&](const auto& input) {for(unsigned i=0;i<inputs.size();++i)std::memcpy(exe.at(inputs[i].record),input[i].data(),256);};
+  uint64_t chains=0,ready=0,allocationFailures=0,noWrites=0,derivedBase=0;
+  for(unsigned trial=0;trial<10000;++trial) {
+    for(const auto& input:inputs) {Dirty(exe.at(input.record),256);Write<uint32_t>(exe.at(input.record)+0x7c,0);}
+    Dirty(heap.data(),heap.size());Dirty(typeMap,sizeof *typeMap);
+    *gate=trial%11?1:0;*count=0;*head=nullptr;*dependencies=nullptr;limit=1000000;
+    schemaKeys.fill(0);schemaRows.fill(nullptr);
+    for(unsigned i=0;i<inputs.size();++i) {
+      if((i+trial)%4==0)continue;
+      const auto name=std::string(inputs[i].definition.name)+"Prius";
+      const uint32_t hash=msm2::settings::NameHash(name.c_str());
+      const uint64_t product=uint64_t(hash)*0x9e3779b1;
+      uint32_t slot=(uint32_t(product)^uint32_t(product>>32))%64;
+      while(schemaKeys[slot] && schemaKeys[slot]!=hash)slot=(slot+1)%64;
+      schemaKeys[slot]=hash;schemaRows[slot]=heap.data()+30000+i*16;
+    }
+    ddl[2]=1;Write(ddl+0x10,schemaKeys.data());Write(ddl+0x18,schemaRows.data());
+    Write<uint32_t>(ddl+0x24,64);Write<uint32_t>(ddl+0x2c,8);
+    failureCall=trial%17==0?1:trial%19==0?2:0;
+    saveClasses(beforeClasses);const auto beforeHeap=heap;const auto beforeMap=*typeMap;
+    const uint8_t beforeInitialized=initialized;const uint8_t beforeGate=*gate;
+    allocations.clear();cursor=permanentCalls=0;
+    for(const auto& input:inputs)reinterpret_cast<void(MSABI*)()>(exe.at(input.root))();
+    const bool expected=nativeRegistry(typeMap);saveClasses(expectedClasses);
+    const auto expectedHeap=heap;const auto expectedMap=*typeMap;const auto expectedAllocations=allocations;
+    auto* expectedHead=*head;const int32_t expectedCount=*count;const uint8_t expectedInitialized=initialized;
+    restoreClasses(beforeClasses);heap=beforeHeap;*typeMap=beforeMap;
+    initialized=beforeInitialized;*gate=beforeGate;*head=nullptr;*count=0;*dependencies=nullptr;
+    allocations.clear();cursor=permanentCalls=0;
+    for(const auto& input:inputs)msm2::components::InitializeStaticType(exe.at(input.record),input.definition,state,services);
+    const bool actual=msm2::components::InitializeRegistry(*typeMap,registryState,reader,buildServices);
+    std::array<std::array<uint8_t,256>,5> actualClasses;saveClasses(actualClasses);checks+=8;++chains;
+    if(actual!=expected || actualClasses!=expectedClasses || heap!=expectedHeap || std::memcmp(typeMap,&expectedMap,sizeof *typeMap) ||
+        *head!=expectedHead || *count!=expectedCount || initialized!=expectedInitialized || allocations!=expectedAllocations) {
+      std::printf("FAIL static→registry%u result%d/%d records%d heap%d map%d head%d count%d/%d initialized%d calls%d\n",trial,
+        actual,expected,actualClasses!=expectedClasses,heap!=expectedHeap,std::memcmp(typeMap,&expectedMap,sizeof *typeMap)!=0,
+        *head!=expectedHead,*count,expectedCount,initialized!=expectedInitialized,allocations!=expectedAllocations);return 1;
+    }
+    ready+=actual && beforeGate;allocationFailures+=!actual;noWrites+=!beforeGate;
+    if(beforeGate) {
+      if(baseUid!=msm2::settings::NameHash(inputs[0].definition.name))std::abort();
+      ++derivedBase;
+    }
+  }
+  if(!ready || !allocationFailures || !noWrites || !derivedBase)std::abort();
+  std::printf("original five-class initialization -> original builder/metadata/registry:%llu roots/%llu total checks0;ready%llu allocationFailure%llu disabled%llu producedBaseUID%llu; only heap/scratch services controlled\n",
+    (unsigned long long)chains,(unsigned long long)checks,(unsigned long long)ready,(unsigned long long)allocationFailures,
+    (unsigned long long)noWrites,(unsigned long long)derivedBase);
 }
