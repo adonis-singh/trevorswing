@@ -1358,3 +1358,15 @@ whole-call proof pending;43 slices stay checked independently. No runtime
 fixture or Game/Feel promotion. First edit follow-up used an incorrect
 print-label marker and stopped before writing; corrected marker only.
 Evidence contact-motion-query/{syntax-native.log,syntax-portable.log,edit-note.txt}.
+
+### 2026-10-04 07:20 — actual retained reference composition
+
+Ambient's published e2da58a93 fullCPU retainSound API passed its native and
+portable300k retained-state plus8-worker reference proof. The direct78-ins
+source queue and its18-ins deferred caller now use that canonical a91950
+body. The controlled increment was removed and the original native retain
+is unpatched. Fixture references cover all four byte alignments and raw
+32-bit wrap within retained surrounding objects. Native/portable syntax
+passes. No shared lifter/SIMD/body edit or copied implementation. Shared
+six-check caller proof follows publication; source registry and property
+services stay required. Evidence contact-motion-query/syntax-atomic-*.log.

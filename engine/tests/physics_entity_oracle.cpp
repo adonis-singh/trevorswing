@@ -293,6 +293,9 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
         if(currentRoot==0x20e84a0&&r==0x20e84f0) {
             tse::physics::runSlicePhysics(c,target,reinterpret_cast<uint64_t>(tse::nativeTeb()));return;
         }
+        if((currentRoot==0x20e84a0||currentRoot==0x20e84f0)&&r==0xa91950) {
+            ++contactSourceReferences;tse::audio::retainSound({c.x,c.g});return;
+        }
         if(currentRoot==0x1dc2ff0&&r==0xa9b510) {
             // Reuse the boot-owned packed-key body; the native caller executes its unpatched original.
             ++motionQueries;const auto output=c.g[2];tse::boot::CallbackRegisters registers;
@@ -373,7 +376,6 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
                 constexpr uint32_t ids[]={0,0xffffffff,0xfffffffe,1,2,7,0x7fffffff};
                 wr<uint32_t>(b,ids[scenario%std::size(ids)]);c.g[0]=b;return;
             }
-            if(r==0xa91950) {++contactSourceReferences;wr<uint32_t>(a+0x50,rd<uint32_t>(a+0x50)+1);return;}
             std::fprintf(stderr,"unhandled contact source queue service%x\n",r);std::abort();
         }
         if(currentRoot==0x1dc2ff0) {
@@ -895,8 +897,9 @@ void setupLeaf(LiftCpu& input) {
         for(unsigned off=0;off<0xd0;off+=4)wr<uint32_t>(config+off,random());
         wr<uint64_t>(config+0x50,scenario%5?ptr(heap.models[0]):0);
         wr<uint16_t>(ptr(heap.models[0])+8,uint16_t(scenario%3?scenario:0xffff));
-        wr<uint64_t>(config+0x68,scenario%3?ptr(heap.components[2]):0);
-        wr<uint32_t>(ptr(heap.components[2])+0x50,scenario%7?scenario:0xffffffff);
+        const auto retained=ptr(heap.components[2])+scenario%4;
+        wr<uint64_t>(config+0x68,scenario%3?retained:0);
+        wr<uint32_t>(retained+0x50,scenario%7?scenario:0xffffffff);
         wr<uint16_t>(source+8,uint16_t(scenario%7?scenario:0xffff));
         for(unsigned off=0;off<0xc000;off+=4)wr<uint32_t>(base+0x4f33f20+off,random());
         constexpr uint32_t counts[]={0,1,254,255,256};wr<uint32_t>(base+0x4f3ff20,counts[scenario%std::size(counts)]);
@@ -1362,7 +1365,7 @@ int main(int argc,char** argv) {
     std::array<std::array<uint8_t,14>,std::size(roots)-4> leafBytes{};
     std::array<uint8_t,14> curveBytes{};std::memcpy(curveBytes.data(),reinterpret_cast<void*>(base+0xa85280),14);
     for(unsigned i=0;i<leafBytes.size();++i)std::memcpy(leafBytes[i].data(),reinterpret_cast<void*>(base+roots[i+4]),14);
-    for(auto s:sites)if(s.target!=0xa9b510&&s.target!=0x20e84f0&&s.target!=0xa859e0&&s.target!=0xa9ccc0&&s.target!=0xa31cf0&&s.target!=0x97e250&&s.target!=0x1074260&&s.target!=0x1ef7b50&&s.target!=0x1071d60&&s.target!=0x1071e10&&s.target!=0x104bc10&&s.target!=0x104c0b0&&s.target!=0x104bf30&&s.target!=0x1dbeee0&&s.target!=0x1dc1f50&&s.target!=0x1dbecb0&&s.target!=0x1dbefc0&&s.target!=0x1dbed40&&s.target!=0x1dbedb0&&s.target!=0x1dc1eb0&&s.target!=0x1dc1de0&&s.target!=0x1dc3c60&&s.target!=0x98c610&&s.target!=0x1dbddb0&&s.target!=0x1dbce10&&s.target!=0x966a80&&s.target!=0x1dc1d10&&s.target!=0x1dbe4f0&&s.target!=0x1dbe8f0&&s.target!=0x97f9f0&&s.target!=0x51226a4&&s.target!=0x51226d4&&s.target!=0x51226fc) {
+    for(auto s:sites)if(s.target!=0xa91950&&s.target!=0xa9b510&&s.target!=0x20e84f0&&s.target!=0xa859e0&&s.target!=0xa9ccc0&&s.target!=0xa31cf0&&s.target!=0x97e250&&s.target!=0x1074260&&s.target!=0x1ef7b50&&s.target!=0x1071d60&&s.target!=0x1071e10&&s.target!=0x104bc10&&s.target!=0x104c0b0&&s.target!=0x104bf30&&s.target!=0x1dbeee0&&s.target!=0x1dc1f50&&s.target!=0x1dbecb0&&s.target!=0x1dbefc0&&s.target!=0x1dbed40&&s.target!=0x1dbedb0&&s.target!=0x1dc1eb0&&s.target!=0x1dc1de0&&s.target!=0x1dc3c60&&s.target!=0x98c610&&s.target!=0x1dbddb0&&s.target!=0x1dbce10&&s.target!=0x966a80&&s.target!=0x1dc1d10&&s.target!=0x1dbe4f0&&s.target!=0x1dbe8f0&&s.target!=0x97f9f0&&s.target!=0x51226a4&&s.target!=0x51226d4&&s.target!=0x51226fc) {
         auto entry=s.target==0x33e90?&entityNativeReference:s.target==0x1dc2d40?&entityNativeResponseTailA:s.target==0x1dc2ff0?&entityNativeResponseTailB:&entityNativeCall;
         patch(base+bodyTarget(s.target),reinterpret_cast<uint64_t>(entry));
     }
@@ -1534,7 +1537,7 @@ int main(int argc,char** argv) {
     if(!services.contactSourceLookups||!services.contactSourceCreates||!services.contactSourceFactory||!services.contactSourceReferences||!sourceQueueAdded||!sourceQueueUnchanged||!sourceQueueYes||!sourceQueueNo) {
         std::fprintf(stderr,"contact source creator coverage missing\n");return 1;
     }
-    std::printf("contact source creators: %llu metadata lookups/%llu creations/%llu property calls/%llu retained refs/%llu queued+%llu unchanged/%llu positive+%llu rejected (registry/property/ref services controlled)\n",
+    std::printf("contact source creators: %llu metadata lookups/%llu creations/%llu property calls/%llu retained refs/%llu queued+%llu unchanged/%llu positive+%llu rejected (registry/property controlled; retain actualatomic)\n",
         (unsigned long long)services.contactSourceLookups,(unsigned long long)services.contactSourceCreates,(unsigned long long)services.contactSourceFactory,(unsigned long long)services.contactSourceReferences,
         (unsigned long long)sourceQueueAdded,(unsigned long long)sourceQueueUnchanged,(unsigned long long)sourceQueueYes,(unsigned long long)sourceQueueNo);
     if(!services.motionQueries||!services.motionQueryHits||!services.motionQueryMisses||!services.motionReferences||!services.motionEvents||!services.motionMathImports||!motionQueued||!motionUnchanged) {
