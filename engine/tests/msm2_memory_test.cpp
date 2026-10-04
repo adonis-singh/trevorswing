@@ -1,0 +1,114 @@
+// Original heap/platform parents call the runtime's actual owned OS backing.
+#include "msm2_memory.h"
+#include "pe.h"
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace {
+using namespace msm2::settings;
+#define MSABI __attribute__((ms_abi))
+void Require(bool value,const char* message) {if(!value)throw std::runtime_error(message);}
+template<class T> T Read(const void* p) {T value;std::memcpy(&value,p,sizeof value);return value;}
+template<class T> void Write(void* p,T value) {std::memcpy(p,&value,sizeof value);}
+struct Failure {unsigned kind;uint32_t bytes,error;std::string name;bool operator==(const Failure&)const=default;};
+struct Diagnostics : tse::Msm2MemoryDiagnostics {
+    std::vector<Failure> failures;
+    [[noreturn]] void DivisionFault() override {throw std::runtime_error("unexpected native division fault");}
+    void AllocationFailure(void*,LinearHeap&,const char*,uint64_t) override {throw std::runtime_error("unexpected allocator callback");}
+    void LogExhausted(const char*) override {throw std::runtime_error("unexpected heap log exhaustion");}
+    void ReserveFailure(uint32_t bytes,const char* name,uint32_t error) override {failures.push_back({0,bytes,error,name});}
+    void DecommitFailure(void*,uint32_t bytes,uint32_t error) override {failures.push_back({1,bytes,error,{}});}
+    void ReleaseFailure(void*,uint32_t error) override {failures.push_back({2,0,error,{}});}
+};
+tse::Msm2Memory* backing;uint64_t image;uint64_t nativeAllocations,nativeFrees,nativeErrors;
+void* MSABI Allocate(void* address,uint64_t bytes,uint32_t type,uint32_t protection) {++nativeAllocations;return backing->AllocateVirtual(address,bytes,type,protection);}
+int32_t MSABI Free(void* address,uint64_t bytes,uint32_t type) {++nativeFrees;return backing->FreeVirtual(address,bytes,type);}
+uint32_t MSABI LastError() {++nativeErrors;return backing->LastError();}
+void MSABI Report(const char* format,uint64_t first,uint64_t second,uint64_t third) {
+    const auto rva=uintptr_t(format)-image;
+    if(rva==0x837c950)backing->ReserveFailure(uint32_t(first),reinterpret_cast<const char*>(second),uint32_t(third));
+    else if(rva==0x837c9d8)backing->DecommitFailure(reinterpret_cast<void*>(first),uint32_t(second),uint32_t(third));
+    else if(rva==0x837c998)backing->ReleaseFailure(reinterpret_cast<void*>(first),uint32_t(second));
+    else throw std::runtime_error("unexpected native memory diagnostic");
+}
+void SameHeap(const LinearHeap& native,const LinearHeap& port,uint64_t& checks) {
+    auto a=native,b=port;
+    // Independent real reservations have different bases. Normalize only that
+    // owned pointer; all other retained bytes and allocation offsets are exact.
+    Write<void*>(a.b+8,nullptr);Write<void*>(b.b+8,nullptr);
+    Require(std::memcmp(a.b,b.b,sizeof a.b)==0,"native heap fields differ");++checks;
+}
+}
+int main() {
+    Diagnostics diagnostics;tse::PlatformMemory host;
+    const uint64_t page=host.pageSize();tse::Msm2Memory memory(page,diagnostics);backing=&memory;
+    auto exe=ts::PeImage::load(std::string(std::getenv("HOME"))+"/Games/MSM2/Spider-Man2.exe");image=exe.base;
+    unsigned imports=0;
+    for(const auto& [name,slot]:exe.iat) {
+        if(slot==exe.base+0x529a4b0) {exe.set_import(name,reinterpret_cast<void*>(&Allocate));++imports;}
+        if(slot==exe.base+0x529a4a0) {exe.set_import(name,reinterpret_cast<void*>(&Free));++imports;}
+        if(slot==exe.base+0x529a7b8) {exe.set_import(name,reinterpret_cast<void*>(&LastError));++imports;}
+    }
+    Require(imports==3,"missing original OS imports");exe.patch_jump(0x307e3b0,reinterpret_cast<void*>(&Report));
+    auto& small=exe.ref<uint64_t>(0x837c948);auto& large=exe.ref<uint64_t>(0x837c938);small=large=page;
+    const LinearHeapState state{small,large,reinterpret_cast<const char*>(exe.at(0x5d29e38))};
+    const auto initialize=reinterpret_cast<bool(MSABI*)(LinearHeap*,uint64_t,uint64_t,uint64_t,uint64_t,const char*,void*,int32_t,uint8_t)>(exe.at(0x3131ab0));
+    const auto allocate=reinterpret_cast<void*(MSABI*)(LinearHeap*,uint64_t,uint64_t,const char*)>(exe.at(0x3131670));
+    const auto destroy=reinterpret_cast<void(MSABI*)(LinearHeap*)>(exe.at(0x3131960));
+    const auto reserve=reinterpret_cast<void*(MSABI*)(uint64_t,uint64_t,uint32_t,const char*)>(exe.at(0x31341e0));
+    uint64_t checks=0,payloads=0;
+    constexpr const char* purpose="InitAllocator";
+    constexpr uint64_t reserved=0x7fc00000; // actual first2af3fa0→3131ab0 call arguments
+    for(unsigned trial=0;trial<64;++trial) {
+        LinearHeap native,port;std::memset(&native,0x79,sizeof native);Write<void*>(native.b+0x40,nullptr);port=native;
+        Require(initialize(&native,reserved,0,0,8,purpose,nullptr,0,1),"original real-backed heap init failed");
+        Require(InitializeLinearHeap(port,reserved,0,0,8,purpose,nullptr,0,1,state,memory),"ported real-backed heap init failed");checks+=2;
+        SameHeap(native,port,checks);
+        const uintptr_t nativeBase=Read<uintptr_t>(native.b+8),portBase=Read<uintptr_t>(port.b+8);
+        Require(nativeBase&&portBase&&nativeBase!=portBase,"independent original/runtime reservations missing");++checks;
+        for(unsigned step=0;step<32;++step) {
+            const uint64_t bytes=1+(trial*53+step*113)%8192,alignment=uint64_t(1)<<(step%9);
+            auto* a=static_cast<uint8_t*>(allocate(&native,bytes,alignment,"Actor startup allocation"));
+            auto* b=static_cast<uint8_t*>(AllocateLinearHeap(port,bytes,alignment,"Actor startup allocation",state,memory));
+            Require(a&&b&&uintptr_t(a)-nativeBase==uintptr_t(b)-portBase,"native physical allocation offset differs");++checks;
+            SameHeap(native,port,checks);
+            for(uint64_t i=0;i<bytes;++i) {Require(a[i]==0&&b[i]==0,"fresh physical allocation is not zero");a[i]=b[i]=uint8_t(i+step+trial);++checks;++payloads;}
+            Require(std::memcmp(a,b,bytes)==0,"original/runtime physical payload differs");++checks;
+        }
+        Require(!allocate(&native,reserved+1,8,purpose)&&!AllocateLinearHeap(port,reserved+1,8,purpose,state,memory),"native capacity failure bypassed");++checks;
+        SameHeap(native,port,checks);destroy(&native);DestroyLinearHeap(port,state,memory);SameHeap(native,port,checks);
+    }
+    Require(diagnostics.failures.empty(),"unexpected real heap platform failures");
+    // Original wrapper diagnostics compare actual failed OS operations. No
+    // precomputed error code or successful pointer answer is supplied.
+    for(uint32_t flags=0;flags<8;++flags) {
+        diagnostics.failures.clear();void* a=reserve(page,2,flags,"Protection check");const auto nativeFailures=diagnostics.failures;
+        diagnostics.failures.clear();void* b=ReserveMemoryPages(page,2,flags,"Protection check",memory);
+        Require(bool(a)==bool(b)&&nativeFailures==diagnostics.failures,"original protection/error contract differs");++checks;
+        if(a)Require(ReleaseMemoryPages(a,memory),"original protection reservation release failed");
+        if(b)Require(ReleaseMemoryPages(b,memory),"runtime protection reservation release failed");
+    }
+    diagnostics.failures.clear();Require(!reserve(page,0,0,nullptr),"original zero reservation succeeded");
+    const auto nativeFailures=diagnostics.failures;diagnostics.failures.clear();Require(!ReserveMemoryPages(page,0,0,nullptr,memory),"runtime zero reservation succeeded");
+    Require(nativeFailures==diagnostics.failures&&nativeFailures.size()==1&&nativeFailures[0].name=="(unnamed)","original fallback diagnostic differs");checks+=3;
+    const auto oldError=tse::Msm2Memory::hostError();Require(bool(oldError),"actual error category missing");++checks;
+    void* p=memory.Reserve(page,2,0,purpose);Require(p&&memory.Commit(p,page,2,0,purpose),"actual range commit failed");checks+=2;
+    Require(memory.AllocateVirtual(static_cast<uint8_t*>(p)+1,1,0x1000,4)==p,"unaligned commit returned wrong native base");++checks;
+    Require(!memory.Commit(static_cast<uint8_t*>(p)+1,page,1,0,purpose),"native exact-address commit check bypassed");++checks;
+    Require(memory.hostError()==oldError,"successful calls discarded actual last error");++checks;
+    std::memset(p,0xa5,page*2);Require(memory.Decommit(p,page,2,purpose)&&memory.Commit(p,page,2,0,purpose),"actual decommit/recommit failed");++checks;
+    for(uint64_t i=0;i<page*2;++i) {Require(static_cast<uint8_t*>(p)[i]==0,"real recommit did not discard data");++checks;}
+    memory.Release(p,page,purpose);
+    bool threadClean=false;std::thread worker([&] {threadClean=!memory.hostError();Require(!memory.AllocateVirtual(nullptr,0,0x2000,4),"worker zero reservation succeeded");Require(bool(memory.hostError()),"worker actual error missing");});worker.join();
+    Require(threadClean&&memory.hostError()==oldError,"platform error leaked across threads");++checks;
+    Require(nativeAllocations&&nativeFrees&&nativeErrors,"original OS service paths missing");++checks;
+    std::printf("MSM2 real memory:64 original/runtime InitAllocator chains/%llu field-offset-payload/error checks0, %llu actual payload bytes; nativeOS alloc%llu free%llu error%llu; base-only normalization, actual host page%llu\n",
+        (unsigned long long)checks,(unsigned long long)payloads,(unsigned long long)nativeAllocations,
+        (unsigned long long)nativeFrees,(unsigned long long)nativeErrors,(unsigned long long)page);
+}

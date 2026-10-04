@@ -24,6 +24,13 @@ target_link_libraries(tse_physics PUBLIC tse_core)
 
 add_library(tse_platform_memory STATIC src/render/vk_platform_memory.cpp)
 target_include_directories(tse_platform_memory PUBLIC include)
+add_library(tse_msm2_memory STATIC src/game/msm2_memory.cpp)
+target_include_directories(tse_msm2_memory PUBLIC src/game)
+target_link_libraries(tse_msm2_memory PUBLIC tse_platform_memory msm2port)
+add_executable(msm2_memory_test tests/msm2_memory_test.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(msm2_memory_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(msm2_memory_test PRIVATE tse_msm2_memory)
+add_test(NAME msm2_memory_test COMMAND msm2_memory_test)
 
 set(TSE_SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 file(MAKE_DIRECTORY ${TSE_SHADER_DIR})
