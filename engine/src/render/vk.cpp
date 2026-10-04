@@ -105,6 +105,13 @@ Context::Context(const std::vector<const char*>& instanceExtensions, bool msm2Pr
     VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT mutableTypes{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT, &descriptors};
     mutableTypes.mutableDescriptorType = VK_TRUE;
     if (msm2Programs) {
+        // VS_DefaultMaterialForward writes SV_RenderTargetArrayIndex, even when
+        // GS_DefaultMaterialVoxel subsequently consumes its packed vertex outputs.
+        VkPhysicalDeviceVulkan12Features available{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+        VkPhysicalDeviceFeatures2 query{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,&available};
+        vkGetPhysicalDeviceFeatures2(phys,&query);
+        if(!available.shaderOutputLayer)fatal("native MSM2 vertex-layer output is unavailable");
+        f12.shaderOutputLayer=VK_TRUE;
         f12.bufferDeviceAddress = VK_TRUE;
         // Original CS_GenerateUberBrdfWorkQueues indexes its eight append UAV/counter texel buffers.
         f12.shaderStorageTexelBufferArrayDynamicIndexing = VK_TRUE;

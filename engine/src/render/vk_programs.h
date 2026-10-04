@@ -172,6 +172,10 @@ class Programs {
     std::optional<VkCompareOp> depthCompare={}; // explicit native comparison, otherwise the existing reversed/inclusive state
     bool depthWrite=true;
     bool conservativeRaster=false; // native raster23: hardware overestimate, no extra dilation
+    // Native indexed subset range (2b08dc0). An absent count preserves whole-mesh draws.
+    std::optional<uint32_t> indexCount={};
+    uint32_t firstIndex=0;
+    int32_t baseVertex=0;
   };
 
   Programs();  // owns a descriptor-buffer Context for offscreen runs

@@ -84,6 +84,19 @@ void skinHeroMesh(Programs& gpu, const std::vector<uint32_t>& program, Msm2Mesh&
 void setHeroPose(HeroFrame& frame, const Msm2Hero& hero, const msm2::pose::Pose& current, const msm2::pose::Pose* previous);
 // Native2aea880's depth1 and raster2/23, decoded from the installed fixed-state tables.
 void msm2VoxelRasterDepth(Programs::Draw& draw,const Msm2FixedStates& fixed,uint32_t rasterIndex);
+struct HeroVoxelDraw {
+    std::array<uint32_t,4> entry; // native MatDraw prefix, not the caster entry layout
+    uint32_t count,instances,firstIndex;
+    int32_t baseVertex;
+    uint32_t firstInstance,rasterIndex;
+};
+// Packed VS_DefaultMaterialForward/GS_DefaultMaterialVoxel and caller-selected
+// native pixel program. Supplemental b3/b8/b11,t68,primary/samplers and six live
+// volume UAVs are required caller inputs; this never creates a lighting environment.
+uint32_t drawHeroVoxelMesh(Programs& gpu,Msm2Mesh& mesh,const Msm2VoxelProgram& program,
+                          const HeroVoxelDraw& draw,HeroFrame& frame,Programs::Targets& targets,
+                          const Msm2FixedStates& fixed,const Programs::Resources& supplemental,
+                          HeroGpu::Mesh* resident=nullptr);
 // Prepare once before shadow casting; the later colour samples reuse these same current/prior GPU outputs.
 void skinHero(Programs& gpu,const std::vector<uint32_t>& skinProgram,Msm2Hero& hero,HeroFrame& frame,
               HeroGpu* resident = nullptr);

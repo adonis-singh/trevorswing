@@ -270,9 +270,66 @@ void drawMesh(Programs& gpu,Msm2Mesh& m,const Msm2Hero::Material& mat,HeroFrame&
         r.buffers.insert(r.buffers.end(),special->buffers.begin(),special->buffers.end());
         r.images.insert(r.images.end(),special->images.begin(),special->images.end());
         r.samplers.insert(r.samplers.end(),special->samplers.begin(),special->samplers.end());
+        r.residentImages.insert(r.residentImages.end(),special->residentImages.begin(),special->residentImages.end());
+        r.storageImages.insert(r.storageImages.end(),special->storageImages.begin(),special->storageImages.end());
+        r.nullSampledImages.insert(r.nullSampledImages.end(),special->nullSampledImages.begin(),special->nullSampledImages.end());
     }
     gpu.draw(d,r);
 }
+}
+uint32_t drawHeroVoxelMesh(Programs& gpu,Msm2Mesh& mesh,const Msm2VoxelProgram& program,
+                          const HeroVoxelDraw& source,HeroFrame& frame,Programs::Targets& targets,
+                          const Msm2FixedStates& fixed,const Programs::Resources& supplemental,
+                          HeroGpu::Mesh* resident) {
+    if(program.vs.empty()||program.gs.empty()||program.ps.empty())
+        throw std::invalid_argument("native voxel programs absent");
+    if(source.entry[0]&6)throw std::invalid_argument("procedural voxel vertices require their native source provider");
+    if(source.instances>1)throw std::invalid_argument("native voxel packet has only one instance entry");
+    if(size_t(source.entry[2]&0x3ffff)*16>=mesh.subsets.size())
+        throw std::invalid_argument("native voxel subset record absent");
+    if(!targets.colour.empty()||targets.width!=frame.width||targets.height!=frame.height)
+        throw std::invalid_argument("native voxel attachment layout differs");
+    const auto uniform=[&](uint32_t slot,size_t words) {
+        return std::any_of(supplemental.buffers.begin(),supplemental.buffers.end(),[&](const auto& b) {
+            return b.at.set==0&&b.at.binding==slot&&!b.at.element&&b.kind==Programs::BufferKind::Uniform&&
+                   ((b.resident&&b.resident->bytes>=words*4)||(b.data&&b.data->size()>=words));
+        });
+    };
+    if(!uniform(3,56)||!uniform(8,8)||!uniform(11,48))
+        throw std::invalid_argument("native voxel supplemental constants absent");
+    if(std::none_of(supplemental.buffers.begin(),supplemental.buffers.end(),[](const auto& b) {
+        return b.at.set==1&&b.at.binding==68&&!b.at.element&&b.kind==Programs::BufferKind::UniformTexel&&(b.resident||b.data);
+    }))throw std::invalid_argument("native voxel procedural source binding absent");
+    if(std::none_of(supplemental.images.begin(),supplemental.images.end(),[](const auto& i) {
+        return i.at.set==1&&!i.at.binding&&!i.at.element;
+    })&&std::none_of(supplemental.residentImages.begin(),supplemental.residentImages.end(),[](const auto& i) {
+        return i.at.set==1&&!i.at.binding&&!i.at.element&&i.type==VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    }))throw std::invalid_argument("native voxel primary texture absent");
+    for(uint32_t slot:{2u,4u,5u})if(std::none_of(supplemental.samplers.begin(),supplemental.samplers.end(),[&](const auto& s) {
+        return s.at.set==3&&s.at.binding==slot&&!s.at.element;
+    }))throw std::invalid_argument("native voxel required sampler absent");
+    uint32_t size=0;
+    for(uint32_t slot=0;slot<6;++slot) {
+        const auto i=std::find_if(supplemental.residentImages.begin(),supplemental.residentImages.end(),[&](const auto& image) {
+            return image.at.set==5&&image.at.binding==slot&&!image.at.element;
+        });
+        if(i==supplemental.residentImages.end()||i->type!=VK_DESCRIPTOR_TYPE_STORAGE_IMAGE||!i->surface||
+           i->surface->imageType!=VK_IMAGE_TYPE_3D||i->surface->format!=VK_FORMAT_R32G32_UINT||
+           i->surface->width!=i->surface->height||i->surface->width!=i->surface->depth||
+           (size&&size!=i->surface->width))throw std::invalid_argument("native voxel six-volume layout differs");
+        size=i->surface->width;
+    }
+    if(!size)throw std::invalid_argument("native voxel volume extent missing");
+    Programs::Draw draw{&program.vs,&program.ps,0,frame.width,frame.height,{},&mesh.indices,nullptr,&targets};
+    draw.gs=&program.gs;draw.nativeClipY=true;draw.residentIndices=resident?resident->indices.get():nullptr;
+    draw.indexCount=source.count;draw.firstIndex=source.firstIndex;draw.baseVertex=source.baseVertex;
+    draw.instances=source.instances;draw.firstInstance=source.firstInstance;
+    msm2VoxelRasterDepth(draw,fixed,source.rasterIndex);
+    if(!source.count||!source.instances)return 0;
+    const Msm2Hero::Material noGraph{};
+    drawMesh(gpu,mesh,noGraph,frame,source.entry[2]>>18,source.entry[1],resident,nullptr,nullptr,
+             draw,&supplemental,{},source.entry);
+    return 1;
 }
 uint32_t drawHeroFurMesh(Programs& gpu,Msm2Mesh& mesh,const FurGpu& material,
                         const Msm2FurGpu& batch,const Msm2FurState& state,const std::array<uint32_t,4>& entry,

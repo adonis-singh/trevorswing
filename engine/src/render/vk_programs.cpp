@@ -745,6 +745,11 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
       throw std::invalid_argument("invalid draw depth comparison");
     if(d->conservativeRaster&&!conservativeRasterization_)
       throw std::invalid_argument("native conservative rasterization is not enabled on this device");
+    if(d->indices) {
+      if(d->indices->size()>UINT32_MAX||uint64_t(d->firstIndex)+d->indexCount.value_or(uint32_t(d->indices->size()))>d->indices->size())
+        throw std::invalid_argument("indexed draw range outside source buffer");
+    }else if(d->indexCount||d->firstIndex||d->baseVertex)
+      throw std::invalid_argument("indexed range requires an index buffer");
   }
   if (d && !r.storageImages.empty()) Fail("storage images are for compute");
   if (d && d->residentIndices && (!d->indices || d->residentIndices->device_ != device_ ||
@@ -1219,7 +1224,8 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
       const VkBuffer indices = d->residentIndices ? d->residentIndices->buffer :
                                  bound.HostBuffer(d->indices->data(), d->indices->size() * 2, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
       vkCmdBindIndexBuffer(cb, indices, 0, VK_INDEX_TYPE_UINT16);
-      vkCmdDrawIndexed(cb, uint32_t(d->indices->size()), d->instances, 0, 0, d->firstInstance);
+      vkCmdDrawIndexed(cb, d->indexCount.value_or(uint32_t(d->indices->size())), d->instances,
+                       d->firstIndex,d->baseVertex,d->firstInstance);
     } else {
       vkCmdDraw(cb, d->vertices, d->instances, 0, d->firstInstance);
     }
