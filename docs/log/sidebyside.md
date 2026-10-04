@@ -2,6 +2,31 @@
 
 ## Handoff
 
+- Delivery priority 10-04 18:30: Phase 1 Peter Fall→Swing→release with
+  host-integration. Current 8bac3bf3e/core72f006 run completes420 rows;318/327
+  playing,root24.4deg,voice/facing0. Feel retains two camera failures (first93,
+  rendered GTA predecessor→rawFollow cut0.45m>.24m). Host owns same-frame
+  commanded-camera telemetry and stage proof; raw diagnostics stay preserved.
+  Diff passes under existing geometry split131, not a complete Feel verdict.
+  Viewed delivery-sheet.jpg:Trevor jumps off roof,swings,releases,falls by facade.
+  Data/gta/sessions/phase1-fall-delivery-20261004-184057 contains original capture,
+  CSVs,loaded-core provenance and delivery-gates.json. No READY/video shown.
+- The paired plugin renderer now rejects missing rows rather than omitting them.
+  Original rt140 source has21 holes in0..419 (old renderer silently encoded399).
+  All four saved Peter rt140 sources have holes. Landing477→560 has2.653s but
+  real video507 is missing. Existing source/config/acceptance remains retained.
+  Five actual reader coverage cases pass before opening a decoder; original
+  recorded f64 row durations now reach the existing encoder schedule. Unequal
+  duration fixture has correct five packets within one60Hz presentation tick.
+  Original420 rows sum8.983814s (old one-row/60Hz output was7s); no raw capture,
+  runtime physics,tuning,limits or split changes. Evidence delivery-fall/.
+- Host requested one repaired reference. Preserve original seven controls and
+  their measured game-time spans, rounded cumulative endpoints to milliseconds;
+  new actual native PAD/dt is authoritative for the host. Original legacy source
+  lacks pad_ms/script snapshot, so new frame count is not promised560. Prepared
+  durations398/1287/223/164/993/3947/5831ms; current57/2778 spec union and installed
+  DLL unchanged. Native main render_view role still requires independent proof;
+  no nearest-eye substitution or matched final-view claim.
 - Current owner msm2-harness continues preserved SBS worktree; no active game/render/SBS job.
   Exact native graph/playback/pose/draw readers and selected entry142/364/668 are published.
 - Final camera provenance remains incomplete. The repaired daily world-view census

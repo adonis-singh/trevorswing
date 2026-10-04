@@ -66,7 +66,8 @@ held for PROBE_TURN rows): the first video frame from which the image shifts sid
 the screen region with the strongest correlation peak) on three frames in a row. Overlays: script
 frame, hero state (MSM2 state_enter; host: traversal state or "gta"), speed, camera distance to the hero's
 pitch_pivot (host: the plugin's cam_* columns to the feet + 0.02 m; MSM2: msm2rec, hooks mover_frame_b / fc_pivot_m);
-strip chart of both speeds.
+strip chart of both speeds. Missing paired rows reject encoding; output follows MSM2
+recorded frame durations so the comparison preserves its simulation clock.
 """
 import argparse
 import atexit
@@ -1458,7 +1459,7 @@ def font(size: int):
 def encode_pair(out: Path, ss: list[int], mv: dict, gv: dict, mframes, gframes, mt: dict, gt: dict,
                 ltitle: str, rtitle: str, lshort: str, s_from: int, s_to: int, entry=None,
                 dts: list[float] | None = None) -> int:
-    """One SBS encoder; native output uses actual script-row durations at 60 fps, plugin output keeps its cadence."""
+    """One SBS encoder; recorded script-row durations preserve the original simulation clock at 60 fps."""
     try:
         mcur, gcur = next(mframes), next(gframes)
     except BaseException:
@@ -1543,15 +1544,18 @@ def render(gdir: Path, name: str, s_from: int | None, s_to: int | None, out: Pat
     if entry:
         s_from = max(s_from, entry[0])
     s_to = cfg["window"][1] if s_to is None else s_to
-    ss = [s for s in range(s_from, s_to) if s in mv and s in gv]
+    ss = list(range(s_from, s_to))
     if not ss:
         raise RuntimeError("no script frames with both videos")
+    missing = {"msm2": [s for s in ss if s not in mv], "host": [s for s in ss if s not in gv]}
+    if any(missing.values()):
+        raise RuntimeError(f"incomplete paired reference/host frames: {json.dumps(missing)}")
     lwant = sorted(set(mv[s] for s in ss))
     mframes = decode(lsrc / "video.mp4", lwant)
     gframes = decode(gdir / f"sbs_{name}.mkv", sorted(set(gv[s] for s in ss)))
     out = out or gdir / f"sbs_{name}.mp4"
     encoded = encode_pair(out, ss, mv, gv, mframes, gframes, mt, gt, ltitle, "Host build: Trevor in GTA V",
-                          lshort, s_from, s_to, entry)
+                          lshort, s_from, s_to, entry, dts=msm2_dts(cfg))
     def events(track: dict) -> list:
         ev = []
         for s in range(s_from, s_to):
