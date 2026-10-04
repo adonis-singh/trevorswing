@@ -2266,3 +2266,14 @@ Evidence `data/scratch/engine-ambient/probe/time-clock-*`; fullboot neverreturne
   slice32roots checked. First provider-fixture failure retained, runtime
   unchanged; FX/audio/heap/virtual/math providers remain mandatory. Evidence
   data/scratch/physics-runtime/contact-reactions-fixed. No liveGame/Feel claim.
+
+2026-10-04 05:18 — lead: native Settings type registry4bc27964f shared
+Linux/Windows+native/portable2/2PASS;each240k map calls/2000 registrations,
+5227DIV faults/4119allocations/3589frees,combined10.049M retained-state/order0.
+Actual Scene metadata registered;Settings heap/profile grammar/Game Actor
+producer remains open. Run inputguard7c003 stops frozen Mileschain6476 abort
+without concealing missing points:166960checks/112FAIL,15typed capture gaps.
+Repaired Miles packet/clock reader ae1497b82 passes8637/0 across9Run counters
+with0desync;only changed targeted inputs,Run14 immutable. Evidence
+scratch/lead/{game-loop/settings-registry,run-avoid-coverage,run-boundaries/send-inputs}.
+No new Feel acceptance or live-actor hosting claim.

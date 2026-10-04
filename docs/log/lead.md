@@ -1350,3 +1350,37 @@ No game/image/Feel claim. Exact native inputs SHA256 captured before launch,
 tuning+published-source fingerprints unchanged afterwards.
 Evidence scratch/lead/camera-nightly-roles/{revision.txt,recording-sha256.txt,
 input-sha256.txt,input-after.txt,check.log,results.json}; no full-suite rerun.
+
+2026-10-04 05:18 — Native type registration and repaired Run inputs
+
+4bc27964f implements native3093290 map constructor,3095330 fixed-storage setup,
+3093cf0 matching/empty-slot search,3093350 insertion/retained growth and30bc4c0
+DDL type registration. Each native/portable path checks240k map calls plus2000
+type registrations (667 first-use),5227 original division faults,4119 allocation
+and3589 release callbacks;10,049,455 combined retained-buffer/error/order checks0.
+Actual Scene metadata a003090 is registered into the native0x4b000 backing
+store;ready-byte/no-key/full-table/allocation-failure and callback mutation
+branches preserve native write/read order. Original map and registration bodies
+remain unmodified; external heap allocation/free services are required. Shared
+Linux/Windows build and settings_input_oracle/settings_input_portable2/2PASS.
+No Settings heap/profile statement parser/Game Actor hosting claim.
+Evidence scratch/lead/game-loop/settings-registry and published CTest LastTest.log.
+
+7c003be4e RunFrame/RunEnter reader validates recorded positive avoidance count
+against actual captured bytes at36-byte native stride, with no16-entry limit.
+Missing/unreadable headers or points report failed input coverage before any
+replay;each independent subsequent call still starts from its own recorded PRE.
+Frozen testset.1004-0159/swing_jump_chain now completes166960checks/112FAIL,
+instead of aborting at6476. Fifteen captures (14motion+1enter) contain17..19
+points but only576 bytes;those remain explicit failures. Original Run14 pin
+and abort logs are unchanged. Shared Linux/WindowsPASS.
+Evidence scratch/lead/run-avoid-coverage/{revision.txt,headcheck.log,check.log}.
+
+ae1497b82 uses repaired rn_sendupd PRE packet/type/clock to reproduce the native
+3678e20 driver+108 timestamp write after its unsigned serialized-size<=125 gate.
+Clock conversion uses portable simd.h;missing required input remains failed
+coverage,never POST-state substitution. Shared Linux/WindowsPASS. Actual repaired
+Miles dev/miles_retained_graph_1004 passes8637checks/0 across all9populated
+counters,69frame/8phaseB calls and0desync. All16native packet sizes33 and clocks
+are readable;69count-sized point captures complete (counts0). No full-suite
+repeat/render/Feel claim. Evidence scratch/lead/run-boundaries/send-inputs.
