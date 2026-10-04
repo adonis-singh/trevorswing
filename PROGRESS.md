@@ -3482,6 +3482,16 @@ order0,2550aliases/18510notifications/33305deletes. Original parent+name setters
 intact; allocator/catalogue/free-slot/insertion services required. Typed resource/
 Scene/loader/components/Game Actor stillopen,noFeel. Evidence actor-create.
 
+### 2026-10-04 12:07 — Native Actor component list
+
+anim-blend ports ComponentPriusList29bf5a0/29bf720/29bf510 with actual type
+lookup, named heap and reference-release services still mandatory. Shared
+6d7c3d920 Linux/Windows+9/9PASS14.84s; native+portable each60196 retained
+roots/300980 whole-list/entry/heap/result/order checks0,242588 releases and
+12459 live allocation rereads. Initial missing StackLimit fixture fault retained;
+corrected actual-thread stack bounds leave original parents/probe/CRT intact.
+Evidence components/stack-tests.log; no live Actor, wholegraph or Feel claim.
+
 2026-10-04 11:54 — anim-blend: bitmapInit312b720+clothnative gravitytracking
 a9d50f6d5 Linux/Windows+9/9PASS24.27s;nativeportable each47275Init roots/17272
 actual Init-lifetime chains/10000 backingaliases,435449new/3900501total checks0.

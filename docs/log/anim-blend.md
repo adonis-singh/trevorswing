@@ -2207,3 +2207,32 @@ two3600-frame YoungPeter task lifetimes321120000 floats0,teardown baseline
 and other Actor/cloth checks pass. Evidence bitmap/{init-*,gravity-*} plus exact
 published CTest LastTest.log. Actual Actor/components/owned backing providers
 remain required; no wholegraph,live Actor or Feel claim.
+
+### 2026-10-04 12:07 — Native ComponentPriusList storage and teardown
+
+New msm2/components.h and port/actor/components.cpp expose Init29bf5a0,
+InitPointers29bf720 and Destroy29bf510. Inputs retain actual authored32-byte
+entries, offset/pointer payloads and source backing. Registry lookup, named heap
+allocation/free and object reference release remain required services. Positive
+entries retain their registry type across allocation; size is reread after each
+callback/copy, rows publish payload offset/size as nativeu16, and the live count
+field is incremented in native order. No class factory or backing is invented.
+Destroy holds signed-u16 count while rereading the allocation per release and
+the final free-size flag; it preserves trailing list storage. Transient pointer
+arrays require the original nonnegative input-count domain.
+
+Shared5852a6fbd Linux/all-targets+Windows pluginPASS; initial native and portable
+fixtures faulted in original __chkstk at GS+10 before a comparison because the
+fixture had no TEB.StackLimit. The corrected fixture supplies actual pthread
+mapped stack bounds; original parents, stack probe and installed WineUCRT
+memcpy/memset remain unpatched. No production port change from this fault.
+First logs components/tests.log and first-fault.log retained.
+
+Final shared6d7c3d920 Linux/Windows+9/9PASS14.84s. Native and portable each60196
+retained roots/300980 whole-list/entry/heap/result/order comparisons0;499892
+registry lookups,28389 allocations,836 allocation failures,242588 releases,
+20015 frees,12459 allocation rereads,16 wrapped size cases and1000 entry aliases.
+All seven prior Actor/bitmap/gravity regressions pass. Evidence components/
+stack-{headcheck,tests}.log plus exact published CTest LastTest.log. Lead retains
+ActorAsset/manager placement; actual registry/heap/refcount producers and Game
+Actor remain required. No live Actor, wholegraph or Feel claim.
