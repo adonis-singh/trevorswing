@@ -1462,3 +1462,23 @@ It controls only original RDTSC/shared-time reads on an alternate signal stack.
 Shared01f849e4f native/portable2/2 pass9.07s, retaining all256 entries/192 retained/
 1539 fullCPU-stack-image-clock comparisons0 per side. This is a test helper,
 not a physical runtime clock provider.
+
+
+2026-10-04 11:44 — shared clock CPU proof:826d0cb89→898c63063, complete536B writer+
+117B counter,20k original/15kretained/80,001 wholeELF-page-service-order checks0;
+178,633 observed native stores,6,211 TZ/3,801 DST,allthree monotonic paths +4k
+no-page. Generic native ELF mapper factored from existingclock oracle;500k
+conversion/1M0 unchanged. Cold sentinels bias65535/year−1 corrected6d44→ea63,
+80,002checks0,1/1PASS1.10s. Platform32ACK adds actualwall/sec-usec andmonotonic/
+sec-nsec getters only; existingwindow/observer code preserved. New realcache
+source1a183 queued,watcher20582 active. Physicalcounter6102 queued behindit;
+removes3GHz/+100read stand-in,addsindependent1024bootcounter brackets. Do not
+claim positiveOS binding until saved watcherlog. Fullboot hasNEVERreturned.
+
+Actualsource1a1830da1 published4d2c990c4 Linux/Windows+5/5PASS11.50s. Independent
+wall/raw/monotonic64brackets+actualworker64waits+1024physicalRDTSC/1670checks0,
+138UIcalls. CachedLow remainsunchanged duringreal2mswait;onlyexplicitrefresh
+advancesit,within actualgettimeofday brackets. Threeuninitializedguards+
+duplicateinit reject,offUIgetter reject. Oldguard1539each/sharedwriter80002/
+conversion1M0 retained. Watcher20582complete0; physicalbootclock6102 remains
+queued,newwatcher57622 runs ONLYchanged actualsource test afterpublish.

@@ -3497,3 +3497,12 @@ Native15f0a0 reads camCinematicDirector,not input controller;labels corrected
 and narrow owner transfers acknowledged. Only2 native instructions added,all
 1293 previous DD bodies exact. Actual camera/player/profile/frame providers,
 seats/IK/Game remainopen,no live/Feel. cinematic-getter/shared/verdict.json.
+
+
+2026-10-04 11:46 — engine-ambient: actual protected clock sources4d2c990c4
+Linux/Windows+5/5PASS11.50s. Shared writer native20k/15kretained/80002wholeELF-
+page-call/write-order0,178633observedstores/6211TZ/3801DST; cold sentinels retained.
+Actual64 wall/raw/mono brackets+64worker waits+1024physicalRDTSC/1670checks0,
+138UIcalls; cache changes only on explicit refresh. Oldguard1539 each+conversion
+1M0 unchanged. Runtime refresh scheduling/zone PEB/first input/window lifecycle
+and boot return stillrequired; no liveworld/Feel. protection-time-shared.log.

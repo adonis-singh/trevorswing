@@ -965,3 +965,36 @@ It controls only original RDTSC/shared-time reads on an alternate signal stack.
 Shared01f849e4f native/portable2/2 pass9.07s, retaining all256 entries/192 retained/
 1539 fullCPU-stack-image-clock comparisons0 per side. This is a test helper,
 not a physical runtime clock provider.
+
+
+### Shared-time writer and actual sources (2026-10-04 11:44)
+
+`boot/shared_time` ports the complete installed wineserver set_current_time
+2af40 (536B) and monotonic_counter58370 (117B). Required services preserve the
+separate gettimeofday, raw/fallback clock_gettime, time, gmtime, localtime and
+mutating mktime calls. Signed arithmetic, the year/bias/DST cache and exact
+high2/low/high1 page-write order are retained. Cold .data sentinels are bias65535
+and year−1; other fields start at their native BSS zeros. The native main_loop
+sets server_start_time only after its initial update. It refreshes after actual
+epoll/poll returns; no fixed16ms timer follows from the measured cache lag.
+
+Published898c63063 passes20,000 original writer/counter calls with15,000 retained
+states and80,001 whole-ELF/page/service-call/write-order checks0, including4,000
+no-page,6,667 raw,6,667 monotonic fallback,6,666 wall fallback,6,211 timezone and
+3,801 DST branches. All178,633 page stores are observed at their original
+instructions; original code and monotonic_counter are intact. Updatedea63d7ae3
+also checks actual cold sentinels:80,002 checks0,1/1PASS1.10s. The shared ELF
+oracle mapper replaces the prior duplicate in clock.cpp; existing500,000
+conversion calls/1M checks0 remain exact. These tests control OS leaves and do
+not supply runtime scheduling. Evidence: boot/shared-time-{shared,cold-shared}.log.
+
+The actual-source binding is queued separately: ProtectionTimeSource borrows
+PlatformVideo and the synchronous UI executor, retains the checked cache, and
+uses actual wall/raw/fallback monotonic/calendar services plus the physical
+simd RDTSC boundary. No cache read refreshes itself. Startup/refresh-before-init
+and unavailable-service guards remain explicit. Published4d2c990c4 passes64 independent wall/raw/monotonic brackets,64 retained
+cache waits/refreshes and1024 physical reads/1670 checks0 through138 actualUI
+calls. All5 clock/guard tests pass11.50s; old guard1539 each,shared writer80,002
+and conversion1M checks remain exact. Runtime scheduling is still required;
+full startup has never returned and first native posted input,
+window lifecycle, protected-zone PEB and domain initialization remain required.
