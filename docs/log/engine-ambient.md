@@ -1611,3 +1611,28 @@ metadata +independent RECORD proof; I keep boot bridge/server. No platform edits
 All own watcher sessions71408/81544/2018 and event/key jobs completed0. No own
 game/process lock or active detached SDK. Hardware message/queue source ASMs
 remain useful prerequisites; no cleanup notice/deletion yet.
+
+2026-10-04 18:16 — native server queue composition and clocks.
+52f2646df→d3f9d5a7c coalescing: each nativeportable100k/418183 whole-arena0,
+17700finds/62306merges/12698aliases,6/6PASS0.25s. Complete2795B queue parent
+51dd→58e9 first2FAIL trial85: lock keyed on highbits in port, actual bits&5.
+Corrected684214e21→678e45b54 each100k/300001whole arena/globals/order0,8/8PASS.
+a19307256→3e47c3a9e removes two controlled key-writer slots; original454b0/44b70
+retained inside queue,100k/300001each0,8/8PASS1.17s. Existing100k generator
+retained.8f5bd3743→b2e06c85d adds actual finder44cf0→queue: each100k/6000010,
+1004hotkeys/48488queued,10/10PASS2.41s. Native parent/find/key/coalesce bodies
+unpatched; required actual window visibility/tree/thread services controlled.
+Source cursor history preserves padding, queue masks/order/seqlock/live records;
+no captured keyboard state or constructed desktop/thread provider. Queue tests'
+service diagnostic counts include both executions; root/queued/hotkey counts are
+native-only. First failed logs retained; no full boot/Game return.
+25bbf24bd→5b065f305 exposes canonical58370 sampleMonotonicCounter, reused by
+shared writer without changing old inputs. Each nativeportable20k fresh roots/
+80000whole image/state/clock-order0; original writer80002 unchanged. Actual
+ProtectionTimeSource getters bracket fresh100ns RAW samples and preserve
+cached fields;3018actualUI/cache/physicalRDTSC checks0,5/5PASS5.63s. All shared
+Linux/Windows builds pass. Evidence hardware-{coalesce,queue,queue-keys,window}-
+shared.log and server-clock-shared.log. Actual rawInput/hook/desktop/window/heap
+registration/dequeue remains required; mouse server request parent currently
+queued4253343bd, no new verdict yet. Renderer original X11 packet proof received
+e3ded8ff1; no platform/header edits from me.

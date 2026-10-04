@@ -4077,3 +4077,12 @@ each160k/960k state/order0,5599DIV/33029rollback. Real64 original/runtime TLSF
 chains10560 heap/offset/size/payload0,1.56M bytes/704 reuse frees;prior physical
 and linear inputs unchanged. Actual profile/pool/type/Actor/Game startup open,
 no live/Feel. Evidence game-loop/heap-backing;docs/log/lead.md.
+
+2026-10-04 18:16 — engine-ambient native input server CPU: published original
+queue/key-writers/finder composition b2e06c85d nativeportable each100k/600001
+whole arena/globals/order0,10/10PASS2.41s; previous100k parent inputs retained.
+First lock-gate failure preserved then corrected. Canonical fresh counter
+5b065f305 each20k/80000state/order0, old cached writer80002 retained;actual
+UI/cache/physical clocks3018/0,5/5PASS5.63s. Linux/Windows PASS. Required live
+desktop/window/thread/raw/hook/heap/dequeue remains; no posted-input/boot-return.
+Evidence scratch/engine-ambient/boot/hardware-window/server-clock-shared logs.

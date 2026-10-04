@@ -1181,3 +1181,37 @@ existing packet clock/root/modifier/button fields. The runtime bridge must
 consume that proof before calling event CPU code; later SDL/current-state
 queries cannot reconstruct a missing packet. Desktop/thread registration,
 hardware queue construction, actual posted-input and lifecycle remain open.
+
+### Native server queue and fresh counter (2026-10-04 18:16)
+
+`boot/hardware_queue.cpp` ports the installed server parent `45700` plus shared
+key writers `454b0`/`44b70` and target finder `44cf0`. Message/list storage remains
+server-owned. Desktop `+150` points to the live shared state; its sequence is at
+`-10`, asynchronous keys at `+20`, and generation at `+128`. Thread input `+188`
+points to shared capture/focus/active and synchronous keys `+34`, lock count
+`+134`. Messages keep their native 88-byte layout; hardware list sentinel is
+input `+58`. No window/thread records are manufactured by these CPU functions.
+
+The parent preserves cursor-history padding and ring arithmetic, hotkey
+conversion, native target/registration suppression, wheel signed accumulation,
+coalescing/list splice, result cancellation, heap release and queue wake order.
+Native key locking is gated by wake bits `&5` (key or mouse button), independently
+of high wake bits. The first parent check caught the wrong gate, then the corrected
+shared pin passed. `HardwareQueueState` borrows actual cached server time, last
+input time and cursor history; used external operations require their services.
+
+Shared `b2e06c85d`: native/portable original finder→queue chains each100k/600001
+whole-record/global/order checks0,1004 hotkeys and48488 queued. Previous100k
+controlled-target parent inputs, key writers, allocation and coalescing tests
+retained:10/10PASS2.41s, Linux/Windows. This proves CPU composition against the
+original parents, not live registration or a posted message reaching GTA.
+
+`sampleMonotonicCounter` is the sole `58370` implementation, now shared between
+the cached writer and fresh input samples. RAW→MONOTONIC→retained wall/start
+fallback is unchanged; no clock/cache writes occur during sampling.
+`ProtectionTimeSource::monotonicCounter()` uses required actual UI/OS providers;
+`cachedMonotonicTime()` only reads retained state. Shared `5b065f305`: each
+native/portable20k direct counter roots/80000 whole-image/state/order0 plus
+old writer80002 unchanged; actual fresh brackets/cache preservation3018/0.
+Five checks pass5.63s, Linux/Windows. Actual desktop/thread/window/raw-input/hook
+registration, message dequeue, NT state and full boot return remain required.
