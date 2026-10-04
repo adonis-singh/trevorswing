@@ -3868,3 +3868,11 @@ image/buffer/order/register/lifetime0,39,561 server/4947 close calls;SDK120/2705
 thread/debug-object state, PEB and posted/lifecycle providers remain required;
 full startup has never returned. Evidence scratch/engine-ambient/boot/{thread-
 context,process-debug}-shared.log, ordinary SDK captures under probe/.
+
+2026-10-04 16:58 — vehicle-runtime: native seatdescriptor e8de40/tails and
+e89bb0/16d3980 predicates publisheddf873512e, shared22dcc3ee Linux/Windows
++5/5PASS5.91s. Nativeportable each100k/6.8M fullCPU/stack/state0,old18modes
+66.5M0; shared19modes73.3M0+full45held/225engine0,38SHAexact. Tenpartial
+copies retired,existing133ced0 reused. Actualvehicle/seatplacement/IK/Game
+providers open;34 frozenplayer-task routes stillrunning,no live/Feel.
+Evidence construction/task-queries/shared;docs/log/vehicle-runtime.md.

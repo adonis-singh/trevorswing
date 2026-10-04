@@ -1710,3 +1710,13 @@ therefore preserves allheld physics callbacks; no whole-session/native driving
 acceptance. Evidence model-predicates/physics-shared/{verdict.json,aggregate.log,
 snapshot.sha256,snapshot-check.log}. Outer watcherexit0/shared+physics statuses
 COMPLETE; safe to retire this finishedjob, not relaunch it.
+
+2026-10-04 16:58 — canonicalseat3 shared COMPLETE
+
+Source23158ccc2 publisheddf873512e; frozen22dcc3ee834d4d57461954f1b69dc0d
+43750d4c1. All19modes73.3M0,five focusedCTests5.91s,full45held
+port-native0+225 enginechecks0,38 sourceSHAexact. New100k/6.8M0 andexact
+positive/null/membership/mapping counts matchdevelopment. No oldnative
+branches/services/recordings/defaults changed. Recording34player-task routes
+continue on SAMEpin; original-recorded failures separate, no live/DRIVING1/Feel.
+Evidence task-queries/shared/{verdict.json,aggregate.log,source-check-final.log}.
