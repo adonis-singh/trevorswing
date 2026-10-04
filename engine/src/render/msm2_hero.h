@@ -332,7 +332,8 @@ struct Msm2BufferReadyServices {
 bool msm2BufferReady(std::span<uint8_t> buffer,Msm2BufferReadyServices& services);
 struct Msm2BufferCopyGpu {uint64_t resource,source;std::array<uint32_t,6> box;};
 //Complete2c901e0 packet: native resource/mapped base at+40/+48, signed source
-// offset, wrapped destination limit. Required2c572b0 uses flag1/subresource0/pitches0.
+// offset, wrapped destination limit. Original2c572b0 routes resource/box to
+// device vf48; its unused flag1 argument is overwritten. Subresource/pitches0.
 Msm2BufferCopyGpu msm2BufferCopyGpu(std::span<const uint8_t> registry,uint32_t destinationOffset,
                                   int32_t sourceOffset,uint32_t bytes);
 

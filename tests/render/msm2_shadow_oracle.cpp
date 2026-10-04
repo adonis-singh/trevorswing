@@ -343,6 +343,7 @@ uint32_t readyCase,readyProgress,readyThreshold,readyWaitCount;
 std::array<uint64_t,4> readyFences{};
 std::array<uint64_t,2> readyAllocations{};
 uint64_t readyWaitOwner;
+uint64_t readyCopyDevice;
 size_t readyAliasCopies=0;
 std::vector<tse::Msm2BufferCopyGpu> readyPackets;
 void readyMutation(std::span<uint8_t> buffer,bool progress) {
@@ -361,8 +362,8 @@ MSABI void readyWait(void* source,uint64_t fence,uint32_t count,uint64_t owner,u
 MSABI void readyAdvance() {
     calls.push_back(42);if(++readyProgress>=readyThreshold)readyMutation(readyNative,true);
 }
-MSABI void readyCopy(uint64_t resource,uint8_t flag,uint32_t subresource,const uint32_t* box,uint64_t source,uint32_t rowPitch,uint32_t slicePitch) {
-    if(!(readyNative[4]&0x40)||flag!=1||subresource||rowPitch||slicePitch)std::abort();
+MSABI void readyCopy(void* owner,uint64_t resource,uint32_t subresource,const uint32_t* box,uint64_t source,uint32_t rowPitch,uint32_t slicePitch) {
+    if(reinterpret_cast<uint64_t>(owner)!=readyCopyDevice||!(readyNative[4]&0x40)||subresource||rowPitch||slicePitch)std::abort();
     readyAliasCopies+=get<uint64_t>(readyNative,8)==reinterpret_cast<uint64_t>(readyNative.data());
     tse::Msm2BufferCopyGpu packet{resource,source,{}};std::copy_n(box,6,packet.box.begin());readyPackets.push_back(packet);calls.push_back(44);
     if(readyCase%13==0)readyNative[4]&=~0x40u;
@@ -852,11 +853,14 @@ int main() {
     std::fflush(stdout);
     // Original2b3e450 and2c901e0 execute together, including the published40
     // flag observed through an aliased block-count owner. Original2c7dd60 and its
-    // literal-false2c836a0 execute; wait/progress/upload are controlled services.
+    // literal-false2c836a0 and device router2c572b0 execute; only wait/progress
+    // and the terminal device vf48 upload are controlled services.
     std::memcpy(reinterpret_cast<void*>(image.va(0x2b3e450)),bufferReadyCode.data(),bufferReadyCode.size());
     jump(image,0x2ccb310,reinterpret_cast<void*>(&readyWait));
     jump(image,0x3083450,reinterpret_cast<void*>(&readyAdvance));
-    jump(image,0x2c572b0,reinterpret_cast<void*>(&readyCopy));
+    std::array<uint64_t,49> transferVtable{};transferVtable[48]=reinterpret_cast<uint64_t>(&readyCopy);
+    const uint64_t transferObject=reinterpret_cast<uint64_t>(transferVtable.data());readyCopyDevice=reinterpret_cast<uint64_t>(&transferObject);
+    put(reinterpret_cast<void*>(image.va(0xc0afc60)),0,readyCopyDevice);
     using BufferReady=bool(MSABI*)(void*);const auto bufferReady=reinterpret_cast<BufferReady>(image.va(0x2b3e450));
     std::array<uint8_t,0x80> nativeBuffer{},portableBuffer{};
     std::array<std::array<uint8_t,0x20>,2> allocations{};
