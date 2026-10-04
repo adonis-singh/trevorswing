@@ -3022,3 +3022,5 @@ Actor providers still required. settings-embedded-bootstrap;no live/Feel.
 100891 unsupported pairs,whole array/token/Reader/order0;21.773M total0/path.
 Malformed64-bit extent fixed fixtureonly after original GDB proof. Actual
 array orchestration/backends/Actor startup remainsopen. settings-array-element.
+
+2026-10-04 09:03 — world-population: complete9755009af286090 Linux/Windows+55/55PASS37.02s,direct+boot each100k/500k wholeCPU-state-stack-globals-order0;62500creates/50000physics-init/37438responses/12500fail+aliases/20834 scalar mutations. Samepin full45heldtraffic45/0+engine225/0,45captureSHAs retained.130CPU/all43Slice routes,2114 otherf038bodies exact;actual creation/model/physics/boot/frame producers remainmandatory,no live/Feel. Evidence component-creation-shared-suite.log,component-creation-traffic/summary.json;docs/log/world-population.md.
