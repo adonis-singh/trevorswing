@@ -1,5 +1,6 @@
 // Intact DAT1/load/queue/failure parents; placement, failure virtuals and diagnostics are declared boundaries.
 #include "msm2/actor.h"
+#include "msm2/assets.h"
 #include "pe.h"
 #include <array>
 #include <bit>
@@ -185,7 +186,7 @@ int main() {
     const auto parent=reinterpret_cast<void*(MSABI*)(const void*)>(exe.at(0x295bb30));
     const auto origin=reinterpret_cast<const char*(MSABI*)(const void*)>(exe.at(0x295bb70));
     uint64_t rootsCalled=0,checks=0,bytes=0,loaded=0,rejected=0,eventsCalled=0,originalProviders=0,primary=0,secondary=0,aliased=0;
-    for(unsigned operation=0;operation<6;++operation)for(unsigned trial=0;trial<8000;++trial) {
+    for(unsigned operation=0;operation<7;++operation)for(unsigned trial=0;trial<(operation==6?256:8000);++trial) {
         Dirty(state.owner);Dirty(state.records);Dirty(state.payload);Dirty(state.queues);Dirty(state.context);Dirty(state.names);
         std::memset(state.names.data(),'x',state.names.size());state.names.back()=0;
         state.force=uint8_t(trial%17==0);state.warning=uint8_t(trial%2);
@@ -205,12 +206,13 @@ int main() {
         else {Write(record,0x20,trial%4==2?state.names.data()+0x140:nullptr);Write<int32_t>(record,0x2c,int32_t(trial%32));}
         Write(state.context.data(),0x28,state.queues.data()+0x600);Write(state.queues.data(),0x600,state.payload.data());
         if(operation<2)Data(trial);
-        if(operation==2) {
+        if(operation==2||operation==6) {
             static constexpr uint64_t strides[]{0,1,0x30,0x80,0x90,0x100000000,0x8000000000000000,0xffffffffffffffff};
             static constexpr uint32_t highest[]{0,15,0xffffffff,0x7fffffff,0x80000000,0xfffffffe,0x10001};
             static constexpr int32_t capacity[]{-1,0,1,16,32,0x10000,0x7fffffff};
             Write(owner,0x48,strides[trial%std::size(strides)]);Write(owner,0x70,highest[trial%std::size(highest)]);
             Write(owner,0x68,capacity[trial%std::size(capacity)]);
+            if(operation==6) {record[0]=1;record[3]&=uint8_t(~2);Write<int32_t>(owner,0x68,0x10000);}
             if(trial%5==0)Write(owner,0x40,record+0x10);
             const uint16_t count=trial%11==0?0xffff:uint16_t(trial%35);
             Write(owner,0xc0,count);Write(owner,0xd0,count);
@@ -227,18 +229,18 @@ int main() {
         uintptr_t expectedResult=0;
         if(operation==0)expectedResult=prepare(state.payload.data());
         else if(operation==1)expectedResult=load(owner,record,state.context.data());
-        else if(operation==2)queue(owner,record);
+        else if(operation==2||operation==6)queue(owner,record);
         else if(operation==3) {fail(owner,record,index,reason);originalProviders+=trial%4==0;}
         else if(operation==4)expectedResult=uintptr_t(parent(record));
         else expectedResult=uintptr_t(origin(record));
         env.Flags();const State expected=state;const auto events=env.events;++rootsCalled;
         if(operation==1) {loaded+=expectedResult==4;rejected+=expectedResult==5;}
-        if(operation==2) {primary+=Read<uint16_t>(saved.owner.data(),0xc0)!=Read<uint16_t>(expected.owner.data(),0xc0);
+        if(operation==2||operation==6) {primary+=Read<uint16_t>(saved.owner.data(),0xc0)!=Read<uint16_t>(expected.owner.data(),0xc0);
             secondary+=Read<uint16_t>(saved.owner.data(),0xd0)!=Read<uint16_t>(expected.owner.data(),0xd0);}
         eventsCalled+=events.size();state=saved;env.Start(trial,record);uintptr_t actualResult=0;
         if(operation==0)actualResult=PrepareAssetData(state.payload.data());
         else if(operation==1)actualResult=LoadAssetRecord(owner,record,state.context.data(),env);
-        else if(operation==2)QueueAssetRecord(owner,record,env);
+        else if(operation==2||operation==6)QueueAssetRecord(owner,record,env);
         else if(operation==3)FailAssetRecord(owner,record,index,reason,{*env.force,*env.warning},env.constants,env);
         else if(operation==4)actualResult=uintptr_t(ParentAssetRecord(record));
         else actualResult=uintptr_t(AssetOriginDescription(record));
@@ -259,12 +261,27 @@ int main() {
             return 1;
         }
     }
+    msm2::assets::Archives archives(home+"/Games/MSM2");uint64_t authoredBytes=0,authoredRelocations=0;
+    for(const char* path:{"actors/HRM_BDY_firstHero/Hero_SpiderMan.actor","actors/HRM_BDY_firstHero/Hero_MilesMorales.actor"}) {
+        const auto authored=archives.Extract(path);msm2::assets::Dat1 container(authored);
+        const size_t offset=container.base-authored.data();auto owned=authored;auto* data=owned.data()+offset;
+        authoredRelocations+=Read<uint16_t>(data,0xe);
+        Require(prepare(data),"original installed BODY DAT1 validation failed");const auto expected=owned;
+        std::memcpy(owned.data(),authored.data(),owned.size());
+        Require(PrepareAssetData(data),"ported installed BODY DAT1 validation failed");
+        Require(owned==expected,"whole installed BODY DAT1 relocation differs");
+        checks+=3;rootsCalled+=1;authoredBytes+=owned.size();bytes+=owned.size();
+    }
     for(size_t i=0;i<std::size(roots);++i) {
         Require(!std::memcmp(source[i].data(),exe.at(roots[i].rva),source[i].size()),"original load/queue/failure/helper/table changed");++checks;
     }
-    Require(loaded&&rejected&&eventsCalled&&originalProviders&&primary&&secondary&&aliased,"asset loading coverage missing");
-    std::printf("Asset loading:%llu original roots/%llu whole-state-payload-order-result checks0/%llu bytes; loaded%llu rejected%llu events%llu originalvf17%llu queues%llu/%llu aliases%llu; DAT1/endian/name/nativevf17 parents and Actor vtable intact, placement/failure virtual+diagnostic responses controlled; no runtimeActor claim\n",
+    std::printf("Coverage loaded%llu rejected%llu events%llu originalvf17%llu queues%llu/%llu aliases%llu authored%llu/%llu\n",
+        (unsigned long long)loaded,(unsigned long long)rejected,(unsigned long long)eventsCalled,(unsigned long long)originalProviders,
+        (unsigned long long)primary,(unsigned long long)secondary,(unsigned long long)aliased,(unsigned long long)authoredBytes,(unsigned long long)authoredRelocations);
+    Require(loaded&&rejected&&eventsCalled&&originalProviders&&primary&&secondary&&aliased&&authoredBytes,"asset loading coverage missing");
+    std::printf("Asset loading:%llu original roots/%llu whole-state-payload-order-result checks0/%llu bytes; loaded%llu rejected%llu events%llu originalvf17%llu queues%llu/%llu aliases%llu; actual twoBODY %llu bytes/%llu relocations0; DAT1/endian/name/nativevf17 parents and Actor vtable intact, placement/failure virtual+diagnostic responses controlled; no runtimeActor claim\n",
         (unsigned long long)rootsCalled,(unsigned long long)checks,(unsigned long long)bytes,(unsigned long long)loaded,
         (unsigned long long)rejected,(unsigned long long)eventsCalled,(unsigned long long)originalProviders,
-        (unsigned long long)primary,(unsigned long long)secondary,(unsigned long long)aliased);
+        (unsigned long long)primary,(unsigned long long)secondary,(unsigned long long)aliased,
+        (unsigned long long)authoredBytes,(unsigned long long)authoredRelocations);
 }
