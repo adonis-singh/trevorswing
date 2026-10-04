@@ -3889,3 +3889,10 @@ portable each100k direct+2k original heap→platform→OS chains/816k whole-stat
 result/import/order checks0; prior200k roots unchanged. Actual OS services and
 diagnostics required; renderer backing positive separately, runtime binding
 next. No live Actor/Feel. Evidence linear-heap/pages;docs/log/lead.md.
+
+2026-10-04 17:10 — engine-ambient: native X11 mouse send/event CPU stages
+published865e68d9b/66afcb14f Linux/Windows+5/5PASS0.10s. Each native/portable
+100k intact send/400013 checks0 and100k original Enter/Motion/Button→map/send/
+converter/800005 whole-input-thread-window-clock-order checks0. Clock1M0 retained.
+Actual cached tick/root/window/thread/cursor/hardware services required; no MSG
+synthesis or successful startup claim. Evidence boot/mouse-events-shared.log.

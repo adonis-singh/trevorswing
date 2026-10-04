@@ -1095,3 +1095,40 @@ API now rejects that identity before register mutation, while the NT CPU port
 and existing internal fatal policy remain unchanged. Actual PEB,
 guest initial processor flags, thread-context provider, posted-message producer
 and lifecycle remain required. Full boot has never returned.
+
+
+### Native mouse event CPU path (2026-10-04 17:10)
+
+`boot/mouse_input.{h,cpp}` ports installed GE-Proton11-3 winex11.so
+`send_mouse_input2a980`, `map_event_coords2d0e0`, Motion2e500, Enter2e650,
+ButtonPress2e2b0 and ButtonRelease2e3e0. The code writes native INPUT40 fields,
+retains both padding words and extra-information edges, and uses the existing
+checked WindowMessageClock with required cached NtGetTickCount. Enter updates
+the driver record's mouse-window field before its same-window early return;
+Motion/Enter filter the pending serial with the original wrapped CMP/JS sign
+test. Press preserves native window user-time/release ordering. Wheel release
+returns before clock conversion, and buttons outside the native valid table
+range stop explicitly where the source would index outside its array.
+
+Coordinate mapping consumes the actual root window, clip origin and window
+driver record whole/client origins. It wraps each coordinate as native DWORD
+addition and preserves the no-write capture edges. sendMouseInput first sets
+type0 even when the window/capture rejects delivery. On the uncovered-mouse
+window branch it sends server requestA6 [x,y,x+1,y+1] before the hardware call.
+The hardware service corresponds to NtUserCallHwndParam code1a with descriptor
+type2/INPUT pointer/extra0. Actual window lookup/release, thread driver state,
+root-to-virtual geometry, user-time, cursor-server and hardware-input services
+remain required. No MSGs are synthesized or guessed from these CPU results.
+
+Shared865e68d9b send native/portable each100k original parent calls/400013 whole
+input-thread-order-guard checks0:70000 deliveries,1661 cursor rectangles,30000
+drops and74745 initialized-request field checks0. Shared66afcb14f retains all
+four original event parents, map/send helpers and clock converter unchanged;
+only required window/server/hardware/tick leaves are bound. Each native/portable
+100k event roots/800005 whole input-thread-window-clock-order checks0,65193
+cached-tick calls,35232 deliveries and490860 initialized-request fields0. The
+fixture seeds caller-owned input stack bytes independently and compares all40
+bytes without padding/output masks. Existing clock1M0/send800k0 remain positive;
+Linux/Windows headcheck and5/5 tests PASS0.10s. Evidence boot/mouse-{input,events}
+-shared.log, full installed sources probe/native-mouse-*-source.asm. Runtime
+posted-input/server delivery and full startup return remain open.

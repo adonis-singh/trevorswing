@@ -1576,3 +1576,18 @@ instructions remain intact; only declared server/NtClose leaves bound. The same
 threadcontext100k/1,200,0050 retained. No change to CPU query body after first
 failed identity-gate fixture. World ordinary/native named-export integration may
 reuse these APIs now; actual process/thread/PEB/kernel state still required.
+
+2026-10-04 17:10 — actual native mouse CPU stages. ba919218f merged865e68d9b:
+intact send parent native/portable100k/400013 whole-input/thread/order checks0
+each,70000 deliveries/1661 rectangles/30000 drops. fad9659e6 merged66afcb14f:
+intact Enter/Motion/Button→map/send/converter100k/800005 checks0 each,65193
+ticks/35232 deliveries; request initialized-fields4908600.5/5PASS0.10s and
+Linux/Windows, prior clock1M0/send800k0 retained. New boot/mouse_input API uses
+actual raw driver/window fields and required window/cursor/hardware/cached-clock
+services; no MSG synthesis/defaults. Native comparison preserves full INPUT40
+including unwritten stack padding and input mutations from controlled leaves.
+Original parent/helper instruction bytes unchanged, WINEDEBUG=-all matches SDK.
+Both watcher jobs completed0, no game/lock. Hardware/server posted-input parent
+is next dependency: installed win32u.so send_hardware_message dbbf0 size965B,
+actual descriptor2 maps to delivery flags2. Reading its request7A/reply/clip/DPI
+source before implementing; no complete input/startup claim.
