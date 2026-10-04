@@ -45,7 +45,7 @@ def pages_in(data):
     return {struct.unpack_from("<Q", data, o)[0] for o in range(0, len(data), 16 + 4096)}
 
 
-def capture(rec, hook, replay, trigger=None, keep=False):
+def capture(rec, hook, replay, trigger=None, keep=False, on_hold=None):
     pre, post, miss, base_file = rec / "pre.bin", rec / "post.bin", rec / "missing.txt", rec / "base.txt"
     # the game stops answering after a minute or two on a held main thread: the pages of the last capture in this
     # boot (the same image base) first, with the pages they point to now (objects moved or added since)
@@ -68,6 +68,9 @@ def capture(rec, hook, replay, trigger=None, keep=False):
     print("freeze", ctl.send("freeze"), flush=True)
     held = time.monotonic()
     ctl.send("rec_stop")
+    # Audit live task/owner identities while the entry and all other game threads are frozen.
+    if on_hold:
+        on_hold(rec, held_hook)
     pre.unlink(missing_ok=True)
     post.unlink(missing_ok=True)
     serial = rec / "serial.txt"

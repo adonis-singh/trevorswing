@@ -2,6 +2,16 @@
 
 ## Handoff
 
+- Oct4/02:24 continuation: repaired daily `testset.1004-0159` is published (34 sessions,
+  78340 frames), and run14 is active on immutable d52d62254 (9442 planned jobs).
+  PID1949743/owner unit1652002; daily610260 waits next day. Historical notes below
+  retain prior failures; no full-suite or Feel promotion.
+- Preparing one natural GTA vehicle entry/steer/exit take carrying the already merged
+  helper/network/exit-child snapshots. Existing player-filtered compose hooks now retain
+  director owner, emitted frame-state and actual job-record bytes; the existing held
+  helper permits an optional frozen-entry identity audit. No task forcing/NPC solver hold.
+  Syntax/diff checks pass; actual capture/held solver coverage is still pending.
+
 - Ten Sol/xhigh owners; msm2-harness alone writes hooks/specs/captures and owns native Peter/Miles
   comparisons/pinned verification. No domain implementation duplication. Source trees remain intact.
 - Repaired daily record started Oct4/00:05 (scheduler610260, child1698001), currently msm2b.
