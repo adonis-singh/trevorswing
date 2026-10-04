@@ -4314,3 +4314,12 @@ RID guard failed before roots; corrected production RID1000, failedlog kept.
 Removes absent CPU parent on create_process3f850→69380; actual SD/heap/object/
 UID-file services remain required and ambient same-bootstrap binding is next.
 No audio/playable/boot-return claim. input-token-shared.log+runtime-handoff.md.
+
+
+2026-10-04 21:48 engine-ambient: required cold FD/sync/handle chain bb54ba311
+Linux/Windows+6/6PASS, each12k/48014 native state/order0; support/device14219691e
+each8k/32008, teardown8eaf2 each2k/8000, final registrationb9ee982 each4k/16000
+all0, earlier inputs retained. Published b7c3629 actual platform composition
+opens real ntsyncFD and creates canonical event/object without image/headerseed;
+first required release26a10 handedWorld. Token/Desktop/whole-client/redraw remain
+unbound; fullboot unchanged, no playable completion. Logs engine-ambient/boot.

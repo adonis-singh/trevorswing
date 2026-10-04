@@ -1307,3 +1307,18 @@ No boot return, frameStack, live-world or playable completion claimed.
 Evidence scratch/engine-ambient/boot/window-context-shared.log,
 input-thread-shared.log,input-process-shared.log; original complete source ASMs
 under scratch/engine-ambient/probe/native-server-*-source.asm.
+
+
+### Cold kernel resources before native input registration (2026-10-04 21:48)
+
+input_kernel ports complete sync/handle/FD construction and native device/support
+policy, event creation/destruction and poll registration. Original allocator
+parents are retained in differential comparisons. Published bb54ba311 six checks
+pass; changed support/lifetime/registration pairs pass on14219691e/8eaf2bb6f/
+b9ee982417, retaining earlier inputs. The physical backend is PlatformFile;
+input_platform binds actual environment/parse/errno and IO. Its b7c3629fab
+probe creates a real ntsync event through canonical object/type construction,
+then stops at required free_kernel_objects26a10. This is a real partial resource
+composition, not successful full startup. Native object named/kernel cleanup,
+cold token/Desktop/driver/window/redraw still gate the first Expose and boot
+return. Full details and evidence are in docs/log/engine-ambient.md.

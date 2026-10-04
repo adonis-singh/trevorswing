@@ -1751,3 +1751,56 @@ No boot return, frameStack, live-world or playable completion claimed.
 Evidence scratch/engine-ambient/boot/window-context-shared.log,
 input-thread-shared.log,input-process-shared.log; original complete source ASMs
 under scratch/engine-ambient/probe/native-server-*-source.asm.
+
+
+## 2026-10-04 21:48 native kernel construction and real platform composition
+
+The first actual Expose in fullboot714988 still needs the native process/thread,
+Desktop, window/driver and redraw providers. Cold constructor dependencies now
+include complete sync28d40, handle-table31aa0, FD2a4b0/2ce50, support30d30,
+device34940, in-process event34a60, destructor348d0 and registration2ba80.
+InputFdStorage/InputSyncStorage own only their documented native cold globals.
+The handle-table ABI is signed32 initialSize; the earlier parent-pointer name
+was corrected, leaving existing zero arguments unchanged.
+
+Published bb54ba311 Linux/Windows plus6/6PASS7.01s: each12,000 roots/48,014
+whole-arena/poll/object/order comparisons0,2564growth/1362reuse/31epoll failures;
+previous8000 thread/ID and4000 process inputs retained. Actual original object
+allocator and memory parents are composed, not replaced with a header snapshot.
+14219691e support/device/event checks each8000/32008 comparisons0,733opens/
+1525ioctls/1684fsync calls,2/2PASS0.44s. 8eaf2bb6f create-to-destroy each2000/
+8000 comparisons0,1762releases/1222closes; original348d0/type assertion retained.
+b9ee982417 registration each4000/16000 comparisons0,3348registered/1787CTL/
+97ENOMEM poll closes,2/2PASS0.56s; prior12k+8k+2k inputs unchanged. Required
+real device/heap/ref/error services were controlled only in these comparisons.
+
+The exact kernel backend schema is scratch/engine-ambient/boot/
+input-kernel-backend.md. ActualPROTON_NO_NTSYNC/WINEFSYNC lookups and signed64
+base10 parse/errno order precede native support/cache decisions. Native ntsync
+open flags80000, event ioctl40084e87 with8B{type,signaled}, epoll_create128 and
+packed12B CTL{events,index,0} are physical services. Fsync allocation/free remain
+required when reached. Native ENOMEM closes the actual pollFD before fallback;
+other failures report epoll_ctl and still write native poll records. No selected
+support result, fakeFD/shared index or synthesized message was introduced.
+
+input_platform.h/.cpp now binds the published renderer PlatformFile providers,
+actual standard environment/64bit integer parse/diagnostic functions and the
+correct requesting-thread errno. Borrowed owner lifetime remains explicit.
+Published factory b7c3629fab8e7ebc41590067286e77ca75405e7d Linux/Windows passed.
+A one-TU probe linked solely to its published libraries opened actual deviceFD3
+and created canonical World InProcessSync metadata/object with actual eventFD4.
+No native image or recorded header was loaded. Actual object release stops at
+required free_kernel_objects26a10 before unlink_named_object3d9e0/destructor;
+World received that precise common-lifetime handoff. Probe cleanup is diagnostic
+only and does not claim complete native object release or a full boot return.
+
+Scope split: character-audio owns cold token/DACL/localSID, vehicle-runtime owns
+Desktop/kernel handle attachment, World owns object/shared/class/atom/type and
+common lifetime, renderer owns physical IO and temporary-file36650 parent.
+Ambient retains kernel services and guest creation/removal/posted-source wiring.
+No unchanged fullboot/capture or later-family sweep. User VPN clarification
+fe696 allows local offline work without changing network settings.
+
+Evidence boot/input-fd-shared.log,input-sync-shared.log,
+input-sync-lifetime-shared.log,input-fd-events-shared.log,
+input-platform-shared.log; intact full source dumps under probe/native-server-*.
