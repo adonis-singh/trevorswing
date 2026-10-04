@@ -2290,6 +2290,18 @@ viewed packet-checked/sheet.jpg colour/UI/brush fields,nocharacter. XI2clientXY
 checked via recordedroot/originalorigin;serial upper bits unexercised. Ambient
 actual input/server producers remain required.
 
+2026-10-04 18:54 live window gate: published28725dafe actual unseeded
+tse_play on5090, real evdev→SDL:1464 displayed/1378 native steps,86 menu
+frames pause without new draws. All steps actual234/240 current/prior pose
+and10/13 suit draws/positive played layer. Peter walk→chargedJump→Swing/
+release→landing763→ground397rows;Miles menu swap/run. Viewed12frame
+live-play/first/sheet.jpg:run,crouch,airborne,land,authoredmenus. Vulkan clean.
+Diagnostic: Actor still absent/no reference/Feel; menu A leak triggers Miles
+Jump1246, narrow fix queued, confirming live run pending. Validationon mean
+43.3ms/first8.74s is not production timing. Archive cache8bac assetsPASS:
+18,590,112bytes0,262144budget/peak,2hits/28evictions,old fingerprints intact.
+
+
 ## 2026-10-04 00:01 — Phase 1 fresh camera entry (host-integration)
 
 Fresh GTA seeds now use the native previous-view camera activation, consumed
