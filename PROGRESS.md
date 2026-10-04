@@ -4154,3 +4154,11 @@ SettingsSource owns enum/bitmask/fixed/dynamic tables and opaque0x108-byte callb
 Heap/context/DDL services remain required; lead runtime consumer and physical
 reallocation backend integration remain open. No live Actor or playable claim.
 Details docs/log/character-audio.md; allocator-settings-*.log. Shared batch pending.
+
+2026-10-04 19:15 — physics-runtime: actual Limits parser dependency
+ReallocateHeap312d1a0 publishedc757bfe22 Linux/Windows+settings2/2PASS48.91s.
+Nativeportable each23072 new roots/115744 state-payload-order checks0,
+128 retained TLSF chains; prior settings inputs/RNG unchanged. Canonical
+heap helpers reused, required backend/pool/lock services controlled. Vehicle/
+audio received API for live SettingsHeap/30c1450; Actor/Game integration still
+required, no live/Feel. heap-reallocate/complete.json.

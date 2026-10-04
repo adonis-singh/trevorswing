@@ -2763,3 +2763,32 @@ Lead owns manager/Game integration and linking its target. This removes the
 missing permanent-runtime service, but does not create an Actor or claim live
 session/Feel acceptance. Player ragdoll remains open. Evidence
 permanent-runtime/{installed-source,build,complete}.json and memory.log.
+
+
+### 2026-10-04 19:15 — required settings-array heap reallocation
+
+Actual Actor bootstrap's SystemMemory.Limits reserve30c1450 required absent
+312d1a0 ReallocateHeap. Lead/vehicle/audio transferred the narrow canonical
+heap body/API/oracle. Added only this parent and HeapReallocationEnv's mandatory
+backend-reallocation callback; Allocate/Free/Size/Contains remain canonical.
+The entire prior heap.cpp is byte-identical after removing the added function.
+Native cached backend/child pointers, child/pool routing, live lock flags,
+signed64 low32/MOVSXD copy length and unsigned tail-growth condition preserved.
+NULL old allocation delegates AllocateHeap; zero bytes delegates FreeHeap.
+No std::realloc, invented provider answer or runtime metadata default.
+
+Sharedc757bfe22 Linux/Windows and native+portable settings2/2PASS48.91s.
+Each wrapper runs23072 new roots/115744 whole-state/payload/order checks0,
+5277 backend calls,9099 native failure cases,1689 NULL-old and1437 zero-byte
+calls,10000 callback-mutated states.128 retained TLSF chains cover actual
+canonical allocator/copy/free state. All prior settings inputs and RNG remain
+unchanged because new cases follow every retained loop; their checks pass in
+the same batch. Original parent and Allocate/Free/Size/Contains stay intact;
+required backend/pool/lock/pattern services remain controlled in this oracle.
+
+Vehicle owns actual Msm2Heap consumption and audio owns ReserveStructArray/
+AppendStructArray; both received the checked API. This removes a missing
+parser-heap parent, but SettingsHeap→settings parse→Actor/Game still requires
+those actual providers and integration. No live/Feel claim. No detached own
+jobs remain. Evidence heap-reallocate/parent.asm, source-audit.json, syntax.json, build.json,
+complete.json and settings.log; player ragdoll open.
