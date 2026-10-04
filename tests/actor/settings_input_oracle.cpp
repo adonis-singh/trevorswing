@@ -1646,6 +1646,8 @@ int main() {
         //Unknown type/group guards precede operator/literal dispatch; null skips those guards.
         Write<void*>(selected+0x10,c%11==0?nullptr:assignData.data());Write<void*>(selected+0x18,assignNameType.data());
         reader.b[0x140]=c%13==0;
+        //Depth0's prospective selector overlaps140/144; establish the actual error input last.
+        Write(reader.b+0x144,level);
         Write<uint32_t>(reader.b+0xd48,c%19==0?0xabcdef:0);
         for(unsigned i=0;i<arguments.size();++i)arguments[i]=argumentTexts[(c/7+i)%std::size(argumentTexts)];
         Write<int32_t>(reader.b+0xd68,int32_t(c%4));Write(reader.b+0xd70,arguments.data());
@@ -1741,6 +1743,7 @@ int main() {
         else if(c%7==0)target=nameMetadata.data()+0xc;
         else if(c%5==0)target=nameHashes.data()+c%32;
         Write(selected+0x10,target);Write(selected+0x18,nameMetadata.data());
+        Write(reader.b+0x144,level);
         const char* name=valueNames[(c/7)%std::size(valueNames)];
         const uint32_t length=name?uint32_t(std::strlen(name)):c%3;
         const uint32_t operation=(c/5)%5;
