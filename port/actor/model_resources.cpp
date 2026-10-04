@@ -34,6 +34,90 @@ void InitializeModelRecord(void* record,const void* actualDefaultRecord) {
     }
     out[3]&=0x7f;
 }
+bool InitializeModelGpuRegistry(void* registry,int32_t stride,int32_t count,const char* purpose,
+                                void* initial,void* resource,void* graphics,ModelGpuRegistryServices& services) {
+    auto* out=static_cast<uint8_t*>(registry);
+    std::array<uint8_t,0x38> description;
+    Write<uint64_t>(description.data(),1);Write<uint64_t>(description.data()+8,0);
+    Write(description.data()+0x10,Signed(stride)*Signed(count));
+    Write<uint32_t>(description.data()+0x18,0);Write(description.data()+0x1c,count);
+    Write<uint64_t>(description.data()+0x20,1);Write<uint64_t>(description.data()+0x28,1);
+    Write<uint32_t>(description.data()+0x30,0);Write<uint32_t>(description.data()+0x34,0x10004);
+    void* reuse=resource?Read<void*>(resource):nullptr;
+    void* initialValue=initial;
+    if(!services.CreateResource(graphics,purpose,reuse,description,initial?&initialValue:nullptr,nullptr,out))return false;
+    const char* priorName=services.ProfileName();
+    const char* priorPurpose=services.ProfilePurpose();
+    services.SetProfile(purpose,"");  //52fa863 is the installed empty purpose string
+    bool result;
+    auto release=[&](void* object) {
+        const auto* vtable=Read<const uint8_t*>(object);
+        services.Release(Read<void*>(vtable+0x10),object);
+    };
+    if(!services.CreateShaderView(graphics,Read<void*>(out),nullptr,out+8)) {
+        release(Read<void*>(out));Write<uint64_t>(out,0);result=false;
+    } else if(!services.CreateUnorderedView(graphics,Read<void*>(out),nullptr,out+16)) {
+        release(Read<void*>(out+8));release(Read<void*>(out));
+        Write<uint64_t>(out+8,0);Write<uint64_t>(out,0);result=false;
+    } else {
+        if(!initial && !resource) {
+            const std::array<uint32_t,4> zero{};  //5d5fbe8, all four native uint32 values zero
+            services.ClearUnorderedView(graphics,Read<void*>(out+16),zero);
+        }
+        result=true;
+    }
+    services.SetProfile(priorName,priorPurpose);
+    return result;
+}
+bool BuildDefaultModels(const ModelDefaultState& state,ModelDefaultServices& services) {
+    uint32_t count=services.BuildPlane(state.rayPlane,.5f,"Default Model Ray Tracing");
+    count+=services.BuildPlane(state.plane,1.f,"Default Model Plane");
+    count+=services.BuildSphere();count+=services.BuildTorus();
+    count+=services.BuildCube();count+=services.BuildDecal();
+    auto copy=[&](void* destination) {
+        auto* out=static_cast<uint8_t*>(destination);
+        const auto* source=static_cast<const uint8_t*>(state.cube);
+        //2b042e0/2b04340 hold the last16B before storing the other blocks.
+        for(size_t offset=0;offset<0x180;offset+=0x80) {
+            std::array<uint8_t,32> first;std::array<uint8_t,16> last;
+            std::memcpy(first.data(),source+offset,32);std::memcpy(last.data(),source+offset+0x70,16);
+            std::memcpy(out+offset,first.data(),32);
+            for(size_t block:{size_t(0x20),size_t(0x40)}) {
+                std::array<uint8_t,32> bytes;std::memcpy(bytes.data(),source+offset+block,32);
+                std::memcpy(out+offset+block,bytes.data(),32);
+            }
+            std::array<uint8_t,16> bytes;std::memcpy(bytes.data(),source+offset+0x60,16);
+            std::memcpy(out+offset+0x60,bytes.data(),16);std::memcpy(out+offset+0x70,last.data(),16);
+        }
+        for(size_t offset:{size_t(0x180),size_t(0x1a0)}) {
+            std::array<uint8_t,32> bytes;std::memcpy(bytes.data(),source+offset,32);
+            std::memcpy(out+offset,bytes.data(),32);
+        }
+    };
+    copy(state.missing);copy(state.error);
+    SetBorrowedAssetName(state.missing,"Asset Missing Model Cube",services);
+    SetBorrowedAssetName(state.error,"Asset Error Model Cube",services);
+    uint32_t allocated=0;
+    auto* missing=static_cast<uint8_t*>(state.missing);
+    auto* error=static_cast<uint8_t*>(state.error);
+    if(void* allocation=services.AllocateAssetData(0x20,"Asset Missing Model Cube",0)) {
+        Write(missing+0xa8,allocation);Write(allocation,state.missingMaterial);
+        Write<uint32_t>(Read<uint8_t*>(missing+0xa8)+8,0);
+        auto* names=static_cast<uint8_t*>(allocation)+0x10;
+        Write(missing+0x38,names);Write(names,"Model Asset Missing Material");
+        Write(Read<uint8_t*>(missing+0x38)+8,"Model Asset Missing Material");
+        if(void* second=services.AllocateAssetData(0x20,"Asset Error Model Cube",0)) {
+            Write(error+0xa8,second);Write(second,state.errorMaterial);
+            Write<uint32_t>(Read<uint8_t*>(error+0xa8)+8,0);
+            names=static_cast<uint8_t*>(second)+0x10;
+            Write(error+0x38,names);Write(names,"Model Asset Error Material");allocated=1;
+            Write(Read<uint8_t*>(error+0x38)+8,"Model Asset Error Material");
+        }
+    }
+    std::memset(state.unitHeader,0,32);Write<uint32_t>(state.unitHeader,1);
+    std::memset(state.zeroHeader,0,32);
+    return count+allocated==7;
+}
 bool InitializeModelAssetManager(void* manager,int32_t capacity,const ModelGpuSettings& settings,
                                  const void* actualDefaultRecord,ModelAssetManagerServices& services) {
     auto* out=static_cast<uint8_t*>(manager);
