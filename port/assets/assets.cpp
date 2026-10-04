@@ -315,15 +315,40 @@ Material LoadMaterial(const Archives& a, std::string_view path) {
   const char* built = md.String(16 + 12 * Get<uint16_t>(md.base + 12) + 8 * Get<uint16_t>(md.base + 14));
   if (std::strcmp(built, "Material Built File") != 0) Fail("unexpected material strings in", path);
   Material m;
+  const auto header = md.Section(0xE1275683);
+  if (header.size() != m.sceneHeader.size()) Fail("material scene header size:", path);
+  std::memcpy(m.sceneHeader.data(), header.data(), header.size());
+  const auto brdf = md.Find(0x77D77983);
+  if (!brdf.empty()) {
+    if (brdf.size() != 128) Fail("material BRDF override size:", path);
+    m.brdfOverride.resize(32);
+    std::memcpy(m.brdfOverride.data(), brdf.data(), 128);
+  }
+  // Fur materials have no graph path: the string after Built File is their first texture, not a graph.
+  if (Get<uint64_t>(header.data() + 8) & (uint64_t(1) << 28)) {
+    const auto section = md.Find(0xD9B12454);
+    if (section.empty()) return m;  // 2ae638d: absent section leaves the native fur allocation unset.
+    if (section.size() != 0x34) Fail("material fur section size:", path);
+    Material::Fur fur;
+    std::memcpy(fur.words.data(), section.data(), 0x24);
+    for (size_t i = 0; i < fur.textures.size(); ++i) {
+      const uint32_t offset = Get<uint32_t>(section.data() + 0x24 + 4 * i);
+      if (offset == 0xffffffffu) continue;
+      if (offset >= md.size) Fail("material fur texture offset:", path);
+      const char* text = md.String(offset);
+      const auto* end = static_cast<const char*>(std::memchr(text, 0, md.size - offset));
+      if (!end) Fail("material fur texture string:", path);
+      fur.textures[i] = Normalize(std::string_view(text, size_t(end - text)));
+    }
+    m.fur = std::move(fur);
+    return m;
+  }
   // A variation material carries its own baked graph (programs 0xBBFC8900, defaults, keys and slots; 0x3E45AA13 names
   // it "<material>_Variation_<graph>"), so it is its own graph.
   const bool baked = md.Has(0xBBFC8900);
   m.graph = baked ? Normalize(path) : Normalize(built + std::strlen(built) + 1);
   const std::vector<uint8_t> gb = baked ? std::vector<uint8_t>{} : a.Extract(m.graph);
   const Dat1 gd = baked ? md : Dat1(gb);
-  const auto header = md.Section(0xE1275683);
-  if (header.size() != m.sceneHeader.size()) Fail("material scene header size:", path);
-  std::memcpy(m.sceneHeader.data(), header.data(), header.size());
   const auto passes = gd.Find(0xBC93FB5E);
   if (passes.size() % 0x120) Fail("material graph pass size:", path);
   for (size_t i = 0; i < passes.size(); i += 0x120) {
@@ -336,12 +361,7 @@ Material LoadMaterial(const Archives& a, std::string_view path) {
     if (graphScene.size() != 8) Fail("material graph scene header size:", path);
     m.graphValueF4 = Get<int16_t>(graphScene.data() + 4);
   }
-  const auto brdf = md.Find(0x77D77983), graphBrdf = gd.Find(0xBB85A495);
-  if (!brdf.empty()) {
-    if (brdf.size() != 128) Fail("material BRDF override size:", path);
-    m.brdfOverride.resize(32);
-    std::memcpy(m.brdfOverride.data(), brdf.data(), 128);
-  }
+  const auto graphBrdf = gd.Find(0xBB85A495);
   if (!graphBrdf.empty()) {
     if (graphBrdf.size() != 128) Fail("material graph BRDF default size:", path);
     std::memcpy(m.graphBrdfDefaults.data(), graphBrdf.data(), 64);

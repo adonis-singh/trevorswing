@@ -27,6 +27,21 @@ uint64_t Fnv(const std::vector<uint8_t>& b) {
   return h;
 }
 
+// Independent Python DAT1 reader fingerprints, native2ae6375..64cd field order (2026-10-04).
+uint64_t FurHash(const msm2::assets::Material::Fur& fur) {
+  std::vector<uint8_t> bytes;
+  for (uint32_t word : fur.words)
+    for (int i = 0; i < 4; ++i) bytes.push_back(uint8_t(word >> (8 * i)));
+  for (const auto& texture : fur.textures) {
+    bytes.push_back(bool(texture));
+    if (texture) {
+      bytes.insert(bytes.end(), texture->begin(), texture->end());
+      bytes.push_back(0);
+    }
+  }
+  return Fnv(bytes);
+}
+
 // Canonical skeleton/UV fingerprints from the independent assets/msm2lib/model.py reader, 2026-10-03.
 uint64_t SkeletonHash(const msm2::assets::Model& m) {
   std::vector<uint8_t> b;
@@ -135,6 +150,24 @@ int main() {
   Check(m.slots[2].texture ==
             "textures/visualeffect/webs/weblines/spline_core/webline_smoother_normal/webline_spline_core_detail_normal_scaled1_n.texture",
         "slot 2 (material override)");
+  Check(!m.fur, "ordinary material has no fur parameters");
+  const std::pair<const char*, uint64_t> furMaterials[] = {
+    {"characters/hero/hero_spiderman_miles_theend/materials/hero_spiderman_miles_theend_hood_fur_var1.material", 0x3885145f5994188eull},
+    {"characters/hero/hero_spiderman_miles_theend/materials/hero_spiderman_miles_theend_hood_fur_var2.material", 0xcfe827d976659191ull},
+    {"characters/hero/hero_spiderman_miles_theend/materials/hero_spiderman_miles_theend_hood_fur_var3.material", 0x0facd3cc58adc0ccull},
+    {"characters/hero/hero_spiderman_flyfresh/materials/hero_spiderman_flyfresh_gloves_fabric.material", 0x91c89c8bc294b5e2ull},
+    {"characters/hero/hero_spiderman_flyfresh/materials/hero_spiderman_flyfresh_headset_fabric.material", 0xb00f63be222d58ceull},
+    {"characters/hero/hero_spiderman_miles_flyfresh/materials/hero_spiderman_miles_flyfresh_gloves_fabric.material", 0x1ab17006dba8f511ull},
+    {"characters/hero/hero_spiderman_miles_theend/materials/hero_spiderman_miles_theend_hood_fur.material", 0xad6f79240b16aeefull},
+    {"material/characters/hero/hero_spiderman_miles_streetwear/hero_spiderman_miles_streetwear_hood_fur.material", 0xc4ec382738d8f4ebull},
+  };
+  for (const auto& [path, fingerprint] : furMaterials) {
+    const auto material = LoadMaterial(a, path);
+    Check(bool(material.fur), "installed fur parameters");
+    Check(material.graph.empty() && material.constants.empty() && material.slots.empty(), "fur has no authored graph");
+    if (material.fur) Check(FurHash(*material.fur) == fingerprint, path);
+  }
+  std::printf("fur: 8 installed materials/72 raw words/32 authored textures match independent DAT1 fingerprints\n");
 
   Texture t = LoadTexture(a, m.slots[1].texture);
   Check(t.width == 1024 && t.height == 512 && t.mips == 7 && t.dxgiFormat == 80 && t.data.size() == 349504, "height texture");

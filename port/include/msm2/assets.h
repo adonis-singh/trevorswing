@@ -102,6 +102,13 @@ struct Material {
   // 0x77d77983 = 64-byte packed BRDF + 64-byte override mask; graph defaults are 0xbb85a495's first 64 bytes.
   std::vector<uint32_t> brdfOverride;
   std::array<uint32_t, 16> graphBrdfDefaults{};
+  // 2ae6375..64cd: scene header+8 bit28 selects D9B12454's nine raw words and four DAT1 strings.
+  // An absent authored path leaves the native default texture service responsible for its handle.
+  struct Fur {
+    std::array<uint32_t, 9> words{};
+    std::array<std::optional<std::string>, 4> textures;
+  };
+  std::optional<Fur> fur;
 };
 Material LoadMaterial(const Archives& a, std::string_view path);
 
