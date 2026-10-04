@@ -1906,3 +1906,25 @@ source counts0/1/255/256 cover append, exhausted scan and matching source
 cleanup; both native handles and final protected stack word are mandatory
 checks. Five syntax checks PASS. Shared numeric proof follows; no teardown
 verdict or boot/live/Game/Feel claim yet.
+
+
+### 2026-10-04 10:05 — teardown observer catches native vtable address loss
+
+Published6751343484d4a8294ef3fe687637219333dfa3cf teardown checks
+fail2/2 in1.74s. Each completes400 native lifetimes,263,680 reference
+releases,266 optional sources,266 registry and300 handle removals,200
+deferred appends and66 capacity scans clearing2,805 source aliases. Final
+wholeCPU, storage, stack, TLS and globals match, including the actual
+protected stack word. All400 failures are required service-input/order
+comparisons, so no teardown numerical proof is claimed and the six
+regressions were not started. Generated123 body emitted both native vtable
+LEAs as addresses of local constant arrays. Native helper inputs therefore
+carry a different RAX, although the final base vtable overwrites that value.
+
+Corrected only the destructor recipe's --rdata-global flag; both vtables
+now use mapped G(27153e0)/G(2618280). The emitted array copies are removed.
+This is an observable production pointer fix, not an oracle mask or fixture
+answer. Five syntax checks pass; changed-source shared check follows. A
+single bounded pinned GDB attempt could not set its source breakpoint
+(shared executable has no usable source listing); no event/register trace
+from it is claimed. Failed suite and teardown-events.{gdb,sh,log} retained.

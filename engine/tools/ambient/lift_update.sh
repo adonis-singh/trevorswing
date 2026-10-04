@@ -110,7 +110,7 @@ for rva,name,sig,out in [(0x1047ef0,'liftedEntityPhysics','xmm0:f32,rdx:u32->voi
     ins,_,skip,tails=lift.function_insns(im,md,rva,open_sites=True)
     args=['python3','engine/tools/lift.py',f'{rva:x}',name,sig,'--rsp-arg','--open-sites','--gs','entityTeb','--export',f'{rva:x}']
     # Native resource-format helpers retain these caller .rdata pointers in their CPU inputs.
-    if rva in (0x1db9580,0x1dc33a0,0x1dc2ff0):args+=['--rdata-global']
+    if rva in (0x1db9290,0x1db9580,0x1dc33a0,0x1dc2ff0):args+=['--rdata-global']
     for i in ins:
         site=i.address-BASE
         if site in skip or (i.mnemonic!='call' and site not in tails):continue
