@@ -2557,3 +2557,29 @@ Next full-source4e03290/4e03950/4e03720 parents can reuse these lower
 operations. Outer4e01dd0 caches current entry key in R15 for inline gates,
 while called lower paths read live scratch control; preserve that
 distinction before any whole-family claim. No Actor/shared files edited.
+
+### 2026-10-04 17:36 borrowed event kind/entry/property parents
+
+Complete4e03290/4e03950/4e03720 reuse checked lower operations via
+one private N24(byteff)/N32(u32zero)/N40(u32zero) branch template.
+Default reference gates precede current metadata key reads; signed outer
+counts cached after root defaults,40B storage reloaded each iteration,
+only semantic scratch key reset. Existing40B queries reused; no duplicate
+algorithms/allocator/default records. All original lower/query functions
+remain intact in oracle; only required4e15b10 finalizer controlled.
+
+Same-oracle60k original parents/180001 new0 each nativeportable:7138
+callbacks/7874 metadata/control/scratch aliases/1936 signed negatives/
+2178 current storage relocations/2175 late counts/15000 disabled.
+Whole tree+reference/info/control/scratch/storage guards and call order
+snapshots exact; independent RNG/heaps retain prior16,588,403 inputs.
+Negative fixture takes legal all-root/no-default branch before execution.
+Combined16,768,404checks0 each,event-subscription-branch-*. Prior04cb
+Linux/Windows+audio6/6PASS87.57s,position7,353,5930 retained. Outer
+4e01dd0 and actual registry/Actor/thread/consumer/positioned PCM open.
+
+Outer source control invariant: local descriptor firstqword is initialized
+from cached entry key, never passed as mutable output to lower helpers;
+their scratch starts at+8. Its cached R15 and live local qword therefore
+remain equal through exposed finalizer API. Verify complete original
+outer before any whole-family claim; no captured controls/default seeds.

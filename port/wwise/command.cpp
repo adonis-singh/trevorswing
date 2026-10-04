@@ -1200,6 +1200,45 @@ void RemoveAudioEventSubscriptionContextKind(std::span<uint8_t,40> record,uint8_
   }
   scratch[0]=0xff;
 }
+namespace {
+template<size_t N> void RemoveEventSubscriptionBranch(std::span<uint8_t,40> record,uint8_t flag,std::span<const uint8_t,N> info,
+  std::span<const uint8_t,8> control,std::span<uint8_t,N> scratch,AudioEventSubscriptionEnv& env) {
+  using Key=std::conditional_t<N==24,uint8_t,uint32_t>;constexpr Key all=N==24?0xff:0;
+  if(EmptyRegistrationDescriptor(info))FinishEventSubscriptionDefault(record.data(),control,env);
+  const auto child=[&](uint8_t* row) {
+    const auto node=std::span<uint8_t,40>(row,40);
+    if constexpr(N==24)RemoveAudioEventSubscriptionContextKind(node,flag,info.template subspan<8,16>(),control,scratch.template subspan<8,16>(),env);
+    else if constexpr(N==32)RemoveAudioEventSubscriptionKind(node,flag,info.template subspan<8,24>(),control,scratch.template subspan<8,24>(),env);
+    else RemoveAudioEventSubscriptionEntry(node,flag,info.template subspan<8,32>(),control,scratch.template subspan<8,32>(),env);
+  };
+  const Key key=Get<Key>(info.data(),0);
+  if(key==all) {
+    const int32_t count=Get<int32_t>(record.data(),0x20);
+    for(int32_t i=0;i<count;++i) {
+      auto* row=SubscriptionAt(Get<uint8_t*>(record.data(),0x18),uint32_t(i),40);
+      Put(scratch,0,Get<Key>(row,0));child(row);
+    }
+  } else {
+    uint8_t* row;
+    if constexpr(N==24)row=FindAudioEventSubscriptionKind(record.subspan<0x18,16>(),key);
+    else row=FindAudioEventSubscriptionProperty(record.subspan<0x18,16>(),key);
+    if(row) {Put(scratch,0,key);child(row);}
+  }
+  Put(scratch,0,all);
+}
+}
+void RemoveAudioEventSubscriptionKind(std::span<uint8_t,40> record,uint8_t flag,std::span<const uint8_t,24> info,
+  std::span<const uint8_t,8> control,std::span<uint8_t,24> scratch,AudioEventSubscriptionEnv& env) {
+  RemoveEventSubscriptionBranch(record,flag,info,control,scratch,env);
+}
+void RemoveAudioEventSubscriptionEntry(std::span<uint8_t,40> record,uint8_t flag,std::span<const uint8_t,32> info,
+  std::span<const uint8_t,8> control,std::span<uint8_t,32> scratch,AudioEventSubscriptionEnv& env) {
+  RemoveEventSubscriptionBranch(record,flag,info,control,scratch,env);
+}
+void RemoveAudioEventSubscriptionProperty(std::span<uint8_t,40> record,uint8_t flag,std::span<const uint8_t,40> info,
+  std::span<const uint8_t,8> control,std::span<uint8_t,40> scratch,AudioEventSubscriptionEnv& env) {
+  RemoveEventSubscriptionBranch(record,flag,info,control,scratch,env);
+}
 void RemoveAudioObserverSubscriptions(std::span<uint8_t,0x60> node,std::span<const uint8_t,48> info,
                                        AudioPlayingObserverEnv& env) {
   std::array<uint8_t,48> empty{};empty[0x18]=empty[0x20]=0xff;

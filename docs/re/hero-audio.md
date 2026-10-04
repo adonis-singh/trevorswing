@@ -886,3 +886,11 @@ byteff/qword0 resets retain unrelated bytes. Nativeportable100k roots/
 negative counts;wholeheap/order0. Only actual4e15b10 boundary controlled.
 Combined16,588,403commands0;prior9fea sharedaudio6/6PASS84.75s. Higher
 event traversal/registry creation/Actor/thread/consumer/PCM still open.
+
+
+Event parents4e03290/4e03950/4e03720 ported around checked context/
+40B queries. Nativeportable60k original roots/180001new0 each,7138
+callbacks/2178 storage relocations/2175 late counts/1936 negatives;
+whole state/order0,16,768,404commands0. All native lower/query bodies
+intact; required4e15b10 only controlled. Prior04cb sharedaudio6/6PASS
+87.57s. Outer4e01dd0/registry creation/Actor/thread/consumer/PCM open.
