@@ -28,6 +28,7 @@ Header worker;
 std::array<Scope,3> scopes;
 alignas(4096) std::array<uint8_t,0x10000> backing;
 uint64_t* pageSize;
+const char* decommitFormat;
 struct State {
     Header main,worker;
     std::array<Scope,3> scopes;
@@ -99,7 +100,7 @@ int32_t MSABI FreeVirtual(void* p,uint64_t bytes,uint32_t type) {return services
 void* MSABI AllocateVirtual(void* p,uint64_t bytes,uint32_t type,uint32_t protection) {return services.AllocateVirtual(p,bytes,type,protection);}
 uint32_t MSABI LastError() {return services.LastError();}
 void MSABI Diagnostic(const char* format,void* address,uint32_t bytes,uint32_t error) {
-    Require(std::strstr(format,"decommit")!=nullptr || std::strstr(format,"Decommit")!=nullptr,"unexpected native diagnostic");
+    Require(format==decommitFormat,"unexpected native diagnostic identity");
     services.DecommitFailure(address,bytes,error);
 }
 uint64_t checks=0,bytesCompared=0,roots=0,faults=0,decommits=0,selectorCalls=0,rejections=0;
@@ -140,6 +141,7 @@ int main() {
         Require(!sigaction(SIGFPE,&handler,nullptr),"scratch SIGFPE handler");
         auto exe=ts::PeImage::load(std::string(std::getenv("HOME"))+"/Games/MSM2/Spider-Man2.exe");
         mainHeader=reinterpret_cast<Header*>(exe.at(0xbd539a8));pageSize=&exe.ref<uint64_t>(0x837c948);
+        decommitFormat=reinterpret_cast<const char*>(exe.at(0x837c9d8));
         struct Root {uint32_t rva,bytes;};
         constexpr Root originals[]{{0x3132ed0,0x7b},{0x3132ba0,0x17d},{0x3132eb0,0x1a},
             {0x2af35f0,0x38},{0x2af3660,0x39},{0x2af4490,0x4f},{0x3134020,0x6e},{0x3133f50,0x5e}};
