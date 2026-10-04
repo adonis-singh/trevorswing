@@ -6,6 +6,7 @@
 #include "tse/traffic_boot.h"
 #include "boot.h"
 #include "../../tests/math/pe.h"
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdio>
@@ -266,6 +267,141 @@ int factoryChecks(pe::Image& image, uint64_t cases) {
 }
 
 
+struct SeatedStateFixture final : tse::traffic::TrafficServices {
+    using Event = FactoryFixture::Event;
+    alignas(16) std::array<uint8_t,0x350> task{};
+    uint64_t calls{};
+    std::vector<Event> events;
+    uint64_t address() { return reinterpret_cast<uint64_t>(task.data()+16); }
+    uint64_t invoke(uint64_t target,uint64_t a,uint64_t b,uint64_t c,uint64_t d,uint64_t rsp) {
+        Event event{target,a,0,0,0,*reinterpret_cast<const uint64_t*>(rsp)};
+        if(target==0x1615250) {
+            event.b=b;event.c=c;event.d=d;
+            if(*reinterpret_cast<const uint8_t*>(rsp+0x30)!=0)liftBadTarget(0x16d8e20,target);
+        }
+        events.push_back(event);
+        put(reinterpret_cast<void*>((target==0x1615250?d:a)+0x1e8),++calls);
+        return calls;
+    }
+    void call(LiftCpu& cpu,uint64_t target,bool imported) final {
+        if(imported)liftBadTarget(0x16d8e20,target);
+        cpu.g[0]=invoke(liftCode(target),cpu.g[1],cpu.g[2],cpu.g[8],cpu.g[9],cpu.g[4]);
+    }
+};
+extern "C" {
+uint64_t seatedLeafTarget{},seatedLeafRsp{};
+SeatedStateFixture* seatedStateFixture{};
+void seatedNativeLeaf();
+uint64_t __attribute__((ms_abi)) seatedNativeBody(uint64_t a,uint64_t b,uint64_t c,uint64_t d) {
+    return seatedStateFixture->invoke(seatedLeafTarget,a,b,c,d,seatedLeafRsp);
+}
+}
+asm(".text\n.global seatedNativeLeaf\nseatedNativeLeaf:\n"
+    "mov %r11,seatedLeafTarget(%rip)\nmov %rsp,seatedLeafRsp(%rip)\njmp seatedNativeBody\n");
+int seatedStateChecks(pe::Image& image,uint64_t cases) {
+    // The actual switch/flags/stack run unchanged; required state-specific callees are controlled equally.
+    constexpr std::array<std::pair<uint32_t,uint32_t>,35> callees{{
+        {0x16d8e5d,0x16d9240},
+        {0x16d8e7d,0x16d9960},
+        {0x16d8ec1,0x1615250},
+        {0x16d8ee8,0x16da0c0},
+        {0x16d8f12,0x16da940},
+        {0x16d8f32,0x16db300},
+        {0x16d8f5c,0x16dba90},
+        {0x16d8fa8,0x16dc490},
+        {0x16d8fd2,0x16dc590},
+        {0x16d8ff2,0x16dcf60},
+        {0x16d9012,0x16dd6b0},
+        {0x16d9032,0x16dddc0},
+        {0x16d9052,0x16ddfa0},
+        {0x16d9072,0x16de290},
+        {0x16d90ba,0x16de530},
+        {0x16d90f4,0x1615250},
+        {0x16d9110,0x16d9b20},
+        {0x16d911d,0x16da2c0},
+        {0x16d912a,0x16db600},
+        {0x16d9137,0x16dc2d0},
+        {0x16d9144,0x16dd420},
+        {0x16d9151,0x16ddce0},
+        {0x16d915e,0x16dde10},
+        {0x16d9168,0x16de000},
+        {0x16d9172,0x16de3c0},
+        {0x16d917c,0x16de480},
+        {0x16d9186,0x16de700},
+        {0x16d9190,0x16df080},
+        {0x16d919a,0x16da080},
+        {0x16d91a4,0x16d9d70},
+        {0x16d91ae,0x16db1f0},
+        {0x16d91b8,0x16dabc0},
+        {0x16d91cb,0x16dbca0},
+        {0x16d91d5,0x16dcd40},
+        {0x16d91df,0x16dc850},
+    }};
+    auto* thunks=static_cast<uint8_t*>(mmap(reinterpret_cast<void*>(image.base+image.size+0x100000),
+        4096,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0));
+    if(thunks==MAP_FAILED)return 2;
+    for(size_t n=0;n<callees.size();++n) {
+        const auto [site,target]=callees[n];
+        uint8_t code[]{0x49,0xbb,0,0,0,0,0,0,0,0,0x48,0xb8,0,0,0,0,0,0,0,0,0xff,0xe0};
+        put(code+2,uint64_t(target));put(code+12,reinterpret_cast<uint64_t>(&seatedNativeLeaf));
+        std::memcpy(thunks+32*n,code,sizeof code);
+        auto* instruction=reinterpret_cast<uint8_t*>(image.va(site));
+        if(*instruction!=0xe8)return 2;
+        put(instruction+1,int32_t(uint64_t(thunks+32*n)-uint64_t(instruction+5)));
+    }
+    SeatedStateFixture fixture;seatedStateFixture=&fixture;
+    tse::traffic::TrafficServiceScope serviceScope(fixture);
+    tse::veh::BootVehicleBindings vehicleBindings(fixture);
+    using NativeState=uint32_t(__attribute__((ms_abi)) *)(void*,int32_t,int32_t);
+    const auto native=reinterpret_cast<NativeState>(image.va(0x16d8e20));
+    alignas(16) std::array<uint8_t,0x10000> stack{};
+    const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x100+8);
+    std::mt19937_64 random(0x16d8e20);
+    uint64_t checks=0,services=0,creatorRequests=0;
+    std::array<uint64_t,19> reached{};
+    std::array<uint64_t,35> reachedCalls{};
+    for(uint64_t i=0;i<cases;++i) {
+        const int32_t state=int32_t(i%23)-2,stage=int32_t(i/23%5)-1;
+        for(auto& byte:fixture.task)byte=uint8_t(random());
+        fixture.calls=0;fixture.events.clear();
+        const auto before=fixture.task;
+        const auto nativeResult=native(reinterpret_cast<void*>(fixture.address()),state,stage);
+        const auto after=fixture.task;const auto events=fixture.events;const auto calls=fixture.calls;
+        services+=events.size();creatorRequests+=state==0&&stage==1;
+        for(const auto& event:events) {
+            auto call=std::find_if(callees.begin(),callees.end(),[&](const auto& entry) {
+                return event.returnSlot==G(entry.first+5) && event.target==entry.second;
+            });
+            if(call==callees.end())return 1;
+            ++reachedCalls[size_t(call-callees.begin())];
+        }
+        if(state>=0&&state<19)++reached[state];
+        for(bool boot:{false,true}) {
+            fixture.task=before;fixture.calls=0;fixture.events.clear();
+            uint32_t result;
+            if(boot) {
+                tse::boot::CallbackRegisters regs{};regs.gpr[1]=fixture.address();
+                regs.gpr[2]=uint32_t(state);regs.gpr[8]=uint32_t(stage);
+                tse::boot::runCallback(rsp,G(0x16d8e20),regs);
+                if(regs.gpr[4]!=rsp)return 1;
+                result=uint32_t(regs.gpr[0]);
+            } else result=tse::veh::drivingAAState(rsp,fixture.address(),state,stage);
+            checks+=4;
+            if(result!=nativeResult || fixture.task!=after || fixture.events!=events || fixture.calls!=calls) {
+                std::fprintf(stderr,"AA state case%llu state%d stage%d %s return/task/calls differs\n",
+                    (unsigned long long)i,state,stage,boot?"boot":"direct");return 1;
+            }
+        }
+    }
+    if(std::any_of(reached.begin(),reached.end(),[](auto count){return !count;}) ||
+       std::any_of(reachedCalls.begin(),reachedCalls.end(),[](auto count){return !count;}))return 1;
+    std::printf("seated AA state:%llu native calls/%llu direct+boot return+guarded-task+service-order checks/0; "
+        "all19 states/35 CALL sites/%llu controlled state callees/%llu creator requests (callee remains required)\n",
+        (unsigned long long)cases,(unsigned long long)checks,(unsigned long long)services,
+        (unsigned long long)creatorRequests);
+    return 0;
+}
+
 struct ChildFixture final : tse::traffic::TrafficServices {
     struct State {
         alignas(16) std::array<uint8_t, 0x1e0> parent{}, old{};
@@ -406,12 +542,14 @@ int main(int argc, char** argv) {
     const bool factoryOnly = argc == 4 && std::strcmp(argv[3], "--state") == 0;
     const bool childOnly = argc == 4 && std::strcmp(argv[3], "--child") == 0;
     const bool carOnly = argc == 4 && std::strcmp(argv[3], "--car") == 0;
-    if (argc != 2 && argc != 3 && !factoryOnly && !childOnly && !carOnly) return 2;
+    const bool seatedOnly = argc == 4 && std::strcmp(argv[3], "--aa-state") == 0;
+    if (argc != 2 && argc != 3 && !factoryOnly && !childOnly && !carOnly && !seatedOnly) return 2;
     const uint64_t cases = argc >= 3 ? std::strtoull(argv[2], nullptr, 10) : 100000;
     if (!cases) return 2;
     auto image = pe::map(argv[1]);
     imageBase = image.base;
     if (factoryOnly) return factoryChecks(image, cases);
+    if (seatedOnly) return seatedStateChecks(image, cases);
     if (childOnly || carOnly) return childChecks(image,cases,carOnly);
     using Native = void*(__attribute__((ms_abi)) *)(void*, void*, int32_t, int32_t,
                                                    const void*, float, float, void*, const void*);

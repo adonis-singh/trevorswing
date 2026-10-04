@@ -63,7 +63,7 @@ PY
     complete=(--executed "/dev/fd/$vehicle_clip_coverage_fd")
   fi
   if [[ "$rva" == dd2140 ]]; then
-    # Native16d5790 state/factory, existing16d5b00 helper and cd45e0 child link: one body, external new-call boundaries.
+    # Native16d5790 state/factory, existing16d5b00 helper, cd45e0 child link and16d8e20 AA state: canonical bodies, required calls.
     exec {vehicle_clip_coverage_fd}< <(python3 - <<'PY'
 import sys
 sys.path.insert(0, 'gta-re')
@@ -71,14 +71,15 @@ import capstone
 from gta5 import BASE, img
 im = img()
 md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
-for routine in (0x16d5790, 0x16d5b00, 0xcd45e0):
+for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20):
     begin, end = im.func_of(routine, root=False)
     for ins in md.disasm(im.bytes(begin, end - begin), BASE + begin):
         print(f'{ins.address - BASE:x}')
 PY
 )
     complete=(--executed "/dev/fd/$vehicle_clip_coverage_fd")
-    factory=(--export 16d5790 --export cd45e0)
+    factory=(--export 16d5790 --export cd45e0 --export 16d8e20
+             --export 16d9b20 --export 16db300 --export 16db600)
     local factory_sites=()
     mapfile -t factory_sites < <(python3 - <<'PY'
 import sys
@@ -88,7 +89,7 @@ from gta5 import BASE, img
 im = img()
 md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
 md.detail = True
-for routine in (0x16d5790, 0x16d5b00, 0xcd45e0):
+for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20):
     begin, end = im.func_of(routine, root=False)
     for ins in md.disasm(im.bytes(begin, end - begin), BASE + begin):
         if ins.mnemonic != 'call' or ins.address - BASE in (0x16d5a71, 0x16d5b1d):
@@ -106,7 +107,7 @@ PY
 )
     for site in "${factory_sites[@]}"; do factory+=(--site "$site"); done
   elif [[ "$rva" == f03890 || "$rva" == 1b64bf0 ]]; then
-    factory=(--extern 16d5790)
+    factory=(--extern 16d5790 --extern 16d8e20)
   fi
   if [[ "$rva" == f03890 ]]; then
     # Originalff1b00 all tables and c1ea30/70 absent component gates: native query oracles.

@@ -20,6 +20,15 @@ uint32_t drivingADState(uint64_t rsp, uint64_t task, int32_t state, int32_t stag
     tse::traffic::VehicleTaskState(cpu);
     return uint32_t(cpu.g[0]);
 }
+uint32_t drivingAAState(uint64_t rsp, uint64_t task, int32_t state, int32_t stage) {
+    LiftCpu cpu{};
+    cpu.g[4] = rsp;
+    cpu.g[1] = task;
+    cpu.g[2] = uint32_t(state);
+    cpu.g[8] = uint32_t(stage);
+    tse::traffic::SeatedTaskState(cpu);
+    return uint32_t(cpu.g[0]);
+}
 uint32_t drivingAAPre(uint64_t rsp, uint64_t task) {
     return f16d7130::drivingAAPre(rsp, reinterpret_cast<const void*>(task));
 }

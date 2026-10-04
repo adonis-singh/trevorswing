@@ -42,6 +42,8 @@ void TaskReleaseCall(LiftCpu& cpu, uint64_t routine);
 // Canonical16d5790 seated task-state callback: RCX task, signed EDX state, R8D stage, RAX result.
 // Uses live native task/vehicle fields; new allocator/constructor/query/link calls require bound services.
 void VehicleTaskState(LiftCpu& cpu);
+// Native16d8e20 seated AA state callback; all nineteen numeric states/stages retain required callee boundaries.
+void SeatedTaskState(LiftCpu& cpu);
 // Nativecd45e0 installs RDX child into RCX parent+28, releasing a nonnull old child's vf+30
 // through mandatory native services, then using the actual reference registry. Caller owns all task/heap state.
 void InstallTaskChild(LiftCpu& cpu);

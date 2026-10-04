@@ -953,3 +953,39 @@ remaining55/4 recorded difference. No snapshot substitution or production change
 Next-natural capture schema handed to msm2-harness, with no new take requested.
 Evidence contact-1004/aa-inputs/{count-watch.log,bucket-watch.log,
 bucket-provenance.json,map-coverage.json,capture-handoff.md}.
+
+## 2026-10-04 07:17 — complete canonical seated AA state callback
+
+World-population transferred16d8e20 AA state/export and its missing startup
+creator at07:05. Complete the existing outer callback first:186 unseen stops
+become the original nineteen-state switch, signed state bounds, stage0/1/2
+behavior, flag writes and return codes. Add fullCPU SeatedTaskState and typed
+vehicle drivingAAState. Required state-specific callees remain services; startup
+16d9240 is still a separate missing provider. Preserve three already captured
+state callees16d9b20/16db300/16db600 as exact canonical dd bodies and expose their
+existing fullCPU boot routes so previously translated states retain their code.
+Forty-two bound vehicle routes include these three guarded leaves; their newly
+exposed routes are not individually claimed verified by the outer fixture.
+
+Canonical dd retains all1,287 bodies, only16d8e20 changes. Other population/ped-AI
+closures now use --extern16d8e20:their cd4620 callers change only to this canonical
+entry,29/17 duplicate bodies disappear. Every removed leaf was byte-identical to
+its canonical dd body; only the updated outer differs. Other retained body hashes
+match. The large generated diff is export reordering, not unrelated port edits.
+The first audit required unchanged callers and rejected the expected cd4620
+external-call rewrite before tests; its corrected assertion names only that caller.
+
+Native+portable development each100k calls/800k direct+actualboot checks0,
+all19 states/all35 CALL sites reached,32,186 controlled callee invocations,
+870 startup-creator requests. Whole guarded task/return/service order agree.
+All state callees are controlled equally in this fixture, including the three
+existing leaves; no creator/leaf/allocator/activation result is inferred.
+Review corrected the fixture's1615250 stack check from unwritten fifth slot
+entryRSP+28 to actual sixth slot+30 (native caller writes RSP+28 before CALL).
+Corrected native+portable runs retain800k0 and assert positive coverage of all
+35 actual CALL return slots. No production stack semantics changed. Prior child,
+car,state and5.25M lifecycle modes remain0. Four owned objects link against one
+shareda673f5b71 snapshot. Shared full regression follows normal publication.
+Evidence construction/aa/{body-audit.json,relift.status,dev.status,
+native-aa-state-corrected.log,portable-aa-state-corrected.log,dev-test.status,
+native-{child,car,state,default}.log,portable-{child,car,state,default}.log}.
