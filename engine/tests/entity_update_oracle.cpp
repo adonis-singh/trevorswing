@@ -3475,10 +3475,10 @@ int populationZoneBoundsOracle() {
 }
 
 // Original1a6db12 consumes the real outer frame; bridge only supplies its caller's return slot.
-int populationZonePhaseOracle(bool actualBounds=false,bool actualArrays=false,bool actualHash=false,bool guarded=false,size_t imageSize=0,bool actualRegistration=false) {
-    constexpr uint32_t roots[]={0x1a6db12,0xd90a45,0xd90c50,0xdae3e0,0xdae510,0xaa4680,0xaa3e60,0x11a530,0xaa4460,0xaa4470,0xabf060};constexpr size_t lengths[]={14,511,542,304,322,25,15,139,5,528,556};
-    std::array<std::vector<uint8_t>,11> original;
-    for(unsigned i=0;i<(actualRegistration?11:actualHash?8:actualArrays?5:3);++i){original[i].resize(lengths[i]);std::memcpy(original[i].data(),(void*)G(roots[i]),lengths[i]);}
+int populationZonePhaseOracle(bool actualBounds=false,bool actualArrays=false,bool actualHash=false,bool guarded=false,size_t imageSize=0,bool actualRegistration=false,bool actualMetadataInit=false) {
+    constexpr uint32_t roots[]={0x1a6db12,0xd90a45,0xd90c50,0xdae3e0,0xdae510,0xaa4680,0xaa3e60,0x11a530,0xaa4460,0xaa4470,0xabf060,0xaa2f70,0xaa3b40};constexpr size_t lengths[]={14,511,542,304,322,25,15,139,5,528,556,3016,786};
+    std::array<std::vector<uint8_t>,13> original;
+    for(unsigned i=0;i<(actualMetadataInit?13:actualRegistration?11:actualHash?8:actualArrays?5:3);++i){original[i].resize(lengths[i]);std::memcpy(original[i].data(),(void*)G(roots[i]),lengths[i]);}
     struct alignas(16) Heap {
         std::array<uint8_t,32*56> oldZones{},newZones{};
         std::array<uint8_t,32*20> oldBounds{},newBounds{};
@@ -3492,28 +3492,30 @@ int populationZonePhaseOracle(bool actualBounds=false,bool actualArrays=false,bo
         std::array<uint8_t,2*16> local{},global{};
         std::array<std::array<uint64_t,11>,2> buckets{};
         std::array<std::array<uint64_t,3>,16> nodes{};
-        std::array<uint64_t,11> vtable{};
+        std::array<uint64_t,13> vtable{};
         std::array<uint64_t,1> allocator{};
         std::array<uint8_t,4096> arena{};
-        uint64_t cursor=0,allocations=0;
+        uint64_t cursor=0,allocations=0,groups=0;
     } metadata;
-    constexpr uint32_t allocate=0x3201500;
+    constexpr uint32_t allocate=0x3201500,allocatorGroup=0x3201520;
+    // aa3b40 allocates its native65521-entry bucket table; older mode keeps its exact4KiB RNG input.
+    std::vector<uint8_t> startupArena(actualMetadataInit?1u<<20:0),beforeArena,expectedArena;
     alignas(16)std::array<uint8_t,4096> stack{};
     const auto rsp=(uint64_t)stack.data()+stack.size()-0x150+(guarded?8:0);
     std::array<uint8_t,0xe0> savedGlobals{};std::memcpy(savedGlobals.data(),(void*)G(0x4353980),savedGlobals.size());
     const auto oldTag=cycleServiceTagAddress;cycleServiceTagAddress=G(0x32014f0);
     // aa4680 selects type1 at table41518b0+80+28; keep the actual authored string/hash code.
     const auto hashSlot=G(0x4151928),savedHash=rd<uint64_t>(hashSlot);
-    if(actualHash)wr<uint64_t>(hashSlot,G(0xaa3e60));
+    if(actualHash&&!actualMetadataInit)wr<uint64_t>(hashSlot,G(0xaa3e60));
     for(uint32_t tag:{0x18d0,0xaa4680,0xaa4460,0xdae3e0,0xdae510,0xd90c50,0x18b0}) {
         if((actualBounds&&tag==0xd90c50)||(actualArrays&&(tag==0xdae3e0||tag==0xdae510))||(actualHash&&tag==0xaa4680)||(actualRegistration&&tag==0xaa4460)||(!actualArrays&&tag==0x18b0))continue;
         const auto at=G(tag);wr<uint16_t>(at,0x05c7);wr<int32_t>(at+2,int32_t(cycleServiceTagAddress-(at+10)));
         wr<uint32_t>(at+6,tag);wr<uint16_t>(at+10,0x25ff);wr<uint32_t>(at+12,0);wr<uint64_t>(at+16,(uint64_t)&cycleNativeService);
     }
     struct Service final:tse::traffic::TrafficServices {
-        Heap* heap=nullptr;Metadata* metadata=nullptr;unsigned trial=0;bool actualBounds=false,actualArrays=false,actualHash=false,actualRegistration=false,tagWrite=false;uint64_t arrayCalls=0,hashCalls=0;std::vector<EntityLeafEvent> events;tse::traffic::BootTrafficServices boot;
+        Heap* heap=nullptr;Metadata* metadata=nullptr;uint8_t* arena=nullptr;size_t arenaSize=0;unsigned trial=0;bool actualBounds=false,actualArrays=false,actualHash=false,actualRegistration=false,actualMetadataInit=false,tagWrite=false;uint64_t arrayCalls=0,hashCalls=0;std::vector<EntityLeafEvent> events;tse::traffic::BootTrafficServices boot;
         void call(LiftCpu& cpu,uint64_t target,bool import) final {
-            if(import||events.size()>=16)std::abort();const auto rva=liftCode(target);
+            if(import||events.size()>=(actualMetadataInit?64:16))std::abort();const auto rva=liftCode(target);
             if(actualBounds&&rva==0xd90c50){tse::traffic::PopulationZoneBounds(cpu);return;}
             if(actualHash&&rva==0xaa4680){++hashCalls;boot.call(cpu,target,false);return;}
             if(actualRegistration&&rva==0xaa4460){boot.call(cpu,target,false);return;}
@@ -3532,8 +3534,12 @@ int populationZonePhaseOracle(bool actualBounds=false,bool actualArrays=false,bo
             case allocate: {
                 if(!actualRegistration||cpu.g[1]!=(uint64_t)metadata->allocator.data()||cpu.g[8]!=16||cpu.g[9])std::abort();
                 const auto size=cpu.g[2],at=(metadata->cursor+15)&~uint64_t(15);
-                if(at+size>metadata->arena.size())std::abort();
-                metadata->cursor=at+size;++metadata->allocations;cpu.g[0]=(uint64_t)metadata->arena.data()+at;return;
+                if(at+size>arenaSize)std::abort();
+                metadata->cursor=at+size;++metadata->allocations;cpu.g[0]=(uint64_t)arena+at;return;
+            }
+            case allocatorGroup: {
+                if(!actualMetadataInit||cpu.g[1]!=(uint64_t)metadata->allocator.data()||(cpu.g[2]!=0&&cpu.g[2]!=4))std::abort();
+                ++metadata->groups;cpu.g[0]=(uint64_t)metadata->allocator.data();return;
             }
             case 0x18b0: {
                 if(!actualArrays||cpu.g[2]!=4)std::abort();const auto after=rd<uint64_t>(cpu.g[4])-base;
@@ -3579,7 +3585,7 @@ int populationZonePhaseOracle(bool actualBounds=false,bool actualArrays=false,bo
             for(unsigned i=0;i<4;++i)wr<uint32_t>((uint64_t)&cpu.x[0]+4*i,0x3f100000u+trial+i);
         }
     } service;
-    service.heap=&heap;service.actualBounds=actualBounds;service.actualArrays=actualArrays;service.actualHash=actualHash;service.actualRegistration=actualRegistration;service.metadata=&metadata;service.tagWrite=guarded;cycleOracleServices=&service;
+    service.heap=&heap;service.actualBounds=actualBounds;service.actualArrays=actualArrays;service.actualHash=actualHash;service.actualRegistration=actualRegistration;service.actualMetadataInit=actualMetadataInit;service.metadata=&metadata;service.arena=actualMetadataInit?startupArena.data():metadata.arena.data();service.arenaSize=actualMetadataInit?startupArena.size():metadata.arena.size();service.tagWrite=guarded;cycleOracleServices=&service;
     struct Clock final:tse::timer::TimerHost{uint64_t counter() final{std::abort();}} clock;
     unsigned actualTicks=0,actualShared=0,phaseCalls=0;
     std::array<uint8_t,64> peb{};
@@ -3609,17 +3615,18 @@ int populationZonePhaseOracle(bool actualBounds=false,bool actualArrays=false,bo
         cold.resize(imageSize);beforeImage.resize(imageSize);expectedImage.resize(imageSize);
         std::memcpy(cold.data(),(void*)base,imageSize);
     }
-    if(actualRegistration) {
-        const auto at=G(allocate);for(unsigned i=0;i<24;++i)if(rd<uint8_t>(at+i))std::abort();
+    for(const auto boundary:{allocate,allocatorGroup}) {
+        if(!actualRegistration||(boundary==allocatorGroup&&!actualMetadataInit))continue;
+        const auto at=G(boundary);for(unsigned i=0;i<24;++i)if(rd<uint8_t>(at+i))std::abort();
         wr<uint16_t>(at,0x05c7);wr<int32_t>(at+2,int32_t(cycleServiceTagAddress-(at+10)));
-        wr<uint32_t>(at+6,allocate);wr<uint16_t>(at+10,0x25ff);wr<uint32_t>(at+12,0);wr<uint64_t>(at+16,(uint64_t)&cycleNativeService);
-        tse::boot::setExternalCallback(at,[&](tse::boot::CallbackRegisters& registers) {
+        wr<uint32_t>(at+6,boundary);wr<uint16_t>(at+10,0x25ff);wr<uint32_t>(at+12,0);wr<uint64_t>(at+16,(uint64_t)&cycleNativeService);
+        tse::boot::setExternalCallback(at,[&,boundary](tse::boot::CallbackRegisters& registers) {
             LiftCpu cpu;std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,registers.gpr.data(),sizeof cpu.g);
-            service.call(cpu,G(allocate),false);
+            service.call(cpu,G(boundary),false);
             std::memcpy(registers.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(registers.gpr.data(),cpu.g,sizeof cpu.g);
         });
     }
-    struct RestoreAllocation {uint64_t target;~RestoreAllocation(){if(target)tse::boot::setExternalCallback(target,{});}} restoreAllocation{actualRegistration?G(allocate):0};
+    struct RestoreAllocation {uint64_t first,second;~RestoreAllocation(){if(first)tse::boot::setExternalCallback(first,{});if(second)tse::boot::setExternalCallback(second,{});}} restoreAllocation{actualRegistration?G(allocate):0,actualMetadataInit?G(allocatorGroup):0};
     entityEntryReturnOffset=guarded?0:0x48;entityZoneTarget=G(0x1a6db12);entityNativeTarget=guarded?G(0xd90a30):(uint64_t)&entityZoneEntryBridge;
     struct RestoreBridge{~RestoreBridge(){entityEntryReturnOffset=0;}} restoreBridge;
     if(actualRegistration)std::memcpy(cold.data(),(void*)base,imageSize);
@@ -3627,7 +3634,7 @@ int populationZonePhaseOracle(bool actualBounds=false,bool actualArrays=false,bo
     auto fill=[&](auto& a){static_assert(sizeof(a)%8==0);for(size_t i=0;i<sizeof(a);i+=8)wr<uint64_t>((uint64_t)&a+i,random());};
     constexpr uint32_t modes[]={0,1,2,4,8,0xffffffff,12,2};
     uint64_t checks=0,bad=0,initializations=0,groups=0,changed=0,freeCalls=0,registrations=0,grows=0,boundsAppends=0,calls=0,maxCalls=0,allocations=0,arrayCalls=0,hashCalls=0;
-    const unsigned trials=guarded?256:50000;uint64_t retained=0,ticks=0,shared=0,metadataChecks=0,metadataAllocations=0;
+    const unsigned trials=guarded?256:50000;uint64_t retained=0,ticks=0,shared=0,metadataChecks=0,metadataAllocations=0,metadataGroups=0,startupChecks=0;
     for(unsigned trial=0;trial<trials;++trial) {
         const uint32_t phase=guarded?std::array<uint32_t,4>{2,4,8,1}[trial%4]:modes[trial%8];
         if(guarded) {
@@ -3650,14 +3657,21 @@ int populationZonePhaseOracle(bool actualBounds=false,bool actualArrays=false,bo
             for(auto& byte:metadata.arena)byte=uint8_t(random());
             metadata.slots[0]=(uint64_t)metadata.tls.data();
             metadata.vtable[8]=G(allocate);metadata.allocator[0]=(uint64_t)metadata.vtable.data();
+            if(actualMetadataInit){metadata.vtable[12]=G(allocatorGroup);for(auto& byte:startupArena)byte=uint8_t(random());}
             wr<uint8_t>((uint64_t)metadata.tls.data()+0x638,1);
             for(unsigned offset:{0x5c0,0x5c8,0x5d0})wr<uint64_t>((uint64_t)metadata.tls.data()+offset,(uint64_t)metadata.allocator.data());
             wr<uint64_t>((uint64_t)metadata.tls.data()+0x7d0,(uint64_t)metadata.local.data());
-            wr<uint32_t>(G(0x2e97518),0);wr<uint64_t>(G(0x4152138),(uint64_t)metadata.global.data());
-            wr<uint64_t>(G(0x41518b0)+0x50,0);wr<uint64_t>(G(0x41518b0)+0x50+0x30,(uint64_t)metadata.allocator.data());wr<uint8_t>(G(0x41518b0)+0x50+0x48,2);
+            wr<uint32_t>(G(0x2e97518),0);
+            if(actualMetadataInit) {
+                // Native CRT's zero-initialized storage, before aa2f70 produces all27 type descriptors/headers.
+                std::memset((void*)G(0x41518b0),0,0x8e0);wr<uint8_t>(G(0x3fd17f1),0);
+            }else {
+                wr<uint64_t>(G(0x4152138),(uint64_t)metadata.global.data());
+                wr<uint64_t>(G(0x41518b0)+0x50,0);wr<uint64_t>(G(0x41518b0)+0x50+0x30,(uint64_t)metadata.allocator.data());wr<uint8_t>(G(0x41518b0)+0x50+0x48,2);
+            }
             // Authored image strings have native borrowed lifetime; no copied runtime names.
             wr<uint64_t>(G(0x2e1bfe0),base);wr<uint64_t>(G(0x2e1bfe8),base+imageSize);
-            for(unsigned namespaceIndex=0;namespaceIndex<2;++namespaceIndex) {
+            for(unsigned namespaceIndex=0;!actualMetadataInit&&namespaceIndex<2;++namespaceIndex) {
                 const auto header=(uint64_t)(namespaceIndex?metadata.local.data():metadata.global.data())+16;
                 const unsigned count=(trial/4)%3?3:0;
                 if(count) {
@@ -3671,24 +3685,42 @@ int populationZonePhaseOracle(bool actualBounds=false,bool actualArrays=false,bo
         }
         const auto beforeMetadata=metadata;
         const auto beforeHeap=heap;const auto beforeStack=stack;const auto input=entityInputCpu;
+        std::array<LiftCpu,2> expectedStartup{};
+        if(actualMetadataInit)beforeArena=startupArena;
         std::array<uint8_t,0xe0> beforeGlobals{};std::memcpy(beforeGlobals.data(),(void*)G(0x4353980),beforeGlobals.size());
         if(guarded)std::memcpy(beforeImage.data(),(void*)base,imageSize);
-        if(guarded)hardware->run([]{entityCpuInvoke();});else entityCpuInvoke();entityOutputCpu.g[4]-=8;
+        auto invokeNative=[&] {
+            if(actualMetadataInit) {
+                entityNativeTarget=G(0xaa2f70);
+                for(auto& expected:expectedStartup){entityInputCpu=input;entityCpuInvoke();entityOutputCpu.g[4]-=8;expected=entityOutputCpu;}
+                entityInputCpu=input;entityNativeTarget=G(0xd90a30);
+            }
+            entityCpuInvoke();
+        };
+        if(guarded)hardware->run(invokeNative);else invokeNative();entityOutputCpu.g[4]-=8;
         const auto expectedImportEvents=imports?imports->events:std::vector<NativeZoneImports::Event>{};
         if(guarded)std::memcpy(expectedImage.data(),(void*)base,imageSize);
         const auto expectedMetadata=metadata;const auto expectedCpu=entityOutputCpu;const auto expectedHeap=heap;const auto expectedStack=stack;const auto expectedEvents=service.events;
+        if(actualMetadataInit)expectedArena=startupArena;
         std::array<uint8_t,0xe0> expectedGlobals{};std::memcpy(expectedGlobals.data(),(void*)G(0x4353980),expectedGlobals.size());
         const bool initialize=phase==2;initializations+=initialize;
         groups+=phase==4;if(actualBounds&&phase==4)changed+=std::memcmp(&heap,&beforeHeap,sizeof heap)!=0;
         freeCalls+=heap.effects[0];registrations+=actualRegistration?uint16_t(rd<uint16_t>((uint64_t)metadata.local.data()+26)-rd<uint16_t>((uint64_t)beforeMetadata.local.data()+26)):heap.effects[2];grows+=heap.effects[3];boundsAppends+=heap.effects[4];calls+=service.events.size();maxCalls=std::max(maxCalls,uint64_t(service.events.size()));
         allocations+=std::count_if(service.events.begin(),service.events.end(),[](const auto& event){return event.target==0x18b0;});
         metadata=beforeMetadata;heap=beforeHeap;stack=beforeStack;service.events.clear();service.arrayCalls=service.hashCalls=0;std::memcpy((void*)G(0x4353980),beforeGlobals.data(),beforeGlobals.size());
+        if(actualMetadataInit)startupArena=beforeArena;
         if(guarded) {
             std::memcpy((void*)base,beforeImage.data(),imageSize);imports->events.clear();
             actualTicks=actualShared=phaseCalls=0;
         }
         const auto returnSlot=rsp+(guarded?0:0x48);
         std::memcpy((void*)returnSlot,expectedStack.data()+returnSlot-(uint64_t)stack.data(),8);auto cpu=input;
+        if(actualMetadataInit) {
+            for(const auto& expected:expectedStartup) {
+                auto startup=input;service.boot.call(startup,G(0xaa2f70),false);++checks;++startupChecks;
+                if(std::memcmp(&startup,&expected,sizeof startup)&&bad++<8)std::printf("zone metadata startup trial%u wholeCPU mismatch\n",trial);
+            }
+        }
         #ifdef TSE_BOOT_WORLD_FRAME
         tse::boot::CallbackRegisters registers;
         std::memcpy(registers.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(registers.gpr.data(),cpu.g,sizeof cpu.g);
@@ -3709,8 +3741,8 @@ int populationZonePhaseOracle(bool actualBounds=false,bool actualArrays=false,bo
         bool eventsSame=service.events.size()==expectedEvents.size();
         for(unsigned i=0;i<service.events.size()&&i<expectedEvents.size();++i)eventsSame&=service.events[i].target==expectedEvents[i].target&&!std::memcmp(&service.events[i].cpu,&expectedEvents[i].cpu,sizeof cpu);
         if(actualRegistration) {
-            ++checks;++metadataChecks;metadataAllocations+=metadata.allocations;
-            if(std::memcmp(&metadata,&expectedMetadata,sizeof metadata)) {
+            ++checks;++metadataChecks;metadataAllocations+=metadata.allocations;metadataGroups+=metadata.groups;
+            if(std::memcmp(&metadata,&expectedMetadata,sizeof metadata)||(actualMetadataInit&&startupArena!=expectedArena)) {
                 if(bad++<8)std::printf("metadata trial%u whole-state mismatch\n",trial);
             }
         }
@@ -3742,7 +3774,7 @@ int populationZonePhaseOracle(bool actualBounds=false,bool actualArrays=false,bo
     }
 #endif
     cycleOracleServices=nullptr;cycleServiceTagAddress=oldTag;std::memcpy((void*)G(0x4353980),savedGlobals.data(),savedGlobals.size());
-    for(unsigned i=0;i<(actualRegistration?11:actualHash?8:actualArrays?5:actualBounds?3:2);++i)if(std::memcmp(original[i].data(),(void*)G(roots[i]),lengths[i]))return 2;
+    for(unsigned i=0;i<(actualMetadataInit?13:actualRegistration?11:actualHash?8:actualArrays?5:actualBounds?3:2);++i)if(std::memcmp(original[i].data(),(void*)G(roots[i]),lengths[i]))return 2;
     if(!initializations||!groups||!freeCalls||!registrations||!grows||!boundsAppends||(actualBounds&&!changed))return 2;
     if(actualHash) {
         if(hashCalls!=(guarded?128:25000))return 2;wr<uint64_t>(hashSlot,savedHash);
@@ -3755,6 +3787,10 @@ int populationZonePhaseOracle(bool actualBounds=false,bool actualArrays=false,bo
     if(actualRegistration) {
         if(!metadataAllocations||metadataChecks!=256)return 2;
         std::printf("actual native metadata parents aa4460/aa4470/abf060:%llu heap-vf8 allocations/%llu whole TLS/global/local/arena checks;original parents unpatched\n",(unsigned long long)metadataAllocations,(unsigned long long)metadataChecks);
+    }
+    if(actualMetadataInit) {
+        if(startupChecks!=512||!metadataGroups)return 2;
+        std::printf("actual CRT metadata aa2f70→aa3b40:512 cold/warm fullCPU checks/%llu required allocator roles/whole1MiB arena;3016+786B unpatched\n",(unsigned long long)metadataGroups);
     }
     if(guarded) {
         if(retained!=192||!ticks)return 2;
@@ -4596,6 +4632,7 @@ int main(int argc,char** argv) {
     const bool zonePhaseHash=argc==3&&!std::strcmp(argv[2],"zone-phase-hash");
     const bool zoneGuard=argc==3&&!std::strcmp(argv[2],"zone-guard");
     const bool zoneRegistration=argc==3&&!std::strcmp(argv[2],"zone-registration");
+    const bool zoneMetadata=argc==3&&!std::strcmp(argv[2],"zone-metadata");
     const bool zoneSchedule=argc==3&&!std::strcmp(argv[2],"cycle-zone");
     const bool zoneResource=argc==3&&!std::strcmp(argv[2],"cycle-zone-resource");
     const bool scheduleZoneBounds=argc==3&&!std::strcmp(argv[2],"cycle-zone-bounds");
@@ -4606,8 +4643,13 @@ int main(int argc,char** argv) {
     const bool componentModelParent=argc==3&&!std::strcmp(argv[2],"component-model-parent");
     const bool vehicleAi=argc==3&&!std::strcmp(argv[2],"vehicle-ai");
     const bool proxies=argc==3&&!std::strcmp(argv[2],"proxies");
-    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!initialized&&!storage&&!storageHelpers&&!zoneArrays&&!enabled&&!component&&!handles&&!resourceLookup&&!nativeWriters&&!resourceParent&&!populationResource&&!populationModel&&!populationModels&&!populationState&&!populationResourceState&&!populationParser&&!populationResourceParser&&!populationContext&&!populationResourceContext&&!populationApplication&&!populationCache&&!populationResourceCache&&!populationReset&&!populationLifetime&&!populationResourceApplication&&!populationCacheHash&&!populationResourceHash&&!activeComponent&&!activeComponentParent&&!entityModel&&!componentModel&&!componentModelParent&&!componentCreation&&!cycleReset&&!cycleSchedule&&!zoneSchedule&&!zoneResource&&!scheduleFile&&!cyclePhase&&!cycleGuard&&!zoneBounds&&!zonePhase&&!zonePhaseBounds&&!zonePhaseArrays&&!zonePhaseHash&&!zoneGuard&&!zoneRegistration&&!scheduleZoneBounds&&!scheduleZoneResourceBounds)return 2;
+    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!initialized&&!storage&&!storageHelpers&&!zoneArrays&&!enabled&&!component&&!handles&&!resourceLookup&&!nativeWriters&&!resourceParent&&!populationResource&&!populationModel&&!populationModels&&!populationState&&!populationResourceState&&!populationParser&&!populationResourceParser&&!populationContext&&!populationResourceContext&&!populationApplication&&!populationCache&&!populationResourceCache&&!populationReset&&!populationLifetime&&!populationResourceApplication&&!populationCacheHash&&!populationResourceHash&&!activeComponent&&!activeComponentParent&&!entityModel&&!componentModel&&!componentModelParent&&!componentCreation&&!cycleReset&&!cycleSchedule&&!zoneSchedule&&!zoneResource&&!scheduleFile&&!cyclePhase&&!cycleGuard&&!zoneBounds&&!zonePhase&&!zonePhaseBounds&&!zonePhaseArrays&&!zonePhaseHash&&!zoneGuard&&!zoneRegistration&&!zoneMetadata&&!scheduleZoneBounds&&!scheduleZoneResourceBounds)return 2;
     const auto image=[&] {if(scheduleFile||scheduleZoneBounds||scheduleZoneResourceBounds) {gd::load_images(argv[1]);return gd::g_exe;}return pe::map(argv[1]);}();base=image.base;
+    if(zoneMetadata) {
+        // Same installed original CRT export as startup_registration.cpp; no host shim/import defaults.
+        const auto crt=pe::map(std::string(std::getenv("HOME"))+"/Games/prefixes/gta5/pfx/drive_c/windows/system32/ucrtbase.dll",0x5e0000000000);
+        wr<uint64_t>(G(0x51223cc),crt.export_va("memset"));
+    }
     if(registration)return registrationOracle();
     if(count)return populationCountOracle();
     if(proxies)return worldCallbacksOracle();
@@ -4640,6 +4682,7 @@ int main(int argc,char** argv) {
     if(cyclePhase||cycleGuard)return populationCyclePhaseOracle(cycleGuard,image.size);
     if(zoneBounds)return populationZoneBoundsOracle();
     if(zoneRegistration)return populationZonePhaseOracle(true,true,true,true,image.size,true);
+    if(zoneMetadata)return populationZonePhaseOracle(true,true,true,true,image.size,true,true);
     if(zoneGuard)return populationZonePhaseOracle(true,true,true,true,image.size);
     if(zonePhase||zonePhaseBounds||zonePhaseArrays||zonePhaseHash)return populationZonePhaseOracle(zonePhaseBounds||zonePhaseArrays||zonePhaseHash,zonePhaseArrays||zonePhaseHash,zonePhaseHash);
     if(cycleSchedule)return populationScheduleOracle();
