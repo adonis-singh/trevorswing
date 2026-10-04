@@ -1817,8 +1817,12 @@ fixture descriptor/premature allocation failures retained. Actual VS/PS
 12 authored part frames/1,474,560 exact atlas-depth words0/5guards;fur14.7456M0
 andordinaryhero PASS,all24fur/scenePNGs byte-identical,Vulkan clean. Viewed
 caster/checked sheets:rotating hood/glove depth silhouettes,isolated coloured
-parts,andPeter/Miles raised-arm rooftopcrouches/cones. Actual Fx body/collector,
+parts,andPeter/Miles raised-arm rooftopcrouches/cones. Actual collector,
 livefur producer,voxel andfull catalogue remain open;diagnostic/noFeel.
+Sharedddb09b403 original Fx body nowcomposes400k calls/38.4M words0,
+266666views/66666ID-output aliases/4guards,native+portable. Both192/384B
+allocations/unwrittenbytes/mode56 exact;entry103.2M/state600k0. Normal
+graphlessroot passes separate entryMode0;Fx requiredonlymodes2..5.
 
 Native retained rope CRC/old-spline resampling/packed previous positions checked
 against20k original chains:7.67GB defined GPU bytes0. Shared790a41d9b12-frame
