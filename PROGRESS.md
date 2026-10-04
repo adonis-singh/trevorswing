@@ -4798,3 +4798,23 @@ Scratch/QPC/Reserve/Commit/vf19 services; submission return never supplies loade
 state4. Lead owns normal manager/runtime consumer. Evidence and service recipe
 in data/scratch/physics-runtime/asset-load-request and docs/log/physics-runtime.md.
 No loadedActor, playable physics, Feel or ragdoll promotion; inherited WIP preserved.
+
+2026-10-05 00:18 — vehicle-runtime required native Model default geometry:
+source0ccc4955f published0e9469900, Linux/Windows and6/6 shared CTests PASS3.49s.
+Plane2b02280/Sphere2b026d0/Torus2b032e0/Cube2b002a0/Decal2b01460 plus nine chained
+CPU helpers preserve full instruction/store order. Each native/portable240 intact
+builders/3840 whole-state-buffer-order-result checks0,14910900 active payload
+bytes0;205 success/35 allocation failures,10 positive Sphere collision roots/
+325 controlled required child calls. All14 original CPU bodies/34 chunks unchanged.
+Signed-zero/negative/subnormal/infinity/NaN Plane sizes, old owned names, render
+branches and callback changes to managed offsets/live flags remain checked.
+
+Canonical naming/strings/SinCos/AxisAngleToMat/BasisFromDirPos/Norm reused. API
+msm2/model_defaults.h borrows actual model/material/manager records; physical
+upload/bounds/publication/flags and23 Sphere Havok child services remain required.
+Native collision getter reads actual livebe28211, not a chosen disabled value.
+Renderer owns actual Model/GPU context binding and lead loaded Actor/Place.
+First collision fixture misread MassConfig+8 as text; source proves integer,
+only fixture corrected and failed log kept. Evidence/runtime recipe under
+data/scratch/vehicle-runtime/model-defaults. No render/Actor/Feel promotion;
+driving/task/seat WIP preserved, sole shared job finished0 and no own games/locks.
