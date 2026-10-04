@@ -25,6 +25,15 @@ uint64_t casterVertex,casterPixel,casterOutput;
 bool selectingVoxel=false;
 uint64_t voxelGeometry,voxelSelectedView;
 std::array<uint32_t,4> voxelBoundView{};
+bool voxelBatch=false,batchEnding=false;
+uint64_t voxelBaseMapPixel;
+uint32_t batchCase,batchRow;
+std::span<const uint64_t> batchList;
+std::array<uint64_t,8> batchBuffers{};
+std::array<uint64_t,3> batchMaterials{},batchFurs{};
+std::array<uint32_t,2> batchRange{};
+std::vector<std::array<uint64_t,8>> batchViews;
+std::vector<std::array<uint32_t,5>> batchDraws;
 uint32_t casterCount,casterFlags;
 uint32_t casterInputFlags;
 bool casterAligned;
@@ -40,7 +49,15 @@ alignas(16)std::array<uint8_t,0x180> nativeFx{},portedFx{};
 std::span<const uint8_t> fxMaterial,fxFirstBuffer,fxSecondBuffer;
 tse::Msm2CasterState casterState{};
 const pe::Image* casterImage;
-MSABI void casterReset() {calls.push_back(10);}
+MSABI void casterReset() {
+    if(voxelBatch&&!batchEnding) {
+        nativeFirstEntry=reinterpret_cast<uint8_t*>(batchList[2*batchRow+1]);++batchRow;
+        uint64_t source,graph;std::memcpy(&source,nativeFirstEntry+0x48,8);
+        std::memcpy(&graph,reinterpret_cast<void*>(source+0x40),8);
+        zeroExtra=*reinterpret_cast<uint8_t*>(graph+0xa7)==2;
+    }
+    calls.push_back(10);
+}
 MSABI uint64_t casterVertexState(uint32_t index) {
     uint32_t expected=9;if(selectingVoxel)std::memcpy(&expected,reinterpret_cast<void*>(casterImage->va(0xc0bc4c0)),4);
     if(index!=expected)std::abort();
@@ -51,11 +68,15 @@ MSABI uint64_t casterVertexState(uint32_t index) {
 }
 MSABI uint64_t casterPixelState(uint32_t index) {
     uint32_t expected=13;if(selectingVoxel)std::memcpy(&expected,reinterpret_cast<void*>(casterImage->va(0xc0ba9e4)),4);
+    uint32_t baseMap=UINT32_MAX;if(voxelBatch)std::memcpy(&baseMap,reinterpret_cast<void*>(casterImage->va(0xc0ba9d4)),4);
+    const bool overriding=voxelBatch&&index==baseMap;
+    if(overriding)expected=baseMap;
     if(index!=expected)std::abort();
     uint64_t record,name;std::memcpy(&record,reinterpret_cast<void*>(casterImage->va(0xc0b9628)+8*index),8);
     std::memcpy(&name,reinterpret_cast<void*>(record+16),8);
-    if(std::string_view(reinterpret_cast<const char*>(name))!=(selectingVoxel?"PixelShaders/PS_DefaultMaterialVoxel":"PixelShaders/PS_ShadowCaster"))std::abort();
-    calls.push_back(12);return casterPixel;
+    if(std::string_view(reinterpret_cast<const char*>(name))!=(overriding?"PixelShaders/PS_BaseMapMaterialVoxel":
+        selectingVoxel?"PixelShaders/PS_DefaultMaterialVoxel":"PixelShaders/PS_ShadowCaster"))std::abort();
+    calls.push_back(overriding?26:12);return overriding?voxelBaseMapPixel:casterPixel;
 }
 MSABI uint64_t voxelGeometryState(uint32_t index) {
     uint32_t expected;std::memcpy(&expected,reinterpret_cast<void*>(casterImage->va(0xc0b9590)),4);
@@ -67,7 +88,49 @@ MSABI uint64_t voxelGeometryState(uint32_t index) {
 }
 MSABI void voxelTexture(void* source,uint32_t slot,uint32_t count,const void* const* views,uint32_t bytes) {
     if(!selectingVoxel||reinterpret_cast<uint64_t>(source)!=context||slot||count!=1||bytes!=16)std::abort();
+    if(!views) {if(!voxelBatch)std::abort();calls.push_back(27);return;}
     voxelSelectedView=reinterpret_cast<uint64_t>(views[0]);std::memcpy(voxelBoundView.data(),views[0],16);calls.push_back(21);
+    if(voxelBatch)batchViews.push_back({actual.pipeline[0],actual.pipeline[1],actual.pipeline[2],actual.pipeline[3],actual.pipeline[4],
+        actual.pixelState,(uint64_t(voxelBoundView[1])<<32)|voxelBoundView[0],(uint64_t(voxelBoundView[3])<<32)|voxelBoundView[2]});
+}
+void batchReadyMutation(std::span<uint8_t> entry,uint32_t row) {
+    if(batchCase%5==0) {
+        const uint64_t replacement=batchBuffers[(row+3)%8];std::memcpy(entry.data()+0x10,&replacement,8);
+        const uint32_t index=(batchCase%17==0?0:row%8)|(0xa5a40000u^batchCase*0x40000u);
+        std::memcpy(entry.data()+8,&index,4);
+    }
+    if(batchCase%7==0) {
+        const uint64_t replacement=batchMaterials[(row+1)%3];std::memcpy(entry.data()+0x48,&replacement,8);
+        const uint64_t fur=batchFurs[(row+2)%3];std::memcpy(entry.data()+0x78,&fur,8);
+    }
+}
+void batchBindMutation(std::span<uint8_t> entry,uint32_t row,std::array<uint32_t,2>& range) {
+    if(batchCase%13==0) {
+        uint32_t index;std::memcpy(&index,entry.data()+8,4);
+        index=(index&0xfffc0000u)|(batchCase%17==0?0:(row+5)%8);std::memcpy(entry.data()+8,&index,4);
+        range={batchCase%26?3u:0x80000000u,1u};
+    }
+}
+MSABI void batchBegin(void* owner,const void* marker) {
+    uint64_t cache;std::memcpy(&cache,reinterpret_cast<void*>(casterImage->va(0xbd56460)),8);
+    if(!voxelBatch||reinterpret_cast<uint64_t>(owner)!=device||reinterpret_cast<uint64_t>(marker)!=casterImage->va(0xbed37f0)||cache)
+        std::abort();
+    calls.push_back(24);
+}
+MSABI bool batchBufferReady(const void* buffer) {
+    calls.push_back(25);
+    if(std::find(batchBuffers.begin(),batchBuffers.end(),reinterpret_cast<uint64_t>(buffer))==batchBuffers.end())std::abort();
+    const bool ready=(batchCase+batchRow)%3!=0;
+    if(ready)batchReadyMutation({nativeFirstEntry,0x1bc},batchRow-1);
+    return ready;
+}
+MSABI void batchDraw(void* owner,uint32_t count,uint32_t instances,uint32_t firstIndex,int32_t baseVertex,uint32_t firstInstance) {
+    if(reinterpret_cast<uint64_t>(owner)!=device||instances!=1||baseVertex||firstInstance)std::abort();
+    calls.push_back(30);batchDraws.push_back({count,instances,firstIndex,std::bit_cast<uint32_t>(baseVertex),firstInstance});
+}
+MSABI void batchFlush(void* source) {if(reinterpret_cast<uint64_t>(source)!=context)std::abort();calls.push_back(31);}
+MSABI void batchClear(void* source,uint32_t a,uint32_t b,uint32_t c,uint32_t d) {
+    if(reinterpret_cast<uint64_t>(source)!=context||a||b||c||d!=255)std::abort();calls.push_back(28);
 }
 MSABI bool casterAlignment(void* source) {
     if(reinterpret_cast<uint64_t>(source)!=context)std::abort();
@@ -85,6 +148,11 @@ MSABI void* casterAllocate(void* source,uint32_t bytes,uint32_t slot,uint32_t fl
         if(bytes!=uint32_t(!zeroExtra&&fxExtended?0x180:0xc0))std::abort();calls.push_back(18);return nativeFx.data();
     }
     if(bytes!=casterCount*16||slot!=1)std::abort();
+    if(voxelBatch) {
+        batchBindMutation({nativeFirstEntry,0x1bc},batchRow-1,batchRange);
+        std::memcpy(reinterpret_cast<void*>(casterImage->va(0x9f167a8)),&batchRange[0],4);
+        std::memcpy(reinterpret_cast<void*>(casterImage->va(0x9f16790)),&batchRange[1],4);
+    }
     calls.push_back(14);return reinterpret_cast<void*>(casterOutput);
 }
 MSABI void casterRaster(void* owner,uint64_t state) {
@@ -118,6 +186,7 @@ struct CasterServices final:tse::Msm2VoxelServices {
     std::span<uint8_t> first,output,voxelUniform;
     std::vector<uint32_t> order;
     tse::Msm2CasterState selected{};uint32_t cached=UINT32_MAX,selectedDepth=UINT32_MAX;
+    uint32_t batchIndex=0;std::array<uint32_t,2>* range=nullptr;
     void bindFx(std::span<uint8_t> entry,uint32_t flags)override {
         if(entry.data()!=first.data()||flags!=casterInputFlags)std::abort();
         tse::msm2BindCasterFx({entry,fxMaterial,fxFirstBuffer,fxSecondBuffer,fxMode,fxValue},flags,fxExtended,*this);
@@ -133,7 +202,9 @@ struct CasterServices final:tse::Msm2VoxelServices {
         if(slot==11) {
             if(bytes!=uint32_t(!zeroExtra&&fxExtended?0x180:0xc0))std::abort();order.push_back(18);return {portedFx.data(),bytes};
         }
-        if(bytes!=casterCount*16||slot!=1)std::abort();order.push_back(14);return output;
+        if(bytes!=casterCount*16||slot!=1)std::abort();
+        if(range)batchBindMutation(first,batchIndex,*range);
+        order.push_back(14);return output;
     }
     void raster(uint32_t index)override {
         selected.raster=index;order.push_back(16);
@@ -151,6 +222,82 @@ struct CasterServices final:tse::Msm2VoxelServices {
         if(cached!=index||mask!=UINT32_MAX||factor!=std::array<uint32_t,4>{0x3f800000,0x3f800000,0x3f800000,0x3f800000})std::abort();
         selected.blend=index;order.push_back(17);
     }
+};
+struct FurVoxelServices final:tse::Msm2FurVoxelServices {
+    std::span<const std::span<uint8_t>> entries;
+    std::span<const uint8_t> fallback,descriptors;
+    std::span<uint8_t> entry,output,voxelUniform;
+    std::span<const uint8_t> capturedMaterial;
+    uint32_t row=0;bool force=false,missingTable=false;
+    size_t viewBytes=16,descriptorBytes=16;
+    uint64_t materialCache=UINT64_MAX;
+    std::array<uint32_t,2> range{};
+    std::vector<uint32_t> order;
+    std::vector<std::array<uint64_t,8>> views;
+    std::vector<std::array<uint32_t,5>> draws;
+    tse::Msm2VoxelPassGpu packet;
+    tse::Msm2CasterState state;
+    uint32_t cached=UINT32_MAX,depth=UINT32_MAX;
+    template<class T>static T read(std::span<const uint8_t> source,size_t offset) {
+        T value;std::memcpy(&value,source.data()+offset,sizeof value);return value;
+    }
+    void clearMaterial()override {materialCache=0;}
+    void begin()override {if(materialCache)std::abort();order.push_back(24);}
+    std::span<const uint8_t> material(uint64_t handle)override {
+        if(std::find(batchMaterials.begin(),batchMaterials.end(),handle)==batchMaterials.end())std::abort();
+        entry=entries[row++];capturedMaterial={reinterpret_cast<const uint8_t*>(handle),0x100};return capturedMaterial;
+    }
+    void select(std::span<const uint8_t> source)override {
+        const auto graph=read<uint64_t>(source,0x40);
+        zeroExtra=*reinterpret_cast<const uint8_t*>(graph+0xa7)==2;
+        const auto base=read<uint64_t>(source,0x80),over=read<uint64_t>(source,0x88);
+        packet=tse::msm2GraphlessVoxelPass({read<uint32_t>(source,0x68),force,
+            {reinterpret_cast<const uint8_t*>(base),0x100},over?
+                std::optional<std::span<const uint8_t>>{{reinterpret_cast<const uint8_t*>(over),0x100}}:std::nullopt,
+            fallback,{casterVertex,voxelGeometry,casterPixel}});
+        order.insert(order.end(),{10,11,22,0,12,1});texture(packet.textureView);
+    }
+    void baseMapPixel()override {packet.pixelState=voxelBaseMapPixel;order.insert(order.end(),{26,1});}
+    bool bufferReady(uint64_t handle)override {
+        if(std::find(batchBuffers.begin(),batchBuffers.end(),handle)==batchBuffers.end())std::abort();
+        order.push_back(25);const bool ready=(batchCase+row)%3!=0;
+        if(ready)batchReadyMutation(entry,row-1);return ready;
+    }
+    uint32_t bufferIndex(uint64_t handle)override {
+        if(std::find(batchBuffers.begin(),batchBuffers.end(),handle)==batchBuffers.end())std::abort();
+        return read<uint32_t>({reinterpret_cast<const uint8_t*>(handle),4},0);
+    }
+    std::span<const uint8_t> baseMapView(uint64_t handle)override {
+        if(std::find(batchFurs.begin(),batchFurs.end(),handle)==batchFurs.end())std::abort();
+        const auto bitmap=read<uint64_t>({reinterpret_cast<const uint8_t*>(handle),0x38},0x30);
+        return {reinterpret_cast<const uint8_t*>(bitmap+0x40),viewBytes};
+    }
+    void texture(std::span<const uint8_t> view)override {
+        if(view.empty()){order.push_back(27);return;}
+        if(view.size()!=16)std::abort();order.push_back(21);
+        views.push_back({packet.pipeline[0],packet.pipeline[1],packet.pipeline[2],packet.pipeline[3],packet.pipeline[4],
+            packet.pixelState,read<uint64_t>(view,0),read<uint64_t>(view,8)});
+    }
+    void bind(std::span<const uint8_t> source,std::span<uint8_t> current)override {
+        if(source.data()!=capturedMaterial.data()||current.data()!=entry.data())std::abort();
+        const auto graph=read<uint64_t>(source,0x40);const uint8_t type=*reinterpret_cast<const uint8_t*>(graph+0xa7);
+        CasterServices services;services.first=entry;services.output=output;services.voxelUniform=voxelUniform;
+        services.batchIndex=row-1;services.range=&range;
+        if(tse::msm2BindGraphlessVoxel({&entry,1},entry,source,type,0,force,services))std::abort();
+        order.insert(order.end(),services.order.begin(),services.order.end());
+        state=services.selected;cached=services.cached;depth=services.selectedDepth;
+    }
+    std::array<uint32_t,2> subsetRange()override {return range;}
+    std::optional<std::span<const uint8_t>> subset(uint32_t index)override {
+        if(missingTable){if(index)std::abort();return std::nullopt;}
+        if(index>=8)std::abort();return descriptors.subspan(index*16,descriptorBytes);
+    }
+    void draw(uint32_t count,uint32_t instances,uint32_t firstIndex,int32_t baseVertex,uint32_t firstInstance)override {
+        order.push_back(30);draws.push_back({count,instances,firstIndex,std::bit_cast<uint32_t>(baseVertex),firstInstance});
+    }
+    void flush()override {order.push_back(31);}
+    void clearPass()override {order.push_back(28);}
+    void end()override {packet.pipeline={};order.insert(order.end(),{29,10});}
 };
 MSABI const void* hullLookup(void* source,uint32_t index) {
     if(reinterpret_cast<uint64_t>(source)!=hullContext||index>=4)std::abort();
@@ -173,6 +320,7 @@ MSABI uint64_t hullProgram(void* source,void* cache,const void* descriptor) {
 }
 MSABI void pipeline(void* source,const void* packet) {
     if(reinterpret_cast<uint64_t>(source)!=context)std::abort();
+    if(!packet) {if(!voxelBatch)std::abort();batchEnding=true;actual.pipeline={};calls.push_back(29);return;}
     std::memcpy(actual.pipeline.data(),packet,40);calls.push_back(0);
 }
 MSABI void resource(void* source,uint32_t slot,uint32_t count,const void* view,uint32_t bytes) {
@@ -531,5 +679,122 @@ int main() {
     std::printf("native caster Fx/clear:600000 composed cases/%zu retained words,%zu views/%zu buffer aliases,guards%zu/4\n",fxChecks,fxViews,fxAliases,fxGuards);
     std::printf("native voxel binding:200000 whole2ae8f20(pass3) roots/%zu storage+state+cache+order+uniform checks,%zu uniform aliases/%zu pre-callback snapshots,guards%zu/6\n",voxelChecks,voxelAliases,voxelSnapshots,voxelGuards);
     differences+=entryDifferences;
+    // Whole2b08dc0 composes the original selectors/binder. Only required streaming
+    // readiness and terminal GPU operations adapt; callbacks deliberately change
+    // buffer owners/material fields and late subset state to test native ordering.
+    reinterpret_cast<Initialize>(image.va(0x271d80))();
+    jump(image,0x2cc5990,reinterpret_cast<void*>(&batchBegin));
+    jump(image,0x2b3e450,reinterpret_cast<void*>(&batchBufferReady));
+    jump(image,0x2c64680,reinterpret_cast<void*>(&batchFlush));
+    jump(image,0x29785f0,reinterpret_cast<void*>(&batchClear));
+    vtable[20]=reinterpret_cast<uint64_t>(&batchDraw);
+    using VoxelBatch=void(MSABI*)(const void*,int32_t);
+    const auto batch=reinterpret_cast<VoxelBatch>(image.va(0x2b08dc0));
+    std::array<std::array<uint8_t,0x100>,3> batchMaterial{},batchGraph{},batchTexture{},batchOverride{},furTexture{};
+    std::array<std::array<uint8_t,0x38>,3> fur{};
+    std::array<std::array<uint8_t,0x1bc>,8> batchNative{},batchPort{};
+    std::array<std::array<uint32_t,4>,8> buffers{},subsets{};
+    alignas(16)std::array<uint8_t,16> batchNativeUniform{},batchPortUniform{};
+    std::array<uint64_t,16> list{};
+    std::array<std::span<uint8_t>,8> portableList{};
+    batchList=list;voxelBatch=true;selectingVoxel=true;voxelBinding=true;mutateRaster=false;
+    casterCount=1;casterInputFlags=0x11;
+    size_t batchChecks=0,batchDifferences=0,batchEntries=0,batchDrawCount=0,batchEmpty=0,batchRepeats=0,batchReadyCalls=0,batchLate=0,batchNoTable=0;
+    for(uint32_t n=0;n<100000;++n) {
+        batchCase=n;batchRow=0;batchEnding=false;
+        const bool force=n%3==0,missingTable=n%17==0;casterAligned=n%2;casterFlags=casterAligned?1:0x11;
+        mutateVoxelDepth=n%11==0;
+        for(size_t j=0;j<3;++j) {
+            for(auto source:{std::span<uint8_t>(batchMaterial[j]),std::span<uint8_t>(batchGraph[j]),std::span<uint8_t>(batchTexture[j]),
+                std::span<uint8_t>(batchOverride[j]),std::span<uint8_t>(furTexture[j]),std::span<uint8_t>(fur[j])})
+                for(auto& byte:source)byte=uint8_t(rng());
+            put(batchGraph[j].data(),0xa7,uint8_t(j==0?2:j==1?5:0));
+            uint32_t runtime=rng();if(!force)runtime&=~0x80u;put(batchMaterial[j].data(),0x68,runtime);
+            put(batchMaterial[j].data(),0x40,reinterpret_cast<uint64_t>(batchGraph[j].data()));
+            put(batchMaterial[j].data(),0x80,reinterpret_cast<uint64_t>(batchTexture[j].data()));
+            put(batchMaterial[j].data(),0x88,n%3?reinterpret_cast<uint64_t>(n%5?batchOverride[j].data():batchTexture[j].data()):uint64_t(0));
+            put(fur[j].data(),0x30,reinterpret_cast<uint64_t>(furTexture[j].data()));
+            batchMaterials[j]=reinterpret_cast<uint64_t>(batchMaterial[j].data());batchFurs[j]=reinterpret_cast<uint64_t>(fur[j].data());
+        }
+        for(size_t j=0;j<8;++j) {
+            for(auto& word:buffers[j])word=rng();buffers[j][0]=(missingTable?0:uint32_t(j))|(rng()&0xfffc0000u);
+            batchBuffers[j]=reinterpret_cast<uint64_t>(buffers[j].data());
+            for(auto& word:subsets[j])word=rng();if(n%10==0)subsets[j][0]=0;
+            for(auto& byte:batchNative[j])byte=uint8_t(rng());
+            put(batchNative[j].data(),8,(missingTable?0:uint32_t(j))|(rng()&0xfffc0000u));
+            put(batchNative[j].data(),0x10,n%4?batchBuffers[j]:uint64_t(0));
+            put(batchNative[j].data(),0x48,batchMaterials[j%3]);put(batchNative[j].data(),0x78,batchFurs[j%3]);
+            batchPort[j]=batchNative[j];
+        }
+        for(size_t j=0;j<8;++j) {
+            const size_t source=n%4==0?0:(j*3+n)%8;list[2*j]=rng();list[2*j+1]=reinterpret_cast<uint64_t>(batchNative[source].data());
+            portableList[j]=batchPort[source];
+        }
+        for(auto& byte:nativeFx)byte=uint8_t(rng());portedFx=nativeFx;
+        for(auto& byte:nativeVoxel)byte=uint8_t(rng());portedVoxel=nativeVoxel;
+        for(auto& byte:batchNativeUniform)byte=uint8_t(rng());batchPortUniform=batchNativeUniform;
+        const auto beforeMaterials=batchMaterial,beforeGraphs=batchGraph,beforeTextures=batchTexture,beforeOverrides=batchOverride,beforeFurTextures=furTexture;
+        const auto beforeFurs=fur;const auto beforeBuffers=buffers,beforeSubsets=subsets;const auto beforeList=list;
+        const int32_t count=n%23==0?INT32_MIN:n%23==1?-7:n%23==2?0:int32_t(1+n%8);
+        batchRange=n%11?std::array<uint32_t,2>{3,5}:std::array<uint32_t,2>{0x7fffffffu,1};const auto initialRange=batchRange;
+        put(reinterpret_cast<void*>(image.va(0x9f167a8)),0,batchRange[0]);put(reinterpret_cast<void*>(image.va(0x9f16790)),0,batchRange[1]);
+        put(reinterpret_cast<void*>(image.va(0x9f167c0)),0,missingTable?uint64_t(0):reinterpret_cast<uint64_t>(subsets.data()));
+        put(reinterpret_cast<void*>(image.va(0xc0b12ba)),0,uint8_t(force));
+        put(reinterpret_cast<void*>(image.va(0xbd56460)),0,(uint64_t(rng())<<32)|rng());
+        const uint8_t active=uint8_t(n%8);put(reinterpret_cast<void*>(image.va(0xc0bcd40)),0,active);
+        put(reinterpret_cast<void*>(context),8*active,device);
+        casterVertex=(uint64_t(rng())<<32)|rng();voxelGeometry=(uint64_t(rng())<<32)|rng();casterPixel=(uint64_t(rng())<<32)|rng();
+        voxelBaseMapPixel=(uint64_t(rng())<<32)|rng();
+        casterOutput=reinterpret_cast<uint64_t>(batchNativeUniform.data());voxelOutput=reinterpret_cast<uint64_t>(nativeVoxel.data());
+        casterState={};voxelDepth=UINT32_MAX;calls.clear();batchViews.clear();batchDraws.clear();actual={};
+        batch(list.data(),count);
+        FurVoxelServices services;services.entries=portableList;services.fallback=defaultTexture;
+        services.descriptors={reinterpret_cast<const uint8_t*>(subsets.data()),sizeof(subsets)};
+        services.force=force;services.missingTable=missingTable;services.range=initialRange;
+        services.output=batchPortUniform;services.voxelUniform=portedVoxel;
+        tse::msm2FurVoxelize(portableList,count,services);
+        auto words=[&](const auto& a,const auto& e) {
+            static_assert(sizeof(a)==sizeof(e));
+            for(size_t off=0;off<sizeof(a);off+=4) {
+                uint32_t av,ev;std::memcpy(&av,reinterpret_cast<const uint8_t*>(&a)+off,4);
+                std::memcpy(&ev,reinterpret_cast<const uint8_t*>(&e)+off,4);++batchChecks;
+                if(av!=ev&&batchDifferences++<12)std::printf("fur voxel batch n%u +%zx:%08x/%08x\n",n,off,av,ev);
+            }
+        };
+        words(batchNative,batchPort);words(nativeVoxel,portedVoxel);words(batchNativeUniform,batchPortUniform);words(nativeFx,portedFx);
+        words(batchMaterial,beforeMaterials);words(batchGraph,beforeGraphs);words(batchTexture,beforeTextures);words(batchOverride,beforeOverrides);
+        words(furTexture,beforeFurTextures);words(fur,beforeFurs);words(buffers,beforeBuffers);words(subsets,beforeSubsets);words(list,beforeList);
+        batchChecks+=5;batchDifferences+=calls!=services.order||batchViews!=services.views||batchDraws!=services.draws||batchRange!=services.range||services.materialCache;
+        if(count>0) {
+            uint32_t cache;std::memcpy(&cache,reinterpret_cast<void*>(image.va(0xc0bc790)),4);batchChecks+=4;
+            batchDifferences+=cache!=services.cached||voxelDepth!=services.depth||casterState.raster!=services.state.raster||casterState.blend!=services.state.blend;
+        }
+        batchEntries+=std::max(count,0);batchEmpty+=count<=0;batchRepeats+=count>1&&n%4==0;
+        batchDrawCount+=batchDraws.size();batchReadyCalls+=std::count(calls.begin(),calls.end(),25);batchLate+=count>0&&n%13==0;batchNoTable+=count>0&&missingTable;
+        if(batchDifferences){std::printf("batch first failure n%u count%d calls%zu/%zu views%zu/%zu draws%zu/%zu\n",n,count,calls.size(),services.order.size(),batchViews.size(),services.views.size(),batchDraws.size(),services.draws.size());break;}
+    }
+    size_t batchGuards=0;FurVoxelServices rejectedBatch;
+    auto rejectBatch=[&](auto list,int32_t count){try{tse::msm2FurVoxelize(list,count,rejectedBatch);}
+        catch(const std::invalid_argument&){++batchGuards;}};
+    rejectBatch(std::span<const std::span<uint8_t>>{},1);
+    std::array<std::span<uint8_t>,1> shortBatch{{{batchPort[0].data(),0x7f}}};rejectBatch(std::span<const std::span<uint8_t>>(shortBatch),1);
+    batchDifferences+=batchGuards!=2||!rejectedBatch.order.empty();
+    // Borrowed view/descriptor extents must fail before the terminal draw. Prior
+    // material binding remains observable, exactly as for other required services.
+    batchCase=1;put(batchPort[0].data(),8,uint32_t(0));put(batchPort[0].data(),0x10,uint64_t(0));
+    std::array<std::span<uint8_t>,1> oneEntry{{batchPort[0]}};
+    for(const bool shortView:{true,false}) {
+        FurVoxelServices services;services.entries=oneEntry;services.fallback=defaultTexture;services.force=true;
+        services.descriptors={reinterpret_cast<const uint8_t*>(subsets.data()),sizeof(subsets)};
+        services.range={8,0};services.output=batchPortUniform;services.voxelUniform=portedVoxel;
+        services.viewBytes=shortView?15:16;services.descriptorBytes=shortView?16:15;
+        try{tse::msm2FurVoxelize(oneEntry,1,services);}catch(const std::invalid_argument&){++batchGuards;}
+        batchDifferences+=!services.draws.empty();
+    }
+    batchDifferences+=batchGuards!=4;
+    differences+=batchDifferences;
+    std::printf("native fur voxel batch:100000 whole2b08dc0 roots/%zu storage+source+order+draw checks/%zu differences;"
+        "%zu entries/%zu draws/%zu nonpositive/%zu repeated/%zu ready calls/%zu late subsets/%zu null tables;guards%zu/4\n%s\n",
+        batchChecks,batchDifferences,batchEntries,batchDrawCount,batchEmpty,batchRepeats,batchReadyCalls,batchLate,batchNoTable,batchGuards,batchDifferences?"FAIL":"PASS");
     return differences?1:0;
 }

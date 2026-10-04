@@ -291,6 +291,29 @@ void msm2BindVoxelMaterial(std::span<const std::span<uint8_t>> entries,std::span
 uint64_t msm2BindGraphlessVoxel(std::span<const std::span<uint8_t>> entries,std::span<uint8_t> firstEntry,
                                 std::span<const uint8_t> material,uint8_t graphShaderType,uint32_t entryMode,
                                 bool forceDefault,Msm2VoxelServices& services);
+struct Msm2FurVoxelServices {
+    // Required2b08dc0 boundaries: resolved placed sources and actual device/cache operations.
+    virtual void clearMaterial()=0; // bd56460=0 before2cc5990 marker
+    virtual void begin()=0;
+    virtual std::span<const uint8_t> material(uint64_t handle)=0; // entry+48, captured before callbacks
+    virtual void select(std::span<const uint8_t> material)=0; //2ae81c0(pass3,0,0)
+    virtual void baseMapPixel()=0; // actual c0ba9d4 PS_BaseMapMaterialVoxel
+    virtual bool bufferReady(uint64_t handle)=0; //2b3e450 streaming/device service
+    virtual uint32_t bufferIndex(uint64_t handle)=0;
+    virtual std::span<const uint8_t> baseMapView(uint64_t furHandle)=0; // fur+30 texture, view+40
+    virtual void texture(std::span<const uint8_t> view)=0; // t0,16B; empty is native cleanup unbind
+    virtual void bind(std::span<const uint8_t> material,std::span<uint8_t> entry)=0; //2ae8f20(pass3,mode0,count1)
+    virtual std::array<uint32_t,2> subsetRange()=0; //9f167a8/9f16790, reread after bind
+    virtual std::optional<std::span<const uint8_t>> subset(uint32_t index)=0; // native16B descriptor or actual null
+    virtual void draw(uint32_t count,uint32_t instances,uint32_t firstIndex,int32_t baseVertex,uint32_t firstInstance)=0;
+    virtual void flush()=0; //2c64680, only after a draw
+    virtual void clearPass()=0; //29785f0(ctx,0,0,0,ff)
+    virtual void end()=0; //2ae7b60: null pipeline then material reset
+    virtual ~Msm2FurVoxelServices()=default;
+};
+// Complete2b08dc0. Entries borrow actual pointer-list sources; no Actor, buffer,
+// material, descriptor or environment state is inferred. Signed nonpositive counts still clean up.
+void msm2FurVoxelize(std::span<const std::span<uint8_t>> entries,int32_t count,Msm2FurVoxelServices& services);
 
 using Msm2SceneObject = std::array<uint8_t, 320>;
 // 0x2b16b20: initializes only the native fields; preserves the caller's unwritten bytes.

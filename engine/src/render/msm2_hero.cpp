@@ -225,6 +225,38 @@ uint64_t msm2BindGraphlessVoxel(std::span<const std::span<uint8_t>> entries,std:
     msm2BindVoxelMaterial(entries,first,shaderType,entryMode,0x11,services);
     return 0;
 }
+void msm2FurVoxelize(std::span<const std::span<uint8_t>> entries,int32_t count,Msm2FurVoxelServices& services) {
+    if(count>0&&size_t(count)>entries.size())throw std::invalid_argument("native fur voxel list too short");
+    if(count>0)for(int32_t i=0;i<count;++i)if(entries[size_t(i)].size()<0x80)
+        throw std::invalid_argument("native fur voxel entry too short");
+    const auto read=[]<class T>(std::span<const uint8_t> source,size_t offset){
+        T value;std::memcpy(&value,source.data()+offset,sizeof value);return value;
+    };
+    services.clearMaterial();services.begin();
+    for(int32_t i=0;i<count;++i) {
+        const auto entry=entries[size_t(i)];
+        const auto material=services.material(read.operator()<uint64_t>(entry,0x48));
+        services.select(material);services.baseMapPixel();
+        const auto buffer=read.operator()<uint64_t>(entry,0x10);
+        if(buffer&&services.bufferReady(buffer)) {
+            const uint32_t prior=read.operator()<uint32_t>(entry,8);
+            // Native reloads entry+10 after readiness; a completion may replace the buffer owner.
+            const auto index=services.bufferIndex(read.operator()<uint64_t>(entry,0x10));
+            const uint32_t value=(prior&0xfffc0000u)|index;std::memcpy(entry.data()+8,&value,4);
+        }
+        const auto view=services.baseMapView(read.operator()<uint64_t>(entry,0x78));
+        if(view.size()<16)throw std::invalid_argument("native fur voxel base-map view unresolved");
+        services.texture(view.first(16));services.bind(material,entry);
+        const uint32_t index=read.operator()<uint32_t>(entry,8)&0x3ffff;
+        const auto range=services.subsetRange();
+        if(int32_t(index)>=std::bit_cast<int32_t>(range[0]+range[1]))continue;
+        const auto descriptor=services.subset(index);if(!descriptor)continue;
+        if(descriptor->size()<16)throw std::invalid_argument("native fur voxel subset descriptor too short");
+        services.draw(read.operator()<uint32_t>(*descriptor,0),1,read.operator()<uint32_t>(*descriptor,8),0,0);
+        services.flush();
+    }
+    services.texture({});services.clearPass();services.end();
+}
 std::array<uint32_t,4> msm2SkinKernel(int32_t width,int32_t height,std::array<float,2> projection) {
     const auto dimension=[](int32_t v) { return simd::cvtss_f32(simd::cvtsi32_ss(simd::setzero_ps(),v)); };
     return {std::bit_cast<uint32_t>(simd::div_ss(1.f,dimension(width))),
