@@ -2312,7 +2312,7 @@ int main() {
         Token* input=c%5==0?reinterpret_cast<Token*>(arrayData.data()+256):&arrayToken;
         Write(input->b,kind);
         Write(input->b+0x10,c%3?arrayValues[(c/3)%std::size(arrayValues)]:Random());
-        if(kind==5) {Write(input->b+0x10,arrayText);Write<uint32_t>(input->b+0x18,sizeof(arrayText)-1);input->b[0x20]=uint8_t(c%2);}
+        if(kind==5) {Write(input->b+0x10,arrayText);Write<uint64_t>(input->b+0x18,sizeof(arrayText)-1);input->b[0x20]=uint8_t(c%2);}
         const int32_t index=int32_t((c/7)%7)-3;
         void* target=arrayData.data()+256;
         //Unsupported pairs never dereference the array, even for an invalid provider pointer.
