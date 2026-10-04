@@ -71,8 +71,8 @@ import capstone
 from gta5 import BASE, img
 im = img()
 md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
-for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20, 0x16d9240, 0x16e3610, 0x16e36a0, 0x16e7d50, 0x16e3310, 0x16e40e0, 0x15d1e30, 0x162d430, 0x162d380):
-    begin, end = im.func_of(routine, root=False)
+for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20, 0x16d9240, 0x16e3610, 0x16e36a0, 0x16e7d50, 0x16e3310, 0x16e40e0, 0x15d1e30, 0x15f0a0, 0x162d430, 0x162d380):
+    begin, end = (routine,routine+8) if routine==0x15f0a0 else im.func_of(routine, root=False)  #Two native instructions, no unwind record.
     for ins in md.disasm(im.bytes(begin, end - begin), BASE + begin):
         print(f'{ins.address - BASE:x}')
 PY
@@ -86,7 +86,7 @@ PY
              --export 16e7d50
              --entry '16e3310=initializeSeatedGraph=rcx:ptr,rdx:ptr->eax' --export 16e3310
              --entry '16e40e0=seatedVehicleGate=rcx:ptr,rdx:u32->eax' --export 16e40e0
-             --export 15d1e30
+             --export 15d1e30 --export 15f0a0
              --export 162d430 --export 162d380
              --root 1fc2c70)  # Retain the existing allocation tree after its callers acquire required services.
     local factory_sites=()
@@ -98,8 +98,8 @@ from gta5 import BASE, img
 im = img()
 md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
 md.detail = True
-for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20, 0x16d9240, 0x16e3610, 0x16e36a0, 0x16e7d50, 0x16e3310, 0x16e40e0, 0x15d1e30, 0x162d430, 0x162d380):
-    begin, end = im.func_of(routine, root=False)
+for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20, 0x16d9240, 0x16e3610, 0x16e36a0, 0x16e7d50, 0x16e3310, 0x16e40e0, 0x15d1e30, 0x15f0a0, 0x162d430, 0x162d380):
+    begin, end = (routine,routine+8) if routine==0x15f0a0 else im.func_of(routine, root=False)  #Two native instructions, no unwind record.
     for ins in md.disasm(im.bytes(begin, end - begin), BASE + begin):
         if ins.address - BASE == 0x16e3691:
             print('16e3691=CallTrafficService(c,G(0x162d430),g[4]);')

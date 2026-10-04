@@ -1364,3 +1364,38 @@ construction/groups/{body-audit.json,boot-body-audit.json,dev.status,dev.exit,
 native.log,portable.log,native-edges.log,portable-edges.log,edges.status,edges.exit}.
 Shared publication/full45 regression follows;no live vehicle/loaded registry,
 profile/frame producer,seat/IK/Game or Feel claim.
+
+## 2026-10-04 11:17 — cinematic director getter in the driver gate
+
+Added the original two-instruction8-byte15f0a0 getter,reading native
+global2e97760 without substitutes or an initialized default. This is GTA's
+camCinematicDirector (docs/re-gta/camera.md),not an input controller;earlier
+board/development labels were wrong and are corrected here,in the header,
+fixture names and canonical --aa-director mode. Lead ACKed the narrow getter
+transfer11:13;world and ambient also confirmed no overlapping body work.
+The driver gate's15ed40 object is now labeled camera,with its virtual IsA
+service still required. Startup's separate real controller-query cases remain
+unchanged. No camera lifecycle/hosting/input producer is implemented here.
+
+DD adds only15f0a0 (1293→1294),all1293 previous body hashes exact;fullCPU
+vehicle binding53 routes. Native global reads on the existing borrowed image
+are production inputs. The fixture supplies its explicit opaque pointer and
+controls164e20 camera query outputs equally;it does not create a real cinematic
+director. Original getter+startup+gate+group+clip+pool+residency calls remain
+unpatched. Controlled getter count is zero alongside the prior two removed
+lookup/getter service counts. Source8B lacks PE unwind metadata;the recipe
+uses only that known explicit bound and keeps other function metadata strict.
+
+Native+portable each6.1M0,newgate42229 positive AL,all remaining6 terminal
+service counts positive. Direct group100k/600k0 retains14787 hits/85213missing/
+11695 cache writes/11147 input aliases/5477 positive parent hits. All13 prior
+modes30.5M0 retained. Final labels were checked by rebuilding only the test
+object against the same two previously built production objects and shared
+3c1b55048 dependencies,thenrerunning the changed mode on both builds. Four
+existing boot bodies remain unchanged;no separate portable boot rebuild claimed.
+
+Evidence construction/cinematic-getter/{body-audit.json,dev.status,dev.exit,
+native.log,portable.log,native-corrected.log,portable-corrected.log,
+names.status,names.exit};original mislabeled first logs retained explicitly.
+Shared14-mode/full45 regression follows publication. Actual camera/player/
+resource/profile/frame providers,seats,IK and Game remain required,no Feel.

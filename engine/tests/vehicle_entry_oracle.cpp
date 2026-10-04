@@ -518,7 +518,7 @@ struct StartupFixture final : tse::traffic::TrafficServices {
         ReferenceState references;
         std::array<uint64_t,55> calls{};
         alignas(16) std::array<uint8_t,0x60> teb{};
-        std::array<uint64_t,8> tlsSlots{},controllerVtable{};
+        std::array<uint64_t,8> tlsSlots{},cameraVtable{};
         alignas(16) std::array<uint8_t,0x700> tls{};
         uint32_t guard{},cachedGroup{};
         AnimationGroupState animationGroups;
@@ -528,12 +528,12 @@ struct StartupFixture final : tse::traffic::TrafficServices {
         bool contactAllowed{},controlAllowed{},profileAllowed{},roleAvailable{},roleActive{},roleStart{},roleHelper{};
         bool roleValid{},roleReset{},rolePed{},descriptorPresent{};
         bool graphReload{};
-        bool gateController{},gateMenu{},gatePed{},gateSeat{},gateLookup{};
+        bool gateCamera{},gateCinematic{},gatePed{},gateSeat{},gateLookup{};
         bool operator==(const State&) const=default;
     } state;
     tse::traffic::BootTrafficServices boot;
     std::vector<Event> events;
-    bool actualHelpers{},actualCommands{},actualRoles{},actualInitialize{},actualGate{},actualGroups{};
+    bool actualHelpers{},actualCommands{},actualRoles{},actualInitialize{},actualGate{},actualGroups{},actualDirector{};
     uint64_t gateProbe{};
     void restoreGateGlobals() {
         if(!actualGate)return;
@@ -541,7 +541,8 @@ struct StartupFixture final : tse::traffic::TrafficServices {
         put(reinterpret_cast<void*>(G(0x47b5b7c)),state.cachedGroup);
         if(actualGroups) {
             state.animationGroups.bind();
-            put(reinterpret_cast<void*>(G(0x2e9e730)),state.gateController?reinterpret_cast<uint64_t>(state.roleManager.data()):uint64_t(0));
+            put(reinterpret_cast<void*>(G(0x2e9e730)),state.gateCamera?reinterpret_cast<uint64_t>(state.roleManager.data()):uint64_t(0));
+            if(actualDirector)put(reinterpret_cast<void*>(G(0x2e97760)),reinterpret_cast<uint64_t>(state.control.data()));
         }
     }
     void captureGateGlobals() {
@@ -694,9 +695,9 @@ struct StartupFixture final : tse::traffic::TrafficServices {
         case 0x15caff0:return reinterpret_cast<uint64_t>(state.graph.data());
         case 0x16e0140:
             put(state.graph.data()+0x214,uint8_t(state.roleHelper?0x10:0));break;
-        case 0x15ed40:return state.gateController?reinterpret_cast<uint64_t>(state.roleManager.data()):0;
+        case 0x15ed40:return state.gateCamera?reinterpret_cast<uint64_t>(state.roleManager.data()):0;
         case 0x15f0a0:return reinterpret_cast<uint64_t>(state.control.data());
-        case 0x164e20:return state.gateMenu;
+        case 0x164e20:return state.gateCinematic;
         case 0x1b4adc0:return state.gatePed;
         case 0x16e64a0:return state.gateSeat;
         case 0x15d1e30:return state.gateLookup?reinterpret_cast<uint64_t>(state.cachedRole.data()):0;
@@ -725,6 +726,7 @@ struct StartupFixture final : tse::traffic::TrafficServices {
         if(actualInitialize && rva==0x16e3310) {boot.call(cpu,target,imported);return;}
         if(actualGate && rva==0x16e40e0) {boot.call(cpu,target,imported);return;}
         if(actualGroups && (rva==0x15ed40 || rva==0x15d1e30)) {boot.call(cpu,target,imported);return;}
+        if(actualDirector && rva==0x15f0a0) {boot.call(cpu,target,imported);return;}
         switch(rva) {
         case 0xe939c0:case 0x18a0:case 0xe0b060:case 0x165a480:case 0xd62460:
         case 0xdec150:case 0x1b38870:case 0xcd4070:case 0x512292c:
@@ -767,7 +769,7 @@ struct NativeGateThread {
     }
     ~NativeGateThread() {if(active && syscall(SYS_arch_prctl,ARCH_SET_GS,prior)!=0)std::abort();}
 };
-int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=false,bool packets=false,bool selection=false,bool initialize=false,bool gate=false,bool groups=false) {
+int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=false,bool packets=false,bool selection=false,bool initialize=false,bool gate=false,bool groups=false,bool director=false) {
     // Controller query and transition inputs are explicit. Actual ctor, seat lookup and registry are unmodified.
     constexpr std::array<std::pair<uint32_t,uint32_t>,34> callees{{
         {0x16d92e3,0xe939c0},{0x16d931c,0xdec150},{0x16d936e,0x18a0},{0x16d93d3,0xe0b060},
@@ -824,19 +826,20 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
             {0x16e41b0,0x160120},{0x16e41f2,0x160120},{0x16e41bf,0x16e64a0},
             {0x16e427e,0xe08af0},{0x16e42df,0x15d1e30},{0x16e42f9,0x241a5bc},{0x16e4318,0x241a624}}};
         for(auto item:gateCallees)
-            if(!groups || (item.second!=0x15ed40 && item.second!=0x15d1e30))patches.push_back(item);
-        patches.emplace_back(0xfffffffe,0xfffffff0); // Controlled virtual controller service, not a runtime class.
+            if((!groups || (item.second!=0x15ed40 && item.second!=0x15d1e30)) &&
+               (!director || item.second!=0x15f0a0))patches.push_back(item);
+        patches.emplace_back(0xfffffffe,0xfffffff0); // Controlled virtual camera service, not a runtime class.
     }
     auto* thunks=static_cast<uint8_t*>(mmap(reinterpret_cast<void*>(image.base+image.size+0x100000),
         4096,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0));
     if(thunks==MAP_FAILED)return 2;
-    uint64_t controllerProbe{};
+    uint64_t cameraProbe{};
     for(size_t n=0;n<patches.size();++n) {
         const auto [site,target]=patches[n];
         uint8_t code[]{0x49,0xbb,0,0,0,0,0,0,0,0,0x48,0xb8,0,0,0,0,0,0,0,0,0xff,0xe0};
         put(code+2,uint64_t(target));put(code+12,reinterpret_cast<uint64_t>(&startupNativeLeaf));
         std::memcpy(thunks+32*n,code,sizeof code);
-        if(site==0xfffffffe)controllerProbe=uint64_t(thunks+32*n);
+        if(site==0xfffffffe)cameraProbe=uint64_t(thunks+32*n);
         else if(site==0xffffffff)std::memcpy(reinterpret_cast<void*>(image.va(target)),code,sizeof code);
         else if(!site)put(reinterpret_cast<void*>(image.va(target)),uint64_t(thunks+32*n));
         else {
@@ -851,7 +854,7 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
     StartupFixture fixture;startupFixture=&fixture;fixture.actualHelpers=helpers;fixture.actualCommands=packets;
     fixture.actualRoles=selection;
     fixture.actualInitialize=initialize;
-    fixture.actualGate=gate;fixture.gateProbe=controllerProbe;fixture.actualGroups=groups;
+    fixture.actualGate=gate;fixture.gateProbe=cameraProbe;fixture.actualGroups=groups;fixture.actualDirector=director;
     NativeGateThread nativeThread(gate?fixture.state.teb.data():nullptr);
     std::optional<tse::NativeTebScope> borrowedThread;
     if(gate)borrowedThread.emplace(fixture.state.teb.data());
@@ -1005,9 +1008,9 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
             fixture.state.guard=i%3?2:0;
             put(fixture.state.tls.data()+0x634,i%3?uint32_t(3):uint32_t(0xffffffff));
             fixture.state.cachedGroup=uint32_t(0x82519374);
-            fixture.state.controllerVtable[5]=controllerProbe;
-            put(fixture.state.roleManager.data(),reinterpret_cast<uint64_t>(fixture.state.controllerVtable.data()));
-            fixture.state.gateController=i%5!=0;fixture.state.gateMenu=(i/5)%2;
+            fixture.state.cameraVtable[5]=cameraProbe;
+            put(fixture.state.roleManager.data(),reinterpret_cast<uint64_t>(fixture.state.cameraVtable.data()));
+            fixture.state.gateCamera=i%5!=0;fixture.state.gateCinematic=(i/5)%2;
             fixture.state.gatePed=i%7!=0;fixture.state.gateSeat=(i/7)%2;fixture.state.gateLookup=(i/11)%2;
             fixture.state.ped[0x14d6]=i%3?8:0;fixture.state.ped[0x1476]=i%4?0:0x60;
             fixture.state.ped[0x1470]=i%7?0:0x80;fixture.state.ped[0x14b9]=i%5?0:0x80;
@@ -1270,8 +1273,9 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
         std::printf("seated vehicle gate:%llu original callers/%llu direct+boot return/stack/TLS/globals/order checks/0; "
             "%llu positive; services:",(unsigned long long)cases,(unsigned long long)gateChecks,(unsigned long long)gatePositive);
         for(auto count:gateCalls)std::printf("%llu/",(unsigned long long)count);
-        std::printf(groups?" (actual group/clip/pool lookup; required player/controller/guard services controlled)\n":
-            " (required player/controller/guard/lookup services controlled)\n");
+        std::printf(director?" (actual cinematic getter+group/clip/pool lookup; required player/camera/guard services controlled)\n":
+            groups?" (actual group/clip/pool lookup; required player/camera/guard services controlled)\n":
+            " (required player/camera/guard/lookup services controlled)\n");
     }
     if(groups)std::printf("native animation groups:%llu original chains/%llu direct+boot return/stack/registry-state checks/0; "
         "%llu hits/%llu missing/%llu cache writes/%llu input aliases/%llu parent hits; three existing boot callees unchanged\n",
@@ -1279,7 +1283,7 @@ int startupChecks(pe::Image& image,uint64_t cases,bool roles=false,bool helpers=
         (unsigned long long)groupMissing,(unsigned long long)groupCachedWrites,(unsigned long long)groupAliases,
         (unsigned long long)groupParentHits);
     bool gateCoverage=true;
-    if(gate)for(size_t n=0;n<gateCalls.size();++n)if((!groups || (n!=0 && n!=5))&&!gateCalls[n])gateCoverage=false;
+    if(gate)for(size_t n=0;n<gateCalls.size();++n)if((!groups || (n!=0 && n!=5)) && (!director || n!=1) && !gateCalls[n])gateCoverage=false;
     bool roleCoverage=true;
     if(roles)for(size_t n=0;n<roleCalls.size();++n)
         if((!helpers || (n!=7 && n!=8)) && (!initialize || n!=3) && !roleCalls[n])roleCoverage=false;
@@ -1506,10 +1510,11 @@ int main(int argc, char** argv) {
     const bool packetsOnly = argc == 4 && std::strcmp(argv[3], "--aa-commands") == 0;
     const bool selectionOnly = argc == 4 && std::strcmp(argv[3], "--aa-selection") == 0;
     const bool initializeOnly = argc == 4 && std::strcmp(argv[3], "--aa-initialize") == 0;
+    const bool directorOnly = argc == 4 && std::strcmp(argv[3], "--aa-director") == 0;
     const bool groupsOnly = argc == 4 && std::strcmp(argv[3], "--aa-groups") == 0;
     const bool gateOnly = argc == 4 && std::strcmp(argv[3], "--aa-gate") == 0;
     const bool tagsOnly = argc == 4 && std::strcmp(argv[3], "--move-tags") == 0;
-    if (argc != 2 && argc != 3 && !factoryOnly && !childOnly && !carOnly && !seatedOnly && !startupOnly && !rolesOnly && !helpersOnly && !packetsOnly && !selectionOnly && !initializeOnly && !gateOnly && !groupsOnly && !tagsOnly) return 2;
+    if (argc != 2 && argc != 3 && !factoryOnly && !childOnly && !carOnly && !seatedOnly && !startupOnly && !rolesOnly && !helpersOnly && !packetsOnly && !selectionOnly && !initializeOnly && !gateOnly && !groupsOnly && !directorOnly && !tagsOnly) return 2;
     const uint64_t cases = argc >= 3 ? std::strtoull(argv[2], nullptr, 10) : 100000;
     if (!cases) return 2;
     auto image = pe::map(argv[1]);
@@ -1518,10 +1523,10 @@ int main(int argc, char** argv) {
     if(tagsOnly)return animationTagChecks(image,cases);
     if (factoryOnly) return factoryChecks(image, cases);
     if (seatedOnly) return seatedStateChecks(image, cases);
-    if (startupOnly || rolesOnly || helpersOnly || packetsOnly || selectionOnly || initializeOnly || gateOnly || groupsOnly)
-        return startupChecks(image,cases,rolesOnly||helpersOnly||packetsOnly||selectionOnly||initializeOnly||gateOnly||groupsOnly,
-            helpersOnly||packetsOnly||selectionOnly||initializeOnly||gateOnly||groupsOnly,packetsOnly||selectionOnly||initializeOnly||gateOnly||groupsOnly,
-            selectionOnly||initializeOnly||gateOnly||groupsOnly,initializeOnly||gateOnly||groupsOnly,gateOnly||groupsOnly,groupsOnly);
+    if (startupOnly || rolesOnly || helpersOnly || packetsOnly || selectionOnly || initializeOnly || gateOnly || groupsOnly || directorOnly)
+        return startupChecks(image,cases,rolesOnly||helpersOnly||packetsOnly||selectionOnly||initializeOnly||gateOnly||groupsOnly||directorOnly,
+            helpersOnly||packetsOnly||selectionOnly||initializeOnly||gateOnly||groupsOnly||directorOnly,packetsOnly||selectionOnly||initializeOnly||gateOnly||groupsOnly||directorOnly,
+            selectionOnly||initializeOnly||gateOnly||groupsOnly||directorOnly,initializeOnly||gateOnly||groupsOnly||directorOnly,gateOnly||groupsOnly||directorOnly,groupsOnly||directorOnly,directorOnly);
     if (childOnly || carOnly) return childChecks(image,cases,carOnly);
     using Native = void*(__attribute__((ms_abi)) *)(void*, void*, int32_t, int32_t,
                                                    const void*, float, float, void*, const void*);
