@@ -3491,9 +3491,11 @@ int populationCyclePhaseOracle(bool guarded=false,size_t imageSize=0) {
         wr<uint32_t>(at+6,tag);wr<uint16_t>(at+10,0x25ff);wr<uint32_t>(at+12,0);wr<uint64_t>(at+16,(uint64_t)&cycleNativeService);
     }
     struct Service final:tse::traffic::TrafficServices {
-        Heap* heap=nullptr;unsigned trial=0;std::vector<EntityLeafEvent> events;
+        Heap* heap=nullptr;unsigned trial=0;bool tagWrite=false;std::vector<EntityLeafEvent> events;
         void call(LiftCpu& cpu,uint64_t target,bool import) final {
             if(import||events.size()>=16)std::abort();const auto rva=liftCode(target);events.push_back({cpu,rva});
+            // Native oracle trampoline writes this tag before entering the controlled service.
+            if(tagWrite)wr<uint32_t>(cycleServiceTagAddress,uint32_t(rva));
             unsigned index=0;
             switch(rva) {
             case 0x2479f30:
@@ -3518,7 +3520,7 @@ int populationCyclePhaseOracle(bool guarded=false,size_t imageSize=0) {
             for(unsigned i=0;i<4;++i)wr<uint32_t>((uint64_t)&cpu.x[0]+4*i,0x3f100000u+trial+i);
         }
     } service;
-    service.heap=&heap;cycleOracleServices=&service;
+    service.heap=&heap;service.tagWrite=guarded;cycleOracleServices=&service;
     struct Clock final:tse::timer::TimerHost {uint64_t counter() final {std::abort();}} clock;
     unsigned actualTicks=0,actualShared=0,phaseCalls=0;
     tse::traffic::PopulationProtectionClocks clocks;
@@ -3622,7 +3624,7 @@ int populationCyclePhaseOracle(bool guarded=false,size_t imageSize=0) {
     if(!initializations||!resources||!schedules||!zones||!switches)return 2;
     if(guarded) {
         if(!ticks||!shared||retained!=192)return 2;
-        std::printf("actual guard→controller256 cases/%llu retained/%llu RDTSC/%llu cachedtime/wholeimage exact\n",(unsigned long long)retained,(unsigned long long)ticks,(unsigned long long)shared);
+        std::printf("actual guard→controller256 cases/%llu retained/%llu RDTSC/%llu cachedtime/wholeimage comparison\n",(unsigned long long)retained,(unsigned long long)ticks,(unsigned long long)shared);
     }
     std::printf("%spopulation cycle phase%u cases/%llu flag initializations/%llu resources/%llu schedules/%llu zone tails/%llu live header switches/%llu controlled calls/%llu maximum calls/%llu wholeCPU-heap-stack-globals-order checks/%llu mismatches: %s\n",
 #ifdef TSE_BOOT_WORLD_FRAME
