@@ -184,7 +184,7 @@ Msm2FurState msm2FurState(std::span<const uint8_t> entry,std::span<const uint8_t
     return {0,uint32_t((forceDoubleSided||(material[0x60]&1))?2:0)+uint32_t((flags>>59)&1),
             stencil?12u:0u,stencil?uint32_t(entry[0x37]):255u};
 }
-std::array<uint32_t,13> msm2TextureSampler(std::span<const uint8_t> header) {
+std::array<std::array<uint32_t,13>,5> msm2TextureSamplers(std::span<const uint8_t> header) {
     if(header.size()<0x20)throw std::invalid_argument("native texture sampler requires authored header");
     uint16_t flags;uint32_t bias;std::memcpy(&flags,header.data()+0x12,2);std::memcpy(&bias,header.data()+0x14,4);
     uint32_t filter=21,anisotropy=1;
@@ -196,8 +196,22 @@ std::array<uint32_t,13> msm2TextureSampler(std::span<const uint8_t> header) {
     }
     if(flags&0x8000)bias=0;
     if(!(header[0x19]&8))bias=std::bit_cast<uint32_t>(simd::add_ss(std::bit_cast<float>(bias),50.f)); // 52fd0f8
-    return {filter,header[0x1d],header[0x1e],header[0x1f],bias,anisotropy,1,0,0,0,0,
-            std::bit_cast<uint32_t>(-std::numeric_limits<float>::max()),std::bit_cast<uint32_t>(std::numeric_limits<float>::max())};
+    std::array<std::array<uint32_t,13>,5> result;
+    result[0]={filter,header[0x1d],header[0x1e],header[0x1f],bias,anisotropy,1,0,0,0,0,
+               std::bit_cast<uint32_t>(-std::numeric_limits<float>::max()),std::bit_cast<uint32_t>(std::numeric_limits<float>::max())};
+    const uint32_t type=flags&0x70,kind=flags&0xf;
+    const bool quality=filter&&(type==0x10||type==0x20);
+    for(size_t i=1;i<result.size();++i) {
+        result[i]=result[0];
+        uint32_t maximum=quality?uint32_t(1u<<i):0;
+        if(quality&&(type==0x20||(kind!=1&&kind!=2))) {
+            maximum>>=1;
+            if(kind==3)maximum=2;
+        }
+        result[i][0]=maximum?85:filter;
+        result[i][5]=maximum;
+    }
+    return result;
 }
 namespace {
 

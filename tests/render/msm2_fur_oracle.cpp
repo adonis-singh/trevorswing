@@ -354,17 +354,18 @@ int main() {
             uint16_t type;std::memcpy(&type,textureHeader.data()+0x12,2);put(textureObject.data(),0x80,type);
             textureSamplers.clear();runTextureSampler(textureHeader.data(),textureObject.data());
             if(textureSamplers.size()!=5)std::abort();
-            const auto expected=tse::msm2TextureSampler(textureHeader);
-            for(size_t word=0;word<13;++word) {
-                ++samplerChecks;if(expected[word]!=textureSamplers[0][word]&&samplerDifferences++<12)
-                    std::printf("sampler mode%x case%zu word%zu native%08x port%08x\n",mode,n,word,textureSamplers[0][word],expected[word]);
+            const auto expected=tse::msm2TextureSamplers(textureHeader);
+            for(size_t descriptor=0;descriptor<expected.size();++descriptor)for(size_t word=0;word<13;++word) {
+                ++samplerChecks;if(expected[descriptor][word]!=textureSamplers[descriptor][word]&&samplerDifferences++<12)
+                    std::printf("sampler mode%x case%zu descriptor%zu word%zu native%08x port%08x\n",
+                                mode,n,descriptor,word,textureSamplers[descriptor][word],expected[descriptor][word]);
             }
         }
     }
     simd::setcsr(savedCsr);differences+=samplerDifferences;
-    bool samplerGuard=false;try {tse::msm2TextureSampler({textureHeader.data(),31});}catch(const std::invalid_argument&){samplerGuard=true;}
+    bool samplerGuard=false;try {tse::msm2TextureSamplers({textureHeader.data(),31});}catch(const std::invalid_argument&){samplerGuard=true;}
     differences+=!samplerGuard;
-    std::printf("native texture sampler:200000 original header+primary-factory cases/%zu words/%zu differences,guard%u\n%s\n",
+    std::printf("native texture samplers:200000 original header+five-descriptor factory cases/%zu words/%zu differences,guard%u\n%s\n",
                 samplerChecks,samplerDifferences,unsigned(samplerGuard),samplerDifferences?"FAIL":"PASS");
     return differences?1:0;
 }
