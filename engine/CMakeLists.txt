@@ -32,6 +32,10 @@ target_include_directories(msm2_memory_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/
 target_link_libraries(msm2_memory_test PRIVATE tse_msm2_memory)
 add_test(NAME msm2_memory_test COMMAND msm2_memory_test)
 
+add_library(tse_msm2_permanent STATIC src/game/msm2_permanent.cpp)
+target_link_libraries(tse_msm2_permanent PUBLIC tse_msm2_memory)
+target_link_libraries(msm2_memory_test PRIVATE tse_msm2_permanent)
+
 set(TSE_SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 file(MAKE_DIRECTORY ${TSE_SHADER_DIR})
 set(TSE_SHADER_INCS)

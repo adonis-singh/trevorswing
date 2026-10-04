@@ -1,5 +1,6 @@
 // Original heap/platform parents call the runtime's actual owned OS backing.
 #include "msm2_memory.h"
+#include "msm2_permanent.h"
 #include "pe.h"
 #include <array>
 #include <cstdio>
@@ -66,6 +67,7 @@ int main() {
         if(slot==exe.base+0x529a7b8) {exe.set_import(name,reinterpret_cast<void*>(&LastError));++imports;}
     }
     Require(imports==3,"missing original OS imports");exe.patch_jump(0x307e3b0,reinterpret_cast<void*>(&Report));
+    const auto installedPermanent=*reinterpret_cast<const LinearHeap*>(exe.at(0x9f162e0));
     auto crt=ts::PeImage::load(std::string(std::getenv("HOME"))+"/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll");
     exe.set_import("vcruntime140.dll!memset",reinterpret_cast<void*>(crt.export_va("memset")));
     auto& small=exe.ref<uint64_t>(0x837c948);auto& large=exe.ref<uint64_t>(0x837c938);small=large=page;
@@ -80,22 +82,53 @@ int main() {
     constexpr uint64_t reserved=0x7fc00000; // actual first2af3fa0→3131ab0 call arguments
     for(unsigned trial=0;trial<64;++trial) {
         LinearHeap native,port;std::memset(&native,0x79,sizeof native);Write<void*>(native.b+0x40,nullptr);port=native;
+        tse::Msm2Permanent permanent(port,state,memory);
         Require(initialize(&native,reserved,0,0,8,purpose,nullptr,0,1),"original real-backed heap init failed");
-        Require(InitializeLinearHeap(port,reserved,0,0,8,purpose,nullptr,0,1,state,memory),"ported real-backed heap init failed");checks+=2;
+        Require(permanent.Initialize(purpose),"runtime permanent heap init failed");checks+=2;
         SameHeap(native,port,checks);
         const uintptr_t nativeBase=Read<uintptr_t>(native.b+8),portBase=Read<uintptr_t>(port.b+8);
         Require(nativeBase&&portBase&&nativeBase!=portBase,"independent original/runtime reservations missing");++checks;
         for(unsigned step=0;step<32;++step) {
             const uint64_t bytes=1+(trial*53+step*113)%8192,alignment=uint64_t(1)<<(step%9);
             auto* a=static_cast<uint8_t*>(allocate(&native,bytes,alignment,"Actor startup allocation"));
-            auto* b=static_cast<uint8_t*>(AllocateLinearHeap(port,bytes,alignment,"Actor startup allocation",state,memory));
+            auto* b=static_cast<uint8_t*>(permanent.Allocate(bytes,alignment,"Actor startup allocation"));
             Require(a&&b&&uintptr_t(a)-nativeBase==uintptr_t(b)-portBase,"native physical allocation offset differs");++checks;
             SameHeap(native,port,checks);
             for(uint64_t i=0;i<bytes;++i) {Require(a[i]==0&&b[i]==0,"fresh physical allocation is not zero");a[i]=b[i]=uint8_t(i+step+trial);++checks;++payloads;}
             Require(std::memcmp(a,b,bytes)==0,"original/runtime physical payload differs");++checks;
         }
-        Require(!allocate(&native,reserved+1,8,purpose)&&!AllocateLinearHeap(port,reserved+1,8,purpose,state,memory),"native capacity failure bypassed");++checks;
-        SameHeap(native,port,checks);destroy(&native);DestroyLinearHeap(port,state,memory);SameHeap(native,port,checks);
+        Require(!allocate(&native,reserved+1,8,purpose)&&!permanent.Allocate(reserved+1,8,purpose),"native capacity failure bypassed");++checks;
+        SameHeap(native,port,checks);destroy(&native);permanent.Destroy();SameHeap(native,port,checks);
+    }
+    // Original 2af4460 keeps its real global header and calls 3131670 unchanged.
+    // The runtime binding retains the same installed starting header and startup tuple.
+    const auto permanentAllocate=reinterpret_cast<void*(MSABI*)(uint64_t,uint64_t,const char*)>(exe.at(0x2af4460));
+    auto& nativePermanent=*reinterpret_cast<LinearHeap*>(exe.at(0x9f162e0));
+    uint64_t permanentChecks=0,permanentPayloads=0;
+    for(unsigned trial=0;trial<2;++trial) {
+        nativePermanent=installedPermanent;LinearHeap port=installedPermanent;
+        const auto* installedName=reinterpret_cast<const char*>(exe.at(0x52f5450));
+        Require(initialize(&nativePermanent,reserved,0,0,8,installedName,nullptr,0,1),"original permanent global initialization failed");
+        {
+            tse::Msm2Permanent permanent(port,state,memory);
+            Require(permanent.Initialize(installedName),"runtime permanent binding initialization failed");
+            SameHeap(nativePermanent,port,permanentChecks);
+            const auto nativeBase=Read<uintptr_t>(nativePermanent.b+8),portBase=Read<uintptr_t>(port.b+8);
+            for(unsigned step=0;step<32;++step) {
+                const uint64_t bytes=1+(step*113+trial*53)%8192,alignment=uint64_t(1)<<(step%9);
+                auto* a=static_cast<uint8_t*>(permanentAllocate(bytes,alignment,"ActorPool/ActorAsset manager"));
+                auto* b=static_cast<uint8_t*>(permanent.Allocate(bytes,alignment,"ActorPool/ActorAsset manager"));
+                Require(a&&b&&uintptr_t(a)-nativeBase==uintptr_t(b)-portBase,"original permanent parent offsets differ");++permanentChecks;
+                SameHeap(nativePermanent,port,permanentChecks);
+                for(uint64_t i=0;i<bytes;++i) {Require(a[i]==0&&b[i]==0,"permanent OS backing is not fresh");a[i]=b[i]=uint8_t(i+step+trial);++permanentChecks;++permanentPayloads;}
+                Require(std::memcmp(a,b,bytes)==0,"permanent manager payload differs");++permanentChecks;
+            }
+            Require(!permanentAllocate(reserved+1,8,nullptr)&&!permanent.Allocate(reserved+1,8,nullptr),"permanent parent capacity failure differs");++permanentChecks;
+            SameHeap(nativePermanent,port,permanentChecks);
+            destroy(&nativePermanent);
+            if(trial==0)permanent.Destroy(); // The second chain exercises actual binding teardown at scope exit.
+        }
+        SameHeap(nativePermanent,port,permanentChecks);
     }
     // Actual full mode1 backend→backing→reserve/commit→OS; only OS imports
     // are replaced. Independent reservations normalize its three pointer fields.
@@ -167,4 +200,6 @@ int main() {
         (unsigned long long)nativeFrees,(unsigned long long)nativeErrors,(unsigned long long)page);
     std::printf("MSM2 real TLSF:64 original/runtime backend→page→OS chains/%llu whole-heap/offset/size/payload checks0,%llu actual payload bytes/%llu reuse frees;only three owned heap pointers normalized\n",
         (unsigned long long)tlsfChecks,(unsigned long long)tlsfPayloads,(unsigned long long)tlsfReuse);
+    std::printf("MSM2 permanent binding:2 original2af4460/runtime→page→OS chains/%llu state-offset-payload checks0,%llu actual payload bytes;explicit+scope teardown, native capacity failure retained\n",
+        (unsigned long long)permanentChecks,(unsigned long long)permanentPayloads);
 }
