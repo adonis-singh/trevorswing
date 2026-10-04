@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <future>
+#include <map>
 #include <stdexcept>
 #include <vector>
 using namespace tse;
@@ -35,6 +36,7 @@ struct Observer {
     std::array<int,2> origin{};
     std::vector<Source> sources;
     std::vector<XiSource> xiSources;
+    std::map<uint64_t,std::vector<unsigned char>> xiPrefixes;
     explicit Observer(::Window target):window(target) {
         demand(display,"independent X11 connection");
         int inputEvent,inputError;demand(XQueryExtension(display,"XInputExtension",&inputOpcode,&inputEvent,&inputError),"actual XInput extension");
@@ -64,15 +66,28 @@ struct Observer {
             if(data->category==XRecordFromServer&&!data->client_swapped)for(size_t offset=0;offset+sizeof(xEvent)<=data->data_len*4;) {
                 xEvent event;std::memcpy(&event,data->data+offset,sizeof event);const auto type=event.u.u.type&0x7f;
                 uint64_t bytes=sizeof(xEvent);
-                if(type==GenericEvent) {
-                    uint32_t length;std::memcpy(&length,data->data+offset+4,4);bytes+=uint64_t(length)*4;
-                    if(bytes>data->data_len*4-offset){self.recordFailed=true;break;}
-                    if(bytes>=sizeof(xXIDeviceEvent)) {
-                        xXIDeviceEvent xi;std::memcpy(&xi,data->data+offset,sizeof xi);
+                if(data->id_base) {
+                    // libXtst1.2.5 XRecord.c reports every event in32-byte pieces,
+                    // including variable-sized GenericEvent. Join only actual
+                    // advertised fragments from this delivered client. The
+                    // comparison needs the header+button mask, not valuators.
+                    if(type==GenericEvent&&data->data[offset+1]==self.inputOpcode) {
+                        uint16_t kind;std::memcpy(&kind,data->data+offset+8,2);
+                        if(kind==XI_Motion||kind==XI_ButtonPress||kind==XI_ButtonRelease)
+                            self.xiPrefixes[data->id_base].clear();
+                        else self.xiPrefixes.erase(data->id_base);
+                    }
+                    const auto found=self.xiPrefixes.find(data->id_base);
+                    if(found!=self.xiPrefixes.end()) {
+                        auto& prefix=found->second;prefix.insert(prefix.end(),data->data+offset,data->data+offset+bytes);
+                        if(prefix.size()>=sizeof(xXIDeviceEvent)) {
+                        xXIDeviceEvent xi;std::memcpy(&xi,prefix.data(),sizeof xi);
+                        const uint64_t maskBytes=uint64_t(xi.buttons_len)*4;
+                        const uint64_t total=32+uint64_t(xi.length)*4;
+                        if(total>4096||sizeof xi+maskBytes>total){self.recordFailed=true;break;}
+                        if(prefix.size()<sizeof xi+maskBytes){offset+=bytes;continue;}
                         if(xi.extension==self.inputOpcode&&xi.event==self.window&&(xi.evtype==XI_Motion||xi.evtype==XI_ButtonPress||xi.evtype==XI_ButtonRelease)) {
-                            const uint64_t maskBytes=uint64_t(xi.buttons_len)*4;
-                            if(maskBytes>bytes-sizeof xi){self.recordFailed=true;break;}
-                            const auto* mask=data->data+offset+sizeof xi;
+                            const auto* mask=prefix.data()+sizeof xi;
                             WindowPointerPacket packet{xi.mods.effective_mods,0,0};
                             // Independently decode the recorded wire mask, not SDL's XIDeviceEvent.
                             for(unsigned bit=0;bit<32;++bit)if(uint64_t(bit+1)<maskBytes*8) {
@@ -84,10 +99,12 @@ struct Observer {
                                 double(int32_t(xi.event_x))/65536,double(int32_t(xi.event_y))/65536,
                                 double(int32_t(xi.root_x))/65536,double(int32_t(xi.root_y))/65536,0},packet});
                         }
+                        self.xiPrefixes.erase(found);
+                        }
                     }
                 }
                 const auto& p=event.u.keyButtonPointer;
-                if(type==ButtonPress||type==ButtonRelease||type==MotionNotify)
+                if(!data->id_base&&(type==ButtonPress||type==ButtonRelease||type==MotionNotify))
                     self.sources.push_back({type,
                         type==MotionNotify?0u:unsigned(event.u.u.detail),p.time,double(p.rootX-self.origin[0]),double(p.rootY-self.origin[1]),
                         double(p.rootX),double(p.rootY),p.state});
@@ -248,7 +265,8 @@ int main() try {
     }while(!relative&&SDL_GetTicks()<deadline);
     demand(relative!=0,"actual relative mouse movement missing");
     demand(SDL_SetWindowRelativeMouseMode(sdl,false),"release relative mode");
-    std::printf("boot_window_events_test: %llu actual RECORD motion/button/wheel events/%llu independent timestamp-root-clock-modifier-button-coverage checks/0 through pointer grabs; %llu full XI2 wire packets/%llu held higher-button packets; %u UI-worker synthetic +%u relative events unavailable; queue age up to%u ms; original source survives later modifier/middle/higher-button releases and two pointer moves\n",
+    demand(xiRetained!=0&&highHeld!=0,"full XI2 mask comparison not exercised");
+    std::printf("boot_window_events_test: %llu actual RECORD motion/button/wheel events/%llu independent timestamp-root-clock-modifier-button-coverage checks/0 through pointer grabs; %llu XI2 wire state prefixes/%llu held higher-button packets; %u UI-worker synthetic +%u relative events unavailable; queue age up to%u ms; original source survives later modifier/middle/higher-button releases and two pointer moves\n",
         (unsigned long long)retained,(unsigned long long)sourceChecks,(unsigned long long)xiRetained,(unsigned long long)highHeld,synthetic,relative,oldest);
     return 0;
 }catch(const std::exception& e){std::fprintf(stderr,"boot_window_events_test: %s\n",e.what());return 1;}
