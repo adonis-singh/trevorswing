@@ -492,3 +492,24 @@ choice remains OPEN. Privateheader removed;world-owner ACK01:44 one-line
 include transferonly,otherworld code untouched. Existing simulator/ragswitch
 heldreplays nowpassfullrecordedCPU+actualrecordedTEB topublicAPI;removed dead
 RecordedServices fixture. SyntaxPASS;shared14 chained steps+switch proofnext.
+
+
+## 2026-10-04 02:06 — Simulator checked; retained native contact history
+
+Shared1064f4be62137b7c057dcdffcce96dd723e9c9c3 simulator API14/14
+(13chained steps+NPCswitch),178764 native writtenwords0 differences/carried.
+One recorded outsidewrite retained;no whole-memory claim. Exact fullCPU/actual
+TEB consumed by held wrappers. Newfull19NM API-consumer replay ACTIVE;
+prior3b18f3ecd complete19/6644/30920984words0 unchangedcaptures retained.
+World-owner nowbinds6 canonicalentries,1077 replacespedroutealias.
+
+New1dbeee0 native52-ins contacthistory routine preserves32 slots, occupancy
+bitmap, free-list/head and actualtimestamp3fa02a0. Required33e90 reference
+tail keeps the same caller return slot. runSlicePhysics13roots draft;native
+parent nowexecutesactualhistory bothsides. WholeCPU-stack-state oracle400k
+cases/420k entries includes20k retained two-frame histories (sameowner,next
+native timestamp),existing-owner/free/full-list branches. Reference service
+controlledidentically,not runtime. Manager fixture expanded toactual d720
+fields; no captured runtime memory. SyntaxPASS;sharednative+portable6/6 next.
+Vehicle-owner request1cadf30/1cae5b0/1caebb0 existingbody exports next;1cadef0
+lookup requiredboundary,do not recreatefinishedped/solver bodies.

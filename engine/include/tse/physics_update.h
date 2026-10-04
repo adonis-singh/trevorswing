@@ -102,6 +102,8 @@ void runEntityPhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 // velocity body; articulated/virtual velocity queries remain mandatory services.
 //104bc10 updates the caller's native contact packet and dispatches eligible owner
 // callbacks;104c0b0/104bf30 retain native eligibility/material-table thresholds.
+// 1dbeee0 retains32 owner-reference history slots/free-list/bitmap/native timestamp;
+// its33e90 reference tail remains a required service on the same caller return slot.
 // Initialized material state and remaining FX/threshold/virtual services are required.
 void runSlicePhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 
