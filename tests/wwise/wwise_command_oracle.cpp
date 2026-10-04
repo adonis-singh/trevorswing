@@ -1,6 +1,7 @@
 //Complete original command writers/size getters; only actual queue reservation is controlled.
 #include "msm2/wwise_command.h"
 #include "msm2/sound_source.h"
+#include "msm2/sound_event.h"
 #include "msm2/source_pool.h"
 #include <string>
 #include "oracle.h"
@@ -497,6 +498,7 @@ size_t ExternalCookies(ts::Oracle& o,const std::array<uint8_t,16>& originalRelea
   totalChecks+=checks;
   return bad;
 }
+std::vector<std::array<uint64_t,2>>* sourcePostTrace=nullptr;
 struct EventPostHeap {
   alignas(8) std::array<std::array<uint8_t,0x160>,2> registries;
   alignas(8) std::array<std::array<uint8_t,0x30>,8> nodes;
@@ -511,6 +513,7 @@ struct EventPostEnv : AudioEventPostEnv {
   size_t badBoundary=0;
   std::vector<std::array<uint64_t,13>> calls;
   void Log(uint32_t kind,const void* object,uint64_t a=0,uint64_t b=0,uint64_t c=0,uint64_t d=0,uint64_t e=0) {
+    if(sourcePostTrace)sourcePostTrace->push_back({1,kind});
     calls.push_back({kind,uint64_t(object),a,b,c,d,e,uint64_t(context->eventRegistry),uint64_t(context->playingManager),
                     context->playingCounter,Hash({reinterpret_cast<const uint8_t*>(&eventPostHeap),sizeof eventPostHeap}),
                     Hash(env.record),Hash({env.queues[0].data(),sizeof env.queues})});
@@ -570,6 +573,7 @@ struct PostCookieEnv : ExternalAudioCookieEnv {
   size_t badBoundary=0;
   std::vector<std::array<uint64_t,5>> calls;
   void Log(uint32_t kind,const uint8_t* object,uint32_t bytes) {
+    if(sourcePostTrace)sourcePostTrace->push_back({2,kind});
     calls.push_back({kind,uint64_t(object),bytes,allocations,Hash({reinterpret_cast<const uint8_t*>(&postCookieHeap),sizeof postCookieHeap})});
   }
   uint8_t* Allocate(uint32_t bytes) override {
@@ -687,6 +691,287 @@ size_t EventPosts(ts::Oracle& o,size_t& totalChecks) {
               reservations,failures,destroys,locks,signals,aliases,wrapped,checks,bad);
   std::printf("event-post-outer:%zu cookie allocations/%zu frees/%zu memory inspections/%zu cookie ownership transfers\n",cookieAllocations,cookieFrees,cookieInspections,cookieTransfers);
   totalChecks+=checks;return bad;
+}
+
+struct SourcePostHeap {
+  std::array<msm2::audio::SourceRecord,4> sources;
+  std::array<msm2::audio::SourceSlot,4> slots;
+  std::array<msm2::audio::SourceInstanceRecord,16> instances;
+  std::array<std::array<uint8_t,264>,4> active;
+  std::array<uint16_t,64> activeSources;
+  uint64_t occupied;
+  std::array<msm2::audio::SourcePostCallback,64> callbacks;
+  uint64_t callbackMask;
+  std::array<std::byte,0x68> bank;
+  std::array<msm2::audio::EventPolicyRow,8> policies;
+  std::array<std::byte,64> resources;
+  alignas(8) std::array<uint8_t,16> output;
+} sourcePostHeap;
+struct SourcePostCall {
+  std::array<uint64_t,14> data;
+  std::array<std::string,7> names;
+  bool operator==(const SourcePostCall&) const=default;
+};
+struct SourcePostEnv : msm2::audio::SourcePostEnv,msm2::audio::SourceInstanceEnv {
+  uint8_t* manager=nullptr;
+  msm2::audio::SourcePostContext* runtime=nullptr;
+  msm2::audio::EventPlayPolicy externalPolicy;
+  const char* caller=nullptr;const char* name=nullptr;
+  uint32_t event=0,handle=0,mutations=0;
+  bool externalReady=true,delayed=true,dialog=false;
+  size_t badBoundary=0;
+  std::vector<SourcePostCall> calls;
+  std::vector<std::array<uint64_t,2>> trace;
+  const char* Text(const char* p) {return p?p:"<null>";}
+  void Log(uint32_t kind,uint64_t a=0,uint64_t b=0,uint64_t c=0,uint64_t d=0,uint64_t e=0,uint64_t f=0,uint64_t g=0) {
+    trace.push_back({0,kind});
+    SourcePostCall call{{kind,a,b,c,d,e,f,g,Hash({reinterpret_cast<const uint8_t*>(&sourcePostHeap),sizeof sourcePostHeap}),
+      Hash({manager,0x398}),runtime->flags,runtime->callbackCount,runtime->frame,runtime->pauseFrame},{}};
+    calls.push_back(std::move(call));
+  }
+  void Diagnostic(const msm2::audio::SourcePostDiagnostic& info) override {
+    using N=msm2::audio::SourcePostNotice;
+    const auto kind=info.kind;Log(10+uint32_t(kind),info.line,kind==N::MissingName?info.event:0,
+      kind==N::InvalidSource?info.source:0,kind==N::NegativeDistance?std::bit_cast<uint32_t>(info.distance):0,
+      kind==N::Suppressed?uint64_t(info.disabled):0);
+    auto& names=calls.back().names;names[0]=Text(info.context);names[1]=Text(info.eventName);
+    if(kind==N::NoInstance||kind==N::InvalidExternalEvent||kind==N::NullBank||kind==N::BankError||kind==N::InvalidEvent||
+       kind==N::NoCallback||kind==N::Suppressed||kind==N::Posting||kind==N::PostingExternal||kind==N::FailedPost)names[2]=Text(info.sourceName);
+    if(kind==N::MissingName||kind==N::BankError||kind==N::Delayed||kind==N::InvalidEvent||kind==N::NegativeDistance)names[3]=Text(info.bankName);
+    if(kind==N::BankError) {names[4]=Text(info.assetStatus);names[5]=Text(info.wwiseStatus);}
+    if(kind==N::Suppressed)names[6]=Text(info.kindName);
+    if(mutations&1)ts::Oracle::get().exe.ref<uint32_t>(0x9f6a5c0)^=0x800;
+    if((mutations&2)&&kind==N::Posting)Store(sourcePostHeap.bank.data(),0x43,uint8_t(5));
+  }
+  bool ExternalPolicy(uint32_t id,msm2::audio::EventPlayPolicy& policy) override {
+    Log(40,id);policy=externalPolicy;return externalReady;
+  }
+  bool Delay(const msm2::audio::SourceDelayedEvent& req) override {
+    Log(41,uint64_t(req.bank),req.event,req.source,req.callback,req.user,req.instance,req.flags);
+    if(mutations&4)Store(sourcePostHeap.instances[req.instance].bytes.data(),0x10,uint32_t(0x876a5132));
+    return delayed;
+  }
+  const char* AssetLoadStatus(uint8_t status) override {Log(42,status);return "actual asset status";}
+  const char* WwiseLoadStatus(uint8_t status) override {Log(43,status);if(mutations&8)Store(sourcePostHeap.bank.data(),0,uint8_t(3));return "actual Wwise status";}
+  bool DialogPlaying(uint32_t id) override {Log(44,id);if(mutations&16)ts::Oracle::get().exe.ref<uint32_t>(0x9f6a5c0)^=0x100;return dialog;}
+  void RegisterDialog(uint32_t id,const char* eventName,bool playing) override {Log(45,id,playing);calls.back().names[0]=Text(eventName);}
+  void Callback(uint64_t cb,const std::byte* bank,uint32_t id,uint32_t source,uint16_t instance,uint64_t user,uint32_t playing,uint16_t flags) override {
+    Log(46,cb,uint64_t(bank),id,source,instance,user,uint64_t(playing)|(uint64_t(flags)<<32));
+    if(mutations&32)ts::Oracle::get().exe.ref<uint64_t>(0x9f6ab08)=runtime->frame;
+  }
+  void Track(uint32_t source,const char* bank,const char* eventName,float distance,uint8_t flags) override {
+    Log(47,source,std::bit_cast<uint32_t>(distance),flags);calls.back().names[0]=Text(bank);calls.back().names[1]=Text(eventName);
+    if(mutations&64)Store(sourcePostHeap.sources[1].bytes.data(),0x60,std::bit_cast<float>(uint32_t(0x7fc163a1)));
+    if(mutations&128)Store(sourcePostHeap.sources[1].bytes.data(),0x6e,uint16_t(2));
+  }
+  void Pause(uint32_t source,uint32_t id,const char* eventName,const char* context,uint32_t flags,float time,uint16_t instance) override {
+    Log(48,source,id,flags,std::bit_cast<uint32_t>(time),instance);calls.back().names[0]=Text(eventName);calls.back().names[1]=Text(context);
+  }
+  void AllocationFailed(uint32_t line,const char* context,uint32_t maximum,const char* sourceName) override {
+    Log(50,line,maximum);calls.back().names[0]=Text(context);calls.back().names[1]=Text(sourceName);
+  }
+  uint8_t* Actor(uint32_t& id) override {Log(51,id);return nullptr;}
+  uint8_t* SoundSourceComponent(uint8_t*,bool) override {std::abort();}
+  void AddInstance(uint8_t*,msm2::audio::SourceRecord&,uint8_t*,msm2::audio::SourceInstanceRecord&) override {std::abort();}
+  void RemoveInstance(uint8_t*,msm2::audio::SourceRecord&,uint8_t*,msm2::audio::SourceInstanceRecord&) override {std::abort();}
+  void DeactivateSource(uint8_t*,msm2::audio::SourceRecord&,uint8_t*) override {std::abort();}
+  void ReleaseSource(msm2::audio::SourceInstanceManager,uint32_t) override {std::abort();}
+  void Position(uint8_t* queue,uint32_t key,const std::array<float,4>& info) override {
+    badBoundary+=queue!=manager+0x58;Log(52,key,std::bit_cast<uint32_t>(info[0]),std::bit_cast<uint32_t>(info[1]),
+      std::bit_cast<uint32_t>(info[2]),std::bit_cast<uint32_t>(info[3]));
+  }
+} sourcePostEnv;
+MSABI bool SourceExternalPolicy(msm2::audio::EventPlayPolicy* policy,uint32_t event) {return sourcePostEnv.ExternalPolicy(event,*policy);}
+MSABI bool SourceDelay(const void* object,msm2::audio::SourceDelayedEvent** request,uint64_t* bytes,uint32_t count) {
+  sourcePostEnv.badBoundary+=uint64_t(object)!=ts::Oracle::get().exe.base+0x9f6a5d0||*bytes!=40||count!=1;
+  return sourcePostEnv.Delay(**request);
+}
+MSABI const char* SourceAssetStatus(uint8_t status) {return sourcePostEnv.AssetLoadStatus(status);}
+MSABI const char* SourceWwiseStatus(uint8_t status) {return sourcePostEnv.WwiseLoadStatus(status);}
+MSABI bool SourceDialogPlaying(const void* owner,uint32_t id) {
+  sourcePostEnv.badBoundary+=uint64_t(owner)!=ts::Oracle::get().exe.base+0xc0dd150;return sourcePostEnv.DialogPlaying(id);
+}
+MSABI void SourceDialogRegister(const void* owner,uint32_t id,const char* name,bool playing) {
+  sourcePostEnv.badBoundary+=uint64_t(owner)!=ts::Oracle::get().exe.base+0xc0dd150;sourcePostEnv.RegisterDialog(id,name,playing);
+}
+MSABI void SourceCallback(const std::byte* bank,uint32_t id,uint32_t source,uint16_t instance,uint64_t user,uint32_t playing,uint16_t flags) {
+  sourcePostEnv.Callback(uint64_t(&SourceCallback),bank,id,source,instance,user,playing,flags);
+}
+MSABI void SourceTrack(uint32_t source,const char* bank,const char* name,float distance,uint8_t flags) {sourcePostEnv.Track(source,bank,name,distance,flags);}
+MSABI bool SourcePause(uint32_t source,uint32_t event,const char* name,const char* context,uint32_t flags,float time,uint16_t instance) {
+  sourcePostEnv.Pause(source,event,name,context,flags,time,instance);return true;
+}
+MSABI uint8_t* SourceActor(uint32_t* id) {return sourcePostEnv.Actor(*id);}
+MSABI void SourcePosition(uint8_t* queue,uint32_t key,const std::array<float,4>* info) {sourcePostEnv.Position(queue,key,*info);}
+MSABI void SourceWarning(const char*,uint32_t line,const char* format,...) {
+  using namespace msm2::audio;
+  __builtin_ms_va_list args;__builtin_ms_va_start(args,format);
+  const char* context=__builtin_va_arg(args,const char*);
+  if(line==0x34b||line==0x364) {
+    const uint32_t maximum=__builtin_va_arg(args,uint32_t);const char* source=__builtin_va_arg(args,const char*);
+    sourcePostEnv.AllocationFailed(line,context,maximum,source);__builtin_ms_va_end(args);return;
+  }
+  SourcePostDiagnostic info{SourcePostNotice::MissingName,line,context,nullptr};
+  if(line==0x1b8) {
+    info.event=__builtin_va_arg(args,uint32_t);(void)__builtin_va_arg(args,const char*);info.bankName=__builtin_va_arg(args,const char*);
+  } else {
+    info.eventName=__builtin_va_arg(args,const char*);
+    switch(line) {
+    case 0x1ec:info.kind=SourcePostNotice::InvalidSource;info.source=__builtin_va_arg(args,uint32_t);break;
+    case 0x201:info.kind=SourcePostNotice::NoInstance;info.sourceName=__builtin_va_arg(args,const char*);break;
+    case 0x210:info.kind=SourcePostNotice::InvalidExternalEvent;info.sourceName=__builtin_va_arg(args,const char*);break;
+    case 0x21c:info.kind=SourcePostNotice::NullBank;info.sourceName=__builtin_va_arg(args,const char*);break;
+    case 0x221:info.kind=SourcePostNotice::BankError;info.sourceName=__builtin_va_arg(args,const char*);info.bankName=__builtin_va_arg(args,const char*);
+      info.assetStatus=__builtin_va_arg(args,const char*);info.wwiseStatus=__builtin_va_arg(args,const char*);break;
+    case 0x261:info.kind=SourcePostNotice::InvalidEvent;info.sourceName=__builtin_va_arg(args,const char*);(void)__builtin_va_arg(args,const char*);
+      info.bankName=__builtin_va_arg(args,const char*);break;
+    case 0x2a1:info.kind=SourcePostNotice::NoCallback;info.sourceName=__builtin_va_arg(args,const char*);break;
+    case 0x2d8:info.kind=SourcePostNotice::FailedPost;info.sourceName=__builtin_va_arg(args,const char*);break;
+    case 0x2e1:info.kind=SourcePostNotice::NegativeDistance;info.bankName=__builtin_va_arg(args,const char*);info.distance=float(__builtin_va_arg(args,double));break;
+    default:++sourcePostEnv.badBoundary;break;
+    }
+  }
+  __builtin_ms_va_end(args);sourcePostEnv.Diagnostic(info);
+}
+MSABI void SourceNotice(const char* format,...) {
+  using namespace msm2::audio;
+  __builtin_ms_va_list args;__builtin_ms_va_start(args,format);
+  SourcePostDiagnostic info{SourcePostNotice::Posting,0,nullptr,nullptr};
+  if(std::strstr(format,"pause frame")) {info.kind=SourcePostNotice::Pause;info.context=sourcePostEnv.caller;info.eventName=__builtin_va_arg(args,const char*);}
+  else {
+    info.context=__builtin_va_arg(args,const char*);
+    if(std::strstr(format,"not yet loaded")) {info.kind=SourcePostNotice::Delayed;info.bankName=__builtin_va_arg(args,const char*);info.eventName=__builtin_va_arg(args,const char*);}
+    else {
+      info.eventName=__builtin_va_arg(args,const char*);info.sourceName=__builtin_va_arg(args,const char*);
+      if(std::strstr(format,"external source"))info.kind=SourcePostNotice::PostingExternal;
+      else if(std::strstr(format,"not posted")) {
+        info.kind=SourcePostNotice::Suppressed;info.kindName=__builtin_va_arg(args,const char*);
+        info.disabled=std::strcmp(__builtin_va_arg(args,const char*),"playback is disabled")==0;
+      }
+    }
+  }
+  __builtin_ms_va_end(args);sourcePostEnv.Diagnostic(info);
+}
+size_t SourcePosts(ts::Oracle& o,size_t& totalChecks) {
+  using namespace msm2::audio;
+  //Parent2d51bf0 and checked native lookup/instance/policy/radius/cookie/writer stay intact.
+  o.exe.patch_jump(0x2d2bc80,(const void*)&SourceExternalPolicy);o.exe.patch_jump(0x3097bf0,(const void*)&SourceDelay);
+  o.exe.patch_jump(0x295bbf0,(const void*)&SourceAssetStatus);o.exe.patch_jump(0x2d53ef0,(const void*)&SourceWwiseStatus);
+  o.exe.patch_jump(0x2d426e0,(const void*)&SourceDialogPlaying);o.exe.patch_jump(0x2d430c0,(const void*)&SourceDialogRegister);
+  o.exe.patch_jump(0x2d396e0,(const void*)&SourceTrack);o.exe.patch_jump(0x2d50640,(const void*)&SourcePause);
+  o.exe.patch_jump(0x28a8970,(const void*)&SourceActor);o.exe.patch_jump(0x3158560,(const void*)&SourcePosition);
+  o.exe.patch_jump(0x2d2d430,(const void*)&SourceWarning);o.exe.patch_jump(0x2d2f1a0,(const void*)&SourceNotice);
+  const auto post=o.fn<MSABI SourceEventResult* (*)(SourceEventResult*,uint32_t,const std::byte*,uint32_t,const char*,const char*,uint64_t,uint64_t,uint16_t,uint32_t)>(0x2d51bf0);
+  const auto acquire=o.fn<MSABI SourceInstanceRecord* (*)(uint8_t*,SourceRecord*,uint32_t,const char*)>(0x2d4d4c0);
+  o.exe.set_import("vcruntime140.dll!memset",o.crt<const void*>("memset"));
+  std::array<void*,4> vtable{};vtable[3]=reinterpret_cast<void*>(&EventDestroy);
+  auto* nativeManager=reinterpret_cast<uint8_t*>(o.exe.base+0xc0de040);sourcePostEnv.manager=nativeManager;
+  auto& base=o.exe.ref<const SourceRecord*>(0xc0de078);
+  auto& registry=o.exe.ref<uint8_t*>(0xc2e9cc8);auto& counter=o.exe.ref<uint32_t>(0xc2e9c58);auto& manager=o.exe.ref<const void*>(0xc2e9cd8);
+  auto& flags=o.exe.ref<uint32_t>(0x9f6a5c0);auto& extEvent=o.exe.ref<uint32_t>(0x9f6aae8);auto& codec=o.exe.ref<uint32_t>(0x9f6aaec);
+  auto& pause=o.exe.ref<uint64_t>(0x9f6ab08);auto& frame=o.exe.ref<uint64_t>(0xbae7c78);
+  const char* kindNames[]={"actual Other","actual Sound","actual Music","actual Dialog"};
+  std::memcpy(reinterpret_cast<void*>(o.exe.base+0x9f6af68),kindNames,sizeof kindNames);
+  const char* names[]={"Peter post","Miles post","",nullptr};
+  constexpr uint32_t rawFloats[]={0,1,0x80000000,0x3f800000,0xbf800000,0x7f7fffff,0x7f800000,0xff800000,0x7fc163a1,0x7fa263b1};
+  std::mt19937 rng(0x2d51bf0);size_t bad=0,checks=0,success=0,delays=0,suppressed=0,callbacks=0,positions=0,external=0,preallocated=0;
+  const auto check=[&](bool good,unsigned n,const char* label){++checks;if(!good&&bad++<12)std::printf("source-post case%u %s differs\n",n,label);};
+  const uint32_t csr=simd::getcsr();
+  for(unsigned n=0;n<60000;++n) {
+    simd::setcsr(n&1?0x9fc0:0x1f80);
+    auto* data=reinterpret_cast<uint8_t*>(&sourcePostHeap);for(size_t i=0;i<sizeof sourcePostHeap;++i)data[i]=uint8_t(rng());
+    std::memset(nativeManager,0,0x398);
+    for(auto& b:env.record)b=uint8_t(rng());for(auto& queue:env.queues)for(auto& b:queue)b=uint8_t(rng());
+    for(size_t i=0;i<4;++i) {
+      auto* p=sourcePostHeap.sources[i].bytes.data();Store(p,0x40,names[i]);Store(p,0x50,int32_t(-1));
+      Store(p,0x6c,uint16_t(0xffff));Store(p,0x6e,uint16_t(0));Store(p,0x54,uint32_t(rng()));Store(p,0x68,uint32_t(rng()));
+      sourcePostHeap.slots[i].source=&sourcePostHeap.sources[i];sourcePostHeap.slots[i].generation=uint16_t(1+rng()%0x7fff);
+    }
+    for(size_t i=0;i<16;++i)Store(sourcePostHeap.instances[i].bytes.data(),0x1e,uint16_t(i==15?0xffff:i+1));
+    Store(nativeManager,0x34,uint32_t(4));Store(nativeManager,0x38,sourcePostHeap.sources.data());Store(nativeManager,0x40,sourcePostHeap.slots.data());
+    Store(nativeManager,0x330,sourcePostHeap.active[0].data());Store(nativeManager,0x340,uint32_t(16));Store(nativeManager,0x348,sourcePostHeap.instances.data());
+    Store(nativeManager,0x356,uint16_t(0));Store(nativeManager,0x358,uint32_t(4));Store(nativeManager,0x360,&sourcePostHeap.occupied);
+    Store(nativeManager,0x368,sourcePostHeap.activeSources.data());sourcePostHeap.occupied=UINT64_MAX>>4;
+    o.exe.ref<SourcePostCallback*>(0x9f6a600)=sourcePostHeap.callbacks.data();o.exe.ref<uint64_t*>(0x9f6a608)=&sourcePostHeap.callbackMask;
+    o.exe.ref<uint32_t>(0x9f6a610)=rng();o.exe.ref<uint32_t>(0x9f6a614)=n%13?uint32_t(1+rng()%64):0;
+    sourcePostHeap.callbackMask=n%7?uint64_t(rng())<<32|rng():UINT64_MAX;
+    Store(sourcePostHeap.bank.data(),0x10,static_cast<const char*>("actual authored bank"));Store(sourcePostHeap.bank.data(),0x50,sourcePostHeap.policies.data());
+    Store(sourcePostHeap.bank.data(),0x48,sourcePostHeap.resources.data());Store(sourcePostHeap.bank.data(),0x3a,uint16_t(n%17?8:0));
+    Store(sourcePostHeap.bank.data(),0,uint8_t(n%11?4:rng()%6));Store(sourcePostHeap.bank.data(),0x43,uint8_t(n%5?3:rng()%6));
+    for(size_t i=0;i<8;++i) {sourcePostHeap.policies[i]={uint32_t(i+1),uint16_t(rng()%4),uint16_t(rng()),std::bit_cast<float>(rawFloats[rng()%std::size(rawFloats)]),uint32_t(rng())};}
+    const uint32_t id=uint32_t(rng()%12),handle=(uint32_t(sourcePostHeap.slots[1].generation)<<16)|1;
+    const uint32_t actualHandle=n%17?handle:0x8001,callFlags=rng();const char* name=names[n%4],*caller=names[(n+1)%3];
+    const auto* bank=n%7==0?reinterpret_cast<const std::byte*>(0x1274b991):n%19==0?nullptr:sourcePostHeap.bank.data();
+    const uint64_t callback=n%3?uint64_t(&SourceCallback):0,user=uint64_t(rng())<<32|rng();
+    flags=rng()%0x1000;extEvent=uint32_t(1+rng()%8);codec=rng();frame=uint64_t(rng());pause=n%3?frame:frame+1;
+    for(auto& row:eventPostHeap.nodes)for(auto& b:row)b=uint8_t(rng());eventPostHeap.buckets[0].fill(nullptr);
+    for(size_t i=8;i-->0;) {
+      auto* row=eventPostHeap.nodes[i].data();const uint32_t event=uint32_t(i+1);
+      Store(row,0,vtable.data());Store(row,8,eventPostHeap.buckets[0][event%4]);Store(row,0x10,event);Store(row,0x14,uint32_t(rng()%5));eventPostHeap.buckets[0][event%4]=row;
+    }
+    eventPostHeap.registries[0].fill(0);eventPostHeap.registries[1].fill(0);
+    Store(eventPostHeap.registries[0].data(),0x148,eventPostHeap.buckets[0].data());Store(eventPostHeap.registries[0].data(),0x150,uint32_t(4));
+    Store(eventPostHeap.registries[0].data(),0x108,n%3==0?uint32_t(-1):0u);Store(eventPostHeap.registries[0].data(),0x138,int32_t(1));
+    Store(eventPostHeap.registries[0].data(),0x140,eventPostHeap.registries[0].data()+0x158);
+    AudioCommandState state{uint8_t(n%5?1:0),env.queues[0].data(),reinterpret_cast<int32_t*>(env.queues[0].data()+0xb4)};
+    registry=eventPostHeap.registries[0].data();counter=n%23?uint32_t(rng()):UINT32_MAX;manager=eventPostHeap.registries[0].data();
+    AudioEventPostContext audio{registry,counter,manager,state};env.state=&state;env.alias=n%13==0;env.replace=n%7==0;
+    eventPostEnv.context=&audio;eventPostEnv.node=id>0&&id<=8?eventPostHeap.nodes[id-1].data():nullptr;
+    if(uintptr_t(bank)==0x1274b991)eventPostEnv.node=eventPostHeap.nodes[extEvent-1].data();
+    eventPostEnv.mutation=rng()%64;eventPostEnv.status=n%5?1:0;eventPostEnv.retryLock=n%7==0;
+    postCookieEnv.failAt=n%13==0?1:0;postCookieEnv.mutation=rng()%4;postCookieEnv.status=1;
+    SourcePool pool{sourcePostHeap.sources,sourcePostHeap.slots,nullptr,4,{},0,0,{}};
+    SourceInstanceContext instances{SourceInstanceManager(nativeManager,0x398),base};
+    SourcePostContext runtime{pool,instances,o.exe.ref<SourceInstanceRecord*>(0xc0de388),o.exe.ref<uint32_t>(0xc0de380),
+      o.exe.ref<SourcePostCallback*>(0x9f6a600),o.exe.ref<uint64_t*>(0x9f6a608),o.exe.ref<uint32_t>(0x9f6a610),o.exe.ref<uint32_t>(0x9f6a614),
+      flags,extEvent,codec,pause,frame,kindNames,o.exe.base+0x2d52560,audio};
+    sourcePostEnv.runtime=&runtime;sourcePostEnv.caller=caller;sourcePostEnv.name=name;sourcePostEnv.event=id;sourcePostEnv.handle=actualHandle;
+    sourcePostEnv.mutations=rng()%256;sourcePostEnv.externalReady=n%5!=0;sourcePostEnv.delayed=n%3!=0;sourcePostEnv.dialog=n%7==0;
+    sourcePostEnv.externalPolicy={sourcePostHeap.resources.data(),uint8_t(1+rng()%3),{},uint32_t(rng()),std::bit_cast<float>(rawFloats[rng()%std::size(rawFloats)]),uint8_t(rng()%4),uint8_t(rng()%2),{}};
+    sourcePostTrace=&sourcePostEnv.trace;
+    uint16_t instance=0xffff;
+    if(n%4==0) {acquire(nativeManager,&sourcePostHeap.sources[1],callFlags,caller);instance=0;}
+    else if(n%23==0)Store(nativeManager,0x356,uint16_t(0xffff));
+    auto* output=reinterpret_cast<SourceEventResult*>(n%29==0?sourcePostHeap.sources[1].bytes.data()+0x24:sourcePostHeap.output.data());
+    const auto before=sourcePostHeap;std::array<uint8_t,0x398> beforeManager;std::memcpy(beforeManager.data(),nativeManager,beforeManager.size());
+    const auto beforeEvent=eventPostHeap;const auto beforeCookies=postCookieHeap;const auto beforeRecord=env.record;const auto beforeQueues=env.queues;
+    const auto beforeFlags=flags;const auto beforePause=pause;const auto beforeFrame=frame;const auto beforeState=state;
+    const uint32_t beforeCallbackCount=runtime.callbackCount;const auto beforeCounter=counter;
+    const auto reset=[&](bool native) {
+      eventPostEnv.native=env.native=native;eventPostEnv.calls.clear();eventPostEnv.badBoundary=0;eventPostEnv.enters=0;env.calls.clear();
+      postCookieEnv.calls.clear();postCookieEnv.allocations=0;postCookieEnv.badBoundary=0;
+      sourcePostEnv.calls.clear();sourcePostEnv.trace.clear();sourcePostEnv.badBoundary=0;
+      o.exe.ref<uint8_t>(0xc2e9c5c)=state.ready;o.exe.ref<const void*>(0xc2e9cf8)=state.queue;
+    };
+    reset(true);post(output,actualHandle,bank,id,name,caller,callback,user,instance,callFlags);
+    const auto after=sourcePostHeap;std::array<uint8_t,0x398> afterManager;std::memcpy(afterManager.data(),nativeManager,afterManager.size());
+    const auto afterEvent=eventPostHeap;const auto afterCookies=postCookieHeap;const auto afterRecord=env.record;const auto afterQueues=env.queues;
+    const auto afterState=state;const auto afterRegistry=registry;const auto afterManagerPointer=manager;const auto afterCounter=counter;
+    const auto afterFlags=flags;const auto afterPause=pause;const auto afterFrame=frame;const auto afterCallbackCount=runtime.callbackCount;
+    const auto expectedCalls=sourcePostEnv.calls;const auto expectedEventCalls=eventPostEnv.calls;const auto expectedCookieCalls=postCookieEnv.calls;
+    const auto expectedTrace=sourcePostEnv.trace;const auto expectedQueues=env.calls;
+    const auto nativeBad=sourcePostEnv.badBoundary+eventPostEnv.badBoundary+postCookieEnv.badBoundary;
+    sourcePostHeap=before;std::memcpy(nativeManager,beforeManager.data(),beforeManager.size());eventPostHeap=beforeEvent;postCookieHeap=beforeCookies;
+    env.record=beforeRecord;env.queues=beforeQueues;flags=beforeFlags;pause=beforePause;frame=beforeFrame;runtime.callbackCount=beforeCallbackCount;
+    state=beforeState;registry=eventPostHeap.registries[0].data();manager=eventPostHeap.registries[0].data();counter=beforeCounter;
+    reset(false);PostSourceEvent(*output,actualHandle,bank,id,name,caller,callback,user,instance,callFlags,runtime,sourcePostEnv,sourcePostEnv,eventPostEnv,postCookieEnv);
+    if(bad<2&&std::memcmp(&sourcePostHeap,&after,sizeof after)) {
+      const auto* a=reinterpret_cast<const uint8_t*>(&sourcePostHeap),*b=reinterpret_cast<const uint8_t*>(&after);unsigned shown=0;
+      for(size_t i=0;i<sizeof after&&shown<6;++i)if(a[i]!=b[i]){std::printf("  source-post+%zx native%02x port%02x\n",i,b[i],a[i]);++shown;}
+    }
+    check(std::memcmp(&sourcePostHeap,&after,sizeof after)==0&&std::memcmp(nativeManager,afterManager.data(),afterManager.size())==0,n,"whole source/instance/callback/bank/policy/manager/result guards");
+    check(std::memcmp(&eventPostHeap,&afterEvent,sizeof afterEvent)==0&&std::memcmp(&postCookieHeap,&afterCookies,sizeof afterCookies)==0&&env.record==afterRecord&&env.queues==afterQueues,n,"whole native writer/cookie/registry/queue/counter objects");
+    check(state.ready==afterState.ready&&state.queue==afterState.queue&&state.pendingWrites==afterState.pendingWrites&&registry==afterRegistry&&manager==afterManagerPointer&&counter==afterCounter&&
+      flags==afterFlags&&pause==afterPause&&frame==afterFrame&&runtime.callbackCount==afterCallbackCount,n,"live globals/registry/queue/count/result state");
+    check(sourcePostEnv.calls==expectedCalls&&eventPostEnv.calls==expectedEventCalls&&postCookieEnv.calls==expectedCookieCalls&&env.calls==expectedQueues&&sourcePostEnv.trace==expectedTrace&&
+      nativeBad==0&&sourcePostEnv.badBoundary==0&&eventPostEnv.badBoundary==0&&postCookieEnv.badBoundary==0,n,"all ordered native service arguments/snapshots/callback boundaries");
+    success+=output->status==0;delays+=output->status==2;suppressed+=output->status==3;external+=uintptr_t(bank)==0x1274b991;preallocated+=instance!=0xffff;
+    for(const auto& call:expectedCalls) {callbacks+=call.data[0]==46;positions+=call.data[0]==52;}
+  }
+  simd::setcsr(csr);sourcePostTrace=nullptr;
+  check(success>1000&&delays>1000&&suppressed>1000&&callbacks>1000&&positions>1000&&external>5000&&preallocated==15000,0,"source post lifecycle branch coverage");
+  std::printf("source-post:60000 retained entries/%zu successes/%zu delays/%zu suppressed/%zu earlycallbacks/%zu positions/%zu external/%zu preallocated/%zu added checks/%zu mismatches\n",
+    success,delays,suppressed,callbacks,positions,external,preallocated,checks,bad);totalChecks+=checks;return bad;
 }
 }
 int main() {
@@ -1412,6 +1697,7 @@ int main() {
     triggerPosts,triggerLogs,triggerNoBypass,triggerKeys,triggerAliases,triggerNoBank,checks,bad);
   bad+=ExternalCookies(o,originalCookieRelease,checks);
   bad+=EventPosts(o,checks);
+  bad+=SourcePosts(o,checks);
   std::printf("wwise-command total:%zu checks/%zu mismatches\n",checks,bad);
   return bad?1:0;
 }

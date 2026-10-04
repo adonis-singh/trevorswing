@@ -4,6 +4,8 @@
 #include "tse/simd.h"
 #include "event_search.h"
 #include <stdexcept>
+#include <bit>
+#include <cmath>
 #include <cstring>
 
 namespace msm2::audio {
@@ -301,6 +303,148 @@ bool ReadEventPlayPolicy(std::span<const EventPolicyRow> rows, const std::byte* 
   out.distanceFlags = ((row.flags >> 14) & 1) | ((row.flags >> 12) & 2);
   out.maxDistance = 0 < row.maxDistance ? row.maxDistance : 1e30f;
   return true;
+}
+
+void PostSourceEvent(SourceEventResult& result,uint32_t handle,const std::byte* requestedBank,uint32_t event,
+                     const char* name,const char* caller,uint64_t callback,uint64_t user,uint16_t initialInstance,
+                     uint32_t callFlags,SourcePostContext& runtime,SourcePostEnv& env,SourceInstanceEnv& instanceEnv,
+                     wwise::AudioEventPostEnv& audioEnv,wwise::ExternalAudioCookieEnv& cookieEnv) {
+  const bool external=uintptr_t(requestedBank)==0x1274b991;
+  const auto* bank=external?nullptr:requestedBank;
+  SourcePostDiagnostic detail{SourcePostNotice::MissingName,0x1b8,caller,name};
+  detail.event=event;detail.source=handle;detail.external=external;
+  const auto notice=[&](SourcePostNotice kind,uint32_t line,const char* bankName=nullptr) {
+    detail.kind=kind;detail.line=line;detail.bankName=bankName;env.Diagnostic(detail);
+  };
+  if(!name) {
+    notice(SourcePostNotice::MissingName,0x1b8,bank?EventValue<const char*>(bank,0x10):"NULL");
+    result.status=1;result.token=0xffff;return;
+  }
+  uint16_t index=initialInstance;bool posted=false;
+  const auto early=[&] {
+    if(callback)env.Callback(callback,bank,event,handle,index,user,0,0);
+  };
+  const auto fail=[&] {
+    early();
+    if(index!=0xffff)ReleaseSourceInstance(runtime.instances,index,instanceEnv);
+    result.token=posted?index:0xffff;result.status=posted?0:1;
+  };
+  auto* source=FindPoolSource(runtime.sources,handle);
+  if(!source) {notice(SourcePostNotice::InvalidSource,0x1ec);fail();return;}
+  auto* p=source->bytes.data();detail.sourceName=EventValue<const char*>(p,0x40);
+  SourceInstanceRecord* instance;
+  if(index!=0xffff) {
+    if(index>=runtime.instanceCapacity||!runtime.instanceRows)
+      throw std::invalid_argument("native preallocated source instance is unavailable");
+    instance=runtime.instanceRows+index;
+    EventValue<uint32_t>(instance->bytes.data(),0x10,EventValue<uint32_t>(instance->bytes.data(),0x10)&~2u);
+  } else {
+    instance=AcquireSourceInstance(runtime.instances,*source,callFlags,caller,instanceEnv);
+    if(!instance) {detail.sourceName=EventValue<const char*>(p,0x40);notice(SourcePostNotice::NoInstance,0x201);fail();return;}
+    const intptr_t difference=std::bit_cast<intptr_t>(uintptr_t(instance)-uintptr_t(runtime.instanceRows));
+    index=uint16_t(difference>>5);
+  }
+  auto* q=instance->bytes.data();EventPlayPolicy policy;
+  if(external) {
+    if(!env.ExternalPolicy(event,policy)) {
+      detail.sourceName=EventValue<const char*>(p,0x40);notice(SourcePostNotice::InvalidExternalEvent,0x210);fail();return;
+    }
+  } else {
+    if(!bank) {detail.sourceName=EventValue<const char*>(p,0x40);notice(SourcePostNotice::NullBank,0x21c);fail();return;}
+    if(EventValue<uint8_t>(bank,0x43)==2||EventValue<uint8_t>(bank,0x43)==5||
+       EventValue<uint8_t>(bank,0)==5||EventValue<uint8_t>(bank,0)==0) {
+      const char* bankName=EventValue<const char*>(bank,0x10);
+      detail.wwiseStatus=env.WwiseLoadStatus(EventValue<uint8_t>(bank,0x43));
+      detail.assetStatus=env.AssetLoadStatus(EventValue<uint8_t>(bank,0));
+      detail.sourceName=EventValue<const char*>(p,0x40);notice(SourcePostNotice::BankError,0x221,bankName);fail();return;
+    }
+    if(EventValue<uint8_t>(bank,0x43)!=3) {
+      notice(SourcePostNotice::Delayed,0,EventValue<const char*>(bank,0x10));
+      EventValue<uint32_t>(q,0x10,EventValue<uint32_t>(q,0x10)|2);
+      SourceDelayedEvent request;request.bank=bank;request.event=event;request.source=handle;
+      request.callback=callback;request.user=user;request.instance=index;request.flags=callFlags;
+      const bool delayed=env.Delay(request);
+      if(!delayed)ReleaseSourceInstance(runtime.instances,index,instanceEnv);
+      result.token=index;result.status=uint32_t(delayed)+1;return;
+    }
+    const auto* rows=EventValue<const EventPolicyRow*>(bank,0x50);
+    if(!ReadEventPlayPolicy({rows,size_t(rows?EventValue<uint16_t>(bank,0x3a):0)},EventValue<const std::byte*>(bank,0x48),event,policy)) {
+      const char* bankName=EventValue<const char*>(bank,0x10);detail.sourceName=EventValue<const char*>(p,0x40);
+      notice(SourcePostNotice::InvalidEvent,0x261,bankName);fail();return;
+    }
+  }
+  EventValue<uint32_t>(q,0x10,EventValue<uint32_t>(q,0x10)&~0x10u);
+  const uint32_t flags=runtime.flags;
+  const bool disabled=(policy.kind==1&&(flags&0x100))||(policy.kind==2&&(flags&0x200))||
+                      (policy.kind==3&&(flags&0x400))||(policy.sourceType&&(flags&0x800));
+  const bool duplicate=policy.kind==3&&env.DialogPlaying(event);
+  if(disabled||duplicate) {
+    if(policy.kind>=runtime.kindNames.size())throw std::invalid_argument("native source event kind name unavailable");
+    detail.sourceName=EventValue<const char*>(p,0x40);detail.kindName=runtime.kindNames[policy.kind];detail.disabled=disabled;
+    notice(SourcePostNotice::Suppressed,0);early();ReleaseSourceInstance(runtime.instances,index,instanceEnv);
+    result.token=index;result.status=disabled?3:0;return;
+  }
+  const int64_t words=int64_t(std::bit_cast<int32_t>(runtime.callbackCapacity+63u))>>6;
+  uint32_t slot=UINT32_MAX;
+  for(int64_t word=0;word<words;++word) {
+    const uint64_t free=~runtime.callbackMask[word];
+    if(free) {
+      const uint32_t bit=std::countl_zero(free);
+      runtime.callbackMask[word]|=UINT64_C(0x8000000000000000)>>bit;
+      slot=(uint32_t(word)<<6)+bit;break;
+    }
+  }
+  const uint16_t callbackIndex=uint16_t(slot);
+  if(callbackIndex==0xffff) {
+    detail.sourceName=EventValue<const char*>(p,0x40);notice(SourcePostNotice::NoCallback,0x2a1);fail();return;
+  }
+  auto* record=runtime.callbacks[callbackIndex].bytes.data();
+  EventValue<uint32_t>(record,0,event);EventValue<uint16_t>(record,4,index);EventValue<uint8_t>(record,6,policy.kind);
+  EventValue<uint32_t>(record,8,handle);EventValue<uint64_t>(record,0x18,callback);EventValue<uint64_t>(record,0x20,user);
+  EventValue<uint8_t>(record,0x28,uint8_t(external));EventValue(record,0x10,bank);++runtime.callbackCount;
+  const uint32_t postFlags=((callFlags|0x1000)>>12)|((callFlags&0x20)?0x100008:0)|
+                           (policy.kind==3?0x7f00:0)|((callFlags&0x40)<<15);
+  uint32_t playing=0;
+  if(!external) {
+    detail.sourceName=EventValue<const char*>(p,0x40);notice(SourcePostNotice::Posting,0);
+    playing=wwise::PostAudioEvent(runtime.audio,event,uint64_t(source),postFlags,runtime.instanceCallback,
+                                 uint64_t(instance),0,{},0,audioEnv,cookieEnv);
+  } else if(!(runtime.flags&0x800)) {
+    std::array<uint8_t,32> descriptor{};
+    EventValue<uint32_t>(descriptor.data(),0,runtime.externalCodec);EventValue<uint32_t>(descriptor.data(),4,1);
+    EventValue<uint32_t>(descriptor.data(),0x1c,event);
+    detail.sourceName=EventValue<const char*>(p,0x40);notice(SourcePostNotice::PostingExternal,0);
+    playing=wwise::PostAudioEvent(runtime.audio,runtime.externalEvent,uint64_t(source),postFlags,runtime.instanceCallback,
+                                 uint64_t(instance),1,descriptor,0,audioEnv,cookieEnv);
+    EventValue<uint32_t>(q,0x10,EventValue<uint32_t>(q,0x10)|4);
+  }
+  posted=playing!=0;
+  uint8_t trackFlags=posted?0:0x80;
+  const char* bankName="ExternalSource";
+  if(bank) {
+    const auto* rows=EventValue<const uint8_t*>(bank,0x50);const uint32_t count=EventValue<uint16_t>(bank,0x3a);
+    const int64_t row=FindEventKey(rows,count,16,event);
+    if(row>=0&&(EventValue<uint16_t>(rows,size_t(row)*16+6)&0x1000))trackFlags|=1;
+    bankName=EventValue<const char*>(bank,0x10);
+  }
+  env.Track(handle,bankName,name,policy.maxDistance,trackFlags);
+  if(!playing) {detail.sourceName=EventValue<const char*>(p,0x40);notice(SourcePostNotice::FailedPost,0x2d8);fail();return;}
+  if(simd::comi_ss(simd::set_ss(policy.maxDistance),simd::set_ss(0)).cf) {
+    detail.distance=policy.maxDistance;notice(SourcePostNotice::NegativeDistance,0x2e1,bank?EventValue<const char*>(bank,0x10):"\"ExternalSource\"");
+  }
+  EventValue<uint32_t>(q,0x10,EventValue<uint32_t>(q,0x10)|((policy.distanceFlags&2)<<2));
+  EventValue<uint32_t>(q,0xc,playing);EventValue<uint32_t>(q,8,event);EventValue<uint8_t>(q,0,policy.kind);
+  EventValue<uint16_t>(q,6,callbackIndex);EventValue<float>(q,0x18,policy.maxDistance);
+  const float prior=EventValue<float>(p,0x60);
+  const float radius=EventValue<uint16_t>(p,0x6e)==1?policy.maxDistance:
+    simd::cvtss_f32(simd::max_ss(simd::set_ss(prior),simd::set_ss(policy.maxDistance)));
+  if(!simd::comi_ss(simd::set_ss(prior),simd::set_ss(radius)).zf)
+    SetSourceRadius(runtime.instances.manager,*source,radius,instanceEnv);
+  if(policy.kind==3)env.RegisterDialog(event,name,true);
+  if(!(callFlags&0x800)&&runtime.pauseFrame==runtime.frame) {
+    notice(SourcePostNotice::Pause,0);env.Pause(handle,event,name,"PostEvent automatic pause",0,0,0xffff);
+  }
+  result.status=0;result.token=index;
 }
 
 SourceEventResult DispatchSourceEvent(SourceEventContext& context, const SourceSoundEvent& event,

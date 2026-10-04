@@ -6,6 +6,8 @@
 #include <span>
 #include <optional>
 #include "msm2/sound_source.h"
+#include "msm2/source_pool.h"
+#include "msm2/wwise_command.h"
 
 namespace msm2::assets { struct AnimEvent; }
 
@@ -109,7 +111,54 @@ struct SourceEventAsset {
 };
 // Only status/token are defined on native fallback paths; its final two padding bytes are uninitialized stack.
 struct SourceEventResult { uint32_t status = 1; uint16_t token = 0xffff; };
-struct SourceRecord;
+//2d51bf0 owns callback rows48B and borrows the actual global pools; ActorID is not the Wwise object key.
+struct SourcePostCallback { alignas(8) std::array<uint8_t,48> bytes; };
+struct SourceDelayedEvent {
+  const std::byte* bank;uint32_t event,source;uint64_t callback,user;
+  uint16_t instance;uint16_t reserved;uint32_t flags; //native+22 padding is undefined
+};
+static_assert(sizeof(SourceDelayedEvent)==40);
+struct SourcePostContext {
+  SourcePool& sources;
+  SourceInstanceContext& instances;
+  SourceInstanceRecord*& instanceRows;const uint32_t& instanceCapacity; //actual c0de388/c0de380
+  SourcePostCallback*& callbacks;uint64_t*& callbackMask;uint32_t& callbackCount;const uint32_t& callbackCapacity;
+  const uint32_t& flags; //actual9f6a5c0
+  const uint32_t& externalEvent;const uint32_t& externalCodec; //actual9f6aae8/aaec
+  const uint64_t& pauseFrame;const uint64_t& frame; //actual9f6ab08/bae7c78
+  std::span<const char* const> kindNames; //actual9f6af68
+  uint64_t instanceCallback; //actual native callback2d52560 implementation, bound lifetime
+  wwise::AudioEventPostContext& audio;
+};
+enum class SourcePostNotice {
+  MissingName,InvalidSource,NoInstance,InvalidExternalEvent,NullBank,BankError,Delayed,
+  InvalidEvent,NoCallback,Suppressed,Posting,PostingExternal,FailedPost,NegativeDistance,Pause
+};
+struct SourcePostDiagnostic {
+  SourcePostNotice kind;uint32_t line;const char* context;const char* eventName;
+  const char* sourceName=nullptr;const char* bankName=nullptr;const char* assetStatus=nullptr;
+  const char* wwiseStatus=nullptr;const char* kindName=nullptr;
+  uint32_t event=0,source=0;float distance=0;bool external=false,disabled=false;
+};
+struct SourcePostEnv {
+  virtual void Diagnostic(const SourcePostDiagnostic&) = 0; //actual2d2d430/2d2f1a0
+  virtual bool ExternalPolicy(uint32_t event,EventPlayPolicy&) = 0; //2d2bc80, actual external metadata
+  virtual bool Delay(const SourceDelayedEvent&) = 0; //3097bf0(actual9f6a5d0), copies40B, undefined padding excluded
+  virtual const char* AssetLoadStatus(uint8_t) = 0; //295bbf0
+  virtual const char* WwiseLoadStatus(uint8_t) = 0; //2d53ef0
+  virtual bool DialogPlaying(uint32_t event) = 0; //2d426e0(actualc0dd150)
+  virtual void RegisterDialog(uint32_t event,const char* name,bool playing) = 0; //2d430c0
+  virtual void Callback(uint64_t callback,const std::byte* bank,uint32_t event,uint32_t source,
+                        uint16_t instance,uint64_t user,uint32_t playing,uint16_t flags) = 0;
+  virtual void Track(uint32_t source,const char* bank,const char* name,float distance,uint8_t flags) = 0; //2d396e0
+  virtual void Pause(uint32_t source,uint32_t event,const char* name,const char* context,
+                     uint32_t flags,float time,uint16_t instance) = 0; //2d50640
+};
+//Complete2d51bf0: writes defined status/token only; actual source address feeds checked Wwise post.
+void PostSourceEvent(SourceEventResult&,uint32_t source,const std::byte* bank,uint32_t event,
+                     const char* eventName,const char* context,uint64_t callback,uint64_t user,
+                     uint16_t instance,uint32_t flags,SourcePostContext&,SourcePostEnv&,
+                     SourceInstanceEnv&,wwise::AudioEventPostEnv&,wwise::ExternalAudioCookieEnv&);
 using ConduitSoundResponseRecord = std::span<std::byte,0x190>;
 struct ConduitSoundResponseContext {
   const std::byte*& eventLookup; //actual9f740e8 runtime object, byte0==4, ID table30/count48/36B rows40

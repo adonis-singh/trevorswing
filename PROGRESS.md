@@ -1426,6 +1426,19 @@ sharedcommand result follows.
   playing registry/normal consumer/thread/allocator and positioned PCM open;
   fullSourcePost2d51bf0 next. Controlled-services evidence, no Feel acceptance.
 
+## 2026-10-04 06:27 (character-audio) Complete native source-event posting
+
+- Complete2d51bf0 reuses checked pool/instance/policy/radius/Wwise post. Actual
+  callback pool/high-bit bitmap/flags/external IDs/pause-frame state borrowed;
+  SourceRecord address remains Wwise key. No synthetic Actor/playing IDs.
+- Native+portable60k retained entries/240001 whole state/order/guards checks0
+  each; 3594 successes/2127 delays/8583 suppressed/25847 early callbacks/
+  38319 positions/15k preallocated. Original parent+checked children intact;
+  required engine services controlled,propertymask0. Combined8700009/0,
+  source-post-{oracle,portable}.log. Wrapperf2f2919d1 shared1/1PASS18.61s.
+- Actual delay/dialog/callback consumers/Actor/source/registry/thread/positioned
+  Player startup remain open. Controlled evidence, no recorded-set/Feel claim.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

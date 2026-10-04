@@ -476,3 +476,15 @@ transfers on nonzero actualplaying ID. Original parent+allchildren retained;
 native+portable200kdirect+100kouter/1000001 addedchecks0,combined8460008/0.
 Actual alloc/registry/locks/playing callbacks/normal consumer/thread/SourcePost
 and positioned Player remain required; no audible or captured-set claim.
+
+
+Complete SourcePost2d51bf0 now uses checked pool/instances/policy/radius andWwise
+post. Borrow actual callback48B pool/bitmap/count/flags/pause-frame/external IDs;
+required delay/dialog/callback/track/pause/diagnostic/external-policy services.
+Preserves null-name/no-callback, early cleanup, preallocated/delayed/suppressed
+indices, callback sentinel/flags, actualsource-address key, nativefloat/radius
+ordering and automaticpause. Result status/token only; native invalid instance
+index rejects explicitly,delay padding undefined. Native+portable60k retained/
+240001 checks0,originalparent+allcheckedchildren intact,combinedcommands8700009/0.
+Propertymask0 composition here; fullproperty sweeps retained in instanceoracle.
+Actor/source/registry/thread/normal consumer+positioned PCM remain required.

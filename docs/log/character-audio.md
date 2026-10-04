@@ -1374,3 +1374,43 @@ combined8460008/0. post-event-outer-{oracle,portable}.log. Published direct writ
 63d2f1f3e shared command1/1PASS17.13s (8060008/0),shared-post-event-writer.log.
 Actual source/event registry, playing callbacks, allocator, normal consumer/thread
 startup and positioned PCM remain open; full source-post2d51bf0 is next.
+
+## 2026-10-04 06:27 — Complete native source-event posting
+
+PostSourceEvent now ports complete2d51bf0 (589 instructions/all chunks), using
+existing FindPoolSource/AcquireSourceInstance/ReleaseSourceInstance/ReadEventPlayPolicy/
+SetSourceRadius/PostAudioEvent. Borrowed SourcePostContext retains actual source
+manager/global rows, callback48B records/high-bit-first bitmap/count/capacity,
+live flags/external event+codec/pause+frame/kind names/instance callback and Wwise
+registry/queue. The actual SourceRecord address is the Wwise object key; no Actor
+or playing ID substitution. Required diagnostics/ExternalPolicy/delay allocator/
+dialog/early-callback/tracker/pause services remain explicit.
+
+Native null-name path has no early callback. Invalid sources/instance exhaustion/
+bank errors/missing events/failed posts retain ordered early callback+instance
+release. Preallocated rows clear bit2; unloaded banks enqueue the original40B
+request with instance bit2, failure releases it but returns its held index. Ready
+policy retains kind suppression, unconditional kind3 duplicate query, callback
+allocation/sentinel behavior, flags derivation, normal/external cookie posting,
+track flags, COMISS negative/NaN diagnostic, retained instance fields, MAXSS radius
+operand order/UCOMISS unordered no-write, dialog registration and pause-frame
+work. Only defined result status/u16 token are written. Native invalid preallocated
+indices explicitly reject; no null-pointer write. Delay padding+22 is undefined.
+
+Same command oracle executes original2d51bf0 plus original lookup/instance/policy/
+radius/cookie/writer unchanged. Actual external-policy/delay/dialog/diagnostic/
+callback/tracker/pause/Actor/position services controlled; property mask0 here
+(full property sweeps remain in source_release_oracle). Native+portable60k retained
+entries/240001 whole source/instance/callback/bank/policy/manager/result/writer/
+cookie/registry/queue/live global/order/argument/guard checks0 each:3594 successes,
+2127 delays,8583 suppressed,25847 early callbacks,38319 positions,8572 external,
+15000 preallocated. Both FTZ/DAZ settings and raw NaN/infinity/subnormal/signed-zero,
+result aliases and live callback writes included. All prior8460008 retained,
+combined8700009/0. source-post-{oracle,portable}.log. First fixture crash was a
+literal array stored instead of bank-name pointer; corrected fixture only,
+source-post-crash.log. Published wrapperf2f2919d1 shared1/1PASS18.61s.
+
+This is controlled-services/retained-state evidence, not recorded-set verification
+or audible gameplay acceptance. Actual Actor/Scene/source/bank/playing registry,
+normal consumer/thread and positioned Player producers remain open. Instance
+callback2d52560 complete source located; callback/delay consumers next.
