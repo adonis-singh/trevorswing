@@ -1895,6 +1895,9 @@ No fullboot/liveworld/Feel. Evidence world-lifecycle-suite.log and docs/log/worl
 
 2026-10-04 03:42 world-population:dc256be74 Linux/Windows+10/10PASS. Native93e670 reference-store constructor direct+boot each20k/100k fullCPU-heap-stack-global-order0;80k actualexisting pool pops/40k controlled storage calls/679944 records each. Four pool answers removed;prior world bodiesSHAexact. Canonical22 contact API composed,11void+83CPU roots;owner physics proof separate. Storage allocator/world handles/fullboot/liveframe/Feel pending. Evidence world-reference{-slots,}-suite.log and docs/log/world-population.md.
 
+2026-10-04 03:52 world-population:a90847e1d Linux/Windows14/14PASS. Native159880 retained-storage allocator direct+boot each50k/200k fullCPU-heap-stack-order0;96828 controlledcalls/10084 compactions/31933 allocations/22878 remainders. First two fixtures crashed on adjacentallocator stub overlap;5B jumps fix fixture only,firstlogs retained. Required compaction/heap/insertion services open,11void+84CPU roots. No fullboot/liveframe/Feel. Evidence world-storage-corrected-suite.log and docs/log/world-population.md.
+
+
 
 
 
