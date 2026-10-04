@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../../.."
 T=data/engine/vehicles/exec
 vehicle_pre_out=$(mktemp data/scratch/vehicle-runtime/driving-pre.XXXXXX)
 trap 'command rm -f "$vehicle_pre_out"' EXIT
-args=(16d7130 drivingAAPre 'rcx:ptr->eax' --export 16d7130 --extern 16e64a0 --extern de87f0 --extern e8de40 --extern 16d3980 --root 16d3750 --root 1bb0 --root 323d0 --root baa430 --root e1eae0 --follow --open-sites --rsp-arg --gs gTeb --vtables-global
+args=(16d7130 drivingAAPre 'rcx:ptr->eax' --export 16d7130 --extern 16e64a0 --extern de87f0 --extern e8de40 --extern 16d3980 --extern 16d3750 --root 1bb0 --root 323d0 --root baa430 --root e1eae0 --follow --open-sites --rsp-arg --gs gTeb --vtables-global
     --call '33e90=tse::traffic::CallTrafficService(c,G(0x33e90),{entry_rsp});'
     --call '8ba40=tse::traffic::CallTrafficService(c,G(0x8ba40),{entry_rsp});'
     --call '33580=tse::traffic::CallTrafficService(c,G(0x33580),{entry_rsp});'

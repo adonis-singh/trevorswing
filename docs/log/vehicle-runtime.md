@@ -1739,3 +1739,41 @@ modeoracle faultedbeforecomparison atoriginal16d3926 (NULL pendingpointer
 withpedflag2). GDB provedinvalid fixture combination; onlynewfixture clears
 flag2 whenpendingNULL, productionparent unchanged. Allfailedlogs retained.
 New parent numerical andrequired-callee recording integration pending.
+
+2026-10-04 17:46 — canonical mode parent and speed query, shared checks pending
+
+World16:56 transferred16d3750/e2c940 source/recipes and two matching partial
+copies;17:26 transferred three existing guarded DD aliases baa430/1b806f0/
+6d80e0. Completed parent133ins/557B and E2 full54-reachable-instruction/221B
+CFG (firstRET is not function end). Native source preserves flags, signed
+seat/model selectors, authored areas and float order. Canonical DD1296→1297
+changes only16d3750 plus newE2;1295 other bodies exact. AI1431→1430 and
+pre108→107 retire only16d3750;all survivors exact. Existing alias body SHA
+values in construction/mode-query/callee-alias-audit.json unchanged.
+
+Canonical boot cd50c0 task-list query16ins reused via fullCPU vehicle adapter,
+with no body copy or callback override. Existing entrycallbacks already exports
+1b806f0; failed duplicate Cwrapper link preserved, recipe now uses existing DD
+internal API and leaves entryexport intact. Vehicle66 bindings add E2 and
+three guarded aliases; absent actual player/profile services remain errors.
+
+Native and portable changed-unit development each100k original roots/7M
+CPU/stack/state/order checks0,16018positive mode queries/50kchanged E2 calls,
+82262 recorded orders; four services44024/25738/12500/32104. Original parent,
+E2 and cd50c0 intact. Player/profile boundary answers controlled only for this
+parent oracle, not actual Game providers. Actualboot archive remains shared
+native, not independently portable. All19 old native modes73.3M0 retained.
+
+First invalid NULLpending+pedflag2 native fault and next missing-profile
+coverage failure retained; fixture changes only. Unique-alias final watcher
+finished exit0 with native/portable exact coverage; no remaining detached job.
+Evidence construction/mode-query/{body-audit.json,callee-alias-audit.json,
+native.log,portable.log,dev-verdict.json}; frozen development22dcc3ee changes
+only trafficlifted/driving/vehicleboot/oracle objects.
+
+Shared20mode80.3M/fiveCTests/full45held then34 frozen player-task routes on
+one published pin pending. Earlier seat3 actual AApre uncovered16d391f/90
+differences stays a failed baseline until the new recorded path completes.
+Original-recorded3304 task gaps remain independently reported. Actual vehicle,
+model, metadata, profile, player, heap and frame providers; seat placement,
+entry/exit runtime, clips, hand/foot IK and Game remain open. No driving/Feel.

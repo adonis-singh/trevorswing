@@ -71,9 +71,9 @@ import capstone
 from gta5 import BASE, img
 im = img()
 md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
-for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20, 0x16d9240, 0x16e3610, 0x16e36a0, 0x16e7d50, 0x16e3310, 0x16e40e0, 0x15d1e30, 0x15f0a0, 0x164e20, 0x16e64a0, 0x162d430, 0x162d380, 0xde87f0, 0xdf5670, 0xe8de40, 0xe89bb0, 0x16d3980, 0x135c1a0, 0xe7b0b0):
+for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20, 0x16d9240, 0x16e3610, 0x16e36a0, 0x16e7d50, 0x16e3310, 0x16e40e0, 0x15d1e30, 0x15f0a0, 0x164e20, 0x16e64a0, 0x162d430, 0x162d380, 0xde87f0, 0xdf5670, 0xe8de40, 0xe89bb0, 0x16d3980, 0x135c1a0, 0xe7b0b0, 0x16d3750, 0xe2c940):
     # Native leaves without unwind records: exact RET-ended bytes read from the installed binary.
-    sizes = {0x15f0a0:8, 0xe89bb0:43, 0x16d3980:101, 0x135c1a0:58, 0xe7b0b0:32}
+    sizes = {0x15f0a0:8, 0xe89bb0:43, 0x16d3980:101, 0x135c1a0:58, 0xe7b0b0:32, 0xe2c940:221}
     begin, end = (routine,routine+sizes[routine]) if routine in sizes else im.func_of(routine, root=False)
     for ins in md.disasm(im.bytes(begin, end - begin), BASE + begin):
         print(f'{ins.address - BASE:x}')
@@ -91,7 +91,7 @@ PY
              --export 15d1e30 --export 15f0a0 --export 164e20 --export 16e64a0
              --export 162d430 --export 162d380
              --export e8de40 --export e89bb0 --export 16d3980 --export 16d3750 --export de87f0
-             --export df5670 --root df5670
+             --export df5670 --root df5670 --export e2c940 --root e2c940 --export baa430 --export 6d80e0
              --call '13662f0=CallTrafficService(c,G(0x13662f0),{entry_rsp});'
              --site 'e8de4f=wr<uint64_t>(g[4]-8,G(0xe8de54)); CallTrafficService(c,G(0x133ced0),g[4]-8);'
              --export 1b60c10 --export 1bb0
@@ -105,13 +105,13 @@ from gta5 import BASE, img
 im = img()
 md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
 md.detail = True
-for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20, 0x16d9240, 0x16e3610, 0x16e36a0, 0x16e7d50, 0x16e3310, 0x16e40e0, 0x15d1e30, 0x15f0a0, 0x164e20, 0x16e64a0, 0x162d430, 0x162d380):
+for routine in (0x16d5790, 0x16d5b00, 0xcd45e0, 0x16d8e20, 0x16d9240, 0x16e3610, 0x16e36a0, 0x16e7d50, 0x16e3310, 0x16e40e0, 0x15d1e30, 0x15f0a0, 0x164e20, 0x16e64a0, 0x162d430, 0x162d380, 0x16d3750):
     begin, end = (routine,routine+8) if routine==0x15f0a0 else im.func_of(routine, root=False)  #Two native instructions, no unwind record.
     for ins in md.disasm(im.bytes(begin, end - begin), BASE + begin):
         if ins.address - BASE == 0x16e3691:
             print('16e3691=CallTrafficService(c,G(0x162d430),g[4]);')
             continue  # Native tail JMP keeps the caller's existing return slot.
-        if ins.mnemonic != 'call' or ins.address - BASE in (0x16d5a71, 0x16d5b1d, 0x16e3340, 0x16e651e):
+        if ins.mnemonic != 'call' or ins.address - BASE in (0x16d5a71, 0x16d5b1d, 0x16e3340, 0x16e651e, 0x16d37a6):
             continue  # Retain the existing helper,168cca0 query and12280 group-query bodies.
         if ins.address - BASE in (0x16e34cd, 0x16e35d1, 0x16e4147, 0x16e666a, 0x164e58, 0x164e7b, 0x164ea7, 0x164ec0):
             site = ins.address - BASE
@@ -149,7 +149,7 @@ PY
   elif [[ "$rva" == f03890 || "$rva" == 1b64bf0 ]]; then
     factory=(--extern 16d5790 --extern 16d8e20)
   fi
-  if [[ "$rva" == 1b64bf0 ]]; then factory+=(--extern 16e64a0 --extern de87f0 --extern e8de40 --extern e89bb0 --extern 16d3980 --root 16d3750); fi
+  if [[ "$rva" == 1b64bf0 ]]; then factory+=(--extern 16e64a0 --extern de87f0 --extern e8de40 --extern e89bb0 --extern 16d3980 --extern 16d3750); fi
   if [[ "$rva" == f03890 ]]; then factory+=(--extern e89bb0); fi
   if [[ "$rva" == f03890 ]]; then
     # Originalff1b00 tables and c1ea30/70 gates; active type5 reuses canonical1109390.

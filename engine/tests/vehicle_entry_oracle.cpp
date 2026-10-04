@@ -2081,8 +2081,203 @@ int vehicleSeatChecks(pe::Image& image,uint64_t cases) {
     return 0;
 }
 
+// Native16d3750+e2c940; player/profile services remain explicit, cd50c0 reuses canonical boot.
+struct VehicleModeEvent {
+    uint64_t target{},a{},b{},c{},d{},returnSlot{};
+    uint32_t xmm1{},xmm0{},xmm2{},padding{};
+    bool operator==(const VehicleModeEvent&) const=default;
+};
+static_assert(sizeof(VehicleModeEvent)==64);
+extern "C" {
+uint64_t vehicleModeEventCount{},vehicleModeTarget{},vehicleModeCommonReturn{},vehicleModePlayerReturn{};
+VehicleModeEvent vehicleModeEvents[16]{};
+uint64_t vehicleModeEventsPointer=reinterpret_cast<uint64_t>(vehicleModeEvents);
+alignas(16) std::array<uint32_t,4> vehicleModeSpeed{},vehicleModeControl{};
+void vehicleModeNativeLeaf();
+}
+asm(R"ASM(
+.text
+.global vehicleModeNativeLeaf
+vehicleModeNativeLeaf:
+mov %r11,vehicleModeTarget(%rip)
+mov vehicleModeEventCount(%rip),%rax
+incq vehicleModeEventCount(%rip)
+shl $6,%rax
+add vehicleModeEventsPointer(%rip),%rax
+mov %r11,0(%rax)
+mov %rcx,8(%rax)
+mov %rdx,16(%rax)
+mov %r8,24(%rax)
+mov %r9,32(%rax)
+mov (%rsp),%r11
+mov %r11,40(%rax)
+movd %xmm1,48(%rax)
+movd %xmm0,52(%rax)
+movd %xmm2,56(%rax)
+mov vehicleModeTarget(%rip),%r11
+cmp $0x1b806f0,%r11
+je vehicleModePlayerLeaf
+cmp $0x6d80e0,%r11
+je vehicleModeControlLeaf
+movdqu vehicleModeSpeed(%rip),%xmm0
+mov vehicleModeCommonReturn(%rip),%rax
+ret
+vehicleModePlayerLeaf:
+mov vehicleModePlayerReturn(%rip),%rax
+ret
+vehicleModeControlLeaf:
+movdqu vehicleModeControl(%rip),%xmm0
+mov vehicleModeCommonReturn(%rip),%rax
+ret
+)ASM");
+struct VehicleModeState {
+    alignas(16) std::array<uint8_t,0x2100> vehicle{};
+    alignas(16) std::array<uint8_t,0x1500> ped{};
+    alignas(16) std::array<uint8_t,0x80> model{};
+    alignas(16) std::array<uint8_t,0x400> intelligence{};
+    alignas(16) std::array<uint8_t,0x280> pending{};
+    alignas(16) std::array<uint8_t,0x80> manager{};
+    std::array<std::array<uint8_t,0x60>,3> tasks{};
+    alignas(16) std::array<uint8_t,0xb500> player{};
+    std::array<std::array<uint32_t,8>,4> areas{};
+    bool operator==(const VehicleModeState&) const=default;
+};
+int vehicleModeChecks(pe::Image& image,uint64_t cases) {
+    struct Services final:tse::traffic::TrafficServices {
+        std::vector<VehicleModeEvent> events;
+        std::array<uint64_t,4> calls{};
+        void call(LiftCpu& cpu,uint64_t target,bool imported) final {
+            const auto rva=liftCode(target);
+            if(imported)liftBadTarget(0,target);
+            if(rva==0xcd50c0) {
+                ++calls[3];tse::veh::runVehicleTask(cpu,target);return;
+            }
+            unsigned slot=rva==0xbaa430?0:rva==0x1b806f0?1:rva==0x6d80e0?2:4;
+            if(slot==4)liftBadTarget(0,target);
+            ++calls[slot];VehicleModeEvent event{rva,cpu.g[1],cpu.g[2],cpu.g[8],cpu.g[9],
+                *reinterpret_cast<const uint64_t*>(cpu.g[4])};
+            std::memcpy(&event.xmm0,&cpu.x[0],4);std::memcpy(&event.xmm1,&cpu.x[1],4);std::memcpy(&event.xmm2,&cpu.x[2],4);
+            events.push_back(event);cpu.g[11]=rva;
+            if(slot==1)cpu.g[0]=vehicleModePlayerReturn;
+            else {cpu.g[0]=vehicleModeCommonReturn;std::memcpy(&cpu.x[0],slot==0?vehicleModeSpeed.data():vehicleModeControl.data(),16);}
+        }
+    } services;
+    tse::veh::BootVehicleBindings bindings(services);
+    // Only required callee entries are controlled; original parent, E2 helper and cd50c0 remain intact.
+    for(uint32_t target:{0xbaa430,0x1b806f0,0x6d80e0}) {
+        uint8_t thunk[]{0x49,0xbb,0,0,0,0,0,0,0,0,0x48,0xb8,0,0,0,0,0,0,0,0,0xff,0xe0};
+        put(thunk+2,uint64_t(target));put(thunk+12,reinterpret_cast<uint64_t>(&vehicleModeNativeLeaf));
+        std::memcpy(reinterpret_cast<void*>(image.va(target)),thunk,sizeof thunk);
+    }
+    VehicleModeState state{},before{},expected{};
+    alignas(16) std::array<uint8_t,0x1000> stack{},stackBefore{},stackExpected{};
+    const auto rsp=reinterpret_cast<uint64_t>(stack.data()+0x808);
+    const auto vehicle=reinterpret_cast<uint64_t>(state.vehicle.data());
+    const auto ped=reinterpret_cast<uint64_t>(state.ped.data());
+    const auto model=reinterpret_cast<uint64_t>(state.model.data());
+    const auto player=reinterpret_cast<uint64_t>(state.player.data());
+    constexpr std::array<uint32_t,14> values{0,0x80000000,1,0x80000001,0x3f000000,0x3f800000,0xbf800000,
+        0x40000000,0x40800000,0x7f800000,0xff800000,0x7fc12345,0x7f812345,0x3eaaaaab};
+    constexpr std::array<uint32_t,8> kinds{0,1,2,3,8,9,10,0xffffffff};
+    constexpr std::array<int8_t,6> seats{-128,-1,0,1,2,127};
+    std::mt19937_64 random(0x16d3750e2c940ull);
+    uint64_t checks=0,positive=0,helperChanged=0,eventsChecked=0;
+    auto fill=[&](auto& value) {
+        static_assert(sizeof(value)%8==0);
+        for(size_t offset=0;offset<sizeof(value);offset+=8)put(reinterpret_cast<uint8_t*>(&value)+offset,random());
+    };
+    tse::simd::setcsr(0x9f80);
+    for(uint64_t i=0;i<cases;++i) {
+        fill(state);fill(stack);fill(vehicleLookupInput);
+        put(state.vehicle.data()+0x20,model);put(state.model.data()+0x6c,uint16_t(7));
+        state.ped[0x1453]=uint8_t(i%11==0?1:0);state.ped[0x1479]=uint8_t(i%13==0?0x20:0);
+        put(state.vehicle.data()+0xc28,kinds[(i/17)%kinds.size()]);state.vehicle[0x14a0]=uint8_t(i%19==0);
+        put(state.vehicle.data()+0xd8,uint16_t((i/23)%8));state.vehicle[0xca0]=uint8_t((i/29)%4);
+        const auto seat=seats[(i/31)%seats.size()];state.vehicle[0xca1]=uint8_t(seat);
+        put(state.vehicle.data()+0xca8+int(seat)*8,i%3?ped:ped+8);
+        state.vehicle[0x978]=uint8_t(i%37==0);state.ped[0x1090]=uint8_t((i/41)%4);
+        state.vehicle[0x1fd4]=uint8_t((i/43)%32);state.vehicle[0x972]=uint8_t((i/47)%64);
+        state.vehicle[0xaf6]=uint8_t(i%5!=0);state.vehicle[0x98a]=uint8_t(i%7==0?0x40:0);
+        put(state.vehicle.data()+0x90,uint32_t(std::bit_cast<uint32_t>(float(int(i%31)-15))));
+        put(state.vehicle.data()+0x94,uint32_t(std::bit_cast<uint32_t>(float(int((i/3)%31)-15))));
+        put(state.vehicle.data()+0x98,values[(i/7)%values.size()]);put(state.vehicle.data()+0x834,values[(i/11)%values.size()]);
+        put(state.vehicle.data()+0x1abc,values[(i/13)%values.size()]);put(state.vehicle.data()+0x1f84,values[(i/19)%values.size()]);
+        put(state.ped.data()+0x10a0,reinterpret_cast<uint64_t>(state.intelligence.data()));
+        put(state.intelligence.data()+0x370,reinterpret_cast<uint64_t>(state.manager.data()));
+        put(state.ped.data()+0x10a8,i%5?reinterpret_cast<uint64_t>(state.pending.data()):uint64_t(0));
+        if(i%5==0)state.ped[0x1090]&=uint8_t(~2); // Native flag2 requires its pending task, including the speed<=0 branch.
+        put(state.pending.data()+0x274,uint32_t(i%3));put(state.manager.data()+0x10,i%7?uint32_t(i%3):uint32_t(0xffffffff));
+        for(unsigned n=0;n<3;++n) {
+            put(state.manager.data()+0x20+n*8,i%11?reinterpret_cast<uint64_t>(state.tasks[n].data()):uint64_t(0));
+            put(state.tasks[n].data()+0x20,n<2?reinterpret_cast<uint64_t>(state.tasks[n+1].data()):uint64_t(0));
+            put(state.tasks[n].data()+0x34,int16_t((i+n)%7-2));
+        }
+        for(unsigned n=0;n<4;++n) {
+            state.areas[n]={std::bit_cast<uint32_t>(float(-10+n)),std::bit_cast<uint32_t>(float(-10+n)),0,0,
+                std::bit_cast<uint32_t>(float(10+n)),std::bit_cast<uint32_t>(float(10+n)),values[(i+n)%values.size()],0};
+        }
+        put(reinterpret_cast<void*>(image.va(0x43df660)),uint16_t((i/53)%5));
+        put(reinterpret_cast<void*>(image.va(0x43df658)),reinterpret_cast<uint64_t>(state.areas.data()));
+        put(reinterpret_cast<void*>(image.va(0x4714024)),uint32_t(i%3==0?7:0xffff));
+        put(reinterpret_cast<void*>(image.va(0x4714654)),uint32_t(i%5==0?7:0xffff));
+        put(reinterpret_cast<void*>(image.va(0x4714c24)),uint32_t(i%17==0?7:0xffff));
+        vehicleModeCommonReturn=random();vehicleModePlayerReturn=i%7?player:uint64_t(0);
+        for(auto& x:vehicleModeSpeed)x=uint32_t(random());for(auto& x:vehicleModeControl)x=uint32_t(random());
+        vehicleModeSpeed[0]=values[(i/59)%values.size()];vehicleModeControl[0]=values[(i/61)%values.size()];
+        if(i%8==0) {
+            state.ped[0x1453]=state.ped[0x1479]=0;put(state.vehicle.data()+0xc28,uint32_t(1));
+            state.vehicle[0x14a0]=0;put(state.vehicle.data()+0xd8,uint16_t(0));state.vehicle[0xca0]=2;state.vehicle[0xca1]=0;
+            put(state.vehicle.data()+0xca8,ped);state.vehicle[0x978]=0;put(state.vehicle.data()+0x834,uint32_t(0x3f800000));
+            state.vehicle[0x1fd4]=state.vehicle[0x972]=0;put(state.vehicle.data()+0x1f84,uint32_t(0x3f800000));
+            put(state.pending.data()+0x274,uint32_t(0));put(state.manager.data()+0x10,uint32_t(0xffffffff));
+            put(reinterpret_cast<void*>(image.va(0x4714654)),uint32_t(0xffff));put(reinterpret_cast<void*>(image.va(0x4714c24)),uint32_t(0xffff));
+        }
+        if(i%16==2) {
+            // Native mode0 with a live pending task+player reaches the authored control profile call.
+            state.ped[0x1453]=state.ped[0x1479]=0;put(state.vehicle.data()+0xc28,uint32_t(0));
+            state.vehicle[0x14a0]=0;put(state.vehicle.data()+0xd8,uint16_t(0));state.vehicle[0xca0]=2;state.vehicle[0xca1]=0;
+            put(state.vehicle.data()+0xca8,ped);state.vehicle[0x978]=state.vehicle[0x972]=0;
+            put(state.vehicle.data()+0x834,uint32_t(0x3f800000));state.vehicle[0xaf6]=1;
+            put(state.ped.data()+0x10a8,reinterpret_cast<uint64_t>(state.pending.data()));put(state.pending.data()+0x274,uint32_t(0));
+            vehicleModePlayerReturn=player;put(state.manager.data()+0x10,uint32_t(0xffffffff));
+            put(reinterpret_cast<void*>(image.va(0x4714654)),uint32_t(0xffff));put(reinterpret_cast<void*>(image.va(0x4714c24)),uint32_t(0xffff));
+        }
+        const uint32_t root=i%2==0?0x16d3750:0xe2c940;vehicleLookupTarget=image.va(root);
+        vehicleLookupInput.g[4]=rsp;vehicleLookupInput.g[1]=vehicle;vehicleLookupInput.g[2]=ped;
+        std::memcpy(&vehicleLookupInput.x[1],&values[(i/3)%values.size()],4);
+        const auto input=vehicleLookupInput;before=state;stackBefore=stack;
+        vehicleModeEventCount=0;std::fill(std::begin(vehicleModeEvents),std::end(vehicleModeEvents),VehicleModeEvent{});
+        vehicleLookupInvoke();vehicleLookupOutput.g[4]-=8;expected=state;stackExpected=stack;
+        if(vehicleModeEventCount>16)return 1;
+        std::vector<VehicleModeEvent> nativeEvents(vehicleModeEvents,vehicleModeEvents+vehicleModeEventCount);
+        positive+=root==0x16d3750 && (vehicleLookupOutput.g[0]&255)!=0;
+        helperChanged+=root==0xe2c940 && std::memcmp(input.x,vehicleLookupOutput.x,sizeof input.x)!=0;
+        for(bool boot:{false,true}) {
+            state=before;stack=stackBefore;std::memcpy(reinterpret_cast<void*>(rsp),stackExpected.data()+0x808,8);
+            services.events.clear();LiftCpu cpu=input;
+            if(boot) {
+                tse::boot::CallbackRegisters regs;std::memcpy(regs.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(regs.gpr.data(),cpu.g,sizeof cpu.g);
+                tse::boot::runCallback(rsp,image.va(root),regs);std::memcpy(cpu.x,regs.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,regs.gpr.data(),sizeof cpu.g);
+            }else tse::veh::runVehicleTask(cpu,image.va(root));
+            checks+=35;eventsChecked+=services.events.size();
+            if(state!=expected || stack!=stackExpected || services.events!=nativeEvents || std::memcmp(&cpu,&vehicleLookupOutput,sizeof cpu)) {
+                std::fprintf(stderr,"vehicle mode case%llu root%x %s CPU/stack/state/order differs events%zu/%zu\n",(unsigned long long)i,root,boot?"boot":"direct",services.events.size(),nativeEvents.size());
+                for(unsigned n=0;n<16;++n)if(cpu.g[n]!=vehicleLookupOutput.g[n])std::fprintf(stderr,"g%u:%llx/%llx\n",n,(unsigned long long)cpu.g[n],(unsigned long long)vehicleLookupOutput.g[n]);
+                return 1;
+            }
+        }
+    }
+    const bool covered=positive && helperChanged && std::all_of(services.calls.begin(),services.calls.end(),[](auto n){return n!=0;});
+    std::printf("vehicle mode:%llu original roots/%llu direct+boot CPU/stack/state/order checks/0;positive%llu helperChanged%llu events%llu services%llu/%llu/%llu/%llu; original parent/E2/cd50c0 intact\n",
+        (unsigned long long)cases,(unsigned long long)checks,(unsigned long long)positive,(unsigned long long)helperChanged,(unsigned long long)eventsChecked,
+        (unsigned long long)services.calls[0],(unsigned long long)services.calls[1],(unsigned long long)services.calls[2],(unsigned long long)services.calls[3]);
+    if(!covered)std::fprintf(stderr,"vehicle mode required service coverage missing\n");
+    return covered?0:1;
+}
+
 int main(int argc, char** argv) {
     const bool vehicleSeatsOnly = argc == 4 && std::strcmp(argv[3], "--vehicle-seats") == 0;
+    const bool vehicleModeOnly = argc == 4 && std::strcmp(argv[3], "--vehicle-mode") == 0;
     const bool vehicleModelOnly = argc == 4 && std::strcmp(argv[3], "--vehicle-model") == 0;
     const bool factoryOnly = argc == 4 && std::strcmp(argv[3], "--state") == 0;
     const bool childOnly = argc == 4 && std::strcmp(argv[3], "--child") == 0;
@@ -2101,13 +2296,14 @@ int main(int argc, char** argv) {
     const bool groupsOnly = argc == 4 && std::strcmp(argv[3], "--aa-groups") == 0;
     const bool gateOnly = argc == 4 && std::strcmp(argv[3], "--aa-gate") == 0;
     const bool tagsOnly = argc == 4 && std::strcmp(argv[3], "--move-tags") == 0;
-    if (argc != 2 && argc != 3 && !factoryOnly && !childOnly && !carOnly && !seatedOnly && !startupOnly && !rolesOnly && !helpersOnly && !packetsOnly && !selectionOnly && !initializeOnly && !gateOnly && !groupsOnly && !directorOnly && !cameraOnly && !seatRoleOnly && !personalityOnly && !vehicleModelOnly && !vehicleSeatsOnly && !tagsOnly) return 2;
+    if (argc != 2 && argc != 3 && !factoryOnly && !childOnly && !carOnly && !seatedOnly && !startupOnly && !rolesOnly && !helpersOnly && !packetsOnly && !selectionOnly && !initializeOnly && !gateOnly && !groupsOnly && !directorOnly && !cameraOnly && !seatRoleOnly && !personalityOnly && !vehicleModelOnly && !vehicleSeatsOnly && !vehicleModeOnly && !tagsOnly) return 2;
     const uint64_t cases = argc >= 3 ? std::strtoull(argv[2], nullptr, 10) : 100000;
     if (!cases) return 2;
     auto image = pe::map(argv[1]);
     imageBase = image.base;
     imageEnd = image.base+image.size;
     if(vehicleSeatsOnly)return vehicleSeatChecks(image,cases);
+    if(vehicleModeOnly)return vehicleModeChecks(image,cases);
     if(vehicleModelOnly)return vehicleModelChecks(image,cases);
     if(tagsOnly)return animationTagChecks(image,cases);
     if (factoryOnly) return factoryChecks(image, cases);
