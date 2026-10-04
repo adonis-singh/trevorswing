@@ -319,3 +319,14 @@ target_include_directories(scratch_portable PRIVATE ${PROJECT_SOURCE_DIR}/tests/
 target_compile_definitions(scratch_portable PRIVATE TSE_SIMD_PORTABLE=1)
 target_link_libraries(scratch_portable PRIVATE msm2port)
 add_test(NAME scratch_portable COMMAND scratch_portable)
+
+add_executable(scratch_thread_oracle scratch_thread_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(scratch_thread_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(scratch_thread_oracle PRIVATE msm2port)
+add_test(NAME scratch_thread_oracle COMMAND scratch_thread_oracle)
+add_executable(scratch_thread_portable scratch_thread_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp
+    ${PROJECT_SOURCE_DIR}/port/settings/scratch.cpp ${PROJECT_SOURCE_DIR}/port/settings/heap.cpp)
+target_include_directories(scratch_thread_portable PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_compile_definitions(scratch_thread_portable PRIVATE TSE_SIMD_PORTABLE=1)
+target_link_libraries(scratch_thread_portable PRIVATE msm2port)
+add_test(NAME scratch_thread_portable COMMAND scratch_thread_portable)

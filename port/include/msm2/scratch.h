@@ -5,6 +5,11 @@ namespace msm2::scratch {
 //3132ed0: borrowed backing, capacity+8, front+c/back+10, alignment+14, flags+18.
 struct alignas(8) Header {uint8_t b[0x38]{};};
 struct alignas(8) Scope {uint8_t b[0x10]{};};  //2af35f0: header, saved front, saved counter+28
+struct MainThreadState {
+    uint32_t& nextIndex;uint32_t& mainIndex;uint32_t& currentIndex;  //a018c94/a018c98/actual TLS+b0
+};
+uint32_t RegisterMainThread(MainThreadState&);  //3083b80; zero TLS acquires prior native atomic counter
+bool IsMainThread(const MainThreadState&);  //30838d0; no registration/default identity
 struct Env : settings::PageMemoryEnv {
     [[noreturn]] virtual void DivisionFault()=0;  //3132c33, actual837c948 page size is0
 };

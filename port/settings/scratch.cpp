@@ -1,4 +1,5 @@
 #include "msm2/scratch.h"
+#include <atomic>
 #include <bit>
 #include <cstring>
 
@@ -9,6 +10,17 @@ template<class T> void Write(void* p,size_t offset,T v) {std::memcpy(static_cast
 Header* Select(Header& main,SelectionServices& services) {
     return services.IsMainThread()?&main:services.WorkerScratch();
 }
+}
+uint32_t RegisterMainThread(MainThreadState& state) {
+    uint32_t index=state.currentIndex;
+    if(!index) {
+        index=std::atomic_ref<uint32_t>(state.nextIndex).fetch_add(1,std::memory_order_seq_cst);
+        state.currentIndex=index;
+    }
+    state.mainIndex=index;return index;
+}
+bool IsMainThread(const MainThreadState& state) {
+    const uint32_t index=state.currentIndex;return state.mainIndex==index;
 }
 void Construct(Header& h) {std::memset(h.b,0,0x30);}
 void Initialize(Header& h,void* backing,uint32_t capacity,uint32_t alignment,uint32_t flags,
