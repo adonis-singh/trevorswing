@@ -435,6 +435,8 @@ int main() {
         if(actualKind<assignmentKinds[family].size())++assignmentKinds[family][actualKind];
     }
     tse::simd::setcsr(savedCsr);
+    std::array<uint8_t,64> originalStructCode;
+    std::memcpy(originalStructCode.data(),exe.at(0x30bc390),originalStructCode.size());
     exe.patch_jump(0x314fc00,reinterpret_cast<void*>(&NativeWarning));
     exe.patch_jump(0x30bc390,reinterpret_cast<void*>(&NativeStruct));
     using SelectCall=void(MSABI*)(Reader*,const char*,uint32_t);
@@ -535,6 +537,52 @@ int main() {
         if(FieldIndex(sceneType,hash)!=int32_t(c) || FieldAddress(sceneType,c,&scene)!=Read<void*>(reader.b+0x148+32+0x10)) {std::printf("FAIL installed Scene field%u\n",c);return 1;}
         checks+=2;
     }
+    //Restore the actual registry query; no selected type answers are substituted for this proof.
+    std::memcpy(exe.at(0x30bc390),originalStructCode.data(),originalStructCode.size());
+    using TypeCall=void*(MSABI*)(const void*,uint32_t);
+    const auto nativeType=reinterpret_cast<TypeCall>(exe.at(0x30bc390));
+    auto* typeRegistry=exe.at(0xc14e4b0);
+    std::array<uint8_t,0x30> typeRegistrySaved,typeRegistryExpected;
+    std::array<uint32_t,64> typeKeys,typeKeysSaved,typeKeysExpected;
+    std::array<uint8_t,0x820> typeRows,typeRowsSaved,typeRowsExpected;
+    uint64_t typeQueries=0,typeHits=0,typeDivisions=0,typeGates=0;
+    for(unsigned c=0;c<60000;++c) {
+        Dirty(typeRegistry,typeRegistrySaved.size());typeKeys.fill(0);Dirty(typeRows.data(),typeRows.size());
+        const uint32_t capacity=c%53==0?0:2+c%63;
+        const uint32_t stride=(c%5)*8;
+        if(capacity) {
+            for(unsigned i=0;i<capacity/2;++i) {
+                const uint32_t key=uint32_t(Random())|1;
+                const uint64_t product=uint64_t(key)*0x9e3779b1;
+                uint32_t slot=(uint32_t(product)^uint32_t(product>>32))%capacity;
+                while(typeKeys[slot] && typeKeys[slot]!=key)slot=(slot+1)%capacity;
+                typeKeys[slot]=key;
+                Write<void*>(typeRows.data()+slot*stride,c%13==0?nullptr:metadata.data());
+            }
+        }
+        uint32_t hash=uint32_t(Random());
+        if(capacity && c&1)hash=typeKeys[c%capacity];
+        const uint8_t ready=c%17==0?0:uint8_t(1+Random()%255);
+        const auto* keys=c%19==0?nullptr:typeKeys.data();
+        if(c%29==0)hash=0;
+        typeRegistry[2]=ready;Write(typeRegistry+0x10,keys);Write(typeRegistry+0x18,typeRows.data());
+        Write(typeRegistry+0x24,capacity);Write(typeRegistry+0x2c,stride);
+        Dirty(&reader,sizeof reader);savedReader=reader;
+        std::memcpy(typeRegistrySaved.data(),typeRegistry,typeRegistrySaved.size());typeKeysSaved=typeKeys;typeRowsSaved=typeRows;
+        divisionFault=0;void* expected=nullptr;
+        if(!sigsetjmp(failureJump,1))expected=nativeType(reinterpret_cast<void*>(1),hash); //native ignores RCX, uses real global
+        const bool expectedFault=divisionFault;expectedReader=reader;
+        std::memcpy(typeRegistryExpected.data(),typeRegistry,typeRegistryExpected.size());typeKeysExpected=typeKeys;typeRowsExpected=typeRows;
+        reader=savedReader;std::memcpy(typeRegistry,typeRegistrySaved.data(),typeRegistrySaved.size());typeKeys=typeKeysSaved;typeRows=typeRowsSaved;
+        divisionFault=0;void* got=nullptr;
+        if(!sigsetjmp(failureJump,1))got=LookupStruct(typeRegistry,hash,reader,errors);
+        checks+=6;
+        if(got!=expected || bool(divisionFault)!=expectedFault || std::memcmp(&reader,&expectedReader,sizeof reader) ||
+           std::memcmp(typeRegistry,typeRegistryExpected.data(),typeRegistryExpected.size()) || typeKeys!=typeKeysExpected || typeRows!=typeRowsExpected) {
+            std::printf("FAIL type query%u hash%x capacity%u result%p/%p fault%d/%d\n",c,hash,capacity,got,expected,int(divisionFault),expectedFault);return 1;
+        }
+        ++typeQueries;typeHits+=got!=nullptr;typeDivisions+=divisionFault;typeGates+=!ready || !hash || !keys;
+    }
     std::printf("settings input original: decode201/%llu bytes0, profile60000/%llu checks0; lexer%llu number%llu string%llu unit%llu filter%llu/%llu whole-reader/value/return checks0; units%llu accepted/%llu null/%llu alias, fatalfilters%llu\n",
         (unsigned long long)decodedBytes,(unsigned long long)profileChecks,(unsigned long long)lexerCalls,(unsigned long long)numberCalls,
         (unsigned long long)stringCalls,(unsigned long long)unitCalls,(unsigned long long)filterCalls,(unsigned long long)checks,
@@ -555,4 +603,6 @@ int main() {
         (unsigned long long)fieldCalls,(unsigned long long)selectors,(unsigned long long)selectorFatals,
         (unsigned long long)selectorWarnings,(unsigned long long)selectorStructs,(unsigned long long)selectorAliases,
         sceneFields,(unsigned long long)installedSceneSelectors);
+    std::printf("settings type registry original: %llu queries/%llu hits/%llu DIV faults/%llu ready-key-null gates; retained reader/registry/keys/rows/return checks0\n",
+        (unsigned long long)typeQueries,(unsigned long long)typeHits,(unsigned long long)typeDivisions,(unsigned long long)typeGates);
 }

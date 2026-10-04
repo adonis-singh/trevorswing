@@ -45,6 +45,7 @@ void AssignInteger(Reader&, uint32_t operation, uint64_t value, Errors&);  //314
 void AssignDouble(Reader&, uint32_t operation, double value, Errors&);  //314ec70
 int32_t FieldIndex(const void* metadata,uint32_t hash);  //30bd000
 void* FieldAddress(const void* metadata,uint32_t index,void* object);  //30bcac0
+void* LookupStruct(const void* registry,uint32_t hash,Reader&,Errors&);  //30bc390 ->3093b20; actual initialized registry
 void Select(Reader&,const char* name,uint32_t length,const int32_t& containerCount,
             const ContainerEntry* const& table,SelectorEnv&);  //3153360
 }  // namespace msm2::settings

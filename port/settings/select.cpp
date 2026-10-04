@@ -24,6 +24,30 @@ void* FieldAddress(const void* metadata,uint32_t index,void* object) {
     return reinterpret_cast<void*>(uintptr_t(object)+offset);
 }
 
+void* LookupStruct(const void* registry,uint32_t hash,Reader& reader,Errors& errors) {
+    const auto* bytes=Bytes(registry);
+    if(!bytes[2]) return nullptr;
+    if(!hash) return nullptr;
+    const auto* keys=Read<const uint8_t*>(bytes+0x10);
+    if(!keys) return nullptr;
+    const uint32_t capacity=Read<uint32_t>(bytes+0x24);
+    const uint64_t product=uint64_t(hash)*0x9e3779b1;
+    const uint32_t mixed=uint32_t(product)^uint32_t(product>>32);
+    if(!capacity) errors.DivisionFault(reader);
+    uint32_t index=mixed%capacity;
+    for(;;) {
+        const uint32_t key=Read<uint32_t>(keys+int64_t(std::bit_cast<int32_t>(index))*4);
+        if(key==hash) break;
+        if(!key) return nullptr;
+        const uint32_t next=index+1;
+        index=std::bit_cast<int32_t>(next)<std::bit_cast<int32_t>(capacity)?next:next-capacity;
+    }
+    if(std::bit_cast<int32_t>(index)<0) return nullptr;
+    const uint32_t offset=index*Read<uint32_t>(bytes+0x2c);
+    const auto* rows=Read<const uint8_t*>(bytes+0x18);
+    return Read<void*>(rows+offset);
+}
+
 //3153360 writes only selected fields on hits, zeroes unknown children and retains name-path offsets.
 void Select(Reader& reader,const char* name,uint32_t length,const int32_t& containerCount,
             const ContainerEntry* const& table,SelectorEnv& env) {
