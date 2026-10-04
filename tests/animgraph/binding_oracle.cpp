@@ -36,21 +36,24 @@ void fill(void *p, size_t size) {
 }
 struct alignas(16) State {
   std::array<uint8_t, 0x470> runtime;
-  std::array<std::array<uint8_t, 0x40>, 3> slots;
+  std::array<std::array<uint8_t, 0x40>, 6> slots;
   std::array<std::array<uint8_t, 0x670>, 12> instances;
   std::array<std::array<uint8_t, 0x670>, 18> allocated;
-  std::array<std::array<uint32_t, 24>, 2> current;
+  std::array<std::array<uint32_t, 64>, 2> current;
+  std::array<uint8_t, 0x28> options;
 };
 State state;
 struct Event {
   uint64_t kind, a = 0, b = 0, c = 0, d = 0;
 };
+InsertionEnv *fullInsertion = nullptr;
 struct Env : BindingEnv {
   ts::Oracle &oracle;
   uint32_t mode = 0, allocations = 0;
   bool originalSide = true;
   uint8_t *cloneTarget = nullptr;
   uint32_t retainCount = 0;
+  bool insertionRoot = false;
   std::vector<Event> events;
   explicit Env(ts::Oracle &o) : oracle(o) {}
   uint64_t id(const void *p) { return uint64_t(p) - uint64_t(&state); }
@@ -60,10 +63,15 @@ struct Env : BindingEnv {
     allocations = 0;
     retainCount = 0;
     cloneTarget = nullptr;
+    insertionRoot = false;
     events.clear();
   }
   void *Lookup(uint32_t handle) override {
     events.push_back({0, handle});
+    if (fullInsertion && handle >= 30 && handle < 30 + state.allocated.size())
+      return state.allocated[handle - 30].data();
+    if (insertionRoot && handle == 30)
+      return state.allocated[0].data();
     return handle && handle <= state.instances.size()
                ? state.instances[handle - 1].data()
                : nullptr;
@@ -71,8 +79,8 @@ struct Env : BindingEnv {
   uint32_t Ready(void *in, bool resolve) override {
     events.push_back({1, id(in), resolve});
     const uint32_t old = get<uint32_t>(in, 0x3c8),
-                   ret = (mode + get<uint32_t>(in, 0x42c)) % 3 ? old ^ 0x718376
-                                                               : old;
+                   ret = insertionRoot ? (mode % 13 ? old | 1 : 0)
+                         : (mode + get<uint32_t>(in, 0x42c)) % 3 ? old ^ 0x718376 : old;
     // Required service may mutate the instance. Caller must compare against its
     // saved identity.
     if (mode & 1)
@@ -124,6 +132,13 @@ struct Env : BindingEnv {
     events.push_back(words);
     events.push_back(
         {7, get<uint64_t>(options.data(), 32), get<uint32_t>(in, 4)});
+    if (fullInsertion) {
+      if (originalSide)
+        oracle.fn<MSABI uint8_t (*)(void *, uint32_t *, void *, float, const void *)>(0x28cff60)(graph, result, in, blend, options.data());
+      else
+        InsertNativeInstance(graph, result, in, blend, options.data(), *this, *fullInsertion);
+      return;
+    }
     *result = 0x182734;
     put(in, 0x42c, 0x71340000u + allocations);
     if (mode & 4) {
@@ -489,6 +504,348 @@ void pinnedTags(ts::Oracle &o, ts::Checker &k) {
                "native pin-freeze whole state/no-write edge", n);
   }
 }
+struct InsertServices : InsertionEnv {
+  Env &binding;
+  explicit InsertServices(Env &b) : binding(b) {}
+  void event(uint64_t kind, uint64_t a = 0, uint64_t b = 0, uint64_t c = 0) {
+    binding.events.push_back({kind, a, b, c});
+  }
+  void *Actor(void *runtime) override {
+    const bool found = binding.mode % 3 != 0;
+    event(20, binding.id(runtime), found);
+    return found ? state.current[0].data() : nullptr;
+  }
+  double Time(void *actor) override {
+    const double value = binding.mode % 31 ? double(binding.mode) * .125
+                                          : std::bit_cast<double>(uint64_t(0x7ff812345678abcd));
+    event(21, binding.id(actor), std::bit_cast<uint64_t>(value));
+    return value;
+  }
+  double FallbackTime() override {
+    return get<double>(binding.oracle.exe.at(0xc10e6e0), 0);
+  }
+  void UpdateBlends(void *runtime, float seconds) override {
+    event(22, binding.id(runtime), std::bit_cast<uint32_t>(seconds));
+    put(runtime, 0x420, uint64_t(0x3fd0000000000000));
+    if (binding.mode % 41 == 0)
+      put(runtime, 4, get<uint32_t>(runtime, 4) ^ 0x100);
+  }
+  bool Admit(void *runtime, void *instance) override {
+    event(23, binding.id(runtime), binding.id(instance));
+    auto *slot = get<uint8_t *>(runtime, 0x50);
+    while (slot && slot[0] != get<uint8_t>(instance, 0x1e))
+      slot = get<uint8_t *>(slot, 0x38);
+    if (!slot)
+      std::abort();
+    return binding.mode % 11 != 0 && slot[1] < 6;
+  }
+  void ReturnSlot(void *runtime, void *slot) override {
+    event(24, binding.id(runtime), binding.id(slot));
+    auto *at = get<uint8_t *>(runtime, 0x50);
+    if (at == slot)
+      put(runtime, 0x50, get<uint8_t *>(slot, 0x38));
+    else {
+      while (at && get<uint8_t *>(at, 0x38) != slot)
+        at = get<uint8_t *>(at, 0x38);
+      if (!at)
+        std::abort();
+      put(at, 0x38, get<uint8_t *>(slot, 0x38));
+    }
+    put(slot, 0x38, get<uint8_t *>(runtime, 0x58));
+    put(runtime, 0x58, slot);
+    put(runtime, 0x30, get<uint64_t>(runtime, 0x30) &
+                           ~(uint64_t(1) << get<uint8_t>(slot, 0)));
+  }
+  const void *Transition(void *predecessor, uint32_t cls) override {
+    event(25, binding.id(predecessor), cls);
+    return binding.mode % 2 ? nullptr : state.instances[10].data();
+  }
+  uint32_t Register(void *instance) override {
+    uint32_t fresh = 30;
+    if (fullInsertion) {
+      const auto bytes = uint64_t(instance) - uint64_t(state.allocated.data());
+      if (bytes % state.allocated[0].size() || bytes / state.allocated[0].size() >= state.allocated.size())
+        std::abort();
+      fresh += uint32_t(bytes / state.allocated[0].size());
+    }
+    const uint32_t handle = binding.mode % 17 == 0 ? 0
+                           : binding.mode % 19 == 0 ? 0x80001234u : fresh;
+    event(26, binding.id(instance), handle);
+    if (binding.mode % 23 == 0)
+      put(state.runtime.data(), 0xe0, state.current[1].data());
+    return handle;
+  }
+  void Prepare(void *runtime, void *instance) override {
+    event(27, binding.id(runtime), binding.id(instance));
+    if (binding.mode % 5 == 0)
+      put(instance, 4, get<uint32_t>(instance, 4) ^ kNoSync);
+    put(instance, 0x3e4, get<uint32_t>(instance, 0x3e4) + 1);
+  }
+  void Clock(void *instance, const SyncRecord *source, uint8_t noSync) override {
+    event(28, binding.id(instance), binding.id(source), noSync);
+    std::memcpy(static_cast<uint8_t *>(instance) + 0x3d0, source, sizeof *source);
+    put(instance, 4, get<uint32_t>(instance, 4) | kPushed);
+  }
+  bool HasLayers(void *runtime) override {
+    event(29, binding.id(runtime));
+    put(runtime, 4, get<uint32_t>(runtime, 4) ^ 0x80);
+    return binding.mode % 2 != 0;
+  }
+};
+InsertServices *insertion;
+MSABI void *insertActor(void *runtime) { return insertion->Actor(runtime); }
+MSABI double insertTime(void *actor) { return insertion->Time(actor); }
+MSABI uint32_t insertBlends(void *runtime, void *output, uint32_t selector, float seconds) {
+  if (output || selector)
+    std::abort();
+  insertion->UpdateBlends(runtime, seconds);
+  return 0;
+}
+MSABI bool insertAdmit(void *runtime, void *instance, uint32_t mode) {
+  if (mode)
+    std::abort();
+  return insertion->Admit(runtime, instance);
+}
+MSABI void insertReturnSlot(void *runtime, void *slot) {
+  insertion->ReturnSlot(runtime, slot);
+}
+MSABI const void *insertTransition(void *instance, uint32_t cls) {
+  return insertion->Transition(instance, cls);
+}
+MSABI uint32_t *insertRegister(void *registry, uint32_t *result, void *instance, uint32_t flags) {
+  if (flags || registry != env->oracle.exe.at(0xba9da60))
+    std::abort();
+  *result = insertion->Register(instance);
+  return result;
+}
+MSABI void insertPrepare(void *runtime, void *instance, uint32_t mode) {
+  if (mode)
+    std::abort();
+  insertion->Prepare(runtime, instance);
+}
+MSABI void *insertClock(void *instance, void *output, void *modifier, float dt,
+                        const SyncRecord *source, uint8_t noSync) {
+  if (output || modifier || std::bit_cast<uint32_t>(dt))
+    std::abort();
+  insertion->Clock(instance, source, noSync);
+  return static_cast<uint8_t *>(instance) + 0x3d0;
+}
+MSABI bool insertHasLayers(void *runtime) { return insertion->HasLayers(runtime); }
+void insertions(ts::Oracle &o, ts::Checker &k) {
+  patchCall(o, 0x28d000f, reinterpret_cast<const void *>(&ready));
+  patchCall(o, 0x28d0038, reinterpret_cast<const void *>(&insertActor));
+  patchCall(o, 0x28d0045, reinterpret_cast<const void *>(&insertTime));
+  patchCall(o, 0x28d0068, reinterpret_cast<const void *>(&insertBlends));
+  for (uint64_t site : {0x28d019au, 0x28d0299u, 0x28d0309u, 0x28d038cu, 0x28d0480u})
+    patchCall(o, site, reinterpret_cast<const void *>(&lookup));
+  patchCall(o, 0x28d0228, reinterpret_cast<const void *>(&insertAdmit));
+  patchCall(o, 0x28d0251, reinterpret_cast<const void *>(&insertReturnSlot));
+  patchCall(o, 0x28d02c0, reinterpret_cast<const void *>(&insertTransition));
+  patchCall(o, 0x28d02e4, reinterpret_cast<const void *>(&blendIn));
+  patchCall(o, 0x28d0326, reinterpret_cast<const void *>(&blendOut));
+  patchCall(o, 0x28d034d, reinterpret_cast<const void *>(&insertRegister));
+  patchCall(o, 0x28d04cb, reinterpret_cast<const void *>(&insertPrepare));
+  patchCall(o, 0x28d0536, reinterpret_cast<const void *>(&insertClock));
+  patchCall(o, 0x28d0548, reinterpret_cast<const void *>(&insertHasLayers));
+  const auto native = o.fn<MSABI uint8_t (*)(void *, uint32_t *, void *, float, const void *)>(0x28cff60);
+  Env services(o);
+  InsertServices extra(services);
+  env = &services;
+  insertion = &extra;
+  uint64_t returnedSlots = 0, initialClocks = 0, fullSlots = 0, successes = 0;
+  constexpr uint32_t special[] = {0, 0x80000000, 1, 0x3f000000, 0x3f800000,
+                                  0x7fc12345, 0x7f812345, 0x7f800000, 0xff800000};
+  for (uint64_t n = 0; n != 20000; ++n) {
+    fill(&state, sizeof state);
+    auto *runtime = state.runtime.data();
+    auto *in = state.allocated[0].data();
+    const uint8_t baseLayer = uint8_t((n % 4) * 7);
+    const bool suppliedOptions = n % 7 != 0;
+    const uint16_t optionFlags = uint16_t((n >> 1) & 0x19);
+    const uint8_t layer = uint8_t(baseLayer + (suppliedOptions && (optionFlags & 0x10) ? 23 : 0));
+    put(runtime, 0x420, double(n) * .15);
+    put(runtime, 0x48, state.slots.data());
+    put(runtime, 0xe0, state.current[0].data());
+    for (auto &table : state.current)
+      table.fill(0);
+    std::vector<uint8_t> layers{1, 20, 47};
+    const bool existing = n % 2 == 0;
+    if (existing)
+      layers.push_back(layer);
+    std::sort(layers.begin(), layers.end());
+    layers.erase(std::unique(layers.begin(), layers.end()), layers.end());
+    uint64_t presence = 0;
+    uint32_t handle = 1;
+    for (size_t j = 0; j != layers.size(); ++j) {
+      auto *slot = state.slots[j].data();
+      slot[0] = layers[j];
+      slot[1] = slot[0] == layer ? uint8_t(n % 7) : 1;
+      fullSlots += slot[0] == layer && slot[1] == 6;
+      presence |= uint64_t(1) << slot[0];
+      put(slot, 0x38, j + 1 == layers.size() ? nullptr : state.slots[j + 1].data());
+      for (uint32_t q = 0; q != slot[1]; ++q) {
+        put(slot, 4 + q * 4, handle);
+        auto *old = state.instances[handle - 1].data();
+        put(old, 0, uint32_t(100 + (n + q) % 7));
+        put(old, 4, kActive | (q % 2 ? kBlendOut : kBlendIn));
+        put(old, 0x1e, slot[0]);
+        put(old, 0x404, special[(n + q) % std::size(special)]);
+        put(old, 0x410, special[(n + 2 * q) % std::size(special)]);
+        put(old, 0x42c, handle);
+        if (!q)
+          for (auto &table : state.current)
+            table[slot[0]] = handle;
+        ++handle;
+      }
+      runtime[0x60 + slot[0]] = uint8_t(j);
+    }
+    put(runtime, 0x30, presence);
+    put(runtime, 0x50, state.slots[0].data());
+    for (size_t j = layers.size(); j != state.slots.size(); ++j)
+      put(state.slots[j].data(), 0x38,
+          j + 1 == state.slots.size() ? nullptr : state.slots[j + 1].data());
+    put(runtime, 0x58, n % 29 == 0 ? nullptr : state.slots[layers.size()].data());
+    put(in, 0, uint32_t(100 + n % 7));
+    put(in, 4, random() & ~(kBlendIn | kBlendOut));
+    put(in, 0x1e, baseLayer);
+    put(in, 0x41c, special[(n + 1) % std::size(special)]);
+    put(in, 0x420, special[(n + 2) % std::size(special)]);
+    put(in, 0x428, special[(n + 3) % std::size(special)]);
+    put(state.options.data(), 0, optionFlags);
+    put(state.options.data(), 0x18, n % 3 ? uint64_t(0x71717171) : 0);
+    put(state.options.data(), 0x20, n % 5 ? nullptr : state.instances[11].data() + 0x3d0);
+    put(o.exe.at(0xc10e6e0), 0, double(n) * .1);
+    const float blend = std::bit_cast<float>(special[n % std::size(special)]);
+    const void *options = suppliedOptions ? state.options.data() : nullptr;
+    const State before = state;
+    services.reset(uint32_t(n));
+    services.insertionRoot = true;
+    uint32_t result = 0x18718718;
+    const uint8_t allocated = native(runtime, &result, in, blend, options);
+    const State expected = state;
+    const auto events = services.events;
+    for (const auto &event : events) {
+      returnedSlots += event.kind == 24;
+      initialClocks += event.kind == 28;
+    }
+    successes += result == 30;
+    state = before;
+    services.reset(uint32_t(n), false);
+    services.insertionRoot = true;
+    uint32_t portResult = 0x18718718;
+    const bool portAllocated = InsertNativeInstance(runtime, &portResult, in, blend, options, services, extra);
+    k.eq_u32(portAllocated, allocated, "native insert new-slot result", n);
+    k.eq_u32(portResult, result, "native insert registry/error handle", n);
+    k.eq_bytes({reinterpret_cast<const uint8_t *>(&state), sizeof state},
+               {reinterpret_cast<const uint8_t *>(&expected), sizeof expected},
+               "native insert runtime/slots/instances/current/options", n);
+    k.eq_bytes({reinterpret_cast<const uint8_t *>(services.events.data()),
+                services.events.size() * sizeof(Event)},
+               {reinterpret_cast<const uint8_t *>(events.data()), events.size() * sizeof(Event)},
+               "native insert service order/args", n);
+  }
+  std::printf("native insertion 20000 cases/%llu successes/%llu full slots/%llu "
+              "returned new slots/%llu initial clocks\n",
+              (unsigned long long)successes, (unsigned long long)fullSlots,
+              (unsigned long long)returnedSlots, (unsigned long long)initialClocks);
+}
+void composedBindings(ts::Oracle &o, ts::Checker &k) {
+  const auto native = o.fn<MSABI void (*)(void *)>(0x28d2b60);
+  const auto fingerprint = o.fn<MSABI void (*)(void *)>(0x28f3a60);
+  Env services(o);
+  InsertServices extra(services);
+  env = &services;
+  insertion = &extra;
+  fullInsertion = &extra;
+  uint64_t children = 0, clocks = 0;
+  for (uint64_t n = 0; n != 5000; ++n) {
+    fill(&state, sizeof state);
+    auto *runtime = state.runtime.data();
+    put(runtime, 0x48, state.slots.data());
+    put(runtime, 0x50, state.slots[0].data());
+    put(runtime, 0x58, state.slots[3].data());
+    put(runtime, 0xe0, state.current[0].data());
+    put(runtime, 0x30, uint64_t(1) | 2 | (uint64_t(1) << 23));
+    put(runtime, 0x420, double(n) * .15);
+    put(runtime, 0xe8, uint16_t(0));
+    put(runtime, 0xea, uint16_t(1));
+    put(runtime, 0xf4, uint64_t(1) | (uint64_t(n) << 32));
+    fingerprint(runtime + 0xe8);
+    put(runtime, 0x3fc, get<uint32_t>(runtime, 0xec) ^ 0x714237);
+    for (auto &table : state.current)
+      table.fill(0);
+    uint32_t handle = 1;
+    for (uint8_t j = 0; j != 3; ++j) {
+      const uint8_t layer = j == 2 ? 23 : j;
+      auto *slot = state.slots[j].data();
+      slot[0] = layer;
+      slot[1] = j ? 2 : uint8_t(2 + 2 * (n % 3));
+      runtime[0x60 + layer] = j;
+      put(slot, 0x38, j == 2 ? nullptr : state.slots[j + 1].data());
+      for (uint32_t q = 0; q != slot[1]; ++q) {
+        put(slot, 4 + 4 * q, handle);
+        auto *in = state.instances[handle - 1].data();
+        put(in, 0, uint32_t(100 + q));
+        put(in, 4, kActive | 0x4000000u | (q ? kBlendOut : 0u));
+        put(in, 0xe, uint16_t(0x100));
+        put(in, 0x14, uint16_t(0));
+        put(in, 0x1e, layer);
+        put(in, 0x20, in + 0x470);
+        put(in, 0x28, in + 0x480);
+        put(in, 0x30, in + 0x490);
+        put(in, 0x40, in + 0x4a0);
+        put(in, 0x50, runtime + 0xe8);
+        put(in, 0x36c, uint8_t(1));
+        put(in, 0x370, uint64_t(1) | (uint64_t(7 + q) << 32));
+        put(in, 0x378, uint64_t(-1));
+        put(in, 0x3c8, uint32_t(n + handle + 1));
+        put(in, 0x3e4, uint32_t(1));
+        put(in, 0x404, 1.0f);
+        put(in, 0x408, 1.0f);
+        put(in, 0x40c, .25f);
+        put(in, 0x410, .5f);
+        put(in, 0x414, 1.0f);
+        put(in, 0x418, 1.0f);
+        put(in, 0x41c, .25f);
+        put(in, 0x420, .25f);
+        put(in, 0x424, .25f);
+        put(in, 0x428, .25f);
+        put(in, 0x42c, handle);
+        if (!q)
+          for (auto &table : state.current)
+            table[layer] = handle;
+        ++handle;
+      }
+    }
+    for (uint32_t j = 3; j != state.slots.size(); ++j)
+      put(state.slots[j].data(), 0x38, j == 5 ? nullptr : state.slots[j + 1].data());
+    put(o.exe.at(0xc10e6e0), 0, double(n) * .1);
+    const State before = state;
+    services.reset(uint32_t(n));
+    native(runtime);
+    const State expected = state;
+    const auto events = services.events;
+    const auto allocations = services.allocations;
+    for (const auto &event : events) {
+      children += event.kind == 26;
+      clocks += event.kind == 28;
+    }
+    state = before;
+    services.reset(uint32_t(n), false);
+    RefreshNativeBindings(runtime, services);
+    k.eq_bytes({reinterpret_cast<const uint8_t *>(&state), sizeof state},
+               {reinterpret_cast<const uint8_t *>(&expected), sizeof expected},
+               "binding composed with complete native insertion/whole state", n);
+    k.eq_u32(services.allocations, allocations, "composed binding allocation count", n);
+    k.eq_bytes({reinterpret_cast<const uint8_t *>(services.events.data()),
+                services.events.size() * sizeof(Event)},
+               {reinterpret_cast<const uint8_t *>(events.data()), events.size() * sizeof(Event)},
+               "binding/insertion service order/args", n);
+  }
+  std::printf("native composed binding 5000 cases/%llu registration calls/%llu initial clocks\n",
+              (unsigned long long)children, (unsigned long long)clocks);
+  fullInsertion = nullptr;
+}
 } // namespace
 int main() {
   auto &o = ts::Oracle::get();
@@ -504,5 +861,7 @@ int main() {
   blends(o, k);
   pinnedTags(o, k);
   lifecycle(o, k);
+  insertions(o, k);
+  composedBindings(o, k);
   return k.report();
 }

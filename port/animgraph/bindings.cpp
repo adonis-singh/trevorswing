@@ -273,4 +273,196 @@ void RefreshNativeBindings(void *runtime, BindingEnv &env) {
   }
   write(graph, 0x3fc, hash);
 }
+
+bool InsertNativeInstance(void *runtime, uint32_t *result, void *instance,
+                          float blend, const void *options, BindingEnv &binding,
+                          InsertionEnv &env) {
+  auto *graph = static_cast<uint8_t *>(runtime);
+  auto *in = static_cast<uint8_t *>(instance);
+  uint32_t flags = read<uint32_t>(graph, 4) & ~uint32_t(0x1000);
+  write(graph, 4, flags);
+  uint32_t instanceFlags = (~(flags << 20)) & 0x20000000;
+  uint16_t optionFlags = 0;
+  const void *sync = nullptr;
+  if (options) {
+    instanceFlags |= read<uint32_t>(options, 4);
+    optionFlags = read<uint16_t>(options, 0);
+    if (optionFlags & 8)
+      instanceFlags |= kNoSync;
+    if (const auto value = read<uint64_t>(options, 0x18))
+      write(in, 0x430, value);
+    if (optionFlags & 0x10) {
+      write(in, 8, read<uint32_t>(in, 8) | 8);
+      const uint8_t layer = read<uint8_t>(in, 0x1e);
+      if (layer < 23)
+        write(in, 0x1e, uint8_t(layer + 23));
+    }
+    sync = read<const void *>(options, 0x20);
+  }
+  write(in, 4, read<uint32_t>(in, 4) | instanceFlags);
+  auto fail = [&](uint32_t code) {
+    write(result, 0, code);
+    write(in, 0x42c, code);
+  };
+  if (!binding.Ready(in, false)) {
+    fail(0x80000006);
+    return false;
+  }
+  void *actor = env.Actor(graph);
+  const double time = actor ? env.Time(actor) : env.FallbackTime();
+  const float seconds = simd::cvtsd_ss(simd::sub_sd(time, read<double>(graph, 0x420)));
+  env.UpdateBlends(graph, seconds);
+  const uint8_t layer = read<uint8_t>(in, 0x1e);
+  const uint64_t bit = uint64_t(1) << (layer & 63);
+  auto *slot = read<uint8_t *>(graph, 0x50);
+  bool allocated = false;
+  if (read<uint64_t>(graph, 0x30) & bit) {
+    while (slot && slot[0] != layer)
+      slot = read<uint8_t *>(slot, 0x38);
+  } else {
+    slot = read<uint8_t *>(graph, 0x58);
+    if (!slot) {
+      fail(0x80000005);
+      return false;
+    }
+    write(graph, 0x58, read<uint8_t *>(slot, 0x38));
+    slot[0] = layer;
+    slot[1] = 0;
+    write(slot, 0x30, uint32_t(0));
+    write(slot, 0x1c, -1.0f);
+    auto *head = read<uint8_t *>(graph, 0x50);
+    if (head && layer >= head[0]) {
+      auto *next = read<uint8_t *>(head, 0x38);
+      while (next && next[0] < layer) {
+        head = next;
+        next = read<uint8_t *>(head, 0x38);
+      }
+      write(slot, 0x38, read<uint8_t *>(head, 0x38));
+      write(head, 0x38, slot);
+    } else {
+      write(slot, 0x38, head);
+      write(graph, 0x50, slot);
+    }
+    allocated = true;
+    const uint32_t index = uint32_t(reinterpret_cast<uintptr_t>(slot)) -
+                           uint32_t(read<uintptr_t>(graph, 0x48));
+    graph[0x60 + layer] = uint8_t(index >> 6);
+    write(graph, 0x30, read<uint64_t>(graph, 0x30) | bit);
+  }
+  //Native presence and live slot list agree; a missing claimed slot is not a fallback allocation.
+  if (!slot)
+    throw std::runtime_error("native insertion presence has no live slot");
+  uint32_t count = slot[1];
+  if (count == 6) {
+    float lowest = 1e30f;
+    int32_t selected = -1;
+    for (uint32_t j = 0; j != count; ++j) {
+      const void *old = binding.Lookup(read<uint32_t>(slot, 4 + j * 4));
+      if (!old || (read<uint32_t>(old, 4) & 0x280000) != 0x280000)
+        continue;
+      const float weight = read<float>(old, 0x410);
+      //VCOMISS/JAE: an unordered candidate is selected, just as a smaller weight is.
+      if (simd::comi_ss(simd::set_ss(weight), simd::set_ss(lowest)).cf) {
+        selected = int32_t(j);
+        lowest = weight;
+      }
+    }
+    if (selected >= 0) {
+      std::memmove(slot + 4 + size_t(selected) * 4,
+                   slot + 8 + size_t(selected) * 4,
+                   size_t(5 - selected) * 4);
+      --slot[1];
+    }
+    count = slot[1];
+  }
+  auto releaseNewSlot = [&] {
+    if (allocated)
+      env.ReturnSlot(graph, slot);
+  };
+  if (!env.Admit(graph, in)) {
+    fail(0x80000008);
+    releaseNewSlot();
+    return false;
+  }
+  const auto *current = read<const uint32_t *>(graph, 0xe0);
+  const void *old = binding.Lookup(current[layer]);
+  float duration;
+  if (!old)
+    duration = read<float>(in, 0x420);
+  else if (read<uint32_t>(old, 0) == read<uint32_t>(in, 0))
+    duration = read<float>(in, 0x428);
+  else if (const void *transition = env.Transition(const_cast<void *>(old), read<uint32_t>(in, 0)))
+    duration = read<float>(transition, 4);
+  else
+    duration = read<float>(in, 0x41c);
+  duration = simd::mul_ss(duration, blend);
+  binding.BlendIn(in, duration);
+  for (uint32_t j = 0; j != count; ++j) {
+    void *other = binding.Lookup(read<uint32_t>(slot, 4 + j * 4));
+    if (other && (read<uint32_t>(other, 4) & kActive))
+      binding.BlendOut(other, duration, true);
+  }
+  const uint32_t handle = env.Register(in);
+  write(result, 0, handle);
+  write(in, 0x42c, handle);
+  uint32_t first = 0;
+  if (read<uint64_t>(graph, 0x30)) {
+    const auto *head = read<const uint8_t *>(graph, 0x50);
+    first = read<const uint32_t *>(graph, 0xe0)[head[0]];
+  }
+  old = binding.Lookup(first);
+  write(in, 0x3f8, old ? read<float>(old, 0x3f4) : 0.0f);
+  if (!handle || int32_t(handle) < 0) {
+    releaseNewSlot();
+    return false;
+  }
+  write(slot, 4 + count * 4, handle);
+  slot[1] = uint8_t(count + 1);
+  write(read<uint32_t *>(graph, 0xe0), size_t(layer) * 4, handle);
+  write(graph, 0x38, read<uint64_t>(graph, 0x38) & ~bit);
+  write(graph, 0x40, read<uint64_t>(graph, 0x40) & ~bit);
+  if (sync) {
+    const auto comparison = simd::comi_ss(simd::set_ss(0.0f), simd::set_ss(read<float>(sync, 0)));
+    if (!comparison.cf && !comparison.zf)
+      write(slot, 0x1c, -1.0f);
+    else
+      std::memcpy(slot + 0x1c, sync, 0x14);
+  }
+  if (!(optionFlags & 1)) {
+    auto *source = slot + 0x1c;
+    flags = read<uint32_t>(in, 4);
+    if (layer && (flags & 0xc00)) {
+      auto *candidate = read<uint8_t *>(graph, 0x50);
+      if (flags & 0x400)
+        while (candidate && read<uint8_t *>(candidate, 0x38) != slot)
+          candidate = read<uint8_t *>(candidate, 0x38);
+      if (candidate) {
+        old = binding.Lookup(read<const uint32_t *>(graph, 0xe0)[candidate[0]]);
+        if (old) {
+          const uint32_t rate = read<uint32_t>(old, 0x404);
+          source = candidate + 0x1c;
+          if ((rate & 0x7f800000) != 0x7f800000) {
+            auto value = simd::max_ss(simd::set_ss(read<float>(old, 0x404)), simd::set_ss(-20.0f));
+            value = simd::min_ss(value, simd::set_ss(20.0f));
+            write(in, 8, read<uint32_t>(in, 8) | 1);
+            write(in, 0x404, simd::cvtss_f32(value));
+          }
+        }
+      }
+    }
+    env.Prepare(graph, in);
+    flags = read<uint32_t>(in, 4);
+    const auto comparison = simd::comi_ss(simd::set_ss(0.0f), simd::set_ss(read<float>(source, 0)));
+    const bool validSource = comparison.cf || comparison.zf;
+    const uint8_t synchronize = uint8_t((!allocated || (flags & 0xc00)) && validSource &&
+                                        (read<uint32_t>(graph, 4) & 0x100) && !(flags & kNoSync));
+    env.Clock(in, reinterpret_cast<const SyncRecord *>(source), synchronize ^ 1);
+  }
+  //The native query may mutate runtime flags; read them after the callback.
+  const bool hasLayers = env.HasLayers(graph);
+  flags = read<uint32_t>(graph, 4);
+  write(graph, 4, ((hasLayers ? flags | 0x40 : flags & ~uint32_t(0x40)) | 0x24));
+  write(graph, 0xc, read<uint32_t>(graph, 0xc) | read<uint32_t>(in, 8));
+  return allocated;
+}
 } // namespace msm2::animgraph
