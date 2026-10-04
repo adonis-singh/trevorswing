@@ -4318,6 +4318,17 @@ release confirming probe Ambient-owned. No boot-return/live-frame/playable
 claim. input-handle-table-shared logs.
 
 
+2026-10-04 23:21 — world-population: actual session1 namespace preflight reaches
+req28500; request/open/name/root APIs published51221b324 Linux/Windows, new2
+PASS1.03s each24k roots/240057 state/output/order/fault checks0;16 original
+parents intact,3041 handles/7269 chains/4000 cold stops. Directory metadata
+appended; prior12 schemas exact. Retained object/Desktop4 PASS3.42s. Required
+actualroot27f80/ops70 remain explicit; API returned Ambient for SAME preflight.
+Full startup and create_named_object provider are next observed dependencies,
+not seeded Sessions/1 records. No boot-return/live-frame/playable claim.
+Evidence input-directory-shared logs; docs/log/world-population.md23:21.
+
+
 ## 2026-10-04 20:08 — physics-runtime: actual Actor settings host
 
 Lead's required four-container settings consumer now has Msm2SettingsHost over
