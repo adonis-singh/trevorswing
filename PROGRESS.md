@@ -2594,3 +2594,10 @@ whitespace8a84333f1 shared Linux/Windows+nativeportable2/2PASS30.78s; each120k
 roots/83528 fatal edges/371 DIV faults+20k input lifetimes,whole parser/value/
 service order0,combined15.149M0. String/array/enum writers and actual heap/
 profile/resources/components/Game Actor stillrequired. settings-assignment-router.
+
+2026-10-04 06:53 — lead: native enum/bitfield writerf4557f67d shared84315f1c7
+Linux/Windows+nativeportable2/2PASS31.17s;100k lookups/87520hits/75k aliases
++50k writers/43366fatal edges,whole metadata/Reader/value/errors0. Full120k
+assignment now composes real name writer,controlled substitute deleted;
+combined15.799M0. Actual strings/arrays/heap/Actor startup open,no Feel.
+Evidence settings-name-writer/recheck.

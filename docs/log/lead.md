@@ -1518,3 +1518,23 @@ prefix+token while keeping DDL/service state. Combined15,149,455 checks0/path.
 Actual heap/context/profile startup,string/array/enum writers,Actor resource
 manager/component/Game identity remain pending. Evidence
 scratch/lead/game-loop/settings-assignment-router and shared LastTest.log.
+
+2026-10-04 06:53 — Native enum/bitfield writer in full assignment
+
+f4557f67d ports whole3150f70 and30bcfd0/30bc9a0 metadata lookups. Enum index
+assignment preserves first-match and reserved -1 hash; bitfield chains retain
+name/pipe consumption,mask accumulation/set/or/clear,unknown-name and invalid
+operator errors. AssignmentEnv now defaults to this real writer; the controlled
+name writer was removed and full31525b0 composes original/ported name bodies.
+
+Shared84315f1c7 Linux/Windows+nativeportable2/2PASS31.17s. Each100k lookups/
+87520 hits/75000 output aliases plus50k retained writers/43366 fatal edges;
+whole metadata/hash/mask/Reader/destination/error state0. Full120k assignment
+now has86007 fatal edges/21114 required string/array callbacks,all0. Combined
+15,799,455 checks0/path. Original lookup/name/lexer/hash functions unchanged.
+Initial shared SIGSEGV did not reproduce under GDB; audit found fixture depth0
+metadata placement overlaps140/144, leaving ASLR-dependent uncontrolled depth.
+84315f1c7 establishes requested error depth after placement; port unchanged.
+Failed/GDB logs retained in settings-name-writer,passing recheck separately.
+Actual string/array/heap/profile startup and Actor resources/components still
+required; no Game identity/Feel claim.
