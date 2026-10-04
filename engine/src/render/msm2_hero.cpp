@@ -174,6 +174,15 @@ msm2::assets::Texture msm2FurLayerMap() {
     }
     return texture;
 }
+Msm2FurState msm2FurState(std::span<const uint8_t> entry,std::span<const uint8_t> material,
+                        std::span<const uint8_t> layerMapView,bool forceDoubleSided) {
+    if(entry.size()<0x30||material.size()<0x61||layerMapView.size()<0x38)
+        throw std::invalid_argument("native fur fixed states require entry, material and layer-map view");
+    uint64_t flags;std::memcpy(&flags,entry.data()+0x28,8);
+    const bool stencil=layerMapView[0x2e]&4;
+    return {0,uint32_t((forceDoubleSided||(material[0x60]&1))?2:0)+uint32_t((flags>>59)&1),
+            stencil?12u:0u,stencil?uint32_t(layerMapView[0x37]):255u};
+}
 namespace {
 
 // Fixed game-owned tables used by native render setup. Read only the requested PE section bytes; no PE code
@@ -504,6 +513,17 @@ void msm2InitSceneObject(Msm2SceneObject& a, const Msm2Matrix& world) {
 std::array<uint16_t,256> msm2ObjectDither(const std::string& dir) {
     const auto data=InstalledRenderData(dir).bytes(0xa018890,512);
     std::array<uint16_t,256> out;std::memcpy(out.data(),data.data(),data.size());return out;
+}
+
+Msm2FurFixedStates::Msm2FurFixedStates(const std::string& dir) {
+    // Original state initialization 2c88630: blend stride108, raster30, depth34.
+    InstalledRenderData native(dir);
+    const auto b=native.bytes(0x9f5c7c0,sizeof blend),r=native.bytes(0x9f5e080,sizeof raster);
+    std::memcpy(blend.data(),b.data(),b.size());std::memcpy(raster.data(),r.data(),r.size());
+    for(size_t i=0;i<depth.size();++i) {
+        const auto d=native.bytes(0x9f5e530+(i?12:0)*0x34,sizeof depth[i]);
+        std::memcpy(depth[i].data(),d.data(),d.size());
+    }
 }
 
 void msm2InitSceneTemplate(Msm2SceneObject& a) {

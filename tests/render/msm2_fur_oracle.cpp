@@ -13,6 +13,15 @@
 // The following pass-queue append is replaced by RET; no LoD instruction is replaced.
 extern "C" {uint64_t nativeFurLod=0;}
 extern "C" {uint64_t nativeFurMap=0;}
+extern "C" {uint64_t nativeFurStates=0,nativeStateDevice=0;}
+// Original three state-creation loops; the unrelated following input-layout/TLS initialization is outside this slice.
+extern "C" __attribute__((naked,noinline)) void runFurStates() {
+    __asm__ volatile(
+        "push %rbp\n push %rbx\n push %r12\n push %r13\n push %r14\n push %r15\n sub $0x300,%rsp\n"
+        "lea 0x100(%rsp),%rbp\n mov nativeStateDevice(%rip),%r15\n mov %r15,0x6f(%rbp)\n"
+        "call *nativeFurStates(%rip)\n add $0x300,%rsp\n"
+        "pop %r15\n pop %r14\n pop %r13\n pop %r12\n pop %rbx\n pop %rbp\n ret\n");
+}
 extern "C" __attribute__((naked,noinline)) void runFurLod(const void*,const void*,const void*,void*) {
     __asm__ volatile(
         "push %rbp\n push %rbx\n push %r12\n push %r13\n push %r14\n push %r15\n sub $0x400,%rsp\n"
@@ -31,13 +40,46 @@ extern "C" __attribute__((naked,noinline)) void runFurMap() {
         "pop %r15\n pop %r14\n pop %r13\n pop %r12\n pop %rbx\n pop %rbp\n ret\n");
 }
 namespace {
-struct Record {tse::Msm2FurGpu gpu;uint32_t vertex=0,pixel=0;bool drawn=false;};
+struct Record {tse::Msm2FurGpu gpu;tse::Msm2FurState state{};uint32_t vertex=0,pixel=0;bool drawn=false;std::vector<uint32_t> order;};
 std::vector<Record> records;
 std::array<uint32_t,8> materialPrior;
 uint64_t context,device;
 bool aligned=false;
 std::vector<std::vector<uint8_t>> allocations;
 std::vector<msm2::assets::Texture> created;
+std::vector<std::array<uint32_t,66>> blendStates;
+std::vector<std::array<uint32_t,12>> rasterStates;
+std::vector<std::array<uint32_t,13>> depthStates;
+std::array<uint32_t,4> blendFactor;
+template<size_t N>MSABI int32_t createState(void* owner,const uint32_t* data,uint64_t* output,
+                                         std::vector<std::array<uint32_t,N>>& states,uint64_t first) {
+    if(reinterpret_cast<uint64_t>(owner)!=nativeStateDevice)std::abort();
+    std::array<uint32_t,N> copy;std::memcpy(copy.data(),data,sizeof copy);states.push_back(copy);
+    *output=first+states.size()-1;return 0;
+}
+MSABI int32_t createBlend(void* owner,const uint32_t* data,uint64_t* output) {
+    return createState(owner,data,output,blendStates,1000);
+}
+MSABI int32_t createRaster(void* owner,const uint32_t* data,uint64_t* output) {
+    return createState(owner,data,output,rasterStates,2000);
+}
+MSABI int32_t createDepth(void* owner,const uint32_t* data,uint64_t* output) {
+    return createState(owner,data,output,depthStates,3000);
+}
+MSABI void bindBlend(void* owner,uint64_t state,const void* factor,uint32_t mask) {
+    if(reinterpret_cast<uint64_t>(owner)!=device||state<1000||state>=1024||mask!=UINT32_MAX||
+       std::memcmp(factor,blendFactor.data(),sizeof blendFactor))std::abort();
+    records.back().state.blend=uint32_t(state-1000);records.back().order.push_back(35);
+}
+MSABI void bindRaster(void* owner,uint64_t state) {
+    if(reinterpret_cast<uint64_t>(owner)!=device||state<2000||state>=2025)std::abort();
+    records.back().state.raster=uint32_t(state-2000);records.back().order.push_back(43);
+}
+MSABI void bindDepth(void* owner,uint64_t state,uint32_t reference) {
+    if(reinterpret_cast<uint64_t>(owner)!=device||state<3000||state>=3039)std::abort();
+    records.back().state.depth=uint32_t(state-3000);records.back().state.stencilReference=reference;
+    records.back().order.push_back(36);
+}
 MSABI void nothing() {}
 MSABI void* allocate(uint32_t bytes,uint32_t flags,const void*) {
     if(flags||(bytes!=0x80000&&bytes!=0xaa000))std::abort();
@@ -57,8 +99,8 @@ MSABI void* uniform(void* owner,uint32_t bytes,uint32_t slot,uint32_t align,uint
     if(slot==2&&align==(aligned?1u:16u)) {records.back().gpu.material=materialPrior;return records.back().gpu.material.data();}
     std::abort();
 }
-MSABI uint64_t vertex(uint32_t id) {records.back().vertex=id;return 0x12340000ull+id;}
-MSABI uint64_t pixel(uint32_t id) {records.back().pixel=id;return 0x56780000ull+id;}
+MSABI uint64_t vertex(uint32_t id) {records.back().vertex=id;records.back().order.push_back(71);return 0x12340000ull+id;}
+MSABI uint64_t pixel(uint32_t id) {records.back().pixel=id;records.back().order.push_back(97);return 0x56780000ull+id;}
 MSABI void pipeline(void* owner,const void* data) {
     const uint64_t expected[]{0x12340000ull+records.back().vertex,0,0,0,uint64_t(4)<<32};
     if(reinterpret_cast<uint64_t>(owner)!=context||std::memcmp(data,expected,sizeof(expected)))std::abort();
@@ -68,7 +110,7 @@ MSABI void bindPixel(void* owner,uint64_t state,uint32_t a,uint32_t b) {
 }
 MSABI void draw(void* owner,uint32_t indices,uint64_t instances,uint32_t firstIndex,int32_t baseVertex,uint32_t firstInstance) {
     if(reinterpret_cast<uint64_t>(owner)!=device||indices!=36||firstIndex!=7||baseVertex||firstInstance)std::abort();
-    records.back().gpu.instances=std::bit_cast<int64_t>(instances);records.back().drawn=true;
+    records.back().gpu.instances=std::bit_cast<int64_t>(instances);records.back().drawn=true;records.back().order.push_back(20);
 }
 void jump(const pe::Image& e,uint32_t rva,void* target) {
     auto* p=reinterpret_cast<uint8_t*>(e.va(rva));p[0]=0x48,p[1]=0xb8;
@@ -86,7 +128,41 @@ int main() {
     jump(image,0x2c64e90,reinterpret_cast<void*>(&pipeline));
     std::array<uint64_t,48> vtable{};vtable.fill(reinterpret_cast<uint64_t>(&nothing));
     vtable[9]=reinterpret_cast<uint64_t>(&bindPixel);vtable[20]=reinterpret_cast<uint64_t>(&draw);
+    vtable[35]=reinterpret_cast<uint64_t>(&bindBlend);vtable[43]=reinterpret_cast<uint64_t>(&bindRaster);
+    vtable[36]=reinterpret_cast<uint64_t>(&bindDepth);
     const uint64_t object=reinterpret_cast<uint64_t>(vtable.data());device=reinterpret_cast<uint64_t>(&object);
+    std::array<uint64_t,24> stateVtable{};stateVtable.fill(reinterpret_cast<uint64_t>(&nothing));
+    stateVtable[20]=reinterpret_cast<uint64_t>(&createBlend);stateVtable[21]=reinterpret_cast<uint64_t>(&createDepth);
+    const uint64_t stateObject=reinterpret_cast<uint64_t>(stateVtable.data());nativeStateDevice=reinterpret_cast<uint64_t>(&stateObject);
+    put(reinterpret_cast<void*>(image.va(0xc0afad0)),0,nativeStateDevice);
+    jump(image,0x2cdbfb0,reinterpret_cast<void*>(&createRaster));
+    jump(image,0x3085f70,reinterpret_cast<void*>(&nothing));jump(image,0x2c6c020,reinterpret_cast<void*>(&nothing));
+    nativeFurStates=image.va(0x2c8867f);*reinterpret_cast<uint8_t*>(image.va(0x2c888ec))=0xc3;
+    const tse::Msm2FurFixedStates fixed(std::string(std::getenv("HOME"))+"/Games/MSM2");
+    size_t stateChecks=0,stateDifferences=0;
+    for(uint8_t feature:{uint8_t(0),uint8_t(1)}) {
+        put(reinterpret_cast<void*>(image.va(0xc0afc94)),0,feature);
+        blendStates.clear();rasterStates.clear();depthStates.clear();runFurStates();
+        if(blendStates.size()!=24||rasterStates.size()!=25||depthStates.size()!=39)std::abort();
+        auto compare=[&](const auto& actual,const auto& expected) {
+            for(size_t i=0;i<actual.size();++i){++stateChecks;stateDifferences+=actual[i]!=expected[i];}
+        };
+        compare(blendStates[0],fixed.blend);
+        for(size_t i=0;i<4;++i)compare(rasterStates[i],fixed.raster[i]);
+        compare(depthStates[0],fixed.depth[0]);compare(depthStates[12],fixed.depth[1]);
+        auto all=[&](const auto& states,uint32_t source,uint32_t output,uint64_t first) {
+            for(size_t i=0;i<states.size();++i) {
+                uint64_t handle;std::memcpy(&handle,reinterpret_cast<const void*>(image.va(output)+8*i),8);
+                ++stateChecks;stateDifferences+=handle!=first+i;
+                auto expected=states[i];std::memcpy(expected.data(),reinterpret_cast<const void*>(image.va(source)+i*sizeof expected),sizeof expected);
+                if(source==0x9f5e080&&!feature)expected.back()=0;
+                compare(states[i],expected);
+            }
+        };
+        all(blendStates,0x9f5c7c0,0xc0b3940,1000);all(rasterStates,0x9f5e080,0xc0b3a00,2000);
+        all(depthStates,0x9f5e530,0xc0b3ad0,3000);
+    }
+    std::memcpy(blendFactor.data(),reinterpret_cast<const void*>(image.va(0x52f80d0)),sizeof blendFactor);
     context=image.va(0xc0bc770);put(reinterpret_cast<void*>(context),0,device);
     put(reinterpret_cast<void*>(image.va(0xc0bcd40)),0,uint8_t(0));
     put(reinterpret_cast<void*>(image.va(0xc0bc4b4)),0,uint32_t(71));
@@ -97,7 +173,8 @@ int main() {
     put(reinterpret_cast<void*>(image.va(0x9f167a8)),0,uint32_t(1));put(reinterpret_cast<void*>(image.va(0x9f16790)),0,uint32_t(0));
     put(reinterpret_cast<void*>(image.va(0x9f167c0)),0,reinterpret_cast<uint64_t>(subset.data()));
     std::array<std::array<uint8_t,0x60>,4> textures{};
-    std::array<uint8_t,0x80> entry{},material{},fur{};
+    std::array<uint8_t,0x80> entry{},material{},fur{},layerMapView{};
+    put(reinterpret_cast<void*>(image.va(0x9f94ac8)),0,reinterpret_cast<uint64_t>(layerMapView.data()));
     put(entry.data(),0x48,reinterpret_cast<uint64_t>(material.data()));put(entry.data(),0x78,reinterpret_cast<uint64_t>(fur.data()));
     for(size_t i=0;i<textures.size();++i)put(fur.data(),0x30+8*i,reinterpret_cast<uint64_t>(textures[i].data()));
     const uint64_t list[]{0,reinterpret_cast<uint64_t>(entry.data())};
@@ -113,6 +190,9 @@ int main() {
         const uint32_t layersBits=n%3?std::bit_cast<uint32_t>(1.f+float(random()%128)/3.f):bits();
         const float layers=std::bit_cast<float>(layersBits),viewWind=std::bit_cast<float>(bits());
         const uint32_t length=bits();put(entry.data(),0x70,layersBits);put(entry.data(),0x74,length);
+        put(entry.data(),0x28,(uint64_t(random())<<32)|random());material[0x60]=uint8_t(random());
+        layerMapView[0x2e]=uint8_t(random());layerMapView[0x37]=uint8_t(random());
+        const bool forceDoubleSided=n&2;put(reinterpret_cast<void*>(image.va(0xc0b15fe)),0,uint8_t(forceDoubleSided));
         put(view.data(),0x1b94,viewWind);aligned=n&1;
         records.clear();run(list,1);
         if(records.size()!=1||!records.front().drawn)std::abort();
@@ -123,6 +203,11 @@ int main() {
         }
         checks+=3;differences+=actual.gpu.instances!=expected.instances;
         differences+=actual.vertex!=(expected.windShader?83u:71u);differences+=actual.pixel!=97;
+        const auto expectedState=tse::msm2FurState(entry,material,layerMapView,forceDoubleSided);
+        const uint32_t actualWords[]{actual.state.blend,actual.state.raster,actual.state.depth,actual.state.stencilReference};
+        const uint32_t expectedWords[]{expectedState.blend,expectedState.raster,expectedState.depth,expectedState.stencilReference};
+        for(size_t i=0;i<4;++i){++stateChecks;stateDifferences+=actualWords[i]!=expectedWords[i];}
+        ++stateChecks;stateDifferences+=actual.order!=std::vector<uint32_t>{35,43,36,71,97,20};
         wind+=expected.windShader;preserved+=actual.gpu.material[6]==materialPrior[6]&&actual.gpu.material[7]==materialPrior[7];
         if(differences&&n<12)std::printf("fur case%u accumulated%zu differences\n",n,differences);
     }
@@ -132,6 +217,16 @@ int main() {
     differences+=!guarded;
     std::printf("native fur batch:200000 cases/%zu record/count/program checks/%zu differences,%zu wind,%zu preserved tails,guard%u\n%s\n",
                 checks,differences,wind,preserved,unsigned(guarded),differences?"FAIL":"PASS");
+    size_t stateGuards=0;
+    for(size_t missing=0;missing<3;++missing) {
+        try {tse::msm2FurState({entry.data(),missing==0?0x2fu:entry.size()},
+                              {material.data(),missing==1?0x60u:material.size()},
+                              {layerMapView.data(),missing==2?0x37u:layerMapView.size()},false);}
+        catch(const std::invalid_argument&){++stateGuards;}
+    }
+    stateDifferences+=stateGuards!=3;differences+=stateDifferences;
+    std::printf("native fur fixed states:172 creations/200000 ordered draw states/%zu checks/%zu differences,guards%zu/3\n%s\n",
+                stateChecks,stateDifferences,stateGuards,stateDifferences?"FAIL":"PASS");
     // Sources resolved by the original scene collector before 2b49710. No resource,
     // actor, camera, or render-settings lookup is replaced inside the numeric block.
     std::array<uint8_t,0x228> state{};
