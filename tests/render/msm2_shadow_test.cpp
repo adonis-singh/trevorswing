@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <random>
+#include <limits>
 #include <filesystem>
 #include "stb_image_write.h"
 
@@ -35,7 +36,7 @@ void checkAtlas(Context& context,Programs& gpu,const std::filesystem::path& outp
     auto atlas=gpu.createTargets(W,H,{});
     Programs::Draw draw{&vs,nullptr,3,W,H,{}};
     draw.borrowedDepth=&atlas->depth;
-    uint64_t checks=0,guards=0;
+    uint64_t checks=0,biasChecks=0,guards=0;
     gpu.clearTargets(*atlas);
     auto invalid=[&](Programs::Draw bad) {
         try {gpu.draw(bad,{});}catch(const std::invalid_argument&) {++guards;return;}
@@ -52,6 +53,8 @@ void checkAtlas(Context& context,Programs& gpu,const std::filesystem::path& outp
     bad=draw;bad.borrowedDepth=&unavailable;invalid(bad);
     unavailable=atlas->depth;unavailable.format=VK_FORMAT_R32_SFLOAT;
     bad=draw;bad.borrowedDepth=&unavailable;invalid(bad);
+    bad=draw;bad.depthBias=std::array<float,2>{std::numeric_limits<float>::infinity(),0};invalid(bad);
+    bad=draw;bad.depthBias=std::array<float,2>{0,std::numeric_limits<float>::quiet_NaN()};invalid(bad);
     uint64_t warm=0;
     for(uint32_t frame=0;frame<6;++frame) {
         draw.reversedDepth=frame%2;draw.nativeClipY=frame%2;
@@ -109,13 +112,13 @@ void checkAtlas(Context& context,Programs& gpu,const std::filesystem::path& outp
         const float depth=std::bit_cast<float>(actual[0]);
         if(step<3)biasDepth[step]=depth;
         else if(depth!=biasDepth[step==3?1:0])throw std::runtime_error("restored atlas hardware bias reused wrong pipeline");
-        checks+=actual.size();
+        biasChecks+=actual.size();
     }
     if(biasDepth[0]!=.25f || !(biasDepth[1]>biasDepth[0]&&biasDepth[2]>biasDepth[1]&&biasDepth[2]<1.f))
         throw std::runtime_error("actual atlas hardware depth bias missing or reversed");
     std::printf("Borrowed depth atlas: %llu exact pixel checks/0, %llu guards, warm pipeline builds0; 6 external GPU frames, nullable fragment stage distinct\n",
                 (unsigned long long)checks,(unsigned long long)guards);
-    std::printf("Actual D32 hardware bias: %.9g / %.9g / %.9g, increasing and restored state PASS\n",biasDepth[0],biasDepth[1],biasDepth[2]);
+    std::printf("Actual D32 hardware bias: %.9g / %.9g / %.9g, %llu uniform/restored pixel checks, increasing and restored state PASS\n",biasDepth[0],biasDepth[1],biasDepth[2],(unsigned long long)biasChecks);
 }
 }
 int main(int argc,char** argv) {

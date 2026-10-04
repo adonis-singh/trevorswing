@@ -417,9 +417,10 @@ int main(int argc, char** argv) {
         std::vector<uint32_t> composedDepth;
         gpu.readTargets(*worldTargets,output,composedDepth);
         gpu.readTargets(*occludedTargets,occluded.colour,occluded.depth);
-        size_t different=0,visible=0;
+        size_t different=0,visible=0,referenceCovered=0;
         for(size_t p=0;p<size_t(width)*height;++p) {
             const float nativeZ=std::bit_cast<float>(lastDepth[p]),worldZ=std::bit_cast<float>(originalDepth[p]);
+            referenceCovered+=nativeZ!=(frame.reversedDepth?0.f:1.f);
             const bool front=frame.reversedDepth ? nativeZ>worldZ : nativeZ<worldZ;
             different += output[0][p*2] != (front ? 0x38003c00u : backgroundSource[p*2]);
             different += output[0][p*2+1] != (front ? 0x3a003400u : backgroundSource[p*2+1]);
@@ -432,8 +433,8 @@ int main(int argc, char** argv) {
             }
             visible+=front;
         }
-        std::printf("world occlusion %u (%s): %zu visible hero pixels / %zu differing colour/depth words\n",mask,frame.reversedDepth?"reversed":"conventional",visible,different);
-        failures += different!=0 || visible<1000 || visible>=6000;
+        std::printf("world occlusion %u (%s): %zu/%zu reference hero pixels visible / %zu differing colour/depth words\n",mask,frame.reversedDepth?"reversed":"conventional",visible,referenceCovered,different);
+        failures += different!=0 || visible==0 || visible>=referenceCovered;
         if(argc>1 && !failures) save(occluded,width,height,std::string(argv[1])+"/frame"+std::to_string(mask+6)+".png");
     }
     // Native graph rasterization under real GTA eye/target/FOV/jitter and a scene object's placed transform.
