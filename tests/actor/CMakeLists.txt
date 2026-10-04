@@ -19,6 +19,7 @@ target_link_libraries(actor_manager_oracle PRIVATE msm2port)
 add_test(NAME actor_manager_oracle COMMAND actor_manager_oracle)
 add_executable(actor_manager_portable actor_manager_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp
     ${PROJECT_SOURCE_DIR}/port/actor/storage.cpp ${PROJECT_SOURCE_DIR}/port/actor/uid.cpp
+    ${PROJECT_SOURCE_DIR}/port/actor/resources.cpp
     ${PROJECT_SOURCE_DIR}/port/math/bitmap.cpp)
 target_include_directories(actor_manager_portable PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
 target_compile_definitions(actor_manager_portable PRIVATE TSE_SIMD_PORTABLE=1)

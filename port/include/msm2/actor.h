@@ -144,4 +144,10 @@ struct AssetStorageServices : UidMapServices {
 //2960ce0: actual records and capacity supplied by the registered manager's initializer.
 // Owns no allocator or record lifetime; native partial state remains on allocation failure.
 bool InitializeAssetStorage(void* manager,void* records,uint64_t stride,int32_t capacity,uint16_t flags,AssetStorageServices&);
+struct ActorAssetManagerServices : AssetStorageServices,AssetNameServices {
+    virtual void* AllocateReplacement(uint64_t bytes,const char* purpose,uint32_t alignment)=0;  //2af3e10
+};
+void InitializeDefaultActorAsset(void* record,const ActorAssetConstants&,AssetNameServices&);  //28a6d40;actualba9c820
+//28a7220: capacity is the registered resource manager's configured count, not Scene.ActorMax.
+bool InitializeActorAssetManager(void* manager,int32_t capacity,void* defaultRecord,const ActorAssetConstants&,ActorAssetManagerServices&);
 }  // namespace msm2::actor

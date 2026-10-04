@@ -182,11 +182,22 @@ AssetResult* CreateAssetRecord(void* manager,AssetResult& out,uint64_t assetId,c
     if(void* callback=createdCallback)services.Created(callback,record);
     return &out;
 }
+namespace {
+void ClearActorAssetFields(uint8_t* out) {
+    for(unsigned offset=0x30;offset<=0x50;offset+=8)Write<uint64_t>(out+offset,0);
+    Write<uint32_t>(out+0x58,0);Write<uint64_t>(out+0x80,0);Write<uint32_t>(out+0x88,0);
+}
+}
 void InitializeActorAsset(void* record,const ActorAssetConstants& constants,AssetNameServices& services) {
     auto* out=static_cast<uint8_t*>(record);
     SetBorrowedAssetName(out,constants.defaultName,services);
-    for(unsigned offset=0x30;offset<=0x50;offset+=8)Write<uint64_t>(out+offset,0);
-    Write<uint32_t>(out+0x58,0);Write<uint64_t>(out+0x80,0);Write<uint32_t>(out+0x88,0);
+    ClearActorAssetFields(out);
+}
+void InitializeDefaultActorAsset(void* record,const ActorAssetConstants& constants,AssetNameServices& services) {
+    auto* out=static_cast<uint8_t*>(record);
+    SetBorrowedAssetName(out,constants.defaultName,services);
+    out[3]|=0x80;
+    ClearActorAssetFields(out);
 }
 bool PlaceActorAsset(void* record,void* dat1,uint32_t flags,const ActorAssetConstants& constants,ActorAssetServices& services) {
     auto* out=static_cast<uint8_t*>(record);auto* data=static_cast<uint8_t*>(dat1);

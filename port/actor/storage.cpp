@@ -101,4 +101,24 @@ bool InitializeAssetStorage(void* manager,void* records,uint64_t stride,int32_t 
     if(retainedFlags)Write<uint16_t>(owner+0x78,0x80);
     return true;
 }
+bool InitializeActorAssetManager(void* manager,int32_t capacity,void* defaultRecord,const ActorAssetConstants& constants,ActorAssetManagerServices& services) {
+    auto* owner=static_cast<uint8_t*>(manager);
+    InitializeDefaultActorAsset(defaultRecord,constants,services);
+    Write<uint32_t>(owner+0x13c,16);Write<uint32_t>(owner+0x138,0);
+    void* first=services.AllocateReplacement(0x80,"Actor Replacement",0);
+    uint64_t bytes=uint64_t(int64_t(Read<int32_t>(owner+0x13c)))<<3;
+    Write(owner+0x120,first);
+    void* second=services.AllocateReplacement(bytes,"Actor Replacement",0);
+    bytes=uint64_t(int64_t(Read<int32_t>(owner+0x13c)))<<2;
+    Write(owner+0x128,second);
+    Write(owner+0x130,services.AllocateReplacement(bytes,"Actor Replacement",0));
+    const uint64_t recordBytes=uint64_t(int64_t(capacity))*0x90;
+    void* records=services.AllocateAssetStorage(recordBytes,0x80,"ActorAssetManager");
+    Write(owner+0x118,records);
+    if(!records)return false;
+    std::memset(records,0,size_t(recordBytes));
+    auto* record=Read<uint8_t*>(owner+0x118);
+    for(int64_t i=0;i<capacity;++i,record+=0x90)InitializeActorAsset(record,constants,services);
+    return InitializeAssetStorage(owner,Read<void*>(owner+0x118),0x90,capacity,0,services);
+}
 }  // namespace msm2::actor
