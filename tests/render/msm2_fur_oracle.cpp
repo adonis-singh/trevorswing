@@ -207,7 +207,7 @@ int main() {
         std::array<uint32_t,4> rng{};for(auto& word:rng)word=random();
         std::memcpy(reinterpret_cast<void*>(image.va(0xc149df8)),rng.data(),16);
         allocations.clear();created.clear();runFurMap();
-        if(created.size()!=4)std::abort();
+        if(created.size()!=5)std::abort(); // fur array plus four native 8x8 default textures before RNG restoration
         const auto expected=tse::msm2FurLayerMap();const auto& actual=created.front();
         if(actual.data.size()!=expected.data.size())std::abort();
         for(size_t i=0;i<expected.data.size();++i){++textureChecks;textureDifferences+=actual.data[i]!=expected.data[i];}
