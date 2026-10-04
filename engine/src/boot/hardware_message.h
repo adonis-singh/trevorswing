@@ -27,6 +27,17 @@ uint32_t mergeHardwareMessage(uint64_t threadInput,uint32_t message,uint64_t inc
 // Native shared input record has sequence at-10, sync keys+34 and lockCount+134.
 void updateThreadHardwareKeyState(uint64_t sharedKeys,uint32_t message,uint64_t wparam);
 void lockHardwareKeyState(uint64_t sharedKeys);
+struct HardwareWindowServices {
+    std::function<uint64_t(uint32_t window)> thread;
+    std::function<uint32_t(uint32_t window)> visible;
+    std::function<uint32_t(uint32_t window)> transparent;
+    std::function<uint32_t(uint64_t desktop,uint32_t x,uint32_t y)> shallowWindow;
+    std::function<uint64_t(uint32_t window,uint32_t x,uint32_t y)> threadFromPoint;
+};
+// Installed find_hardware_message_window44cf0. Input+188 holds actual native
+// shared capture/focus/active fields; required services own live window lookup.
+uint32_t findHardwareMessageWindow(uint64_t desktop,uint64_t input,uint64_t message,
+                                  uint32_t& detail,uint64_t& thread,HardwareWindowServices&);
 
 // Installed queue_hardware_message45700 globals are live server-owned state.
 // Cached monotonicTime differs from the fresh counter used for lastInputTime.

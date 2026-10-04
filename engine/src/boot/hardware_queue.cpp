@@ -64,6 +64,37 @@ void lockHardwareKeyState(uint64_t shared){
     write(shared,0x134,read<uint32_t>(shared,0x134)+1);
     endWrite(shared,seq);
 }
+uint32_t findHardwareMessageWindow(uint64_t desktop,uint64_t input,uint64_t message,
+                                  uint32_t& detail,uint64_t& thread,HardwareWindowServices& services){
+    const auto shared=input?read<uint64_t>(input,0x188):0;
+    thread=0;
+    const auto id=read<uint32_t>(message,0x18);
+    detail=id;
+    uint32_t window;
+    if(uint32_t(id-0x245)<=5||uint32_t(id-0xfe)<=1||uint32_t(id+0x7ffff000)<=0xfff){
+        window=read<uint32_t>(message,0x14);
+        if(!window&&input)window=read<uint32_t>(shared,8);
+    }else if(uint32_t(id-0x100)<=9){
+        window=0;
+        if(input){
+            window=read<uint32_t>(shared,8);
+            if(!window){window=read<uint32_t>(shared,4);if(id<=0x103)detail=id+4;}
+        }
+    }else{
+        window=input?read<uint32_t>(shared,0xc):0;
+        if(!window){
+            bool fromPoint=true;
+            if(call(services.visible,read<uint32_t>(message,0x14))&&
+               !call(services.transparent,read<uint32_t>(message,0x14))){
+                window=read<uint32_t>(message,0x14);fromPoint=false;
+            }
+            if(fromPoint)window=call(services.shallowWindow,desktop,read<uint32_t>(message,0x30),read<uint32_t>(message,0x34));
+            thread=call(services.threadFromPoint,window,read<uint32_t>(message,0x30),read<uint32_t>(message,0x34));
+        }
+    }
+    if(!thread)thread=call(services.thread,window);
+    return window;
+}
 void queueHardwareMessage(uint64_t desktop,uint64_t message,uint32_t flags,
                           HardwareQueueState& state,HardwareQueueServices& services){
     const auto shared=read<uint64_t>(desktop,0x150),payload=read<uint64_t>(message,0x40);

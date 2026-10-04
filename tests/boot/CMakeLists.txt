@@ -106,6 +106,10 @@ target_compile_definitions(boot_hardware_queue_portable_test PRIVATE TSE_SIMD_PO
 target_link_libraries(boot_hardware_queue_portable_test PRIVATE tse_boot)
 add_test(NAME boot_hardware_queue_portable_test COMMAND boot_hardware_queue_portable_test
   $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
+add_test(NAME boot_hardware_window_test COMMAND boot_hardware_queue_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver --window)
+add_test(NAME boot_hardware_window_portable_test COMMAND boot_hardware_queue_portable_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver --window)
 add_executable(boot_messages_test messages.cpp)
 target_link_libraries(boot_messages_test PRIVATE tse_boot)
 add_executable(boot_startup_registry_test startup_registry.cpp ../math/pe.cpp)
