@@ -49,6 +49,18 @@ uint32_t UpdateAudioObjectPositions(std::span<uint8_t, 0x38> registry, uint64_t 
                                    const uint8_t* positions, uint32_t count, uint8_t type,
                                    uint8_t flags, AudioObjectPositionEnv& env);
 
+struct AudioPositionComponentEnv {
+  virtual uint8_t* AllocateComponent(uint64_t bytes) = 0;  // native pool4, emitter128/listener160
+  virtual uint8_t* ConstructComponent(uint8_t* allocation, bool listener) = 0;
+  virtual uint32_t InitializeComponent(uint8_t* component, uint64_t object) = 0;  // actual vf1
+  virtual void DestroyComponent(uint8_t* component) = 0;  // actual vf0(component,0)
+  virtual void FreeComponent(uint8_t* component) = 0;
+  virtual ~AudioPositionComponentEnv() = default;
+};
+// Native 0x4dda470/0x4dda510: borrow actual owner+8/+0x20 cached component and key+0x58.
+uint8_t* AcquireEmitterComponent(std::span<uint8_t, 0x60> owner, AudioPositionComponentEnv& env);
+uint8_t* AcquireListenerComponent(std::span<uint8_t, 0x60> owner, AudioPositionComponentEnv& env);
+
 // Changes only distance/+0x30, emitter angle/+0x34, listener angle/+0x38 and scale/+0x60.
 // Object identity comparison selects whether emitter scaling contributes; it is not a numeric-id guess.
 float PositionRay(const AudioListener& listener, float emitterScaling, bool sameObject, AttenuationRay& ray);

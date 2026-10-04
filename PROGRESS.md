@@ -1572,6 +1572,17 @@ Prior observer6ac2 audio4/4PASS47.26s; actualRelease->Router e33bbe61d
 Linux/Windows+audio4/4PASS47.61s,13,088,390commands0. Actual Actor/startup/
 normalconsumer/positioned PCM remain open; no recorded-set/Feel claim.
 
+## 2026-10-04 09:35 (character-audio) Native positioned component acquisition
+
+Complete4dda470/510 cached/lazy acquire parents ported;actual owner/key/
+allocation/init/failure teardown order retained. Nativeportable60k direct
+acquisition and actualregistry->acquire->position parents,180001 added0 each;
+20k cached/12465 created/7535 failures/6426 destroy-free pairs. Original
+parents intact;required constructor/vf/heap/refresh services controlled.
+Combined position4,843,581/0; position-component-{oracle,portable}.log.
+Previousposition41efc9e75 Linux/Windows+position/matrix2/2PASS4.39s.
+ActualActor/startup/normalconsumer/positionedPlayer remainopen;no Game/Feel.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

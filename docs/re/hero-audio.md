@@ -639,3 +639,13 @@ explicit. Nativeportable120k/360001 new0 each,48k aliases/39412 allocations/
 Original parents intact; actual Game source/Actor/startup/normalconsumer/
 positioned PCM integration remains open. Observer6ac2 sharedaudio4/4PASS47.26s;
 actualRelease->Router e33bbe61d sharedaudio4/4PASS47.61s,commands13,088,390/0.
+
+
+Lazy emitter/listener acquire4dda470/510 ported:actual owner cache8/20/key58,
+pool4 allocation128/160, constructor-result/vf1 ownership binding, status1
+return, failurevf0+free+clear ordering. Required native constructor/vf/heap
+services explicit. Nativeportable60k original direct/registry parents,180001
+added0 each;20k cached/12465 created/7535 failed/6426 destroy-free pairs.
+Actualacquire->position composition replaces mocked acquire onlynewmode.
+Combined position4,843,581/0; position41efc sharedposition/matrix2/2PASS4.39s.
+ActualActor/startup/registry/normalconsumer/positionedPCM remainopen.

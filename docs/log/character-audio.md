@@ -1901,3 +1901,30 @@ ffa4fe6f9 published e33bbe61d Linux/Windows+sharedaudio4/4PASS47.61s,
 Normal consumer4d82b80 complete functional source now read through4d851d6;
 66-kind and7-action tables decoded, no consumer port claim. Actual Actor/
 banks/registry startup/thread/normal consumer/positioned PCM remain open.
+
+
+## 2026-10-04 09:35 — Native lazy positioned component acquisition
+
+Complete4dda470 emitter and4dda510 listener parents now ported through one
+private shared body. Actual owner+8/+20 cache/key58, pool4 byte sizes128/160,
+constructor result, owner binding before vf1, cached component return despite
+live slot mutations, initialization status1, vf0(component,0)/pool free then
+original owner slot NULL retained. A NULL constructor result is not freed by
+these native parents. Actual component constructor/vf/heap services remain
+mandatory through AudioPositionComponentEnv. No common Actor/reader edits.
+
+Existing position fixture:60k original direct acquisition or registry->actual
+acquisition->emitter/listener parents,180001 added whole-heap/result/ordered
+service checks0 each nativeportable.20k cached/12465 created/7535 failed,41918
+allocations/36025 constructors/32820 initializers/6426 destroy-free pairs.
+Actual native parents restored and left intact; required constructors/virtual
+initialization/destruction/heap/refresh boundaries controlled. Cross-stage
+provider order and cached versus live owner/key/slot reloads compared. No new
+failed numerical runs; combined old+new position4,843,581/0. Logs position-
+component-{oracle,portable}.log. No actual Game/captured-set/PCM claim.
+
+Previous position71968705a published41efc9e75b35822aeee6f992cf665989210836bd
+Linux/Windows+shared position/matrix2/2PASS4.39s,shared-object-position.log.
+Actual Actor/time/Scene startup remains lead-owned/open. Normal Wwise consumer/
+registry initialization/subscription and positioned Player integration remain
+open; checked CPU boundaries do not establish audible gameplay.

@@ -157,6 +157,31 @@ uint32_t UpdateAudioObjectPositions(std::span<uint8_t, 0x38> registry, uint64_t 
   return 1;
 }
 
+namespace {
+uint8_t* AcquirePositionComponent(std::span<uint8_t, 0x60> owner, bool listener,
+                                  AudioPositionComponentEnv& env) {
+  const size_t offset = listener ? 0x20 : 8;
+  if (auto* cached = Get<uint8_t*>(owner.data(), offset)) return cached;
+  auto* allocation = env.AllocateComponent(listener ? 0xa0 : 0x80);
+  if (!allocation) return nullptr;
+  auto* component = env.ConstructComponent(allocation, listener);
+  if (!component) return nullptr;
+  Put(owner.data(), offset, component);
+  Put(component, 8, owner.data());
+  if (env.InitializeComponent(component, Get<uint64_t>(owner.data(), 0x58)) == 1) return component;
+  env.DestroyComponent(component);
+  env.FreeComponent(component);
+  Put(owner.data(), offset, static_cast<uint8_t*>(nullptr));
+  return nullptr;
+}
+}
+uint8_t* AcquireEmitterComponent(std::span<uint8_t, 0x60> owner, AudioPositionComponentEnv& env) {
+  return AcquirePositionComponent(owner, false, env);
+}
+uint8_t* AcquireListenerComponent(std::span<uint8_t, 0x60> owner, AudioPositionComponentEnv& env) {
+  return AcquirePositionComponent(owner, true, env);
+}
+
 float PositionRay(const AudioListener& listener, float emitterScaling, bool sameObject, AttenuationRay& ray) {
   const auto emitter = Position(ray);
   const auto delta = Delta(emitter.position, listener.position);
