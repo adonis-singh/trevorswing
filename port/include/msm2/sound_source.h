@@ -121,5 +121,20 @@ bool SetSourceSwitch(uint32_t source,uint32_t group,uint32_t value,const char* g
                      const char* context,SourceGamesyncContext&,SourceGamesyncDiagnosticEnv&,wwise::AudioCommandEnv&); //2d536a0
 bool SetAudioState(uint32_t group,uint32_t value,const char* groupName,const char* valueName,const char* context,
                    SourceGamesyncContext&,SourceGamesyncDiagnosticEnv&,wwise::AudioCommandEnv&); //2d53550
+struct SourceTriggerContext {
+  const std::byte*& metadata; //actual9f6aed8; InitBank state43 must be3, policy bit1
+  SourcePool& sources;
+  wwise::AudioCommandState& commands;
+};
+enum class SourceTriggerDiagnosticKind { MissingName,InitBankUnavailable,InvalidSource,InvalidId,Post };
+struct SourceTriggerDiagnostic {
+  SourceTriggerDiagnosticKind kind;uint32_t source,id;
+  const char* name;const char* context;const char* sourceName=nullptr;
+};
+struct SourceTriggerDiagnosticEnv {
+  virtual void Diagnostic(const SourceTriggerDiagnostic&) = 0; //actual2d2d430/2d2f1a0
+};
+bool PostSourceTrigger(uint32_t source,uint32_t id,const char* name,const char* context,
+                       SourceTriggerContext&,SourceTriggerDiagnosticEnv&,wwise::AudioCommandEnv&); //complete2d53810
 
 }  // namespace msm2::audio

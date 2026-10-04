@@ -271,4 +271,10 @@ uint32_t QueueResetRtpc(AudioCommandState& state,uint32_t id,uint64_t key,uint32
   Put(record,4,key);Put(record,0x10,uint32_t(0));Put(record,0x0c,id);
   Publish(state);return 1;
 }
+uint32_t QueueAudioTrigger(AudioCommandState& state,uint32_t id,uint64_t key,AudioCommandEnv& env) {
+  if(!state.ready)return 102;
+  auto record=Reserve(state,10,16,env);
+  Put(record,4,key);Put(record,0x0c,id);
+  Publish(state);return 1;
+}
 }  // namespace msm2::wwise

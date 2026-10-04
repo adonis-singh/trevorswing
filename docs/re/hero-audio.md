@@ -423,3 +423,13 @@ Native+portable100k caller entries/300001 state+service-order+coverage checks0
 each,combinedmix1720002/0. Original selector/normalization/lifecycle/settings
 run intact; frame/gain/observer/pool/virtual/registry boundaries are controlled.
 This is caller orchestration, not a real voice registry or positioned Player.
+
+
+PostSourceTrigger ports complete2d53810 +kind10 writer4d5e450/size4d86e70.
+Non-null name precedes InitBank metadata43==3; source lookup precedes policybit1.
+Invalid ID is diagnosed before invalid source; post always logs actual source
+name before queuing. There is no bit20 bypass or log-level gate. ActualSourceRecord
+address is key,16B record key4/idc and live-queue publication preserved. Native+
+portable120k backends+100k writers/780001 added checks0 each,1588 posts withbit20,
+combinedcommands6860006/0. Actual metadata/pool/queue/diagnostics/reservation and
+normal consumer remain required; no Conduit rule inferred.

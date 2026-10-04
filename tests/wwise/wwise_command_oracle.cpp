@@ -311,6 +311,42 @@ MSABI void SourceRtpcResetLog(const char*,const char* context,const char* name,d
   sourceRtpcEnv.Diagnostic({SourceRtpcDiagnosticKind::Reset,sourceRtpcEnv.handle,sourceRtpcEnv.id,0,float(time),
     sourceRtpcEnv.curve,name,context,source,nullptr,true});
 }
+struct SourceTriggerCall {
+  msm2::audio::SourceTriggerDiagnosticKind kind;
+  uint32_t source,id;
+  uint64_t sourceName;
+  std::string name,context;
+  bool operator==(const SourceTriggerCall&) const = default;
+};
+struct SourceTriggerEnv : msm2::audio::SourceTriggerDiagnosticEnv {
+  std::vector<SourceTriggerCall> calls;
+  uint32_t source=0,id=0,mutation=0;
+  uint8_t* flags=nullptr;uint8_t* metadata=nullptr;
+  AudioCommandState* commands=nullptr;
+  bool native=false;
+  void Diagnostic(const msm2::audio::SourceTriggerDiagnostic& d) override {
+    calls.push_back({d.kind,d.source,d.id,uint64_t(d.sourceName),d.name?d.name:"<null>",d.context?d.context:"<null>"});
+    if(mutation&1)*flags^=0x20;
+    if(mutation&2) {
+      commands->ready^=1;
+      if(native)env.oracle->exe.ref<uint8_t>(0xc2e9c5c)=commands->ready;
+    }
+    if(mutation&4)metadata[0x43]^=3;
+  }
+} sourceTriggerEnv;
+MSABI void SourceTriggerWarning(const char*,uint32_t line,const char*,const char* context,uint64_t a,uint64_t b) {
+  using namespace msm2::audio;
+  SourceTriggerDiagnostic d{SourceTriggerDiagnosticKind::MissingName,sourceTriggerEnv.source,sourceTriggerEnv.id,nullptr,context};
+  if(line==0x4ae)d.id=uint32_t(a);
+  else if(line==0x4b7) {d.kind=SourceTriggerDiagnosticKind::InitBankUnavailable;d.name=reinterpret_cast<const char*>(a);}
+  else if(line==0x4c4) {d.kind=SourceTriggerDiagnosticKind::InvalidSource;d.name=reinterpret_cast<const char*>(a);d.source=uint32_t(b);}
+  else if(line==0x4c8) {d.kind=SourceTriggerDiagnosticKind::InvalidId;d.name=reinterpret_cast<const char*>(a);d.id=uint32_t(b);}
+  else std::abort();
+  sourceTriggerEnv.Diagnostic(d);
+}
+MSABI void SourceTriggerLog(const char*,const char* context,const char* name,const char* sourceName) {
+  sourceTriggerEnv.Diagnostic({msm2::audio::SourceTriggerDiagnosticKind::Post,sourceTriggerEnv.source,sourceTriggerEnv.id,name,context,sourceName});
+}
 struct SourceGamesyncCall {
   msm2::audio::SourceGamesyncDiagnosticKind kind;bool state;
   uint32_t source,group,value;
@@ -980,5 +1016,97 @@ int main() {
   simd::setcsr(0x1f80);
   std::printf("source-reset:120000 retained calls/%zu posts/%zu diagnostics/%zu suppressed/%zu actual source keys/%zu aliases/%zu curve5;480001 added checks/%zu combined checks/%zu mismatches\n",
     resetPosts,resetLogs,resetSkip,resetKeys,resetAliases,resetCurve5,checks,bad);
+  const auto triggerWriter=o.fn<MSABI uint32_t (*)(uint32_t,uint64_t)>(0x4d5e450);
+  size_t triggerWrites=0,triggerWriterAliases=0;
+  for(unsigned n=0;n<100000;++n) {
+    const uint32_t id=rng();
+    const uint64_t key=n%3?keys[rng()%std::size(keys)]:rng();
+    AudioCommandState state{uint8_t(n%4?rng()%255+1:0),env.queues[0].data(),reinterpret_cast<int32_t*>(env.queues[0].data()+0xb4)};
+    env.state=&state;env.replace=n%11==0;env.alias=n%13==0;
+    for(auto& b:env.record)b=uint8_t(rng());
+    for(auto& queue:env.queues)for(auto& b:queue)b=uint8_t(rng());
+    const auto beforeRecord=env.record;const auto beforeQueues=env.queues;const auto beforeState=state;
+    env.calls.clear();env.native=true;
+    o.exe.ref<uint8_t>(0xc2e9c5c)=state.ready;o.exe.ref<const void*>(0xc2e9cf8)=state.queue;
+    const uint32_t expected=triggerWriter(id,key);
+    const auto expectedRecord=env.record;const auto expectedQueues=env.queues;const auto expectedState=state;const auto expectedCalls=env.calls;
+    env.record=beforeRecord;env.queues=beforeQueues;state=beforeState;env.calls.clear();env.native=false;
+    const uint32_t actual=QueueAudioTrigger(state,id,key,env);
+    check(actual==expected,n,"trigger writer status/readiness");
+    check(env.record==expectedRecord&&env.queues==expectedQueues&&state.queue==expectedState.queue&&state.ready==expectedState.ready&&
+      state.pendingWrites==expectedState.pendingWrites,n,"trigger writer entire record/guards/counters/current queue");
+    check(env.calls==expectedCalls,n,"trigger writer reservation kind/size/queue");
+    triggerWrites+=!expectedCalls.empty();triggerWriterAliases+=!expectedCalls.empty()&&env.alias;
+  }
+  std::printf("trigger-writer:100000 calls/%zu writes/%zu aliases/300000 added checks\n",triggerWrites,triggerWriterAliases);
+  o.exe.patch_jump(0x2d2d430,(const void*)&SourceTriggerWarning);o.exe.patch_jump(0x2d2f1a0,(const void*)&SourceTriggerLog);
+  const auto sourceTrigger=o.fn<MSABI bool (*)(uint32_t,uint32_t,const char*,const char*)>(0x2d53810);
+  size_t triggerPosts=0,triggerLogs=0,triggerNoBypass=0,triggerKeys=0,triggerAliases=0,triggerNoBank=0;
+  for(unsigned n=0;n<120000;++n) {
+    simd::setcsr(n<60000?0x1f80:0x9fc0);
+    for(auto& record:sources)for(auto& b:record.bytes)b=uint8_t(rng());
+    for(auto& b:metadata)b=uint8_t(rng());
+    for(auto& row:policies)for(auto& b:row)b=uint8_t(rng());
+    for(unsigned i=0;i<sources.size();++i) {
+      Store(sources[i].bytes.data(),0x40,curveNames[i]);
+      sourceSlots[i].source=&sources[i];sourceSlots[i].index=uint16_t(i);sourceSlots[i].generation=uint16_t(1+rng()%0x7fff);
+      sourceSlots[i].reserved=uint32_t(rng());
+      Store(policies[i*2].data(),0,uint32_t(i));Store(policies[i*2+1].data(),0,uint32_t(i));
+      Store(policies[i*2].data(),6,uint16_t(rng()));Store(policies[i*2+1].data(),6,uint16_t(rng()));
+    }
+    uint32_t handle=(uint32_t(sourceSlots[n%8].generation)<<16)|(n%8);
+    switch(n%7) {case 0:handle=0;break;case 1:handle=0x8001;break;case 2:handle^=0x10000;break;case 3:handle|=0x80000000;break;default:break;}
+    if(n%11==0)sourceSlots[n%8].generation|=0x8000;
+    const uint32_t id=rng()%10;
+    const char* name=n%9==0?nullptr:n%5==0?"":"HeroFootstep";
+    const char* context=n%13==0?nullptr:"Conduit Trigger";
+    auto* rows=policies.data();
+    if(n%17==0)rows=reinterpret_cast<std::array<uint8_t,16>*>(sources.data()),++triggerAliases;
+    Store(metadata.data(),0x50,rows);Store(metadata.data(),0x3a,uint16_t(n%17==0?0:rng()%17));
+    constexpr uint8_t bankStates[]={0,1,2,3,3,3,3,4,255};
+    metadata[0x43]=bankStates[rng()%std::size(bankStates)];
+    const auto* metadataPointer=n%11==0?nullptr:reinterpret_cast<const std::byte*>(metadata.data());
+    o.exe.ref<const std::byte*>(0x9f6aed8)=metadataPointer;
+    auto& flags=o.exe.ref<uint8_t>(0x9f6a5c0);auto& level=o.exe.ref<int32_t>(0x9f6a5c4);
+    flags=uint8_t(rng());level=int32_t(rng()%5)-1;
+    AudioCommandState state{uint8_t(rng()%3),env.queues[0].data(),reinterpret_cast<int32_t*>(env.queues[0].data()+0xb4)};
+    env.state=&state;env.replace=n%11==0;env.alias=n%13==0;
+    for(auto& b:env.record)b=uint8_t(rng());
+    for(auto& queue:env.queues)for(auto& b:queue)b=uint8_t(rng());
+    const auto beforeRecord=env.record;const auto beforeQueues=env.queues;const auto beforeState=state;
+    const auto beforeSources=sources;const auto beforeSlots=sourceSlots;const auto beforeMetadata=metadata;const auto beforeRows=policies;
+    const auto beforeFlags=flags;const auto beforeLevel=level;
+    sourceTriggerEnv.source=handle;sourceTriggerEnv.id=id;
+    sourceTriggerEnv.flags=&flags;sourceTriggerEnv.metadata=metadata.data();sourceTriggerEnv.commands=&state;sourceTriggerEnv.mutation=rng()%8;
+    sourceTriggerEnv.native=true;sourceTriggerEnv.calls.clear();env.calls.clear();env.native=true;
+    o.exe.ref<uint8_t>(0xc2e9c5c)=state.ready;o.exe.ref<const void*>(0xc2e9cf8)=state.queue;
+    const bool expected=sourceTrigger(handle,id,name,context);
+    const auto expectedRecord=env.record;const auto expectedQueues=env.queues;const auto expectedState=state;
+    const auto expectedCalls=env.calls;const auto expectedLogs=sourceTriggerEnv.calls;
+    const auto expectedFlags=flags;const auto expectedLevel=level;const auto expectedMetadata=metadata;
+    env.record=beforeRecord;env.queues=beforeQueues;state=beforeState;flags=beforeFlags;level=beforeLevel;metadata=beforeMetadata;
+    env.calls.clear();env.native=false;sourceTriggerEnv.calls.clear();sourceTriggerEnv.native=false;
+    msm2::audio::SourceTriggerContext runtime{o.exe.ref<const std::byte*>(0x9f6aed8),sourcePool,state};
+    const bool actual=msm2::audio::PostSourceTrigger(handle,id,name,context,runtime,sourceTriggerEnv,env);
+    check(actual==expected,n,"source trigger status/policy/name/skip gates");
+    check(env.record==expectedRecord&&env.queues==expectedQueues&&state.queue==expectedState.queue&&state.ready==expectedState.ready&&
+      state.pendingWrites==expectedState.pendingWrites&&flags==expectedFlags&&level==expectedLevel&&metadata==expectedMetadata,n,"source trigger entire command/counters/current queue/state");
+    check(env.calls==expectedCalls&&sourceTriggerEnv.calls==expectedLogs,n,"source trigger diagnostic and reservation args/order");
+    check(std::memcmp(sources.data(),beforeSources.data(),sizeof sources)==0&&std::memcmp(sourceSlots.data(),beforeSlots.data(),sizeof sourceSlots)==0&&
+      policies==beforeRows,n,"source trigger borrowed source/slot/policy rows/guards unchanged");
+    triggerPosts+=!expectedCalls.empty();triggerLogs+=expectedLogs.size();triggerNoBypass+=!expectedCalls.empty()&&(beforeFlags&0x20);
+    triggerNoBank+=name&&(!metadataPointer||beforeMetadata[0x43]!=3);
+    if(!expectedCalls.empty()) {
+      const auto* record=env.alias?expectedQueues[0].data()+0xa0:expectedRecord.data()+8;
+      const uint64_t key=Load<uint64_t>(record,4);
+      bool actualKey=false;for(auto& source:sources)actualKey|=key==uint64_t(&source);
+      triggerKeys+=actualKey;
+    }
+  }
+  check(triggerPosts>1000&&triggerLogs>10000&&triggerNoBypass>500&&triggerKeys==triggerPosts&&triggerAliases>1000&&triggerWrites>50000&&triggerWriterAliases>1000&&triggerNoBank>10000,
+    0,"source trigger actual SourceRecord key and branch coverage");
+  simd::setcsr(0x1f80);
+  std::printf("source-trigger:120000 retained calls/%zu posts/%zu diagnostics/%zu posts with bit20/%zu actual source keys/%zu aliases/%zu InitBank unavailable;480001 added checks/%zu combined checks/%zu mismatches\n",
+    triggerPosts,triggerLogs,triggerNoBypass,triggerKeys,triggerAliases,triggerNoBank,checks,bad);
   return bad?1:0;
 }

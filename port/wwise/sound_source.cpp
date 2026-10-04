@@ -156,6 +156,20 @@ bool ResetSourceRtpc(uint32_t handle,uint32_t id,const char* name,const char* co
   diagnostics.Diagnostic(detail);
   return wwise::QueueResetRtpc(runtime.commands,id,uint64_t(source),milliseconds,interpolation,0,commands)==1;
 }
+bool PostSourceTrigger(uint32_t handle,uint32_t id,const char* name,const char* context,
+                       SourceTriggerContext& runtime,SourceTriggerDiagnosticEnv& diagnostics,wwise::AudioCommandEnv& commands) {
+  SourceTriggerDiagnostic detail{SourceTriggerDiagnosticKind::MissingName,handle,id,name,context};
+  if(!name) {diagnostics.Diagnostic(detail);return false;}
+  if(!runtime.metadata||RtpcValue<uint8_t>(runtime.metadata,0x43)!=3) {
+    detail.kind=SourceTriggerDiagnosticKind::InitBankUnavailable;diagnostics.Diagnostic(detail);return false;
+  }
+  auto* source=FindPoolSource(runtime.sources,handle);
+  if(!KnownPolicy(runtime.metadata,id,1)) {detail.kind=SourceTriggerDiagnosticKind::InvalidId;diagnostics.Diagnostic(detail);return false;}
+  if(!source) {detail.kind=SourceTriggerDiagnosticKind::InvalidSource;diagnostics.Diagnostic(detail);return false;}
+  detail.kind=SourceTriggerDiagnosticKind::Post;detail.sourceName=RtpcValue<const char*>(source->bytes.data(),0x40);
+  diagnostics.Diagnostic(detail);
+  return wwise::QueueAudioTrigger(runtime.commands,id,uint64_t(source),commands)==1;
+}
 bool SetAudioState(uint32_t group,uint32_t value,const char* groupName,const char* valueName,const char* context,
                    SourceGamesyncContext& runtime,SourceGamesyncDiagnosticEnv& diagnostics,wwise::AudioCommandEnv& commands) {
   SourceGamesyncDiagnostic detail{SourceGamesyncDiagnosticKind::MissingGroupName,true,0,group,value,groupName,valueName,context};

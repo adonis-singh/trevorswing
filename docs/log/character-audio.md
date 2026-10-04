@@ -1222,3 +1222,32 @@ not recorded-set verification or audible/Feel acceptance.
 
 RTPCresetf42872e6a published691901dc973942b95b64999c5810d6f997ac282c
 Linux/Windows/sharedsound-source+command2/2PASS15.71s,shared-source-reset.log.
+
+
+## 2026-10-04 05:11 — Native trigger backend and command writer
+
+Complete2d53810 and4d5e450/4d86e70 now port in the existing source/command
+files and same command oracle. Trigger validates non-null name before actual
+InitBank metadata43==3; empty names remain accepted. It resolves the source
+before sorted16B policybit1, diagnoses invalidID before invalidsource, and always
+logs post with actual source name before the writer. It has no RTPC/state flags
+bypass and no log-level gate. Stable SourceRecord address is key. Kind10/16-byte
+writer preserves header/key4/idc/unwritten bytes, readiness102 and actual current
+queue publication. Actual metadata/source/diagnostics/queue/reservation services
+remain required; no authored rule or event is inferred.
+
+Native+portable100k direct writers/300k full record/state/order checks0 each:
+75000 writes/5769 aliases. Native+portable120k retained backends/480001 state,
+source/slot/policy guards, diagnostics/order and coverage checks0 each:3295 posts,
+120000 diagnostics,1588 posts with bit20 set,3295 actual source keys,7059 metadata
+aliases and63460 InitBank-unavailable cases. Diagnostic mutations change metadata
+ready byte, flags and queue readiness; prior decisions are retained. Original
+backend/policy/pool/size getter/writer execute intact; only diagnostics and actual
+queue reservation controlled. Existing6080005 command checks retained;combined
+6860006/0 native+portable. Logs source-trigger-{oracle,portable}.log. Quiet-aware
+heavy runner waited for measured capture release; no game/GPU jobs owned.
+
+Voice-update9a1c0583e publishede9badd6e06fbac57a79b1d452b59dcf39cc236b1,
+Linux/Windows/sharedwwise_mix1/1PASS2.57s;shared-voice-update.log. Actual actor,
+voice/registry/thread startup, normal consumer and positioned Player PCM remain
+open. No recorded-set verification, audible runtime or Feel claim.

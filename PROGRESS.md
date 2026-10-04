@@ -1376,6 +1376,12 @@ Enclosing4e3aa80 and actual positioned Player remain open; no audible/Feel claim
 - Same mix fixture native+portable100k caller entries/300001 whole record/heap/history/service-order/coverage checks0 each;144324 allocations/109163 frame+gain updates/87994 observers,3449 aliases and29420 dynamic child-count changes. Combined1720002/0; voice-update-{oracle,portable}.log.
 - Actual voice/actor/thread/registry/curve/parameter providers and positioned Player PCM remain open. Controlled stage-boundary caller evidence, no recorded-set/Feel or audible claim.
 
+## 2026-10-04 05:11 (character-audio) Native lower trigger
+
+- Complete2d53810/4d5e450/4d86e70 backend and kind10 writer borrow actual metadata/source/queue. Name precedes InitBank43==3, source precedes policy1, actual SourceRecord key and diagnostics/current-queue order retained; no flags bypass.
+- Same command fixture native+portable100k writers/300k checks0 +120k backends/4800010 each;3295 keys/63460 InitBank-unavailable/1588bit20 posts. Combined6860006/0; source-trigger-{oracle,portable}.log. Capture quiet respected through heavy runner.
+- Voice caller publishede9badd6e0 Linux/Windows+sharedmix1/1PASS2.57s. Runtime actor/voice/registry/thread/normal consumer and positioned Player remain open; no audible/Feel claim.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.
