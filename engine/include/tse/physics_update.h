@@ -97,6 +97,11 @@ void runEntityPhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 // state writers1074260/1ef7b50 and contact response104af80. The fifth response argument
 // (instance B) is at entry RSP+0x28; required virtual reactions/geometry/queue services
 // retain full CPU and stack. Remaining services, including13bd360, are mandatory.
+// 1827650 is the explosion-wave instance callback: RCX is the wave, and the actual hit
+// instance is the fifth argument at entryRSP+28. Native1827580 appends eligible wave/
+// instance pairs to47ca660/47cb660 using installed explosion metadata. It does not
+// replace ordinary contact response. Owner/reference/event/damage services and live
+// level collision masks remain mandatory; the queue persists until1828060 consumes it.
 //1071d60 transforms a point through both actual instance matrices;1071e10 computes
 // relative velocity from actual body/instance state. The solver imports this same
 // velocity body; articulated/virtual velocity queries remain mandatory services.

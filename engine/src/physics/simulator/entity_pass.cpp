@@ -58,6 +58,7 @@ thread_local const uint8_t* entityTeb=nullptr;
 #include "contact_source_create.inc"
 #include "contact_source_queue.inc"
 #include "contact_source_deferred.inc"
+#include "explosion_wave.inc"
 struct ThreadScope {
     const uint8_t* prior=entityTeb;
     explicit ThreadScope(uint64_t teb) {entityTeb=reinterpret_cast<const uint8_t*>(teb);}
@@ -82,6 +83,8 @@ void runSlicePhysics(LiftCpu& cpu,uint64_t target,uint64_t teb) {
     NativeTebScope thread(reinterpret_cast<const uint8_t*>(teb));
     ThreadScope scope(teb);
     switch(liftCode(target)) {
+    case 0x1827650:f1827650::lift_1827650(cpu);return;
+    case 0x1827580:f1827650::lift_1827580(cpu);return;
     case 0x104acd0:f104acd0::lift_104acd0(cpu);return;
     case 0x1079b90:f1079b90::lift_1079b90(cpu);return;
     case 0x1003f60:f1003f60::lift_1003f60(cpu);return;

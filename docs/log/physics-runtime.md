@@ -2619,3 +2619,25 @@ Their1faf9c0 child releases two source references before the base teardown.
 Complete source saved/read,existing boot bodies0unreached. No body/API
 implementation edits for this inventory; actual allocation/lifetime
 producer lineage needs explicit source audit before a standalone claim.
+
+### 2026-10-04 17:55 — native explosion-wave queue producer
+
+Complete source1827650 (285 instructions) and1827580 (37) now share one
+normal generated translation. The callback consumes RCX wave and entryRSP+28
+hit instance, reads the actual level masks, packed owner pointer and installed
+explosion metadata, then enqueues eligible wave/instance pairs into47ca660/
+47cb660. It also preserves the native preliminary damage, reference, event
+and vehicle reaction calls as required full-CPU services. Ordinary impacts
+do not write this queue; this is the source behind completion1828060.
+The original checks capacity once before its optional extra enqueue; no
+new capacity clamp or queue initialization is added.
+
+runSlicePhysics exposes both native entries; final boot routing remains
+world-owned. Existing322 instruction bodies are new, all prior physics
+units unchanged. Independent oracle mode --explosion-wave retains original
+producer/enqueue and canonical source-kind/type queries, with only explicit
+damage/reference/event boundaries controlled. Whole caller state/padding,
+queue+metadata+adjacent guards, stack, TLS, CPU outputs and service payload/
+order compare across 48,000 retained calls; numerical verdict pending.
+Four source syntax checks pass. No captured state, runtime metadata source,
+player ragdoll body choice or Game/Feel acceptance claim.

@@ -230,6 +230,10 @@ uint64_t base,rootRsp,registryLockAddress,activationOwner;unsigned scenario,curs
 uint32_t bodyTarget(uint32_t r) {return r==0x2116df0?0x2116e00:r==0x2116fc0?0x2116fd0:r==0x1dbeee0?0x33e90:r;}
 struct Site {uint32_t after,target;};
 constexpr Site sites[]={{0xa87576,0xa87810},{0xa877d6,0xa839b0},{0xa877e4,0xa83ae0},{0x1db92d9,0x33580},{0x1db9319,0x33580},{0x1db9358,0x33580},{0x1db9371,0x33580},{0x1db93a9,0x33580},{0x1db93e9,0x33580},{0x1db9429,0x33580},{0x1db9468,0x33580},{0x1db9481,0x33580},{0x1db949d,0x1fabcc0},{0x20e7ad9,0xa84250},{0x20e7aed,0xa9c120},{0x11093c4,0x61e0},{0x11093d2,0x61e0},{0x20e8477,0xa84dd0},{0x20e8482,0x20e7ef0},{0x20e84c0,0xa80f50},{0x20e84cf,0x20e84f0},{0x20e85af,0xa91950},{0x1dc307e,0x51226fc},{0x1dc30e0,0x51226fc},{0x1dc3147,0x51226fc},{0x1dc32c8,0xa9b510},{0x1dc332a,0x33e90},{0x1dc338a,0x784030},{0x1dc2d8b,0xa8cbf0},{0x1dc2ef1,0x33e90},{0x1dc2fb7,0x33e90},{0x1dbdf28,0x2a9ab0},{0x1dbe193,0xa84e90},{0x1dbe1a4,0xa84ed0},{0x1dbe1d9,0xa97770},{0x1dbe1e6,0xa84e90},{0x1dbe200,0xa84ed0},{0x1dbe233,0xa85280},{0x1dbe239,0x51226a4},{0x1dbe275,0xa84e90},{0x1dbe283,0xa84ed0},{0x1dbe2a6,0xa85280},{0x1dbe35c,0xa85280},{0x1dbe362,0x51226a4},{0x1dbe39a,0xa97770},{0x1dbe3a7,0xa84e90},{0x1dbe3bc,0xa84ed0},{0x1dbe3f2,0xa85280},{0x1dbe411,0xc1ac90},{0x1dbc0bf,0xa4b5b0},{0x1dbc16d,0xa9cc10},{0x1dbc1d7,0x132ff90},{0x1dbc1e7,0x6280},{0x1dbc21e,0x51226fc},{0x1dbc250,0xa859e0},{0x1dbc267,0xa9cc30},{0x1dbc279,0xa9ccc0},{0x1dbc3ba,0xc1ea30},{0x1dbc3d7,0x20e8370},{0x1dbc413,0xa9c320},{0x1dbc458,0xa9c290},{0x1dbc473,0x62a0},{0x1dbc494,0x1fab960},{0x1dbc4b3,0x1fabcc0},{0x1dbc54a,0x6280},{0x1dbc5ba,0x55e0a0},{0x1dbfaf8,0x1dbe4f0},{0x1dbfbc9,0x7220},{0x1dbfc0d,0xa31cf0},{0x1dbfc37,0x7220},{0x1dbfc82,0xa31cf0},{0x1dbfdd4,0x97f9f0},{0x1dbfde9,0x9777c0},{0x1dbfe3f,0x1b38870},{0x1dbfe9a,0x1dbe8f0},{0x1dbffb7,0x9728f0},{0x1dbffbf,0x97e250},{0x1dc000b,0x2a9ab0},{0x1dc0039,0x9fffb0},{0x1dc014a,0x1dbddb0},{0x1dc0240,0x966a80},{0x1dc03a2,0x966a80},{0x1dc03dd,0xa821c0},{0x1dc04ac,0x20e84a0},{0x1dc04c9,0x783ef0},{0x1dc04e7,0x20e84a0},{0x1dc0507,0x783ef0},{0x1dc05c2,0x51226d4},{0x1dc060e,0xcccb10},{0x1dc0624,0x18a0},{0x1dbc8f5,0x1da2f30},{0x1dbc90b,0xa917e0},{0x1dbc9e9,0x93f540},{0x1dbca24,0xc1eab0},{0x1dbca48,0xc6fd40},{0x1dbca59,0x1da2f30},{0x1dbca75,0xc67000},{0x1dbca7f,0xa917e0},{0x1dbcb5d,0x93f540},{0x1dbcb97,0x1dc1d10},{0x1dc1d46,0x93f560},{0x1dc1d7a,0x1e1e800},{0x966aa2,0x1b5f3d0},{0x1dbe54e,0x966a80},{0x1dbe56a,0xc1ea30},{0x1dbe580,0xc1ea30},{0x1dbe5a8,0x1dbc870},{0x1dbe5cb,0x1dbc870},{0x1dbe98e,0xa84e90},{0x1dbe99c,0xa84ed0},{0x1dbe9b7,0xa85280},{0x1dbe9f3,0xa84e90},{0x1dbea01,0xa84ed0},{0x1dbea36,0xa85280},{0x1dc33f0,0x1dbddb0},{0x1dc3402,0x1dbddb0},{0x1dc35fb,0x97e1a0},{0x1dc3653,0x97e160},{0x1dc36c3,0xa97770},{0x1dc3703,0xa97770},{0x1dc370b,0x2a9ab0},{0x1dc3757,0xa97770},{0x1dc377b,0xa97770},{0x1dc379f,0xa97770},{0x1dc37c2,0xa97770},{0x1dc37ee,0xa97770},{0x1dc3838,0x1dbcf10},{0x1dc3a04,0x72120},{0x1dc3a0e,0x11a530},{0x1dc3a22,0xa97770},{0x1dc3a3e,0xa97770},{0x1dc3a74,0xa97770},{0x1dc33f0,0x1dbddb0},{0x1dc3402,0x1dbddb0},{0x1dc35fb,0x97e1a0},{0x1dc3653,0x97e160},{0x1dc36c3,0xa97770},{0x1dc3703,0xa97770},{0x1dc370b,0x2a9ab0},{0x1dc3757,0xa97770},{0x1dc377b,0xa97770},{0x1dc379f,0xa97770},{0x1dc37c2,0xa97770},{0x1dc37ee,0xa97770},{0x1dc3838,0x1dbcf10},{0x1dc3a04,0x72120},{0x1dc3a0e,0x11a530},{0x1dc3a22,0xa97770},{0x1dc3a3e,0xa97770},{0x1dc3a74,0xa97770},{0x1dc344b,0x6120},{0x1dc347d,0x6120},{0x1dbce4f,0xa977d0},{0x1dbddfc,0x132ff90},{0x1dbde1a,0x61e0},{0x1dbde2f,0x61e0},{0x1dbde50,0x10079e0},{0x1dbde8a,0xff1b00},{0x1dbde9b,0x1dbce10},{0x1dc1e4b,0x98c610},{0x1dc1e77,0x98c610},{0x1dc3c7a,0x33580},{0x1dc3c97,0x33580},{0x1dbed5f,0x132ff90},{0x1dbed6d,0x132ff90},{0x1dbed7e,0x1dbedb0},{0x1dbee7c,0x1fabcc0},{0x1dbeea9,0xa9cc10},{0x1db95cf,0xcd1a60},{0x1db9749,0xa4b5b0},{0x1db976b,0xa84ed0},{0x1db977d,0xa84ed0},{0x1db97a0,0x6120},{0x1db97ac,0x6180},{0x1db97cb,0x6120},{0x1db97d7,0x6180},{0x1db97f6,0x6120},{0x1db9802,0x6180},{0x1db9821,0x6120},{0x1db982d,0x6180},{0x1db9869,0x18b0},{0x1db98fd,0x47b70},{0x1db9907,0x11a530},{0x1db9917,0xa97770},{0x1db99e9,0xa97770},{0x1db9a02,0xa84ed0},{0x1db9a14,0xa84ed0},{0x1db9a26,0xa84ed0},{0x1db9a38,0xa84ed0},{0x1db9a4a,0xa84ed0},{0x1db9a5c,0xa84ed0},{0x1db9a6e,0xa84ed0},{0x1db9a80,0xa84ed0},{0x1db9a92,0xa84ed0},{0x1db9aa4,0xa84ed0},{0x1db9ab6,0xa84ed0},{0x1db9ac8,0xa84ed0},{0x1db9ada,0xa84ed0},{0x1db9aec,0xa84ed0},{0x1db9afe,0xa84ed0},{0x1db9b10,0xa84ed0},{0x1db9b22,0xa84ed0},{0x1db9b34,0xa84ed0},{0x1db9b46,0xa84ed0},{0x1db9b5d,0xa821c0},{0x1db9b71,0xa821c0},{0x1db9b85,0xa821c0},{0x1db9b9f,0xa97770},{0x1db9bb9,0xa97770},{0x1db9bd3,0xa97770},{0x1db9bed,0xa80f50},{0x1dc2031,0x51226fc},{0x1dc208c,0x51226fc},{0x1dc20f2,0x1dc2d40},{0x1dc21cd,0x1dbcf10},{0x1dc21e7,0x1dbcf10},{0x1dc21ff,0x1b660c0},{0x1dc2241,0x1b660c0},{0x1dc2280,0xd45050},{0x1dc228e,0x2e4210},{0x1dc22e1,0x97e880},{0x1dc2302,0x1109390},{0x1dc230f,0x1109390},{0x1dc233a,0xd45050},{0x1dc2348,0x2e4210},{0x1dc23a1,0x97e880},{0x1dc23c5,0x61e0},{0x1dc23d1,0x61e0},{0x1dc24e9,0xa12360},{0x1dc24f1,0x1dbddb0},{0x1dc2512,0x1dbed40},{0x1dc251d,0x1dbed40},{0x1dc253f,0x6e60},{0x1dc25b4,0x6e60},{0x1dc26d3,0xa4b5b0},{0x1dc26e0,0xa4b5b0},{0x1dc2734,0x1dbcf10},{0x1dc274e,0x1dbcf10},{0x1dc27c9,0x33e90},{0x1dc27d9,0x33e90},{0x1dc28b5,0xa12360},{0x1dc28bd,0x1dbddb0},{0x1dc28dd,0x1109390},{0x1dc28ee,0x1109390},{0x1dc2953,0x1dc2ff0},{0x1dc29cf,0x1dbecb0},{0x1dc2a25,0x1dbefc0},{0x1dc2a50,0x33e90},{0x1dc2a5f,0x33e90},{0x1dc2ac2,0x1dc33a0},{0x1dc2af9,0x1dbfa30},{0x1dc2b12,0x1dc3c10},{0x1dc2b54,0x1dbfa30},{0x1dc2b61,0x1dc1eb0},{0x1dc2bfd,0x1dbdec0},{0x1dc2c0b,0x97f5b0},{0x1dc2c13,0x97f5a0},{0x1dc2c90,0x1dbdec0},{0x1dc2c9e,0x97f5b0},{0x1dc2ca6,0x97f5a0},{0x1dc2cb3,0x1dc3bc0},{0x1dc2cf5,0x1dbfa30},{0x1dc2d1a,0x1dc1de0},{0x1dc2d33,0x1dc3c60},{0x1dbefbe,0x33e90},{0x104bc38,0x104c0b0},{0x104bdd4,0xc45f10},{0x104be39,0xb5ba80},{0x104be45,0x104bf30},{0x104be58,0x69c0},{0x104be92,0xb5ba80},{0x104beb4,0x104bf30},{0x104bf21,0x69c0},{0x104c148,0xc1c460},{0x104c181,0xc1c460},{0x104bfc0,0xb9e900},{0x104c06f,0xb9e970},{0x1071e7a,0x1caf430},{0x1071f17,0x6160},{0x1071f44,0x6160},{0x1071f67,0x61a0},{0x1071f95,0x1caf430},{0x1071fc5,0x61a0},{0x104b3b7,0x71a0},{0x104b3de,0x71a0},{0x104b471,0x1071d60},{0x104b573,0x6f40},{0x104b62b,0x6f40},{0x104b6a8,0x1035640},{0x104b6fc,0x1035640},{0x104b727,0x6120},{0x104b73a,0x2e4210},{0x104b77e,0x6120},{0x104b79b,0x2e4210},{0x104b872,0x1dbeee0},{0x104b8c6,0x1dbeee0},{0x104b8e6,0x6120},{0x104b91d,0x6120},{0x104b9a7,0x6120},{0x104b9d0,0x6120},{0x104baad,0x1071e10},{0x104bbe9,0x104bc10},{0x104bc05,0x1dc1f50},{0x104ad0e,0x1074260},{0x104ad24,0x104af80},{0x104ad9a,0x1074260},{0x104adb5,0x104af80},{0x1079bc4,0x6160},{0x1003fba,0x1ef7b50},{0x13bf545,0x13bd360},{0x13bf552,0x13bd360},{0x13bf55f,0x13bd360},{0x13bf56c,0x13bd360},{0x13bf579,0x13bd360},{0x13bf586,0x13bd360},{0x13bf593,0x13bd360},{0x13bf5a0,0x13bd360},{0x13bf5ad,0x13bd360},{0x13bf5ba,0x13bd360},{0x13bf5c7,0x13bd360},{0x13bf5d4,0x13bd360},{0x13bf5e1,0x13bd360},{0x13bf5ee,0x13bd360},{0x13bf5fb,0x13bd360},{0x13bf608,0x13bd360},{0x13bf615,0x13bd360},{0x13bf622,0x13bd360},{0x13bf62f,0x13bd360},{0x13bf63c,0x13bd360},{0x13bf649,0x13bd360},{0x13bf656,0x13bd360},{0x13bf663,0x13bd360},{0x10485da,0xc1c3b0},{0x10485eb,0xc1c3b0},{0x1079b74,0x6140},{0x1034ba5,0x1ec9220},{0x1034bcc,0x1ec9250},{0x1047f25,0x1047d90},{0x1047f44,0x13bf4f0},{0x1047f88,0xebb710},{0x1047f9f,0x241aa30},{0x1047fb5,0xebb710},{0x1047fcc,0x241aa30},{0x1047feb,0xfed690},{0x104807b,0x10485c0},{0x10480b2,0x7142e0},{0x10480cd,0x66e0},{0x10480e1,0x7142e0},{0x10480f2,0x60c0},{0x1048119,0x6ee0},{0x1048166,0x7142e0},{0x1048185,0x66e0},{0x104819d,0x7142e0},{0x10481ae,0x60c0},{0x104821b,0x6f00},{0x1048230,0x10485c0},{0x104826c,0x7142e0},{0x1048287,0x66e0},{0x104829f,0x7142e0},{0x10482b0,0x60c0},{0x1048303,0x6f20},{0x1048319,0x10485c0},{0x1048357,0x7142e0},{0x1048373,0x66e0},{0x104838b,0x7142e0},{0x104839c,0x60c0},{0x10483ed,0x6ee0},{0x104841e,0x7142e0},{0x1048439,0x66e0},{0x1048451,0x7142e0},{0x1048462,0x60c0},{0x104847e,0x2116df0},{0x1048495,0x1079b40},{0x10484fc,0x105e610},{0x1048553,0x33580},{0x1048572,0x1034b90},{0x10485a0,0x1448b0},{0x1049b46,0x241aa30},{0x1049bb9,0x1ec9220},{0x1049c40,0x1ec9250},{0x1049d2e,0xe869a0},{0x1049d43,0xdb2000},{0x1049d6a,0x76a0},{0x1049d88,0x7220},{0x1049e49,0xd45110},{0x1049ec6,0xe08af0},{0x1049f16,0xde5620},{0x1049f79,0xa15340},{0x1049fc1,0xdd2960},{0x1049ff2,0xc1c460},{0x104a003,0x61c0},{0x104a07e,0x12cd100},{0x104a0cd,0xd47b80},{0x104a16d,0xe1eae0},{0x104a19c,0xc1c3b0},{0x104a1c6,0xc1c3b0},{0x104a239,0x6120},{0x104a250,0x6120},{0x104a2f9,0x66c0},{0x104a31a,0x66c0},{0x104a397,0x61a0},{0x104a3ac,0x6180},{0x104a3e0,0xd45110},{0x104a435,0xa000},{0x104a4f2,0xe1eae0},{0x104a522,0xe1eae0},{0x104a537,0xc1c460},{0x104a548,0x61c0},{0x104a583,0xc45300},{0x104a5bd,0xc1c3b0},{0x104a5d2,0xc1c3b0},{0x104a61f,0xc45300},{0x104a65c,0xff8440},{0x104a689,0xdce9d0},{0x104a6c3,0xe1eae0},{0x104a762,0x1b450c0},{0x104a791,0x6320},{0x104a7b2,0x21187d0},{0x104a7cc,0x21134c0},{0x104a7ea,0x2112c50},{0x104a815,0x7300},{0x104a83d,0x241aa30},{0x104a99d,0x7142e0},{0x104a9b9,0x66e0},{0x104a9cd,0x7142e0},{0x104a9de,0x6160},{0x104aa0a,0x6dc0},{0x104aa47,0x6de0},{0x104aa8a,0x33e90},{0x104aaa2,0xc1c140},{0x104aaba,0x1115a50},{0x104aad7,0x2116fc0},{0x104aae0,0x1831730},{0x104aaf0,0xe53fd0},{0x104ab32,0x1b42350}};
+// Native explosion-wave service call return sites; queue producer calls remain unpatched.
+constexpr Site waveSites[]={{0x1827741,0x111d700},{0x182782b,0x1827c80},
+    {0x18278b4,0x1827e40},{0x1827950,0x33e90},{0x18279c8,0x1828000},
+    {0x18279fb,0xb846d0},{0x1827a0d,0x33580},{0x1827aa1,0x1827ad0}};
 struct Global {uint32_t rva,size;};
 constexpr Global globals[]={{0x289dc90,8},{0x4f1c8e8,0x50},{0x3fa05a8,8},{0x2947200,1},{0x3fa37b9,1},{0x3fa02a4,4},{0x3f89650,8},{0x3fa3280,12},{0x3fa37bc,8},{0x3fa02a8,1},{0x3fa0514,4},{0x4f1c8f8,4},{0x4f33f10,8},{0x4f3ff30,0x400},{0x4f40330,4},{0x3fa3278,8},{0x49aef30,0x1e20},{0x3fa0400,0x78},{0x3fa3180,8},{0x4f3ff20,4},{0x4f33f20,0xc000},{0x2943e84,4},{0x289c230,8},{0x4f2eb00,4},{0x499c6c0,4},{0x4992ac0,0x9c00},{0x49f09b7,1},{0x2943efc,4},{0x2943e34,1},{0x47125d8,4},{0x51226a4,8},{0x51226e4,8},{0x4f1c920,8},{0x4f1c8fc,4},{0x2943de4,4},{0x2943df0,4},{0x2943df8,1},{0x2943e10,4},{0x2943e14,4},{0x49aedf0,1},{0x49aedf4,4},{0x49aef08,8},{0x51226d4,8},{0x3f4afe0,8},{0x434a958,8},{0x3e31f28,1},{0x2943c50,2},{0x2943e40,8},{0x2943e48,8},{0x2943e50,8},{0x2943e58,8},{0x2943e60,8},{0x3f3de80,8},{0x3f9fee0,8},{0x499df18,2},{0x499df1a,2},{0x49aee08,8},{0x49aee10,8},{0x49aee18,8},{0x49aee20,8},{0x49aee28,4},{0x49aef10,8},{0x49aef18,8},{0x49aef20,8},{0x499df10,8},{0x2943dc8,4},{0x2943dcc,4},{0x2943dd4,1},{0x2943de8,4},{0x49aedf1,1},{0x499e3e0,0xf000},{0x3fa02a0,4},{0x4ef0ac0,8},{0x3d73d58,8},{0x3d73d60,8},{0x4454660,8},{0x4efab50,16},{0x4efaba4,8},{0x3e31acc,4},{0x2e97268,4},{0x2e97270,4},{0x4469f18,8},{0x4714314,4},{0x47143b4,4},{0x47148e4,4},{0x4714944,4},{0x4714014,4},{0x47140b4,4},{0x4714824,4},{0x2e9726c,1},{0x4ef0468,8},{0x4f45dd8,8},{0x28d4b60,4},{0x28efec8,1},{0x2926200,8},{0x2927080,8},{0x2e977e0,8},{0x2e9829c,4},{0x4359a30,8},{0x4455ef0,384},{0x4468af0,4},{0x4468b00,4},{0x4468c90,32},{0x4468dd0,4},{0x44696b8,8},{0x44696c0,8},{0x44696f0,8},{0x446971d,1},{0x4469720,1},{0x4469724,4},{0x4728790,1},{0x481dd50,8},{0x481dd50,16},{0x4ef0ab8,8},{0x4f45e08,8},{0x51226fc,8}};
 struct Heap {
@@ -300,6 +304,8 @@ void prepareRecordInputs(RecordInputs& inputs,unsigned caseIndex,uint64_t descri
     std::copy(epochs[caseIndex%epochs.size()].begin(),epochs[caseIndex%epochs.size()].end(),inputs.clock.begin()+4);
 }
 struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
+    bool explosionWave=false;
+    uint64_t waveQueries=0,wavePredicates=0;
     bool constructedManager=false;
     bool actualRegistry=false;
     bool registryActivation=false;
@@ -348,6 +354,31 @@ struct Services:tse::traffic::TrafficServices,tse::audio::AmbientMathServices {
     uint64_t checks=0,responseUpdates=0,responseTails=0,configAllocations=0,configFallbacks=0,modelReferences=0,recordReleases=0,childLookups=0,recordMaterialQueries=0,severityCurves=0,reactionSources=0,predicateTails=0,sourceAllocations=0,sourceBindings=0,sourceTails=0,reactionEvents=0,reactionAllocations=0;
     void call(LiftCpu& c,uint64_t target,bool import) override {
         const auto r=uint32_t(target-base);const auto sp=c.g[4];
+        if(explosionWave) {
+            if(import)std::abort();
+            if(r==0x1827de0||r==0xb81ef0) {
+                tse::boot::CallbackRegisters registers;
+                std::memcpy(registers.xmm.data(),c.x,sizeof c.x);std::memcpy(registers.gpr.data(),c.g,sizeof c.g);
+                tse::boot::runCallback(sp,target,registers);
+                std::memcpy(c.x,registers.xmm.data(),sizeof c.x);std::memcpy(c.g,registers.gpr.data(),sizeof c.g);
+                if(r==0x1827de0)++waveQueries;else ++wavePredicates;return;
+            }
+            bool known=false;for(auto site:waveSites)known|=r==site.target&&rd<uint64_t>(sp)==base+site.after;
+            if(!known)std::abort();
+            Event event{};event.target=r;std::memcpy(event.g.data(),c.g,sizeof c.g);std::memcpy(event.x.data(),c.x,sizeof c.x);
+            if(r==0xb846d0)std::memcpy(event.payload.data(),reinterpret_cast<void*>(c.g[2]),0x24);
+            events.push_back(event);
+            switch(r) {
+            case 0x111d700:c.g[0]=(scenario/18)&1;break;
+            case 0x1827e40:c.x[0]=simd::set_ss(float(1+scenario%7));break;
+            case 0x1828000:c.x[0]=simd::set_ss(float(scenario%9)-2.0f);break;
+            case 0x33e90:wr<uint64_t>(c.g[1],c.g[2]);break;
+            case 0x33580:wr<uint64_t>(c.g[2],0);break;
+            case 0x1827c80:case 0x1827ad0:case 0xb846d0:break;
+            default:std::abort();
+            }
+            return;
+        }
         if(registryStartup) {
             if(import||r!=0x18a0)std::abort();
             const auto index=rd<uint32_t>(registryStartupCounter);
@@ -1707,6 +1738,10 @@ extern "C" void entityServiceBody() {
         services.call(entityCallCpu,base+target,false);return;
     }
     const auto after=rd<uint64_t>(entityCallCpu.g[4])-base;
+    if(services.explosionWave) {
+        for(auto site:waveSites)if(after==site.after){services.call(entityCallCpu,base+site.target,false);return;}
+        std::fprintf(stderr,"native wave callback after%llx\n",(unsigned long long)after);std::abort();
+    }
     if(services.registryStartup) {
         if(after!=0xa76edf&&after!=0x20e7993)std::abort();
         services.call(entityCallCpu,base+0x18a0,false);return;
@@ -2901,7 +2936,159 @@ int contactConstruction() {
         destroyed!=400||!referenceReleases||!sourceReleases||!registryRemovals||!handleRemovals||!queueAppends||!capacityScans||!clearedQueuedSources?1:0;
 }
 }
+namespace {
+int explosionWaveProducer() {
+    struct alignas(16) State {
+        std::array<uint8_t,0x50> wave{};
+        alignas(16) std::array<uint8_t,0x80> sourceInstance{},hitInstance{};
+        std::array<uint8_t,0x1b0> source{};
+        std::array<uint8_t,0x1800> owner{};
+        std::array<uint8_t,0x600> model{};
+        std::array<uint8_t,0x100> intelligence{},level{};
+        std::array<std::array<uint8_t,0x30>,3> levelObjects{};
+        std::array<std::array<uint8_t,0x88>,3> metadata{};
+        std::array<std::array<uint8_t,0x28>,3> sourceKinds{};
+        std::array<uint64_t,3> sourceKindPointers{};
+        bool operator==(const State& other) const {return std::memcmp(this,&other,sizeof *this)==0;}
+    } state;
+    // Adjacent queue/metadata guards, live dictionary header and override byte remain visible.
+    constexpr std::array<Global,3> waveGlobals{{{0x47ca650,0x10b0},{0x47ce460,0x30},{0x29cb211,1}}};
+    auto save=[&] {
+        std::vector<uint8_t> bytes;
+        for(auto span:waveGlobals) {
+            const auto* source=reinterpret_cast<const uint8_t*>(base+span.rva);
+            bytes.insert(bytes.end(),source,source+span.size);
+        }
+        return bytes;
+    };
+    auto restore=[&](const std::vector<uint8_t>& bytes) {
+        size_t offset=0;for(auto span:waveGlobals){std::memcpy(reinterpret_cast<void*>(base+span.rva),bytes.data()+offset,span.size);offset+=span.size;}
+    };
+    std::array<uint32_t,8> targets{0x111d700,0x1827c80,0x1827e40,0x33e90,0x1828000,0xb846d0,0x33580,0x1827ad0};
+    std::array<std::array<uint8_t,14>,8> original{};
+    for(unsigned index=0;index<targets.size();++index) {
+        std::memcpy(original[index].data(),reinterpret_cast<void*>(base+targets[index]),14);
+        patch(base+targets[index],reinterpret_cast<uint64_t>(&entityNativeCall));
+    }
+    alignas(16) std::array<uint8_t,0x2000> stack{};
+    rootRsp=ptr(stack)+stack.size()-0x108;services.explosionWave=true;
+    services.waveQueries=services.wavePredicates=0;
+    tse::NativeTebScope thread(gd::g_teb);tse::traffic::TrafficServiceScope callbacks(services);
+    std::mt19937_64 random(0x18276501827580ull);
+    uint64_t calls=0,checks=0,bad=0,queued=0,rejected=0,retained=0,damageEvents=0,references=0,releases=0;
+    std::array<uint64_t,8> serviceCalls{};
+    constexpr std::array<uint8_t,6> types{0,3,4,5,6,255};
+    constexpr std::array<uint32_t,6> ids{0,1,2,3,0xffffffffu,0x7fffffffu};
+    constexpr std::array<uint32_t,5> capacities{0,3,254,255,256};
+    for(unsigned caseIndex=0;caseIndex<12000;++caseIndex) {
+        scenario=caseIndex;
+        for(size_t offset=0;offset<sizeof state;offset+=8) {
+            const auto word=random();std::memcpy(reinterpret_cast<uint8_t*>(&state)+offset,&word,std::min(size_t(8),sizeof state-offset));
+        }
+        for(auto& byte:stack)byte=uint8_t(random());
+        for(auto span:waveGlobals)for(unsigned offset=0;offset<span.size;++offset)wr<uint8_t>(base+span.rva+offset,uint8_t(random()));
+        const auto wave=ptr(state.wave),instance=ptr(state.hitInstance),source=ptr(state.source),owner=ptr(state.owner);
+        wr<uint64_t>(wave+8,ptr(state.sourceInstance));wr<uint64_t>(wave+0x30,source);
+        wr<float>(wave+0x20,float(caseIndex%7)/4.0f);
+        constexpr std::array<uint32_t,5> strengths{0x40000000,0x40000000,0x3f800000,0,0x7fc00000};
+        wr<uint32_t>(wave+0x24,strengths[(caseIndex/97)%strengths.size()]);
+        wr<uint64_t>(base+0x4ef0468,ptr(state.level));wr<uint16_t>(ptr(state.level)+0xa,3);
+        wr<uint64_t>(ptr(state.level)+0x50,ptr(state.levelObjects));
+        wr<uint16_t>(ptr(state.sourceInstance)+0x18,0);wr<uint16_t>(instance+0x18,caseIndex%43?1:3);
+        for(auto& row:state.levelObjects) {
+            wr<uint32_t>(ptr(row)+0x10,caseIndex%47?3:0);wr<uint32_t>(ptr(row)+0x14,caseIndex%53?3:0);
+        }
+        wr<uint8_t>(instance+0x1b,caseIndex%59?2:0);
+        wr<uint32_t>(instance+0x4c,uint32_t(owner>>32));wr<uint32_t>(instance+0x5c,uint32_t(owner));
+        if(caseIndex%61==0){wr<uint32_t>(instance+0x4c,0);wr<uint32_t>(instance+0x5c,0);}
+        wr<uint64_t>(source+0x18,caseIndex%67?ptr(state.model):owner);
+        wr<uint64_t>(source+8,caseIndex%13?ptr(state.model):owner);
+        wr<uint64_t>(source+0x10,caseIndex%11?ptr(state.model):owner);
+        const auto id=ids[(caseIndex/3)%ids.size()];wr<uint32_t>(source,id);
+        wr<float>(source+0x70,float(1+caseIndex%3));
+        wr<uint64_t>(base+0x47cb668,ptr(state.metadata));wr<uint16_t>(base+0x47cb670,3);
+        for(unsigned index=0;index<state.metadata.size();++index) {
+            const auto row=ptr(state.metadata[index]);wr<float>(row+0x20,float(1+index));
+            wr<float>(row+0x38,caseIndex%5?0.0f:1.0f);
+            wr<uint8_t>(row+0x59,(caseIndex/7)&1);wr<uint8_t>(row+0x5a,(caseIndex/11)&1);
+            wr<uint8_t>(row+0x7b,uint8_t(caseIndex%9));
+        }
+        wr<float>(base+0x47cb678+0x20,2.0f);wr<float>(base+0x47cb678+0x38,0.0f);
+        wr<uint8_t>(base+0x47cb678+0x59,(caseIndex/17)&1);wr<uint8_t>(base+0x47cb678+0x5a,(caseIndex/19)&1);
+        wr<uint8_t>(base+0x47cb678+0x7b,uint8_t(caseIndex%9));
+        const auto type=types[caseIndex%types.size()];wr<uint8_t>(owner+0x28,type);wr<uint8_t>(owner+0x29,caseIndex%7?2:0);
+        wr<uint64_t>(owner+0x20,caseIndex%5?ptr(state.model):0);wr<uint8_t>(owner+0x2f8,caseIndex%3?0x80:0);
+        wr<uint32_t>(ptr(state.model)+0x18,uint32_t(caseIndex));wr<uint32_t>(ptr(state.model)+0x580,caseIndex%2?0x4000:0);
+        wr<uint64_t>(owner+0x50,caseIndex%5?ptr(state.intelligence):0);
+        wr<uint64_t>(ptr(state.intelligence)+0x48,caseIndex%3?ptr(state.model):0);
+        wr<uint64_t>(ptr(state.model),caseIndex%7?owner:0);wr<uint32_t>(ptr(state.model)+0x5c,caseIndex%5?0x402:0);
+        wr<uint8_t>(owner+0x14aa,caseIndex%2?0x10:0);wr<uint8_t>(owner+0x1128,caseIndex%3?4:0);
+        constexpr std::array<uint32_t,5> ownerFlags{0,0x900,0x10000,0x8000,0x10000};
+        wr<uint32_t>(owner+0x188,ownerFlags[(caseIndex/6)%ownerFlags.size()]);
+        wr<uint8_t>(owner+0xaec,(caseIndex/11)&1);wr<uint8_t>(owner+0xae6,(caseIndex/7)&1);
+        wr<uint8_t>(owner+0xca0,2);wr<uint8_t>(owner+0xca1,caseIndex%5?0:0xff);
+        wr<uint64_t>(owner+0xca8,caseIndex%11?ptr(state.model):rd<uint64_t>(source+8));
+        wr<uint8_t>(owner+0x147e,caseIndex%2?2:0);wr<uint32_t>(owner+0x1098,uint32_t(caseIndex%7));
+        wr<float>(owner+0x280,float(caseIndex%3)-1.0f);
+        wr<uint8_t>(base+0x29cb211,caseIndex%3?1:0);
+        for(unsigned index=0;index<3;++index) {
+            state.sourceKindPointers[index]=ptr(state.sourceKinds[index]);
+            wr<uint32_t>(ptr(state.sourceKinds[index])+0x10,100*(index+1));
+            wr<uint32_t>(ptr(state.sourceKinds[index])+0x20,index==0?6:index==1?13:1);
+        }
+        wr<uint64_t>(base+0x47ce470,ptr(state.sourceKindPointers));wr<uint16_t>(base+0x47ce478,uint16_t(caseIndex%4));
+        wr<uint32_t>(source+0x19c,caseIndex%5?100*(1+caseIndex%4):0);
+        auto count=capacities[(caseIndex/23)%capacities.size()];
+        // The source checks capacity once before its optional extra enqueue: keep both writes within256 rows.
+        if(count==255&&type==5)count=254;
+        wr<uint32_t>(base+0x47cb660,count);
+        for(auto root:std::array<uint32_t,2>{0x1827580,0x1827650}) {
+            currentRoot=root;
+            for(unsigned phase=0;phase<2;++phase) {
+                if(root==0x1827580&&rd<uint32_t>(base+0x47cb660)>=256)wr<uint32_t>(base+0x47cb660,0);
+                for(auto& word:entityInput.g)word=random();
+                for(auto& vector:entityInput.x){const std::array<uint64_t,2> words{random(),random()};std::memcpy(&vector,words.data(),16);}
+                entityInput.g[1]=wave;entityInput.g[2]=owner;entityInput.g[8]=instance;entityInput.g[4]=rootRsp;
+                wr<uint64_t>(rootRsp+0x28,instance);
+                const auto input=entityInput;const auto before=state;const auto beforeStack=stack;
+                const auto beforeGlobals=saveGlobals(),beforeWave=save();
+                std::array<uint8_t,sizeof gd::g_tls_block> beforeTls{};std::memcpy(beforeTls.data(),gd::g_tls_block,beforeTls.size());
+                events.clear();entityTarget=base+root;simd::setcsr(caseIndex&1?0x9f80:0x1f80);entityNativeInvoke();entityOutput.g[4]-=8;
+                const auto expected=state;const auto expectedStack=stack;const auto expectedGlobals=saveGlobals(),expectedWave=save();const auto expectedEvents=events;
+                std::array<uint8_t,sizeof gd::g_tls_block> expectedTls{};std::memcpy(expectedTls.data(),gd::g_tls_block,expectedTls.size());
+                state=before;stack=beforeStack;restoreGlobals(beforeGlobals);restore(beforeWave);std::memcpy(gd::g_tls_block,beforeTls.data(),beforeTls.size());
+                wr<uint64_t>(rootRsp,rd<uint64_t>(reinterpret_cast<uint64_t>(expectedStack.data())+stack.size()-0x108));
+                events.clear();auto actual=input;simd::setcsr(caseIndex&1?0x9f80:0x1f80);
+                tse::physics::runSlicePhysics(actual,base+root,reinterpret_cast<uint64_t>(gd::g_teb));
+                auto check=[&](bool pass,const char* label){++checks;if(!pass&&bad++<12)std::printf("wave case%u root%x phase%u %s differs\n",caseIndex,root,phase,label);};
+                check(state==expected,"whole state/padding");check(stack==expectedStack,"whole stack");check(saveGlobals()==expectedGlobals,"globals");
+                check(save()==expectedWave,"whole queue/metadata/guards");check(events==expectedEvents,"service CPU/payload/order");
+                check(std::memcmp(gd::g_tls_block,expectedTls.data(),expectedTls.size())==0,"TLS");
+                for(unsigned index=0;index<16;++index){check(actual.g[index]==entityOutput.g[index],"GPR");check(std::memcmp(&actual.x[index],&entityOutput.x[index],16)==0,"XMM");}
+                const auto oldCount=rd<uint32_t>(base+0x47cb660); // Queue is now the portable result of this retained call.
+                const auto beforeCount=rd<uint32_t>(reinterpret_cast<uint64_t>(beforeWave.data())+0x1010);
+                queued+=oldCount>beforeCount?oldCount-beforeCount:0;rejected+=oldCount==beforeCount;
+                retained+=phase==1&&oldCount>beforeCount;
+                for(const auto& event:events)for(unsigned index=0;index<targets.size();++index)serviceCalls[index]+=event.target==targets[index];
+                damageEvents+=std::count_if(events.begin(),events.end(),[](const auto& e){return e.target==0xb846d0;});
+                references+=std::count_if(events.begin(),events.end(),[](const auto& e){return e.target==0x33e90;});
+                releases+=std::count_if(events.begin(),events.end(),[](const auto& e){return e.target==0x33580;});++calls;
+            }
+        }
+    }
+    services.explosionWave=false;
+    for(unsigned index=0;index<targets.size();++index)std::memcpy(reinterpret_cast<void*>(base+targets[index]),original[index].data(),14);
+    std::printf("explosion wave: %llu retained roots/%llu queued/%llu rejected/%llu retained appends/%llu damage events/%llu references+%llu releases/%llu wholeCPU-stack-TLS-state-order checks/%llu differences%s (original producer+enqueue+canonical queries intact; damage/reference/event services controlled)\n",
+        (unsigned long long)calls,(unsigned long long)queued,(unsigned long long)rejected,(unsigned long long)retained,
+        (unsigned long long)damageEvents,(unsigned long long)references,(unsigned long long)releases,(unsigned long long)checks,(unsigned long long)bad,bad?"":" PASS");
+    for(unsigned index=0;index<targets.size();++index)std::printf("wave service%x=%llu\n",targets[index],(unsigned long long)serviceCalls[index]);
+    std::printf("canonical source-kind queries%llu/type predicates%llu\n",(unsigned long long)services.waveQueries,(unsigned long long)services.wavePredicates);
+    return bad||calls!=48000||!queued||!rejected||!retained||!damageEvents||references!=releases||!services.waveQueries||!services.wavePredicates||
+        std::any_of(serviceCalls.begin(),serviceCalls.end(),[](auto count){return count==0;})?1:0;
+}
+}
 int main(int argc,char** argv) {
+    const bool explosionWave=argc==3&&std::string(argv[2])=="--explosion-wave";
     const bool construction=argc==3&&std::string(argv[2])=="--contact-construction";
     const bool registry=argc==3&&std::string(argv[2])=="--contact-registry";
     const bool activation=argc==3&&std::string(argv[2])=="--contact-activation";
@@ -2913,12 +3100,13 @@ int main(int argc,char** argv) {
     const bool registryRecordsParent=argc==3&&std::string(argv[2])=="--contact-registry-records-parent";
     const bool registryPose=argc==3&&std::string(argv[2])=="--contact-registry-pose";
     const bool registryLeaves=argc==3&&std::string(argv[2])=="--contact-registry-leaves";
-    if(argc!=2&&!construction&&!registry&&!activation&&!registryUpdate&&!registrySources&&!registryLeaves&&!registryPose&&!registryRecordsParent&&!registryRecords&&!registryBanks&&!registryStartup&&!(argc==4&&std::string(argv[2])=="--contact-manager"))return 2;
+    if(argc!=2&&!explosionWave&&!construction&&!registry&&!activation&&!registryUpdate&&!registrySources&&!registryLeaves&&!registryPose&&!registryRecordsParent&&!registryRecords&&!registryBanks&&!registryStartup&&!(argc==4&&std::string(argv[2])=="--contact-manager"))return 2;
     gd::load_images(argv[1]);const auto& image=gd::g_exe;base=image.base;
     if(argc==4)return contactManagerSnapshots(argv[3]);
     uint64_t priorGs=0;if(syscall(SYS_arch_prctl,ARCH_GET_GS,&priorGs))return 2;
     struct RestoreGs {uint64_t prior;~RestoreGs(){if(syscall(SYS_arch_prctl,ARCH_SET_GS,prior))std::abort();}} restoreGs{priorGs};
     gd::thread_setup();
+    if(explosionWave)return explosionWaveProducer();
     if(construction)return contactConstruction();
     if(registry)return contactRegistry();
     if(activation)return contactActivation();
