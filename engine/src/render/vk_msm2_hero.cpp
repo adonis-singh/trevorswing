@@ -365,7 +365,7 @@ void skinHero(Programs& gpu,const std::vector<uint32_t>& skinProgram,Msm2Hero& h
 uint32_t drawHero(Programs& gpu, const std::vector<uint32_t>& skinProgram, Msm2Hero& hero, HeroFrame& frame, HeroTargets& targets,
                   HeroGpu* residency,bool skinPrepared) {
     for(const auto& part:hero.parts)for(const auto& material:part.materials)if(material.fur)
-        throw std::invalid_argument("native fur requires explicit per-mesh batch/state and shadow26 inputs: "+material.path);
+        throw std::invalid_argument("native fur requires explicit per-mesh batch/state and graphless caster inputs: "+material.path);
     if (residency && (residency->hero != &hero || !targets.resident)) throw std::runtime_error("resident hero/target set differs");
     auto* resident = targets.resident;
     const bool preserveDepth = targets.preserveDepth;

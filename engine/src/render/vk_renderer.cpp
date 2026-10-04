@@ -1297,7 +1297,7 @@ struct Renderer::Impl {
         }
         if(character.suit->Parts()!=nativeHero->parts.size())throw std::invalid_argument("native suit part count differs");
         for(const auto& part:nativeHero->parts)for(const auto& material:part.materials)if(material.fur)
-            throw std::invalid_argument("native fur per-mesh LoD/wind and shadow26 inputs are not hosted: "+material.path);
+            throw std::invalid_argument("native fur per-mesh LoD/wind and graphless caster inputs are not hosted: "+material.path);
         if(!nativeFrame)nativeFrame=std::make_unique<vk::HeroFrameGpu>(*nativePrograms,*nativeHero,
                                     uint32_t(cam.width),uint32_t(cam.height),msm2Dir,programCache);
         else nativeFrame->resize(*nativePrograms,uint32_t(cam.width),uint32_t(cam.height));

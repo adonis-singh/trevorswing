@@ -7,6 +7,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <random>
+#include <asm/prctl.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #define MSABI __attribute__((ms_abi))
 // Enter the original LoD block with its actual source registers/frame locals.
 // Its original 2c92540/2b4b370/2b597e0/2b596e0 helpers remain untouched.
@@ -437,5 +440,80 @@ int main() {
     simd::setcsr(savedCsr);differences+=deviceDifferences;
     std::printf("native device sampler:200000 whole original shim cases/%zu retained+physical/cache/lifetime words/%zu differences,%zu marker paths\n%s\n",
                 deviceChecks,deviceDifferences,marked,deviceDifferences?"FAIL":"PASS");
+    // Original full2ae02d0 with initialized name guards/TLS. Actual307b620 hashes
+    // the installed names; only cold CRT guard initialization is outside this proof.
+    constexpr std::array<uint32_t,15> strings{0x5d43b50,0x5d43b60,0x5d43b78,0x5d43b88,0x5d43b98,
+        0x5d43ba8,0x5d43bb8,0x5d43bd0,0x5d43be8,0x5d43bf8,0x5d43c10,0x5d43c28,0x5d43c38,0x5d43c48,0x5d43c58};
+    std::array<uint32_t,15> ids;
+    using Hash=uint32_t(MSABI*)(const char*,uint32_t);
+    const auto hash=reinterpret_cast<Hash>(image.va(0x307b620));
+    for(size_t field=0;field<ids.size();++field) {
+        ids[field]=hash(reinterpret_cast<const char*>(image.va(strings[field])),0xedb88320);
+        put(reinterpret_cast<void*>(image.va(0xbd511e8+uint32_t(field)*8)),0,ids[field]);
+        put(reinterpret_cast<void*>(image.va(0xbd511ec+uint32_t(field)*8)),0,uint32_t(0));
+    }
+    std::array<uint8_t,0x100> teb{};std::array<uint8_t,0x180> tls{};
+    const uint64_t tlsPointer=reinterpret_cast<uint64_t>(tls.data());
+    put(teb.data(),0x58,reinterpret_cast<uint64_t>(&tlsPointer));put(tls.data(),0x160,uint32_t(INT32_MAX));
+    put(reinterpret_cast<void*>(image.va(0xc349cf0)),0,uint32_t(0));
+    uint64_t priorGs;if(syscall(SYS_arch_prctl,ARCH_GET_GS,&priorGs)||syscall(SYS_arch_prctl,ARCH_SET_GS,teb.data()))std::abort();
+    using Parameters=void(MSABI*)(const void*,const void*,uint32_t,const void*,void*);
+    const auto parameters=reinterpret_cast<Parameters>(image.va(0x2ae02d0));
+    size_t parameterChecks=0,parameterDifferences=0,aliases=0,emptyBlocks=0,negativeCounts=0;
+    constexpr std::array<size_t,7> outputOffsets{0,32,48,64,80,96,112};
+    for(uint32_t mode:{0u,0x40u,0x8000u,0x8040u}) {
+        simd::setcsr((savedCsr&~0x8040u)|mode);
+        for(uint32_t n=0;n<50000;++n) {
+            std::array<uint8_t,192> source;for(auto& byte:source)byte=uint8_t(random());
+            auto port=source;
+            const uint32_t subset=random()%5;
+            std::array<std::array<uint8_t,0x340>,2> blocks;
+            std::array<std::span<const uint8_t>,2> inputs;
+            for(size_t b=0;b<blocks.size();++b) {
+                auto& block=blocks[b];for(auto& byte:block)byte=uint8_t(random());
+                const int16_t scalarCount=n%29==0?-3:int16_t(random()%17),textureCount=n%31==0?-2:int16_t(random()%9);
+                put(block.data(),4,uint32_t(0x240));put(block.data(),8,scalarCount);put(block.data(),10,textureCount);
+                negativeCounts+=scalarCount<0 || textureCount<0;
+                for(int i=0;i<scalarCount;++i) {
+                    const size_t e=0x20+size_t(i)*0x20;const uint32_t field=random()%17;
+                    put(block.data(),e,uint32_t(random()%3==0?0:(random()%2?subset:subset+1)));
+                    put(block.data(),e+4,field<15?ids[field]:uint32_t(random()));
+                    uint32_t value=random();if(field==0 && n%3==0)value=special[random()%std::size(special)];
+                    if(field==0 && n%3==1)value=std::bit_cast<uint32_t>(float(int(random()%65)-16)/2);
+                    put(block.data(),e+16,value);
+                }
+                for(int i=0;i<textureCount;++i) {
+                    const size_t e=0x240+size_t(i)*0x20;const uint32_t field=random()%6;
+                    put(block.data(),e,uint32_t(random()%3==0?0:(random()%2?subset:subset+1)));
+                    put(block.data(),e+4,field<4?ids[11+field]:uint32_t(random()));
+                    put(block.data(),e+16,(uint64_t(random())<<32)|random());
+                }
+                if(n%(b?13:11))inputs[b]=block;else ++emptyBlocks;
+            }
+            const size_t output=outputOffsets[n%outputOffsets.size()];aliases+=output!=0;
+            parameters(inputs[0].empty()?nullptr:inputs[0].data(),inputs[1].empty()?nullptr:inputs[1].data(),
+                       subset,source.data()+64,source.data()+output);
+            tse::msm2FurParameters({port.data()+output,0x50},{port.data()+64,0x50},inputs[0],inputs[1],subset);
+            for(size_t word=0;word<source.size()/4;++word) {
+                uint32_t a,e;std::memcpy(&a,source.data()+4*word,4);std::memcpy(&e,port.data()+4*word,4);++parameterChecks;
+                if(a!=e && parameterDifferences++<12)
+                    std::printf("fur parameter mode%x case%u offset%zu word%zu: %08x/%08x\n",mode,n,output,word,a,e);
+            }
+        }
+    }
+    simd::setcsr(savedCsr);if(syscall(SYS_arch_prctl,ARCH_SET_GS,priorGs))std::abort();
+    size_t parameterGuards=0;
+    for(size_t kind=0;kind<5;++kind) {
+        std::array<uint8_t,0x50> base{},out{};std::array<uint8_t,12> block{};
+        if(kind==3)put(block.data(),8,int16_t(1));
+        if(kind==4)put(block.data(),10,int16_t(1)),put(block.data(),4,UINT32_MAX);
+        try {tse::msm2FurParameters({out.data(),kind==0?0x4fu:out.size()},
+                                  {base.data(),kind==1?0x4fu:base.size()},
+                                  {block.data(),kind==2?11u:block.size()},{},0);}
+        catch(const std::invalid_argument&){++parameterGuards;}
+    }
+    parameterDifferences+=parameterGuards!=5;differences+=parameterDifferences;
+    std::printf("native fur parameters:200000 original retained cases/%zu words/%zu differences,%zu aliases/%zu null blocks/%zu negative counts,guards%zu/5\n%s\n",
+                parameterChecks,parameterDifferences,aliases,emptyBlocks,negativeCounts,parameterGuards,parameterDifferences?"FAIL":"PASS");
     return differences?1:0;
 }

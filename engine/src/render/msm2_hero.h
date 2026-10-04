@@ -50,6 +50,13 @@ struct Msm2FurGpu {
 void msm2FurGpu(Msm2FurGpu& output,std::span<const uint8_t> placedFur,float drawLayers,
                uint32_t drawLengthBits,float viewWindScale);
 
+// Whole2ae02d0 after its thread-safe name initialization: copy native0x50 base,
+// then apply each resolved parameter block's scalar and texture entries in order.
+// Empty blocks mean native null. Each raw block owns its internal offset/count
+// records; texture identities remain caller-owned and are copied without lookup.
+void msm2FurParameters(std::span<uint8_t> output,std::span<const uint8_t> base,
+                       std::span<const uint8_t> first,std::span<const uint8_t> second,uint32_t subsetId);
+
 struct Msm2FurLodSettings {
     bool adaptive;
     float value250,value230,value238,value23C,value700,value334; // native globals 9f5c000 + offset

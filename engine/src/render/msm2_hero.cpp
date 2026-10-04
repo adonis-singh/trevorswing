@@ -85,6 +85,60 @@ void msm2FurGpu(Msm2FurGpu& out,std::span<const uint8_t> fur,float layers,uint32
     out.instances=simd::cvttss_si64(simd::set_ss(layers));
     out.windShader=!(strength<=0.f); // native VCOMISS(0,strength)/CMOVB also selects wind for unordered
 }
+void msm2FurParameters(std::span<uint8_t> output,std::span<const uint8_t> base,
+                       std::span<const uint8_t> first,std::span<const uint8_t> second,uint32_t subsetId) {
+    if(output.size()<0x50 || base.size()<0x50)throw std::invalid_argument("native fur parameter base/output too short");
+    const auto read=[]<class T>(std::span<const uint8_t> data,size_t offset) {
+        T value;std::memcpy(&value,data.data()+offset,sizeof(value));return value;
+    };
+    // Native307b620 initializes these case-sensitive names at bd511e8..bd51258.
+    static const auto names=[] {
+        const std::array source{"Fur_LayerCount","Fur_LoDReduction","Fur_Length","Fur_Density","Fur_OffsetScale",
+            "Fur_GlossScale","Fur_SpecularScale","Fur_TransmittanceScale","Fur_Wetness","Fur_WindStrength",
+            "Fur_WindTurbulence","Fur_BaseMap","Fur_NormalMap","Fur_GlossMap","Fur_ControlMap"};
+        std::array<uint32_t,15> result;for(size_t i=0;i<source.size();++i)result[i]=msm2::assets::NameHash(source[i]);return result;
+    }();
+    for(auto block:{first,second})if(!block.empty()) {
+        if(block.size()<12)throw std::invalid_argument("native fur parameter header too short");
+        const auto scalars=read.operator()<int16_t>(block,8),textures=read.operator()<int16_t>(block,10);
+        const uint32_t offset=read.operator()<uint32_t>(block,4);
+        if((scalars>0 && block.size()<0x20+size_t(scalars)*0x20) ||
+           (textures>0 && (offset>block.size() || block.size()-offset<size_t(textures)*0x20)))
+            throw std::invalid_argument("native fur parameter entries too short");
+    }
+    // Original overlapping source/output semantics: each 32/32/16-byte chunk
+    // loads before that chunk's store, rather than a whole-record memmove.
+    std::array<uint8_t,32> chunk;
+    for(size_t offset:{size_t(0),size_t(32),size_t(64)}) {
+        const size_t bytes=offset==64?16:32;
+        std::memcpy(chunk.data(),base.data()+offset,bytes);std::memcpy(output.data()+offset,chunk.data(),bytes);
+    }
+    for(auto block:{first,second})if(!block.empty()) {
+        for(int index=0;index<read.operator()<int16_t>(block,8);++index) {
+            const size_t entry=0x20+size_t(index)*0x20;const auto target=read.operator()<uint32_t>(block,entry);
+            if(target && target!=subsetId)continue;
+            const auto name=read.operator()<uint32_t>(block,entry+4);
+            for(size_t field=0;field<11;++field)if(name==names[field]) {
+                auto value=read.operator()<uint32_t>(block,entry+16);
+                if(field==0) {
+                    const auto positive=simd::max_ss(simd::set_ss(std::bit_cast<float>(value)),simd::setzero_ps());
+                    value=uint32_t(simd::cvttss_si64(positive));
+                }
+                std::memcpy(output.data()+field*4,&value,4);break;
+            }
+        }
+        const auto textureOffset=read.operator()<uint32_t>(block,4);
+        for(int index=0;index<read.operator()<int16_t>(block,10);++index) {
+            const size_t entry=textureOffset+size_t(index)*0x20;const auto target=read.operator()<uint32_t>(block,entry);
+            if(target && target!=subsetId)continue;
+            const auto name=read.operator()<uint32_t>(block,entry+4);
+            for(size_t field=0;field<4;++field)if(name==names[11+field]) {
+                const auto value=read.operator()<uint64_t>(block,entry+16);
+                std::memcpy(output.data()+0x30+field*8,&value,8);break;
+            }
+        }
+    }
+}
 Msm2FurLodSettings Msm2FurLodSettings::Defaults() {
     return {true,1,1,20,40,-1,1}; // installed 9f5c22c/250/230/238/23c/700/334
 }

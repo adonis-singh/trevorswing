@@ -1730,7 +1730,7 @@ home-space/source failures retained. Actual Vulkan culling4.805M colour/depth0
 and equal-depth3003120;12 current/prior native scene images byte-identical,
 Vulkan clean. Viewed fur/sampler-raster/scene-sheet.jpg:raised-arm crouches/
 rolled roofs/whitepink cone fans. Final sampler view/update, native per-frame
-LoD/wind, full fur GPU draw/resource bindings/shadow pass26 remain open; diagnostic/noFeel.
+LoD/wind, full fur GPU draw/resource bindings/voxel pass0x26 and graphless shadow selection remain open; diagnostic/noFeel.
 Complete GPU sampler fields b7ee69716:780 volume address/filter/border/bias/LOD
 cases199680 exact channels0; cache restore sampler/pipeline builds0,5 preGPU
 guards.12 native scene PNGs exact,Vulkan clean;viewed sampler-gpu sheets show
@@ -1755,7 +1755,7 @@ parts(TheEnd/Peter+Miles FlyFresh),12 native bind-rotation frames compare
 triangles/resource packets,18 guards,no resident uploads/readbacks/submissions.
 Ordinary hero PASS and12 scene PNGs exact,Vulkan clean;viewed fur/draw sheets
 show isolated hood/blue-purple gloves and rooftop crouches/cones. Actual live
-fur per-mesh LoD/wind and native shadow26 still required;diagnostic/noFeel.
+fur per-mesh LoD/wind, native voxel pass0x26 and graphless caster selection still required;diagnostic/noFeel.
 
 Native retained rope CRC/old-spline resampling/packed previous positions checked
 against20k original chains:7.67GB defined GPU bytes0. Shared790a41d9b12-frame
