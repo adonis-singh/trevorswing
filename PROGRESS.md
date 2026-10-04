@@ -3106,3 +3106,8 @@ first clock ordering, window lifecycle and complete3030 domain integration
 remain open; `frameStack()` is still gated on successful startup.
 
 2026-10-04 09:25 — world-population: canonicalcycle reset b46a7f4fa Linux/Windows+56/56PASS37.37s;50k/250k wholeCPU-banks-stack-TLS-order0,3.823M actual warm frees,positive pointer/allocator/count/capacity changes,max166calls. Original390/97B intact,production unchanged;onlyallocatorvf50 controlled. Actual bank/TLS/model producers,cold allocator,protectedstartup/live world remainrequired,no Feel. Evidence population-cycle-reset-shared-suite.log;docs/log/world-population.md.
+2026-10-04 09:41 — lead: Settings load/parser3154060/3151c30/3153f00 shared
+ecadfb9f4 Linux/Windows+nativeportable2/2PASS48.72s;30k roots/13998 native
+register restores,partial Reader+ordered calls+results+failure FP control0;
+22.164M total0/path. Portable observer corrected only; explicit diagnostic/
+unwind/platform/metadata/backing/Actor providers remain required.

@@ -1777,3 +1777,30 @@ address-dependent allocator stream differences explain totals. Existing120k
 element calls and201 embedded caller roots retained. Source typed backends/
 actual parser error boundary/resource/component/Actor hosting remain open.
 Evidence settings-array-assignment/{boolean,reset-contract} and LastTest.log.
+
+
+2026-10-04 09:41 — Native Settings load and parse failure boundary
+
+0e28b6753 ports3153f00 RunParser,3151c30 map/heap binding and full3154060
+Reader initialization/0-success result. Failure catches only the explicit
+ParseFailure emitted by the required diagnostic provider; ordinary exceptions
+remain visible. Partial parser/heap writes persist and failure restores FP
+control through the canonical portable SIMD header. Native division faults
+remain distinct; no Windows SEH/unwind implementation is claimed.
+
+Original oracle runs installed ntdll _setjmp/longjmp/register restore and
+unchanged3153f00/3151c30/3154060 bodies. Required RtlUnwind provider validates
+actual saved Frame/TargetIP/result before native restore; selector/assignment/
+diagnostic services are controlled. First portable comparison read the SIMD
+shadow after native restore instead of hardware; fixture-only ecadfb9f4 reads
+the installed _setjmp save, then checks both portable and actual control.
+Native port unchanged. Initial failure and corrected logs retained.
+
+Shared ecadfb9f4882bdc1bc4f9b2329fa1102859fa4d1 Linux/Windows +nativeportable
+2/2PASS48.72s. Each10000 callback roots/10000 bound roots/10000 loads,13998
+failure/native-restores, ordered calls/results/diagnostic text/FP control0;
+whole Reader checked for observable callback/bound roots, LoadBuffer local
+Reader deliberately not claimed. Combined22,163,786/22,163,966 checks0.
+All15 texts cover each of3 roots, four FTZ/DAZ combinations retained. Actual
+platform/metadata/type/backing/diagnostic/resource/Actor hosting still open.
+Evidence settings-parse-boundary/{headcheck.log,checks.log,fp-observer}.
