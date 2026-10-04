@@ -2449,3 +2449,23 @@ caller-home-slot address is normalized across independent call stacks. Original
 parent/UID/immediate instructions unchanged; mandatory CRT registration controlled.
 Evidence actor-manager-static. This supplies actual resource-manager construction
 for lead's pending Actor consumer; no Game Actor or playable promotion.
+
+2026-10-04 20:26 — actual settings startup consumed by Game
+
+Game now owns Msm2SettingsHost, initializes full installed Actor-scope settings
+ before creating GraphSwingAnim, and keeps the heap/context owner alive through
+Game teardown. Runtime source capacities/budgets are ready for native resource
+creation. Actual manager-backed Actor is still absent; no playable promotion.
+Shared1ad98e877 Linux/WindowsPASS, preserved unseeded1160-row pad Peter/Miles
+rc0/playing1160 each. Peter's12 motion/state columns match old trace exactly.
+Miles oldtrace307 differences start at lateStop1051; same exact script against
+immediateparent6d83f3b49 has0 differences over all1160 rows/12columns, so this
+startup change preserves behavior. Both reachJump/Fall/Swing/upright landing
+andresumeground movement; headless only, no image/Feel claim.
+Evidence game-loop/settings-game with exactarguments/hash/source/columns;
+parent run isolated the saved baseline's older implementation. No unchanged
+fullsuite repeat. Next actual resource allocator gate: checked Actor manager
+AllocateReplacement2af3e10 requires real DynamicHeapbd523b0; normal memory
+startup2af3fa0 source actor-permanent-boot.asm, narrow runtime transfer requested
+vehicle owner. Class/DDL producers available, actor creation/pool/component
+activation remain required.
