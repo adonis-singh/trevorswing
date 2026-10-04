@@ -2792,3 +2792,39 @@ parser-heap parent, but SettingsHeap→settings parse→Actor/Game still require
 those actual providers and integration. No live/Feel claim. No detached own
 jobs remain. Evidence heap-reallocate/parent.asm, source-audit.json, syntax.json, build.json,
 complete.json and settings.log; player ragdoll open.
+
+
+### 2026-10-04 20:08 — actual Actor settings startup owner
+
+Lead's reached Actor-startup dependency was missing runtime Settings/Heap
+services for the new four-container consumer. Added Msm2SettingsHost to own
+the installed image, actual native page globals, Msm2Memory, PlatformSync,
+Msm2Heap and Msm2Settings in lifetime order. Reads installed cold DDL context
+entries/IDs/count/fallback; their actual zero/NULL state is valid. Non-cold
+unbound contexts stop explicitly. Uses the installed data executable's module
+identity and initial C-locale lowercase. Parsed native Limits provide budgets;
+there is no selected budget, pool, context or thread identity. Alias/copy/pool/
+unknown callbacks remain mandatory if reached. Settings destruction runs before
+its borrowed heap, synchronization and physical backing are released.
+
+Published01da8b383→b62f12556 actual production startup first1/1PASS0.01s;
+that first run was explicitly not an original comparison. Follow-up79f988c97
+merged486b4a353, Linux/Windows headcheck and shared original1/1PASS0.36s.
+Original322e066 installed decoder→30f7ef0 Bootstrap→31543f0 InitSystem→
+3154060 parser, constructors/defaults/CRC/array and native TLSF roots intact.
+Only caller return boundary, parser diagnostics, actual OS imports and initial
+CRT locale SDK boundary are bound. Original native SettingsHeap uses its real
+PE65536-byte arena; production owns a separate real65536-byte arena. Both
+consume native allocator parents and actual OS recursive locks/thread IDs.
+
+Whole Scene/AssetManager/EngineAllocator/SystemMemory objects, all24 Limits
+rows,33 strings,7 budget queries and warning count compare exactly after only
+verified owned string/array/context pointer normalization. Original decoded
+91265 bytes equal installed SettingsSource.201 comparisons/93671 bytes0,
+capacities112640/3072,24 Limits rows,6 nonzero budgets,404 notices. Original
+normal heap teardown and runtime scope teardown complete. This removes the
+runtime settings owner gap; actual Actor creation/Game integration remains
+lead-owned. No live Actor/session/Feel claim or player ragdoll decision.
+Evidence settings-host/{startup.log,startup-result.json} and
+settings-host/original/{startup.log,startup-build.json,startup-result.json}.
+No detached own jobs or locks remain; no unchanged rerun is needed.

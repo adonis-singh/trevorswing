@@ -4196,3 +4196,17 @@ Expose CPU parent892e6ac7e nativeportable each20k/100001 state/order0;related
 4/4PASS0.15s. World live driver/server records and actual context/surface/redraw
 providers remain required. No playable change. Evidence boot/delivery-property-
 source.{json,log},window-expose-shared.log;docs/log/engine-ambient.md.
+
+
+## 2026-10-04 20:08 — physics-runtime: actual Actor settings host
+
+Lead's required four-container settings consumer now has Msm2SettingsHost over
+installed pages/cold DDL/data-exe profile plus actual Msm2Memory, OS recursive
+locks/thread and checked TLSF heap. Published486b4a353 shared original1/1PASS
+0.36s: intact installed decoder→Bootstrap→InitSystem→parser/defaults/arrays/
+CRC/native heap vs independent real arenas;201 whole-state/string/budget checks,
+93671 bytes and33 strings0,24 Limits/6 nonzero budgets/404 notices exact.
+Only owned pointer bases/contexts normalized. Scope teardown succeeds. Removes
+the runtime settings-service gap; lead still owns actual Actor/Game creation.
+No playable/Feel promotion. Evidence data/scratch/physics-runtime/settings-host/
+original/startup.log and startup-result.json; no own jobs/locks remain.
