@@ -3,6 +3,16 @@
 #include "boot.h"
 
 namespace tse::boot {
+// CMP53df036 -> PUSHFQ59629f9; retain initial guest control bits and all six CMP flags.
+class ZoneProtectionFlags {
+public:
+    explicit ZoneProtectionFlags(uint64_t initialProcessorFlags):bits_(initialProcessorFlags) {}
+    void compare32(uint32_t left,uint32_t right);
+    void push(uint64_t& rsp) const;
+    uint64_t value() const {return bits_;}
+private:
+    uint64_t bits_;
+};
 struct ProtectionServices {
     // Required physical clock boundaries. Shared SystemTime.LowPart is the
     // cached DWORD read at7ffe0014, not a fresh FILETIME, uptime or event time.
@@ -14,6 +24,9 @@ struct ProtectionServices {
     // Required actual PEB address for zone anti-debug paths (GS:60, byte+2).
     // No zero/default process page; owner retains its complete readable storage.
     std::function<uint64_t()> processEnvironmentBlock;
+    // Required guest processor state at entry, including nonarithmetic flags.
+    // The guard's CMP computes arithmetic flags; no physical host flags or fixed TF.
+    std::function<uint64_t()> processorFlags;
 };
 // Covers the source-audited cold/retained guard paths. Other instructions stop
 // explicitly. Preserves self-writes and stale native stack; never executes code.

@@ -27,6 +27,8 @@ sys.argv = ["engine/tools/lift.py", "d8c8c0", "liftedCycleGuard", "->void",
             "--extern", "1a6db12", "--gs", "gTeb",
             "--site", "21e6f9=zoneRdtsc(c,0x21e6f9);",
             "--site", "278499=zoneRdtsc(c,0x278499);",
+            "--site", "53df036=zoneCompare(c,cf,zf,sf,of,pf);",
+            "--site", "59629f9=zonePushFlags(c);",
             "--dispatch-fallback", "cycleContinuation(c,target)",
             "--executed", "engine/tools/boot/protection.executed"]
 for target in "13fd6a 734679 cd02c9 d6efe9 d751f9 11d513a 12e51ba 1774c2a 1c5fa49 1ce6229 1da9039 2adf1a 672a9a 14a23fe 18057f9 1a9545a 1bed40f 1cf7e3c 1d1bb23 1dc70aa 217b99a 581971e 595eb9b".split():

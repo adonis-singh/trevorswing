@@ -1212,6 +1212,9 @@ class Lifter:
             E(self.iwrite(i, d, self.addr(i, s, taken=True)))
             return
         if m in ("add", "sub", "cmp", "and", "or", "xor", "test"):
+            if m == "cmp" and rva in self.sites:
+                E(self.sites[rva])
+                return
             d, s = ops
             bits = d.size * 8
             a, b = self.iread(i, d), self.iread(i, s)
@@ -1499,6 +1502,9 @@ class Lifter:
                 E(self.sites[rva])
             else:
                 E("{ const uint64_t t = liftRdtsc(); g[0] = t & 0xffffffffull; g[2] = t >> 32; }")
+            return
+        if m == "pushfq" and rva in self.sites:
+            E(self.sites[rva])
             return
         if m == "cpuid":
             E("liftCpuid(g);")

@@ -3,12 +3,27 @@
 #include "tse/gta_image.h"
 #include "tse/simd.h"
 #include <cstring>
+#include <bit>
 #include <stdexcept>
 
 namespace tse::boot {
+void ZoneProtectionFlags::compare32(uint32_t left,uint32_t right) {
+    const uint32_t result=left-right;
+    constexpr uint64_t arithmetic=0x8d5;
+    bits_=(bits_&~arithmetic)|uint64_t(left<right)|
+        (uint64_t((std::popcount(uint8_t(result))&1)==0)<<2)|
+        ((left^right^result)&0x10)|
+        (uint64_t(result==0)<<6)|(uint64_t(result>>31)<<7)|
+        (uint64_t(((left^right)&(left^result))>>31)<<11);
+}
+void ZoneProtectionFlags::push(uint64_t& rsp) const {
+    const uint64_t pushed=bits_&~uint64_t(0x30000); // PUSHFQ clears RF/VM in its stack image.
+    rsp-=8;std::memcpy(reinterpret_cast<void*>(rsp),&pushed,8);
+}
 namespace {
 #include "../core/lifted/runtime.h"
 thread_local ProtectionServices* services=nullptr;
+thread_local ZoneProtectionFlags* zoneFlags=nullptr;
 uint64_t G(uint64_t rva) {return gtaAddr(rva);}
 uint64_t liftCode(uint64_t pointer) {return pointer-kGtaImageBase;}
 [[noreturn]] void liftBadTarget(uint64_t site,uint64_t target) {
@@ -30,6 +45,12 @@ void zoneRdtsc(LiftCpu& cpu,uint64_t rva) {
     const auto stamp=services->timestampCounter();
     cpu.g[0]=uint32_t(stamp);cpu.g[2]=stamp>>32;
 }
+void zoneCompare(LiftCpu& cpu,bool& cf,bool& zf,bool& sf,bool& of,bool& pf) {
+    zoneFlags->compare32(uint32_t(cpu.g[0]),uint32_t(cpu.g[2]));
+    const auto bits=zoneFlags->value();cf=bits&1;zf=bits&0x40;sf=bits&0x80;
+    of=bits&0x800;pf=bits&4;
+}
+void zonePushFlags(LiftCpu& cpu) {zoneFlags->push(cpu.g[4]);}
 template<class T>T protectionRead(uint64_t address) {
     if(address>=0x7ffe0000&&address<0x7ffe1000) {
         if constexpr(sizeof(T)==4)if(address==0x7ffe0014)return T(services->systemTimeLow());
@@ -66,9 +87,12 @@ void populationCycleEntry(CallbackRegisters& registers,ProtectionServices& provi
 }
 // Originald90a30 saves its own0x48 outer frame before13eb36 chooses1a6db12.
 void populationZoneEntry(CallbackRegisters& registers,ProtectionServices& provider) {
-    if(!provider.systemTimeLow||!provider.timestampCounter||!provider.continuation||!provider.processEnvironmentBlock)
-        throw std::logic_error("boot: zone protection clocks/PEB/controller are not bound");
-    struct Restore {ProtectionServices* prior;~Restore(){services=prior;}} restore{services};
+    if(!provider.systemTimeLow||!provider.timestampCounter||!provider.continuation||!provider.processEnvironmentBlock||!provider.processorFlags)
+        throw std::logic_error("boot: zone protection clocks/PEB/flags/controller are not bound");
+    ZoneProtectionFlags flags(provider.processorFlags());
+    struct Restore {ProtectionServices* prior;ZoneProtectionFlags* priorFlags;
+        ~Restore(){services=prior;zoneFlags=priorFlags;}} restore{services,zoneFlags};
+    zoneFlags=&flags;
     services=&provider;
     LiftCpu cpu;std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);
     std::memcpy(cpu.g,registers.gpr.data(),sizeof cpu.g);
