@@ -4685,3 +4685,16 @@ required; rollback keeps native direct-free/type/list order. World owns actual
 root/directory startup and ambient the same namespace preflight; no root tree
 seed, boot return or playable change claimed. API and evidence in
 docs/log/anim-blend.md and data/scratch/anim-blend/input-names/c9ab06bff/.
+
+## 2026-10-04 23:37 — character-audio: reached locale and named-object SD providers
+
+Normal Actor Acquire locale producer9d4f03ad4 published: actual installed language
+table/strings +mutable cold globals, authored Audio+128 thenText+12c. Linux/Windows
++sharedlanguage2/Archive2=4/4 PASS2.34s; each60k roots/245136 checks0,55384aliases,
+20k intactmanager prefixes/all1024 installedpairs; actual whole-textAudio1/Text1.
+Lead owns same normal Acquire run; loadedActor still pending. Anim's reached
+named-objectSD service now reuses public3dbe0 wrapperfc0893030, body unchanged;
+native/portable security2PASS17.01s,1500direct roots retaining6000inputs/49525
+whole-state/ownership/order checks0 each,23 originalbodies intact. No firstExpose,
+playable or Feel claim. Evidence docs/log/character-audio.md23:37 and
+`data/scratch/character-audio/archive-language/{shared,descriptor-shared}*.log`.

@@ -2868,3 +2868,47 @@ owned prefix; runtime uses no Wine/game executable. Vehicle received published
 API for its same actual Asset startup confirming run. Loaded Actor and actual
 Resource/Game behavior remain lead/vehicle responsibilities, no playable/Feel
 claim. Clean tree/no own jobs/locks; preserved voice/event/audio WIP unchanged.
+
+
+## 2026-10-04 23:37 — normal Actor archive languages and named-object SD reuse
+
+Lead23:22 normal Acquire locale blocker delivered as `ArchiveLanguages` in
+`msm2/archive_language.h`/`port/assets/archive_language.cpp`. The owner reads
+installed8377a50 pointer pairs and rebases strings; canonical DdlMetadata supplies
+the shared32-entry AudioLanguage/TextLanguage enum. Mutable A0160D0 tag and D4/D8
+indices come from installed cold data, then actual parsed AssetManager+128/+12c
+apply secondary first/primary second. Native copy preserves sequential byte reads
+and alias effects. No Settings parser/registry, Archives lookup or Game consumer
+was replaced. BD0EF80 localizedAsset is a separate cold source, not guessed from
+locale. Live localized-asset production remains separate when reached.
+
+Queuedbbddfc87a published9d4f03ad4bdb8103de715df17c3eab881707d4f6;
+Linux/Windows build and sharednewlanguage2+retainedArchive2=4/4 PASS2.34s.
+Each new path60000 roots/245136 whole-global/source/table/settings checks0,
+55384 overlapping-source cases,20000 intact original295dae0 two-call prefixes,
+all1024 installed pairs. Whole91265B parsed settings yield Audio1/Text1/tag.us;
+these are observed, not runtime defaults. Both61B setter bodies and52B prefix
+remain guarded/unpatched; only return boundary after the calls skips unrelated
+manager startup. Signed negative indices, neighboring bytes, source aliases,
+reference lifetime and required initialization/index guards are checked. Existing
+ArchiveLookup each210373 checks0 retained. Lead owns same normal Acquire binding;
+this proof does not claim a loaded Actor, a playable change or Feel acceptance.
+Evidence `data/scratch/character-audio/archive-language/{manifest.json,shared*.log,
+runtime-handoff.md}`.
+
+Anim23:29 observed named-object startup needs the already checked3dbe0 SD merge.
+Added public `mergeInputSecurityDescriptor(descriptor,previous,mask,token,state,
+services)` wrapper in owned input_token files; private body unchanged. Caller
+owns returned allocation and previous descriptor lifetime. Required actual heap/
+object/provider services remain explicit. The existing security oracle adds1500
+direct original3dbe0 roots after the unchanged6000-input suite; no previous RNG,
+inputs, validation/default/token/release coverage is replaced.
+
+Queued12b1cdcc8 publishedfc0893030ad1b47d41332579377bc8abf296799d;
+Linux/Windows build +native/portable security2/2 PASS17.01s. Each path49525
+whole-arena/global/return/ownership/fault/provider-order checks0;23 original source
+bodies remain intact. Allocation failure, old/input alias and label overflow stay
+in retained cases. Return API handed Anim for canonical input_names binding,
+not a namespace/bootstrap success claim. Evidence archive-language/descriptor-
+shared{,-comparison}.log and exactpin file. Prior audio/voice/privateheap evidence
+and WIP remain intact; exhaustive audio/backend work stays deferred.
