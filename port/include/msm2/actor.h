@@ -63,6 +63,12 @@ bool InitializeUidMap(void* map,void* memory,uint64_t bytes,uint64_t entryBytes,
 void SetUidUnused(void* map,uint64_t value);  //3096e80
 void ClearUidMap(void* map);  //3096df0;native count0 preserves all storage
 int32_t UidSlot(const void* map,uint64_t key,UidMapServices&);  //30942e0;raw key0 is a valid match
+int32_t UidInsertSlot(const void* map,uint64_t key,UidMapServices&);  //3093e00;bounded two-pass key/empty scan
+struct UidInsertServices : UidMapServices {
+    virtual void* AllocateUid(void* heap,uint64_t bytes,const char* purpose,uint32_t alignment)=0;  //312bd60
+    virtual void FreeUid(void* heap,void* allocation)=0;  //312c2f0
+};
+void* InsertUidMap(void* map,uint64_t key,UidInsertServices&);  //3093650;retained growth/rehash, actual heap required
 void* FindUidMap(const void* map,uint64_t key,UidMapServices&);  //3093c20;key0/null storage gate
 void* LookupAssetRecord(const void* manager,uint64_t assetId,UidMapServices&);  //28a7760;manager+8 map, +40 records/+48 stride
 struct AssetServices {
