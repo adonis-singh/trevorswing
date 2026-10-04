@@ -1998,3 +1998,19 @@ positive source chains, null owners, both neighbours, list heads, zero/full
 free counts, signed handle bounds and native protected base stack writes.
 Five actual-source syntax checks plus traffic syntax pass; shared numerical
 proof follows. Actual registry producers/startup/Game remain required.
+
+
+### 2026-10-04 10:33 — registry fixture source-stride correction
+
+First published4174ba43fa89c70dda25f8f4aec2a736f6c630b3 registry2/2
+SIGSEGV in1.17s, before comparison; old22/held suite was not started.
+One pinned native GDB run proves a8433d attempts record+1aa through
+RCX17600: fixture set record stride4f1c8fc but omitted the separate
+source-node stride4f1c8f8 consumed by a842f2. Dump value190 instead of
+fixture200 selected a random node header. Corrected only that native
+input/global save span. Source audit also bounds native occupied count
+to800 and retains zero-count's a843b3 jump over head/neighbour removal;
+extra fixture assertions now require nonzero count for those writes.
+Whole-state/CPU/stack/order comparison and all branch guards unchanged.
+Production helper bodies unchanged; failed registry.log and sole
+registry-fault.{gdb,sh,log} retained. Changed-source proof follows.
