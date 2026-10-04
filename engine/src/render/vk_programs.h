@@ -9,6 +9,7 @@
 #include <memory>
 #include <array>
 #include <map>
+#include <optional>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -124,7 +125,7 @@ class Programs {
   };
   struct Draw {
     const std::vector<uint32_t>* vs;
-    const std::vector<uint32_t>* fs;
+    const std::vector<uint32_t>* fs; // null is a depth-only pipeline, with no fragment stage
     uint32_t vertices, width, height;
     std::vector<Target> targets;
     const std::vector<uint16_t>* indices = nullptr;  // local vertex indices; no vertex input bindings
@@ -133,6 +134,10 @@ class Programs {
     bool reversedDepth = false;  // GTA main view uses reversed-Z (GREATER, far clear0)
     DeviceBuffer* residentIndices = nullptr;  // optional static u16 index buffer; indices still supplies the count
     bool nativeClipY = false; // native D3D clip Y stays upward; Vulkan viewport performs the raster flip
+    // Depth-only load/store into a caller-owned atlas. The image/view must outlive the submitted frame's
+    // fence; Programs never frees them. Mutually exclusive with resident, targets and CPU depth.
+    Surface* borrowedDepth = nullptr;
+    std::optional<VkRect2D> region; // viewport/scissor within the full attachment; dynamic pipeline state
   };
 
   Programs();  // owns a descriptor-buffer Context for offscreen runs

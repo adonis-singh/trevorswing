@@ -583,13 +583,31 @@ uint32_t Programs::programId(const std::vector<uint32_t>& program) {
   const uint32_t id=nextProgramId_++;bucket.push_back({program,id});return id;
 }
 void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t>* cs, uint32_t groups, uint32_t groupsY, uint32_t groupsZ, DeviceBuffer* indirect, size_t indirectOffset) {
+  if(d) {
+    if(!d->vs || d->vs->empty() || (d->fs&&d->fs->empty()) || !d->width || !d->height)
+      throw std::invalid_argument("draw program/dimensions missing");
+    const size_t colours=d->resident?d->resident->colour.size():d->targets.size();
+    if(!d->fs&&colours)throw std::invalid_argument("a draw without a fragment stage must be depth-only");
+    if(d->borrowedDepth) {
+      const auto& depth=*d->borrowedDepth;
+      if(d->resident || !d->targets.empty() || d->depth || !depth.image || !depth.view ||
+         depth.format!=VK_FORMAT_D32_SFLOAT || depth.width!=d->width || depth.height!=d->height ||
+         depth.layout==VK_IMAGE_LAYOUT_UNDEFINED)throw std::invalid_argument("borrowed draw depth differs or is uninitialized");
+    }
+    if(d->region) {
+      const auto& region=*d->region;
+      if(region.offset.x<0 || region.offset.y<0 || !region.extent.width || !region.extent.height ||
+         uint64_t(region.offset.x)+region.extent.width>d->width ||
+         uint64_t(region.offset.y)+region.extent.height>d->height)throw std::invalid_argument("draw region outside attachment");
+    }
+  }
   if (d && !r.storageImages.empty()) Fail("storage images are for compute");
   if (d && d->residentIndices && (!d->indices || d->residentIndices->device_ != device_ ||
       d->residentIndices->bytes < d->indices->size()*2)) Fail("resident index buffer differs");
   if (d && d->resident && (d->resident->device_ != device_ || d->resident->width != d->width ||
       d->resident->height != d->height || !d->targets.empty() || d->depth)) Fail("resident draw targets differ");
   if (batch_) {
-    if (!r.storageImages.empty() || (d && !d->resident)) Fail("CPU image outputs cannot be used in a GPU batch");
+    if (!r.storageImages.empty() || (d && !d->resident&&!d->borrowedDepth)) Fail("CPU image outputs cannot be used in a GPU batch");
     for (const Buffer& b : r.buffers)
       if (b.kind == BufferKind::StorageTexel && !b.resident) Fail("CPU buffer outputs cannot be used in a GPU batch");
   }
@@ -637,7 +655,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     if (d->resident) for (const auto& s : d->resident->colour) key.push_back(uint32_t(s.format));
     else for (const auto& t : d->targets) key.push_back(uint32_t(t.format));
     key.push_back(d->reversedDepth);
-    programKey(*d->vs), programKey(*d->fs);
+    programKey(*d->vs);key.push_back(bool(d->fs));if(d->fs)programKey(*d->fs);
   } else programKey(*cs);
   auto [cached, fresh] = pipelines_.try_emplace(std::move(key));
   if (fresh) {
@@ -870,17 +888,17 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
   } else {
     if (fresh) {
       modules.push_back(module(*d->vs));
-      modules.push_back(module(*d->fs));
+      if(d->fs)modules.push_back(module(*d->fs));
     }
     const VkPipelineShaderStageCreateInfo stages[2] = {
         {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, fresh ? modules[0] : VK_NULL_HANDLE, "main", nullptr},
-        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fresh ? modules[1] : VK_NULL_HANDLE, "main", nullptr}};
+        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fresh&&d->fs ? modules[1] : VK_NULL_HANDLE, "main", nullptr}};
     VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-    const VkViewport viewport{0,d->nativeClipY?float(d->height):0.f,float(d->width),
-                               d->nativeClipY?-float(d->height):float(d->height),0,1};
-    const VkRect2D scissor{{0, 0}, {d->width, d->height}};
+    const VkRect2D scissor=d->region.value_or(VkRect2D{{0,0},{d->width,d->height}});
+    const VkViewport viewport{float(scissor.offset.x),float(scissor.offset.y)+(d->nativeClipY?float(scissor.extent.height):0.f),
+                               float(scissor.extent.width),d->nativeClipY?-float(scissor.extent.height):float(scissor.extent.height),0,1};
     VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
     vp.viewportCount = vp.scissorCount = 1;
     const VkDynamicState dynamicStates[]{VK_DYNAMIC_STATE_VIEWPORT,VK_DYNAMIC_STATE_SCISSOR};
@@ -908,7 +926,7 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     rci.pColorAttachmentFormats = formats.data();
     rci.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT;
     VkGraphicsPipelineCreateInfo gpci{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &rci};
-    gpci.stageCount = 2;
+    gpci.stageCount = d->fs?2:1;
     gpci.pStages = stages;
     gpci.pVertexInputState = &vi;
     gpci.pInputAssemblyState = &ia;
@@ -975,11 +993,12 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
     }
     ici.format = VK_FORMAT_D32_SFLOAT;
     ici.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    const VkImage depth = d->resident ? d->resident->depth.image : bound.DeviceImage(ici);
-    const bool loadDepth = d->resident || (d->depth && !d->depth->empty());
-    if (d->resident) {
-      if (d->resident->depth.layout == VK_IMAGE_LAYOUT_UNDEFINED) Fail("draw to uninitialized resident depth");
-      Transition(cb, d->resident->depth, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+    Surface* retainedDepth=d->resident?&d->resident->depth:d->borrowedDepth;
+    const VkImage depth = retainedDepth ? retainedDepth->image : bound.DeviceImage(ici);
+    const bool loadDepth = retainedDepth || (d->depth && !d->depth->empty());
+    if (retainedDepth) {
+      if (retainedDepth->layout == VK_IMAGE_LAYOUT_UNDEFINED) Fail("draw to uninitialized resident depth");
+      Transition(cb, *retainedDepth, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
     } else if (loadDepth) {
       if (d->depth->size() != size_t(d->width) * d->height) Fail("depth initial data size");
       const VkBuffer staging = bound.HostBuffer(d->depth->data(), d->depth->size() * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
@@ -991,10 +1010,10 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
       Barrier(cb, depth, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
     }
     VkRenderingAttachmentInfo da{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-    da.imageView = d->resident ? d->resident->depth.view : view2d(depth, VK_FORMAT_D32_SFLOAT, VK_IMAGE_ASPECT_DEPTH_BIT);
+    da.imageView = retainedDepth ? retainedDepth->view : view2d(depth, VK_FORMAT_D32_SFLOAT, VK_IMAGE_ASPECT_DEPTH_BIT);
     da.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
     da.loadOp = loadDepth ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
-    da.storeOp = d->resident || d->depth ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    da.storeOp = retainedDepth || d->depth ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
     da.clearValue.depthStencil = {d->reversedDepth ? 0.f : 1.f, 0};
     VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
     ri.renderArea = scissor;

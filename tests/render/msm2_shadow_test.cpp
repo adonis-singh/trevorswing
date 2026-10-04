@@ -8,6 +8,8 @@
 #include <cstdio>
 #include <cstring>
 #include <random>
+#include <filesystem>
+#include "stb_image_write.h"
 
 using namespace tse;
 using namespace tse::vk;
@@ -23,9 +25,84 @@ template<class T> std::vector<uint8_t> bytes(const std::vector<T>& data) {
 Programs::Surface borrowed(const Programs::Texture& texture,VkFormat format,uint32_t w,uint32_t h) {
     return {texture.image,texture.view,VK_NULL_HANDLE,format,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,w,h};
 }
+void checkAtlas(Context& context,Programs& gpu,const std::filesystem::path& output) {
+    const std::vector<uint32_t> vs={
+#include "msm2_shadow_atlas_test.vert.inc"
+    },fs={
+#include "msm2_shadow_atlas_test.frag.inc"
+    };
+    constexpr uint32_t W=129,H=291;
+    auto atlas=gpu.createTargets(W,H,{});
+    Programs::Draw draw{&vs,nullptr,3,W,H,{}};
+    draw.borrowedDepth=&atlas->depth;
+    uint64_t checks=0,guards=0;
+    gpu.clearTargets(*atlas);
+    auto invalid=[&](Programs::Draw bad) {
+        try {gpu.draw(bad,{});}catch(const std::invalid_argument&) {++guards;return;}
+        throw std::runtime_error("invalid atlas draw accepted");
+    };
+    auto bad=draw;bad.region=VkRect2D{{-1,0},{1,1}};invalid(bad);
+    bad=draw;bad.region=VkRect2D{{0,290},{129,2}};invalid(bad);
+    bad=draw;bad.region=VkRect2D{{0,0},{0,1}};invalid(bad);
+    bad=draw;bad.resident=atlas.get();invalid(bad);
+    std::vector<uint32_t> cpu;
+    bad=draw;bad.depth=&cpu;invalid(bad);
+    bad=draw;bad.targets={{VK_FORMAT_R32_SFLOAT,&cpu}};invalid(bad);
+    auto unavailable=atlas->depth;unavailable.layout=VK_IMAGE_LAYOUT_UNDEFINED;
+    bad=draw;bad.borrowedDepth=&unavailable;invalid(bad);
+    unavailable=atlas->depth;unavailable.format=VK_FORMAT_R32_SFLOAT;
+    bad=draw;bad.borrowedDepth=&unavailable;invalid(bad);
+    uint64_t warm=0;
+    for(uint32_t frame=0;frame<6;++frame) {
+        draw.reversedDepth=frame%2;draw.nativeClipY=frame%2;
+        const float far=draw.reversedDepth?0.f:1.f;
+        std::vector<uint32_t> expected(W*H,std::bit_cast<uint32_t>(far));
+        const auto before=gpu.stats();
+        const auto cb=context.begin();gpu.beginBatch(cb);gpu.clearTargets(*atlas,true,far);
+        for(uint32_t pass=0;pass<4;++pass) {
+            // Unequal clipped rectangles cover three cascade-sized bands and
+            // overlaps, leaving independent guard pixels at every outer edge.
+            const VkRect2D regions[]={{{3,2},{121,91}},{{7,99},{113,91}},{{11,196},{105,91}},{{29,51},{67,173}}};
+            draw.region=regions[pass];draw.fs=pass==3?&fs:nullptr;
+            const float vertexDepth=.125f*float(pass+1),fragmentDepth=.75f;
+            Programs::Resources r;r.pushConstants={std::bit_cast<uint32_t>(vertexDepth),std::bit_cast<uint32_t>(fragmentDepth)};
+            gpu.draw(draw,r);
+            const float value=draw.fs?fragmentDepth:vertexDepth;
+            const auto& region=*draw.region;
+            for(uint32_t y=uint32_t(region.offset.y);y<uint32_t(region.offset.y)+region.extent.height;++y)
+                for(uint32_t x=uint32_t(region.offset.x);x<uint32_t(region.offset.x)+region.extent.width;++x) {
+                    auto& old=expected[y*W+x];
+                    const float z=std::bit_cast<float>(old);
+                    old=std::bit_cast<uint32_t>(draw.reversedDepth?std::max(z,value):std::min(z,value));
+                }
+        }
+        auto retained=gpu.endBatch();
+        const auto after=gpu.stats();
+        if(!retained || after.submissions!=before.submissions || after.imageReadbacks!=before.imageReadbacks ||
+           after.imageUploads!=before.imageUploads)throw std::runtime_error("atlas draw left external GPU batch");
+        if(frame>=2)warm+=after.pipelineBuilds-before.pipelineBuilds;
+        context.submitWait(cb);retained.reset();
+        std::vector<uint32_t> actual;gpu.readTargets(*atlas,{},actual);
+        if(actual!=expected)throw std::runtime_error("atlas depth/fragment-stage/region preservation differs");
+        checks+=actual.size();
+        if(!output.empty()) {
+            std::vector<uint8_t> rgb(actual.size()*3);
+            for(size_t pixel=0;pixel<actual.size();++pixel)for(size_t channel=0;channel<3;++channel)
+                rgb[pixel*3+channel]=uint8_t(std::lround(std::bit_cast<float>(actual[pixel])*255));
+            const auto path=output/("atlas"+std::to_string(frame)+".png");
+            if(!stbi_write_png(path.c_str(),W,H,3,rgb.data(),W*3))throw std::runtime_error("atlas PNG write failed");
+        }
+    }
+    if(warm)throw std::runtime_error("atlas region change rebuilt shader pipelines");
+    std::printf("Borrowed depth atlas: %llu exact pixel checks/0, %llu guards, warm pipeline builds0; 6 external GPU frames, nullable fragment stage distinct\n",
+                (unsigned long long)checks,(unsigned long long)guards);
 }
-int main() {
+}
+int main(int argc,char** argv) {
     Context context({},true);Programs gpu(context);
+    const std::filesystem::path output=argc>1?argv[1]:"";
+    if(!output.empty())std::filesystem::create_directories(output);
+    checkAtlas(context,gpu,output);
     constexpr uint32_t W=126,H=94,S=64,C=64,mips=7;
     std::mt19937 random(0x951724);
     std::uniform_real_distribution<float> unit(0,1);

@@ -102,8 +102,17 @@ target_link_libraries(msm2_queue_test PRIVATE tse_render)
 add_test(NAME msm2_queue_test COMMAND msm2_queue_test)
 
 add_executable(msm2_shadow_test msm2_shadow_test.cpp)
+foreach(stage vert frag)
+  add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/msm2_shadow_atlas_test.${stage}.inc
+    COMMAND ${GLSLC} --target-env=vulkan1.3 -O -mfmt=num -o ${CMAKE_CURRENT_BINARY_DIR}/msm2_shadow_atlas_test.${stage}.inc
+            ${CMAKE_CURRENT_SOURCE_DIR}/msm2_shadow_atlas_test.${stage}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/msm2_shadow_atlas_test.${stage})
+  target_sources(msm2_shadow_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/msm2_shadow_atlas_test.${stage}.inc)
+endforeach()
 add_dependencies(msm2_shadow_test tse_shaders)
-target_include_directories(msm2_shadow_test PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render ${CMAKE_BINARY_DIR}/engine/shaders)
+target_include_directories(msm2_shadow_test PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render ${CMAKE_BINARY_DIR}/engine/shaders ${CMAKE_CURRENT_BINARY_DIR})
+target_include_directories(msm2_shadow_test SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/engine/third_party)
 target_link_libraries(msm2_shadow_test PRIVATE tse_render)
 add_test(NAME msm2_shadow_test COMMAND msm2_shadow_test)
 
