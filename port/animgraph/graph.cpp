@@ -957,6 +957,15 @@ std::vector<Graph::Event> Graph::EventsOf(const Instance& in, uint32_t type) con
   return all;
 }
 
+std::vector<pose::CommandEvent> Graph::InstanceEvents(const Instance& in, uint32_t type, const Clips& clips,
+                                                     const pose::Rig& rig, std::span<uint8_t> scratch,
+                                                     uint32_t maxEvents) const {
+  pose::Commands commands(0x2000, 0x32, 0);
+  EvaluateAt(in, 0.f, FLT_MAX, commands, clips);
+  commands.Finish();
+  return pose::Events(commands, rig, scratch, type, maxEvents);
+}
+
 std::vector<Graph::Event> Graph::Crossed(const Instance& in) const {
   std::vector<Event> out;
   NodeEvents(in, in.cls->root(), true, 0.0f, out);

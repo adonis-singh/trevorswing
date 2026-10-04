@@ -312,8 +312,8 @@ struct InitEnv final : ag::GraphInitAnimEnv {
 float GraphSwingAnim::range(uint64_t entity, uint32_t key) {
     const ag::Instance* in = graph_.ByHandle(static_cast<uint32_t>(entity));
     if (!in) throw std::runtime_error("swing anim: trick range on a removed instance");
-    const auto e = graph_.FirstEvent(*in, key);
-    return e ? e->time : -1.0f;
+    const auto events = graph_.InstanceEvents(*in, key, clips_, rig_, eventScratch_, 1);
+    return events.empty() ? -1.f : events.front().time;
 }
 
 void GraphSwingAnim::initAnim(msm2::anim::SwingAnimProc& p, const msm2::anim::SwingAnimIn& in,

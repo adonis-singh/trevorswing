@@ -1702,3 +1702,34 @@ queries326/326, events4/4 and locators13/13 unchanged. Logs command-events/rejec
 Final functional0d06bdaac shared Linux/all-targets+Windows plugin PASS; graph_query_oracle, facing_oracle,
 run_host and ground_host4/4 PASS3.90s. Final logs command-events/final/{headcheck,shared-tests}.log.
 The earlier11 event/pose/time/host checks remain valid; no additional pose/interpreter edits since them.
+
+## 2026-10-04 03:15 — Native instance event query
+
+The existing pose::Events executor now accepts original2938e10 payload-type and maximum-count arguments.
+Type0/all and count0/all remain its defaults; native limits before the final time sort. The existing
+pose_oracle queries mode checks authored103Peter/99Miles types, unknown type, limits0/1/2/8/127, mirrors,
+blends and retained zero/positive/negative command clocks. Native+portable eachhero5000 trees: total20000
+trees/304194 checks0. Native mode0 (instance query) versus port mode2 (frame) has identical event outputs
+when root outputs are absent. Logs command-events/filter-query. Two default-size CTests retain coverage.
+
+Graph::InstanceEvents follows28d7820: copies the living instance, evaluates real commands over0..FLT_MAX
+with28db610, finishes, then uses the same native event executor. Borrowed payloads remain owned by Clips;
+returned records contain no command-buffer pointers. Existing graph_query_oracle now calls original
+28d7820/28db610/emission/executor on prepared node inputs from128 installed classes per hero, six type
+filters and four limits. Tag/clip resolution/duration is the controlled boundary; command emission,
+metadata, event selection/order/time and native wrapper save/restore remain original. Native+portable
+each6144 queries/5656 records/1844 nonempty, whole32-byte outputs and unchanged port nodes exact; total
+query3976772 checks0 perpath. Logs command-events/instance-query. No runtime actor seed or answer stub.
+
+GraphSwingAnim::range now consumes this native query with its actual owned Rig/Clips and retained scratch,
+replacing its manual FirstEvent call. Other structured Graph::FirstEvent/EventsOf callers and frame
+delivery remain pending; this raw API does not parse/synthesize actor/audio identity or source frames.
+Shared build and runtime regression follow.
+
+Zip4114 audit on original28d7820 same prepared nodes matches the manual query16cases/48checks0. Peter's
+absent/zero DirectionYaw yields21662;0.5 yields21712 and the recorded3e29a0aa event time exactly. This is
+controlled input evidence, not an actual producer. Native28d8ef0 copies class blob (only random-select
+indices reset),28d4ac0 skips absent variables and28d9be0 never reads binding+4 slot26. No default insertion
+or graph-math patch. Native web-aim/default production and HostZip wiring stay host-integration-owned.
+The diagnostic root+34 assertion assumed node type5; corrected on board, do not infer a root input before
+checking its actual node type. Logs command-events/query-audit/query.log and instance-{init-bind,vars}.asm.

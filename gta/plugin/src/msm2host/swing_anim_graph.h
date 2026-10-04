@@ -168,6 +168,7 @@ private:
     int32_t defaultAttitude_;
     msm2::pose::Rig rig_;
     msm2::animgraph::Clips clips_;
+    std::vector<uint8_t> eventScratch_ = std::vector<uint8_t>(1u << 20);  // native retained event-query arena
     uint32_t character_;
     // The entity's pose (entity +0xd8, AnimTreeEvaluateJob 0x2922830): the pose VM on the commands of the advance
     // before the latest one; pose_ is empty until two advances ran.

@@ -291,6 +291,11 @@ class Graph final : public anim::AnimGraph {
   std::optional<Event> FirstEvent(const Instance& in, uint32_t type) const;
   // Every event of a payload type over the whole instance, in FirstEvent's order (0x3256bd0 copies the first n).
   std::vector<Event> EventsOf(const Instance& in, uint32_t type) const;
+  // 28d7820: native commands over 0..end, with its payload type/count filtering and final ordering.
+  // Keeps the instance intact. Returned payloads borrow clips; scratch is retained caller input.
+  std::vector<pose::CommandEvent> InstanceEvents(const Instance& in, uint32_t type, const Clips& clips,
+                                                const pose::Rig& rig, std::span<uint8_t> scratch,
+                                                uint32_t maxEvents = 0) const;
   // The clip events the instance's last clock crossed, the per-frame window of the graph evaluation (0x28cde10 ->
   // executor 0x2938e10 -> 0x293e8c0): per clip node from its clip time at the previous phase (+0x3f0) to the one at
   // the phase (+0x3f4), the clip command's times (0x28dddf0: 0x28dbc60, laps for loops, phase x duration for

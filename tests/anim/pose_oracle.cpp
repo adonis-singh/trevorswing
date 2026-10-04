@@ -5,7 +5,7 @@
 // mask, flags), model matrices and root motion (0x2936380, quaternion + translation) word for word.
 // Public joint hashes/queries identify matrices by the original rig table, rather than the raw sample stream.
 // Needs the game files.
-// Usage: pose_oracle [trees] [peter|miles] [roots|phase|events]
+// Usage: pose_oracle [trees] [peter|miles] [roots|phase|events|queries]
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -122,7 +122,8 @@ int main(int argc, char** argv) {
   const uint64_t trees = argc > 1 ? std::strtoull(argv[1], nullptr, 10) : 2000;
   const std::string hero = argc > 2 ? argv[2] : "peter";
   if (hero != "peter" && hero != "miles") return 2;
-  const bool eventsOnly = argc > 3 && std::string(argv[3]) == "events";
+  const bool queriesOnly = argc > 3 && std::string(argv[3]) == "queries";
+  const bool eventsOnly = queriesOnly || (argc > 3 && std::string(argv[3]) == "events");
   const bool rootsOnly = eventsOnly || (argc > 3 && std::string(argv[3]) == "roots");
   const bool phaseOnly = argc > 3 && std::string(argv[3]) == "phase";
   if (argc > 3 && !rootsOnly && !phaseOnly) return 2;
@@ -167,6 +168,7 @@ int main(int argc, char** argv) {
 
   std::vector<std::unique_ptr<ClipPair>> clips;
   size_t eventTracks = 0;
+  std::vector<uint32_t> eventTypes;
   const std::string animset = hero == "peter" ? "characters/hero/hma_master/spiderman_traversal.animset"
                                             : "characters/hero/hero_spiderman_milesmorales/miles_spiderman_traversal.animset";
   for (const std::string& path : dag.Dependencies(animset)) {
@@ -211,7 +213,15 @@ int main(int argc, char** argv) {
       k.eq_bytes({reinterpret_cast<const uint8_t*>(portEvents), expected.size()}, expected,
                  "whole placed native event track", clips.size());
     }
+    if (queriesOnly)
+      for (const auto& event : msm2::assets::ClipEvents(msm2::assets::Dat1(c->clip->Asset())))
+        eventTypes.push_back(event.type);
     clips.push_back(std::move(c));
+  }
+  if (queriesOnly) {
+    std::sort(eventTypes.begin(), eventTypes.end());
+    eventTypes.erase(std::unique(eventTypes.begin(), eventTypes.end()), eventTypes.end());
+    if (eventTypes.empty()) { std::fprintf(stderr, "no authored event query types\n"); return 1; }
   }
 
   static std::vector<uint8_t> scratch(64 << 20);
@@ -222,7 +232,7 @@ int main(int argc, char** argv) {
   uint64_t ran = 0, joints = 0, locators = 0, marked = 0;
   uint64_t descending = 0, looping = 0, reverse = 0, held = 0, mirrors = 0, blends = 0;
   uint64_t phaseCalls = 0, phasePositive = 0, phaseNegative = 0, phaseZero = 0;
-  uint64_t commandEvents = 0, eventTrees = 0, eventAdvances = 0;
+  uint64_t commandEvents = 0, eventTrees = 0, eventAdvances = 0, limitedQueries = 0, typedQueries = 0;
   for (uint64_t tree = 0; tree < trees; ++tree) {
     for (int row = 0; row < 4; ++row)
       for (int col = 0; col < 3; ++col) parent.m[row][col] = r.uni(-2.0f, 2.0f);
@@ -448,9 +458,13 @@ int main(int argc, char** argv) {
       // 293c220 skips event-mask initialization for clips without event flags; later blends can read it.
       // Give both executors the same caller-owned workspace before the original writes its outputs.
       std::vector<uint8_t> eventScratch(arena.base, arena.base + arena.capacity);
+      constexpr uint32_t limits[] = {0, 1, 2, 8, 127};
+      const uint32_t type = !queriesOnly || tree % 4 == 0 ? 0 : tree % 4 == 1 ? 0xffffffffu
+          : eventTypes[tree % eventTypes.size()];
+      const uint32_t limit = queriesOnly ? limits[(tree / 4) % std::size(limits)] : 0;
       frameRun(&events, &count, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
-               locatorModel.data(), exeCmd.data(), nullptr, 0, 0, 2, &arena, 0);
-      const auto actual = msm2::pose::Events(port, rig, eventScratch);
+               locatorModel.data(), exeCmd.data(), nullptr, limit, type, queriesOnly ? 0 : 2, &arena, 0);
+      const auto actual = msm2::pose::Events(port, rig, eventScratch, type, limit);
       k.eq_u32(uint32_t(actual.size()), count, "native command event count", tree);
       if (count > eventStorage.size() / sizeof(*events) || (count && !events)) return 1;
       std::vector<msm2::pose::CommandEvent> expected;
@@ -468,6 +482,15 @@ int main(int argc, char** argv) {
                  {reinterpret_cast<const uint8_t*>(expected.data()), expected.size()*sizeof(expected[0])},
                  "whole native command events", tree);
       k.eq_u32(arena.mark, 0, "event arena restored", tree);
+      if (queriesOnly) {
+        k.eq_u32(!limit || count <= limit, 1, "native event query limit", tree);
+        for (const auto& event : actual) {
+          uint32_t payloadType;
+          std::memcpy(&payloadType, reinterpret_cast<const uint8_t*>(event.payload & ~uint64_t(1)) + 4, 4);
+          k.eq_u32(!type || payloadType == type, 1, "native event query type", tree);
+        }
+        limitedQueries += limit != 0; typedQueries += type != 0;
+      }
       commandEvents += count; eventTrees += count != 0;
     }
     ++ran;
@@ -480,6 +503,8 @@ int main(int argc, char** argv) {
   if (eventsOnly || !rootsOnly) std::printf("native command events: %llu records, %llu nonempty trees\n",
       (unsigned long long)commandEvents, (unsigned long long)eventTrees);
   if (eventsOnly) std::printf("retained event advances: %llu (zero/positive/negative)\n", (unsigned long long)eventAdvances);
+  if (queriesOnly) std::printf("event queries: %zu authored types, %llu typed, %llu limited\n",
+      eventTypes.size(), (unsigned long long)typedQueries, (unsigned long long)limitedQueries);
   if (eventsOnly && !commandEvents) { std::fprintf(stderr, "no native event coverage\n"); return 1; }
   if (!phaseOnly) std::printf("native frame root: %llu current-subtree marks, every seventh tree unmarked\n", (unsigned long long)marked);
   std::printf("command windows: %llu descending, %llu loop, %llu reverse, %llu held; %llu mirrors, %llu blends\n",

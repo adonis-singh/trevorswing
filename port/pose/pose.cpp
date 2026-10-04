@@ -511,7 +511,8 @@ ControllerRoots FrameRoots(const Commands& commands) {
   return r;
 }
 
-std::vector<CommandEvent> Events(const Commands& commands, const Rig& rig, std::span<uint8_t> scratch) {
+std::vector<CommandEvent> Events(const Commands& commands, const Rig& rig, std::span<uint8_t> scratch,
+                                 uint32_t type, uint32_t maxEvents) {
   const ModifierScope modifiers(commands);
   if (Get<uint32_t>(commands.Data()) & 0xf0000) Fail("command buffer with errors");
   // Only these model members are read by 2afcb10/2afca60, the original event-group locator/joint lookup.
@@ -531,7 +532,7 @@ std::vector<CommandEvent> Events(const Commands& commands, const Rig& rig, std::
   Put<uint64_t>(lookup + 0x148, uint64_t(table.data()));
   if (scratch.empty() || scratch.size() > 0xffffffffu) Fail("invalid command event scratch capacity");
   thread_local std::vector<uint8_t> storage;
-  storage.resize((size_t(commands.Nodes()) + 1) * 128 * sizeof(CommandEvent));
+  storage.resize(std::max((size_t(commands.Nodes()) + 1) * 128, size_t(maxEvents)) * sizeof(CommandEvent));
   Arena arena{uint64_t(scratch.data()), uint32_t(scratch.size()), 0, 0, 16, 0};
   EventArena output{uint64_t(storage.data()), uint32_t(storage.size()), 0, 16};
   if (eventArena) Fail("nested command event evaluation");
@@ -539,7 +540,7 @@ std::vector<CommandEvent> Events(const Commands& commands, const Rig& rig, std::
   const void* events = nullptr;
   uint32_t count = 0;
   frameRun(&events, &count, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, lookup,
-           commands.Data(), nullptr, 0, 0, 2, &arena, 0);
+           commands.Data(), nullptr, maxEvents, type, 2, &arena, 0);
   eventArena = nullptr;
   if (arena.mark != 0) Fail("command event executor left the arena mark");
   if (count > storage.size() / sizeof(CommandEvent) || (count && !events)) Fail("invalid command event output");

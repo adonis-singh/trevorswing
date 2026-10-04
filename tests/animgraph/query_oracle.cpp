@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -225,6 +226,92 @@ MSABI float durationBoundary(void*, void*, uint8_t) { return preparedDuration; }
 MSABI void recordBoundary(void* record, const void*, float) { put(record, 0, -1.f); }
 MSABI void* memsetBoundary(void* p, int value, size_t size) { return std::memset(p, value, size); }
 
+// Original 28d7820/28db610/emission/executor, with the same already-resolved node inputs on both sides.
+// Only tag/clip resolution and duration are controlled; they have their separate graph-query oracles.
+void instanceEvents(ts::Oracle& o, ts::Checker& k, const char* dir) {
+  o.exe.patch_jump(0x28d9da0, reinterpret_cast<const void*>(&durationBoundary));
+  o.exe.set_import("vcruntime140.dll!memset", reinterpret_cast<const void*>(&memsetBoundary));
+  *o.exe.at(0x50672d0) = 0xc3;
+  const auto native = o.fn<MSABI uint32_t (*)(void*, const pose::CommandEvent**, void*, float, float,
+                                            uint32_t, void*, void*, uint32_t)>(0x28d7820);
+  const assets::Archives archives(std::string(std::getenv("HOME")) + "/Games/MSM2");
+  constexpr uint32_t sizes[] = {0,104,56,56,0,60,80,56,76,52,44,44,68};
+  constexpr uint32_t types[] = {0, 0xffffffffu, 0xc2b52c3b, 0x430d2232, 0x3609711f, 0xf786c9b6};
+  constexpr uint32_t limits[] = {0, 1, 2, 8};
+  uint64_t cases = 0, recordsOut = 0, nonempty = 0;
+  std::vector<uint8_t> scratch(16 << 20), storage(1 << 20);
+  struct Arena { uint64_t base; uint32_t capacity, mark, reserved, alignment, flags; };
+  struct Output { uint64_t base; uint32_t capacity, mark, alignment; };
+  for (const char* hero : {"peter", "miles"}) {
+    const auto data = Data::Load(std::string(dir) + "/" + hero + ".tsag");
+    const pose::Rig rig(archives.Extract(HeroModel(hero)));
+    const auto sets = Animsets(archives, hero);
+    const Clips clips(archives, sets, rig);
+    const assets::Dat1 model(rig.Asset());
+    const auto table = model.Section(0x731cbc2e), records = model.Section(0x9f614fab);
+    std::array<uint8_t, 0x150> lookup{};
+    put(lookup.data(), 0x50, uint16_t(table.size() / 8)); put(lookup.data(), 0x138, rig.Record());
+    put(lookup.data(), 0x140, records.data()); put(lookup.data(), 0x148, table.data());
+    std::vector<uint32_t> hashes;
+    for (const auto& [hash, cls] : data->classes) {
+      bool supported = cls.nodes() != 0 && cls.blob.size() < 0x1000;
+      for (uint32_t j = 0, off = 0; j < cls.nodes() && supported; ++j) {
+        const auto type = cls.blob.at(off + 4);
+        supported = type == 1 || type == 2 || type == 5 || type == 7 || type == 9 || type == 10;
+        off += sizes[type];
+      }
+      if (supported) hashes.push_back(hash);
+    }
+    std::sort(hashes.begin(), hashes.end());
+    for (size_t index = 0; index != std::min<size_t>(128, hashes.size()); ++index) {
+      Graph graph(data, [](int) { return 0; });
+      graph.SetTag(0x06341694, 0x4796a3f6); graph.SetTag(0x5398d53b, 0xf467ab84);
+      graph.SetTag(0x6db5aa73, 0x0434dc07); graph.SetTag(0xcf48f8a7, 0xc2b934e1);
+      graph.SetVar(0xf8d44865, .25f); graph.SetVar(0x14c28d6c, .5f); graph.SetVar(0x9d1aea3d, .961525977f);
+      graph.SetVarInt(0xbcb74ebf, 1);
+      const auto& in = graph.Probe(hashes[index]);
+      const auto saved = in.blob;
+      for (uint32_t type : types) for (uint32_t limit : limits) {
+        auto blob = in.blob;
+        for (uint32_t j = 0, off = 0; j != in.cls->nodes(); ++j) {
+          const auto node = blob[off + 4];
+          if (node == 1) {
+            const auto* clip = graph.NodeClip(in, off);
+            put(blob.data(), off + 0x40, clip ? clips.Get(clip->key).record : nullptr);
+            put(blob.data(), off + 0x48, uint32_t(0));
+          }
+          off += sizes[node];
+        }
+        alignas(16) std::array<uint8_t, 0x470> state{};
+        packClock(state.data(), in); put(state.data(), 0, in.cls->hash());
+        put(state.data(), 0xe, uint16_t(blob.size())); put(state.data(), 0x10, uint16_t(in.cls->root()));
+        put(state.data(), 0x20, blob.data()); put(state.data(), 0x3c8, uint32_t(0x12345678));
+        put(state.data(), 0x42c, in.handle);
+        preparedDuration = in.duration;
+        Arena arena{uint64_t(scratch.data()), uint32_t(scratch.size()), 0, 0, 16, 0};
+        Output output{uint64_t(storage.data()), uint32_t(storage.size()), 0, 16};
+        std::memcpy(o.exe.at(0xba9daa0), &output, sizeof output);
+        const pose::CommandEvent* events = nullptr;
+        std::vector<uint8_t> portScratch = scratch;  // identical actual pre-call recycled workspace
+        const auto count = native(state.data(), &events, lookup.data(), 0.f, FLT_MAX, type, nullptr, &arena, limit);
+        if (count > storage.size() / sizeof(*events) || (count && !events)) std::abort();
+        const auto actual = graph.InstanceEvents(in, type, clips, rig, portScratch, limit);
+        k.eq_u32(uint32_t(actual.size()), count, "instance event query count", cases);
+        k.eq_bytes({reinterpret_cast<const uint8_t*>(actual.data()), actual.size() * sizeof(actual[0])},
+                   {reinterpret_cast<const uint8_t*>(events), count * sizeof(*events)},
+                   "instance whole native event query", cases);
+        k.eq_bytes(in.blob, saved, "event query keeps node input", cases);
+        k.eq_u32(get<uint32_t>(state.data(), 0x3c8), 0x12345678, "event query restores native identity", cases);
+        k.eq_u32(arena.mark, 0, "event query restores native arena", cases);
+        ++cases; recordsOut += count; nonempty += count != 0;
+      }
+    }
+  }
+  k.eq_u32(recordsOut != 0 && nonempty != 0, 1, "native instance event coverage", cases);
+  std::printf("native instance queries %llu, %llu records, %llu nonempty\n",
+              (unsigned long long)cases, (unsigned long long)recordsOut, (unsigned long long)nonempty);
+}
+
 void readiness(ts::Oracle& o, ts::Checker& k, const char* dir) {
   o.exe.patch_jump(0x28d9da0, reinterpret_cast<const void*>(&durationBoundary));
   o.exe.patch_jump(0x28b8830, reinterpret_cast<const void*>(&recordBoundary));
@@ -393,6 +480,7 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   retained(o, k, argv[1]);
   masks(o, k);
+  instanceEvents(o, k, argv[1]);
   readiness(o, k, argv[1]);
   clipMetadata(o, k, argv[1]);
   rejectedRequests(o, k);

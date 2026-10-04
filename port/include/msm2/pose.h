@@ -180,8 +180,10 @@ struct CommandEvent {
 };
 static_assert(sizeof(CommandEvent) == 32);
 // Native command event selection/blending, using the installed model's real locator/joint tables from Rig.
-// Runs no actor handler or audio dispatch. The Commands and their Clips must remain alive through consumption.
+// Runs no actor handler or audio dispatch. The commands borrow Clips; retain those Clips through consumption.
 // Scratch is caller-owned and retained: native empty-clip paths preserve some joint-mask allocation bytes.
-std::vector<CommandEvent> Events(const Commands& commands, const Rig& rig, std::span<uint8_t> scratch);
+// type0 keeps every payload type; maxEvents0 keeps all. The original applies the limit before sorting.
+std::vector<CommandEvent> Events(const Commands& commands, const Rig& rig, std::span<uint8_t> scratch,
+                                 uint32_t type = 0, uint32_t maxEvents = 0);
 
 }  // namespace msm2::pose
