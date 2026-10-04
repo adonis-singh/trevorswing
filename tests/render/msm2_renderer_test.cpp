@@ -347,8 +347,14 @@ int main(int argc,char** argv) {
             const auto stats=renderer.render(s.camera,s.conditions,rgb,{},&source);
             const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
             if(rgb!=s.rgb||stats.nativeSuitCacheEntries!=2||stats.nativeSuitCacheHit!=1||
-               stats.nativePipelineBuilds||stats.nativeTextureUploads||!stats.nativeCharacterDraws)
+               stats.nativePipelineBuilds||stats.nativeTextureUploads||!stats.nativeCharacterDraws) {
+                size_t differences=0;for(size_t i=0;i<std::min(rgb.size(),s.rgb.size());++i)differences+=rgb[i]!=s.rgb[i];
+                std::printf("cache failure hero%u: RGB sizes%zu/%zu differences%zu,entries%u/hit%u/pipelines%llu/textures%llu/draws%u\n",
+                    frame,rgb.size(),s.rgb.size(),differences,stats.nativeSuitCacheEntries,stats.nativeSuitCacheHit,
+                    (unsigned long long)stats.nativePipelineBuilds,(unsigned long long)stats.nativeTextureUploads,stats.nativeCharacterDraws);
+                if(!output.empty())stbi_write_png((output+"/cache-failure.png").c_str(),s.camera.width,s.camera.height,3,rgb.data(),s.camera.width*3);
                 throw std::runtime_error("native cached hero replacement changed pixels/assets/cache ownership");
+            }
             checked+=rgb.size();
             if(!output.empty()&&!stbi_write_png((output+"/cached"+std::to_string(frame)+".png").c_str(),s.camera.width,
                 s.camera.height,3,rgb.data(),s.camera.width*3))throw std::runtime_error("native cached hero PNG write");
