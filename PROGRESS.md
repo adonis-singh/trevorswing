@@ -1902,6 +1902,11 @@ words0,whole3Dclone/depth1 68704words0,7guards/twoheld snapshotsPASS.
 Four GPU jobsPASS,all36 PNGs exact,Vulkan clean,warm allocations/transfers0.
 Viewed volume-checked sheets:copiedcolourcells andPeter/Miles roofcrouch.
 Actual fragment/environment/parent frame providers remainrequired.
+Shared70d95418a nativeGS+diagnostic voxelPS12frames73728six-volume payload
+words0+768depth0,6paired/6singleplane paths. Four GPU jobsPASS,all36PNGs
+exact,Vulkan clean,warm allocations/transfers0. Viewed fragment-checked sheets:
+packedplanes changecolour,Peter/Miles roofcrouch. Native regularPS/pass3
+material/environment/Actor/frame providers remainrequired;no live/Feel claim.
 
 Native retained rope CRC/old-spline resampling/packed previous positions checked
 against20k original chains:7.67GB defined GPU bytes0. Shared790a41d9b12-frame
