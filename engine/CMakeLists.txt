@@ -495,6 +495,8 @@ foreach(kind native portable)
              ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe --contact-construction)
     add_test(NAME physics_contact_registry_${kind}_oracle COMMAND tse_physics_entity_${kind}_oracle
              ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe --contact-registry)
+    add_test(NAME physics_contact_activation_${kind}_oracle COMMAND tse_physics_entity_${kind}_oracle
+             ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe --contact-activation)
 endforeach()
 # tse_simulator_replay: the simulator step translation and the original code on a held GTA step.
 add_executable(tse_physics_completion_replay tests/physics_completion_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)

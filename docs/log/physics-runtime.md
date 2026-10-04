@@ -2038,3 +2038,36 @@ those two call names. Existing canonical LOCK operations retained. Traffic
 syntax passes. No DD/task tree or other World helpers changed. Shared
 post-consolidation24/45 checks follow; native registry producers and actual
 Game/boot integration remain required.
+
+
+### 2026-10-04 10:49 — canonical closure and registry activation
+
+Post-retirement published7955fb5adef2514481fb720754d245ba2c03556c
+passes24 checks:registry2/2 and old22 in14.33s; full45 held/225 engine0,
+all45 immutable source hashes unchanged. Four old helper copies are gone;
+every surviving native instruction/guard remains identical. Evidence
+registry-canonical-shared. World owns boot callback routing.
+
+Native a87520 is the missing retained registry activation stage: initial
+head/count at a87597, free-ID vector writes at a875f9, source free chain
+ending a8779d, cleared reference slots at a877b5, manager publication
+3fa3278 at a877c1. It was absent from every engine tree. Constructor
+a834c0 and registration a84190 already exist in canonical boot; no
+duplicate body or direct-entry bootstrap bypass. World10:41 transferred
+only a87520/body/recipe/public WorldEntityHelper route. The complete153
+instruction source and both update callees have been read. Required
+a87810 metadata and a839b0/a83ae0 updates stay explicit services; this
+port does not claim their production providers or successful startup.
+
+Added exactly the complete activation body and its actual2479f30 UCRT
+thunk; all12 previous World helper bodies are byte-identical. Native
+memset retains full registers/stack effects through the existing portable
+CRT helper, not std::memset. Public API requires constructed d080 storage
+and actual20B stack descriptor at RSP+28. New --contact-activation compares
+10k original roots per native/portable path, with cold/warm/rejection,
+callback-written initialized byte, actual clock reread after first update,
+20B descriptor/order, raw status and every free ID/reference slot, whole
+CPU/stack/TLS/storage/padding/globals. Only required metadata/update
+terminal services controlled; original activation/UCRT unpatched. Five
+actual-source syntax checks pass; shared26checks+45held+6physics follows.
+Peter/Miles ragdoll policy still open; no Game/live/Feel claim.

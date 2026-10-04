@@ -2819,6 +2819,12 @@ Evidence settings-expressions;no Feel claim.
   motiontails+8834receivertails,originalbodies reused. Added875parentqueries
   allmissing;successfulparent queue/source coverage next,notclaimed. Actual
   source/registry/event and bootstate required;contact-response-motion-shared.
+- 2026-10-04 10:49 physics-runtime: registry consolidation shared7955fb5ad
+  all24 checks+45 held/225 engine0,45SHAexact; four guarded helper copies
+  removed with surviving instructions exact. Complete activationa87520
+  now prepared (cold free lists/3fa3278 publication), existing constructor/
+  register reused; numerical proof and actual metadata/update providers
+  remain pending. Evidence registry-canonical-shared; no live/Feel.
 - 2026-10-04 10:38 physics-runtime: actual registry helpers shared8a5c6b765
   native/portable15,000 roots/630,812 wholeCPU-stack-TLS-state-order checks0
   each;7,878 slots/31,483 source links/7,083 handles, both neighbours/free

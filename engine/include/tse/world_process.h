@@ -112,6 +112,9 @@ void PopulationResourceList(LiftCpu& cpu,uint64_t target);
 // both native handles, base vtable and protected stack writes; registry/audio services required.
 // a84250 removes its registered source links/slot and native pool references; lock services required.
 // a9c120 atomically releases a live native handle count. Both use actual caller-owned managers/pools.
+// a87520 activates constructed registry storage, initializes cold free lists and publishes3fa3278.
+// Actual metadata a87810/update a839b0/a83ae0 services and the20B stack descriptor at RSP+28 are required.
+// Canonical boot a834c0/a84190 constructor/registration remain the producers for their existing stages.
 void WorldEntityHelper(LiftCpu& cpu,uint64_t target);
 
 // Native entity vf78 getters4831d0/f33740/1b849c0 from installed c1ea70 vtables (e.g.26cf240).
