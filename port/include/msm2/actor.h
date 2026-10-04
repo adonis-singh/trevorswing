@@ -59,6 +59,7 @@ struct UidMapServices {
     [[noreturn]] virtual void DivisionFault()=0;  //3095591 DIV when wrapped stride+8 is zero
 };
 uint64_t UidStorageBytes(int32_t capacity,uint64_t entryBytes);  //3094670
+void* ConstructUidMap(void* map);  //30932d0; retained bytes outside its five writes
 bool InitializeUidMap(void* map,void* memory,uint64_t bytes,uint64_t entryBytes,UidMapServices&);  //3095570
 void SetUidUnused(void* map,uint64_t value);  //3096e80
 void ClearUidMap(void* map);  //3096df0;native count0 preserves all storage
@@ -126,6 +127,18 @@ AssetResult* CreateAssetRecord(void* manager,AssetResult&,uint64_t assetId,const
 struct ActorAssetConstants {
     const char* defaultName;const void* physicsComponent;  //5d20f50 text,bae5410 registered metadata identity
 };
+struct ActorAssetManagerStatic {
+    const void* vtable;void* immediate;void* destructor;
+    //24eccc stores the initializer's caller home-slot address. The native
+    //28a74a0 callback never reads it; the runtime supplies its own scope slot.
+    void* initializerSlot;
+};
+struct ActorAssetManagerStaticServices {
+    virtual ~ActorAssetManagerStaticServices()=default;
+    virtual int32_t RegisterDestructor(void* callback,void* manager)=0;  //50678b8, actual owned manager lifetime
+};
+int32_t ConstructActorAssetManager(void*,const ActorAssetManagerStatic&,ActorAssetManagerStaticServices&);  //24ec80
+bool ActorAssetImmediate();  //28a74a0 complete leaf; all arguments unused
 struct ActorAssetServices : AssetNameServices {
     virtual void PlaceComponents(void* destination,void* entries,uint32_t count,void* dat1,void* ownerName)=0;  //29bf5a0
     virtual void* AllocateReferences(uint64_t bytes,const char* purpose,int32_t alignment)=0;  //2af3e10

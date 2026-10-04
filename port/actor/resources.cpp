@@ -36,6 +36,16 @@ void SetName(uint8_t* record,const char* name,bool owned,AssetNameServices& serv
     Write<uint64_t>(record+0x20,0);Write<uint64_t>(record+0x28,0);
 }
 }
+int32_t ConstructActorAssetManager(void* manager,const ActorAssetManagerStatic& source,ActorAssetManagerStaticServices& services) {
+    auto* out=static_cast<uint8_t*>(manager);
+    ConstructUidMap(out+8);
+    Write<uint32_t>(out+0x70,UINT32_MAX);Write<uint64_t>(out+0x68,0);
+    Write<uint32_t>(out+0x74,0);Write<uint64_t>(out+0x60,0);Write<uint16_t>(out+0x78,0);
+    Write(out+0x108,source.immediate);Write(out+0x110,source.initializerSlot);
+    Write(out,source.vtable);std::memset(out+0x50,0,16);
+    return services.RegisterDestructor(source.destructor,manager);
+}
+bool ActorAssetImmediate() {return true;}
 void* LookupAssetRecord(const void* manager,uint64_t assetId,UidMapServices& services) {
     if(!assetId)return nullptr;
     const auto* owner=static_cast<const uint8_t*>(manager);

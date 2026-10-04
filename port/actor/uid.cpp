@@ -3,6 +3,13 @@
 #include <cstring>
 
 namespace msm2::actor {
+void* ConstructUidMap(void* map) {
+    auto* out=static_cast<uint8_t*>(map);
+    const uint64_t zero=0;
+    for(unsigned offset:{0u,8u,0x10u,0x30u})std::memcpy(out+offset,&zero,sizeof zero);
+    const uint32_t count=0;std::memcpy(out+0x20,&count,sizeof count);
+    return map;
+}
 namespace {
 template<class T> T Read(const void* p) {T v;std::memcpy(&v,p,sizeof v);return v;}
 template<class T> void Write(void* p,T v) {std::memcpy(p,&v,sizeof v);}
