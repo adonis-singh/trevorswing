@@ -2159,6 +2159,8 @@ Resource parent and absent components: e634e95c7 query8/8PASS,c6fd40 actual93b6e
 
 2026-10-04 07:11 world-population:shared74a4ee0b6 Linux/Windows+28/28PASS18.45s. Application/list resize/copy/release4roots25k cases eachperroute/500k wholeCPU-heap-stack-global-order0,61899 actual nestedhelpers/3743 aliases. Original4byte ranges unchanged,6 previous bodiesSHAexact. Boot118CPU routes;lookup/reset/heap/virtual providers remainrequired. Evidence population-application-shared-suite.log anddocs/log/world-population.md.
 
+2026-10-04 07:21 world-population:shared728a2b0f8 Linux/Windows+30/30PASS21.05s. Nativecache623B+existingbootgetter25B direct+boot each100k/500k0,32821duplicates/3054overlaps/2051livecountchanges;10previousbodiesSHAexact. Boot119CPU routes;gettertable/application/flags/heap providers remainrequired. Evidence population-cache-shared-suite.log anddocs/log/world-population.md.
+
 
 
 
