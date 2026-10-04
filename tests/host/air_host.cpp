@@ -86,6 +86,9 @@ std::string diff(const void* a, const void* b, size_t from, size_t n, const char
 }
 
 struct Env final : msm2host::HostAirMotionEnv {
+  // This test compares the vf41 producer's recorded MsgSet payloads; it has no processor/message-consumer PRE.
+  // The native JumpAction consumer has its own whole-handler oracle in state_jump_exit_oracle.
+  void MsgSend() override {}
   std::map<std::string, std::deque<const st::Node*>>& q;
   ActorClock clk;
   double gtime, enter;

@@ -276,6 +276,95 @@ struct PortRate final : JumpRateEnv {
   void SetRate(float r) override { call(0, kSetRate), val(0, r), val(0, 0u); }
 };
 
+// JumpAction metadata/read, vf41, scaled dt and mover are controlled terminal services; the full
+// original 715-byte vf15 remains intact. Missing/failed/partial fields and callback mutations are retained.
+struct ActionField {
+  uint32_t hash, size;
+  uint8_t index;
+  bool present, success;
+  uint32_t written;
+  uint8_t bytes[12];
+};
+struct ActionCtx {
+  alignas(16) uint8_t metadata[32], message[24];
+  ActionField fields[7];
+  float dt, facingGravity;
+  uint8_t lookupXor, moveFlags;
+  bool changeGravity;
+} a;
+
+ActionField& fieldByHash(uint32_t hash) {
+  for (auto& f : a.fields) if (f.hash == hash) return f;
+  std::abort();
+}
+ActionField* actionLookup(int who, uint32_t hash) {
+  val(who, 0x3093b20u), val(who, hash);
+  c.proc[0x474] ^= a.lookupXor;
+  // Native vf15 caches the mover before lookup callbacks; later cache mutations cannot retarget Move.
+  put<uint64_t>(c.cache + 0xf8, uint64_t(c.ent));
+  auto& f = fieldByHash(hash);
+  return f.present ? &f : nullptr;
+}
+bool actionRead(int who, ActionField& f, void* out, uint32_t size) {
+  need(size == f.size);
+  val(who, 0x35051c0u), val(who, uint32_t(f.index)), val(who, size);
+  const uintptr_t destination = uintptr_t(out);
+  const uint32_t offset = destination >= uintptr_t(c.proc) && destination < uintptr_t(c.proc + sizeof c.proc)
+      ? uint32_t(destination - uintptr_t(c.proc)) : 0;
+  val(who, offset);
+  std::memcpy(out, f.bytes, f.written);
+  put_bytes(who, out, size);
+  val(who, uint8_t(f.success));
+  return f.success;
+}
+void actionFacing(int who, void* proc, float scale, const Vec3& facing) {
+  need(proc == c.proc);
+  val(who, 0x148u), val(who, scale), val(who, facing);
+  if (a.changeGravity) reinterpret_cast<FallProc*>(proc)->f3b8 = a.facingGravity;
+}
+float actionDt(int who, void* proc) {
+  need(proc == c.proc);
+  val(who, 0x29ba820u);
+  return float(sf(a.dt) * reinterpret_cast<FallProc*>(proc)->dtScale);
+}
+void actionMove(int who, void* mover, const Vec3& disp, const Vec3& facing, uint8_t turn, bool flag) {
+  need(mover == c.mover && !flag);
+  val(who, 0x35145b0u), val(who, disp), val(who, facing), val(who, turn), val(who, uint8_t(flag));
+  c.proc[0x474] = a.moveFlags;
+  put(c.mover + 0x5c8, facing);
+}
+MSABI void* s_action_type(const char* name) {
+  need(std::strcmp(name, "HeroStateJumpAction") == 0);
+  return a.metadata;
+}
+MSABI uint8_t* s_action_lookup(void* table, uint32_t hash) {
+  need(table == a.metadata + 0x10);
+  auto* f = actionLookup(1, hash);
+  return f ? &f->index : nullptr;
+}
+MSABI bool s_action_read(void* msg, uint32_t index, void* out, uint32_t size) {
+  need(msg == a.message && index < 7);
+  return actionRead(1, a.fields[index], out, size);
+}
+MSABI void s_action_facing(void* proc, float scale, const Vec3* facing) { actionFacing(1, proc, scale, *facing); }
+MSABI float s_action_dt(void* proc) { return actionDt(1, proc); }
+MSABI void s_action_move(void* mover, const Vec3* disp, const Vec3* facing, uint8_t turn, bool flag) {
+  actionMove(1, mover, *disp, *facing, turn, flag);
+}
+struct PortAction final : JumpActionEnv {
+  void* mover;
+  PortAction() { std::memcpy(&mover, c.cache + 0xf8, sizeof mover); }
+  bool ReadField(uint32_t hash, void* out, uint32_t size) override {
+    auto* f = actionLookup(0, hash);
+    return f && actionRead(0, *f, out, size);
+  }
+  void FacingRates(float scale, const Vec3& facing) override { actionFacing(0, c.proc, scale, facing); }
+  float StateDt() override { return actionDt(0, c.proc); }
+  void Move(const Vec3& disp, const Vec3& facing, uint8_t turn, bool flag) override {
+    actionMove(0, mover, disp, facing, turn, flag);
+  }
+};
+
 uint32_t U(float f) { return __builtin_bit_cast(uint32_t, f); }
 
 }  // namespace
@@ -555,5 +644,67 @@ int main(int argc, char** argv) {
   std::fprintf(stderr, "clip queries: %d cases, %d without an entity, %d held (+4 bit 2), %d ending within t; "
                "0x12e9f30: %d type refusals, %d too early, %d before the clip time or rising, %d exits (%d with the "
                "landing anim)\n", n, n_none, n_held, n_endsSoon, n_type, n_early, n_rising, n_exit, n_landing);
+  // The complete original JumpAction branch with the same actual field/service boundaries as the port.
+  o.exe.patch_jump(0x3505f00, (const void*)&s_action_type);
+  o.exe.patch_jump(0x3093b20, (const void*)&s_action_lookup);
+  o.exe.patch_jump(0x35051c0, (const void*)&s_action_read);
+  o.exe.patch_jump(0x29ba820, (const void*)&s_action_dt);
+  o.exe.patch_jump(0x35145b0, (const void*)&s_action_move);
+  c.procVtable[0x148 / 8] = (const void*)&s_action_facing;
+  const auto o_action = o.fn<MSABI void (*)(void*, void*)>(0x12dc5e0);
+  constexpr uint32_t hashes[] = {0x71e819a6, 0xcb86ef8f, 0xb37847ee, 0xd2e3b6dc,
+                                 0xfcf6daa4, 0x5bf7469f, 0x7a248ff0};
+  constexpr uint32_t sizes[] = {4, 12, 12, 12, 12, 4, 1};
+  int gravityReads = 0, gravityMissing = 0, failedReads = 0, partialReads = 0, callbacks = 0;
+  for (int i = 0; i < n; ++i) {
+    for (auto& b : c.proc) b = uint8_t(r.next());
+    for (auto& b : c.mover) b = uint8_t(r.next());
+    for (auto& b : a.metadata) b = uint8_t(r.next());
+    for (auto& b : a.message) b = uint8_t(r.next());
+    put<uint64_t>(c.proc, uint64_t(c.procVtable));
+    put<uint64_t>(c.proc + 0xf0, uint64_t(c.cache));
+    put<uint64_t>(c.cache + 0xf8, uint64_t(c.mover));
+    put<uint64_t>(a.message, uint64_t(a.metadata));
+    auto& p = *reinterpret_cast<FallProc*>(c.proc);
+    p.dtScale = val(r, -1, 3);
+    p.f3b8 = val(r, -50, 50);
+    a.dt = val(r, -0.1f, 0.1f);
+    a.facingGravity = val(r, -100, 100);
+    a.lookupXor = uint8_t(r.next());
+    a.moveFlags = uint8_t(r.next());
+    a.changeGravity = r.chance(20);
+    for (int j = 0; j < 7; ++j) {
+      auto& f = a.fields[j];
+      f.hash = hashes[j], f.size = sizes[j], f.index = uint8_t(j);
+      f.present = r.chance(75), f.success = r.chance(75);
+      f.written = r.chance(20) ? uint32_t(r.next() % (f.size + 1)) : f.success ? f.size : 0;
+      for (size_t off = 0; off < 12; off += 4) put(f.bytes + off, val(r, -50, 50));
+      if (f.present) failedReads += !f.success, partialReads += f.written && f.written < f.size;
+    }
+    gravityReads += a.fields[5].present && a.fields[5].success;
+    gravityMissing += !a.fields[5].present;
+    callbacks += a.changeGravity;
+    const std::vector<uint8_t> processor(c.proc, c.proc + sizeof c.proc), mover(c.mover, c.mover + sizeof c.mover),
+        cache(c.cache, c.cache + sizeof c.cache), metadata(a.metadata, a.metadata + sizeof a.metadata),
+        message(a.message, a.message + sizeof a.message);
+    c.log[0].clear(), c.log[1].clear();
+    o_action(c.proc, a.message);
+    const std::vector<uint8_t> wantProcessor(c.proc, c.proc + sizeof c.proc), wantMover(c.mover, c.mover + sizeof c.mover),
+        wantCache(c.cache, c.cache + sizeof c.cache);
+    std::memcpy(c.proc, processor.data(), processor.size());
+    std::memcpy(c.mover, mover.data(), mover.size());
+    std::memcpy(c.cache, cache.data(), cache.size());
+    PortAction port;
+    JumpAction(p, port);
+    k.eq_bytes({c.proc, sizeof c.proc}, wantProcessor, "0x12dc5e0 whole processor", i);
+    k.eq_bytes({c.mover, sizeof c.mover}, wantMover, "0x12dc5e0 entry mover", i);
+    k.eq_bytes({c.cache, sizeof c.cache}, wantCache, "0x12dc5e0 callback cache", i);
+    k.eq_bytes({a.metadata, sizeof a.metadata}, metadata, "0x12dc5e0 metadata unchanged", i);
+    k.eq_bytes({a.message, sizeof a.message}, message, "0x12dc5e0 message unchanged", i);
+    k.eq_bytes(c.log[0], c.log[1], "0x12dc5e0 fields/services/order", i);
+  }
+  std::fprintf(stderr, "0x12dc5e0 JumpAction: %d cases, %d gravity reads/%d missing, %d failed/%d partial reads, "
+                      "%d facing mutations; whole processor/mover/cache/message/order compared\n",
+               n, gravityReads, gravityMissing, failedReads, partialReads, callbacks);
   return k.report();
 }
