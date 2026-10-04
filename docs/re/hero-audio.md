@@ -433,3 +433,17 @@ address is key,16B record key4/idc and live-queue publication preserved. Native+
 portable120k backends+100k writers/780001 added checks0 each,1588 posts withbit20,
 combinedcommands6860006/0. Actual metadata/pool/queue/diagnostics/reservation and
 normal consumer remain required; no Conduit rule inferred.
+
+
+AcquireSourceInstance/ReleaseSourceInstance port complete2d4d4c0/2d4da20,
+with SetSourceRadius2d4f8c0. Borrow actual manager/source/32B instance/property
+rows and live c0de078 reference. Actor68 identity/registry and property vf5/vf6/
+vf4 remain required; bitmap/free/link/active-buffer order and callback rereads
+match native. Last pending source completes via existing ReleasePoolSource
+2d4df60 body; no duplicate lifetime. Native+portable12k lifetimes/12k direct
+radii608516 added checks0 each;10142 pending completions/13312 guarded full-pool
+rollbacks,combinedsource-release3808516/0. Negative active-index exhaustion
+rollback is retained in guarded fixture, not normalized into a new state.
+Property bitmap count>64 is explicitly unsupported (inline380 word,388 actual
+object table). Actual pools/Actor/property/position services and full event-post,
+normal consumer/voice/thread startup remain open; no positioned Player claim.

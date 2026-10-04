@@ -89,6 +89,12 @@ bool DestroyPoolSource(SourcePool& pool,SourceReleaseState& state,uint32_t handl
   if (Get<uint16_t>(record->bytes.data(),0x6c)!=0xffff) {
     slot.generation=uint16_t(slot.generation|0x8000);return true;
   }
+  return ReleasePoolSource(pool,state,index,env);
+}
+bool ReleasePoolSource(SourcePool& pool,SourceReleaseState& state,uint32_t index,SourceReleaseEnv& env) {
+  if (index>=pool.slots.size()) throw std::invalid_argument("source index is outside native slots");
+  auto& slot=pool.slots[index];auto* record=slot.source;
+  if (!record) throw std::invalid_argument("source slot has no live record");
   if (index>=state.keys.size() || pool.propertyCount>64)
     throw std::invalid_argument("incomplete native source release storage");
   if (pool.propertyCount) {
@@ -121,6 +127,116 @@ bool DestroyPoolSource(SourcePool& pool,SourceReleaseState& state,uint32_t handl
   }
   slot.generation=std::max<uint16_t>(1,uint16_t((uint32_t(slot.generation)+1)&0x7fff));
   return status==1;
+}
+namespace {
+uint32_t InstanceWords(const void* manager,size_t field) {
+  const uint32_t count=Get<uint32_t>(manager,field);
+  if(count>64 && field==0x390) throw std::invalid_argument("native instance property bitmap exceeds inline storage");
+  return uint32_t(std::bit_cast<int32_t>(count+63u)>>6);
+}
+uint16_t SourceOffset(const SourceRecord& source,const SourceRecord* base) {
+  const auto difference=std::bit_cast<intptr_t>(reinterpret_cast<uintptr_t>(&source)-reinterpret_cast<uintptr_t>(base));
+  return uint16_t(difference/120);
+}
+template<class F> void InstanceProperties(SourceInstanceContext& context,SourceRecord& source,F&& call) {
+  const auto* manager=context.manager.data();const uint32_t words=InstanceWords(manager,0x390);
+  for(uint32_t word=0;word<words;++word) {
+    uint64_t mask=Get<uint64_t>(manager,0x380+size_t(word)*8);
+    while(mask) {
+      const uint32_t bit=std::countl_zero(mask),index=word*64+bit;
+      auto* property=Get<uint8_t**>(manager,0x388)[index];
+      auto* row=Get<uint8_t*>(property,8)+uint64_t(SourceOffset(source,context.propertySourceBase))*Get<uint64_t>(property,0x10);
+      call(property,row);mask^=uint64_t(0x8000000000000000)>>(bit&63);
+    }
+  }
+}
+SourceInstanceRecord* Instance(const void* manager,uint32_t index) {
+  return Get<SourceInstanceRecord*>(manager,0x348)+index;
+}
+void ClearActiveBuffer(const void* manager,int32_t index) {
+  std::array<uint8_t,0x108> zero{};
+  std::memcpy(Get<uint8_t*>(manager,0x330)+intptr_t(index)*0x108,zero.data(),zero.size());
+}
+}
+SourceInstanceRecord* AcquireSourceInstance(SourceInstanceContext& context,SourceRecord& source,uint32_t flags,
+                                          const char* caller,SourceInstanceEnv& env) {
+  auto* manager=context.manager.data();auto* p=source.bytes.data();
+  const uint16_t index=Get<uint16_t>(manager,0x356);
+  if(index==0xffff) {
+    env.AllocationFailed(0x34b,caller,Get<uint32_t>(manager,0x340),Get<const char*>(p,0x40));return nullptr;
+  }
+  auto* instance=Instance(manager,index);auto* q=instance->bytes.data();
+  Put(manager,0x356,Get<uint16_t>(q,0x1e));
+  Put(q,0x1c,uint32_t(0xffffffff));Put(q,4,uint32_t(0xffffffff));Put(q,0x18,uint32_t(0));
+  Put(q,0,uint8_t(0));Put(q,8,uint32_t(0));Put(q,0xc,uint32_t(0xffffffff));
+  Put(q,1,uint16_t(0));Put(q,3,uint8_t(0));Put(q,0x10,flags);Put(q,0x14,flags);Put(q,0x18,uint32_t(0));
+  Put(q,4,SourceOffset(source,Get<SourceRecord*>(manager,0x38)));
+  Put(q,0x1e,Get<uint16_t>(p,0x6c));Put(manager,0x350,Get<uint32_t>(manager,0x350)+1);
+  const uint16_t next=Get<uint16_t>(q,0x1e);
+  if(next!=0xffff) Put(Instance(manager,next)->bytes.data(),0x1c,index);
+  else {
+    const uint32_t words=InstanceWords(manager,0x358);
+    auto* occupied=Get<uint64_t*>(manager,0x360);
+    Put(manager,0x35c,Get<uint32_t>(manager,0x35c)+1);
+    uint32_t active=UINT32_MAX;
+    for(uint32_t word=0;word<words;++word) {
+      const uint64_t available=~occupied[word];
+      if(available) { active=word*64+uint32_t(std::countl_zero(available));break; }
+    }
+    if(active==UINT32_MAX) {
+      env.AllocationFailed(0x364,caller,Get<uint32_t>(manager,0x358),Get<const char*>(p,0x40));
+      ReleaseSourceInstance(context,index,env);return nullptr;
+    }
+    Put(p,0x70,uint16_t(Get<uint16_t>(p,0x70)|2));Put(p,0x50,active);
+    Get<uint64_t*>(manager,0x360)[active>>6]|=uint64_t(0x8000000000000000)>>(active&63);
+    Get<uint16_t*>(manager,0x368)[active]=Get<uint16_t>(q,4);
+    ClearActiveBuffer(manager,std::bit_cast<int32_t>(active));
+    auto* actor=env.Actor(*reinterpret_cast<uint32_t*>(p+0x68));
+    if(actor) {
+      auto* component=env.SoundSourceComponent(actor,Get<uint16_t>(actor,0x88)>0);
+      if(component) Put(component,0x160,uint16_t(Get<uint16_t>(component,0x160)&0xffbf));
+    }
+  }
+  InstanceProperties(context,source,[&](uint8_t* property,uint8_t* row){env.AddInstance(property,source,row,*instance);});
+  Put(p,0x6e,uint16_t(Get<uint16_t>(p,0x6e)+1));Put(p,0x6c,index);return instance;
+}
+void ReleaseSourceInstance(SourceInstanceContext& context,uint32_t index,SourceInstanceEnv& env) {
+  auto* manager=context.manager.data();auto* instance=Instance(manager,index);auto* q=instance->bytes.data();
+  const uint16_t sourceIndex=Get<uint16_t>(q,4),previous=Get<uint16_t>(q,0x1c),next=Get<uint16_t>(q,0x1e);
+  auto& source=Get<SourceRecord*>(manager,0x38)[sourceIndex];auto* p=source.bytes.data();
+  InstanceProperties(context,source,[&](uint8_t* property,uint8_t* row){env.RemoveInstance(property,source,row,*instance);});
+  if(previous==0xffff) Put(p,0x6c,next);
+  else Put(Instance(manager,previous)->bytes.data(),0x1e,next);
+  if(Get<uint16_t>(q,0x1e)!=0xffff) Put(Instance(manager,next)->bytes.data(),0x1c,previous);
+  Put(q,0x1c,uint32_t(0xffffdead));Put(q,0,uint8_t(0));Put(q,4,uint32_t(0xffffffff));
+  Put(q,8,uint32_t(0));Put(q,0xc,uint32_t(0xffffffff));Put(q,0x10,uint64_t(0));Put(q,0x18,uint32_t(0));
+  Put(q,1,uint16_t(0));Put(q,3,uint8_t(0));Put(q,0x1e,Get<uint16_t>(manager,0x356));
+  Put(manager,0x350,Get<uint32_t>(manager,0x350)-1);Put(manager,0x356,uint16_t(index));
+  Put(p,0x6e,uint16_t(Get<uint16_t>(p,0x6e)-1));
+  if(Get<uint16_t>(p,0x6c)==0xffff) {
+    ClearActiveBuffer(manager,Get<int32_t>(p,0x50));
+    const int32_t active=Get<int32_t>(p,0x50);
+    Get<uint64_t*>(manager,0x360)[active>>6]&=~(uint64_t(0x8000000000000000)>>(uint32_t(active)&63));
+    Put(p,0x50,uint32_t(0xffffffff));Put(manager,0x35c,Get<uint32_t>(manager,0x35c)-1);
+    InstanceProperties(context,source,[&](uint8_t* property,uint8_t* row){env.DeactivateSource(property,source,row);});
+  }
+  if(Get<SourceSlot*>(manager,0x40)[sourceIndex].generation&0x8000 && Get<uint16_t>(p,0x6c)==0xffff) {
+    env.ReleaseSource(context.manager,sourceIndex);return;
+  }
+  float radius=0;uint16_t head=Get<uint16_t>(p,0x6c);auto* instances=Get<SourceInstanceRecord*>(manager,0x348);
+  while(head!=0xffff) {
+    const auto* row=instances[head].bytes.data();
+    radius=simd::cvtss_f32(simd::max_ss(simd::set_ss(Get<float>(row,0x18)),simd::set_ss(radius)));
+    head=Get<uint16_t>(row,0x1e);
+  }
+  SetSourceRadius(context.manager,source,radius,env);
+}
+void SetSourceRadius(SourceInstanceManager manager,SourceRecord& source,float radius,SourceInstanceEnv& env) {
+  auto* p=source.bytes.data();
+  std::array<float,4> info{Get<float>(p,0),Get<float>(p,4),Get<float>(p,8),0};
+  radius=simd::cvtss_f32(simd::min_ss(simd::set_ss(radius),simd::set_ss(16383.5f)));
+  info[3]=radius;env.Position(manager.data()+0x58,Get<uint32_t>(p,0x54),info);
+  Put(p,0x60,radius);
 }
 void CreateActorSource(ActorSoundSource& component,uint32_t& handle,SourcePool& pool,
                        const ActorSourceProperties& properties,ActorSourceEnv& env) {

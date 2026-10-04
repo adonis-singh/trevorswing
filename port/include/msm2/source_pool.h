@@ -56,6 +56,31 @@ struct SourceReleaseEnv {
 };
 //2d4eff0→2d4df60: a live pending row marks the generation's high bit without releasing its storage.
 bool DestroyPoolSource(SourcePool&,SourceReleaseState&,uint32_t handle,SourceReleaseEnv&);
+//2d4df60 with deferred=false: finish an already resolved slot, including a pending generation.
+bool ReleasePoolSource(SourcePool&,SourceReleaseState&,uint32_t index,SourceReleaseEnv&);
+
+struct SourceInstanceRecord { alignas(8) std::array<uint8_t,32> bytes; }; //manager+348, prev/next+1c/+1e
+static_assert(sizeof(SourceInstanceRecord)==32);
+using SourceInstanceManager = std::span<uint8_t,0x398>;
+struct SourceInstanceContext {
+  SourceInstanceManager manager;
+  const SourceRecord*& propertySourceBase; //actual c0de078, reread for each property callback
+};
+struct SourceInstanceEnv {
+  virtual void AllocationFailed(uint32_t line,const char* context,uint32_t maximum,const char* sourceName) = 0;
+  virtual uint8_t* Actor(uint32_t& actualActorId) = 0; //28a8970, source+68
+  virtual uint8_t* SoundSourceComponent(uint8_t* actualActor,bool indexed) = 0; //29bd860/29bea20, actual SoundSource class
+  virtual void AddInstance(uint8_t* property,SourceRecord&,uint8_t* propertyRow,SourceInstanceRecord&) = 0; //vf5
+  virtual void RemoveInstance(uint8_t* property,SourceRecord&,uint8_t* propertyRow,SourceInstanceRecord&) = 0; //vf6
+  virtual void DeactivateSource(uint8_t* property,SourceRecord&,uint8_t* propertyRow) = 0; //vf4
+  virtual void ReleaseSource(SourceInstanceManager,uint32_t slot) = 0; //existing ReleasePoolSource/2d4df60, flag0
+  virtual void Position(uint8_t* actualQueue,uint32_t key,const std::array<float,4>& info) = 0; //3158560
+};
+//2d4d4c0/2d4da20: borrowed native manager/rows; actual registry/property/queue services are required.
+SourceInstanceRecord* AcquireSourceInstance(SourceInstanceContext&,SourceRecord&,uint32_t flags,
+                                          const char* context,SourceInstanceEnv&);
+void ReleaseSourceInstance(SourceInstanceContext&,uint32_t index,SourceInstanceEnv&);
+void SetSourceRadius(SourceInstanceManager,SourceRecord&,float radius,SourceInstanceEnv&); //2d4f8c0
 
 struct SourceActorTransform { std::array<float,16> matrix; bool normalized; }; //actual root matrix,+5f flag
 struct SourceActor {

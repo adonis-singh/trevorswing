@@ -1251,3 +1251,46 @@ Voice-update9a1c0583e publishede9badd6e06fbac57a79b1d452b59dcf39cc236b1,
 Linux/Windows/sharedwwise_mix1/1PASS2.57s;shared-voice-update.log. Actual actor,
 voice/registry/thread startup, normal consumer and positioned Player PCM remain
 open. No recorded-set verification, audible runtime or Feel claim.
+
+## 2026-10-04 05:37 — Native source event instance lifetime
+
+Complete2d4d4c0 acquisition,2d4da20 release and2d4f8c0 radius setter now port
+in existing source_pool files. SourceInstanceContext borrows the actual manager
+and c0de078 property source-base reference;32B instance rows,264B active buffers,
+high-bit-first occupied words and actual property objects retain their storage.
+Actor lookup consumes source68 actual ActorID, then native indexed/list component
+lookup; only a returned SoundSource has flag40 cleared. Property vf5/vf6/vf4,
+diagnostics, lower source release and position queue remain mandatory services.
+No actor/source/listener/voice identity is invented.
+
+Allocation pops the free row before initializing fields, preserves existing
+linked instances and activates only the first. Full active bitmap diagnoses
+before calling complete release, including native guarded negative active-index
+rollback and wrapped source reference count. Release invokes property removals
+before unlinking, reloads current-next gate, returns the row to the free list,
+clears/deactivates last-source storage and rechecks actual pending generation.
+Pending completion uses the already checked2d4df60 body, now exposed as
+ReleasePoolSource; DestroyPoolSource shares that body. Surviving radii retain
+native MAXSS operand order and16383.5 MINSS clamp; position queues before source60
+is written, including callback mutation. No extra event or playback decision.
+
+SAME source_release_oracle retains320k destroys/160k subsequent creates/1.28M
+lookups/3.2M checks0. Original parent/acquire/release/first-clear-bit/memset/radius
+and lower source release run unchanged; actual property/actor/diagnostic/queue
+boundaries are controlled. Native+portable12k retained lifetimes +12k direct
+radii add608516 whole-heap/global/guard/order/argument checks0 each:64041
+acquisitions,63274 releases,15814 failures,10142 pending sources completed,
+13312 guarded exhaustion rollbacks and2010676 service calls. Callback mutations
+exercise property bitmap snapshots, live source-base/row/count reads, instance
+flags/count, actor index selection and queued position. Radii include raw floats,
+NaNs/infinities/subnormals in FTZ/DAZ on/off. Combined3808516/0 per build.
+First native attempt safely rejected unresolved vcruntime memset; fixture now
+binds actual Wine CRT memset, as existing matrix oracle does. Initial failure
+source-instance-unresolved-memset.log retained; no port/math/input fix was needed.
+Final source-instance-{oracle,portable}.log underdata/scratch/character-audio.
+Shared build/tests follow normal queue. This is controlled lifecycle evidence,
+not recorded-set verification, runtime audio consumer, positioned PCM or Feel.
+
+Trigger c4b464733 published e634e95c77359eef61c58cfda21937777dd280ce:
+Linux/Windows +sharedsound_source/wwise_command2/2PASS16.99s,
+shared-source-trigger.log. All development/shared jobs completed before queue.
