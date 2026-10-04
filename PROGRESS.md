@@ -2301,6 +2301,13 @@ Jump1246, narrow fix queued, confirming live run pending. Validationon mean
 43.3ms/first8.74s is not production timing. Archive cache8bac assetsPASS:
 18,590,112bytes0,262144budget/peak,2hits/28evictions,old fingerprints intact.
 
+2026-10-04 19:42 live menu release36c715a79:actualevdev/SDL session1513
+frames/1409steps,draw10/13/pose234/240,17checksPASS;16heldA rows suppressed
+only atgameplay, Miles groundedIdle→realRun/stop (unrequestedJump gone).
+Viewed12 live-play/release-gate/sheet.jpg:Petercharge/air/ground,menus,
+Mileswalk. ValidationOFF warm1280completed24.36ms/first2.72s,not attributed
+speedup; actualliveframe profile next. RealActor/reference/Feel stillopen.
+
 
 ## 2026-10-04 00:01 — Phase 1 fresh camera entry (host-integration)
 
