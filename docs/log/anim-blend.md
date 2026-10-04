@@ -2728,7 +2728,7 @@ Runtime setSecurity binding should call mergeInputSecurityDescriptor(desc,
 previous,mask,token,actualInputObjectState,actualInputObjectServices). Returned
 storage becomes the new object's descriptor only after native previous free;
 parent rollback retains that ownership order. Borrow actual currentThread,
-process+88/token+170, root/type tables, error and recursion state. Directory
+currentThread+88→process and process+170→token, root/type tables, error and recursion state. Directory
 link receives the actual ops+78 identity; no synthetic link result or namespace
 root. World/ambient next confirming run remains the same startup27f80→requestf4
 preflight. Named helper published/queued; no own runtime/boot/Actor/Feel claim.
