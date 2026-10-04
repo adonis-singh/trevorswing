@@ -50,6 +50,38 @@ static void bytes(const void* p, size_t n) {
     for (size_t k = 0; k < n; k++) printf(" %02x", ((const BYTE*)p)[k]);
 }
 
+// Protection533d316 dereferences7ffe0014. Read the installed OS page itself;
+// neither GetTickCount nor X11 event time identifies this clock.
+static int sharedSystemTime(void) {
+    MEMORY_BASIC_INFORMATION memory={0};
+    const void* page=(const void*)(UINT_PTR)0x7ffe0000;
+    SIZE_T queried=VirtualQuery(page,&memory,sizeof memory);
+    printf("SharedTimePage size%llu base%llx region%llu state%lx protect%lx\n",
+        (unsigned long long)queried,(unsigned long long)(UINT_PTR)memory.BaseAddress,
+        (unsigned long long)memory.RegionSize,memory.State,memory.Protect);
+    if(!queried||memory.State!=MEM_COMMIT||(memory.Protect&(PAGE_NOACCESS|PAGE_GUARD)))return 2;
+    volatile const DWORD* words=(volatile const DWORD*)page;
+    unsigned changed=0,stable=0;ULONGLONG last=0;
+    for(unsigned k=0;k<512;++k) {
+        FILETIME before,after,precise;
+        SetLastError(0xdeadbeef);GetSystemTimeAsFileTime(&before);
+        DWORD high1,low,high2;unsigned spins=0;
+        do {high1=words[0x18/4];low=words[0x14/4];high2=words[0x1c/4];++spins;}while(high1!=high2&&spins<1024);
+        GetSystemTimeAsFileTime(&after);GetSystemTimePreciseAsFileTime(&precise);
+        ULARGE_INTEGER b={.LowPart=before.dwLowDateTime,.HighPart=before.dwHighDateTime};
+        ULARGE_INTEGER a={.LowPart=after.dwLowDateTime,.HighPart=after.dwHighDateTime};
+        ULARGE_INTEGER q={.LowPart=precise.dwLowDateTime,.HighPart=precise.dwHighDateTime};
+        ULONGLONG shared=((ULONGLONG)high1<<32)|low;
+        printf("SharedTime index%u before%llu low%lu high1%lu high2%lu after%llu precise%llu tick%llu error%lu spins%u\n",
+            k,b.QuadPart,low,high1,high2,a.QuadPart,q.QuadPart,(unsigned long long)GetTickCount64(),GetLastError(),spins);
+        if(k&&shared!=last)++changed;
+        if(b.QuadPart==a.QuadPart&&shared==b.QuadPart)++stable;
+        last=shared;Sleep(1);
+    }
+    printf("SharedTimeEnd changed%u exactStable%u\nCOMPLETE\n",changed,stable);
+    return 0;
+}
+
 // Compare the actual WinMM clock with an independently bracketed platform clock.
 // File handshakes bound the query without assuming either clock's origin.
 static int timeClock(const char* prefix) {
@@ -1129,6 +1161,7 @@ int main(int argc, char** argv) {
     }
     if (argc == 3 && !freopen(argv[2], "wb", stdout)) return 4;
     setvbuf(stdout, 0, _IONBF, 0);
+    if (argc >= 2 && !strcmp(argv[1], "--shared-system-time")) return sharedSystemTime();
     if (argc >= 2 && !strcmp(argv[1], "--window-icon")) return windowIcon();
     if (argc >= 2 && !strcmp(argv[1], "--rand-threads")) return randomStreams();
     if (argc >= 2 && !strcmp(argv[1], "--window-metadata")) return windowMetadata();

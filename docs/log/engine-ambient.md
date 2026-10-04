@@ -1378,3 +1378,30 @@ before observer because its compilation lacked<cstdint>; fixed include and
 compiled before one actual input run. Missing-observer logs retained separately.
 No further unchanged runs required; next useful extension is actual keyboard
 +Translate result after this mouse activation, using the same native window.
+
+## 2026-10-04 10:52 — protected population-cycle entry WIP
+
+World transferred canonical guard/platform-read support only; its checked
+5906b63 controller remains world-owned. Read the complete780-instruction taken
+cold guard and573 added retained-path instructions.32 controlled Unicorn source
+entries retained full image guard state within4-call chains, both RSP alignments,
+RCX4/8, advancing shared time and supplied RDTSC. All reached5906b63 with original
+RSP/RCX;1350 distinct instruction starts,124 image-write bytes,8 RDTSC calls.
+The initial100k step bound truncated a legitimate retained decode loop; expanded
+3M bound completed(max356976). Original bytes at54fac..54fae self-change the
+RDTSC location within its4-byte slot, preserving its operation; native oracle
+controls either instruction address without changing guard code.
+
+New protection.h/cpp/inc +lift_protection.sh/protection.executed expose the actual
+d8c8c0 entry, with required cached SystemTime.LowPart/RDTSC/controller providers.
+No whole-boot regeneration/default lifter change. Guard-stack opt-in preserves
+native fake-jump stack writes; unseen paths stop. Native+portable test prepared:
+original guards unpatched, actual5906b63 boundary captured, original clock reads
+provided by SIGSEGV/RDTSC fault service.256 entries, retained image/16KiB stack,
+all GPR/XMM and whole-image/clock/continuation comparison. Numerical verdict is
+pending; syntax passes for native+portable. No boot-return/platform producer claim.
+
+Isolated installed OS512 shared-page samples completed;34 updates, repeated
+highwords/LastError512/0, fresh API lag up to16.0497ms. Launcher124 after native
+COMPLETE retained; no unchanged retry. No game/harness/capture hooks. Evidence
+probe/shared-time-{launch.log,audit.json},shared-system-time.out.

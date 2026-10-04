@@ -900,3 +900,30 @@ The already checked native converter still needs actual uptime and first-event
 ordering. Evidence: data/scratch/engine-ambient/probe/{window-mouse-clock.out,
 mouse-clock-observer.out,mouse-clock-correspondence.json}. Both processes exit0
 with COMPLETE. No GTA/MSM2 recording, hooks or runtime clock changes.
+
+### Protected population-cycle entry and required clocks (2026-10-04)
+
+The ordinary `d8c8d0` entry is a controller continuation, not a replacement for
+`d8c8c0`. The actual entry goes through `3c36f6` and nested `17ca536`; the
+source-audited guards rewrite return slots to `5906b63`, whose prologue selects
+`d8c911`/`d8c8d0`. The new `boot::populationCycleEntry` retains the guards, full
+CPU state, native stale stack writes and image self-writes. Its source audit
+covers 1,350 cold/retained instructions across both entry alignments; unseen
+instructions stop explicitly. The selected controller is a required callback,
+owned by world-population, rather than an invented mode initializer. Native
+comparison is pending; no startup bypass or boot-return claim.
+
+`ProtectionServices` requires two physical clock readers and the actual
+controller. `timestampCounter` supplies the original RDTSC value; `systemTimeLow`
+supplies the cached DWORD read at `7ffe0014` by `533d316`. The existing boot's
+protection timestamp model is not silently reused by this entry. The installed
+OS SDK probe `wine_probe --shared-system-time` made512 page reads: both high
+words and preserved LastError matched on512;34 actual shared-time changes.
+Shared time lagged the fresh FILETIME API by355..160497 hundred-nanosecond units;
+updates were160280..161120 units apart in this run. It is cached wall-clock time,
+not WinMM uptime or X11 event time. Fresh FILETIME is not an exact substitute.
+The native probe body reached COMPLETE; its GUI launcher timed out with124
+following completion, so a clean launcher exit is not claimed. Actual shared
+page cadence and a portable timestamp-counter provider remain required.
+Evidence: probe/{shared-system-time.out,shared-time-audit.json},
+boot/{cycle-guard-taken,cycle-guard-union}.json.
