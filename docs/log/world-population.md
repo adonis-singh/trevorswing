@@ -749,3 +749,12 @@ New fixture-only zone-phase-hash composes actualaa4680 type1→aa3e60/11a530 wit
 ## 2026-10-04 11:55 — Retained registry update dispatch
 
 Physics-runtime0c9149bbd publishednative+portable a839b0/a83ae0 original40000 retained roots/1480000 checks0 each;34 checksPASS includingold26+sixphysics360.21s,full45held/225engine0+45sourceSHA exact per registry-update-fixed-shared. Ownership/source metadata/virtual/lock services remainmandatory. This owner's newworld_boot.cpp change onlyroutes bothentries to existingcanonicalWorldEntityHelper;no source/helper/recipe/fixture copy. Neitherentry has a boot dispatcherbody,so the existingfullCPU external routes are selected. Runtime151CPU/45Slices;constructor/destructorregistration orderunchanged. Finalrouter syntax/diffPASS,sharedsix-existing world/entity routing regressions pending. No newhelper numericalproof claimed beyondowner's retainedset;actualsource/metadata/boot producers andGame remainopen.
+
+
+## 2026-10-04 11:59 — Authored hashes and registry routes pass
+
+9ea0e26c7 published8e266226feae95ca7a961ad944ed66ab010c946a Linux/Windows+84/84PASS71.76s. Newactual type1 hash initializer/native+direct+boot each50000 cases/250000(+3boot) wholeCPU-Heap-Stack-0xe0globals-fullCPU-order checks0,25000canonicalhashqueries/23810originalallocations+arraycalls/21400frees/11310grows/5755boundchanges. All8 rootsunpatched;old82 inputs/counts retained. Onlyfixture supplies/restores type1 hashdispatch target,actualboot-created tableproducer staysmandatory. Watcher73427collectedrc0;population-zone-hash-shared-* evidence.
+
+d5bba82cf publishededd1d7a821ca250560bd92ac635126f002e7cb8f Linux/Windows+6/6existingworld/entity routing regressionsPASS3.15s;151CPU/45Slices,canonicala839b0/a83ae0 no bodycopy. Owner's34/full45nativeproof reused,not repeated/relabeled as a new whole-frame test. Watcher44126collectedrc0;world-registry-update-routes-shared-* evidence. Actualsource/metadata/virtual/locks andboot producers remainrequired.
+
+Read-onlyzoneguard sourceprobe addscontrolledcold/retained counter andPEBfixture variants, stops atoriginal1a6db12 beforecontroller. First12fixedcountercases335uniqueinstructions/2self-decodedRDTSCsites21e6f9+278499/selectsameSP-48;PEBread notexecuted inthese fixedcountercases thoughpreviousactualcounterprobe reachesgs60+2. Varyingper-read counter deltas audit pending. No runtime/nativewholeguard claim;originalunit ownership transfer requestedambient11:47, no sharedguard edits beforeACK. Files zone-guard-{source-audit.*,counter-source-audit.*};previousauditnot overwritten.

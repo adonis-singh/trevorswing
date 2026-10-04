@@ -3533,6 +3533,8 @@ located38modelpath/40Scene,not synthesized. No live/Feel. actor-names logs.
 2026-10-04 11:42 — world-population: canonicalzone continuationdce8bec85 Linux/Windows+80/80PASS78.96s;twoactualboot50k/250003 fullCPU-state-order0 each incl3 invalidframes. Old78 modes/counts retained,normalCALLalignment8 unchanged. Actuald90a30guard/PEB/hash/heap/data/bootreturn+Gameworld open,noFeel. Logs population-zone-boot-shared-*.
 
 2026-10-04 11:53 — world-population: actualzonearrays e46f838a4 Linux/Windows+82/82PASS69.87s;native+direct/boot each50k/250k(+3boot)state-order0,23810alloc/constructors/21400frees/5755boundchanges. All5 rootsintact/old80inputs retained. Actualguard/PEB/metadata/heap/data/bootreturn+Gameworld open,noFeel. Logs population-zone-arrays-anchored-shared-*.
+
+2026-10-04 11:59 — world-population: actualtype1 zonehash8e266226f Linux/Windows+84/84PASS71.76s;each50k/250k(+3boot)state-order0,25khashes/23810constructors/5755boundchanges. All8rootsintact/old82inputs retained. Registryupdatesedd1d7a82 existingrouting6/6PASS3.15s,151CPU/45Slices. Actualguard/PEB/metadata/heap/data/bootreturn+Gameworld open,noFeel. Logs population-zone-hash-shared-* andworld-registry-update-routes-shared-*.
 2026-10-04 11:40 — vehicle-runtime: cinematic getter53 shared5fdeab802
 all14modes36.6M0,5/5 tests6.31s,full45held/225engine0,14 source hashes exact.
 Native15f0a0 reads camCinematicDirector,not input controller;labels corrected
