@@ -65,15 +65,15 @@ void probePrep(uint64_t rsp, uint64_t wheel, uint64_t edx);
 void probeConsume(uint64_t rsp, uint64_t wheel, uint64_t results, uint64_t collider, uint64_t matrix, float dt5);
 
 // 0xdb8a00 CAutomobile::ProcessPhysics(vehicle, slice dt, canPostpone, timeslice): forces, steering, transmission and
-// the suspension probes before the simulator update; appends the integrator jobs it submits (integrateJob) to jobs.
-// Translated where the recordings executed (liftUnreached elsewhere).
-void processPhysics(uint64_t rsp, uint64_t vehicle, float dt, uint64_t canPostpone, uint64_t timeslice, std::vector<uint64_t>& jobs);
+// the suspension probes before the simulator update; jobs use the required native queue service141f70.
+// Reference, locking, module and import services are mandatory. Translated recorded paths stop elsewhere.
+void processPhysics(uint64_t rsp, uint64_t vehicle, float dt, uint64_t canPostpone, uint64_t timeslice);
 
 // 0xdbbf90 CAutomobile::ProcessControl(vehicle, flag dl, xmm2), once per frame before the physics slices: the AI step
 // 0xdd2140 (tse::traffic::VehicleAIStep(vehicle, flag, xmm2); the player's drive task sets the steer +0x9dc), then
 // veh +0x8, +0x988, +0x9d4. xmm2 is also stored in the record 0xdd4b10 appends to the .data list 0x4445198 (+0x10).
 // Translated where the recordings executed (liftUnreached elsewhere).
-void processControl(uint64_t rsp, uint64_t vehicle, uint64_t flag, float xmm2, std::vector<uint64_t>& jobs);
+void processControl(uint64_t rsp, uint64_t vehicle, uint64_t flag, float xmm2);
 
 // 0xea58a0 wheel contact(wheel, contact 0x40, shape-test results, matrix 0x60), per wheel from the simulator's
 // collision step 0xdc2340: ground contact, material flags (+0x20a) and compression (+0x160).

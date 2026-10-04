@@ -26,7 +26,7 @@
 //                      [--concurrent label:+off,...] [--port] [--loop out [--lifted] [--watch "hook label +off"]
 //                      [--access out]]
 //                      [--bindings]
-// --task-boot: task/control replay through actual BootVehicleBindings/full-register boot dispatch.
+// --task-boot: vehicle/task/control replay through actual BootVehicleBindings/full-register boot dispatch.
 // --nested-control-inputs: exit-decision input memory from its same-thread nested query pre records;
 // rejects unreadable or changing inputs. Does not use query returns or task post state.
 // --port: after the original, the call's memory is set up again and the translation (tse::veh) runs on it; every
@@ -48,7 +48,7 @@
 #include "gta_dump.h"
 #include "msm2/math.h"
 #include "tse/traffic.h"
-#include "traffic_fixture.h"
+#include "vehicle_fixture.h"
 #include "tse/vehicle.h"
 #include "tse/vehicle_driving.h"
 #include "tse/vehicle_tasks.h"
@@ -95,9 +95,9 @@ using namespace gd;
 using namespace gd::run;
 
 std::vector<uint64_t> g_port_jobs;  // integrator jobs the translation submitted
-std::optional<uint32_t> g_port_result;
-// Actual callback return ABI: signal vf118 is AL; post/pre/frame callbacks write EAX.
-const std::map<uint64_t, uint32_t> kReturnMasks={{0x16d7130,0xffffffff},{0x16df820,0xffffffff},{0x16d5bf0,0xffffffff},{0x16d43c0,0xffffffff},{0x16e0140,0xff},{0x16d5c20,0xff},{0x16df240,0xffffffff},{0x16d5ba0,0xffffffff},
+std::optional<uint64_t> g_port_result;
+// Native integrator returns RAX; signal vf118 is AL; task post/pre/frame callbacks write EAX.
+const std::map<uint64_t, uint64_t> kReturnMasks={{0xf27cf0,~0ull},{0x16d7130,0xffffffff},{0x16df820,0xffffffff},{0x16d5bf0,0xffffffff},{0x16d43c0,0xffffffff},{0x16e0140,0xff},{0x16d5c20,0xff},{0x16df240,0xffffffff},{0x16d5ba0,0xffffffff},
     {0x165d590,0xffffffff},{0x166e2f0,0xffffffff},{0x1670b10,0xffffffff},{0x1670bd0,0xffffffff},
     {0x168e950,0xffffffff},{0x16952f0,0xffffffff},{0x1695d20,0xffffffff},{0x164fa10,0xffffffff},{0x6d6340,0xff}};
 
@@ -136,21 +136,21 @@ const std::map<uint64_t, Port> kPorts = {
      [](uint64_t rsp, const ts::Regs& r, uint64_t) {
        float dt;
        std::memcpy(&dt, r.xmm[1], 4);
-       tse::veh::processPhysics(rsp, r.rcx, dt, r.r8, r.r9, g_port_jobs);
+       tse::veh::processPhysics(rsp, r.rcx, dt, r.r8, r.r9);
      }},
     {0xea58a0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::wheelContact(rsp, r.rcx, r.rdx, r.r8, r.r9); }},
     {0xdbbf90,
      [](uint64_t rsp, const ts::Regs& r, uint64_t) {
        float dt;
        std::memcpy(&dt, r.xmm[2], 4);
-       tse::veh::processControl(rsp, r.rcx, r.rdx, dt, g_port_jobs);
+       tse::veh::processControl(rsp, r.rcx, r.rdx, dt);
      }},
     {0xe0ad80, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::writeBackMatrix(rsp, r.rcx, r.rdx, r.r8, r.r9); }},
     {0xdf1920, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::automobileVf378(rsp, r.rcx, r.rdx, r.r8, r.r9); }},
     {0x10768f0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::colliderVelocity(rsp, r.rcx, r.rdx); }},
     {0x10767e0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::colliderLastMatrix(rsp, r.rcx, r.rdx); }},
     {0x1077ec0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::colliderJob(rsp, r.rcx); }},
-    {0xf27cf0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::integrateJob(rsp, r.rcx); }},
+    {0xf27cf0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { g_port_result=tse::veh::integrateJob(rsp, r.rcx); }},
 };
 
 // The stack both the original and the translation run on: the call's recorded stack ('stk' pre dump, below and
@@ -936,12 +936,12 @@ int main(int argc, char** argv) {
   patch_jump(kEnqueue, (const void*)&stub_enqueue);
   patch_jump(kExternalQuery, (const void*)&stub_zero);
   for (auto& h : kHostServices) patch_jump(h.rva, h.fn);
-  TrafficFixture trafficFixture(arena_alloc);
+  VehicleFixture trafficFixture(arena_alloc,g_port_jobs);
   tse::traffic::TrafficServiceScope trafficScope(trafficFixture);
   std::optional<tse::veh::BootVehicleBindings> vehicleBindings;
   if (taskBoot) {
     if (loop_out || trace_out || touched_out || !tse::veh::hasVehicleTask(G(rva))) {
-      std::fprintf(stderr, "--task-boot requires one supported native task/control boundary\n");
+      std::fprintf(stderr, "--task-boot requires one supported native vehicle/task/control boundary\n");
       return 2;
     }
     vehicleBindings.emplace(trafficFixture);
@@ -1017,7 +1017,7 @@ int main(int argc, char** argv) {
   std::map<std::string, std::map<uint32_t, uint64_t>> bad_words, concurrent;
   std::map<uint64_t, uint64_t> missing_pages;
   std::set<uint64_t> missing_data;
-  uint64_t calls_missing = 0, jobs = 0, calls_pending = 0, words_pending = 0;
+  uint64_t calls_missing = 0, jobs = 0, calls_pending = 0, words_pending = 0, missingReturnPosts = 0;
   std::map<std::pair<uint64_t, uint64_t>, uint64_t> faults;  // (rip rva, address) -> calls
   std::map<std::string, uint64_t> unresolved;                 // unbound import -> calls
   auto calls = rec.calls(hook);
@@ -1131,8 +1131,17 @@ int main(int argc, char** argv) {
       }
     }
     icalls.insert(g_icalls_call.begin(), g_icalls_call.end());
-    if(kReturnMasks.count(rva))
-      vs_rec.eq_u32(original_return & kReturnMasks.at(rva), c.post_regs().rax & kReturnMasks.at(rva), "return", c.frame);
+    if(kReturnMasks.count(rva)) {
+      const bool hasReturn=std::any_of(c.post->dumps.begin(),c.post->dumps.end(),[](const ts::Dump& d) {
+          return d.kind==1 && d.ok && d.data.size()>=sizeof(ts::Regs);
+      });
+      // Older integrator captures have memory posts only. Its RAX is still compared port/original below.
+      if(rva==0xf27cf0 && !hasReturn)++missingReturnPosts;
+      else {
+        vs_rec.eq_u32(original_return & kReturnMasks.at(rva), c.post_regs().rax & kReturnMasks.at(rva), "return", c.frame);
+        if(rva==0xf27cf0)vs_rec.eq_u32(original_return>>32,c.post_regs().rax>>32,"return high",c.frame);
+      }
+    }
     size_t post_i = 0;
     for (auto* post : memory_dumps(*c.post)) {
       size_t pi = post_i++;
@@ -1314,6 +1323,7 @@ int main(int argc, char** argv) {
     for (auto& [o, k] : ws) std::printf(" +%#x:%lu", o, (unsigned long)k);
     std::printf("\n");
   }
+  if(missingReturnPosts)std::printf("integrator RAX recording coverage: %llu successful native calls lack post registers; port/original RAX checks retained\n",(unsigned long long)missingReturnPosts);
   int bad = vs_rec.report();
   if (port) bad |= vs_port.report();
   return bad;

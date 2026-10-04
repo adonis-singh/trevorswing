@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 args=(
-  f27cf0 liftedIntegrateJob 'rcx:ptr->rax' --follow --gs gTeb --rsp-arg
+  f27cf0 liftedIntegrateJob 'rcx:ptr->rax' --export f27cf0 --follow --gs gTeb --rsp-arg
   # sub-handling GetType (vtable slot 2) on rcx
   $(for s in f27e22 f27e6a f287a5 f287da f294b2 f294fa f1ddb5 f1ddea f1e025 f1e05a f1e36e f1e4d2 f1e5aa f1e86a \
              f1fcfe f1fd4a f20585 f205ba f213f8 f2142a f23182 f232ba f23512 f2355a f235d5 f2360a f23699 f236da f2372a \

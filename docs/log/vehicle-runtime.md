@@ -480,3 +480,33 @@ Shared8c9e52f0f passes driving_task,vehicle_entry,model_handling and separate
 vehicle_control CTests4/4; model200k/2.8M0 incl1.6M actualboot and installed3308
 checks0 as above. Linux/Windows headcheck passes. Evidence handling/boot/shared/
 {build.txt,ctest.log,control.log}; native model startup remains pending.
+
+## 2026-10-04 02:01 — required native vehicle physics services
+
+Production physics.cpp no longer has a job-vector global or serialized enqueue,
+modulefalse/reference/no-op lock and search/init substitutes. All those native
+calls/imports use the existing required fullCPU TrafficServices contract, with
+CALL/JMP return slots supplied by the lifter. Recording-specific behavior moves
+into one test-onlyVehicleFixture, reused by direct and engine-memory replayers.
+The existing db8a00 tree exports seven fullCPU physics/control/probe/contact/post
+roots; f27cf0 exports its existing integrator body. The canonical vehicle binding
+now registers31roots; solver/collider bodies remain the physics owner's code.
+world-population's published445a/d52d VehicleAIStep(LiftCpu&) is reused by the
+fixture and BootWorldFrame; no second AI body or dummy input is introduced.
+
+Owned changed objects compile with published flags. Development links those
+objects with one shared d52d62254 pin and checks50 calls per hook on all eight
+veh-traffic-1 hooks, direct+actualboot:16 routes/2258 port-original comparisons0.
+Original-recorded150 failures remain. A newly checked integratorRAX initially
+requested nonexistent recorded post registers; now original-vs-port fullRAX is
+always checked, and unavailable recorded returns are explicitly counted rather
+than fabricated. The aborted pre-fix log remains dev-integrate-missing-registers.
+No runtime correction or tolerance change came from that capture gap.
+
+Replay exits1 for existing original/recorded failures; orchestration retains both
+verdicts and accepts only nonempty zero-difference port/original checks for this
+boundary regression, never a whole-session PASS. Raw logs with invalid import
+name bytes remain untouched; summary parsing uses replacement decoding solely
+to extract ASCII counters. Full committed shared eight-hook replays on both
+routes follow. Evidence control/native-physics/{dev-verdict.json,dev-link-build.txt,
+dev-veh*.log}. No world boot/live driving/composed pose/IK/Feel claim.

@@ -119,7 +119,7 @@ int main(int argc,char** argv) {
         check(std::memcmp(&s,&expected,sizeof s)==0,i,"boot speed whole state");++bootChecks;
     }
     std::printf("Model handling %llu cases/%llu checks/%llu mismatches; matching model%llu empty%llu flying%llu: %s\n",(unsigned long long)cases,(unsigned long long)checks,(unsigned long long)bad,(unsigned long long)trailer,(unsigned long long)empty,(unsigned long long)flying,bad?"FAIL":"PASS");
-    std::printf("Actual boot model handling:%llu cases/%llu checks0; live input globals,23 registered roots; %s\n",
+    std::printf("Actual boot model handling:%llu cases/%llu checks0; live input globals,registered native roots; %s\n",
         (unsigned long long)cases,(unsigned long long)bootChecks,bad?"FAIL":"PASS");
     if(argc==5) {
         tse::CacheFile cache(argv[3]);

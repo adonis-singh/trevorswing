@@ -27,6 +27,7 @@
 #include "../src/core/lifted/runtime.h"
 #include "../src/core/lifted/teb.h"
 #include "tse/vehicle.h"
+#include "vehicle_fixture.h"
 
 namespace {
 
@@ -63,6 +64,9 @@ int main(int argc, char** argv) {
   }
   setvbuf(stdout, nullptr, _IOLBF, 0);
   simd::setcsr(tse::kGtaMxcsr);
+  std::vector<uint64_t> submitted;
+  VehicleFixture fixture([](uint64_t)->uint64_t {liftBadTarget(0,G(0x1392b0));},submitted);
+  tse::traffic::TrafficServiceScope services(fixture);
   cl::g_image = tse::mapGtaImage(argv[2]);
   tse::GtaCapture cap(argv[1]);
   mprotect((void*)cl::g_image.lo, cl::g_image.hi - cl::g_image.lo, PROT_READ);
@@ -165,8 +169,8 @@ int main(int argc, char** argv) {
     std::memcpy(&x1, r.xmm[1], 4);
     int code = sigsetjmp(g_jmp, 1);
     if (code == 0) {
-      std::vector<uint64_t> submitted;
-      if (h == "veh_physics") tse::veh::processPhysics(rsp, arg(r.rcx), x1, r.r8, r.r9, submitted);
+      submitted.clear();
+      if (h == "veh_physics") tse::veh::processPhysics(rsp, arg(r.rcx), x1, r.r8, r.r9);
       else if (h == "veh_integrate") tse::veh::integrateJob(rsp, arg(r.rcx));
       else if (h == "veh_probe_prep") tse::veh::probePrep(rsp, arg(r.rcx), r.rdx);
       else if (h == "veh_probe") {

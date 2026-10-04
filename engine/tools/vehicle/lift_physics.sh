@@ -4,9 +4,8 @@
 # exec_<rva>.txt, the union over the recordings' per-call and --loop --hook traces) and the virtual call targets it saw
 # (exec_<rva>.txt.icalls), including veh-traffic-1 (80 vehicle ProcessPhysics objects) and its ambient
 # probe/post-update branches:
-#   0xdb8a00 CAutomobile::ProcessPhysics(vehicle, dt, canPostpone, timeslice). The job enqueue 0x141f70 hands the
-#     integrator job to the engine (enqueueJob); the external module query 0x701cb0 returns 0 (the replay's binding:
-#     the player's CControl).
+#   0xdb8a00 CAutomobile::ProcessPhysics(vehicle, dt, canPostpone, timeslice). Native job submission, references,
+#     locks and external-module queries use required full-register services; recording substitutes stay in tests.
 #   0xdbbf90 CAutomobile::ProcessControl(vehicle, flag dl, xmm2), once per frame; its AI step 0xdd2140 is engine-traffic's
 #     translation (tse::traffic::VehicleAIStep).
 #   0xddd700 / 0xddd050 per-wheel suspension probe consume(wheel, results, collider, matrix copy, 5*dt) / prepare(wheel, edx).
@@ -28,22 +27,17 @@ args=(db8a00 liftedProcessPhysics 'rcx:ptr,xmm1:f32,r8:u64,r9:u64->void' --follo
   --entry 'ea58a0=liftedWheelContact=rcx:ptr,rdx:ptr,r8:ptr,r9:ptr->void'
   --entry 'e0ad80=liftedWriteBackMatrix=rcx:ptr,rdx:ptr,r8:u64,r9:u64->void'
   --entry 'df1920=liftedVf378=rcx:ptr,rdx:ptr,r8:u64,r9:u64->void'
+  --export db8a00 --export dbbf90 --export ddd700 --export ddd050 --export ea58a0 --export e0ad80 --export df1920
   --entry '1077ec0=liftedColliderJob=rcx:ptr->void' --entry '10768f0=liftedColliderVelocity=rcx:ptr,rdx:ptr->void'
   --entry '10767e0=liftedColliderLastMatrix=rcx:ptr,rdx:u64->void'
   --extern 1077ec0 --extern 10768f0 --extern 10767e0
-  # Enter/LeaveCriticalSection (kernel32 import slots): the vehicle step runs on one thread
-  --icall '5121374=(void)0;' --icall '51215ac=(void)0;'
-  # regd references as plain pointers (set 0x33e90, copy u16 + pointer 0x8ba40, unregister 0x33580, known-reference
-  # add 0x33f90), the host services of gta_dump.h and engine/tools/traffic/lift_ai.sh
-  --call '33e90=wr<uint64_t>(g[1],g[2]);'
-  --call '8ba40=wr<uint16_t>(g[1],rd<uint16_t>(g[2]));wr<uint64_t>(g[1]+8,rd<uint64_t>(g[2]+8));g[0]=g[1];'
-  --call '33580=(void)0;' --call '33f90=(void)0;'
-  --icall '512292c=g[0] = static_cast<uint32_t>(crtRand());' --icall '512291c=g[0] = bsearchHash(g[1], g[2], g[8], g[9]);'
-  --icall '5121564=g[0] = initOnceBegin(g[1], g[2], g[8], g[9]);' --icall '512156c=g[0] = initOnceComplete(g[1], g[8]);'
-  --call '141f70=g[0] = enqueueJob(g[1]);' --call '701cb0=g[0] = 0;'
-  # the AI step on this stack, called as from its one call site 0xdbc2d7 (return address 0x140dbc2dc)
-  --call 'dd2140=g[4] -= 8; wr<uint64_t>(g[4], 0x140dbc2dcull); tse::traffic::VehicleAIStep(g[4], g[1], g[2], lane0(x[2])); g[4] += 8;'
   --executed $T/exec_db8a00.txt)
+for routine in 33e90 8ba40 33580 33f90 141f70 701cb0 dd2140; do
+  args+=(--call "$routine=tse::traffic::CallTrafficService(c,G(0x$routine),{entry_rsp});")
+done
+for slot in 5121374 51215ac 512292c 512291c 5121564 512156c; do
+  args+=(--icall "$slot=tse::traffic::CallTrafficService(c,G(0x$slot),{entry_rsp},true);")
+done
 for e in "${ENTRIES[@]}"; do args+=(--executed $T/exec_$e.txt); done
 args+=($(python3 engine/tools/traffic/icall_sites.py $T/exec_db8a00.txt.icalls $(printf "$T/exec_%s.txt.icalls " "${ENTRIES[@]}")))
 vehicle_lift_out=$(mktemp data/scratch/engine-vehicle/lift.XXXXXX)

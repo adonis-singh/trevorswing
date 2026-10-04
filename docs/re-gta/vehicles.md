@@ -223,8 +223,10 @@ four entry roots have3,124 original-recorded checks exact, but uncovered native
 branches still stop the older translation. The new instruction-trace union keeps
 the older corpus and covers these actual branches; sharedf9c13a885 now passes all
 781entry and421exit calls against both original and recording, direct and boot.
-AD frame16d5bf0's180 captured calls all see pedmode2 and return0 without MoVE;
-the other mode branch remains an explicit stop. There is no pose/IK claim here.
+AD frame16d5bf0's180 captured calls all see pedmode2 and return0 without MoVE.
+The complete twelve-instruction wrapper now handles the other modes through the
+one existing1634bd0 body; shared e682 checks200k wrapper cases/1.8M direct+boot
+comparisons0 with that callee controlled. This is not a native pose/IK claim.
 
 Exit decision consumes the same-thread nested controller query PRE memory, and
 TLS only when its two bracketing dumps have identical full bytes. No task output
@@ -255,3 +257,31 @@ retains4 recorded differences per route. These are explicit input failures and
 prevent whole-driving verification. The new AD frame has180calls/720 port-native
 and540 native-recorded checks exact per route, mode2 only. Evidence:
 `data/scratch/vehicle-runtime/entry/native-exit/covered-shared/verdict.json`.
+
+## Vehicle physics service and boot entry contract (2026-10-04)
+
+The existing db8a00 translation exports fullCPU roots db8a00/dbbf90,ddd050/ddd700,
+ea58a0,e0ad80 anddf1920. The canonicalf27cf0 integrator body also exports its
+fullCPU entry for the job descriptor's+60 routine. BootVehicleBindings registers
+these eight alongside the23 existing task/control/model roots, before workers
+start; retain the provider through join. No solver/collider tree is duplicated:
+1077ec0/10768f0/10767e0 remain the physics owner's existing exports. GS reads use
+the current actual caller TEB. Unobserved branches and articulated/static-init
+branches not covered by this integrator translation still stop explicitly.
+
+Vehicle native141f70 submission,701cb0 external-module query,33e90/8ba40/33580/
+33f90 references anddd2140 AI now traverse the same required TrafficServices
+boundary as native tasks. Imports5121374/51215ac locks,512292c rand,512291c search
+and5121564/512156c initialization likewise require that service. CALL supplies
+its actual pushed return slot, JMP its existing slot; every other register and
+stack write is retained. Runtime contains no job-vector substitute, false module
+query or no-op reference/lock implementation. BootTrafficServices forwards to
+actual boot dispatch; world-population owns the reused fullCPU VehicleAIStep
+overload and world registration. No model/world/task state is initialized here.
+
+Only tests' VehicleFixture retains the serialized job list, plain references,
+modulefalse, single-thread locks/search/init behavior used by the original oracle
+patches. The recording replay checks direct andactual boot routes from the same
+PRE inputs. IntegratorRAX is compared in full against original code; older takes
+have no post-register dump, explicitly reported as unavailable return coverage
+against the recording. Memory comparisons and existing recording failures remain.
