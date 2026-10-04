@@ -1724,7 +1724,7 @@ query3976772 checks0 perpath. Logs command-events/instance-query. No runtime act
 GraphSwingAnim::range now consumes this native query with its actual owned Rig/Clips and retained scratch,
 replacing its manual FirstEvent call. Other structured Graph::FirstEvent/EventsOf callers and frame
 delivery remain pending; this raw API does not parse/synthesize actor/audio identity or source frames.
-Shared build and runtime regression follow.
+Shared063bf54f4 Linux/all-targets and Windows plugin PASS; focused pose/query/host regressions13/13 PASS87.05s. Logs command-events/instance-final/{headcheck,shared-tests}.log. No whole-graph claim.
 
 Zip4114 audit on original28d7820 same prepared nodes matches the manual query16cases/48checks0. Peter's
 absent/zero DirectionYaw yields21662;0.5 yields21712 and the recorded3e29a0aa event time exactly. This is
