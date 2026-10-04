@@ -171,3 +171,7 @@ target_link_libraries(platform_window_test PRIVATE tse_render X11::X11 X11::Xtst
 add_test(NAME platform_window_test COMMAND platform_window_test)
 set_tests_properties(platform_window_test PROPERTIES SKIP_RETURN_CODE 77)
 endif()
+
+# Asset caches are rooted at the source tree; headcheck rewrites this to the published snapshot.
+get_property(RENDER_TESTS DIRECTORY PROPERTY TESTS)
+set_tests_properties(${RENDER_TESTS} PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
