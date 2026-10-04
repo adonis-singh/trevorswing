@@ -4,6 +4,7 @@
 #include <optional>
 
 #include "msm2/wwise_attenuation.h"
+#include "msm2/wwise_command.h"
 
 namespace msm2::wwise {
 
@@ -75,6 +76,19 @@ uint8_t* ConstructListenerComponent(std::span<uint8_t, 0xa0> component,
 // Listener vf1 0x4dbae20: cached emitter, first position+scale and two live owner-key refreshes.
 // Emitter vf1 0x4d67990 is the native unconditional status1 leaf.
 uint32_t InitializeListenerComponent(std::span<uint8_t, 0xa0> component, AudioObjectPositionEnv& env);
+
+struct AudioPositionLifetimeEnv : AudioVoiceContextReleaseEnv {
+  virtual void FreePositionResource(uint32_t pool, uint8_t* resource) = 0;
+  virtual void RemoveDistanceProbe(uint8_t* probeOwner, uint64_t listener) = 0;  // 0x4df0620
+  virtual void RefreshRemovedListener(uint64_t listener) = 0;                  // 0x4d869d0
+  virtual void DeleteListenerAllocation(uint8_t* listener, uint64_t bytes) = 0; // actual sized C++ delete
+};
+void ResetEmitterPositionStorage(std::span<uint8_t, 0x20> positions, AudioPositionLifetimeEnv& env); //0x4defe90
+void DestroyEmitterPositionComponent(std::span<uint8_t, 0x80> component, AudioPositionComponentClass context,
+                                     const void* destroyedVtable, AudioPositionLifetimeEnv& env); //0x4deff30
+uint8_t* DestroyListenerPositionComponent(std::span<uint8_t, 0xa0> component, uint32_t flags,
+                                         AudioPositionComponentClass context, const void* destroyedVtable,
+                                         AudioPositionLifetimeEnv& env); //0x4db7710, bit1 sized delete
 
 // Changes only distance/+0x30, emitter angle/+0x34, listener angle/+0x38 and scale/+0x60.
 // Object identity comparison selects whether emitter scaling contributes; it is not a numeric-id guess.

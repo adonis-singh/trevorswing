@@ -660,3 +660,14 @@ emptyheads/3428 counterwraps;actualconstructor+VF unpatched,zero controlled
 answers. Combinedposition5,083,583/0. Acquire2e054 sharedposition/matrix
 2/2PASS6.80s. Metadata/heap/refresh/teardown/startup/Actor/normalconsumer/
 positionedPCM services remainrequired.
+
+
+Nativeposition reset4defe90/emitterinner destructor4deff30/listener
+4db7710 ported:pool0/4/5+inline suppression/live nested arrays/classunlink
+exact;actualprobe/owner reload,sharedchecked ReleaseAudioVoiceContext
+(count60/deferred64),conditional160B sizeddelete. Actualmetadata/heap/probe/
+startup services required;emitter arraywrapper4df03c0 remainsunported.
+Nativeportable60k/180001 new0 each,15000 removedprobes/5658 retired/3247
+destroyed/9962 Cppdeletes,combinedposition5,263,584/0. Original parents intact.
+Ctor e5ca17fc4 Linux/Windows+position/matrix2/2PASS7.62s. Shared command
+lifetimes check required after helper factoring;Game/normalconsumer/PCM open.

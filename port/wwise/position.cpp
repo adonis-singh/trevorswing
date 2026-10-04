@@ -243,6 +243,74 @@ uint32_t InitializeListenerComponent(std::span<uint8_t, 0xa0> component, AudioOb
   return 1;
 }
 
+void ResetEmitterPositionStorage(std::span<uint8_t, 0x20> positions, AudioPositionLifetimeEnv& env) {
+  auto* record=positions.data();
+  if(auto* buffer=Get<uint8_t*>(record,0)) {
+    Put(record,0x18,uint16_t(0));env.FreePositionResource(5,buffer);
+    Put(record,0,static_cast<uint8_t*>(nullptr));
+  }
+  auto* row=Get<uint8_t*>(record,8);
+  while(reinterpret_cast<uintptr_t>(row)!=reinterpret_cast<uintptr_t>(Get<uint8_t*>(record,8))+
+                                           uint64_t(Get<uint32_t>(record,0x10))*0x18) {
+    if(auto* buffer=Get<uint8_t*>(row,8)) {
+      Put(row,0x10,0u);env.FreePositionResource(0,buffer);
+      Put(row,8,static_cast<uint8_t*>(nullptr));Put(row,0x14,0u);
+    }
+    row+=0x18;
+  }
+  if(auto* rows=Get<uint8_t*>(record,8)) {
+    Put(record,0x10,0u);env.FreePositionResource(0,rows);
+    Put(record,8,static_cast<uint8_t*>(nullptr));Put(record,0x14,0u);
+  }
+}
+namespace {
+void UnlinkPositionComponent(uint8_t* record,AudioPositionComponentClass context,const void* destroyedVtable) {
+  Put(record,0,context.baseVtable);
+  if(auto* next=Get<uint8_t*>(record,0x10))Put(next,0x18,Get<uint8_t*>(record,0x18));
+  auto* previous=Get<uint8_t*>(record,0x18);
+  auto* next=Get<uint8_t*>(record,0x10);
+  if(record==Get<uint8_t*>(context.list.data(),0x10))Put(context.list.data(),0x10,next);
+  else Put(previous,0x10,next);
+  if(record==Get<uint8_t*>(context.list.data(),8))Put(context.list.data(),8,previous);
+  Put(context.list.data(),0,Get<uint32_t>(context.list.data(),0)-1u);
+  Put(record,0,destroyedVtable);
+}
+}
+void DestroyEmitterPositionComponent(std::span<uint8_t, 0x80> component,AudioPositionComponentClass context,
+                                     const void* destroyedVtable,AudioPositionLifetimeEnv& env) {
+  auto* record=component.data();Put(record,0,context.vtable);
+  if(auto* buffer=Get<uint8_t*>(record,0x40)) {
+    Put(record,0x48,0u);env.FreePositionResource(0,buffer);
+    Put(record,0x40,static_cast<uint8_t*>(nullptr));Put(record,0x4c,0u);
+  }
+  if(auto* buffer=Get<uint8_t*>(record,0x60)) {
+    Put(record,0x68,0u);
+    if(buffer!=record+0x50)env.FreePositionResource(4,buffer);
+    Put(record,0x60,static_cast<uint8_t*>(nullptr));Put(record,0x6c,0u);
+  }
+  ResetEmitterPositionStorage(std::span<uint8_t,0x20>(record+0x20,0x20),env);
+  UnlinkPositionComponent(record,context,destroyedVtable);
+}
+uint8_t* DestroyListenerPositionComponent(std::span<uint8_t, 0xa0> component,uint32_t flags,
+                                         AudioPositionComponentClass context,const void* destroyedVtable,
+                                         AudioPositionLifetimeEnv& env) {
+  auto* record=component.data();Put(record,0,context.vtable);
+  if(auto* probe=Get<uint8_t*>(record,0x98)) {
+    auto* owner=Get<uint8_t*>(record,8);
+    env.RemoveDistanceProbe(Get<uint8_t*>(probe,8),Get<uint64_t>(owner,0x58));
+    probe=Get<uint8_t*>(record,0x98);
+    ReleaseAudioVoiceContext(std::span<uint8_t,0x68>(probe,0x68),env);
+    Put(record,0x98,static_cast<uint8_t*>(nullptr));
+    owner=Get<uint8_t*>(record,8);env.RefreshRemovedListener(Get<uint64_t>(owner,0x58));
+  }
+  if(auto* buffer=Get<uint8_t*>(record,0x20)) {
+    env.FreePositionResource(4,buffer);Put(record,0x20,static_cast<uint8_t*>(nullptr));
+  }
+  UnlinkPositionComponent(record,context,destroyedVtable);
+  if(flags&1)env.DeleteListenerAllocation(record,0xa0);
+  return record;
+}
+
 float PositionRay(const AudioListener& listener, float emitterScaling, bool sameObject, AttenuationRay& ray) {
   const auto emitter = Position(ray);
   const auto delta = Delta(emitter.position, listener.position);

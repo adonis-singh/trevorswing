@@ -1593,6 +1593,18 @@ constructor/VF answers. Combinedposition5,083,583/0;position-constructor logs.
 Requiredheap/spatial/destruction/startup providers explicit;no Game/Feel.
 Acquire2e0549219 Linux/Windows+position/matrix2/2PASS6.80s.
 
+## 2026-10-04 09:56 (character-audio) Positioned component teardown
+
+Full4defe90/4deff30/4db7710 ported:actualpool order/inline suppression/live
+nested buffers/probe/context/classunlink/terminalmetadata/Cppdelete exact.
+ReleasePlaying context-ref block factored into one shared checked helper.
+Nativeportable60k/180001 added0 each;15k probe removals/5658 retire/3247
+destroy/9962 C++ deletes,combinedposition5,263,584/0. Originalparents intact,
+required heap/probe/metadata services controlled. position-lifetime logs.
+Ctor e5ca17fc4 Linux/Windows+position/matrix2/2PASS7.62s. Shared command
+checks next;emitter arraywrapper/actualstartup/Actor/normalconsumer/PCM open.
+No current-set/Game/Feel claim.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

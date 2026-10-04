@@ -190,12 +190,17 @@ struct AudioPlayingLifetimeContext {
   const void*& voiceManager;const void*& observerManager; //actualc2e9cb0/c2e9cd0
   const void*& completionEvent; //actual playing manager+40, reread after callback
 };
-struct AudioPlayingLifetimeEnv : AudioPlayingRegistryEnv {
-  virtual void FinishVoice(const void* actualManager,uint32_t playing) = 0; //4db0f60
-  virtual void RemoveObserver(const void* actualManager,uint64_t observer,std::span<const uint8_t,48> info) = 0; //4da3ab0
+struct AudioVoiceContextReleaseEnv {
   virtual void RetireVoiceContext(uint8_t*) = 0; //4d8ba30
   virtual void DestroyVoiceContext(uint8_t*,uint32_t argument) = 0; //actual context vf0
   virtual void FreeVoiceContext(uint8_t*) = 0; //4cec920(pool4)
+  virtual ~AudioVoiceContextReleaseEnv() = default;
+};
+// Shared native count60/deferred64 release path in4d73540 and4db7710; live count reread after retirement.
+void ReleaseAudioVoiceContext(std::span<uint8_t,0x68>,AudioVoiceContextReleaseEnv&);
+struct AudioPlayingLifetimeEnv : AudioPlayingRegistryEnv,AudioVoiceContextReleaseEnv {
+  virtual void FinishVoice(const void* actualManager,uint32_t playing) = 0; //4db0f60
+  virtual void RemoveObserver(const void* actualManager,uint64_t observer,std::span<const uint8_t,48> info) = 0; //4da3ab0
   virtual void ResetCompletionEvent(const void*) = 0; //actualResetEvent, return ignored
   virtual void SetCompletionEvent(const void*) = 0; //actualSetEvent, return ignored
   virtual void EndCallback(uint64_t callback,uint32_t type,std::span<const uint8_t,24> info) = 0;

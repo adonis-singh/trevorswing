@@ -552,6 +552,14 @@ void DrainAudioPlayingObservers(std::span<uint8_t,112> row,std::span<const uint8
   }
   Put(row,8,uint32_t(0));
 }
+void ReleaseAudioVoiceContext(std::span<uint8_t,0x68> context,AudioVoiceContextReleaseEnv& env) {
+  auto* voice=context.data();
+  const uint32_t before=Get<uint32_t>(voice,0x60);
+  const bool notify=before>1||Get<uint8_t>(voice,0x64)==0;
+  const uint32_t after=before-1;Put(context,0x60,after);
+  if(!after||(notify&&after<=1&&Get<uint8_t>(voice,0x64)!=0))env.RetireVoiceContext(voice);
+  if(Get<uint32_t>(voice,0x60)==0) {env.DestroyVoiceContext(voice,0);env.FreeVoiceContext(voice);}
+}
 void ReleaseAudioPlaying(AudioPlayingLifetimeContext& context,uint32_t playing,std::span<uint8_t,112> row,
                           AudioPlayingLifetimeEnv& env,ExternalAudioCookieEnv& cookies) {
   auto registry=context.registry;auto* p=registry.data();auto* r=row.data();
@@ -579,13 +587,7 @@ void ReleaseAudioPlaying(AudioPlayingLifetimeContext& context,uint32_t playing,s
   Put(observerInfo,0,Get<uint8_t*>(r,0x30));Put(observerInfo,8,Get<uint32_t>(r,0x4c));Put(observerInfo,0x10,uint32_t(0));
   Put(observerInfo,0x18,uint8_t(0xff));Put(observerInfo,0x20,uint8_t(0xff));Put(observerInfo,0x28,uint64_t(0));
   DrainAudioPlayingObservers(row,observerInfo,context.observerManager,env);
-  if(auto* voice=Get<uint8_t*>(r,0x30)) {
-    const uint32_t before=Get<uint32_t>(voice,0x60);
-    const bool notify=before>1||Get<uint8_t>(voice,0x64)==0;
-    const uint32_t after=before-1;std::memcpy(voice+0x60,&after,4);
-    if(!after||(notify&&after<=1&&Get<uint8_t>(voice,0x64)!=0))env.RetireVoiceContext(voice);
-    if(Get<uint32_t>(voice,0x60)==0) {env.DestroyVoiceContext(voice,0);env.FreeVoiceContext(voice);}
-  }
+  if(auto* voice=Get<uint8_t*>(r,0x30))ReleaseAudioVoiceContext(std::span<uint8_t,0x68>(voice,0x68),env);
   if(auto* cookie=Get<uint8_t*>(r,0x38))ReleaseExternalAudioCookie(cookie,cookies);
   if(auto* observers=Get<uint8_t*>(r,0)) {
     Put(row,8,uint32_t(0));env.FreePlaying(observers);Put(row,0,uint64_t(0));Put(row,0xc,uint32_t(0));

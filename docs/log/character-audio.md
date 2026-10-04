@@ -1955,3 +1955,39 @@ Combined position5,083,583/0, no new numeric failures. Logs position-constructor
 and Game startup remain required; this is not audible gameplay or captured-set
 verification. Previous acquire2e0549219 shared position/matrix2/2PASS6.80s,
 Linux/Windows;shared-position-component.log.
+
+
+## 2026-10-04 09:56 — Native positioned component teardown
+
+Ported full emitter nested position/metadata reset4defe90, emitter inner
+destructor4deff30 and listener deleting destructor4db7710. Actual resource
+pool order0/4/5, inline subscription(record50) suppression, live nested
+array count/base reloads, partial count/cap/pointer clearing, real intrusive
+class head/tail/middle/only removal/counter wrap and supplied terminal metadata
+retained. Emitter array deleting wrapper4df03c0 remains separate/unported.
+Listener removal keeps actual probe-owner+listener key, reloads probe after
+Remove callback, releases native voice-context ref60/deferred64 with live
+retirement reread/vf0/pool4, clears probe then rereads owner key for refresh,
+releases resource20, removes class entry and conditionally sized C++ deletes160B.
+
+One public ReleaseAudioVoiceContext helper factors the existing checked
+ReleasePlaying block rather than duplicating it. AudioPlayingLifetimeEnv and
+AudioPositionLifetimeEnv share its required retire/destroy/free interface; no
+Actor/assets/common-reader edits. Native heap/probe/metadata/Cpp delete services
+remain mandatory; no allocator policy or class startup guessed.
+
+Same position oracle60k original emitter/listener/reset callers,180001 added
+whole-heap/class-root/result/provider-order checks0 each nativeportable;78184
+pool0/29247 pool4/32000 pool5 calls,15000 probe removals/5658 retire/3247
+destroy/15000 refresh/9962 C++ delete/10000 inline inputs. Callback live nested
+count growth/shrink, probe+owner replacement, retirement ref changes and all
+class member locations retained. Original destructor/reset bodies intact;
+required provider boundaries controlled. Combinedposition5,263,584/0. No new
+numeric failures. Logs position-lifetime-{oracle,portable}.log.
+
+Previous constructor421fc1155 published e5ca17fc4e71bdb9501f5dc0c5e95d24992a16c3
+Linux/Windows+position/matrix2/2PASS7.62s,shared-position-constructor.log.
+Actual Actor/time/Scene/settings startup lead-owned/open; banks/registry/
+thread/normal consumer/subscriptions/positioned Player PCM remain open.
+No captured-set/current Game/Feel verification. Shared command lifetime
+regressions run after publication for the factored helper.
