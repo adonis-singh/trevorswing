@@ -5,6 +5,7 @@
 #include <stdexcept>
 
 #include "msm2/animgraph.h"
+#include "msm2/actor.h"
 #include "tse/simd.h"
 
 namespace msm2::animgraph {
@@ -78,14 +79,8 @@ void BindingEnv::BlendOut(void *instance, float seconds, bool restart) {
   storeBlend(instance, state);
 }
 
-double NativeActorTime(const void *actor, double clock) {
-  const double elapsed = simd::sub_sd(clock, read<double>(actor, 0x98));
-  const double rate = simd::cvtss_sd(read<float>(actor, 0x90));
-  return simd::add_sd(simd::mul_sd(elapsed, rate), read<double>(actor, 0xa0));
-}
-
-double InsertionEnv::Time(void *actor) {
-  return NativeActorTime(actor, FallbackTime());
+double InsertionEnv::Time(void *value) {
+  return actor::Time(*static_cast<const actor::Actor *>(value), FallbackTime());
 }
 
 void FingerprintTags(void *tags) {

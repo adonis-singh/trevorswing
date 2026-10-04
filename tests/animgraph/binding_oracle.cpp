@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "msm2/animgraph.h"
+#include "msm2/actor.h"
 #include "oracle.h"
 #include "tse/simd.h"
 #define MSABI __attribute__((ms_abi))
@@ -41,6 +42,8 @@ struct alignas(16) State {
   std::array<std::array<uint8_t, 0x670>, 18> allocated;
   std::array<std::array<uint32_t, 64>, 2> current;
   std::array<uint8_t, 0x28> options;
+  msm2::actor::Pool actorPool;
+  std::array<msm2::actor::Actor, 8> actors;
 };
 State state;
 struct Event {
@@ -511,9 +514,11 @@ struct InsertServices : InsertionEnv {
     binding.events.push_back({kind, a, b, c});
   }
   void *Actor(void *runtime) override {
-    const bool found = binding.mode % 3 != 0;
-    event(20, binding.id(runtime), found);
-    return found ? state.instances[10].data() : nullptr;
+    auto *actor = binding.originalSide
+        ? binding.oracle.fn<MSABI msm2::actor::Actor *(*)(const void *)>(0x28a8970)(runtime)
+        : msm2::actor::Lookup(state.actorPool, get<uint32_t>(runtime, 0));
+    event(20, binding.id(runtime), actor ? binding.id(actor) : 0);
+    return actor;
   }
   double Time(void *actor) override {
     const double value = binding.originalSide
@@ -632,6 +637,17 @@ MSABI void *insertClock(void *instance, void *output, void *modifier, float dt,
   return static_cast<uint8_t *>(instance) + 0x3d0;
 }
 MSABI bool insertHasLayers(void *runtime) { return insertion->HasLayers(runtime); }
+void setupActorLookup(ts::Oracle &o, uint64_t n, void *runtime) {
+  const uint32_t count = uint32_t(n % 9), index = uint32_t(n % 8);
+  const uint16_t generation = n % 3 == 0 ? 0 : uint16_t(1 + n % 0x7ff);
+  const uint32_t id = (uint32_t(generation) << 20) | index | (n % 5 == 0 ? 0x80000000u : 0u);
+  put(runtime, 0, id);
+  put(state.actorPool.b, 0x1910, state.actors.data());
+  put(state.actorPool.b, 0x192c, count);
+  put(state.actors[index].b, 8, uint16_t(n % 11 == 0 ? generation ^ 1 : generation));
+  put(o.exe.at(0xc0bec50), 0, state.actors.data());
+  put(o.exe.at(0xc0bec6c), 0, count);
+}
 void insertions(ts::Oracle &o, ts::Checker &k) {
   patchCall(o, 0x28d000f, reinterpret_cast<const void *>(&ready));
   patchCall(o, 0x28d0038, reinterpret_cast<const void *>(&insertActor));
@@ -716,6 +732,7 @@ void insertions(ts::Oracle &o, ts::Checker &k) {
     put(state.options.data(), 0x18, n % 3 ? uint64_t(0x71717171) : 0);
     put(state.options.data(), 0x20, n % 5 ? nullptr : state.instances[11].data() + 0x3d0);
     put(o.exe.at(0xc10e6e0), 0, double(n) * .1);
+    setupActorLookup(o, n, runtime);
     const float blend = std::bit_cast<float>(special[n % std::size(special)]);
     const void *options = suppliedOptions ? state.options.data() : nullptr;
     const State before = state;
@@ -821,6 +838,7 @@ void composedBindings(ts::Oracle &o, ts::Checker &k) {
     for (uint32_t j = 3; j != state.slots.size(); ++j)
       put(state.slots[j].data(), 0x38, j == 5 ? nullptr : state.slots[j + 1].data());
     put(o.exe.at(0xc10e6e0), 0, double(n) * .1);
+    setupActorLookup(o, n, runtime);
     const State before = state;
     services.reset(uint32_t(n));
     native(runtime);
@@ -858,21 +876,22 @@ void actorTimes(ts::Oracle &o, ts::Checker &k) {
   for (const uint32_t mode : {0x1f80u, 0x1fc0u, 0x9f80u, 0x9fc0u}) {
     simd::setcsr(mode);
     for (uint64_t n = 0; n != 25000; ++n) {
-      std::array<uint8_t, 0xa8> actor;
-      fill(actor.data(), actor.size());
+      msm2::actor::Actor actor;
+      fill(actor.b, sizeof actor.b);
       const auto word = [&] { return (uint64_t(random()) << 32) | random(); };
       const uint64_t clock = n % 2 ? word() : doubles[n % std::size(doubles)];
-      put(actor.data(), 0x90, n % 3 ? random() : floats[(n / 3) % std::size(floats)]);
-      put(actor.data(), 0x98, n % 5 ? word() : doubles[(n / 5) % std::size(doubles)]);
-      put(actor.data(), 0xa0, n % 7 ? word() : doubles[(n / 7) % std::size(doubles)]);
+      put(actor.b, 0x90, n % 3 ? random() : floats[(n / 3) % std::size(floats)]);
+      put(actor.b, 0x98, n % 5 ? word() : doubles[(n / 5) % std::size(doubles)]);
+      put(actor.b, 0xa0, n % 7 ? word() : doubles[(n / 7) % std::size(doubles)]);
       put(o.exe.at(0xc10e6e0), 0, clock);
       const auto before = actor;
-      const double expected = native(actor.data());
-      const double actual = NativeActorTime(actor.data(), std::bit_cast<double>(clock));
+      const double expected = native(actor.b);
+      const double actual = msm2::actor::Time(actor, std::bit_cast<double>(clock));
       k.eq_bytes({reinterpret_cast<const uint8_t *>(&actual), sizeof actual},
                  {reinterpret_cast<const uint8_t *>(&expected), sizeof expected},
                  "native actor scaled-clock raw-double result", frame);
-      k.eq_bytes(actor, before, "actor clock leaves borrowed actor bytes unchanged", frame++);
+      k.eq_bytes({actor.b, sizeof actor.b}, {before.b, sizeof before.b},
+                 "actor clock leaves borrowed actor bytes unchanged", frame++);
     }
   }
   ts::set_game_mxcsr();

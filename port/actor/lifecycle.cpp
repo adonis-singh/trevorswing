@@ -1,4 +1,5 @@
 #include "msm2/actor.h"
+#include "tse/simd.h"
 #include <atomic>
 #include <bit>
 #include <cstring>
@@ -84,6 +85,11 @@ void Initialize(Actor& actor,const Creation& creation,const uint32_t* id,double 
 }
 uint32_t Id(const Actor& actor) {
     return ((uint32_t(read<uint16_t>(actor.b+8))&0x7ff)<<20)|(read<uint32_t>(actor.b+0xc)&0xfffff);
+}
+double Time(const Actor& actor,double now) {
+    const double elapsed=simd::sub_sd(now,read<double>(actor.b+0x98));
+    const double rate=simd::cvtss_sd(read<float>(actor.b+0x90));
+    return simd::add_sd(simd::mul_sd(elapsed,rate),read<double>(actor.b+0xa0));
 }
 Actor* Lookup(const Pool& pool,uint32_t id) {
     const uint32_t generation=(id>>20)&0x7ff;

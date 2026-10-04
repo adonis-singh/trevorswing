@@ -24,6 +24,7 @@ void RetainAsset(void* assetRecord);  //2960c60, actual record valid/refcount/fl
 void Reset(Actor& actor, const uint32_t* id, double now);  //28a48a0, actual frame clockC10e6e0
 void Initialize(Actor& actor, const Creation& creation, const uint32_t* id, double now);  //28a5a40
 uint32_t Id(const Actor& actor);  //29ba730 component's actual actor+10
+double Time(const Actor& actor,double now);  //28a5340, actual globalC10e6e0 plus actor90/98/a0
 Actor* Lookup(const Pool& pool, uint32_t id);  //28a8970, generation+capacity gates
 uint32_t* Acquire(Pool& pool, uint32_t* out, Creation& creation, double now, Services& services);
 //2ce9260 only resets/enqueues. Caller must run actual actor/component/asset teardown before Free.

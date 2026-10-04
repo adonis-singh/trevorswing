@@ -197,8 +197,6 @@ struct InsertionEnv {
   virtual void Clock(void* instance, const SyncRecord* source, uint8_t noSync) = 0; //28db140, output/modifier/dt zero
   virtual bool HasLayers(void* runtime) = 0;                     //28d1d20
 };
-//28a5340: actual actor bytes through+a7 plus current c10e6e0 clock; strict operation order.
-double NativeActorTime(const void* actor, double clock);
 //28cff60: options may be null, otherwise the native 0x28-byte request record.
 //Return is whether a new slot was allocated; result/instance+42c carry the actual registry/error handle.
 bool InsertNativeInstance(void* runtime, uint32_t* result, void* instance, float blend,
