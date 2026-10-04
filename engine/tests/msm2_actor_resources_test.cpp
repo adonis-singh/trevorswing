@@ -5,6 +5,7 @@
 #include "msm2_settings.h"
 #include "msm2/assets.h"
 #include "msm2/installed_image.h"
+#include "msm2/archive_language.h"
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -117,6 +118,28 @@ int main() {
             Require(deferred&&deferred[0]==2,"authored deferred path is pending");
             Require(Read<uint16_t>(manager+0xc0)==0,"deferred path did not enqueue loading");
             Require(resources.discard(id),"deferred native teardown");
+        }
+        {
+            msm2::assets::ArchiveLanguages languages(settings.image());
+            languages.initialize(settings.settings().assetManager());
+            const auto state=languages.state();
+            Require(state.primary==Read<int32_t>(settings.settings().assetManager().b+0x12c),"normal text language from parsed settings");
+            Require(state.secondary==Read<int32_t>(settings.settings().assetManager().b+0x128),"normal audio language from parsed settings");
+            Require(languages.tag()[3]==0,"native archive tag terminated");
+            tse::Msm2ActorResources resources(settings,heaps);
+            Require(resources.initialize(),"normal authored-language resource startup");
+            const auto* manager=static_cast<const uint8_t*>(resources.manager());
+            for(const char* name:names) {
+                const uint64_t id=msm2::assets::AssetId(name);
+                const uint16_t before=Read<uint16_t>(manager+0xc0);
+                auto* record=static_cast<uint8_t*>(resources.acquire(id,name,archives,state));
+                Require(record&&resources.record(id)==record,"normal language Acquire preserves real record/UID identity");
+                Require(record[0]==2&&Read<uint32_t>(record+4)==1,"normal language Acquire retains pending state/refcount");
+                Require(Read<void*>(record+0x30)==nullptr,"normal language Acquire did not fabricate loaded data");
+                Require(Read<uint16_t>(manager+0xc0)==uint16_t(before+1),"normal language BODY enters actual load queue");
+            }
+            for(const char* name:names)Require(resources.discard(msm2::assets::AssetId(name)),"normal language queued teardown");
+            Require(Read<uint16_t>(manager+0xc0)==0&&Read<int32_t>(manager+0x6c)==0,"normal language Acquire shutdown is empty");
         }
         std::printf("actual Actor resource startup/create/discard/shutdown: %llu checks, 0 failures\n",
                     static_cast<unsigned long long>(checks));

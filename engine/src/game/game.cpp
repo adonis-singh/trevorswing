@@ -28,6 +28,7 @@
 #include "msm2_actor_resources.h"
 #include "msm2_actor_scratch.h"
 #include "msm2_component_registry.h"
+#include "msm2/archive_language.h"
 
 namespace tse {
 
@@ -105,6 +106,7 @@ struct Game::Impl {
     explicit Impl(const GameSetup& s)
         : boot(s.gtaDir, s.nativeInput),
           nativeSettings(s.msm2Dir),
+          archiveLanguages(nativeSettings.image()),
           cache(s.cache),
           ambient(cache.timecycle, ambient::kPeekedSettings, {}, s.cond),
           cond(s.cond),
@@ -135,6 +137,7 @@ struct Game::Impl {
         //physical device even during headless simulation. All borrowers die first.
         graphicsDevice=std::make_unique<GraphicsDevice>(s.instanceExtensions);
         actorResources=std::make_unique<Msm2ActorResources>(nativeSettings,*actorHeaps);
+        archiveLanguages.initialize(nativeSettings.settings().assetManager()); //295dae0 prefix, before selected entries.
         if(!actorResources->initialize())fatal("native Actor resource manager startup failed");
         wind::gWindHost = &windHost;
         wind::windInit(ambient.weather);
@@ -156,6 +159,7 @@ struct Game::Impl {
     Boot boot;
     // Actual authored capacities and heap budgets for native Actor creation.
     Msm2SettingsHost nativeSettings;
+    msm2::assets::ArchiveLanguages archiveLanguages;
     std::unique_ptr<GraphicsDevice> graphicsDevice;
     std::unique_ptr<Msm2ActorHeaps> actorHeaps;
     std::unique_ptr<Msm2ActorScratch> actorScratch;
