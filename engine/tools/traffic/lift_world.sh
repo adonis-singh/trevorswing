@@ -21,3 +21,13 @@ python3 engine/tools/lift.py c7f560 liftedWorldEntity 'rcx:ptr,rdx:ptr->rax' --o
   --call '15dd0f0=CallTrafficService(c,G(0x15dd0f0),{entry_rsp});' \
   --dispatch-fallback '(CallTrafficService(c,G(target),c.g[4]),true)' \
   > engine/src/traffic/lifted/world_entity.inc
+
+# CGameWorld mode initialization registers the same native callbacks, then builds its world list.
+python3 engine/tools/lift.py c4f210 liftedInitializeWorld 'rcx:u32->rax' --rdata-global --rsp-arg \
+  --export c4f210 \
+  --call 'fed200=CallTrafficService(c,G(0xfed200),{entry_rsp});' \
+  --call 'fed280=CallTrafficService(c,G(0xfed280),{entry_rsp});' \
+  --call '18a0=CallTrafficService(c,G(0x18a0),{entry_rsp});' \
+  --call '9412e0=CallTrafficService(c,G(0x9412e0),{entry_rsp});' \
+  --call '940940=CallTrafficService(c,G(0x940940),{entry_rsp});' \
+  > engine/src/traffic/lifted/world_init.inc
