@@ -797,3 +797,30 @@ Native Win32 posted-key time conversion remains unproven: the physical Wine
 fixture deactivates and receives no key MSGs. It supplies no conversion proof
 and does not authorize a fixed offset or later cursor query. Actual posted
 producer and full activation/erase lifecycle remain required.
+
+### Startup debug queue CPU boundary (2026-10-04 09:27)
+
+Native phase156e00 calls12f8e0. Its6 instructions drain12f6e0 on the global
+2e1d398 then tail-call12f930 on2e1dc60. Drain processes the32-entry ring at
+2e1de80 under its native semaphore2e1e0b8 and optional critical section2e1e080.
+It preserves intrusive callback traversal frames and reads each next link after
+callbacks mutate the list. Enqueue12f620 checks count32, advances/wraps the tail,
+copies the message qword and releases the semaphore. The barrier retains native
+enable flags+1f1/+1f2, atomic task references, currentTLS+638/+180/+140, QPC
+and callback/wait/release order. Eight register-held API CALL sites preserve
+original return-slot writes. No executable code is invoked by these runtime bodies.
+
+Existing C++ initializer145760 owns the initial storage:145f1e invokes the
+56-instruction constructor12e880 for2e1dc60, creating four zero-count/max0x7fff
+semaphores at+28/+30/+38/+40 and clearing enable flags.145f70..14600f fills the
+32 ring slots and initializes its critical section/semaphore/count/head/tail.
+Do not manufacture barrier+10/+18/+20 objects or enable flags: actual registration
+and worker lifecycle must produce them.12eb00 dispatches/control-flips this
+manager; it is not its constructor. Canonical initializer/constructor bodies
+are retained rather than duplicated or replay-seeded.
+
+Shared076a84c88:12,000 original drain/barrier/wrapper calls/442,486 complete
+CPU-stack-state-order-handle checks0; enqueue30,000 retained calls/150,0000.
+The oracle supplies controlled native API/task boundaries and ready fixture
+objects; runtime uses registered boot handles and existing services. This proves
+CPU code under those boundaries, not actual worker startup, contention or boot return.

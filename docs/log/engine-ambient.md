@@ -1280,3 +1280,24 @@ OS/callback ABIs, warmcurrentTLS, actualruntime semaphore/event/criticalservice;
 worker0..32messages, ringindices, flag2/4 packetedges, callbackremoval, task
 wait/refcounts andbarrier0/1 gates. Source syntaxPASS; sharedverdict pending.
 No actualworkercreate/input/lifecycle/full3030/boot-return claim.
+
+2026-10-04 09:27: original debugdrain/barrier/wrapper oraclefbcd66049
+published076a84c88 Linux/Windows+4CTest12.41sPASS. 12000 original roots/442486
+wholeCPU-stack-global-list-task-TLS-clock-order+handle checks0;47462callback
+calls/41573waits/23717releases/6502activebarriers/2400removalcases. Existing
+30k enqueue150k0 andallphase/callback/collector proofsretained. Native APIs
+and taskcallbacks controlled onlyoracle; productionusesregistered handles/
+existing critical/QPC services. Correctedfixturebeforelaunch tooneprocess
+andretainedTimerHost; repeatedhost::init leavesextra ready processguests and
+isinvalid forPAUSE scheduling. No runtime schedulingchange.
+
+Native initializer sourceaudit foundactualcreator: C++initializer145760
+(768ins) alreadytranslated. At145f1e it calls12e880 on2e1dc60: setsbarrier
+flags+1f0/+1f2=0; createsfourzero-count semaphore handles+28/+30/+38/+40,
+max0x7fff; lock+1c8 initialized1000spincount. At145f70..14600f fills32queue
+slotswith24835e0/type1, initializes lock2e1e080, createszero-count/max0x7fff
+semaphore2e1e0b8, zeroescount/head/tail. Constructor12e880full56ins already
+canonical;12e9a0 six-ins queue teardown closessem/deleteslock. Barrier+10/18/
+20 andenableflags requireactual registration/worker lifecycle; do not setflags
+or injectreadywaits inproduction fromthefixture. 12eb00 isdispatch/control,
+notthisconstructor. Nextworld requested4f92a0 native line-read service.

@@ -3061,3 +3061,25 @@ Linux/Windows+nativeportable2/2PASS47.85s;30k roots/27300 fatal edges/715
 resets/1636 appends/475 substitutions,whole Reader/owner/order0;21.954M/
 21.953M total0. Boolean dispatch corrected in production; unused reset arg
 excluded by actual call contract. Typed backends/Actor remain required.
+
+### 2026-10-04 09:27 — Startup debug CPU closure and explicit vehicle callbacks (engine-ambient)
+
+Published `076a84c88` passes Linux/Windows headcheck and four shared boot tests
+in12.41s. The original397-instruction debug closure12f8e0→12f6e0/12f930/12f620
+is translated; all9,511 preexisting boot bodies are byte-identical. Original
+drain/barrier/wrapper12,000 roots pass442,486 wholeCPU/stack/global/list/task/
+TLS/clock/order/handle checks with zero differences:47,462 callbacks,41,573
+waits,23,717 releases,6,502 active barriers. Enqueue30,000 retained calls pass
+150,000 checks0,covering13,332 appends/16,668 full/416 wraps/24,000 aliases.
+Native API/task boundaries are controlled in the oracle; runtime uses actual
+registered boot handles. Actual contention and startup worker initialization
+remain required. Evidence:`data/scratch/engine-ambient/boot/startup-debug-drain-shared.log`.
+
+`1e90ebfdd` publishes explicit `setCallbackOverride` for only vehicle command
+roots162d430/162d380; ordinary providers keep boot-body priority. Each native/
+portable fixture passes6,144 API calls/18,432 CPU-stack-object checks0 plus
+eight workers/nested dispatch/10 lifetime negatives; vehicle-runtime owns
+canonical command-body evidence. Existing callback/startup/stream tests pass.
+The full startup has **never returned**. Actual input/posted-message producer,
+first clock ordering, window lifecycle and complete3030 domain integration
+remain open; `frameStack()` is still gated on successful startup.
