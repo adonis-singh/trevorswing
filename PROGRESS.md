@@ -2380,6 +2380,18 @@ checks0. API handed ambient for InitSID/Admin. SameExpose session/FD/object/
 kernel binding and live process/Desktop/Actor remain required,not boot return.
 
 
+2026-10-04 23:05 required BODY ModelManager startup eb9d/d863:
+static2653f0+vf0 2b20140+record2b044b0 reuse canonical UID/storage/bitmap.
+Sharedstartup nativeportable2PASS1.95s, each23k original roots/114k whole-state
+andorder0,8fullbodyguards intact. FullGPUregistry2c8a6e0/defaultbuilder2b04250
+parents newnativeportable2PASS0.76s, each30kGPU/210k +20kdefault/140k0,
+partialoutputs/cleanup/profile/fallbacknames/rawAL retained. Requiredphysical
+allocation/device/geometry/profile providers controlled in these proofs.
+API/runtimehandoff sentlead; actualRender settings nowanim-owned. LiveGPU
+contextc0afad0/CreateResource/SRV/UAV andfiveprimitive geometry children
+remainrequired,notloadedActor orbootreturn. No render/Feel claim.
+
+
 ## 2026-10-04 00:01 — Phase 1 fresh camera entry (host-integration)
 
 Fresh GTA seeds now use the native previous-view camera activation, consumed
