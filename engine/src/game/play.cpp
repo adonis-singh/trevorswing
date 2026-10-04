@@ -62,7 +62,7 @@ int main(int argc, char** argv) {
     if (!tracePath.empty()) {
         trace.reset(std::fopen(tracePath.c_str(), "w"));
         if (!trace) fatal("live trace: " + std::string(std::strerror(errno)));
-        std::fputs("display_frame,simulation_frame,simulation_steps,stepped,menu_open,focus,native_connected,native_packet,buttons,lt,rt,lx,ly,rx,ry,hero,host,state,grounded,x,y,z,vx,vy,vz,cam_x,cam_y,cam_z,cam_fx,cam_fy,cam_fz,cam_ux,cam_uy,cam_uz,fov,anim_playing,graph_class,native_playback_class,native_playback_handle,native_playback_weight,native_character_draws,pose_source,pose_joints,prior_pose_joints,frame_ms,gameplay_buttons\n", trace.get());
+        std::fputs("display_frame,simulation_frame,simulation_steps,stepped,menu_open,focus,native_connected,native_packet,buttons,lt,rt,lx,ly,rx,ry,hero,host,state,grounded,x,y,z,vx,vy,vz,cam_x,cam_y,cam_z,cam_fx,cam_fy,cam_fz,cam_ux,cam_uy,cam_uz,fov,anim_playing,graph_class,native_playback_class,native_playback_handle,native_playback_weight,native_character_draws,pose_source,pose_joints,prior_pose_joints,frame_ms,gameplay_buttons,input_ms,step_ms,scene_ms,presenter_draw_ms,menu_draw_ms,present_ms\n", trace.get());
     }
 
     PlatformWindow window({"trevorswing",1280,720,{}, {}});
@@ -121,15 +121,23 @@ int main(int argc, char** argv) {
         }
         const uint32_t observedFrame = simulationFrame;
         const bool stepped = !menuWasOpen && !menu.open();
+        const auto stepStart = trace ? std::chrono::steady_clock::now() : frameStart;
+        auto stepEnd = stepStart;
+        auto sceneEnd = stepStart;
         if (stepped) {
             pad.buttons &= ~mh::Pad::Start;
             // Game's translated timer uses this frame as QPC; menu presentation must not advance it.
             game.step(simulationFrame++, pad, 1.0f / 60.0f, nullptr, false);
+            if (trace) stepEnd = std::chrono::steady_clock::now();
             image = game.present();
+            if (trace) sceneEnd = std::chrono::steady_clock::now();
         }
         presenter.draw(image,1280,720);
+        const auto drawEnd = trace ? std::chrono::steady_clock::now() : frameStart;
         menu.draw(static_cast<SDL_Renderer*>(presenter.uiRenderer()));
+        const auto menuEnd = trace ? std::chrono::steady_clock::now() : frameStart;
         presenter.present();
+        const auto presentEnd = trace ? std::chrono::steady_clock::now() : frameStart;
         if (trace) {
             const auto input = live.snapshot(0);
             const auto playback = game.playback();
@@ -146,11 +154,18 @@ int main(int argc, char** argv) {
                          game.hero().c_str(), host ? host : "", state ? state : "", ped.grounded, ped.pos.x, ped.pos.y, ped.pos.z, ped.vel.x, ped.vel.y, ped.vel.z);
             std::fprintf(trace.get(), ",%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g",
                          eye.x, eye.y, eye.z, forward.x, forward.y, forward.z, up.x, up.y, up.z, game.fov());
-            std::fprintf(trace.get(), ",%d,0x%08x,0x%08x,%u,%.9g,%u,%s,%zu,%zu,%.9g,%u\n",
+            std::fprintf(trace.get(), ",%d,0x%08x,0x%08x,%u,%.9g,%u,%s,%zu,%zu,%.9g,%u",
                          stepped && playback.playing, game.graphClass(), stepped ? playback.nativePlaybackClass : 0u,
                          stepped ? playback.nativePlaybackHandle : 0u, stepped ? playback.nativePlaybackWeight : 0.0f,
                          stepped ? playback.nativeCharacterDraws : 0u, stepped ? playback.poseSource : "retained_image",
                          character.current ? character.current->model.size() : 0, character.previous ? character.previous->model.size() : 0, elapsed, stepped ? pad.buttons : 0u);
+            const auto milliseconds = [](auto end, auto begin) {
+                return std::chrono::duration<double, std::milli>(end - begin).count();
+            };
+            // Scene time includes its completion fence; SDL draw/menu enqueue work and final WSI presentation are separate.
+            std::fprintf(trace.get(), ",%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n",
+                         milliseconds(stepStart, frameStart), milliseconds(stepEnd, stepStart), milliseconds(sceneEnd, stepEnd),
+                         milliseconds(drawEnd, sceneEnd), milliseconds(menuEnd, drawEnd), milliseconds(presentEnd, menuEnd));
             if (std::fflush(trace.get()) != 0) fatal("live trace: " + std::string(std::strerror(errno)));
         }
         if (n == 0) t1 = std::chrono::steady_clock::now();
