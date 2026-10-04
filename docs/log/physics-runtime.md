@@ -2014,3 +2014,27 @@ extra fixture assertions now require nonzero count for those writes.
 Whole-state/CPU/stack/order comparison and all branch guards unchanged.
 Production helper bodies unchanged; failed registry.log and sole
 registry-fault.{gdb,sh,log} retained. Changed-source proof follows.
+
+
+### 2026-10-04 10:38 — actual registry proof and old-copy retirement
+
+Published8a5c6b765cefac55f5722a8092785d9595f86951 passes registry2/2
+in14.86s. Each native/portable path:15,000 original roots,7,878 slot
+removals,31,483 source links,455 null owners,7,083 atomic handle releases,
+5,909 free returns,5,064 heads,4,773 next and4,727 prior rewrites;2,500
+queue appends and833 capacity scans.630,812 wholeCPU/stack/TLS/state/order
+checks have zero differences. Serialized lock leaves are controlled; actual
+a84250/a9c120/base bodies stay unpatched. All22 previous CTests pass14.39s
+(correction to short board post's13.81s). Full immutable traffic22/23/24
+held45/0 and engine225/0 complete, all45 source SHA256 values unchanged.
+Previous traffic22 missing-service aborts are resolved by actual helper
+routing. Evidence registry-closure-address-fixed/{registry.log,suite.log,
+jobs.json,verdict.json,sources-before.json,sources-after.json}.
+
+After proof, normal f7a350/f03890 recipes now extern a84250/a9c120 to
+the sole World exports. Removed both local copies per tree:1227→1225 and
+2114→2112. Every surviving body/instruction/guard is identical except
+those two call names. Existing canonical LOCK operations retained. Traffic
+syntax passes. No DD/task tree or other World helpers changed. Shared
+post-consolidation24/45 checks follow; native registry producers and actual
+Game/boot integration remain required.

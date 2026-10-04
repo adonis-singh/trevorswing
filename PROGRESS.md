@@ -2796,6 +2796,13 @@ Evidence settings-expressions;no Feel claim.
   motiontails+8834receivertails,originalbodies reused. Added875parentqueries
   allmissing;successfulparent queue/source coverage next,notclaimed. Actual
   source/registry/event and bootstate required;contact-response-motion-shared.
+- 2026-10-04 10:38 physics-runtime: actual registry helpers shared8a5c6b765
+  native/portable15,000 roots/630,812 wholeCPU-stack-TLS-state-order checks0
+  each;7,878 slots/31,483 source links/7,083 handles, both neighbours/free
+  lists/queue guards preserved. All24 checks pass (14.86s+14.39s), full45
+  held/225 engine0 with exact capture hashes. Missing-service regression
+  resolved; four historical helper copies retire to sole exports. Actual
+  registry producers/startup/Game still required. registry-closure-address-fixed.
 - 2026-10-04 10:28 physics-runtime: canonical base traffic consolidation
   shared7a94 passes22 targeted tests14.61s. Full45 held snapshots completed:
   two traffic22 ped_population processes abort on required a84250;43 engine

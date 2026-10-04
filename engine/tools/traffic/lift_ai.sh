@@ -154,6 +154,10 @@ FF_NATIVE
     # Complete base teardown is exported once by world_helpers; historical guarded copies retire here.
     factory+=(--extern 20e7a30)
   fi
+  if [[ "$rva" == f7a350 || "$rva" == f03890 ]]; then
+    # Complete native registry/handle lifetime helpers share the same canonical World translation.
+    factory+=(--extern a84250 --extern a9c120)
+  fi
   python3 engine/tools/lift.py "$rva" "$name" "$sig" --follow --open-sites --rdata-global --gs gTeb --rsp-arg \
     "${EXECUTED[@]}" "${complete[@]}" "${factory[@]}" "${LOCKS[@]}" "${HOST[@]}" "${SITES[@]}" "$@" > "$output"
   [[ -z "${vehicle_clip_coverage_fd:-}" ]] || exec {vehicle_clip_coverage_fd}<&-
