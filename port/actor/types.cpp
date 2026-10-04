@@ -193,6 +193,8 @@ void InitializeStaticType(void* object,const StaticTypeDefinition& definition,
   Write(type+0x80,definition.parent);
   Write<uint64_t>(type+0x10,0);
   std::memset(type+0x20,0,0x40);
+  for(size_t i=0;i<definition.methods30.size();++i)Write(type+0x30+i*8,definition.methods30[i]);
+  Write(type+0x58,definition.value58);
   Write(type+0x60,definition.name);
   Write<uint64_t>(type+0x70,0);
   Write(type+0x78,definition.size);

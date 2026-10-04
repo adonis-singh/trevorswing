@@ -68,6 +68,11 @@ std::vector<SwingAnimEntry> LoadSwingAnimList(const char* path) {
   return list;
 }
 
+void ResetXorshift128(void* state) {
+  constexpr uint32_t initial[]{0x75bcd15,0x159a55e5,0x1f123bb5,0x5491333};
+  std::memcpy(state,initial,sizeof initial);
+}
+
 uint32_t Xorshift128(uint32_t s[4]) {
   uint32_t t = s[0] << 11 ^ s[0];
   uint32_t w = s[3];

@@ -1,4 +1,4 @@
-// Five original static-class constructors through Build/Prius/registry and the
+// Original static-class constructors through Build/Prius/registry and the
 // permanent allocator; only diagnostics, scratch and OS commitment are external.
 #include "msm2/components.h"
 #include "pe.h"
@@ -351,4 +351,103 @@ int main() {
     }
     std::printf("original %s class +d0 -> full object constructor:50000 full-object/guard/retained-byte checks0; callable class bindings required\n",input.definition.name);
   }
+  // Append after all prior five-class inputs/RNG. Both installed BODY assets
+  // reference this sixth class; its original static/constructor/helpers stay intact.
+  const Input animation{0x250380,0xba9e3a0,
+    {static_cast<const char*>(relative(0x25039b)),relative(0x2503d8),nullptr,relative(0x2503e6),relative(0x250422),
+      0xe08,0x10040,1,{relative(0x2503f6),relative(0x25040d),relative(0x250429),relative(0x250442),relative(0x250450)},0x80}};
+  if(msm2::settings::NameHash(animation.definition.name)!=0xeff0c38f || animation.definition.constructor!=exe.at(0x28cac10))std::abort();
+  exe.patch_jump(0x307e3b0,reinterpret_cast<void*>(&Duplicate));
+  active=exe.at(animation.record);
+  const auto nativeAnimationType=reinterpret_cast<void(MSABI*)()>(exe.at(animation.root));
+  uint64_t animationStaticChecks=0,animationDisabled=0,animationDuplicates=0,animationCreated=0;
+  for(unsigned trial=0;trial<20000;++trial) {
+    Dirty(active,256);*gate=trial%6?uint8_t(Random()|1):0;
+    *head=trial%3?exe.at(inputs[trial%inputs.size()].record):nullptr;
+    *dependencies=trial%5?active+0x80:nullptr;*count=std::bit_cast<int32_t>(uint32_t(Random()));
+    if(trial%17==0)*count=-1;
+    Write(active+0x60,inputs[trial%inputs.size()].definition.name);
+    Write<uint32_t>(active+0x7c,trial%7?0:0xeff0c38f);mutation=trial%128;
+    std::array<uint8_t,256> before,expected;std::memcpy(before.data(),active,before.size());
+    auto* beforeHead=*head;auto* beforeDependencies=*dependencies;const auto beforeCount=*count;const auto beforeGate=*gate;
+    events.clear();nativeAnimationType();std::memcpy(expected.data(),active,expected.size());
+    auto* afterHead=*head;auto* afterDependencies=*dependencies;const auto afterCount=*count;const auto afterGate=*gate;const auto afterEvents=events;
+    std::memcpy(active,before.data(),before.size());*head=beforeHead;*dependencies=beforeDependencies;*count=beforeCount;*gate=beforeGate;events.clear();
+    msm2::components::InitializeStaticType(active,animation.definition,state,services);animationStaticChecks+=6;
+    if(std::memcmp(active,expected.data(),expected.size()) || *head!=afterHead || *dependencies!=afterDependencies ||
+        *count!=afterCount || *gate!=afterGate || events!=afterEvents) {
+      std::printf("FAIL AnimController static%u\n",trial);
+      for(unsigned i=0;i<expected.size();++i)if(active[i]!=expected[i]) {std::printf("first+%x:%02x/%02x\n",i,active[i],expected[i]);break;}
+      return 1;
+    }
+    animationDisabled+=!beforeGate;animationDuplicates+=bool(beforeGate) && trial%7==0;animationCreated+=bool(beforeGate) && trial%7!=0;
+  }
+  if(!animationDisabled || !animationDuplicates || !animationCreated)std::abort();
+  std::printf("original AnimController static:20000 roots/%llu whole-record/globals/order checks0;disabled%llu duplicates%llu created%llu; prior five-class RNG unchanged\n",
+    (unsigned long long)animationStaticChecks,(unsigned long long)animationDisabled,(unsigned long long)animationDuplicates,(unsigned long long)animationCreated);
+  *gate=1;*head=nullptr;*count=0;*dependencies=nullptr;Write<uint32_t>(active+0x7c,0);nativeAnimationType();
+  const auto nativeAnimationConstruct=reinterpret_cast<void(MSABI*)(void*)>(Read<void*>(active+0xd0));
+  if(reinterpret_cast<void*>(nativeAnimationConstruct)!=exe.at(0x28cac10))std::abort();
+  const void* controllerVtable=relative(0x28cac3d);
+  alignas(16) std::array<uint8_t,0xe80> controller;
+  for(unsigned trial=0;trial<50000;++trial) {
+    Dirty(controller.data(),controller.size());const auto before=controller;auto* object=controller.data()+trial%16;
+    nativeAnimationConstruct(object);const auto expected=controller;controller=before;
+    msm2::components::ConstructAnimController(object,componentVtable,controllerVtable);
+    if(controller!=expected) {
+      std::printf("FAIL AnimController object%u offset%u\n",trial,trial%16);
+      for(unsigned i=0;i<expected.size();++i)if(controller[i]!=expected[i]) {std::printf("first+%x:%02x/%02x\n",i,controller[i],expected[i]);break;}
+      return 1;
+    }
+  }
+  std::printf("original AnimController class+d0 -> full constructor+graph header/RNG leaves:50000 full-object/guard/retained-byte checks0; no clock or allocator defaults\n");
+  // Six native classes produce the actual registry, metadata and ordered type
+  // table together. Old five-class fixtures above are not regenerated or widened.
+  const std::array<Input,6> allInputs{{inputs[0],inputs[1],inputs[2],inputs[3],inputs[4],animation}};
+  std::array<std::array<uint8_t,256>,6> sixBefore,sixExpected,sixActual;
+  const auto saveSix=[&](auto& output) {for(size_t i=0;i<allInputs.size();++i)std::memcpy(output[i].data(),exe.at(allInputs[i].record),256);};
+  const auto restoreSix=[&](const auto& input) {for(size_t i=0;i<allInputs.size();++i)std::memcpy(exe.at(allInputs[i].record),input[i].data(),256);};
+  actualPermanent=false;exe.patch_jump(0x2af4460,reinterpret_cast<void*>(&Permanent));
+  uint64_t sixReady=0,sixFailures=0,sixDisabled=0,sixLookup=0,sixChecks=0;
+  for(unsigned trial=0;trial<10000;++trial) {
+    for(const auto& input:allInputs) {Dirty(exe.at(input.record),256);Write<uint32_t>(exe.at(input.record)+0x7c,0);}
+    Dirty(heap.data(),heap.size());Dirty(typeMap,sizeof *typeMap);
+    *gate=trial%11?1:0;*head=nullptr;*count=0;*dependencies=nullptr;limit=1000000;
+    schemaKeys.fill(0);schemaRows.fill(nullptr);
+    for(size_t i=0;i<allInputs.size();++i) {
+      if((i+trial)%4==0)continue;
+      const auto name=std::string(allInputs[i].definition.name)+"Prius";
+      const uint32_t hash=msm2::settings::NameHash(name.c_str());const uint64_t product=uint64_t(hash)*0x9e3779b1;
+      uint32_t slot=(uint32_t(product)^uint32_t(product>>32))%64;
+      while(schemaKeys[slot] && schemaKeys[slot]!=hash)slot=(slot+1)%64;
+      schemaKeys[slot]=hash;schemaRows[slot]=heap.data()+30000+i*16;
+    }
+    ddl[2]=1;Write(ddl+0x10,schemaKeys.data());Write(ddl+0x18,schemaRows.data());Write<uint32_t>(ddl+0x24,64);Write<uint32_t>(ddl+0x2c,8);
+    failureCall=trial%17==0?1:trial%19==0?2:0;
+    saveSix(sixBefore);const auto beforeHeap=heap;const auto beforeMap=*typeMap;const auto beforeInitialized=initialized,beforeGate=*gate;
+    allocations.clear();permanentNames.clear();permanentCalls=0;cursor=0;
+    for(const auto& input:allInputs)reinterpret_cast<void(MSABI*)()>(exe.at(input.root))();
+    const bool expected=nativeRegistry(typeMap);saveSix(sixExpected);
+    const auto expectedHeap=heap;const auto expectedMap=*typeMap;const auto expectedAllocations=allocations;
+    auto* expectedHead=*head;const auto expectedCount=*count;const auto expectedInitialized=initialized;
+    restoreSix(sixBefore);heap=beforeHeap;*typeMap=beforeMap;initialized=beforeInitialized;*gate=beforeGate;*head=nullptr;*count=0;*dependencies=nullptr;
+    allocations.clear();permanentNames.clear();permanentCalls=0;cursor=0;
+    for(const auto& input:allInputs)msm2::components::InitializeStaticType(exe.at(input.record),input.definition,state,services);
+    const bool actual=msm2::components::InitializeRegistry(*typeMap,registryState,reader,buildServices);saveSix(sixActual);sixChecks+=8;
+    if(actual!=expected || sixActual!=sixExpected || heap!=expectedHeap || std::memcmp(typeMap,&expectedMap,sizeof *typeMap) ||
+        *head!=expectedHead || *count!=expectedCount || initialized!=expectedInitialized || allocations!=expectedAllocations) {
+      std::printf("FAIL six-class registry%u result%d/%d records%d heap%d map%d count%d/%d calls%d\n",trial,actual,expected,
+        sixActual!=sixExpected,heap!=expectedHeap,std::memcmp(typeMap,&expectedMap,sizeof *typeMap)!=0,*count,expectedCount,allocations!=expectedAllocations);return 1;
+    }
+    if(actual && beforeGate) {
+      if(baseUid!=msm2::settings::NameHash(inputs[0].definition.name))std::abort();
+      const auto lookup=msm2::components::LookupType(*typeMap,constHead,0xeff0c38f,reader,buildServices);++sixChecks;
+      if(lookup!=exe.at(animation.record)) {std::printf("FAIL produced AnimController registry%u\n",trial);return 1;}
+      ++sixLookup;
+    }
+    sixReady+=actual && beforeGate;sixFailures+=!actual;sixDisabled+=!beforeGate;
+  }
+  if(!sixReady || !sixFailures || !sixDisabled || !sixLookup)std::abort();
+  std::printf("original six-class -> Build/Prius/registry -> AnimController lookup:10000 roots/%llu added whole-state/order checks0;ready%llu failures%llu disabled%llu actualLookup%llu; actual DDL/heap/callable class bindings required\n",
+    (unsigned long long)sixChecks,(unsigned long long)sixReady,(unsigned long long)sixFailures,(unsigned long long)sixDisabled,(unsigned long long)sixLookup);
 }

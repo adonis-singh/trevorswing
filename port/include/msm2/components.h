@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include "msm2/settings.h"
 
@@ -9,6 +10,9 @@ void Construct(void* component,const void* componentVtable);
 // f017c0/ef68a0 share their writes; HeroBase347ccb0 uses Construct with its own vtable.
 void ConstructHero(void* hero,const void* componentVtable,const void* heroVtable);
 void ConstructPhysics(void* physics,const void* componentVtable,const void* physicsVtable);  // 2be3e80 +2bd6b80; retained Actor/flags untouched.
+// 28cac10 +28f8670/307eba0: embedded graph headers and private RNG only;
+// actual graph/Actor bindings, clocks and all other retained bytes remain caller-owned.
+void ConstructAnimController(void* controller,const void* componentVtable,const void* controllerVtable);
 // ComponentPriusList: borrowed source +0, owned allocation +8, u16 count/+0x10
 // and allocation bytes/+0x12. Authored entries and allocated rows are 0x20 bytes.
 // Init callers supply a nonnegative count and readable entry/payload extents.
@@ -73,6 +77,8 @@ struct StaticTypeDefinition {
   const char* name;
   void *updateA,*updateB,*constructor,*parent;
   uint32_t size,capacityFlags; uint16_t parentFlags;
+  std::array<void*,5> methods30{};  // Native class callbacks at +30..50; AnimController250380.
+  uint64_t value58=0;  // 250380 writes 0x80 at +58; the five base/hero classes clear it.
 };  // Actual class callbacks/parent; +d0 constructs an object, +50 teardown is separate.
 struct StaticTypeServices {
   virtual ~StaticTypeServices() = default;

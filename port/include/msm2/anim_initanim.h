@@ -106,6 +106,8 @@ void SwingInitAnim(SwingAnimProc& p, const SwingInitAnimIn& in, SwingAnimSelectS
 bool SwingKickInfo(SwingAnimProc& p, uint32_t cls, SwingInitAnimEnv& env);
 // 0x307ec20.
 uint32_t Xorshift128(uint32_t s[4]);
+// 0x307eba0: initializes all four private state words, including unaligned storage.
+void ResetXorshift128(void* state);
 
 // anim/swing_anim_list.py output: "TSAL", u32 count, per item the 0xf8-byte image (array references 0), u32
 // condition count, u32 modifier count, then per rule u32 type, u32 size, 0x28 object bytes.

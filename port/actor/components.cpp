@@ -1,4 +1,5 @@
 #include "msm2/components.h"
+#include "msm2/anim_initanim.h"
 #include "msm2/settings.h"
 #include <bit>
 #include <cstring>
@@ -37,6 +38,19 @@ void ConstructPhysics(void* object,const void* componentVtable,const void* physi
   for(const uint32_t offset:{0x39cu,0x3b0u,0x3b8u})Write<uint32_t>(physics+offset,0);
   Write<uint32_t>(physics+0x3bc,0xffffffff);  // 2bd6b80, complete invalid-handle leaf.
   Write<uint32_t>(physics+0x3c0,0);
+}
+void ConstructAnimController(void* object,const void* componentVtable,const void* controllerVtable) {
+  Construct(object,componentVtable);
+  auto* controller=static_cast<uint8_t*>(object);
+  Write(controller,controllerVtable);
+  Write<uint32_t>(controller+0x70,0);
+  auto* graph=controller+0xf8;  // Complete 28f8670 header reset; +2/+16 and other fields are retained.
+  for(const uint32_t offset:{0x28u,0x30u,0x4u,0xcu,0x50u,0x18u})Write<uint64_t>(graph+offset,0);
+  Write<uint16_t>(graph,0);Write<uint16_t>(graph+0x14,0);
+  anim::ResetXorshift128(controller+0x480);
+  for(const uint32_t offset:{0xcb0u,0xcb8u,0xcc0u,0xcc8u,0xcd4u,0xcdcu,0xce4u,0xcecu,
+      0xcf4u,0xcfcu,0xd04u,0xd0cu,0xd4cu,0xd7cu,0xdacu,0xddcu})Write<uint64_t>(controller+offset,0);
+  Write<uint32_t>(controller+0xde8,0);
 }
 bool InitPointers(void* header,const void* entries,const void* const* payloads,
                   int32_t count,const void* backing,Services& services) {
