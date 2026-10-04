@@ -17,6 +17,32 @@ int32_t inputFileDescriptor(uint64_t object,InputFileState& s){
     if(result==-1){error(s,read<uint32_t>(object,0xc8));result=read<int32_t>(object,0xc4);}
     return result;
 }
+void setInputFileError(InputFileState& s,InputFileServices& v){
+    // Complete native2fb40/16a5b, switch table93fc4 and its literal status writes.
+    const auto number=call(v.errorNumber,"input file actual errno required");uint32_t status;
+    switch(number){
+    case 1:case 3:case 13:case 30:status=0xc0000022;break;
+    case 2:status=0xc000000f;break;
+    case 5:status=0xc0000005;break;
+    case 6:case 19:status=0xc000000e;break;
+    case 9:status=0xc0000008;break;
+    case 11:case 26:status=0xc0000043;break;
+    case 16:status=0xc0000054;break;
+    case 17:status=0xc0000035;break;
+    case 18:status=0xc00000d4;break;
+    case 20:status=0xc0000103;break;
+    case 21:status=0xc00000ba;break;
+    case 22:case 75:status=0xc000000d;break;
+    case 23:case 24:status=0xc000011f;break;
+    case 27:status=0xc0000040;break;
+    case 28:status=0xc000007f;break;
+    case 29:status=0xc00000af;break;
+    case 39:status=0xc0000101;break;
+    case 40:status=0xc0000280;break;
+    default:call(v.reportError,"input file native perror provider required","wineserver: file_set_error() can't map error");status=0xc0000001;break;
+    }
+    error(s,status);
+}
 uint64_t openInputFile(const InputIntlOpenRequest& r,InputFileState& s,InputFileServices& v){
     const auto optionDelete=r.options&0x1000u,optionDirectory=r.options&1u;
     if((optionDelete&&!(r.access&0x10000u))||(optionDirectory&&(r.flags&0x200u))){error(s,0xc000000d);return 0;}

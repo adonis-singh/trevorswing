@@ -21,6 +21,7 @@ struct InputFileServices {
     std::function<int32_t(const char*,InputFileStat&)> stat;
     std::function<int32_t(int32_t,InputFileStat&)> descriptorStat;
     std::function<int32_t()> errorNumber;
+    std::function<void(const char*)> reportError; // native cold perror, before status write
     std::function<void()> fileError;
     std::function<uint64_t(uint64_t root,InputUnicodeString,uint32_t& outputBytes)> duplicateNtName;
     std::function<uint64_t(uint64_t root,const char* path)> duplicateFdName;
@@ -32,4 +33,5 @@ struct InputFileServices {
 };
 uint64_t openInputFile(const InputIntlOpenRequest&,InputFileState&,InputFileServices&);
 int32_t inputFileDescriptor(uint64_t object,InputFileState&);
+void setInputFileError(InputFileState&,InputFileServices&);
 }
