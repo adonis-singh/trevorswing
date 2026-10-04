@@ -618,3 +618,12 @@ services explicit. Nativeportable150k/450001 new0 each:73409typed/52447event/
 36642cleanup/26257destroy/9515recursionguard/12500locks/4072signals/8824aliases.
 Original parents intact,12968389commands0. ActualPostTokensa9ea sharedaudio
 4/4PASS44.78s;actual Actor/thread/normalconsumer/positioned PCM remainopen.
+
+
+Actual Release->Drain->typed/event Router->entry/leaf composition30k original
+lifetimes nativeportable120001 added0 each;30000release/46453typed/13893event/
+19298cleanup/6948contextdestroy/10884End/8491cookiefrees. Onecheckedrouter
+replaces oldfixture answers onlynewmode;undefinednative scratch padding/
+stackaddresses excluded,definedfields+wholeheaps/global/order compared.
+Originalparents intact,13088390commands0;actualsubscription/metadata/Actor/
+thread/normalconsumer/positioned PCM remainrequired.

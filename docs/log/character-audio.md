@@ -1833,3 +1833,31 @@ original playing Release and observer drain with these actual routers, then
 subscription/backend prerequisites. Actual Actor/banks/registry startup/
 thread/normal consumer/positioned PCM still open; no recorded-set or audible
 Game/Feel claim.
+
+
+## 2026-10-04 09:08 — Actual release and observer registry composition
+
+Same command oracle adds30k retained original Release4d73540 -> observer
+drain4df88d0 -> typed/event route4da3ab0 -> entry4e1d230 or4dbd1c0 -> native
+leaf4e04d10 lifetimes. All these bodies and native cookie release remain
+intact. Original observer-router fixture answers are removed only in this
+new mode; required subscription/metadata/platform/heap/voice/event services
+remain controlled. Real borrowed typed-manager and event-registry tables,
+observer IDs and playing-row observer arrays carry the calls. Native stack
+descriptors compare only their six defined fields, excluding undefined
+padding and the differing temporary-stack addresses; prior direct-router
+proofinputs are unchanged.
+
+Native+portable each120001 new whole-playing/resource/cookie/observer/
+registry/live-global/cross-stage order checks0:30000releases,46453actual
+typed removals,13893actual event removals,19298cleanups,6948context destroys,
+10884End callbacks,8491cookie frees. All old proofinputs/counters retained;
+13088390 combined commands0 perbuild. Logs
+data/scratch/character-audio/playing-observer-lifetime-{oracle,portable}.log.
+No failed numeric run or production change for this composition.
+
+Observerrouter a742b4fa7 published6ac2ab16c926a079527ea2357657f2ffc86594cc
+Linux/Windows; sharedaudio4 checks run on that exact pin in
+shared-playing-observer.log. Next normal-consumer complete source audit and
+required subscription backends. Actual Actor/banks/registry startup/thread/
+positioned PCM remain open; no audible Game/recorded-set/Feel claim.
