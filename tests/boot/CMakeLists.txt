@@ -258,7 +258,7 @@ add_executable(boot_input_names_test input_names.cpp)
 target_link_libraries(boot_input_names_test PRIVATE tse_boot)
 add_test(NAME boot_input_names_test COMMAND boot_input_names_test
   $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
-add_executable(boot_input_names_portable_test input_names.cpp ../../engine/src/boot/input_names.cpp ../../engine/src/boot/input_directory.cpp ../../engine/src/boot/input_desktop.cpp ../../engine/src/boot/input_objects.cpp)
+add_executable(boot_input_names_portable_test input_names.cpp ../../engine/src/boot/input_names.cpp ../../engine/src/boot/input_directory.cpp ../../engine/src/boot/input_desktop.cpp ../../engine/src/boot/input_objects.cpp ../../engine/src/boot/input_token.cpp)
 target_compile_definitions(boot_input_names_portable_test PRIVATE TSE_SIMD_PORTABLE)
 target_link_libraries(boot_input_names_portable_test PRIVATE tse_boot)
 add_test(NAME boot_input_names_portable_test COMMAND boot_input_names_portable_test

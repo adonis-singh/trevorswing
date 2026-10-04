@@ -1,5 +1,6 @@
 // Original3e210 plus lookup/allocator/ref parents intact; SD/link are required boundaries.
 #include "input_names.h"
+#include "input_token.h"
 #include "native_elf.h"
 #include <array>
 #include <csetjmp>
@@ -39,6 +40,7 @@ unsigned allocationIndex,lookupIndex,trialNumber;
 int failureIndex;
 uint64_t lastObject,existing;
 bool remainingName,lookupError,securityFailure,linkFailure,mutateCurrent,mutateSecurity,mutateFree,mutateLink,overflow;
+bool actualSecurity;
 std::jmp_buf assertionJump;
 unsigned assertionLine;
 void setError(uint32_t value){error()=value;if(current())write(current(),0x170,value);}
@@ -114,6 +116,8 @@ int main(int argc,char** argv)try{
         if(!n)throw std::runtime_error("named original empty root");bodies.emplace_back(p,p+n);}
     image.bind("malloc",&allocate);image.bind("free",&deallocate);image.bind("memset",&std::memset);
     image.bind("memcpy",&std::memcpy);image.bind("__assert_fail",&failAssert);
+    const auto securityCode=image.memory+image.symbol("set_sd_from_token_internal");
+    const std::vector<uint8_t> securityBody(securityCode,securityCode+functionSize(image,"set_sd_from_token_internal"));
     bindLeaf(image,"set_sd_from_token_internal",reinterpret_cast<uint64_t>(&security));
     InputObjectServices objectServices;
     objectServices.allocate=[](auto bytes){return reinterpret_cast<uint64_t>(allocate(bytes));};
@@ -122,15 +126,21 @@ int main(int argc,char** argv)try{
     InputDirectoryServices directoryServices{handleServices,objectServices,[](auto callback,auto object,auto name,auto attrs,auto root){
         if(callback!=reinterpret_cast<uint64_t>(&lookup))throw std::runtime_error("named lookup identity");
         return lookup(object,name,attrs,root);}};
-    InputNamedObjectServices namedServices{security,[](auto callback,auto object,auto name,auto directory){
+    InputNamedObjectServices namedServices{[&](auto descriptor,auto previous,auto mask,auto token){
+        if(!actualSecurity)return security(descriptor,previous,mask,token);
+        InputObjectState state{objects(),current(),error()};
+        return mergeInputSecurityDescriptor(descriptor,previous,mask,token,state,objectServices);
+    },[](auto callback,auto object,auto name,auto directory){
         if(callback!=reinterpret_cast<uint64_t>(&link))throw std::runtime_error("named link identity");
         return link(object,name,directory);}};
     using Original=uint64_t(*)(uint64_t,uint64_t,const InputUnicodeString*,uint32_t,uint64_t);
     const auto original=reinterpret_cast<Original>(image.memory+image.symbol("create_named_object"));
-    uint64_t checks=0,positive=0,existingCount=0,allocations=0,releases=0,securityCalls=0,links=0,assertions=0;
+    uint64_t checks=0,positive=0,existingCount=0,allocations=0,releases=0,securityCalls=0,links=0,assertions=0,composed=0,composedPositive=0;
     auto check=[&](bool value,const char* message){++checks;if(!value){std::fprintf(stderr,"named trial%u: %s\n",trialNumber,message);throw std::runtime_error(message);}};
     std::mt19937_64 rng(0x3e2101745e);
-    for(trialNumber=0;trialNumber<30000;++trialNumber){
+    for(trialNumber=0;trialNumber<33000;++trialNumber){
+        actualSecurity=trialNumber>=30000;
+        if(trialNumber==30000)std::memcpy(securityCode,securityBody.data(),securityBody.size());
         for(auto& b:arena)b=uint8_t(rng());
         current()=trialNumber%17?at(0):0;root()=at(0x1800);error()=uint32_t(rng());
         recursion()=trialNumber%29==0?33:0;globalTable()=at(0x7600);time()=int64_t(rng());
@@ -147,7 +157,7 @@ int main(int argc,char** argv)try{
         const auto selectedRoot=trialNumber%2?at(0x1800):uint64_t(0);
         if(selectedRoot)write(name->data,0,uint16_t('S'));
         if(trialNumber%31==0)write(name->data,0,uint16_t(selectedRoot?'\\':'S'));
-        const unsigned mode=trialNumber%12;
+        const unsigned mode=actualSecurity?(trialNumber%2?11:0):trialNumber%12;
         const auto selectedName=mode==0?nullptr:name;
         if(mode==1)name->bytes=0;
         remainingName=mode>=6;existing=mode==4||mode==5?at(0x2000):0;
@@ -155,12 +165,19 @@ int main(int argc,char** argv)try{
         uint32_t attrs=uint32_t(rng());
         if(mode==2||mode==5)attrs|=0x80;if(mode==3||mode==4)attrs&=~0x80u;
         if(trialNumber%3)attrs|=0x10;else attrs&=~0x10u;
-        const auto descriptor=current()&&trialNumber%4?at(0x3800):uint64_t(0);
+        if(actualSecurity){current()=at(0);recursion()=0;
+            write(name->data,0,uint16_t(selectedRoot?'S':'\\'));
+            // Actual descriptor lengths/control; the original helper constructs ownership.
+            write(at(0x3800),0,std::array<uint32_t,5>{4,12,12,0,8});}
+        const auto descriptor=actualSecurity|| (current()&&trialNumber%4)?at(0x3800):uint64_t(0);
         failureIndex=mode==7?0:mode==8?1:-1;
         lookupError=trialNumber%37==0;securityFailure=mode==9;
         linkFailure=mode==10;mutateCurrent=trialNumber%11==0&&current();
         mutateSecurity=trialNumber%13==0;mutateFree=trialNumber%7==0;
         mutateLink=trialNumber%5==0;overflow=trialNumber%79==0;
+        if(actualSecurity){existing=0;remainingName=true;lookupError=false;
+            failureIndex=trialNumber%7==0?(mode?2:1):-1;
+            mutateSecurity=mutateFree=overflow=false;securityFailure=false;linkFailure=trialNumber%11==0;}
         const auto before=arena;const auto beforeGlobals=globals();resetCalls();uint64_t expected=0;
         if(!setjmp(assertionJump))expected=original(selectedRoot,at(0x1000),selectedName,attrs,descriptor);
         const auto after=arena;const auto afterGlobals=globals();const auto expectedEvents=events;const auto expectedAssertion=assertionLine;
@@ -180,12 +197,15 @@ int main(int argc,char** argv)try{
                 std::fprintf(stderr,"first event%u kind%u/%u\n",i,events[i].kind,expectedEvents[i].kind);break;}}
         check(events==expectedEvents,"callback arguments/state/order");check(assertionLine==expectedAssertion,"cold assertion");
         positive+=actual!=0;existingCount+=error()==0x40000000;assertions+=assertionLine!=0;
+        composed+=actualSecurity;composedPositive+=actualSecurity&&actual!=0;
         for(const auto& e:events){allocations+=e.kind==0;releases+=e.kind==1;securityCalls+=e.kind==2;links+=e.kind==4;}
     }
     for(unsigned i=0;i<bodies.size();++i)check(std::memcmp(image.memory+image.symbol(roots[i]),bodies[i].data(),bodies[i].size())==0,"original parent changed");
+    check(std::memcmp(securityCode,securityBody.data(),securityBody.size())==0,"original security parent changed");
     check(positive>5000,"positive coverage");check(existingCount>2000,"open existing coverage");
     check(allocations>20000&&releases>10000,"allocation rollback coverage");
     check(securityCalls>3000&&links>3000&&assertions>20,"security/link/cold coverage");
+    check(composed==3000&&composedPositive>2000&&composedPositive<2700,"actual security success/rollback coverage");
     // Missing native providers stop before substituting a security result or link.
     auto h=handles();InputDirectoryState state{h,root(),recursion(),at(0x1000)};
     InputNamedObjectServices missing;resetCalls();failureIndex=-1;mutateCurrent=mutateFree=false;current()=at(0);
@@ -193,8 +213,8 @@ int main(int argc,char** argv)try{
     try{createInputNamedObject(0,at(0x1000),nullptr,0,at(0x3800),state,directoryServices,missing);}
     catch(const std::logic_error& e){stopped=std::string_view(e.what())=="input named object provider required";}
     check(stopped,"missing security provider");
-    std::printf("input_names roots30000 checks%llu mismatches0 positive%llu existing%llu allocations%llu frees%llu security%llu links%llu assertions%llu originals10\n",
-        (unsigned long long)checks,(unsigned long long)positive,(unsigned long long)existingCount,(unsigned long long)allocations,
+    std::printf("input_names roots33000 composed%llu composedPositive%llu checks%llu mismatches0 positive%llu existing%llu allocations%llu frees%llu security%llu links%llu assertions%llu originals11\n",
+        (unsigned long long)composed,(unsigned long long)composedPositive,(unsigned long long)checks,(unsigned long long)positive,(unsigned long long)existingCount,(unsigned long long)allocations,
         (unsigned long long)releases,(unsigned long long)securityCalls,(unsigned long long)links,(unsigned long long)assertions);
     return 0;
 }catch(const std::exception& e){std::fprintf(stderr,"input names: %s\n",e.what());return 2;}
