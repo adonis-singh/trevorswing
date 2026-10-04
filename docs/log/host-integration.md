@@ -649,3 +649,50 @@ zip/ground-entry-{inputs.json,shared.log,done}. This does not replace Run14.
 No game/render/READY/whole-set/Feel claim. Harness remains sole capture and SBS
 owner; actual native pose/final-view and matching charged/Zip handback inputs are
 still needed before a playable comparison can be accepted.
+
+## 2026-10-04 07:20 — Full bound Jump exit and native manager construction
+
+Anim-blend ACK06:55 transferred only state_fall_proc.h/fall_proc_enter.cpp.
+JumpOnExit exposes the existing12dc930 body; FallOnExit calls it and retains its
+b4d5 event. Bound Dodge now uses full base exit before its modifier/component
+release tail. It receives actual next transition data and borrowed globals/services.
+Missing nextData on a reached read branch throws explicitly. Regular Jump still
+uses its previous host exit adapter. Canonical manager completion now occurs in
+base exit before derived modifier release. No source arithmetic was changed.
+
+Shared a673f5b71c3ec981d71c714988dd8ad89c2abdbc: Linux/Windows+5/5PASS5.37s.
+Original12dc930, base deactivation/land classification/camera release/DodgeEnd
+virtual bodies remain original; terminal event/component/manager services are
+controlled.100k calls/1,150,509 checks0 compare complete processor/mover bytes,
+graph flags, event buffer and ordered terminal calls for null/Jump/DodgeToWall
+successors. Platform and weapon resource inputs are absent in this oracle.
+Captured Peter/Miles adapter lifecycle232 checks0; native Dodge2.8M0 retained.
+Evidence dodge/full-exit-pass-* and the published LastTest.log. No Game/Feel.
+
+Lead transferred manager constructor+initialize at07:05. Constructor1084130 and
+packed target constructor108e460 were absent and are now in canonical
+port/state/dodge_manager.cpp. Native2d695d0 is the complete one-word sentinel
+leaf, included directly. Construction accepts actual Component/manager vtable
+metadata, performs native partial writes, and preserves all unwritten bytes.
+32 target slots have stride84: separate4B ID followed by packed80B target;
+16 larger records and32 recovery slots receive only their native zero words.
+Actor+10/cache48 and many live predicates remain untouched; construction does
+not allocate an Actor or initialize a usable manager.
+
+Constructor commit1a8698e12 merged728a2b0f8da9741ad5e283e2f0ed364c4e466c95.
+Linux/Windows+5/5PASS7.02s. Extended existing dodge_binding runs100k original
+complete constructors and100k original packed target constructors over random
+raw storage, with unaligned target starts, whole buffers/unwritten bytes/guards
+and returned pointers compared:400003 checks0. Vtable values come from actual
+original LEA operands. Missing metadata rejects before storage mutation.
+Total fixture1,550,744 checks0; base exit and native Dodge proofs retained.
+
+Next owned step is10839d0 Component INITIALIZE: actual HeroPointerCache+168,
+damage/parry components, four handlers and live timers/flags. Required Actor,
+registry/DDL/metadata/message services remain explicit. The constructor alone
+cannot bind Game. Native source shows50B incoming Prius and58B parry workspace,
+plus partially written24B delegate/2cB subscription descriptor; caller scratch
+padding must be preserved. No allocation/metadata or component identity is
+invented. Additional source under dodge/{manager-target-constructor,incoming-
+prius-constructor,incoming-prius-initialize,parry-prius-constructor,parry-prius-
+initialize,subscription-native}.asm; no game content committed.

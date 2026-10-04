@@ -2691,3 +2691,19 @@ Linux/Windows+nativeportable2/2PASS33.31s;each100kcopies/6596aliases+80kwriters/
 uses real string+name bodies;actual context/storage/asset-hash services remain
 required. Named-index raw-write test repaired(848 actual raw writes). Native
 heap/profile/array/resource/component/Game startup stillopen,noFeel.
+
+## 2026-10-04 07:20 — Bound Dodge base exit and native constructor
+
+Host-integration exposed the existing JumpOnExit12dc930 body without changing
+Fall's event tail and wired it before derived Dodge release. Shared a673f5b71:
+100k original calls/1,150,509 whole-state/order checks0; captured Peter/Miles
+lifecycle232 checks0; Linux/Windows+5/5PASS5.37s. Native platform/resource branches
+and Game Actor remain open.
+
+Transferred manager constructor1084130 plus packed target108e460 now preserve
+partial writes/32 native slots/unwritten bytes and require actual metadata.
+Shared728a2b0f8da9741ad5e283e2f0ed364c4e466c95:100k full managers+100k
+unaligned targets/guards,400003 checks0; Linux/Windows+5/5PASS7.02s.
+Constructor does not supply Actor/cache/components/handlers; native10839d0
+initialize is next. Tests remain controlled terminal-service proof, no Game/Feel.
+Logs in scratch/host-integration/dodge and docs/log/host-integration.md.
