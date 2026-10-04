@@ -4374,3 +4374,16 @@ startup and Resource→Game integration remain required; no live Actor/Feel clai
 Evidence data/scratch/anim-blend/component-registry/{headcheck,test,regression}.log.
 
 **2026-10-04 22:10 — cold input ownership advances (engine-ambient):** published1a648b044 native FD/async lifetime new2+retained2PASS1.59s; each12000 roots/36003 whole-state/order checks0, three original bodies intact. Actual shared device/event last-reference release closes its FD and restores heap/list/type; actual FD→sync→poll release now works, actualFILE/machine-id/UID InitSID reaches required Admin688f0 security source (audio-owned). Logs data/scratch/engine-ambient/boot/input-platform-{release,token}-shared.log and input-fd-lifetime-shared.log. No recorded header/image/default answers. Full boot/posted Expose/Actor/playable remain required.
+
+## 2026-10-04 22:11 — physics-runtime normal Scratch prerequisite
+
+Published78aaa6795 Linux/Windows+4/4 sharedPASS13.98s. New native/portable
+main-thread registration/query each61024 original roots/610247 whole-state,
+order/result checks0; actualGS/TLS cold1/FFFFFFFF/0 exact. Prior scratch each
+120256 roots/839919 header/payload/order/fault checks0 retained,292 nativeDIV;
+10 unique original allocator/scope/page/thread bodies intact. This supplies
+Lead's reached BuildTypes normalScratch/selector API; real configured backing,
+TLS/runtime binding and Actor placement remain Lead's next confirming run.
+No realActor/Feel change. Failed diagnostic-word/ambiguous fixture logs retained;
+production allocator exact. Evidence scratch-thread/thread.log, details
+[physics-runtime log](docs/log/physics-runtime.md).

@@ -2941,3 +2941,55 @@ Create/Place; anim owns reached component registry. No realActor/live/Feel
 promotion and no deferred Euphoria/ragdoll expansion. Evidence
 `data/scratch/physics-runtime/resource-lifecycle/{source.json,build.json,
 complete.json,record.log}`; sole checker finished, no own game/input locks.
+
+## 2026-10-04 22:11 — reached normal Scratch and main-thread selector
+
+Lead21:47 actual ComponentRegistry BuildTypes dependency: new
+`msm2/scratch.h` and `port/settings/scratch.cpp` preserve borrowed Header38,
+Scope10, Construct3132eb0, Initialize3132ed0, Allocate3132ba0, BeginScope2af35f0,
+EndScope2af3660 and AllocateCurrent2af4490. Native alignment uses signed64
+comparison with minimum u32; front/back/capacity arithmetic retains wrapped
+u64/u32 stores and no-write/rejection flags. Debug allocation reuses canonical
+DecommitMemoryPages3134020/CommitMemoryPages3133f50, retains held page/mask/base,
+reloads actual837c948 after provider, ignores native page-call results and
+preserves header/diagnostic mutations. Scope stores and rereads preserve
+header aliasing and debug restore rounding. Initializer owns no pages;
+31330d0 lifetime is an empty native leaf, so caller owns backing release.
+No new linear/pool/page implementation or guessed destructor.
+
+Lead22:01 main-thread registration/query dependency: MainThreadState borrows
+actual a018c94 counter/a018c98 mainIndex/TLS+b0 currentIndex. RegisterMainThread
+3083b80 reads TLS first; zero takes prior sequential atomic XADD counter,
+stores TLS then mainIndex. Nonzero registration preserves counter. Query
+30838d0 compares actual TLS/mainIndex only. No OS-ID substitution, chosen
+identity, implicit registration or worker table/default fallback. Lead owns
+actual host-thread TLS and installed cold counter1/mainIndexFFFFFFFF/TLS0,
+configured2af3fa0 Scratch budget/debug/backing and runtime selection services.
+
+Core1170/fix6beb published26f619f2a: Linux/Windows +native/portable2/2PASS13.05s,
+each120256 roots/839919 whole-header/payload/order/result/fault checks0,
+7900339102 bytes;11837 page calls/61920 selector boundaries/292 native DIV.
+Initial diagnostic fixture keyword was wrong; corrected to exact installed
+837c9d8 format identity, no production/source changes. Failed13b log retained.
+Main-thread addendum b068c2f68 published78aaa6795: Linux/Windows+4/4PASS13.98s,
+new native/portable each61024 roots/610247 checks0/298286099 bytes, cold
+installed1/FFFFFFFF/0 exact. OriginalGS/TLS→registration/query→main/worker
+scope→allocation composition intact; zero/repeated/wrapped/aliased identity
+inputs, wholeTLS/TEB/globals/header/scope/backing compared. Seven composed
+original bodies checked intact; union with core has10 unique bodies. Core
+old120256 roots/839919 checks0/292DIV retained on same pin. Initial addendum
+headcheck rejected ambiguous test callback after new query overload; explicit
+MSABI callback type fixed fixture only, all inputs/RNG unchanged.
+
+`tests/actor/scratch_oracle.cpp` and `scratch_thread_oracle.cpp` execute original
+parents rather than mirrored expected calculations. Thread selector/OS page
+responses controlled ONLY in core proof; original main registration/query
+is unpatched in second proof, worker boundary explicit. Actual runtime backing,
+thread ownership and required page failure diagnostics remain lead-bound.
+Anim owns installed ComponentRegistry/Place consumer, now already positive
+with native scratch selector controlled only in its proof. Lead next confirming
+run is real configuredScratch→ComponentRegistry→Place; no Actor/live/Feel
+claim from these allocator checks. No later Euphoria/ragdoll expansion.
+Evidence `data/scratch/physics-runtime/{scratch,scratch-thread}`: source manifests,
+shared-build fingerprints, exact original/portable logs, complete.json and
+runtime-contract.json. Sole watchers finished, no own games/input/GPU locks.
