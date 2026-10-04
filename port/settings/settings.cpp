@@ -1,4 +1,5 @@
 #include "msm2/settings.h"
+#include "tse/simd.h"
 #include <algorithm>
 #include <atomic>
 #include <bit>
@@ -643,6 +644,21 @@ void ParseStatement(Reader& reader,StatementEnv& env) {
 }
 void ParseAll(Reader& reader,StatementEnv& env) {
     while(Read<uint32_t>(reader.b+0x118)!=24) ParseStatement(reader,env);
+}
+bool RunParser(ParseCallback callback,Reader& reader,void* context) {
+    const uint32_t csr=tse::simd::getcsr();
+    try {callback(reader,context);return true;}
+    catch(const ParseFailure&) {tse::simd::setcsr(csr);return false;}
+}
+bool ParseBuffer(Reader& reader,void* map,void* heap,StatementEnv& env) {
+    Write(reader.b+0xd60,map);Write(reader.b+0xd58,heap);
+    return RunParser([](Reader& r,void* context) {ParseAll(r,*static_cast<StatementEnv*>(context));},reader,&env);
+}
+int32_t LoadBuffer(const char* text,uint64_t bytes,const char* filename,void* map,void* heap,
+                   uint8_t mode,void* context,StatementEnv& env) {
+    Reader reader;
+    InitializeReader(reader,text,bytes,filename,uint8_t(mode*2)|1,context);
+    return !ParseBuffer(reader,map,heap,env);
 }
 void InitializeContexts(void* const* fallback,ContextLifecycleState& s,ContextLifecycleEnv& env) {
     const uint32_t count=s.capacity;

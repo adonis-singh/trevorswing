@@ -61,6 +61,8 @@ struct Errors {
     [[noreturn]] virtual void Fatal(Reader&, const char* message) = 0;  // 3151b60
     [[noreturn]] virtual void DivisionFault(Reader&) = 0;  //314f240 DIV/IDIV exception
 };
+struct ParseFailure {};  //3151b60 diagnostic provider throws after reporting;3153f00 catches only this failure
+using ParseCallback=void(*)(Reader&,void*);
 struct SelectorEnv : Errors {
     virtual void* StructType(uint32_t hash) = 0;  //30bc390; actual initialized DDL registry
     virtual void Warning(Reader&,const char* format,uint32_t length,const char* name) = 0;  //314fc00
@@ -247,6 +249,10 @@ void InitializeSystem(SystemState&,SystemEnv&);  //31543f0;actual heap/table/pro
 void SortHashes(void* data,int64_t count,SortKey);  //3080580/307f6a0;native4/16-byte hash comparator
 void ParseStatement(Reader&,StatementEnv&);  //3151dc0; filters, scope unwind and alias registration
 void ParseAll(Reader&,StatementEnv&);  //314ec40; until actual EOF token
+bool RunParser(ParseCallback,Reader&,void*);  //3153f00;preserve partial state and native failure FP control
+bool ParseBuffer(Reader&,void* map,void* heap,StatementEnv&);  //3151c30;bind actual alias map/heap before parsing
+int32_t LoadBuffer(const char* text,uint64_t bytes,const char* filename,void* map,void* heap,
+                    uint8_t mode,void* context,StatementEnv&);  //3154060;0 success/1 failure
 void Select(Reader&,const char* name,uint32_t length,const int32_t& containerCount,
             const ContainerEntry* const& table,SelectorEnv&);  //3153360
 int32_t SelectExpression(Reader&,const int32_t& containerCount,

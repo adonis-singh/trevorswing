@@ -33,6 +33,12 @@ sigjmp_buf failureJump;
 bool fatal;
 volatile sig_atomic_t divisionFault;
 std::string fatalText;
+using NativeJumpFn=void(MSABI*)(void*,int32_t);
+using NativeParseFn=void(MSABI*)(Reader*);
+unsigned parserRunMode,parserUnwinds;
+void* parserJumpBuffer;
+NativeJumpFn parserNativeJump,parserNativeRestore;
+NativeParseFn parserNativeBody;
 struct Notice {
     std::string format;uint32_t length;const char* name;uint32_t type;
     bool operator==(const Notice&) const = default;
@@ -41,7 +47,15 @@ std::vector<Notice> notices;
 void* structResult;
 unsigned selectorMutation;
 struct Env final : SelectorEnv {
-    [[noreturn]] void Fatal(Reader&,const char* message) override { fatal=true; fatalText=message; siglongjmp(failureJump,1); }
+    [[noreturn]] void Fatal(Reader&,const char* message) override {
+        fatal=true;fatalText=message;
+        if(parserRunMode) {
+            tse::simd::setcsr(0x1f80^0x8040);
+            if(parserRunMode==1) {parserNativeJump(parserJumpBuffer,1);std::abort();}
+            throw ParseFailure{};
+        }
+        siglongjmp(failureJump,1);
+    }
     [[noreturn]] void DivisionFault(Reader&) override { divisionFault=1; siglongjmp(failureJump,1); }
     [[noreturn]] void FatalName(Reader& r,const char* format,uint32_t length,const char* name) override {
         notices.push_back({format,length,name,0});Fatal(r,format);
@@ -58,6 +72,12 @@ struct Env final : SelectorEnv {
         return structResult;
     }
 } errors;
+[[noreturn]] void MSABI NativeParserUnwind(void* frame,void* target,void*,int64_t result) {
+    if(frame!=Read<void*>(parserJumpBuffer) || target!=Read<void*>(static_cast<uint8_t*>(parserJumpBuffer)+0x50) || result!=1)std::abort();
+    ++parserUnwinds;parserNativeRestore(parserJumpBuffer,int32_t(result));std::abort();
+}
+void MSABI NativeRunBody(Reader* r) {parserNativeBody(r);}
+void PortRunBody(Reader& r,void* context) {ParseAll(r,*static_cast<StatementEnv*>(context));}
 void NativeDivisionFault(int) { divisionFault=1; siglongjmp(failureJump,1); }
 [[noreturn]] void MSABI NativeFatal(Reader* r,const char* text,uint32_t length,const char* name) {
     if(std::strstr(text,"%.*s"))errors.FatalName(*r,text,length,name);
@@ -3053,6 +3073,63 @@ int main() {
     if(!contextConstructs || contextStaticBegins<=contextConstructs || !contextFallbackConfigurations || !contextOwnedReleases) {
         std::puts("FAIL context lifecycle coverage");return 1;
     }
+    //3153f00 executes its original CALL/setjmp branches; only required OS RtlUnwind is controlled.
+    const auto ntdll=ts::PeImage::load(home+"/Games/prefixes/msm2/pfx/drive_c/windows/system32/ntdll.dll");
+    exe.set_import("vcruntime140.dll!__intrinsic_setjmp",reinterpret_cast<void*>(ntdll.export_va("_setjmp")));
+    exe.set_import("vcruntime140.dll!longjmp",reinterpret_cast<void*>(ntdll.export_va("longjmp")));
+    ntdll.patch_jump(0x37800,reinterpret_cast<void*>(&NativeParserUnwind));
+    parserNativeJump=reinterpret_cast<NativeJumpFn>(ntdll.export_va("longjmp"));
+    parserNativeRestore=reinterpret_cast<NativeJumpFn>(ntdll.at(0x10d70));parserJumpBuffer=exe.at(0xc1b3770);
+    parserNativeBody=nativeParseAll;
+    exe.patch_jump(0x3152290,reinterpret_cast<void*>(&NativeStatementSelect));
+    exe.patch_jump(0x31525b0,reinterpret_cast<void*>(&NativeStatementAssignment));
+    exe.patch_jump(0x3151b60,reinterpret_cast<void*>(&NativeFatal));
+    profiles={ProfileHash("game",4),ProfileHash("final",5),ProfileHash("i30",3)};std::sort(profiles.begin(),profiles.end());
+    *statementProfileCount=profiles.size();std::memcpy(statementProfiles,profiles.data(),profiles.size()*4);
+    using RunParserFn=bool(MSABI*)(void*,Reader*);
+    using ParseBufferFn=bool(MSABI*)(Reader*,void*,void*);
+    using LoadBufferFn=int32_t(MSABI*)(const char*,uint64_t,const char*,void*,void*,uint8_t,void*);
+    const auto nativeRunParser=reinterpret_cast<RunParserFn>(exe.at(0x3153f00));
+    const auto nativeParseBuffer=reinterpret_cast<ParseBufferFn>(exe.at(0x3151c30));
+    const auto nativeLoadBuffer=reinterpret_cast<LoadBufferFn>(exe.at(0x3154060));
+    constexpr const char* parseTexts[]={"","Root = 1","?game Root = 2","?!game Root = 2","?missing Root = 1",
+        "Root { Child = 1 }","Root { Child = 1 } }","?","?! Root = 1","Root . = 2","Root = 3 ?game Other = 4",
+        "Root { Child = 1","=","?game","Root = \"x\""};
+    uint64_t parseRoots=0,parseBoundRoots=0,parseLoads=0,parseFailures=0,parseRestoreCalls=0;
+    for(unsigned c=0;c<30000;++c) {
+        const char* text=parseTexts[(c/3)%std::size(parseTexts)];
+        const uint8_t mode=uint8_t(c);const uint32_t csr=0x1f80|((c/3)%2?0x40:0)|((c/7)%2?0x8000:0);
+        void* map=c%5?nullptr:static_cast<void*>(arrayData.data()+16);
+        void* heap=c%7?arrayData.data()+32:nullptr;
+        void* context=c%11?nullptr:static_cast<void*>(arrayData.data()+48);
+        const char* filename=c%2?"native.cfg":"dir.with.dot/input";
+        InitializeReader(reader,text,std::strlen(text),filename,mode,context);
+        const unsigned family=c%3;statementMutation=(c/9)%9;savedReader=reader;
+        statementCalls.clear();fatal=false;fatalText.clear();parserUnwinds=0;parserRunMode=1;tse::simd::setcsr(csr);
+        int32_t expected;
+        if(family==0)expected=nativeRunParser(reinterpret_cast<void*>(&NativeRunBody),&reader);
+        else if(family==1)expected=nativeParseBuffer(&reader,map,heap);
+        else expected=nativeLoadBuffer(text,std::strlen(text),filename,map,heap,mode,context);
+        expectedReader=reader;const auto expectedCalls=statementCalls;const bool expectedFatal=fatal;
+        const auto expectedFatalText=fatalText;const unsigned expectedUnwinds=parserUnwinds;
+        const uint32_t expectedCsr=tse::simd::getcsr()&0xffc0;
+        reader=savedReader;statementCalls.clear();fatal=false;fatalText.clear();parserUnwinds=0;parserRunMode=2;tse::simd::setcsr(csr);
+        int32_t got;
+        if(family==0)got=RunParser(&PortRunBody,reader,&statementServices);
+        else if(family==1)got=ParseBuffer(reader,map,heap,statementServices);
+        else got=LoadBuffer(text,std::strlen(text),filename,map,heap,mode,context,statementServices);
+        checks+=6;
+        if(got!=expected || fatal!=expectedFatal || fatalText!=expectedFatalText || statementCalls!=expectedCalls ||
+           (family!=2 && std::memcmp(&reader,&expectedReader,sizeof reader)) || (tse::simd::getcsr()&0xffc0)!=expectedCsr ||
+           expectedUnwinds!=unsigned(expectedFatal)) {
+            std::printf("FAIL parser boundary%u family%u return%d/%d fatal%d/%d reader+%zx calls%zu/%zu csr%x/%x unwinds%u\n",
+                c,family,got,expected,fatal,expectedFatal,Difference(reader.b,expectedReader.b,sizeof reader),
+                statementCalls.size(),expectedCalls.size(),tse::simd::getcsr()&0xffc0,expectedCsr,expectedUnwinds);return 1;
+        }
+        parseRoots+=family==0;parseBoundRoots+=family==1;parseLoads+=family==2;parseFailures+=fatal;parseRestoreCalls+=expectedUnwinds;
+    }
+    parserRunMode=0;tse::simd::setcsr(savedCsr);
+    if(!parseFailures || !parseRestoreCalls) {std::puts("FAIL parser boundary failure coverage");return 1;}
     //30f7ef0 profile assembly uses unchanged3154000 +native extension/basename/lowercase bodies.
     //Only actual platform filename, UCRT observer and required system/parser services are boundaries.
     originalBootstrapLower=reinterpret_cast<LowerCaseFn>(crt.export_va("tolower"));
@@ -3171,6 +3248,9 @@ int main() {
         }
         ++embeddedBootstrapRoots;embeddedBootstrapBytes+=embeddedInput.size()+embeddedKey.size();
     }
+    std::printf("settings parse boundary original: %llu callbacks/%llu bound roots/%llu loads/%llu failures/%llu actual native register restores;partial Reader+ordered providers+result+failure FPcontrol0\n",
+        (unsigned long long)parseRoots,(unsigned long long)parseBoundRoots,(unsigned long long)parseLoads,
+        (unsigned long long)parseFailures,(unsigned long long)parseRestoreCalls);
     std::printf("settings array root original: %llu calls/%llu fatals/%llu resets/%llu appends/%llu warnings/%llu substitutions/%llu strings;whole reader+array+owner+ordered typed services0\n",
         (unsigned long long)arrayRoots,(unsigned long long)arrayFatals,(unsigned long long)arrayResets,(unsigned long long)arrayAppends,
         (unsigned long long)arrayWarnings,(unsigned long long)arraySubstitutions,(unsigned long long)arrayStringWrites);
