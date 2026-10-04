@@ -117,6 +117,13 @@ struct AudioObjectLifetimeEnv : AudioObserverDrainEnv,AudioVoiceContextDestroyEn
 //Complete4df0340: actual descriptor/drain, live observer storage, then shared base teardown.
 void DestroyAudioObject(std::span<uint8_t,0x78>,const void* objectVtable,const void* voiceVtable,
                          const void*& actualObserverManager,AudioObjectLifetimeEnv&);
+struct AudioObjectRemovalEnv : AudioVoiceContextReleaseEnv {
+  virtual void FreeObjectNode(uint8_t*) = 0; //pool0
+  virtual bool UsesListener(uint8_t* actualContextKeys,uint64_t object) = 0; //4d692e0
+};
+void RemoveAudioObject(AudioObjectRegistry,uint64_t object,AudioObjectRemovalEnv&); //4ddcad0
+//4ddc900: retain key−2 and optional actual sorted listener keys; no invented hero/listener IDs.
+void RemoveUnretainedAudioObjects(AudioObjectRegistry,uint8_t* actualContextKeys,AudioObjectRemovalEnv&);
 
 // Changes only distance/+0x30, emitter angle/+0x34, listener angle/+0x38 and scale/+0x60.
 // Object identity comparison selects whether emitter scaling contributes; it is not a numeric-id guess.

@@ -1632,6 +1632,18 @@ Linux/Windows+audio6/6PASS58.43s. Required metadata/heap/observer startup and
 actualActor/normalconsumer/thread/positionedPCM remain open; no Game/Feel.
 Details docs/log/character-audio.md.
 
+## 2026-10-04 10:49 (character-audio) Native unregister and real component teardown
+
+Full4ddcad0 one-key/4ddc900 retained-list sweep ported. Nativeportable60k
+original roots/180001 new0 each:96288 node frees/34607 retire/16696 destroyed/
+23242 pool4 frees,positive3278 emitter+3268 listener original teardowns.
+Fullheap/classroots/provider order exact;combinedposition6,423,588/0.
+Initial7542 fixture differences fixed by restoring earlier acquire mock's
+emitter entry; port unchanged/cases retained. Coverage correction: previous
+registration cleanup proved450 listeners/zeroemitters, not positive emitter
+teardown. Prior ea89a25af Linux/Windows+audio6/6PASS64.40s. Logs object-removal*;
+actual retirement/startup/Actor/consumer/PCM still required; no Game/Feel.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

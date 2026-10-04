@@ -696,3 +696,16 @@ unpatched object/base→real positioned component destruction/400001 new0 each,
 globals/defaultpadding/order exact;combinedposition6,243,587/0. Existing
 playing release uses the same narrow drain;registryc3b2e sharedaudio6/6PASS
 58.43s. ActualActor/startup/normalconsumer/positionedPCM remainopen.
+
+
+Object unregister4ddcad0/retained-list sweep4ddc900 ported. Actual node/owner
+release order, flag64 clear, zero-only retire/current-ref reread, sentinel−2,
+sorted listener keys and live bucket/iterator policy retained. Nativeportable
+60k original roots/180001 new0 each,96288 node frees/34607 retirements/16696
+destroyed/23242 pool4 frees,positive3278 original emitter and3268 listener
+teardowns. Fullheap/classroots/order exact;combinedposition6,423,588/0.
+Earlier fixture left emitter VF0 mocked; originalhead restored, production
+unchanged and all cases retained. Prior registration cleanup proved450
+listeners/zeroemitters, not positive emitter teardown. Fullteardownea89a25af
+sharedaudio6/6PASS64.40s; retirement registry/startup/Actor/normalconsumer/PCM
+remainrequired.

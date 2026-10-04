@@ -2069,3 +2069,41 @@ Linux/Windows+audio6/6PASS58.43s,shared-object-registry.log. Shared command
 lifetimes remain required after drain interface factoring. Actual Actor/time/
 Scene/settings, initialized banks/class registries, thread/normal consumer
 and positioned Player PCM remain open; no captured-set/Game/Feel claim.
+
+
+## 2026-10-04 10:49 — Native object unregister and retained-list sweep
+
+Ported complete one-key4ddcad0 and retained-list4ddc900 removal. One-key
+caches the owner, unlinks/frees the node and rereads live count before ref60
+subtract/flag64 clear/zero-only retirement/current-zero vf0+pool4 release.
+Sweep preserves sentinel key−2 and actual sorted listener keys; it releases
+the owner before caching current next/iterator, scans live buckets/count,
+unlinks/frees current node, rereads live count and resumes the saved next/
+predecessor. Existing node lookup/position/registration share one private
+node+link reader. Actual retire/virtual/heap/key-registry providers required.
+
+Same position oracle60k original one-key/sweep roots, half with real native
+object VF0→object/base→positioned component teardown. 180001 added checks0
+each nativeportable;96288 node frees/34607 retirements/16696 destroyed owners/
+23242 pool4 frees/40000 retained-list inputs/8572 sentinel inputs/3530 missing
+keys. Positive real3278 emitter and3268 listener frees have explicit coverage
+guards. Whole heap/class roots/provider order match under node-free bucket
+relocation/count shrink/live-count growth, retire ref restore/next mutation,
+zero/one/two/max reference counts and collision/multiple-bucket chains.
+Original removal/sweep/query/object VF0/destructors unpatched; no controlled
+destructor/VF answer in the actual teardown routes. Combinedposition
+6,423,588/0. Logs object-removal-{oracle,portable}.log.
+
+Initial new fixture7542 differences each were caused by earlier acquire
+fixture leaving emitter VF0 patched; save/restore original entry fixes only
+the fixture. Production removal unchanged, all cases retained; failures in
+object-removal-*-fixture-failed.log. Coverage correction: earlier registration
+cleanup had450 positive listener destructor calls and zero emitter teardown
+calls; its broad emitter-chain wording was not positive emitter evidence.
+The new removal inputs now prove both real component teardown paths.
+
+Prior fullobject/base/drain ea89a25af Linux/Windows+audio6/6PASS64.40s,
+shared-object-lifetime.log,commands13,088,390/0; current position/matrix
+shared checks follow publication. Actor/time/Scene/settings/banks/registry
+startup/thread/normal consumer/positionedPCM remain required. No captured-set
+verification, audible Game or Feel claim.

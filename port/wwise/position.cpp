@@ -19,14 +19,16 @@ void CopyPositionChunk(uint8_t* destination, const uint8_t* source) {
   std::memcpy(chunk.data(), source, chunk.size());
   std::memcpy(destination, chunk.data(), chunk.size());
 }
-uint8_t* FindObjectNode(const uint8_t* registry,uint64_t key) {
+struct ObjectNodeLink {uint8_t* node;uint8_t* link;};
+ObjectNodeLink FindObjectNodeLink(const uint8_t* registry,uint64_t key) {
   const uint32_t count=Get<uint32_t>(registry,0x30);
-  if(!count)return nullptr;
-  auto* buckets=Get<uint8_t* const*>(registry,0x28);
-  auto* node=buckets[uint32_t(key)%count];
-  while(node&&Get<uint64_t>(node,8)!=key)node=Get<uint8_t*>(node,0);
-  return node;
+  if(!count)return {};
+  auto* link=Get<uint8_t*>(registry,0x28)+uint64_t(uint32_t(key)%count)*8;
+  auto* node=Get<uint8_t*>(link,0);
+  while(node&&Get<uint64_t>(node,8)!=key) {link=node;node=Get<uint8_t*>(node,0);}
+  return {node,link};
 }
+uint8_t* FindObjectNode(const uint8_t* registry,uint64_t key) {return FindObjectNodeLink(registry,key).node;}
 using simd::add_ss;
 using simd::sub_ss;
 using simd::mul_ss;
@@ -439,6 +441,56 @@ void DestroyAudioObject(std::span<uint8_t,0x78> object,const void* objectVtable,
     Put(record,0x68,static_cast<uint8_t*>(nullptr));Put(record,0x74,0u);
   }
   DestroyAudioVoiceContext(object.first<0x68>(),voiceVtable,env);
+}
+
+namespace {
+void ReleaseUnregisteredAudioObject(uint8_t* object,AudioObjectRemovalEnv& env) {
+  const uint32_t count=Get<uint32_t>(object,0x60)-1u;
+  Put(object,0x60,count);Put(object,0x64,uint8_t(0));
+  if(!count)env.RetireVoiceContext(object);
+  if(Get<uint32_t>(object,0x60)==0) {env.DestroyVoiceContext(object,0);env.FreeVoiceContext(object);}
+}
+}
+void RemoveAudioObject(AudioObjectRegistry registry,uint64_t object,AudioObjectRemovalEnv& env) {
+  const auto found=FindObjectNodeLink(registry.data(),object);
+  if(!found.node)return;
+  auto* owner=Get<uint8_t*>(found.node,0x10);
+  Put(found.link,0,Get<uint8_t*>(found.node,0));env.FreeObjectNode(found.node);
+  Put(registry.data(),0x38,Get<uint32_t>(registry.data(),0x38)-1u);
+  ReleaseUnregisteredAudioObject(owner,env);
+}
+void RemoveUnretainedAudioObjects(AudioObjectRegistry registry,uint8_t* retained,AudioObjectRemovalEnv& env) {
+  auto* table=registry.data()+0x28;const uint32_t count=Get<uint32_t>(table,8);
+  if(!count)return;
+  auto* buckets=Get<uint8_t*>(table,0);uint32_t bucket=0;
+  auto* node=Get<uint8_t*>(buckets,0);uint8_t* previous=nullptr;
+  while(!node&&++bucket<count)node=Get<uint8_t*>(buckets,uint64_t(bucket)*8);
+  while(node) {
+    const uint64_t key=Get<uint64_t>(node,8);auto* owner=Get<uint8_t*>(node,0x10);
+    if(key==UINT64_MAX-1||(retained&&env.UsesListener(retained,key))) {
+      previous=node;node=Get<uint8_t*>(node,0);
+      while(!node&&++bucket<Get<uint32_t>(table,8)) {
+        previous=nullptr;buckets=Get<uint8_t*>(table,0);
+        node=Get<uint8_t*>(buckets,uint64_t(bucket)*8);
+      }
+      continue;
+    }
+    ReleaseUnregisteredAudioObject(owner,env);
+    auto* following=Get<uint8_t*>(node,0);uint32_t nextBucket=bucket;
+    auto* next=following;auto* nextPrevious=previous;
+    if(!next) {
+      const uint32_t currentCount=Get<uint32_t>(table,8);
+      while(++nextBucket<currentCount) {
+        nextPrevious=nullptr;buckets=Get<uint8_t*>(table,0);
+        next=Get<uint8_t*>(buckets,uint64_t(nextBucket)*8);
+        if(next)break;
+      }
+    }
+    if(previous)Put(previous,0,following);
+    else Put(Get<uint8_t*>(table,0),uint64_t(bucket)*8,following);
+    env.FreeObjectNode(node);Put(table,0x10,Get<uint32_t>(table,0x10)-1u);
+    bucket=nextBucket;node=next;previous=nextPrevious;
+  }
 }
 
 float PositionRay(const AudioListener& listener, float emitterScaling, bool sameObject, AttenuationRay& ray) {

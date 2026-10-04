@@ -59,6 +59,7 @@ bool checkedPositionConstruction=false;
 std::array<std::array<uint8_t,12>,2> acquirePositionOriginal;
 std::array<std::array<uint8_t,12>,2> constructPositionOriginal;
 std::array<uint8_t,12> listenerDestroyOriginal;
+std::array<uint8_t,12> emitterDestroyOriginal;
 std::array<std::optional<AudioPositionComponentClass>,2> positionClasses;
 std::vector<PositionCall>* positionTrace=nullptr;
 bool positionLifetime=false;
@@ -70,6 +71,8 @@ bool objectLifetimeFixture=false;
 void FreeObjectLifetimeResource(uint32_t pool,uint8_t* resource);
 std::array<uint8_t,12> objectDestroyOriginal;
 void DestroyRegisteredObject(uint8_t* object);
+bool objectRemovalFixture=false;
+void FreeObjectRemovalResource(uint32_t pool,uint8_t* resource);
 MSABI void DestroyPositionComponent(uint8_t* component,uint32_t flags);
 MSABI uint32_t InitializePositionComponent(uint8_t* component,uint64_t object);
 uint32_t InitializeCheckedPositionComponent(uint8_t* component,bool listener);
@@ -198,6 +201,7 @@ MSABI uint8_t* AllocatePositions(uint32_t pool,uint64_t bytes) {
   if(pool!=5) std::abort(); return positionEnv.AllocatePositions(bytes);
 }
 MSABI void FreePositions(uint32_t pool,uint8_t* positions) {
+  if(objectRemovalFixture) {FreeObjectRemovalResource(pool,positions);return;}
   if(objectLifetimeFixture) {FreeObjectLifetimeResource(pool,positions);return;}
   if(objectRegistryFixture) {FreeObjectResource(pool,positions);return;}
   if(positionLifetime) {FreePositionLifetimeResource(pool,positions);return;}
@@ -309,6 +313,7 @@ std::pair<size_t,size_t> PositionComponents(ts::Oracle& o,bool actualConstructio
   } else {
     std::memcpy(reinterpret_cast<void*>(o.exe.base+0x4defcb0),constructPositionOriginal[0].data(),12);
     std::memcpy(reinterpret_cast<void*>(o.exe.base+0x4db7240),constructPositionOriginal[1].data(),12);
+    std::memcpy(emitterDestroyOriginal.data(),reinterpret_cast<void*>(o.exe.base+0x4df03c0),12);
     o.exe.patch_jump(0x4df03c0,reinterpret_cast<void*>(&DestroyPositionComponent));
     std::memcpy(listenerDestroyOriginal.data(),reinterpret_cast<void*>(o.exe.base+0x4db7710),12);
     o.exe.patch_jump(0x4db7710,reinterpret_cast<void*>(&DestroyPositionComponent));
@@ -457,6 +462,7 @@ MSABI void RefreshRemovedListener(void* manager,uint64_t listener,void*) {
 }
 MSABI void DeleteListener(uint8_t* listener,uint64_t bytes) {positionLifetimeEnv.DeleteListenerAllocation(listener,bytes);}
 std::pair<size_t,size_t> PositionLifetimes(ts::Oracle& o) {
+  std::memcpy(reinterpret_cast<void*>(o.exe.base+0x4df03c0),emitterDestroyOriginal.data(),12);
   std::memcpy(reinterpret_cast<void*>(o.exe.base+0x4db7710),listenerDestroyOriginal.data(),12);
   o.exe.patch_jump(0x4df0620,reinterpret_cast<void*>(&RemoveDistanceProbe));
   o.exe.patch_jump(0x4d8ba30,reinterpret_cast<void*>(&RetireProbe));
@@ -827,17 +833,19 @@ std::pair<size_t,size_t> ObjectLifetimes(ts::Oracle& o) {
   return {checks,bad};
 }
 struct RegisteredComponentLifetimeEnv : AudioPositionLifetimeEnv {
-  void FreePositionResource(uint32_t pool,uint8_t* resource) override {FreeObjectResource(pool,resource);}
+  void FreePositionResource(uint32_t pool,uint8_t* resource) override {
+    if(objectRemovalFixture)FreeObjectRemovalResource(pool,resource);else FreeObjectResource(pool,resource);
+  }
   void RemoveDistanceProbe(uint8_t* owner,uint64_t listener) override {positionLifetimeEnv.RemoveDistanceProbe(owner,listener);}
   void RefreshRemovedListener(uint64_t listener) override {positionEnv.RefreshListener(listener);}
   void DeleteListenerAllocation(uint8_t*,uint64_t) override {std::abort();} //native flags0 composition
   void RetireVoiceContext(uint8_t* context) override {positionLifetimeEnv.RetireVoiceContext(context);}
   void DestroyVoiceContext(uint8_t* context,uint32_t flags) override {positionLifetimeEnv.DestroyVoiceContext(context,flags);}
-  void FreeVoiceContext(uint8_t* context) override {FreeObjectResource(4,context);}
+  void FreeVoiceContext(uint8_t* context) override {FreePositionResource(4,context);}
 } registeredComponentLifetimeEnv;
 struct RegisteredObjectLifetimeEnv : AudioObjectLifetimeEnv {
   void RemoveObserver(const void*,uint64_t,std::span<const uint8_t,48>) override {std::abort();} //registered rows have empty actual observer list
-  void FreeObjectObserverList(uint8_t* list) override {FreeObjectResource(0,list);}
+  void FreeObjectObserverList(uint8_t* list) override {registeredComponentLifetimeEnv.FreePositionResource(0,list);}
   void DestroyVoiceComponent(uint8_t* component,uint32_t flags) override {
     if(flags)std::abort();
     positionLifetimeEnv.component=component;positionLifetimeEnv.mutation=0;
@@ -849,13 +857,142 @@ struct RegisteredObjectLifetimeEnv : AudioObjectLifetimeEnv {
       DestroyListenerPositionComponent(std::span<uint8_t,0xa0>(component,0xa0),0,*positionClasses[1],destroyedVtable,registeredComponentLifetimeEnv);
     else std::abort();
   }
-  void FreeVoiceComponent(uint8_t* component) override {FreeObjectResource(4,component);}
+  void FreeVoiceComponent(uint8_t* component) override {registeredComponentLifetimeEnv.FreePositionResource(4,component);}
 } registeredObjectLifetimeEnv;
 void DestroyRegisteredObject(uint8_t* object) {
   const auto& o=*objectRegistryEnv.oracle;
   auto& manager=objectRegistryEnv.oracle->exe.ref<const void*>(0xc2e9cd0);
   DestroyAudioObject(std::span<uint8_t,0x78>(object,0x78),reinterpret_cast<void*>(o.exe.base+0x8c1e280),
                      reinterpret_cast<void*>(o.exe.base+0x8c194e0),manager,registeredObjectLifetimeEnv);
+}
+struct ObjectRemovalEnv : AudioObjectRemovalEnv {
+  std::vector<PositionCall> calls;
+  uint32_t mutation=0;bool actualDestruction=false;
+  size_t nodes=0,retired=0,destroyed=0,freed=0,emitterFrees=0,listenerFrees=0;
+  void Log(uint32_t kind,uint64_t argument) {
+    uint64_t hash=Hash(&positionHeap,sizeof positionHeap);
+    for(const auto& type:positionClasses)hash=(hash^Hash(type->list.data(),0x18))*1099511628211ull;
+    const PositionCall call{kind,argument,hash};calls.push_back(call);
+    if(positionTrace)positionTrace->push_back(call);
+  }
+  void Free(uint32_t pool,uint8_t* resource) {
+    Log(70+pool,reinterpret_cast<uint64_t>(resource));
+    if(pool==0) {
+      ++nodes;
+      if(mutation&1)Put(positionHeap.registry,0x38,Get<uint32_t>(positionHeap.registry,0x38)+3u);
+      if(mutation&2) {
+        auto* buckets=Get<uint8_t*>(positionHeap.registry,0x28);
+        std::memmove(positionHeap.storage[2]+0x100,buckets,7*8);
+        Put(positionHeap.registry,0x28,positionHeap.storage[2]+0x100);
+      }
+      if(mutation&4)Put(positionHeap.registry,0x30,4u);
+    } else if(pool==4) {
+      ++freed;if(mutation&8)resource[0x66]^=0x80;
+      if(actualDestruction)for(auto& owner:positionHeap.owners)if(resource==owner)++destroyed;
+      if(actualDestruction) {
+        for(auto& component:positionHeap.emitters)if(resource==component)++emitterFrees;
+        for(auto& component:positionHeap.listeners)if(resource==component)++listenerFrees;
+      }
+    } else if(pool!=5)std::abort();
+  }
+  void FreeObjectNode(uint8_t* node) override {Free(0,node);}
+  bool UsesListener(uint8_t* keys,uint64_t key) override {
+    return FindAudioListenerKey(std::span<const uint8_t,0x20>(keys,0x20),key)!=nullptr;
+  }
+  void RetireVoiceContext(uint8_t* object) override {
+    Log(76,reinterpret_cast<uint64_t>(object));++retired;
+    if(Get<uint8_t>(object,0x64))std::abort();
+    if(mutation&16)Put(object,0x60,2u);
+    if(mutation&32)Put(positionHeap.nodes[1],0,static_cast<uint8_t*>(nullptr));
+  }
+  void DestroyVoiceContext(uint8_t* object,uint32_t flags) override {
+    if(flags)std::abort();
+    if(actualDestruction) {DestroyRegisteredObject(object);return;}
+    Log(77,reinterpret_cast<uint64_t>(object));++destroyed;
+    if(mutation&64)Put(positionHeap.registry,0x30,3u);
+  }
+  void FreeVoiceContext(uint8_t* object) override {Free(4,object);}
+} objectRemovalEnv;
+void FreeObjectRemovalResource(uint32_t pool,uint8_t* resource) {objectRemovalEnv.Free(pool,resource);}
+MSABI void RetireRemovedObject(uint8_t* object) {objectRemovalEnv.RetireVoiceContext(object);}
+MSABI void DestroyRemovedObject(uint8_t* object,uint32_t flags) {objectRemovalEnv.DestroyVoiceContext(object,flags);}
+std::pair<size_t,size_t> ObjectRemovals(ts::Oracle& o) {
+  o.exe.patch_jump(0x4d8ba30,reinterpret_cast<void*>(&RetireRemovedObject));
+  const auto remove=o.fn<MSABI void(*)(void*,uint64_t)>(0x4ddcad0);
+  const auto sweep=o.fn<MSABI void(*)(void*,void*)>(0x4ddc900);
+  const auto* voiceVtable=reinterpret_cast<void*>(o.exe.base+0x8c194e0);
+  const auto* objectVtable=reinterpret_cast<void*>(o.exe.base+0x8c1e280);
+  const std::array<uint64_t,1> controlledVtable{reinterpret_cast<uint64_t>(&DestroyRemovedObject)};
+  std::mt19937_64 rng(0xddcad0);
+  size_t checks=0,bad=0,nodes=0,retired=0,destroyed=0,freed=0,retainedInputs=0,sentinels=0,missing=0,emitterFrees=0,listenerFrees=0;
+  std::vector<PositionCall> trace;objectRemovalFixture=true;
+  const auto check=[&](bool equal,unsigned n,const char* label) {
+    ++checks;if(!equal&&bad++<12)std::printf("object-removal case%u %s differs\n",n,label);
+  };
+  for(unsigned n=0;n<60000;++n) {
+    auto* raw=reinterpret_cast<uint8_t*>(&positionHeap);
+    for(size_t j=0;j<sizeof positionHeap;++j)raw[j]=uint8_t(rng());
+    const unsigned route=n%4;const bool actual=route>=2;
+    for(const auto& type:positionClasses)std::memset(type->list.data(),0,0x18);
+    for(unsigned i=0;i<3;++i) {
+      auto* owner=positionHeap.owners[i];
+      ConstructAudioVoiceContext(std::span<uint8_t,0x68>(owner,0x68),rng(),voiceVtable);
+      Put(owner,0,actual?objectVtable:controlledVtable.data());
+      Put(owner,0x68,uint64_t(0));Put(owner,0x70,uint64_t(0));
+      Put(owner,0x60,n%5==0?0u:n%5==1?1u:n%5==2?2u:n%5==3?UINT32_MAX:1u);
+      ConstructEmitterComponent(std::span<uint8_t,0x80>(positionHeap.emitters[i],0x80),*positionClasses[0]);
+      ConstructListenerComponent(std::span<uint8_t,0xa0>(positionHeap.listeners[i],0xa0),*positionClasses[1]);
+      Put(positionHeap.emitters[i],8,owner);Put(positionHeap.listeners[i],8,owner);
+      if(actual&&n&8)Put(owner,8,positionHeap.emitters[i]);
+      if(actual&&n&16)Put(owner,0x20,positionHeap.listeners[i]);
+    }
+    for(auto& bucket:positionHeap.buckets)bucket=nullptr;
+    const uint64_t base=rng();const unsigned count=actual?3:6;
+    std::array<uint64_t,6> keys{};
+    for(unsigned i=0;i<count;++i) {
+      const uint64_t key=n%7==0&&i==1?UINT64_MAX-1:base+uint64_t(i+1)*0x100000000ull+(i>=3?i*5:0);
+      keys[i]=key;if(key==UINT64_MAX-1)++sentinels;
+      const uint32_t bucket=uint32_t(key)%7;
+      Put(positionHeap.nodes[i],0,positionHeap.buckets[bucket]);Put(positionHeap.nodes[i],8,key);
+      Put(positionHeap.nodes[i],0x10,positionHeap.owners[i%3]);positionHeap.buckets[bucket]=positionHeap.nodes[i];
+    }
+    Put(positionHeap.registry,0x28,positionHeap.buckets);Put(positionHeap.registry,0x30,n%11?7u:0u);
+    Put(positionHeap.registry,0x34,7u);Put(positionHeap.registry,0x38,n%9?count:UINT32_MAX);
+    std::array<uint64_t,3> kept{keys[0],keys[count-1],base^1};std::sort(kept.begin(),kept.end());
+    std::memcpy(positionHeap.storage[1],kept.data(),sizeof kept);
+    Put(positionHeap.storage[0],0x10,positionHeap.storage[1]);Put(positionHeap.storage[0],0x18,n%13?3u:0u);
+    auto* retain=n%3?positionHeap.storage[0]:nullptr;retainedInputs+=retain!=nullptr;
+    const uint64_t key=n%17==0?base^0xffffu:keys[(n/4)%count];missing+=n%17==0;
+    objectRemovalEnv.actualDestruction=actual;objectRemovalEnv.mutation=uint32_t(rng())&127;
+    positionEnv.mutation=0;positionEnv.calls.clear();positionLifetimeEnv.mutation=0;
+    const auto before=positionHeap;
+    std::array<std::array<uint8_t,0x18>,2> beforeClasses;
+    for(unsigned i=0;i<2;++i)std::memcpy(beforeClasses[i].data(),positionClasses[i]->list.data(),0x18);
+    objectRemovalEnv.calls.clear();trace.clear();positionTrace=&trace;
+    objectRemovalEnv.nodes=objectRemovalEnv.retired=objectRemovalEnv.destroyed=objectRemovalEnv.freed=0;
+    objectRemovalEnv.emitterFrees=objectRemovalEnv.listenerFrees=0;
+    if(route&1)sweep(positionHeap.registry,retain);else remove(positionHeap.registry,key);
+    const auto expected=positionHeap;const auto expectedTrace=trace;
+    std::array<std::array<uint8_t,0x18>,2> expectedClasses;
+    for(unsigned i=0;i<2;++i)std::memcpy(expectedClasses[i].data(),positionClasses[i]->list.data(),0x18);
+    nodes+=objectRemovalEnv.nodes;retired+=objectRemovalEnv.retired;destroyed+=objectRemovalEnv.destroyed;freed+=objectRemovalEnv.freed;
+    emitterFrees+=objectRemovalEnv.emitterFrees;listenerFrees+=objectRemovalEnv.listenerFrees;
+    positionHeap=before;for(unsigned i=0;i<2;++i)std::memcpy(positionClasses[i]->list.data(),beforeClasses[i].data(),0x18);
+    objectRemovalEnv.calls.clear();positionEnv.calls.clear();trace.clear();
+    objectRemovalEnv.nodes=objectRemovalEnv.retired=objectRemovalEnv.destroyed=objectRemovalEnv.freed=0;
+    objectRemovalEnv.emitterFrees=objectRemovalEnv.listenerFrees=0;
+    auto registry=std::span<uint8_t,0x40>(positionHeap.registry,0x40);
+    if(route&1)RemoveUnretainedAudioObjects(registry,retain,objectRemovalEnv);else RemoveAudioObject(registry,key,objectRemovalEnv);
+    check(std::memcmp(&positionHeap,&expected,sizeof expected)==0,n,"whole heap");
+    check(std::memcmp(positionClasses[0]->list.data(),expectedClasses[0].data(),0x18)==0&&
+          std::memcmp(positionClasses[1]->list.data(),expectedClasses[1].data(),0x18)==0,n,"actual class roots");
+    check(trace==expectedTrace,n,"required services/order");
+  }
+  positionTrace=nullptr;objectRemovalFixture=false;
+  check(nodes&&retired&&destroyed&&freed&&retainedInputs&&sentinels&&missing&&emitterFrees&&listenerFrees,60000,"coverage");
+  std::printf("object-removal:60000 original one-key/sweep/actual-teardown calls/%zu nodefrees/%zu retired/%zu destroyed/%zu pool4frees/%zu retainedinputs/%zu sentinels/%zu missing/%zu actualemitterfrees/%zu actuallistenerfrees/%zu added checks/%zu mismatches\n",
+              nodes,retired,destroyed,freed,retainedInputs,sentinels,missing,emitterFrees,listenerFrees,checks,bad);
+  return {checks,bad};
 }
 }
 int main() {
@@ -1104,6 +1241,8 @@ int main() {
   checks+=objectLifetimeChecks;bad+=objectLifetimeBad;
   const auto [registryLifetimeChecks,registryLifetimeBad]=ObjectRegistries(o,true);
   checks+=registryLifetimeChecks;bad+=registryLifetimeBad;
+  const auto [removalChecks,removalBad]=ObjectRemovals(o);
+  checks+=removalChecks;bad+=removalBad;
   simd::setcsr(oldCsr);
   std::printf("wwise position: 400000 geometry + 200000 selection + 100000 spatial cases, %zu checks, %zu mismatches\n", checks, bad);
   return bad ? 1 : 0;
