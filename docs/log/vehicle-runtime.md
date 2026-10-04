@@ -767,3 +767,14 @@ Portable launch initially used the wrong binary filename; corrected launcher
 without runtime changes. Shared36-root+45-held regression follows publication.
 Evidence driving/construction/factory/{existing-body-audit.json,body-audit.json,
 unchanged-check.log,dev-build.txt,dev-state*.log,portable-state.log,dev-existing.log}.
+
+Shared bb8a6e9106 (source413cedc8e, merged1e2cd173c) passes the actual state mode:
+98,182 calls/589,092 direct+boot checks0 and four existing vehicle CTests. All45
+held traffic_22/23/24 calls retain45 port-native checks0 and225 checks on engine
+memory0; source fingerprints remain exact. This completes the callback's shared
+regression, including its existing helper's recorded path. The15 controlled
+callee services and1,818 excluded helper cases in the state fixture still apply;
+neither allocator-null INT3 nor live task creation is claimed. The vehicle binding
+now has36 tested roots. World's transferred recipe/header edits are complete.
+Evidence driving/construction/factory/shared/{build.txt,state.log,ctest.log,
+traffic_22.log,traffic_23.log,traffic_24.log,verdict.json,source-check-final.log,status}.

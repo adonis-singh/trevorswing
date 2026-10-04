@@ -2040,6 +2040,17 @@ actual scheduler/ped/world/vehicle/network producers remain required. Viewed pre
 No fullboot/live Peter/Miles driving/DRIVING1/READY claim.
 Evidence driving/player-1004/shared/verdict.json,driving/construction/shared/ctest.log.
 
+2026-10-04 05:16 vehicle-runtime: canonical seated task-state16d5790 published
+1e2cd173c, sharedbb8a6e9106. Existing dd2140 body completed; two duplicate closures
+retired with world-owner acknowledgment. Native+portable each98,182 calls/589,092
+direct+actualboot state/order checks0; shared state mode and four CTestsPASS.
+Complete45-held traffic_22/23/24 regression45 port-native checks0+225 engine-memory
+checks0, sourceSHAexact. BootVehicleBindings now36 roots. Fifteen required callee
+services are controlled in the state fixture;1,818 helper cases and allocation-null
+INT3 remain outside that fixture. Original recorded helper paths retain regression.
+No live allocator/task lifecycle, fullboot, DRIVING1 or Feel claim.
+Evidence driving/construction/factory/shared/verdict.json;docs/log/vehicle-runtime.md.
+
 2026-10-04 01:35 anim-blend: native marked root-from-start5b0 now exposed alongside frame538 from the same
 2938e10 pass; GraphFacing replaces its interval reconstruction. Original native+portable Peter/Miles400k
 command trees/2.8M checks0; shared build/regression pending, no Feel claim. docs/log/anim-blend.md.
