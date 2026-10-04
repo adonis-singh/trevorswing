@@ -19,6 +19,7 @@ void Dirty(void* p,size_t n) {auto* b=static_cast<uint8_t*>(p);while(n>=8){Write
 alignas(8) std::array<uint8_t,512> manager,parentManager,savedManager,savedParent,expectedManager,expectedParent;
 alignas(8) std::array<uint8_t,8192> memory,savedMemory,expectedMemory;
 AssetAcquireState* state;
+uint32_t* referenceDebug;
 unsigned mutation;
 bool rejected,deferred,createFails;
 uint8_t* createdRecord;
@@ -30,7 +31,7 @@ struct Event {
     bool operator==(const Event&) const=default;
 };
 std::vector<Event> events;
-struct Services final : AssetAcquireServices {
+struct Services final : AssetAcquireServices,AssetServices {
     [[noreturn]] void DivisionFault() override {std::abort();}
     void Log(unsigned kind,uint64_t id=0,uint64_t first=0,uint64_t second=0,int32_t policy=0,
              const char* description=nullptr,const char* ownerName=nullptr) {
@@ -82,7 +83,26 @@ struct Services final : AssetAcquireServices {
         Log(7,0,reinterpret_cast<uintptr_t>(owner),reinterpret_cast<uintptr_t>(record));
         static_cast<uint8_t*>(record)[0]=3;
     }
+    void LastOwner(void* owner,void* record) override {
+        Log(8,0,uintptr_t(owner),uintptr_t(record));
+        if(mutation&1)static_cast<uint8_t*>(record)[0]=0;
+        if(mutation&2)*referenceDebug^=1;
+    }
+    void FinishRelease(void* owner,void* record) override {
+        Log(9,0,uintptr_t(owner),uintptr_t(record));
+        static_cast<uint8_t*>(record)[3]^=0x41;
+    }
 } services;
+struct ReferenceEnv final : AssetReferenceServices {
+    void* ManagerByKind(uint32_t kind) override {return kind==0x37e72f50?manager.data():nullptr;}
+    void* BundleEntry(void*,uint32_t) override {std::abort();}
+    bool AcquireBundle(void*,const char*,void*,void*) override {std::abort();}
+    void ReleaseBundle(void*) override {std::abort();}
+    void* AcquireRecord(void* owner,uint64_t id,const char* name,void* parent,void* origin) override {
+        return AcquireAssetRecord(owner,id,nullptr,name,parent,origin,0,*state,services);
+    }
+    void ReleaseRecord(void* owner,void* record) override {ReleaseAsset(owner,record,*referenceDebug,services);}
+} referenceEnv;
 bool MSABI Filter(uint64_t id) {return services.Filter(state->filter,id);}
 void* MSABI Manager(uint32_t kind) {return services.Manager(uint8_t(kind));}
 void MSABI Activate(void* owner,void* record,uint8_t immediate) {services.Activate(owner,record,immediate);}
@@ -93,18 +113,29 @@ bool MSABI Deferred(uint64_t id,uint32_t flags) {return services.Deferred(id,fla
 void MSABI Missing(const char*,uint64_t id,const char* description,const char* ownerName) {services.Missing(id,description,ownerName);}
 void MSABI BeginLoad(void* owner,void* record,uint32_t flags,uint32_t force) {services.BeginLoad(owner,record,flags,force);}
 void MSABI Failed(void* owner,void* record) {services.Failed(owner,record);}
+void* MSABI ReferenceManager(uint32_t kind) {return referenceEnv.ManagerByKind(kind);}
+void MSABI ReferenceLastOwner(void* owner,void* record) {services.LastOwner(owner,record);}
+void MSABI ReferenceFinishRelease(void* owner,void* record) {services.FinishRelease(owner,record);}
 }
 int main() {
     const std::string home=std::getenv("HOME");auto exe=ts::PeImage::load(home+"/Games/MSM2/Spider-Man2.exe");
     const auto acquire=reinterpret_cast<void*(MSABI*)(void*,uint64_t,void*,const char*,void*,void*,int32_t)>(exe.at(0x2961000));
     AssetAcquireState globals{exe.ref<void*>(0xbaa0ec8),exe.ref<uint32_t>(0xbaa0ed0),exe.ref<uint8_t>(0xc1431c1)};state=&globals;
     std::array<uint64_t,27> vtable{};vtable[23]=reinterpret_cast<uint64_t>(&Activate);
+    vtable[26]=reinterpret_cast<uint64_t>(&ReferenceLastOwner);
     exe.patch_jump(0x295d8b0,reinterpret_cast<void*>(&Manager));exe.patch_jump(0x295f800,reinterpret_cast<void*>(&Create));
     exe.patch_jump(0x2a41c50,reinterpret_cast<void*>(&Deferred));exe.patch_jump(0x307e3b0,reinterpret_cast<void*>(&Missing));
     exe.patch_jump(0x2960500,reinterpret_cast<void*>(&BeginLoad));exe.patch_jump(0x295f4f0,reinterpret_cast<void*>(&Failed));
+    exe.patch_jump(0x295d6f0,reinterpret_cast<void*>(&ReferenceManager));
+    exe.patch_jump(0x295f610,reinterpret_cast<void*>(&ReferenceFinishRelease));
+    referenceDebug=&exe.ref<uint32_t>(0xc1b108c);
+    const auto placeReference=reinterpret_cast<bool(MSABI*)(void*,uint64_t,const char*,uint32_t,void*,void*)>(exe.at(0x2964f50));
+    const auto destroyReference=reinterpret_cast<void(MSABI*)(void*)>(exe.at(0x2964de0));
+    AssetReferenceState referenceState{exe.ref<void*>(0x9f740e8),{exe.at(0x9f9ace0),exe.at(0x9f103f0)}};
     constexpr uint64_t asset=0xa896ee61f3c11fb8;
     constexpr const char* descriptions[]{nullptr,"hero actor","*retained","","other actor"};
     uint64_t checks=0,residents=0,creates=0,activations=0,loads=0,failures=0,parentCalls=0,filters=0,wraps=0;
+    uint64_t referenceChecks=0,referenceRoots=0,referenceSuccess=0,referenceLast=0,referenceStale=0;
     for(unsigned c=0;c<50000;++c) {
         Dirty(manager.data(),manager.size());Dirty(parentManager.data(),parentManager.size());Dirty(memory.data(),memory.size());
         auto* map=manager.data()+8;auto* keys=reinterpret_cast<uint64_t*>(memory.data());
@@ -154,9 +185,47 @@ int main() {
         }
         residents+=resident;wraps+=savedSequence==UINT32_MAX&&globals.sequence!=savedSequence;
         for(const auto& event:events) {filters+=event.kind==0;parentCalls+=event.kind==1;activations+=event.kind==2;creates+=event.kind==3;loads+=event.kind==6;failures+=event.kind==7;}
+        if(c<20000) {
+            // Same retained lower-family inputs, now execute the complete reference->acquire/release parents.
+            // Native UID/record lookup and whole2961000/29618e0 are unpatched; only required producers stay controlled.
+            manager=savedManager;parentManager=savedParent;memory=savedMemory;
+            const_cast<void*&>(globals.filter)=savedFilter;globals.sequence=savedSequence;const_cast<uint8_t&>(globals.warnMissing)=savedWarning;
+            Write<int32_t>(manager.data()+0x68,8);Write(createdRecord+8,asset);
+            auto* reference=memory.data()+7800;std::memset(reference,0xcc,24);
+            *referenceDebug=c%3;exe.ref<void*>(0x9f740e8)=nullptr;
+            const auto initialManager=manager,initialParent=parentManager;const auto initialMemory=memory;
+            const uint32_t initialDebug=*referenceDebug;
+            const uint64_t referenceId=c%11==0?asset&0x7fffffffffffffff:asset;
+            const uint32_t kind=c%13==0?0:0x37e72f50;
+            events.clear();
+            const bool expectedReference=placeReference(reference,referenceId,description,kind,parent,origin);
+            if(c%7==0)Write<uint64_t>(reference+0x10,Read<uint64_t>(reference+0x10)^1);
+            destroyReference(reference);destroyReference(reference);
+            const auto finalManager=manager,finalParent=parentManager;const auto finalMemory=memory;const auto finalEvents=events;
+            const uint32_t finalSequence=globals.sequence,finalDebug=*referenceDebug;const uint8_t finalWarning=globals.warnMissing;
+            void* finalFilter=globals.filter;
+            manager=initialManager;parentManager=initialParent;memory=initialMemory;
+            const_cast<void*&>(globals.filter)=savedFilter;globals.sequence=savedSequence;const_cast<uint8_t&>(globals.warnMissing)=savedWarning;
+            *referenceDebug=initialDebug;events.clear();
+            const bool actualReference=PlaceAssetReference(reference,referenceId,description,kind,parent,origin,referenceState,referenceEnv);
+            if(c%7==0)Write<uint64_t>(reference+0x10,Read<uint64_t>(reference+0x10)^1);
+            DestroyAssetReference(reference,referenceState,referenceEnv);DestroyAssetReference(reference,referenceState,referenceEnv);
+            referenceChecks+=8;++referenceRoots;referenceSuccess+=actualReference;referenceStale+=c%7==0;
+            if(actualReference!=expectedReference || manager!=finalManager || parentManager!=finalParent || memory!=finalMemory ||
+               events!=finalEvents || globals.filter!=finalFilter || globals.sequence!=finalSequence || globals.warnMissing!=finalWarning || *referenceDebug!=finalDebug) {
+                std::printf("FAIL complete reference-acquire chain%u result%d/%d manager%d parent%d memory%d events%d globals%d\n",
+                    c,actualReference,expectedReference,manager!=finalManager,parentManager!=finalParent,memory!=finalMemory,events!=finalEvents,
+                    globals.filter!=finalFilter||globals.sequence!=finalSequence||globals.warnMissing!=finalWarning||*referenceDebug!=finalDebug);return 1;
+            }
+            for(const auto& event:events)referenceLast+=event.kind==8;
+        }
     }
     if(!creates || !activations || !loads || !failures || !parentCalls || !filters || !wraps)return 1;
     std::printf("actor acquire original: 50000 resident/new roots/%llu whole-manager-memory-globals-result-order checks0;resident%llu create%llu activate%llu load%llu failed%llu parent%llu filter%llu wraps%llu\n",
         (unsigned long long)checks,(unsigned long long)residents,(unsigned long long)creates,(unsigned long long)activations,
         (unsigned long long)loads,(unsigned long long)failures,(unsigned long long)parentCalls,(unsigned long long)filters,(unsigned long long)wraps);
+    if(!referenceRoots || !referenceSuccess || !referenceLast || !referenceStale)return 1;
+    std::printf("Asset reference-acquire original composition:%llu roots/%llu whole-manager/memory/globals/order checks0;success%llu lastowner%llu stale%llu;double destroy retained\n",
+        (unsigned long long)referenceRoots,(unsigned long long)referenceChecks,(unsigned long long)referenceSuccess,
+        (unsigned long long)referenceLast,(unsigned long long)referenceStale);
 }

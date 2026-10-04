@@ -80,7 +80,8 @@ target_include_directories(actor_acquire_oracle PRIVATE ${PROJECT_SOURCE_DIR}/te
 target_link_libraries(actor_acquire_oracle PRIVATE msm2port)
 add_test(NAME actor_acquire_oracle COMMAND actor_acquire_oracle)
 add_executable(actor_acquire_portable actor_acquire_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp
-    ${PROJECT_SOURCE_DIR}/port/actor/resources.cpp ${PROJECT_SOURCE_DIR}/port/actor/uid.cpp)
+    ${PROJECT_SOURCE_DIR}/port/actor/resources.cpp ${PROJECT_SOURCE_DIR}/port/actor/uid.cpp
+    ${PROJECT_SOURCE_DIR}/port/actor/references.cpp)
 target_include_directories(actor_acquire_portable PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
 target_compile_definitions(actor_acquire_portable PRIVATE TSE_SIMD_PORTABLE=1)
 target_link_libraries(actor_acquire_portable PRIVATE msm2port)
