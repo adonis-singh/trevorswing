@@ -8,6 +8,18 @@
 #include <cstring>
 #include <random>
 #define MSABI __attribute__((ms_abi))
+// Enter the original LoD block with its actual source registers/frame locals.
+// Its original 2c92540/2b4b370/2b597e0/2b596e0 helpers remain untouched.
+// The following pass-queue append is replaced by RET; no LoD instruction is replaced.
+extern "C" {uint64_t nativeFurLod=0;}
+extern "C" __attribute__((naked,noinline)) void runFurLod(const void*,const void*,const void*,void*) {
+    __asm__ volatile(
+        "push %rbp\n push %rbx\n push %r12\n push %r13\n push %r14\n push %r15\n sub $0x408,%rsp\n"
+        "mov %rdi,%r15\n mov %rcx,%rdi\n mov %rsi,%r14\n lea 0x80(%rsp),%rbp\n"
+        "mov %rdx,0x180(%rbp)\n movl $0x3f800000,-0x54(%rbp)\n vxorps %xmm15,%xmm15,%xmm15\n"
+        "call *nativeFurLod(%rip)\n add $0x408,%rsp\n"
+        "pop %r15\n pop %r14\n pop %r13\n pop %r12\n pop %rbx\n pop %rbp\n ret\n");
+}
 namespace {
 struct Record {tse::Msm2FurGpu gpu;uint32_t vertex=0,pixel=0;bool drawn=false;};
 std::vector<Record> records;
@@ -97,5 +109,66 @@ int main() {
     differences+=!guarded;
     std::printf("native fur batch:200000 cases/%zu record/count/program checks/%zu differences,%zu wind,%zu preserved tails,guard%u\n%s\n",
                 checks,differences,wind,preserved,unsigned(guarded),differences?"FAIL":"PASS");
+    // Sources resolved by the original scene collector before 2b49710. No resource,
+    // actor, camera, or render-settings lookup is replaced inside the numeric block.
+    std::array<uint8_t,0x228> state{};
+    std::array<uint8_t,0x28> scene{};
+    std::array<uint8_t,0x80> sourceMaterial{},sourceSubset{},sourceObject{},viewActor{},lodEntry{};
+    float scaleOverride=0;uint8_t singleLayer=0;
+    put(state.data(),0,reinterpret_cast<uint64_t>(scene.data()));
+    put(state.data(),0x10,reinterpret_cast<uint64_t>(sourceObject.data()));
+    put(state.data(),0x68,reinterpret_cast<uint64_t>(&scaleOverride));
+    put(state.data(),0x220,reinterpret_cast<uint64_t>(&singleLayer));
+    put(scene.data(),8,reinterpret_cast<uint64_t>(view.data()));
+    put(scene.data(),0x20,reinterpret_cast<uint64_t>(viewActor.data()));
+    put(lodEntry.data(),0x78,reinterpret_cast<uint64_t>(fur.data()));
+    nativeFurLod=image.va(0x2b49710);*reinterpret_cast<uint8_t*>(image.va(0x2b498c9))=0xc3;
+    auto settings=tse::Msm2FurLodSettings::Defaults();
+    const uint32_t globals[]{0x9f5c250,0x9f5c230,0x9f5c238,0x9f5c23c,0x9f5c700,0x9f5c334};
+    float* const fields[]{&settings.value250,&settings.value230,&settings.value238,&settings.value23C,
+                          &settings.value700,&settings.value334};
+    size_t lodChecks=0,lodDifferences=0,forced=0;
+    for(size_t i=0;i<std::size(globals);++i) {
+        uint32_t actual;std::memcpy(&actual,reinterpret_cast<const void*>(image.va(globals[i])),4);
+        ++lodChecks;lodDifferences+=actual!=std::bit_cast<uint32_t>(*fields[i]);
+    }
+    for(uint32_t n=0;n<200000;++n) {
+        auto bits=[&] {return n<256?special[random()%std::size(special)]:uint32_t(random());};
+        auto fill=[&](auto& data) {for(size_t at=0;at+4<=data.size();at+=4)put(data.data(),at,bits());};
+        fill(sourceMaterial);fill(sourceSubset);fill(sourceObject);fill(viewActor);
+        for(size_t i=0;i<3;++i)put(fur.data(),i*4,bits());
+        put(view.data(),0x1b24,bits());put(view.data(),0x1b28,bits());
+        for(size_t i=0;i<std::size(globals);++i) {
+            *fields[i]=std::bit_cast<float>(bits());
+            put(reinterpret_cast<void*>(image.va(globals[i])),0,*fields[i]);
+        }
+        settings.adaptive=n&1;put(reinterpret_cast<void*>(image.va(0x9f5c22c)),0,uint8_t(settings.adaptive));
+        scaleOverride=std::bit_cast<float>(bits());singleLayer=n%11==0;forced+=singleLayer;
+        if(n%3==0) { // finite, meaningful distance/scale transitions alongside raw float edges
+            put(fur.data(),0,uint32_t(1+random()%128));put(fur.data(),4,.25f);
+            put(sourceSubset.data(),0x18,1/32768.f);put(sourceSubset.data(),0x2c,40.f);
+            sourceSubset[0x3f]=4;put(sourceObject.data(),0x30,0.f);put(sourceObject.data(),0x34,0.f);
+            put(sourceObject.data(),0x38,float(random()%1000)/8.f);
+            for(size_t offset:{0x70u,0x74u,0x78u})put(sourceObject.data(),offset,1.f);
+            for(size_t offset:{0x20u,0x24u,0x30u,0x34u,0x38u})put(viewActor.data(),offset,0.f);
+            put(viewActor.data(),0x28,1.f);put(view.data(),0x1b24,1.f);put(view.data(),0x1b28,1.f);
+            settings=tse::Msm2FurLodSettings::Defaults();settings.value250=float(random()%4)/4.f;
+            settings.value700=n%4?-1.f:float(random()%8)/4.f;
+            for(size_t i=0;i<std::size(globals);++i)put(reinterpret_cast<void*>(image.va(globals[i])),0,*fields[i]);
+            put(reinterpret_cast<void*>(image.va(0x9f5c22c)),0,uint8_t(settings.adaptive));scaleOverride=0;
+        }
+        runFurLod(state.data(),sourceMaterial.data(),sourceSubset.data(),lodEntry.data());
+        const tse::Msm2FurLodInput input{fur,sourceSubset,sourceMaterial,sourceObject,view,viewActor,
+                                      scaleOverride,bool(singleLayer),&settings};
+        const auto expected=tse::msm2FurLod(input);
+        for(size_t i=0;i<2;++i) {
+            uint32_t actual;std::memcpy(&actual,lodEntry.data()+0x70+i*4,4);++lodChecks;
+            if(actual!=expected[i]&&lodDifferences++<12)
+                std::printf("LoD case%u word%zu native%08x port%08x\n",n,i,actual,expected[i]);
+        }
+    }
+    std::printf("native fur LoD:200000 original producer blocks/%zu words/%zu differences,%zu single-layer\n%s\n",
+                lodChecks,lodDifferences,forced,lodDifferences?"FAIL":"PASS");
+    differences+=lodDifferences;
     return differences?1:0;
 }

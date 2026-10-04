@@ -49,6 +49,22 @@ struct Msm2FurGpu {
 void msm2FurGpu(Msm2FurGpu& output,std::span<const uint8_t> placedFur,float drawLayers,
                uint32_t drawLengthBits,float viewWindScale);
 
+struct Msm2FurLodSettings {
+    bool adaptive;
+    float value250,value230,value238,value23C,value700,value334; // native globals 9f5c000 + offset
+    static Msm2FurLodSettings Defaults();
+};
+struct Msm2FurLodInput {
+    // Resolved native source records of 2b49710; no pointer lookup or guessed scene state.
+    std::span<const uint8_t> fur,subset,material,object,view,viewActor;
+    float scaleOverride;
+    bool singleLayer;
+    const Msm2FurLodSettings* settings;
+};
+// Original 2b49710..2b498c9 plus 2c92540/2b4b370/2b597e0: actual view/scale/distance LoD.
+// Returns raw entry +70 layer count and +74 draw length, before the pass-0x25 queue append.
+std::array<uint32_t,2> msm2FurLod(const Msm2FurLodInput& input);
+
 // Global noise t107, skin profiles t88 and default BRDF t63. The textures come from installed assets;
 // TextureDefaultsInit 0x2d9f630 assembles BRDF layers from installed PE data. No graphics API dependency.
 struct Msm2LightingLookups {

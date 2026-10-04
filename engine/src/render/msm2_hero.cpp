@@ -79,6 +79,62 @@ void msm2FurGpu(Msm2FurGpu& out,std::span<const uint8_t> fur,float layers,uint32
     out.instances=simd::cvttss_si64(simd::set_ss(layers));
     out.windShader=!(strength<=0.f); // native VCOMISS(0,strength)/CMOVB also selects wind for unordered
 }
+Msm2FurLodSettings Msm2FurLodSettings::Defaults() {
+    return {true,1,1,20,40,-1,1}; // installed 9f5c22c/250/230/238/23c/700/334
+}
+std::array<uint32_t,2> msm2FurLod(const Msm2FurLodInput& input) {
+    if(!input.settings || input.fur.size()<12 || input.subset.size()<0x40 ||
+       input.material.size()<0x7c || input.object.size()<0x7c || input.view.size()<0x1b2c ||
+       input.viewActor.size()<0x3c)
+        throw std::invalid_argument("native fur LoD requires resolved source records and settings");
+    const auto word=[](std::span<const uint8_t> data,size_t offset) {
+        uint32_t value;std::memcpy(&value,data.data()+offset,4);return value;
+    };
+    const auto f=[&](auto data,size_t offset){return std::bit_cast<float>(word(data,offset));};
+    float (*const add)(float,float)=simd::add_ss,(*const sub)(float,float)=simd::sub_ss,
+          (*const mul)(float,float)=simd::mul_ss,(*const div)(float,float)=simd::div_ss;
+    float (*const minimum)(float,float)=msm2::fmin_sse,(*const maximum)(float,float)=msm2::fmax_sse;
+    const auto& settings=*input.settings;
+    const float count=simd::cvtss_f32(simd::cvtsi64_ss(simd::setzero_ps(),int64_t(word(input.fur,0))));
+    const float reduced=maximum(mul(count,f(input.fur,4)),2.f);
+    const float authored=std::bit_cast<float>(word(input.material,0x78)&0x7fffffff);
+    const float subsetHint=f(input.subset,0x2c);
+    float hint=subsetHint>0.f?subsetHint:authored;
+    if(input.scaleOverride>0.f)hint=input.scaleOverride;
+    const float viewScale=mul(mul(f(input.view,0x1b28),f(input.view,0x1b24)),settings.value334);
+    float scale=maximum(settings.value250,0.f);
+    if(settings.adaptive && !(scale>=settings.value230)) {
+        // Original 2b4b370; unordered comparisons take the same low/high edges.
+        float ramp=0.f;
+        if(settings.adaptive && !(hint>=settings.value23C)) {
+            if(!(hint>settings.value238))ramp=1.f;
+            else {
+                const float t=div(sub(hint,settings.value238),sub(settings.value23C,settings.value238));
+                ramp=minimum(maximum(mul(sub(3.f,add(t,t)),mul(t,t)),0.f),1.f);
+            }
+        }
+        scale=add(scale,mul(ramp,sub(settings.value230,scale)));
+    }
+    hint=mul(hint,mul(scale,viewScale));
+    const float radius=mul(mul(float(std::max(1u,uint32_t(input.subset[0x3f]))),f(input.subset,0x18)),512.f);
+    const float dx=sub(f(input.object,0x30),f(input.viewActor,0x30)),
+                dy=sub(f(input.object,0x34),f(input.viewActor,0x34)),
+                dz=sub(f(input.object,0x38),f(input.viewActor,0x38));
+    const float depth=add(add(mul(dy,f(input.viewActor,0x24)),mul(dx,f(input.viewActor,0x20))),
+                          mul(dz,f(input.viewActor,0x28)));
+    const float objectScale=maximum(maximum(f(input.object,0x78),f(input.object,0x74)),f(input.object,0x70));
+    const float distance=maximum(sub(depth,mul(objectScale,radius)),0.f);
+    const float offset=settings.value700>=0.f?-settings.value700:1.f;
+    if(0.f<=settings.value700)hint=0.f;
+    const float inverse=hint>0.f?div(1.f,hint):0.f;
+    float layers=1.f; // native 2b4571e initializes the retained entry-local value
+    if(!input.singleLayer) {
+        const float fraction=minimum(maximum(sub(mul(distance,inverse),offset),0.f),1.f);
+        const float value=add(mul(fraction,sub(reduced,count)),count);
+        layers=simd::cvtss_f32(simd::round_ss<2>(simd::setzero_ps(),simd::set_ss(value)));
+    }
+    return {std::bit_cast<uint32_t>(layers),word(input.fur,8)};
+}
 namespace {
 
 // Fixed game-owned tables used by native render setup. Read only the requested PE section bytes; no PE code
