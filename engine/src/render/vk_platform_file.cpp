@@ -2,6 +2,7 @@
 #include "tse/platform_memory.h"
 #include <bit>
 #include <cerrno>
+#include <cstring>
 #include <limits>
 #include <map>
 #include <mutex>
@@ -14,6 +15,12 @@
 #elif defined(__unix__) || defined(__APPLE__)
 #include <sys/mman.h>
 #include <unistd.h>
+#endif
+#if defined(__linux__)
+#include <fcntl.h>
+#include <sys/epoll.h>
+#include <sys/ioctl.h>
+#include <sys/syscall.h>
 #endif
 
 namespace tse {
@@ -55,6 +62,51 @@ FileDescriptorResult PlatformFile::createAnonymous(const char* name,uint32_t fla
     (void)name;(void)flags;return {-1,unsupported()};
 #endif
 }
+FileDescriptorResult PlatformFile::openDevice(const char* path,uint32_t flags){
+#if defined(__linux__)
+    const auto fd=open(path,std::bit_cast<int32_t>(flags),mode_t(0));
+    return {fd,fd<0?osError():std::error_code{}};
+#else
+    (void)path;(void)flags;return {-1,unsupported()};
+#endif
+}
+FileDescriptorResult PlatformFile::ioctlEvent(int32_t fd,uint32_t request,const std::array<uint32_t,2>& packet){
+#if defined(__linux__)
+    auto input=packet; // Native caller does not consume ioctl writeback.
+    const auto event=ioctl(fd,request,input.data());
+    return {event,event<0?osError():std::error_code{}};
+#else
+    (void)fd;(void)request;(void)packet;return {-1,unsupported()};
+#endif
+}
+FileDescriptorResult PlatformFile::createPoll(int32_t size){
+#if defined(__linux__)
+    const auto fd=epoll_create(size);
+    return {fd,fd<0?osError():std::error_code{}};
+#else
+    (void)size;return {-1,unsupported()};
+#endif
+}
+FileSyscallResult PlatformFile::controlPoll(int32_t poll,int32_t operation,int32_t fd,const std::array<uint32_t,3>& packet){
+#if defined(__linux__)
+    epoll_event event;
+    static_assert(sizeof(event)==sizeof(packet));
+    std::memcpy(&event,packet.data(),sizeof(event));
+    const auto value=epoll_ctl(poll,operation,fd,&event);
+    return {value,errno};
+#else
+    (void)poll;(void)operation;(void)fd;(void)packet;errno=ENOTSUP;return {-1,errno};
+#endif
+}
+FileSyscallResult PlatformFile::probeFutexWait(){
+#if defined(__linux__) && defined(SYS_futex_waitv)
+    const auto value=syscall(SYS_futex_waitv,0L,0L,0L,0L,0L);
+    return {int64_t(value),errno};
+#else
+    errno=ENOTSUP;return {-1,errno};
+#endif
+}
+int32_t PlatformFile::errorNumber() const{return errno;}
 std::error_code PlatformFile::closeDescriptor(int32_t fd){
 #if defined(_WIN32)
     if(fd<0)return badFd();

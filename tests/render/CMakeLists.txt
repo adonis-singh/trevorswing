@@ -12,6 +12,11 @@ add_test(NAME platform_memory_test COMMAND platform_memory_test)
 add_executable(platform_file_test platform_file_test.cpp)
 target_link_libraries(platform_file_test PRIVATE tse_platform_file)
 add_test(NAME platform_file_test COMMAND platform_file_test "${PROJECT_SOURCE_DIR}/data/scratch/engine-render/platform-file")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_executable(platform_file_kernel_test platform_file_kernel_test.cpp)
+  target_link_libraries(platform_file_kernel_test PRIVATE tse_platform_file)
+  add_test(NAME platform_file_kernel_test COMMAND platform_file_kernel_test)
+endif()
 
 # Block-coverage copies of the lifted lighting programs, compiled for their test.
 set(LIGHTING_COVERAGE)

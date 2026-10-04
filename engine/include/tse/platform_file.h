@@ -1,5 +1,6 @@
 // OS file backing for wineserver alloc_shared_object38520: pwrite1/ftruncate/shared mmap.
 #pragma once
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <system_error>
@@ -8,6 +9,7 @@ namespace tse {
 struct FileWriteResult {int64_t count=-1;std::error_code error;};
 struct FileMapping {void* address=nullptr;uint64_t bytes=0;std::error_code error;};
 struct FileDescriptorResult {int32_t fd=-1;std::error_code error;};
+struct FileSyscallResult {int64_t value=-1;int32_t errorNumber=0;};
 class PlatformFile {
 public:
     PlatformFile();
@@ -19,6 +21,17 @@ public:
     // its actual name/flags and owns directory fallback; no replacement here.
     // A successful descriptor belongs to the caller, including its close.
     FileDescriptorResult createAnonymous(const char* name,uint32_t flags);
+    // Native input34940/34a60/2a4b0 supplies actual device path, ioctl packet,
+    // request and poll size. These Linux leaves own no guest support/cache policy.
+    FileDescriptorResult openDevice(const char* path,uint32_t flags);
+    FileDescriptorResult ioctlEvent(int32_t fd,uint32_t request,const std::array<uint32_t,2>& packet);
+    FileDescriptorResult createPoll(int32_t size);
+    // Native2ba80 supplies packed epoll_event {events,index,zero}, exactly 12B.
+    FileSyscallResult controlPoll(int32_t poll,int32_t operation,int32_t fd,const std::array<uint32_t,3>& packet);
+    // Native30d30 probes futex_waitv with five zero arguments. Preserve actual
+    // requesting-thread errno, including across later environment/strtol calls.
+    FileSyscallResult probeFutexWait();
+    int32_t errorNumber() const;
     std::error_code closeDescriptor(int32_t fd);
     // Descriptors are borrowed POSIX/CRT descriptors, never guest fd-object IDs.
     // Writes exactly one zero at offset without changing the descriptor position.
