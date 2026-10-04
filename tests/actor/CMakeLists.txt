@@ -6,3 +6,7 @@ add_executable(actor_storage_oracle actor_storage_oracle.cpp ${PROJECT_SOURCE_DI
 target_include_directories(actor_storage_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
 target_link_libraries(actor_storage_oracle PRIVATE msm2port)
 add_test(NAME actor_storage_oracle COMMAND actor_storage_oracle)
+add_executable(settings_input_oracle settings_input_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(settings_input_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(settings_input_oracle PRIVATE msm2port)
+add_test(NAME settings_input_oracle COMMAND settings_input_oracle)

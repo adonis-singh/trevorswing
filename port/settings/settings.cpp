@@ -1,0 +1,301 @@
+#include "msm2/settings.h"
+#include <algorithm>
+#include <bit>
+#include <cstring>
+
+namespace msm2::settings {
+namespace {
+template<class T> T Read(const void* p) { T v; std::memcpy(&v,p,sizeof v); return v; }
+template<class T> void Write(void* p,T v) { std::memcpy(p,&v,sizeof v); }
+// The installed UCRT C-locale classifications used by314ff30 (signed char arguments).
+bool Space(int8_t c) { return c==' ' || (c>=9 && c<=13); }
+bool Digit(int8_t c) { return c>='0' && c<='9'; }
+constexpr auto CrcTable() {
+    std::array<uint32_t,256> table{};
+    for (uint32_t i=0;i<256;++i) {
+        uint32_t value=i;
+        for (unsigned bit=0;bit<8;++bit) value=(value>>1)^((value&1)?0xedb88320u:0u);
+        table[i]=value;
+    }
+    return table;
+}
+constexpr auto profileCrc=CrcTable();
+}
+
+void DecodeEmbedded(std::span<uint8_t> text,std::array<uint8_t,32>& key) {
+    unsigned previous=0,index=0;
+    for (auto& byte:text) {
+        const uint8_t saved=byte;
+        byte=key[previous]^key[index]^saved;
+        key[(previous+index)&31]=saved;
+        index=(index+1)&31;
+        previous=saved&31;
+    }
+}
+uint32_t ProfileHash(const char* name,uint32_t length) {
+    if (!name || !length) return 0;
+    uint32_t hash=0xedb88320;
+    while (length--) {
+        uint8_t c=*name++;
+        if (uint8_t(c-'A')<=25) c+=32;
+        hash=(hash>>8)^profileCrc[c^uint8_t(hash)];
+    }
+    return hash;
+}
+bool ProfileActive(const char* name,uint32_t length,std::span<const uint32_t> profiles) {
+    return std::binary_search(profiles.begin(),profiles.end(),ProfileHash(name,length));
+}
+
+bool ReadNumber(Reader& reader,void* out) {
+    auto* token=static_cast<uint8_t*>(out);
+    const auto* p=Read<const char*>(reader.b);
+    Write(token+8,p);
+    const bool negative=*p=='-';
+    if (negative) Write(reader.b,++p);
+    uint64_t remaining=uint64_t(Read<const char*>(reader.b+8)-p);
+    uint64_t number=0;
+    if (remaining>1 && p[0]=='0' && (p[1]=='X' || p[1]=='x')) {
+        p+=2;
+        Write(reader.b,p);
+        Write(token+8,p);
+        for (;;) {
+            const uint8_t c=*p;
+            unsigned digit;
+            if (uint8_t(c-'0')<=9) digit=c-'0';
+            else if (uint8_t(c-'a')<=5) digit=c-'a'+10;
+            else if (uint8_t(c-'A')<=5) digit=c-'A'+10;
+            else break;
+            number=(number<<4)|digit;
+            Write(reader.b,++p);
+        }
+        Write<uint32_t>(token,8);
+        Write<uint64_t>(token+0x10,negative?uint64_t(0)-number:number);
+        return true;
+    }
+    while (remaining && Digit(int8_t(*p))) {
+        number=number*10+uint8_t(*p)-'0';
+        Write(reader.b,++p);
+        --remaining;
+    }
+    if (!remaining || *p!='.') {
+        Write<uint64_t>(token+0x10,negative?uint64_t(0)-number:number);
+        Write<uint32_t>(token,8);
+        return true;
+    }
+    Write(reader.b,++p);
+    --remaining;
+    //315182c uses the native unsigned64->double split for values with bit63 set.
+    double value=(number>>63)?double(int64_t((number>>1)|(number&1)))*2.0:double(int64_t(number));
+    double multiplier=0.1;
+    while (remaining && Digit(int8_t(*p))) {
+        const double add=double(uint8_t(*p)-'0')*multiplier;
+        value=value+add;
+        multiplier=multiplier*0.1;
+        Write(reader.b,++p);
+        --remaining;
+    }
+    uint64_t bits=std::bit_cast<uint64_t>(value);
+    if (negative) bits^=uint64_t(1)<<63;
+    Write(token+0x10,bits);
+    Write<uint32_t>(token,9);
+    return true;
+}
+
+bool ReadString(Reader& reader,void* out,uint32_t mode) {
+    auto* token=static_cast<uint8_t*>(out);
+    const auto* p=Read<const char*>(reader.b);
+    const auto* end=Read<const char*>(reader.b+8);
+    Write(token+8,p);
+    bool multi=false;
+    if (mode==1) {
+        if (*p=='"') {
+            if (p[1]=='$') {
+                if (end-p<4) { Write<uint32_t>(token,24); return false; }
+                if (uint8_t(p[2]-'1')>8 || p[3]!='"') { Write<uint32_t>(token,23); return false; }
+                Write<uint32_t>(token,7);
+                Write<uint32_t>(token+0x10,uint32_t(int8_t(p[2]))-'0');
+                Write(reader.b,p+4);
+                return true;
+            }
+            if (end-p<2) { Write<uint32_t>(token,24); return false; }
+            ++p;
+        } else if (*p=='|') {
+            if (end-p<4) { Write<uint32_t>(token,24); return false; }
+            if (p[1]!='|') { Write<uint32_t>(token,23); return false; }
+            multi=true;
+            p+=2;
+        } else if (*p=='$') {
+            if (end-p<2) { Write<uint32_t>(token,24); return false; }
+            if (uint8_t(p[1]-'1')>8) { Write<uint32_t>(token,23); return false; }
+            Write<uint32_t>(token,6);
+            Write<uint32_t>(token+0x10,uint32_t(int8_t(p[1]))-'0');
+            Write(reader.b,p+2);
+            return true;
+        } else { Write<uint32_t>(token,23); return false; }
+    }
+    Write<uint32_t>(token,5);
+    Write(token+0x10,p);
+    Write<uint8_t>(token+0x20,multi);
+    const char* stop=nullptr;
+    uint32_t escapes=0;
+    uint8_t previous=0;
+    if (multi || mode==2) {
+        while (p!=end) {
+            const uint8_t c=*p++;
+            if (previous=='|' && c=='|' && (p==end || *p!='|')) { stop=p-2; break; }
+            previous=c;
+        }
+    } else {
+        while (p!=end) {
+            const auto* character=p;
+            const uint8_t c=*p++;
+            if (previous=='\\') {
+                const unsigned bit=uint8_t(c-'\\');
+                if ((bit<=24 && ((0x1440001u>>bit)&1)) || c=='"') ++escapes;
+                previous=0;
+            } else {
+                if ((mode==1 && c=='"') || (mode!=1 && !c)) { stop=character; break; }
+                previous=c;
+            }
+        }
+    }
+    if (mode!=1 && p==end && !stop) stop=end;
+    if (!stop) { Write<uint32_t>(token,24); return false; }
+    const uint64_t length=uint64_t(stop-Read<const char*>(token+0x10))-uint64_t(int64_t(int32_t(escapes)));
+    Write(token+0x18,length);
+    Write(reader.b,p);
+    return true;
+}
+
+bool NextToken(Reader& reader,void* out) {
+    auto* token=static_cast<uint8_t*>(out);
+    for (;;) {
+        const auto* p=Read<const char*>(reader.b);
+        const auto* end=Read<const char*>(reader.b+8);
+        while (p!=end && Space(int8_t(*p))) {
+            if (*p=='\n') Write<uint32_t>(reader.b+0x10,Read<uint32_t>(reader.b+0x10)+1);
+            ++p;
+        }
+        Write(reader.b,p);
+        Write<uint32_t>(token+4,Read<uint32_t>(reader.b+0x10));
+        Write(token+8,Read<const char*>(reader.b));
+        p=Read<const char*>(reader.b);
+        const uint64_t remaining=uint64_t(Read<const char*>(reader.b+8)-p);
+        if (!remaining) { Write<uint32_t>(token,24); return true; }
+        const uint8_t c=*p;
+        const uint8_t next=remaining>1?uint8_t(p[1]):0;
+        const unsigned letter=uint8_t(c-'A');
+        if (letter<=57 && ((0x3ffffff43ffffffull>>letter)&1)) {
+            Write(token+8,p);
+            Write(token+0x10,Read<const char*>(reader.b));
+            uint64_t length=1;
+            Write(token+0x18,length);
+            ++p;
+            const auto* identifierEnd=Read<const char*>(reader.b+8);
+            while (p!=identifierEnd) {
+                const uint8_t ch=*p;
+                const unsigned bit=uint8_t(ch-'0');
+                if (!((bit<=42 && ((0x7fffffe03ffull>>bit)&1)) || uint8_t(ch-'a')<=25 || ch=='_')) break;
+                ++p;
+                Write(token+0x18,++length);
+            }
+            Write<uint32_t>(token,0);
+            const auto* start=Read<const char*>(reader.b);
+            if (length==4 && std::memcmp(start,"true",4)==0) {
+                Write<uint8_t>(token+0x10,1); Write<uint32_t>(token,10);
+            } else if (length==5 && std::memcmp(start,"false",5)==0) {
+                Write<uint8_t>(token+0x10,0); Write<uint32_t>(token,10);
+            }
+            Write(reader.b,p);
+            return true;
+        }
+        if (Digit(int8_t(c)) || ((c=='-' || c=='.') && Digit(int8_t(next))) ||
+            (remaining>2 && c=='-' && next=='.' && Digit(int8_t(p[2])))) return ReadNumber(reader,out);
+        uint32_t kind=0;
+        switch (c) {
+            case '!':kind=3;break;
+            case '"':return ReadString(reader,out,1);
+            case '&':kind=18;break;
+            case '(':kind=11;break;
+            case ')':kind=12;break;
+            case ',':kind=21;break;
+            case '.':kind=1;break;
+            case '=':kind=2;Write<uint32_t>(token+0x10,0);break;
+            case '?':kind=4;break;
+            case '[':kind=15;break;
+            case ']':kind=16;break;
+            case '^':kind=20;break;
+            case '{':kind=13;break;
+            case '|':if(next=='|')return ReadString(reader,out,1);kind=19;break;
+            case '}':kind=14;break;
+        }
+        if (kind) { Write(token,kind); Write(reader.b,Read<const char*>(reader.b)+1); return true; }
+        if (c=='-' && next=='-') { Write<uint32_t>(token,22); Write(reader.b,p+2); return true; }
+        if (c=='$' && uint8_t(next-'1')<=8) {
+            Write<uint32_t>(token,17); Write<uint32_t>(token+0x10,uint32_t(int8_t(next))-'0');
+            Write(reader.b,p+2); return true;
+        }
+        if (next=='=' && (c=='*' || c=='+' || c=='-' || c=='/')) {
+            Write<uint32_t>(token,2);
+            Write<uint32_t>(token+0x10,c=='+'?1:c=='-'?2:c=='*'?3:4);
+            Write(reader.b,p+2); return true;
+        }
+        if (c=='#' || (c=='/' && next=='/')) {
+            while (p!=end && *p!='\n') Write(reader.b,++p);
+            continue;
+        }
+        if (c=='%' && remaining>4 && std::memcmp(p+1,"file",4)==0) {
+            p+=5;
+            Write(reader.b,p);
+            while (p!=end && Space(int8_t(*p))) {
+                if (*p=='\n') Write<uint32_t>(reader.b+0x10,Read<uint32_t>(reader.b+0x10)+1);
+                ++p;
+            }
+            Write(reader.b,p);
+            const auto* lineEnd=static_cast<const char*>(std::memchr(p,'\n',Read<const char*>(reader.b+8)-p));
+            if (lineEnd) {
+                Write<uint32_t>(token,24);
+                const size_t length=std::min<size_t>(lineEnd-Read<const char*>(reader.b),255);
+                Write<uint32_t>(reader.b+0x10,1);
+                std::memcpy(reader.b+0x14,Read<const char*>(reader.b),length);
+                reader.b[0x14+length]=0;
+                Write(reader.b,lineEnd+1);
+                continue;
+            }
+        }
+        if (!c) { Write<uint32_t>(token,24); return true; }
+        Write<uint32_t>(token,23);
+        Write(reader.b,Read<const char*>(reader.b)+1);
+        return true;
+    }
+}
+
+bool ReadUnit(Reader& reader,void* value) {
+    if (Read<uint32_t>(reader.b+0x118)) return false;
+    const auto* text=Read<const char*>(reader.b+0x128);
+    const uint64_t n=Read<uint64_t>(reader.b+0x130);
+    unsigned shift=0;
+    if (n==2 && std::memcmp(text,"MB",2)==0) shift=20;
+    else if (n==1 && text[0]=='M') shift=20;
+    else if (n==2 && std::memcmp(text,"KB",2)==0) shift=10;
+    else if (n==1 && text[0]=='K') shift=10;
+    else if (n==2 && std::memcmp(text,"GB",2)==0) shift=30;
+    else if (n==1 && text[0]=='G') shift=30;
+    if (!shift) return false;
+    NextToken(reader,reader.b+0x118);
+    if (value) {
+        auto* bytes=static_cast<uint8_t*>(value);
+        Write<uint64_t>(bytes+0x10,Read<uint64_t>(bytes+0x10)<<shift);
+    }
+    return true;
+}
+bool ReadFilter(Reader& reader,std::span<const uint32_t> profiles,Errors& errors) {
+    const bool invert=Read<uint32_t>(reader.b+0x118)==3;
+    if (invert) NextToken(reader,reader.b+0x118);
+    if (Read<uint32_t>(reader.b+0x118)!=0) errors.Fatal(reader,"Filter does not have a valid name");
+    std::array<uint8_t,32> saved;
+    std::memcpy(saved.data(),reader.b+0x118,saved.size());
+    NextToken(reader,reader.b+0x118);
+    return ProfileActive(Read<const char*>(saved.data()+0x10),uint32_t(Read<uint64_t>(saved.data()+0x18)),profiles)^invert;
+}
+}  // namespace msm2::settings
