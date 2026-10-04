@@ -2223,6 +2223,16 @@ Miles rooftop crouches and authored lit voxelmarks,no fullfurActor. First exact-
 fixture stop and legacy-capability validation failures retained. Actual per-frame
 Actor/LoD/wind/caster/environment collection/runtime/Feel remain required.
 
+2026-10-04 checked bounded2-suit retention b8bacba69: plain+cloth six cached
+restores, six live switches, two held submissions and authored-style LRU PASS;
+5,308,416 same-row uncached-reference RGB bytes0,36PNGs exact,Vulkan clean.
+Viewed cache-checked/sheet.jpg:Peter/Miles duskroof raised-arm crouches/cape.
+Snapshot returns~2.3s→37–51ms; validated384x256 live16–20ms. No Actor/Feel claim.
+Actual PlatformMemory backing a4312742d:host page4096/28,763 checks0 and64
+canonical LinearHeap→OS chains/4222allocations/3970capacity failures/1408commits;
+stable addresses/zero-recommit/readonly/teardown PASS. Raw flags/diagnostics and
+Actor startup remain lead-owned; Windows runtime/ARM not yet tested.
+
 ## 2026-10-04 00:01 — Phase 1 fresh camera entry (host-integration)
 
 Fresh GTA seeds now use the native previous-view camera activation, consumed
