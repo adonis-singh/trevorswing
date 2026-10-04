@@ -47,7 +47,8 @@ void SeatedTaskState(LiftCpu& cpu);
 // Canonical AA callees16d9b20/16db300/16db600, animation helpers16e3610/16e36a0,
 // role selection16e7d50, graph initialization16e3310, vehicle gate16e40e0,group lookup15d1e30,cinematic getter/query15f0a0/164e20, seat-role gate16e64a0 and MoVE packet writers162d430/162d380;
 // Native seat/vehicle queries e8de40/e89bb0/16d3980/16d3750/de87f0/df5670 and speed helpere2c940;
-// player/profile aliasesbaa430/1b806f0/6d80e0 and fixture aliases1b60c10/1bb0 retain guarded bodies. Actual model/profile/player inputs and services are required.
+// Native player/profile queriesbaa430/1b806f0/6d80e0/4f0c30/5b7a60; fixture aliases1b60c10/1bb0 retain guarded bodies.
+// Actual model/profile/player/table inputs and property701cb0 services are required.
 // Preserve complete caller CPU, stack and TLS. Animation/player/resource/command services are required.
 void SeatedTaskCall(LiftCpu& cpu, uint64_t routine);
 // Native16d9240 startup on an actual AA task/ped/vehicle; may allocate/initialize its auxiliary+250.

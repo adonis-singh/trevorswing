@@ -4086,3 +4086,10 @@ First lock-gate failure preserved then corrected. Canonical fresh counter
 UI/cache/physical clocks3018/0,5/5PASS5.63s. Linux/Windows PASS. Required live
 desktop/window/thread/raw/hook/heap/dequeue remains; no posted-input/boot-return.
 Evidence scratch/engine-ambient/boot/hardware-window/server-clock-shared logs.
+
+2026-10-04 18:18 — vehicle-runtime: profile/player3 published86e52ae66,
+21modes88.7M0+fiveCTests5.97s/full45held225engine0/40sourceSHA exact.
+Nativeportable each120k/8.4M0 original speed/player/profile parent queries,
+13partials retired. Samepin34player+16physics continue, knownoriginal-record
+3304/6206 gaps separate. Actual providers/seats/IK/Game stillrequired.
+Evidence construction/profile-queries/shared; no live driving/Feel.

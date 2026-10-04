@@ -1837,3 +1837,39 @@ with no need to restart. Evidence construction/mode-query/recorded-shared/
 {verdict.json,aggregate.log,recording-check.log}. Profile3 published86e52ae66
 newpin watcher275549 continues;21mode88.7M/fiveCTests5.97s alreadypositive,
 whole45held then34player/16physics remain; results stayseparate bysourcepin.
+
+2026-10-04 18:18 — complete cold player-mode/table queries, shared pending
+
+World18:11 transferred canonical DD4f0c30(46ins/164B),5b7a60(14ins/50B),
+API/recipe and matching entry/AI/pop/DB partial retirement. Full native sources
+read; adds one formerly missing NULL-worldXORDI and nine map instructions.
+Original9ab20 two-instruction tail to701cb0 stays a mandatory property
+service. No clock/query/helper copies, Game identities or table defaults.
+
+DD1297 bodies unchanged in count; only4f/5b changed,1295 others exact.
+AI1427→1425 andpop2108→2106 retiretwo each;DB461→458 andentry145→142
+retireboth plus nowunreachable9ab copies. All other surviving arithmetic
+exact after canonical CALL/tail names only. Existing4f Cexport moves entry→
+DD once; new5b export and68vehicle/boot callbacks reuse canonical DD bodies.
+This avoids a new traffic→vehicle link dependency. Bodyaudit lists every
+changed caller/removal; native alias selectors/table stride1e0 and rawAL/high
+RAX preserved, parent NULLworld/ped/pending gates and profile choice unchanged.
+
+Nativeportable each120k original roots/8.4M wholeCPU/stack/state/order0,
+roots40k each4f/1b/5b. Default46420/alternate3580,8000NULLmanager/4572NULLped,
+4604positive map queries,83412ordered property callbacks. Original parents,
+map and9ab intact; only required701cb0 terminalcontrolled, nativeandport
+receiveidentical opaque fullCPU output and returnslot. Explicit fixture
+metadata/index/count/status inputs—not runtime startup. Reuses existing
+fullCPU trampoline/ordered leaf, no new assembly or ABI wrapper frames.
+
+Development five changed units trafficlifted/physics/tasks/vehicleboot/oracle
+against frozen86e52 sharedlibraries. Nativeboot archive shared, no independent
+portableboot claim. No numeric/setup failures on this new suite. Shared
+22modes97.1M/five/full45held/34player/16physics next on one source pin.
+Evidence construction/player-mode/{body-audit.json,native.log,portable.log,
+dev-verdict.json}. Profile3 older86e52 pin21modes88.7M0/five5.97s/full45held
+225engine0/40SHA exact; samepin34player then16physics stillrunning.
+Actual world/player/model/metadata/table/property/heap/frame providers,
+seat placement/clips/IK/Game remain open; original-record3304/6206 gaps
+unchanged. No full driving/Feel.
