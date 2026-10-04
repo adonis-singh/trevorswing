@@ -136,6 +136,18 @@ struct ContextLifecycleEnv {
                                uint64_t alignment,void* parent,int32_t mode) = 0;  //312cb60
     virtual void DestroyHeap(void* heap) = 0;  //312c1b0
 };
+struct BootstrapState {
+    const uint8_t& enabled;const uint8_t& initialized;int32_t& profileCount;uint32_t* profiles;
+    uint8_t& complete;  //a022340/c1b3d58/c1c3f78/c1c3f80/c1b10a4
+};
+struct BootstrapEnv {
+    virtual ~BootstrapEnv() = default;
+    virtual uint32_t ModuleFilename(void* module,std::span<char,256> out) = 0;  //IAT529a530 GetModuleFileNameA
+    virtual int32_t LowerCase(int32_t byte) = 0;  //3081050;actual locale-aware UCRT tolower
+    virtual void InitializeSystem() = 0;  //31543f0;registered heap/table/type callbacks
+    virtual int32_t LoadBuffer(const char* text,uint64_t bytes,const char* name,void* map,
+                                void* heap,uint8_t mode,void* context) = 0;  //3154060
+};
 struct NameAssignmentEnv : Errors {
     [[noreturn]] virtual void ExpectedToken(Reader&,uint32_t kind) = 0;  //3151c00
     [[noreturn]] virtual void FatalName(Reader&,const char* format,uint32_t length,const char* name) = 0;
@@ -232,4 +244,6 @@ void* DefaultContext(const ContextState&,ContextEnv&);  //30a47d0 ->308e490
 void* StructContext(void* object,const void* metadata,const ContextState&,ContextEnv&);  //30bc7d0
 void InitializeContexts(void* const* fallback,ContextLifecycleState&,ContextLifecycleEnv&);  //30a40a0
 void DestroyContexts(ContextLifecycleState&,ContextLifecycleEnv&);  //30a44e0
+void Bootstrap(const char* const* profiles,int32_t count,const char* text,uint64_t bytes,
+                BootstrapState&,BootstrapEnv&);  //30f7ef0;native module/profile/bootstrap order
 }  // namespace msm2::settings

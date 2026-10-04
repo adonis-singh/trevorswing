@@ -463,6 +463,60 @@ void MSABI NativeContextConfigure(Heap* heap,uint64_t bytes,const char* name,uin
     contextLifeServices.ConfigureHeap(*heap,bytes,name,flags,alignment,parent,mode);
 }
 void MSABI NativeContextDestroy(void* heap) {contextLifeServices.DestroyHeap(heap);}
+
+struct BootstrapCall {
+    unsigned kind;int32_t value;uint64_t bytes;std::string name;uint8_t enabled,initialized,complete;
+    bool operator==(const BootstrapCall&) const = default;
+};
+std::vector<BootstrapCall> bootstrapCalls;
+BootstrapState* bootstrapping;
+std::array<char,256> bootstrapModule;
+std::array<const char*,16> bootstrapNames;
+unsigned bootstrapMutation,bootstrapLowerCalls;
+bool bootstrapFilenameAvailable;
+using LowerCaseFn=int32_t(MSABI*)(int32_t);
+LowerCaseFn originalBootstrapLower;
+void BootstrapLog(unsigned kind,int32_t value=0,uint64_t bytes=0,const char* name="") {
+    bootstrapCalls.push_back({kind,value,bytes,name,bootstrapping->enabled,bootstrapping->initialized,bootstrapping->complete});
+}
+struct BootstrapServices final : BootstrapEnv {
+    uint32_t ModuleFilename(void* module,std::span<char,256> out) override {
+        if(module)std::abort();BootstrapLog(0,0,out.size());
+        std::memcpy(out.data(),bootstrapModule.data(),out.size());
+        if(bootstrapMutation==1)const_cast<uint8_t&>(bootstrapping->enabled)^=1;
+        if(bootstrapMutation==2)const_cast<uint8_t&>(bootstrapping->initialized)=1;
+        if(bootstrapMutation==3)bootstrapping->profileCount=0;
+        if(bootstrapMutation==4)bootstrapNames[3]=bootstrapNames[0];
+        return bootstrapFilenameAvailable?uint32_t(std::strlen(out.data()))+1:0;
+    }
+    int32_t LowerCase(int32_t byte) override {
+        BootstrapLog(1,byte);++bootstrapLowerCalls;
+        if(bootstrapMutation==5 && bootstrapLowerCalls==1)const_cast<uint8_t&>(bootstrapping->enabled)=0;
+        if(bootstrapMutation==6 && bootstrapLowerCalls==1)const_cast<uint8_t&>(bootstrapping->initialized)=1;
+        return originalBootstrapLower(byte);
+    }
+    void InitializeSystem() override {
+        BootstrapLog(2,bootstrapping->profileCount);
+        SortHashes(bootstrapping->profiles,bootstrapping->profileCount,SortKey::Profile);
+        const_cast<uint8_t&>(bootstrapping->initialized)=1;
+    }
+    int32_t LoadBuffer(const char* text,uint64_t bytes,const char* name,void* map,
+                       void* heap,uint8_t mode,void* context) override {
+        if(map || heap || context || mode!=1)std::abort();
+        BootstrapLog(3,text?int32_t(uint8_t(*text)):-1,bytes,name);
+        bootstrapping->complete=0x6b;
+        return bootstrapMutation==7?-3:0;
+    }
+} bootstrapServices;
+uint32_t MSABI NativeBootstrapModule(void* module,char* out,uint32_t bytes) {
+    if(bytes!=256)std::abort();return bootstrapServices.ModuleFilename(module,std::span<char,256>(out,256));
+}
+int32_t MSABI NativeBootstrapLower(int32_t byte) {return bootstrapServices.LowerCase(byte);}
+void MSABI NativeBootstrapSystem() {bootstrapServices.InitializeSystem();}
+int32_t MSABI NativeBootstrapLoad(const char* text,uint64_t bytes,const char* name,void* map,
+                                 void* heap,uint8_t mode,void* context) {
+    return bootstrapServices.LoadBuffer(text,bytes,name,map,heap,mode,context);
+}
 struct AssignmentCall {
     uint32_t kind,operation,length;uint64_t value;const char* text;
     std::string copied;void* field{};void* context{};bool raw{};
@@ -2791,6 +2845,72 @@ int main() {
     if(!contextConstructs || contextStaticBegins<=contextConstructs || !contextFallbackConfigurations || !contextOwnedReleases) {
         std::puts("FAIL context lifecycle coverage");return 1;
     }
+    //30f7ef0 profile assembly uses unchanged3154000 +native extension/basename/lowercase bodies.
+    //Only actual platform filename, UCRT observer and required system/parser services are boundaries.
+    originalBootstrapLower=reinterpret_cast<LowerCaseFn>(crt.export_va("tolower"));
+    unsigned bootstrapImports=0;
+    for(const auto& [name,address]:exe.iat) {
+        if(address==exe.base+0x529a530) {exe.set_import(name,reinterpret_cast<void*>(&NativeBootstrapModule));++bootstrapImports;}
+        if(address==exe.base+0x529bc10) {exe.set_import(name,reinterpret_cast<void*>(&NativeBootstrapLower));++bootstrapImports;}
+    }
+    if(bootstrapImports!=2) {std::puts("FAIL bootstrap platform/ctype IAT contract");return 1;}
+    exe.patch_jump(0x31543f0,reinterpret_cast<void*>(&NativeBootstrapSystem));
+    exe.patch_jump(0x3154060,reinterpret_cast<void*>(&NativeBootstrapLoad));
+    BootstrapState bootstrapState{exe.ref<uint8_t>(0xa022340),exe.ref<uint8_t>(0xc1b3d58),exe.ref<int32_t>(0xc1c3f78),
+        reinterpret_cast<uint32_t*>(exe.at(0xc1c3f80)),exe.ref<uint8_t>(0xc1b10a4)};
+    bootstrapping=&bootstrapState;
+    using NativeBootstrap=void(MSABI*)(const char* const*,int32_t,const char*,uint64_t);
+    const auto nativeBootstrap=reinterpret_cast<NativeBootstrap>(exe.at(0x30f7ef0));
+    constexpr const char* bootstrapPaths[]={"", "C:\\FOLDER.Ext\\Spider-Man2.ExE", "path/to/SERVER.MODE.EXE", "///",
+        "dir.x/NAME", "dir/.hidden", "a\\b../", "a.b/", "./.x", "UPPER.EXE", "name", "\x80\xff.EXE"};
+    constexpr const char* bootstrapProfiles[]={"i30", "final", "PROD", "Windows", "nixxes", "", "foo.bar", "Delta", "\x80\xff"};
+    std::array<uint8_t,8+64*4> bootstrapSaved,bootstrapExpected;
+    std::array<uint8_t,128> bootstrapText;
+    uint64_t bootstrapRoots=0,bootstrapModuleFailures=0,bootstrapLowerBytes=0,bootstrapInputProfiles=0,bootstrapGates=0;
+    for(unsigned c=0;c<60000;++c) {
+        Dirty(bootstrapSaved.data(),bootstrapSaved.size());
+        std::memcpy(exe.at(0xc1c3f78),bootstrapSaved.data(),bootstrapSaved.size());
+        bootstrapState.profileCount=c%17;
+        for(uint32_t i=0;i<64;++i)bootstrapState.profiles[i]=i%3?uint32_t(Random()):ProfileHash("final",5);
+        const uint8_t enabled=c%7==0?0:1,initialized=c%11==0?1:0,complete=uint8_t(Random());
+        const_cast<uint8_t&>(bootstrapState.enabled)=enabled;const_cast<uint8_t&>(bootstrapState.initialized)=initialized;
+        bootstrapState.complete=complete;
+        bootstrapModule.fill(char(0x67));
+        const char* path=bootstrapPaths[c%std::size(bootstrapPaths)];
+        std::memcpy(bootstrapModule.data(),path,std::strlen(path)+1);
+        for(unsigned i=0;i<bootstrapNames.size();++i)bootstrapNames[i]=bootstrapProfiles[(c+i)%std::size(bootstrapProfiles)];
+        const auto savedNames=bootstrapNames;Dirty(bootstrapText.data(),bootstrapText.size());
+        const int32_t count=c%19==0?INT32_MIN:int32_t(c%19)-3;
+        const char* const* names=count<=0?reinterpret_cast<const char* const*>(1):bootstrapNames.data();
+        const char* text=c%13==0?nullptr:reinterpret_cast<const char*>(bootstrapText.data());
+        const uint64_t bytes=c%17==0?UINT64_MAX:uint64_t(c)*7;
+        bootstrapMutation=c%8;bootstrapFilenameAvailable=c%5!=0;
+        std::memcpy(bootstrapSaved.data(),exe.at(0xc1c3f78),bootstrapSaved.size());
+        bootstrapCalls.clear();bootstrapLowerCalls=0;
+        nativeBootstrap(names,count,text,bytes);
+        std::memcpy(bootstrapExpected.data(),exe.at(0xc1c3f78),bootstrapExpected.size());
+        const auto expectedCalls=bootstrapCalls;const auto expectedNames=bootstrapNames;
+        const uint8_t expectedEnabled=bootstrapState.enabled,expectedInitialized=bootstrapState.initialized,expectedComplete=bootstrapState.complete;
+        const unsigned expectedLower=bootstrapLowerCalls;
+        std::memcpy(exe.at(0xc1c3f78),bootstrapSaved.data(),bootstrapSaved.size());bootstrapNames=savedNames;
+        const_cast<uint8_t&>(bootstrapState.enabled)=enabled;const_cast<uint8_t&>(bootstrapState.initialized)=initialized;
+        bootstrapState.complete=complete;bootstrapCalls.clear();bootstrapLowerCalls=0;
+        Bootstrap(names,count,text,bytes,bootstrapState,bootstrapServices);
+        checks+=7;
+        if(std::memcmp(exe.at(0xc1c3f78),bootstrapExpected.data(),bootstrapExpected.size()) ||
+           bootstrapCalls!=expectedCalls || bootstrapNames!=expectedNames || bootstrapLowerCalls!=expectedLower ||
+           bootstrapState.enabled!=expectedEnabled || bootstrapState.initialized!=expectedInitialized || bootstrapState.complete!=expectedComplete) {
+            std::printf("FAIL module bootstrap%u mutation%u profile+%zx calls%zu/%zu lowercase%u/%u\n",
+                c,bootstrapMutation,Difference(exe.at(0xc1c3f78),bootstrapExpected.data(),bootstrapExpected.size()),
+                bootstrapCalls.size(),expectedCalls.size(),bootstrapLowerCalls,expectedLower);return 1;
+        }
+        ++bootstrapRoots;bootstrapModuleFailures+=!bootstrapFilenameAvailable;bootstrapLowerBytes+=expectedLower;
+        bootstrapInputProfiles+=count>0?count:0;bootstrapGates+=!enabled || initialized;
+    }
+    if(!bootstrapLowerBytes || !bootstrapModuleFailures || !bootstrapGates) {std::puts("FAIL bootstrap coverage");return 1;}
+    std::printf("settings module bootstrap original: %llu roots/%llu failed filenames/%llu native UCRT lowercase bytes/%llu supplied profiles/%llu initialgates;whole profile table+caller array+enabled/completion+ordered services0\n",
+        (unsigned long long)bootstrapRoots,(unsigned long long)bootstrapModuleFailures,(unsigned long long)bootstrapLowerBytes,
+        (unsigned long long)bootstrapInputProfiles,(unsigned long long)bootstrapGates);
     std::printf("settings context lifecycle original: %llu initializes/%llu destroys/%llu DIV faults/%llu static begins/%llu constructors/%llu fallback configurations/%llu owned releases/%llu argument aliases;whole globals+entries+TLS+heap+guards+ordered platform calls0\n",
         (unsigned long long)contextInitializations,(unsigned long long)contextDestructions,(unsigned long long)contextFaults,
         (unsigned long long)contextStaticBegins,(unsigned long long)contextConstructs,(unsigned long long)contextFallbackConfigurations,

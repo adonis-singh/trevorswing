@@ -690,4 +690,32 @@ void DestroyContexts(ContextLifecycleState& s,ContextLifecycleEnv& env) {
     env.FreePages(s.entries,s.pageBytes,"DDL");
     s.entries=nullptr;s.threadIds=nullptr;s.count=0;
 }
+void Bootstrap(const char* const* profiles,int32_t count,const char* text,uint64_t bytes,
+                BootstrapState& s,BootstrapEnv& env) {
+    auto add=[&](const char* name) {AddProfile(name,s.enabled,s.initialized,s.profileCount,s.profiles);};
+    //3074b30(2) selects the native Windows data profile, independent of the port's host OS.
+    add("windows");add("final");add("nixxes");add("prod");
+    std::array<char,256> module;
+    if(env.ModuleFilename(nullptr,module)) {
+        //30d0c60 cuts the last extension only after the last slash;30cfaf0 preserves trailing slashes.
+        char* extension=nullptr;
+        for(char* p=module.data();*p;++p) {
+            if(*p=='/' || *p=='\\')extension=nullptr;
+            if(*p=='.')extension=p;
+        }
+        if(extension)*extension=0;
+        char* basename=module.data();bool afterSlash=true;
+        for(char* p=module.data();*p;++p) {
+            if(*p=='/' || *p=='\\')afterSlash=true;
+            else {if(afterSlash)basename=p;afterSlash=false;}
+        }
+        const uint64_t length=std::strlen(basename);
+        for(uint64_t i=0;i<length;++i)basename[i]=char(uint8_t(env.LowerCase(int8_t(basename[i]))));
+        add(basename);
+    }
+    for(int64_t i=0;i<int64_t(count);++i)add(profiles[i]);
+    env.InitializeSystem();
+    env.LoadBuffer(text,bytes,"embedded",nullptr,nullptr,1,nullptr);
+    s.complete=1;  //Native completion is written even when the parser reports an error.
+}
 }  // namespace msm2::settings
