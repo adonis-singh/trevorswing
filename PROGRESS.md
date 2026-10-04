@@ -1729,6 +1729,15 @@ failedlogs/core saved. subscription-tree-{oracle,portable}.log. Prior2112cc
 Linux/Windows+audio6/6PASS78.66s;position7,353,593/0. Separate event family,
 registry creation/Actor/thread/normalconsumer/positionedPCM remain required.
 
+## 2026-10-04 16:20 (character-audio) Canonical suit-audio name copy
+
+Private CopyName removed; skin_audio.cpp uses checked common30822a0
+CopyBounded (anim972b74d39/862d8cace). Existing original3654250 oracle:
+nativeportable20k retained scenes/400k add-removes/1,420,001 checks0 each,
+unchanged prefix/truncation/terminator/tail. skin-audio-strings-{oracle,portable}.log.
+Typed-removal6d266380c publishedf4006796c Linux/Windows; one combined
+shared audio pin follows. Actual Actor/thread/consumer/positionedPCM open.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

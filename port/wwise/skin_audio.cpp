@@ -1,20 +1,12 @@
 #include "msm2/skin_audio.h"
 #include "msm2/sound_source.h"
 #include "msm2/assets.h"
+#include "msm2/strings.h"
 #include <algorithm>
-#include <cstring>
 #include <stdexcept>
 #include <utility>
 
 namespace msm2::audio {
-namespace {
-void CopyName(std::array<char, 64>& out, const char* name) {
-  // 30822a0 truncates to capacity-1 and writes only copied bytes plus terminator.
-  const size_t count = name ? std::min(std::strlen(name), out.size() - 1) : 0;
-  if (count) std::memcpy(out.data(), name, count);
-  out[count] = 0;
-}
-}
 std::vector<SkinParameterConfig> ReadSkinAudioParameters(std::span<const assets::ConfigNode> authored) {
   std::vector<SkinParameterConfig> out;
   out.reserve(authored.size());
@@ -53,8 +45,8 @@ void ApplySkinAudio(SkinAudioState& state, const SkinAudioConfig* config, SkinAu
         if (sw.group == entry.group && index < other) { apply = false; break; }
     }
     if (!apply) continue;
-    CopyName(entry.groupName, input.group);
-    CopyName(entry.valueName, input.value);
+    CopyBounded(entry.groupName.data(), entry.groupName.size(), input.group);
+    CopyBounded(entry.valueName.data(), entry.valueName.size(), input.value);
     env.Switch(entry.group, entry.value, entry.groupName.data(), entry.valueName.data());
   }
   for (const auto& input : config->parameters)

@@ -2434,3 +2434,19 @@ Prior2112cc1f6 Linux/Windows+audio6/6PASS78.66s,
 shared-subscription-value.log;position7,353,593/0. Actual registry creation,
 Actor, banks, thread, normal consumer and positioned Player PCM stay required;
 no captured-set/audible Game/Feel claim.
+
+
+### 2026-10-04 16:20 suit audio uses canonical bounded string copy
+
+Common strings3082be0/30822a0 transferred to anim-blend with lead ACK;
+checked bundle972b74d39 published862d8cace. Removed private CopyName
+from skin_audio.cpp and use msm2::CopyBounded directly for switch group/
+value names. Native copied prefix, capacity-1 truncation, terminator and
+untouched tail remain unchanged; no common header/skin/asset edits.
+Existing original3654250 add/remove oracle passes native/portable each
+20k retained scenes/400k add-removes/723225 calls/1,420,001 checks0.
+Logs skin-audio-strings-{oracle,portable}.log; all inputs unchanged.
+The complete typed removal bundle6d266380c publishedf4006796c Linux/
+Windows; its shared audio checks will run with this consumer change on
+one published pin. Actual Actor/source/observer registration/thread/
+normal consumer/positioned PCM are still required; no audible Game claim.

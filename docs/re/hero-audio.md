@@ -834,3 +834,11 @@ wholeheap/result/order0. Only heap controlled;combined15,088,398commands0.
 First invalid NULL-growth fixture corrected,failedlogs/core retained.
 Prior2112cc audio6/6PASS78.66s. Separate event family4e01dd0, registry
 creation, Actor, thread, normal consumer and positioned PCM remain open.
+
+
+Suit switch names now call canonical msm2::CopyBounded30822a0 from
+checked common strings bundle972b74d39/862d8cace; private copy removed.
+Original3654250 oracle nativeportable20k scenes/400k add-removes/
+1,420,001 checks0 each,unchanged inputs/truncation/terminator/untouched tail.
+No asset/graph/cloth/common-reader edits. Actual gameplay source binding
+and positioned PCM remain open.
