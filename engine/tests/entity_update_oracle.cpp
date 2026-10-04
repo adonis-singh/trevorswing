@@ -528,14 +528,15 @@ int worldCallbacksOracle() {
 #ifdef TSE_BOOT_WORLD_FRAME
     struct Clock final:tse::timer::TimerHost {uint64_t counter() final {std::abort();}} clock;
     tse::traffic::BootWorldFrame frame(clock,reinterpret_cast<uint64_t>(gTeb));
+#else
+    tse::traffic::TrafficServiceScope services(service);
+#endif
+    // Direct wrapper reuses canonical boot helpers too; their virtual query leaves need this same binding.
     for(const auto target:controlledTargets)tse::boot::setExternalCallback(target,[&service,target](tse::boot::CallbackRegisters& r) {
         LiftCpu cpu;std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);
         service.call(cpu,target,false);
         std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
     });
-#else
-    tse::traffic::TrafficServiceScope services(service);
-#endif
     std::mt19937_64 random(0xc7f560c7f950ull);
     uint64_t checks=0,bad=0,calls=0,references=0,classifications=0,clears=0,registryUpdates=0,deferred=0;std::array<uint64_t,std::size(roots)> coverage{};
     for(unsigned routine=0;routine<std::size(roots);++routine)for(unsigned trial=0;trial<20000;++trial) {
@@ -637,9 +638,7 @@ int worldCallbacksOracle() {
         if((!registersSame||!heapSame||!stackSame||!serviceSame||!globalsSame)&&bad++<8)
             std::printf("world callback%x case%u CPU%d heap%d stack%d service%d globals%d\n",roots[routine],trial,registersSame,heapSame,stackSame,serviceSame,globalsSame);
     }
-#ifdef TSE_BOOT_WORLD_FRAME
     for(const auto target:controlledTargets)tse::boot::setExternalCallback(target,{});
-#endif
     for(unsigned i=0;i<std::size(roots);++i) {
         if(std::memcmp(original[i].data(),(void*)G(roots[i]),sizes[i]))return 2;
         if(i!=3&&i!=4&&!coverage[i])return 2;
