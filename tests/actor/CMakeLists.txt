@@ -477,6 +477,17 @@ target_compile_definitions(gpu_owner_portable PRIVATE TSE_SIMD_PORTABLE=1)
 target_link_libraries(gpu_owner_portable PRIVATE msm2port)
 add_test(NAME gpu_owner_portable COMMAND gpu_owner_portable)
 
+add_executable(gpu_factory_oracle gpu_factory_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(gpu_factory_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(gpu_factory_oracle PRIVATE msm2port)
+add_test(NAME gpu_factory_oracle COMMAND gpu_factory_oracle)
+add_executable(gpu_factory_portable gpu_factory_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp
+    ${PROJECT_SOURCE_DIR}/port/actor/gpu_factory.cpp)
+target_include_directories(gpu_factory_portable PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_compile_definitions(gpu_factory_portable PRIVATE TSE_SIMD_PORTABLE=1)
+target_link_libraries(gpu_factory_portable PRIVATE msm2port)
+add_test(NAME gpu_factory_portable COMMAND gpu_factory_portable)
+
 add_executable(asset_queue_oracle asset_queue_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
 target_include_directories(asset_queue_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
 target_link_libraries(asset_queue_oracle PRIVATE msm2port)

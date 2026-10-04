@@ -2,5 +2,6 @@ target_sources(msm2port PRIVATE lifecycle.cpp storage.cpp scene.cpp uid.cpp reso
 target_sources(msm2port PRIVATE resource_queue.cpp)
 target_sources(msm2port PRIVATE resource_request.cpp)
 target_sources(msm2port PRIVATE gpu_owner.cpp)
+target_sources(msm2port PRIVATE gpu_factory.cpp)
 
 target_sources(msm2port PRIVATE model_defaults.cpp)
