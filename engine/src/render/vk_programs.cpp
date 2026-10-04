@@ -9,7 +9,6 @@
 #include <mutex>
 #include <set>
 #include <stdexcept>
-#include <string_view>
 #include <limits>
 
 namespace tse::vk {
@@ -573,9 +572,12 @@ std::unique_ptr<Programs::Texture> Programs::createTexture(const Image& image) {
 }
 
 uint32_t Programs::programId(const std::vector<uint32_t>& program) {
-  const std::string_view bytes(reinterpret_cast<const char*>(program.data()),program.size()*sizeof(uint32_t));
-  auto& bucket=programCodes_[std::hash<std::string_view>{}(bytes)];
-  // Hashing only selects a bucket; whole-content equality owns identity, including collisions and same-size edits.
+  // A bounded sample selects a bucket without scanning large skin shaders twice. It never defines identity:
+  // the owned whole-content comparison below also detects edits outside the sample and all hash collisions.
+  size_t hash=program.size();
+  const size_t stride=std::max(size_t(1),program.size()/16);
+  for(size_t at=0;at<program.size();at+=stride)hash=(hash^program[at])*size_t(0x9e3779b9u);
+  auto& bucket=programCodes_[hash];
   for(const auto& code:bucket)if(code.words==program)return code.id;
   if(nextProgramId_==std::numeric_limits<uint32_t>::max())throw std::length_error("MSM2 shader identity capacity");
   const uint32_t id=nextProgramId_++;bucket.push_back({program,id});return id;

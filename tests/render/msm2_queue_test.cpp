@@ -110,6 +110,9 @@ int main() {
         at+=count;
     }
     if(!constant)throw std::runtime_error("queue fixture mask absent");
+    // This operand is outside the bucket sample: both executable variants deliberately collide.
+    if(constant%std::max(size_t(1),changedConsumer.size()/16)==0)
+        throw std::runtime_error("queue fixture no longer exercises an unsampled shader edit");
     const VkFormat keyFormat=VK_FORMAT_R32_UINT;auto keyTarget=gpu.createTargets(16,4,{&keyFormat,1});
     std::vector<uint32_t> keyWork{1};
     Programs::Resources keyResources;
@@ -126,7 +129,7 @@ int main() {
     keyCheck(changedConsumer,8,1);changedConsumer[constant]=2046;keyCheck(changedConsumer,0,1);
     changedConsumer[constant]=2047;keyCheck(changedConsumer,8,0);
     const auto equalCopy=consumer;keyCheck(equalCopy,8,0);
-    std::puts("content pipeline identity: same-address/same-size edit,restore,equal-copy pixels+cache PASS");
+    std::puts("content pipeline identity: unsampled collision,same-address/same-size edit,restore,equal-copy pixels+cache PASS");
     std::mt19937 rng(20261003);
     size_t checks = 0, differences = 0;
     for (const auto [w,h] : std::array<std::pair<uint32_t,uint32_t>,6>{{{64,32},{67,39},{9,7},{127,65},{256,384},{1,1}}}) {
