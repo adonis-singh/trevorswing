@@ -3516,7 +3516,7 @@ int populationZonePhaseOracle(bool actualBounds=false,bool actualArrays=false,bo
             if(import||events.size()>=16)std::abort();const auto rva=liftCode(target);
             if(actualBounds&&rva==0xd90c50){tse::traffic::PopulationZoneBounds(cpu);return;}
             if(actualHash&&rva==0xaa4680){++hashCalls;boot.call(cpu,target,false);return;}
-            if(actualRegistration&&rva==0xaa4460){++heap->effects[2];boot.call(cpu,target,false);return;}
+            if(actualRegistration&&rva==0xaa4460){boot.call(cpu,target,false);return;}
             if(actualArrays&&(rva==0xdae3e0||rva==0xdae510)) {
                 ++arrayCalls;
 #ifdef TSE_BOOT_WORLD_FRAME
@@ -3680,7 +3680,7 @@ int populationZonePhaseOracle(bool actualBounds=false,bool actualArrays=false,bo
         std::array<uint8_t,0xe0> expectedGlobals{};std::memcpy(expectedGlobals.data(),(void*)G(0x4353980),expectedGlobals.size());
         const bool initialize=phase==2;initializations+=initialize;
         groups+=phase==4;if(actualBounds&&phase==4)changed+=std::memcmp(&heap,&beforeHeap,sizeof heap)!=0;
-        freeCalls+=heap.effects[0];registrations+=heap.effects[2];grows+=heap.effects[3];boundsAppends+=heap.effects[4];calls+=service.events.size();maxCalls=std::max(maxCalls,uint64_t(service.events.size()));
+        freeCalls+=heap.effects[0];registrations+=actualRegistration?uint16_t(rd<uint16_t>((uint64_t)metadata.local.data()+26)-rd<uint16_t>((uint64_t)beforeMetadata.local.data()+26)):heap.effects[2];grows+=heap.effects[3];boundsAppends+=heap.effects[4];calls+=service.events.size();maxCalls=std::max(maxCalls,uint64_t(service.events.size()));
         allocations+=std::count_if(service.events.begin(),service.events.end(),[](const auto& event){return event.target==0x18b0;});
         metadata=beforeMetadata;heap=beforeHeap;stack=beforeStack;service.events.clear();service.arrayCalls=service.hashCalls=0;std::memcpy((void*)G(0x4353980),beforeGlobals.data(),beforeGlobals.size());
         if(guarded) {
