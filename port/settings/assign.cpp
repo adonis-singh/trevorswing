@@ -331,7 +331,7 @@ void AssignArray(Reader& reader,uint32_t operation,ArrayEnv& env) {
                 else env.ArrayRangeError(reader,number,type);
             }
         } else {
-            if(kind!=5 && kind!=9)env.ArrayLiteralError(reader,kind);
+            if(kind!=5 && kind!=9 && kind!=10)env.ArrayLiteralError(reader,kind);
             std::memcpy(value.b,current,sizeof value.b);NextToken(reader,current);
         }
         if(selected[1]==2) {
