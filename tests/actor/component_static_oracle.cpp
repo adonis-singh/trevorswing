@@ -1,5 +1,5 @@
-// Three original complete static-class constructors, unpatched through their
-// CRC/registration helpers; only duplicate diagnostics require an external service.
+// Five original static-class constructors through Build/Prius/registry and the
+// permanent allocator; only diagnostics, scratch and OS commitment are external.
 #include "msm2/components.h"
 #include "pe.h"
 #include <array>
@@ -24,6 +24,12 @@ uint8_t* gate;
 unsigned mutation;
 alignas(128) std::array<uint8_t,32768> heap;
 uint32_t cursor,permanentCalls,failureCall;
+bool actualPermanent,commitRejected,commitMutation;
+unsigned permanentCase;
+msm2::settings::LinearHeap* permanentHeap;
+msm2::settings::LinearHeapState* permanentState;
+alignas(16) std::array<uint8_t,2048> permanentLog;
+std::vector<std::string> permanentNames;
 std::vector<std::array<uint64_t,4>> allocations;
 msm2::settings::Reader reader;
 msm2::settings::HashMap* typeMap;
@@ -49,11 +55,12 @@ struct Services final : msm2::components::StaticTypeServices {
   }
 } services;
 void MSABI Duplicate(const char*,const char* name) {services.DuplicateClass(name);}
-struct BuildServices final : msm2::components::TypeBuildServices,msm2::components::RegistryServices {
+struct BuildServices final : msm2::components::TypeBuildServices,msm2::components::RegistryServices,msm2::settings::LinearHeapEnv {
   void BeginScratch() override {allocations.push_back({0,0,0,0});}
   void EndScratch() override {allocations.push_back({1,0,0,0});}
   void* AllocatePermanent(uint64_t bytes,uint32_t alignment,const char* label) override {
     if(std::strcmp(label,"ComponentRegistry"))std::abort();
+    if(actualPermanent)return msm2::settings::AllocateLinearHeap(*permanentHeap,bytes,alignment,label,*permanentState,*this);
     allocations.push_back({2,bytes,alignment,0});
     if(++permanentCalls==failureCall)return nullptr;
     return AllocateBytes(bytes,alignment);
@@ -75,14 +82,48 @@ struct BuildServices final : msm2::components::TypeBuildServices,msm2::component
   void DuplicateType(const char*,const char*) override {std::abort();}
   void* Allocate(void*,uint64_t,const char*,uint32_t) override {std::abort();}
   void Free(void*,void*) override {std::abort();}
+  bool Commit(void* address,uint64_t pageSize,uint64_t pages,uint32_t flags,const char* name) override {
+    allocations.push_back({4,uint64_t(address),pageSize,pages});
+    allocations.push_back({5,flags,uint64_t(name),0});
+    if(commitMutation) {
+      Write<uint32_t>(permanentHeap->b+0x18,permanentCase%32);
+      Write<uint32_t>(permanentHeap->b+0x1c,permanentCase%16);
+      Write<uint32_t>(permanentHeap->b+0x38,permanentCase%64);
+      Write(permanentHeap->b+8,heap.data()+16);
+      Write(permanentHeap->b+0x28,permanentLog.data()+152);
+    }
+    return !commitRejected;
+  }
+  void AllocationFailure(void* callback,msm2::settings::LinearHeap& storage,const char* name,uint64_t bytes) override {
+    allocations.push_back({6,bytes,uint64_t(&storage),uint64_t(callback)});permanentNames.emplace_back(name);
+    if(commitMutation)storage.b[0x25]^=0x13;
+  }
+  void LogExhausted(const char* name) override {allocations.push_back({7,uint64_t(name),0,0});}
 } buildServices;
 void MSABI Begin(void*) {buildServices.BeginScratch();}
 void MSABI End(void*) {buildServices.EndScratch();}
 void* MSABI Permanent(uint64_t bytes,uint32_t alignment,const char* label) {return buildServices.AllocatePermanent(bytes,alignment,label);}
 void* MSABI Scratch(uint64_t bytes,uint32_t alignment,uint32_t flags) {return buildServices.AllocateScratch(bytes,alignment,flags);}
+bool MSABI Commit(void* address,uint64_t pageSize,uint64_t pages,uint32_t flags,const char* name) {return buildServices.Commit(address,pageSize,pages,flags,name);}
+void MSABI StorageFailure(msm2::settings::LinearHeap* storage,const char* name,uint64_t bytes) {
+  buildServices.AllocationFailure(reinterpret_cast<void*>(&StorageFailure),*storage,name,bytes);
+}
+void MSABI StorageExhausted(const char*,const char* name) {buildServices.LogExhausted(name);}
+bool SamePermanentLog(const std::array<uint8_t,2048>& expectedLog) {
+  auto actual=permanentLog,expected=expectedLog;
+  // Authored label pointers live in PE .rdata versus C++ literals; compare their
+  // contents, retaining all addresses/sizes and every unused byte of the log.
+  for(size_t offset=128;offset<128+65*24;offset+=24) {
+    const auto* a=Read<const char*>(actual.data()+offset);const auto* e=Read<const char*>(expected.data()+offset);
+    if(bool(a)!=bool(e) || (a && std::strcmp(a,e)))return false;
+    Write<uint64_t>(actual.data()+offset,0);Write<uint64_t>(expected.data()+offset,0);
+  }
+  return actual==expected;
+}
 }
 int main() {
   const std::string home=std::getenv("HOME");auto exe=ts::PeImage::load(home+"/Games/MSM2/Spider-Man2.exe");
+  std::array<uint8_t,12> originalAllocator;std::memcpy(originalAllocator.data(),exe.at(0x2af4460),originalAllocator.size());
   exe.patch_jump(0x307e3b0,reinterpret_cast<void*>(&Duplicate));
   head=&exe.ref<void*>(0xbae4930);count=&exe.ref<int32_t>(0xbae4938);
   dependencies=&exe.ref<void*>(0xbae4940);gate=&exe.ref<uint8_t>(0x9f017b8);
@@ -164,8 +205,23 @@ int main() {
   std::array<std::array<uint8_t,256>,5> beforeClasses,expectedClasses;
   const auto saveClasses=[&](auto& output) {for(unsigned i=0;i<inputs.size();++i)std::memcpy(output[i].data(),exe.at(inputs[i].record),256);};
   const auto restoreClasses=[&](const auto& input) {for(unsigned i=0;i<inputs.size();++i)std::memcpy(exe.at(inputs[i].record),input[i].data(),256);};
+  permanentHeap=reinterpret_cast<msm2::settings::LinearHeap*>(exe.at(0x9f162e0));
+  msm2::settings::LinearHeapState linearState{exe.ref<uint64_t>(0x837c948),exe.ref<uint64_t>(0x837c938),
+    reinterpret_cast<const char*>(exe.at(0x5d29e38))};permanentState=&linearState;
   uint64_t chains=0,ready=0,allocationFailures=0,noWrites=0,derivedBase=0;
-  for(unsigned trial=0;trial<10000;++trial) {
+  uint64_t permanentChecks=0,permanentReady=0,permanentFailures=0,commits=0,failedCommits=0,mutatingCommits=0,failureCallbacks=0;
+  for(unsigned trial=0;trial<20000;++trial) {
+    if(trial==10000) {
+      if(!ready || !allocationFailures || !noWrites || !derivedBase)std::abort();
+      std::printf("original five-class initialization -> original builder/metadata/registry:%llu roots/%llu total checks0;ready%llu allocationFailure%llu disabled%llu producedBaseUID%llu; only heap/scratch services controlled\n",
+        (unsigned long long)chains,(unsigned long long)checks,(unsigned long long)ready,(unsigned long long)allocationFailures,
+        (unsigned long long)noWrites,(unsigned long long)derivedBase);
+      // Append after every prior input/RNG call; original permanent wrapper,
+      // allocation and commit parent remain intact in this additional phase.
+      actualPermanent=true;std::memcpy(exe.at(0x2af4460),originalAllocator.data(),originalAllocator.size());
+      exe.patch_jump(0x3133f50,reinterpret_cast<void*>(&Commit));exe.patch_jump(0x307e3b0,reinterpret_cast<void*>(&StorageExhausted));
+      exe.ref<uint64_t>(0x837c948)=64;exe.ref<uint64_t>(0x837c938)=256;
+    }
     for(const auto& input:inputs) {Dirty(exe.at(input.record),256);Write<uint32_t>(exe.at(input.record)+0x7c,0);}
     Dirty(heap.data(),heap.size());Dirty(typeMap,sizeof *typeMap);
     *gate=trial%11?1:0;*count=0;*head=nullptr;*dependencies=nullptr;limit=1000000;
@@ -182,33 +238,57 @@ int main() {
     ddl[2]=1;Write(ddl+0x10,schemaKeys.data());Write(ddl+0x18,schemaRows.data());
     Write<uint32_t>(ddl+0x24,64);Write<uint32_t>(ddl+0x2c,8);
     failureCall=trial%17==0?1:trial%19==0?2:0;
+    if(actualPermanent) {
+      permanentCase=trial-10000;commitRejected=permanentCase%7==0;commitMutation=permanentCase%3==0;
+      Dirty(permanentHeap->b,sizeof permanentHeap->b);permanentLog.fill(0);
+      Dirty(permanentLog.data(),128);Dirty(permanentLog.data()+128+65*24,permanentLog.size()-128-65*24);
+      Write(permanentHeap->b,"Component permanent heap");Write(permanentHeap->b+8,heap.data());
+      constexpr uint32_t capacities[]{32,64,128,256,8192};
+      Write(permanentHeap->b+0x10,capacities[permanentCase%5]);
+      Write<uint32_t>(permanentHeap->b+0x14,permanentCase%2?64:512);Write<uint32_t>(permanentHeap->b+0x18,0);
+      Write<uint32_t>(permanentHeap->b+0x1c,uint32_t(Random()%128));Write<uint32_t>(permanentHeap->b+0x20,8);
+      permanentHeap->b[0x24]=uint8_t(permanentCase%4);
+      Write(permanentHeap->b+0x28,permanentLog.data()+128);Write<uint32_t>(permanentHeap->b+0x30,0);
+      Write<uint32_t>(permanentHeap->b+0x34,64);Write(permanentHeap->b+0x40,reinterpret_cast<void*>(&StorageFailure));
+    }
     saveClasses(beforeClasses);const auto beforeHeap=heap;const auto beforeMap=*typeMap;
+    const auto beforeStorage=*permanentHeap;const auto beforeLog=permanentLog;
     const uint8_t beforeInitialized=initialized;const uint8_t beforeGate=*gate;
-    allocations.clear();cursor=permanentCalls=0;
+    allocations.clear();permanentNames.clear();permanentCalls=0;cursor=actualPermanent?16384:0;
     for(const auto& input:inputs)reinterpret_cast<void(MSABI*)()>(exe.at(input.root))();
     const bool expected=nativeRegistry(typeMap);saveClasses(expectedClasses);
     const auto expectedHeap=heap;const auto expectedMap=*typeMap;const auto expectedAllocations=allocations;
+    const auto expectedStorage=*permanentHeap;const auto expectedLog=permanentLog;const auto expectedNames=permanentNames;
     auto* expectedHead=*head;const int32_t expectedCount=*count;const uint8_t expectedInitialized=initialized;
     restoreClasses(beforeClasses);heap=beforeHeap;*typeMap=beforeMap;
+    *permanentHeap=beforeStorage;permanentLog=beforeLog;
     initialized=beforeInitialized;*gate=beforeGate;*head=nullptr;*count=0;*dependencies=nullptr;
-    allocations.clear();cursor=permanentCalls=0;
+    allocations.clear();permanentNames.clear();permanentCalls=0;cursor=actualPermanent?16384:0;
     for(const auto& input:inputs)msm2::components::InitializeStaticType(exe.at(input.record),input.definition,state,services);
     const bool actual=msm2::components::InitializeRegistry(*typeMap,registryState,reader,buildServices);
-    std::array<std::array<uint8_t,256>,5> actualClasses;saveClasses(actualClasses);checks+=8;++chains;
+    std::array<std::array<uint8_t,256>,5> actualClasses;saveClasses(actualClasses);
+    if(actualPermanent)permanentChecks+=11;else {checks+=8;++chains;}
     if(actual!=expected || actualClasses!=expectedClasses || heap!=expectedHeap || std::memcmp(typeMap,&expectedMap,sizeof *typeMap) ||
-        *head!=expectedHead || *count!=expectedCount || initialized!=expectedInitialized || allocations!=expectedAllocations) {
-      std::printf("FAIL static→registry%u result%d/%d records%d heap%d map%d head%d count%d/%d initialized%d calls%d\n",trial,
+        *head!=expectedHead || *count!=expectedCount || initialized!=expectedInitialized || allocations!=expectedAllocations ||
+        (actualPermanent && (std::memcmp(permanentHeap->b,expectedStorage.b,sizeof expectedStorage.b) || !SamePermanentLog(expectedLog) || permanentNames!=expectedNames))) {
+      std::printf("FAIL static→registry%u result%d/%d records%d heap%d map%d head%d count%d/%d initialized%d calls%d storage%d log%d names%d\n",trial,
         actual,expected,actualClasses!=expectedClasses,heap!=expectedHeap,std::memcmp(typeMap,&expectedMap,sizeof *typeMap)!=0,
-        *head!=expectedHead,*count,expectedCount,initialized!=expectedInitialized,allocations!=expectedAllocations);return 1;
+        *head!=expectedHead,*count,expectedCount,initialized!=expectedInitialized,allocations!=expectedAllocations,
+        actualPermanent && std::memcmp(permanentHeap->b,expectedStorage.b,sizeof expectedStorage.b)!=0,
+        actualPermanent && !SamePermanentLog(expectedLog),permanentNames!=expectedNames);return 1;
     }
-    ready+=actual && beforeGate;allocationFailures+=!actual;noWrites+=!beforeGate;
+    if(actualPermanent) {
+      permanentReady+=actual && beforeGate;permanentFailures+=!actual;
+      for(const auto& call:allocations)if(call[0]==4) {++commits;failedCommits+=commitRejected;mutatingCommits+=commitMutation;}
+      failureCallbacks+=permanentNames.size();
+    } else {ready+=actual && beforeGate;allocationFailures+=!actual;noWrites+=!beforeGate;}
     if(beforeGate) {
       if(baseUid!=msm2::settings::NameHash(inputs[0].definition.name))std::abort();
-      ++derivedBase;
+      if(!actualPermanent)++derivedBase;
     }
   }
-  if(!ready || !allocationFailures || !noWrites || !derivedBase)std::abort();
-  std::printf("original five-class initialization -> original builder/metadata/registry:%llu roots/%llu total checks0;ready%llu allocationFailure%llu disabled%llu producedBaseUID%llu; only heap/scratch services controlled\n",
-    (unsigned long long)chains,(unsigned long long)checks,(unsigned long long)ready,(unsigned long long)allocationFailures,
-    (unsigned long long)noWrites,(unsigned long long)derivedBase);
+  if(!permanentReady || !permanentFailures || !commits || !failedCommits || !mutatingCommits || !failureCallbacks)std::abort();
+  std::printf("original five-class -> registry -> permanent allocator:10000 roots/%llu added state/order/log checks0;ready%llu failures%llu commits%llu rejectedCommits%llu mutatingCommits%llu failureCallbacks%llu; prior1108568 checks unchanged, scratch/OS commit required\n",
+    (unsigned long long)permanentChecks,(unsigned long long)permanentReady,(unsigned long long)permanentFailures,(unsigned long long)commits,
+    (unsigned long long)failedCommits,(unsigned long long)mutatingCommits,(unsigned long long)failureCallbacks);
 }
