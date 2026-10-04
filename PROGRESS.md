@@ -4162,3 +4162,11 @@ Nativeportable each23072 new roots/115744 state-payload-order checks0,
 heap helpers reused, required backend/pool/lock services controlled. Vehicle/
 audio received API for live SettingsHeap/30c1450; Actor/Game integration still
 required, no live/Feel. heap-reallocate/complete.json.
+
+
+2026-10-04 19:18 — character-audio authored Actor heap input published8fd5922fc.
+Linux/Windows+relevant8/8PASS25.68s: four new native/portable defaults/source
+checks and four retained settings/asset checks. Actual authored configuration
+and native budget lookup composition are positive; lead runtime consumer still
+must initialize real heap/Actor. No playable/Feel claim. Shared log
+ data/scratch/character-audio/allocator-settings-shared.log.

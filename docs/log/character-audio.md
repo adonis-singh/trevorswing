@@ -2709,3 +2709,12 @@ Msm2Heap routing vehicle. Common DDL owner transfer agreed with anim-blend after
 this bundle publishes; preserve the complete authored parser check on that move.
 No playable/Actor/audio/Feel claim. Normal audio consumer control earlier published
 a54444b0b with audio6/6PASS94.74s; later audio refinement remains deferred.
+
+
+19:18 shared result:565e0affc published8fd5922fc4a9cc245890d10305d64dc00e7a2d84
+Linux/Windows PASS. One pinned batch8/8PASS25.68s: four new allocator default/
+source tests plus retained settings_input and asset_settings ordinary/portable.
+allocator-settings-shared.log/pin.txt; waiter92317DONE0, no duplicate checks.
+Lead received actual Limits/configuration API; anim-blend common DDL owner may
+now move private selector out of settings_source.cpp. No own source WIP/jobs.
+Actual live heap/Actor integration still required; no playable claim.
