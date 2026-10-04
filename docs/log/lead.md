@@ -1301,3 +1301,24 @@ assignment grammar still required before Scene settings/actor creation in Game.
 No live actor or wind/audio identity claim. Evidence settings-select/{revision.txt,
 headcheck.log,checks.log} under scratch/lead/game-loop; original tests/recordings
 not rewritten or repeated.
+
+2026-10-04 04:40 — Actual DDL type-table query
+
+537f7dc90 shared Linux/WindowsPASS,native+portable settings2/2PASS.
+Native30bc390 readiness gate and3093b20 key-zero/null-array gates, multiply/XOR
+hash, signed wrap probing, modular32 stride and row pointer read ported. Each
+path60k direct original queries/11329 hits/975 actual DIV faults/21399 gates,
+combined8,723,455 full reader/registry/keys/rows/return comparisons0. Original
+query restored after selector-service test; lookup/probing arithmetic and
+return contents are not replaced by controlled query answers. Registry
+construction/type registration and actual allocator remain required; current
+Game identity unchanged. Evidence settings-type/{revision.txt,headcheck.log,
+checks.log} under scratch/lead/game-loop; published LastTest.log has counts.
+
+Read-only Run14 handoff audit: frozen camera_host zip_wall/air_tricks recorded-
+world counters allPASS; GTA-world first entries fail apply count+cfg identity
+(0x100000 difference),then angles/offsets. Frozen d52d pin predates own checked
+selector-identity2b2ff4e8c. New air_tricks/zip_wall/corners roles were not in the
+4-session camera regression; no whole-pin promotion or replay performed here.
+Run Peterwings first driver138/148 and phaseB108 retain prior packet/schema/
+phase gaps. Original log files stay unchanged; next natural inputs harness-owned.
