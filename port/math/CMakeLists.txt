@@ -6,4 +6,4 @@ set(MSM2_WINE_MATH
   wine/atan2f.c wine/acosf.c wine/asinf.c wine/fabsf.c wine/sqrtf.c wine/sqrt_data.c wine/tanhf.c wine/expm1f.c
   wine/sinhf.c wine/coshf.c wine/__expo2f.c wine/logf.c wine/logf_data.c)
 set_source_files_properties(${MSM2_WINE_MATH} PROPERTIES COMPILE_OPTIONS "-fno-builtin;-w")
-target_sources(msm2port PRIVATE vec.cpp trig.cpp slerp.cpp mat.cpp ease.cpp profile.cpp idiom.cpp crt.cpp qsort.cpp ${MSM2_WINE_MATH})
+target_sources(msm2port PRIVATE vec.cpp trig.cpp slerp.cpp mat.cpp ease.cpp profile.cpp idiom.cpp crt.cpp qsort.cpp bitmap.cpp ${MSM2_WINE_MATH})

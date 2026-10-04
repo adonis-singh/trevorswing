@@ -1,4 +1,5 @@
 #include "msm2/cloth_hcl.h"
+#include "msm2/bitmap.h"
 
 #include <algorithm>
 #include <atomic>
