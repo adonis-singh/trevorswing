@@ -101,7 +101,9 @@ int main(int argc,char** argv)try{
     bindLeaf(image,"create_whole_window",(uint64_t)&createWhole);
     bindLeaf(image,"destroy_whole_window",(uint64_t)&destroyWhole);
     bindLeaf(image,"host_window_release",(uint64_t)&hostRelease);
-    image.memory[image.symbol("__wine_dbch_x11drv")]=0;
+    // The ELF has six local channels with this name. These original parents
+    // read the window.c channel767c0, not the first duplicate symbol entry.
+    image.memory[0x767c0]=0; // Actual isolated SDK WINEDEBUG=-all policy.
     DriverWindowServices services;
     services.calloc=[](auto count,auto bytes){return (uint64_t)allocate(count,bytes);};
     services.free=[](auto p){release((void*)p);};
