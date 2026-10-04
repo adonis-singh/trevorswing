@@ -2409,6 +2409,19 @@ contextc0afad0/CreateResource/SRV/UAV andfiveprimitive geometry children
 remainrequired,notloadedActor orbootreturn. No render/Feel claim.
 
 
+2026-10-05 00:29 required Model GPU service continuation:
+Buffer descriptions/object/realization nativeportable each1.6M/192k/210k0;
+owner31cd810/31dcbe0/budget/counter shared0afe6 nativeportable2PASS84k0 each.
+Factory2cdb260 shared83dd83 nativeportable2PASS96k0 each, original bodies
+intact; device/reuse/texture/profile/lifetime services required. Actual5090
+placedheap77a9 new+retained3PASS101035+37.8M+1.18M words0/Vulkan clean;
+architecture/budgete4e7 1PASS52 actual driver-bracketed checks0+5guards.
+Default geometry API nowvehicle0e9469; managed upload/bounds/material/Havok
+remainrequired. Normal allocator/cache/tracked allocation/SRV/UAV/lifetime
+and Game-owned GraphicsDevice binding pending; no loaded Actor/new render/
+boot/Feel milestone. Source/launch/logs:model-manager; details owned log.
+
+
 ## 2026-10-04 00:01 — Phase 1 fresh camera entry (host-integration)
 
 Fresh GTA seeds now use the native previous-view camera activation, consumed
