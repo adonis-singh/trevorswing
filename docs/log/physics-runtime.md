@@ -1489,3 +1489,17 @@ GameObjects caller, not the new deferred3fa3180 fixture. This stale original
 metadata pointer was never a legal input for actual lookup in that controlled
 stage. Evidence contact-source-metadata/fault.log. Restoration is scoped to
 its actual deferred test; production native body and tolerance unchanged.
+
+
+### 2026-10-04 07:56 — metadata manager address correction
+
+Corrected staging suite b0220855ad0457010c3ddaaecef2d10635e33339 completed
+4PASS/2SEGFAULT299.32s; all logs remain in contact-source-metadata-checked.
+Static original20e84af LEA is RIP20e84b6+1eb7f4a =3fa0400, also exactly
+preserved by the existing lifted caller. The new lookup fixture had instead
+initialized3fa3180. It now builds its78-byte embedded manager at3fa0400,
+saves/restores that full span, and restores the unrelated3fa3180 save span
+to its prior8 bytes. No production body, native branch, count, or tolerance
+changed. This corrects the address stated in the07:38 note above; neither
+failed suite establishes metadata proof. Native and portable syntax pass.
+A single originalGDB diagnostic stays pinned to the failedb022 build.
