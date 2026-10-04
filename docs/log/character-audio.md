@@ -1353,3 +1353,24 @@ checks0 retained,combined8060008/0. post-event-{oracle,portable}.log. This is
 single-thread controlled registry/writer evidence; runtime bank/context/playing
 registry providers, normal consumer and actual positioned PCM remain required.
 Outer4d5d620 and fullSourcePost2d51bf0 are next; no audible/Feel claim.
+
+## 2026-10-04 06:08 — Native external event-post wrapper
+
+Complete4d5d620 now ports PostAudioEvent in the existing command files and oracle.
+Nonzero external count constructs the checked cookie BEFORE writer readiness/
+registry lookup; count0 uses a null external-info pointer without allocation.
+The native20B info is cookie pointer8+12 zero bytes: cookie builder flags are
+ignored by this parent. Writer return0 releases the cookie through checked
+4d607f0; a nonzero actual playing ID transfers ownership. Native playing-counter
+wrap0 still releases it even when registration succeeded. No extra ID policy.
+
+Unchanged original4d5d620/4d59710/4d607f0/4d5d700 execute together; only actual
+allocator/memory/platform/registry services are controlled. Native+portable
+200k direct+100k full outer entries/1000001 added checks0 each:112648 reserves,
+90061 registration failures,54010 context destructions,68574 locks,22490 signals,
+8709 record aliases,6675 counter wraps;122032 cookie allocations/99033 frees/
+25751 inspections/4339 ownership transfers. Prior cookies/commands retained,
+combined8460008/0. post-event-outer-{oracle,portable}.log. Published direct writer
+63d2f1f3e shared command1/1PASS17.13s (8060008/0),shared-post-event-writer.log.
+Actual source/event registry, playing callbacks, allocator, normal consumer/thread
+startup and positioned PCM remain open; full source-post2d51bf0 is next.

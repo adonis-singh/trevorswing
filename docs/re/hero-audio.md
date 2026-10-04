@@ -467,3 +467,12 @@ callback-key address and failure kind64/publication retained. Mandatory platform
 reservation/playing registration/context-destruction services. Native+portable
 200k retained/600001 added checks0 each,combinedcommands8060008/0. Actual normal
 consumer/playing registry/thread/source/voice producers remain open; no PCM claim.
+
+
+Complete native outer4d5d620 now reuses checked cookie/writer/release. Count0
+passes NULL; nonzero creates cookie before readiness, passes pointer8+12ZERO
+bytes (builder flags ignored), releases on writer0 including nativecounterwrap0,
+transfers on nonzero actualplaying ID. Original parent+allchildren retained;
+native+portable200kdirect+100kouter/1000001 addedchecks0,combined8460008/0.
+Actual alloc/registry/locks/playing callbacks/normal consumer/thread/SourcePost
+and positioned Player remain required; no audible or captured-set claim.

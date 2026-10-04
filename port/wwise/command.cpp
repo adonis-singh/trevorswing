@@ -372,4 +372,15 @@ uint32_t QueueAudioEvent(AudioEventPostContext& context,uint32_t event,uint64_t 
   }
   Publish(context.commands);return result;
 }
+uint32_t PostAudioEvent(AudioEventPostContext& context,uint32_t event,uint64_t key,uint32_t flags,
+                       uint64_t callback,uint64_t user,uint32_t count,std::span<const uint8_t> sources,
+                       uint32_t playingScope,AudioEventPostEnv& env,ExternalAudioCookieEnv& externalEnv) {
+  if(!count)return QueueAudioEvent(context,event,key,flags,callback,user,nullptr,playingScope,env);
+  uint8_t* cookie=nullptr;uint32_t ignored;
+  if(BuildExternalAudioCookie(count,sources,cookie,ignored,externalEnv)!=1)return 0;
+  std::array<uint8_t,20> external{};Put(std::span<uint8_t>(external),0,cookie);
+  const uint32_t playing=QueueAudioEvent(context,event,key,flags,callback,user,&external,playingScope,env);
+  if(!playing)ReleaseExternalAudioCookie(cookie,externalEnv);
+  return playing;
+}
 }  // namespace msm2::wwise

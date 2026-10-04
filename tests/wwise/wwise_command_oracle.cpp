@@ -560,20 +560,61 @@ MSABI uint32_t EventRegister(const void* manager,uint8_t* data,uint64_t callback
   return eventPostEnv.RegisterPlaying(manager,std::span<uint8_t,12>(data,12),callback,user,flags,event);
 }
 MSABI void EventDestroy(uint8_t* object) {eventPostEnv.DestroyEventContext(object);}
+struct PostCookieHeap {
+  alignas(16) std::array<std::array<uint8_t,160>,4> memory;
+  std::array<std::array<uint8_t,32>,3> sources;
+  std::array<std::array<uint16_t,24>,3> names;
+} postCookieHeap;
+struct PostCookieEnv : ExternalAudioCookieEnv {
+  uint32_t allocations=0,failAt=0,status=1,mutation=0;
+  size_t badBoundary=0;
+  std::vector<std::array<uint64_t,5>> calls;
+  void Log(uint32_t kind,const uint8_t* object,uint32_t bytes) {
+    calls.push_back({kind,uint64_t(object),bytes,allocations,Hash({reinterpret_cast<const uint8_t*>(&postCookieHeap),sizeof postCookieHeap})});
+  }
+  uint8_t* Allocate(uint32_t bytes) override {
+    if(allocations>=4)std::abort();auto* result=++allocations==failAt?nullptr:postCookieHeap.memory[allocations-1].data()+16;
+    Log(0,result,bytes);badBoundary+=bytes>128;
+    if(mutation&1) {
+      eventPostEnv.context->commands.ready^=1;
+      if(eventPostEnv.native)ts::Oracle::get().exe.ref<uint8_t>(0xc2e9c5c)=eventPostEnv.context->commands.ready;
+    }
+    return result;
+  }
+  void Free(uint8_t* object) override {
+    Log(1,object,0);object[0x3f]^=0x97;
+    if(mutation&2)Store(postCookieHeap.memory[0].data()+16,4,uint32_t(0));
+  }
+  uint32_t InspectMemory(const uint8_t* memory,uint32_t bytes) override {
+    Log(2,memory,bytes);badBoundary+=!memory||!bytes;return status;
+  }
+} postCookieEnv;
+MSABI uint8_t* PostCookieAllocate(uint32_t pool,uint32_t bytes) {
+  postCookieEnv.badBoundary+=pool!=0;return postCookieEnv.Allocate(bytes);
+}
+MSABI void PostCookieFree(uint32_t pool,uint8_t* object) {postCookieEnv.badBoundary+=pool!=0;postCookieEnv.Free(object);}
+MSABI uint32_t PostCookieInspect(const uint8_t* memory,uint32_t bytes,uint8_t* a,uint32_t zero,
+                                uint8_t* b,uint8_t* c,uint8_t* d,uint8_t* e,uint64_t f,uint64_t g,uint8_t h) {
+  postCookieEnv.badBoundary+=!a||!b||!c||!d||!e||zero||f||g||h;return postCookieEnv.InspectMemory(memory,bytes);
+}
 size_t EventPosts(ts::Oracle& o,size_t& totalChecks) {
   o.exe.set_import("kernel32.dll!EnterCriticalSection",(const void*)&EventEnter);
   o.exe.set_import("kernel32.dll!LeaveCriticalSection",(const void*)&EventLeave);
   o.exe.set_import("kernel32.dll!SetEvent",(const void*)&EventSignal);
   o.exe.patch_jump(0x4d85e40,(const void*)&EventReserve);o.exe.patch_jump(0x4d730f0,(const void*)&EventRegister);
   const auto post=o.fn<MSABI uint32_t (*)(uint32_t,uint64_t,uint32_t,uint64_t,uint64_t,const std::array<uint8_t,20>*,uint32_t)>(0x4d5d700);
+  const auto outer=o.fn<MSABI uint32_t (*)(uint32_t,uint64_t,uint32_t,uint64_t,uint64_t,uint32_t,const uint8_t*,uint32_t)>(0x4d5d620);
+  o.exe.patch_jump(0x4cec980,(const void*)&PostCookieAllocate);o.exe.patch_jump(0x4cec920,(const void*)&PostCookieFree);
+  o.exe.patch_jump(0x4daf740,(const void*)&PostCookieInspect);
   std::array<void*,4> vtable{};vtable[3]=reinterpret_cast<void*>(&EventDestroy);
   auto& registry=o.exe.ref<uint8_t*>(0xc2e9cc8);auto& counter=o.exe.ref<uint32_t>(0xc2e9c58);
   auto& manager=o.exe.ref<const void*>(0xc2e9cd8);
-  std::mt19937 rng(0x4d5d700);size_t checks=0,bad=0,reservations=0,failures=0,destroys=0,locks=0,signals=0,aliases=0,wrapped=0;
+  std::mt19937 rng(0x4d5d700),cookieRng(0x4d5d620);size_t checks=0,bad=0,reservations=0,failures=0,destroys=0,locks=0,signals=0,aliases=0,wrapped=0;
+  size_t cookieAllocations=0,cookieFrees=0,cookieInspections=0,cookieTransfers=0;
   const auto check=[&](bool good,unsigned n,const char* label) {
     ++checks;if(!good && bad++<12)std::printf("event-post case%u %s differs\n",n,label);
   };
-  for(unsigned n=0;n<200000;++n) {
+  for(unsigned n=0;n<300000;++n) {
     auto* bytes=reinterpret_cast<uint8_t*>(&eventPostHeap);for(size_t i=0;i<sizeof eventPostHeap;++i)bytes[i]=uint8_t(rng());
     for(auto& b:env.record)b=uint8_t(rng());for(auto& queue:env.queues)for(auto& b:queue)b=uint8_t(rng());
     const uint32_t buckets=n%11?4:0,event=rng()%12;
@@ -596,29 +637,55 @@ size_t EventPosts(ts::Oracle& o,size_t& totalChecks) {
     const auto* external=n%3?reinterpret_cast<const std::array<uint8_t,20>*>(n%5?eventPostHeap.external.data():(env.alias?env.queues[0].data()+0xb0:env.record.data()+24)):nullptr;
     const uint64_t key=uint64_t(rng())<<32|rng(),callback=uint64_t(rng())<<32|rng(),user=uint64_t(rng())<<32|rng();
     const uint32_t flags=rng(),scope=rng();
+    const bool useOuter=n>=200000;uint32_t sourceCount=0;
+    if(useOuter) {
+      auto* data=reinterpret_cast<uint8_t*>(&postCookieHeap);for(size_t i=0;i<sizeof postCookieHeap;++i)data[i]=uint8_t(cookieRng());
+      sourceCount=n%4;
+      for(size_t i=0;i<3;++i) {
+        postCookieHeap.names[i][cookieRng()%23]=0;postCookieHeap.names[i][23]=0;
+        Store(postCookieHeap.sources[i].data(),8,n%3==0?postCookieHeap.names[i].data():static_cast<uint16_t*>(nullptr));
+        Store(postCookieHeap.sources[i].data(),16,n%3==1?postCookieHeap.names[(i+1)%3].data():static_cast<uint16_t*>(nullptr));
+        Store(postCookieHeap.sources[i].data(),24,uint32_t(cookieRng()%3?1+cookieRng()%96:0));
+      }
+      postCookieEnv.failAt=n%7==0?1+cookieRng()%4:0;postCookieEnv.status=uint32_t(int32_t(cookieRng()%5)-1);postCookieEnv.mutation=cookieRng()%4;
+    }
     const auto before=eventPostHeap;const auto beforeRecord=env.record;const auto beforeQueues=env.queues;const auto beforeState=state;
     const auto beforeRegistry=registry;const auto beforeCounter=counter;const auto beforeManager=manager;
     eventPostEnv.calls.clear();eventPostEnv.badBoundary=0;eventPostEnv.enters=0;eventPostEnv.native=env.native=true;env.calls.clear();
+    postCookieEnv.calls.clear();postCookieEnv.badBoundary=0;postCookieEnv.allocations=0;const auto beforeCookies=postCookieHeap;
     o.exe.ref<uint8_t>(0xc2e9c5c)=state.ready;o.exe.ref<const void*>(0xc2e9cf8)=state.queue;
-    const uint32_t expected=post(event,key,flags,callback,user,external,scope);
+    const uint32_t expected=useOuter?outer(event,key,flags,callback,user,sourceCount,postCookieHeap.sources[0].data(),scope):
+      post(event,key,flags,callback,user,external,scope);
     const auto after=eventPostHeap;const auto afterRecord=env.record;const auto afterQueues=env.queues;const auto afterState=state;
     const auto afterRegistry=registry;const auto afterCounter=counter;const auto afterManager=manager;
     const auto expectedCalls=eventPostEnv.calls;const auto queueCalls=env.calls;const auto nativeBad=eventPostEnv.badBoundary;
+    const auto afterCookies=postCookieHeap;const auto cookieCalls=postCookieEnv.calls;const auto cookieBad=postCookieEnv.badBoundary;
     eventPostHeap=before;env.record=beforeRecord;env.queues=beforeQueues;state=beforeState;registry=beforeRegistry;counter=beforeCounter;manager=beforeManager;
     eventPostEnv.calls.clear();eventPostEnv.badBoundary=0;eventPostEnv.enters=0;eventPostEnv.native=env.native=false;env.calls.clear();
-    const uint32_t actual=QueueAudioEvent(runtime,event,key,flags,callback,user,external,scope,eventPostEnv);
+    postCookieHeap=beforeCookies;postCookieEnv.calls.clear();postCookieEnv.badBoundary=0;postCookieEnv.allocations=0;
+    const uint32_t actual=useOuter?PostAudioEvent(runtime,event,key,flags,callback,user,sourceCount,
+      {postCookieHeap.sources[0].data(),size_t(sourceCount)*32},scope,eventPostEnv,postCookieEnv):
+      QueueAudioEvent(runtime,event,key,flags,callback,user,external,scope,eventPostEnv);
     check(actual==expected,n,"native playing ID/readiness/lookup/registration result");
     check(std::memcmp(&eventPostHeap,&after,sizeof after)==0 && env.record==afterRecord && env.queues==afterQueues &&
-      state.queue==afterState.queue && state.pendingWrites==afterState.pendingWrites && registry==afterRegistry && counter==afterCounter && manager==afterManager,
+      state.queue==afterState.queue && state.ready==afterState.ready && state.pendingWrites==afterState.pendingWrites && registry==afterRegistry && counter==afterCounter && manager==afterManager,
       n,"whole registry/context/cookie/command/queue/counter/guards");
     check(eventPostEnv.calls==expectedCalls && env.calls==queueCalls && nativeBad==0 && eventPostEnv.badBoundary==0,n,"ordered registry/registration/refcount/publication services");
+    if(useOuter) {
+      check(std::memcmp(&postCookieHeap,&afterCookies,sizeof afterCookies)==0 && cookieCalls==postCookieEnv.calls && cookieBad==0 && postCookieEnv.badBoundary==0,
+            n,"full outer cookie ownership/allocation-before-readiness/zero external suffix");
+      cookieTransfers+=sourceCount&&expected;
+      for(const auto& call:cookieCalls) {cookieAllocations+=call[0]==0;cookieFrees+=call[0]==1;cookieInspections+=call[0]==2;}
+    }
     reservations+=!queueCalls.empty();failures+=!queueCalls.empty()&&eventPostEnv.status!=1;
     aliases+=!queueCalls.empty()&&env.alias;wrapped+=!queueCalls.empty()&&beforeCounter==UINT32_MAX;
     for(const auto& call:expectedCalls) {destroys+=call[0]==5;locks+=call[0]==0;signals+=call[0]==2;}
   }
-  check(reservations>50000 && failures>30000 && destroys>5000 && locks>10000 && signals>10000 && aliases>3000 && wrapped>2000,0,"event registry/writer native branch coverage");
-  std::printf("event-post:200000 retained entries/%zu reservations/%zu registration failures/%zu context destructions/%zu locks/%zu signals/%zu record aliases/%zu playing counter wraps/%zu added checks/%zu mismatches\n",
+  check(reservations>50000 && failures>30000 && destroys>5000 && locks>10000 && signals>10000 && aliases>3000 && wrapped>2000&&
+        cookieTransfers>3000&&cookieAllocations>50000&&cookieFrees>30000&&cookieInspections>10000,0,"event registry/writer/outer native branch coverage");
+  std::printf("event-post:200000 direct/100000 full outer entries/%zu reservations/%zu registration failures/%zu context destructions/%zu locks/%zu signals/%zu record aliases/%zu playing counter wraps/%zu added checks/%zu mismatches\n",
               reservations,failures,destroys,locks,signals,aliases,wrapped,checks,bad);
+  std::printf("event-post-outer:%zu cookie allocations/%zu frees/%zu memory inspections/%zu cookie ownership transfers\n",cookieAllocations,cookieFrees,cookieInspections,cookieTransfers);
   totalChecks+=checks;return bad;
 }
 }

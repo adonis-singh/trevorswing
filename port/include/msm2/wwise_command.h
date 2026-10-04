@@ -144,4 +144,8 @@ struct AudioEventPostEnv : AudioCommandEnv {
 uint32_t QueueAudioEvent(AudioEventPostContext&,uint32_t event,uint64_t key,uint32_t flags,
                         uint64_t callback,uint64_t user,const std::array<uint8_t,20>* external,
                         uint32_t playingScope,AudioEventPostEnv&);
+//4d5d620: construct external cookie before readiness/registry lookup; transfer ownership only on nonzero playing ID.
+uint32_t PostAudioEvent(AudioEventPostContext&,uint32_t event,uint64_t key,uint32_t flags,
+                       uint64_t callback,uint64_t user,uint32_t externalCount,std::span<const uint8_t> externalSources,
+                       uint32_t playingScope,AudioEventPostEnv&,ExternalAudioCookieEnv&);
 }  // namespace msm2::wwise

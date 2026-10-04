@@ -1414,6 +1414,18 @@ open. Controlled-original proof only; no runtime/Feel claim. Logs scratch/
 character-audio/post-event*. Externalcookies publishedcd9f3dd5d Linux/Windows;
 sharedcommand result follows.
 
+## 2026-10-04 06:08 (character-audio) Native external event-post wrapper
+
+- Complete4d5d620 reuses checked cookie/writer/release; nonzero count allocates
+  before readiness, native20B pointer+zeros ignores builder flags, return0 frees
+  and nonzero playing ID transfers ownership. Counterwrap0 retains native free.
+- Original parent+children intact: native+portable200k direct+100k outer entries/
+  1000001 added checks0 each; combined8460008/0. 122032 cookie allocations,
+  99033 frees/4339 transfers. post-event-outer-{oracle,portable}.log.
+- Published direct writer63d2f1f3e command1/1PASS17.13s,8060008/0. Actual source/
+  playing registry/normal consumer/thread/allocator and positioned PCM open;
+  fullSourcePost2d51bf0 next. Controlled-services evidence, no Feel acceptance.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.
