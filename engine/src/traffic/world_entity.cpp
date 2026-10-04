@@ -41,6 +41,9 @@ void WorldList(LiftCpu& cpu,uint64_t target) {
     case 0x1597e0:f9412e0::lift_1597e0(cpu);return;
     case 0x93e670:f9412e0::lift_93e670(cpu);return;
     case 0x159880:f9412e0::lift_159880(cpu);return;
+    case 0x15a180:f9412e0::lift_15a180(cpu);return;
+    case 0x159a90:f9412e0::lift_159a90(cpu);return;
+    case 0x15d270:f9412e0::lift_15d270(cpu);return;
     default:liftBadTarget(0xc4f210,liftCode(target));
     }
 }

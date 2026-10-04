@@ -70,8 +70,9 @@ void EntityRegionIndex(LiftCpu& cpu);
 
 // Native9412e0 world-list object construction,940940 retained-node replacement and1597e0 manager
 // reset,93e670 reference-store construction and159880 retained storage allocation. Pool/coalescing/
-// allocation/list services and live storage
-// are required; encoded manager state and retained allocation headers are never initialized here.
+// allocation/list services and live storage are required.15a180 compacts64B storage,159a90
+// reinserts/joins/grows free ranges;15d270 inserts retained8B cells. Encoded managers and headers
+// are never initialized here.
 void WorldList(LiftCpu& cpu,uint64_t target);
 
 // fed690/fed6e0: update registered entities whose flags match mask. The callback table and registry are live

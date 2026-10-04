@@ -41,7 +41,7 @@ python3 engine/tools/lift.py 787030 liftedWorldEntityQuery 'rcx:ptr->rax' --foll
 
 # Native world-list object creation and replacement; pool/lock/allocator services remain required.
 python3 engine/tools/lift.py 9412e0 liftedWorldListCreate 'rcx:ptr->rax' --rdata-global --rsp-arg \
-  --export 9412e0 --export 940940 --export 1597e0 --export 93e670 --export 159880 \
+  --export 9412e0 --export 940940 --export 1597e0 --export 93e670 --export 159880 --export 15a180 --export 159a90 --export 15d270 \
   --call '1597e0=CallTrafficService(c,G(0x1597e0),{entry_rsp});' \
   --call '15a7c0=CallTrafficService(c,G(0x15a7c0),{entry_rsp});' \
   --call '93e670=CallTrafficService(c,G(0x93e670),{entry_rsp});' \
@@ -53,4 +53,6 @@ python3 engine/tools/lift.py 9412e0 liftedWorldListCreate 'rcx:ptr->rax' --rdata
   --call '159880=CallTrafficService(c,G(0x159880),{entry_rsp});' \
   --call '15a180=CallTrafficService(c,G(0x15a180),{entry_rsp});' \
   --call '159a90=CallTrafficService(c,G(0x159a90),{entry_rsp});' \
+  --call '2479f20=CallTrafficService(c,G(0x2479f20),{entry_rsp});' \
+  --call '15d270=CallTrafficService(c,G(0x15d270),{entry_rsp});' \
   > engine/src/traffic/lifted/world_list.inc

@@ -16,7 +16,7 @@ constexpr std::array<uint32_t,11> worldCallbacks{0xc4fde0,0xc50bf0,0xfed690,0xf0
 enum class RuntimeEntry { Worker, Euphoria, Ped, Entity, EntityClear, EntityRegister, PopulationCount, Slice, WorldEntity, VehicleAI, Bounds, Simulator, PopulationTuning, PopulationFlags, WorldInit, WorldEntityHelper, WorldList, AmbientList, PoolSlot };
 struct RuntimeCallback { uint32_t rva; RuntimeEntry entry; };
 // Native worker/frame/entity vtable roots; their complete bodies stay in the domain libraries.
-constexpr std::array<RuntimeCallback,84> runtimeCallbacks{{
+constexpr std::array<RuntimeCallback,89> runtimeCallbacks{{
     {0x21b5660,RuntimeEntry::Worker},{0x21b8bd0,RuntimeEntry::Worker},{0x21b9770,RuntimeEntry::Worker},
     {0x2116e00,RuntimeEntry::Euphoria},{0x2116fd0,RuntimeEntry::Euphoria},
     {0x2112c50,RuntimeEntry::Euphoria},{0x2114060,RuntimeEntry::Euphoria},
@@ -32,7 +32,9 @@ constexpr std::array<RuntimeCallback,84> runtimeCallbacks{{
     {0xfed200,RuntimeEntry::EntityClear},{0xfed280,RuntimeEntry::EntityRegister},
     {0xc4f210,RuntimeEntry::WorldInit},
     {0x9412e0,RuntimeEntry::WorldList},{0x940940,RuntimeEntry::WorldList},
-    {0x1597e0,RuntimeEntry::WorldList},{0x93e670,RuntimeEntry::WorldList},{0x159880,RuntimeEntry::WorldList},{0xccca30,RuntimeEntry::AmbientList},
+    {0x1597e0,RuntimeEntry::WorldList},{0x93e670,RuntimeEntry::WorldList},{0x159880,RuntimeEntry::WorldList},
+    {0x15a180,RuntimeEntry::WorldList},{0x159a90,RuntimeEntry::WorldList},{0x15d270,RuntimeEntry::WorldList},
+    {0xccca30,RuntimeEntry::AmbientList},
     {0x787030,RuntimeEntry::WorldEntityHelper},{0xc1f7a0,RuntimeEntry::WorldEntityHelper},
     {0x15c6d30,RuntimeEntry::WorldEntityHelper},{0xe153e0,RuntimeEntry::WorldEntityHelper},
     {0x791610,RuntimeEntry::WorldEntityHelper},
@@ -49,6 +51,7 @@ constexpr std::array<RuntimeCallback,84> runtimeCallbacks{{
     {0x1dbed40,RuntimeEntry::Slice},{0x1dbedb0,RuntimeEntry::Slice},
     {0x1dc1eb0,RuntimeEntry::Slice},{0x1dc1de0,RuntimeEntry::Slice},
     {0x1dc3c60,RuntimeEntry::Slice},{0x98c610,RuntimeEntry::Slice},
+    {0x1dbddb0,RuntimeEntry::Slice},{0x1dbce10,RuntimeEntry::Slice},
     {0x9513d0,RuntimeEntry::Bounds},{0x93a450,RuntimeEntry::Bounds},
     {0xc7f350,RuntimeEntry::WorldEntity},{0xc7f560,RuntimeEntry::WorldEntity},{0xc7f580,RuntimeEntry::WorldEntity},{0xc7f5a0,RuntimeEntry::WorldEntity},
     {0xc7f6b0,RuntimeEntry::WorldEntity},{0xc7f780,RuntimeEntry::WorldEntity},{0xc7f7a0,RuntimeEntry::WorldEntity},
