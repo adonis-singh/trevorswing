@@ -228,6 +228,73 @@ int32_t SelectExpression(Reader& reader,const int32_t& count,
     }
 }
 
+void SelectNamedIndex(Reader& reader,const Token& name,IndexEnv& env) {
+    const int32_t depth=Read<int32_t>(reader.b+0x144);
+    if(depth<1) env.Fatal(reader,"No selector active");
+    if(depth==64) env.Fatal(reader,"Too many selectors");
+    auto* parent=reader.b+int64_t(depth)*32+0x128;
+    void* array=Read<void*>(parent+0x10);
+    auto* child=parent+32;
+    auto* token=reader.b+0x118;
+    if(!array) {
+        std::memset(child,0,32);
+        Write<uint32_t>(reader.b+0x144,uint32_t(depth)+1);
+        if(Read<uint32_t>(token)!=5) env.ExpectedToken(reader,5);
+        NextToken(reader,token);
+        return;
+    }
+    if(parent[1]!=2 || parent[0]!=13)
+        env.Fatal(reader,"Only dynamic arrays or structs are supported for find-based indexing");
+    if(Read<uint32_t>(token)!=5)
+        env.Fatal(reader,"Unsupported find type (only strings are supported currently)");
+    Token key;
+    std::memcpy(key.b,token,sizeof key.b);
+    NextToken(reader,token);
+    std::memset(child,0,32);
+    if(!reader.b[0x140]) {
+        const uint32_t hash=NameHash(Read<const char*>(name.b+0x10),Read<uint32_t>(name.b+0x18));
+        auto* metadata=Read<uint8_t*>(parent+0x18);
+        const int32_t field=FieldIndex(metadata,hash);
+        if(field==-1) env.Warning(reader,"No such field: \"%.*s\"",Read<uint32_t>(name.b+0x18),Read<const char*>(name.b+0x10));
+        else {
+            if(Read<const uint8_t*>(metadata+0x68)[uint32_t(field)]!=10)
+                env.FatalName(reader,"Field has non-string type: %.*s",Read<uint32_t>(name.b+0x18),Read<const char*>(name.b+0x10));
+            if(depth<2) env.Fatal(reader,"No parent struct");
+            auto* previous=reader.b+int64_t(depth-2)*32;
+            void* context=env.StructContext(Read<void*>(previous+0x158),Read<void*>(previous+0x160));
+            auto* header=static_cast<uint8_t*>(array);
+            auto* fieldAddress=static_cast<uint8_t*>(FieldAddress(metadata,uint32_t(field),Read<void*>(header)));
+            const uint32_t keyHash=TokenHash(key);
+            const uint32_t size=Read<uint32_t>(header+8);
+            uint32_t index=UINT32_MAX;
+            for(uint32_t i=0;i<size;++i) {
+                if(Read<uint32_t>(fieldAddress+0xc)==keyHash) {index=i;break;}
+                fieldAddress+=Read<int32_t>(metadata+0x14);
+            }
+            bool created=false;
+            if(index==UINT32_MAX) {
+                index=env.Append(array,reinterpret_cast<uint32_t*>(header+8),reinterpret_cast<uint32_t*>(header+0xc),
+                    Read<uint32_t>(metadata+0x14),Read<void*>(parent+0x18),context);
+                created=true;
+            }
+            std::memcpy(child,parent,32);
+            child[1]=0;
+            const uint32_t byteOffset=index*Read<uint32_t>(metadata+0x14);
+            void* element=reinterpret_cast<void*>(uintptr_t(Read<void*>(header))+uint64_t(int64_t(std::bit_cast<int32_t>(byteOffset))));
+            Write(child+0x10,element);
+            if(created) {
+                env.Construct(Read<void*>(metadata+0xc8),element);
+                env.Initialize(Read<void*>(metadata+0x100),Read<void*>(child+0x10),context);
+                void* destination=FieldAddress(metadata,uint32_t(field),Read<void*>(child+0x10));
+                void* stringContext=env.StructContext(Read<void*>(child+0x10),Read<void*>(child+0x18));
+                const uint32_t stringHash=TokenHash(key);
+                env.String(destination,Read<const char*>(key.b+0x10),Read<uint32_t>(key.b+0x18),stringHash,stringContext,key.b[0x20]!=0);
+            }
+        }
+    }
+    Write<uint32_t>(reader.b+0x144,uint32_t(depth)+1);
+}
+
 //3153360 writes only selected fields on hits, zeroes unknown children and retains name-path offsets.
 void Select(Reader& reader,const char* name,uint32_t length,const int32_t& containerCount,
             const ContainerEntry* const& table,SelectorEnv& env) {

@@ -305,6 +305,70 @@ struct ExpressionServices final : ExpressionEnv {
 } expressionServices;
 void MSABI NativeExpressionIndex(Reader* r,const Token* index) {expressionServices.Index(*r,*index);}
 [[noreturn]] void MSABI NativeExpectedToken(Reader* r,uint32_t kind) {expressionServices.ExpectedToken(*r,kind);}
+struct IndexCall {
+    unsigned kind;void* first;void* second;void* third;uint32_t count;uint32_t hash;bool raw;
+    bool operator==(const IndexCall&) const = default;
+};
+std::vector<IndexCall> indexCalls;
+unsigned indexMutation,indexContexts;
+uint8_t* indexChild;
+uint8_t* indexMetadata;
+uint8_t* indexAlternateMetadata;
+uint32_t* indexOffsets;
+uint8_t* indexAlternateData;
+void MSABI NativeIndexInitialize(void*,void*);
+void MSABI NativeIndexAlternateInitialize(void*,void*);
+struct IndexServices final : IndexEnv {
+    [[noreturn]] void Fatal(Reader& r,const char* text) override {errors.Fatal(r,text);}
+    [[noreturn]] void DivisionFault(Reader& r) override {errors.DivisionFault(r);}
+    [[noreturn]] void FatalName(Reader& r,const char* text,uint32_t n,const char* name) override {errors.FatalName(r,text,n,name);}
+    void Warning(Reader& r,const char* text,uint32_t n,const char* name) override {errors.Warning(r,text,n,name);}
+    void* StructType(uint32_t hash) override {return errors.StructType(hash);}
+    [[noreturn]] void ExpectedToken(Reader& r,uint32_t kind) override {expressionServices.ExpectedToken(r,kind);}
+    void* StructContext(void* object,void* metadata) override {
+        indexCalls.push_back({0,object,metadata,nullptr,0,0,false});++indexContexts;
+        if(indexMutation==1 && indexContexts==1)indexOffsets[0]=16;
+        if(indexMutation==5 && indexContexts==2)indexOffsets[0]=32;
+        return indexContexts==1?indexMetadata:indexAlternateMetadata;
+    }
+    uint32_t Append(void* array,uint32_t* count,uint32_t* capacity,uint32_t stride,void* metadata,void* context) override {
+        indexCalls.push_back({1,array,metadata,context,stride,0,false});
+        const uint32_t index=*count;*count=index+1;*capacity+=7;
+        if(indexMutation==2) {
+            Write<uint32_t>(indexMetadata+0x14,80);Write(array,indexAlternateData);
+        }
+        if(indexMutation==8)Write(indexChild-32+0x18,indexAlternateMetadata);
+        return indexMutation==6?UINT32_MAX:index;
+    }
+    void Construct(void* callback,void* object) override {
+        indexCalls.push_back({2,callback,object,nullptr,0,0,false});
+        std::memset(object,0x39,48);
+        if(indexMutation==3)Write(indexChild+0x10,indexAlternateData+64);
+        if(indexMutation==7)Write(indexMetadata+0x100,reinterpret_cast<void*>(&NativeIndexAlternateInitialize));
+        if(indexMutation==9)Write<int32_t>(reader.b+0x144,-4);
+    }
+    void Initialize(void* callback,void* object,void* context) override {
+        indexCalls.push_back({3,callback,object,context,0,0,false});
+        static_cast<uint8_t*>(object)[3]^=callback==reinterpret_cast<void*>(&NativeIndexAlternateInitialize)?0x71:0x17;
+        if(indexMutation==4)Write(indexChild+0x10,indexAlternateData+128);
+    }
+    void String(void* field,const char* text,uint32_t length,uint32_t hash,void* context,bool raw) override {
+        indexCalls.push_back({4,field,const_cast<char*>(text),context,length,hash,raw});
+        Write<uint32_t>(field,length);static_cast<uint8_t*>(field)[7]=raw;
+        Write<uint32_t>(static_cast<uint8_t*>(field)+12,hash);
+    }
+} indexServices;
+void* MSABI NativeIndexContext(void* object,void* metadata) {return indexServices.StructContext(object,metadata);}
+uint32_t MSABI NativeIndexAppend(void* array,uint32_t* count,uint32_t* capacity,uint32_t stride,void* metadata,void* context) {
+    return indexServices.Append(array,count,capacity,stride,metadata,context);
+}
+void MSABI NativeIndexConstruct(void* object) {indexServices.Construct(reinterpret_cast<void*>(&NativeIndexConstruct),object);}
+void MSABI NativeIndexInitialize(void* object,void* context) {indexServices.Initialize(reinterpret_cast<void*>(&NativeIndexInitialize),object,context);}
+void MSABI NativeIndexAlternateInitialize(void* object,void* context) {indexServices.Initialize(reinterpret_cast<void*>(&NativeIndexAlternateInitialize),object,context);}
+void* indexRawCopy;
+void MSABI NativeIndexString(void* field,const char* text,uint32_t length,uint32_t hash,void* context,void* copy) {
+    indexServices.String(field,text,length,hash,context,copy==indexRawCopy);
+}
 uint64_t lexerCalls=0,stringCalls=0,numberCalls=0,checks=0,unitCalls=0,filterCalls=0;
 std::array<uint64_t,25> kinds{};
 
@@ -1201,6 +1265,8 @@ int main() {
     }
     using ExpressionFn=int32_t(MSABI*)(Reader*);
     //Restore native selector after statement's controlled provider; original expression+Select now run.
+    std::array<uint8_t,12> originalNamedIndexCode;
+    std::memcpy(originalNamedIndexCode.data(),exe.at(0x3152fe0),originalNamedIndexCode.size());
     exe.patch_jump(0x3152fe0,reinterpret_cast<void*>(&NativeExpressionIndex));
     exe.patch_jump(0x3151c00,reinterpret_cast<void*>(&NativeExpectedToken));
     //3152290 was patched by the statement fixture; restore its actual prologue from the installed image.
@@ -1260,6 +1326,95 @@ int main() {
         ++expressionRoots;expressionFatals+=fatal;expressionWarnings+=notices.size();
         for(const auto& call:expressionCalls) {expressionIndices+=call.kind==1;expressionExpectedTokens+=call.kind==0;}
     }
+    //Full original3152fe0 now runs; array/context/DDL callback/string services remain controlled.
+    std::memcpy(exe.at(0x3152fe0),originalNamedIndexCode.data(),originalNamedIndexCode.size());
+    using NamedIndexFn=void(MSABI*)(Reader*,const Token*);
+    const auto nativeNamedIndex=reinterpret_cast<NamedIndexFn>(exe.at(0x3152fe0));
+    exe.patch_jump(0x30bc7d0,reinterpret_cast<void*>(&NativeIndexContext));
+    exe.patch_jump(0x30c1280,reinterpret_cast<void*>(&NativeIndexAppend));
+    exe.patch_jump(0x30c9440,reinterpret_cast<void*>(&NativeIndexString));indexRawCopy=exe.at(0x3153ee0);
+    alignas(8) std::array<uint8_t,0x110> indexType,indexTypeSaved,indexTypeExpected,indexAltType,indexAltTypeSaved,indexAltTypeExpected;
+    alignas(8) std::array<uint8_t,16> indexHeader,indexHeaderSaved,indexHeaderExpected;
+    alignas(8) std::array<uint8_t,4096> indexData,indexDataSaved,indexDataExpected,indexAltData,indexAltDataSaved,indexAltDataExpected;
+    std::array<uint32_t,3> indexFieldHashes,indexFieldOffsets,indexFieldOffsetsSaved,indexFieldOffsetsExpected;
+    std::array<uint8_t,3> indexFieldKinds;
+    Token indexName,indexNameSaved,indexNameExpected;
+    indexMetadata=indexType.data();indexAlternateMetadata=indexAltType.data();
+    indexOffsets=indexFieldOffsets.data();indexAlternateData=indexAltData.data()+128;
+    uint64_t namedIndices=0,namedIndexFatals=0,namedIndexWarnings=0,namedIndexAppends=0,namedIndexFound=0,namedIndexSkipped=0;
+    constexpr const char* indexInputs[]={"\"foo\"", "\"a\\n\\q\"", "||RawKey||", "name", "12", ""};
+    constexpr const char* indexNames[]={"name","Other","missing",""};
+    for(unsigned c=0;c<100000;++c) {
+        const char* input=indexInputs[c%std::size(indexInputs)];
+        Dirty(&reader,sizeof reader);InitializeReader(reader,input,std::strlen(input),"index.cfg",0,nullptr);
+        constexpr int32_t depths[]={-1,0,1,2,3,63,64};const int32_t depth=depths[(c/std::size(indexInputs))%std::size(depths)];
+        Write(reader.b+0x144,depth);reader.b[0x140]=c%11==0?uint8_t(0x80):0;
+        std::strcpy(reinterpret_cast<char*>(reader.b+0x948),"Scene.Arrays");
+        Dirty(indexType.data(),indexType.size());Dirty(indexHeader.data(),indexHeader.size());
+        Dirty(indexData.data(),indexData.size());Dirty(indexAltData.data(),indexAltData.size());
+        indexFieldHashes={NameHash("name",4),NameHash("Other",5),NameHash("third",5)};
+        indexFieldOffsets={0,16,32};indexFieldKinds={uint8_t(c%13==0?9:10),10,10};
+        Write<uint16_t>(indexType.data()+0x18,3);Write<uint32_t>(indexType.data()+0x14,64);
+        Write(indexType.data()+0x58,indexFieldHashes.data());Write(indexType.data()+0x68,indexFieldKinds.data());
+        Write(indexType.data()+0x88,indexFieldOffsets.data());
+        Write(indexType.data()+0xc8,reinterpret_cast<void*>(&NativeIndexConstruct));
+        Write(indexType.data()+0x100,reinterpret_cast<void*>(&NativeIndexInitialize));indexAltType=indexType;
+        Write(indexHeader.data(),indexData.data()+128);Write<uint32_t>(indexHeader.data()+8,c%12);
+        Write<uint32_t>(indexHeader.data()+12,32);
+        for(unsigned i=0;i<c%12;++i) {
+            Write<uint32_t>(indexData.data()+128+i*64+12,0);
+            Write<uint32_t>(indexData.data()+128+i*64+28,0);
+        }
+        if(c%3 && c%12 && Read<uint32_t>(reader.b+0x118)==5) {
+            Token search;std::memcpy(search.b,reader.b+0x118,sizeof search.b);
+            Write(indexData.data()+128+(c%7)%unsigned(c%12)*64+12,TokenHash(search));
+            Write(indexData.data()+128+(c%5)%unsigned(c%12)*64+28,TokenHash(search));
+        }
+        Dirty(indexName.b,sizeof indexName.b);
+        const char* fieldName=indexNames[(c/std::size(depths))%std::size(indexNames)];
+        Write(indexName.b+0x10,fieldName);Write<uint64_t>(indexName.b+0x18,std::strlen(fieldName));
+        if(c%29==0)Write<void*>(indexName.b+0x10,nullptr);
+        if(depth>0) {
+            auto* parent=reader.b+int64_t(depth)*32+0x128;
+            parent[0]=c%17==0?12:13;parent[1]=c%19==0?1:2;
+            Write(parent+0x10,c%23==0?nullptr:indexHeader.data());Write(parent+0x18,indexType.data());
+            indexChild=parent+32;
+            if(depth>=2) {
+                auto* prior=reader.b+int64_t(depth-2)*32;
+                Write(prior+0x158,expressionObject);Write(prior+0x160,expressionType);
+            }
+        } else indexChild=reader.b+0x200;
+        indexMutation=c%10;selectorMutation=c%3;
+        savedReader=reader;indexNameSaved=indexName;indexHeaderSaved=indexHeader;
+        indexDataSaved=indexData;indexAltDataSaved=indexAltData;indexTypeSaved=indexType;indexAltTypeSaved=indexAltType;
+        indexFieldOffsetsSaved=indexFieldOffsets;
+        indexCalls.clear();expressionCalls.clear();notices.clear();indexContexts=0;fatal=false;fatalText.clear();
+        if(!sigsetjmp(failureJump,1))nativeNamedIndex(&reader,&indexName);
+        expectedReader=reader;indexNameExpected=indexName;indexHeaderExpected=indexHeader;
+        indexDataExpected=indexData;indexAltDataExpected=indexAltData;indexTypeExpected=indexType;indexAltTypeExpected=indexAltType;
+        indexFieldOffsetsExpected=indexFieldOffsets;
+        const auto expectedCalls=indexCalls;const auto expectedNotices=notices;const auto expectedErrors=expressionCalls;
+        const bool expectedFatal=fatal;const auto expectedFatalText=fatalText;
+        reader=savedReader;indexName=indexNameSaved;indexHeader=indexHeaderSaved;
+        indexData=indexDataSaved;indexAltData=indexAltDataSaved;indexType=indexTypeSaved;indexAltType=indexAltTypeSaved;
+        indexFieldOffsets=indexFieldOffsetsSaved;
+        indexCalls.clear();expressionCalls.clear();notices.clear();indexContexts=0;fatal=false;fatalText.clear();
+        if(!sigsetjmp(failureJump,1))SelectNamedIndex(reader,indexName,indexServices);
+        checks+=13;
+        if(fatal!=expectedFatal || fatalText!=expectedFatalText || std::memcmp(&reader,&expectedReader,sizeof reader) ||
+           std::memcmp(&indexName,&indexNameExpected,sizeof indexName) || indexHeader!=indexHeaderExpected ||
+           indexData!=indexDataExpected || indexAltData!=indexAltDataExpected || indexType!=indexTypeExpected || indexAltType!=indexAltTypeExpected ||
+           indexFieldOffsets!=indexFieldOffsetsExpected || indexCalls!=expectedCalls || notices!=expectedNotices || expressionCalls!=expectedErrors) {
+            std::printf("FAIL named index%u depth%d mutation%u fatal%d/%d reader+%zx data+%zx alternate+%zx calls%zu/%zu\n",c,depth,indexMutation,
+                fatal,expectedFatal,Difference(reader.b,expectedReader.b,sizeof reader.b),
+                Difference(indexData.data(),indexDataExpected.data(),indexData.size()),
+                Difference(indexAltData.data(),indexAltDataExpected.data(),indexAltData.size()),indexCalls.size(),expectedCalls.size());return 1;
+        }
+        ++namedIndices;namedIndexFatals+=fatal;namedIndexWarnings+=notices.size();
+        unsigned appended=0;for(const auto& call:indexCalls)appended+=call.kind==1;
+        namedIndexAppends+=appended;namedIndexFound+=indexContexts && !appended;
+        namedIndexSkipped+=reader.b[0x140]!=0;
+    }
     std::printf("settings input original: decode201/%llu bytes0, profile60000/%llu checks0; lexer%llu number%llu string%llu unit%llu filter%llu/%llu whole-reader/value/return checks0; units%llu accepted/%llu null/%llu alias, fatalfilters%llu\n",
         (unsigned long long)decodedBytes,(unsigned long long)profileChecks,(unsigned long long)lexerCalls,(unsigned long long)numberCalls,
         (unsigned long long)stringCalls,(unsigned long long)unitCalls,(unsigned long long)filterCalls,(unsigned long long)checks,
@@ -1305,4 +1460,7 @@ int main() {
     std::printf("settings expression original: %llu roots/%llu fatals/%llu named indices/%llu expected-token errors/%llu notices, whole reader+map+ordered-calls0\n",
         (unsigned long long)expressionRoots,(unsigned long long)expressionFatals,(unsigned long long)expressionIndices,
         (unsigned long long)expressionExpectedTokens,(unsigned long long)expressionWarnings);
+    std::printf("settings named index original: %llu calls/%llu fatals/%llu notices/%llu appends/%llu found/%llu skipped, retained reader+array+DDL+ordered lifecycle0\n",
+        (unsigned long long)namedIndices,(unsigned long long)namedIndexFatals,(unsigned long long)namedIndexWarnings,
+        (unsigned long long)namedIndexAppends,(unsigned long long)namedIndexFound,(unsigned long long)namedIndexSkipped);
 }

@@ -57,6 +57,16 @@ struct ExpressionEnv : SelectorEnv {
     virtual void* Insert(HashMap&,uint32_t hash,Reader&) = 0;  //3093350
     [[noreturn]] virtual void ExpectedToken(Reader&,uint32_t kind) = 0;  //3151c00
 };
+struct IndexEnv : SelectorEnv {
+    [[noreturn]] virtual void ExpectedToken(Reader&,uint32_t kind) = 0;  //3151c00
+    virtual void* StructContext(void* object,void* metadata) = 0;  //30bc7d0
+    virtual uint32_t Append(void* array,uint32_t* count,uint32_t* capacity,uint32_t stride,
+                            void* metadata,void* context) = 0;  //30c1280
+    virtual void Construct(void* callback,void* object) = 0;  //DDL+c8
+    virtual void Initialize(void* callback,void* object,void* context) = 0;  //DDL+100
+    virtual void String(void* field,const char* text,uint32_t length,uint32_t hash,
+                        void* context,bool raw) = 0;  //30c9440;3153ee0/raw or3153f40/escaped copy
+};
 
 void DecodeEmbedded(std::span<uint8_t> text, std::array<uint8_t,32>& key);  // 322e077..322e0d0
 uint32_t ProfileHash(const char* name, uint32_t length);  // 3154650 prefix
@@ -97,4 +107,5 @@ void Select(Reader&,const char* name,uint32_t length,const int32_t& containerCou
             const ContainerEntry* const& table,SelectorEnv&);  //3153360
 int32_t SelectExpression(Reader&,const int32_t& containerCount,
                          const ContainerEntry* const& table,ExpressionEnv&);  //3152290
+void SelectNamedIndex(Reader&,const Token& name,IndexEnv&);  //3152fe0
 }  // namespace msm2::settings
