@@ -722,3 +722,13 @@ Fullheap/registry/result/order0,combinedposition6,603,589/0. Originalparents
 unpatched,heap required;separate mock-revive mutation proof retained. Previous
 removal6230a sharedposition/matrix2/2PASS21.00s. Registry startup/Actor/thread/
 normalconsumer/positionedPCM remainopen.
+
+
+Actual unregister4ddcad0/sweep4ddc900→original4d8ba30→4ddcb80 retirement→
+original object/base/components composed:another60k nativeportable roots,
+240001 added0 each,7006 active-emitter removals/1755 component-word clears/
+7006 emitter+10518 listener frees,zero controlled retirement answers.
+Fullheap/class/actual24Bregistry/service order exact;combinedposition
+6,843,590/0. Earlier controlled-retire cases retained,all native parents
+unpatched;heap/startup still required. Active303ff466d sharedposition/matrix
+2/2PASS21.00s;actualActor/normalconsumer/thread/positionedPCM remainopen.

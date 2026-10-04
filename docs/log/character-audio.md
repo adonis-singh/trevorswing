@@ -2145,3 +2145,28 @@ Previous removal6230aab84 Linux/Windows+position/matrix2/2PASS21.00s,
 shared-object-removal.log. Full object/base/drain ea89a25af audio6/6PASS64.40s
 remains positive. Actor/time/Scene/settings/banks/class-registry/thread/normal
 consumer/positioned Player PCM still required; no audible Game or Feel claim.
+
+
+## 2026-10-04 11:06 — Actual unregister-to-retirement composition
+
+Same oracle adds another60k original one-key/sweep roots through original
+4d8ba30 wrapper→4ddcb80 active-emitter retirement and original object/base/
+positioned component teardown. The former controlled retirement cases stay
+unchanged. New mode supplies the actual24B native registry with initialized
+emitter-address chains and unique actual component slots; no original parent,
+retirement wrapper/leaf, query or destructor is patched. Only heap/other
+required services remain controlled.
+
+Nativeportable each240001 added checks0;95499 node frees/34475 destroyed
+owners/51999 pool4 frees,7006 actual emitter+10518 listener frees,7006 actual
+active-emitter removals/1755 cleared component words. Zero controlled retirement
+answers. Fullheap/class roots/actualregistry/resulting service order match;
+positive native registry removal and word clearing have explicit guards.
+Combinedposition6,843,590/0. Logs object-removal-retire-{oracle,portable}.log.
+No new production change or numeric failure; native retirement entry is saved
+before earlier required-provider fixtures and restored only in composition.
+
+Active303ff466d Linux/Windows+position/matrix2/2PASS21.00s,
+shared-active-emitter.log. Actual Actor/time/Scene/settings/banks/registry/
+thread/normal consumer and positioned Player PCM initialization remain open;
+this is CPU composition proof, not captured-set/audible Game/Feel acceptance.

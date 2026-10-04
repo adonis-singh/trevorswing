@@ -1656,6 +1656,17 @@ revive→add/grow matches;fullheap/registry/result/order0,combinedposition
 position/matrix2/2PASS21.00s. ActualActor/startup/consumer/thread/positionedPCM
 open; no Game/captured-set/Feel claim.
 
+## 2026-10-04 11:06 (character-audio) Native unregister-to-retirement composition
+
+Another60k original unregister/sweep→4d8ba30→4ddcb80→object/base/component
+teardown roots,240001 new0 each nativeportable. Actual registry7006 removals/
+1755 word clears/7006 emitter+10518 listener frees;zero controlled retirement
+answers. Fullheap/class roots/actual24Bregistry/order exact,oldcases retained;
+combinedposition6,843,590/0. No production changes/native patches. Logs
+object-removal-retire*. Active303ff466d Linux/Windows+position/matrix2/2PASS
+21.00s. Requiredstartup/Actor/thread/normalconsumer/positionedPCM stillopen;
+no Game/captured-set/Feel claim.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.
