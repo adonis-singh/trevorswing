@@ -2,6 +2,7 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <span>
 namespace tse::boot {
 struct HardwareMessageHeap {
     // Native mem_alloc owns real heap/error state. Allocation0 is a real
@@ -15,4 +16,8 @@ struct HardwareMessageHeap {
 // Allocation length is64-bit48+extra; stored payload length wraps asDWORD.
 uint64_t allocateHardwareMessage(uint64_t extraInfo,uint64_t rawInputFlags,uint32_t time,
                                  uint32_t extraSize,HardwareMessageHeap&);
+// Installed update_key_state451c0; caller owns/serializes the actual256B table.
+// Down toggles bit0 only from released state; asynchronous mode also sets40.
+// Mouse X-button selection compares the entire64-bit wParam>>16 to1/2.
+void updateHardwareKeyState(std::span<uint8_t,256> state,uint32_t message,uint64_t wparam,uint32_t asynchronous);
 }
