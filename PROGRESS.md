@@ -4228,3 +4228,15 @@ Failed signature/fixture-size guards retained. World actual class/Desktop/shared
 owner resumed; kernel token/fd/sync and live record/redraw binding still required.
 No playable change or fullboot return. Evidence boot/{window-context,input-thread,
 input-process}-shared.log;docs/log/engine-ambient.md.
+
+
+2026-10-04 21:00 — physics-runtime: reached DynamicHeap small-pool dependency
+published5f3a1709f. Native+portable2/2PASS2.25s;each378611 tracked original
+calls/663383 whole-header/backing/order/return checks0 across64 pool lifecycles
+and256 free-list chains. Twelve original pool/slab/free-list roots and native
+page parents intact; onlyOS storage responses controlled,actual thread IDs.
+Canonical pool.h/settings/pool.cpp reuse checked page allocation/release and
+preserve invalid-release count/full-empty slab/owned-borrowed teardown writes.
+Removes absent pool routines from required Actor-startup path; real DynamicHeap
+binding vehicle-owned, actual Actor resource/Create/Place lead-owned. No
+live/physics/Feel promotion. Evidence data/scratch/physics-runtime/pool/pool.log.

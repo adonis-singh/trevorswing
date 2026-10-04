@@ -2829,3 +2829,43 @@ lead-owned. No live Actor/session/Feel claim or player ragdoll decision.
 Evidence settings-host/{startup.log,startup-result.json} and
 settings-host/original/{startup.log,startup-build.json,startup-result.json}.
 No detached own jobs or locks remain; no unchanged rerun is needed.
+
+
+### 2026-10-04 21:00 — reached Actor DynamicHeap small pool
+
+InitializeActorAssetManager/AllocReplacement2af3e10 reached normal2af3fa0
+DynamicHeap bd523b0 startup and required pool31323b0. Lead/vehicle transferred
+only the absent small-pool family to this owner. Added canonical msm2/pool.h
+and settings/pool.cpp:3132740 reset,31323b0 initializer,3132850 allocation,
+31329a0 free,31322f0 size,31322b0 owned/borrowed teardown;312bb00/312b920/
+312b9c0/312b9a0 free-list init/allocate/free/reset,31326a0/3132b30 slab list
+insert/unlink. Reuses checked PageMemoryEnv and AllocateMemoryPages/Release;
+old heap.cpp/bitmap.cpp bodies unchanged. No shared SIMD/lifter/host edits.
+
+Header118 bytes has32 size/head slots and embedded28-byte intrusive free lists.
+Actual initializer consumes quantum837c930 (installed4096), caller-authored
+bytes/sizes/count/exponent/flags/name. Native32-bit products,64-bit pointer
+arithmetic, signed category/max comparisons and counter wrapping retained.
+Free-list thread owner is reread after actual ThreadId. Native invalid release
+decrements before its range check; empty/full slab paths retain native behavior.
+Destructor31322b0 releases only owned nonnull backing, then resets header.
+3132570 is a borrowed initializer and31326f0 an offset query, so neither was
+ported from the initially guessed destructor identities.
+
+96bec7616 merged5f3a1709f; Linux/Windows headcheck and native/portable new2/2
+PASS2.25s. Each378611 tracked original calls/663383 whole-state/payload/order/
+return checks0,25,607,905,568 compared bytes.64 retained pool lifecycles and256
+free-list chains cover22375 releases,19774 exhausted/oversize branches,20397
+reuse allocations and22375 interior size queries, owned/borrowed teardown and
+actual/mismatched optional thread owners. Whole118/28-byte headers and all
+262144 backing bytes compared, including untouched bytes. Native pool/slab/
+free-list/page parents remain intact; onlyVirtualAlloc/Free storage responses
+are controlled real buffers, GetCurrentThreadId uses actual PlatformSync ID.
+This is component proof, not actual runtime backing or Actor integration.
+
+Vehicle owns normal DynamicHeap/startup+Msm2Heap pool/SettingsHost binding.
+Published API Initialize/Allocate/Free/Size/Destroy and mandatory Env page/
+ThreadId/DIV boundary handed back immediately. Lead actual Actor resource/
+Create/Place consumer remains next. No player ragdoll decision/live/Feel claim.
+Evidence data/scratch/physics-runtime/pool/{source.json,build.json,complete.json,
+pool.log}; sole checker finished, no own games/input/GPU locks.
