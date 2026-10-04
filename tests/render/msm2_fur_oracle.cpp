@@ -15,19 +15,19 @@ extern "C" {uint64_t nativeFurLod=0;}
 extern "C" {uint64_t nativeFurMap=0;}
 extern "C" __attribute__((naked,noinline)) void runFurLod(const void*,const void*,const void*,void*) {
     __asm__ volatile(
-        "push %rbp\n push %rbx\n push %r12\n push %r13\n push %r14\n push %r15\n sub $0x408,%rsp\n"
+        "push %rbp\n push %rbx\n push %r12\n push %r13\n push %r14\n push %r15\n sub $0x400,%rsp\n"
         "mov %rdi,%r15\n mov %rcx,%rdi\n mov %rsi,%r14\n lea 0x80(%rsp),%rbp\n"
         "mov %rdx,0x180(%rbp)\n movl $0x3f800000,-0x54(%rbp)\n vxorps %xmm15,%xmm15,%xmm15\n"
-        "call *nativeFurLod(%rip)\n add $0x408,%rsp\n"
+        "call *nativeFurLod(%rip)\n add $0x400,%rsp\n"
         "pop %r15\n pop %r14\n pop %r13\n pop %r12\n pop %rbx\n pop %rbp\n ret\n");
 }
 // Complete original fur/default-texture group through 2d9f016's live RNG restoration.
 extern "C" __attribute__((naked,noinline)) void runFurMap() {
     __asm__ volatile(
-        "push %rbp\n push %rbx\n push %r12\n push %r13\n push %r14\n push %r15\n sub $0x20508,%rsp\n"
+        "push %rbp\n push %rbx\n push %r12\n push %r13\n push %r14\n push %r15\n sub $0x20500,%rsp\n"
         "lea 0x100(%rsp),%rbp\n xor %r15d,%r15d\n mov $32,%r14d\n"
         "mov $0x3f800000,%eax\n vmovd %eax,%xmm7\n vxorps %xmm8,%xmm8,%xmm8\n"
-        "call *nativeFurMap(%rip)\n add $0x20508,%rsp\n"
+        "call *nativeFurMap(%rip)\n add $0x20500,%rsp\n"
         "pop %r15\n pop %r14\n pop %r13\n pop %r12\n pop %rbx\n pop %rbp\n ret\n");
 }
 namespace {
