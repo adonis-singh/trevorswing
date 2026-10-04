@@ -580,3 +580,72 @@ Harness received a request for matching Zip/Sling side-by-side prerequisites fro
 Peter4106..4117 source, with authored inputs/dt and complete camera/pose/landing gates.
 No independent game, hook or image run was started. Current-set aim coverage, live matching
 images and user acceptance remain pending; the charged-camera A140 dependency is unchanged.
+
+## 2026-10-04 06:54 — Borrowed native TraversalDodge host adapter
+
+Lead transferred air/ported routing at05:45, the borrowed Traversal binding at06:02,
+and the base Jump lifecycle boundary at06:35. Finished Dodge ports were reused:
+TransitionJump1105420→TransitionTraversalDodge1106930, driver1388420/13884f0,
+processor1387e10/1387ff0/Start1388160/Rate1388140 and AirMotionDodge. No second
+DodgeManager, transition, graph or motion implementation was added.
+
+The actual4005 request from dev/peter_retained_graph_1004 returns to1107046.
+The captured nesting is AirCheckJump→TM vf28→TraversalDodge vf33, with window.2,
+NULL direction/entity, kind/flags0, minTime/type-1. Its completec4 request has type2c,
+classbf687ec9 and typeId555844911. TM/mover state and request are readable; the
+mover dump stops before+6e0 and manager/service PRE is absent. This establishes
+the transition source and adapter fixture input; it is not a complete manager replay.
+
+AirDodgeBinding borrows the manager, installed DodgeConfig, traversal tuning,
+required transition/start/Actor/motion/leave services, actual AirTuning kind,
+world inputs and animation completion. Rebinding/resetting an active Dodge is
+rejected. Ported exposes setDodgeBinding and routes TraversalDodge through its
+native movement, Jump camera entry and state label. Unbound native Dodge requests
+throw; existing GTA cancel behavior stays on the non-native-ground path.
+
+The bound processor additionally borrows FallProcEnv plus mutable FallGlobals.
+It calls existing native Jump activation12dc8b0, then JumpOnEnter12db620.
+Derived DodgeProcStart runs inside the base's vf37, before camera/subscription
+and the later damage/sound tail. Actor handle/event buffer, stats, components,
+cache/scale, Actor config and globals are supplied by the required provider.
+Ordinary Jump/Fall callers retain their prior environment. PinTag selects the
+actual layer0 instance. Native manager cooldown eligibility is retained rather
+than bypassed for a second request.
+
+Published adapter chain:28bbeadbb, faefadff8,38a484270,ac2584887;
+required base entry queued d4d4d33ef merged fca9d3c92.
+Final entry source pin:fca9d3c92b015ce5814bc158eee515c8a80592b3.
+Linux/Windows headchecks PASS. Registered dodge_binding uses the actual captured
+c4 request, installed Peter/Miles graphs and DodgeConfig, with clearly controlled
+terminal Actor services:226 checks/0 failures. It checks missing bindings,
+activation/cache/macro order, exact native event payload/graph flags, Start before
+camera/damage/sound, motion/rate/facing, ordered exit, active reset rejection,
+live cooldown denial and a separately elapsed controlled cooldown input.
+Ground/crawl/crest/nativeDodge/binding5/5 PASS4.64s; nativeDodge oracle2.8M/0.
+
+Three failed fixtures/source runs remain: first PinTag lacked a selected instance
+(runtime fixed); next fixture lacked HostAim/inputHost (fixture completed); the
+following repeat request correctly failed on retained cooldown (test corrected
+to assert denial before explicitly advancing the controlled input). Latest source
+and test output are in data/scratch/host-integration/dodge, with each earlier log
+preserved. No threshold, tolerance, native recording or post-state was changed.
+
+Full bound base Jump exit12dc930 is still required: the existing complete body is
+currently inside FallOnExit. Requested narrow factor from anim-blend06:39; no port
+edit before acknowledgment. Current legacy Jump exit only clears mover flags and
+releases delayed lines. Live driver terminal/cache services and config resource
+subscription/release also remain gates; the adapter test does not prove those
+unobserved branches or a live Game Actor. Lead owns actual Actor/resource creation.
+HeroDodgeManager10839d0 is Component vf0 INITIALIZE, not an allocation factory;
+ctor1084130 alone does not supply initialized damage/parry components, subscriptions,
+HeroPointerCache or timers. Full initialization source is preserved at
+zip/dodge-manager-initialize-native.asm. No zero manager is instantiated in runtime.
+
+Separate bounded Zip abilities_ground changed-reader check on9e808be7c completes
+269232 numerical checks/0, with5 motion calls and1 exit; frozen6anim_time59 failures
+are gone. New aim hook remains unavailable and zero coverageFAIL/rc1. Evidence
+zip/ground-entry-{inputs.json,shared.log,done}. This does not replace Run14.
+
+No game/render/READY/whole-set/Feel claim. Harness remains sole capture and SBS
+owner; actual native pose/final-view and matching charged/Zip handback inputs are
+still needed before a playable comparison can be accepted.

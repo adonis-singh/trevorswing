@@ -2631,3 +2631,19 @@ Linux/Windows+nativeportable2/2PASS31.17s;100k lookups/87520hits/75k aliases
 assignment now composes real name writer,controlled substitute deleted;
 combined15.799M0. Actual strings/arrays/heap/Actor startup open,no Feel.
 Evidence settings-name-writer/recheck.
+
+## 2026-10-04 06:54 — Native TraversalDodge host binding (bounded adapter proof)
+
+Host-integration reused the finished native transition1105420→1106930, Dodge
+driver/processor/manager and motion ports. The borrowed binding exposes actual
+required Actor/cache/event/config services and globals for bound base Jump entry;
+activation12dc8b0 and derived Start inside12db620 vf37 keep native order. Ordinary
+Jump/Fall behavior remains unchanged. Actual captured c4 request from
+`dev/peter_retained_graph_1004`, installed Peter/Miles graph+config:
+`dodge_binding`226 checks/0; nativeDodge oracle2.8M/0; ground/crawl/crest/oracle/binding
+5/5PASS4.64s on shared fca9d3c92b015ce5814bc158eee515c8a80592b3,
+Linux/WindowsPASS. Failed runs retained in scratch/host-integration/dodge.
+This is controlled terminal-service proof, not a live Actor or manager replay.
+Full base exit, driver/config resource edges, actual Actor/manager production,
+current-set and user Feel remain open. No render/READY. Details in
+docs/log/host-integration.md.
