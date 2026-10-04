@@ -852,3 +852,25 @@ and 1,042 buffered write/flush calls across both sides. Device leaves are
 controlled services; the original readers and native UCRT memcpy remain intact.
 The five callback/startup/collector/file tests pass in 13.74 seconds. This does
 not prove installed schedule consumption or successful startup.
+
+
+### Same-packet mouse state (2026-10-04 10:12)
+
+`WindowNativeEvent::pointer` retains the original X11 effective modifier mask,
+button bits (buttonN at bitN-1), and known-button bits. Core packets know only
+buttons1..5. XI2 copies the actual cookie's modifier/button fields while the
+cookie is live, with known bits limited to its available mask bytes. Unknown
+higher bits must not be treated as released. These are native packet fields;
+Win32 WPARAM construction, button remapping and input/activation ordering still
+require their own contracts. No later SDL/current-state query is substituted.
+
+Shared736611831 and restored601562b56 pass88 real X11 events/528 independent
+RECORD timestamp/root/clock/modifier/button/coverage checks, with25ms queue delay,
+later Shift/Control/middle-button releases and two pointer moves. Eight synthetic
+SDL events and actual relative motion retain unavailable metadata. The attempted
+higher-button observer was removed: libXtst1.2.5 splits events into32-byte callback
+pieces, and the follow-up did not obtain a correlated complete XI2 state prefix.
+No higher-bit differential claim follows. Runtime/header/observer blobs on the
+restored head exactly match736611831; failed follow-up logs remain in scratch.
+Actual native posted-MSG construction, first-clock ordering and lifecycle remain
+required before successful startup.

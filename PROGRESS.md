@@ -3279,3 +3279,13 @@ actual Settings/runtime registry/Actor stillopen. settings-installed-image.
 16fullScene parses/6354 exactnotice offsets0;metadataActorMax112640. Separate
 owned-address observer corrected only. Scalarprefix notfullDDL/resource;
 actual registry/Actor hosting stillrequired,noFeel. settings-owned-source.
+
+
+2026-10-04 10:12 engine-ambient: same-packet native pointer modifiers/buttons/
+known-bit coverage published736611831 (Linux/Windows pass). Actual independent
+X11 RECORD88 events/528 checks0 after25ms delay, later Shift/Control/middle-button
+releases and two moves. Synthetic8/relative1 metadata remains unavailable.
+Unavailable higher-XI2 observer removed; restored601562b56 passes88/528 with
+identical runtime/header/test blobs. Higher-bit proof, actual input→MSG/first-
+clock/lifecycle and full startup remain required. Evidence:
+data/scratch/engine-ambient/boot/mouse-packet-restored-shared.log.

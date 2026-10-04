@@ -1327,3 +1327,28 @@ data/scratch/engine-ambient/boot/file-lines-shared.log.
 The next claim is same-packet mouse button/modifier metadata, transferred by
 engine-render at09:46; touch only platform_window header/backend and existing
 window_events observer. Voxel/device edits remain renderer-owned.
+
+## 2026-10-04 10:12 — same-packet pointer metadata
+
+Renderer transferred the narrow platform_window header/backend/window_events
+observer at09:46. d5d2ffde4 published736611831, Linux/Windows pass:88 actual X11
+RECORD events/528 independent timestamp/root/clock/modifier/button/known-mask
+checks, zero differences. Delay25ms; actual Shift/Control/middle-button releases
+and two later moves precede SDL pumping. UI/worker synthetic8 +relative1 retain
+metadata absence. Runtime never samples later pointer/modifier state.
+
+Higher XI2 field proof remains open. Follow-up8db10e4cf onffee3417c failed in
+RECORD collection; official libXtst1.2.5 XRecord.c reports every nonreply as32B.
+46f8f579d oncaf10f818 joins advertised same-client fragments but still has no
+correlated delivered XI2 state prefix. GDB binary has no debug locals; no runtime
+conclusion from it. Removed the unavailable follow-up inafd2f91d6 (601562b56).
+Header/backend/observer git blobs exactly match passing736611831; restored actual
+X11 check passes88/528 again. Both failed logs and source audit retained. No
+fallback, tolerance, padding mask or unknown-button fabrication was added.
+
+Evidence: boot/mouse-packet-{shared,xi2-shared,xi2-fragments-shared,
+restored-shared}.log plus libXtst-Record.c (official1.2.5 release source).
+Window backend ownership returns to engine-render. Actual posted input producer,
+first clock mapping and activation/erase lifecycle are still required; boot has
+never returned. Next own useful task: native physical mouse→MSG clock/state
+probe in the isolated SDK prefix, not a GTA/MSM2 recording or capture hook.
