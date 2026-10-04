@@ -180,6 +180,9 @@ struct BindingEnv {
 //Node bytes are copied in 16-byte blocks only; registry retains remain required through env.
 bool CloneNativeInstance(void* out, void* blob, const void* source, BindingEnv& env);
 void RefreshNativeBindings(void* runtime, BindingEnv& env);
+//28d9be0: native variable entry targets the owned blob (+20) or real ramp workspace (+38).
+//kind0/1 writes four bytes, kind2 writes eight; disabled/frozen bindings preserve their bytes.
+bool WriteNativeVariable(void* instance, const void* entry, const void* value, uint8_t kind);
 
 //28cff60 services. Actor time is read from the actual actor or native fallback clock,
 //not inferred from a clip phase or frame delta. Pool/registration and initial-clock calls remain required.
@@ -193,7 +196,7 @@ struct InsertionEnv {
   virtual void ReturnSlot(void* runtime, void* slot);             //28d20a0, portable default
   virtual const void* Transition(void* predecessor, uint32_t cls); //28d7da0, portable default
   virtual uint32_t Register(void* instance) = 0;                 //28b3700, ba9da60 registry, flags zero
-  virtual void Prepare(void* runtime, void* instance) = 0;        //28d4ac0, mode zero
+  virtual void Prepare(void* runtime, void* instance);            //28d4ac0, portable default
   virtual void Clock(void* instance, const SyncRecord* source, uint8_t noSync) = 0; //28db140, output/modifier/dt zero
   //28d1d20: true only when at least one active instance exists and all loop.
   virtual bool AllActiveLooping(void* runtime, BindingEnv& binding);

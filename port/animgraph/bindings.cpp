@@ -149,6 +149,68 @@ bool InsertionEnv::Admit(void *runtime, void *instance) {
   return true;
 }
 
+bool WriteNativeVariable(void *instance, const void *entry, const void *value,
+                         uint8_t kind) {
+  if ((read<uint32_t>(instance, 4) & kFrozen) ||
+      (read<uint8_t>(entry, 8) & 0x80))
+    return false;
+  auto *blob = read<uint8_t *>(instance, 0x20);
+  auto *ramps = read<uint8_t *>(instance, 0x38);
+  const bool list = read<uint8_t>(entry, 8) & 1;
+  const auto *targets = static_cast<const uint8_t *>(entry) + 6;
+  if (list)
+    targets = blob + size_t(read<uint16_t>(targets, 0)) * 4;
+  const uint8_t bytes = kind <= 1 ? 4 : kind == 2 ? 8 : 0;
+  bool changed = false;
+  for (uint16_t word = read<uint16_t>(targets, 0); word;
+       word = read<uint16_t>(targets, 0)) {
+    targets += 2;
+    auto *out = (word & 0x8000 ? ramps : blob) + size_t(word & 0x7fff) * 4;
+    if (bytes) {
+      const uint32_t first = read<uint32_t>(value, 0);
+      changed |= read<uint32_t>(out, 0) != first;
+      write(out, 0, first);
+      if (bytes == 8) {
+        const uint32_t second = read<uint32_t>(value, 4);
+        changed |= read<uint32_t>(out, 4) != second;
+        write(out, 4, second);
+      }
+    }
+    if (!list)
+      break;
+  }
+  if (changed)
+    write(instance, 8, read<uint32_t>(instance, 8) | 1);
+  return changed;
+}
+
+void InsertionEnv::Prepare(void *runtime, void *instance) {
+  //28d4ac0 holds update count and table extents; variable writes may alias later table fields.
+  auto *entry = read<uint8_t *>(instance, 0x28);
+  auto *end = entry + size_t(read<uint16_t>(instance, 0x16)) * 12;
+  auto *variable = read<uint8_t *>(runtime, 0x20);
+  auto *last = variable + size_t(read<uint16_t>(runtime, 0x28)) * 16;
+  const uint32_t updates = read<uint32_t>(instance, 0x3e4);
+  while (entry != end) {
+    if (variable != last) {
+      const uint32_t key = read<uint32_t>(variable, 0), wanted = read<uint32_t>(entry, 0);
+      if (key == wanted) {
+        const uint8_t flags = variable[5];
+        if (!updates || (flags & 6) == 2 || (flags & 1))
+          WriteNativeVariable(instance, entry, variable + 8, variable[4]);
+        entry += 12;
+        variable += 16;
+        continue;
+      }
+      if (key < wanted) {
+        variable += 16;
+        continue;
+      }
+    }
+    entry += 12;
+  }
+}
+
 void InsertionEnv::ReturnSlot(void *runtime, void *value) {
   auto *graph = static_cast<uint8_t *>(runtime);
   auto *slot = static_cast<uint8_t *>(value);

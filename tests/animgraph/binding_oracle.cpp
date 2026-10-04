@@ -43,6 +43,7 @@ struct alignas(16) State {
   std::array<std::array<uint32_t, 64>, 2> current;
   std::array<uint8_t, 0x28> options;
   std::array<uint8_t, 0x400> variables;
+  std::array<uint8_t, 0x200> ramps;
   msm2::actor::Pool actorPool;
   std::array<msm2::actor::Actor, 8> actors;
 };
@@ -520,6 +521,7 @@ void pinnedTags(ts::Oracle &o, ts::Checker &k) {
 struct InsertServices : InsertionEnv {
   Env &binding;
   bool nativeAdmission = false;
+  bool nativePreparation = false;
   explicit InsertServices(Env &b) : binding(b) {}
   void event(uint64_t kind, uint64_t a = 0, uint64_t b = 0, uint64_t c = 0) {
     binding.events.push_back({kind, a, b, c});
@@ -590,6 +592,13 @@ struct InsertServices : InsertionEnv {
   }
   void Prepare(void *runtime, void *instance) override {
     event(27, binding.id(runtime), binding.id(instance));
+    if (nativePreparation) {
+      if (binding.originalSide)
+        binding.oracle.fn<MSABI void (*)(void *, void *, uint32_t)>(0x28d4ac0)(runtime, instance, 0);
+      else
+        InsertionEnv::Prepare(runtime, instance);
+      return;
+    }
     if (binding.mode % 5 == 0)
       put(instance, 4, get<uint32_t>(instance, 4) ^ kNoSync);
     put(instance, 0x3e4, get<uint32_t>(instance, 0x3e4) + 1);
@@ -680,6 +689,7 @@ void setupAdmission(void *runtime, void *instance, uint32_t mode) {
   auto *blob = static_cast<uint8_t *>(instance) + 0x470;
   put(instance, 0x20, blob);
   put(instance, 0x28, blob);
+  put(instance, 0x38, state.ramps.data());
   put(instance, 0x16, count);
   for (uint32_t j = 0; j != count; ++j) {
     auto *variable = blob + j * 12;
@@ -692,6 +702,7 @@ void setupAdmission(void *runtime, void *instance, uint32_t mode) {
       const uint16_t list = uint16_t((0xe0 + j * 4) / 4);
       put(variable, 6, list);
       put(blob, size_t(list) * 4, target);
+      put(blob, size_t(list) * 4 + 2, uint16_t(0));
     } else {
       put(variable, 6, target);
     }
@@ -787,6 +798,7 @@ void insertions(ts::Oracle &o, ts::Checker &k) {
     const float blend = std::bit_cast<float>(special[n % std::size(special)]);
     const void *options = suppliedOptions ? state.options.data() : nullptr;
     extra.nativeAdmission = n >= 20000;
+    extra.nativePreparation = extra.nativeAdmission;
     if (extra.nativeAdmission)
       setupAdmission(runtime, in, uint32_t(n));
     const State before = state;
@@ -976,6 +988,76 @@ void admissions(ts::Oracle &o, ts::Checker &k) {
   std::printf("native variable admission 40000 cases/%llu capacity failures/%llu no-bindings gates\n",
               (unsigned long long)failures, (unsigned long long)noBindings);
 }
+void variableWrites(ts::Oracle &o, ts::Checker &k) {
+  const auto native = o.fn<MSABI bool (*)(void *, const void *, const void *, uint8_t)>(0x28d9be0);
+  const auto nativePrepare = o.fn<MSABI void (*)(void *, void *, uint32_t)>(0x28d4ac0);
+  const auto nativeAdmit = o.fn<MSABI bool (*)(void *, void *, uint32_t)>(0x28d1060);
+  Env services(o);
+  InsertServices extra(services);
+  uint64_t changes = 0, rampTargets = 0, sourceAliases = 0;
+  for (uint64_t n = 0; n != 100000; ++n) {
+    fill(&state, sizeof state);
+    auto *instance = state.instances[0].data();
+    auto *blob = instance + 0x470;
+    auto *entry = blob + 0x10;
+    put(instance, 0x20, blob);
+    put(instance, 0x38, state.ramps.data());
+    put(instance, 4, (random() & ~kFrozen) | (n % 11 == 0 ? kFrozen : 0u));
+    entry[8] = uint8_t((n % 2) | (n % 13 == 0 ? 0x80 : 0));
+    auto *list = blob + 0xe0;
+    const uint16_t count = uint16_t(n % 7);
+    for (uint16_t j = 0; j != count; ++j) {
+      const bool ramp = (n + j) % 3 == 0;
+      rampTargets += ramp;
+      const uint16_t target = uint16_t((0x100 + (j % 3) * 8) / 4) | uint16_t(ramp ? 0x8000 : 0);
+      put(list, j * 2, target);
+    }
+    put(list, count * 2, uint16_t(0));
+    put(entry, 6, entry[8] & 1 ? uint16_t(0xe0 / 4) : get<uint16_t>(list, 0));
+    const uint8_t kind = uint8_t(n % 7);
+    const void *value = n % 5 == 0 ? static_cast<void *>(blob + 0x100)
+                      : n % 7 == 0 ? static_cast<void *>(blob + 0xfc)
+                      : n % 3 == 0 ? static_cast<void *>(state.ramps.data() + 0x100)
+                                  : static_cast<void *>(state.variables.data() + 8);
+    sourceAliases += n % 5 == 0 || n % 7 == 0 || n % 3 == 0;
+    const State before = state;
+    const bool expected = native(instance, entry, value, kind);
+    const State expectedState = state;
+    state = before;
+    const bool actual = WriteNativeVariable(instance, entry, value, kind);
+    changes += expected;
+    k.eq_u32(actual, expected, "native variable writer changed/disabled/frozen result", n);
+    k.eq_bytes({reinterpret_cast<const uint8_t *>(&state), sizeof state},
+               {reinterpret_cast<const uint8_t *>(&expectedState), sizeof expectedState},
+               "native variable writer scalar/vector/ramp/list/alias/dirty bytes", n);
+  }
+  for (uint64_t n = 0; n != 40000; ++n) {
+    fill(&state, sizeof state);
+    auto *runtime = state.runtime.data();
+    auto *instance = state.instances[0].data();
+    setupAdmission(runtime, instance, uint32_t(n));
+    nativeAdmit(runtime, instance, 0);
+    put(instance, 4, (random() & ~kFrozen) | (n % 11 == 0 ? kFrozen : 0u));
+    put(instance, 0x3e4, uint32_t(n % 4));
+    const uint16_t count = get<uint16_t>(runtime, 0x28);
+    for (uint32_t j = 0; j != count; ++j)
+      state.variables[j * 16 + 5] = uint8_t((n + j) % 16);
+    auto *variables = get<uint8_t *>(instance, 0x28);
+    for (uint32_t j = 0; j != get<uint16_t>(instance, 0x16); ++j)
+      if ((n + j) % 13 == 0)
+        variables[j * 12 + 8] |= 0x80;
+    const State before = state;
+    nativePrepare(runtime, instance, 0);
+    const State expected = state;
+    state = before;
+    extra.InsertionEnv::Prepare(runtime, instance);
+    k.eq_bytes({reinterpret_cast<const uint8_t *>(&state), sizeof state},
+               {reinterpret_cast<const uint8_t *>(&expected), sizeof expected},
+               "native Prepare sorted-match/update gates/actual variable writer", n);
+  }
+  std::printf("native variable writer 100000 cases/%llu changes/%llu ramp targets/%llu aliased sources; Prepare 40000 cases\n",
+              (unsigned long long)changes, (unsigned long long)rampTargets, (unsigned long long)sourceAliases);
+}
 void insertionLeaves(ts::Oracle &o, ts::Checker &k) {
   const auto nativeReturn = o.fn<MSABI void (*)(void *, void *)>(0x28d20a0);
   const auto nativeTransition = o.fn<MSABI const void *(*)(void *, uint32_t)>(0x28d7da0);
@@ -1095,6 +1177,7 @@ int main() {
   actorTimes(o, k);
   insertionLeaves(o, k);
   admissions(o, k);
+  variableWrites(o, k);
   insertions(o, k);
   composedBindings(o, k);
   return k.report();
