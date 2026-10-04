@@ -48,4 +48,8 @@ int32_t assignInputTokenLabel(uint64_t token,uint64_t sid,InputTokenState&,Input
 uint64_t createInputAdminToken(uint32_t primary,uint32_t session,uint32_t elevation,uint32_t impersonation,
                                InputTokenState&,InputTokenServices&);
 void initializeInputUserSid(InputTokenState&,InputTokenServices&);
+// Installed688f0/682a0 and3e530→3dbe0/68b20; bind these exact providers in InputTokenServices.
+int32_t validInputSecurityDescriptor(uint64_t descriptor,uint32_t bytes);
+int32_t setInputSecurityDefaults(uint64_t object,uint64_t descriptor,uint32_t information,uint64_t token,
+                                 InputObjectState&,InputObjectServices&);
 }

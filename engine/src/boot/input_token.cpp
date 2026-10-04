@@ -1,4 +1,5 @@
 #include "input_token.h"
+#include <algorithm>
 #include <cstring>
 #include <stdexcept>
 #include <utility>
@@ -128,5 +129,110 @@ void initializeInputUserSid(InputTokenState& state,InputTokenServices& services)
     }
     const auto number=call(services.errorNumber);const auto message=call(services.errorString,number);
     call(services.logError,readFailure?"Failed to read /etc/machine-id, error %s.\n":"Failed to open /etc/machine-id, error %s.\n",message);
+}
+namespace {
+int32_t validAcl(uint64_t p,uint32_t bytes){
+    if(bytes<=7)return 0;
+    auto remaining=std::min(bytes,uint32_t(0xffff))-8u;const auto count=read<uint16_t>(p,4);p+=8;
+    for(uint32_t i=0;i<count;++i){
+        if(remaining<=7)return 0;
+        const auto size=read<uint16_t>(p,2);if(remaining<size)return 0;
+        const auto type=read<uint8_t>(p);remaining-=size;
+        if(type>3&&type!=0x11)return 0;
+        const auto sidSize=uint32_t(size)-8u;
+        if(sidSize<=7||uint64_t(sidSize)<8u+uint64_t(read<uint8_t>(p,9))*4u)return 0;
+        p+=size;
+    }
+    return 1;
+}
+void objectError(InputObjectState& state,uint32_t value){state.error=value;if(state.currentThread)write(state.currentThread,0x170,value);}
+// Installed68b20 caches sizing/revision before allocation, then rereads live entries for copying.
+uint64_t replaceLabels(uint64_t old,uint64_t incoming,InputObjectState& state,InputObjectServices& services){
+    uint8_t revision=2;uint32_t bytes=8,count=0;
+    auto measure=[&](uint64_t acl,bool labels){
+        if(!acl)return;revision=std::max(revision,read<uint8_t>(acl));const auto entries=read<uint16_t>(acl,4);auto p=acl+8;
+        for(uint32_t i=0;i<entries;++i){
+            const auto size=read<uint16_t>(p,2);
+            if((read<uint8_t>(p)==0x11)==labels){++count;bytes+=size;}p+=size;
+        }
+    };
+    measure(old,false);measure(incoming,true);
+    if(bytes>0xffff){objectError(state,0xc0000077);return 0;}
+    const auto result=allocateInputMemory(bytes,state,services);if(!result)return 0;
+    write(result,0,revision);write(result,1,uint8_t(0));write(result,2,uint32_t(uint16_t(bytes)|(count<<16)));write(result,6,uint16_t(0));
+    auto output=result+8;
+    auto copy=[&](uint64_t acl,bool labels){
+        if(!acl)return;const auto entries=read<uint16_t>(acl,4);auto p=acl+8;
+        for(uint32_t i=0;i<entries;++i){
+            const auto size=read<uint16_t>(p,2);
+            if((read<uint8_t>(p)==0x11)==labels&&size){std::memcpy(reinterpret_cast<void*>(output),reinterpret_cast<void*>(p),size);output+=size;}
+            p+=size;
+        }
+    };
+    copy(old,false);copy(incoming,true);return result;
+}
+uint64_t mergeDescriptor(uint64_t input,uint64_t old,uint32_t information,uint64_t token,
+                         InputObjectState& state,InputObjectServices& services){
+    auto inputControl=read<uint32_t>(input);auto control=inputControl&~uint32_t(0x8000);
+    uint32_t ownerBytes=0,groupBytes=0,saclBytes=0,daclBytes=0;
+    uint64_t owner=0,group=0,sacl=0,dacl=0,temporary=0;
+    if((information&1)&&(ownerBytes=read<uint32_t>(input,4)))owner=input+0x14;
+    else if(old&&(ownerBytes=read<uint32_t>(old,4)))owner=old+0x14;
+    else if(token){owner=read<uint64_t>(token,0x90);ownerBytes=uint32_t(sidBytes(owner));}
+    if((information&2)&&(groupBytes=read<uint32_t>(input,8)))group=input+0x14+read<uint32_t>(input,4);
+    else if(old&&(groupBytes=read<uint32_t>(old,8)))group=old+0x14+read<uint32_t>(old,4);
+    else if(token){group=read<uint64_t>(token,0x98);groupBytes=uint32_t(sidBytes(group));}
+    saclBytes=read<uint32_t>(input,0xc);
+    if(saclBytes)sacl=input+0x14+uint64_t(read<uint32_t>(input,4))+read<uint32_t>(input,8);
+    if((information&8)&&(inputControl&0x10))control|=0x10;
+    else if((information&0x10)&&(inputControl&0x10)){
+        uint64_t oldAcl=0;
+        if(old&&(read<uint32_t>(old)&0x10)&&read<uint32_t>(old,0xc))oldAcl=old+0x14+uint64_t(read<uint32_t>(old,4))+read<uint32_t>(old,8);
+        temporary=replaceLabels(oldAcl,sacl,state,services);if(!temporary)return 0;
+        sacl=temporary;saclBytes=read<uint16_t>(temporary,2);control|=0x10;
+        // Original3e063 reloads input flags after the label allocator/provider.
+        inputControl=read<uint32_t>(input);
+    }else if(old&&(read<uint32_t>(old)&0x10)){
+        saclBytes=read<uint32_t>(old,0xc);sacl=saclBytes?old+0x14+uint64_t(read<uint32_t>(old,4))+read<uint32_t>(old,8):0;control|=0x10;
+    }else{sacl=0;saclBytes=0;}
+    if((information&4)&&(inputControl&4)){
+        daclBytes=read<uint32_t>(input,0x10);
+        if(daclBytes)dacl=input+0x14+uint64_t(read<uint32_t>(input,4))+read<uint32_t>(input,8)+read<uint32_t>(input,0xc);
+        control|=4;
+    }else if(old&&(read<uint32_t>(old)&4)){
+        daclBytes=read<uint32_t>(old,0x10);
+        if(daclBytes)dacl=old+0x14+uint64_t(read<uint32_t>(old,4))+read<uint32_t>(old,8)+read<uint32_t>(old,0xc);
+        control|=4;
+    }else if(token){dacl=read<uint64_t>(token,0xa8);daclBytes=read<uint16_t>(dacl,2);control|=4;}
+    const auto bytes=uint64_t(0x14)+ownerBytes+groupBytes+saclBytes+daclBytes;
+    const auto result=allocateInputMemory(bytes,state,services);
+    if(!result){call(services.free,temporary);return 0;}
+    write(result,0x10,daclBytes);write(result,0,std::array<uint32_t,4>{control,ownerBytes,groupBytes,saclBytes});
+    auto output=result+0x14;
+    for(auto [p,size]:{std::pair{owner,ownerBytes},std::pair{group,groupBytes},std::pair{sacl,saclBytes},std::pair{dacl,daclBytes}}){
+        if(size){std::memcpy(reinterpret_cast<void*>(output),reinterpret_cast<void*>(p),size);output+=size;}
+    }
+    call(services.free,temporary);return result;
+}
+}
+int32_t validInputSecurityDescriptor(uint64_t p,uint32_t bytes){
+    if(bytes<=0x13)return 0;
+    const auto owner=read<uint32_t>(p,4);if(owner>0x403)return 0;
+    const auto ownerEnd=uint64_t(owner)+0x14;if(bytes<ownerEnd)return 0;
+    if(owner&&(owner<=7||uint64_t(owner)<sidBytes(p+0x14)))return 0;
+    const auto group=read<uint32_t>(p,8);if(group>0x403)return 0;
+    const auto groupEnd=ownerEnd+group;if(bytes<groupEnd)return 0;
+    if(group&&(group<=7||uint64_t(group)<sidBytes(p+ownerEnd)))return 0;
+    const auto sacl=read<uint32_t>(p,0xc);if(sacl>0xfffe)return 0;
+    const auto saclEnd=groupEnd+sacl;if(bytes<saclEnd)return 0;
+    if(sacl&&!validAcl(p+groupEnd,sacl))return 0;
+    const auto dacl=read<uint32_t>(p,0x10);if(dacl>0xfffe||uint64_t(bytes)<saclEnd+dacl)return 0;
+    return dacl?validAcl(p+saclEnd,dacl):1;
+}
+int32_t setInputSecurityDefaults(uint64_t object,uint64_t descriptor,uint32_t information,uint64_t token,
+                                InputObjectState& state,InputObjectServices& services){
+    if(!information)return 1;
+    const auto result=mergeDescriptor(descriptor,read<uint64_t>(object,0x28),information,token,state,services);if(!result)return 0;
+    call(services.free,read<uint64_t>(object,0x28));write(object,0x28,result);return 1;
 }
 }

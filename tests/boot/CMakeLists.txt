@@ -201,6 +201,10 @@ target_compile_definitions(boot_input_token_portable_test PRIVATE TSE_SIMD_PORTA
 target_link_libraries(boot_input_token_portable_test PRIVATE tse_boot ${CMAKE_DL_LIBS})
 add_test(NAME boot_input_token_portable_test COMMAND boot_input_token_portable_test
   $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
+add_test(NAME boot_input_token_security_test COMMAND boot_input_token_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver --security)
+add_test(NAME boot_input_token_security_portable_test COMMAND boot_input_token_portable_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver --security)
 target_link_libraries(boot_input_objects_test PRIVATE tse_boot)
 add_test(NAME boot_input_objects_test COMMAND boot_input_objects_test
   $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)

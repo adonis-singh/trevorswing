@@ -12,7 +12,7 @@
 namespace {
 using namespace tse::boot;
 uint8_t* imageBase;
-std::array<uint8_t,0x7000> arena;
+std::vector<uint8_t> arena;
 template<class T>T read(uint64_t p,unsigned off=0){T v;std::memcpy(&v,reinterpret_cast<void*>(p+off),sizeof v);return v;}
 template<class T>void write(uint64_t p,unsigned off,T v){std::memcpy(reinterpret_cast<void*>(p+off),&v,sizeof v);}
 uint64_t base(){return reinterpret_cast<uint64_t>(imageBase);}
@@ -44,6 +44,7 @@ struct Event {
 std::vector<Event> events;
 unsigned trial,mode,allocations,failAllocation,next,uidCalls;
 bool mutate,valid,openMissing,realFile;
+bool security;
 uint32_t uid1,uid2,readCount;
 int32_t serviceError,setResult;
 FILE* actualFile;
@@ -59,10 +60,16 @@ void* allocate(size_t bytes){
         write(at(0xa00),0,read<uint32_t>(at(0xa00))^allocations);
         write(at(0xa00),8,read<uint32_t>(at(0xa00),8)^2u);
         write(at(0x400),0xc,read<uint32_t>(at(0x400),0xc)^allocations);
+        if(security&&mode==1){
+            write(at(0xd000),0,read<uint32_t>(at(0xd000))^4u);
+            write(at(0x1000),0x28,at(0x6000));
+        }
     }
     if(allocations==failAllocation)return nullptr;
-    if(bytes>0x180||next+0x180>arena.size())throw std::runtime_error("token fixture allocation range");
-    auto* p=reinterpret_cast<void*>(at(next));next+=0x180;return p;
+    const auto slot=security?0x800u:0x180u;
+    if(security&&bytes>slot)return nullptr;
+    if(bytes>slot||next+slot>arena.size())throw std::runtime_error("token fixture allocation range");
+    auto* p=reinterpret_cast<void*>(at(next));next+=slot;return p;
 }
 void deallocate(void* p){event(1,{reinterpret_cast<uint64_t>(p)});}
 void freeKernel(uint64_t p){event(2,{p});}
@@ -110,11 +117,16 @@ void bindLeaf(NativeElf& image,const char* name,uint64_t target){
 InputTokenState state(){return {luid(),localSid(),base()+0xb6ae0,{objects(),current(),error()}};}
 }
 int main(int argc,char** argv)try{
-    if(argc!=2)return 2;NativeElf image(argv[1]);imageBase=image.memory;
-    const std::array<std::pair<const char*,size_t>,11> roots{{
+    if(argc!=2&&!(argc==3&&std::string(argv[2])=="--security"))return 2;
+    security=argc==3;arena.resize(security?0x30000:0x7000);NativeElf image(argv[1]);imageBase=image.memory;
+    std::vector<std::pair<const char*,size_t>> roots{
         {"token_create_admin",0x3e4},{"create_default_dacl.constprop.0",0x6b},{"create_token",0x2ac},
         {"token_assign_label",0xe6},{"init_user_sid",0xfd},{"alloc_object",0xd1},{"mem_alloc",0x57},
-        {"memdup",0x58},{"grab_object",0x16},{"release_object",0x8e},{"token_destroy",0xa5}}};
+        {"memdup",0x58},{"grab_object",0x16},{"release_object",0x8e},{"token_destroy",0xa5}};
+    if(security)for(auto root:{std::pair{"sd_is_valid",size_t(0x11a)},std::pair{"acl_is_valid",size_t(0x7b)},
+        std::pair{"set_sd_defaults_from_token",size_t(0x4a)},std::pair{"set_sd_from_token_internal",size_t(0x5cf)},
+        std::pair{"replace_security_labels",size_t(0x308)},std::pair{"token_get_default_dacl",size_t(8)},
+        std::pair{"token_get_owner",size_t(8)},std::pair{"token_get_primary_group",size_t(8)}})roots.push_back(root);
     std::vector<std::vector<uint8_t>> bodies;
     for(const auto& [name,size]:roots){auto* p=image.memory+image.symbol(name);bodies.emplace_back(p,p+size);}
     parseNative=reinterpret_cast<decltype(parseNative)>(dlsym(RTLD_DEFAULT,"__isoc23_strtoull"));
@@ -124,7 +136,7 @@ int main(int argc,char** argv)try{
     image.bind("__isoc23_strtoull",&parse);image.bind("__errno_location",&errorNumber);image.bind("strerror",&errorString);
     image.bind("fprintf",&print);image.bind("__assert_fail",&assertion);
     bindLeaf(image,"free_kernel_objects",reinterpret_cast<uint64_t>(&freeKernel));bindLeaf(image,"unlink_named_object",reinterpret_cast<uint64_t>(&unlinkName));
-    bindLeaf(image,"sd_is_valid",reinterpret_cast<uint64_t>(&validDescriptor));bindLeaf(image,"set_sd_defaults_from_token",reinterpret_cast<uint64_t>(&setDescriptor));
+    if(!security){bindLeaf(image,"sd_is_valid",reinterpret_cast<uint64_t>(&validDescriptor));bindLeaf(image,"set_sd_defaults_from_token",reinterpret_cast<uint64_t>(&setDescriptor));}
     // Only actual native metadata pointers are relocated; token parents and destructor remain intact.
     write(base(),0xb6ae8,base()+0xb7c20);write(base(),0xb6b80,base()+0x68370);write(base(),0xb7dc0,reinterpret_cast<uint64_t>(stderr));
     const auto coldSid=localSid();const auto coldLuid=luid();
@@ -151,6 +163,103 @@ int main(int argc,char** argv)try{
     services.closeFile=[](auto f){return closeFile(reinterpret_cast<FILE*>(f));};services.parseUnsigned=parse;
     services.errorNumber=[](){return *errorNumber();};services.errorString=errorString;
     services.logError=[](auto fmt,auto msg){print(stderr,fmt,msg);};
+    if(security){
+        services.validDescriptor=validInputSecurityDescriptor;
+        services.setDescriptor=[&](auto object,auto descriptor,auto info,auto token){
+            auto s=state();return setInputSecurityDefaults(object,descriptor,info,token,s.objects,services.objects);
+        };
+        const auto nativeValid=reinterpret_cast<int32_t(*)(uint64_t,uint32_t)>(image.memory+image.symbol("sd_is_valid"));
+        const auto nativeSet=reinterpret_cast<int32_t(*)(uint64_t,uint64_t,uint32_t,uint64_t)>(image.memory+image.symbol("set_sd_defaults_from_token"));
+        std::signal(SIGSEGV,fault);std::mt19937_64 rng(0x688f03e530);uint64_t checks=0,bad=0,positives=0,zero=0,invalid=0,overflow=0,files=0;
+        auto check=[&](bool value,const char* what){++checks;if(!value){++bad;if(bad<8)std::fprintf(stderr,"security trial%u mode%u %s\n",trial,mode,what);}};
+        auto acl=[&](uint64_t p,uint32_t seed){
+            const auto count=seed%5;write(p,0,uint8_t(2+seed%4));write(p,4,uint16_t(count));uint32_t bytes=8;auto entry=p+8;
+            for(unsigned i=0;i<count;++i){
+                const auto size=uint16_t(20+4*((seed+i)%4));write(entry,0,uint8_t((seed+i)%5==4?17:(seed+i)%4));
+                write(entry,2,size);write(entry,8,uint16_t(1|uint16_t((size-16)/4)<<8));entry+=size;bytes+=size;
+            }
+            write(p,2,uint16_t(bytes));return bytes;
+        };
+        auto descriptor=[&](uint64_t p,uint32_t seed){
+            const uint32_t owner=seed%3?12+4*(seed%4):0,group=seed%4?12+4*((seed+1)%4):0;
+            write(p,0,uint32_t(rng()));write(p,4,owner);write(p,8,group);
+            if(owner)write(p+20,0,uint16_t(1|uint16_t((owner-8)/4)<<8));
+            if(group)write(p+20+owner,0,uint16_t(1|uint16_t((group-8)/4)<<8));
+            const auto sacl=seed%5?acl(p+20+owner+group,seed):0;
+            const auto dacl=seed%6?acl(p+20+owner+group+sacl,seed+2):0;
+            write(p,0xc,sacl);write(p,0x10,dacl);return 20u+owner+group+sacl+dacl;
+        };
+        for(trial=0;trial<6000;++trial){
+            for(auto& byte:arena)byte=uint8_t(rng());mode=trial%4;
+            current()=trial%3?at(0):0;error()=uint32_t(rng());luid()=rng();localSid()=coldSid;
+            objects()={base()+0xb7920,base()+0xb7920};write(base()+0xb7c20,0x28,uint32_t(7));write(base()+0xb7c20,0x30,uint32_t(12));
+            for(auto p:{at(0x400),at(0x480)}){write(p,0,uint16_t(0x501));write(p,6,uint16_t(0x500));}
+            write(at(0x1000),0x28,trial%3?at(0x2000):0);write(at(0x1000),0x90,at(0x400));write(at(0x1000),0x98,at(0x480));
+            write(at(0x1000),0xa8,at(0x6000));acl(at(0x6000),uint32_t(rng()));
+            descriptor(at(0x2000),trial/4+3);auto bytes=descriptor(at(0xd000),trial/4);
+            if(trial%17==1)write(at(0x1000),0x28,at(0xd000)); // old/input owner alias
+            uint32_t information=trial/4%32;uint64_t token=trial%11?at(0x1000):0;
+            if(mode==0){
+                switch(trial/4%14){
+                case 0:bytes=19;break;case 1:write(at(0xd000),4,uint32_t(0x404));break;
+                case 2:write(at(0xd000),8,uint32_t(0x404));break;case 3:write(at(0xd000),0xc,uint32_t(0xffff));break;
+                case 4:write(at(0xd000),0x10,uint32_t(0xffff));break;case 5:write(at(0xd000),4,uint32_t(7));break;
+                case 6:write(at(0xd000),8,uint32_t(7));break;case 7:write(at(0xd000)+20,1,uint8_t(0xff));break;
+                case 8:if(bytes)bytes-=1;break;default:break;
+                }
+            }
+            if(mode==1&&trial%257==1){
+                // Valid source-sized entries exceed the native merged ACL's65535-byte cap.
+                auto large=[&](uint64_t p,uint16_t length,uint8_t kind){
+                    write(p,0,std::array<uint32_t,5>{16,0,0,uint32_t(length)+8,0});
+                    write(p,20,uint8_t(2));write(p,24,uint16_t(1));write(p,28,kind);write(p,30,length);
+                };
+                large(at(0x2000),40000,0);large(at(0xd000),30000,17);write(at(0x1000),0x28,at(0x2000));information=16;
+            }
+            std::memcpy(reinterpret_cast<void*>(at(0x1300)),"0123456789abcdef",16);
+            uid1=uint32_t(rng());uid2=trial%7?uid1:uint32_t(rng());mutate=trial%3==0;valid=true;
+            openMissing=false;readCount=16;realFile=mode==3&&trial%97==0;files+=realFile;
+            failAllocation=trial%7==0?trial%39+1:0;
+            const auto initial=arena;const auto g=globals();
+            auto run=[&](bool original){
+                events.clear();allocations=uidCalls=0;next=0x18000;escaped=0;serviceError=EAGAIN;uint64_t result=0;
+                if(sigsetjmp(escape,1)==0){
+                    try{
+                        auto s=state();
+                        if(mode==0)result=original?nativeValid(at(0xd000),bytes):validInputSecurityDescriptor(at(0xd000),bytes);
+                        else if(mode==1)result=original?nativeSet(at(0x1000),at(0xd000),information,token):
+                            setInputSecurityDefaults(at(0x1000),at(0xd000),information,token,s.objects,services.objects);
+                        else if(mode==2)result=original?label(at(0x1000),at(0x400)):assignInputTokenLabel(at(0x1000),at(0x400),s,services);
+                        else{
+                            if(original)init();else initializeInputUserSid(s,services);
+                            result=original?admin(trial%2,trial,trial%4,trial%3):createInputAdminToken(trial%2,trial,trial%4,trial%3,s,services);
+                            if(result){if(original)release(result);else releaseInputObject(result,services.objects);}
+                        }
+                    }catch(const std::logic_error& e){
+                        if(std::string(e.what()).find("sd_is_valid")!=std::string::npos){event(14,{0x2fb},"sd_is_valid( sd, sd_size )");escaped=0x2fb;}
+                        else throw;
+                    }
+                }
+                return result;
+            };
+            const auto result=run(true);const auto expectedMemory=arena;const auto expectedGlobals=globals();const auto expectedEvents=events;const auto expectedEscape=escaped;
+            arena=initial;restore(g);const auto ported=run(false);
+            check(result==ported,"return");check(escaped==expectedEscape,"fault");check(arena==expectedMemory,"whole arena");
+            check(globals()==expectedGlobals,"globals");check(events==expectedEvents,"service state/order");
+            positives+=result!=0;zero+=result==0;invalid+=mode==0&&result==0;overflow+=expectedGlobals.error==0xc0000077;
+            if(bad){
+                for(size_t k=0;k<std::min(events.size(),expectedEvents.size());++k)if(!(events[k]==expectedEvents[k])){
+                    std::fprintf(stderr,"first event%zu native%u port%u\n",k,expectedEvents[k].kind,events[k].kind);break;}
+                for(size_t k=0;k<arena.size();++k)if(arena[k]!=expectedMemory[k]){std::fprintf(stderr,"first byte%zx native%02x port%02x\n",k,expectedMemory[k],arena[k]);break;}
+                break;
+            }
+        }
+        for(unsigned k=0;k<roots.size();++k)check(std::memcmp(image.memory+image.symbol(roots[k].first),bodies[k].data(),bodies[k].size())==0,"original body");
+        check(positives>3000&&zero>500&&invalid>500&&overflow>0&&files>5,"coverage");
+        std::printf("security %u cases/%llu whole-state/order checks/%llu mismatches; %llu positive/%llu zero/%llu invalid/%llu overflow/%llu actual files; %zu original bodies intact\n",
+            trial,(unsigned long long)checks,(unsigned long long)bad,(unsigned long long)positives,(unsigned long long)zero,
+            (unsigned long long)invalid,(unsigned long long)overflow,(unsigned long long)files,roots.size());return bad?1:0;
+    }
     std::signal(SIGSEGV,fault);std::mt19937_64 rng(0x6938068490);uint64_t checks=1,bad=0;
     uint64_t created=0,released=0,labels=0,guards=0,failures=0,realFiles=0;
     auto check=[&](bool value,const char* what){++checks;if(!value){++bad;if(bad<12)std::fprintf(stderr,"token trial%u mode%u %s\n",trial,mode,what);}};
