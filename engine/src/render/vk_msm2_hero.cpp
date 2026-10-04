@@ -123,10 +123,10 @@ void skinHeroMesh(Programs& gpu, const std::vector<uint32_t>& program, Msm2Mesh&
     gpu.compute(program, uint32_t(m.skinRecords.size() / 8), r);
 }
 
-void drawHeroMesh(Programs& gpu, Msm2Mesh& m, const Msm2Hero::Material& mat, HeroFrame& frame,
-                  HeroTargets& targets, uint32_t materialIndex, uint32_t objectIndex,
-                  HeroGpu::Mesh* resident, const DrawGpu::Material* material, const DrawGpu* residency) {
-    if (mat.vs.empty() || mat.ps.empty()) throw std::runtime_error("MSM2 hero material has no G-buffer pass: " + mat.path);
+namespace {
+void drawMesh(Programs& gpu,Msm2Mesh& m,const Msm2Hero::Material& mat,HeroFrame& frame,
+              uint32_t materialIndex,uint32_t objectIndex,HeroGpu::Mesh* resident,
+              const DrawGpu::Material* material,const DrawGpu* residency,const Programs::Draw& d) {
     if (frame.materials.size() < 24 * size_t(materialIndex + 1) || frame.objects.size() < 32 * size_t(objectIndex + 1) ||
         frame.dynamics.size() < 12 * size_t(objectIndex + 1)) throw std::runtime_error("MSM2 hero scene records missing");
     // MatDrawCB entry 0, MultiCustomMaterialCB, and BindlessDescriptorHeapCB (same graph texture/sampler units).
@@ -141,13 +141,15 @@ void drawHeroMesh(Programs& gpu, Msm2Mesh& m, const Msm2Hero::Material& mat, Her
     const auto drawSlot=[](const auto& resource) {
         const auto set=resource.at.set,binding=resource.at.binding;
         return (set==0&&(binding==1||binding==12||binding==13||binding==15))||
-               (set==1&&(binding==78||binding==79||binding==94||binding==97||
+               (set==1&&(binding==77||binding==78||binding==79||binding==94||binding==96||binding==97||
                          binding==101||binding==102||binding==103||binding==104));
     };
     std::erase_if(r.buffers,drawSlot);std::erase_if(r.images,drawSlot);
     std::erase_if(r.residentImages,drawSlot);std::erase_if(r.storageImages,drawSlot);
     r.buffers.insert(r.buffers.end(), {{{0, 1}, K::Uniform, &draw}, {{0, 12}, K::Uniform, &lodHint},
                                      {{0, 13}, K::Uniform, &materialConstants}, {{0, 15}, K::Uniform, &heapWords},
+                                     {{1, 77}, K::UniformTexel, &m.raw, VK_FORMAT_R8G8B8A8_UNORM},
+                                     {{1, 96}, K::UniformTexel, &m.raw, VK_FORMAT_R16G16B16A16_SFLOAT},
                                      {{1, 78}, K::UniformTexel, &m.vertices, VK_FORMAT_A2B10G10R10_UNORM_PACK32},
                                      {{1, 79}, K::UniformTexel, &m.vertices, VK_FORMAT_R16G16B16A16_SINT},
                                      {{1, 94}, K::UniformTexel, &m.previousVertices, VK_FORMAT_R16G16B16A16_SINT},
@@ -166,7 +168,7 @@ void drawHeroMesh(Programs& gpu, Msm2Mesh& m, const Msm2Hero::Material& mat, Her
         switch (buffer.at.binding) {
             case 78: case 79: buffer.resident = resident->vertices.get(); break;
             case 94: buffer.resident = resident->previousVertices.get(); break;
-            case 97: buffer.resident = resident->raw.get(); break;
+            case 77: case 96: case 97: buffer.resident = resident->raw.get(); break;
             case 101: buffer.resident = resident->subsets.get(); break;
         }
     }
@@ -191,28 +193,46 @@ void drawHeroMesh(Programs& gpu, Msm2Mesh& m, const Msm2Hero::Material& mat, Her
         s.at = {4, 0, i};
         r.samplers.push_back(s);
     }
+    gpu.draw(d,r);
+}
+}
+void drawHeroMesh(Programs& gpu, Msm2Mesh& m, const Msm2Hero::Material& mat, HeroFrame& frame,
+                  HeroTargets& targets, uint32_t materialIndex, uint32_t objectIndex,
+                  HeroGpu::Mesh* resident, const DrawGpu::Material* material, const DrawGpu* residency) {
+    if (mat.vs.empty() || mat.ps.empty()) throw std::runtime_error("MSM2 hero material has no G-buffer pass: " + mat.path);
     Programs::Draw d{&mat.vs, &mat.ps, 0, frame.width, frame.height, {}, &m.indices,
                      targets.resident ? nullptr : &targets.depth, targets.resident, frame.reversedDepth, resident ? resident->indices.get() : nullptr};
     d.nativeClipY=true;
     if (!targets.resident) for (size_t i = 0; i < 5; ++i) d.targets.push_back({kFormats[i], &targets.colour[i],
                                                       targets.colour[i].empty() ? nullptr : &targets.colour[i]});
-    gpu.draw(d, r);
+    drawMesh(gpu,m,mat,frame,materialIndex,objectIndex,resident,material,residency,d);
+}
+void drawHeroShadowMesh(Programs& gpu,Msm2Mesh& mesh,const Msm2Hero::Material& material,
+                        const Msm2ShadowProgram& program,HeroFrame& frame,Programs::Surface& depth,
+                        VkRect2D region,uint32_t materialIndex,uint32_t objectIndex,
+                        HeroGpu::Mesh* resident,const DrawGpu::Material* gpuMaterial,const DrawGpu* residency) {
+    if((program.flags&0xc0)||!program.ds.empty())throw std::invalid_argument("MSM2 displaced shadow pipeline is not hosted");
+    const auto bound=[&](uint32_t slot) {
+        const auto at=[&](const auto& resource){return resource.at.set==1&&resource.at.binding==slot;};
+        return std::any_of(frame.globals.buffers.begin(),frame.globals.buffers.end(),at)||
+               std::any_of(frame.globals.images.begin(),frame.globals.images.end(),at)||
+               std::any_of(frame.globals.residentImages.begin(),frame.globals.residentImages.end(),at);
+    };
+    if(((program.resources&1)&&!bound(32))||((program.resources&2)&&!bound(33)))
+        throw std::invalid_argument("MSM2 shadow source t32/t33 binding missing");
+    Programs::Draw draw{&program.vs,program.ps.empty()?nullptr:&program.ps,0,depth.width,depth.height,{},&mesh.indices};
+    draw.residentIndices=resident?resident->indices.get():nullptr;
+    draw.borrowedDepth=&depth;draw.region=region;
+    drawMesh(gpu,mesh,material,frame,materialIndex,objectIndex,resident,gpuMaterial,residency,draw);
 }
 
-uint32_t drawHero(Programs& gpu, const std::vector<uint32_t>& skinProgram, Msm2Hero& hero, HeroFrame& frame, HeroTargets& targets,
-                  HeroGpu* residency) {
-    if (residency && (residency->hero != &hero || !targets.resident)) throw std::runtime_error("resident hero/target set differs");
-    auto* resident = targets.resident;
-    const bool preserveDepth = targets.preserveDepth;
-    auto depth = preserveDepth && !resident ? std::move(targets.depth) : std::vector<uint32_t>{};
-    if (preserveDepth && ((resident && resident->depth.layout == VK_IMAGE_LAYOUT_UNDEFINED) || (!resident && depth.empty())))
-        throw std::runtime_error("MSM2 hero preserved depth is not initialized");
-    targets = {{}, std::move(depth), resident, preserveDepth};
-    if (resident) gpu.clearTargets(*resident, !preserveDepth, frame.reversedDepth ? 0.f : 1.f);
+void skinHero(Programs& gpu,const std::vector<uint32_t>& skinProgram,Msm2Hero& hero,HeroFrame& frame,
+               HeroGpu* residency) {
+    if(residency&&residency->hero!=&hero)throw std::invalid_argument("native skin residency differs");
     if (frame.skinMatrices.size() != hero.parts.size()) throw std::runtime_error("MSM2 hero part pose count differs");
     if (!frame.previousSkinMatrices.empty() && frame.previousSkinMatrices.size() != hero.parts.size())
         throw std::runtime_error("MSM2 hero prior part pose count differs");
-    uint32_t drawn = 0, materialBase = 0;
+
     for (size_t p = 0; p < hero.parts.size(); ++p) {
         auto& part = hero.parts[p];
         if (frame.skinMatrices[p].size() != part.model.joints.size()) throw std::runtime_error("MSM2 hero model joint count differs");
@@ -235,14 +255,36 @@ uint32_t drawHero(Programs& gpu, const std::vector<uint32_t>& skinProgram, Msm2H
             if (frame.previousSkinMatrices.empty() && !gpuPart) part.meshes[i].previousVertices = part.meshes[i].vertices;
             else skinHeroMesh(gpu, skinProgram, part.meshes[i], frame.previousSkinMatrices.empty() ? frame.skinMatrices[p] : frame.previousSkinMatrices[p],
                                true, mesh, gpuPart ? gpuPart->previousMatrices.get() : nullptr);
-            drawHeroMesh(gpu, part.meshes[i], part.materials[material], frame, targets, materialBase + material, uint32_t(p), mesh,
-                          gpuPart ? &gpuPart->materials.at(material) : nullptr, residency);
+        }
+    }
+}
+uint32_t drawHero(Programs& gpu, const std::vector<uint32_t>& skinProgram, Msm2Hero& hero, HeroFrame& frame, HeroTargets& targets,
+                  HeroGpu* residency,bool skinPrepared) {
+    if (residency && (residency->hero != &hero || !targets.resident)) throw std::runtime_error("resident hero/target set differs");
+    auto* resident = targets.resident;
+    const bool preserveDepth = targets.preserveDepth;
+    auto depth = preserveDepth && !resident ? std::move(targets.depth) : std::vector<uint32_t>{};
+    if (preserveDepth && ((resident && resident->depth.layout == VK_IMAGE_LAYOUT_UNDEFINED) || (!resident && depth.empty())))
+        throw std::runtime_error("MSM2 hero preserved depth is not initialized");
+    targets = {{}, std::move(depth), resident, preserveDepth};
+    if (resident) gpu.clearTargets(*resident, !preserveDepth, frame.reversedDepth ? 0.f : 1.f);
+    if(!skinPrepared)skinHero(gpu,skinProgram,hero,frame,residency);
+    else if(!residency)throw std::invalid_argument("prepared native skin must remain resident");
+    uint32_t drawn=0,materialBase=0;
+    for(size_t p=0;p<hero.parts.size();++p) {
+        auto& part=hero.parts[p];auto* gpuPart=residency?&residency->parts.at(p):nullptr;
+        for(size_t i=0;i<part.meshes.size();++i) {
+            const uint32_t material=part.model.meshes[i].material;
+            if(part.materials[material].vs.empty())continue;
+            drawHeroMesh(gpu,part.meshes[i],part.materials[material],frame,targets,materialBase+material,uint32_t(p),
+                         gpuPart?&gpuPart->meshes.at(i):nullptr,gpuPart?&gpuPart->materials.at(material):nullptr,residency);
             ++drawn;
         }
-        materialBase += uint32_t(part.materials.size());
+        materialBase+=uint32_t(part.materials.size());
     }
     return drawn;
 }
+
 
 HeroFrameGpu::HeroFrameGpu(Programs& gpu,const Msm2Hero& hero,uint32_t width,uint32_t height,
                             const std::string& install,const std::string& cache)
@@ -260,16 +302,47 @@ void HeroFrameGpu::resize(Programs& gpu,uint32_t width,uint32_t height) {
     HeroLighting newLighting(gpu,width,height);
     gbuffer=std::move(newGbuffer);shadow=std::move(newShadow);lighting=std::move(newLighting);
 }
+void HeroFrameGpu::loadCasters(const msm2::assets::Archives& archives,const std::string& install,const std::string& cache) {
+    for(const auto& part:suit.hero->parts)for(const auto& material:part.materials) {
+        if(material.vs.empty()||casters.contains(material.data.graph))continue;
+        const uint32_t count=msm2::programs::GraphPassCount(archives,material.data.graph);
+        if(!count)throw std::invalid_argument("native suit shadow graph has no passes");
+        std::vector<Msm2ShadowProgram> passes;
+        for(uint32_t index=0;index<count;++index)
+            passes.push_back(msm2ShadowProgram(archives,material.data.graph,install,cache,index));
+        casters.emplace(material.data.graph,std::move(passes));
+    }
+}
+uint32_t drawHeroCasters(Programs& gpu,Msm2Hero& hero,HeroFrame& frame,HeroFrameGpu& resident,
+                         Programs::Surface& depth,VkRect2D region,uint32_t graphPassIndex) {
+    if(resident.suit.hero!=&hero)throw std::invalid_argument("native caster residency differs");
+    uint32_t drawn=0,materialBase=0;
+    for(size_t p=0;p<hero.parts.size();++p) {
+        auto& part=hero.parts[p];auto& gpuPart=resident.suit.parts.at(p);
+        for(size_t mesh=0;mesh<part.meshes.size();++mesh) {
+            const uint32_t materialIndex=part.model.meshes[mesh].material;
+            const auto& material=part.materials.at(materialIndex);
+            if(material.vs.empty())continue;
+            const auto& passes=resident.casters.at(material.data.graph);
+            const auto& program=passes.at(std::min(size_t(graphPassIndex),passes.size()-1));
+            drawHeroShadowMesh(gpu,part.meshes[mesh],material,program,frame,depth,region,materialBase+materialIndex,
+                               uint32_t(p),&gpuPart.meshes.at(mesh),&gpuPart.materials.at(materialIndex),&resident.suit);
+            ++drawn;
+        }
+        materialBase+=uint32_t(part.materials.size());
+    }
+    return drawn;
+}
 uint32_t recordHeroFrame(Programs& gpu,Msm2Hero& hero,HeroFrame& frame,HeroFrameGpu& resident,
                          const HeroShadowFrame& shadowFrame,Programs::Surface& atlas,Programs::Surface& cloudNoise,
                          Programs::Surface& worldHdr,Programs::Surface& worldDepth,bool subsurface,
-                         std::span<const NativeMeshDraw> additional) {
+                         std::span<const NativeMeshDraw> additional,bool skinPrepared) {
     if(!gpu.recording())throw std::runtime_error("MSM2 hero frame requires an active GPU batch");
     if(frame.width!=resident.gbuffer->width||frame.height!=resident.gbuffer->height)
         throw std::runtime_error("MSM2 hero frame target size differs");
     gpu.copySurface(worldDepth,resident.gbuffer->depth);
     HeroTargets targets{{},{},resident.gbuffer.get(),true};
-    const auto drawn=drawHero(gpu,resident.skinProgram,hero,frame,targets,&resident.suit);
+    const auto drawn=drawHero(gpu,resident.skinProgram,hero,frame,targets,&resident.suit,skinPrepared);
     if(!additional.empty())frame.globals.residentImages.push_back({{1,32},&worldHdr}); // native web g_FrameBuffer
     for(const auto& draw:additional) {
         if(!draw.currentSkin.empty()) {

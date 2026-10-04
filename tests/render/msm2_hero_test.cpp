@@ -83,6 +83,39 @@ void checkViewport() {
     }
     std::printf("GTA viewport: %llu projection/depth/reconstruction checks, max %.6f pixels / %.6f metres\n",(unsigned long long)checks,maxPixel,maxWorld);
 }
+void checkShadowViewport() {
+    std::mt19937 random(0x5ad0);
+    uint64_t checks=0;
+    for(uint32_t test=0;test<10000;++test) {
+        std::array<uint32_t,152> source;for(auto& word:source)word=random();
+        std::array<float,16> projection;for(auto& v:projection)v=float(int(random()%33)-16)/256;
+        for(size_t origin:{size_t(12),size_t(60)})for(size_t c=0;c<3;++c)
+            source[origin+c]=bits(float(int(random()%1025)-512)/4);
+        const auto native=msm2ShadowViewport(source,projection);
+        for(size_t word=0;word<source.size();++word)if(word<16||word>=48) {
+            if(native[word]!=source[word])throw std::runtime_error("shadow bridge altered native viewport metadata");
+            ++checks;
+        }
+        for(size_t prior=0;prior<2;++prior) {
+            const size_t origin=prior?60:12,clip=prior?32:16;
+            const std::array<double,3> eye{std::bit_cast<float>(source[origin]),
+                                          -std::bit_cast<float>(source[origin+2]),std::bit_cast<float>(source[origin+1])};
+            for(uint32_t point=0;point<4;++point) {
+                std::array<double,3> world;for(auto& v:world)v=double(int(random()%1025)-512)/4;
+                const std::array<float,3> relative{float(world[0]-eye[0]),float(world[2]-eye[2]),float(-(world[1]-eye[1]))};
+                for(size_t component=0;component<4;++component) {
+                    double expected=projection[12+component];
+                    for(size_t c=0;c<3;++c)expected+=world[c]*projection[c*4+component];
+                    float actual=std::bit_cast<float>(native[clip+12+component]);
+                    for(size_t c=0;c<3;++c)actual+=relative[c]*std::bit_cast<float>(native[clip+c*4+component]);
+                    if(actual!=float(expected))throw std::runtime_error("GTA/MSM2 atlas projection differs");
+                    ++checks;
+                }
+            }
+        }
+    }
+    std::printf("GTA shadow viewport: %llu independent world/relative projection and untouched metadata checks/0\n",(unsigned long long)checks);
+}
 void save(const HeroTargets& t, uint32_t width, uint32_t height, const std::string& path) {
     // GBuffer1.x stores sqrt(linear RGB), R/G 8 bits and B 7, plus sheen; show the decoded linear RGB as sRGB.
     std::vector<uint8_t> rgb(size_t(width) * height * 3);
@@ -100,6 +133,7 @@ void save(const HeroTargets& t, uint32_t width, uint32_t height, const std::stri
 }
 int main(int argc, char** argv) {
     checkViewport();
+    checkShadowViewport();
     const std::string install = std::string(std::getenv("HOME")) + "/Games/MSM2";
     const msm2::assets::Archives archives(install);
     const Msm2LightingLookups lookups(archives,install);
@@ -152,6 +186,10 @@ int main(int argc, char** argv) {
         image.resident = globals.back().get();
     }
     auto resident = createHeroTargets(gpu, width, height);
+    auto caster = gpu.createTargets(width,height,{});
+    std::map<std::string,Msm2ShadowProgram> casterPrograms;
+    for(const auto& material:hero.parts[0].materials)if(!material.vs.empty())
+        casterPrograms.try_emplace(material.data.graph,msm2ShadowProgram(archives,material.data.graph,install,cache));
     const uint32_t copyShader[] = {
 #include "msm2_targets_test.comp.inc"
     };
@@ -221,6 +259,26 @@ int main(int argc, char** argv) {
         std::vector<uint32_t> copiedDepth;
         gpu.readTargets(*copied, copiedColour, copiedDepth);
         gpu.readTargets(*resident, retained.colour, retained.depth);
+        // The graph's standard position VS and its shadow/default VS are independently translated programs.
+        // Native D3D clip Y flips in the G-buffer view; the GTA atlas uses a positive viewport instead.
+        const auto casterBefore=gpu.stats();
+        const auto casterCb=context.begin();gpu.beginBatch(casterCb);gpu.clearTargets(*caster);
+        for(size_t m=0;m<hero.parts[0].meshes.size();++m) {
+            auto& part=hero.parts[0];const uint32_t material=part.model.meshes[m].material;
+            if(part.materials[material].vs.empty())continue;
+            drawHeroShadowMesh(gpu,part.meshes[m],part.materials[material],casterPrograms.at(part.materials[material].data.graph),
+                               frame,caster->depth,{{0,0},{width,height}},material,0,&residentHero.parts[0].meshes[m],
+                               &residentHero.parts[0].materials[material],&residentHero);
+        }
+        auto casterRetained=gpu.endBatch();context.submitWait(casterCb);casterRetained.reset();
+        if(gpu.stats().imageReadbacks!=casterBefore.imageReadbacks || gpu.stats().imageUploads!=casterBefore.imageUploads ||
+           gpu.stats().submissions!=casterBefore.submissions)throw std::runtime_error("native shadow caster performed a CPU round trip");
+        std::vector<uint32_t> casterDepth;gpu.readTargets(*caster,{},casterDepth);
+        size_t casterDifferences=0;
+        for(uint32_t y=0;y<height;++y)for(uint32_t x=0;x<width;++x)
+            casterDifferences+=casterDepth[y*width+x]!=actual.depth[(height-1-y)*width+x];
+        std::printf("native shadow frame%d: %zu independently shaded depth words/%zu differences\n",f,casterDepth.size(),casterDifferences);
+        if(casterDifferences)throw std::runtime_error("native graph shadow position differs from independent G-buffer position");
         // Expand posed positions/normal/tangent/UV0 and each extra stream in the original triangle order. Separate
         // chunks keep local indices in u16; neither the original index array nor its vertex sharing survives.
         const auto& part = hero.parts[0];

@@ -14,6 +14,38 @@
 #include "lights.h"
 
 namespace tse {
+std::array<uint32_t,152> msm2ShadowViewport(std::array<uint32_t,152> viewport,
+                                          const std::array<float,16>& matrix) {
+    for(size_t prior=0;prior<2;++prior) {
+        const size_t origin=prior?60:12,clip=prior?32:16;
+        const float gx=std::bit_cast<float>(viewport[origin]),
+                    gy=-std::bit_cast<float>(viewport[origin+2]),gz=std::bit_cast<float>(viewport[origin+1]);
+        for(size_t component=0;component<4;++component) {
+            viewport[clip+component]=std::bit_cast<uint32_t>(matrix[component]);
+            viewport[clip+4+component]=std::bit_cast<uint32_t>(matrix[8+component]);
+            viewport[clip+8+component]=std::bit_cast<uint32_t>(-matrix[4+component]);
+            viewport[clip+12+component]=std::bit_cast<uint32_t>(
+                ((gx*matrix[component]+gy*matrix[4+component])+gz*matrix[8+component])+matrix[12+component]);
+        }
+    }
+    return viewport;
+}
+Msm2ShadowProgram msm2ShadowProgram(const msm2::assets::Archives& archives,const std::string& graph,
+                                   const std::string& install,const std::string& cache,uint32_t passIndex) {
+    using msm2::programs::Slot;
+    const auto source=msm2::programs::GraphPassSource(archives,graph,passIndex);
+    Msm2ShadowProgram out{source.flags,source.shadowResources,{},{},{}};
+    // 2aef9b8..9e8 uses C0BC55C VS_CustomMaterialMulti or C0BC564 LS_CustomMaterialMulti
+    // only when the shadow VS descriptor's native availability word is zero.
+    auto vs=msm2::programs::HasProgram(archives,graph,Slot::ShadowVs,passIndex)?
+        msm2::programs::GraphProgram(archives,graph,Slot::ShadowVs,passIndex):
+        msm2::programs::ExeProgram(install,(source.flags&0xc0)?"LS_CustomMaterialMulti":"VS_CustomMaterialMulti");
+    out.vs=msm2::programs::CachedTranslate(cache,vs);
+    for(auto [slot,destination]:{std::pair{Slot::ShadowPs,&out.ps},std::pair{Slot::ShadowDs,&out.ds}})
+        if(msm2::programs::HasProgram(archives,graph,slot,passIndex))
+            *destination=msm2::programs::CachedTranslate(cache,msm2::programs::GraphProgram(archives,graph,slot,passIndex));
+    return out;
+}
 Msm2ShadowPassGpu msm2ShadowPassGpu(std::span<const uint8_t> passes,uint32_t passIndex,uint32_t renderMode) {
     constexpr size_t stride=0x280;
     if(passes.empty()||passes.size()%stride||passes.size()/stride>255)

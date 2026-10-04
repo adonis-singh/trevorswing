@@ -48,6 +48,8 @@ public:
     Programs::Resources bindings(const std::array<uint32_t,152>& viewport,HeroEnvironment& environment,
                                  HeroLightLookup& lookup,Programs::Surface& gtaAo,Programs::Surface& gtaAtlas,
                                  Programs::Surface& gtaCloud);
+    // Before the atlas pass: source globals without sampling the atlas being written.
+    Programs::Resources casterBindings(const std::array<uint32_t,152>& viewport);
     std::span<const std::array<uint32_t,4>> bounds() const { return bounds_; }
 private:
     Programs& programs_;

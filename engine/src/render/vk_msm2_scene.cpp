@@ -138,6 +138,14 @@ void HeroScene::prepare(const LightingConstants& lighting,const Camera& camera,c
     }
     if(lights_.empty())lights_.resize(32); // valid empty descriptor; b6 word count is zero
 }
+Programs::Resources HeroScene::casterBindings(const std::array<uint32_t,152>& viewport) {
+    if(world_.empty())throw std::logic_error("MSM2 caster bindings before prepare");
+    viewport_.assign(viewport.begin(),viewport.end());
+    auto r=static_;
+    using K=Programs::BufferKind;
+    r.buffers.insert(r.buffers.end(),{{{0,0},K::Uniform,&viewport_},{{0,6},K::Uniform,&world_}});
+    return r;
+}
 Programs::Resources HeroScene::bindings(const std::array<uint32_t,152>& viewport,HeroEnvironment& environment,
                                        HeroLightLookup& lookup,Programs::Surface& ao,Programs::Surface& atlas,
                                        Programs::Surface& cloud) {

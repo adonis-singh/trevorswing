@@ -57,15 +57,23 @@ std::unique_ptr<Programs::Targets> createHeroTargets(Programs& gpu, uint32_t wid
 void skinHeroMesh(Programs& gpu, const std::vector<uint32_t>& program, Msm2Mesh& mesh, std::span<const Msm2Matrix> matrices,
                   bool previous = false, HeroGpu::Mesh* resident = nullptr, Programs::DeviceBuffer* matrixBuffer = nullptr);
 void setHeroPose(HeroFrame& frame, const Msm2Hero& hero, const msm2::pose::Pose& current, const msm2::pose::Pose* previous);
+// Prepare once before shadow casting; the later colour samples reuse these same current/prior GPU outputs.
+void skinHero(Programs& gpu,const std::vector<uint32_t>& skinProgram,Msm2Hero& hero,HeroFrame& frame,
+              HeroGpu* resident = nullptr);
 // Indexed G-buffer draw; targets preserve colour/depth across meshes. materialIndex selects the scene's MaterialView
 // record (the material's graph constants/textures come from material). The caller supplies every referenced global.
 void drawHeroMesh(Programs& gpu, Msm2Mesh& mesh, const Msm2Hero::Material& material, HeroFrame& frame,
                   HeroTargets& targets, uint32_t materialIndex, uint32_t objectIndex = 0,
                   HeroGpu::Mesh* resident = nullptr, const DrawGpu::Material* gpuMaterial = nullptr, const DrawGpu* residency = nullptr);
+void drawHeroShadowMesh(Programs& gpu,Msm2Mesh& mesh,const Msm2Hero::Material& material,
+                       const Msm2ShadowProgram& program,HeroFrame& frame,Programs::Surface& depth,
+                       VkRect2D region,uint32_t materialIndex,uint32_t objectIndex=0,
+                       HeroGpu::Mesh* resident=nullptr,const DrawGpu::Material* gpuMaterial=nullptr,
+                       const DrawGpu* residency=nullptr);
 // All parts of the chosen suit through their runtime-translated G-buffer programs. Returns the number of drawn
 // meshes; forward-only materials await the forward pass and are not included in that count.
 uint32_t drawHero(Programs& gpu, const std::vector<uint32_t>& skinProgram, Msm2Hero& hero, HeroFrame& frame, HeroTargets& targets,
-                  HeroGpu* resident = nullptr);
+                  HeroGpu* resident = nullptr,bool skinPrepared = false);
 
 // One selected suit and frame-size target set on the renderer's Programs device. Resize targets only after all
 // frame fences complete; static suit/program residency survives. CPU hero/context outlive this object.
@@ -75,10 +83,16 @@ struct HeroFrameGpu {
     std::vector<uint32_t> skinProgram;
     std::unique_ptr<Programs::Targets> gbuffer,shadow;
     HeroLighting lighting;
+    std::map<std::string,std::vector<Msm2ShadowProgram>> casters;
     HeroFrameGpu(Programs& gpu,const Msm2Hero& hero,uint32_t width,uint32_t height,
                  const std::string& install,const std::string& programCache);
     void resize(Programs& gpu,uint32_t width,uint32_t height);
+    void loadCasters(const msm2::assets::Archives& archives,const std::string& install,const std::string& cache);
 };
+// LOD0 suit meshes into one cascade region of the caller's initialized atlas. skinHero must already have
+// recorded this frame's skin outputs; no upload, readback or submission occurs here.
+uint32_t drawHeroCasters(Programs& gpu,Msm2Hero& hero,HeroFrame& frame,HeroFrameGpu& resident,
+                         Programs::Surface& depth,VkRect2D region,uint32_t graphPassIndex=0);
 // Additional native G-buffer meshes (e.g. procedural rope cores) in the same
 // scene registry and lighting pass. Dynamic geometry uses the fence-owned
 // Programs host-buffer pool; material constants/textures stay resident.
@@ -97,6 +111,6 @@ struct NativeMeshDraw {
 uint32_t recordHeroFrame(Programs& gpu,Msm2Hero& hero,HeroFrame& frame,HeroFrameGpu& resident,
                          const HeroShadowFrame& shadowFrame,Programs::Surface& gtaAtlas,Programs::Surface& gtaCloudNoise,
                          Programs::Surface& worldHdr,Programs::Surface& worldDepth,bool subsurface,
-                         std::span<const NativeMeshDraw> additional = {});
+                         std::span<const NativeMeshDraw> additional = {},bool skinPrepared=false);
 
 }  // namespace tse::vk

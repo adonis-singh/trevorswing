@@ -30,6 +30,10 @@ struct Msm2ViewportSettings {
 // GTA reversed-Z infinite perspective and {GTA x,z,-y} -> MSM2 world axes. No graphics API dependency.
 std::array<uint32_t,152> msm2Viewport(const Camera& camera, const Camera& previous,
                                     const Msm2ViewportSettings& settings);
+// GTA atlas world-to-clip matrix in its column-major GTA axes. Preserve native viewport metadata/origins;
+// replace current/prior clip matrices with the same shadow projection in MSM2 camera-relative axes.
+std::array<uint32_t,152> msm2ShadowViewport(std::array<uint32_t,152> viewport,
+                                          const std::array<float,16>& gtaWorldToClip);
 
 // SkinSSSCBuffer setup 2ab739f..2ab740f: reciprocal mask dimensions, half reciprocal camera projection.
 std::array<uint32_t,4> msm2SkinKernel(int32_t width,int32_t height,std::array<float,2> viewToScreen);
@@ -113,6 +117,14 @@ struct Msm2ShadowPassGpu {
     uint32_t displacementBits;
 };
 Msm2ShadowPassGpu msm2ShadowPassGpu(std::span<const uint8_t> passes,uint32_t passIndex,uint32_t renderMode);
+struct Msm2ShadowProgram {
+    uint64_t flags;
+    uint32_t resources;
+    std::vector<uint32_t> vs,ps,ds;
+};
+// Native graph slots11/12/13, with the installed 2aef9b8 VS default. An empty PS stays absent.
+Msm2ShadowProgram msm2ShadowProgram(const msm2::assets::Archives& archives,const std::string& graph,
+                                   const std::string& install,const std::string& cache,uint32_t passIndex=0);
 
 using Msm2SceneObject = std::array<uint8_t, 320>;
 // 0x2b16b20: initializes only the native fields; preserves the caller's unwritten bytes.
