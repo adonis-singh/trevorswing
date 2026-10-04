@@ -2109,6 +2109,18 @@ command-time and Run/Ground/Crawl7/7 CTests PASS. Broad native+portable400k tree
 Native actor-asset creation/refcount ownership contract handed to lead; metadata reader is separate from live
 manager-backed references. No Graph phase-only runtime/Feel claim.
 
+## 2026-10-04 09:53 — Normal-speed charge diagnostic (msm2-harness)
+
+User-reported Phase1 charge speed was the diagnostic pad's fixed1/30 clock at actual~60Hz:
+old hosted sim/QPC2.000748x. Published e5ca17fc4, one GTA boot, two natural420-row charges
+(no-dt device script and raw XInput without a plugin script) run at0.99972/0.99977x.
+Both flights take3.70s wall time versus old1.85s, retaining50m height/native physics.
+All840 controls/1511 clock rows match; both full2s upright landings pass.
+Replacement data/recordings/gta/phase1-charge-clock-1004/scene.mp4 preserves all1529 MKV
+relative packet timestamps exactly. Viewed9-sheet: Trevor launches/falls/lands/stands.
+Rawcamera6FAIL and missing MSM2 reference remain; diagnostic only, no READY/Feel.
+Evidence docs/log/msm2-harness.md and timing-audit.json/remux-audit.json beside the video.
+
 ## 2026-10-04 01:20 — Recording and validation timing fidelity (msm2-harness)
 
 Published c3979be8b fixes the existing calibrator's undefined onset-print variable: controlled30ms

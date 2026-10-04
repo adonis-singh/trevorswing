@@ -1770,3 +1770,42 @@ The originally proposed2c629b0 is an interior byte; chained native unwind instea
 locates2c61a80, called by2c66037/2c660f7 and2c4ce36 for260B view uniforms. Their
 separate R8/R9 sources still need role proof. Data: daily-final-view-census.json
 and native-viewport-source.asm. No render/runtime/gate changes or new game take.
+
+## 2026-10-04 09:53 — Correct normal-speed Phase 1 charged-jump diagnostic
+
+The user's charge-speed complaint on phase1-device-1004/scene.mkv was reproduced
+from saved clocks. Its fixed 1/30-second pad dt advanced hosted simulation once per
+actual approximately 1/60-second GTA frame: 8.299917 simulation seconds over
+4.148407 QPC seconds on aligned current-row intervals (2.000748x). The encoded
+video already preserved wall time; slowing that video would conceal the caller
+clock error. Host-integration independently checked the live six-frame clock.
+
+Reused capture_phase1_device.py with its bounded --charge-timing mode. One gta5b
+boot on published e5ca17fc4 / loaded core SHA1
+8167df6ff5d99fbe36eac3a9b7f5fc8f4b816354 recorded two natural charges: the same
+420 device rows with no dt column, then the same raw XInput rows without any plugin
+pad-script command. Controls retain native rawN/consumerN+1. No forced tasks or
+entry seeds; native traversal physics/tuning and the host clock were not scaled.
+The original scene/pads stay intact. Current source/core provenance is explicit;
+the old and new whole DLLs are not asserted identical.
+
+Both 360-row hosted intervals run at normal speed: 5.999830/6.001500 and
+6.000055/6.001429 simulation/QPC seconds. Airborne time is 3.699997/3.700677 and
+3.700164/3.701576 seconds, compared with the old 3.699963/1.852854. Both rise
+50m. All840 device controls and1511 six-frame clock comparisons match (CSV
+precision), with zero active host/input-dt differences. Each grounded hand-back
+has a complete two-second upright/no-fall/no-ragdoll window. Existing checks show
+712/720 animation rows playing, root-step max19.9deg and no invalid fall lines.
+
+Original NVENC scene.mkv has1529 packets/source-clock rows,25.419313 encoded
+seconds versus25.418158 source-monotonic seconds. scene.mp4 is a stream copy:
+all1529 relative packet timestamps match exactly; no speed filter/frame-rate
+conversion. Viewed nine-frame sheet.png: Trevor launches above the plaza, falls,
+lands and stands upright in both runs. Raw camera acceptance still has6 failures
+and there is no matched MSM2 side; this is a timing diagnostic, not READY or Feel
+acceptance. GTA and the brief quiet lock were released; no duplicate take/replay.
+
+Artifacts: data/recordings/gta/phase1-charge-clock-1004/{scene.mp4,sheet.png,
+timing-audit.json,remux-audit.json,session.json}; reproducible capture/clock audit
+in data/scratch/msm2-harness/charge-timing and the existing capture runner.
+Host-integration's independent review is charge-timing/live-clock-audit.json.
