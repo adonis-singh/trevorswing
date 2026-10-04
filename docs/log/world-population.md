@@ -354,3 +354,32 @@
 - CGameWorld c4f210 transfer still awaits ambient ACK; fullboot never returned and actual Game world
   caller/handles/residency remain gated. Next owned missing population budget stepd8cd20 is located
   (241instructions/1085B; actual13b9040/13d37b0 existing helpers must be reused). No live world/Feel claim.
+
+## 2026-10-04 02:30 — Live population budgets and canonical simulator composition
+
+- Published4ffb632b0e6020b238ef9632a46416661d7638ca Linux/WindowsPASS;14/14 shared entity,
+  registration,counter,C7 callback,AI-ABI and population-tuning testsPASS. Newd8cd20 direct+actualboot
+  each50000 cases/322376 controlled calls/250000 wholeCPU,heap,stack,globals,order checks0;
+  7143 nullzones,9520 sqrt imports,20713 positive budgets. Original1085B root remains unchanged.
+  The actual13b9040 quality interpolation and13d37b0 getter are reused on both routes. Settings,
+  model/player queries and sqrt import51226fc are controlled in the oracle and mandatory at runtime.
+  No pool,zone,model or residency state is initialized or supplied by a recording in the runtime.
+- Native zone/density/scale/type/count gates, integer wrap/rounding and quality caps match. Float
+  fixtures include signed zero,denormals,infinities and NaNs; nullzone still requires live quality
+  configuration. Native authored constants remain unchanged. Recipe lift_pools.sh exports this
+  budget step; publicPopulationTuning/fullCPU and BootWorldFrame dispatch share the one translation.
+  Existing parentCPopCycle proof still controlsd8cd20; it is not yet a complete live cycle proof.
+- Guest-stack comparisons now restore the identical pre-call stack before each translated run,
+  retaining only the original caller return slot. All12 C7 callbacks still match each240k/1.2M0.
+  Population-tuning-{pin.txt,suite.log,syntax.log,regenerate.log} retains numerical evidence.
+- Published6266036acd2a1c4340ef055bbfaf94145331f3b9 routes existing simulator1080ae0/1ec8f30/
+  1b44430/1077ec0/10768f0/10767e0 through the owner's canonical fullCPU API with actual nativeTeb
+  and retained TimerHost. Matching actualboot constructor/entity/borrowed/C7 subset3/3PASS;
+  simulator-bindings-{pin.txt,suite.log}. Native19-life/14-chain component evidence stays owner-held;
+  1b44430 remains actualGTA CPed/NPC only, with no Peter/Miles ragdoll choice or invocation.
+- Current publishedBootWorldFrame11void+57fullCPU roots. Queued38cb85f41 composes three published
+  articulated roots plus checked13th slice1dbeee0 via existing owner APIs, no body copies. Domain
+  history native+portable14.4M0 is separate from pending matching constructor/dispatch validation.
+- Engine-ambient explicitly ACKED c4f210 wrapper/oracle transfer02:29 (prior01:16/02:06 ACKs were
+  missed); no approval remains pending. Ambient retains the startup recipe/caller. Full startup
+  still has never returned, so actual Game world frame/handles/residency and Feel remain open.

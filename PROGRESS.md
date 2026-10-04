@@ -1774,6 +1774,14 @@ Six checked slice+two bounds roots composed through owner APIs (11void+51fullCPU
 proofs separate. Native fullboot/world caller/handles/residency pending, no liveframe/Feel claim.
 Evidence scratch/world-population/world-complete-suite.log and docs/log/world-population.md.
 
+2026-10-04 02:30 world-population:4ffb632b0 Linux/WindowsPASS,14/14 shared testsPASS.
+Newd8cd20 direct+actualboot each50k cases/322376 controlled calls/250k CPU/heap/stack/globals/order
+checks0;actual quality interpolation/getter reused,7143 nullzones/9520 sqrt imports/20713 positive
+budgets. Identical pre-call guest stacks now restored;C7 twelve roots retain1.2M0 each. Canonical
+simulator6 routes actualTEB+TimerHost composed6266036ac,constructor/entity subset3/3PASS,11void+
+57fullCPU roots. c4f210 transfer explicitlyACKED;native boot/world handles still pending,no liveframe/
+Feel. Evidence population-tuning-suite.log,simulator-bindings-suite.log and docs/log/world-population.md.
+
 
 ## 2026-10-04 01:42 — vehicle handling/input/task boot boundaries
 
