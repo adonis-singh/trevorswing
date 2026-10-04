@@ -1169,3 +1169,24 @@ asset resource38/40 loading/placement/release and component startup remain neede
 for Game identity; no metadataAssetId sender or manufactured actor is installed.
 Evidence data/scratch/lead/game-loop/actor-storage/{revision.txt,headcheck.log,
 checks.log}; full oracle counts in the published build Testing/Temporary/LastTest.log.
+
+2026-10-04 03:31 — Run motion's current-clip lookup before early return
+
+Native13031ed resolves graph+70 through Handle_Get/28b6720 before testing
+flags150bit1. The result is unused, including phase3's mover-velocity return.
+RunMotion omitted this boundary; the replay only consumed it in GraphTime,
+causing fresh zip_back6301 to desync. MotionClipLookup now runs at the native
+point, its reader consumes rn_cliplookup explicitly, and HostRun uses actual
+graph.Current(0), retaining missing/current semantics. Host-integration approved
+this one-method transfer03:27; other host/graph work remains with its owner.
+
+Shared4e5970e6a Linux/WindowsPASS; Run motion/frame original oracles20M checks0
+(11M/9M), including new current-lookup counts and handle/lookup/time/velocity
+order, plus run_host/ground_host:4/4PASS. No movement arithmetic changed.
+Fresh five-session replay158226checks/188FAIL,zero desync. zip_back54167/70
+(old pinned54103/330 withtwo6301 desyncs; prior phase repair also contributes);
+fall697/2,Peter41632/8,ground51973/87,dodge9757/21 unchanged from43130.
+Remaining message timestamp108,straight blend258,frame flag138 are explicit.
+No post-state input, masks, frozen recording edits, full34 repeat or Feel claim.
+Evidence data/scratch/lead/run-boundaries/motion-lookup/{headcheck.log,oracles.log,
+regression.log}; zip-back-input-audit.json retains actual6301 native call order.
