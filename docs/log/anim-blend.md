@@ -2114,3 +2114,34 @@ owned Actor nor actual global clock can be handed off yet. Owned graph binding
 integration must preserve this prerequisite. Harness's three retained binding PRE
 gaps and target Miles6eb97095 emission remain unavailable; next-natural spec is
 already on main. No whole-graph, live factory or Feel claim.
+
+### 2026-10-04 11:25 — Shared Actor/cloth bitmap allocation
+
+`msm2/bitmap.h` exposes complete312af80 Allocate and312b8b0 UpdateSummary.
+The native0x28-byte header borrows three64-bit arrays (top/middle full-word
+summaries and occupied leaves), capacity/count/highest index/peak count. Bit0
+is the MSB. Search preserves native32-bit wrapped capacity rounding, signed
+bounds/counters, full-word propagation, no-write edges and aliased-array order.
+This helper allocates slots, not heap memory; actual backing initialization and
+lifetime remain caller-owned. Actor construction/hosting stays lead-owned.
+
+Normal `re/cloth/lift.sh` regeneration replaces both duplicate generated bodies
+with calls to the common API:388→386 functions,384 other bodies byte-exact;
+only setup2bdc220 and setter312b110 call sites change. Program constants remain
+unchanged. No manually patched generated source or new trace required.
+
+Shared36c754729 Linux/all-targets+Windows plugin PASS; bitmap native/portable,
+Actor pool/storage and cloth creation/lifetime/task-graph/gravity/finish-load
+9/9PASS16.71s. Each bitmap oracle checks the unmodified original allocation
+and summary helper against the common body:40004 retained chains,175310 slot
+allocations/164954 exhausted calls,176000 direct summaries,20000 array aliases,
+80004 signed/extent guards,13575 top/48083 middle changes;1549052 whole-header/
+storage/result comparisons0. Cases cross64,4096,262144-bit boundaries and the
+actual112640 Actor capacity; no registry or heap answers substituted. Existing
+cloth300-frame native/lifted comparison16058400 floats0 and teardown baseline
+pass. Evidence data/scratch/anim-blend/bitmap/{regen-audit.json,headcheck.log,
+shared-tests.log}, exact CTest LastTest.log under the published SHA.
+
+Actor bitmap API is ready for the lead. Actual Actor resource/pool/component
+producer, graph binding PRE gaps and Miles6eb97095 emission remain required;
+no whole-graph or live Actor/Feel claim.

@@ -3440,6 +3440,14 @@ order0,2550aliases/18510notifications/33305deletes. Original parent+name setters
 intact; allocator/catalogue/free-slot/insertion services required. Typed resource/
 Scene/loader/components/Game Actor stillopen,noFeel. Evidence actor-create.
 
+2026-10-04 11:25 — anim-blend: shared Actor/cloth bitmap312af80/312b8b0
+36c754729 Linux/Windows+9/9PASS16.71s; nativeportable each40004 retained chains/
+1549052 whole-header/storage/result checks0,175310 allocated/164954 exhausted/
+20000 aliases/80004 guards. Normal cloth relift removes2 duplicate bodies,384
+unrelated bodies exact; old creation/lifetime/gravity+Actor pool/storage pass.
+Actual bitmap backing/Actor producer remain required,no live/Feel. Evidence
+data/scratch/anim-blend/bitmap/{regen-audit.json,headcheck.log,shared-tests.log}.
+
 2026-10-04 11:05 — world-population: actualfile→schedule→zone/resource→bounds1d5a38e9a Linux/Windows+72/72PASS48.79s;fournewmodes1000each/7000wholeCPU-state-order0,1000bounds/941changedgroups each. Originalnative rootsintact/old68inputs retained. Protectedstartup/actualplatformclock/data/heap/model providers+Gameworld remainrequired,noFeel. Logs population-composed-shared-*.
 2026-10-04 11:16 — lead: native UID insertion3093650+doubled rehash d28bfa5de
 Linux/Windows+4/4PASS3.57s;nativeportable each90k/630k state+order0,57849growth/
