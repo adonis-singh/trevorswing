@@ -1903,3 +1903,31 @@ other earlier Settings checks retained. Failed logs preserved. Runtime
 registry/Actor pool/resource/component hosting still open; no live/Feel.
 Evidence settings-owned-source/notice-address. Next canonical UID-map backend
 3094670/3095570/3096df0/3096e80 closes four controlled storage dependencies.
+
+
+2026-10-04 10:38 — Canonical UID storage and composed Actor allocation
+
+2c62c7df7 ports3094670 size,3095570 setup,3096df0 clear and3096e80 marker.
+Full64-bit stride/wrapped signed capacity calculations match native; setup
+false preserves unused bytes, successful two fills retain pointer rereads,
+Clear's zero-count gate and32-bit row-size multiplication retained. Division
+by wrapped stride+8 remains an explicit required native-fault service.
+
+Initial fixture coverage failed because family1 and c%9==0 could never coincide;
+c71da057c fixes only test selection to(c/3)%9. All compared states were exact,
+failed logs retained. 61f1b2a6a restores all four original UID bodies in6000
+storage roots, replacing controlled numeric answers with canonical port calls
+only on the C++ side. The earlier12000 controlled-service mutation/failure
+cases remain. Original2ceb actor step/ResetPool and installed UCRT intact.
+
+Shared61f1b2a6ad3e1051096c284342baafd2a1e9b54a Linux/Windows+five testsPASS
+4.18s. Native+portable direct UID each60000 size/100000 retained map roots,
+460000 whole-state/result/fault checks0,14284 aliases/2565 DIV/4442 false
+setups/3704 zero-count gates. Actor storage each18000 roots/108000 whole-pool/
+heap/order/result/config checks0,6000 actual UID compositions,13477 failures/
+8632 callback config changes/7284 active-list aliases/1796 final-null outcomes.
+Two112640-capacity cases retained per path; complete Settings-derived capacity
+proof remains independentlyd4bb3fd8c. Actual allocators/resource loading/other
+manager storage/components/Game identity remain required; no full runtime or
+Feel claim. Evidence actor-{uid/count-gate,storage-uid}. Next actual manager
+lookup/release uses canonical64-bit-key lookup, never a metadataID as a pointer.

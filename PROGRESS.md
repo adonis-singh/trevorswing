@@ -3304,3 +3304,8 @@ shared4e5103974 all11modes18.9M checks0,5/5CTests6.28s,FULL45held/225engine0,
 profile/resource/vf118 outputscontrolled,nonlastowneronly.50vehicle roots,
 1290prior DD bodiesexact. No live/seats/IK/Game/Feel. Evidence
 construction/initialize/shared/verdict.json;docs/log/vehicle-runtime.md.
+2026-10-04 10:38 — lead: Actor UID closure+allocation61f1b2a6a Linux/Windows+
+5/5PASS4.18s. Nativeportable eachUID160k/460k checks0 incl14284aliases/2565DIV;
+storage18000/108000checks0,6000unpatchedUID compositions+old12000required-service
+cases. Actual resource/allocator/components/Game Actor stillrequired,noFeel.
+Evidence actor-storage-uid;docs/log/lead.md.
