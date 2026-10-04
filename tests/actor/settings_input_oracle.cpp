@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <stdexcept>
 #include <vector>
 #include <asm/prctl.h>
 #include <sys/syscall.h>
@@ -613,6 +614,39 @@ void MSABI NativeSettingsAssetField(void* field,const char* text,uint32_t bytes,
     assignmentServices.AssetField(field,text,bytes,hash,context);
 }
 void MSABI NativeAssignArray(Reader* r,uint32_t operation) {assignmentServices.Array(*r,operation);}
+
+//Complete installed text, intentionally one registered native container; absent containers use native null selection.
+struct SceneParser final : StatementEnv,ExpressionEnv,AssignmentEnv,IndexEnv {
+    const ContainerEntry* table{};std::span<const uint32_t> profiles;
+    int32_t count=1;
+    [[noreturn]] static void Unsupported() {throw std::logic_error("Scene scalar parser requested an unsupported storage service");}
+    [[noreturn]] void Fatal(Reader& r,const char* text) override {errors.Fatal(r,text);}
+    [[noreturn]] void DivisionFault(Reader& r) override {errors.DivisionFault(r);}
+    [[noreturn]] void FatalName(Reader& r,const char* text,uint32_t n,const char* name) override {errors.FatalName(r,text,n,name);}
+    void Warning(Reader& r,const char* text,uint32_t n,const char* name) override {errors.Warning(r,text,n,name);}
+    void* StructType(uint32_t) override {Unsupported();}
+    [[noreturn]] void ExpectedToken(Reader& r,uint32_t kind) override {expressionServices.ExpectedToken(r,kind);}
+    void* Allocate(void*,uint64_t,const char*,uint32_t) override {Unsupported();}
+    void Free(void*,void*) override {Unsupported();}
+    void* AllocateAlias(void*,uint64_t,uint32_t,uint32_t) override {Unsupported();}
+    bool IsProfileActive(const char* text,uint32_t n) override {return ProfileActive(text,n,profiles);}
+    int32_t SelectExpression(Reader& r) override {return msm2::settings::SelectExpression(r,count,table,*this);}
+    void Assignment(Reader& r) override {ParseAssignment(r,*this);}
+    void Index(Reader& r,const Token& index) override {SelectNamedIndex(r,index,*this);}
+    void* Insert(HashMap& map,uint32_t hash,Reader& r) override {return InsertMap(map,hash,r,*this);}
+    void* StructContext(void*,void*) override {Unsupported();}
+    uint32_t Append(void*,uint32_t*,uint32_t*,uint32_t,void*,void*) override {Unsupported();}
+    void Construct(void*,void*) override {Unsupported();}
+    void Initialize(void*,void*,void*) override {Unsupported();}
+    void String(void*,const char*,uint32_t,uint32_t,void*,bool) override {Unsupported();}
+    void StringField(void*,const char*,uint32_t,uint32_t,void*,bool) override {Unsupported();}
+    uint64_t AssetHash(const char*) override {Unsupported();}
+    void AssetField(void*,const char*,uint32_t,uint64_t,void*) override {Unsupported();}
+    void Array(Reader&,uint32_t) override {Unsupported();}
+    [[noreturn]] void ArgumentError(Reader& r,int32_t i,const char* a,int32_t n) override {assignmentServices.ArgumentError(r,i,a,n);}
+    [[noreturn]] void StringArgumentError(Reader& r,int32_t i,int32_t n) override {assignmentServices.StringArgumentError(r,i,n);}
+    [[noreturn]] void UnexpectedArrayToken(Reader& r,uint32_t kind) override {assignmentServices.UnexpectedArrayToken(r,kind);}
+};
 [[noreturn]] void MSABI NativeAssignExpected(Reader* r,uint32_t kind) {assignmentServices.ExpectedToken(*r,kind);}
 [[noreturn]] void MSABI NativeAssignFatal(Reader* r,const char* text,uint64_t first,const char* alias,uint32_t count) {
     if(std::strstr(text,"Insufficient arguments"))assignmentServices.ArgumentError(*r,int32_t(first),alias,int32_t(count));
@@ -3137,6 +3171,47 @@ int main() {
     }
     parserRunMode=0;tse::simd::setcsr(savedCsr);
     if(!parseFailures || !parseRestoreCalls) {std::puts("FAIL parser boundary failure coverage");return 1;}
+    //The complete decoded installed stream reaches actual Scene scalars without fabricated bindings for other containers.
+    std::memcpy(exe.at(0x3152290),originalExpressionCode.data(),originalExpressionCode.size());
+    std::memcpy(exe.at(0x31525b0),originalAssignmentCode.data(),originalAssignmentCode.size());
+    std::memcpy(exe.at(0x3152fe0),originalNamedIndexCode.data(),originalNamedIndexCode.size());
+    std::memcpy(exe.at(0x3150510),originalArrayCode.data(),originalArrayCode.size());
+    selectorMutation=0;expressionMutation=0;assignmentMutation=0;
+    SceneSettings parsedScene;SceneParser sceneParser;
+    Container sceneContainer{"Scene",&parsedScene,const_cast<uint8_t*>(sceneType),nullptr};
+    ContainerEntry sceneEntry{NameHash("Scene"),0,&sceneContainer};sceneParser.table=&sceneEntry;
+    *registryCount=1;registryTable=&sceneEntry;
+    const char* installedProfile=reinterpret_cast<const char*>(exe.at(0x52f48e8));
+    constexpr uint8_t nativeProfileCall[]{0x48,0x8d,0x0d};
+    if(std::memcmp(exe.at(0x37329f),nativeProfileCall,3) ||
+       uint64_t(exe.base+0x3732a6)+int64_t(exe.ref<int32_t>(0x3732a2))!=uint64_t(installedProfile)) {
+        std::puts("FAIL source installed profile pointer");return 1;
+    }
+    const char* sourceProfiles[]={"windows","final","nixxes","prod","spider-man2","game",installedProfile};
+    uint64_t sceneParses=0,sceneParseWarnings=0;int32_t installedActorMax=0;
+    for(unsigned c=0;c<16;++c) {
+        profiles.clear();
+        for(unsigned p=0;p<std::size(sourceProfiles);++p)if(c%8!=p+1)profiles.push_back(ProfileHash(sourceProfiles[p],std::strlen(sourceProfiles[p])));
+        std::sort(profiles.begin(),profiles.end());sceneParser.profiles=profiles;
+        *statementProfileCount=profiles.size();std::memcpy(statementProfiles,profiles.data(),profiles.size()*4);
+        ConstructSceneSettings(parsedScene);ResetSceneSettings(parsedScene);
+        const auto sceneSaved=parsedScene;
+        fatal=false;fatalText.clear();notices.clear();parserRunMode=1;tse::simd::setcsr(0x1f80);
+        const int32_t expected=nativeLoadBuffer(reinterpret_cast<const char*>(decoded.data()),embeddedSize,"embedded",nullptr,nullptr,c/8,nullptr);
+        const auto sceneExpected=parsedScene;const auto expectedNotices=notices;
+        const bool expectedFatal=fatal;const auto expectedText=fatalText;
+        parsedScene=sceneSaved;fatal=false;fatalText.clear();notices.clear();parserRunMode=2;tse::simd::setcsr(0x1f80);
+        const int32_t got=LoadBuffer(reinterpret_cast<const char*>(decoded.data()),embeddedSize,"embedded",nullptr,nullptr,c/8,nullptr,sceneParser);
+        checks+=5;
+        if(got!=expected || std::memcmp(&parsedScene,&sceneExpected,sizeof parsedScene) || notices!=expectedNotices || fatal!=expectedFatal || fatalText!=expectedText) {
+            std::printf("FAIL installed Scene parse%u result%d/%d scene+%zx warnings%zu/%zu fatal%d/%d\n",c,got,expected,
+                Difference(parsedScene.b,sceneExpected.b,sizeof parsedScene),notices.size(),expectedNotices.size(),fatal,expectedFatal);return 1;
+        }
+        if(c==8)installedActorMax=Read<int32_t>(parsedScene.b);
+        std::printf("settings installed Scene case%u result%d ActorMax%d warnings%zu fatal%d\n",c,got,Read<int32_t>(parsedScene.b),notices.size(),fatal);
+        ++sceneParses;sceneParseWarnings+=notices.size();
+    }
+    parserRunMode=0;tse::simd::setcsr(savedCsr);
     //30f7ef0 profile assembly uses unchanged3154000 +native extension/basename/lowercase bodies.
     //Only actual platform filename, UCRT observer and required system/parser services are boundaries.
     originalBootstrapLower=reinterpret_cast<LowerCaseFn>(crt.export_va("tolower"));
@@ -3258,6 +3333,8 @@ int main() {
     std::printf("settings parse boundary original: %llu callbacks/%llu bound roots/%llu loads/%llu failures/%llu actual native register restores;partial Reader+ordered providers+result+failure FPcontrol0\n",
         (unsigned long long)parseRoots,(unsigned long long)parseBoundRoots,(unsigned long long)parseLoads,
         (unsigned long long)parseFailures,(unsigned long long)parseRestoreCalls);
+    std::printf("settings installed Scene original: %llu complete-buffer parses/%llu missing-container notices0;actual profile ActorMax%d\n",
+        (unsigned long long)sceneParses,(unsigned long long)sceneParseWarnings,installedActorMax);
     std::printf("settings array root original: %llu calls/%llu fatals/%llu resets/%llu appends/%llu warnings/%llu substitutions/%llu strings;whole reader+array+owner+ordered typed services0\n",
         (unsigned long long)arrayRoots,(unsigned long long)arrayFatals,(unsigned long long)arrayResets,(unsigned long long)arrayAppends,
         (unsigned long long)arrayWarnings,(unsigned long long)arraySubstitutions,(unsigned long long)arrayStringWrites);
