@@ -1265,8 +1265,8 @@ void RemoveAudioEventObserver(uint8_t*& registry,uint32_t event,std::span<const 
                                AudioPlayingObserverEnv& env) {
   auto* node=RetainAudioRegistryContext(registry,event,0x268,env);
   if(!node)return;
-  //4e04d10 is a four-instruction leaf: active=node+58, object=null, info forwarded unchanged.
-  env.RemoveEventSubscriptions(node+0x58,nullptr,info);
+  //4e04d10: active=node+58, byte flag0, info forwarded unchanged.
+  env.RemoveEventSubscriptions(node+0x58,0,info);
   const auto prior=std::atomic_ref<uint32_t>(*reinterpret_cast<uint32_t*>(node+0x14)).fetch_sub(1,std::memory_order_seq_cst);
   if(prior==1)env.DestroyObserverContext(node);
 }

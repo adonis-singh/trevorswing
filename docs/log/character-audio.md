@@ -2600,3 +2600,25 @@ inputs unchanged; combined16,888,405checks0 per build. Logs event-subscription-
 outer-{oracle,portable}. Priorca6b733bc Linux/Windows+audio6/6PASS85.54s.
 Actual observer→outer→finalizer composition next; registry creation/Actor/time/
 thread/normal consumer/positioned PCM remain required.
+
+## 2026-10-04 18:00 actual event observer subscription lifetime
+
+Corrected AudioPlayingObserverEnv event-removal second argument from a mislabeled
+pointer to native uint8 flag (4e04d10 supplies0). Only owned header/cpp/oracle
+users changed; old mocks and proof inputs retained.
+
+Original4dbd1c0→4e04d10→4e01dd0→all lower/query bodies→4e15b10→4dac6e0→
+4da3730→4d8d380 now compared together. Finalizer/selector/source answers are NOT
+controlled. Eight actual c4 references with type3 ID arrays/source-owned nodes,
+40B borrowed hierarchy, native registry retention and vf3 release retained.
+Only required OS/vf3 boundaries controlled; actual registry startup mandatory.
+
+Each native/portable40k roots/160001 new0:10561 finalized/7911 drained/6322
+inline removed/1589 deferred/13334 locks/2432 signals/15199 destroyed/2106
+metadata aliases/1291 legal negatives/2353 missing. Whole observer/tree/reference/
+ID/source/free-list/guards/globals/order exact; input can alias reference+78,
+whose state98 write mutates kind during traversal. Separate heap/RNG preserves
+prior16,888,405 inputs. Combined17,048,406checks0 per build. Logs
+event-observer-lifetime-{oracle,portable}. Prior0f5e566eb Linux/Windows+audio6/6
+PASS89.92s. Actual Actor/time/metadata/banks/registry/thread/normal consumer/
+positioned PCM remain required; no live/audible/Feel claim.

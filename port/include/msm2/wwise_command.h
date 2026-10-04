@@ -356,7 +356,7 @@ struct AudioPlayingObserverEnv : AudioRegistryLockEnv {
   virtual void RemoveSubscriptions(uint8_t* active,uint8_t* deferred,std::span<const uint8_t,48> info,
                                     std::span<uint8_t,48> empty) = 0;
   virtual void ReleaseSubscriptions(uint8_t* deferred) = 0; //4e1c2d0
-  virtual void RemoveEventSubscriptions(uint8_t* active,uint8_t* object,std::span<const uint8_t,48> info) = 0; //4e01dd0
+  virtual void RemoveEventSubscriptions(uint8_t* active,uint8_t flag,std::span<const uint8_t,48> info) = 0; //4e01dd0
   virtual void DestroyObserverContext(uint8_t*) = 0; //actual event context vf3
 };
 void RemoveAudioObserverSubscriptions(std::span<uint8_t,0x60> node,std::span<const uint8_t,48> info,
