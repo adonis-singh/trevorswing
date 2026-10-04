@@ -3379,3 +3379,11 @@ Linux/Windows+nativeportable2/2PASS1.05s;each50k/400k state+order0,37729creates/
 5386activations/22697loads/5900fails/1767wraps. Realload index argument fixed
 (case1native5/port0); original bodies unchanged. Required actual record/name/
 loader/placement/components/Game Actor remainopen,noFeel. actor-acquire.
+
+2026-10-04 10:59 — engine-ambient: guarded population-cycle entry7c944d915
+Linux/Windows+nativeportable2/2PASS8.36s;each256 actuald8c8c0 entries/192retained/
+1539wholeCPU-16KiBStack-wholeImage-clock-continuation checks0,64RDTSC/64cached-time/
+256real5906b63 targets. Originalguards unpatched; decoder-only self-decrypted
+4-byte RDTSC slot +alternate fault-provider stack corrected. Requiredphysical
+clock/controller services remainexplicit; no bootreturn/liveworld.
+Evidence protection-corrected-shared.log;docs/log/engine-ambient.md.

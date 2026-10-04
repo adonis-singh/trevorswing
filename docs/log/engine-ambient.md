@@ -1417,3 +1417,13 @@ oracle guard code remains unpatched. Cause2: SIGSEGV clock handler used guest
 stack; alternate signal stack prevents unrelated Linux signal-frame writes.
 The full16KiB/whole-image comparison remains unchanged. Two syntax checks pass;
 changed-source shared rerun pending; failed protection-shared.log retained.
+
+Corrected606ba9092 published7c944d915 Linux/Windows PASS. Native+portable
+boot_protection tests2/2 PASS8.36s: each256 actualguard entries/192retained/1539
+wholeCPU-16KiBStack-wholeImage-clock-continuation checks0;64RDTSC+64shared-time
+reads+256actual5906b63 targets. Three absent-provider guards reject. No comparison
+bytes excluded; original guard code unpatched, only its clock reads controlled.
+Existing4 boot regressions passed onprior e12; no unrelated rerun. World/API
+and renderer hardware schema handedoff. Actual shared clock cadence/TSC/runtime
+controller binding remainrequired, boot hasNEVERreturned. Evidence
+boot/protection-corrected-shared.log; failedlog kept.

@@ -910,8 +910,11 @@ source-audited guards rewrite return slots to `5906b63`, whose prologue selects
 CPU state, native stale stack writes and image self-writes. Its source audit
 covers 1,350 cold/retained instructions across both entry alignments; unseen
 instructions stop explicitly. The selected controller is a required callback,
-owned by world-population, rather than an invented mode initializer. Native
-comparison is pending; no startup bypass or boot-return claim.
+owned by world-population, rather than an invented mode initializer. Shared7c944d915 native/portable each256 actual entries(192 retained),1,539
+whole-CPU/16KiB-stack/whole-image/clock/continuation checks,zero differences.
+Actual guard code is unpatched; only hardware reads are controlled. The original
+self-decrypted54fac four-byte RDTSC slot needs a checked decoder-only overlay;
+runtime validates either observed native layout. No startup bypass/boot return.
 
 `ProtectionServices` requires two physical clock readers and the actual
 controller. `timestampCounter` supplies the original RDTSC value; `systemTimeLow`
