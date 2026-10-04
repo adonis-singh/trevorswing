@@ -1,10 +1,13 @@
 // Original 29bf5a0 -> 29bf720 and 29bf510; registry/heap/references controlled,
 // original parents, temporary stack arrays and installed UCRT copies retained.
 #include "msm2/components.h"
+#include "msm2/settings.h"
 #include "pe.h"
 #include <asm/prctl.h>
 #include <algorithm>
 #include <array>
+#include <csetjmp>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -30,6 +33,17 @@ size_t allocationExtent;
 void* registry;
 uint32_t mutation,lookupIndex,releaseIndex;
 bool failed,missingAll;
+bool actualRegistry=false;
+msm2::settings::HashMap* typeMap;
+void* const* const* typeTable;
+msm2::settings::Reader mapReader;
+struct DivisionFault {};
+struct MapErrors final : msm2::settings::Errors {
+  [[noreturn]] void Fatal(msm2::settings::Reader&,const char*) override {std::abort();}
+  [[noreturn]] void DivisionFault(msm2::settings::Reader&) override {throw ::DivisionFault{};}
+} mapErrors;
+sigjmp_buf nativeFault;
+void DivisionSignal(int) {siglongjmp(nativeFault,1);}
 struct Event {
   uint32_t kind;uint64_t value;uint32_t alignment;std::string label;
   std::array<uint8_t,64> list;
@@ -44,6 +58,7 @@ struct Services final : msm2::components::Services {
     events.push_back(e);
   }
   void* LookupType(uint32_t hash) override {
+    if(actualRegistry)return msm2::components::LookupType(*typeMap,*typeTable,hash,mapReader,mapErrors);
     activeEntry=entries.data()+size_t(lookupIndex++)*32;
     Log(0,hash);
     if(mutation&1)Write<uint32_t>(activeEntry+0x18,Read<uint32_t>(activeEntry+0x18)&~1u);
@@ -130,6 +145,10 @@ int main() {
   exe.set_import("vcruntime140.dll!memcpy",reinterpret_cast<void*>(crt.export_va("memcpy")));
   exe.set_import("vcruntime140.dll!memset",reinterpret_cast<void*>(crt.export_va("memset")));
   registry=exe.at(0xbae4948);
+  typeMap=reinterpret_cast<msm2::settings::HashMap*>(registry);
+  typeTable=reinterpret_cast<void* const* const*>(exe.at(0xbae4930));
+  std::array<uint8_t,12> originalLookup;
+  std::copy_n(exe.at(0x29bfbe0),originalLookup.size(),originalLookup.begin());
   exe.patch_jump(0x29bfbe0,reinterpret_cast<void*>(&Lookup));
   exe.patch_jump(0x2af3e10,reinterpret_cast<void*>(&Allocate));
   exe.patch_jump(0x29ba8f0,reinterpret_cast<void*>(&Release));
@@ -199,4 +218,70 @@ int main() {
       (unsigned long long)roots,(unsigned long long)checks,(unsigned long long)lookups,(unsigned long long)allocations,
       (unsigned long long)failures,(unsigned long long)empty,(unsigned long long)releases,(unsigned long long)frees,
       (unsigned long long)liveRereads,(unsigned long long)extentWraps,(unsigned long long)aliasCases);
+  // Preserve every prior case. Compose the original registry wrapper and map
+  // search, with the actual map constructor/setup/insertion producing storage.
+  std::copy(originalLookup.begin(),originalLookup.end(),exe.at(0x29bfbe0));
+  const auto nativeLookup=reinterpret_cast<void*(MSABI*)(void*,uint32_t)>(exe.at(0x29bfbe0));
+  const auto nativeMapCtor=reinterpret_cast<void*(MSABI*)(void*)>(exe.at(0x3093290));
+  const auto nativeMapSetup=reinterpret_cast<bool(MSABI*)(void*,void*,uint64_t,uint64_t)>(exe.at(0x3095330));
+  const auto nativeInsert=reinterpret_cast<void*(MSABI*)(void*,uint32_t)>(exe.at(0x3093350));
+  constexpr uint32_t hashes[]{1,3,7,11,17,29,31,0xfffffff1};
+  auto setupRegistry=[&] {
+    nativeMapCtor(typeMap);
+    if(!nativeMapSetup(typeMap,memory.data()+250000,32*8,4))std::abort();
+    // Actual table remains a required runtime provider; this fixture owns its
+    // class pointers and publishes them into the original registry globals.
+    auto** table=reinterpret_cast<void**>(memory.data()+48000);
+    for(uint32_t i=0;i<std::size(hashes);++i) {
+      table[i]=i==2?nullptr:memory.data()+49000+i*32;
+      void* row=nativeInsert(typeMap,hashes[i]);if(!row)std::abort();Write(row,i);
+    }
+    exe.ref<void* const*>(0xbae4930)=table;
+  };
+  uint64_t directChecks=0,foundTypes=0,missingTypes=0,divisionFaults=0,composedRoots=0;
+  struct sigaction handler{};handler.sa_handler=DivisionSignal;sigemptyset(&handler.sa_mask);
+  if(sigaction(SIGFPE,&handler,nullptr))std::abort();
+  for(unsigned trial=0;trial<100000;++trial) {
+    Dirty(memory.data(),memory.size());setupRegistry();
+    const uint32_t hash=trial%17==0?0:trial%11==0?uint32_t(Random()):hashes[trial%std::size(hashes)];
+    if(trial%31==0)Write<void*>(typeMap->b,nullptr);
+    if(trial%29==0)Write<uint32_t>(typeMap->b+0x14,0);
+    const auto beforeMap=*typeMap;const auto beforeMemory=memory;
+    volatile uintptr_t expected=0;volatile bool expectedFault=false;
+    if(sigsetjmp(nativeFault,1))expectedFault=true;
+    else expected=uintptr_t(nativeLookup(registry,hash));
+    const auto expectedMap=*typeMap;const auto expectedMemory=memory;
+    *typeMap=beforeMap;memory=beforeMemory;
+    uintptr_t actual=0;bool actualFault=false;
+    try {actual=uintptr_t(msm2::components::LookupType(*typeMap,*typeTable,hash,mapReader,mapErrors));}
+    catch(const DivisionFault&) {actualFault=true;}
+    directChecks+=4;
+    if(actual!=expected || actualFault!=expectedFault || std::memcmp(typeMap,&expectedMap,sizeof expectedMap) || memory!=expectedMemory) {
+      std::printf("FAIL component type%u result%lx/%lx fault%d/%d\n",trial,actual,uintptr_t(expected),actualFault,bool(expectedFault));return 1;
+    }
+    foundTypes+=actual!=0;missingTypes+=!actual&&!actualFault;divisionFaults+=actualFault;
+  }
+  actualRegistry=true;
+  for(unsigned trial=0;trial<10000;++trial) {
+    Dirty(list.data(),list.size());Dirty(entries.data(),entries.size());Dirty(memory.data(),memory.size());setupRegistry();
+    allocation=memory.data()+65536;allocationExtent=memory.size()-65536;
+    mutation=trial%16;failed=trial%13==0;missingAll=false;const int32_t count=trial%17;
+    for(int32_t i=0;i<count;++i) {
+      auto* e=entries.data()+i*32;
+      Write<uint32_t>(e+0xc,(trial+i)%7==0?0:hashes[(trial+i)%std::size(hashes)]);
+      Write<uint32_t>(e+0x18,i%7==0?0:trial%64);Write<uint32_t>(e+0x14,i*512);
+    }
+    Compare([&] {return nativeInit(list.data(),entries.data(),count,memory.data());},
+      [&] {return msm2::components::Init(list.data(),entries.data(),count,memory.data(),services);},"actual registry",trial);
+    ++composedRoots;
+    Compare([&] {nativeDestroy(list.data());return true;},
+      [&] {msm2::components::Destroy(list.data(),services);return true;},"actual registry destroy",trial);
+    ++composedRoots;
+  }
+  if(!foundTypes || !missingTypes || !divisionFaults)std::abort();
+  std::printf("component actual registry:100000 direct/%llu CPU-storage-result-fault checks0;found%llu missing%llu DIV%llu;composed%llu roots\n",
+      (unsigned long long)directChecks,(unsigned long long)foundTypes,(unsigned long long)missingTypes,
+      (unsigned long long)divisionFaults,(unsigned long long)composedRoots);
+  std::printf("component combined:%llu retained roots/%llu state-order plus%llu direct lookup checks0\n",
+      (unsigned long long)roots,(unsigned long long)checks,(unsigned long long)directChecks);
 }

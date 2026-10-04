@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 
+namespace msm2::settings { struct HashMap; struct Reader; struct Errors; }
 namespace msm2::components {
 // ComponentPriusList: borrowed source +0, owned allocation +8, u16 count/+0x10
 // and allocation bytes/+0x12. Authored entries and allocated rows are 0x20 bytes.
@@ -16,4 +17,8 @@ bool Init(void* list, const void* entries, int32_t count, const void* backing, S
 bool InitPointers(void* list, const void* entries, const void* const* payloads,
                   int32_t count, const void* backing, Services&);  // 0x29bf720.
 void Destroy(void* list, Services&);  // 0x29bf510, held signed count, live allocation/free fields.
+// 0x29bfbe0: actual BAE4948 map and live BAE4930 table; reuse the canonical
+// 3093b20 map search. Reader/Errors supply its existing division-fault policy.
+void* LookupType(const settings::HashMap&, void* const* const& table, uint32_t hash,
+                 settings::Reader&, settings::Errors&);
 }  // namespace msm2::components

@@ -1,4 +1,5 @@
 #include "msm2/components.h"
+#include "msm2/settings.h"
 #include <cstring>
 #include <vector>
 
@@ -71,5 +72,10 @@ void Destroy(void* header,Services& services) {
   }
   if(Read<uint16_t>(list+0x12))services.Free(Read<void*>(list+8));
   Empty(list);
+}
+void* LookupType(const settings::HashMap& map,void* const* const& table,uint32_t hash,
+                 settings::Reader& reader,settings::Errors& errors) {
+  const void* slot=settings::FindMap(map,hash,reader,errors);
+  return slot?table[Read<uint32_t>(slot)]:nullptr;
 }
 }  // namespace msm2::components
