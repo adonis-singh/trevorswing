@@ -52,6 +52,75 @@ void DodgeManagerConstruct(DodgeManager& m, uint64_t componentVtable, uint64_t m
   for (const size_t offset : {0x1d38u, 0x1d54u, 0x1d60u, 0x1d84u}) set(m, offset, uint32_t{0});
 }
 
+void DodgeManagerInitialize(DodgeManager& m, DodgeInitializeWorkspace& w, DodgeInitializeEnv& env) {
+  if (!get<uint64_t>(m, 0x10)) throw std::logic_error("Dodge initialize requires its actual Actor");
+  uint8_t* cache = env.HeroPointerCache(get<uint64_t>(m, 0x10));
+  if (cache) {
+    const uint64_t self = reinterpret_cast<uintptr_t>(&m);
+    std::memcpy(cache + 0x168, &self, sizeof self);
+  }
+  set(m, 0x48, reinterpret_cast<uintptr_t>(cache));
+  for (const size_t offset : {0x1d3cu, 0x1d44u, 0x1d4cu}) set(m, offset, uint64_t{0});
+  set(m, 0x1d94, uint32_t{0x20000});
+  set(m, 0xa58, uint32_t{0});
+  set(m, 0x1ce4, uint64_t{0});
+  set(m, 0x1cec, uint64_t{0});
+  set(m, 0x1d08, uint64_t{0xc059000000000000});
+  for (const size_t offset : {0x1d10u, 0x1d18u, 0x1d30u, 0x1cf4u}) set(m, offset, uint64_t{0});
+  set(m, 0x1d00, uint32_t{0});
+  set(m, 0x1ce0, uint32_t{0});
+  set(m, 0x1cfc, uint32_t{0xbf800000});
+  set(m, 0x1d20, uint64_t{0});
+  set(m, 0x1d28, uint64_t{0});
+  set(m, 0x1adc, uint32_t{0});
+  m.b[0x1d8c] = 0;
+  set(m, 0x1d58, uint64_t{0});
+  for (const size_t offset : {0x1d68u, 0x1d70u, 0x1d78u}) set(m, offset, uint64_t{0xbff0000000000000});
+  set(m, 0x1d80, uint32_t{0});
+  m.b[0x1d98] = 0x10;
+  set(m, 0x1d88, uint32_t{0});
+  m.b[0x1d99] &= 0xf8;
+  set(m, 0x1d90, uint32_t{0});
+  std::memset(m.b + 0x58, 0, 0xa00);
+  std::memset(m.b + 0xa5c, 0, 0x1080);
+  env.PriusCall(0x3b2dd70, w.incoming);
+  env.PriusCall(0x3b39b80, w.incoming);
+  uint8_t* damage = env.CreateComponent(get<uint64_t>(m, 0x10), 0xc218410, w.incoming);
+  if (!damage) throw std::logic_error("Dodge initialize requires its damage component");
+  env.DamageMode(damage, 0);
+  env.PriusCall(0x3b37030, w.incoming);
+  uint32_t handle;
+  std::memcpy(&handle, damage + 0x1c, sizeof handle);
+  set(m, 0x50, handle);
+  env.PriusCall(0x1b0fd50, w.parry);
+  const uint64_t parryVtable = env.NativeAddress(0x542a630);  //LEA1083b54; retained through all subscriptions
+  std::memcpy(w.parry, &parryVtable, sizeof parryVtable);
+  w.parry[0x50] = 1;
+  env.PriusCall(0x1b1d950, w.parry);
+  uint8_t* parry = env.CreateComponent(get<uint64_t>(m, 0x10), 0xb1f23d0, w.parry);
+  if (!parry) throw std::logic_error("Dodge initialize requires its parry component");
+  std::memcpy(&handle, parry + 0x1c, sizeof handle);
+  set(m, 0x1d54, handle);
+  const auto put = []<class T>(uint8_t* out, size_t offset, T value) { std::memcpy(out + offset, &value, sizeof value); };
+  struct Handler { uint32_t routine, message, flags; };
+  for (const Handler h : {Handler{0x1087ee0, 0xc26b818, 0x10101}, {0x1087cc0, 0xba86f28, 0},
+                          {0x1087e20, 0xba4a780, 0}, {0x1087da0, 0xba4a7a8, 0x10001}}) {
+    put(w.delegate, 0, env.NativeAddress(h.routine));
+    put(w.delegate, 8, uint64_t{0});
+    put(w.delegate, 0x10, uint32_t{0});
+    put(w.descriptor, 0x20, uint64_t{0});
+    put(w.descriptor, 0x28, h.flags);
+    std::memcpy(w.descriptor, w.delegate, sizeof w.delegate);
+    put(w.descriptor, 0x18, env.MessageType(h.message));
+    env.Subscribe(m, std::span<uint8_t, 0x30>(w.descriptor, 0x30));
+  }
+  env.ClearDebugValue();
+  std::memcpy(w.parry, &parryVtable, sizeof parryVtable);
+  env.PriusCall(0x1b1a250, w.parry);
+  env.PriusCall(0x1b10370, w.parry);
+  env.PriusCall(0x3b2e740, w.incoming);
+}
+
 void DodgeManagerContinue(DodgeManager& m, double now, DodgeManagerEnv& env) {
   if (get<uint32_t>(m, 0x1d30) == 0) return;
   if (get<uint32_t>(m, 0x1d34) >= 2) set(m, 0x1d08, now);

@@ -531,6 +531,194 @@ void originalManagerConstructor() {
     std::printf("Dodge constructor: 100000 packed targets +100000 complete managers, 400003 checks/0; initialize remains required\n");
 }
 
+//Whole10839d0 caller against original code. Prius/Actor/message services are controlled;
+//unwritten local scratch is cloned from native PRE, never supplied to runtime.
+struct InitializeFixture final : st::DodgeInitializeEnv {
+    st::DodgeManager& manager;
+    uint64_t image;
+    std::array<uint8_t, 0x330> cache{};
+    std::array<std::array<uint8_t, 0xc0>, 2> actors{};
+    std::array<std::array<uint8_t, 0x20>, 2> components{};
+    std::array<uint8_t, 0x50> incomingDefaults{}, parryDefaults{};
+    std::array<uint64_t, 4> messages{};
+    st::DodgeInitializeWorkspace nativeWorkspace{};
+    std::array<uint8_t, 0x50> finalIncoming;
+    std::array<uint8_t, 0x58> finalParry;
+    std::vector<uint8_t> calls;
+    uint8_t* incoming = nullptr;
+    uint8_t* parry = nullptr;
+    bool native = false, hasCache = false, changeActor = false;
+    size_t subscriptions = 0;
+    static constexpr uint32_t globals[4] = {0xc26b818, 0xba86f28, 0xba4a780, 0xba4a7a8};
+    InitializeFixture(st::DodgeManager& m, uint64_t i) : manager(m), image(i) {}
+    template<class T> void record(T v) {
+        const auto* p = reinterpret_cast<const uint8_t*>(&v); calls.insert(calls.end(), p, p + sizeof v);
+    }
+    void bytes(std::span<uint8_t> s) { calls.insert(calls.end(), s.begin(), s.end()); }
+    uint32_t actorRole(uint64_t actor) {
+        for (uint32_t i = 0; i < actors.size(); ++i) if (actor == uintptr_t(actors[i].data())) return i;
+        throw std::logic_error("initializer used undeclared Actor");
+    }
+    uint8_t* HeroPointerCache(uint64_t actor) override {
+        record(uint32_t(0xf230a0)); record(actorRole(actor)); return hasCache ? cache.data() : nullptr;
+    }
+    void PriusCall(uint32_t rva, std::span<uint8_t> object) override {
+        record(rva); bytes(object);
+        if (rva == 0x3b2dd70) {
+            check(object.size() == 0x50, "incoming scope size"); incoming = object.data();
+            if (native) std::memcpy(nativeWorkspace.incoming, object.data(), object.size());
+            std::memcpy(object.data(), incomingDefaults.data(), 0x50);
+        } else if (rva == 0x1b0fd50) {
+            check(object.size() == 0x58, "parry scope size"); parry = object.data();
+            if (native) std::memcpy(nativeWorkspace.parry, object.data(), object.size());
+            std::memcpy(object.data(), parryDefaults.data(), 0x50);
+        } else if (rva == 0x3b39b80 || rva == 0x1b1d950) {
+            if (rva == 0x1b1d950)
+                check(get<uint64_t>(object.data(), 0) == image + 0x542a630 && object[0x50] == 1,
+                      "native parry scope vtable/flag before initialize");
+            object[0x28] ^= 0xb3;
+        } else if (rva == 0x3b37030) {
+            //Native reads the handle only after this callback, and rereads Actor for parry creation.
+            put(components[0].data(), 0x1c, get<uint32_t>(components[0].data(), 0x1c) ^ 0x78115e77);
+            if (changeActor) put(manager.b, 0x10, uintptr_t(actors[1].data()));
+            object[0x20] ^= 0x91;
+        } else if (rva == 0x1b1a250) {
+            check(get<uint64_t>(object.data(), 0) == image + 0x542a630, "parry vtable restored before scope cleanup");
+            put(object.data(), 0, image + 0x5616228);
+            object[0x30] ^= 0x5b;
+        } else if (rva == 0x1b10370 || rva == 0x3b2e740) {
+            object[0x40] ^= 0x79;
+        } else throw std::logic_error("undeclared initializer scoped call");
+        bytes(object);
+        if (rva == 0x3b2e740) {
+            //Capture while the original local objects are alive, before the native frame returns.
+            std::memcpy(finalIncoming.data(), incoming, finalIncoming.size());
+            std::memcpy(finalParry.data(), parry, finalParry.size());
+        }
+    }
+    uint8_t* CreateComponent(uint64_t actor, uint32_t cls, std::span<uint8_t> prius) override {
+        record(uint32_t(0x28a42c0)); record(actorRole(actor)); record(cls); bytes(prius);
+        check(cls == 0xc218410 || cls == 0xb1f23d0, "initializer actual component class");
+        if (cls == 0xb1f23d0) {
+            check(actorRole(actor) == uint32_t(changeActor), "Actor reread after incoming cleanup");
+            check(prius[0x50] == 1, "parry caller flag retained");
+        }
+        return components[cls == 0xc218410 ? 0 : 1].data();
+    }
+    void DamageMode(uint8_t* component, uint32_t mode) override {
+        check(component == components[0].data() && mode == 0, "initializer damage mode args");
+        record(uint32_t(0x341f170)); record(mode); component[0x18] ^= 0x17;
+    }
+    uint64_t NativeAddress(uint32_t rva) override { return image + rva; }
+    uint64_t MessageType(uint32_t rva) override {
+        check(std::find(std::begin(globals), std::end(globals), rva) != std::end(globals), "initializer registered message role");
+        return ts::Oracle::get().exe.ref<uint64_t>(rva);
+    }
+    void Subscribe(st::DodgeManager& self, std::span<uint8_t, 0x30> desc) override {
+        check(&self == &manager && subscriptions < 4, "initializer subscription lifetime/count");
+        record(uint32_t(0x29b9ef0)); bytes(desc);
+        if (native && subscriptions == 0) {
+            //Only these bytes are not written by10839d0; preserve the native caller PRE padding.
+            std::memcpy(nativeWorkspace.delegate + 0x14, desc.data() + 0x14, 4);
+            std::memcpy(nativeWorkspace.descriptor + 0x2c, desc.data() + 0x2c, 4);
+        }
+        //A message callback may change the retained Prius. The caller must restore its scope vtable.
+        put(parry, 0, uint64_t{0});
+        ++subscriptions;
+    }
+    void ClearDebugValue() override { record(uint32_t(0x2db0240)); }
+    void prepareGlobals() {
+        for (size_t i = 0; i < 4; ++i) ts::Oracle::get().exe.ref<uint64_t>(globals[i]) = uintptr_t(&messages[i]);
+    }
+};
+InitializeFixture* initializer = nullptr;
+#define MSABI __attribute__((ms_abi))
+MSABI void* initCache(void* actor) { return initializer->HeroPointerCache(uintptr_t(actor)); }
+template<uint32_t Rva> MSABI void* initPrius(void* object) {
+    constexpr size_t extent = Rva == 0x1b0fd50 || Rva == 0x1b1d950 || Rva == 0x1b1a250 || Rva == 0x1b10370 ? 0x58 : 0x50;
+    initializer->PriusCall(Rva, {static_cast<uint8_t*>(object), extent}); return object;
+}
+MSABI void* initComponent(void* actor, const void* cls, void* prius) {
+    const auto rva = uint32_t(uintptr_t(cls) - initializer->image);
+    return initializer->CreateComponent(uintptr_t(actor), rva, {static_cast<uint8_t*>(prius), rva == 0xc218410 ? 0x50u : 0x58u});
+}
+MSABI void initMode(void* component, uint32_t mode) { initializer->DamageMode(static_cast<uint8_t*>(component), mode); }
+MSABI void initSubscribe(void* self, void* desc) {
+    initializer->Subscribe(*static_cast<st::DodgeManager*>(self), std::span<uint8_t, 0x30>(static_cast<uint8_t*>(desc), 0x30));
+}
+MSABI void initDebug(void* object, uint32_t key, uint64_t value) {
+    check(uintptr_t(object) == initializer->image + 0x9f97420 && key == 10 && value == 0, "initializer debug arguments");
+    initializer->ClearDebugValue();
+}
+#undef MSABI
+void originalManagerInitialize() {
+    auto& original = ts::Oracle::get();
+    const auto image = uintptr_t(original.exe.base);
+    const std::pair<uint32_t, const void*> services[] = {
+        {0xf230a0, reinterpret_cast<const void*>(&initCache)},
+        {0x3b2dd70, reinterpret_cast<const void*>(&initPrius<0x3b2dd70>)},
+        {0x3b39b80, reinterpret_cast<const void*>(&initPrius<0x3b39b80>)},
+        {0x3b37030, reinterpret_cast<const void*>(&initPrius<0x3b37030>)},
+        {0x1b0fd50, reinterpret_cast<const void*>(&initPrius<0x1b0fd50>)},
+        {0x1b1d950, reinterpret_cast<const void*>(&initPrius<0x1b1d950>)},
+        {0x1b1a250, reinterpret_cast<const void*>(&initPrius<0x1b1a250>)},
+        {0x1b10370, reinterpret_cast<const void*>(&initPrius<0x1b10370>)},
+        {0x3b2e740, reinterpret_cast<const void*>(&initPrius<0x3b2e740>)},
+        {0x28a42c0, reinterpret_cast<const void*>(&initComponent)},
+        {0x341f170, reinterpret_cast<const void*>(&initMode)},
+        {0x29b9ef0, reinterpret_cast<const void*>(&initSubscribe)},
+        {0x2db0240, reinterpret_cast<const void*>(&initDebug)},
+    };
+    for (const auto& [rva, fn] : services) original.exe.patch_jump(rva, fn);
+    auto initializeOriginal = original.fn<__attribute__((ms_abi)) void (*)(void*)>(0x10839d0);
+    st::DodgeManager manager;
+    InitializeFixture fixture(manager, image);
+    initializer = &fixture;
+    uint64_t rng = 0x390100001080ull;
+    auto random = [&] { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return uint32_t(rng); };
+    const auto beforeChecks = checks;
+    std::memset(manager.b, 0x6d, sizeof manager.b);
+    put(manager.b, 0x10, uint64_t{0});
+    const auto withoutActor = manager;
+    st::DodgeInitializeWorkspace missingWorkspace{};
+    rejects([&] { st::DodgeManagerInitialize(manager, missingWorkspace, fixture); }, "initializer accepted missing Actor");
+    check(std::memcmp(&manager, &withoutActor, sizeof manager) == 0 && fixture.calls.empty(),
+          "missing Actor mutated initializer state or called services");
+    for (size_t i = 0; i < 50000; ++i) {
+        for (size_t off = 0; off < sizeof manager; off += 4) put(manager.b, off, random());
+        put(manager.b, 0x10, uintptr_t(fixture.actors[0].data()));
+        for (auto& comp : fixture.components) for (size_t off = 0; off < comp.size(); off += 4) put(comp.data(), off, random());
+        for (auto& v : fixture.cache) v = uint8_t(random());
+        for (auto& v : fixture.incomingDefaults) v = uint8_t(random());
+        for (auto& v : fixture.parryDefaults) v = uint8_t(random());
+        fixture.hasCache = i & 1; fixture.changeActor = i & 2;
+        const auto preManager = manager;
+        const auto preComponents = fixture.components;
+        const auto preCache = fixture.cache;
+        fixture.native = true; fixture.calls.clear(); fixture.subscriptions = 0; fixture.prepareGlobals();
+        initializeOriginal(&manager);
+        check(fixture.subscriptions == 4, "original initialized four subscriptions");
+        const auto nativeManager = manager;
+        const auto nativeComponents = fixture.components;
+        const auto nativeCache = fixture.cache;
+        const auto nativeCalls = fixture.calls;
+        const auto nativeIncoming = fixture.finalIncoming;
+        const auto nativeParry = fixture.finalParry;
+        st::DodgeInitializeWorkspace workspace = fixture.nativeWorkspace;
+        manager = preManager; fixture.components = preComponents; fixture.cache = preCache;
+        fixture.native = false; fixture.calls.clear(); fixture.subscriptions = 0; fixture.prepareGlobals();
+        st::DodgeManagerInitialize(manager, workspace, fixture);
+        check(std::memcmp(&manager, &nativeManager, sizeof manager) == 0, "initializer whole manager");
+        check(fixture.components == nativeComponents && fixture.cache == nativeCache, "initializer whole components/cache");
+        check(fixture.calls == nativeCalls, "initializer whole scoped inputs/descriptor/ordered args");
+        check(std::memcmp(workspace.incoming, nativeIncoming.data(), nativeIncoming.size()) == 0 &&
+              std::memcmp(workspace.parry, nativeParry.data(), nativeParry.size()) == 0, "initializer retained scope bytes");
+    }
+    initializer = nullptr;
+    std::printf("Dodge initialize: 50000 original callers/%llu checks0; controlled Prius/Actor/message services\n",
+                static_cast<unsigned long long>(checks - beforeChecks));
+}
+
 struct World final : msm2host::World {
     void gather(Vec3, float, std::vector<Volume>&) override {}
     bool ray(Vec3, Vec3, RayHit&) override { return false; }
@@ -697,6 +885,7 @@ int main(int argc, char** argv) {
         for (const char* hero : {"peter", "miles"}) lifecycle(argv[1], argv[2], *air, argv[4], captured, hero);
         originalBaseExit(argv[2]);
         originalManagerConstructor();
+        originalManagerInitialize();
         std::printf("dodge_binding: %llu checks, 0 failures; controlled terminal services, no live Actor claim\n",
                     static_cast<unsigned long long>(checks));
     } catch (const std::exception& e) { std::fprintf(stderr, "dodge_binding: %s\n", e.what()); return 1; }

@@ -13,6 +13,28 @@ void DodgeTargetConstruct(std::span<uint8_t, 0x80> target);
 //1084130. Vtables must be actual Component/manager metadata, not invented object identities.
 //Constructor leaves Actor+10/cache48 and many fields untouched;10839d0 initialize is still required.
 void DodgeManagerConstruct(DodgeManager& manager, uint64_t componentVtable, uint64_t managerVtable);
+//10839d0 local stack objects:50B incoming Prius,58B parry Prius,24B delegate and30B descriptor.
+//Caller owns initial scratch bytes; native writes only32 bits of delegate+10 and descriptor+28.
+struct DodgeInitializeWorkspace {
+  alignas(16) uint8_t incoming[0x50];
+  alignas(16) uint8_t parry[0x58];
+  alignas(16) uint8_t delegate[0x18];
+  uint8_t descriptor[0x30];
+};
+struct DodgeInitializeEnv {
+  virtual ~DodgeInitializeEnv() = default;
+  virtual uint8_t* HeroPointerCache(uint64_t actor) = 0;  //f230a0; actual cache or native null result
+  //Required scoped constructor/default/dtor services; retain the same object across all calls.
+  virtual void PriusCall(uint32_t routineRva, std::span<uint8_t> object) = 0;
+  virtual uint8_t* CreateComponent(uint64_t actor, uint32_t classInfoRva, std::span<uint8_t> prius) = 0;  //28a42c0
+  virtual void DamageMode(uint8_t* component, uint32_t mode) = 0;  //341f170(component,0)
+  virtual uint64_t NativeAddress(uint32_t rva) = 0;  //actual translated metadata/delegate address
+  virtual uint64_t MessageType(uint32_t globalRva) = 0;  //actual registered descriptor pointer value
+  virtual void Subscribe(DodgeManager& manager, std::span<uint8_t, 0x30> descriptor) = 0;  //29b9ef0
+  virtual void ClearDebugValue() = 0;  //2db0240(9f97420,10,0)
+};
+//Component vf0 only; actual Actor+10, component/DDL registry and message services must already exist.
+void DodgeManagerInitialize(DodgeManager& manager, DodgeInitializeWorkspace& workspace, DodgeInitializeEnv& env);
 struct DodgeManagerEnv {
   virtual ~DodgeManagerEnv() = default;
   virtual void ClearDebugValue() = 0;  // 2db0240(9f97420,10,0)
