@@ -1898,3 +1898,44 @@ Both are actual adjacent DAT1 bytes, not padding invented by the extractor.
 Source hashes/offsets are sync-boundary/endpoint-source.json; the original query
 oracle also checks every scalar byte for2685 clips. Frozen Run14 roots retain
 their independently copied metadata. No whole-graph or Feel promotion.
+
+### 2026-10-04 06:18 — Native tag fingerprint and binding lifecycle stage
+
+RefreshNativeBindings ports complete28d2b60 against its actual runtime/slot/instance
+layout. FingerprintTags ports28f3a60 and307b020's reflected CRC with native seed
+edb88320, dirty/empty flags, writable terminator and deaddead empty hash. The
+orchestrator preserves cached-hash gates, active/not-out predicate, held slot count,
+live next-slot links, old identity before Ready, allocation failure, clone/clock
+order, saved blend duration across insertion and the final live current-handle write.
+Registry, Ready, pool, clone, clock copy, insertion, blend and pin services are
+mandatory through BindingEnv; this does not fabricate an actor or pool.
+
+graph_binding_oracle patches only the nine actual CALL sites, retaining original
+clone28d9290, clock copy28dae90, BlendOut28daba0, BlendIn28dab40 and pin28dae00
+bodies. Registry/readiness/pool/insertion are controlled services with mutations
+across callbacks. Native vcruntime memory imports bind installed Wine UCRT exports;
+the initial unresolved-memset fixture failure is retained. Whole state includes
+all slots, original/allocated instances, blobs and current tables; call arguments,
+order and allocation counts are compared.100k tag sets plus50k retained lifecycle
+cases yield250000 checks0:178250 lookups,59743 Ready calls,25764 actual original
+clones,4330 null allocations. Zero/equal-cache gates and changed bindings are covered.
+
+Shared3b4373ef8 Linux/all-targets+Windows plugin PASS; registered binding CTest1/1
+PASS. Optional real-input oracle adds128 complete native tag-set comparisons,
+all0 differences. Peter63/Miles62 phase-only updates still match; totals444/438
+checks include two failed coverage counters for the same three changed-binding
+inputs. Both remain rc1. Logs binding-refresh/{headcheck,shared-test,shared-peter,
+shared-miles}.log. No actual live binding-refresh or whole-graph/Feel claim.
+
+Full insertion28cff60 audit shows actor28a8970/28a5340 clock minus runtime+420
+drives blend aging at28d0068. The binding path's request flag1 skips the first
+instance clock at28d041b; it is not an ordinary fresh class request. Native pool
+registration, insertion-side mutation and those clocks remain needed for the owned
+Graph adapter. Source proof retained-snapshots/binding-insert.asm; next-natural
+binding-stage lookup/Ready/post-refresh-tree contract binding-capture.md is ACKed
+and queued by harness32b21b35a. No immediate retake was requested.
+
+Live metadata publication is complete: source9e808be7c, atomic checked-stage
+replacement, Peter688b4bf2/Milese4f7684e SHA prefixes. publication.json records
+full hashes and1133/1269 extents; the only nonzero extensions are actual ab/a3
+bytes proved above. Frozen Run14 copied graph files remain unchanged.

@@ -2492,3 +2492,4 @@ checks0;45000 original CRT oracle calls, unbound rejection. Existing1.7M
 callback checks0 each, buffered600k/audio83140/entity3053 retained. Production
 fullCPU CRT provider remains required; boot never returned. Evidence
 data/scratch/engine-ambient/boot/ambient-math-shared.log.
+2026-10-04 06:18 — anim-blend: native tag fingerprint28f3a60 and binding lifecycle28d2b60 shared3b4373ef8 Linux/Windows+1/1PASS;100k tag sets+50k retained cases250000 checks0,25764 actual original clones/4330 allocation failures. Both new hero captures match128 tag sets and125 phase-only updates;3 binding-stage missing inputs remain rc1. Required registry/Ready/pool/insertion services and native actor-clock aging remain open for the owned Graph adapter. Live metadata1133Peter/1269Miles extents published atomically with actualab/a3 endpoint proof;frozenRun14 unchanged. No wholegraph/Feel promotion. docs/log/anim-blend.md.
