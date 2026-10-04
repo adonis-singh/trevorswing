@@ -510,3 +510,18 @@ name bytes remain untouched; summary parsing uses replacement decoding solely
 to extract ASCII counters. Full committed shared eight-hook replays on both
 routes follow. Evidence control/native-physics/{dev-verdict.json,dev-link-build.txt,
 dev-veh*.log}. No world boot/live driving/composed pose/IK/Feel claim.
+
+## 2026-10-04 02:24 — canonical articulated integrator services
+
+The four legacy cars-only stops at1cadef0/1cadf30/1cae5b0/1caebb0 now
+forward the actual fullCPU and pushed CALL return slot through mandatory
+TrafficServices. The physics owner exposed the latter three existing collider
+bodies via runPedPhysics;1cadef0 already exists in the retained boot dispatcher.
+No articulated body was copied or recreated. Regeneration changes only those
+four call statements and command metadata; all integrator calculations remain
+the same. The changed owned unit compiles with published-head flags.
+
+The existing veh-traffic-1 car corpus does not prove articulated vehicle
+execution. A committed shared direct+boot integrator regression follows; native
+articulated inputs/seat/IK and actual world startup remain explicit gaps.
+Evidence control/native-physics/articulated-{compile.log,build.txt,lift.log}.

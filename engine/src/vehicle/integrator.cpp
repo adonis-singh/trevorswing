@@ -8,6 +8,7 @@
 
 #include "tse/simd.h"
 #include "tse/vehicle.h"
+#include "tse/traffic.h"
 
 #include "../core/lifted/runtime.h"
 #include "../core/lifted/teb.h"

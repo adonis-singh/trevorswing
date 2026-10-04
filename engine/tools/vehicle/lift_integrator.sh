@@ -12,9 +12,11 @@ args=(
              e759ee e75a2a e75a8e e75aca f2a5b1 f2a768; do
       echo "--site $s=g[0]=static_cast<uint32_t>(subHandlingType(g[1]));"; done)
   --site 'f239b5=x[0]=simd::set_ss(archetypeSlot70(g[1]));'
-  # collider type != 0 (articulated) variants of the velocity/force setters: not used by cars
-  --call '1cadef0=liftUnreached(0x1cadef0);' --call '1cadf30=liftUnreached(0x1cadf30);' --call '1cae5b0=liftUnreached(0x1cae5b0);'
-  --call '1caebb0=liftUnreached(0x1caebb0);'
+  # Articulated velocity/force setters reuse the canonical physics/boot bodies with the actual CALL stack.
+  --call '1cadef0=tse::traffic::CallTrafficService(c,G(0x1cadef0),{entry_rsp});'
+  --call '1cadf30=tse::traffic::CallTrafficService(c,G(0x1cadf30),{entry_rsp});'
+  --call '1cae5b0=tse::traffic::CallTrafficService(c,G(0x1cae5b0),{entry_rsp});'
+  --call '1caebb0=tse::traffic::CallTrafficService(c,G(0x1caebb0),{entry_rsp});'
   # MSVC _Init_thread_header/_footer: GTA's thread (its TLS block, useTls) has initialised every static on this path
   --call '241a5bc=liftUnreached(0x241a5bc);' --call '241a624=liftUnreached(0x241a624);'
   # CRT (Wine ucrtbase)
