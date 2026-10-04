@@ -92,7 +92,7 @@ def wrap(a: float) -> float:
 def sides(gdir: Path, name: str) -> tuple[dict, dict, int, int, dict]:
     """script frame -> channel values for MSM2 and the host, the hand-over row, the end row, the config."""
     meta = json.loads((gdir / f"sbs_{name}.json").read_text())
-    cfg = json.loads((Path(__file__).parent / "sbs" / f"{name}.json").read_text())
+    cfg = meta  # sbs_host.run freezes the complete input configuration with this capture.
     sdir = sbs_host.ROOT / cfg["msm2"]
     export, s0 = sbs_host.msm2_export(sdir)
     recorded = sbs_host.msm2_rec(sdir)
@@ -159,7 +159,7 @@ def first_over(rows: list[tuple[int, object, object, bool]], run: int) -> dict:
 def answers(gdir: Path, name: str) -> list[str]:
     """answer_diff's output on the run's tse_game answers (gdir/answers_<cfg>/)."""
     meta = json.loads((gdir / f"sbs_{name}.json").read_text())
-    cfg = json.loads((Path(__file__).parent / "sbs" / f"{name}.json").read_text())
+    cfg = meta
     rows = {int(r["frame"]) - meta["padscript_start"]["frame"]: r for r in csv.DictReader(open(gdir / f"sbs_{name}.csv"))}
     r0, rh = rows[0], rows[meta["handover_row"] - 1]
     out = gdir / f"answers_{name}"
@@ -252,7 +252,7 @@ def compare(m: dict, g: dict, h: int, end: int, cfg: dict) -> dict:
 def report(gdir: Path, name: str) -> dict:
     out = compare(*sides(gdir, name))
     out["answers"] = answers(gdir, name)
-    cfg = json.loads((Path(__file__).parent / "sbs" / f"{name}.json").read_text())
+    cfg = json.loads((gdir / f"sbs_{name}.json").read_text())
     out["gta_answers"] = answer_diff(cfg, gdir / f"sbs_{name}_answers.bin")
     return out
 

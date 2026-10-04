@@ -1278,7 +1278,7 @@ def msm2seedgraph(sdir: Path, row: int, enter_hook: str, out: Path) -> None:
 
 def engine(tse_game: Path, gdir: Path, name: str, s_to: int | None) -> None:
     meta = json.loads((gdir / f"sbs_{name}.json").read_text())
-    cfg = json.loads((Path(__file__).parent / "sbs" / f"{name}.json").read_text())
+    cfg = meta
     s_to = cfg["window"][1] if s_to is None else s_to
     rows = {int(r["frame"]) - meta["padscript_start"]["frame"]: r for r in csv.DictReader(open(gdir / f"sbs_{name}.csv"))}
     r0, rh = rows[0], rows[meta["handover_row"] - 1]
@@ -1538,9 +1538,7 @@ def encode_pair(out: Path, ss: list[int], mv: dict, gv: dict, mframes, gframes, 
 
 def render(gdir: Path, name: str, s_from: int | None, s_to: int | None, out: Path | None) -> None:
     meta = json.loads((gdir / f"sbs_{name}.json").read_text())
-    cfg = json.loads((Path(__file__).parent / "sbs" / f"{name}.json").read_text())
-    if cfg["pad"] != meta["pad"]:
-        raise RuntimeError(f"sbs/{name}.json pad {cfg['pad']} differs from the run's {meta['pad']}")
+    cfg = meta  # The capture freezes its actual source, controls, seed and window.
     lsrc = ROOT / cfg["msm2"]
     mv, mt = msm2_side(lsrc)
     ltitle, lshort = f"MSM2 (real game), {cfg['hero'].capitalize()}", "MSM2"

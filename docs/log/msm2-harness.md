@@ -34,10 +34,22 @@
   viewed:binary frame identifiers/complements, not a character/render verdict.
   Stream-rate120 experiment also retained240/240 images without proving game
   image identity. Current evidence lives in scratch/msm2-harness/delivery-fall/.
-- Current host8bac3bf3e/core72f006 capture completes420 rows,318/327playing/root24.4°;
-  rawFeel retains2 camera failures and original geometry split131. Published host
-  commanded-camera telemetry9eb0ddee8 needs an actual confirming capture; source
-  and native displayed-view phase remain explicit. No READY or new Feel acceptance.
+- Full host125d7ead5/core95babe84a4c23d7cd6adcb6f0a8a196ba782b156 completed
+  phase1-fall-landing-20261004-202248:872 actual PAD/dt rows,427/437playing/root18.6°.
+  Saved written PADs match native f64 exactly; CSV872 input rows0 differences at
+  authored precision (initial audit wrongly inverted y; corrected, failed artifact
+  retained). Handback555→675 full2s onfoot/upright0fall/ragdoll/voice;5.267s total
+  tail. Viewed9-sheet:Trevorroofjump→Swing/release→crouchland→stand. Original raw
+  FollowFeel retains2entry cameraFAIL; independent actual next-rendered-camera
+  diagnostic passes unchanged limits. Actual native image/tick and passing SBS
+  remain required; no READY. Host/native camera source stages stay separate.
+- Capture-specific SBS readers now consume the configuration frozen in the actual
+  sbs_<name>.json, preserving source/PAD/window/seed instead of reopening mutable
+  tracked presets. Legacy7306 channel values exact; fresh753 derived rows work
+  without any tracked peter_fall_landing.json and do not inherit old split131.
+  Strict paired-frame guard still rejects every missing-reference/host case before
+  decoding. No numeric tolerance, recording, runtime or acceptance edits.
+
 
 ### Prior completed work and frozen failures
 
