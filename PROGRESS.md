@@ -2014,6 +2014,17 @@ still pending. Details and failed/corrected motion-reader logs:docs/log/engine-r
 
 - 2026-10-03 23:38 engine-ambient: Native window adapter904de0fc7 Linux/WindowsPASS;4 actual PlatformWindow creations/166 callback/live rectangle/style/DPI/rejection/lifetime checks0 on UI executor. Installed icon retained, construction callbacks run on requesting guest. Original GTA WndProc now reaches WM_CREATE input router6d8cdc/GetKeyboardLayout. Focus/position/message pump remain explicit gaps; boot has not returned. Evidence data/scratch/engine-ambient/boot/window-create-shared.log,boot-window-shared.log.
 
+2026-10-04 complete fur voxel batch429c7d4b0: native/portable100k roots each/
+210,247,824 storage/source/order/draw checks0;391302 entries/315350 draws,
+13044 nonpositive/10871 repeated/326079 ready callbacks/6689 late subsets/
+5116 null tables/4 extent guards. Original parent/selector/binder/cleanup tail
+unpatched; streaming and GPU terminal services controlled and still required.
+First fixture device slot4 collided with adjacent blend cache; corrected only
+new fixture to0..3,port unchanged,failed pin/GDB retained. Three shared checks
+PASS/all36 stage PNGs exact/Vulkan clean;viewed voxel/batch-address-fixed sheet:
+magenta/purple planes/projected triangles,no character. Actual full shader
+lighting/volume environment,streaming/Actor/frame and Feel remain open.
+
 ## 2026-10-04 00:01 — Phase 1 fresh camera entry (host-integration)
 
 Fresh GTA seeds now use the native previous-view camera activation, consumed
