@@ -19,6 +19,13 @@ namespace tse {
 namespace {
 #if !defined(_WIN32)
 thread_local uint32_t heapError=0;
+#else
+struct LastError {
+    uint32_t value=GetLastError();
+    void restore()const{SetLastError(value);}
+    void observe(){value=GetLastError();}
+    ~LastError(){restore();}
+};
 #endif
 void policy(bool supported){if(!supported)throw std::logic_error("private heap policy provider required");}
 constexpr uint64_t alignment=16;
@@ -88,10 +95,15 @@ void PlatformHeap::setError(uint32_t value) {
 #endif
 }
 void* PlatformHeap::create(uint32_t flags,uint64_t initial,uint64_t maximum) {
-    policy(!flags&&!maximum);std::lock_guard lock(impl_->mutex);
+    policy(!flags&&!maximum);
 #if defined(_WIN32)
-    auto handle=HeapCreate(flags,size_t(initial),size_t(maximum));if(!handle)return nullptr;
-    try{impl_->heaps.emplace(handle,true);}catch(...){HeapDestroy(handle);setError(8);return nullptr;}
+    LastError retained;
+#endif
+    std::lock_guard lock(impl_->mutex);
+#if defined(_WIN32)
+    retained.restore();auto handle=HeapCreate(flags,size_t(initial),size_t(maximum));retained.observe();
+    if(!handle)return nullptr;
+    try{impl_->heaps.emplace(handle,true);}catch(...){HeapDestroy(handle);retained.value=8;return nullptr;}
     return handle;
 #else
     try {
@@ -105,21 +117,28 @@ void* PlatformHeap::create(uint32_t flags,uint64_t initial,uint64_t maximum) {
 #endif
 }
 bool PlatformHeap::destroy(void* handle) {
+#if defined(_WIN32)
+    LastError retained;
+#endif
     std::lock_guard lock(impl_->mutex);
     // Installed HeapDestroy(NULL) succeeds, unlike freeing a foreign handle.
     if(!handle)return true;
     auto& heap=impl_->owned(handle);
 #if defined(_WIN32)
-    (void)heap;if(!HeapDestroy(handle))return false;
+    (void)heap;retained.restore();const auto result=HeapDestroy(handle);retained.observe();if(!result)return false;
 #else
     impl_->release(*heap);
 #endif
     impl_->heaps.erase(handle);return true;
 }
 void* PlatformHeap::allocate(void* handle,uint32_t flags,uint64_t bytes) {
-    policy(!(flags&~8u));std::lock_guard lock(impl_->mutex);auto& heap=impl_->owned(handle);
+    policy(!(flags&~8u));
 #if defined(_WIN32)
-    (void)heap;return HeapAlloc(handle,flags,size_t(bytes));
+    LastError retained;
+#endif
+    std::lock_guard lock(impl_->mutex);auto& heap=impl_->owned(handle);
+#if defined(_WIN32)
+    (void)heap;retained.restore();auto p=HeapAlloc(handle,flags,size_t(bytes));retained.observe();return p;
 #else
     if(bytes>uint64_t(std::numeric_limits<ptrdiff_t>::max())-alignment){setError(8);return nullptr;}
     const auto extent=(std::max(bytes,alignment)+alignment-1)&~(alignment-1);
@@ -150,9 +169,12 @@ bool PlatformHeap::free(void* handle,uint32_t flags,void* p) {
     policy(!flags);
     // RtlFreeHeap(NULL allocation) returns before inspecting the heap handle.
     if(!p)return true;
+#if defined(_WIN32)
+    LastError retained;
+#endif
     std::lock_guard lock(impl_->mutex);auto& heap=impl_->owned(handle);
 #if defined(_WIN32)
-    (void)heap;return HeapFree(handle,flags,p)!=0;
+    (void)heap;retained.restore();const auto result=HeapFree(handle,flags,p);retained.observe();return result!=0;
 #else
     const auto it=heap->allocations.find(p);
     if(it==heap->allocations.end())throw std::logic_error("live allocation from private heap required");
@@ -168,9 +190,13 @@ bool PlatformHeap::free(void* handle,uint32_t flags,void* p) {
 #endif
 }
 uint64_t PlatformHeap::size(void* handle,uint32_t flags,const void* p) {
-    policy(!flags);std::lock_guard lock(impl_->mutex);auto& heap=impl_->owned(handle);
+    policy(!flags);
 #if defined(_WIN32)
-    (void)heap;return uint64_t(HeapSize(handle,flags,p));
+    LastError retained;
+#endif
+    std::lock_guard lock(impl_->mutex);auto& heap=impl_->owned(handle);
+#if defined(_WIN32)
+    (void)heap;retained.restore();const auto result=HeapSize(handle,flags,p);retained.observe();return uint64_t(result);
 #else
     const auto it=heap->allocations.find(p);
     if(it==heap->allocations.end())throw std::logic_error("live allocation from private heap required");
