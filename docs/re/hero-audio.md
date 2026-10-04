@@ -505,3 +505,15 @@ public ToHalf3079ae0 fromwebmesh (render06:35 handoff). Tiny branch fixed intege
 RNE independent of caller mode (10447 initial failures). Native+portable100k/
 400001 payload/order/half-bit checks0,combinedcommands9100010/0;FPUstatus not
 compared. Actual callbackconsumer2d51090 andnormalconsumer/thread/Actor/PCM open.
+
+
+DrainSourceInstanceCallbacks ports complete2d51090 (151ins). Copies queue4B
+before consumption, then reads live occupancy. Completion releases nonloop or
+reloads loop via checked policy/SourcePost, clears first8B completion-list match,
+unregisters dialog, clears livebitmap/count, then rereads callback fields.
+Actual9f6a620 queue services required; no duplicate lifetime/consumer body.
+Native+portable3006 retained successfulposts/1486loops/12024 composedchecks0,
+combinedcommands9112035/0; fullheap/globals/guards/cross-stage order, original
+consumer+checked children intact. Actual Actor/banks/registry/thread/delay/normal
+consumer/positioned PCM remainopen. Callback6f6158ea4 shared5/5PASS42.52s including
+fulltube20k/19972built0 after canonicalhalf fix.

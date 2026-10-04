@@ -1470,3 +1470,46 @@ host modes through Cfesetround after SIMDRNE config; shared SIMD unchanged.
 FP exception/status bits not an assertion here. Actual normal callback consumer
 2d51090 complete151 instructions located/read, next; no Actor/audio-thread/PCM
 claim. ExternalPolicy89a57a824 shared lookup+sound2/2PASS2.51s,625149/0.
+
+## 2026-10-04 07:08 — Native callback consumer composed with retained posts
+
+DrainSourceInstanceCallbacks ports complete2d51090 (151 instructions, all chunks)
+in existing sound_event files. Borrows actual callback rows/bitmap/count and
+9f6a690 eight-byte completion rows/count9f6a69c through SourcePostContext. Native
+Peek3097930 and Consume3097b80 of queue9f6a620 remain required services. Copies
+both u16 message fields BEFORE consume, reads the current high-bit bitmap after
+consume, and preserves unoccupied skips. Type0 releases nonloop instances through
+checked ReleaseSourceInstance; loop bit10 first sets bit2, resolves external or
+bank policy, then reposts the same retained instance through checked SourcePost
+with native reload context and external tag1274b991. Failed policy leaves native
+held instance state. Completion scan snapshots count and clears only the first
+matching u16 toffff; dialogkind3 unregisters before current bitmap clear/count
+decrement. Callback rereads current row fields and carries native type/raw half
+duration. Duplicate completion sees cleared occupancy and does not release twice.
+Invalid actual instance/bank/bitmap/row inputs explicitly reject. No queue/thread
+startup or actual Actor/voice/PCM claim.
+
+Same command oracle retains all60k SourcePosts and original2d51090+SourcePost/
+instance/policy/radius/cookie/writer bodies. Adds3006 successful retained
+lifetimes/1486 loop lifetimes, five-message chains with duration/marker/completion/
+duplicate completion and callback row retention. Consume deliberately overwrites
+packet storage to prove copy-before-consume, with optional bitmap change after
+consume. Full source/instance/callback/completion/metadata/registry/playingcounter/
+queue/globals/guards and cross-stage ordered arguments/snapshots:12024 added
+checks0 native+portable each, combined9112035/0 including coverage assertion.
+Propertymask0 here; complete property sweeps remain in source_release_oracle.
+Actual queue/external policy/dialog/Actor/position/registry services controlled.
+Logs source-callback-consumer-{oracle,portable}.log under scratch/character-audio.
+
+Initial composed fixture abort was Env::Reserve accepting only queue0 although
+checked event writer can publish queue1 before reload repost. Corrected ONLY
+fixture allocator to use actual passed queue and registration span address;
+prior60k post and300k event writer metrics remain unchanged. Failure preserved
+source-callback-consumer-abort.log. Production consumer needed no correction.
+
+Callback/half6f6158ea4 shared spline_tube/sound_event/source_event/source_release/
+wwise_command5/5PASS42.52s, fulltube20k/19972built/319552subsetwords/330771knots0.
+No rendered session; no contact sheet/audible/recorded-set acceptance claimed.
+NormalWwise consumer4d82b80, actual Actor/asset+banks/playingregistry/thread/delay
+startup and positioned Player still required. GTAcontact source creators now
+physics-runtime-owned; no GTA audio edits in this workstream.

@@ -472,6 +472,63 @@ void DispatchSourceInstanceCallback(uint32_t type,std::span<const uint8_t> info,
   env.QueueCallback(message);
 }
 
+void DrainSourceInstanceCallbacks(SourceCallbackConsumerContext& context,SourceCallbackConsumerEnv& queue,
+                                  SourcePostEnv& env,SourceInstanceEnv& instances,
+                                  wwise::AudioEventPostEnv& audio,wwise::ExternalAudioCookieEnv& cookies) {
+  auto& runtime=context.post;
+  while(const auto* message=queue.PeekCallback()) {
+    const uint16_t duration=(*message)[1],packed=(*message)[0];
+    queue.ConsumeCallback();
+    const uint32_t index=packed&0xfff,type=packed>>12,word=index>>6;
+    const uint64_t bit=UINT64_C(0x8000000000000000)>>(packed&63);
+    if(!runtime.callbackMask)throw std::invalid_argument("native callback consumer bitmap is unbound");
+    if(!(runtime.callbackMask[word]&bit))continue;
+    if(!runtime.callbacks)throw std::invalid_argument("native callback consumer rows are unbound");
+    auto* row=runtime.callbacks[index].bytes.data();
+    if(type==0) {
+      const uint16_t instanceIndex=EventValue<uint16_t>(row,4);
+      if(instanceIndex>=runtime.instanceCapacity||!runtime.instanceRows)
+        throw std::invalid_argument("native callback consumer instance is unavailable");
+      auto* instance=runtime.instanceRows[instanceIndex].bytes.data();
+      const uint32_t flags=EventValue<uint32_t>(instance,0x10);
+      if(flags&0x10) {
+        EventValue<uint32_t>(instance,0x10,flags|2);
+        const bool external=EventValue<uint8_t>(row,0x28)&1;
+        const auto* bank=EventValue<const std::byte*>(row,0x10);
+        const uint32_t event=EventValue<uint32_t>(instance,8);
+        EventPlayPolicy policy;
+        bool ready;
+        if(external)ready=env.ExternalPolicy(event,policy);
+        else {
+          if(!bank)throw std::invalid_argument("native looping callback requires its actual bank");
+          const auto* policies=EventValue<const EventPolicyRow*>(bank,0x50);
+          ready=ReadEventPlayPolicy({policies,size_t(policies?EventValue<uint16_t>(bank,0x3a):0)},
+                                    EventValue<const std::byte*>(bank,0x48),event,policy);
+        }
+        if(ready) {
+          SourceEventResult ignored;
+          PostSourceEvent(ignored,EventValue<uint32_t>(row,8),external?reinterpret_cast<const std::byte*>(0x1274b991):bank,
+                          EventValue<uint32_t>(instance,8),reinterpret_cast<const char*>(policy.resource),
+                          "Bank Reload - Looping Event Repost",EventValue<uint64_t>(row,0x18),EventValue<uint64_t>(row,0x20),
+                          EventValue<uint16_t>(row,4),0,runtime,env,instances,audio,cookies);
+        }
+      } else ReleaseSourceInstance(runtime.instances,instanceIndex,instances);
+      const uint32_t count=context.completionCount;
+      for(uint32_t i=0;i<count;++i) {
+        auto* record=context.completions[i].bytes.data();
+        if(EventValue<uint16_t>(record,0)==EventValue<uint16_t>(row,4)) {
+          EventValue<uint16_t>(record,0,uint16_t(0xffff));break;
+        }
+      }
+      if(EventValue<uint8_t>(row,6)==3)env.RegisterDialog(EventValue<uint32_t>(row,0),nullptr,false);
+      runtime.callbackMask[word]&=~bit;--runtime.callbackCount;
+    }
+    const uint64_t callback=EventValue<uint64_t>(row,0x18);
+    if(callback)env.Callback(callback,EventValue<const std::byte*>(row,0x10),EventValue<uint32_t>(row,0),
+                            EventValue<uint32_t>(row,8),EventValue<uint16_t>(row,4),EventValue<uint64_t>(row,0x20),type,duration);
+  }
+}
+
 SourceEventResult DispatchSourceEvent(SourceEventContext& context, const SourceSoundEvent& event,
                                       uint64_t callback, uint64_t user, uint8_t postFlag, SourceEventEnv& env) {
   SourceEventResult result;

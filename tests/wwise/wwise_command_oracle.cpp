@@ -30,18 +30,21 @@ struct Env : AudioCommandEnv {
   AudioCommandState* state=nullptr;
   ts::Oracle* oracle=nullptr;
   bool native=false,replace=false,alias=false;
+  uint8_t* reserved=nullptr;
   std::vector<Call> calls;
   std::span<uint8_t> Reserve(const void* queue,uint32_t kind,uint16_t bytes) override {
     calls.push_back({queue,kind,bytes});
-    if(queue!=queues[0].data())std::abort();
-    auto* initial=reinterpret_cast<int32_t*>(queues[0].data()+0xb4);
+    const uint32_t owner=queue==queues[0].data()?0:queue==queues[1].data()?1:2;
+    if(owner==2)std::abort();
+    auto* initial=reinterpret_cast<int32_t*>(queues[owner].data()+0xb4);
     std::atomic_ref<int32_t>(*initial).fetch_add(1,std::memory_order_seq_cst);
     if(replace) {
       state->queue=queues[1].data();state->pendingWrites=reinterpret_cast<int32_t*>(queues[1].data()+0xb4);
       if(native)oracle->exe.ref<const void*>(0xc2e9cf8)=queues[1].data();
     }
     //Actual reservation header supplied by this controlled service; writer must preserve it.
-    auto out=alias?std::span(queues[0]).subspan(0xa0,bytes):std::span(record).subspan(8,bytes);
+    auto out=alias?std::span(queues[owner]).subspan(0xa0,bytes):std::span(record).subspan(8,bytes);
+    reserved=out.data();
     const uint32_t header=0x3a5f0000|kind;
     std::memcpy(out.data(),&header,4);
     return out;
@@ -542,7 +545,7 @@ struct EventPostEnv : AudioEventPostEnv {
   }
   uint32_t RegisterPlaying(const void* manager,std::span<uint8_t,12> data,uint64_t callback,uint64_t user,
                            uint32_t flags,uint32_t event) override {
-    const auto* expected=env.alias?env.queues[0].data()+0xa4:env.record.data()+12;
+    const auto* expected=env.reserved+4;
     badBoundary+=manager!=context->playingManager || data.data()!=expected || event!=Load<uint32_t>(node,0x10);
     Log(4,manager,Hash(data),callback,user,flags,event);
     if(mutation&8)Store(data.data(),8,uint32_t(0x16312eab));
@@ -805,6 +808,83 @@ MSABI bool SourcePause(uint32_t source,uint32_t event,const char* name,const cha
 }
 MSABI uint8_t* SourceActor(uint32_t* id) {return sourcePostEnv.Actor(*id);}
 MSABI void SourcePosition(uint8_t* queue,uint32_t key,const std::array<float,4>* info) {sourcePostEnv.Position(queue,key,*info);}
+
+struct ConsumerHeap {
+  std::array<std::array<uint16_t,2>,5> packets;
+  std::array<msm2::audio::SourceCompletionRecord,4> completions;
+} consumerHeap;
+struct ConsumerEnv : msm2::audio::SourceCallbackConsumerEnv {
+  uint32_t cursor=0,mutation=0;uint16_t slot=0;
+  const std::array<uint16_t,2>* PeekCallback() override {
+    sourcePostEnv.Log(60,cursor,cursor<5?consumerHeap.packets[cursor][0]:0,cursor<5?consumerHeap.packets[cursor][1]:0);
+    return cursor<5?&consumerHeap.packets[cursor]:nullptr;
+  }
+  void ConsumeCallback() override {
+    sourcePostEnv.Log(61,cursor);
+    consumerHeap.packets[cursor][0]^=0xfffc;consumerHeap.packets[cursor][1]^=0xa372;++cursor;
+    if((mutation&1)&&cursor==1)sourcePostHeap.callbackMask&=~(UINT64_C(0x8000000000000000)>>(slot&63));
+  }
+} consumerEnv;
+MSABI const std::array<uint16_t,2>* ConsumerPeek(const void* queue,uint32_t bytes) {
+  sourcePostEnv.badBoundary+=uint64_t(queue)!=ts::Oracle::get().exe.base+0x9f6a620||bytes!=4;
+  return consumerEnv.PeekCallback();
+}
+MSABI void ConsumerConsume(const void* queue,uint32_t bytes) {
+  sourcePostEnv.badBoundary+=uint64_t(queue)!=ts::Oracle::get().exe.base+0x9f6a620||bytes!=4;
+  consumerEnv.ConsumeCallback();
+}
+size_t CheckConsumer(ts::Oracle& o,msm2::audio::SourcePostContext& runtime,uint16_t instanceIndex,unsigned n,
+                     std::mt19937& rng,size_t& bad,size_t& loops) {
+  using namespace msm2::audio;
+  auto* instance=sourcePostHeap.instances[instanceIndex].bytes.data();
+  const uint16_t slot=Load<uint16_t>(instance,6);
+  if(slot>=64||!Load<uint8_t>(instance,0)||!(sourcePostHeap.callbackMask&(UINT64_C(0x8000000000000000)>>slot)))return 0;
+  const bool looping=rng()%2;loops+=looping;
+  if(looping)Store(instance,0x10,Load<uint32_t>(instance,0x10)|0x10u);
+  sourcePostHeap.resources.fill(std::byte{0});std::memcpy(sourcePostHeap.resources.data(),"Actual looping event",20);
+  for(size_t i=0;i<5;++i)consumerHeap.packets[i]={uint16_t(slot|((i<3?i+1:0)<<12)),uint16_t(rng())};
+  for(auto& record:consumerHeap.completions)for(auto& b:record.bytes)b=uint8_t(rng());
+  Store(consumerHeap.completions[rng()%4].bytes.data(),0,instanceIndex);
+  auto& completions=o.exe.ref<SourceCompletionRecord*>(0x9f6a690);auto& count=o.exe.ref<uint32_t>(0x9f6a69c);
+  completions=consumerHeap.completions.data();count=rng()%5;
+  SourceCallbackConsumerContext context{runtime,completions,count};
+  consumerEnv.slot=slot;consumerEnv.mutation=rng()%2;sourcePostEnv.caller="Bank Reload - Looping Event Repost";
+  const auto memory=[&](bool restore,std::vector<uint8_t>& snapshot) {
+    size_t at=0;
+    const auto bytes=[&](void* p,size_t length) {
+      if(restore)std::memcpy(p,snapshot.data()+at,length);
+      else {const auto* b=static_cast<const uint8_t*>(p);snapshot.insert(snapshot.end(),b,b+length);}
+      at+=length;
+    };
+    const auto object=[&]<class T>(T& value){bytes(&value,sizeof value);};
+    object(sourcePostHeap);bytes(sourcePostEnv.manager,0x398);object(eventPostHeap);object(postCookieHeap);
+    object(env.record);object(env.queues);object(consumerHeap);object(*env.state);
+    object(o.exe.ref<uint32_t>(0x9f6a5c0));object(o.exe.ref<uint64_t>(0x9f6ab08));object(o.exe.ref<uint64_t>(0xbae7c78));
+    object(runtime.callbackCount);object(completions);object(count);
+    object(runtime.audio.eventRegistry);object(runtime.audio.playingCounter);object(runtime.audio.playingManager);
+  };
+  const auto reset=[&](bool native) {
+    eventPostEnv.native=env.native=native;eventPostEnv.calls.clear();eventPostEnv.badBoundary=0;eventPostEnv.enters=0;env.calls.clear();
+    postCookieEnv.calls.clear();postCookieEnv.allocations=0;postCookieEnv.badBoundary=0;
+    sourcePostEnv.calls.clear();sourcePostEnv.trace.clear();sourcePostEnv.badBoundary=0;consumerEnv.cursor=0;
+    o.exe.ref<uint8_t>(0xc2e9c5c)=env.state->ready;o.exe.ref<const void*>(0xc2e9cf8)=env.state->queue;
+  };
+  std::vector<uint8_t> before,after,actual;memory(false,before);reset(true);
+  o.fn<MSABI void (*)()>(0x2d51090)();memory(false,after);
+  const auto sourceCalls=sourcePostEnv.calls;const auto eventCalls=eventPostEnv.calls;const auto cookieCalls=postCookieEnv.calls;
+  const auto trace=sourcePostEnv.trace;const auto queueCalls=env.calls;const auto nativeBad=sourcePostEnv.badBoundary+eventPostEnv.badBoundary+postCookieEnv.badBoundary;
+  memory(true,before);reset(false);
+  DrainSourceInstanceCallbacks(context,consumerEnv,sourcePostEnv,sourcePostEnv,eventPostEnv,postCookieEnv);memory(false,actual);
+  if(after!=actual&&bad<2) {
+    unsigned shown=0;for(size_t i=0;i<after.size()&&shown<8;++i)if(after[i]!=actual[i]) {std::printf("  consumer+%zx native%02x port%02x\n",i,after[i],actual[i]);++shown;}
+  }
+  const auto check=[&](bool good,const char* label){if(!good&&bad++<12)std::printf("consumer case%u %s differs\n",n,label);};
+  check(after==actual,"whole native retained sources/instances/callbacks/metadata/queue/guards/globals");
+  check(sourceCalls==sourcePostEnv.calls&&eventCalls==eventPostEnv.calls&&cookieCalls==postCookieEnv.calls&&queueCalls==env.calls,"ordered original consumer+SourcePost service arguments/snapshots");
+  check(trace==sourcePostEnv.trace,"whole queue consumption-before-dispatch/order");
+  check(nativeBad==0&&sourcePostEnv.badBoundary==0&&eventPostEnv.badBoundary==0&&postCookieEnv.badBoundary==0,"actual queue/post/dialog boundaries");
+  return 4;
+}
 MSABI void SourceWarning(const char*,uint32_t line,const char* format,...) {
   using namespace msm2::audio;
   __builtin_ms_va_list args;__builtin_ms_va_start(args,format);
@@ -865,6 +945,9 @@ size_t SourcePosts(ts::Oracle& o,size_t& totalChecks) {
   o.exe.patch_jump(0x2d2d430,(const void*)&SourceWarning);o.exe.patch_jump(0x2d2f1a0,(const void*)&SourceNotice);
   const auto post=o.fn<MSABI SourceEventResult* (*)(SourceEventResult*,uint32_t,const std::byte*,uint32_t,const char*,const char*,uint64_t,uint64_t,uint16_t,uint32_t)>(0x2d51bf0);
   const auto acquire=o.fn<MSABI SourceInstanceRecord* (*)(uint8_t*,SourceRecord*,uint32_t,const char*)>(0x2d4d4c0);
+  o.exe.patch_jump(0x3097930,(const void*)&ConsumerPeek);o.exe.patch_jump(0x3097b80,(const void*)&ConsumerConsume);
+  std::mt19937 consumerRng(0x2d51090);size_t consumerChecks=0,consumerLoops=0;
+
   o.exe.set_import("vcruntime140.dll!memset",o.crt<const void*>("memset"));
   std::array<void*,4> vtable{};vtable[3]=reinterpret_cast<void*>(&EventDestroy);
   auto* nativeManager=reinterpret_cast<uint8_t*>(o.exe.base+0xc0de040);sourcePostEnv.manager=nativeManager;
@@ -967,13 +1050,17 @@ size_t SourcePosts(ts::Oracle& o,size_t& totalChecks) {
       flags==afterFlags&&pause==afterPause&&frame==afterFrame&&runtime.callbackCount==afterCallbackCount,n,"live globals/registry/queue/count/result state");
     check(sourcePostEnv.calls==expectedCalls&&eventPostEnv.calls==expectedEventCalls&&postCookieEnv.calls==expectedCookieCalls&&env.calls==expectedQueues&&sourcePostEnv.trace==expectedTrace&&
       nativeBad==0&&sourcePostEnv.badBoundary==0&&eventPostEnv.badBoundary==0&&postCookieEnv.badBoundary==0,n,"all ordered native service arguments/snapshots/callback boundaries");
+    if(output->status==0&&output->token<16)consumerChecks+=CheckConsumer(o,runtime,output->token,n,consumerRng,bad,consumerLoops);
     success+=output->status==0;delays+=output->status==2;suppressed+=output->status==3;external+=uintptr_t(bank)==0x1274b991;preallocated+=instance!=0xffff;
     for(const auto& call:expectedCalls) {callbacks+=call.data[0]==46;positions+=call.data[0]==52;}
   }
   simd::setcsr(csr);sourcePostTrace=nullptr;
   check(success>1000&&delays>1000&&suppressed>1000&&callbacks>1000&&positions>1000&&external>5000&&preallocated==15000,0,"source post lifecycle branch coverage");
   std::printf("source-post:60000 retained entries/%zu successes/%zu delays/%zu suppressed/%zu earlycallbacks/%zu positions/%zu external/%zu preallocated/%zu added checks/%zu mismatches\n",
-    success,delays,suppressed,callbacks,positions,external,preallocated,checks,bad);totalChecks+=checks;return bad;
+    success,delays,suppressed,callbacks,positions,external,preallocated,checks,bad);
+  check(consumerChecks>4000&&consumerLoops>500,0,"consumer retained successful release/reload coverage");
+  std::printf("source-callback-consumer:%zu retained successful lifetimes/%zu looping/%zu composed checks/%zu mismatches\n",consumerChecks/4,consumerLoops,consumerChecks,bad);
+  totalChecks+=checks+consumerChecks;return bad;
 }
 
 struct CallbackHeap {

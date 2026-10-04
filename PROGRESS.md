@@ -1463,6 +1463,21 @@ sharedcommand result follows.
 - ExternalPolicy89a57a824 lookup+sound2/2PASS2.51s. Actual Actor/registry/thread/
   callback+normal consumer/positioned Player open; no recorded-set/Feel claim.
 
+## 2026-10-04 07:08 (character-audio) Native callback consumer
+
+- Complete2d51090 consumer now composes checked source release and loop reload
+  PostSourceEvent. Native copy-before-consume, live bitmap, first completion
+  sentinel, dialog removal, callback order/fields preserved; actual queue and
+  Actor/registry services remain mandatory.
+- Same command oracle: native+portable3006 retained successful posts/1486loops,
+  12024 composed whole-state/ordered-service checks0 each; prior9.1M retained,
+  combined9112035/0. Logs scratch/character-audio/source-callback-consumer-{oracle,portable}.log.
+  Original consumer and checked children unchanged; controlled actual services,
+  no recorded-set/PCM acceptance.
+- Published callback6f6158ea4 shared5/5PASS42.52s including fulltube20k/19972built0
+  after canonical half rounding fix. Native normal consumer/thread/Actor startup
+  and positioned Player remain open. No rendered session.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

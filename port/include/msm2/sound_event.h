@@ -149,7 +149,7 @@ struct SourcePostEnv {
   virtual bool DialogPlaying(uint32_t event) = 0; //2d426e0(actualc0dd150)
   virtual void RegisterDialog(uint32_t event,const char* name,bool playing) = 0; //2d430c0
   virtual void Callback(uint64_t callback,const std::byte* bank,uint32_t event,uint32_t source,
-                        uint16_t instance,uint64_t user,uint32_t playing,uint16_t flags) = 0;
+                        uint16_t instance,uint64_t user,uint32_t type,uint16_t data) = 0;
   virtual void Track(uint32_t source,const char* bank,const char* name,float distance,uint8_t flags) = 0; //2d396e0
   virtual void Pause(uint32_t source,uint32_t event,const char* name,const char* context,
                      uint32_t flags,float time,uint16_t instance) = 0; //2d50640
@@ -169,6 +169,19 @@ bool IsSourceDialogCallback(uint32_t type); //complete2d42d00 enum gate, not a b
 //Complete2d52560: queue occupied instance callback index; no synchronous source/instance teardown.
 void DispatchSourceInstanceCallback(uint32_t type,std::span<const uint8_t> payload,
                                     SourceInstanceCallbackContext&,SourceInstanceCallbackEnv&);
+
+struct SourceCompletionRecord { std::array<uint8_t,8> bytes; }; //actual9f6a690,count9f6a69c,first matching index+0 cleared
+struct SourceCallbackConsumerContext {
+  SourcePostContext& post;
+  SourceCompletionRecord*& completions;const uint32_t& completionCount;
+};
+struct SourceCallbackConsumerEnv {
+  virtual const std::array<uint16_t,2>* PeekCallback() = 0; //3097930(actual9f6a620,4)
+  virtual void ConsumeCallback() = 0; //3097b80(actual9f6a620,4); message copied before consumption
+};
+//Complete2d51090: completion/reload/duration handling; real queue+source/post/dialog services required.
+void DrainSourceInstanceCallbacks(SourceCallbackConsumerContext&,SourceCallbackConsumerEnv&,SourcePostEnv&,
+                                  SourceInstanceEnv&,wwise::AudioEventPostEnv&,wwise::ExternalAudioCookieEnv&);
 
 using ConduitSoundResponseRecord = std::span<std::byte,0x190>;
 struct ConduitSoundResponseContext {
