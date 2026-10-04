@@ -257,6 +257,7 @@ add_executable(settings_input_portable settings_input_oracle.cpp ${PROJECT_SOURC
     ${PROJECT_SOURCE_DIR}/port/settings/select.cpp ${PROJECT_SOURCE_DIR}/port/settings/heap.cpp
     ${PROJECT_SOURCE_DIR}/port/settings/arena.cpp ${PROJECT_SOURCE_DIR}/port/settings/asset_settings.cpp
     ${PROJECT_SOURCE_DIR}/port/assets/installed_image.cpp
+    ${PROJECT_SOURCE_DIR}/port/assets/ddl_source.cpp
     ${PROJECT_SOURCE_DIR}/port/assets/settings_source.cpp)
 target_include_directories(settings_input_portable PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing
     ${PROJECT_SOURCE_DIR}/port/include ${PROJECT_SOURCE_DIR}/engine/include)

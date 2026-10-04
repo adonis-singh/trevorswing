@@ -14,7 +14,8 @@ template<class T> void Write(void* p,T v) {std::memcpy(p,&v,sizeof v);}
 [[noreturn]] void Schema() {throw std::runtime_error("MSM2 installed DDL: unsupported metadata schema");}
 uint32_t Relative(uint32_t rva,const uint8_t* code,uint32_t length,uint32_t displacement) {
     const int64_t target=int64_t(rva)+length+Read<int32_t>(code+displacement);
-    if(target<0 || target>UINT32_MAX)Schema();return uint32_t(target);
+    if(target<0 || target>UINT32_MAX)Schema();
+    return uint32_t(target);
 }
 }
 struct DdlMetadata::Impl {
@@ -95,7 +96,8 @@ struct DdlMetadata::Impl {
                 auto array=[&](uint32_t offset,uint32_t stride,std::vector<uint8_t>& values,bool name=false) {
                     if(!n || !Read<uint64_t>(raw.data()+offset))return;
                     values=source.bytes(source.rva(Read<uint64_t>(raw.data()+offset)),n*stride);
-                    if(name)names(source,values);Write(mask->header.data()+offset,values.data());
+                    if(name)names(source,values);
+                    Write(mask->header.data()+offset,values.data());
                 };
                 array(0x18,4,mask->values);array(0x20,8,mask->names,true);array(0x28,4,mask->hashes);
                 Write(descriptors.data()+i*8,mask->header.data());masks.push_back(std::move(mask));
@@ -125,7 +127,8 @@ DdlMetadata::~DdlMetadata()=default;
 void* DdlMetadata::metadata() const {return impl_->header.data();}
 int32_t DdlMetadata::field(const char* name,uint8_t kind) const {
     const int32_t index=settings::FieldIndex(metadata(),settings::NameHash(name));
-    if(index<0 || impl_->tables.at(0x68)[uint32_t(index)]!=kind)Schema();return index;
+    if(index<0 || impl_->tables.at(0x68)[uint32_t(index)]!=kind)Schema();
+    return index;
 }
 
 struct DdlSource::Impl {
