@@ -11,6 +11,7 @@ namespace {
 #include "lifted/world_list.inc"
 #include "lifted/world_helpers.inc"
 #include "lifted/population_tuning.inc"
+#include "lifted/population_cycle_phase.inc"
 }
 
 void WorldEntityCallback(LiftCpu& cpu,uint64_t target) {
@@ -32,6 +33,7 @@ void WorldEntityCallback(LiftCpu& cpu,uint64_t target) {
 }
 
 
+void PopulationCyclePhase(LiftCpu& cpu) {f5906b63::lift_5906b63(cpu);}
 void PopulationTuning(LiftCpu& cpu) {fd8cd20::lift_d8cd20(cpu);}
 void PopulationEntryFlags(LiftCpu& cpu) {fd8cd20::lift_1332470(cpu);}
 void InitializeWorld(LiftCpu& cpu) {fc4f210::lift_c4f210(cpu);}

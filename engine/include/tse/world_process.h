@@ -90,6 +90,10 @@ void CachePopulationModelResource(LiftCpu& cpu);
 // File/token/integer/hash and heap services, plus constructed model banks, remain mandatory.
 void PopulationSchedule(LiftCpu& cpu,uint64_t target);
 
+// Actual5906b63 continuation selected by d8c8c0 guards, not a replacement startup entry.
+// Mode/resource/schedule/zone order and live file-list rereads; guard/platform services stay required.
+void PopulationCyclePhase(LiftCpu& cpu);
+
 // dadfa0 grows32B resource records; dae240 copies their nested16B references;
 // d8a890 releases the three-list bank. Native heap and virtual clone/release are mandatory.
 void PopulationResourceList(LiftCpu& cpu,uint64_t target);

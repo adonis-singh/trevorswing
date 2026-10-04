@@ -86,3 +86,13 @@ python3 engine/tools/lift.py d8cd20 liftedPopulationTuning '->void' --follow --r
   --site 'd8b4dd=wr<uint64_t>(g[4]-8,G(0xd8b4df)); CallTrafficService(c,G(0x5122784),g[4]-8,true);' \
   --icall '5122784=CallTrafficService(c,G(0x5122784),{entry_rsp},true);' \
   --icall '51226fc=CallTrafficService(c,G(0x51226fc),{entry_rsp},true);' > engine/src/traffic/lifted/population_tuning.inc
+
+# Actual rewritten guard target5906b63: population-cycle phase controller; guarded entry remains required.
+python3 engine/tools/lift.py 5906b63 liftedPopulationCyclePhase 'rcx:u32->void' --open-sites --rdata-global \
+  --gs gTeb --rsp-arg --export 5906b63 \
+  --call '2479f30=CallTrafficService(c,G(0x2479f30),{entry_rsp});' \
+  --call 'd8b150=CallTrafficService(c,G(0xd8b150),{entry_rsp});' \
+  --call 'd8bf00=CallTrafficService(c,G(0xd8bf00),{entry_rsp});' \
+  --call 'd8cb20=CallTrafficService(c,G(0xd8cb20),{entry_rsp});' \
+  --call 'd8b2e0=CallTrafficService(c,G(0xd8b2e0),{entry_rsp});' \
+  --call 'd90520=CallTrafficService(c,G(0xd90520),{entry_rsp});' > engine/src/traffic/lifted/population_cycle_phase.inc
