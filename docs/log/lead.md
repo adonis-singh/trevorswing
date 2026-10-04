@@ -1730,3 +1730,24 @@ profile table/flags/ordered required services0; combined21,053,926 comparisons
 0 in both variants. Actual Settings parsing/type registration/resource/Actor
 startup remains open; no Game/live/Feel claim. Evidence recheck/checks.log and
 shared LastTest.log.
+
+
+2026-10-04 09:11 — Native Settings array element writer
+
+65404fd4f ports314f9c0 in existingassign.cpp, with canonicalSIMD helper-name
+correction200dce9f8. Actual installed jump tables read before port; signed
+indices, integer width truncation/signed64→float, double→u32 viaint64 versus
+signed32, unsigned64 threshold conversion, string TokenHash and boolean
+writes preserve original order. Unsupported token/type pairs preserve memory.
+Only the required string storage service is controlled. No extra parser.
+
+The initial fixture initialized32 of64 token length bits. GDB proved original
+314f911 walked the dirty upper extent through TokenHash314f8ce. Fixture-only
+75218e587 initializes the complete nativeuint64 extent; body/port unchanged.
+Failed logs and original fault trace retained under settings-array-element.
+
+Shared75218e5876841800c4b0b45271d8f88bd5cb4973 Linux/Windows+nativeportable
+2/2PASS47.79s. Each120k calls/455 strings/24k aliased tokens/100891 unsupported
+pairs; whole array+token+Reader+service order0 across all four FTZ/DAZ modes.
+Combined21,772,862 comparisons0/path. Array3150510 orchestration and actual
+backing/context/parser/Actor providers still required; no live/Feel claim.

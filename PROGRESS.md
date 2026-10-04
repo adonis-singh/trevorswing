@@ -3016,3 +3016,9 @@ text+key bytes/profile/flags/service order0,21.054M combined0/path. Original
 slice shadow-frame fault fixed in fixture only; actual decoder/bootstrap
 unchanged. Native source37329f supplies installed profile; parser/SystemInit/
 Actor providers still required. settings-embedded-bootstrap;no live/Feel.
+
+2026-10-04 09:11 — lead: native Settings array314f9c0 element writer shared
+75218e587 Linux/Windows+nativeportable2/2PASS47.79s;120k calls/24k aliases/
+100891 unsupported pairs,whole array/token/Reader/order0;21.773M total0/path.
+Malformed64-bit extent fixed fixtureonly after original GDB proof. Actual
+array orchestration/backends/Actor startup remainsopen. settings-array-element.
