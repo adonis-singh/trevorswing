@@ -240,7 +240,8 @@ hook rn_phaseage 3676890
 hook rn_setphase 3676910
   callers 12ff6f0-130a500
   pre  regs
-  post start  @rcx+0x148 4
+  # Native RCX is driver+144; the state-value timestamp is timer+4.
+  post start  @rcx+4 4
 hook rn_findcomp 29bea20
   callers 12ff6f0-130a500
   pre  regs

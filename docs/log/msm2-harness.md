@@ -1453,6 +1453,12 @@ the other driving callbacks; actual player filter and per-frame cap8 are unchang
 The completed1374-frame vehicle take and34-session nightly remain frozen. These
 inputs are next-natural only; no game retry or domain implementation edits.
 
+Lead also located a pre-existing rn_setphase3676910 timestamp dump offset error:
+RCX already points to driver+144, so timestamp is @rcx+4, not @rcx+148. Corrected
+only that next-natural dump; legacy same-call statevalue_set bytes remain available
+to the owner's reader. Full57/2772 union validation passes after the correction.
+Evidence: scratch/msm2-harness/run-setphase-spec-check.json. Frozen run14 stays fixed.
+
 Run14's4170/9442-job checkpoint passes artifact consistency with0 errors,5272 jobs
 still outstanding and all228 once tests pending. Its8249484688 recognized checks/
 28302 mismatches are partial. The same1949743 verifier remains active; final audit
