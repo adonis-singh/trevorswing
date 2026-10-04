@@ -46,6 +46,42 @@ int32_t ConstructActorAssetManager(void* manager,const ActorAssetManagerStatic& 
     return services.RegisterDestructor(source.destructor,manager);
 }
 bool ActorAssetImmediate() {return true;}
+int32_t InitializeAssetManagerEntries(void* entries,void* registered,void* descriptions,
+                                     uint32_t mask,AssetManagerRegistrationServices& services) {
+    auto* first=static_cast<uint8_t*>(entries);
+    auto slot=[&](int8_t kind) {return reinterpret_cast<uint8_t*>(uintptr_t(registered)+uint64_t(int64_t(kind)*8));};
+    for(int32_t i=0;i<25;++i) {
+        auto* entry=first+int64_t(i)*32;
+        const int8_t kind=Read<int8_t>(entry);
+        if(!(mask&(uint32_t(1)<<(uint8_t(kind)&31))))continue;
+        auto* manager=Read<uint8_t*>(entry+8);
+        Write(slot(kind),manager);manager[0x7a]=uint8_t(kind);
+        //The original rereads the descriptor kind and published manager here.
+        const int8_t namedKind=Read<int8_t>(entry);
+        const auto* description=reinterpret_cast<const void*>(uintptr_t(descriptions)+uint64_t(int64_t(namedKind)*12));
+        Write(Read<uint8_t*>(slot(namedKind))+0x80,description);
+        manager=Read<uint8_t*>(slot(Read<int8_t>(entry)));
+        const auto* vtable=Read<const uint8_t*>(manager);
+        void* callback=Read<void*>(vtable);
+        const int32_t capacity=Read<int32_t>(Read<const void*>(entry+0x10));
+        if(!services.Initialize(callback,manager,capacity))return i;
+        entry[0x18]=1;
+    }
+    return -1;
+}
+void ApplyAssetManagerKeepLoaded(void* entries,void* registered,uint32_t mask) {
+    const auto* first=static_cast<const uint8_t*>(entries);
+    for(int32_t i=0;i<25;++i) {
+        const auto* entry=first+int64_t(i)*32;
+        const int8_t kind=Read<int8_t>(entry);
+        if(!(mask&(uint32_t(1)<<(uint8_t(kind)&31))))continue;
+        const auto* config=Read<const uint8_t*>(entry+0x10);
+        const uint8_t keepLoaded=config[4];
+        auto* manager=Read<uint8_t*>(reinterpret_cast<const void*>(uintptr_t(registered)+uint64_t(int64_t(kind)*8)));
+        const uint16_t flags=Read<uint16_t>(manager+0x78);
+        Write<uint16_t>(manager+0x78,keepLoaded?flags|4:flags&0xfffb);
+    }
+}
 void* LookupAssetRecord(const void* manager,uint64_t assetId,UidMapServices& services) {
     if(!assetId)return nullptr;
     const auto* owner=static_cast<const uint8_t*>(manager);

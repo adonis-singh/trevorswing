@@ -139,6 +139,18 @@ struct ActorAssetManagerStaticServices {
 };
 int32_t ConstructActorAssetManager(void*,const ActorAssetManagerStatic&,ActorAssetManagerStaticServices&);  //24ec80
 bool ActorAssetImmediate();  //28a74a0 complete leaf; all arguments unused
+struct AssetManagerRegistrationServices {
+    virtual ~AssetManagerRegistrationServices()=default;
+    virtual bool Initialize(void* callback,void* manager,int32_t capacity)=0;  //actual manager vf0
+};
+//295dae0's descriptor registration step295db20..295dbb1. The actual25 mutable
+//32-byte descriptors supply kind,manager,live capacity and initialized byte.
+//Returns -1 on success or the descriptor index whose native vf0 failed. The
+//whole parent's diagnostics, policies and worker startup remain caller-owned.
+int32_t InitializeAssetManagerEntries(void* entries,void* registered,void* descriptions,
+                                     uint32_t mask,AssetManagerRegistrationServices&);
+//295dc2f..295dd85: same25 live descriptor capacity objects' KeepLoaded byte+4.
+void ApplyAssetManagerKeepLoaded(void* entries,void* registered,uint32_t mask);
 struct ActorAssetServices : AssetNameServices {
     virtual void PlaceComponents(void* destination,void* entries,uint32_t count,void* dat1,void* ownerName)=0;  //29bf5a0
     virtual void* AllocateReferences(uint64_t bytes,const char* purpose,int32_t alignment)=0;  //2af3e10
