@@ -4110,3 +4110,11 @@ Window worker1f43400 reaches WaitMessage; startup has never returned. Lead/world
 received exact pinned command+next required bridge; further helper expansion
 paused for delivery coordination. Evidence scratch/engine-ambient/boot/
 delivery-boot.{json,log},hardware-creation-shared.log;docs/log/engine-ambient.md.
+
+2026-10-04 19:01 — physics-runtime: permanent Actor allocator binding
+f7af18453→23bf19d27 Linux/Windows+shared memory1/1PASS0.43s. Exact first
+2af3fa0 InitAllocator tuple and canonical2af4460 allocation use real OS backing;
+2 original-parent chains114056 state/offset/payload checks0. Prior64 linear
+7039447 and64 TLSF10560 checks retained. No captured manager/default capacity.
+Lead received API for ActorPool/ActorAsset storage; actual manager/Actor/Game
+integration remains required, no live/Feel. permanent-runtime/complete.json.

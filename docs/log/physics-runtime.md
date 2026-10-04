@@ -2731,3 +2731,35 @@ explosion/passenger/ragdoll work deferred under DELIVERY. No own jobs remain.
 Evidence playable-landing/{invocation,check,ground-ray-invocation}.json,
 frames.csv/native_pose.csv and ground-ray input/hits/log; no contact sheet
 because this command renders nothing. Player ragdoll choice remains open.
+
+
+### 2026-10-04 19:01 — permanent backing for actual Actor startup
+
+Lead's concrete delivery transfer was the permanent allocator required by
+ActorPool/ActorAsset manager creation. Added `msm2_permanent.{h,cpp}` and
+`tse_msm2_permanent`, binding the exact first2af3fa0 InitAllocator tuple to
+canonical InitializeLinearHeap/AllocateLinearHeap/DestroyLinearHeap and real
+Msm2Memory OS backing. The binding borrows the actual constructed header and
+live page globals; it never supplies a captured manager, selected capacity or
+replacement heap algorithm. Installed837c948/837c938 both contain4096;
+9f162e0 has only+20=8 initially. Names are read from installed52f5450 and
+5d29e38. Later multiheap startup is outside this first-stage binding.
+
+Shared23bf19d27 Linux/Windows headcheck and msm2_memory_test1/1PASS0.43s.
+Two new original2af4460 global-header→canonical allocator→actual OS chains
+match114056 whole-header/offset/payload checks,113856 physical payload bytes;
+explicit and scope-exit destruction and native capacity failure covered.
+Original64 linear chains retain7039447 checks/7008256 bytes, and64 TLSF
+chains retain10560 checks/1560064 bytes/704 reuse frees. Only owned reservation
+pointers are normalized; original permanent parent/linear routines remain
+unpatched. OS imports use actual Msm2Memory, not controlled pointer answers.
+The first watcher source-path typo stopped before tests, and is preserved;
+no numerical rerun was needed. Source hashes match the frozen shared build.
+
+API handed tolead: construct with actual header/live LinearHeapState/backing,
+Initialize(installed name), Allocate(bytes,align,label), destroy borrowing
+managers before Destroy/destructor; names/page storage/backing outlive binding.
+Lead owns manager/Game integration and linking its target. This removes the
+missing permanent-runtime service, but does not create an Actor or claim live
+session/Feel acceptance. Player ragdoll remains open. Evidence
+permanent-runtime/{installed-source,build,complete}.json and memory.log.
