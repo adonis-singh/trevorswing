@@ -1092,3 +1092,22 @@ segments and binds this one controlled clock import; production never executes
 ELF or has an executable dependency. Extended existing boot_clock_test with
 500k retained original calls/result-state-guard comparisons; syntaxPASS,
 shared verdict pending. Physical live source/initial event order stillunbound.
+
+2026-10-04 07:48: WindowMessageClock published2e0a86e60 Linux/Windows;
+original installed GE-Proton11-3 winex11.so EVENT_x11_time_to_win32_time
+retained500k calls/1M return+adjustment+guard checks0. Native ELF only in oracle,
+NtGetTickCount controlled once per call;52382zero/76194cold/260065future/
+147184adjusted edges. One CTestPASS0.02s. Production actual eventclock/sample/
+first-event ordering remainsrequired; no hardcoded5090ms, no boot retry/return.
+Evidence boot/message-clock-conversion-shared.log.
+
+Stream collectorsac30e0/ac27b0 whole174/350ins regenerated via canonical boot
+recipe. Required phase callbacks now default to these same bodies while old
+phase terminal-service oracle deliberately binds controlled collectors; no
+production controlled collector. Recursive ready-drain uses the same native
+body, checked ac2d70 +actual18b0/18d0/TLS +memoryhelper reused. New canonical
+stream_collectors oracle intended60k retained roots, fullCPU+16KiBstack+64KiB
+heap+manager+TLS+globalguards+execution/free order; only allocator/task vtables
+controlled. Native DebugInfo0 lock branch, worker0/allready for blocking drain
+remain bounded; real lock/wait services not proved by this fixture. Numerical
+shared proof pending, no actual startup/streaming or boot-return claim.

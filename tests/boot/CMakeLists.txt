@@ -48,3 +48,6 @@ add_test(NAME boot_startup_registration_test COMMAND boot_startup_registration_t
 add_executable(boot_startup_phase_test startup_phase.cpp ../math/pe.cpp ../math/site.cpp)
 target_link_libraries(boot_startup_phase_test PRIVATE tse_boot)
 add_test(NAME boot_startup_phase_test COMMAND boot_startup_phase_test ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
+add_executable(boot_stream_collectors_test stream_collectors.cpp ../math/pe.cpp ../math/site.cpp)
+target_link_libraries(boot_stream_collectors_test PRIVATE tse_boot)
+add_test(NAME boot_stream_collectors_test COMMAND boot_stream_collectors_test ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)

@@ -49,12 +49,15 @@ bool dispatchExternal(LiftCpu& cpu,uint64_t target) {
     return true;
 }
 
-// Startup156e00 owns CALL/RET; absent stream/debug/poll bodies require a full CPU provider.
+// Declared before the generated namespace; stream bodies are its canonical ac30e0/ac27b0.
+bool startupCollector(LiftCpu& cpu,uint64_t target);
+// Startup156e00 owns CALL/RET. Stream bodies run directly unless the phase oracle
+// binds its controlled boundary; absent debug/poll services still require a full CPU provider.
 void requiredExternal(LiftCpu& cpu,uint64_t target,uint64_t entryRsp) {
     const auto callerRsp=cpu.g[4];
     struct Restore { uint64_t& rsp;uint64_t value;~Restore(){rsp=value;} } restore{cpu.g[4],callerRsp};
     cpu.g[4]=entryRsp;
-    if(!dispatchExternal(cpu,target))
+    if(!dispatchExternal(cpu,target)&&!startupCollector(cpu,target))
         throw std::logic_error("boot: required startup callback " + std::to_string(target) + " is not bound");
     if(cpu.g[4]!=entryRsp)
         throw std::logic_error("boot: startup callback changed its entry stack");
@@ -86,6 +89,12 @@ void startTls(uint8_t* block) {
 }
 
 #include "boot.inc"
+
+bool startupCollector(LiftCpu& cpu,uint64_t target) {
+    if(target==0xac30e0){f10460e0::fac30e0(cpu);return true;}
+    if(target==0xac27b0){f10460e0::fac27b0(cpu);return true;}
+    return false;
+}
 
 }  // namespace
 

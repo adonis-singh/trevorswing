@@ -2704,6 +2704,14 @@ only, not a runtime conversion. Real posted-source/clock binding stillrequired,
 boot never returned. Evidence probe/key-clock-correspondence.json and
 boot/packed-key-shared.log.
 
+WindowMessageClock shared2e0a86e60 Linux/Windows:500k retained installedELF
+calls/1M return-state-guard checks0, CTestPASS0.02s; zero/cold/future/wrap and
+native adjustment writes preserved. Clock import only controlled in oracle;
+actual production event source/clock/first-event ordering remain required.
+Evidence boot/message-clock-conversion-shared.log. Stream collectors
+ac30e0/ac27b0 canonical bodies now compiling with retained-manager oracle;
+whole startup and boot return still open.
+
 Canonical a91950 retain shared e2da58a93 native+portable each300k originals/
 1,800,001 CPU-stack-object checks0 +8workers/200k atomic increments perpath;
 6/6CTest PASS10.60s. Stream insertion95b00726e60k retained originals/300k

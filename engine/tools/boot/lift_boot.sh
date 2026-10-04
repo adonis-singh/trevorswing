@@ -494,7 +494,7 @@ roots+=(--root 156e00
 # Native3030 ordinary registry/poll/creation steps; actual singleton fields and constructors, no domain init.
 roots+=(--root 6ebec0 --root 4d9a80 --root fe60f0 --root ff0080 --root ff0040)
 # Stream collectors ac30e0/ac27b0 insert retained work here, using the existing allocator/TLS bodies.
-roots+=(--root ac2d70)
+roots+=(--root ac2d70 --root ac30e0 --root ac27b0)
 for f in $config_taken; do roots+=(--taken "$f"); done
 # the routines of the threads the tree creates (the first argument of 0x12c930 and 0x138370, which the thread
 # wrapper 0x138660 calls): the streaming init 0x1276b90's (0x1279090 RageHddStreamer, 0x127a6b0 the request queue's),
