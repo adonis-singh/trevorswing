@@ -36,6 +36,8 @@ struct Event {
   bool operator==(const Event&) const=default;
 };
 std::vector<Event> events;
+std::array<uint32_t,64> metadataKeys;
+std::array<void*,64> metadataRows;
 msm2::settings::Reader reader;
 struct DivisionFault {};
 struct Errors final : msm2::settings::Errors {
@@ -67,8 +69,9 @@ struct Services final : msm2::components::TypeBuildServices {
     return output;
   }
   void InitializeType(void* p) override {
-    active=static_cast<uint8_t*>(p);Log(4,uintptr_t(p));
+    active=static_cast<uint8_t*>(p);
     if(actualMetadata) {msm2::components::InitializeType(p,*metadata,reader,errors);return;}
+    Log(4,uintptr_t(p));
     const unsigned index=unsigned(active-memory.data())/256;
     Write(active+0xc8,memory.data()+30500+index*8);
     if(trial%5==0)*limit=limits[(index+trial)%std::size(limits)];
@@ -77,7 +80,7 @@ struct Services final : msm2::components::TypeBuildServices {
   }
   void ReducedCapacity(const char* name,uint32_t size,int32_t cap,uint32_t wanted,uint32_t allowed) override {
     Log(5,(uint64_t(size)<<32)|uint32_t(cap),wanted,allowed,name?name:"<null>");
-    if(trial%13==0)Write<uint16_t>(active+0xe2,0);
+    if(!actualMetadata && trial%13==0)Write<uint16_t>(active+0xe2,0);
   }
   [[noreturn]] void DivisionFault() override {throw ::DivisionFault{};}
 } services;
@@ -136,6 +139,8 @@ int main() {
   exe.set_import("vcruntime140.dll!memcpy",reinterpret_cast<void*>(crt.export_va("memcpy")));
   exe.patch_jump(0x2af35f0,reinterpret_cast<void*>(&Begin));exe.patch_jump(0x2af3660,reinterpret_cast<void*>(&End));
   exe.patch_jump(0x2af4460,reinterpret_cast<void*>(&Permanent));exe.patch_jump(0x2af4490,reinterpret_cast<void*>(&Scratch));
+  std::array<uint8_t,12> originalInitialize;
+  std::copy_n(exe.at(0x29baad0),originalInitialize.size(),originalInitialize.begin());
   exe.patch_jump(0x29baad0,reinterpret_cast<void*>(&Initialize));exe.patch_jump(0x307e3b0,reinterpret_cast<void*>(&Notice));
   types=&exe.ref<void*>(0xbae4930);count=&exe.ref<int32_t>(0xbae4938);
   dependencies=&exe.ref<void*>(0xbae4940);limit=&exe.ref<int32_t>(0xc144c08);
@@ -179,9 +184,43 @@ int main() {
       if(!Compare(native,state,trial))return 1;++retained;
     }
   }
+  // Keep the original metadata/name/hash/registry closure inside the original
+  // builder. The port calls its canonical metadata API on the same real map.
+  std::copy(originalInitialize.begin(),originalInitialize.end(),exe.at(0x29baad0));
+  auto* registry=exe.at(0xc14e4b0);auto& baseUid=exe.ref<uint32_t>(0xbae48ac);
+  msm2::components::TypeMetadataState metadataState{registry,baseUid};metadata=&metadataState;
+  uint64_t composed=0,schemas=0;
+  for(trial=20000;trial<23000;++trial) {
+    Dirty(memory.data(),memory.size());*count=1+int32_t(trial%24);*limit=int32_t(Random());
+    const unsigned n=unsigned(*count);allocationFailed=trial%23==0;actualMetadata=true;
+    metadataKeys.fill(0);metadataRows.fill(nullptr);baseUid=0x12340000;
+    for(unsigned i=0;i<n;++i) {
+      auto* type=memory.data()+i*256;
+      Write(type+0x60,names[(i+trial)%std::size(names)]);
+      Write<uint32_t>(type+0x78,1+uint32_t(Random()%4096));
+      Write<uint32_t>(type+0x7c,i%3?baseUid+i:baseUid);
+      Write(type+0x80,i%7?type-256:nullptr);
+      Write(type+0x88,i+1<n?type+256:nullptr);
+      Write<uint16_t>(type+0xe2,uint16_t(Random()));
+      const std::string schemaName=std::string(Read<const char*>(type+0x60))+"Prius";
+      const uint32_t hash=msm2::settings::NameHash(schemaName.c_str());
+      const uint64_t product=uint64_t(hash)*0x9e3779b1;
+      uint32_t slot=(uint32_t(product)^uint32_t(product>>32))%64;
+      while(metadataKeys[slot] && metadataKeys[slot]!=hash)slot=(slot+1)%64;
+      metadataKeys[slot]=hash;metadataRows[slot]=(i+trial)%4?memory.data()+30500+i*8:nullptr;
+    }
+    registry[2]=trial%17?1:0;
+    Write(registry+0x10,metadataKeys.data());Write(registry+0x18,metadataRows.data());
+    Write<uint32_t>(registry+0x24,64);Write<uint32_t>(registry+0x2c,8);
+    *types=memory.data();*dependencies=nullptr;
+    if(!Compare(native,state,trial))return 1;++composed;
+    for(unsigned i=0;i<n;++i)schemas+=Read<void*>(memory.data()+i*256+0xc8)!=nullptr;
+  }
   if(!successes || !failures || !empty || !parentEdges || !explicitEdges || !initializers || !notices || !faults || !retained)std::abort();
   std::printf("component types original:%llu roots/%llu state-heap-globals-result-order checks0;success%llu failure%llu empty%llu dependencyCases%llu parentEdges%llu explicitEdges%llu init%llu notices%llu DIV%llu retained%llu\n",
     (unsigned long long)roots,(unsigned long long)checks,(unsigned long long)successes,(unsigned long long)failures,
     (unsigned long long)empty,(unsigned long long)cycles,(unsigned long long)parentEdges,(unsigned long long)explicitEdges,
     (unsigned long long)initializers,(unsigned long long)notices,(unsigned long long)faults,(unsigned long long)retained);
+  std::printf("original builder -> original names/CRC/registry metadata:%llu roots/%llu retained schema pointers; no controlled metadata answers\n",
+    (unsigned long long)composed,(unsigned long long)schemas);
 }
