@@ -4293,3 +4293,13 @@ Trevorroofjump→Swing/release→crouchland→uprightstand;handback556/full2s677
 shown-stage diagnosticPASS. Native query settings +actual gameimage identity
 remain required despite neutral241commit/SPA/image proof; no behaviorfix,
 geometrysplit or READY. docs/log/host-integration.md21:42.
+
+
+2026-10-04 21:42 — physics-runtime reached active Actor resource lifetime:
+canonical Cancel29619e0/Remove295fc40/FreeBase295fea0/UIDerase3095dd0 published
+98fd9cf61. Linux/Windows +native/portable2/2PASS1.29s;each30k intact original
+roots/300010 whole-state-payload-order-result-fault0,265 DIV partial states,
+3389yes/1505no cluster erases. Original UID/bitmap/name/manager composition
+retained. Required virtual/deferred-release/profile/name-heap providers are
+controlled only in proof; lead actual resource Create/Place/Game binding next.
+No live/physics/Feel promotion. Evidence resource-lifecycle/record.log.

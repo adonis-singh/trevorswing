@@ -2901,3 +2901,43 @@ creation remain lead-owned; no realActor/live/physics/Feel promotion. Existing
 pool/SettingsHost/Euphoria evidence stays unchanged, player ragdoll OPEN.
 Evidence data/scratch/physics-runtime/actor-manager-lifecycle/{source.json,
 build.json,complete.json,lifecycle.log}. No duplicate suite/game/capture run.
+
+
+## 2026-10-04 21:42 — active Actor resource lifetime dependency
+
+Lead21:22 transferred the reached Create/Place lifetime dependency. Canonical
+`port/actor/resource_lifecycle.cpp` and additive actor.h/CMake expose complete
+CancelAssetRecord29619e0, RemoveAssetRecord295fc40, FreeAssetBase295fea0 and
+EraseUidMap3095dd0 plus full owned-name detach295be70. Existing resources.cpp,
+UID slot/insert, bitmap and name heap implementations remain unchanged.
+Cancel's incoming force is unused; Remove emits vf24 force0, Cancel vf25 has
+no force input. Parents retain the first32 record bytes through virtual/base
+cleanup, release the detached name then restore byte2. UID erase retains
+native wrapped offsets, collision-cluster rehash and copied row tails; base
+release preserves list/active counts, side arrays/flags, profile save/restore,
+live post-virtual reads and native DIV partial-write order.
+
+638f23eaf merged98fd9cf61; Linux/Windows headcheck and newnative/portable2/2
+PASS1.29s. Each30000 intact original roots/300010 state-payload-order-result-
+fault checks0,762240000 compared bytes;265 original DIV faults with exact
+partial state,3389 positive/1505 negative direct erases,152316 virtual calls,
+157157 profile changes and73549 name release edges. Ten roots/normal helper
+bodies checked unchanged; original UID setup/insert, bitmap setup/clear,
+name detach/release wrapper and whole2961cc0 manager→actualCancel/Remove
+composition retained. Installed UCRT memset/memcpy/memmove imports unchanged.
+Independent saved/restored full140-byte manager,1200-byte records,4000-byte
+backing and1000-byte name storage compare all bytes; ordered callbacks also
+retain whole manager/record snapshots. Virtual mutations, clustered wrap,
+zero/null/missing keys, state0/state4/deferred-release, list membership,
+owned/borrowed names and fault-after-cleanup branches are included.
+
+AssetRecordLifecycleServices requires actual vf25/vf24/vf6 identities and
+callbacks, state4 FinishRelease295f610, real name release and actual profile
+TLS3134290/31342b0/31342d0. These services are controlled ONLY in the original
+proof; no default profile or runtime lifetime provider is inserted. Original
+firstcall profile-purpose string compared by authored content, retaining all
+other identities/state. Lead owns Msm2ActorResources/Game binding and actual
+Create/Place; anim owns reached component registry. No realActor/live/Feel
+promotion and no deferred Euphoria/ragdoll expansion. Evidence
+`data/scratch/physics-runtime/resource-lifecycle/{source.json,build.json,
+complete.json,record.log}`; sole checker finished, no own game/input locks.
