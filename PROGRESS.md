@@ -3489,3 +3489,9 @@ resource placement/component/ref services stillrequired before Game Actor;
 located38modelpath/40Scene,not synthesized. No live/Feel. actor-names logs.
 
 2026-10-04 11:31 — world-population: originalzonecontroller1a6db12 9baed1a83 Linux/Windows+78/78PASS70.28s;two50k directmodes/250kCPU-state-order0,12500init/6250group/5755actualbounds changes. Original14+511B intact,149CPU/45Slices route;canonicalpost-guard continuationAPI pending. Actualguard/PEB/heap/hash/data/startup+Game open,noFeel. Logs population-zone-phase-shared-*.
+2026-10-04 11:40 — vehicle-runtime: cinematic getter53 shared5fdeab802
+all14modes36.6M0,5/5 tests6.31s,full45held/225engine0,14 source hashes exact.
+Native15f0a0 reads camCinematicDirector,not input controller;labels corrected
+and narrow owner transfers acknowledged. Only2 native instructions added,all
+1293 previous DD bodies exact. Actual camera/player/profile/frame providers,
+seats/IK/Game remainopen,no live/Feel. cinematic-getter/shared/verdict.json.

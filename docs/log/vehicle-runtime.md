@@ -1418,3 +1418,50 @@ Seated frame/profile/player/resource producers,entry/seats/IK/Game and full
 original-record/Feel verification remain open. Evidence construction/groups/
 shared/{verdict.json,aa-groups.log,ctest.log,traffic_22.log,traffic_23.log,
 traffic_24.log,source-check-final.log,owned-source-check-final.log}.
+
+## 2026-10-04 11:40 — cinematic getter shared; native cinematic query port
+
+Getter53 shared5fdeab80243526d5ba23a7f91cb45cd340a2595c COMPLETE/exit0/
+aggregatePASS:all14 modes36.6M checks0,5/5 tests6.31s,full45 held/225 engine
+checks0;14 snapshot+9 required source hashes exact. Evidence
+construction/cinematic-getter/shared/verdict.json. Runtime director creation
+and camera lifecycle remain mandatory;the getter supplies no default instance.
+
+Lead11:17/world11:19 transferred only164e20 cinematic driver-gate query.
+Full202-byte source is now canonical DD body54 and normal fullCPU boot route,
+with required virtualtype(+8)/activity(+38) calls preserving native CALLslots,
+all args and return bits. Only this body added1294→1295;all1294 old bodies
+exact. No camera,selection,activity or instance provider is constructed in
+production. Existing cinematic getter+group/clip/pool/residency bodies reused.
+
+Existing oracle --aa-camera runs original query,startup,getters,gate and
+lookup chain unpatched. Typed test-only camera/list/phase inputs and explicit
+virtual outputs include−2/−1/out-of-range/INTMAX selections,zero lists,NULL
+current cameras,raw low-byte flags,type mismatches,activity false/true,and
+callback-selected-index/current-phase changes. Four native virtual callsites
+preserve service order. Raw64-bit RAX compares without boolean normalization;
+positive AL retains the real installed class identity prefix. Actual immutable
+class records286bc68/286bc78/286bae8 stay unchanged;fixture copies their real
+self-identities and does not write replacement class globals.
+
+First fixture had incorrect RIP arithmetic,class targets3d4bc.. and zero
+positive/activity coverage despite exact outputs. Corrected fixture-only to
+actual286bc.. keys;second set exposedi%3 correlation:newcamera type mismatch
+excluded everyexistingi%3 coldguard case. Decoupled onlynewcamera schedule
+to(i/29)%3;old coldinputs and strict service coverage retained. Production
+body unchanged throughout;both failedlogs and exit1 retained.
+
+Corrected native+portable each6.9M checks0 plusall14 prior modes36.6M0.
+Directquery100k/800k0,4903positive/79558typecalls/13366activitycalls/2292
+indexchanges;gate35469positive and407 coldheader+footer cycles. Group100k/
+600k0 retains14787hits/85213missing/11695cachewrites/11147aliases/5477parenthits.
+All five remaining gate terminal services have positive coverage;query/getter/
+lookup service counts zero because actual bodies execute. Development builds
+replace only3 owned objects against one shared3c1b55048 snapshot;unchanged
+dependency assertions hold. No independent portable boot rebuild claimed.
+
+Evidence construction/cinematic-query/{body-audit.json,dev.status,dev.exit,
+native-first.log,dev-first.exit,native-identities.log,dev-identities.exit,
+native.log,portable.log,native-*.log,portable-*.log}. Shared15-mode43.5M/full45
+regression follows publication. Actual camera/player/resource/profile/frame/
+vehicle producers,seat/IK/Game and recorded driving/Feel remain open.
