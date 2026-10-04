@@ -1274,27 +1274,11 @@ void BlendOut(Instance& in, float secs, bool keepIn) {  // 0x28daba0
 }
 
 void StepBlend(Instance& in, float d) {  // 0x28db420
-  if (in.flags & kBlendIn) {
-    float e = in.blendElapsed + d;
-    bool done = in.blendSecs <= e;
-    in.weight = done ? 1.0f : e * in.blendInv;
-    in.blendElapsed = MinSS(in.blendSecs, e);
-    if (done) in.flags &= ~kBlendIn;
-    return;
-  }
-  float e = in.blendElapsed;
-  if (in.flags & kBlendOut) {
-    e -= d;
-    if (0.0f < e) {
-      in.weight = e * in.blendInv;
-      in.blendElapsed = e;
-      return;
-    }
-    e = 0;
-    in.flags &= ~(kBlendOut | kActive);
-  }
-  in.weight = 0;
-  in.blendElapsed = e;
+  BlendState state{in.flags, in.blendElapsed, in.weight, in.blendSecs, in.blendInv};
+  AdvanceBlend(state, d);
+  in.flags = state.flags;
+  in.blendElapsed = state.elapsed;
+  in.weight = state.weight;
 }
 
 }  // namespace

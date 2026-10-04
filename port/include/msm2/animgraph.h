@@ -158,6 +158,7 @@ struct BlendState {
 };
 void StartBlendIn(BlendState& state, float seconds);
 void StartBlendOut(BlendState& state, float seconds, bool restart);
+void AdvanceBlend(BlendState& state, float delta); //28db420, native unordered comparisons and operand order
 
 // 28d2b60: native retained graph binding lifecycle. Caller owns runtime (0x470 bytes), linked layer slots,
 // current-handle table and registry/pool. Services are required; allocation may return null.

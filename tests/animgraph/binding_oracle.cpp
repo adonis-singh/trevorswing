@@ -474,6 +474,44 @@ void blends(ts::Oracle &o, ts::Checker &k) {
   }
   ts::set_game_mxcsr();
 }
+void blendClocks(ts::Oracle &o, ts::Checker &k) {
+  const auto native = o.fn<MSABI void (*)(void *, float)>(0x28db420);
+  constexpr uint32_t special[] = {0, 0x80000000, 1, 0x80000001, 0x007fffff,
+      0x00800000, 0x3f800000, 0x7f800000, 0xff800000, 0x7fc12345,
+      0xffc12345, 0x7f812345, 0x38d1b716, 0x38d1b717, 0x38d1b718};
+  uint64_t frame = 0, unorderedCompletions = 0;
+  const auto nanWord = [](uint32_t word) {
+    return (word & 0x7f800000) == 0x7f800000 && (word & 0x007fffff);
+  };
+  for (const uint32_t mode : {0x1f80u, 0x1fc0u, 0x9f80u, 0x9fc0u}) {
+    simd::setcsr(mode);
+    for (uint64_t n = 0; n != 100000; ++n) {
+      std::array<uint8_t, 0x470> expected, actual;
+      fill(expected.data(), expected.size());
+      const uint32_t delta = n % 2 ? random() : special[n % std::size(special)];
+      put(expected.data(), 0x40c, n % 3 ? random() : special[(n / 3) % std::size(special)]);
+      put(expected.data(), 0x414, n % 5 ? random() : special[(n / 5) % std::size(special)]);
+      put(expected.data(), 0x418, n % 7 ? random() : special[(n / 7) % std::size(special)]);
+      actual = expected;
+      BlendState state{get<uint32_t>(actual.data(), 4), get<float>(actual.data(), 0x40c),
+                       get<float>(actual.data(), 0x410), get<float>(actual.data(), 0x414),
+                       get<float>(actual.data(), 0x418)};
+      native(expected.data(), std::bit_cast<float>(delta));
+      if ((state.flags & kBlendIn) && !(get<uint32_t>(expected.data(), 4) & kBlendIn) &&
+          (nanWord(std::bit_cast<uint32_t>(state.elapsed)) || nanWord(delta) ||
+           nanWord(std::bit_cast<uint32_t>(state.seconds))))
+        ++unorderedCompletions;
+      AdvanceBlend(state, std::bit_cast<float>(delta));
+      put(actual.data(), 4, state.flags);
+      put(actual.data(), 0x40c, state.elapsed);
+      put(actual.data(), 0x410, state.weight);
+      k.eq_bytes(actual, expected, "native blend clock raw floats/flags/operand order", frame++);
+    }
+  }
+  std::printf("native blend clock 400000 cases/4FTZ-DAZ modes/%llu unordered completions cleared\n",
+              (unsigned long long)unorderedCompletions);
+  ts::set_game_mxcsr();
+}
 void pinnedTags(ts::Oracle &o, ts::Checker &k) {
   const auto native = o.fn<MSABI void (*)(void *, const void *, const void *)>(0x28f3970);
   const auto freeze = o.fn<MSABI void (*)(void *)>(0x28dae00);
@@ -1172,6 +1210,7 @@ int main() {
   clockCopies(o, k);
   clones(o, k);
   blends(o, k);
+  blendClocks(o, k);
   pinnedTags(o, k);
   lifecycle(o, k);
   actorTimes(o, k);

@@ -68,6 +68,31 @@ void StartBlendOut(BlendState &state, float seconds, bool restart) {
   state.inverse = !comparison.cf ? simd::div_ss(1.0f, seconds) : 0.0f;
 }
 
+void AdvanceBlend(BlendState &state, float delta) {
+  if (state.flags & kBlendIn) {
+    const float elapsed = simd::add_ss(state.elapsed, delta);
+    const auto forward = simd::comi_ss(simd::set_ss(elapsed), simd::set_ss(state.seconds));
+    state.weight = forward.cf ? simd::mul_ss(elapsed, state.inverse) : 1.0f;
+    const auto reverse = simd::comi_ss(simd::set_ss(state.seconds), simd::set_ss(elapsed));
+    state.elapsed = simd::cvtss_f32(simd::min_ss(simd::set_ss(state.seconds), simd::set_ss(elapsed)));
+    if (reverse.cf || reverse.zf)
+      state.flags &= ~kBlendIn;
+    return;
+  }
+  if (state.flags & kBlendOut) {
+    const float elapsed = simd::sub_ss(state.elapsed, delta);
+    const auto comparison = simd::comi_ss(simd::set_ss(elapsed), simd::set_ss(0.0f));
+    if (!comparison.cf && !comparison.zf) {
+      state.weight = simd::mul_ss(elapsed, state.inverse);
+      state.elapsed = elapsed;
+      return;
+    }
+    state.elapsed = 0.0f;
+    state.flags &= ~(kBlendOut | kActive);
+  }
+  state.weight = 0.0f;
+}
+
 void BindingEnv::BlendIn(void *instance, float seconds) {
   auto state = blendState(instance);
   StartBlendIn(state, seconds);
