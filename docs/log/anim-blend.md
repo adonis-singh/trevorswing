@@ -1766,5 +1766,4 @@ the ineffective constructor binding is removed. Existing clip_events_test exerci
 construction and two subsequent resets for both heroes against installed authored payloads. Peter
 class0026247a/27 outputs and Miles00055a92/9 outputs over three lifetimes each retain exact authored
 payload fingerprints. Development170154 checks0, previous170068 clip-table/clock proof retained.
-Original unbound lifetime negative and final shared checks follow; actor/audio handlers remain outside
-this graph binding fix. Logs command-events/lifetime.
+Previous unbound code fails the actual constructor lifetime check (negative.exit1); repaired code passes170154/0. Sharedb1846e3bf Linux/all-targets+Windows plugin PASS; native queries/events/assets/clip-lifetimes/Run/Ground/Launch/Crawl9/9 PASS38.80s. Actor/audio handlers remain outside this binding fix. Logs command-events/lifetime andreader/{headcheck,shared-tests}.log.
