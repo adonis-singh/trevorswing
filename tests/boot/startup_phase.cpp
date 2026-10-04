@@ -76,6 +76,60 @@ struct LeafPatch {
     }
     ~LeafPatch(){std::memcpy(reinterpret_cast<void*>(target),saved.data(),saved.size());}
 };
+
+bool checkCoreLeaves(const pe::Image& image,uint64_t returned) {
+    constexpr std::array<uint32_t,5> roots{0x6ebec0,0x4d9a80,0xfe60f0,0xff0080,0xff0040};
+    // Native RIP-relative field regions, including guards around each write and the complete list header.
+    constexpr std::array<uint32_t,5> regions{0x3e0dbc0,0x3e0dd20,0x432ac50,0x444a4c0,0x44545e0};
+    alignas(16)std::array<std::array<uint8_t,48>,5> fields;
+    alignas(16)std::array<std::array<uint8_t,40>,6> nodes;
+    alignas(16)std::array<uint8_t,48> object;
+    alignas(16)std::array<uint8_t,1024> stack;
+    const auto rsp=address(stack)+stack.size()-128+8;
+    std::mt19937_64 random(0x3030);
+    uint64_t comparisons=0,calls=0;
+    const auto load=[&](){for(unsigned k=0;k<regions.size();++k)std::memcpy(reinterpret_cast<void*>(image.va(regions[k])),fields[k].data(),fields[k].size());};
+    const auto save=[&](){auto value=fields;for(unsigned k=0;k<regions.size();++k)std::memcpy(value[k].data(),reinterpret_cast<void*>(image.va(regions[k])),value[k].size());return value;};
+    for(auto root:roots)for(unsigned trial=0;trial<50000;++trial) {
+        for(auto& field:fields)for(auto& byte:field)byte=uint8_t(random());
+        for(auto& node:nodes)for(auto& byte:node)byte=uint8_t(random());
+        for(auto& byte:object)byte=uint8_t(random());
+        const bool existing=trial&1;
+        write(address(fields[0])+0x10,existing?address(nodes[0]):uint64_t(0));
+        write(address(fields[0])+0x18,existing?address(nodes[0]):uint64_t(0));
+        write(address(fields[0])+0x20,trial%3?uint64_t(random()):UINT64_MAX);
+        fields[1][0x10]=uint8_t(trial%3);
+        for(unsigned k=0;k<nodes.size();++k)write(address(nodes[k])+0x20,k==0&&existing?image.va(0x3e0dbd0):uint64_t(trial%4==0?random()|1:0));
+        load();
+        // Link attempts retain the actual list across three calls, including repeated ownership and null inputs.
+        const unsigned retainedCount=root==0x6ebec0?3:1;
+        for(unsigned retained=0;retained<retainedCount;++retained) {
+            const auto beforeFields=save();const auto beforeNodes=nodes;const auto beforeObject=object;
+            for(auto& byte:stack)byte=uint8_t(random());write(rsp,returned);const auto beforeStack=stack;
+            site::Ctx input{},expected{};
+            for(auto& x:input.xmm)for(auto& word:x)write(address(word),uint32_t(random()));
+            for(auto& g:input.gpr)g=random();input.gpr[site::RSP]=rsp;
+            input.gpr[site::RCX]=root==0x6ebec0?(trial%7?address(nodes[1+retained%2]):0):
+                root==0xff0080?(trial%5?address(object)+8:rsp+0x28):uint64_t(random());
+            site::run(image.va(root),input,expected);expected.gpr[site::RSP]-=8;
+            const auto wantedFields=save();const auto wantedNodes=nodes;const auto wantedObject=object;const auto wantedStack=stack;
+            fields=beforeFields;load();nodes=beforeNodes;object=beforeObject;stack=beforeStack;
+            tse::boot::CallbackRegisters actual;
+            std::memcpy(actual.xmm.data(),input.xmm,sizeof input.xmm);std::memcpy(actual.gpr.data(),input.gpr,sizeof input.gpr);
+            tse::boot::runCallback(rsp,image.va(root),actual);
+            const bool sameCpu=!std::memcmp(actual.xmm.data(),expected.xmm,sizeof expected.xmm)&&
+                               !std::memcmp(actual.gpr.data(),expected.gpr,sizeof expected.gpr);
+            ++calls;comparisons+=4;
+            if(!sameCpu||save()!=wantedFields||nodes!=wantedNodes||object!=wantedObject||stack!=wantedStack) {
+                std::fprintf(stderr,"startup leaf%x trial%u retained%u CPU%d fields%d nodes%d object%d stack%d\n",
+                    root,trial,retained,sameCpu,save()==wantedFields,nodes==wantedNodes,object==wantedObject,stack==wantedStack);return false;
+            }
+        }
+    }
+    std::printf("startup ordinary leaves:%llu original roots/%llu wholeCPU-stack-fields-object checks/0; atomic retained links+guards, poll registration, reset/constructor/singleton\n",
+        (unsigned long long)calls,(unsigned long long)comparisons);
+    return true;
+}
 }
 
 int main(int argc,char** argv) {
@@ -90,6 +144,7 @@ int main(int argc,char** argv) {
     for(unsigned k=0;k<targets.size();++k)patches.emplace_back(image.va(targets[k]),functions[k]);
     const auto returned=image.va(0x570f200);
     site::Patch finish(returned); // Return outside the91-instruction body; its156e95 RET overlaps a live branch.
+    if(!checkCoreLeaves(image,returned))return 1;
     uint64_t serviceCalls=0,stackChecks=0;
     for(auto target:targets)tse::boot::setExternalCallback(image.va(target),[&,target](auto& registers) {
         site::Ctx input{},output{};

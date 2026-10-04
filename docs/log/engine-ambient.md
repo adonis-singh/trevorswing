@@ -979,3 +979,30 @@ compares retained original caller CPU/stack/state/order with controlled external
 services, including service counter/table writes and global manager replacement.
 No runtime domain initializer,3030 order or boot-return claim. Generation adds
 255 body lines plus provenance/dispatch; shared original check pending.
+
+2026-10-04 06:33: native phase156e00 publishedbba2943f5 first original run
+rejected a fixture context assertion:156efb LEA is42fa028, not4308030.
+Original body and translation unchanged. Initial SIGABRT/GDB retained in
+boot/startup-phase-{shared,gdb}.log. Corrected fixture c04c974c1 published
+d9235b1f0 Linux/Windows;60k retained original roots/240001 completeCPU-stack-
+state-order checks0,354237 required service calls/native return slots,54157
+domain callbacks,43770 flushes and5507 manager replacements. Three canonical
+startup CTests PASS9.37s; registry224k/572k and registration5000/7000 retained.
+Missing fullCPU services reject; no3030 orchestration or fullboot return.
+Authoritative boot/startup-phase-corrected-shared.log.
+
+Optional registration schema published28bbeadbb exposes actual metadata/
+constructor/registration phase lists. First dump taken after the second78e0
+call revealed232 entries and duplicated group contents: native registration
+appends on each call. This is valid retained fixture behavior but not startup's
+single registration. Moved optional dump after FIRST78e0 and labeled callcount1;
+cold/warm differential test itself remains unchanged. Original twice-registered
+schema retained as startup-phase-schema-warm.json; corrected shared dump next.
+
+Complete ordinary3030 source read:6ebec0 21ins atomic list registration,
+4d9a80/cf1650 7ins poll registration,fe60f0 2ins reset,ff0080 7ins ctor,
+ff0040 2ins singleton placement. Added roots through normal recipe, no domain
+initializer invocation. Existing startup_phase fixture expanded to350k original
+leaf entries/1.4M guarded wholeCPU-stack-fields-object checks, including retained
+linking, already-owned/null/disabled/wrap edges and constructor-to-caller-stack
+aliases. Syntax passed; shared source check pending. No guessed phase ordering.

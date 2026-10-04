@@ -23,7 +23,7 @@ template<class T> T read(uint64_t p){T v;std::memcpy(&v,reinterpret_cast<void*>(
 void writePhaseSchema(std::ostream& out,uint64_t base,uint8_t feature){
     const auto owner=base+0x29c7b10,entries=read<uint64_t>(owner+0x18);
     const auto count=read<uint16_t>(owner+0x20);
-    out<<"{\"feature29cb211\":"<<unsigned(feature)<<",\"entry_count\":"<<count<<",\"entries\":[";
+    out<<"{\"registration_calls\":1,\"feature29cb211\":"<<unsigned(feature)<<",\"entry_count\":"<<count<<",\"entries\":[";
     for(unsigned k=0;k<count;++k){
         if(k)out<<',';
         out<<"{\"index\":"<<k<<",\"init_rva\":"<<read<uint64_t>(entries+k*40)-base<<'}';
@@ -109,8 +109,9 @@ int main(int argc,char** argv){
         std::memcpy(reinterpret_cast<void*>(image.va(0x41518b0)),metadata.data(),metadata.size());
         std::memcpy(reinterpret_cast<void*>(image.va(0x3fd17f0)),metadataGuard.data(),metadataGuard.size());
         vtable[8]=reinterpret_cast<uint64_t>(&allocate);vtable[10]=reinterpret_cast<uint64_t>(&release);vtable[12]=reinterpret_cast<uint64_t>(&allocatorGroup);
-        cursor=0;calls.clear();initializeMetadata();initializeMetadata();construct(image.va(0x29c7b10));registration();registration();
-        if(schema&&trial<2){if(trial)schema<<',';writePhaseSchema(schema,image.base,feature);if(trial==1)schema<<"]}\n";}
+        cursor=0;calls.clear();initializeMetadata();initializeMetadata();construct(image.va(0x29c7b10));registration();
+        if(schema.is_open()&&trial<2){if(trial)schema<<',';writePhaseSchema(schema,image.base,feature);if(trial==1)schema<<"]}\n";}
+        registration();
         std::array<uint8_t,0x188> expected{};
         std::memcpy(expected.data(),reinterpret_cast<void*>(image.va(0x29c7af0)),expected.size());
         auto expectedMetadata=metadata;auto expectedMetadataGuard=metadataGuard;

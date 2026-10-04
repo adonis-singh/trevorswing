@@ -491,6 +491,8 @@ roots+=(--root 156e00
   --call 'ac27b0=requiredExternal(c,0xac27b0,{entry_rsp});'
   --call '12f8e0=requiredExternal(c,0x12f8e0,{entry_rsp});'
   --call 'ce16b0=requiredExternal(c,0xce16b0,{entry_rsp});')
+# Native3030 ordinary registry/poll/creation steps; actual singleton fields and constructors, no domain init.
+roots+=(--root 6ebec0 --root 4d9a80 --root fe60f0 --root ff0080 --root ff0040)
 for f in $config_taken; do roots+=(--taken "$f"); done
 # the routines of the threads the tree creates (the first argument of 0x12c930 and 0x138370, which the thread
 # wrapper 0x138660 calls): the streaming init 0x1276b90's (0x1279090 RageHddStreamer, 0x127a6b0 the request queue's),
