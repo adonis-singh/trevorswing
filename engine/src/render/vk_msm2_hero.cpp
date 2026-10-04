@@ -3,10 +3,38 @@
 
 #include "msm2/programs.h"
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <stdexcept>
 
 namespace tse::vk {
+Programs::Sampler msm2Sampler(Programs::At at,const std::array<uint32_t,13>& d) {
+    const auto address=[](uint32_t value) {
+        switch(value) {
+            case 1:return VK_SAMPLER_ADDRESS_MODE_REPEAT;
+            case 2:return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
+            case 3:return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+            case 4:return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+            default:throw std::invalid_argument("native sampler address mode unsupported");
+        }
+    };
+    // D3D filter: min bit4, mag bit2, mip bit0, anisotropic bit6, comparison bit7.
+    if((d[0]&~0xd5u)||((d[0]&0x40u)&&((d[0]&0x15u)!=0x15u||d[5]<1||d[5]>16))||d[6]<1||d[6]>8)
+        throw std::invalid_argument("native sampler filter/compare unsupported");
+    Programs::Sampler s{at,(d[0]&0x10u)?VK_FILTER_LINEAR:VK_FILTER_NEAREST,
+        (d[0]&1)?VK_SAMPLER_MIPMAP_MODE_LINEAR:VK_SAMPLER_MIPMAP_MODE_NEAREST,
+        address(d[1]),VkCompareOp(d[6]-1),(d[0]&0x40u)?float(d[5]):0.f};
+    s.addressV=address(d[2]);s.addressW=address(d[3]);
+    s.magFilter=(d[0]&4)?VK_FILTER_LINEAR:VK_FILTER_NEAREST;
+    s.bias=std::bit_cast<float>(d[4]);s.minLod=std::bit_cast<float>(d[11]);s.maxLod=std::bit_cast<float>(d[12]);
+    s.comparison=bool(d[0]&0x80u);
+    const std::array<uint32_t,4> colour{d[7],d[8],d[9],d[10]};
+    if(colour==std::array<uint32_t,4>{0,0,0,0})s.border=VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
+    else if(colour==std::array<uint32_t,4>{0,0,0,0x3f800000})s.border=VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;
+    else if(colour==std::array<uint32_t,4>{0x3f800000,0x3f800000,0x3f800000,0x3f800000})s.border=VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
+    else throw std::invalid_argument("native sampler custom border colour unsupported");
+    return s;
+}
 namespace {
 constexpr VkFormat kFormats[] = {VK_FORMAT_R32_SFLOAT, VK_FORMAT_R32G32_SFLOAT, VK_FORMAT_R32G32_UINT,
                                  VK_FORMAT_R32G32_UINT, VK_FORMAT_R32_UINT};

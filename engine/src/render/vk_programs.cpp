@@ -129,6 +129,7 @@ void Programs::init(Context& context) {
   hostBuffers_=std::make_shared<BufferPool>(context);
   VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &descriptorBuffer_};
   vkGetPhysicalDeviceProperties2(gpu_, &props);
+  limits_=props.properties.limits;
   auto load = [&](const char* name) {
     const PFN_vkVoidFunction f = vkGetDeviceProcAddr(device_, name);
     if (!f) Fail(name);
@@ -584,6 +585,20 @@ uint32_t Programs::programId(const std::vector<uint32_t>& program) {
   const uint32_t id=nextProgramId_++;bucket.push_back({program,id});return id;
 }
 void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t>* cs, uint32_t groups, uint32_t groupsY, uint32_t groupsZ, DeviceBuffer* indirect, size_t indirectOffset) {
+  for(const auto& s:r.samplers) {
+    if(!std::isfinite(s.bias)||!std::isfinite(s.minLod)||!std::isfinite(s.maxLod)||
+       !std::isfinite(s.anisotropy)||s.maxLod<s.minLod||std::abs(s.bias)>limits_.maxSamplerLodBias||
+       s.anisotropy<0||s.anisotropy>limits_.maxSamplerAnisotropy)
+      throw std::invalid_argument("sampler scalar state outside device limits");
+    const auto address=[](VkSamplerAddressMode mode){return mode>=VK_SAMPLER_ADDRESS_MODE_REPEAT&&mode<=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;};
+    if(!address(s.address)||!address(s.addressV.value_or(s.address))||!address(s.addressW.value_or(s.address))||
+       (s.filter!=VK_FILTER_NEAREST&&s.filter!=VK_FILTER_LINEAR)||
+       (s.magFilter&&*s.magFilter!=VK_FILTER_NEAREST&&*s.magFilter!=VK_FILTER_LINEAR)||
+       (s.mipmap!=VK_SAMPLER_MIPMAP_MODE_NEAREST&&s.mipmap!=VK_SAMPLER_MIPMAP_MODE_LINEAR)||
+       s.compare<VK_COMPARE_OP_NEVER||s.compare>VK_COMPARE_OP_ALWAYS||
+       s.border<VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK||s.border>VK_BORDER_COLOR_INT_OPAQUE_WHITE)
+      throw std::invalid_argument("unsupported sampler filter/address/compare/border state");
+  }
   if(d) {
     if(!d->vs || d->vs->empty() || (d->fs&&d->fs->empty()) || !d->width || !d->height)
       throw std::invalid_argument("draw program/dimensions missing");
@@ -784,18 +799,20 @@ void Programs::run(const Resources& r, const Draw* d, const std::vector<uint32_t
   }
   for (const Sampler& s : r.samplers) {
     VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
-    sci.magFilter = sci.minFilter = s.filter;
+    sci.minFilter = s.filter;sci.magFilter=s.magFilter.value_or(s.filter);
     sci.mipmapMode = s.mipmap;
-    sci.addressModeU = sci.addressModeV = sci.addressModeW = s.address;
+    sci.addressModeU = s.address;sci.addressModeV=s.addressV.value_or(s.address);sci.addressModeW=s.addressW.value_or(s.address);
+    sci.mipLodBias=s.bias;sci.minLod=s.minLod;sci.maxLod=s.maxLod;sci.borderColor=s.border;
     sci.anisotropyEnable = s.anisotropy > 0;
     sci.maxAnisotropy = s.anisotropy;
-    sci.compareEnable = s.compare != VK_COMPARE_OP_NEVER;
+    sci.compareEnable = s.comparison.value_or(s.compare != VK_COMPARE_OP_NEVER);
     sci.compareOp = s.compare;
-    sci.maxLod = VK_LOD_CLAMP_NONE;
-    uint32_t anisotropy;std::memcpy(&anisotropy,&s.anisotropy,4);
-    const std::array<uint32_t,5> state{uint32_t(s.filter),uint32_t(s.mipmap),uint32_t(s.address),uint32_t(s.compare),anisotropy};
+    const std::array<uint32_t,13> state{uint32_t(sci.minFilter),uint32_t(sci.mipmapMode),uint32_t(sci.addressModeU),
+      uint32_t(sci.compareOp),std::bit_cast<uint32_t>(sci.maxAnisotropy),uint32_t(sci.addressModeV),
+      uint32_t(sci.addressModeW),uint32_t(sci.magFilter),std::bit_cast<uint32_t>(sci.mipLodBias),
+      std::bit_cast<uint32_t>(sci.minLod),std::bit_cast<uint32_t>(sci.maxLod),uint32_t(sci.borderColor),uint32_t(sci.compareEnable)};
     auto [cached,fresh]=samplers_.try_emplace(state,VK_NULL_HANDLE);
-    if(fresh)Check(vkCreateSampler(device_,&sci,nullptr,&cached->second),"vkCreateSampler");
+    if(fresh){Check(vkCreateSampler(device_,&sci,nullptr,&cached->second),"vkCreateSampler");++stats_.samplerBuilds;}
     VkDescriptorDataEXT data;
     data.pSampler = &cached->second;
     write(s.at, VK_DESCRIPTOR_TYPE_SAMPLER, data);

@@ -74,6 +74,11 @@ class Programs {
     VkSamplerAddressMode address;
     VkCompareOp compare;  // VK_COMPARE_OP_NEVER: no comparison
     float anisotropy;     // 0: off; else anisotropic filtering up to this (D3D12 ANISOTROPIC filters, MaxAnisotropy 1 too)
+    std::optional<VkSamplerAddressMode> addressV = {}, addressW = {}; // absent follows U
+    std::optional<VkFilter> magFilter = {}; // absent follows minification filter
+    float bias = 0, minLod = 0, maxLod = VK_LOD_CLAMP_NONE;
+    VkBorderColor border = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
+    std::optional<bool> comparison = {}; // native comparison-NEVER is distinct from comparison disabled
   };
   struct StorageImage {  // 2D, cleared to 0 or filled from initial (tightly packed), read back tightly packed
     At at;
@@ -179,7 +184,7 @@ class Programs {
   void beginBatch(VkCommandBuffer external = VK_NULL_HANDLE);
   std::unique_ptr<Recorded> endBatch();
   bool recording() const { return bool(batch_); }
-  struct Stats { uint64_t pipelineBuilds = 0, imageReadbacks = 0, bufferUploads = 0, bufferReadbacks = 0, imageUploads = 0, submissions = 0, hostBufferAllocations = 0; };
+  struct Stats { uint64_t pipelineBuilds = 0, imageReadbacks = 0, bufferUploads = 0, bufferReadbacks = 0, imageUploads = 0, submissions = 0, hostBufferAllocations = 0, samplerBuilds = 0; };
   Stats stats() const;
 
  private:
@@ -196,7 +201,7 @@ class Programs {
   std::unordered_map<size_t,std::vector<ProgramCode>> programCodes_;
   uint32_t nextProgramId_=0;
   uint32_t programId(const std::vector<uint32_t>& program);
-  std::map<std::array<uint32_t,5>,VkSampler> samplers_;  // immutable sampler state, shared by all frame draws
+  std::map<std::array<uint32_t,13>,VkSampler> samplers_;  // all effective fields, independent of descriptor slot
   Stats stats_;
   Surface surface(uint32_t width, uint32_t height, VkFormat format);
   VkImageView uploadTexture(VkCommandBuffer cb, Bound& allocation, Bound& staging, const Image& image);
@@ -207,6 +212,7 @@ class Programs {
   VkQueue queue_;
   uint32_t family_ = 0;
   VkPhysicalDeviceDescriptorBufferPropertiesEXT descriptorBuffer_{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_PROPERTIES_EXT};
+  VkPhysicalDeviceLimits limits_{};
   PFN_vkGetDescriptorSetLayoutSizeEXT layoutSize_;
   PFN_vkGetDescriptorSetLayoutBindingOffsetEXT bindingOffset_;
   PFN_vkGetDescriptorEXT getDescriptor_;

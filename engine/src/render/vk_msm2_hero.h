@@ -8,6 +8,10 @@
 
 namespace tse::vk {
 
+// Original D3D sampler descriptor words, supplied by the checked native header/default/view path.
+// Unsupported reduction, mirror-once and custom border states reject instead of substituting another sampler.
+Programs::Sampler msm2Sampler(Programs::At at,const std::array<uint32_t,13>& descriptor);
+
 struct HeroFrame {
     uint32_t width, height;
     Programs::Resources globals;  // viewport b0, world b6, volume b7, noise t107 and weather volume bits t81
