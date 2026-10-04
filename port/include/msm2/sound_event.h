@@ -53,18 +53,20 @@ void UpdateGroundMaterialLoudnessBatch(std::span<std::byte*> records,GroundMater
 //Native ConduitComponent and WWiseResponseEvent; selectors/overrides have already populated this event.
 using ConduitComponentRecord = std::span<std::byte,0x268>;
 using ConduitWwiseResponseRecord = std::span<std::byte,0x198>;
-struct ConduitWwiseResponseEnv {
+struct ConduitAudioEnv {
   virtual std::byte* ResolveActor(uint32_t actor) = 0; //28a8970, actual actor registry
   virtual std::byte* ConduitSoundComponent(ConduitComponentRecord) = 0; //29cd3f0, actual lookup/create/cache
   virtual std::byte* ActorSoundComponent(std::byte* actor,bool indexed) = 0; //29bd860(actor+80)/29bea20(actor+58)
   virtual const char* String(std::span<const std::byte,16> field) = 0; //3098730, actual borrowed DDL string
+  virtual void Switch(uint32_t source,uint32_t group,uint32_t value,const char* groupName,
+                      const char* valueName,const char* context) = 0; //2d536a0
+};
+struct ConduitWwiseResponseEnv : ConduitAudioEnv {
   virtual bool HasField(ConduitWwiseResponseRecord,uint32_t bit) = 0; //event vf15; dynamic switch value bit18
   virtual void Parameter(uint32_t source,uint32_t hash,float value,const char* name,
                          const char* context,float time,uint32_t curve) = 0; //2d53300
   virtual void State(uint32_t group,uint32_t value,const char* groupName,
                      const char* valueName,const char* context) = 0; //2d53550
-  virtual void Switch(uint32_t source,uint32_t group,uint32_t value,const char* groupName,
-                      const char* valueName,const char* context) = 0; //2d536a0
   virtual void Trigger(uint32_t source,uint32_t hash,const char* name,const char* context) = 0; //2d53810
 };
 //Complete29cc5b0. Kind0 calls native2d53110's no-op; unknown kinds preserve all state.
@@ -92,6 +94,30 @@ struct SourceEventAsset {
 };
 // Only status/token are defined on native fallback paths; its final two padding bytes are uninitialized stack.
 struct SourceEventResult { uint32_t status = 1; uint16_t token = 0xffff; };
+struct SourceRecord;
+using ConduitSoundResponseRecord = std::span<std::byte,0x190>;
+struct ConduitSoundResponseContext {
+  const std::byte*& eventLookup; //actual9f740e8 runtime object, byte0==4, ID table30/count48/36B rows40
+  std::span<const std::byte,64> identity; //actual initialized a019980, borrowed when actor has no root
+};
+struct ConduitSoundResponseEnv : ConduitAudioEnv {
+  virtual uint64_t ActorKey(std::byte* actor) = 0; //28a5390; actual c0c4d20 actor-key table
+  virtual bool HasPosition(std::span<const std::byte> field,uint32_t index) = 0; //30461a0(response+48,0)
+  virtual const std::byte* ActorPosition(std::byte* actor) = 0; //378800, actual transform/TLS fallback
+  virtual void SetActorPosition(std::byte* root,std::span<const std::byte,12>) = 0; //2cf6a30
+  virtual uint32_t FindLocator(std::byte* component,uint32_t locator) = 0; //2d36dd0, actual source lifecycle
+  virtual uint32_t AcquireLocator(std::byte* component,uint32_t locator,const char* name) = 0; //2d370d0
+  virtual SourceRecord* Source(uint32_t handle) = 0; //checked FindPoolSource2d4c6e0, actual live allocation
+  virtual void QueuePosition(uint32_t key,const std::array<float,4>& info) = 0; //3158560(c0de098,...)
+  virtual const std::byte* ResolveEventBank(uint64_t identity) = 0; //3093c20 +actual9f6ae00/08 bank storage
+  virtual SourceEventResult PostEvent(uint32_t source,uint64_t bank,uint32_t event,const char* eventName,
+                                     const char* context,uint64_t callback,uint64_t user,
+                                     uint16_t token,uint32_t flags) = 0; //2d51bf0
+};
+//Complete29cc9a0, after native Conduit selectors/overrides have populated the response.
+void DispatchConduitSoundResponse(ConduitComponentRecord,std::span<const std::byte> sourceEvent,
+                                 ConduitSoundResponseRecord,const char* context,
+                                 ConduitSoundResponseContext&,ConduitSoundResponseEnv&);
 struct SourceEventContext {
   SourceLocators& locators;
   uint16_t flags;

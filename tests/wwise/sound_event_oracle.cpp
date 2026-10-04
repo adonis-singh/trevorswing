@@ -1,5 +1,6 @@
 // Original event policy and binary search, complete retained output/metadata bytes, no patched functions.
 #include "msm2/sound_event.h"
+#include "msm2/source_pool.h"
 #include "oracle.h"
 #include "tse/simd.h"
 #include <algorithm>
@@ -122,7 +123,7 @@ struct ConduitEnv : ConduitWwiseResponseEnv {
     ++boundaryErrors;return 0;
   }
   static std::string Text(const char* name) { return name?name:"<null>"; }
-  void Effect(uint32_t kind) {
+  virtual void Effect(uint32_t kind) {
     ++tick;
     auto* p=state.Response();
     if(kind==2&&(mutation&1)) {
@@ -198,6 +199,163 @@ struct ConduitEnv : ConduitWwiseResponseEnv {
     calls.push_back({7,source,hash,0,0,0,0,0,Text(name),{},Text(context)});Effect(7);
   }
 };
+
+struct ConduitSoundState {
+  std::array<std::array<std::byte,0x80>,3> roots;
+  std::array<SourceRecord,3> sources;
+  std::array<std::byte,0x1e8> original;
+  std::array<std::byte,0x68> lookup;
+  std::array<uint32_t,8> ids;
+  std::array<std::array<std::byte,36>,8> rows;
+  std::array<std::array<std::byte,0x70>,4> banks;
+  std::array<uint32_t,4> indexes;
+  std::array<uint64_t,3> keys;
+  bool operator==(const ConduitSoundState& other) const {
+    for(unsigned i=0;i<3;++i)if(sources[i].bytes!=other.sources[i].bytes)return false;
+    return roots==other.roots&&original==other.original&&lookup==other.lookup&&ids==other.ids&&
+      rows==other.rows&&banks==other.banks&&indexes==other.indexes&&keys==other.keys;
+  }
+};
+struct ConduitSoundEnv : ConduitEnv,ConduitSoundResponseEnv {
+  ConduitSoundState extra;
+  const std::byte** lookupSlot=nullptr;
+  size_t actorRoot=0;
+  std::byte* ResolveActor(uint32_t id) override { return ConduitEnv::ResolveActor(id); }
+  std::byte* ConduitSoundComponent(ConduitComponentRecord c) override { return ConduitEnv::ConduitSoundComponent(c); }
+  std::byte* ActorSoundComponent(std::byte* a,bool indexed) override { return ConduitEnv::ActorSoundComponent(a,indexed); }
+  void Switch(uint32_t source,uint32_t group,uint32_t value,const char* groupName,const char* valueName,const char* context) override {
+    ConduitEnv::Switch(source,group,value,groupName,valueName,context);
+  }
+  void Effect(uint32_t kind) override {
+    ++tick;auto* p=state.Response();
+    if(kind==2&&(mutation&1)) {
+      Put<uint32_t>(p,0x158,(Get<uint32_t>(p,0x158)+tick)%12);
+      Put<uint8_t>(p,0x180,uint8_t(tick&1));
+      Put<uint8_t>(state.Component(),0x264,uint8_t((tick>>1)&1));
+    }
+    if(kind==2&&(mutation&2))for(auto& sound:state.sounds)
+      Put<uint32_t>(sound.data(),0x154,(Get<uint32_t>(sound.data(),0x154)+tick)%7);
+    if(kind==2&&(mutation&4)) {
+      for(auto& sound:state.sounds)for(unsigned i=0;i<6;++i)
+        Put<uint32_t>(sound.data(),0x48+i*12,Get<uint32_t>(sound.data(),0x48+i*12)^tick);
+      *lookupSlot=tick%3?extra.lookup.data():nullptr;
+    }
+    if(kind==0&&(mutation&8)) {
+      Put<std::byte*>(state.Component(),0x10,state.actors[tick%3].data());
+      for(auto& actor:state.actors)Put<uint16_t>(actor.data(),0x88,Get<uint16_t>(actor.data(),0x88)^1);
+    }
+    if(kind==1&&(mutation&16)) {
+      Put<uint32_t>(p,0x16c,tick%5);
+      Put<uint32_t>(extra.original.data()+8,0x34,tick%5);
+    }
+    if(kind==8&&(mutation&32)) {
+      auto* root=Get<std::byte*>(state.actors[actorRoot].data(),0);
+      if(root)Put<uint32_t>(root,0x30,Get<uint32_t>(root,0x30)^tick);
+      for(auto& row:extra.sources)Put<uint32_t>(row.bytes.data(),4,Get<uint32_t>(row.bytes.data(),4)^tick);
+    }
+    if(kind==6&&(mutation&64))for(auto& sound:state.sounds)Put<uint32_t>(sound.data(),0x154,tick%7);
+    if(kind==11&&(mutation&128)) {
+      Put<uint32_t>(p,0x158,(Get<uint32_t>(p,0x158)+tick)%12);
+      Put<const char*>(p,0x148,strings[tick%4].data());
+    }
+  }
+  const char* String(std::span<const std::byte,16> field) override {
+    const auto* p=state.Response();
+    boundaryErrors+=field.data()!=p+0x148&&field.data()!=p+0x160&&field.data()!=p+0x170;
+    const char* text=Get<const char*>(field.data(),0);
+    calls.push_back({2,uint32_t(field.data()-p),0,0,0,0,0,uint64_t(field.data()),Text(text),{},{}});
+    Effect(2);return text;
+  }
+  uint64_t ActorKey(std::byte* actor) override {
+    const auto i=Actor(actor);const uint64_t key=extra.keys[i];
+    calls.push_back({9,i,0,0,0,0,0,key,{},{},{}});Effect(9);return key;
+  }
+  bool HasPosition(std::span<const std::byte> field,uint32_t index) override {
+    boundaryErrors+=field.data()!=state.Response()+0x48||index!=0;
+    const bool valid=Get<uint8_t>(state.Response(),0x40)&1;
+    calls.push_back({3,index,uint32_t(valid),0,0,0,0,uint64_t(field.data()),{},{},{}});Effect(3);return valid;
+  }
+  const std::byte* ActorPosition(std::byte* actor) override {
+    const unsigned i=Actor(actor);
+    calls.push_back({10,i,0,0,0,0,0,uint64_t(actor),{},{},{}});Effect(10);
+    return extra.roots[i].data()+0x30;
+  }
+  void SetActorPosition(std::byte* root,std::span<const std::byte,12> position) override {
+    std::array<std::byte,12> copy;std::memcpy(copy.data(),position.data(),12);
+    bool found=false;
+    for(unsigned i=0;i<3;++i)if(root==extra.roots[i].data()||root==reinterpret_cast<std::byte*>(extra.sources[i].bytes.data())) {
+      found=true;actorRoot=i;
+    }
+    boundaryErrors+=!found;
+    calls.push_back({12,Get<uint32_t>(copy.data(),0),Get<uint32_t>(copy.data(),4),Get<uint32_t>(copy.data(),8),0,0,0,uint64_t(root),{},{},{}});
+    std::memcpy(root+0x30,copy.data(),12);Effect(12);
+  }
+  uint32_t FindLocator(std::byte* sound,uint32_t locator) override {
+    calls.push_back({13,locator,0,0,0,0,0,uint64_t(sound),{},{},{}});Effect(13);
+    return locator^0x100;
+  }
+  uint32_t AcquireLocator(std::byte* sound,uint32_t locator,const char* name) override {
+    bool found=false;for(auto& item:state.sounds)found|=item.data()==sound;boundaryErrors+=!found;
+    calls.push_back({14,locator,Get<uint32_t>(sound,0x154),0,0,0,0,uint64_t(sound),Text(name),{},{}});
+    const unsigned count=Get<uint32_t>(sound,0x154);
+    if(count<6) {
+      Put<uint32_t>(sound,0x48+count*12,locator^0x200);
+      Put<uint32_t>(sound,0x4c+count*12,locator);
+      Put<uint32_t>(sound,0x154,count+1);
+    }
+    Effect(14);return locator^0x200;
+  }
+  SourceRecord* Source(uint32_t handle) override {
+    auto* row=&extra.sources[handle%3];
+    calls.push_back({15,handle,0,0,0,0,0,uint64_t(row),{},{},{}});Effect(15);return row;
+  }
+  void QueuePosition(uint32_t key,const std::array<float,4>& info) override {
+    calls.push_back({8,key,std::bit_cast<uint32_t>(info[0]),std::bit_cast<uint32_t>(info[1]),std::bit_cast<uint32_t>(info[2]),std::bit_cast<uint32_t>(info[3]),0,0,{},{},{}});
+    Effect(8);
+  }
+  const std::byte* ResolveEventBank(uint64_t identity) override {
+    calls.push_back({11,uint32_t(identity),0,0,0,0,0,identity,{},{},{}});Effect(11);
+    return identity>=1&&identity<=4?extra.banks[identity-1].data():nullptr;
+  }
+  SourceEventResult PostEvent(uint32_t handle,uint64_t bank,uint32_t event,const char* name,const char* context,
+                             uint64_t callback,uint64_t user,uint16_t token,uint32_t flags) override {
+    boundaryErrors+=callback!=0||user!=0||token!=0xffff;
+    calls.push_back({16,handle,event,token,flags,0,0,bank,Text(name),{},Text(context)});Effect(16);
+    return {tick,uint16_t(tick)};
+  }
+};
+ConduitSoundEnv* conduitSound;
+MSABI uint64_t ConduitActorKey(void* actor) { return conduitSound->ActorKey(static_cast<std::byte*>(actor)); }
+MSABI bool ConduitPositionPresent(const void* field,uint32_t index) {
+  return conduitSound->HasPosition(std::span<const std::byte>(static_cast<const std::byte*>(field),0xc0),index);
+}
+MSABI const std::byte* ConduitActorPosition(void* actor) { return conduitSound->ActorPosition(static_cast<std::byte*>(actor)); }
+MSABI void ConduitActorSetPosition(void* root,const void* position) {
+  conduitSound->SetActorPosition(static_cast<std::byte*>(root),std::span<const std::byte,12>(static_cast<const std::byte*>(position),12));
+}
+MSABI uint32_t* ConduitLocator(void* sound,uint32_t* out,uint32_t locator) {
+  *out=conduitSound->FindLocator(static_cast<std::byte*>(sound),locator);return out;
+}
+MSABI uint32_t* ConduitAcquire(void* sound,uint32_t* out,uint32_t locator,const char* name) {
+  *out=conduitSound->AcquireLocator(static_cast<std::byte*>(sound),locator,name);return out;
+}
+MSABI SourceRecord* ConduitFindSource(uint32_t* handle) { return conduitSound->Source(*handle); }
+MSABI void ConduitQueuePosition(void* manager,uint32_t key,const std::array<float,4>* info) {
+  extern uint64_t conduitNativeBase;
+  conduitSound->boundaryErrors+=uint64_t(manager)!=conduitNativeBase+0xc0de098;
+  conduitSound->QueuePosition(key,*info);
+}
+MSABI uint32_t* ConduitBank(void* manager,uint64_t id) {
+  extern uint64_t conduitNativeBase;
+  conduitSound->boundaryErrors+=uint64_t(manager)!=conduitNativeBase+0x9f6adc8;
+  const auto* bank=conduitSound->ResolveEventBank(id);
+  return bank?&conduitSound->extra.indexes[id-1]:nullptr;
+}
+MSABI void* ConduitPost(void* out,uint32_t handle,uint64_t bank,uint32_t event,const char* name,const char* context,
+                       uint64_t callback,uint64_t user,uint16_t token,uint32_t flags) {
+  const auto result=conduitSound->PostEvent(handle,bank,event,name,context,callback,user,token,flags);
+  Put(out,0,result.status);Put(out,4,result.token);return out;
+}
 ConduitEnv* conduit;
 uint64_t conduitNativeBase;
 MSABI std::byte* ConduitActor(uint32_t* id) { return conduit->ResolveActor(*id); }
@@ -489,6 +647,100 @@ int main() {
   check(globalCalls>1000&&dynamicSwitches>1000&&noWrite>40000&&conduitCalls[4]>1000&&conduitCalls[5]==20000&&conduitCalls[6]>1000&&conduitCalls[7]>1000,0,4,"Conduit branch coverage");
   std::printf("conduit-wwise:120000 retained entries/%zu resolves/%zu source lookups/%zu strings/%zu field queries/%zu parameters/%zu states/%zu switches/%zu triggers/%zu dynamic switches/%zu global-source calls/%zu no-call entries/360000 checks\n",
     conduitCalls[0],conduitCalls[1],conduitCalls[2],conduitCalls[3],conduitCalls[4],conduitCalls[5],conduitCalls[6],conduitCalls[7],dynamicSwitches,globalCalls,noWrite);
+  ConduitSoundEnv soundEnvironment;conduitSound=&soundEnvironment;conduit=&soundEnvironment;
+  conduitSound->lookupSlot=&o.exe.ref<const std::byte*>(0x9f740e8);
+  for(unsigned i=0;i<4;++i)for(unsigned j=0;j<39;++j)conduitSound->strings[i][j]=i==0?0:char(1+(i*79+j*17)%255);
+  o.fn<MSABI void (*)()>(0x294fa0)();
+  o.exe.ref<uint64_t>(0x9f6ae00)=uint64_t(conduitSound->extra.banks.data());
+  o.exe.ref<uint64_t>(0x9f6ae08)=0x70;
+  o.exe.patch_jump(0x28a5390,(const void*)&ConduitActorKey);
+  o.exe.patch_jump(0x30461a0,(const void*)&ConduitPositionPresent);
+  o.exe.patch_jump(0x378800,(const void*)&ConduitActorPosition);
+  o.exe.patch_jump(0x2cf6a30,(const void*)&ConduitActorSetPosition);
+  o.exe.patch_jump(0x2d36dd0,(const void*)&ConduitLocator);
+  o.exe.patch_jump(0x2d370d0,(const void*)&ConduitAcquire);
+  o.exe.patch_jump(0x2d4c6e0,(const void*)&ConduitFindSource);
+  o.exe.patch_jump(0x3158560,(const void*)&ConduitQueuePosition);
+  o.exe.patch_jump(0x3093c20,(const void*)&ConduitBank);
+  o.exe.patch_jump(0x2d51bf0,(const void*)&ConduitPost);
+  const auto soundDispatch=o.fn<MSABI void (*)(void*,const void*,void*,const char*)>(0x29cc9a0);
+  std::array<size_t,17> soundCalls{};
+  size_t aliasedMatrices=0,aliasedEvents=0;
+  for(unsigned n=0;n<100000;++n) {
+    simd::setcsr(n<50000?0x1f80:0x9fc0);
+    auto& state=conduitSound->state;auto& extra=conduitSound->extra;
+    if(n%4==0) {
+      for(auto& b:state.component)b=std::byte(rng());
+      for(auto& b:state.response)b=std::byte(rng());
+      for(auto& record:state.actors)for(auto& b:record)b=std::byte(rng());
+      for(auto& record:state.sounds)for(auto& b:record)b=std::byte(rng());
+      for(auto& record:extra.roots)for(auto& b:record)b=std::byte(rng());
+      for(auto& record:extra.sources)for(auto& b:record.bytes)b=uint8_t(rng());
+      for(auto& b:extra.original)b=std::byte(rng());
+      for(auto& b:extra.lookup)b=std::byte(rng());
+      for(auto& record:extra.rows)for(auto& b:record)b=std::byte(rng());
+      for(auto& record:extra.banks)for(auto& b:record)b=std::byte(rng());
+      for(unsigned i=0;i<3;++i) {
+        Put<uint16_t>(state.actors[i].data(),8,uint16_t(1+rng()%0x7ff));
+        Put<uint32_t>(state.actors[i].data(),12,i);
+      }
+    }
+    auto* c=state.Component();auto* p=state.Response();
+    for(unsigned i=0;i<3;++i) {
+      extra.keys[i]=(n/4+i)%2?0x78cf500e:uint64_t(rng());
+      std::byte* root=rng()%5?extra.roots[i].data():nullptr;
+      if((n+i)%17==0)root=reinterpret_cast<std::byte*>(extra.sources[i].bytes.data()),++aliasedMatrices;
+      Put<std::byte*>(state.actors[i].data(),0,root);
+      Put<uint16_t>(state.actors[i].data(),0x88,uint16_t(rng()%2));
+      Put<uint32_t>(state.sounds[i].data(),0x154,rng()%7);
+      for(unsigned j=0;j<6;++j) {
+        Put<uint32_t>(state.sounds[i].data(),0x48+j*12,uint32_t(rng()));
+        Put<uint32_t>(state.sounds[i].data(),0x4c+j*12,rng()%5);
+        const unsigned material=rng()%4;
+        Put<uint32_t>(state.sounds[i].data(),0x50+j*12,rng()%3?NameHash(conduitSound->strings[material].data()):uint32_t(rng()));
+      }
+    }
+    const unsigned owner=rng()%3,target=n%4;
+    Put<std::byte*>(c,0x10,state.actors[owner].data());
+    Put<uint8_t>(c,0x234,uint8_t(rng()%4));Put<uint8_t>(c,0x264,uint8_t(rng()%2));
+    Put<uint32_t>(p,0x140,target<3?ConduitEnv::ActorId(state.actors[target].data()):UINT32_MAX);
+    Put<const char*>(p,0x148,rng()%7?conduitSound->strings[rng()%4].data():nullptr);
+    Put<const char*>(p,0x160,rng()%7?conduitSound->strings[rng()%4].data():nullptr);
+    Put<const char*>(p,0x170,rng()%7?conduitSound->strings[rng()%4].data():nullptr);
+    Put<uint32_t>(p,0x16c,rng()%5);Put<uint32_t>(p,0x158,rng()%12);Put<uint8_t>(p,0x180,uint8_t(rng()%2));
+    Put<uint32_t>(extra.original.data()+8,0x34,rng()%5);
+    extra.ids={0,1,2,3,4,5,8,11};
+    for(unsigned i=0;i<8;++i)Put<uint64_t>(extra.rows[i].data(),0,rng()%7);
+    for(unsigned i=0;i<4;++i)extra.indexes[i]=i;
+    Put<uint8_t>(extra.lookup.data(),0,rng()%4?4:3);
+    Put<const void*>(extra.lookup.data(),0x30,extra.ids.data());
+    Put<const void*>(extra.lookup.data(),0x40,extra.rows.data());
+    Put<uint32_t>(extra.lookup.data(),0x48,rng()%9);
+    *conduitSound->lookupSlot=rng()%5?extra.lookup.data():nullptr;
+    const std::byte* sourceEvent=n%13?extra.original.data()+8:p;
+    aliasedEvents+=sourceEvent==p;
+    const char* context=n%7?"Conduit sound fixture":nullptr;
+    conduitSound->mutation=(n/4)%256;conduitSound->tick=0;conduitSound->calls.clear();conduitSound->boundaryErrors=0;
+    const auto before=state;const auto beforeExtra=extra;const auto* beforeLookup=*conduitSound->lookupSlot;
+    soundDispatch(c,sourceEvent,p,context);
+    const auto expected=state;const auto expectedExtra=extra;const auto* expectedLookup=*conduitSound->lookupSlot;
+    const auto expectedCalls=conduitSound->calls;const auto expectedTick=conduitSound->tick;
+    const auto expectedErrors=conduitSound->boundaryErrors;
+    for(const auto& call:expectedCalls)++soundCalls[call.kind];
+    state=before;extra=beforeExtra;*conduitSound->lookupSlot=beforeLookup;
+    conduitSound->tick=0;conduitSound->calls.clear();conduitSound->boundaryErrors=0;
+    ConduitSoundResponseContext runtime{*conduitSound->lookupSlot,
+      std::span<const std::byte,64>(reinterpret_cast<const std::byte*>(o.exe.at(0xa019980)),64)};
+    DispatchConduitSoundResponse(ConduitComponentRecord(c,0x268),std::span<const std::byte>(sourceEvent,0x190),
+      ConduitSoundResponseRecord(p,0x190),context,runtime,*conduitSound);
+    check(state==expected&&extra==expectedExtra&&*conduitSound->lookupSlot==expectedLookup,n,5,"Conduit Sound full records/heap/lookup/guards");
+    check(conduitSound->calls==expectedCalls&&conduitSound->tick==expectedTick,n,5,"Conduit Sound source/transform/material/post order");
+    check(!expectedErrors&&!conduitSound->boundaryErrors,n,5,"Conduit Sound actual actor/source/queue/resource boundaries");
+  }
+  check(soundCalls[8]>1000&&soundCalls[13]>1000&&soundCalls[14]>1000&&soundCalls[6]>1000&&soundCalls[16]>1000&&soundCalls[3]>1000&&soundCalls[10]>1000&&aliasedEvents>1000&&aliasedMatrices>1000,
+    0,5,"Conduit Sound positive branch/alias coverage");
+  std::printf("conduit-sound:100000 retained entries/%zu actor resolves/%zu source lookups/%zu strings/%zu position queries/%zu material switches/%zu position queues/%zu locator finds/%zu locator acquires/%zu bank resolves/%zu posts/%zu matrix aliases/%zu source-event aliases/300001 checks\n",
+    soundCalls[0],soundCalls[1],soundCalls[2],soundCalls[3],soundCalls[6],soundCalls[8],soundCalls[13],soundCalls[14],soundCalls[11],soundCalls[16],aliasedMatrices,aliasedEvents);
   simd::setcsr(oldCsr);
   std::printf("sound-event-policy+footstep:400000 policy queries/120000 footstep records/60000 loudness entries/%zu matching policies/%zu enabled policies/%zu combined checks/%zu mismatches\n",found,enabled,checks,bad);
   return bad ? 1 : 0;

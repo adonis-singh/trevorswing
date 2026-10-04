@@ -994,3 +994,33 @@ Native+portable240k retained dispatches/345044 calls/22042 posts/16049 position
 queries/9140 removals/960001checks0, unchanged previous state/results/order.
 source-event-name-{oracle,portable}.log. Native backend itself still required;
 Conduit Sound29cc9a0 passes authored response148 event name, not an empty flag.
+
+
+## 2026-10-04 03:52 — Native Conduit Sound response
+
+Complete original 29cc9a0 now ports in the existing sound_event header/source
+and sound_event_oracle fixture. It selects the actual proxy actor by native
+actor-key lookup, moves its root from the authored response or owner transform,
+queues source positioning, and preserves delta/position/basis copies in native
+order. It otherwise reuses the component source and first matching authored
+locator, acquiring only when missing. Material switches propagate to all live
+locators with the native cache/count reloads. Event bank lookup, both authored
+name reads and playback arguments retain the native order and flags. Actual
+actor registry, transforms, locator/source lifecycle, position queue, installed
+lookup, bank resources, DDL strings and playback backend remain required.
+
+Native and portable builds each pass 100000 retained entries / 300001 complete
+state, ordered-service, boundary and coverage checks, with 18816 position queues,
+26583 locator acquisitions, 98679 material switches, 10306 bank resolves and
+80605 posts. They include 17647 source/matrix aliases, 7693 original-event aliases,
+raw float bits, missing actors/sources/roots, strings, mutable lookup pointers
+and callbacks changing counts, handles, roots and event fields. The original
+response body, native position extraction and binary bank-ID search are unchanged;
+only the mandatory external services are controlled. Combined existing policy,
+Footstep, loudness and Wwise response fixture: 1960002 checks / 0 mismatches in
+each SIMD build. Logs conduit-sound-{oracle,portable}.log. No new test/reader.
+
+SourceEvent name correction ff1133e65 published 85424c0642448012ecc156b04006e322c4567058,
+Linux/Windows PASS; shared source_event_oracle 1/1 PASS in 0.63s,
+shared-event-name.log. Player remains centered diagnostic; authored Conduit
+selectors, real actor/source bindings and native playback runtime are still open.

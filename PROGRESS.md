@@ -1307,6 +1307,18 @@ and portable, including name contents/ordered arguments. No numeric changes;
 actual playback backend remains mandatory. source-event-name-*.log.
 Conduit WWise response e22f373a0 sharedsound-event1/1PASS1660001/0.
 
+## 2026-10-04 03:52 — Native Conduit Sound responses (character-audio)
+
+Complete 29cc9a0 preserves native proxy positioning, source geometry/locator
+selection, material switch caches, bank lookup and authored playback names/flags.
+Actual actor, transform, source, resource, queue and backend services required.
+Native+portable 100000 retained entries / 300001 complete-state/order/boundary
+checks0, including 17647 matrix aliases and 7693 source-event aliases; 18816
+position queues, 98679 switches and 80605 posts. Combined existing sound-event
+fixture 1960002 checks0 per build. conduit-sound-{oracle,portable}.log.
+SourceEvent name correction 85424c064 shared source-event 1/1 PASS.
+Conduit selectors and audible positioned Player remain open; no Feel claim.
+
 ## 2026-10-03 21:19 (engine-render) Native buffers retained until frame completion
 
 39282e6a5:12 native Peter/Miles images exact at matching invocation,Vulkan clean;skin/queue/hero/resident-light4/4PASS. Zero steady driver buffer allocations. Completed300-frame1280x720 rooftop diagnostic Peter5.93ms/Miles6.76ms,1scene/1AO. Viewed `data/scratch/engine-render/native-scene/buffer-pool-reference/sheet.jpg`:both crouch/raise arm above sunny/dusk roof,rolled views intact. Not end-to-end gameplay or Feel. Logs `native-scene/buffer-pool-{reference,regression,performance}.log`; details docs/log/engine-render.md.

@@ -1,5 +1,7 @@
 #include "msm2/sound_event.h"
 #include "msm2/assets.h"
+#include "msm2/source_pool.h"
+#include "tse/simd.h"
 #include "event_search.h"
 #include <stdexcept>
 #include <cstring>
@@ -135,6 +137,96 @@ void DispatchConduitWwiseResponse(ConduitComponentRecord component,ConduitWwiseR
       else env.Parameter(handle,id,EventValue<float>(p,0x178),name,context,0,0);
     }
   }
+}
+
+void DispatchConduitSoundResponse(ConduitComponentRecord component,std::span<const std::byte> sourceEvent,
+                                 ConduitSoundResponseRecord response,const char* context,
+                                 ConduitSoundResponseContext& runtime,ConduitSoundResponseEnv& env) {
+  if(sourceEvent.size()<0x38)throw std::invalid_argument("Conduit source event header is incomplete");
+  auto* c=component.data();auto* p=response.data();
+  auto* owner=EventValue<std::byte*>(c,0x10);
+  auto* actor=env.ResolveActor(EventValue<uint32_t>(p,0x140));
+  std::byte* sound=nullptr;
+  uint32_t handle=0x8001;
+  if(actor&&env.ActorKey(actor)==0x78cf500e) {
+    const bool positioned=env.HasPosition(std::span<const std::byte>(p+0x48,0xc0),0);
+    const std::byte* position;
+    std::array<std::byte,12> responsePosition;
+    if(positioned) {
+      //Native2ffe480 consumes all three values before writing its temporary.
+      const auto z=EventValue<uint32_t>(p,0x90),y=EventValue<uint32_t>(p,0x8c),x=EventValue<uint32_t>(p,0x88);
+      EventValue(responsePosition.data(),4,y);EventValue(responsePosition.data(),8,z);EventValue(responsePosition.data(),0,x);
+      position=responsePosition.data();
+    } else position=env.ActorPosition(owner);
+    if(auto* root=EventValue<std::byte*>(actor,0))env.SetActorPosition(root,std::span<const std::byte,12>(position,12));
+    sound=env.ActorSoundComponent(actor,EventValue<uint16_t>(actor,0x88)!=0);
+    if(sound) {
+      handle=env.FindLocator(sound,EventValue<uint32_t>(p,0x16c));
+      const auto* matrix=EventValue<const std::byte*>(actor,0);
+      if(!matrix)matrix=runtime.identity.data();
+      auto* record=env.Source(handle);
+      if(!record)throw std::invalid_argument("native Conduit proxy locator has no live SourceRecord");
+      auto* row=record->bytes.data();
+      std::array<float,4> info;
+      EventValue(info.data(),0,EventValue<uint64_t>(matrix,0x30));
+      EventValue(info.data(),8,EventValue<uint32_t>(matrix,0x38));
+      EventValue(info.data(),12,EventValue<uint32_t>(row,0x60));
+      env.QueuePosition(EventValue<uint32_t>(row,0x54),info);
+      const float dy=simd::sub_ss(EventValue<float>(matrix,0x34),EventValue<float>(row,4));
+      const float dz=simd::sub_ss(EventValue<float>(matrix,0x38),EventValue<float>(row,8));
+      const float dx=simd::sub_ss(EventValue<float>(matrix,0x30),EventValue<float>(row,0));
+      EventValue(row,0x24,dx);EventValue(row,0x28,dy);EventValue(row,0x2c,dz);
+      EventValue(row,0,EventValue<uint64_t>(matrix,0x30));
+      EventValue(row,8,EventValue<uint32_t>(matrix,0x38));
+      EventValue(row,0xc,EventValue<uint64_t>(matrix,0x10));
+      EventValue(row,0x14,EventValue<uint32_t>(matrix,0x18));
+      EventValue(row,0x18,EventValue<uint64_t>(matrix,0x20));
+      EventValue(row,0x20,EventValue<uint32_t>(matrix,0x28));
+      EventValue<uint16_t>(sound,0x160,EventValue<uint16_t>(sound,0x160)|0x40);
+    }
+  } else {
+    sound=env.ConduitSoundComponent(component);
+    if(sound) {
+      const char* name=nullptr;
+      uint32_t locator;
+      if(EventValue<uint32_t>(p,0x16c)) {
+        name=env.String(std::span<const std::byte,16>(p+0x160,16));
+        locator=EventValue<uint32_t>(p,0x16c);
+      } else locator=EventValue<uint32_t>(sourceEvent.data(),0x34);
+      const uint32_t count=EventValue<uint32_t>(sound,0x154);
+      bool found=false;
+      for(uint32_t i=0;i<count;++i)if(EventValue<uint32_t>(sound,0x4c+size_t(i)*12)==locator) {
+        handle=EventValue<uint32_t>(sound,0x48+size_t(i)*12);found=true;break;
+      }
+      if(!found)handle=env.AcquireLocator(sound,locator,name);
+    }
+  }
+  const char* material=env.String(std::span<const std::byte,16>(p+0x170,16));
+  if(material&&*material&&sound) {
+    const uint32_t hash=NameHash(material);
+    for(uint32_t i=0;i<EventValue<uint32_t>(sound,0x154);++i) {
+      if(EventValue<uint32_t>(sound,0x50+size_t(i)*12)==hash)continue;
+      env.Switch(EventValue<uint32_t>(sound,0x48+size_t(i)*12),0xe6640542,hash,"material",material,context);
+      if(i<EventValue<uint32_t>(sound,0x154))EventValue(sound,0x50+size_t(i)*12,hash);
+    }
+  }
+  const uint32_t event=EventValue<uint32_t>(p,0x158);
+  if(!event)return;
+  uint32_t flags=EventValue<uint8_t>(p,0x180)?1:0;
+  if(sound)flags|=((uint32_t(EventValue<uint16_t>(sound,0x160))>>5)&1)<<11;
+  if(!EventValue<uint8_t>(c,0x264)&&!sound)return;
+  uint64_t bankId=0;
+  const auto* lookup=runtime.eventLookup;
+  if(lookup&&EventValue<uint8_t>(lookup,0)==4) {
+    const auto* ids=EventValue<const uint8_t*>(lookup,0x30);
+    const auto index=FindEventKey(ids,EventValue<uint32_t>(lookup,0x48),4,event);
+    if(index>=0)bankId=EventValue<uint64_t>(EventValue<const std::byte*>(lookup,0x40),size_t(index)*36);
+  }
+  //29a2fe0 is a complete no-op, but native argument construction still queries the authored name here.
+  env.String(std::span<const std::byte,16>(p+0x148,16));
+  const auto* bank=bankId?env.ResolveEventBank(bankId):nullptr;
+  const char* name=env.String(std::span<const std::byte,16>(p+0x148,16));
+  env.PostEvent(handle,uint64_t(bank),EventValue<uint32_t>(p,0x158),name,context,0,0,0xffff,flags);
 }
 
 std::optional<SourceSoundEvent> BindAuthoredSoundEvent(const assets::AnimEvent& authored) {

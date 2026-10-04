@@ -339,3 +339,19 @@ while preserving EventInitiator separately; no name inferred from the ID.
 Existing full caller oracle240k/960001checks0 native+portable includes exact
 nonnull/empty-name and ordered argument checks. Conduit Sound response supplies
 its authored148 name to the same native backend. Prior flag naming is superseded.
+
+
+Conduit Sound response 29cc9a0 is now ported after native selector/override
+execution. It uses the actual actor-key table (proxy key 78cf500e), not a class
+hash or generated actor. Explicit position comes from response 88/8c/90 after
+HasPosition(response+48,0); otherwise the owner transform service supplies it.
+Proxy source updates queue first, then copy position and deltas. Native root
+row1 goes to front and row2 to up here, unlike source initialization; this
+ordering, including aliases, is preserved. Other responses select first matching
+locator or acquire the authored/default locator. Material group e6640542 uses
+checked native name hashing and per-locator cache; bank lookup uses the existing
+actual Events.wwiselookup binary search. Native 29a2fe0 is a complete no-op,
+but its argument construction still reads the name before bank resolution.
+Required runtime services have no default answers. Native+portable 100000 retained
+cases / 300001 complete-state/order/boundary/coverage checks each pass. This
+is a response execution port, not a completed Conduit selector or audible Player.
