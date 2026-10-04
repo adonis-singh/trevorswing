@@ -123,6 +123,7 @@ Context::Context(const std::vector<const char*>& instanceExtensions, bool msm2Pr
     f2.features.imageCubeArray = msm2Programs;
     // Native graphless voxel and layered caster programs emit a geometry stage.
     f2.features.geometryShader = msm2Programs;
+    f2.features.fragmentStoresAndAtomics = msm2Programs; // native voxel PS writes six volume UAVs
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     dci.pNext = &f2;
     dci.queueCreateInfoCount = 1;

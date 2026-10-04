@@ -66,12 +66,90 @@ void recordPair(Context& context,Programs& gpu,Programs::Draw actual,Programs::D
     if(warm)builds+=after.pipelineBuilds-before.pipelineBuilds;
     context.submitWait(cb);retained.reset();
 }
+void checkFragmentVolumes(Context& context,Programs& gpu,const std::vector<uint32_t>& geometry,
+                         const std::vector<uint32_t>& pixel,const std::filesystem::path& output) {
+    constexpr uint32_t size=8;
+    std::array<std::unique_ptr<Programs::Volume>,6> volumes;
+    std::array<std::vector<uint32_t>,6> expected;
+    for(size_t v=0;v<6;++v) {
+        volumes[v]=gpu.createVolume(size,size,size,VK_FORMAT_R32G32_UINT);
+        expected[v].resize(size*size*size*2,0x12345678u+uint32_t(v));
+        gpu.updateVolume(*volumes[v],{reinterpret_cast<const uint8_t*>(expected[v].data()),expected[v].size()*4});
+    }
+    auto targets=gpu.createTargets(size,size,{});
+    std::vector<uint32_t> viewport(152),constants(8),input;
+    viewport[33*4]=viewport[33*4+1]=viewport[33*4+2]=bits(float(size));
+    Programs::Resources resources;
+    resources.buffers={{{0,0},Programs::BufferKind::Uniform,&viewport},
+        {{0,7},Programs::BufferKind::Uniform,&input},{{0,8},Programs::BufferKind::Uniform,&constants}};
+    for(uint32_t v=0;v<6;++v)resources.residentImages.push_back({{5,v},&volumes[v]->surface,VK_DESCRIPTOR_TYPE_STORAGE_IMAGE});
+    Source source;
+    constexpr std::array<std::array<float,2>,12> limits{{{0,1},{.5f,1.5f},{1.25f,2},{-1,.25f},
+        {2,3},{4,4},{-2,-1},{1,1},{.75f,.75f},{2.5f,1.25f},{0,2},{-.5f,.5f}}};
+    uint64_t checks=0,depthChecks=0,warmBuilds=0;uint32_t paired=0,single=0;
+    for(uint32_t frame=0;frame<12;++frame) {
+        const float z=.5f+.0625f*float(frame%4);
+        source.original[0]={-1,-1,z,1};source.original[1]={3,-1,z,1};source.original[2]={-1,3,z,1};
+        if(frame%2)std::swap(source.original[1],source.original[2]);
+        input=words(source);
+        constants[1]=bits(.25f*float(frame+1));constants[4]=bits(limits[frame][0]);constants[5]=bits(limits[frame][1]);
+        constants[6]=0x80000001u|((frame+1)<<16);
+        const float clamped=std::min(std::max(std::min(std::max(1.f,limits[frame][0]),limits[frame][1]),0.f),2.f);
+        const uint32_t payload=(uint32_t(clamped*127)<<8)|constants[6];
+        // Actual PS offsets are +/-1/sqrt(3)*.001 in volume-cell coordinates.
+        // Pixel centres are x+.5,y+.5. Integer Z planes write both adjacent cells.
+        const float cell=float(size)*(1-z);constexpr float epsilon=.0005773502634838223457f;
+        const uint32_t lower=uint32_t(int(cell-epsilon)),upper=uint32_t(int(cell+epsilon));
+        if(lower==upper)++single;else ++paired;
+        for(auto& volume:expected)for(auto slice:{lower,upper})for(uint32_t y=0;y<size;++y)for(uint32_t x=0;x<size;++x) {
+            const size_t at=((slice*size+y)*size+x)*2;volume[at]=0x3c000000;volume[at+1]=payload;
+        }
+        Programs::Draw draw{&vertex,&pixel,3,size,size,{},nullptr,nullptr,targets.get()};
+        draw.gs=&geometry;draw.nativeClipY=true;
+        const auto before=gpu.stats();const auto cb=context.begin();gpu.beginBatch(cb);gpu.clearTargets(*targets);
+        gpu.draw(draw,resources);auto retained=gpu.endBatch();const auto after=gpu.stats();
+        if(after.imageUploads!=before.imageUploads||after.imageReadbacks!=before.imageReadbacks||
+           after.submissions!=before.submissions||after.volumeAllocations!=before.volumeAllocations)
+            throw std::runtime_error("native fragment voxel pass left resident GPU storage");
+        if(frame)warmBuilds+=after.pipelineBuilds-before.pipelineBuilds;
+        context.submitWait(cb);retained.reset();
+        std::vector<uint8_t> first;
+        for(size_t v=0;v<6;++v) {
+            std::vector<uint8_t> actual;gpu.readVolume(*volumes[v],actual);
+            if(actual.size()!=expected[v].size()*4||std::memcmp(actual.data(),expected[v].data(),actual.size()))
+                throw std::runtime_error("native diagnostic voxel PS payload/cells/preservation differs");
+            checks+=expected[v].size();if(!v)first=std::move(actual);
+        }
+        std::vector<uint32_t> depth;gpu.readTargets(*targets,{},depth);
+        if(!std::all_of(depth.begin(),depth.end(),[](uint32_t value){return value==bits(.5f);}))
+            throw std::runtime_error("native voxel GS/PS coverage or depth differs");
+        depthChecks+=depth.size();
+        if(!output.empty()) {
+            std::vector<uint8_t> rgb(size*size*size*3,8);
+            for(size_t p=0;p<size_t(size)*size*size;++p) {
+                uint32_t value[2];std::memcpy(value,first.data()+p*8,8);
+                if(value[0]==0x3c000000) {
+                    const size_t x=(p%size)+(p/(size*size))*size,y=(p/size)%size,at=(y*size*size+x)*3;
+                    rgb[at]=uint8_t(value[1]>>8);rgb[at+1]=uint8_t((value[1]>>16)*16);rgb[at+2]=192;
+                }
+            }
+            const auto path=output/("fragment"+std::to_string(frame)+".png");
+            if(!stbi_write_png(path.c_str(),size*size,size,3,rgb.data(),size*size*3))
+                throw std::runtime_error("fragment volume PNG write");
+        }
+    }
+    if(warmBuilds||!paired||!single)throw std::runtime_error("voxel fragment cache/two-cell coverage missing");
+    std::printf("native diagnostic voxel GS/PS:12 frames/%llu six-volume payload words/0 +%llu exact depth words/0;"
+                "%u paired/%u single planes;warm pipelines/volume allocations/GPU roundtrips0\n",
+        (unsigned long long)checks,(unsigned long long)depthChecks,paired,single);
+}
 }
 int main(int argc,char** argv) {
     const std::string install=std::string(std::getenv("HOME"))+"/Games/MSM2";
     const std::string cache="data/engine/cache/msm2_programs";
     const auto voxel=msm2::programs::CachedTranslate(cache,msm2::programs::ExeProgram(install,"GS_DefaultMaterialVoxel"));
     const auto caster=msm2::programs::CachedTranslate(cache,msm2::programs::ExeProgram(install,"GS_ModelShadowCaster"));
+    const auto diagnosticPixel=msm2::programs::CachedTranslate(cache,msm2::programs::ExeProgram(install,"PS_InvalidMaterialVoxel"));
     const std::filesystem::path output=argc==2?argv[1]:"";
     if(!output.empty())std::filesystem::create_directories(output);
     Context context({},true);Programs gpu(context);
@@ -151,4 +229,5 @@ int main(int argc,char** argv) {
     std::printf("native geometry:12 voxel frames/%llu attribute-colour-depth words/0;"
                 "6 caster/voxel/absent stage frames/%llu depth words/0;%u guard;warm pipelines0\n",
         (unsigned long long)checks,(unsigned long long)depthChecks,guards);
+    checkFragmentVolumes(context,gpu,voxel,diagnosticPixel,output);
 }
