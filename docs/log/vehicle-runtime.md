@@ -1041,3 +1041,26 @@ Evidence construction/startup/{body-audit.json,dev.status,dev-build*.log,
 native-aa-startup.log,portable-aa-startup.log,traffic22-ped-ai.log,
 traffic-dev.status,router-wide-link/traffic-dev-build.log} and
 construction/aa/shared/{exit.status,traffic_22.log,traffic/traffic_22/ped_ai.txt}.
+
+## 2026-10-04 08:06 — startup controller-state branch coverage
+
+Extend only the existing --aa-startup oracle: query165a480 now exercises true
+and false with actual nonnull controller/model inputs. Distinct model-hash
+inputs, vehicle model flag586 bit5 and prior controller actions -1/11/23/16
+cover native action selection/reset, activity/profile checks and conditionally
+cleared action state. Twenty native CALL/IAT boundaries are controlled equally;
+actual constructors/seat lookup/registry remain unpatched. Required controller
+services are explicit. Native fifth/sixth bool slots are checked at entryRSP+28/
++30. Native transition input47b5970=1 still excludes animation-role resource
+expansion. Production body/API/renderer/runtime behavior is unchanged.
+
+One owned oracle object links against full shared984479667 libraries, exact
+production fingerprints; native+portable each100k/900k checks0. Counts retain
+21006 actualaux constructors/25000 prior/3572 early/6915 driver resets/96428
+base transitions; timers74049 now include1630 earlier controller random calls.
+Seven new controller-service counts4363/2263/3778/1885/966/3778/1885 allpositive.
+No live driving or controller-provider implementation is inferred from mocks.
+Evidence construction/controller/{build.txt,dev.status,dev-build*.log,
+native.log,portable.log}. Shared startup/5-CTest check follows publication;
+full45-held production regression remains the ongoing984479667 job, not repeated
+for this oracle-only extension.
