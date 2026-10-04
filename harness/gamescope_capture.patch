@@ -1,0 +1,350 @@
+--- a/protocol/gamescope-swapchain.xml
++++ b/protocol/gamescope-swapchain.xml
+@@ -29,7 +29,7 @@
+     it.
+   </description>
+ 
+-  <interface name="gamescope_swapchain_factory_v2" version="1">
++  <interface name="gamescope_swapchain_factory_v2" version="2">
+     <request name="destroy" type="destructor"></request>
+ 
+     <request name="create_swapchain">
+@@ -43,7 +43,7 @@
+     </request>
+   </interface>
+ 
+-  <interface name="gamescope_swapchain" version="1">
++  <interface name="gamescope_swapchain" version="2">
+     <request name="destroy" type="destructor"></request>
+ 
+     <request name="override_window_content">
+@@ -190,5 +190,16 @@
+     <event name="retired">
+       <description summary="Swapchain was remotely retired"></description>
+     </event>
++    <request name="capture_present" since="2">
++      <description summary="capture-only identity of the next real buffer commit">
++        Observation metadata only; never a frame schedule or a replacement image.
++      </description>
++      <arg name="token_hi" type="uint"/><arg name="token_lo" type="uint"/>
++      <arg name="pid" type="uint"/><arg name="tid" type="uint"/>
++      <arg name="swapchain_hi" type="uint"/><arg name="swapchain_lo" type="uint"/>
++      <arg name="image" type="uint"/>
++      <arg name="native_hi" type="uint"/><arg name="native_lo" type="uint"/>
++      <arg name="native_observed" type="uint"/>
++    </request>
+   </interface>
+ </protocol>
+--- /dev/null
++++ b/src/capture_identity.hpp
+@@ -0,0 +1,42 @@
++#pragma once
++// Capture-only provenance. Never used for rendering, timing, or present selection.
++#include <cstdint>
++#include <cstdlib>
++#include <cerrno>
++#include <cstdio>
++#include <cstdarg>
++#include <fcntl.h>
++#include <unistd.h>
++#include <sys/syscall.h>
++struct CapturePresent_t {
++    uint64_t token=0, swapchain=0, nativeID=0;
++    uint32_t pid=0, tid=0, image=0, nativeObserved=0;
++};
++struct CaptureLayer_t {
++    uint64_t commitID=0, winSeq=0;
++    CapturePresent_t present{};
++};
++inline bool CaptureIdentityEnabled() {
++    static const bool enabled = getenv("TS_CAPTURE_IDENTITY_LOG") != nullptr;
++    return enabled;
++}
++inline void CaptureIdentityLog(const char *kind, const char *fmt, ...) {
++    if (!CaptureIdentityEnabled()) return;
++    int originalErrno=errno;
++    static int fd=[] {
++        char path[4096];
++        int n=snprintf(path,sizeof(path),"%s.%d.jsonl",getenv("TS_CAPTURE_IDENTITY_LOG"),int(getpid()));
++        if(n<=0 || n>=int(sizeof(path))) _exit(122);
++        int f=open(path,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC,0600);
++        if(f<0) _exit(122);
++        return f;
++    }();
++    char row[4096];
++    int n=snprintf(row,sizeof(row),"{\"kind\":\"%s\",\"pid\":%d,\"tid\":%ld,",kind,int(getpid()),syscall(SYS_gettid));
++    va_list args;va_start(args,fmt);int m=vsnprintf(row+n,sizeof(row)-n,fmt,args);va_end(args);
++    if(m<0 || n+m+3>=int(sizeof(row))) _exit(122);
++    n+=m;row[n++]='}';row[n++]='\n';
++    ssize_t w;do {w=write(fd,row,n);} while(w<0&&errno==EINTR);
++    if(w!=n) _exit(123);
++    errno=originalErrno;
++}
+--- a/src/commit.h
++++ b/src/commit.h
+@@ -59,6 +59,7 @@
+ 	}
+ 
+ 	uint64_t commitID = 0;
++    CapturePresent_t capturePresent{};
+ 	bool done = false;
+ 	bool async = false;
+ 	bool fifo = false;
+--- a/src/pipewire.hpp
++++ b/src/pipewire.hpp
+@@ -53,6 +53,8 @@
+ 	// We pass the buffer to the steamcompmgr thread for copying. This is set
+ 	// to true if the buffer is currently owned by the steamcompmgr thread.
+ 	bool copying;
++    std::vector<CaptureLayer_t> captureLayers;
++    uint64_t captureFence=0;
+ };
+ 
+ bool init_pipewire(void);
+--- a/src/pipewire.cpp
++++ b/src/pipewire.cpp
+@@ -205,6 +205,14 @@
+ 		header->dts_offset = 0;
+ 	}
+ 
++    if (header && CaptureIdentityEnabled()) {
++        CaptureIdentityLog("pipewire", "\"seq\":%lu,\"fence\":%lu,\"layers\":%zu,\"corrupted\":%u",header->seq,buffer->captureFence,buffer->captureLayers.size(),header->flags);
++        for(size_t i=0;i<buffer->captureLayers.size();++i) {
++            const auto &l=buffer->captureLayers[i];const auto &p=l.present;
++            CaptureIdentityLog("layer", "\"seq\":%lu,\"layer\":%zu,\"commit\":%lu,\"win\":%lu,\"token\":%lu,\"client_pid\":%u,\"client_tid\":%u,\"swapchain\":%lu,\"image\":%u,\"native_id\":%lu,\"native_observed\":%u",
++                header->seq,i,l.commitID,l.winSeq,p.token,p.pid,p.tid,p.swapchain,p.image,p.nativeID,p.nativeObserved);
++        }
++    }
+ 	float *requested_size_scale = (float *) spa_buffer_find_meta_data(spa_buffer, SPA_META_requested_size_scale, sizeof(*requested_size_scale));
+ 	if (requested_size_scale != nullptr) {
+ 		*requested_size_scale = ((float)tex->width() / g_nOutputWidth);
+--- a/src/steamcompmgr.cpp
++++ b/src/steamcompmgr.cpp
+@@ -2492,6 +2492,7 @@
+ 	layer->opacity = bOverrideOpacity ? flOpacityScale : base.opacity * flOpacityScale;
+ 
+ 	layer->tex = commit->GetTexture( base.eUpscaleFilter, base.eUpscaleScaler, layer->colorspace );
++    layer->captureIdentity = {commit->commitID, commit->win_seq, commit->capturePresent};
+ 	layer->filter = base.filter;
+ 	if ( layer->tex == commit->vulkanTex )
+ 	{
+@@ -2604,6 +2605,7 @@
+ 	layer->filter = ( flags & PaintWindowFlag::NoFilter ) ? GamescopeUpscaleFilter::LINEAR : frameInfo->eUpscaleFilter;
+ 
+ 	layer->tex = lastCommit->GetTexture( layer->filter, frameInfo->eUpscaleScaler, layer->colorspace );
++    layer->captureIdentity = {lastCommit->commitID, lastCommit->win_seq, lastCommit->capturePresent};
+ 
+ 	if ( flags & PaintWindowFlag::NoScale )
+ 	{
+@@ -3036,6 +3038,12 @@
+ 	{
+ 		vulkan_wait( *oPipewireSequence, true );
+ 
++        if (CaptureIdentityEnabled()) {
++            s_pPipewireBuffer->captureLayers.clear();
++            s_pPipewireBuffer->captureFence = *oPipewireSequence;
++            for (int i=0;i<frameInfo.layers.count();++i)
++                s_pPipewireBuffer->captureLayers.push_back(frameInfo.layers.get(i).captureIdentity);
++        }
+ 		push_pipewire_buffer( s_pPipewireBuffer );
+ 		s_pPipewireBuffer = nullptr;
+ 	}
+@@ -8382,6 +8390,11 @@
+ 		return;
+ 	}
+ 
++    newCommit->capturePresent = reslistentry.capturePresent;
++    CaptureIdentityLog("commit", "\"commit\":%lu,\"win\":%lu,\"token\":%lu,\"client_pid\":%u,\"client_tid\":%u,\"swapchain\":%lu,\"image\":%u,\"native_id\":%lu,\"native_observed\":%u",
++        newCommit->commitID,newCommit->win_seq,newCommit->capturePresent.token,
++        newCommit->capturePresent.pid,newCommit->capturePresent.tid,newCommit->capturePresent.swapchain,
++        newCommit->capturePresent.image,newCommit->capturePresent.nativeID,newCommit->capturePresent.nativeObserved);
+ 	int fence = -1;
+ 	global_focus_t *pCurrentFocus = GetCurrentFocus();
+ 
+--- a/src/rendervulkan.hpp
++++ b/src/rendervulkan.hpp
+@@ -1,6 +1,7 @@
+ // Initialize Vulkan and composite stuff with a compute queue
+ 
+ #pragma once
++#include "capture_identity.hpp"
+ 
+ #include <atomic>
+ #include <stdint.h>
+@@ -308,6 +309,7 @@
+ 
+ 	struct Layer_t
+ 	{
++        CaptureLayer_t captureIdentity{};
+ 		gamescope::Rc<CVulkanTexture> tex;
+ 		int zpos;
+ 
+--- a/src/wlserver.hpp
++++ b/src/wlserver.hpp
+@@ -50,6 +50,7 @@
+ 	uint64_t desired_present_time;
+ 	std::shared_ptr<gamescope::CAcquireTimelinePoint> pAcquirePoint;
+ 	std::shared_ptr<gamescope::CReleaseTimelinePoint> pReleasePoint;
++    CapturePresent_t capturePresent{};
+ };
+ 
+ struct wlserver_content_override;
+--- a/src/wlserver.cpp
++++ b/src/wlserver.cpp
+@@ -26,7 +26,7 @@
+ #include "wlr_begin.hpp"
+ #include <wlr/backend.h>
+ #include <wlr/backend/headless.h>
+-#if HAVE_DRM
++#if 1 // Capture-only headless build retains native libinput touch declarations.
+ #include <wlr/backend/libinput.h>
+ #endif
+ #include <wlr/backend/multi.h>
+@@ -165,8 +165,10 @@
+ 		wl_surf->present_id,
+ 		wl_surf->desired_present_time,
+ 		std::move( pAcquirePoint ),
+-		std::move( pReleasePoint )
++		std::move( pReleasePoint ),
++        wl_surf->capturePresent
+ 	};
++    wl_surf->capturePresent = {};
+ 	wl_surf->present_id = std::nullopt;
+ 	wl_surf->desired_present_time = 0;
+ 	wl_surf->pending_presentation_feedbacks.clear();
+@@ -1084,6 +1086,20 @@
+ 	}
+ }
+ 
++static void gamescope_swapchain_capture_present(struct wl_client *client, struct wl_resource *resource,
++    uint32_t token_hi,uint32_t token_lo,uint32_t pid,uint32_t tid,
++    uint32_t swapchain_hi,uint32_t swapchain_lo,uint32_t image,
++    uint32_t native_hi,uint32_t native_lo,uint32_t native_observed)
++{
++    auto *info = static_cast<wlserver_wl_surface_info *>(wl_resource_get_user_data(resource));
++    pid_t peer;uid_t uid;gid_t gid;wl_client_get_credentials(client,&peer,&uid,&gid);
++    if (pid != uint32_t(peer) || native_observed>1 || info->capturePresent.token) {
++        wl_resource_post_error(resource,0,"invalid or unconsumed capture identity"); return;
++    }
++    info->capturePresent = {uint64_t(token_hi)<<32 | token_lo,
++        uint64_t(swapchain_hi)<<32 | swapchain_lo,uint64_t(native_hi)<<32 | native_lo,
++        pid,tid,image,native_observed};
++}
+ static const struct gamescope_swapchain_interface gamescope_swapchain_impl = {
+ 	.destroy = gamescope_swapchain_destroy,
+ 	.override_window_content = gamescope_swapchain_override_window_content,
+@@ -1091,6 +1107,7 @@
+ 	.set_present_mode = gamescope_swapchain_set_present_mode,
+ 	.set_hdr_metadata = gamescope_swapchain_set_hdr_metadata,
+ 	.set_present_time = gamescope_swapchain_set_present_time,
++    .capture_present = gamescope_swapchain_capture_present,
+ };
+ 
+ static void gamescope_swapchain_factory_v2_destroy( struct wl_client *client, struct wl_resource *resource )
+@@ -1127,7 +1144,7 @@
+ 
+ static void create_gamescope_swapchain_factory_v2( void )
+ {
+-	uint32_t version = 1;
++	uint32_t version = 2;
+ 	wl_global_create( wlserver.display, &gamescope_swapchain_factory_v2_interface, version, NULL, gamescope_swapchain_factory_v2_bind );
+ }
+ 
+--- a/src/WaylandServer/WaylandServerLegacy.h
++++ b/src/WaylandServer/WaylandServerLegacy.h
+@@ -1,4 +1,5 @@
+ #pragma once
++#include "../capture_identity.hpp"
+ 
+ #include <wayland-server-core.h>
+ #include "WaylandDecls.h"
+@@ -54,6 +55,7 @@
+ 
+ 	std::vector<struct wl_resource *> gamescope_swapchains;
+ 	std::optional<uint32_t> present_id = std::nullopt;
++    CapturePresent_t capturePresent{};
+ 	uint64_t desired_present_time = 0;
+ 
+ 	uint64_t last_refresh_cycle = 0;
+--- a/layer/VkLayer_FROG_gamescope_wsi.cpp
++++ b/layer/VkLayer_FROG_gamescope_wsi.cpp
+@@ -1,3 +1,4 @@
++#define VK_ENABLE_BETA_EXTENSIONS
+ #define VK_USE_PLATFORM_WAYLAND_KHR
+ #define VK_USE_PLATFORM_XCB_KHR
+ #define VK_USE_PLATFORM_XLIB_KHR
+@@ -8,6 +9,7 @@
+ #include "gamescope-limiter-client-protocol.h"
+ #include "../src/color_helpers.h"
+ #include "../src/layer_defines.h"
++#include "../src/capture_identity.hpp"
+ 
+ #include <atomic>
+ #include <cerrno>
+@@ -36,6 +38,9 @@
+ namespace GamescopeWSILayer {
+ 
+   static const size_t MaxPastPresentationTimes = 16;
++  static std::atomic<uint64_t> captureToken{1};
++  static thread_local std::unordered_map<VkSwapchainKHR,uint64_t> captureActiveNV;
++
+ 
+   static uint64_t timespecToNanos(struct timespec& spec) {
+     return spec.tv_sec * 1'000'000'000ul + spec.tv_nsec;
+@@ -1458,6 +1463,22 @@
+       return VK_ERROR_OUT_OF_DATE_KHR;
+     }
+ 
++    static void SetLatencyMarkerNV(const vkroots::VkDeviceDispatch *pDispatch,
++        VkDevice device,VkSwapchainKHR swapchain,const VkSetLatencyMarkerInfoNV *info) {
++      if (CaptureIdentityEnabled()) {
++        CaptureIdentityLog("nv_marker", "\"swapchain\":%lu,\"native_id\":%lu,\"marker\":%u",
++            uint64_t(swapchain), info->presentID,uint32_t(info->marker));
++        if(info->marker==VK_LATENCY_MARKER_OUT_OF_BAND_PRESENT_START_NV) {
++          if(captureActiveNV.contains(swapchain)) _exit(122);
++          captureActiveNV.emplace(swapchain,info->presentID);
++        } else if(info->marker==VK_LATENCY_MARKER_OUT_OF_BAND_PRESENT_END_NV) {
++          auto it=captureActiveNV.find(swapchain);
++          if(it==captureActiveNV.end() || it->second!=info->presentID) _exit(122);
++          captureActiveNV.erase(it);
++        }
++      }
++      pDispatch->SetLatencyMarkerNV(device,swapchain,info);
++    }
+     static VkResult QueuePresentKHR(
+       const vkroots::VkDeviceDispatch* pDispatch,
+             VkQueue                    queue,
+@@ -1568,7 +1589,33 @@
+         }
+       }
+ 
++      uint64_t observedToken=0;
++      if(CaptureIdentityEnabled()) {
++        observedToken=captureToken.fetch_add(1,std::memory_order_relaxed);
++        const auto *khr=vkroots::FindInChain<VkPresentIdKHR>(&presentInfo);
++        for(uint32_t i=0;i<presentInfo.swapchainCount;++i) {
++          auto sc=GamescopeSwapchain::get(presentInfo.pSwapchains[i]);
++          auto nv=captureActiveNV.find(presentInfo.pSwapchains[i]);
++          bool hasNV=nv!=captureActiveNV.end();uint64_t nativeID=hasNV?nv->second:0;
++          CaptureIdentityLog("queue_pre", "\"token\":%lu,\"swapchain\":%lu,\"image\":%u,\"native_id\":%lu,\"native_observed\":%u,\"khr_id\":%lu,\"khr_observed\":%u,\"google_id\":%u,\"google_observed\":%u,\"bypass\":%u",
++            observedToken,uint64_t(presentInfo.pSwapchains[i]),presentInfo.pImageIndices[i],nativeID,uint32_t(hasNV),
++            khr&&khr->pPresentIds?khr->pPresentIds[i]:0,uint32_t(khr&&khr->pPresentIds),
++            pPresentTimes&&pPresentTimes->pTimes?pPresentTimes->pTimes[i].presentID:0,uint32_t(pPresentTimes&&pPresentTimes->pTimes),
++            uint32_t(sc&&(sc->isWayland||sc->isBypassingXWayland)));
++          if(sc && (sc->isWayland||sc->isBypassingXWayland)) {
++            if(gamescope_swapchain_get_version(sc->object)<2) _exit(122);
++            uint64_t handle=uint64_t(presentInfo.pSwapchains[i]);
++            gamescope_swapchain_capture_present(sc->object,observedToken>>32,uint32_t(observedToken),getpid(),syscall(SYS_gettid),
++                handle>>32,uint32_t(handle),presentInfo.pImageIndices[i],nativeID>>32,uint32_t(nativeID),hasNV);
++          }
++        }
++      }
+       VkResult result = pDispatch->QueuePresentKHR(queue, &presentInfo);
++      if(CaptureIdentityEnabled()) {
++        for(uint32_t i=0;i<presentInfo.swapchainCount;++i)
++          CaptureIdentityLog("queue_post", "\"token\":%lu,\"swapchain\":%lu,\"result\":%d,\"item_result\":%d,\"item_observed\":%u",
++              observedToken,uint64_t(presentInfo.pSwapchains[i]),int(result),presentInfo.pResults?int(presentInfo.pResults[i]):0,uint32_t(presentInfo.pResults!=nullptr));
++      }
+ 
+       for (uint32_t i = 0; i < presentInfo.swapchainCount; i++) {
+         VkSwapchainKHR swapchain = presentInfo.pSwapchains[i];

@@ -68,6 +68,47 @@
   still requires selected compositor commit/present ID→PipeWire SPA sequence.
 
 
+### 10-04 21:41 — Current displayed-image blocker
+
+The local capture-only Gamescope3.16.31 observer removes the neutral protocol/encoder
+ambiguity:241 actual Vulkan Present calls, native NV OOB brackets, Wayland commits,
+selected layers, completed GPU fences and encoded SPA rows match all241 binary
+counter images (all240 changing IDs,0 missing). Its disabled path retains all241
+IDs and11568 stable cell RGB values exactly, and writes no identity ledger.
+Viewed six-frame sheet: binary bars/complements; no character/game acceptance.
+
+`harness/gamescope_capture.patch` records the metadata-only tool change. It appends
+protocol v2 capture tags; native ID is present only inside an actual same-thread
+NV OOB Present bracket. Queue observation tokens are separate from native, GOOGLE
+and KHR IDs. Selection/render/present policy remains upstream. The actual selected
+commit is carried beside its texture into the same GPU-completed PipeWire buffer.
+The stock producer resets SPA seq at PAUSED; the audit requires the whole ordered
+sequence, including every duplicate/reset, to agree at all boundaries. A first
+seq-only audit correctly rejected the duplicate0; no timestamp-nearest join.
+
+Tool source is official3.16.31 archive SHA3a99de576040aca972a8961f1727d32fd866816dbcf258d9e64e9db452929fba
+with exact upstream submodule pins. Vulkan dispatch is generated offline with
+Khronos1.3.280 vk.xml, with NV entry-point availability preserved from the next
+driver. Build uses DRM+PipeWire enabled, release/nodownload; SDL/OpenVR/AVIF/input
+emulation disabled. The initial DRM-disabled tool could not present; failed logs
+are retained. No installed compositor/game binaries were changed. Exact archives,
+source/binary fingerprints, registry URL/hash, build logs, proof scripts and
+manifest are in data/scratch/msm2-harness/delivery-fall/compositor-source/.
+Launcher selects this tool/layer only with explicit TS_CAPTURE_IDENTITY_LOG,
+TS_CAPTURE_GAMESCOPE and TS_CAPTURE_LAYER_DIR; default uses installed gamescope.
+Actual native packet/device/frame-ID lineage still requires a changed game take.
+
+Changed Kind9 diagnostic d5d521bda/corefd12d4268756c81950737acdb6dc2c12b2caad77
+completed phase1-fall-camera-query-20261004-212618:872 PAD/dt rows0 differences,
+428/438playing/root18.7°, handback556→677 full2s upright/onfoot0fall/ragdoll.
+Viewed9sheet:Trevorroofjump→Swing/release→crouchland→stand. RawFollow2cameraFAIL
+retained; actual shown stage passes unchanged limits diagnostically.440 actual
+596B camera queries show first target-ray obstruction168 (2.1385m vs4.4792m),169
+2.1890/2.1933m. Host owns native/GTA geometry interpretation; no split or camera
+math change. Companion answers are already script-rebased by the existing runner;
+initial audit double-subtracted the origin, was corrected, and failedJSON retained.
+Numerical full comparison and native image/tick gates stay open; no READY.
+
 ### Prior completed work and frozen failures
 
 - Current ten-owner Sol/xhigh scope: sole hooks/specs/game-capture writer; pinned

@@ -20,6 +20,14 @@ export TS_PAD="${TS_PAD:-on}" TS_CTL_PORT=$port
 export DXVK_FILTER_DEVICE_NAME="RTX 5090" VKD3D_FILTER_DEVICE_NAME="RTX 5090"
 capture_env=()
 game_env=()
+gamescope_bin=gamescope
+if [ -n "${TS_CAPTURE_IDENTITY_LOG:-}" ]; then
+    # Capture-only Gamescope 3.16.31 observer; default launcher and installed tools stay untouched.
+    gamescope_bin=${TS_CAPTURE_GAMESCOPE:?TS_CAPTURE_GAMESCOPE required for identity capture}
+    layer_dir=${TS_CAPTURE_LAYER_DIR:?TS_CAPTURE_LAYER_DIR required for identity capture}
+    [ -x "$gamescope_bin" ] && [ -d "$layer_dir" ] || { echo 'capture compositor/layer unavailable' >&2; exit 2; }
+    export VK_ADD_IMPLICIT_LAYER_PATH="$layer_dir${VK_ADD_IMPLICIT_LAYER_PATH:+:$VK_ADD_IMPLICIT_LAYER_PATH}"
+fi
 if [ -n "${TS_CAPTURE_PRODUCER_CLOCK:-}" ]; then
     # Observe the compositor's real SPA sequence/queue clock; preserve the child's original preload.
     capture_env=(env "LD_PRELOAD=${TS_CAPTURE_CLOCK_SO:?TS_CAPTURE_CLOCK_SO required}${LD_PRELOAD:+:$LD_PRELOAD}")
@@ -27,5 +35,5 @@ if [ -n "${TS_CAPTURE_PRODUCER_CLOCK:-}" ]; then
 fi
 mkdir -p "$WINEPREFIX" "$logs" "$HOME/Projects/trevorswing/${hookdir//\\//}"
 cd "$HOME/Games/MSM2"
-exec systemd-run --user --scope --quiet --slice=games.slice "${capture_env[@]}" gamescope --backend headless --prefer-vk-device 10de:2b85 -W 1920 -H 1080 -r 60 -- \
+exec systemd-run --user --scope --quiet --slice=games.slice "${capture_env[@]}" "$gamescope_bin" --backend headless --prefer-vk-device 10de:2b85 -W 1920 -H 1080 -r 60 -- \
     "${game_env[@]}" umu-run "$HOME/Games/MSM2/Spider-Man2.exe" -nolauncher "$@"
