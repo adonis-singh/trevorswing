@@ -1931,6 +1931,8 @@ No fullboot/liveworld/Feel. Evidence world-lifecycle-suite.log and docs/log/worl
 
 2026-10-04 03:52 world-population:a90847e1d Linux/Windows14/14PASS. Native159880 retained-storage allocator direct+boot each50k/200k fullCPU-heap-stack-order0;96828 controlledcalls/10084 compactions/31933 allocations/22878 remainders. First two fixtures crashed on adjacentallocator stub overlap;5B jumps fix fixture only,firstlogs retained. Required compaction/heap/insertion services open,11void+84CPU roots. No fullboot/liveframe/Feel. Evidence world-storage-corrected-suite.log and docs/log/world-population.md.
 
+2026-10-04 04:14 world-population:3f6997855 Linux/Windows16/16PASS; actualstorage15a180/159a90/15d270 direct+boot each150k/600k wholeCPU-heap-stack-order0,28571 installedUCRT moves/11538 actualnestedinsertions/2621 allocationoverlaps. Requiredheap services remain. Parent93e670 actualstorage10b6e8eec Linux/Windows18/18PASS;each2k/12k0 with8000actualpoolpops/8000heapcalls/5,248,000records;two controlled storageanswers removedincomposedmode. Previous20k caller-boundary proof retained.11void+89CPU roots,canonical24 contactAPI ownerproof separate. Fullboot/worldcaller/handles/residency/Feel pending. Evidence world-{storage-helpers,reference-storage}-suite.log and docs/log/world-population.md.
+
 
 
 

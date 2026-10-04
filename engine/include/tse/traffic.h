@@ -43,6 +43,10 @@ void TaskReleaseCall(LiftCpu& cpu, uint64_t routine);
 // their original failure edges; pool head/count and complete register outputs are caller-owned.
 void PopulationSlotAllocate(LiftCpu& cpu);
 
+// Existing tracedff1b00 queries a fragment child (RCX fragment,RDX signed child index), returning AL.
+// Full CPU outputs/live descriptors are caller-owned; unrecorded null/type1/type2 branches stop.
+void FragmentChildEnabled(LiftCpu& cpu);
+
 // Existing d69050 factory constructor and d4e8d0 pool initialization. Uses live game config/count,
 // actual TEB and native allocator/pool/TLS services; publishes encoded pool434a940/key434a948/valid434a938.
 void PedIntelligenceInit(LiftCpu& cpu, uint64_t routine);

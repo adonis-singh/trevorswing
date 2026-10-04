@@ -86,6 +86,8 @@ void TaskReleaseCall(LiftCpu& cpu,uint64_t routine) {
 
 void PopulationSlotAllocate(LiftCpu& cpu) {ff7a350::f1e700f0(cpu);}
 
+void FragmentChildEnabled(LiftCpu& cpu) {ff03890::fff1b00(cpu);}
+
 void PedIntelligenceInit(LiftCpu& cpu,uint64_t routine) {
     switch(liftCode(routine)) {
     case 0xd69050: fd69050::lift_d69050(cpu); return;

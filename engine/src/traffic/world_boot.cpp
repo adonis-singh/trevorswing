@@ -13,10 +13,10 @@ namespace tse::traffic {
 namespace {
 constexpr std::array<uint32_t,11> worldCallbacks{0xc4fde0,0xc50bf0,0xfed690,0xf03890,
     0xd6a9d0,0xf7a350,0xf03510,0xf03640,0xf4ff60,0xd8cc60,0xc7fa50};
-enum class RuntimeEntry { Worker, Euphoria, Ped, Entity, EntityClear, EntityRegister, PopulationCount, Slice, WorldEntity, VehicleAI, Bounds, Simulator, PopulationTuning, PopulationFlags, WorldInit, WorldEntityHelper, WorldList, AmbientList, PoolSlot };
+enum class RuntimeEntry { Worker, Euphoria, Ped, Entity, EntityClear, EntityRegister, PopulationCount, Slice, WorldEntity, VehicleAI, Bounds, Simulator, PopulationTuning, PopulationFlags, WorldInit, WorldEntityHelper, WorldList, AmbientList, PoolSlot, FragmentEnabled };
 struct RuntimeCallback { uint32_t rva; RuntimeEntry entry; };
 // Native worker/frame/entity vtable roots; their complete bodies stay in the domain libraries.
-constexpr std::array<RuntimeCallback,89> runtimeCallbacks{{
+constexpr std::array<RuntimeCallback,90> runtimeCallbacks{{
     {0x21b5660,RuntimeEntry::Worker},{0x21b8bd0,RuntimeEntry::Worker},{0x21b9770,RuntimeEntry::Worker},
     {0x2116e00,RuntimeEntry::Euphoria},{0x2116fd0,RuntimeEntry::Euphoria},
     {0x2112c50,RuntimeEntry::Euphoria},{0x2114060,RuntimeEntry::Euphoria},
@@ -40,7 +40,7 @@ constexpr std::array<RuntimeCallback,89> runtimeCallbacks{{
     {0x791610,RuntimeEntry::WorldEntityHelper},
     {0xd8d160,RuntimeEntry::PopulationCount},{0xd8cd20,RuntimeEntry::PopulationTuning},
     {0x1332470,RuntimeEntry::PopulationFlags},
-    {0x1e700f0,RuntimeEntry::PoolSlot},
+    {0x1e700f0,RuntimeEntry::PoolSlot},{0xff1b00,RuntimeEntry::FragmentEnabled},
     {0x104acd0,RuntimeEntry::Slice},{0x1079b90,RuntimeEntry::Slice},{0x1003f60,RuntimeEntry::Slice},
     {0x13bf4f0,RuntimeEntry::Slice},{0x1074260,RuntimeEntry::Slice},{0x1ef7b50,RuntimeEntry::Slice},
     {0x104af80,RuntimeEntry::Slice},{0x1071d60,RuntimeEntry::Slice},{0x1071e10,RuntimeEntry::Slice},
@@ -119,6 +119,7 @@ BootWorldFrame::BootWorldFrame(timer::TimerHost& timer,uint64_t teb)
             case RuntimeEntry::PopulationTuning: PopulationTuning(cpu);break;
             case RuntimeEntry::PopulationFlags: PopulationEntryFlags(cpu);break;
             case RuntimeEntry::PoolSlot: PopulationSlotAllocate(cpu);break;
+            case RuntimeEntry::FragmentEnabled: FragmentChildEnabled(cpu);break;
             case RuntimeEntry::WorldEntity: WorldEntityCallback(cpu,target);break;
             case RuntimeEntry::VehicleAI: VehicleAIStep(cpu);break;
             case RuntimeEntry::Slice:

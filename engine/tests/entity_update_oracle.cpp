@@ -1574,6 +1574,73 @@ int worldStorageHelpersOracle() {
     return bad?1:0;
 }
 
+
+// Original tracedff1b00 fragment-child bit query; preserve upper RAX bits and signed slot addressing.
+int worldPopulationEntryOracle() {
+    std::array<uint8_t,105> original{};std::memcpy(original.data(),(void*)G(0xff1b00),original.size());
+    struct alignas(16) Heap {
+        std::array<uint8_t,0xc0> object{};
+        std::array<uint8_t,0x170> owner{};
+        std::array<uint8_t,0x100> descriptor{};
+        std::array<uint8_t,0x30> collections{};
+        std::array<uint8_t,0xe0> collection{};
+        std::array<uint64_t,17> slots{};
+        std::array<std::array<uint8_t,0x20>,17> properties{};
+        std::array<uint32_t,8> bits{};
+        uint64_t bitPointer=0;
+    } heap;
+    alignas(16) std::array<uint8_t,4096> stack{};
+    const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x108);
+    struct Clock final:tse::timer::TimerHost {uint64_t counter() final {std::abort();}} clock;
+    tse::traffic::BootWorldFrame frame(clock,reinterpret_cast<uint64_t>(gTeb));
+    std::mt19937_64 random(0xff1b001dbddb0ull);
+    auto fill=[&](auto& a) {static_assert(sizeof(a)%8==0);for(size_t i=0;i<sizeof(a);i+=8)wr<uint64_t>((uint64_t)&a+i,random());};
+    uint64_t checks=0,bad=0,on=0,off=0,negative=0;
+    entityNativeTarget=G(0xff1b00);
+    for(unsigned trial=0;trial<100000;++trial) {
+        fill(heap);fill(stack);fill(entityInputCpu);
+        const auto object=reinterpret_cast<uint64_t>(heap.object.data());
+        const auto owner=reinterpret_cast<uint64_t>(heap.owner.data());
+        const auto descriptor=reinterpret_cast<uint64_t>(heap.descriptor.data());
+        const auto collections=reinterpret_cast<uint64_t>(heap.collections.data());
+        const auto collection=reinterpret_cast<uint64_t>(heap.collection.data());
+        heap.bitPointer=reinterpret_cast<uint64_t>(heap.bits.data());
+        wr<uint64_t>(object+0x68,owner);wr<uint64_t>(owner+0x160,reinterpret_cast<uint64_t>(&heap.bitPointer));
+        wr<uint64_t>(object+0x78,descriptor);wr<uint64_t>(descriptor+0xf0,collections);
+        wr<uint32_t>(object+0xb8,trial%7==0?0:uint32_t(random())|3u);
+        wr<uint64_t>(collections+0x10,collection);wr<uint64_t>(collection+0xd0,reinterpret_cast<uint64_t>(heap.slots.data()+1));
+        for(unsigned i=0;i<17;++i)heap.slots[i]=reinterpret_cast<uint64_t>(heap.properties[i].data());
+        const int32_t index=int32_t(trial%17)-1;negative+=index<0;
+        entityInputCpu.g[1]=object;entityInputCpu.g[2]=(random()&0xffffffff00000000ull)|uint32_t(index);entityInputCpu.g[4]=rsp;
+        const auto beforeHeap=heap;const auto beforeStack=stack;
+        entityCpuInvoke();entityOutputCpu.g[4]-=8;
+        const auto expectedCpu=entityOutputCpu;const auto expectedStack=stack;const auto expectedHeap=heap;
+        on+=(expectedCpu.g[0]&255)==1;off+=(expectedCpu.g[0]&255)==0;
+        stack=beforeStack;heap=beforeHeap;
+        std::memcpy(reinterpret_cast<void*>(rsp),expectedStack.data()+stack.size()-0x108,8);
+        LiftCpu cpu=entityInputCpu;
+#ifdef TSE_BOOT_WORLD_FRAME
+        tse::boot::CallbackRegisters r;
+        std::memcpy(r.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(r.gpr.data(),cpu.g,sizeof cpu.g);
+        tse::boot::runCallback(rsp,entityNativeTarget,r);
+        std::memcpy(cpu.x,r.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,r.gpr.data(),sizeof cpu.g);
+#else
+        tse::traffic::FragmentChildEnabled(cpu);
+#endif
+        const bool cpuSame=!std::memcmp(&cpu,&expectedCpu,sizeof cpu),heapSame=!std::memcmp(&heap,&expectedHeap,sizeof heap),stackSame=stack==expectedStack;
+        checks+=3;if((!cpuSame||!heapSame||!stackSame)&&bad++<8)std::printf("world enable query%u CPU%d heap%d stack%d\n",trial,cpuSame,heapSame,stackSame);
+    }
+    if(std::memcmp(original.data(),(void*)G(0xff1b00),original.size()))return 2;
+    std::printf("%sworld fragment child enabled100000 cases/%llu enabled/%llu disabled/%llu negative slots/%llu fullCPU+heap+stack checks/%llu mismatches: %s\n",
+#ifdef TSE_BOOT_WORLD_FRAME
+        "actual boot: ",
+#else
+        "direct export: ",
+#endif
+        (unsigned long long)on,(unsigned long long)off,(unsigned long long)negative,(unsigned long long)checks,(unsigned long long)bad,bad?"FAIL":"PASS");
+    return bad?1:0;
+}
+
 int worldCallbacksOracle() {
     constexpr uint32_t roots[]={0xc7f560,0xc7f580,0xc7f5a0,0xc7f780,0xc7f7a0,0xc7f940,0xc7f950,0xc7f6b0,0xc7f350,0xc7f5d0,0xc7f7e0,0xc7f370};
     constexpr unsigned sizes[]={0x20,0x20,0x30,0x20,0x40,0x10,0x10,0xd0,0x20,0xe0,0x160,0x1f0};
@@ -1785,9 +1852,10 @@ int main(int argc,char** argv) {
     const bool referenceStorage=argc==3&&!std::strcmp(argv[2],"reference-storage");
     const bool storage=argc==3&&!std::strcmp(argv[2],"storage");
     const bool storageHelpers=argc==3&&!std::strcmp(argv[2],"storage-helpers");
+    const bool enabled=argc==3&&!std::strcmp(argv[2],"entry-enabled");
     const bool vehicleAi=argc==3&&!std::strcmp(argv[2],"vehicle-ai");
     const bool proxies=argc==3&&!std::strcmp(argv[2],"proxies");
-    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!storage&&!storageHelpers)return 2;
+    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!storage&&!storageHelpers&&!enabled)return 2;
     const auto image=pe::map(argv[1]);base=image.base;
     if(registration)return registrationOracle();
     if(count)return populationCountOracle();
@@ -1802,6 +1870,7 @@ int main(int argc,char** argv) {
     if(reference||referenceStorage)return worldReferenceConstructorOracle(referenceStorage);
     if(storage)return worldStorageOracle();
     if(storageHelpers)return worldStorageHelpersOracle();
+    if(enabled)return worldPopulationEntryOracle();
     entityNativeTarget=G(0xfed690);
     patch(G(0x241a7bc),(uint64_t)&entityNativeCall);patch(G(0xfed410),(uint64_t)&entityNativeCall);
     // Every table index has a distinct tagged target, so an incorrect popcount index cannot alias a match.
