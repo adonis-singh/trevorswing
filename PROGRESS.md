@@ -2512,6 +2512,13 @@ Real Select/lexer/map bodies;named-index/expected-token services stillrequired.
 Actual profile/heap/assignment/resource/component/Game actor startup open.
 Evidence settings-expressions;no Feel claim.
 
+- 2026-10-04 06:48 physics-runtime: receiver history1dc2d40 shared74c44834d
+  sixchecksPASS254.40s,native+portable each1.18M calls/19,334,344 services/
+  33.84M CPU-stack-state checks0.40012 spatial queries/53296 registered
+  references/780 count advances+19220 unchanged over20k retained receivers.
+  Public39 slices checked;actual services/boot state required,no live/Feel.
+  Evidence contact-receiver-history-shared.
+
 - 2026-10-04 06:40 physics-runtime: per-side material response1dbdec0
   sharedfaefadff8 passes6/6 checks253.12s. Native+portable each1.14M calls/
   19,287,690 services/33.12M CPU-stack-state comparisons0;37324 curve calls/

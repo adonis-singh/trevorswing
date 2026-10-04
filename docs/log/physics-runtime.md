@@ -1229,3 +1229,41 @@ and portable syntax pass; shared comparisons pending. The API has 39 ported
 slices and 38 checked. Parent 835 still controls this tail until its complete
 legal caller closure is available; no fixture initializer enters runtime.
 Peter/Miles ragdoll choice remains open.
+
+### 2026-10-04 06:48 — receiver proof and complete motion-event branch
+
+Published 74c44834d36b2e5a39d9a19a59cb2525279284f0 passes six physics
+checks in 254.40 seconds. Native and portable each match 1,180,000 calls,
+19,334,344 required-service calls and 33,840,000 whole CPU, stack, heap,
+global and order comparisons. The two-frame receivers exercise 40,012
+spatial queries, 53,296 registered writes, 780 count advances and 19,220
+unchanged counts. All 39 slices are checked; query/reference services are
+controlled, actual runtime state remains required. Evidence
+contact-receiver-history-shared/{physics.log,expected.json,build.json}.
+The first publication watcher encountered an old CMake file with no entity
+target, before running any numerical tests. Its exception log is retained;
+the replacement skips only builds lacking the required target.
+
+Complete 1dc2ff0 has 182 original instructions and seven CALL sites. The
+same slice API now retains its actual unsigned cooldown, vertical/horizontal
+speed gates, scalar/log settings, source-variable lookup and deferred event
+queue. Queue capacity is 192 records of 0xd0 bytes at native G4992ac0,
+with count G499c6c0, held references at record+c0 and a 155-byte config copy.
+The copy directly reuses the checked canonical Wine UCRT helper; original
+memcpy executes natively on the oracle side. No extra memory implementation.
+The source query a9b510 and event784030 are mandatory services. Ambient
+owns the existing29-ins query body and has claimed its fullCPU schema test;
+this caller remains controlled until that canonical interface is checked.
+
+Direct20k two-frame source records cover native clock wrap/cooldown, both
+speed modes, raw NaN/Inf/subnormal/zero, invalid source IDs, skip/full queue
+edges and dirty surrounding records/config bytes. Whole callback position,
+stack arguments and CPU are retained. Square-root fallbacks execute the
+actual installed CRT through the existing fullCPU oracle-only service.
+No production DLL dependency or guessed volatile register outputs.
+Fixture initially named a nonexistent position field; compiler failure is
+retained and the existing aligned contactVelocity storage is used. Native
+and portable syntax pass. Shared comparison pending:40 ported/39 checked
+slices. Parent835 still controls special tails until its legal full closure
+is supplied; boot-created state/Game/Feel and player ragdoll choice remain
+open.

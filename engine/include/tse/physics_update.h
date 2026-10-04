@@ -139,6 +139,8 @@ void runEntityPhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 // The opposite owner must exist; material/curve/metadata/ped-tail services remain mandatory.
 // 1dc2d40 retains ten24B timestamped receiver references using actual instance/level slot generations.
 // The initialized level generation table, registered-reference and spatial query services are required.
+// 1dc2ff0 retains native motion-event cooldown and192xD0 deferred records; source/event services required.
+// It uses actual initialized event queue/reference state and the canonical UCRT config-copy helper.
 // 1dbbff0 reclaims contact slots and advances model/owner histories; source/FX/math services required.
 void runSlicePhysics(LiftCpu& cpu, uint64_t target, uint64_t teb);
 
