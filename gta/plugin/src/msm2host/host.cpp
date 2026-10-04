@@ -213,6 +213,7 @@ void Host::exit(const char* why) {
 }
 
 void Host::tick() {
+    last_.cameraWritten = false;
     applyInjection();
     cross_.frame();
     Ped p = player();
@@ -323,6 +324,7 @@ void Host::tick() {
     CAMERA::SET_CAM_COORD(cam_, cp.x, cp.y, cp.z);
     CAMERA::SET_CAM_ROT(cam_, cr.x, cr.y, cr.z, 2);
     CAMERA::SET_CAM_FOV(cam_, o.cameraFov);
+    last_.cameraWritten = true;
 
     WebRopes::Hand hands[2];
     for (int i = 0; i < 2; ++i) hands[i] = handLocators(p, i);

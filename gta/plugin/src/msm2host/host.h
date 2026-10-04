@@ -32,6 +32,7 @@ struct Frame {  // last frame, for status and CSV logging
     Output out;
     float dt = 0;
     GVec drift{};  // where GTA's physics step left the ped minus the position commanded for it (after the draw)
+    bool cameraWritten = false;  // SET_CAM_* ran this tick, including the last hosted step before hand-back
 };
 
 // swing_enter_jump's start: a HeroStateJump request (Seed::jump) and the hero's forward at it (MSM2 space).
