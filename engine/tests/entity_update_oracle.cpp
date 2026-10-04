@@ -1084,14 +1084,16 @@ int populationResourceOracle(bool actualQuery=false,bool actualFlags=false,bool 
 }
 
 // Original model cache caller plus canonical bootaa4680; the actual getter-table target remains a service.
-int populationModelCacheOracle() {
+int populationModelCacheOracle(bool actualHash=false) {
     std::array<uint8_t,623> original{};std::memcpy(original.data(),(void*)G(0xd902b0),original.size());
     std::array<uint8_t,25> getterOriginal{};std::memcpy(getterOriginal.data(),(void*)G(0xaa4680),getterOriginal.size());
+    std::array<uint8_t,15> hashOriginal{};std::array<uint8_t,139> algorithmOriginal{};
+    if(actualHash) {std::memcpy(hashOriginal.data(),(void*)G(0xaa3e60),hashOriginal.size());std::memcpy(algorithmOriginal.data(),(void*)G(0x11a530),algorithmOriginal.size());}
     struct alignas(16) Heap {std::array<uint8_t,416> ids{},allocated{};std::array<uint8_t,128> model{};std::array<uint8_t,16> effect{};} heap;
     alignas(16) std::array<uint8_t,4096> stack{};
     const auto rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-0x108);
-    constexpr uint32_t getter=0x3201280;
-    const std::array<uint32_t,5> leaves{0x18b0,0x18d0,0xd8c030,0xd90100,getter};
+    const uint32_t getter=actualHash?0xaa3e60:0x3201280;
+    std::vector<uint32_t> leaves{0x18b0,0x18d0,0xd8c030,0xd90100};if(!actualHash)leaves.push_back(getter);
     entityLeafTagAddress=G(0x3200ff0);entityLeafZeroTag=0xffffffff;
     for(const auto tag:leaves) {
         const auto at=G(tag);wr<uint16_t>(at,0x05c7);wr<int32_t>(at+2,int32_t(entityLeafTagAddress-(at+10)));
@@ -1101,7 +1103,7 @@ int populationModelCacheOracle() {
     wr<uint64_t>(G(0x41518d8),G(getter));entityLeafTouch=reinterpret_cast<uint64_t>(heap.effect.data());
     entityLeafReturns=entityLeafLink=entityLeafHeapNode=0;entityLeafCountWidth=2;entityLeafCountTag=0x18d0;
     struct Service final:tse::traffic::TrafficServices {
-        std::vector<EntityLeafEvent> events;uint64_t queries=0;
+        std::vector<EntityLeafEvent> events;uint64_t queries=0;uint32_t getter=0x3201280;
         void call(LiftCpu& cpu,uint64_t target,bool import) final {
             const auto rva=liftCode(target);if(import)std::abort();
             if(rva==0xaa4680) {
@@ -1114,7 +1116,7 @@ int populationModelCacheOracle() {
             if(entityLeafCount&&rva==entityLeafCountTag&&events.size()==entityLeafCountAt)wr<uint16_t>(entityLeafCount,uint16_t(entityLeafNewCount));
             cpu.g[0]=rva==0x18b0?entityLeafHeapHeader:entityLeafReturn;std::memcpy(&cpu.x[0],entityLeafVector.data(),16);
         }
-    } service;
+    } service;service.getter=getter;
     struct Clock final:tse::timer::TimerHost {uint64_t counter() final {std::abort();}} clock;
     tse::traffic::BootWorldFrame frame(clock,reinterpret_cast<uint64_t>(gTeb));
     tse::traffic::TrafficServiceScope services(service);
@@ -1128,16 +1130,30 @@ int populationModelCacheOracle() {
     std::mt19937_64 random(0xd902b0aa4680ull);
     auto fill=[&](auto& a) {static_assert(sizeof(a)%8==0);for(size_t i=0;i<sizeof(a);i+=8)wr<uint64_t>((uint64_t)&a+i,random());};
     std::array<uint8_t,88> beforeGlobals{},expectedGlobals{};
-    uint64_t bad=0,checks=0,calls=0,duplicates=0,growth=0,aliases=0,countChanges=0,upper=0;
+    uint64_t bad=0,checks=0,calls=0,duplicates=0,growth=0,aliases=0,countChanges=0,upper=0,nulls=0,empty=0,quoted=0;
     entityNativeTarget=G(0xd902b0);
     for(unsigned trial=0;trial<100000;++trial) {
         fill(heap);fill(stack);fill(entityInputCpu);fill(beforeGlobals);
         std::memcpy((void*)G(0x4352908),beforeGlobals.data(),beforeGlobals.size());
         const unsigned count=trial%65;const bool duplicate=count&&trial%3==0,resize=trial%2==0;
         const auto list=reinterpret_cast<uint64_t>(heap.ids.data())+(trial%5==0?3:trial%7==0?1:0);
-        for(unsigned i=0;i<65;++i)wr<uint32_t>(list+4*i,i*7+trial/65);
+        uint64_t model=reinterpret_cast<uint64_t>(heap.model.data());uint32_t hashKey=0;
+        if(actualHash) {
+            const unsigned n=(trial/7)%128;
+            for(unsigned i=0;i<n;++i)heap.model[i]=uint8_t(random())|1;
+            heap.model[n]=0;
+            if(n&&trial%4==0) {heap.model[0]='"';if(n>2&&trial%8==0)heap.model[n/2]='"';quoted+=trial%11!=0;}
+            if(trial%11==0) {model=0;++nulls;}else empty+=n==0;
+            // Use the untouched original to place duplicate keys; the whole cache later compares full CPU/state.
+            const auto savedCpu=entityInputCpu;const auto savedStack=stack;
+            entityInputCpu.g[1]=model;entityInputCpu.g[4]=rsp;entityNativeTarget=G(0xaa3e60);
+            entityCpuInvoke();hashKey=uint32_t(entityOutputCpu.g[0]);
+            entityInputCpu=savedCpu;stack=savedStack;entityNativeTarget=G(0xd902b0);
+        }
+        for(unsigned i=0;i<65;++i) {uint32_t id=i*7+trial/65;if(actualHash&&id==hashKey)id^=0x80000000u;wr<uint32_t>(list+4*i,id);}
         const unsigned selected=(trial/3)%3==0?0:(trial/3)%3==1?count/2:count?count-1:0;
-        const auto key=duplicate?rd<uint32_t>(list+4*selected):uint32_t(0xf0000000u+trial);
+        if(actualHash&&duplicate)wr<uint32_t>(list+4*selected,hashKey);
+        const auto key=actualHash?hashKey:duplicate?rd<uint32_t>(list+4*selected):uint32_t(0xf0000000u+trial);
         entityLeafReturn=(random()&0xffffffff00000000ull)|key;upper+=uint32_t(entityLeafReturn>>32)!=0;
         wr<uint64_t>(G(0x4352940),count||trial%4?list:0);wr<uint16_t>(G(0x4352948),uint16_t(count));
         wr<uint16_t>(G(0x435294a),uint16_t(resize?count:count+16));
@@ -1145,9 +1161,9 @@ int populationModelCacheOracle() {
         entityLeafHeapHeader=alias?list+offset:reinterpret_cast<uint64_t>(heap.allocated.data())+offset;
         aliases+=alias;duplicates+=duplicate;growth+=!duplicate&&resize;
         entityLeafCount=!duplicate&&resize&&count&&trial%13==0?G(0x4352948):0;
-        entityLeafCountAt=3;entityLeafNewCount=count?uint16_t(trial%(count+16)):0;countChanges+=entityLeafCount!=0;
+        entityLeafCountAt=actualHash?2:3;entityLeafNewCount=count?uint16_t(trial%(count+16)):0;countChanges+=entityLeafCount!=0;
         for(auto& lane:entityLeafVector)lane=uint32_t(random());
-        entityInputCpu.g[1]=reinterpret_cast<uint64_t>(heap.model.data());entityInputCpu.g[4]=rsp;
+        entityInputCpu.g[1]=model;entityInputCpu.g[4]=rsp;
         std::memcpy(beforeGlobals.data(),(void*)G(0x4352908),beforeGlobals.size());
         const auto beforeHeap=heap;const auto beforeStack=stack;
         entityLeafCalls=0;entityLeafEvents={};entityLeafCursor=reinterpret_cast<uint64_t>(entityLeafEvents.data());
@@ -1174,6 +1190,8 @@ int populationModelCacheOracle() {
             std::printf("population cache%u CPU%d heap%d stack%d globals%d events%d native%llu port%zu\n",trial,cpuSame,heapSame,stackSame,globalsSame,eventsSame,(unsigned long long)expectedCalls,service.events.size());
     }
     entityLeafCount=0;
+    if(actualHash&&(std::memcmp(hashOriginal.data(),(void*)G(0xaa3e60),hashOriginal.size())||std::memcmp(algorithmOriginal.data(),(void*)G(0x11a530),algorithmOriginal.size())))return 2;
+    if(actualHash)std::printf("canonical boot metadata hash100000 callbacks/%llu null/%llu empty/%llu quoted names;original15B+139B unchanged\n",(unsigned long long)nulls,(unsigned long long)empty,(unsigned long long)quoted);
     if(std::memcmp(original.data(),(void*)G(0xd902b0),original.size())||std::memcmp(getterOriginal.data(),(void*)G(0xaa4680),getterOriginal.size()))return 2;
     std::printf("%spopulation cache100000 cases/%llu actual getter wrappers/%llu duplicates/%llu growths/%llu aliases/%llu live count changes/%llu upper return words/%llu controlled calls/%llu CPU+heap+stack+globals+order checks/%llu mismatches: %s\n",
 #ifdef TSE_BOOT_WORLD_FRAME
@@ -3238,6 +3256,7 @@ int main(int argc,char** argv) {
     const bool populationContext=argc==3&&!std::strcmp(argv[2],"population-context");
     const bool populationResourceCache=argc==3&&!std::strcmp(argv[2],"population-resource-cache");
     const bool populationCache=argc==3&&!std::strcmp(argv[2],"population-cache");
+    const bool populationCacheHash=argc==3&&!std::strcmp(argv[2],"population-cache-hash");
     const bool populationResourceApplication=argc==3&&!std::strcmp(argv[2],"population-resource-application");
     const bool populationLifetime=argc==3&&!std::strcmp(argv[2],"population-lifetime");
     const bool populationReset=argc==3&&!std::strcmp(argv[2],"population-reset");
@@ -3267,7 +3286,7 @@ int main(int argc,char** argv) {
     const bool component=argc==3&&!std::strcmp(argv[2],"component");
     const bool vehicleAi=argc==3&&!std::strcmp(argv[2],"vehicle-ai");
     const bool proxies=argc==3&&!std::strcmp(argv[2],"proxies");
-    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!initialized&&!storage&&!storageHelpers&&!zoneArrays&&!enabled&&!component&&!handles&&!resourceLookup&&!nativeWriters&&!resourceParent&&!populationResource&&!populationModel&&!populationModels&&!populationState&&!populationResourceState&&!populationParser&&!populationResourceParser&&!populationContext&&!populationResourceContext&&!populationApplication&&!populationCache&&!populationResourceCache&&!populationReset&&!populationLifetime&&!populationResourceApplication)return 2;
+    if(argc!=2&&!borrowed&&!registration&&!count&&!proxies&&!vehicleAi&&!tuning&&!initialize&&!helpers&&!lists&&!flags&&!manager&&!linked&&!reference&&!referenceStorage&&!construction&&!initialized&&!storage&&!storageHelpers&&!zoneArrays&&!enabled&&!component&&!handles&&!resourceLookup&&!nativeWriters&&!resourceParent&&!populationResource&&!populationModel&&!populationModels&&!populationState&&!populationResourceState&&!populationParser&&!populationResourceParser&&!populationContext&&!populationResourceContext&&!populationApplication&&!populationCache&&!populationResourceCache&&!populationReset&&!populationLifetime&&!populationResourceApplication&&!populationCacheHash)return 2;
     const auto image=pe::map(argv[1]);base=image.base;
     if(registration)return registrationOracle();
     if(count)return populationCountOracle();
@@ -3276,7 +3295,7 @@ int main(int argc,char** argv) {
     if(tuning)return populationTuningOracle();
     if(populationResourceApplication)return populationResourceOracle(true,true,true,true,true,true);
     if(populationResourceCache)return populationResourceOracle(true,true,true,true,true);
-    if(populationCache)return populationModelCacheOracle();
+    if(populationCache||populationCacheHash)return populationModelCacheOracle(populationCacheHash);
     if(populationApplication||populationReset||populationLifetime)return populationApplicationOracle(populationReset,populationLifetime);
     if(populationResource||populationModels||populationResourceState||populationResourceParser||populationResourceContext)return populationResourceOracle(populationModels||populationResourceState||populationResourceParser||populationResourceContext,populationResourceState||populationResourceParser||populationResourceContext,populationResourceParser||populationResourceContext,populationResourceContext);
     if(populationModel)return worldModelQueryOracle();
