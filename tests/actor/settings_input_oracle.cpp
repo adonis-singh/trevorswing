@@ -30,12 +30,38 @@ sigjmp_buf failureJump;
 bool fatal;
 volatile sig_atomic_t divisionFault;
 std::string fatalText;
-struct Env final : Errors {
+struct Notice {
+    std::string format;uint32_t length;const char* name;uint32_t type;
+    bool operator==(const Notice&) const = default;
+};
+std::vector<Notice> notices;
+void* structResult;
+unsigned selectorMutation;
+struct Env final : SelectorEnv {
     [[noreturn]] void Fatal(Reader&,const char* message) override { fatal=true; fatalText=message; siglongjmp(failureJump,1); }
     [[noreturn]] void DivisionFault(Reader&) override { divisionFault=1; siglongjmp(failureJump,1); }
+    [[noreturn]] void FatalName(Reader& r,const char* format,uint32_t length,const char* name) override {
+        notices.push_back({format,length,name,0});Fatal(r,format);
+    }
+    void Warning(Reader& r,const char* format,uint32_t length,const char* name) override {
+        notices.push_back({format,length,name,0});
+        const int32_t depth=Read<int32_t>(r.b+0x144);
+        if(selectorMutation==1)Write<int32_t>(r.b+0x144,-5);
+        if(selectorMutation==2 && depth>=-1 && depth<64)Write<uint32_t>(r.b+int64_t(depth)*32+0x150,17);
+    }
+    void* StructType(uint32_t hash) override {
+        notices.push_back({"struct",0,nullptr,hash});
+        if(selectorMutation)reader.b[0xd89]^=0x5a;
+        return structResult;
+    }
 } errors;
 void NativeDivisionFault(int) { divisionFault=1; siglongjmp(failureJump,1); }
-[[noreturn]] void MSABI NativeFatal(Reader* r,const char* text) { errors.Fatal(*r,text); }
+[[noreturn]] void MSABI NativeFatal(Reader* r,const char* text,uint32_t length,const char* name) {
+    if(std::strstr(text,"%.*s"))errors.FatalName(*r,text,length,name);
+    errors.Fatal(*r,text);
+}
+void MSABI NativeWarning(Reader* r,const char* format,uint32_t length,const char* name) { errors.Warning(*r,format,length,name); }
+void* MSABI NativeStruct(void*,uint32_t hash) { return errors.StructType(hash); }
 
 using Lex=bool(MSABI*)(Reader*,void*);
 using StringLex=bool(MSABI*)(Reader*,void*,uint32_t);
@@ -409,6 +435,106 @@ int main() {
         if(actualKind<assignmentKinds[family].size())++assignmentKinds[family][actualKind];
     }
     tse::simd::setcsr(savedCsr);
+    exe.patch_jump(0x314fc00,reinterpret_cast<void*>(&NativeWarning));
+    exe.patch_jump(0x30bc390,reinterpret_cast<void*>(&NativeStruct));
+    using SelectCall=void(MSABI*)(Reader*,const char*,uint32_t);
+    const auto nativeSelect=reinterpret_cast<SelectCall>(exe.at(0x3153360));
+    using NameHashCall=uint32_t(MSABI*)(const char*,uint32_t,uint32_t);
+    const auto nativeNameHash=reinterpret_cast<NameHashCall>(exe.at(0x307b020));
+    using FieldFind=int32_t(MSABI*)(const void*,uint32_t);
+    using FieldPtr=void*(MSABI*)(const void*,uint32_t,void*);
+    const auto nativeFieldIndex=reinterpret_cast<FieldFind>(exe.at(0x30bd000));
+    const auto nativeFieldAddress=reinterpret_cast<FieldPtr>(exe.at(0x30bcac0));
+    std::array<uint8_t,0xa0> metadata,metadataSaved,metadataExpected;
+    std::array<uint32_t,16> fieldHashes,fieldOffsets,fieldCounts,typeHashes;
+    std::array<uint8_t,16> fieldKinds,fieldGroups,fieldShapes;
+    std::array<const void*,16> descriptors,descriptorHeaders;
+    std::array<uint8_t,256> object,objectSaved,objectExpected;
+    uint64_t selectors=0,selectorFatals=0,selectorWarnings=0,selectorStructs=0,selectorAliases=0;
+    uint64_t fieldCalls=0;
+    for(unsigned c=0;c<60000;++c) {
+        const uint16_t n=c%17;
+        Dirty(metadata.data(),metadata.size());Dirty(object.data(),object.size());
+        for(unsigned i=0;i<16;++i) {
+            fieldHashes[i]=uint32_t(Random()%65536);fieldOffsets[i]=uint32_t(Random());
+            fieldCounts[i]=uint32_t(Random());typeHashes[i]=uint32_t(Random());
+            fieldKinds[i]=uint8_t(Random()%16);fieldGroups[i]=uint8_t(Random()%5);fieldShapes[i]=uint8_t(Random());
+            descriptors[i]=&descriptorHeaders[i];descriptorHeaders[i]=reinterpret_cast<void*>(Random());
+        }
+        Write(metadata.data()+0x18,n);Write(metadata.data()+0x58,fieldHashes.data());
+        Write(metadata.data()+0x68,fieldKinds.data());Write(metadata.data()+0x70,fieldGroups.data());
+        Write(metadata.data()+0x78,fieldShapes.data());Write(metadata.data()+0x80,fieldCounts.data());
+        Write(metadata.data()+0x88,fieldOffsets.data());Write(metadata.data()+0x90,typeHashes.data());
+        Write(metadata.data()+0x50,descriptors.data());
+        uint32_t hash=uint32_t(Random());if(n && c&1)hash=fieldHashes[c%n];
+        checks++;
+        if(FieldIndex(metadata.data(),hash)!=nativeFieldIndex(metadata.data(),hash)) {std::printf("FAIL field index%u\n",c);return 1;}
+        const uint32_t index=c%16;checks++;
+        if(FieldAddress(metadata.data(),index,object.data())!=nativeFieldAddress(metadata.data(),index,object.data())) {std::printf("FAIL field address%u\n",c);return 1;}
+        fieldCalls+=2;
+        const uint32_t length=c%37;
+        for(unsigned i=0;i<length;++i)text[i]=char(1+Random()%255);text[length]=0;
+        Dirty(&reader,sizeof reader);
+        const int32_t depth=c%89==0?64:c%23==0?-1:int32_t(c%15);
+        Write(reader.b+0x144,depth);reader.b[0x140]=uint8_t(c&1);
+        const size_t pathLength=c%301;
+        std::memset(reader.b+0x948,'p',pathLength);reader.b[0x948+pathLength]=0;
+        const char* name=c%7==0?reinterpret_cast<char*>(reader.b+0xb00):text.data();
+        if(c%7==0){std::memcpy(reader.b+0xb00,text.data(),length+1);++selectorAliases;}
+        if(depth==64)name=reinterpret_cast<const char*>(1); //native scope gate precedes hash/name reads
+        const uint32_t nameHash=depth==64?0:nativeNameHash(name,length,0xedb88320);
+        if(depth!=64 && NameHash(name,length)!=nameHash){std::printf("FAIL name hash%u\n",c);return 1;}
+        if(n && c%3)fieldHashes[c%n]=nameHash;
+        if(depth>0 && depth<64) {
+            auto* parent=reader.b+int64_t(depth)*32+0x128;
+            parent[0]=c%29==0?7:13;parent[1]=c%31==0?1:0;
+            Write(parent+0x10,c%13==0?nullptr:object.data());Write(parent+0x18,metadata.data());
+        }
+        containers[0]={"unused",c%11==0?nullptr:object.data(),metadata.data(),nullptr};
+        entries[0]={c%3?nameHash:~nameHash,0,&containers[0]};*registryCount=1;registryTable=entries.data();
+        structResult=c%19==0?nullptr:metadata.data();selectorMutation=c%3;
+        savedReader=reader;metadataSaved=metadata;objectSaved=object;
+        fatal=false;fatalText.clear();notices.clear();
+        if(!sigsetjmp(failureJump,1))nativeSelect(&reader,name,length);
+        const bool expectedFatal=fatal;const auto expectedText=fatalText;const auto expectedNotices=notices;
+        expectedReader=reader;metadataExpected=metadata;objectExpected=object;
+        reader=savedReader;metadata=metadataSaved;object=objectSaved;
+        fatal=false;fatalText.clear();notices.clear();
+        if(!sigsetjmp(failureJump,1))Select(reader,name,length,*registryCount,registryTable,errors);
+        checks+=6;
+        if(std::memcmp(&reader,&expectedReader,sizeof reader) || metadata!=metadataExpected || object!=objectExpected ||
+           fatal!=expectedFatal || fatalText!=expectedText || notices!=expectedNotices) {
+            std::printf("FAIL select%u depth%d reader+%zx fatal%d/%d notices%zu/%zu\n",c,depth,
+                Difference(reader.b,expectedReader.b,sizeof reader),fatal,expectedFatal,notices.size(),expectedNotices.size());return 1;
+        }
+        ++selectors;selectorFatals+=fatal;
+        for(const auto& notice:notices) {selectorStructs+=notice.format=="struct";selectorWarnings+=notice.format.starts_with("No such");}
+    }
+    //Use the installed Scene descriptor, including all28 actual field hashes/names/offsets/types.
+    const auto* sceneType=exe.at(0xa003090);
+    const auto* sceneNames=Read<const char* const*>(sceneType+0x60);
+    const uint16_t sceneFields=Read<uint16_t>(sceneType+0x18);
+    uint64_t installedSceneSelectors=0;
+    for(unsigned c=0;c<sceneFields;++c) {
+        InitializeReader(reader,"",0,nullptr,0,nullptr);
+        containers[0]={"Scene",&scene,const_cast<uint8_t*>(sceneType),nullptr};
+        entries[0]={NameHash("Scene",5),0,&containers[0]};*registryCount=1;registryTable=entries.data();selectorMutation=0;
+        const char* name=sceneNames[c];const uint32_t length=uint32_t(std::strlen(name));
+        for(unsigned depth=0;depth<2;++depth) {
+            const char* selectedName=depth?name:"Scene";const uint32_t selectedLength=depth?length:5;
+            savedReader=reader;fatal=false;fatalText.clear();notices.clear();
+            if(!sigsetjmp(failureJump,1))nativeSelect(&reader,selectedName,selectedLength);
+            const bool expectedFatal=fatal;const auto expectedText=fatalText;const auto expectedNotices=notices;expectedReader=reader;
+            reader=savedReader;fatal=false;fatalText.clear();notices.clear();
+            if(!sigsetjmp(failureJump,1))Select(reader,selectedName,selectedLength,*registryCount,registryTable,errors);
+            checks+=4;
+            if(std::memcmp(&reader,&expectedReader,sizeof reader) || fatal!=expectedFatal || fatalText!=expectedText || notices!=expectedNotices || fatal) {std::printf("FAIL installed Scene select%u depth%u\n",c,depth);return 1;}
+            ++installedSceneSelectors;
+        }
+        const uint32_t hash=NameHash(name,length);
+        if(FieldIndex(sceneType,hash)!=int32_t(c) || FieldAddress(sceneType,c,&scene)!=Read<void*>(reader.b+0x148+32+0x10)) {std::printf("FAIL installed Scene field%u\n",c);return 1;}
+        checks+=2;
+    }
     std::printf("settings input original: decode201/%llu bytes0, profile60000/%llu checks0; lexer%llu number%llu string%llu unit%llu filter%llu/%llu whole-reader/value/return checks0; units%llu accepted/%llu null/%llu alias, fatalfilters%llu\n",
         (unsigned long long)decodedBytes,(unsigned long long)profileChecks,(unsigned long long)lexerCalls,(unsigned long long)numberCalls,
         (unsigned long long)stringCalls,(unsigned long long)unitCalls,(unsigned long long)filterCalls,(unsigned long long)checks,
@@ -425,4 +551,8 @@ int main() {
             (unsigned long long)assignmentDivisions[family],(unsigned long long)assignmentNulls[family],(unsigned long long)assignmentAliases[family],TSE_SIMD_NATIVE?"native":"portable");
         std::printf("assignment observed kinds:");for(unsigned i=0;i<assignmentKinds[family].size();++i)if(assignmentKinds[family][i])std::printf(" %u:%llu",i,(unsigned long long)assignmentKinds[family][i]);std::puts("");
     }
+    std::printf("settings selector original: %llu field calls/%llu selectors/%llu fatal/%llu warning/%llu struct/%llu namealiases; installed Scene%u fields/%llu selectors; retained reader/metadata/object/notice checks0\n",
+        (unsigned long long)fieldCalls,(unsigned long long)selectors,(unsigned long long)selectorFatals,
+        (unsigned long long)selectorWarnings,(unsigned long long)selectorStructs,(unsigned long long)selectorAliases,
+        sceneFields,(unsigned long long)installedSceneSelectors);
 }

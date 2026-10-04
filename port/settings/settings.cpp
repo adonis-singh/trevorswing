@@ -42,6 +42,12 @@ uint32_t ProfileHash(const char* name,uint32_t length) {
     while (length--) hash=ProfileByte(hash,uint8_t(*name++));
     return hash;
 }
+uint32_t NameHash(const char* name,uint32_t length) {
+    if(!name || std::bit_cast<int32_t>(length)<=0) return 0;
+    uint32_t hash=0xedb88320;
+    while(length--) hash=(hash>>8)^profileCrc[uint8_t(*name++)^uint8_t(hash)];
+    return hash;
+}
 bool ProfileActive(const char* name,uint32_t length,std::span<const uint32_t> profiles) {
     return std::binary_search(profiles.begin(),profiles.end(),ProfileHash(name,length));
 }

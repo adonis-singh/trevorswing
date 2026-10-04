@@ -19,9 +19,15 @@ struct Errors {
     [[noreturn]] virtual void Fatal(Reader&, const char* message) = 0;  // 3151b60
     [[noreturn]] virtual void DivisionFault(Reader&) = 0;  //314f240 DIV/IDIV exception
 };
+struct SelectorEnv : Errors {
+    virtual void* StructType(uint32_t hash) = 0;  //30bc390; actual initialized DDL registry
+    virtual void Warning(Reader&,const char* format,uint32_t length,const char* name) = 0;  //314fc00
+    [[noreturn]] virtual void FatalName(Reader&,const char* format,uint32_t length,const char* name) = 0;
+};
 
 void DecodeEmbedded(std::span<uint8_t> text, std::array<uint8_t,32>& key);  // 322e077..322e0d0
 uint32_t ProfileHash(const char* name, uint32_t length);  // 3154650 prefix
+uint32_t NameHash(const char* name,uint32_t length);  //307b020; case-sensitive, signed length gate
 bool ProfileActive(const char* name, uint32_t length, std::span<const uint32_t> sortedProfiles);
 void AddProfile(const char* name, uint8_t enabled, uint8_t initialized, int32_t& count, uint32_t* hashes);  //3154000
 Binding* FindContainer(Binding* out, uint32_t hash, const int32_t& count,
@@ -37,4 +43,8 @@ SceneSettings* ConstructSceneSettings(SceneSettings&);  //2ff7490; zeros full ty
 bool ResetSceneSettings(SceneSettings&);  //2ff7460; native defaults preserve tail padding
 void AssignInteger(Reader&, uint32_t operation, uint64_t value, Errors&);  //314f240; current typed selector
 void AssignDouble(Reader&, uint32_t operation, double value, Errors&);  //314ec70
+int32_t FieldIndex(const void* metadata,uint32_t hash);  //30bd000
+void* FieldAddress(const void* metadata,uint32_t index,void* object);  //30bcac0
+void Select(Reader&,const char* name,uint32_t length,const int32_t& containerCount,
+            const ContainerEntry* const& table,SelectorEnv&);  //3153360
 }  // namespace msm2::settings
