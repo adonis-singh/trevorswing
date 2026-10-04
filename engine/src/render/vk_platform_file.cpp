@@ -6,6 +6,7 @@
 #include <limits>
 #include <map>
 #include <mutex>
+#include <stdexcept>
 #if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -54,6 +55,14 @@ struct PlatformFile::Impl {
 PlatformFile::PlatformFile():impl_(std::make_unique<Impl>()){}
 PlatformFile::~PlatformFile()=default;
 uint64_t PlatformFile::pageSize() const{return impl_->memory.pageSize();}
+uint32_t PlatformFile::userId() const{
+#if defined(__unix__) || defined(__APPLE__)
+    static_assert(sizeof(uid_t)<=sizeof(uint32_t));
+    return uint32_t(getuid());
+#else
+    throw std::logic_error("actual UNIX user ID service unavailable on this host");
+#endif
+}
 FileDescriptorResult PlatformFile::createAnonymous(const char* name,uint32_t flags){
 #if defined(__linux__)
     const auto fd=memfd_create(name,flags);

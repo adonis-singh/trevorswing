@@ -5,6 +5,8 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <sstream>
 #include <stdexcept>
 #include <thread>
 #include <fcntl.h>
@@ -22,6 +24,17 @@ void released(int fd){struct stat s{};require(fstat(fd,&s)==-1&&errno==EBADF,"ac
 }
 int main()try{
     tse::PlatformFile backend;
+    std::ifstream status("/proc/self/status");require(bool(status),"independent actual process identity unavailable");
+    uint64_t processUid=UINT64_MAX;
+    for(std::string line;std::getline(status,line);)if(line.starts_with("Uid:")){
+        std::istringstream fields(line.substr(4));require(bool(fields>>processUid),"actual process UID schema differs");break;
+    }
+    require(processUid<=UINT32_MAX&&processUid==uint64_t(getuid()),"independent real process UID differs from syscall");
+    const auto identityChecks=checks;
+    for(int savedError:{0,EPERM,ECHILD,EOVERFLOW}){
+        errno=savedError;const auto uid=backend.userId();const auto after=backend.errorNumber();
+        require(uint64_t(uid)==processUid&&after==savedError,"actual user ID/errno replaced by selected identity");
+    }
     const auto device=backend.openDevice("/dev/ntsync",0x80000);
     if(device.fd<0)throw std::system_error(device.error,"required actual /dev/ntsync open failed");
     require(!device.error,"successful device FD also reports error");
@@ -110,7 +123,8 @@ int main()try{
     first.join();second.join();
     require(mainError==ECHILD&&seen[0]==EPERM&&seen[1]==EOVERFLOW,"errno is cached globally instead of actual requesting-thread state");
     require(!backend.closeDescriptor(device.fd),"actual sync device close failed");released(device.fd);
-    std::printf("platform kernel: actual /dev/ntsync+CLOEXEC, %u event FDs/manual/signaled, epoll128+readiness/removal, futex five-zero result%lld errno%d, thread-local errno; %llu checks, 0 mismatches\n",
+    std::printf("platform kernel: actual UNIX uid%llu (%llu identity checks), /dev/ntsync+CLOEXEC, %u event FDs/manual/signaled, epoll128+readiness/removal, futex five-zero result%lld errno%d, thread-local errno; %llu checks, 0 mismatches\n",
+                static_cast<unsigned long long>(processUid),static_cast<unsigned long long>(identityChecks+4),
                 events,static_cast<long long>(probe.value),probe.errorNumber,static_cast<unsigned long long>(checks));
     return 0;
 }catch(const std::exception& e){std::fprintf(stderr,"platform kernel: %s\n",e.what());return 1;}

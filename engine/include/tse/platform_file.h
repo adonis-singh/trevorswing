@@ -17,6 +17,9 @@ public:
     PlatformFile(const PlatformFile&)=delete;
     PlatformFile& operator=(const PlatformFile&)=delete;
     uint64_t pageSize() const;
+    // Native687f0/69380 needs actual UNIX getuid. Unsupported hosts throw;
+    // a guest process ID or a selected UID is never supplied instead.
+    uint32_t userId() const;
     // Physical memfd_create leaf only. Native create_temp_file36650 supplies
     // its actual name/flags and owns directory fallback; no replacement here.
     // A successful descriptor belongs to the caller, including its close.
