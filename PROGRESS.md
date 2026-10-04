@@ -1810,6 +1810,16 @@ retain0,including9.6M placement words; native parameter-to-GPU composition12
 frames/14.7456M exact words0/18guards andall12PNGs exact,Vulkan clean. Viewed
 fur/composed/sheet.jpg:isolated rotating hood/blue-purple gloves;no live/Feel.
 
+Sharedc2780b2b4 graphless caster:original whole selector200k/3M0,full entry
+writer400k/52M whole-storage/order0 plus state200k/600k cache+indices0,
+native+portable. Required Fx/alignment/uniform services explicit;initial
+fixture descriptor/premature allocation failures retained. Actual VS/PS
+12 authored part frames/1,474,560 exact atlas-depth words0/5guards;fur14.7456M0
+andordinaryhero PASS,all24fur/scenePNGs byte-identical,Vulkan clean. Viewed
+caster/checked sheets:rotating hood/glove depth silhouettes,isolated coloured
+parts,andPeter/Miles raised-arm rooftopcrouches/cones. Actual Fx body/collector,
+livefur producer,voxel andfull catalogue remain open;diagnostic/noFeel.
+
 Native retained rope CRC/old-spline resampling/packed previous positions checked
 against20k original chains:7.67GB defined GPU bytes0. Shared790a41d9b12-frame
 cache/rebuild/prior/release/hero-swap counters pass, warm driver allocations0.
