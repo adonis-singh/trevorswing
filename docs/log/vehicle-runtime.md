@@ -899,3 +899,20 @@ last-owner/pending physics, seats/IK/Game and Feel remain open. Shared tests
 follow publication. Evidence construction/auxiliary/{body-audit.json,
 native-initial-gdb.log,dev-build*.log,native-lifecycle.log,portable-lifecycle.log,
 native-state.log,portable-state.log,dev.status}.
+
+Shared helper44c6e78de (source957028a82) finishes100k/600k state checks0,
+five CTestsPASS and all45 held traffic22/23/24 calls45 port-native checks0
+plus225 actual engine-memory checks0. Exact helper/oracle/recipe fingerprints
+before/after; no held call omitted. The helper's seventeen controlled callee
+boundaries, explicit query-false input and allocator-null INT3 limitation remain.
+Evidence construction/helper/shared/{state.log,ctest.log,verdict.json,
+source-check-final.log,status}. No live state creation or query expansion claim.
+
+Shared auxiliarycb380ea6f (source5379da3d6) finishes five CTestsPASS and state
+100k/600k0, exact six source hashes. Actual default lifecycle includes50k
+auxiliary construction/450k added checks0,2273 aliases/50k required heap-free
+boundaries,5.25M lifecycle comparisons0 overall. Thirty-seven vehicle fullCPU
+roots checked; native+portable development agrees. Existing allocated cleanup
+branch is checked with a controlled heap service; full creator and runtime heap
+remain open. Evidence construction/auxiliary/shared/{ctest.log,state.log,
+verdict.json,source-check-final.log,status}. All owned check jobs have finished.

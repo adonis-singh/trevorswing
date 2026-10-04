@@ -2435,6 +2435,15 @@ aim-shared-verdict.json, aim-shared-*.log, aim-captured-inputs.json.
   Sultan,driveswall,exitsupright,re-enters. contact-1004/shared/aggregate.json;
   no whole-set verification,liveGame,IK or Feel claim.
 
+- 2026-10-04 06:35 vehicle-runtime: native seated helper44c6e78de state100k/
+  600k0 (1818 prior exclusions covered),5CTests+all45held port-native45/0,
+  engine-memory225/0;exact3SHA. Auxiliarycb380ea6f37-root API:5CTests/state600k0,
+  50k actual construction/450k added0,2273aliases/50k required heap boundaries;
+  prior4.8Mlifecycle0,exact6SHA,portable development identical. Only heapfree
+  controlled;actual ctor/reference registry retained. Fullcreator/querytrue/
+  allocator/owning scheduler/seats/IK/Game remain open. Evidence
+  construction/{helper,auxiliary}/shared;no live/DRIVING1 or Feel claim.
+
 - 2026-10-04 05:37 physics-runtime: shared2b3d39be9 complete contact-manager
   maintenance native+portable and4 retained checks6/6PASS233.82s. Each1.04M
   entries/19,921,357 service calls/29.52M wholeCPU-stack-state checks0;20k
