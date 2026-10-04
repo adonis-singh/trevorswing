@@ -47,8 +47,43 @@
   reference has five real video holes; no grounded handback or full Zip entity-joint
   output, and no Sling in this source. Pipeline/prerequisites are recorded below;
   no new game/headless/render or READY follows from the native aim caller PASS.
+- Separate original Peter Sling source has complete video/path/Follow camera for
+ 284..399 and471 actual pad rows/native f64dt0diff. Initial0..112 state is unrecorded;
+ actualJump113/Fall128/Landing215/Aim255 precedeSlingshotPlant287/SwingJump350.
+ Landing381 requires381..420 for2.009s; oldwindow ends after0.951s and actual
+ row414 video is missing. Preserve that gap; no replacement initial BeamIdle from
+ legacy start_perch config. Same production reader/no game or render. Native Sling
+ pose/final-view and host lifecycle remain prerequisites; artifacts resume/sling-prerequisites.
 - Legacy accepted rt140 retained; removed GTA-adapter standalone branch/bone_pose stays deleted.
   Current numeric/draw/source render gates fail closed. Code uses hero-specific native metadata.
+
+## 2026-10-04 06:00 — Separate Sling landing and return reference
+
+The same production export/companion/pad readers audit original dev/peter_slingshot,
+script start8622. All471 contiguous actual pad rows retain native f64 frame times
+with0 differences. Core284..399 (native8906..9021) has116 real video rows,finite
+path/Follow camera and0 missing reader values. Source/pad/spec/map and reader hashes
+are saved; no capture, Game replay, image or source-script rewrite.
+
+Actual state sequence isJump113→Fall128→Landing215→AimModeIdle255→SlingshotPlant287
+→SwingJump350→Landing381→Idle420. The0..112 prefix has no recorded state; legacy
+start_perch config cannot prove BeamIdle. RegularZip's Dodge prerequisite is separate.
+Actual predecessor and native Sling graph/physics/camera/pose must work before images.
+
+The old284..399 window has only0.950583s after landing. Actual recorded dt requires
+381..420 for2.009360s; every input/path/Follow value exists, but real video414 is
+missing. Surrounding180..437 also retains gaps188/208/212/223/234/414. This reference
+cannot meet complete landing/return video acceptance by cropping or frame substitution.
+Sling entity-joint output and displayed final camera role stay unavailable; Swing-only
+joint queries and before-effects Follow cannot supply them.
+
+Read-only harness-sbs-sling-prerequisites completed/MainPID0. Owner host-integration
+received source state IDs/return duration/video gap. Same ignored audit helper was
+extended for source/window arguments; no second pipeline. Its original prerequisite
+report inherited a Zip-only blocker, corrected explicitly by the source-specific
+supplement landing-return.json; future helper output uses the actual source.
+Evidence: scratch/sidebyside/resume/sling-prerequisites/{prerequisites,stream,landing-return}.json
+and script.pad. Existing regularZip evidence and frozen Swing outputs unchanged.
 
 ## 2026-10-04 05:37 — Fresh Zip comparison prerequisites
 
@@ -73,6 +108,8 @@ hero/camera collision along this route. The available seed is actual firstJump13
 there is no direct Zip seed in Game or this runner. Headless Game must therefore
 reproduce the preceding native state sequence with current native poses, graph,
 physics and camera. Earlier Game pilot never entered Dodge; lead owns that hosting.
+Lead05:45 transferred the narrow native air/ported Dodge adapter to host-integration;
+actual TM/manager/actor services and Game producer remain required.
 Keep every prior/state-change row in checks, even when --frames-from393 skips images.
 Require headless numeric path/camera and native graph/pose/prior checks before an
 image run; actual same-frame draw/source gates must then pass on rendered frames.
