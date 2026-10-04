@@ -38,7 +38,7 @@ bool queueSignaled(uint64_t shared){
 void wakeQueue(uint64_t queue,uint32_t bits,HardwareQueueServices& services){
     const auto shared=read<uint64_t>(queue,0x100);
     const uint32_t low=bits&0x3fffffff,high=bits&0xc0000000;
-    if(high){
+    if(bits&5){
         if(!read<uint32_t>(queue,0xf8)){
             const auto input=read<uint64_t>(queue,0xe8);
             call(services.lockKeys,read<uint64_t>(input,0x188));
