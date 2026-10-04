@@ -92,8 +92,8 @@ struct Msm2Settings::Impl final : SettingsTables,ParserEnv,ArrayEnv,AssetSetting
             for(unsigned i=0;i<7;++i)ClearHeapTemplate(*reinterpret_cast<HeapTemplate*>(allocator.b+i*0x60),*this);
             void* context=Read<void*>(assetManager.b+0x168);
             if(!context)context=DefaultContext();
-            ClearScalarString(assetManager.b+0x148,context,*this);
-            ClearScalarString(assetManager.b+0x158,context,*this);
+            ClearScalarString(assetManager.b+0x148,context,static_cast<AssetSettingsEnv&>(*this));
+            ClearScalarString(assetManager.b+0x158,context,static_cast<AssetSettingsEnv&>(*this));
             services.DestroyHeap(settingsHeap);
         }
     }
