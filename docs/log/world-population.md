@@ -319,3 +319,38 @@
   Native c4f210 ownership transfer requested00:50/01:20, awaiting ambient ACK before startup body edits.
   Three remaining registered roots c7f370/c7f5d0/c7f7e0 are absent; their required child bodies must be
   reused. Full startup, actual caller/handles/world state/residency and live population frame remain open.
+
+## 2026-10-04 02:05 — Complete registered callback boundaries and vehicle AI CPU entry
+
+- Published 71383c487679f8574b2f66b32acf58e0653b404d Linux/WindowsPASS,12/12 shared entity/borrowed-TEB/
+  registration/counter/callback/vehicle-AI CTestsPASS. Exact pin/logs world-complete-pin.txt and
+  world-complete-suite.log. All12 registered callbacks direct+actualboot each240k cases/180699
+  controlled calls/1.2M wholeCPU,heap,stack,ordered-callee and global checks0;7186 held-reference
+  appends,3962 classifications,235 sentinel-owner clears,15773 registry-flag updates and1073
+  native deferred removals. Remaining downstream entity behavior is controlled/mandatory, not hosted.
+- Existing recipe lift_world.sh now exports c7f370/c7f5d0/c7f7e0 too. Native signed512/16/50 limits,
+  status/type/component/history/epoch gates, exact dt lanes and retained-reference reactions match.
+  Original roots are byte-unchanged. Ordered fullCPU event capture uses distinct checked private
+  leaf tags; it replaces the one-call fixture record, not runtime services. Original and canonical
+  boot1afe900/33e90/7142e0/fed330/fed410 reused. Reference fixture covers already-held references
+  and sentinel-owner clearing; registry fixture retains an existing entry+deferred descriptor,
+  with a controlled index query. Allocator/full reference-pool behavior is not a new proof here.
+- Earlier11-root publishedd52d62254 direct+boot220k/1.1M0 retained. First12-root1c6029399 boot
+ 240k/1.2M0 passed, but direct stoppedfed469 because its canonical boot helper had no fixture
+  index-query binding. Fixture correction binds the same leaves on both routes; failed original
+  log world-all-callbacks-suite.log retained, no native root/runtime change or tolerance relaxation.
+  Intermediate summary format corrected before11-root proof; numerical checks unchanged.
+- dd2140 fullCPU VehicleAIStep(LiftCpu&) and BootWorldFrame route reuse the complete inherited trace
+  union. Generated bodies SHA2566db42ca362b0ea1f86b2d66af697176fe943f69fbaf12080a77e2bf9b120f929
+  identical after excluding command provenance+one export line. Published445a40006 two native ABI
+  early gates direct+boot each100k/300k CPU-stack-state0;50k globalmode2+50k vehicleflag gates each.
+  Traced active-body ProcessControl4179/0 is retained vehicle-owner proof, not this gate test.
+  ai-export-{pin.txt,suite.log,body-check.txt}; vehicle-runtime consumes the canonical CPU API.
+- Published2f42a7633 composes six newlychecked slice roots104af80/1071d60/1071e10/104bc10/104c0b0/
+  104bf30 plus bounds9513d0/93a450 through owner public fullCPU/currentTEB APIs. BootWorldFrame now
+  11void+51fullCPU roots, with12slice roots and canonical vehicle binding31roots. Constructor/lifetime
+  composition is covered by shared12-test suite; physics owner19-root13.68M0/full19NM30.9M0 and
+  bounds83raw/fourheld component evidence remains separate. No copied body or initialized store.
+- CGameWorld c4f210 transfer still awaits ambient ACK; fullboot never returned and actual Game world
+  caller/handles/residency remain gated. Next owned missing population budget stepd8cd20 is located
+  (241instructions/1085B; actual13b9040/13d37b0 existing helpers must be reused). No live world/Feel claim.

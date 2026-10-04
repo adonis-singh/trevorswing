@@ -1714,6 +1714,17 @@ root bytes unchanged and no runtime manager/actor snapshot is installed. Earlier
 proof retained. Three callback roots and native world initialization/boot caller remain open; no live
 world frame or gameplay/Feel claim. Logs scratch/world-population/world-manager-callback-suite{,-detail}.log.
 
+2026-10-04 02:05 world-population: published71383c487 Linux/WindowsPASS,12/12 shared testsPASS;
+all12 registered world callbacks direct+actualboot each240k cases/180699 controlled calls/1.2M
+wholeCPU/heap/stack/order/global checks0. Native held/sentinel reference and retained registration/
+deferred bodies reused; other entity callees controlled/mandatory. Direct fixture index-query binding
+omission retained in first failed log, corrected on both routes. dd2140 fullCPU export bodies SHAexact,
+native earlygate direct+boot100k/300k0 each; active ProcessControl4179/0 remains vehicle-owner proof.
+Six checked slice+two bounds roots composed through owner APIs (11void+51fullCPU), existing component
+proofs separate. Native fullboot/world caller/handles/residency pending, no liveframe/Feel claim.
+Evidence scratch/world-population/world-complete-suite.log and docs/log/world-population.md.
+
+
 ## 2026-10-04 01:42 — vehicle handling/input/task boot boundaries
 
 vehicle-runtime shared8c9e52f0f: existing model1337d50/134b400 fullCPU roots now

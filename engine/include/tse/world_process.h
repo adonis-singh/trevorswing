@@ -46,8 +46,8 @@ void RegisterEntityCallback(LiftCpu& cpu);
 // Requires the initialized pool; cached calls retain its native clock/return/register behavior.
 void PopulationPedCount(LiftCpu& cpu);
 
-// Native c7f350/560/580/5a0/6b0/780/7a0/940/950 entity registry callbacks. Virtual tails
-// require the caller-bound TrafficServiceScope, with actual entity/stack inputs.
+// All12 native c7f entity registry callbacks registered by CGameWorld c4f210. Domain/reference
+// calls and virtual queries/tails require TrafficServiceScope with actual entity/context/stack inputs.
 void WorldEntityCallback(LiftCpu& cpu,uint64_t target);
 
 // fed690/fed6e0: update registered entities whose flags match mask. The callback table and registry are live
