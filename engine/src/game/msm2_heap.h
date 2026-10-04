@@ -14,6 +14,15 @@ struct Msm2HeapPoolServices {
     virtual bool PoolFree(void*,void*)=0;
     virtual uint64_t PoolSize(void*,void*)=0;
 };
+//3131440..31540 delegate opaque private heaps to the actual platform provider.
+struct Msm2PrivateHeapServices {
+    virtual ~Msm2PrivateHeapServices()=default;
+    virtual void* CreatePrivateHeap(uint32_t flags,uint64_t initialBytes,uint64_t maximumBytes)=0;
+    virtual bool DestroyPrivateHeap(void* handle)=0;
+    virtual void* AllocatePrivateHeap(void* handle,uint32_t flags,uint64_t bytes)=0;
+    virtual bool FreePrivateHeap(void* handle,uint32_t flags,void* allocation)=0;
+    virtual uint64_t PrivateHeapSize(void* handle,uint32_t flags,void* allocation)=0;
+};
 // Actual platform, pool and diagnostics remain owned by the runtime using the heap.
 struct Msm2HeapServices {
     virtual ~Msm2HeapServices()=default;
@@ -45,6 +54,8 @@ public:
     void setBudgetProvider(std::function<uint64_t(const char*)>);
     void bindPools(Msm2HeapPoolServices&); // One live startup owner, released after its heaps/pools.
     void unbindPools(Msm2HeapPoolServices&);
+    void bindPrivateHeaps(Msm2PrivateHeapServices&); //Borrowed owner outlives every mode4 heap.
+    void unbindPrivateHeaps(Msm2PrivateHeapServices&);
     void construct(msm2::settings::Heap&);  // Complete312bc80/30830c0; no allocation or provider call.
     void destroy(msm2::settings::Heap&);  //312c1b0/312c230; deferred frees, child, section, backend, clear.
     void destroyBackend(msm2::settings::Heap&);  // Backend vf1 only; caller retains outer heap lifecycle.
