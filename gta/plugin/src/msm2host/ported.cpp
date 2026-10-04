@@ -540,9 +540,9 @@ public:
         if (s.jump) {
             st::FallData d;
             std::memcpy(&d, s.jump, sizeof d);
-            air_.enterJumpData(d.type, d, airFrame());
-            move_ = Move::Jump;
-            stateChange(ZipState::Jump);
+            // Native OnEnter reads this row's already-advanced actor clock (15ab script row118).
+            seedJump_ = d;
+            move_ = Move::Fall;
             // The transition that made the request consumed kJump in its frame (TransitionGroundJump 0x110f620 on
             // peter_fall_rt140); unconsumed, the press opens the air web zip's 0.35 s window.
             seedConsume_ = true;
@@ -564,6 +564,7 @@ public:
         drawnUp_ = kUp;
         vel_ = s.vel;
         seedVelocity_.reset();
+        seedJump_.reset();
         seedSwing_.reset();
         seedSwingTracker_.reset();
         seedSwingCamera_.reset();
@@ -685,6 +686,13 @@ public:
             aimFrame();
         }
 
+        if (seedJump_) {
+            const st::FallData data = *seedJump_;
+            seedJump_.reset();
+            air_.enterJumpData(data.type, data, airFrame());
+            move_ = Move::Jump;
+            stateChange(ZipState::Jump);
+        }
         if (seedSwing_) {
             const st::SwingEnterData data = *seedSwing_;
             seedSwing_.reset();
@@ -4612,6 +4620,7 @@ private:
     std::optional<SwingCameraStart> seedSwingCamera_;
     std::optional<cam::CameraNode> externalCamera_;
     std::optional<Vec3> seedVelocity_;
+    std::optional<st::FallData> seedJump_;
     std::optional<st::SwingEnterData> seedSwing_;
     Vec3 stickDir_{}, camForward_{0, 0, 1};
     float stickMag_ = 0, groundAbove_ = 100.0f;
