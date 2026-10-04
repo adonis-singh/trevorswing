@@ -3121,3 +3121,10 @@ ecadfb9f4 Linux/Windows+nativeportable2/2PASS48.72s;30k roots/13998 native
 register restores,partial Reader+ordered calls+results+failure FP control0;
 22.164M total0/path. Portable observer corrected only; explicit diagnostic/
 unwind/platform/metadata/backing/Actor providers remain required.
+
+2026-10-04 09:40 — vehicle-runtime: shared677019b51 actualMoVE command
+composition nine modes10.1M checks0,5/5CTests6.26s,full45held traffic22/23/24
+port-native45/0+engine225/0,13sharedSHAexact. Actualunpatched startup/helpers/
+bool+float writers produce117672/171428 command appends.48vehicle roots,
+explicitoverride only2knownboot roots;actualproviders/seats/IK/Game remainopen.
+Evidence construction/commands/shared/verdict.json;docs/log/vehicle-runtime.md.
