@@ -12,18 +12,24 @@ import lift
 image = lift.img()
 # 54f1edc..54f1eef writes this four-byte slot before jumping there. The original
 # guard oracle remains unpatched; only this decoder view sees the decrypted code.
-if image.bytes(0x54fac, 4) != bytes.fromhex("48230424"):
-    raise SystemExit("protection RDTSC slot source changed")
+slots = {0x54fac: "48230424", 0x21e6f7: "488d0424", 0x278497: "488b0424"}
 image.mem = image.mem.copy()
-image.mem[0x54fac:0x54fb0] = list(bytes.fromhex("90900f31"))
+for slot, original in slots.items():
+    if image.bytes(slot, 4) != bytes.fromhex(original):
+        raise SystemExit(f"protection RDTSC slot {slot:x} source changed")
+    image.mem[slot:slot+4] = list(bytes.fromhex("90900f31"))
 image.buf = memoryview(image.mem)
 lift.img = lambda: image
 sys.argv = ["engine/tools/lift.py", "d8c8c0", "liftedCycleGuard", "->void",
             "--follow", "--open-sites", "--return-rewrites", "--guard-stack",
             "--text-pool", "--rdata-global", "--rsp-arg", "--export", "d8c8c0",
-            "--extern", "5906b63", "--dispatch-fallback", "cycleContinuation(c,target)",
+            "--extern", "5906b63", "--root", "d90a30", "--export", "d90a30",
+            "--extern", "1a6db12", "--gs", "gTeb",
+            "--site", "21e6f9=zoneRdtsc(c,0x21e6f9)",
+            "--site", "278499=zoneRdtsc(c,0x278499)",
+            "--dispatch-fallback", "cycleContinuation(c,target)",
             "--executed", "engine/tools/boot/protection.executed"]
-for target in "13fd6a 734679 cd02c9 d6efe9 d751f9 11d513a 12e51ba 1774c2a 1c5fa49 1ce6229 1da9039".split():
+for target in "13fd6a 734679 cd02c9 d6efe9 d751f9 11d513a 12e51ba 1774c2a 1c5fa49 1ce6229 1da9039 2adf1a 672a9a 14a23fe 18057f9 1a9545a 1bed40f 1cf7e3c 1d1bb23 1dc70aa 217b99a 581971e 595eb9b".split():
     sys.argv.extend(("--root", target))
 print("// Regenerate: python3 engine/tools/boot/lift_protection.py > engine/src/boot/protection.inc")
 print("// Decoder-only54fac overlay; runtime validates either native decrypted RDTSC/NOP ordering.")

@@ -11,7 +11,7 @@
 #include <unistd.h>
 
 namespace protection_test {
-inline uint64_t nativeBase,stamp;
+inline uint64_t nativeBase,stamp,tickDelta;
 inline uint32_t low;
 inline unsigned nativeTicks,nativeShared;
 inline bool running;
@@ -19,9 +19,11 @@ inline bool running;
 inline void hardwareRead(int,siginfo_t* info,void* context) {
     auto& regs=static_cast<ucontext_t*>(context)->uc_mcontext.gregs;
     const auto ip=uint64_t(regs[REG_RIP]);
-    if(running&&(ip==nativeBase+0x54fac||ip==nativeBase+0x54fae)&&
+    if(running&&(ip==nativeBase+0x54fac||ip==nativeBase+0x54fae||
+                 ip==nativeBase+0x21e6f9||ip==nativeBase+0x278499)&&
        *reinterpret_cast<const uint16_t*>(ip)==0x310f) {
-        regs[REG_RAX]=uint32_t(stamp);regs[REG_RDX]=uint32_t(stamp>>32);regs[REG_RIP]+=2;
+        const uint64_t sample=stamp+uint64_t(nativeTicks)*tickDelta;
+        regs[REG_RAX]=uint32_t(sample);regs[REG_RDX]=uint32_t(sample>>32);regs[REG_RIP]+=2;
         ++nativeTicks;return;
     }
     if(running&&ip==nativeBase+0x533d316&&uint64_t(info->si_addr)==0x7ffe0014&&

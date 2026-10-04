@@ -23,6 +23,13 @@ uint64_t liftRdtsc() {
         throw std::logic_error("boot: protection RDTSC slot is not decrypted");
     return services->timestampCounter();
 }
+// Zoneguard self-decodes two distinct four-byte RDTSC slots before jumping there.
+void zoneRdtsc(LiftCpu& cpu,uint64_t rva) {
+    if(rd<uint16_t>(G(rva))!=0x310f)
+        throw std::logic_error("boot: zone protection RDTSC slot is not decrypted");
+    const auto stamp=services->timestampCounter();
+    cpu.g[0]=uint32_t(stamp);cpu.g[2]=stamp>>32;
+}
 template<class T>T protectionRead(uint64_t address) {
     if(address>=0x7ffe0000&&address<0x7ffe1000) {
         if constexpr(sizeof(T)==4)if(address==0x7ffe0014)return T(services->systemTimeLow());
@@ -31,13 +38,13 @@ template<class T>T protectionRead(uint64_t address) {
     return rd<T>(address);
 }
 bool cycleContinuation(LiftCpu& cpu,uint64_t target) {
-    if(target!=0x5906b63)return false;
+    if(target!=0x5906b63&&target!=0x1a6db12)return false;
     CallbackRegisters state;
     std::memcpy(state.xmm.data(),cpu.x,sizeof cpu.x);
     std::memcpy(state.gpr.data(),cpu.g,sizeof cpu.g);
     const auto stack=cpu.g[4];
     services->continuation(uint32_t(target),state);
-    if(state.gpr[4]!=stack)throw std::logic_error("boot: protection continuation changed its entry stack");
+    if(target==0x5906b63&&state.gpr[4]!=stack)throw std::logic_error("boot: protection continuation changed its entry stack");
     std::memcpy(cpu.x,state.xmm.data(),sizeof cpu.x);
     std::memcpy(cpu.g,state.gpr.data(),sizeof cpu.g);
     return true;
@@ -54,6 +61,18 @@ void populationCycleEntry(CallbackRegisters& registers,ProtectionServices& provi
     LiftCpu cpu;std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);
     std::memcpy(cpu.g,registers.gpr.data(),sizeof cpu.g);
     fd8c8c0::lift_d8c8c0(cpu);
+    std::memcpy(registers.xmm.data(),cpu.x,sizeof cpu.x);
+    std::memcpy(registers.gpr.data(),cpu.g,sizeof cpu.g);
+}
+// Originald90a30 saves its own0x48 outer frame before13eb36 chooses1a6db12.
+void populationZoneEntry(CallbackRegisters& registers,ProtectionServices& provider) {
+    if(!provider.systemTimeLow||!provider.timestampCounter||!provider.continuation||!provider.processEnvironmentBlock)
+        throw std::logic_error("boot: zone protection clocks/PEB/controller are not bound");
+    struct Restore {ProtectionServices* prior;~Restore(){services=prior;}} restore{services};
+    services=&provider;
+    LiftCpu cpu;std::memcpy(cpu.x,registers.xmm.data(),sizeof cpu.x);
+    std::memcpy(cpu.g,registers.gpr.data(),sizeof cpu.g);
+    fd8c8c0::lift_d90a30(cpu);
     std::memcpy(registers.xmm.data(),cpu.x,sizeof cpu.x);
     std::memcpy(registers.gpr.data(),cpu.g,sizeof cpu.g);
 }

@@ -80,3 +80,5 @@ add_executable(boot_protection_portable_test protection.cpp ../math/pe.cpp ../ma
 target_compile_definitions(boot_protection_portable_test PRIVATE TSE_SIMD_PORTABLE)
 target_link_libraries(boot_protection_portable_test PRIVATE tse_boot)
 add_test(NAME boot_protection_portable_test COMMAND boot_protection_portable_test ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
+add_test(NAME boot_zone_protection_test COMMAND boot_protection_test ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe zone)
+add_test(NAME boot_zone_protection_portable_test COMMAND boot_protection_portable_test ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe zone)
