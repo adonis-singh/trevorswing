@@ -2107,6 +2107,8 @@ Resource parent and absent components: e634e95c7 query8/8PASS,c6fd40 actual93b6e
 
 2026-10-04 06:11 world-population:2e2d8393a parser wrapper Linux/Windows+20/20PASS. Native9398e0 direct+actualboot each100k/400k CPUheapstackorder0,200k required builder/parser calls,66667true/33333false+100k upper-return preservation. Original92B unchanged;previous4bodiesSHAexact.111CPU roots;actualstreams/boot/frame stillrequired. Evidence population-parser-shared-suite.log and docs/log/world-population.md.
 
+2026-10-04 06:30 world-population:75514be73 parent22/22PASS each100k/500k0,80kactualparser+100kflags+626647queries. a834b1fcc context24/24PASS each100k/600k CPUheapstackTLSglobalsorder0;33334cold/66666warm,20000poll clears/33334worker changes. Linux/WindowsPASS;normal2LOD+6population recipe bodiesSHAexact.114CPU roots/37owner-checked slices;actual thread/stream/heap/boot stillrequired. Evidence population-{resource-parser,parser-context}-shared-suite.log and docs/log/world-population.md.
+
 
 
 
