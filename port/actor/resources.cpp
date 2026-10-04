@@ -1,6 +1,7 @@
 #include "msm2/actor.h"
 #include "msm2/strings.h"
 #include "msm2/assets.h"
+#include "msm2/bitmap.h"
 #include <atomic>
 #include <bit>
 #include <cstring>
@@ -81,6 +82,41 @@ void ApplyAssetManagerKeepLoaded(void* entries,void* registered,uint32_t mask) {
         const uint16_t flags=Read<uint16_t>(manager+0x78);
         Write<uint16_t>(manager+0x78,keepLoaded?flags|4:flags&0xfffb);
     }
+}
+void ClearAssetManagerRecords(void* manager,AssetManagerLifecycleServices& services) {
+    auto* owner=static_cast<uint8_t*>(manager);
+    auto* record=Read<uint8_t*>(owner+0x40);
+    uint32_t index=0;
+    while(std::bit_cast<int32_t>(index)<=Read<int32_t>(owner+0x70)) {
+        services.Cancel(owner,record,1);services.Remove(owner,record,1);
+        record=reinterpret_cast<uint8_t*>(uintptr_t(record)+Read<uint64_t>(owner+0x48));
+        ++index;
+    }
+    bitmap::Reset(owner+0x50);
+    ClearUidMap(owner+8); //3096d90 and checked3096df0 have identical complete bodies.
+    Write<uint16_t>(owner+0xc0,0);Write<uint32_t>(owner+0xe0,0);
+    Write<uint16_t>(owner+0xf0,0);Write<uint16_t>(owner+0xa8,0);Write<uint16_t>(owner+0x100,0);
+}
+void ShutdownAssetStorage(void* manager,UidInsertServices& services) {
+    auto* owner=static_cast<uint8_t*>(manager);
+    Write<uint64_t>(owner+0x40,0);Write<uint64_t>(owner+0x48,0);
+    bitmap::Init(owner+0x50,0,nullptr); //312b440's whole0x28-byte clear matches Init's empty branch.
+    DestroyUidMap(owner+8,services);
+    Write<uint64_t>(owner+0xb8,0);Write<uint16_t>(owner+0xc0,0);
+    Write<uint64_t>(owner+0xc8,0);Write<uint16_t>(owner+0xd0,0);
+    Write<uint64_t>(owner+0xd8,0);Write<uint32_t>(owner+0xe0,0);
+    Write<uint64_t>(owner+0xe8,0);Write<uint16_t>(owner+0xf0,0);
+    Write<uint64_t>(owner+0xf8,0);Write<uint16_t>(owner+0x100,0);Write<uint16_t>(owner+0xa8,0);
+}
+void ShutdownActorAssetManager(void* manager,AssetManagerLifecycleServices& services) {
+    ClearAssetManagerRecords(manager,services);
+    Write<uint64_t>(static_cast<uint8_t*>(manager)+0x118,0);
+    ShutdownAssetStorage(manager,services);
+}
+void DestroyAssetManagerBase(void* manager,const void* vtable) {
+    auto* owner=static_cast<uint8_t*>(manager);
+    Write(owner,vtable);bitmap::Init(owner+0x50,0,nullptr);
+    //3093330, the native UID-map destructor, is a complete no-op.
 }
 void* LookupAssetRecord(const void* manager,uint64_t assetId,UidMapServices& services) {
     if(!assetId)return nullptr;

@@ -51,6 +51,11 @@ void ClearUidMap(void* map) {
         std::memset(rows,0,size_t(Read<uint32_t>(header+0x20)*Read<uint32_t>(header+0x14)));
     Write<uint32_t>(header+0x10,0);
 }
+void DestroyUidMap(void* map,UidInsertServices& services) {
+    auto* header=static_cast<uint8_t*>(map);
+    if(void* heap=Read<void*>(header+0x30))services.FreeUid(heap,Read<void*>(header));
+    ConstructUidMap(map);
+}
 int32_t UidSlot(const void* map,uint64_t key,UidMapServices& services) {
     const auto* header=static_cast<const uint8_t*>(map);
     const uint32_t capacity=Read<uint32_t>(header+0x14);

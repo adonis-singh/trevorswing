@@ -70,6 +70,7 @@ struct UidInsertServices : UidMapServices {
     virtual void FreeUid(void* heap,void* allocation)=0;  //312c2f0
 };
 void* InsertUidMap(void* map,uint64_t key,UidInsertServices&);  //3093650;retained growth/rehash, actual heap required
+void DestroyUidMap(void* map,UidInsertServices&);  //3093aa0;free only when the actual heap owner is nonnull
 void* FindUidMap(const void* map,uint64_t key,UidMapServices&);  //3093c20;key0/null storage gate
 void* LookupAssetRecord(const void* manager,uint64_t assetId,UidMapServices&);  //28a7760;manager+8 map, +40 records/+48 stride
 struct AssetServices {
@@ -151,6 +152,14 @@ int32_t InitializeAssetManagerEntries(void* entries,void* registered,void* descr
                                      uint32_t mask,AssetManagerRegistrationServices&);
 //295dc2f..295dd85: same25 live descriptor capacity objects' KeepLoaded byte+4.
 void ApplyAssetManagerKeepLoaded(void* entries,void* registered,uint32_t mask);
+struct AssetManagerLifecycleServices : UidInsertServices {
+    virtual void Cancel(void* manager,void* record,uint8_t force)=0;  //29619e0
+    virtual void Remove(void* manager,void* record,uint8_t force)=0;  //295fc40
+};
+void ClearAssetManagerRecords(void* manager,AssetManagerLifecycleServices&);  //2961cc0;live stride/highest rereads
+void ShutdownAssetStorage(void* manager,UidInsertServices&);  //2961ef0
+void ShutdownActorAssetManager(void* manager,AssetManagerLifecycleServices&);  //28a7360, records retained by permanent allocator
+void DestroyAssetManagerBase(void* manager,const void* baseVtable);  //295f230;3093330 is a no-op
 struct ActorAssetServices : AssetNameServices {
     virtual void PlaceComponents(void* destination,void* entries,uint32_t count,void* dat1,void* ownerName)=0;  //29bf5a0
     virtual void* AllocateReferences(uint64_t bytes,const char* purpose,int32_t alignment)=0;  //2af3e10
