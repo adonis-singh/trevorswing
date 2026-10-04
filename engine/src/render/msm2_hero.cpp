@@ -65,6 +65,33 @@ Msm2ShadowPassGpu msm2ShadowPassGpu(std::span<const uint8_t> passes,uint32_t pas
             uint32_t((read.template operator()<uint64_t>(0x20)>>32)&3),
             displaced?read.template operator()<uint32_t>(0x44):0};
 }
+Msm2ShadowPassGpu msm2GraphlessCasterPass(uint32_t runtimeFlags,bool forceDefault,
+                                        uint64_t vertexState,uint64_t pixelState) {
+    if((runtimeFlags&0x80)&&!forceDefault)
+        throw std::invalid_argument("native ready graph requires its graph shadow selection");
+    return {{{vertexState,0,0,0,uint64_t(4)<<32}},pixelState,0,0};
+}
+Msm2ShadowProgram msm2GraphlessCasterProgram(const std::string& install,const std::string& cache) {
+    // Installed initializers277390/274d20 populate c0bc50c/c0ba9ac.
+    return {0,0,msm2::programs::CachedTranslate(cache,msm2::programs::ExeProgram(install,"VS_ModelShadowCaster")),
+                msm2::programs::CachedTranslate(cache,msm2::programs::ExeProgram(install,"PS_ShadowCaster")),{}};
+}
+uint32_t msm2CasterEntries(std::span<uint8_t> output,std::span<const std::span<uint8_t>> entries,
+                           uint8_t shaderType,uint32_t flags,bool aligned) {
+    if(entries.size()>UINT32_MAX/16 || output.size()<entries.size()*16)
+        throw std::invalid_argument("native caster output extent unsupported");
+    for(auto source:entries)if(source.size()<16)
+        throw std::invalid_argument("native caster entry extent unsupported");
+    if(aligned&&(flags&0x1f))flags=(flags&0xffffffe1u)|1;
+    for(size_t i=0;i<entries.size();++i) {
+        auto source=entries[i];
+        uint32_t word;std::memcpy(&word,source.data(),4);word|=shaderType==5?0x8000u:0u;
+        std::memcpy(source.data(),&word,4);
+        std::array<uint8_t,16> value;std::memcpy(value.data(),source.data(),16);
+        std::memcpy(output.data()+16*i,value.data(),16);
+    }
+    return flags;
+}
 std::array<uint32_t,4> msm2SkinKernel(int32_t width,int32_t height,std::array<float,2> projection) {
     const auto dimension=[](int32_t v) { return simd::cvtss_f32(simd::cvtsi32_ss(simd::setzero_ps(),v)); };
     return {std::bit_cast<uint32_t>(simd::div_ss(1.f,dimension(width))),

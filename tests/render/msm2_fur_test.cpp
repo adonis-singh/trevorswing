@@ -67,6 +67,81 @@ void save(const HeroTargets& image,uint32_t w,uint32_t h,const std::string& path
     }
     if(!stbi_write_png(path.c_str(),int(w),int(h),3,rgb.data(),int(w*3)))throw std::runtime_error("fur PNG write");
 }
+void casterReference(Programs& gpu,Msm2Mesh& mesh,const Msm2ShadowProgram& program,HeroFrame& frame,
+                     const std::array<uint32_t,4>& entry,Programs::Surface& depth,VkRect2D region,bool inclusive) {
+    using K=Programs::BufferKind;auto resources=frame.globals;
+    std::vector<uint32_t> record(8);std::copy(entry.begin(),entry.end(),record.begin());
+    resources.buffers.insert(resources.buffers.end(),{{{0,1},K::Uniform,&record},
+        {{1,97},K::UniformTexel,&mesh.raw},{{1,101},K::UniformTexel,&mesh.subsets},
+        {{1,102},K::UniformTexel,&frame.materials},{{1,103},K::UniformTexel,&frame.objects},
+        {{1,79},K::UniformTexel,&mesh.vertices,VK_FORMAT_R16G16B16A16_SINT}});
+    Programs::Draw draw{&program.vs,&program.ps,0,depth.width,depth.height,{},&mesh.indices};
+    draw.borrowedDepth=&depth;draw.region=region;draw.inclusiveDepth=inclusive;gpu.draw(draw,resources);
+}
+void checkCaster(Context& context,Programs& gpu,Msm2Mesh& mesh,const msm2::assets::ModelMesh& input,
+                 HeroGpu::Mesh& resident,const Msm2ShadowProgram& program,HeroFrame& frame,
+                 const std::array<uint32_t,152>& viewport,const Vec3& target,float extent,
+                 uint32_t index,uint64_t& checks,uint32_t& guards,const std::string& output) {
+    std::array<float,16> projection{};projection[0]=1/extent;projection[9]=1/extent;
+    projection[6]=-.25f/extent;projection[12]=-target.x/extent;projection[13]=-target.z/extent;
+    projection[14]=.5f+.25f*target.y/extent;projection[15]=1;
+    const auto shadowViewport=msm2ShadowViewport(viewport,projection);
+    std::vector<uint32_t> vp(shadowViewport.begin(),shadowViewport.end());
+    auto casterFrame=frame;casterFrame.globals={};casterFrame.reversedDepth=false;
+    casterFrame.globals.buffers={{{0,0},Programs::BufferKind::Uniform,&vp}};
+    auto actual=gpu.createTargets(frame.width,frame.height,{}),expected=gpu.createTargets(frame.width,frame.height,{});
+    // Native type0 entries are controlled source inputs, not a live mesh collector.
+    std::array<uint32_t,4> source{0,input.material<<18,bits(.37f),bits(.81f)},entry{};
+    const std::array<std::span<uint8_t>,1> sources{{{reinterpret_cast<uint8_t*>(source.data()),16}}};
+    const auto flags=msm2CasterEntries({reinterpret_cast<uint8_t*>(entry.data()),16},sources,0,0x17,true);
+    if(flags!=1||entry!=source)throw std::runtime_error("native caster parameter composition differs");
+    const VkRect2D region{{3+int(index%2)*4,5},{frame.width-13,frame.height-17}};
+    const auto before=gpu.stats();const auto cb=context.begin();gpu.beginBatch(cb);gpu.clearTargets(*actual,true,1);
+    drawHeroGraphlessCasterMesh(gpu,mesh,program,entry,casterFrame,actual->depth,region,&resident,{std::nullopt,bool(index%2)});
+    auto retained=gpu.endBatch();context.submitWait(cb);retained.reset();
+    const auto after=gpu.stats();
+    if(after.imageUploads!=before.imageUploads||after.imageReadbacks!=before.imageReadbacks||after.submissions!=before.submissions)
+        throw std::runtime_error("resident graphless caster performed a CPU roundtrip");
+    gpu.beginBatch();gpu.clearTargets(*expected,true,1);
+    for(size_t first=0;first<input.idx.size();first+=60000) {
+        const size_t count=std::min<size_t>(60000,input.idx.size()-first);auto expanded=input;
+        expanded.skin.clear();expanded.skinClusters=0;expanded.verts.resize(count*16);expanded.idx.resize(count);
+        std::iota(expanded.idx.begin(),expanded.idx.end(),uint16_t(0));
+        for(size_t u=0;u<2;++u)expanded.uv[u].resize(count*input.uv[u].size()/(input.verts.size()/16));
+        for(size_t i=0;i<count;++i) {
+            const auto vertex=input.idx[first+i];std::memcpy(expanded.verts.data()+i*16,mesh.vertices.data()+vertex*4,16);
+            for(size_t u=0;u<2;++u) {const size_t stride=input.uv[u].size()/(input.verts.size()/16);
+                std::copy_n(input.uv[u].begin()+vertex*stride,stride,expanded.uv[u].begin()+i*stride);}
+        }
+        Msm2Mesh packed(expanded);casterReference(gpu,packed,program,casterFrame,entry,expected->depth,region,index%2);
+    }
+    gpu.endBatch();std::vector<uint32_t> a,b;gpu.readTargets(*actual,{},a);gpu.readTargets(*expected,{},b);
+    size_t differences=0,covered=0;for(size_t pixel=0;pixel<a.size();++pixel) {
+        ++checks;differences+=a[pixel]!=b[pixel];covered+=a[pixel]!=bits(1);
+        const size_t x=pixel%frame.width,y=pixel/frame.width;
+        if((x<size_t(region.offset.x)||x>=size_t(region.offset.x)+region.extent.width||
+            y<size_t(region.offset.y)||y>=size_t(region.offset.y)+region.extent.height)&&a[pixel]!=bits(1))
+            throw std::runtime_error("native caster modified atlas guard bands");
+    }
+    std::printf("graphless caster%u:coverage%zu/%zu depth differences\n",index,covered,differences);
+    if(differences||!covered)throw std::runtime_error("native graphless caster empty or differs from expanded source");
+    if(!output.empty()) {
+        std::vector<uint8_t> rgb(a.size()*3);
+        for(size_t p=0;p<a.size();++p)for(size_t c=0;c<3;++c)
+            rgb[p*3+c]=uint8_t(std::clamp(std::lround((1-std::bit_cast<float>(a[p]))*255),0l,255l));
+        const auto path=output+"/caster"+std::to_string(index)+".png";
+        if(!stbi_write_png(path.c_str(),int(frame.width),int(frame.height),3,rgb.data(),int(frame.width*3)))
+            throw std::runtime_error("native caster PNG write");
+    }
+    if(index==0) {
+        auto reject=[&](auto change){auto invalid=program;auto invalidEntry=entry;change(invalid,invalidEntry);
+            bool threw=false;try{drawHeroGraphlessCasterMesh(gpu,mesh,invalid,invalidEntry,casterFrame,actual->depth,region,&resident);}
+            catch(const std::invalid_argument&){threw=true;}if(!threw)throw std::runtime_error("invalid native caster accepted");++guards;};
+        reject([](auto& p,auto&){p.flags=0x40;});reject([](auto& p,auto&){p.resources=1;});
+        reject([](auto& p,auto&){p.ps.clear();});reject([](auto& p,auto&){p.vs.clear();});
+        reject([](auto&,auto& e){e[1]|=0x3ffff;});
+    }
+}
 }
 int main(int argc,char** argv) {
     const std::string install=std::string(std::getenv("HOME"))+"/Games/MSM2",cache="data/engine/cache/msm2_programs";
@@ -75,10 +150,11 @@ int main(int argc,char** argv) {
     const Msm2FurFixedStates fixed(install);const auto map=msm2FurLayerMap();
     const Msm2LightingLookups lookups(archives,install);
     const auto skin=msm2::programs::CachedTranslate(cache,msm2::programs::ExeProgram(install,"CS_ModelSkinning"));
+    const auto caster=msm2GraphlessCasterProgram(install,cache);
     Context context({},true);Programs gpu(context);
     constexpr uint32_t w=320,h=384;
     const auto dither=msm2ObjectDither(install);
-    uint64_t checks=0,differences=0;uint32_t frames=0,guards=0;
+    uint64_t checks=0,differences=0,casterChecks=0;uint32_t frames=0,guards=0,casterGuards=0;
     for(const std::string family:{"hero_spiderman_miles_theend","hero_spiderman_flyfresh","hero_spiderman_miles_flyfresh"}) {
         std::optional<msm2::SuitLook> selected;
         for(const auto& suit:catalogue) {
@@ -177,6 +253,8 @@ int main(int argc,char** argv) {
             differences+=diff;std::printf("frame%u wind%d shells%lld raster%u depth%u: coverage%zu, %zu differences\n",frames,batch.windShader,(long long)batch.instances,state.raster,state.depth,covered,diff);
             if(diff || !covered)throw std::runtime_error("fur expanded/resident mismatch or empty coverage");
             if(argc>1) {std::filesystem::create_directories(argv[1]);save(a,w,h,std::string(argv[1])+"/frame"+std::to_string(frames)+".png");}
+            checkCaster(context,gpu,mesh,input,resident.parts[0].meshes[meshIndex],caster,frame,viewport,target,
+                        extent,frames,casterChecks,casterGuards,argc>1?argv[1]:"");
             if(f==0) {
                 auto reject=[&](auto change) {auto invalid=batch;auto invalidState=state;auto invalidFrame=frame;HeroTargets destination{{},{},actual.get()};change(invalid,invalidState,invalidFrame,destination);
                     bool threw=false;try{drawHeroFurMesh(gpu,mesh,fur,invalid,invalidState,invalidFrame,destination,input.material);}catch(const std::invalid_argument&){threw=true;}
@@ -188,5 +266,6 @@ int main(int argc,char** argv) {
         }
     }
     std::printf("native fur:%u frames/%llu colour-depth-stencil words/%llu differences/%u guards\n",frames,(unsigned long long)checks,(unsigned long long)differences,guards);
+    std::printf("native graphless caster:%u frames/%llu exact depth words/0 differences/%u guards\n",frames,(unsigned long long)casterChecks,casterGuards);
     return differences?1:0;
 }

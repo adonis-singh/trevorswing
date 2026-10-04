@@ -21,6 +21,32 @@ uint64_t context,device,resource32,resource33;
 uint64_t hullContext,hullTable,hullOwner,hullFlags,hullData,hullState;
 std::string_view selectedHull;
 bool missingHull=false;
+uint64_t casterVertex,casterPixel,casterOutput;
+uint32_t casterCount,casterFlags;
+bool casterAligned;
+const pe::Image* casterImage;
+MSABI void casterReset() {calls.push_back(10);}
+MSABI uint64_t casterVertexState(uint32_t index) {
+    if(index!=9)std::abort();
+    uint64_t name;std::memcpy(&name,reinterpret_cast<void*>(casterImage->va(0xc0bbc18)+8*index),8);
+    if(std::string_view(reinterpret_cast<const char*>(name))!="VertexShaders/VS_ModelShadowCaster")std::abort();
+    calls.push_back(11);return casterVertex;
+}
+MSABI uint64_t casterPixelState(uint32_t index) {
+    if(index!=13)std::abort();
+    uint64_t name;std::memcpy(&name,reinterpret_cast<void*>(casterImage->va(0xc0b9628)+8*index),8);
+    if(std::string_view(reinterpret_cast<const char*>(name))!="PixelShaders/PS_ShadowCaster")std::abort();
+    calls.push_back(12);return casterPixel;
+}
+MSABI bool casterAlignment(void* source) {
+    if(reinterpret_cast<uint64_t>(source)!=context)std::abort();
+    calls.push_back(13);return casterAligned;
+}
+MSABI void* casterAllocate(void* source,uint32_t bytes,uint32_t slot,uint32_t flags,uint32_t stages) {
+    if(reinterpret_cast<uint64_t>(source)!=device||bytes!=casterCount*16||slot!=1||flags!=casterFlags||stages!=2)
+        std::abort();
+    calls.push_back(14);return reinterpret_cast<void*>(casterOutput);
+}
 MSABI const void* hullLookup(void* source,uint32_t index) {
     if(reinterpret_cast<uint64_t>(source)!=hullContext||index>=4)std::abort();
     uint64_t record,name;std::memcpy(&record,reinterpret_cast<void*>(hullTable+index*8),8);
@@ -135,5 +161,86 @@ int main() {
     std::printf("native hull selection:200000 cases/%zu checks/%zu differences,%zu no-write/%zu missing-program preserves\n%s\n",
                 hullChecks,hullDifferences,noWrite,missing,hullDifferences?"FAIL":"PASS");
     differences+=hullDifferences;
+    // Whole2ae81c0, actual pass4: installed static table registrations and native
+    // material/force/texture guards execute; only terminal graphics services adapt.
+    casterImage=&image;
+    put(reinterpret_cast<void*>(image.va(0xc0bbc10)),0,uint32_t(9));
+    put(reinterpret_cast<void*>(image.va(0xc0b9620)),0,uint32_t(13));
+    reinterpret_cast<Initialize>(image.va(0x277390))();
+    reinterpret_cast<Initialize>(image.va(0x274d20))();
+    jump(image,0x2ae2010,reinterpret_cast<void*>(&casterReset));
+    jump(image,0x2caed70,reinterpret_cast<void*>(&casterVertexState));
+    jump(image,0x2caec90,reinterpret_cast<void*>(&casterPixelState));
+    using CasterPass=float(MSABI*)(const void*,uint32_t,uint32_t,uint32_t);
+    const auto casterPass=reinterpret_cast<CasterPass>(image.va(0x2ae81c0));
+    std::array<uint8_t,0x100> material{},texture{},overrideTexture{};
+    size_t casterChecks=0,casterDifferences=0,forced=0;
+    for(uint32_t n=0;n<200000;++n) {
+        for(auto& byte:material)byte=uint8_t(rng());
+        uint32_t runtime=rng();const bool force=n%3==0;if(!force)runtime&=~0x80u;
+        put(material.data(),0x68,runtime);
+        put(material.data(),0x80,reinterpret_cast<uint64_t>(texture.data()));
+        put(material.data(),0x88,n%2?reinterpret_cast<uint64_t>(overrideTexture.data()):uint64_t(0));
+        put(texture.data(),0x80,uint16_t(rng()));put(overrideTexture.data(),0x80,uint16_t(rng()));
+        put(reinterpret_cast<void*>(image.va(0xc0b12ba)),0,uint8_t(force));
+        const uint8_t active=uint8_t(n%8);put(reinterpret_cast<void*>(image.va(0xc0bcd40)),0,active);
+        put(reinterpret_cast<void*>(context),8*active,device);
+        casterVertex=(uint64_t(rng())<<32)|rng();casterPixel=(uint64_t(rng())<<32)|rng();
+        actual={};calls.clear();actual.displacementBits=std::bit_cast<uint32_t>(casterPass(material.data(),4,rng(),rng()));
+        const auto expected=tse::msm2GraphlessCasterPass(runtime,force,casterVertex,casterPixel);
+        for(size_t off=0;off<sizeof(actual);off+=4) {
+            uint32_t aw,ew;std::memcpy(&aw,reinterpret_cast<const uint8_t*>(&actual)+off,4);
+            std::memcpy(&ew,reinterpret_cast<const uint8_t*>(&expected)+off,4);++casterChecks;
+            if(aw!=ew&&casterDifferences++<12)std::printf("graphless caster +%zx:%08x/%08x\n",off,aw,ew);
+        }
+        ++casterChecks;casterDifferences+=calls!=std::vector<uint32_t>{10,11,0,12,1};forced+=force;
+    }
+    bool rejectedReady=false;try {tse::msm2GraphlessCasterPass(0x80,false,0,0);}
+    catch(const std::invalid_argument&) {rejectedReady=true;}
+    casterDifferences+=!rejectedReady;
+    std::printf("native graphless caster:200000 whole selections/%zu checks/%zu differences,%zu forced defaults,guard%u/1\n%s\n",
+                casterChecks,casterDifferences,forced,unsigned(rejectedReady),casterDifferences?"FAIL":"PASS");
+    differences+=casterDifferences;std::fflush(stdout);
+    // Whole2ae7db0 pass4, preserving allocator ordering and each ordered source
+    // bit-write/load/store, including overlapping entries and output.
+    jump(image,0x2ccb440,reinterpret_cast<void*>(&casterAlignment));
+    jump(image,0x2cc0e60,reinterpret_cast<void*>(&casterAllocate));
+    using Entries=void(MSABI*)(const void*,uint32_t,void* const*,uint32_t,uint32_t);
+    const auto entryWriter=reinterpret_cast<Entries>(image.va(0x2ae7db0));
+    alignas(16)std::array<uint8_t,512> nativeStorage{},portStorage{};
+    std::array<void*,8> nativeEntries{};std::array<std::span<uint8_t>,8> portEntries{};
+    std::array<uint8_t,0xb0> entryGraph{};put(material.data(),0x40,reinterpret_cast<uint64_t>(entryGraph.data()));
+    size_t entryChecks=0,entryDifferences=0,zero=0,aliases=0,type5=0,aligned=0;
+    for(uint32_t n=0;n<200000;++n) {
+        for(auto& byte:nativeStorage)byte=uint8_t(rng());portStorage=nativeStorage;
+        casterCount=n%9;const uint8_t type=n%4==0?5:uint8_t(rng());put(entryGraph.data(),0xa7,type);
+        const size_t outputOffset=16*(rng()%20);casterOutput=reinterpret_cast<uint64_t>(nativeStorage.data()+outputOffset);
+        for(size_t i=0;i<casterCount;++i) {
+            const size_t offset=16*(rng()%32);nativeEntries[i]=nativeStorage.data()+offset;
+            portEntries[i]={portStorage.data()+offset,16};
+            aliases+=offset>=outputOffset&&offset<outputOffset+casterCount*16;
+        }
+        const uint32_t flags=rng();casterAligned=n%2;
+        casterFlags=casterAligned&&(flags&31)?(flags&0xffffffe1u)|1:flags;
+        calls.clear();entryWriter(material.data(),4,nativeEntries.data(),casterCount,flags);
+        const auto expectedFlags=tse::msm2CasterEntries({portStorage.data()+outputOffset,casterCount*16},
+            {portEntries.data(),casterCount},type,flags,casterAligned);
+        entryChecks+=2;entryDifferences+=expectedFlags!=casterFlags;
+        entryDifferences+=calls!=std::vector<uint32_t>{13,14};
+        for(size_t off=0;off<nativeStorage.size();off+=4) {
+            uint32_t aw,ew;std::memcpy(&aw,nativeStorage.data()+off,4);std::memcpy(&ew,portStorage.data()+off,4);
+            ++entryChecks;if(aw!=ew&&entryDifferences++<12)std::printf("caster entries n%u +%zx:%08x/%08x\n",n,off,aw,ew);
+        }
+        zero+=!casterCount;type5+=type==5;aligned+=casterAligned&&(flags&31);
+    }
+    size_t entryGuards=0;const auto before=portStorage;
+    std::array<std::span<uint8_t>,1> malformed{{{portStorage.data(),15}}};
+    try {tse::msm2CasterEntries(portStorage,malformed,5,1,true);}catch(const std::invalid_argument&) {++entryGuards;}
+    malformed[0]={portStorage.data(),16};
+    try {tse::msm2CasterEntries({portStorage.data(),15},malformed,5,1,true);}catch(const std::invalid_argument&) {++entryGuards;}
+    entryDifferences+=entryGuards!=2||portStorage!=before;
+    std::printf("native ModelCaster entries:200000 retained cases/%zu words+order+flag checks/%zu differences,%zu zero/%zu aliases/%zu type5/%zu aligned,guards%zu/2\n%s\n",
+                entryChecks,entryDifferences,zero,aliases,type5,aligned,entryGuards,entryDifferences?"FAIL":"PASS");
+    differences+=entryDifferences;
     return differences?1:0;
 }

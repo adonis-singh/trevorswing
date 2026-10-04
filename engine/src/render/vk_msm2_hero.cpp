@@ -178,28 +178,30 @@ namespace {
 void drawMesh(Programs& gpu,Msm2Mesh& m,const Msm2Hero::Material& mat,HeroFrame& frame,
               uint32_t materialIndex,uint32_t objectIndex,HeroGpu::Mesh* resident,
               const DrawGpu::Material* material,const DrawGpu* residency,const Programs::Draw& d,
-              const Programs::Resources* fur=nullptr) {
-    if (frame.materials.size() < 24 * size_t(materialIndex + 1) || frame.objects.size() < 32 * size_t(objectIndex + 1) ||
-        frame.dynamics.size() < 12 * size_t(objectIndex + 1)) throw std::runtime_error("MSM2 hero scene records missing");
+              const Programs::Resources* special=nullptr,std::span<const uint32_t> caster={}) {
+    if ((frame.materials.size() < 24 * size_t(materialIndex + 1) && !(caster.size()&&materialIndex==0x3fff)) ||
+        frame.objects.size() < 32 * size_t(objectIndex + 1) ||
+        (caster.empty()&&frame.dynamics.size() < 12 * size_t(objectIndex + 1))) throw std::runtime_error("MSM2 hero scene records missing");
     // MatDrawCB entry 0, MultiCustomMaterialCB, and BindlessDescriptorHeapCB (same graph texture/sampler units).
     std::vector<uint32_t> draw{0, objectIndex, materialIndex << 18, 0, 0, 0, 0, 0};
-    auto materialConstants = residency || fur ? std::vector<uint32_t>{} : constants(mat);
-    auto heapWords = residency || fur ? std::vector<uint32_t>{} : heap();
+    if(!caster.empty())std::copy(caster.begin(),caster.end(),draw.begin());
+    auto materialConstants = residency || special ? std::vector<uint32_t>{} : constants(mat);
+    auto heapWords = residency || special ? std::vector<uint32_t>{} : heap();
     // Eye-lens graph RDEF: MatBuilderLoDHintCBuffer b12, 16 B, m_LoDHintZero +0 and padding +4.
     std::vector<uint32_t> lodHint(4);
     using K = Programs::BufferKind;
     Programs::Resources r = frame.globals;
     // Native per-draw records replace optional scene bindings at their actual CBV/SRV slots.
-    const auto drawSlot=[fur](const auto& resource) {
+    const auto drawSlot=[special](const auto& resource) {
         const auto set=resource.at.set,binding=resource.at.binding;
-        return (fur&&((set==0&&(binding==2||binding==4))||(set==1&&binding<=4)))||
+        return (special&&((set==0&&(binding==2||binding==4))||(set==1&&binding<=4)))||
                (set==0&&(binding==1||binding==12||binding==13||binding==15))||
                (set==1&&(binding==77||binding==78||binding==79||binding==94||binding==96||binding==97||
                          binding==101||binding==102||binding==103||binding==104));
     };
     std::erase_if(r.buffers,drawSlot);std::erase_if(r.images,drawSlot);
     std::erase_if(r.residentImages,drawSlot);std::erase_if(r.storageImages,drawSlot);
-    if(!fur)r.buffers.insert(r.buffers.end(), {{{0, 12}, K::Uniform, &lodHint},
+    if(!special)r.buffers.insert(r.buffers.end(), {{{0, 12}, K::Uniform, &lodHint},
                                      {{0, 13}, K::Uniform, &materialConstants}, {{0, 15}, K::Uniform, &heapWords}});
     r.buffers.insert(r.buffers.end(), {{{0, 1}, K::Uniform, &draw},
                                      {{1, 77}, K::UniformTexel, &m.raw, VK_FORMAT_R8G8B8A8_UNORM},
@@ -226,7 +228,7 @@ void drawMesh(Programs& gpu,Msm2Mesh& m,const Msm2Hero::Material& mat,HeroFrame&
             case 101: buffer.resident = resident->subsets.get(); break;
         }
     }
-    if(!fur)for (size_t i = 0; i < mat.data.slots.size(); ++i) {
+    if(!special)for (size_t i = 0; i < mat.data.slots.size(); ++i) {
         const auto& tex = mat.textures.at(i);
         r.images.push_back({{2, 0, mat.data.slots[i].unit}, format(tex.dxgiFormat), VK_IMAGE_VIEW_TYPE_2D_ARRAY,
                             tex.width, tex.height, 1, tex.layers, tex.mips, &tex.data});
@@ -236,7 +238,7 @@ void drawMesh(Programs& gpu,Msm2Mesh& m,const Msm2Hero::Material& mat,HeroFrame&
     std::erase_if(r.samplers,[](const auto& sampler) {
         return (sampler.at.set==3&&sampler.at.binding<16)||(sampler.at.set==4&&sampler.at.binding==0);
     });
-    if(!fur)for (uint32_t i = 0; i < 16; ++i) {
+    if(!special)for (uint32_t i = 0; i < 16; ++i) {
         Programs::Sampler s{{3, i}, VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR,
                             VK_SAMPLER_ADDRESS_MODE_REPEAT, VK_COMPARE_OP_NEVER, i % 2 ? 8.f : 0.f};
         if (i == 0) s.filter = VK_FILTER_NEAREST, s.mipmap = VK_SAMPLER_MIPMAP_MODE_NEAREST,
@@ -247,10 +249,10 @@ void drawMesh(Programs& gpu,Msm2Mesh& m,const Msm2Hero::Material& mat,HeroFrame&
         s.at = {4, 0, i};
         r.samplers.push_back(s);
     }
-    if(fur) {
-        r.buffers.insert(r.buffers.end(),fur->buffers.begin(),fur->buffers.end());
-        r.images.insert(r.images.end(),fur->images.begin(),fur->images.end());
-        r.samplers.insert(r.samplers.end(),fur->samplers.begin(),fur->samplers.end());
+    if(special) {
+        r.buffers.insert(r.buffers.end(),special->buffers.begin(),special->buffers.end());
+        r.images.insert(r.images.end(),special->images.begin(),special->images.end());
+        r.samplers.insert(r.samplers.end(),special->samplers.begin(),special->samplers.end());
     }
     gpu.draw(d,r);
 }
@@ -328,6 +330,21 @@ void drawHeroShadowMesh(Programs& gpu,Msm2Mesh& mesh,const Msm2Hero::Material& m
     draw.borrowedDepth=&depth;draw.region=region;
     draw.depthBias=raster.depthBias;draw.inclusiveDepth=raster.inclusiveDepth;
     drawMesh(gpu,mesh,material,frame,materialIndex,objectIndex,resident,gpuMaterial,residency,draw);
+}
+void drawHeroGraphlessCasterMesh(Programs& gpu,Msm2Mesh& mesh,const Msm2ShadowProgram& program,
+                                const std::array<uint32_t,4>& entry,HeroFrame& frame,
+                                Programs::Surface& depth,VkRect2D region,HeroGpu::Mesh* resident,HeroCasterRaster raster) {
+    if(program.flags || program.resources || !program.ds.empty() || program.vs.empty() || program.ps.empty())
+        throw std::invalid_argument("native graphless caster programs unsupported");
+    if(size_t(entry[1]&0x3ffff)*16>=mesh.subsets.size())
+        throw std::invalid_argument("native caster subset record absent");
+    Programs::Draw draw{&program.vs,&program.ps,0,depth.width,depth.height,{},&mesh.indices};
+    draw.residentIndices=resident?resident->indices.get():nullptr;
+    draw.borrowedDepth=&depth;draw.region=region;draw.depthBias=raster.depthBias;draw.inclusiveDepth=raster.inclusiveDepth;
+    // The original default caster has no graph material bindings. b1 has its
+    // own object/subset layout; unused second-instance padding stays zero.
+    const Msm2Hero::Material noGraph{};const Programs::Resources resources;
+    drawMesh(gpu,mesh,noGraph,frame,entry[1]>>18,entry[0],resident,nullptr,nullptr,draw,&resources,entry);
 }
 
 void skinHero(Programs& gpu,const std::vector<uint32_t>& skinProgram,Msm2Hero& hero,HeroFrame& frame,

@@ -71,6 +71,13 @@ add_executable(msm2_shadow_oracle msm2_shadow_oracle.cpp ${CMAKE_SOURCE_DIR}/tes
 target_include_directories(msm2_shadow_oracle PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render)
 target_link_libraries(msm2_shadow_oracle PRIVATE tse_render)
 add_test(NAME msm2_shadow_oracle COMMAND msm2_shadow_oracle)
+add_executable(msm2_shadow_oracle_portable msm2_shadow_oracle.cpp ${CMAKE_SOURCE_DIR}/tests/math/pe.cpp
+               ${CMAKE_SOURCE_DIR}/engine/src/render/msm2_hero.cpp)
+target_include_directories(msm2_shadow_oracle_portable PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render)
+target_compile_definitions(msm2_shadow_oracle_portable PRIVATE TSE_SIMD_PORTABLE)
+target_compile_options(msm2_shadow_oracle_portable PRIVATE -ffp-contract=off)
+target_link_libraries(msm2_shadow_oracle_portable PRIVATE tse_render)
+add_test(NAME msm2_shadow_oracle_portable COMMAND msm2_shadow_oracle_portable)
 
 add_executable(msm2_object_oracle msm2_object_oracle.cpp ${CMAKE_SOURCE_DIR}/tests/math/pe.cpp)
 target_include_directories(msm2_object_oracle PRIVATE ${CMAKE_SOURCE_DIR}/engine/src/render)

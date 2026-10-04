@@ -181,6 +181,16 @@ struct Msm2ShadowProgram {
 // Native graph slots11/12/13, with the installed 2aef9b8 VS default. An empty PS stays absent.
 Msm2ShadowProgram msm2ShadowProgram(const msm2::assets::Archives& archives,const std::string& graph,
                                    const std::string& install,const std::string& cache,uint32_t passIndex=0);
+// Whole2ae81c0's graphless pass4: actual installed default VS/PS identities,
+// triangle topology and no extra material resources. Ready graphs use their own path.
+Msm2ShadowPassGpu msm2GraphlessCasterPass(uint32_t runtimeFlags,bool forceDefault,
+                                        uint64_t vertexState,uint64_t pixelState);
+Msm2ShadowProgram msm2GraphlessCasterProgram(const std::string& install,const std::string& cache);
+// Pass4 of2ae7db0 copies each native16B ModelCaster entry in order, after its
+// shader-type5 source-bit write. Entry spans are borrowed and may alias output.
+// Return the actual allocator binding flags after its alignment-service query.
+uint32_t msm2CasterEntries(std::span<uint8_t> output,std::span<const std::span<uint8_t>> entries,
+                           uint8_t graphShaderType,uint32_t bindingFlags,bool aligned);
 
 using Msm2SceneObject = std::array<uint8_t, 320>;
 // 0x2b16b20: initializes only the native fields; preserves the caller's unwritten bytes.

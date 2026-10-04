@@ -99,6 +99,13 @@ void drawHeroShadowMesh(Programs& gpu,Msm2Mesh& mesh,const Msm2Hero::Material& m
                        VkRect2D region,uint32_t materialIndex,uint32_t objectIndex=0,
                        HeroGpu::Mesh* resident=nullptr,const DrawGpu::Material* gpuMaterial=nullptr,
                        const DrawGpu* residency=nullptr,HeroCasterRaster raster={});
+// Original graphless VS_ModelShadowCaster/PS_ShadowCaster and native b1 entry
+// (object, packed subset/material, alpha, dissolve), into the caller's atlas.
+// The caller supplies actual caster selection/raster state and prepared skin.
+void drawHeroGraphlessCasterMesh(Programs& gpu,Msm2Mesh& mesh,const Msm2ShadowProgram& program,
+                                const std::array<uint32_t,4>& entry,HeroFrame& frame,
+                                Programs::Surface& depth,VkRect2D region,HeroGpu::Mesh* resident=nullptr,
+                                HeroCasterRaster raster={});
 // All parts of the chosen suit through their runtime-translated G-buffer programs. Returns the number of drawn
 // meshes; forward-only materials await the forward pass and are not included in that count.
 uint32_t drawHero(Programs& gpu, const std::vector<uint32_t>& skinProgram, Msm2Hero& hero, HeroFrame& frame, HeroTargets& targets,
