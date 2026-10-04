@@ -35,7 +35,31 @@ struct ReferenceState {
     alignas(16) std::array<uint8_t, 0x60> clip{};
     alignas(16) std::array<uint8_t, 0x30> clipParent{};
     alignas(16) std::array<uint8_t, 0x90> clipManager{};
+    alignas(16) std::array<uint8_t, 0x80> auxiliary{};
+    // The allocator is a required service: observe the actual pointer/references/vtable at its CALL.
+    std::array<uint64_t, 5> heapObservation{};
     bool operator==(const ReferenceState&) const = default;
+};
+namespace { ReferenceState* auxiliaryHeapState; }
+uint64_t __attribute__((ms_abi)) auxiliaryHeapFree(void* allocation) {
+    auto* bytes = static_cast<uint8_t*>(allocation);
+    auto& observation = auxiliaryHeapState->heapObservation;
+    ++observation[0];
+    observation[1] = reinterpret_cast<uint64_t>(allocation);
+    std::memcpy(&observation[2], bytes + 0x20, 8);
+    std::memcpy(&observation[3], bytes + 0x28, 8);
+    std::memcpy(&observation[4], bytes + 0x10, 8);
+    return observation[0];
+}
+struct EntryServices final : tse::traffic::TrafficServices {
+    tse::traffic::BootTrafficServices boot;
+    void call(LiftCpu& cpu, uint64_t target, bool imported) final {
+        if (!imported && liftCode(target) == 0x18d0) {
+            cpu.g[0] = auxiliaryHeapFree(reinterpret_cast<void*>(cpu.g[1]));
+            return;
+        }
+        boot.call(cpu, target, imported);
+    }
 };
 struct ExitConfigState {
     alignas(16) std::array<uint8_t, 0x40> table{};
@@ -239,7 +263,7 @@ int main(int argc, char** argv) {
     const auto nativeAD = reinterpret_cast<NativeAD>(image.va(0x16d4100));
     const auto nativeDestroyAA = reinterpret_cast<NativeDestroy>(image.va(0x16d6ea0));
     const auto nativeDestroyAD = reinterpret_cast<NativeDestroy>(image.va(0x16d4200));
-    tse::traffic::BootTrafficServices services;
+    EntryServices services;
     tse::traffic::TrafficServiceScope serviceScope(services);
     tse::veh::BootVehicleBindings vehicleBindings(services);
     alignas(16) std::array<uint8_t, 0x2a0> allocation{}, initial{}, expected{};
@@ -247,6 +271,17 @@ int main(int argc, char** argv) {
     const uint64_t rsp = reinterpret_cast<uint64_t>(stack.data() + stack.size() - 0x100 + 8);
     const uint64_t task = reinterpret_cast<uint64_t>(allocation.data() + 16);
     ReferenceState references{}, beforeReferences{}, expectedReferences{};
+    auxiliaryHeapState = &references;
+    // Control only the existing native heap-free CALL16d6ef9; constructor/reference code is unmodified.
+    auto* freeThunk = static_cast<uint8_t*>(mmap(reinterpret_cast<void*>(image.base + image.size + 0x200000),
+        4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0));
+    if (freeThunk == MAP_FAILED) return 2;
+    freeThunk[0] = 0x48; freeThunk[1] = 0xb8;
+    put(freeThunk + 2, reinterpret_cast<uint64_t>(&auxiliaryHeapFree));
+    freeThunk[10] = 0xff; freeThunk[11] = 0xe0;
+    const auto freeAfter = image.va(0x16d6efe);
+    put(reinterpret_cast<void*>(freeAfter - 4), int32_t(reinterpret_cast<uint64_t>(freeThunk) - freeAfter));
+    const auto nativeAuxiliary = reinterpret_cast<NativeAA>(image.va(0x16f2a10));
     ExitConfigState config{}, beforeConfig{};
     alignas(16) std::array<uint8_t, 0x210> exitAllocation{}, initialExit{}, expectedExit{};
     const uint64_t exitTask = reinterpret_cast<uint64_t>(exitAllocation.data() + 16);
@@ -261,6 +296,7 @@ int main(int argc, char** argv) {
     uint64_t drivingChecks = 0;
     uint64_t drivingReleaseChecks = 0;
     uint64_t activeClipCases = 0, parentClipCases = 0, releasedClips = 0;
+    uint64_t auxiliaryCases = 0, auxiliaryChecks = 0, auxiliaryAliases = 0;
     auto attachRetainedClip = [&](uint64_t taskAddress, uint64_t caseIndex) {
         put(references.clip.data() + 0x48, uint32_t(10 + rng() % 100));
         put(references.clip.data() + 0x28, caseIndex & 1
@@ -528,6 +564,42 @@ int main(int argc, char** argv) {
                 return 1;
             }
         }
+        if (i & 8) {
+            ++auxiliaryCases;
+            const uint64_t auxiliary = reinterpret_cast<uint64_t>(references.auxiliary.data() + 16);
+            const uint64_t subobject = auxiliary + 0x10;
+            const uint64_t ped = i % 11 == 0 ? input.vehicle : input.reference;
+            auxiliaryAliases += ped && ped == input.vehicle;
+            for (auto& byte : references.auxiliary) byte = uint8_t(rng());
+            const auto auxiliaryBefore = references;
+            const auto expectedReturn = reinterpret_cast<uint64_t>(nativeAuxiliary(
+                reinterpret_cast<void*>(subobject), reinterpret_cast<void*>(input.vehicle), reinterpret_cast<void*>(ped)));
+            const auto auxiliaryAfter = references;
+            for (bool boot : {false, true}) {
+                references = auxiliaryBefore;
+                uint64_t result;
+                if (boot) {
+                    tse::boot::CallbackRegisters registers{};
+                    registers.gpr[1] = subobject;
+                    registers.gpr[2] = input.vehicle;
+                    registers.gpr[8] = ped;
+                    tse::boot::runCallback(rsp, G(0x16f2a10), registers);
+                    result = registers.gpr[0];
+                    ++auxiliaryChecks;
+                    if (registers.gpr[4] != rsp) return 1;
+                } else result = tse::veh::constructDrivingAuxiliary(rsp, subobject, input.vehicle, ped);
+                auxiliaryChecks += 4;
+                if (result != expectedReturn || result != subobject || references != auxiliaryAfter ||
+                    std::memcmp(references.auxiliary.data(), auxiliaryBefore.auxiliary.data(), 16) ||
+                    std::memcmp(references.auxiliary.data()+0x70, auxiliaryBefore.auxiliary.data()+0x70, 16)) {
+                    std::fprintf(stderr, "auxiliary constructor case%llu %s return/state/registry/guards differs\n",
+                        (unsigned long long)i, boot ? "boot" : "direct");
+                    return 1;
+                }
+            }
+            // Existing AA destructor owns this acquired allocation at+250, independently of the creator callback.
+            put(reinterpret_cast<void*>(aaTask + 0x250), auxiliary);
+        }
         attachRetainedClip(aaTask, i);
         if (!releaseDriving(aaAllocation, aaTask, nativeDestroyAA, tse::veh::destroyDrivingAATask, 0x16d6ea0, i))
             return 1;
@@ -580,7 +652,12 @@ int main(int argc, char** argv) {
                 (unsigned long long)cases, (unsigned long long)drivingChecks);
     std::printf("seated AA/AD release:%llu cases/%llu direct+boot guarded-task+registry+stack checks/0; last-owner/physics services required\n",
                 (unsigned long long)cases, (unsigned long long)drivingReleaseChecks);
+    std::printf("seated auxiliary:%llu native construction/%llu direct+boot return+whole-state+registry+guard checks/0; "
+                "%llu aliased references/%llu heap-release boundaries; allocator required\n",
+                (unsigned long long)auxiliaryCases, (unsigned long long)auxiliaryChecks,
+                (unsigned long long)auxiliaryAliases, (unsigned long long)references.heapObservation[0]);
     std::printf("seated clip release:%llu active/%llu parents/%llu native count decreases; residual base+40 branch not reached\n",
                 (unsigned long long)activeClipCases, (unsigned long long)parentClipCases, (unsigned long long)releasedClips);
+    if (cases >= 16 && (!auxiliaryCases || !auxiliaryAliases || references.heapObservation[0] != auxiliaryCases)) return 1;
     if (cases >= 4 && (!activeClipCases || !parentClipCases || releasedClips != activeClipCases)) return 1;
 }

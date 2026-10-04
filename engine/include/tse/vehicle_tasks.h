@@ -37,6 +37,10 @@ uint64_t destroyExitTask(uint64_t rsp, uint64_t task);
 // handle defaults and reference registration remain required services. No owning ped/scheduler is supplied.
 uint64_t constructDrivingAATask(uint64_t rsp, uint64_t task, uint64_t vehicle, uint64_t moveHelper);
 uint64_t constructDrivingADTask(uint64_t rsp, uint64_t task);
+// Native16f2a10 constructs the0x40-byte reference/control subobject at auxiliary allocation+10.
+// The owning AA state16d9240 separately allocates0x60 bytes and initializes its surrounding fields.
+// Caller supplies actual vehicle/ped references and the live reference registry; allocation stays separate.
+uint64_t constructDrivingAuxiliary(uint64_t rsp, uint64_t subobject, uint64_t vehicle, uint64_t ped);
 // Native16d6ea0/16d4200 release actual references, resources and pending physics owners.
 // Caller retains the task allocation; remove the task from its scheduler before release.
 // Live allocator/physics and last-owner virtual deletion remain required native services.

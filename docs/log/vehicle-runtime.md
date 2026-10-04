@@ -865,3 +865,37 @@ compile; corrected to enumerate actual includes, all unchanged-unit hashes exact
 Shared state+five-CTest+45-held traffic regression follows normal publication.
 Evidence driving/construction/helper/{body-audit.json,dev-build*.log,
 native-state.log,portable-state.log,native-existing.log,portable-existing.log}.
+
+## 2026-10-04 06:28 — seated auxiliary construction and allocated cleanup branch
+
+Complete native16f2a10 (53 instructions) added to the existing construction
+recipe/tree/API and BootVehicleBindings (37 roots). The body audit has5 old
+bodies unchanged and exactly one added body; registry/lock/base implementations
+remain canonical services. This initializes the0x40-byte reference/control
+subobject at auxiliary allocation+0x10. Actual AA state16d9240 (full449-ins
+source inspected) separately allocates0x60 bytes and initializes the surrounding
+fields; that creator callback is not implemented here. There is no allocation
+shortcut, new runtime heap provider, parent-state or live driving claim.
+
+Extend the existing lifecycle oracle with50,000 acquired auxiliary objects on
+100,000 retained task cases. Native ctor and reference registration remain
+unmodified. Direct and actualboot calls compare whole reference/pool/helper
+state, guards and result:450,000 added checks0,2,273 aliased references.
+Existing AA destructor now executes its actual nonnull+250 branch, unregisters
+both references and calls its required18d0 heap-free service in50,000 cases.
+The service is controlled identically at the native CALL and port boundary;
+its observed pointer/reference slots/vtable/call count are compared with the
+whole state. Both native and portable development keep prior4.8M lifecycle
+and600k state-factory comparisons0; total5.25M lifecycle checks each.
+
+Initial fixture used boot's externalCallback for18d0, but existing internal
+roots dispatch first and reached an uninitialized TLS heap. The original/native
+constructor was not failing. Retained GDB trace locates that fixture-only fault.
+EntryServices now observes only required18d0 and forwards every other service
+to the real BootTrafficServices; no boot/runtime body changes. Development links
+only owned tasks/vehicle-boot/oracle objects against shared98dae3b16 with actual
+unchanged dependency hashes exact. Allocator and full owning-state creation,
+last-owner/pending physics, seats/IK/Game and Feel remain open. Shared tests
+follow publication. Evidence construction/auxiliary/{body-audit.json,
+native-initial-gdb.log,dev-build*.log,native-lifecycle.log,portable-lifecycle.log,
+native-state.log,portable-state.log,dev.status}.

@@ -56,6 +56,10 @@ uint64_t constructDrivingAATask(uint64_t rsp, uint64_t task, uint64_t vehicle, u
 uint64_t constructDrivingADTask(uint64_t rsp, uint64_t task) {
     return f1647000::constructDrivingADTask(rsp, reinterpret_cast<const void*>(task));
 }
+uint64_t constructDrivingAuxiliary(uint64_t rsp, uint64_t subobject, uint64_t vehicle, uint64_t ped) {
+    return f1647000::constructDrivingAuxiliary(rsp, reinterpret_cast<const void*>(subobject),
+        reinterpret_cast<const void*>(vehicle), reinterpret_cast<const void*>(ped));
+}
 void destroyDrivingAATask(uint64_t rsp, uint64_t task) {
     f165c0a0::destroyDrivingAATask(rsp, reinterpret_cast<const void*>(task));
 }
