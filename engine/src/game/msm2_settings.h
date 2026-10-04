@@ -5,6 +5,7 @@
 #include <span>
 #include <string>
 
+namespace msm2::assets {class DdlSource;}
 namespace tse {
 class Msm2Heap;
 struct Msm2SettingsServices {
@@ -35,6 +36,8 @@ public:
     int32_t actorAssetCapacity() const;
     uint64_t budget(const char*) const;
     void* lookupType(uint32_t hash);
+    const msm2::settings::TypeRegistry& typeRegistry() const;
+    void retainTypeSource(std::shared_ptr<msm2::assets::DdlSource>); // Registered metadata survives every borrower.
     void registerType(void* metadata); // Borrowed owned DDL must outlive the registry.
     uint64_t warningCount() const;
     const std::string& parseFailure() const;

@@ -61,6 +61,13 @@ add_executable(msm2_actor_resources_test tests/msm2_actor_resources_test.cpp)
 target_link_libraries(msm2_actor_resources_test PRIVATE tse_msm2_actor_resources)
 add_test(NAME msm2_actor_resources_test COMMAND msm2_actor_resources_test)
 
+add_library(tse_msm2_component_registry STATIC src/game/msm2_component_registry.cpp)
+target_link_libraries(tse_msm2_component_registry PUBLIC tse_msm2_actor_heaps)
+add_executable(msm2_component_registry_test tests/msm2_component_registry_test.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(msm2_component_registry_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(msm2_component_registry_test PRIVATE tse_msm2_component_registry)
+add_test(NAME msm2_component_registry_test COMMAND msm2_component_registry_test)
+
 set(TSE_SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 file(MAKE_DIRECTORY ${TSE_SHADER_DIR})
 set(TSE_SHADER_INCS)

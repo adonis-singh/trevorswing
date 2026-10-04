@@ -31,6 +31,7 @@ struct Msm2Settings::Impl final : SettingsTables,ParserEnv,ArrayEnv,AssetSetting
     msm2::assets::SettingsSource source;
     Msm2Heap& dispatch;
     Msm2SettingsServices& services;
+    std::vector<std::shared_ptr<msm2::assets::DdlSource>> retainedTypes;
     SceneSettings scene;
     AssetManagerSettings assetManager;
     EngineAllocatorSettings allocator;
@@ -204,6 +205,11 @@ int32_t Msm2Settings::actorCapacity() const {return impl_->source.actorMax(scene
 int32_t Msm2Settings::actorAssetCapacity() const {return impl_->source.actorAssetMax(assetManager());}
 uint64_t Msm2Settings::budget(const char* name) const {return msm2::settings::MemoryBudget(memory().b,name);}
 void* Msm2Settings::lookupType(uint32_t hash) {return impl_->StructType(hash);}
+const msm2::settings::TypeRegistry& Msm2Settings::typeRegistry() const {return impl_->registry;}
+void Msm2Settings::retainTypeSource(std::shared_ptr<msm2::assets::DdlSource> source) {
+    if(!source)Required("owned registered DDL source");
+    impl_->retainedTypes.push_back(std::move(source));
+}
 void Msm2Settings::registerType(void* metadata) {
     RegisterStruct(impl_->registry,impl_->registryStorage.data(),metadata,impl_->lookupReader,static_cast<AssetSettingsEnv&>(*impl_));
 }
