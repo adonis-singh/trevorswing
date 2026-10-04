@@ -940,3 +940,23 @@ e2f040 already translated+dispatchable, handed off for fullCPU reuse; ee63f0 is
 absent. Static function_insns yields8/19/722 instructions, not complete protected
 execution. Artifact boot/world-protected-boot-reuse.json; world retains domain
 closures and I retain boot recipe/caller. No duplicate guard code added.
+
+2026-10-04 06:03: requested physics math exports reuse actual ambient bodies
+f1df37d0::a859e0/a85280 and fa31ea0::a9ccc0, no copied arithmetic. Original
+fixture uncovered missing CRT setup (old process pointer, then missing imports,
+then actual GS self); all crash/GDB traces retained. Reused existing gd::load_images
+and thread_setup. Correct original then exposes a real curve CPU/stack gap at
+case7: legacy sinf/powf boundary only retains scalar output. FullCPU leaf now
+requires AmbientMathServices at those actual9 CALL sites, with real return slot
+and entryRSP; unbound stops. Existing audio path preserves prior scalar service
+and CALL-slot write. No production DLL execution or default fullCPU math answer.
+
+Extended existing boot_callback_test instead of creating another fixture.
+Original curve/ramp returns are patched individually (two ramp exits overlap
+14-byte hooks);50k cases each path, four FTZ/DAZ modes,16 curve kinds/nulls,
+retained ramps/time/flags/special floats. Native original and direct+actualboot
+fullCPU paths compare every register and whole stack/object/table; CRT oracle
+service runs installed code only in tests and retains its actual CPU/stack
+outputs. Development shared-library link passes150k roots/900001checks0,
+45000 required originalCRT service calls +unbound rejection; existing1.7M callback
+checks0 retained. Native/portable shared publication and audio regressions next.

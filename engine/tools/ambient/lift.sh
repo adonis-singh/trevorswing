@@ -120,7 +120,15 @@ lift() { python3 engine/tools/lift.py "$@" --follow "${host[@]}"; }
 weather=(--site '1fac5b3=hostSoundSetVariable(g[1],g[2],lane0(x[2]));' --call '4e95f0=(void)0;')
 for vt in 2618380 2713730 272d5f0; do weather+=(--global "$vt=reinterpret_cast<const uint64_t*>(G(0x$vt))"); done
 liftQueryUsers() {
-  lift 1df37d0 liftedEntityUpdate 'rcx:ptr,rdx:u32->void' "${frame[@]}" --extern 2a9ab0 > engine/src/ambient/lifted/1df37d0.inc
+  # Native curve math CALL sites retain the CRT's fullCPU boundary when exported as a leaf.
+  curve_math=()
+  for call in a85548:a8554e:51226e4 a855ab:a855b1:51226d4 a855ee:a855f0:51226d4 \
+              a855ff:a85601:51226d4 a8560c:a8560e:51226d4 a85670:a85672:51226d4 \
+              a85684:a85686:51226d4 a85690:a85692:51226d4 a85985:a8598b:51226e4; do
+    IFS=: read -r site next import <<< "$call"
+    curve_math+=(--site "$site=hostAmbientMath(c,0x$next,0x$import);")
+  done
+  lift 1df37d0 liftedEntityUpdate 'rcx:ptr,rdx:u32->void' "${frame[@]}" "${curve_math[@]}" --extern 2a9ab0 > engine/src/ambient/lifted/1df37d0.inc
   lift a31ea0 liftedWeatherAudioUpdate 'rcx:ptr,rdx:u32->void' "${frame[@]}" "${weather[@]}" --extern 2a9ab0 > engine/src/ambient/lifted/a31ea0.inc
 }
 if [ "${1:-}" = check ]; then lift "$2" x "$3" "${frame[@]}" --check | tail -40; exit; fi

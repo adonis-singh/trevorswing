@@ -10,6 +10,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <stdexcept>
 
 #include "../core/lifted/crt.h"
 #include "../core/lifted/teb.h"
@@ -129,6 +130,20 @@ void hostSpeechStop(uint64_t spec) { gAmbientHost->speechStop(spec); }
 uint64_t hostAlloc(uint64_t size, uint64_t align) { return gAmbientHost->alloc(size, align); }
 void hostFree(uint64_t p) { gAmbientHost->free(p); }
 namespace {
+thread_local bool fullMathApi=false;
+thread_local AmbientMathServices* mathServices=nullptr;
+void hostAmbientMath(LiftCpu& cpu,uint32_t returnRva,uint32_t importRva) {
+    if(!fullMathApi) {
+        wr<uint64_t>(cpu.g[4]-8,G(returnRva));
+        cpu.x[0]=simd::set_ss(importRva==0x51226d4?crtPowf(lane0(cpu.x[0]),lane0(cpu.x[1])):crtSinf(lane0(cpu.x[0])));
+        return;
+    }
+    if(!mathServices)throw std::logic_error("ambient curve: fullCPU imported math service is not bound");
+    cpu.g[4]-=8;const auto entryRsp=cpu.g[4];wr<uint64_t>(entryRsp,G(returnRva));
+    mathServices->call({cpu.x,cpu.g},importRva);
+    if(cpu.g[4]!=entryRsp)throw std::logic_error("ambient curve: imported math service changed entry RSP");
+    cpu.g[4]+=8;
+}
 thread_local AmbientListServices* listServices = nullptr;
 }
 template<class Cpu>
@@ -192,6 +207,15 @@ template <class T>
 void store(uint64_t rva, T v) {
     std::memcpy(reinterpret_cast<void*>(gtaAddr(rva)), &v, sizeof v);
 }
+template <class Cpu>
+void runFullCpu(AmbientRegisters registers,void (*routine)(Cpu&)) {
+    Cpu cpu;
+    std::memcpy(cpu.x,registers.x,sizeof cpu.x);
+    std::memcpy(cpu.g,registers.g,sizeof cpu.g);
+    routine(cpu);
+    std::memcpy(registers.x,cpu.x,sizeof cpu.x);
+    std::memcpy(registers.g,cpu.g,sizeof cpu.g);
+}
 }  // namespace
 
 void clearLinkedList(AmbientRegisters registers,AmbientListServices& services) {
@@ -200,12 +224,19 @@ void clearLinkedList(AmbientRegisters registers,AmbientListServices& services) {
         ~Scope() {listServices=prior;}
     } scope{listServices};
     listServices=&services;
-    f1df1e30::Cpu cpu;
-    std::memcpy(cpu.x,registers.x,sizeof cpu.x);
-    std::memcpy(cpu.g,registers.g,sizeof cpu.g);
-    f1df1e30::fccca30(cpu);
-    std::memcpy(registers.x,cpu.x,sizeof cpu.x);
-    std::memcpy(registers.g,cpu.g,sizeof cpu.g);
+    runFullCpu(registers,f1df1e30::fccca30);
+}
+
+void interpolateCurve(AmbientRegisters registers,AmbientMathServices* math) {
+    struct Scope {
+        bool priorFull;AmbientMathServices* prior;
+        ~Scope(){fullMathApi=priorFull;mathServices=prior;}
+    } scope{fullMathApi,mathServices};
+    fullMathApi=true;mathServices=math;
+    runFullCpu(registers,f1df37d0::fa859e0);
+}
+void updateLinearRamp(AmbientRegisters registers) {
+    runFullCpu(registers,fa31ea0::fa9ccc0);
 }
 
 uint64_t metadataObject(uint32_t managerRva, uint32_t hash, uint32_t type) {

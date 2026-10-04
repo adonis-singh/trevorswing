@@ -114,6 +114,18 @@ struct AmbientListServices {
 // the fullCPU entry requires actual free services and caller-owned stack/list storage.
 void clearLinkedList(AmbientRegisters registers, AmbientListServices& services);
 
+struct AmbientMathServices {
+    virtual ~AmbientMathServices() = default;
+    // Actual51226d4 powf/51226e4 sinf CALL entry, with its native return slot at g[4].
+    // Retain every output and stack write; return before RET with entry RSP unchanged.
+    virtual void call(AmbientRegisters registers,uint32_t importRva) = 0;
+};
+// a859e0 uses RCX curve, XMM1/2 endpoints, XMM3 position and caller stack+28/+30 bounds.
+// Imported sin/pow branches require fullCPU math services; no scalar-only ABI substitute.
+void interpolateCurve(AmbientRegisters registers,AmbientMathServices* math = nullptr);
+// a9ccc0 uses RCX retained ramp, XMM1 target and R8d time; no imported services.
+void updateLinearRamp(AmbientRegisters registers);
+
 
 // 0x1df8970 audAmbientZone update: zone (0x1a0), time ms, listener position, rain (rules with flag 0xc = 4 do not
 // start), distance beyond which playing rules stop, minute of day

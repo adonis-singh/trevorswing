@@ -2,7 +2,11 @@
 #include "boot.h"
 #include "host.h"
 #include "../../engine/src/core/lifted/teb.h"
+#include "../../engine/src/core/lifted/runtime.h"
+#include "../../engine/tests/gta_dump.h"
+#include "tse/ambient_audio.h"
 #include "../math/pe.h"
+#include "../math/site.h"
 #include <array>
 #include <bit>
 #include <cstdio>
@@ -21,9 +25,111 @@ __attribute__((ms_abi)) uint64_t nativeShow(uint64_t handle,uint64_t command) {
 __attribute__((ms_abi)) uint64_t nativeOnce(uint64_t once,uint64_t flags,uint64_t pending,uint64_t context) {
     return tse::boot::host::hostInitOnceBeginInitialize(once,flags,pending,context);
 }
+
+static bool checkAmbientMath(const pe::Image& image) {
+    static_assert(sizeof(site::Ctx)==sizeof(LiftCpu));
+    uint64_t priorGs=0;if(syscall(SYS_arch_prctl,ARCH_GET_GS,&priorGs))return false;
+    struct RestoreGs {uint64_t value;~RestoreGs(){if(syscall(SYS_arch_prctl,ARCH_SET_GS,value))std::abort();}} restore{priorGs};
+    gd::thread_setup();
+    struct NativeMath final:tse::audio::AmbientMathServices {
+        unsigned calls=0;
+        void call(tse::audio::AmbientRegisters registers,uint32_t importRva) override {
+            site::Ctx input{},output{};
+            std::memcpy(input.xmm,registers.x,sizeof input.xmm);std::memcpy(input.gpr,registers.g,sizeof input.gpr);
+            uint64_t continuation=0;std::memcpy(&continuation,reinterpret_cast<void*>(registers.g[4]),8);
+            site::Patch returned(continuation);
+            // Original installed CRT is a required oracle service only; production never executes this DLL.
+            site::run(gd::g_ucrt.export_va(importRva==0x51226d4?"powf":"sinf"),input,output);
+            if(output.gpr[site::RSP]!=input.gpr[site::RSP]+8)std::abort();
+            output.gpr[site::RSP]-=8;
+            std::memcpy(registers.x,output.xmm,sizeof output.xmm);std::memcpy(registers.g,output.gpr,sizeof output.gpr);
+            ++calls;
+        }
+    } math;
+    using Math=std::function<void(tse::audio::AmbientRegisters)>;
+    const std::array<std::pair<uint64_t,Math>,2> roots={{{0xa859e0,[&](auto registers){tse::audio::interpolateCurve(registers,&math);}},
+                                                      {0xa9ccc0,tse::audio::updateLinearRamp}}};
+    for(auto [root,routine]:roots)tse::boot::setExternalCallback(image.va(root),[routine](auto& regs){
+        LiftCpu cpu;std::memcpy(cpu.x,regs.xmm.data(),sizeof cpu.x);std::memcpy(cpu.g,regs.gpr.data(),sizeof cpu.g);
+        routine({cpu.x,cpu.g});std::memcpy(regs.xmm.data(),cpu.x,sizeof cpu.x);std::memcpy(regs.gpr.data(),cpu.g,sizeof cpu.g);
+    });
+    std::mt19937_64 rng(0xa859e0);
+    alignas(16)std::array<uint8_t,4096> stack{};
+    const uint64_t rsp=reinterpret_cast<uint64_t>(stack.data()+stack.size()-256)+8;
+    alignas(16)std::array<uint8_t,64> object{};
+    alignas(16)std::array<uint8_t,160> knots{};
+    const auto put=[](void* out,auto value){std::memcpy(out,&value,sizeof value);};
+    const auto scalar=[&](){return float(int32_t(rng()%20001)-10000)/4096.0f;};
+    const std::array<uint32_t,12> special={0,0x80000000,1,0x80000001,0x007fffff,0x807fffff,
+                                         0x7f800000,0xff800000,0x7fc12345,0x7fa12345,0xffc54321,0x3f800000};
+    unsigned checks=0;
+    for(unsigned path=0;path!=3;++path){
+        // a9cd3f and a9cd40 overlap a14-byte patch: exercise the two original exits separately.
+        const uint64_t root=path==0?0xa859e0:0xa9ccc0;
+        site::Patch end(image.va(path==0?0xa85a5d:path==1?0xa9cd3f:0xa9cd51));
+        const auto routine=roots[path==0?0:1].second;
+        for(unsigned trial=0;trial!=50000;++trial){
+            tse::simd::setcsr(0x1f80|((trial&1)?0x40:0)|((trial&2)?0x8000:0));
+            site::Ctx input{},expected{};
+            for(auto& lane:input.xmm)for(auto& word:lane)put(&word,uint32_t(rng()));
+            for(auto& reg:input.gpr)reg=rng();
+            input.gpr[site::RSP]=rsp;input.gpr[site::RCX]=reinterpret_cast<uint64_t>(object.data());
+            for(auto& byte:object)byte=uint8_t(rng());
+            if(path==0){
+                for(auto& byte:knots)byte=uint8_t(rng());
+                put(object.data(),trial%5?reinterpret_cast<uint64_t>(knots.data()):uint64_t(0));
+                put(knots.data()+0x10,uint32_t(2+trial%14));
+                for(unsigned k=0;k!=16;++k){put(knots.data()+0x14+k*8,float(k)/4-1);put(knots.data()+0x18+k*8,scalar());}
+                for(unsigned offset=8;offset<0x20;offset+=4)put(object.data()+offset,scalar());
+                put(object.data()+0x20,-0.5f);put(object.data()+0x24,1.5f);
+                object[0x28]=uint8_t(trial%16);object[0x29]=uint8_t((trial>>4)&1);object[0x2a]=uint8_t((trial>>5)&1);
+            }else{
+                object[0xc]=uint8_t((object[0xc]&~3u)|(path==2?3u:trial%3));
+                put(object.data(),trial%5?std::bit_cast<uint32_t>(scalar()):special[trial%special.size()]);
+                put(object.data()+4,trial%7?std::bit_cast<uint32_t>(scalar()):special[(trial/7)%special.size()]);
+                put(object.data()+8,uint32_t(rng()));
+            }
+            for(unsigned lane=1;lane!=4;++lane)put(&input.xmm[lane][0],trial%11?std::bit_cast<uint32_t>(scalar()):special[(trial+lane)%special.size()]);
+            for(auto& byte:stack)byte=uint8_t(rng());
+            put(reinterpret_cast<void*>(rsp+0x28),scalar());put(reinterpret_cast<void*>(rsp+0x30),scalar());
+            const auto initialObject=object;const auto initialStack=stack;const auto initialKnots=knots;
+            site::run(image.va(root),input,expected);
+            const auto expectedObject=object;const auto expectedStack=stack;
+            object=initialObject;stack=initialStack;
+            LiftCpu direct;std::memcpy(&direct,&input,sizeof direct);routine({direct.x,direct.g});
+            checks+=3;
+            if(std::memcmp(&direct,&expected,sizeof direct)||object!=expectedObject||stack!=expectedStack||knots!=initialKnots){
+                for(unsigned k=0;k!=16;++k)if(direct.g[k]!=expected.gpr[k])std::fprintf(stderr," GPR%u %llx/%llx\n",k,(unsigned long long)direct.g[k],(unsigned long long)expected.gpr[k]);
+                for(unsigned k=0;k!=16;++k)if(std::memcmp(&direct.x[k],expected.xmm[k],16))std::fprintf(stderr," XMM%u differs\n",k);
+                std::fprintf(stderr," object%d stack%d knots%d\n",object==expectedObject,stack==expectedStack,knots==initialKnots);
+                std::fprintf(stderr,"ambient math direct root%llx case%u\n",(unsigned long long)root,trial);return false;
+            }
+            object=initialObject;stack=initialStack;
+            tse::boot::CallbackRegisters hosted;
+            std::memcpy(hosted.xmm.data(),input.xmm,sizeof input.xmm);std::memcpy(hosted.gpr.data(),input.gpr,sizeof input.gpr);
+            tse::boot::runCallback(rsp,image.va(root),hosted);
+            checks+=3;
+            if(std::memcmp(hosted.xmm.data(),expected.xmm,sizeof expected.xmm)||std::memcmp(hosted.gpr.data(),expected.gpr,sizeof expected.gpr)||
+               object!=expectedObject||stack!=expectedStack||knots!=initialKnots){
+                std::fprintf(stderr,"ambient math hosted root%llx case%u\n",(unsigned long long)root,trial);return false;
+            }
+            if(path==0&&trial==7){
+                object=initialObject;stack=initialStack;
+                LiftCpu missing;std::memcpy(&missing,&input,sizeof missing);bool rejected=false;
+                try{tse::audio::interpolateCurve({missing.x,missing.g});}catch(const std::logic_error&){rejected=true;}
+                ++checks;if(!rejected)return false;
+            }
+        }
+    }
+    for(auto [root,routine]:roots)tse::boot::setExternalCallback(image.va(root),{});
+    tse::simd::setcsr(0x1f80);
+    std::printf("ambient math callbacks:150000 native roots/%u direct+hosted wholeCPU-stack-object checks/0; %u required originalCRT service calls; unbound rejected\n",checks,math.calls);
+    return true;
+}
 int main(int argc,char** argv) {
     if(argc!=2)return 2;
-    auto image=pe::map(argv[1]);
+    gd::load_images(argv[1]);const auto& image=gd::g_exe;
+    if(!checkAmbientMath(image))return 1;
     using Set=void(__attribute__((ms_abi)) *)(void*,float);
     using Within=uint8_t(__attribute__((ms_abi)) *)(void*,void*,float);
     using Point=void*(__attribute__((ms_abi)) *)(void*,void*,void*);
