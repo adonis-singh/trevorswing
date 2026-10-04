@@ -15,6 +15,7 @@ alignas(16)std::array<uint8_t,0x280> thread;
 alignas(16)std::array<uint8_t,0xa0> inode;
 alignas(16)std::array<uint8_t,0x80> device;
 alignas(16)std::array<uint8_t,0x4000> heap;
+const char16_t rootName[]=u"\\Device\\Volume",otherRootName[]=u"\\Device\\Other!";
 uint64_t current=0,nativeGlobals=0;uint32_t error=0;int32_t serverDirectory=77,fixtureErrno=0;
 unsigned trial=0,opens=0,names=0;uint64_t nextByte=0;
 struct Event {std::string name,text;std::vector<uint64_t> args;bool operator==(const Event&)const=default;};
@@ -23,6 +24,10 @@ void event(const char* n,std::initializer_list<uint64_t> a={},const char* text="
 uint64_t allocFd(){event("allocateFd");return trial%31==0?0:(uint64_t)fd.data();}
 uint64_t allocMemory(uint64_t bytes){event("allocate",{bytes});if(bytes==32&&trial%29==0)return 0;
  if(nextByte+bytes>heap.size())throw std::runtime_error("file fixture heap range");const auto p=(uint64_t)heap.data()+nextByte;nextByte=(nextByte+bytes+15)&~uint64_t(15);return p;}
+uint64_t allocName(uint64_t bytes){event("malloc",{bytes});
+ if(trial%41==0)return 0;
+ if(trial%29==0)write((uint64_t)root.data(),0xb8,(uint64_t)otherRootName);
+ if(nextByte+bytes>heap.size())throw std::runtime_error("file name heap range");const auto p=(uint64_t)heap.data()+nextByte;nextByte=(nextByte+bytes+15)&~uint64_t(15);return p;}
 void freeMemory(uint64_t p){event("free",{p});}
 void release(uint64_t p){event("release",{p});}
 int32_t changeDirectory(int32_t raw){event("chdir",{uint32_t(raw)});return raw==102&&trial%17==0?-1:0;}
@@ -39,8 +44,6 @@ void reportError(const char* text){event("perror",{uint32_t(fixtureErrno)},text)
  if(trial%7==0){current=trial%2?(uint64_t)thread.data():0;if(nativeGlobals)write(nativeGlobals,0xb8b18,current);}
  fixtureErrno=1024; // Original reads errno before perror; status uses no new errno read.
 }
-uint64_t ntName(uint64_t rootObject,uint64_t text,uint64_t bytes,uint64_t output){
- event("ntName",{rootObject,text,bytes,output});write(output,0,uint32_t(bytes));return allocMemory(bytes+2);}
 uint64_t fdName(uint64_t rootObject,const char* path){event("fdName",{rootObject},path);if((trial+names++)%9==0)return 0;
  const auto p=allocMemory(std::strlen(path)+1);std::memcpy((void*)p,path,std::strlen(path)+1);return p;}
 uint64_t realPath(const char* path,char* output){if(output)throw std::runtime_error("file realpath output changed");event("realPath",{},path);
@@ -56,19 +59,22 @@ int main(int argc,char** argv)try{
  const std::vector<uint8_t> original(image.memory+0x2c670,image.memory+0x2ce46),originalDescriptor(image.memory+0x2cf00,image.memory+0x2cf35);
  auto patch=[&](const char* name,auto function){const uint8_t code[]{0xff,0x25,0,0,0,0};const auto p=image.memory+image.symbol(name);const auto a=(uint64_t)function;std::memcpy(p,code,6);std::memcpy(p+6,&a,8);};
  patch("alloc_fd_object",&allocFd);patch("mem_alloc",&allocMemory);patch("release_object",&release);
- patch("dup_nt_name.isra.0",&ntName);patch("dup_fd_name",&fdName);patch("get_inode",&getInode);patch("check_sharing",&sharing);
+ patch("dup_fd_name",&fdName);patch("get_inode",&getInode);patch("check_sharing",&sharing);
  image.bind("open",&openPhysical);image.bind("fchdir",&changeDirectory);image.bind("stat",&statPhysical);image.bind("fstat",&fstatPhysical);
  image.bind("mkdir",&makeDirectory);image.bind("__errno_location",&errnoPointer);image.bind("free",&freeMemory);image.bind("realpath",&realPath);
  image.bind("strlen",&std::strlen);image.bind("ftruncate",&truncatePhysical);image.bind("posix_fadvise",&advisePhysical);
  image.bind("perror",&reportError);
+ image.bind("malloc",&allocName);image.bind("memcpy",&std::memcpy);
+ const std::vector<uint8_t> originalNtName(image.memory+0x2abf0,image.memory+0x2ada1),originalMemdup(image.memory+0x3d430,image.memory+0x3d488);
  const std::vector<uint8_t> originalError(image.memory+0x2fb40,image.memory+0x2fef6),originalCold(image.memory+0x16a5b,image.memory+0x16a90);
  auto native=(uint64_t(*)(uint64_t,const char*,uint64_t,uint64_t,uint32_t,uint64_t,uint32_t,uint32_t,uint32_t))(image.memory+0x2c670);
  const auto base=(uint64_t)image.memory;InputFileState state{current,error,serverDirectory};InputFileServices v;
  v.allocateFd=allocFd;v.allocateMemory=allocMemory;v.releaseObject=release;v.freeMemory=freeMemory;v.changeDirectory=changeDirectory;
+ v.allocateName=allocName;
  v.open=openPhysical;v.makeDirectory=makeDirectory;v.errorNumber=[](){return fixtureErrno;};v.reportError=reportError;v.fileError=[&]{setInputFileError(state,v);};
  v.stat=[](const char* path,InputFileStat& s){std::array<uint8_t,144> b;const auto rc=statPhysical(path,(uint64_t)b.data());if(!rc)s={read<uint64_t>((uint64_t)b.data()),read<uint64_t>((uint64_t)b.data(),8),read<uint32_t>((uint64_t)b.data(),0x18)};return rc;};
  v.descriptorStat=[](int32_t raw,InputFileStat& s){std::array<uint8_t,144> b;const auto rc=fstatPhysical(raw,(uint64_t)b.data());if(!rc)s={read<uint64_t>((uint64_t)b.data()),read<uint64_t>((uint64_t)b.data(),8),read<uint32_t>((uint64_t)b.data(),0x18)};return rc;};
- v.duplicateNtName=[](uint64_t root,InputUnicodeString name,uint32_t& bytes){return ntName(root,name.data,name.bytes,(uint64_t)&bytes);};
+ v.duplicateNtName=[&](uint64_t root,InputUnicodeString name,uint32_t& bytes){return duplicateInputFileNtName(root,name,bytes,state,v);};
  v.duplicateFdName=fdName;v.realPath=[](const char* path){return realPath(path,nullptr);};v.getInode=getInode;v.checkSharing=sharing;
  v.truncate=[](int32_t raw,uint64_t n){truncatePhysical(raw,n);};v.advise=[](int32_t raw,uint64_t a,uint64_t b,int32_t c){advisePhysical(raw,a,b,c);};
  std::mt19937_64 rng(0x2c6702cf00ULL);uint64_t checks=0,success=0,sharingCalls=0,inodeCalls=0,rootCalls=0,readErrors=0;
@@ -80,6 +86,7 @@ int main(int argc,char** argv)try{
   for(auto& b:fd)b=uint8_t(rng());for(auto& b:root)b=uint8_t(rng());for(auto& b:thread)b=uint8_t(rng());for(auto& b:inode)b=uint8_t(rng());for(auto& b:device)b=uint8_t(rng());for(auto& b:heap)b=uint8_t(rng());
   write((uint64_t)fd.data(),0x58,uint64_t(0));write((uint64_t)fd.data(),0x70,uint64_t(0));write((uint64_t)fd.data(),0xc4,int32_t(-1));
   write((uint64_t)root.data(),0xc4,trial%7?int32_t(102):int32_t(-1));write((uint64_t)root.data(),0xc8,uint32_t(0xc0000123));
+  write((uint64_t)root.data(),0xb8,(uint64_t)rootName);write((uint64_t)root.data(),0xc0,uint32_t(sizeof rootName-2));
   write((uint64_t)inode.data(),0x58,(uint64_t)device.data());write((uint64_t)inode.data(),0x68,std::array<uint64_t,2>{(uint64_t)inode.data()+0x68,(uint64_t)inode.data()+0x68});
   write((uint64_t)device.data(),0x60,uint32_t(trial%3));
   const auto beforeFd=fd,beforeRoot=root;const auto beforeThread=thread;const auto beforeInode=inode;const auto beforeDevice=device;const auto beforeHeap=heap;
@@ -120,7 +127,23 @@ int main(int argc,char** argv)try{
   coldRoots+=!events.empty();++errorRoots;thread=before;fixtureErrno=number;current=beforeC;error=beforeE;events.clear();setInputFileError(state,v);
   ++checks;if(thread!=expectedThread||error!=expectedE||current!=expectedC||fixtureErrno!=expectedErrno||events!=expectedEvents)throw std::runtime_error("file error whole-child mismatch");
  }
- ++checks;if(std::memcmp(image.memory+0x2c670,original.data(),original.size())||std::memcmp(image.memory+0x2cf00,originalDescriptor.data(),originalDescriptor.size())||std::memcmp(image.memory+0x2fb40,originalError.data(),originalError.size())||std::memcmp(image.memory+0x16a5b,originalCold.data(),originalCold.size()))throw std::runtime_error("file original parents modified");
+ uint64_t nameRoots=0,nameFailures=0,nameAliases=0;
+ const std::array<std::u16string,8> names{u"",u".",u".\\child",u"\\child",u"child",u".child",u".\\",u"..\\child"};
+ for(trial=0;trial<12000;++trial){
+  for(auto& b:root)b=uint8_t(rng());for(auto& b:thread)b=uint8_t(rng());for(auto& b:heap)b=uint8_t(rng());
+  const auto prefixBytes=trial%7?uint32_t(sizeof rootName-2):0;write((uint64_t)root.data(),0xb8,(uint64_t)rootName);write((uint64_t)root.data(),0xc0,prefixBytes);
+  const auto beforeRoot=root;const auto beforeThread=thread;const auto beforeHeap=heap;
+  const auto number=uint32_t(rng());const auto beforeC=trial%3?(uint64_t)thread.data():0;const auto rootObject=trial%4?(uint64_t)root.data():0;
+  const auto& text=names[(trial/3)%names.size()];const auto input=(uint64_t)text.data();const auto bytes=uint32_t(text.size()*2);
+  uint32_t output=number;const auto outPointer=trial%5?(uint64_t)&output:(uint64_t)root.data()+0xc0;nameAliases+=trial%5==0;
+  fixtureErrno=0;current=beforeC;error=number;events.clear();nextByte=0;write(base+0xb8b18,0,current);write(base+0xb8b10,0,error);
+  const auto expected=((uint64_t(*)(uint64_t,uint64_t,uint32_t,uint64_t))(image.memory+0x2abf0))(rootObject,input,bytes,outPointer);
+  const auto expectedRoot=root;const auto expectedThread=thread;const auto expectedHeap=heap;const auto expectedEvents=events;const auto expectedOut=output;const auto expectedNext=nextByte;const auto expectedE=read<uint32_t>(base+0xb8b10);
+  ++nameRoots;nameFailures+=expected==0;root=beforeRoot;thread=beforeThread;heap=beforeHeap;current=beforeC;error=number;events.clear();nextByte=0;output=number;
+  const auto result=duplicateInputFileNtName(rootObject,{input,bytes},*reinterpret_cast<uint32_t*>(outPointer),state,v);
+  ++checks;if(result!=expected||root!=expectedRoot||thread!=expectedThread||heap!=expectedHeap||events!=expectedEvents||output!=expectedOut||nextByte!=expectedNext||error!=expectedE)throw std::runtime_error("file NT name whole-child mismatch");
+ }
+ ++checks;if(std::memcmp(image.memory+0x2c670,original.data(),original.size())||std::memcmp(image.memory+0x2cf00,originalDescriptor.data(),originalDescriptor.size())||std::memcmp(image.memory+0x2fb40,originalError.data(),originalError.size())||std::memcmp(image.memory+0x16a5b,originalCold.data(),originalCold.size())||std::memcmp(image.memory+0x2abf0,originalNtName.data(),originalNtName.size())||std::memcmp(image.memory+0x3d430,originalMemdup.data(),originalMemdup.size()))throw std::runtime_error("file original parents modified");
  if(!success||!sharingCalls||!inodeCalls||!rootCalls||!readErrors)throw std::runtime_error("file parent path coverage missing");
- std::printf("input_file:18000 intact2006B roots+%llu original-error roots/%llu whole-state-order-ownership checks0;success%llu/inode%llu/sharing%llu/chdir%llu/descriptorErrors%llu/coldErrors%llu;physical/inode services controlled,no runtime FD claim\n",(unsigned long long)errorRoots,(unsigned long long)checks,(unsigned long long)success,(unsigned long long)inodeCalls,(unsigned long long)sharingCalls,(unsigned long long)rootCalls,(unsigned long long)readErrors,(unsigned long long)coldRoots);return 0;
+ std::printf("input_file:18000 intact2006B roots+%llu original-error+%llu original-name roots/%llu whole-state-order-ownership checks0;success%llu/inode%llu/sharing%llu/chdir%llu/descriptorErrors%llu/coldErrors%llu/nameFail%llu/nameAliases%llu;physical/inode services controlled,no runtime FD claim\n",(unsigned long long)errorRoots,(unsigned long long)nameRoots,(unsigned long long)checks,(unsigned long long)success,(unsigned long long)inodeCalls,(unsigned long long)sharingCalls,(unsigned long long)rootCalls,(unsigned long long)readErrors,(unsigned long long)coldRoots,(unsigned long long)nameFailures,(unsigned long long)nameAliases);return 0;
 }catch(const std::exception& e){std::fprintf(stderr,"input_file:%s\n",e.what());return 2;}

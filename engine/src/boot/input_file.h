@@ -14,6 +14,7 @@ struct InputFileStat {uint64_t device,inode;uint32_t mode;};
 struct InputFileServices {
     std::function<uint64_t()> allocateFd;
     std::function<uint64_t(uint64_t)> allocateMemory;
+    std::function<uint64_t(uint64_t)> allocateName; // native malloc, no automatic status write
     std::function<void(uint64_t)> releaseObject,freeMemory;
     std::function<int32_t(int32_t)> changeDirectory;
     std::function<int32_t(const char*,uint32_t,uint32_t)> open;
@@ -34,4 +35,6 @@ struct InputFileServices {
 uint64_t openInputFile(const InputIntlOpenRequest&,InputFileState&,InputFileServices&);
 int32_t inputFileDescriptor(uint64_t object,InputFileState&);
 void setInputFileError(InputFileState&,InputFileServices&);
+uint64_t duplicateInputFileNtName(uint64_t root,InputUnicodeString,uint32_t& outputBytes,
+                                   InputFileState&,InputFileServices&);
 }

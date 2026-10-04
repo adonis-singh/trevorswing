@@ -43,6 +43,32 @@ void setInputFileError(InputFileState& s,InputFileServices& v){
     }
     error(s,status);
 }
+uint64_t duplicateInputFileNtName(uint64_t root,InputUnicodeString name,uint32_t& outputBytes,
+                                   InputFileState& s,InputFileServices& v){
+    // Complete native2abf0, including unpatched memdup3d430 on rootless names.
+    if(!root){
+        outputBytes=name.bytes;if(!name.bytes)return 0;
+        const auto output=call(v.allocateName,"input file physical name heap required",uint64_t(name.bytes));
+        if(!output){error(s,0xc0000017);return 0;}
+        std::memcpy(reinterpret_cast<void*>(output),reinterpret_cast<void*>(name.data),name.bytes);return output;
+    }
+    const auto prefixBytes=read<uint32_t>(root,0xc0);if(!prefixBytes)return 0;
+    auto bytes=name.bytes;auto source=name.data;uint16_t first=0;bool stripDot=false;
+    if(bytes){first=read<uint16_t>(source);if(first=='.'){
+        if(bytes==2)bytes=0;
+        else if(read<uint16_t>(source,2)=='\\'){bytes-=2;source+=2;stripDot=true;}
+    }}
+    const auto size=uint64_t(uint32_t(prefixBytes+bytes))+2u;
+    const auto output=call(v.allocateName,"input file physical name heap required",size);if(!output)return 0;
+    std::memcpy(reinterpret_cast<void*>(output),reinterpret_cast<void*>(read<uint64_t>(root,0xb8)),prefixBytes);
+    auto end=output+prefixBytes;
+    if(bytes){
+        if(stripDot)first=read<uint16_t>(name.data,2); // native rereads after the prefix copy
+        if(first!='\\'&&read<uint16_t>(end-2)!='\\'){write(end,0,uint16_t('\\'));end+=2;}
+        std::memcpy(reinterpret_cast<void*>(end),reinterpret_cast<void*>(source),bytes);end+=bytes;
+    }
+    outputBytes=uint32_t(end-output);return output;
+}
 uint64_t openInputFile(const InputIntlOpenRequest& r,InputFileState& s,InputFileServices& v){
     const auto optionDelete=r.options&0x1000u,optionDirectory=r.options&1u;
     if((optionDelete&&!(r.access&0x10000u))||(optionDirectory&&(r.flags&0x200u))){error(s,0xc000000d);return 0;}
