@@ -63,7 +63,8 @@ void checkViewport() {
                     for(size_t axis=0;axis<3;++axis) clip[column]+=native[axis]*value(clipOffset+16*axis+4*column);
                 }
                 const double gtaDepth=dot(offset,f),gx=dot(offset,r)/(th*gtaDepth)-jitter[0],gy=-dot(offset,u)/(tv*gtaDepth)-jitter[1];
-                const double pixel=std::max(std::abs(clip[0]/clip[3]-gx)*c.width/2,std::abs(clip[1]/clip[3]-gy)*c.height/2);
+                // Native clip Y is upward; the negative Vulkan viewport maps it to GTA's downward pixel Y.
+                const double pixel=std::max(std::abs(clip[0]/clip[3]-gx)*c.width/2,std::abs(-clip[1]/clip[3]-gy)*c.height/2);
                 const double depthError=std::abs(clip[2]/clip[3]-settings.nearClip/gtaDepth);
                 const double px=(gx+1)/2,py=(gy+1)/2;
                 const double vx=depth*(value(screenOffset)*px+value(screenOffset+8)),vy=depth*(value(screenOffset+4)*py+value(screenOffset+12));
