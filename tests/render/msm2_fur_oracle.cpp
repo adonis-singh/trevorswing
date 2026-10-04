@@ -213,7 +213,10 @@ MSABI void* uniform(void* owner,uint32_t bytes,uint32_t slot,uint32_t align,uint
     if(bindingActive && (slot==1||slot==11) && align==(aligned?1u:17u)) {
         bindingOrder.push_back({bytes,slot,align,flags});
         if(slot==11&&bytes==192)return bindingExtra.data();
-        if(slot==1&&bytes==16) {records.emplace_back();records.back().prefix=prefixPrior;return records.back().prefix.data();}
+        if(slot==1&&bytes==16) {
+            records.emplace_back();records.back().prefix=prefixPrior;bindingActive=false;
+            return records.back().prefix.data();
+        }
         std::abort();
     }
     if(bytes!=32||records.empty())std::abort();
@@ -407,7 +410,9 @@ int main() {
     put(scene.data(),8,reinterpret_cast<uint64_t>(view.data()));
     put(scene.data(),0x20,reinterpret_cast<uint64_t>(viewActor.data()));
     put(lodEntry.data(),0x78,reinterpret_cast<uint64_t>(fur.data()));
-    nativeFurLod=image.va(0x2b49710);*reinterpret_cast<uint8_t*>(image.va(0x2b498c9))=0xc3;
+    nativeFurLod=image.va(0x2b49710);
+    const auto lodQueueStart=*reinterpret_cast<uint8_t*>(image.va(0x2b498c9));
+    *reinterpret_cast<uint8_t*>(image.va(0x2b498c9))=0xc3;
     auto settings=tse::Msm2FurLodSettings::Defaults();
     const uint32_t globals[]{0x9f5c250,0x9f5c230,0x9f5c238,0x9f5c23c,0x9f5c700,0x9f5c334};
     float* const fields[]{&settings.value250,&settings.value230,&settings.value238,&settings.value23C,
@@ -630,7 +635,7 @@ int main() {
     // Original complete resolved collector branch, with original parameter and
     // LoD bodies composed. Only arena overflow and pass queue are terminal services.
     nativeFurCollect=image.va(0x2b4961e);
-    *reinterpret_cast<uint8_t*>(image.va(0x2b498c9))=0x48; // restore original MOV after the earlier isolated LoD proof
+    *reinterpret_cast<uint8_t*>(image.va(0x2b498c9))=lodQueueStart; // restore the exact original byte after the isolated LoD proof
     jump(image,0x2b49902,reinterpret_cast<void*>(&runFurCollectEnd));
     jump(image,0x2c66940,reinterpret_cast<void*>(&collectOverflow));
     jump(image,0x2c71da0,reinterpret_cast<void*>(&collectQueue));
