@@ -2434,3 +2434,18 @@ it is not the whole engine settings registry. Runtime Context/alias/copy/module/
 teardown services remain required. Shared4828a864b Linux/Windows build PASS;
 actual real-backing startup/original comparison transferredphysics-runtime.
 No live Actor/playable promotion. Lead continues resource/creation/pool consumer.
+
+2026-10-04 20:01 — resource-manager constructor before actual acquisition
+
+Existing InitializeActorAssetManager assumed native24ec80 static-manager fields.
+Complete constructor now composes canonical30932d0 UID ctor and retains all other
+header bytes; actual vtable/immediate/destructor/initializer-scope identities and
+CRT destructor registration remain required. Native28a74a0 is a complete AL=1
+leaf with no argument reads; its true result is implemented from source.
+Shared56fc10723ec950a470200e0de6d046c71b413e8c Linux/Windows+new2/2PASS0.68s.
+Each nativeportable20000 original UID roots+5000 intact manager roots/100000
+whole-state/result/registration-order checks0,5000 immediate results0. Only
+caller-home-slot address is normalized across independent call stacks. Original
+parent/UID/immediate instructions unchanged; mandatory CRT registration controlled.
+Evidence actor-manager-static. This supplies actual resource-manager construction
+for lead's pending Actor consumer; no Game Actor or playable promotion.
