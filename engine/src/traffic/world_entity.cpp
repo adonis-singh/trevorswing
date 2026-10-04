@@ -37,6 +37,7 @@ void InitializeWorld(LiftCpu& cpu) {fc4f210::lift_c4f210(cpu);}
 void InitializePopulationResource(LiftCpu& cpu) {fd8cd20::lift_d8cb20(cpu);}
 void ResetPopulationModelFlags(LiftCpu& cpu) {fd8cd20::lift_d90100(cpu);}
 void ParsePopulationResource(LiftCpu& cpu) {fd8cd20::lift_9398e0(cpu);}
+void CreatePopulationParserContext(LiftCpu& cpu) {fd8cd20::lift_939940(cpu);}
 void WorldList(LiftCpu& cpu,uint64_t target) {
     switch(liftCode(target)) {
     case 0x9412e0:f9412e0::lift_9412e0(cpu);return;
