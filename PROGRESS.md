@@ -1937,8 +1937,11 @@ ADpre ped50/child PRE spec queued next-natural, no historical inputs fabricated.
 Held player compose12,342writtenwords0 contains0solverrecords, no IK claim.
 Native seatedAA/AD constructors shared115f4e6cb100k/1.8M direct+actualboot checks0,
 native+portable development same, existing lifecycle1.6M0 and4/4 shared testsPASS.
-Binding now33 fullCPU roots; actual scheduler/ped/world/vehicle/network producers
-remain required. Teardown uses existing shared task bases next. Viewed preserved
+Seated release85424c064 shared4/4PASS; active-clip fixturef7113b015 shared1/1PASS,
+100k/4.8M whole task/input/registry/stack0,100k native clip releases incl50k parents
+(native+portable development same). Binding now35 fullCPU roots, reusing world
+task bases; residual base+40 branch,allocated helper,last-owner/physics and
+actual scheduler/ped/world/vehicle/network producers remain required. Viewed preserved
 9-sheet:Trevor drives into plaza wall, exits upright and re-enters Sultan.
 No fullboot/live Peter/Miles driving/DRIVING1/READY claim.
 Evidence driving/player-1004/shared/verdict.json,driving/construction/shared/ctest.log.

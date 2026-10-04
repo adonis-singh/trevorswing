@@ -683,3 +683,8 @@ Allocated AA helper+250, last-owner destruction, pending physics owners and
 actual scheduler removal remain required. No end-to-end lifetime/IK/driving
 claim. Shared fixture publication follows the normal merge path.
 Evidence driving/construction/active-clip/{dev-counted.log,portable/dev.log}.
+
+Shared f7113b015 active-clip fixture1/1PASS,100k/4.8M checks0 including100k active
+clips/50k parents/100k native decreases. Linux/Windows headcheckPASS. Export of
+full held compose output is a separate next step; post.bin remains emission-only.
+Evidence driving/construction/active-clip/shared/{build.txt,ctest.log,status}.
