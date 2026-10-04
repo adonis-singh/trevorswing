@@ -2920,6 +2920,13 @@ Evidence settings-expressions;no Feel claim.
   motiontails+8834receivertails,originalbodies reused. Added875parentqueries
   allmissing;successfulparent queue/source coverage next,notclaimed. Actual
   source/registry/event and bootstate required;contact-response-motion-shared.
+- 2026-10-04 15:41 physics-runtime: saved pre-shutdown5b5bef745 complete34
+  CTests+full45held/225engine0/45SHAexact; no numeric rerun after reboot.
+  Pose2/2 6.03s,eachnativeportable20k/740k wholeCPU-stack-TLS-state-order0;
+  nonnull owner/target/manager output/callback paths,original roots/setter
+  intact,ref+packet/virtual services controlled. Required native metadata/
+  source/lock/resource/startup/Game providers remain open; ragdoll choice
+  undecided. Vehicle alias repair closes earlier3db e8de40 route failures.
 - 2026-10-04 12:30 physics-runtime: actual3 sourceleaves3db1c33 all32CTests
   PASS;each20k/760k whole-state0,12350ref/6385parent/2096ring updates.
   Full45 finishes3 knownvehicle55 e8de40 route failures,other43 engine

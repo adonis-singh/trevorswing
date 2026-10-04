@@ -2370,3 +2370,33 @@ TLS, globals,16GPR+16XMM and callback order/output payloads. Parent/setter
 originals intact; source-manager metadata/actual virtual/resource provider
 creation NOT claimed, boot setter SIMD shared. Native+portable actual-
 source syntax2PASS; new numeric verdict pending.
+
+
+### 2026-10-04 15:41 — resume and completed source pose proof
+
+The pre-shutdown solejob completed before reboot. Frozen5b5bef7456d001e
+009a0eb0ab364bd78dc0fc085 all34 targeted CTests PASS, full45 held/225
+engine checks0, all45 captured source SHA exact. Pose2/2 6.03s; each
+native+portable20k retained roots/295 invalid-record inputs/3334 NULL
+manager inputs/740k wholeCPU-stack-TLS-state-order comparisons0. Original
+1fac130 and1fabc80/flag-tail plus canonical boot setter remain intact;
+ownerVec/identity3288each,targetVec/identity1414each,notify4234,
+reaction946,flags4170+2496,position4234,ref+packet9410each. Original
+reference/packet/virtual services controlled, no actual metadata/provider
+creation claim; sharedboot setter SIMD documented. Complete source proof
+registry-pose-shared/complete.json plus pose/leaves/sources/update/activation/
+registry/suite logs, jobs/verdict/hashproof/build/boot-query. The watcher
+first stopped after two positive tests only because success format was
+'100% tests passed out of 2'; rest runner resumed old32+full45 on SAMEpin,
+never repeated numeric pose tests. Vehicle nativealias repair on5b5bef
+resolved prior3db ped_ai e8de40 failures, preserving failed logs.
+
+RTX3060 removed by user;5090 only. RootSTOP/DONE absent, worktreeclean
+1bcd1462b, no surviving own detachedjob/game/GDB. No new tests launched
+for already-complete proof. Existing lower4 APIs now source-tested; final
+boot routes World-owned. Next124ins a9c140/a9be90 fullsources saved/read,
+absent existingboot/ambient/world. Character12:30 narrowtransfer ACK;
+World ACK awaited. Reuse existingclock/wait providers; no clock/body
+duplication. Actual owned source/metadata/owner/resource/initializedlock/
+startup/Game/Euphoria live state remains open. Peter/Miles ragdoll remains
+undecided; no player choice reached or silently selected.
