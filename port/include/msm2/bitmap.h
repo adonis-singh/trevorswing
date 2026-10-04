@@ -11,4 +11,7 @@ void UpdateSummary(void* header, int32_t word);  // 0x312b8b0, a newly occupied 
 bool Set(void* header, int32_t index);           // 0x312b110, true also if already set.
 void Clear(void* header, int32_t index);         // 0x312b540, preserves peak count.
 void Reset(void* header);                       // 0x312b810, zero all levels, preserve peak.
+// 0x312b1a0: caller supplies enough u16 entries for every bit through highest;
+// output indices deliberately truncate above 65535. No count/capacity clamp.
+uint32_t List(uint16_t* output, const void* header);
 }  // namespace msm2::bitmap

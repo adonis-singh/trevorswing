@@ -124,4 +124,22 @@ void Reset(void* header) {
   std::memset(read<void*>(header, 8), 0, ((capacity + 0xfff) >> 9) & 0x7ffffffffffff8ull);
   std::memset(read<void*>(header, 0x10), 0, ((capacity + 0x3f) >> 3) & 0x1ffffffffffffff8ull);
 }
+
+// 312b1a0..312b20f: hold highest/leaf once; hold each word while writing its indices.
+uint32_t List(uint16_t* output, const void* header) {
+  const int32_t highest = read<int32_t>(header, 0x20);
+  const auto* leaf = read<const uint8_t*>(header, 0x10);
+  const int32_t words = signed32(uint32_t(highest >> 6) + 1);
+  uint32_t count = 0;
+  for (int32_t word = 0; word < words; ++word) {
+    uint64_t occupied = read<uint64_t>(leaf, size_t(word) * 8);
+    uint32_t index = uint32_t(word) << 6;
+    while (occupied) {
+      if (occupied & kFirst) write(output, size_t(count++) * 2, uint16_t(index));
+      ++index;
+      occupied <<= 1;
+    }
+  }
+  return count;
+}
 }  // namespace msm2::bitmap

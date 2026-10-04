@@ -254,4 +254,48 @@ int main() {
               (unsigned long long)clearWrites, (unsigned long long)backwardScans,
               (unsigned long long)resetAliases, (unsigned long long)(checks - priorChecks),
               (unsigned long long)checks);
+
+  auto nativeList = oracle.fn<MSABI uint32_t (*)(uint16_t*, const void*)>(0x312b1a0);
+  const uint64_t beforeListChecks = checks;
+  uint64_t lists = 0, listed = 0, wrappedIndices = 0, outputAliases = 0;
+  for (uint32_t trial = 0; trial != 6000; ++trial) {
+    const uint32_t cap = capacities[trial % std::size(capacities)];
+    fixture.init(cap, trial / std::size(capacities));
+    put(fixture.header.data(), 0x20, cap ? cap - 1 : UINT32_MAX);
+    // Native enumeration uses highest, not count/capacity. Preserve raw words.
+    put(fixture.header.data(), 0x1c, random32());
+    if (trial % 2) put(fixture.header.data(), 0x18, uint32_t(0));
+    std::vector<uint16_t> out(size_t(cap) + 64);
+    for (auto& v : out) v = uint16_t(random32());
+    const auto initialOutput = out;
+    std::vector<uint16_t> expectedOutput;
+    const auto n = compare([&] {
+      const uint32_t r = nativeList(out.data(), fixture.header.data());
+      expectedOutput = out; return r;
+    }, [&] {
+      std::copy(initialOutput.begin(), initialOutput.end(), out.begin());
+      return msm2::bitmap::List(out.data(), fixture.header.data());
+    }, "list");
+    ++checks;
+    if (expectedOutput != out) std::abort();
+    if (n > out.size()) std::abort();
+    for (size_t word = 1024; word < fixture.leafCount; ++word)
+      wrappedIndices += uint64_t(std::popcount(fixture.words[fixture.leaf + word]));
+    listed += n; ++lists;
+  }
+  for (uint32_t trial = 0; trial != 10000; ++trial) {
+    fixture.init(128, trial);
+    put(fixture.header.data(), 0x20, uint32_t(127));
+    auto* out = reinterpret_cast<uint16_t*>(fixture.words.data() + fixture.leaf);
+    // Writes can change a later source word, but the current source word is held.
+    listed += compare([&] { return nativeList(out, fixture.header.data()); },
+                      [&] { return msm2::bitmap::List(out, fixture.header.data()); }, "list-alias");
+    ++lists; ++outputAliases;
+  }
+  if (!wrappedIndices || !listed) std::abort();
+  std::printf("bitmap list: %llu roots/%llu emitted/%llu wrapped indices/%llu aliases, "
+              "%llu added/%llu total checks, 0 mismatches\n",
+              (unsigned long long)lists, (unsigned long long)listed,
+              (unsigned long long)wrappedIndices, (unsigned long long)outputAliases,
+              (unsigned long long)(checks - beforeListChecks), (unsigned long long)checks);
 }

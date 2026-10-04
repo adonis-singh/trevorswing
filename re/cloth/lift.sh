@@ -40,6 +40,7 @@ data/venv/bin/python re/lift_msm2.py 0x461f0a0 clothTaskProcess 'rcx:ptr->void' 
   --call 0x312b110='g[0] = msm2::bitmap::Set(reinterpret_cast<void*>(g[1]), int32_t(g[2]));' \
   --call 0x312b540='msm2::bitmap::Clear(reinterpret_cast<void*>(g[1]), int32_t(g[2]));' \
   --call 0x312b810='msm2::bitmap::Reset(reinterpret_cast<void*>(g[1]));' \
+  --call 0x312b1a0='g[0] = msm2::bitmap::List(reinterpret_cast<uint16_t*>(g[1]), reinterpret_cast<void*>(g[2]));' \
   --call 0x308fcf0='g[0] = 1;' \
   --call 0x308fab0='wr<uint32_t>(g[2], 0); wr<uint32_t>(g[8], 0); g[0] = 1;' \
   --call 0x2af35f0='g[0] = g[1];' --call 0x2af3660='' \
