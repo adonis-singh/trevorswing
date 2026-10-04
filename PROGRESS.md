@@ -2717,3 +2717,4 @@ unaligned targets/guards,400003 checks0; Linux/Windows+5/5PASS7.02s.
 Constructor does not supply Actor/cache/components/handlers; native10839d0
 initialize is next. Tests remain controlled terminal-service proof, no Game/Feel.
 Logs in scratch/host-integration/dodge and docs/log/host-integration.md.
+
