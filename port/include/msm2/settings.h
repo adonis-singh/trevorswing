@@ -46,6 +46,12 @@ struct SystemEnv {
     virtual void Initialize(void* callback,void* object,void* heap) = 0;  //DDL+100
     virtual void Reset(void* callback,void* object) = 0;  //DDL+d8
 };
+struct StatementEnv : MapEnv {
+    virtual bool IsProfileActive(const char* name,uint32_t length) = 0;  //3154650
+    virtual int32_t SelectExpression(Reader&) = 0;  //3152290; number of pushed selectors
+    virtual void Assignment(Reader&) = 0;  //31525b0
+    virtual void* AllocateAlias(void* heap,uint64_t bytes,uint32_t alignment,uint32_t options) = 0;  //3131670
+};
 
 void DecodeEmbedded(std::span<uint8_t> text, std::array<uint8_t,32>& key);  // 322e077..322e0d0
 uint32_t ProfileHash(const char* name, uint32_t length);  // 3154650 prefix
@@ -71,6 +77,7 @@ void AssignDouble(Reader&, uint32_t operation, double value, Errors&);  //314ec7
 int32_t FieldIndex(const void* metadata,uint32_t hash);  //30bd000
 void* FieldAddress(const void* metadata,uint32_t index,void* object);  //30bcac0
 void* LookupStruct(const void* registry,uint32_t hash,Reader&,Errors&);  //30bc390 ->3093b20; actual initialized registry
+void* FindMap(const HashMap&,uint32_t hash,Reader&,Errors&);  //3093b20; matching row, not its contents
 HashMap* ConstructMap(HashMap&);  //3093290; retained bytes preserved
 bool SetupMap(HashMap&,void* storage,uint64_t bytes,uint64_t stride,Reader&,Errors&);  //3095330
 int32_t MapSlot(const HashMap&,uint32_t hash,Reader&,Errors&);  //3093cf0; first matching or empty slot
@@ -78,6 +85,8 @@ void* InsertMap(HashMap&,uint32_t hash,Reader&,MapEnv&);  //3093350; retained al
 void RegisterStruct(TypeRegistry&,void* storage,void* metadata,Reader&,MapEnv&);  //30bc4c0; native0x4b000 storage
 void InitializeSystem(SystemState&,SystemEnv&);  //31543f0;actual heap/table/profiles/default callbacks
 void SortHashes(void* data,int64_t count,SortKey);  //3080580/307f6a0;native4/16-byte hash comparator
+void ParseStatement(Reader&,StatementEnv&);  //3151dc0; filters, scope unwind and alias registration
+void ParseAll(Reader&,StatementEnv&);  //314ec40; until actual EOF token
 void Select(Reader&,const char* name,uint32_t length,const int32_t& containerCount,
             const ContainerEntry* const& table,SelectorEnv&);  //3153360
 }  // namespace msm2::settings

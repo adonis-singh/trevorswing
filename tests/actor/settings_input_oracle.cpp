@@ -184,6 +184,92 @@ StringLex nativeString;
 Unit nativeUnit;
 Filter nativeFilter;
 Active nativeActive;
+//3151dc0 is original throughout. Selector/assignment/alias-heap services are explicit
+//controlled boundaries; lexer,filters,alias hash/copy,map lookup/insertion stay original.
+struct StatementCall {
+    unsigned kind;uint32_t token,depth,hash;uint8_t skip;void* heap;uint64_t bytes;
+    std::string path;
+    bool operator==(const StatementCall&) const = default;
+};
+std::vector<StatementCall> statementCalls;
+alignas(8) std::array<uint8_t,8192> aliasHeap;
+size_t aliasUsed;
+unsigned statementMutation,aliasAllocations;
+int32_t* statementProfileCount;
+uint32_t* statementProfiles;
+void LogStatement(Reader& r,unsigned kind,void* heap=nullptr,uint64_t bytes=0) {
+    statementCalls.push_back({kind,Read<uint32_t>(r.b+0x118),Read<uint32_t>(r.b+0x144),
+        Read<uint32_t>(r.b+0xd48),r.b[0x140],heap,bytes,reinterpret_cast<const char*>(r.b+0x948)});
+}
+struct StatementServices final : StatementEnv {
+    [[noreturn]] void Fatal(Reader& r,const char* text) override {errors.Fatal(r,text);}
+    [[noreturn]] void DivisionFault(Reader& r) override {errors.DivisionFault(r);}
+    void* Allocate(void* heap,uint64_t bytes,const char* name,uint32_t alignment) override {
+        return mapServices.Allocate(heap,bytes,name,alignment);
+    }
+    void Free(void* heap,void* allocation) override {mapServices.Free(heap,allocation);}
+    bool IsProfileActive(const char* name,uint32_t length) override {
+        return ProfileActive(name,length,{statementProfiles,size_t(*statementProfileCount)});
+    }
+    int32_t SelectExpression(Reader& r) override {
+        LogStatement(r,0);
+        auto* token=r.b+0x118;
+        if(Read<uint32_t>(token)!=0) Fatal(r,"controlled selector token");
+        int32_t selected=0;
+        do {
+            const uint32_t depth=Read<uint32_t>(r.b+0x144);
+            auto* path=reinterpret_cast<char*>(r.b+0x948);
+            const size_t prior=std::strlen(path);
+            Write<int32_t>(r.b+uint64_t(depth)*32+0x150,int32_t(prior));
+            const auto* name=Read<const char*>(token+0x10);
+            const uint32_t length=Read<uint32_t>(token+0x18);
+            if(prior)path[prior]='.';
+            std::memcpy(path+prior+(prior!=0),name,length);
+            path[prior+(prior!=0)+length]=0;
+            Write(r.b+0x144,depth+1);++selected;
+            nativeLex(&r,token);
+            if(Read<uint32_t>(token)!=1)break;
+            nativeLex(&r,token);
+            if(Read<uint32_t>(token)!=0)Fatal(r,"controlled dotted selector token");
+        } while(true);
+        if(statementMutation==6)r.b[0x140]=0;
+        return selected;
+    }
+    void Assignment(Reader& r) override {
+        LogStatement(r,1);
+        auto* token=r.b+0x118;
+        while(true) {
+            const uint32_t kind=Read<uint32_t>(token);
+            if(kind==0 || kind==4 || kind==14 || kind==22 || kind==24)break;
+            nativeLex(&r,token);
+        }
+        if(statementMutation==7)Write<uint32_t>(r.b+0x144,Read<uint32_t>(r.b+0x144)+1);
+        if(statementMutation==8)Write<uint32_t>(r.b+0xd48,0);
+    }
+    void* AllocateAlias(void* heap,uint64_t bytes,uint32_t alignment,uint32_t options) override {
+        if(alignment || options || bytes>aliasHeap.size()-aliasUsed) {
+            std::puts("FAIL controlled alias allocation contract");std::exit(1);
+        }
+        LogStatement(reader,2,heap,bytes);
+        void* out=aliasHeap.data()+aliasUsed;aliasUsed=(aliasUsed+size_t(bytes)+7)&~size_t(7);
+        ++aliasAllocations;
+        if(aliasAllocations==1) {
+            if(statementMutation==1)std::strcpy(reinterpret_cast<char*>(reader.b+0x948),"record.allocation.path");
+            if(statementMutation==3)Write<void*>(reader.b+0xd58,nullptr);
+        }
+        if(aliasAllocations==2) {
+            if(statementMutation==2)std::strcpy(reinterpret_cast<char*>(reader.b+0x948),"string.allocation.longer.path");
+            if(statementMutation==4)Write(reader.b+0xd50,reader.b+0x109);
+            if(statementMutation==5)Write<uint32_t>(reader.b+0xd48,0x11223344);
+        }
+        return out;
+    }
+} statementServices;
+int32_t MSABI NativeStatementSelect(Reader* r) {return statementServices.SelectExpression(*r);}
+void MSABI NativeStatementAssignment(Reader* r) {statementServices.Assignment(*r);}
+void* MSABI NativeAliasAllocate(void* heap,uint64_t bytes,uint32_t alignment,uint32_t options) {
+    return statementServices.AllocateAlias(heap,bytes,alignment,options);
+}
 uint64_t lexerCalls=0,stringCalls=0,numberCalls=0,checks=0,unitCalls=0,filterCalls=0;
 std::array<uint64_t,25> kinds{};
 
@@ -954,6 +1040,96 @@ int main() {
         }
         ++hashSorts;sortGates+=count<=0;sortEntries+=count>0?uint64_t(count):0;sortUnaligned+=count>0 && c%4;
     }
+    using StatementFn=void(MSABI*)(Reader*);
+    const auto nativeStatement=reinterpret_cast<StatementFn>(exe.at(0x3151dc0));
+    const auto nativeParseAll=reinterpret_cast<StatementFn>(exe.at(0x314ec40));
+    exe.patch_jump(0x3152290,reinterpret_cast<void*>(&NativeStatementSelect));
+    exe.patch_jump(0x31525b0,reinterpret_cast<void*>(&NativeStatementAssignment));
+    exe.patch_jump(0x3131670,reinterpret_cast<void*>(&NativeAliasAllocate));
+    //Real3154650 profile predicates read the same actual sorted native global table.
+    statementProfileCount=reinterpret_cast<int32_t*>(exe.at(0xc1c3f78));
+    statementProfiles=reinterpret_cast<uint32_t*>(exe.at(0xc1c3f80));
+    profiles={ProfileHash("game",4),ProfileHash("final",5),ProfileHash("i30",3)};
+    std::sort(profiles.begin(),profiles.end());*statementProfileCount=int32_t(profiles.size());
+    std::memcpy(statementProfiles,profiles.data(),profiles.size()*4);
+    constexpr const char* statements[]={
+        "Root = 1", "?game Root = 1", "?!game Root = 1", "?missing Root = 1",
+        "?missing ?!final ?game Root = 1", "?game ?final Root { Field = 1 Other = 2 }",
+        "Root { Field = 1 Inner { Leaf = 2 } Other = 3 }", "--foo Root.Field = 1",
+        "--FOO ?game Root { Field = 1 }", "?missing --foo ?!final Root = 1",
+        "--foo Root { --bar Field = 1 }", "Root { ?missing Field = 1 ?game Other = 2 }",
+        "?", "?!", "?+ Root = 1", "--", "--+", "?missing ?!+ Root = 1",
+        "--foo ?+ Root = 1", "--foo Root = 1 --foo Other = 2", "", "Root { }",
+        "Root.A.B = 1 Other.X = 2", "--foo Root { Field = 1 } --FOO Other = 2",
+        "?GAME ?Final Root = 1", "?missing ?+ Root = 1", "--foo ?!+ Root = 1",
+        "Root { ?game Child { Leaf = 1 } ?missing Other = 2 }"
+    };
+    HashMap aliasMap,aliasMapSaved,aliasMapExpected;
+    alignas(8) std::array<uint8_t,384> aliasMapStorage,aliasMapStorageSaved,aliasMapStorageExpected;
+    alignas(8) std::array<uint8_t,160> oldAliases,oldAliasesSaved,oldAliasesExpected;
+    decltype(aliasHeap) aliasHeapSaved,aliasHeapExpected;
+    uint64_t statementRoots=0,statementScopes=0,statementAssignments=0,statementFatals=0,
+        statementAliasCalls=0,statementAliasMutations=0,statementExistingAliases=0;
+    for(unsigned c=0;c<40000;++c) {
+        const char* input=statements[c%std::size(statements)];
+        Dirty(&reader,sizeof reader);InitializeReader(reader,input,std::strlen(input),"statement.cfg",0,nullptr);
+        Write<int32_t>(reader.b+0x144,int32_t(c%4));
+        for(unsigned i=0;i<64;++i)Write<int32_t>(reader.b+uint64_t(i)*32+0x150,0);
+        std::strcpy(reinterpret_cast<char*>(reader.b+0x948),c%3?"Scene":"");
+        reader.b[0x140]=c%5==0?uint8_t(0x80):c%5==1?1:0;
+        Write<uint32_t>(reader.b+0xd48,c%7==0?0x11223344:0);
+        Write(reader.b+0xd50,input);
+        Dirty(aliasMapStorage.data(),aliasMapStorage.size());Dirty(oldAliases.data(),oldAliases.size());
+        Dirty(aliasHeap.data(),aliasHeap.size());Dirty(&aliasMap,sizeof aliasMap);
+        SetupMap(aliasMap,aliasMapStorage.data(),192,8,reader,errors);
+        Write<void*>(aliasMap.b+0x28,nullptr); //No map growth service answer is supplied by this fixture.
+        if(c%4) {
+            constexpr uint32_t existingKeys[]={0x11223344,0xf2638320};
+            for(unsigned i=0;i<std::size(existingKeys);++i) {
+                auto* old=oldAliases.data()+i*80;
+                Write(old+0x20,c%3==0?old+40:nullptr);Write<void*>(old+0x48,nullptr);
+                void* slot=InsertMap(aliasMap,existingKeys[i],reader,mapServices);
+                Write(slot,old);
+            }
+            //Include the actual foo hash, allowing two statements to append retained alias chains.
+            void* slot=InsertMap(aliasMap,ProfileHash("foo",3),reader,mapServices);
+            Write(slot,oldAliases.data());
+        }
+        Write(reader.b+0xd60,c%13==0?nullptr:&aliasMap);
+        Write<void*>(reader.b+0xd58,c%17==0?nullptr:aliasHeap.data()+8000);
+        statementMutation=c%9;
+        savedReader=reader;aliasMapSaved=aliasMap;aliasMapStorageSaved=aliasMapStorage;
+        aliasHeapSaved=aliasHeap;oldAliasesSaved=oldAliases;
+        statementCalls.clear();aliasUsed=0;aliasAllocations=0;fatal=false;fatalText.clear();divisionFault=0;
+        const bool all=(c/std::size(statements))&1;
+        if(!sigsetjmp(failureJump,1)) {
+            if(all)nativeParseAll(&reader);else nativeStatement(&reader);
+        }
+        expectedReader=reader;aliasMapExpected=aliasMap;aliasMapStorageExpected=aliasMapStorage;
+        aliasHeapExpected=aliasHeap;oldAliasesExpected=oldAliases;
+        const auto expectedCalls=statementCalls;const bool expectedFatal=fatal;
+        const auto expectedFatalText=fatalText;const auto expectedUsed=aliasUsed;
+        reader=savedReader;aliasMap=aliasMapSaved;aliasMapStorage=aliasMapStorageSaved;
+        aliasHeap=aliasHeapSaved;oldAliases=oldAliasesSaved;
+        statementCalls.clear();aliasUsed=0;aliasAllocations=0;fatal=false;fatalText.clear();divisionFault=0;
+        if(!sigsetjmp(failureJump,1)) {
+            if(all)ParseAll(reader,statementServices);else ParseStatement(reader,statementServices);
+        }
+        checks+=8;
+        if(fatal!=expectedFatal || fatalText!=expectedFatalText || std::memcmp(&reader,&expectedReader,sizeof reader) ||
+           std::memcmp(&aliasMap,&aliasMapExpected,sizeof aliasMap) || aliasMapStorage!=aliasMapStorageExpected ||
+           aliasHeap!=aliasHeapExpected || oldAliases!=oldAliasesExpected || statementCalls!=expectedCalls || aliasUsed!=expectedUsed) {
+            std::printf("FAIL statement%u all%d mutation%u fatal%d/%d reader+%zx heap+%zx map+%zx old+%zx calls%zu/%zu used%zu/%zu\n",
+                c,all,statementMutation,fatal,expectedFatal,Difference(reader.b,expectedReader.b,sizeof reader.b),
+                Difference(aliasHeap.data(),aliasHeapExpected.data(),aliasHeap.size()),
+                Difference(aliasMapStorage.data(),aliasMapStorageExpected.data(),aliasMapStorage.size()),
+                Difference(oldAliases.data(),oldAliasesExpected.data(),oldAliases.size()),
+                statementCalls.size(),expectedCalls.size(),aliasUsed,expectedUsed);return 1;
+        }
+        ++statementRoots;statementFatals+=fatal;statementAliasCalls+=aliasAllocations;
+        statementAliasMutations+=aliasAllocations && statementMutation;statementExistingAliases+=c%4!=0;
+        for(const auto& call:statementCalls) {statementScopes+=call.kind==0;statementAssignments+=call.kind==1;}
+    }
     std::printf("settings input original: decode201/%llu bytes0, profile60000/%llu checks0; lexer%llu number%llu string%llu unit%llu filter%llu/%llu whole-reader/value/return checks0; units%llu accepted/%llu null/%llu alias, fatalfilters%llu\n",
         (unsigned long long)decodedBytes,(unsigned long long)profileChecks,(unsigned long long)lexerCalls,(unsigned long long)numberCalls,
         (unsigned long long)stringCalls,(unsigned long long)unitCalls,(unsigned long long)filterCalls,(unsigned long long)checks,
@@ -990,4 +1166,8 @@ int main() {
         (unsigned long long)systemDefaultCalls,(unsigned long long)systemMutations);
     std::printf("settings sort original: %llu tables/%llu entries/%llu gated/%llu unaligned, both native strides and whole-buffer tie/order0\n",
         (unsigned long long)hashSorts,(unsigned long long)sortEntries,(unsigned long long)sortGates,(unsigned long long)sortUnaligned);
+    std::printf("settings statement original: %llu roots/%llu selector calls/%llu assignments/%llu fatals/%llu alias allocations/%llu mutated alias lifetimes/%llu retained-map cases, whole reader+heap+map+chains+service order0\n",
+        (unsigned long long)statementRoots,(unsigned long long)statementScopes,(unsigned long long)statementAssignments,
+        (unsigned long long)statementFatals,(unsigned long long)statementAliasCalls,
+        (unsigned long long)statementAliasMutations,(unsigned long long)statementExistingAliases);
 }

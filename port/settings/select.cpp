@@ -27,10 +27,15 @@ void* FieldAddress(const void* metadata,uint32_t index,void* object) {
 void* LookupStruct(const void* registry,uint32_t hash,Reader& reader,Errors& errors) {
     const auto* bytes=Bytes(registry);
     if(!bytes[2]) return nullptr;
+    void* slot=FindMap(*reinterpret_cast<const HashMap*>(bytes+0x10),hash,reader,errors);
+    return slot?Read<void*>(slot):nullptr;
+}
+void* FindMap(const HashMap& map,uint32_t hash,Reader& reader,Errors& errors) {
+    const auto* bytes=map.b;
     if(!hash) return nullptr;
-    const auto* keys=Read<const uint8_t*>(bytes+0x10);
+    const auto* keys=Read<const uint8_t*>(bytes);
     if(!keys) return nullptr;
-    const uint32_t capacity=Read<uint32_t>(bytes+0x24);
+    const uint32_t capacity=Read<uint32_t>(bytes+0x14);
     const uint64_t product=uint64_t(hash)*0x9e3779b1;
     const uint32_t mixed=uint32_t(product)^uint32_t(product>>32);
     if(!capacity) errors.DivisionFault(reader);
@@ -43,9 +48,9 @@ void* LookupStruct(const void* registry,uint32_t hash,Reader& reader,Errors& err
         index=std::bit_cast<int32_t>(next)<std::bit_cast<int32_t>(capacity)?next:next-capacity;
     }
     if(std::bit_cast<int32_t>(index)<0) return nullptr;
-    const uint32_t offset=index*Read<uint32_t>(bytes+0x2c);
-    const auto* rows=Read<const uint8_t*>(bytes+0x18);
-    return Read<void*>(rows+offset);
+    const uint32_t offset=index*Read<uint32_t>(bytes+0x1c);
+    const auto* rows=Read<const uint8_t*>(bytes+8);
+    return const_cast<uint8_t*>(rows)+offset;
 }
 
 HashMap* ConstructMap(HashMap& map) {

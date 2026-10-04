@@ -505,4 +505,87 @@ bool ReadFilter(Reader& reader,std::span<const uint32_t> profiles,Errors& errors
     NextToken(reader,reader.b+0x118);
     return ProfileActive(Read<const char*>(saved.data()+0x10),uint32_t(Read<uint64_t>(saved.data()+0x18)),profiles)^invert;
 }
+void ParseStatement(Reader& reader,StatementEnv& env) {
+    const uint8_t savedSkip=reader.b[0x140];
+    SkipFilters(reader,env);
+    auto* token=reader.b+0x118;
+    while(Read<uint32_t>(token)==4) {
+        NextToken(reader,token);
+        const bool inverted=Read<uint32_t>(token)==3;
+        if(inverted) NextToken(reader,token);
+        if(Read<uint32_t>(token)!=0) env.Fatal(reader,"Filter does not have a valid name");
+        std::array<uint8_t,32> filter;
+        std::memcpy(filter.data(),token,filter.size());
+        NextToken(reader,token);
+        if(env.IsProfileActive(Read<const char*>(filter.data()+0x10),Read<uint32_t>(filter.data()+0x18))==inverted) {
+            reader.b[0x140]=1;
+            SkipFilters(reader,env);
+            break;
+        }
+    }
+    const bool alias=Read<uint32_t>(token)==22;
+    if(alias) {
+        NextToken(reader,token);
+        if(Read<uint32_t>(token)!=0) env.Fatal(reader,"Found a command alias (--) without an identifier");
+        std::array<uint8_t,32> name;
+        std::memcpy(name.data(),token,name.size());
+        NextToken(reader,token);
+        if(!reader.b[0x140]) {
+            if(Read<uint32_t>(reader.b+0xd48))
+                env.Fatal(reader,"Defining a command alias inside a command alias is not supported");
+            const auto* text=Read<const char*>(name.data()+0x10);
+            const uint32_t length=Read<uint32_t>(name.data()+0x18);
+            uint32_t hash=0;
+            if(std::bit_cast<int32_t>(length)>0) {
+                hash=0xedb88320;
+                for(uint32_t i=0;i<length;++i) hash=ProfileByte(hash,uint8_t(text[i]));
+            }
+            Write(reader.b+0xd48,hash);
+            Write(reader.b+0xd50,reinterpret_cast<const void*>(uintptr_t(text)+uint64_t(int64_t(std::bit_cast<int32_t>(length)))));
+        }
+    }
+    SkipFilters(reader,env);
+    const int32_t selected=env.SelectExpression(reader);
+    if(Read<uint32_t>(token)==13) {
+        NextToken(reader,token);
+        while(Read<uint32_t>(token)!=14) ParseStatement(reader,env);
+        NextToken(reader,token);
+    } else env.Assignment(reader);
+    const uint32_t depth=Read<uint32_t>(reader.b+0x144)-uint32_t(selected);
+    Write(reader.b+0x144,depth);
+    const int64_t offset=Read<int32_t>(reader.b+int64_t(std::bit_cast<int32_t>(depth))*32+0x150);
+    reader.b[0x948+offset]=0;
+    if(alias && Read<uint32_t>(reader.b+0xd48)) {
+        if(Read<void*>(reader.b+0xd60) && Read<void*>(reader.b+0xd58)) {
+            auto* record=static_cast<uint8_t*>(env.AllocateAlias(Read<void*>(reader.b+0xd58),40,0,0));
+            const auto* path=reinterpret_cast<const char*>(reader.b+0x948);
+            const uint64_t capacity=std::strlen(path)+1;
+            void* copy=env.AllocateAlias(Read<void*>(reader.b+0xd58),capacity,0,0);
+            //30822a0 re-reads the source after allocation; a callback may have changed it.
+            const uint64_t copied=std::min<uint64_t>(std::strlen(path),capacity-1);
+            std::memcpy(copy,path,size_t(copied));
+            static_cast<uint8_t*>(copy)[copied]=0;
+            Write(record,copy);
+            Write(record+0x10,Read<uint64_t>(reader.b+0xd50));
+            Write(record+0x18,Read<uint64_t>(reader.b+0x120));
+            Write<uint64_t>(record+0x20,0);
+            auto& map=*Read<HashMap*>(reader.b+0xd60);
+            void* slot=FindMap(map,Read<uint32_t>(reader.b+0xd48),reader,env);
+            if(slot) {
+                auto* tail=Read<uint8_t*>(slot);
+                while(auto* next=Read<uint8_t*>(tail+0x20)) tail=next;
+                Write(tail+0x20,record);
+            } else {
+                //Lookup or allocation callbacks may have changed the map/hash.
+                slot=InsertMap(*Read<HashMap*>(reader.b+0xd60),Read<uint32_t>(reader.b+0xd48),reader,env);
+                if(slot) Write(slot,record);
+            }
+        }
+        Write<uint32_t>(reader.b+0xd48,0);
+    }
+    reader.b[0x140]=savedSkip;
+}
+void ParseAll(Reader& reader,StatementEnv& env) {
+    while(Read<uint32_t>(reader.b+0x118)!=24) ParseStatement(reader,env);
+}
 }  // namespace msm2::settings
