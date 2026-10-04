@@ -52,6 +52,7 @@ namespace {
 #include "lifted/population_lod.inc"
 #include "lifted/world_entity.inc"
 #include "lifted/world_init.inc"
+#include "lifted/world_helpers.inc"
 #include "lifted/population_tuning.inc"
 
 #include "lifted/dd2140.inc"
@@ -88,6 +89,16 @@ void WorldEntityCallback(LiftCpu& cpu,uint64_t target) {
 
 void PopulationTuning(LiftCpu& cpu) {fd8cd20::lift_d8cd20(cpu);}
 void InitializeWorld(LiftCpu& cpu) {fc4f210::lift_c4f210(cpu);}
+void WorldEntityHelper(LiftCpu& cpu,uint64_t target) {
+    switch(liftCode(target)) {
+    case 0x787030:f787030::lift_787030(cpu);return;
+    case 0xc1f7a0:f787030::lift_c1f7a0(cpu);return;
+    case 0x15c6d30:f787030::lift_15c6d30(cpu);return;
+    case 0xe153e0:f787030::lift_e153e0(cpu);return;
+    case 0x791610:ff03890::f791610(cpu);return;
+    default:liftBadTarget(0xc7f370,liftCode(target));
+    }
+}
 
 void PopulationJob(LiftCpu& cpu,uint64_t routine) {
     switch(liftCode(routine)) {

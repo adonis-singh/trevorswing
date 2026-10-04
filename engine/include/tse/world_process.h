@@ -58,6 +58,10 @@ void WorldEntityCallback(LiftCpu& cpu,uint64_t target);
 // construction/attachment and existing fed200/fed280 require fullCPU services on the caller stack.
 void InitializeWorld(LiftCpu& cpu);
 
+// Native region/reaction wrappers787030/c1f7a0/15c6d30/e153e0, plus the existing traced791610
+// selector. Live region tables/pools and reaction callees are required; unseen selector paths stop.
+void WorldEntityHelper(LiftCpu& cpu,uint64_t target);
+
 // fed690/fed6e0: update registered entities whose flags match mask. The callback table and registry are live
 // boot-owned globals. TLS590 bit0 enables native deferred removals; needs a further0x30c0 bytes of stack there.
 void UpdateEntities(uint64_t rsp, uint32_t mask, uint64_t context, ControlServices& services);

@@ -383,3 +383,23 @@
 - Engine-ambient explicitly ACKED c4f210 wrapper/oracle transfer02:29 (prior01:16/02:06 ACKs were
   missed); no approval remains pending. Ambient retains the startup recipe/caller. Full startup
   still has never returned, so actual Game world frame/handles/residency and Feel remain open.
+
+## 2026-10-04 02:40 — Native CGameWorld initialization
+
+- Published50cb86761b9eb7b972fc933c50e936f2018a071c Linux/WindowsPASS;16/16 shared testsPASS.
+  Newc4f210 direct+actualboot each100000 cases/500000 wholeCPU,heap,guest-stack,globals,ordered-call
+  checks0;20000 mode1 initializations,13336 mode2 resets,13332 mode8 resets,60000 controlled calls.
+  Native569B root unchanged. Existing original+translatedfed200/fed280 execute all15 registrations,
+  including null slot and repeated callbacks. Allocation18a0,list constructor9412e0 and attachment
+  tail940940 remain controlled in this boundary oracle and mandatory runtime services.
+- Native mode1 writes the installed world callback and object mask1fe00001fff; modes2/8 retain exact
+  reset widths/addresses and unrelated bytes. All16GPR/XMM,random pre-call stack and surrounding
+  global/heap guards compare. PublicInitializeWorld and owned lift_world.sh recipe share one body;
+  BootWorldFrame fullCPU route now62 roots. The boot owner retains startup recipe/caller integration.
+  No replacement allocator/list lifetime or runtime initialization snapshot was introduced.
+- Earlier992ba28d94f0432d179e25f99f066bc7da62b7a9 canonical three articulated entries and checked
+  thirteenth slice1dbeee0 pass matching constructor/entity subset3/3. Owner native+portable420k/
+  14.4M0 history evidence remains separate; articulated real-capture coverage remains unavailable.
+- Logs world-init-{pin.txt,suite.log,syntax.log,regenerate.log} and articulated-bindings-{pin.txt,
+  suite.log,syntax.log}. Initial syntax-command/fixture errors retained in first logs; no runtime
+  correction or numerical tolerance change. Full startup/world handles/residency and Feel remain open.

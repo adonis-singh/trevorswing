@@ -1796,6 +1796,13 @@ simulator6 routes actualTEB+TimerHost composed6266036ac,constructor/entity subse
 57fullCPU roots. c4f210 transfer explicitlyACKED;native boot/world handles still pending,no liveframe/
 Feel. Evidence population-tuning-suite.log,simulator-bindings-suite.log and docs/log/world-population.md.
 
+2026-10-04 02:40 world-population:50cb86761 Linux/WindowsPASS,16/16 shared testsPASS.
+Nativec4f210 direct+actualboot each100k/500k fullCPU/heap/stack/globals/order0;20k mode1 init+13.3k
+each2/8,60k controlled allocation/constructor/tail calls. Originalfed200/fed280 actual15 registrations
+reused; no runtime lifetime substitute. Three articulated+13th slice bindings992ba28d9 constructor
+subset3/3PASS;11void+62fullCPU roots. Native startup/caller/residency pending,no liveframe/Feel.
+Evidence scratch/world-population/world-init-suite.log and docs/log/world-population.md.
+
 
 ## 2026-10-04 01:42 — vehicle handling/input/task boot boundaries
 
