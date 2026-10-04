@@ -31,10 +31,6 @@ struct Digest {
     }
   }
 };
-bool Same(const animgraph::Graph::Event& a,const animgraph::Graph::Event& b) {
-  return a.ev->type==b.ev->type&&a.ev->group==b.ev->group&&a.ev->kind==b.ev->kind&&a.ev->time==b.ev->time&&
-         a.ev->fields==b.ev->fields&&std::bit_cast<uint32_t>(a.time)==std::bit_cast<uint32_t>(b.time);
-}
 void Payload(const assets::AnimEvent& event) {
   if(auto sound=event.Sound()) {
     const auto* name=event.payload.find("SoundEventName");
@@ -90,19 +86,30 @@ void Hero(const assets::Archives& archives,const std::string& dir,const std::str
     if(c.blob.size()<c.root()+0x68||c.blob[c.root()+4]!=1)continue;
     uint32_t clip;std::memcpy(&clip,c.blob.data()+c.root()+0x2c,4);
     const auto found=data->clips.find(clip);if(found==data->clips.end()||found->second.kind!=animgraph::ClipDef::Clip)continue;
-    animgraph::Graph original(data,[](int){return 0;}),enriched(data,[](int){return 0;});
-    enriched.BindEvents(clips,rig,eventScratch);original.Request(key,0);enriched.Request(key,0);
+    animgraph::Graph graph(data,[](int){return 0;});
+    graph.BindEvents(clips,rig,eventScratch);graph.Request(key,0);
     for(int f=0;f<60;++f) {
-      original.Advance(1.f/60,nullptr);enriched.Advance(1.f/60,nullptr);
-      const auto before=original.Events();auto after=enriched.Events();
-      std::erase_if(after,[](const auto& e){return e.ev->authored.has_value();});
-      Check(before.size()==after.size(),"crossed event count changed");
-      for(size_t i=0;i<before.size();++i)Check(Same(before[i],after[i]),"crossed traversal order/time changed");
+      pose::Commands commands(0x4000,0x32,0);
+      const animgraph::Graph::Emit emit{commands,clips};
+      graph.Advance(1.f/60,&emit);commands.Finish();
+      const auto native=commands.Nodes()?pose::Events(commands,rig,eventScratch):std::vector<pose::CommandEvent>{};
+      graph.SetFrameEvents(native);
+      const auto delivered=graph.Events();size_t known=0;
+      for(const auto& record:native) {
+        const auto* descriptor=clips.FindEvent(*data,record);
+        if(!descriptor)continue;
+        Check(known<delivered.size(),"native frame event omitted");
+        const auto& event=delivered[known++];
+        Check(event.ev==descriptor,"frame event lost owned authored identity");
+        Check(std::bit_cast<uint32_t>(event.time)==std::bit_cast<uint32_t>(record.time),"frame event time changed");
+        Check(event.in==graph.ByHandle(record.metadata[3])&&event.in->cls->hash()==record.metadata[2],"frame event source changed");
+      }
+      Check(known==delivered.size(),"frame event invented output");
       ++frames;
     }
     if(++classes==50)break;
   }
-  Check(classes==50,"leaf event clock coverage");std::printf("%s: %zu leaf classes/%zu clock frames preserve traversal events\n",hero.c_str(),classes,frames);
+  Check(classes==50,"leaf event clock coverage");std::printf("%s: %zu leaf classes/%zu native frames retain authored identities\n",hero.c_str(),classes,frames);
 
   // Exercise the actual character constructor/reset; its borrowed reader must belong to each new Graph.
   msm2host::GraphSwingAnim actor(dir, std::string(std::getenv("HOME"))+"/Games/MSM2", hero);
@@ -126,6 +133,7 @@ void Hero(const assets::Archives& archives,const std::string& dir,const std::str
   for (int cycle=0;cycle<3;++cycle) {
     if (cycle) actor.reset();
     Check(actor.events().empty(),"reset retained stale events");
+    Check(actor.heroGraph().Events().empty(),"reset retained stale graph frame events");
     Check(actor.nativeEvents().empty(),"reset retained stale native outputs");
     const auto& probe=actor.heroGraph().Probe(lifecycleClass);
     const auto first=actor.heroGraph().FirstEvent(probe,0x3609711f);
@@ -137,6 +145,12 @@ void Hero(const assets::Archives& archives,const std::string& dir,const std::str
     size_t emitted=0;
     for (int frame=0;frame<int(std::ceil(authored->duration*60));++frame) {
       actor.frameStart(1.f/60);
+      const auto graphEvents=actor.heroGraph().Events();
+      Check(graphEvents.size()==actor.events().size(),"character and graph frame consumer disagree");
+      for(size_t i=0;i<graphEvents.size();++i)
+        Check(graphEvents[i].ev==actor.events()[i].ev&&graphEvents[i].in==actor.events()[i].in&&
+              std::bit_cast<uint32_t>(graphEvents[i].time)==std::bit_cast<uint32_t>(actor.events()[i].time),
+              "character and graph frame identity disagree");
       for (const auto& e : actor.events()) if (e.ev->authored) {
         const auto& source=*e.ev->authored;
         const auto match=std::find_if(expected.begin(),expected.end(),[&](const auto& want) {

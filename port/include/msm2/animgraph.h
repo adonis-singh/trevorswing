@@ -320,8 +320,13 @@ class Graph final : public anim::AnimGraph {
   // its kind has bit 1 (channel 0x7f only), and both sides when the instance has kAllEvents. The blends across
   // layers (entries weighted by the layer, 0x28d4ce2) are not ported.
   std::vector<Event> LayerEvents(int layer) const;
-  // Every layer's LayerEvents, in layer order.
+  // Bound runtime graphs return the actual selected native frame outputs supplied by SetFrameEvents.
+  // Unbound numerical replay graphs use every layer's LayerEvents, in layer order.
   std::vector<Event> Events() const;
+  // The character owns emission/evaluation; deliver its actual native outputs before frame consumers run.
+  // The graph retains only owned authored descriptors and the actual living instance identities.
+  void SetFrameEvents(std::span<const pose::CommandEvent> events);
+  const std::vector<Event>& FrameEvents() const { return frameEvents_; }
   // Describe the already selected native outputs with owned authored fields and their actual live instance.
   // Types outside the clip reader's scope stay in the caller's raw records, without an invented descriptor.
   std::vector<Event> DescribeEvents(std::span<const pose::CommandEvent> events, const Clips& clips) const;
@@ -368,6 +373,7 @@ class Graph final : public anim::AnimGraph {
   const Clips* eventSource_ = nullptr;
   const pose::Rig* eventRig_ = nullptr;
   std::span<uint8_t> eventScratch_;
+  std::vector<Event> frameEvents_;
   Pick pick_;
   std::unordered_map<uint32_t, VarValue> vars_;
   std::unordered_map<uint32_t, uint32_t> tags_;

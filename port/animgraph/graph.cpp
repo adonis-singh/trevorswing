@@ -1010,6 +1010,7 @@ std::vector<Graph::Event> Graph::LayerEvents(int layer) const {
 }
 
 std::vector<Graph::Event> Graph::Events() const {
+  if (eventSource_) return frameEvents_;
   std::set<int> order;
   for (const auto& entry : layers_) order.insert(entry.first);
   std::vector<Event> out;
@@ -1018,6 +1019,11 @@ std::vector<Graph::Event> Graph::Events() const {
     out.insert(out.end(), e.begin(), e.end());
   }
   return out;
+}
+
+void Graph::SetFrameEvents(std::span<const pose::CommandEvent> events) {
+  if (!eventSource_) Fail("native frame events without bound clip ownership");
+  frameEvents_ = DescribeEvents(events, *eventSource_);
 }
 
 std::vector<Graph::Event> Graph::DescribeEvents(std::span<const pose::CommandEvent> events,

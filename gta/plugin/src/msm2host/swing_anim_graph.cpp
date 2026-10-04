@@ -154,7 +154,6 @@ void GraphSwingAnim::loadBaked() const {
 void GraphSwingAnim::reset() {
     graph_ = ag::Graph(data_, picker());
     graph_.BindEvents(clips_, rig_, eventScratch_);
-    events_.clear();
     nativeEvents_.clear();
     pose_.reset();
     next_.reset();
@@ -196,7 +195,7 @@ void GraphSwingAnim::seedPredecessor(uint32_t cls, float time) {
     pose_ = graph_.InstancePose(*graph_.Current(0), time, clips_, rig_);
     next_ = pose_;
     previous_ = pose_;
-    events_.clear();
+    graph_.SetFrameEvents({});
     nativeEvents_.clear();
 }
 
@@ -279,7 +278,7 @@ void GraphSwingAnim::frameStart(float dt) {
     }
     nativeEvents_ = cmds.Nodes() ? msm2::pose::Events(cmds, rig_, eventScratch_)
                                 : std::vector<msm2::pose::CommandEvent>{};
-    events_ = graph_.DescribeEvents(nativeEvents_, clips_);
+    graph_.SetFrameEvents(nativeEvents_);
 }
 
 msm2::Vec3 GraphSwingAnim::Engine::ToLocal(uint32_t attach, const msm2::Vec3& world) {
