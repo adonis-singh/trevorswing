@@ -34,6 +34,8 @@ namespace an = msm2host::answers;
 
 namespace {
 
+uint64_t numericFailures = 0;
+
 uint64_t scriptStart(const std::string& dir) {
   std::ifstream f(dir + "/session.json");
   std::stringstream ss;
@@ -56,6 +58,7 @@ struct Report {
     Diff& x = d[name];
     x.compared++;
     if (same) return;
+    ++numericFailures;
     if (x.n++ == 0) x.first = frame, x.host = host, x.msm2 = msm2;
   }
   void f(const std::string& name, uint32_t frame, float h, float m) {
@@ -634,13 +637,26 @@ int main(int argc, char** argv) {
             "zip_p_enter", "TM_TransitionSwingJump", "HeroStateJumpLocal_OnEnter", "gt_gather"});
   std::printf("answer_diff %s (script frame 0 = recording frame %llu), %zu answers\n", dir.c_str(),
               (unsigned long long)s0, log.size());
-  tracker(rec, s0, log);
-  initAnim(rec, s0, log);
-  launchStart(rec, s0, log);
-  perchGather(rec, s0, log);
-  hunterInput(rec, s0, log);
-  zipEnter(rec, s0, log);
-  zipExit(rec, s0, log);
-  jumpEnter(rec, s0, log);
-  return 0;
+  uint32_t coverageFailures = 0;
+  auto captured = [&](const char* hook) {
+    if (rec.hook_by_name(hook)) return true;
+    ++coverageFailures;
+    std::printf("COVERAGE FAIL: recording has no hook %s; its boundary is unavailable\n", hook);
+    return false;
+  };
+  //An absent hook is distinct from a captured hook with zero calls. Keep
+  //available original boundaries readable without inventing missing answers.
+  if (captured("trk_update")) tracker(rec, s0, log);
+  const bool hasInit = captured("fn_132b040");
+  for (const char* hook : {"anim_ia_chase", "anim_ia_indoor", "anim_ia_axis"}) captured(hook);
+  if (hasInit) initAnim(rec, s0, log);
+  if (captured("tm_pointlaunch")) launchStart(rec, s0, log);
+  if (captured("gt_gather")) perchGather(rec, s0, log);
+  if (captured("sph_input")) hunterInput(rec, s0, log);
+  if (captured("zip_p_enter")) zipEnter(rec, s0, log);
+  if (captured("TM_TransitionSwingJump")) zipExit(rec, s0, log);
+  if (captured("HeroStateJumpLocal_OnEnter")) jumpEnter(rec, s0, log);
+  std::printf("answer_diff: %u missing-hook coverage failures, %llu numerical differences\n", coverageFailures,
+              static_cast<unsigned long long>(numericFailures));
+  return coverageFailures || numericFailures ? 1 : 0;
 }
