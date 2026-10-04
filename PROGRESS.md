@@ -1932,6 +1932,10 @@ words0+768depth0,6paired/6singleplane paths. Four GPU jobsPASS,all36PNGs
 exact,Vulkan clean,warm allocations/transfers0. Viewed fragment-checked sheets:
 packedplanes changecolour,Peter/Miles roofcrouch. Native regularPS/pass3
 material/environment/Actor/frame providers remainrequired;no live/Feel claim.
+Sharedde2369d93 wholevoxelpass3 binder native/portable2/2PASS:200k roots,
+73.8M storage/state/order0 each,133334uniform aliases/18182callback snapshots,
+6guards;canonicalentry/Fx tail retained. Actualdepth/raster GPU states,
+regularvoxelPS/environment/Actor/frame providers remainrequired.
 
 Native retained rope CRC/old-spline resampling/packed previous positions checked
 against20k original chains:7.67GB defined GPU bytes0. Shared790a41d9b12-frame
