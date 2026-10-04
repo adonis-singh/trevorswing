@@ -1190,3 +1190,27 @@ Remaining message timestamp108,straight blend258,frame flag138 are explicit.
 No post-state input, masks, frozen recording edits, full34 repeat or Feel claim.
 Evidence data/scratch/lead/run-boundaries/motion-lookup/{headcheck.log,oracles.log,
 regression.log}; zip-back-input-audit.json retains actual6301 native call order.
+
+2026-10-04 03:51 — Native Scene settings input stages
+
+43800105e shared Linux/WindowsPASS; settings_input_oracle1/1PASS. Original
+322e077..322e0d0 decrypt:201 cases/18,350,697 output+key bytes0. Profile native
+307b5c0/3154650 hash+sorted lookup60k/120k comparisons0. Full314ff30 lexer
+with native31516f0 numbers/31518f0 strings/314f7a0 units/31521f0 filters:
+1,198,221 lexer calls +60k numbers/60k strings/60k units/20k filters,
+4,275,175 whole-reader/value/return comparisons0. Includes both aliased and
+separate token outputs across the complete installed embedded text, dirty
+retained bytes, number wrap/sign/decimal accumulation, quoted/multiline and
+reference strings, comment/file directives, unit overflow/null/alias behavior
+(16k accepted/2284 null/2285 alias), and8k required fatal filter boundaries.
+No game content or installed settings token text is printed or committed.
+
+First oracle stopped before comparisons in Wine isctype's Windows TLS provider.
+Fixture now supplies explicit C-locale info backed by installed Wine class table;
+original isctype and string imports remain intact, classification domain512
+comparisons0. Runtime locale changes are outside this C-locale port contract.
+First stopped log retained. Actual profile discovery/container/DDL assignment,
+allocator/UID/resource/component initialization and live Game actor remain open;
+these input stages do not manufacture Scene settings or identity.
+Evidence data/scratch/lead/game-loop/settings-input/{revision.txt,headcheck.log,
+checks.log,fault.log}; exact counts in published Testing/Temporary/LastTest.log.

@@ -2019,3 +2019,12 @@ and19963 positive categories. Fixture-only coverage correction; original failed
 logs retained. PublicrunSlice23 roots checked, resource/reaction/fragment services
 mandatory, boot-created world/Game integration pending. Evidence
 `data/scratch/physics-runtime/contact-owner-class-fixed/physics.log`.
+
+2026-10-04 03:51 lead: native settings input43800105e Linux/WindowsPASS,
+settings_input_oracle1/1PASS. Original embedded decrypt201/18.35Mbytes0;
+profile hash+membership60k/120k0; complete installed-text lexer and controlled
+edge/domain cases1,198,221 calls plus200k number/string/unit/filter calls,
+4,275,175 whole-reader/value/result comparisons0. Native UCRT C-locale provider
+is explicit; dirty token bytes/null/alias/overflow/fatal boundaries retained.
+Actual profile discovery/container/DDL assignment/resource startup still required;
+no actual Game actor or wind/audio producer claim. scratch/lead/game-loop/settings-input.
