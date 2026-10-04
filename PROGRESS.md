@@ -2095,6 +2095,12 @@ edge/domain cases1,198,221 calls plus200k number/string/unit/filter calls,
 is explicit; dirty token bytes/null/alias/overflow/fatal boundaries retained.
 Actual profile discovery/container/DDL assignment/resource startup still required;
 no actual Game actor or wind/audio producer claim. scratch/lead/game-loop/settings-input.
+2026-10-04 04:24 lead: double-token nativeDDL314ec70 a2698d7de
+Linux/Windows+native/portable2/2PASS,each300k double assignments/7,883,175
+combined retained reader/destination/error checks0.13143 real DIV faults/82090
+aliases; width-specific truncation/U64 split/NaN bitfield behavior preserved.
+Actual profile/registry/selector/statement startup and Game actor still pending.
+
 2026-10-04 04:17 lead: native Scene zero/default +typed integer settings
 assignment3a4d48d22 Linux/WindowsPASS; native/portable2/2PASS. Each100k Scene
 calls and300k assignments,combined6,383,175 reader/destination/error checks0;

@@ -1262,3 +1262,19 @@ fixture writer. PATH Python failed importing contourpy; installed provider
 generated all three fixtures. Shared Linux/WindowsPASS, wallrun_box_ledge +
 wallrun_host2/2PASS. No interpreter/package installation or fixture encoder copy.
 Evidence data/scratch/lead/wallrun-fixture/shared; not a traversal Feel claim.
+
+2026-10-04 04:24 — Floating-token DDL assignment
+
+a2698d7de shared Linux/WindowsPASS, native+portable settings input2/2PASS.
+Actual314ec70 widths, CVTT indefinite conversions, unsigned64 conditional2^63
+split, scalar arithmetic order, null/group/type gates and bitfield UCOMISD-ZF
+behavior ported. NaN writes zero to bitfields exactly as native; it is not
+normalized to an ordinary nonzero value. Each path300k double assignments/
+121017 fatal paths/13143 actual DIV faults/27002 null targets/82090 aliases,
+combined7,883,175 retained reader/value/error comparisons0. Existing300k integer
+assignments/100k Scene callbacks still pass, native floating masks DAZ/FTZ matched
+through simd.h. Unmasked FP exception parity remains outside portable SIMD contract.
+Reader/profile/DDL selector/statement/registry startup remains needed before
+actual Scene profile loading and native Game actor creation. No settings/profile
+values manufactured. Evidence settings-double/{revision.txt,headcheck.log,
+checks.log} under scratch/lead/game-loop; published LastTest.log holds counts.
