@@ -2252,3 +2252,26 @@ mutations. Prior120000 allocation roots/1.344M checks and all50000+20000
 manager/storage inputs unchanged. Evidence linear-heap/lifecycle. No new image/
 live Actor/startup/Feel claim. Next reuse312cc30 port for native312cb60 DDL
 configuration path, then actual configured manager/resource/Actor composition.
+
+2026-10-04 16:42 — DDL fallback heap reuses canonical constructor
+
+Complete312cb60/312d3b0 sources read. The null-memory path of existing
+InitializeHeap312cc30 has the same reserve/mode/limit/critical-section/backend/
+snapshot behavior; reuse it rather than introduce a duplicate constructor.
+Header documents this checked binding for ContextLifecycleEnv.ConfigureHeap.
+Actual platform identity, critical section and backend providers remain required.
+
+Shared70b42dba805062ae934917062ad15d7245195903 Linux/Windows+settings2/2PASS
+45.52s. Each adds20000 original configure→original constructor roots/140000
+whole-heap+guards+memory+metadata+types+globals+ordered-service checks0,5001
+failures/17022 reserves. Original312cb60/312d3b0 bodies unpatched, lower OS/backend
+services controlled as prior oracle. New test group restores prior RNG and all
+retained fixture/provider state before existing TLSF/heap checks. All prior
+200000 heap roots,10000 TLSF roots and28000 whole allocation cases retain prior
+inputs; combined settings tests still pass. No duplicate port/API or actual
+Context/heap startup claim. Logs heap-configure/{headcheck,checks}.log.
+
+Next actual configured heap312c7b0 and native manager/resource/Actor startup;
+permanent platform backing requested from engine-render, not a literal capacity
+or emulated successful allocation. Graph actor identity/time plus actual world
+producers remain prerequisites for audio/cloth and Game integration.

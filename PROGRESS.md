@@ -3876,3 +3876,9 @@ e89bb0/16d3980 predicates publisheddf873512e, shared22dcc3ee Linux/Windows
 copies retired,existing133ced0 reused. Actualvehicle/seatplacement/IK/Game
 providers open;34 frozenplayer-task routes stillrunning,no live/Feel.
 Evidence construction/task-queries/shared;docs/log/vehicle-runtime.md.
+
+2026-10-04 16:42 — lead: native DDL configure312cb60→312d3b0 reuses existing
+InitializeHeap null-memory path, no duplicate port/API. Shared70b42dba8 Linux/
+Windows+settings2/2PASS45.52s; nativeportable each20k/140k whole-state/order0,
+prior complete settings/RNG retained. Actual OS/backend/context/startup/Game
+providers stillrequired; no live/Feel. Logs heap-configure;docs/log/lead.md.
