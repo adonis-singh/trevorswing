@@ -2718,3 +2718,32 @@ allocator-settings-shared.log/pin.txt; waiter92317DONE0, no duplicate checks.
 Lead received actual Limits/configuration API; anim-blend common DDL owner may
 now move private selector out of settings_source.cpp. No own source WIP/jobs.
 Actual live heap/Actor integration still required; no playable claim.
+
+## 2026-10-04 21:48 — reached input-process token producer
+
+Lead21:21 authorized ambient21:16's narrow transfer for the same first-Expose
+bootstrap: create_process3f850 requires token_create_admin69380. New
+engine/src/boot/input_token.{h,cpp} implements the complete69380/68420/68490/
+68e50/687f0 parents and owns their actual cold LUID/local SID. Canonical object
+allocation/reference and raw heap services are reused. World owns the Token
+ops/type metadata; actual UID/file/parser/error, security-descriptor validation/
+application and object cleanup remain required providers. No audio behavior or
+first-Expose/boot-return claim; existing normal audio17,528,408 checks retained.
+
+Published0c27605ef5c6d650730e643721ba9a107c6ff080 after shared builds. New
+boot_input_token_test and boot_input_token_portable_test2/2PASS3.41s, each
+24000 cases/120013 whole-arena/global/order/fault/body checks/0 mismatches:
+9864 created,4703 released,5217 labels,365 guards,2606 failures,59 actual
+machine-id/UID cases. The original five token parents plus alloc_object,
+mem_alloc,memdup,grab_object,release_object and token_destroy remain intact.
+InitSID→Admin composition, raw-vs-filled allocation, callback mutations,
+low-word-only LUID wrap, null-token fault and guard/cleanup paths are compared.
+SD/OS provider responses are controlled where declared; actual file reads are
+additional evidence, not substituted runtime state. No game/input/GPU locks.
+
+First4bcbfe546 failed the cold-state guard before any root comparison: native
+local_user_sid's final RID is1000, not0. Corrected the production constant;
+the failed log remains input-token-cold-failed.log. Current shared log/pin and
+runtime API contract are under data/scratch/character-audio/input-token-*.
+Ambient receives the checked API for actual process binding; its same bootstrap
+must report the next reached missing service. No forced token/UID/SD success.
