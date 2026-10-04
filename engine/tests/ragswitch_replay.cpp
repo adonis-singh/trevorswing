@@ -6,6 +6,7 @@
 //   tse_ragswitch_replay <dir> [--missing out] [--trace out] [--serial out] [--poison seed]
 #include "body_residue.h"
 #include "physics_fixture.h"
+#include "tse/vehicle_boot.h"
 #include "../src/core/lifted/teb.h"
 #include "tse/physics_simulator.h"
 
@@ -32,7 +33,7 @@ held::Residue switchResidue(const std::function<uint64_t(uint64_t)>& q, const ts
 }  // namespace
 
 int main(int argc, char** argv) {
-    PhysicsFixture fixture;
+    PhysicsFixture fixture(tse::veh::runVehicleTask);
     tse::traffic::TrafficServiceScope services(fixture);
     held::Call ragSwitch{"rag_switch",
                          {},

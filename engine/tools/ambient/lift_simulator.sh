@@ -5,6 +5,7 @@
 # drop; sim_step the steps of the NM agent lives, engine/tools/gta_nm_session.py), along the instructions their held-call traces saw execute (tse_simulator_replay / tse_ragswitch_replay
 # --trace, data/recordings/gta/rag_*), with the virtual calls those traces saw (their .icalls,
 # engine/tools/traffic/icall_sites.py). Native lock/job/wait calls require TrafficServiceScope;
+# Model query13662f0 uses the canonical vehicle body through that full-CPU service.
 # recorded replay answers are confined to tests. Static-init wake241a703 also uses that native
 # import service. QPC reads remain hostCounter() (simulator.cpp), timeGetTime uses the required native
 # import service, and rand the CRT's; unknown/unrecorded paths retain explicit stops.
@@ -42,6 +43,7 @@ while read -r f; do shared+=(--extern "$f"); done < engine/tools/euphoria/nm_exp
 python3 engine/tools/lift.py 1080ae0 liftedSimulatorStep 'rcx:ptr,xmm1:f32,r8:u32->void' --follow --open-sites \
   --gs gTeb --rsp-arg --vtables-global --entry '1b44430=liftedRagdollSwitch=rcx:ptr->void' "${executed[@]}" "${sites[@]}" \
   "${shared[@]}" --extern 1071e10 --qsort 10a7db0 --qsort 1059e20 \
+  --call '13662f0=tse::traffic::CallTrafficService(c,G(0x13662f0),{entry_rsp});' \
   --call '141e70=tse::traffic::CallTrafficService(c,G(0x141e70),{entry_rsp});' \
   --call '142280=tse::traffic::CallTrafficService(c,G(0x142280),{entry_rsp});' \
   --call '12fce0=tse::traffic::CallTrafficService(c,G(0x12fce0),{entry_rsp});' \

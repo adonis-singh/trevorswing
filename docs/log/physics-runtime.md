@@ -2532,3 +2532,27 @@ Evidence registry-bank-lock-order-shared/{complete,build,boot-query}.json
 and banks.log; earlier full proof registry-banks-shared/complete.json.
 World bank APIs ready with actual backing/allocator/resource/startup/Game
 providers still required; no runtime or Feel claim.
+
+
+### 2026-10-04 16:46 — simulator canonical model-query boundary
+
+Vehicle62 sourcefdebee66b/shared37925a9b0 complete13662f0 published;
+normal simulator recipe now calls that required full-CPU TrafficService
+boundary rather than retaining a partial body. All prior trace unions,
+virtual targets and static-init wake override preserved. Of608 prior
+bodies, remove only13662f0;607 remain,602 byte-identical. dd2960 only
+changes its native CALL to the canonical service. Published lifter
+e2da58a93 also corrects six LOCK INC sites across116d790/11747e0/
+1c57530/1d3d390 to portable simd::lockedAdd; numeric/flag order retained,
+shared lifter and SIMD untouched, coordination posted to Ambient. Exact
+body hashes/diffs in simulator-canonical-vehicle/body-audit.json.
+
+PhysicsFixture accepts existing VehicleCall provider; only three held
+simulator/ragdoll/NM replay callers bind existing runVehicleTask and link
+tse_vehicle. Simulator library still requires the supplied service and
+does not depend on vehicle library or construct player state. Existing
+recorded scheduler/clock/wait answers unchanged, native original query
+left intact. Four changed translation/replay source syntax checksPASS.
+Shared full19-life and14 ragdoll call chains follow publication; current
+change has no numeric or runtime/Feel verdict yet. Prior recorded game
+outside writes/residue exclusions retained; no tolerance changes.
