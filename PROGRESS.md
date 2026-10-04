@@ -1897,6 +1897,11 @@ attribute-colour-depth words0;caster18-strip/absent/restore101394depth0.
 Geometry/fur/scene3/3PASS,warm pipelines0,all36PNGs exact,Vulkan clean.
 Viewed voxel/checked sheets:projected trianglesflip,Peter/Miles roofcrouch.
 Actual voxel fragment volumes/environment/frame providers remainrequired.
+Shared1d6091794 persistent3D UAV/SRV volumes:original7-volumeCS copy557700
+words0,whole3Dclone/depth1 68704words0,7guards/twoheld snapshotsPASS.
+Four GPU jobsPASS,all36 PNGs exact,Vulkan clean,warm allocations/transfers0.
+Viewed volume-checked sheets:copiedcolourcells andPeter/Miles roofcrouch.
+Actual fragment/environment/parent frame providers remainrequired.
 
 Native retained rope CRC/old-spline resampling/packed previous positions checked
 against20k original chains:7.67GB defined GPU bytes0. Shared790a41d9b12-frame
