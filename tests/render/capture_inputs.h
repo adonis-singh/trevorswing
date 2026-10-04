@@ -6,6 +6,7 @@
 #include <deque>
 #include <filesystem>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
 namespace tse::vk::test {
@@ -112,7 +113,11 @@ inline void LoadBindings(const std::string& dir, const char* file, CaptureDispat
   FILE* f=owner.get();
   if (!f) CaptureFail(("open " + dir + "/" + file).c_str());
   char line[512];
+  std::set<std::string> seen;
   while (std::fgets(line, sizeof line, f)) {
+    // RenderDoc reports one heap view through several reflected aliases (14555 SSS heap65302).
+    // Only byte-identical records collapse; conflicting resources still reach the backend's duplicate guard.
+    if(!seen.insert(line).second)continue;
     char a[64] = {}, b[64] = {}, kind[32] = {}, s1[64] = {}, s2[160] = {}, s3[160] = {};
     uint32_t set, binding, element, w, h, d, layers, mips, gy, gz;
     float aniso, minLod;

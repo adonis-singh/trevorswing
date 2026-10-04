@@ -244,7 +244,9 @@ void checkVoxelEnvironment(Context& context,Programs& gpu,const std::vector<uint
     (*viewport)[34*4]=(*viewport)[34*4+1]=bits(1.f/size);
     std::vector<std::unique_ptr<Programs::DeviceBuffer>> buffers;
     std::vector<std::unique_ptr<Programs::Texture>> textures;
-    for(auto& b:resources.buffers){buffers.push_back(gpu.createBuffer(*b.data));b.resident=buffers.back().get();}
+    Programs::DeviceBuffer* viewportGpu=nullptr;
+    for(auto& b:resources.buffers){buffers.push_back(gpu.createBuffer(*b.data));b.resident=buffers.back().get();
+        if(b.at.set==0&&b.at.binding==0)viewportGpu=b.resident;}
     for(auto& i:resources.images){textures.push_back(gpu.createTexture(i));i.resident=textures.back().get();}
     const auto primary=std::find_if(resources.images.begin(),resources.images.end(),[](const auto& i){return i.at.binding==65;});
     if(primary==resources.images.end())throw std::runtime_error("captured primary fixture view absent");
@@ -258,7 +260,7 @@ void checkVoxelEnvironment(Context& context,Programs& gpu,const std::vector<uint
     auto a=gpu.createTargets(size,size,{}),b=gpu.createTargets(size,size,{});
     std::vector<uint32_t> constants(8),input;resources.buffers.push_back({{0,7},Programs::BufferKind::Uniform,&input});
     resources.buffers.push_back({{0,8},Programs::BufferKind::Uniform,&constants});
-    uint64_t checks=0,changed=0,warmBuilds=0;std::set<uint32_t> written;
+    uint64_t checks=0,changed=0,coloured=0,warmBuilds=0;std::set<uint32_t> written;
     for(uint32_t frame=0;frame<12;++frame){
         const uint32_t axis=frame%3;const bool negative=(frame/3)%2;
         std::array<std::array<float,2>,3> xy{{{-.5f,-.375f},{.5f,-.375f},{-.5f,.625f}}};
@@ -280,6 +282,10 @@ void checkVoxelEnvironment(Context& context,Programs& gpu,const std::vector<uint
         msm2VoxelRasterDepth(native,fixed,services.selectedRaster);
         auto reference=native;reference.vs=&referenceVertex;reference.gs=nullptr;reference.resident=b.get();
         const auto before=gpu.stats();const auto cb=context.begin();gpu.beginBatch(cb);
+        // Keep six captured far-range negative cases; six local voxel-camera cases must read lit GI.
+        // Only fixture clip-range changes. The capture's eye/basis/world/light data remain actual.
+        if(frame==6)(*viewport)[35*4+1]=bits(8.1f);
+        gpu.updateBuffer(*viewportGpu,*viewport);
         for(size_t v=0;v<6;++v){gpu.clearVolume(*actual[v]);gpu.clearVolume(*expected[v]);}
         gpu.clearTargets(*a);gpu.clearTargets(*b);gpu.draw(native,ar);gpu.draw(reference,br);auto owner=gpu.endBatch();
         const auto after=gpu.stats();
@@ -295,6 +301,7 @@ void checkVoxelEnvironment(Context& context,Programs& gpu,const std::vector<uint
             checks+=x.size()/4;
             for(size_t p=0;p<x.size()/8;++p){uint32_t packed[2];std::memcpy(packed,x.data()+p*8,8);
                 if(packed[0]||packed[1]){++frameChanged;written.insert(v);
+                    coloured+=packed[0]!=0||(packed[1]&0xffff0000u)!=0;
                     const size_t x=p%size,y=p/size;
                     const size_t at=(y*size*6+v*size+x)*3;
                     image[at]=uint8_t(32+(packed[0]>>24));image[at+1]=uint8_t(32+(packed[0]>>8));image[at+2]=uint8_t(32+(packed[1]>>24));}}
@@ -308,10 +315,10 @@ void checkVoxelEnvironment(Context& context,Programs& gpu,const std::vector<uint
         if(!output.empty()&&!stbi_write_png((output/("environment"+std::to_string(frame)+".png")).c_str(),size*6,size*size,3,image.data(),size*6*3))
             throw std::runtime_error("regular voxel environment PNG write");
     }
-    if(warmBuilds||written.size()!=6)throw std::runtime_error("regular voxel warm pipeline/axis coverage incomplete");
+    if(warmBuilds||written.size()!=6||!coloured)throw std::runtime_error("regular voxel warm pipeline/axis/lit-colour coverage incomplete");
     std::printf("regular PS_BaseMapMaterialVoxel:12 controlled frames/%llu six-volume+depth words0;19 actual captured globalviews/null99;"
-                "%llu written cells/all6 directions;%u input guards;installed samplers/native pass3 binder;warm pipelines0;no captured voxel draw\n",
-        (unsigned long long)checks,(unsigned long long)changed,guards);
+                "%llu written cells/%llu lit RGB/all6 directions;%u input guards;installed samplers/native pass3 binder;warm pipelines0;no captured voxel draw\n",
+        (unsigned long long)checks,(unsigned long long)changed,(unsigned long long)coloured,guards);
 }
 void checkConservative(Context& context,Programs& gpu,const tse::Msm2FixedStates& fixed) {
     constexpr uint32_t size=8;

@@ -972,6 +972,8 @@ int main(int argc, char** argv) {
   for (const Program& p : kPrograms) {
     const std::vector<uint32_t> ref = msm2test::Precise(msm2::programs::Translate(msm2::programs::ExeProgram(install, p.name)));
     const std::vector<uint32_t> lifted = msm2test::Precise(p.lifted), coverage = msm2test::Precise(p.coverage);
+    if(msm2test::Precise(ref)!=ref||msm2test::Precise(lifted)!=lifted||msm2test::Precise(coverage)!=coverage)
+      Fail("NoContraction fixture decoration is not idempotent");
     std::vector<uint32_t> reached(p.blocks);
     std::vector<uint64_t> hashes;
     for (const Case& c : cases) {
