@@ -1067,3 +1067,20 @@ The scratch audit's output-variable shadow briefly overwrote a31ea0.inc in
 this worktree; recovered intended JSON and restored source byte-exactly to
 the prior clean HEAD (SHA c09a91c1f58c4e3d26db104dac323b09e51120b64b67d809950082ea8c390cc6).
 No such edit was committed, published or tested.
+
+### 2026-10-04 05:43 — actual contact source clocks
+
+Native source timestamp a31cf0 has3 instructions: reads actual G2e97268
+DWORD and writes caller+4c, preserving the native raw EAX result. Cooldown
+97e250 has5 instructions: unsigned G3fa02a0 comparison against caller4e8
+plus1000, SETB changes onlyAL and retains the rest of nativeEAX. Both bodies
+were absent from all retained trees and now use the existing slice API.
+Both execute within native+ported710 instead of controlled fixture answers;
+the obsolete setter/query stand-ins were removed in this change.
+
+Direct20k cases per newroot include raw clocks0/1/999/1000/1001/signed-boundary/
+fffffffe/ffffffff and caller ages0/999/1000/1001/ffffffff. WholeCPU/heap/globals/
+gueststack comparison retains high EAX bytes. Native and portable syntax
+PASS; full shared comparison pending,35 slice roots ported/33 checked.
+No time normalization, synthetic global progression or runtime actor creation.
+Remaining FX/audio/material/virtual services mandatory.
