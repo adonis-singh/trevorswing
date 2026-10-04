@@ -8,6 +8,10 @@ namespace msm2::settings {
 // Native31514a0 reader and314ff30 token. Unwritten bytes belong to the retained parser.
 struct alignas(8) Reader { uint8_t b[0xd98]{}; };
 struct alignas(8) Token { uint8_t b[0x28]{}; };
+//31543f0/31546e0 registered container list and sorted hash table; metadata is runtime DDL.
+struct Container { const char* name; void* object; void* metadata; Container* next; };
+struct ContainerEntry { uint32_t hash,padding; const Container* container; };
+struct alignas(8) Binding { uint8_t b[16]{}; };
 struct Errors {
     virtual ~Errors() = default;
     [[noreturn]] virtual void Fatal(Reader&, const char* message) = 0;  // 3151b60
@@ -16,6 +20,11 @@ struct Errors {
 void DecodeEmbedded(std::span<uint8_t> text, std::array<uint8_t,32>& key);  // 322e077..322e0d0
 uint32_t ProfileHash(const char* name, uint32_t length);  // 3154650 prefix
 bool ProfileActive(const char* name, uint32_t length, std::span<const uint32_t> sortedProfiles);
+void AddProfile(const char* name, uint8_t enabled, uint8_t initialized, int32_t& count, uint32_t* hashes);  //3154000
+Binding* FindContainer(Binding* out, uint32_t hash, const int32_t& count,
+                       const ContainerEntry* const& table);  //31546e0; retained/aliased globals
+bool InitializeReader(Reader&, const char* text, uint64_t bytes, const char* filename,
+                      uint8_t mode, void* context);  //31514a0, including first314ff30
 bool NextToken(Reader&, void* token);  // 314ff30; token can alias reader+118
 bool ReadNumber(Reader&, void* token);  // 31516f0
 bool ReadString(Reader&, void* token, uint32_t mode);  // 31518f0

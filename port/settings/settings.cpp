@@ -20,6 +20,10 @@ constexpr auto CrcTable() {
     return table;
 }
 constexpr auto profileCrc=CrcTable();
+uint32_t ProfileByte(uint32_t hash,uint8_t c) {
+    if (uint8_t(c-'A')<=25) c+=32;
+    return (hash>>8)^profileCrc[c^uint8_t(hash)];
+}
 }
 
 void DecodeEmbedded(std::span<uint8_t> text,std::array<uint8_t,32>& key) {
@@ -35,15 +39,60 @@ void DecodeEmbedded(std::span<uint8_t> text,std::array<uint8_t,32>& key) {
 uint32_t ProfileHash(const char* name,uint32_t length) {
     if (!name || !length) return 0;
     uint32_t hash=0xedb88320;
-    while (length--) {
-        uint8_t c=*name++;
-        if (uint8_t(c-'A')<=25) c+=32;
-        hash=(hash>>8)^profileCrc[c^uint8_t(hash)];
-    }
+    while (length--) hash=ProfileByte(hash,uint8_t(*name++));
     return hash;
 }
 bool ProfileActive(const char* name,uint32_t length,std::span<const uint32_t> profiles) {
     return std::binary_search(profiles.begin(),profiles.end(),ProfileHash(name,length));
+}
+void AddProfile(const char* name,uint8_t enabled,uint8_t initialized,int32_t& count,uint32_t* hashes) {
+    if (!enabled || initialized) return;
+    uint32_t hash=0;
+    if (name && *name) {
+        hash=0xedb88320;
+        while (*name) hash=ProfileByte(hash,uint8_t(*name++));
+    }
+    const int32_t saved=count;
+    for (int64_t i=0;i<saved;++i) if (hashes[i]==hash) return;
+    hashes[int64_t(saved)]=hash;
+    count=std::bit_cast<int32_t>(uint32_t(saved)+1);
+}
+Binding* FindContainer(Binding* out,uint32_t hash,const int32_t& count,const ContainerEntry* const& table) {
+    //31546e6 captures count before zeroing the output; table is loaded afterwards and reread on hit.
+    uint32_t remaining=uint32_t(count);
+    Write<uint64_t>(out->b,0);
+    Write<uint64_t>(out->b+8,0);
+    const auto* entries=table;
+    uint32_t first=0;
+    while (remaining) {
+        const uint32_t middle=remaining>>1;
+        const uint32_t found=first+middle;
+        if (entries[found].hash>hash) remaining=middle;
+        else if (entries[found].hash<hash) { first=found+1; remaining=(remaining-1)>>1; }
+        else {
+            const auto* container=table[found].container;
+            Write(out->b,Read<void*>(reinterpret_cast<const uint8_t*>(container)+8));
+            Write(out->b+8,Read<void*>(reinterpret_cast<const uint8_t*>(container)+0x10));
+            break;
+        }
+    }
+    return out;
+}
+bool InitializeReader(Reader& reader,const char* text,uint64_t bytes,const char* filename,uint8_t mode,void* context) {
+    std::memset(reader.b,0,sizeof reader.b);
+    reader.b[0xd88]=mode;
+    Write(reader.b+0xd90,context);
+    Write(reader.b+8,text+bytes);
+    Write(reader.b,text);
+    Write<uint32_t>(reader.b+0x10,1);
+    if (filename) {
+        const size_t length=std::min<size_t>(std::strlen(filename),255);
+        std::memcpy(reader.b+0x14,filename,length);
+        reader.b[0x14+length]=0;
+    } else reader.b[0x14]=0;
+    reader.b[0x140]=0;
+    Write<uint32_t>(reader.b+0xd48,0);
+    return NextToken(reader,reader.b+0x118);
 }
 
 bool ReadNumber(Reader& reader,void* out) {

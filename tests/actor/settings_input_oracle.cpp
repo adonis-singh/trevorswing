@@ -93,7 +93,7 @@ int main() {
     Write<uint32_t>(localeInfo.data()+8,1);
     crt.patch_jump(0x59660,reinterpret_cast<void*>(&NativeLocale));
     for (const char* name : {"isspace","isdigit"}) exe.set_import(std::string("api-ms-win-crt-string-l1-1-0.dll!")+name,reinterpret_cast<void*>(crt.export_va(name)));
-    for (const char* name : {"memcmp","memcpy","memchr"}) exe.set_import(std::string("vcruntime140.dll!")+name,reinterpret_cast<void*>(crt.export_va(name)));
+    for (const char* name : {"memcmp","memcpy","memchr","memset"}) exe.set_import(std::string("vcruntime140.dll!")+name,reinterpret_cast<void*>(crt.export_va(name)));
     exe.patch_jump(0x3151b60,reinterpret_cast<void*>(&NativeFatal));
     nativeLex=reinterpret_cast<Lex>(exe.at(0x314ff30)); nativeNumber=reinterpret_cast<Lex>(exe.at(0x31516f0));
     nativeString=reinterpret_cast<StringLex>(exe.at(0x31518f0)); nativeUnit=reinterpret_cast<Unit>(exe.at(0x314f7a0));
@@ -225,9 +225,94 @@ int main() {
         if(fatal!=expectedFatal || fatalText!=expectedMessage) {std::printf("FAIL filter fatal %u\n",c);return 1;}
         fatalFilters+=fatal;++filterCalls;
     }
+    using Init=bool(MSABI*)(Reader*,const char*,uint64_t,const char*,uint8_t,void*);
+    const auto nativeInit=reinterpret_cast<Init>(exe.at(0x31514a0));
+    uint64_t initializations=0,filenameAliases=0,inputAliases=0;
+    std::array<char,600> filename{};
+    for(unsigned c=0;c<16000;++c) {
+        const char* sample=samples[c%std::size(samples)];const size_t n=std::strlen(sample);
+        std::memcpy(text.data(),sample,n);std::memset(text.data()+n,0,text.size()-n);
+        const size_t nameSize=Random()%599;
+        for(size_t i=0;i<nameSize;++i)filename[i]='a'+Random()%26;
+        filename[nameSize]=0;
+        Dirty(&reader,sizeof reader);Dirty(&token,sizeof token);
+        const char* input=c%13==0?reinterpret_cast<const char*>(reader.b+0x800):text.data();
+        const char* name=c%17==0?reinterpret_cast<const char*>(reader.b+0x600):c%7==0?nullptr:filename.data();
+        const uint8_t mode=uint8_t(Random());void* context=reinterpret_cast<void*>(Random());
+        savedReader=reader;savedToken=token;
+        const bool expected=nativeInit(&reader,input,n,name,mode,context);
+        expectedReader=reader;expectedToken=token;reader=savedReader;token=savedToken;
+        Equal(InitializeReader(reader,input,n,name,mode,context),expected,c,"initialize");
+        ++initializations;filenameAliases+=name==reinterpret_cast<const char*>(reader.b+0x600);
+        inputAliases+=input==reinterpret_cast<const char*>(reader.b+0x800);
+    }
+    using Add=void(MSABI*)(const char*);
+    const auto nativeAdd=reinterpret_cast<Add>(exe.at(0x3154000));
+    uint64_t profileAdds=0,gatedAdds=0,duplicateAdds=0;
+    std::array<uint8_t,0x220> profileSaved,profileExpected;
+    auto* profileBlock=exe.at(0xc1c3f60);
+    auto* count=reinterpret_cast<int32_t*>(exe.at(0xc1c3f78));
+    auto* hashes=reinterpret_cast<uint32_t*>(exe.at(0xc1c3f80));
+    for(unsigned c=0;c<60000;++c) {
+        const size_t n=Random()%100;for(size_t i=0;i<n;++i)text[i]=char(1+Random()%255);text[n]=0;
+        const char* name=c%17==0?nullptr:text.data();
+        const uint8_t enabled=c%7?uint8_t(1+Random()%255):0;
+        const uint8_t initialized=c%13==0?uint8_t(1+Random()%255):0;
+        Dirty(profileBlock,profileSaved.size());
+        *count=c%61==0?-int32_t(c%3+1):int32_t(Random()%90);
+        const int32_t initialCount=*count;
+        if(initialCount>0 && c%3==0)hashes[c%uint32_t(initialCount)]=nativeHash(name,0xedb88320);
+        exe.ref<uint8_t>(0xa022340)=enabled;exe.ref<uint8_t>(0xc1b3d58)=initialized;
+        if(!enabled || initialized)name=reinterpret_cast<const char*>(1); //unreadable is legal behind these native gates
+        std::memcpy(profileSaved.data(),profileBlock,profileSaved.size());
+        nativeAdd(name);const int32_t expectedCount=*count;
+        std::memcpy(profileExpected.data(),profileBlock,profileExpected.size());
+        std::memcpy(profileBlock,profileSaved.data(),profileSaved.size());
+        AddProfile(name,enabled,initialized,*count,hashes);checks++;
+        if(std::memcmp(profileExpected.data(),profileBlock,profileExpected.size())){std::printf("FAIL profile append %u\n",c);return 1;}
+        ++profileAdds;gatedAdds+=!enabled || initialized;
+        duplicateAdds+=enabled && !initialized && expectedCount==initialCount;
+    }
+    using Lookup=Binding*(MSABI*)(Binding*,uint32_t);
+    const auto nativeLookup=reinterpret_cast<Lookup>(exe.at(0x31546e0));
+    std::array<Container,64> containers,containerSaved,containerExpected;
+    std::array<ContainerEntry,64> entries,entriesSaved,entriesExpected;
+    Binding binding,bindingSaved,bindingExpected;
+    auto* registryCount=reinterpret_cast<int32_t*>(exe.at(0xc1c3d60));
+    auto*& registryTable=exe.ref<const ContainerEntry*>(0xc1c3f70);
+    std::array<uint8_t,32> countSaved,countExpected;
+    uint64_t lookups=0,containerAliases=0,countAliases=0,hits=0;
+    for(unsigned c=0;c<60000;++c) {
+        const int32_t n=int32_t(Random()%65);
+        Dirty(containers.data(),sizeof containers);Dirty(entries.data(),sizeof entries);Dirty(&binding,sizeof binding);
+        for(unsigned i=0;i<entries.size();++i) {entries[i].hash=uint32_t(Random()%128);entries[i].container=&containers[i];}
+        std::sort(entries.begin(),entries.begin()+n,[](const auto& a,const auto& b){return a.hash<b.hash;});
+        uint32_t hash=uint32_t(Random()%256);if(n && c&1)hash=entries[c%uint32_t(n)].hash;
+        Dirty(exe.at(0xc1c3d60),countSaved.size());*registryCount=n;registryTable=entries.data();
+        Binding* out=c%7==0?reinterpret_cast<Binding*>(registryCount):c%7==1?reinterpret_cast<Binding*>(&containers[c%64].object):&binding;
+        containerSaved=containers;entriesSaved=entries;bindingSaved=binding;
+        std::memcpy(countSaved.data(),registryCount,countSaved.size());
+        const auto* expected=nativeLookup(out,hash);
+        containerExpected=containers;entriesExpected=entries;bindingExpected=binding;
+        std::memcpy(countExpected.data(),registryCount,countExpected.size());
+        const bool found=Read<void*>(out->b)!=nullptr;
+        containers=containerSaved;entries=entriesSaved;binding=bindingSaved;
+        std::memcpy(registryCount,countSaved.data(),countSaved.size());
+        const auto* got=FindContainer(out,hash,*registryCount,registryTable);checks+=5;
+        if(got!=expected || std::memcmp(&binding,&bindingExpected,sizeof binding) ||
+           std::memcmp(containers.data(),containerExpected.data(),sizeof containers) ||
+           std::memcmp(entries.data(),entriesExpected.data(),sizeof entries) ||
+           std::memcmp(registryCount,countExpected.data(),countExpected.size())) {std::printf("FAIL container lookup %u\n",c);return 1;}
+        ++lookups;containerAliases+=out==reinterpret_cast<Binding*>(&containers[c%64].object);
+        countAliases+=out==reinterpret_cast<Binding*>(registryCount);hits+=found;
+    }
     std::printf("settings input original: decode201/%llu bytes0, profile60000/%llu checks0; lexer%llu number%llu string%llu unit%llu filter%llu/%llu whole-reader/value/return checks0; units%llu accepted/%llu null/%llu alias, fatalfilters%llu\n",
         (unsigned long long)decodedBytes,(unsigned long long)profileChecks,(unsigned long long)lexerCalls,(unsigned long long)numberCalls,
         (unsigned long long)stringCalls,(unsigned long long)unitCalls,(unsigned long long)filterCalls,(unsigned long long)checks,
         (unsigned long long)acceptedUnits,(unsigned long long)nullUnits,(unsigned long long)aliasUnits,(unsigned long long)fatalFilters);
+    std::printf("settings bootstrap original: initialize%llu/%llu filenamealiases/%llu inputaliases; profileadds%llu/%llu gated/%llu duplicate; containerlookups%llu/%llu objectaliases/%llu countaliases/%llu hits; all whole-buffer/return checks0\n",
+        (unsigned long long)initializations,(unsigned long long)filenameAliases,(unsigned long long)inputAliases,
+        (unsigned long long)profileAdds,(unsigned long long)gatedAdds,(unsigned long long)duplicateAdds,
+        (unsigned long long)lookups,(unsigned long long)containerAliases,(unsigned long long)countAliases,(unsigned long long)hits);
     std::printf("lexer observed kinds:");for(unsigned i=0;i<kinds.size();++i)if(kinds[i])std::printf(" %u:%llu",i,(unsigned long long)kinds[i]);std::puts("");
 }
