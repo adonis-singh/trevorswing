@@ -2,6 +2,7 @@
 #include <bit>
 #include <cstring>
 #include <stdexcept>
+#include <utility>
 
 namespace tse::boot {
 namespace {
@@ -24,6 +25,12 @@ bool generationMatches(uint64_t record,uint32_t handle){
     const auto generation=uint16_t(handle>>16);
     // Native generation0/ffff accept a truncated or special handle.
     return uint16_t(generation-1u)>0xfffdu||generation==read<uint16_t>(record,0x1a);
+}
+template<class F,class... A>decltype(auto) required(F& f,const char* name,A&&... args){
+    if(!f)throw std::logic_error(name);return f(std::forward<A>(args)...);
+}
+void pair(uint64_t p,unsigned off,uint64_t value){
+    write(p,off,std::array<uint64_t,2>{value,value});
 }
 }
 uint32_t allocateInputUserHandle(uint64_t object,uint64_t shared,uint32_t type,
@@ -83,6 +90,101 @@ uint64_t freeInputUserHandle(uint32_t handle,InputUserHandleState& state){
     state.error=0xc0000008;
     if(state.currentThread)write(state.currentThread,0x170,uint32_t(0xc0000008));
     return 0;
+}
+uint64_t createInputWindow(uint64_t parent,uint64_t owner,uint32_t atom,uint64_t instance,
+                           uint64_t clientPointer,uint64_t& currentThread,
+                           InputUserHandleState& handles,InputUserHandleServices& handleServices,
+                           InputWindowServices& services){
+    auto current=[&]{if(!currentThread)throw std::logic_error("input window current server thread required");return currentThread;};
+    const auto desktop=required(services.threadDesktop,"input window desktop required",current(),uint32_t(2));
+    if(!desktop)return 0;
+    int32_t extraBytes;
+    std::array<uint8_t,16> descriptor;
+    const auto type=required(services.grabClass,"input window class registry required",read<uint64_t>(current(),0x88),atom,instance,extraBytes,descriptor);
+    if(!type){required(services.releaseObject,"input window reference release required",desktop);return 0;}
+    uint64_t window=0;
+    auto fail=[&]{
+        if(window){
+            if(const auto handle=read<uint32_t>(window,0x88)){
+                handles.currentThread=currentThread;freeInputUserHandle(handle,handles);write(window,0x88,uint32_t(0));
+            }
+            required(services.releaseObject,"input window reference release required",window);
+        }
+        required(services.releaseObject,"input window reference release required",desktop);
+        required(services.releaseClass,"input window class reference release required",type);
+        return uint64_t(0);
+    };
+    if(!parent){
+        if(required(services.desktopClass,"input desktop class query required",type))parent=read<uint64_t>(desktop,0x78);
+        else if(required(services.messageClass,"input message class query required",type)){
+            if(read<uint64_t>(desktop,0x80))parent=read<uint64_t>(desktop,0x78);
+        }else{
+            parent=read<uint64_t>(desktop,0x78);
+            if(!parent){
+                handles.error=0xc0000022;
+                if(currentThread)write(currentThread,0x170,uint32_t(0xc0000022));
+                return fail();
+            }
+        }
+    }
+    if(parent&&read<uint64_t>(parent,0x98)!=desktop){
+        handles.error=0xc0000022;
+        if(currentThread)write(currentThread,0x170,uint32_t(0xc0000022));
+        return fail();
+    }
+    window=required(services.allocateWindowObject,"input native window object allocation required");
+    if(!window)return fail();
+    write(window,0x48,parent?required(services.grabObject,"input window parent reference required",parent):uint64_t(0));
+    write(window,0x50,owner?read<uint32_t>(owner,0x88):uint32_t(0));
+    write(window,0xa0,type);write(window,0x110,clientPointer);write(window,0xa8,atom);
+    write(window,0x90,std::array<uint64_t,2>{currentThread,desktop});
+    pair(window,0xf0,0);pair(window,0x160,0);
+    write(window,0x118,uint8_t((read<uint8_t>(window,0x118)&0xe0u)|1u));
+    pair(window,0x58,window+0x58);pair(window,0x68,window+0x68);
+    // Installed immutable empty_rect96f20 is four authored zero DWORDs.
+    for(unsigned off:{0xe0,0xd0,0xc0,0xb0})write(window,off,std::array<uint32_t,4>{});
+    write(window,0x100,uint64_t(0));write(window,0x108,uint64_t(0));
+    write(window,0x128,uint32_t(0x60));
+    for(unsigned off:{0x130,0x138,0x140,0x148,0x150})write(window,off,uint64_t(0));
+    write(window,0x158,uint32_t(0));
+    const auto shared=required(services.allocateShared,"input window shared allocation required",uint32_t(0x18));
+    write(window,0x168,shared);if(!shared)return fail();
+    const auto sequence=read<uint64_t>(shared-16);
+    if(sequence&1)throw std::logic_error("input window shared writer active");
+    write(shared-16,0,sequence+1);write(shared,0,descriptor);write(shared,0x10,uint32_t(0x12));
+    if(read<uint64_t>(shared-16)!=sequence+1)throw std::logic_error("input window shared writer changed");
+    write(shared-16,0,sequence+2);
+    if(extraBytes){
+        const auto memory=required(services.allocateMemory,"input window extra allocation required",int64_t(extraBytes));
+        write(window,0x160,memory);if(!memory)return fail();
+        if(extraBytes<0)throw std::logic_error("input window negative class extra size unsupported");
+        std::memset(reinterpret_cast<void*>(memory),0,size_t(extraBytes));write(window,0x158,uint32_t(extraBytes));
+    }
+    handles.currentThread=currentThread;
+    const auto handle=allocateInputUserHandle(window,read<uint64_t>(window,0x168),1,handles,handleServices);
+    write(window,0x88,handle);if(!handle)return fail();write(window,0xac,handle);
+    if(parent){
+        const auto parentOwner=read<uint64_t>(parent,0x90);
+        if(parentOwner&&parentOwner!=currentThread&&read<uint64_t>(parent,0x48)){
+            if(!required(services.attachThreadInput,"input parent thread attachment required",current(),parentOwner))return fail();
+        }else if(!read<uint64_t>(current(),0xc0)){
+            if(!required(services.initializeThreadQueue,"input thread queue initialization required",current()))return fail();
+        }
+        const auto list=parent+0x68,link=window+0x78,next=read<uint64_t>(list);
+        write(link,0,std::array<uint64_t,2>{next,list});write(next,8,link);write(list,0,link);
+    }else{
+        if(!read<uint64_t>(current(),0xc0)&&!required(services.initializeThreadQueue,"input thread queue initialization required",current()))return fail();
+        pair(window,0x78,window+0x78);
+        if(required(services.desktopClass,"input desktop class query required",type)){
+            if(read<uint64_t>(desktop,0x78))throw std::logic_error("input desktop already owns a window");
+            write(desktop,0x78,window);
+            required(services.defaultDesktop,"input process default desktop provider required",read<uint64_t>(current(),0x88),desktop,read<uint32_t>(current(),0x240));
+        }else{
+            if(read<uint64_t>(desktop,0x80))throw std::logic_error("input desktop already owns a message window");
+            write(desktop,0x80,window);
+        }
+    }
+    write(current(),0x250,read<uint32_t>(currentThread,0x250)+1u);return window;
 }
 struct InputServerHandles::Storage {
     int32_t count=0;

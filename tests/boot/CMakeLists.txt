@@ -155,6 +155,15 @@ target_compile_definitions(boot_input_driver_portable_test PRIVATE TSE_SIMD_PORT
 target_link_libraries(boot_input_driver_portable_test PRIVATE tse_boot)
 add_test(NAME boot_input_driver_portable_test COMMAND boot_input_driver_portable_test
   $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/lib/wine/x86_64-unix/winex11.so)
+add_executable(boot_input_window_test input_window.cpp)
+target_link_libraries(boot_input_window_test PRIVATE tse_boot)
+add_test(NAME boot_input_window_test COMMAND boot_input_window_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
+add_executable(boot_input_window_portable_test input_window.cpp ../../engine/src/boot/input_server.cpp)
+target_compile_definitions(boot_input_window_portable_test PRIVATE TSE_SIMD_PORTABLE)
+target_link_libraries(boot_input_window_portable_test PRIVATE tse_boot)
+add_test(NAME boot_input_window_portable_test COMMAND boot_input_window_portable_test
+  $ENV{HOME}/.local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver)
 add_executable(boot_messages_test messages.cpp)
 target_link_libraries(boot_messages_test PRIVATE tse_boot)
 add_executable(boot_startup_registry_test startup_registry.cpp ../math/pe.cpp)
