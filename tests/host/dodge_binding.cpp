@@ -329,7 +329,8 @@ void lifecycle(const char* graph, const char* assets, const AirTuning& air, cons
     check(trace.count("hint") && trace.count("push") && trace.count("clamp"), "native Dodge motion providers");
     check(anim.heroGraph().Current(0)->rate == 1, "Dodge rate override");
     check(get<uint8_t>(driver.image(), 0x3cc) == 1, "Dodge facing updated once");
-    const auto normal = driver.jumpTemplate(kJumpSwing);
+    auto normal = driver.jumpTemplate(kJumpSwing);
+    normal.f80 = 0;  // controlled eligible Jump; the snapshot's request may retain a transition hold.
     driver.enterJumpData(kJumpSwing, normal, f);
     check(!driver.dodging() && get<uint32_t>(manager.b, 0x1d30) == 0, "native Dodge exit retained state");
     check(trace.at("hintClear") < trace.at("baseExit") && trace.at("baseExit") < trace.at("release") &&
@@ -342,6 +343,11 @@ void lifecycle(const char* graph, const char* assets, const AirTuning& air, cons
     driver.tm().facing = driver.tm().dodgeInput = {0, 0, 1};
     Hooks hooks;
     trace.calls.clear();
+    check(get<float>(manager.b, 0x1cf4) > 0, "native cooldown retained after exit");
+    driver.check(f, hooks);
+    check(!driver.dodging() && trace.count("request") == 0 && trace.count("consume") == 0,
+          "native live manager cooldown eligibility");
+    put(manager.b, 0x1cf4, 0.0f);  // controlled elapsed cooldown input, no runtime state patch
     driver.check(f, hooks);
     check(driver.dodging() && trace.count("request") == 1 && trace.count("consume") == 1,
           "native Jump transition route");
