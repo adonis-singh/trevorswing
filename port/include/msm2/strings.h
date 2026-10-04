@@ -3,6 +3,13 @@
 #include <cstdint>
 #include <cstring>
 namespace msm2 {
+// 3098730: negative references use their signed low32 offset from this field.
+inline const void* RelativeData(const void* field) {
+    uint64_t value;std::memcpy(&value,field,sizeof value);
+    if(std::bit_cast<int64_t>(value)<0)
+        value=uintptr_t(field)+uint64_t(int64_t(std::bit_cast<int32_t>(uint32_t(value))));
+    return reinterpret_cast<const void*>(uintptr_t(value));
+}
 //Native identical30cfaf0/30cfb30: last nonempty path component, retaining its start across trailing separators.
 inline const char* PathBasename(const char* text) {
     if(!text)return nullptr;

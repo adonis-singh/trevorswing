@@ -53,6 +53,7 @@ bool ReleaseMemoryPages(void* address,PageMemoryEnv&);  //3134190, page/name arg
 struct HeapState {
     const uint8_t* const* types;const uint32_t& limitedMode;  //837c688/a019448;live native providers
 };
+uint64_t MemoryBudget(const void* configuredArray,const char* name);  //30f7cc0;actual c1c4858 array/count, row32 hash+c/bytes+10
 struct HeapEnv {
     virtual ~HeapEnv() = default;
     virtual uint64_t Reserve(void* callback,void* parent) = 0;  //backend+48

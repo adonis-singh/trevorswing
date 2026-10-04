@@ -1,4 +1,5 @@
 #include "msm2/settings.h"
+#include "msm2/strings.h"
 #include <bit>
 #include <cstring>
 
@@ -18,6 +19,18 @@ uint32_t PageProtection(uint32_t flags) {
     default:return 0;
     }
 }
+}
+
+uint64_t MemoryBudget(const void* configuredArray,const char* name) {
+    const uint32_t hash=NameHash(name);
+    const auto* rows=static_cast<const uint8_t*>(msm2::RelativeData(configuredArray));
+    const int32_t count=Read<int32_t>(static_cast<const uint8_t*>(configuredArray)+8);
+    for(int64_t i=0;i<count;++i)if(Read<uint32_t>(rows+i*32+0xc)==hash) {
+        // Original316cb90 resolves the retained array again after the search.
+        rows=static_cast<const uint8_t*>(msm2::RelativeData(configuredArray));
+        return Read<uint64_t>(rows+uint64_t(uint32_t(i))*32+0x10);
+    }
+    return 0;
 }
 
 void* ReserveMemoryPages(uint64_t pageSize,uint64_t pages,uint32_t flags,const char* name,PageMemoryEnv& env) {
