@@ -138,6 +138,22 @@ struct ActorAssetServices : AssetNameServices {
 void InitializeActorAsset(void* record,const ActorAssetConstants&,AssetNameServices&);  //28a7150;retained0x90-byte record
 bool PlaceActorAsset(void* record,void* dat1,uint32_t flags,const ActorAssetConstants&,ActorAssetServices&);  //28a6e30
 void DestroyActorAsset(void* record,const ActorAssetConstants&,ActorAssetServices&);  //28a7080
+struct AssetReferenceState {
+    void* const& bundleRecord;  //9f740e8, requires native ready byte4
+    const void* excludedManagers[2];  //9f9ace0/9f103f0, actual manager identities
+};
+struct AssetReferenceServices {
+    virtual ~AssetReferenceServices()=default;
+    virtual void* ManagerByKind(uint32_t kind)=0;  //295d6f0; actual static manager mapping
+    virtual void* BundleEntry(void* bundleRecord,uint32_t id)=0;  //2d54400
+    virtual bool AcquireBundle(void* entry,const char* name,void* parent,void* origin)=0;  //2965440
+    virtual void ReleaseBundle(void* entry)=0;  //29655c0
+    virtual void* AcquireRecord(void* manager,uint64_t id,const char* name,void* parent,void* origin)=0;  //2961000;consumer/policy0
+    virtual void ReleaseRecord(void* manager,void* record)=0;  //29618e0, actual retained reference state
+};
+bool PlaceAssetReference(void* reference,uint64_t id,const char* name,uint32_t kind,
+                         void* parent,void* origin,const AssetReferenceState&,AssetReferenceServices&);  //2964f50,24-byte reference
+void DestroyAssetReference(void* reference,const AssetReferenceState&,AssetReferenceServices&);  //2964de0;stale identities do not release
 struct AssetStorageServices : UidMapServices {
     virtual void* AllocateAssetStorage(uint64_t bytes,uint32_t alignment,const char* purpose)=0;  //2af4460
 };
