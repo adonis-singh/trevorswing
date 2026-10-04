@@ -1873,6 +1873,10 @@ Published28c3a3017 Linux/WindowsPASS:originalcallback1,600,000 calls/1,600,000 s
 Published a0392b829 binds actualXInput provider throughoriginalIAT2/3; vehicle/lead own originaladapter and actualSDLproducer. Published efa75021d nativeposted queue/guestWait/Peek passes61 originalMSG48+outputguards/newness/productionGPR/XMM/stack/error/lifetime checks0; a peekedoldmessage cannotwake, a reallaterpost wakes theparkedguest. TheactualSDL/nativepostedmessage producer remainsmandatory; sourceclock/point are not synthesized, system/key/timer/paint and lifecycle conversions remainrequired. Evidence scratch/engine-ambient/boot/{window-flags,message}-shared.log,boot-flags-shared.log and originalprobe/window-messages.out.
 
 
+## 2026-10-04 03:09 — Native window geometry and message contract (engine-ambient)
+
+Published5810a111b actualSDL/UI window checks20creations/2GPUpaints/2497 guardedcontracts0, including112originalposition-default routes,273 DPIpointcalls and48 liveMonitorFromWindow calls. Native rectangle-store1c39340 originalcallback1.7Mchecks0 on9e267b853; earlymonitor-null tail checked, fullmonitor-manager paths stillrequired. ActualGPU/UIstartup paints then stops at missingposted source; fullboot has NEVERreturned. Published139fe8f41 nativeposted/WM_CHAR contracts66productionGPR/XMM/stack/error/wholeMSG checks0. Native keytranslation/newCHAR queueclock and fullShow/focus/erase lifecycle remainrequired. Details docs/log/engine-ambient.md; no runtime/Feel claim.
+
 ## 2026-10-04 02:29 physics-runtime: public native state boundaries
 
 Shared1064f4be62137b7c057dcdffcce96dd723e9c9c3 public simulator fullCPU/

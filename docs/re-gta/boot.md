@@ -760,4 +760,27 @@ SDL UI operations must collect actualevents while guestmessage state changes and
 
 `WaitMessage` first polls the actualsource. Withnewqueuebits it returns1 without consuming the message/newness. Otherwise the owningguest parks and otherready nativeworkers continue. A parkedworker resumes onlyonnewposted messages; no elapsed-time wake or unconditionalsuccess exists. When allguests wait indefinitely, bounded actualsource waits can publish events on the serialized turn. `PeekMessageW` currentlysupports onlynativeboot's unfiltered HWND0/PM_REMOVE1 and measuredPM_NOREMOVE0; unsupportedfilters/flags reject. It clearsnewness, preserves all48bytes onempty, or copies/removes the nextnativeMSG. Nativeposted-thread messages leave LastError1400 on success; window-message validation/error semantics remain an explicit required boundary and reject beforequeue removal/outputwrites. Runtime SDL/native-message producer is not implemented by the controlledprobe provider. No completeevent-loop/input/boot-return claim.
 
-Posted-messageCPU boundary publicationefa75021d passes61 production/native-capture guards0. Originalvalidwindow WM_APP23 probe adds livewindowvalidation:successfulPeek preservesLastError (nullthreadpeek sets1400); thecomplete48-byte nativeMSG hasDWORD+c=1 for thisUnicodewindow,0 for thread messages. Do not inferpaddingzero generally. Nativecustom-messageTranslate returns0/preserveserror. Dispatchpassesfull64-bitWPARAM/LPARAM toitsprocedure andretains64-bitLRESULT,withouttouchingmessage bytes. Nullthreadcustom dispatchreturns0/preserveserror; destroyedwindowcustom dispatchreturns0/error1400withoutprocedurecall. Same-threadlivewindow validation and theseWM_APP edges arehosted; system/key/timer/paint dispatch stillrejects untilitsowncontract isimplemented. The actualSDL/nativeposted-message producer isstillrequired; thecontrolledprobe sourceis test-only.
+Posted-messageCPU boundary publicationefa75021d passes61 production/native-capture guards0. Originalvalidwindow WM_APP23 probe adds livewindowvalidation:successfulPeek preservesLastError (nullthreadpeek sets1400); thecomplete48-byte nativeMSG hasDWORD+c=1 in that capture and0 for thread messages. Later key-message captures vary0/5555 on the sameUnicodewindow: +c is indeterminatepadding, not aUnicode tag. Preserve capturedbytes; do not inferpaddingzero generally. Nativecustom-messageTranslate returns0/preserveserror. Dispatchpassesfull64-bitWPARAM/LPARAM toitsprocedure andretains64-bitLRESULT,withouttouchingmessage bytes. Nullthreadcustom dispatchreturns0/preserveserror; destroyedwindowcustom dispatchreturns0/error1400withoutprocedurecall. Same-threadlivewindow validation and theseWM_APP edges arehosted; system/key/timer/paint dispatch stillrejects untilitsowncontract isimplemented. The actualSDL/nativeposted-message producer isstillrequired; thecontrolledprobe sourceis test-only.
+
+### Window geometry and message-clock continuation (2026-10-04 03:09)
+
+The expanded geometry source has16 hidden/visible framed/popup windows,112
+position-default routes,273 guarded DPI-point calls and48 live monitor calls.
+DPI96 conversion does not change the POINT; inclusive actual outer bounds decide
+BOOL. Other DPI scales remain required. MonitorFromWindow returns the opaque
+identity bound to the sole actual SDL display; multiple displays remain required.
+Native rectangle-store1c39340 and its monitor-change tail are translated whole.
+Shared callback checks1.7M original object/global/stack cases0; monitor-null is
+the checked early tail edge, not full monitor-manager initialization proof.
+Shared5810a111b actual window check20creations/2GPUpaints/2497contracts0.
+Startup paints then stops at the required posted source, never returns.
+
+Original --window-key-messages checks controlled PostMessage+SetKeyboardState,
+not physical input. Translate(WM_CHAR102) returns1/preserves the whole input and
+error; key translation queues a new CHAR timestamp/point. MSG+c is undefined
+padding, not Unicode metadata. Shared139fe8f41 messages66 guardedchecks0.
+Renderer retains actual X11 keyboard event time/rootpoint with explicit clock
+provenance; native clock conversion remains open. Initial native Show/focus/
+nonclient paint/erase callbacks remain required before physical SDL events can
+be folded into the posted queue. No recorded lifecycle replay or empty provider
+may replace those callbacks.
