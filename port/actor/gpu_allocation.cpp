@@ -96,7 +96,7 @@ void* AllocateGpuResource(void* owner,const void* heap,uint32_t initialState,con
                         void* allocation=services.AllocateFromPool(pool,description,heapFlags,clear,poolClass,options);
                         services.Unlock(pool);
                         if(!allocation)return nullptr;
-                        Write<uint16_t>(allocation,0x6a,uint16_t(Read<uint16_t>(allocation,0x6a)|uint16_t(uint32_t(0x100)<<(initialState&31))));
+                        Write<uint16_t>(allocation,0x6a,uint16_t(Read<uint16_t>(allocation,0x6a)|uint16_t(uint32_t(0x100)<<(current&31))));
                         return allocation;
                     }
                 }
