@@ -3562,6 +3562,17 @@ order0,2550aliases/18510notifications/33305deletes. Original parent+name setters
 intact; allocator/catalogue/free-slot/insertion services required. Typed resource/
 Scene/loader/components/Game Actor stillopen,noFeel. Evidence actor-create.
 
+### 2026-10-04 16:01 — Native component type graph and metadata
+
+anim-blend ports full29bfdf0, Prius metadata29baad0 and shared static type/
+dependency writers. Actual registration graph, DDL registry/UID and heaps remain
+caller-owned; no class/vtable/startup or Game identity fabricated. Shared
+190663006 Linux/Windows+12/12PASS: eachnativeportable434536 builder/order +
+720002 metadata/string/fault checks0,3000 original registration→Build→CRC/map
+chains and8 unchanged regressions70.48s. Native endpoint fault fixed, initial
+failed fixtures retained; isolated-RNG e788b799b Linux/Windows+4/4PASS4.32s.
+components/{types-final,metadata-complete}-*.log; no wholegraph/Feel claim.
+
 ### 2026-10-04 12:25 — Native component registry bootstrap
 
 anim-blend ports full29bfcc0 with required type builder/permanent allocation

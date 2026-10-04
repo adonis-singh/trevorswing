@@ -2289,3 +2289,54 @@ input cases/counters retained. Evidence components/bootstrap-* and exact
 published CTest LastTest.log. Actual component class/metadata producer29bfdf0
 is now assigned here by lead12:21; heap/Actor/Game binding stays lead-owned.
 No actual class startup, Game Actor, wholegraph or Feel claim.
+
+
+## 2026-10-04 16:01 — Component type graph and Prius metadata
+
+`port/actor/types.cpp` implements full native29bfdf0. Required scratch begin/end,
+permanent/scratch allocation, metadata initialization and diagnostic services
+preserve caller ownership. Registered linked classes become an ordered table
+through native0x40 temporary nodes, inheritance children and explicit dependency
+edges. The fixed ten-level native DFS, reverse topological stack order, partial
+failure writes, live count/global rereads and signed capacity arithmetic are
+retained. Native DIV by zero remains an explicit fault; normal failure runs the
+scratch destructor. No allocator, registered class graph or startup object is
+fabricated.
+
+InitializeType29baad0 builds className+Prius in native256-byte scratch, queries
+canonical settings::NameHash/LookupStruct and uses the first non-base ancestor
+schema only when own schema is absent. Actual C14E4B0 registry and BAE48AC UID
+are inputs. BoundedLength3082be0 and CopyBounded30822a0 now live in the existing
+msm2/strings.h, after lead15:41 and character-audio12:30 narrow transfer ACKs;
+PathBasename is unchanged and audio consumer replacement stays audio-owned.
+The bounded helper preserves native endpoint reads, including the fault at a
+protected limit byte. The copy only writes payload+NUL, retaining untouched tail.
+
+RegisterType29bfb00/29bfb60 and RegisterDependency29bfb30/29bfb90 each share
+one implementation. Actual startup gate9F017B8 and BAE4930/38/40 are caller
+references; wrapping count increment, disabled dependency gate and empty-head
+no-write link edges remain exact. Actual per-class static constructors/vtables
+and DDL/heap/startup producers still must supply those records. This is not a
+Game Actor or whole-graph/Feel verification.
+
+Shared190663006 Linux/all targets+Windows plugin passed. Native+portable four
+new tests PASS4.17s: each23192 builder roots/434536 wholeheap/global/result/order
+checks0;3000 original static-registration→Build→original names/CRC/registry
+chains,33205 retained schema pointers and zero controlled metadata answers.
+Direct registration covers30000 types+30000 dependency roots,4286 disabled
+gates,1766 count wraps and16000 empty-head retained links. Metadata100000
+string pairs+2 protected-bound guards+60000 schemas/720002 checks0,45226
+truncations,31779 own/15323 fallback/11888 absent schemas,90000 base skips,
+1010 native DIVs. Eight unchanged component/reference/registry/ActorAsset/
+Settings tests PASS70.48s. Final shared e788b799b Linux/Windows+new4/4PASS4.32s preserves all
+original builder cases using isolated registration RNG;7382 successes,15683
+normal failures,127 native DIVs and192 retained builder chains. Source bodies
+match the prior12-test pin; eight unchanged regressions are not repeated.
+
+Initial metadata-tests.log endpoint failure retained; corrected volatile read
+passes protected-byte proof. metadata-bound-tests.log abort was the fixture's
+coverage assertion: destination capacity had been linked to source length and
+never truncated. Independent capacities fix coverage without changing outputs.
+Initial GDB in metadata-bound-abort.log is retained. Authoritative positive
+logs components/metadata-complete-{headcheck,tests,regression}.log and exact
+published CTest LastTest.log. No game/capture/render was launched.
