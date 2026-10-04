@@ -24,7 +24,8 @@ add_executable(settings_input_portable settings_input_oracle.cpp ${PROJECT_SOURC
     ${PROJECT_SOURCE_DIR}/port/settings/settings.cpp ${PROJECT_SOURCE_DIR}/port/settings/assign.cpp
     ${PROJECT_SOURCE_DIR}/port/settings/select.cpp ${PROJECT_SOURCE_DIR}/port/settings/heap.cpp
     ${PROJECT_SOURCE_DIR}/port/settings/arena.cpp
-    ${PROJECT_SOURCE_DIR}/port/assets/installed_image.cpp)
+    ${PROJECT_SOURCE_DIR}/port/assets/installed_image.cpp
+    ${PROJECT_SOURCE_DIR}/port/assets/settings_source.cpp)
 target_include_directories(settings_input_portable PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing
     ${PROJECT_SOURCE_DIR}/port/include ${PROJECT_SOURCE_DIR}/engine/include)
 target_compile_definitions(settings_input_portable PRIVATE TSE_SIMD_PORTABLE=1)

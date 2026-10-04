@@ -2,6 +2,7 @@
 // Imported character/string operations use the installed Wine UCRT; its locale provider is controlled.
 #include "msm2/settings.h"
 #include "msm2/installed_image.h"
+#include "msm2/settings_source.h"
 #include "tse/simd.h"
 #include "pe.h"
 #include <algorithm>
@@ -1054,6 +1055,14 @@ int main() {
     const std::string home=std::getenv("HOME");
     auto exe=ts::PeImage::load(home+"/Games/MSM2/Spider-Man2.exe");
     msm2::assets::InstalledImage sourceImage(home+"/Games/MSM2");
+    msm2::assets::SettingsSource loadedSource(sourceImage);
+    const void* retainedSourceMetadata=loadedSource.sceneSelectorMetadata();
+    const uint8_t* retainedSourceText=loadedSource.text().data();
+    msm2::assets::SettingsSource installedSettings(std::move(loadedSource));
+    loadedSource=std::move(installedSettings);installedSettings=std::move(loadedSource);
+    if(installedSettings.sceneSelectorMetadata()!=retainedSourceMetadata || installedSettings.text().data()!=retainedSourceText) {
+        std::puts("FAIL installed Settings moved ownership");return 1;
+    }
     constexpr std::pair<uint32_t,uint32_t> installedRanges[]={{0xa003090,0xb0},{0xa018890,512},{0x5d43fc0,64},
         {0xa0282f0,0x16481},{0xa0282d0,32},{0x37329f,16}};
     uint64_t installedRangeBytes=0;
@@ -1110,6 +1119,9 @@ int main() {
         decodedBytes+=embeddedSize+32;
     }
     decoded=installed; auto key=installedKey; DecodeEmbedded(decoded,key); decoded.resize(decoded.size()+32,0);
+    if(installedSettings.text().size()!=embeddedSize || std::memcmp(installedSettings.text().data(),decoded.data(),embeddedSize)) {
+        std::puts("FAIL installed Settings full decoded source");return 1;
+    }
     // The installed text stays private; no token text or credentials are printed or committed.
     LexerCase(reinterpret_cast<const char*>(decoded.data()),embeddedSize,0,true);
     LexerCase(reinterpret_cast<const char*>(decoded.data()),embeddedSize,1,false);
@@ -1467,6 +1479,15 @@ int main() {
     const auto* sceneType=exe.at(0xa003090);
     const auto* sceneNames=Read<const char* const*>(sceneType+0x60);
     const uint16_t sceneFields=Read<uint16_t>(sceneType+0x18);
+    const auto* sourceScene=static_cast<const uint8_t*>(installedSettings.sceneSelectorMetadata());
+    for(const auto& [offset,stride]:{std::pair<uint32_t,uint32_t>{0x58,4},{0x68,1},{0x70,1},{0x80,4},{0x88,4}}) {
+        if(std::memcmp(Read<const void*>(sourceScene+offset),Read<const void*>(sceneType+offset),uint64_t(sceneFields)*stride)) {
+            std::printf("FAIL installed Scene rebased table%x\n",offset);return 1;
+        }
+    }
+    for(uint32_t offset:{0u,0x30u,0x38u,0x40u,0x50u,0x60u,0x78u})if(Read<uint64_t>(sourceScene+offset)) {
+        std::puts("FAIL installed Scene exposed unsupported native pointer");return 1;
+    }
     uint64_t installedSceneSelectors=0;
     for(unsigned c=0;c<sceneFields;++c) {
         InitializeReader(reader,"",0,nullptr,0,nullptr);
@@ -3198,6 +3219,7 @@ int main() {
     if(actorMaxIndex<0) {std::puts("FAIL installed ActorMax metadata");return 1;}
     const auto* actorMaxField=FieldAddress(sceneType,uint32_t(actorMaxIndex),parsedScene.b);
     const char* installedProfile=reinterpret_cast<const char*>(exe.at(0x52f48e8));
+    if(installedSettings.projectProfile()!=installedProfile) {std::puts("FAIL installed Settings profile source");return 1;}
     constexpr uint8_t nativeProfileCall[]{0x48,0x8d,0x0d};
     if(std::memcmp(exe.at(0x37329f),nativeProfileCall,3) ||
        uint64_t(exe.base+0x3732a6)+int64_t(exe.ref<int32_t>(0x3732a2))!=uint64_t(installedProfile)) {
@@ -3213,13 +3235,16 @@ int main() {
         ConstructSceneSettings(parsedScene);ResetSceneSettings(parsedScene);
         const auto sceneSaved=parsedScene;
         fatal=false;fatalText.clear();notices.clear();parserRunMode=1;tse::simd::setcsr(0x1f80);
+        sceneContainer.metadata=const_cast<uint8_t*>(sceneType);
         const int32_t expected=nativeLoadBuffer(reinterpret_cast<const char*>(decoded.data()),embeddedSize,"embedded",nullptr,nullptr,c/8,nullptr);
         const auto sceneExpected=parsedScene;const auto expectedNotices=notices;
         const bool expectedFatal=fatal;const auto expectedText=fatalText;
         parsedScene=sceneSaved;fatal=false;fatalText.clear();notices.clear();parserRunMode=2;tse::simd::setcsr(0x1f80);
-        const int32_t got=LoadBuffer(reinterpret_cast<const char*>(decoded.data()),embeddedSize,"embedded",nullptr,nullptr,c/8,nullptr,sceneParser);
-        checks+=5;
-        if(got!=expected || std::memcmp(&parsedScene,&sceneExpected,sizeof parsedScene) || notices!=expectedNotices || fatal!=expectedFatal || fatalText!=expectedText) {
+        sceneContainer.metadata=const_cast<void*>(installedSettings.sceneSelectorMetadata());
+        const int32_t got=LoadBuffer(reinterpret_cast<const char*>(installedSettings.text().data()),installedSettings.text().size(),"embedded",nullptr,nullptr,c/8,nullptr,sceneParser);
+        checks+=6;
+        if(got!=expected || std::memcmp(&parsedScene,&sceneExpected,sizeof parsedScene) || notices!=expectedNotices || fatal!=expectedFatal || fatalText!=expectedText ||
+           installedSettings.actorMax(parsedScene)!=Read<int32_t>(actorMaxField)) {
             std::printf("FAIL installed Scene parse%u result%d/%d scene+%zx warnings%zu/%zu fatal%d/%d\n",c,got,expected,
                 Difference(parsedScene.b,sceneExpected.b,sizeof parsedScene),notices.size(),expectedNotices.size(),fatal,expectedFatal);return 1;
         }
@@ -3263,10 +3288,12 @@ int main() {
         std::memcpy(bootstrapModule.data(),path,std::strlen(path)+1);
         for(unsigned i=0;i<bootstrapNames.size();++i)bootstrapNames[i]=bootstrapProfiles[(c+i)%std::size(bootstrapProfiles)];
         const auto savedNames=bootstrapNames;Dirty(bootstrapText.data(),bootstrapText.size());
-        const int32_t count=c%19==0?INT32_MIN:int32_t(c%19)-3;
-        const char* const* names=count<=0?reinterpret_cast<const char* const*>(1):bootstrapNames.data();
-        const char* text=c%13==0?nullptr:reinterpret_cast<const char*>(bootstrapText.data());
-        const uint64_t bytes=c%17==0?UINT64_MAX:uint64_t(c)*7;
+        const bool installedSource=c<64;
+        const char* installedNames[]{"game",installedProfile};
+        const int32_t count=installedSource?2:c%19==0?INT32_MIN:int32_t(c%19)-3;
+        const char* const* names=installedSource?installedNames:count<=0?reinterpret_cast<const char* const*>(1):bootstrapNames.data();
+        const char* text=installedSource?reinterpret_cast<const char*>(installedSettings.text().data()):c%13==0?nullptr:reinterpret_cast<const char*>(bootstrapText.data());
+        const uint64_t bytes=installedSource?installedSettings.text().size():c%17==0?UINT64_MAX:uint64_t(c)*7;
         bootstrapMutation=c%8;bootstrapFilenameAvailable=c%5!=0;
         std::memcpy(bootstrapSaved.data(),exe.at(0xc1c3f78),bootstrapSaved.size());
         bootstrapCalls.clear();bootstrapLowerCalls=0;
@@ -3278,7 +3305,8 @@ int main() {
         std::memcpy(exe.at(0xc1c3f78),bootstrapSaved.data(),bootstrapSaved.size());bootstrapNames=savedNames;
         const_cast<uint8_t&>(bootstrapState.enabled)=enabled;const_cast<uint8_t&>(bootstrapState.initialized)=initialized;
         bootstrapState.complete=complete;bootstrapCalls.clear();bootstrapLowerCalls=0;
-        Bootstrap(names,count,text,bytes,bootstrapState,bootstrapServices);
+        if(installedSource)installedSettings.bootstrap(bootstrapState,bootstrapServices);
+        else Bootstrap(names,count,text,bytes,bootstrapState,bootstrapServices);
         checks+=7;
         if(std::memcmp(exe.at(0xc1c3f78),bootstrapExpected.data(),bootstrapExpected.size()) ||
            bootstrapCalls!=expectedCalls || bootstrapNames!=expectedNames || bootstrapLowerCalls!=expectedLower ||
@@ -3352,6 +3380,8 @@ int main() {
         (unsigned long long)sceneParses,(unsigned long long)sceneParseWarnings,installedActorMax);
     std::printf("settings installed PE data: %zu native ranges/%llu bytes0;address/section rejects%u\n",std::size(installedRanges),
         (unsigned long long)installedRangeBytes,installedRangeRejects);
+    std::printf("settings installed owned source: %zu decoded bytes/5 rebased tables/%u fields/64 bootstrap roots;16 full Scene outputs+notices+ActorMax0,moved lifetimes preserved\n",
+        installedSettings.text().size(),sceneFields);
     std::printf("settings array root original: %llu calls/%llu fatals/%llu resets/%llu appends/%llu warnings/%llu substitutions/%llu strings;whole reader+array+owner+ordered typed services0\n",
         (unsigned long long)arrayRoots,(unsigned long long)arrayFatals,(unsigned long long)arrayResets,(unsigned long long)arrayAppends,
         (unsigned long long)arrayWarnings,(unsigned long long)arraySubstitutions,(unsigned long long)arrayStringWrites);
