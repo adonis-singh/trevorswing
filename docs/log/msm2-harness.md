@@ -66,7 +66,8 @@ The older six missing definitions are captured in6484, but newKinds10/11 have
 99/212 host records and no native Vf30/Vf27 PRE coverage there. The current
 reader ignores those311 records; this is separately handed to Lead for explicit
 coverage rejection, never treated as a zero-difference result. Earliest116
-tracker differences include ASLR pointer words plus mover716/TM inputs; Lead
+tracker differences include address words plus mover716/TM inputs; address
+identity/normalization remains unproven, and all raw differences stay failed. Lead
 owns source/hosting diagnosis. The old15ab physical split is not copied to this
 new source. No tolerance, omitted mismatch, inferred native field or encoding.
 
