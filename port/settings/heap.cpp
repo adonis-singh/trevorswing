@@ -8,6 +8,57 @@ template<class T> T Read(const void* p) { T v;std::memcpy(&v,p,sizeof v);return 
 template<class T> void Write(void* p,T v) {std::memcpy(p,&v,sizeof v);}
 }
 
+bool CommitLinearHeap(LinearHeap& heap,uint64_t requested,const LinearHeapState& state,LinearHeapEnv& env) {
+    const uint64_t quantum=Read<uint32_t>(heap.b+0x14);
+    const uint32_t committed=Read<uint32_t>(heap.b+0x18);
+    uint64_t page=state.pageSize;
+    uint64_t bytes=std::bit_cast<int64_t>(quantum)>std::bit_cast<int64_t>(requested)?quantum:requested;
+    const uint64_t remaining=uint32_t(Read<uint32_t>(heap.b+0x10)-committed);
+    if(heap.b[0x24]&2)page=state.largePageSize;
+    if(std::bit_cast<int64_t>(remaining)<std::bit_cast<int64_t>(bytes))bytes=remaining;
+    if(!page)env.DivisionFault();
+    const uint64_t pages=(page-1+bytes)/page,rounded=pages*page;
+    if(requested>rounded)return false;
+    const uintptr_t address=uintptr_t(Read<void*>(heap.b+8))+committed;
+    const char* name=Read<const char*>(heap.b);
+    const bool result=env.Commit(reinterpret_cast<void*>(address),page,pages,0,name);
+    if(result)Write(heap.b+0x18,Read<uint32_t>(heap.b+0x18)+uint32_t(rounded));
+    return result;
+}
+//Complete3131670: cache aligned offset/end across commit; log fields remain live after publication.
+void* AllocateLinearHeap(LinearHeap& heap,uint64_t bytes,uint64_t alignment,const char* name,
+                         const LinearHeapState& state,LinearHeapEnv& env) {
+    uint64_t minimum=Read<uint32_t>(heap.b+0x20);
+    uint64_t offset=Read<uint32_t>(heap.b+0x1c);
+    if(std::bit_cast<int64_t>(alignment)>std::bit_cast<int64_t>(minimum))minimum=alignment;
+    offset=(offset+minimum-1)&~(minimum-1);
+    const uint64_t end=offset+bytes;
+    bool accepted=end<=Read<uint32_t>(heap.b+0x10);
+    if(accepted && (heap.b[0x24]&1)) {
+        const uint32_t committed=Read<uint32_t>(heap.b+0x18);
+        if(end>committed)accepted=CommitLinearHeap(heap,end-committed,state,env);
+    }
+    if(!accepted) {
+        if(void* callback=Read<void*>(heap.b+0x40))env.AllocationFailure(callback,heap,name?name:state.unknownName,bytes);
+        return nullptr;
+    }
+    const uint32_t prior=Read<uint32_t>(heap.b+0x38),lowEnd=uint32_t(end);
+    const int64_t index=Read<int32_t>(heap.b+0x30);
+    auto* log=Read<uint8_t*>(heap.b+0x28);
+    Write(heap.b+0x1c,lowEnd);
+    void* allocation=reinterpret_cast<void*>(uintptr_t(Read<void*>(heap.b+8))+offset);
+    Write(heap.b+0x38,lowEnd>prior?lowEnd:prior);Write(heap.b+0x30,uint32_t(index)+1);
+    if(log && index<Read<int32_t>(heap.b+0x34)) {
+        const uint64_t position=uint64_t(index)*24;
+        Write(log+position,name?name:state.unknownName);
+        Write(Read<uint8_t*>(heap.b+0x28)+position+8,allocation);
+        Write(Read<uint8_t*>(heap.b+0x28)+position+0x10,bytes);
+    }
+    const int32_t capacity=Read<int32_t>(heap.b+0x34);
+    if(capacity && index==capacity)env.LogExhausted(Read<const char*>(heap.b));
+    return allocation;
+}
+
 bool InitializeHeap(Heap& heap,void* memory,uint64_t bytes,const char* name,uint32_t flags,
                     uint64_t alignment,void* parent,int32_t mode,const HeapState& state,HeapEnv& env) {
     //312cc79..ca8: reserve is optional and precedes the live mode0 configuration read.

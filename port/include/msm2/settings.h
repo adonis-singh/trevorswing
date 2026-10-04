@@ -21,6 +21,17 @@ struct alignas(8) AssetManagerSettings {uint8_t b[0x170]{};};  //9ffca60, actual
 struct alignas(8) HashMap { uint8_t b[0x30]{}; };
 struct alignas(8) TypeRegistry { uint8_t b[0x40]{}; };
 struct alignas(8) Heap { uint8_t b[0x4e8]{}; };  //312cc30;backend and platform state are retained
+struct alignas(8) LinearHeap {uint8_t b[0x48]{};};  //3131670;permanent header, not the TLSF Heap layout
+struct LinearHeapState {
+    const uint64_t& pageSize;const uint64_t& largePageSize;const char* unknownName;  //837c948/837c938, actual platform sizes
+};
+struct LinearHeapEnv {
+    virtual ~LinearHeapEnv()=default;
+    [[noreturn]] virtual void DivisionFault()=0;  //3131a5a when selected page size is0
+    virtual bool Commit(void* address,uint64_t pageSize,uint64_t pages,uint32_t flags,const char* name)=0;  //3133f50
+    virtual void AllocationFailure(void* callback,LinearHeap&,const char* name,uint64_t requested)=0;  //heap+40
+    virtual void LogExhausted(const char* heapName)=0;  //307e3b0, actual837c7a8 diagnostic
+};
 struct HeapState {
     const uint8_t* const* types;const uint32_t& limitedMode;  //837c688/a019448;live native providers
 };
@@ -257,6 +268,9 @@ void RecordHeapFree(Heap&,uint64_t bytes);  //312c170
 void* AllocateTlsfHeap(Heap&,uint64_t bytes,uint64_t alignment);  //3131210
 void FreeTlsfHeap(Heap&,void* allocation);  //3131260
 bool ContainsTlsfHeap(Heap&,void* allocation);  //31312a0;unsigned range,wrapped end
+bool CommitLinearHeap(LinearHeap&,uint64_t requested,const LinearHeapState&,LinearHeapEnv&);  //3131a10;live committed-count add after provider
+void* AllocateLinearHeap(LinearHeap&,uint64_t bytes,uint64_t alignment,const char* name,
+                         const LinearHeapState&,LinearHeapEnv&);  //3131670;2af4460 permanent allocation parent
 void* AllocateHeap(Heap&,uint64_t bytes,const char* name,uint64_t alignment,
                     const HeapAllocationState&,HeapAllocationEnv&);  //312bd60
 void FreeHeap(Heap&,void* allocation,HeapAllocationEnv&);  //312c2f0

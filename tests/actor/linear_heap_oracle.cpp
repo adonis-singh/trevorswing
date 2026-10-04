@@ -1,0 +1,127 @@
+// Original3131670/3131a10 and permanent wrapper2af4460 stay intact; platform commit/failure/log are required services.
+#include "msm2/settings.h"
+#include "pe.h"
+#include <array>
+#include <bit>
+#include <csetjmp>
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+using namespace msm2::settings;
+#define MSABI __attribute__((ms_abi))
+namespace {
+template<class T> T Read(const void* p) {T v;std::memcpy(&v,p,sizeof v);return v;}
+template<class T> void Write(void* p,T v) {std::memcpy(p,&v,sizeof v);}
+uint64_t randomState=0x4c696e6561724865;
+uint64_t Random() {randomState^=randomState<<13;randomState^=randomState>>7;randomState^=randomState<<17;return randomState;}
+void Dirty(void* p,size_t n) {auto* b=static_cast<uint8_t*>(p);while(n>=8){Write(b,Random());b+=8;n-=8;}while(n--)*b++=uint8_t(Random());}
+sigjmp_buf nativeFault;
+void Division(int) {siglongjmp(nativeFault,1);}
+struct Fault {};
+LinearHeap* heap;uint64_t* smallPage;uint64_t* largePage;const char* diagnostic;
+alignas(16) std::array<uint8_t,4096> logMemory,savedLog,expectedLog;
+alignas(16) std::array<uint8_t,8192> memory;
+const char* names[]{"Permanent Actor storage","Allocation purpose","Changed heap name"};
+unsigned trial;bool mutate;uint64_t commitCalls,failedCalls,exhaustedCalls;
+std::vector<uint64_t> events,expectedEvents;
+void Mutate() {
+    if(!mutate)return;
+    Write(heap->b,names[2]);Write(heap->b+8,memory.data()+((trial&1)?16:0));
+    Write<uint32_t>(heap->b+0x18,trial%256);Write<uint32_t>(heap->b+0x1c,trial%64);
+    Write(heap->b+0x28,logMemory.data()+((trial&1)?192:96));
+    Write<int32_t>(heap->b+0x30,int32_t(trial%8)-2);Write<int32_t>(heap->b+0x34,int32_t(trial%10)-3);
+    heap->b[0x24]^=3;*smallPage=1+trial%64;*largePage=64+trial%4096;
+}
+struct Env final : LinearHeapEnv {
+    [[noreturn]] void DivisionFault() override {throw Fault{};}
+    bool Commit(void* address,uint64_t pageSize,uint64_t pages,uint32_t flags,const char* name) override {
+        events.insert(events.end(),{0,uintptr_t(address),pageSize,pages,flags,uintptr_t(name)});++commitCalls;
+        Mutate();return trial%7!=0;
+    }
+    void AllocationFailure(void* callback,LinearHeap& actual,const char* name,uint64_t bytes) override {
+        events.insert(events.end(),{1,uintptr_t(callback),uintptr_t(&actual),uintptr_t(name),bytes});++failedCalls;Mutate();
+    }
+    void LogExhausted(const char* name) override {
+        events.insert(events.end(),{2,uintptr_t(diagnostic),uintptr_t(name)});++exhaustedCalls;Mutate();
+    }
+} env;
+bool MSABI Commit(void* address,uint64_t pageSize,uint64_t pages,uint32_t flags,const char* name) {
+    return env.Commit(address,pageSize,pages,flags,name);
+}
+void MSABI Failure(LinearHeap* actual,const char* name,uint64_t bytes) {
+    env.AllocationFailure(reinterpret_cast<void*>(&Failure),*actual,name,bytes);
+}
+void MSABI Exhausted(const char* format,const char* name) {
+    if(format!=diagnostic)std::abort();env.LogExhausted(name);
+}
+}
+
+int main() {
+    struct sigaction handler{};handler.sa_handler=Division;sigemptyset(&handler.sa_mask);
+    if(sigaction(SIGFPE,&handler,nullptr))return 1;
+    const std::string home=std::getenv("HOME");auto exe=ts::PeImage::load(home+"/Games/MSM2/Spider-Man2.exe");
+    exe.patch_jump(0x3133f50,reinterpret_cast<void*>(&Commit));exe.patch_jump(0x307e3b0,reinterpret_cast<void*>(&Exhausted));
+    const auto allocate=reinterpret_cast<void*(MSABI*)(LinearHeap*,uint64_t,uint64_t,const char*)>(exe.at(0x3131670));
+    const auto commit=reinterpret_cast<bool(MSABI*)(LinearHeap*,uint64_t)>(exe.at(0x3131a10));
+    const auto permanent=reinterpret_cast<void*(MSABI*)(uint64_t,uint32_t,const char*)>(exe.at(0x2af4460));
+    heap=reinterpret_cast<LinearHeap*>(exe.at(0x9f162e0));smallPage=&exe.ref<uint64_t>(0x837c948);largePage=&exe.ref<uint64_t>(0x837c938);
+    diagnostic=reinterpret_cast<const char*>(exe.at(0x837c7a8));
+    const LinearHeapState state{*smallPage,*largePage,reinterpret_cast<const char*>(exe.at(0x5d29e38))};
+    constexpr uint64_t alignments[]{0,1,2,3,7,8,16,64,0x100000001,0x7fffffffffffffff,0x8000000000000000,UINT64_MAX};
+    constexpr uint64_t pageSizes[]{0,1,3,16,4096,65536,0x7fffffffffffffff,0x8000000000000000,UINT64_MAX};
+    uint64_t checks=0,operations=0,faults=0,success=0,rejected=0,negativeIndex=0,chains=0;
+    for(trial=0;trial<120000;++trial) {
+        Dirty(heap->b,sizeof heap->b);Dirty(logMemory.data(),logMemory.size());
+        Write(heap->b,names[0]);Write(heap->b+8,memory.data());
+        Write<uint32_t>(heap->b+0x10,trial%19==0?uint32_t(Random()):uint32_t(Random()%4096));
+        Write<uint32_t>(heap->b+0x14,uint32_t(Random()%512));Write<uint32_t>(heap->b+0x18,uint32_t(Random()%4096));
+        Write<uint32_t>(heap->b+0x1c,uint32_t(Random()%2048));Write<uint32_t>(heap->b+0x20,uint32_t(alignments[trial%9]));
+        heap->b[0x24]=uint8_t(trial%4);
+        Write(heap->b+0x28,trial%11==0?nullptr:logMemory.data()+96);
+        Write<int32_t>(heap->b+0x30,int32_t(trial%11)-3);Write<int32_t>(heap->b+0x34,int32_t(trial%10)-3);
+        Write(heap->b+0x40,trial%13==0?nullptr:reinterpret_cast<void*>(&Failure));
+        *smallPage=pageSizes[trial%std::size(pageSizes)];*largePage=pageSizes[(trial/9)%std::size(pageSizes)];
+        mutate=trial%3==0;
+        const unsigned steps=trial%5==0?4:1;chains+=steps>1;
+        for(unsigned step=0;step<steps;++step) {
+            const unsigned family=(trial+step)%3;
+            const uint64_t bytes=trial%23==0?Random():Random()%2048;
+            const uint64_t alignment=alignments[(trial+step)%std::size(alignments)];
+            const char* name=trial%5==0?nullptr:names[1];
+            const LinearHeap saved=*heap;savedLog=logMemory;const uint64_t savedSmall=*smallPage,savedLarge=*largePage;
+            negativeIndex+=Read<int32_t>(heap->b+0x30)<0;events.clear();
+            volatile uintptr_t expected=0;volatile bool expectedFault=false;
+            if(sigsetjmp(nativeFault,1))expectedFault=true;
+            else if(family==0)expected=commit(heap,bytes);
+            else if(family==1)expected=uintptr_t(allocate(heap,bytes,alignment,name));
+            else expected=uintptr_t(permanent(bytes,uint32_t(alignment),name));
+            const LinearHeap expectedHeap=*heap;expectedLog=logMemory;expectedEvents=events;
+            const uint64_t expectedSmall=*smallPage,expectedLarge=*largePage;
+            *heap=saved;logMemory=savedLog;*smallPage=savedSmall;*largePage=savedLarge;events.clear();
+            uintptr_t result=0;bool fault=false;
+            try {
+                if(family==0)result=CommitLinearHeap(*heap,bytes,state,env);
+                else result=uintptr_t(AllocateLinearHeap(*heap,bytes,family==1?alignment:uint32_t(alignment),name,state,env));
+            } catch(const Fault&) {fault=true;}
+            checks+=7;++operations;
+            if(result!=expected || fault!=expectedFault || std::memcmp(heap->b,expectedHeap.b,sizeof heap->b) ||
+               logMemory!=expectedLog || events!=expectedEvents || *smallPage!=expectedSmall || *largePage!=expectedLarge) {
+                std::printf("FAIL linear trial%u step%u family%u bytes%llx align%llx result%llx/%llx fault%d/%d heap%d log%d events%d pages%d\n",
+                    trial,step,family,(unsigned long long)bytes,(unsigned long long)alignment,(unsigned long long)result,
+                    (unsigned long long)expected,fault,bool(expectedFault),std::memcmp(heap->b,expectedHeap.b,sizeof heap->b)!=0,
+                    logMemory!=expectedLog,events!=expectedEvents,*smallPage!=expectedSmall || *largePage!=expectedLarge);
+                return 1;
+            }
+            faults+=fault;success+=!fault && result!=0;rejected+=!fault && !result;
+        }
+    }
+    if(!faults || !success || !rejected || !commitCalls || !failedCalls || !exhaustedCalls || !negativeIndex || !chains)return 1;
+    std::printf("Linear permanent heap original:120000 roots/%llu retained operations/%llu whole-state/order/fault checks0;success%llu rejected%llu division%llu commit%llu failure%llu exhausted%llu negative-index%llu chains%llu\n",
+        (unsigned long long)operations,(unsigned long long)checks,(unsigned long long)success,(unsigned long long)rejected,
+        (unsigned long long)faults,(unsigned long long)(commitCalls/2),(unsigned long long)(failedCalls/2),
+        (unsigned long long)(exhaustedCalls/2),(unsigned long long)negativeIndex,(unsigned long long)chains);
+}
