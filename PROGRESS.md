@@ -2149,6 +2149,17 @@ for diagnosis;no tolerance widened. Existing14555 has no voxel draw,so no actual
 voxel capture/Actor/frame/full-suit/Feel claim. Logs voxel/lighting-{valid,finite}
 and custom-border-checked; native CPU/GPU frame producers remain required.
 
+
+2026-10-04 packed authored voxel primitive9b1d271c6:12 skinned original triangles
+versus independent expansion592896 six-volume+depth words0,828finite-lit cells,
+8guards/warm0. Original VS/GS/BaseMapPS/native range/state and explicit supplemental
+resources required. Core-layer metadata promotion preserves9799 shader-body words;
+18modules spirv-valPASS,264looks/2126programs cataloguePASS. Six shared checks0,
+Vulkan clean;96priorPNGs exact. Viewed layer-checked scene/packed12-sheets:Peter/
+Miles rooftop crouches and authored lit voxelmarks,no fullfurActor. First exact-CB
+fixture stop and legacy-capability validation failures retained. Actual per-frame
+Actor/LoD/wind/caster/environment collection/runtime/Feel remain required.
+
 ## 2026-10-04 00:01 — Phase 1 fresh camera entry (host-integration)
 
 Fresh GTA seeds now use the native previous-view camera activation, consumed
