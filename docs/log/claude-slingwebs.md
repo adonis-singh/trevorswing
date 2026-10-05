@@ -33,3 +33,26 @@ lines flickered in and out of existence.
 - <name>_webs.csv has drawn_tris per line (triangles submitted this frame).
 - tests/host/webdraw_host: the submitted set is within the budget, every tube whole, parts nearest first, nothing past
   the first left-out part, at the drawer's budget and at tubes + 3000 (PASS).
+
+## 10-05 23:50 GTA check (main 69061c892, merged 22:38)
+
+- slingfix-20261005-231059 (the boot left Trevor in south LS at 425,-1462; ground slingshot there, long strands to a
+  pole and a car): f60 (60 fps) and f30 (gamescope fps limit 30). Both ropes live every frame from fire to release
+  (f60 3718-3954, f30 4261-4443). Submitted 25-40k a frame (max 37.9k / 39.8k) of 55-140k built facing+back; the
+  near knots of both strands drawn, far knots and sometimes the anchor cones left out. Web-frame GTA dt p50 17.3 ms at
+  60 fps (s60 before: 44 ms), 33.3 ms at the 30 fps limit. Video, looked at: f60 frames 187-210 and f30 frames 139-150
+  and 180-185, every frame shows both strands (the detector's low counts there are Trevor's body over the strands,
+  not missing lines; no alternation with dt as before). Before (s60, Legion): rope 1 at 1-4/40 on every other frame
+  3591-3641, video frame 203 without the right strand.
+- high_swings_perch in the same session: 8k triangles p50, 15.6k max, under the budget; dt p50 16.7 ms.
+- slingfix3-20261005-234559 g60 (Legion after a tp; short strands to near anchors): both ropes every frame, 31-34k.
+
+## Left / notes
+
+- Far knots and the anchor cones are left out when a frame's facing triangles pass 40k (MSM2 draws them all; its
+  model LOD choice is not ported: the cone has LODs 31k / 15.6k / 7k / 2k, knot3 4k / 2k). Porting that choice would
+  let more of them fit.
+- 40k is a third of the ~120k GTA keeps; measured at 60 and 30 fps headless, not at the user's 4K desktop.
+- The user's play.sh builds main at start: the fix is in once play.sh is restarted.
+- gta5b: I removed claude-freeplay's lock at 23:26 (owner file 11 min old, no gta5b game or tmux session, its own
+  boot.sh was looping on the same lock).
