@@ -61,7 +61,7 @@ add_test(NAME beam_host COMMAND beam_host ${CMAKE_SOURCE_DIR}/data/gta/ledgepath
 # GTA host running (gta/plugin/src/msm2host/run.cpp) on a flat floor with data/gta/tuning/run.tsrn
 # (gta/plugin/tools/run_tuning.py).
 add_executable(run_host run_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/aimmanager.cpp ${MSM2HOST}/run.cpp ${MSM2HOST}/mover.cpp ${MSM2HOST}/surface.cpp
-                        ${MSM2HOST}/swing_anim_graph.cpp ${MSM2HOST}/tminput.cpp)
+                        ${MSM2HOST}/swing_anim_graph.cpp ${MSM2HOST}/tminput.cpp ${MSM2HOST}/perks.cpp)
 target_include_directories(run_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(run_host PRIVATE msm2port tsrec)
 add_test(NAME run_host COMMAND run_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/run.tsrn
@@ -72,7 +72,7 @@ add_test(NAME run_host COMMAND run_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/run.
 # HeroStateMeleeLand / MeleeLandIdle (HostRun / HostGround) requested after Idle, back to Idle.
 add_executable(melee_land_host melee_land_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/aimmanager.cpp ${MSM2HOST}/ground.cpp ${MSM2HOST}/run.cpp
                                ${MSM2HOST}/mover.cpp ${MSM2HOST}/surface.cpp ${MSM2HOST}/swing_anim_graph.cpp
-                               ${MSM2HOST}/tminput.cpp)
+                               ${MSM2HOST}/tminput.cpp ${MSM2HOST}/perks.cpp)
 target_include_directories(melee_land_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(melee_land_host PRIVATE msm2port tsrec)
 add_test(NAME melee_land_host COMMAND melee_land_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/run.tsrn
@@ -84,7 +84,7 @@ add_test(NAME melee_land_host COMMAND melee_land_host ${CMAKE_SOURCE_DIR}/data/g
 # (data/gta/tuning/run.tsrn).
 add_executable(ground_host ground_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/aimmanager.cpp ${MSM2HOST}/ground.cpp ${MSM2HOST}/run.cpp
                            ${MSM2HOST}/mover.cpp ${MSM2HOST}/surface.cpp ${MSM2HOST}/swing_anim_graph.cpp
-                           ${MSM2HOST}/tminput.cpp)
+                           ${MSM2HOST}/tminput.cpp ${MSM2HOST}/perks.cpp)
 target_include_directories(ground_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(ground_host PRIVATE msm2port tsrec)
 if(NOT CMAKE_CROSSCOMPILING)
