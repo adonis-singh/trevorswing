@@ -100,3 +100,16 @@ Base = published head b02c01c55 with its own harness; new = this branch. data/sc
 
 Slingshot's count rises with the earlier mode-8 switch (more camera / perch-target rows differ after 132) and a 1e-4
 hspeed difference that now spans the second jump (7.000663 vs 6.999935 at 128, before it the first jump's direction).
+
+After the rebase on main (cf2ee7575): slingshot 9226, jump_zips 7481 numerical (sbs_diff's engine report now stops on
+the TSAG0004 graph files, a reader not yet on main).
+
+Tests (worktree build): camera_host, camera_seed_oracle, camera_position / step / frame / ctrl / chain / collquery,
+camera_blend_oracle, camera_activate_oracle, state_jump_camera_oracle, air_host, airdive_host, airtrick_host,
+beam_host, ground_host, groundexit_host, perch_takeoff_host, perch_host, launch_host, wallcrawl_host, wallrun_host,
+crest_host, attach_host, freerun_host, run_host, mover_host, surface_host, overledge_host, pivot_host,
+sprint_mount_host, swingkick_host, webropes_host, wallprobe_host, predict_host, abilities_tminput_host,
+abilities_wings_host, padscript_host, answer_words, state_beam_idle, state_perch_transition, state_fall_enter (27,057
+checks on 34 sessions, 0 mismatches; JumpCameraLatch equal to all 1,473 recorded fn_f3d150 results, 705 true),
+dodge_binding: PASS (45 of 47). scaledledge_host and zip_host fail on the published head too (zip_host_aim 0 checks).
+mingw TrevorSwing / TrevorSwingCore build. Merged 3e10b5260.
