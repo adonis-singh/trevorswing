@@ -210,6 +210,9 @@ float SpringStep(float cur, float tgt, float* vel, float c1, float c2, float max
 // 0x31137f0: d = tgt-cur; l = Len(d); s = SpringStep(0, l, vel, ...); k = (l != 0) ? s/l : 0; returns k*d + cur.
 Vec3 SpringStepV(const Vec3& cur, const Vec3& tgt, float* vel, float c1, float c2, float maxRate, float dt);
 
+// 0x3504580 (x, y, cap, n, start): least-squares slope of y over x through a ring buffer; 0 when degenerate.
+sf FitSlope(const sf* x, const sf* y, uint32_t cap, uint32_t n, uint32_t start);
+
 // Easing, t in [0,1]; shape s selects sine (s<1), quadratic (1..2), cubic (2..3), quartic (3..4), quintic (4..5)
 // with linear blends between neighbours (port/math/ease.cpp).
 float EaseOut(float t, float s);           // 0x3114cf0
@@ -257,6 +260,9 @@ Vec3 FromYawNegPitch(float yaw, float pitch, float L);
 Vec3 RotateAxisAngle(const Vec3& v, const Vec3& axis, float ang);
 // 0x311c020 (axis, ang): rotation matrix about Norm(axis).
 Mat3 AxisAngleToMat(const Vec3& axis, float ang);
+// 0x3127740 (from, to): identity unless the angle Acos(clamp((f.x*t.x + f.y*t.y) + f.z*t.z)) is at least 1e-4,
+// else AxisAngleToMat(from x to, angle).
+Mat3 RotationFromTo(const Vec3& from, const Vec3& to);
 // 0x3113b60 (a, b, c, dt): f = 1 - crt_expf(c*dt); (b - a)*f + a per component.
 Vec3 ExpLerpV(const Vec3& a, const Vec3& b, float c, float dt);
 

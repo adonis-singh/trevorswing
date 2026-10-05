@@ -100,6 +100,13 @@ add_test(NAME wallcrawl_corner_camera_oracle COMMAND wallcrawl_corner_camera_ora
 difftest(wallcrawl_towallrun_oracle towallrun_oracle.cpp)
 target_link_libraries(wallcrawl_towallrun_oracle PRIVATE swingoracle)
 
+# Oracle: the original WallCrawlCustomIKTargets (constructor 0x101fde0, vf0 0x101f410, probes 0x1020ce0, fit
+# 0x1020230, batch 0x101fd00, vf10 0x101f650, vf11 0x101fc80, 0x10201a0 / 0x10201b0 / 0x1020210) vs
+# port/wallcrawl/ik_targets.cpp on random components (needs the game files).
+add_executable(wallcrawl_ik_oracle ik_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
+target_link_libraries(wallcrawl_ik_oracle PRIVATE msm2port)
+add_test(NAME wallcrawl_ik_oracle COMMAND wallcrawl_ik_oracle)
+
 # GTA host wall crawl (gta/plugin/src/msm2host/wallcrawl.cpp) on Linux over a box world, with the snapshot
 # data/gta/tuning/wallcrawl.twc5 (gta/plugin/tools/wallcrawl_tuning.py), the hero graph and the hero mover snapshot.
 set(TS_HOST ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host)

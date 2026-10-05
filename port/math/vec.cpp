@@ -81,6 +81,21 @@ float StepToward(float a, float b, float maxDelta) {
   return float((pos ? m : -m) + a);
 }
 
+sf FitSlope(const sf* x, const sf* y, uint32_t cap, uint32_t n, uint32_t start) {
+  sf sx = 0.0f, sy = 0.0f, sxy = 0.0f, sxx = 0.0f;
+  for (uint32_t k = 0, i = start; k < n; k++) {
+    sy = sy + y[i];
+    sx = sx + x[i];
+    sxy = sxy + x[i] * y[i];
+    sxx = sxx + x[i] * x[i];
+    i = i + 1 < cap ? i + 1 : i + 1 - cap;
+  }
+  const sf nf = float(n);
+  const sf den = nf * sxx - sx * sx;
+  const sf slope = (nf * sxy - sy * sx) / den;
+  return den == sf(0.0f) ? sf(0.0f) : slope;
+}
+
 float Approach(float cur, float tgt, float acc, float dec, float dt) {
   const float sc = 0.0f <= cur ? 1.0f : -1.0f;
   float st = tgt < 0.0f ? -1.0f : 0.0f;

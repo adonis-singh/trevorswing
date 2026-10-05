@@ -40,6 +40,14 @@ Mat3 AxisAngleToMat(const Vec3& axis, float ang) {
   return m;
 }
 
+Mat3 RotationFromTo(const Vec3& f, const Vec3& t) {
+  const sf d = fmin_sse(fmax_sse((sf(f.x) * t.x + sf(f.y) * t.y) + sf(f.z) * t.z, sf(-1.0f)), sf(1.0f));
+  const float angle = Acos(float(d));
+  if (!(angle >= F(0x38d1b717))) return Mat3{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};  // 1e-4
+  const Vec3 axis = V3(sf(t.z) * f.y - sf(t.y) * f.z, sf(t.x) * f.z - sf(t.z) * f.x, sf(t.y) * f.x - sf(t.x) * f.y);
+  return AxisAngleToMat(axis, angle);
+}
+
 Vec3 ExpLerpV(const Vec3& a_, const Vec3& b_, float c, float dt) {
   V3s a = S(a_), b = S(b_);
   sf f = sf(1.0f) - crt_expf(float(sf(c) * dt));

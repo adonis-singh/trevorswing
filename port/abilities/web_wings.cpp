@@ -532,22 +532,6 @@ void WingsDiveMomentum(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, floa
 
 namespace {
 
-// 0x3504580 (x, y, cap, n, start): least-squares slope of y over x through a ring buffer; 0 when degenerate.
-sf FitSlope(const sf* x, const sf* y, uint32_t cap, uint32_t n, uint32_t start) {
-  sf sx = 0.0f, sy = 0.0f, sxy = 0.0f, sxx = 0.0f;
-  for (uint32_t k = 0, i = start; k < n; k++) {
-    sy = sy + y[i];
-    sx = sx + x[i];
-    sxy = sxy + x[i] * y[i];
-    sxx = sxx + x[i] * x[i];
-    i = i + 1 < cap ? i + 1 : i + 1 - cap;
-  }
-  const sf nf = float(n);
-  const sf den = nf * sxx - sx * sx;
-  const sf slope = (nf * sxy - sy * sx) / den;
-  return den == sf(0.0f) ? sf(0.0f) : slope;
-}
-
 // 0x3113e30 (cur, target, up, down, dt): moves toward target at `up` per second when moving away from zero
 // (in the direction of the target's sign, the current value's sign when the target is 0) and `down` otherwise.
 sf MoveTowardsUpDown(sf cur, sf tgt, sf up, sf down, sf dt) {
