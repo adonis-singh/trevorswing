@@ -138,10 +138,11 @@ void scenario(Kind kind, const char* tuning, const char* graph, const Perch& per
   answers::open(log);
   traversal->enter(seed, street);
   Observed observed{seed.pos, seed.vel};
-  int jumped = -1, pivoted = -1;
+  int jumped = -1, pivoted = -1, pivotLeft = -1;
+  std::string afterPivot;
   // The perch's side relative to the camera's right (camera row 0).
   const float sideX = perch.side.x * camera.r[0].x + perch.side.z * camera.r[0].z;
-  for (int i = 0; i < 45; i++) {
+  for (int i = 0; i < 45 || (kind == Kind::Drop && pivotLeft < 0 && i < kDropFrame + 30); i++) {
     answers::frame(uint32_t(i));
     Pad pad;
     if (kind == Kind::Jump && (i == 30 || i == 31)) pad.buttons = Pad::A;
@@ -156,6 +157,10 @@ void scenario(Kind kind, const char* tuning, const char* graph, const Perch& per
     const Vec3 feet{out.pos.x, out.pos.y - kPedOrigin, out.pos.z};
     if (jumped < 0 && std::strcmp(out.state, "jump") == 0) jumped = i;
     if (pivoted < 0 && std::strcmp(out.state, "pivot_dismount") == 0) pivoted = i;
+    if (pivoted >= 0 && pivotLeft < 0 && std::strcmp(out.state, "pivot_dismount") != 0) {
+      pivotLeft = i;
+      afterPivot = out.state;
+    }
     if (i >= 1 && i < 30) {
       if (std::strcmp(out.state, "beam_idle")) fail(kind, i, "not in beam_idle before the input");
       if (dist(feet, perch.point) > 0.01f) fail(kind, i, "hero off the perch point");
@@ -164,7 +169,11 @@ void scenario(Kind kind, const char* tuning, const char* graph, const Perch& per
   answers::close();
   if (kind == Kind::Drop) {
     if (pivoted != kDropFrame) fail(kind, pivoted, "no pivot_dismount on the drop frame");
-    std::printf("perch_takeoff drop: LS path %u, pivot_dismount on frame %d\n", perch.path, pivoted);
+    // MSM2 leaves the pivot after 8-9 frames (corners_turns 4577-4585 from a landing, swing_hang 8510-8519 from
+    // BeamIdle): the processor batch's layer rate 1 runs the clip after OnEnter's rate 0.
+    if (pivotLeft < 0 || pivotLeft - pivoted > 15) fail(kind, pivotLeft, "pivot_dismount did not end");
+    std::printf("perch_takeoff drop: LS path %u, pivot_dismount on frame %d, %s on frame %d\n", perch.path, pivoted,
+                afterPivot.c_str(), pivotLeft);
     std::remove(log.c_str());
     return;
   }

@@ -24,6 +24,8 @@ void PivotDismountProcOnExit(PivotDismountProcCalls& c) {
   if (c.HasCache1f0()) c.Cache1f0Exit();
 }
 
+void PivotDismountProcUpdate(PivotDismountProcCalls& c) { c.SetRate(1.0f); }
+
 void PivotDismountOnEnter(PivotDismountTail& t, const PivotDismountRequest& r, PivotDismountDriverCalls& c) {
   c.BaseOnEnter();
   t.start = c.ActorTransform();

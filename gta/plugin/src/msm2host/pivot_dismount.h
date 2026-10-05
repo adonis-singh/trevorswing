@@ -2,9 +2,10 @@
 // (port/state/pivot_dismount.cpp, docs/re/swing-state-machine.md): the turn on the spot before a ledge drop that
 // TransitionJumpDownFromLedge 0x1113f00 requests (11 times in 7 sessions of the test set). Frame order as in
 // MSM2's state machine:
-//   request frame: enter() = driver OnEnter 0x12f6730, processor OnEnter 0x12f63a0, then the driver batch
+//   request frame: enter() = driver OnEnter 0x12f6730, processor OnEnter 0x12f63a0, then the driver batch and the
+//                  processor batch 0x12f65c0
 //   later frames:  frame() = CheckTransitions 0x12f6830 (an exit runs the processor OnExit 0x12f6520), else the
-//                  driver batch
+//                  driver batch and the processor batch
 // The driver batch 0x12f69a0 runs the motion step 0x12f6b30: the move that puts the hero at the clip's root position
 // in the start frame, and the facing request 0x28c8f30 toward the request's direction.
 // The clip is the request's on the host's hero graph (layer 0). MSM2 space; call inside GameMxcsr. No GTA natives.

@@ -45,6 +45,11 @@ struct PivotDismountProcCalls {
 void PivotDismountProcOnEnter(PivotDismountProcTail& t, const PivotDismountRequest& r, PivotDismountProcCalls& c);
 // OnExit vf13 0x12f6520.
 void PivotDismountProcOnExit(PivotDismountProcCalls& c);
+// One processor of the processor batch 0x12f65c0 (flags +0x25 bit 0 set, bit 1 clear; also 0x12f66e0 for one
+// processor): the layer 0 rate back to 1 every frame, after the frame's graph advance. OnEnter's GraphStateRate is 0
+// when the state before it is mid-clip (a landing, BeamIdle's loop), so the pivot clip holds its first pose for the
+// entry frame only (corners_turns 4577: SetRate 0 at OnEnter, the batch's 1 after the advance).
+void PivotDismountProcUpdate(PivotDismountProcCalls& c);
 
 // The driver after its StateDriver record (+0x140).
 struct PivotDismountTail {
