@@ -7,8 +7,11 @@
 //   aim_slingshot: a fall from 40 m with the stick released (gta_fall_landing's): JumpLandIdle; LT from the landing's
 //                  next frame; A with LT 10 frames into AimModeIdle: HeroStateSlingshotPlant.
 //   aim_release:   the same with LT let go 10 frames into AimModeIdle: AimModeIdle -> Idle after 1 s, the hand-back.
+//   melee_air:     a fall from 40 m with X held from frame 5: the air melee windup (HeroStateMeleeAir, class Combo_Air_1
+//                  from the air tuning's jump data).
 // Checked: no host query throws; the states in that order, no hand-back before the expected one; AimModeIdle plays a
-// graph class; the hero stays upright on the floor in the ground states.
+// graph class on a baked GTA clip (so does the melee windup's); the hero stays upright on the floor in the ground
+// states.
 // Usage: aim_host <high_swings.tst> <data/anim/graph>
 #include <cmath>
 #include <cstdio>
@@ -101,6 +104,7 @@ void scenario(const char* name, bool sling, const char* tuning, const char* grap
       const auto* c = anim.heroGraph().Current(0);
       if (!c) fail(name, f, "AimModeIdle plays no graph class");
       aimClass = c->cls->hash();
+      if (anim.current().clips[0].empty()) fail(name, f, "AimModeIdle has no baked clip");  // throws without one
     }
     if (out.anim.move == Move::Ground && !(out.up.y > 0.999f && std::fabs(out.pos.y - kPedOrigin) < 0.01f))
       fail(name, f, "ground state off the floor: " + sequence);
@@ -116,6 +120,35 @@ void scenario(const char* name, bool sling, const char* tuning, const char* grap
   std::fflush(stdout);
 }
 
+// X held in the air from frame 5: HostAirDriver's melee windup plays its graph class on a baked clip.
+void meleeAir(const char* tuning, const char* graph) {
+  Floor floor;
+  GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
+  auto traversal = makePorted(tuning, anim);
+  Seed seed{{0, kPedOrigin + 40.0f, 0}, {0, 0, 8}, {0, 0, 1}, kCamera, 0.0f, 0.0f, {}};
+  traversal->enter(seed, floor);
+  Observed observed{seed.pos, seed.vel};
+  std::string sequence, last;
+  for (int f = 0; f < 120; ++f) {
+    Pad pad;
+    if (f >= 5) pad.buttons = Pad::X;
+    const Output out = traversal->step(1.0f / 30.0f, pad, observed, floor);
+    observed = {out.pos, out.vel};
+    if (last != out.state) {
+      last = out.state;
+      sequence += (sequence.empty() ? "" : " ") + last + "@" + std::to_string(f);
+    }
+    if (out.cancelled) fail("melee_air", f, "cancelled: " + sequence);
+    if (last == "melee_air") {
+      const uint32_t cls = anim.heroGraph().Current(0)->cls->hash();
+      if (anim.current().clips[0].empty()) fail("melee_air", f, "no baked clip");
+      std::printf("melee_air: %s; class %08x\n", sequence.c_str(), cls);
+      return;
+    }
+  }
+  fail("melee_air", -1, "no melee windup: " + sequence);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -126,5 +159,6 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   scenario("aim_slingshot", true, argv[1], argv[2]);
   scenario("aim_release", false, argv[1], argv[2]);
+  meleeAir(argv[1], argv[2]);
   return 0;
 }

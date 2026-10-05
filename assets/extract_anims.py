@@ -1,6 +1,6 @@
 """Export every hero animclip (sorted into CATEGORIES by name) to glTF (.glb), npz, JSON (key clips) and pose renders.
 
-Usage: data/venv/bin/python assets/extract_anims.py
+Usage: data/venv/bin/python assets/extract_anims.py [hero ...]    (default: every hero)
 Outputs (gitignored):
   data/msm2/anim/<hero>/<category>/<clip>.glb   skeleton + skin + animation at the clip's native fps; node
                                                "root_motion" (parent of the skeleton) carries root motion
@@ -38,7 +38,11 @@ HEROES = {
               r"characters\hero\hero_spiderman_milesmorales\hero_spiderman_milesmorales.model"),
 }
 # Further animsets of the hero's graph stack (anim/graph_data.py STACKS) whose clips are exported too.
-EXTRA_ANIMSETS = {"peter": [r"characters\hero\hma_master\spiderman_base.animset"], "miles": []}
+EXTRA_ANIMSETS = {"peter": [r"characters\hero\hma_master\spiderman_base.animset",
+                            r"characters\hero\hma_master\spiderman_combat.animset",
+                            r"characters\hero\hma_master\miles_spiderman_combat.animset",
+                            r"characters\hero\hero_spiderman\spiderman_swim.animset",
+                            r"characters\hero\hero_spiderman\spiderman_vehicle.animset"], "miles": []}
 CATEGORIES = [
     ("fall", r"^(air_\d_|fall_cycle_|skydive_|fastfall_|air_tofastfall_|skydive_tofastfall_|stand_jump_)"),
     ("swing_release", r"^web_swing_release"),
@@ -124,17 +128,22 @@ def render(sk, joint_map, s, q, t, root_trans, fps, title, path):
 def main():
     d = dag()
     os.makedirs(os.path.join(ROOT, "renders"), exist_ok=True)
-    for hero, (animset, model) in HEROES.items():
+    for hero in sys.argv[1:] or HEROES:
+        animset, model = HEROES[hero]
         sk = Skeleton(extract_by_name(model))
         hi = {int(h): i for i, h in enumerate(sk.hashes)}
         out = os.path.join(ROOT, "anim", hero)
-        index = []
+        index, skipped = [], []
         clips = sorted({d.names[j] for a in [animset] + EXTRA_ANIMSETS[hero] for j in d.dependencies(d.index_of(a))
                         if d.names[j].endswith(".animclip")})
         for name in clips:
             base = name.split("\\")[-1][:-len(".animclip")]
             cat = category(base)
-            c = AnimClip(extract_by_name(name))
+            try:
+                c = AnimClip(extract_by_name(name))
+            except AssertionError as e:  # codec features msm2lib.animclip does not port (frame remap, second pass)
+                skipped.append((name, str(e)))
+                continue
             jm = np.array([hi.get(int(h), -1) for h in c.joint_hashes], np.int64)
             if not (jm >= 0).any():
                 continue
@@ -183,6 +192,9 @@ def main():
             cats[r[1]] = cats.get(r[1], 0) + 1
         missing = [k for k in KEY[hero] if k not in {r[0] for r in index}]
         print(f"{hero}: exported {len(index)} clips {cats}; key clips missing: {missing}")
+        print(f"{hero}: {len(skipped)} clips not exported (unported codec feature)")
+        for name, why in skipped:
+            print(f"  {name}: {why}")
 
 
 if __name__ == "__main__":
