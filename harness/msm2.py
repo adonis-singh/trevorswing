@@ -271,6 +271,7 @@ def start(extra=()):
 
 
 def shot(path, i=None):
+    from PIL import Image
     i = i or info()
     path = Path(path).resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -278,12 +279,16 @@ def shot(path, i=None):
         path.unlink()
     env = dict(os.environ, XDG_RUNTIME_DIR=RUNTIME, GAMESCOPE_WAYLAND_DISPLAY=i["wayland"])
     subprocess.run(["gamescopectl", "screenshot", str(path)], env=env, check=True, capture_output=True)
-    for _ in range(300):  # gamescope takes over 5 s under a loaded machine
+    deadline = time.monotonic() + 120  # gamescope takes over 5 s under a loaded machine and writes the PNG as it goes
+    while time.monotonic() < deadline:
         if path.exists() and path.stat().st_size > 0:
-            time.sleep(0.2)
-            return path
+            try:
+                Image.open(path).load()  # a half-written PNG does not decode
+                return path
+            except (OSError, SyntaxError):  # "image file is truncated" (swing_dive 1005) or "broken PNG file"
+                pass
         time.sleep(0.1)
-    raise RuntimeError(f"screenshot {path} not written")
+    raise RuntimeError(f"screenshot {path} not written or not a complete PNG")
 
 
 def xdo(*args, i=None):
