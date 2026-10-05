@@ -26,9 +26,11 @@ Player text: hold Melee while swinging to kick an enemy at the end of the swing.
 - `MeleeSwingPointHunter` is a hero component (ClassInfo 0xb1f40b0, size 0x1a0, registration 0x108300): batch A
   0xf3d350, batch B 0xf3d2d0, reset 0xf3d780. Batch B runs for enabled instances (+0x25 bit 0 set, bit 1 clear)
   and issues two ray sets every frame:
-  - `IssueSwingKickAsync` 0xf3de10, when +0x48 bit 0: 24 rays (6 yaw steps of 0.628 rad × 4 pitch steps), 100 m
-    long, from the target position +0x94 (taken from the handle at +0x90, +0x30 of its object) raised 1.5 m;
-    handles at +0xa0, count +0x100. These find web anchors around the enemy.
+  - `IssueSwingKickAsync` 0xf3de10, when +0x48 bit 0: 24 rays from the hero (+1.5 m) to the aim point +0x94 (the
+    handle at +0x90 moves it to its object's +0x30) raised 1.5 m plus 100 m along (0, 1, 0) turned about X by
+    -cone..+cone (+0x104 deg, 4 steps) and about Y by 0..5 × 0.628 rad; handles at +0xa0, count +0x100. The results
+    0xf3ed70 (batch A) keep, of the hits on the aim point's side of the hero, the one with the largest
+    (dy / |d|)² · |d| (d = hit − aim point) as result 0 (+0x68, +0x50 bit 0). These find web anchors above the enemy.
   - `IssueIronWhiplashAsync` 0xf3d9e0, when +0x48 bit 1 or 2: 3 pitches × 5 yaws (±35° around the heading from the
     velocity at +0x10c..+0x114), from the hero +1.5 m, two rays each; handles +0x118 / +0x154, counts +0x194 / +0x190.
 - Readers of the component: `WAM::WAMGraphAttackPicker` vf7 0xfc50d0 (caches the hunter's and the
@@ -206,6 +208,18 @@ issues 18 sweeps of 0.4 m (0x114a9b0: from 2, 1.65 and 1.35 m up, along the dire
 down, and a ray 2.4 m down 0.7 m out). A candidate passes when both side sweeps meet the wall within 0.5 m, the low
 sweep meets it more than 0.6 m below, and nothing is within 1.2 m below in front; the best by facing (0.99) and
 height (0.01) is the target 0x1148660 that TM +0xd0 0x11050c0 turns into HeroStateDodgeToWall (0xb244c70).
+
+## Hunter and web point port (claude-swingkick-hunter, 10-06)
+
+`port/abilities/swing_kick_hunter.cpp` (`msm2/melee_swing_hunter.h`): AimPoint 0xf3d860, AimTarget 0xf3d8f0, Reset
+0xf3d7a0, HasResult 0xf3d9b0, Result 0xf3d960, IssueSwingKickAsync 0xf3de10, the results 0xf3ed70 and the batch bodies
+0xf3d2d0 / 0xf3d350 over a `HunterEngine` (hero matrix, handle slots, rays, results, batch flags). The IronWhiplash
+half (0xf3d9e0 / 0xf3e1e0, aim bits 1/2) is not ported: the batch bodies throw when those bits are set.
+`swingkick::WebPoint` = 0x125af80 (TweakSync's web line far end +0x530; mode 0 from the target and the root joint,
+mode 1 from the hunter's result, else start + 50 m up with the hunter aimed at start) with the manager's SetPoint
+0x10330e0. Exe oracle `swingkick_hunter_oracle` (all ten functions, random states, 0 mismatches) and replay
+`swingkick_hunter_replay` on dev/swingkick-web (2675 issues and results, 751 aims, 114 web points, 0 mismatches; in
+one issue the hero moved between the hook's dump and the read, the replay takes that height from the rays).
 
 ## What Los Santos must provide
 
