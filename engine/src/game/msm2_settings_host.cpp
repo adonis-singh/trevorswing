@@ -189,6 +189,9 @@ void Msm2SettingsHost::recordThreadStack(uint64_t bytes) {
     if(impl_->owner->memoryState().b[0x29])
         msm2::settings::RecordObjectAllocation(impl_->threadsName,bytes,impl_->ObjectState(),static_cast<msm2::settings::ObjectAllocationServices&>(*impl_));
 }
+void Msm2SettingsHost::recordObjectAllocation(const char* name,uint64_t bytes) {
+    msm2::settings::RecordObjectAllocation(name,bytes,impl_->ObjectState(),static_cast<msm2::settings::ObjectAllocationServices&>(*impl_));
+}
 const msm2::settings::ObjectStatistics& Msm2SettingsHost::objectStatistics() const {return impl_->objectStats;}
 msm2::assets::InstalledImage& Msm2SettingsHost::image() {return impl_->installed;}
 Msm2Memory& Msm2SettingsHost::memory() {return impl_->backing;}

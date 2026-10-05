@@ -26,6 +26,7 @@ public:
     void setThreadRecord(uint32_t slot); //3083860: this host thread's module TLS+0xb4.
     uint32_t threadRecord();
     void recordThreadStack(uint64_t bytes); //30f75f0 over the live object statistics.
+    void recordObjectAllocation(const char* name,uint64_t bytes); //30f7a90 over the live object statistics.
     const msm2::settings::ObjectStatistics& objectStatistics() const;
     msm2::assets::InstalledImage& image();
     Msm2Memory& memory();
