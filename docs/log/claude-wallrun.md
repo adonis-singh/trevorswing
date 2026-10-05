@@ -7,6 +7,9 @@ PENDING row "Wall run" (was swing-port's). Worktree data/worktrees/claude-wallru
 - Done: the steering assistant (component 0xb1f4dc0) ported with an exe oracle and a recorded test, hosted in
   HostWallRun; InPhase 0x3673dc0 and the TM assist bits hosted from their sources; TryAnimToVaultable shown
   unreachable in Los Santos. Snapshot TSWR0008 (data/gta/tuning/wallrun.tswr8, TSWR0007 without the assistant).
+  TransitionWallRunInnerCorner 0x1128a70 (was unported, host declined) ported, oracle, recorded test on
+  dev/claude-wallrun-ic1, hosted; the probe basis now carries the move stick (lane fan B was never issued on the
+  host). wallrun.spec: wrx_tm_wrmove inputs + wric_* hooks for the next test set.
 - Left (host, outside this row's own code): HeroMoverManager lifts are not hosted (port/mover/lift.cpp exists):
   the wall states' Feet / ManagerFeet / ManagerVelocity (+0xd24) and the assistant's +0xd24 / +0xd98 stand in. The
   MSM2 mover wall attach 0x119f190 (MovingSurfaceRider attach to the wall's entity) needs wall hits with entity
@@ -46,3 +49,21 @@ PENDING row "Wall run" (was swing-port's). Worktree data/worktrees/claude-wallru
   5 / bit 2 / +0x802 bit 7 (all 0 in every recorded call); AssistActive 0x1138d30 is game setting 0x59 (off).
 - TryAnimToVaultable: both its inputs come only from the sphere database 0x99e9e78 (docs/re/wallrun.md); LS has no
   entries, so false is exact. SyncRelativeAnim / AnimToVaultable are not ported (unreachable, 0 entries recorded).
+
+## 2026-10-05 Inner corner ported, hosted
+
+- TransitionWallRunInnerCorner 0x1128a70 (TM +0x5e0) was neither ported nor listed: the host answered false, MSM2
+  takes it 10 times in 6 sessions of testset.1004-0159 (wrx_tm_wrmove true; scratch tmexits_all.txt).
+- port/wallrun/innercorner.cpp, msm2/wallrun_innercorner.h (with the swing camera reset 0xf74430). Oracle
+  wallrun_innercorner_oracle: 200,000 cases, 1,000,000 checks, 0 mismatches; mutants 21/30, 9 equivalent.
+- wallrun.spec: wrx_tm_wrmove gets its inputs (normal, vel_dir, TM +0x710..+0x77f, +0xab4..+0xac7, now; post
+  +0xab4..), new wric_fan / wric_ray / wric_hitpos / wric_var / wric_cam (callers 1128a70-112923b). The request is
+  SSM_RequestState's (every caller). Hook call counters are per hook: the replay orders calls by record position.
+- dev/claude-wallrun-ic1 (msm2 lock 03:29-03:34, abilities_ground pad, frame + state + wallrun.spec, 10,775 frames):
+  wallrun_innercorner_replay 1,968 checks, 0 mismatches (960 calls, 4 inner corners, 2 sharp, 6 rays); on it
+  wallrun_replay 326,617, assist 17,300, helpers 9,781, cornersling 1,352, idle 9,725, all 0 mismatches.
+- Host: HostWallRun::Impl::TryWallRunMove runs the port (fan B from HostWallProbe, World::ray, graph WallRun_Angle,
+  HostCamera swingcam, TM fields); a granted request re-enters WallRunMove after OnExit. probeFrame now sets the
+  basis' laneAngle / x84 from the move stick (0x144db50 at the start of 0xf56fe0); before, laneAngle 0 put the lane
+  direction straight up and fan B was never issued. wallrun_host 126/0 (new inner corner box: the run turns onto
+  the second face, frame 11, and climbs it).

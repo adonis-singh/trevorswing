@@ -846,6 +846,39 @@ record 0xf65510 reads its candidates.
   STAND-IN: HeroMoverManager's lifts are not hosted; the host mover's capsule offset and radius stand in for +0xd24
   and +0xd98 (recorded: 0.39999995 / 0.39999998 and lifts up to 0.45 m in wall states).
 
+## TransitionWallRunInnerCorner TM +0x5e0 0x1128a70(tm, &normal, &vel_dir, run_dist) (ported, port/wallrun/innercorner.cpp, exe oracle; hosted)
+
+The wall run's CheckTransitions calls it near its end (`TryWallRunMove` in the port). MSM2 turns the run onto the wall
+of an inner corner with it (10 times in 6 sessions of testset.1004-0159).
+- 0xf508f0([cache+0x290]): the probe's collect-all, then the lane fan B (issued along 0x1423c00's lane direction
+  from the move stick's angle, +0x80): false unless its okA; its point, mean horizontal normal n2 and entity.
+- Refused while now < TM f64 +0xac0 and n2 . TM +0xab4 > 0.85, or |n2 . normal| > 0.69. The wall tangent (normal.z,
+  0, -normal.x) normalized (1 / max(|x|, max(|z|, 0)), then 1 / sqrt(x x + z z)); s = tangent . (point - hero) on x,
+  z; D = the tangent times s / |tangent|^2 (0 at |tangent|^2 <= 1e-15), normalized the same way. Refused when |s| >
+  (sat((C . normal + 0.9) * 1.6666667) + 1) * 0.75 (C = TM +0x76c) or D . vel_dir < -0.05.
+- Sharp (the up entry, anim 0x4321ca74, up (0, 1, 0), the swing camera's reset 0xf74430): vel_dir.y > 0.75 and D . C
+  >= 0.8 (else refused); otherwise max(C . normal, D . C) must reach -0.1, and with run_dist >= 12 sharp means C .
+  normal < -0.5 (or NaN); below 12 a ray 16 m out along the normal from 1 m over the hero, and when it meets nothing
+  within 10 m a second one from 2 m short of that (16 without a hit) 4 m along -n2: sharp means C . normal < -0.5
+  when the second ray is clear, else < 0.65.
+- WallRun_Angle (0x28d2a10, 0x4c4ff823); sharp clamps it into [0.501, 1] when n2.x normal.z - n2.z normal.x > 0, else
+  [0, 0.499]. Not sharp: anim 0xed140f5d, up = vel_dir rotated by QuatFromTo(-normal, -n2), its n2 part removed,
+  Normalize 0x38a3d0.
+- TM +0xab4 = normal, +0xac0 = now + 0.6; HeroStateWallRunMove request (ctor 0x14204d0, 0x14140a0 point / n2 / entity,
+  0x14206e0 up, +0x5c anim, +0x60 the angle, +0x68 = 1); the result is the request's.
+- Oracle tests/wallrun/wallrun_innercorner_oracle.cpp: 200,000 cases (QuatFromTo, the rotation, Normalize and the
+  camera reset real; the probe, rays, graph, request stubbed), result, call log, TM and camera bytes, plus the camera
+  reset alone: 1,000,000 checks, 0 mismatches; mutants 21/30, the 9 survivors equivalent (sign-symmetric tangent,
+  sum orders without a NaN reaching an output, an unreachable 1e-15 tie, x - (-0.9) = x + 0.9).
+- Recorded: wallrun.spec wrx_tm_wrmove's inputs and wric_* (from 10-05), wallrun_innercorner_replay (the result,
+  ray ends, TM writes and the request's fields; calls across hooks ordered by file position). dev/claude-wallrun-ic1
+  (abilities_ground pad, frame + state + wallrun.spec): 960 calls, 4 inner corners (2 sharp), 6 rays, 1,968 checks,
+  0 mismatches. The testset.1004-0159 sessions predate the hooks.
+- Host (HostWallRun::Impl::TryWallRunMove): the probe's fan B from HostWallProbe, World::ray, the hero graph's
+  WallRun_Angle, HostCamera's swing camera, the TM fields; the request re-enters WallRunMove as the jump's landing
+  does. The probe's basis now carries the move stick's angle and magnitude (+0x80 / +0x84, 0x144db50 at the start of
+  0xf56fe0); without them the lane fan B was never issued on the host.
+
 ## TryAnimToVaultable TM +0x618 0x112a780 (not ported; unreachable in Los Santos)
 
 Called by the wall run's and ToLedge's CheckTransitions. False with TM +0x7c0 bit 26. Path 1: the targeting's vault

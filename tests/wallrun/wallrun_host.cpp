@@ -257,6 +257,10 @@ struct Run {
   // The steering assistant as the wall run's Motion reads it (after phase 0): frames in the wall run at phase 0, those
   // whose collect had sweeps, with the up sweep hitting, with a pull; the least up-sweep hit height above the hero.
   int assistFrames = 0, assistCollected = 0, assistUpHits = 0, assistPulls = 0;
+  // HeroStateWallRunMove entered again on a wall turned more than 45 degrees (the inner corner), the first frame,
+  // and the wall normal and hero position after the last one.
+  int innerCorners = 0, innerFrame = -1;
+  Vec3 innerNormal{}, innerPos{}, lastNormal{};
   float assistUpMin = 1e30f;
   // HeroStateWallRunAnimEntry: first frame, frames in it, its layer 0 class, whether it re-entered the wall run, the
   // hero's position when it left.
@@ -489,6 +493,15 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
       r.animEntryFrame = i, r.animEntryClip = anim.heroGraph().Current(0)->cls->hash();
     if (wasAnimEntry && !wr.animEntry()) r.animEntryReentered = wr.active(), r.animEntryExit = pos;
     r.animEntryFrames += wr.animEntry();
+    if (moving && r.startFrame >= 0 && r.startFrame < i && !wr.jumping() && !wr.toLedge() && !wr.idle() &&
+        !wr.animToWallRun() && !wr.leaping() && !wr.cornerHook() && !wr.cornerSling() && !wr.topMount() &&
+        !wr.animEntry() && !wr.rangedEntry() && (r.lastNormal.x != 0.0f || r.lastNormal.z != 0.0f) &&
+        r.lastNormal.x * wr.driver().normal.x + r.lastNormal.z * wr.driver().normal.z < 0.7f) {
+      if (r.innerFrame < 0) r.innerFrame = i;
+      r.innerCorners++, r.innerNormal = wr.driver().normal, r.innerPos = pos;
+    }
+    if (wr.active() && !wr.jumping()) r.lastNormal = wr.driver().normal;
+    else r.lastNormal = {};
     if (moving) {
       const HostWallRun::Motion m = wr.motion(f, h);
       wr.batch(f, h);
@@ -987,6 +1000,21 @@ int main(int argc, char** argv) {
            1, "the Leap shoots both hands' lines at the target", 0);
   k.eq_u32(t.falls, 0, "no fall (leap)", 0);
   k.eq_u32(t.locks, 0, "ability lock released (leap)", 0);
+
+  // An inner corner: a second face at x 3 facing -x. Running +x along the first face the probe's lane fan finds it
+  // and the wall run turns onto it (TransitionWallRunInnerCorner 0x1128a70).
+  BoxWorld inner;
+  inner.boxes = {boxes.boxes[0], {{3.0f, 0.0f, -20.0f}, {7.0f, 30.0f, 4.0f}}, boxes.boxes[1]};
+  HostWallRun iwr(argv[1], inner, ledges, anim);
+  Host ic;
+  const Run ir = fly(iwr, anim, input, inputNow, ic, {.vel = {2.0f, 2.0f, 14.0f}, .stickX = -0.9f}, ledges, lh);
+  std::printf("inner corner: started frame %d, %d turns from frame %d onto normal (%.2f, %.2f, %.2f) at (%.2f, %.2f, "
+              "%.2f), x %.2f..%.2f, exit frame %d, jumps %d, falls %d, locks %d\n",
+              ir.startFrame, ir.innerCorners, ir.innerFrame, ir.innerNormal.x, ir.innerNormal.y, ir.innerNormal.z,
+              ir.innerPos.x, ir.innerPos.y, ir.innerPos.z, ir.minX, ir.maxX, ir.exitFrame, ic.jumps, ic.falls, ic.locks);
+  k.eq_u32(ir.innerCorners >= 1 && ir.innerNormal.x < -0.9f, 1, "the run turns onto the second face at the inner corner", 0);
+  k.eq_u32(ir.maxX < 3.0f, 1, "the hero stays in front of the second face", 0);
+  k.eq_u32(ic.locks, 0, "ability lock released (inner corner)", 0);
 
   BoxWorld corner;
   corner.boxes = {{{-20.0f, 0.0f, 0.0f}, {1.5f, 30.0f, 4.0f}}, boxes.boxes[1]};

@@ -1,6 +1,7 @@
 // HostWallRun (wallrun.h): the ported wall run over the host's hero, input, hunter and probe.
 #include "wallrun.h"
 
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -14,6 +15,7 @@
 #include "msm2/animgraph.h"
 #include "msm2/wallrun_assist.h"
 #include "msm2/wallrun_idle.h"
+#include "msm2/wallrun_innercorner.h"
 #include "ported.h"
 #include "swing_anim_graph.h"
 #include "wallrun_animentry.h"
@@ -204,6 +206,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     std::vector<AssistSweep> assistSweeps;  // the last phase 3's
     uint32_t assistHandle = 0;
     struct AssistHost;
+    struct InnerCornerHost;
 
     Impl(const std::string& path, World& world, tslp::LedgeWorld& ledges, SwingAnim& a)
         : t(loadWallRunTuning(path)), anim(a), graph(a.heroGraph()), contour(ledges, t->mover.f70), animTo(a, *t),
@@ -386,7 +389,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     bool TryFallReact(const Vec3&, const Vec3&) override { return false; }
     bool TryTunnel() override { return false; }
     bool TryYankCollectible() override { return false; }
-    bool TryWallRunMove(const Vec3&, const Vec3&, float) override { return false; }
+    bool TryWallRunMove(const Vec3& normal, const Vec3& velDir, float runDist) override;
     uint32_t Tm7c0() override { return static_cast<uint32_t>(tm().f7c0); }
     uint32_t Tm7d0() override { return tm().f7d0; }
     bool JumpButton() override { return f->input->tapped(kRollButton, 0.2f, 0.33f); }
@@ -1088,6 +1091,66 @@ struct HostWallRun::Impl::AssistHost final : wr::AssistCalls {
     }
 };
 
+// TransitionWallRunInnerCorner's engine calls on the host.
+struct HostWallRun::Impl::InnerCornerHost final : wr::InnerCornerCalls {
+    Impl& m;
+    explicit InnerCornerHost(Impl& i) : m(i) {}
+    // 0xf508f0: the probe's collect-all, then its lane fan B.
+    bool LaneFan(Vec3* point, Vec3* normal, uint32_t* handle) override {
+        m.probe.collect(m.pw);
+        m.syncProbe();
+        const msm2::wallprobe::Fan& b = m.probe.state().fanB;
+        if (!b.okA) return false;
+        *point = b.point;
+        *normal = b.normal;
+        *handle = b.entity;
+        return true;
+    }
+    double Now() override { return m.f->now; }
+    // World::ray leaves the hero's ped out, as the query leaves out the hero's actor.
+    void RayBegin() override {}
+    bool Ray(const Vec3& from, const Vec3& to, Vec3* pos) override {
+        RayHit h{};
+        if (!m.pw.world->ray(from, to, h)) return false;
+        if (pos) *pos = h.pos;
+        return true;
+    }
+    void RayEnd() override {}
+    float WallRunAngle() override { return m.graph.Var(0x4c4ff823); }
+    void CameraCornerReset() override { wr::SwingCamCornerReset(m.cam().controller().swingcam); }
+    void SetLast(const Vec3& normal, double until) override {
+        tmSet(*m.f->tm, 0xab4, normal);
+        tmSet(*m.f->tm, 0xac0, until);
+    }
+    // The constructor 0x14204d0's fields are the recorded request's, except those TransitionWallRun writes: their
+    // constructor values (0, and the anim start flag +0x68 the corner sets).
+    bool Request(const wr::InnerCornerRequest& q) override {
+        m.req = m.t->req;
+        m.req.wall_ref = q.handle;
+        m.req.point = q.point;
+        m.req.normal = q.normal;
+        m.req.vel_dir = q.up;
+        m.req.anim_override = q.anim;
+        m.req.f1f8 = q.angle;
+        m.req.timer238 = 0.0f;
+        m.req.anim_start = 1;
+        m.req.anim_keep_clip = 0;
+        m.req.cfg_sel1 = 0;
+        reinterpret_cast<uint8_t*>(&m.req)[0x6c] = 0;
+        m.req.f2f0 = 0;
+        m.req.reverse = 0;
+        m.requested = true;
+        return true;
+    }
+};
+
+bool HostWallRun::Impl::TryWallRunMove(const Vec3& normal, const Vec3& velDir, float runDist) {
+    InnerCornerHost c(*this);
+    const msm2::state::TransitionManager& t = *f->tm;
+    const wr::InnerCornerInput in{t.pos, t.f76c, tmGet<Vec3>(t, 0xab4), tmGet<double>(t, 0xac0)};
+    return wr::TransitionWallRunInnerCorner(in, normal, velDir, runDist, c);
+}
+
 HostWallRun::HostWallRun(const std::string& tuningPath, World& world, tslp::LedgeWorld& ledges, SwingAnim& anim)
     : m_(std::make_unique<Impl>(tuningPath, world, ledges, anim)) {
     reset();
@@ -1381,12 +1444,19 @@ bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
         m.enterMove();
         return false;
     }
+    m.requested = false;
     m.jumpRequested = false;
     m.tl.requested = false;
     m.idl.requested = false;
     if (!wr::CheckTransitions(m.d, m.wprobe, m, m)) return false;
     wr::OnExit(m.d, true, m);
     wallRunMoverFlags(*m.f, false);
+    if (m.requested) {  // the inner corner: HeroStateWallRunMove again, on the corner's wall
+        m.enterTime = f.now;
+        m.syncProbe();
+        m.enterMove();
+        return false;
+    }
     if (m.jumpRequested) {
         m.enterJump();
         return false;
@@ -1559,6 +1629,12 @@ void HostWallRun::probeFrame(const WallRunFrame& f) {
         b.rawNormal = m.d.normal;
         b.offset = m.on ? m.d.disp : Vec3{0.0f, 0.0f, 0.0f};
     }
+    // 0xf56fe0 first reads the move stick (0x144db50: 0x348a6b0 on kMoveX / kMoveY): its angle into +0x80 (the lane
+    // fan's direction), its magnitude into +0x84.
+    float stickAngle;
+    const float stickMag = f.input->stickPolar(&stickAngle);
+    b.laneAngle = stickAngle;
+    b.x84 = std::bit_cast<uint32_t>(stickMag);
     m.probe.frame(b, f.dt, m.pw);
     m.contour.setHunter(f.ledgeHunter);
     m.probe.contours(m.pw, m.contour);

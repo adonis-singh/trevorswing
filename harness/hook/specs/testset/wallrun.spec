@@ -512,7 +512,13 @@ hook wrx_tm_yank 110c770
   callers 1422150-1422f5a
 hook wrx_tm_wrmove 1128a70
   pre  regs
+  pre  n      rdx 12
+  pre  v      r8 12
+  pre  tm     rcx+0x710 0x70
+  pre  last   rcx+0xab4 0x14
+  pre  g_now  img+0xc10e6e0 8
   post regs
+  post last   @rcx+0xab4 0x14
   callers 1422150-1422f5a
 hook wrx_lanejump 1414990
   pre  regs
@@ -2473,3 +2479,27 @@ hook wrrex_hunter f640c0
   pre  regs
   pre  n      rdx 12
   callers 1346820-134868b
+# TransitionWallRunInnerCorner 0x1128a70's engine calls (wrx_tm_wrmove has its inputs), for wallrun_innercorner_replay:
+# the probe's lane fan 0xf508f0, the ray casts 0x2c00720 and the first one's hit position, the WallRun_Angle variable,
+# the swing camera reset 0xf74430. Its request is SSM_RequestState's.
+hook wric_fan f508f0
+  post regs
+  post pt     @rdx 12
+  post n      @r8 12
+  post h      @r9 4
+  callers 1128a70-112923b
+hook wric_ray 2c00720
+  pre  from   r8 12
+  pre  to     r9 12
+  post regs
+  callers 1128a70-112923b
+hook wric_hitpos 2bf1a40
+  post p      rax 12
+  callers 1128a70-112923b
+hook wric_var 28d2a10
+  pre  regs
+  post val    @rdx 4
+  callers 1128a70-112923b
+hook wric_cam f74430
+  pre  regs
+  callers 1128a70-112923b
