@@ -70,6 +70,13 @@ struct GraspTransitionCalls {
 // horizontal normal.
 bool TransitionWallGrasp(const GraspInput& in, float a, bool p3, float p4, uint8_t p5, GraspTransitionCalls& c);
 
+// HTM vf206 0x112c7e0(tm, &vel, hit) from the swing's exit check (msm2::state SwingExit step 4, on the swing collider's
+// wall hit 0x1466b70, hit +0..+0xb its normal): the swing's wall grasp. Needs the contact as 0x112c300 does, a wall
+// within 0.3 of vertical, vel at most 20 degrees down and into the wall (horizontal directions' dot at most -0.96);
+// then TransitionWallRun toward the wall, a fall unless contact bit 9 (bit 0 still graspable), and HeroStateWallGrasp
+// with the hit's normal, +0x44 the constructor's 1. Calls: WallRun, Fall, EntityPoint, EntityDir, Request.
+bool TransitionSwingWallGrasp(const GraspInput& in, const Vec3& vel, const Vec3& normal, GraspTransitionCalls& c);
+
 // HeroStateJumpLocal vf33 0x12ea880 (driver +0x354 type, +0x36a): false without calling HTM vf+0x668 for types up
 // to 2, 0x33 and +0x36a; else *a for TransitionWallGrasp(a, 0, -0.9, 0): -1, for types 0x12 and 0x3b LinearStep(time
 // in state, 0.1, 0.35).

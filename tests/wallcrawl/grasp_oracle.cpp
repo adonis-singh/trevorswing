@@ -1,5 +1,5 @@
-// Oracle test of port/wallcrawl/grasp.cpp: runs the original TransitionWallGrasp 0x112c300 (request constructor
-// 0x13401c0 and fill 0x1340860 real), HeroStateJumpLocal vf33 0x12ea880 (LinearStep real), HTM vf161 0x1122a00, the
+// Oracle test of port/wallcrawl/grasp.cpp: runs the original TransitionWallGrasp 0x112c300 and the swing's 0x112c7e0
+// (request constructor 0x13401c0, fill 0x1340860, NegElevation and Normalize real), HeroStateJumpLocal vf33 0x12ea880 (LinearStep real), HTM vf161 0x1122a00, the
 // HeroStateWallGrasp batch 0x1340c30 (0x1340660, 0x1340900 and MoveTowardsVec real) and HeroStateWallGraspLocal
 // CheckTransitions 0x13411d0 (0x13418b0 and FallRequest_Ctor real) from Spider-Man2.exe (mapped at 0x140000000)
 // against fake HTM, driver, state and mover objects, every engine call (HTM slots, tracker, actor and component
@@ -145,7 +145,8 @@ struct Rng {
 };
 
 struct Case {
-  int mode;  // 0 TransitionWallGrasp, 1 Jump vf33, 2 HTM vf161, 3 batch, 4 CheckTransitions
+  int mode;  // 0 TransitionWallGrasp, 1 Jump vf33, 2 HTM vf161, 3 batch, 4 CheckTransitions, 5 0x112c7e0
+  Vec3 vel, hitN;  // 5
   // 0
   GraspInput in;
   float a, p4;
@@ -271,7 +272,7 @@ MSABI void o_arm(void* t, uint64_t a) {
 MSABI bool o_wallrun(void* tm, uint32_t flags, const Vec3* dir, uint64_t r9, float f) {
   if (tm != g_tm) std::abort();
   g_olog.add(kWallRun, dir ? W(flags, *dir, b32(r9), fb(f)) : W(flags, kNoDir, b32(r9), fb(f)));
-  return g_case.mode == 0 ? g_case.wallRunRet : g_case.ret[1];
+  return g_case.mode == 0 || g_case.mode == 5 ? g_case.wallRunRet : g_case.ret[1];
 }
 MSABI bool o_ledge(void* tm, uint32_t a, uint64_t b) {
   if (tm != g_tm) std::abort();
@@ -282,7 +283,7 @@ MSABI bool o_fall(void* tm, const Vec3* vel, uint64_t a, const uint8_t* req) {
   if (tm != g_tm) std::abort();
   if (req) std::memcpy(g_fallReq, req, 0xa0);
   g_olog.add(kFall, W(*vel, b8(a), req ? 1u : 0u));
-  return g_case.mode == 0 ? g_case.fallRet : g_case.ret[9];
+  return g_case.mode == 0 || g_case.mode == 5 ? g_case.fallRet : g_case.ret[9];
 }
 MSABI void* o_actor(const uint32_t* h) {
   g_olog.add(kNoStick, W(*h));
@@ -684,7 +685,7 @@ Mat4 rand_rot(Rng& r, const Vec3& pos) {
 
 void make_case(Rng& r, Case& c) {
   c = Case{};
-  c.mode = int(r.next() % 5);
+  c.mode = int(r.next() % 6);
   GraspInput& in = c.in;
   in.f7c0 = r.chance(10) ? (1u << 27) | uint32_t(r.next()) : uint32_t(r.next()) & ~(1u << 27);
   in.f7d4 = r.chance(60) ? r.uni(0.0f, 0.05f) : r.chance(5) ? 0.05f : r.f(1.0f);
@@ -720,6 +721,15 @@ void make_case(Rng& r, Case& c) {
   c.reqRet = r.chance(80);
   c.entPoint = r.v(100.0f);
   c.entDir = r.v(1.0f);
+  c.hitN = r.chance(80) ? k.normal : r.dir();
+  if (r.chance(10)) c.hitN.y = r.uni(-0.35f, 0.35f);
+  if (r.chance(3)) c.hitN = {0.0f, r.f(1.0f), 0.0f};
+  {
+    const float sp = r.uni(0.0f, 40.0f), dn = r.chance(70) ? r.uni(-0.2f, 0.6f) : r.uni(-1.5f, 1.5f);
+    const Vec3 h{-c.hitN.x + r.uni(-0.4f, 0.4f), 0.0f, -c.hitN.z + r.uni(-0.4f, 0.4f)};
+    c.vel = r.chance(90) ? Vec3{h.x * sp, (r.chance(50) ? -dn : dn) * sp, h.z * sp} : r.v(30.0f);
+  }
+  if (c.mode == 5 && r.chance(30)) k.flags = r.chance(50) ? k.flags | 0x200u : k.flags & ~0x200u;
 
   c.type = r.chance(30) ? (r.chance(50) ? 0x12u : 0x3bu) : r.chance(10) ? 0x33u : uint32_t(r.next() % 0x40);
   c.f36a = r.chance(20);
@@ -841,6 +851,7 @@ using Vf33Fn = MSABI bool (*)(void*);
 using HunterFn = MSABI bool (*)(void*, uint32_t, float);
 using BatchFn = MSABI void (*)(void*, float);
 using CheckFn = MSABI bool (*)(void*);
+using SwingFn = MSABI bool (*)(void*, const Vec3*, const uint8_t*);
 
 void dump_log(const char* who, const Log& l) {
   std::fprintf(stderr, "  %s:\n", who);
@@ -882,7 +893,7 @@ int main(int argc, char** argv) {
   thread_setup();
   install();
   Rng r(seed);
-  long bad = 0, taken = 0, reqs = 0, mode[5] = {}, falls = 0, crawls = 0;
+  long bad = 0, taken = 0, reqs = 0, mode[6] = {}, falls = 0, crawls = 0;
   for (long i = 0; i < n && bad < 10; ++i) {
     make_case(r, g_case);
     const Case& c = g_case;
@@ -895,6 +906,23 @@ int main(int argc, char** argv) {
         PortTransition pc(plog);
         o = ((TransFn)RVA(0x112c300))(g_tm, c.a, c.p3, c.p4, c.p5);
         p = TransitionWallGrasp(c.in, c.a, c.p3, c.p4, c.p5, pc);
+        if (g_reqSeen != pc.reqSeen) why += " request-seen";
+        if (g_reqSeen && pc.reqSeen) {
+          reqs++;
+          uint8_t b[0x80];
+          std::memcpy(b, g_req, sizeof b);
+          port_request_bytes(pc.req, b);
+          if (std::memcmp(b + 0x24, g_req + 0x24, 0x23) || std::memcmp(b + 0x48, g_req + 0x48, 4)) why += " request";
+        }
+        break;
+      }
+      case 5: {
+        PortTransition pc(plog);
+        uint8_t hit[0x40];
+        for (int b = 0; b < 0x40; ++b) hit[b] = uint8_t(r.next());
+        std::memcpy(hit, &c.hitN, 12);
+        o = ((SwingFn)RVA(0x112c7e0))(g_tm, &c.vel, hit);
+        p = TransitionSwingWallGrasp(c.in, c.vel, c.hitN, pc);
         if (g_reqSeen != pc.reqSeen) why += " request-seen";
         if (g_reqSeen && pc.reqSeen) {
           reqs++;
@@ -960,8 +988,8 @@ int main(int argc, char** argv) {
       }
     }
   }
-  std::printf("wallcrawl_grasp_oracle: %ld cases (transition %ld, vf33 %ld, vf161 %ld, batch %ld, check %ld), %ld true, "
-              "%ld requests, %ld falls, %ld crawl calls, %ld mismatches\n",
-              n, mode[0], mode[1], mode[2], mode[3], mode[4], taken, reqs, falls, crawls, bad);
+  std::printf("wallcrawl_grasp_oracle: %ld cases (transition %ld, vf33 %ld, vf161 %ld, batch %ld, check %ld, swing %ld), "
+              "%ld true, %ld requests, %ld falls, %ld crawl calls, %ld mismatches\n",
+              n, mode[0], mode[1], mode[2], mode[3], mode[4], mode[5], taken, reqs, falls, crawls, bad);
   return bad ? 1 : 0;
 }

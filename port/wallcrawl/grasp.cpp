@@ -1,4 +1,4 @@
-// Wall grasp: TransitionWallGrasp 0x112c300, the Jump driver's vf33 0x12ea880, HTM vf161 0x1122a00, the shared
+// Wall grasp: TransitionWallGrasp 0x112c300, the swing's 0x112c7e0, the Jump driver's vf33 0x12ea880, HTM vf161 0x1122a00, the shared
 // state's batch 0x1340c30 and HeroStateWallGraspLocal CheckTransitions 0x13411d0.
 #include "msm2/wallcrawl_grasp.h"
 
@@ -91,6 +91,39 @@ bool TransitionWallGrasp(const GraspInput& in, float a, bool p3, float p4, uint8
   q.point = c.EntityPoint(k.entity, {k.point.x, in.heroY, k.point.z});
   q.normal = c.EntityDir(k.entity, k.normal);
   q.b44 = p5;
+  q.b45 = 0;
+  q.b46 = in.cache1c0 ? 0 : 1;
+  q.flags = k.flags;
+  return c.Request(q);
+}
+
+bool TransitionSwingWallGrasp(const GraspInput& in, const Vec3& vel, const Vec3& n, GraspTransitionCalls& c) {
+  if ((in.f7c0 >> 27) & 1) return false;
+  const GraspContact& k = in.contact;
+  if (!k.touched) return false;
+  const sf one = 1.0f, zero = 0.0f;
+  sf hx = n.x, hy = zero, hz = n.z;
+  const sf m = fmax_sse(fmax_sse(zero, sf(Abs(n.z))), sf(Abs(n.x)));
+  if (m > zero) {
+    const sf r = one / m;
+    const sf y = r * zero, z = r * n.z, x = r * n.x;
+    const sf q = one / SqrtSS((y * y + x * x) + z * z);
+    hx = q * x, hy = q * y, hz = q * z;
+  }
+  if (Abs(n.y) > F(0x3e99999a)) return false;
+  if (!(sf(NegElev(vel)) * F(0x42652ee0) >= sf(F(0xc1a00000)))) return false;
+  const Vec3 d = Norm({vel.x, 0.0f, vel.z});
+  if ((hy * d.y + hx * d.x) + hz * d.z > sf(F(0xbf75c28f))) return false;
+  if (c.WallRun({float(-hx), float(-hy), float(-hz)})) return true;
+  if (!((k.flags >> 9) & 1)) {
+    if (c.Fall()) return true;
+    if (!(k.flags & 1)) return false;
+  }
+  GraspRequest q{};
+  q.entity = k.entity;
+  q.point = c.EntityPoint(k.entity, {k.point.x, in.heroY, k.point.z});
+  q.normal = c.EntityDir(k.entity, n);
+  q.b44 = 1;
   q.b45 = 0;
   q.b46 = in.cache1c0 ? 0 : 1;
   q.flags = k.flags;
