@@ -67,3 +67,15 @@ L2. web_wings (clip-20261005-154001): body pose looks odd during swing (web_swin
 A3. corners_turns: still snaps up at end of landing; after the next jump's landing he teleports a bit back (ped placement/hand-back position).
 M2. air_tricks mount: legs weird; the overlay shows sprint_mount_rl with X 2.37 (outside 0..1) - suspect an out-of-range blend variable.
 E3. air combo: still turns to face camera, no clear animation, then faces back after the swing kick.
+
+## Verbatim (part 5: anim-fixes videos, sessions animplay-e3-20261005-155331)
+in sbs peter air tricks perch diag, sometimes web's dont show up and they're not msm ones when they do.
+
+sbs peter slingshot perch diag is a clear regression. animation is just wrong, one web is still missing. he looks like he's pulling from somewhere entirely else. and after landing, he does the land and snaps back into trevor pos.
+
+in sbs peter zip wings perch, trevor looks really weird in web suit. in general he looks weird in the air at times. in this ss, his legs are like backwards? otherwise the feel is good, looks a bit off tho.
+
+## Triage (part 5)
+G2. air_tricks: webs sometimes missing, not MSM2-looking (claude-webs).
+R1. REGRESSION slingshot: charge pose wrong (slingshot_charge_ground X 1.00; pulling toward a direction unrelated to the web line), one strand still missing, landing snaps back to Trevor's pose. Suspects: aim-view writer (dodgeaim dd91b8a0c) / aim-grid or Direction_Pitch bake (4667871fa, 990eb80c0) feeding the slingshot classes.
+W1. zip_wings: wingsuit pose odd, legs appear backwards (wingsuit_intro_fromair X 0.5 Lean 0.5; Direction_Pitch grid new) - pose fidelity vs MSM2.
