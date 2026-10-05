@@ -1060,6 +1060,8 @@ void RegisterWin32Window(std::map<std::string,Win32Handler>& h) {
         std::memset(reinterpret_cast<void*>(ps+28),0,72-28);
         c.ret(dc);});
     U("EndPaint",[](Win32Call& c){c.ret(1);});
+    // GetForegroundWindow: win32u NtUserGetForegroundWindow, the server's foreground window (set_foreground_window)
+    U("GetForegroundWindow",[](Win32Call& c){std::lock_guard<std::mutex> lock(mutex);c.ret(foreground);});
     // GetCursorInfo(info): the foreground thread input's cursor and show count (CURSOR_SHOWING when >= 0; no
     // foreground thread: no cursor, showing), the cursor position from the display (SDL's global mouse state).
     U("GetCursorInfo",[](Win32Call& c){

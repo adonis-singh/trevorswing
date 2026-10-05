@@ -143,9 +143,11 @@ void RegisterWin32Handlers(std::map<std::string,Win32Handler>& h) {
     // RaiseException(code, flags, count, args). Wine's dispatch for MS_VC_EXCEPTION 0x406D1388 with info[0] 0x1000
     // names the thread (info[2]: -1 or this thread; the host thread's name, 15 bytes), then runs the handlers:
     // none vectored (the crash reporter's are not installed), then the caller's frame. Only that frame is handled: a
-    // __C_specific_handler scope covering the call with the constant filter EXCEPTION_EXECUTE_HANDLER whose target
-    // is where the call returns to (directly or past a "jmp +0"), so the unwind to it is the call's return. Any other
-    // exception or frame stops.
+    // __C_specific_handler scope covering the call whose filter is a constant, either the scope's own value or an
+    // MSVC filter funclet that only returns a constant (40 55 48 83 ec 20 48 8b ea b8 imm32 48 83 c4 20 5d c3).
+    // EXCEPTION_EXECUTE_HANDLER (1) with the target where the call returns to (directly or past a "jmp +0"): the
+    // unwind to it is the call's return. EXCEPTION_CONTINUE_EXECUTION (-1): Wine continues the context captured in
+    // RtlRaiseException, i.e. RaiseException returns. Any other exception, filter or frame stops.
     K("RaiseException",[](Call& c){
         const uint32_t code=uint32_t(c.arg(0)),count=uint32_t(c.arg(2));
         const uint64_t info=c.arg(3);
@@ -173,7 +175,16 @@ void RegisterWin32Handlers(std::map<std::string,Win32Handler>& h) {
                 if(ret<Rd<uint32_t>(sc)||ret>=Rd<uint32_t>(sc+4))continue;
                 const uint32_t target=Rd<uint32_t>(sc+12);
                 const bool resumes=target==ret||(Rd<uint16_t>(base+ret)==0x00eb&&target==ret+2);
-                if(Rd<uint32_t>(sc+8)==1&&resumes)return;
+                uint32_t filter=Rd<uint32_t>(sc+8);
+                if(filter>1) {
+                    static const uint8_t kHead[]={0x40,0x55,0x48,0x83,0xec,0x20,0x48,0x8b,0xea,0xb8},
+                                         kTail[]={0x48,0x83,0xc4,0x20,0x5d,0xc3};
+                    const uint8_t* fn=m+filter;
+                    if(std::memcmp(fn,kHead,sizeof kHead)||std::memcmp(fn+14,kTail,sizeof kTail))break;
+                    filter=Rd<uint32_t>(base+filter+10);
+                }
+                if(filter==1&&resumes)return;
+                if(filter==0xffffffffu)return;
                 break;
             }
             break;
@@ -436,6 +447,11 @@ void RegisterWin32Handlers(std::map<std::string,Win32Handler>& h) {
     K("WaitForSingleObject",[](Call& c){const uint64_t h=c.arg(0);c.ret(c.win.objects().wait(&h,1,false,uint32_t(c.arg(1)),c.win.threadId()));});
     K("WaitForSingleObjectEx",[](Call& c){const uint64_t h=c.arg(0);c.ret(c.win.objects().wait(&h,1,false,uint32_t(c.arg(1)),c.win.threadId()));});
     K("WaitForMultipleObjects",[](Call& c){
+        std::vector<uint64_t> hs(uint32_t(c.arg(0)));for(size_t i=0;i<hs.size();++i)hs[i]=Rd<uint64_t>(c.arg(1)+8*i);
+        c.ret(c.win.objects().wait(hs.data(),uint32_t(hs.size()),c.arg(2)!=0,uint32_t(c.arg(3)),c.win.threadId()));});
+    // alertable: no APC is ever queued on this platform (QueueUserAPC and the completion-routine I/O calls have no
+    // handler), so an alertable wait ends as the plain wait does (never WAIT_IO_COMPLETION)
+    K("WaitForMultipleObjectsEx",[](Call& c){
         std::vector<uint64_t> hs(uint32_t(c.arg(0)));for(size_t i=0;i<hs.size();++i)hs[i]=Rd<uint64_t>(c.arg(1)+8*i);
         c.ret(c.win.objects().wait(hs.data(),uint32_t(hs.size()),c.arg(2)!=0,uint32_t(c.arg(3)),c.win.threadId()));});
     K("CloseHandle",[](Call& c){const bool ok=c.win.objects().close(c.arg(0));if(!ok)SetError(c,6);c.ret(ok);});
