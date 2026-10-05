@@ -51,3 +51,32 @@ Spec (12f901f3b, anim.spec, additive): anim_advance `rng rcx+0x410 16`; hero_upd
 caller's hero-graph SetVariable/tag/int/rate/Restart/layer time/release/varwrite/bool flag/pin
 (anim_hero_*); anim_variant 0x28f7d90 with the hero generator (last pick, generator state, result). The replay
 needs them: the generator and the history bytes before the first capture are not in testset.1004-0159.
+
+## 2026-10-05 08:50 — Results; host playback defects (claude-sbs defect 6)
+
+testset.1004-0159 (34, worktree build, TSAG0004 under data/scratch/claude-animgraph/root): animgraph 57,452
+checks / 768 failed (was 54,704 / 2,045). PASS: air_dodge, fall_rt130, peter_swing_launch, swing_launch (+5 empty).
+No retained update is unsupported any more; generator checks 2,8xx/2,8xx-ish per set with a handful of one-draw
+slips. Every remaining joint/fall-mode failure is on an instance picked before the generator was captured, with an
+unknown variant history byte, or after an unrecorded input. Traced examples: abilities_ground (testset.new) 8203
+group fbebaac9 needs tags 0x5398d53b/0x7e41973b, written only by callers outside anim_setvari's range (the native
+picks a 3-variant entry, the port a 1-variant default: one draw short); fall_rt130 4298 Restart from the wall
+run's entry; zip_fan 7232 b8014dc8 phase 0.043 vs 0.099 at equal duration and bindings (a rate written outside
+the recorded callers, ratio 0.4365). anim.spec's new hooks record all three.
+testset.new (23 recorded sessions at c403445d7, anim_emit on every advance): 85,792 checks / 224 failed; the
+generator matches on 7470/7473 abilities_ground frames (3 one-draw slips, each a missing tag write as above);
+beam_launch, fall_rt100/130/150n/170, peter_fall_rt140, peter_swing_launch, point_launch entity joints exact.
+
+Host defects (data/gta/sessions sbs-landing-perch-20261005-041130, sbs-perch-b1-20261005-042506):
+- (a) landing perch 548: class f7d9c7f9 (fall_land, one clip node, group by fall mode, words 0.25). The host chose
+  the baked set by the graph's current fall mode and swapped sets with a 0.1 s regrid. MSM2: the clip node resolves
+  with the instance's own tags (pinned -> keeps its clip); an unpinned change crossfades (0x28d2b60 clone, word 17
+  = 0.25 s). Fixed in the host (0e0a6f0f0) on top of the Graph refresh port. Needs a GTA rerun (claude-sbs).
+- (b) slingshot 350: 0x836d639f (charge) -> 0x4087addd (jump from ground): no transition entry, 4087addd word 14 =
+  0.0, so MSM2 cuts too (secs = 0 x blend); no phase sync (new instance phase 0, as the host's 351 shows). The host
+  already does what the graph does. MSM2's own pose steps at the cut (port pose of Peter: joint 0b11bab9 yaw 20.7
+  -> -12.6, pitch -29.5 -> -3.2 deg); the 101.8 deg host root step is clip content plus GTA's not-yet-playing first
+  frame (anim_playing 0 at 350), not a graph blend.
+- (c) wallcrawl 286: crawl_outro (0x942cec71) plays continuously (anim_time 0.7300, 0.7529, 0.7758); MSM2's pose is
+  continuous there (joint 0b11bab9 yaw 14.35 / pitch -8.14 at all three) and the baked track has no sign flip; the
+  one-frame root jump (b0 84 vs 5.7 deg, 0.3 m) is GTA-side, not the graph.
