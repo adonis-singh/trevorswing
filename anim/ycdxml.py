@@ -28,8 +28,15 @@ def joaat(s):
 
 
 def lookup(anims, name):
-    """Animation by name; CodeWalker writes unknown names as hash_XXXXXXXX."""
-    return anims[name] if name in anims else anims[f"hash_{joaat(name):08X}"]
+    """Animation by name; CodeWalker writes unknown names as hash_XXXXXXXX, and a hash its name table holds under
+    another string as that string (move_vf5f0fe27_l100_anim, joaat 0x8FC24F3A, comes back as ActionFlags): then the
+    one key that is neither ours (*_anim) nor hash_*."""
+    if name in anims:
+        return anims[name]
+    if f"hash_{joaat(name):08X}" in anims:
+        return anims[f"hash_{joaat(name):08X}"]
+    other, = (k for k in anims if not k.endswith("_anim") and not k.startswith("hash_"))
+    return anims[other]
 
 
 def _floats(text):

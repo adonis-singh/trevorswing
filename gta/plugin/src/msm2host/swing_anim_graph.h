@@ -27,9 +27,10 @@ struct ClipPlay {
     float phase;           // 0..1: Swing_Time for classes whose clips follow it, else the instance phase
     float blendIn;         // seconds the instance blends in over (0 = cut)
     uint32_t handle;       // graph instance handle; a new handle on top is a new request
-    // The fall mode the instance's own tags resolve its clip group by (0: its clips have none). It changes under one
-    // handle when 0x28d2b60 crossfades the instance into its new clips: the GTA side blends over blendIn (word 17).
-    uint32_t fallMode;
+    // The baked variant of the clips the instance's groups resolved (its tags: kFallMode, kSpeed, ...; 0: its class
+    // has no clip group). It changes under one handle when 0x28d2b60 crossfades the instance into its new clips: the
+    // GTA side blends over blendIn (word 17).
+    uint32_t variant;
 };
 
 // Clip event payloads (anim/graph_data.py fields) as the handlers' event objects. events() is read before the next
@@ -127,7 +128,13 @@ private:
         std::vector<float> xs, leans;
         uint32_t leanVar;   // 0: X grid only (both 0: one clip)
         bool xInt;          // X is an int variable (a select index)
-        std::vector<uint32_t> fallModes;  // clip sets per kFallMode value; empty: one set
+        // Clip sets per clip variant of the class's groups: suffix and the clip key each group key resolves to; empty:
+        // one set.
+        struct Variant {
+            uint32_t suffix;
+            std::vector<std::pair<uint32_t, uint32_t>> picks;
+        };
+        std::vector<Variant> variants;
     };
     // The grid from the instance's bound variables: a Fall entry unbinds the mirrors and Lean from the playing
     // instance (0x28db0d0) before it sets them for the next class.

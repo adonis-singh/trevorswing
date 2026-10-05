@@ -66,7 +66,7 @@ private:
     std::string blendClips_[3];  // the graph blend playing; clip_ points at the first
     float blendWeights_[3] = {};
     uint32_t handle_ = 0;  // graph instance playing (swing)
-    uint32_t fallMode_ = 0;  // its clips' fall mode (ClipPlay::fallMode)
+    uint32_t variant_ = 0;  // its clips' variant (ClipPlay::variant)
     int plays_ = 0;
 };
 

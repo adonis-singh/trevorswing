@@ -1193,6 +1193,7 @@ bool HostGround::Impl::enterNext() {
     if (std::holds_alternative<std::monostate>(next)) return false;
     const auto n = next;
     next = {};
+    h->stateChange();
     if (const auto* idle = std::get_if<st::IdleData>(&n)) {
         idleEnter(*idle, nextIdleClass);
         return true;

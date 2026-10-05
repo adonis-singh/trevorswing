@@ -112,6 +112,7 @@ struct Host final : GroundHost {
   bool roll(float) override { return false; }
   bool freeRun() override { return false; }
   void animAdvance() override { anim->frameStart(dt); }
+  void stateChange() override {}
 };
 
 enum class Kind { Stand, Go };
@@ -372,6 +373,10 @@ void gtaChargeScenario(const char* tuning, const char* graph, int mode, bool ext
 // Phase 1 traversal fall onto GTA ground (Host::tick after an RT press in the air): the ported Fall's landing choice
 // enters its hosted landing state, which plays its graph class (baked for the GTA ped) and hands back to GTA locomotion
 // when it exits into Idle or Run, with the state's velocity. Stick forward: JumpLand; released: JumpLandIdle.
+// The landing's state change releases the Fall's camera target (HTM 0x11396f0 -> HeroCameraManager vf34), so the
+// follow camera keeps its distance to the hero (before: it stayed on the Fall's last target point while the hero ran
+// on); the GTA ped plays the baked variant of the clip the instance's groups resolved (its kSpeed entry, not the
+// group's first one).
 void gtaFallLandingScenario(const char* tuning, const char* graph, bool stick) {
   Floor floor;
   GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
@@ -381,8 +386,11 @@ void gtaFallLandingScenario(const char* tuning, const char* graph, bool stick) {
   Observed observed{seed.pos, seed.vel};
   const char* landing = stick ? "jump_land" : "jump_land_idle";
   int landed = -1, back = -1;
-  uint32_t landClass = 0;
+  uint32_t landClass = 0, landVariant = 0;
   std::string landClip, backState;
+  float landMove = 0, camMove = 0;
+  Vec3 landPos{}, landCam{}, prevPos{};
+  auto camPos = [](const Output& o) { return Vec3{o.camera.r[3].x, o.camera.r[3].y, o.camera.r[3].z}; };
   Output out{};
   for (int f = 0; f < 300 && back < 0; ++f) {
     Pad pad;
@@ -396,12 +404,21 @@ void gtaFallLandingScenario(const char* tuning, const char* graph, bool stick) {
       if (std::strcmp(out.state, landing)) fail(Kind::Go, f, "fall landed in another state than the port's request");
       landClass = anim.heroGraph().Current(0)->cls->hash();
       landClip = clip.clips[0];
+      landVariant = clip.variant;
+      landCam = camPos(out);
+      landPos = out.pos;
     }
     if (landed < 0 && (out.grounded || out.cancelled)) fail(Kind::Go, f, "handed back before a landing state");
     if (landed >= 0) {
       if (out.anim.move != Move::Ground) fail(Kind::Go, f, "landing left the ground states before the hand-back");
       if (!(out.up.y > 0.999f && std::fabs(out.pos.y - kPedOrigin) < 0.01f)) fail(Kind::Go, f, "landing off the floor");
+      landMove = std::hypot(out.pos.x - landPos.x, out.pos.z - landPos.z);
+      camMove = std::hypot(camPos(out).x - landCam.x, camPos(out).z - landCam.z);
+      // The ped goes where the state's motion took the mover (JumpLand moves by Run's motion, not by the clip).
+      const float slip = std::hypot(out.pos.x - prevPos.x - out.vel.x / 30.0f, out.pos.z - prevPos.z - out.vel.z / 30.0f);
+      if (f > landed && slip > 1e-3f) fail(Kind::Go, f, "landing displacement is not the state's motion");
     }
+    prevPos = out.pos;
     if (out.cancelled) fail(Kind::Go, f, "landing cancelled");
     if (out.grounded) back = f, backState = out.state;
   }
@@ -409,8 +426,11 @@ void gtaFallLandingScenario(const char* tuning, const char* graph, bool stick) {
   const float speed = std::hypot(out.vel.x, out.vel.z);
   if (stick ? backState != "run" || !(speed > 1.0f) : backState != "idle" || speed > 0.5f)
     fail(Kind::Go, back, "hand-back state or carried velocity");
-  std::printf("gta_fall_landing: stick%d %s at %d class %08x clip %s, hand-back %d in %s at %.2f m/s\n", stick, landing,
-              landed, landClass, landClip.c_str(), back, backState.c_str(), speed);
+  if (!landVariant) fail(Kind::Go, landed, "landing class played without its resolved clip variant");
+  if (camMove < 0.5f * landMove) fail(Kind::Go, back, "follow camera left behind during the landing state");
+  std::printf("gta_fall_landing: stick%d %s at %d class %08x clip %s, hand-back %d in %s at %.2f m/s, moved %.2f m, "
+              "camera moved %.2f m\n", stick, landing, landed, landClass, landClip.c_str(), back,
+              backState.c_str(), speed, landMove, camMove);
 }
 #endif
 

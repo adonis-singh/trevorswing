@@ -4581,6 +4581,7 @@ private:
             return true;
         }
         void animAdvance() override { o->animAdvance(); }
+        void stateChange() override { o->camTarget_.stateChange(); }
     };
 
     void nativeGroundFrame() {

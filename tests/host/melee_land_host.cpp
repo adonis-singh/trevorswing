@@ -107,6 +107,7 @@ struct Host final : GroundHost {
   bool roll(float) override { return false; }
   bool freeRun() override { return false; }
   void animAdvance() override { anim->frameStart(dt); }
+  void stateChange() override {}
 };
 
 const char* stateName(HostGround::State s) {

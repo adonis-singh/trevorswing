@@ -8,38 +8,39 @@ clip, on a grid over Lean (when the class binds it) and the class's other variab
 WallRun_Angle blending, or the SwingRelease_Mirror / AirPose_Mirror select index, when it has one): one clip per grid point.
 Swing_Time and Swing_Angle2 follow the frame (as in trevorswing@swingvar); every other variable is 0.5. The plugin blends the three clips of the grid triangle holding the graph's (X, Lean)
 with barycentric weights; for classes whose clips follow Swing_Time it plays them at that graph variable, for the
-others at the layer phase. Clip groups pick the entry whose tags all match the actor tags (kAny matches
-anything), the most specific one first, else the group's first entry; variant 0. The actor tags are
-kIndex=kIndexOne and the fall mode: classes with clip groups keyed by kFallMode are baked once per fall mode (the
-game re-resolves the groups when the actor's fall mode changes), the others with kFallModeAirPose.
+others at the layer phase. A class whose clip nodes name clip groups is baked once per clip variant its groups can
+resolve to (the groups' tags select an entry, the entry's variants a clip, data/anim/graph/<hero>.tsag): for every
+combination of the groups' tag values (each key unset or one of its values), every group takes the entry
+port/animgraph ResolveClip takes (group_entry), and each of that entry's variants. The plugin plays the variant
+holding the clips the graph instance resolved (clipOf), so the clip shown is the one MSM2's tags chose (kSpeed,
+kFallMode, kAwareness, ...).
 
-Writes data/anim/ycd/trevorswing@class.ycd (clips <lower-case class>[_f<fall mode hash>][_x<X%>][_l<Lean%>]) and
+Writes data/anim/ycd/trevorswing@class.ycd (clips <lower-case class>[_v<variant>][_x<X%>][_l<Lean%>]) and
 data/anim/graph/peter_clips.tsv: class hash, clip prefix, phase variable hash (0 = layer time), frames, X variable
-hash (0 = none), X grid values, Lean variable hash (0 = none), Lean grid values, fall mode hashes ("-" = baked
-with AirPose only), 1 if X is an int variable ("-" = empty list; values comma-separated, hashes hex). Then
+hash (0 = none), X grid values, Lean variable hash (0 = none), Lean grid values, clip variants ("-" = no clip group;
+else ";"-separated <suffix>:<group key>=<clip key>,... with the clips' prefix <clip prefix>_v<suffix>), 1 if X is
+an int variable ("-" = empty list; values comma-separated, hashes hex). Then
 re-imports data/engine/cache/clips.tsc (tse_game's clips) with the importer engine/importer/build.sh builds.
 """
 import glob
+import itertools
 import os
 import re
 import shutil
 import struct
 import subprocess
 import sys
+import zlib
 
 sys.path.insert(0, os.path.dirname(__file__))
 import retarget  # noqa: E402
-from animset_nodes import Blobs  # noqa: E402
+from animset_nodes import HASHNAMES, Blobs  # noqa: E402
 from msm2lib.core import crc32_name  # noqa: E402
 from bake_swing import Graph, bake  # noqa: E402
 from graph_data import animsets  # noqa: E402
 
 REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 DICT = "trevorswing@class"
-ACTOR_TAGS = {"kFallMode": "kFallModeAirPose", "kIndex": "kIndexOne"}
-FALL_MODES = {"kFallModeAirPose": 0xc2b934e1, "kFallModeAirPoseAggro": 0x1740f591, "kFallModeFall": 0x2236b6d6,
-              "kFallModeFastFall": 0x46a67755, "kFallModeReverseFall": 0xcc0ac10d,
-              "kFallModeReverseSkydive": 0xc09e8794, "kFallModeSkydive": 0x0e53ce1d}
 # GTA clip sets in tse_game's clips.tsc besides the trevorswing@ dictionaries.
 GTA_CLIP_SETS = ("move_m@generic", "move_p_m_two", "move_p_m_two_idles@generic")
 
@@ -101,24 +102,97 @@ SOURCES = ("port/**/*.cpp", "port/**/*.h", "gta/plugin/src/msm2host/*.cpp")
 TUNING = "data/gta/tuning/*"
 
 
+KANY = 0xfe3ea8d6  # tag value matching any
+
+
+def tsag_groups(path):
+    """Clip group key -> (default entry, [(tags {key: value}, [variant clip keys])]) of a TSAG0004 file
+    (anim/graph_data.py)."""
+    b = open(path, "rb").read()
+    assert b[:8] == b"TSAG0004", b[:8]
+    o = 12
+    for _ in range(struct.unpack_from("<I", b, 8)[0]):
+        o += 84 + struct.unpack_from("<I", b, o + 80)[0]
+    groups = {}
+    (n,) = struct.unpack_from("<I", b, o)
+    o += 4
+    for _ in range(n):
+        key, kind = struct.unpack_from("<II", b, o)
+        o += 8
+        if kind == 0:
+            sync, = struct.unpack_from("<I", b, o + 24)
+            o += 28 + (sync + 3) // 4 * 4
+            (ec,) = struct.unpack_from("<I", b, o)
+            o += 4
+            for _ in range(ec):
+                o += 16 + 8 * struct.unpack_from("<I", b, o + 12)[0]
+        elif kind == 1:
+            default, count = struct.unpack_from("<II", b, o)
+            o += 8
+            entries = []
+            for _ in range(count):
+                (tc,) = struct.unpack_from("<I", b, o)
+                t = struct.unpack_from(f"<{2 * tc}I", b, o + 4)
+                o += 4 + 8 * tc
+                (vc,) = struct.unpack_from("<I", b, o)
+                v = struct.unpack_from(f"<{vc}I", b, o + 4)
+                o += 4 + 4 * vc + 8 + (vc + 3) // 4 * 4
+                entries.append((dict(zip(t[::2], t[1::2])), list(v)))
+            groups[key] = (default, entries)
+    return groups
+
+
+def group_entry(group, tags):
+    """The entry of a clip group under a non-empty tag set {key: value}, as port/animgraph ResolveClip (0x28f7245):
+    the first of the highest scoring entries whose tags all match (kAny matches anything; score: its tags that are not
+    kAny), an all-kAny entry while none scored (the last such), else the default entry. Without one the port resolves
+    no clip; the bake then takes the first entry, which the plugin never chooses by (the node's clip is null)."""
+    default, entries = group
+    best, best_score = None, 0
+    for i, (et, _) in enumerate(entries):
+        score = sum(v != KANY for v in et.values())
+        match = all(v == KANY or tags.get(k) == v for k, v in et.items())
+        if (score == 0 and best_score == 0) or (match and score > best_score):
+            best, best_score = i, score
+    if best is None:
+        best = 0 if default == 0xffff else min(default, len(entries) - 1)
+    return entries[best]
+
+
 class ClassGraph(Graph):
-    def __init__(self, bl, cls, sk, actor):
+    """A class with its clip groups resolved to `picks` {group key: clip key}; clip labels from `label`."""
+    def __init__(self, bl, cls, sk, picks, label, key):
         super().__init__(bl, cls, sk)
-        self.actor = actor
+        self.picks, self.label, self.key = picks, label, key
 
     def members(self, group):
-        entries = self.bl.group(group)
-        fit = [(sum(v != "kAny" for _, v in tags), i) for i, (tags, _) in enumerate(entries)
-               if all(v == "kAny" or self.actor.get(k) == v for k, v in tags)]
-        return [entries[max(fit)[1] if fit else 0][1]]
+        return [self.label(self.picks[self.key[group]])]
 
 
-def fall_modes(g):
-    """Every fall mode if a clip group of the class is keyed by kFallMode (groups without an entry for the mode
-    resolve to their kAny entry or first entry, as in the game), else []."""
-    keyed = any(k == "kFallMode" for n in g.nodes.values() if n["type"] == 1 and n["clip"].startswith("class ")
-                for tags, _ in g.bl.group(n["clip"].removeprefix("class ")) for k, _ in tags)
-    return sorted(FALL_MODES, key=FALL_MODES.get) if keyed else []
+def clip_variants(g, group_of):
+    """[picks {group key: clip key}] the class's clip groups can resolve to ([{}] without groups). group_of(name):
+    (key, (default entry, entries)) of the group a clip node names."""
+    groups = dict(group_of(n["clip"].removeprefix("class ")) for n in g.nodes.values()
+                  if n["type"] == 1 and n["clip"].startswith("class "))
+    keys = sorted(groups)
+    dims = {}
+    for k in keys:
+        for et, _ in groups[k][1]:
+            for t, v in et.items():
+                if v != KANY:
+                    dims.setdefault(t, set()).add(v)
+    out = []
+    for values in itertools.product(*(sorted(v) + [None] for v in dims.values())):
+        tags = {t: v for t, v in zip(dims, values) if v is not None}
+        for clips in itertools.product(*(group_entry(groups[k], tags)[1] for k in keys)):
+            picks = dict(zip(keys, clips))
+            if picks not in out:
+                out.append(picks)
+    return out
+
+
+def variant_suffix(picks):
+    return f"{zlib.crc32(','.join(f'{g:08x}={c:08x}' for g, c in sorted(picks.items())).encode()):08x}"
 
 
 FRAME_VARS = ("Swing_Time", "Swing_Angle2")  # equal to the swing's phase (docs/anim.md section 5)
@@ -189,9 +263,30 @@ def main():
     def animset(name):  # the first animset of the hero's stack with the class
         return next(bl for bl in stack if name in bl.by_name)
 
+    groups = tsag_groups(os.path.join(REPO, "data/anim/graph/peter.tsag"))
+    def label(clip):  # a clip lookup key's label in the first animset of the stack that has it
+        return next(bl.label(clip) for bl in stack if clip in bl.set.lookup)
+    clip_key = {f"clip {bl.clip_names[e[3]]}": k for bl in reversed(stack) for k, e in bl.set.lookup.items()
+                if e[1] == 0 and e[3] in bl.clip_names}
+    tag_hash = {n: h for h, n in HASHNAMES.items()}
+
+    def group_of(name):
+        """A clip group as the graph data has it; a key the data holds as a nested class (TSAG kind 2: the port
+        resolves no clip for it, so no variant is chosen by it) from its animset entries, variant 0."""
+        k = inv[name]
+        if k in groups:
+            return k, groups[k]
+        h = lambda n: int(n, 16) if n.startswith("0x") else tag_hash[n]
+        entries = [({h(t): h(v) for t, v in tags}, [clip_key[c]]) for tags, c in animset(name).group(name)]
+        return k, (0xffff, entries)
+
+    def exported(labels):
+        return all(glob.glob(os.path.join(retarget.CLIPS, "*", c.removeprefix("clip ").removesuffix(".animclip")
+                                          + ".npz")) for c in labels)
+
     def playable(n):  # nodes, and every clip node's key in the clip lookup
         return animset(n).blob(n)[0][5] and all(
-            node["clip"] for node in ClassGraph(animset(n), n, rt.src, ACTOR_TAGS).nodes.values() if node["type"] == 1)
+            node["clip"] for node in Graph(animset(n), n, rt.src).nodes.values() if node["type"] == 1)
 
     families = [n for n in sorted({n for bl in stack for n in bl.by_name if n.startswith(CLASS_PREFIXES)})
                 if n not in CLASSES + REQUESTED and animset(n).by_name[n][0][12] == 0 and playable(n)]
@@ -204,33 +299,42 @@ def main():
         bl = animset(name)
         b, _ = bl.blob(name)
         assert b[12] == 0, f"{name}: layer {b[12]}"
-        g = ClassGraph(bl, name, rt.src, ACTOR_TAGS)
         clip = name.lower()
-        xv = x_var(g)
-        xs = X_GRID[xv] if xv else (None,)
-        leans = LEANS if "Lean" in g.binding.values() else (None,)
-        modes = fall_modes(g)
-        for mode in modes or (None,):
-            if mode:
-                g = ClassGraph(bl, name, rt.src, ACTOR_TAGS | {"kFallMode": mode})
+        g = Graph(bl, name, rt.src)
+        variants = clip_variants(g, group_of)
+        plain = [n["clip"] for n in g.nodes.values() if n["type"] == 1 and n["clip"].startswith("clip ")]
+        missing = [p for p in variants if not exported(plain + [label(c) for c in p.values()])]
+        if missing:
+            # Clips of animsets assets/extract_anims.py does not export (the combat sets' aggro_* clips): the plugin
+            # throws if the graph resolves one of them.
+            print(f"{name}: {len(missing)} of {len(variants)} variants need clips that are not exported")
+            variants = [p for p in variants if p not in missing]
+            if not variants:
+                continue
+        for picks in variants:
+            g = ClassGraph(bl, name, rt.src, picks, label, inv)
+            xv = x_var(g)
+            xs = X_GRID[xv] if xv else (None,)
+            leans = LEANS if "Lean" in g.binding.values() else (None,)
             for x in xs:
                 for lean in leans:
                     grid = ({"Lean": lean} if lean is not None else {}) | ({xv: x} if xv else {})
-                    cname = (clip + (f"_f{FALL_MODES[mode]:08x}" if mode else "") + (f"_x{pct(x)}" if xv else "")
+                    cname = (clip + (f"_v{variant_suffix(picks)}" if picks else "") + (f"_x{pct(x)}" if xv else "")
                              + (f"_l{pct(lean)}" if lean is not None else ""))
                     baked = bake(g, g.root, variables(g, grid))
-                    sources.append((cname, baked, f"class {name} {mode or ''} {grid}", False))
+                    sources.append((cname, baked, f"class {name} {picks} {grid}", False))
         pv = phase_var(g)
         rows.append((b[0], clip, inv[pv] if pv else 0, len(baked["rot"]), inv[xv] if xv else 0,
                      xs if xv else (), xv in INDEX_VARS, inv["Lean"] if leans[0] is not None else 0,
-                     leans if leans[0] is not None else (), [FALL_MODES[m] for m in modes]))
+                     leans if leans[0] is not None else (), [p for p in variants if p]))
     retarget.build(rt, DICT, sources)
     out = os.path.join(REPO, "data/anim/graph/peter_clips.tsv")
     with open(out, "w") as f:
         for h, clip, pv, frames, xh, xs, xi, lh, ls, fm in rows:
             xl = ",".join(f"{x:g}" for x in xs) or "-"
             ll = ",".join(f"{v:g}" for v in ls) or "-"
-            fl = ",".join(f"{m:08x}" for m in fm) or "-"
+            fl = ";".join(variant_suffix(p) + ":" + ",".join(f"{g:08x}={c:08x}" for g, c in sorted(p.items()))
+                          for p in fm) or "-"
             f.write(f"{h:08x}\t{clip}\t{pv:08x}\t{frames}\t{xh:08x}\t{xl}\t{lh:08x}\t{ll}\t{fl}\t{int(xi)}\n")
     print(f"{out}: {len(rows)} classes, {len(sources)} clips")
     import_clips()

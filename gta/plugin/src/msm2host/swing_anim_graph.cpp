@@ -128,20 +128,28 @@ void GraphSwingAnim::loadBaked() const {
         for (std::string x; std::getline(s, x, ',');) out.push_back(std::stof(x));
         return out;
     };
-    auto hexes = [&](const std::string& v) {
-        std::vector<uint32_t> out;
+    // <suffix>:<group>=<clip>,...;...
+    auto variants = [&](const std::string& v) {
+        std::vector<Baked::Variant> out;
         if (v == "-") return out;
         std::istringstream s(v);
-        for (std::string x; std::getline(s, x, ',');) out.push_back(hex(x));
+        for (std::string x; std::getline(s, x, ';');) {
+            const size_t colon = x.find(':');
+            Baked::Variant var{hex(x.substr(0, colon)), {}};
+            std::istringstream p(x.substr(colon + 1));
+            for (std::string pick; std::getline(p, pick, ',');)
+                var.picks.emplace_back(hex(pick.substr(0, pick.find('='))), hex(pick.substr(pick.find('=') + 1)));
+            out.push_back(std::move(var));
+        }
         return out;
     };
     while (std::getline(f, line)) {
         std::istringstream s(line);
-        std::string cls, clip, var, frames, xVar, xs, leanVar, leans, modes, xInt;
-        s >> cls >> clip >> var >> frames >> xVar >> xs >> leanVar >> leans >> modes >> xInt;
+        std::string cls, clip, var, frames, xVar, xs, leanVar, leans, vars, xInt;
+        s >> cls >> clip >> var >> frames >> xVar >> xs >> leanVar >> leans >> vars >> xInt;
         if (xInt.empty()) throw std::runtime_error(bakedPath_ + ": old format, rerun anim/bake_classes.py");
         baked_[hex(cls)] = {clip, hex(var), hex(xVar), floats(xs), floats(leans), hex(leanVar), xInt == "1",
-                            hexes(modes)};
+                            variants(vars)};
     }
     bakedLoaded_ = true;
 }
@@ -346,20 +354,36 @@ std::pair<size_t, float> cell(const std::vector<float>& g, float v) {
 
 void GraphSwingAnim::corners(const ag::Instance& in, const Baked& b, ClipPlay& out) const {
     std::string set = b.clip;
-    out.fallMode = 0;
-    if (!b.fallModes.empty()) {
-        // 0x28dbef0: the instance's groups match its own tags, +0x58 when it is frozen or pinned (a pinned fall
-        // mode keeps the clip the tracker's mode change would replace), else the graph's.
-        const ag::TagSet& tags = (in.flags & ag::kFrozen) || in.pinCount ? in.merged : *in.tags;
-        const uint32_t mode = ag::NativeTagValue(tags.bytes.data(), kFallMode);
-        out.fallMode = mode;
-        if (std::find(b.fallModes.begin(), b.fallModes.end(), mode) == b.fallModes.end()) {
-            char m[96];
-            std::snprintf(m, sizeof m, "swing anim: %s has no clips for fall mode %08x", b.clip.c_str(), mode);
+    out.variant = 0;
+    if (!b.variants.empty()) {
+        // The clips 0x28dbef0 resolved the instance's group nodes to (node +0x2c the group key, clipOf its clip, by
+        // the instance's tags, +0x58 when it is frozen or pinned): the variant baked with the same picks.
+        auto same = [&](const Baked::Variant& v) {
+            for (size_t w = 0; w < in.clipOf.size(); ++w) {
+                const ag::ClipDef* c = in.clipOf[w];
+                if (!c) continue;
+                uint32_t node;
+                std::memcpy(&node, in.blob.data() + w * 4 + 0x2c, 4);
+                if (node == c->key) continue;  // a plain clip node
+                auto p = std::find_if(v.picks.begin(), v.picks.end(), [&](const auto& g) { return g.first == node; });
+                if (p == v.picks.end() || p->second != c->key) return false;
+            }
+            return true;
+        };
+        auto v = std::find_if(b.variants.begin(), b.variants.end(), same);
+        if (v == b.variants.end()) {
+            std::string m = "swing anim: " + b.clip + " has no baked variant for its resolved clips";
+            for (const ag::ClipDef* c : in.clipOf)
+                if (c) {
+                    char k[12];
+                    std::snprintf(k, sizeof k, " %08x", c->key);
+                    m += k;
+                }
             throw std::runtime_error(m);
         }
+        out.variant = v->suffix;
         char f[12];
-        std::snprintf(f, sizeof f, "_f%08x", mode);
+        std::snprintf(f, sizeof f, "_v%08x", v->suffix);
         set += f;
     }
     auto name = [&](size_t xi, size_t li) {
@@ -405,7 +429,7 @@ ClipPlay GraphSwingAnim::current() const {
     if (list.empty()) throw std::runtime_error("swing anim: no graph instance on layer 0");
     // A request made after this frame's advance (in the motion) has weight 0 until the next advance. 0x28d2b60's
     // frozen clones (flag 0x80000000) fade out the clips their instance had: the instance is shown, its new clips
-    // blending in (ClipPlay::fallMode).
+    // blending in (ClipPlay::variant).
     auto shown = std::find_if(list.rbegin(), std::prev(list.rend()), [](const ag::Instance* i) {
         return i->weight > 0 && !(i->flags & 0x80000000u);
     });

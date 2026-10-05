@@ -388,7 +388,7 @@ def engine_sides(outdir: Path) -> tuple[dict, dict, int, int, dict]:
             playback_source = "msm2_graph"
         else:
             clip = graph_trace.CELL.match(r["anim_clip"].lower()).group(1)
-            clip = re.sub(r"_f[0-9a-f]{8}$", "", clip)
+            clip = re.sub(r"_v[0-9a-f]{8}$", "", clip)
             playback_source = "gta_clip_adapter"
         g[s] = {"state": HOST_STATE[r["state"]] if r["state"] != "gta" else "gta", "pos": ho, "vel": hv,
                 "energy": hv @ hv / 2 + G * ho[2],
