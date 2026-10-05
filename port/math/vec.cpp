@@ -73,6 +73,14 @@ float MoveTowards(float a, float b, float rate, float dt) {
   return float((pos ? m : -m) + a);
 }
 
+float StepToward(float a, float b, float maxDelta) {
+  sf d = sf(b) - a;
+  bool pos = sf(0.0f) <= d;
+  sf ad = pos ? d : -d;
+  sf m = fmin_sse(ad, sf(maxDelta));
+  return float((pos ? m : -m) + a);
+}
+
 float Approach(float cur, float tgt, float acc, float dec, float dt) {
   const float sc = 0.0f <= cur ? 1.0f : -1.0f;
   float st = tgt < 0.0f ? -1.0f : 0.0f;

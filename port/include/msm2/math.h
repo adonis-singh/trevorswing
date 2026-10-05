@@ -190,6 +190,8 @@ XZ NormXZ_MaxZ0X(sf x, sf z);
 float Ramp(float x, float a, float b);
 // 0x3113c10: d = b-a; a + sign(d)*min(|d|, rate*dt), sign/abs by blend on 0 <= d.
 float MoveTowards(float a, float b, float rate, float dt);
+// 0x3112660: d = b-a; a + sign(d)*min(|d|, maxDelta), sign/abs by blend on 0 <= d.
+float StepToward(float a, float b, float maxDelta);
 // 0x3113e30: moves cur toward tgt at acc (away from 0) or dec (toward 0) per second.
 float Approach(float cur, float tgt, float acc, float dec, float dt);
 // 0x3112d20: moves *v toward tgt at up (rising) or down (falling) per second, stopping at tgt; *v is kept when

@@ -119,7 +119,21 @@ void BlendOff(Entry* entries, uint32_t count, uint32_t hash, float time);
 // (MoveTowards at rate), or jump to it when snap (manager +0x5d) is set. snap is cleared.
 void UpdateWeights(Entry* entries, uint32_t count, bool& snap, float dt, const AnimOutputs& out);
 
-// Chain-target component record (0xd0 bytes at component +0x50), one per leg chain.
+// IKManager (vtable 0x5419640, 0x60 bytes): the entries vf11 / vf12 work on.
+struct Manager {
+  uint8_t pad0[0x50];
+  Entry* entries;       // +0x50
+  uint32_t count;       // +0x58
+  uint8_t pad5c;
+  uint8_t snap;         // +0x5d
+  uint8_t pad5e[2];
+};
+static_assert(sizeof(Manager) == 0x60);
+
+// 0x3260310(mgr, hash, flag): every entry named hash gets the caller flag (+0x5e, slot flags bit 1: cone limits).
+void SetCallerFlag(Manager& m, uint32_t hash, uint8_t flag);
+
+// Chain-target component record (0xd0 bytes at component +0x50), one per chain of the actor's rig.
 struct TargetRecord {
   uint32_t probe[4];    // +0x00 ground query handles (GroundProbe's rays)
   Mat4 target;          // +0x10 world
@@ -190,6 +204,63 @@ struct GroundRay {
 // 0..the actor's height above the foot). Sets record.below when the foot is behind the actor's row-2 plane (or NaN).
 void GroundProbe(const TargetComponent& c, TargetRecord& rec, const Mat4& target, const Mat4& reference,
                  const Mat4& actor, GroundRay rays[4]);
+
+// 0x325e780(c, hash, useLocator, align, driven, up, down, locator): the first record named hash is enabled and
+// active with the call's flags, probe distances (+0x68 / +0x6c) and locator (+0x70).
+void EnableChain(TargetComponent& c, uint32_t hash, uint8_t useLocator, uint8_t align, uint8_t driven, float up,
+                 float down, uint32_t locator);
+// 0x325e720(c, hash, driven): the first record named hash goes inactive (+0x85 = 0) with +0x89 = driven.
+void DisableChain(TargetComponent& c, uint32_t hash, uint8_t driven);
+
+// What 0x3260a80 reads and calls outside the component, its records and the IKManager.
+struct TargetWorld {
+  virtual const Mat4* Actor() = 0;  // [owner]: the actor's transform, null without
+  virtual bool ActorHidden() = 0;   // its +0x5f
+  // Anim_JointMatrix 0x2b15fe0(actor, hash): the locator's model-space matrix.
+  virtual Mat4 Locator(uint32_t hash) = 0;
+  // The owner's CommonComponentStash 0xc2553d0 target providers (+0xa0, count +0xa8) in order: the first whose
+  // vf+0x50(hash, &target, &fit) answers; false when none does.
+  virtual bool Provide(uint32_t hash, Mat4* target, uint8_t* fit) = 0;
+  // The stash's up source (0x29bd7b0(stash +0xc4)): vf+0x88, its +0x6dc and +0x440.
+  virtual Vec3 Up() = 0;
+  virtual float UpSourceF6dc() = 0;
+  virtual float UpSourceF440() = 0;
+  // 0x325f3f0(c, record, &target, &reference, dt): target fitted to the ground; returns the pelvis offset.
+  virtual float FitGround(TargetRecord& rec, Mat4* target, const Mat4& reference, float dt) = 0;
+  virtual uint32_t Ray(const GroundRay& r) = 0;  // Coll_IssueRay 0x2c006d0 of a GroundProbe ray: its handle
+  virtual bool RootPinned() = 0;                 // 0x3267570(owner)
+  virtual Vec3 ActorPosition() = 0;              // 0x378800(owner): [owner] +0x30
+  virtual void SetActorPosition(const Vec3& p) = 0;  // 0x2cf6a30([owner], &p), called only with [owner]
+};
+// 0x3260a80(c, dt) (batch 0x325e330: components with +0x25 bit 0 set and bit 1 clear, dt times +0x18): nothing without
+// an IKManager (m null). Per record: target = the locator named by the chain hash in world space, then the first
+// provider's; enabled records hand it to the manager: active and provided ones (fitted to the ground when the
+// provider sets +0x87) drive the entry (driven) or blend it to weight 1 in 0.15 s, and the entry takes the target as a
+// kind-1 world matrix; active ones with useLocator fit the locator +0x70 (latched once when +0xcc) to the ground; the
+// rest drive the entry to 0 (driven) or blend it out in 0.05 s, inactive ones also reset the ground normal and offset.
+// Then the pelvis: the lowest fitted offset (mode 1: timed by state +0x98, blended with the up source's -+0x440), legs
+// whose raw offset sits 0.4 m above the lowest are dropped, +0x70 steps toward it (+0x78 per second, ramped by the
+// timer +0x90) and the actor moves by +0x70 along up unless RootPinned.
+void UpdateTargets(TargetComponent& c, Manager* m, float dt, TargetWorld& w);
+
+// The IK service store and the entity lookups of IKManager vf12.
+struct StoreWorld {
+  // 0x28e90f0(0x9efc550, handle, hash, &target, weight, flag) / 0x28e92d0(..., &point, ...).
+  virtual void StoreMatrix(uint32_t hash, const Mat4& target, float weight, uint8_t flag) = 0;
+  virtual void StorePoint(uint32_t hash, const Vec3& point, float weight, uint8_t flag) = 0;
+  // 0x28a8970(&entity): the entity's transform object ([entity]); false without the entity. *m is null when it has
+  // no transform; *hidden its +0x5f.
+  virtual bool Entity(uint32_t handle, const Mat4** m, bool* hidden) = 0;
+  // The entity's locator (0x2b16f60, Anim_JointMatrix 0x2b15fe0) or else joint (0x2b16f20, 0x2b15dc0) named hash,
+  // model space; false when it has neither.
+  virtual bool EntityJoint(uint32_t handle, uint32_t hash, Mat4* model) = 0;
+};
+// IKManager vf12 0x325dc70(mgr, &handle, -, targets, i): false when entry i's weight (times .data 0xa03e8ac, 1.0) is
+// below 1e-4 or NaN, or its kind is not 0..5. A record of targets (null: none) named by the entry's chain with
+// +0x8a set stores its target matrix; else the entry's own target by kind: 0 world point (+0x48), 1 world matrix, 2
+// point / 3 matrix in the entity +0x14's frame (identity without a transform), 4 point / 5 matrix at the entity's
+// joint +0x58 (nothing stored without the entity, a shown transform or the joint).
+bool PassTarget(const Manager& m, const TargetComponent* targets, int i, StoreWorld& w);
 
 // The IK service's globals (image 0x9efc550 block).
 struct Globals {
