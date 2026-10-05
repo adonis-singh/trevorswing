@@ -16,6 +16,8 @@ using SharpDX;
 //        tsimport --heightmap <gta_dir> <out_dir>              (writes heightmap.tsc only)
 //        tsimport --fx-textures <gta_dir> <out_dir>            (writes fxtextures.tsc only)
 //        tsimport --files <gta_dir> <out_dir>                  (writes files/ only: what GTA's boot reads, Files.cs)
+//        tsimport --collision <gta_dir> <out_dir> <xmin> <xmax> <ymin> <ymax>
+//                                     (world.tsc, collision.tsc and empty drawables.tsc/textures.tsc: what the Phase 1 host's map queries read)
 static class Program
 {
     public static GameFileCache Gfc;
@@ -250,6 +252,34 @@ static class Program
         {
             Init(args[1]);
             FilesImport.Run(args[2]);
+            return 0;
+        }
+        if (args[0] == "--collision")
+        {
+            Init(args[1]);
+            var dir = args[2];
+            var r = new Region(float.Parse(args[3]), float.Parse(args[4]), float.Parse(args[5]), float.Parse(args[6]));
+            Directory.CreateDirectory(dir);
+            var w = new WorldImport(r);
+            w.Run();
+            Log($"world: {w.Ymaps.Count} ymaps, {w.Entities.Count} entities, {w.Archetypes.Count} archetypes");
+            var ci = new CollisionImport(Path.Combine(dir, "collision.tsc"));
+            ci.RunStatic(w, r);
+            ci.RunInteriors(w);
+            Log("static collision done");
+            DrawableImport.RunBounds(w, ci);
+            Log("prop collision done");
+            ci.Finish();
+            w.Write(Path.Combine(dir, "world.tsc"));
+            // No drawables or textures: the files exist (tse::Cache maps every file) with empty sections.
+            new DrawableImport(Path.Combine(dir, "drawables.tsc"), Path.Combine(dir, "textures.tsc")).Finish();
+            Rep.Set("region_xy", new[] { r.X0, r.X1, r.Y0, r.Y1 });
+            Rep.Set("entity_margin", Region.Margin);
+            Rep.Set("game", "GTA V Enhanced 1.0.1158.13");
+            Rep.Set("format_version", CacheFile.Version);
+            Rep.Set("seconds", (DateTime.Now - T0).TotalSeconds);
+            Rep.Write(Path.Combine(dir, "import_report.json"));
+            Log($"done; failures total {Rep.FailureCount}");
             return 0;
         }
         if (args[0] == "--sky")

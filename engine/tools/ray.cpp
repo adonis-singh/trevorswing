@@ -1,7 +1,8 @@
 // Segment queries against the engine collision world. Input lines: `ax ay az bx by bz flags options` (GTA LOS probe
 // include flags, -1 = all, and options); output one line per input: `hit=0` or `hit=1 pos=x,y,z normal=x,y,z t=.. material=NAME
 // bound=NAME entity=ARCHETYPE|- type=PART_TYPE_FLAGS include=PART_INCLUDE_FLAGS prim=part|tri|box|.. back=0|1`.
-// Usage: tse_ray <cache> <ipl_active.txt> < rays.txt
+// Usage: tse_ray <cache> <ipl_active.txt> [xmin ymin xmax ymax] < rays.txt   (the box: the collision world of that
+// xy box only, as the Phase 1 host streams it)
 #include <chrono>
 #include <cstdio>
 #include <string>
@@ -16,7 +17,10 @@ int main(int argc, char** argv) {
     auto groups = readIplGroups(argv[2]);
     WorldView w(c, groups);
     auto t0 = std::chrono::steady_clock::now();
-    CollisionWorld cw(c, w, groups);
+    std::array<float, 4> xy = {-INFINITY, -INFINITY, INFINITY, INFINITY};
+    if (argc == 7)
+        for (int i = 0; i < 4; i++) xy[i] = std::stof(argv[3 + i]);
+    CollisionWorld cw(c, w, groups, xy);
     auto t1 = std::chrono::steady_clock::now();
     std::fprintf(stderr, "collision world: %zu instances, %zu primitives, %.2f s\n", cw.instances().size(), cw.primCount(),
                  std::chrono::duration<double>(t1 - t0).count());
