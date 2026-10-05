@@ -146,7 +146,9 @@ struct Game::Impl {
             std::fprintf(stderr,"MSM2 engine-init subsystems initialised\n");
             // MSM2's attach volumes: the Game's .tsvol in the program's SwingHintVolume database (claude-worldq).
             attachVolumes=std::make_unique<ProgramAttachVolumes>(*program,s.volumes);
-            heroBody=Msm2LoadHeroBody(*program,hero=="peter"?Msm2Hero::Peter:Msm2Hero::Miles);
+            const uint64_t body=Msm2LoadHeroBody(*program,hero=="peter"?Msm2Hero::Peter:Msm2Hero::Miles);
+            if(!Msm2GameInit(*program))fatal("MSM2 game init: a subsystem initialiser failed");
+            heroActor=Msm2CreateHeroActor(*program,body);
         } else {
             if (!nativeSettings.initializeSettings())
                 fatal("native Actor settings: " + nativeSettings.settings().parseFailure());
@@ -198,7 +200,7 @@ struct Game::Impl {
     std::unique_ptr<GraphicsDevice> graphicsDevice;
     std::unique_ptr<Msm2ActorHeaps> actorHeaps;
     std::unique_ptr<Msm2Program> program;  // Spider-Man2.exe's translated code on the Win32 platform (actor load)
-    uint64_t heroBody=0;                     // the hero's loaded Actor asset record (actor load)
+    uint64_t heroActor=0;                    // the hero's native Actor (module memory; actor load)
     std::unique_ptr<Msm2Platform> platform;
     std::unique_ptr<ProgramWorldQueries> worldQueries;  // the program's collision queries, answered by `world`
     std::unique_ptr<ProgramAttachVolumes> attachVolumes;  // the program's attach volumes, from the Game's .tsvol

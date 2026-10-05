@@ -922,3 +922,61 @@ protected code. If a needed initialiser itself calls into the protected layer, s
 Worktree (data/worktrees/lead, branch lead): everything committed and queued (tools/merge.sh). Last queues:
 `lead bf42f4f2f` (HBAO+ module 3afd0f7d5, platform calls 9aef8563d) and this oracle commit. Run the program with
 `T=<secs> /tmp/qg.sh <lines>` (gamescope headless; log under ~/Games/prefixes/msm2-program); the SSAO oracle as above.
+
+## 2026-10-05 (claude-standalone, next session) — engine-init subsystems from the Game; hero BODY loaded; stop at the users system
+
+Approach (coordinator plan of the hand-off): the program now parks at the engine-init phase (application vf1 373cb0)
+instead of the run loop, and never resumes (its teardown includes the online services' shutdown); Msm2Program::finish
+is gone. The Game (engine/src/game/msm2_engine_init.cpp) then runs, in the shipped order, the translated initialisers:
+- Msm2EngineInit = 35070e0 through 2af6060: 2af6040, the c22aa80 store, 2a6b420's body (graphics vf4 3179b50 / vf6
+  317ac50, 2a6b910 ... 295dae0(0x1ff7fff), 2ade4f0, 2e22b20 ... 30c99b0, its settings tests and its two stores
+  9f5c1e4 / c14379c; 2a249e0's three stack copies on the caller frame), then 2af6060's tail (2a24db0/2a25000/2a24d90,
+  2c82be0, 2d0fce0, app+89c). 2a6b420 itself is never called.
+- Left out, each with its evidence in the file: 2db8c50 (online/PSN, 9f97f00), Sound::Initialize 2d2c090 (Wwise; its
+  audio thread opens WASAPI: CoCreateInstance(MMDeviceEnumerator) at 4dd1b4d), the Bink movie player 2b69520 (its own
+  WASAPI device at 2b696fb), the UI init 2a479b0 (cohtml), the startup movies 2dbc1b0.
+- Msm2GameInit = the rest of 35070e0 (30c9e80/30ca080, 30cdb80, the language name c19cda8, app vf e8 374b30, vf f0,
+  307a6e0, 2add1e0 x2, 367bd10, 327c9b0, 3278ac0, 2af3960, vf f8, 2be8bc0, vf 10, vf d0/c8) and 373cb0's tail.
+Msm2Program::call gained floating-point arguments/results (2c82a80's xmm0, 2dad300's xmm1) and callerFrame() for
+arguments that live on the caller's stack. TSE_MSM2_ENGINE_TRACE=1 prints each step.
+
+Hero BODY (engine/src/game/msm2_hero_load.cpp): Msm2LoadHeroBody acquires actors/HRM_BDY_firstHero/Hero_SpiderMan.actor
+from the Actor manager 9efbfa0 through 2960f80 and runs the engine frame's asset steps (295ea30(0) as at 2af6884,
+295f010 as at 2af6c43) until the record is loaded (state 4) and its references are: each of the 50 references in the
+BODY's DAT1 (section 3ab204b9) is found by 28a7760 in the manager that holds it. Run (tse_msm2_program, gamescope
+headless): admission baa0ee4 opens from WwiseLookup's own vf0/vf22 (Events.wwiselookup acquired at 295dae0), the BODY
+places, and 48 of 50 references load (Config, Conduit, Model, AnimSet, AnimClip, Material, MaterialTemplate,
+VisualEffect ...; material templates create their D3D12 PSOs) within 0.6-1.0 s of frames. The 2 SoundBank references
+(kind 14, bc8cbac42d0774aa, a2c456742e2980f9) stay requested (state 1): the SoundBank manager loads through the Wwise
+engine (its frame step vf3 2d2e910 -> 2d421b0), which is left out with Sound::Initialize. So audio is on the Actor's
+reference set after all: decision needed (below).
+
+Platform answers added on the way, as Wine/Proton does: iphlpapi GetIpForwardTable / GetAdaptersAddresses (nsiproxy's
+interface/route/unicast tables over the host, msvcrt's qsort, dnsapi's search list), ws2_32 inet_ntop, alertable
+WaitForMultipleObjectsEx (no APC can be queued here), RaiseException's thread-naming filter funclets returning a
+constant (2d2c090's Wwise thread: EXCEPTION_CONTINUE_EXECUTION), GetForegroundWindow, GetUserNameA/W ("steamuser",
+Proton's advapi32), FileTimeToSystemTime (RtlTimeToTimeFields; checked against gmtime over 1601..2100). Reached only
+by Sound::Initialize (iphlpapi/inet_ntop/waits/filter/foreground) and game init (user name, file time). DirectStorage:
+3228070's kind byte 1 (the old "GDeflate" stop) only makes Nixxes' worker 32284d0 stage every DSAR block (322c890's r8b
+skips the whole-block direct decode 322af20); a raw file reads the same way (322c6f0), so kind 1 reads the same bytes.
+
+Actor creation (Msm2CreateHeroActor, as MSM2's spawners do it, e.g. 3827e9): 28a7060 BuildCreation, the identity
+52f7e20 through 28a8c00, EntityManager 2ce5240 (c0bd340), 28a8970, 28a53d0 create, 28a4120 activate. Without game init
+it faults in the hero's component creation (28a53d0 -> 28a55d0 -> 106e820 -> 106e990 -> 1072da0 -> bbc8a0 -> 3454ed0:
+a17f310+318 is null; a17f310 is set up by game init 374b30).
+
+STOP (scope rule): game init 374b30 -> 35073b0 -> 2d74d50 -> 3466810 reads the users system 9f97f00 through 2db8460
+(primary user, vf 0x50/0x48/0x30). Its initialiser 2db8c50 -> 2dba720 starts with Steam 372770/372330, then the PSN
+PC SDK 43a4f00 / 43a5fb0, then builds the users. Per the user's rule (a needed initialiser that itself calls into
+the PSN/protected layer: stop and report) the Game does not run it; a hook on 2db8460 stops the program at the first
+read with that message. Not analysed past those calls.
+
+Blocker list now:
+| # | Target | State | Needs |
+|---|---|---|---|
+| 1 | Actor creation | BODY + 48/50 refs loaded; create faults without game init | game init 374b30 -> users system 9f97f00 (2dba720 calls PSN 43a5fb0) — decision |
+| 2 | BODY's 2 SoundBanks | requested, never loaded | Sound::Initialize (Wwise) -> WASAPI output (Wine mmdevapi + winepulse over the host's PipeWire) — decision |
+| 3 | worldq | ProgramWorldQueries constructed before start; no hero code runs yet, so no query has reached it | an Actor |
+
+Order note: while game init is stopped, the Game loads the BODY between engine init and game init (Msm2EngineInit ->
+Msm2LoadHeroBody -> Msm2GameInit -> Msm2CreateHeroActor); asset loading does not depend on game init here.

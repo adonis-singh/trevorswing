@@ -48,7 +48,9 @@ int main(int argc,char** argv) {
             std::fprintf(stderr,"MSM2 program: parked at the engine-init phase\n");
             if(!tse::Msm2EngineInit(program))throw std::runtime_error("MSM2 engine init: a subsystem initialiser failed");
             std::fprintf(stderr,"MSM2 program: engine-init subsystems initialised\n");
-            tse::Msm2LoadHeroBody(program,tse::Msm2Hero::Peter);
+            const uint64_t body=tse::Msm2LoadHeroBody(program,tse::Msm2Hero::Peter);
+            if(!tse::Msm2GameInit(program))throw std::runtime_error("MSM2 game init: a subsystem initialiser failed");
+            tse::Msm2CreateHeroActor(program,body);
         } catch(const std::exception& e) {
             std::fprintf(stderr,"%s\n",e.what());std::fflush(stderr);_exit(1);
         }

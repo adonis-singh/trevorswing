@@ -36,6 +36,8 @@ public:
     // Caller-frame memory for a call's arguments that live on the caller's stack (0xc0 bytes, 16-aligned): above the
     // call's argument area, below the parked frames; valid while the program is parked.
     uint64_t callerFrame() const;
+    // The application object the engine-init phase was called on (vf1's rcx).
+    uint64_t application() const;
     Msm2Win32& win32();
     uint64_t moduleBase() const;
 private:

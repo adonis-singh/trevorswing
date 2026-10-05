@@ -24,6 +24,7 @@ struct Msm2Program::Impl {
     void* stack=nullptr;
     enum class State {Created,Running,Parked,Ended} state=State::Created;
     uint64_t parkedRsp=0;   // the engine-init phase hook's entry rsp: the lowest live frame of the parked program
+    uint64_t application=0; // the phase's rcx
     uint32_t exitCode=0;
     std::exception_ptr failure;
 
@@ -94,6 +95,7 @@ struct Msm2Program::Impl {
         win->setHook(kEngineInitPhase,[this](Win32Call& c) {
             if(state!=State::Running)throw std::logic_error("MSM2 program: the engine-init phase entered twice");
             parkedRsp=c.entryRsp;
+            application=c.arg(0);
             state=State::Parked;
             swapcontext(&program,&game);
             throw std::logic_error("MSM2 program: the parked engine-init phase resumed");
@@ -124,6 +126,7 @@ uint64_t Msm2Program::callerFrame() const {
     return (impl_->parkedRsp-0x100)&~0xfull;
 }
 uint64_t Msm2Program::moduleBase() const {return impl_->win->moduleBase();}
+uint64_t Msm2Program::application() const {return impl_->application;}
 
 void Msm2Program::start() {
     Impl& i=*impl_;

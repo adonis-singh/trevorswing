@@ -87,4 +87,22 @@ uint64_t Msm2LoadHeroBody(Msm2Program& program,Msm2Hero hero) {
     throw std::runtime_error(std::string("MSM2 hero load: ")+path+" not loaded after "+
                              std::to_string(std::chrono::seconds(kTimeLimit).count())+" s of asset frames");
 }
+
+uint64_t Msm2CreateHeroActor(Msm2Program& program,uint64_t bodyRecord) {
+    const uint64_t base=program.moduleBase();
+    // the spawner's locals on the caller frame: the creation (+0), the transform (+0x40), the Actor id (+0x80)
+    const uint64_t frame=program.callerFrame(),creation=frame,transform=frame+0x40,id=frame+0x80;
+    std::memset(reinterpret_cast<void*>(frame),0,0xc0);
+    program.call(0x28a7060,{bodyRecord,creation});
+    std::memcpy(reinterpret_cast<void*>(transform),reinterpret_cast<const void*>(base+0x52f7e20),0x40);
+    program.call(0x28a8c00,{creation,transform});
+    program.call(0x2ce5240,{base+0xc0bd340,id,creation});
+    const uint64_t actor=program.call(0x28a8970,{id});
+    if(!actor)throw std::runtime_error("MSM2 hero Actor: the EntityManager gave no Actor for id "+std::to_string(Rd<uint32_t>(id)));
+    program.call(0x28a53d0,{actor});
+    program.call(0x28a4120,{actor});
+    std::fprintf(stderr,"MSM2 hero Actor %08x at %#llx: flags %08x, %u components\n",Rd<uint32_t>(id),
+                 (unsigned long long)actor,Rd<uint32_t>(actor+0x10),Rd<uint16_t>(actor+0x70));
+    return actor;
+}
 }  // namespace tse
