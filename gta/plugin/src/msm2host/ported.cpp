@@ -942,6 +942,11 @@ private:
             externalCamera_.reset();
             viewFov_ = camera_.lensFov();
         }
+        // The hero the camera reads starts at the hand-over: an entry's OnEnter camera calls run before this traversal's
+        // first camera frame (the ground wall crawl's cut, wallcrawl.cpp CameraEnter; unset, its tracker read was null
+        // on a first or post-recover entry; play1 replay rows 7727+).
+        camSweeps_.world = world_;
+        camWorld_.frame(cameraHero(0.0f, xf_, Move::Ground), camera_);
     }
 
     // The perched start's camera is MSM2's at the start of a level on the perch (every Peter opening): the follow
