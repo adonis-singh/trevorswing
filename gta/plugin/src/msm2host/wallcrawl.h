@@ -127,8 +127,9 @@ public:
     // HeroStateJump of type 0x19. true when the host took it.
     virtual bool perchJump(const Vec3& fwd, float window) = 0;
     virtual bool perchDrop(const Vec3& fwd, float window) = 0;
-    // ToFall's end: TM vf+0xb0 TransitionFall(&vel, 1, r); ToWallRun's passes no request (r null).
-    virtual bool fall(const Vec3& vel, const msm2::state::FallRequest* r) = 0;
+    // TM vf+0xb0 TransitionFall(&vel, force, r): ToFall's end and the swing grasp's (force 1, a request), ToWallRun's
+    // (force 1, r null), the wall grasp's (0x112c300 / 0x112c7e0: force 0, r null). true when taken.
+    virtual bool fall(const Vec3& vel, const msm2::state::FallRequest* r, bool force) = 0;
     // TransitionToFall's swing jump: TM vf+0x3c0(&(-0, -1, -0), jd, 0xff, 0), jd = SwingJumpData 0xf3b840 with
     // +0 0xaa782917 and +0x18 / +0x1c = gravity.
     virtual bool swingJump(float gravity) = 0;

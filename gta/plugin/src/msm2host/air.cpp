@@ -1737,6 +1737,14 @@ void AirDriver::enterFall(const AirFrame& f, const FallRequest* req) {
     onEnter(env.data, f);
 }
 
+bool AirDriver::fallTaken(const AirFrame& f, const FallRequest* req, bool force) {
+    FallStartEnv env(t_, heroGravity_, *f.tracker);
+    FallData tmpl;
+    std::memcpy(&tmpl, t_.fall.data, sizeof tmpl);
+    return TransitionFall(tm_, f.vel, force, req, *reinterpret_cast<const TransitionFallMover*>(f.mover), tmpl.typeId,
+                          env);
+}
+
 void AirDriver::enterTrick(const AirFrame& f) {
     const msm2::abilities::AirTrickData req = trick_.request();
     FallData d{};

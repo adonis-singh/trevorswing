@@ -1602,7 +1602,7 @@ struct ToFallW final : ExitW<wc::ToFallWorld> {
     }
     Vec3 MoverAverageVelocity(float window) override { return msm2::mover::AverageVelocity(m.history, window, true); }
     bool TransitionFall(const Vec3& vel, const msm2::state::FallRequest& r) override {
-        return m.hostExit(m.h->fall(vel, &r));
+        return m.hostExit(m.h->fall(vel, &r, true));
     }
 };
 
@@ -1705,7 +1705,7 @@ struct ToWallRunW final : wc::ToWallRunCalls {
     bool TryAnimToWallRun(const Vec3& normal, const Vec3& dir, uint32_t handle, float speed, float time) override {
         return m.hostExit(m.h->animToWallRun(normal, dir, handle, speed, time));
     }
-    bool Fall() override { return m.hostExit(m.h->fall({0, 0, 0}, nullptr)); }
+    bool Fall() override { return m.hostExit(m.h->fall({0, 0, 0}, nullptr, true)); }
     const msm2::wallrun::WallRunReentryTm& ReentryTm() override {
         reentry = {tmGet<Vec3>(m.tm(), 0xb04), tmGet<float>(m.tm(), 0xb10)};
         return reentry;
@@ -2093,8 +2093,8 @@ struct GraspTransW final : wc::GraspTransitionCalls {
     bool WallRun(const Vec3& dir) override { return m.hostExit(m.h->wallRun(0x101, &dir)); }
     bool LedgeGrab() override { return m.hostExit(m.h->ledgeGrab(6)); }
     // A grasp contact without kWallRun / kWallCrawl (GTA props 0x43f, fences, foliage: world-queries.md "GTA
-    // surfaces"). TransitionFall(&0, 0, null) is not forced; the host's fall is (as ToWallRun's Fall, force 1).
-    bool Fall() override { return m.hostExit(m.h->fall({0, 0, 0}, nullptr)); }
+    // surfaces"): TransitionFall(&0, 0, null), not forced.
+    bool Fall() override { return m.hostExit(m.h->fall({0, 0, 0}, nullptr, false)); }
     bool NoWallStick(uint32_t) override { return false; }  // no ModifyWallStick components in Los Santos
     Vec3 EntityPoint(uint32_t, const Vec3& p) override { return p; }
     Vec3 EntityDir(uint32_t, const Vec3& d) override { return d; }
@@ -2160,7 +2160,9 @@ struct GraspW final : wc::GraspHunterCalls, wc::GraspBatchCalls, wc::GraspCheckC
     bool HasButtons() override { return true; }
     bool Pressed(uint32_t hash) override { return m.pressed(hash, 0.2f); }
     void Consume(uint32_t hash) override { m.consume(hash); }
-    bool Fall(const Vec3& vel, const msm2::state::FallRequest& r) override { return m.hostExit(m.h->fall(vel, &r)); }
+    bool Fall(const Vec3& vel, const msm2::state::FallRequest& r) override {
+        return m.hostExit(m.h->fall(vel, &r, true));
+    }
 };
 
 struct HostWallCrawl::Impl : Core {
