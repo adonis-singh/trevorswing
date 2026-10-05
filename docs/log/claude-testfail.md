@@ -8,6 +8,7 @@ Original Run14 logs stay under data/scratch/testset-verify/d52d622; mine are und
 
 - Rerun on main 07ff5275c (data/scratch/claude-testfail/main-07ff527, tools/verify_sessions.py --no-once, all 34).
 - Fixed in tests (branch claude-testfail): state_run replay env, state_dodge_config coverage reporting.
+- Merged as e7ada41db; verified there on all 34 sessions (data/scratch/claude-testfail/main-e7ada41).
 - Remaining: capture gaps listed below need the next daily test set (specs already merged); animgraph numeric.
 
 ## 2026-10-05 02:16 — The seven labels on current main 07ff5275c
@@ -47,3 +48,16 @@ Host defect (not fixed here): gta/plugin/src/msm2host/run.cpp TimersStarted/Time
 Sessions without AirDodge calls have no checks (verifier EMPTY) instead of a synthetic mismatch; calls whose hook
 lacks the entry dump fail explicitly. air_dodge 2,466/0 PASS (274 entries, all "fromAir"; strafe and away entries
 are never exercised by the set). Label PARTIAL 1/34: only air_dodge dodges.
+
+## 2026-10-05 03:40 — Merged main e7ada41db, all 34 sessions
+
+camera_host DIFFPASS 3,662,771/0. zip_host PARTIAL 5,761,645/0 (aim 0 checks). state_dodge_config PARTIAL
+2,466/0 (1 PASS, 33 EMPTY). state_run FAIL 1,012,574 checks, 1,088 gap markers only (swing_kick PASS, 3 EMPTY).
+abilities_dive FAIL 95,071 checks, 36 coverage-only (34 Held, 2 HoldTime). launch_proc FAIL 1,883,805 checks,
+32 beam_launch gvel gaps (5 PASS, 28 EMPTY). animgraph FAIL 54,704/2,045 (6 PASS).
+
+animgraph notes (not fixed): every session's hero graph is advanced twice a frame (flags 0x1 on a worker,
+0x203b on the main thread); 11-30 early frames per session advance with flags 0x3c (bit 4 only: 0x28d4560's
+retained-tree phase shift through 0x28dbb30 and 0x291f4a0, not ported, counted "unsupported"). Fall mode events
+differ by generation frame, e.g. hitches port 4719 vs native fme_event at 4722 (generated 4721); entity joints
+diverge in runs of frames (fall_rt130 4334-4370, sign flips in element 8). Owner: anim-blend.
