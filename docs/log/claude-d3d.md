@@ -57,7 +57,9 @@ highest shader model 6.8, wave ops with 32 lanes, resource binding tier 3, resou
 session (wayland-0) one 2560x1440 output, 28 modes, EDID luminance 9.3e-5..603.7 nits (full frame 276.8), red primary
 0.677/0.321; under gamescope --backend headless 1920x1080, 28 modes, no EDID (0.5..270). DXVK logs "monitors not
 associated with any adapter, using fallback" (monitors are tied to adapters by LUID; DXVK gives them to adapter 0).
-The shipped game logged raytracing tier 1.1 under the same vkd3d-proton: the device answers 1.2; which tier the game's
+GPU decompression: DirectStorage's GDeflate GPU path rests on device capabilities (shader model 6.0+, wave operations);
+the device answers shader model 6.8 and WaveOps with 32 lanes, and whatever NxStorage 2a6b910 queries goes to this
+device. The shipped game logged raytracing tier 1.1 under the same vkd3d-proton: the device answers 1.2; which tier the game's
 own query asked for is for claude-standalone's oracle of 318adc0 to show.
 
 ## Headless
