@@ -24,7 +24,12 @@ int main(int argc, char** argv) {
       if (!hook) continue;
       uint16_t id = 0xffff;
       for (const auto& def : hook->dumps) if (def.phase == 0 && def.label == "entry") id = def.id;
-      if (id == 0xffff) { ++missing; continue; }
+      if (id == 0xffff) {
+        const auto calls = rec.calls(name);
+        missing += calls.size();
+        if (!calls.empty()) check.eq_u32(0, 1, "recorded config entry dump", calls.front().frame);
+        continue;
+      }
       for (const auto& call : rec.calls(name)) {
         const ts::Dump* dump = nullptr;
         for (const auto& d : call.pre->dumps) if (d.id == id) dump = &d;
@@ -52,6 +57,6 @@ int main(int argc, char** argv) {
   std::printf("entries%llu fromAir%llu strafe%llu away%llu missingSchema%llu\n",
       (unsigned long long)entries, (unsigned long long)kinds[0], (unsigned long long)kinds[1],
       (unsigned long long)kinds[2], (unsigned long long)missing);
-  if (!entries) check.eq_u32(0, 1, "recorded config coverage", 0);
+  // A session without AirDodge entries has no checks: report() then fails it as uncovered, not as a mismatch.
   return check.report();
 }
