@@ -24,3 +24,8 @@ point, WebLineEventManager and the WebShooterLine entity), drawn by the host's w
   set that frame.
 - The clip event (aggro_melee_swingkick_far_spiderman, 0.1 s): HandType kRightHand, OverrideLocation {Type
   WebLineLocationOffset, Obj {Offset (0,0,0)}}, OverrideRopeType kSwing; StopWebLineEvent at 1.2 s without payload.
+- Who stops the kick's line at the TweakSync exit (dev/swingkick-web2, skstop.spec: 0x1034720 with 0x600 bytes of
+  stack): TweakSync vf13 -> HeroStateMeleeBase vf13 0x12474f0 (return 0x124760f) -> melee component 0x10b85xx ->
+  component framework 0x29ba68b -> WebLineEventManager vf3 0x1031fd0 (stops both sides' rings, +0xb8 / +0xbc = 0).
+  The same reset runs at every melee state exit (the MeleeAir windup's exit into the kick: 3901 before the kick's
+  state_enter). The clip's StopWebLineEvent stops it through 0x1032e70 -> 0x1032f50 when the kick runs to 1.2 s.
