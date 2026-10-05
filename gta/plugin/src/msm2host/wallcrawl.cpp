@@ -1394,10 +1394,15 @@ struct ToWallRunW final : wc::ToWallRunCalls {
     // ---- driver
     wc::ToWallRunShared& Remote() override { return m.towS; }
     void CameraFromCrawl() override { m.cam().pivotFromWorld(false); }
-    bool Try7a0(const Vec3&) override { return false; }  // STAND-IN: the four TM slots decline
-    bool TryTopMount(const Vec3&, const Vec3&, float, bool) override { return false; }
-    bool TryToLedge(const Vec3&, const Vec3&) override { return false; }
-    bool TryAnimToWallRun(const Vec3&, const Vec3&, uint32_t, float, float) override { return false; }
+    // 0x11319b0: B with a partner of HeroCombatChoreoManager [cache+0x158]; no MSM2 combat on the host (as the wall run's).
+    bool Try7a0(const Vec3&) override { return false; }
+    bool TryTopMount(const Vec3& normal, const Vec3& dir, float speed, bool low) override {
+        return m.hostExit(m.h->topMount(normal, dir, speed, low));
+    }
+    bool TryToLedge(const Vec3& normal, const Vec3& dir) override { return m.hostExit(m.h->toLedge(normal, dir)); }
+    bool TryAnimToWallRun(const Vec3& normal, const Vec3& dir, uint32_t handle, float speed, float time) override {
+        return m.hostExit(m.h->animToWallRun(normal, dir, handle, speed, time));
+    }
     bool Fall() override { return m.hostExit(m.h->fall({0, 0, 0}, nullptr)); }
     const msm2::wallrun::WallRunReentryTm& ReentryTm() override {
         reentry = {tmGet<Vec3>(m.tm(), 0xb04), tmGet<float>(m.tm(), 0xb10)};
@@ -1604,10 +1609,8 @@ struct PerchW final : wc::PerchWorld {
     }
     bool Tm6c0(uint64_t, float, const Vec3&, bool) override { unreachable("the beam from the perch's web line"); }
     bool TmLocked() override { return (m.tm().f7ff >> 5) & 1; }
-    // STAND-IN: the jumps off the perch (TransitionPerchJump 0x1112620, type 0x19 on the jump button, and 0x1112830 on
-    // B) decline: the air host has no HeroStateJump snapshot of type 0x19 (msm2host/air.h AirTuning).
-    bool Tm2d8(const Vec3&, float) override { return false; }
-    bool Tm2e0(const Vec3&, float) override { return false; }
+    bool Tm2d8(const Vec3& fwd, float window) override { return m.hostExit(m.h->perchJump(fwd, window)); }
+    bool Tm2e0(const Vec3& fwd, float window) override { return m.hostExit(m.h->perchDrop(fwd, window)); }
     int32_t StealthMode() override { return 0; }
     Vec3 StickDir(const Vec3& up) override {
         const msm2::stick::Args a{true, 0.02f, 0.0f, &up, msm2::stick::kMoveX, msm2::stick::kMoveY, false, true, 0};
@@ -1780,14 +1783,14 @@ struct CornerCameraW final : wc::CornerCameraWorld {
 
 using namespace wcdetail;
 
-// TransitionWallGrasp 0x112c300 from the air checks.
+// TransitionWallGrasp 0x112c300 from the air checks and 0x112c7e0 from the swing's.
 struct GraspTransW final : wc::GraspTransitionCalls {
     Core& m;
     explicit GraspTransW(Core& c) : m(c) {}
     void TrackerArm() override {}
     bool WallRun(const Vec3& dir) override { return m.hostExit(m.h->wallRun(0x101, &dir)); }
     bool LedgeGrab() override { return m.hostExit(m.h->ledgeGrab(6)); }
-    bool Fall() override { unreachable("a grasp contact without flag bit 7 (GTA map hits report 0x6bf)"); }
+    bool Fall() override { unreachable("a grasp contact without flag bit 7 / 9 (GTA map hits report 0x6bf)"); }
     bool NoWallStick(uint32_t) override { return false; }  // no ModifyWallStick components in Los Santos
     Vec3 EntityPoint(uint32_t, const Vec3& p) override { return p; }
     Vec3 EntityDir(uint32_t, const Vec3& d) override { return d; }
@@ -2226,6 +2229,20 @@ struct HostWallCrawl::Impl : Core {
         return true;
     }
 
+    bool swingGrasp(const WallCrawlFrame& fr, WallCrawlHost& host, const Vec3& vel, const Vec3& normal) {
+        if (st != State::None) unreachable("the wall grasp while crawling");
+        hm.actor = fr.hero;
+        begin(fr, host);
+        const msm2::state::TransitionManager& m = tm();
+        const msm2::mover::MoverStandard& v = mv();
+        // As airGrasp's contact (STAND-IN: vehicles are not grasped); [cache+0x1c0] null.
+        const wc::GraspContact k{v.f1a8 != 0 && v.contactEntity == 0, v.contactEntity, v.contact160, v.contact16c,
+                                 v.contactFlags, v.move, v.moveTime};
+        const wc::GraspInput in{uint32_t(m.f7c0), m.f7d4, tmGet<Vec3>(m, 0x760), m.f802, tmGet<float>(m, 0x714),
+                                false, k};
+        return wc::TransitionSwingWallGrasp(in, vel, normal, graspTrans);
+    }
+
     bool requestFromWallRun(const WallCrawlFrame& fr, WallCrawlHost& host, const Vec3& point, const Vec3& normal,
                             uint32_t entity, const Vec3& dir) {
         if (st != State::None) unreachable("the wall run entry while crawling");
@@ -2319,6 +2336,9 @@ bool HostWallCrawl::groundEngage(const WallCrawlFrame& f, WallCrawlHost& h) { re
 void HostWallCrawl::enterRequested(const WallCrawlFrame& f, WallCrawlHost& h) { m_->enterRequested(f, h); }
 bool HostWallCrawl::airGrasp(const WallCrawlFrame& f, WallCrawlHost& h, float a, bool p3, float p4, uint8_t p5) {
     return m_->airGrasp(f, h, a, p3, p4, p5);
+}
+bool HostWallCrawl::swingGrasp(const WallCrawlFrame& f, WallCrawlHost& h, const Vec3& vel, const Vec3& normal) {
+    return m_->swingGrasp(f, h, vel, normal);
 }
 bool HostWallCrawl::requestFromWallRun(const WallCrawlFrame& f, WallCrawlHost& h, const Vec3& point, const Vec3& normal,
                                        uint32_t entity, const Vec3& dir) {

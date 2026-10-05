@@ -260,10 +260,22 @@ A to HeroStateJump at 2124.
 - Host (HostWallCrawl State::Perch): Idle's and Move's TM +0x570 run TransitionPerchIdle; the checker runs each crawl
   frame over World::sweep, the pre-update before CheckTransitions; batches driver A, message, shared A, mover,
   driver B, shared B; the camera callback. Exits hosted: back onto the wall (+0x500 -> TransitionWallCrawlEnter ->
-  Enter, type 3), web zip (+0x3e0 0x1008). Declined with reasons in wallcrawl.cpp PerchW: the jumps +0x2d8 (0x1112620,
-  jump type 0x19 on A) and +0x2e0 (0x1112830, type 0x19 on B), because the air host has no HeroStateJump snapshot of
-  type 0x19 (STAND-IN); stealth, combat, prompt, interaction, tunnel and mission slots (none in LS). wallcrawl_host
-  perch run: Idle 8.03 s -> Perch, 67 frames on the face, stick up -> Enter 7 frames later, then the climb.
+  Enter, type 3), web zip (+0x3e0 0x1008), and the jumps (WallCrawlHost::perchJump / perchDrop into the air host's
+  kind 0x19). Declined with reasons in wallcrawl.cpp PerchW: stealth, combat, prompt, interaction, tunnel and mission
+  slots (none in LS). wallcrawl_host perch run: Idle 8.03 s -> Perch, 67 frames on the face, stick up -> Enter 7
+  frames later, then the climb.
+- The jumps (port/state/perch_jump.cpp, msm2/state_perch_jump.h; exe oracle state_perch_jump_oracle 2 x 500,000
+  cases, 0 mismatches). Both refuse with TM +0x7c0 bit 5 and ask HeroButtonCache_Pressed(button, window) with the
+  perch's window (0.2, or the ramp from its end event), dir = the perch matrix's forward (away from the wall). A,
+  TM +0x2d8 vf91 0x1112620: SwingJumpData of 0xf3ba60(actor, 0x19) (anim WallPerch_Jump 0x2b589664; 0xf3c0d0 and
+  0xf3c610 map type 0x19 to the type 0x18 configs WallAttachJumpConfig / WallAttachJumpSpeed), speed max(c, 4) +
+  max(stick . dir, 0) f7d4 (max(max(c, 4) + 1, c) - max(c, 4)) with c = the speed config's +0xc. B (kRoll
+  0x5f911068), TM +0x2e0 vf92 0x1112830: fixed vy 2/3, speed 2, gravity 20/9, jump gravity the hero's, anim
+  0xeceab7e2. Both: JumpData +0x74 = 1, flag 1, SetDirection(dir, (0, 1, 0)), type 0x19, HeroStateJump request,
+  consume unless SSM +0xe38. testset.1004-0159/swing_hang frame 2124 (A, stick neutral): vy 5, speed 6, gravity and
+  jump gravity 12.5. The air host's kind 0x19 (AirTuning::crawlPerchJump, TSAIR016) is that jump's driver, data,
+  vf39 and vf41 configs. crawl_perch_host (whole traversal, box world): A -> type 0x19 with MSM2's numbers, lands 9 m
+  out and hands back from Idle; B -> 2 m out.
 
 ## Entry (ported, `port/wallcrawl/entry.cpp`, API `msm2/wallcrawl_entry.h`)
 
@@ -821,6 +833,15 @@ without hands, with velocity n x (hands ? 3 : -0.1), y - 0.01, anim hands ? 0xdc
 
 The oracle runs all five functions in the exe with their callees patched to recorders (1M random cases, 0 mismatches).
 
+The swing's grasp, HTM vf206 0x112c7e0(tm, &vel, hit) (SwingExit step 4, when the swing collider's wall plant rays
+0x1466b70 give a wall normal and the horizontal speed is over 5): the contact (+0x1a8) and +0x7c0 bit 27 as
+0x112c300, the hit's normal within 0.3 of vertical, NegElevation(vel) at least -20 degrees, the horizontal directions
+of the flattened normal and vel at most -0.96 apart; then TM +0x5c8(0x101, -n, 0, 0), a fall unless the contact
+flags have bit 9 (bit 0 still graspable), and the request with point (contact.x, tm +0x714, contact.z), the hit's
+normal, +0x44 left at the constructor's 1, no ModifyWallStick test. Ported in port/wallcrawl/grasp.cpp
+(TransitionSwingWallGrasp; wallcrawl_grasp_oracle mode 5). No call returns true in either test set (testset.1004-0159
+swing_walls: 3 calls, all false).
+
 Host: HostWallCrawl State::Grasp. The air drivers' Vf33 calls AirHooks::wallGrasp -> HostWallCrawl::airGrasp on the
 hero mover's body contact (GTA map hits report flags 0x6bf, so bit 7 is set and the fall branch is not reached;
 vehicles are not grasped). The grasp's TransitionWallRun and TransitionLedgeGrab go to the host's wall run and ledge
@@ -831,7 +852,9 @@ and snap 0 to MoverStandard_Move. The contact tests are World::overlap spheres, 
 runs TransitionEnter with StateIsA(0xb24be40) true (type 5), then Enter, Move. The attacks, perch and wall jumps
 decline. WallGraspConfig comes from the TSWC0005 snapshot (dev/ground_jump's HeroTraversalConfig dump: 1.0, 0.2, 0.2,
 0.5). Box world (wallcrawl_host): a 12 m/s flight 20 degrees off square is held 0.4 m off the face, turned square,
-for 20 frames, then Enter, Move and the climb to the roof.
+for 20 frames, then Enter, Move and the climb to the roof. The swing's 0x112c7e0 runs from the swing host's SwingExit
+(Ported::WallGrasp -> HostWallCrawl::swingGrasp; the collider's wall plant rays now run when the hero mover's +0x1a8 is
+set, as MSM2's); wallcrawl_host: the same contact at 12 m/s 10 degrees off square, held, then the climb.
 
 ## Not ported yet
 
@@ -848,7 +871,15 @@ the wall run's TryWallCrawlTransition 0x1427930 does not call it yet (HostWallRu
 0x3673dc0 is false (the state ends at its clip's 0x3bff28c9 event) and the capsule and entry capsule lift calls are
 no-ops. WallCrawlToWallRun is hosted: Move's TransitionWallRun 0x1127070 (HostWallRun::requestFromCrawl through WallCrawlHost), both halves in
 HostWallCrawl State::ToWallRun, the re-entry into HostWallRun, the probe basis of phase 3 (HostWallCrawl::wallBasis);
-its TM +0x7a0, +0x5f0, +0x5f8 and +0x630 exits decline.
+its TM +0x5f0 TryTopMount 0x11295d0, +0x5f8 TransitionWallRunToLedge 0x1129840 and +0x630 TransitionAnimToWallRun
+0x112b2b0 go to HostWallRun (crawlTopMount / crawlToLedge / crawlAnimToWallRun, then enterFromCrawl after the crawl's
+OnExit; TryTopMount's over-ledge jump and mount through its WallRunHost). +0x7a0 0x11319b0 is the combat
+choreography (B with a partner of HeroCombatChoreoManager [cache+0x158], which writes itself there in 0xf88532;
+0xf8a440 / 0xf8a090 / 0xfb3fb0 find the partner, vf245 +0x7a8 requests the choreo state): no MSM2 combat on the host,
+so it declines as the wall run's does. All 22 ToWallRun clips of the hero graph have the window event 0x3bff28c9 at
+0.667 s and the blend event 0xafea2dde at 0.366 s, so the state leaves at its blend (re-entry or the forced fall)
+before the four slots are asked; wallcrawl_host reaches them by refusing both (each slot offered every frame from the
+window with the face's normal, up, 8 / 5, and each taken leaves through the host).
 
 Exits the host still declines, by TM slot (vtable 0x542ebe0): +0x4c8 0x1121ef0 dispatches on the interaction
 prompt (HeroPointerCache +0x1a0, 0x10f79f0): type 0x10 goes to +0x518 0x1123160, which requests

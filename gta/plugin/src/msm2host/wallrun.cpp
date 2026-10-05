@@ -182,6 +182,8 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     // requestFromCrawl's corner hunter and output while its TransitionWallRun runs.
     msm2::wallcorner::Hunter* corner = nullptr;
     CrawlToWallRun* crawl = nullptr;
+    // The state the crawl's ToWallRun requested (crawlTopMount, crawlToLedge, crawlAnimToWallRun) for enterFromCrawl.
+    enum class CrawlRequest { None, TopMount, ToLedge, AnimTo } crawlRequest = CrawlRequest::None;
     // probeBasis() for the next probeFrame().
     bool otherBasis = false;
     msm2::wallprobe::WallBasis basis{};
@@ -1281,6 +1283,56 @@ bool HostWallRun::requestFromCrawl(const Vec3& dir, msm2::wallcorner::Hunter& co
     m.corner = nullptr;
     m.crawl = nullptr;
     return ok;
+}
+
+bool HostWallRun::crawlTopMount(const Vec3& normal, const Vec3& dir, float speed, bool low, const WallRunFrame& f,
+                                WallRunHost& h) {
+    Impl& m = *m_;
+    if (m.on) throw std::logic_error("wall run: crawl top mount while in a wall run state");
+    m.bind(f, h);
+    m.syncProbe();
+    if (!m.TryTopMount(normal, dir, speed, low)) return false;
+    m.crawlRequest = m.topMount.requested() ? Impl::CrawlRequest::TopMount : Impl::CrawlRequest::None;
+    return true;
+}
+
+bool HostWallRun::crawlToLedge(const Vec3& normal, const Vec3& dir, const WallRunFrame& f, WallRunHost& h) {
+    Impl& m = *m_;
+    if (m.on) throw std::logic_error("wall run: crawl to ledge while in a wall run state");
+    m.bind(f, h);
+    m.syncProbe();
+    if (!m.TryToLedge(normal, dir)) return false;
+    m.crawlRequest = Impl::CrawlRequest::ToLedge;
+    return true;
+}
+
+bool HostWallRun::crawlAnimToWallRun(const Vec3& normal, const Vec3& dir, uint32_t handle, float speed,
+                                     const WallRunFrame& f, WallRunHost& h) {
+    Impl& m = *m_;
+    if (m.on) throw std::logic_error("wall run: crawl anim to wall run while in a wall run state");
+    m.bind(f, h);
+    m.syncProbe();
+    if (!m.TryAnimToWallRun(normal, dir, handle, speed, 5.0f)) return false;
+    m.crawlRequest = Impl::CrawlRequest::AnimTo;
+    return true;
+}
+
+bool HostWallRun::enterFromCrawl(const WallRunFrame& f, WallRunHost& h) {
+    Impl& m = *m_;
+    const Impl::CrawlRequest q = m.crawlRequest;
+    m.crawlRequest = Impl::CrawlRequest::None;
+    if (q == Impl::CrawlRequest::None) return false;
+    m.bind(f, h);
+    m.on = true;
+    m.enterTime = f.now;
+    m.syncProbe();
+    switch (q) {
+        case Impl::CrawlRequest::ToLedge: m.enterToLedge(); break;
+        case Impl::CrawlRequest::AnimTo: m.animTo.enter(m); break;
+        case Impl::CrawlRequest::TopMount: m.topMount.enter(m); break;
+        case Impl::CrawlRequest::None: break;
+    }
+    return true;
 }
 
 void HostWallRun::reenter(const wr::WallRunReentry& q, const WallRunFrame& f, WallRunHost& h) {

@@ -42,6 +42,7 @@
 #include "hero_camera.h"
 #include "recording.h"
 #include "msm2/state.h"
+#include "msm2/state_perch_jump.h"
 #include "surface.h"
 #include "swing_anim_graph.h"
 #include "wallcrawl.h"
@@ -188,7 +189,23 @@ struct Host final : WallCrawlHost {
     jumpUp = up, jumpVel = vel;
     return true;
   }
+  // The perch's TM +0x2d8 / +0x2e0: their button test (0x1112620 / 0x1112830 ask HeroButtonCache_Pressed first); the
+  // request after it is the host's (ported.cpp, state_perch_jump_oracle).
+  HostTmInput* input = nullptr;
+  int perchJumps = 0, perchDrops = 0;
+  Vec3 perchFwd{};
+  float perchWindow = 0.0f;
+  bool perchJump(const Vec3& fwd, float window) override { return perchPress(st::kPerchJumpButton, fwd, window, perchJumps); }
+  bool perchDrop(const Vec3& fwd, float window) override { return perchPress(st::kPerchDropButton, fwd, window, perchDrops); }
+  bool perchPress(uint32_t action, const Vec3& fwd, float window, int& n) {
+    if (!input->pressed(action, window)) return false;
+    n++;
+    perchFwd = fwd, perchWindow = window;
+    return true;
+  }
+  bool declineReentry = false;  // the wall run side refuses ToWallRun's re-entry and fall
   bool fall(const Vec3&, const st::FallRequest*) override {
+    if (declineReentry) return false;
     falls++;
     return true;
   }
@@ -215,9 +232,31 @@ struct Host final : WallCrawlHost {
     return true;
   }
   bool reenterWallRun(const msm2::wallrun::WallRunReentry& q) override {
+    if (declineReentry) return false;
     reentries++;
     reentry = q;
     return true;
+  }
+  // ToWallRun's TM +0x5f0 / +0x5f8 / +0x630: each call's arguments; grantSlot (1, 2, 3) lets that one take it.
+  int grantSlot = 0, slotCalls[3] = {}, slotTaken = 0;
+  Vec3 slotNormal{}, slotDir{};
+  float slotSpeed = 0.0f, slotTime = 0.0f;
+  bool slotLow = true;
+  bool slot(int i, const Vec3& normal, const Vec3& dir) {
+    slotCalls[i - 1]++;
+    slotNormal = normal, slotDir = dir;
+    if (grantSlot != i) return false;
+    slotTaken = i;
+    return true;
+  }
+  bool topMount(const Vec3& normal, const Vec3& dir, float speed, bool low) override {
+    slotSpeed = speed, slotLow = low;
+    return slot(1, normal, dir);
+  }
+  bool toLedge(const Vec3& normal, const Vec3& dir) override { return slot(2, normal, dir); }
+  bool animToWallRun(const Vec3& normal, const Vec3& dir, uint32_t, float speed, float time) override {
+    slotSpeed = speed, slotTime = time;
+    return slot(3, normal, dir);
   }
   const msm2::WallRunProbe& wallRunProbe() override {
     probe.valid = 1;
@@ -271,6 +310,7 @@ struct Run {
       perchExitFrame = -1;
   HostWallCrawl::State perchNext = HostWallCrawl::State::None;
   Mat4 perchPose{};
+  int perchPressFrame = -1;  // perchButton's tap
   float perchClimbY = -1e30f;  // highest Move position after the perch
 };
 
@@ -279,10 +319,14 @@ struct Run {
 // host's wall run up the face instead of the jump: its TransitionWallCrawl hands over in the first frame. inputNow is
 // the input clock, which keeps running across runs (the button cache keeps its times). grasp flies into the face for
 // the wall grasp instead of jumping at it. diagonal holds the sideways stick at 45 degrees, up and to the side.
+// perchButton (with perchAfter) keeps the stick let go and taps that pad button 1 s into the perch. swingGrasp (with
+// grasp) flies into the face 10 degrees off square, as a swing, and asks the swing's 0x112c7e0 instead of the air's.
 Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& heroMover, HostWallHunter& hunter,
         WallProbeWorld& pw, HostTmInput& input, double& inputNow, SwingAnim& anim, Host& h, int pressJumpAfter,
         int downAfter, int wallRunAfter, bool fromWallRun, float startX = 0.0f, int sideAfter = 0,
-        const Mat4& cam = kCamera, bool grasp = false, int perchAfter = 0, bool diagonal = false) {
+        const Mat4& cam = kCamera, bool grasp = false, int perchAfter = 0, bool diagonal = false,
+        uint16_t perchButton = 0, bool swingGrasp = false) {
+  h.input = &input;
   InputHost ih;
   ih.cam = &cam;
   st::TransitionManager tm{};
@@ -292,7 +336,10 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
   hunter.reset();
   shakes->reset();
   Vec3 pos = fromWallRun ? Vec3{startX, 5.0f, -0.4f} : grasp ? Vec3{startX, 5.0f, -3.0f} : Vec3{startX, 2.0f, -3.0f};
-  Vec3 vel = fromWallRun ? Vec3{0.0f, 6.0f, 0.0f} : grasp ? Vec3{4.104242f, 0.0f, 11.276311f} : Vec3{0.0f, 6.0f, 5.0f};
+  Vec3 vel = fromWallRun ? Vec3{0.0f, 6.0f, 0.0f}
+             : grasp     ? (swingGrasp ? Vec3{2.083778f, 0.0f, 11.817693f} : Vec3{4.104242f, 0.0f, 11.276311f})
+                         : Vec3{0.0f, 6.0f, 5.0f};
+  Vec3 contactVel{};  // the velocity into the face at the contact (the swing's, for 0x112c7e0)
   Vec3 fwd = grasp ? Norm(vel) : Vec3{0, 0, 1};
   bool contact = false;
   Mat4 hero = heroMatrix(pos, fwd);
@@ -310,13 +357,15 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
     const bool pressA = pressJumpAfter > 0 && r.moveFrame >= 0 && i == r.moveFrame + pressJumpAfter;
     // The stick let go perchAfter frames into Move, and up again 2 s into the perch.
     const bool released = perchAfter > 0 && r.moveFrame >= 0 && i >= r.moveFrame + perchAfter &&
-                          (r.perchFrame < 0 || i < r.perchFrame + 60);
+                          (r.perchFrame < 0 || i < r.perchFrame + 60 || perchButton);
+    const bool perchPress = perchButton && r.perchFrame >= 0 && i == r.perchFrame + 30;
+    if (perchPress) r.perchPressFrame = i;
     if (released && r.releaseFrame < 0) r.releaseFrame = i;
     if (perchAfter > 0 && r.perchFrame >= 0 && !released && r.stickBackFrame < 0) r.stickBackFrame = i;
     const bool down = downAfter > 0 && r.moveFrame >= 0 && i >= r.moveFrame + downAfter;
     const bool side = sideAfter > 0 && r.moveFrame >= 0 && i >= r.moveFrame + sideAfter;
     if (side && r.sideFrame < 0) r.sideFrame = i;
-    input.frame(RawPad{uint16_t(pressA ? 0x1000 : 0), 0, 0, int16_t(down ? -6000 : side ? (diagonal ? 23170 : 32767) : 0),
+    input.frame(RawPad{uint16_t(pressA ? 0x1000 : perchPress ? perchButton : 0), 0, 0, int16_t(down ? -6000 : side ? (diagonal ? 23170 : 32767) : 0),
                        int16_t(down ? -32000 : side ? (diagonal ? 23170 : 0) : released ? 0 : 32767), 0, 0},
                 inputNow, dt);
     std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x6e0, &hero, sizeof hero);
@@ -373,7 +422,8 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
       crawling = true;
     } else if (!wc.active()) {
       if (grasp) {
-        if (r.exitFrame < 0 && contact && wc.airGrasp(f, h, -1.0f, false, -0.9f, 0)) {
+        if (r.exitFrame < 0 && contact &&
+            (swingGrasp ? wc.swingGrasp(f, h, contactVel, {0, 0, -1}) : wc.airGrasp(f, h, -1.0f, false, -0.9f, 0))) {
           if (wc.active()) throw std::logic_error("grasp entered during request");
           wc.enterRequested(f, h);
           r.entryFrame = i;
@@ -481,6 +531,7 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
       vel.y -= 20.0f * dt;
       const Vec3 step = vel * dt;
       pos = pos + step;
+      contactVel = vel;
       // The hero stops 0.55 m off the face: inside the entry's 0.66 m, outside the hunter's 0.3 m shape sweep.
       if (pos.z > -0.55f) {
         pos.z = -0.55f, vel.z = 0.0f;
@@ -725,6 +776,39 @@ int main(int argc, char** argv) {
            "re-entry on the face, running up", 0);
   k.eq_u32(e.exitPose.r[1].y > 0.9f, 1, "hero upright after the turn", 0);
   k.eq_u32(w.locks, 0, "ability lock released", 0);
+  // ToWallRun's TM +0x5f0 / +0x5f8 / +0x630 once its window opens (Crawl_ToWallRun's 0x3bff28c9 at 0.667 s, after
+  // its blend at 0.366 s, so only with the re-entry and the fall refused), with the state's normal and up; then each
+  // taken in turn.
+  Host wd;
+  wd.declineReentry = true;
+  const Run ed = run(wc, mover, heroMover, hunter, pw, input, inputNow, anim, wd, 0, 0, 20, false);
+  (void)ed;
+  const Host& w2 = wd;
+  std::printf("wall run slots: top mount %d, to ledge %d, anim to wall run %d calls; last normal (%.3f %.3f %.3f) dir "
+              "(%.3f %.3f %.3f) speed %.1f time %.1f low %d\n",
+              w2.slotCalls[0], w2.slotCalls[1], w2.slotCalls[2], w2.slotNormal.x, w2.slotNormal.y, w2.slotNormal.z,
+              w2.slotDir.x, w2.slotDir.y, w2.slotDir.z, w2.slotSpeed, w2.slotTime, int(w2.slotLow));
+  k.eq_u32(w.slotCalls[0] == 0 && w2.slotCalls[0] > 0 && w2.slotCalls[0] == w2.slotCalls[1] &&
+               w2.slotCalls[1] == w2.slotCalls[2],
+           1, "ToWallRun offers TM +0x5f0, +0x5f8, +0x630 every frame from its window", 0);
+  k.eq_u32(std::fabs(w2.slotNormal.z + 1.0f) < 1e-3f && std::fabs(w2.slotDir.y - 1.0f) < 1e-3f && w2.slotSpeed == 8.0f &&
+               w2.slotTime == 5.0f && !w2.slotLow,
+           1, "with the face's normal, up, speed 8 (anim to wall run: time 5), not low", 0);
+  for (int slot = 1; slot <= 3; slot++) {
+    Host ws;
+    ws.grantSlot = slot;
+    ws.declineReentry = true;
+    const Run es = run(wc, mover, heroMover, hunter, pw, input, inputNow, anim, ws, 0, 0, 20, false);
+    std::printf("wall run slot %d taken: exit frame %d (%s), ToWallRun frames %d, calls %d %d %d, re-entries %d, falls "
+                "%d, locks %d\n",
+                slot, es.exitFrame, name(es.exitState), es.towFrames, ws.slotCalls[0], ws.slotCalls[1], ws.slotCalls[2],
+                ws.reentries, ws.falls, ws.locks);
+    k.eq_u32(es.exitState == HostWallCrawl::State::ToWallRun && ws.slotTaken == slot && ws.slotCalls[slot - 1] == 1 &&
+                 ws.reentries == 0 && ws.falls == 0 && ws.locks == 0 && !wc.active(),
+             1, slot == 1 ? "TM +0x5f0 taken: ToWallRun leaves through the host" :
+                slot == 2 ? "TM +0x5f8 taken: ToWallRun leaves through the host" :
+                            "TM +0x630 taken: ToWallRun leaves through the host", 0);
+  }
 
   Host v;
   const Run g = run(wc, mover, heroMover, hunter, pw, input, inputNow, anim, v, 0, 0, 0, true);
@@ -806,6 +890,21 @@ int main(int argc, char** argv) {
   k.eq_u32(gr.graspNext == HostWallCrawl::State::Enter && gr.moveFrame > gr.entryFrame, 1,
            "enters the crawl (HTM vf161), then Move", 0);
   k.eq_u32(gr.topY > gr.entryY + 2.0f && gr.farFrames == 0 && gh.falls == 0, 1, "then climbs the face", 0);
+  // The swing's wall grasp (HTM vf206 0x112c7e0 on the swing collider's wall normal) on the same contact.
+  Host sgh;
+  const Run sg = run(wc, mover, heroMover, hunter, pw, input, inputNow, anim, sgh, 0, 0, 0, false, 0.0f, 0, kCamera, true,
+                     0, false, 0, true);
+  const Mat4& sgp = sg.graspPose;
+  std::printf("swing grasp: entry frame %d at y %.2f, %d Grasp frames, then %s, last Grasp pos (%.3f %.3f %.3f) fwd "
+              "(%.2f %.2f %.2f), Move from frame %d, top y %.2f, %d frames off the face, wall runs %d, falls %d, locks %d\n",
+              sg.entryFrame, sg.entryY, sg.graspFrames, name(sg.graspNext), sgp.r[3].x, sgp.r[3].y, sgp.r[3].z,
+              sgp.r[2].x, sgp.r[2].y, sgp.r[2].z, sg.moveFrame, sg.topY, sg.farFrames, sgh.wallRuns, sgh.falls, sgh.locks);
+  k.eq_u32(sg.entryFrame == gr.entryFrame && sg.graspFrames >= 19 && sg.graspFrames <= 22, 1,
+           "the swing's TransitionWallGrasp takes the contact; Grasp until the stick test", 0);
+  k.eq_u32(std::fabs(sgp.r[3].z + 0.4f) < 0.01f && sgp.r[2].z > 0.995f, 1, "held 0.4 m off the face, square to it", 0);
+  k.eq_u32(sg.graspNext == HostWallCrawl::State::Enter && sg.topY > sg.entryY + 2.0f && sg.farFrames == 0 &&
+               sgh.falls == 0,
+           1, "enters the crawl and climbs", 0);
   Host ph;
   const Run pr = run(wc, mover, heroMover, hunter, pw, input, inputNow, anim, ph, 0, 0, 0, false, 0.0f, 0, kCamera,
                      false, 40);
@@ -823,6 +922,29 @@ int main(int argc, char** argv) {
   k.eq_u32(pr.perchNext == HostWallCrawl::State::Enter && pr.perchExitFrame > pr.stickBackFrame, 1,
            "the stick held up leaves the perch through TM +0x500 into Enter", 0);
   k.eq_u32(pr.perchClimbY > pp.r[3].y + 1.0f && ph.falls == 0 && ph.jumps == 0, 1, "then climbs the face", 0);
+  // The perch's jumps: A (TM +0x2d8, 0x1112620) and B (TM +0x2e0, 0x1112830) 1 s into the perch, the stick let go.
+  for (const uint16_t button : {uint16_t(0x1000), uint16_t(0x2000)}) {
+    const bool a = button == 0x1000;
+    Host jh;
+    const Run jr = run(wc, mover, heroMover, hunter, pw, input, inputNow, anim, jh, 0, 0, 0, false, 0.0f, 0, kCamera,
+                       false, 40, false, button);
+    const Mat4& jp = jr.perchPose;
+    std::printf("perch %s: Perch at %d, pressed at %d, left at %d from %s (%d jumps, %d drops), fwd (%.3f %.3f %.3f) window "
+                "%.3f; last Perch fwd (%.3f %.3f %.3f) pos z %.3f, active after %d, falls %d, jumps %d\n",
+                a ? "A" : "B", jr.perchFrame, jr.perchPressFrame, jr.exitFrame, name(jr.exitState), jh.perchJumps,
+                jh.perchDrops, jh.perchFwd.x, jh.perchFwd.y, jh.perchFwd.z, jh.perchWindow, jp.r[2].x, jp.r[2].y,
+                jp.r[2].z, jp.r[3].z, int(wc.active()), jh.falls, jh.jumps);
+    // The press reaches HeroButtonCache_Pressed two frames after the pad (as the ground jump's, perch_takeoff_host).
+    k.eq_u32(jr.perchFrame >= 0 && jr.exitState == HostWallCrawl::State::Perch && jr.exitFrame == jr.perchPressFrame + 2,
+             1, a ? "A in the perch: left through TM +0x2d8" : "B in the perch: left through TM +0x2e0", 0);
+    k.eq_u32(a ? jh.perchJumps == 1 && jh.perchDrops == 0 : jh.perchJumps == 0 && jh.perchDrops == 1, 1,
+             a ? "one TransitionPerchJump, no drop" : "one TransitionPerchDrop, no jump", 0);
+    k.eq_u32(!wc.active() && jh.falls == 0 && jh.jumps == 0 && jh.locks == 0, 1,
+             "the crawl's OnExits ran (lock released), no other exit", 0);
+    k.eq_u32(std::fabs(jh.perchFwd.x - jp.r[2].x) < 1e-4f && std::fabs(jh.perchFwd.y - jp.r[2].y) < 1e-4f &&
+                 std::fabs(jh.perchFwd.z - jp.r[2].z) < 1e-4f && jh.perchFwd.z < -0.9f,
+             1, "the jump direction is the perch's forward, away from the face", 0);
+  }
   std::printf("shake from frame: climb %d, jump %d, down %d, wall run %d, from wall run %d, side %d, grasp %d\n", a.shakeFrame,
               b.shakeFrame, c.shakeFrame, e.shakeFrame, g.shakeFrame, o.shakeFrame, gr.shakeFrame);
   k.eq_u32(gr.shakeFrame == gr.entryFrame, 1, "the grasp's OnEnter starts the camera shake", 0);

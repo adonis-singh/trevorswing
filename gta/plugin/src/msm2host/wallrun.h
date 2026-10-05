@@ -254,6 +254,15 @@ public:
     };
     bool requestFromCrawl(const Vec3& dir, msm2::wallcorner::Hunter& corner, const WallRunFrame& f, WallRunHost& h,
                           CrawlToWallRun* out);
+    // The crawl's ToWallRun TM slots (its driver's CheckTransitions 0x140dca0, with that state's normal and up): +0x5f0
+    // TryTopMount 0x11295d0 (which also jumps over the ledge or mounts it through `h`), +0x5f8 TransitionWallRunToLedge
+    // 0x1129840, +0x630 TransitionAnimToWallRun 0x112b2b0. true: taken; enterFromCrawl() then runs the requested
+    // state's OnEnter after the crawl's OnExit (false from it: TryTopMount's request went to `h`).
+    bool crawlTopMount(const Vec3& normal, const Vec3& dir, float speed, bool low, const WallRunFrame& f, WallRunHost& h);
+    bool crawlToLedge(const Vec3& normal, const Vec3& dir, const WallRunFrame& f, WallRunHost& h);
+    bool crawlAnimToWallRun(const Vec3& normal, const Vec3& dir, uint32_t handle, float speed, const WallRunFrame& f,
+                            WallRunHost& h);
+    bool enterFromCrawl(const WallRunFrame& f, WallRunHost& h);
     // vf22 0x1414610 of a state outside the wall run (the crawl's ToWallRun): its HeroStateWallRunMove request,
     // then the wall run's OnEnter, after that state's OnExit.
     void reenter(const msm2::wallrun::WallRunReentry& q, const WallRunFrame& f, WallRunHost& h);

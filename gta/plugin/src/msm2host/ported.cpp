@@ -41,6 +41,7 @@
 #include "msm2/state.h"
 #include "msm2/state_enter.h"
 #include "msm2/state_jump_down.h"
+#include "msm2/state_perch_jump.h"
 #include "msm2/state_swing_proc.h"
 #include "msm2/tm_update.h"
 #include "msm2/traversal_shaker.h"
@@ -1512,6 +1513,7 @@ private:
         landReq_ = false;
         launchReq_ = false;
         wallRunReq_ = false;
+        swingGraspReq_ = false;
         if (st::SwingCheckTransitions(s(), tm(), *this)) {
             exitSwing();
             return;
@@ -1570,6 +1572,11 @@ private:
         }
         if (wallRunReq_) {
             wallRunEnter(false);
+            return;
+        }
+        if (swingGraspReq_) {
+            crawl_->enterRequested(crawlFrameIn(), crawlHost_);
+            crawlEntered();
             return;
         }
         if (zip_.requested()) {
@@ -2289,9 +2296,14 @@ private:
             wallRunMotion(f);
             return;
         }
+        air_.stateChanged(now_);
+        wallNextEnter();
+    }
+
+    // The state a wall run state's CheckTransitions requested through wallRunHost_ (wallNext_), after its OnExit.
+    void wallNextEnter() {
         const WallNext next = wallNext_;
         wallNext_ = WallNext::None;
-        air_.stateChanged(now_);
         switch (next) {
             case WallNext::Jump:
                 move_ = Move::Jump;
@@ -2515,7 +2527,7 @@ private:
             case CrawlNext::Jump:
                 move_ = Move::Jump;
                 stateChange(ZipState::Jump);
-                air_.enterJumpData(kJumpWallAttach, crawlJump_, airFrame());
+                air_.enterJumpData(crawlJump_.type, crawlJump_, airFrame());
                 airMotion();
                 return;
             case CrawlNext::Fall: {
@@ -2551,6 +2563,18 @@ private:
                 stateChange(ZipState::WallRun);
                 const WallRunFrame f = wallRunFrameIn();
                 wallRun_->reenter(crawlReentry_, f, wallRunHost_);
+                wallRunMotion(f);
+                return;
+            }
+            case CrawlNext::WallRunState: {
+                if (wallNext_ != WallNext::None) {
+                    wallNextEnter();
+                    return;
+                }
+                move_ = Move::WallRun;
+                stateChange(ZipState::WallRun);
+                const WallRunFrame f = wallRunFrameIn();
+                if (!wallRun_->enterFromCrawl(f, wallRunHost_)) throw std::logic_error("crawl to a wall run state without its request");
                 wallRunMotion(f);
                 return;
             }
@@ -3755,6 +3779,34 @@ private:
         }
         bool InputHeld() override { return false; }
         void Consume() override { o->input_->consume(kActJump, 0.0f, 0, false); }
+        // TM vf91 / vf92: 0xf3c0d0 / 0xf3c610 give type 0x19 the type 0x18 configs (WallAttachJumpConfig and Speed).
+        struct PerchJumpEnv final : st::PerchJumpEnv {
+            CrawlHostImpl& h;
+            explicit PerchJumpEnv(CrawlHostImpl& c) : h(c) {}
+            st::JumpMotionConfig MotionConfig(uint32_t) override { return h.o->airTun_->wallAttachMotion; }
+            float StickInput() override { throw std::logic_error("perch jump: 0xf3ba60 stick input is type 0x1c only"); }
+            uint32_t TraversalAnim(uint32_t) override { throw std::logic_error("perch jump: 0xf3ba60 traversal anim"); }
+            bool OverrideAnim(uint32_t*) override { throw std::logic_error("perch jump: 0xf3ba60 override anim is type 0x2a only"); }
+            float HeroGravity() override { return h.o->tun_->heroGravity; }
+            bool Pressed(uint32_t action, float window) override { return h.o->input_->pressed(action, window); }
+            float RunSpeedMaxMin(uint32_t) override { return h.o->airTun_->wallAttachSpeed.runSpeedMaxMin; }
+            bool RequestJump(const st::FallData& d) override { return h.RequestJump(d); }
+            bool InputHeld() override { return false; }
+            void Consume(uint32_t action) override { h.o->input_->consume(action, 0.0f, 0, false); }
+        };
+        uint32_t perchTypeId() const {
+            uint32_t typeId;
+            std::memcpy(&typeId, o->airTun_->crawlPerchJump.data, 4);
+            return typeId;
+        }
+        bool perchJump(const Vec3& fwd, float window) override {
+            PerchJumpEnv env(*this);
+            return st::TransitionPerchJump(o->tm(), fwd, window, perchTypeId(), env);
+        }
+        bool perchDrop(const Vec3& fwd, float window) override {
+            PerchJumpEnv env(*this);
+            return st::TransitionPerchDrop(o->tm(), fwd, window, perchTypeId(), env);
+        }
         bool fall(const Vec3& vel, const st::FallRequest* r) override {
             o->crawlFallVel_ = vel;
             o->crawlFallReq_ = r ? &(o->crawlFall_ = *r) : nullptr;
@@ -3792,6 +3844,24 @@ private:
         bool reenterWallRun(const msm2::wallrun::WallRunReentry& q) override {
             o->crawlReentry_ = q;
             o->crawlNext_ = CrawlNext::WallRun;
+            return true;
+        }
+        // ToWallRun's TM +0x5f0 / +0x5f8 / +0x630 on HostWallRun; TryTopMount's over-ledge jump and mount come back
+        // through wallRunHost_ (wallNext_).
+        bool topMount(const Vec3& normal, const Vec3& dir, float speed, bool low) override {
+            o->wallNext_ = WallNext::None;
+            return o->wallRun_->crawlTopMount(normal, dir, speed, low, o->wallRunFrameIn(), o->wallRunHost_) &&
+                   wallState();
+        }
+        bool toLedge(const Vec3& normal, const Vec3& dir) override {
+            return o->wallRun_->crawlToLedge(normal, dir, o->wallRunFrameIn(), o->wallRunHost_) && wallState();
+        }
+        bool animToWallRun(const Vec3& normal, const Vec3& dir, uint32_t handle, float speed, float) override {
+            return o->wallRun_->crawlAnimToWallRun(normal, dir, handle, speed, o->wallRunFrameIn(), o->wallRunHost_) &&
+                   wallState();
+        }
+        bool wallState() {
+            o->crawlNext_ = CrawlNext::WallRunState;
             return true;
         }
         const msm2::WallRunProbe& wallRunProbe() override { return o->wallRun_->wallRunProbe(); }
@@ -4061,7 +4131,7 @@ private:
         ci.ownerX = d().actor_xf.r[3].x;
         ci.ownerZ = d().actor_xf.r[3].z;
         ci.attach = msm2::Swing_WorldAttachB(d());
-        ci.wallPlant = false;  // wall plant rays only feed the swing's WallGrasp, which the host does not run
+        ci.wallPlant = moverFull().f1a8 != 0;
         ci.moverVel = moverVel(false);
         ci.timeInState = timeInState();
         return ci;
@@ -4410,7 +4480,19 @@ private:
         if (c == HostZip::Crest::PointLaunch) launchReq_ = true;
         return c != HostZip::Crest::None;
     }
-    bool WallGrasp(const Vec3*, const uint8_t[0x40]) override { return false; }
+    // HTM vf206 0x112c7e0 over HostWallCrawl (hit +0..+0xb: the collider's wall normal); its wall run comes back
+    // through crawlHost_ as the swing's own.
+    bool WallGrasp(const Vec3* vel, const uint8_t hit[0x40]) override {
+        Vec3 n;
+        std::memcpy(&n, hit, sizeof n);
+        crawlNext_ = CrawlNext::None;
+        if (!crawl_->swingGrasp(crawlFrameIn(), crawlHost_, *vel, n)) return false;
+        const CrawlNext next = crawlNext_;
+        crawlNext_ = CrawlNext::None;
+        if (next == CrawlNext::WallRunStart) return wallRunReq_ = true;
+        if (next != CrawlNext::None) throw std::logic_error("swing wall grasp exit");
+        return swingGraspReq_ = true;
+    }
     bool AirDash(uint64_t) override { return false; }
     bool Pickup() override { return false; }
     bool ZipToGround() override { return false; }
@@ -5239,6 +5321,7 @@ private:
     std::unique_ptr<HostWallRun> wallRun_;  // built at the first mode entry, which passes the world
     WallRunHostImpl wallRunHost_;
     bool wallRunReq_ = false;                // the swing's CheckTransitions requested the wall run
+    bool swingGraspReq_ = false;             // the swing's CheckTransitions requested HeroStateWallGrasp
     enum class WallNext { None, Jump, Fall, OverLedge, Crawl, PointLaunch, Mount, GroundJump, Ground };  // the exit the wall run's CheckTransitions took
     WallNext wallNext_ = WallNext::None;
     st::FallData wallJump_{};  // the wall jump's HeroStateJump request
@@ -5250,7 +5333,8 @@ private:
     CrawlHostImpl crawlHost_;
     HostWallCrawl::State crawlState_ = HostWallCrawl::State::None;  // the crawl state the zip manager last saw
     // The exit the crawl took; WallRun is the re-entry from ToWallRun, WallRunStart WallGrasp's TransitionWallRun.
-    enum class CrawlNext { None, Jump, Fall, SwingJump, Ground, PointLaunch, WallRun, WallRunStart, LedgeGrab };
+    // WallRunState: a HostWallRun state ToWallRun's TM slots requested, or TryTopMount's exit in wallNext_.
+    enum class CrawlNext { None, Jump, Fall, SwingJump, Ground, PointLaunch, WallRun, WallRunStart, LedgeGrab, WallRunState };
     CrawlNext crawlNext_ = CrawlNext::None;
     st::FallData crawlJump_{};  // the crawl jump's HeroStateJump request
     st::FallRequest crawlFall_{};
@@ -5366,7 +5450,7 @@ private:
 
 std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& anim) {
     if (!tuningPath.ends_with(".tst")) throw std::runtime_error("tuning path does not end in .tst: " + tuningPath);
-    std::string airPath = tuningPath.substr(0, tuningPath.size() - 4) + ".tsair15";
+    std::string airPath = tuningPath.substr(0, tuningPath.size() - 4) + ".tsair16";
     std::string dir = tuningPath.substr(0, tuningPath.find_last_of("/\\") + 1);
     return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), dir + "zip.tzt", dir + "wings.twt",
                                     dir + "camera.tct5", dir + "buttons.tbc", dir + "perch.tpt", dir + "launch.tpl",

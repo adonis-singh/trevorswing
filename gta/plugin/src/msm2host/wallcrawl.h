@@ -5,8 +5,10 @@
 // 0x140b630.., driver 0x140dc10..; the wall run side through WallCrawlHost) and WallRunToWallCrawl (shared
 // 0x1405d50.., driver 0x14077d0..; requested by the wall run through requestFromWallRun), Corner (shared 0x13dd150..,
 // driver 0x13df780..; over a roof edge it hands over to the host's ground), Perch (shared 0x13ef880.., driver
-// 0x13f19f0..; after 8 s of Idle, TM +0x570 / +0x590, with WallCrawlPerchClearanceChecker 0x13f1700), WallGrasp (TransitionWallGrasp 0x112c300
-// from the air checks' step 22, shared 0x133fb70.., driver 0x1340f70..; it enters the crawl through HTM vf161
+// 0x13f19f0..; after 8 s of Idle, TM +0x570 / +0x590, with WallCrawlPerchClearanceChecker 0x13f1700; its jumps through
+// WallCrawlHost::perchJump / perchDrop), WallGrasp (TransitionWallGrasp 0x112c300
+// from the air checks' step 22 and 0x112c7e0 from the swing's, shared 0x133fb70.., driver 0x1340f70..; it enters the
+// crawl through HTM vf161
 // 0x1122a00), the HTM transitions between them
 // (0x1123360, 0x1123510, 0x1125ff0, 0x1126250, 0x11266f0, 0x1123280, 0x1124820), the hero's WallCornerHunter
 // (HostWallCorner) over World::ray and its WallCrawlSurfaceProbe (0xf5bdf0, the bend over an edge into graph variable
@@ -37,8 +39,8 @@
 // feet). Recorded answers: TrackerReady 0xf310a0 false, TrackerQuery 0xf31e30 false,
 // TrackerSteer 0xf31670 unchanged (dev/wallcrawl-4), camera hold 0x1059910 0 (47/47 calls). GTA walls have no entity
 // transform (entity space is world space) and no crawl cylinders. The transitions to states the host does not run
-// decline: TM +0x260, web zip, ground jump and the rest of Move's and Idle's TM slots, and ToWallRun's TM +0x7a0, top mount
-// (+0x5f0), to ledge (+0x5f8) and anim to wall run (+0x630), and WallGrasp's attacks (TM +0x1c0, +0x1f8, +0x170),
+// decline: TM +0x260, web zip, ground jump and the rest of Move's and Idle's TM slots, ToWallRun's TM +0x7a0 (0x11319b0,
+// the combat choreography: no HeroCombatChoreoManager partners on the host), and WallGrasp's attacks (TM +0x1c0, +0x1f8, +0x170),
 // perch (+0x260) and wall jumps (+0x2c8 0x1111fe0, +0x158 0x1108580). WallGrasp on the host: no grasp of vehicles
 // (as the crawl entry; their transforms are not followed), the traversal tracker arm 0xf31110,
 // the effect 0xaa3f038b, HeroMoverManager's feet and the [cache+0x140] push are no-ops. Systems the host does not
@@ -117,6 +119,10 @@ public:
     // ToJump's end: TM vf+0x2d0(&up) with the jump-off velocity the state last handed the hero mover. true when
     // the host took it.
     virtual bool jump(const Vec3& up, const Vec3& vel) = 0;
+    // Perch's jumps, TM +0x2d8 TransitionPerchJump 0x1112620 and +0x2e0 TransitionPerchDrop 0x1112830 (&fwd, window):
+    // HeroStateJump of type 0x19. true when the host took it.
+    virtual bool perchJump(const Vec3& fwd, float window) = 0;
+    virtual bool perchDrop(const Vec3& fwd, float window) = 0;
     // ToFall's end: TM vf+0xb0 TransitionFall(&vel, 1, r); ToWallRun's passes no request (r null).
     virtual bool fall(const Vec3& vel, const msm2::state::FallRequest* r) = 0;
     // TransitionToFall's swing jump: TM vf+0x3c0(&(-0, -1, -0), jd, 0xff, 0), jd = SwingJumpData 0xf3b840 with
@@ -135,6 +141,11 @@ public:
                                   msm2::wallcrawl::ToWallRunRequest* q) = 0;
     // ToWallRun's end: the HeroStateWallRunMove request vf22 0x1414610 built. true when the host took it.
     virtual bool reenterWallRun(const msm2::wallrun::WallRunReentry& q) = 0;
+    // ToWallRun's TM +0x5f0 TryTopMount 0x11295d0, +0x5f8 TransitionWallRunToLedge 0x1129840 and +0x630
+    // TransitionAnimToWallRun 0x112b2b0 (the wall run side, HostWallRun): true when the host took it.
+    virtual bool topMount(const Vec3& normal, const Vec3& dir, float speed, bool low) = 0;
+    virtual bool toLedge(const Vec3& normal, const Vec3& dir) = 0;
+    virtual bool animToWallRun(const Vec3& normal, const Vec3& dir, uint32_t handle, float speed, float time) = 0;
     // The ground engage's HeroStateWallRunMove request (0x112b700: the hunter's attach point, up (0, 1, 0), +0x68 and
     // +0x6b set). true when the host took it.
     virtual bool groundWallRun(const msm2::wallrun::WallRunEntryRequest& q) = 0;
@@ -181,6 +192,10 @@ public:
     // CheckTransitions step 22, (0.5, 1, 0.8, 1) from the swing kick's vf27. true when it requested a state:
     // HeroStateWallGrasp (enterRequested follows the old OnExit), or the wall run or ledge grab through `h`.
     bool airGrasp(const WallCrawlFrame& f, WallCrawlHost& h, float a, bool p3, float p4, uint8_t p5);
+    // HTM vf206 0x112c7e0 from the swing's exit check on the swing collider's wall hit (vel the swing velocity, normal
+    // the hit's): as airGrasp, HeroStateWallGrasp (enterRequested follows the swing's OnExit) or the wall run through
+    // `h`.
+    bool swingGrasp(const WallCrawlFrame& f, WallCrawlHost& h, const Vec3& vel, const Vec3& normal);
     // The wall run's TransitionWallCrawl (TM +0x520, 0x1123280) from TryWallCrawlTransition 0x1427930, inside the wall
     // run's CheckTransitions: true when it requested HeroStateWallRunToWallCrawl (point, normal and dir in entity
     // space). The host then runs the wall run's OnExits and enterFromWallRun.
