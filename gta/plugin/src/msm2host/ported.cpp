@@ -3430,6 +3430,8 @@ private:
         // TweakSync vf21 0x12565b0 (move flag 11): targeting +0x14ec0 zero, +0x14ec8..+0x14ee0 -1, +0x14ee4 0 (its low
         // byte; the rest is stack), +0x1503e 1. Not hosted, named: its [cache+0x228] 0x10536a0 and [cache+0xa8] vf+0x50.
         zip_.dodgeWallArm({{0.0f, 0.0f, 0.0f}, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, 0, {}});
+        // HeroStateMeleeBase OnEnter 0x1247170 requests the move's class on the hero graph (blend < 0: graph +0x68).
+        anim_.graph().Request(kick_.animClass(), -1.0f);
         kick_.begin(kickFrameIn(), *world_);
         kickMotion();
     }
@@ -3453,6 +3455,9 @@ private:
         }
         if (kickNext_ == KickNext::None) throw std::logic_error("swing kick: a transition without a hosted request");
         kick_.exit(kickFrameIn(), *world_);
+        // vf13's ExitAnim: the hero graph's layer-0 rate back to 1 (0x28ce590) and 0x28cb150(anim, 0).
+        anim_.graph().SetRate(1.0f, 0);
+        anim_.graph().Restart(0);
         zip_.dodgeWallClear();
         air_.stateChanged(now_);
         switch (kickNext_) {
@@ -3585,6 +3590,7 @@ private:
     void kickMotion() {
         animAdvance();
         const KickMotion m = kick_.step(kickFrameIn(), *world_);
+        anim_.graph().SetRate(kick_.rate(), 0);  // vf30's SetAnimRate 0x28ce590(anim, rate, 0)
         disp_ = m.disp;
         forward_ = m.dir;
         uint32_t f77c;
@@ -3922,11 +3928,25 @@ private:
     }
     float airStateTime() override { return static_cast<float>(now_ - air_.enterTime()); }
     float airStateAirTime() override { return air_.timeToLand(); }
-    // STAND-IN: no glide anim graph in the host (phase 0, nothing pending).
-    float graphPhase() override { return 0.0f; }
-    bool graphPending() override { return false; }
-    bool graphBlending() override { return false; }
-    bool graphNearEnd(float) override { return false; }
+    // The hero graph: 0x28cc750(graph, 0) layer 0's time, +0xa0 bit 0 (layer 0 holds an instance), +0xa8 bit 0 (a
+    // non-looping one ended), 0x28cb900(graph, window, 0).
+    float graphPhase() override { return anim_.graph().LayerTime(0); }
+    bool graphPending() override { return !anim_.heroGraph().Layer(0).empty(); }
+    bool graphBlending() override { return anim_.heroGraph().Completion().ended & 1; }
+    bool graphNearEnd(float w) override { return anim_.graph().NearEnd(w, 0); }
+    uint32_t graphRequest(uint32_t cls, float blend) override { return anim_.graph().Request(cls, blend); }
+    void graphSpeed(float s) override { anim_.graph().SetRate(s, 0); }
+    void graphVar(uint32_t hash, float v) override { anim_.graph().SetVar(hash, v); }
+    float graphVarGet(uint32_t hash) override { return anim_.heroGraph().Var(hash); }
+    bool graphInGlide() override {
+        const msm2::animgraph::Instance* in = anim_.heroGraph().Current(0);
+        return in && in->cls->hash() == 0x8cf29450;  // Wingsuit_Fly
+    }
+    void graphReset() override { anim_.graph().Restart(0); }
+    void graphPinTag(uint32_t handle, uint32_t key, bool pin) override {
+        if (!anim_.heroGraph().HandleInstance(handle)) throw std::runtime_error("glide: pin on a removed request");
+        anim_.heroGraph().PinTag(key, pin);
+    }
     size_t clipVariant(uint32_t, std::span<const msm2::abilities::WingsFrameEnv::AnimClip>) override { return 0; }
     void fallMomentum(float rate, float limit, float min) override {
         msm2::tracker::FallMomentum(tracker(), trackerHost_, momentumCfg(), rate, limit, min);

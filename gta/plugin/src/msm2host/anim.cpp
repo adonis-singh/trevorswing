@@ -16,13 +16,15 @@ constexpr float kRegrid = 0.1f;   // crossfade when the graph's variables move i
 // states of the air driver (HostFallProc), the point launch (HostLaunch), the wall run (HostWallRun) and
 // the wall crawl (HostWallCrawl), the sprint mount (HostSprintMount), the pivot before a ledge drop
 // (HostPivotDismount), the perch (HostBeam), the ledge grab (HostScaledLedge, HostLedgeVault), the web zip (HostZip),
-// the ledge crest (HostLedgeCrest), the slingshot (HostSlingshot) and the vault dismount (HostVaultDismount).
+// the ledge crest (HostLedgeCrest), the slingshot (HostSlingshot), the vault dismount (HostVaultDismount), the swing
+// kick (HostSwingKick), the web wings glide (HostWings) and the dodge onto a wall (HostDodgeToWall).
 bool onGraph(Move m) {
     return m == Move::Swing || m == Move::Jump || m == Move::Fall || m == Move::SwingRelease ||
            m == Move::SwingJump || m == Move::Zip || m == Move::LedgeCrest || m == Move::LaunchAir ||
            m == Move::LaunchPull || m == Move::WallRun || m == Move::WallCrawl || m == Move::SprintMount ||
            m == Move::PivotDismount || m == Move::Perch || m == Move::ScaledLedge || m == Move::LedgeVault ||
-           m == Move::Slingshot || m == Move::VaultDismount || m == Move::Ground;
+           m == Move::Slingshot || m == Move::VaultDismount || m == Move::Ground || m == Move::SwingKick ||
+           m == Move::Glide || m == Move::DodgeToWall;
 }
 
 }  // namespace

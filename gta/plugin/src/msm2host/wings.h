@@ -13,8 +13,8 @@
 // HTM +0xae6 = 1, +0xaec = 0.7).
 //
 // Not MSM2 here (each marked STAND-IN in wings.cpp): camera effects (deploy shake, glide shake,
-// heading hint), audio and render parameters, rewards and the glide meter, events; the anim graph (clip data from
-// the snapshot, graph phase/pending/blending from WingsHost). Paths that need MSM2 content Los Santos lacks trap:
+// heading hint), audio and render parameters, rewards and the glide meter, events. The anim graph calls go to
+// WingsHost (the hero graph); the requested clip's data (length, ranges, wingsuit vars) come from the snapshot. Paths that need MSM2 content Los Santos lacks trap:
 // updraft, push and view volumes, wind, slipstreams.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
@@ -76,6 +76,17 @@ public:
     // AnimGraph_Request 0x28c7080 resolves a requested clip to one of its variants (the snapshot's, in first-seen
     // order); the index of the one it picked.
     virtual size_t clipVariant(uint32_t clip, std::span<const msm2::abilities::WingsFrameEnv::AnimClip> variants) = 0;
+    // The glide's own hero graph calls: 0x143d2a0's AnimGraph_Request 0x28c7080 (the handle), SetGraphSpeed
+    // 0x28ce590(graph, s, 0), the pose's float params 0x28cebc0, and OnEnter 0x14370c0's reads and writes: the param
+    // 0x28d2a10(anim+0x70, &v = 0, hash, 1), the current layer-0 class is Wingsuit_Fly 0x8cf29450, 0x28cb150(anim, 0)
+    // and 0x28daca0 on the request just made.
+    virtual uint32_t graphRequest(uint32_t cls, float blend) = 0;
+    virtual void graphSpeed(float s) = 0;
+    virtual void graphVar(uint32_t hash, float v) = 0;
+    virtual float graphVarGet(uint32_t hash) = 0;
+    virtual bool graphInGlide() = 0;
+    virtual void graphReset() = 0;
+    virtual void graphPinTag(uint32_t handle, uint32_t key, bool pin) = 0;
     // Swing component [actor comp +0x250]: 0xf329f0(1, 0, 0) and 0xf32690, then 0xf30120 (+0x338, +0x334, rate) at
     // OnEnter; at OnExit +0x771 = (x & ~8) | 0x10, 0xf33500(carry), then 0xf33090(0.5, 1.25) when flag20 else
     // 0xf330b0.

@@ -14,7 +14,8 @@
 //   mount_idle:    the same with the stick released from frame 6: TransitionIdle.
 //   wings_land:    Y in a fall from 30 m over the floor: the glide's JumpLand (packed direction, 0.35 s Run timer),
 //                  then its Run.
-// Checked per scenario: no host query throws; the expected traversal state runs first; the first ground state is the
+// Checked per scenario: no host query throws; the expected traversal state runs first and plays its graph classes on
+// baked clips (the glide: Wingsuit_Intro_FromAir first); the first ground state is the
 // requested one and plays its graph class on a baked clip; from it on the actor is upright within 0.2 m of the surface
 // and stays in the ground states; the hand-back comes from the expected Idle or Run with that state's velocity (Run:
 // over the scenario's least planar speed, Idle: at most 0.5 m/s; level).
@@ -190,7 +191,7 @@ void scenario(const Expect& e, const char* tuning, const char* graph, BoxWorld& 
   traversal->enter(seed, world);
   Observed observed{seed.pos, seed.vel};
   int via = -1, grounded = -1, back = -1;
-  std::string sequence, last, groundClip;
+  std::string sequence, last, groundClip, viaClasses;
   uint32_t groundClass = 0;
   Output out{};
   for (int f = 0; f < 600 && back < 0; ++f) {
@@ -202,6 +203,13 @@ void scenario(const Expect& e, const char* tuning, const char* graph, BoxWorld& 
     }
     if (via < 0 && last == e.via) via = f;
     if (out.cancelled) fail(e.name, f, "cancelled");
+    if (last == e.via) {  // the via state's classes, each on a baked clip (current() throws otherwise)
+      anim.current();
+      char c[10];
+      std::snprintf(c, sizeof c, "%08x", anim.heroGraph().Current(0)->cls->hash());
+      if (viaClasses.empty() || viaClasses.compare(viaClasses.size() - 8, 8, c) != 0)
+        viaClasses += (viaClasses.empty() ? "" : " ") + std::string(c);
+    }
     if (grounded < 0 && out.anim.move == Move::Ground) {
       grounded = f;
       if (via < 0) fail(e.name, f, ("ground state before " + std::string(e.via) + ": " + sequence).c_str());
@@ -223,12 +231,17 @@ void scenario(const Expect& e, const char* tuning, const char* graph, BoxWorld& 
     }
   }
   if (back < 0) fail(e.name, -1, ("no hand-back within 20 s: " + sequence).c_str());
+  // The glide plays its own classes from its first frame: OnEnter 0x14370c0 requests Wingsuit_Intro_FromAir 0xe959fe1e
+  // (no entry anim).
+  if (std::strcmp(e.via, "glide") == 0 && viaClasses.rfind("e959fe1e", 0) != 0)
+    fail(e.name, via, ("glide classes " + viaClasses).c_str());
   const float speed = std::hypot(out.vel.x, out.vel.z);
   const bool run = std::strcmp(e.back, "run") == 0;
   if (last != e.back || (run ? !(speed > e.minSpeed) : speed > 0.5f) || std::fabs(out.vel.y) > 0.5f)
     fail(e.name, back, ("hand-back state or carried velocity: " + sequence).c_str());
-  std::printf("%s: %s; ground %d class %08x clip %s, hand-back %d in %s at %.2f m/s\n", e.name, sequence.c_str(),
-              grounded, groundClass, groundClip.c_str(), back, last.c_str(), speed);
+  std::printf("%s: %s; %s classes %s; ground %d class %08x clip %s, hand-back %d in %s at %.2f m/s\n", e.name,
+              sequence.c_str(), e.via, viaClasses.c_str(), grounded, groundClass, groundClip.c_str(), back, last.c_str(),
+              speed);
   std::fflush(stdout);
 }
 

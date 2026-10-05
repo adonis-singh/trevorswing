@@ -156,6 +156,15 @@ struct RecHost final : msm2host::WingsHost {
     }
     return variants.size();
   }
+  // The glide's graph writes go to the recorded graph; OnEnter's reads take the recorded path (GraphInGlide false, as
+  // the test's glides all enter from another class).
+  uint32_t graphRequest(uint32_t, float) override { return 0; }
+  void graphSpeed(float) override {}
+  void graphVar(uint32_t, float) override {}
+  float graphVarGet(uint32_t) override { std::abort(); }
+  bool graphInGlide() override { return false; }
+  void graphReset() override {}
+  void graphPinTag(uint32_t, uint32_t, bool) override {}
   void consume(uint32_t action) override {
     if (te) return te->ConsumeButton(action);
     if (uint32_t(xfe->frame_next("fd_1056b90").pre_regs().rdx) != action) std::abort();

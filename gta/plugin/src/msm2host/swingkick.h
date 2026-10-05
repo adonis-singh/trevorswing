@@ -78,6 +78,9 @@ public:
     bool active() const;
     bool damageWindow() const;       // AnimDamageEvent <= clip time < AnimDamageClearEvent
     float clipTime() const;
+    // The kick's hero graph class: TweakSync +0x150 of the snapshot (SwingKick 0x932e8f5d), which the melee base OnEnter
+    // 0x1247170 requests on the hero graph (testset.1005-0709/swing_kick 509 and 622: request returns to 0x1247c4d).
+    uint32_t animClass() const;
     float rate() const;
     // The hunter's web anchor request at vf27 (MeleeSwingPointHunter 0xf3d860), for the web line.
     Vec3 huntPoint() const;

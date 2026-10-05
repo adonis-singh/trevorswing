@@ -363,6 +363,11 @@ bool HostSwingKick::active() const { return m_->live; }
 bool HostSwingKick::damageWindow() const { return m_->time >= m_->tun->damageStart && m_->time < m_->tun->damageEnd; }
 float HostSwingKick::clipTime() const { return m_->time; }
 float HostSwingKick::rate() const { return m_->playRate; }
+uint32_t HostSwingKick::animClass() const {
+    uint32_t c;
+    std::memcpy(&c, m_->tun->state + 0x150, 4);
+    return c;
+}
 Vec3 HostSwingKick::huntPoint() const { return m_->hunt; }
 const sk::TweakSync& HostSwingKick::state() const { return m_->s; }
 sk::TweakSync& HostSwingKick::state() { return m_->s; }

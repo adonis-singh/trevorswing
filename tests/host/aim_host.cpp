@@ -8,7 +8,7 @@
 //                  next frame; A with LT 10 frames into AimModeIdle: HeroStateSlingshotPlant.
 //   aim_release:   the same with LT let go 10 frames into AimModeIdle: AimModeIdle -> Idle after 1 s, the hand-back.
 //   melee_air:     a fall from 40 m with X held from frame 5: the air melee windup (HeroStateMeleeAir, class Combo_Air_1
-//                  from the air tuning's jump data).
+//                  from the air tuning's jump data), then the swing kick (HeroStateMeleeTweakSync) on its class SwingKick.
 //   aim_weights:   aim_release's AimModeIdle with LT held and Aim_Horizontal / Aim_Vertical set on the graph each frame
 //                  for 40 frames: the baked clips' weights put the pose at the graph's own values, Aim_Horizontal
 //                  read back from the root 1-D blend's children and weight (0x28dc4e0, instance blob +0x34/+0x35/+0x38)
@@ -140,6 +140,7 @@ void meleeAir(const char* tuning, const char* graph) {
   traversal->enter(seed, floor);
   Observed observed{seed.pos, seed.vel};
   std::string sequence, last;
+  uint32_t windup = 0;
   for (int f = 0; f < 120; ++f) {
     Pad pad;
     if (f >= 5) pad.buttons = Pad::X;
@@ -150,14 +151,20 @@ void meleeAir(const char* tuning, const char* graph) {
       sequence += (sequence.empty() ? "" : " ") + last + "@" + std::to_string(f);
     }
     if (out.cancelled) fail("melee_air", f, "cancelled: " + sequence);
-    if (last == "melee_air") {
+    if (last == "melee_air" || last == "swing_kick") {
       const uint32_t cls = anim.heroGraph().Current(0)->cls->hash();
       if (anim.current().clips[0].empty()) fail("melee_air", f, "no baked clip");
-      std::printf("melee_air: %s; class %08x\n", sequence.c_str(), cls);
-      return;
+      if (last == "melee_air") windup = cls;
+      // The kick's class is the melee OnEnter's request (TweakSync +0x150, SwingKick), on the graph from its first
+      // frame; the windup's clip does not stay held through the kick.
+      else if (cls != 0x932e8f5du) fail("melee_air", f, "swing kick without its graph class: " + sequence);
+      else {
+        std::printf("melee_air: %s; class %08x, kick class %08x\n", sequence.c_str(), windup, cls);
+        return;
+      }
     }
   }
-  fail("melee_air", -1, "no melee windup: " + sequence);
+  fail("melee_air", -1, "no melee windup and swing kick: " + sequence);
 }
 
 // The graph's Aim_Horizontal as its root 1-D blend holds it after the clock: children A (+0x34) and B (+0x35) and B's

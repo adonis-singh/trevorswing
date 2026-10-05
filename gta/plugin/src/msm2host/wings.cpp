@@ -28,7 +28,6 @@ struct WingsTuning {
     float setting5b;
     uint8_t pitchNormal, yawInverted, rampIn, rateLocked;
     bool toggleMode;  // game setting 0x5a == 1
-    std::map<uint32_t, float> params;
     struct Clip {
         bool found;
         std::vector<ab::WingsFrameEnv::AnimClip> variants;
@@ -75,8 +74,7 @@ std::unique_ptr<WingsTuning> loadWingsTuning(const std::string& path) {
         uint32_t h;
         float v;
         take(&h, 4);
-        take(&v, 4);
-        t->params[h] = v;
+        take(&v, 4);  // anim params at the snapshot: the host reads its own graph (WingsHost::graphVarGet)
     }
     take(&n, 4);
     for (uint32_t i = 0; i < n; i++) {
@@ -167,6 +165,7 @@ struct HostWings::Impl {
     Queries q;
     uint32_t lastClip = 0;
     size_t lastVariant = 0;
+    uint32_t lastHandle = 0;  // the hero graph handle of the last request
     ab::WingsEnterData request{};
     Motion motion{};
     st::TransitionManager* tm = nullptr;
@@ -248,7 +247,8 @@ struct HostWings::Impl::FrameEnv final : ab::WingsFrameEnv {
     void GlideReward(float) override {}  // STAND-IN: rewards
     void GlideMeter(float) override {}   // STAND-IN
 
-    const AnimClip* AnimRequest(uint32_t hash, float) override {
+    const AnimClip* AnimRequest(uint32_t hash, float blend) override {
+        o.lastHandle = o.host->graphRequest(hash, blend);
         auto it = o.tun->clips.find(hash);
         if (it == o.tun->clips.end()) {
             char b[64];
@@ -271,7 +271,7 @@ struct HostWings::Impl::FrameEnv final : ab::WingsFrameEnv {
     bool GraphPending() override { return o.host->graphPending(); }
     bool GraphBlending() override { return o.host->graphBlending(); }
     bool GraphNearEnd(float window) override { return o.host->graphNearEnd(window); }
-    void SetGraphSpeed(float) override {}  // STAND-IN: anim graph
+    void SetGraphSpeed(float s) override { o.host->graphSpeed(s); }
     bool AnimRateLocked() override { return o.tun->rateLocked != 0; }
     float StateClockNow() override { return static_cast<float>(f().gameTime); }
     bool TmCanDodge() override {  // 0x1139290(tm, 0)
@@ -282,7 +282,7 @@ struct HostWings::Impl::FrameEnv final : ab::WingsFrameEnv {
     void DodgeStart(const Vec3&) override {}           // STAND-IN: dodge not hosted
     void DodgeContinue() override {}                   // STAND-IN
     float AnimGraphPhase() override { return o.host->graphPhase(); }
-    void SetAnimParam(uint32_t, float) override {}  // STAND-IN: anim graph
+    void SetAnimParam(uint32_t hash, float v) override { o.host->graphVar(hash, v); }
     void IntensityParams(float, float, float, float) override {}  // STAND-IN: render parameters
     bool WindActive() override { return false; }  // no wind sources in Los Santos
 };
@@ -295,15 +295,11 @@ struct HostWings::Impl::EnterEnv final : ab::WingsEnterEnv {
         if (id != 0x5b) unhosted("OnEnter game setting");
         return o.tun->setting5b;
     }
-    bool GraphInGlide() override { return false; }  // STAND-IN: the host graph has no glide node
+    bool GraphInGlide() override { return o.host->graphInGlide(); }
     bool ForceEnterAnim() override { return true; }  // byte 0x99e838c: 1 in the executable and in every recording
-    void GraphReset() override {}
-    void AnimRequestBool(uint32_t, bool) override {}
-    float AnimParam(uint32_t hash) override {
-        auto it = o.tun->params.find(hash);
-        if (it == o.tun->params.end()) unhosted("anim param not in the snapshot");
-        return it->second;
-    }
+    void GraphReset() override { o.host->graphReset(); }
+    void AnimRequestBool(uint32_t key, bool v) override { o.host->graphPinTag(o.lastHandle, key, v); }
+    float AnimParam(uint32_t hash) override { return o.host->graphVarGet(hash); }
     uint32_t SwingMode() override { return o.f->trackerState; }
     void SwingEnd() override { o.host->swingEnd(); }
     void SwingCarry(float* a, float* b, float* rate) override { o.host->swingCarry(a, b, rate); }
