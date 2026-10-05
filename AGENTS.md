@@ -53,6 +53,11 @@ Read `swarm/DELIVERY.md` and follow it before choosing another task. The immedia
   board as a `user` post, verbatim: `ACCEPTED <row>` or `NOT YET <row>: <what is off>`. Nothing is accepted
   by silence. A `NOT YET` note is the row's next task.
 - Diagnostic videos stay useful and stay labeled as such; do not post them as READY.
+- Gates (user, 2026-10-05): exactness is gated per function by exe oracles and test-set replays. A side-by-side
+  is READY when its sbs_diff channels pass before the documented split, its feel checks pass, the reference has
+  no missing frames and the shown segment has no stand-in. The whole-session answer diff is reported, not a gate.
+  `sbs_host.py render --diagnostic` renders anyway (missing reference frames held and labeled, failing feel
+  checks labeled) so integration problems reach review early.
 
 ## Working faster (from the user, 2026-10-01 22:00; the list with status is docs/EFFICIENCY.md)
 
