@@ -19,8 +19,10 @@ lift.img = msm2.img
 lift.RDATA_RUNTIME = []
 _pe = msm2.pefile.PE(msm2.EXE, fast_load=True)
 _pe.parse_data_directories(directories=[msm2.pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"]])
-lift._imports = {imp.address - _pe.OPTIONAL_HEADER.ImageBase: imp.name.decode()
-                 for d in _pe.DIRECTORY_ENTRY_IMPORT for imp in d.imports if imp.name}
+# Imports by name, and by ordinal as "DLL#n" (XAudio2_9 #1, SHELL32 #165).
+lift._imports = {imp.address - _pe.OPTIONAL_HEADER.ImageBase:
+                 imp.name.decode() if imp.name else f"{d.dll.decode()}#{imp.ordinal}"
+                 for d in _pe.DIRECTORY_ENTRY_IMPORT for imp in d.imports}
 
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf):

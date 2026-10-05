@@ -37,6 +37,8 @@ followed. For trees too large to translate whole: the translation covers the rec
 Repeated, the union of the files.
 --export RVA: the function at RVA is lifted (a root of the tree like an entry) and is also extern "C"
 lift_<rva>(LiftCpu&), for other translations' --extern.
+--jobs N: translate with N worker processes (waves of the functions known so far; the same output as one).
+--roots-file FILE: --root for every RVA (hex, whitespace separated) in FILE.
 --root RVA: the function at RVA is lifted (a root of the tree) without an entry, for --open-sites' liftDispatch (a
 virtual function the tree's code calls through an object it builds).
 --call-entry NAME: an entry NAME(..., uint64_t a_rcx, uint64_t a_target) that runs the tree's function at the
@@ -61,6 +63,8 @@ trees whose static initializers store .rdata addresses next to the exe's own. An
 rewrote on the stack (GTA's protection guards) is popped and jumped to through liftDispatch, which ends the caller.
 --guard-stack: retain the native ordered push/lea/xchg writes below the entry stack in disguised jumps;
 registers and flags stay unchanged. Default emission remains unchanged; unsupported forms stop explicitly.
+--lift-taken: --taken for every function of the tree (callbacks, thread procedures, comparators, vtables built in
+code), so liftDispatch finds them.
 --import-host: a call through an import slot without --icall statement that is not a translated CRT function is
 liftImport(c, slot, entry_rsp), which the host defines (the platform's implementation of that import, by slot).
 --text-pool: a qword the code loads from .text (the constant pools of GTA's obfuscated code) that is a code address
@@ -124,6 +128,39 @@ class VexInsn:
 
     def group(self, g):
         return False
+
+
+class HalfOp:
+    """One 128-bit half of a ymm operand: the xmm register (hi: its upper half xh[n]) or the memory half at +16."""
+
+    def __init__(self, op, hi):
+        self.type, self.hi = op.type, hi
+        if op.type == x86.X86_OP_REG:
+            name = None
+            self.reg = op.reg
+            self.size = 16
+        elif op.type == x86.X86_OP_MEM:
+            m = op.mem
+            self.mem = types.SimpleNamespace(base=m.base, index=m.index, scale=m.scale, disp=m.disp + (16 if hi else 0),
+                                             segment=m.segment)
+            self.size = min(op.size, 16)
+        else:
+            self.imm, self.size = op.imm, op.size
+
+
+# ymm operations that act on each 128-bit half independently, translated as their xmm form on the low half (x[n])
+# and again on the high half (xh[n])
+YMM_LANEWISE = {"mulps", "addps", "subps", "divps", "andps", "andnps", "orps", "xorps", "maxps", "minps", "sqrtps",
+                "pcmpeqq", "pcmpeqd", "pcmpeqw", "pcmpeqb", "pxor", "pand", "pandn", "por", "paddd", "psubd",
+                "paddq", "psubq", "cmpps", "cvtdq2ps", "cvttps2dq", "cvtps2dq", "pmulld", "paddw", "psubw",
+                "packssdw", "packusdw", "packsswb", "packuswb", "pmaddwd", "pmullw", "pmulhw", "shufps", "unpcklps", "unpckhps", "blendps", "blendvps", "pminub", "pmaxub"}
+
+
+# AVX compare predicates (VCMPPS imm8) by capstone's pseudo-op name; the SSE names without a suffix keep their
+# own translations.
+AVX_CMP = {"eq_uq": 8, "nge": 9, "ngt": 10, "false": 11, "neq_oq": 12, "ge": 13, "gt": 14, "true": 15, "eq_os": 16,
+           "lt_oq": 17, "le_oq": 18, "unord_s": 19, "neq_us": 20, "nlt_uq": 21, "nle_uq": 22, "ord_s": 23, "eq_us": 24,
+           "nge_uq": 25, "ngt_uq": 26, "false_os": 27, "neq_os": 28, "ge_oq": 29, "gt_oq": 30, "true_us": 31}
 
 
 VEX_DEST = types.SimpleNamespace(type=x86.X86_OP_REG, reg=-1, size=16)  # Lifter.vex's copy of the vvvv source
@@ -414,6 +451,11 @@ def jump_table(im, seen, jmp, dispatch):
     return mov.address - BASE, mm.index, cases, [add] + between + [jmp], between
 
 
+def d_is_mem_reg(ops):
+    """bt/bts/btr/btc with a memory destination and a register bit offset (bit string addressing)."""
+    return len(ops) == 2 and ops[0].type == x86.X86_OP_MEM and ops[1].type == x86.X86_OP_REG
+
+
 def is_ret(insn):
     # Capstone calls F3 C3 "repz ret" (GTA 23eabff); the prefix does not change RET's transfer.
     return insn.id == x86.X86_INS_RET
@@ -517,7 +559,12 @@ def function_insns(im, md, rva, sites=(), executed=None, cuts=(), open_sites=Fal
     order = sorted(seen)
     for p, q in zip(order, order[1:]):
         if p + seen[p].size > q:
-            raise SystemExit(f"overlapping instructions at 0x{p:x} and 0x{q:x}")
+            j = seen[p]
+            # 'eb ff': a short jmp to its own second byte, which starts the next instruction (each statement has its own
+            # label, so both translate in address order)
+            if not (j.mnemonic == "jmp" and j.size == 2 and q == p + 1 and j.operands[0].type == x86.X86_OP_IMM
+                    and j.operands[0].imm - BASE == q):
+                raise SystemExit(f"overlapping instructions at 0x{p:x} and 0x{q:x}")
     return [seen[a] for a in order], pseudo, skip, tails
 
 
@@ -545,7 +592,7 @@ class Lifter:
             target = i.address + i.size + m.disp - BASE
             if target in self.globals:
                 return f"reinterpret_cast<uint64_t>({self.globals[target]})"
-            if (taken and self.entry in self.prog.takens and self.im.section_of(target) == ".text"
+            if (taken and (self.entry in self.prog.takens or self.prog.lift_taken) and self.im.section_of(target) == ".text"
                     and (is_entry(self.im, target) or self.im.func_index(target) is None)
                     and target not in self.calls and target not in self.prog.externs):
                 self.prog.need(target)
@@ -609,6 +656,9 @@ class Lifter:
     def xreg(self, op):
         if op is VEX_DEST:
             return "vt"
+        if isinstance(op, HalfOp):
+            n = self.reg(op.reg)
+            return f"{'xh' if op.hi else 'x'}[{int(n[3:])}]"
         n = self.reg(op.reg)
         if not n.startswith("xmm"):
             raise SystemExit(f"expected xmm, got {n}")
@@ -713,6 +763,25 @@ class Lifter:
             E(f"while (g[1]) {{ wr<{UTYPE[bits]}>(g[7], static_cast<{UTYPE[bits]}>(g[0])); "
               f"g[7] += {bits // 8}; --g[1]; }}")
             return
+        copies = {f"rep movs{suffix}": bits for suffix, bits in (("b", 8), ("w", 16), ("d", 32), ("q", 64))}
+        if m in copies and i.addr_size == 8:
+            # DF clear (Win64): element by element forward, rcx counts down; flags unchanged
+            bits = copies[m]
+            E(f"while (g[1]) {{ wr<{UTYPE[bits]}>(g[7], rd<{UTYPE[bits]}>(g[6])); g[6] += {bits // 8}; g[7] += {bits // 8}; --g[1]; }}")
+            return
+        if m == "crc32":
+            d, s = ops
+            bits = s.size * 8
+            E(self.iwrite(i, d, f"static_cast<uint64_t>(liftCrc32c(static_cast<uint32_t>({self.iread(i, d)}), {self.iread(i, s)}, {bits}))"))
+            return
+        if m == "dpps":
+            d, s, k = ops
+            E(f"{self.xreg(d)} = liftDpps({self.xreg(d)}, {self.xsrc128(i, s)}, {k.imm});")
+            return
+        if m == "sqrtpd":
+            d, s = ops
+            E(f"{self.xreg(d)} = simd::castpd_ps(simd::sqrt_pd(simd::castps_pd({self.xsrc128(i, s)})));")
+            return
         strings = {f"{rep} {op}{suffix}": (op, bits)
                    for rep, op in (("repne", "scas"), ("repe", "cmps"))
                    for suffix, bits in (("b", 8), ("w", 16), ("d", 32), ("q", 64))}
@@ -742,7 +811,7 @@ class Lifter:
         if m.startswith("v"):
             self.vex(i)
             return
-        if m in ("movaps", "movups", "movdqa", "movdqu", "movapd", "movupd"):
+        if m in ("movaps", "movups", "movdqa", "movdqu", "movapd", "movupd", "movntdq", "movntps", "movntpd"):
             d, s = ops
             if d.type == x86.X86_OP_REG:
                 E(f"{self.xreg(d)} = {self.xsrc128(i, s)};")
@@ -780,7 +849,15 @@ class Lifter:
         if m in shifts:
             d, s = ops
             if s.type != x86.X86_OP_IMM:
-                raise SystemExit(f"{m} by register at 0x{rva:x}")
+                # count: the source's low quadword (xmm or m128); a count past the lane width clears (logical) or
+                # fills with the sign (arithmetic)
+                if m in ("pslldq", "psrldq"):
+                    raise SystemExit(f"{m} by register at 0x{rva:x}")
+                lane = {"w": 16, "d": 32, "q": 64}[m[-1]]
+                kind = "l" if m.startswith("psl") else ("a" if m.startswith("psra") else "r")
+                src = f"liftLow64({self.xreg(s)})" if s.type == x86.X86_OP_REG else f"rd<uint64_t>({self.addr(i, s)})"
+                E(f"{self.xreg(d)} = liftShiftLanes<{lane}, '{kind}'>({self.xreg(d)}, {src});")
+                return
             E(f"{self.xreg(d)} = simd::castsi128_ps({shifts[m]}<{s.imm}>(simd::castps_si128({self.xreg(d)})));")
             return
         if m == "palignr":
@@ -944,6 +1021,10 @@ class Lifter:
             d, s_ = ops[0], ops[1]
             E(f"{self.xreg(d)} = simd::blendv_ps({self.xreg(d)}, {self.xsrc128(i, s_)}, x[0]);")
             return
+        if m == "blendvpd":
+            d, s_ = ops[0], ops[1]
+            E(f"{self.xreg(d)} = simd::castpd_ps(simd::blendv_pd(simd::castps_pd({self.xreg(d)}), simd::castps_pd({self.xsrc128(i, s_)}), simd::castps_pd(x[0])));")
+            return
         if m == "pblendvb":
             d, s_ = ops[0], ops[1]
             E(f"{self.xreg(d)} = simd::castsi128_ps(simd::blendv_epi8(simd::castps_si128({self.xreg(d)}), "
@@ -1006,6 +1087,44 @@ class Lifter:
                 E(f"{self.xreg(d)} = simd::insert_ps<{k.imm}>({self.xreg(d)}, {self.xreg(s)});")
             else:
                 E(f"{self.xreg(d)} = simd::insert_ps<{k.imm & 0x3f}>({self.xreg(d)}, {self.xsrc32(i, s)});")
+            return
+        avx = re.fullmatch(r"cmp(\w+?)(ps|pd)", m)
+        if avx and avx.group(1) in AVX_CMP:
+            d, s = ops
+            E(f"{self.xreg(d)} = liftCmp{'Ps' if avx.group(2) == 'ps' else 'Pd'}({self.xreg(d)}, {self.xsrc128(i, s)}, {AVX_CMP[avx.group(1)]});")
+            return
+        lanes = {"pmullw": (16, "a[k] * b[k]"), "pmullq": (64, "a[k] * b[k]")}
+        if m in lanes:
+            d, s = ops
+            bits, expr = lanes[m]
+            ty = UTYPE[bits]
+            E(f"{{ alignas(16) {ty} a[{128 // bits}], b[{128 // bits}]; simd::storeu_ps(reinterpret_cast<float*>(a), {self.xreg(d)});"
+              f" simd::storeu_ps(reinterpret_cast<float*>(b), {self.xsrc128(i, s)});"
+              f" for (int k = 0; k < {128 // bits}; ++k) a[k] = static_cast<{ty}>({expr}); {self.xreg(d)} = simd::loadu_ps(reinterpret_cast<const float*>(a)); }}")
+            return
+        if m == "phaddd":
+            d, s = ops
+            E(f"{{ alignas(16) uint32_t a[4], b[4], r[4]; simd::storeu_ps(reinterpret_cast<float*>(a), {self.xreg(d)});"
+              f" simd::storeu_ps(reinterpret_cast<float*>(b), {self.xsrc128(i, s)});"
+              f" r[0] = a[0] + a[1]; r[1] = a[2] + a[3]; r[2] = b[0] + b[1]; r[3] = b[2] + b[3];"
+              f" {self.xreg(d)} = simd::loadu_ps(reinterpret_cast<const float*>(r)); }}")
+            return
+        if m == "divpd":
+            d, s = ops
+            E(f"{{ alignas(16) double a[2], b[2]; simd::storeu_ps(reinterpret_cast<float*>(a), {self.xreg(d)});"
+              f" simd::storeu_ps(reinterpret_cast<float*>(b), {self.xsrc128(i, s)}); a[0] = a[0] / b[0]; a[1] = a[1] / b[1];"
+              f" {self.xreg(d)} = simd::loadu_ps(reinterpret_cast<const float*>(a)); }}")
+            return
+        sse_pd = {"cmpeqpd": 0, "cmpltpd": 1, "cmplepd": 2, "cmpunordpd": 3, "cmpneqpd": 4, "cmpnltpd": 5, "cmpnlepd": 6, "cmpordpd": 7}
+        if m in sse_pd:
+            d, s = ops
+            E(f"{self.xreg(d)} = liftCmpPd({self.xreg(d)}, {self.xsrc128(i, s)}, {sse_pd[m]});")
+            return
+        if m == "pcmpgtq":
+            d, s = ops
+            E(f"{{ alignas(16) int64_t a[2], b[2]; simd::storeu_ps(reinterpret_cast<float*>(a), {self.xreg(d)});"
+              f" simd::storeu_ps(reinterpret_cast<float*>(b), {self.xsrc128(i, s)});"
+              f" for (int k = 0; k < 2; ++k) a[k] = a[k] > b[k] ? -1 : 0; {self.xreg(d)} = simd::loadu_ps(reinterpret_cast<const float*>(a)); }}")
             return
         if m in ("cmpnltps", "cmpnleps", "cmpneqps", "cmpunordps", "cmpordps"):
             d, s = ops
@@ -1071,12 +1190,30 @@ class Lifter:
             E(f"g[0] = (g[0] & ~{MASK[dst_bits]}) | ({v} & {MASK[dst_bits]});" if dst_bits == 16 else
               f"g[0] = {v} & {MASK[dst_bits]};")
             return
+        if m == "bt" and d_is_mem_reg(ops):
+            d, s = ops
+            bits = d.size * 8
+            E(f"{{ const int64_t off = static_cast<{STYPE[bits]}>({self.iread(i, s)});"
+              f" const uint64_t ea = {self.addr(i, d)} + static_cast<uint64_t>((off >> {bits.bit_length() - 1}) * {bits // 8});"
+              f" cf = (static_cast<uint64_t>(rd<{UTYPE[bits]}>(ea)) >> (static_cast<uint64_t>(off) & {bits - 1})) & 1; }}")
+            return
         if m == "bt":
             d, s = ops
             bits = d.size * 8
             if d.type != x86.X86_OP_REG and s.type != x86.X86_OP_IMM:
                 raise SystemExit(f"bt with a memory operand and a register bit index at 0x{rva:x}")
             E(f"cf = ({self.iread(i, d)} >> ({self.iread(i, s)} & {bits - 1})) & 1;")
+            return
+        if m in ("bts", "btr", "btc") and d_is_mem_reg(ops):
+            d, s = ops
+            bits = d.size * 8
+            # bit string addressing: the signed offset selects the operand-sized unit at EA + (off >> log2 bits)
+            op = {"bts": "a | b", "btr": "a & ~b", "btc": "a ^ b"}[m]
+            ty = UTYPE[bits]
+            E(f"{{ const int64_t off = static_cast<{STYPE[bits]}>({self.iread(i, s)});"
+              f" const uint64_t ea = {self.addr(i, d)} + static_cast<uint64_t>((off >> {bits.bit_length() - 1}) * {bits // 8});"
+              f" const uint64_t n = static_cast<uint64_t>(off) & {bits - 1}, b = 1ull << n; uint64_t a = rd<{ty}>(ea);"
+              f" cf = (a >> n) & 1; wr<{ty}>(ea, static_cast<{ty}>({op})); }}")
             return
         if m in ("bts", "btr", "btc"):
             d, s = ops
@@ -1164,6 +1301,53 @@ class Lifter:
             E(f"{{ uint64_t v = {self.iread(i, s)}; zf = v == 0;")
             E("  if (v) " + self.iwrite(i, d, f"static_cast<uint64_t>({index})"))
             E("}")
+            return
+        pmov = re.fullmatch(r"pmov([zs])x(b|w|d)(w|d|q)", m)
+        if pmov:
+            d, s = ops
+            sign, fw, tw = pmov.group(1) == "s", {"b": 1, "w": 2, "d": 4}[pmov.group(2)], {"w": 2, "d": 4, "q": 8}[pmov.group(3)]
+            count = 16 // tw
+            src = f"liftLow64({self.xreg(s)})" if s.type == x86.X86_OP_REG else f"static_cast<uint64_t>(rd<{UTYPE[fw * count * 8]}>({self.addr(i, s)}))"
+            ft, tt = (STYPE if sign else UTYPE)[fw * 8], UTYPE[tw * 8]
+            E(f"{{ const uint64_t q = {src}; alignas(16) {tt} out[{count}];"
+              f" for (int k = 0; k < {count}; ++k) out[k] = static_cast<{tt}>(static_cast<{ft}>(q >> ({fw * 8} * k)));"
+              f" {self.xreg(d)} = simd::loadu_ps(reinterpret_cast<const float*>(out)); }}")
+            return
+        sat = re.fullmatch(r"p(add|sub)(u?)s([bw])", m)
+        if sat:
+            d, s = ops
+            bits = 8 if sat.group(3) == "b" else 16
+            unsigned = sat.group(2) == "u"
+            ty, wide = (UTYPE if unsigned else STYPE)[bits], "int32_t"
+            lo, hi = (0, (1 << bits) - 1) if unsigned else (-(1 << (bits - 1)), (1 << (bits - 1)) - 1)
+            op = "+" if sat.group(1) == "add" else "-"
+            E(f"{{ alignas(16) {ty} a[{128 // bits}], b[{128 // bits}]; simd::storeu_ps(reinterpret_cast<float*>(a), {self.xreg(d)});"
+              f" simd::storeu_ps(reinterpret_cast<float*>(b), {self.xsrc128(i, s)});"
+              f" for (int k = 0; k < {128 // bits}; ++k) {{ const {wide} v = {wide}(a[k]) {op} {wide}(b[k]);"
+              f" a[k] = static_cast<{ty}>(v < {lo} ? {lo} : v > {hi} ? {hi} : v); }}"
+              f" {self.xreg(d)} = simd::loadu_ps(reinterpret_cast<const float*>(a)); }}")
+            return
+        if m in ("tzcnt", "lzcnt"):
+            d, s = ops
+            bits = d.size * 8
+            count = (f"(v ? static_cast<uint64_t>(__builtin_ctzll(v)) : {bits}ull)" if m == "tzcnt" else
+                     f"(v ? static_cast<uint64_t>(__builtin_clzll(v) - {64 - bits}) : {bits}ull)")
+            E(f"{{ uint64_t v = {self.iread(i, s)}; uint64_t n = {count}; cf = v == 0; zf = n == 0;")
+            E("  " + self.iwrite(i, d, "n"))
+            E("}")
+            return
+        if m == "cvtps2ph":
+            d, s, k = ops
+            v = f"liftCvtPs2Ph({self.xreg(s)}, {k.imm})"
+            if d.type == x86.X86_OP_REG:
+                E(f"{self.xreg(d)} = liftFromLow64({v});")
+            else:
+                E(f"wr<uint64_t>({self.addr(i, d)}, {v});")
+            return
+        if m == "cvtph2ps":
+            d, s = ops
+            src = f"liftLow64({self.xreg(s)})" if s.type == x86.X86_OP_REG else f"rd<uint64_t>({self.addr(i, s)})"
+            E(f"{self.xreg(d)} = liftCvtPh2Ps({src});")
             return
         if m == "popcnt":
             d, s = ops
@@ -1484,10 +1668,10 @@ class Lifter:
                 E(self.callee(op.imm - BASE, rva, ret=i.address + i.size))
                 return
             if op.type == x86.X86_OP_MEM and op.mem.base == x86.X86_REG_RIP:
-                E(self.pushed(i) + self.icall(i.address + i.size + op.mem.disp - BASE, rva))
+                E(self.pushed(i) + self.icall(i.address + i.size + op.mem.disp - BASE, rva, ret=i.address + i.size))
                 return
             if op.type == x86.X86_OP_REG and self.reg(op.reg) in self.slotregs:
-                E(self.pushed(i) + self.icall(self.slotregs[self.reg(op.reg)], rva))
+                E(self.pushed(i) + self.icall(self.slotregs[self.reg(op.reg)], rva, ret=i.address + i.size))
                 return
             if self.prog.open_sites:
                 target = (f"rd<uint64_t>({self.addr(i, op)})" if op.type == x86.X86_OP_MEM
@@ -1512,6 +1696,9 @@ class Lifter:
         if m == "cpuid":
             E("liftCpuid(g);")
             return
+        if m == "xgetbv":
+            E("liftXgetbv(g);")
+            return
         if m == "stmxcsr":
             E(f"wr<uint32_t>({self.addr(i, i.operands[0])}, simd::getcsr());")
             return
@@ -1527,6 +1714,19 @@ class Lifter:
         m, ops = i.mnemonic[1:], i.operands
         E = self.emit
         if m == "zeroupper":
+            E("for (int k = 0; k < 16; ++k) xh[k] = simd::setzero_ps();")
+            return
+        if m == "maskmovps":
+            d, k, v = ops
+            if d.type == x86.X86_OP_MEM:  # store the lanes whose mask sign bit is set
+                E(f"{{ alignas(16) uint32_t mk[4], vv[4]; simd::storeu_ps(reinterpret_cast<float*>(mk), {self.xreg(k)});"
+                  f" simd::storeu_ps(reinterpret_cast<float*>(vv), {self.xreg(v)}); const uint64_t ea = {self.addr(i, d)};"
+                  f" for (int q = 0; q < 4; ++q) if (mk[q] >> 31) wr<uint32_t>(ea + 4 * q, vv[q]); }}")
+            else:  # load the lanes whose mask sign bit is set, zero the others
+                n = int(self.reg(d.reg)[3:])
+                E(f"{{ alignas(16) uint32_t mk[4], vv[4] = {{}}; simd::storeu_ps(reinterpret_cast<float*>(mk), {self.xreg(k)});"
+                  f" const uint64_t ea = {self.addr(i, v)}; for (int q = 0; q < 4; ++q) if (mk[q] >> 31) vv[q] = rd<uint32_t>(ea + 4 * q);"
+                  f" x[{n}] = simd::loadu_ps(reinterpret_cast<const float*>(vv)); xh[{n}] = simd::setzero_ps(); }}")
             return
         if m in ("extractf128", "extracti128"):
             d, s, k = ops
@@ -1543,8 +1743,164 @@ class Lifter:
             else:
                 raise SystemExit(f"{i.mnemonic} destination at 0x{i.address - BASE:x}")
             return
+        if m == "ptest" and ops[0].type == x86.X86_OP_REG and self.reg(ops[0].reg).startswith("ymm"):
+            d, s = ops
+            n = int(self.reg(d.reg)[3:])
+            lo, hi = (self.xreg(HalfOp(s, False)), self.xreg(HalfOp(s, True))) if s.type == x86.X86_OP_REG else \
+                (f"ld128({self.addr(i, s)})", f"ld128({self.addr(i, s)} + 16)")
+            E(f"{{ const auto a0 = simd::castps_si128(x[{n}]), a1 = simd::castps_si128(xh[{n}]);"
+              f" const auto b0 = simd::castps_si128({lo}), b1 = simd::castps_si128({hi});"
+              f" zf = simd::testz_si128(a0, b0) && simd::testz_si128(a1, b1);"
+              f" cf = simd::testc_si128(a0, b0) && simd::testc_si128(a1, b1); sf = of = pf = false; }}")
+            return
+        gather = re.fullmatch(r"p?gather([dq])(ps|pd|d|q)", m)
+        if gather:
+            # VSIB: element k loads from base + index[k] * scale + disp where its mask element's sign bit is set; the
+            # mask is cleared. Index elements are dwords ('d') or qwords ('q'); data elements are dwords (ps/d) or
+            # qwords (pd/q).
+            d, mem, k = ops
+            mm = mem.mem
+            wide_d, wide_k = self.reg(d.reg).startswith("ymm"), self.reg(mm.index).startswith("ymm")
+            nd, ni, nk = int(self.reg(d.reg)[3:]), int(self.reg(mm.index)[3:]), int(self.reg(k.reg)[3:])
+            ib, eb = (4 if gather.group(1) == "d" else 8), (4 if gather.group(2) in ("ps", "d") else 8)
+            count = (32 if wide_d else 16) // eb
+            base = f"g[{GPR[self.reg(mm.base)][0]}]" if mm.base else "0"
+            E(f"{{ alignas(16) uint8_t dv[32], iv[32], kv[32]; simd::storeu_ps(reinterpret_cast<float*>(dv), x[{nd}]); simd::storeu_ps(reinterpret_cast<float*>(dv + 16), xh[{nd}]);")
+            E(f"  simd::storeu_ps(reinterpret_cast<float*>(iv), x[{ni}]); simd::storeu_ps(reinterpret_cast<float*>(iv + 16), xh[{ni}]);")
+            E(f"  simd::storeu_ps(reinterpret_cast<float*>(kv), x[{nk}]); simd::storeu_ps(reinterpret_cast<float*>(kv + 16), xh[{nk}]);")
+            E(f"  for (int q = 0; q < {count}; ++q) {{ {UTYPE[eb * 8]} mk; std::memcpy(&mk, kv + {eb} * q, {eb}); if (!(mk >> {eb * 8 - 1})) continue;")
+            E(f"    {STYPE[ib * 8]} ix; std::memcpy(&ix, iv + {ib} * q, {ib}); const uint64_t ea = {base} + static_cast<uint64_t>(static_cast<int64_t>(ix) * {mm.scale}) + {mm.disp & 0xffffffffffffffff:#x}ull;")
+            E(f"    const {UTYPE[eb * 8]} v = rd<{UTYPE[eb * 8]}>(ea); std::memcpy(dv + {eb} * q, &v, {eb}); }}")
+            E(f"  x[{nd}] = simd::loadu_ps(reinterpret_cast<const float*>(dv)); xh[{nd}] = {'simd::loadu_ps(reinterpret_cast<const float*>(dv + 16))' if wide_d else 'simd::setzero_ps()'};")
+            E(f"  x[{nk}] = simd::setzero_ps(); xh[{nk}] = simd::setzero_ps(); }}")
+            return
+        if m == "permilps" and ops[2].type != x86.X86_OP_IMM:
+            # by a control register: each element picks one of its 128-bit half's four by the control's low 2 bits
+            d, s, k = ops
+            wide = self.reg(d.reg).startswith("ymm")
+            n, ns, nk = int(self.reg(d.reg)[3:]), int(self.reg(s.reg)[3:]), None
+            ctrl = [self.xreg(HalfOp(k, False)), self.xreg(HalfOp(k, True))] if k.type == x86.X86_OP_REG else \
+                [f"ld128({self.addr(i, k)})", f"ld128({self.addr(i, k)} + 16)"]
+            halves = (("x", 0), ("xh", 1)) if wide else (("x", 0),)
+            for reg, h in halves:
+                E(f"{{ alignas(16) uint32_t v[4], ck[4], r[4]; simd::storeu_ps(reinterpret_cast<float*>(v), {reg}[{ns}]);"
+                  f" simd::storeu_ps(reinterpret_cast<float*>(ck), {ctrl[h]}); for (int q = 0; q < 4; ++q) r[q] = v[ck[q] & 3];"
+                  f" {reg}[{n}] = simd::loadu_ps(reinterpret_cast<const float*>(r)); }}")
+            if not wide:
+                E(f"xh[{n}] = simd::setzero_ps();")
+            return
+        if m == "permilps" and self.reg(ops[0].reg).startswith("ymm") and ops[2].type == x86.X86_OP_IMM:
+            d, s, k = ops
+            n = int(self.reg(d.reg)[3:])
+            lo, hi = (f"x[{int(self.reg(s.reg)[3:])}]", f"xh[{int(self.reg(s.reg)[3:])}]") if s.type == x86.X86_OP_REG else \
+                (f"ld128({self.addr(i, s)})", f"ld128({self.addr(i, s)} + 16)")
+            E(f"{{ const simd::f32x4 a = {lo}, b = {hi}; x[{n}] = simd::shuffle_ps<{k.imm}>(a, a); xh[{n}] = simd::shuffle_ps<{k.imm}>(b, b); }}")
+            return
+        if m in ("pbroadcastw", "pbroadcastb") and ops[0].type == x86.X86_OP_REG:
+            d, s = ops
+            bits = 16 if m == "pbroadcastw" else 8
+            src = f"static_cast<uint64_t>(rd<{UTYPE[bits]}>({self.addr(i, s)}))" if s.type == x86.X86_OP_MEM else f"liftLow64({self.xreg(s)})"
+            n = int(self.reg(d.reg)[3:])
+            E(f"{{ const {UTYPE[bits]} w = static_cast<{UTYPE[bits]}>({src}); alignas(16) {UTYPE[bits]} b[{128 // bits}];"
+              f" for (auto& e : b) e = w; const simd::f32x4 vt = simd::loadu_ps(reinterpret_cast<const float*>(b));")
+            E(f"  x[{n}] = vt; xh[{n}] = {'vt' if self.reg(d.reg).startswith('ymm') else 'simd::setzero_ps()'}; }}")
+            return
+        if m == "pbroadcastq" and ops[0].type == x86.X86_OP_REG:
+            d, s = ops
+            src = f"rd<uint64_t>({self.addr(i, s)})" if s.type == x86.X86_OP_MEM else f"liftLow64({self.xreg(s)})"
+            n = int(self.reg(d.reg)[3:])
+            E(f"{{ const uint64_t q = {src}; alignas(16) uint64_t b[2] = {{q, q}}; const simd::f32x4 vt = simd::loadu_ps(reinterpret_cast<const float*>(b));")
+            E(f"  x[{n}] = vt; xh[{n}] = {'vt' if self.reg(d.reg).startswith('ymm') else 'simd::setzero_ps()'}; }}")
+            return
+        if m in ("broadcastss", "pbroadcastd") and ops[0].type == x86.X86_OP_REG:
+            d, s = ops
+            src = self.xsrc32(i, s) if s.type == x86.X86_OP_MEM else self.xreg(s)
+            E(f"{{ simd::f32x4 vt = {src}; vt = simd::shuffle_ps<0>(vt, vt);")
+            n = int(self.reg(d.reg)[3:])
+            E(f"  x[{n}] = vt; xh[{n}] = {'vt' if self.reg(d.reg).startswith('ymm') else 'simd::setzero_ps()'}; }}")
+            return
+        if m == "permpd":
+            d, s, k = ops
+            n = int(self.reg(d.reg)[3:])
+            lo, hi = (f"x[{int(self.reg(s.reg)[3:])}]", f"xh[{int(self.reg(s.reg)[3:])}]") if s.type == x86.X86_OP_REG else \
+                (f"ld128({self.addr(i, s)})", f"ld128({self.addr(i, s)} + 16)")
+            E(f"{{ alignas(16) uint64_t q[4], r[4]; simd::storeu_ps(reinterpret_cast<float*>(q), {lo}); simd::storeu_ps(reinterpret_cast<float*>(q + 2), {hi});")
+            E(f"  for (int k = 0; k < 4; ++k) r[k] = q[({k.imm} >> (2 * k)) & 3];")
+            E(f"  x[{n}] = simd::loadu_ps(reinterpret_cast<const float*>(r)); xh[{n}] = simd::loadu_ps(reinterpret_cast<const float*>(r + 2)); }}")
+            return
+        if m in ("perm2f128", "perm2i128"):
+            d, a, b, k = ops
+            n, na = int(self.reg(d.reg)[3:]), int(self.reg(a.reg)[3:])
+            blo, bhi = (f"x[{int(self.reg(b.reg)[3:])}]", f"xh[{int(self.reg(b.reg)[3:])}]") if b.type == x86.X86_OP_REG else \
+                (f"ld128({self.addr(i, b)})", f"ld128({self.addr(i, b)} + 16)")
+            sel = lambda v: "simd::setzero_ps()" if v & 8 else [f"x[{na}]", f"xh[{na}]", blo, bhi][v & 3]
+            E(f"{{ const simd::f32x4 lo = {sel(k.imm & 0xf)}, hi = {sel(k.imm >> 4)}; x[{n}] = lo; xh[{n}] = hi; }}")
+            return
+        if m == "cvtph2ps" and self.reg(ops[0].reg).startswith("ymm"):
+            d, s = ops
+            n = int(self.reg(d.reg)[3:])
+            src = self.xreg(s) if s.type == x86.X86_OP_REG else f"ld128({self.addr(i, s)})"
+            E(f"{{ alignas(16) uint64_t q[2]; simd::storeu_ps(reinterpret_cast<float*>(q), {src});")
+            E(f"  x[{n}] = liftCvtPh2Ps(q[0]); xh[{n}] = liftCvtPh2Ps(q[1]); }}")
+            return
+        if m == "cvtps2ph" and ops[1].type == x86.X86_OP_REG and self.reg(ops[1].reg).startswith("ymm"):
+            d, s, k = ops
+            ns = int(self.reg(s.reg)[3:])
+            E(f"{{ alignas(16) uint64_t q[2] = {{liftCvtPs2Ph(x[{ns}], {k.imm}), liftCvtPs2Ph(xh[{ns}], {k.imm})}};")
+            if d.type == x86.X86_OP_REG:
+                nd = int(self.reg(d.reg)[3:])
+                E(f"  x[{nd}] = simd::loadu_ps(reinterpret_cast<const float*>(q)); xh[{nd}] = simd::setzero_ps(); }}")
+            else:
+                E(f"  st128({self.addr(i, d)}, simd::loadu_ps(reinterpret_cast<const float*>(q))); }}")
+            return
+        if re.fullmatch(r"pmov([zs])x(b|w|d)(w|d|q)", m) and self.reg(ops[0].reg).startswith("ymm"):
+            pm = re.fullmatch(r"pmov([zs])x(b|w|d)(w|d|q)", m)
+            d, s = ops
+            n = int(self.reg(d.reg)[3:])
+            sign, fw, tw = pm.group(1) == "s", {"b": 1, "w": 2, "d": 4}[pm.group(2)], {"w": 2, "d": 4, "q": 8}[pm.group(3)]
+            count = 32 // tw
+            src = self.xreg(s) if s.type == x86.X86_OP_REG else f"ld128({self.addr(i, s)})"
+            ft, tt = (STYPE if sign else UTYPE)[fw * 8], UTYPE[tw * 8]
+            E(f"{{ alignas(16) {ft} in[16 / {fw}]; simd::storeu_ps(reinterpret_cast<float*>(in), {src}); alignas(16) {tt} out[{count}];")
+            E(f"  for (int k = 0; k < {count}; ++k) out[k] = static_cast<{tt}>(in[k]);")
+            E(f"  x[{n}] = simd::loadu_ps(reinterpret_cast<const float*>(out)); xh[{n}] = simd::loadu_ps(reinterpret_cast<const float*>(out) + 4); }}")
+            return
+        if m == "broadcastf128":
+            d, s = ops
+            n = int(self.reg(d.reg)[3:])
+            E(f"{{ const simd::f32x4 v = ld128({self.addr(i, s)}); x[{n}] = v; xh[{n}] = v; }}")
+            return
+        if m in ("movmskps", "movmskpd") and self.reg(ops[1].reg).startswith("ymm"):
+            d, s = ops
+            n = int(self.reg(s.reg)[3:])
+            fn, w = ("simd::movemask_ps", 4) if m == "movmskps" else ("simd::movemask_pd", 2)
+            arg = (lambda r: r) if m == "movmskps" else (lambda r: f"simd::castps_pd({r})")
+            E(self.iwrite(i, d, f"(static_cast<uint64_t>({fn}({arg(f'x[{n}]')})) | static_cast<uint64_t>({fn}({arg(f'xh[{n}]')})) << {w})"))
+            return
+        if m == "pmovmskb" and self.reg(ops[1].reg).startswith("ymm"):
+            d, s = ops
+            n = int(self.reg(s.reg)[3:])
+            E(self.iwrite(i, d, f"(static_cast<uint64_t>(static_cast<uint32_t>(simd::movemask_epi8(simd::castps_si128(x[{n}])))) | "
+                                f"static_cast<uint64_t>(static_cast<uint32_t>(simd::movemask_epi8(simd::castps_si128(xh[{n}])))) << 16)"))
+            return
+        if (m in YMM_LANEWISE or re.fullmatch(r"cmp\w*p[sd]|punpck\w+|ps(ll|rl|ra)[wdq]|pcmp(eq|gt)[bwdq]|p(add|sub|min|max)\w+|pandn?|p?x?or|p(avg|abs)\w+|pshuf[bd]|f(n?m(add|sub)|maddsub|msubadd)(132|213|231)p[sd]|(and|andn|or|xor|add|sub|mul|div|max|min|hadd|addsub)p[sd]|r(sqrt|cp)ps|roundp[sd]|pmul\w+|pblendw|phadd\w+|blendp[sd]|blendvp[sd]", m)) and any(o.type == x86.X86_OP_REG and self.reg(o.reg).startswith("ymm") for o in ops):
+            def half(o, hi):
+                wide = (o.type == x86.X86_OP_REG and self.reg(o.reg).startswith("ymm")) or (o.type == x86.X86_OP_MEM and o.size == 32)
+                return HalfOp(o, hi) if wide else o
+            for hi in (False, True):
+                halves = [half(o, hi) for o in ops]
+                if not self.emit_fma(m, halves, i):
+                    self.vex_xmm(m, halves, i)
+            return
+        if m in ("insertf128", "inserti128"):
+            d, a, b, k = ops
+            n, src1 = int(self.reg(d.reg)[3:]), int(self.reg(a.reg)[3:])
+            lane = self.xreg(b) if b.type == x86.X86_OP_REG else f"ld128({self.addr(i, b)})"
+            E(f"{{ simd::f32x4 lo = x[{src1}], hi = xh[{src1}], v = {lane};")
+            E(f"  if ({k.imm & 1}) hi = v; else lo = v; x[{n}] = lo; xh[{n}] = hi; }}")
+            return
         if any(o.type == x86.X86_OP_REG and self.reg(o.reg).startswith("ymm") for o in ops):
-            if m not in ("movups", "movaps", "movdqu", "movdqa"):
+            if m not in ("movups", "movaps", "movdqu", "movdqa", "movupd", "movapd", "movntdq", "movntps", "movntpd"):
                 raise SystemExit(f"ymm {i.mnemonic} at 0x{i.address - BASE:x}")
             d, s = ops
             if d.type == x86.X86_OP_REG and s.type == x86.X86_OP_REG:
@@ -1580,16 +1936,41 @@ class Lifter:
             d, s = ops
             E(f"{{ simd::f32x4 vt = {self.xsrc32(i, s)}; {self.xreg(d)} = simd::shuffle_ps<0>(vt, vt); }}")
             return
-        fma = re.fullmatch(r"fmadd(132|213|231)ps", m)
-        if fma:
-            d, a, b = ops
-            dd, aa, src = self.xreg(d), self.xreg(a), self.xsrc128(i, b)
-            x, y, z = {"132": (dd, src, aa), "213": (aa, dd, src), "231": (aa, src, dd)}[fma.group(1)]
-            E(f"{dd} = simd::fmadd_ps({x}, {y}, {z});")
+        if self.emit_fma(m, ops, i):
+            if ops[0].type == x86.X86_OP_REG and self.reg(ops[0].reg).startswith("xmm"):
+                E(f"xh[{int(self.reg(ops[0].reg)[3:])}] = simd::setzero_ps();")
             return
+        self.vex_xmm(m, ops, i)
+        # A VEX.128 write to an xmm register clears its upper ymm half.
+        d = ops[0] if ops else None
+        if d is not None and d.type == x86.X86_OP_REG and self.reg(d.reg).startswith("xmm"):
+            E(f"xh[{int(self.reg(d.reg)[3:])}] = simd::setzero_ps();")
+
+    def emit_fma(self, m, ops, i):
+        """vfmadd/vfmsub/vfnmadd/vfnmsub/vfmaddsub/vfmsubadd 132/213/231 ps/pd/ss/sd on the host processor (fused, MXCSR's
+        rounding and DAZ/FTZ). Scalar forms keep the destination's upper lanes."""
+        f = re.fullmatch(r"f(madd|msub|nmadd|nmsub|maddsub|msubadd)(132|213|231)(ps|pd|ss|sd)", m)
+        if not f:
+            return False
+        d, a, b = ops
+        dd, aa = self.xreg(d), self.xreg(a)
+        src = self.xreg(b) if b.type == x86.X86_OP_REG else (
+            f"ld128({self.addr(i, b)})" if f.group(3) in ("ps", "pd") else
+            self.xsrc32(i, b) if f.group(3) == "ss" else self.xsrc64(i, b))
+        x, y, z = {"132": (dd, src, aa), "213": (aa, dd, src), "231": (aa, src, dd)}[f.group(2)]
+        op = {"madd": "kFmadd", "msub": "kFmsub", "nmadd": "kFnmadd", "nmsub": "kFnmsub", "maddsub": "kFmaddsub",
+              "msubadd": "kFmsubadd"}[f.group(1)]
+        self.emit(f"{dd} = liftFmaOp<{op}, '{f.group(3)[1]}', {'true' if f.group(3)[0] == 's' else 'false'}>({dd}, {x}, {y}, {z});")
+        return True
+
+    def vex_xmm(self, m, ops, i):
+        """The 128-bit form: its SSE twin, on a copy of the vvvv source when there is one."""
+        E = self.emit
         legacy = VexInsn(m, ops, i)
         # Immediate extraction/shuffle has no vvvv source; retain destination, SIMD source and selector.
-        if len(ops) <= 2 or m in ("pshufd", "pshuflw", "pshufhw", "pextrb", "pextrw", "pextrd", "pextrq", "extractps"):
+        if len(ops) <= 2 or m in ("pshufd", "pshuflw", "pshufhw", "pextrb", "pextrw", "pextrd", "pextrq", "extractps",
+                                  "cvtps2ph", "cvtph2ps", "roundps", "roundpd", "pcmpistri", "pcmpestri", "pcmpistrm",
+                                  "pcmpestrm", "aeskeygenassist"):
             self.one(legacy)
             return
         d, a = ops[0], ops[1]
@@ -1602,25 +1983,35 @@ class Lifter:
     def host_statement(statement, tail=False):
         return statement.replace("{entry_rsp}", "g[4]" if tail else "(g[4] - 8)")
 
-    def icall(self, slot, rva, tail=False):
+    def icall(self, slot, rva, tail=False, ret=0):
         """Call through an import slot: its --icall statement, or the engine's copy of the Wine ucrtbase function.
         With --open-sites a function pointer in .data is called through liftDispatch."""
         if slot in self.icalls:
             return self.host_statement(self.icalls[slot], tail)
         name = imports().get(slot)
-        if name is None and self.im.section_of(slot) == ".00cfg":
-            # Control Flow Guard: the check pointer is a ret, the dispatch pointer a jmp rax
+        if name is None and self.im.section_of(slot) in (".00cfg", ".rdata"):
+            # A constant code pointer: Control Flow Guard's check pointer (a ret) or dispatch pointer (jmp rax), or
+            # any other function, called directly.
             t = (self.im.u64(slot) - BASE) % 2**64
+            if self.im.section_of(t) != ".text":
+                raise SystemExit(f"call through 0x{slot:x} at 0x{rva:x}: its value 0x{t:x} is not code")
             j = next(self.md.disasm(self.im.bytes(t, 16), BASE + t))
             if is_ret(j):
                 return "(void)0;"
             if j.mnemonic == "jmp" and j.op_str == "rax" and self.prog.open_sites:
                 return (f"liftDispatch(c, {rva:#x}, liftCode(g[0]));" if tail
                         else f"{{ uint64_t t = liftCode(g[0]); g[4] -= 8; liftDispatch(c, {rva:#x}, t); g[4] += 8; }}")
+            if self.im.section_of(slot) == ".rdata":
+                return self.callee(t, rva, tail, ret)
         if name is None and self.prog.open_sites and self.im.section_of(slot) == ".data":
             t = f"liftCode(rd<uint64_t>(G({slot:#x}ull)))"
             return (f"liftDispatch(c, {rva:#x}, {t});" if tail
                     else f"{{ uint64_t t = {t}; g[4] -= 8; liftDispatch(c, {rva:#x}, t); g[4] += 8; }}")
+        if name == "qsort" and not self.prog.qsort_cmps and self.prog.open_sites:
+            # the comparator (r9) is whichever lifted function it is at run time, called like any call
+            return ("{ const uint64_t cmp = liftCode(g[9]); liftQsort(g[1], g[2], g[8], [&](uint64_t a, uint64_t b) { "
+                    f"g[1] = a; g[2] = b; g[4] -= 8; liftDispatch(c, {rva:#x}, cmp); g[4] += 8; "
+                    "return static_cast<int32_t>(g[0]); }); }")
         if name == "qsort":
             if not self.prog.qsort_cmps:
                 raise SystemExit(f"qsort at 0x{rva:x} has no --qsort comparator")
@@ -1686,7 +2077,7 @@ def main():
     k = 3
     while k < len(args):
         flag = args[k]
-        if flag in ("--follow", "--check", "--open-sites", "--import-host", "--vtables-global", "--rdata-global", "--return-rewrites", "--guard-stack",
+        if flag in ("--follow", "--check", "--open-sites", "--import-host", "--lift-taken", "--vtables-global", "--rdata-global", "--return-rewrites", "--guard-stack",
                     "--text-pool"):
             setattr(prog, flag[2:].replace("-", "_"), True)
             k += 1
@@ -1701,6 +2092,14 @@ def main():
             continue
         if flag == "--executed":
             prog.executed = (prog.executed or set()) | {int(x, 16) for x in open(args[k + 1]).read().split()}
+            k += 2
+            continue
+        if flag == "--jobs":
+            prog.jobs = int(args[k + 1])
+            k += 2
+            continue
+        if flag == "--roots-file":
+            prog.roots |= {int(x, 16) for x in open(args[k + 1]).read().split()}
             k += 2
             continue
         if flag in ("--export", "--extern", "--root", "--taken", "--stop"):
@@ -1891,7 +2290,8 @@ class Program:
         self.call_entry = None  # --call-entry: name of the entry that runs the tree function at a run-time rva
         self.dispatch_fallback = None  # --dispatch-fallback: required external service after known cases
         self.executed = None  # --executed: instruction rvas seen executing
-        self.todo, self.order = [], []
+        self.todo, self.order, self.seen = [], [], set()
+        self.jobs = 1  # --jobs: worker processes for lift_all
         self.open_sites = False  # --open-sites: unmapped indirect calls become liftBadTarget (fatal at run time)
         self.vtables_global = False  # --vtables-global: lea of a .rdata vtable is the game's address G(rva)
         self.rdata_global = False  # --rdata-global: every .rdata address is the game's address G(rva)
@@ -1900,6 +2300,7 @@ class Program:
         self.return_rewrites = False  # --return-rewrites: a call whose return address was rewritten jumps there
         self.guard_stack = False  # --guard-stack: retain ordered push/lea/xchg stack writes in disguised jumps
         self.text_pool = False  # --text-pool: a code address the code loads from .text lifts that function too
+        self.lift_taken = False  # --lift-taken: every function whose address a lifted function takes is lifted too
         self.import_host = False  # --import-host: an import without --icall (not a CRT function) is liftImport
         self.check = False  # --check: report every function that does not translate, then fail
         self.caller, self.current = {}, None
@@ -1909,13 +2310,44 @@ class Program:
         return self.consts[rva][0]
 
     def need(self, rva):
-        if rva not in self.order:
+        if rva not in self.seen:
+            self.seen.add(rva)
             self.order.append(rva)
             self.todo.append(rva)
             self.caller[rva] = self.current
 
+    def lift_one(self, f):
+        """Translates f in a worker: (f, body or None, error, functions it needed, constants it added)."""
+        before, consts = len(self.order), dict(self.consts)
+        self.current = f
+        try:
+            body, error = Lifter(self, f).lift(), None
+        except SystemExit as e:
+            body, error = None, str(e)
+        return f, body, error, self.order[before:], {k: v for k, v in self.consts.items() if consts.get(k) != v}
+
     def lift_all(self):
         bodies, errors = {}, []
+        if self.jobs > 1:
+            # waves: the functions known so far in parallel, then the ones they need, in a deterministic order
+            import multiprocessing
+            global _PROGRAM
+            _PROGRAM = self
+            with multiprocessing.get_context("fork").Pool(self.jobs) as pool:
+                while self.todo:
+                    wave, self.todo = self.todo, []
+                    for f, body, error, needed, consts in pool.imap(_lift_one, wave, chunksize=32):
+                        if error is not None:
+                            if not self.check:
+                                raise SystemExit(f"in 0x{f:x}: {error}")
+                            errors.append((f, error))
+                        else:
+                            bodies[f] = body
+                        self.current = f
+                        for n in needed:
+                            self.need(n)
+                        for k, v in consts.items():
+                            self.consts[k] = (v[0], max(v[1], self.consts.get(k, ("", 0))[1]))
         while self.todo:
             f = self.todo.pop(0)
             self.current = f
@@ -1934,6 +2366,13 @@ class Program:
                 print(f"{' <- '.join(chain)}: {e}", file=sys.stderr)
             raise SystemExit(f"{len(errors)} of {len(self.order)} functions do not translate")
         return {f: bodies[f] for f in self.order}
+
+
+_PROGRAM = None
+
+
+def _lift_one(f):
+    return _PROGRAM.lift_one(f)
 
 
 if __name__ == "__main__":

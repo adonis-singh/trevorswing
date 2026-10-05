@@ -1,4 +1,5 @@
 #include "msm2_settings_host.h"
+#include "msm2_module_image.h"
 #include "msm2_settings.h"
 #include "msm2_heap.h"
 #include "msm2/scratch.h"
@@ -41,24 +42,6 @@ struct ModuleThreads {
         initialRecord=Installed<uint32_t>(image,image.rva(bounds[0])+0xb4);
     }
 };
-// The module's address range: SizeOfImage bytes, 64 KiB aligned like the Windows loader's ASLR bases. Not executable;
-// it holds the image's bytes as loaded (code and constants are identities and data, never run).
-struct MappedImage {
-    uint8_t* base;
-    uint64_t bytes,mapped;
-    explicit MappedImage(uint32_t size):bytes(size),mapped(uint64_t(size)+0x10000) {
-        void* m=mmap(nullptr,mapped,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE,-1,0);
-        if(m==MAP_FAILED)throw std::system_error(errno,std::generic_category(),"MSM2 module image mapping");
-        const uintptr_t start=uintptr_t(m),aligned=(start+0xffff)&~uintptr_t(0xffff);
-        if(aligned>start)munmap(m,aligned-start);
-        const uintptr_t end=start+mapped,used=aligned+((bytes+0xfff)&~uint64_t(0xfff));
-        if(end>used)munmap(reinterpret_cast<void*>(used),end-used);
-        base=reinterpret_cast<uint8_t*>(aligned);mapped=used-aligned;
-    }
-    ~MappedImage() {munmap(base,mapped);}
-    MappedImage(const MappedImage&)=delete;
-    MappedImage& operator=(const MappedImage&)=delete;
-};
 struct ModuleThreadSlot {std::weak_ptr<ModuleThreads> module;uint32_t index;uint8_t suppression;uint32_t record;};
 ModuleThreadSlot& CurrentThread(const std::shared_ptr<ModuleThreads>& module) {
     //Real C++ TLS dies with its host thread. Weak module ownership prevents a
@@ -76,9 +59,9 @@ ModuleThreadSlot& CurrentThread(const std::shared_ptr<ModuleThreads>& module) {
 }
 struct Msm2SettingsHost::Impl final : Msm2SettingsServices,Msm2HeapServices,Msm2MemoryDiagnostics,
                                     msm2::settings::ObjectAllocationServices,msm2::settings::ObjectStatisticsStartup {
-    MappedImage mapped;
-    msm2::assets::InstalledImage installed;
-    const bool loaded;  // the image is laid out in `mapped` before anything below binds its statics
+    Msm2ModuleImage module_;
+    msm2::assets::InstalledImage& installed;
+    struct Mapped {uint8_t* base;uint64_t bytes;} mapped;
     uint64_t pageBytes,largePageBytes;
     PlatformSync sync;
     Msm2Memory backing;
@@ -94,8 +77,7 @@ struct Msm2SettingsHost::Impl final : Msm2SettingsServices,Msm2HeapServices,Msm2
     std::unique_ptr<Msm2Settings> owner; // Released before every borrowed service/state above.
 
     explicit Impl(const std::string& gameDir)
-        :mapped(msm2::assets::InstalledImage(gameDir).imageBytes()),installed(gameDir,uint64_t(uintptr_t(mapped.base))),
-         loaded((installed.load(mapped.base),true)),pageBytes(Installed<uint64_t>(installed,0x837c948)),
+        :module_(gameDir),installed(module_.installed()),mapped{module_.base(),module_.bytes()},pageBytes(Installed<uint64_t>(installed,0x837c948)),
          largePageBytes(Installed<uint64_t>(installed,0x837c938)),backing(pageBytes,largePageBytes,*this),
          dispatch(installed,*reinterpret_cast<uint32_t*>(mapped.base+0xa019448),mapped.base[0xc1b1290],backing,*this),
          entries(Installed<const uint8_t*>(installed,0xc14df68)),ids(Installed<const uint64_t*>(installed,0xc14df70)),

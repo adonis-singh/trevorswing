@@ -464,6 +464,7 @@ inline f32x4 sqrt_ss(f32x4 a) { return {{sqrt32(a.u[0]), a.u[1], a.u[2], a.u[3]}
 inline f32x4 rcp_ss(f32x4 a) { return {{rcp32(a.u[0]), a.u[1], a.u[2], a.u[3]}}; }
 inline f32x4 rsqrt_ss(f32x4 a) { return {{rsqrt32(a.u[0]), a.u[1], a.u[2], a.u[3]}}; }
 inline f64x2 sqrt_sd(f64x2 a, f64x2 b) { return {{sqrt64(b.u[0]), a.u[1]}}; }
+inline f64x2 sqrt_pd(f64x2 a) { return {{sqrt64(a.u[0]), sqrt64(a.u[1])}}; }
 inline f64x2 sub_pd(f64x2 a, f64x2 b) { return {{arith64(a.u[0], b.u[0], kSub), arith64(a.u[1], b.u[1], kSub)}}; }
 inline f64x2 add_pd(f64x2 a, f64x2 b) { return {{arith64(a.u[0], b.u[0], kAdd), arith64(a.u[1], b.u[1], kAdd)}}; }
 inline f64x2 mul_pd(f64x2 a, f64x2 b) { return {{arith64(a.u[0], b.u[0], kMul), arith64(a.u[1], b.u[1], kMul)}}; }
@@ -1095,6 +1096,7 @@ TSE_SIMD_1(f32x4, sqrt_ss, f32x4)
 TSE_SIMD_1(f32x4, rcp_ss, f32x4)
 TSE_SIMD_1(f32x4, rsqrt_ss, f32x4)
 TSE_SIMD_2(f64x2, sqrt_sd, f64x2, f64x2)
+TSE_SIMD_1(f64x2, sqrt_pd, f64x2)
 TSE_SIMD_I1(f32x4, round_ps, f32x4)
 TSE_SIMD_I2(f32x4, round_ss, f32x4, f32x4)
 TSE_SIMD_I2(f64x2, round_sd, f64x2, f64x2)

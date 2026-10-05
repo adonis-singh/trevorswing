@@ -42,6 +42,13 @@ struct LiftCpu {
 uint32_t liftTimeGetTime();  // the timeGetTime import (milliseconds), defined by the program
 uint64_t liftRdtsc();  // the rdtsc instruction (time-stamp counter), defined by the program that translates one
 void liftCpuid(uint64_t* g);  // the cpuid instruction on the register file (leaf eax, subleaf ecx), likewise
+// xgetbv (XCR ecx into edx:eax) on the host processor, as the original executes it.
+inline void liftXgetbv(uint64_t* g) {
+    uint32_t lo, hi;
+    asm volatile("xgetbv" : "=a"(lo), "=d"(hi) : "c"(static_cast<uint32_t>(g[1])));
+    g[0] = lo;
+    g[2] = hi;
+}
 [[noreturn]] void liftUnreached(uint64_t rva);  // lift.py --executed: an instruction no trace saw execute
 
 template <class T>
@@ -61,6 +68,158 @@ inline void st128(uint64_t a, simd::f32x4 v) { simd::storeu_ps(reinterpret_cast<
 #include "native_memory.h"
 
 inline float lane0(simd::f32x4 v) { return simd::cvtss_f32(v); }
+// The low quadword of an xmm register, and an xmm register holding only a low quadword (upper zero).
+inline uint64_t liftLow64(simd::f32x4 v) {
+    alignas(16) uint8_t b[16];
+    simd::storeu_ps(reinterpret_cast<float*>(b), v);
+    uint64_t r;
+    std::memcpy(&r, b, 8);
+    return r;
+}
+inline simd::f32x4 liftFromLow64(uint64_t q) {
+    alignas(16) uint8_t b[16] = {};
+    std::memcpy(b, &q, 8);
+    return simd::loadu_ps(reinterpret_cast<const float*>(b));
+}
+// psllw/d/q, psrlw/d/q, psraw/d by a register count (the count operand's low quadword): Bits-wide lanes; kind 'l'
+// left, 'r' logical right, 'a' arithmetic right. A count past the lane width clears the lane (or fills it with the
+// sign bit for 'a').
+template <int Bits, char Kind>
+inline simd::f32x4 liftShiftLanes(simd::f32x4 v, uint64_t count) {
+    alignas(16) uint8_t b[16];
+    simd::storeu_ps(reinterpret_cast<float*>(b), v);
+    for (int k = 0; k < 16; k += Bits / 8) {
+        uint64_t lane = 0;
+        std::memcpy(&lane, b + k, Bits / 8);
+        const uint64_t mask = Bits == 64 ? ~0ull : (1ull << Bits) - 1;
+        const bool negative = (lane >> (Bits - 1)) & 1;
+        if (Kind == 'l') lane = count >= Bits ? 0 : (lane << count) & mask;
+        else if (Kind == 'r') lane = count >= Bits ? 0 : lane >> count;
+        else {
+            const uint64_t n = count >= Bits ? Bits - 1 : count;
+            const uint64_t fill = negative ? (mask & ~(mask >> n)) : 0;
+            lane = ((lane >> n) | fill) & mask;
+        }
+        std::memcpy(b + k, &lane, Bits / 8);
+    }
+    return simd::loadu_ps(reinterpret_cast<const float*>(b));
+}
+// VCMPPS/VCMPPD predicate p (0..31) per lane: all ones where true. The signalling/quiet variants differ only in the
+// invalid-operation flag, which is not modelled.
+inline bool liftCmpPredicate(double a, double b, int p) {
+    const bool un = a != a || b != b, lt = !un && a < b, eq = !un && a == b, gt = !un && a > b;
+    switch (p & 15) {
+    case 0: return eq;          case 1: return lt;          case 2: return lt || eq;   case 3: return un;
+    case 4: return !eq;         case 5: return !lt;         case 6: return !(lt || eq); case 7: return !un;
+    case 8: return eq || un;    case 9: return !(gt || eq); case 10: return !gt;       case 11: return false;
+    case 12: return !eq && !un; case 13: return gt || eq;   case 14: return gt;        default: return true;
+    }
+}
+inline simd::f32x4 liftCmpPs(simd::f32x4 a, simd::f32x4 b, int p) {
+    alignas(16) float fa[4], fb[4];
+    alignas(16) uint32_t r[4];
+    simd::storeu_ps(fa, a);
+    simd::storeu_ps(fb, b);
+    for (int k = 0; k < 4; ++k) r[k] = liftCmpPredicate(fa[k], fb[k], p) ? 0xffffffffu : 0;
+    return simd::loadu_ps(reinterpret_cast<const float*>(r));
+}
+inline simd::f32x4 liftCmpPd(simd::f32x4 a, simd::f32x4 b, int p) {
+    alignas(16) double da[2], db[2];
+    alignas(16) uint64_t r[2];
+    simd::storeu_ps(reinterpret_cast<float*>(da), a);
+    simd::storeu_ps(reinterpret_cast<float*>(db), b);
+    for (int k = 0; k < 2; ++k) r[k] = liftCmpPredicate(da[k], db[k], p) ? ~0ull : 0;
+    return simd::loadu_ps(reinterpret_cast<const float*>(r));
+}
+// FMA on the host processor (fused, MXCSR's rounding and DAZ/FTZ). Op: the instruction's operation by its first
+// letter and length — madd 'm'4, msub 'm'4 is not distinct, so msub is 's'... see liftFmaOp; Type 's' (single) or
+// 'd' (double); Scalar: lane 0 computed, the other lanes from `dest`. Computes a*b (+/-) c per the operation.
+enum LiftFmaOp { kFmadd, kFmsub, kFnmadd, kFnmsub, kFmaddsub, kFmsubadd };
+template <LiftFmaOp Op, char Type, bool Scalar>
+__attribute__((target("fma"))) inline simd::f32x4 liftFmaOp(simd::f32x4 dest, simd::f32x4 a, simd::f32x4 b, simd::f32x4 c) {
+    alignas(16) float fa[4], fb[4], fc[4], fd[4], out[4];
+    simd::storeu_ps(fa, a); simd::storeu_ps(fb, b); simd::storeu_ps(fc, c); simd::storeu_ps(fd, dest);
+    if constexpr (Type == 's') {
+        const __m128 x = _mm_loadu_ps(fa), y = _mm_loadu_ps(fb), z = _mm_loadu_ps(fc);
+        __m128 r;
+        if constexpr (Op == kFmadd) r = Scalar ? _mm_fmadd_ss(x, y, z) : _mm_fmadd_ps(x, y, z);
+        if constexpr (Op == kFmsub) r = Scalar ? _mm_fmsub_ss(x, y, z) : _mm_fmsub_ps(x, y, z);
+        if constexpr (Op == kFnmadd) r = Scalar ? _mm_fnmadd_ss(x, y, z) : _mm_fnmadd_ps(x, y, z);
+        if constexpr (Op == kFnmsub) r = Scalar ? _mm_fnmsub_ss(x, y, z) : _mm_fnmsub_ps(x, y, z);
+        if constexpr (Op == kFmaddsub) r = _mm_fmaddsub_ps(x, y, z);
+        if constexpr (Op == kFmsubadd) r = _mm_fmsubadd_ps(x, y, z);
+        _mm_storeu_ps(out, r);
+        if constexpr (Scalar) { out[1] = fd[1]; out[2] = fd[2]; out[3] = fd[3]; }
+    } else {
+        const __m128d x = _mm_loadu_pd(reinterpret_cast<const double*>(fa)), y = _mm_loadu_pd(reinterpret_cast<const double*>(fb)),
+                      z = _mm_loadu_pd(reinterpret_cast<const double*>(fc));
+        __m128d r;
+        if constexpr (Op == kFmadd) r = Scalar ? _mm_fmadd_sd(x, y, z) : _mm_fmadd_pd(x, y, z);
+        if constexpr (Op == kFmsub) r = Scalar ? _mm_fmsub_sd(x, y, z) : _mm_fmsub_pd(x, y, z);
+        if constexpr (Op == kFnmadd) r = Scalar ? _mm_fnmadd_sd(x, y, z) : _mm_fnmadd_pd(x, y, z);
+        if constexpr (Op == kFnmsub) r = Scalar ? _mm_fnmsub_sd(x, y, z) : _mm_fnmsub_pd(x, y, z);
+        if constexpr (Op == kFmaddsub) r = _mm_fmaddsub_pd(x, y, z);
+        if constexpr (Op == kFmsubadd) r = _mm_fmsubadd_pd(x, y, z);
+        _mm_storeu_pd(reinterpret_cast<double*>(out), r);
+        if constexpr (Scalar) { out[2] = fd[2]; out[3] = fd[3]; }
+    }
+    return simd::loadu_ps(out);
+}
+// F16C on the host processor (the instruction the original executes): vcvtps2ph with its immediate (rounding
+// control, bit 2 = MXCSR's), the four halves as a quadword; vcvtph2ps of a quadword's four halves.
+#if defined(__x86_64__)
+#include <immintrin.h>
+__attribute__((target("f16c"))) inline uint64_t liftCvtPs2Ph(simd::f32x4 v, int imm) {
+    alignas(16) float f[4];
+    simd::storeu_ps(f, v);
+    const __m128 m = _mm_loadu_ps(f);
+    __m128i r;
+    switch (imm & 7) {
+    case 0: r = _mm_cvtps_ph(m, 0); break;
+    case 1: r = _mm_cvtps_ph(m, 1); break;
+    case 2: r = _mm_cvtps_ph(m, 2); break;
+    case 3: r = _mm_cvtps_ph(m, 3); break;
+    default: r = _mm_cvtps_ph(m, 4); break;
+    }
+    return static_cast<uint64_t>(_mm_cvtsi128_si64(r));
+}
+__attribute__((target("f16c"))) inline simd::f32x4 liftCvtPh2Ps(uint64_t halves) {
+    alignas(16) float f[4];
+    _mm_storeu_ps(f, _mm_cvtph_ps(_mm_cvtsi64_si128(static_cast<long long>(halves))));
+    return simd::loadu_ps(f);
+}
+// crc32 (CRC-32C) on the host processor: the accumulator and a Bits-wide source.
+__attribute__((target("sse4.2"))) inline uint32_t liftCrc32c(uint32_t crc, uint64_t v, int bits) {
+    switch (bits) {
+    case 8: return _mm_crc32_u8(crc, static_cast<uint8_t>(v));
+    case 16: return _mm_crc32_u16(crc, static_cast<uint16_t>(v));
+    case 32: return _mm_crc32_u32(crc, static_cast<uint32_t>(v));
+    default: return static_cast<uint32_t>(_mm_crc32_u64(crc, v));
+    }
+}
+// dpps on the host processor (its exact summation order and rounding).
+__attribute__((target("sse4.1"))) inline simd::f32x4 liftDpps(simd::f32x4 a, simd::f32x4 b, int imm) {
+    alignas(16) float fa[4], fb[4], fr[4];
+    simd::storeu_ps(fa, a);
+    simd::storeu_ps(fb, b);
+    const __m128 x = _mm_loadu_ps(fa), y = _mm_loadu_ps(fb);
+    __m128 r;
+    switch (imm & 0xff) {
+#define TSE_DPPS(N) case N: r = _mm_dp_ps(x, y, N); break;
+#define TSE_DPPS16(H) TSE_DPPS(H + 0) TSE_DPPS(H + 1) TSE_DPPS(H + 2) TSE_DPPS(H + 3) TSE_DPPS(H + 4) TSE_DPPS(H + 5) \
+    TSE_DPPS(H + 6) TSE_DPPS(H + 7) TSE_DPPS(H + 8) TSE_DPPS(H + 9) TSE_DPPS(H + 10) TSE_DPPS(H + 11) TSE_DPPS(H + 12) \
+    TSE_DPPS(H + 13) TSE_DPPS(H + 14) TSE_DPPS(H + 15)
+    TSE_DPPS16(0) TSE_DPPS16(16) TSE_DPPS16(32) TSE_DPPS16(48) TSE_DPPS16(64) TSE_DPPS16(80) TSE_DPPS16(96)
+    TSE_DPPS16(112) TSE_DPPS16(128) TSE_DPPS16(144) TSE_DPPS16(160) TSE_DPPS16(176) TSE_DPPS16(192) TSE_DPPS16(208)
+    TSE_DPPS16(224) TSE_DPPS16(240)
+#undef TSE_DPPS16
+#undef TSE_DPPS
+    default: __builtin_unreachable();
+    }
+    _mm_storeu_ps(fr, r);
+    return simd::loadu_ps(fr);
+}
+#endif
 inline bool parity8(uint8_t v) { return !__builtin_parity(v); }
 
 // CRT memory functions on GTA addresses, byte by byte through P() (memmove semantics for overlaps).

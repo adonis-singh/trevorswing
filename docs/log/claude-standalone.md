@@ -493,3 +493,75 @@ COM methods ms_abi on x86_64; please confirm DXVK native's DXGI does the same, o
 recording harness at the vtable level — a wrapper that can hand recording COM objects to code run from the exe
 image in-process (ts::PeImage oracles) and to the port alike, logging interface, method, arguments (pointers
 normalized to object ids) and results, so one log format compares both.
+
+## 2026-10-05 22:30 — the program: Spider-Man2.exe translated whole, on a Win32 platform layer
+
+Engine init (2a6b420) alone statically reaches 4,659 functions; graphics PreInit, pre-init and WinMain reach more, and
+the remaining manager vf0s reach into the renderer (2c6b3e0, 2cdb260, 2c54190 ...). Porting that by hand function by
+function is not finishable, so the code above the platform boundary is now translated mechanically with
+engine/tools/lift.py (the tool model_defaults and the GTA trees already use) and runs on the module image:
+- port/lifted/program.sh: the program from the PE entry point 5067fd4 (CRT startup, static initializers, WinMain
+  372ef0, ...), --open-sites (indirect calls dispatch over the translation), --lift-taken (every function whose address
+  code takes), --import-host (every import is the platform's liftImport), gs = the thread's TEB, .rdata/vtables/data are
+  the module image (G(rva) = base + rva), calls to addresses outside the module go to the platform (liftForeign:
+  D3D12/DXGI COM objects with Microsoft x64 vtables from claude-d3d's tse_d3d12). re/split_lift.py splits the
+  translation into 32 units; CMake generates it at build time from the installed exe (nothing generated is committed).
+  7,721 functions from the entry point alone, ~100 MB of C++, compiled in ~30 s on adipc (msm2lifted).
+- lift.py additions (all instruction-exact, host instructions where the ISA defines the result): tzcnt/lzcnt, F16C
+  (host vcvtps2ph/vcvtph2ps), crc32 (host), dpps (host), xgetbv (host), pmovzx/sx, saturating add/sub, pcmpgtq, AVX
+  compare predicates, vmaskmovps, shifts by register, bt*/btr with memory and register offset (bit-string addressing),
+  rep movs, ymm operations as two 128-bit halves (lanewise set), vptest/vmovmskps/vpmovmskb/vbroadcastf128/vinsertf128
+  on ymm, VEX.128 writes clear the upper half, vzeroupper clears all upper halves, the 'eb ff' jump into its own byte,
+  calls through constant code pointers in .rdata (CFG dispatch = liftDispatch, check = no-op), ordinal imports, qsort
+  comparators through liftDispatch, --roots-file.
+- engine/src/msm2: the platform (Msm2Win32): module image, PEB/TEB/TLS (template c349cf0/90639f0, TLS callback 5067b14
+  run as the loader does), imports by name (195 reachable statically), kernel objects with Windows wait semantics,
+  thread start, GetProcAddress thunks, Microsoft x64 trampoline for foreign calls (msabi_call.S). tse_msm2_program runs it.
+  First run: reaches the CRT's static initializers; a static initializer referenced only from the initializer table
+  (5067ce4) is not in the translation yet -> every function referenced by a code pointer in the image's data (143,591
+  function starts) is being added as roots.
+Open (for the coordinator): how the hand ports and the translation divide the work. One implementation per function
+either way: where the program reaches a ported function, either the translation calls the port (lift.py --call, with
+the port's host objects owned by the platform), or the Game drops its own call of the port and the translation runs.
+
+## 2026-10-06 00:10 — the whole exe translates; the program runs its CRT startup and static initializers
+
+- Roots are now every function a code pointer in the image's data names (re/data_roots.py: 526,428 relocated code
+  pointers — .pdata function starts and leaf functions outside every .pdata range) plus the entry point and the TLS
+  callback: 646,592 functions, i.e. the whole exe. lift.py --jobs N translates in waves on N processes with output
+  identical to one process (and need() is O(1) now): 45 s on adipc; 3.3 GB of C++ in 256 units + the dispatch table
+  (a sorted table with binary search: a switch over 646k cases does not compile); 67 CPU-minutes, 5.8 min wall; the
+  executable is 333 MB. msm2lifted, tse_msm2_win32 and tse_msm2_program are EXCLUDE_FROM_ALL (built only on request).
+- Instructions added for the rest of the exe: FMA family (packed/scalar, ymm halves; host fused instruction), AVX2
+  gathers (VSIB), vpermilps by register, vpermpd, vperm2f128, broadcasts (b/w/d/q/ss), ymm F16C, pmovsx/zx to ymm,
+  pmullw/pmullq, phaddd, divpd, SSE cmppd, blendvpd. All 646,592 functions translate.
+- tse_msm2_program now runs: TLS callback, WinMainCRTStartup, the CRT's argv/onexit/initterm, every static
+  initializer of the exe, and stops at the first import of a third-party DLL the exe links statically:
+  cohtml.WindowsDesktop.dll (`??0IAsyncResourceHandler@cohtml@@IEAA@XZ`, from a static initializer).
+
+Whole-program oracle (tse_msm2_program_oracle): the same platform runs the exe's own machine code (the image at its
+preferred base, executable, every IAT slot bound to a platform thunk: Microsoft x64 entry in native_entry.S that
+saves everything on the platform's own stack, so a handler's emulated stack effects land where the translation's do)
+and, in another process, the translation, both deterministic (fixed clocks and ids; every byte the platform hands the
+module — heap, TEB/TLS/PEB, stacks, CRT objects — from a fixed address range; the module's 12 rdtsc instructions
+trapped and answered as liftRdtsc; callbacks into module code start from the same register file and return through
+one fixed trampoline; after each platform call the volatile registers are what the handler left in the register
+file). Result at the first cohtml import (CRT startup + every static initializer, 3,542 platform calls): identical call
+logs, identical .data/.bss (44 MB) and identical platform memory including the module stack (1.1 MB). Lift-inline CRT
+functions (memcpy/memmove/memset with Wine's stack effects, string functions, Wine's float math, qsort) have native
+handlers that do what the translation does and are not logged as platform calls.
+
+Decisions needed (coordinator):
+1. The approach: the program is Spider-Man2.exe translated whole, on a Win32 platform layer (engine/src/msm2), with
+   D3D12/DXGI from tse_d3d12 behind GetProcAddress. Hand ports vs translation: one implementation per function either
+   way (see 22:30).
+2. Third-party DLLs the exe links or loads: Coherent Gameface (cohtml.WindowsDesktop, RenoirCore, cohtml_icuuc, v8,
+   v8_libbase, v8_libplatform, v8_zlib), crs-client (Sony crash reporter), amd_ags_x64, GFSDK_SSAO_D3D11, bink2w64,
+   liblipsync, NRD/NRI, dstorage(+core), FidelityFX/XeSS/DLSS/Streamline. Proposal: translate the game's middleware the
+   same way (module loader: map + relocate + translate each DLL, imports resolved across modules), treat DirectStorage
+   (decided), the upscalers/frame generation (decided: unsupported → LoadLibrary fails on this host) and Steam as
+   platform. steam_api64.dll in this install is RUNE's Steam emulator (msm2-platform.ini says so); proposal: Steam is
+   platform, answered from msm2-platform.ini as the hand ports already do, not the emulator's code translated.
+3. v8 compiles JavaScript to machine code at run time (cohtml passes no --jitless); a static translation cannot run
+   generated code. Options: run v8 with --jitless (interpreter only; same JavaScript semantics, different v8 code
+   path), or a run-time translator for v8's generated code. The UI (title screen, menus, HUD) runs on it.

@@ -50,7 +50,7 @@ add_library(tse_msm2_settings STATIC src/game/msm2_settings.cpp)
 target_include_directories(tse_msm2_settings PUBLIC src/game)
 target_link_libraries(tse_msm2_settings PUBLIC tse_msm2_heap msm2port)
 
-add_library(tse_msm2_settings_host STATIC src/game/msm2_settings_host.cpp)
+add_library(tse_msm2_settings_host STATIC src/game/msm2_settings_host.cpp src/game/msm2_module_image.cpp)
 target_link_libraries(tse_msm2_settings_host PUBLIC tse_msm2_settings tse_msm2_memory tse_platform_sync)
 add_executable(msm2_settings_host_test tests/msm2_settings_host_test.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
 target_include_directories(msm2_settings_host_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
@@ -812,3 +812,14 @@ target_link_libraries(tse_d3d12_msabi PUBLIC tse_d3d12_recorder)
 add_executable(d3d12_recorder_test tests/d3d12_recorder_test.cpp)
 target_link_libraries(d3d12_recorder_test PRIVATE tse_d3d12_msabi SDL3::SDL3)
 add_test(NAME d3d12_recorder_test COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/gamescope_test.sh $<TARGET_FILE:d3d12_recorder_test>)
+
+# The MSM2 program: Spider-Man2.exe's translated code (port/lifted) on this host's Win32 platform.
+enable_language(ASM)
+add_library(tse_msm2_win32 STATIC EXCLUDE_FROM_ALL src/msm2/win32.cpp src/msm2/win32_objects.cpp src/msm2/win32_handlers.cpp src/msm2/win32_files.cpp src/msm2/win32_modules.cpp src/msm2/win32_system.cpp src/msm2/win32_user.cpp src/msm2/win32_crt_inline.cpp src/msm2/msabi_call.S src/msm2/native_entry.S)
+target_link_libraries(tse_msm2_win32 PUBLIC SDL3::SDL3 msm2lifted tse_msm2_jobs tse_d3d12_msabi tse_d3d12_recorder tse_winemath tse_msm2_settings_host tse_platform_sync)
+# Not part of `all`: the translation is ~3 GB of generated C++; build tse_msm2_program explicitly.
+add_executable(tse_msm2_program EXCLUDE_FROM_ALL src/msm2/program_main.cpp)
+target_link_libraries(tse_msm2_program PRIVATE tse_msm2_win32)
+add_executable(tse_msm2_program_oracle EXCLUDE_FROM_ALL src/msm2/program_oracle.cpp)
+target_link_libraries(tse_msm2_program_oracle PRIVATE tse_msm2_win32)
+target_compile_definitions(tse_msm2_program_oracle PRIVATE TSE_MSM2_LIFT_DIR="${CMAKE_BINARY_DIR}/port/lifted/program")
