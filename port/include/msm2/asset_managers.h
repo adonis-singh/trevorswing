@@ -34,7 +34,13 @@ struct AssetManagerInitServices : AssetStorageServices,AssetNameServices {
     virtual uint8_t* Global(uint32_t rva,uint32_t bytes)=0;   // the module's static storage
     virtual void* Acquire(void* manager,uint64_t assetId,void* consumer,const char* description,void* parent,
                           const char* origin,int32_t policy)=0;  //2961000
+    virtual bool InitializeSection(void* section,uint32_t spinCount)=0;  //3083310
+    virtual void FreeHeap(void* first,void* second)=0;                   //312c2f0(rcx, rdx)
 };
+// Open-addressing map storage (3094630 sizes it, 30954b0 lays it over caller memory).
+uint64_t HashMapBytes(int32_t count,uint64_t valueBytes);  //3094630
+bool InitializeHashMap(void* map,void* memory,uint64_t bytes,uint64_t valueBytes);  //30954b0
+uint64_t NextRuntimeAssetId(uint32_t& counter);  //30754a0 over a0160e4
 void ClearAssetName(void* record,const char* empty,AssetNameServices&);  //295bae0 (empty = 52fa863)
 // The vf0 of the manager whose image is at `manager` (its static's vf0 rva); false where the original returns 0.
 bool InitializeAssetManager(uint32_t vf0,void* manager,int32_t capacity,AssetManagerInitServices&);

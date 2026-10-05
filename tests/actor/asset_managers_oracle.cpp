@@ -44,6 +44,8 @@ MSABI void* NAcquire(void* m,uint64_t id,void* consumer,const char* description,
     events.push_back("acquire "+Where(m)+" "+std::to_string(id)+" "+Where(consumer)+" "+Where(description)+" "+Where(parent)+" "+Where(origin)+" "+std::to_string(policy));
     return reinterpret_cast<void*>(acquireAnswer);
 }
+MSABI uint8_t NSection(void* s,uint32_t spin){events.push_back("section "+Where(s)+" "+std::to_string(spin));return 1;}
+MSABI void NFree(void* a,void* b){events.push_back("free "+Where(a)+" "+Where(b));}
 struct Port final : AssetManagerInitServices {
     [[noreturn]] void DivisionFault() override {throw std::runtime_error("division");}
     void* AllocateAssetStorage(uint64_t b,uint32_t a,const char* p) override {return NAlloc(b,a,p);}
@@ -52,12 +54,15 @@ struct Port final : AssetManagerInitServices {
     void* Identity(uint32_t rva) override {return exe->at(rva);}
     uint8_t* Global(uint32_t rva,uint32_t) override {return exe->at(rva);}
     void* Acquire(void* m,uint64_t id,void* c,const char* d,void* p,const char* o,int32_t pol) override {return NAcquire(m,id,c,d,p,o,pol);}
+    bool InitializeSection(void* s,uint32_t spin) override {return NSection(s,spin);}
+    void FreeHeap(void* a,void* b) override {NFree(a,b);}
 } port;
 MSABI int32_t NAtexit(void*){return 0;}
 // The vf0s ported so far.
-const std::vector<uint32_t> kPorted{0x2a76610,0x2db6fa0,0x2a086e0,0x2e35330,0x2d54560,0x29b2dc0};
+const std::vector<uint32_t> kPorted{0x2a76610,0x2db6fa0,0x2a086e0,0x2e35330,0x2d54560,0x29b2dc0,0x28f82f0,0x2bc1590,0x2982fa0,0x2aebd80};
 // Globals each vf0 writes besides the manager and its allocations.
-const std::map<uint32_t,std::vector<std::pair<uint32_t,uint32_t>>> kGlobals{{0x29b2dc0,{{0xbae3990,0x180}}}};
+const std::map<uint32_t,std::vector<std::pair<uint32_t,uint32_t>>> kGlobals{{0x29b2dc0,{{0xbae3990,0x180}}},
+    {0x28f82f0,{{0xba9ecf0,0x120},{0xba9ee10,0x148},{0xa0160e4,4}}},{0x2aebd80,{{0xbd51680,0x100}}}};
 }  // namespace
 
 int main(int argc,char** argv){
@@ -71,6 +76,8 @@ int main(int argc,char** argv){
         image.patch_jump(0x2af4460,reinterpret_cast<void*>(NAlloc));
         image.patch_jump(0x2af3ee0,reinterpret_cast<void*>(NDelete));
         image.patch_jump(0x2961000,reinterpret_cast<void*>(NAcquire));
+        image.patch_jump(0x3083310,reinterpret_cast<void*>(NSection));
+        image.patch_jump(0x312c2f0,reinterpret_cast<void*>(NFree));
         std::vector<uint32_t> only;for(int i=1;i<argc;++i)only.push_back(uint32_t(std::stoul(argv[i],nullptr,16)));
         constexpr uint32_t kWindow=0x1100;
         uint64_t roots=0,failures=0;

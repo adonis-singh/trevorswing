@@ -112,6 +112,59 @@ bool Storage(uint8_t* m,uint64_t stride,int32_t count,uint16_t flags,AssetManage
     return InitializeAssetStorage(m,Read<void*>(m,0x118),stride,count,flags,s);
 }
 }  // namespace
+uint64_t HashMapBytes(int32_t count,uint64_t valueBytes) {
+    const int64_t product=int64_t(int32_t(uint32_t(count)*4u))*int64_t(0x55555556);
+    const int32_t high=int32_t(product>>32);
+    const int32_t n=int32_t(uint32_t(high)+(uint32_t(high)>>31)+1u);
+    const int64_t even=int64_t(n)&~int64_t(1);
+    const int32_t slots=even>8?int32_t(even):8;
+    return uint64_t(int64_t(slots))*(valueBytes+8);
+}
+bool InitializeHashMap(void* map,void* memory,uint64_t bytes,uint64_t valueBytes) {
+    auto* m=static_cast<uint8_t*>(map);
+    const uint32_t slots=uint32_t(bytes/(valueBytes+8))&0xfffffffeu;
+    if(int32_t(slots)<8) {
+        for(uint32_t at:{0x0u,0x8u,0x10u,0x30u})Write<uint64_t>(m,at,0);
+        Write<uint32_t>(m,0x20,0);
+        return false;
+    }
+    const int64_t count=int32_t(slots);
+    Write(m,0,memory);
+    Write<uint32_t>(m,0x20,uint32_t(valueBytes));
+    auto* values=static_cast<uint8_t*>(memory)+uint64_t(count)*8;
+    Write(m,8,values);
+    std::memset(memory,0,uint64_t(count)*8);
+    std::memset(values,0,uint64_t(count)*valueBytes);
+    Write<uint32_t>(m,0x10,0);Write<uint64_t>(m,0x30,0);Write<uint64_t>(m,0x18,0);Write<uint32_t>(m,0x14,slots);
+    return true;
+}
+uint64_t NextRuntimeAssetId(uint32_t& counter) {
+    const uint32_t value=__atomic_fetch_add(&counter,1u,__ATOMIC_SEQ_CST);
+    return 0xc000000000000000ull|value;
+}
+namespace {
+void ResetMaterialTemplate(uint8_t* r) {  //2aeedc0 with no data: its leading clears, result 0
+    for(uint32_t at:{0x40u,0x30u,0x38u,0x48u,0x50u,0x60u,0x58u})Write<uint64_t>(r,at,0);
+    Write<uint32_t>(r,0xa0,0);Write<uint32_t>(r,0xa8,0);Write<uint32_t>(r,0xac,0xffff0000u);Write<uint16_t>(r,0xa4,0);
+    Zero(r,0x80,0x18);Zero(r,0x68,0x18);r[0xa6]=0;Write<uint64_t>(r,0x98,0);Write<uint16_t>(r,0xb2,0);
+}
+void ResetAnimSetRecord(uint8_t* r,AssetManagerInitServices& s) {  //28f82b0
+    ClearAssetName(r,s.Text(0x52fa863),s);std::memset(r,0,0x120);SetBorrowedAssetName(r,s.Text(0x5d24938),s);
+}
+void Reset9efdb60Record(uint8_t* r,AssetManagerInitServices& s) {  //29826e0
+    if(Read<void*>(r,0x30))s.FreeHeap(Read<void*>(r,0x30),Read<void*>(r,0x40));
+    for(uint32_t at:{0x30u,0x38u,0x40u,0x48u})Write<uint64_t>(r,at,0);
+    Write<uint32_t>(r,0x50,0);Write<uint64_t>(r,0x68,0);Write<uint32_t>(r,0x70,0);
+    for(uint32_t at:{0x100u,0x80u,0x88u,0x90u,0xa8u,0xb0u,0xb8u,0xc0u})Write<uint64_t>(r,at,0);
+}
+bool HashMapOver(uint8_t* map,int32_t count,uint32_t purpose,AssetManagerInitServices& s) {
+    const uint64_t bytes=(HashMapBytes(count,8)+15)&~uint64_t(15);
+    void* memory=s.AllocateAssetStorage(bytes,0,s.Text(purpose));
+    if(!memory)return false;
+    InitializeHashMap(map,memory,bytes,8);
+    return true;
+}
+}  // namespace
 bool InitializeAssetManager(uint32_t vf0,void* manager,int32_t capacity,AssetManagerInitServices& s) {
     auto* m=static_cast<uint8_t*>(manager);
     switch(vf0) {
@@ -177,6 +230,67 @@ bool InitializeAssetManager(uint32_t vf0,void* manager,int32_t capacity,AssetMan
         if(!Storage(m,0x180,capacity,0,s))return false;
         Write(m,0xb0,s.Identity(0x29ab910));
         return true;
+    }
+    case 0x28f82f0: {  // AnimSet: default record ba9ecf0 (28f59e0), shared object ba9ee10 (28f5a30), 0x120 records
+        uint8_t* fallback=s.Global(0xba9ecf0,0x120);
+        ClearAssetName(fallback,s.Text(0x52fa863),s);std::memset(fallback,0,0x120);
+        SetBorrowedAssetName(fallback,s.Text(0x5d24938),s);fallback[3]|=0x80;
+        uint8_t* shared=s.Global(0xba9ee10,0x148);
+        ClearAssetName(shared,s.Text(0x52fa863),s);std::memset(shared,0,0xd0);
+        Write<uint64_t>(shared,0x142,0);Write<uint32_t>(shared,0x14a,0);Write<uint16_t>(shared,0x14e,0);
+        Write<uint16_t>(shared,0xd0,0xffff);Zero(shared,0xd2,0x70);
+        __atomic_fetch_add(reinterpret_cast<uint32_t*>(shared+4),1u,__ATOMIC_SEQ_CST);
+        shared[3]&=0xfa;Write<uint16_t>(shared,0,0x104);
+        SetBorrowedAssetName(shared,s.Text(0x5d24bd8),s);
+        Write(shared,8,NextRuntimeAssetId(*reinterpret_cast<uint32_t*>(s.Global(0xa0160e4,4))));
+        Write(shared,0x38,s.AllocateAssetStorage(0x600,8,s.Text(0x5d24bf0)));
+        s.InitializeSection(shared+0x120,0x50);
+        shared[3]|=0x80;
+        auto* records=Records(m,capacity,0x120,0x80,0x5d24d80,s);
+        if(!records)return false;
+        std::memset(records,0,uint64_t(int64_t(capacity))*0x120);
+        for(int32_t i=0;i<capacity;++i)ResetAnimSetRecord(Read<uint8_t*>(m,0x118)+uint64_t(i)*0x120,s);
+        return Storage(m,0x120,capacity,0,s);
+    }
+    case 0x2bc1590: {  // NodeGraph: 0x180 records (not kept at +118), hash maps +118 and +150
+        const uint64_t bytes=uint64_t(int64_t(capacity))*0x180;
+        auto* records=static_cast<uint8_t*>(s.AllocateAssetStorage(bytes,8,s.Text(0x5d4c320)));
+        if(!records)return false;
+        std::memset(records,0,bytes);
+        if(!InitializeAssetStorage(m,records,0x180,capacity,0,s))return false;
+        if(!HashMapOver(m+0x118,capacity,0x5d4c338,s))return false;
+        return HashMapOver(m+0x150,capacity,0x5d4c360,s);
+    }
+    case 0x2982fa0: {  // 9efdb60: 0x108 records (29826e0), default record at +120
+        auto* records=Records(m,capacity,0x108,0x40,0x5d2bc88,s);
+        if(!records)return false;
+        std::memset(records,0,uint64_t(int64_t(capacity))*0x108);
+        for(int32_t i=0;i<capacity;++i)Reset9efdb60Record(Read<uint8_t*>(m,0x118)+uint64_t(i)*0x108,s);
+        Reset9efdb60Record(m+0x120,s);m[0x123]|=0x80;
+        return Storage(m,0x108,capacity,0,s);
+    }
+    case 0x2aebd80: {  // MaterialTemplate: 0x100 records copied from the default bd51680, index array +130, list +120
+        auto* records=Records(m,capacity,0x100,0x40,0x5d442d8,s);
+        if(!records)return false;
+        Write(m,0x130,s.AllocateAssetStorage(uint64_t(int64_t(capacity))*2,0x40,s.Text(0x5d442d8)));
+        Write<uint16_t>(m,0x138,0);
+        {  //2960c80
+            const uint64_t bytes=uint64_t(int64_t(capacity))*8;
+            void* list=s.AllocateAssetStorage(bytes,0x40,s.Text(0x5d29fb0));
+            Write(m,0x120,list);
+            if(!list)return false;
+            std::memset(list,0,bytes);
+            Write<uint32_t>(m,0x128,0);
+        }
+        uint8_t* fallback=s.Global(0xbd51680,0x100);
+        SetBorrowedAssetName(fallback,s.Text(0x5d442f0),s);fallback[3]|=0x80;
+        ResetMaterialTemplate(fallback);
+        std::memset(Read<uint8_t*>(m,0x118),0,uint64_t(int64_t(capacity))<<8);
+        for(int32_t i=0;i<capacity;++i) {
+            uint8_t* r=Read<uint8_t*>(m,0x118)+uint64_t(i)*0x100;
+            std::memcpy(r,fallback,0x100);r[3]&=0x7f;
+        }
+        return Storage(m,0x100,capacity,0,s);
     }
     default:
         throw std::logic_error("asset manager vf0 "+std::to_string(vf0)+" is not ported");
