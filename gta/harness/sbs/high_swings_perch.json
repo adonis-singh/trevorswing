@@ -1,12 +1,12 @@
 {
- "msm2": "data/recordings/testset.1004-0159/high_swings",
+ "msm2": "data/recordings/dev/high_swings_ref_1005",
  "pad": "harness/pads/testset/high_swings.pad",
  "hero": "peter",
  "spot": {
   "x": 100.44,
   "y": -702.54,
   "z": 57.23,
-  "heading": 272.3
+  "heading": 272.7
  },
  "spot_source": "sbs_spot.py (start_perch, window 0-420) top 40 LS point perches oriented by Peter's recorded perch tangent; each played by tse_game at the published head (data/scratch/claude-sbs/spot_follow.py): this perch (second by the rank, 2 rows shorter; on the first, -924.46,-1343.53, GTA moved Trevor 0.010 m before row 0 in sbs-perch-b5-20261005-074334) follows Peter, path within 0.5 m to 103 and 2 m to 118, host camera query first compressed at None, first state difference [208, 'swing', 'HeroStateSwingJump'] (next best held to 101); 40 spots played",
  "clock": [
@@ -16,7 +16,8 @@
  "weather": "EXTRASUNNY",
  "window": [
   0,
-  420
+  641
  ],
- "start_perch": true
+ "start_perch": true,
+ "msm2_source": "harness/present_reference.py take (video_present_map.json: every script row has its own image) replacing data/recordings/testset.1004-0159/high_swings: hero states over its window's 10.805 s of game time first differ at 8.589 s; window 420 -> 641 rows (same game time; this take ran at ~60 fps); heading 272.3 -> 272.7: sbs_spot's for this perch with this take's perch tangent -2.663 (start facing heading + -119.064; was 272.3 + -118.682)"
 }

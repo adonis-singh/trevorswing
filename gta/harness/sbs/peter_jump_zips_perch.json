@@ -1,12 +1,12 @@
 {
- "msm2": "data/recordings/dev/peter_jump_zips",
+ "msm2": "data/recordings/dev/peter_jump_zips_ref_1005b",
  "pad": "harness/pads/testset/peter_jump_zips.pad",
  "hero": "peter",
  "spot": {
   "x": -242.61,
   "y": -831.65,
   "z": 126.29,
-  "heading": 188.7
+  "heading": 185.7
  },
  "spot_source": "sbs_spot.py (start_perch, window 0-420) top 40 LS point perches oriented by Peter's recorded perch tangent; each played by tse_game at the published head (data/scratch/claude-sbs/spot_follow.py): this perch follows Peter longest, path within 0.5 m to 316 and 2 m to 333, host camera query first compressed at None, first state difference [332, 'fall', 'HeroStateJumpLand'] (next best held to 316); 40 spots played",
  "clock": [
@@ -16,11 +16,12 @@
  "weather": "EXTRASUNNY",
  "window": [
   0,
-  420
+  611
  ],
  "start_perch": true,
  "split": {
-  "row": 312,
+  "row": 403,
   "why": "Peter's mover body meets a Manhattan wall: MoverStandard +0x1a8 contact 1 with normal (0,0,1) (+0x16c, +0x3f4, +0x45d set) from recording frame 9285 to 9291 (rows 312-318), its step's z clipped to the plane z -75.255 (+-0.003 m skin), while the Fall's requested velocity (proc +0x40c, swing_platvel) continues the host's (row 312 host -12.198,-10.355, Peter requested -12.231,-10.315, stepped -13.202,-8.805); HeroStateJumpLocal Motion's contact correction (driver +0x1a4/+0x1bc, counts 1-2 from 9285, decayed to 0 at 9289, reset at 9292) then folds the clipped step into +0x1b0 (row 316 request 0.45 m/s off the host's, 0.2 m/s after); the ground below jumps 12.1 -> 30.1 m when the contact ends (+0x440); no GTA perch spot puts a wall there (same on every spot played)"
- }
+ },
+ "msm2_source": "harness/present_reference.py take (video_present_map.json: every script row has its own image) replacing data/recordings/dev/peter_jump_zips: hero states over its window's 10.249 s of game time equal; window 420 -> 611 rows (same game time; this take ran at ~60 fps); heading 188.7 -> 185.7: sbs_spot's for this perch with this take's perch tangent 84.337 (start facing heading + -32.063; was 188.7 + -35.136); split row 312 -> 403, the same game time 6.778 s (its why names the rows and frames of data/recordings/dev/peter_jump_zips)"
 }
