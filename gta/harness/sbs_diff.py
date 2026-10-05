@@ -155,7 +155,7 @@ def sides(gdir: Path, name: str) -> tuple[dict, dict, int, int, dict]:
                 "cam_dist": float(np.linalg.norm(cam - hp(s) - [0, 0, 0.02])), "cam_yaw": wrap(float(cr[ck + "rz"]) - heading),
                 "cam_pitch": float(cr[ck + "rx"]), "class": int(hr["graph_class"], 16),
                 "clip": blend[0] if blend else hr["anim_clip"].lower(),
-                "vars": {k: float(hr[c]) for k, c in HOST_VAR.items()}}
+                "vars": {k: float(hr[c]) for k, c in HOST_VAR.items() if c in hr}}
         if s in graph:
             cls, var = graph[s]
             m[s] |= {"class": cls, "clip": names[cls], "vars": var, "grid": grid.get(cls, (0, 0))}
