@@ -7,6 +7,7 @@
 #include "graph_facing.h"
 #include "msm2/anim_facing.h"
 #include "msm2/buttons.h"
+#include "msm2/web_aim.h"
 #include "perks.h"
 #include "ported.h"
 #include "scaledledge_base.h"
@@ -35,6 +36,9 @@ struct HostSlingshot::Impl {
     bool active = false;
     float time = 0;  // State_TimeInPhase 0x3673d20(p, 0)
     Mat4 pose{};
+    // HeroWebShooterManager [cache+0x1f8] +0xd4 aim state. The zip keeps its own copy (HostZip): both states reset it
+    // on entry (flags bit 0) and set the yaw limits before every update, and nothing writes the pitch limits.
+    msm2::webline::AimState aim;
 
     Impl(const ab::SlingshotConfig& c, SwingAnim& a) : cfg(c), anim(a), graph(a.heroGraph()) {}
 
@@ -196,9 +200,16 @@ struct HostSlingshot::Impl {
         bool NearEnd(float thr) override { return m.graph.NearEnd(thr, 0); }
         float LayerLength() override { return m.graph.LayerDuration(0); }
         void SetGraphFloat(uint32_t hash, float v) override { m.graph.SetVar(hash, v); }
-        void LookAtReset() override {}  // STAND-IN: no look-at IK
-        void LookAtLimits(float, float) override {}
-        void LookAt(float, const Vec3&) override {}
+        void LookAtReset() override { m.aim.flags |= 1; }  // 0x1160dc0
+        void LookAtLimits(float lo, float hi) override {   // 0x1160dd0
+            m.aim.yawMin = lo;
+            m.aim.yawMax = hi;
+        }
+        // 0x11618b0 -> 0x11618c0 (chest 1): Direction_Yaw / Direction_Pitch / Aim_Horizontal / Aim_Vertical toward
+        // the anchors, which the charge classes blend on.
+        void LookAt(float dt, const Vec3& target) override {
+            msm2::webline::AimUpdate(m.aim, m.pose, target, dt, true, m.graph);
+        }
         Vec3 ActorPosition() override { return pos(m.pose); }
         Mat4 HeroMatrix() override { return m.pose; }
         bool BeamComponentPoint(uint32_t id, float, Vec3*) override {

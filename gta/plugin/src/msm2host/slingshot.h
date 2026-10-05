@@ -10,7 +10,7 @@
 // processor, then the Local, OnEnter, then the frame's updates without CheckTransitions.
 //
 // Not MSM2 here (STAND-IN in slingshot.cpp): the hero moves by the processor's displacement and takes its facing at
-// once (HeroState_Move 0x119e880 without the mover); no rumble, sounds, look-at IK, rider component, the anchored
+// once (HeroState_Move 0x119e880 without the mover); no rumble, sounds, rider component, the anchored
 // entities' pull 0x13111f0, anchor bone follow (LS anchors are world points), base state OnEnter / OnExit, combat
 // component or macro state. The web lines 0x1310fa0 and their release run on SlingshotFrame::lines. The cancel
 // TransitionIdle (aim released) hands the hero back to GTA's ground; the beam / perch slingshot (HTM +0x7d0 bits
