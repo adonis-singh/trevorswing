@@ -32,3 +32,4 @@ Done. No lock held, no game running. Nothing half done; see the last entry for t
   wallcrawl_host pass.
 - Not hosted: 0x106b710's EMP enable/disable event and HeroMoverManager run control mode (0x10bb370), 0x106a110's other
   setup.
+- Merged: e65638cc1 -> main 807c52596 (headcheck PASS, clang and mingw plugin).
