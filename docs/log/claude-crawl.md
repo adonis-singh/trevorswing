@@ -98,3 +98,12 @@ Owner: claude-crawl (Claude), worktree data/worktrees/claude-crawl, branch claud
 - Not hosted: perch IK 0x13db1c0 (WallCrawlPerchCustomIKTargets, perch-to-crawl 0xb21dc00), Corner's foot IK at the
   roof (0x13dd4f0 / 0x13dece0 / 0x13df640: legs only, needs the ground fit 0x325f3f0 and pelvis state 0x3260850); the
   pass runs in crawl frames only (MSM2 runs it every frame, so entries blending out at a crawl exit keep their weights).
+
+## 10-05 GTA on main 029d7cc3b (everything above)
+
+- Session data/gta/sessions/crawl-20261005-190018, renders --diagnostic; mp4s, sheets, t1004_crawl_frames.png and
+  peter_wallcrawl_perch.txt in data/scratch/claude-crawl/out/. Same outcome as 17:54: t1004 states within 2 rows over 310
+  rows, the crawl climbs the glass beside the protrusion and stays outside it (rows 208-300: only finger bones 1-3 cm
+  into its face; bones 6 / 16 sit 1.6 m from the root and are not body joints), Idle, the jump off at 310; the grasp's
+  arrival 166-170 up to 0.39 m into the protrusion. Feel lint penetration passes; root step 153, camera 195, foot
+  slide 304 and pose snap 305 fail. Current config: no crawl.
