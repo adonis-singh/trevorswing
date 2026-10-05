@@ -679,6 +679,8 @@ public:
                 pos_ = hostMover_.ActorPosition();
                 setActorPos(pos_);
             }
+            // The hero manager batch 0x10bbd60 runs before the hero states (mover_lift.spec: hmm_upd before hero_update).
+            if (!hostMover_.crawling) hostMover_.liftUpdate(dt);
             trackerFrame();
             if (seedSwingTracker_) {
                 // The first trackerFrame represents the previous host frame. The recorded prior-frame context
@@ -1133,6 +1135,7 @@ private:
         std::memcpy(mover_, &heroMover_, sizeof mover_);
         hostMover_.world = world_;
         hostMover_.mover = &moverFull();
+        hostMover_.liftReset();
         surfaces_.reset();
         carry_ = {};
         hostMover_.surfaces = &surfaces_;
@@ -1261,7 +1264,7 @@ private:
                 &tracker(), &trackerHost_, &momentumCfg(),
                 zip_.speedStacks(), st::TmGet<uint32_t>(tm(), 0xae0) != 0, &lock_, input_.get(), world_,
                 &camera_.blender(), tun_->cfg, &zip_.stickLock(), &surfaces_, &camTarget_,
-                &stateLines_, &aim_, this, dodgeBinding_, &zip_.manager(), frame_};
+                &stateLines_, &aim_, this, dodgeBinding_, &zip_.manager(), frame_, &hostMover_.lifts};
     }
 
     void airFrame(float dt) {
@@ -1937,6 +1940,7 @@ private:
         std::memcpy(&f.moverHeight, mover_ + 0x6e0, 4);  // the host's probe is both 0x35139b0 and +0x6e0
         std::memcpy(&f.moverF6dc, mover_ + 0x6dc, 4);
         f.mover = mover_;
+        f.lifts = &hostMover_.lifts;
         f.stickDir = stickDir_;
         f.stickMag = stickMag_;
         f.tm = reinterpret_cast<msm2::launch::TmFields*>(reinterpret_cast<uint8_t*>(&tm()) + 0x6e0);
@@ -2177,7 +2181,7 @@ private:
         const bool swinging = move_ == Move::Swing;
         return {now_, dt_, frame_, xf_, moverVel(true), height, cam_, &tm(), input_.get(), this, &perch_.hunter(),
                 &camera_, &camTarget_, &camWorld_, &moverFull(), swinging,
-                swinging ? msm2::Swing_WorldAttachA(d()) : Vec3{}, &webs_};
+                swinging ? msm2::Swing_WorldAttachA(d()) : Vec3{}, &webs_, &hostMover_.lifts};
     }
 
     // WallHunter input update 0xf5d900. STAND-IN: no [cache+0x108] object (the anim transform is the actor's),

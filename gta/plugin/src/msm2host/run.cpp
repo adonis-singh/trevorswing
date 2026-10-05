@@ -458,7 +458,7 @@ struct HostRun::Impl::DriverEnv final : st::RunLifeEnv, st::RunTransitionsEnv, s
         else st::RunFrameEnv::SprintEffects(d, in);
     }
     void ComponentTick(float) override {}  // STAND-IN: 0x29ba030 driver batch
-    void LiftFeet(const Vec3&) override {}  // STAND-IN: HeroMoverManager feet
+    void LiftFeet(const Vec3& v) override { msm2::mover::SetCapsuleLift(m.hm.lifts, m.mv(), v, 0, 2.0f, 1, 0); }
     bool IsMaryJane() override { return false; }
     bool GotoActive() override { return false; }
     bool StickGate(const Vec3&) override { return true; }  // 0x144ec00: true without a look component target
@@ -517,7 +517,10 @@ struct HostRun::Impl::DriverEnv final : st::RunLifeEnv, st::RunTransitionsEnv, s
         }
         b &= 0xfd;
     }
-    void MoverManagerExit() override {}  // STAND-IN: 0x350c8e0
+    void MoverManagerExit() override {
+        msm2::mover::MoverLifts& l = m.hm.lifts;
+        msm2::mover::SetCapsuleLift(l, m.mv(), {0, 0, 0}, l.capsuleWorld, 0.0f, l.capsuleB1, l.capsuleCeiling);
+    }
     void ExitEffect() override {}
 
     // RunTransitionEnv

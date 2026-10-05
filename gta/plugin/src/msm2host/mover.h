@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "msm2/mover.h"
+#include "msm2/mover_lift.h"
 #include "msm2/wallcorner.h"
 #include "msm2/wallcrawl_surface.h"
 #include "surface.h"
@@ -156,6 +157,18 @@ public:
     void job();
     // The frame's dt for the states' mover calls before step() (0x29ba820).
     void frameDt(float dt) { dt_ = dt; }
+
+    // HeroMoverManager's offset channels +0xd18..+0xdb3 (msm2/mover_lift.h): the states' feet calls set them and
+    // liftUpdate (the hero manager batch 0x10bbd60's base update 0x350daf0, before the hero states) writes them into
+    // the mover. The batch's joint lift and capsule blend do not run: the host graph sends no
+    // HeroAnimMovePillTracksJoint and nothing hosted sets +0xef8. While crawling the crawl's settings (crawlStart) hold
+    // the words the update writes; the crawl's lift calls are not hosted, so the update waits for crawlEnd.
+    msm2::mover::MoverLifts lifts{};
+    // The constructor's block (0x350a950). STAND-IN for the radius block: the loaded standing mover's capsule radius
+    // (0x3ecccccc). MSM2's is the body size vf15 0x10b9ff0 selects (hero config 0x107c610, scale 0x107e0a0) by the hero
+    // actor's scale (0x350c760), which the host does not have: recorded radius targets 0x3ecccc88..0x3ecccccd.
+    void liftReset();
+    void liftUpdate(float dt);
     // The body as a collected frame at `pos` leaves it: the target there, the capsule's ends (+0x190..+0x1a4,
     // 0x3526510) and the body's history, so the next frame's body processor sees no change of shape.
     void seat(const Vec3& pos);

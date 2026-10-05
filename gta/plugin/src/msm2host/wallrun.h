@@ -63,6 +63,7 @@
 
 #include "msm2/ledge.h"
 #include "msm2/mover.h"
+#include "msm2/mover_lift.h"
 #include "msm2/state.h"
 #include "msm2/state_fall_enter.h"
 #include "msm2/state_idle.h"
@@ -147,7 +148,26 @@ struct WallRunFrame {
     bool swinging;            // the hero's state is HeroStateSwing
     Vec3 swingAnchor;         // its Swing_WorldAttachA 0x1339490 while swinging
     WebRopes* webs;           // [cache+0x2e8] Hero::HeroRopeManager
+    msm2::mover::MoverLifts* lifts;  // HeroMoverManager [cache+0xf0] +0xd18 (HostMover::lifts)
 };
+
+// The wall states' feet (0x350d190, 0x350d2f0, 0x350d030 with world 1, rate 0) on the hero's lift block.
+inline void wallRunFeet(const WallRunFrame& f, const Vec3& v) { msm2::mover::WallFeet(*f.lifts, *f.mover, v); }
+// HeroMoverManager 0x10ba910 then +0xd24, the capsule lift. 0x10ba910 also zeroes the settle blend +0xe98, which only
+// the settle 0x10bcb40 reads; the host does not run it.
+inline Vec3 wallRunManagerLift(const WallRunFrame& f) { return f.lifts->capsule; }
+// 0x14156a0: HeroMoverManager vf14 0x350ada0 (msm2::mover::ResetMoverOffsets) with rate t, from the wall states'
+// OnExits: the four channels' targets to zero at t. STAND-IN for its other two parts, which the host lacks: the body
+// size selection vf15 0x10b9ff0 (recorded wall-state selections keep the standing size; see HostMover::liftReset) and
+// the ground and turn defaults of the manager config +0x30..+0x5f (no hosted state changes those mover fields).
+inline void wallRunManagerExit(const WallRunFrame& f, float t) {
+    msm2::mover::MoverLifts& l = *f.lifts;
+    msm2::mover::MoverStandard& m = *f.mover;
+    msm2::mover::SetCapsuleLift(l, m, {0, 0, 0}, l.capsuleWorld, t, l.capsuleB1, l.capsuleCeiling);
+    msm2::mover::SetLift(l.probe, m.offset, m.worldOffset, {0, 0, 0}, l.probe.world, t, l.probe.b1);
+    msm2::mover::SetLift(l.lift3, m.offsetBC, m.worldBC, {0, 0, 0}, l.lift3.world, t, l.lift3.b1);
+    msm2::mover::SetLift(l.lift4, m.offsetE0, m.worldE0, {0, 0, 0}, l.lift4.world, t, l.lift4.b1);
+}
 
 // 0x119e1c0 / 0x119e210: the hero mover's +0x77c 0xa0 (bit 5 stops its gravity vf22), set by the processor base
 // OnEnter 0x1413870 of every wall run state and cleared by its OnExit 0x14138d0.

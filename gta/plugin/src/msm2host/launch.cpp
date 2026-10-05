@@ -33,6 +33,7 @@ namespace msm2host {
 namespace L = msm2::launch;
 namespace lg = msm2::ledge;
 namespace ag = msm2::animgraph;
+namespace mv = msm2::mover;
 using msm2::Mat3;
 using msm2::Quat;
 
@@ -110,6 +111,17 @@ Vec3 xformPoint(const Vec3& p, const Mat4& m) {
     return {p.x * m.r[0].x + p.y * m.r[1].x + p.z * m.r[2].x + m.r[3].x,
             p.x * m.r[0].y + p.y * m.r[1].y + p.z * m.r[2].y + m.r[3].y,
             p.x * m.r[0].z + p.y * m.r[1].z + p.z * m.r[2].z + m.r[3].z};
+}
+
+// With +0x500: hero component 0xc22b210's zero forms 0x350c8e0 / 0x350cab0 / 0x350c7e0 / 0x350cbb0 at rate 3 (the
+// capsule, probe, +0xe0 and +0xbc channels' targets to zero).
+void launchLiftsZero(const LaunchFrame& f) {
+    mv::MoverLifts& l = *f.lifts;
+    mv::MoverStandard& s = *reinterpret_cast<mv::MoverStandard*>(f.mover);
+    mv::SetCapsuleLift(l, s, {0, 0, 0}, l.capsuleWorld, 3.0f, l.capsuleB1, l.capsuleCeiling);
+    mv::SetLift(l.probe, s.offset, s.worldOffset, {0, 0, 0}, l.probe.world, 3.0f, l.probe.b1);
+    mv::SetLift(l.lift4, s.offsetE0, s.worldE0, {0, 0, 0}, l.lift4.world, 3.0f, l.lift4.b1);
+    mv::SetLift(l.lift3, s.offsetBC, s.worldBC, {0, 0, 0}, l.lift3.world, 3.0f, l.lift3.b1);
 }
 
 // The MoverStandard image's u32 at `off`: (v & keep) | set; returns the old value.
@@ -487,7 +499,7 @@ struct HostLaunch::Impl {
         void BaseExit() override {}
         uint8_t* Mover() override { return m.f->mover; }
         void MoverFlagsClear() override { moverBits(m.f->mover, 0x77c, ~0xa0u, 0); }
-        void MoverTimeScales() override {}  // STAND-IN: hero component 0xc22b210 not on the host
+        void MoverTimeScales() override { launchLiftsZero(*m.f); }
         void MoverUp(const Vec3& up) override { moverUp(m.f->mover, up); }
         void RiderRelease() override { m.host->RiderRelease(); }
         void TargetExit() override {}        // STAND-IN: no target path component 0xae9d900
@@ -754,7 +766,7 @@ struct HostLaunch::Impl {
         void FlightDoneMessage(uint32_t) override {}  // STAND-IN: no listener
         L::WarpEngine& Warp() override { return warp; }
         void TargetNotify() override {}     // no BendableLine component on LS LedgePaths
-        void MoverTimeScales() override {}  // STAND-IN: hero component 0xc22b210 not on the host
+        void MoverTimeScales() override { launchLiftsZero(*m.f); }
         const ag::Instance& layer0() {
             const ag::Instance* in = m.graph.Current(0);
             if (!in) throw std::logic_error("HostLaunch: root motion with layer 0 empty");
@@ -808,7 +820,16 @@ struct HostLaunch::Impl {
         bool CustomActor(const L::Entity*, uint32_t*) override { return false; }
         void Effect230() override {}
         void EnterMessages(const L::Entity*) override {}  // STAND-IN: no listener
-        void LiftFeet() override {}                       // STAND-IN: hero component 0xc22b210 not on the host
+        // 0x1399e70 with +0x500: 0x350d190(&v, 1, 0, 1, 0), 0x350d2f0, 0x350d030, 0x350d4b0(&v, 1, 0, 1), v = +0xd24.
+        void LiftFeet() override {
+            mv::MoverLifts& l = *m.f->lifts;
+            mv::MoverStandard& s = *reinterpret_cast<mv::MoverStandard*>(m.f->mover);
+            const Vec3 v = l.capsule;
+            mv::SetCapsuleLift(l, s, v, 1, 0.0f, 1, 0);
+            mv::SetLift(l.probe, s.offset, s.worldOffset, v, 1, 0.0f, 1);
+            mv::SetLift(l.lift4, s.offsetE0, s.worldE0, v, 1, 0.0f, 1);
+            mv::SetLift(l.lift3, s.offsetBC, s.worldBC, v, 1, 0.0f, 1);
+        }
         void ClearTracker8() override {}
         void PathNotify(const L::Entity*) override {}  // no BendableLine component on LS LedgePaths
         void HeroCompA0() override {}

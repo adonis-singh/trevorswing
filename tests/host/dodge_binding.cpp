@@ -1128,7 +1128,9 @@ void lifecycle(const char* graph, const char* assets, const AirTuning& air, cons
     World world;
     msm2::zip::WebZipManager zip{};
     zip.reset = zip.reset_b = -1;
+    msm2::mover::MoverLifts lifts = msm2::mover::InitialLifts();
     AirFrame f{};
+    f.lifts = &lifts;
     f.now = 100; f.dt = 1.0f / 30; f.xf = camera.matrix(); f.camera = camera.matrix();
     f.vel = {0, 1, 12}; f.camForward = f.stickDir = {0, 0, 1};
     f.mover = mover; f.tracker = &tracker; f.trackerHost = &trackerHost; f.momentum = &momentumConfig;

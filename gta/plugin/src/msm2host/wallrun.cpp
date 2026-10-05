@@ -317,7 +317,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     Vec3 SideAxis() override { unreachable("side-step record"); }
     bool VolumeUpSpeed(float*) override { unreachable("override volume"); }
     void MoverClearFlag() override { mover.flags154 &= ~1u; }
-    void MoverFeet(const Vec3&) override {}       // STAND-IN: HeroMoverManager feet
+    void MoverFeet(const Vec3& v) override { wallRunFeet(*f, v); }
     void CameraPush(const Vec3& v) override { cameraBack(v, 0); }
     void CameraClearE64() override { cam().controller().swingcam.aim_off = 0; }
     void SendMotion(const wr::WallRunMessage& m) override { wr::Receive(remote, m, *this); }
@@ -328,8 +328,8 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     bool WallTransform(uint32_t, Mat4*, Vec3*) override { return false; }
     void ProbeSetWall(const Vec3&, const Vec3& normal, const Vec3& disp) override { probe.setWall(normal, disp, false); }
     void Cache2d8Enter() override {}
-    bool ManagerVelocity(Vec3* v) override {  // STAND-IN: near zero on every recorded call
-        *v = {0.0f, 0.0f, 0.0f};
+    bool ManagerVelocity(Vec3* v) override {
+        *v = wallRunManagerLift(*f);
         return true;
     }
     uint8_t AssistSelector() override { return (tm().f7ff >> 2) & 1; }  // 0x11389b0: TM +0x7ff bit 2
@@ -439,7 +439,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     void ClearD8870() override {}
     void MoverSetFlag(uint32_t bit) override { mover.flags154 |= bit; }
     void MoverClearFlag(uint32_t bit) override { mover.flags154 &= ~bit; }
-    void ManagerExit(float) override {}
+    void ManagerExit(float t) override { wallRunManagerExit(*f, t); }
     // 0x1060790(c, &zero): see CameraEnter.
     void CameraExit() override {
         cam().targetState().src.flags &= 0x5f;
@@ -856,7 +856,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         void Cache2d8Exit() override {}
         Vec3 CameraPoint() override { return row(m.f->cameraTarget->matrix(), 3); }
         float Clearance() override { return m.wprobe.clearance; }
-        void Feet(const Vec3&) override {}  // STAND-IN: HeroMoverManager feet
+        void Feet(const Vec3& v) override { wallRunFeet(*m.f, v); }
         void RegisterEvent() override {}    // HostWallRun::batch runs the camera update callback each frame
         bool ClipPlaying() override { return !m.graph.NearEnd(0.0f, 0); }  // graph +0xa0 bit 0 is set on the host
         float AnimTime() override { return m.graph.LayerTime(0); }
@@ -874,7 +874,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
             m.cameraBack(back, 0);
         }
         void CameraHintClear() override { m.cameraBackClear(); }
-        void ManagerExit(float) override {}
+        void ManagerExit(float t) override { wallRunManagerExit(*m.f, t); }
         float ActorEvent(uint32_t hash) override { return event(hash); }
         const void* CollResult(const uint32_t* handle) override {
             auto it = read.find(*handle);
@@ -955,7 +955,10 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
             m.ProbeSetWall(point, normal, disp);
         }
         void Cache2d8Enter() override {}
-        bool ManagerFeet(Vec3*) override { return false; }  // STAND-IN: no HeroMoverManager
+        bool ManagerFeet(Vec3* v) override {
+            *v = wallRunManagerLift(*m.f);
+            return true;
+        }
         void WallInfo(const Vec3& n, const Vec3& v) override { m.h->trackerWallInfo(n, v, nullptr); }
         uint64_t MessageDesc(const char*) override { return 0; }
         bool AssistLocked() override { return m.AssistLocked(); }
@@ -989,7 +992,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         const void* Platform(uint32_t) override { return nullptr; }
         Vec3 PlatformVelocity(const void*) override { unreachable("idle ground platform"); }
         float Clearance() override { return m.wprobe.clearance; }
-        void Feet(const Vec3&) override {}  // STAND-IN: HeroMoverManager feet
+        void Feet(const Vec3& v) override { wallRunFeet(*m.f, v); }
         bool HeroConfigB0(float* v) override {
             std::memcpy(v, reinterpret_cast<const uint8_t*>(&m.t->run) + 0xb0, 4);
             return true;
@@ -1069,11 +1072,10 @@ struct HostWallRun::Impl::AssistHost final : wr::AssistCalls {
     bool TmAssistLocked() override { return (f->tm->f7ff >> 5) & 1; }
     float MoverHeight() override { return f->mover->heightAbove; }
     float MoverHeightB() override { return f->mover->validB ? f->mover->heightB : msm2::FloatFromBits(0x7149f2ca); }
-    // STAND-IN: HeroMoverManager's lifts (port/mover/lift.cpp) are not hosted; the host mover's capsule offset and
-    // radius stand in for its capsule lift +0xd24 and radius target +0xd98 (recorded: lifts up to 0.45 m in the wall
-    // states, radius target 0.39999995 or 0.39999998).
-    Vec3 ManagerCapsuleLift() override { return f->mover->capsule.offset; }
-    float ManagerRadius() override { return f->mover->capsule.radius; }
+    // HeroMoverManager's capsule lift +0xd24 and radius target +0xd98 (HostMover::lifts; the radius target is its
+    // STAND-IN, see HostMover::liftReset).
+    Vec3 ManagerCapsuleLift() override { return f->lifts->capsule; }
+    float ManagerRadius() override { return f->lifts->radiusTarget; }
     uint32_t IssueSweep(const Vec3& from, const Vec3& to, float radius) override {
         RayHit h{};
         AssistSweep q{};

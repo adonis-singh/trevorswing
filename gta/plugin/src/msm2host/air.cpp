@@ -829,7 +829,12 @@ public:
     void TrickRewardExit() override {}
     void Obj1b8Exit() override { unhosted("driver OnExit: [cache+0x1b8]"); }
     double Now() override { return f_.now; }
-    void MoverManagerExit() override { unhosted("driver OnExit: HeroMoverManager"); }
+    // 0x350c8e0([cache+0xf0], 0.0f): the capsule lift's target to zero at once.
+    void MoverManagerExit() override {
+        msm2::mover::MoverLifts& l = *f_.lifts;
+        msm2::mover::SetCapsuleLift(l, *reinterpret_cast<msm2::mover::MoverStandard*>(f_.mover), {0, 0, 0},
+                                    l.capsuleWorld, 0.0f, l.capsuleB1, l.capsuleCeiling);
+    }
     void DeactivateHandle(uint32_t) override {}
     bool MovingSurfaceRiderExit() override { return false; }
     void WingsuitManagerExit() override {}
@@ -1013,7 +1018,11 @@ public:
     const MotionMover& Mover() override { return mover_; }
     const ActorTransform& Transform() override { return xf_; }
     Mat4 Joint(uint32_t) override { return identity(); }  // STAND-IN: no skeleton; feet at the origin
-    void LiftFeet(const Vec3&) override {}
+    // 0x350d190([cache+0xf0], &v, 1, 2.0f, 1, 0)
+    void LiftFeet(const Vec3& v) override {
+        msm2::mover::SetCapsuleLift(*f_.lifts, *reinterpret_cast<msm2::mover::MoverStandard*>(f_.mover), v, 1, 2.0f, 1,
+                                    0);
+    }
     // Fall 0x12d3750; Jump and SwingJump 0x12ed170 (vf19 0x12e9910).
     void Vf45(float dt) override {
         DiveEnv e(*this);
@@ -1472,7 +1481,7 @@ void AirDriver::exitDriver(uint32_t next, const AirFrame& f) {
     // (nothing it runs reads them); the moving-surface landing event has no listener.
     const AirExitObjects o{nullptr, nullptr, &anim_.heroGraph().flags48, nullptr,
                            reinterpret_cast<TraversalTrackerExit*>(f.tracker),
-                           reinterpret_cast<uint8_t*>(&tm_) + 0xae0, false, false, nullptr, &f.xf};
+                           reinterpret_cast<uint8_t*>(&tm_) + 0xae0, false, f.lifts != nullptr, nullptr, &f.xf};
     if (fall_)
         FallDriverOnExit(as<FallDriver>(), next, o, env);
     else if (dodge_) {

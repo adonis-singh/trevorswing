@@ -19,6 +19,7 @@
 
 #include "msm2/abilities_dive.h"
 #include "msm2/ability_lock.h"
+#include "msm2/mover_lift.h"
 #include "msm2/state_air.h"
 #include "msm2/state_air_motion.h"
 #include "msm2/dodge_config.h"
@@ -152,6 +153,7 @@ struct AirFrame {
     AirDodgeBinding* dodge = nullptr;     // borrowed native component/services; absent until actor creation
     msm2::zip::WebZipManager* zipManager = nullptr;
     uint32_t frame = 0;  // frame counter 0xc10e708
+    msm2::mover::MoverLifts* lifts = nullptr;  // HeroMoverManager [cache+0xf0] +0xd18 (HostMover::lifts)
 };
 
 // Required native actor boundary, borrowed for the traversal's lifetime. A real HeroDodgeManager must be

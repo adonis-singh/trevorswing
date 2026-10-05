@@ -35,6 +35,7 @@
 #include "msm2/launch.h"
 #include "msm2/launch_camera.h"
 #include "msm2/launch_tm.h"
+#include "msm2/mover_lift.h"
 #include "msm2/ledge.h"
 #include "traversal.h"
 
@@ -63,6 +64,7 @@ struct LaunchFrame {
     float moverF6dc;             // mover +0x6dc
     // MoverStandard image: the processor writes +0x104, +0x154 (bits 0, 18), +0x5f4..+0x617 and +0x77c (0xa0, 0x200).
     uint8_t* mover;
+    msm2::mover::MoverLifts* lifts;  // hero component 0xc22b210, HeroMoverManager +0xd18 (HostMover::lifts)
     Vec3 stickDir;               // StickWorldDirection 0x144e060 (dead zone 0.02)
     float stickMag;
     msm2::launch::TmFields* tm;  // HTM +0x6e0..+0xa30: hero matrix, velocity, flags, the transition's frame

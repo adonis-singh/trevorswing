@@ -115,7 +115,7 @@ struct HostWallRunLeap::Impl final : wr::WallRunLeapTransitionCalls, wr::WallRun
     void BaseExit() override {}
     void LaunchRumble() override {}
     void Move(const Vec3& disp, const Vec3& facing) override { h->MoverMove(disp, facing); }
-    void Feet(const Vec3&) override {}  // STAND-IN: HeroMoverManager feet
+    void Feet(const Vec3& v) override { wallRunFeet(f(), v); }
     float TimeInPhase() override { return graph.LayerTime(0); }
     // 0x1414080: wall run config (0x107dd60) +0xb0.
     float HandReach() override {

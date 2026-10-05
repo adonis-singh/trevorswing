@@ -113,6 +113,13 @@ private:
 const Mat4 kCamera = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 3, -6, 1}}};
 
 HeroCamera* heroCamera = nullptr;
+// The hero's HeroMoverManager lift block, as HostMover::liftReset leaves it at each run's start (the standing radius
+// 0x3ecccccc). The test runs no mover job, so its update 0x350daf0 does not run: the wall states' feet snap (rate 0).
+msm2::mover::MoverLifts heroLifts{};
+void resetLifts() {
+  heroLifts = msm2::mover::InitialLifts();
+  msm2::mover::SetRadius(heroLifts, msm2::FloatFromBits(0x3ecccccc), 0.0f);
+}
 
 // The hero's web lines, new for each flight: HeroSwingConfig from the .tst and the sway tuning.
 const uint8_t* swingConfig = nullptr;
@@ -245,6 +252,9 @@ Mat4 heroMatrix(const Vec3& p, const Vec3& fwd) {
 
 struct Run {
   int startFrame = -1, exitFrame = -1, wallFrames = 0, farFrames = 0;
+  // HeroMoverManager's capsule lift +0xd24 over the wall frames (the feet, world space) and the mover's copy of it.
+  float liftMin = 1e30f, liftMax = 0.0f;
+  bool liftInMover = true;
   float startY = 0, topY = 0, maxZ = -1e30f, minZ = 1e30f, minX = 1e30f, maxX = -1e30f;
   int ledgeFrame = -1, ledgeFrames = 0;  // wall run frames with contour 1's result ok
   float ledgeHeroY = 0;
@@ -351,6 +361,7 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
   ih.cam = cameraYawed(s.camYaw);
   st::TransitionManager tm{};
   wr.reset();
+  resetLifts();
   Vec3 pos = {0.0f, 6.0f, -5.0f}, vel = s.vel, fwd = {0, 0, 1};
   if (s.seeded) pos.z = -0.6f;
   const float dt = 1.0f / 30.0f;
@@ -407,7 +418,7 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
     heroCamera->hero = hero;
     WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), ih.cam, &tm, &input, &ih, &lh,
                    &heroCamera->cam, heroCamera, &heroCamera->world, &heroCamera->mover,
-                   s.swinging && r.startFrame < 0, s.anchor, webs.get()};
+                   s.swinging && r.startFrame < 0, s.anchor, webs.get(), &heroLifts};
     bool moving = false;
     const bool wasJumping = wr.jumping(), wasIdle = wr.idle(), wasAnimTo = wr.animToWallRun(), wasLeap = wr.leaping(),
                wasCorner = wr.cornerHook(), wasTopMount = wr.topMount(), wasAnimEntry = wr.animEntry(),
@@ -509,6 +520,11 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
       vel = m.disp * (1.0f / dt);
       fwd = m.facing;
       r.wallFrames++;
+      const msm2::Vec3 lift = heroLifts.capsule;
+      const float liftLen = std::sqrt(lift.x * lift.x + lift.y * lift.y + lift.z * lift.z);
+      r.liftMin = std::fmin(r.liftMin, liftLen), r.liftMax = std::fmax(r.liftMax, liftLen);
+      r.liftInMover &= std::memcmp(&heroCamera->mover.capsule.offset, &lift, sizeof lift) == 0 &&
+                       heroCamera->mover.capsule.worldOffset == 1;
       r.topY = std::fmax(r.topY, pos.y);
       r.maxZ = std::fmax(r.maxZ, pos.z);
       r.minZ = std::fmin(r.minZ, pos.z);
@@ -575,6 +591,7 @@ RangedRun ranged(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& i
   InputHost ih;
   st::TransitionManager tm{};
   wr.reset();
+  resetLifts();
   Vec3 vel{}, fwd = {0, 0, 1};
   const float dt = 1.0f / 30.0f;
   double now = 100.0;
@@ -608,7 +625,7 @@ RangedRun ranged(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& i
 
     heroCamera->hero = hero;
     WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), ih.cam, &tm, &input, &ih, &lh,
-                   &heroCamera->cam, heroCamera, &heroCamera->world, &heroCamera->mover, false, {}, webs.get()};
+                   &heroCamera->cam, heroCamera, &heroCamera->world, &heroCamera->mover, false, {}, webs.get(), &heroLifts};
     bool moving = false;
     if (i == 0) {
       r.requested = wr.requestLedge(e, 0.35f, 1.0f, false, f, h);
@@ -672,6 +689,7 @@ CrawlRun crawl(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, t
   static msm2::wallcorner::Hunter corner;
   msm2::wallcorner::construct(corner);
   wr.reset();
+  resetLifts();
   Vec3 pos = {0.0f, 8.0f, -0.45f}, vel = {0.0f, 1.0f, 0.0f};
   const float dt = 1.0f / 30.0f;
   double now = 200.0;
@@ -705,7 +723,7 @@ CrawlRun crawl(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, t
     msm2::ledge::HunterFrame(lh, pos, {0, 1, 0}, lw, lw);
     heroCamera->hero = hero;
     WallRunFrame f{now, dt, uint32_t(i), hero, vel, 8.0f, kCamera, &tm, &input, &ih, &lh, &heroCamera->cam, heroCamera,
-                   &heroCamera->world, &heroCamera->mover, false, {}, webs.get()};
+                   &heroCamera->world, &heroCamera->mover, false, {}, webs.get(), &heroLifts};
 
     if (r.requestFrame < 0) {
       if (wr.requestFromCrawl({0, 0, 1}, corner, f, h, &r.q)) {
@@ -778,6 +796,16 @@ int main(int argc, char** argv) {
   k.eq_u32(a.wallFrames >= 20, 1, "wall run lasts 20 frames", 0);
   k.eq_u32(a.topY > a.startY + 3.0f, 1, "hero runs up the face", 0);
   k.eq_u32(a.maxZ < 0.0f && a.farFrames == 0, 1, "hero stays at the face", 0);
+  // WallRunMove's Motion snaps the feet (0x350d190 / 0x350d2f0 / 0x350d030, world, rate 0) into the mover, from 0 at
+  // the entry up to the recorded 0.45 m. Its OnExit's vf14 0x350ada0 (ManagerExit(4)) sends every channel's target to zero at 4 / s.
+  const msm2::Vec3 exitTarget = heroLifts.capsuleTarget;
+  std::printf("run lifts: capsule lift %.3f..%.3f m, in the mover %d; after the exit target (%.2f, %.2f, %.2f) rate "
+              "%.1f\n", a.liftMin, a.liftMax, a.liftInMover, exitTarget.x, exitTarget.y, exitTarget.z,
+              heroLifts.capsuleRate);
+  k.eq_u32(a.liftMax > 0.26f && a.liftMax < 0.46f && a.liftInMover, 1, "the wall run's feet lift the capsule", 0);
+  k.eq_u32(exitTarget.x == 0 && exitTarget.y == 0 && exitTarget.z == 0 && heroLifts.capsuleRate == 4.0f &&
+               heroLifts.probe.rate == 4.0f && heroLifts.lift4.rate == 4.0f,
+           1, "the wall run's OnExit zeroes the lifts at 4 / s", 0);
   k.eq_u32(a.exitFrame >= 0, 1, "wall run ends", 0);
   k.eq_u32(h.locks, 0, "ability lock released", 0);
   k.eq_u32(a.clearMax == 4.0f, 1, "the probe measures 4 m clear behind the hero", 0);

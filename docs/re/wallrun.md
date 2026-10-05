@@ -843,8 +843,8 @@ record 0xf65510 reads its candidates.
   checks, 0 mismatches.
 - Host: HostWallRun runs phase 0 in hunterFrame and phase 3 in probeFrame on World::sweep (resolved at issue,
   collected the next frame), wakes it when the probe's wall state (macro bit 4) turns on, no database entries.
-  STAND-IN: HeroMoverManager's lifts are not hosted; the host mover's capsule offset and radius stand in for +0xd24
-  and +0xd98 (recorded: 0.39999995 / 0.39999998 and lifts up to 0.45 m in wall states).
+  Hosted: +0xd24 and +0xd98 are HostMover::lifts (the radius target is its STAND-IN standing radius, see
+  HostMover::liftReset; recorded 0.39999995 / 0.39999998 and lifts up to 0.45 m in wall states).
 
 ## TransitionWallRunInnerCorner TM +0x5e0 0x1128a70(tm, &normal, &vel_dir, run_dist) (ported, port/wallrun/innercorner.cpp, exe oracle; hosted)
 

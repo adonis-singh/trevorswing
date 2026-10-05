@@ -404,8 +404,8 @@ Ported: port/mover/history.cpp; tests/mover/history_oracle.cpp (1M speed, 1M vel
   frame of falls_landings has +0x89, +0xb8 and +0x100 set, as that call leaves them.
 
 Ported: port/mover/lift.cpp; tests/mover/lift_oracle.cpp (300k chains of setters, radius, body size and update
-against the exe), tests/mover/lift_replay.cpp (mover_lift.spec). Not hosted yet: which of the ~40 setter callers run in the
-recorded sessions comes from mover_lift.spec.
+against the exe), tests/mover/lift_replay.cpp (mover_lift.spec). Hosted (claude-groundexit 10-05): HostMover::lifts with the
+non-crawl callers (wall run, air, run, launch); PENDING "Hero mover lift block" lists what stays a STAND-IN.
 
 ### Hero lift reset and capsule blend
 

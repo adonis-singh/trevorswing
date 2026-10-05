@@ -65,3 +65,38 @@ same request / groundEnter path.
 Also: ground_host, wallrun_host 126/0, run_host, air_host, perch_takeoff_host, beam_host, launch_host,
 wallcrawl_host, crest_host, sprint_mount_host, state_run_request_oracle, math_oracle PASS; zip_host fails on
 zip_host_aim (0 checks: the test set has no aim hook), unrelated to this change.
+
+## 2026-10-05 HeroMoverManager lift channels hosted
+
+`HostMover::lifts` (msm2::mover::MoverLifts, manager +0xd18..+0xdb3): liftReset at the mode entry (the constructor
+block 0x350a950 with the standing mover's radius and push speed), liftUpdate (0x350daf0) at the top of every
+non-crawl frame, before the hero states (mover_lift.spec: hmm_upd precedes hero_update). Callers hosted, with the
+arguments the port headers / disassembly give:
+
+| Caller | Call |
+|---|---|
+| WallRunMove Motion, Idle, ToLedge, Leap, AnimEntry feet | WallFeet: 0x350d190 / 0x350d2f0 / 0x350d030 (v, world 1, rate 0, b1 1) |
+| WallRunMove ManagerVelocity, Idle ManagerFeet | 0x10ba910 then +0xd24 |
+| Wall states' OnExit / ToLedge / AnimEntry ManagerExit(4) | vf14 0x350ada0's channel part: four targets to zero at 4/s |
+| Jump/Fall motion (0x12f05c3) LiftFeet | 0x350d190(v, 1, 2.0, 1, 0) |
+| Jump/Fall OnExit (o.moverManager now set) | 0x350c8e0(0) |
+| Run motion LiftFeet / Run OnExit | 0x350d190(v, 0, 2.0, 1, 0) / 0x350c8e0(0) |
+| Point launch processor OnEnter with +0x500 (0x1399e70 at 0x139a5ed) | 0x350d190, 0x350d2f0, 0x350d030, 0x350d4b0 (v = +0xd24, world 1, rate 0, b1 1) |
+| Point launch MoverTimeScales (+0x500) | zero forms 0x350c8e0 / cab0 / c7e0 / cbb0 at 3.0 |
+| Steering assistant | reads +0xd24 and +0xd98 |
+
+Not hosted, named: the radius block's target (native: the body size vf15 0x10b9ff0 selects from the hero config
+0x107c610 with scale 0x107e0a0, times the hero actor's scale 0x350c760; recorded radius targets per session
+0x3ecccc88..0x3ecccccd; recorded body-size requests in swing_walls / peter_wallcrawl: standing (0.86, 1.3, 0.4, 1, 50,
+0.18) 1703 times from 0x10ba1e5, crawl (0.3, 0.775, 0.025, 0.3, 50, 0.12) 87 from 0x10ba14b); vf14's body selection
+and ground / turn defaults (manager config +0x30..+0x5f; no hosted state changes those mover fields); the joint
+lift, capsule blend 0x10bc630 and settle 0x10bcb40 (nothing hosted arms them); the generic root mover BotBase vf48
+(0x32813c6 / 0x328142d zero forms) and the unidentified batch 0x12cfbf0 -> 0x12d0700 feet (ground 117, dodge 28
+calls); the crawl's callers (Grasp, Enter, LeaveCrawl, ToJump, FromWallRun body size / radius snap / HeroMove,
+OnExits; claude-wallcrawl), so the update pauses while crawling (the crawl's settings own those mover words) and a
+wall run that hands over to the crawl leaves its last feet in the mover until the crawl ends.
+
+Tests: wallrun_host 128/0 (new: the wall run's feet lift the capsule 0..0.45 m, in the mover, world; its OnExit
+zeroes every channel at 4/s), lift_oracle 30,000 chains 0 mismatches, groundexit_host 7/7 (same hand-backs),
+ground_host, run_host, air_host, perch_takeoff_host, beam_host, launch_host, wallcrawl_host, crest_host,
+sprint_mount_host, dodge_binding PASS.

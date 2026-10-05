@@ -179,6 +179,18 @@ void HostMover::SetActorRotation(const msm2::Mat3& r) {
     for (int i = 0; i < 3; ++i) actor.r[i] = {r.r[i].x, r.r[i].y, r.r[i].z, actor.r[i].w};
 }
 
+void HostMover::liftReset() {
+    lifts = mv::InitialLifts();
+    mv::SetRadius(lifts, mover->capsule.radius, 0.0f);
+    std::memcpy(&lifts.pushSpeed, &mover->capsule.pushSpeed, 4);
+}
+
+// The ceiling clamp reads the actor's scales; the hero entity's scale is 1 (SetActorRotation).
+void HostMover::liftUpdate(float dt) {
+    const mv::LiftActor a{actor, {1.0f, 1.0f, 1.0f}};
+    mv::UpdateLifts(lifts, *mover, &a, dt);
+}
+
 void HostMover::place(const Vec3& pos) {
     mv::MoverStandard& m = *mover;
     m.position = m.queued = m.smoothTarget = pos;

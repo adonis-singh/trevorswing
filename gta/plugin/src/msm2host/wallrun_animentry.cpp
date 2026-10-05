@@ -107,10 +107,10 @@ struct HostWallRunAnimEntry::Impl final : wr::WallRunAnimEntryCalls, wr::WallRun
         std::memcpy(cam().managerBytes() + 0x148, &off, sizeof off);
     }
     float Clearance() override { return h->WallProbe().clearance; }
-    void Feet(const Vec3&) override {}  // STAND-IN: HeroMoverManager feet
+    void Feet(const Vec3& v) override { wallRunFeet(f(), v); }
     void RegisterEvent() override {}    // batch() runs the event each frame
     void CameraHintClear() override { std::memset(cam().managerBytes() + 0x13c, 0, 0xc); }
-    void ManagerExit(float) override {}
+    void ManagerExit(float t) override { wallRunManagerExit(f(), t); }
     void CameraMove(const Vec3& target) override { f().cameraTarget->at(target, 0); }
     const wr::WallRunAnimEntry& Remote() override { return p; }
     // The processor entered with the driver.
