@@ -1566,7 +1566,8 @@ def encode_pair(out: Path, ss: list[int], mv: dict, gv: dict, mframes, gframes, 
     return written
 
 
-def render(gdir: Path, name: str, s_from: int | None, s_to: int | None, out: Path | None) -> None:
+def render(gdir: Path, name: str, s_from: int | None, s_to: int | None, out: Path | None,
+           diagnostic: bool = False) -> None:
     meta = json.loads((gdir / f"sbs_{name}.json").read_text())
     cfg = meta  # The capture freezes its actual source, controls, seed and window.
     lsrc = ROOT / cfg["msm2"]
@@ -1584,7 +1585,7 @@ def render(gdir: Path, name: str, s_from: int | None, s_to: int | None, out: Pat
     missing = {"msm2": [s for s in ss if s not in mv], "host": [s for s in ss if s not in gv]}
     if any(missing.values()):
         raise RuntimeError(f"incomplete paired reference/host frames: {json.dumps(missing)}")
-    out = out or gdir / f"sbs_{name}.mp4"
+    out = out or gdir / f"sbs_{name}{'_diagnostic' if diagnostic else ''}.mp4"
     def events(track: dict) -> list:
         ev = []
         for s in range(s_from, s_to):
@@ -1603,11 +1604,14 @@ def render(gdir: Path, name: str, s_from: int | None, s_to: int | None, out: Pat
     out.with_name(out.stem + "_render.json").write_text(json.dumps(info, indent=1))
     if not info["checks"]["pass"]:
         raise RuntimeError(f"checks failed: {json.dumps(info['checks'])}")
-    if not info["sbs_diff"]["pass"]:
+    # A failing comparison only renders as a labeled diagnostic, never as a READY candidate.
+    info["diagnostic"] = not info["sbs_diff"]["pass"]
+    if info["diagnostic"] and not diagnostic:
         raise RuntimeError(f"MSM2 comparison failed; details in {out.with_name(out.stem + '_render.json')}")
     mframes = decode(lsrc / "video.mp4", sorted(set(mv[s] for s in ss)))
     gframes = decode(gdir / f"sbs_{name}.mkv", sorted(set(gv[s] for s in ss)))
-    encoded = encode_pair(out, ss, mv, gv, mframes, gframes, mt, gt, ltitle, "Host build: Trevor in GTA V",
+    encoded = encode_pair(out, ss, mv, gv, mframes, gframes, mt, gt, ltitle,
+                          "Host build: Trevor in GTA V" + (" [DIAGNOSTIC]" if info["diagnostic"] else ""),
                           lshort, s_from, s_to, entry, dts=msm2_dts(cfg))
     info.update(encoded_frames=encoded, sheet=str(out.with_name(out.stem + "_sheet.png")))
     feelcheck.contact_sheet(out, encoded, Path(info["sheet"]))
@@ -1680,6 +1684,8 @@ def main() -> None:
     v.add_argument("--from", dest="s_from", type=int)
     v.add_argument("--to", dest="s_to", type=int)
     v.add_argument("--out", type=Path)
+    v.add_argument("--diagnostic", action="store_true",
+                   help="encode even when the MSM2 comparison fails, labeled DIAGNOSTIC (never a READY candidate)")
     n = sub.add_parser("render-engine", help="Real MSM2 left, standalone --frames-every 1 output right")
     n.add_argument("output", type=Path, help="tse_game output with invocation.json and actual frames")
     n.add_argument("--out", type=Path)
@@ -1738,7 +1744,7 @@ def main() -> None:
     elif a.cmd == "render-engine":
         render_engine(a.output.resolve(), a.out.resolve() if a.out else None)
     else:
-        render(Path(a.session).resolve(), a.config, a.s_from, a.s_to, a.out)
+        render(Path(a.session).resolve(), a.config, a.s_from, a.s_to, a.out, a.diagnostic)
 
 
 if __name__ == "__main__":
