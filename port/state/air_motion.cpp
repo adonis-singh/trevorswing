@@ -2,6 +2,7 @@
 #include "msm2/state_air_motion.h"
 #include "msm2/state_air_dodge.h"
 #include "msm2/state_jump_dodge.h"
+#include "msm2/state_melee_air.h"
 
 namespace msm2::state {
 namespace {
@@ -26,6 +27,8 @@ struct Ctx {
   AirDodgeMotionCalls* adc = nullptr;
   JumpDodgeTail* jd = nullptr;  // HeroStateJumpDodgeLocal: vf22/vf46/vf52/vf56/vf57/vf59/vf60/vf61 overrides
   JumpDodgeMotionCalls* jdc = nullptr;
+  MeleeAirTail* ma = nullptr;  // HeroStateMeleeAirLocal: vf40/vf46/vf48/vf56/vf57/vf58 overrides
+  MeleeAirMotionCalls* mac = nullptr;
 };
 
 template <class R, class Fn>
@@ -66,12 +69,18 @@ bool Vf46Base(Ctx& c) {
 }
 bool Vf46(Ctx& c) {
   if (c.dodge) return Traced<bool>(c, 0x1388960, [] { return false; });
+  if (c.ma) {
+    return Traced<bool>(c, 0x1245220, [&] {
+      return sf(c.mac->TimeInPhase()) >= sf(c.ma->controlTime) && Vf46Base(c);
+    });
+  }
   if (c.jd) return Traced<bool>(c, 0x12e31a0, [&] { return JumpDodgeVf46(*c.jd, [&] { return Vf46Base(c); }); });
   return Vf46Base(c);
 }
 
 // vf58 0x12ee9f0: keep the facing of +0x144.
 bool Vf58(Ctx& c) {
+  if (c.ma) return Traced<bool>(c, 0x1245f20, [] { return false; });
   return Traced<bool>(c, 0x12ee9f0, [&] { return !Vf46(c) || AnyAbove(c.d.f198, 1e-4f); });
 }
 
@@ -112,6 +121,12 @@ Vec3 Vf49(Ctx& c) {
 
 // vf40 0x12eb0e0: extra velocity decay.
 void Vf40(Ctx& c, float dt) {
+  if (c.ma) {
+    c.env.Enter(0x12451a0);
+    const bool own = MeleeAirVf40(c.d, *c.ma, dt);
+    c.env.Leave(0x12451a0, nullptr, 0);
+    if (own) return;
+  }
   c.env.Enter(0x12eb0e0);
   AirMotionDriver& d = c.d;
   Vec3 v = d.vel;
@@ -530,8 +545,25 @@ Vec3 Vf56Dodge(Ctx& c, const Vec3& dir, float mag, const Vec3& disp, float spd, 
 }
 
 // HeroStateFallLocal vf56 0x12d3330.
+// HeroStateMeleeAirLocal vf56 0x1245250 (no target): the base along the heading, plus the speed records' travel.
+Vec3 Vf56MeleeAir(Ctx& c, float mag, const Vec3& disp, float spd, float cp, float dt) {
+  struct Calls final : MeleeAirVf56Calls {
+    Ctx& c;
+    const Vec3& disp;
+    float spd, cp, dt;
+    Calls(Ctx& c, const Vec3& disp, float spd, float cp, float dt) : c(c), disp(disp), spd(spd), cp(cp), dt(dt) {}
+    bool Paused() override { return c.mac->Paused(); }
+    Vec3 Base(const Vec3& dir, float mag) override { return Vf56Base(c, dir, mag, disp, spd, cp, dt); }
+    bool ProcessorStop() override { return c.mac->ProcessorStop(); }
+    bool VerticalOffset(float* dy) override { return c.mac->VerticalOffset(dy); }
+    bool Cushion(float t, Vec3* d) override { return c.mac->Cushion(t, d); }
+  } calls(c, disp, spd, cp, dt);
+  return Traced<Vec3>(c, 0x1245250, [&] { return MeleeAirVf56(c.d, *c.ma, mag, dt, calls); });
+}
+
 Vec3 Vf56(Ctx& c, const Vec3& dir, float mag, const Vec3& disp, float spd, float cp, float dt) {
   if (c.dodge) return Vf56Dodge(c, dir, mag, disp, spd, cp, dt);
+  if (c.ma) return Vf56MeleeAir(c, mag, disp, spd, cp, dt);
   if (c.ad) {
     return Traced<Vec3>(c, 0x12bf7b0, [&] {
       return Vf60(c, AirDodgeDisplacement(c.d, *c.ad, dir, dt, c.adc->TimeInPhase()), dt);
@@ -625,6 +657,8 @@ Vec3 Vf57OverLedge(Ctx& c, const Vec3& dir, float mag, const Vec3& v) {
 
 // vf48 0x12ed250: facing from the anim root rotation.
 FacingFlag Vf48(Ctx& c, const Vec3& facing) {
+  // HeroStateMeleeAirLocal vf48 0x1245d30: the turn flag with a target's motion; nothing without one.
+  if (c.ma) return Traced<FacingFlag>(c, 0x1245d30, [&] { return FacingFlag{facing, false}; });
   return Traced<FacingFlag>(c, 0x12ed250, [&] {
     AirMotionDriver& d = c.d;
     FacingFlag r{facing, false};
@@ -775,7 +809,8 @@ void Motion(Ctx& c, float dt) {
     } else if (c.jd) {
       facing = Traced<Vec3>(c, 0x12e2ee0, [&] { return JumpDodgeFacing(d, c.env.Mover(), v); });
     } else {
-      facing = c.ol ? Vf57OverLedge(c, dir, mag, v) : Vf57(c, dir, mag, v);
+      facing = c.ma ? Traced<Vec3>(c, 0x1245be0, [&] { return MeleeAirVf57(*c.ma, c.mac->Paused(), Row(xf, 2)); })
+           : c.ol ? Vf57OverLedge(c, dir, mag, v) : Vf57(c, dir, mag, v);
     }
   } else {
     facing = d.facing;
@@ -945,6 +980,14 @@ void AirMotionJumpDodge(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionG
   JumpDodgeTail& t = *reinterpret_cast<JumpDodgeTail*>(reinterpret_cast<uint8_t*>(&d) + 0x3a0);
   if (JumpDodgeRootMotion(d, t, xf, calls)) return;
   Ctx c{d, false, xf, g, env, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &t, &calls};
+  Motion(c, dt);
+}
+
+void AirMotionMeleeAir(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGlobals& g, AirMotionEnv& env,
+                       MeleeAirMotionCalls& calls) {
+  Ctx c{d, false, xf, g, env, nullptr, nullptr, nullptr, nullptr};
+  c.ma = reinterpret_cast<MeleeAirTail*>(reinterpret_cast<uint8_t*>(&d) + 0x3a0);
+  c.mac = &calls;
   Motion(c, dt);
 }
 
