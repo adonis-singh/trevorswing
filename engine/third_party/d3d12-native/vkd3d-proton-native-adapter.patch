@@ -1,0 +1,92 @@
+diff --git a/libs/d3d12core/main.c b/libs/d3d12core/main.c
+index fa299e33..43ba8696 100644
+--- a/libs/d3d12core/main.c
++++ b/libs/d3d12core/main.c
+@@ -34,6 +34,9 @@
+ #include "vkd3d_threads.h"
+ #include "vkd3d_core_interface.h"
+ #include "vkd3d_platform.h"
++#ifndef _WIN32
++#include "vkd3d_dxgi.h"
++#endif
+ 
+ #include "debug.h"
+ 
+@@ -443,6 +446,9 @@ done:
+     return hr;
+ }
+ 
++#endif
++
++/* Native builds: the adapter comes from native DXVK DXGI (libdxvk_dxgi). */
+ static VkPhysicalDevice d3d12_find_physical_device(struct vkd3d_instance *instance,
+         PFN_vkGetInstanceProcAddr pfn_vkGetInstanceProcAddr, struct DXGI_ADAPTER_DESC *adapter_desc)
+ {
+@@ -564,7 +570,6 @@ done:
+     free(vk_physical_devices);
+     return vk_physical_device;
+ }
+-#endif
+ 
+ static HRESULT vkd3d_create_instance_global(struct vkd3d_instance **out_instance)
+ {
+@@ -649,11 +654,11 @@ static HRESULT STDMETHODCALLTYPE d3d12core_CreateDeviceFromFactory(
+     struct vkd3d_instance *instance;
+     HRESULT hr;
+ 
++    struct DXGI_ADAPTER_DESC adapter_desc;
++    IDXGIAdapter *dxgi_adapter = NULL;
+ #ifdef _WIN32
+     char *openvr_extensions, *openxr_extensions;
+-    struct DXGI_ADAPTER_DESC adapter_desc;
+     uint32_t vr_extension_count;
+-    IDXGIAdapter *dxgi_adapter;
+ #endif
+ 
+     static const char * const device_extensions[] =
+@@ -682,9 +687,21 @@ static HRESULT STDMETHODCALLTYPE d3d12core_CreateDeviceFromFactory(
+ 
+     passthrough_unix_environment("VKD3D_UNIX_ENV");
+ #else
+-    /* TODO: We need to attempt to dlopen() native DXVK DXGI and handle this more gracefully. */
++    /* Native DXVK DXGI supplies the adapter: the device's parent and its physical device, as on Windows. */
+     if (adapter)
+-        FIXME("Ignoring adapter.\n");
++    {
++        if (FAILED(hr = IUnknown_QueryInterface(adapter, &IID_IDXGIAdapter, (void **)&dxgi_adapter)))
++        {
++            WARN("Invalid adapter %p, hr %#x.\n", adapter, (int)hr);
++            return hr;
++        }
++        if (FAILED(hr = IDXGIAdapter_GetDesc(dxgi_adapter, &adapter_desc)))
++        {
++            WARN("Failed to get adapter desc, hr %#x.\n", (int)hr);
++            IDXGIAdapter_Release(dxgi_adapter);
++            return hr;
++        }
++    }
+ #endif
+ 
+     if (FAILED(hr = vkd3d_create_instance_global(&instance)))
+@@ -723,8 +740,21 @@ static HRESULT STDMETHODCALLTYPE d3d12core_CreateDeviceFromFactory(
+     }
+ #endif
+ 
++#ifndef _WIN32
++    if (dxgi_adapter)
++    {
++        device_create_info.vk_physical_device = d3d12_find_physical_device(instance, vulkan_vkGetInstanceProcAddr, &adapter_desc);
++        device_create_info.parent = (IUnknown *)dxgi_adapter;
++        memcpy(&device_create_info.adapter_luid, &adapter_desc.AdapterLuid, VK_LUID_SIZE);
++    }
++#endif
++
+     hr = vkd3d_create_device(&device_create_info, iid, device);
+     vkd3d_instance_decref(instance);
++#ifndef _WIN32
++    if (dxgi_adapter)
++        IDXGIAdapter_Release(dxgi_adapter);
++#endif
+ 
+ #ifdef _WIN32
+     passthrough_unix_environment("VKD3D_UNIX_POST_ENV");

@@ -54,6 +54,14 @@ links its C API (`libdxil-spirv-c-shared.so`) to translate MSM2's own programs f
 material graphs' passes, and the oracle for the lifted programs in tests/render). The game's vkd3d-proton (GE-Proton11-3,
 build 3dfc6f07) bundles dxil-spirv 7ecda135; source in `~/Games/tools/vkd3d-proton`.
 
+Native D3D12/DXGI provider (the platform boundary under MSM2's ported graphics code): DXVK 1a5919b7 (the DXGI
+GE-Proton11-3 ships) built natively with the SDL3 WSI in `~/Games/tools/dxvk/install-native` (`libdxvk_dxgi.so`; an
+SDL_Window* is the HWND), and vkd3d-proton 3dfc6f07 built natively with engine/third_party/d3d12-native's patch in
+`~/Games/tools/vkd3d-proton-native/install` (`libvkd3d-proton-d3d12.so`, which loads `libvkd3d-proton-d3d12core.so`
+from the library path). engine/third_party/d3d12-native/build.sh rebuilds both. Runtime: `DXVK_WSI_DRIVER=SDL3`;
+`DXVK_CONFIG="dxgi.hideNvidiaGpu = False"` so DXGI reports the real NVIDIA vendor (Proton's default spoofs AMD).
+DXVK's native SDL3 WSI has no EDID reader, so outputs report blank HDR metadata/luminance.
+
 RenderDoc 1.45: the pacman package (`renderdoc`) supplies the capture layer (`ENABLE_VULKAN_RENDERDOC_CAPTURE=1`);
 its python module is built from the v1.45 tag in `~/Games/tools/renderdoc/build/lib` (`-DENABLE_PYRENDERDOC=ON
 -DENABLE_QRENDERDOC=OFF`, GL off). tests/render/capture/msm2_capture.py takes MSM2 frame captures with it;

@@ -409,3 +409,21 @@ call; there is no second copy to switch from.
 For claude-jobs: the job queue object at bec7150 (the asset frame reads its count at +8008 via 2bfe080's test) is
 moduleData(0xbec7150, <its size>); please take it from there so the frame and the job system share one object.
 The frame's stop is `if(s.jobCount)` in msm2::actor::UpdateAssetFrame.
+
+## 2026-10-05 19:30 — D3D12/DXGI boundary: native vkd3d-proton + native DXVK DXGI work on adipc
+
+Coordinator decision (2026-10-05): the D3D12/DXGI API is the platform boundary; MSM2/Nixxes code above it is ported
+exactly (graphics vf6 317ac50, NxStorage 2a6b910, shared scratch 2c7fcf0, TextureDefaultsInit 2d9dca0, 2ade4f0,
+2a46b20) with oracles recording the D3D12/DXGI call sequence and arguments against the exe; behind it a real
+D3D12-on-Vulkan implementation.
+Result: both of GE-Proton11-3's components build and run natively. DXVK 1a5919b7 (native, SDL3 WSI) supplies DXGI;
+vkd3d-proton 3dfc6f07 (native) supplies D3D12 once a 30-line patch lets its native D3D12CreateDevice take the DXGI
+adapter (QueryInterface IDXGIAdapter, find its VkPhysicalDevice, make it the device's parent) as its Windows build
+does; unpatched, the native path ignores the adapter and the DXGI swapchain's GetAdapter dereferences a null parent.
+Smoke test (factory -> EnumAdapters1/GetDesc1 -> outputs/GetDisplayModeList -> D3D12CreateDevice -> OPTIONS5 ->
+command queue -> CreateSwapChainForHwnd(SDL_Window*) -> Present): adapter "NVIDIA GeForce RTX 5090" 10de/2b85
+32607 MB, one output 2560x1440 with 28 modes, raytracing tier 1.2, swapchain and present S_OK. Kit and patch:
+engine/third_party/d3d12-native (build.sh); environment in docs/ENVIRONMENT.md.
+Open: DXVK's native SDL3 WSI has no EDID reader, so outputs report blank HDR metadata and luminance where Wine read
+the monitor's EDID (the shipped game logged Min 0.5 / Max 270 nits); 31fbc20 puts that peak into HDRMaxNits. To fix
+in the DXVK build (read /sys/class/drm/*/edid for the SDL display) before graphics PreInit runs on it.
