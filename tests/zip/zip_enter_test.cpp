@@ -56,7 +56,7 @@ int main(int argc, char** argv) {
       std::printf("%s: aim hook absent; per-frame aim state coverage unavailable\n", dir.c_str());
     for (const auto& c : aimUpdates) {
       auto aim = zt::load<webline::AimState>(c.pre_dump("aim"));
-      animgraph::Graph graph(heroData, [](int) { return 0; });
+      animgraph::Graph graph(heroData, std::make_shared<animgraph::VariantHistory>());
       webline::AimUpdate(aim, zt::load<Mat4>(c.pre_dump("actorxf")), zt::vec(c.pre_dump("target")),
                          c.pre_regs().xmm_f(1), (c.pre_regs().r9 & 0xff) != 0, graph);
       aimChecks.eq_bytes({reinterpret_cast<const uint8_t*>(&aim), sizeof aim}, c.post_dump("aim"),
@@ -91,7 +91,7 @@ int main(int argc, char** argv) {
       enter.eq_u32(p.root_motion, w.root_motion, "root_motion", f);
 
       const ts::Call* req = on_frame(requests, f);
-      animgraph::Graph graph(heroData, [](int) { return 0; });
+      animgraph::Graph graph(heroData, std::make_shared<animgraph::VariantHistory>());
       if (req)
         for (auto& t : tagWrites)
           if (t.pre < c.pre && t.pre_regs().rcx == req->pre_regs().rcx)

@@ -45,7 +45,7 @@ int main() {
     data->classes.emplace(c.hash(),c);
   }
   for (uint64_t n=0;n!=50000;++n) {
-    Graph graph(data,[](int){return 0;});
+    Graph graph(data, std::make_shared<VariantHistory>());
     for (uint32_t layer : {0u,1u,23u}) {
       if(n%7==0 && layer!=0)continue;
       const auto count=1+draw()%6;

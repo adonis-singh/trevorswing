@@ -9,6 +9,7 @@
 #include <map>
 #include <set>
 
+#include "msm2/anim_initanim.h"
 #include "msm2/animgraph.h"
 
 namespace msm2::animgraph {
@@ -59,6 +60,27 @@ T At(const std::vector<uint8_t>& b, uint32_t off) { return At<T>(b.data() + off)
 enum : uint32_t { kType = 4, kFlags = 5, kDur = 0xc, kSpeed = 0x10 };
 
 SyncRecord& Rec(std::vector<uint8_t>& b, uint32_t off) { return At<SyncRecord>(b, off + 0x14); }
+
+// 308def0: the index of the u32 key at the start of one of n records (stride bytes apart, sorted), -1 if none.
+int64_t SearchKey(const uint8_t* base, uint32_t stride, uint32_t n, uint32_t key) {
+  if (!n) return -1;
+  uint32_t half = n >> 1;
+  const uint8_t* p = base + size_t(half) * stride;
+  for (;;) {
+    const uint32_t v = At<uint32_t>(p);
+    if (v == key) return int64_t((p - base) / stride);
+    if (v > key) {
+      n = half;
+      half >>= 1;
+      p -= size_t(n - half) * stride;
+    } else {
+      n = (n - 1) >> 1;
+      half = n >> 1;
+      p += size_t(half + 1) * stride;
+    }
+    if (!n) return -1;
+  }
+}
 
 // 0x28b9760: a clip's sync track value at motion record i.
 float TrackValue(const ClipDef& c, uint32_t i) {
@@ -179,6 +201,140 @@ struct Reader {
 
 float ClassDef::word(int i) const { return Bits(w[i]); }
 
+// ---- native tag sets and random choices -------------------------------------------------------------------
+
+TagSet::TagSet() { std::memset(bytes.data() + 0xc, 0xff, 8); }
+uint16_t TagSet::Flags() const { return At<uint16_t>(bytes.data()); }
+uint16_t TagSet::Count() const { return At<uint16_t>(bytes.data() + 2); }
+uint32_t TagSet::Print() const { return At<uint32_t>(bytes.data() + 4); }
+std::pair<uint32_t, uint32_t> TagSet::Entry(uint32_t i) const {
+  return {At<uint32_t>(bytes.data() + 0xc + 8 * i), At<uint32_t>(bytes.data() + 0x10 + 8 * i)};
+}
+
+namespace {
+void SortEntries(uint8_t* entries, uint32_t n) {  // 3080580 with 3080840: 8-byte {key, value} by key
+  std::vector<std::array<uint8_t, 8>> e(n);
+  std::memcpy(e.data(), entries, 8 * size_t(n));
+  std::sort(e.begin(), e.end(), [](const auto& a, const auto& b) { return At<uint32_t>(a.data()) < At<uint32_t>(b.data()); });
+  std::memcpy(entries, e.data(), 8 * size_t(n));
+}
+}  // namespace
+
+bool SetNativeTag(void* tags, uint32_t key, uint32_t value) {
+  uint8_t* t = static_cast<uint8_t*>(tags);
+  uint16_t flags = At<uint16_t>(t);
+  if (key == kTagAny) {
+    flags = uint16_t((flags & 0xfffc) | (value ? 2 : 0));
+    std::memcpy(t, &flags, 2);
+    return true;
+  }
+  uint16_t count = At<uint16_t>(t + 2);
+  uint8_t* entries = t + 0xc;
+  const int64_t i = SearchKey(entries, 8, count, key);
+  if (i >= 0) {
+    if (value) {
+      std::memcpy(entries + 8 * i, &key, 4);
+      std::memcpy(entries + 8 * i + 4, &value, 4);
+    } else {
+      if (const uint32_t after = uint32_t(count - i - 1)) std::memmove(entries + 8 * i, entries + 8 * i + 8, 8 * size_t(after));
+      --count;
+      std::memcpy(t + 2, &count, 2);  // no terminator: 28f3a60 writes one before the set is read again
+    }
+  } else if (value) {
+    if (count > 0x5f) return false;
+    std::memcpy(entries + 8 * count, &key, 4);
+    std::memcpy(entries + 8 * count + 4, &value, 4);
+    ++count;
+    std::memcpy(t + 2, &count, 2);
+    SortEntries(entries, count);
+  }
+  flags = uint16_t(At<uint16_t>(t) & 0xfffc);
+  std::memcpy(t, &flags, 2);
+  return true;
+}
+
+uint32_t NativeTagValue(const void* tags, uint32_t key) {
+  const uint8_t* t = static_cast<const uint8_t*>(tags);
+  const int64_t i = SearchKey(t + 0xc, 8, At<uint16_t>(t + 2), key);
+  return i < 0 ? 0 : At<uint32_t>(t + 0x10 + 8 * i);
+}
+
+bool PinNativeTag(uint8_t& count, std::array<uint8_t, 0x48>& pins, const void* tags, void* merged, uint32_t key,
+                  bool pin) {
+  const int64_t i = SearchKey(pins.data(), 8, count, key);
+  if (i >= 0) {
+    if (!pin && i < int64_t(count) - 1)
+      std::memmove(pins.data() + 8 * i, pins.data() + 8 * i + 8, 8 * size_t(count - i) - 8);
+    return true;
+  }
+  if (!pin || !tags || count >= 8) return false;
+  const uint32_t value = NativeTagValue(tags, key);
+  std::memcpy(pins.data() + 8 * count, &key, 4);
+  std::memcpy(pins.data() + 8 * count + 4, &value, 4);
+  ++count;
+  if (count > 1) SortEntries(pins.data(), count);
+  std::memset(pins.data() + 8 * count, 0xff, 8);
+  std::memset(static_cast<uint8_t*>(merged) + 8, 0, 4);
+  return true;
+}
+
+uint32_t RandomStep(uint32_t rng[4]) { return anim::Xorshift128(rng); }
+
+int32_t RandomRange(uint32_t rng[4], int32_t lo, int32_t hi) {
+  const uint64_t r = RandomStep(rng);
+  const int64_t base = hi >= lo ? lo : hi, span = hi >= lo ? int64_t(hi) - lo + 1 : int64_t(lo) - hi + 1;
+  return int32_t(uint32_t(int64_t(r * uint64_t(span)) >> 32) + uint32_t(base));
+}
+
+uint32_t PickVariant(uint8_t flags, const uint8_t* weights, uint32_t stride, uint32_t count, uint16_t weightSum,
+                     uint8_t last, uint32_t rng[4], bool noCommit) {
+  if (count == 1) return 0;
+  const bool avoid = !noCommit && last != 0xff;
+  if (flags & 1) {
+    if (!avoid) return uint32_t(RandomRange(rng, 0, int32_t(count) - 1));
+    uint32_t r = uint32_t(RandomRange(rng, last + 1, int32_t(last) - 1 + int32_t(count)));
+    return r < count ? r : r - count;
+  }
+  int64_t r = RandomRange(rng, 0, int32_t(weightSum) - 1);
+  uint32_t i = 0;
+  if (avoid) {
+    r -= weights[size_t(stride) * last];
+    for (;; ++i) {  // 28f7e37: the native walk steps one byte per variant and stops on a negative remainder
+      if (i > 0xff) Fail("variant walk past the weights", i);
+      if (i == last) continue;
+      r -= weights[i];
+      if (r < 0) return i;
+    }
+  }
+  int64_t w = weights[0];
+  while (r > w) {
+    r -= w;
+    ++i;
+    w = weights[size_t(i) * stride];
+  }
+  return i;
+}
+
+uint16_t PickRandomChild(const std::vector<uint8_t>& b, uint32_t off, uint32_t rng[4]) {
+  const uint32_t n = At<uint16_t>(b, off + 0x2a);
+  const uint32_t kids = At<uint16_t>(b, off + 0x2c) * 4u;
+  const uint16_t weights = At<uint16_t>(b, off + 0x2e);
+  uint32_t i = 0;
+  if (weights != 0xffff) {
+    int64_t r = int64_t(uint64_t(RandomStep(rng)) << 16) >> 32;
+    for (; i < n; ++i) {
+      const int64_t w = At<uint16_t>(b, weights * 4u + 2 * i);
+      if (r <= w) break;
+      r -= w;
+    }
+  } else {
+    if (n == 0) Fail("random select without children at", off);
+    i = uint32_t(int64_t(uint64_t(RandomStep(rng)) * n) >> 32);
+  }
+  if (n == 0) Fail("random select without children at", off);
+  return At<uint16_t>(b, kids + 2 * std::min(i, n - 1));
+}
+
 const uint32_t* ClipEvent::Field(uint32_t name) const {
   for (auto& [k, v] : fields)
     if (k == name) return &v;
@@ -194,7 +350,7 @@ std::shared_ptr<const Data> Data::Load(const std::string& path) {
   std::fseek(f, 0, SEEK_SET);
   if (std::fread(r.d.data(), 1, r.d.size(), f) != r.d.size()) Fail("short read");
   std::fclose(f);
-  if (r.d.size() < 8 || std::memcmp(r.d.data(), "TSAG0003", 8) != 0) Fail("not a TSAG0003 file (anim/graph_data.py)");
+  if (r.d.size() < 8 || std::memcmp(r.d.data(), "TSAG0004", 8) != 0) Fail("not a TSAG0004 file (anim/graph_data.py)");
   r.o = 8;
   auto data = std::make_shared<Data>();
   for (uint32_t n = r.U32(); n; --n) {
@@ -243,6 +399,16 @@ std::shared_ptr<const Data> Data::Load(const std::string& path) {
         }
         e.variants.resize(r.U32());
         for (uint32_t& v : e.variants) v = r.U32();
+        e.flags = uint8_t(r.U32());
+        e.weightSum = uint16_t(r.U32());
+        if (r.o + e.variants.size() > r.d.size()) Fail("truncated group weights at", uint32_t(r.o));
+        e.weights.assign(r.d.begin() + long(r.o), r.d.begin() + long(r.o + e.variants.size()));
+        r.o += (e.variants.size() + 3) & ~size_t(3);
+        // 0x28f7d90 walks the weights until its draw (below the sum) is spent: weighted records must hold their
+        // weights' sum, and one without weight cannot choose among several variants.
+        uint32_t sum = 0;
+        for (uint8_t w : e.weights) sum += w;
+        if (!(e.flags & 1) && e.variants.size() > 1 && (sum != e.weightSum || sum == 0)) Fail("group weights", c.key);
       }
     } else if (c.kind != ClipDef::SubClass && c.kind != ClipDef::Missing) {
       Fail("bad clip kind", c.kind);
@@ -259,7 +425,17 @@ const ClassDef& Data::Class(uint32_t hash) const {
   return it->second;
 }
 
-Graph::Graph(std::shared_ptr<const Data> data, Pick pick) : data_(std::move(data)), pick_(std::move(pick)) {}
+Graph::Graph(std::shared_ptr<const Data> data, std::shared_ptr<VariantHistory> history)
+    : data_(std::move(data)), history_(std::move(history)), tags_(std::make_unique<TagSet>()),
+      rng_(std::make_shared<std::array<uint32_t, 4>>()) {
+  anim::ResetXorshift128(rng_->data());  // 0x28cac10 -> 0x307eba0(controller + 0x480)
+}
+
+std::vector<std::pair<uint32_t, uint32_t>> Graph::Tags() const {
+  std::vector<std::pair<uint32_t, uint32_t>> out;
+  for (uint32_t i = 0; i < tags_->Count(); ++i) out.push_back(tags_->Entry(i));
+  return out;
+}
 
 Instance* Graph::Find(uint32_t handle) const {
   for (const auto& in : inst_)
@@ -309,11 +485,7 @@ void Graph::SetInstanceTag(const Instance& probe, uint32_t key, uint32_t value) 
   auto it = std::find_if(probes_.begin(), probes_.end(), [&](auto& p) { return p.get() == &probe; });
   if (it == probes_.end()) Fail("SetInstanceTag on an instance that is not a live probe", key);
   Instance* in = it->get();
-  if (value)
-    (*in->tags)[key] = value;
-  else
-    in->tags->erase(key);
-  std::fill(in->resolved.begin(), in->resolved.end(), kUnresolved);
+  if (!SetNativeTag(in->tags->bytes.data(), key, value)) Fail("probe tag set full", key);
   BindTags(*in);
   Node(*in, in->cls->root(), 0, nullptr);
   in->duration = At<float>(in->blob, in->cls->root() + kDur);
@@ -349,13 +521,7 @@ const std::vector<Instance*>& Graph::Layer(int layer) const {
 // ---- variables and tags -----------------------------------------------------------------------------------
 
 void Graph::SetTag(uint32_t key, uint32_t value) {
-  if (value == 0) {
-    if (tags_.erase(key)) ++tagsVersion_;
-    return;
-  }
-  auto [it, added] = tags_.emplace(key, value);
-  if (added || it->second != value) ++tagsVersion_;
-  it->second = value;
+  if (!SetNativeTag(tags_->bytes.data(), key, value)) Fail("graph tag set full", key);
 }
 
 void Graph::SetVar(uint32_t hash, float v) { vars_[hash] = {1, Bits(v)}; }
@@ -418,18 +584,33 @@ uint32_t Graph::BoundBits(const Instance& in, uint32_t hash) const {
   Fail("BoundBits: class does not bind", hash);
 }
 
-void Graph::BindTags(Instance& in) const {
-  if (in.flags & kFrozen) return;
+const TagSet& Graph::ActiveTags(Instance& in) const {
+  if (in.tags) {
+    if (!(in.flags & kFrozen)) {
+      FingerprintTags(in.tags->bytes.data());
+      if (in.pinCount) MergeNativePinnedTags(in.merged.bytes.data(), in.tags->bytes.data(), in.pins.data());
+    } else {
+      FingerprintTags(in.merged.bytes.data());
+    }
+  }
+  if (!in.tags && !(in.flags & kFrozen) && !in.pinCount) Fail("instance without a tag set");
+  return (in.flags & kFrozen) || in.pinCount ? in.merged : *in.tags;
+}
+
+namespace {
+bool Pinned(const Instance& in, uint32_t key) { return SearchKey(in.pins.data(), 8, in.pinCount, key) >= 0; }
+}  // namespace
+
+void Graph::BindTags(Instance& in) const {  // 28d9da0's first loop
+  const TagSet& set = ActiveTags(in);
   const ClassDef& c = *in.cls;
   for (uint32_t i = 0; i < c.tags(); ++i) {
     uint32_t e = c.tagOff() + 16 * i;
     uint8_t flags = At<uint8_t>(in.blob, e + 6), count = At<uint8_t>(in.blob, e + 7);
     uint16_t values = At<uint16_t>(in.blob, e + 0xc);
     const uint32_t key = At<uint32_t>(in.blob, e + 8);
-    if (std::any_of(in.pins.begin(), in.pins.end(), [&](auto& p) { return p.first == key; })) continue;
-    const auto& set = TagSet(in);
-    auto it = set.find(key);
-    uint32_t v = it == set.end() ? 0 : it->second, idx = 0;
+    if (Pinned(in, key)) continue;
+    uint32_t v = NativeTagValue(set.bytes.data(), key), idx = 0;
     if (v != 0)
       for (uint32_t k = 0; k < count; ++k) {
         uint32_t x = At<uint32_t>(in.blob, (values + k) * 4u);
@@ -449,68 +630,77 @@ void Graph::BindTags(Instance& in) const {
 
 // ---- clip groups ------------------------------------------------------------------------------------------
 
-const GroupEntry* Graph::Match(const ClipDef& c, const Instance& in) const {
-  const auto& set = TagSet(in);
-  std::map<uint32_t, uint32_t> merged(set.begin(), set.end());  // 0x28f3970: the instance's own tag set
-  for (auto [k, v] : in.pins) {
-    if (v) merged[k] = v;
-    else merged.erase(k);
+ResolvedClip ResolveClip(const Data& data, VariantHistory& history, uint32_t key, const TagSet& tags,
+                         uint16_t prevEntry, uint32_t rng[4], bool noCommit) {
+  const auto it = data.clips.find(key);
+  if (it == data.clips.end()) Fail("clip key not in the data", key);
+  const ClipDef& c = it->second;
+  if (c.kind == ClipDef::Clip) return {0, &c, 0xffff, false, false};
+  if (c.kind == ClipDef::Missing) return {1, nullptr, 0xffff, false, false};
+  if (c.kind == ClipDef::SubClass) return {1, nullptr, 0xffff, true, false};
+  bool drew = false;
+  auto variant = [&](uint32_t e) {  // 0x28f7e80, then the variant's lookup (0x308def0, 0x28f81d0)
+    const GroupEntry& g = c.group[e];
+    uint8_t& last = history.At(key, e);
+    const uint32_t v = PickVariant(g.flags, g.weights.data(), 1, uint32_t(g.variants.size()), g.weightSum, last,
+                                   rng, noCommit);
+    drew |= g.variants.size() > 1;
+    if (!noCommit) last = uint8_t(v);
+    if (v >= g.variants.size()) Fail("variant pick outside the group entry", key);
+    const auto clip = data.clips.find(g.variants[v]);
+    if (clip == data.clips.end() || clip->second.kind != ClipDef::Clip) Fail("group variant", g.variants[v]);
+    return &clip->second;
+  };
+  const uint32_t n = uint32_t(c.group.size());
+  const uint16_t flags = tags.Flags(), count = tags.Count();
+  if (flags & 2) {  // 28f71be: any mode or an empty set: a random entry, reported as no entry
+    drew = true;
+    const uint32_t e = uint32_t(RandomRange(rng, 0, int32_t(n) - 1));
+    if (e >= n) Fail("random group entry outside the group", key);
+    const ClipDef* clip = variant(e);
+    return {0, clip, 0xffff, false, drew};
   }
-  if (merged.empty()) return nullptr;
-  const std::vector<std::pair<uint32_t, uint32_t>> actor(merged.begin(), merged.end());
-  // Best tag match: every position equal or a wildcard; score = actor wildcards - entry wildcards + positions.
-  const GroupEntry* best = nullptr;
+  if (!count) return {1, nullptr, 0xffff, false, false};
+  // 28f7245: best tag match: every position equal or a wildcard; score = set wildcards - entry wildcards +
+  // positions, the first all-wildcard entry while nothing scored.
+  int64_t best = -1;
   uint32_t bestScore = 0;
-  for (const GroupEntry& e : c.group) {
-    uint32_t n = 0, entryAny = 0, actorAny = 0, match = 0;
+  for (uint32_t e = 0; e < n; ++e) {
+    const auto& et = c.group[e].tags;
+    uint32_t positions = 0, entryAny = 0, setAny = 0, match = 0;
     size_t a = 0, b = 0;
-    while (a < actor.size() || b < e.tags.size()) {
-      uint32_t ka = a < actor.size() ? actor[a].first : 0xffffffffu;
-      uint32_t kb = b < e.tags.size() ? e.tags[b].first : 0xffffffffu;
+    while (a < count || b < et.size()) {
+      const uint32_t ka = a < count ? tags.Entry(uint32_t(a)).first : 0xffffffffu;
+      const uint32_t kb = b < et.size() ? et[b].first : 0xffffffffu;
       uint32_t va, vb;
       if (ka == kb) {
-        va = actor[a++].second;
-        vb = e.tags[b++].second;
+        va = tags.Entry(uint32_t(a++)).second;
+        vb = et[b++].second;
       } else if (ka < kb) {
-        va = actor[a++].second;
+        va = tags.Entry(uint32_t(a++)).second;
         vb = kTagAny;
       } else {
         va = 0;
-        vb = e.tags[b++].second;
+        vb = et[b++].second;
       }
-      ++n;
+      ++positions;
       entryAny += vb == kTagAny;
-      actorAny += va == kTagAny;
+      setAny += va == kTagAny;
       match += va == vb || va == kTagAny || vb == kTagAny;
     }
-    uint32_t score = actorAny - entryAny + n;
-    if ((n == entryAny && bestScore == 0) || (match == n && score > bestScore)) {
-      best = &e;
+    const uint32_t score = setAny - entryAny + positions;
+    if ((positions == entryAny && bestScore == 0) || (match == positions && score > bestScore)) {
+      best = e;
       bestScore = score;
     }
   }
-  if (!best && c.defaultEntry != 0xffff && !c.group.empty())
-    best = &c.group[std::min<size_t>(c.defaultEntry, c.group.size() - 1)];
-  return best && !best->variants.empty() ? best : nullptr;
-}
-
-const ClipDef* Graph::Resolve(const ClipDef& c, Instance& in) const {
-  if (c.kind == ClipDef::Clip) return &c;
-  if (c.kind == ClipDef::Missing) return nullptr;
-  if (c.kind == ClipDef::SubClass) {
-    in.subClass = true;
-    return nullptr;
+  if (best < 0) {
+    if (c.defaultEntry == 0xffff || n == 0) return {1, nullptr, 0xffff, false, false};
+    best = std::min<uint32_t>(c.defaultEntry, n - 1);
   }
-  const GroupEntry* e = Match(c, in);
-  if (!e) return nullptr;
-  int k = 0;
-  if (e->variants.size() > 1) {
-    k = pick_(int(e->variants.size()));
-    in.picked = true;
-  }
-  auto it = data_->clips.find(e->variants[size_t(k)]);
-  if (it == data_->clips.end() || it->second.kind != ClipDef::Clip) Fail("group variant", e->variants[size_t(k)]);
-  return &it->second;
+  if (uint16_t(best) == prevEntry) return {2, nullptr, prevEntry, false, false};
+  const ClipDef* clip = variant(uint32_t(best));
+  return {0, clip, uint16_t(best), false, drew};
 }
 
 // ---- node durations ---------------------------------------------------------------------------------------
@@ -519,14 +709,38 @@ void Graph::ClipNode(Instance& in, uint32_t off, uint8_t sync, const SyncRecord*
   std::vector<uint8_t>& b = in.blob;
   uint16_t nflags = At<uint16_t>(b, off + 0x28);
   bool changed = false;
-  uint32_t& seen = in.resolved[off / 4];
-  if (!(nflags & 0x20) && (seen == kUnresolved || (!(in.flags & kFrozen) && seen != tagsVersion_))) {
-    seen = tagsVersion_;
-    auto it = data_->clips.find(At<uint32_t>(b, off + 0x2c));
-    if (it == data_->clips.end()) Fail("clip key not in the data", At<uint32_t>(b, off + 0x2c));
-    const ClipDef* r = Resolve(it->second, in);
-    changed = r != in.clipOf[off / 4];
-    in.clipOf[off / 4] = r;
+  if (!(nflags & 0x20)) {  // 0x28dbef0
+    const TagSet* set = (in.flags & kFrozen) || in.pinCount ? &in.merged : in.tags;
+    const ClipDef* old = in.clipOf[off / 4];
+    uint32_t print = At<uint32_t>(b, off + 0x30);
+    bool resolve;
+    if (print != 0 && (in.flags & 0x22000000)) {
+      resolve = !old;
+    } else if (!set || !set->Print()) {
+      print = 0;
+      resolve = true;
+    } else {
+      resolve = print != set->Print() || !old;
+      print = set->Print();
+    }
+    const uint32_t key = At<uint32_t>(b, off + 0x2c);
+    if (resolve && key) {
+      if (!set) Fail("clip node resolve without a tag set", key);
+      const ResolvedClip r = ResolveClip(*data_, *history_, key, *set, At<uint16_t>(b, off + 0x64), in.rng,
+                                         in.flags & 0x4000000);
+      in.subClass |= r.subClass;
+      in.picked |= r.drew;
+      if (r.status == 0) {
+        At<uint32_t>(b, off + 0x30) = print;
+        in.clipOf[off / 4] = r.clip;
+        At<uint16_t>(b, off + 0x64) = r.entry;
+      } else if (r.status == 1) {
+        At<uint32_t>(b, off + 0x30) = print;
+        in.clipOf[off / 4] = nullptr;
+        At<uint32_t>(b, off + 0x64) = 0xffffffffu;
+      }
+    }
+    changed = in.clipOf[off / 4] != old;
   }
   const ClipDef* clip = in.clipOf[off / 4];
   float& dur = At<float>(b, off + kDur);
@@ -665,13 +879,8 @@ void Graph::Node(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src
     case 7: {  // random select 0x28dd0a0
       int16_t& cur = At<int16_t>(b, off + 0x30);
       if (cur == -1 || ((At<uint8_t>(b, off + 0x28) & 1) && (in.flags & kWrapped))) {
-        uint16_t n = At<uint16_t>(b, off + 0x2a);
-        int k = 0;
-        if (n > 1) {
-          k = std::min(pick_(int(n)), int(n) - 1);
-          in.picked = true;
-        }
-        cur = int16_t(At<uint16_t>(b, At<uint16_t>(b, off + 0x2c) * 4u + 2u * uint32_t(k)));
+        cur = int16_t(PickRandomChild(b, off, in.rng));
+        in.picked = true;
         if (!(in.flags & kNoSync)) sync |= 1;
       }
       Node(in, uint16_t(cur) * 4u, sync, src);
@@ -1083,6 +1292,7 @@ void AdvancePhase(Instance& in, float dt, float duration) {
 
 void Graph::Clock(Instance& in, float dt, const SyncRecord* src, bool sync, const Emit* emit) {
   if (in.cls->nodes() == 0) {
+    in.identity = 0;
     if (emit) {
       emit->cmds.Empty(1, uint8_t(in.layer));
       in.flags |= kPushed;
@@ -1098,10 +1308,13 @@ void Graph::Clock(Instance& in, float dt, const SyncRecord* src, bool sync, cons
   AdvancePhase(in, dt, dur);
   in.flags &= ~kPushed;
   const uint16_t before = emit ? emit->cmds.Nodes() : 0;
-  Evaluate(in, in.cls->root(), emit);
+  in.identity = 0x811c9dc5u;
+  Evaluate(in, in.cls->root(), emit, &in.identity);
   if (emit && emit->cmds.Nodes() != before) in.flags |= kPushed;
-  in.window = Rec(in.blob, in.cls->root());
   ++in.updates;
+  // 28db30f: an unfrozen, unpinned instance keeps the tags of its last clock at +0x58.
+  if (in.tags && !(in.flags & kFrozen) && !in.pinCount) in.merged = *in.tags;
+  in.window = Rec(in.blob, in.cls->root());
 }
 
 void Graph::EvaluateAt(Instance c, float t0, float t, pose::Commands& cmds, const Clips& clips) const {
@@ -1336,11 +1549,21 @@ void Graph::UpdateBlends(float dt, bool setCurrent) {
       ++it;
     }
   }
+  blendTime_ = time_;  // 28d55bd: runtime +0x420 = the actor time
 }
 
 void Graph::Advance(float dt, const Emit* emit) {
+  AdvanceBlends(dt);
+  AdvanceClocks(dt, emit);
+}
+
+void Graph::AdvanceBlends(float dt) {
   probes_.clear();
+  RefreshBindings();
   UpdateBlends(dt, true);
+}
+
+void Graph::AdvanceClocks(float dt, const Emit* emit) {
   std::vector<int> order;
   for (const auto& entry : layers_) order.push_back(entry.first);
   std::sort(order.begin(), order.end());
@@ -1414,6 +1637,7 @@ void Graph::Advance(float dt, const Emit* emit) {
 
 void Graph::AdvanceRetained(float dt, pose::Commands& commands) {
   probes_.clear();
+  RefreshBindings();
   std::vector<int> order;
   for (const auto& entry : layers_) order.push_back(entry.first);
   std::sort(order.begin(), order.end());
@@ -1473,16 +1697,21 @@ static uint32_t NodeSize(uint8_t type) {
   return NodeSizes[type];
 }
 
-std::unique_ptr<Instance> Graph::Make(const ClassDef& cls) {
+std::unique_ptr<Instance> Graph::Make(const ClassDef& cls, TagSet* tags, uint32_t* rng, uint32_t flags) {
   auto own = std::make_unique<Instance>();
   Instance& in = *own;
   in.cls = &cls;
   in.blob = cls.blob;
   in.clipOf.assign(in.blob.size() / 4 + 1, nullptr);
-  in.resolved.assign(in.blob.size() / 4 + 1, kUnresolved);
   in.varOff.assign(cls.vars(), 0);
+  // 28d8ef0: +0x50 the tag set, +0x58 a fingerprinted copy of it, +0x3b8 the generator.
+  in.tags = tags;
+  in.merged = *tags;
+  FingerprintTags(in.merged.bytes.data());
+  in.rng = rng;
+  std::memset(in.pins.data(), 0xff, 8);
   in.handle = nextHandle_++;
-  in.flags = cls.flags() | kActive;
+  in.flags = cls.flags() | flags;
   in.layer = int(cls.layer());
   for (int i = 0; i < 4; ++i) in.words[size_t(i)] = cls.word(14 + i);
   uint32_t off = 0;
@@ -1523,9 +1752,13 @@ bool Graph::HasTag(uint32_t cls, uint32_t key, uint32_t value) const {
 }
 
 const Instance& Graph::Probe(uint32_t cls) {
-  probes_.push_back(Make(data_->Class(cls)));
+  // 28d3aa0: the graph's tag set (graph +0x158) and generator (runtime +0x410) copied after the node blob.
+  auto tags = std::make_shared<TagSet>(*tags_);
+  auto rng = std::make_shared<std::array<uint32_t, 4>>(*rng_);
+  probes_.push_back(Make(data_->Class(cls), tags.get(), rng->data(), 0x4000000));
   Instance& in = *probes_.back();
-  in.tags = tags_;
+  in.ownTags = std::move(tags);
+  in.ownRng = std::move(rng);
   Bind(in);
   Clock(in, 0.0f, nullptr, false, nullptr);
   return in;
@@ -1550,9 +1783,14 @@ uint32_t Graph::Ready(const Instance& in) const {
 uint32_t Graph::Request(uint32_t anim, float blend) {
   const auto found = data_->classes.find(anim);
   if (found == data_->classes.end()) return kMissingClassHandle;  // 28d0580 rejects before slot/blend writes.
-  const ClassDef& cls = found->second;
-  UpdateBlends(0.0f, false);
-  int layer = int(cls.layer());
+  return Insert(Make(found->second, tags_.get(), rng_->data(), kActive), blend, true);
+}
+
+uint32_t Graph::Insert(std::unique_ptr<Instance> own, float blend, bool clock) {  // 0x28cff60
+  Instance& in = *own;
+  const ClassDef& cls = *in.cls;
+  UpdateBlends(float(time_ - blendTime_), false);  // 28d0054: actor time since runtime +0x420
+  int layer = in.layer;
   const bool newSlot = !layers_.count(layer);
   std::vector<Instance*>& list = layers_[layer];
   if (newSlot) slotRecord_[layer] = SyncRecord{-1.0f};
@@ -1565,11 +1803,8 @@ uint32_t Graph::Request(uint32_t anim, float blend) {
     if (drop != list.end()) list.erase(drop);
   }
 
-  auto own = Make(cls);
-  Instance& in = *own;
-
-  // Blend time (0x28cff60): the new class's word 15 with no current instance, word 17 for the same class, the
-  // current class's transition entry, else the new class's word 14.
+  // Blend time: the new class's word 15 with no current instance, word 17 for the same class, the current
+  // class's transition entry, else the new class's word 14.
   const Instance* cur = CurrentMut(layer);
   float t;
   if (!cur) {
@@ -1580,7 +1815,7 @@ uint32_t Graph::Request(uint32_t anim, float blend) {
     t = in.words[0];
     const ClassDef& cc = *cur->cls;
     for (uint32_t i = 0; i < cc.transitions(); ++i)
-      if (At<uint32_t>(cc.blob, cc.transOff() + 8 * i) == anim) {
+      if (At<uint32_t>(cc.blob, cc.transOff() + 8 * i) == cls.hash()) {
         t = At<float>(cc.blob, cc.transOff() + 8 * i + 4);
         break;
       }
@@ -1589,6 +1824,11 @@ uint32_t Graph::Request(uint32_t anim, float blend) {
   BlendIn(in, secs);
   for (Instance* o : list)
     if (o->flags & kActive) BlendOut(*o, secs, true);
+
+  list.push_back(&in);
+  current_[layer] = in.handle;
+  inst_.push_back(std::move(own));
+  if (!clock) return in.handle;  // request option 1 (0x28d2b60's clone): no binding, no first clock
 
   // The first clock's sync source: the layer slot's record, or with flags 0xc00 the record and rate of the
   // first layer (0x800) or the previous layer (0x400) when that has a current instance.
@@ -1609,13 +1849,46 @@ uint32_t Graph::Request(uint32_t anim, float blend) {
     }
   }
   const bool sync = (!newSlot || (in.flags & 0xc00)) && !(src->phase < 0.0f) && !(in.flags & kNoSync);
-
-  list.push_back(&in);
-  current_[layer] = in.handle;
-  inst_.push_back(std::move(own));
   Bind(in);
   Clock(in, 0.0f, src, sync, nullptr);
   return in.handle;
+}
+
+void Graph::RefreshBindings() {  // 0x28d2b60 (runtime +4 bit 0x200, set for the hero's graph)
+  FingerprintTags(tags_->bytes.data());
+  const uint32_t print = tags_->Print();
+  if (lastPrint_ && print != lastPrint_) {
+    std::vector<int> order;
+    for (const auto& entry : layers_) order.push_back(entry.first);
+    std::sort(order.begin(), order.end());
+    for (const int layer : order) {
+      std::vector<Instance*>& list = layers_.at(layer);
+      const size_t count = list.size();  // 28d2bf0: the count before the clones join the slot
+      for (size_t j = 0; j < count && j < list.size(); ++j) {  // a clone's blend update may drop finished ones
+        Instance& in = *list[j];
+        if ((in.flags & (kActive | kBlendOut)) != kActive || in.updates == 0) continue;
+        if (Ready(in) == in.identity) continue;
+        // 28d9290 + 28dae90: the instance and its clock, its blend state cleared, frozen; inserted at blend 1.
+        auto clone = std::make_unique<Instance>(in);
+        clone->handle = nextHandle_++;
+        clone->blendElapsed = clone->weight = clone->blendSecs = clone->blendInv = 0.0f;
+        clone->synced = false;
+        clone->flags |= kFrozen;
+        Instance& c = *clone;
+        const float seconds = in.words[3];  // +0x428
+        Insert(std::move(clone), 1.0f, false);
+        BlendOut(c, seconds, false);
+        c.flags |= 0x80000000u;
+        BlendIn(in, seconds);
+        if (in.pinCount) {  // 28dae00
+          std::memset(in.merged.bytes.data() + 8, 0, 4);
+          MergeNativePinnedTags(in.merged.bytes.data(), in.tags->bytes.data(), in.pins.data());
+        }
+        current_[layer] = in.handle;
+      }
+    }
+  }
+  lastPrint_ = print;
 }
 
 // ---- layer queries ----------------------------------------------------------------------------------------
@@ -1672,15 +1945,8 @@ void Graph::SetInstanceFlag(uint32_t hash) {
 
 void Graph::PinTag(uint32_t key, bool pin) {
   if (!last_) Fail("PinTag without an instance", key);
-  auto& pins = last_->pins;
-  auto it = std::find_if(pins.begin(), pins.end(), [&](auto& p) { return p.first == key; });
-  if (it != pins.end()) {
-    if (!pin) pins.erase(it);
-    return;
-  }
-  if (!pin || pins.size() >= 8) return;
-  pins.emplace_back(key, Tag(key));  // 0x28f3ac0 on the graph's tag set
-  std::sort(pins.begin(), pins.end());
+  PinNativeTag(last_->pinCount, last_->pins, last_->tags ? last_->tags->bytes.data() : nullptr,
+               last_->merged.bytes.data(), key, pin);
 }
 
 }  // namespace msm2::animgraph

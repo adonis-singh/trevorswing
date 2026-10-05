@@ -38,9 +38,14 @@ struct ClassDef {
   float word(int i) const;  // words 14..17 as floats (instance +0x41c..+0x428)
 };
 
+// A clip group entry as 0x28f5880 loads it (16-byte record): its data holds the tags, a {-1, -1} terminator, the
+// variant keys and one weight byte per variant.
 struct GroupEntry {
   std::vector<std::pair<uint32_t, uint32_t>> tags;  // sorted by key; value kTagAny matches anything
-  std::vector<uint32_t> variants;                   // clip lookup keys, one is picked at random
+  std::vector<uint32_t> variants;                   // clip lookup keys (0x28f7d90 picks one)
+  std::vector<uint8_t> weights;                     // per variant
+  uint8_t flags = 0;                                // record +8: bit 0 uniform pick, else weighted
+  uint16_t weightSum = 0;                           // record +0xe
 };
 
 // A clip event queried by native traversal processors (anim/graph_data.py EVENT_TYPES).
@@ -105,7 +110,6 @@ std::vector<std::string> Animsets(const assets::Archives& archives, std::string_
 std::string HeroModel(std::string_view hero);
 
 constexpr uint32_t kTagAny = 0xfe3ea8d6;
-constexpr uint32_t kUnresolved = 0xffffffff;
 constexpr uint32_t kMissingClassHandle = 0x80000004;  // 28d05c9: failed class lookup; graph is unchanged
 
 struct Data {
@@ -117,6 +121,59 @@ struct Data {
 
 // ---- runtime ----------------------------------------------------------------------------------------------
 
+// The last variant each clip group entry picked (record +0xb, 0xff after 0x28f5880 loads the animset). It lives
+// in the loaded animset, so every graph playing the animset shares it.
+struct VariantHistory {
+  std::unordered_map<uint64_t, uint8_t> last;  // (group key << 32 | entry) -> last pick
+  uint8_t& At(uint32_t group, uint32_t entry) { return last.try_emplace(uint64_t(group) << 32 | entry, 0xff).first->second; }
+};
+
+// 0x307ebd0 / 0x307ec20 xorshift128 step on a state the caller owns; returns the new last word.
+uint32_t RandomStep(uint32_t rng[4]);
+// 0x28f80b0: a draw mapped to [lo, hi] (either order) with the native 64-bit multiply.
+int32_t RandomRange(uint32_t rng[4], int32_t lo, int32_t hi);
+// 0x28f7d90: a variant index from count weights (stride bytes apart) or uniformly (flags bit 0); a known last
+// pick (not 0xff) is avoided unless noCommit. One variant draws nothing.
+uint32_t PickVariant(uint8_t flags, const uint8_t* weights, uint32_t stride, uint32_t count, uint16_t weightSum,
+                     uint8_t last, uint32_t rng[4], bool noCommit);
+// 0x28dd0a0's choice for a random select node (type 7) at node byte offset off: its child list word (+0x2c),
+// count (+0x2a) and optional u16 weights (+0x2e, 0xffff none).
+uint16_t PickRandomChild(const std::vector<uint8_t>& blob, uint32_t off, uint32_t rng[4]);
+
+// Native tag set (graph +0x158, instance +0x58, a probe's own set after its blob; 0x314 bytes): u16 flags (bit 0
+// fingerprinted, bit 1 empty or "any" mode), u16 count, u32 fingerprint (28f3a60), u32 merge source fingerprint
+// (28f3970), 96 {u32 key, u32 value} sorted by key, then a {-1, -1} terminator.
+struct TagSet {
+  alignas(8) std::array<uint8_t, 0x314> bytes{};
+  TagSet();  // empty, terminated
+  uint16_t Flags() const;
+  uint16_t Count() const;
+  uint32_t Print() const;  // fingerprint
+  std::pair<uint32_t, uint32_t> Entry(uint32_t i) const;
+};
+// 28f3b50: kTagAny sets (value != 0) or clears the any mode; another key's value 0 removes it, else it is set
+// (sorted insert; false when 96 are set). Clears the fingerprinted and any bits.
+bool SetNativeTag(void* tags, uint32_t key, uint32_t value);
+// 28f3ac0: the key's value, 0 when unset.
+uint32_t NativeTagValue(const void* tags, uint32_t key);
+// 28daca0 on an instance's pins (+0x36c count, +0x370 sorted {key, value}, at most 8, terminated): pin copies the
+// key's value from tags (nothing without tags); unpin moves the later pins down one place without lowering the
+// count (native). True when the key was pinned or got pinned. A new pin clears merged +8 (re-merge).
+bool PinNativeTag(uint8_t& count, std::array<uint8_t, 0x48>& pins, const void* tags, void* merged, uint32_t key,
+                  bool pin);
+
+// 0x28f70b0 for one clip lookup key under a tag set: status 0 resolved (clip, entry: 0xffff for a plain clip or a
+// random entry), 1 failed, 2 the matched group entry is prevEntry (the node keeps its clip). A group draws from rng
+// and, unless noCommit, records its pick in history.
+struct ResolvedClip {
+  uint32_t status;
+  const ClipDef* clip;
+  uint16_t entry;
+  bool subClass;  // the key names a class (nested graph, not ported)
+  bool drew;      // a draw was made
+};
+ResolvedClip ResolveClip(const Data& data, VariantHistory& history, uint32_t key, const TagSet& tags,
+                         uint16_t prevEntry, uint32_t rng[4], bool noCommit);
 // Instance flag bits (+0x04).
 enum : uint32_t {
   kAdditive = 0x2,  // an additive layer entry (0x28d5050 entry +8 bit 0)
@@ -214,13 +271,22 @@ bool InsertNativeInstance(void* runtime, uint32_t* result, void* instance, float
 struct Instance {
   const ClassDef* cls;
   std::vector<uint8_t> blob;           // +0x20 node blob copy: bound variables and per-node runtime fields
-  std::vector<const ClipDef*> clipOf;  // per node word: the clip a clip node resolved (node +0x40)
-  std::vector<uint32_t> resolved;      // per node word: tag version it was resolved with (node +0x30)
+  // per node word: the clip a clip node resolved (node +0x40). The blob keeps the node's own fields: the tag
+  // fingerprint it resolved with (+0x30) and its group entry (+0x64, 0xffff none).
+  std::vector<const ClipDef*> clipOf;
   std::vector<uint8_t> varOff;         // per variable binding: bit 7 of entry byte +8 (SetInstanceFlag)
-  std::vector<std::pair<uint32_t, uint32_t>> pins;  // +0x36c count, +0x370 {tag, value} sorted, at most 8 (PinTag)
-  // A probe's own tag set, read instead of the actor tags: 0x28d3aa0 copies the actor set (graph +0x158) after the
-  // node blob and points +0x50 at it (the fall's 0x28f3b50 writes e + 0x470 + blob size).
-  std::optional<std::unordered_map<uint32_t, uint32_t>> tags;
+  uint8_t pinCount = 0;                // +0x36c
+  std::array<uint8_t, 0x48> pins{};    // +0x370 (PinNativeTag)
+  // +0x50: the graph's tag set, or a probe's own: 0x28d3aa0 copies the actor set (graph +0x158) after the node blob
+  // (the fall's 0x28f3b50 writes e + 0x470 + blob size). Copies of an instance share it.
+  TagSet* tags = nullptr;
+  std::shared_ptr<TagSet> ownTags;
+  TagSet merged;                       // +0x58: the tags at init, then tags with the pins over them (28f3970)
+  // +0x3b8: the generator its random choices draw from: the graph's (runtime +0x410) for requested instances, a
+  // probe's own copy of it (0x28d3aa0). Copies of an instance draw from the same one.
+  uint32_t* rng = nullptr;
+  std::shared_ptr<std::array<uint32_t, 4>> ownRng;
+  uint32_t identity = 0;               // +0x3c8: FNV of the clips its last evaluation visited (0x28de27a)
   uint32_t handle;
   uint32_t flags;       // +0x04
   int layer;            // +0x1e
@@ -240,7 +306,7 @@ struct Instance {
   uint16_t commandOffset = 0xffff;  // +0x3cc, subtree in the last emitted command buffer (28d4f19)
   const uint8_t* commandBuffer = nullptr;  // borrowed; retained updates require the same living Commands
   bool synced = false;  // +0x8 bit 1: a clip node phase-synced in the last clock (0x28dc900)
-  bool picked = false;    // a random choice was made (Pick)
+  bool picked = false;    // a random choice drew from its generator
   bool subClass = false;  // a clip node plays another class (nested graph, not ported): no clip, 1/30 s
 
   float Time() const { return phase * duration; }
@@ -254,10 +320,6 @@ struct LayerCompletion {
   uint64_t settled = 0;  // runtime+40 (public graph+b0): such an instance without blend-in/out
 };
 
-// Random choices of the engine (its generator at instance +0x3b8): type 7 nodes and group variants.
-// Arguments: number of choices; returns the index picked.
-using Pick = std::function<int(int count)>;
-
 // The hero graph. Advance() once at the start of every frame (before the hero states), then the states call the
 // AnimGraph interface.
 class Graph final : public anim::AnimGraph {
@@ -269,7 +331,14 @@ class Graph final : public anim::AnimGraph {
     eventRig_ = &rig;
     eventScratch_ = scratch;
   }
-  Graph(std::shared_ptr<const Data> data, Pick pick);
+  // A new hero graph: AnimController 0x28cac10's generator reset (0x307eba0), empty tags, the animset's variant
+  // history (shared by every graph of the animset).
+  Graph(std::shared_ptr<const Data> data, std::shared_ptr<VariantHistory> history);
+  // Runtime +0x410: the generator requested instances draw from.
+  std::array<uint32_t, 4>& Rng() { return *rng_; }
+  // The actor time (0x28a5340: the game clock 0xc10e6e0 for an unscaled actor) of the calls that follow: requests
+  // and the binding refresh blend by the actor time since the last blend update (runtime +0x420).
+  void SetTime(double actorTime) { time_ = actorTime; }
 
   // Per frame: 0x28d5050 (crossfade weights, finished instances removed, layer currents), then 0x28d4b80 clocks
   // the instances in slot order (layers ascending, each layer's in slot order) with 0x28db140 (bindings, tags,
@@ -285,21 +354,23 @@ class Graph final : public anim::AnimGraph {
     pose::Commands& cmds;
     const Clips& clips;
   };
+  // Starts with 0x28d2b60: when the graph's tags changed since the last advance (their fingerprint), every active
+  // instance that is not blending out and has been clocked whose clips the new tags change (0x28d7b40 against
+  // +0x3c8) is cloned (frozen, inserted at blend 1 without a clock) and crossfades into itself over its word 17.
   void Advance(float dt, const Emit* emit);
+  // Advance's halves: 0x28d4560 up to 0x28d4b80 (binding refresh, 0x28d5050) and 0x28d4b80 (the clocks).
+  void AdvanceBlends(float dt);
+  void AdvanceClocks(float dt, const Emit* emit);
   // 28d4560 bit4 without bit1/2: advance active phases and shift their retained command subtrees.
   // No bindings, blend update, node evaluation or update-count increment. Keep the last emitted Commands
   // alive; Finish again before pose evaluation. This does not evaluate the pose or retained-command events.
   void AdvanceRetained(float dt, pose::Commands& commands);
   // Actor tags (kFallMode etc.) read by tag bindings and clip groups; value 0 removes the tag (0x28f3b50).
   void SetTag(uint32_t key, uint32_t value);
-  std::vector<std::pair<uint32_t, uint32_t>> Tags() const { return {tags_.begin(), tags_.end()}; }
-  uint32_t Tag(uint32_t key) const {  // 0 if unset
-    auto it = tags_.find(key);
-    return it == tags_.end() ? 0 : it->second;
-  }
-  // 0x28daca0 on the instance of the last LayerInstance / HandleInstance: pin keeps the tag's current value for
-  // that instance (its tag bindings stop updating, its clip groups match the pinned value), unpin drops it. At
-  // most 8 pins; further ones are ignored.
+  std::vector<std::pair<uint32_t, uint32_t>> Tags() const;
+  uint32_t Tag(uint32_t key) const { return NativeTagValue(tags_->bytes.data(), key); }  // 0 if unset
+  // 0x28daca0 (PinNativeTag) on the instance of the last LayerInstance / HandleInstance: pin keeps the tag's
+  // current value for that instance (its tag bindings stop updating, its clip groups match the pinned value).
   void PinTag(uint32_t key, bool pin);
   void SetVarInt(uint32_t hash, int32_t v);  // 0x28ceaf0 (0x28ce990 is the graph's SetTag)
   float Var(uint32_t hash) const;             // a float variable's value; 0 if never set
@@ -347,14 +418,12 @@ class Graph final : public anim::AnimGraph {
   const Data& data() const { return *data_; }
   // Instances of a layer in slot order (blending out first, the newest last).
   const std::vector<Instance*>& Layer(int layer) const;
-  // The group entry the instance's tag set, with its pins over it, selects (0x28f70b0): best match, else the group's
-  // default; nullptr if none.
-  const GroupEntry* Match(const ClipDef& group, const Instance& in) const;
   // The clip a clip node plays now; nullptr when none.
   const ClipDef* NodeClip(const Instance& in, uint32_t nodeOff) const { return in.clipOf[nodeOff / 4]; }
 
-  // A new instance of a class outside the layers (0x28ce180 / 0x28d3aa0), bound and clocked once; it lives
-  // until the next Advance.
+  // A new instance of a class outside the layers (0x28ce180 / 0x28d3aa0) with its own copy of the graph's tags and
+  // generator and flag 0x4000000 (its picks leave the variant history), bound and clocked once; it lives until the
+  // next Advance.
   const Instance& Probe(uint32_t cls);
   // 0x28d7b40: hash of the resolved clips visited by the selected node tree, or 0 without one. Re-evaluates
   // tags/durations over [0, 1/30] on a copy; the queried instance's clock, pins and node storage stay intact.
@@ -446,9 +515,10 @@ class Graph final : public anim::AnimGraph {
   const pose::Rig* eventRig_ = nullptr;
   std::span<uint8_t> eventScratch_;
   std::vector<Event> frameEvents_;
-  Pick pick_;
+  std::shared_ptr<VariantHistory> history_;
+  std::unique_ptr<TagSet> tags_;                     // graph +0x158
+  std::shared_ptr<std::array<uint32_t, 4>> rng_;     // runtime +0x410
   std::unordered_map<uint32_t, VarValue> vars_;
-  std::unordered_map<uint32_t, uint32_t> tags_;
   std::vector<std::unique_ptr<Instance>> inst_;
   std::vector<std::unique_ptr<Instance>> probes_;
   std::unordered_map<int, std::vector<Instance*>> layers_;  // graph+0x50 slots, at most 6 instances each
@@ -456,20 +526,28 @@ class Graph final : public anim::AnimGraph {
   std::unordered_map<int, SyncRecord> slotRecord_;          // slot +0x1c, phase -1 in a new slot
   Instance* last_ = nullptr;  // instance of the last LayerInstance / HandleInstance
   uint32_t nextHandle_ = 1;
-  uint32_t tagsVersion_ = 0;   // bumped when a tag changes; clip groups re-resolve
   float defaultBlend_ = 1.0f;  // graph+0x68
+  uint32_t lastPrint_ = 0;     // runtime +0x3fc: the tag fingerprint of the last binding refresh
+  double time_ = 0.0;          // SetTime
+  double blendTime_ = 0.0;     // runtime +0x420
   LayerCompletion completion_;
 
   Instance* Find(uint32_t handle) const;
   Instance* CurrentMut(int layer) const;
-  const std::unordered_map<uint32_t, uint32_t>& TagSet(const Instance& in) const { return in.tags ? *in.tags : tags_; }
-  std::unique_ptr<Instance> Make(const ClassDef& cls);  // 0x28d3aa0 instance init
+  // 28d9da0's start: the set the instance binds and matches with (+0x58 when frozen or pinned, else +0x50) after
+  // fingerprinting it (and re-merging the pins).
+  const TagSet& ActiveTags(Instance& in) const;
+  // 0x28d8ef0 instance init: tag set, generator and flags (0x28d0620: kActive; 0x28d3aa0: 0x4000000).
+  std::unique_ptr<Instance> Make(const ClassDef& cls, TagSet* tags, uint32_t* rng, uint32_t flags);
   // frame: the window of the last clock (+0x3f0 to +0x3f4), else 0 to instance time `end`.
   bool NodeEvents(const Instance& in, uint32_t off, bool frame, float end, std::vector<Event>& out) const;
   std::vector<Event> BoundEvents(const Instance& in, uint32_t type, uint32_t maxEvents) const;
   // A clip node's clip time at instance phase p after `loops` laps (0x28dddf0 without a bound phase).
   float ClipTime(const Instance& in, uint32_t off, const ClipDef& c, float p, uint16_t loops) const;
   void UpdateBlends(float dt, bool setCurrent);  // 0x28d5050
+  // 0x28cff60 after the class lookup: blend time, blends, slot; clock: bind and clock it once (else option 1).
+  uint32_t Insert(std::unique_ptr<Instance> in, float blend, bool clock);
+  void RefreshBindings();  // 0x28d2b60
   void UpdateCompletion();  // 28d4560 active/non-looping/ended and settled layer masks
   // The layer's current (0x28d5610 per layer): its last active instance not blending, else the heaviest blending
   // in, else the heaviest blending out; nullptr when none is active.
@@ -489,7 +567,6 @@ class Graph final : public anim::AnimGraph {
   // 0x28db610 on a copy of the instance: durations without sync (0x28d9da0), the clock set to t0 .. min(t,
   // duration - 1e-4) (FLT_MAX: the end), its pose commands (0x28d75c0) into cmds.
   void EvaluateAt(Instance c, float t0, float t, pose::Commands& cmds, const Clips& clips) const;
-  const ClipDef* Resolve(const ClipDef& c, Instance& in) const;  // 0x28f87c0 / 0x28f70b0
 };
 
 }  // namespace msm2::animgraph

@@ -83,7 +83,7 @@ void retained(ts::Oracle& o, ts::Checker& k, const char* dir) {
     const auto sets = Animsets(archives, hero);
     const Clips clips(archives, sets, rig);
     for (uint64_t n = 0; n != 5000; ++n) {
-      Graph graph(data, [](int) { return 0; });
+      Graph graph(data, std::make_shared<VariantHistory>());
       graph.SetTag(0x5398d53b, 0xf467ab84);
       graph.SetTag(0x06341694, 0x4796a3f6);
       const uint32_t count = 1 + uint32_t(n % 4);
@@ -179,7 +179,7 @@ void masks(ts::Oracle& o, ts::Checker& k) {
   }
   uint64_t fading = 0, settled = 0;
   for (uint64_t n = 0; n != 10000; ++n) {
-    Graph graph(data, [](int) { return 0; });
+    Graph graph(data, std::make_shared<VariantHistory>());
     for (uint32_t layer = 0; layer != 40; ++layer)
       if (draw() % 5 == 0) {
         const auto count = 1 + draw() % 6;
@@ -269,7 +269,7 @@ void instanceEvents(ts::Oracle& o, ts::Checker& k, const char* dir) {
     }
     std::sort(hashes.begin(), hashes.end());
     for (size_t index = 0; index != std::min<size_t>(128, hashes.size()); ++index) {
-      Graph graph(data, [](int) { return 0; });
+      Graph graph(data, std::make_shared<VariantHistory>());
       graph.BindEvents(clips, rig, boundScratch);
       graph.SetTag(0x06341694, 0x4796a3f6); graph.SetTag(0x5398d53b, 0xf467ab84);
       graph.SetTag(0x6db5aa73, 0x0434dc07); graph.SetTag(0xcf48f8a7, 0xc2b934e1);
@@ -368,7 +368,7 @@ void readiness(ts::Oracle& o, ts::Checker& k, const char* dir) {
   for (const char* hero : {"peter", "miles"}) {
     const auto data = Data::Load(std::string(dir) + "/" + hero + ".tsag");
     for (uint32_t cls : classes) for (uint32_t mode = 0; mode != 64; ++mode) {
-      Graph graph(data, [](int) { return 0; });
+      Graph graph(data, std::make_shared<VariantHistory>());
       graph.SetTag(0x06341694, mode & 1 ? 0x4796a3f6 : 0);
       graph.SetTag(0x5398d53b, mode & 2 ? 0xf467ab84 : 0);
       graph.SetTag(0x6db5aa73, 0x0434dc07);
@@ -428,7 +428,7 @@ void clipMetadata(ts::Oracle& o, ts::Checker& k, const char* dir) {
     std::sort(roots.begin(), roots.end());
     uint32_t checkedClasses = 0;
     for (const uint32_t hash : roots) {
-      Graph graph(data, [](int) { return 0; });
+      Graph graph(data, std::make_shared<VariantHistory>());
       graph.SetTag(0x06341694, 0x4796a3f6);
       graph.SetTag(0x5398d53b, 0xf467ab84);
       graph.SetTag(0x6db5aa73, 0x0434dc07);
@@ -726,7 +726,7 @@ void rejectedRequests(ts::Oracle& o, ts::Checker& k) {
   ClassDef cls{}; cls.w[0] = 1;
   data->classes.emplace(1, cls);
   for (uint64_t j = 0; j != 100000; ++j) {
-    Graph graph(data, [](int) { return 0; });
+    Graph graph(data, std::make_shared<VariantHistory>());
     const uint32_t handle = graph.Request(1, .25f);
     auto* retained = const_cast<Instance*>(graph.ByHandle(handle));
     retained->flags = kActive | (j % 2 ? kBlendIn : kBlendOut);

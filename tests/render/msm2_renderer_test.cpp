@@ -161,7 +161,7 @@ int main(int argc,char** argv) {
         const auto animsets=msm2::animgraph::Animsets(archives,name);
         const msm2::animgraph::Clips clips(archives,animsets,rig);
         msm2::animgraph::Graph graph(msm2::animgraph::Data::Load(std::string("data/anim/graph/")+name+".tsag"),
-                                     [](int) { return 0; });
+                                     std::make_shared<msm2::animgraph::VariantHistory>());
         graph.Request(msm2::assets::NameHash("Stand_ChargeJump_Idle"),0);
         const auto* instance=graph.Current(0);
         if(!instance)throw std::runtime_error("native renderer: requested instance absent");

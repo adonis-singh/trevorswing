@@ -13,7 +13,6 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
-#include <random>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -32,11 +31,6 @@ msm2::pose::Matrix identity() {
     msm2::pose::Matrix m{};
     for (int i = 0; i < 4; ++i) m.m[i][i] = 1.0f;
     return m;
-}
-
-ag::Pick picker() {
-    auto rng = std::make_shared<std::minstd_rand>(1);
-    return [rng](int count) { return int((*rng)() % unsigned(count)); };
 }
 
 int32_t defaultAttitude(const msm2::assets::Archives& archives, const std::string& hero) {
@@ -107,7 +101,7 @@ msm2::tracker::SetFallModeEvent FallModeEventOf(const ag::ClipEvent& e) {
 GraphSwingAnim::GraphSwingAnim(const std::string& dir, const std::string& msm2Dir, const std::string& hero,
                                const std::string& model)
     : data_(ag::Data::Load(dir + "/" + hero + ".tsag")),
-      graph_(data_, picker()),
+      graph_(data_, history_),
       bakedPath_(dir + "/" + hero + "_clips.tsv"),
       archives_(msm2Dir),
       trickConfig_(msm2::abilities::LoadHeroTrickConfig(archives_, hero)),
@@ -153,7 +147,7 @@ void GraphSwingAnim::loadBaked() const {
 }
 
 void GraphSwingAnim::reset() {
-    graph_ = ag::Graph(data_, picker());
+    graph_ = ag::Graph(data_, history_);
     graph_.BindEvents(clips_, rig_, eventScratch_);
     nativeEvents_.clear();
     pose_.reset();
@@ -265,6 +259,8 @@ std::optional<msm2::Mat4> GraphSwingAnim::posedJoint(uint32_t hash) const {
 void GraphSwingAnim::frameStart(float dt) {
     msm2::pose::Commands cmds(0x4000, 0x32, 0);
     const ag::Graph::Emit emit{cmds, clips_};
+    clock_ += double(dt);  // the game clock 0xc10e6e0 (+= the frame's dt): the hero's actor time
+    graph_.SetTime(clock_);
     graph_.Advance(dt, &emit);
     cmds.Finish();
     const auto roots = msm2::pose::FrameRoots(cmds);

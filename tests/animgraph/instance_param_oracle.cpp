@@ -28,7 +28,7 @@ int main(int argc, char** argv) {
   uint64_t cases = 0, found = 0, masked = 0, lists = 0, bad = 0;
   for (const char* hero : {"peter", "miles"}) {
     const auto data = Data::Load(std::string(argv[1]) + "/" + hero + ".tsag");
-    Graph g(data, [](int) { return 0; });
+    Graph g(data, std::make_shared<VariantHistory>());
     for (const auto& [hash, c] : data->classes) {
       if (c.vars() == 0) continue;
       Instance in{};

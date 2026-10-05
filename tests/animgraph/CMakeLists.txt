@@ -14,3 +14,8 @@ add_test(NAME graph_blend_oracle COMMAND graph_blend_oracle)
 add_executable(graph_binding_oracle binding_oracle.cpp)
 target_link_libraries(graph_binding_oracle PRIVATE swingoracle)
 add_test(NAME graph_binding_oracle COMMAND graph_binding_oracle)
+# Random choices, clip group resolution and tag sets against 0x307ebd0, 0x28f80b0, 0x28f7d90, 0x28dd0a0, 0x28f70b0,
+# 0x28f3b50, 0x28f3ac0 and 0x28daca0 (needs the game files).
+add_executable(graph_select_oracle select_oracle.cpp)
+target_link_libraries(graph_select_oracle PRIVATE swingoracle)
+add_test(NAME graph_select_oracle COMMAND graph_select_oracle ${PROJECT_SOURCE_DIR}/data/anim/graph)

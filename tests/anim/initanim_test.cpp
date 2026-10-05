@@ -429,7 +429,7 @@ int main(int, char** argv) {
       {
         SwingAnimProc gp = p;
         SwingAnimSelectState gg = g;
-        animgraph::Graph graph(heroData, [](int) { return 0; });
+        animgraph::Graph graph(heroData, std::make_shared<animgraph::VariantHistory>());
         for (; nextWrite < writes.size() && writes[nextWrite].index < size_t(c->pre - rec.records.data()); ++nextWrite) {
           const GraphVarWrite& w = writes[nextWrite];
           vars[w.graph][w.hash] = {w.isFloat, w.bits};

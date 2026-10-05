@@ -270,7 +270,7 @@ private:
         v.hash = in.cls->hash();
         v.flags = in.flags;
         v.slot = static_cast<uint8_t>(in.layer);
-        v.f36c = static_cast<uint8_t>(in.pins.size());
+        v.f36c = in.pinCount;
         v.f3f4 = in.phase;
         v.f400 = in.duration;
         h = in.handle;

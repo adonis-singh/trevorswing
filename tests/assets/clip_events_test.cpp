@@ -86,7 +86,7 @@ void Hero(const assets::Archives& archives,const std::string& dir,const std::str
     if(c.blob.size()<c.root()+0x68||c.blob[c.root()+4]!=1)continue;
     uint32_t clip;std::memcpy(&clip,c.blob.data()+c.root()+0x2c,4);
     const auto found=data->clips.find(clip);if(found==data->clips.end()||found->second.kind!=animgraph::ClipDef::Clip)continue;
-    animgraph::Graph graph(data,[](int){return 0;});
+    animgraph::Graph graph(data, std::make_shared<animgraph::VariantHistory>());
     graph.BindEvents(clips,rig,eventScratch);graph.Request(key,0);
     for(int f=0;f<60;++f) {
       pose::Commands commands(0x4000,0x32,0);

@@ -161,7 +161,10 @@ private:
     const msm2::pose::Pose& entityPose() const;
 
     std::shared_ptr<const msm2::animgraph::Data> data_;  // <hero>.tsag
+    // The animset's group variant history (0x28f5880 records +0xb): it outlives the graph across resets.
+    std::shared_ptr<msm2::animgraph::VariantHistory> history_ = std::make_shared<msm2::animgraph::VariantHistory>();
     msm2::animgraph::Graph graph_;
+    double clock_ = 0.0;  // frameStart's dts summed: the actor time requests and the binding refresh blend by
     std::vector<msm2::pose::CommandEvent> nativeEvents_;
     std::string bakedPath_;
     mutable std::unordered_map<uint32_t, Baked> baked_;

@@ -7,7 +7,7 @@ The hero's graph reads the ordered AnimControllerComponent.AnimSets of its insta
 clip lookup key comes from the first animset in that list that has it (native28f8cb0/28f9460).
 The runtime's additional local animset is not an installed named asset; its dynamic overrides remain separate.
 
-File (little-endian), format "TSAG0003":
+File (little-endian), format "TSAG0004":
   u32 class count, per class: u32 words[20] (the animset's class record, section 0x66CA6C6F), u32 blob size,
       blob bytes (node blob from section 0x73CEE17F)
   u32 clip count, per clip-lookup key referenced by a clip node: u32 key, u32 kind (0 clip, 1 group), then
@@ -21,7 +21,8 @@ File (little-endian), format "TSAG0003":
              of a nested object follow depth-first under their own name hashes)
       group: u32 default entry (0xffff none), u32 entry count, per entry u32 tag count, tag count x
              {u32 key, u32 value} (sorted by key, value 0xfe3ea8d6 matches any), u32 variant count, variant
-             count x u32 clip lookup key
+             count x u32 clip lookup key, u32 flags (record +4: bit 0 uniform pick), u32 weight sum (record +6),
+             variant count x u8 weight (after the keys in the entry data) padded to 4 bytes
 Group members are written as clips too. Every class's clip nodes (type 1, key at +0x2c) that name neither a clip
 nor a group are written with no payload: kind 2 a sub-class, kind 3 a key missing from the clip lookup (the engine
 gives such a clip node no clip and a 1/30 s duration, 0x28dc900).
@@ -246,7 +247,9 @@ def clip_header(t, asset_id):
 
 
 def group_record(bl, k, e):
-    """(default entry, [(tags, variant keys)]) of clip group key k from its animset."""
+    """(default entry, [(tags, variant keys, flags, weight sum, weights)]) of clip group key k from its animset.
+    Entry records (16 bytes, loaded by 0x28f5880): u32 data offset, u8 flags, u8 tag count, u16 weight sum, u8
+    variant count; the data: tag pairs, a {-1, -1} terminator, the variant keys, one weight byte per variant."""
     base = bl.secs[0x9FD19C20][0] + e[2]
     _, secs = read_dat1_sections(bl.d[base:])
     ro, rz = secs[0x5025990D]
@@ -257,10 +260,12 @@ def group_record(bl, k, e):
         return default, ents
     eo, _ = secs[0x51A11F85]
     for r in range(ro + 16, ro + rz, 16):
-        off, _, n, _, nv = struct.unpack_from("<IBBHB", bl.d, base + r)
+        off, flags, n, wsum, nv = struct.unpack_from("<IBBHB", bl.d, base + r)
         words = struct.unpack_from(f"<{2 * n + 2 + nv}I", bl.d, base + eo + off)
         assert words[2 * n] == 0xffffffff and words[2 * n + 1] == 0xffffffff
-        ents.append(([(words[2 * i], words[2 * i + 1]) for i in range(n)], words[2 * n + 2:]))
+        w = base + eo + off + 4 * len(words)
+        ents.append(([(words[2 * i], words[2 * i + 1]) for i in range(n)], words[2 * n + 2:], flags, wsum,
+                     bytes(bl.d[w:w + nv])))
     return default, ents
 
 
@@ -299,7 +304,7 @@ def main():
             subclasses.add(k)
         else:
             groups[k] = group_record(bl, k, e)
-            for _, variants in groups[k][1]:
+            for _, variants, _, _, _ in groups[k][1]:
                 for ck in variants:
                     _, ce = lookup(ck)
                     assert ce[1] != 1, f"group {k:#x} member {ck:#x} is not a clip"
@@ -308,7 +313,7 @@ def main():
 
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "wb") as f:
-        f.write(b"TSAG0003")
+        f.write(b"TSAG0004")
         f.write(struct.pack("<I", len(classes)))
         for b, blob in classes.values():
             f.write(struct.pack("<20I", *b))
@@ -325,11 +330,13 @@ def main():
                     f.write(struct.pack("<II", name, value))
         for k, (default, ents) in groups.items():
             f.write(struct.pack("<IIII", k, 1, default, len(ents)))
-            for tags, variants in ents:
+            for tags, variants, flags, wsum, weights in ents:
                 f.write(struct.pack("<I", len(tags)))
                 for tk, tv in tags:
                     f.write(struct.pack("<II", tk, tv))
                 f.write(struct.pack(f"<I{len(variants)}I", len(variants), *variants))
+                f.write(struct.pack("<II", flags, wsum))
+                f.write(weights + b"\0" * (-len(weights) % 4))
         for k in sorted(subclasses):
             f.write(struct.pack("<II", k, 2))
         for k in sorted(missing):
