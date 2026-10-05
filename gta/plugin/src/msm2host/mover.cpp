@@ -1,5 +1,6 @@
 #include "mover.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -60,12 +61,19 @@ uint32_t HostBody::put(bool any, const RayHit& h, float length) {
     return slot;
 }
 
+bool HostBody::crawlWelded(const RayHit& h) const {
+    if (!crawlFilter_) return false;
+    const msm2::mover::MoverStandard& m = *mover;
+    return std::fabs(dot(h.pos - m.position, m.up)) <= m.capsule.radius;
+}
+
 uint64_t HostBody::Overlap(const Vec3& p, float radius) {
-    if (crawlFilter_) return 0;
     world->overlap(p, radius, contacts_);
     const uint32_t slot = put(false, {}, 1.0f);
     for (const RayHit& h : contacts_)
-        results_[slot].push_back({0.0f, h.pos, h.normal, h.vehicle ? kVehicleHitFlags : kMapHitFlags, entityId(h.entity)});
+        if (!crawlWelded(h))
+            results_[slot].push_back(
+                {0.0f, h.pos, h.normal, h.vehicle ? kVehicleHitFlags : kMapHitFlags, entityId(h.entity)});
     return results_[slot].empty() ? 0 : slot + 1;
 }
 
@@ -76,13 +84,13 @@ uint64_t HostBody::CapsuleCast(const Vec3& a, const Vec3& b, float radius, const
 
 uint32_t HostBody::IssueCapsuleCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) {
     RayHit h{};
-    const bool any = !crawlFilter_ && world->capsuleCast(a, b, radius, move, h);
+    const bool any = world->capsuleCast(a, b, radius, move, h) && !crawlWelded(h);
     return put(any, h, length(move));
 }
 
 uint64_t HostBody::Ray(const Vec3& from, const Vec3& to) {
     RayHit h{};
-    const bool any = !crawlFilter_ && world->ray(from, to, h);
+    const bool any = world->ray(from, to, h) && !crawlWelded(h);
     uint32_t slot = put(any, h, length(to - from));
     return Result(slot);
 }
@@ -94,7 +102,7 @@ uint64_t HostBody::Sweep(const Vec3& from, const Vec3& to, float radius) {
 
 uint32_t HostBody::IssueSweep(const Vec3& from, const Vec3& to, float radius) {
     RayHit h{};
-    const bool any = !crawlFilter_ && world->sweep(from, to, radius, h);
+    const bool any = world->sweep(from, to, radius, h) && !crawlWelded(h);
     return put(any, h, length(to - from));
 }
 

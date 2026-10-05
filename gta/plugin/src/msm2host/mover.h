@@ -44,11 +44,14 @@ public:
     msm2::mover::MoverStandard* Mover() override { return mover; }
     msm2::mover::BodyHistory* History() override { return &history; }
     bool MoverIsStandard() override { return true; }
-    // The request filters pick MSM2 collision layers; World's queries have GtaWorld's one probe.
-    // STAND-IN: in a request with the crawl body's filter bit 0x200 (vf14 0x1531170) every query answers no hit.
-    // MSM2's crawl body hit nothing in all 501 recorded crawl Move frames (+0x1a8 and +0x160 stay 0 in wc_move_m,
-    // testset.1002-1015); which layers the bit leaves out is not located. Its shapes (radius 0.75 from 0.3 m off the
-    // surface) always overlap the crawled face.
+    // The request filters pick MSM2 collision layers; World's queries have GtaWorld's one probe. A request with the
+    // crawl body's filter bit 0x200 (vf14 0x1531170), the bit the corner hunter's and wall probes' requests add to
+    // find crawlable walls, answers from the map like the others, except contacts on the crawled face's plane
+    // (within the crawl capsule radius of the plane through the mover position across its up, crawlWelded): GTA
+    // builds a face from coplanar pieces, whose seams the crawl shape (radius 0.75 from 0.3 m off the face) reaches
+    // edge-on, and MSM2's crawl body hit nothing in all 501 recorded crawl Move frames (+0x1a8 and +0x160 stay 0 in
+    // wc_move_m, testset.1002-1015). Geometry rising off the face (a pilaster) stops the body: without it the crawl
+    // went into one (sbs-perch-c3-20261005-100755, peter_wallcrawl_perch rows 221-253).
     void BodyRequest(uint32_t, uint32_t) override { crawlFilter_ = false; }
     void BodyRequestEnd() override { crawlFilter_ = false; }
     void CrawlMask() override { crawlFilter_ = true; }
@@ -102,6 +105,8 @@ private:
     std::vector<Hit>& result(uint64_t r) { return results_[r - 1]; }
     // A new result slot holding `hit` when `any`.
     uint32_t put(bool any, const RayHit& hit, float length);
+    // In a crawl request: the contact lies on the crawled face's plane.
+    bool crawlWelded(const RayHit& hit) const;
 
     std::vector<Hit> results_[kSlots];
     std::vector<RayHit> contacts_;

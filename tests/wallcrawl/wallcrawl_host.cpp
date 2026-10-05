@@ -13,7 +13,10 @@
 // through TransitionWallCrawl; the crawl must run WallRunToWallCrawl onto the face, hand over to Move and climb to
 // the roof through Corner. A sixth climbs 3 m below a camera pitched up the face, then holds the stick sideways; the
 // crawl must turn toward it within 1 s, crawl level to the face's side edge and turn round it through Corner onto the
-// side face. A seventh flies into the face 20 degrees off square at 12 m/s; TransitionWallGrasp must take the hero
+// side face. With a pilaster 1 m out of the face in that path, the level crawl stops in Idle short of it, and one
+// at 45 degrees up is held off its side by the crawl body (MoveProcessorBodyWallCrawl's casts over the box world)
+// and climbs along it; with the face built of two coplanar boxes both cross the seam. A seventh flies into the face
+// 20 degrees off square at 12 m/s; TransitionWallGrasp must take the hero
 // mover's body contact (HeroStateWallGrasp), hold the hero 0.4 m off the face turned square to it, and after 0.65 s
 // with the stick toward the face enter the crawl (HTM vf161) and climb; its OnEnter starts the wall grasp camera
 // shake (HostShakes moves the camera from the entry frame on), and no other run shakes the camera. Then ground entries,
@@ -76,7 +79,7 @@ public:
         RayHit h{};
         if (touch(x, p, r, h))
           inside = true;
-        else if (cast(&x, &x + 1, p, {p.x + move.x, p.y + move.y, p.z + move.z}, r, h) && (!any || h.dist < best.dist))
+        else if (advance(x, p, move, r, h) && (!any || h.dist < best.dist))
           best = h, any = true;
       }
       if (inside || !any) continue;
@@ -97,6 +100,34 @@ public:
 
 private:
   const Box* all() const { return boxes.data(); }
+  // The sphere at c moved by `move` against box x, as CollisionWorld::capsule casts (conservative advancement along
+  // the closest points, so an edge is met rounded): the first touch at most 1e-5 off, its closest point on the box and
+  // the normal from it toward the sphere; none when the sphere moves away there.
+  static bool advance(const Box& x, const Vec3& c, const Vec3& move, float r, RayHit& h) {
+    const float len = std::sqrt(move.x * move.x + move.y * move.y + move.z * move.z);
+    if (!(len > 0.0f)) return false;
+    float t = 0.0f;
+    for (int it = 0; it < 64; it++) {
+      const Vec3 p = {c.x + move.x * t, c.y + move.y * t, c.z + move.z * t};
+      const Vec3 q = {std::fmin(std::fmax(p.x, x.lo.x), x.hi.x), std::fmin(std::fmax(p.y, x.lo.y), x.hi.y),
+                      std::fmin(std::fmax(p.z, x.lo.z), x.hi.z)};
+      const Vec3 d = {p.x - q.x, p.y - q.y, p.z - q.z};
+      const float l = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+      if (!(l > 0.0f)) return false;
+      const Vec3 n = {d.x / l, d.y / l, d.z / l};
+      const float closing = -(move.x * n.x + move.y * n.y + move.z * n.z);
+      if (closing <= 0.0f) return false;
+      const float gap = l - r;
+      if (gap <= 1e-5f) {
+        h = {};
+        h.pos = q, h.normal = n, h.dist = t * len;
+        return true;
+      }
+      t += gap / closing;
+      if (t > 1.0f) return false;
+    }
+    return false;
+  }
   // The sphere (c, r) against box x: closest point, normal toward c, distance; from inside, the nearest face.
   static bool touch(const Box& x, const Vec3& c, float r, RayHit& h) {
     const Vec3 q = {std::fmin(std::fmax(c.x, x.lo.x), x.hi.x), std::fmin(std::fmax(c.y, x.lo.y), x.hi.y),
@@ -279,6 +310,7 @@ struct Run {
   HostWallCrawl::State fromNext = HostWallCrawl::State::None;
   Mat4 fromPose{};  // hero at the hand-over out of WallRunToWallCrawl
   int sideFrame = -1, turnFrame = -1;  // the stick goes sideways; the facing is within 25 degrees of -x
+  float sideMinX = 1e30f;  // Idle and Move after the stick went sideways
   float sideMinY = 1e30f, sideMaxY = -1e30f;  // Move between the turn and the Corner
   HostWallCrawl::State cornerNext = HostWallCrawl::State::None;
   Mat4 cornerPose{};  // hero in the first state after Corner
@@ -303,11 +335,11 @@ struct Run {
 // host's wall run side take Move's TransitionWallRun that many frames after Move starts. fromWallRun starts in the
 // host's wall run up the face instead of the jump: its TransitionWallCrawl hands over in the first frame. inputNow is
 // the input clock, which keeps running across runs (the button cache keeps its times). grasp flies into the face for
-// the wall grasp instead of jumping at it.
+// the wall grasp instead of jumping at it. diagonal holds the sideways stick at 45 degrees, up and to the side.
 Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& heroMover, HostWallHunter& hunter,
         WallProbeWorld& pw, HostTmInput& input, double& inputNow, SwingAnim& anim, Host& h, int pressJumpAfter,
         int downAfter, int wallRunAfter, bool fromWallRun, float startX = 0.0f, int sideAfter = 0,
-        const Mat4& cam = kCamera, bool grasp = false, int perchAfter = 0) {
+        const Mat4& cam = kCamera, bool grasp = false, int perchAfter = 0, bool diagonal = false) {
   InputHost ih;
   ih.cam = &cam;
   st::TransitionManager tm{};
@@ -341,8 +373,8 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
     const bool down = downAfter > 0 && r.moveFrame >= 0 && i >= r.moveFrame + downAfter;
     const bool side = sideAfter > 0 && r.moveFrame >= 0 && i >= r.moveFrame + sideAfter;
     if (side && r.sideFrame < 0) r.sideFrame = i;
-    input.frame(RawPad{uint16_t(pressA ? 0x1000 : 0), 0, 0, int16_t(down ? -6000 : side ? 32767 : 0),
-                       int16_t(down ? -32000 : side || released ? 0 : 32767), 0, 0},
+    input.frame(RawPad{uint16_t(pressA ? 0x1000 : 0), 0, 0, int16_t(down ? -6000 : side ? (diagonal ? 23170 : 32767) : 0),
+                       int16_t(down ? -32000 : side ? (diagonal ? 23170 : 0) : released ? 0 : 32767), 0, 0},
                 inputNow, dt);
     std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x6e0, &hero, sizeof hero);
     const Vec3 camFwd = {0, 0, 1};
@@ -486,6 +518,7 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
         r.minZ = std::fmin(r.minZ, pos.z);
         r.farFrames += pos.z < -1.0f || pos.z > 0.01f;
         r.minUpDot = std::fmin(r.minUpDot, -hero.r[1].z);
+        if (r.sideFrame >= 0) r.sideMinX = std::fmin(r.sideMinX, pos.x);
       }
       // The turn's root motion ends 0.08 m into the face; the mover's body keeps the hero capsule off it.
       if (wc.state() == HostWallCrawl::State::ToWallRun) r.towOff += pos.z < -1.5f || pos.z > 0.1f;
@@ -673,6 +706,7 @@ int main(int argc, char** argv) {
   mover.surfaces = &surfaces;
   const msm2::mover::History history{};  // ToFall reads it; no case here reaches ToFall
   HostWallCrawl wc(argv[1], boxes, anim, hunter, pw, mover, history, rng);
+  const std::vector<Box> world = boxes.boxes;  // the face and the ground
   double inputNow = input.startTime();
 
   Host h;
@@ -785,6 +819,36 @@ int main(int argc, char** argv) {
            "on the side face, up along its normal", 0);
   k.eq_u32(s.falls, 0, "no fall", 0);
 
+  // A pilaster 1 m out of the face at x 10..11 in the side run's path (GTA's dt1_09_0.ybn at -291, -705, 58:
+  // sbs-perch-c3-20261005-100755, where Trevor crawled up and sideways into one). Level, the edge test of Move's
+  // CheckTransitions stops the crawl in Idle short of it; at 45 degrees up only the crawl body does: it must hold the
+  // hero the crawl shape's 0.75 m off the pilaster's side, climbing along it.
+  boxes.boxes.push_back({{10.0f, 0.0f, -1.0f}, {11.0f, 30.0f, 0.0f}});
+  Host pl1, pl2;
+  const Run pa = run(wc, mover, heroMover, hunter, pw, input, inputNow, anim, pl1, 0, 0, 0, false, 17.0f, 20, kCameraUp);
+  const Run pb = run(wc, mover, heroMover, hunter, pw, input, inputNow, anim, pl2, 0, 0, 0, false, 17.0f, 20, kCameraUp,
+                     false, 0, true);
+  std::printf("pilaster: level: exit %s, min x %.3f; 45 degrees up: exit %s, min x %.3f, top y %.2f, falls %d\n",
+              name(pa.exitState), pa.sideMinX, name(pb.exitState), pb.sideMinX, pb.topY, pl2.falls);
+  k.eq_u32(pa.exitState == HostWallCrawl::State::Idle && pa.sideMinX > 11.0f, 1, "level into a pilaster: Idle short of it",
+           0);
+  k.eq_u32(pb.sideMinX > 11.7f && pb.topY > 15.0f && pl2.falls == 0, 1,
+           "45 degrees up into a pilaster: held 0.75 m off its side, climbing along it", 0);
+  // The face in two coplanar boxes meeting at x 8: the crawl shape reaches the seam edge-on, on the face's plane.
+  boxes.boxes = {{{-20.0f, 0.0f, 0.0f}, {8.0f, 30.0f, 4.0f}}, {{8.0f, 0.0f, 0.0f}, {20.0f, 30.0f, 4.0f}}, world[1]};
+  Host sm1, sm2;
+  const Run sa = run(wc, mover, heroMover, hunter, pw, input, inputNow, anim, sm1, 0, 0, 0, false, 17.0f, 20, kCameraUp);
+  const Run sb = run(wc, mover, heroMover, hunter, pw, input, inputNow, anim, sm2, 0, 0, 0, false, 17.0f, 20, kCameraUp,
+                     false, 0, true);
+  std::printf("seam: level: %d Corner frames, then %s at x %.3f; 45 degrees up: min x %.3f, exit %s, falls %d %d\n",
+              sa.cornerFrames, name(sa.cornerNext), sa.cornerPose.r[3].x, sb.sideMinX, name(sb.exitState), sm1.falls,
+              sm2.falls);
+  k.eq_u32(sa.cornerNext == HostWallCrawl::State::Move && std::fabs(sa.cornerPose.r[3].x + 20.0f) < 0.01f, 1,
+           "level across a coplanar seam to the side edge, round it through Corner", 0);
+  k.eq_u32(sb.sideMinX < 7.0f && sb.exitState == HostWallCrawl::State::Corner && sm1.falls == 0 && sm2.falls == 0, 1,
+           "45 degrees up across the seam, then over the roof edge", 0);
+  boxes.boxes = world;
+
   Host gh;
   const Run gr = run(wc, mover, heroMover, hunter, pw, input, inputNow, anim, gh, 0, 0, 0, false, 0.0f, 0, kCamera, true);
   const Mat4& gp = gr.graspPose;
@@ -825,7 +889,6 @@ int main(int argc, char** argv) {
 
   // Ground entries: the stick held into a face from the floor (GTA host phase1-fall-landing-20261005-035414,
   // 4373..4498: Trevor after a landing roll, held into a step, crawled, fell off and landed, three times).
-  const std::vector<Box> world = boxes.boxes;
   auto ground = [&](const char* what, float gap, std::vector<Box> extra, Host& gh) {
     boxes.boxes = {{{-50.0f, -1.0f, -50.0f}, {50.0f, 0.0f, 50.0f}}};
     boxes.boxes.insert(boxes.boxes.end(), extra.begin(), extra.end());
