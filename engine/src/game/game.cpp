@@ -29,6 +29,8 @@
 #include "msm2_actor_scratch.h"
 #include "msm2_component_registry.h"
 #include "msm2_program.h"
+#include "msm2_engine_init.h"
+#include "msm2_hero_load.h"
 #include "../msm2/world_queries_program.h"
 #include "msm2_platform.h"
 #include "msm2/installed_image.h"
@@ -128,7 +130,8 @@ struct Game::Impl {
         if (hero != "peter" && hero != "miles") fatal("hero must be peter or miles");
         if(s.actorLoad) {
             // MSM2's own startup: the translated program from its entry point (CRT, static initializers, WinMain,
-            // the runner's application phases: pre-init, graphics PreInit, engine init), parked at its run loop.
+            // the runner's application phases pre-init and graphics PreInit), parked at the engine-init phase; then
+            // the engine-init subsystems the Game needs (Msm2EngineInit).
             const char* drive=std::getenv("TSE_MSM2_DRIVE");
             platform=std::make_unique<Msm2Platform>(s.platformSettings.empty()?Msm2Platform::defaultPath():s.platformSettings);
             if(!s.nativeInput)fatal("actor load needs the gamepad (Settings::nativeInput)");
@@ -138,9 +141,12 @@ struct Game::Impl {
             // hooks, set before the program runs).
             worldQueries=std::make_unique<ProgramWorldQueries>(program->win32(),world);
             program->start();
+            std::fprintf(stderr,"MSM2 program parked at the engine-init phase\n");
+            if(!Msm2EngineInit(*program))fatal("MSM2 engine init: a subsystem initialiser failed");
+            std::fprintf(stderr,"MSM2 engine-init subsystems initialised\n");
             // MSM2's attach volumes: the Game's .tsvol in the program's SwingHintVolume database (claude-worldq).
             attachVolumes=std::make_unique<ProgramAttachVolumes>(*program,s.volumes);
-            std::fprintf(stderr,"MSM2 program parked at the application's run loop\n");
+            heroBody=Msm2LoadHeroBody(*program,hero=="peter"?Msm2Hero::Peter:Msm2Hero::Miles);
         } else {
             if (!nativeSettings.initializeSettings())
                 fatal("native Actor settings: " + nativeSettings.settings().parseFailure());
@@ -192,6 +198,7 @@ struct Game::Impl {
     std::unique_ptr<GraphicsDevice> graphicsDevice;
     std::unique_ptr<Msm2ActorHeaps> actorHeaps;
     std::unique_ptr<Msm2Program> program;  // Spider-Man2.exe's translated code on the Win32 platform (actor load)
+    uint64_t heroBody=0;                     // the hero's loaded Actor asset record (actor load)
     std::unique_ptr<Msm2Platform> platform;
     std::unique_ptr<ProgramWorldQueries> worldQueries;  // the program's collision queries, answered by `world`
     std::unique_ptr<ProgramAttachVolumes> attachVolumes;  // the program's attach volumes, from the Game's .tsvol

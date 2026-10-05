@@ -12,7 +12,8 @@
 
 namespace tse {
 namespace {
-constexpr uint32_t kRunLoop=0x373cf0;            // application vf17 (jmp 3507ca0), called by the runner at 322ea92
+constexpr uint32_t kEngineInitPhase=0x373cb0;   // application vf1 (35070e0 -> 2af6060 -> engine init 2a6b420, then the
+                                                 // game's own init), called by the runner at 322e9c7
 constexpr uint64_t kHostStack=uint64_t(1)<<30;  // the program's host stack (translated frames): reserved, not committed
 }  // namespace
 
@@ -21,9 +22,8 @@ struct Msm2Program::Impl {
     std::unique_ptr<Msm2Win32> win;
     ucontext_t game{},program{};
     void* stack=nullptr;
-    enum class State {Created,Running,Parked,Finishing,Ended} state=State::Created;
-    uint64_t parkedRsp=0;   // the run loop hook's entry rsp: the lowest live frame of the parked program
-    uint64_t runLoopResult=0;
+    enum class State {Created,Running,Parked,Ended} state=State::Created;
+    uint64_t parkedRsp=0;   // the engine-init phase hook's entry rsp: the lowest live frame of the parked program
     uint32_t exitCode=0;
     std::exception_ptr failure;
 
@@ -89,12 +89,14 @@ struct Msm2Program::Impl {
                 c.win.objects().wait(&event,1,false,1000,c.win.threadId());
             }
         });
-        win->setHook(kRunLoop,[this](Win32Call& c) {
-            if(state!=State::Running)throw std::logic_error("MSM2 program: the run loop entered twice");
+        // The engine-init phase: the program parks; the Game runs the engine-init subsystems it needs (Msm2EngineInit).
+        // MSM2's top-level engine init 2a6b420 itself is not run (its PSN PC SDK step leads into the protected layer).
+        win->setHook(kEngineInitPhase,[this](Win32Call& c) {
+            if(state!=State::Running)throw std::logic_error("MSM2 program: the engine-init phase entered twice");
             parkedRsp=c.entryRsp;
             state=State::Parked;
             swapcontext(&program,&game);
-            c.ret(runLoopResult);
+            throw std::logic_error("MSM2 program: the parked engine-init phase resumed");
         });
     }
     ~Impl() {if(stack)munmap(stack,kHostStack);}
@@ -116,6 +118,11 @@ Msm2Program::Msm2Program(Msm2Process& process,PlatformSync& sync,Win32Registry& 
     :impl_(std::make_unique<Impl>(process,sync,registry,gamepads,gameDir,driveRoot,arguments)) {}
 Msm2Program::~Msm2Program()=default;
 Msm2Win32& Msm2Program::win32() {return *impl_->win;}
+uint64_t Msm2Program::callerFrame() const {
+    if(impl_->state!=Impl::State::Parked)throw std::logic_error("MSM2 program caller frame outside the parked engine-init phase");
+    // call(): the callee's entry rsp is below (parkedRsp-0x200)&~0xf, its stack arguments end below parkedRsp-0x160
+    return (impl_->parkedRsp-0x100)&~0xfull;
+}
 uint64_t Msm2Program::moduleBase() const {return impl_->win->moduleBase();}
 
 void Msm2Program::start() {
@@ -132,22 +139,18 @@ void Msm2Program::start() {
     i.state=Impl::State::Running;
     i.resume();
     if(i.state==Impl::State::Ended)throw std::runtime_error("MSM2 program ended (exit code "+std::to_string(i.exitCode)+
-                                                            ") before the application's run loop");
-}
-
-uint32_t Msm2Program::finish() {
-    Impl& i=*impl_;
-    if(i.state!=Impl::State::Parked)throw std::logic_error("MSM2 program finish without a parked run loop");
-    i.state=Impl::State::Finishing;
-    i.resume();
-    if(i.state!=Impl::State::Ended)throw std::logic_error("MSM2 program parked again after its run loop");
-    return i.exitCode;
+                                                            ") before the engine-init phase");
 }
 
 uint64_t Msm2Program::call(uint32_t rva,std::initializer_list<uint64_t> args) {
+    const uint64_t xmm[4]={0,0,0,0};
+    uint64_t xmm0;
+    return call(rva,args,xmm,&xmm0);
+}
+uint64_t Msm2Program::call(uint32_t rva,std::initializer_list<uint64_t> args,const uint64_t (&xmm)[4],uint64_t* xmm0) {
     Impl& i=*impl_;
-    if(i.state!=Impl::State::Parked)throw std::logic_error("MSM2 program call outside the parked run loop");
+    if(i.state!=Impl::State::Parked)throw std::logic_error("MSM2 program call outside the parked engine-init phase");
     // below the parked program's frames: the platform never nests Game calls
-    return i.win->callback(i.parkedRsp,i.win->moduleBase()+rva,args);
+    return i.win->callback(i.parkedRsp,i.win->moduleBase()+rva,args,xmm,xmm0);
 }
 }  // namespace tse

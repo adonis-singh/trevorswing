@@ -1,9 +1,11 @@
 // tse_msm2_program: runs Spider-Man2.exe's translated code (msm2/lifted.h) from its entry point on this host's
-// platform (win32.h) up to the application's run loop, then lets it finish.   tse_msm2_program <MSM2 dir> [arguments...]
+// platform (win32.h) up to the engine-init phase, runs the Game's engine-init subsystems (Msm2EngineInit), then ends.   tse_msm2_program <MSM2 dir> [arguments...]
 #include "win32.h"
 #include "../game/msm2_platform.h"
 #include "../game/msm2_process.h"
 #include "../game/msm2_program.h"
+#include "../game/msm2_engine_init.h"
+#include "../game/msm2_hero_load.h"
 #include "tse/native_xinput.h"
 #include "tse/platform_sync.h"
 #include <cstdio>
@@ -40,16 +42,16 @@ int main(int argc,char** argv) {
         const std::string root=drive?drive:std::string(std::getenv("HOME"))+"/Games/prefixes/msm2-program";
         NoGamepads gamepads;
         tse::Msm2Program program(process,sync,settings,gamepads,dir,root,arguments);
-        uint32_t code;
+        // the program's other threads still use the platform: the process ends here, the program parked
         try {
             program.start();
-            std::fprintf(stderr,"MSM2 program: parked at the application's run loop\n");
-            code=program.finish();
+            std::fprintf(stderr,"MSM2 program: parked at the engine-init phase\n");
+            if(!tse::Msm2EngineInit(program))throw std::runtime_error("MSM2 engine init: a subsystem initialiser failed");
+            std::fprintf(stderr,"MSM2 program: engine-init subsystems initialised\n");
+            tse::Msm2LoadHeroBody(program,tse::Msm2Hero::Peter);
         } catch(const std::exception& e) {
-            // the program's other threads still use the platform: end the process here
             std::fprintf(stderr,"%s\n",e.what());std::fflush(stderr);_exit(1);
         }
-        std::fprintf(stderr,"MSM2 program exited with %u\n",code);
-        std::fflush(stderr);_exit(int(code));
+        std::fflush(stderr);_exit(0);
     } catch(const std::exception& e) {std::fprintf(stderr,"%s\n",e.what());return 1;}
 }

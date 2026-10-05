@@ -473,6 +473,12 @@ uint64_t Msm2Win32::runExport(const std::string& dll,const std::string& symbol,s
 void Msm2Win32::attachThread() {impl_->attach(0);}
 
 uint64_t Msm2Win32::callback(uint64_t importEntryRsp,uint64_t address,std::initializer_list<uint64_t> args) {
+    const uint64_t xmm[4]={0,0,0,0};
+    uint64_t xmm0;
+    return callback(importEntryRsp,address,args,xmm,&xmm0);
+}
+uint64_t Msm2Win32::callback(uint64_t importEntryRsp,uint64_t address,std::initializer_list<uint64_t> args,
+                             const uint64_t (&xmm)[4],uint64_t* xmm0) {
     PeModule* dll=peModuleAt(address);
     if(!dll&&(address<impl_->base||address-impl_->base>=image_.bytes()))Stop("a callback to "+Hex(address)+", outside the modules");
     // The callee's entry stack: below the import's frame, 16-aligned at the call.
@@ -481,12 +487,13 @@ uint64_t Msm2Win32::callback(uint64_t importEntryRsp,uint64_t address,std::initi
         uint64_t regs[8]={0,0,0,0,0,0,0,0},stack[16]={};
         int k=0;
         for(uint64_t a:args) {if(k<4)regs[k]=a;else stack[k-4]=a;++k;}
+        for(int i=0;i<4;++i)regs[4+i]=xmm[i];
         // nested platform calls from this callback use the platform stack below this frame
         uint8_t* teb=impl_->process.current().teb;
         const uint64_t saved=Read<uint64_t>(teb+0x1f00);
         Write<uint64_t>(teb+0x1f00,(uint64_t(uintptr_t(__builtin_frame_address(0)))-0x400)&~0xfull);
-        uint64_t xmm0=0;
-        const uint64_t r=tse_msabi_call_on(address,regs,stack,k>4?uint64_t(k-4):0,&xmm0,callRsp);
+        *xmm0=0;
+        const uint64_t r=tse_msabi_call_on(address,regs,stack,k>4?uint64_t(k-4):0,xmm0,callRsp);
         Write<uint64_t>(teb+0x1f00,saved);
         return r;
     }
@@ -502,8 +509,10 @@ uint64_t Msm2Win32::callback(uint64_t importEntryRsp,uint64_t address,std::initi
         else Write<uint64_t>(reinterpret_cast<void*>(entryRsp+8+8*uint64_t(k)),a);
         ++k;
     }
+    for(int i=0;i<4;++i)std::memcpy(&c.x[i],&xmm[i],8);
     if(dll)dll->library->Call(c,uint32_t(address-dll->base));
     else msm2::lifted::Program().Call(c,uint32_t(address-impl_->base));
+    std::memcpy(xmm0,&c.x[0],8);
     return c.g[0];
 }
 

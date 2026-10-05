@@ -71,6 +71,10 @@ public:
     // Calls module code at `address` (a module address) from inside an import: a new register file whose entry stack is
     // below the import's frame on the same thread, rcx/rdx/r8/r9 = args; returns rax.
     uint64_t callback(uint64_t importEntryRsp,uint64_t address,std::initializer_list<uint64_t> args);
+    // The same with floating-point arguments: xmm[i] is the low 64 bits of xmm0..xmm3 (Microsoft x64 passes argument i
+    // in xmm i when it is a float or double); *xmm0 receives the callee's xmm0 low 64 bits (float/double results).
+    uint64_t callback(uint64_t importEntryRsp,uint64_t address,std::initializer_list<uint64_t> args,const uint64_t (&xmm)[4],
+                      uint64_t* xmm0);
     // A host address the program may call (GetProcAddress results): calls of it run `handler`.
     uint64_t thunk(const std::string& name);
     Msm2ModuleImage& image() {return image_;}
