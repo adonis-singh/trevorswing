@@ -16,6 +16,8 @@
 // HeroStateAimModeIdle (TM +0x298, from Idle's checks, TransitionIdle with the aim set and JumpLandIdle's AimIdle slot) is
 // Idle with its overrides (state_aim_mode_idle.h): its frame is the check, the graph advance, its processor batch's
 // graph rate and Idle's phase B (its first driver batch builds no message).
+// HeroStateMeleeLandIdle is JumpLandIdle with its overrides and HeroStateMeleeLand JumpLand with its overrides
+// (state_melee_land.h), framed as those.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
 #include <cstdint>
@@ -26,6 +28,7 @@
 #include "msm2/state.h"
 #include "msm2/state_idle.h"
 #include "msm2/state_jump_land_idle.h"
+#include "msm2/state_melee_land.h"
 #include "msm2/state_run_request.h"
 #include "msm2/state_anim_motion.h"
 #include "msm2/tracker.h"
@@ -92,7 +95,9 @@ public:
 
 class HostGround {
 public:
-    enum class State { None, Idle, Run, JumpLandIdle, JumpLand, IdleChargeJump, RollLand, AimModeIdle };
+    enum class State {
+        None, Idle, Run, JumpLandIdle, JumpLand, IdleChargeJump, RollLand, AimModeIdle, MeleeLand, MeleeLandIdle
+    };
 
     // rng: the state of Xorshift128 0x307ec20 (image 0xc149df8). The stance tags come from run's tuning (gaitEnum).
     HostGround(SwingAnim& anim, HostMover& mover, HostRun& run, uint32_t (&rng)[4]);
@@ -102,14 +107,16 @@ public:
     // Another state's CheckTransitions (or the mode entry) requesting a ground state: TM +0x68 TransitionIdle
     // 0x1103080 and TM +0x70 TransitionRun 0x1103340 (false when they declined; f.tm and the mover's actor as at the
     // call), or RequestTransition 0x119fac0 with the state's data: HeroStateJumpLandIdle 0xb250bc0, HeroStateJumpLand
-    // 0xb246af0, HeroStateRollLand 0xb248310. The requested state enters with enterRequested, after the requesting
-    // state's OnExits.
+    // 0xb246af0, HeroStateRollLand 0xb248310, HeroStateMeleeLand 0xb23b6c0, HeroStateMeleeLandIdle 0xb23b7c0. The
+    // requested state enters with enterRequested, after the requesting state's OnExits.
     bool requestIdle(const GroundFrame& f, const msm2::state::TransitionIdleArgs& a, GroundHost& h);
     bool requestRun(const GroundFrame& f, const msm2::state::TransitionRunArgs& a, GroundHost& h);
     void request(const msm2::state::RunEnterData& data);  // HeroStateRun 0xb248790
     void request(const msm2::state::JumpLandIdleData& data);
     void request(const msm2::state::JumpLandData& data);
     void request(const msm2::state::AnimMotionData& data);
+    void request(const msm2::state::MeleeLandData& data);
+    void request(const msm2::state::MeleeLandIdleData& data);
     void enterRequested(const GroundFrame& f, GroundHost& h);
     // One frame of the active state. false: it was left through `h` and nothing else of it ran.
     bool frame(const GroundFrame& f, GroundHost& h);

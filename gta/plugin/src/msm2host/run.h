@@ -25,6 +25,7 @@
 #include "msm2/state.h"
 #include "msm2/state_run.h"
 #include "msm2/state_jump_land.h"
+#include "msm2/state_melee_land.h"
 #include "msm2/tracker.h"
 #include "tminput.h"
 #include "traversal.h"
@@ -82,6 +83,8 @@ public:
     // TM +0x68 TransitionIdle 0x1103080(0, 0, 0, flag, anim, dir, blend, ...): HeroStateIdle.
     virtual bool idle(uint8_t flag, uint32_t anim, const Vec3* dir, float blend) = 0;
     virtual bool landingIdle(bool force, bool flag, uint32_t anim) = 0;
+    // HeroState_RequestTransition 0x119fac0 of HeroStateMeleeLandIdle (0xb23b7c0) from MeleeLand's vf52 0x1250120.
+    virtual bool meleeLandIdle(const msm2::state::MeleeLandIdleData& data) = 0;
     virtual bool run(int32_t mode) = 0;
     virtual bool landingJump(uint8_t type, uint32_t flags, const msm2::state::SwingJumpData& data, float window) = 0;
     virtual int32_t cameraMode() = 0;
@@ -114,6 +117,9 @@ public:
     // Activation and OnEnter of the Run a TM +0x78 request started (driver, then processor), then its phase A and B.
     void enter(const RunFrame& f, const msm2::state::RunEnterData& data, RunHost& h);
     void enterLanding(const RunFrame& f, const msm2::state::JumpLandData& data, RunHost& h);
+    // HeroStateMeleeLand (state_melee_land.h): JumpLand with the driver's vf10-vf13 and vf52 and the processor's vf11
+    // overridden; the rest of its frame is JumpLand's.
+    void enterMeleeLanding(const RunFrame& f, const msm2::state::MeleeLandData& data, RunHost& h);
     // One frame of the active Run: CheckTransitions, then (none taken) the graph advance, phase A and phase B. false:
     // an exit through `h` was requested, Run's OnExits ran, and nothing else of Run ran this frame.
     bool frame(const RunFrame& f, RunHost& h);

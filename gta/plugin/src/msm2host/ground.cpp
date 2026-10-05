@@ -2,6 +2,7 @@
 
 #include <cstring>
 #include <map>
+#include <optional>
 #include <stdexcept>
 #include <unordered_map>
 #include <variant>
@@ -34,6 +35,8 @@ constexpr st::IdleGlobals kIdleGlobals{FloatFromBits(0x3f060a92), FloatFromBits(
 constexpr uint32_t kIdleTypeId = 0x8099d5a6;  // u32 global 0xb25044c, as falls_landings' idle_denter data has it
 // u32 global 0xb24edbc (HeroStateAimModeIdle's data), as peter_slingshot's idle_denter data at its entry has it.
 constexpr uint32_t kAimModeIdleTypeId = 0xc709d38d;
+// HeroStateMeleeLandIdleLocal's .data 0x99e8018 (0.5) and byte 0x99e8014 (1), image values, read only.
+constexpr st::MeleeLandIdleGlobals kMeleeLandIdleGlobals{FloatFromBits(0x3f000000), 1};
 // .data 0x9f97430, the game time scale (MSM2's slow motion): 1 on the host, as camera_world's; with the state's own
 // +0x18 scale 1 (no hosted writer) AimModeIdle's batch 0x13570e0 sets the graph rate 1.
 constexpr float kGameTimeScale = 1.0f, kStateTimeScale = 1.0f;
@@ -55,9 +58,12 @@ struct HostGround::Impl {
     uint32_t (&rng)[4];
 
     State state = State::None;
-    // JumpLandIdle's images extend Idle at +0x170/+0x180; base callbacks read and write the same bytes.
-    alignas(st::IdleProc) st::JumpLandIdleProc landP{};
-    alignas(st::IdleDriver) st::JumpLandIdleDriver landD{};
+    // JumpLandIdle's images extend Idle at +0x170/+0x180 and MeleeLandIdle's JumpLandIdle's; base callbacks read and
+    // write the same bytes.
+    alignas(st::IdleProc) st::MeleeLandIdleProc meleeP{};
+    alignas(st::IdleDriver) st::MeleeLandIdleDriver meleeD{};
+    st::JumpLandIdleProc& landP = meleeP.land;
+    st::JumpLandIdleDriver& landD = meleeD.land;
     st::IdleProc& p = *reinterpret_cast<st::IdleProc*>(&landP);
     st::IdleDriver& d = *reinterpret_cast<st::IdleDriver*>(&landD);
     // The charged processor extends the same Idle image, within JumpLandIdle's larger storage.
@@ -78,6 +84,8 @@ struct HostGround::Impl {
     int32_t combatMode = 3;  // inactive combat component +0x878; no hosted combat action reads it yet
     double drvEnter = 0, procEnter = 0;  // State +0xe0 of the driver and of the processor
     float msgTime = -1.0f;               // StateDriver +0x108: clock of the last message, -1 before one
+    // The actor's HeroStateIdle component +0x110 (its mode) as its last run left it; MeleeLandIdle's check reads it.
+    std::optional<int32_t> idleMode;
     uint8_t look = 0;                    // AimAngleGeneratorLocal +0x1b4 as Idle writes it (bit 5 goes to HostAim)
     std::map<uint32_t, std::vector<uint8_t>> msg;  // the message being built, by member name hash
     // 0x28ce180 handles the processor holds: its class and the probe instance standing for it.
@@ -88,7 +96,7 @@ struct HostGround::Impl {
     std::unordered_map<uint32_t, Clip> probes;
     // The ground state a TM request of this frame chose, entered once the current state's OnExits ran.
     std::variant<std::monostate, st::IdleData, st::RunEnterData, st::JumpLandData, st::JumpLandIdleData,
-                 st::AnimMotionData>
+                 st::AnimMotionData, st::MeleeLandData, st::MeleeLandIdleData>
         next;
     uint32_t nextIdleClass = st::kIdleClass;
 
@@ -109,6 +117,7 @@ struct HostGround::Impl {
                 f->aimType};
     }
     const ag::Instance& probe(uint32_t h) const { return *probes.at(h).in; }
+    bool landIdle() const { return state == State::JumpLandIdle || state == State::MeleeLandIdle; }
 
     struct Requests;
     struct ProcEnv;
@@ -122,11 +131,14 @@ struct HostGround::Impl {
     struct RollEnv;
     struct AimProcEnv;
     struct AimDriverEnv;
+    struct MeleeProcEnv;
+    struct MeleeDriverEnv;
 
     void idleEnter(const st::IdleData& data, uint32_t cls);
     void idleExit();
     void idleUpdate();
     void landIdleEnter(const st::JumpLandIdleData& data);
+    void meleeIdleEnter(const st::MeleeLandIdleData& data);
     void rollEnter(const st::AnimMotionData& data);
     void rollExit();
     void rollUpdate();
@@ -359,7 +371,7 @@ struct HostGround::Impl::ProcEnv final : st::IdleProcEnv {
     void Vf28() override;
     void Vf29(float* a, float* b, float* c, float* d) override { st::IdleProcTimes(a, b, c, d, *this); }
     void Vf30() override {}  // 0x1361910 writes the combat component only
-    void Vf32() override {}
+    void Vf32() override;
     void Vf22(float dt) override { st::IdleProcVf22(m.p, dt, *this); }
     void Vf23(const Vec3& dir) override { st::IdleProcVf23(dir, *this); }
 };
@@ -512,6 +524,29 @@ struct HostGround::Impl::LandProcEnv final : st::JumpLandIdleProcEnv {
     void Move(const Vec3& disp, const Vec3& facing) override { msm2::mover::Move(m.mv(), disp, facing, false, false, m.hm); }
 };
 
+// HeroStateMeleeLandIdle's processor calls (vf10 0x124f690, vf11 0x124f6c0, vf25 0x124f760, vf32 0x124f730; its vf13
+// jumps to JumpLandIdle's).
+struct HostGround::Impl::MeleeProcEnv final : st::MeleeLandIdleProcEnv {
+    Impl& m;
+    ProcEnv& base;
+    MeleeProcEnv(Impl& i, ProcEnv& b) : m(i), base(b) {}
+    void LandReset() override {
+        LandProcEnv env(m, base);
+        st::JumpLandIdleProcReset(m.landP, env);
+    }
+    void LandOnEnter(const st::MeleeLandIdleData& data) override {
+        LandProcEnv env(m, base);
+        st::JumpLandIdleProcOnEnter(m.landP, data.land, env);
+    }
+    uint32_t GraphTag(uint32_t hash) override { return m.graph.Tag(hash); }  // 0x28f3ac0(graph +0x158), 0x28cc260's
+    uint32_t IdleAnim(int32_t mode) override { return st::IdleProcAnim(m.p, mode, base); }
+    uint32_t LandAnim(int32_t mode) override {
+        LandProcEnv env(m, base);
+        return st::JumpLandIdleProcAnim(m.landP, uint32_t(mode), env);
+    }
+    void SetGraphVar(uint32_t hash, uint32_t v) override { m.graph.SetTag(hash, v); }
+};
+
 struct HostGround::Impl::ChargeEnv final : st::IdleChargeJumpEnv {
     Impl& m;
     ProcEnv& base;
@@ -613,13 +648,23 @@ uint32_t HostGround::Impl::ProcEnv::Vf25(int32_t mode) {
         ChargeEnv env(m, *this);
         return st::IdleChargeJumpAnim(m.chargeP, mode, env);
     }
+    if (m.state == State::MeleeLandIdle) {
+        MeleeProcEnv env(m, *this);
+        return st::MeleeLandIdleProcAnim(m.meleeP, mode, env);
+    }
     if (m.state != State::JumpLandIdle) return st::IdleProcAnim(m.p, mode, *this);
     LandProcEnv env(m, *this);
     return st::JumpLandIdleProcAnim(m.landP, uint32_t(mode), env);
 }
 
+void HostGround::Impl::ProcEnv::Vf32() {
+    if (m.state != State::MeleeLandIdle) return;  // 0x11e9750 (empty) for the others
+    MeleeProcEnv env(m, *this);
+    st::MeleeLandIdleProcVf32(m.meleeP, env);
+}
+
 void HostGround::Impl::ProcEnv::Vf28() {
-    if (m.state != State::JumpLandIdle) {
+    if (!m.landIdle()) {
         st::IdleProcLook(m.p, *this);
         return;
     }
@@ -744,10 +789,60 @@ struct HostGround::Impl::LandDriverEnv final : st::JumpLandIdleEnv {
 };
 
 bool HostGround::Impl::DriverEnv::Vf23() {
-    if (m.state != State::JumpLandIdle) return st::IdleDriverStrafeStand(*this);
+    if (!m.landIdle()) return st::IdleDriverStrafeStand(*this);
     LandDriverEnv env(m, *this, req);
     return st::JumpLandIdleDriverVf23(env);
 }
+
+// HeroStateMeleeLandIdleLocal's calls (vf11 0x124f930, vf12 0x124fa90, vf13 0x124fc40). The host runs no melee move:
+// MeleeLandIdle is entered with the empty move handle, so the targets and the lock-on target stay 0.
+struct HostGround::Impl::MeleeDriverEnv final : st::MeleeLandIdleEnv {
+    Impl& m;
+    DriverEnv& base;
+    Requests& req;
+    MeleeDriverEnv(Impl& i, DriverEnv& b, Requests& r) : m(i), base(b), req(r) {}
+    void LandOnEnter(const st::MeleeLandIdleData& data) override {
+        LandDriverEnv env(m, base, req);
+        st::JumpLandIdleDriverOnEnter(m.landD, data.land, env);
+    }
+    bool LandCheck() override {
+        LandDriverEnv env(m, base, req);
+        return st::JumpLandIdleCheckTransitions(m.landD, env);
+    }
+    void LandOnExit() override {
+        LandDriverEnv env(m, base, req);
+        st::JumpLandIdleDriverOnExit(m.landD, env);
+    }
+    const st::MeleeMove* Move(uint32_t move) override {
+        if (move) unhosted("melee move handle (no melee moves on the host)");
+        return nullptr;  // 0xfbe2c0 of the empty handle
+    }
+    // [cache+0x208], the lock-on, is not hosted: with target 0 and no lock targets 0xfc6630 writes only its
+    // +0x2f8..+0x308 and +0xf0 bit 1, which OnExit's 0xfc5da0 clears; no hosted code reads them (run.cpp MeleeEnv).
+    void LockOnSet(uint32_t target, float) override {
+        if (target) unhosted("melee lock-on target");
+    }
+    bool TargetActor(uint32_t target) override {
+        if (target) unhosted("melee target actor");
+        return false;  // 0x28a8970 of the empty handle
+    }
+    void EffectsTime(float) override { unhosted("melee effects without a target actor"); }
+    bool HasLockOn() override { return true; }
+    void LockOnClear() override {}
+    float GraphTime() override { return m.graph.LayerTime(0); }
+    bool JumpPressed() override { return m.f->input->pressed(0xd69724b0, 0.2f); }
+    bool Tm148(const st::TransitionWindow&) override { unhosted("melee TM +0x148 without a move target"); }
+    float TimeInState() override { return float(m.f->now - m.drvEnter); }
+    // Actor_FindComponent(HeroStateIdle 0xb2503d0), an exact-class lookup without a null test: the Idle component,
+    // not this state's processor.
+    int32_t IdleMode() override {
+        if (!m.idleMode) unhosted("HeroStateIdle +0x110 before Idle ran (its constructor 0x1361d80 leaves it)");
+        return *m.idleMode;
+    }
+    bool TmIdle() override {
+        return req.idle({false, false, false, false, 0xffffffff, nullptr, 1.0f, false, false, false, false, 0.0f, false});
+    }
+};
 
 struct HostGround::Impl::RollProcEnv final : st::AnimMotionProcEnv {
     Impl& m;
@@ -901,6 +996,10 @@ struct HostGround::Impl::RunExits final : RunHost {
     bool landingIdle(bool force, bool flag, uint32_t anim) override {
         return req.idle({force, false, false, flag, anim, nullptr, 1.0f, false, false, false, false, 0.0f, false});
     }
+    bool meleeLandIdle(const st::MeleeLandIdleData& data) override {
+        m.next = data;
+        return true;
+    }
     bool run(int32_t mode) override { return req.runRequest(mode); }
     bool landingJump(uint8_t type, uint32_t flags, const st::SwingJumpData& data, float window) override {
         return m.h->landingJump(type, flags, data, window);
@@ -922,8 +1021,8 @@ void HostGround::Impl::idleEnter(const st::IdleData& data, uint32_t cls) {
     ProcEnv pe(*this);
     Requests rq(*this);
     DriverEnv de(*this, pe, rq);
-    landD = {};
-    landP = {};
+    meleeD = {};
+    meleeP = {};
     probes.clear();
     if (cls == st::kAimModeIdleClass) {
         AimProcEnv ap(*this, pe);
@@ -958,8 +1057,8 @@ void HostGround::Impl::landIdleEnter(const st::JumpLandIdleData& data) {
     DriverEnv de(*this, pe, rq);
     LandProcEnv lp(*this, pe);
     LandDriverEnv ld(*this, de, rq);
-    landD = {};
-    landP = {};
+    meleeD = {};
+    meleeP = {};
     probes.clear();
     state = State::JumpLandIdle;
     st::IdleDriverReset(d, de);
@@ -971,15 +1070,39 @@ void HostGround::Impl::landIdleEnter(const st::JumpLandIdleData& data) {
     st::IdleDriverPhaseB(d, p, f->dt, de);
 }
 
+void HostGround::Impl::meleeIdleEnter(const st::MeleeLandIdleData& data) {
+    ProcEnv pe(*this);
+    Requests rq(*this);
+    DriverEnv de(*this, pe, rq);
+    MeleeProcEnv mp(*this, pe);
+    MeleeDriverEnv md(*this, de, rq);
+    meleeD = {};
+    meleeP = {};
+    probes.clear();
+    state = State::MeleeLandIdle;
+    st::IdleDriverReset(d, de);  // driver vf10 is JumpLandIdle's (Idle's)
+    st::MeleeLandIdleProcReset(meleeP, mp);
+    st::MeleeLandIdleDriverOnEnter(meleeD, data, kMeleeLandIdleGlobals, md);
+    st::MeleeLandIdleProcOnEnter(meleeP, data, mp);
+    h->animAdvance();
+    st::IdleDriverPhaseA(d, f->dt, de);
+    st::IdleDriverPhaseB(d, p, f->dt, de);
+}
+
 void HostGround::Impl::idleExit() {
     ProcEnv pe(*this);
     Requests rq(*this);
     DriverEnv de(*this, pe, rq);
-    if (state == State::JumpLandIdle) {
+    if (landIdle()) {
         LandDriverEnv ld(*this, de, rq);
         LandProcEnv lp(*this, pe);
-        st::JumpLandIdleDriverOnExit(landD, ld);
-        st::JumpLandIdleProcOnExit(lp);
+        if (state == State::MeleeLandIdle) {
+            MeleeDriverEnv md(*this, de, rq);
+            st::MeleeLandIdleDriverOnExit(md);
+        } else {
+            st::JumpLandIdleDriverOnExit(landD, ld);
+        }
+        st::JumpLandIdleProcOnExit(lp);  // MeleeLandIdle's vf13 0x124f720 jumps to it
     } else if (state == State::AimModeIdle) {
         AimProcEnv ap(*this, pe);
         st::IdleDriverOnExit(d, de);  // vf13 0x1357330 jumps to Idle's
@@ -988,6 +1111,7 @@ void HostGround::Impl::idleExit() {
         st::IdleDriverOnExit(d, de);
         st::IdleProcOnExit(pe);
     }
+    if (state == State::Idle) idleMode = p.mode;
     if (look & 0x10) unhosted("look +0x1b4 bit 4 (HostAim has bit 5 only)");
     f->aim->flag((look & 0x20) != 0);
     state = State::None;
@@ -1009,7 +1133,7 @@ void HostGround::Impl::idleUpdate() {
         st::IdleDriverPhaseB(d, p, f->dt, de);
         return;
     }
-    if (state == State::JumpLandIdle) {
+    if (landIdle()) {
         LandProcEnv lp(*this, pe);
         st::JumpLandIdleProcMove(landP, lp);
     } else if (state == State::IdleChargeJump) {
@@ -1077,6 +1201,10 @@ bool HostGround::Impl::enterNext() {
         landIdleEnter(*landIdle);
         return true;
     }
+    if (const auto* meleeIdle = std::get_if<st::MeleeLandIdleData>(&n)) {
+        meleeIdleEnter(*meleeIdle);
+        return true;
+    }
     if (const auto* roll = std::get_if<st::AnimMotionData>(&n)) {
         rollEnter(*roll);
         return true;
@@ -1086,6 +1214,9 @@ bool HostGround::Impl::enterNext() {
     const RunFrame rf = runFrame();
     if (const auto* land = std::get_if<st::JumpLandData>(&n)) {
         run.enterLanding(rf, *land, rx); state = State::JumpLand;
+    } else if (const auto* melee = std::get_if<st::MeleeLandData>(&n)) {
+        run.enterMeleeLanding(rf, *melee, rx);
+        state = State::MeleeLand;
     } else {
         run.enter(rf, std::get<st::RunEnterData>(n), rx); state = State::Run;
     }
@@ -1104,7 +1235,7 @@ void HostGround::reset() {
 }
 
 uint32_t HostGround::macro() const {
-    return m_->state == State::JumpLand ? m_->run.macro() : m_->flags;
+    return m_->state == State::JumpLand || m_->state == State::MeleeLand ? m_->run.macro() : m_->flags;
 }
 
 bool HostGround::requestIdle(const GroundFrame& f, const st::TransitionIdleArgs& a, GroundHost& h) {
@@ -1127,6 +1258,8 @@ void HostGround::request(const st::RunEnterData& data) { m_->next = data; }
 void HostGround::request(const st::JumpLandIdleData& data) { m_->next = data; }
 void HostGround::request(const st::JumpLandData& data) { m_->next = data; }
 void HostGround::request(const st::AnimMotionData& data) { m_->next = data; }
+void HostGround::request(const st::MeleeLandData& data) { m_->next = data; }
+void HostGround::request(const st::MeleeLandIdleData& data) { m_->next = data; }
 
 void HostGround::enterRequested(const GroundFrame& f, GroundHost& h) {
     Impl& m = *m_;
@@ -1153,12 +1286,16 @@ bool HostGround::frame(const GroundFrame& f, GroundHost& h) {
         case State::Idle:
         case State::IdleChargeJump:
         case State::JumpLandIdle:
+        case State::MeleeLandIdle:
         case State::AimModeIdle: {
             Impl::ProcEnv pe(m);
             Impl::Requests rq(m);
             Impl::DriverEnv de(m, pe, rq);
             bool leave;
-            if (m.state == State::JumpLandIdle) {
+            if (m.state == State::MeleeLandIdle) {
+                Impl::MeleeDriverEnv md(m, de, rq);
+                leave = st::MeleeLandIdleCheckTransitions(m.meleeD, kMeleeLandIdleGlobals, md);
+            } else if (m.state == State::JumpLandIdle) {
                 Impl::LandDriverEnv ld(m, de, rq);
                 leave = st::JumpLandIdleCheckTransitions(m.landD, ld);
             } else {
@@ -1172,7 +1309,8 @@ bool HostGround::frame(const GroundFrame& f, GroundHost& h) {
             return true;
         }
         case State::Run:
-        case State::JumpLand: {
+        case State::JumpLand:
+        case State::MeleeLand: {
             Impl::Requests rq(m);
             Impl::RunExits rx(m, rq);
             const RunFrame rf = m.runFrame();

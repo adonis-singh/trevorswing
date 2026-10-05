@@ -566,6 +566,8 @@ void HostZip::stateChanged(ZipState s) {
         case ZipState::JumpLandIdle: m.rva = 0xb250bc0, m.base = 0xb2503d0; break;  // Idle-derived landing
         case ZipState::IdleChargeJump: m.rva = 0xb2504c0, m.base = 0xb2503d0; break;  // charged Idle
         case ZipState::AimModeIdle: m.rva = 0xb24ed40, m.base = 0xb2503d0; break;  // HeroStateAimModeIdle (Idle's)
+        case ZipState::MeleeLand: m.rva = 0xb23b6c0, m.base = 0; break;  // HeroStateMeleeLand (JumpLand's)
+        case ZipState::MeleeLandIdle: m.rva = 0xb23b7c0, m.base = 0xb2503d0; break;  // HeroStateMeleeLandIdle (JumpLandIdle's)
         case ZipState::RollLand: m.rva = 0xb248310, m.base = 0xb243160; break; // HeroStateAnimMotion landing
         case ZipState::Glide: m.rva = 0xb25ffc0, m.base = 0; break;  // HeroStateWingsuitGlide
         case ZipState::AirDive: m.rva = 0xb2427f0, m.base = 0; break;  // HeroStateAirDive

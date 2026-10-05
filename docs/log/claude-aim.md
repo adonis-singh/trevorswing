@@ -69,3 +69,61 @@ stateName, groundZipState, NativeGroundHost::webZip), run.h / run.cpp (RunFrame:
 air.h / air.cpp (AirFrame::aimType, HunterF68 / Lock128F68), zip.h / zip.cpp (ZipState::AimModeIdle),
 engine/CMakeLists.txt (aimmanager.cpp in tse_traversal), port/include/msm2/state.h (TM +0x84, +0x801),
 tests/host/{ground_host,run_host}.cpp (the new frame field).
+
+## 2026-10-05 Swing kick ground contact: melee landings ported and hosted
+
+**Ported** (RE: docs/re/abilities/swing-kick.md "Landing"; merged 3da7101f6): the melee CheckTransitions 0x1249e80,
+TweakSyncLocal vf27 0x125c110, HeroStateMeleeLand (driver vf10-13 0x124fe90 / 0x124fed0 / 0x1250000 / 0x12500e0, vf52
+0x1250120, processor vf11 0x124f500) and HeroStateMeleeLandIdle (driver vf11-13 0x124f930 / 0x124fa90 / 0x124fc40,
+processor vf10 / 11 / 25 / 32 0x124f690 / 0x124f6c0 / 0x124f760 / 0x124f730): `port/state/melee_land.cpp`,
+`msm2/state_melee_land.h`. The other slots are JumpLand's / JumpLandIdle's (vtables compared slot by slot). Exe oracle
+`state_melee_land_oracle`: 200,000 cases per part, 6,000,000 checks, 0 mismatches (0x1249e80 true 119,391, vf52
+requests 94,415, 0x125c110 true 37,364). Spec `harness/hook/specs/testset/melee_ground.spec` (mel_check, mel_move with
+the asset / outro dumps, mel_vf19, mel_vf27, mel_tmd0, mel_tm668, mel_window, mel_animtr, ml_penter, mli_penter,
+ml_dcheck, mli_dcheck).
+
+**Finding:** the swing kick never reaches MeleeLand / MeleeLandIdle. 0x1249e80 requests them only with the driver's
++0x180 bit 2, the move's UseLandingState; spiderman_default.wam.nodegraph's SwingKick HeroStateType
+(WAMHeroStateType_TweakSync) sets only SpeedControls, and UseLandingState is never written false (true on 3 Synced
+nodes), default false. The kick's ground contact is vf27 (TM +0xd0 DodgeToWall 0x11050c0 with [cache+0x258]'s
+candidate 0x1148660, TM +0x668 WallGrasp(0.5, 1, 0.8, 1)), then AnimTransition 0x11a0420 on the ground and 0x119fb80
+in the air.
+
+**Hosted:**
+- JumpLand's CheckTransitions calls vf52 through the vtable (+0x1a0 at 0x12e6679 / 0x12e68a2): `JumpLandCheckEnv::Vf52`
+  (port/state/jump_land.cpp, default JumpLand's 0x12e69f0). HostRun overrides it with MeleeLand's 0x1250120.
+- HostRun::enterMeleeLanding (run.cpp): MeleeLand's driver / processor images extend JumpLand's in the same storage;
+  reset, OnEnter, CheckTransitions and OnExit are MeleeLand's, everything else JumpLand's. Its vf52 requests
+  MeleeLandIdle through RunHost::meleeLandIdle.
+- HostGround State::MeleeLand / MeleeLandIdle, request(MeleeLandData / MeleeLandIdleData) (ground.cpp): MeleeLandIdle is
+  framed as JumpLandIdle with its overrides (processor vf25 / vf32 dispatch, driver vf11-13). Its check reads the
+  actor's HeroStateIdle component +0x110: HostGround keeps Idle's mode from its last exit (throws before Idle ran).
+  Ported names them melee_land / melee_land_idle, ZipState::MeleeLand (0xb23b6c0) / MeleeLandIdle (0xb23b7c0, base
+  Idle), MeleeLand is Run for chargeStates.
+- Answers: image values 0.5 (.data 0x99e8018), 1 (byte 0x99e8014), type ids crc32_name (MeleeLand 0xce4e34fc,
+  MeleeLandIdle 0xa0a6ac58, from the static initializers' strings). No melee moves on the host: only the empty move
+  handle is answered (null), so targets, the lock-on target and the target actor are 0; a move, a target, TM +0x148 or
+  the effects throw. The lock-on [cache+0x208] is not hosted: with target 0 0xfc6630 writes only its +0x2f8..+0x308
+  and +0xf0 bit 1, cleared by 0xfc5da0, read by no hosted code. No goto ([cache+0x2c8]).
+- Not hosted, named: 0x1249e80 itself on the kick (it needs the melee driver run every kick frame for its latches,
+  0x119fb80, DodgeToWall and the lock-on), so the host kick still throws at ground contact (ported.cpp kickFrame).
+
+**Host test** `melee_land_host` (tests/host, ground_host's floor and data; Idle for 30 frames, A on 30 leaves it, the
+request as 0x1249e80 builds it with the empty move):
+```
+melee_land_idle: idle@0 melee_land_idle@30 idle@46; hero at 0.000 m
+melee_land_stop: idle@0 melee_land@30 melee_land_idle@36 idle@45; hero at -0.084 m
+melee_land_run: idle@0 melee_land@30 run@36 idle@73; hero at 4.852 m
+```
+Regressions (worktree on main ddd0b1c73): state_jump_land_oracle, state_jump_land, state_landing_oracle,
+state_melee_land_oracle, run_host, ground_host, aim_host (same lines), groundexit_host 7/7 (same lines), air /
+airdive / overledge / airtrick / wings / tminput / beam / perch / perch_takeoff / launch / sprint_mount / swingkick /
+wallcrawl / wallrun / mover / crest / pivot / freerun / surface / padscript / webropes hosts, dodge_binding PASS.
+zip_host fails on zip_host_aim with 0 checks (query / start / zip / target PASS, 0 mismatches): no aim records in the
+current test set, not this change.
+
+Shared-file hunks: port/include/msm2/state_jump_land.h + port/state/jump_land.cpp (JumpLandCheckEnv::Vf52), run.h /
+run.cpp (RunHost::meleeLandIdle, HostRun::enterMeleeLanding, MeleeEnv, the MeleeLand storage), ground.h / ground.cpp
+(State::MeleeLand / MeleeLandIdle, the requests, MeleeProcEnv / MeleeDriverEnv, the HeroStateIdle mode), ported.cpp
+(stateName, groundZipState, chargeStates), zip.h / zip.cpp (ZipState::MeleeLand / MeleeLandIdle),
+tests/host/run_host.cpp (the new RunHost call), tests/host/CMakeLists.txt.

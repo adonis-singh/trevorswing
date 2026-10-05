@@ -3794,6 +3794,8 @@ private:
             if (ground_->state() == HostGround::State::IdleChargeJump) return "idle_charge_jump";
             if (ground_->state() == HostGround::State::RollLand) return "roll_land";
             if (ground_->state() == HostGround::State::AimModeIdle) return "aim_mode_idle";
+            if (ground_->state() == HostGround::State::MeleeLand) return "melee_land";
+            if (ground_->state() == HostGround::State::MeleeLandIdle) return "melee_land_idle";
             return "idle";
         }
         if (air_.dodging()) return "traversal_dodge";
@@ -4316,6 +4318,8 @@ private:
             case HostGround::State::IdleChargeJump: return ZipState::IdleChargeJump;
             case HostGround::State::RollLand: return ZipState::RollLand;
             case HostGround::State::AimModeIdle: return ZipState::AimModeIdle;
+            case HostGround::State::MeleeLand: return ZipState::MeleeLand;
+            case HostGround::State::MeleeLandIdle: return ZipState::MeleeLandIdle;
             default: throw std::logic_error("ground: no active state for HTM state change");
         }
     }
@@ -4506,7 +4510,9 @@ private:
         if (move_ == Move::Ground) {
             const auto s = ground_->state();
             if (s == HostGround::State::RollLand) return 0; // RollLand derives from AnimMotion, not Idle or Run
-            return 1u << int(s == HostGround::State::Run || s == HostGround::State::JumpLand ? CS::Run : CS::Idle);
+            const bool run =
+                s == HostGround::State::Run || s == HostGround::State::JumpLand || s == HostGround::State::MeleeLand;
+            return 1u << int(run ? CS::Run : CS::Idle);
         }
         if (onGround_) return 1u << int(tm().f7d4 > airTun_->stickMin ? CS::Run : CS::Idle);
         if (move_ == Move::Perch) return 1u << int(CS::BeamBase);

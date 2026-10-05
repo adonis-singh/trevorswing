@@ -162,6 +162,37 @@ hero/mover/clock and sweep results from the recording, the outside writes applie
 73,763 checks, 0 mismatches (state max error 2.4e-7, motion 3.4e-4, warp 3.7e-4, sweep arguments bit-exact). The 12
 steps at the end of phase 1 are measured, not checked: up to 0.22 m.
 
+## Landing (static, 10-05)
+
+The melee driver's CheckTransitions 0x1249e80 (HeroStateMeleeTweakSync's and the other melee drivers' vf12) is where a
+melee move meets the ground. Ported in `port/state/melee_land.cpp` (`msm2/state_melee_land.h`) with HeroStateMeleeLand
+(0xb23b6c0: JumpLand with driver vf10-13 0x124fe90 / 0x124fed0 / 0x1250000 / 0x12500e0, vf52 0x1250120 and processor
+vf11 0x124f500) and HeroStateMeleeLandIdle (0xb23b7c0: JumpLandIdle with driver vf11-13 0x124f930 / 0x124fa90 /
+0x124fc40 and processor vf10 / 11 / 25 / 32 0x124f690 / 0x124f6c0 / 0x124f760 / 0x124f730), and TweakSyncLocal vf27
+0x125c110; exe oracle `state_melee_land_oracle` 6,000,000 checks, 0 mismatches. Type ids are crc32_name of the class
+names (static initializers 0x13f9e0 / 0x13fb10): MeleeLand 0xce4e34fc, MeleeLandIdle 0xa0a6ac58, MeleeOutro 0xfc3aa5a3.
+
+- On the ground (`!(0 > mover +0x6dc)`) once the clip ended (or past the processor's +0x444), with the driver's +0x180
+  bit 2 set, 0x1249e80 requests MeleeLand (stick above 0x99c1820 or mover speed >= 1 m/s) or MeleeLandIdle, both with
+  the move +0x150, fall speed, +0x170 and TM stance + 1. Without bit 2 it goes on to vf27, the AnimTransition window
+  (0x11a0420) on the ground and the window 0x119fb80 in the air.
+- Bit 2 is the move's HeroStateType UseLandingState (+0x2c). In spiderman_default.wam.nodegraph the SwingKick action's
+  HeroStateType (WAMHeroStateType_TweakSync) sets only SpeedControls; UseLandingState is written true on 3 Synced
+  nodes and never false, its default is false. So the swing kick never requests MeleeLand / MeleeLandIdle: its ground
+  contact is vf27 0x125c110 (TM +0xd0 TransitionDodgeToWall 0x11050c0, TM +0x668 TransitionWallGrasp(0.5, 1, 0.8, 1))
+  and the window chains.
+- MeleeLand's vf52 0x1250120 (JumpLand's CheckTransitions calls vf52 through the vtable at +0x1a0, 0x12e6679 and
+  0x12e68a2): after .data 0x99e8018 (0.5 s) in the state JumpLand's Idle; before, with the stick released (or forced),
+  MeleeLandIdle with idle 1 and time 0.5 - time in state.
+- MeleeLandIdle's check: the jump press with one target and TM +0x148, then (byte 0x99e8014 = 1) TransitionIdle once
+  past its time unless the actor's HeroStateIdle component (exact-class lookup) has mode 3, then JumpLandIdle's.
+- The lock-on [cache+0x208] is set at both entries (0xfc6630) and cleared at the exits (0xfc5da0), without a null test.
+
+Hosted (HostRun::enterMeleeLanding, HostGround State::MeleeLand / MeleeLandIdle; `melee_land_host`). Not hosted, named:
+0x1249e80 itself (it needs the melee driver run every kick frame for its latches, 0x119fb80, DodgeToWall and the
+lock-on), so the host's kick still throws at ground contact (ported.cpp kickFrame); melee moves (0xfbe2c0), targets,
+TM +0x138 / +0x148 and the lock-on's words.
+
 ## What Los Santos must provide
 
 GTA peds as targets (position, velocity, a hit reaction). That is combat-port territory: a GTA version
