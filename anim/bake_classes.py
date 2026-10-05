@@ -208,10 +208,10 @@ def variant_suffix(picks):
 FRAME_VARS = ("Swing_Time", "Swing_Angle2")  # equal to the swing's phase (docs/anim.md section 5)
 
 
-# Grid values. Flop steps at 0.5 (the flop groups switch clips there), so both sides are baked. Aim_Horizontal's
+# Grid values; grid_of adds the left side of every step (STEP_SIDE). Aim_Horizontal's
 # (None) come from the class's blends (grid_of).
 LEANS = (0.0, 0.25, 0.5, 0.75, 1.0)
-X_GRID = {"Twist": (0.0, 0.5, 1.0), "Swing_Angle": (0.0, 0.5, 1.0), "Flop": (0.0, 0.49, 0.5, 1.0),
+X_GRID = {"Twist": (0.0, 0.5, 1.0), "Swing_Angle": (0.0, 0.5, 1.0), "Flop": (0.0, 0.5, 1.0),
           "WallRun_Angle": (0.0, 0.25, 0.5, 0.75, 1.0), "Vault_Distance": tuple(float(m) for m in range(9)),
           "SwingRelease_Mirror": (0, 1), "AirPose_Mirror": (0, 1),
           # BeamIdle's grip: 0 hands on the surface (LedgePerch_Idle's flat grip, the ledge fidgets), 1 a point perch
@@ -247,19 +247,43 @@ def y_var(g):
     return "Aim_Vertical" if aim & {(5, 0x30), (1, 8)} else None
 
 
+# A 1-D blend steps where 0x28dc4e0 changes its pair of children at a range end (Flop's groups at 0.5, WallRun_Angle's
+# mirrored half from 0.5 on): the grid also holds the value this far below the step, so that between the grid values on
+# either side of it the plugin's interpolation stays on one side (cell(): v at the step takes the step's own value).
+STEP_SIDE = 1e-4
+
+
+def steps(g, var, xs):
+    """The values e of xs at which a 1-D blend bound to var jumps (the children's weights just below e differ from those
+    at e), each minus STEP_SIDE."""
+    out = set()
+    for (k, off), name in g.binding.items():
+        if name != var or (g.nodes[k]["type"], off) != (5, 0x30):
+            continue
+        for e in xs:
+            below, at = dict(g.blend1d(k, {name: e - 1e-7})), dict(g.blend1d(k, {name: e}))
+            if any(abs(below.get(c, 0.0) - at.get(c, 0.0)) > 1e-3 for c in below.keys() | at.keys()):
+                out.add(round(e - STEP_SIDE, 4))
+    return out
+
+
 def grid_of(g, var):
     """var's grid. Aim_Horizontal / Aim_Vertical / Direction_Pitch: the range ends of the 1-D blends bound to it (0x28dc4e0 blends the
     first child whose [lo, hi) holds x with the next one when its range holds x too, at (x - lo[i+1]) / (hi[i] -
     lo[i+1]): between consecutive range ends every such blend holds one child or one pair at a weight linear in x),
     with AIM_PHASES when Aim_Vertical is also a clip phase."""
     if var == "Lean":
-        return LEANS
-    if var not in ("Aim_Horizontal", "Aim_Vertical", "Direction_Pitch"):
+        xs = set(LEANS)
+    elif var in INDEX_VARS:
         return X_GRID[var]
-    ends = {e for (k, off), name in g.binding.items() if name == var and (g.nodes[k]["type"], off) == (5, 0x30)
-            for r in g.nodes[k]["ranges"] for e in r}
-    phase = any(name == var and g.nodes[k]["type"] == 1 and off == 8 for (k, off), name in g.binding.items())
-    return tuple(sorted(ends | (set(AIM_PHASES) if phase else set())))
+    elif var not in ("Aim_Horizontal", "Aim_Vertical", "Direction_Pitch"):
+        xs = set(X_GRID[var])
+    else:
+        ends = {e for (k, off), name in g.binding.items() if name == var and (g.nodes[k]["type"], off) == (5, 0x30)
+                for r in g.nodes[k]["ranges"] for e in r}
+        phase = any(name == var and g.nodes[k]["type"] == 1 and off == 8 for (k, off), name in g.binding.items())
+        xs = ends | (set(AIM_PHASES) if phase else set())
+    return tuple(sorted(xs | steps(g, var, xs)))
 
 
 def bp(v):
