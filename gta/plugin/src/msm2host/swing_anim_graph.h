@@ -26,6 +26,7 @@ struct ClipPlay {
     std::string clips[3];  // clip names in it
     float weights[3];      // sum 1
     float phase;           // 0..1: Swing_Time for classes whose clips follow it, else the instance phase
+    float rate;            // the instance's clock rate (+0x404); 0 for clips that follow Swing_Time
     float blendIn;         // seconds the instance blends in over (0 = cut)
     uint32_t handle;       // graph instance handle; a new handle on top is a new request
     // The baked variant of the clips the instance's groups resolved (its tags: kFallMode, kSpeed, ...; 0: its class

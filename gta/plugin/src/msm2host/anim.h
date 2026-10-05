@@ -51,9 +51,11 @@ public:
     // land_tocrouch cut in (the hand-back cleared GTA's tasks, so GTA's idle pose is all there is to blend from; the
     // clip starts at the impact), then GTA locomotion takes over when it ends.
     void land();
-    // A grounded hand-back from a hosted ground state: the heaviest clip of the graph blend held at its phase as a single
-    // clip, cut in over the cleared tasks; release() on the next frame blends it out over GTA's locomotion.
-    void handBack();
+    // A grounded hand-back from a hosted ground state: the heaviest clip of the graph blend from its phase as a single
+    // clip, cut in over the cleared tasks and running on at its instance's rate (MSM2's outgoing instance keeps its
+    // clock through a crossfade); release() on the next frame blends it out over GTA's locomotion in the
+    // seconds the graph blends the class the ground state requested last (the Run / Idle class, 0x28cff60's rule) in.
+    void handBack(const GraphSwingAnim& swing);
     void release();
     // Any other handback: stop the traversal clip.
     void stop();
@@ -78,6 +80,8 @@ private:
     const char* clip_ = nullptr;
     std::string blendDicts_[3], blendClips_[3];  // the graph blend playing; dict_ / clip_ point at the first
     float blendWeights_[3] = {}, blendPhases_[3] = {};
+    float blendRates_[3] = {};  // each priority's instance clock rate (ClipPlay::rate)
+    float releaseSecs_ = 0.0f;  // handBack(): release()'s blend-out
     uint32_t handle_ = 0;  // graph instance playing (swing)
     uint32_t variant_ = 0;  // its clips' variant (ClipPlay::variant)
     bool layered_ = false;  // the playing task holds the layer's clips at their shares (else stack())

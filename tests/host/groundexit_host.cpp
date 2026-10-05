@@ -239,9 +239,9 @@ void scenario(const Expect& e, const char* tuning, const char* graph, BoxWorld& 
   const bool run = std::strcmp(e.back, "run") == 0;
   if (last != e.back || (run ? !(speed > e.minSpeed) : speed > 0.5f) || std::fabs(out.vel.y) > 0.5f)
     fail(e.name, back, ("hand-back state or carried velocity: " + sequence).c_str());
-  std::printf("%s: %s; %s classes %s; ground %d class %08x clip %s, hand-back %d in %s at %.2f m/s\n", e.name,
-              sequence.c_str(), e.via, viaClasses.c_str(), grounded, groundClass, groundClip.c_str(), back, last.c_str(),
-              speed);
+  std::printf("%s: %s; %s classes %s; ground %d class %08x clip %s, hand-back %d in %s at %.2f m/s, class %08x blends in "
+              "over %.3f s\n", e.name, sequence.c_str(), e.via, viaClasses.c_str(), grounded, groundClass, groundClip.c_str(),
+              back, last.c_str(), speed, anim.heroGraph().Current(0)->cls->hash(), anim.heroGraph().Current(0)->blendSecs);
   std::fflush(stdout);
 }
 

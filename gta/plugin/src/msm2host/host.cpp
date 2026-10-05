@@ -218,7 +218,7 @@ void Host::exit(const char* why) {
                                            : speed >= 0.5f * (kGtaWalk + kGtaRun) ? kMotionRun
                                                                                   : kMotionWalk,
                                         false, 0, false);
-        anim_.handBack();
+        anim_.handBack(*swingAnim_);
         handBackRelease_ = true;
     } else {
         anim_.stop();
