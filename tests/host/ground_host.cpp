@@ -297,7 +297,7 @@ void gtaChargeScenario(const char* tuning, const char* graph, int mode, bool ext
   auto traversal = makePorted(tuning, anim);
   Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
   if (externalCamera) {
-    seed.externalCamera = true;
+    seed.externalFov = 50.0f;  // GTA's gameplay camera FOV (vertical) in that session
     // charge_cancel-20261003-204310 initial GTA view, translated so the actor's feet are at this floor origin.
     seed.camera = cameraFromGta({1.9078f, 4.1044f, 1.7970f}, {-1.151f, -1.013f, 148.491f});
     seed.forward = toMsm2(forwardOfHeading(150.0f));
@@ -305,7 +305,7 @@ void gtaChargeScenario(const char* tuning, const char* graph, int mode, bool ext
   Observed observed{seed.pos, seed.vel};
   bool active = false, first = true;
   int charged = -1, jumped = -1, returned = -1, crouch = 0, entries = 0;
-  float maxHeight = 0, entryViewStep = 0, entryFollowStep = 0;
+  float maxHeight = 0, entryViewStep = 0, entryFollowStep = 0, entryFovStep = 0;
   for (int f = 0; f < (unwind ? 160 : 420); ++f) {
     Pad pad;
     pad.rt = f >= 30 && f < (unwind ? 80 : cancel ? 81 : 184) ? 1.0f : 0.0f;
@@ -336,6 +336,9 @@ void gtaChargeScenario(const char* tuning, const char* graph, int mode, bool ext
       // Same native Idle cut-p99 as the actual Phase1 diagnostic; the raw Follow camera remains separately labeled.
       if (!(entryViewStep < 0.016f && entryViewStep < entryFollowStep))
         fail(Kind::Stand, f, "external previous view did not blend the first visible camera step");
+      // MSM2's activation blend eases the FOV from GTA's too: no zoom step at the hand-over.
+      entryFovStep = std::fabs(out.cameraFov - seed.externalFov);
+      if (!(entryFovStep < 1.0f)) fail(Kind::Stand, f, "external previous view did not blend the first FOV step");
     }
     observed = {out.pos, out.vel};
     maxHeight = std::fmax(maxHeight, out.pos.y - kPedOrigin);
@@ -360,8 +363,9 @@ void gtaChargeScenario(const char* tuning, const char* graph, int mode, bool ext
   if (unwind ? (returned <= 80 || returned >= 160 || jumped >= 0 || maxHeight >= 0.01f) :
       cancel ? (returned != 80 || jumped >= 0) : (jumped != 180 || returned <= jumped || !crouch || maxHeight < 20))
     fail(Kind::Stand, returned, "GTA charge release/cancel/landing sequence");
-  std::printf("gta_charge: mode%d external%d entry%d loop%d jump%d handback%d height%.2f entry_view%.9f/follow%.9f\n",
-              mode, externalCamera, charged, crouch, jumped, returned, maxHeight, entryViewStep, entryFollowStep);
+  std::printf("gta_charge: mode%d external%d entry%d loop%d jump%d handback%d height%.2f entry_view%.9f/follow%.9f fov%.6f\n",
+              mode, externalCamera, charged, crouch, jumped, returned, maxHeight, entryViewStep, entryFollowStep,
+              entryFovStep);
 }
 
 // Phase 1 traversal fall onto GTA ground (Host::tick after an RT press in the air): the ported Fall's landing choice
