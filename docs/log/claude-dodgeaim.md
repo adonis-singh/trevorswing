@@ -124,3 +124,29 @@ Ported::step o.cancelled). Missing, each needing its own port and recorded evide
   services (AirDodgeBinding's DodgeStartEnv: cooldown component 0xc205e40, damage immunity 0x108a410, ...).
 - HeroStateJumpDodgeLand in HostGround (ported Idle-derived callbacks, state_jump_dodge_land.h).
 - The dodge button: B cancels the hosted traversal; a dodge needs another cancel binding (a user decision).
+
+## 2026-10-05 User feedback batch perch (docs/feedback/2026-10-05-batch-perch.md): A-D
+
+- A (hand-back snap), 18d4a005b, not merged, not yet seen in GTA: Host::exit on a grounded hand-back from a hosted
+  ground state forces GTA's MotionState_Walk / _Run / _Sprint nearest the carried horizontal speed (Trevor 1.85 / 4.65 /
+  6.39 m/s, docs/log/gta-re.md; idle below 0.925) after the CLEAR_PED_TASKS_IMMEDIATELY the fall task needs, and
+  AnimDriver::handBack holds the graph blend's heaviest clip at its phase (rate 0) as a single clip; the next tick's
+  AnimDriver::release blends it out (STOP_ANIM_TASK, 0.25 s) over GTA's locomotion. Before: tasks cleared, GTA idle pose
+  at once, whatever the speed (corners_turns 8.3 m/s).
+- B (perch hands), same commit: anim/retarget.py step 7 (perch_grip, shared arm_ik with the web-hand rule): in
+  ledgeperch_* / ledge_perch_* clips Trevor's wrists go to his ankle midpoint plus Peter's wrist-to-ankle offset x the
+  leg scale while Peter's wrist is within 0.35 m above his ankles (fading by 0.6 m: the leaps stay as they were).
+  LedgePerch_Idle mid clip, left wrist ahead of the ankles: grip 1 0.42 -> 0.26 m (Peter scaled 0.26), grip 0 0.24 ->
+  0.12 m (Peter 0.06: the arm's reach clamps it); LedgePerch_Leap_ToAir unchanged. Needs the rebake (staged bake3 in
+  data/scratch/claude-dodgeaim/stage was held by the 12:55 quiet window of the daily test set) and an install.
+- C (high_swings: the landing roll cut by a jump): not a host early transition. The pad has A at script rows 367-369
+  (GTA rows 1460-1464); MSM2 was swinging there (re-swung at 235, SwingJump at 367: the A is its release), the host had
+  fallen (no attach point at 235 over GTA's buildings), landed at 351 and JumpLand's ground jump took the A, as MSM2's
+  own JumpLand does (Land -> Stand_Jump is a native cut, claude-baketags). The divergence is the missing swing at 235.
+- D (Land slides): the variant is the graph's pick: Land is a select on Initial_Phase_Ascending (0x33655333; nothing on
+  the host writes it, child 0) over Jump_Land_Group / Jump_Land_L_Group; with kRange Long, kSpeed Run it plays
+  jump_land_roll_tosprint_r, whose first half is the roll and the crouch up. JumpLand moves by RunMotion at the RT
+  sprint speed (9.4-9.9 m/s, air_tricks / high_swings: RT held, so no deceleration to ~4.6 as in landfix's stick-only
+  landings) and leaves at the clip's end range near phase 0.49, so the crouched half of the roll is shown while the
+  mover sprints. Open: whether MSM2 writes Initial_Phase_Ascending at a landing (writers 0x421fa0, 0x553240, 0xef8170 crawl
+  corner, 0x32e8b20, 0x176fd60.., none in the hosted states) and an MSM2 take of an RT-sprint long landing to compare.
