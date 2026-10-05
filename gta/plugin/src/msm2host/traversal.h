@@ -143,6 +143,18 @@ struct AnimState {
 
 class WebRopes;
 
+// One chain of the hero's IK rig as the wall crawl's IK pass left it this frame (HostWallCrawl::IkChain), MSM2 world
+// space: its end joint before and after the solve, the service slot's weight and flags, the chain's wall contact and,
+// for an arm with a contact, the lowest finger joint above it. The GTA host carries it onto Trevor (bones.h).
+struct LimbIk {
+    Mat4 end, endSolved;
+    float weight;
+    uint8_t flags;
+    bool contact;
+    Vec3 contactPos, contactNormal;
+    float fingerHeight;
+};
+
 struct Output {
     Vec3 pos, vel;   // pos: the mover's placement after the state's move, as the ped's origin (kPedOrigin along up
                      // from the feet; the host sets the ped there); vel: the state's move plus the ridden surface's
@@ -166,6 +178,9 @@ struct Output {
     Mat4 actor, previousActor;  // actual current/prior hero placement, MSM2 axes, feet origin, row vectors
     float moverContactTime;    // native MoverStandard +0x6dc, positive on ground, negative in air
     uint8_t transitionFlags801;  // actual HeroTransitionManager+801;cloth gravity reads bit1 via11387c0
+    uint32_t limbMask;  // the chains the crawl's IK stored this frame (bit c: rig chain c, legs L / R, arms L / R); 0
+                        // outside the crawl
+    LimbIk limbs[4];
 };
 
 // An attachable volume in MSM2 space: a baked SwingVolumes record (static, from the .tsvol) or one built each

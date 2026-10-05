@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "aim.h"
+#include "bones.h"
 #include "camera.h"
 #include "camera_shake.h"
 #include "camera_world.h"
@@ -403,6 +404,30 @@ struct CrawlIk {
         bool EntityJoint(uint32_t, uint32_t, Mat4*) override { unreachable("an IK target at an entity joint"); }
     };
 
+    // The chain's wall contact (WallCrawlCustomIKTargets' record for the hash) and, for an arm, the lowest of the
+    // hand's finger joints above its plane on the solved pose (bones.h: the GTA host's retarget contact rule).
+    void contact(int c, uint32_t hash) {
+        HostWallCrawl::IkChain& ch = chains[c];
+        ch.contact = false;
+        if (!targets) return;
+        for (int i = 0; i < 9; ++i) {
+            if (targets->chains[i].hash != hash) continue;
+            const wc::IkContact& ct = targets->contacts[i];
+            if (!(ct.flags & 1)) return;
+            ch.contact = true;
+            ch.contactPos = ct.pos;
+            ch.contactNormal = ct.normal;
+            ch.fingerHeight = INFINITY;
+            const int hand = hash == kLeftArmChain ? 0 : hash == kRightArmChain ? 1 : -1;
+            if (hand < 0) return;
+            for (const FingerJoint& f : kFingerJoints[hand]) {
+                const Vec3 d = row(Mul(pose().Joint(f.msm2), actor), 3) - ct.pos;
+                ch.fingerHeight = std::fmin(ch.fingerHeight, d.x * ct.normal.x + d.y * ct.normal.y + d.z * ct.normal.z);
+            }
+            return;
+        }
+    }
+
     // One frame: hero = the hero matrix the crawl left this frame, vel = MoverStandard vf+0x80(&v, 1), normal = its
     // vf+0x88 (+0x2f8), now = the game clock 0xc10e6e0.
     // The pass needs the entity pose, which the host's graph has from its second advance after a reset on (MSM2's
@@ -445,6 +470,8 @@ struct CrawlIk {
                 std::memcpy(&m, &p.model.at(list[js[cs[c].joint0 + cs[c].jointCount - 1].matrix]), sizeof m);
                 chains[c].endSolved = Mul(m, actor);
                 chains[c].locatorSolved = Mul(locator(cs[c].hash), actor);
+                chains[c].flags = slots[c].flags;
+                contact(c, cs[c].hash);
             }
         }
         if (targets) {

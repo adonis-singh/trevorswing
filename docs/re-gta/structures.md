@@ -62,7 +62,7 @@ CPed vtable: 0x2703400 [D][R].
 |---|---|---|---|
 | +0x20 | CPedModelInfo* | model info (vtable 0x26723b0 at runtime) | [L] [R] |
 | +0x28 | u8 | entity type, 3 = vehicle, 4 = ped, 5 = object | [D] (SetMatrix 0xc435e0 branches on it) |
-| +0x50 | fwDynamicEntityComponent* | 0x70-byte component allocated in 0xc435e0. +0x00 vec3 = **animated velocity** (local space, m/s; mover translation delta / dt, 0x15c7340). +0x10 = position copy. +0x40 = fwAnimDirector (its +8 = owner entity). +0x60 f32 = **animated angular velocity** about z (mover rotation yaw / dt) | [D] [W] [R] |
+| +0x50 | fwDynamicEntityComponent* | 0x70-byte component allocated in 0xc435e0. +0x00 vec3 = **animated velocity** (local space, m/s; mover translation delta / dt, 0x15c7340). +0x10 = position copy. +0x30 = crCreature (+0x20 crSkeleton: +8 the entity matrix, +0x10 locals, +0x18 objects = locals + 0x40 * bones, u32 +0x20 bones; 0x40-byte row-vector affine matrices, object = local * parent object, fourth lanes undefined; docs/anim.md 7.3). +0x40 = fwAnimDirector (its +8 = owner entity). +0x60 f32 = **animated angular velocity** about z (mover rotation yaw / dt) | [D] [W] [R] |
 | +0x60 | Mat34 (4 x vec4) | rows right +0x60, forward +0x70, up +0x80, position +0x90 | [D] [R] |
 | +0x6c | u32 | written 0x30003 by SetMatrix | [D] |
 | +0x280 | f32 | health (Trevor: 200.0); +0x284 = max health | [L] [R] |

@@ -173,3 +173,12 @@ target_include_directories(answer_diff PRIVATE ${MSM2HOST})
 target_link_libraries(answer_diff PRIVATE msm2port tsrec)
 add_executable(answer_words_test answer_words_test.cpp)
 add_test(NAME answer_words COMMAND answer_words_test)
+
+# The GTA bone override (gta/plugin/src/msm2host/bones.cpp, the plugin's skeleton hook applies it) on Trevor's
+# skeleton from peds.tsc and his IK rig (anim/ik_rig.py): only the solved chains' joints and subtrees change.
+if(NOT CMAKE_CROSSCOMPILING)
+  add_executable(bones_host bones_host.cpp ${MSM2HOST}/bones.cpp)
+  target_include_directories(bones_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/engine/include)
+  target_link_libraries(bones_host PRIVATE msm2port tse_core)
+  add_test(NAME bones_host COMMAND bones_host ${CMAKE_SOURCE_DIR}/data/engine/cache ${CMAKE_SOURCE_DIR}/data/anim/ik/trevor.tsik)
+endif()

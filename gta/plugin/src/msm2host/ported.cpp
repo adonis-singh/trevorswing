@@ -820,6 +820,13 @@ public:
         o.freeFall = freeFall();
         float arc = move_ == Move::Swing ? d().arc : 0.0f;
         o.anim = {move_, std::fmin(1.0f, std::fmax(0.0f, arc / 180.0f)), p().hand == 1, kickStart_};
+        o.limbMask = move_ == Move::WallCrawl && crawl_->active() ? crawl_->ikMask() : 0;
+        for (int c = 0; c < 4; ++c) {
+            if (!(o.limbMask >> c & 1)) continue;
+            const HostWallCrawl::IkChain& k = crawl_->ikChain(c);
+            o.limbs[c] = {k.end, k.endSolved, k.weight, k.flags, k.contact, k.contactPos, k.contactNormal,
+                          k.fingerHeight};
+        }
         return o;
     }
 

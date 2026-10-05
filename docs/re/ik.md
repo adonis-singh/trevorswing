@@ -5,8 +5,9 @@ ik_solve_oracle 1M random chains and 250k random skeletons, 0 mismatches. Ported
 chain-target component's switches 0x325e780 / 0x325e720 and update 0x3260a80, IKManager 0x3260310 and vf12 0x325dc70
 (`port/ik/component.cpp`, ik_targets_oracle 100k component and 100k vf12 cases, 0 mismatches; the ground fit 0x325f3f0
 and the pelvis state 0x3260850 are callbacks, not ported) and WallCrawlCustomIKTargets ("Wall crawl targets" below).
-Hosted: the wall crawl's IK (Move / Idle) in HostWallCrawl on the hero's entity pose. GTA's ped plays baked clips, so a
-solved pose does not reach GTA (no post-compose bone write); the standalone renders the entity pose.
+Hosted: the wall crawl's IK (Move / Idle) in HostWallCrawl on the hero's entity pose; the standalone renders the entity
+pose, and GTA gets it through the plugin's bone override (docs/anim.md 7.3: the solve's end-joint turns and shifts on
+Trevor's composed skeleton, solved on his rig).
 
 ## Who turns chains on
 
@@ -195,7 +196,7 @@ player_two bone order, tags appended). What a visible result still needs, in ord
    like the rig vectors.
 4. Hook: tse_game after the composed pose (engine/src/game/main.cpp, anim-blend 17:12): locals -> model matrices,
    SolveActor with trevor.tsik and the descendants from the parents (player_two is depth-first), the 12 joints back as
-   locals. GTA: a post-compose bone write in the plugin (anim-blend's offer, PENDING 3c).
+   locals. GTA: done (claude-bones, docs/anim.md 7.3), the plugin's hook on the motion-tree finish 0x22dd7c0.
 
 ## Port size
 

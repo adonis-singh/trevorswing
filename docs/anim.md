@@ -330,6 +330,41 @@ baked variants only approximate the blend, so the host adds a two-bone IK on the
    ped moves by the commanded velocity during this frame; draw from `hand + v_cmd * dt` so the line end stays on
    the hand at 30 m/s.
 
+### 7.3 MSM2's IK on Trevor's skeleton (bone override, claude-bones)
+
+GTA plays the baked clips through its anim tasks; the solved IK pose reaches GTA through a write into the ped's
+skeleton after GTA composes it.
+
+- Where GTA writes the skeleton: each of the ped's three motion trees (anim director +0x48 components 1-3, vtable
+  0x2699d50; the tree is the component's +0x20, its frame state S the tree's +0x1e0) runs update 0x22de040, compose
+  0x22ddad0 and finish 0x22ddfc0 as chained jobs on GTA's workers (0x22ddd10). The compose ends with toSkeleton
+  0x22d6c00 when S +0xf1 is set (S +0x60 the skeleton's matrices, +0x80 parents, u16 +0xe6 bones); the finish job
+  calls 0x22dd7c0(S, record) and only then signals the tree done. On the player (memory dumps veh-drive-19,
+  vehicle-player-inputs-1004) the phase 0 and phase 2 trees have +0xf1, phase 1 not; all three share one skeleton.
+  0x22dd7c0's creature calls (0x1d41a50 / 0x1d41970 / 0x1d41920, only with S +0xf2) do not rewrite the skeleton (the
+  skeleton component's 0x1d43150 skips the frame with the flag GTA passes).
+- The ped's skeleton: CPed +0x50 -> +0x30 crCreature -> +0x20 crSkeleton (+0x10 locals, +0x18 objects, u32 +0x20
+  282 bones; `docs/re-gta/structures.md`). Matrices are 0x40-byte row-vector affines (object = local * parent object,
+  root object = root local, checked to 1e-7 on a dump), ped space, the fourth lane of each row undefined (junk). The
+  bone order is depth-first with contiguous subtrees, player_two.yft's (the indices of data/anim/ik/trevor.tsik).
+- Hook (gta/plugin/src/bonehook.cpp): MinHook on 0x22dd7c0 in TrevorSwingCore.dll (the inline-hook mechanism of
+  TrevorSwingRE.asi, safe in story mode per `docs/re-gta/protection.md`; removed at core unload after the workers
+  leave it). After the original, when S +0xf1 is set and S +0x60 is the player's skeleton, it applies the host's
+  latest BoneTargets with msm2host::BoneOverride (bones.h): twice a frame, each time on a freshly composed pose.
+- What is applied: the wall crawl's IK (HostWallCrawl's pass on Peter's pose, `docs/re/ik.md`), per stored chain
+  (legs, arms) the turn and shift Peter's end joint took in the solve, expressed in the ped's frame as the host sets
+  it that frame, applied to Trevor's composed end joint; then msm2::ik::SolveActor on Trevor's rig over the composed
+  objects with the slot's weight and flags, and the chain joints' locals rebuilt from the solved objects. Only the
+  chains' joints (locals) and their subtrees (objects) change; outside the crawl (and on a perch, where MSM2 runs no
+  IK: claude-perchik) nothing is written. tests/host/bones_host checks the selection, the kept junk lanes, object =
+  local * parent object and the end joints on target.
+- Retarget contact for the crawl hands (not MSM2): an arm whose chain has a wall contact gets its target moved along
+  the contact normal so Trevor's lowest finger joint (anim/bonemap.tsv's 15 per hand) sits at Peter's lowest finger
+  joint height above the contact plane after the solve, times s. MSM2's crawl IK keeps each limb's clip height above
+  the wall, and the retargeted crawl clips put Trevor's fingers 1-7 cm into the face (docs/log/claude-crawl.md), so
+  the IK alone leaves them there. Box world (wallcrawl_host): Peter's lowest finger joint 0.034 m above the face on
+  average in Idle / Move.
+
 ## 8. Fall-to-swing handover (free fall into swing)
 
 GOAL: on a free-fall RT press the swing animation blends from GTA's fall pose. This section is what MSM2 does

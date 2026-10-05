@@ -233,10 +233,16 @@ public:
     // service on the entity pose): the chains stored (a bit per chain of the hero's IK rig) and per chain, in world
     // space, its end joint and the locator named by the chain as stored, the slot's target for the end joint, both
     // after the solve, and the slot's weight; the hero matrix the pose was solved on (the body fit's tilt and lift);
-    // WallCrawlCustomIKTargets while the crawl has it.
+    // WallCrawlCustomIKTargets while the crawl has it. Per stored chain also the slot's flags, the chain's wall contact
+    // in world space (WallCrawlCustomIKTargets' record for its hash, valid bit 0) and, for an arm with a contact, the
+    // lowest of the hand's finger joints (bones.h kFingerJoints) above the contact plane after the solve.
     struct IkChain {
         Mat4 end, locator, target, endSolved, locatorSolved;
         float weight;
+        uint8_t flags;
+        bool contact;
+        Vec3 contactPos, contactNormal;
+        float fingerHeight;
     };
     uint32_t ikMask() const;
     const IkChain& ikChain(int chain) const;

@@ -5,12 +5,15 @@
 #include <stdexcept>
 #include <windows.h>
 
+#include "bonehook.h"
+#include "bones.h"
 #include "coords.h"
 #include "gta_camera.h"
 #include "input.h"
 #include "mxcsr.h"
 #include "natives.h"
 #include "padscript.h"
+#include "shv.h"
 #include "webropes.h"
 
 namespace msm2host {
@@ -73,6 +76,46 @@ WebRopes::Hand handLocators(Ped p, int i) {
     return {at(kLocators[i][0]), at(kLocators[i][1]), at(kLocators[i][2])};
 }
 
+// The crawl's IK of this frame as Trevor's bone targets (bones.h), in the ped's frame as this frame sets it (origin
+// o.pos; axes right = front x up, front, up: entityQuaternion's).
+BoneTargets boneTargets(const Output& o) {
+    BoneTargets t;
+    t.mask = o.limbMask;
+    if (!t.mask) return t;
+    const GVec u = toGta(o.up), f = toGta(o.front), at = toGta(o.pos);
+    const GVec r = {f.y * u.z - f.z * u.y, f.z * u.x - f.x * u.z, f.x * u.y - f.y * u.x};
+    auto local = [&](GVec v) {
+        return Vec3{v.x * r.x + v.y * r.y + v.z * r.z, v.x * f.x + v.y * f.y + v.z * f.z, v.x * u.x + v.y * u.y + v.z * u.z};
+    };
+    auto dir = [&](Vec3 d) { return local(toGta(d)); };
+    auto point = [&](Vec3 p) {
+        const GVec q = toGta(p);
+        return local({q.x - at.x, q.y - at.y, q.z - at.z});
+    };
+    auto rows = [&](const Mat4& m) { return Mat3{{dir(row(m, 0)), dir(row(m, 1)), dir(row(m, 2))}}; };
+    for (int c = 0; c < 4; ++c) {
+        if (!(t.mask >> c & 1)) continue;
+        const LimbIk& l = o.limbs[c];
+        LimbTarget& lt = t.limb[c];
+        // The solve's turn of the end joint in the ped's frame: solved rows = rows * turn.
+        const Mat3 e = msm2::Inverse(rows(l.end)), s = rows(l.endSolved);
+        for (int i = 0; i < 3; ++i)
+            lt.turn.r[i] = {e.r[i].x * s.r[0].x + e.r[i].y * s.r[1].x + e.r[i].z * s.r[2].x,
+                            e.r[i].x * s.r[0].y + e.r[i].y * s.r[1].y + e.r[i].z * s.r[2].y,
+                            e.r[i].x * s.r[0].z + e.r[i].y * s.r[1].z + e.r[i].z * s.r[2].z};
+        lt.shift = dir(row(l.endSolved, 3) - row(l.end, 3));
+        lt.weight = l.weight;
+        lt.flags = l.flags;
+        lt.contact = l.contact && std::isfinite(l.fingerHeight);
+        if (lt.contact) {
+            lt.planePoint = point(l.contactPos);
+            lt.planeNormal = dir(l.contactNormal);
+            lt.fingerHeight = l.fingerHeight * kRetargetScale;
+        }
+    }
+    return t;
+}
+
 }  // namespace
 
 void Host::init(const std::string& volumesPath, const std::string& tuningPath, const std::string& animGraphDir,
@@ -86,6 +129,13 @@ void Host::init(const std::string& volumesPath, const std::string& tuningPath, c
     trav_ = makePorted(tuningPath, *swingAnim_);
     trav_->webs().assets(web_->look(), world_);
     anim_.load(*swingAnim_);
+    int fingers[2][15];
+    for (int h = 0; h < 2; ++h)
+        for (int k = 0; k < 15; ++k)
+            if ((fingers[h][k] = PED::GET_PED_BONE_INDEX(player(), kFingerJoints[h][k].tag)) < 0)
+                throw std::runtime_error("the player ped has no bone " + std::to_string(kFingerJoints[h][k].tag));
+    // Trevor's IK rig: anim/ik_rig.py's data/anim/ik/trevor.tsik, beside the graph directory.
+    bonehook::install(animGraphDir + "\\..\\ik\\trevor.tsik", fingers);
 }
 
 void Host::restart() {
@@ -238,6 +288,12 @@ void Host::tick() {
     applyInjection();
     cross_.frame();
     Ped p = player();
+    // The ped's bone targets for GTA's next composes: the crawl's IK while hosted, none otherwise.
+    struct Bones {
+        Ped ped;
+        BoneTargets t;
+        ~Bones() { bonehook::publish(shv::getScriptHandleBaseAddress(ped), t); }
+    } bones{p, {}};
     const float frameTime = MISC::GET_FRAME_TIME();
     const int frameCount = MISC::GET_FRAME_COUNT();
     const float dt = padScriptDt(frameCount, clock_.step(frameTime));
@@ -347,6 +403,7 @@ void Host::tick() {
     cmdPrev_ = v;
     const GQuat q = entityQuaternion(toGta(o.front), toGta(o.up));
     ENTITY::SET_ENTITY_QUATERNION(p, q.x, q.y, q.z, q.w);
+    bones.t = boneTargets(o);
 
     GVec cp = toGta(row(o.camera, 3));
     GVec cr = camRotation(toGta(row(o.camera, 2)), toGta(row(o.camera, 1)));
@@ -376,6 +433,7 @@ void Host::endEase() {
 void Host::shutdown() {
     if (active_) exit("shutdown");
     endEase();
+    bonehook::uninstall();
 }
 
 std::string Host::status() const {

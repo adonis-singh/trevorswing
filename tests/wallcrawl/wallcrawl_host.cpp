@@ -332,7 +332,8 @@ struct Run {
     int n = 0;
     void add(float d) { sum += d, lo = std::fmin(lo, d), hi = std::fmax(hi, d), n++; }
     float mean() const { return n ? float(sum / n) : 0.0f; }
-  } hand[2], handSolved[2], wrist[2], wristSolved[2], lift[2];
+  } hand[2], handSolved[2], wrist[2], wristSolved[2], lift[2], fingers[2];
+  int fingerless = 0;  // fully weighted arm frames without a contact or a finger height (bones.h's rule needs both)
   int stripFrames = 0;  // the left arm's contact on the strip of the strip run (z -0.02)
 };
 
@@ -551,6 +552,8 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
             r.handSolved[a].add(-q.locatorSolved.r[3].z);
             r.wrist[a].add(-q.end.r[3].z);
             r.wristSolved[a].add(-q.endSolved.r[3].z);
+            if (q.contact && std::isfinite(q.fingerHeight)) r.fingers[a].add(q.fingerHeight);
+            else r.fingerless += q.weight == 1.0f;
           }
         }
         r.topY = std::fmax(r.topY, pos.y);
@@ -789,8 +792,14 @@ int main(int argc, char** argv) {
                 s ? "right" : "left", a.hand[s].mean(), a.hand[s].lo, a.hand[s].hi, a.handSolved[s].mean(),
                 a.handSolved[s].lo, a.handSolved[s].hi, a.wrist[s].mean(), a.wrist[s].lo, a.wrist[s].hi,
                 a.wristSolved[s].mean(), a.wristSolved[s].lo, a.wristSolved[s].hi);
+  for (int s = 0; s < 2; ++s)
+    std::printf("  %s hand's lowest finger joint above its contact after the solve (m): %.3f (%.3f..%.3f), %d frames\n",
+                s ? "right" : "left", a.fingers[s].mean(), a.fingers[s].lo, a.fingers[s].hi, a.fingers[s].n);
   k.eq_u32(a.ikFrames + 2 >= a.ikIdleMove && a.ikFrames > 100, 1, "the crawl's IK stores all four limbs in Idle and Move",
            0);
+  k.eq_u32(a.fingerless == 0 && a.fingers[0].n > 100 && a.fingers[1].n > 100 && a.fingers[0].mean() > 0.0f &&
+               a.fingers[1].mean() > 0.0f && a.fingers[0].mean() < 0.06f && a.fingers[1].mean() < 0.06f,
+           1, "each weighted arm has a contact and a finger height, Peter's fingers on the face (bones.h's hand rule)", 0);
   k.eq_u32(a.contactZ < 1e-4f, 1, "the limbs' wall contacts lie on the face", 0);
   k.eq_u32(a.solveErr < 1e-3f, 1, "the solve puts each fully weighted end joint on its target", 0);
   k.eq_u32(std::fabs(a.lift[0].mean()) < 1e-4f && std::fabs(a.lift[1].mean()) < 1e-4f, 1,
