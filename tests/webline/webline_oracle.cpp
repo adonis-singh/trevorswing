@@ -248,6 +248,7 @@ struct Calls final : RopeCalls {
     }
     return true;
   }
+  bool EntityJoint(uint32_t, uint32_t, Mat4*, Mat4*) override { std::abort(); }  // far_joint is 0 here
   void Splat(RopeManager& m, Rope& r, float dt) override { s_splat(&m, &r, dt); }
   bool Instance(uint32_t) override { return false; }
   void PlaceEffect(Rope&) override { std::abort(); }

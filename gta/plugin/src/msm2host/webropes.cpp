@@ -241,6 +241,7 @@ struct WebRopes::Impl final : wl::RopeCalls, wl::ConeCalls {
         e->pos = {x->m.r[3].x, x->m.r[3].y, x->m.r[3].z};
         return true;
     }
+    bool EntityJoint(uint32_t, uint32_t, Mat4*, Mat4*) override { return false; }  // LedgePaths have no joints
     void Splat(wl::RopeManager& mgr, wl::Rope& r, float) override { wl::UpdateEndCone(mgr, r, *this); }
     bool Instance(uint32_t) override { return false; }
     void PlaceEffect(wl::Rope&) override { unreachable("the +0x10 effect"); }

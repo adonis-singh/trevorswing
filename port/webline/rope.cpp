@@ -115,12 +115,23 @@ Vec3 FarEnd(const Rope& r, RopeCalls& c) {
     if (!c.Entity(r.far_entity, &e)) {
       p = r.captured ? r.cap_world : r.far_world;
     } else {
-      if (e.present && e.kind == 0 && r.far_joint != 0) std::abort();  // joint far end 0x2b16f60, not ported
-      const Mat4& M = e.world;
-      const sf lx = r.far_local.x, ly = r.far_local.y, lz = r.far_local.z;
-      p.x = float((lz * M.r[2].x + lx * M.r[0].x) + (ly * M.r[1].x + e.pos.x));
-      p.y = float((lz * M.r[2].y + lx * M.r[0].y) + (ly * M.r[1].y + e.pos.y));
-      p.z = float((lz * M.r[2].z + lx * M.r[0].z) + (ly * M.r[1].z + e.pos.z));
+      // A joint on a kind-0 entity: the joint's model matrix times the entity's (Mat4_Mul 0x31151c0), its
+      // translation; without the joint the local point when the rope was just shot (flags bit 6), else the last far
+      // end.
+      Mat4 joint, object;
+      const bool onJoint = e.present && e.kind == 0 && r.far_joint != 0;
+      if (onJoint && c.EntityJoint(r.far_entity, r.far_joint, &joint, &object)) {
+        const Mat4 w = Mul(joint, object);
+        p = {w.r[3].x, w.r[3].y, w.r[3].z};
+      } else if (onJoint && !(r.flags & 0x40)) {
+        p = r.captured ? r.cap_world : r.far_world;
+      } else {
+        const Mat4& M = e.world;
+        const sf lx = r.far_local.x, ly = r.far_local.y, lz = r.far_local.z;
+        p.x = float((lz * M.r[2].x + lx * M.r[0].x) + (ly * M.r[1].x + e.pos.x));
+        p.y = float((lz * M.r[2].y + lx * M.r[0].y) + (ly * M.r[1].y + e.pos.y));
+        p.z = float((lz * M.r[2].z + lx * M.r[0].z) + (ly * M.r[1].z + e.pos.z));
+      }
     }
   }
   if (Finite(p)) return p;

@@ -263,6 +263,10 @@ struct RopeCalls {
   virtual void RefreshSlots(RopeManager& m) = 0;  // Hero vf+0xb0 0x10eb680
   virtual uint8_t OwnerKind() = 0;  // [[m+0x10]] +0x5f, 0 without an owner
   virtual bool Entity(uint32_t handle, EntityRef* e) = 0;  // 0x28a8970, false when the handle resolves to nothing
+  // A joint of a kind-0 entity's object (the far end on a joint, 0xaad4c0): its model matrix, the locator
+  // (Anim_JointMatrix 0x2b15fe0) when 0x2b16f60 finds it, else the skeleton joint (0x2b15dc0) when 0x2b16f20 does,
+  // and the object's matrix as stored (Mat4_Mul's b); false without either.
+  virtual bool EntityJoint(uint32_t handle, uint32_t joint, Mat4* model, Mat4* object) = 0;
   virtual void Splat(RopeManager& m, Rope& r, float dt) = 0;  // 0xab39a0
   virtual bool Instance(uint32_t handle) = 0;  // 0x2cf6280 / 0x2cf61a0
   // The +0x10 effect along the rope (render): with effect_pin set, its point and index into effect_point and
