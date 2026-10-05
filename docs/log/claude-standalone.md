@@ -133,3 +133,27 @@ parked on their rings/events; the 1160-frame Peter session completes (rc 0, 5 of
 Next (blocker 2): the rest of 2a6bcd0 after FileSystem: bd53ce0 vf2, 29e6c40 (two crypto/hash providers with a
 16-byte key), 295dae0(0x8000) with LocalizationAssetManager construction and vf0 2adbf50, 2adce20's localization
 Acquire, and the blocking asset frame 295e980(1) until it loads.
+
+## 2026-10-05 06:40 — blocker 2 mapped: the Nixxes platform layer sits before the first asset load
+
+2a6bcd0 after FileSystem: `bd53ce0->vf2` is the application object (static, constructed by the CRT initializer
+24640 -> 3772b0 -> 3506e00 -> 2af5e30); vf2 3507670 -> vf32 3507b20 selects the runtime languages and overwrites
+AssetManager Audio/Text (c1431b8/c1431bc), which the localization asset path (2adc210) and archive language
+selection depend on. Its inputs are platform services created by the Nixxes layer 3175880 (called from WinMain
+372ef0, which also runs CPU detection 31f35e0):
+- Steam: 372340 maps SteamApps()->GetCurrentGameLanguage() to a language index; NxSteamImpl (31fdd20, init vf4
+  32001f0, which checks WINELOADER/Proton) answers vf5 (+0x114). The user's install runs RUNE's emulator:
+  `steam_emu.ini [Settings] Language=english`.
+- Settings store 31f8400 (registry): vf4/vf10 read englishVO / AudioLanguage / TextLanguage and write the default
+  back when absent (31fafe0 -> vf17). The user's values live in the Proton prefix registry
+  `HKCU\Software\Insomniac Games\Marvel's Spider-Man 2`: englishVO=1, TextLanguage=1, FirstRun=0, ShowLauncher=1.
+- App vf25 374140 / vf26 3742b0: pure language mapping.
+Then 29e6c40 (two Cryptography::BCryptor objects at bae9030, vf1 BCryptOpenAlgorithmProvider/vf8/vf10 key
+d352ae76 73a4fe16 567aac88 78a5d8d6), 295dae0(0x8000) + LocalizationAssetManager vf0 2adbf50, 2adce20 and the
+blocking frame 295e980(1) (295ea30, 2adc320, 2a46b80, Zone 2e39cf0, 295e540, 2965bc0, 29606f0, vf14, 2961be0),
+whose request reaches the Asset IO thread's 2a42eb0 (load jobs 295cc50/295cdf0/295d170/295d310, the bd0efe8
+callback), the DirectStorage dispatch 2a44e30 and GDeflate reads.
+
+Planned sourcing for the platform answers (same inputs the shipped game reads on this machine, read-only): the
+install's steam_emu.ini for the Steam language and the Proton prefix's user.reg for the MSM2 settings key, with
+the store's own writes kept in the engine. Wine's answers for locale/CPU topology where the game asks Windows.
