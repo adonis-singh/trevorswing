@@ -44,3 +44,34 @@ Owner: claude-crawl (Claude), worktree data/worktrees/claude-crawl, branch claud
   grasp's arrival, before the crawl body) put 150-174 bones up to 0.39 m into the protrusion's face for 3 frames.
   The crawl hand's finger bones (72-93) sit 1-7 cm behind face A (no crawl IK yet).
 - Current config: no crawl, as in clip-20261005-154001: swing jump 221, fall 262 along the face, landing 344, GTA 379.
+
+## 10-05 Perch jumps, ToWallRun exits, the swing's WallGrasp (sub-worktree claude-crawl-jump, merged ad3b8fbe7)
+
+- Perch TM +0x2d8 vf91 0x1112620 (A: 0xf3ba60 type 0x19, WallPerch_Jump 0x2b589664) and +0x2e0 vf92 0x1112830 (B:
+  vy 2/3, speed 2, gravity 20/9, anim 0xeceab7e2), both refused with TM +0x7c0 bit 5, ported (port/state/perch_jump.cpp):
+  state_perch_jump_oracle 2 x 500,000 cases, 2M checks, 0 mismatches (3/3 mutations caught).
+- AirTuning kind 0x19 (TSAIR016; high_swings.tsair16 = tsair15 + kind 0x19 from testset.1004-0159/swing_hang frame
+  2124; airtuning.py skips Motion calls with unreadable driver dumps); air_host on that session 2,804 checks 0
+  mismatches, 22 Jump 0x19 frames.
+- crawl_perch_host (whole traversal, box world): perch, A -> MSM2's swing_hang request (vy 5, speed 6, gravity 12.5),
+  lands 9 m out, hand-back from Idle; B lands 2 m out.
+- The swing's grasp: the swing exit step 4 calls TM +0x670 = vf206 0x112c7e0 (normal within 0.3 of vertical, velocity
+  at most 20 deg down, flat normal . velocity <= -0.96, fall gated on bit 9, no ModifyWallStick test); ported as
+  TransitionSwingWallGrasp, wallcrawl_grasp_oracle mode (2M cases, 333,440 of 0x112c7e0, 0 mismatches), hosted
+  (HostWallCrawl::swingGrasp); the collider's wall plant rays run on the mover's contact +0x1a8 as in MSM2. Neither
+  test set has a successful swing grasp (1004-0159/swing_walls: 3 calls, all false).
+- ToWallRun +0x5f0 TryTopMount 0x11295d0, +0x5f8 TransitionWallRunToLedge 0x1129840, +0x630 TransitionAnimToWallRun
+  0x112b2b0 (ported for the wall run) routed to HostWallRun (crawlTopMount / crawlToLedge / crawlAnimToWallRun,
+  enterFromCrawl); +0x7a0 0x11319b0 is the combat choreography move (HeroCombatChoreoManager [cache+0x158]) and
+  declines. Every ToWallRun clip has its window event at 0.667 s after its blend at 0.366 s, so the state leaves
+  before these slots are asked. wallcrawl_host 78/78.
+- After the merge crawl_perch_host's box world had no convex casts (the cylinder landed in parallel): boxq::convex in
+  tests/common/box_queries.h now serves both box worlds (91b416f76).
+
+## 10-05 Perch hooks for the test set (e3134311c)
+
+- wallcrawl.spec: Perch shared (0x13ef880 OnEnter, 0x13f10c0 frame, 0x13f0f30 pre-update, 0x13f0030 done, 0x13efbc0
+  OnExit) and driver (0x13f19f0, 0x13f2080, batches 0x13f27d0 / 0x13f28c0, 0x13f2670) state dumps, TM +0x570 / +0x590,
+  the perch jumps 0x1112620 / 0x1112830 (regs, TM +0x7c0, the record at rdx) and the clearance checker 0x13f1700.
+  The union merges (msm2.merge_specs). The 01:00 run of 10-06 (claude-testset overnight.sh) resumes testset.new with
+  its specs pinned at 8d85c4392 (spec_blobs.json), so these record from the next fresh test set, not tonight's.
