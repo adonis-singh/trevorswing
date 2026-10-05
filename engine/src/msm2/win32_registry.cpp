@@ -229,6 +229,15 @@ bool Win32RegQuery(Win32Call& c,uint64_t root,const std::u16string& path,const s
     type=it->second.type;data=it->second.data;
     return true;
 }
+std::vector<std::u16string> Win32RegEnumKeys(Win32Call& c,uint64_t root,const std::u16string& path) {
+    Registry& r=Loaded(c);
+    std::lock_guard<std::mutex> lock(r.mutex);
+    std::vector<std::u16string> out;
+    Key* k=r.walk(r.root(root),Tokens(path),false);
+    if(!k)return out;
+    for(auto& [upper,sub]:k->subkeys)out.push_back(sub->name);
+    return out;
+}
 void Win32RegSet(Win32Call& c,uint64_t root,const std::u16string& path,const std::u16string& name,uint32_t type,
                  const std::vector<uint8_t>& data) {
     Registry& r=Loaded(c);

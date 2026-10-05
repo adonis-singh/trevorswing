@@ -72,6 +72,10 @@ const GpuInfo& Gpu() {
     });
     return gpu;
 }
+std::mutex dcMutex;
+std::map<uint64_t,uint64_t> dcs;  // device context -> its window (0: the screen)
+}  // namespace
+
 // The global atom table (Wine's server atom.c add_atom: names case-insensitive, a new name takes the lowest free slot
 // from 0xC000). The shipped game shares Wine's table with the session's other processes (explorer.exe, services), so
 // its values there depend on the session; here the program is the table's only user.
@@ -84,10 +88,6 @@ uint16_t GlobalAtom(const std::u16string& name) {
     atoms.push_back(upper);
     return uint16_t(0xC000+atoms.size()-1);
 }
-std::mutex dcMutex;
-std::map<uint64_t,uint64_t> dcs;  // device context -> its window (0: the screen)
-}  // namespace
-
 void RegisterWin32User(std::map<std::string,Win32Handler>& h) {
     auto U=[&](const char* name,Win32Handler f) {h[std::string("user32.dll!")+name]=std::move(f);};
     // DPI: the prefix's LogPixels (0x60 = 96, Wine's default; the manifest declares per-monitor awareness)
@@ -99,6 +99,8 @@ void RegisterWin32User(std::map<std::string,Win32Handler>& h) {
         switch(int32_t(c.arg(0))) {
         case 0: PrimarySize(w,hh,rate);c.ret(uint32_t(w));return;   // SM_CXSCREEN
         case 1: PrimarySize(w,hh,rate);c.ret(uint32_t(hh));return;  // SM_CYSCREEN
+        case 11: case 12: c.ret(32);return;  // SM_CXICON/SM_CYICON: map_to_dpi(32, system dpi 96)
+        case 49: case 50: c.ret(16);return;  // SM_CXSMICON/SM_CYSMICON: map_to_dpi(16, 96) & ~1
         case 80: {Video();int n=0;SDL_free(SDL_GetDisplays(&n));c.ret(uint32_t(n));return;}  // SM_CMONITORS
         default: Stop("GetSystemMetrics("+std::to_string(int32_t(c.arg(0)))+")");
         }});

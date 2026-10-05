@@ -190,6 +190,10 @@ private:
 // parameters): a value under a predefined root (0x80000001 HKCU, ...) and a path; set creates the key.
 bool Win32RegQuery(Win32Call&,uint64_t root,const std::u16string& path,const std::u16string& name,uint32_t& type,
                    std::vector<uint8_t>& data);
+// The process heap's blocks (HeapAlloc / HeapFree on GetProcessHeap(); CoTaskMemAlloc uses them as Wine's IMalloc).
+uint64_t Win32HeapAlloc(uint64_t bytes);
+void Win32HeapFree(uint64_t);
+std::vector<std::u16string> Win32RegEnumKeys(Win32Call&,uint64_t root,const std::u16string& path);  // in Wine's order
 void Win32RegSet(Win32Call&,uint64_t root,const std::u16string& path,const std::u16string& name,uint32_t type,
                  const std::vector<uint8_t>& data);
 void RegisterWin32Handlers(std::map<std::string,Win32Handler>&);
@@ -198,6 +202,8 @@ void RegisterWin32Files(std::map<std::string,Win32Handler>&);
 void RegisterWin32Modules(std::map<std::string,Win32Handler>&);
 void RegisterWin32System(std::map<std::string,Win32Handler>&);
 void RegisterWin32User(std::map<std::string,Win32Handler>&);
+void RegisterWin32Window(std::map<std::string,Win32Handler>&);
+void RegisterWin32Input(std::map<std::string,Win32Handler>&);
 void RegisterWin32Locale(std::map<std::string,Win32Handler>&);
 void RegisterWin32Registry(std::map<std::string,Win32Handler>&);
 void RegisterWin32BCrypt(std::map<std::string,Win32Handler>&);

@@ -1,6 +1,6 @@
 WINE REGISTRY Version 2
 ;; All keys relative to \\Registry\\Machine
-;; The display adapter and monitor of the user's GE-Proton prefix (tools/msm2/machine_reg.py).
+;; The display adapter, monitor and input device keys of the user's GE-Proton prefix (tools/msm2/machine_reg.py).
 
 [System\\ControlSet001\\Control\\Class\\{4D36E968-E325-11CE-BFC1-08002BE10318}] 1791197643
 #time=1dd54b7d5a28bd4
@@ -44,6 +44,126 @@ WINE REGISTRY Version 2
 #time=1dd53626308b748
 "DeviceInstance"="PCI\\VEN_10DE&DEV_2B85&SUBSYS_00000000&REV_00\\00000001"
 
+[System\\ControlSet001\\Control\\DeviceClasses\\{378DE44C-56EF-11D1-BC8C-00A0C91405DD}\\##?#HID#VID_31E3&PID_1322&MI_03&COL03#592&000000000003132231E3&0&0&0002#{378DE44C-56EF-11D1-BC8C-00A0C91405DD}] 1791161591
+#time=1dd5463e5230092
+"DeviceInstance"="HID\\VID_31E3&PID_1322&MI_03&COL03\\592&000000000003132231E3&0&0&0002"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{378DE44C-56EF-11D1-BC8C-00A0C91405DD}\\##?#HID#VID_31E3&PID_1322&MI_03&COL03#592&000000000003132231E3&0&0&0002#{378DE44C-56EF-11D1-BC8C-00A0C91405DD}\\#] 1791197642
+#time=1dd54b7d55f8f1e
+"SymbolicLink"="\\\\?\\HID#VID_31E3&PID_1322&MI_03&COL03#592&000000000003132231E3&0&0&0002#{378DE44C-56EF-11D1-BC8C-00A0C91405DD}"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{378DE44C-56EF-11D1-BC8C-00A0C91405DD}\\##?#HID#VID_845E&PID_0001#0&0000&0&0&0#{378DE44C-56EF-11D1-BC8C-00A0C91405DD}] 1784963766
+#time=1dd1c057573d762
+"DeviceInstance"="HID\\VID_845E&PID_0001\\0&0000&0&0&0"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{378DE44C-56EF-11D1-BC8C-00A0C91405DD}\\##?#HID#VID_845E&PID_0001#0&0000&0&0&0#{378DE44C-56EF-11D1-BC8C-00A0C91405DD}\\#] 1791197642
+#time=1dd54b7d53bc43a
+"SymbolicLink"="\\\\?\\HID#VID_845E&PID_0001#0&0000&0&0&0#{378DE44C-56EF-11D1-BC8C-00A0C91405DD}"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_045E&PID_028E&IG_00#272&0000FFFFFFFF028E045E&0&0&1#{4D1E55B2-F16F-11CF-88CB-001111000030}] 1790777688
+#time=1dd50e60cec307a
+"DeviceInstance"="HID\\VID_045E&PID_028E&IG_00\\272&0000FFFFFFFF028E045E&0&0&1"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_045E&PID_028E&IG_00#272&0000FFFFFFFF028E045E&0&0&1#{4D1E55B2-F16F-11CF-88CB-001111000030}\\#] 1790777688
+#time=1dd50e60cec3200
+"SymbolicLink"="\\\\?\\HID#VID_045E&PID_028E&IG_00#272&0000FFFFFFFF028E045E&0&0&1#{4D1E55B2-F16F-11CF-88CB-001111000030}"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_046D&PID_0AB7&MI_03&COL01#32&LT_250529141730AD0200D1_111000&0&0&0000#{4D1E55B2-F16F-11CF-88CB-001111000030}] 1791161591
+#time=1dd5463e51dfb92
+"DeviceInstance"="HID\\VID_046D&PID_0AB7&MI_03&COL01\\32&LT_250529141730AD0200D1_111000&0&0&0000"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_046D&PID_0AB7&MI_03&COL01#32&LT_250529141730AD0200D1_111000&0&0&0000#{4D1E55B2-F16F-11CF-88CB-001111000030}\\#] 1791197642
+#time=1dd54b7d55c81fc
+"SymbolicLink"="\\\\?\\HID#VID_046D&PID_0AB7&MI_03&COL01#32&LT_250529141730AD0200D1_111000&0&0&0000#{4D1E55B2-F16F-11CF-88CB-001111000030}"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_046D&PID_0AB7&MI_03&COL02#32&LT_250529141730AD0200D1_111000&0&0&0001#{4D1E55B2-F16F-11CF-88CB-001111000030}] 1791161591
+#time=1dd5463e51e5fa6
+"DeviceInstance"="HID\\VID_046D&PID_0AB7&MI_03&COL02\\32&LT_250529141730AD0200D1_111000&0&0&0001"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_046D&PID_0AB7&MI_03&COL02#32&LT_250529141730AD0200D1_111000&0&0&0001#{4D1E55B2-F16F-11CF-88CB-001111000030}\\#] 1791197642
+#time=1dd54b7d55cc860
+"SymbolicLink"="\\\\?\\HID#VID_046D&PID_0AB7&MI_03&COL02#32&LT_250529141730AD0200D1_111000&0&0&0001#{4D1E55B2-F16F-11CF-88CB-001111000030}"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_046D&PID_C54D&MI_02&COL01#5122&398036603234&0&0&0000#{4D1E55B2-F16F-11CF-88CB-001111000030}] 1791161591
+#time=1dd5463e523fbb4
+"DeviceInstance"="HID\\VID_046D&PID_C54D&MI_02&COL01\\5122&398036603234&0&0&0000"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_046D&PID_C54D&MI_02&COL01#5122&398036603234&0&0&0000#{4D1E55B2-F16F-11CF-88CB-001111000030}\\#] 1791197642
+#time=1dd54b7d5605822
+"SymbolicLink"="\\\\?\\HID#VID_046D&PID_C54D&MI_02&COL01#5122&398036603234&0&0&0000#{4D1E55B2-F16F-11CF-88CB-001111000030}"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_046D&PID_C54D&MI_02&COL02#5122&398036603234&0&0&0001#{4D1E55B2-F16F-11CF-88CB-001111000030}] 1791161591
+#time=1dd5463e52472ce
+"DeviceInstance"="HID\\VID_046D&PID_C54D&MI_02&COL02\\5122&398036603234&0&0&0001"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_046D&PID_C54D&MI_02&COL02#5122&398036603234&0&0&0001#{4D1E55B2-F16F-11CF-88CB-001111000030}\\#] 1791197642
+#time=1dd54b7d5609a30
+"SymbolicLink"="\\\\?\\HID#VID_046D&PID_C54D&MI_02&COL02#5122&398036603234&0&0&0001#{4D1E55B2-F16F-11CF-88CB-001111000030}"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_31E3&PID_1322&MI_00#592&000000000000132231E3&0&0&0#{4D1E55B2-F16F-11CF-88CB-001111000030}] 1791161591
+#time=1dd5463e5214126
+"DeviceInstance"="HID\\VID_31E3&PID_1322&MI_00\\592&000000000000132231E3&0&0&0"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_31E3&PID_1322&MI_00#592&000000000000132231E3&0&0&0#{4D1E55B2-F16F-11CF-88CB-001111000030}\\#] 1791197642
+#time=1dd54b7d55e163e
+"SymbolicLink"="\\\\?\\HID#VID_31E3&PID_1322&MI_00#592&000000000000132231E3&0&0&0#{4D1E55B2-F16F-11CF-88CB-001111000030}"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_31E3&PID_1322&MI_02#592&000000000002132231E3&0&0&0#{4D1E55B2-F16F-11CF-88CB-001111000030}] 1791161591
+#time=1dd5463e5219b44
+"DeviceInstance"="HID\\VID_31E3&PID_1322&MI_02\\592&000000000002132231E3&0&0&0"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_31E3&PID_1322&MI_02#592&000000000002132231E3&0&0&0#{4D1E55B2-F16F-11CF-88CB-001111000030}\\#] 1791197642
+#time=1dd54b7d55e6d28
+"SymbolicLink"="\\\\?\\HID#VID_31E3&PID_1322&MI_02#592&000000000002132231E3&0&0&0#{4D1E55B2-F16F-11CF-88CB-001111000030}"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_31E3&PID_1322&MI_03&COL01#592&000000000003132231E3&0&0&0000#{4D1E55B2-F16F-11CF-88CB-001111000030}] 1791161591
+#time=1dd5463e522109c
+"DeviceInstance"="HID\\VID_31E3&PID_1322&MI_03&COL01\\592&000000000003132231E3&0&0&0000"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_31E3&PID_1322&MI_03&COL01#592&000000000003132231E3&0&0&0000#{4D1E55B2-F16F-11CF-88CB-001111000030}\\#] 1791197642
+#time=1dd54b7d55ed358
+"SymbolicLink"="\\\\?\\HID#VID_31E3&PID_1322&MI_03&COL01#592&000000000003132231E3&0&0&0000#{4D1E55B2-F16F-11CF-88CB-001111000030}"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_31E3&PID_1322&MI_03&COL02#592&000000000003132231E3&0&0&0001#{4D1E55B2-F16F-11CF-88CB-001111000030}] 1791161591
+#time=1dd5463e5228040
+"DeviceInstance"="HID\\VID_31E3&PID_1322&MI_03&COL02\\592&000000000003132231E3&0&0&0001"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_31E3&PID_1322&MI_03&COL02#592&000000000003132231E3&0&0&0001#{4D1E55B2-F16F-11CF-88CB-001111000030}\\#] 1791197642
+#time=1dd54b7d55f36c2
+"SymbolicLink"="\\\\?\\HID#VID_31E3&PID_1322&MI_03&COL02#592&000000000003132231E3&0&0&0001#{4D1E55B2-F16F-11CF-88CB-001111000030}"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_31E3&PID_1322&MI_03&COL03#592&000000000003132231E3&0&0&0002#{4D1E55B2-F16F-11CF-88CB-001111000030}] 1791161591
+#time=1dd5463e522fa98
+"DeviceInstance"="HID\\VID_31E3&PID_1322&MI_03&COL03\\592&000000000003132231E3&0&0&0002"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_31E3&PID_1322&MI_03&COL03#592&000000000003132231E3&0&0&0002#{4D1E55B2-F16F-11CF-88CB-001111000030}\\#] 1791197642
+#time=1dd54b7d55f876c
+"SymbolicLink"="\\\\?\\HID#VID_31E3&PID_1322&MI_03&COL03#592&000000000003132231E3&0&0&0002#{4D1E55B2-F16F-11CF-88CB-001111000030}"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_31E3&PID_1322&MI_04#592&A02B2437W05T01100S02H45122&0&0&0#{4D1E55B2-F16F-11CF-88CB-001111000030}] 1791161591
+#time=1dd5463e5238378
+"DeviceInstance"="HID\\VID_31E3&PID_1322&MI_04\\592&A02B2437W05T01100S02H45122&0&0&0"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_31E3&PID_1322&MI_04#592&A02B2437W05T01100S02H45122&0&0&0#{4D1E55B2-F16F-11CF-88CB-001111000030}\\#] 1791197642
+#time=1dd54b7d55fe946
+"SymbolicLink"="\\\\?\\HID#VID_31E3&PID_1322&MI_04#592&A02B2437W05T01100S02H45122&0&0&0#{4D1E55B2-F16F-11CF-88CB-001111000030}"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_845E&PID_0001#0&0000&0&0&0#{4D1E55B2-F16F-11CF-88CB-001111000030}] 1784963766
+#time=1dd1c057573d32a
+"DeviceInstance"="HID\\VID_845E&PID_0001\\0&0000&0&0&0"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_845E&PID_0001#0&0000&0&0&0#{4D1E55B2-F16F-11CF-88CB-001111000030}\\#] 1791197642
+#time=1dd54b7d53bb90e
+"SymbolicLink"="\\\\?\\HID#VID_845E&PID_0001#0&0000&0&0&0#{4D1E55B2-F16F-11CF-88CB-001111000030}"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_845E&PID_0002#0&0000FFFFFFFF0002845E&0&0&0#{4D1E55B2-F16F-11CF-88CB-001111000030}] 1784963766
+#time=1dd1c0575735b7a
+"DeviceInstance"="HID\\VID_845E&PID_0002\\0&0000FFFFFFFF0002845E&0&0&0"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_845E&PID_0002#0&0000FFFFFFFF0002845E&0&0&0#{4D1E55B2-F16F-11CF-88CB-001111000030}\\#] 1791197642
+#time=1dd54b7d53b4564
+"SymbolicLink"="\\\\?\\HID#VID_845E&PID_0002#0&0000FFFFFFFF0002845E&0&0&0#{4D1E55B2-F16F-11CF-88CB-001111000030}"
+
 [System\\ControlSet001\\Control\\DeviceClasses\\{5B45201D-F2F2-4F3B-85BB-30FF1F953599}\\##?#PCI#VEN_0000&DEV_0000&SUBSYS_00000000&REV_00#00000000#{5B45201D-F2F2-4F3B-85BB-30FF1F953599}] 1784963764
 #time=1dd1c05749565fe
 "DeviceInstance"="PCI\\VEN_0000&DEV_0000&SUBSYS_00000000&REV_00\\00000000"
@@ -60,9 +180,623 @@ WINE REGISTRY Version 2
 #time=1dd53626308b5f4
 "DeviceInstance"="PCI\\VEN_10DE&DEV_2B85&SUBSYS_00000000&REV_00\\00000001"
 
+[System\\ControlSet001\\Control\\DeviceClasses\\{884B96C3-56EF-11D1-BC8C-00A0C91405DD}\\##?#HID#VID_845E&PID_0002#0&0000FFFFFFFF0002845E&0&0&0#{884B96C3-56EF-11D1-BC8C-00A0C91405DD}] 1784963766
+#time=1dd1c0575735fb2
+"DeviceInstance"="HID\\VID_845E&PID_0002\\0&0000FFFFFFFF0002845E&0&0&0"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{884B96C3-56EF-11D1-BC8C-00A0C91405DD}\\##?#HID#VID_845E&PID_0002#0&0000FFFFFFFF0002845E&0&0&0#{884B96C3-56EF-11D1-BC8C-00A0C91405DD}\\#] 1791197642
+#time=1dd54b7d53b6490
+"SymbolicLink"="\\\\?\\HID#VID_845E&PID_0002#0&0000FFFFFFFF0002845E&0&0&0#{884B96C3-56EF-11D1-BC8C-00A0C91405DD}"
+
 [System\\ControlSet001\\Control\\DeviceClasses\\{E6F07B5F-EE97-4A90-B076-33F57BF4EAA7}\\##?#DISPLAY#Default_Monitor#0000&0000#{E6F07B5F-EE97-4A90-B076-33F57BF4EAA7}] 1791197643
 #time=1dd54b7d5c4bec0
 "DeviceInstance"="DISPLAY\\DEFAULT_MONITOR\\0000&0000"
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000401] 1784963765
+#time=1dd1c057506dfea
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000402] 1784963765
+#time=1dd1c057506e026
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000404] 1784963765
+#time=1dd1c057506e062
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000405] 1784963765
+#time=1dd1c057506e09e
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000406] 1784963765
+#time=1dd1c057506e0da
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000407] 1784963765
+#time=1dd1c057506e116
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000408] 1784963765
+#time=1dd1c057506e152
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000409] 1784963765
+#time=1dd1c057506e18e
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000040a] 1784963765
+#time=1dd1c057506e1ca
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000040b] 1784963765
+#time=1dd1c057506e206
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000040c] 1784963765
+#time=1dd1c057506e24c
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000040d] 1784963765
+#time=1dd1c057506e27e
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000040e] 1784963765
+#time=1dd1c057506e2b0
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000040f] 1784963765
+#time=1dd1c057506e2e2
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000410] 1784963765
+#time=1dd1c057506e31e
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000411] 1784963765
+#time=1dd1c057506e35a
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000412] 1784963765
+#time=1dd1c057506e396
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000413] 1784963765
+#time=1dd1c057506e3d2
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000414] 1784963765
+#time=1dd1c057506e40e
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000415] 1784963765
+#time=1dd1c057506e44a
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000416] 1784963765
+#time=1dd1c057506e486
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000418] 1784963765
+#time=1dd1c057506e4c2
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000419] 1784963765
+#time=1dd1c057506e4fe
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000041a] 1784963765
+#time=1dd1c057506e530
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000041b] 1784963765
+#time=1dd1c057506e56c
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000041c] 1784963765
+#time=1dd1c057506e59e
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000041d] 1784963765
+#time=1dd1c057506e5da
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000041e] 1784963765
+#time=1dd1c057506e616
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000041f] 1784963765
+#time=1dd1c057506e648
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000420] 1784963765
+#time=1dd1c057506e684
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000422] 1784963765
+#time=1dd1c057506e6b6
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000423] 1784963765
+#time=1dd1c057506e6f2
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000424] 1784963765
+#time=1dd1c057506e724
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000425] 1784963765
+#time=1dd1c057506e760
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000426] 1784963765
+#time=1dd1c057506e792
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000427] 1784963765
+#time=1dd1c057506e7c4
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000428] 1784963765
+#time=1dd1c057506e800
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000429] 1784963765
+#time=1dd1c057506e832
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000042a] 1784963765
+#time=1dd1c057506e864
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000042b] 1784963765
+#time=1dd1c057506e896
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000042c] 1784963765
+#time=1dd1c057506e8c8
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000042e] 1784963765
+#time=1dd1c057506e904
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000042f] 1784963765
+#time=1dd1c057506e940
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000432] 1784963765
+#time=1dd1c057506e972
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000437] 1784963765
+#time=1dd1c057506e9ae
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000438] 1784963765
+#time=1dd1c057506e9e0
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000439] 1784963765
+#time=1dd1c057506ea12
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000043a] 1784963765
+#time=1dd1c057506ea4e
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000043b] 1784963765
+#time=1dd1c057506ea80
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000043f] 1784963765
+#time=1dd1c057506eabc
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000440] 1784963765
+#time=1dd1c057506eaee
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000442] 1784963765
+#time=1dd1c057506eb20
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000444] 1784963765
+#time=1dd1c057506eb5c
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000445] 1784963765
+#time=1dd1c057506eb8e
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000446] 1784963765
+#time=1dd1c057506ebca
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000447] 1784963765
+#time=1dd1c057506ebfc
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000448] 1784963765
+#time=1dd1c057506ec38
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000449] 1784963765
+#time=1dd1c057506ec6a
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000044a] 1784963765
+#time=1dd1c057506ec9c
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000044b] 1784963765
+#time=1dd1c057506ecd8
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000044c] 1784963765
+#time=1dd1c057506ed14
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000044d] 1784963765
+#time=1dd1c057506ed46
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000044e] 1784963765
+#time=1dd1c057506ed82
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000450] 1784963765
+#time=1dd1c057506edb4
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000451] 1784963765
+#time=1dd1c057506edf0
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000452] 1784963765
+#time=1dd1c057506ee2c
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000453] 1784963765
+#time=1dd1c057506ee5e
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000454] 1784963765
+#time=1dd1c057506ee9a
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000045a] 1784963765
+#time=1dd1c057506eed6
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000045b] 1784963765
+#time=1dd1c057506ef12
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000045c] 1784963765
+#time=1dd1c057506ef4e
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000461] 1784963765
+#time=1dd1c057506ef8a
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000463] 1784963765
+#time=1dd1c057506efc6
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000465] 1784963765
+#time=1dd1c057506f002
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000468] 1784963765
+#time=1dd1c057506f03e
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000046a] 1784963765
+#time=1dd1c057506f07a
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000046c] 1784963765
+#time=1dd1c057506f0b6
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000046d] 1784963765
+#time=1dd1c057506f0f2
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000046e] 1784963765
+#time=1dd1c057506f12e
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000046f] 1784963765
+#time=1dd1c057506f16a
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000470] 1784963765
+#time=1dd1c057506f19c
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000474] 1784963765
+#time=1dd1c057506f1d8
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000475] 1784963765
+#time=1dd1c057506f20a
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000480] 1784963765
+#time=1dd1c057506f246
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000481] 1784963765
+#time=1dd1c057506f278
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000485] 1784963765
+#time=1dd1c057506f2b4
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000488] 1784963765
+#time=1dd1c057506f2e6
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000492] 1784963765
+#time=1dd1c057506f322
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000804] 1784963765
+#time=1dd1c057506f35e
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000807] 1784963765
+#time=1dd1c057506f390
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000809] 1784963765
+#time=1dd1c057506f3cc
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000080a] 1784963765
+#time=1dd1c057506f408
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000080c] 1784963765
+#time=1dd1c057506f444
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000813] 1784963765
+#time=1dd1c057506f476
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000816] 1784963765
+#time=1dd1c057506f4b2
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000081a] 1784963765
+#time=1dd1c057506f4ee
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000082c] 1784963765
+#time=1dd1c057506f520
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000083b] 1784963765
+#time=1dd1c057506f55c
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000843] 1784963765
+#time=1dd1c057506f58e
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000850] 1784963765
+#time=1dd1c057506f5ca
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000085d] 1784963765
+#time=1dd1c057506f606
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000085f] 1784963765
+#time=1dd1c057506f638
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000c04] 1784963765
+#time=1dd1c057506f674
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000c0c] 1784963765
+#time=1dd1c057506f6a6
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00000c1a] 1784963765
+#time=1dd1c057506f6e2
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00001004] 1784963765
+#time=1dd1c057506f714
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00001009] 1784963765
+#time=1dd1c057506f750
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000100c] 1784963765
+#time=1dd1c057506f782
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000105f] 1784963765
+#time=1dd1c057506f7be
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00001404] 1784963765
+#time=1dd1c057506f7fa
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00001809] 1784963765
+#time=1dd1c057506f836
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0000201a] 1784963765
+#time=1dd1c057506f872
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00004009] 1784963765
+#time=1dd1c057506f8ae
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00010401] 1784963765
+#time=1dd1c057506f8ea
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00010402] 1784963765
+#time=1dd1c057506f926
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00010405] 1784963765
+#time=1dd1c057506f962
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00010407] 1784963765
+#time=1dd1c057506f99e
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00010408] 1784963765
+#time=1dd1c057506f9d0
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00010409] 1784963765
+#time=1dd1c057506fa02
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0001040a] 1784963765
+#time=1dd1c057506fa34
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0001040e] 1784963765
+#time=1dd1c057506fa70
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00010410] 1784963765
+#time=1dd1c057506faa2
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00010415] 1784963765
+#time=1dd1c057506fad4
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00010416] 1784963765
+#time=1dd1c057506fb06
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00010418] 1784963765
+#time=1dd1c057506fb42
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00010419] 1784963765
+#time=1dd1c057506fb7e
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0001041b] 1784963765
+#time=1dd1c057506fbba
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0001041e] 1784963765
+#time=1dd1c057506fc00
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0001041f] 1784963765
+#time=1dd1c057506fc3c
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00010426] 1784963765
+#time=1dd1c057506fc78
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00010427] 1784963765
+#time=1dd1c057506fcb4
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0001042b] 1784963765
+#time=1dd1c057506fcf0
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0001042c] 1784963765
+#time=1dd1c057506fd2c
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0001042e] 1784963765
+#time=1dd1c057506fd68
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0001042f] 1784963765
+#time=1dd1c057506fda4
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00010437] 1784963765
+#time=1dd1c057506fde0
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00010439] 1784963765
+#time=1dd1c057506fe26
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0001043a] 1784963765
+#time=1dd1c057506fe62
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0001043b] 1784963765
+#time=1dd1c057506fe9e
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00010444] 1784963765
+#time=1dd1c057506feda
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00010445] 1784963765
+#time=1dd1c057506ff16
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00010451] 1784963765
+#time=1dd1c057506ff52
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00010453] 1784963765
+#time=1dd1c057506ff8e
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0001045a] 1784963765
+#time=1dd1c057506ffca
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0001045b] 1784963765
+#time=1dd1c0575070006
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0001045c] 1784963765
+#time=1dd1c0575070042
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0001045d] 1784963765
+#time=1dd1c057507007e
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00010465] 1784963765
+#time=1dd1c05750700ba
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00010480] 1784963765
+#time=1dd1c05750700f6
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0001080c] 1784963765
+#time=1dd1c0575070132
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0001083b] 1784963765
+#time=1dd1c057507016e
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00010850] 1784963765
+#time=1dd1c05750701aa
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00010c00] 1784963765
+#time=1dd1c05750701e6
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00011009] 1784963765
+#time=1dd1c0575070222
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0001105f] 1784963765
+#time=1dd1c057507025e
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00011809] 1784963765
+#time=1dd1c057507029a
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00020401] 1784963765
+#time=1dd1c05750702d6
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00020402] 1784963765
+#time=1dd1c057507031c
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00020405] 1784963765
+#time=1dd1c0575070358
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00020408] 1784963765
+#time=1dd1c0575070394
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00020409] 1784963765
+#time=1dd1c05750703d0
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0002040d] 1784963765
+#time=1dd1c057507040c
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00020418] 1784963765
+#time=1dd1c0575070448
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00020419] 1784963765
+#time=1dd1c0575070484
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0002041e] 1784963765
+#time=1dd1c05750704c0
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00020422] 1784963765
+#time=1dd1c05750704fc
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00020426] 1784963765
+#time=1dd1c0575070538
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00020427] 1784963765
+#time=1dd1c0575070574
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0002042b] 1784963765
+#time=1dd1c05750705b0
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0002042e] 1784963765
+#time=1dd1c05750705ec
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00020437] 1784963765
+#time=1dd1c0575070628
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00020445] 1784963765
+#time=1dd1c0575070664
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0002083b] 1784963765
+#time=1dd1c05750706a0
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00020c00] 1784963765
+#time=1dd1c05750706dc
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00030402] 1784963765
+#time=1dd1c0575070718
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00030408] 1784963765
+#time=1dd1c0575070754
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00030409] 1784963765
+#time=1dd1c0575070790
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0003041e] 1784963765
+#time=1dd1c05750707d6
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\0003042b] 1784963765
+#time=1dd1c0575070812
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00030437] 1784963765
+#time=1dd1c057507084e
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00030c00] 1784963765
+#time=1dd1c0575070880
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00040402] 1784963765
+#time=1dd1c05750708c6
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00040408] 1784963765
+#time=1dd1c05750708f8
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00040409] 1784963765
+#time=1dd1c057507093e
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00040437] 1784963765
+#time=1dd1c0575070970
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00040c00] 1784963765
+#time=1dd1c05750709ac
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00050408] 1784963765
+#time=1dd1c05750709e8
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00050409] 1784963765
+#time=1dd1c0575070a24
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00050429] 1784963765
+#time=1dd1c0575070a60
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00060408] 1784963765
+#time=1dd1c0575070a9c
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00070c00] 1784963765
+#time=1dd1c0575070ad8
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00080c00] 1784963765
+#time=1dd1c0575070b14
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00090c00] 1784963765
+#time=1dd1c0575070b50
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\000a0c00] 1784963765
+#time=1dd1c0575070b8c
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\000b0c00] 1784963765
+#time=1dd1c0575070bc8
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\000c0c00] 1784963765
+#time=1dd1c0575070c04
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\000d0c00] 1784963765
+#time=1dd1c0575070c36
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\000e0c00] 1784963765
+#time=1dd1c0575070c72
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\000f0c00] 1784963765
+#time=1dd1c0575070ca4
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00100c00] 1784963765
+#time=1dd1c0575070cd6
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00110c00] 1784963765
+#time=1dd1c0575070d12
+
+[System\\ControlSet001\\Control\\Keyboard Layouts\\00120c00] 1784963765
+#time=1dd1c0575070d44
 
 [System\\ControlSet001\\Control\\Video\\0000] 1784963764
 #time=1dd1c057494faa6
@@ -99,6 +833,375 @@ WINE REGISTRY Version 2
 [System\\ControlSet001\\Enum\\DISPLAY\\Default_Monitor\\0000&0000\\Properties\\{CA085853-16CE-48AA-B114-DE9C72334223}\\0002] 1791197643
 #time=1dd54b7d5a29fd4
 @=hex(ffff0007):00,00,00,00
+
+[System\\ControlSet001\\Enum\\HID\\VID_046D&PID_0AB7&MI_03&COL01\\32&LT_250529141730AD0200D1_111000&0&0&0000] 1791161591
+#time=1dd5463e51dd02c
+"Class"="HIDClass"
+"ClassGUID"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}"
+"CompatibleIDs"=str(7):""
+"ConfigFlags"=dword:00000000
+"ContainerId"="{0AB7046D-0008-0005-4DA7-6BBF04000000}"
+"DeviceDesc"="Wine HID device"
+"Driver"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}\\0008"
+"HardwareId"=str(7):"HID\\VID_046D&PID_0AB7\0HID\\VID_046D&UP:000C_U:0001\0HID_DEVICE_UP:000C_U:0001\0HID_DEVICE\0"
+
+[System\\ControlSet001\\Enum\\HID\\VID_046D&PID_0AB7&MI_03&COL01\\32&LT_250529141730AD0200D1_111000&0&0&0000\\Device Parameters] 1791161591
+#time=1dd5463e51dd02c
+
+[System\\ControlSet001\\Enum\\HID\\VID_046D&PID_0AB7&MI_03&COL01\\32&LT_250529141730AD0200D1_111000&0&0&0000\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\0008] 1791161591
+#time=1dd5463e51d9fbc
+@=hex(ffff0012):55,00,53,00,42,00,5c,00,56,00,49,00,44,00,5f,00,30,00,34,00,36,\
+  00,44,00,26,00,50,00,49,00,44,00,5f,00,30,00,41,00,42,00,37,00,26,00,4d,00,\
+  49,00,5f,00,30,00,33,00,5c,00,33,00,32,00,26,00,4c,00,54,00,5f,00,32,00,35,\
+  00,30,00,35,00,32,00,39,00,31,00,34,00,31,00,37,00,33,00,30,00,41,00,44,00,\
+  30,00,32,00,30,00,30,00,44,00,31,00,5f,00,31,00,31,00,31,00,30,00,30,00,30,\
+  00,26,00,30,00,26,00,30,00,26,00,30,00,00,00
+
+[System\\ControlSet001\\Enum\\HID\\VID_046D&PID_0AB7&MI_03&COL01\\32&LT_250529141730AD0200D1_111000&0&0&0000\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\000A] 1791161591
+#time=1dd5463e51e6ca8
+@=hex(ffff2012):48,00,49,00,44,00,5c,00,56,00,49,00,44,00,5f,00,30,00,34,00,36,\
+  00,44,00,26,00,50,00,49,00,44,00,5f,00,30,00,41,00,42,00,37,00,26,00,4d,00,\
+  49,00,5f,00,30,00,33,00,26,00,43,00,6f,00,6c,00,30,00,32,00,5c,00,33,00,32,\
+  00,26,00,4c,00,54,00,5f,00,32,00,35,00,30,00,35,00,32,00,39,00,31,00,34,00,\
+  31,00,37,00,33,00,30,00,41,00,44,00,30,00,32,00,30,00,30,00,44,00,31,00,5f,\
+  00,31,00,31,00,31,00,30,00,30,00,30,00,26,00,30,00,26,00,30,00,26,00,30,00,\
+  30,00,30,00,31,00,00,00,00,00
+
+[System\\ControlSet001\\Enum\\HID\\VID_046D&PID_0AB7&MI_03&COL02\\32&LT_250529141730AD0200D1_111000&0&0&0001] 1791161591
+#time=1dd5463e51e34fe
+"Class"="HIDClass"
+"ClassGUID"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}"
+"CompatibleIDs"=str(7):""
+"ConfigFlags"=dword:00000000
+"ContainerId"="{0AB7046D-0008-0005-4DA7-6BBF04000000}"
+"DeviceDesc"="Wine HID device"
+"Driver"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}\\0009"
+"HardwareId"=str(7):"HID\\VID_046D&PID_0AB7\0HID\\VID_046D&UP:000B_U:0001\0HID_DEVICE_UP:000B_U:0001\0HID_DEVICE\0"
+
+[System\\ControlSet001\\Enum\\HID\\VID_046D&PID_0AB7&MI_03&COL02\\32&LT_250529141730AD0200D1_111000&0&0&0001\\Device Parameters] 1791161591
+#time=1dd5463e51e34fe
+
+[System\\ControlSet001\\Enum\\HID\\VID_046D&PID_0AB7&MI_03&COL02\\32&LT_250529141730AD0200D1_111000&0&0&0001\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\0008] 1791161591
+#time=1dd5463e51e0736
+@=hex(ffff0012):55,00,53,00,42,00,5c,00,56,00,49,00,44,00,5f,00,30,00,34,00,36,\
+  00,44,00,26,00,50,00,49,00,44,00,5f,00,30,00,41,00,42,00,37,00,26,00,4d,00,\
+  49,00,5f,00,30,00,33,00,5c,00,33,00,32,00,26,00,4c,00,54,00,5f,00,32,00,35,\
+  00,30,00,35,00,32,00,39,00,31,00,34,00,31,00,37,00,33,00,30,00,41,00,44,00,\
+  30,00,32,00,30,00,30,00,44,00,31,00,5f,00,31,00,31,00,31,00,30,00,30,00,30,\
+  00,26,00,30,00,26,00,30,00,26,00,30,00,00,00
+
+[System\\ControlSet001\\Enum\\HID\\VID_046D&PID_0AB7&MI_03&COL02\\32&LT_250529141730AD0200D1_111000&0&0&0001\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\000A] 1791161591
+#time=1dd5463e51e6dac
+@=hex(ffff2012):48,00,49,00,44,00,5c,00,56,00,49,00,44,00,5f,00,30,00,34,00,36,\
+  00,44,00,26,00,50,00,49,00,44,00,5f,00,30,00,41,00,42,00,37,00,26,00,4d,00,\
+  49,00,5f,00,30,00,33,00,26,00,43,00,6f,00,6c,00,30,00,31,00,5c,00,33,00,32,\
+  00,26,00,4c,00,54,00,5f,00,32,00,35,00,30,00,35,00,32,00,39,00,31,00,34,00,\
+  31,00,37,00,33,00,30,00,41,00,44,00,30,00,32,00,30,00,30,00,44,00,31,00,5f,\
+  00,31,00,31,00,31,00,30,00,30,00,30,00,26,00,30,00,26,00,30,00,26,00,30,00,\
+  30,00,30,00,30,00,00,00,00,00
+
+[System\\ControlSet001\\Enum\\HID\\VID_046D&PID_C54D&MI_02&COL01\\5122&398036603234&0&0&0000] 1791161591
+#time=1dd5463e523b79e
+"Class"="HIDClass"
+"ClassGUID"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}"
+"CompatibleIDs"=str(7):""
+"ConfigFlags"=dword:00000000
+"ContainerId"="{C54D046D-0008-0002-ABBC-280000000000}"
+"DeviceDesc"="Wine HID device"
+"Driver"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}\\0021"
+"HardwareId"=str(7):"HID\\VID_046D&PID_C54D\0HID\\VID_046D&UP:FF00_U:0001\0HID_DEVICE_UP:FF00_U:0001\0HID_DEVICE\0"
+
+[System\\ControlSet001\\Enum\\HID\\VID_046D&PID_C54D&MI_02&COL01\\5122&398036603234&0&0&0000\\Device Parameters] 1791161591
+#time=1dd5463e523b79e
+
+[System\\ControlSet001\\Enum\\HID\\VID_046D&PID_C54D&MI_02&COL01\\5122&398036603234&0&0&0000\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\0008] 1791161591
+#time=1dd5463e5239142
+@=hex(ffff0012):55,00,53,00,42,00,5c,00,56,00,49,00,44,00,5f,00,30,00,34,00,36,\
+  00,44,00,26,00,50,00,49,00,44,00,5f,00,43,00,35,00,34,00,44,00,26,00,4d,00,\
+  49,00,5f,00,30,00,32,00,5c,00,35,00,31,00,32,00,32,00,26,00,33,00,39,00,38,\
+  00,30,00,33,00,36,00,36,00,30,00,33,00,32,00,33,00,34,00,26,00,30,00,26,00,\
+  30,00,26,00,30,00,00,00
+
+[System\\ControlSet001\\Enum\\HID\\VID_046D&PID_C54D&MI_02&COL01\\5122&398036603234&0&0&0000\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\000A] 1791161591
+#time=1dd5463e5247a76
+@=hex(ffff2012):48,00,49,00,44,00,5c,00,56,00,49,00,44,00,5f,00,30,00,34,00,36,\
+  00,44,00,26,00,50,00,49,00,44,00,5f,00,43,00,35,00,34,00,44,00,26,00,4d,00,\
+  49,00,5f,00,30,00,32,00,26,00,43,00,6f,00,6c,00,30,00,32,00,5c,00,35,00,31,\
+  00,32,00,32,00,26,00,33,00,39,00,38,00,30,00,33,00,36,00,36,00,30,00,33,00,\
+  32,00,33,00,34,00,26,00,30,00,26,00,30,00,26,00,30,00,30,00,30,00,31,00,00,\
+  00,00,00
+
+[System\\ControlSet001\\Enum\\HID\\VID_046D&PID_C54D&MI_02&COL02\\5122&398036603234&0&0&0001] 1791161591
+#time=1dd5463e52430b6
+"Class"="HIDClass"
+"ClassGUID"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}"
+"CompatibleIDs"=str(7):""
+"ConfigFlags"=dword:00000000
+"ContainerId"="{C54D046D-0008-0002-ABBC-280000000000}"
+"DeviceDesc"="Wine HID device"
+"Driver"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}\\0022"
+"HardwareId"=str(7):"HID\\VID_046D&PID_C54D\0HID\\VID_046D&UP:FF00_U:0002\0HID_DEVICE_UP:FF00_U:0002\0HID_DEVICE\0"
+
+[System\\ControlSet001\\Enum\\HID\\VID_046D&PID_C54D&MI_02&COL02\\5122&398036603234&0&0&0001\\Device Parameters] 1791161591
+#time=1dd5463e52430b6
+
+[System\\ControlSet001\\Enum\\HID\\VID_046D&PID_C54D&MI_02&COL02\\5122&398036603234&0&0&0001\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\0008] 1791161591
+#time=1dd5463e52404c4
+@=hex(ffff0012):55,00,53,00,42,00,5c,00,56,00,49,00,44,00,5f,00,30,00,34,00,36,\
+  00,44,00,26,00,50,00,49,00,44,00,5f,00,43,00,35,00,34,00,44,00,26,00,4d,00,\
+  49,00,5f,00,30,00,32,00,5c,00,35,00,31,00,32,00,32,00,26,00,33,00,39,00,38,\
+  00,30,00,33,00,36,00,36,00,30,00,33,00,32,00,33,00,34,00,26,00,30,00,26,00,\
+  30,00,26,00,30,00,00,00
+
+[System\\ControlSet001\\Enum\\HID\\VID_046D&PID_C54D&MI_02&COL02\\5122&398036603234&0&0&0001\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\000A] 1791161591
+#time=1dd5463e5247b66
+@=hex(ffff2012):48,00,49,00,44,00,5c,00,56,00,49,00,44,00,5f,00,30,00,34,00,36,\
+  00,44,00,26,00,50,00,49,00,44,00,5f,00,43,00,35,00,34,00,44,00,26,00,4d,00,\
+  49,00,5f,00,30,00,32,00,26,00,43,00,6f,00,6c,00,30,00,31,00,5c,00,35,00,31,\
+  00,32,00,32,00,26,00,33,00,39,00,38,00,30,00,33,00,36,00,36,00,30,00,33,00,\
+  32,00,33,00,34,00,26,00,30,00,26,00,30,00,26,00,30,00,30,00,30,00,30,00,00,\
+  00,00,00
+
+[System\\ControlSet001\\Enum\\HID\\VID_31E3&PID_1322&MI_00\\592&000000000000132231E3&0&0&0] 1791161591
+#time=1dd5463e521143a
+"Class"="HIDClass"
+"ClassGUID"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}"
+"CompatibleIDs"=str(7):""
+"ConfigFlags"=dword:00000000
+"ContainerId"="{132231E3-0007-0003-339A-8C0000000000}"
+"DeviceDesc"="Wine HID device"
+"Driver"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}\\0015"
+"HardwareId"=str(7):"HID\\VID_31E3&PID_1322\0HID\\VID_31E3&UP:FF00_U:0001\0HID_DEVICE_UP:FF00_U:0001\0HID_DEVICE\0"
+
+[System\\ControlSet001\\Enum\\HID\\VID_31E3&PID_1322&MI_00\\592&000000000000132231E3&0&0&0\\Device Parameters] 1791161591
+#time=1dd5463e521143a
+
+[System\\ControlSet001\\Enum\\HID\\VID_31E3&PID_1322&MI_00\\592&000000000000132231E3&0&0&0\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\0008] 1791161591
+#time=1dd5463e520e79e
+@=hex(ffff0012):55,00,53,00,42,00,5c,00,56,00,49,00,44,00,5f,00,33,00,31,00,45,\
+  00,33,00,26,00,50,00,49,00,44,00,5f,00,31,00,33,00,32,00,32,00,26,00,4d,00,\
+  49,00,5f,00,30,00,30,00,5c,00,35,00,39,00,32,00,26,00,30,00,30,00,30,00,30,\
+  00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,31,00,33,00,32,00,32,00,\
+  33,00,31,00,65,00,33,00,26,00,30,00,26,00,30,00,26,00,30,00,00,00
+
+[System\\ControlSet001\\Enum\\HID\\VID_31E3&PID_1322&MI_00\\592&000000000000132231E3&0&0&0\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\000A] 1791161591
+#time=1dd5463e52149f0
+@=hex(ffff2012):00,00
+
+[System\\ControlSet001\\Enum\\HID\\VID_31E3&PID_1322&MI_02\\592&000000000002132231E3&0&0&0] 1791161591
+#time=1dd5463e5217484
+"Class"="HIDClass"
+"ClassGUID"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}"
+"CompatibleIDs"=str(7):""
+"ConfigFlags"=dword:00000000
+"ContainerId"="{132231E3-0007-0003-339A-8C0000000000}"
+"DeviceDesc"="Wine HID device"
+"Driver"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}\\0016"
+"HardwareId"=str(7):"HID\\VID_31E3&PID_1322\0HID\\VID_31E3&UP:FF55_U:0001\0HID_DEVICE_UP:FF55_U:0001\0HID_DEVICE\0"
+
+[System\\ControlSet001\\Enum\\HID\\VID_31E3&PID_1322&MI_02\\592&000000000002132231E3&0&0&0\\Device Parameters] 1791161591
+#time=1dd5463e5217484
+
+[System\\ControlSet001\\Enum\\HID\\VID_31E3&PID_1322&MI_02\\592&000000000002132231E3&0&0&0\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\0008] 1791161591
+#time=1dd5463e5214ef0
+@=hex(ffff0012):55,00,53,00,42,00,5c,00,56,00,49,00,44,00,5f,00,33,00,31,00,45,\
+  00,33,00,26,00,50,00,49,00,44,00,5f,00,31,00,33,00,32,00,32,00,26,00,4d,00,\
+  49,00,5f,00,30,00,32,00,5c,00,35,00,39,00,32,00,26,00,30,00,30,00,30,00,30,\
+  00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,32,00,31,00,33,00,32,00,32,00,\
+  33,00,31,00,65,00,33,00,26,00,30,00,26,00,30,00,26,00,30,00,00,00
+
+[System\\ControlSet001\\Enum\\HID\\VID_31E3&PID_1322&MI_02\\592&000000000002132231E3&0&0&0\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\000A] 1791161591
+#time=1dd5463e521a7ec
+@=hex(ffff2012):00,00
+
+[System\\ControlSet001\\Enum\\HID\\VID_31E3&PID_1322&MI_03&COL01\\592&000000000003132231E3&0&0&0000] 1791161591
+#time=1dd5463e521e680
+"Class"="HIDClass"
+"ClassGUID"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}"
+"CompatibleIDs"=str(7):""
+"ConfigFlags"=dword:00000000
+"ContainerId"="{132231E3-0007-0003-339A-8C0000000000}"
+"DeviceDesc"="Wine HID device"
+"Driver"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}\\0017"
+"HardwareId"=str(7):"HID\\VID_31E3&PID_1322\0HID\\VID_31E3&UP:0001_U:0080\0HID_DEVICE_UP:0001_U:0080\0HID_DEVICE\0"
+
+[System\\ControlSet001\\Enum\\HID\\VID_31E3&PID_1322&MI_03&COL01\\592&000000000003132231E3&0&0&0000\\Device Parameters] 1791161591
+#time=1dd5463e521e680
+
+[System\\ControlSet001\\Enum\\HID\\VID_31E3&PID_1322&MI_03&COL01\\592&000000000003132231E3&0&0&0000\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\0008] 1791161591
+#time=1dd5463e521b020
+@=hex(ffff0012):55,00,53,00,42,00,5c,00,56,00,49,00,44,00,5f,00,33,00,31,00,45,\
+  00,33,00,26,00,50,00,49,00,44,00,5f,00,31,00,33,00,32,00,32,00,26,00,4d,00,\
+  49,00,5f,00,30,00,33,00,5c,00,35,00,39,00,32,00,26,00,30,00,30,00,30,00,30,\
+  00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,33,00,31,00,33,00,32,00,32,00,\
+  33,00,31,00,65,00,33,00,26,00,30,00,26,00,30,00,26,00,30,00,00,00
+
+[System\\ControlSet001\\Enum\\HID\\VID_31E3&PID_1322&MI_03&COL01\\592&000000000003132231E3&0&0&0000\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\000A] 1791161591
+#time=1dd5463e523123a
+@=hex(ffff2012):48,00,49,00,44,00,5c,00,56,00,49,00,44,00,5f,00,33,00,31,00,45,\
+  00,33,00,26,00,50,00,49,00,44,00,5f,00,31,00,33,00,32,00,32,00,26,00,4d,00,\
+  49,00,5f,00,30,00,33,00,26,00,43,00,6f,00,6c,00,30,00,32,00,5c,00,35,00,39,\
+  00,32,00,26,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,\
+  30,00,33,00,31,00,33,00,32,00,32,00,33,00,31,00,65,00,33,00,26,00,30,00,26,\
+  00,30,00,26,00,30,00,30,00,30,00,31,00,00,00,48,00,49,00,44,00,5c,00,56,00,\
+  49,00,44,00,5f,00,33,00,31,00,45,00,33,00,26,00,50,00,49,00,44,00,5f,00,31,\
+  00,33,00,32,00,32,00,26,00,4d,00,49,00,5f,00,30,00,33,00,26,00,43,00,6f,00,\
+  6c,00,30,00,33,00,5c,00,35,00,39,00,32,00,26,00,30,00,30,00,30,00,30,00,30,\
+  00,30,00,30,00,30,00,30,00,30,00,30,00,33,00,31,00,33,00,32,00,32,00,33,00,\
+  31,00,65,00,33,00,26,00,30,00,26,00,30,00,26,00,30,00,30,00,30,00,32,00,00,\
+  00,00,00
+
+[System\\ControlSet001\\Enum\\HID\\VID_31E3&PID_1322&MI_03&COL02\\592&000000000003132231E3&0&0&0001] 1791161591
+#time=1dd5463e5224b70
+"Class"="HIDClass"
+"ClassGUID"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}"
+"CompatibleIDs"=str(7):""
+"ConfigFlags"=dword:00000000
+"ContainerId"="{132231E3-0007-0003-339A-8C0000000000}"
+"DeviceDesc"="Wine HID device"
+"Driver"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}\\0018"
+"HardwareId"=str(7):"HID\\VID_31E3&PID_1322\0HID\\VID_31E3&UP:000C_U:0001\0HID_DEVICE_UP:000C_U:0001\0HID_DEVICE\0"
+
+[System\\ControlSet001\\Enum\\HID\\VID_31E3&PID_1322&MI_03&COL02\\592&000000000003132231E3&0&0&0001\\Device Parameters] 1791161591
+#time=1dd5463e5224b70
+
+[System\\ControlSet001\\Enum\\HID\\VID_31E3&PID_1322&MI_03&COL02\\592&000000000003132231E3&0&0&0001\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\0008] 1791161591
+#time=1dd5463e5221b28
+@=hex(ffff0012):55,00,53,00,42,00,5c,00,56,00,49,00,44,00,5f,00,33,00,31,00,45,\
+  00,33,00,26,00,50,00,49,00,44,00,5f,00,31,00,33,00,32,00,32,00,26,00,4d,00,\
+  49,00,5f,00,30,00,33,00,5c,00,35,00,39,00,32,00,26,00,30,00,30,00,30,00,30,\
+  00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,33,00,31,00,33,00,32,00,32,00,\
+  33,00,31,00,65,00,33,00,26,00,30,00,26,00,30,00,26,00,30,00,00,00
+
+[System\\ControlSet001\\Enum\\HID\\VID_31E3&PID_1322&MI_03&COL02\\592&000000000003132231E3&0&0&0001\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\000A] 1791161591
+#time=1dd5463e523133e
+@=hex(ffff2012):48,00,49,00,44,00,5c,00,56,00,49,00,44,00,5f,00,33,00,31,00,45,\
+  00,33,00,26,00,50,00,49,00,44,00,5f,00,31,00,33,00,32,00,32,00,26,00,4d,00,\
+  49,00,5f,00,30,00,33,00,26,00,43,00,6f,00,6c,00,30,00,31,00,5c,00,35,00,39,\
+  00,32,00,26,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,\
+  30,00,33,00,31,00,33,00,32,00,32,00,33,00,31,00,65,00,33,00,26,00,30,00,26,\
+  00,30,00,26,00,30,00,30,00,30,00,30,00,00,00,48,00,49,00,44,00,5c,00,56,00,\
+  49,00,44,00,5f,00,33,00,31,00,45,00,33,00,26,00,50,00,49,00,44,00,5f,00,31,\
+  00,33,00,32,00,32,00,26,00,4d,00,49,00,5f,00,30,00,33,00,26,00,43,00,6f,00,\
+  6c,00,30,00,33,00,5c,00,35,00,39,00,32,00,26,00,30,00,30,00,30,00,30,00,30,\
+  00,30,00,30,00,30,00,30,00,30,00,30,00,33,00,31,00,33,00,32,00,32,00,33,00,\
+  31,00,65,00,33,00,26,00,30,00,26,00,30,00,26,00,30,00,30,00,30,00,32,00,00,\
+  00,00,00
+
+[System\\ControlSet001\\Enum\\HID\\VID_31E3&PID_1322&MI_03&COL03\\592&000000000003132231E3&0&0&0002] 1791161591
+#time=1dd5463e522c546
+"Class"="HIDClass"
+"ClassGUID"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}"
+"CompatibleIDs"=str(7):""
+"ConfigFlags"=dword:00000000
+"ContainerId"="{132231E3-0007-0003-339A-8C0000000000}"
+"DeviceDesc"="Wine HID device"
+"Driver"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}\\0019"
+"HardwareId"=str(7):"HID\\VID_31E3&PID_1322\0HID\\VID_31E3&UP:0001_U:0002\0HID_DEVICE_UP:0001_U:0002\0HID_DEVICE\0"
+
+[System\\ControlSet001\\Enum\\HID\\VID_31E3&PID_1322&MI_03&COL03\\592&000000000003132231E3&0&0&0002\\Device Parameters] 1791161591
+#time=1dd5463e522c546
+
+[System\\ControlSet001\\Enum\\HID\\VID_31E3&PID_1322&MI_03&COL03\\592&000000000003132231E3&0&0&0002\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\0008] 1791161591
+#time=1dd5463e5228edc
+@=hex(ffff0012):55,00,53,00,42,00,5c,00,56,00,49,00,44,00,5f,00,33,00,31,00,45,\
+  00,33,00,26,00,50,00,49,00,44,00,5f,00,31,00,33,00,32,00,32,00,26,00,4d,00,\
+  49,00,5f,00,30,00,33,00,5c,00,35,00,39,00,32,00,26,00,30,00,30,00,30,00,30,\
+  00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,33,00,31,00,33,00,32,00,32,00,\
+  33,00,31,00,65,00,33,00,26,00,30,00,26,00,30,00,26,00,30,00,00,00
+
+[System\\ControlSet001\\Enum\\HID\\VID_31E3&PID_1322&MI_03&COL03\\592&000000000003132231E3&0&0&0002\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\000A] 1791161591
+#time=1dd5463e5231424
+@=hex(ffff2012):48,00,49,00,44,00,5c,00,56,00,49,00,44,00,5f,00,33,00,31,00,45,\
+  00,33,00,26,00,50,00,49,00,44,00,5f,00,31,00,33,00,32,00,32,00,26,00,4d,00,\
+  49,00,5f,00,30,00,33,00,26,00,43,00,6f,00,6c,00,30,00,31,00,5c,00,35,00,39,\
+  00,32,00,26,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,\
+  30,00,33,00,31,00,33,00,32,00,32,00,33,00,31,00,65,00,33,00,26,00,30,00,26,\
+  00,30,00,26,00,30,00,30,00,30,00,30,00,00,00,48,00,49,00,44,00,5c,00,56,00,\
+  49,00,44,00,5f,00,33,00,31,00,45,00,33,00,26,00,50,00,49,00,44,00,5f,00,31,\
+  00,33,00,32,00,32,00,26,00,4d,00,49,00,5f,00,30,00,33,00,26,00,43,00,6f,00,\
+  6c,00,30,00,32,00,5c,00,35,00,39,00,32,00,26,00,30,00,30,00,30,00,30,00,30,\
+  00,30,00,30,00,30,00,30,00,30,00,30,00,33,00,31,00,33,00,32,00,32,00,33,00,\
+  31,00,65,00,33,00,26,00,30,00,26,00,30,00,26,00,30,00,30,00,30,00,31,00,00,\
+  00,00,00
+
+[System\\ControlSet001\\Enum\\HID\\VID_31E3&PID_1322&MI_04\\592&A02B2437W05T01100S02H45122&0&0&0] 1791161591
+#time=1dd5463e52345b6
+"Class"="HIDClass"
+"ClassGUID"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}"
+"CompatibleIDs"=str(7):""
+"ConfigFlags"=dword:00000000
+"ContainerId"="{132231E3-0007-0003-339A-8C0000000000}"
+"DeviceDesc"="Wine HID device"
+"Driver"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}\\0020"
+"HardwareId"=str(7):"HID\\VID_31E3&PID_1322\0HID\\VID_31E3&UP:FF53_U:0001\0HID_DEVICE_UP:FF53_U:0001\0HID_DEVICE\0"
+
+[System\\ControlSet001\\Enum\\HID\\VID_31E3&PID_1322&MI_04\\592&A02B2437W05T01100S02H45122&0&0&0\\Device Parameters] 1791161591
+#time=1dd5463e52345b6
+
+[System\\ControlSet001\\Enum\\HID\\VID_31E3&PID_1322&MI_04\\592&A02B2437W05T01100S02H45122&0&0&0\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\0008] 1791161591
+#time=1dd5463e5231b86
+@=hex(ffff0012):55,00,53,00,42,00,5c,00,56,00,49,00,44,00,5f,00,33,00,31,00,45,\
+  00,33,00,26,00,50,00,49,00,44,00,5f,00,31,00,33,00,32,00,32,00,26,00,4d,00,\
+  49,00,5f,00,30,00,34,00,5c,00,35,00,39,00,32,00,26,00,41,00,30,00,32,00,42,\
+  00,32,00,34,00,33,00,37,00,57,00,30,00,35,00,54,00,30,00,31,00,31,00,30,00,\
+  30,00,53,00,30,00,32,00,48,00,34,00,35,00,31,00,32,00,32,00,26,00,30,00,26,\
+  00,30,00,26,00,30,00,00,00
+
+[System\\ControlSet001\\Enum\\HID\\VID_31E3&PID_1322&MI_04\\592&A02B2437W05T01100S02H45122&0&0&0\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\000A] 1791161591
+#time=1dd5463e5238c1a
+@=hex(ffff2012):00,00
+
+[System\\ControlSet001\\Enum\\HID\\VID_845E&PID_0001\\0&0000&0&0&0] 1791197642
+#time=1dd54b7d53b7b4c
+"Class"="HIDClass"
+"ClassGUID"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}"
+"CompatibleIDs"=str(7):""
+"ConfigFlags"=dword:00000000
+"ContainerId"="{0001845E-0000-FFFF-B1F9-0873C7000000}"
+"DeviceDesc"="Wine HID device"
+"Driver"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}\\0003"
+"HardwareId"=str(7):"HID\\VID_845E&PID_0001\0HID\\VID_845E&UP:0001_U:0002\0HID_DEVICE_UP:0001_U:0002\0HID_DEVICE\0"
+
+[System\\ControlSet001\\Enum\\HID\\VID_845E&PID_0001\\0&0000&0&0&0\\Device Parameters] 1784963766
+#time=1dd1c057573b066
+
+[System\\ControlSet001\\Enum\\HID\\VID_845E&PID_0001\\0&0000&0&0&0\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\0008] 1784963766
+#time=1dd1c057573829e
+@=hex(ffff0012):57,00,49,00,4e,00,45,00,42,00,55,00,53,00,5c,00,56,00,49,00,44,\
+  00,5f,00,38,00,34,00,35,00,45,00,26,00,50,00,49,00,44,00,5f,00,30,00,30,00,\
+  30,00,31,00,5c,00,30,00,26,00,30,00,30,00,30,00,30,00,26,00,30,00,26,00,30,\
+  00,26,00,30,00,00,00
+
+[System\\ControlSet001\\Enum\\HID\\VID_845E&PID_0001\\0&0000&0&0&0\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\000A] 1784963766
+#time=1dd1c057573e84c
+@=hex(ffff2012):00,00
+
+[System\\ControlSet001\\Enum\\HID\\VID_845E&PID_0002\\0&0000FFFFFFFF0002845E&0&0&0] 1791197642
+#time=1dd54b7d53b0edc
+"Class"="HIDClass"
+"ClassGUID"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}"
+"CompatibleIDs"=str(7):""
+"ConfigFlags"=dword:00000000
+"ContainerId"="{0002845E-0000-FFFF-50FA-0873C7000000}"
+"DeviceDesc"="Wine HID device"
+"Driver"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}\\0002"
+"HardwareId"=str(7):"HID\\VID_845E&PID_0002\0HID\\VID_845E&UP:0001_U:0006\0HID_DEVICE_UP:0001_U:0006\0HID_DEVICE\0"
+
+[System\\ControlSet001\\Enum\\HID\\VID_845E&PID_0002\\0&0000FFFFFFFF0002845E&0&0&0\\Device Parameters] 1784963766
+#time=1dd1c05757331e0
+
+[System\\ControlSet001\\Enum\\HID\\VID_845E&PID_0002\\0&0000FFFFFFFF0002845E&0&0&0\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\0008] 1784963766
+#time=1dd1c0575730328
+@=hex(ffff0012):57,00,49,00,4e,00,45,00,42,00,55,00,53,00,5c,00,56,00,49,00,44,\
+  00,5f,00,38,00,34,00,35,00,45,00,26,00,50,00,49,00,44,00,5f,00,30,00,30,00,\
+  30,00,32,00,5c,00,30,00,26,00,30,00,30,00,30,00,30,00,66,00,66,00,66,00,66,\
+  00,66,00,66,00,66,00,66,00,30,00,30,00,30,00,32,00,38,00,34,00,35,00,65,00,\
+  26,00,30,00,26,00,30,00,26,00,30,00,00,00
+
+[System\\ControlSet001\\Enum\\HID\\VID_845E&PID_0002\\0&0000FFFFFFFF0002845E&0&0&0\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\000A] 1784963766
+#time=1dd1c0575737cb8
+@=hex(ffff2012):00,00
 
 [System\\ControlSet001\\Enum\\PCI\\VEN_0000&DEV_0000&SUBSYS_00000000&REV_00] 1790773631
 #time=1dd50dc9adf8ddc
@@ -164,6 +1267,194 @@ WINE REGISTRY Version 2
 #time=1dd5463e5589414
 @=hex(ffff0012):4e,00,56,00,49,00,44,00,49,00,41,00,00,00
 
+[System\\ControlSet001\\Enum\\WINEBUS\\VID_045E&PID_028E\\272&0000FFFFFFFF028E045E&0&0&1] 1790777688
+#time=1dd50e60ce931b8
+"Class"="HIDClass"
+"ClassGUID"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}"
+"CompatibleIDs"=str(7):"WINEBUS\\WINE_COMP_XINPUT\0WINEBUS\\WINE_COMP_HID\0"
+"ConfigFlags"=dword:00000000
+"ContainerId"="{028E045E-0000-FFFF-CAE7-109630000000}"
+"DeviceDesc"="Wine XInput compatible device"
+"Driver"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}\\0004"
+"HardwareId"=str(7):"WINEBUS\\VID_045E&PID_028E\0"
+"Service"="xinput"
+
+[System\\ControlSet001\\Enum\\WINEBUS\\VID_045E&PID_028E\\272&0000FFFFFFFF028E045E&0&0&1\\Device Parameters] 1790777688
+#time=1dd50e60ce8e0be
+
+[System\\ControlSet001\\Enum\\WINEBUS\\VID_045E&PID_028E\\272&0000FFFFFFFF028E045E&0&0&1\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\0008] 1790777688
+#time=1dd50e60ce7c06c
+@=hex(ffff0012):52,00,4f,00,4f,00,54,00,5c,00,57,00,49,00,4e,00,45,00,5c,00,57,\
+  00,49,00,4e,00,45,00,42,00,55,00,53,00,00,00
+
+[System\\ControlSet001\\Enum\\WINEBUS\\VID_045E&PID_028E\\272&0000FFFFFFFF028E045E&0&0&1\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\0009] 1790777688
+#time=1dd50e60ceb3bfc
+@=hex(ffff2012):57,00,49,00,4e,00,45,00,58,00,49,00,4e,00,50,00,55,00,54,00,5c,\
+  00,56,00,49,00,44,00,5f,00,30,00,34,00,35,00,45,00,26,00,50,00,49,00,44,00,\
+  5f,00,30,00,32,00,38,00,45,00,26,00,58,00,49,00,5f,00,30,00,30,00,5c,00,32,\
+  00,37,00,32,00,26,00,30,00,30,00,30,00,30,00,66,00,66,00,66,00,66,00,66,00,\
+  66,00,66,00,66,00,30,00,32,00,38,00,65,00,30,00,34,00,35,00,65,00,26,00,30,\
+  00,26,00,30,00,26,00,31,00,00,00,57,00,49,00,4e,00,45,00,58,00,49,00,4e,00,\
+  50,00,55,00,54,00,5c,00,56,00,49,00,44,00,5f,00,30,00,34,00,35,00,45,00,26,\
+  00,50,00,49,00,44,00,5f,00,30,00,32,00,38,00,45,00,26,00,49,00,47,00,5f,00,\
+  30,00,30,00,5c,00,32,00,37,00,32,00,26,00,30,00,30,00,30,00,30,00,66,00,66,\
+  00,66,00,66,00,66,00,66,00,66,00,66,00,30,00,32,00,38,00,65,00,30,00,34,00,\
+  35,00,65,00,26,00,30,00,26,00,30,00,26,00,31,00,00,00,00,00
+
+[System\\ControlSet001\\Enum\\WINEBUS\\VID_045E&PID_028E\\272&0000FFFFFFFF028E045E&0&0&1\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\000A] 1790777688
+#time=1dd50e60ce9bcbe
+@=hex(ffff2012):57,00,49,00,4e,00,45,00,42,00,55,00,53,00,5c,00,56,00,49,00,44,\
+  00,5f,00,38,00,34,00,35,00,45,00,26,00,50,00,49,00,44,00,5f,00,30,00,30,00,\
+  30,00,31,00,5c,00,30,00,26,00,30,00,30,00,30,00,30,00,26,00,30,00,26,00,30,\
+  00,26,00,30,00,00,00,57,00,49,00,4e,00,45,00,42,00,55,00,53,00,5c,00,56,00,\
+  49,00,44,00,5f,00,38,00,34,00,35,00,45,00,26,00,50,00,49,00,44,00,5f,00,30,\
+  00,30,00,30,00,32,00,5c,00,30,00,26,00,30,00,30,00,30,00,30,00,66,00,66,00,\
+  66,00,66,00,66,00,66,00,66,00,66,00,30,00,30,00,30,00,32,00,38,00,34,00,35,\
+  00,65,00,26,00,30,00,26,00,30,00,26,00,30,00,00,00,00,00
+
+[System\\ControlSet001\\Enum\\WINEBUS\\VID_045E&PID_028E\\272&0000FFFFFFFF028E045E&0&0&1\\Properties\\{540B947E-8B40-45BC-A8A2-6A0B894CBDA2}\\0004] 1790777688
+#time=1dd50e60ce7be50
+@=hex(ffff0012):58,00,62,00,6f,00,78,00,20,00,33,00,36,00,30,00,20,00,43,00,6f,\
+  00,6e,00,74,00,72,00,6f,00,6c,00,6c,00,65,00,72,00,00,00
+
+[System\\ControlSet001\\Enum\\WINEBUS\\VID_845E&PID_0001\\0&0000&0&0&0] 1791197642
+#time=1dd54b7d53628e0
+"Class"="HIDClass"
+"ClassGUID"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}"
+"CompatibleIDs"=str(7):"WINEBUS\\WINE_COMP_HID\0"
+"ConfigFlags"=dword:00000000
+"ContainerId"="{0001845E-0000-FFFF-B1F9-0873C7000000}"
+"DeviceDesc"="Wine HID compatible device"
+"Driver"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}\\0000"
+"HardwareId"=str(7):"WINEBUS\\VID_845E&PID_0001\0"
+"Service"="winehid"
+
+[System\\ControlSet001\\Enum\\WINEBUS\\VID_845E&PID_0001\\0&0000&0&0&0\\Device Parameters] 1784963766
+#time=1dd1c0575721f62
+
+[System\\ControlSet001\\Enum\\WINEBUS\\VID_845E&PID_0001\\0&0000&0&0&0\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\0008] 1784963766
+#time=1dd1c0575704638
+@=hex(ffff0012):52,00,4f,00,4f,00,54,00,5c,00,57,00,49,00,4e,00,45,00,5c,00,57,\
+  00,49,00,4e,00,45,00,42,00,55,00,53,00,00,00
+
+[System\\ControlSet001\\Enum\\WINEBUS\\VID_845E&PID_0001\\0&0000&0&0&0\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\0009] 1784963766
+#time=1dd1c057573e70c
+@=hex(ffff2012):48,00,49,00,44,00,5c,00,56,00,49,00,44,00,5f,00,38,00,34,00,35,\
+  00,45,00,26,00,50,00,49,00,44,00,5f,00,30,00,30,00,30,00,31,00,5c,00,30,00,\
+  26,00,30,00,30,00,30,00,30,00,26,00,30,00,26,00,30,00,26,00,30,00,00,00,00,\
+  00
+
+[System\\ControlSet001\\Enum\\WINEBUS\\VID_845E&PID_0001\\0&0000&0&0&0\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\000A] 1791197642
+#time=1dd54b7d55dab90
+@=hex(ffff2012):57,00,49,00,4e,00,45,00,42,00,55,00,53,00,5c,00,56,00,49,00,44,\
+  00,5f,00,38,00,34,00,35,00,45,00,26,00,50,00,49,00,44,00,5f,00,30,00,30,00,\
+  30,00,32,00,5c,00,30,00,26,00,30,00,30,00,30,00,30,00,66,00,66,00,66,00,66,\
+  00,66,00,66,00,66,00,66,00,30,00,30,00,30,00,32,00,38,00,34,00,35,00,65,00,\
+  26,00,30,00,26,00,30,00,26,00,30,00,00,00,55,00,53,00,42,00,5c,00,56,00,49,\
+  00,44,00,5f,00,30,00,34,00,36,00,44,00,26,00,50,00,49,00,44,00,5f,00,30,00,\
+  41,00,42,00,37,00,26,00,4d,00,49,00,5f,00,30,00,33,00,5c,00,33,00,32,00,26,\
+  00,4c,00,54,00,5f,00,32,00,35,00,30,00,35,00,32,00,39,00,31,00,34,00,31,00,\
+  37,00,33,00,30,00,41,00,44,00,30,00,32,00,30,00,30,00,44,00,31,00,5f,00,31,\
+  00,31,00,31,00,30,00,30,00,30,00,26,00,30,00,26,00,30,00,26,00,30,00,00,00,\
+  55,00,53,00,42,00,5c,00,56,00,49,00,44,00,5f,00,30,00,34,00,36,00,44,00,26,\
+  00,50,00,49,00,44,00,5f,00,43,00,35,00,34,00,44,00,26,00,4d,00,49,00,5f,00,\
+  30,00,32,00,5c,00,35,00,31,00,32,00,32,00,26,00,33,00,39,00,38,00,30,00,33,\
+  00,36,00,36,00,30,00,33,00,32,00,33,00,34,00,26,00,30,00,26,00,30,00,26,00,\
+  30,00,00,00,55,00,53,00,42,00,5c,00,56,00,49,00,44,00,5f,00,33,00,31,00,45,\
+  00,33,00,26,00,50,00,49,00,44,00,5f,00,31,00,33,00,32,00,32,00,26,00,4d,00,\
+  49,00,5f,00,30,00,34,00,5c,00,35,00,39,00,32,00,26,00,41,00,30,00,32,00,42,\
+  00,32,00,34,00,33,00,37,00,57,00,30,00,35,00,54,00,30,00,31,00,31,00,30,00,\
+  30,00,53,00,30,00,32,00,48,00,34,00,35,00,31,00,32,00,32,00,26,00,30,00,26,\
+  00,30,00,26,00,30,00,00,00,55,00,53,00,42,00,5c,00,56,00,49,00,44,00,5f,00,\
+  33,00,31,00,45,00,33,00,26,00,50,00,49,00,44,00,5f,00,31,00,33,00,32,00,32,\
+  00,26,00,4d,00,49,00,5f,00,30,00,33,00,5c,00,35,00,39,00,32,00,26,00,30,00,\
+  30,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,33,00,31,00,33,\
+  00,32,00,32,00,33,00,31,00,65,00,33,00,26,00,30,00,26,00,30,00,26,00,30,00,\
+  00,00,55,00,53,00,42,00,5c,00,56,00,49,00,44,00,5f,00,33,00,31,00,45,00,33,\
+  00,26,00,50,00,49,00,44,00,5f,00,31,00,33,00,32,00,32,00,26,00,4d,00,49,00,\
+  5f,00,30,00,32,00,5c,00,35,00,39,00,32,00,26,00,30,00,30,00,30,00,30,00,30,\
+  00,30,00,30,00,30,00,30,00,30,00,30,00,32,00,31,00,33,00,32,00,32,00,33,00,\
+  31,00,65,00,33,00,26,00,30,00,26,00,30,00,26,00,30,00,00,00,55,00,53,00,42,\
+  00,5c,00,56,00,49,00,44,00,5f,00,33,00,31,00,45,00,33,00,26,00,50,00,49,00,\
+  44,00,5f,00,31,00,33,00,32,00,32,00,26,00,4d,00,49,00,5f,00,30,00,30,00,5c,\
+  00,35,00,39,00,32,00,26,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,\
+  30,00,30,00,30,00,30,00,31,00,33,00,32,00,32,00,33,00,31,00,65,00,33,00,26,\
+  00,30,00,26,00,30,00,26,00,30,00,00,00,00,00
+
+[System\\ControlSet001\\Enum\\WINEBUS\\VID_845E&PID_0001\\0&0000&0&0&0\\Properties\\{540B947E-8B40-45BC-A8A2-6A0B894CBDA2}\\0004] 1784963766
+#time=1dd1c05757044b2
+@=hex(ffff0012):57,00,69,00,6e,00,65,00,20,00,48,00,49,00,44,00,20,00,6d,00,6f,\
+  00,75,00,73,00,65,00,00,00
+
+[System\\ControlSet001\\Enum\\WINEBUS\\VID_845E&PID_0002\\0&0000FFFFFFFF0002845E&0&0&0] 1791197642
+#time=1dd54b7d53ae6f0
+"Class"="HIDClass"
+"ClassGUID"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}"
+"CompatibleIDs"=str(7):"WINEBUS\\WINE_COMP_HID\0"
+"ConfigFlags"=dword:00000000
+"ContainerId"="{0002845E-0000-FFFF-50FA-0873C7000000}"
+"DeviceDesc"="Wine HID compatible device"
+"Driver"="{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}\\0001"
+"HardwareId"=str(7):"WINEBUS\\VID_845E&PID_0002\0"
+"Service"="winehid"
+
+[System\\ControlSet001\\Enum\\WINEBUS\\VID_845E&PID_0002\\0&0000FFFFFFFF0002845E&0&0&0\\Device Parameters] 1784963766
+#time=1dd1c057572b332
+
+[System\\ControlSet001\\Enum\\WINEBUS\\VID_845E&PID_0002\\0&0000FFFFFFFF0002845E&0&0&0\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\0008] 1784963766
+#time=1dd1c0575728574
+@=hex(ffff0012):52,00,4f,00,4f,00,54,00,5c,00,57,00,49,00,4e,00,45,00,5c,00,57,\
+  00,49,00,4e,00,45,00,42,00,55,00,53,00,00,00
+
+[System\\ControlSet001\\Enum\\WINEBUS\\VID_845E&PID_0002\\0&0000FFFFFFFF0002845E&0&0&0\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\0009] 1784963766
+#time=1dd1c0575737b96
+@=hex(ffff2012):48,00,49,00,44,00,5c,00,56,00,49,00,44,00,5f,00,38,00,34,00,35,\
+  00,45,00,26,00,50,00,49,00,44,00,5f,00,30,00,30,00,30,00,32,00,5c,00,30,00,\
+  26,00,30,00,30,00,30,00,30,00,66,00,66,00,66,00,66,00,66,00,66,00,66,00,66,\
+  00,30,00,30,00,30,00,32,00,38,00,34,00,35,00,65,00,26,00,30,00,26,00,30,00,\
+  26,00,30,00,00,00,00,00
+
+[System\\ControlSet001\\Enum\\WINEBUS\\VID_845E&PID_0002\\0&0000FFFFFFFF0002845E&0&0&0\\Properties\\{4340A6C5-93FA-4706-972C-7B648008A5A7}\\000A] 1791197642
+#time=1dd54b7d55dade8
+@=hex(ffff2012):57,00,49,00,4e,00,45,00,42,00,55,00,53,00,5c,00,56,00,49,00,44,\
+  00,5f,00,38,00,34,00,35,00,45,00,26,00,50,00,49,00,44,00,5f,00,30,00,30,00,\
+  30,00,31,00,5c,00,30,00,26,00,30,00,30,00,30,00,30,00,26,00,30,00,26,00,30,\
+  00,26,00,30,00,00,00,55,00,53,00,42,00,5c,00,56,00,49,00,44,00,5f,00,30,00,\
+  34,00,36,00,44,00,26,00,50,00,49,00,44,00,5f,00,30,00,41,00,42,00,37,00,26,\
+  00,4d,00,49,00,5f,00,30,00,33,00,5c,00,33,00,32,00,26,00,4c,00,54,00,5f,00,\
+  32,00,35,00,30,00,35,00,32,00,39,00,31,00,34,00,31,00,37,00,33,00,30,00,41,\
+  00,44,00,30,00,32,00,30,00,30,00,44,00,31,00,5f,00,31,00,31,00,31,00,30,00,\
+  30,00,30,00,26,00,30,00,26,00,30,00,26,00,30,00,00,00,55,00,53,00,42,00,5c,\
+  00,56,00,49,00,44,00,5f,00,30,00,34,00,36,00,44,00,26,00,50,00,49,00,44,00,\
+  5f,00,43,00,35,00,34,00,44,00,26,00,4d,00,49,00,5f,00,30,00,32,00,5c,00,35,\
+  00,31,00,32,00,32,00,26,00,33,00,39,00,38,00,30,00,33,00,36,00,36,00,30,00,\
+  33,00,32,00,33,00,34,00,26,00,30,00,26,00,30,00,26,00,30,00,00,00,55,00,53,\
+  00,42,00,5c,00,56,00,49,00,44,00,5f,00,33,00,31,00,45,00,33,00,26,00,50,00,\
+  49,00,44,00,5f,00,31,00,33,00,32,00,32,00,26,00,4d,00,49,00,5f,00,30,00,34,\
+  00,5c,00,35,00,39,00,32,00,26,00,41,00,30,00,32,00,42,00,32,00,34,00,33,00,\
+  37,00,57,00,30,00,35,00,54,00,30,00,31,00,31,00,30,00,30,00,53,00,30,00,32,\
+  00,48,00,34,00,35,00,31,00,32,00,32,00,26,00,30,00,26,00,30,00,26,00,30,00,\
+  00,00,55,00,53,00,42,00,5c,00,56,00,49,00,44,00,5f,00,33,00,31,00,45,00,33,\
+  00,26,00,50,00,49,00,44,00,5f,00,31,00,33,00,32,00,32,00,26,00,4d,00,49,00,\
+  5f,00,30,00,33,00,5c,00,35,00,39,00,32,00,26,00,30,00,30,00,30,00,30,00,30,\
+  00,30,00,30,00,30,00,30,00,30,00,30,00,33,00,31,00,33,00,32,00,32,00,33,00,\
+  31,00,65,00,33,00,26,00,30,00,26,00,30,00,26,00,30,00,00,00,55,00,53,00,42,\
+  00,5c,00,56,00,49,00,44,00,5f,00,33,00,31,00,45,00,33,00,26,00,50,00,49,00,\
+  44,00,5f,00,31,00,33,00,32,00,32,00,26,00,4d,00,49,00,5f,00,30,00,32,00,5c,\
+  00,35,00,39,00,32,00,26,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,\
+  30,00,30,00,30,00,32,00,31,00,33,00,32,00,32,00,33,00,31,00,65,00,33,00,26,\
+  00,30,00,26,00,30,00,26,00,30,00,00,00,55,00,53,00,42,00,5c,00,56,00,49,00,\
+  44,00,5f,00,33,00,31,00,45,00,33,00,26,00,50,00,49,00,44,00,5f,00,31,00,33,\
+  00,32,00,32,00,26,00,4d,00,49,00,5f,00,30,00,30,00,5c,00,35,00,39,00,32,00,\
+  26,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,30,00,30,\
+  00,31,00,33,00,32,00,32,00,33,00,31,00,65,00,33,00,26,00,30,00,26,00,30,00,\
+  26,00,30,00,00,00,00,00
+
+[System\\ControlSet001\\Enum\\WINEBUS\\VID_845E&PID_0002\\0&0000FFFFFFFF0002845E&0&0&0\\Properties\\{540B947E-8B40-45BC-A8A2-6A0B894CBDA2}\\0004] 1784963766
+#time=1dd1c0575728470
+@=hex(ffff0012):57,00,69,00,6e,00,65,00,20,00,48,00,49,00,44,00,20,00,6b,00,65,\
+  00,79,00,62,00,6f,00,61,00,72,00,64,00,00,00
+
 ;; Volatile in Wine (win32u link_device, each session):
 [System\\ControlSet001\\Control\\DeviceClasses\\{5B45201D-F2F2-4F3B-85BB-30FF1F953599}\\##?#PCI#VEN_10DE&DEV_2B85&SUBSYS_00000000&REV_00#00000000#{5B45201D-F2F2-4F3B-85BB-30FF1F953599}\\#]
 "SymbolicLink"="\\\\?\\PCI#VEN_10DE&DEV_2B85&SUBSYS_00000000&REV_00#00000000#{5B45201D-F2F2-4F3B-85BB-30FF1F953599}"
@@ -181,5 +1472,29 @@ WINE REGISTRY Version 2
 "SymbolicLink"="\\\\?\\DISPLAY#Default_Monitor#0000&0000#{E6F07B5F-EE97-4A90-B076-33F57BF4EAA7}"
 
 [System\\ControlSet001\\Control\\DeviceClasses\\{E6F07B5F-EE97-4A90-B076-33F57BF4EAA7}\\##?#DISPLAY#Default_Monitor#0000&0000#{E6F07B5F-EE97-4A90-B076-33F57BF4EAA7}\\#\\Control]
+"Linked"=dword:00000001
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{378DE44C-56EF-11D1-BC8C-00A0C91405DD}\\##?#HID#VID_845E&PID_0001#0&0000&0&0&0#{378DE44C-56EF-11D1-BC8C-00A0C91405DD}\\#]
+"SymbolicLink"="\\\\?\\HID#VID_845E&PID_0001#0&0000&0&0&0#{378DE44C-56EF-11D1-BC8C-00A0C91405DD}"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{378DE44C-56EF-11D1-BC8C-00A0C91405DD}\\##?#HID#VID_845E&PID_0001#0&0000&0&0&0#{378DE44C-56EF-11D1-BC8C-00A0C91405DD}\\#\\Control]
+"Linked"=dword:00000001
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_845E&PID_0001#0&0000&0&0&0#{4D1E55B2-F16F-11CF-88CB-001111000030}\\#]
+"SymbolicLink"="\\\\?\\HID#VID_845E&PID_0001#0&0000&0&0&0#{4D1E55B2-F16F-11CF-88CB-001111000030}"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_845E&PID_0001#0&0000&0&0&0#{4D1E55B2-F16F-11CF-88CB-001111000030}\\#\\Control]
+"Linked"=dword:00000001
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{884B96C3-56EF-11D1-BC8C-00A0C91405DD}\\##?#HID#VID_845E&PID_0002#0&0000FFFFFFFF0002845E&0&0&0#{884B96C3-56EF-11D1-BC8C-00A0C91405DD}\\#]
+"SymbolicLink"="\\\\?\\HID#VID_845E&PID_0002#0&0000FFFFFFFF0002845E&0&0&0#{884B96C3-56EF-11D1-BC8C-00A0C91405DD}"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{884B96C3-56EF-11D1-BC8C-00A0C91405DD}\\##?#HID#VID_845E&PID_0002#0&0000FFFFFFFF0002845E&0&0&0#{884B96C3-56EF-11D1-BC8C-00A0C91405DD}\\#\\Control]
+"Linked"=dword:00000001
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_845E&PID_0002#0&0000FFFFFFFF0002845E&0&0&0#{4D1E55B2-F16F-11CF-88CB-001111000030}\\#]
+"SymbolicLink"="\\\\?\\HID#VID_845E&PID_0002#0&0000FFFFFFFF0002845E&0&0&0#{4D1E55B2-F16F-11CF-88CB-001111000030}"
+
+[System\\ControlSet001\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}\\##?#HID#VID_845E&PID_0002#0&0000FFFFFFFF0002845E&0&0&0#{4D1E55B2-F16F-11CF-88CB-001111000030}\\#\\Control]
 "Linked"=dword:00000001
 

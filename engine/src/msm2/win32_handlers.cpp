@@ -68,6 +68,10 @@ uint64_t Alloc(uint64_t bytes,uint64_t alignment=16) {
     return p;
 }
 void Free(uint64_t p) {if(p)heapOwner->hostFree(Rd<uint64_t>(p-8));}
+}  // namespace
+uint64_t Win32HeapAlloc(uint64_t bytes) {return Alloc(bytes);}
+void Win32HeapFree(uint64_t p) {Free(p);}
+namespace {
 void SetError(Call& c,uint32_t e) {c.win.setLastError(e);}
 }  // namespace
 

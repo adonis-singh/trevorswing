@@ -124,6 +124,16 @@ void RegisterWin32Files(std::map<std::string,Win32Handler>& h) {
         auto o=c.win.objects().get(c.arg(0));
         if(!o||o->kind!=Kind::File) {c.win.setLastError(6);c.ret(0);return;}
         fsync(o->fd);c.ret(1);});
+    // FindFirstFileW(pattern, data): kernelbase FindFirstFileExW opens the pattern's directory first; a missing one
+    // fails with ERROR_PATH_NOT_FOUND. Listing a directory (ntdll's NtQueryDirectoryFile order) stops.
+    K("FindFirstFileW",[](Win32Call& c){
+        const std::u16string pattern=WideAt(c.arg(0));
+        const size_t slash=pattern.find_last_of(u"\\/");
+        if(slash==std::u16string::npos)Stop("FindFirstFileW of a pattern without a directory");
+        struct stat st;
+        if(stat(c.win.hostPath(pattern.substr(0,slash)).c_str(),&st)||!S_ISDIR(st.st_mode)) {
+            c.win.setLastError(3);c.ret(~0ull);return;}
+        Stop("FindFirstFileW listing a directory");});
     K("GetFileAttributesW",[](Win32Call& c){
         struct stat st;
         if(stat(c.win.hostPath(WideAt(c.arg(0))).c_str(),&st)) {c.win.setLastError(Win32Error(errno));c.ret(0xffffffff);return;}

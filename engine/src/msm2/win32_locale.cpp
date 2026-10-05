@@ -3,6 +3,7 @@
 // program makes are answered; any other stops naming it.
 #include "win32.h"
 #include "wine_nls.h"
+#include "win32_resources.h"
 #include "../game/msm2_module_image.h"
 #include <fstream>
 #include <functional>
@@ -80,107 +81,22 @@ extern "C" const void* wine_nls_section(unsigned int type,unsigned int id) {
     if(f)data.assign(std::istreambuf_iterator<char>(f),std::istreambuf_iterator<char>());
     return (files[{type,id}]=std::move(data)).empty()?nullptr:files[{type,id}].data();
 }
-// Message tables as Wine's ntdll (resource.c LdrFindResource_U level 3 + RtlFindMessage) and RtlFormatMessageEx.
-// A resource image: bytes at an RVA and the resource directory's RVA.
+// Message tables as Wine's ntdll (RtlFindMessage over win32_resources) and RtlFormatMessageEx.
 namespace {
-struct ResourceImage {
-    std::function<const uint8_t*(uint32_t)> at;
-    uint32_t root=0;
-};
-constexpr uint32_t kStatusResourceDataNotFound=0xC0000089,kStatusResourceTypeNotFound=0xC000008A,
-    kStatusResourceNameNotFound=0xC000008B,kStatusResourceLangNotFound=0xC0000204,kStatusMessageNotFound=0xC0000109;
-uint32_t DosError(uint32_t status) {
-    switch(status) {
-    case kStatusResourceDataNotFound: return 1812;
-    case kStatusResourceTypeNotFound: return 1813;
-    case kStatusResourceNameNotFound: return 1814;
-    case kStatusResourceLangNotFound: return 1815;
-    case kStatusMessageNotFound: return 317;  // ERROR_MR_MID_NOT_FOUND
-    }
-    Stop("an NT status without a Win32 error here");
-}
-template<class T> T At(const ResourceImage& r,uint32_t rva) {T v;std::memcpy(&v,r.at(rva),sizeof v);return v;}
-// find_entry_by_id: the directory (an offset from the root) entry with this id whose kind matches, as an offset.
-bool EntryById(const ResourceImage& r,uint32_t dir,uint16_t id,bool wantDir,uint32_t& out) {
-    const uint32_t named=At<uint16_t>(r,r.root+dir+12),ids=At<uint16_t>(r,r.root+dir+14);
-    int min=int(named),max=int(named+ids)-1;
-    while(min<=max) {
-        const int pos=(min+max)/2;
-        const uint32_t e=r.root+dir+16+8*uint32_t(pos);
-        const uint16_t eid=At<uint16_t>(r,e);
-        if(eid==id) {
-            const uint32_t data=At<uint32_t>(r,e+4);
-            if(bool(data>>31)==wantDir) {out=data&0x7fffffffu;return true;}
-            return false;
-        }
-        if(eid>id)max=pos-1;else min=pos+1;
-    }
-    return false;
-}
-// RtlFindMessage(module, RT_MESSAGETABLE, lang, id): the entry's RVA, or the failing status. The language defaults
-// are Wine's for this user: thread locale, user resource 0x809, user neutral 0x9, system 0x809 (en-GB).
+// RtlFindMessage(module, RT_MESSAGETABLE, lang, id): the entry's RVA, or the failing status.
 uint32_t FindMessage(const ResourceImage& r,uint16_t lang,uint32_t id,uint32_t& entryRva) {
-    if(!r.root)return kStatusResourceDataNotFound;
-    uint32_t type,name,data;
-    if(!EntryById(r,0,11,true,type))return kStatusResourceTypeNotFound;
-    if(!EntryById(r,type,1,true,name))return kStatusResourceNameNotFound;
-    std::vector<uint16_t> list;
-    auto push=[&](uint16_t l){for(uint16_t x:list)if(x==l)return;list.push_back(l);};
-    push(lang);push(uint16_t(lang&0x3ff));push(0);
-    if((lang&0x3ff)==0) {
-        if((lang>>10)!=2) {push(0x809);push(0x809);push(0x9);}  // unless SUBLANG_SYS_DEFAULT
-        push(0x809);push(0x9);push(0x409);
-    }
-    bool found=false;
-    for(uint16_t l:list)if(EntryById(r,name,l,false,data)) {found=true;break;}
-    if(!found) {
-        if((lang&0x3ff)!=0)return kStatusResourceLangNotFound;
-        const uint32_t count=uint32_t(At<uint16_t>(r,r.root+name+12))+At<uint16_t>(r,r.root+name+14);
-        for(uint32_t i=0;i<count&&!found;++i) {
-            const uint32_t d=At<uint32_t>(r,r.root+name+16+8*i+4);
-            if(!(d>>31)) {data=d&0x7fffffffu;found=true;}
-        }
-        if(!found)return kStatusResourceLangNotFound;
-    }
-    const uint32_t table=At<uint32_t>(r,r.root+data);  // IMAGE_RESOURCE_DATA_ENTRY.OffsetToData (an RVA)
-    const uint32_t blocks=At<uint32_t>(r,table);
+    uint32_t data;
+    if(const uint32_t status=FindResourceEntry(r,11,1,lang,data))return status;
+    const uint32_t table=ResourceAt<uint32_t>(r,data);  // IMAGE_RESOURCE_DATA_ENTRY.OffsetToData (an RVA)
+    const uint32_t blocks=ResourceAt<uint32_t>(r,table);
     for(uint32_t i=0;i<blocks;++i) {
-        const uint32_t b=table+4+12*i,low=At<uint32_t>(r,b),high=At<uint32_t>(r,b+4);
+        const uint32_t b=table+4+12*i,low=ResourceAt<uint32_t>(r,b),high=ResourceAt<uint32_t>(r,b+4);
         if(id<low||id>high)continue;
-        uint32_t e=table+At<uint32_t>(r,b+8);
-        for(uint32_t k=id-low;k>0;--k)e+=At<uint16_t>(r,e);
+        uint32_t e=table+ResourceAt<uint32_t>(r,b+8);
+        for(uint32_t k=id-low;k>0;--k)e+=ResourceAt<uint16_t>(r,e);
         entryRva=e;return 0;
     }
     return kStatusMessageNotFound;
-}
-// Wine's kernelbase.dll (GE-Proton's build) as a file: its resources by RVA through the section table.
-const ResourceImage& Kernelbase() {
-    static const ResourceImage image=[]{
-        static std::vector<uint8_t> file;
-        std::ifstream f(std::string(TSE_WINE_DLL_DIR)+"/kernelbase.dll",std::ios::binary);
-        if(!f)Stop("Wine's kernelbase.dll is not in TSE_WINE_DLL_DIR");
-        file.assign(std::istreambuf_iterator<char>(f),std::istreambuf_iterator<char>());
-        auto rd32=[](size_t o){uint32_t v;std::memcpy(&v,&file[o],4);return v;};
-        auto rd16=[](size_t o){uint16_t v;std::memcpy(&v,&file[o],2);return v;};
-        const size_t nt=rd32(0x3c),opt=nt+24,sections=opt+rd16(nt+20);
-        const uint32_t count=rd16(nt+6);
-        ResourceImage r;
-        r.root=rd32(opt+112+8*2);
-        r.at=[sections,count,rd32](uint32_t rva)->const uint8_t*{
-            for(uint32_t i=0;i<count;++i) {
-                const size_t s=sections+40*i;
-                const uint32_t va=rd32(s+12),size=rd32(s+16),raw=rd32(s+20);
-                if(rva>=va&&rva-va<size)return &file[raw+(rva-va)];
-            }
-            Stop("an RVA outside kernelbase.dll's sections");};
-        return r;}();
-    return image;
-}
-// The program's image (mapped): its resources by RVA.
-ResourceImage ProgramImage(Win32Call& c) {
-    const uint8_t* m=c.win.image().base();
-    const uint32_t nt=Rd<uint32_t>(uint64_t(uintptr_t(m))+0x3c);
-    return {[m](uint32_t rva){return m+rva;},Rd<uint32_t>(uint64_t(uintptr_t(m))+nt+24+112+8*2)};
 }
 // RtlFormatMessageEx with ignore_inserts (inserts with arguments stop): the formatted text, or false when it
 // overflows `size` bytes.
@@ -263,18 +179,18 @@ void RegisterWin32Locale(std::map<std::string,Win32Handler>& h) {
         if(size>=32768) {c.win.setLastError(87);c.ret(0);return;}
         uint32_t width=flags&0xff;if(width==0xff)width=~0u;
         uint32_t status=0xC000000D,entry=0;  // STATUS_INVALID_PARAMETER
-        const ResourceImage* image=nullptr;ResourceImage program;
+        const ResourceImage* image=nullptr;ResourceImage program;const ResourceImage& kernelbase=WineDllResources("kernelbase.dll");
         if(flags&0x800) {
             if(c.arg(1)&&c.arg(1)!=c.win.moduleBase())Stop("FormatMessageA from a module other than the program");
-            program=ProgramImage(c);
+            program=ProgramResources(c);
             if(!(status=FindMessage(program,lang,id,entry)))image=&program;
         }
         if(status&&(flags&0x1000)) {
             if((id>>30)==2&&((id>>16)&0x1fff)==7)id&=0xffff;
-            if(!(status=FindMessage(Kernelbase(),lang,id,entry)))image=&Kernelbase();
+            if(!(status=FindMessage(kernelbase,lang,id,entry)))image=&kernelbase;
         }
-        if(status) {c.win.setLastError(DosError(status));c.ret(0);return;}
-        const uint16_t length=At<uint16_t>(*image,entry),entryFlags=At<uint16_t>(*image,entry+2);
+        if(status) {c.win.setLastError(ResourceDosError(status));c.ret(0);return;}
+        const uint16_t length=ResourceAt<uint16_t>(*image,entry),entryFlags=ResourceAt<uint16_t>(*image,entry+2);
         if(!(entryFlags&1))Stop("FormatMessageA of an ANSI message table entry");
         std::u16string text(reinterpret_cast<const char16_t*>(image->at(entry+4)),(length-4)/2);
         text.resize(std::char_traits<char16_t>::length(text.c_str()));

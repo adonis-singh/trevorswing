@@ -722,3 +722,55 @@ messages; DefWindowProcW), on SDL windows (HWND = SDL_Window*, DXVK native's con
 Tests: the subsystem set (ctest -R msm2|program|win32|platform|settings|d3d12|lifted|jobs|io_system|localization|
 actor) passes except msm2_lighting_test (shader translation, 12 words differ by up to 8.7e-08 in the Skin case;
 not touched here). The full suite's recording replays time out at 900 s under -j24 (1.2 TB of recordings).
+
+## 2026-10-06 (night) — the main window and the input devices; stop at Windows.Gaming.Input / HID
+
+The program now creates, styles, places and shows its main window (on its window thread 31b6da0), registers raw
+input, and reaches the input thread's HID enumeration. Our Nixxes log matches the shipped one through
+"[Input] Keyboard language: English (United Kingdom) (id: 2057)", "Mouse "Wine HID device" id 1 buttons 5 ...",
+"Keyboard "Wine HID device" type 0 subType 0 mode 1 function 12 indicators 3 total 101".
+New platform pieces, each from Wine's sources (proton_10.0) under gamescope, as the shipped game ran:
+- engine/src/msm2/win32_resources.{h,cpp}: ntdll's resource lookup (find_entry by id and by name, Wine's language
+  list) over the program's image and GE-Proton's builtin DLL files (kernelbase message table, user32 cursors and
+  the SYSMENU template). FormatMessageA now uses it.
+- engine/src/msm2/win32_window.cpp: user32/win32u windows. LoadCursorW/LoadIconW/LoadImageW (CURSORICON_Load:
+  group resource, CURSORICON_FindBestIcon/Cursor, LR_SHARED cache); GetStockObject; RegisterClassExW (class atom
+  from the global atom table); AdjustWindowRect(Ex) and WM_NCCALCSIZE with Proton's steamcompmgr hack (client =
+  window unless a popup tool window); CreateWindowExW (NtUserCreateWindowEx: fix_cs_coordinates, fix_exstyle,
+  style fixups, WIN_NEED_SIZE, NtUserSetSystemMenu, WM_NCCREATE, the thread's default IME window, WM_NCCALCSIZE,
+  z-order link at HWND_TOP, WM_CREATE, WM_SIZE/WM_MOVE); set_window_pos (WM_WINDOWPOSCHANGING, calc_winpos,
+  fixup_swp_flags, calc_ncsize, z-order, WS_VISIBLE, activation, erase_now with WM_NCPAINT/WM_ERASEBKGND,
+  WM_WINDOWPOSCHANGED); show_window; SetWindowPlacement (make_rect_onscreen against the work area); activation
+  (set_foreground_window, set_active_window with WM_QUERYNEWPALETTE, WM_ACTIVATEAPP to the thread's top-levels,
+  WM_NCACTIVATE, WM_ACTIVATE; NtUserSetFocus / set_focus_window with imm32's IME_INTERNAL_ACTIVATE sending
+  WM_IME_SETCONTEXT(TRUE, ISC_SHOWUIALL) before WM_SETFOCUS); SetWindowLongPtrW/GetWindowLongPtrW (GWL_STYLE with
+  WM_STYLECHANGING/WM_STYLECHANGED, GWL_EXSTYLE, USERDATA, ID, HINSTANCE, extra bytes); menus (the system menu =
+  a menu holding user32's SYSMENU template popup with its bitmaps and default SC_CLOSE; InsertMenuItemW appends;
+  CheckMenuItem's find_menu_item; DrawMenuBar's SetWindowPos(SWP_FRAMECHANGED)); DefWindowProcW for the messages
+  above, stopping on any other message Wine's default procedure handles. HWND = SDL_Window* (DXVK native's WSI
+  convention, the swapchain's window); SDL windows hidden until SWP_SHOWWINDOW, borderless per the gamescope hack.
+  Not modelled, by evidence that the program cannot see them: the IME windows' own procedures (imm32's; their
+  only effect on the program is the WM_IME_SETCONTEXT above and DefWindowProcW's forward result 0), imm32's implicit
+  STA (its IInitializeSpy makes the program's later CoInitializeEx return as a first call), PostMessage to the
+  desktop window (explorer.exe's), cursor clipping. Session-dependent values: global atoms (from 0xC000), user and
+  GDI handle numbers, the z-order holding only the program's windows, no previous foreground window.
+- engine/src/msm2/win32_input.cpp: GetKeyboardLayout (get_locale_kbd_layout 0x08090809), GetKeyboardLayoutNameW
+  (the Keyboard Layouts key -> "00000809"), GetRawInputDeviceList / GetRawInputDeviceInfoW (rawinput.c
+  enumerate_devices over mouse, keyboard, HID classes; hidclass gives mouse collections handle 1, keyboards 2;
+  Wine's fixed RID_DEVICE_INFO), RegisterRawInputDevices (registered_devices order). The platform's input devices
+  are the ones Wine's winebus always makes, its virtual mouse 845E:0001 and keyboard 845E:0002; the user's own HID
+  devices are not part of the platform (the shipped log's "Joystick" lines for the Logitech/Wooting vendor
+  collections therefore do not appear). msm2-machine.reg now also carries the prefix's mouse/keyboard/HID
+  DeviceClasses, Enum\HID, Enum\WINEBUS and Keyboard Layouts keys, with the two virtual devices' interfaces linked.
+- Others: SystemParametersInfoW reached more actions; RaiseException; timeGetDevCaps; SHGetKnownFolderPath
+  (FOLDERID_ProgramData; C:\ProgramData is created as wineboot does); CoTaskMemAlloc/Free on the process heap;
+  FindFirstFileW for a missing directory (ERROR_PATH_NOT_FOUND: the PSPC SDK folder is absent in the user's prefix
+  too); SetWindowPlacement.
+Stop and open decision: the input thread (5018177) calls hid.dll (HidD_GetHidGuid, then SetupDi over HID
+interfaces, CreateFileW on the device paths, HidD_GetAttributes / GetPreparsedData / HidP_GetCaps, product
+strings), and engine init's Windows.Gaming.Input step (321fe50) loads api-ms-win-core-winrt-l1-1-0.dll (Wine's
+apiset -> combase.dll) for RoInitialize / RoGetActivationFactory. Ours logs "Could not initialize
+Windows.Gaming.Input" because that apiset name does not load here; the shipped run has no such line. Exact
+answers need Wine's combase.dll (+ ole32, rpcrt4), windows.gaming.input.dll (+ dinput8, comctl32) and hid.dll /
+hidparse.sys translated as modules like the CRT, with the HID device ioctls (collection information, descriptors,
+strings) answered by the platform for the two virtual devices from winebus's report descriptors.

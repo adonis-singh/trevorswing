@@ -70,6 +70,10 @@ void RegisterWin32System(std::map<std::string,Win32Handler>& h) {
     // timeBeginPeriod/timeEndPeriod(period) as Wine's winmm: 0, or TIMERR_NOCANDO (97) outside 1..65535.
     D("winmm.dll","timeBeginPeriod",[](Win32Call& c){const uint32_t p=uint32_t(c.arg(0));c.ret(p<1||p>65535?97:0);});
     D("winmm.dll","timeEndPeriod",[](Win32Call& c){const uint32_t p=uint32_t(c.arg(0));c.ret(p<1||p>65535?97:0);});
+    // timeGetDevCaps(TIMECAPS*, size): periods 1..65535, or TIMERR_NOCANDO for a short or null buffer.
+    D("winmm.dll","timeGetDevCaps",[](Win32Call& c){
+        if(uint32_t(c.arg(1))<8||!c.arg(0)) {c.ret(97);return;}
+        Wr<uint32_t>(c.arg(0),1);Wr<uint32_t>(c.arg(0)+4,65535);c.ret(0);});
     // Event tracing (advapi32 forwards to ntdll's Etw*): Wine's stubs. EventRegister gives the handle 0xdeadbeef.
     auto A=[&](const char* name,Win32Handler f) {h[std::string("advapi32.dll!")+name]=std::move(f);};
     A("EventRegister",[](Win32Call& c){
@@ -361,9 +365,26 @@ void RegisterWin32System(std::map<std::string,Win32Handler>& h) {
     D("ole32.dll","CoInitializeEx",[](Win32Call& c){
         thread_local int count=0;c.ret(count++?1:0);});  // S_OK the first time on a thread, S_FALSE after
     D("ole32.dll","CoUninitialize",[](Win32Call&){});
-    D("ole32.dll","CoTaskMemFree",[](Win32Call& c){std::free(reinterpret_cast<void*>(c.arg(0)));});
+    // CoTaskMemAlloc / CoTaskMemFree: Wine's IMalloc over the process heap.
+    D("ole32.dll","CoTaskMemAlloc",[](Win32Call& c){c.ret(Win32HeapAlloc(c.arg(0)));});
+    D("ole32.dll","CoTaskMemFree",[](Win32Call& c){Win32HeapFree(c.arg(0));});
 
     // ---- shell ----
+    // SHGetKnownFolderPath(id, flags, token, path*): the folder's CSIDL path through SHGetFolderPathAndSubDirW
+    // (verified to exist unless KF_FLAG_DONT_VERIFY), in CoTaskMemAlloc'd memory. FOLDERID_ProgramData is
+    // CSIDL_COMMON_APPDATA, C:\ProgramData.
+    D("shell32.dll","SHGetKnownFolderPath",[](Win32Call& c){
+        static const uint8_t programData[16]={0x82,0x5d,0xab,0x62,0xc1,0xfd,0xc3,0x4d,0xa9,0xdd,0x07,0x0d,0x1d,0x49,0x5d,0x97};
+        Wr<uint64_t>(c.arg(3),0);
+        if(std::memcmp(reinterpret_cast<const void*>(c.arg(0)),programData,16))Stop("SHGetKnownFolderPath of another folder");
+        const uint32_t flags=uint32_t(c.arg(1));
+        if(flags)Stop("SHGetKnownFolderPath flags "+std::to_string(flags));
+        if(c.arg(2))Stop("SHGetKnownFolderPath with a token");
+        const std::u16string path=u"C:\\ProgramData";
+        struct stat st;
+        if(stat(c.win.hostPath(path).c_str(),&st)||!S_ISDIR(st.st_mode)) {c.ret(0x80070003u);return;}  // ERROR_PATH_NOT_FOUND
+        const uint64_t out=Win32HeapAlloc(2*(path.size()+1));
+        WriteWide(out,path);Wr<uint64_t>(c.arg(3),out);c.ret(0);});
     D("shell32.dll","SHGetFolderPathW",[](Win32Call& c){
         const uint32_t csidl=uint32_t(c.arg(1))&0xff;
         std::u16string path;

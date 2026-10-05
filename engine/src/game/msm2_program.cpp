@@ -45,6 +45,7 @@ struct Msm2Program::Impl {
         for(const char* folder:{"AppData/Local","AppData/Local/Temp","AppData/LocalLow","AppData/Roaming","Contacts","Desktop","Documents",
                                 "Downloads","Favorites","Links","Music","Pictures","Saved Games","Searches","Videos"})
             std::filesystem::create_directories(driveRoot+"/drive_c/users/steamuser/"+folder);
+        std::filesystem::create_directories(driveRoot+"/drive_c/ProgramData");  // wineboot's C:\ProgramData
         win->setDriveRoot(driveRoot,std::filesystem::canonical(gameDir).string());
         win->setRegistry(registry);
         // Out of scope (crash reporting, UI, movies), not run: each skip and the evidence that the required path
