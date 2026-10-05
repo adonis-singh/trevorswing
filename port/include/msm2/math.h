@@ -307,6 +307,12 @@ uint8_t YawToByte(const Vec3& dir);
 // 0x35064d0: its direction, (0, 0, 1) turned about +Y by b * 2pi/255 - pi (0x3129560), normalized after scaling by
 // 1 / max(|z|, |y|, |x|) when that is above 0.
 Vec3 ByteToYawDir(uint8_t b);
+// The UnitVector type serializer (UnitVectorSerializer, vtable 0x83803f8, looked up by 0x36fd9f0 into .data
+// 0xc258ae0): a unit vector in 16 bits, the word as stored (byte-swapped by 0x3079930). Pack vf3 0x314e8c0 (0 when
+// |x| + |y| + |z| is under 1e-4 or NaN), unpack vf4 0x314e6f0 over the constructor 0x314e5f0's 0x2000 scales. The
+// transition data's packed direction (+0x43 of HeroStateRun's, written by 0x13020c0, read by 0x1301e00) is this word.
+uint16_t UnitVectorPack(const Vec3& v);
+Vec3 UnitVectorUnpack(uint16_t stored);
 float Acos(float x);                       // 0x3126590
 float Asin(float x);                       // 0x3126740
 void SinCos(float* s, float* c, float x);  // 0x3126ed0 (sine to the first pointer)

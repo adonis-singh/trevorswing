@@ -6,8 +6,8 @@
 //   go:    released for 30 frames, the stick forward for 60, released again for 60.
 // The host declines every exit but Fall (unforced only after 0.07 s off the ground, as TransitionFall): no ledge,
 // perch, wall, zip point or roll on a flat floor without buttons.
-// Frames at 30 Hz as run_host: the pad, the TM fields HTM vf12 writes, the HTM input update, HostGround (enterIdle on
-// frame 0, then frame()), the hero mover's step.
+// Frames at 30 Hz as run_host: the pad, the TM fields HTM vf12 writes, the HTM input update, HostGround (requestIdle and
+// enterRequested on frame 0, then frame()), the hero mover's step.
 // Checked: no host query throws; the hero stays on the floor (|y| < 0.01) and upright; stand stays in Idle and moves
 // under 5 cm; go is in Run within 10 frames of the push, gets at least 1 m along +z, and is back in Idle within 1.5 s
 // of the release; two runs give the same hero matrices. Printed: the frames of the state changes and the distances.
@@ -170,9 +170,10 @@ Result scenario(Kind kind, HostGround& ground, HostMover& mover, const msm2::mov
     mover.frameDt(dt);
     const GroundFrame f{now, dt, dt, kCamera, 0.0f, 0.0f, &tm, &input, &ih, &aim, &trk, &lock, &dropoff};
     if (i == 0) {
-      if (!ground.enterIdle(f, {true, false, false, false, 0xffffffff, nullptr, 1.0f, false, false, false, false, 0.0f,
-                                false}, h))
+      if (!ground.requestIdle(f, {true, false, false, false, 0xffffffff, nullptr, 1.0f, false, false, false, false, 0.0f,
+                                  false}, h))
         fail(kind, i, "TransitionIdle declined the forced entry");
+      ground.enterRequested(f, h);
       if (msm2::abilitylock::Count(lock, 1, 3) || msm2::abilitylock::Count(lock, 1, 2) != 1 ||
           msm2::abilitylock::Count(lock, 2, 3) != 1)
         fail(kind, i, "Idle entry did not release only ability lock index1/set3");
@@ -486,9 +487,10 @@ void landingScenario(const char* tuning, const char* buttons, const char* graph,
     mover.frameDt(host.dt);
     GroundFrame frame{now, host.dt, host.dt, kCamera, 0, 0, &tm, &input, &ih, &aim, &tracker, &lock, &dropoff};
     if (f == 0) {
-      if (rolling) ground.enterLanding(frame, rollData, host);
-      else if (running) ground.enterLanding(frame, runData, host);
-      else ground.enterLanding(frame, data, host);
+      if (rolling) ground.request(rollData);
+      else if (running) ground.request(runData);
+      else ground.request(data);
+      ground.enterRequested(frame, host);
     }
     else if (!ground.frame(frame, host)) fail(Kind::Stand, f, "landing handed back to external locomotion");
     if (f == 0 && ground.state() != (rolling ? HostGround::State::RollLand : running ? HostGround::State::JumpLand : HostGround::State::JumpLandIdle))

@@ -78,7 +78,9 @@ struct HostGround::Impl {
     };
     std::unordered_map<uint32_t, Clip> probes;
     // The ground state a TM request of this frame chose, entered once the current state's OnExits ran.
-    std::variant<std::monostate, st::IdleData, st::RunEnterData, st::JumpLandData> next;
+    std::variant<std::monostate, st::IdleData, st::RunEnterData, st::JumpLandData, st::JumpLandIdleData,
+                 st::AnimMotionData>
+        next;
     uint32_t nextIdleClass = st::kIdleClass;
 
     const GroundFrame* f = nullptr;
@@ -126,10 +128,10 @@ struct HostGround::Impl::Requests final : st::TransitionIdleEnv, st::TransitionR
     explicit Requests(Impl& i) : m(i) {}
 
     bool idle(const st::TransitionIdleArgs& a) { return st::TransitionIdle(a, uint32_t(m.tm().f7c0), kIdleTypeId, *this); }
+    bool run(const st::TransitionRunArgs& a) { return st::TransitionRun(a, m.tm(), kStickMin, *this); }
     // vf+0x70 TransitionRun(mode, 0, 0, 0, 0xccf0abb4, 0xbc424c14, 0x6c5e4010, 0.0, 0, 0, 0.0)
     bool runRequest(int32_t mode) {
-        return st::TransitionRun({mode, false, false, false, 0xccf0abb4, 0xbc424c14, 0x6c5e4010, 0.0f, false, 0, 0.0f},
-                                 m.tm(), kStickMin, *this);
+        return run({mode, false, false, false, 0xccf0abb4, 0xbc424c14, 0x6c5e4010, 0.0f, false, 0, 0.0f});
     }
     bool blockedStop(bool stick, const Vec3* dir) { return st::PathBlockedStop(m.tm(), stick, dir, kStickMin, *this); }
 
@@ -164,7 +166,12 @@ struct HostGround::Impl::Requests final : st::TransitionIdleEnv, st::TransitionR
     bool StickGate(const Vec3&) override { return true; }      // 0x144ec00: true without a look component target
     bool HasGraph() override { return true; }
     uint32_t GraphTag(uint32_t hash) override { return m.graph.Tag(hash); }
-    Vec3 ForcedDir() override { unhosted("TransitionRun's packed direction (timer > 0)"); }
+    // 0x13020c0(data, the actor's forward, 0x28a8970([cache+0x100] +0x88): no platform entity on the host), decoded as
+    // Run's OnEnter does (0x1301e00; 0x35365e0 without an entity keeps it).
+    Vec3 ForcedDir() override {
+        const Mat4& a = m.hm.actor;
+        return msm2::UnitVectorUnpack(msm2::UnitVectorPack({a.r[2].x, a.r[2].y, a.r[2].z}));
+    }
     bool Request(const st::RunEnterData& data) override {
         m.next = data;
         return true;
@@ -943,6 +950,14 @@ bool HostGround::Impl::enterNext() {
         idleEnter(*idle, nextIdleClass);
         return true;
     }
+    if (const auto* landIdle = std::get_if<st::JumpLandIdleData>(&n)) {
+        landIdleEnter(*landIdle);
+        return true;
+    }
+    if (const auto* roll = std::get_if<st::AnimMotionData>(&n)) {
+        rollEnter(*roll);
+        return true;
+    }
     Requests rq(*this);
     RunExits rx(*this, rq);
     const RunFrame rf = runFrame();
@@ -969,38 +984,32 @@ uint32_t HostGround::macro() const {
     return m_->state == State::JumpLand ? m_->run.macro() : m_->flags;
 }
 
-bool HostGround::enterIdle(const GroundFrame& f, const st::TransitionIdleArgs& a, GroundHost& h) {
+bool HostGround::requestIdle(const GroundFrame& f, const st::TransitionIdleArgs& a, GroundHost& h) {
     Impl& m = *m_;
     m.f = &f;
     m.h = &h;
     m.next = {};
-    Impl::Requests rq(m);
-    if (!rq.idle(a)) return false;
-    return m.enterNext();
+    return Impl::Requests(m).idle(a);
 }
 
-void HostGround::enterLanding(const GroundFrame& f, const st::JumpLandIdleData& data, GroundHost& h) {
+bool HostGround::requestRun(const GroundFrame& f, const st::TransitionRunArgs& a, GroundHost& h) {
     Impl& m = *m_;
     m.f = &f;
     m.h = &h;
     m.next = {};
-    m.landIdleEnter(data);
+    return Impl::Requests(m).run(a);
 }
 
-void HostGround::enterLanding(const GroundFrame& f, const st::JumpLandData& data, GroundHost& h) {
+void HostGround::request(const st::RunEnterData& data) { m_->next = data; }
+void HostGround::request(const st::JumpLandIdleData& data) { m_->next = data; }
+void HostGround::request(const st::JumpLandData& data) { m_->next = data; }
+void HostGround::request(const st::AnimMotionData& data) { m_->next = data; }
+
+void HostGround::enterRequested(const GroundFrame& f, GroundHost& h) {
     Impl& m = *m_;
     m.f = &f;
     m.h = &h;
-    m.next = {};
-    Impl::Requests rq(m);
-    Impl::RunExits rx(m, rq);
-    const RunFrame rf = m.runFrame();
-    m.run.enterLanding(rf, data, rx);
-    m.state = State::JumpLand;
-}
-
-void HostGround::enterLanding(const GroundFrame& f, const st::AnimMotionData& data, GroundHost& h) {
-    Impl& m = *m_; m.f = &f; m.h = &h; m.next = {}; m.rollEnter(data);
+    if (!m.enterNext()) throw std::logic_error("HostGround: enter without a request");
 }
 
 bool HostGround::frame(const GroundFrame& f, GroundHost& h) {

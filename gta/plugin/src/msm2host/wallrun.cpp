@@ -373,8 +373,14 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     bool TryCornerSling(const Vec3& velDir, const Vec3& dir, Vec3& sling) override {
         return cornerSling.request(velDir, dir, sling, (tm().f7c0 >> 25) & 1, tmGet<Vec3>(tm(), 0x760), *this);
     }
-    bool TryRun() override { return false; }
-    bool TryIdle() override { return false; }
+    // +0x70 TransitionRun(1, 0, 0, 0, 0xccf0abb4, 0xbc424c14, 0x6c5e4010, 0.0, 0, 0, 0.0)
+    bool TryRun() override {
+        return h->run({1, false, false, false, 0xccf0abb4, 0xbc424c14, 0x6c5e4010, 0.0f, false, 0, 0.0f});
+    }
+    // +0x68 TransitionIdle(0, 0, 0, 0, -1, 0, 1.0, 0, 0, 0, 0, 0.0, 0)
+    bool TryIdle() override {
+        return h->idle({false, false, false, false, 0xffffffff, nullptr, 1.0f, false, false, false, false, 0.0f, false});
+    }
     bool Try7a0(const Vec3&) override { return false; }
     bool TryTopMount(const Vec3&, const Vec3& velDir, float speed, bool low) override {
         return topMount.tryTopMount(velDir, speed, low, *this);

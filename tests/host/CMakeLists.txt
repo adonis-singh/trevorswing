@@ -96,6 +96,22 @@ if(NOT CMAKE_CROSSCOMPILING)
   add_test(NAME perch_takeoff_host COMMAND perch_takeoff_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst
                                   ${CMAKE_SOURCE_DIR}/data/anim/graph
                                   ${CMAKE_SOURCE_DIR}/data/gta/ledgepaths/gta_ledgepaths.tslp)
+  # Phase 1 ground exits (wall run, perch, mount, vault, wings, slingshot) into the hosted ground states and the
+  # hand-back from Idle / Run, through the whole traversal over a box world.
+  # Its fixture links the tuning next to the box world's ledge paths (tests/host/gen_groundexit_world.py).
+  add_executable(groundexit_host groundexit_host.cpp)
+  target_link_libraries(groundexit_host PRIVATE tse_traversal tsrec)
+  execute_process(COMMAND git -C ${PROJECT_SOURCE_DIR} rev-parse --path-format=absolute --git-common-dir
+                  OUTPUT_VARIABLE GROUNDEXIT_COMMON_GIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+  get_filename_component(GROUNDEXIT_REPOSITORY "${GROUNDEXIT_COMMON_GIT}" DIRECTORY)
+  find_program(GROUNDEXIT_FIXTURE_PYTHON NAMES python python3
+               HINTS ${PROJECT_SOURCE_DIR}/volumes/.venv/bin ${GROUNDEXIT_REPOSITORY}/volumes/.venv/bin REQUIRED)
+  add_test(NAME groundexit_world COMMAND ${GROUNDEXIT_FIXTURE_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/gen_groundexit_world.py
+           ${CMAKE_CURRENT_BINARY_DIR}/groundexit ${CMAKE_SOURCE_DIR}/data/gta/tuning)
+  set_tests_properties(groundexit_world PROPERTIES FIXTURES_SETUP groundexit)
+  add_test(NAME groundexit_host COMMAND groundexit_host ${CMAKE_CURRENT_BINARY_DIR}/groundexit/tuning/high_swings.tst
+                               ${CMAKE_SOURCE_DIR}/data/anim/graph)
+  set_tests_properties(groundexit_host PROPERTIES FIXTURES_REQUIRED groundexit)
 endif()
 
 # GTA host web lines (gta/plugin/src/msm2host/webropes.cpp) on the host's HeroSwingConfig and

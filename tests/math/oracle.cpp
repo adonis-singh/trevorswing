@@ -299,6 +299,9 @@ using M4Un = MSABI void* (*)(Mat4*, const Mat4*);
 using M3Un = MSABI void* (*)(Mat3*, const Mat3*);
 using YawEnc = MSABI void* (*)(uint8_t*, const Vec3*);
 using YawDec = MSABI void* (*)(Vec3*, const uint8_t*);
+using UvCtor = MSABI void* (*)(void*);
+using UvPack = MSABI void (*)(const void*, uint16_t*, const Vec3*);
+using UvUnpack = MSABI void (*)(const void*, Vec3*, const uint16_t*);
 
 // Calls fn with all four lanes of xmm0 set (ms_abi: 32-byte shadow space, 16-byte aligned rsp) and
 // returns xmm0. Skips the SysV red zone first.
@@ -811,6 +814,32 @@ std::vector<Test> tests() {
       o(&a, &b);
       const Vec3 p = ByteToYawDir(b);
       if (!same(a, p)) rep("b=" + std::to_string(b) + " orig " + hx(a) + " port " + hx(p));
+    });
+  }});
+  // UnitVectorSerializer on an object built by its constructor 0x314e5f0 (vtable, then the 0x2000 scales).
+  t.push_back({"UnitVectorPack", [] {
+    alignas(16) static uint8_t uv[8 + 0x2000 * 4];
+    fn<UvCtor>(0x314e5f0)(uv);
+    auto o = fn<UvPack>(0x314e8c0);
+    sweep("UnitVectorPack", rnd(1ull << 28), [&](uint64_t i, Rng& r, auto& rep) {
+      Vec3 v = r.v();
+      if (i % 4 == 0) v = {v.x * 1e-4f, v.y * 1e-4f, v.z * 1e-4f};  // around the 1e-4 sum limit
+      uint16_t a = 0xcccc;
+      o(uv, &a, &v);
+      const uint16_t b = UnitVectorPack(v);
+      if (a != b) rep("v=" + hx(v) + " orig " + std::to_string(a) + " port " + std::to_string(b));
+    });
+  }});
+  t.push_back({"UnitVectorUnpack", [] {
+    alignas(16) static uint8_t uv[8 + 0x2000 * 4];
+    fn<UvCtor>(0x314e5f0)(uv);
+    auto o = fn<UvUnpack>(0x314e6f0);
+    sweep("UnitVectorUnpack", 0x10000, [&](uint64_t i, Rng&, auto& rep) {
+      const uint16_t w = uint16_t(i);
+      Vec3 a;
+      o(uv, &a, &w);
+      const Vec3 p = UnitVectorUnpack(w);
+      if (!same(a, p)) rep("w=" + std::to_string(w) + " orig " + hx(a) + " port " + hx(p));
     });
   }});
   t.push_back({"RotateInverse", [] {

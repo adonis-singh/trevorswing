@@ -184,8 +184,14 @@ struct HostWallRunTopMount::Impl final : wr::WallRunTopMountTryCalls,
     void CameraExit() override { f().heroCamera->targetState().src.flags &= 0x5f; }
     bool LayerPlaying() override { return !graph.NearEnd(0.0f, 0); }  // graph +0xa0 bit 0 is set on the host
     bool GroundJump() override { return h->Host().groundJump(); }
-    bool Run() override { return h->Host().run(); }
-    bool Idle() override { return h->Host().idle(); }
+    // tm +0x70 0x1103340(1, 0, 0, 0, 0xccf0abb4, 0xbc424c14, 0x6c5e4010, 0.0, 0, 0, 0.0)
+    bool Run() override {
+        return h->Host().run({1, false, false, false, 0xccf0abb4, 0xbc424c14, 0x6c5e4010, 0.0f, false, 0, 0.0f});
+    }
+    // tm +0x68 0x1103080(1, 0, 0, 1, -1, 0, 1.0, 0, 0, 0, 0, 0.0, 0)
+    bool Idle() override {
+        return h->Host().idle({true, false, false, true, 0xffffffff, nullptr, 1.0f, false, false, false, false, 0.0f, false});
+    }
 };
 
 HostWallRunTopMount::HostWallRunTopMount(SwingAnim& anim, msm2::ledge::RefLookup& ledges)

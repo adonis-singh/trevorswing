@@ -1532,8 +1532,7 @@ private:
             return;
         }
         if (landReq_) {
-            grounded_ = true;
-            move_ = Move::Fall;
+            groundEnter();
             return;
         }
         if (!jumpReq_) throw std::runtime_error("swing left for a state the host does not run");
@@ -2288,8 +2287,7 @@ private:
                 airMotion();
                 return;
             case WallNext::Ground:
-                grounded_ = true;
-                move_ = Move::Fall;
+                groundEnter();
                 return;
             case WallNext::None: break;
         }
@@ -2403,13 +2401,13 @@ private:
             o->wallNext_ = WallNext::GroundJump;
             return true;
         }
-        // STAND-IN: the ground states are GTA's; HeroStateRun (TM +0x70 0x1103340) is taken when asked.
-        bool run() override {
+        bool run(const st::TransitionRunArgs& a) override {
+            if (!o->groundRequestRun(a)) return false;
             o->wallNext_ = WallNext::Ground;
             return true;
         }
-        // TM +0x68 0x1103080 with a = 1 does not decline.
-        bool idle() override {
+        bool idle(const st::TransitionIdleArgs& a) override {
+            if (!o->groundRequestIdle(a)) return false;
             o->wallNext_ = WallNext::Ground;
             return true;
         }
@@ -2649,8 +2647,7 @@ private:
         air_.stateChanged(now_);
         switch (next) {
             case MountNext::Ground:
-                grounded_ = true;
-                move_ = Move::Fall;
+                groundEnter();
                 return;
             case MountNext::Fall: {
                 AirFrame af = airFrame();
@@ -2819,8 +2816,7 @@ private:
                 airMotion();
                 return;
             case VaultNext::Ground:
-                grounded_ = true;
-                move_ = Move::Fall;
+                groundEnter();
                 return;
             case VaultNext::None: break;
         }
@@ -2840,12 +2836,18 @@ private:
             o->vaultNext_ = VaultNext::GroundJump;
             return true;
         }
-        // STAND-IN: the ground states are GTA's; HeroStateRun (TM +0x70 0x1103340) is taken when asked.
+        // TM +0x70 TransitionRun(1, 0, 0, 0, 0xccf0abb4, 0xbc424c14, 0x6c5e4010, 0.0, 0, 0, 0.0)
         bool run() override {
+            if (!o->groundRequestRun({1, false, false, false, 0xccf0abb4, 0xbc424c14, 0x6c5e4010, 0.0f, false, 0, 0.0f}))
+                return false;
             o->vaultNext_ = VaultNext::Ground;
             return true;
         }
+        // TM +0x68 TransitionIdle(1, 0, 0, 0, -1, 0, 1.0, 0, 0, 0, 0, 0.0, 0)
         bool idle() override {
+            if (!o->groundRequestIdle({true, false, false, false, 0xffffffff, nullptr, 1.0f, false, false, false, false,
+                                       0.0f, false}))
+                return false;
             o->vaultNext_ = VaultNext::Ground;
             return true;
         }
@@ -2970,15 +2972,18 @@ private:
     struct SprintMountHostImpl final : SprintMountHost {
         Ported* o = nullptr;
         void animAdvance() override { o->animAdvance(); }
-        // TM +0x68 0x1103080 with a = 0 declines while 0x1138320 holds: !(0.02 >= TM +0x7d4) and 0x144ec00, which is
-        // true without a look component target (none in the host).
-        bool idle(uint32_t) override {
-            if (!(0.02f >= o->tm().f7d4)) return false;
+        // TM +0x68 TransitionIdle(0, 0, 0, anim != 0, anim, 0, 1.0, 0, 0, 0, 0, 0.0, 0)
+        bool idle(uint32_t anim) override {
+            if (!o->groundRequestIdle({false, false, false, anim != 0, anim, nullptr, 1.0f, false, false, false, false,
+                                       0.0f, false}))
+                return false;
             o->mountNext_ = MountNext::Ground;
             return true;
         }
-        // STAND-IN: the ground states are GTA's; HeroStateRun (TM +0x70 0x1103340) is taken when asked.
-        bool move(uint32_t, uint32_t) override {
+        // TM +0x70 TransitionRun(type, 0, 1, anim != 0, anim, anim, 0x6c5e4010, 0.01, 0, 0, 0.0)
+        bool move(uint32_t type, uint32_t anim) override {
+            if (!o->groundRequestRun({int32_t(type), false, true, anim != 0, anim, anim, 0x6c5e4010, 0.01f, false, 0, 0.0f}))
+                return false;
             o->mountNext_ = MountNext::Ground;
             return true;
         }
@@ -3007,8 +3012,15 @@ private:
             o->mountNext_ = MountNext::Down;
             return true;
         }
-        // HeroStateJumpLand lands in the ground states, which are GTA's.
-        bool jumpLand(uint32_t, float, float) override {
+        // Data 0x12e5f60 with +0x46 |= 0x40, +0x48 anim, +0x4c var, +0x50 speed, +0x58 8.
+        bool jumpLand(uint32_t anim, float var, float speed) override {
+            st::JumpLandData d = st::MakeJumpLandData(0);
+            d.run05[0x46 - 5] |= 0x40;
+            d.anim = anim;
+            d.fallDist = var;
+            d.vy = speed;
+            d.type = 8;
+            o->ground_->request(d);
             o->mountNext_ = MountNext::Ground;
             return true;
         }
@@ -3105,19 +3117,48 @@ private:
         return camera_.settleSlot(0, d, now_);
     }
 
-    // HeroStateVaultDismountLocal's exits as SprintMount's: the ground states (GTA's) or the fall.
+    // HeroStateVaultDismountLocal's exits (0x133e050), taken as SprintMount's (mountExit).
     struct VaultDismountHostImpl final : VaultDismountHost {
         Ported* o = nullptr;
-        bool idle(uint32_t anim) override { return o->sprintMountHost_.idle(anim); }
-        bool move(uint8_t type, uint32_t anim) override { return o->sprintMountHost_.move(type, anim); }
-        bool strafe(bool) override { return false; }  // STAND-IN: HeroStateStrafeStand is not hosted
-        bool fall() override { return o->sprintMountHost_.fall({0.0f, 0.0f, 0.0f}, true); }
-        // HeroStateJumpLandIdle and HeroStateJumpLand land in the ground states.
-        bool landIdle(uint32_t, uint8_t) override {
+        // TM +0x68 TransitionIdle(0, 0, 0, anim != 0, anim or -1, 0, 1.0, 0, 0, 0, 0, 0.0, 0)
+        bool idle(uint32_t anim) override {
+            if (!o->groundRequestIdle({false, false, false, anim != 0, anim ? anim : 0xffffffffu, nullptr, 1.0f, false,
+                                       false, false, false, 0.0f, false}))
+                return false;
             o->mountNext_ = MountNext::Ground;
             return true;
         }
-        bool land(uint32_t, uint8_t) override {
+        // TM +0x70 TransitionRun(type, 0, 0, 0, anim, anim, 0x6c5e4010, 0.0, 0, 0, 0.0)
+        bool move(uint8_t type, uint32_t anim) override {
+            if (!o->groundRequestRun({type, false, false, false, anim, anim, 0x6c5e4010, 0.0f, false, 0, 0.0f}))
+                return false;
+            o->mountNext_ = MountNext::Ground;
+            return true;
+        }
+        bool strafe(bool) override { return false; }  // STAND-IN: HeroStateStrafeStand is not hosted
+        bool fall() override { return o->sprintMountHost_.fall({0.0f, 0.0f, 0.0f}, true); }
+        // Data 0x1365e90 with +0x40 -5, +0x44 1, +0x48 anim, +0x4c byte 1, +0x33 f33.
+        bool landIdle(uint32_t anim, uint8_t f33) override {
+            st::JumpLandIdleData d = st::MakeJumpLandIdleData(0);
+            d.vy = -5.0f;
+            d.fallDist = 1.0f;
+            d.anim = anim;
+            d.type = 1;
+            d.idle.stance = int8_t(f33);
+            o->ground_->request(d);
+            o->mountNext_ = MountNext::Ground;
+            return true;
+        }
+        // Data 0x12e5f60 with +0x46 |= 0x40, +0x48 anim, +0x4c 1, +0x50 -5, +0x58 byte 1, +0x45 f45.
+        bool land(uint32_t anim, uint8_t f45) override {
+            st::JumpLandData d = st::MakeJumpLandData(0);
+            d.run05[0x46 - 5] |= 0x40;
+            d.anim = anim;
+            d.fallDist = 1.0f;
+            d.vy = -5.0f;
+            d.type = 1;
+            st::JumpLandF45(d) = f45;
+            o->ground_->request(d);
             o->mountNext_ = MountNext::Ground;
             return true;
         }
@@ -3211,8 +3252,7 @@ private:
             case BeamNext::PointLaunch: launchEnter(); return;
             case BeamNext::Ground:
                 air_.stateChanged(now_);
-                grounded_ = true;
-                move_ = Move::Fall;
+                groundEnter();
                 return;
             case BeamNext::Down: downEnter(true); return;
             case BeamNext::None: break;
@@ -3264,9 +3304,15 @@ private:
             throw std::logic_error("web zip result");
         }
         void addLock(uint32_t index, uint32_t set, float time) override { o->addLock(index, set, time); }
-        // HeroStateRun: GTA's locomotion takes Trevor, facing the request's direction.
+        // The walk-off's HeroStateRun data (0x1204a40): constructor 0x1301d00, 0x1302190 (+0x33 speed, dword +0x37 type),
+        // +0x3f speed, +0x43 0x13020c0(dir; the host's mover has no platform entity), flags 0; Run's OnEnter decodes +0x43.
         bool run(const st::BeamRunRequest& r) override {
-            o->forward_ = normalized(Vec3{r.dir.x, 0.0f, r.dir.z});
+            st::RunEnterData d = st::MakeRunEnterData();
+            d.forcedTime = r.speed;
+            d.forcedGait = int8_t(r.type);
+            d.timer = r.speed;
+            d.dir = msm2::UnitVectorUnpack(msm2::UnitVectorPack(r.dir));
+            o->ground_->request(d);
             o->beamNext_ = BeamNext::Ground;
             return true;
         }
@@ -3328,21 +3374,20 @@ private:
         kickMotion();
     }
 
-    // STAND-IN for the melee base CheckTransitions: the kick ends at its AllowHeroTransitionEvent into the host's
-    // Fall (TransitionFall's default request), or on landing.
+    // STAND-IN for the melee base CheckTransitions 0x1249e80: the kick ends at its AllowHeroTransitionEvent into the
+    // host's Fall (TransitionFall's default request). On the ground (mover +0x6dc >= 0) 0x1249e80 requests
+    // HeroStateMeleeLand 0xb23b6c0 / HeroStateMeleeLandIdle 0xb23b7c0 (or a jump); none of them is ported.
     void kickFrame() {
-        const bool landed = vel_.y <= 0 && groundAbove_ < 0.3f;
-        if (!kick_.transitionAllowed() && !landed) {
+        if (!(moverFull().contactTime < 0.0f))
+            throw std::logic_error("swing kick on the ground: melee CheckTransitions 0x1249e80 and HeroStateMeleeLand / "
+                                   "HeroStateMeleeLandIdle are not ported");
+        if (!kick_.transitionAllowed()) {
             kickMotion();
             return;
         }
         kick_.exit(kickFrameIn(), *world_);
         air_.stateChanged(now_);
         move_ = Move::Fall;
-        if (landed) {
-            grounded_ = true;
-            return;
-        }
         stateChange(ZipState::Fall);
         air_.enterFall(airFrame(), nullptr);
         airMotion();
@@ -3567,8 +3612,7 @@ private:
                 return;
             }
             case GlideNext::Land:
-                grounded_ = true;
-                move_ = Move::Fall;
+                groundEnter();
                 return;
             case GlideNext::None: break;
         }
@@ -3669,11 +3713,38 @@ private:
         glideNext_ = GlideNext::Fall;
         return true;
     }
-    bool landIdle(const msm2::abilities::WingsLandIdle&) override {
+    // 0x143d9d0's RequestTransition data (constructors 0x1365e90 / 0x12e5f60) with the fields of its request.
+    bool landIdle(const msm2::abilities::WingsLandIdle& r) override {
+        st::JumpLandIdleData d = st::MakeJumpLandIdleData(0);
+        d.vy = r.f40;
+        d.fallDist = r.f44;
+        d.anim = r.hash48;
+        d.idle.stance = int8_t(r.f33);
+        if (r.settled) {
+            const uint32_t f4c = 0x101000c;
+            std::memcpy(&d.type, &f4c, 4);
+            d.f51 = 1;  // +0x50 word 0x100
+        } else {
+            d.type = 0xb;
+            d.f4f = 1;
+        }
+        ground_->request(d);
         glideNext_ = GlideNext::Land;
         return true;
     }
-    bool land(const msm2::abilities::WingsLand&) override {
+    // +0x43 is 0x13020c0(data, &dir, no platform entity); +0x3f the Run timer.
+    bool land(const msm2::abilities::WingsLand& r) override {
+        st::JumpLandData d = st::MakeJumpLandData(0);
+        d.fallDist = r.f4c;
+        d.vy = r.f50;
+        d.speed = r.f54;
+        d.type = r.f58;
+        st::JumpLandF45(d) = r.f45;
+        const uint16_t packed = msm2::UnitVectorPack(r.dir);
+        std::memcpy(d.run05 + (0x43 - 5), &packed, 2);
+        std::memcpy(d.run05 + (0x3f - 5), &r.f3f, 4);
+        d.anim = r.hash48;
+        ground_->request(d);
         glideNext_ = GlideNext::Land;
         return true;
     }
@@ -3973,8 +4044,28 @@ private:
     float LandingLead() override { return 0; }
     void LandingPredict(float, float) override {}
     bool LandingIdle(float, float) override { return false; }
-    bool RequestLandIdle(const st::LandIdleData&) override { return landReq_ = true; }
-    bool RequestLand(const st::LandData&) override { return landReq_ = true; }
+    // 0x1330070 step 8: RequestTransition 0x119fac0 with the constructors' data 0x1365e90 / 0x12e5f60 and these fields.
+    bool RequestLandIdle(const st::LandIdleData& r) override {
+        st::JumpLandIdleData d = st::MakeJumpLandIdleData(0);
+        d.vy = r.vy;
+        d.fallDist = r.f44;
+        d.anim = r.hash;
+        std::memcpy(&d.type, &r.flags, 4);  // +0x4c dword: type, +0x4d, +0x4e, +0x4f
+        std::memcpy(&d.f50, &r.f50, 2);
+        d.idle.stance = int8_t(r.f33);
+        ground_->request(d);
+        return landReq_ = true;
+    }
+    bool RequestLand(const st::LandData& r) override {
+        st::JumpLandData d = st::MakeJumpLandData(0);
+        d.fallDist = r.f4c;
+        d.vy = r.f50;
+        d.speed = r.f54;
+        d.type = r.f58;
+        st::JumpLandF45(d) = r.f45;
+        ground_->request(d);
+        return landReq_ = true;
+    }
     void ProcessorFlags(uint8_t* f2e1, uint8_t* f2e2) override {
         *f2e1 = proc_[0x2e1];
         *f2e2 = proc_[0x2e2];
@@ -4155,8 +4246,7 @@ private:
                 return;
             case SlingNext::Ground:
                 air_.stateChanged(now_);
-                grounded_ = true;
-                move_ = Move::Fall;
+                groundEnter();
                 return;
             case SlingNext::None: break;
         }
@@ -4180,8 +4270,11 @@ private:
             return true;
         }
         void zipLockout(float t) override { o->zip_.lockout(t, false); }
-        // STAND-IN for TransitionIdle 0x1103080: GTA's ground takes the hero back.
+        // HTM +0x68 TransitionIdle(1, 0, 0, 1, 0x1e6e13d8, 0, 1.0, 0, 0, 0, 1, 0.0, 0)
         bool idle() override {
+            if (!o->groundRequestIdle({true, false, false, true, 0x1e6e13d8, nullptr, 1.0f, false, false, true, false, 0.0f,
+                                       false}))
+                return false;
             o->slingNext_ = SlingNext::Ground;
             return true;
         }
@@ -4218,18 +4311,41 @@ private:
             pos_ = xyz(xf_.r[3]);
             forward_ = pedForward(xf_);
         }
+        if (idle) ground_->request(*idle);
+        else if (run) ground_->request(*run);
+        else ground_->request(*roll);
+        groundEnter();
+    }
+
+    // TM +0x68 TransitionIdle / +0x70 TransitionRun from a traversal state's CheckTransitions, at the actor of the call.
+    bool groundRequestIdle(const st::TransitionIdleArgs& a) {
+        hostMover_.actor = xf_;
+        return ground_->requestIdle(groundFrameIn(), a, nativeGroundHost_);
+    }
+    bool groundRequestRun(const st::TransitionRunArgs& a) {
+        hostMover_.actor = xf_;
+        return ground_->requestRun(groundFrameIn(), a, nativeGroundHost_);
+    }
+
+    // The ground state HostGround holds the request for, entered after the requesting state's OnExits ran.
+    void groundEnter() {
         move_ = Move::Ground;
         onGround_ = true;
         hostMover_.actor = xf_;
         hostMover_.frameDt(dt_);
-        const GroundFrame f = groundFrameIn();
-        if (idle) ground_->enterLanding(f, *idle, nativeGroundHost_);
-        else if (run) ground_->enterLanding(f, *run, nativeGroundHost_);
-        else ground_->enterLanding(f, *roll, nativeGroundHost_);
+        ground_->enterRequested(groundFrameIn(), nativeGroundHost_);
         stateChange(groundZipState());
         xf_ = hostMover_.actor;
         forward_ = pedForward(xf_);
         disp_ = moverFull().queued - pos_;
+        groundHandBack();
+    }
+
+    // Phase 1 borrows MSM2's ground states only until they reach Idle or Run; there GTA locomotion takes over.
+    void groundHandBack() {
+        if (!nativeGround_ &&
+            (ground_->state() == HostGround::State::Idle || ground_->state() == HostGround::State::Run))
+            grounded_ = true;
     }
 
     st::GroundJumpWorld groundJumpWorld() {
@@ -4308,20 +4424,21 @@ private:
         hostMover_.frameDt(dt_);
         const HostGround::State before = ground_->state();
         const GroundFrame f = groundFrameIn();
-        const bool alive = before == HostGround::State::None
-                               ? ground_->enterIdle(f, {true, false, false, false, 0xffffffff, nullptr, 1.0f, false,
-                                                       false, false, false, 0.0f, false}, nativeGroundHost_)
-                               : ground_->frame(f, nativeGroundHost_);
+        bool alive;
+        if (before == HostGround::State::None) {
+            alive = ground_->requestIdle(f, {true, false, false, false, 0xffffffff, nullptr, 1.0f, false, false, false,
+                                             false, 0.0f, false}, nativeGroundHost_);
+            if (alive) ground_->enterRequested(f, nativeGroundHost_);
+        } else {
+            alive = ground_->frame(f, nativeGroundHost_);
+        }
         if (alive) {
             if (before != ground_->state()) stateChange(groundZipState());
             // Idle/Run already called MoverStandard_Move/Face/Hold. Keep the queued position and its turn.
             xf_ = hostMover_.actor;
             forward_ = pedForward(xf_);
             disp_ = moverFull().queued - pos_;
-            // Phase 1 borrows charged Idle and the landings (JumpLand, JumpLandIdle, RollLand); their native exit to
-            // Idle/Run restores GTA locomotion.
-            if (!nativeGround_ && (ground_->state() == HostGround::State::Idle ||
-                                   ground_->state() == HostGround::State::Run)) grounded_ = true;
+            groundHandBack();
             return;
         }
         onGround_ = false;

@@ -23,6 +23,7 @@
 #include "msm2/state.h"
 #include "msm2/state_idle.h"
 #include "msm2/state_jump_land_idle.h"
+#include "msm2/state_run_request.h"
 #include "msm2/state_anim_motion.h"
 #include "msm2/tracker.h"
 #include "tminput.h"
@@ -94,11 +95,18 @@ public:
     ~HostGround();
     // Mode entry: no ground state.
     void reset();
-    // HeroStateIdle from another state's TM +0x68 TransitionIdle 0x1103080; false when it declined.
-    bool enterIdle(const GroundFrame& f, const msm2::state::TransitionIdleArgs& a, GroundHost& h);
-    void enterLanding(const GroundFrame& f, const msm2::state::JumpLandIdleData& data, GroundHost& h);
-    void enterLanding(const GroundFrame& f, const msm2::state::JumpLandData& data, GroundHost& h);
-    void enterLanding(const GroundFrame& f, const msm2::state::AnimMotionData& data, GroundHost& h);
+    // Another state's CheckTransitions (or the mode entry) requesting a ground state: TM +0x68 TransitionIdle
+    // 0x1103080 and TM +0x70 TransitionRun 0x1103340 (false when they declined; f.tm and the mover's actor as at the
+    // call), or RequestTransition 0x119fac0 with the state's data: HeroStateJumpLandIdle 0xb250bc0, HeroStateJumpLand
+    // 0xb246af0, HeroStateRollLand 0xb248310. The requested state enters with enterRequested, after the requesting
+    // state's OnExits.
+    bool requestIdle(const GroundFrame& f, const msm2::state::TransitionIdleArgs& a, GroundHost& h);
+    bool requestRun(const GroundFrame& f, const msm2::state::TransitionRunArgs& a, GroundHost& h);
+    void request(const msm2::state::RunEnterData& data);  // HeroStateRun 0xb248790
+    void request(const msm2::state::JumpLandIdleData& data);
+    void request(const msm2::state::JumpLandData& data);
+    void request(const msm2::state::AnimMotionData& data);
+    void enterRequested(const GroundFrame& f, GroundHost& h);
     // One frame of the active state. false: it was left through `h` and nothing else of it ran.
     bool frame(const GroundFrame& f, GroundHost& h);
     uint32_t macro() const;  // HeroMacroState flags written by the hosted processors

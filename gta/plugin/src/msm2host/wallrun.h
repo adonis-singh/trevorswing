@@ -65,7 +65,9 @@
 #include "msm2/mover.h"
 #include "msm2/state.h"
 #include "msm2/state_fall_enter.h"
+#include "msm2/state_idle.h"
 #include "msm2/state_mount.h"
+#include "msm2/state_run_request.h"
 #include "msm2/wallcorner.h"
 #include "msm2/wallhunter.h"
 #include "msm2/wallrun.h"
@@ -196,11 +198,12 @@ public:
     // HTM +0x300 0x1113130(tm, &d, 0, 0, 0) from TryTopMount (HostMount::mount); true when the host took it.
     virtual bool mount(const msm2::state::MountTarget& d) = 0;
     // TopMount's exits at its clip's end, in this order: HTM +0x2a8 TransitionGroundJump 0x110f620(tm, 0, 0, null,
-    // null, 0.2), +0x70 HeroStateRun 0x1103340(tm, 1, ...), +0x68 HeroStateIdle 0x1103080(tm, 1, ...); true when the
-    // host took it.
+    // null, 0.2), +0x70 TransitionRun 0x1103340, +0x68 TransitionIdle 0x1103080; WallRunMove's TryRun / TryIdle are
+    // the same two requests with their own arguments (HostGround::requestRun / requestIdle). True when the host took
+    // it; the wall run's OnExit runs, then the requested ground state enters.
     virtual bool groundJump() = 0;
-    virtual bool run() = 0;
-    virtual bool idle() = 0;
+    virtual bool run(const msm2::state::TransitionRunArgs& a) = 0;
+    virtual bool idle(const msm2::state::TransitionIdleArgs& a) = 0;
 };
 
 class HostWallRun {

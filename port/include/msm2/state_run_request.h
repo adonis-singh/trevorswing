@@ -39,6 +39,8 @@ struct TransitionRunEnv {
   virtual bool Request(const RunEnterData& d) = 0;  // [tm+0x50] vf+0x50(0xb248790, &d)
 };
 
+// The HeroStateRun data constructor 0x1301d00: clips 0xccf0abb4 / 0xccf0abb4 / 0x6c5e4010, gait -1, gait set -1.
+RunEnterData MakeRunEnterData();
 // stickMin: 0x99c1820 (0.02).
 bool TransitionRun(const TransitionRunArgs& a, const TransitionManager& tm, float stickMin, TransitionRunEnv& env);
 

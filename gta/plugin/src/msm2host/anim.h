@@ -42,11 +42,10 @@ public:
     // While swinging and in the Jump / Fall states, plays swing.current(); other states keep GTA-side one-shots and
     // never read the graph clips.
     void update(const AnimState& a, const GraphSwingAnim& swing);
-    // STAND-IN for the landing of the ground exits that do not enter a hosted landing state (zip, wings, wall run and
-    // crawl, perch, mount, vault, swing kick, slingshot; a Jump / Fall landing runs MSM2's JumpLand, JumpLandIdle or
-    // RollLand on the graph and hands back from its Idle / Run): land_tocrouch cut in (the hand-back cleared GTA's
-    // tasks, so GTA's idle pose is all there is to blend from; the clip starts at the impact), then GTA locomotion
-    // takes over when it ends.
+    // STAND-IN for the landing of the wall crawl's ground exit (HostWallCrawl's ground(), not a hosted ground state
+    // yet; every other ground exit enters the ground state MSM2 requests and hands back from its Idle / Run):
+    // land_tocrouch cut in (the hand-back cleared GTA's tasks, so GTA's idle pose is all there is to blend from; the
+    // clip starts at the impact), then GTA locomotion takes over when it ends.
     void land();
     // Any other handback: stop the traversal clip.
     void stop();

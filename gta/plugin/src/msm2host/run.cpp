@@ -589,13 +589,17 @@ struct HostRun::Impl::DriverEnv final : st::RunLifeEnv, st::RunTransitionsEnv, s
 
 namespace {
 st::RunEnterData landRunData(const st::JumpLandData& data) {
-    // JumpLanding/FallLanding construct Run's data with no forced direction; fields retain their recorded bytes.
+    // Fields retain their recorded bytes; the packed direction +0x43 (0x13020c0, set by the wings landing) decoded as
+    // TransitionRun's when the timer +0x3f runs.
     const uint8_t* b = reinterpret_cast<const uint8_t*>(&data);
     st::RunEnterData d{};
     const auto read = [&](auto& out, size_t off) { std::memcpy(&out, b + off, sizeof out); };
     read(d.startClip, 0x23); read(d.clip2a8, 0x27); read(d.turnClip, 0x2b); read(d.idleAnim, 0x2f);
     read(d.forcedTime, 0x33); read(d.forcedGait, 0x37); read(d.forcedSprint, 0x3b); read(d.timer, 0x3f);
     read(d.gaitIndex, 0x45); read(d.flags, 0x46);
+    uint16_t packed;
+    read(packed, 0x43);
+    if (d.timer > 0.0f) d.dir = msm2::UnitVectorUnpack(packed);
     return d;
 }
 }  // namespace

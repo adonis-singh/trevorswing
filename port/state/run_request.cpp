@@ -2,6 +2,15 @@
 
 namespace msm2::state {
 
+RunEnterData MakeRunEnterData() {
+  RunEnterData d{};
+  d.startClip = d.clip2a8 = 0xccf0abb4;
+  d.turnClip = 0x6c5e4010;
+  d.forcedGait = -1;
+  d.gaitIndex = -1;
+  return d;
+}
+
 bool TransitionRun(const TransitionRunArgs& a, const TransitionManager& tm, float stickMin, TransitionRunEnv& env) {
   if (tm.f7c0 >> 4 & 1) return false;
   if (env.MoverHeld()) return false;
@@ -13,12 +22,7 @@ bool TransitionRun(const TransitionRunArgs& a, const TransitionManager& tm, floa
   }
   const bool stick = !(sf(stickMin) >= sf(tm.f7d4)) && env.StickGate(TmGet<Vec3>(tm, 0x760));
   if (!stick && !a.force) return false;
-  // 0x1301d00
-  RunEnterData d{};
-  d.startClip = d.clip2a8 = 0xccf0abb4;
-  d.turnClip = 0x6c5e4010;
-  d.forcedGait = -1;
-  d.gaitIndex = -1;
+  RunEnterData d = MakeRunEnterData();
   uint16_t f = 0;
   if (mode == 2 && env.HasGraph() && env.GraphTag(0x6341694) == 0xdbbbceafu) mode = 3;
   if (mode > 1) f |= 1;

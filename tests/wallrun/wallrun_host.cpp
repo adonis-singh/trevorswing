@@ -228,11 +228,11 @@ struct Host final : WallRunHost {
     groundJumps++;
     return false;
   }
-  bool run() override {
+  bool run(const st::TransitionRunArgs&) override {
     runs++;
     return true;
   }
-  bool idle() override {
+  bool idle(const st::TransitionIdleArgs&) override {
     idles++;
     return true;
   }
