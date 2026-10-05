@@ -8,6 +8,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(dirname "$HERE")"
 export GTA="${GTA_DIR:-$HOME/Games/GTAV}" HERE REPO
+export DOTNET="$REPO/data/tools/dotnet10/dotnet"   # project-local .NET 10 runtime (no system dotnet)
 JOBS="${1:-3}"
 W="$REPO/data/gta/world"
 mkdir -p "$W"
@@ -23,8 +24,8 @@ tile() {  # tile <x> <y>: the tile [x, x + 1500) x [y, y + 1500), on the 3 cores
         export TS_GTA_DATA="$d" OMP_NUM_THREADS=3 OPENBLAS_NUM_THREADS=3
         run() { taskset -c "$cpus" nice -n 10 "$@" >> "$d/log" 2>&1 || exit 1; }
         cd "$HERE"
-        run dotnet cwextract/bin/Release/net10.0/cwextract.dll "$GTA" "$d/collision" "${r[@]}" 3.0
-        run dotnet cwextract/bin/Release/net10.0/cwextract.dll "$GTA" "$d/collision_props" "${r[@]}" 0.3
+        run "$DOTNET" cwextract/bin/Release/net10.0/cwextract.dll "$GTA" "$d/collision" "${r[@]}" 3.0
+        run "$DOTNET" cwextract/bin/Release/net10.0/cwextract.dll "$GTA" "$d/collision_props" "${r[@]}" 0.3
         run .venv/bin/python render.py heightmap
         run .venv/bin/python features.py
         run .venv/bin/python gen_volumes_v1.py npz
