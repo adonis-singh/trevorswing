@@ -17,8 +17,8 @@
 // Hand pose (no input, 80 frames): BeamIdle's hand-pose ray (0x1209580, a ray 0.15 m ahead of the hero from 0.1 m
 // above to 0.1 m below) over the street finds no surface under the hands, so vf23 plays LedgePerch_ToPointPerch
 // 0xee09575 with the graph's Perch_Grip 0x67421fec at 1 and then LedgePerch_Idle 0x90f34330 at Perch_Grip 1 (the
-// point perch's grip, baked clip ledgeperch_idle_x10000); on a roof (the half space below the perch point) the ray
-// hits and LedgePerch_Idle keeps Perch_Grip 0 (ledgeperch_idle_x0) throughout.
+// point perch's grip, baked column ledgeperch_idle_x10000_l*); on a roof (the half space below the perch point) the ray
+// hits and LedgePerch_Idle keeps Perch_Grip 0 (ledgeperch_idle_x0_l*) throughout.
 // Usage: perch_takeoff_host <data/gta/tuning/<tuning>.tst> <data/anim/graph> <gta_ledgepaths.tslp>
 #include <algorithm>
 #include <cmath>
@@ -222,15 +222,16 @@ void handPose(bool roof, const char* tuning, const char* graph, const Perch& per
     const float grip = anim.hero().Var(kPerchGrip);
     const uint32_t wantCls = !roof && i < kPointIdleFrame ? kToPointPerch : kLedgePerchIdle;
     const bool shown = roof || i > kPointIdleFrame;  // LedgePerch_Idle is the clip shown
-    const char* wantClip = roof ? "ledgeperch_idle_x0" : "ledgeperch_idle_x10000";
-    // The heaviest clip of the blend: the graph clamps the 1-D blend's input to its top range end - 1e-5 (0x28dc4e0),
-    // so Perch_Grip 1 plays ledgeperch_idle_x10000 at 0.99999 and x0 at 1e-5.
-    const int top = int(std::max_element(c.weights, c.weights + 3) - c.weights);
-    const bool ok = cls == wantCls && grip == (roof ? 0.0f : 1.0f) &&
-                    (!shown || (c.clips[top] == wantClip && c.weights[top] > 0.9999f));
+    // The Perch_Grip column of LedgePerch_Idle's grid (its Y is Aim_Vertical: clips <column>_l<bp>) holding the blend:
+    // the graph clamps the 1-D blend's input to its top range end - 1e-5 (0x28dc4e0), so Perch_Grip 1 puts 0.99999 on
+    // the x10000 column and 1e-5 on x0.
+    const std::string wantColumn = roof ? "ledgeperch_idle_x0_l" : "ledgeperch_idle_x10000_l";
+    float column = 0.0f;
+    for (int k = 0; k < 3; k++) column += c.clips[k].rfind(wantColumn, 0) == 0 ? c.weights[k] : 0.0f;
+    const bool ok = cls == wantCls && grip == (roof ? 0.0f : 1.0f) && (!shown || column > 0.9999f);
     if (!ok) {
-      std::fprintf(stderr, "%s frame %d: class %08x Perch_Grip %g clip %s %g\n", what, i, cls, grip,
-                   c.clips[top].c_str(), c.weights[top]);
+      std::fprintf(stderr, "%s frame %d: class %08x Perch_Grip %g clips %s %s %s, column %s weight %g\n", what, i,
+                   cls, grip, c.clips[0].c_str(), c.clips[1].c_str(), c.clips[2].c_str(), wantColumn.c_str(), column);
       std::abort();
     }
   }

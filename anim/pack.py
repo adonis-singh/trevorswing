@@ -99,7 +99,14 @@ def ycdtool(*args: str) -> None:
     subprocess.run([*YCDTOOL, *args], check=True)
 
 
+# GTA hangs at the Trevor switch with a 143,189,016-byte trevorswing@class.ycd (claude-perchik, 2026-10-05); 133,077,573
+# loaded: a dictionary past 128 MiB (134,217,728) is refused here.
+DICT_LIMIT = 128 << 20
+
+
 def build(ycds: list[Path]) -> Path:
+    for y in ycds:
+        assert y.stat().st_size < DICT_LIMIT, f"{y}: {y.stat().st_size} bytes, GTA's limit is {DICT_LIMIT}"
     shutil.rmtree(BUILD, ignore_errors=True)
     BUILD.mkdir(parents=True)
     (BUILD / "setup2.xml").write_text(SETUP2)

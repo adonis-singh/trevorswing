@@ -31,11 +31,12 @@ checks), animgraph: entity joints 18140/18416 bit-exact (head 18130/18416), ever
 
 ## 2026-10-05 The class bake in several dictionaries; all aim grids baked
 
-CodeWalker's ResourceBuilder.Build failed on one 8427-clip dictionary: ResourceBuilder.cs:596 reads the system stream
-into a buffer sized by its page flags, which describe fewer pages than the blocks fill. anim/bake_classes.py now fills
-dictionaries trevorswing@class0, 1, ... in class order, a new one when the next class would take the current one past
-DICT_FRAMES (250,000 frames; the last single dictionary held 270k), and builds each as soon as it is full (memory stays
-one dictionary's). peter_clips.tsv gets an 11th column, the class's dictionary. The aim grid is no longer limited to
+CodeWalker's ResourceBuilder.Build failed on one 8427-clip dictionary (ResourceBuilder.cs:596 reads the system stream
+into a buffer sized by its page flags, which describe fewer pages than the blocks fill), and GTA hangs at the Trevor
+switch with the 143,189,016-byte trevorswing@class.ycd of 4667871fa + Perch_Grip (claude-perchik; 133,077,573 loaded):
+GTA's 128 MiB resource limit. anim/bake_classes.py now fills dictionaries trevorswing@class0, 1, ... in class order, a
+new one when the next class would take the current one past DICT_FRAMES (160,000 frames, ~95 MB), and builds each as
+soon as it is full (memory stays one dictionary's); anim/pack.py refuses a dictionary of 128 MiB or more. peter_clips.tsv gets an 11th column, the class's dictionary. The aim grid is no longer limited to
 AimModeIdle and the web zips: every class whose 1-D blend input (or select) is Aim_Horizontal, or whose blend input or
 clip phase is Aim_Vertical, is baked on its grid (43 classes: idles, perches, slings, Dual_Aim_*, crawl aims, ...).
 
@@ -44,7 +45,9 @@ dictionary per clip (TASK_SCRIPTED_ANIMATION's ANIM_DATA has one per priority); 
 trevorswing@land and every dictionary peter_clips.tsv names (GraphSwingAnim::bakedDicts). main.cpp's anim_blend probe
 passes its one dictionary three times.
 
-Result: 800 classes, 9438 clips in 3 dictionaries (145, 134, 126 MB). Regenerate (outputs under data/ are gitignored):
+Result (on main with Perch_Grip, which X_GRID now orders before Aim_Horizontal so LedgePerch_Idle keeps its grip on X
+and Aim_Vertical on Y): 800 classes, 9421 clips in 6 dictionaries (75.6, 90.8, 64.6, 43.2, 108.2, 17.8 MB), installed in
+data/ 12:23; perch_takeoff_host checks the Perch_Grip column (x0_l* / x10000_l*) now that LedgePerch_Idle has a Y grid. Regenerate (outputs under data/ are gitignored):
 ```
 data/venv/bin/python anim/graph_data.py peter          # data/anim/graph/peter.tsag (seconds)
 data/venv/bin/python anim/graph_data.py miles

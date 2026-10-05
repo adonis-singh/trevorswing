@@ -23,8 +23,8 @@ kFallMode, kAwareness, ...).
 
 Writes the dictionaries data/anim/ycd/trevorswing@class<n>.ycd (clips <lower-case class>[_v<variant>][_x<X>][_l<Y>],
 grid values in basis points; a class's clips in one dictionary, classes in bake order, a new dictionary when the next
-class would take one past DICT_FRAMES frames: CodeWalker's ResourceBuilder.Build cannot pack 566k frames in one
-resource, ResourceBuilder.cs:596 reads past the system pages its page flags describe) and
+class would take one past DICT_FRAMES frames: GTA hangs on a 143 MB dictionary (anim/pack.py refuses 128 MiB), and
+CodeWalker's ResourceBuilder.Build cannot pack 566k frames in one resource) and
 data/anim/graph/peter_clips.tsv: class hash, clip prefix, phase variable hash (0 = layer time), frames, X variable hash
 (0 = none), X grid values, Y variable hash (0 = none), Y grid values, clip variants ("-" = no clip group; else
 ";"-separated <suffix>:<group key>=<clip key>,... with the clips' prefix <clip prefix>_v<suffix>), 1 if X is an int
