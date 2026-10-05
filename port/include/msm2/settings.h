@@ -21,7 +21,9 @@ struct EngineSettingsDefaults {const char* archiveTocPath;const char* archiveMan
 struct alignas(8) RenderSettings {uint8_t b[0x2d8]{};};  //a000690, native title+158/context+2d0
 struct RenderSettingsDefaults {const char* windowTitle;};
 struct alignas(4) AssetTypeSettings {uint8_t b[8]{};};  //9ffc910,MaxCount+0/AutoReloadEnable+4
-struct alignas(8) AssetManagerSettings {uint8_t b[0x170]{};};  //9ffca60, actual context+168
+struct alignas(8) AssetManagerSettings {uint8_t b[0x170]{};};
+struct alignas(4) EngineAmortizationSettings {uint8_t b[0x24]{};};  //9ffb8b0, no context; c142958
+struct alignas(8) EngineDebugSettings {uint8_t b[0x60]{};};  //9ffbf10, context+58; c142f40  //9ffca60, actual context+168
 struct alignas(8) HeapTemplate {uint8_t b[0x60]{};};  //a024ee0, name+0/context+58
 struct alignas(8) EngineAllocatorSettings {uint8_t b[0x2d8]{};};  //9ffbdc0, seven templates/context+2d0
 struct alignas(8) AllocationLimit {uint8_t b[0x20]{};};  //a025ae0, name+0/size+10/context+18
@@ -300,6 +302,12 @@ void ClearEngineSettings(EngineSettings&,AssetSettingsEnv&);  //2fdc620;five can
 void DefaultEngineSettings(EngineSettings&,const EngineSettingsDefaults&,AssetSettingsEnv&);  //2fdce20
 bool ResetEngineSettings(EngineSettings&,const EngineSettingsDefaults&,AssetSettingsEnv&);  //2fdc8e0
 bool InitializeEngineSettings(EngineSettings&,void* context,const EngineSettingsDefaults&,AssetSettingsEnv&);  //2fdaf70
+EngineAmortizationSettings* ConstructEngineAmortizationSettings(EngineAmortizationSettings&);  //2fda7a0
+bool ResetEngineAmortizationSettings(EngineAmortizationSettings&);  //2fda660 (DDL+d8; no +100 initializer)
+EngineDebugSettings* ConstructEngineDebugSettings(EngineDebugSettings&);  //2fdac90 (static 291bd0 is the same)
+//30c8730: scalar file set {text+0 owned by the context heap, length+8, hash+c}; 30986a0 releases the old text.
+void SetFileSet(void* field,const char* text,uint32_t length,uint64_t hash,void* context,AssetSettingsEnv&);
+bool InitializeEngineDebugSettings(EngineDebugSettings&,void* heap,AssetSettingsEnv&);  //2fdafb0 -> 2fdc7f0 -> 2fdda10
 RenderSettings* ConstructRenderSettings(RenderSettings&);  //2fece80; masks/title/context only
 void ClearRenderSettings(RenderSettings&,AssetSettingsEnv&);  //2fed0f0
 void DefaultRenderSettings(RenderSettings&,const RenderSettingsDefaults&,AssetSettingsEnv&);  //2ff3760

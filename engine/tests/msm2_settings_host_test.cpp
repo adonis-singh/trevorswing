@@ -6,6 +6,10 @@
 #include "msm2/assets.h"
 #include "msm2/strings.h"
 #include "msm2/object_allocation.h"
+#include "msm2/asset_queue_identity.h"
+#include <asm/prctl.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #include "pe.h"
 #include "tse/platform_sync.h"
 #include <array>
@@ -114,14 +118,22 @@ int main() {
         exe.patch_jump(0x3151b60,reinterpret_cast<void*>(&Fatal));
         auto* nativeHeap=reinterpret_cast<msm2::settings::Heap*>(exe.at(0xc1b3870));
         reinterpret_cast<void*(MSABI*)(void*)>(exe.at(0x312bc80))(nativeHeap);
-        const std::array<uint32_t,6> descriptors{0xa0031d8,0x9ffcba8,0x9ffc078,0xa025f88,0x9ffc058,0xa002608};
-        const std::array<uint32_t,6> constructors{0x2ff7490,0x2fdfe50,0x2fdb0c0,0x316aa90,0x2fdae50,0x2fece80};
-        std::array<msm2::settings::Container*,6> containers;
+        const std::array<uint32_t,8> descriptors{0xa0031d8,0x9ffcba8,0x9ffc078,0xa025f88,0x9ffc058,0xa002608,0x9ffba18,0x9ffc098};
+        const std::array<uint32_t,8> constructors{0x2ff7490,0x2fdfe50,0x2fdb0c0,0x316aa90,0x2fdae50,0x2fece80,0x2fda7a0,0x2fdac90};
+        std::array<msm2::settings::Container*,8> containers;
+        // EngineDebug's 2fdda10 keeps the clearinghouse path hash in a function-local static (c142fa0 under guard
+        // c142fa8, epoch gs:[58][_tls_index]+160): give this thread a TEB past the guard with the static's value set.
+        static std::array<uint8_t,0x200> tlsBlock{};static std::array<uint64_t,8> tlsArray{};static std::array<uint8_t,0x100> teb{};
+        tlsArray[exe.ref<uint32_t>(0xc349cf0)]=uintptr_t(tlsBlock.data());Write<int32_t>(tlsBlock.data()+0x160,0x7fffffff);
+        Write(teb.data()+0x58,tlsArray.data());
+        Require(!syscall(SYS_arch_prctl,ARCH_SET_GS,teb.data()),"arch_prctl gs");
+        {uint64_t hash;msm2::assets::PathIdentity(&hash,"configs\\system\\system_error_clearinghouse.config");
+         exe.ref<uint64_t>(0xc142fa0)=hash;exe.ref<int32_t>(0xc142fa8)=1;}
         for(size_t i=0;i<containers.size();++i) {
             containers[i]=reinterpret_cast<msm2::settings::Container*>(exe.at(descriptors[i]));
             reinterpret_cast<void*(MSABI*)(void*)>(exe.at(constructors[i]))(containers[i]->object);
         }
-        for(uint32_t rva:{0xa003090,0x9ffca60,0x9ffc910,0x9ffbdc0,0xa024ee0,0xa025c30,0xa025ae0,0x9ffbc70,0x9ffbb20,0xa000690,0xa00ba90,0xa00bd30})
+        for(uint32_t rva:{0xa003090,0x9ffca60,0x9ffc910,0x9ffbdc0,0xa024ee0,0xa025c30,0xa025ae0,0x9ffbc70,0x9ffbb20,0xa000690,0xa00ba90,0xa00bd30,0x9ffb8b0,0x9ffbf10})
             reinterpret_cast<void(MSABI*)(void*,void*)>(exe.at(0x30bc4c0))(nullptr,exe.at(rva));
         for(auto* container:containers)
             reinterpret_cast<void(MSABI*)(msm2::settings::Container*)>(exe.at(0x3154750))(container);
@@ -177,6 +189,13 @@ int main() {
         Require(actual.renderEnable()==Read<uint8_t>(static_cast<uint8_t*>(containers[5]->object)),"actual Render enabled input differs");
         Require(actual.modelSubsetGpuRegistrySize()==Read<int32_t>(static_cast<uint8_t*>(containers[5]->object)+0x20),"actual Model subset input differs");
         comparison.checks+=2;
+        comparison.Same("EngineAmortization",containers[6]->object,&actual.amortization(),sizeof actual.amortization());
+        auto expectedDebug=Read<msm2::settings::EngineDebugSettings>(containers[7]->object);
+        {const auto* a=Read<const char*>(expectedDebug.b+0x18);const auto* b=Read<const char*>(actual.debug().b+0x18);
+         Require(a && b && a!=b && !std::strcmp(a,b),"EngineDebug clearinghouse path text differs");++comparison.checks;
+         Write(expectedDebug.b+0x18,b);}
+        comparison.Context(expectedDebug.b,actual.debug().b,0x58);
+        comparison.Same("EngineDebug",expectedDebug.b,actual.debug().b,sizeof expectedDebug);
         Require(notices==actual.warningCount(),"full startup warning count differs");++comparison.checks;
         const std::array<const char*,7> fields{"DynamicHeapTemplate","DDLHeapTemplate","AssetHeapTemplate","PhysicsHeapTemplate",
             "ComponentHeapTemplate","SoundBanksHeapTemplate","SoundHeapTemplate"};

@@ -36,6 +36,8 @@ public:
     const msm2::settings::SystemMemorySettings& memoryState() const; //Borrow actual c1c4858 during pre-parse statistics startup too.
     const msm2::settings::EngineSettings& engine() const; //Actual ScratchSize/stream settings container.
     const msm2::settings::RenderSettings& render() const; //Actual Model GPU startup settings.
+    const msm2::settings::EngineAmortizationSettings& amortization() const; //c142958, the asset frame's budgets.
+    const msm2::settings::EngineDebugSettings& debug() const; //c142f40, 29606f0's forced failures.
     uint8_t renderEnable() const;
     int32_t modelSubsetGpuRegistrySize() const;
     int32_t actorCapacity() const;

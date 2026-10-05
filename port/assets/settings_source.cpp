@@ -24,7 +24,7 @@ struct Selector final : DdlMetadata {
         const auto* counts=Read<const uint8_t*>(header+0x80);
         const auto* offsets=Read<const uint8_t*>(header+0x88);
         const auto* typeHashes=Read<const uint8_t*>(header+0x90);
-        constexpr uint8_t widths[]{1,2,4,8,1,2,4,8,4,8,16,4,4,8,0,1};
+        constexpr uint8_t widths[]{1,2,4,8,1,2,4,8,4,8,16,4,4,8,0,1,0x18};  //16: scalar file set 30c8730
         for(uint32_t i=0;i<fields;++i) {
             const uint8_t kind=kinds[i];
             if(groups[i]>2 || kind>=std::size(widths) || !widths[kind] ||
@@ -50,7 +50,8 @@ struct Selector final : DdlMetadata {
 struct SettingsSource::Impl {
     std::vector<uint8_t> text;
     std::string profile;
-    Selector scene,assetManager,assetType,allocator,heapTemplate,systemMemory,allocationLimit,engine,engineEvent,render,renderVector2,renderVector3;
+    Selector scene,assetManager,assetType,allocator,heapTemplate,systemMemory,allocationLimit,engine,engineEvent,render,renderVector2,renderVector3,
+             engineAmortization,engineDebug;
     std::array<char,4> toc;
     std::array<char,9> temporaryDir;
     std::array<char,29> windowTitle;
@@ -68,7 +69,9 @@ struct SettingsSource::Impl {
         engine(source,0x9ffbc70,sizeof(settings::EngineSettings),true),
         engineEvent(source,0x9ffbb20,sizeof(settings::EngineEventSettings),false),
         render(source,0xa000690,sizeof(settings::RenderSettings),true),
-        renderVector2(source,0xa00ba90,0x28,false),renderVector3(source,0xa00bd30,0x30,false) {
+        renderVector2(source,0xa00ba90,0x28,false),renderVector3(source,0xa00bd30,0x30,false),
+        engineAmortization(source,0x9ffb8b0,sizeof(settings::EngineAmortizationSettings),false),
+        engineDebug(source,0x9ffbf10,sizeof(settings::EngineDebugSettings),false) {
         //2ff28c0 source operand, shared by2ff3c8f;28 bytes plus terminator.
         const auto titleBytes=source.bytes(0x8363550,windowTitle.size());
         std::memcpy(windowTitle.data(),titleBytes.data(),windowTitle.size());
@@ -111,6 +114,8 @@ const std::string& SettingsSource::projectProfile() const {return impl_->profile
 const void* SettingsSource::sceneSelectorMetadata() const {return impl_->scene.metadata();}
 const void* SettingsSource::engineSelectorMetadata() const {return impl_->engine.metadata();}
 const void* SettingsSource::engineEventSelectorMetadata() const {return impl_->engineEvent.metadata();}
+const void* SettingsSource::engineAmortizationSelectorMetadata() const {return impl_->engineAmortization.metadata();}
+const void* SettingsSource::engineDebugSelectorMetadata() const {return impl_->engineDebug.metadata();}
 settings::EngineSettingsDefaults SettingsSource::engineDefaults() const {return {impl_->toc.data(),impl_->temporaryDir.data()};}
 uint64_t SettingsSource::engineScratchBytes(const settings::EngineSettings& engine,bool persistent) const {
     const auto index=persistent?impl_->persistentScratchIndex:impl_->scratchIndex;

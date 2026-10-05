@@ -2,3 +2,4 @@ target_sources(msm2port PRIVATE settings.cpp assign.cpp select.cpp heap.cpp aren
 target_sources(msm2port PRIVATE engine_settings.cpp)
 target_sources(msm2port PRIVATE render_settings.cpp)
 target_sources(msm2port PRIVATE object_allocation.cpp)
+target_sources(msm2port PRIVATE amortization_settings.cpp)

@@ -287,3 +287,18 @@ Kept on the critical path by me: FileSystem asset requests (2a42210 wiring, Asse
 295cc50/295cdf0/295d170/295d310, 2a44230, 2a45890, DispatchReads 2a44e30, GDeflate, load callback 295d5c0 into the
 Ready Queue), the Localization handler vf22 2adc0f0 -> 2adbb50, and the Game's hosting of the frame statics (Zone
 283b00, file-handle map 2600c0, application phase, frame-time history).
+
+## 2026-10-05 13:40 — item 2 removed: EngineAmortization and EngineDebug settings
+
+Coordinator (12:40): take items 1 and 2 myself, then the critical path; items 3/4 go to parallel agents later.
+Msm2Settings now registers 8 containers: + EngineAmortization (descriptor 9ffba18, type 9ffb8b0, 0x24 bytes,
+ctor 2fda7a0, no +100 initializer so DDL+d8 Reset 2fda660) and EngineDebug (9ffc098, type 9ffbf10, 0x60 bytes,
+ctor 2fdac90, Initialize 2fdafb0 -> defaults 2fdc7f0 -> 2fdda10 clearinghouse path as a kind-16 scalar file set
+30c8730/30986a0 "Scalar File Set Length Hash"). SettingsSource selectors accept kind 16 (0x18 bytes); assigning one
+in text stays the parser's "unsupported type" stop (the shipped text never does). 2fdda10's path hash is a
+function-local static (c142fa0); the port computes PathIdentity of the same literal.
+Authored result on this install (profile nixxes): AssetInstantiation 0.003/0.005, AssetDeletion 0.0015/0.0035,
+ZoneInstantiation 0.002/0.014, both UseLeftover flags true; FailAllAssetLoads/FailAssetsAsMissing 0.
+Checks: amortization_settings_oracle 20,000 roots (80,000 checks, 0 differences); msm2_settings_host_test runs
+the original full bootstrap/parser with the same 8 containers and compares both objects byte for byte (text and
+SettingsHeap context compared through their owners) and the warning count: passes.

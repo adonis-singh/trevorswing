@@ -565,3 +565,7 @@ add_executable(asset_frame_oracle asset_frame_oracle.cpp ${PROJECT_SOURCE_DIR}/t
 target_include_directories(asset_frame_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
 target_link_libraries(asset_frame_oracle PRIVATE msm2port)
 add_test(NAME asset_frame_oracle COMMAND asset_frame_oracle)
+add_executable(amortization_settings_oracle amortization_settings_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(amortization_settings_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(amortization_settings_oracle PRIVATE msm2port)
+add_test(NAME amortization_settings_oracle COMMAND amortization_settings_oracle)
