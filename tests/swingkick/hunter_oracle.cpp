@@ -8,7 +8,8 @@
 // name), Coll_GetResult 0x2beea10 (consumes the handle as the original does), the component handles 0x29bd7b0, the
 // hunter lookups 0x29bd860 / 0x29bea20, 0x29ba730, the root joint 0x36a0c00 and Driver_ActorPosition 0x29ba760.
 // Compared bit for bit: the whole component (0x1a0), the ray log (from, to, handle), the batch flag log, return
-// values, and for 0x125af80 the whole TweakSync (0x5c8), the manager and the hunter. The IronWhiplash aims (bits 1/2)
+// values, and for 0x125af80 the whole TweakSync (0x5c8), the manager (the port's SetPoint calls run the original
+// 0x10330e0 on its copy) and the hunter. The IronWhiplash aims (bits 1/2)
 // are checked to throw in the batch bodies. Needs the game files.
 // Usage: swingkick_hunter_oracle [cases] [seed]
 #include <asm/prctl.h>
@@ -235,8 +236,10 @@ struct PortSkEngine final : sk::Engine {
   uint32_t object;
   PortSkEngine(hn::Hunter& hunter, PortHunterEngine& e, uint8_t* m, uint32_t obj)
       : h(hunter), he(e), mgr(m), object(obj) {}
-  sk::WebLinePoints* WebLineManager() override {
-    return g_mgrPresent ? reinterpret_cast<sk::WebLinePoints*>(mgr + 0xc8) : nullptr;
+  bool WebLineManager() override { return g_mgrPresent; }
+  // The manager's SetPoint is the original 0x10330e0 on the port's copy of the manager.
+  void WebLineSetPoint(const Vec3& p, int32_t slot) override {
+    ts::Oracle::get().fn<MSABI void (*)(uint8_t*, const Vec3*, int32_t)>(0x10330e0)(mgr, &p, slot);
   }
   Mat4 RootJoint() override { return g_joint; }
   Vec3 HeroPos() override { return g_actorPos; }

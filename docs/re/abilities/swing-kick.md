@@ -216,8 +216,8 @@ height (0.01) is the target 0x1148660 that TM +0xd0 0x11050c0 turns into HeroSta
 0xf3d2d0 / 0xf3d350 over a `HunterEngine` (hero matrix, handle slots, rays, results, batch flags). The IronWhiplash
 half (0xf3d9e0 / 0xf3e1e0, aim bits 1/2) is not ported: the batch bodies throw when those bits are set.
 `swingkick::WebPoint` = 0x125af80 (TweakSync's web line far end +0x530; mode 0 from the target and the root joint,
-mode 1 from the hunter's result, else start + 50 m up with the hunter aimed at start) with the manager's SetPoint
-0x10330e0. Exe oracle `swingkick_hunter_oracle` (all ten functions, random states, 0 mismatches) and replay
+mode 1 from the hunter's result, else start + 50 m up with the hunter aimed at start) calling the manager's SetPoint
+0x10330e0 through the Engine. Exe oracle `swingkick_hunter_oracle` (all ten functions, random states, 0 mismatches) and replay
 `swingkick_hunter_replay` on dev/swingkick-web (2675 issues and results, 751 aims, 114 web points, 0 mismatches; in
 one issue the hero moved between the hook's dump and the read, the replay takes that height from the rays).
 

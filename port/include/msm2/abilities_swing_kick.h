@@ -111,16 +111,6 @@ struct RateBand {
 };
 static_assert(sizeof(RateBand) == 0x40 && offsetof(RateBand, minDist) == 0x28);
 
-// The WebLineEventManager's far end points (manager +0xc8): a mask of the points set and 11 points.
-struct WebLinePoints {
-  uint64_t mask;      // +0xc8
-  Vec3 points[11];    // +0xd0
-};
-static_assert(offsetof(WebLinePoints, points) == 8);
-
-// 0x10330e0(mgr, &p, i): point i (mask bit i); i == -1 or i >= 11: every point, mask 0x7ff. Other negative i throw.
-void SetWebLinePoint(WebLinePoints& m, const Vec3& p, int32_t i);
-
 struct Engine {
   virtual float AnimTime() = 0;                         // 0x28cc750(anim, 0)
   virtual void SetAnimRate(float rate) = 0;             // 0x28ce590(anim, rate, 0)
@@ -200,8 +190,9 @@ struct Engine {
   virtual void VerticalReset() = 0;                     // 0x10537b0([cache+0x228])
   virtual void ReleaseRootComp(uint32_t handle) = 0;    // 0x29bd730(&handle): releases it, the handle becomes 0
   // WebPoint 0x125af80.
-  // The WebLineEventManager 0x29bd7b0([[this+0xf0]+0x178]+100): its points (+0xc8), null when the handle is empty.
-  virtual WebLinePoints* WebLineManager() = 0;
+  // The WebLineEventManager 0x29bd7b0([[this+0xf0]+0x178]+100) is non-null.
+  virtual bool WebLineManager() = 0;
+  virtual void WebLineSetPoint(const Vec3& p, int32_t slot) = 0;  // 0x10330e0(manager, &p, slot)
   virtual Mat4 RootJoint() = 0;  // 0x36a0c00(0x29bd7b0(+0x458), out, *0x29ba730(this), 0)
   // The hero's MeleeSwingPointHunter (0x29bd860 / 0x29bea20 class 0xb1f40b0) has result 0 (0xf3d9b0(hunter, 0)):
   // *p = 0xf3d960(hunter, 0).

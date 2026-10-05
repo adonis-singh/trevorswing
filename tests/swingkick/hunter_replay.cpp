@@ -113,13 +113,21 @@ struct RecSkEngine final : sk::Engine {
   uint64_t frame;
   hn::Hunter hunter;
   hn::HunterEngine& he;
-  sk::WebLinePoints* mgr;
+  bool mgr;
   bool object;
+  std::vector<const ts::Call*> sets;
+  size_t set = 0;
   std::vector<const ts::Call*> points, resets;
   size_t point = 0, reset = 0;
-  RecSkEngine(ts::Checker& k, uint64_t f, const hn::Hunter& h, hn::HunterEngine& e, sk::WebLinePoints* m, bool o)
+  RecSkEngine(ts::Checker& k, uint64_t f, const hn::Hunter& h, hn::HunterEngine& e, bool m, bool o)
       : chk(k), frame(f), hunter(h), he(e), mgr(m), object(o) {}
-  sk::WebLinePoints* WebLineManager() override { return mgr; }
+  bool WebLineManager() override { return mgr; }
+  void WebLineSetPoint(const Vec3& p, int32_t slot) override {
+    if (set >= sets.size()) return void(chk.eq_u32(1, 0, "SetPoint not recorded", frame));
+    const ts::Call& c = *sets[set++];
+    chk.eq_bytes({(const uint8_t*)&p, 12}, c.pre_dump("p"), "SetPoint point", frame);
+    chk.eq_u32(uint32_t(slot), uint32_t(c.pre_regs().r8), "SetPoint slot", frame);
+  }
   Mat4 RootJoint() override { throw std::logic_error("hunter replay: root joint (mode 0) not recorded"); }
   Vec3 HeroPos() override { throw std::logic_error("hunter replay: hero position (mode 0) not recorded"); }
   bool HasTargetObject() override { return object; }
@@ -285,13 +293,11 @@ int main(int argc, char** argv) {
     auto st = states.lower_bound(c.pre);
     if (s.hunter == 1 && st == states.begin()) throw std::runtime_error("web point before any recorded hunter state");
     const hn::Hunter hunter = s.hunter == 1 ? std::prev(st)->second : hn::Hunter{};
-    // The manager: the SetPoint's record, else (mode 1 sets it whenever there is one) none in mode 1.
-    alignas(16) uint8_t mgr[0x170] = {};
-    if (!sets.empty()) std::memcpy(mgr, sets[0]->pre_dump("mgr").data(), sizeof mgr);
+    // The manager: present when SetPoint ran inside, else (mode 1 sets it whenever there is one) none in mode 1.
     const bool present = !sets.empty() || s.hunter != 1;
     RecHunterEngine he(chk, c.frame, base);
-    RecSkEngine e(chk, c.frame, hunter, he, present ? reinterpret_cast<sk::WebLinePoints*>(mgr + 0xc8) : nullptr,
-                  s.object != 0);
+    RecSkEngine e(chk, c.frame, hunter, he, present, s.object != 0);
+    e.sets = sets;
     e.points = inside(all["skw_hunt_point"], c);
     e.resets = inside(all["skw_hunt_reset"], c);
     const sk::TweakSync s0 = s;
@@ -299,14 +305,8 @@ int main(int argc, char** argv) {
     chk.eq_bytes({(const uint8_t*)&s, sizeof s}, c.post_dump("this"), "0x125af80 TweakSync", c.frame);
     chk.eq_u32(uint32_t(e.point), uint32_t(e.points.size()), "hunter aims", c.frame);
     chk.eq_u32(uint32_t(e.reset), uint32_t(e.resets.size()), "hunter resets", c.frame);
-    if (!sets.empty()) {
-      const sk::WebLinePoints& m = *reinterpret_cast<const sk::WebLinePoints*>(mgr + 0xc8);
-      chk.eq_u32(uint32_t(m.mask), 0x7ff, "SetPoint mask", c.frame);
-      chk.eq_u32(sets.size(), 1, "SetPoint calls", c.frame);
-      chk.eq_u32(uint32_t(sets[0]->pre_regs().r8), 0xffffffffu, "SetPoint index", c.frame);
-      for (const Vec3& p : m.points) chk.eq_bytes({(const uint8_t*)&p, 12}, sets[0]->pre_dump("p"), "SetPoint point", c.frame);
-      setPoints++;
-    }
+    chk.eq_u32(uint32_t(e.set), uint32_t(sets.size()), "SetPoint calls", c.frame);
+    setPoints += e.set;
     if (s0.hunter >= 0 && s0.hunter <= 2) webModes[s0.hunter]++;
     webs++;
   }
