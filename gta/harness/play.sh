@@ -28,8 +28,8 @@ export TREVORSWING_PLAY=1 TREVORSWING_CTL="$GTA_CTL" TREVORSWING_CORE="$ROOT/gta
   TREVORSWING_MSM2="$HOME/Games/MSM2"
 while IFS='=' read -r k v; do export "$k=$ROOT/$v"; done < gta/harness/plugin_data.txt
 unset PROTON_LOG PROTON_LOG_DIR
-# The 100% save is in first person on foot, and the mod's world collision (data/engine/cache) only covers downtown
-# Los Santos: once the player is Trevor with control, put him in Legion Square in third person (as boot.py does).
+# The 100% save is in first person on foot: once the player is Trevor with control, put him in Legion Square in third
+# person (as boot.py does). The mod's map collision (data/engine/cache_host_world) covers the whole map.
 python3 -c '
 import sys, time
 sys.path.insert(0, sys.argv[1])
