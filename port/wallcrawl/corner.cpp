@@ -26,12 +26,6 @@ constexpr uint32_t kSpeedVar = 0x16753237, kJump = 0xd69724b0, kZip = 0x5f911068
 
 float TimeScale(const CornerShared& s) { return *reinterpret_cast<const float*>(s.base.base + 0x18); }
 
-// D(v.x, r0, v.y, r1, v.z, r2) over the rows of m's 3x3.
-Vec3 Rot(const Vec3& v, const Mat4& m) {
-  return {D(v.x, m.r[0].x, v.y, m.r[1].x, v.z, m.r[2].x), D(v.x, m.r[0].y, v.y, m.r[1].y, v.z, m.r[2].y),
-          D(v.x, m.r[0].z, v.y, m.r[1].z, v.z, m.r[2].z)};
-}
-
 // 0x13dd8e0: the clip by the corner kind and angle, the target pose on the next surface, and the parts of the
 // move the clip's root motion leaves out.
 void Setup(CornerShared& s, const CornerData& d, CornerWorld& w) {
@@ -46,7 +40,7 @@ void Setup(CornerShared& s, const CornerData& d, CornerWorld& w) {
   const Vec3 P1 = {float((sf(q.z) * E.r[2].x + sf(q.x) * E.r[0].x) + (sf(q.y) * E.r[1].x + E.r[3].x)),
                    float((sf(q.z) * E.r[2].y + sf(q.x) * E.r[0].y) + (sf(q.y) * E.r[1].y + E.r[3].y)),
                    float((sf(q.z) * E.r[2].z + sf(q.x) * E.r[0].z) + (sf(q.y) * E.r[1].z + E.r[3].z))};
-  Vec3 N0 = Rot(d.normal, E), N1 = Rot(d.walkNormal, E);
+  Vec3 N0 = RotRows(d.normal, E), N1 = RotRows(d.walkNormal, E);
   const Vec3 up = V(A.r[1]);
   const float deg = float(sf(AngleBetween(up, N0)) * kDeg);
   const float v33 = w.GraphGet(0x33655333, 0);

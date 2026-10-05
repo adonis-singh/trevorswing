@@ -126,3 +126,12 @@ add_test(NAME wallcrawl_surfaceprobe_oracle COMMAND wallcrawl_surfaceprobe_oracl
 add_executable(wallcrawl_grasp_oracle grasp_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
 target_link_libraries(wallcrawl_grasp_oracle PRIVATE msm2port)
 add_test(NAME wallcrawl_grasp_oracle COMMAND wallcrawl_grasp_oracle)
+
+# Oracle: the original HeroStateWallCrawlPerch (OnEnter 0x13ef880, setup 0x13f04c0, batches 0x13efd50 / 0x13efe30,
+# HeroPreUpdateEvent 0x13f0f30, done 0x13f0030, OnExit 0x13efbc0), HeroStateWallCrawlPerchLocal (OnEnter 0x13f19f0,
+# CheckTransitions 0x13f2080, batches 0x13f27d0 / 0x13f28c0, camera callback 0x13f2bd0, OnExit 0x13f2670), the HTM
+# perch slots +0x570 0x11257f0 / +0x590 0x1125d20 and WallCrawlPerchClearanceChecker 0x13f1700 vs port/wallcrawl/perch.cpp
+# on random step sequences (needs the game files).
+add_executable(wallcrawl_perch_oracle perch_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
+target_link_libraries(wallcrawl_perch_oracle PRIVATE msm2port)
+add_test(NAME wallcrawl_perch_oracle COMMAND wallcrawl_perch_oracle 100000)

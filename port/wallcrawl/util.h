@@ -42,4 +42,28 @@ inline float Yaw(const Vec3& v, const Vec3& up) {
   return float(sf(Atan2(y, x)) * F(0x42652ee0));
 }
 
+// D(v.x, r0, v.y, r1, v.z, r2) over the rows of m's 3x3.
+inline Vec3 RotRows(const Vec3& v, const Mat4& m) {
+  return {D(v.x, m.r[0].x, v.y, m.r[1].x, v.z, m.r[2].x), D(v.x, m.r[0].y, v.y, m.r[1].y, v.z, m.r[2].y),
+          D(v.x, m.r[0].z, v.y, m.r[1].z, v.z, m.r[2].z)};
+}
+
+// 0x13db530(&q, &pos, &dir, entity): position and direction in the entity's space when it has a transform (then
+// +0x24 = the resolved handle), else as given. c: EntityMatrix(h, &m) and ResolveHandle(h).
+template <class Q, class C>
+void Fill(Q& b, const Vec3& pos, const Vec3& dir, uint32_t ent, C& c) {
+  Mat4 W;
+  if (!c.EntityMatrix(ent, &W)) {
+    b.point = pos;
+    b.dir = dir;
+    return;
+  }
+  const Mat4 I = InverseAffine(W);
+  const Vec3 r0 = V(I.r[0]), r1 = V(I.r[1]), r2 = V(I.r[2]);
+  const float dx = float(sf(pos.x) - W.r[3].x), dz = float(sf(pos.z) - W.r[3].z), dy = float(sf(pos.y) - W.r[3].y);
+  b.point = {D(dy, r1.x, dx, r0.x, dz, r2.x), D(dy, r1.y, dx, r0.y, dz, r2.y), D(dy, r1.z, dx, r0.z, dz, r2.z)};
+  b.dir = RotRows(dir, I);
+  b.entity = c.ResolveHandle(ent);
+}
+
 }  // namespace msm2::wallcrawl::util

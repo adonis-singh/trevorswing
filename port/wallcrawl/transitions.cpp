@@ -9,6 +9,8 @@ namespace msm2::wallcrawl {
 using util::Abs;
 using util::D;
 using util::F;
+using util::Fill;
+using util::RotRows;
 using util::V;
 
 namespace {
@@ -36,28 +38,6 @@ void PerchF50(float* f50, bool xy, TransCalls& c) {
     y = inv * m.r[1].y, z = inv * m.r[1].z, x = inv * m.r[1].x;
   }
   *f50 = xy ? D(float(x), v.x, float(y), v.y, float(z), v.z) : D(float(y), v.y, float(x), v.x, float(z), v.z);
-}
-
-// D(d.x, r0, d.y, r1, d.z, r2) over the rows of m's 3x3.
-Vec3 Rot(const Vec3& d, const Mat4& m) {
-  const Vec3 r0 = V(m.r[0]), r1 = V(m.r[1]), r2 = V(m.r[2]);
-  return {D(d.x, r0.x, d.y, r1.x, d.z, r2.x), D(d.x, r0.y, d.y, r1.y, d.z, r2.y), D(d.x, r0.z, d.y, r1.z, d.z, r2.z)};
-}
-
-// 0x13db530(&q, &pos, &dir, entity): position and direction in the entity's space.
-void Fill(CrawlRequest& b, const Vec3& pos, const Vec3& dir, uint32_t ent, TransCalls& c) {
-  Mat4 W;
-  if (!c.EntityMatrix(ent, &W)) {
-    b.point = pos;
-    b.dir = dir;
-    return;
-  }
-  const Mat4 I = InverseAffine(W);
-  const Vec3 r0 = V(I.r[0]), r1 = V(I.r[1]), r2 = V(I.r[2]);
-  const float dx = float(sf(pos.x) - W.r[3].x), dz = float(sf(pos.z) - W.r[3].z), dy = float(sf(pos.y) - W.r[3].y);
-  b.point = {D(dy, r1.x, dx, r0.x, dz, r2.x), D(dy, r1.y, dx, r0.y, dz, r2.y), D(dy, r1.z, dx, r0.z, dz, r2.z)};
-  b.dir = Rot(dir, I);
-  b.entity = c.ResolveHandle(ent);
 }
 
 }  // namespace
@@ -340,7 +320,7 @@ bool TransitionFromWallRun(const TransInput& in, const Vec3& point, const Vec3& 
   Fill(b, point, normal, entity, c);
   FromWallRunData q{b.entity, b.dir, b.point, dir};
   Mat4 W;
-  if (c.HandleMatrix(b.entity, &W)) q.dir = Rot(dir, InverseAffine(W));
+  if (c.HandleMatrix(b.entity, &W)) q.dir = RotRows(dir, InverseAffine(W));
   return c.RequestFromWallRun(q);
 }
 

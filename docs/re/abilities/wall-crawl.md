@@ -206,35 +206,55 @@ Evidence: the oracle runs the five originals after Move OnExit on the same drive
 lock (unused), the basis ref/normalize variants (B.r0/r2 only reach the result on the camera path, where the 0.95
 branch cannot be taken, and BasisFromDirY renormalizes), and two flip boundaries (NaN, exact zero dot).
 
-## Perch (analysed, not ported)
+## Perch (ported, `port/wallcrawl/perch.cpp`, API `msm2/wallcrawl_perch.h`; exe oracle `wallcrawl_perch_oracle`)
 
-PerchLocal (0x220): +0x1e8 perch entity handle (0x34d2e50(data+0x24)), +0x1ec handle from message [0xba66928]
-(callback 0x13f2d80 copies msg+0x138), +0x1f0/+0x1fc camera points in entity space (0x35361d0), +0x208/+0x20c aim
-yaw t and velocity, +0x210/+0x214 pitch t and velocity, +0x218 stick hold time, +0x21c flags (1 aim settled, 2 aim
-reset, 4 data+0x56 bit 1 (input mode: 0xb633c0([cache+0x230], 4), [cache+0x60] vf+0x50(0x26, 2, 0)), 8 exit
-camera blend, 0x10 data+0x56 bit 0, 0x20 camera blend done). Transition data: +0x24 handle, +0x2c point, +0x38
-normal, +0x54 type (0 / 3 / 6 / 4..5 / other choose the camera target 0x105ea80 on HeroCameraManager), +0x56 bits.
-- Batch A 0x13f27d0: dt' = 0x13dc500(d, dt*ts) = dt*ts / (.data 0x9f97430 * ts); aim 0x13f2de0(d, dt'); base
-  motion; +0x218 += dt' while stickMag > 0.04, else 0.
-- Aim 0x13f2de0: camera manager row 2 into actor space (Inverse 0x3b4cd0 of the actor 3x3), yaw = Atan2(x, z),
-  pitch = Atan2(y, |xz|) (robust len, s*z and x*s); |yaw| > 2.35619: clear bit 1, yaw = p = 0; else p = pitch *
-  -1/pi. Targets Sat((yaw + pi/2)/pi), Sat(p + 0.5). Bit 2: take them directly; else SpringStep 0x3113210 with
-  (-1.2, -10, 15) before settling, (-8, -5, 50) after. Settled (bit 1) when both are within 0.02 and not past
-  2.356. Message 0x3cb31d7d = +0x208, 0x3ecc7218 = +0x210 to [driver+0xf8], SendMessage 0x3678bf0.
-- Batch B 0x13f28c0: phase-B message (look, stickMag, +0x208, +0x210) when TimeSinceMessage > 0.1 or TimeInState
-  == 0, then vf20 CameraFade. No state callback, wall update or look set.
-- OnEnter 0x13f19f0: base OnEnter; +0x208 = +0x210 = 0.5 (velocities 0), flags = (flags & 0xd6) | 2 | data+0x56
-  bits; +0x218 = 0; [cache+0xd0] +0x744 &= ~0x5015; subscription 0x29b9ef0(callback 0x13f2d80, key [0xba66928]);
-  look target [cache+0x2c8] 0x1097cd0(data+0x38, data+0x2c, handle); camera manager setup by type, the points
-  +0x1f0/+0x1fc, camera +0x3a8 0xf7c1c0/0xf7e5f0, [cache+0x2f8] 0x33ddd60(BasisFromDirY), input mode for bit 4,
-  subscription (0x13f2bd0, key [0xba5b4d0], 0x10101).
-- CheckTransitions 0x13f2080: TM 0x113df90; HeroStateWallCrawlPerch component (0xb25b030): 0x13f0030 (+0x228 or
-  TimeInState past its +0x21c times), 0x13f0e90 (its +0x104 3x3 times +0x1b0); slots +0x4d0, +0x260/+0x450,
-  +0x3e0(0x1008), +0x5b0, +0x4c8, +0x728, +0x290, +0x6c0 (with the 0x394bc0 bone distance and 0xfa5300), +0x2d8 /
-  +0x2e0 (sets bit 8), then a stick (0x144e060) driven +0x500 when +0x218 > 0.2 with an idle input or bit 0x10.
-- OnExit 0x13f2670: camera manager mode 3/1 for ProximityPickup, else 0x105eb10 and (unless next is
-  WallCrawlFireLocal) 0xf7e040(+0x3a8); bit 8: 0xf7def0(+0x3a8, -0.8, -16, 2); 0x1097ca0 look, 0x33dd5b0
-  [cache+0x2f8], input mode off (0x13f2b00), base OnExit.
+The perch on the wall the crawl turns into: after 8 s of crawl Idle, Idle's TM +0x570 (0x11257f0) asks +0x590
+(0x1125d20) for HeroStateWallCrawlPerch. Reachable on any wall in Los Santos; the stealth routes (prompt type 0x10
+through +0x4c8 -> +0x518 0x1123160, TM::WarpToWallPerch 0x113fe60, the perch buttons 0x9930af8 / held 0x8eed688b
+in a stealth mode) are the same request. Test set: swing_hang frame 2084, 8.02 s after the Idle entry; it leaves on
+A to HeroStateJump at 2124.
+- +0x570 0x11257f0(tm, timeInState, &entity, aim): off with TM +0x7c4 bit 6. free = no entity and not
+  TrackerReady; late = .data byte 0x99e8374 (1) and t > .data 0x99e8370 (8.0). Needs [cache+0x120] +0x68 == 1
+  (a stealth mode, read without a null test), 0x115dd50([cache+0xd8]) (combat) or late and free. 0x1137db0(TM+0x6e0,
+  entity): wall = Across(+0x6f0, up) (0x144eba0), floor = Opposed (0x144eaf0); with a curve entity (transform +0x5f
+  == 4) only floor, from the curve's closest point 0x29e7250 and tangent 0x310f410. wall and free -> +0x590(late
+  and not zip, 0, 0, 0) and nothing else. Else (stealth or combat only): aim and floor with the portal target
+  0x1148830([cache+0x258]) carrying +4 bit 2 -> +0x578 (CeilingHang); +0x588 (WallCrawlAim) last.
+- +0x590 0x1125d20(tm, now, alt, flags): no when 0x14544b0(actor); no when WallCrawlPerchClearanceChecker exists
+  and its +0x4c is 0. Unless now: the perch button pressed (0x29deee0, window 0.1) or the zip button held
+  (0x29decf0, 0.3) or [cache+0x120] +0x68 == 1 without flags bit 0. Normal n = alt ? +0x700 : +0x6f0 across up.
+  Request 0x13efea0 (0x58 bytes: base 0x13da650, +0x54 = alt, +0x56 &= 0xfc), filled by 0x13db530 with +0x710,
+  n and the mover's contact entity 0x3513610; +0x50 = WallCrawlCustomIKTargets 0x10201a0.
+- WallCrawlPerchClearanceChecker (component 0xb25af40; HMM 0x10bb120 adds it in crawl mode, 0x10baf90 removes it),
+  UpdateFirst 0x13f1700 (batch 0x13efdc0): clear = 1 while Perch, Fire, StealthKillWallPullToSurface,
+  VentTransition or ProximityPickup is active; else clear = the last sweep (+0x48 id/gen) found nothing; then a
+  0.4 m capsule sweep (filter 3 | 0x200, the actor excluded) from (P + up) - 0.9 + 0.4 up to 1.8 - 0.4 above it.
+- Shared HeroStateWallCrawlPerch (0x238; ctor 0x13f0400, batches 0x13efd50 / 0x13efe30): OnEnter 0x13ef880 =
+  base OnEnter, the phase clock (+0x228, 0x3676910 with the actor's entity clock), point/dir from the request,
+  setup 0x13f04c0 (start = actor rotation, target = BasisFromDirY(r1 x Norm(r1.z, 0, -r1.x), r1), both in entity
+  space 0x3535e50; type 0: the intro clip 0xe94e5e66, its end events 0x3bff28c9, config 0x54638a5f, the turn
+  parameter 0xddb2b88c = angle(-target up, the actor forward off the target forward)/2pi, and the rotation its
+  root motion leaves out, snapped to identity within 0.05), macro 0x10000, HMM feet 0x13f00a0 (target forward
+  minus up times how far the bounding sphere sticks out), z bias 3, mover flags, 0x115ca30, the request's +0x50 as
+  a PerchToWallCrawl IK vector, HeroPreUpdateEvent 0x13f0f30. Batch A 0x13f10c0: phase 0 slerps the intro's
+  rotation in by the clip time over +0x224 and goes to phase 1 when the clip ends; phase 1 requests the idle
+  clip 0x50cf2567; the mover gets the pose and up, the HMM the facing. Pre-update: swaps the IK to the perch IK
+  once the clip time passed +0x224. OnExit 0x13efbc0.
+- PerchLocal (0x220): OnEnter 0x13f19f0 (aim 0.5/0.5, camera manager mode 3/2 and the perch view points +0x1f0 /
+  +0x1fc by request type, input mode 0x26 for request bit 1, WebLineConnectedEvent 0x13f2d80 into +0x1ec, the
+  camera callback 0x13f2bd0). Batch A 0x13f27d0: dt / (.data 0x9f97430 * time scale), aim 0x13f2de0 (the camera's
+  row 2 in actor space: yaw/pitch to 0..1, SpringStep (-1.2, -10, 15) or (-8, -5, 50) once settled, message
+  0x3cb31d7d / 0x3ecc7218), base motion, stick hold +0x218. Batch B 0x13f28c0: look, stick, yaw, pitch message
+  every 0.1 s, CameraFade. CheckTransitions 0x13f2080 (once the intro is done 0x13f0030): +0x4d0 (input mode),
+  +0x260 / +0x450 / web zip +0x3e0(0x1008), +0x5b0, +0x4c8, +0x728, +0x290, a beam +0x6c0 along the web line's
+  curve entity, jumps +0x2d8 / +0x2e0 (unless 0x1138980) with a blend from the first end event, then back to the
+  crawl through +0x500 (TransitionWallCrawlEnter) when the stick has been held over 0.2 s outside a stealth mode
+  (or request bit 0). OnExit 0x13f2670.
+- Evidence: `wallcrawl_perch_oracle` 100,000 state cases (800,572 steps: both OnEnters, up to 8 of the batches,
+  pre-update, camera callback, line message, CheckTransitions, done, both OnExits) and 100,000 transition cases
+  (+0x570, +0x590 with the request record, 0x1137db0, the checker), 0 mismatches. 20 of 25 hand mutations caught;
+  the 5 misses are commutative swaps (sums, AngleBetween's operands) or a NaN branch the code before it rules out.
+- Not recorded in the test set (wallcrawl.spec has no Perch hooks), so no recorded replay yet.
 
 ## Entry (ported, `port/wallcrawl/entry.cpp`, API `msm2/wallcrawl_entry.h`)
 
@@ -801,7 +821,9 @@ for 20 frames, then Enter, Move and the climb to the roof.
 
 ## Not ported yet
 
-The other states (Perch, ToZip), MoveProcessorGroundStandard (parent; a STAND-IN on the host).
+ToZip (0x188, 0x546a6c8, requested only by TM +0x450 0x111fcb0, the web/wingsuit tunnel transition, through
+[cache+0x258]'s tunnel target 0x1148a40: Los Santos has no WebTunnel actors, docs/re/abilities/web-wings.md, so the
+request is unreachable; not ported). MoveProcessorGroundStandard (parent; a STAND-IN on the host).
 Corner is hosted (State::Corner; Move's TM +0x560 runs TransitionCorner, the roof's ground exits are the host's
 ground; joint 0xbc899af4 'sync' at the clip start is SwingAnim::jointPosition on the probe instance, from the baked
 joint tracks; the attitude is relaxed, as the host has no MSM2 combat). Past the roof clip's ground time, batch A leaves the

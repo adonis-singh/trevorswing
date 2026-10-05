@@ -22,7 +22,9 @@ struct BaseLocal {
   float stickAng;       // +0x1d4
   float savedFade;      // +0x1d8: [actor] +0x9c / 16384 kept while the camera hides the hero
   uint8_t hidden;       // +0x1dc
-  uint8_t pad1dd[0xb];
+  uint8_t pad1dd[3];
+  float f1e0;           // +0x1e0: 1.0 from the ctor (0x13dc520); Perch's beam exit divides by it
+  uint8_t pad1e4[4];
 };
 static_assert(offsetof(BaseLocal, timeScale) == 0x18 && offsetof(BaseLocal, entity) == 0x140 &&
               offsetof(BaseLocal, wall) == 0x144 &&
