@@ -23,6 +23,12 @@ public:
     // Maps the engine cache's collision (tse::CollisionWorld over collision.tsc and world.tsc, the IPL groups in
     // `iplActive`): the map collision ray, sweep, capsuleCast and overlap answer from, as in tse_game.
     void loadCollision(const std::string& cacheDir, const std::string& iplActive);
+    // The GTA-space point is inside the area the engine cache's collision covers, kCoverMargin from its edge: the
+    // traversal's map queries there see everything GTA has. Outside it the cache has no ground and no walls.
+    bool covers(float x, float y) const {
+        return x >= cover_[0] && x <= cover_[2] && y >= cover_[1] && y <= cover_[3];
+    }
+    const float* cover() const { return cover_; }
     // Rebuilds vehicle volumes for vehicles within `radius` metres (GTA units) of `centerGta`.
     void beginFrame(Vec3 centerMsm2, float radius, int ignorePed);
 
@@ -80,6 +86,7 @@ private:
     std::unique_ptr<tse::CollisionWorld> collision_;
     std::vector<tse::CollisionHit> contacts_;
     std::vector<RayHit> hits_;
+    float cover_[4] = {};  // covers(): min x, min y, max x, max y (GTA space)
 };
 
 }  // namespace msm2host

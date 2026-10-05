@@ -21,7 +21,8 @@ export XAUTHORITY
 export GAMEID=umu-3240220 PROTONPATH="$HOME/.local/share/Steam/compatibilitytools.d/GE-Proton11-3"
 export WINEPREFIX="$GTA_PREFIX" WINEDLLOVERRIDES="dinput8=n,b;xinput1_4=n,b;version=n,b"
 export DXVK_FILTER_DEVICE_NAME="RTX 5090" VKD3D_FILTER_DEVICE_NAME="RTX 5090"
-export TREVORSWING_CTL="$GTA_CTL" TREVORSWING_CORE="$ROOT/gta/plugin/build/TrevorSwingCore.dll" \
+# TREVORSWING_PLAY: a fatal in the plugin hands Trevor back to GTA and shows the message (main.cpp core_tick).
+export TREVORSWING_PLAY=1 TREVORSWING_CTL="$GTA_CTL" TREVORSWING_CORE="$ROOT/gta/plugin/build/TrevorSwingCore.dll" \
   TREVORSWING_VOLUMES="$ROOT/data/gta/volumes/gta_swing_volumes_v1.tsvol" \
   TREVORSWING_TUNING="$ROOT/data/gta/tuning/high_swings.tst" TREVORSWING_ANIMGRAPH="$ROOT/data/anim/graph" \
   TREVORSWING_ENGINE_CACHE="$ROOT/data/engine/cache" TREVORSWING_IPL="$ROOT/data/engine/ipl_active.txt" \

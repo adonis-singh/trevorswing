@@ -81,6 +81,13 @@ public:
     // (sbs-20261003-003232: the tracker kept charge_jump's position into rt140, which took another swing point).
     void restart();
 
+    // Live play (main.cpp g_play): after an exception left tick(), hands the ped back to GTA if the traversal was
+    // active, rebuilds the traversal as restart() does and keeps the host's own entries off for kFatalPause seconds
+    // (a throw that repeats every frame then costs one rebuild per pause, and GTA stays playable).
+    void recover();
+    // A line for the player, set by a hand-back he did not ask for; main.cpp shows it and clears it.
+    std::string notice;
+
     bool enabled = true;
     // The host's own entries: MSM2's ground jump check on foot (Traversal::ground) and an RT press in the air; off
     // while a scripted entry waits for its frame (Peter's RT press before his recorded attach).
@@ -104,6 +111,7 @@ private:
     void enter(const float* velGta, const JumpSeed* jump = nullptr, const float* perch = nullptr,
                const SwingSeed* swing = nullptr, const WallRunSeed* wallRun = nullptr);
     void exit(const char* why);
+    bool covered(int ped) const;  // GtaWorld::covers at the ped
     void endEase();  // destroys the camera the hand-back eases out of
 
     GtaWorld world_;
@@ -124,6 +132,7 @@ private:
     bool active_ = false;
     bool handBackRelease_ = false;  // the hand-back's held pose blends out on the next tick
     float rtPrev_ = 1;  // RT last frame: entry needs a fresh press
+    float fatalPause_ = 0;  // seconds left of recover()'s pause
     float airTime_ = 0;  // seconds GTA's ped has been falling (GTA mode)
     float cameraIdle_ = 0;  // Seed::cameraIdle
     bool fallHold_ = false;  // GTA mode: ragdoll held off during GTA's fall (host.cpp gtaImpactHeight)

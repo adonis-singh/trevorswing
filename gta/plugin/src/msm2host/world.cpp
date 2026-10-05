@@ -1,6 +1,7 @@
 #include "world.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -239,6 +240,20 @@ void GtaWorld::loadCollision(const std::string& cacheDir, const std::string& ipl
     cache_ = std::make_unique<tse::Cache>(cacheDir);
     view_ = std::make_unique<tse::WorldView>(*cache_, groups);
     collision_ = std::make_unique<tse::CollisionWorld>(*cache_, *view_, groups);
+    // The import region is the xy box of the entities imported for their position (fmt::EntInRegion; the others are
+    // LOD ancestors from outside it). Props and their collision end at its edge, so the hero stays kCoverMargin
+    // inside: farther than a step's map queries reach around him (the longest, the swing line and the camera boom,
+    // stay under it).
+    constexpr float kCoverMargin = 60.0f;
+    float mn[2] = {FLT_MAX, FLT_MAX}, mx[2] = {-FLT_MAX, -FLT_MAX};
+    for (const tse::fmt::Entity& e : view_->entities) {
+        if (!(e.flags2 & tse::fmt::EntInRegion)) continue;
+        for (int i = 0; i < 2; ++i) mn[i] = std::min(mn[i], e.pos[i]), mx[i] = std::max(mx[i], e.pos[i]);
+    }
+    cover_[0] = mn[0] + kCoverMargin, cover_[1] = mn[1] + kCoverMargin;
+    cover_[2] = mx[0] - kCoverMargin, cover_[3] = mx[1] - kCoverMargin;
+    if (!(cover_[0] < cover_[2] && cover_[1] < cover_[3]))
+        throw std::runtime_error("engine cache " + cacheDir + ": no in-region entities to take the covered area from");
 }
 
 bool GtaWorld::capsuleCast(Vec3 a, Vec3 b, float radius, Vec3 move, RayHit& hit) {

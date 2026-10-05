@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <functional>
 #include <memory>
 #include <sstream>
@@ -130,6 +131,32 @@ struct ArmedCamera {
 Hash g_trevor, g_michael, g_franklin;
 Cam g_cam = 0;
 bool g_hud = true;
+// Live play (gta/harness/play.sh sets TREVORSWING_PLAY=1; the `play` command): an exception out of the tick hands the
+// ped back to GTA and is shown on screen instead of ending the game, so the player keeps playing and can say what
+// happened. Harness sessions keep the hard fatal.
+bool g_play = false;
+std::string g_notice;    // shown top-left while g_noticeLeft > 0
+float g_noticeLeft = 0;  // seconds
+
+void showNotice(std::string text) {
+    std::replace(text.begin(), text.end(), '~', '-');  // GTA text tokens
+    g_notice = text.substr(0, 495);
+    g_noticeLeft = 12.0f;
+}
+
+void noticeTick() {
+    if (g_noticeLeft <= 0) return;
+    g_noticeLeft -= MISC::GET_FRAME_TIME();
+    HUD::SET_TEXT_FONT(0);
+    HUD::SET_TEXT_SCALE(0.0f, 0.38f);
+    HUD::SET_TEXT_COLOUR(255, 255, 255, 255);
+    HUD::SET_TEXT_OUTLINE();
+    HUD::SET_TEXT_WRAP(0.02f, 0.75f);
+    // CELL_EMAIL_BCON takes several string components of at most 99 characters.
+    HUD::BEGIN_TEXT_COMMAND_DISPLAY_TEXT("CELL_EMAIL_BCON");
+    for (size_t i = 0; i < g_notice.size(); i += 99) HUD::ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME(g_notice.substr(i, 99).c_str());
+    HUD::END_TEXT_COMMAND_DISPLAY_TEXT(0.02f, 0.03f, 0);
+}
 bool g_freeze = false;  // freeze: static world for oracle shots
 
 void clearAmbient(V3 at) {
@@ -805,6 +832,10 @@ void handle(long id, const std::vector<std::string>& a) {
     } else if (c == "anim_playing") {
         Ped target = a.size() > 3 ? n(a, 3) : p;
         reply(id, "ok", fmt("playing=%d", ENTITY::IS_ENTITY_PLAYING_ANIM(target, a.at(1).c_str(), a.at(2).c_str(), 3)));
+    } else if (c == "play") {
+        // play [0|1]: live play's fatal hand-back (g_play) off/on; replies the setting
+        if (a.size() > 1) g_play = n(a, 1);
+        reply(id, "ok", fmt("play=%d", g_play));
     } else if (c == "swing") {
         // swing [0|1]: arm/disarm the RT mode switch; replies the host status
         if (a.size() > 1) g_host.enabled = n(a, 1);
@@ -1384,7 +1415,8 @@ extern "C" __declspec(dllexport) void core_init() {
         reply(0, "evt", std::string("init_error ") + e.what());
         std::abort();
     }
-    reply(0, "evt", fmt("started frame=%d version=%d", MISC::GET_FRAME_COUNT(), shv::getGameVersion()));
+    g_play = getenv("TREVORSWING_PLAY") != nullptr;
+    reply(0, "evt", fmt("started frame=%d version=%d play=%d", MISC::GET_FRAME_COUNT(), shv::getGameVersion(), g_play));
 }
 
 // An exception must not leave the script fiber: it would abort GTA with no message.
@@ -1400,6 +1432,12 @@ extern "C" __declspec(dllexport) int core_tick() {
         }
         msm2host::answers::frame(static_cast<uint32_t>(MISC::GET_FRAME_COUNT()));
         g_host.tick();
+        if (!g_host.notice.empty()) {
+            reply(0, "evt", fmt("notice frame=%d %s", MISC::GET_FRAME_COUNT(), g_host.notice.c_str()));
+            if (g_play) showNotice(g_host.notice);
+            g_host.notice.clear();
+        }
+        noticeTick();
         drawTick();
         if (!g_hud) {
             HUD::HIDE_HUD_AND_RADAR_THIS_FRAME();
@@ -1411,9 +1449,22 @@ extern "C" __declspec(dllexport) int core_tick() {
         logTick();
         traceBones("end");
     } catch (const std::exception& e) {
-        reply(0, "evt", fmt("fatal frame=%d %s", MISC::GET_FRAME_COUNT(), e.what()));
+        const char* state = g_host.active() && g_host.last().out.state ? g_host.last().out.state : "gta";
+        reply(0, "evt", fmt("%s frame=%d state=%s %s", g_play ? "fatal_handback" : "fatal", MISC::GET_FRAME_COUNT(), state, e.what()));
         flushLog();
-        std::abort();
+        if (!g_play) std::abort();
+        try {
+            g_host.recover();
+        } catch (const std::exception& again) {
+            reply(0, "evt", fmt("fatal frame=%d recover: %s", MISC::GET_FRAME_COUNT(), again.what()));
+            std::abort();
+        }
+        // The session's fatals outlive the next launch (play.sh empties out.txt).
+        if (FILE* f = fopen((g_dir + "\\play_fatals.txt").c_str(), "ab")) {
+            fprintf(f, "%lld frame=%d state=%s %s\n", static_cast<long long>(time(nullptr)), MISC::GET_FRAME_COUNT(), state, e.what());
+            fclose(f);
+        }
+        showNotice(fmt("TrevorSwing error in %s (GTA has control, swinging is back in 3 s): %s", state, e.what()));
     }
     return g_reload;
 }

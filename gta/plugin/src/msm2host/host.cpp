@@ -108,9 +108,32 @@ void Host::restart() {
     last_ = {};
 }
 
+namespace {
+// Seconds the host's own entries stay off after Host::recover().
+constexpr float kFatalPause = 3.0f;
+}  // namespace
+
+bool Host::covered(int p) const {
+    const Vector3 at = ENTITY::GET_ENTITY_COORDS(p, true);
+    return world_.covers(at.x, at.y);
+}
+
+void Host::recover() {
+    Ped p = player();
+    if (active_) {
+        last_.out.vel = state_.vel;
+        exit("fatal");
+    } else {
+        setRagdoll(p, true);  // enter() turns it off before the traversal's enter
+    }
+    restart();
+    fatalPause_ = kFatalPause;
+}
+
 void Host::forceEnter(const float* velGta, const JumpSeed* jump, const float* perch, const SwingSeed* swing,
                       const WallRunSeed* wallRun) {
     if (active_) throw std::runtime_error("traversal already active");
+    if (!covered(player())) throw std::runtime_error("the ped is outside the engine cache's covered area");
     enter(velGta, jump, perch, swing, wallRun);
 }
 
@@ -255,7 +278,10 @@ void Host::tick() {
     }
     bool freefall = PED::IS_PED_IN_PARACHUTE_FREE_FALL(p);
     bool onFoot = (PED::IS_PED_ON_FOOT(p) || freefall) && !dead;
-    if (enabled && onFoot) {
+    // Outside the area the engine cache covers the traversal has no world (no ground under a jump): there the ped and
+    // all his buttons are GTA's.
+    const bool inside = covered(p);
+    if (enabled && onFoot && inside) {
         // LT is MSM2's aim (zip, point launch chord with RT), not GTA's free aim
         PAD::DISABLE_CONTROL_ACTION(0, kInputAim, true);
         PAD::DISABLE_CONTROL_ACTION(0, kInputAttack, true);
@@ -277,7 +303,7 @@ void Host::tick() {
         float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p);
         GVec vel = g(ENTITY::GET_ENTITY_VELOCITY(p));
         float fallSpeed = std::fmax(0.0f, -vel.z);
-        bool hold = enabled && airborne && height > gtaImpactHeight(fallSpeed) + fallSpeed * kHoldLead;
+        bool hold = enabled && inside && airborne && height > gtaImpactHeight(fallSpeed) + fallSpeed * kHoldLead;
         if (hold != fallHold_) PED::SET_PED_CAN_RAGDOLL(p, !hold);
         fallHold_ = hold;
         if (enabled) {
@@ -289,7 +315,9 @@ void Host::tick() {
         airPrev_ = airborne;
         // A character switch is GTA's: it places and moves the peds (sbslaunch5: fall momentum at its cap after the
         // boot's switch), and the first ground frame after it starts over.
-        bool ready = enabled && onFoot && !PED::IS_PED_RAGDOLL(p) && !STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS();
+        if (fatalPause_ > 0) fatalPause_ -= frameTime;
+        bool ready = enabled && onFoot && !PED::IS_PED_RAGDOLL(p) && !STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() &&
+                     fatalPause_ <= 0 && inside;
         bool press = pad.rt > 0.12f && rtPrev_ <= 0.12f;
         rtPrev_ = pad.rt;
         // On the ground MSM2's ground states decide (A jumps; RT alone stays GTA's); in the air an RT press enters.
@@ -311,6 +339,13 @@ void Host::tick() {
     }
     if (dead || PED::IS_PED_IN_ANY_VEHICLE(p, true)) {
         exit("not_on_foot");
+        return;
+    }
+    // The traversal carried him to the edge of the covered area: GTA takes the ped where he is, with his velocity
+    // (on the ground its on-foot task, in the air its fall).
+    if (!inside) {
+        exit("uncovered");
+        notice = "Left the swing area (downtown Los Santos): GTA has control until you are back inside.";
         return;
     }
 
@@ -386,10 +421,10 @@ std::string Host::status() const {
     GVec a = toGta(o.lineAnchor);
     const PerchLock pl = perchLock();
     snprintf(buf, sizeof buf,
-             "enabled=%d active=%d traversal=%s state=%s enters=%d exits=%d last_exit=%s line=%d anchor=%.3f,%.3f,%.3f "
+             "enabled=%d active=%d cover=%.0f,%.0f,%.0f,%.0f traversal=%s state=%s enters=%d exits=%d last_exit=%s line=%d anchor=%.3f,%.3f,%.3f "
              "rt=%.3f lt=%.3f lx=%.3f ly=%.3f buttons=0x%04X perch_lock=%d perch_lock_ready=%d perch_found=%d perch_count=%u volumes=%zu vehicles=%zu impulses=%d impulse_vehicle=%d "
              "impulse=%.1f,%.1f,%.1f impulse_at=%.2f,%.2f,%.2f %s %s %s",
-             enabled, active_, trav_->name(), active_ ? o.state : "gta", enters_, exits_, lastExit_.c_str(), o.line,
+             enabled, active_, world_.cover()[0], world_.cover()[1], world_.cover()[2], world_.cover()[3], trav_->name(), active_ ? o.state : "gta", enters_, exits_, lastExit_.c_str(), o.line,
              a.x, a.y, a.z, last_.pad.rt, last_.pad.lt, last_.pad.lx, last_.pad.ly, last_.pad.buttons, pl.lock,
              pl.lockReady, pl.found, pl.count, world_.staticCount(),
              world_.vehicleCount(), cross_.impulses, cross_.lastVehicle, cross_.lastImpulse.x, cross_.lastImpulse.y,
