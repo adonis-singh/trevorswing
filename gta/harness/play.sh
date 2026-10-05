@@ -45,6 +45,8 @@ while True:
     if st["char"] == "trevor" and st["control"] == "1" and st["switching"] == "0":
         break
 gtactl.send("tp 195.0 -933.0 30.7 150.0", 60)
+# The recorded Peter save lacks WingsuitDrag (15% more glide drag); the play build plays fully upgraded wings.
+gtactl.send("perks save,WingsuitDrag")
 gtactl.send("native SET_FOLLOW_PED_CAM_VIEW_MODE v i:1")
 gtactl.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
 ' "$ROOT/gta/harness" &
