@@ -28,3 +28,19 @@ Owner: claude-crawl (Claude), worktree data/worktrees/claude-crawl, branch claud
   Idle short of it (min x 11.753), 45 degrees up held 0.752 m off its side and climbing; the coplanar seam crossed
   level (then Corner round the side edge) and at 45 degrees (then over the roof). With the crawl casts as plain
   capsules (no welding) both seam checks fail (stuck at x 8.69, 0.69 m before the seam).
+
+## 10-05 GTA: the crawl next to the dt1_09_0 protrusion (cylinder body, before IK)
+
+- Session data/gta/sessions/crawl-20261005-175449 (claude-crawl 7eaa0899a): peter_wallcrawl_perch (current config, the
+  present-mapped reference, heading 278.5) and peter_wallcrawl_perch_t1004 (data/scratch/claude-crawl/cfg: the same
+  perch with the sbs_spot pick for testset.1004-0159, heading 286.6: the config the 10:07 run sbs-perch-c3 crawled into
+  the protrusion with). Renders --diagnostic in the session dir and data/scratch/claude-crawl/out/.
+- The facade (map rays, scratch fan.txt): glass face A normal (-0.94, 0.34); a stone protrusion 0.93 m out of it for
+  y >= -705.0, its side face (normal (-0.34, -0.94)) at y -705.0.
+- t1004: states within 2 rows of Peter over 310 rows (grasp 167 / 168, crawl Enter, Move, Idle 255.., the jump off at
+  310 / 310). Trevor grasps the protrusion's face, crawls round onto the glass beside it and climbs along its side;
+  0 bones inside the protrusion from row 208 to 300 (pil2.py: the c3 run had 101-278 of 282 bones inside it at rows
+  240-256). Root held 0.75 m from the side face's plane while climbing (the cylinder's radius). Rows 166-170 (the
+  grasp's arrival, before the crawl body) put 150-174 bones up to 0.39 m into the protrusion's face for 3 frames.
+  The crawl hand's finger bones (72-93) sit 1-7 cm behind face A (no crawl IK yet).
+- Current config: no crawl, as in clip-20261005-154001: swing jump 221, fall 262 along the face, landing 344, GTA 379.
