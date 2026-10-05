@@ -79,3 +79,14 @@ in sbs peter zip wings perch, trevor looks really weird in web suit. in general 
 G2. air_tricks: webs sometimes missing, not MSM2-looking (claude-webs).
 R1. REGRESSION slingshot: charge pose wrong (slingshot_charge_ground X 1.00; pulling toward a direction unrelated to the web line), one strand still missing, landing snaps back to Trevor's pose. Suspects: aim-view writer (dodgeaim dd91b8a0c) / aim-grid or Direction_Pitch bake (4667871fa, 990eb80c0) feeding the slingshot classes.
 W1. zip_wings: wingsuit pose odd, legs appear backwards (wingsuit_intro_fromair X 0.5 Lean 0.5; Direction_Pitch grid new) - pose fidelity vs MSM2.
+
+## Verbatim (part 6: leg-turn clip + webs videos)
+leg turn bug video indeed does have the bag, claude was right there.
+web videos: trevo legs when climbing the ledge or whatever, once again, were weird. combo looks weird in that it goes facing the camera fast, body is a bit weird, then snaps back forward again to do the swing kick i presume. is this intended?
+webs look good. but I think the swing kick is missing the web?
+
+## Triage (part 6)
+Leg turn at swing release: CONFIRMED real (claude-pose).
+Webs look: ACCEPTED ("webs look good").
+M3 mount legs, E4 combo facing: not intended (claude-airmelee).
+G3. swing kick has no web: MSM2 creates a rope kind 7 from a HeroRopeAttachEvent clip event during the kick (air_tricks ~MSM2 frame 4542); creator/update identified but not ported (docs/log/claude-webs.md).
