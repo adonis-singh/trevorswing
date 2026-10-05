@@ -520,6 +520,10 @@ target_link_libraries(tse_game tse_msm2_file_system tse_traversal tse_render tse
 # The player's gamepad (SDL3) as the traversal's pad.
 find_package(SDL3 REQUIRED CONFIG)
 target_link_libraries(tse_render PUBLIC SDL3::SDL3)
+# MSM2's Nixxes graphics object (display blocks and refresh rate), answered from this host through SDL video.
+add_library(tse_msm2_graphics STATIC src/game/msm2_graphics.cpp)
+target_link_libraries(tse_msm2_graphics PUBLIC msm2port SDL3::SDL3)
+target_link_libraries(tse_game tse_msm2_graphics)
 add_library(tse_live_pad STATIC src/game/live_pad.cpp)
 target_include_directories(tse_live_pad PUBLIC src/game)
 target_link_libraries(tse_live_pad PUBLIC tse_traversal tse_native_xinput SDL3::SDL3)

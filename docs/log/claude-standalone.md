@@ -302,3 +302,38 @@ ZoneInstantiation 0.002/0.014, both UseLeftover flags true; FailAllAssetLoads/Fa
 Checks: amortization_settings_oracle 20,000 roots (80,000 checks, 0 differences); msm2_settings_host_test runs
 the original full bootstrap/parser with the same 8 containers and compares both objects byte for byte (text and
 SettingsHeap context compared through their owners) and the warning count: passes.
+
+## 2026-10-05 15:10 — item 1: Nixxes graphics display block, as far as the Localization frame needs it
+
+Ordering found while porting it (static): 3175880 (WinMain 372ef0) creates the logger c1c4938 first, the graphics
+object c1c4910 at 3175927 (3178cd0 -> ctor 3176ac0 runs 31fba30 into +7a8 and +8b4), then the display manager
+c1c4950 (31e7150, empty output list) at 31759a2 and NxSteamImpl c1c4998 at 31759ae. The NxApp runner 322dfa0 calls
+application vf0 373c80 -> 35078e0 -> 2af63c0 -> pre-init 2a6bcd0 (FileSystem, Localization's blocking frame)
+before vf24 3743e0 -> 31760b0 -> graphics PreInit vf2 317c750 (adapter/output/mode enumeration: display manager
+vf4 31e6ad0 etc., device creation incl. the raytracing tier) and before vf1 373cb0 -> 35070e0 -> 2a6b420 -> graphics
+vf4 3179b50 (FirstRun/registry load, sanitize). The Nixxes log's first line ("[NxApp] PreInit", 317c85f) is where
+its log file opens, so it shows nothing of pre-init.
+Consequence for the first frame: +7a8 is the constructor's 31fba30 with logger present, no NxSteamImpl, c1c4910
+still null (so no provider preset) and no display manager: window/fullscreen size from GetSystemMetrics(0/1),
+RefreshRate 60, Fullscreen 1, ExclusiveFullscreen 0, VSync 1. 31faa30 then sees the display manager with 0
+outputs and returns +34 = 60. TargetFrameTime's limit/refresh = 1/60.
+Done:
+- port/assets/graphics_settings.cpp: monitor-record functions, 31fbc20/31fb780/31fba30 defaults, schema 31f8fd0
+  (62 entries, checked against the native builder), 31fabb0, sanitize 317f9b0, 3179b50's block dataflow
+  (InitializeDisplay, not oracled: native 3179b50 creates the window), 31faa30, ConstructDisplays (3176ac0's
+  two 31fba30 calls). Services name the real objects: NxSteamImpl vf24 Big Picture (+118, SteamTenfoot) / vf25
+  Steam Deck (+119), the game's provider 9f163e0 (vtable 5d44cc8) vf9 preset / vf2 feature.
+- graphics_settings_oracle: 40,000 cases, 120,063 checks, 0 differences; 31fba30/31faa30 cases also run with
+  the logger/NxSteamImpl/c1c4910/display-manager slots empty and with 0 outputs.
+- engine/src/game/msm2_graphics.{h,cpp} (tse_msm2_graphics): the constructor-time services, GetSystemMetrics from
+  SDL3's primary display (desktop mode x pixel density; MSM2's manifest is dpiAware True/PM). Every service the
+  pre-PreInit state cannot reach throws.
+Not on the Localization path (needed at engine init 2a6b420, recorded for later): provider vf9 2af5440 matches the
+adapter Description (31e8310 -> IDXGIAdapter::GetDesc of output 0) against wide-string tables 5d44d58..5d45278
+(RTX/GTX/Radeon/Arc/Intel names) using GPU-info c1c4958 (31a7990, vtable 838ee80) vf21 31a7d80 vendor kind
+(0x1002/0x1022 -> 1, 0x8086 -> 2, 0x10de -> 3; vendor id lazily from the same GetDesc, 31a7ad0) and graphics vf52
+-> device c1c4960 (318cf10, vtable 838aad8) +10 = D3D12 raytracing tier, set by 318adc0 at PreInit (0 when
+dedicated+shared memory < 12000 MB). On this machine the shipped game logged NVIDIA GeForce RTX 5090 (10de/2b85),
+"Ray Tracing Tier 1.1", one output 1920x1080 with 60 Hz modes only, HDR off, max luminance 270, VSync on, Reflex
+on; registry FirstRun=0, ShowLauncher=1. The engine init stage will need these from the host (Vulkan device
+properties/ray-tracing extensions, SDL3 display modes) plus a [Graphics] section in msm2-platform.ini.
