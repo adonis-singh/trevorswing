@@ -240,11 +240,17 @@ def x_var(g):
 
 
 def y_var(g):
-    """Lean when the class binds it, else Aim_Vertical when it is a 1-D blend input or a clip phase, else None."""
+    """Lean when the class binds it, else Aim_Vertical when it is a 1-D blend input or a clip phase, else Vault_Height
+    when it is a 1-D blend input (the mounts and vaults blend their clips on Vault_Distance and Vault_Height, which
+    the sprint mount processor (OnEnter 0x1318650, update 0x131a550), JumpDismount OnEnter 0x12dff40 and
+    VaultDismount write: the ledge height over the actor), else None."""
     if "Lean" in set(g.binding.values()):
         return "Lean"
     aim = {(g.nodes[k]["type"], off) for (k, off), v in g.binding.items() if v == "Aim_Vertical"}
-    return "Aim_Vertical" if aim & {(5, 0x30), (1, 8)} else None
+    if aim & {(5, 0x30), (1, 8)}:
+        return "Aim_Vertical"
+    height = {(g.nodes[k]["type"], off) for (k, off), v in g.binding.items() if v == "Vault_Height"}
+    return "Vault_Height" if (5, 0x30) in height else None
 
 
 # A 1-D blend steps where 0x28dc4e0 changes its pair of children at a range end (Flop's groups at 0.5, WallRun_Angle's
@@ -268,7 +274,7 @@ def steps(g, var, xs):
 
 
 def grid_of(g, var):
-    """var's grid. Aim_Horizontal / Aim_Vertical / Direction_Pitch: the range ends of the 1-D blends bound to it (0x28dc4e0 blends the
+    """var's grid. Aim_Horizontal / Aim_Vertical / Direction_Pitch / Vault_Height: the range ends of the 1-D blends bound to it (0x28dc4e0 blends the
     first child whose [lo, hi) holds x with the next one when its range holds x too, at (x - lo[i+1]) / (hi[i] -
     lo[i+1]): between consecutive range ends every such blend holds one child or one pair at a weight linear in x),
     with AIM_PHASES when Aim_Vertical is also a clip phase."""
@@ -276,7 +282,7 @@ def grid_of(g, var):
         xs = set(LEANS)
     elif var in INDEX_VARS:
         return X_GRID[var]
-    elif var not in ("Aim_Horizontal", "Aim_Vertical", "Direction_Pitch"):
+    elif var not in ("Aim_Horizontal", "Aim_Vertical", "Direction_Pitch", "Vault_Height"):
         xs = set(X_GRID[var])
     else:
         ends = {e for (k, off), name in g.binding.items() if name == var and (g.nodes[k]["type"], off) == (5, 0x30)
