@@ -4042,7 +4042,9 @@ private:
         return msm2::abilities::WingsDropoffNear(dropoff_.state(), actorPos(), a, b);
     }
     // The air component (HeroStateJumpLocal) answers in Jump, Fall and the swing jumps; the glide starts from the
-    // swing found none (dev/port-abilities-wings6).
+    // swing found none (dev/port-abilities-wings6). The ground states are none: Idle, Run, Roll and their children
+    // (JumpLand under Run, JumpLandIdle and IdleChargeJump under Idle; data/re/statedump) are not HeroStateJump
+    // 0xb245e90. TmUpdateInput asks on every frame the glide input is down (freeplay_fuzz seed 2052, in jump_land).
     int airState() override {
         switch (move_) {
             case Move::Jump:
@@ -4050,7 +4052,8 @@ private:
             case Move::SwingRelease:
             case Move::SwingJump:
             case Move::LaunchAir: return 2;
-            case Move::Swing: return 0;
+            case Move::Swing:
+            case Move::Ground: return 0;
             default: throw std::runtime_error(std::string("glide air state query in ") + stateName());
         }
     }
