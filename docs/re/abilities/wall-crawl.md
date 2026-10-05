@@ -856,6 +856,31 @@ for 20 frames, then Enter, Move and the climb to the roof. The swing's 0x112c7e0
 (Ported::WallGrasp -> HostWallCrawl::swingGrasp; the collider's wall plant rays now run when the hero mover's +0x1a8 is
 set, as MSM2's); wallcrawl_host: the same contact at 12 m/s 10 degrees off square, held, then the climb.
 
+## Crawl body (MoveProcessorBodyWallCrawl casts; `port/mover/body.cpp`, cylinder `port/coll/cylinder.cpp`)
+
+The crawl body (vf0 0x1530980; shapes {low 0.3, high 0.8 on walls / 1.8, radius 0.75}, blended from {0.3, 0.5, 0.1}
+for the first 0.5 s) casts its shapes along the move with the crawl casts 0x2c008f0 (sync, -> 0x2bf0df0) and
+0x2c00890 (async, -> 0x2bee810 -> 0x2bed220), not the capsule casts: both build an hknpCylinderShape with
+0x4a6def0(buffer, a - a, b - a, radius, 16 vertices, convex radius 0.015 (.rdata 0x532f098)) where the capsule
+casts build an hknpCapsuleShape (0x4a6bf20), and cast it from a to a + move through the same 0x2beeb30. The axis
+a-b runs along the mover's up (the face normal) from 0.3 to 0.8 m off the face, so the shape is a flat disc of
+radius 0.75 parallel to the face: it never reaches the face's own plane, slides over the seams between the coplanar
+pieces a face is built of, and stops on geometry rising off the face (a pilaster). This is why MSM2's crawl body
+had no hit in any of the 501 recorded crawl Move frames. The corner pull 0x15317d0's limit 0.75 * 0.9 / cos(22.5 deg)
+is the 16-gon's inscribed radius.
+
+hknpCylinderShape 0x4a6d320: n clamped to 2..64; axis = (b - a) by rsqrtps and one Newton step; half = |b - a| / 2;
+perpendicular (-y, x, 0) / |(x, y)| when x^2 + y^2 > x^2 + z^2 (integer compare), else (-z, 0, x) / |(x, z)|;
+bitangent = cross(axis, p) * k; convex radius cr = min(min(convex radius, half), radius) at +0x20; vertex i of ring
+0 at (-(half - cr), cos(t) (radius - cr), sin(t) (radius - cr)) in that basis about the centre, ring 1 the same at
++(half - cr), t = i * 2pi / n, with hkMath sin 0x4784e90 / cos 0x4784c20; the 2n vertices at the +0x40 array.
+Exe oracle cylinder_oracle (tests/coll): 200,000 random shapes (vertices and convex radius) and 2 x 202,079 sin / cos
+values, 1,004,158 checks, 0 mismatches.
+
+The request's vf14 0x1531170 ORs 0x200 into the request mask (and raises the hit limit to 0x40). The mask is the low
+11 bits of the query filter info (0x2bf69e0); InsomniacCollisionFilter's test 0x2bd83c0 collides when the other
+side's flags & mask != 0, so the bit widens the query to crawlable surfaces; it filters nothing out.
+
 ## Not ported yet
 
 ToZip (0x188, 0x546a6c8, requested only by TM +0x450 0x111fcb0, the web/wingsuit tunnel transition, through

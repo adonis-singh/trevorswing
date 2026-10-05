@@ -39,12 +39,12 @@ Msm2WorldQueries::cut()), answered by engine/src/msm2/world_queries.cpp:
 
 | Cut | Native | Standalone |
 |---|---|---|
-| sync bodies 0x2befb30, 0x2bf1070, 0x2bf0670, 0x2bef5f0 | input check, hknp cast / closest points, hits converted into a HitList from 0x2bf2570 | the same input check (any non-finite component: no result), the GTA answer into a HitList from the module's 0x2bf2570 |
-| async builders 0x2bee4f0 ray, 0x2bee8f0 sweep, 0x2bee680 capsule, 0x2bee430 overlap | an NQS command (Physics::NQS::NRayCastQuery ...) on heap 0xbec6d60 | a host command whose +0x30 HitList the game reads; the GTA answer computed when built |
+| sync bodies 0x2befb30, 0x2bf1070, 0x2bf0670, 0x2bef5f0, 0x2bf0df0 | input check, hknp cast / closest points, hits converted into a HitList from 0x2bf2570 | the same input check (any non-finite component: no result), the GTA answer into a HitList from the module's 0x2bf2570 |
+| async builders 0x2bee4f0 ray, 0x2bee8f0 sweep, 0x2bee680 capsule, 0x2bee430 overlap, 0x2bee810 crawl | an NQS command (Physics::NQS::NRayCastQuery ...) on heap 0xbec6d60 | a host command whose +0x30 HitList the game reads; the GTA answer computed when built |
 | submit 0x2bf38b0 | exclusion commit 0x2beb080, issued -> submitted (state 2), hknp job group | the same list moves and 0x2beb080 (module call), no job |
 | complete 0x2bf4820 | submitted -> completed (state 3), hits allocated (0x2bf1b10) and converted (0x2bf4110) | the same list moves, the command's GTA hits published |
 | release 0x2bee9c0 | command destructor, heap free | host command freed |
-| stopped (named stop when reached) 0x2bf00d0 / 0x2bf04d0 / 0x2bee5b0 / 0x2bf08e0 / 0x2bee750 / 0x2bf0df0 / 0x2bee810 / 0x2bee310 / 0x2bee3a0 / 0x2beeb10 | second ray, actor-shape casts, the 0x2c00840 pair, crawl casts, batches | see Open |
+| stopped (named stop when reached) 0x2bf00d0 / 0x2bf04d0 / 0x2bee5b0 / 0x2bf08e0 / 0x2bee750 / 0x2bee310 / 0x2bee3a0 / 0x2beeb10 | second ray, actor-shape casts, the 0x2c00840 pair, batches | see Open |
 
 Why not higher (the 0x2c00xxx API): the handle pool, lists and records are read at fixed addresses by 2,000+
 translated call sites (getters and accessors, some inlined); keeping the exe's own bookkeeping makes them exact by
@@ -69,9 +69,10 @@ queries (the engine collision: include flags map | vehicles | objects, options 0
   then each nearer one in the place of the farthest; limit 1 is the single query, bit-identical to before on 200,000
   queries); overlaps go through the hit collector's rule (0x2bd5f50: up to the limit, then a nearer contact replaces
   the farthest).
-The crawl body's welding (HostBody::crawlWelded: contacts on the crawled face's plane do not count, claude-clip) is
-applied per contact before the request's collector, so the crawl body's 0x40 limit keeps the nearest unwelded
-contacts.
+The crawl casts (sync 0x2bf0df0, async 0x2bee810, the crawl body's) cast an hknpCylinderShape a-b (16 vertices, convex
+radius 0.015: msm2/cylinder.h, exe oracle cylinder_oracle) where the capsule casts cast a capsule; coll_answer.h
+`cylinders` answers them with CollisionWorld::convex (the GJK cast of capsule() over the cylinder's vertices grown by
+its convex radius). docs/re/abilities/wall-crawl.md "Crawl body".
 
 ### Evidence
 
@@ -114,8 +115,6 @@ Not implemented in the standalone yet (section 3).
   LS has).
 - GTA entities as MSM2 collidables (vehicles; Phase 1 GtaWorld): a body table 0xc0bdbc8 entry per entity; until then
   a vehicle hit stops.
-- Crawl casts and requests with the crawl filter 0x200 from the crawl body: Phase 1 welds contacts on the crawled
-  face from the mover state (HostBody::crawlWelded, claude-clip), which the query arguments do not carry; stopped.
 - Batched queries with completion callbacks (0x2c00740 wall corner rays, 0x2c00960), actor-shape casts (0x2bf04d0 /
   0x2bee5b0: the hero's hknp shape as a GTA cast), the second sync ray 0x2bf00d0 and the 0x2c00840 pair: stopped.
 - Request layers and exclusions are not mapped (Phase 1's single probe answers every request); a request for

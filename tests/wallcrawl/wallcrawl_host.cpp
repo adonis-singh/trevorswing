@@ -45,6 +45,7 @@
 #include "msm2/state_perch_jump.h"
 #include "surface.h"
 #include "swing_anim_graph.h"
+#include "tse/physics.h"
 #include "wallcrawl.h"
 
 using namespace msm2host;
@@ -82,6 +83,25 @@ public:
   }
   void capsuleCasts(Vec3 a, Vec3 b, float r, Vec3 move, uint16_t n, std::vector<RayHit>& out) override {
     boxq::nearest(boxes, n, out, [&](const Box& x, RayHit& h) { return capsuleBox(x, a, b, r, move, h); });
+  }
+  // The crawl body's cylinder (and any convex cast) as CollisionWorld::convex casts it, one hit per box.
+  void convexCasts(const std::vector<Vec3>& pts, float r, Vec3 move, uint16_t n, std::vector<RayHit>& out) override {
+    std::vector<tse::Vec3> q;
+    for (const Vec3& p : pts) q.push_back({p.x, p.y, p.z});
+    const float len = std::sqrt(move.x * move.x + move.y * move.y + move.z * move.z);
+    boxq::nearest(boxes, n, out, [&](const Box& x, RayHit& h) {
+      tse::CollisionWorld::Prim p{};
+      p.type = tse::CollisionWorld::Box;
+      const float a[3] = {x.lo.x, x.lo.y, x.lo.z}, e[3] = {x.hi.x - x.lo.x, x.hi.y - x.lo.y, x.hi.z - x.lo.z};
+      for (int i = 0; i < 3; i++) p.a[i] = a[i], p.b[i] = i == 0 ? e[0] : 0, p.c[i] = i == 1 ? e[1] : 0, p.d[i] = i == 2 ? e[2] : 0;
+      float t;
+      tse::Vec3 pos, nrm;
+      if (!tse::CollisionWorld::castConvexPrim(p, q.data(), int(q.size()), r, {move.x, move.y, move.z}, t, pos, nrm))
+        return false;
+      h = {};
+      h.pos = {pos.x, pos.y, pos.z}, h.normal = {nrm.x, nrm.y, nrm.z}, h.dist = t * len;
+      return true;
+    });
   }
   // Each box closer than r: its closest point; from inside, the nearest face's point with the normal out of it.
   void overlap(Vec3 c, float r, std::vector<RayHit>& out) override {

@@ -45,24 +45,23 @@ public:
     msm2::mover::MoverStandard* Mover() override { return mover; }
     msm2::mover::BodyHistory* History() override { return &history; }
     bool MoverIsStandard() override { return true; }
-    // The request filters pick MSM2 collision layers; World's queries have GtaWorld's one probe. A request with the
-    // crawl body's filter bit 0x200 (vf14 0x1531170), the bit the corner hunter's and wall probes' requests add to
-    // find crawlable walls, answers from the map like the others, except contacts on the crawled face's plane
-    // (within the crawl capsule radius of the plane through the mover position across its up, crawlWelded): GTA
-    // builds a face from coplanar pieces, whose seams the crawl shape (radius 0.75 from 0.3 m off the face) reaches
-    // edge-on, and MSM2's crawl body hit nothing in all 501 recorded crawl Move frames (+0x1a8 and +0x160 stay 0 in
-    // wc_move_m, testset.1002-1015). Geometry rising off the face (a pilaster) stops the body: without it the crawl
-    // went into one (sbs-perch-c3-20261005-100755, peter_wallcrawl_perch rows 221-253).
-    // A request keeps one hit (0x2bcdee0); the crawl body's vf14 raises the limit to 0x40 (0x2bce250).
-    void BodyRequest(uint32_t, uint32_t) override { crawlFilter_ = false, maxHits_ = 1; }
-    void BodyRequestEnd() override { crawlFilter_ = false, maxHits_ = 1; }
-    void CrawlMask() override { crawlFilter_ = true, maxHits_ = 0x40; }
-    void CrawlRequest(uint32_t) override { crawlFilter_ = false, maxHits_ = 1; }
+    // The request filters pick MSM2 collision layers; World's queries have GtaWorld's one probe. The crawl body's
+    // vf14 0x1531170 ORs 0x200 into the request mask, which widens it (InsomniacCollisionFilter 0x2bd83c0 collides
+    // when surface flags & mask != 0; every GTA map hit has 0x200), and raises the hit limit to 0x40 (0x2bce250); a
+    // request keeps one hit (0x2bcdee0).
+    void BodyRequest(uint32_t, uint32_t) override { maxHits_ = 1; }
+    void BodyRequestEnd() override { maxHits_ = 1; }
+    void CrawlMask() override { maxHits_ = 0x40; }
+    void CrawlRequest(uint32_t) override { maxHits_ = 1; }
+    // The crawl casts 0x2c008f0 / 0x2c00890 cast an hknpCylinderShape (coll::cylinders): a flat disc of radius 0.75 from
+    // 0.3 m off the face, which slides over the coplanar pieces a face is built of and stops on geometry rising off
+    // it (a pilaster: sbs-perch-c3-20261005-100755, peter_wallcrawl_perch rows 221-253).
     uint64_t CrawlCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) override {
-        return CapsuleCast(a, b, radius, move);
+        uint32_t slot = IssueCrawlCast(a, b, radius, move);
+        return Result(slot);
     }
     uint32_t IssueCrawlCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) override {
-        return IssueCapsuleCast(a, b, radius, move);
+        return put(coll::cylinders(*world, a, b, radius, move, maxHits_, contacts_));
     }
     bool ActorQuery() override { return false; }  // as HostWallCorner answers 0x14541f0
     const msm2::wallcorner::Record& CornerRecord(int i) override { return corners->record(i); }
@@ -101,15 +100,10 @@ private:
     static constexpr uint32_t kSlots = 64;  // a frame uses at most 4 * rounds + 2 (22 for the hero)
     std::vector<coll::Hit>& result(uint64_t r) { return results_[r - 1]; }
     uint32_t put(std::vector<coll::Hit> hits);
-    // The contact lies on the crawled face's plane (within the crawl capsule radius of the plane through the mover
-    // position across its up).
-    bool crawlWelded(const Vec3& pos) const;
-    uint16_t queryLimit() const;
 
     std::vector<coll::Hit> results_[kSlots];
     std::vector<RayHit> contacts_;
     uint32_t next_ = 0;
-    bool crawlFilter_ = false;
     uint16_t maxHits_ = 1;  // the request's hit limit (+4)
 };
 

@@ -19,6 +19,7 @@
 
 #include <cmath>
 #include "msm2/coll.h"
+#include "msm2/cylinder.h"
 #include "traversal.h"
 
 namespace msm2host {
@@ -96,6 +97,19 @@ inline std::vector<Hit> sweeps(World& w, Vec3 from, Vec3 to, float radius, uint1
 inline std::vector<Hit> capsules(World& w, Vec3 a, Vec3 b, float radius, Vec3 move, uint16_t maxHits,
                                  std::vector<RayHit>& scratch) {
     w.capsuleCasts(a, b, radius, move, maxHits, scratch);
+    return records(scratch, length(move));
+}
+
+// Crawl casts 0x2c00890 / 0x2c008f0 (0x2bee810 / 0x2bf0df0): the hknpCylinderShape a-b of `radius` (16 vertices,
+// convex radius 0.015, built at a as the exe builds it) moved by `move`, the `maxHits` first contacts.
+inline std::vector<Hit> cylinders(World& w, Vec3 a, Vec3 b, float radius, Vec3 move, uint16_t maxHits,
+                                  std::vector<RayHit>& scratch) {
+    const msm2::coll::Cylinder c = msm2::coll::BuildCylinder({0.0f, 0.0f, 0.0f}, {b.x - a.x, b.y - a.y, b.z - a.z}, radius,
+                                                             msm2::coll::kCrawlCylinderVertices,
+                                                             msm2::coll::kCrawlCylinderConvexRadius);
+    std::vector<Vec3> pts;
+    for (const Vec3& v : c.vertices) pts.push_back({v.x + a.x, v.y + a.y, v.z + a.z});
+    w.convexCasts(pts, c.convexRadius, move, maxHits, scratch);
     return records(scratch, length(move));
 }
 

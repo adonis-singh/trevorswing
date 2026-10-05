@@ -38,6 +38,8 @@ public:
     void rays(Vec3 a, Vec3 b, uint16_t maxHits, std::vector<RayHit>& out) override;
     void sweeps(Vec3 a, Vec3 b, float radius, uint16_t maxHits, std::vector<RayHit>& out) override;
     void capsuleCasts(Vec3 a, Vec3 b, float radius, Vec3 move, uint16_t maxHits, std::vector<RayHit>& out) override;
+    void convexCasts(const std::vector<Vec3>& pts, float radius, Vec3 move, uint16_t maxHits,
+                     std::vector<RayHit>& out) override;
     Mat4 entityTransform(int entity) override;
     Vec3 entityVelocity(int entity) override;
     void spheres(Vec3 c, float r, std::vector<const tsvol::Record*>& out) override;

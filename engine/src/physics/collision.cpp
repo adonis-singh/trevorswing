@@ -325,21 +325,25 @@ D closestTetrahedron(Mink* m, int& n, double* lam) {
     return v;
 }
 
-// Closest points of the segment s0-s1 and a primitive's core: GJK on their Minkowski difference. Returns the
-// distance, 0 when they intersect (onSeg and onCore then a common point).
-double closestCore(D s0, D s1, const CollisionWorld::Prim& p, D& onSeg, D& onCore) {
+// Closest points of the convex hull of q[0..nq) (a segment: nq 2) and a primitive's core: GJK on their Minkowski
+// difference. Returns the distance, 0 when they intersect (onSeg and onCore then a common point).
+double closestCore(const D* q, int nq, const CollisionWorld::Prim& p, D& onSeg, D& onCore) {
     Mink m[4];
     double lam[4] = {1};
     int n = 1;
     {
-        const D k = support(p, s0 - dv(v(p.a)));
-        m[0] = {s0 - k, s0, k};
+        const D k = support(p, q[0] - dv(v(p.a)));
+        m[0] = {q[0] - k, q[0], k};
     }
     D vv = m[0].w;
     for (int it = 0; it < 64; it++) {
         const double vl = dot(vv, vv);
         if (vl < 1e-24) break;
-        const D s = dot(s1 - s0, vv) < 0 ? s1 : s0, k = support(p, vv);
+        // The query's point furthest along -v: a later point replaces the kept one when further.
+        D s = q[0];
+        for (int i = 1; i < nq; i++)
+            if (dot(q[i] - s, vv) < 0) s = q[i];
+        const D k = support(p, vv);
         const D w = s - k;
         // |v| - distance <= (v.v - v.w) / |v|: stop within 1e-8 of the distance.
         if (vl - dot(vv, w) <= 1e-8 * vl) break;
@@ -394,17 +398,24 @@ constexpr double kTouch = 1e-5;  // the cast stops this close to the primitive
 // A start this deep inside a primitive still touches it: float positions round by up to 1.2e-4 m inside 4 km.
 constexpr double kOverlap = 1e-3;
 
-// First t in [0, tMax] at which the capsule s0-s1 of radius r moved by t * move touches the primitive, by
+// The most query points a cast takes: hknpCylinderShape's 2 x 64 vertices (msm2/cylinder.h).
+constexpr int kMaxQueryPoints = 128;
+
+// First t in [0, tMax] at which the convex hull of q[0..nq) grown by r (a capsule: the segment q[0]-q[1]) moved by
+// t * move touches the primitive, by
 // conservative advancement along the separating direction (van den Bergen's GJK ray cast; exact for convex shapes
 // under translation). A capsule touching at t = 0 and moving away does not hit; one that starts more than kOverlap
 // inside the primitive does not either (the overlap query finds it): MSM2's body cast 0x2c00830 leaves a standing capsule
 // half inside the crawled face through WallCrawlToWallRun (testset, 14 turns, steps <= 0.143 m) and ToJump.
-bool castPrim(const CollisionWorld::Prim& p, D s0, D s1, double r, D move, double tMax, double& t, D& pos, D& normal) {
+bool castPrim(const CollisionWorld::Prim& p, const D* q, int nq, double r, D move, double tMax, double& t, D& pos,
+              D& normal) {
     const double kr = coreRadius(p), rr = r + kr;
     t = 0;
     for (int it = 0; it < 64; it++) {
         D a, k;
-        const double dist = closestCore(s0 + move * t, s1 + move * t, p, a, k);
+        D at[kMaxQueryPoints];
+        for (int i = 0; i < nq; i++) at[i] = q[i] + move * t;
+        const double dist = closestCore(at, nq, p, a, k);
         if (dist == 0) return false;
         const D n = (a - k) * (1 / dist);
         const double gap = dist - rr, closing = -dot(move, n);
@@ -789,7 +800,8 @@ void CollisionWorld::capsule(Vec3 a, Vec3 b, float r, Vec3 move, const Probe& pr
         nearPrims(in, lmn, lmx, probe, [&](const Prim& p) {
             double t;
             D pos, n;
-            if (!castPrim(p, dv(la), dv(lb), r, dv(lm), near.bound(1.0), t, pos, n)) return;
+            const D seg[2] = {dv(la), dv(lb)};
+            if (!castPrim(p, seg, 2, r, dv(lm), near.bound(1.0), t, pos, n)) return;
             const float* W = in.toWorld.m.data();
             near.add(t, {float(t), fv3(xpoint(W, fv(pos))), fv3(xdir(W, fv(n))), ii, p.part, p.poly, p.material, in.entity});
         });
@@ -801,6 +813,49 @@ bool CollisionWorld::capsule(Vec3 a, Vec3 b, float r, Vec3 move, const Probe& pr
     capsule(a, b, r, move, probe, 1, out);
     if (out.empty()) return false;
     hit = out[0];
+    return true;
+}
+
+void CollisionWorld::convex(const Vec3* pts, int n, float r, Vec3 move, const Probe& probe, uint16_t maxHits,
+                            std::vector<CollisionHit>& out) const {
+    if (n < 1 || n > kMaxQueryPoints) fatal("collision: convex cast of " + std::to_string(n) + " points");
+    out.clear();
+    Nearest<double> near{maxHits, out};
+    V wpts[2 * kMaxQueryPoints];
+    for (int i = 0; i < n; i++) wpts[i] = v(pts[i]), wpts[n + i] = v(pts[i]) + v(move);
+    float qmn[3], qmx[3];
+    pointsBox(wpts, 2 * n, r, qmn, qmx);
+    instancesNear(qmn, qmx, [&](uint32_t ii) {
+        const Instance& in = inst_[ii];
+        const float* L = in.toLocal.m.data();
+        const V lm = xdir(L, v(move));
+        V lpts[2 * kMaxQueryPoints];
+        D lq[kMaxQueryPoints];
+        for (int i = 0; i < n; i++) {
+            lpts[i] = xpoint(L, v(pts[i])), lpts[n + i] = lpts[i] + lm;
+            lq[i] = dv(lpts[i]);
+        }
+        float lmn[3], lmx[3];
+        pointsBox(lpts, 2 * n, r, lmn, lmx);
+        nearPrims(in, lmn, lmx, probe, [&](const Prim& p) {
+            double t;
+            D pos, nrm;
+            if (!castPrim(p, lq, n, r, dv(lm), near.bound(1.0), t, pos, nrm)) return;
+            const float* W = in.toWorld.m.data();
+            near.add(t, {float(t), fv3(xpoint(W, fv(pos))), fv3(xdir(W, fv(nrm))), ii, p.part, p.poly, p.material, in.entity});
+        });
+    });
+}
+
+bool CollisionWorld::castConvexPrim(const Prim& p, const Vec3* pts, int n, float r, Vec3 move, float& t, Vec3& pos,
+                                    Vec3& normal) {
+    if (n < 1 || n > kMaxQueryPoints) fatal("collision: convex cast of " + std::to_string(n) + " points");
+    D q[kMaxQueryPoints];
+    for (int i = 0; i < n; i++) q[i] = dv(v(pts[i]));
+    double tt;
+    D dp, dn;
+    if (!castPrim(p, q, n, r, dv(v(move)), 1.0, tt, dp, dn)) return false;
+    t = float(tt), pos = fv3(fv(dp)), normal = fv3(fv(dn));
     return true;
 }
 
@@ -817,7 +872,8 @@ void CollisionWorld::overlap(Vec3 c, float r, const Probe& probe, std::vector<Co
         nearPrims(in, lmn, lmx, probe, [&](const Prim& p) {
             D s, k;
             const D pc = dv(lc);
-            const double dist = closestCore(pc, pc, p, s, k), kr = coreRadius(p);
+            const D pt[2] = {pc, pc};
+            const double dist = closestCore(pt, 2, p, s, k), kr = coreRadius(p);
             if (!(dist - kr < r)) return;
             const D n = dist > 0 ? (pc - k) * (1 / dist) : insideNormal(p, k, pc - dv(v(p.a)));
             const float* W = in.toWorld.m.data();

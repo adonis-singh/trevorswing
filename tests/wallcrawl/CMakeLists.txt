@@ -113,7 +113,7 @@ set(TS_HOST ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host)
 add_executable(wallcrawl_host wallcrawl_host.cpp ${TS_HOST}/aim.cpp ${TS_HOST}/aimmanager.cpp ${TS_HOST}/wallcrawl.cpp ${TS_HOST}/wallcorner.cpp ${TS_HOST}/wallprobe.cpp ${TS_HOST}/tminput.cpp
                ${TS_HOST}/swing_anim_graph.cpp ${TS_HOST}/mover.cpp ${TS_HOST}/surface.cpp ${TS_HOST}/camera.cpp
                ${TS_HOST}/camera_world.cpp ${TS_HOST}/camera_shake.cpp)
-target_link_libraries(wallcrawl_host PRIVATE msm2port tsrec)
+target_link_libraries(wallcrawl_host PRIVATE msm2port tsrec tse_physics)
 target_include_directories(wallcrawl_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/port ${PROJECT_SOURCE_DIR}/volumes/runtime
                                                   ${PROJECT_SOURCE_DIR}/tests/camera)
 add_test(NAME wallcrawl_host COMMAND wallcrawl_host ${PROJECT_SOURCE_DIR}/data/gta/tuning/wallcrawl.twc5

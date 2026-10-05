@@ -50,12 +50,17 @@ public:
     uint64_t capsuleNow(uint64_t service, const msm2::coll::Request& r, const msm2::Vec3& a, const msm2::Vec3& b,
                         float radius, const msm2::Vec3& move);
     uint64_t overlapNow(uint64_t service, const msm2::coll::Request& r, const msm2::Vec3& c, float radius);
+    // The crawl cast 0x2bf0df0: capsuleNow's arguments, an hknpCylinderShape a-b in place of the capsule.
+    uint64_t crawlNow(uint64_t service, const msm2::coll::Request& r, const msm2::Vec3& a, const msm2::Vec3& b,
+                      float radius, const msm2::Vec3& move);
     // Async builders: the command (its result at +0x30 fills at completion).
     uint64_t buildRay(const msm2::coll::Request& r, const msm2::Vec3& from, const msm2::Vec3& to, uint8_t flag);
     uint64_t buildSweep(const msm2::coll::Request& r, const msm2::Vec3& from, const msm2::Vec3& to, float radius);
     uint64_t buildCapsule(const msm2::coll::Request& r, const msm2::Vec3& a, const msm2::Vec3& b, float radius,
                           const msm2::Vec3& move);
     uint64_t buildOverlap(const msm2::coll::Request& r, const msm2::Vec3& c, float radius);
+    uint64_t buildCrawl(const msm2::coll::Request& r, const msm2::Vec3& a, const msm2::Vec3& b, float radius,
+                        const msm2::Vec3& move);
     // 0x2bf38b0 / 0x2bf4820 on one slot list, 0x2bee9c0.
     void submit(uint64_t service, uint64_t list);
     void complete(uint64_t service, uint64_t list);

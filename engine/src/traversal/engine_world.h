@@ -23,6 +23,8 @@ void hostRays(const CollisionWorld& w, msm2host::Vec3 a, msm2host::Vec3 b, uint1
               std::vector<CollisionHit>& scratch, std::vector<msm2host::RayHit>& out);
 void hostCapsuleCasts(const CollisionWorld& w, msm2host::Vec3 a, msm2host::Vec3 b, float radius, msm2host::Vec3 move,
                       uint16_t maxHits, std::vector<CollisionHit>& scratch, std::vector<msm2host::RayHit>& out);
+void hostConvexCasts(const CollisionWorld& w, const std::vector<msm2host::Vec3>& pts, float radius, msm2host::Vec3 move,
+                     uint16_t maxHits, std::vector<CollisionHit>& scratch, std::vector<msm2host::RayHit>& out);
 
 class EngineWorld final : public msm2host::World {
 public:
@@ -50,6 +52,10 @@ public:
     void capsuleCasts(msm2host::Vec3 a, msm2host::Vec3 b, float radius, msm2host::Vec3 move, uint16_t maxHits,
                       std::vector<msm2host::RayHit>& out) override {
         hostCapsuleCasts(collision_, a, b, radius, move, maxHits, contacts_, out);
+    }
+    void convexCasts(const std::vector<msm2host::Vec3>& pts, float radius, msm2host::Vec3 move, uint16_t maxHits,
+                     std::vector<msm2host::RayHit>& out) override {
+        hostConvexCasts(collision_, pts, radius, move, maxHits, contacts_, out);
     }
     msm2host::Mat4 entityTransform(int entity) override;
     void spheres(msm2host::Vec3 c, float r, std::vector<const tsvol::Record*>& out) override;

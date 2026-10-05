@@ -313,6 +313,11 @@ void GtaWorld::capsuleCasts(Vec3 a, Vec3 b, float radius, Vec3 move, uint16_t ma
     tse::hostCapsuleCasts(*collision_, a, b, radius, move, maxHits, contacts_, out);
 }
 
+void GtaWorld::convexCasts(const std::vector<Vec3>& pts, float radius, Vec3 move, uint16_t maxHits,
+                           std::vector<RayHit>& out) {
+    tse::hostConvexCasts(*collision_, pts, radius, move, maxHits, contacts_, out);
+}
+
 Mat4 GtaWorld::entityTransform(int entity) {
     for (size_t i = 0; i < vehEntities_.size(); ++i)
         if (vehEntities_[i] == entity) {

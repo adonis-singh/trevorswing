@@ -84,6 +84,15 @@ void hostCapsuleCasts(const CollisionWorld& w, msm2host::Vec3 a, msm2host::Vec3 
     for (const CollisionHit& h : scratch) out.push_back(hostHit(h, h.t * msm2host::length(move)));
 }
 
+void hostConvexCasts(const CollisionWorld& w, const std::vector<msm2host::Vec3>& pts, float radius, msm2host::Vec3 move,
+                     uint16_t maxHits, std::vector<CollisionHit>& scratch, std::vector<msm2host::RayHit>& out) {
+    std::vector<Vec3> g;
+    for (const msm2host::Vec3& p : pts) g.push_back(gta(p));
+    w.convex(g.data(), int(g.size()), radius, gta(move), kProbe, maxHits, scratch);
+    out.clear();
+    for (const CollisionHit& h : scratch) out.push_back(hostHit(h, h.t * msm2host::length(move)));
+}
+
 msm2host::Mat4 EngineWorld::entityTransform(int entity) {
     throw std::runtime_error("entity " + std::to_string(entity) + ": the engine has no moving entities yet");
 }

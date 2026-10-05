@@ -82,6 +82,12 @@ uint64_t Msm2WorldQueries::capsuleNow(uint64_t service, const coll::Request& r, 
     return result(service, msm2host::coll::capsules(world_, a, b, radius, move, r.maxHits, scratch_));
 }
 
+uint64_t Msm2WorldQueries::crawlNow(uint64_t service, const coll::Request& r, const Vec3& a, const Vec3& b,
+                                    float radius, const Vec3& move) {
+    if (!finite(a) || !finite(b) || !finite(radius) || !finite(move)) return 0;
+    return result(service, msm2host::coll::cylinders(world_, a, b, radius, move, r.maxHits, scratch_));
+}
+
 uint64_t Msm2WorldQueries::overlapNow(uint64_t service, const coll::Request& r, const Vec3& c, float radius) {
     if (!finite(c) || !finite(radius)) return 0;
     return result(service, msm2host::coll::overlap(world_, c, radius, r.maxHits, scratch_));
@@ -107,6 +113,11 @@ uint64_t Msm2WorldQueries::buildSweep(const coll::Request& r, const Vec3& from, 
 uint64_t Msm2WorldQueries::buildCapsule(const coll::Request& r, const Vec3& a, const Vec3& b, float radius,
                                         const Vec3& move) {
     return command(r, msm2host::coll::capsules(world_, a, b, radius, move, r.maxHits, scratch_));
+}
+
+uint64_t Msm2WorldQueries::buildCrawl(const coll::Request& r, const Vec3& a, const Vec3& b, float radius,
+                                      const Vec3& move) {
+    return command(r, msm2host::coll::cylinders(world_, a, b, radius, move, r.maxHits, scratch_));
 }
 
 uint64_t Msm2WorldQueries::buildOverlap(const coll::Request& r, const Vec3& c, float radius) {
@@ -189,10 +200,8 @@ void Msm2WorldQueries::dispatch(msm2::lifted::Cpu& c, uint32_t rva, uint64_t ent
     case kBuildBodyCast: stop("cast of an actor's hknp shape (0x2bf04d0 / 0x2bee5b0) needs MSM2 shapes as GTA casts");
     case kPairNow:
     case kBuildPair: stop("0x2c00840 / 0x2c00880 (0x2bee750 / 0x2bf08e0) are not located");
-    case kCrawlNow:
-    case kBuildCrawl:
-        stop("crawl body cast (0x2bf0df0 / 0x2bee810): Phase 1 welds contacts on the crawled face from the mover "
-             "(msm2host::HostBody::crawlWelded), which the query's arguments do not carry");
+    case kCrawlNow: rax = crawlNow(c.g[1], req(c.g[2]), vec(c.g[8]), vec(c.g[9]), stackF(0x28), vec(stack(0x30))); return;
+    case kBuildCrawl: rax = buildCrawl(ctxReq(), vec(c.g[2]), vec(c.g[8]), xmm(3), vec(stack(0x28))); return;
     case kBatchRays:
     case kBatchSweeps:
     case kBatchLink: stop("batched queries with a completion callback (0x2c00740 / 0x2c00960) are not hosted yet");

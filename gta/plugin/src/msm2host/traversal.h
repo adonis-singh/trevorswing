@@ -215,6 +215,11 @@ public:
         RayHit h{};
         if (capsuleCast(a, b, radius, move, h)) out.push_back(h);
     }
+    // The `maxHits` first contacts of the convex hull of `pts` grown by `radius` moved along `move` (hknp's convex
+    // cast shapes, e.g. the crawl body's cylinder, msm2/cylinder.h), as capsuleCasts keeps them.
+    virtual void convexCasts(const std::vector<Vec3>&, float, Vec3, uint16_t, std::vector<RayHit>&) {
+        throw std::logic_error("this World has no convex casts");
+    }
     // Every obstacle closer than radius to c: dist the distance to its surface, pos its closest point, normal from
     // it toward c.
     virtual void overlap(Vec3 c, float radius, std::vector<RayHit>& out) = 0;

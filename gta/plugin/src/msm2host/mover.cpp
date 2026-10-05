@@ -49,31 +49,17 @@ const Setting kCrawlSettings[] = {
 
 }  // namespace
 
-// A new result slot: the hits not welded to the crawled face, through the request's collector.
+// A new result slot.
 uint32_t HostBody::put(std::vector<coll::Hit> hits) {
     const uint32_t slot = next_;
     next_ = (next_ + 1) % kSlots;
-    if (crawlFilter_) {
-        std::erase_if(hits, [&](const coll::Hit& h) { return crawlWelded(h.pos); });
-        coll::Collector k(maxHits_);
-        for (const coll::Hit& h : hits) k.add(h);
-        hits = k.hits();
-    }
     results_[slot] = std::move(hits);
     return slot;
 }
 
-bool HostBody::crawlWelded(const Vec3& pos) const {
-    const msm2::mover::MoverStandard& m = *mover;
-    return std::fabs(dot(pos - m.position, m.up)) <= m.capsule.radius;
-}
-
-// In a crawl request every contact, filtered then kept (put); else the request's limit.
-uint16_t HostBody::queryLimit() const { return crawlFilter_ ? 0xffff : maxHits_; }
-
 uint64_t HostBody::Overlap(const Vec3& p, float radius) {
     world->overlap(p, radius, contacts_);
-    const uint32_t slot = put(coll::collect(contacts_, queryLimit()));
+    const uint32_t slot = put(coll::collect(contacts_, maxHits_));
     return results_[slot].empty() ? 0 : slot + 1;
 }
 
@@ -83,11 +69,11 @@ uint64_t HostBody::CapsuleCast(const Vec3& a, const Vec3& b, float radius, const
 }
 
 uint32_t HostBody::IssueCapsuleCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) {
-    return put(coll::capsules(*world, a, b, radius, move, queryLimit(), contacts_));
+    return put(coll::capsules(*world, a, b, radius, move, maxHits_, contacts_));
 }
 
 uint64_t HostBody::Ray(const Vec3& from, const Vec3& to) {
-    uint32_t slot = put(coll::raysNow(*world, from, to, queryLimit(), contacts_));
+    uint32_t slot = put(coll::raysNow(*world, from, to, maxHits_, contacts_));
     return Result(slot);
 }
 
@@ -97,7 +83,7 @@ uint64_t HostBody::Sweep(const Vec3& from, const Vec3& to, float radius) {
 }
 
 uint32_t HostBody::IssueSweep(const Vec3& from, const Vec3& to, float radius) {
-    return put(coll::sweeps(*world, from, to, radius, queryLimit(), contacts_));
+    return put(coll::sweeps(*world, from, to, radius, maxHits_, contacts_));
 }
 
 uint64_t HostBody::Result(uint32_t& handle) {

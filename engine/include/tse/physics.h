@@ -68,6 +68,10 @@ public:
     // The `maxHits` first contacts of the capsule cast, one per primitive, kept as segment()'s.
     void capsule(Vec3 a, Vec3 b, float r, Vec3 move, const Probe& probe, uint16_t maxHits,
                  std::vector<CollisionHit>& out) const;
+    // The `maxHits` first contacts, one per primitive, of the convex hull of pts[0..n) (n <= 128) grown by r moved by
+    // t * move, as capsule() casts the capsule (hknp's convex shapes: vertices and a convex radius).
+    void convex(const Vec3* pts, int n, float r, Vec3 move, const Probe& probe, uint16_t maxHits,
+                std::vector<CollisionHit>& out) const;
     // Every primitive closer than r to c: t = the distance to its surface (negative inside a sphere, capsule or
     // cylinder's radius), pos its closest point, normal from it toward c.
     void overlap(Vec3 c, float r, const Probe& probe, std::vector<CollisionHit>& out) const;
@@ -91,6 +95,9 @@ public:
         uint32_t type, typeFlags, includeFlags, part, poly, material;
         uint32_t ignore;  // probeopt bits that skip this prim (material class and polygon material flags)
     };
+    // convex()'s cast against one primitive (t in [0, 1]): the box worlds of the host tests use it.
+    static bool castConvexPrim(const Prim& p, const Vec3* pts, int n, float r, Vec3 move, float& t, Vec3& pos,
+                               Vec3& normal);
 
 private:
     struct Node {
