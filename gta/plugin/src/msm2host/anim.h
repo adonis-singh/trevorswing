@@ -61,6 +61,7 @@ public:
     std::string status() const;
     const char* dict() const { return dict_; }
     const char* clip() const { return clip_; }
+    float releaseSecs() const { return releaseSecs_; }  // the last handBack()'s blend-out
     // The graph blend playing (clips and weights of the last update), or nullptr when a one-shot or nothing plays.
     // Weights sum to 1; a clip at weight 0 repeats clip 0.
     const std::string* blendClips() const { return clip_ && clip_ == blendClips_[0].c_str() ? blendClips_ : nullptr; }

@@ -112,6 +112,8 @@ bool GtaClipSink::load(const char* dict) {
     return false;
 }
 
+bool GtaClipSink::playing() const { return clip_ && ENTITY::IS_ENTITY_PLAYING_ANIM(ped, dict_, clip_, 3); }
+
 std::string GtaClipSink::status() const {
     char buf[96];
     snprintf(buf, sizeof buf, "anim_blend=%d anim_playing=%d anim_time=%.3f", blend_,
