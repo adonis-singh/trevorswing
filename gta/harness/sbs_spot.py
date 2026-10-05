@@ -46,7 +46,7 @@ sbs_host.py probe still checks GTA's own collision on the chosen spots.
 
 A start_perch config is tried on every LS point perch (data/gta/ledgepaths/gta_ledgepaths.tslp, perch type 4, first
 point, on a heightmap cell within 1 m of it) instead of the roof cells, at the two headings that put the perch
-tangent where MSM2's was (tangent + perch_takeoff_deg, either way along it; no heading refinement), without the ground checks before MSM2's takeoff (the hero is on the perch), and
+tangent where MSM2's was from his path (sbs_host.msm2_perch_tangent, either way along it; no heading refinement), without the ground checks before MSM2's takeoff (the hero is on the perch), and
 tse_game starts it perched (--enter-perch 0) with the camera at MSM2's row-0 pose.
 """
 import argparse
@@ -287,9 +287,10 @@ def main() -> None:
         cx, cy, start, tangent = cx[stand], cy[stand], pp[stand], tangent[stand]
         zc = start[:, 2]
         groups: dict[float, list[int]] = {}
+        tangent_off = sbs_host.msm2_perch_tangent(cfg)
         for i, t in enumerate(tangent):
             for side in (0, 180):
-                groups.setdefault(round((t + side + cfg["perch_takeoff_deg"]) % 360, 1), []).append(i)
+                groups.setdefault(round((t + side - tangent_off) % 360, 1), []).append(i)
         groups = {h: np.array(ix) for h, ix in groups.items()}
         where = "point perches x 2 tangent sides"
     else:

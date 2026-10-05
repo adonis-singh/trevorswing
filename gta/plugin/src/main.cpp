@@ -885,6 +885,9 @@ void handle(long id, const std::vector<std::string>& a) {
                                if (g_armedPerch >= 0 && frame == msm2host::g_padScript.startFrame + g_armedPerch) {
                                    g_host.ownEntry = true;
                                    g_host.forceEnter(nullptr, nullptr, true);
+                                   // the `cam` camera sbs_host left at the perch camera: the host's camera continues it
+                                   if (g_cam) CAMERA::DESTROY_CAM(g_cam, false);
+                                   g_cam = 0;
                                    reply(0, "evt", fmt("enter_perch frame=%d row=%d", frame, g_armedPerch));
                                    g_armedPerch = -1;
                                }

@@ -18,7 +18,9 @@ x, y, roof z, heading: where the hero path starts and the direction it leaves in
 HeroStateJump at the MSM2 hero's takeoff row with his recorded request and facing, plugin
 `swing_enter_jump <row> <hex> <fx> <fz>`; lead ruling 10-01 21:37, for the perch jump the host does not have), or `start_perch` (true: the host starts in
 HeroStateBeamIdle on the GTA point perch at the spot from script frame 0, plugin `swing_enter_perch 0`; the spot is a
-perch from sbs_spot.py, and GTA's camera starts at MSM2's row-0 yaw and pitch: there is no turn calibration, the host plays the whole script). Every run also gives the host MSM2's hand per web zip (plugin
+perch from sbs_spot.py, Trevor faces the spot heading turned as MSM2's hero faced from his path (msm2_perch_facing), and GTA's
+camera waits at the port's own perch camera on that perch (perch_camera, tse_game's row 0), which the host's camera
+continues: there is no turn calibration, the host plays the whole script). Every run also gives the host MSM2's hand per web zip (plugin
 `zip_hands`, from the recording's zip_p_enter): where both hands can attach, MSM2 drops one by a random draw from the
 game’s RNG, which the host’s RNG does not reproduce; for the same reason every run gives the host's swing InitAnim
 MSM2's RNG state at each of its calls (plugin `initanim_rng`, from the recording's fn_132b040), so the weighted pick
@@ -178,14 +180,12 @@ def spot_ground(send, parse, sp: dict, d: float) -> dict:
 
 
 def start_facing(cfg: dict) -> float:
-    """Trevor's heading on the spot: the path heading, less MSM2's takeoff angle from the hero's forward for a perched
-    start (`perch_takeoff_deg`, answer_diff JumpEnter +0x34 msm2): the perch jump leaves along the perch tangent turned
-    toward the stick (JumpDir 0x1203da0, abilities 10-02 12:15), so Trevor faces along it as Peter did. With a takeoff
-    seed, the seed's forward (swing_enter_jump sets it on the takeoff frame: facing the spot heading until then turned
-    Trevor 71 deg in one frame, sbs-20261002-163023)."""
+    """Trevor's heading on the spot: the path heading; for a perched start turned as MSM2's hero faced from his path on
+    the perch (msm2_perch_facing). With a takeoff seed, the seed's forward (swing_enter_jump sets it on the takeoff frame:
+    facing the spot heading until then turned Trevor 71 deg in one frame, sbs-20261002-163023)."""
     h = cfg["spot"]["heading"]
     if cfg.get("start_perch"):
-        return (h - cfg["perch_takeoff_deg"]) % 360
+        return (h + msm2_perch_facing(cfg)) % 360
     if cfg.get("seed_attach"):
         fx, fz = attach_seed(cfg)[8:10]
         return math.degrees(math.atan2(-fx, -fz)) % 360
@@ -448,10 +448,10 @@ def run(cfg_path: Path) -> None:
         cam_yaw_want = (s["heading"] + cam_off + 540) % 360 - 180
         cam_pitch_want = msm2_cam(cfg, 0, "pitch")
         hand, msm2_m = 0, 0.0
-        # the perch's own geometry holds GTA's camera in (sbs-20261002-232717: 3.5 m, Peter's 4.43): no orbit distance
-        # reaches it, so sbs_diff's cam_dist from row 0 judges it
-        cam_dist_want = None
+        cam_dist_want = msm2_cam(cfg, 0, "dist")
         place(cam_rel, cam_pitch_want)
+        eye, fwd, fov = perch_camera(cfg)
+        send("cam " + " ".join(f"{v:.4f}" for v in (*eye, *(e + f for e, f in zip(eye, fwd)), fov)))
     else:
         place(0)
         y0 = cam_yaw()
@@ -779,6 +779,48 @@ def msm2_cam_off(cfg: dict, s: int) -> float:
     s0 = msm2_export(sdir)[1]
     yaw = {int(r["frame"]): float(r["yaw"]) for r in csv.DictReader(open(msm2_rec(sdir)[0]))}
     return (math.degrees(msm2_path_dir(sdir)) - yaw[s0 + s] + 540) % 360 - 180
+
+
+def msm2_perch_facing(cfg: dict) -> float:
+    """MSM2's hero forward on his perch, degrees from the hero path (GTA heading sense, as msm2_cam_off): his forward at
+    the takeoff (msm2rec takeoff), which perched in charge mode (BeamIdle processor +0x1a8 bit 3, every Peter opening)
+    BeamIdle never turns; the mode-4 perch's jump goes along the stick (no JumpDir)."""
+    sdir = ROOT / cfg["msm2"]
+    fx, fz = map(float, msm2_rec(sdir)[1].read_text().split()[2:4])
+    return (math.degrees(msm2_path_dir(sdir)) - math.degrees(math.atan2(fz, fx)) + 540) % 360 - 180
+
+
+def msm2_perch_tangent(cfg: dict) -> float:
+    """MSM2's hero's perch tangent at script frame 0, degrees from the hero path (GTA heading sense), from the first
+    HeroStateBeamIdleLocal CheckTransitions 0x120a530 from script frame 0 (perch.spec pc_bil_check, LedgeRef +0x1c)."""
+    sys.path.insert(0, str(ROOT / "harness"))
+    import recording
+    sdir = ROOT / cfg["msm2"]
+    s0 = msm2_export(sdir)[1]
+    rec = recording.load(sdir, {"pc_bil_check"})
+    if "pc_bil_check" not in {h.name for h in rec.hooks.values()}:
+        raise RuntimeError(f"{sdir}: no pc_bil_check hook (perch.spec): the perch tangent is not recorded")
+    label = {d.id: (d.phase, d.label) for h in rec.hooks.values() for d in h.dumps}
+    c = next(c for c in rec.calls if c.phase == 0 and c.frame >= s0)
+    if c.frame != s0:
+        raise RuntimeError(f"{sdir}: first BeamIdle check at recording frame {c.frame}, script frame 0 is {s0}")
+    t = np.frombuffer({label[x.id]: x.data for x in c.dumps}[(0, "ref")], np.float32, 3, 0x1c)
+    return (math.degrees(msm2_path_dir(sdir)) - math.degrees(math.atan2(t[2], t[0])) + 540) % 360 - 180
+
+
+def perch_camera(cfg: dict) -> tuple[list[float], list[float], float]:
+    """The port's camera of a perched start on the spot: tse_game (the published head) plays script row 0 perched
+    from where sbs_host puts Trevor; its eye, forward (GTA) and vertical FOV after the row. GTA's camera waits there,
+    so the host's camera (the same port on the same perch and facing) continues it at the hand-over."""
+    sp = cfg["spot"]
+    out = SCRATCH / f"perch_camera_{Path(cfg['msm2']).name}"
+    out.mkdir(parents=True, exist_ok=True)
+    pad = out / "script.pad"
+    write_pad(pad_rows(cfg)[:1], msm2_dts(cfg)[:1], pad)
+    run_tse_game([str(HEAD_BUILD / "engine/tse_game")], cfg, pad, out, [sp["x"], sp["y"], sp["z"] + 1, start_facing(cfg)],
+                 (0.0, sp["heading"]), [])
+    r = next(csv.DictReader(open(out / "frames.csv")))
+    return [float(r[k]) for k in ("cx", "cy", "cz")], [float(r[k]) for k in ("fx", "fy", "fz")], float(r["fov"])
 
 
 def msm2_cam(cfg: dict, s: int, col: str) -> float:

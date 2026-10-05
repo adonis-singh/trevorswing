@@ -21,7 +21,6 @@
  "recorded_tail": true,
  "comparison_scope": "Actual769 scripted controls +105 observed source0 tail rows; 873 proved encoded script rows plus explicitly unavailable final EOS row. Native image identity measured synchronously, camera phase independently audited. No inherited geometry split or nearest-time native frame selection.",
  "start_perch": true,
- "perch_takeoff_deg": 73.14,
  "split": {
   "row": 169,
   "why": "the Fall landing predictor first meets GTA's ground: under the same arc (position equal to 0.03 m, vel.y to 1e-4) host timeToLand reaches 0.4333 s at 169 (0.4315; 168: 0.448) over dt1_05_0.ybn concrete 11.10 m below the perch, so fall_land is requested at 169, while Peter's surface 12.68-13.19 m below his perch gives 173 (claude-landing); the camera's Follow query is clear on every host row while Peter's meets Manhattan at 176 (cam_dist 178), and the swing attach at 186 picks the line end from GTA's buildings (rope 48.63 vs 48.06 m); scratch/claude-sbs/split-169-evidence.json, sbs-landing-perch-20261005-041130"
