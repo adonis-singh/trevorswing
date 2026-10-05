@@ -1611,12 +1611,12 @@ def encode_pair(out: Path, ss: list[int], mv: dict, gv: dict, mframes, gframes, 
             img = Image.new("RGB", (2 * PW, PH + STRIP), (18, 18, 18))
             img.paste(Image.fromarray(mcur[1]).resize((PW, PH)), (0, 0))
             img.paste(Image.fromarray(gcur[1]).resize((PW, PH)), (PW, 0))
-            d = ImageDraw.Draw(img)
+            d = ImageDraw.Draw(img, "RGBA")  # translucent label boxes: the hero can be behind them
             mstate, mspeed, mcam = mt.get(s, ("-", 0.0, None))[:3]
             gstate, gspeed, gcam, ganim = gt[s][:4]
             for x, title, st, sp, cd, extra in ((0, ltitle, mstate, mspeed, mcam, ""),
                                                  (PW, rtitle, gstate, gspeed, gcam, ganim)):
-                d.rectangle([x + 10, 10, x + 560, 112 if extra else 84], fill=(0, 0, 0))
+                d.rectangle([x + 10, 10, x + 560, 112 if extra else 84], fill=(0, 0, 0, 100))
                 d.text((x + 20, 16), title, font=big, fill=(255, 255, 255))
                 cam = "-" if cd is None else f"{cd:.1f} m"
                 d.text((x + 20, 52), f"{st}   {sp:5.1f} m/s   camera {cam}", font=small, fill=(255, 220, 120))
