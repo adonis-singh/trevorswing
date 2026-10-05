@@ -117,7 +117,7 @@ if(NOT CMAKE_CROSSCOMPILING)
   add_executable(kick_host kick_host.cpp)
   target_link_libraries(kick_host PRIVATE tse_traversal tsrec)
   add_test(NAME kick_host COMMAND kick_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph)
-  # Perched takeoffs (Seed::perch on an LS point perch) through the whole traversal over a box world.
+  # Perched takeoffs and the perch's hand pose (Seed::perch on an LS point perch) through the whole traversal over a box world.
   add_executable(perch_takeoff_host perch_takeoff_host.cpp)
   target_link_libraries(perch_takeoff_host PRIVATE tse_traversal tsrec)
   add_test(NAME perch_takeoff_host COMMAND perch_takeoff_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst

@@ -26,6 +26,29 @@ the same callers clear. 53 call sites in 21 functions, among them:
 Targets come from target components: CustomIKChainTargets 0x541b310, BeamWalkIKTarget 0x546e908 (perch),
 WallCrawlCustomIKTargets 0x5427428 (+ perch variants), MeleeParkourCustomIKChainTarget.
 
+## Perch (claude-perchik, 10-05)
+
+No perch state places the hands with IK. The chain calls in the beam code are 0x12031f0 and 0x1202f20, and both enable
+only the leg chains 0x6c8e2082 / 0x96811de1 (locator 0, align, probes 0.45 m): BeamIdle's OnEnter 0x1208350 calls
+0x12031f0 only on a plain perch (flags bit 3 clear) with holdDist < 0.03, BeamMove's OnEnter unless request +0x42 and
+its update after 0.2 s, BeamBase / BeamHop vf20 0x1202f20 when the ref moves to another path. Every Peter opening is a
+charge perch (flags 0x69), so no chain at all, as measured on the roof-edge perch above. The arm chains 0xbb15a07f /
+0xa8a6e397 are enabled only by the wall crawl (0x13db050 / 0x13db1c0) and 0x11a62b0 (no direct caller or vtable
+entry found; not a beam function). Peter's hands on a perch are his clip's, and BeamIdle only chooses the clip's grip:
+the hand-pose ray of 0x1209580 (docs/re/abilities/perch.md, ported `BeamIdleHandPoses`, hosted) sets Perch_Grip
+0x67421fec to 0 (hands on the surface 0.15 m ahead of the feet) or 1 (no surface there: LedgePerch_ToPointPerch, then the
+point-perch grip).
+
+Retarget and IK: the host's clips are Peter's poses retargeted to Trevor by joint rotation (anim/retarget.py; the
+root's translation scaled by the leg ratio 0.951). Where MSM2 runs IK (feet on uneven ground, all four limbs in the
+wall crawl), the port solves on the hero's own rig after his pose; on the host that is Trevor's rig built from Peter's
+section (data/anim/ik/trevor.tsik, anim/ik_rig.py) on Trevor's bone lengths, so a target reached by Peter is reached by
+Trevor. Where MSM2 runs none, as on a perch, Trevor's hands land where his arms put the rotations: in LedgePerch_Idle
+Peter's wrists are 0.07 m ahead of his ankles at Perch_Grip 0 and Trevor's hands 0.25 m (0.28 / 0.42 m at 1): arms
+for legs are alike (0.648 / 0.651), but Trevor's hip-to-shoulder is 0.562 m on 0.819 m legs against Peter's 0.491 m on
+0.862 m, so the forward-leaning crouch carries his shoulders, and the hands, further ahead. Moving them onto the perch would be a retarget constraint (like the
+web-hand contact of retarget.py step 6), not a port of anything MSM2 does there.
+
 ## Per frame
 
 1. The IKManager (vtable 0x5419640, the hero's Hero::HeroIKManager 0x54196b0; 0x60-byte entries at +0x50, count

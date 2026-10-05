@@ -96,7 +96,7 @@ struct HostBeam::Impl {
 
     Impl(std::unique_ptr<BeamTuning> t, tslp::LedgeWorld& lw, SwingAnim& a, uint32_t (&r)[4])
         : tun(std::move(t)), ledges(lw), snap(lw), anim(a), graph(a.heroGraph()), rng(r), finderEnv(*this), path(*this),
-          perchEnv(*this), perchCheck(*this), idleEnter(*this), idleMotion(*this), idleCheck(*this), chargeCheck(*this), moveReq(*this), procEnv(*this),
+          perchEnv(*this), perchCheck(*this), idleEnter(*this), idleMotion(*this), handPoses(*this), idleCheck(*this), chargeCheck(*this), moveReq(*this), procEnv(*this),
           facing(*this), moveLocal(*this), moveCheck(*this), collEnv(*this), walkoff(*this), localEnv(*this),
           transPerch(*this), transIdle(*this), sideExit(*this), ledgeExit(*this) {}
 
@@ -436,6 +436,26 @@ struct HostBeam::Impl {
         // HeroState_Move 0x119e880(proc, &disp, &facing, 0): MoverStandard_Move with turn 0.
         void HeroMove(const Vec3& disp, const Vec3& facing) override { m.move(disp, facing, false); }
     } idleMotion;
+
+    // ---- the hand-pose ray of 0x1209580 ----------------------------------------------------------------------------
+    struct HandQ final : st::BeamIdleHandEnv {
+        Impl& m;
+        explicit HandQ(Impl& i) : m(i) {}
+        // HeroMacroState in a perch is 0x180002 / 0x100002 (Ported::macro, as the test sets record it): no 0x100.
+        bool Macro100() override { return false; }
+        // [[proc+0x10]]: the actor's transform; HeroState_Move only queued the motion's step.
+        Mat4 Actor() override { return m.moverWorld().ActorXform(); }
+        bool Ready(uint32_t h) override { return h != 0xffff && m.casts[h & 63].handle == h; }
+        bool Hit(uint32_t h) override {
+            Vec3 pos;
+            return m.takeCast(h, &pos);
+        }
+        uint32_t Ray(const Vec3& from, const Vec3& to) override {
+            RayHit h{};
+            const bool hit = m.f->world->ray(from, to, h);
+            return m.issueCast(hit, h.pos);
+        }
+    } handPoses;
 
     // ---- CheckTransitions -----------------------------------------------------------------------------------------
     template <class Env>
@@ -1034,7 +1054,8 @@ struct HostBeam::Impl {
         }
     }
     // 0x1218f10, the start of the BeamIdle and BeamMove processor updates: the ref refresh 0xfaa060 (static LS ledges:
-    // nothing), 0xf32d30 on the tracker, the hand probe 0x1218a00 (not hosted).
+    // nothing), 0xf32d30 on the tracker, then 0x1218a00, which hands the hero's weight
+    // (0xba40e0) to a perched entity's flexible-path component 0xae9d900 at the hands within 0.4 m (LS paths have none).
     void baseUpdate() { msm2::tracker::SetLedge(*f->tracker, ref, f->now); }
     void batches() {
         h->animAdvance();
@@ -1045,6 +1066,7 @@ struct HostBeam::Impl {
             st::BeamBaseLocalBatchA(il.b, f->dt, localEnv);
             baseUpdate();
             st::BeamIdleMotion(ip, ref, f->dt, idleMotion);
+            st::BeamIdleHandPoses(ip, handPoses);
             if (state == State::ChargeJump) st::BeamChargeJumpUpdate(ip, idleEnter);
             else st::BeamIdleAnimUpdate(ip, f->dt, idleEnter);
             st::BeamIdleLocalBatchB(il, f->dt, localEnv);

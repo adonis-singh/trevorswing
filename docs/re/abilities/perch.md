@@ -117,8 +117,8 @@ counts and the z-bias. Mutations caught per 200,000: speed floor 25 5,725, 2.9T 
 
 ## BeamIdle motion 0x12099b0 (ported, `BeamIdleMotion`)
 
-The first step of the update 0x1209580(proc, dt), before the hand-pose ray (`UpdateHandPoses`, a ray from the
-hero toward the hands when flags bits 5 and 3 are set and bit 7 clear). With ref = [proc+0x100]:
+The first step of the update 0x1209580(proc, dt) (after the base update 0x1218f10), before the hand-pose ray (below).
+With ref = [proc+0x100]:
 - P = ref point minus 0x1203770's platform motion 0x3535670(entity, point) (0 without a platform component);
   D = ref tangent, through 0x12037e0 rotated by the inverse of the platform's turn (0x35357e0(entity) vf+0x70(&q,
   &point, -1), q conjugated over its squared norm, Rotate 0x31297d0) when there is a platform.
@@ -132,6 +132,46 @@ hero toward the hands when flags bits 5 and 3 are set and bit 7 clear). With ref
 `state_beam_oracle` BeamIdle section: 1,000,000 random cases (210,475 held, 594,892 dropping, 300,014 with a
 platform turn), 0 mismatches against the exe with 0x3535670 / 0x35357e0 / 0x119e880 stubbed; 16 of 17 mutations
 caught (the survivor drops the max with 0 in the XZ normalize, which only matters for NaN).
+
+## BeamIdle hand-pose ray (ported, `BeamIdleHandPoses`)
+
+The hands on a perch are the clip's: no BeamIdle / BeamMove / PerchEnter code turns an arm chain on (docs/re/ik.md,
+"Perch"). What the state decides is the grip, the graph float Perch_Grip 0x67421fec (crc of the name in Peter's
+animset; the processor's flags bit 5 inverted): 0 the hands are on a surface, 1 a point perch. LedgePerch_Idle
+0x90f34330 adds ledge_perch_idle_grip_flat_l/r (0) or grip_bend_l/r (1) over its idle through two 1-D blends on it,
+Ledge_Perch_Idle_Fidget 0xfdaae112 selects Ledge_ or Point_Perch_Idle_Fidget_Group by it, and
+LedgePerch_ToPointPerch 0xee09575 is the transition between them. Peter's wrists sit 0.07 m ahead of his ankles and
+0.05 m below them at 0 (on the ledge in front of his feet), 0.28 m ahead and 0.02 m below at 1, 0.20 m apart.
+
+0x1209580 between the motion and vf23 (string `Hero::HeroStateBeamIdle::UpdateHandPoses`): with flags bits 5 and 3
+set and bit 7 clear, and HeroMacroState [cache+0xa8] vf+0x60(0x100) false: when the last query (handle +0x168,
+0xffff after OnEnter) is done (0x2beead0), flags bit 5 = Coll_GetResult 0x2beea10 != 0 (a hit). While bit 5 holds, a
+new query: preset 3 (0x2bcdee0), 0x2bd6cd0(q, 0), 0x2bd6bc0(q, actor), q +0x14 bit 0 cleared, Coll_IssueRay
+0x2c006d0 on 0x9f57530 from (x, y + 0.1, z) to (x, y - 0.1, z) with x = fwd.x * 0.15 + pos.x, y = pos.y + fwd.y *
+0.15, z = pos.z + fwd.z * 0.15 (the actor's row 2 and row 3, identity 0xa019980 without one), its handle into
++0x168. So the ray looks for a surface within 0.1 m of the feet's height 0.15 m ahead, under the hands. Once it
+misses, bit 5 stays clear (no more rays) and vf23 (phase 2 with bit 6, or phase 4 at its end or past eventA) plays
+LedgePerch_ToPointPerch through 0x1209140 with the sync, which writes Perch_Grip 1 and bit 6 = 0; the loop then plays
+LedgePerch_Idle at Perch_Grip 1 and the fidgets pick the point group. Nothing sets bit 5 again in BeamIdle; a new
+request (TransitionBeamIdle's +0x4c / +0x4d from flags bits 8 / 9 and Perch_Grip > 0.99) carries it.
+
+`state_beam_hand_oracle` (tests/state/beam_hand_oracle.cpp): the exe's 0x1209580 with 0x1218f10, 0x12099b0, the query
+helpers, Coll_IssueRay and vf23 stubbed: 1,000,000 cases (431,750 rays, 232,135 bit-5 clears, 262,747 skipped), 0
+mismatches in flags, handle, call log and ray end points; 9 of 9 mutations caught (bit 7 / bit 3 / macro tests
+dropped, the result ignored or always read, a ray after a miss, row 0 for row 2, 0.11 for 0.1, the ends swapped).
+
+Host: HostBeam runs it after the motion in BeamIdle and ChargeJump (whose update is the same 0x1209580) on World::ray
+through the cast table (issued and done in the same frame, read on the next update), HeroMacroState 0x100 false
+(a perch's macro is 0x180002 / 0x100002). The bake (anim/bake_classes.py) bakes the classes binding Perch_Grip at 0
+and 1 (ledgeperch_idle_x0 / _x10000; Ledge_Perch_Idle_Fidget's variants and Aggro_Perch_ToPassive likewise), so the GTA clip is the grip the graph has.
+`perch_takeoff_host` hand pose: on LS point perch path 4528 over a street 20 m below, the ray misses, layer 0 plays
+LedgePerch_ToPointPerch from the first frame with Perch_Grip 1 and LedgePerch_Idle (ledgeperch_idle_x10000, weight 1)
+after it; on a roof at the perch's height Perch_Grip stays 0 (ledgeperch_idle_x0) for 80 frames.
+
+0x1218a00, the tail of the base update 0x1218f10 (BeamIdle and BeamMove), is not about poses: with the perched
+entity's flexible-path component 0xae9d900 it reads the joints 0x48af81d3 / 0xb2a0bcb0, finds their path points
+(0x29e7250, within 0.4 m) and hands the hero's weight to the path there (0xba40e0, ExpDecay at +0x108); LS paths have
+no such component.
 
 ## RefreshSides 0x1203c30 (ported, `BeamRefreshSides`)
 
@@ -162,7 +202,7 @@ was given (1). With a clip, 0x1209140(proc, 1): 0x28cb150, rate 1 (0 with bit 2)
 graph float 0x67421fec synced to bit 5 (bit 6 = bit 5), the four look variables at 0.5 unless in combat
 (0x115c720 / 0x115dd50), AnimGraph_Request, and on its instance +0x188 = anim and the event times 0x372bbe14 /
 0x3bff28c9 (negative: 1e30) into +0x194 / +0x198. Without one: 0xf32780, the same graph float and bit, the event
-times on layer 0's instance. Then the hand IK 0x12031f0 (plain, holdDist < 0.03), mover +0x154 |= 4 (| 1 << 26 with
+times on layer 0's instance. Then the foot IK 0x12031f0 (the leg chains; plain, holdDist < 0.03; docs/re/ik.md), mover +0x154 |= 4 (| 1 << 26 with
 +0x44), 0xfbb0a0, 0x115ca20(3), 0x115cbb0(1), fallSpeed = min(mover vy, 0), [cache+0x98] +0x6c, mode -1 or (charge)
 the perch target's ([cache+0x278] +0x7c, component +0x87: +0x48 is the perch ref the base OnEnter 0x12182b0 has just
 set from the request, the one the Local's +0x140 points at, so the mode is the perched path's own +0x87; the host
@@ -426,7 +466,7 @@ idle requests, 0 mismatches. Mutations 30/30 (data/scratch/abilities/mut_check.p
 Vtable 0x5445858 (vf11 +0x58 0x120b720, OnEnter +0x60 0x120b7f0, OnExit +0x70 0x120b820, vf16 +0x80 0x120b8c0,
 vf24 +0xc0 0x120bb00); update 0x120cc40 (batch driver 0x120bc60, dt times +0x18).
 - vf11: base 0x1202d00; events -1 / 1e30, played 0, gaitHold 0, clip 0, rate 1, rateNow -1, started 0; mover +0x154
-  |= 4; 0x115ca20([cache+0xd0], 1); camera hint [cache+0x98]+0x6c = 0x78d96fd9. OnEnter: base 0x1202d90, hand IK
+  |= 4; 0x115ca20([cache+0xd0], 1); camera hint [cache+0x98]+0x6c = 0x78d96fd9. OnEnter: base 0x1202d90, foot IK
   0x12031f0 unless request +0x42. OnExit: mover +0x154 &= ~4, hint 0, 0x28cae60 on 0x184c2554 / 0x6908b4a, base
   0x1202e50.
 - vf16 receives the Local's graph message (batch A): move (0xcb86ef8f) with facing (default mover +0x680) and graph
@@ -446,7 +486,7 @@ vf24 +0xc0 0x120bb00); update 0x120cc40 (batch driver 0x120bc60, dt times +0x18)
   unless rateNow < 0; 1 off the walk clip; 0x28ce590.
 - Rates 0x120ccd0: anims 0x184c2554 / 0x6908b4a (0x28cc1a0) at |speed| / 3, at least 0.5 once the first one's
   length x phase is above 0.4, clamped to +/-20 when finite (+8 |= 1, +0x404). Update 0x120cc40: base 0x1218f10(dt),
-  mover 0x3514aa0 unless mover +0x150, hand IK after 0.2 s unless +0x160, rates, 0xf2f3e0 once the phase time reaches
+  mover 0x3514aa0 unless mover +0x150, foot IK 0x12031f0 after 0.2 s unless +0x160, rates, 0xf2f3e0 once the phase time reaches
   landTime (>= 0) and landTime = 1e30. vf24: layer 0 instance vars 0x65df552d, 0xbcb74ebf, 0xb9381d66, 0x9de5bef1,
   0x18f48f09, 0x2be47be1 and flags 0x6341694, 0xe2e03384.
 - Stop clip 0x120c230 (BeamMove Local's phases ask it through 0x119f3f0): stepKinds[1] once the phase time reaches
@@ -561,9 +601,8 @@ clip mid-loop, so the rate is 0; MSM2's entity for a perch drop is not recorded.
 NextBeam 0x1203f70 (Los Santos has no beam links, component 0xb1f8a50: the host answers false; never true on the
 34-session set), the rest of the BeamIdle
 processor (vfa0 0x12089a0: after BeamBase's 0x1202f20, which moves the ref to (entity, t) through 0x1218620 /
-0xfaa0a0 and sets up the hand IK, it re-reads the new path's perch mode into +0x1a4, sets or clears flags bit 3 and
+0xfaa0a0 and sets up the foot IK, it re-reads the new path's perch mode into +0x1a4, sets or clears flags bit 3 and
 requests 0xee09575 (phase 4) or 0xf0d04aa7 (phase 1); no caller in the beam code, it runs when the ref moves onto
-another path, which needs beam links that Los Santos does not have; no call on the 34-session set (pc_bi_va0); the
-hand-pose ray in 0x1209580),
+another path, which needs beam links that Los Santos does not have; no call on the 34-session set (pc_bi_va0)),
 HeroStateBeamHop (0xb237640, from 0x12045f0: the finder's hop target 0xf93c60 at 1.7; never true on the 34-session
 set), HeroStateBeamEnter and HeroStateFlyToPerch (no recording has them).

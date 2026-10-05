@@ -5,7 +5,7 @@ Usage: data/venv/bin/python anim/bake_classes.py
 
 Each class is evaluated from its root node with anim/bake_swing.py's evaluator over the frames of its duration
 clip, on a grid over Y (Lean, else Aim_Vertical, when the class binds it) and the class's other variable X (Twist,
-Swing_Angle, Flop, WallRun_Angle or Aim_Horizontal blending, or the SwingRelease_Mirror / AirPose_Mirror select
+Swing_Angle, Flop, WallRun_Angle, Perch_Grip or Aim_Horizontal blending, or the SwingRelease_Mirror / AirPose_Mirror select
 index, when it has one): one clip per grid point (Aim_Horizontal / Aim_Vertical for aim_grid's classes). Their grids are the range ends of the
 1-D blends bound to them (between them the graph's weights, 0x28dc4e0, are linear in the variable), plus AIM_PHASES
 where Aim_Vertical is a clip phase (the pitch sweeps). Swing_Time and Swing_Angle2 follow the frame (as in
@@ -206,7 +206,10 @@ FRAME_VARS = ("Swing_Time", "Swing_Angle2")  # equal to the swing's phase (docs/
 LEANS = (0.0, 0.25, 0.5, 0.75, 1.0)
 X_GRID = {"Twist": (0.0, 0.5, 1.0), "Swing_Angle": (0.0, 0.5, 1.0), "Flop": (0.0, 0.49, 0.5, 1.0),
           "WallRun_Angle": (0.0, 0.25, 0.5, 0.75, 1.0), "Vault_Distance": tuple(float(m) for m in range(9)),
-          "SwingRelease_Mirror": (0, 1), "AirPose_Mirror": (0, 1), "Aim_Horizontal": None}
+          "SwingRelease_Mirror": (0, 1), "AirPose_Mirror": (0, 1), "Aim_Horizontal": None,
+          # BeamIdle's grip: 0 hands on the surface (LedgePerch_Idle's flat grip, the ledge fidgets), 1 a point perch
+          # (bend grip, point fidgets); 0x1209140 writes only 0 or 1 (flags bit 5, the hand-pose ray's hit).
+          "Perch_Grip": (0.0, 1.0)}
 INDEX_VARS = {"SwingRelease_Mirror", "AirPose_Mirror"}  # int variables selecting a child (type 9), set by JumpOnEnter
 # Aim_Vertical as a clip phase (the pitch sweeps, 21..81 frames): sampled every 1/10, linear between (the sweep frames
 # between grid points are within 0.65 deg of the line on the median sweep).

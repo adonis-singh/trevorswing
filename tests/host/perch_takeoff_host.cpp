@@ -14,7 +14,13 @@
 // Checked: no host query throws; the hero is in beam_idle and within 0.01 m of the perch point on frames 1..29; the
 // jump state starts on the expected frame with one HeroStateJumpLocal OnEnter request (answers log) up to it, of the
 // expected type and +0x94 flags; drop enters pivot_dismount on its frame.
+// Hand pose (no input, 80 frames): BeamIdle's hand-pose ray (0x1209580, a ray 0.15 m ahead of the hero from 0.1 m
+// above to 0.1 m below) over the street finds no surface under the hands, so vf23 plays LedgePerch_ToPointPerch
+// 0xee09575 with the graph's Perch_Grip 0x67421fec at 1 and then LedgePerch_Idle 0x90f34330 at Perch_Grip 1 (the
+// point perch's grip, baked clip ledgeperch_idle_x10000); on a roof (the half space below the perch point) the ray
+// hits and LedgePerch_Idle keeps Perch_Grip 0 (ledgeperch_idle_x0) throughout.
 // Usage: perch_takeoff_host <data/gta/tuning/<tuning>.tst> <data/anim/graph> <gta_ledgepaths.tslp>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -185,6 +191,54 @@ void scenario(Kind kind, const char* tuning, const char* graph, const Perch& per
   std::remove(log.c_str());
 }
 
+constexpr uint32_t kPerchGrip = 0x67421fec, kLedgePerchIdle = 0x90f34330, kToPointPerch = 0xee09575;
+// The street's hand-pose run: the seed's first BeamIdle update issues the ray and frame 0's reads its miss, so layer 0's
+// newest class is LedgePerch_ToPointPerch from frame 0 and Perch_Grip 1 from frame 0; its 47 frames at 30 fps end on
+// frame 47, which requests LedgePerch_Idle, the clip shown from frame 48.
+constexpr int kPointIdleFrame = 47;
+
+void handPose(bool roof, const char* tuning, const char* graph, const Perch& perch) {
+  const char* what = roof ? "roof" : "street";
+  Street world(roof ? perch.point.y : perch.point.y - 20.0f);
+  GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
+  auto traversal = makePorted(tuning, anim);
+  const Vec3 f = perch.forward;
+  Mat4 camera = msm2::BasisFromDirPos({perch.point.x - 4.0f * f.x, perch.point.y + 2.0f, perch.point.z - 4.0f * f.z},
+                                      f, {0.0f, 1.0f, 0.0f});
+  Seed seed{{perch.point.x, perch.point.y + kPedOrigin, perch.point.z}, {}, f, camera, 0.0f, 0.0f};
+  seed.perch = true;
+  seed.perchCameraIdle = 0.0f;
+  traversal->enter(seed, world);
+  Observed observed{seed.pos, seed.vel};
+  for (int i = 0; i < 80; i++) {
+    const Output out = traversal->step(1.0f / 30.0f, 1.0 / 30.0, Pad{}, observed, world);
+    observed = {out.pos, out.vel};
+    if (std::strcmp(out.state, "beam_idle")) {
+      std::fprintf(stderr, "%s frame %d: %s, not beam_idle\n", what, i, out.state);
+      std::abort();
+    }
+    const ClipPlay c = anim.current();
+    const uint32_t cls = anim.hero().Layer(0).back()->cls->hash();
+    const float grip = anim.hero().Var(kPerchGrip);
+    const uint32_t wantCls = !roof && i < kPointIdleFrame ? kToPointPerch : kLedgePerchIdle;
+    const bool shown = roof || i > kPointIdleFrame;  // LedgePerch_Idle is the clip shown
+    const char* wantClip = roof ? "ledgeperch_idle_x0" : "ledgeperch_idle_x10000";
+    // The heaviest clip of the blend: the graph clamps the 1-D blend's input to its top range end - 1e-5 (0x28dc4e0),
+    // so Perch_Grip 1 plays ledgeperch_idle_x10000 at 0.99999 and x0 at 1e-5.
+    const int top = int(std::max_element(c.weights, c.weights + 3) - c.weights);
+    const bool ok = cls == wantCls && grip == (roof ? 0.0f : 1.0f) &&
+                    (!shown || (c.clips[top] == wantClip && c.weights[top] > 0.9999f));
+    if (!ok) {
+      std::fprintf(stderr, "%s frame %d: class %08x Perch_Grip %g clip %s %g\n", what, i, cls, grip,
+                   c.clips[top].c_str(), c.weights[top]);
+      std::abort();
+    }
+  }
+  std::printf("perch_takeoff hand pose %s: LS path %u, %s\n", what, perch.path,
+              roof ? "LedgePerch_Idle at Perch_Grip 0 on frames 0-79"
+                   : "LedgePerch_ToPointPerch on frames 0-46 at Perch_Grip 1, then LedgePerch_Idle at Perch_Grip 1");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -192,5 +246,6 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   const Perch perch = firstPointPerch(argv[3]);
   for (Kind k : {Kind::Jump, Kind::FreeRun, Kind::Drop}) scenario(k, argv[1], argv[2], perch);
+  for (bool roof : {false, true}) handPose(roof, argv[1], argv[2], perch);
   return 0;
 }
