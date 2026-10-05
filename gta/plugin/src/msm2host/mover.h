@@ -80,8 +80,11 @@ public:
     int32_t HitMaterial(uint64_t r, int i) override { return result(r)[i].material; }
     uint32_t HitEntity(uint64_t r, int i) override { return coll::entityId(result(r)[i].body); }
     void MoveClosestFirst(uint64_t r) override;
-    // GTA's own physics pushes the entity: the plugin sets the ped to the host's position with its velocity.
-    void PushEntity(uint64_t, int) override {}
+    // The push goes to GTA (World::pushEntity: GtaWorld hands a vehicle's to CrossGame, which applies GTA's reaction).
+    void PushEntity(uint64_t r, int i) override {
+        const coll::Hit& h = result(r)[i];
+        world->pushEntity(coll::entityId(h.body), h.pos, h.normal);
+    }
     // The hero entity's scale is 1.
     bool ActorForward(Vec3* row, float* scale) override;
     bool Paused() override { return false; }

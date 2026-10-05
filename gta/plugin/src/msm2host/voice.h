@@ -45,7 +45,8 @@ public:
     void idle(int ped);
     void entered(int ped);
     void exited(int ped);
-    void nearMiss(int ped, const float* posGta, const float* velGta, const std::vector<int>& vehicles);
+    void nearMiss(int ped, const float* posGta, const float* velGta, const std::vector<int>& vehicles,
+                  const std::vector<int>& touching);
     std::string status() const;
     const std::string& last() const { return last_; }
 

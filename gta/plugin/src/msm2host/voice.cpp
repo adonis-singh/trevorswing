@@ -1,5 +1,6 @@
 #include "voice.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -98,7 +99,8 @@ void Voice::exited(int ped) {
     onLine_ = false;
 }
 
-void Voice::nearMiss(int ped, const float* p, const float* v, const std::vector<int>& vehicles) {
+void Voice::nearMiss(int ped, const float* p, const float* v, const std::vector<int>& vehicles,
+                     const std::vector<int>& touching) {
     std::map<int, Pass> now;
     for (int veh : vehicles) {
         float gap = vehicleBoxGap(veh, p);
@@ -106,7 +108,7 @@ void Voice::nearMiss(int ped, const float* p, const float* v, const std::vector<
         Vector3 vv = ENTITY::GET_ENTITY_VELOCITY(veh);
         float rel = std::sqrt((v[0] - vv.x) * (v[0] - vv.x) + (v[1] - vv.y) * (v[1] - vv.y) + (v[2] - vv.z) * (v[2] - vv.z));
         Pass pass = passes_.count(veh) ? passes_[veh] : Pass{};
-        pass.touched = pass.touched || ENTITY::IS_ENTITY_TOUCHING_ENTITY(ped, veh);
+        pass.touched = pass.touched || std::find(touching.begin(), touching.end(), veh) != touching.end();
         if (gap < pass.minGap) {
             pass.minGap = gap;
             pass.relSpeed = rel;

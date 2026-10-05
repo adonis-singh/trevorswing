@@ -235,6 +235,9 @@ public:
     virtual Mat4 entityTransform(int entity) = 0;
     // Velocity (m/s) of a vehicle volume's entity this frame; worlds without vehicles have no entities to ask about.
     virtual Vec3 entityVelocity(int) { throw std::logic_error("no entities"); }
+    // The mover's body pushes the entity it hit (0x3523060 -> 0x2a0aad0): `entity` the hit's entity id (0x2bf17e0),
+    // `pos` the contact, `normal` from the entity toward the hero.
+    virtual void pushEntity(uint32_t, Vec3, Vec3) { throw std::logic_error("no entities"); }
     // Volumes whose bounding sphere (center, radius) touches the sphere (c, r), static ones in file order, then
     // vehicle boxes (the query port/attach's VolumeDatabase makes).
     virtual void spheres(Vec3 c, float r, std::vector<const tsvol::Record*>& out) = 0;
@@ -265,6 +268,9 @@ public:
     virtual void enter(const Seed& seed, World& world) = 0;
     virtual Output step(float dt, double inputDt, const Pad& pad, const Observed& obs, World& world) = 0;
     virtual PerchLock perchLock() = 0;
+    // Where Seed::perch puts the ped standing at `pos` (MSM2 space, the ped origin kPedOrigin above the feet): on the
+    // LS point perch nearest his feet.
+    virtual Vec3 perchPoint(Vec3 pos) const = 0;
     // The hero's web lines (the rope manager the states call).
     virtual WebRopes& webs() = 0;
     // Borrowed actor binding must outlive this traversal; rebind only after its Dodge has exited.

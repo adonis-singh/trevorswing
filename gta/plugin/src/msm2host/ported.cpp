@@ -360,6 +360,9 @@ public:
         dodgeBinding_ = binding;
     }
     WebRopes& webs() override { return webs_; }
+    Vec3 perchPoint(Vec3 pos) const override {
+        return beam_.nearestPointPerch(pos - kUp * kPedOrigin).point + kUp * kPedOrigin;
+    }
     PerchLock perchLock() override {
         const msm2::launch::PerchTargeting& t = perch_.targeting();
         return {t.Lock != 0, t.LockReady != 0, t.Found != 0, t.Count};

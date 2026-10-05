@@ -113,6 +113,10 @@ void Host::forceEnter(const float* velGta, const JumpSeed* jump, const float* pe
     enter(velGta, jump, perch, swing, wallRun);
 }
 
+GVec Host::perchPoint() const {
+    return toGta(trav_->perchPoint(toMsm2(g(ENTITY::GET_ENTITY_COORDS(player(), true)))));
+}
+
 void Host::forceExit() {
     if (!active_) throw std::runtime_error("traversal not active");
     exit("command");
@@ -155,12 +159,15 @@ void Host::enter(const float* velGta, const JumpSeed* jump, const float* perch, 
     }
     fallHold_ = false;
     setRagdoll(p, false);
+    // GTA's collision does not act on the hosted ped: the ported traversal, on GTA's collision through the host's
+    // answers, alone decides where he goes (GTA resolved his capsule against geometry the answers lack and moved him
+    // 1.3 m for a frame, airmelee4-20261005-193513 web_wings_perch 10870). keepPhysics: the velocity set every frame
+    // stays his. exit() gives it back.
+    ENTITY::SET_ENTITY_COLLISION(p, false, true);
     // GTA's tasks keep driving the ped and override SET_ENTITY_VELOCITY: the skydive task, the fall task once it
     // has taken the high-fall branch (drops of 8-15 m, 0.2 s in; voice3 legion_short), and on the ground the on-foot
     // task's horizontal velocity (demo13 street: the jump rose, x/y stayed). The clips blend over the pose.
     TASK::CLEAR_PED_TASKS(p);
-    // The first step's vehicle contact compares the ped's velocity with cmdPrev_.
-    if (velGta) ENTITY::SET_ENTITY_VELOCITY(p, velGta[0], velGta[1], velGta[2]);
     voice_.entered(p);
     world_.beginFrame(s.pos, 150.0f, p);
     swingAnim_->reset();
@@ -185,6 +192,7 @@ void Host::enter(const float* velGta, const JumpSeed* jump, const float* perch, 
 
 void Host::exit(const char* why) {
     Ped p = player();
+    ENTITY::SET_ENTITY_COLLISION(p, true, true);
     setRagdoll(p, true);
     voice_.exited(p);
     const bool grounded = std::string(why) == "grounded";
@@ -320,13 +328,13 @@ void Host::tick() {
         last_.drift = {now.x - want.x, now.y - want.y, now.z - want.z};
     }
     world_.beginFrame(obs.pos, 150.0f, p);
-    cross_.tick(p, cmdPrev_, g(ENTITY::GET_ENTITY_VELOCITY(p)), world_.vehicles());
     Output o;
     {
         GameMxcsr game;
         o = trav_->step(dt, inputDt, pad, obs, world_);
     }
     last_.out = o;
+    cross_.tick(cmdPrev_, toGta(o.pos), world_.pushes());
     clips_.ped = p;
     if (anim_.load(*swingAnim_)) anim_.update(o.anim, *swingAnim_);
     {
@@ -335,7 +343,7 @@ void Host::tick() {
         // The fall ends on the ground at the hand-back or in a hosted ground (landing) state.
         const bool landed = o.grounded || o.anim.move == Move::Ground;
         voice_.frame(p, {pos.z, vel.z, height, o.freeFall && !o.grounded, o.line, landed, true, false});
-        voice_.nearMiss(p, &pos.x, &vel.x, world_.vehicles());
+        voice_.nearMiss(p, &pos.x, &vel.x, world_.vehicles(), cross_.touching());
     }
 
     // GTA draws the ped where this set puts it; its physics step moves it by v times the next frame's GET_FRAME_TIME

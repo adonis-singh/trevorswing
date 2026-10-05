@@ -4,8 +4,9 @@
 // mode. The traversal starts in MSM2's HeroStateJump (ped on the ground) or HeroStateFall (airborne); the ported
 // airborne CheckTransitions then starts the swing through TransitionSwing (air.h), as in MSM2.
 // Traversal mode: the Traversal is seeded with the ped's position, velocity, facing and the gameplay camera;
-// each frame it gets GTA's frame time, the pad and the ped's position after GTA's collision, and returns a
-// target position (applied as velocity so GTA still resolves collisions), facing and camera (scripted camera).
+// each frame it gets GTA's frame time and the pad, and returns a position and velocity (set on the ped, which has no
+// GTA collision while hosted: the traversal meets GTA's world through the host's answers), facing and camera
+// (scripted camera).
 // GTA's player controls are disabled and ragdoll is off. When the traversal reports grounded or cancelled,
 // control returns to GTA with the traversal's velocity and the gameplay camera turned to the traversal
 // camera's heading.
@@ -92,6 +93,8 @@ public:
     const Frame& last() const { return last_; }
     std::string status() const;
     PerchLock perchLock() const { return trav_->perchLock(); }
+    // The perched start's position for the ped where it stands (Traversal::perchPoint), GTA space.
+    GVec perchPoint() const;
     GtaWorld& world() { return world_; }
     const AnimDriver& anim() const { return anim_; }
     const msm2::animgraph::Graph& heroGraph() const { return swingAnim_->heroGraph(); }
@@ -112,7 +115,7 @@ private:
     AnimDriver anim_{clips_};
     Voice voice_;
     FrameClock clock_;
-    GVec cmdPrev_{};  // velocity set on the ped last traversal frame
+    GVec cmdPrev_{};  // velocity set on the ped last traversal frame (the hero's going into this step)
     // The traversal's own position and velocity, never read back from the ped: GTA's physics step after the host's
     // coords + velocity set falls about 0.5 m/s short horizontally while the ped is on foot (IS_ENTITY_IN_AIR 0),
     // and taking that back compounds it (velprobe3-20261002-000942, sbs-20261002-001526).
