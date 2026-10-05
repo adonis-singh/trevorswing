@@ -86,3 +86,26 @@ four queues 3226580, s_FileIds, version labels 307e700/c149d60) as the DirectSto
 three IO threads 2a429e0/2a43ef0/2a44730 (thread records 3083de0/30833c0, affinity c149e20 from 2a6ded0) and
 archive opens 2a44050/2a45c00. Engine+0x79 UseDirectStorage is 1 in the user's settings, so the
 DirectStorage branch is the live one.
+
+## 2026-10-05 04:40 — blocker 1, part 2: StreamingFileSystem and archive opens (removed)
+
+Ported StreamingFileSystem init 2a45a70 (IO system, error callback 2a45ca0, Immediate/High/Normal/Low queues,
+s_FileIds, version labels 3..6 via 307e700/c149d60), archive open vf16 2a44050 + 2a45c00/30d0940, batch enqueue
+2a45e70 (kinds 0-3, label and bucket-event signals, version bump), submit 2a45990, wait 2a46240 into msm2::fs over
+the .data images bd0ef80 and c149d60. The DirectStorage layer under it (3226xxx, dstorage.dll) is the platform:
+engine/src/game/msm2_io_system.cpp runs each queue's requests in submission order on a host thread (pread into
+the destination, fences publish their value and set their event after earlier requests), plus Win32 events.
+GDeflate (flag 1) and object reads (kinds 2/3) stay explicit stops until a request uses them.
+
+Check: file_system_oracle now runs the intact 2a45a70/2a44050/2a45c00 inside the 400 startup roots (138,592
+IO-system opens compared call by call, regions bb8ee98/9f0d860/bd0ef80/c149d60 byte-exact) and 200,000
+2a45e70+2a45990 / 2a46240 roots (171,322 batches, 29,204 rejected, 236,866 signals, 28,623 timeouts): 2,803,124
+checks, 0 differences.
+
+Integrated `--actor-load 1`: FileSystem startup opens all of the user's archives through the native path and
+stops at `FileSystem thread "Archive Asset IO" procedure 2a429e0 (3083de0 thread records, affinity c149e20
+from 2a6ded0)`.
+
+Next (blocker 1, part 3): thread creation 3083de0/30833c0/3083860 with its affinity input (2a6ded0's CPU topology
+-> c149e20), RingAllocator 3134xxx reads/commits with condition waits, and the three thread procedures
+2a429e0 (asset requests: 2a45220/2a42eb0/2a454d0), 2a43ef0 (loose/dispatch: 2a44e30), 2a44730 (resolve: 2a44840).

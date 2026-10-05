@@ -131,7 +131,7 @@ struct Game::Impl {
         nativeSettings.registerMainThread();
         if(s.actorLoad) {
             //2a6bcd0 pre-init: FileSystem 2a418d0 follows InitAllocator, then Localization's blocking first load.
-            fileSystem=std::make_unique<Msm2FileSystem>(nativeSettings,s.msm2Dir);
+            fileSystem=std::make_unique<Msm2FileSystem>(nativeSettings,*actorHeaps,s.msm2Dir);
             if(!fileSystem->initialize())fatal("MSM2 FileSystem startup 2a418d0 returned 0");
         }
         actorScratch=std::make_unique<Msm2ActorScratch>(nativeSettings,*actorHeaps);

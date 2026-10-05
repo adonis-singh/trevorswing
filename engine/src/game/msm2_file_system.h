@@ -6,10 +6,11 @@
 
 namespace tse {
 class Msm2SettingsHost;
+class Msm2ActorHeaps;
 class Msm2FileSystem {
 public:
-    // The settings host outlives this owner; moduleDirectory is the directory of the user's Spider-Man2.exe.
-    Msm2FileSystem(Msm2SettingsHost&,std::string moduleDirectory);
+    // Settings and heaps outlive this owner; moduleDirectory is the directory of the user's Spider-Man2.exe.
+    Msm2FileSystem(Msm2SettingsHost&,Msm2ActorHeaps&,std::string moduleDirectory);
     ~Msm2FileSystem();
     Msm2FileSystem(const Msm2FileSystem&)=delete;
     Msm2FileSystem& operator=(const Msm2FileSystem&)=delete;

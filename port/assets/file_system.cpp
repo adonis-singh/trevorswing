@@ -179,6 +179,117 @@ void InitializeRing(void* ring,void* memory,uint32_t bytes,SyncServices& service
     services.InitializeCondition(Field(ring,0x58));
     services.InitializeCondition(Field(ring,0x60));
 }
+void RegisterVersionLabel(VersionLabels& labels,uint64_t* label) {
+    // 30c99c0 (its one-time registration call) is a leaf returning 0.
+    if(!labels.b[0x60])labels.b[0x60]=1;
+    const uint64_t index=*label>>60;
+    if(index>1)Write(labels.b,index*8,label);
+}
+bool InitializeStreaming(StreamingData& stream,VersionLabels& labels,uint32_t files,uint64_t imageBase,StreamingServices& services) {
+    void* system=services.CreateSystem();
+    Write(stream.b,0x78,system);
+    services.SetErrorCallback(imageBase+0x2a45ca0,1,nullptr);
+    static constexpr StreamingServices::Queue queues[4]={{0x80,0x2000000,"Immediate"},{0x80,0x2000000,"High Priority"},
+        {0x1000,0x2000000,"Normal Priority"},{0x2800,0xa000000,"Low Priority"}};
+    for(uint64_t q=0;q<4;++q)Write(stream.b,0xd0+q*8,services.CreateQueue(Read<void*>(stream.b,0x78),queues[q]));
+    void* ids=services.AllocatePermanent(uint64_t(files)*4,4,"StreamingFileSystem::s_FileIds");
+    Write(stream.b,0x110,ids);
+    if(!ids)return false;
+    Write(stream.b,0x118,files);
+    if(files)std::memset(ids,0,uint64_t(files)*4);
+    for(uint32_t q=0;q<4;++q) {
+        auto* label=static_cast<uint64_t*>(services.AllocateObject(8));
+        if(label)*label=uint64_t(q+3)<<60;
+        Write(stream.b,0xf0+uint64_t(q)*8,label);
+        if(!label) {services.LabelFailure();return false;}
+        RegisterVersionLabel(labels,label);
+        Write(stream.b,0xb0+uint64_t(q)*8,uint64_t(q+3)<<60);
+    }
+    services.InitializeSection(Field(stream.b,0x80),0x50);
+    return true;
+}
+bool OpenStreamingFile(StreamingData& stream,int32_t index,const char* path,StreamingServices& services) {
+    if(uint32_t(index)>=Read<uint32_t>(stream.b,0x118))return false;
+    // 30d0940: separators normalized into a 0x200 buffer, then UTF-8 -> UTF-16; 2a45c00 converts back to UTF-8.
+    char local[0x200]{};
+    char* out=local;uint64_t count=0;
+    for(const char* in=path;;) {
+        char c=*in++;
+        if(c=='/')c='\\';
+        if(c=='\\'&&count>1&&out[-1]=='\\')--out;
+        *out++=c;
+        if(!c)break;
+        if(++count>=0x200)break;
+    }
+    for(const char* c=local;*c;++c)if(uint8_t(*c)>=0x80)Required("an ASCII archive path for the UTF-8/UTF-16 round trip");
+    if(!local[0x1ff]&&std::strlen(local)>=0x1ff)Required("a terminated archive path");
+    const uint32_t file=services.OpenIoFile(Read<void*>(stream.b,0x78),local);
+    Write(Read<uint8_t*>(stream.b,0x110),uint64_t(uint32_t(index))*4,file);
+    return file!=0;
+}
+uint64_t* EnqueueReads(uint64_t* version,uint32_t count,const void* records,uint8_t* events,uint8_t priority,
+                       StreamingData& stream,const VersionLabels& labels,StreamingServices& services) {
+    if(!count) {*version=0;return version;}
+    const uint64_t slot=uint64_t(priority)*8;
+    void* queue=Read<void*>(stream.b,0xd0+slot);
+    void* section=Field(stream.b,0x80);
+    services.Lock(section);
+    for(uint32_t i=0;i<count;++i) {
+        const auto* record=static_cast<const uint8_t*>(records)+uint64_t(i)*0x48;
+        const uint64_t position=Read<uint64_t>(record,0x28);
+        const uint32_t fileIndex=uint32_t(position>>32);
+        if(fileIndex>Read<uint32_t>(stream.b,0x118)) {*version=0x1000000000000000ull;services.Unlock(section);return version;}
+        if(fileIndex==Read<uint32_t>(stream.b,0x118))Required("a file index inside s_FileIds (2a45f11 reads one past)");
+        const uint32_t file=Read<uint32_t>(Read<const uint8_t*>(stream.b,0x110),uint64_t(fileIndex)*4);
+        const uint32_t offset=Read<uint32_t>(record,0x30)+uint32_t(position);
+        const uint32_t bytes=Read<uint32_t>(record,0x38),kind=Read<uint32_t>(record,0x40);
+        void* destination=Read<void*>(record,0);
+        if(kind==0||kind==1)services.ReadMemory(queue,destination,file,offset,bytes,nullptr,kind==1);
+        else if(kind==2)services.ReadObject(queue,destination,Read<uint32_t>(record,8),record+0xc,file,offset,bytes,nullptr);
+        else if(kind==3)services.ReadObject(queue,destination,Read<uint32_t>(record,8),nullptr,file,offset,bytes,nullptr);
+        else {*version=0x1000000000000000ull;services.Unlock(section);return version;}
+    }
+    const uint64_t current=Read<uint64_t>(stream.b,0xb0+slot);
+    const uint64_t next=(current&0x0fffffffffffffffull)+1;
+    Write(stream.b,0xb0+slot,((next^current)&0xf000000000000000ull)^next);
+    const uint64_t index=*Read<const uint64_t*>(stream.b,0xf0+slot)>>60;
+    void* label=Read<void*>(labels.b,index*8);
+    services.Signal(queue,nullptr,label,Read<uint64_t>(stream.b,0xb0+slot));
+    if(events)services.Signal(queue,Read<void*>(events,slot),events+0x20+slot,Read<uint64_t>(stream.b,0xb0+slot));
+    *version=Read<uint64_t>(stream.b,0xb0+slot);
+    services.Unlock(section);
+    return version;
+}
+void SubmitReads(const StreamingData& stream,StreamingServices& services) {
+    for(uint64_t q=0;q<4;++q)if(void* queue=Read<void*>(stream.b,0xd0+q*8))services.Submit(queue);
+}
+uint32_t WaitReads(uint8_t* events,uint64_t* version,uint8_t* bucket,uint32_t timeout,StreamingServices& services) {
+    *version=0x1000000000000000ull;
+    uint32_t milliseconds=0xffffffff;
+    if(timeout) {milliseconds=timeout/1000;if(milliseconds<1)milliseconds=1;}
+    const uint32_t result=services.WaitAny(reinterpret_cast<void* const*>(events),milliseconds);
+    if(result==0x102)return 1;
+    if(result>=4)return 3;
+    *version=Read<uint64_t>(events,0x20+uint64_t(result)*8);
+    *bucket=uint8_t(result);
+    return 0;
+}
+bool OpenArchive(void* worker,int32_t index,FileSystemState& state,FileSystemServices& services) {
+    const int64_t i=index;
+    auto* handles=Read<uint8_t*>(worker,0x78);
+    if(Read<uint32_t>(handles,i*4))return true;
+    const char* base=Read<const char*>(Read<const uint8_t*>(worker,0x80),i*8);
+    if(!base)base=reinterpret_cast<const char*>(Field(worker,0x348));
+    char path[0x200];
+    Format(path,0x200,"%s\\%s",base,reinterpret_cast<const char*>(Read<const uint8_t*>(worker,0x58)+i*0x42));
+    NormalizePath(path);
+    Write(Read<uint8_t*>(worker,0x78),i*4,services.OpenIoFile(Read<void*>(state.streaming.b,0x78),path));
+    if(!Read<uint32_t>(Read<uint8_t*>(worker,0x78),i*4))return false;
+    OpenStreamingFile(state.streaming,index,path,services);
+    Write(Read<uint8_t*>(worker,0x70),i*8,services.IoFileBytes(Read<void*>(state.streaming.b,0x78),
+                                                          Read<uint32_t>(Read<uint8_t*>(worker,0x78),i*4)));
+    return Read<uint64_t>(Read<uint8_t*>(worker,0x70),i*8)!=0;
+}
 uint64_t CommandRingBytes(const FileSystemInputs& in) {
     const auto* metadata=static_cast<const uint8_t*>(in.assetManagerMetadata);
     const uint32_t count=Read<uint16_t>(metadata,0x18);
@@ -236,9 +347,10 @@ void* CreateArchiveFileSystem(settings::LinearHeap& heap,FileSystemHeaps& heaps,
     std::memset(Field(worker,0x348),0,0x200);
     return worker;
 }
-bool InitializeArchiveFileSystem(void* worker,FileSystemData& data,settings::LinearHeap& heap,uint64_t& streamingIdentity,
-                                 const FileSystemHeaps& heaps,const FileSystemInputs& in,FileSystemServices& services) {
-    streamingIdentity=in.dxIdentity;
+bool InitializeArchiveFileSystem(void* worker,FileSystemState& state,settings::LinearHeap& heap,const FileSystemInputs& in,
+                                 FileSystemServices& services) {
+    FileSystemData& data=state.data;const FileSystemHeaps& heaps=state.heaps;
+    Write(state.streaming.b,0,in.dxIdentity);
     Write<void*>(worker,0x268,data.b);
     if(!Read<const void*>(worker,0x10))Required("a readable archive TOC; 2a40b50 dereferences a missing one");
     if(!ParseArchiveToc(Field(worker,0x18),Read<const void*>(worker,0x10)))return false;
@@ -253,9 +365,9 @@ bool InitializeArchiveFileSystem(void* worker,FileSystemData& data,settings::Lin
         Write<uint32_t>(Read<void*>(worker,0x78),i*4,0);
         Write<uint64_t>(Read<void*>(worker,0x80),i*8,0);
     }
-    services.StreamingInitialize(archives);
+    InitializeStreaming(state.streaming,state.labels,archives,in.imageBase,services);
     const bool directStorage=in.engine.b[0x79]!=0;
-    if(!directStorage)Write(data.b,0xd8,services.CreateLooseQueue());
+    if(!directStorage)Write(data.b,0xd8,services.CreateQueue(Read<void*>(state.streaming.b,0x78),{0x80,0x2000000,"Loose reads"}));
     services.InitializeSection(Field(worker,0x270),0x50);
     const uint64_t commandBytes=uint64_t(int64_t(Read<int32_t>(in.assetManager.b,0x13c)))*0x30;
     void* commands=services.AllocateHeap(heap,commandBytes,0x40,"File System File Command Buffer");
@@ -280,12 +392,12 @@ bool InitializeArchiveFileSystem(void* worker,FileSystemData& data,settings::Lin
     const int64_t total=int32_t(Read<uint32_t>(worker,0x60));
     for(int64_t index=0;index<total;++index) {
         const auto* archive=Read<const uint8_t*>(worker,0x58)+index*0x42;
-        if(!archive[0x40]&&!archive[0x41])services.OpenArchive(worker,int32_t(index));
+        if(!archive[0x40]&&!archive[0x41])OpenArchive(worker,int32_t(index),state,services);
     }
     return true;
 }
-bool InitializeFileSystem(FileSystemData& data,FileSystemHeaps& heaps,uint64_t& streamingIdentity,
-                          const FileSystemInputs& in,FileSystemServices& services) {
+bool InitializeFileSystem(FileSystemState& state,const FileSystemInputs& in,FileSystemServices& services) {
+    FileSystemData& data=state.data;FileSystemHeaps& heaps=state.heaps;
     Write(data.b,0xc8,in.dxIdentity);
     const uint64_t ringBytes=CommandRingBytes(in);
     if(in.assetManager.b[0x131])services.RingSize(uint32_t(ringBytes));
@@ -322,7 +434,7 @@ bool InitializeFileSystem(FileSystemData& data,FileSystemHeaps& heaps,uint64_t& 
         InitializeRing(data.b,commands,uint32_t(ringBytes),services);
         void* current=Read<void*>(data.b,0xb8);
         if(Read<uint64_t>(current,0)!=in.imageBase+0x5d34f20)Required("the ArchiveFileSystem vtable 5d34f20 for vf0");
-        initialized=InitializeArchiveFileSystem(current,data,heap,streamingIdentity,heaps,in,services);
+        initialized=InitializeArchiveFileSystem(current,state,heap,in,services);
     }
     if(!initialized)return false;
     data.b[0xc0]=1;

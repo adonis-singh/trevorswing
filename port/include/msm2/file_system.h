@@ -13,7 +13,13 @@ struct alignas(16) FileSystemData { uint8_t b[0xe8]{}; };
 // .data 9f0d860..9f0d958: worker bucket+0, TOC path override+8, "FileSystem" LinearHeap+0x60 (failure callback
 // +0xa0), "FileSystemDebug" LinearHeap+0xb0 (failure callback +0xf0).
 struct alignas(16) FileSystemHeaps { uint8_t b[0xf8]{}; };
-constexpr uint32_t kFileSystemDataRva=0xbb8ee98,kFileSystemHeapsRva=0x9f0d860;
+// .data bd0ef80..bd0f0a0 StreamingFileSystem: dx_scrnrdr AssetId+0, load callback+0x68, its context+0x70, IO
+// system+0x78, s_CS+0x80, submitted versions+0xb0[4], queues+0xd0[4] (Immediate/High/Normal/Low), version label
+// objects+0xf0[4], s_FileIds+0x110, file count+0x118.
+struct alignas(16) StreamingData { uint8_t b[0x120]{}; };
+// .data c149d60..c149de8: version labels by index (value>>60), c149dc0 registration byte.
+struct alignas(16) VersionLabels { uint8_t b[0x88]{}; };
+constexpr uint32_t kFileSystemDataRva=0xbb8ee98,kFileSystemHeapsRva=0x9f0d860,kStreamingRva=0xbd0ef80,kLabelsRva=0xc149d60;
 constexpr uint32_t kArchiveFileSystemBytes=0x560;
 
 // 3082180: copy `first`, then append each later piece, every step bounded by `capacity`; returns the length.
@@ -37,7 +43,41 @@ struct SyncServices {
 // 3134a60 RingAllocator: header, its section+0x28 (spin 0x50) and two conditions+0x58/+0x60.
 void InitializeRing(void* ring,void* memory,uint32_t bytes,SyncServices&);
 
-struct FileSystemServices : SyncServices {
+// The IO system 3226xxx (Nixxes' DirectStorage layer) and the OS calls StreamingFileSystem makes.
+struct StreamingServices : SyncServices {
+    struct Queue {uint32_t capacity,stagingBytes;const char* name;};  // 5d35380..5d353b0
+    virtual void* CreateSystem()=0;  //3226570
+    virtual void SetErrorCallback(uint64_t callback,uint8_t enable,void* context)=0;  //32266e0 -> 32264a0
+    virtual void* CreateQueue(void* system,const Queue&)=0;  //3226580
+    virtual uint32_t OpenIoFile(void* system,const char* utf8Path)=0;  //3226630; 0 on failure
+    virtual uint64_t IoFileBytes(void* system,uint32_t file)=0;  //32265e0
+    // 32265a0 kind 0 (raw) / kind 1 (compressed): bytes of `file` at `offset` into memory; status may be null.
+    virtual uint64_t ReadMemory(void* queue,void* destination,uint32_t file,uint32_t offset,uint32_t bytes,
+                                uint32_t* status,uint8_t compressed)=0;
+    virtual uint64_t ReadObject(void* queue,void* destination,uint32_t value,const void* descriptor,uint32_t file,
+                                uint32_t offset,uint32_t bytes,uint32_t* status)=0;  //32265b0 kind 2 / 32265c0 kind 3 (descriptor null)
+    virtual uint64_t Signal(void* queue,void* event,void* destination,uint64_t value)=0;  //32265d0
+    virtual void Submit(void* queue)=0;  //3226710
+    virtual uint32_t WaitAny(void* const* events,uint32_t milliseconds)=0;  //WaitForMultipleObjects(4,events,0,ms)
+    virtual void* AllocatePermanent(uint64_t bytes,uint32_t alignment,const char* name)=0;  //2af4460
+    virtual void* AllocateObject(uint64_t bytes)=0;  //30f7460
+    virtual void Lock(void* section)=0;    //3083150
+    virtual void Unlock(void* section)=0;  //3083340
+    virtual void LabelFailure()=0;  //307e3b0 "[StreamingFileSystem] Could not allocate the completed version label."
+};
+// 2a45a70 StreamingFileSystem init for `files` archives. Labels 3..6 track the four queues.
+bool InitializeStreaming(StreamingData&,VersionLabels&,uint32_t files,uint64_t imageBase,StreamingServices&);
+void RegisterVersionLabel(VersionLabels&,uint64_t* label);  //307e700
+bool OpenStreamingFile(StreamingData&,int32_t index,const char* path,StreamingServices&);  //2a45c00 (+30d0940)
+// 2a45e70: `count` 0x48-byte read records on queue `priority`, then signals its label (and, when `events` is
+// the four-event block worker+0x308, that bucket's event and completion slot). Writes the batch version.
+uint64_t* EnqueueReads(uint64_t* version,uint32_t count,const void* records,uint8_t* events,uint8_t priority,
+                       StreamingData&,const VersionLabels&,StreamingServices&);
+void SubmitReads(const StreamingData&,StreamingServices&);  //2a45990
+// 2a46240: 0 event (version/bucket written), 1 timeout, 3 failure. timeout in microseconds, 0 waits forever.
+uint32_t WaitReads(uint8_t* events,uint64_t* version,uint8_t* bucket,uint32_t timeout,StreamingServices&);
+
+struct FileSystemServices : StreamingServices {
     // Platform: the module directory (30d3ef0, c19d980) and files (30d2b90/30d36e0/30d3240/30d3510/30d1290/30d2150).
     virtual const char* ModuleDirectory()=0;
     virtual int64_t OpenFile(const char* path)=0;  // -1 on failure
@@ -54,11 +94,8 @@ struct FileSystemServices : SyncServices {
     virtual uint64_t Budget(const char* name)=0;  //30f7cc0 over the live SystemMemory limits
     virtual void RingSize(uint32_t bytes)=0;  //307e3b0 "FS command ring buffer size: %d bytes\n" when c1431c1
     // ArchiveFileSystem vf0 (2a43610) boundaries.
-    virtual void StreamingInitialize(uint32_t archives)=0;  //2a45a70; result unused
-    virtual void* CreateLooseQueue()=0;  //3226580(bd0eff8,{0x80,0x2000000,"Loose reads"}) when !UseDirectStorage
     virtual uint32_t CreateThread(uint32_t procedure,void* worker,uint32_t stack,const char* name)=0;  //3083550, priority3, c149e20 affinity
     virtual void* CreateEvent()=0;  //CreateEventW(0,0,0,0)
-    virtual bool OpenArchive(void* worker,int32_t index)=0;  //2a44050 (vf16)
 };
 
 struct FileSystemInputs {
@@ -71,15 +108,15 @@ struct FileSystemInputs {
 // 2a41906..2a419c3: AssetTypeSettings capacities over the AssetManager fields, times 32, plus 8.
 uint64_t CommandRingBytes(const FileSystemInputs&);
 // 2a418d0. Returns its native result byte; data/heaps are the caller's .data images.
-// streamingIdentity is bd0ef80, which vf0 writes.
-bool InitializeFileSystem(FileSystemData&,FileSystemHeaps&,uint64_t& streamingIdentity,const FileSystemInputs&,
-                          FileSystemServices&);
+struct FileSystemState {FileSystemData& data;FileSystemHeaps& heaps;StreamingData& streaming;VersionLabels& labels;};
+bool InitializeFileSystem(FileSystemState&,const FileSystemInputs&,FileSystemServices&);
 // 2a42ae0 ArchiveFileSystem construction over the "FileSystem" heap, reading the archive TOC (2a40cd0).
 void* CreateArchiveFileSystem(settings::LinearHeap&,FileSystemHeaps&,const FileSystemInputs&,FileSystemServices&);
 void ArchiveBasePath(void* worker,const FileSystemHeaps&,const FileSystemInputs&,FileSystemServices&);  //2a42d20
 bool ArchiveDebugPaths(void* worker,char* dag,uint64_t dagCapacity,char* names,uint64_t namesCapacity,
                        const FileSystemHeaps&,const FileSystemInputs&,FileSystemServices&);  //vf5 2a42df0
 // vf0 2a43610 with its command ring bb8ee98 (FileSystemData+0); writes bd0ef80 and, without DirectStorage, bb8ef70.
-bool InitializeArchiveFileSystem(void* worker,FileSystemData&,settings::LinearHeap&,uint64_t& streamingIdentity,
-                                 const FileSystemHeaps&,const FileSystemInputs&,FileSystemServices&);
+bool InitializeArchiveFileSystem(void* worker,FileSystemState&,settings::LinearHeap&,const FileSystemInputs&,
+                                 FileSystemServices&);
+bool OpenArchive(void* worker,int32_t index,FileSystemState&,FileSystemServices&);  //vf16 2a44050
 }  // namespace msm2::fs
