@@ -15,6 +15,9 @@ mkdir -p "$GTA_CTL"
 : > "$GTA_CTL/in.txt"
 : > "$GTA_CTL/out.txt"
 export XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 DISPLAY=:0
+# Wine draws through KWin's Xwayland; its auth file is the one kwin_wayland was started with.
+XAUTHORITY="$(ps -C kwin_wayland -o args= | grep -oP -- '--xwayland-xauthority \K\S+')"
+export XAUTHORITY
 export GAMEID=umu-3240220 PROTONPATH="$HOME/.local/share/Steam/compatibilitytools.d/GE-Proton11-3"
 export WINEPREFIX="$GTA_PREFIX" WINEDLLOVERRIDES="dinput8=n,b;xinput1_4=n,b;version=n,b"
 export DXVK_FILTER_DEVICE_NAME="RTX 5090" VKD3D_FILTER_DEVICE_NAME="RTX 5090"
