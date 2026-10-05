@@ -1,14 +1,14 @@
 {
- "msm2": "data/recordings/dev/peter_fall_answer_1004",
+ "msm2": "data/recordings/dev/peter_fall_answer_ref_1005d",
  "pad": "harness/pads/testset/peter_fall_rt140.pad",
  "hero": "peter",
  "spot": {
   "x": 100.44,
   "y": -702.54,
   "z": 57.23,
-  "heading": 163.1
+  "heading": 226.0
  },
- "spot_source": "sbs_spot.py (start_perch, window 0-872) top 40 on 3551 LS point perches at tangent + perch_takeoff_deg 73.14 (Jump OnEnter +0x34 vs Peter's forward on dev/peter_fall_answer_1004, takeoff 117), plus peter_fall_rt140_perch's perch, each played by tse_game at aa03effe0 (data/scratch/claude-sbs/spot_follow.py): this perch follows Peter longest, within 0.5 m to 192 and 2 m to 203 (3.5 m at 250; the other 40: 187-190 / 192-202), states equal to 411 (release 422 vs 412)",
+ "spot_source": "sbs_spot.py (start_perch, window 0-868) top 40 LS point perches oriented by Peter's recorded perch tangent on dev/peter_fall_answer_ref_1005d (dev/peter_fall_answer_1004 had no pc_bil_check: its heading 163.1 was tangent + perch_takeoff_deg), each played by tse_game at the published head (claude-sbs spot_follow.py / rerank.py, data/scratch/claude-refs/follow_peter_fall_landing_perch.log): the best of the 40 holds 0.5 m to 182 / 2 m to 188; this perch (the previous one, re-oriented) holds 0.5 m to 186 and 2 m to 203, host camera query first compressed at 197, first state difference [224, 'wall_run', 'HeroStateSwing']",
  "clock": [
   14,
   0
@@ -16,13 +16,14 @@
  "weather": "EXTRASUNNY",
  "window": [
   0,
-  874
+  868
  ],
  "recorded_tail": true,
- "comparison_scope": "Actual769 scripted controls +105 observed source0 tail rows; 873 proved encoded script rows plus explicitly unavailable final EOS row. Native image identity measured synchronously, camera phase independently audited. No inherited geometry split or nearest-time native frame selection.",
+ "comparison_scope": "dev/peter_fall_answer_ref_1005d: peter_fall_rt140's seven controls then a 2 s neutral line (the old reference's neutral source-0 tail as script rows); every row in the window has its own measured native image (video_present_map.json). No nearest-time native frame selection.",
  "start_perch": true,
  "split": {
-  "row": 169,
+  "row": 163,
   "why": "the Fall landing predictor first meets GTA's ground: under the same arc (position equal to 0.03 m, vel.y to 1e-4) host timeToLand reaches 0.4333 s at 169 (0.4315; 168: 0.448) over dt1_05_0.ybn concrete 11.10 m below the perch, so fall_land is requested at 169, while Peter's surface 12.68-13.19 m below his perch gives 173 (claude-landing); the camera's Follow query is clear on every host row while Peter's meets Manhattan at 176 (cam_dist 178), and the swing attach at 186 picks the line end from GTA's buildings (rope 48.63 vs 48.06 m); scratch/claude-sbs/split-169-evidence.json, sbs-landing-perch-20261005-041130"
- }
+ },
+ "msm2_source": "harness/present_reference.py take (video_present_map.json: every script row has its own image) replacing data/recordings/dev/peter_fall_answer_1004: hero states over its window's 14.609 s of game time first differ at 11.322 s; window 874 -> 868 rows (same game time; this take ran at ~60 fps); heading 163.1 -> 226.0: sbs_spot's for this perch with this take's perch tangent 43.991 (start facing heading + -72.409; was 163.1 + -73.176); split row 169 -> 163, the same game time 2.827 s (its why names the rows and frames of data/recordings/dev/peter_fall_answer_1004)"
 }

@@ -28,3 +28,17 @@ Present's NVAPI log millisecond overlapping the recorder's last QPC. Both are re
 Peter's perch tangent and facing are measured from his path's first 2 m; a take whose jump leaves the perch a few
 degrees differently turns both together (perch and facing unchanged in the world). update_config.py then re-orients
 the same perch with sbs_spot's formula, which keeps Trevor's start facing; it fails if they do not turn together.
+
+### References so far (0 script rows without an image; only EOS rows after the script lack one)
+
+| config | reference | script rows | states vs old reference over the old window's game time | window | heading |
+|---|---|---|---|---|---|
+| peter_fall_landing_perch | dev/peter_fall_answer_ref_1005d | 882 (+2 s neutral line) | equal to 11.32 s (old: Fall -> BeamMove at the end, new: JumpLand -> Run; the accepted landing segment is before) | 874 -> 868, split 169 -> 163 | 163.1 -> 226.0 |
+| peter_jump_zips_perch | dev/peter_jump_zips_ref_1005b | 622 | equal | 420 -> 611, split 312 -> 403 | 188.7 -> 185.7 |
+| high_swings_perch | dev/high_swings_ref_1005 | 809 | equal to 8.59 s (wall run where 1004-0159 swing-jumps; 0 of 5 takes matched, testset.1005-0709 wall-runs there too) | 420 -> 641 | 272.3 -> 272.7 |
+
+peter_fall_landing_perch: dev/peter_fall_answer_1004 had no pc_bil_check, so its heading was the older tangent +
+perch_takeoff_deg 73.14 (Trevor faced along the perch line, 89.9). With the new take's perch tangent sbs_spot orients the
+same perch at 226.0 (Trevor faces 153.6, as on high_swings' same perch). Perch choice re-run (sbs_spot top 40 +
+spot_follow + rerank): the best of the 40 holds 0.5 m to 182; the old perch at 226.0 holds 0.5 m to 186, 2 m to 203,
+so it stays. Perched camera idle time (msm2_perch_camera_idle) reads 5.5 s on these from-load takes.
