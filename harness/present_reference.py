@@ -492,13 +492,13 @@ def write_map(source, out, window):
                 tool="harness/present_reference.py")
     if unavailable:
         data.update(unavailable_images=unavailable, recording_end=end)
-    vmap = validate_map(data, hashes)
     script_missing = [i for i in missing if i < len(script) or (window is not None and i < window)]
+    assert not script_missing, f"script rows without an image: {script_missing}"
+    vmap = validate_map(data, hashes)
     summary = dict(session=str(source), script_rows=len(script), pad_rows=count, mapped_rows=len(vmap),
                    missing=missing, script_missing=script_missing, encoded_images=data["encoded_images"],
                    unavailable_eos_images=len(unavailable), version=version, window=window)
     print(json.dumps(summary), flush=True)
-    assert not script_missing, f"script rows without an image: {script_missing}"
     with (out / "video_present_map.json").open("x") as f:
         f.write(json.dumps(data, indent=2) + "\n")
     return summary
