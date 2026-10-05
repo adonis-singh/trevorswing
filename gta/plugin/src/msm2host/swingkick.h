@@ -2,7 +2,7 @@
 // swing-kick.md) for the no-target kick (target mode 2: hero position plus the heading, the stick direction at the
 // start, or the hero's forward with the stick centred), the kick every recorded no-target kick plays. Frame order (dev/swingkick-3/4):
 //   kick frame:   begin() [melee OnEnter fields, vf27 0x1257030 at clip time 0], then step()
-//   later frames: exit() when transitionAllowed() (AllowHeroTransitionEvent, 1.7 s) or the hero lands, else step()
+//   later frames: exit() when the kick's CheckTransitions (HostKickCheck, kickcheck.h) took a transition, else step()
 // step() advances the clip clock by dt * the playback rate the previous step set (MSM2's anim update runs between
 // the states' steps), then runs vf30 0x1257310. exit() runs vf13 0x1256430.
 // The clip is aggro_melee_swingkick_far_spiderman (2.0 s): clip time, root deltas between two clip times (linear
@@ -39,7 +39,7 @@ struct KickTuning {
     uint32_t bandCount;   // 0: the recordings never asked
     msm2::swingkick::RateBand bands[4];
     float fps, duration;
-    float allowTransition;      // last AllowHeroTransitionEvent
+    float allowTransition;      // last AllowHeroTransitionEvent (the state's window +0x100 holds the events)
     float damageStart, damageEnd;  // AnimDamageEvent, AnimDamageClearEvent
     std::vector<msm2::Vec3> root;  // per clip frame, clip space relative to the start
     std::vector<msm2::Quat> rootRot;
@@ -76,7 +76,6 @@ public:
     void exit(const KickFrame& f, World& w);
 
     bool active() const;
-    bool transitionAllowed() const;  // clip time past AllowHeroTransitionEvent
     bool damageWindow() const;       // AnimDamageEvent <= clip time < AnimDamageClearEvent
     float clipTime() const;
     float rate() const;

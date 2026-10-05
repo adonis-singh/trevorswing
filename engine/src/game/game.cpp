@@ -125,7 +125,6 @@ struct Game::Impl {
           suitArchives(s.msm2Dir),
           look(s.suit ? *s.suit : defaultLook(suitArchives, s.hero)),
           aim(s.aim),
-          zipHands(s.zipHands),
           nativeGround(s.nativeGround),
           hero(s.hero), animGraph(s.animGraph), msm2Dir(s.msm2Dir), tuning(s.tuning), initAnimRng(s.initAnimRng),
           cameraIdle(s.cameraIdle) {
@@ -290,7 +289,6 @@ struct Game::Impl {
     float deltaTime = 1.0f / 60.0f;
     StandInPed ped;
     CameraAim aim;
-    std::string zipHands;
     bool nativeGround;
     std::string hero, animGraph, msm2Dir, tuning, initAnimRng;
     std::unique_ptr<mh::GraphSwingAnim> swingAnim;
@@ -334,7 +332,6 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter
         mh::Seed s{m(i.ped.pos), m(i.ped.vel), mh::toMsm2(mh::forwardOfHeading(i.ped.heading)), i.cam, i.airTime,
                    i.cameraIdle};
         s.externalFov = i.fov;  // as Host::seed: the natural hand-over activates from the shown camera
-        s.zipHands = i.zipHands;
         s.graph = enter ? enter->graph : nullptr;
         s.swingTracker = enter ? enter->swingTracker : nullptr;
         s.swingCamera = enter ? enter->swingCamera : nullptr;
@@ -470,7 +467,6 @@ void Game::selectHero(const std::string& hero) {
     mh::Seed seed{m(i.ped.pos), m(i.ped.vel), mh::toMsm2(mh::forwardOfHeading(i.ped.heading)),
                   i.cam, i.airTime, i.cameraIdle};
     seed.ground = i.nativeGround && i.ped.grounded;
-    seed.zipHands = i.zipHands;
     traversal->enter(seed, i.world);
     // Destroy the former traversal before its graph; construct/evaluate the replacement before changing Game.
     i.webs.clear();

@@ -42,7 +42,7 @@ struct GameSetup {
     std::string hero = "peter";  // native Peter/Miles graph, rig and traversal animation selection
     std::optional<msm2::SuitLook> suit;  // resolved menu choice; absent uses this hero's first installed suit
     std::string audioDir;   // an audiotool export (data/engine/audio/rel): GTA's ambient audio entity runs; empty: none
-    std::string zipHands, initAnimRng;  // the plugin's zip_hands and initanim_rng, or empty
+    std::string initAnimRng;  // the plugin's initanim_rng, or empty
     Vec3 pos{};  // the ped origin, GTA space
     float heading = 0;
     Conditions cond;

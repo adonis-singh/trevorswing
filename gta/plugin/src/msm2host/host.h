@@ -71,7 +71,7 @@ public:
     // The ped was moved by a teleport: the next ground() frame starts over (Traversal reset), so the jump is not
     // mover motion (else the mover speed is distance/dt, ~1e5 m/s, and the tracker's held fall momentum maxes out).
     void teleported() { groundPrev_ = false; }
-    // Back to the host init() left, keeping what was armed for the next padscript (initAnimRng, zipHands,
+    // Back to the host init() left, keeping what was armed for the next padscript (initAnimRng,
     // ownEntry, seedGraph): the traversal is rebuilt, since its tracker, perch, launch and camera state live across entries
     // (sbs-20261003-003232: the tracker kept charge_jump's position into rt140, which took another swing point).
     void restart();
@@ -80,7 +80,6 @@ public:
     // The host's own entries: MSM2's ground jump check on foot (Traversal::ground) and an RT press in the air; off
     // while a scripted entry waits for its frame (Peter's RT press before his recorded attach).
     bool ownEntry = true;
-    std::string zipHands;  // Seed::zipHands of the next entries
     std::optional<SwingTrackerStart> seedSwingTracker;  // next scripted Swing, retained across padscript restart
     std::optional<GraphStart> seedGraph;  // next scripted entry's predecessor; retained across padscript restart
     void initAnimRng(const std::string& states) { swingAnim_->initAnimRng(states); }  // GraphSwingAnim::initAnimRng

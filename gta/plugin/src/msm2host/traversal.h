@@ -92,7 +92,6 @@ struct Seed {
     const GraphStart* graph = nullptr;  // recorded predecessor, evaluated before the scripted state's OnEnter
     const SwingTrackerStart* swingTracker = nullptr;  // prior-frame numeric context, scripted Swing only
     const SwingCameraStart* swingCamera = nullptr;  // recorded pre-entry local camera history, scripted Swing only
-    std::string zipHands;  // MSM2's hand per zip of a side-by-side script (HostZip::hands), or empty
     bool ground = false;  // standalone entry through TransitionIdle, then MSM2's Idle/Run states
     // A fresh natural GTA hand-over: GTA's rendered FOV (vertical, degrees) with `camera` is the previous camera node
     // MSM2's activation blend 0x2987f60 eases from to the Follow camera's own lens. 0: none (recorded camera

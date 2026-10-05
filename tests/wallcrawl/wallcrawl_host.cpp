@@ -396,7 +396,7 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
       crawling = true;
     } else if (!wc.active()) {
       if (grasp) {
-        if (r.exitFrame < 0 && contact && wc.airGrasp(f, h, -1.0f)) {
+        if (r.exitFrame < 0 && contact && wc.airGrasp(f, h, -1.0f, false, -0.9f, 0)) {
           if (wc.active()) throw std::logic_error("grasp entered during request");
           wc.enterRequested(f, h);
           r.entryFrame = i;

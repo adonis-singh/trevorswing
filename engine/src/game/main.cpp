@@ -1,7 +1,7 @@
 // tse_game: the standalone engine's game loop, headless and scripted for now.
 //   tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <GTA dir> --msm2 <MSM2 dir>
 //            --tuning <.tst> --anim-graph <data/anim/graph> [--frames-every N] [--frames-from ROW] [--cond 1300_EXTRASUNNY] [--audio <export dir>]
-//            [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] [--zip-hands HANDS] [--initanim-rng STATES] [--camera RX RZ]
+//            [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] [--initanim-rng STATES] [--camera RX RZ]
 //            [--camera-idle S] [--ground 1] [--actor-load 1] [--hero peter|miles] [--suit-choice FILE] [--answers <file>]
 // --suit-choice uses SuitMenu's saved hero/suit/variant format without changing the live menu preference.
 // --ground 1 starts the standalone Idle/Run loop when grounded; tse_play uses it by default.
@@ -24,7 +24,6 @@
 // --seed-follow-turn YAW PITCH additionally restores its Follower's pre-update angular speeds (rad/s).
 // --seed-swing-tracker HEX matches swing_seed_swing_tracker: the prior-frame trk_update post1920B image.
 // Only pointer-free momentum/setup/exertion/flags seed the first Swing; all subsequent updates run the port.
-// --zip-hands is the plugin's zip_hands: MSM2's hand per zip, which the zip's two-sided hand pick keeps.
 // --initanim-rng is the plugin's initanim_rng: MSM2's RNG state at each swing InitAnim (GraphSwingAnim::initAnimRng).
 // --camera-idle: seconds since the player last turned the camera before row 0 (Seed::cameraIdle; default 0).
 // --camera points the follow camera stand-in along GTA's camera rotation (order 2) until the traversal's camera takes over. The player ped starts
@@ -116,7 +115,7 @@ int main(int argc, char** argv) {
               "--anim-graph <dir> [--frames-every N] [--frames-from ROW] [--cond HHMM_WEATHER] [--audio <export dir>] [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] "
               "[--enter-swing ROW HEX P V FX FZ C0..C11] [--enter-wallrun ROW TMHEX FLAGS DIRHEX ANIM MINSPEED point3 normal3 pos3 vel3 FX FZ camera12] "
               "[--seed-graph CLASS TIME NV NT VARS TAGS] [--seed-swing-tracker HEX] [--seed-swing-camera HEX] [--seed-follow-turn YAW PITCH] "
-              "[--zip-hands HANDS] [--initanim-rng STATES] [--camera RX RZ] [--camera-idle S] [--ground 1] [--actor-load 1] [--hero peter|miles] [--suit-choice FILE] [--answers <file>]");
+              "[--initanim-rng STATES] [--camera RX RZ] [--camera-idle S] [--ground 1] [--actor-load 1] [--hero peter|miles] [--suit-choice FILE] [--answers <file>]");
     GameSetup setup;
     setup.cache = argv[1], setup.iplActive = argv[2], setup.volumes = argv[3];
     setup.pos = {std::stof(argv[6]), std::stof(argv[7]), std::stof(argv[8])};
@@ -156,7 +155,6 @@ int main(int argc, char** argv) {
         else if (k == "--audio") setup.audioDir = v;
         else if (k == "--answers") mh::answers::open(v);
         else if (k == "--enter-perch") perchRow = std::stoi(v);
-        else if (k == "--zip-hands") setup.zipHands = v;
         else if (k == "--initanim-rng") setup.initAnimRng = v;
         else if (k == "--camera-idle") setup.cameraIdle = std::stof(v);
         else if (k == "--ground") setup.nativeGround = std::stoi(v) != 0;

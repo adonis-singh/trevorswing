@@ -491,7 +491,9 @@ public:
         result = AirDriver::Result::LedgeGrab;
         return true;
     }
-    bool Jump(const SwingJumpData& data) override {
+    bool Jump(const SwingJumpData& data) override { return jump(0.2f, 0, data); }
+    // TM +0xe0 TransitionJump(window, null, 0, flags, &data, null, -1, -1).
+    bool jump(float window, uint32_t flags, const SwingJumpData& data) {
         if (!f_.dodge) {
             if (f_.input && f_.input->down(0x5f911068, true)) unhosted("Dodge actor/component binding");
             return false;
@@ -503,7 +505,7 @@ public:
         world.managerFlags = f_.dodge->manager.b[0x1d96];
         std::memcpy(&world.managerF1cf4, f_.dodge->manager.b + 0x1cf4, 4);
         DodgeJumpHost calls(*f_.dodge, *f_.zipManager, dodgeRequest, *tm);
-        return TransitionJump(*tm, 0.2f, nullptr, 0, 0, &data, nullptr, -1.0f, -1, world, calls);
+        return TransitionJump(*tm, window, nullptr, 0, flags, &data, nullptr, -1.0f, -1, world, calls);
     }
     bool Tm6d0() override {
         if (!h_.perch(false)) return false;
@@ -2002,6 +2004,25 @@ AirDriver::Result AirDriver::checkTrick(const AirFrame& f, AirHooks& hooks) {
 }
 
 // TransitionSwing's environment reads nothing of the driver record.
+std::optional<DodgeRequest> AirDriver::transitionJump(const AirFrame& f, AirHooks& hooks, float window, uint32_t flags,
+                                                       const SwingJumpData& d) {
+    CheckEnv env(as<JumpLocal>(), f, hooks, *reinterpret_cast<const JumpProcessor*>(proc_),
+                 *reinterpret_cast<const AirMover*>(f.mover), anim_.heroGraph());
+    env.tm = &tm_;
+    if (!env.jump(window, flags, d)) return std::nullopt;
+    if (!env.dodgeRequest) throw std::logic_error("air: TransitionJump took no dodge request");
+    return env.dodgeRequest;
+}
+
+std::optional<SwingStartData> AirDriver::transitionSwing(const AirFrame& f, AirHooks& hooks, const SwingRequest& r) {
+    const FrameClock clk = frameClock(f);
+    CheckEnv env(as<JumpLocal>(), f, hooks, *reinterpret_cast<const JumpProcessor*>(proc_),
+                 *reinterpret_cast<const AirMover*>(f.mover), anim_.heroGraph());
+    if (!TransitionSwing(tm_, clk, &r, env)) return std::nullopt;
+    if (!env.swing) throw std::logic_error("air: TransitionSwing took no swing request");
+    return env.swing;
+}
+
 bool AirDriver::transitionSwing(const AirFrame& f, AirHooks& hooks) {
     const FrameClock clk = frameClock(f);
     CheckEnv env(as<JumpLocal>(), f, hooks, *reinterpret_cast<const JumpProcessor*>(proc_),

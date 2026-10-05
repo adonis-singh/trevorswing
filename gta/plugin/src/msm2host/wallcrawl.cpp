@@ -2208,7 +2208,7 @@ struct HostWallCrawl::Impl : Core {
         batches();
     }
 
-    bool airGrasp(const WallCrawlFrame& fr, WallCrawlHost& host, float a) {
+    bool airGrasp(const WallCrawlFrame& fr, WallCrawlHost& host, float a, bool p3, float p4, uint8_t p5) {
         if (st != State::None) unreachable("the wall grasp while crawling");
         hm.actor = fr.hero;
         begin(fr, host);
@@ -2220,7 +2220,7 @@ struct HostWallCrawl::Impl : Core {
         // [cache+0x1c0] is null on every recorded frame (perch-issue-1).
         const wc::GraspInput in{uint32_t(m.f7c0), m.f7d4, tmGet<Vec3>(m, 0x760), m.f802, tmGet<float>(m, 0x714),
                                 false, k};
-        if (!wc::TransitionWallGrasp(in, a, false, -0.9f, 0, graspTrans)) return false;
+        if (!wc::TransitionWallGrasp(in, a, p3, p4, p5, graspTrans)) return false;
         return true;
     }
 
@@ -2315,7 +2315,9 @@ bool HostWallCrawl::wallBasis(const WallCrawlFrame& f, WallCrawlHost& h, msm2::w
 bool HostWallCrawl::airEntry(const WallCrawlFrame& f, WallCrawlHost& h) { return m_->airEntry(f, h); }
 bool HostWallCrawl::groundEngage(const WallCrawlFrame& f, WallCrawlHost& h) { return m_->groundEngage(f, h); }
 void HostWallCrawl::enterRequested(const WallCrawlFrame& f, WallCrawlHost& h) { m_->enterRequested(f, h); }
-bool HostWallCrawl::airGrasp(const WallCrawlFrame& f, WallCrawlHost& h, float a) { return m_->airGrasp(f, h, a); }
+bool HostWallCrawl::airGrasp(const WallCrawlFrame& f, WallCrawlHost& h, float a, bool p3, float p4, uint8_t p5) {
+    return m_->airGrasp(f, h, a, p3, p4, p5);
+}
 bool HostWallCrawl::requestFromWallRun(const WallCrawlFrame& f, WallCrawlHost& h, const Vec3& point, const Vec3& normal,
                                        uint32_t entity, const Vec3& dir) {
     return m_->requestFromWallRun(f, h, point, normal, entity, dir);

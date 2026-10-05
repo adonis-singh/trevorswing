@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "msm2/abilities_slingshot.h"
+#include "msm2/dodge_to_wall.h"
 #include "msm2/state.h"
 #include "msm2/tracker.h"
 #include "msm2/zip.h"
@@ -253,11 +254,14 @@ public:
     // snapshot images; MSM2 constructs both on every zip entry, so only the fields neither the constructors nor
     // OnEnter write keep image values (old memory in MSM2, never read).
     void reset();
-    // The side-by-side's recorded hands (Seed::zipHands): the two-sided pick of the n-th zip entry since reset()
-    // keeps hand hands[n] ('L' left, 'R' right) instead of drawing from the RNG; empty: the draw.
-    void hands(const std::string& h);
     // Start of every frame: HeroWebZipManager update 0x1161e50 (time scale 1).
     void frameStart(float dt);
+    // The dodge-to-wall probes of targeting block +0x14d10 (msm2/dodge_to_wall.h), run by target(): armed while
+    // +0x1503e is set (dodgeWallArm: the swing kick's vf21 0x12565b0 with its config; its OnExit 0x1256430 clears it).
+    void dodgeWallArm(const msm2::state::DodgeWallConfig& c);
+    void dodgeWallClear();
+    // 0x1148660: this frame's best passed candidate, null without one.
+    const msm2::state::DodgeWallBlock* dodgeWallTarget(World& w);
     // Every hero state change the host makes (also the stick lock's).
     void stateChanged(ZipState s);
     // The last stateChanged state IsA HeroStateJump 0xb245e90.

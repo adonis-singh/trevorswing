@@ -177,10 +177,10 @@ public:
     bool groundEngage(const WallCrawlFrame& f, WallCrawlHost& h);
     // Activation, OnEnter and batches of the Enter/Grasp request, after the old state's OnExit.
     void enterRequested(const WallCrawlFrame& f, WallCrawlHost& h);
-    // Air CheckTransitions step 22: TransitionWallGrasp 0x112c300(a, 0, -0.9, 0) on the hero mover's body contact.
-    // true when it requested a state: HeroStateWallGrasp (enterRequested follows the old OnExit), or the wall run
-    // or ledge grab through `h`.
-    bool airGrasp(const WallCrawlFrame& f, WallCrawlHost& h, float a);
+    // TransitionWallGrasp 0x112c300(a, p3, p4, p5) on the hero mover's body contact: (a, 0, -0.9, 0) from the air
+    // CheckTransitions step 22, (0.5, 1, 0.8, 1) from the swing kick's vf27. true when it requested a state:
+    // HeroStateWallGrasp (enterRequested follows the old OnExit), or the wall run or ledge grab through `h`.
+    bool airGrasp(const WallCrawlFrame& f, WallCrawlHost& h, float a, bool p3, float p4, uint8_t p5);
     // The wall run's TransitionWallCrawl (TM +0x520, 0x1123280) from TryWallCrawlTransition 0x1427930, inside the wall
     // run's CheckTransitions: true when it requested HeroStateWallRunToWallCrawl (point, normal and dir in entity
     // space). The host then runs the wall run's OnExits and enterFromWallRun.

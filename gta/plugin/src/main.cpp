@@ -914,7 +914,6 @@ void handle(long id, const std::vector<std::string>& a) {
                                    throw std::runtime_error(fmt("swing_enter_perch: row %d past the script", g_armedPerch));
                                if (done && g_armedCamera.row >= 0)
                                    throw std::runtime_error(fmt("padscript_camera: row %d past the script", g_armedCamera.row));
-                               if (done) g_host.zipHands.clear();
                                if (done) g_host.initAnimRng("");
                                if (done) reply(id, "ok", fmt("padscript_done frame=%d frames=%d", MISC::GET_FRAME_COUNT(), frames));
                                return done;
@@ -947,11 +946,6 @@ void handle(long id, const std::vector<std::string>& a) {
         g_armedJump.row = n(a, 1);
         g_host.ownEntry = false;
         reply(id, "ok", fmt("armed row=%d", g_armedJump.row));
-    } else if (c == "zip_hands") {
-        // zip_hands HANDS: for the next padscript, MSM2's hand per zip ('L', 'R', '-' none: zip_p_enter td +0x83),
-        // which the zip's two-sided hand pick keeps instead of its random draw (HostZip::hands).
-        g_host.zipHands = a.at(1);
-        reply(id, "ok", "armed hands=" + g_host.zipHands);
     } else if (c == "initanim_rng") {
         // initanim_rng STATES: for the next padscript, MSM2's RNG state at each swing InitAnim (32 hex digits per
         // call, comma-separated: fn_132b040 pre 'rng'), which the host's InitAnim draws from (GraphSwingAnim::initAnimRng).
