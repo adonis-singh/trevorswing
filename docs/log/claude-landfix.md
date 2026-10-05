@@ -50,13 +50,13 @@ is missing from the bake: the clips stay in place by design (docs/anim.md 5).
 Fix (bake + adapter): anim/bake_classes.py bakes one clip set per clip variant the class's groups can resolve to:
 for every combination of the groups' tag values (each unset or one of its values) each group takes the entry
 port/animgraph ResolveClip (0x28f7245) takes (first highest-scoring full match, the last all-kAny entry while none
-scored, else the default entry), and each of the entry's variants (data/anim/graph/peter.tsag). 790 classes, 3792
-clips (was 768 / 3291), trevorswing@class.ycd 132 MB. Clip names <class>_v<crc32 of the picks>[_x][_l]; peter_clips.tsv
+scored, else the default entry), and each of the entry's variants (data/anim/graph/peter.tsag). 794 classes, 3814
+clips (claude-bake's 794 / 3303), trevorswing@class.ycd 133 MB; installed in data/anim with clips.tsc re-imported. Clip names <class>_v<crc32 of the picks>[_x][_l]; peter_clips.tsv
 column 9 lists the variants with their picks (group key = clip key). GraphSwingAnim::current() picks the variant
 whose picks equal the clips the instance's group nodes resolved (clipOf, the port's own ResolveClip on the
 instance's tags), and throws when none does; ClipPlay::variant replaces fallMode (a change under one handle still
-crossfades). Variants needing clips assets/extract_anims.py does not export (combat sets' aggro_* clips: Dodge_*,
-Dual_Aim_*, React_Knockdown, Water_*, Stand_ToAggro*, ...; 17 classes, none in the previous bake) are skipped.
+crossfades). Variants needing clips assets/extract_anims.py does not export are skipped with a message (none since claude-bake
+exports the combat, swim and vehicle sets).
 A clip node the TSAG holds as a nested class (kind 2: Fall_ToDive_Slow's own key) resolves no clip in the port, so it
 chooses no variant; its picks come from its animset entries (variant 0).
 anim/ycdxml.lookup: CodeWalker's round trip names the hash 0x8FC24F3A (move_vf5f0fe27_l100_anim) "ActionFlags" from
@@ -75,3 +75,13 @@ direction is read against, now follows the landing), melee_land_host, aim_host, 
 clip_events_test, run_host, air_host, airdive_host, airtrick_host, overledge_host, beam_host, wallcrawl_host,
 wallrun_host (128/0), launch_host, sprint_mount_host, crest_host, freerun_host, camera_seed_oracle PASS. zip_host
 fails on zip_host_aim 123 mismatches, the same on main's head build (899a18c75).
+
+## GTA (main 91b399b0f)
+
+landfix-fall-landing-20261005-092422 (peter_fall_landing): jump_land 557..644 plays fastfall_land_roll_v38f9713e
+(fastfall_roll_fwd_tojog), the ported camera 3.0-3.4 m behind through the roll and the jog (collision pulls it to
+1.6 m where he runs into the hedge wall at ~620), hand-back 645. sbs_host checks pass (anim_playing 516/528, no landing
+falls, camera steps within MSM2's); sbs_diff diagnostic channels PASS, answer checks FAIL as before (split 168).
+landfix-fall-landing-perch-20261005-092014: jump_land 561 (land_v15ef386b, jump_land_tojog), fall 576, jump_land 592
+(land_v66856506), hand-back 644, camera 3.6-4.0 m; checks pass. (landfix-fall-landing-20261005-091634: same, capture
+dropped frames under load, not rendered.) Videos and note: data/scratch/claude-landfix/out/.
