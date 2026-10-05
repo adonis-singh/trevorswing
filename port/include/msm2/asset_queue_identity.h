@@ -16,6 +16,7 @@ struct LocalizationPathState {
     std::span<char,512> path; //bd50bf0; native3082180 receives capacity511.
     uint8_t& initialized;   //bd50df0; every nonzero value preserves the buffer.
 };
+void* PathIdentity(void* output,const char* path);  //3075160 over a literal asset path
 void* EventBankIdentity(void* output,const AssetQueueIdentityPaths&);
 const char* LocalizationAssetPath(LocalizationPathState,const AssetQueueIdentityPaths&);
 void* LocalizationIdentity(void* output,LocalizationPathState,const AssetQueueIdentityPaths&);

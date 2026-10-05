@@ -2,9 +2,10 @@
 //   tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <GTA dir> --msm2 <MSM2 dir>
 //            --tuning <.tst> --anim-graph <data/anim/graph> [--frames-every N] [--frames-from ROW] [--cond 1300_EXTRASUNNY] [--audio <export dir>]
 //            [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] [--zip-hands HANDS] [--initanim-rng STATES] [--camera RX RZ]
-//            [--camera-idle S] [--ground 1] [--hero peter|miles] [--suit-choice FILE] [--answers <file>]
+//            [--camera-idle S] [--ground 1] [--actor-load 1] [--hero peter|miles] [--suit-choice FILE] [--answers <file>]
 // --suit-choice uses SuitMenu's saved hero/suit/variant format without changing the live menu preference.
 // --ground 1 starts the standalone Idle/Run loop when grounded; tse_play uses it by default.
+// --actor-load 1 runs MSM2's own asset startup toward the loaded hero Actor and stops at its first unported call.
 // --gta is the player's GTA V Enhanced directory: its exe's data sections are mapped at boot (tse::mapGtaImage) for
 // the translated GTA systems, whose timers there (tse::timer) advance once per frame. --msm2 is the player's Marvel's
 // Spider-Man 2 install, whose hero rig and clips the hero graph's pose runs on.
@@ -115,7 +116,7 @@ int main(int argc, char** argv) {
               "--anim-graph <dir> [--frames-every N] [--frames-from ROW] [--cond HHMM_WEATHER] [--audio <export dir>] [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] "
               "[--enter-swing ROW HEX P V FX FZ C0..C11] [--enter-wallrun ROW TMHEX FLAGS DIRHEX ANIM MINSPEED point3 normal3 pos3 vel3 FX FZ camera12] "
               "[--seed-graph CLASS TIME NV NT VARS TAGS] [--seed-swing-tracker HEX] [--seed-swing-camera HEX] [--seed-follow-turn YAW PITCH] "
-              "[--zip-hands HANDS] [--initanim-rng STATES] [--camera RX RZ] [--camera-idle S] [--ground 1] [--hero peter|miles] [--suit-choice FILE] [--answers <file>]");
+              "[--zip-hands HANDS] [--initanim-rng STATES] [--camera RX RZ] [--camera-idle S] [--ground 1] [--actor-load 1] [--hero peter|miles] [--suit-choice FILE] [--answers <file>]");
     GameSetup setup;
     setup.cache = argv[1], setup.iplActive = argv[2], setup.volumes = argv[3];
     setup.pos = {std::stof(argv[6]), std::stof(argv[7]), std::stof(argv[8])};
@@ -159,6 +160,7 @@ int main(int argc, char** argv) {
         else if (k == "--initanim-rng") setup.initAnimRng = v;
         else if (k == "--camera-idle") setup.cameraIdle = std::stof(v);
         else if (k == "--ground") setup.nativeGround = std::stoi(v) != 0;
+        else if (k == "--actor-load") setup.actorLoad = std::stoi(v) != 0;
         else if (k == "--seed-follow-turn") {
             if (swingCamera.followerTurn) fatal("--seed-follow-turn: specified twice");
             if (i + 2 >= argc) fatal("--seed-follow-turn: want YAW PITCH in radians/s");

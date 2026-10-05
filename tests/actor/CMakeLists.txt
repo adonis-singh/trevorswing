@@ -541,3 +541,7 @@ target_include_directories(object_allocation_portable PRIVATE ${PROJECT_SOURCE_D
 target_compile_definitions(object_allocation_portable PRIVATE TSE_SIMD_PORTABLE=1)
 target_link_libraries(object_allocation_portable PRIVATE msm2port)
 add_test(NAME object_allocation_portable COMMAND object_allocation_portable)
+add_executable(file_system_oracle file_system_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(file_system_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(file_system_oracle PRIVATE msm2port)
+add_test(NAME file_system_oracle COMMAND file_system_oracle)

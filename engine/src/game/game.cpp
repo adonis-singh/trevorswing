@@ -28,6 +28,7 @@
 #include "msm2_actor_resources.h"
 #include "msm2_actor_scratch.h"
 #include "msm2_component_registry.h"
+#include "msm2_file_system.h"
 #include "msm2/archive_language.h"
 
 namespace tse {
@@ -128,6 +129,11 @@ struct Game::Impl {
         actorHeaps=std::make_unique<Msm2ActorHeaps>(nativeSettings);
         if(!actorHeaps->initialize())fatal("native Actor heap startup failed");
         nativeSettings.registerMainThread();
+        if(s.actorLoad) {
+            //2a6bcd0 pre-init: FileSystem 2a418d0 follows InitAllocator, then Localization's blocking first load.
+            fileSystem=std::make_unique<Msm2FileSystem>(nativeSettings,s.msm2Dir);
+            if(!fileSystem->initialize())fatal("MSM2 FileSystem startup 2a418d0 returned 0");
+        }
         actorScratch=std::make_unique<Msm2ActorScratch>(nativeSettings,*actorHeaps);
         if(!actorScratch->initialize())fatal("native Actor Scratch startup failed");
         if(!actorHeaps->initializeAssets())fatal("native Small/Large AssetHeap startup failed");
@@ -162,6 +168,7 @@ struct Game::Impl {
     msm2::assets::ArchiveLanguages archiveLanguages;
     std::unique_ptr<GraphicsDevice> graphicsDevice;
     std::unique_ptr<Msm2ActorHeaps> actorHeaps;
+    std::unique_ptr<Msm2FileSystem> fileSystem;
     std::unique_ptr<Msm2ActorScratch> actorScratch;
     std::unique_ptr<Msm2ComponentRegistry> actorRegistry;
     std::unique_ptr<Msm2ActorResources> actorResources;

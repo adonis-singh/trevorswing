@@ -41,6 +41,7 @@ std::vector<char> InstalledString(InstalledImage& image,uint32_t rva){
     Schema();
 }
 }
+void* PathIdentity(void* output,const char* path){return Identity(output,path);}
 void* EventBankIdentity(void* output,const AssetQueueIdentityPaths& paths){return Identity(output,paths.eventBank);}
 const char* LocalizationAssetPath(LocalizationPathState state,const AssetQueueIdentityPaths& paths){
     if(!state.initialized){

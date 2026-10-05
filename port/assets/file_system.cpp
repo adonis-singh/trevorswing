@@ -1,0 +1,331 @@
+#include "msm2/file_system.h"
+#include "msm2/actor.h"
+#include "msm2/assets.h"
+#include "msm2/strings.h"
+#include <bit>
+#include <cstdio>
+#include <cstring>
+#include <stdexcept>
+#include <string>
+
+namespace msm2::fs {
+namespace {
+template<class T> T Read(const void* p,uint64_t offset=0) {T v;std::memcpy(&v,static_cast<const uint8_t*>(p)+offset,sizeof v);return v;}
+template<class T> void Write(void* p,uint64_t offset,T v) {std::memcpy(static_cast<uint8_t*>(p)+offset,&v,sizeof v);}
+[[noreturn]] void Required(const char* what) {throw std::logic_error(std::string("MSM2 FileSystem requires ")+what);}
+int64_t Signed(uint64_t v) {return std::bit_cast<int64_t>(v);}
+uint8_t* Field(void* p,uint64_t offset) {return static_cast<uint8_t*>(p)+offset;}
+// 3085f70 over paths shorter than its capacity; a truncated native result is not reproduced.
+void Format(char* destination,uint64_t capacity,const char* format,const char* first,const char* second=nullptr) {
+    const int written=second?std::snprintf(destination,capacity,format,first,second):std::snprintf(destination,capacity,format,first);
+    if(written<0||uint64_t(written)>=capacity)Required("an untruncated 3085f70 path");
+}
+// 2a42d20/2a42ae0: the TOC path from the override 9f0d868 or Engine+0x58, under the module directory when relative.
+void TocPath(char* path,const FileSystemHeaps& heaps,const FileSystemInputs& in,FileSystemServices& services) {
+    std::memset(path,0,0x200);
+    const char* setting=Read<const char*>(heaps.b,8);
+    if(!setting)setting=static_cast<const char*>(RelativeData(in.engine.b+0x58));
+    if(!IsAbsolutePath(setting))ConcatenateBounded(path,0x200,services.ModuleDirectory(),{"/"});
+    AppendBounded(path,0x200,setting);
+}
+// 2a40cd0 with the 2a42820 allocator: 3131670(heap,size,0x10,"Archive TOC").
+void* ReadArchiveToc(const char* path,settings::LinearHeap& heap,FileSystemServices& services) {
+    const int64_t file=services.OpenFile(path);
+    if(file==-1)return nullptr;
+    services.FileSize(file);
+    uint8_t header[8]{};
+    services.ReadFile(file,header,8);
+    const uint32_t magic=Read<uint32_t>(header),bytes=Read<uint32_t>(header,4);
+    if(magic==0x34e89035) {
+        services.SeekFile(file,8);
+        void* toc=services.AllocateHeap(heap,bytes,0x10,"Archive TOC");
+        if(!toc)Required("the Archive TOC allocation 2a40d58 reads into without a check");
+        services.ReadFile(file,toc,bytes);
+        services.CloseFile(file);
+        msm2::actor::PrepareAssetData(toc);
+        return toc;
+    }
+    if(magic==0x77af12af)Required("the compressed archive TOC reader 3086e80");
+    services.CloseFile(file);
+    return nullptr;
+}
+}  // namespace
+
+uint64_t ConcatenateBounded(char* destination,uint64_t capacity,const char* first,std::initializer_list<const char*> rest) {
+    uint64_t length=0;
+    if(first) {
+        length=capacity-1;
+        const uint64_t source=std::strlen(first);
+        if(Signed(source)<Signed(length))length=source;
+        std::memcpy(destination,first,length);
+    }
+    destination[length]=0;
+    for(const char* piece:rest) {
+        if(!piece)break;
+        char* tail=destination+length;
+        const uint64_t room=capacity-length;
+        const uint64_t present=std::strlen(tail);
+        uint64_t copy=room-present-1;
+        const uint64_t source=std::strlen(piece);
+        if(Signed(source)<Signed(copy))copy=source;
+        if(copy) {
+            if(Signed(copy)<0)Required("a nonnegative 3082180 append extent");
+            std::memcpy(tail+present,piece,copy);
+        }
+        uint64_t end=room-1;
+        if(Signed(copy+present)<Signed(end))end=copy+present;
+        length+=end;
+        tail[end]=0;
+    }
+    return length;
+}
+uint64_t AppendBounded(char* destination,uint64_t capacity,const char* source) {
+    const uint64_t present=std::strlen(destination);
+    uint64_t copy=capacity-present-1;
+    const uint64_t length=std::strlen(source);
+    if(Signed(length)<Signed(copy))copy=length;
+    if(copy) {
+        if(Signed(copy)<0)Required("a nonnegative 30820f0 append extent");
+        std::memcpy(destination+present,source,copy);
+    }
+    uint64_t end=capacity-1;
+    if(Signed(copy+present)<Signed(end))end=copy+present;
+    destination[end]=0;
+    return end;
+}
+uint64_t NormalizePath(char* path) {
+    char* out=path;const char* in=path;uint64_t written=0;
+    for(;;) {
+        char c=*in++;
+        if(c=='/')c='\\';
+        else if(c!='\\') {
+            if(!c)break;
+            *out++=c;++written;continue;
+        }
+        if(written>1&&out[-1]=='\\') {out[-1]=c;++written;continue;}
+        *out++=c;++written;
+    }
+    *out=0;
+    return uint64_t(out-path);
+}
+void ParentPath(const char* path,char* destination,uint64_t capacity) {
+    const char* end=nullptr;
+    if(path) {
+        end=path;bool separator=true;
+        for(const char* p=path;*p;++p) {
+            const bool now=*p=='\\'||*p=='/';
+            if(!now&&separator)end=p;
+            separator=now;
+        }
+        while(end>path&&(end[-1]=='\\'||end[-1]=='/'))--end;
+    }
+    uint64_t written=0;
+    if(capacity-1==0) {destination[0]=0;return;}
+    for(const char* p=path;p!=end;) {
+        destination[written++]=*p++;
+        if(written>=capacity-1)break;
+    }
+    destination[written]=0;
+}
+bool IsAbsolutePath(const char* path) {
+    if(!path||std::strlen(path)<2)return false;
+    if(path[1]==':') {
+        if(int8_t(path[0])<0)Required("an ASCII drive letter for CRT isalpha");
+        const char c=path[0];
+        if((c>='A'&&c<='Z')||(c>='a'&&c<='z'))return true;
+    }
+    return path[0]=='\\'&&path[1]=='\\';
+}
+void InitializeLinearHeapMemory(settings::LinearHeap& heap,void* memory,uint64_t bytes,uint64_t alignment,
+                                const char* name,void* log,int32_t logCount) {
+    uint32_t value=1;
+    if(Signed(alignment)>1)value=uint32_t(alignment);
+    --value;value|=value>>1;value|=value>>2;value|=value>>4;value|=value>>8;value|=value>>16;++value;
+    Write(heap.b,0,name);Write(heap.b,8,memory);
+    Write(heap.b,0x10,uint32_t(bytes));Write<uint32_t>(heap.b,0x14,0);
+    Write(heap.b,0x18,uint32_t(bytes));Write<uint32_t>(heap.b,0x1c,0);
+    Write(heap.b,0x20,value);Write<uint32_t>(heap.b,0x24,0);
+    Write(heap.b,0x28,log);Write<uint32_t>(heap.b,0x30,0);
+    Write(heap.b,0x34,logCount);Write<uint32_t>(heap.b,0x38,0);
+}
+bool ParseArchiveToc(void* toc,const void* dat1) {
+    auto section=[&](uint32_t tag)->uint64_t {
+        const uint8_t* header=msm2::assets::FindSectionHeader(dat1,tag);
+        return header?uint64_t(Read<uint32_t>(header,4))+reinterpret_cast<uintptr_t>(dat1):0;
+    };
+    auto size=[&](uint32_t tag) {
+        const uint8_t* header=msm2::assets::FindSectionHeader(dat1,tag);
+        if(!header)Required("an archive TOC section 3099fa0 returns");
+        return Read<uint32_t>(header,8);
+    };
+    Write(toc,0,section(0xede8ada9));Write(toc,8,section(0x506d7b8a));
+    Write(toc,0x10,section(0xbf546e3e));Write(toc,0x18,section(0x36a6c8cc));
+    Write(toc,0x20,section(0x65bcf461));Write(toc,0x28,section(0xc9fb9dda));
+    Write(toc,0x30,section(0x62297090));Write(toc,0x40,section(0x398abff0));
+    Write(toc,0x38,section(0x654bded9));
+    Write(toc,0x48,size(0x398abff0)/0x42u);
+    Write(toc,0x4c,size(0x506d7b8a)>>3);
+    Write<uint32_t>(toc,0x50,0);
+    if(Read<uint64_t>(toc,0x10))Write(toc,0x50,size(0xbf546e3e)>>3);
+    return true;
+}
+void InitializeRing(void* ring,void* memory,uint32_t bytes,SyncServices& services) {
+    Write(ring,0x18,bytes);
+    Write<uint32_t>(ring,8,0);Write<uint32_t>(ring,0xc,0);
+    Write(ring,0,uint64_t(bytes)<<32);
+    Write<uint64_t>(ring,0x1c,0);
+    Write(ring,0x10,memory);
+    services.InitializeSection(Field(ring,0x28),0x50);
+    services.InitializeCondition(Field(ring,0x58));
+    services.InitializeCondition(Field(ring,0x60));
+}
+uint64_t CommandRingBytes(const FileSystemInputs& in) {
+    const auto* metadata=static_cast<const uint8_t*>(in.assetManagerMetadata);
+    const uint32_t count=Read<uint16_t>(metadata,0x18);
+    const auto* hashes=Read<const uint8_t*>(metadata,0x58);
+    const auto* kinds=Read<const uint8_t*>(metadata,0x68);
+    const auto* flags=Read<const uint8_t*>(metadata,0x70);
+    const auto* offsets=Read<const uint8_t*>(metadata,0x88);
+    const auto* types=Read<const uint8_t*>(metadata,0x90);
+    uint32_t capacity=0;
+    for(uint32_t field=0;field<count;++field) {
+        if(kinds[field]!=0xd||flags[field]!=0||Read<uint32_t>(types,field*4)!=0xc48959d2)continue;
+        const uint32_t hash=Read<uint32_t>(hashes,field*4);
+        uint32_t index=0;
+        while(index<count&&Read<uint32_t>(hashes,index*4)!=hash)++index;
+        if(index==count)Required("the AssetTypeSettings field 2a41970 finds by name hash");
+        capacity+=Read<uint32_t>(in.assetManager.b,Read<uint32_t>(offsets,index*4));
+    }
+    return (uint64_t(int64_t(int32_t(capacity)))<<5)+8;
+}
+void ArchiveBasePath(void* worker,const FileSystemHeaps& heaps,const FileSystemInputs& in,FileSystemServices& services) {
+    char* base=reinterpret_cast<char*>(Field(worker,0x348));
+    if(std::strlen(base))return;
+    char path[0x200];
+    TocPath(path,heaps,in,services);
+    ParentPath(path,base,0x200);
+}
+bool ArchiveDebugPaths(void* worker,char* dag,uint64_t dagCapacity,char* names,uint64_t namesCapacity,
+                       const FileSystemHeaps& heaps,const FileSystemInputs& in,FileSystemServices& services) {
+    ArchiveBasePath(worker,heaps,in,services);
+    Format(dag,dagCapacity,"%s\\dag",reinterpret_cast<const char*>(Field(worker,0x348)));
+    Format(names,namesCapacity,"%sstr",dag);
+    NormalizePath(dag);NormalizePath(names);
+    return true;
+}
+void* CreateArchiveFileSystem(settings::LinearHeap& heap,FileSystemHeaps& heaps,const FileSystemInputs& in,
+                              FileSystemServices& services) {
+    char path[0x200];
+    TocPath(path,heaps,in,services);
+    void* toc=ReadArchiveToc(path,heap,services);
+    void* worker=services.AllocateHeap(heap,kArchiveFileSystemBytes,0,"ArchiveFileSystem");
+    if(!worker)Required("the 0x560-byte ArchiveFileSystem allocation 2a42ae0 writes without a check");
+    Write<uint64_t>(worker,0,in.imageBase+0x5d34f20);
+    Write(worker,0x10,toc);
+    std::memset(Field(worker,0x18),0,0x58);
+    for(uint64_t offset:{0x70,0x78,0x80})Write<uint64_t>(worker,offset,0);
+    // 30830c0 clears five words, 30830b0 one: four dispatched-read rings and the command ring's sync fields.
+    for(uint64_t base:{0xb0,0x118,0x180,0x1e8}) {
+        std::memset(Field(worker,base),0,0x28);
+        Write<uint64_t>(worker,base+0x30,0);Write<uint64_t>(worker,base+0x38,0);
+    }
+    std::memset(Field(worker,0x228),0,0x40);
+    std::memset(Field(worker,0x270),0,0x28);
+    std::memset(Field(worker,0x2c8),0,0x28);
+    Write<uint64_t>(worker,0x2f8,0);Write<uint64_t>(worker,0x300,0);
+    std::memset(Field(worker,0x348),0,0x200);
+    return worker;
+}
+bool InitializeArchiveFileSystem(void* worker,FileSystemData& data,settings::LinearHeap& heap,uint64_t& streamingIdentity,
+                                 const FileSystemHeaps& heaps,const FileSystemInputs& in,FileSystemServices& services) {
+    streamingIdentity=in.dxIdentity;
+    Write<void*>(worker,0x268,data.b);
+    if(!Read<const void*>(worker,0x10))Required("a readable archive TOC; 2a40b50 dereferences a missing one");
+    if(!ParseArchiveToc(Field(worker,0x18),Read<const void*>(worker,0x10)))return false;
+    ArchiveBasePath(worker,heaps,in,services);
+    const uint32_t archives=Read<uint32_t>(worker,0x60);
+    const uint64_t count=archives;
+    Write(worker,0x70,services.AllocateHeap(heap,count*8,8,"m_FileSizes"));
+    Write(worker,0x78,services.AllocateHeap(heap,count*4,4,"m_FileHandlesSync"));
+    Write(worker,0x80,services.AllocateHeap(heap,count*8,8,"m_FileBasePath"));
+    for(int64_t i=0;i<int64_t(int32_t(archives));++i) {
+        Write<uint64_t>(Read<void*>(worker,0x70),i*8,0);
+        Write<uint32_t>(Read<void*>(worker,0x78),i*4,0);
+        Write<uint64_t>(Read<void*>(worker,0x80),i*8,0);
+    }
+    services.StreamingInitialize(archives);
+    const bool directStorage=in.engine.b[0x79]!=0;
+    if(!directStorage)Write(data.b,0xd8,services.CreateLooseQueue());
+    services.InitializeSection(Field(worker,0x270),0x50);
+    const uint64_t commandBytes=uint64_t(int64_t(Read<int32_t>(in.assetManager.b,0x13c)))*0x30;
+    void* commands=services.AllocateHeap(heap,commandBytes,0x40,"File System File Command Buffer");
+    if(!commands)return false;
+    InitializeRing(Field(worker,0x2a0),commands,uint32_t(commandBytes),services);
+    if(directStorage) {
+        const uint64_t readBytes=uint64_t(int64_t(Read<int32_t>(in.assetManager.b,0x140)))<<4;
+        for(uint32_t bucket=0;bucket<4;++bucket) {
+            void* reads=services.AllocateHeap(heap,readBytes,0x40,"File System Dispatched Reads Buffer");
+            if(!reads)return false;
+            InitializeRing(Field(worker,0x88+uint64_t(bucket)*0x68),reads,uint32_t(readBytes),services);
+            Write<uint64_t>(worker,0x228+bucket*8,0x1000000000000000ull);
+            Write<uint64_t>(worker,0x248+bucket*8,0x1000000000000000ull);
+        }
+    }
+    Write<uint64_t>(worker,0x548,services.CreateThread(0x2a429e0,worker,0x20000,"Archive Asset IO"));
+    Write<uint64_t>(worker,0x550,services.CreateThread(0x2a43ef0,worker,0x20000,"Archive Loose IO"));
+    if(directStorage) {
+        for(uint64_t event=0;event<4;++event)Write(worker,0x308+event*8,services.CreateEvent());
+        Write<uint64_t>(worker,0x558,services.CreateThread(0x2a44730,worker,0x10000,"Archive Resolve IO"));
+    }
+    const int64_t total=int32_t(Read<uint32_t>(worker,0x60));
+    for(int64_t index=0;index<total;++index) {
+        const auto* archive=Read<const uint8_t*>(worker,0x58)+index*0x42;
+        if(!archive[0x40]&&!archive[0x41])services.OpenArchive(worker,int32_t(index));
+    }
+    return true;
+}
+bool InitializeFileSystem(FileSystemData& data,FileSystemHeaps& heaps,uint64_t& streamingIdentity,
+                          const FileSystemInputs& in,FileSystemServices& services) {
+    Write(data.b,0xc8,in.dxIdentity);
+    const uint64_t ringBytes=CommandRingBytes(in);
+    if(in.assetManager.b[0x131])services.RingSize(uint32_t(ringBytes));
+    auto& heap=*reinterpret_cast<settings::LinearHeap*>(Field(heaps.b,0x60));
+    services.InitializeHeap(heap,services.Budget("FileSystem"),0x100000,0x100000,0,"FileSystem",1);
+    Write<uint64_t>(heaps.b,0xa0,in.imageBase+0x2a41020);
+    if(!services.InitializeSection(Field(data.b,0x68),0x50))return false;
+    services.InitializeCondition(Field(data.b,0x98));
+    uint8_t bucket=heaps.b[0];
+    if(bucket)Required("worker bucket 0 (9f0d860); other buckets reuse a worker this startup never creates");
+    if(!bucket) {
+        Write(data.b,0xb8,CreateArchiveFileSystem(heap,heaps,in,services));
+        bucket=heaps.b[0];
+    }
+    void* worker=Read<void*>(data.b,0xb8);
+    if(!worker)return false;
+    if(!bucket) {
+        char dag[0x200]{},names[0x200]{};
+        ArchiveDebugPaths(worker,dag,0x200,names,0x200,heaps,in,services);
+        if(services.FileExists(names)) {
+            const int64_t file=services.OpenFile(names);
+            const int64_t bytes=services.FileSize(file);
+            services.CloseFile(file);
+            void* memory=services.AllocateMain(uint64_t(bytes),"Enough for debug asset path strings");
+            InitializeLinearHeapMemory(*reinterpret_cast<settings::LinearHeap*>(Field(heaps.b,0xb0)),memory,
+                                       uint64_t(bytes),0,"FileSystemDebug",nullptr,0);
+            Write<uint64_t>(heaps.b,0xf0,in.imageBase+0x2a41030);
+        }
+    }
+    void* commands=services.AllocateHeap(heap,ringBytes,0x40,"File System Asset Command Buffer");
+    if(!commands)return false;
+    bool initialized=false;
+    if(Read<void*>(data.b,0xb8)) {
+        InitializeRing(data.b,commands,uint32_t(ringBytes),services);
+        void* current=Read<void*>(data.b,0xb8);
+        if(Read<uint64_t>(current,0)!=in.imageBase+0x5d34f20)Required("the ArchiveFileSystem vtable 5d34f20 for vf0");
+        initialized=InitializeArchiveFileSystem(current,data,heap,streamingIdentity,heaps,in,services);
+    }
+    if(!initialized)return false;
+    data.b[0xc0]=1;
+    return true;
+}
+}  // namespace msm2::fs

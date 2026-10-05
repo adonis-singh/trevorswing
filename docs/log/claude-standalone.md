@@ -1,0 +1,88 @@
+# claude-standalone: standalone Peter session (continues lead's delivery)
+
+Owner: claude-standalone (Claude), worktree data/worktrees/lead, branch lead. Target (swarm/DELIVERY.md):
+tse_game/tse_play load the user's GTA/MSM2 data, create a real Peter Actor + graph, accept live input and render
+walk -> jump/fall -> upright landing in LS. This file keeps the short blocker list: target, launch/build,
+observed failure, dependency/API, expected confirming run.
+
+## 2026-10-05 01:30 — takeover
+
+Merged lead's bb4815817/0dd4f6cf9/1de795459 (rebased 30f048379/732c3f1b5/a40cc3ebf, main e0a5568ee).
+Dropped d0321be5e: main 0f467c92b already compares HeroStateJump_vf30_inputs/JumpLocal_vf27_inputs
+records and fails unknown answer kinds (answer_diff.cpp:862/885), which is what d0321 stopped short of.
+Kept as branch lead-pre-claude-backup.
+
+Current session (unchanged from lead 00:21): tse_game/tse_play boot maps GTA data, builds authored
+Settings -> heaps -> Scratch -> Asset heaps -> 29-class ComponentRegistry -> GraphicsDevice -> Actor resource
+manager (Actor descriptor only). The hero is GraphSwingAnim (graph/rig/clips read from the install) driven by
+msm2host::makePorted with tuning from MSM2 recordings (gta/plugin/tools/tuning.py .tst): seeded recorded
+state, not a loaded Actor. No asset is ever requested by the running Game.
+
+## MSM2's actual startup order (static analysis of Spider-Man2.exe)
+
+- 2a6bcd0 pre-init: settings copy to bd24c80; 30f7670; 2af3fa0 InitAllocator; 2a6ded0 CPU/job topology;
+  2a6cef0 job scheduler; 29da210; sin/cos tables; **2a418d0 FileSystem init**; bd53ce0 vf2; 29e6c40;
+  **295dae0(0x8000)** registers only LocalizationAssetManager (bit 15); 2adce20 acquires the localization
+  asset (2adc210 id) through 2960f80; then `while (2960f60(Localization)) 295e980(1)`: a blocking asset
+  frame until that first load completes. This is MSM2's first real asset load.
+- 2a6b420 engine init: ... **295dae0(0x1ff7fff)** registers the other 24 managers (every bit but 15),
+  then ~35 subsystem inits (2e22b20, 28b3930, 29b6d00, ..., 2da6dc0).
+- Manager slots (descriptor table 9efd0a0, kind = index): 0 Level 9f103f0, 1 Zone 9f9ace0, 2 Actor 9efbfa0,
+  3 Conduit, 4 Config, 5 Cinematic2, 6 Model, 7 AnimClip, 8 AnimSet, 9 Material, 10 MaterialTemplate,
+  11 c108d70 (?), 12 9efd5a0 (?), 13 VisualEffect, 14 SoundBank, 15 Localization, 16 ZoneCover, 17 bd4d3b0 (?),
+  18 NodeGraph, 19 9efdb60 (?), 20 WwiseLookup 9f73fd0, 21 UberModel, 22 Terrain, 23 9f0d110 (?), 24 Landscape.
+- Asset frame 295e980/295f010: Localization 2adc320, 2a46b80, Zone 2e39cf0, 295e540 (gather 29601b0 per
+  manager, Actor priority query 2967ae0, submit 295e1e0 -> FileSystem 2a42210), 2965bc0 completions from the
+  FileSystem, per completion manager vf14 + 29606f0, then every manager vf9 and 2961be0.
+
+## Correction to lead's 00:21 note
+
+Admission byte baa0ee4 (2961410 admits only the EventBank and localization identities while it is 0) does have
+a producer: 2961d80 is called directly from WwiseLookupAssetManager::vf22 2d54650 (after its DAT1 parse 2d53f90
+succeeds, 2d54675) and from its failure path 2d54690 (2d546ad). WwiseLookupAssetManager::vf0 2d54560 acquires
+`sound/banks/Events.wwiselookup` right after its storage init. So every non-identity load (the hero BODY
+included) waits for 295dae0(0x1ff7fff)'s WwiseLookup registration and that asset's load. The xref call index
+misses both E8 sites; a raw rel32 scan finds them.
+
+## Blocker list (next actual failure first)
+
+| # | Target | Observed failure / state | Dependency (native) | Confirming run |
+|---|---|---|---|---|
+| 1 | first real asset load | Game never creates the FileSystem; RequestAssetLoads (physics 55bed2) has no live state (bb8ee98 ring, bb8ef50 worker, bb8ef60 id) | FileSystem init 2a418d0: dx_scrnrdr id 2d2c030, AssetTypeSettings capacity sum -> ring (n*32+8), "FileSystem" linear heap 3131ab0, s_FileCS/CV, ArchiveFileSystem 2a42ae0 (toc read 2a40cd0 + PrepareAssetData), vf5 2a42df0, ring 3134a60, vf0 2a43610 (toc parse 2a40b50, archive tables, IO queues 2a45a70, threads 2a429e0/2a43ef0, archive opens 2a44050) | tse_game --actor-load reaches Localization registration |
+| 2 | localization first load | — | 29e6c40, 295dae0(0x8000) + LocalizationAssetManager ctor/vf0 2adbf50, 2adce20, blocking frame 295e980(1): 295e540/295e1e0 submit, worker read, 2965bc0, 29606f0, Localization vf14/vf22 | Localization record loaded (state 4) |
+| 3 | 24 managers + Events.wwiselookup | Game registers only Actor | 295dae0(0x1ff7fff): 24 static ctors + vf0s; WwiseLookup vf22 opens admission | admission baa0ee4 = 1 |
+| 4 | hero BODY load + Place | — | Actor vf22/PlaceActorAsset (ported), its 50 Peter references through their managers' loads | BODY record loaded with references |
+| 5 | Actor creation + graph | — | EntityManager/Actor pool (ported pieces), component creation from the BODY | Game owns a native Peter Actor |
+
+## 2026-10-05 03:55 — blocker 1, part 1: FileSystem startup 2a418d0 in Game (removed)
+
+`msm2::fs` (port/include/msm2/file_system.h, port/assets/file_system.cpp) ports 2a418d0 with ArchiveFileSystem
+construction 2a42ae0, TOC read 2a40cd0 (+2a42820 "Archive TOC" allocation, PrepareAssetData), base path 2a42d20,
+vf5 2a42df0 (dag/dagstr), vf0 2a43610 (TOC sections 2a40b50, m_File* arrays, command ring, four dispatched-read
+rings, threads, Loose Load events, archive opens), RingAllocator init 3134a60, LinearHeap-over-memory 3131c90,
+path helpers 3082180/30820f0/30cf7b0/30d0b20/30cf520 and the AssetTypeSettings ring size (n*32+8). State lives in
+native-layout images of .data bb8ee98/9f0d860 (initialized from the installed exe); OS files, sections,
+conditions, threads, events, heap backends and the IO system are services. Game owns `Msm2FileSystem`
+(engine/src/game/msm2_file_system.cpp): POSIX files under the user's install, PlatformSync sections,
+InitializeConditionVariable's zero word, the real "FileSystem" LinearHeap (authored budget), and 3133fb0's
+retail behaviour (the static main heap c1b1790 is only ever constructed by 312bc80, so it returns null and the
+FileSystemDebug heap spans no memory, as in the shipped game).
+
+Check: tests/actor/file_system_oracle (intact original 2a418d0 with controlled boundaries vs port, same exe .data
+inputs): 200000 leaf roots (path helpers, 3131c90), installed 51 MB TOC 2a40b50 sections, 400 startup roots
+(365 success/35 checked-allocation or section failures, 181 debug heaps, 266 DirectStorage) comparing every
+boundary call/argument/order, all heap allocations byte for byte (worker 0x560, TOC after 3099e70, rings),
+bb8ee98/9f0d860/bd0ef80 images: 1,402,723 checks, 0 differences. Patched only TEB-dependent leaves the result
+never reads (2af4760 thread allocator for the compressed-TOC path, 3aa410 ring debug name) and CRT isalpha/
+vsnprintf_s with C-locale equivalents.
+
+Integrated: `tse_game ... --ground 1 --hero peter --actor-load 1` (build data/worktrees/lead/build) now reads the
+user's 51 MB TOC through the native path, builds the FileSystem heap/ring/worker and stops at
+`StreamingFileSystem 2a45a70 over the DirectStorage IO system 3226570`. Without --actor-load the session is
+unchanged code (the flag gates the only new call).
+
+Next (blocker 1, part 2): StreamingFileSystem 2a45a70 (IO system 3226570/32266e0 completion callback 2a45ca0,
+four queues 3226580, s_FileIds, version labels 307e700/c149d60) as the DirectStorage platform service; then the
+three IO threads 2a429e0/2a43ef0/2a44730 (thread records 3083de0/30833c0, affinity c149e20 from 2a6ded0) and
+archive opens 2a44050/2a45c00. Engine+0x79 UseDirectStorage is 1 in the user's settings, so the
+DirectStorage branch is the live one.
