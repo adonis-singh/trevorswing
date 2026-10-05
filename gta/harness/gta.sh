@@ -42,13 +42,12 @@ case "${1:-}" in
     : > "$GTA_CTL/out.txt"
     date +%s.%N > "$STATE/start_time"
     CORE="${TREVORSWING_CORE:-$ROOT/gta/plugin/build/TrevorSwingCore.dll}"
+    # The plugin's data files: the list in the tree the core was built in (<tree>/gta/plugin/build/), so a
+    # worktree's core gets the data it was written for.
+    DATA_ENV=$(sed -E "s|^([A-Z_]+)=(.*)$|\1='$ROOT/\2'|" "${CORE%/gta/plugin/build/*}/gta/harness/plugin_data.txt" | tr '\n' ' ')
     tmux new-session -d -s "$SESSION" -x 200 -y 50 \
       "GTA_GAME='$GTA_GAME' GTA_PREFIX='$GTA_PREFIX' \
-       TREVORSWING_CTL='$GTA_CTL' TREVORSWING_CORE='$CORE' \
-       TREVORSWING_VOLUMES='$ROOT/data/gta/volumes/gta_swing_volumes_v1.tsvol' \
-       TREVORSWING_TUNING='$ROOT/data/gta/tuning/high_swings.tst' \
-       TREVORSWING_ANIMGRAPH='$ROOT/data/anim/graph' \
-       TREVORSWING_ENGINE_CACHE='$ROOT/data/engine/cache' TREVORSWING_IPL='$ROOT/data/engine/ipl_active.txt' \
+       TREVORSWING_CTL='$GTA_CTL' TREVORSWING_CORE='$CORE' $DATA_ENV \
        TREVORSWING_MSM2='$HOME/Games/MSM2' \
        '$ROOT/gta/harness/run-gta5.sh' 2>&1 | tee '$STATE/console.log'"
     # The pane runs a pipeline; the gamescope process is the pane shell's child.

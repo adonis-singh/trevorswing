@@ -1,0 +1,5 @@
+TREVORSWING_VOLUMES=data/gta/volumes/gta_swing_volumes_v1.tsvol
+TREVORSWING_TUNING=data/gta/tuning/high_swings.tst
+TREVORSWING_ANIMGRAPH=data/anim/graph
+TREVORSWING_ENGINE_CACHE=data/engine/cache
+TREVORSWING_IPL=data/engine/ipl_active.txt
