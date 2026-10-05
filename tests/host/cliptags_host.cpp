@@ -1,7 +1,7 @@
 // The GTA clip adapter (GraphSwingAnim::current) on tag-keyed and variant clip groups: the baked variant it plays must
 // hold the clip the ported graph resolved (0x28f70b0) for the instance's group node.
-//   tags:     Dodge_Jump, Dodge_Jump_Land, Dodge_Air (kDirection, set as the dodge processors set it: 0x28ce990, the
-//             graph's SetTag) and Trick_Fail_Fall, Trick_Fail_Ground (kAirTrickDirection, through TrickAnim::setClipVar,
+//   tags:     Dodge_Jump, Dodge_Jump_Land, Dodge_Air, Dodge_ToWall (kDirection, set as the dodge processors set it:
+//             0x28ce990, the graph's SetTag) and Trick_Fail_Fall, Trick_Fail_Ground (kAirTrickDirection, through TrickAnim::setClipVar,
 //             HostAirTrick's 0x12c3a20): for every entry's tag value and for the tag unset, a request of the class plays
 //             the baked variant whose pick is the graph's resolved clip, a variant of the entry with that value (unset,
 //             or 0x12c3a20's 0x09c66779 for a trick past 7: the group's default entry).
@@ -121,6 +121,7 @@ int main(int argc, char** argv) {
         tags(anim, "Dodge_Jump", 0xbd65b0dd, kDirection);
         tags(anim, "Dodge_Jump_Land", 0xe055d1ac, kDirection);
         tags(anim, "Dodge_Air", 0xbf687ec9, kDirection);
+        tags(anim, "Dodge_ToWall", 0xe3458129, kDirection);
         tags(anim, "Trick_Fail_Fall", 0xaeed5231, kAirTrickDirection);
         tags(anim, "Trick_Fail_Ground", 0x1fc77309, kAirTrickDirection);
         variants(anim);

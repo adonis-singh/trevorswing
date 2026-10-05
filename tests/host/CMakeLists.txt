@@ -109,6 +109,10 @@ if(NOT CMAKE_CROSSCOMPILING)
   add_executable(cliptags_host cliptags_host.cpp)
   target_link_libraries(cliptags_host PRIVATE tse_traversal tsrec)
   add_test(NAME cliptags_host COMMAND cliptags_host ${CMAKE_SOURCE_DIR}/data/anim/graph)
+  # The GTA clip player's priorities against the graph's layer blend (crossfade and cut).
+  add_executable(animdriver_host animdriver_host.cpp)
+  target_link_libraries(animdriver_host PRIVATE tse_traversal tsrec)
+  add_test(NAME animdriver_host COMMAND animdriver_host ${CMAKE_SOURCE_DIR}/data/anim/graph)
   # The swing kick's CheckTransitions (HostKickCheck) on a floor, in the air and against a wall.
   add_executable(kick_host kick_host.cpp)
   target_link_libraries(kick_host PRIVATE tse_traversal tsrec)

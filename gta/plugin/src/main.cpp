@@ -324,7 +324,8 @@ void drawTick() {
         g_blendProbe.ped = player();
         g_blendProbe.setWeights(g_blendWeights);
         g_blendProbe.setRate(0.0f);
-        g_blendProbe.setTime(g_blendPhase);
+        const float phases[3] = {g_blendPhase, g_blendPhase, g_blendPhase};
+        g_blendProbe.setTimes(phases);
     }
     if (g_ikIndex) PED::SET_IK_TARGET(player(), g_ikIndex, 0, 0, g_ikTarget.x, g_ikTarget.y, g_ikTarget.z, 0, 100, 100);
 }
@@ -639,8 +640,9 @@ void handle(long id, const std::vector<std::string>& a) {
                                    reply(id, "err", "dict_not_loaded " + dict);
                                    return true;
                                }
-                               g_blendProbe.playBlend(dict.c_str(), clips, g_blendWeights, g_blendPhase, blendIn,
-                                                      blendOut, msm2host::kAnimHoldLast | msm2host::kAnimSecondary);
+                               const float phases[3] = {g_blendPhase, g_blendPhase, g_blendPhase};
+                               g_blendProbe.playBlend(dict.c_str(), clips, g_blendWeights, phases, blendIn, blendOut,
+                                                      msm2host::kAnimHoldLast | msm2host::kAnimSecondary);
                                reply(id, "ok", "playing");
                                return true;
                            }});

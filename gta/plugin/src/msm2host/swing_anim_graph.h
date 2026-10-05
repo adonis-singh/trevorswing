@@ -31,6 +31,9 @@ struct ClipPlay {
     // has no clip group). It changes under one handle when 0x28d2b60 crossfades the instance into its new clips: the
     // GTA side blends over blendIn (word 17).
     uint32_t variant;
+    // Its layer entry weight (0x28d5050, Graph::Advance): the factor it blends onto the layer's instances before it
+    // at (its crossfade weight over the layer's running sum, 1 when not blending). current(): 1.
+    float weight;
 };
 
 // Clip event payloads (anim/graph_data.py fields) as the handlers' event objects. events() is read before the next
@@ -96,6 +99,10 @@ public:
     // or on a fall mode the class's clip groups have no entry for. Read in the swing and the Jump / Fall states;
     // other states' classes (zip, wall run, ...) have no baked clips.
     ClipPlay current() const;
+    // Every layer-0 instance whose last clock pushed a pose (0x28db140 kPushed), in slot order (blending out first,
+    // 0x28d2b60's frozen clones included, the newest last), each with its entry weight. Throws as current() and on an
+    // additive layer-0 instance.
+    std::vector<ClipPlay> layer() const;
     // The clip key each clip group key resolves to in baked variant `variant` of class cls (ClipPlay::variant).
     // Throws on a class or variant the bake does not have.
     const std::vector<std::pair<uint32_t, uint32_t>>& bakedPicks(uint32_t cls, uint32_t variant) const;
@@ -144,6 +151,7 @@ private:
     // instance (0x28db0d0) before it sets them for the next class.
     void corners(const msm2::animgraph::Instance& in, const Baked& b, ClipPlay& out) const;
     void loadBaked() const;
+    ClipPlay play(const msm2::animgraph::Instance& in) const;  // in's baked clips, phase and blend; weight 1
 
     // The swing's engine calls. The joints are positions from the graph's pose (SwingVars reads only the position
     // rows; the rotation rows are identity); the attach space is world space (no attach entities in the host).

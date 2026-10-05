@@ -48,8 +48,8 @@ void GtaClipSink::play(const char* dict, const char* clip, float blendIn, float 
 // After startNow a task's blend-in shows two frames in: weight 2 dt / blend on its first frame, then + dt / blend per frame
 // (blendprobe-20261002-203735: 0.1 s gives 0.344, 0.506, 0.667, 0.848, 1). The instance AnimDriver starts has had one
 // frame of its blend (weight dt / T), so T + dt ends the task's blend on the instance's last blend frame.
-void GtaClipSink::playBlend(const char* dict, const std::string (&clips)[3], const float (&weights)[3], float phase,
-                            float blendIn, float blendOut, int flags) {
+void GtaClipSink::playBlend(const char* dict, const std::string (&clips)[3], const float (&weights)[3],
+                            const float (&phases)[3], float blendIn, float blendOut, int flags) {
     const float blend = blendIn > 0.0f ? blendIn + MISC::GET_FRAME_TIME() : 0.0f;
     blendDict_ = dict;
     float pw[3];
@@ -61,7 +61,7 @@ void GtaClipSink::playBlend(const char* dict, const std::string (&clips)[3], con
         d.i(0, kSingle);
         d.s(1, blendDict_.c_str());
         d.s(2, blendClips_[c].c_str());
-        d.f(3, phase);
+        d.f(3, phases[c]);
         d.f(4, 0.0f);
         d.f(5, pw[c]);
         d.f(17, blend);
@@ -83,12 +83,8 @@ void GtaClipSink::setWeights(const float (&weights)[3]) {
     for (int c = 0; c < 3; c++) TASK::SET_ANIM_WEIGHT(ped, pw[c], c, 0, true);
 }
 
-void GtaClipSink::setTime(float phase) {
-    if (!blend_) {
-        ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(ped, dict_, clip_, phase);
-        return;
-    }
-    for (int c = 0; c < 3; c++) TASK::SET_ANIM_PHASE(ped, phase, c, true);
+void GtaClipSink::setTimes(const float (&phases)[3]) {
+    for (int c = 0; c < 3; c++) TASK::SET_ANIM_PHASE(ped, phases[c], c, true);
 }
 
 void GtaClipSink::setRate(float rate) {
