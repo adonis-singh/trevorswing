@@ -74,8 +74,8 @@ void Hero(const assets::Archives& archives,const std::string& dir,const std::str
     }
     Check(old==clip.events.size(),"lost traversal metadata");
   }
-  Check(countSound==sounds&&countFoot==feet,"installed audio event counts");
   std::printf("%s: %zu sound/%zu foot/%zu traversal, digest %016llx\n",hero.c_str(),countSound,countFoot,metadata,(unsigned long long)digest.h);
+  Check(countSound==sounds&&countFoot==feet,"installed audio event counts");
   Check(digest.h==wanted,"independent complete audio payload digest");
   size_t classes=0,frames=0;
   std::vector<uint8_t> eventScratch(1u << 20);
@@ -181,8 +181,8 @@ int main(int argc,char** argv) {
   try {
     if(argc!=2)return 2;
     assets::Archives archives(std::string(std::getenv("HOME"))+"/Games/MSM2");
-    Hero(archives,argv[1],"peter",0xb4fcad348f831a34ull,8478,4288);
-    Hero(archives,argv[1],"miles",0x843543866fe2fab0ull,10012,4719);
+    Hero(archives,argv[1],"peter",0xef962193f3bae7baull,8614,4333);
+    Hero(archives,argv[1],"miles",0x630d402b2cee50eaull,10166,4761);
     assets::AnimEvent empty{0,0xb3badb74,0,0,0,0,{}};
     const auto dialog=empty.Dialog();Check(dialog&& !dialog->sound.id&&!dialog->lineIndex&&!dialog->displaySubtitle,"missing dialogue fields stay absent");
     std::printf("clip_events: %zu checks/0 differences PASS\n",checks);return 0;

@@ -23,9 +23,10 @@ File (little-endian), format "TSAG0004":
              {u32 key, u32 value} (sorted by key, value 0xfe3ea8d6 matches any), u32 variant count, variant
              count x u32 clip lookup key, u32 flags (record +4: bit 0 uniform pick), u32 weight sum (record +6),
              variant count x u8 weight (after the keys in the entry data) padded to 4 bytes
-Group members are written as clips too. Every class's clip nodes (type 1, key at +0x2c) that name neither a clip
-nor a group are written with no payload: kind 2 a sub-class, kind 3 a key missing from the clip lookup (the engine
-gives such a clip node no clip and a 1/30 s duration, 0x28dc900).
+Group members are written as clips too. A clip node's key resolves through the clip lookup alone (0x28dbef0 ->
+0x28f87c0 -> 0x28f70b0: entry byte +4 zero a clip, else a group), also when a class has the same name (Fall_ToDive_Slow).
+Every class's clip nodes (type 1, key at +0x2c) whose key the lookup lacks are written with no payload as kind 3 (the
+engine gives such a clip node no clip and a 1/30 s duration, 0x28dc900). Kind 2 is not written.
 
 Clip events: section 0xDBF17DE9 {u16 group count, u16 event count, u32 table offset}; section 0x6962F7DE holds
 group count u32 hashes and, when there are any, a u32 -1 (G bytes), the payload objects, and at G + table offset the
@@ -293,15 +294,13 @@ def main():
                 return bl, e
         return None, None
 
-    clips, groups, subclasses, missing = {}, {}, set(), set()
+    clips, groups, missing = {}, {}, set()
     for k in sorted(keys):
         bl, e = lookup(k)
         if e is None:
             missing.add(k)
         elif e[1] != 1:
             clips[k] = e[3]
-        elif k in classes:
-            subclasses.add(k)
         else:
             groups[k] = group_record(bl, k, e)
             for _, variants, _, _, _ in groups[k][1]:
@@ -319,7 +318,7 @@ def main():
             f.write(struct.pack("<20I", *b))
             f.write(struct.pack("<I", len(blob)))
             f.write(blob)
-        f.write(struct.pack("<I", len(headers) + len(groups) + len(subclasses) + len(missing)))
+        f.write(struct.pack("<I", len(headers) + len(groups) + len(missing)))
         for k, (flags, fps, dur, segs, frames, motion_frames, scalars, events) in headers.items():
             f.write(struct.pack("<IIIffIIII", k, 0, flags, fps, dur, segs, frames, motion_frames, len(scalars)))
             f.write(scalars + b"\0" * (-len(scalars) % 4))
@@ -337,11 +336,9 @@ def main():
                 f.write(struct.pack(f"<I{len(variants)}I", len(variants), *variants))
                 f.write(struct.pack("<II", flags, wsum))
                 f.write(weights + b"\0" * (-len(weights) % 4))
-        for k in sorted(subclasses):
-            f.write(struct.pack("<II", k, 2))
         for k in sorted(missing):
             f.write(struct.pack("<II", k, 3))
-    print(f"{out}: {len(classes)} classes, {len(headers)} clips ({sum(len(h[7]) for h in headers.values())} events), {len(groups)} groups, {len(subclasses)} sub-classes, {len(missing)} missing")
+    print(f"{out}: {len(classes)} classes, {len(headers)} clips ({sum(len(h[7]) for h in headers.values())} events), {len(groups)} groups, {len(missing)} missing")
 
 
 if __name__ == "__main__":

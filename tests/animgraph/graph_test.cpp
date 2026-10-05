@@ -616,7 +616,7 @@ int main(int, char** argv) {
             ++s.windowUnknown;
           } else {
             const SyncRecord rw = ts::at<SyncRecord>(ent, 0x3d0);
-            const bool approx = live->picked || live->subClass ||
+            const bool approx = live->picked ||
                                 bits(live->duration) != ts::at<uint32_t>(ent, 0x400) ||
                                 !SameBoundVars(*live, bl->data);
             Count& w = approx ? s.windowApprox : s.window;
@@ -825,7 +825,7 @@ int main(int, char** argv) {
         }
         const auto ev = g.InstanceEvents(*in, type, heroClips, rig, eventScratch, 1);
         uint32_t got = ev.empty() ? bits(-1.0f) : bits(ev.front().time), want = R->xmm_u(0);
-        bool approx = in->picked || in->subClass || bits(in->duration) != recDur;
+        bool approx = in->picked || bits(in->duration) != recDur;
         Count& c = approx ? s.eventApprox : s.event;
         ++c.checked;
         if (got != want) {
@@ -891,7 +891,7 @@ int main(int, char** argv) {
         want = R->xmm_u(0);
       }
       const Instance* cur = g.Current(layer);
-      bool approx = cur && (cur->picked || cur->subClass || GroupDurationsDiffer(d, *cur->cls));
+      bool approx = cur && (cur->picked || GroupDurationsDiffer(d, *cur->cls));
       bool swing = fromSwing && bs->second;
       Count& c = swing ? (approx ? s.swingApprox : s.swing) : (approx ? s.otherApprox : s.other);
       ++c.checked;

@@ -12,7 +12,7 @@ public:
     int ped = 0;  // set by the host every tick
 
     void play(const char* dict, const char* clip, float blendIn, float blendOut, int flags) override;
-    void playBlend(const char* dict, const std::string (&clips)[3], const float (&weights)[3],
+    void playBlend(const std::string (&dicts)[3], const std::string (&clips)[3], const float (&weights)[3],
                    const float (&phases)[3], float blendIn, float blendOut, int flags) override;
     void setWeights(const float (&weights)[3]) override;
     void setTimes(const float (&phases)[3]) override;
@@ -25,7 +25,7 @@ private:
     const char* dict_ = nullptr;
     const char* clip_ = nullptr;
     bool blend_ = false;  // a TASK_SCRIPTED_ANIMATION blend plays (secondary task, one clip per priority)
-    std::string blendDict_, blendClips_[3];  // storage the task's ANIM_DATA points at
+    std::string blendDicts_[3], blendClips_[3];  // storage the task's ANIM_DATA points at
 };
 
 }  // namespace msm2host

@@ -641,7 +641,8 @@ void handle(long id, const std::vector<std::string>& a) {
                                    return true;
                                }
                                const float phases[3] = {g_blendPhase, g_blendPhase, g_blendPhase};
-                               g_blendProbe.playBlend(dict.c_str(), clips, g_blendWeights, phases, blendIn, blendOut,
+                               const std::string dicts[3] = {dict, dict, dict};
+                               g_blendProbe.playBlend(dicts, clips, g_blendWeights, phases, blendIn, blendOut,
                                                       msm2host::kAnimHoldLast | msm2host::kAnimSecondary);
                                reply(id, "ok", "playing");
                                return true;

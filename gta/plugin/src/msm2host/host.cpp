@@ -79,7 +79,7 @@ void Host::init(const std::string& volumesPath, const std::string& tuningPath, c
     tuningPath_ = tuningPath;
     swingAnim_ = std::make_unique<GraphSwingAnim>(animGraphDir, msm2Dir, "peter");
     trav_ = makePorted(tuningPath, *swingAnim_);
-    anim_.load();
+    anim_.load(*swingAnim_);
     web_ = std::make_unique<WebDrawer>(msm2Dir);
 }
 
@@ -302,7 +302,7 @@ void Host::tick() {
     }
     last_.out = o;
     clips_.ped = p;
-    if (anim_.load()) anim_.update(o.anim, *swingAnim_);
+    if (anim_.load(*swingAnim_)) anim_.update(o.anim, *swingAnim_);
     {
         GVec pos = toGta(obs.pos), vel = toGta(o.vel);
         float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p);

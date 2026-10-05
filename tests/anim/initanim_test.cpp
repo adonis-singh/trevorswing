@@ -301,7 +301,7 @@ struct GraphEnv final : animgraph::GraphInitAnimEnv {
     bool ok = GraphInitAnimEnv::Instance(cls, duration);
     if (ok) {
       const animgraph::Instance& in = *made_.at(cls);
-      approx |= in.picked || in.subClass;
+      approx |= in.picked;
     }
     return ok;
   }

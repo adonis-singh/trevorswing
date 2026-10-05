@@ -1,12 +1,15 @@
 """Bake the hero graph's layer-0 classes the host can play into GTA clips, one clip per class and grid point, for the
 plugin's graph playback (gta/plugin/src/msm2host/anim.cpp).
 
-Usage: data/venv/bin/python anim/bake_classes.py
+Usage: data/venv/bin/python anim/bake_classes.py [data dir]     default data dir: data (the shared one)
+
+Reads <data dir>/anim/graph/peter.tsag; writes under <data dir> (a staging directory holding anim/graph/peter.tsag
+keeps the shared outputs untouched).
 
 Each class is evaluated from its root node with anim/bake_swing.py's evaluator over the frames of its duration
 clip, on a grid over Y (Lean, else Aim_Vertical, when the class binds it) and the class's other variable X (Twist,
 Swing_Angle, Flop, WallRun_Angle, Perch_Grip or Aim_Horizontal blending, or the SwingRelease_Mirror / AirPose_Mirror select
-index, when it has one): one clip per grid point (Aim_Horizontal / Aim_Vertical for aim_grid's classes). Their grids are the range ends of the
+index, when it has one): one clip per grid point. Aim_Horizontal / Aim_Vertical grids are the range ends of the
 1-D blends bound to them (between them the graph's weights, 0x28dc4e0, are linear in the variable), plus AIM_PHASES
 where Aim_Vertical is a clip phase (the pitch sweeps). Swing_Time and Swing_Angle2 follow the frame (as in
 trevorswing@swingvar); every other variable is 0.5. The plugin blends the three clips of the grid triangle holding
@@ -18,11 +21,14 @@ port/animgraph ResolveClip takes (group_entry), and each of that entry's variant
 holding the clips the graph instance resolved (clipOf), so the clip shown is the one MSM2's tags chose (kSpeed,
 kFallMode, kAwareness, ...).
 
-Writes data/anim/ycd/trevorswing@class.ycd (clips <lower-case class>[_v<variant>][_x<X>][_l<Y>], grid values in
-basis points) and data/anim/graph/peter_clips.tsv: class hash, clip prefix, phase variable hash (0 = layer time),
-frames, X variable hash (0 = none), X grid values, Y variable hash (0 = none), Y grid values, clip variants ("-" = no clip group;
-else ";"-separated <suffix>:<group key>=<clip key>,... with the clips' prefix <clip prefix>_v<suffix>), 1 if X is
-an int variable ("-" = empty list; values comma-separated, hashes hex). Then
+Writes the dictionaries data/anim/ycd/trevorswing@class<n>.ycd (clips <lower-case class>[_v<variant>][_x<X>][_l<Y>],
+grid values in basis points; a class's clips in one dictionary, classes in bake order, a new dictionary when the next
+class would take one past DICT_FRAMES frames: CodeWalker's ResourceBuilder.Build cannot pack 566k frames in one
+resource, ResourceBuilder.cs:596 reads past the system pages its page flags describe) and
+data/anim/graph/peter_clips.tsv: class hash, clip prefix, phase variable hash (0 = layer time), frames, X variable hash
+(0 = none), X grid values, Y variable hash (0 = none), Y grid values, clip variants ("-" = no clip group; else
+";"-separated <suffix>:<group key>=<clip key>,... with the clips' prefix <clip prefix>_v<suffix>), 1 if X is an int
+variable, the class's dictionary ("-" = empty list; values comma-separated, hashes hex). Then
 re-imports data/engine/cache/clips.tsc (tse_game's clips) with the importer engine/importer/build.sh builds.
 """
 import glob
@@ -37,13 +43,14 @@ import zlib
 
 sys.path.insert(0, os.path.dirname(__file__))
 import retarget  # noqa: E402
-from animset_nodes import HASHNAMES, Blobs  # noqa: E402
+from animset_nodes import Blobs  # noqa: E402
 from msm2lib.core import crc32_name  # noqa: E402
 from bake_swing import Graph, bake  # noqa: E402
 from graph_data import animsets  # noqa: E402
 
 REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-DICT = "trevorswing@class"
+DICT = "trevorswing@class"  # dictionaries DICT0, DICT1, ...
+DICT_FRAMES = 160000  # frames per dictionary: ~95 MB, under GTA's 128 MiB resource limit with headroom
 # GTA clip sets in tse_game's clips.tsc besides the trevorswing@ dictionaries.
 GTA_CLIP_SETS = ("move_m@generic", "move_p_m_two", "move_p_m_two_idles@generic")
 
@@ -206,21 +213,15 @@ FRAME_VARS = ("Swing_Time", "Swing_Angle2")  # equal to the swing's phase (docs/
 LEANS = (0.0, 0.25, 0.5, 0.75, 1.0)
 X_GRID = {"Twist": (0.0, 0.5, 1.0), "Swing_Angle": (0.0, 0.5, 1.0), "Flop": (0.0, 0.49, 0.5, 1.0),
           "WallRun_Angle": (0.0, 0.25, 0.5, 0.75, 1.0), "Vault_Distance": tuple(float(m) for m in range(9)),
-          "SwingRelease_Mirror": (0, 1), "AirPose_Mirror": (0, 1), "Aim_Horizontal": None,
+          "SwingRelease_Mirror": (0, 1), "AirPose_Mirror": (0, 1),
           # BeamIdle's grip: 0 hands on the surface (LedgePerch_Idle's flat grip, the ledge fidgets), 1 a point perch
-          # (bend grip, point fidgets); 0x1209140 writes only 0 or 1 (flags bit 5, the hand-pose ray's hit).
-          "Perch_Grip": (0.0, 1.0)}
+          # (bend grip, point fidgets); 0x1209140 writes only 0 or 1 (flags bit 5, the hand-pose ray's hit). Before
+          # Aim_Horizontal: a class binding both (Beam_Idle) keeps its grip on X and Aim_Horizontal at 0.5 (two grid axes).
+          "Perch_Grip": (0.0, 1.0), "Aim_Horizontal": None}
 INDEX_VARS = {"SwingRelease_Mirror", "AirPose_Mirror"}  # int variables selecting a child (type 9), set by JumpOnEnter
 # Aim_Vertical as a clip phase (the pitch sweeps, 21..81 frames): sampled every 1/10, linear between (the sweep frames
 # between grid points are within 0.65 deg of the line on the median sweep).
 AIM_PHASES = tuple(i / 10 for i in range(11))
-# The classes baked over Aim_Horizontal / Aim_Vertical: AimModeIdle (HeroStateAimModeIdle) and the web zip's (the
-# zip driver 0x139caf0 writes both every frame, port/anim/zip_anim.cpp). The other 30 classes binding them (idles,
-# perches, slings, Dual_Aim_*) keep them at 0.5: with their clip variants on the grid the dictionary grows to 8427
-# clips, which CodeWalker's resource builder cannot pack (ResourceBuilder.Build out of range; 3814 clips are 133 MB).
-def aim_grid(name):
-    return name == "AimModeIdle" or "webzip" in name.lower()
-
 
 def variables(g, grid):
     """Binding name -> value: FRAME_VARS follow the frame, the grid variables take the grid point, every other
@@ -228,19 +229,19 @@ def variables(g, grid):
     return {name: "phase" if name in FRAME_VARS else grid.get(name, 0.5) for name in g.binding.values()}
 
 
-def x_var(g, name):
-    """The class's blend variable besides Y: the first of X_GRID bound to a 1-D blend input or a select index
-    (Aim_Horizontal only for aim_grid classes), else None."""
+def x_var(g):
+    """The class's blend variable besides Y: the first of X_GRID bound to a 1-D blend input or a select index, else
+    None."""
     blend = {v for (k, off), v in g.binding.items() if (g.nodes[k]["type"], off) in ((5, 0x30), (9, 0x2c))}
-    return next((v for v in X_GRID if v in blend and (v != "Aim_Horizontal" or aim_grid(name))), None)
+    return next((v for v in X_GRID if v in blend), None)
 
 
-def y_var(g, name):
-    """Lean, else Aim_Vertical for aim_grid classes, when the class binds it, else None."""
-    bound = set(g.binding.values())
-    if "Lean" in bound:
+def y_var(g):
+    """Lean when the class binds it, else Aim_Vertical when it is a 1-D blend input or a clip phase, else None."""
+    if "Lean" in set(g.binding.values()):
         return "Lean"
-    return "Aim_Vertical" if aim_grid(name) and "Aim_Vertical" in bound else None
+    aim = {(g.nodes[k]["type"], off) for (k, off), v in g.binding.items() if v == "Aim_Vertical"}
+    return "Aim_Vertical" if aim & {(5, 0x30), (1, 8)} else None
 
 
 def grid_of(g, var):
@@ -311,28 +312,21 @@ def tuned_classes(stack, skip):
 
 
 def main():
+    data = sys.argv[1] if len(sys.argv) > 1 else os.path.join(REPO, "data")
+    retarget.OUT = os.path.join(data, "anim")
     rt = retarget.Retargeter()
     stack = [Blobs(a) for a in animsets("peter")]
     inv = {v: k for bl in reversed(stack) for k, v in bl.set.names.items()}
     def animset(name):  # the first animset of the hero's stack with the class
         return next(bl for bl in stack if name in bl.by_name)
 
-    groups = tsag_groups(os.path.join(REPO, "data/anim/graph/peter.tsag"))
+    groups = tsag_groups(os.path.join(data, "anim/graph/peter.tsag"))
     def label(clip):  # a clip lookup key's label in the first animset of the stack that has it
         return next(bl.label(clip) for bl in stack if clip in bl.set.lookup)
-    clip_key = {f"clip {bl.clip_names[e[3]]}": k for bl in reversed(stack) for k, e in bl.set.lookup.items()
-                if e[1] == 0 and e[3] in bl.clip_names}
-    tag_hash = {n: h for h, n in HASHNAMES.items()}
 
-    def group_of(name):
-        """A clip group as the graph data has it; a key the data holds as a nested class (TSAG kind 2: the port
-        resolves no clip for it, so no variant is chosen by it) from its animset entries, variant 0."""
+    def group_of(name):  # a clip group as the graph data has it
         k = inv[name]
-        if k in groups:
-            return k, groups[k]
-        h = lambda n: int(n, 16) if n.startswith("0x") else tag_hash[n]
-        entries = [({h(t): h(v) for t, v in tags}, [clip_key[c]]) for tags, c in animset(name).group(name)]
-        return k, (0xffff, entries)
+        return k, groups[k]
 
     def exported(labels):
         return all(glob.glob(os.path.join(retarget.CLIPS, "*", c.removeprefix("clip ").removesuffix(".animclip")
@@ -350,7 +344,12 @@ def main():
     print(f"{len(ported)} classes named in the ported code")
     tuned = [n for n in tuned_classes(stack, CLASSES + REQUESTED + families + ported) if playable(n)]
     print(f"{len(tuned)} classes named in the tuning snapshots: {' '.join(tuned)}")
-    sources, rows = [], []
+    ycd = os.path.join(retarget.OUT, "ycd")
+    for old in glob.glob(os.path.join(ycd, DICT + "*.ycd*")) + glob.glob(os.path.join(ycd, DICT + "*.roundtrip.xml")):
+        os.remove(old)
+    # The dictionary being filled ([(clip name, baked, label, mirrored)]); a full one is built and dropped.
+    built, clips, current, rows = 0, 0, [], []
+    length = lambda d: sum(len(c[1]["rot"]) for c in d)
     for name in CLASSES + REQUESTED + families + ported + tuned:
         bl = animset(name)
         b, _ = bl.blob(name)
@@ -367,9 +366,10 @@ def main():
             variants = [p for p in variants if p not in missing]
             if not variants:
                 continue
+        sources = []
         for picks in variants:
             g = ClassGraph(bl, name, rt.src, picks, label, inv)
-            xv, yv = x_var(g, name), y_var(g, name)
+            xv, yv = x_var(g), y_var(g)
             xs = grid_of(g, xv) if xv else (None,)
             ys = grid_of(g, yv) if yv else (None,)
             for x in xs:
@@ -379,30 +379,35 @@ def main():
                              + (f"_l{bp(y)}" if yv else ""))
                     baked = bake(g, g.root, variables(g, grid))
                     sources.append((cname, baked, f"class {name} {picks} {grid}", False))
+        if current and length(current) + length(sources) > DICT_FRAMES:
+            retarget.build(rt, f"{DICT}{built}", current)
+            built, clips, current = built + 1, clips + len(current), []
+        current += sources
         pv = phase_var(g)
         rows.append((b[0], clip, inv[pv] if pv else 0, len(baked["rot"]), inv[xv] if xv else 0,
                      xs if xv else (), xv in INDEX_VARS, inv[yv] if yv else 0, ys if yv else (),
-                     [p for p in variants if p]))
-    retarget.build(rt, DICT, sources)
-    out = os.path.join(REPO, "data/anim/graph/peter_clips.tsv")
+                     [p for p in variants if p], f"{DICT}{built}"))
+    retarget.build(rt, f"{DICT}{built}", current)
+    built, clips = built + 1, clips + len(current)
+    out = os.path.join(data, "anim/graph/peter_clips.tsv")
     with open(out, "w") as f:
-        for h, clip, pv, frames, xh, xs, xi, lh, ls, fm in rows:
+        for h, clip, pv, frames, xh, xs, xi, lh, ls, fm, dn in rows:
             xl = ",".join(f"{x:.9g}" for x in xs) or "-"
             ll = ",".join(f"{v:.9g}" for v in ls) or "-"
             fl = ";".join(variant_suffix(p) + ":" + ",".join(f"{g:08x}={c:08x}" for g, c in sorted(p.items()))
                           for p in fm) or "-"
-            f.write(f"{h:08x}\t{clip}\t{pv:08x}\t{frames}\t{xh:08x}\t{xl}\t{lh:08x}\t{ll}\t{fl}\t{int(xi)}\n")
-    print(f"{out}: {len(rows)} classes, {len(sources)} clips")
-    import_clips()
+            f.write(f"{h:08x}\t{clip}\t{pv:08x}\t{frames}\t{xh:08x}\t{xl}\t{lh:08x}\t{ll}\t{fl}\t{int(xi)}\t{dn}\n")
+    print(f"{out}: {len(rows)} classes, {clips} clips in {built} dictionaries")
+    import_clips(data)
 
 
-def import_clips():
-    """data/engine/cache/clips.tsc from GTA_CLIP_SETS and every data/anim/ycd/trevorswing@*.ycd, put in place by a
+def import_clips(data):
+    """<data>/engine/cache/clips.tsc from GTA_CLIP_SETS and every <data>/anim/ycd/trevorswing@*.ycd, put in place by a
     rename so running readers keep the old file."""
-    cache = os.path.join(REPO, "data/engine/cache")
+    cache = os.path.join(data, "engine/cache")
     tmp = os.path.join(cache, "clips_import")
     os.makedirs(tmp, exist_ok=True)
-    ycds = sorted(glob.glob(os.path.join(REPO, "data/anim/ycd/trevorswing@*.ycd")))
+    ycds = sorted(glob.glob(os.path.join(data, "anim/ycd/trevorswing@*.ycd")))
     subprocess.run(["dotnet", os.path.join(REPO, "data/engine/bin/tsimport/tsimport.dll"), "--clips",
                     os.path.expanduser("~/Games/GTAV"), tmp, *GTA_CLIP_SETS, *ycds], check=True)
     os.replace(os.path.join(tmp, "clips.tsc"), os.path.join(cache, "clips.tsc"))

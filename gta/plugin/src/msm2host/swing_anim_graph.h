@@ -22,7 +22,8 @@ namespace msm2host {
 // The current layer-0 instance as up to three baked clips of its class's (X, Y) grid (Y: Lean or Aim_Vertical): the corners of the grid triangle
 // holding the graph's values, with barycentric weights (classes without X: the two Lean neighbours, third weight 0).
 struct ClipPlay {
-    std::string clips[3];  // clip names in trevorswing@class
+    std::string dict;      // the class's baked dictionary (trevorswing@class<n>)
+    std::string clips[3];  // clip names in it
     float weights[3];      // sum 1
     float phase;           // 0..1: Swing_Time for classes whose clips follow it, else the instance phase
     float blendIn;         // seconds the instance blends in over (0 = cut)
@@ -106,6 +107,8 @@ public:
     // The clip key each clip group key resolves to in baked variant `variant` of class cls (ClipPlay::variant).
     // Throws on a class or variant the bake does not have.
     const std::vector<std::pair<uint32_t, uint32_t>>& bakedPicks(uint32_t cls, uint32_t variant) const;
+    // The dictionaries the baked classes are in (<hero>_clips.tsv's last column), sorted.
+    std::vector<std::string> bakedDicts() const;
     msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0,
                                                 float t1) const override;
     msm2::animgraph::Graph::RootPose frameRoot(const msm2::animgraph::Instance&) const override { return frameRoot_; }
@@ -133,6 +136,7 @@ public:
 
 private:
     struct Baked {
+        std::string dict;  // dictionary
         std::string clip;  // clip name prefix
         uint32_t phaseVar;  // 0: instance phase
         uint32_t xVar;      // 0: Lean grid only

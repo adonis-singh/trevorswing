@@ -62,7 +62,7 @@ struct ClipEvent {
 
 // Clip lookup entry referenced by a clip node (+0x2c).
 struct ClipDef {
-  enum Kind : uint32_t { Clip = 0, Group = 1, SubClass = 2, Missing = 3 } kind;
+  enum Kind : uint32_t { Clip = 0, Group = 1, Missing = 3 } kind;  // TSAG kind 2 is not written
   uint32_t key = 0;
   uint32_t flags = 0;           // built header word 2 (0x40 additive)
   float fps = 0, duration = 0;  // runtime clip +0x40, +0x44
@@ -173,7 +173,6 @@ struct ResolvedClip {
   uint32_t status;
   const ClipDef* clip;
   uint16_t entry;
-  bool subClass;  // the key names a class (nested graph, not ported)
   bool drew;      // a draw was made
 };
 ResolvedClip ResolveClip(const Data& data, VariantHistory& history, uint32_t key, const TagSet& tags,
@@ -310,7 +309,6 @@ struct Instance {
   const uint8_t* commandBuffer = nullptr;  // borrowed; retained updates require the same living Commands
   bool synced = false;  // +0x8 bit 1: a clip node phase-synced in the last clock (0x28dc900)
   bool picked = false;    // a random choice drew from its generator
-  bool subClass = false;  // a clip node plays another class (nested graph, not ported): no clip, 1/30 s
 
   float Time() const { return phase * duration; }
 };

@@ -48,18 +48,18 @@ void GtaClipSink::play(const char* dict, const char* clip, float blendIn, float 
 // After startNow a task's blend-in shows two frames in: weight 2 dt / blend on its first frame, then + dt / blend per frame
 // (blendprobe-20261002-203735: 0.1 s gives 0.344, 0.506, 0.667, 0.848, 1). The instance AnimDriver starts has had one
 // frame of its blend (weight dt / T), so T + dt ends the task's blend on the instance's last blend frame.
-void GtaClipSink::playBlend(const char* dict, const std::string (&clips)[3], const float (&weights)[3],
+void GtaClipSink::playBlend(const std::string (&dicts)[3], const std::string (&clips)[3], const float (&weights)[3],
                             const float (&phases)[3], float blendIn, float blendOut, int flags) {
     const float blend = blendIn > 0.0f ? blendIn + MISC::GET_FRAME_TIME() : 0.0f;
-    blendDict_ = dict;
     float pw[3];
     priorityWeights(weights, pw);
     AnimData data[3];
     for (int c = 0; c < 3; c++) {
+        blendDicts_[c] = dicts[c];
         blendClips_[c] = clips[c];
         AnimData& d = data[c];
         d.i(0, kSingle);
-        d.s(1, blendDict_.c_str());
+        d.s(1, blendDicts_[c].c_str());
         d.s(2, blendClips_[c].c_str());
         d.f(3, phases[c]);
         d.f(4, 0.0f);
@@ -72,7 +72,7 @@ void GtaClipSink::playBlend(const char* dict, const std::string (&clips)[3], con
     TASK::TASK_SCRIPTED_ANIMATION(ped, reinterpret_cast<int*>(data[0].slot), reinterpret_cast<int*>(data[1].slot),
                                   reinterpret_cast<int*>(data[2].slot), blend, blendOut);
     startNow(ped);
-    dict_ = blendDict_.c_str();
+    dict_ = blendDicts_[0].c_str();
     clip_ = blendClips_[0].c_str();
     blend_ = true;
 }

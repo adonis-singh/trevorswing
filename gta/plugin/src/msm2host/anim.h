@@ -1,7 +1,7 @@
 // Plays the retargeted MSM2 clips (trevorswing@* dictionaries, installed by anim/pack.py) on the player. While the
 // traversal is in a state whose ported code drives the hero graph, the graph decides: its layer-0 instances (the
 // swing's classes; the class every Jump / Fall entry requests in HeroStateJump_OnEnter, ...) play as their classes'
-// baked grid clips (trevorswing@class, anim/bake_classes.py) weighted by the graph's variables. When the instances'
+// baked grid clips (trevorswing@class<n>, anim/bake_classes.py) weighted by the graph's variables. When the instances'
 // clips with weight are at most three (GTA's scripted task has three priorities), each priority holds one of them at
 // its share of the graph's layer blend (the entry weights of 0x28d5050) and its own instance's phase, every frame:
 // crossfades and cuts are the graph's. More clips (a crossfade between two grid blends): the newest instance's grid
@@ -25,9 +25,9 @@ struct ClipSink {
     virtual ~ClipSink() = default;
     // Starts dict/clip, replacing the playing one. Blend times in seconds, 0 = cut. flags: kAnim* bits.
     virtual void play(const char* dict, const char* clip, float blendIn, float blendOut, int flags) = 0;
-    // Starts a blend of three clips of dict (weights sum to 1) at their phases (0..1), replacing the playing clip or
-    // blend.
-    virtual void playBlend(const char* dict, const std::string (&clips)[3], const float (&weights)[3],
+    // Starts a blend of three clips (clips[i] in dicts[i]; weights sum to 1) at their phases (0..1), replacing the
+    // playing clip or blend.
+    virtual void playBlend(const std::string (&dicts)[3], const std::string (&clips)[3], const float (&weights)[3],
                            const float (&phases)[3], float blendIn, float blendOut, int flags) = 0;
     virtual void setWeights(const float (&weights)[3]) = 0;  // the playing blend's weights
     virtual void setTimes(const float (&phases)[3]) = 0;     // the playing blend's phases, 0..1
@@ -40,8 +40,8 @@ struct ClipSink {
 class AnimDriver {
 public:
     explicit AnimDriver(ClipSink& sink) : sink_(sink) {}
-    // Requests the dictionaries; true once all are resident.
-    bool load();
+    // Requests the dictionaries (the one-shots' and swing's baked class dictionaries); true once all are resident.
+    bool load(const GraphSwingAnim& swing);
     // In the states on the graph, plays swing.layer(); other states keep GTA-side one-shots and never read the graph
     // clips.
     void update(const AnimState& a, const GraphSwingAnim& swing);
@@ -58,18 +58,20 @@ public:
     // The graph blend playing (clips and weights of the last update), or nullptr when a one-shot or nothing plays.
     // Weights sum to 1; a clip at weight 0 repeats clip 0.
     const std::string* blendClips() const { return clip_ && clip_ == blendClips_[0].c_str() ? blendClips_ : nullptr; }
+    const std::string* blendDicts() const { return blendClips() ? blendDicts_ : nullptr; }
     const float* blendWeights() const { return blendWeights_; }
 
 private:
     void play(const char* dict, const char* clip, float blend, int flags);
-    void playBlend(const std::string (&clips)[3], const float (&weights)[3], const float (&phases)[3], float blend);
+    void playBlend(const std::string (&dicts)[3], const std::string (&clips)[3], const float (&weights)[3],
+                   const float (&phases)[3], float blend);
     // swing.current() as a task over the playing one (GTA's task blend), more than three clips weighted.
     void stack(const GraphSwingAnim& swing);
 
     ClipSink& sink_;
     const char* dict_ = nullptr;
     const char* clip_ = nullptr;
-    std::string blendClips_[3];  // the graph blend playing; clip_ points at the first
+    std::string blendDicts_[3], blendClips_[3];  // the graph blend playing; dict_ / clip_ point at the first
     float blendWeights_[3] = {};
     uint32_t handle_ = 0;  // graph instance playing (swing)
     uint32_t variant_ = 0;  // its clips' variant (ClipPlay::variant)

@@ -410,7 +410,7 @@ std::shared_ptr<const Data> Data::Load(const std::string& path) {
         for (uint8_t w : e.weights) sum += w;
         if (!(e.flags & 1) && e.variants.size() > 1 && (sum != e.weightSum || sum == 0)) Fail("group weights", c.key);
       }
-    } else if (c.kind != ClipDef::SubClass && c.kind != ClipDef::Missing) {
+    } else if (c.kind != ClipDef::Missing) {
       Fail("bad clip kind", c.kind);
     }
     data->clips.emplace(c.key, std::move(c));
@@ -635,9 +635,8 @@ ResolvedClip ResolveClip(const Data& data, VariantHistory& history, uint32_t key
   const auto it = data.clips.find(key);
   if (it == data.clips.end()) Fail("clip key not in the data", key);
   const ClipDef& c = it->second;
-  if (c.kind == ClipDef::Clip) return {0, &c, 0xffff, false, false};
-  if (c.kind == ClipDef::Missing) return {1, nullptr, 0xffff, false, false};
-  if (c.kind == ClipDef::SubClass) return {1, nullptr, 0xffff, true, false};
+  if (c.kind == ClipDef::Clip) return {0, &c, 0xffff, false};
+  if (c.kind == ClipDef::Missing) return {1, nullptr, 0xffff, false};
   bool drew = false;
   auto variant = [&](uint32_t e) {  // 0x28f7e80, then the variant's lookup (0x308def0, 0x28f81d0)
     const GroupEntry& g = c.group[e];
@@ -659,9 +658,9 @@ ResolvedClip ResolveClip(const Data& data, VariantHistory& history, uint32_t key
     const uint32_t e = uint32_t(RandomRange(rng, 0, int32_t(n) - 1));
     if (e >= n) Fail("random group entry outside the group", key);
     const ClipDef* clip = variant(e);
-    return {0, clip, 0xffff, false, drew};
+    return {0, clip, 0xffff, drew};
   }
-  if (!count) return {1, nullptr, 0xffff, false, false};
+  if (!count) return {1, nullptr, 0xffff, false};
   // 28f7245: best tag match: every position equal or a wildcard; score = set wildcards - entry wildcards +
   // positions, the first all-wildcard entry while nothing scored.
   int64_t best = -1;
@@ -696,12 +695,12 @@ ResolvedClip ResolveClip(const Data& data, VariantHistory& history, uint32_t key
     }
   }
   if (best < 0) {
-    if (c.defaultEntry == 0xffff || n == 0) return {1, nullptr, 0xffff, false, false};
+    if (c.defaultEntry == 0xffff || n == 0) return {1, nullptr, 0xffff, false};
     best = std::min<uint32_t>(c.defaultEntry, n - 1);
   }
-  if (uint16_t(best) == prevEntry) return {2, nullptr, prevEntry, false, false};
+  if (uint16_t(best) == prevEntry) return {2, nullptr, prevEntry, false};
   const ClipDef* clip = variant(uint32_t(best));
-  return {0, clip, uint16_t(best), false, drew};
+  return {0, clip, uint16_t(best), drew};
 }
 
 // ---- node durations ---------------------------------------------------------------------------------------
@@ -729,7 +728,6 @@ void Graph::ClipNode(Instance& in, uint32_t off, uint8_t sync, const SyncRecord*
       if (!set) Fail("clip node resolve without a tag set", key);
       const ResolvedClip r = ResolveClip(*data_, *history_, key, *set, At<uint16_t>(b, off + 0x64), in.rng,
                                          in.flags & 0x4000000);
-      in.subClass |= r.subClass;
       in.picked |= r.drew;
       if (r.status == 0) {
         At<uint32_t>(b, off + 0x30) = print;

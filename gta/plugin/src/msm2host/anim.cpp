@@ -8,8 +8,7 @@ namespace msm2host {
 
 namespace {
 
-constexpr const char* kClassDict = "trevorswing@class";
-constexpr const char* kDicts[] = {kClassDict, "trevorswing@land"};
+constexpr const char* kLandDict = "trevorswing@land";
 constexpr float kBlend = 0.25f;   // one-shots
 constexpr float kRegrid = 0.1f;   // crossfade when the graph's variables move into another grid triangle
 
@@ -28,9 +27,9 @@ bool onGraph(Move m) {
 
 }  // namespace
 
-bool AnimDriver::load() {
-    bool all = true;
-    for (const char* d : kDicts) all &= sink_.load(d);
+bool AnimDriver::load(const GraphSwingAnim& swing) {
+    bool all = sink_.load(kLandDict);
+    for (const std::string& d : swing.bakedDicts()) all &= sink_.load(d.c_str());
     return all;
 }
 
@@ -43,11 +42,11 @@ void AnimDriver::play(const char* dict, const char* clip, float blend, int flags
     ++plays_;
 }
 
-void AnimDriver::playBlend(const std::string (&clips)[3], const float (&weights)[3], const float (&phases)[3],
-                           float blend) {
-    for (int i = 0; i < 3; i++) blendClips_[i] = clips[i];
-    sink_.playBlend(kClassDict, blendClips_, weights, phases, blend, kBlend, kAnimHoldLast | kAnimSecondary);
-    dict_ = kClassDict;
+void AnimDriver::playBlend(const std::string (&dicts)[3], const std::string (&clips)[3], const float (&weights)[3],
+                           const float (&phases)[3], float blend) {
+    for (int i = 0; i < 3; i++) blendDicts_[i] = dicts[i], blendClips_[i] = clips[i];
+    sink_.playBlend(blendDicts_, blendClips_, weights, phases, blend, kBlend, kAnimHoldLast | kAnimSecondary);
+    dict_ = blendDicts_[0].c_str();
     clip_ = blendClips_[0].c_str();
     ++plays_;
 }
@@ -55,10 +54,13 @@ void AnimDriver::playBlend(const std::string (&clips)[3], const float (&weights)
 void AnimDriver::stack(const GraphSwingAnim& swing) {
     const ClipPlay top = swing.current();
     const float phases[3] = {top.phase, top.phase, top.phase};
-    const bool sameClips = !layered_ && clip_ == blendClips_[0].c_str() && top.clips[0] == blendClips_[0] &&
-                           top.clips[1] == blendClips_[1] && top.clips[2] == blendClips_[2];
-    if (layered_ || top.handle != handle_ || top.variant != variant_) playBlend(top.clips, top.weights, phases, top.blendIn);
-    else if (!sameClips) playBlend(top.clips, top.weights, phases, kRegrid);
+    const std::string dicts[3] = {top.dict, top.dict, top.dict};
+    const bool sameClips = !layered_ && clip_ == blendClips_[0].c_str() && top.dict == blendDicts_[0] &&
+                           top.clips[0] == blendClips_[0] && top.clips[1] == blendClips_[1] &&
+                           top.clips[2] == blendClips_[2];
+    if (layered_ || top.handle != handle_ || top.variant != variant_)
+        playBlend(dicts, top.clips, top.weights, phases, top.blendIn);
+    else if (!sameClips) playBlend(dicts, top.clips, top.weights, phases, kRegrid);
     layered_ = false;
     handle_ = top.handle;
     variant_ = top.variant;
@@ -76,7 +78,7 @@ void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing) {
     // Each instance's share of the layer pose: Graph::Advance blends instance k onto the ones before it at its entry
     // weight f[k], so its share is f[k] times (1 - f[j]) of every later one; its clips split it by their grid weights.
     struct Slot {
-        std::string clip;
+        std::string dict, clip;
         float phase, weight;
     };
     const std::vector<ClipPlay> layer = swing.layer();
@@ -88,10 +90,10 @@ void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing) {
             const float w = rest * f * layer[k].weights[i];
             if (!(w > 0.0f)) continue;
             auto same = std::find_if(slots.begin(), slots.end(), [&](const Slot& s) {
-                return s.clip == layer[k].clips[i] && s.phase == layer[k].phase;
+                return s.dict == layer[k].dict && s.clip == layer[k].clips[i] && s.phase == layer[k].phase;
             });
             if (same != slots.end()) same->weight += w;
-            else slots.push_back({layer[k].clips[i], layer[k].phase, w});
+            else slots.push_back({layer[k].dict, layer[k].clips[i], layer[k].phase, w});
         }
         rest *= 1.0f - f;
     }
@@ -103,19 +105,23 @@ void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing) {
     bool used[3] = {};
     for (size_t k = 0; same && k < slots.size(); k++) {
         for (int c = 0; c < 3 && at[k] < 0; c++)
-            if (!used[c] && blendClips_[c] == slots[k].clip) at[k] = c;
+            if (!used[c] && blendDicts_[c] == slots[k].dict && blendClips_[c] == slots[k].clip) at[k] = c;
         if (at[k] < 0) same = false;
         else used[at[k]] = true;
     }
-    std::string clips[3];
+    std::string dicts[3], clips[3];
     float weights[3] = {}, phases[3];
-    for (int c = 0; c < 3; c++) clips[c] = same ? blendClips_[c] : slots[0].clip, phases[c] = slots[0].phase;
+    for (int c = 0; c < 3; c++) {
+        dicts[c] = same ? blendDicts_[c] : slots[0].dict;
+        clips[c] = same ? blendClips_[c] : slots[0].clip;
+        phases[c] = slots[0].phase;
+    }
     for (size_t k = 0; k < slots.size(); k++) {
         const int c = same ? at[k] : int(k);
-        clips[c] = slots[k].clip, weights[c] = slots[k].weight, phases[c] = slots[k].phase;
+        dicts[c] = slots[k].dict, clips[c] = slots[k].clip, weights[c] = slots[k].weight, phases[c] = slots[k].phase;
     }
     // A new task cuts: the weights are the graph's from its first frame.
-    if (!same) playBlend(clips, weights, phases, 0.0f);
+    if (!same) playBlend(dicts, clips, weights, phases, 0.0f);
     layered_ = true;
     handle_ = layer.back().handle;
     variant_ = layer.back().variant;
@@ -126,7 +132,7 @@ void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing) {
 }
 
 void AnimDriver::land() {
-    play("trevorswing@land", "land_tocrouch", 0.0f, 0);
+    play(kLandDict, "land_tocrouch", 0.0f, 0);
     handle_ = 0;
 }
 

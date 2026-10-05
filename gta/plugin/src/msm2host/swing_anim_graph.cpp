@@ -14,6 +14,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -147,10 +148,10 @@ void GraphSwingAnim::loadBaked() const {
     };
     while (std::getline(f, line)) {
         std::istringstream s(line);
-        std::string cls, clip, var, frames, xVar, xs, leanVar, leans, vars, xInt;
-        s >> cls >> clip >> var >> frames >> xVar >> xs >> leanVar >> leans >> vars >> xInt;
-        if (xInt.empty()) throw std::runtime_error(bakedPath_ + ": old format, rerun anim/bake_classes.py");
-        baked_[hex(cls)] = {clip, hex(var), hex(xVar), floats(xs), floats(leans), hex(leanVar), xInt == "1",
+        std::string cls, clip, var, frames, xVar, xs, leanVar, leans, vars, xInt, dict;
+        s >> cls >> clip >> var >> frames >> xVar >> xs >> leanVar >> leans >> vars >> xInt >> dict;
+        if (dict.empty()) throw std::runtime_error(bakedPath_ + ": old format, rerun anim/bake_classes.py");
+        baked_[hex(cls)] = {dict, clip, hex(var), hex(xVar), floats(xs), floats(leans), hex(leanVar), xInt == "1",
                             variants(vars)};
     }
     bakedLoaded_ = true;
@@ -436,6 +437,13 @@ const std::vector<std::pair<uint32_t, uint32_t>>& GraphSwingAnim::bakedPicks(uin
     throw std::runtime_error("swing anim: " + b.clip + " has no baked variant " + std::to_string(variant));
 }
 
+std::vector<std::string> GraphSwingAnim::bakedDicts() const {
+    loadBaked();
+    std::set<std::string> dicts;
+    for (const auto& [cls, b] : baked_) dicts.insert(b.dict);
+    return {dicts.begin(), dicts.end()};
+}
+
 ClipPlay GraphSwingAnim::play(const ag::Instance& in) const {
     loadBaked();
     auto it = baked_.find(in.cls->hash());
@@ -445,6 +453,7 @@ ClipPlay GraphSwingAnim::play(const ag::Instance& in) const {
         throw std::runtime_error(m);
     }
     ClipPlay c{};
+    c.dict = it->second.dict;
     corners(in, it->second, c);
     c.phase = it->second.phaseVar ? graph_.Var(it->second.phaseVar) : in.phase;
     c.blendIn = in.blendSecs, c.handle = in.handle, c.weight = 1.0f;
