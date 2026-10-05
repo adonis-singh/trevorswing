@@ -29,6 +29,7 @@
 #include "msm2_actor_scratch.h"
 #include "msm2_component_registry.h"
 #include "msm2_program.h"
+#include "../msm2/world_queries_program.h"
 #include "msm2_platform.h"
 #include "msm2/installed_image.h"
 #include "msm2/archive_language.h"
@@ -133,6 +134,9 @@ struct Game::Impl {
             if(!s.nativeInput)fatal("actor load needs the gamepad (Settings::nativeInput)");
             program=std::make_unique<Msm2Program>(nativeSettings.process(),nativeSettings.sync(),*platform,*s.nativeInput,s.msm2Dir,
                 drive?drive:std::string(std::getenv("HOME"))+"/Games/prefixes/msm2-program");
+            // MSM2's collision query service answered from this Game's world (claude-worldq: its cut functions are
+            // hooks, set before the program runs).
+            worldQueries=std::make_unique<ProgramWorldQueries>(program->win32(),world);
             program->start();
             std::fprintf(stderr,"MSM2 program parked at the application's run loop\n");
         } else {
@@ -175,6 +179,7 @@ struct Game::Impl {
         // image: the parked program, its platform and the process outlive the Game.
         program.release();
         platform.release();
+        worldQueries.release();  // hooked into the program, which outlives the Game
     }
 
     Boot boot;
@@ -185,6 +190,7 @@ struct Game::Impl {
     std::unique_ptr<Msm2ActorHeaps> actorHeaps;
     std::unique_ptr<Msm2Program> program;  // Spider-Man2.exe's translated code on the Win32 platform (actor load)
     std::unique_ptr<Msm2Platform> platform;
+    std::unique_ptr<ProgramWorldQueries> worldQueries;  // the program's collision queries, answered by `world`
     std::unique_ptr<Msm2ActorScratch> actorScratch;
     std::unique_ptr<Msm2ComponentRegistry> actorRegistry;
     std::unique_ptr<Msm2ActorResources> actorResources;

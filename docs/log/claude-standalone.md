@@ -813,3 +813,5 @@ Blocked: the program's D3D12/DXGI calls go through tse::d3d12::Recorder (MsAbiEx
 point), which records every Unmap's bytes (the PSO-cache stage spends minutes in rec::PutBytes) and stops on any
 method it does not describe (ID3D12CommandQueue::UpdateTileMappings was the first, reached while the Steam Deck
 bug made buffers tiled). The program needs claude-d3d's Microsoft-x64 entry points without recording.
+- The Game's actor load constructs claude-worldq's ProgramWorldQueries(program->win32(), world) before the
+  program starts (its hooks are set before any code runs); released with the program, which outlives the Game.
