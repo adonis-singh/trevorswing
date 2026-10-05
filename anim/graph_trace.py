@@ -232,8 +232,13 @@ def gta(row: dict) -> tuple[str, float | None, float | None] | None:
     cells = [CELL.match(c).groups() for c in row["anim_blend"].split("|")]
     w = [float(v) for v in row["anim_weights"].split("|")]
 
+    # The grid of the first clip's class: during a crossfade the other priorities may hold another class's clips.
+    own = [(wi, c) for wi, c in zip(w, cells) if c[0] == cells[0][0]]
+
     def axis(i):
-        return None if cells[0][i] is None else sum(wi * int(c[i]) for wi, c in zip(w, cells)) / 10000  # basis points
+        if cells[0][i] is None:
+            return None
+        return sum(wi * int(c[i]) for wi, c in own) / sum(wi for wi, _ in own) / 10000  # basis points
 
     return re.sub(r"_v[0-9a-f]{8}$", "", cells[0][0]), axis(1), axis(2)
 
