@@ -91,3 +91,28 @@ pose steps (body joints, entity space) on the same frames:
 - Ped placement shake: drift (GTA's position after its physics step minus the commanded one) in the air varies by
   0.1..0.5 m frame to frame (high_swings 130..155, swing_launch 144..155) and 0.29..0.47 m in jump_zips 120..170.
 - slingshot 315: a one-frame 0.61 m GTA push of the ped during the ground charge (drift spike).
+
+## 2026-10-05 part 3 items and GTA confirmation
+
+- E2 rate (a2073af94): HeroStateMeleeAir OnEnter 0x1242f30, after HeroStateJump_OnEnter (rising entry: rate 0.001),
+  clears +0x474 bit 6 and sets layer 0's rate to 1 (0x1243181..0x124319b); its processor vf30 / vf31 are `ret`
+  (0x1243be0 / 0x1243bf0), so the host's jumpRate skipping the windup is right. The host lacked the rate-1 write, so
+  Combo_Air_1 stayed at its first frame. aim_host melee_air now checks the windup clip advances (0.200 s by the kick).
+  MSM2's later 1.16..1.18 rates during the windup (testset.1005-0709/swing_kick 504..509) come from outside the state
+  (no caller recorded): not hosted.
+- E2 facing, not fixed: the windup is a STAND-IN (Jump motion with the dev/swingkick-1 snapshot); in GTA it moves
+  17 m/s along a recorded direction and the Jump facing turns Trevor to it (heading 314 -> 189), the kick then faces the
+  stick (349). Needs HeroStateMeleeAirLocal vf56 0x1245250 / vf57 0x1245be0 (move root motion, target warp).
+- A2 (fcfd6a8ec): AnimDriver::handBack(swing) runs the held clip on at its instance's rate (ClipPlay::rate) and
+  release() blends it out over the graph's blend seconds of the class the ground state requested (Current(0)->blendSecs:
+  Move 0.25 s, Idle 0.35 s in groundexit_host). GTA (animplay-e3 corners_turns): still reads as a snap because the host
+  leaves JumpLand at 373 (37 frames) and MSM2 at 398 (61 frames, crouched until then): JumpLand's exit timing.
+- M: air_tricks 249 is a one-frame hand-back (SprintMount's TransitionRun) before A re-enters at 250; MSM2 never mounted
+  there (path divergence at 227). N: the host camera after that re-entry (6.8 m at 270) starts from GTA's camera;
+  MSM2 is in Fall at 4.3 m.
+- 414f8a004 also logs graph_direction_pitch in the plugin CSV (sbs_diff's grid axis for the Direction_Pitch classes;
+  the first render of animplay-e1 failed on it).
+
+GTA: animplay-e1-20261005-153427 (229865275: charge_jump, F confirmed: Fall_ToDive_Slow 229..294, checks pass),
+animplay-e3-20261005-155331 (fcfd6a8ec: air_tricks, zip_wings, slingshot, corners_turns). Videos and notes:
+data/scratch/claude-animplay/out/.
