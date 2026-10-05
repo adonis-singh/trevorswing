@@ -6,7 +6,8 @@
 #   --verify  tools/verify_sessions.py on the pinned test set: every ctest test once per session (per-session
 #             tests) or once (oracles); REGEX limits the tests, e.g. --verify '^state_release$'
 #   --ctest   plain `ctest -R REGEX -j N` on the test set the `testset` link names (each test walks all sessions)
-# Commit: the committed tree only (default HEAD of this checkout), like tools/headcheck.sh. Steps, each idempotent:
+# Commit: the committed tree only (default HEAD of the checkout this script is in; -c names another), like
+# tools/headcheck.sh. verify_sessions.py is this checkout's, so any commit runs with the VERIFY_* runner overrides. Steps, each idempotent:
 #   1. the commit reaches workhorse's clone (~/trevorswing-offload/repo): an incremental git bundle, no remote is added
 #   2. the inputs the tests read are rsynced: gta/tuning gta/ledgepaths anim/graph msm2/ledgepaths engine/cache
 #      (without textures/drawables) engine/ipl_active.txt, and the recordings the `testset` link names minus
@@ -18,21 +19,21 @@
 # the prefix DLLs, dxil-spirv, DXVK/vkd3d). Targets that need the GTA exe (stos_test) do not build there: they are
 # listed, not fatal, and verify_sessions marks their tests "not built".
 set -euo pipefail
-REPO=$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")
+HERE=$(cd "$(dirname "$0")" && pwd)
+REPO=$(dirname "$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)")
 HOST=${OFFLOAD_HOST:-workhorse}
 O='$HOME/trevorswing-offload'  # expanded on the host
-REV=$(git -C "$REPO" rev-parse HEAD)
+REV=$(git -C "$HERE" rev-parse HEAD)
 HEAVY_JOBS=1
 LIGHT_JOBS=4
-while getopts "c:j:l:" o; do
-  case $o in
-    c) REV=$(git -C "$REPO" rev-parse "$OPTARG") ;;
-    j) HEAVY_JOBS=$OPTARG ;;
-    l) LIGHT_JOBS=$OPTARG ;;
-    *) exit 2 ;;
+while [ $# -gt 0 ]; do
+  case $1 in
+    -c) REV=$(git -C "$HERE" rev-parse "$2"); shift 2 ;;
+    -j) HEAVY_JOBS=$2; shift 2 ;;
+    -l) LIGHT_JOBS=$2; shift 2 ;;
+    *) break ;;
   esac
 done
-shift $((OPTIND - 1))
 MODE=${1:-}
 shift || true
 case $MODE in
@@ -85,7 +86,7 @@ TMP=$(mktemp)
     echo "HOME=\$O/home VERIFY_LIGHT_JOBS=$LIGHT_JOBS \\"
     echo "  VERIFY_CAPPED='systemd-run --user --scope --quiet -p MemoryMax=4096M -p MemorySwapMax=0' \\"
     echo "  VERIFY_HEAVY='systemd-run --user --scope --quiet -p MemoryMax=20G -p MemorySwapMax=0' \\"
-    echo "  python3 tools/verify_sessions.py build tests/testset.txt \$OUT -j $HEAVY_JOBS $(printf '%q ' "${REGEX[@]}" "$@") | tee \$OUT/table.txt"
+    echo "  python3 \$O/jobs/$JOBNAME/verify_sessions.py build tests/testset.txt \$OUT -j $HEAVY_JOBS $(printf '%q ' "${REGEX[@]}" "$@") | tee \$OUT/table.txt"
   else
     echo "HOME=\$O/home ctest --test-dir build $(printf '%q ' "${REGEX[@]}") -j $HEAVY_JOBS --output-on-failure > \$OUT/ctest.log 2>&1 || true"
     echo "tail -5 \$OUT/ctest.log"
@@ -93,6 +94,7 @@ TMP=$(mktemp)
 } > "$TMP"
 retry remote "mkdir -p $JOB"
 retry rsy "$TMP" "$HOST:trevorswing-offload/jobs/$JOBNAME/run.sh"
+retry rsy "$HERE/verify_sessions.py" "$HOST:trevorswing-offload/jobs/$JOBNAME/"  # this checkout's runner, whatever the commit
 rm -f "$TMP"
 retry remote "cd $JOB && (nohup setsid bash run.sh > job.log 2>&1 < /dev/null; echo \$? > exit) > /dev/null 2>&1 &"
 echo "job $JOB"
