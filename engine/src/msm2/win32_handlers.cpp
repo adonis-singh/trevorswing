@@ -16,6 +16,7 @@
 #include <cstring>
 #include <ctime>
 #include <fcntl.h>
+#include <map>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -283,7 +284,26 @@ void RegisterWin32Handlers(std::map<std::string,Win32Handler>& h) {
         if(c.arg(0)==~1ull) {c.ret(c.win.threadId());return;}
         auto o=c.win.objects().get(c.arg(0));c.ret(o?o->threadId:0);});
     K("SetThreadDescription",[](Call& c){c.ret(0);});
-    K("SetThreadPriority",[](Call& c){c.ret(1);});
+    // SetThreadPriority / GetThreadPriority: the server's thread priority (THREAD_PRIORITY_NORMAL 0 at start;
+    // -2..2, IDLE -15 and TIME_CRITICAL 15 accepted for the normal priority class, else ERROR_INVALID_PARAMETER).
+    // The host's scheduling is not changed.
+    static std::mutex priorityMutex;static std::map<uint32_t,int32_t> priorities;
+    auto threadOf=[](Call& c,uint64_t h)->uint32_t {
+        if(h==~1ull)return c.win.threadId();
+        auto o=c.win.objects().get(h);
+        if(!o||o->kind!=Win32Objects::Object::Kind::Thread)return 0;
+        return o->threadId;
+    };
+    K("SetThreadPriority",[threadOf](Call& c){
+        const int32_t p=int32_t(c.arg(1));
+        const uint32_t tid=threadOf(c,c.arg(0));
+        if(!tid) {c.win.setLastError(6);c.ret(0);return;}
+        if((p<-2||p>2)&&p!=-15&&p!=15) {c.win.setLastError(87);c.ret(0);return;}
+        std::lock_guard<std::mutex> l(priorityMutex);priorities[tid]=p;c.ret(1);});
+    K("GetThreadPriority",[threadOf](Call& c){
+        const uint32_t tid=threadOf(c,c.arg(0));
+        if(!tid) {c.win.setLastError(6);c.ret(0x7fffffffu);return;}  // THREAD_PRIORITY_ERROR_RETURN
+        std::lock_guard<std::mutex> l(priorityMutex);auto it=priorities.find(tid);c.ret(uint32_t(it==priorities.end()?0:it->second));});
     K("SetThreadAffinityMask",[](Call& c){c.ret(~0ull>>(64-std::thread::hardware_concurrency()));});
     K("SetThreadIdealProcessor",[](Call& c){c.ret(0);});
 

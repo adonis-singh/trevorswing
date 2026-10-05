@@ -222,6 +222,8 @@ void RegisterWin32User(std::map<std::string,Win32Handler>& h) {
         struct Entry {const char16_t* key;const char16_t* value;bool loaded=false;};
         static std::mutex mutex;
         static Entry trails{u"Control Panel\\Mouse",u"MouseTrails"};static uint32_t trailsVal=0;
+        static Entry keyDelay{u"Control Panel\\Keyboard",u"KeyboardDelay"};static uint32_t keyDelayVal=1;
+        static Entry keySpeed{u"Control Panel\\Keyboard",u"KeyboardSpeed"};static uint32_t keySpeedVal=31;
         static Entry prefs{u"Control Panel\\Desktop",u"UserPreferencesMask"};
         static uint8_t prefsVal[8]={0x30,0x00,0x00,0x80,0x12,0x00,0x00,0x00};
         const std::u16string temp=u"Software\\Wine\\Temporary System Parameters\\";
@@ -271,6 +273,12 @@ void RegisterWin32User(std::map<std::string,Win32Handler>& h) {
             c.ret(0);return;
         case 0x3b:  // SPI_SETSTICKYKEYS: unimplemented in Wine
             c.win.setLastError(1439);c.ret(0);return;  // ERROR_INVALID_SPI_VALUE
+        case 0x16:  // SPI_GETKEYBOARDDELAY (uint entry, default 1)
+            if(!ptr) {c.ret(0);return;}
+            getUint(keyDelay,keyDelayVal);Wr<uint32_t>(ptr,keyDelayVal);c.ret(1);return;
+        case 0x0a:  // SPI_GETKEYBOARDSPEED (uint entry, default 31)
+            if(!ptr) {c.ret(0);return;}
+            getUint(keySpeed,keySpeedVal);Wr<uint32_t>(ptr,keySpeedVal);c.ret(1);return;
         case 0x5e:  // SPI_GETMOUSETRAILS
             if(!ptr) {c.ret(0);return;}
             getUint(trails,trailsVal);Wr<uint32_t>(ptr,trailsVal);c.ret(1);return;

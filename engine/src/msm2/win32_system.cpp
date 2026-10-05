@@ -182,13 +182,12 @@ void RegisterWin32System(std::map<std::string,Win32Handler>& h) {
     // /proc/meminfo (MemAvailable, else MemFree + Buffers + Cached), page file = RAM + swap, the 64-bit user address
     // range 0x10000..0x7ffffffeffff, available virtual = that minus the process's working set (VmRSS); answers
     // computed less than a second (tick count) after the last are that last answer.
-    K("GlobalMemoryStatusEx",[](Win32Call& c){
+    auto memoryStatusEx=[](Win32Call& c,uint64_t p) {
         static std::mutex cacheMutex;static uint8_t cached[64];static uint64_t lastCheck=0;static bool have=false;
-        const uint64_t p=c.arg(0);
-        if(Rd<uint32_t>(p)!=64) {c.win.setLastError(87);c.ret(0);return;}
+        if(Rd<uint32_t>(p)!=64) {c.win.setLastError(87);return false;}
         const uint64_t tick=c.win.performanceCounter()/10000;
         std::lock_guard<std::mutex> l(cacheMutex);
-        if(have&&uint32_t(tick-lastCheck)<1000) {std::memcpy(reinterpret_cast<void*>(p),cached,64);c.ret(1);return;}
+        if(have&&uint32_t(tick-lastCheck)<1000) {std::memcpy(reinterpret_cast<void*>(p),cached,64);return true;}
         lastCheck=tick;
         uint64_t totalram=0,freeram=0,totalswap=0,freeswap=0,available=0;
         if(FILE* f=std::fopen("/proc/meminfo","r")) {
@@ -219,7 +218,16 @@ void RegisterWin32System(std::map<std::string,Win32Handler>& h) {
         Wr<uint64_t>(p+8,totalPhys);Wr<uint64_t>(p+16,availPhys);Wr<uint64_t>(p+24,limit);Wr<uint64_t>(p+32,limit-committed);
         Wr<uint64_t>(p+40,totalVirtual);Wr<uint64_t>(p+48,totalVirtual-rss);Wr<uint64_t>(p+56,0);
         std::memcpy(cached,reinterpret_cast<const void*>(p),64);have=true;
-        c.ret(1);});
+        return true;};
+    K("GlobalMemoryStatusEx",[memoryStatusEx](Win32Call& c){c.ret(memoryStatusEx(c,c.arg(0)));});
+    // GlobalMemoryStatus as Wine's kernel32 for a 64-bit process: GlobalMemoryStatusEx's values copied unclamped
+    // into MEMORYSTATUS (SIZE_T fields), dwLength 56.
+    K("GlobalMemoryStatus",[memoryStatusEx](Win32Call& c){
+        uint8_t ex[64]={};const uint32_t len=64;std::memcpy(ex,&len,4);
+        memoryStatusEx(c,uint64_t(uintptr_t(ex)));
+        const uint64_t p=c.arg(0);
+        Wr<uint32_t>(p,56);std::memcpy(reinterpret_cast<void*>(p+4),ex+4,4);
+        std::memcpy(reinterpret_cast<void*>(p+8),ex+8,48);});
     K("GetComputerNameA",[](Win32Call& c){
         char name[256]={};gethostname(name,sizeof name-1);std::string n(name);
         for(char& ch:n)if(ch>='a'&&ch<='z')ch=char(ch-'a'+'A');

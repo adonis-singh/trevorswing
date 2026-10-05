@@ -110,20 +110,22 @@ void RegisterWin32Steam(std::map<std::string,Win32Handler>& h) {
         c.ret(1);});
     S((apps+"15").c_str(),[](Win32Call& c){c.ret(0);});  // GetCurrentBetaName: not on a beta branch
     S((apps+"27").c_str(),[](Win32Call& c){c.ret(0);});  // BIsSubscribedFromFamilySharing
-    // ISteamUtils (SteamUtils010, isteamutils.h order)
+    // ISteamUtils (SteamUtils010): isteamutils.h order with its two private slots (GetCSERIPPort after
+    // GetImageRGBA, RunFrame after GetAPICallResult), as the SDK's vtable has them (gbe_fork's isteamutils010.h; the
+    // game reads IsSteamRunningOnSteamDeck at +0x110 = slot 34).
     const std::string utils="SteamUtils010#";
     S((utils+"2").c_str(),[](Win32Call& c){c.ret(1);});   // GetConnectedUniverse: k_EUniversePublic
-    S((utils+"8").c_str(),[](Win32Call& c){c.ret(uint32_t(std::stoul(Settings(c).steamValue("AppId"))));});  // GetAppID
-    S((utils+"9").c_str(),[](Win32Call&){});               // SetOverlayNotificationPosition
-    S((utils+"14").c_str(),[](Win32Call&){});              // SetWarningMessageHook
-    S((utils+"15").c_str(),[](Win32Call& c){c.ret(0);});  // IsOverlayEnabled: no Steam overlay on this host
-    S((utils+"16").c_str(),[](Win32Call& c){c.ret(0);});  // BOverlayNeedsPresent
-    S((utils+"21").c_str(),[](Win32Call& c){c.ret(StaticString(c,Settings(c).steamLanguage()));});  // GetSteamUILanguage
-    S((utils+"22").c_str(),[](Win32Call& c){c.ret(0);});  // IsSteamRunningInVR
-    S((utils+"24").c_str(),[](Win32Call& c){c.ret(0);});  // IsSteamInBigPictureMode
-    S((utils+"28").c_str(),[](Win32Call& c){c.ret(0);});  // IsSteamChinaLauncher
-    S((utils+"32").c_str(),[](Win32Call& c){c.ret(0);});  // IsSteamRunningOnSteamDeck
-    S((utils+"34").c_str(),[](Win32Call&){});              // SetGameLauncherMode
+    S((utils+"9").c_str(),[](Win32Call& c){c.ret(uint32_t(std::stoul(Settings(c).steamValue("AppId"))));});  // GetAppID
+    S((utils+"10").c_str(),[](Win32Call&){});              // SetOverlayNotificationPosition
+    S((utils+"16").c_str(),[](Win32Call&){});              // SetWarningMessageHook
+    S((utils+"17").c_str(),[](Win32Call& c){c.ret(0);});  // IsOverlayEnabled: no Steam overlay on this host
+    S((utils+"18").c_str(),[](Win32Call& c){c.ret(0);});  // BOverlayNeedsPresent
+    S((utils+"23").c_str(),[](Win32Call& c){c.ret(StaticString(c,Settings(c).steamLanguage()));});  // GetSteamUILanguage
+    S((utils+"24").c_str(),[](Win32Call& c){c.ret(0);});  // IsSteamRunningInVR
+    S((utils+"26").c_str(),[](Win32Call& c){c.ret(0);});  // IsSteamInBigPictureMode
+    S((utils+"30").c_str(),[](Win32Call& c){c.ret(0);});  // IsSteamChinaLauncher
+    S((utils+"34").c_str(),[](Win32Call& c){c.ret(0);});  // IsSteamRunningOnSteamDeck
+    S((utils+"36").c_str(),[](Win32Call&){});              // SetGameLauncherMode
     // ISteamUser (SteamUser023, isteamuser.h order). MSVC returns a class (CSteamID) from a member function through
     // the hidden pointer in rdx.
     const std::string user="SteamUser023#";
@@ -136,6 +138,13 @@ void RegisterWin32Steam(std::map<std::string,Win32Handler>& h) {
     S((friends+"0").c_str(),[](Win32Call& c){c.ret(StaticString(c,Settings(c).steamValue("UserName")));});  // GetPersonaName
     S((friends+"2").c_str(),[](Win32Call& c){c.ret(1);});  // GetPersonaState: k_EPersonaStateOnline
     S((friends+"3").c_str(),[](Win32Call& c){c.ret(0);});  // GetFriendCount: none
+    // ISteamInput (SteamInput006, isteaminput.h order). Gamepads are a platform boundary (coordinator 2026-10-06,
+    // decision 1): the program's pad is the XInput one answered from the engine's SDL gamepad, so Steam Input
+    // initializes and has no controllers.
+    const std::string input="SteamInput006#";
+    S((input+"0").c_str(),[](Win32Call& c){c.ret(1);});   // Init(bExplicitlyCallRunFrame)
+    S((input+"3").c_str(),[](Win32Call&){});               // RunFrame(bReservedValue)
+    S((input+"6").c_str(),[](Win32Call& c){c.ret(0);});   // GetConnectedControllers(handles): none
     // ISteamUserStats (STEAMUSERSTATS_INTERFACE_VERSION012): stats and achievements are out of scope; the request is
     // accepted and its UserStatsReceived_t never arrives (SteamAPI_RunCallbacks dispatches nothing)
     S("STEAMUSERSTATS_INTERFACE_VERSION012#0",[](Win32Call& c){c.ret(1);});  // RequestCurrentStats

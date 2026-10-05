@@ -17,6 +17,7 @@ class PlatformSync;
 class Msm2ModuleImage;
 class Msm2Process;
 class Msm2Win32;
+struct NativeXInputServices;
 class Win32Objects;
 // One call of an import: its arguments (Microsoft x64), its results.
 struct Win32Call {
@@ -77,6 +78,9 @@ public:
     Win32Objects& objects();
     void setRegistry(Win32Registry&);
     Win32Registry& registry();
+    // The gamepads behind xinput1_4.dll (the platform's gamepad boundary; tse/native_xinput.h).
+    void setGamepads(NativeXInputServices&);
+    NativeXInputServices& gamepads();
     PlatformSync& sync();
     // A Windows path of the program as a host path: the module's directory is the install; every other drive path
     // is under the program's drive root (driveRoot/drive_c/...).
@@ -190,6 +194,9 @@ private:
 // parameters): a value under a predefined root (0x80000001 HKCU, ...) and a path; set creates the key.
 bool Win32RegQuery(Win32Call&,uint64_t root,const std::u16string& path,const std::u16string& name,uint32_t& type,
                    std::vector<uint8_t>& data);
+// CreateFileW of a device path (\\?\..., \\.\...): the platform's devices (win32_input.cpp); false with a
+// Win32 error when there is none.
+bool Win32OpenDevice(Win32Call&,const std::u16string& path,uint64_t& handle,uint32_t& error);
 // The process heap's blocks (HeapAlloc / HeapFree on GetProcessHeap(); CoTaskMemAlloc uses them as Wine's IMalloc).
 uint64_t Win32HeapAlloc(uint64_t bytes);
 void Win32HeapFree(uint64_t);

@@ -7,6 +7,8 @@
 #include "win32_resources.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
+#include <condition_variable>
+#include <deque>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
@@ -206,7 +208,7 @@ constexpr uint32_t WS_EX_TOPMOST=0x8;
 // other processes' windows; under the Proton session the game runs in, none that the program enumerates).
 std::vector<uint64_t> zorder;
 uint64_t foreground=0;
-struct ThreadInput {uint64_t active=0,focus=0;};
+struct ThreadInput {uint64_t active=0,focus=0,cursor=0;int32_t cursorCount=0;};
 std::map<uint32_t,ThreadInput> inputs;  // per thread (no AttachThreadInput)
 std::map<uint64_t,Window> windows;
 struct ThreadIme {uint32_t windows=0;uint64_t defaultHwnd=0;};
@@ -220,10 +222,11 @@ Window& WindowOf(uint64_t hwnd) {  // under mutex
 // procedures are imm32's (__wine_ime_wnd_proc) and the builtin IME's: the messages the platform sends them are
 // emulated in SendIme.
 uint64_t SendIme(Win32Call& c,uint64_t hwnd,uint32_t msg,uint64_t wp,uint64_t lp);
+uint64_t SendOther(Win32Call& c,uint32_t tid,uint64_t hwnd,uint32_t msg,uint64_t wp,uint64_t lp);
 uint64_t Send(Win32Call& c,uint64_t hwnd,uint32_t msg,uint64_t wp,uint64_t lp) {
     uint64_t proc;uint32_t tid;
     {std::lock_guard<std::mutex> lock(mutex);Window& w=WindowOf(hwnd);proc=w.proc;tid=w.tid;}
-    if(tid!=c.win.threadId())Stop("a message sent to another thread's window");
+    if(tid!=c.win.threadId())return SendOther(c,tid,hwnd,msg,wp,lp);
     if(!proc)return SendIme(c,hwnd,msg,wp,lp);
     return c.win.callback(c.entryRsp,proc,{hwnd,msg,wp,lp});
 }
@@ -277,6 +280,85 @@ bool SetActive(Win32Call& c,uint64_t hwnd,bool mouse,bool focus);
 bool SetForeground(Win32Call& c,uint64_t hwnd,bool mouse);
 uint64_t SetFocusImpl(Win32Call& c,uint64_t hwnd);
 void EraseNow(Win32Call& c,uint64_t hwnd);
+// ---- message queues (win32u message.c / the server's queue.c) ----
+// Each thread's queue: messages sent from other threads (handled inside GetMessage/PeekMessage and while sending),
+// posted messages in order, the quit flag. WM_PAINT is generated for a window of the thread with an update region
+// when nothing else is pending. Hardware input and driver events (X11 focus/configure) are not delivered yet.
+struct Msg {uint64_t hwnd;uint32_t message;uint64_t wp,lp;uint32_t time;int32_t x,y;};
+struct Sent {uint64_t hwnd;uint32_t message;uint64_t wp,lp;uint64_t result=0;bool done=false;};
+struct Queue {std::deque<Msg> posted;std::deque<Sent*> sent;bool quit=false;uint64_t quitCode=0;};
+std::map<uint32_t,Queue> queues;
+std::condition_variable queueChanged;
+Queue& QueueOf(uint32_t tid) {return queues[tid];}  // under mutex
+void CursorPos(int32_t& x,int32_t& y) {float fx,fy;SDL_GetGlobalMouseState(&fx,&fy);x=int32_t(fx);y=int32_t(fy);}
+uint64_t Send(Win32Call& c,uint64_t hwnd,uint32_t msg,uint64_t wp,uint64_t lp);
+// The sent messages waiting for this thread, each answered by the window's procedure (Wine's
+// process_sent_messages).
+void ProcessSent(Win32Call& c) {
+    for(;;) {
+        Sent* s;
+        {std::lock_guard<std::mutex> lock(mutex);Queue& q=QueueOf(c.win.threadId());if(q.sent.empty())return;s=q.sent.front();q.sent.pop_front();}
+        const uint64_t r=Send(c,s->hwnd,s->message,s->wp,s->lp);
+        {std::lock_guard<std::mutex> lock(mutex);s->result=r;s->done=true;}
+        queueChanged.notify_all();
+    }
+}
+// send_message to another thread's window: queued to its thread, which answers it in its message loop; this thread
+// keeps answering messages sent to it meanwhile.
+uint64_t SendOther(Win32Call& c,uint32_t tid,uint64_t hwnd,uint32_t msg,uint64_t wp,uint64_t lp) {
+    Sent s{hwnd,msg,wp,lp};
+    {std::lock_guard<std::mutex> lock(mutex);QueueOf(tid).sent.push_back(&s);}
+    queueChanged.notify_all();
+    for(;;) {
+        ProcessSent(c);
+        std::unique_lock<std::mutex> lock(mutex);
+        if(s.done)return s.result;
+        queueChanged.wait(lock,[&]{return s.done||!QueueOf(c.win.threadId()).sent.empty();});
+        if(s.done)return s.result;
+    }
+}
+bool InFilter(uint32_t m,uint32_t first,uint32_t last) {return (!first&&!last)||(m>=first&&m<=last);}
+// The server's get_message order for this thread: sent (processed), posted (filtered), quit, WM_PAINT. Fills msg;
+// removes it when asked. False when nothing is pending.
+bool PeekOne(Win32Call& c,uint64_t hwnd,uint32_t first,uint32_t last,bool remove,Msg& out) {
+    ProcessSent(c);
+    std::lock_guard<std::mutex> lock(mutex);
+    Queue& q=QueueOf(c.win.threadId());
+    for(auto it=q.posted.begin();it!=q.posted.end();++it) {
+        if(hwnd&&it->hwnd!=hwnd)continue;
+        if(!InFilter(it->message,first,last))continue;
+        out=*it;
+        if(remove)q.posted.erase(it);
+        return true;
+    }
+    if(q.quit&&InFilter(0x12,first,last)) {
+        out=Msg{0,0x12,q.quitCode,0,0,0,0};
+        if(remove)q.quit=false;
+        return true;
+    }
+    if(InFilter(0x0F,first,last))
+        for(uint64_t h:zorder) {
+            Window& w=WindowOf(h);
+            if(w.tid!=c.win.threadId()||!(w.update&kNeedsPaint)||!(w.style&WS_VISIBLE))continue;
+            if(hwnd&&h!=hwnd)continue;
+            out=Msg{h,0x0F,0,0,0,0,0};
+            return true;
+        }
+    return false;
+}
+void WriteMsg(Win32Call& c,uint64_t p,const Msg& m) {
+    Wr<uint64_t>(p,m.hwnd);Wr<uint32_t>(p+8,m.message);Wr<uint32_t>(p+12,0);Wr<uint64_t>(p+16,m.wp);Wr<uint64_t>(p+24,m.lp);
+    uint32_t time=m.time;int32_t x=m.x,y=m.y;
+    if(m.message==0x0F||m.message==0x12) {time=uint32_t(c.win.performanceCounter()/10000);CursorPos(x,y);}
+    Wr<uint32_t>(p+32,time);Wr<int32_t>(p+36,x);Wr<int32_t>(p+40,y);Wr<uint32_t>(p+44,0);
+}
+bool Post(Win32Call& c,uint32_t tid,uint64_t hwnd,uint32_t message,uint64_t wp,uint64_t lp) {
+    int32_t x,y;CursorPos(x,y);
+    {std::lock_guard<std::mutex> lock(mutex);QueueOf(tid).posted.push_back(Msg{hwnd,message,wp,lp,uint32_t(c.win.performanceCounter()/10000),x,y});}
+    queueChanged.notify_all();
+    return true;
+}
+
 // win32u set_window_pos for a top-level window of the calling thread.
 bool SetWindowPosImpl(Win32Call& c,WindowPos& wp) {
     const uint32_t orig=wp.flags;
@@ -677,6 +759,10 @@ void RegisterWin32Window(std::map<std::string,Win32Handler>& h) {
                 Send(c,hwnd,0x05,0,MakeLong(r.right-r.left,r.bottom-r.top));
             }
             c.ret(0);return;}
+        case 0x0F: {  // WM_PAINT: BeginPaint / EndPaint (validates)
+            EraseNow(c,hwnd);
+            {std::lock_guard<std::mutex> lock(mutex);WindowOf(hwnd).update=0;}
+            c.ret(0);return;}
         case 0x7D: {  // WM_STYLECHANGED: a layered window's frame change only
             uint32_t ex;{std::lock_guard<std::mutex> lock(mutex);ex=WindowOf(hwnd).exStyle;}
             if(int32_t(c.arg(2))==-16&&(ex&0x80000))Stop("WM_STYLECHANGED of a layered window");
@@ -712,7 +798,7 @@ void RegisterWin32Window(std::map<std::string,Win32Handler>& h) {
             c.ret(0);return;}
         }
         static const uint32_t wine[]={0x82,0x84,0xA1,0xA4,0x203,0xA3,0xA0,0x2A2,0x205,0xA5,0x20C,0xAC,0x7B,0x313,
-            0x26,0x0F,0x88,0x0B,0x10,0x21,0x20A,0x20E,0x27,0x87,0x1F,0x0C,0x0E,0x0D,0x80,0x7F,0x20,
+            0x26,0x88,0x0B,0x10,0x21,0x20A,0x20E,0x27,0x87,0x1F,0x0C,0x0E,0x0D,0x80,0x7F,0x20,
             0x132,0x133,0x134,0x135,0x136,0x137,0x138,0x19,0x112,0x201,0x204,0x207,0x100,0x104,0x101,0x105,0x106,0x4D,0x317,
             0x319,0x2E,0x2F,0x22A,0x22B,0x37,0x35,0x55,0x13,0x11,0x53,0x50,0x51,0x10F,0x10D,0x10E,0x282,0x246,
             0x247,0x245,0x240,0x286,0x290,0x291};
@@ -896,6 +982,108 @@ void RegisterWin32Window(std::map<std::string,Win32Handler>& h) {
     };
     U("GetWindowLongPtrW",[getLong](Win32Call& c){c.ret(getLong(c,int32_t(c.arg(1)),8));});
     U("GetWindowLongW",[getLong](Win32Call& c){c.ret(uint64_t(int64_t(int32_t(getLong(c,int32_t(c.arg(1)),4)))));});
+    // GetMessageW(msg, hwnd, first, last): waits for the next message (PeekOne's order); 0 for WM_QUIT.
+    U("GetMessageW",[](Win32Call& c){
+        const uint64_t hwnd=c.arg(1);const uint32_t first=uint32_t(c.arg(2)),last=uint32_t(c.arg(3));
+        if(hwnd&&hwnd!=~0ull) {std::lock_guard<std::mutex> lock(mutex);if(!windows.count(hwnd)) {c.win.setLastError(1400);c.ret(0xffffffffu);return;}}
+        if(hwnd==~0ull)Stop("GetMessageW of thread messages only");
+        Msg m;
+        for(;;) {
+            if(PeekOne(c,hwnd,first,last,true,m))break;
+            std::unique_lock<std::mutex> lock(mutex);
+            Queue& q=QueueOf(c.win.threadId());
+            queueChanged.wait(lock,[&]{return !q.sent.empty()||!q.posted.empty()||q.quit;});
+        }
+        WriteMsg(c,c.arg(0),m);
+        c.ret(m.message!=0x12);});
+    // PeekMessageW(msg, hwnd, first, last, flags): PM_REMOVE 1; PM_NOYIELD 2 ignored; other flags stop.
+    U("PeekMessageW",[](Win32Call& c){
+        const uint32_t flags=uint32_t(c.arg(4));
+        if(flags&~3u)Stop("PeekMessageW flags "+std::to_string(flags));
+        if(c.arg(1)==~0ull)Stop("PeekMessageW of thread messages only");
+        Msg m;
+        if(!PeekOne(c,c.arg(1),uint32_t(c.arg(2)),uint32_t(c.arg(3)),flags&1,m)) {c.ret(0);return;}
+        WriteMsg(c,c.arg(0),m);c.ret(1);});
+    // PostMessageW(hwnd, msg, wp, lp): to the window's thread (0: this thread). Messages carrying pointers stop.
+    U("PostMessageW",[](Win32Call& c){
+        const uint64_t hwnd=c.arg(0);const uint32_t msg=uint32_t(c.arg(1));
+        if(msg<0x400&&msg!=0x10&&msg!=0x12)Stop("PostMessageW of system message "+Hex(msg));
+        uint32_t tid=c.win.threadId();
+        if(hwnd) {
+            if(hwnd==0xffff)Stop("PostMessageW broadcast");
+            std::lock_guard<std::mutex> lock(mutex);
+            auto it=windows.find(hwnd);if(it==windows.end()) {c.win.setLastError(1400);c.ret(0);return;}
+            tid=it->second.tid;
+        }
+        c.ret(Post(c,tid,hwnd,msg,c.arg(2),c.arg(3)));});
+    // PostThreadMessageW(thread, msg, wp, lp)
+    U("PostThreadMessageW",[](Win32Call& c){
+        const uint32_t msg=uint32_t(c.arg(1));
+        if(msg<0x400&&msg!=0x12)Stop("PostThreadMessageW of system message "+Hex(msg));
+        c.ret(Post(c,uint32_t(c.arg(0)),0,msg,c.arg(2),c.arg(3)));});
+    // PostQuitMessage(code): the queue's quit flag.
+    U("PostQuitMessage",[](Win32Call& c){
+        {std::lock_guard<std::mutex> lock(mutex);Queue& q=QueueOf(c.win.threadId());q.quit=true;q.quitCode=c.arg(0);}
+        queueChanged.notify_all();});
+    // SendMessageW(hwnd, msg, wp, lp): the window's procedure, on its thread.
+    U("SendMessageW",[](Win32Call& c){
+        const uint64_t hwnd=c.arg(0);
+        if(hwnd==0xffff)Stop("SendMessageW broadcast");
+        {std::lock_guard<std::mutex> lock(mutex);if(!windows.count(hwnd)) {c.win.setLastError(1400);c.ret(0);return;}}
+        c.ret(Send(c,hwnd,uint32_t(c.arg(1)),c.arg(2),c.arg(3)));});
+    // TranslateMessage(msg): key messages make character messages (stops until input is delivered); others FALSE.
+    U("TranslateMessage",[](Win32Call& c){
+        const uint32_t m=Rd<uint32_t>(c.arg(0)+8);
+        if(m==0x100||m==0x101||m==0x104||m==0x105)Stop("TranslateMessage of a key message");
+        c.ret(0);});
+    // DispatchMessageW(msg): the window's procedure; after WM_PAINT the window's remaining non-client/erase
+    // update is processed (RDW_ERASENOW).
+    U("DispatchMessageW",[](Win32Call& c){
+        const uint64_t p=c.arg(0);
+        const uint64_t hwnd=Rd<uint64_t>(p);const uint32_t m=Rd<uint32_t>(p+8);
+        if(m==0x113||m==0x118)Stop("DispatchMessageW of a timer message");
+        if(!hwnd) {c.ret(0);return;}
+        {std::lock_guard<std::mutex> lock(mutex);if(!windows.count(hwnd)) {c.win.setLastError(1400);c.ret(0);return;}}
+        const uint64_t r=Send(c,hwnd,m,Rd<uint64_t>(p+16),Rd<uint64_t>(p+24));
+        if(m==0x0F)EraseNow(c,hwnd);
+        c.ret(r);});
+    // BeginPaint(hwnd, PAINTSTRUCT): the update region taken (WM_NCPAINT / WM_ERASEBKGND sent when still needed),
+    // the window validated; EndPaint releases the DC.
+    U("BeginPaint",[](Win32Call& c){
+        const uint64_t hwnd=c.arg(0),ps=c.arg(1);
+        EraseNow(c,hwnd);
+        Rect r;
+        {std::lock_guard<std::mutex> lock(mutex);Window& w=WindowOf(hwnd);w.update=0;r=w.client;}
+        const uint64_t dc=NewUserHandle();
+        Wr<uint64_t>(ps,dc);Wr<uint32_t>(ps+8,0);  // fErase: erased already
+        Wr<int32_t>(ps+12,0);Wr<int32_t>(ps+16,0);Wr<int32_t>(ps+20,r.right-r.left);Wr<int32_t>(ps+24,r.bottom-r.top);
+        std::memset(reinterpret_cast<void*>(ps+28),0,72-28);
+        c.ret(dc);});
+    U("EndPaint",[](Win32Call& c){c.ret(1);});
+    // GetCursorInfo(info): the foreground thread input's cursor and show count (CURSOR_SHOWING when >= 0; no
+    // foreground thread: no cursor, showing), the cursor position from the display (SDL's global mouse state).
+    U("GetCursorInfo",[](Win32Call& c){
+        const uint64_t info=c.arg(0);
+        if(!info) {c.ret(0);return;}
+        uint64_t cursor=0;uint32_t flags=1;
+        {std::lock_guard<std::mutex> lock(mutex);
+         if(foreground) {ThreadInput& t=inputs[WindowOf(foreground).tid];cursor=t.cursor;flags=t.cursorCount>=0?1:0;}}
+        int32_t x,y;CursorPos(x,y);
+        Wr<uint32_t>(info+4,flags);Wr<uint64_t>(info+8,cursor);Wr<int32_t>(info+16,x);Wr<int32_t>(info+20,y);
+        c.ret(1);});
+    // ClipCursor(rect): the server's clip rectangle (an inverted rect fails); the X11 driver confines the pointer,
+    // which this platform does not (no visible effect on the program but GetClipCursor, not imported).
+    U("ClipCursor",[](Win32Call& c){
+        const uint64_t r=c.arg(0);
+        if(r&&(Rd<int32_t>(r)>Rd<int32_t>(r+8)||Rd<int32_t>(r+4)>Rd<int32_t>(r+12))) {c.ret(0);return;}
+        c.ret(1);});
+    // SetCursor(cursor) / ShowCursor(show): this thread input's cursor and display count.
+    U("SetCursor",[](Win32Call& c){
+        std::lock_guard<std::mutex> lock(mutex);ThreadInput& t=inputs[c.win.threadId()];
+        const uint64_t old=t.cursor;t.cursor=c.arg(0);c.ret(old);});
+    U("ShowCursor",[](Win32Call& c){
+        std::lock_guard<std::mutex> lock(mutex);ThreadInput& t=inputs[c.win.threadId()];
+        t.cursorCount+=c.arg(0)?1:-1;c.ret(uint32_t(t.cursorCount));});
     // SetFocus(hwnd): win32u NtUserSetFocus for a top-level window of this thread.
     U("SetFocus",[](Win32Call& c){
         const uint64_t hwnd=c.arg(0);

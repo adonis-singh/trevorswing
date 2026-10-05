@@ -34,6 +34,11 @@ void RegisterWin32Files(std::map<std::string,Win32Handler>& h) {
         const std::u16string name=WideAt(c.arg(0));
         const uint32_t access=uint32_t(c.arg(1)),disposition=uint32_t(c.arg(4));
         if(c.arg(6))Stop("CreateFileW with a template file");
+        if(name.rfind(u"\\\\?\\",0)==0||name.rfind(u"\\\\.\\",0)==0) {  // a device (win32_input.cpp)
+            uint64_t handle;uint32_t error;
+            if(!Win32OpenDevice(c,name,handle,error)) {c.win.setLastError(error);c.ret(~0ull);return;}
+            c.win.setLastError(0);c.ret(handle);return;
+        }
         const std::string path=c.win.hostPath(name);
         const bool write=(access&0x40000000)||(access&0x10000000)||disposition!=3;
         if(write&&c.win.isInstallPath(path))Stop("a write to the install: "+path);

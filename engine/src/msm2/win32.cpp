@@ -67,6 +67,7 @@ struct Msm2Win32::Impl {
     Win32Objects objects;
     std::string driveRoot,installDir;
     Win32Registry* registry=nullptr;
+    NativeXInputServices* gamepads=nullptr;
     std::atomic<uint64_t> tsc{0x100000000ull},clock{0};
     std::string stopAt;
     std::function<void()> atStop;
@@ -187,7 +188,7 @@ struct Msm2Win32::Impl {
     void dispatch(const std::string& name,Win32Handler& h,msm2::lifted::Cpu& c,uint64_t entryRsp) {
         record(name,c,entryRsp);
         if(trace)
-            std::fprintf(stderr,"[msm2] %s(%llx, %llx, %llx, %llx) <- %llx\n",name.c_str(),(unsigned long long)c.g[1],
+            std::fprintf(stderr,"[msm2] %lu %s(%llx, %llx, %llx, %llx) <- %llx\n",(unsigned long)gettid(),name.c_str(),(unsigned long long)c.g[1],
                 (unsigned long long)c.g[2],(unsigned long long)c.g[8],(unsigned long long)c.g[9],
                 (unsigned long long)(Read<uint64_t>(reinterpret_cast<const void*>(entryRsp))-base));
         if(!stopAt.empty()&&name==stopAt)atStop();
@@ -353,6 +354,11 @@ const Msm2Win32::Options& Msm2Win32::options() const {return impl_->options;}
 uint64_t Msm2Win32::moduleBase() const {return impl_->base;}
 Win32Objects& Msm2Win32::objects() {return impl_->objects;}
 void Msm2Win32::setRegistry(Win32Registry& r) {impl_->registry=&r;}
+void Msm2Win32::setGamepads(NativeXInputServices& g) {impl_->gamepads=&g;}
+NativeXInputServices& Msm2Win32::gamepads() {
+    if(!impl_->gamepads)Stop("xinput before the gamepads are bound");
+    return *impl_->gamepads;
+}
 Win32Registry& Msm2Win32::registry() {
     if(!impl_->registry)Stop("the registry before the platform settings are bound");
     return *impl_->registry;
@@ -555,7 +561,7 @@ bool Msm2Win32::Foreign(msm2::lifted::Cpu& c,uint64_t site,uint64_t address) {
             const std::string name=it->second;
             lock.unlock();
             auto h=impl_->handlers.find(name);
-            if(h==impl_->handlers.end())Stop("a call of "+name+" (resolved by GetProcAddress; no handler) at "+Hex(site));
+            if(h==impl_->handlers.end())Stop("a call of "+name+" ("+Hex(address)+", resolved by GetProcAddress; no handler) at "+Hex(site));
             impl_->dispatch(name,h->second,c,c.g[4]);
             return true;
         }

@@ -130,7 +130,8 @@ struct Game::Impl {
             // the runner's application phases: pre-init, graphics PreInit, engine init), parked at its run loop.
             const char* drive=std::getenv("TSE_MSM2_DRIVE");
             platform=std::make_unique<Msm2Platform>(s.platformSettings.empty()?Msm2Platform::defaultPath():s.platformSettings);
-            program=std::make_unique<Msm2Program>(nativeSettings.process(),nativeSettings.sync(),*platform,s.msm2Dir,
+            if(!s.nativeInput)fatal("actor load needs the gamepad (Settings::nativeInput)");
+            program=std::make_unique<Msm2Program>(nativeSettings.process(),nativeSettings.sync(),*platform,*s.nativeInput,s.msm2Dir,
                 drive?drive:std::string(std::getenv("HOME"))+"/Games/prefixes/msm2-program");
             program->start();
             std::fprintf(stderr,"MSM2 program parked at the application's run loop\n");

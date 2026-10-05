@@ -774,3 +774,42 @@ Windows.Gaming.Input" because that apiset name does not load here; the shipped r
 answers need Wine's combase.dll (+ ole32, rpcrt4), windows.gaming.input.dll (+ dinput8, comctl32) and hid.dll /
 hidparse.sys translated as modules like the CRT, with the HID device ioctls (collection information, descriptors,
 strings) answered by the platform for the two virtual devices from winebus's report descriptors.
+
+## 2026-10-06 (late) — coordinator decisions applied; engine init to the renderer; blocked on the D3D12 recorder
+
+Decisions of 2026-10-06 (gamepads a platform boundary; minimal Windows surface; hand ports stay) applied:
+- Gamepads: xinput1_4.dll's XInputGetState / XInputSetState / XInputEnable are tse::nativeXInputGetState /
+  SetState / Enable over a NativeXInputServices (tse/native_xinput.h): the Game passes its Settings::nativeInput
+  (tse_play: tse::LivePad, the engine's SDL3 gamepad; actor load without one is fatal), the standalone
+  tse_msm2_program a NoGamepads service (every user disconnected). Verification: native_xinput_oracle runs Wine's
+  installed xinput1_4.dll with controlled devices and checks the SDL -> XInput values (sticks, Y as Wine's
+  complement, triggers through its HID scaler and MulDiv) over all 65,536 raw values; the exe's processing of
+  XInput values is input_stick_oracle / input_pad (0x3221970, the shaper, Input_Axis vs the exe and recordings).
+  HidD_GetHidGuid / HidD_GetAttributes answer the HID scanner thread (5018100) for the devices the boundary
+  exposes (Wine's virtual mouse and keyboard, VID 845E PID 1/2 version 0; device files by symbolic link); it skips
+  them as non-Sony pads. Steam Input (SteamInput006): Init true, RunFrame, no connected controllers. The log now
+  has "[Input] Using LibScePad" as shipped; Windows.Gaming.Input is still "Could not initialize" (the WinRT
+  apiset is not answered yet; next on this path).
+- Windows surface: the message queue (GetMessageW/PeekMessageW/PostMessageW/PostThreadMessageW/SendMessageW
+  across threads/DispatchMessageW/TranslateMessage for non-key messages, WM_PAINT with BeginPaint/EndPaint and
+  DefWindowProc), cursor info/SetCursor/ShowCursor/ClipCursor, SPI keyboard delay/speed. Skipped with evidence:
+  the module prefetch thread 31e3dd0 (NxModulePrefetchImpl: PrefetchVirtualMemory over v8, mmdevapi, cohtml,
+  renoircore, xinput1_4; its byte count is read only by its shutdown log line), answered as its wait loop.
+- Wine pieces added: CompareStringW/Ex, lstrcmpW, lstrcmpiW (port/wine/nls/wine_sort.c: kernelbase's
+  compare_string and sort-key code verbatim over sortdefault.nls; the sort for en-GB found as get_language_sort
+  does through Nls\Sorting\Ids "en-GB" -> "en" -> "" = {00000001-57ee-1e5c-00b4-d0000bb1e11e}); CharLower/Upper(W,
+  BuffW); RegDeleteKeyW / RegDeleteTreeW (setupapi's SetupDiGetClassDevs DIGCF_PRESENT deletes the Enum keys of
+  devices without present interfaces, as under Wine); GlobalMemoryStatus; Get/SetThreadPriority (stored, the
+  host's scheduling unchanged).
+- DirectStorage boundary: 3226590 (storage device of the install) answered with Wine mountmgr's constants (seek
+  penalty FALSE -> SSD, bus SCSI -> not NVMe, no product id); 3226610 (runtime start) succeeds; 3226720 (GPU
+  decompression support) runs as is on the D3D12 device. Log lines match the shipped ones.
+- Bug fixed: SteamUtils010's slot numbers missed the SDK's two private slots (GetCSERIPPort, RunFrame); the game's
+  IsSteamRunningOnSteamDeck (slot 34) got SetGameLauncherMode's garbage, made the game think it ran on a Steam
+  Deck and forced "Is UMA: Yes" / tiled managed buffers. Now "Is UMA: No", "Managed Buffer Location: Video
+  Memory" as shipped. (Slots checked against gbe_fork's isteamutils010.h; the other interfaces have no private
+  slots.)
+Blocked: the program's D3D12/DXGI calls go through tse::d3d12::Recorder (MsAbiExport is the recording entry
+point), which records every Unmap's bytes (the PSO-cache stage spends minutes in rec::PutBytes) and stops on any
+method it does not describe (ID3D12CommandQueue::UpdateTileMappings was the first, reached while the Steam Deck
+bug made buffers tiled). The program needs claude-d3d's Microsoft-x64 entry points without recording.

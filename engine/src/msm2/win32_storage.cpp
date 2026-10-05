@@ -6,6 +6,7 @@
 #include "win32.h"
 #include "../game/msm2_io_system.h"
 #include <cstring>
+#include <sys/stat.h>
 #include <stdexcept>
 
 namespace tse {
@@ -48,13 +49,33 @@ void RegisterNxStorage(Msm2Win32& w,Msm2IoSystem& io) {
     w.setHook(0x32265d0,[&io](Win32Call& c){
         c.ret(io.signal(reinterpret_cast<void*>(c.arg(0)),reinterpret_cast<void*>(c.arg(1)),reinterpret_cast<void*>(c.arg(2)),c.arg(3)));});
     w.setHook(0x3226710,[&io](Win32Call& c){io.submit(reinterpret_cast<void*>(c.arg(0)));});  // 322a1a0(queue)
+    // 3226590(path, bool* ssd, bool* nvme, char* name, name size) -> 3227c40: the install's storage device through
+    // its volume (GetVolumePathNameW, GetVolumeNameForVolumeMountPointW, CreateFileW) and three
+    // IOCTL_STORAGE_QUERY_PROPERTY queries. Under Wine the volume is mountmgr's, whose query_property answers with
+    // constants: seek penalty FALSE ("Faking StorageDeviceSeekPenaltyProperty data" -> SSD), the trim property
+    // unsupported, StorageDeviceProperty with BusType SCSI (not NVMe) and no product id (the name stays empty). The
+    // shipped log: "Detected device at 'X:\Games\MSM2', name '', SSD: Yes, NVMe: No".
+    w.setHook(0x3226590,[&w](Win32Call& c){
+        const uint64_t path=c.arg(0),ssd=c.arg(1),nvme=c.arg(2),name=c.arg(3);
+        std::u16string p;for(uint64_t q=path;Rd<char16_t>(q);q+=2)p+=Rd<char16_t>(q);
+        struct stat st;
+        if(stat(w.hostPath(p).c_str(),&st))Stop("the storage device of a missing path");
+        if(name)Wr<char>(name,0);
+        Wr<uint8_t>(ssd,1);
+        if(nvme)Wr<uint8_t>(nvme,0);  // SSD and bus type SCSI: not NVMe
+        c.ret(1);});
+    // 3226610(D3D12 device) -> 32288b0: the DirectStorage runtime's start (dstorage.dll's factory, its queues and
+    // completion waits). The runtime is this boundary's IO system, already running; its state is read only through
+    // the hooked entries. "DirectStorage initialization succeeded", as the shipped log.
+    w.setHook(0x3226610,[](Win32Call& c){c.ret(1);});
+    // 3226720(device) -> 322a260 runs as is: GPU decompression support from the program's D3D12 device
+    // (CheckFeatureSupport SHADER_MODEL >= 6.0 and OPTIONS1.Int64ShaderOps), answered by the D3D12 provider.
     // Not reached yet: each stops with its name.
     struct Open {uint32_t rva;const char* what;};
     static constexpr Open kOpen[]={
-        {0x3226590,"3226590 -> 3227c40 (NxStorage setup 2a6b910)"},{0x32265b0,"32265b0 -> 3228310 (object read, kind 2)"},
-        {0x32265c0,"32265c0 -> 3228320 (object read, kind 3)"},{0x3226610,"3226610 -> 32288b0 (NxStorage setup 2a6b910)"},
-        {0x3226650,"3226650 -> 3229ed0 (loose read)"},{0x3226660,"3226660 -> 322a0a0"},{0x3226670,"3226670 (release)"},
-        {0x3226720,"3226720 -> 322a260 (NxStorage setup 2a6b910)"}};
+        {0x32265b0,"32265b0 -> 3228310 (object read, kind 2)"},
+        {0x32265c0,"32265c0 -> 3228320 (object read, kind 3)"},
+        {0x3226650,"3226650 -> 3229ed0 (loose read)"},{0x3226660,"3226660 -> 322a0a0"},{0x3226670,"3226670 (release)"}};
     for(const Open& o:kOpen)w.setHook(o.rva,[what=std::string(o.what)](Win32Call&){Stop("the DirectStorage layer's "+what);});
 }
 }  // namespace tse

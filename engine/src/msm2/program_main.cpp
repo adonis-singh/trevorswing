@@ -4,12 +4,25 @@
 #include "../game/msm2_platform.h"
 #include "../game/msm2_process.h"
 #include "../game/msm2_program.h"
+#include "tse/native_xinput.h"
 #include "tse/platform_sync.h"
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <stdexcept>
 #include <string>
 #include <unistd.h>
+
+namespace {
+// No gamepad on this runner (it has no input loop): every XInput user is disconnected.
+struct NoGamepads final : tse::NativeXInputServices {
+    tse::NativeXInputSnapshot snapshot(uint32_t) override {return {};}
+    void rumble(uint32_t,const tse::NativeXInputVibration&) override {throw std::runtime_error("rumble without a gamepad");}
+    void suspend(uint32_t) override {}
+    bool resume(uint32_t) override {return false;}
+    void disconnect(uint32_t) override {}
+};
+}  // namespace
 
 int main(int argc,char** argv) {
     if(argc<2) {std::fprintf(stderr,"usage: tse_msm2_program <MSM2 dir> [arguments...]\n");return 2;}
@@ -25,7 +38,8 @@ int main(int argc,char** argv) {
         // install. TSE_MSM2_DRIVE overrides the default ~/Games/prefixes/msm2-program.
         const char* drive=std::getenv("TSE_MSM2_DRIVE");
         const std::string root=drive?drive:std::string(std::getenv("HOME"))+"/Games/prefixes/msm2-program";
-        tse::Msm2Program program(process,sync,settings,dir,root,arguments);
+        NoGamepads gamepads;
+        tse::Msm2Program program(process,sync,settings,gamepads,dir,root,arguments);
         uint32_t code;
         try {
             program.start();

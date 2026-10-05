@@ -19,6 +19,8 @@ int wine_WideCharToMultiByte(unsigned int codepage, uint32_t flags, const uint16
 int wine_GetCPInfo(unsigned int codepage, void *cpinfo);  /* CPINFO {MaxCharSize, DefaultChar[2], LeadByte[12]} */
 int wine_IsValidCodePage(unsigned int codepage);
 int wine_LCMapCase(uint32_t flags, const uint16_t *src, int srclen, uint16_t *dst, int dstlen);
+/* CompareStringEx with the locale's sort (its GUID, 16 bytes): CSTR_LESS_THAN 1 / EQUAL 2 / GREATER_THAN 3, 0 on error */
+int wine_CompareStringEx(const void *sort_guid, uint32_t flags, const uint16_t *str1, int len1, const uint16_t *str2, int len2);
 int wine_GetStringTypeW(uint32_t type, const uint16_t *src, int count, uint16_t *chartype);
 #ifdef __cplusplus
 }

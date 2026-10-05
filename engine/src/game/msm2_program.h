@@ -15,11 +15,13 @@ class Msm2Process;
 class Msm2Win32;
 class PlatformSync;
 struct Win32Registry;
+struct NativeXInputServices;
 class Msm2Program {
 public:
     // gameDir: the install (the module's directory); the program's own C: drive is driveRoot/drive_c.
-    Msm2Program(Msm2Process&,PlatformSync&,Win32Registry&,const std::string& gameDir,const std::string& driveRoot,
-                const std::u16string& arguments=u"");
+    // gamepads: the platform's gamepad boundary (xinput1_4.dll), borrowed for the program's lifetime.
+    Msm2Program(Msm2Process&,PlatformSync&,Win32Registry&,NativeXInputServices& gamepads,const std::string& gameDir,
+                const std::string& driveRoot,const std::u16string& arguments=u"");
     ~Msm2Program();
     Msm2Program(const Msm2Program&)=delete;
     Msm2Program& operator=(const Msm2Program&)=delete;

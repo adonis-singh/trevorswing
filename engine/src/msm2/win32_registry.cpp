@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -38,10 +39,11 @@ struct Key {
     std::map<U16,std::unique_ptr<Key>> subkeys;  // by upper-cased name
     std::map<U16,Value> values;                  // by upper-cased name
     std::string path;                            // "HKLM\\..." for the settings file
+    Key* parent=nullptr;bool deleted=false;
     Key* sub(const U16& n) {auto it=subkeys.find(Upper(n));return it==subkeys.end()?nullptr:it->second.get();}
     Key* make(const U16& n,const std::string& base) {
         auto& slot=subkeys[Upper(n)];
-        if(!slot) {slot=std::make_unique<Key>();slot->name=n;slot->path=base+"\\"+Narrow(n);}
+        if(!slot) {slot=std::make_unique<Key>();slot->name=n;slot->path=base+"\\"+Narrow(n);slot->parent=this;}
         return slot.get();
     }
 };
@@ -50,6 +52,12 @@ std::vector<U16> Tokens(const U16& path) {  // the Wine server's get_path_token:
     for(char16_t c:path) {if(c==u'\\') {if(!t.empty())out.push_back(t);t.clear();}else t+=c;}
     if(!t.empty())out.push_back(t);
     return out;
+}
+bool GameKey(const std::string& path) {
+    auto lower=[](std::string x){for(char& c:x)if(c>='A'&&c<='Z')c=char(c-'A'+'a');return x;};
+    const std::string game="hkcu\\software\\insomniac games\\marvel's spider-man 2";
+    const std::string p=lower(path);
+    return p==game||p.rfind(game+"\\",0)==0;
 }
 struct Registry {
     std::mutex mutex;
@@ -87,15 +95,19 @@ struct Registry {
         return k;
     }
     uint64_t open(Key* k) {const uint64_t h=next+=4;handles[h]=k;return h;}
+    std::vector<std::unique_ptr<Key>> deletedKeys;  // keys deleted while handles may still refer to them
+    // The server's delete_key: a key with subkeys, or a root, cannot be deleted (STATUS_ACCESS_DENIED).
+    uint32_t remove(Key* k) {
+        if(!k->parent||!k->subkeys.empty())return 5;
+        if(GameKey(k->path))Stop("deleting a key under the game's key");
+        auto it=k->parent->subkeys.find(Upper(k->name));
+        deletedKeys.push_back(std::move(it->second));k->parent->subkeys.erase(it);
+        k->deleted=true;
+        return 0;
+    }
     void load(Win32Registry& s);
 };
 Registry& R() {static Registry r;return r;}
-bool GameKey(const std::string& path) {
-    auto lower=[](std::string x){for(char& c:x)if(c>='A'&&c<='Z')c=char(c-'A'+'a');return x;};
-    const std::string game="hkcu\\software\\insomniac games\\marvel's spider-man 2";
-    const std::string p=lower(path);
-    return p==game||p.rfind(game+"\\",0)==0;
-}
 
 // Wine's .reg text (load_registry_file / load_value in server/registry.c): "[key] ...", '"name"=' or '@=' with a
 // string, dword:, hex:, hex(type):, str(type):; a trailing backslash continues the line.
@@ -402,6 +414,41 @@ void RegisterWin32Registry(std::map<std::string,Win32Handler>& h) {
         if(arg(9))Wr<uint32_t>(arg(9),maxData);
         if(arg(10))Wr<uint32_t>(arg(10),0);
         if(arg(11))Wr<uint64_t>(arg(11),0);
+        c.ret(0);});
+    // RegDeleteKeyW(key, subkey) (kernelbase RegDeleteKeyExW): "" deletes the key itself, else the opened subkey;
+    // NtDeleteKey refuses a key with subkeys (ERROR_ACCESS_DENIED).
+    A("RegDeleteKeyW",[](Win32Call& c){
+        Registry& r=Loaded(c);std::lock_guard<std::mutex> l(r.mutex);
+        if(!c.arg(1)) {c.ret(87);return;}
+        Key* base=r.key(c.arg(0));
+        if(!base) {c.ret(6);return;}
+        if(base->deleted)Stop("an operation on a deleted registry key");
+        const U16 sub=WideArg(c.arg(1));
+        Key* k=sub.empty()?base:r.walk(base,Tokens(sub),false);
+        if(!k) {c.ret(2);return;}
+        c.ret(r.remove(k));});
+    // RegDeleteTreeW(key, subkey) (kernelbase): the subkeys deleted recursively, then the named subkey itself, or,
+    // without a subkey name, the key's values.
+    A("RegDeleteTreeW",[](Win32Call& c){
+        Registry& r=Loaded(c);std::lock_guard<std::mutex> l(r.mutex);
+        Key* base=r.key(c.arg(0));
+        if(!base) {c.ret(6);return;}
+        if(base->deleted)Stop("an operation on a deleted registry key");
+        const U16 sub=c.arg(1)?WideArg(c.arg(1)):U16();
+        Key* k=sub.empty()?base:r.walk(base,Tokens(sub),false);
+        if(!k) {c.ret(2);return;}
+        std::function<uint32_t(Key*)> tree=[&](Key* key)->uint32_t {
+            while(!key->subkeys.empty()) {
+                Key* child=key->subkeys.begin()->second.get();
+                if(const uint32_t e=tree(child))return e;
+                if(const uint32_t e=r.remove(child))return e;
+            }
+            return 0;
+        };
+        if(const uint32_t e=tree(k)) {c.ret(e);return;}
+        if(!sub.empty()) {c.ret(r.remove(k));return;}
+        if(GameKey(k->path)&&!k->values.empty())Stop("deleting values of the game's key");
+        k->values.clear();
         c.ret(0);});
     A("RegDeleteValueW",[](Win32Call& c){
         Registry& r=Loaded(c);std::lock_guard<std::mutex> l(r.mutex);

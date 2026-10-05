@@ -5,6 +5,7 @@
 #include "wine_nls.h"
 #include "win32_resources.h"
 #include "../game/msm2_module_image.h"
+#include <cstdio>
 #include <fstream>
 #include <functional>
 #include <iterator>
@@ -203,6 +204,62 @@ void RegisterWin32Locale(std::map<std::string,Win32Handler>& h) {
         wine_WideCharToMultiByte(0,0,reinterpret_cast<const uint16_t*>(result.data()),int(result.size()),
             reinterpret_cast<char*>(buffer),int(size),nullptr,nullptr);
         c.ret(uint32_t(len-1));});
+    // String comparison: Wine's CompareStringEx (port/wine/nls/wine_sort.c) with the sort get_language_sort picks
+    // for the user's locale: HKLM\...\Nls\Sorting\Ids queried for "en-GB", then its parent "en", then the invariant
+    // locale's "" (the key's default value), the first found GUID. Other locales stop.
+    auto sortGuid=[](Win32Call& c)->std::vector<uint8_t> {
+        static std::mutex m;static std::vector<uint8_t> guid;
+        std::lock_guard<std::mutex> lock(m);
+        if(!guid.empty())return guid;
+        for(const char16_t* name:{u"en-GB",u"en",u""}) {
+            uint32_t type;std::vector<uint8_t> v;
+            if(!Win32RegQuery(c,0x80000002,u"System\\CurrentControlSet\\Control\\Nls\\Sorting\\Ids",name,type,v)||type!=1)continue;
+            std::string t;for(size_t i=0;i+1<v.size()&&v[i];i+=2)t+=char(v[i]);
+            unsigned d1,d2,d3,b[8];
+            if(t.size()!=38||std::sscanf(t.c_str(),"{%8x-%4x-%4x-%2x%2x-%2x%2x%2x%2x%2x%2x}",&d1,&d2,&d3,&b[0],&b[1],&b[2],&b[3],&b[4],&b[5],&b[6],&b[7])!=11)
+                Stop("a sort id that is not a GUID");
+            guid.resize(16);std::memcpy(&guid[0],&d1,4);uint16_t w2=uint16_t(d2),w3=uint16_t(d3);std::memcpy(&guid[4],&w2,2);std::memcpy(&guid[6],&w3,2);
+            for(int i=0;i<8;++i)guid[8+i]=uint8_t(b[i]);
+            return guid;
+        }
+        Stop("no sort for the user's locale");
+    };
+    auto compare=[sortGuid](Win32Call& c,uint32_t flags,uint64_t s1,int32_t l1,uint64_t s2,int32_t l2)->uint32_t {
+        const std::vector<uint8_t> guid=sortGuid(c);
+        Nls nls(c);
+        return uint32_t(wine_CompareStringEx(guid.data(),flags,reinterpret_cast<const uint16_t*>(s1),l1,reinterpret_cast<const uint16_t*>(s2),l2));
+    };
+    auto userLcid=[](uint32_t lcid){return lcid==0x400||lcid==0x800||lcid==0||lcid==0xc00||lcid==0x1000||lcid==0x1400||lcid==0x809;};
+    K("CompareStringW",[compare,userLcid](Win32Call& c){
+        if(!userLcid(uint32_t(c.arg(0))))Stop("CompareStringW of locale "+std::to_string(uint32_t(c.arg(0))));
+        c.ret(compare(c,uint32_t(c.arg(1)),c.arg(2),int32_t(c.arg(3)),c.arg(4),int32_t(c.arg(5))));});
+    K("CompareStringEx",[compare](Win32Call& c){
+        if(c.arg(0)&&WideAt(c.arg(0))!=u"en-GB")Stop("CompareStringEx of another locale");
+        c.ret(compare(c,uint32_t(c.arg(1)),c.arg(2),int32_t(c.arg(3)),c.arg(4),int32_t(c.arg(5))));});
+    // lstrcmpW / lstrcmpiW (kernelbase string.c): nulls order first, else CompareStringW(thread locale) - 2.
+    auto lstrcmp=[compare](Win32Call& c,uint32_t flags) {
+        const uint64_t a=c.arg(0),b=c.arg(1);
+        if(!a&&!b) {c.ret(0);return;}
+        if(!a) {c.ret(0xffffffffu);return;}
+        if(!b) {c.ret(1);return;}
+        c.ret(uint32_t(int32_t(compare(c,flags,a,-1,b,-1))-2));};
+    K("lstrcmpW",[lstrcmp](Win32Call& c){lstrcmp(c,0);});
+    K("lstrcmpiW",[lstrcmp](Win32Call& c){lstrcmp(c,1);});
+    // CharLowerW/CharUpperW and the Buff forms (kernelbase string.c; user32 exports them): LCMapStringW(user
+    // default, LCMAP_LOWERCASE / LCMAP_UPPERCASE) in place; a pointer below 0x10000 is one character.
+    auto charCase=[](Win32Call& c,uint32_t flags,uint64_t str,int32_t len)->uint32_t {
+        if(!str)return 0;
+        Nls nls(c);
+        return uint32_t(wine_LCMapCase(flags,reinterpret_cast<const uint16_t*>(str),len,reinterpret_cast<uint16_t*>(str),len));
+    };
+    auto charString=[charCase](Win32Call& c,uint32_t flags) {
+        const uint64_t str=c.arg(0);
+        if(str>>16) {int32_t n=0;while(Rd<char16_t>(str+2*uint64_t(n)))++n;charCase(c,flags,str,n);c.ret(str);return;}
+        uint16_t ch=uint16_t(str);charCase(c,flags,uint64_t(uintptr_t(&ch)),1);c.ret(ch);};
+    h["user32.dll!CharLowerW"]=[charString](Win32Call& c){charString(c,0x100);};
+    h["user32.dll!CharUpperW"]=[charString](Win32Call& c){charString(c,0x200);};
+    h["user32.dll!CharLowerBuffW"]=[charCase](Win32Call& c){c.ret(charCase(c,0x100,c.arg(0),int32_t(c.arg(1))));};
+    h["user32.dll!CharUpperBuffW"]=[charCase](Win32Call& c){c.ret(charCase(c,0x200,c.arg(0),int32_t(c.arg(1))));};
     // the user's locale by name: en-GB (Wine's user locale here, LCID 0x809); the invariant locale "" is 0x7f
     K("GetUserDefaultLocaleName",[](Win32Call& c){  // (buffer, count): characters written with the NUL
         const std::u16string name=u"en-GB";

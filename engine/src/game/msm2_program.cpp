@@ -27,8 +27,8 @@ struct Msm2Program::Impl {
     uint32_t exitCode=0;
     std::exception_ptr failure;
 
-    Impl(Msm2Process& p,PlatformSync& sync,Win32Registry& registry,const std::string& gameDir,const std::string& driveRoot,
-         const std::u16string& arguments):process(p) {
+    Impl(Msm2Process& p,PlatformSync& sync,Win32Registry& registry,NativeXInputServices& gamepads,const std::string& gameDir,
+         const std::string& driveRoot,const std::u16string& arguments):process(p) {
         // The module path as the shipped game sees it under the user's Proton prefix, whose X: drive is $HOME
         // (dosdevices/x: -> /home/<user>): the install relative to $HOME on X: ("Working directory: X:\Games\MSM2"
         // in its log). The command line as Windows passes it: the quoted module path, then the arguments.
@@ -48,6 +48,7 @@ struct Msm2Program::Impl {
         std::filesystem::create_directories(driveRoot+"/drive_c/ProgramData");  // wineboot's C:\ProgramData
         win->setDriveRoot(driveRoot,std::filesystem::canonical(gameDir).string());
         win->setRegistry(registry);
+        win->setGamepads(gamepads);
         // Out of scope (crash reporting, UI, movies), not run: each skip and the evidence that the required path
         // reads nothing it writes is in docs/log/claude-standalone.md.
         // NxExceptions vf1 31ab770 (crash handling install, from graphics PreInit 317c7e9): the Sony crash reporter
@@ -72,6 +73,22 @@ struct Msm2Program::Impl {
             if(!game)throw std::runtime_error("MSM2 program: the launcher without its game interface");
             c.ret(2);
         });
+        // The module prefetch thread (NxModulePrefetchImpl 31e3dd0; "Initializing module prefetch thread"): every
+        // second it enumerates the process's modules (OpenProcess, K32EnumProcessModules, K32GetModuleBaseNameA)
+        // and, for the ones on its list (v8, mmdevapi, cohtml.windowsdesktop, renoircore.windowsdesktop,
+        // xinput1_4), calls PrefetchVirtualMemory over their images in 1 MiB steps, adding the bytes to +0x40, which
+        // only the shutdown log ("Shutting down module prefetch thread - %d MiB was prefetched") reads. A
+        // performance hint (decision 2): answered as the loop with nothing to prefetch, waiting on its event +0x20
+        // for a second until the stop byte +9 is set.
+        win->setHook(0x31e3dd0,[](Win32Call& c) {
+            const uint64_t self=c.arg(0);
+            for(;;) {
+                uint8_t stop;std::memcpy(&stop,reinterpret_cast<const void*>(self+9),1);
+                if(stop)return;
+                uint64_t event;std::memcpy(&event,reinterpret_cast<const void*>(self+0x20),8);
+                c.win.objects().wait(&event,1,false,1000,c.win.threadId());
+            }
+        });
         win->setHook(kRunLoop,[this](Win32Call& c) {
             if(state!=State::Running)throw std::logic_error("MSM2 program: the run loop entered twice");
             parkedRsp=c.entryRsp;
@@ -94,9 +111,9 @@ struct Msm2Program::Impl {
     }
 };
 
-Msm2Program::Msm2Program(Msm2Process& process,PlatformSync& sync,Win32Registry& registry,const std::string& gameDir,
-                         const std::string& driveRoot,const std::u16string& arguments)
-    :impl_(std::make_unique<Impl>(process,sync,registry,gameDir,driveRoot,arguments)) {}
+Msm2Program::Msm2Program(Msm2Process& process,PlatformSync& sync,Win32Registry& registry,NativeXInputServices& gamepads,
+                         const std::string& gameDir,const std::string& driveRoot,const std::u16string& arguments)
+    :impl_(std::make_unique<Impl>(process,sync,registry,gamepads,gameDir,driveRoot,arguments)) {}
 Msm2Program::~Msm2Program()=default;
 Msm2Win32& Msm2Program::win32() {return *impl_->win;}
 uint64_t Msm2Program::moduleBase() const {return impl_->win->moduleBase();}

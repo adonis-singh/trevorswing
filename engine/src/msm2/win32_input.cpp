@@ -3,6 +3,7 @@
 // the ones Wine's winebus always makes: its virtual mouse (HID 845E:0001) and keyboard (845E:0002); their registry
 // keys come from the user's prefix (engine/config/msm2-machine.reg) with their interfaces linked for the session.
 #include "win32.h"
+#include "tse/native_xinput.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -65,6 +66,13 @@ std::vector<Device> Devices(Win32Call& c) {
     enumerate(mouse,0);enumerate(keyboard,1);enumerate(hid,2);  // RIM_TYPEMOUSE, RIM_TYPEKEYBOARD, RIM_TYPEHID
     return out;
 }
+// HID device files: the present HID class interfaces opened by their symbolic link (case-insensitive), with
+// winebus's identity for Wine's virtual mouse / keyboard (VID 845E, PID 1 / 2, version 0, "The Wine Project",
+// "Wine HID mouse" / "Wine HID keyboard", serial "0000").
+struct HidDevice {uint16_t vid,pid,version;std::u16string manufacturer,product,serial;};
+std::mutex hidMutex;
+std::map<uint64_t,HidDevice> hidHandles;
+std::u16string Lower(std::u16string s) {for(char16_t& ch:s)if(ch>=u'A'&&ch<=u'Z')ch=char16_t(ch+32);return s;}
 // The process's raw input registrations (registered_devices: sorted by usage page then usage), as the server keeps
 // them for WM_INPUT delivery.
 struct Registration {uint16_t page,usage;uint32_t flags;uint64_t target;};
@@ -72,8 +80,53 @@ std::mutex registrationMutex;
 std::vector<Registration> registrations;
 }  // namespace
 
+bool Win32OpenDevice(Win32Call& c,const std::u16string& path,uint64_t& handle,uint32_t& error) {
+    const std::u16string want=Lower(path.substr(4));
+    const std::u16string base=u"System\\CurrentControlSet\\Control\\DeviceClasses\\{4D1E55B2-F16F-11CF-88CB-001111000030}";
+    for(const std::u16string& iface:Win32RegEnumKeys(c,HKLM,base)) {
+        uint32_t type;std::vector<uint8_t> v;
+        if(!Win32RegQuery(c,HKLM,base+u"\\"+iface+u"\\#",u"SymbolicLink",type,v)||type!=1)continue;
+        std::u16string link(reinterpret_cast<const char16_t*>(v.data()),v.size()/2);
+        link.resize(std::char_traits<char16_t>::length(link.c_str()));
+        if(Lower(link.substr(4))!=want)continue;
+        std::vector<uint8_t> l;
+        if(!Win32RegQuery(c,HKLM,base+u"\\"+iface+u"\\#\\Control",u"Linked",type,l)||l.empty()||l[0]!=1)break;  // not present
+        HidDevice d;
+        if(want.find(u"vid_845e&pid_0001#")!=std::u16string::npos)d={0x845e,1,0,u"The Wine Project",u"Wine HID mouse",u"0000"};
+        else if(want.find(u"vid_845e&pid_0002#")!=std::u16string::npos)d={0x845e,2,0,u"The Wine Project",u"Wine HID keyboard",u"0000"};
+        else Stop("a present HID device other than Wine's virtual mouse and keyboard");
+        Win32Objects::Object o{Win32Objects::Object::Kind::Other};o.path="hid";
+        handle=c.win.objects().add(o);
+        std::lock_guard<std::mutex> lock(hidMutex);hidHandles[handle]=d;
+        return true;
+    }
+    if(want.rfind(u"hid#",0)!=0)Stop("CreateFileW of device "+std::string(path.begin(),path.end()));
+    error=2;  // ERROR_FILE_NOT_FOUND: no such present device
+    return false;
+}
+
 void RegisterWin32Input(std::map<std::string,Win32Handler>& h) {
     auto U=[&](const char* name,Win32Handler f) {h[std::string("user32.dll!")+name]=std::move(f);};
+    // xinput1_4.dll: the platform's gamepad boundary (coordinator 2026-10-06, decision 1). XInputGetState is Wine's
+    // xinput1_4 over the engine's gamepad as winebus's SDL backend reports it (tse::nativeXInputGetState, checked
+    // against the installed xinput1_4.dll by native_xinput_oracle; the SDL -> XInput values by nativeXInputSDL*).
+    h["xinput1_4.dll!XInputGetState"]=[](Win32Call& c){
+        c.ret(nativeXInputGetState(c.win.gamepads(),uint32_t(c.arg(0)),reinterpret_cast<void*>(c.arg(1))));};
+    h["xinput1_4.dll!XInputSetState"]=[](Win32Call& c){
+        c.ret(nativeXInputSetState(c.win.gamepads(),uint32_t(c.arg(0)),reinterpret_cast<const void*>(c.arg(1))));};
+    h["xinput1_4.dll!XInputEnable"]=[](Win32Call& c){nativeXInputEnable(c.win.gamepads(),int32_t(c.arg(0)));};
+    // HidD_GetHidGuid(GUID*): GUID_DEVINTERFACE_HID {4D1E55B2-F16F-11CF-88CB-001111000030} (Wine's hid.dll).
+    h["hid.dll!HidD_GetHidGuid"]=[](Win32Call& c){
+        static const uint8_t guid[16]={0xb2,0x55,0x1e,0x4d,0x6f,0xf1,0xcf,0x11,0x88,0xcb,0x00,0x11,0x11,0x00,0x00,0x30};
+        std::memcpy(reinterpret_cast<void*>(c.arg(0)),guid,16);};
+    // HidD_GetAttributes(file, HIDD_ATTRIBUTES*): IOCTL_HID_GET_COLLECTION_INFORMATION's ids (Wine's hid.dll).
+    h["hid.dll!HidD_GetAttributes"]=[](Win32Call& c){
+        std::lock_guard<std::mutex> lock(hidMutex);
+        auto it=hidHandles.find(c.arg(0));
+        if(it==hidHandles.end())Stop("HidD_GetAttributes of a handle that is not a HID device");
+        const uint64_t a=c.arg(1);
+        Wr<uint32_t>(a,12);Wr<uint16_t>(a+4,it->second.vid);Wr<uint16_t>(a+6,it->second.pid);Wr<uint16_t>(a+8,it->second.version);
+        c.ret(1);};
     // GetKeyboardLayout(thread): the thread's layout, the locale's until ActivateKeyboardLayout sets one.
     U("GetKeyboardLayout",[](Win32Call& c){
         if(c.arg(0)&&uint32_t(c.arg(0))!=c.win.threadId())Stop("GetKeyboardLayout of another thread");

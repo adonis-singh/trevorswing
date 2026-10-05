@@ -23,7 +23,8 @@ PREFIXES = [B.join(["System", "ControlSet001", "Enum", "DISPLAY", ""]),
             B.join(["System", "ControlSet001", "Control", "DeviceClasses", "{4D1E55B2-F16F-11CF-88CB-001111000030}"]),
             B.join(["System", "ControlSet001", "Enum", "HID", ""]),
             B.join(["System", "ControlSet001", "Enum", "WINEBUS", ""]),
-            B.join(["System", "ControlSet001", "Control", "Keyboard Layouts", ""])]
+            B.join(["System", "ControlSet001", "Control", "Keyboard Layouts", ""]),
+            B.join(["System", "ControlSet001", "Control", "Nls", "Sorting", "Ids"])]
 # The devices present in the platform's sessions: the RTX 5090 (instance 00000000), gamescope's monitor, and the
 # input devices Wine's winebus always makes (its virtual mouse 845E:0001 and keyboard 845E:0002; the user's own HID
 # devices are not part of the platform); link_device makes DeviceClasses\{class}\##?#<instance>#{class}\#
