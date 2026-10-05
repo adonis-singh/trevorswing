@@ -85,3 +85,18 @@ tse_game's row 0 on the same spot, plugin `cam`), checks the hand-over distance 
   frames). That recording has no input hooks (37 hooks); needs the pad polls with their times (at_input 0x113d250 and
   the axis history 0x348aad0).
 - takeoff 73.24 -> 73.28 vs 73.14: the camera residual above plus that ramp.
+
+### Offline counts (tse_game --enter-perch, answer_diff --tuning-source, sbs_diff engine channels)
+
+Base = published head b02c01c55 with its own harness; new = this branch. data/scratch/claude-perchcam/runs/<cfg>_{base,new3}.
+
+| config | numerical base -> new | first differences (sbs_diff) base -> new |
+|---|---|---|
+| peter_slingshot_perch | 9168 -> 9438 | velocity 114 -> 136, position 150 -> 160, cam_yaw 154 -> 298, cam_pitch 164 -> 148 (latch 11 rows early: geometry), cam_dist 149 -> 141 |
+| peter_jump_zips_perch | 8831 -> 7481 | velocity 196 -> 312, position 204 -> 316, height 331 -> 342, cam_yaw 232 -> 378, cam_pitch 314 -> none; cam_dist 93 both (the host's Follow query meets GTA's roof, claude-sbs) |
+| peter_wallcrawl_perch | 11124 -> 10773 | velocity 157 -> 167, cam_dist 142 -> 196, cam_yaw 254 -> 211 |
+| high_swings_perch | 13696 -> 13509 | (engine report: variable 14049a0b not in the host log, both) |
+| peter_fall_landing_perch | 30917 -> 30663 | (engine report: incomplete window 117-874, both); lens / outer limits MSM2's to 186 / 199 (were 0) |
+
+Slingshot's count rises with the earlier mode-8 switch (more camera / perch-target rows differ after 132) and a 1e-4
+hspeed difference that now spans the second jump (7.000663 vs 6.999935 at 128, before it the first jump's direction).
