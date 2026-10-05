@@ -1,6 +1,7 @@
 """Whole-map swing volumes and ledge paths for the Phase 1 host: downtown's (run.sh, data/gta/volumes and
 data/gta/ledgepaths, first and in their order, so downtown queries answer as before), then each tile of
-run_world.sh (data/gta/world/<x>_<y>/) with its volumes and paths whose centre is in the tile and outside downtown.
+run_world.sh (data/gta/world/<x>_<y>/) with its volumes and paths whose centre is in the tile, outside downtown and
+above SEA_BED.
 Writes data/gta/volumes/gta_swing_volumes_world{.npz,.tsvol,_stats.json} and
 data/gta/ledgepaths/gta_ledgepaths_world{.tslp,_stats.json}. Downtown's ledge path points come from its npz (float32).
 """
@@ -16,6 +17,9 @@ from msm2lib.core import crc64_path
 
 D = gc.REPO / "data" / "gta"
 TILE = 1500.0
+# The tile pipeline takes the sea bed's relief for buildings (run.sh's ground estimate is tuned on downtown, which has
+# no open sea): volumes and paths whose centre is under this height (m, GTA z; sea level 0) are dropped.
+SEA_BED = -2.0
 
 
 def inside(p, r):
@@ -51,13 +55,13 @@ def main():
     counts_lp = {"downtown": len(paths)}
     for d, core in tiles():
         t = np.load(d / "volumes" / "gta_swing_volumes_v1.npz")
-        keep = inside(t["center"], core) & ~inside(t["center"], downtown)
+        keep = inside(t["center"], core) & ~inside(t["center"], downtown) & (t["center"][:, 2] >= SEA_BED)
         parts.append({k: t[k][keep] for k in keys})
         counts[d.name] = int(keep.sum())
         tp = paths_of(d / "ledgepaths" / "gta_ledgepaths.npz",
                       lambda label, i, n=d.name: crc64_path(f"trevorswing/ls/ledgepath/{n}/{label}/{i}"))
-        c = np.array([p["gta"][:, :2].mean(0) for p in tp]).reshape(-1, 2)
-        keep = inside(c, core) & ~inside(c, downtown)
+        c = np.array([p["gta"].mean(0) for p in tp]).reshape(-1, 3)
+        keep = inside(c, core) & ~inside(c, downtown) & (c[:, 2] >= SEA_BED)
         paths += [p for p, k in zip(tp, keep) if k]
         counts_lp[d.name] = int(keep.sum())
     arrays = {k: np.concatenate([p[k] for p in parts]) for k in keys}

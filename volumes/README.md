@@ -16,6 +16,21 @@ volumes/setup.sh   # once: CodeWalker.Core at a pinned commit + Linux patch, bui
 volumes/run.sh     # extract -> renders + landmark report -> features -> feature renders -> v1 volumes + .tsvol + C++ check -> candidates -> LS ledge paths + .tslp + C++ check -> comparisons (about 7 min)
 ```
 
+The GTA plugin reads the whole map's volumes and ledge paths:
+
+```sh
+volumes/run_world.sh   # run.sh's pipeline on 1.5 km tiles (+150 m margin) of the map in data/gta/world/<x>_<y>/ (TS_GTA_DATA), 3 at a time on 3 cores each, then merge_world.py
+```
+
+`merge_world.py` writes `data/gta/volumes/gta_swing_volumes_world{.npz,.tsvol,_stats.json}` and
+`data/gta/ledgepaths/gta_ledgepaths_world{.tslp,_stats.json}`: downtown's records first and in their order (its
+`.tsvol` records are byte-identical; its ledge path points come from the npz, float32, within 0.4 mm), then each
+tile's volumes and paths whose centre lies in the tile, outside downtown and above 2 m under sea level (the
+ground estimate, tuned on downtown, takes the sea bed's relief for buildings: about 1 in 3 of the first southern
+tiles' volumes were under water; the Alamo Sea's bed and steep terrain are not filtered). Tiles with no collision in the
+default IPL state (open sea, North Yankton) fail in candidates.py and are listed in `data/gta/world/failed.txt`.
+The standalone engine (tse_game, side-by-sides) keeps downtown's files: MSM2's attach database holds 20K volumes.
+
 `run.sh` steps, which can also be run on their own:
 
 | Step | Command | Output |

@@ -35,6 +35,11 @@ translation). World space is GTA's: metres, Z up, right-handed.
 | `clips.tsc` | `clips` (28), `anims` (48), `tracks` (12), `seqs` (16), `trackops` (8), `ops` (6), `seqdata` (bytes) |
 | `import_report.json` | counts, sources, every failure with its asset |
 
+`data/engine/cache_host_world` is the GTA plugin's map collision for the whole map (`tsimport --collision <gta_dir>
+<out_dir> -16000 16000 -16000 16000`, 130 s): `world.tsc` and `collision.tsc` only, empty `drawables.tsc` and
+`textures.tsc`, and hard links to `data/engine/cache`'s region-independent `timecycle`, `heightmap`, `fxtextures`,
+`sky` and `cloudhats` (tse::Cache maps every file). LOD archetypes get no collision there (no HD or orphan-HD user).
+
 ## World
 
 - `Ymap`: name, hash, parent ymap index, flags (1 scripted, the ymap or an ancestor; 2 map-data group (IPL);
