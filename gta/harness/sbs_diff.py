@@ -76,7 +76,8 @@ HOST_STATE = {"idle_charge_jump": "HeroStateIdleChargeJump", "jump": "HeroStateJ
               "over_ledge": "HeroStateJumpOverLedge", "wall_crawl": "HeroStateWallCrawl",
               "vault_dismount": "HeroStateVaultDismount", "sprint_mount_vault": "HeroStateSprintMountToVault",
               "idle": "HeroStateIdle", "run": "HeroStateRun", "jump_land": "HeroStateJumpLand",
-              "jump_land_idle": "HeroStateJumpLandIdle", "roll_land": "HeroStateRollLand"}
+              "jump_land_idle": "HeroStateJumpLandIdle", "roll_land": "HeroStateRollLand", "slingshot": "HeroStateSlingshotPlant",
+              "scaled_ledge": "HeroStateScaledAnimToLedge"}
 MSM2_GROUP = {s: "HeroStateWallCrawl" for s in ("HeroStateWallGrasp", "HeroStateWallCrawlEnter", "HeroStateWallCrawlIdle",
                                              "HeroStateWallCrawlMove", "HeroStateWallCrawlToJump")}
 HOST_VAR = {0x14049A0B: "graph_swing_angle", 0xF8D44865: "graph_lean", 0x31B78A49: "graph_twist",
