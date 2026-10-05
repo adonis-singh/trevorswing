@@ -124,6 +124,15 @@ DodgeConfig LoadDodgeConfig(const assets::Archives& archives) {
     object(*onWall);
     number(out.maxTimeOnWall, *onWall, "MaxTimeOnWall");
   }
+  out.traversal = {5.0f, 26.0f, 2.25f, 130.0f, 55.0f};
+  if (const auto* t = config.content.find("TraversalDodgeData")) {
+    object(*t);
+    number(out.traversal.speed, *t, "BoostMagnitudeStart");
+    number(out.traversal.target, *t, "BoostMagnitudePeak");
+    number(out.traversal.target2, *t, "BoostMagnitudeMin");
+    number(out.traversal.rate, *t, "BoostMagnitudeAccel");
+    number(out.traversal.rate2, *t, "BoostMagnitudeDecel");
+  }
   return out;
 }
 }  // namespace msm2::state

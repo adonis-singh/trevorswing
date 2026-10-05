@@ -5,6 +5,7 @@
 
 #include "msm2/assets.h"
 #include "msm2/dodge_manager.h"
+#include "msm2/state_dodge.h"
 #include "msm2/state_transition_jump.h"
 
 namespace msm2::state {
@@ -45,6 +46,9 @@ struct DodgeConfig {
   std::array<DodgeAirEntry, 3> air;
   // +0x1140 DodgeOnWallData.MaxTimeOnWall: HeroStateDodgeToWall's hold before it falls off (0x12d0ed0).
   float maxTimeOnWall;
+  // +0x10c8 TraversalDodgeData BoostMagnitudeStart / Peak / Min / Accel / Decel (HeroTraversalDodgeData defaults
+  // vf10 0x1f1f7b0: 5, 26, 2.25, 130, 55): TransitionTraversalDodge's request speeds.
+  DodgeTuning traversal;
   const DodgeEntry& entry(int32_t type) const;
   static uint32_t entryClass(int32_t type);
 };
