@@ -1,0 +1,25 @@
+{
+ "msm2": "data/recordings/dev/peter_fall_answer_1004",
+ "pad": "harness/pads/testset/peter_fall_rt140.pad",
+ "hero": "peter",
+ "spot": {
+  "x": 100.44,
+  "y": -702.54,
+  "z": 57.23,
+  "heading": 163.1
+ },
+ "spot_source": "sbs_spot.py (start_perch, window 0-872) top 40 on 3551 LS point perches at tangent + perch_takeoff_deg 73.14 (Jump OnEnter +0x34 vs Peter's forward on dev/peter_fall_answer_1004, takeoff 117), plus peter_fall_rt140_perch's perch, each played by tse_game at aa03effe0 (data/scratch/claude-sbs/spot_follow.py): this perch follows Peter longest, within 0.5 m to 192 and 2 m to 203 (3.5 m at 250; the other 40: 187-190 / 192-202), states equal to 411 (release 422 vs 412)",
+ "clock": [
+  14,
+  0
+ ],
+ "weather": "EXTRASUNNY",
+ "window": [
+  0,
+  874
+ ],
+ "recorded_tail": true,
+ "comparison_scope": "Actual769 scripted controls +105 observed source0 tail rows; 873 proved encoded script rows plus explicitly unavailable final EOS row. Native image identity measured synchronously, camera phase independently audited. No inherited geometry split or nearest-time native frame selection.",
+ "start_perch": true,
+ "perch_takeoff_deg": 73.14
+}

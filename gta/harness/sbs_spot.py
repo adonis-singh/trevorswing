@@ -66,7 +66,7 @@ import sbs_host
 import graph_trace  # noqa: E402  (anim/, on the path sbs_host sets)
 
 ROOT = sbs_host.ROOT
-GROUND = {"", "Idle", "Run", "SprintMount", "JumpLand", "JumpLandIdle", "BeamEnter", "BeamMove", "BeamIdleChargeJump",
+GROUND = {"", "Idle", "Run", "SprintMount", "JumpLand", "JumpLandIdle", "BeamEnter", "BeamIdle", "BeamMove", "BeamIdleChargeJump",
           "AimModeIdle", "SlingshotPlant", "IdleChargeJump"}
 WALL = {"WallCrawlEnter", "WallCrawlIdle", "WallCrawlMove", "WallCrawlToJump", "WallCrawlToWallRun", "WallGrasp",
         "WallRunAnimToWallRun", "WallRunCornerHook", "WallRunMove", "WallRunToWallCrawl", "WallRunTopCrest",
