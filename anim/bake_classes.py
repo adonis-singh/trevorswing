@@ -4,10 +4,13 @@ plugin's graph playback (gta/plugin/src/msm2host/anim.cpp).
 Usage: data/venv/bin/python anim/bake_classes.py
 
 Each class is evaluated from its root node with anim/bake_swing.py's evaluator over the frames of its duration
-clip, on a grid over Lean (when the class binds it) and the class's other variable X (Twist, Swing_Angle, Flop or
-WallRun_Angle blending, or the SwingRelease_Mirror / AirPose_Mirror select index, when it has one): one clip per grid point.
-Swing_Time and Swing_Angle2 follow the frame (as in trevorswing@swingvar); every other variable is 0.5. The plugin blends the three clips of the grid triangle holding the graph's (X, Lean)
-with barycentric weights; for classes whose clips follow Swing_Time it plays them at that graph variable, for the
+clip, on a grid over Y (Lean, else Aim_Vertical, when the class binds it) and the class's other variable X (Twist,
+Swing_Angle, Flop, WallRun_Angle or Aim_Horizontal blending, or the SwingRelease_Mirror / AirPose_Mirror select
+index, when it has one): one clip per grid point (Aim_Horizontal / Aim_Vertical for aim_grid's classes). Their grids are the range ends of the
+1-D blends bound to them (between them the graph's weights, 0x28dc4e0, are linear in the variable), plus AIM_PHASES
+where Aim_Vertical is a clip phase (the pitch sweeps). Swing_Time and Swing_Angle2 follow the frame (as in
+trevorswing@swingvar); every other variable is 0.5. The plugin blends the three clips of the grid triangle holding
+the graph's (X, Y) with barycentric weights; for classes whose clips follow Swing_Time it plays them at that graph variable, for the
 others at the layer phase. A class whose clip nodes name clip groups is baked once per clip variant its groups can
 resolve to (the groups' tags select an entry, the entry's variants a clip, data/anim/graph/<hero>.tsag): for every
 combination of the groups' tag values (each key unset or one of its values), every group takes the entry
@@ -15,9 +18,9 @@ port/animgraph ResolveClip takes (group_entry), and each of that entry's variant
 holding the clips the graph instance resolved (clipOf), so the clip shown is the one MSM2's tags chose (kSpeed,
 kFallMode, kAwareness, ...).
 
-Writes data/anim/ycd/trevorswing@class.ycd (clips <lower-case class>[_v<variant>][_x<X%>][_l<Lean%>]) and
-data/anim/graph/peter_clips.tsv: class hash, clip prefix, phase variable hash (0 = layer time), frames, X variable
-hash (0 = none), X grid values, Lean variable hash (0 = none), Lean grid values, clip variants ("-" = no clip group;
+Writes data/anim/ycd/trevorswing@class.ycd (clips <lower-case class>[_v<variant>][_x<X>][_l<Y>], grid values in
+basis points) and data/anim/graph/peter_clips.tsv: class hash, clip prefix, phase variable hash (0 = layer time),
+frames, X variable hash (0 = none), X grid values, Y variable hash (0 = none), Y grid values, clip variants ("-" = no clip group;
 else ";"-separated <suffix>:<group key>=<clip key>,... with the clips' prefix <clip prefix>_v<suffix>), 1 if X is
 an int variable ("-" = empty list; values comma-separated, hashes hex). Then
 re-imports data/engine/cache/clips.tsc (tse_game's clips) with the importer engine/importer/build.sh builds.
@@ -86,8 +89,8 @@ WallRun_Leap_Fly WallRun_Leap_Sling WallRun_Leap_ToRun WallRun_Leap_Yank WallRun
 Wall_Run_Corner_Int_ToHoriz Wall_Run_Corner_Int_ToUp Wall_Run_Corner_ToWallRun_4m Wall_Run_Out_2m Water_Slide
 Web_Reswing_FromHighJump_RH Web_Swing_Jump_Mid_Long_8_ReSwing_Intro_Mirror
 Web_Swing_Jump_Mid_Long_8_ReSwing_Kick_Mirror Web_Swing_Spin_Jump_Mid_Long_LH Web_Swing_Spin_Jump_Mid_Long_RH""".split()
-# Then every layer-0 class of the stack in the trick and swing families that has nodes and no clip node with a key missing
-# from the clip lookup (Trick_Fail_*, Trick_Mode, Trick_Mode_to_Air play no clip in the engine): the air trick clips
+# Then every layer-0 class of the stack in the trick and swing families that has nodes and no clip node the root reaches
+# with a key missing from the clip lookup (Trick_Mode_to_Air plays no clip in the engine): the air trick clips
 # (port/abilities/air_tricks.cpp: hero_trickconfig_peter's names and AirTrickTransitionOverride's combinations such
 # as Trick_Right_Left_to_Down), and the jump/loop/reswing classes selected from data at natural Swing entries
 # (dev/swing-binding-inputs row364: predecessor 9675a569, intro 83701a90).
@@ -198,12 +201,22 @@ def variant_suffix(picks):
 FRAME_VARS = ("Swing_Time", "Swing_Angle2")  # equal to the swing's phase (docs/anim.md section 5)
 
 
-# Grid values. Flop steps at 0.5 (the flop groups switch clips there), so both sides are baked.
+# Grid values. Flop steps at 0.5 (the flop groups switch clips there), so both sides are baked. Aim_Horizontal's
+# (None) come from the class's blends (grid_of).
 LEANS = (0.0, 0.25, 0.5, 0.75, 1.0)
 X_GRID = {"Twist": (0.0, 0.5, 1.0), "Swing_Angle": (0.0, 0.5, 1.0), "Flop": (0.0, 0.49, 0.5, 1.0),
           "WallRun_Angle": (0.0, 0.25, 0.5, 0.75, 1.0), "Vault_Distance": tuple(float(m) for m in range(9)),
-          "SwingRelease_Mirror": (0, 1), "AirPose_Mirror": (0, 1)}
+          "SwingRelease_Mirror": (0, 1), "AirPose_Mirror": (0, 1), "Aim_Horizontal": None}
 INDEX_VARS = {"SwingRelease_Mirror", "AirPose_Mirror"}  # int variables selecting a child (type 9), set by JumpOnEnter
+# Aim_Vertical as a clip phase (the pitch sweeps, 21..81 frames): sampled every 1/10, linear between (the sweep frames
+# between grid points are within 0.65 deg of the line on the median sweep).
+AIM_PHASES = tuple(i / 10 for i in range(11))
+# The classes baked over Aim_Horizontal / Aim_Vertical: AimModeIdle (HeroStateAimModeIdle) and the web zip's (the
+# zip driver 0x139caf0 writes both every frame, port/anim/zip_anim.cpp). The other 30 classes binding them (idles,
+# perches, slings, Dual_Aim_*) keep them at 0.5: with their clip variants on the grid the dictionary grows to 8427
+# clips, which CodeWalker's resource builder cannot pack (ResourceBuilder.Build out of range; 3814 clips are 133 MB).
+def aim_grid(name):
+    return name == "AimModeIdle" or "webzip" in name.lower()
 
 
 def variables(g, grid):
@@ -212,15 +225,53 @@ def variables(g, grid):
     return {name: "phase" if name in FRAME_VARS else grid.get(name, 0.5) for name in g.binding.values()}
 
 
-def x_var(g):
-    """The class's blend variable besides Lean: the first of X_GRID bound to a 1-D blend input or a select index,
-    else None."""
-    blend = {name for (k, off), name in g.binding.items() if (g.nodes[k]["type"], off) in ((5, 0x30), (9, 0x2c))}
-    return next((v for v in X_GRID if v in blend), None)
+def x_var(g, name):
+    """The class's blend variable besides Y: the first of X_GRID bound to a 1-D blend input or a select index
+    (Aim_Horizontal only for aim_grid classes), else None."""
+    blend = {v for (k, off), v in g.binding.items() if (g.nodes[k]["type"], off) in ((5, 0x30), (9, 0x2c))}
+    return next((v for v in X_GRID if v in blend and (v != "Aim_Horizontal" or aim_grid(name))), None)
 
 
-def pct(v):
-    return f"{round(v * 100):d}"
+def y_var(g, name):
+    """Lean, else Aim_Vertical for aim_grid classes, when the class binds it, else None."""
+    bound = set(g.binding.values())
+    if "Lean" in bound:
+        return "Lean"
+    return "Aim_Vertical" if aim_grid(name) and "Aim_Vertical" in bound else None
+
+
+def grid_of(g, var):
+    """var's grid. Aim_Horizontal / Aim_Vertical: the range ends of the 1-D blends bound to it (0x28dc4e0 blends the
+    first child whose [lo, hi) holds x with the next one when its range holds x too, at (x - lo[i+1]) / (hi[i] -
+    lo[i+1]): between consecutive range ends every such blend holds one child or one pair at a weight linear in x),
+    with AIM_PHASES when Aim_Vertical is also a clip phase."""
+    if var == "Lean":
+        return LEANS
+    if var not in ("Aim_Horizontal", "Aim_Vertical"):
+        return X_GRID[var]
+    ends = {e for (k, off), name in g.binding.items() if name == var and (g.nodes[k]["type"], off) == (5, 0x30)
+            for r in g.nodes[k]["ranges"] for e in r}
+    phase = any(name == var and g.nodes[k]["type"] == 1 and off == 8 for (k, off), name in g.binding.items())
+    return tuple(sorted(ends | (set(AIM_PHASES) if phase else set())))
+
+
+def bp(v):
+    """A grid value in basis points, as the clip names hold it (the plugin: std::lround(v * 10000.0))."""
+    assert abs(v * 10000 - round(v * 10000)) < 1e-2, f"grid value {v} is not a whole basis point"
+    return f"{round(v * 10000):d}"
+
+
+def reachable(g):
+    """The nodes the class's tree reaches from its root (a class may hold unreferenced nodes, Dodge_Jump's empty
+    clip node 2)."""
+    out, todo = set(), [g.root]
+    while todo:
+        k = todo.pop()
+        if k not in out:
+            out.add(k)
+            n = g.nodes[k]
+            todo += [n["a"], n["b"]] if n["type"] == 2 else n.get("children", []) + [n[c] for c in ("child",) if c in n]
+    return out
 
 
 def phase_var(g):
@@ -284,9 +335,11 @@ def main():
         return all(glob.glob(os.path.join(retarget.CLIPS, "*", c.removeprefix("clip ").removesuffix(".animclip")
                                           + ".npz")) for c in labels)
 
-    def playable(n):  # nodes, and every clip node's key in the clip lookup
-        return animset(n).blob(n)[0][5] and all(
-            node["clip"] for node in Graph(animset(n), n, rt.src).nodes.values() if node["type"] == 1)
+    def playable(n):  # nodes, and every clip node the root reaches has a key in the clip lookup
+        if not animset(n).blob(n)[0][5]:
+            return False
+        g = Graph(animset(n), n, rt.src)
+        return all(g.nodes[k]["clip"] for k in reachable(g) if g.nodes[k]["type"] == 1)
 
     families = [n for n in sorted({n for bl in stack for n in bl.by_name if n.startswith(CLASS_PREFIXES)})
                 if n not in CLASSES + REQUESTED and animset(n).by_name[n][0][12] == 0 and playable(n)]
@@ -313,26 +366,26 @@ def main():
                 continue
         for picks in variants:
             g = ClassGraph(bl, name, rt.src, picks, label, inv)
-            xv = x_var(g)
-            xs = X_GRID[xv] if xv else (None,)
-            leans = LEANS if "Lean" in g.binding.values() else (None,)
+            xv, yv = x_var(g, name), y_var(g, name)
+            xs = grid_of(g, xv) if xv else (None,)
+            ys = grid_of(g, yv) if yv else (None,)
             for x in xs:
-                for lean in leans:
-                    grid = ({"Lean": lean} if lean is not None else {}) | ({xv: x} if xv else {})
-                    cname = (clip + (f"_v{variant_suffix(picks)}" if picks else "") + (f"_x{pct(x)}" if xv else "")
-                             + (f"_l{pct(lean)}" if lean is not None else ""))
+                for y in ys:
+                    grid = ({yv: y} if yv else {}) | ({xv: x} if xv else {})
+                    cname = (clip + (f"_v{variant_suffix(picks)}" if picks else "") + (f"_x{bp(x)}" if xv else "")
+                             + (f"_l{bp(y)}" if yv else ""))
                     baked = bake(g, g.root, variables(g, grid))
                     sources.append((cname, baked, f"class {name} {picks} {grid}", False))
         pv = phase_var(g)
         rows.append((b[0], clip, inv[pv] if pv else 0, len(baked["rot"]), inv[xv] if xv else 0,
-                     xs if xv else (), xv in INDEX_VARS, inv["Lean"] if leans[0] is not None else 0,
-                     leans if leans[0] is not None else (), [p for p in variants if p]))
+                     xs if xv else (), xv in INDEX_VARS, inv[yv] if yv else 0, ys if yv else (),
+                     [p for p in variants if p]))
     retarget.build(rt, DICT, sources)
     out = os.path.join(REPO, "data/anim/graph/peter_clips.tsv")
     with open(out, "w") as f:
         for h, clip, pv, frames, xh, xs, xi, lh, ls, fm in rows:
-            xl = ",".join(f"{x:g}" for x in xs) or "-"
-            ll = ",".join(f"{v:g}" for v in ls) or "-"
+            xl = ",".join(f"{x:.9g}" for x in xs) or "-"
+            ll = ",".join(f"{v:.9g}" for v in ls) or "-"
             fl = ";".join(variant_suffix(p) + ":" + ",".join(f"{g:08x}={c:08x}" for g, c in sorted(p.items()))
                           for p in fm) or "-"
             f.write(f"{h:08x}\t{clip}\t{pv:08x}\t{frames}\t{xh:08x}\t{xl}\t{lh:08x}\t{ll}\t{fl}\t{int(xi)}\n")

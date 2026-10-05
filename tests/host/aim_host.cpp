@@ -9,14 +9,21 @@
 //   aim_release:   the same with LT let go 10 frames into AimModeIdle: AimModeIdle -> Idle after 1 s, the hand-back.
 //   melee_air:     a fall from 40 m with X held from frame 5: the air melee windup (HeroStateMeleeAir, class Combo_Air_1
 //                  from the air tuning's jump data).
+//   aim_weights:   aim_release's AimModeIdle with LT held and Aim_Horizontal / Aim_Vertical set on the graph each frame
+//                  for 40 frames: the baked clips' weights put the pose at the graph's own values, Aim_Horizontal
+//                  read back from the root 1-D blend's children and weight (0x28dc4e0, instance blob +0x34/+0x35/+0x38)
+//                  and Aim_Vertical from the pitch sweeps' bound phase.
 // Checked: no host query throws; the states in that order, no hand-back before the expected one; AimModeIdle plays a
 // graph class on a baked GTA clip (so does the melee windup's); the hero stays upright on the floor in the ground
 // states.
 // Usage: aim_host <high_swings.tst> <data/anim/graph>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <regex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -149,6 +156,93 @@ void meleeAir(const char* tuning, const char* graph) {
   fail("melee_air", -1, "no melee windup: " + sequence);
 }
 
+// The graph's Aim_Horizontal as its root 1-D blend holds it after the clock: children A (+0x34) and B (+0x35) and B's
+// weight (+0x38) over the children's ranges (+0x2e).
+float blendInput(const msm2::animgraph::Instance& in) {
+  const uint32_t off = in.cls->root();
+  const auto* b = in.blob.data();
+  auto f32 = [&](uint32_t at) { float v; std::memcpy(&v, b + at, 4); return v; };
+  if (b[off + 4] != 5) fail("aim_weights", -1, "AimModeIdle's root is not a 1-D blend");
+  uint16_t ranges;
+  std::memcpy(&ranges, b + off + 0x2e, 2);
+  auto lo = [&](int i) { return f32(ranges * 4u + 8 * i); };
+  auto hi = [&](int i) { return f32(ranges * 4u + 8 * i + 4); };
+  const int a = int8_t(b[off + 0x34]), c = int8_t(b[off + 0x35]);
+  const float w = f32(off + 0x38);
+  if (c < 0) fail("aim_weights", -1, "AimModeIdle's root blend holds one child");
+  const int first = std::min(a, c), second = std::max(a, c);
+  const float ws = c == second ? w : 1.0f - w;
+  return lo(second) + ws * (hi(first) - lo(second));
+}
+
+// AimModeIdle with Aim_Horizontal / Aim_Vertical set each frame: the baked corners' weights interpolate the graph's
+// values exactly (the bake's grid is the blends' range ends and the sweep phases).
+void aimWeights(const char* tuning, const char* graph) {
+  constexpr uint32_t kAimH = 0xb9381d66, kAimV = 0x9de5bef1, kAimModeIdle = 0xa75c7bf0;
+  Floor floor;
+  GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
+  auto traversal = makePorted(tuning, anim);
+  Seed seed{{0, kPedOrigin + 40.0f, 0}, {0, 0, 8}, {0, 0, 1}, kCamera, 0.0f, 0.0f, {}};
+  traversal->enter(seed, floor);
+  Observed observed{seed.pos, seed.vel};
+  const std::regex cellName(".*_x([0-9]+)_l([0-9]+)");
+  bool landed = false;
+  int aimed = -1, checked = 0;
+  std::set<int> cells;
+  std::string last, sequence;
+  for (int f = 0; f < 400 && checked < 40; ++f) {
+    Pad pad;
+    if (landed) pad.lt = 1.0f;
+    const int k = aimed < 0 ? 0 : f - aimed;
+    const float h = std::fmod(0.13f + 0.071f * float(k), 1.0f), v = std::fmod(0.05f + 0.113f * float(k), 1.0f);
+    if (aimed >= 0) {
+      anim.heroGraph().SetVar(kAimH, h);
+      anim.heroGraph().SetVar(kAimV, v);
+    }
+    const Output out = traversal->step(1.0f / 30.0f, pad, observed, floor);
+    observed = {out.pos, out.vel};
+    if (last != out.state) {
+      last = out.state;
+      sequence += (sequence.empty() ? "" : " ") + last + "@" + std::to_string(f);
+    }
+    if (out.cancelled) fail("aim_weights", f, "cancelled: " + sequence);
+    landed |= last == "jump_land_idle";
+    if (last != "aim_mode_idle") {
+      if (aimed >= 0) fail("aim_weights", f, "left AimModeIdle: " + sequence);
+      continue;
+    }
+    if (aimed < 0) {
+      aimed = f;
+      continue;
+    }
+    const auto* in = anim.hero().Current(0);
+    if (!in || in->cls->hash() != kAimModeIdle) fail("aim_weights", f, "AimModeIdle class is not current");
+    const float gh = blendInput(*in);
+    const float gv = std::min(1.0f - 1e-5f, std::max(0.0f, std::bit_cast<float>(anim.hero().BoundBits(*in, kAimV))));
+    if (std::fabs(gh - std::min(h, 1.0f - 1e-5f)) > 1e-5f || std::fabs(gv - v) > 1e-5f)
+      fail("aim_weights", f, "the graph does not hold the set Aim values");
+    const ClipPlay c = anim.current();
+    float x = 0, y = 0, sum = 0;
+    for (int i = 0; i < 3; i++) {
+      std::smatch m;
+      if (!std::regex_match(c.clips[i], m, cellName)) fail("aim_weights", f, "clip " + c.clips[i] + " has no grid cell");
+      x += c.weights[i] * std::stof(m[1]) / 10000.0f;
+      y += c.weights[i] * std::stof(m[2]) / 10000.0f;
+      sum += c.weights[i];
+    }
+    char msg[160];
+    std::snprintf(msg, sizeof msg, "weights put the pose at (%.6f, %.6f), the graph at (%.6f, %.6f)", x, y, gh, gv);
+    if (std::fabs(sum - 1.0f) > 1e-5f || std::fabs(x - gh) > 2e-5f || std::fabs(y - gv) > 2e-5f)
+      fail("aim_weights", f, msg);
+    cells.insert(int(gh * 4.0f) * 16 + int(gv * 10.0f));
+    ++checked;
+  }
+  if (checked < 40 || cells.size() < 20) fail("aim_weights", -1, "too few AimModeIdle frames or grid cells: " + sequence);
+  std::printf("aim_weights: %s; %d frames, %zu grid cells, weights at the graph's Aim values\n", sequence.c_str(),
+              checked, cells.size());
+  std::fflush(stdout);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -160,5 +254,6 @@ int main(int argc, char** argv) {
   scenario("aim_slingshot", true, argv[1], argv[2]);
   scenario("aim_release", false, argv[1], argv[2]);
   meleeAir(argv[1], argv[2]);
+  aimWeights(argv[1], argv[2]);
   return 0;
 }

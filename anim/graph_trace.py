@@ -233,7 +233,7 @@ def gta(row: dict) -> tuple[str, float | None, float | None] | None:
     w = [float(v) for v in row["anim_weights"].split("|")]
 
     def axis(i):
-        return None if cells[0][i] is None else sum(wi * int(c[i]) for wi, c in zip(w, cells)) / 100
+        return None if cells[0][i] is None else sum(wi * int(c[i]) for wi, c in zip(w, cells)) / 10000  # basis points
 
     return re.sub(r"_v[0-9a-f]{8}$", "", cells[0][0]), axis(1), axis(2)
 

@@ -105,6 +105,10 @@ if(NOT CMAKE_CROSSCOMPILING)
   add_executable(aim_host aim_host.cpp)
   target_link_libraries(aim_host PRIVATE tse_traversal tsrec)
   add_test(NAME aim_host COMMAND aim_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph)
+  # The GTA clip adapter on tag-keyed (kDirection, kAirTrickDirection) and variant clip groups: the graph's resolved clip.
+  add_executable(cliptags_host cliptags_host.cpp)
+  target_link_libraries(cliptags_host PRIVATE tse_traversal tsrec)
+  add_test(NAME cliptags_host COMMAND cliptags_host ${CMAKE_SOURCE_DIR}/data/anim/graph)
   # The swing kick's CheckTransitions (HostKickCheck) on a floor, in the air and against a wall.
   add_executable(kick_host kick_host.cpp)
   target_link_libraries(kick_host PRIVATE tse_traversal tsrec)

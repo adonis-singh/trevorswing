@@ -19,7 +19,7 @@
 
 namespace msm2host {
 
-// The current layer-0 instance as up to three baked clips of its class's (X, Lean) grid: the corners of the grid triangle
+// The current layer-0 instance as up to three baked clips of its class's (X, Y) grid (Y: Lean or Aim_Vertical): the corners of the grid triangle
 // holding the graph's values, with barycentric weights (classes without X: the two Lean neighbours, third weight 0).
 struct ClipPlay {
     std::string clips[3];  // clip names in trevorswing@class
@@ -96,6 +96,9 @@ public:
     // or on a fall mode the class's clip groups have no entry for. Read in the swing and the Jump / Fall states;
     // other states' classes (zip, wall run, ...) have no baked clips.
     ClipPlay current() const;
+    // The clip key each clip group key resolves to in baked variant `variant` of class cls (ClipPlay::variant).
+    // Throws on a class or variant the bake does not have.
+    const std::vector<std::pair<uint32_t, uint32_t>>& bakedPicks(uint32_t cls, uint32_t variant) const;
     msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0,
                                                 float t1) const override;
     msm2::animgraph::Graph::RootPose frameRoot(const msm2::animgraph::Instance&) const override { return frameRoot_; }
@@ -126,8 +129,8 @@ private:
         std::string clip;  // clip name prefix
         uint32_t phaseVar;  // 0: instance phase
         uint32_t xVar;      // 0: Lean grid only
-        std::vector<float> xs, leans;
-        uint32_t leanVar;   // 0: X grid only (both 0: one clip)
+        std::vector<float> xs, leans;  // leans: the Y grid
+        uint32_t leanVar;   // Y: Lean or Aim_Vertical; 0: X grid only (both 0: one clip)
         bool xInt;          // X is an int variable (a select index)
         // Clip sets per clip variant of the class's groups: suffix and the clip key each group key resolves to; empty:
         // one set.

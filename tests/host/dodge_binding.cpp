@@ -1173,6 +1173,31 @@ void lifecycle(const char* graph, const char* assets, const AirTuning& air, cons
     check(std::isfinite(motion.disp.x) && std::isfinite(motion.disp.y) && std::isfinite(motion.disp.z), "Dodge displacement");
     check(trace.count("hint") && trace.count("push") && trace.count("clamp"), "native Dodge motion providers");
     check(anim.heroGraph().Current(0)->rate == 1, "Dodge rate override");
+    if (std::string(hero) == "peter") {  // the GTA clip adapter (peter_clips.tsv) has Peter's bake only
+        // TraversalDodge's 0x28ce990 set kDirection; Dodge_Air's group resolved by it is the baked variant played.
+        constexpr uint32_t kDirection = 0x04548da6;
+        const uint32_t direction = anim.hero().Tag(kDirection);
+        const auto* in = anim.hero().Current(0);
+        uint32_t group;
+        std::memcpy(&group, in->blob.data() + 0x2c, 4);  // Dodge_Air's root clip node names Air_Dodge_Group
+        const auto* clip = anim.hero().NodeClip(*in, 0);
+        check(direction != 0 && clip, "Dodge kDirection tag and resolved clip");
+        // The entry with that value, else the group's default (the captured request's +0xa4 bit 5 sets 0xfc9d388b,
+        // which no entry names).
+        const msm2::animgraph::ClipDef& g = anim.hero().data().clips.at(group);
+        auto entry = g.group.begin() + std::min<size_t>(g.defaultEntry, g.group.size() - 1);
+        for (auto e = g.group.begin(); e != g.group.end(); ++e)
+            if (std::find(e->tags.begin(), e->tags.end(), std::pair<uint32_t, uint32_t>{kDirection, direction}) !=
+                e->tags.end())
+                entry = e;
+        check(std::find(entry->variants.begin(), entry->variants.end(), clip->key) != entry->variants.end(),
+              "Dodge clip of the kDirection entry");
+        const auto& picks = anim.bakedPicks(0xbf687ec9, anim.current().variant);
+        check(picks.size() == 1 && picks[0] == std::pair<uint32_t, uint32_t>{group, clip->key},
+              "Dodge plays the baked variant of the graph's clip");
+        std::printf("%s: Dodge_Air kDirection %08x plays clip %08x (%s)\n", hero, direction, clip->key,
+                    anim.current().clips[0].c_str());
+    }
     check(get<uint8_t>(driver.image(), 0x3cc) == 1, "Dodge facing updated once");
     auto normal = driver.jumpTemplate(kJumpSwing);
     normal.f80 = 0;  // controlled eligible Jump; the snapshot's request may retain a transition hold.

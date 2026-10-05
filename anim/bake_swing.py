@@ -87,7 +87,8 @@ class Graph:
             paths = glob.glob(os.path.join(retarget.CLIPS, "*", name + ".npz"))
             assert len(paths) == 1, f"clip {name}: {len(paths)} exported (assets/extract_anims.py)"
             path, = paths
-            z = np.load(path)
+            with np.load(path) as f:  # read now: an open NpzFile holds a file descriptor until a GC cycle
+                z = {k: f[k] for k in f.files}
             additive = bool(int(z["flags"]) & 0x40)
             f, j = len(z["rot"]), len(self.sk.names)
             q = np.tile([0.0, 0, 0, 1], (f, j, 1)) if additive else np.repeat(self.sk.q0[None], f, 0)

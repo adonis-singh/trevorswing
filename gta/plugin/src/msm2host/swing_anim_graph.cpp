@@ -341,10 +341,13 @@ void GraphSwingAnim::initAnim(msm2::anim::SwingAnimProc& p, const msm2::anim::Sw
 
 namespace {
 
-std::string pct(float v) { return std::to_string(int(std::lround(v * 100))); }
+// A grid value as the clip names hold it (anim/bake_classes.py bp): basis points.
+std::string bp(float v) { return std::to_string(std::lround(double(v) * 10000.0)); }
 
-// Grid interval holding v (clamped to the grid) and the fraction along it.
-std::pair<size_t, float> cell(const std::vector<float>& g, float v) {
+// Grid interval holding v and the fraction along it. A float variable is clamped as 0x28dc4e0 clamps a 1-D blend's
+// input to its ranges, which end at the grid's ends: to [first, last - 1e-5].
+std::pair<size_t, float> cell(const std::vector<float>& g, float v, bool isInt) {
+    if (!isInt) v = std::min(g.back() - 1e-5f, std::max(g.front(), v));
     size_t i = 0;
     while (i + 2 < g.size() && v > g[i + 1]) ++i;
     float u = (v - g[i]) / (g[i + 1] - g[i]);
@@ -388,8 +391,8 @@ void GraphSwingAnim::corners(const ag::Instance& in, const Baked& b, ClipPlay& o
         set += f;
     }
     auto name = [&](size_t xi, size_t li) {
-        return set + (b.xVar ? "_x" + pct(b.xs[xi]) : std::string()) +
-               (b.leanVar ? "_l" + pct(b.leans[li]) : std::string());
+        return set + (b.xVar ? "_x" + bp(b.xs[xi]) : std::string()) +
+               (b.leanVar ? "_l" + bp(b.leans[li]) : std::string());
     };
     if (!b.leanVar && !b.xVar) {
         out.clips[0] = out.clips[1] = out.clips[2] = set;
@@ -400,7 +403,7 @@ void GraphSwingAnim::corners(const ag::Instance& in, const Baked& b, ClipPlay& o
         const uint32_t bits = graph_.BoundBits(in, var);
         return isInt ? float(int32_t(bits)) : std::bit_cast<float>(bits);
     };
-    auto [i, u] = b.xVar ? cell(b.xs, bound(b.xVar, b.xInt))
+    auto [i, u] = b.xVar ? cell(b.xs, bound(b.xVar, b.xInt), b.xInt)
                          : std::pair<size_t, float>{0, 0.0f};
     if (!b.leanVar) {
         out.clips[0] = name(i, 0);
@@ -408,7 +411,7 @@ void GraphSwingAnim::corners(const ag::Instance& in, const Baked& b, ClipPlay& o
         out.weights[0] = 1 - u, out.weights[1] = u, out.weights[2] = 0;
         return;
     }
-    auto [j, v] = cell(b.leans, bound(b.leanVar, false));
+    auto [j, v] = cell(b.leans, bound(b.leanVar, false), false);
     if (!b.xVar) {
         out.clips[0] = name(0, j);
         out.clips[1] = out.clips[2] = name(0, j + 1);
@@ -422,6 +425,14 @@ void GraphSwingAnim::corners(const ag::Instance& in, const Baked& b, ClipPlay& o
         out.clips[0] = name(i + 1, j + 1), out.clips[1] = name(i, j + 1), out.clips[2] = name(i + 1, j);
         out.weights[0] = u + v - 1, out.weights[1] = 1 - u, out.weights[2] = 1 - v;
     }
+}
+
+const std::vector<std::pair<uint32_t, uint32_t>>& GraphSwingAnim::bakedPicks(uint32_t cls, uint32_t variant) const {
+    loadBaked();
+    const Baked& b = baked_.at(cls);
+    for (const Baked::Variant& v : b.variants)
+        if (v.suffix == variant) return v.picks;
+    throw std::runtime_error("swing anim: " + b.clip + " has no baked variant " + std::to_string(variant));
 }
 
 ClipPlay GraphSwingAnim::current() const {
