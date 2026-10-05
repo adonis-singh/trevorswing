@@ -425,8 +425,6 @@ public:
         if (groundChargeReq_) {
             groundChargeReq_ = false;
             placeCamera(s);
-            if (!run_) run_ = std::make_unique<HostRun>(runPath_, anim_, hostMover_, rng_);
-            if (!ground_) ground_ = std::make_unique<HostGround>(anim_, hostMover_, *run_, rng_);
             ground_->reset();
             move_ = Move::Ground;
             // step() enters through TransitionIdle with the live tracker; no reset of charge or input clocks.
@@ -505,8 +503,6 @@ public:
         }
         if (s.ground) {
             nativeGround_ = true;
-            if (!run_) run_ = std::make_unique<HostRun>(runPath_, anim_, hostMover_, rng_);
-            if (!ground_) ground_ = std::make_unique<HostGround>(anim_, hostMover_, *run_, rng_);
             ground_->reset();
             move_ = Move::Ground;
             stateChange(ZipState::Idle);
@@ -587,7 +583,9 @@ public:
         air_.reset();
         nativeGround_ = false;
         groundChargeReq_ = groundChargePrev_ = groundChargeCancelled_ = false;
-        if (ground_) ground_->reset();
+        if (!run_) run_ = std::make_unique<HostRun>(runPath_, anim_, hostMover_, rng_);
+        if (!ground_) ground_ = std::make_unique<HostGround>(anim_, hostMover_, *run_, rng_);
+        ground_->reset();
         zip_.reset();
         zip_.hands(s.zipHands);
         afterZip_ = false;
@@ -1267,10 +1265,7 @@ private:
             stateChange(ZipState::Fall);
         }
         if (r == AirDriver::Result::Land) {
-            if (nativeGround_)
-                nativeLanding(air_.landing());
-            else
-                grounded_ = true;
+            nativeLanding(air_.landing());
             return;
         }
         if (r == AirDriver::Result::Swing) {
@@ -2578,10 +2573,10 @@ private:
         return f;
     }
 
-    // STAND-IN for HeroStateRun's layer 0: the ground is GTA's. Run plays Move (0xdfaef7c8), the class the mount's
-    // clip pick reads (SprintMountPick::prev).
+    // STAND-IN for HeroStateRun's layer 0 while the ground is GTA's (not a hosted ground state). Run plays Move
+    // (0xdfaef7c8), the class the mount's clip pick reads (SprintMountPick::prev).
     void groundRunLayer() {
-        if (!nativeGround_) anim_.heroGraph().Request(0xdfaef7c8, 0.0f);
+        if (!nativeGround_ && move_ != Move::Ground) anim_.heroGraph().Request(0xdfaef7c8, 0.0f);
     }
 
     // The request frame: the air OnExit is not hosted; SprintMount's OnEnters and batches run this frame.
@@ -4308,7 +4303,8 @@ private:
             xf_ = hostMover_.actor;
             forward_ = pedForward(xf_);
             disp_ = moverFull().queued - pos_;
-            // Phase 1 borrows only charged Idle. Its native exit to Idle/Run restores GTA locomotion.
+            // Phase 1 borrows charged Idle and the landings (JumpLand, JumpLandIdle, RollLand); their native exit to
+            // Idle/Run restores GTA locomotion.
             if (!nativeGround_ && (ground_->state() == HostGround::State::Idle ||
                                    ground_->state() == HostGround::State::Run)) grounded_ = true;
             return;
@@ -4523,9 +4519,9 @@ private:
             }
             o->groundJump_ = d;
             // STAND-IN for the ground states' layer-0 classes: in MSM2 Idle and Run hold layer 0, so the jump class
-            // starts at phase 0. The host's ground is GTA's and layer 0 may still hold the last jump's class: the
-            // request is forced (+0x9a bit 0).
-            if (!o->nativeGround_) o->groundJump_.f9a |= 1;
+            // starts at phase 0. While the ground is GTA's (not a hosted ground state) layer 0 may still hold the last
+            // jump's class: the request is forced (+0x9a bit 0).
+            if (!o->nativeGround_ && o->move_ != Move::Ground) o->groundJump_.f9a |= 1;
             o->groundJumpReq_ = true;
             return true;
         }

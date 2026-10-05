@@ -304,7 +304,9 @@ void Host::tick() {
     {
         GVec pos = toGta(obs.pos), vel = toGta(o.vel);
         float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p);
-        voice_.frame(p, {pos.z, vel.z, height, o.freeFall && !o.grounded, o.line, o.grounded, true, false});
+        // The fall ends on the ground at the hand-back or in a hosted ground (landing) state.
+        const bool landed = o.grounded || o.anim.move == Move::Ground;
+        voice_.frame(p, {pos.z, vel.z, height, o.freeFall && !o.grounded, o.line, landed, true, false});
         voice_.nearMiss(p, &pos.x, &vel.x, world_.vehicles());
     }
 
