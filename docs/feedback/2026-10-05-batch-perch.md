@@ -90,3 +90,15 @@ Leg turn at swing release: CONFIRMED real (claude-pose).
 Webs look: ACCEPTED ("webs look good").
 M3 mount legs, E4 combo facing: not intended (claude-airmelee).
 G3. swing kick has no web: MSM2 creates a rope kind 7 from a HeroRopeAttachEvent clip event during the kick (air_tricks ~MSM2 frame 4542); creator/update identified but not ported (docs/log/claude-webs.md).
+
+## Verbatim (part 7: pose-fixes videos, sessions pose-*-20261005-17*)
+towards the end of sbs peter fall landing diag, trevor does a random flip after already landed.
+sbs peter slingshot perch diag is nearly perfect, just trevor bugs out a little after landing. and snaps back to standing once his superhero pose is done.
+sbs peter zip wings perch diag is mwah, perfect now. well done here.
+sbs web wings perch diag is nearly perfect, just one frame trevor rubberbands/tps back and forth and rest is mwah as well.
+
+## Triage (part 7)
+zip_wings perch: ACCEPTED ("perfect now").
+web_wings perch: ACCEPTED except a one-frame rubberband/teleport during swing_jump -> fall (webzip_jump_airpose_lh) - ped placement (claude-airmelee task 4).
+slingshot perch: nearly perfect; after landing a small glitch then snap to standing at hand-back (A).
+fall_landing: after the landing hands back to GTA ("gta" state, 0 m/s, by a hedge/wall) Trevor flips upside down - GTA physics/ragdoll or collision at the hand-back position (claude-airmelee A/ped placement).
