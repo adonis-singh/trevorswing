@@ -132,6 +132,13 @@ struct DodgeStartEnv : DodgeManagerEnv {
 };
 void DodgeManagerStart(DodgeManager& manager, double now, uint32_t type, uint32_t target,
                        const Vec3* dir, bool allowCounterImmunity, DodgeStartEnv& env);
+// 0x108ac10: a pending recovery (+0x1d97 bit 6) takes the actor's recovery time into +0x1cfc (not >= 0: recovery
+// mode 0) and clears the bit.
+void DodgeManagerChain(DodgeManager& manager, DodgeStartEnv& env);
+// HeroStateJump vf37 0x12de090 (HeroStateJump_DodgeStart) with `type` its vf39's dodge type (0: nothing): an idle
+// manager (+0x1d30 0) starts it, HeroDodgeManager_Start(type, 0, dir = processor +0x430, 1); a busy one chains
+// (0x108ac10).
+void JumpProcDodgeStart(DodgeManager& manager, double now, uint32_t type, const Vec3& dir, DodgeStartEnv& env);
 // The current hero state class (.data 0xb223c48, written by HTM vf12 0x1102720) as the update's IsA tests see it.
 struct DodgeCooldownState {
   bool fall;   // IsA HeroStateFall 0xb244ea0

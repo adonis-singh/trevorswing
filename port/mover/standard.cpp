@@ -752,4 +752,31 @@ Mat4 Teleport(MoverStandard& m, const Mat4& to, const Mat4& actor, float t, floa
   return a;
 }
 
+Vec3 FloorClamp(MoverStandard& m, float actorY, const Vec3& r, bool ceiling, float ceilMargin) {
+  sf floor = sf(-1e30f);
+  if (ceiling && m.pubValidB) floor = fmax_sse(sf(m.pubPointB.y) - fmin_sse(sf(ceilMargin), sf(1.0f)), floor);
+  if (m.pubFound) floor = fmax_sse(sf(m.pubPoint.y), floor);
+  const sf y = actorY;
+  Vec3 out = r;
+  uint32_t f = m.flags2;
+  if (y >= floor && !(y + sf(r.y) >= floor)) {
+    out.y = float(floor - y);
+    m.flags2 = (f & ~0x80u) | 0x10000000u;
+    return out;
+  }
+  bool up;
+  if (y > floor) {
+    up = true;
+  } else if (sf(0.0f) > sf(r.y)) {
+    out.y = 0.0f;
+    up = false;
+  } else {
+    up = y >= floor || sf(0.0f) >= sf(r.y);
+  }
+  f = up ? f | 0x80u : f & ~0x80u;
+  m.flags2 = f & ~0x10000000u;
+  return out;
+}
+
 }  // namespace msm2::mover
+

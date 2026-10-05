@@ -372,6 +372,50 @@ void cooldownCases(ts::Oracle& oracle, uint64_t& checked, uint64_t& failed) {
   std::printf("cooldown: %llu cases, %llu cleared, %llu kept\n", (unsigned long long)cc.cases,
               (unsigned long long)cc.cleared, (unsigned long long)cc.kept);
 }
+// HeroStateJump vf37 0x12de090 on a processor whose vf39 answers jumpType, its +0x430 direction and [+0xf0]+0x168 the
+// manager; Start and the chain run native (with this file's boundary stubs) against the port's.
+uint32_t jumpType;
+MSABI uint32_t vf39(void*) { return jumpType; }
+void jumpStartCases(ts::Oracle& oracle, uint64_t& checked, uint64_t& failed) {
+  using Vf37 = void (MSABI *)(void*);
+  oracle.exe.patch_jump(0x1088a70, reinterpret_cast<const void*>(decision));  // decisionCases ran it native
+  void* vtable[40] = {};
+  vtable[0x138 / 8] = reinterpret_cast<void*>(vf39);
+  alignas(16) uint8_t proc[0x440]{};
+  put(proc, static_cast<void*>(vtable));
+  put(proc + 0xf0, static_cast<void*>(c.cache));
+  put(c.cache + 0x168, static_cast<void*>(&c.manager));
+  uint64_t starts = 0, chains = 0;
+  for (uint32_t test = 0; test < 200000; ++test) {
+    for (size_t i = 0; i < sizeof c.original.b; i += 8) put(c.original.b + i, next());
+    put(c.original.b + 0x48, static_cast<void*>(c.cache));
+    put(c.original.b + 0x10, static_cast<void*>(c.actorObject));
+    put(c.original.b + 0xa58, uint32_t(next() % 17));
+    put(c.original.b + 0x1d30, next() & 1 ? uint32_t(1 + next() % 100) : 0);
+    c.isStart = true;
+    c.isDecision = false;
+    c.decision.mode = uint32_t(next() % 5);
+    for (auto& flag : c.decision.flags) flag = uint8_t(next() & 1);
+    c.recoveryTime = value();
+    c.mutateNotify = false;
+    jumpType = next() & 3 ? uint32_t(next() % 0x40) : 0;
+    const Vec3 dir{value(), value(), value()};
+    put(proc + 0x430, dir);
+    const double now = std::bit_cast<double>(next());
+    put(oracle.exe.at(0xc10e6e0), now);
+    c.log[0].clear(); c.log[1].clear(); c.side = 0; c.manager = c.original;
+    JumpProcDodgeStart(c.manager, now, jumpType, dir, env); c.expected = c.manager;
+    c.side = 1; c.manager = c.original;
+    oracle.fn<Vf37>(0x12de090)(proc);
+    const bool same[] = {std::memcmp(&c.expected, &c.manager, sizeof c.manager) == 0, c.log[0] == c.log[1]};
+    for (size_t field = 0; field < std::size(same); ++field) {
+      ++checked;
+      if (!same[field] && failed++ < 8) std::printf("FAIL JumpDodgeStart case%u comparison%zu\n", test, field);
+    }
+    if (jumpType) (get32(c.original.b + 0x1d30) ? chains : starts)++;
+  }
+  std::printf("jump dodge start: %llu starts, %llu chains\n", (unsigned long long)starts, (unsigned long long)chains);
+}
 }  // namespace
 
 int main() {
@@ -482,6 +526,7 @@ int main() {
   }
   decisionCases(oracle, nativeDecision, checked, failed);
   cooldownCases(oracle, checked, failed);
+  jumpStartCases(oracle, checked, failed);
   std::printf("dodge_manager_oracle: %llu checks/%llu mismatches; continues%llu fxStops%llu targetQueries%llu starts%llu directionNotifies%llu cooldowns%llu\n",
       (unsigned long long)checked, (unsigned long long)failed, (unsigned long long)c.continues,
       (unsigned long long)c.fxStops, (unsigned long long)c.targetQueries, (unsigned long long)c.starts,
