@@ -262,4 +262,32 @@ bool TransitionGroundFreeRun(TransitionManager& tm, bool a, const JumpDownWorld&
   return env.FreeRun(a);
 }
 
+namespace {
+
+// vf99's and vf104's gate.
+bool LedgeExitGate(const TransitionManager& tm, float stickMin) {
+  if (stickMin > tm.f7d4) return false;
+  const uint8_t* b = reinterpret_cast<const uint8_t*>(&tm);
+  float held;
+  std::memcpy(&held, b + 0xaa0, 4);
+  const float need = b[0xa9d] == 0 ? F(0x3e800000) : F(0x3ecccccd);
+  return !(need > held);
+}
+
+}  // namespace
+
+bool TransitionJumpDownStick(const TransitionManager& tm, float stickMin, float charge, LedgeExitEnv& env) {
+  if (!LedgeExitGate(tm, stickMin)) return false;
+  if ((tm.f7c4 >> 4) & 1 || (tm.f7c4 >> 8) & 1) return false;
+  if (!(F(0x3d4ccccd) >= charge)) return false;
+  JumpDownParams p{};
+  p.dir = tm.stick;
+  p.dist = F(0x3f28f5c3);
+  return env.JumpDown(p);
+}
+
+bool TransitionFreeRunLaunchHeld(const TransitionManager& tm, float stickMin, LedgeExitEnv& env) {
+  return LedgeExitGate(tm, stickMin) && env.FreeRunLaunch();
+}
+
 }  // namespace msm2::state

@@ -3153,6 +3153,7 @@ private:
         f.moverEnv = &hostMover_;
         f.camera = &camera_.controller();
         f.shakes = &shakes_;
+        f.stickMin = airTun_->stickMin;
         return f;
     }
 
@@ -3198,6 +3199,7 @@ private:
                 grounded_ = true;
                 move_ = Move::Fall;
                 return;
+            case BeamNext::Down: downEnter(true); return;
             case BeamNext::None: break;
         }
         throw std::runtime_error("perch left for a state the host does not run");
@@ -3255,6 +3257,14 @@ private:
         }
         // An LS path entity's packed id (index 0, serial = path index + 1) is its handle.
         void skipPerched(uint64_t handle, float time) override { o->zip_.skipTarget(uint32_t(handle), time); }
+        bool groundFreeRun() override { return o->perchSideExit([&] { return o->groundFreeRunCheck(); }); }
+        bool jumpDown(const st::JumpDownParams& p) override {
+            return o->perchSideExit(
+                [&] { return st::TransitionJumpDownFromLedge(o->tm(), p, o->jumpDownWorld(), o->freeRunLaunchEnv_); });
+        }
+        bool freeRunLaunch() override {
+            return o->perchSideExit([&] { return o->mount_.freeRunLaunch(false, false, false, false, false); });
+        }
         // The mover keeps the rates of the state before the perch.
         msm2::Mat3 turn(const Mat4& hero, const Vec3& facing, bool snap) override {
             for (int i = 0; i < 3; ++i) o->xf_.r[i] = hero.r[i];
@@ -3262,6 +3272,19 @@ private:
             return {xyz(o->xf_.r[0]), xyz(o->xf_.r[1]), xyz(o->xf_.r[2])};
         }
     };
+
+    // The perch's side exits run the ground's TM transitions: a ground jump request comes back as BeamNext::Jump
+    // (GroundEnvImpl::RequestJump in Move::Perch), a pivot or dismount as downNext_, any other taken one is the
+    // free-run mount's SprintMount / vault request.
+    template <class F>
+    bool perchSideExit(F&& transition) {
+        downNext_ = DownNext::None;
+        if (!transition()) return false;
+        if (beamNext_ == BeamNext::Jump) return true;
+        if (downNext_ == DownNext::None) downNext_ = DownNext::Mount;
+        beamNext_ = BeamNext::Down;
+        return true;
+    }
 
     // ---- swing kick (HeroStateMeleeTweakSync, HostSwingKick), entered from the AirDriver windup
 
@@ -4844,7 +4867,7 @@ private:
     StateLines stateLines_;
     BeamHostImpl beamHost_;
     HostBeam::State beamState_ = HostBeam::State::None;  // the perch state the zip manager last saw
-    enum class BeamNext { None, Jump, Fall, Zip, PointLaunch, Ground };  // the exit the perch state took
+    enum class BeamNext { None, Jump, Fall, Zip, PointLaunch, Ground, Down };  // the exit the perch state took
     BeamNext beamNext_ = BeamNext::None;
     HostSlingshot sling_;
     SlingHostImpl slingHost_;

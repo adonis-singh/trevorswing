@@ -98,7 +98,7 @@ struct HostBeam::Impl {
         : tun(std::move(t)), ledges(lw), snap(lw), anim(a), graph(a.heroGraph()), rng(r), finderEnv(*this), path(*this),
           perchEnv(*this), perchCheck(*this), idleEnter(*this), idleMotion(*this), idleCheck(*this), chargeCheck(*this), moveReq(*this), procEnv(*this),
           facing(*this), moveLocal(*this), moveCheck(*this), collEnv(*this), walkoff(*this), localEnv(*this),
-          transPerch(*this), transIdle(*this) {}
+          transPerch(*this), transIdle(*this), sideExit(*this), ledgeExit(*this) {}
 
     float timeInState() const { return float(f->now - enterTime); }
     const tslp::Path* pathOf(uint64_t handle) const {
@@ -469,7 +469,7 @@ struct HostBeam::Impl {
         bool NoSideExit() override { return (m.pathOf(m.ref.handle)->flags >> 8) & 1; }
         bool Walkoff(const Vec3& stick, uint32_t type) override { return st::BeamWalkoff(stick, type, m.walkoff); }
         bool Q12045f0() override { return false; }  // BeamHop 0x12045f0 not ported
-        bool Q1204be0() override { return false; }  // side exits 0x1204be0 not ported
+        bool Q1204be0() override { return st::BeamSideExit(*m.local, *m.f->tm, m.sideExit); }
     };
     template <class Env>
     struct IdleCheckBase : CheckQ<Env> {
@@ -502,8 +502,10 @@ struct HostBeam::Impl {
         }
         bool OtherResolves() override { return m.snap.valid(m.ip.other.handle); }
         double Dt() override { return m.f->dt; }
-        bool Tm340() override { return false; }
-        bool Tm318() override { return false; }
+        bool Tm340() override { return st::TransitionFreeRunLaunchHeld(*m.f->tm, m.f->stickMin, m.ledgeExit); }
+        bool Tm318() override {
+            return st::TransitionJumpDownStick(*m.f->tm, m.f->stickMin, m.f->tracker->charge, m.ledgeExit);
+        }
     };
     // vfa0 0x120b040: the charge-jump request 0x1204780 (moveCheck answers its reads), then false.
     struct IdleCheckQ final : IdleCheckBase<st::BeamIdleCheckEnv> {
@@ -964,6 +966,20 @@ struct HostBeam::Impl {
         float GraphFloat() override { return m.graph.Var(kGraphSync); }
         bool Request(uint32_t cls, const st::LedgeRequestHead& d) override { return m.request(cls, d); }
     } transIdle;
+    // The side exit 0x1204be0's calls and TM vf99 / vf104's.
+    struct SideExitQ final : st::BeamSideExitEnv {
+        Impl& m;
+        explicit SideExitQ(Impl& i) : m(i) {}
+        bool StickGate(const Vec3&) override { return true; }  // 0x144ec00: true without a look component target
+        bool NoSideExit() override { return (m.pathOf(m.ref.handle)->flags >> 8) & 1; }
+        bool GroundFreeRun() override { return m.h->groundFreeRun(); }
+    } sideExit;
+    struct LedgeExitQ final : st::LedgeExitEnv {
+        Impl& m;
+        explicit LedgeExitQ(Impl& i) : m(i) {}
+        bool JumpDown(const st::JumpDownParams& p) override { return m.h->jumpDown(p); }
+        bool FreeRunLaunch() override { return m.h->freeRunLaunch(); }
+    } ledgeExit;
 
     bool transitionIdle(uint64_t entity, float t, uint32_t anim, uint32_t flags, float f40) {
         return st::TransitionBeamIdle(entity, t, anim, flags, f40, tun->ids.beamIdle, transIdle);
@@ -1164,5 +1180,6 @@ lg::Entry HostBeam::nearestPointPerch(Vec3 p) const {
 const st::BeamPathFinder& HostBeam::finder() const { return m_->finder; }
 const st::BeamMoveLocal& HostBeam::moveLocal() const { return m_->ml; }
 const st::BeamIdleProc& HostBeam::idleProc() const { return m_->ip; }
+const st::BeamIdleLocal& HostBeam::idleLocal() const { return m_->il; }
 
 }  // namespace msm2host

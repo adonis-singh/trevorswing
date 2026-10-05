@@ -100,4 +100,20 @@ bool TransitionFreeRunLaunch(TransitionManager& tm, bool b, bool reach, const Ve
 // TM vf102 0x1114d00(tm, a). Writes TM +0xad8 after a launch.
 bool TransitionGroundFreeRun(TransitionManager& tm, bool a, const JumpDownWorld& w, FreeRunLaunchEnv& env);
 
+// The TM calls of vf99 / vf104.
+struct LedgeExitEnv {
+  virtual bool JumpDown(const JumpDownParams& p) = 0;  // tm vf+0x320 TransitionJumpDownFromLedge 0x1113f00
+  virtual bool FreeRunLaunch() = 0;                    // tm vf+0x348 0x1114e70(tm, 0, 0, 0, 0, ledge, 0)
+};
+
+// The gate vf99 and vf104 share: the stick magnitude TM +0x7d4 not under stickMin (global 0x99c181c; NaN passes) and
+// TM +0xaa0 (the free-run hold time the HTM input update 0x113d250 keeps) not under 0.25, or 0.4 with TM +0xa9d set
+// (NaN passes).
+// TM vf99 0x1113e10(tm): through the gate, without TM +0x7c4 bits 4 and 8 and with the tracker's jump charge
+// ([[tm+0x658]+0x250] +0x2fc) at most 0.05 (NaN fails), TransitionJumpDownFromLedge along the TM stick (+0x760) with
+// distance 0.66, anim 0 and no mount, force or run (+0x1b not written).
+bool TransitionJumpDownStick(const TransitionManager& tm, float stickMin, float charge, LedgeExitEnv& env);
+// TM vf104 0x1114df0(tm, ledge): through the gate, the free-run launch 0x1114e70(tm, 0, 0, 0, 0, ledge, 0).
+bool TransitionFreeRunLaunchHeld(const TransitionManager& tm, float stickMin, LedgeExitEnv& env);
+
 }  // namespace msm2::state

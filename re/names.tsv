@@ -480,3 +480,7 @@ f30000	Tracker_BonusCapC	float(trk): lerp(cfg+0xc04, cfg+0xc0c, Sat(sum +0xc of 
 13888e0	HeroStateTraversalDodgeLocal_Gravity	driver vf60: JumpLocal vf60 through 0x145a970; vy -1e-4 when stopped falling
 12f3170	HeroStateJumpOverLedge_WebFarEnd	vf36: platform matrix of +0x498 times local +0x49c
 12f2f90	HeroStateJumpOverLedge_ProcOnEnter	processor vf11: ledge entity +0x498, platform-local point +0x49c
+1204be0	BeamSideExit	BeamIdle/BeamMove side exit: TM stick gate, free-run button, 0xb1f8b70 +0x78 bit 8, stick . forward >= 0.8, <= 1.5 m ahead, TM vf102 (docs/re/abilities/perch.md)
+1113e10	TM_TransitionJumpDownStick	HTM vf99: free-run hold gate, vf100 TransitionJumpDownFromLedge along the stick 0.66 m
+1114df0	TM_TransitionFreeRunLaunchHeld	HTM vf104(tm, ledge): free-run hold gate, vf105 0x1114e70(0,0,0,0,ledge,0)
+1138380	TM_StickGate	!(0.02 >= TM +0x7d4) && 0x144ec00(actor, &TM +0x760)
