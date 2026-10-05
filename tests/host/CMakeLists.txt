@@ -104,3 +104,5 @@ add_test(NAME webropes_host COMMAND webropes_host ${CMAKE_SOURCE_DIR}/data/gta/t
 add_executable(answer_diff answer_diff.cpp ${MSM2HOST}/answers.cpp)
 target_include_directories(answer_diff PRIVATE ${MSM2HOST})
 target_link_libraries(answer_diff PRIVATE msm2port tsrec)
+add_executable(answer_words_test answer_words_test.cpp)
+add_test(NAME answer_words COMMAND answer_words_test)

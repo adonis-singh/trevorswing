@@ -1,12 +1,18 @@
-// answer_diff <recording dir> <answers file>: the answers tse_game --answers logged (msm2host/answers.h) against the
+// answer_diff [--tuning-source FILE] <recording dir> <answers file>: the answers tse_game --answers logged
+// (msm2host/answers.h) against the
 // inputs of the same calls in an MSM2 recording of the same pad script (script frame = recording frame -
 // session.json script_start_frame, as gta/harness/sbs_host.py). Tracker update 0xf2f120: the host's answer of
 // script frame s + 1 against the recorded trk_update call of frame s (the host runs the mover job and the tracker
-// update at the start of the next step, MSM2 late in the same frame). InitAnim 0x132b040: the n-th host call against the n-th recorded call from script
+// update at the start of the next step, MSM2 late in the same frame). With --tuning-source (the host tuning's
+// <tst>.source, gta/plugin/tools/tuning_source.py) the config, setup and tracker blocks compare their 8-byte words
+// through answer_words.h, which proves a differing pointer word the same object (image RVA or same-label dump
+// offset); without it raw. InitAnim 0x132b040: the n-th host call against the n-th recorded call from script
 // frame 0 (the swing may start a frame apart); chase, indoor and axis only where MSM2 asked. TM_TransitionPointLaunch
 // 0x111cb10: the recorded tm_pointlaunch call of the same script frame. WebZip OnEnter 0x1390520: the n-th host
 // zip against the n-th recorded zip_p_enter call, and its swing jump request (TM_TransitionSwingJump from the zip).
 // HeroStateJumpLocal OnEnter 0x12e82d0: each recorded request against the host's nearest one within 3 script frames.
+// Jump rate vf30 0x12dd030 and exit vf27 0x12e9f30 (answers::JumpProbe): the recorded PRE of the same script frame.
+// Every answer kind the log holds is either compared or named as not compared; an unknown kind fails.
 // tse_game's world is
 // GTA's, turned onto the MSM2 hero path, so vectors compare as (horizontal length, y). Prints per answer the first
 // script frame it differs on, both values and how many compared frames differ; the first line names the first
@@ -15,9 +21,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <regex>
+#include <set>
 #include <sstream>
 #include <string>
 #include <tuple>
@@ -25,6 +34,7 @@
 
 #include "../state/tree.h"
 #include "../tracker/update_in.h"
+#include "answer_words.h"
 #include "answers.h"
 #include "msm2/launch_gather.h"
 #include "msm2/launch_select.h"
@@ -88,6 +98,45 @@ struct Report {
       }
     cmp(name, frame, true, "", "");
   }
+  // Byte blocks by 8-byte words, pointer words through the two processes (answer_words.h).
+  void pointerWords(const std::string& name, uint32_t frame, const uint8_t* h, const uint8_t* m, uint32_t size,
+                    answer_words::Matcher& mt) {
+    const answer_words::Block b = mt.block({h, size}, {m, size});
+    Words& w = blocks[name];
+    if (w.frames++ == 0) {
+      w.frame = frame, w.first = b;
+      for (uint32_t off = 0; off < size; off += 4) w.raw += std::memcmp(h + off, m + off, 4) != 0;
+    }
+    if (b.differs.empty()) return cmp(name, frame, true, "", "");
+    const uint32_t off = b.differs[0];
+    char s[64], t[64];
+    std::snprintf(s, sizeof s, "+0x%x %016llx", off, (unsigned long long)answer_words::qword({h, size}, off));
+    std::snprintf(t, sizeof t, "+0x%x %016llx", off, (unsigned long long)answer_words::qword({m, size}, off));
+    cmp(name, frame, false, s, t);
+  }
+  struct Words {
+    uint32_t frames = 0, frame = 0, raw = 0;
+    answer_words::Block first;
+  };
+  std::map<std::string, Words> blocks;
+  // Per pointer-compared block, its first compared frame: the raw differing 4-byte words and what the words became.
+  void printWords() const {
+    for (const auto& [name, w] : blocks) {
+      std::set<std::string> labels(w.first.names.begin(), w.first.names.end());
+      std::string named, differs;
+      for (const std::string& l : labels) named += (named.empty() ? "" : ",") + l;
+      for (size_t i = 0; i < w.first.differs.size() && i < 12; i++) {
+        char b[16];
+        std::snprintf(b, sizeof b, "%s+0x%x", i ? "," : "", w.first.differs[i]);
+        differs += b;
+      }
+      if (w.first.differs.size() > 12) differs += ",...";
+      std::printf("  %-28s words at script frame %u: %u raw 4-byte differences; 8-byte words: %u same image RVA, %u same "
+                  "dump offset (%s), %zu differ%s%s\n",
+                  name.c_str(), w.frame, w.raw, w.first.image, w.first.named, named.c_str(), w.first.differs.size(),
+                  differs.empty() ? "" : " at ", differs.c_str());
+    }
+  }
   void print() const {
     std::vector<std::pair<std::string, Diff>> v(d.begin(), d.end());
     std::stable_sort(v.begin(), v.end(), [](auto& a, auto& b) {
@@ -102,7 +151,61 @@ struct Report {
   }
 };
 
-void tracker(const ts::Recording& rec, uint64_t s0, const std::vector<an::Record>& log) {
+// The host tuning's MSM2 process (gta/plugin/tools/tuning_source.py): image base, the first trk_update call's dumps,
+// and the config and setups tracker_rec::updateIn selects from them.
+struct TuningSource {
+  std::string path;
+  std::deque<std::vector<uint8_t>> bytes;
+  answer_words::Space space;
+  std::span<const uint8_t> config, low, high, fixed;
+};
+
+TuningSource loadTuningSource(const std::string& path) {
+  std::ifstream f(path);
+  std::string line;
+  if (!std::getline(f, line) || line != "TSTSRC01") tracker_rec::fail(("not a tuning source: " + path).c_str(), 0);
+  TuningSource t;
+  t.path = path;
+  while (std::getline(f, line)) {
+    std::istringstream s(line);
+    std::string key, a, b, c;
+    s >> key >> a >> b >> c;
+    if (key == "recording") continue;
+    if (key == "image_base") {
+      t.space.imageBase = std::stoull(a, nullptr, 16);
+    } else if (key == "dump") {
+      std::vector<uint8_t>& v = t.bytes.emplace_back(c.size() / 2);
+      for (size_t i = 0; i < v.size(); i++) v[i] = uint8_t(std::stoul(c.substr(2 * i, 2), nullptr, 16));
+      t.space.dumps[a] = {std::stoull(b, nullptr, 16), v};
+    } else {
+      tracker_rec::fail(("tuning source line: " + line.substr(0, 40)).c_str(), 0);
+    }
+  }
+  auto dump = [&](const std::string& label) {
+    auto it = t.space.dumps.find(label);
+    if (it == t.space.dumps.end()) tracker_rec::fail(("tuning source has no dump " + label).c_str(), 0);
+    return it->second.bytes;
+  };
+  t.config = dump(dump("swflag")[0] ? "swcfg1" : "swcfg0");
+  const auto psp = dump("psp");
+  const uint64_t f28 = ts::at<uint64_t>(psp, 0x60), f48 = ts::at<uint64_t>(psp, 0x80);
+  auto pick = [&](const char* name) { return dump(f48 ? "psf48" : dump("psflag")[0] && f28 ? "psf28" : name); };
+  t.low = pick("psee8"), t.high = pick("psec8"), t.fixed = pick("psf08");
+  return t;
+}
+
+// The call's readable PRE memory dumps by label, in the recording's process.
+answer_words::Space callSpace(const ts::Recording& rec, const ts::Call& c) {
+  answer_words::Space s{rec.image_base, {}};
+  for (const ts::Dump& d : c.pre->dumps) {
+    if (!d.ok || d.kind != 0) continue;
+    for (const ts::DumpDef& def : c.hook->dumps)
+      if (def.id == d.id && def.phase == 0) s.dumps[def.label] = {d.addr, d.data};
+  }
+  return s;
+}
+
+void tracker(const ts::Recording& rec, uint64_t s0, const std::vector<an::Record>& log, const TuningSource* src) {
   std::map<uint32_t, const an::TrackerUpdate*> host;
   uint32_t twice = 0;
   for (auto& r : log)
@@ -135,11 +238,30 @@ void tracker(const ts::Recording& rec, uint64_t s0, const std::vector<an::Record
     rp.f("tm7d4", s, h.tm7d4, m.tm7d4);
     rp.v("tm760", s, h.tm760, m.tm760);
     rp.v("tm740", s, h.tm740, m.tm740);
-    rp.words("config", s, h.config, m.config, an::kSwingConfigSize);
-    rp.words("setup.low", s, h.low, m.low, an::kSetupSize);
-    rp.words("setup.high", s, h.high, m.high, an::kSetupSize);
-    rp.words("setup.fixed", s, h.fixed, m.fixed, an::kSetupSize);
-    rp.words("tracker (state)", s, h.trk, m.trk, msm2::tracker::kTrackerSize);
+    if (src) {
+      // The host blocks are the tuning source's bytes, so that process's addresses are the host side's.
+      auto same = [&](const uint8_t* h, std::span<const uint8_t> v, uint32_t size, const char* what) {
+        if (v.size() < size || std::memcmp(h, v.data(), size))
+          tracker_rec::fail((std::string("host ") + what + " is not the tuning source's: " + src->path).c_str(), s);
+      };
+      same(h.config, src->config, an::kSwingConfigSize, "config");
+      same(h.low, src->low, an::kSetupSize, "setup.low");
+      same(h.high, src->high, an::kSetupSize, "setup.high");
+      same(h.fixed, src->fixed, an::kSetupSize, "setup.fixed");
+      const answer_words::Space ms = callSpace(rec, c);
+      answer_words::Matcher mt(src->space, ms);
+      rp.pointerWords("config", s, h.config, m.config, an::kSwingConfigSize, mt);
+      rp.pointerWords("setup.low", s, h.low, m.low, an::kSetupSize, mt);
+      rp.pointerWords("setup.high", s, h.high, m.high, an::kSetupSize, mt);
+      rp.pointerWords("setup.fixed", s, h.fixed, m.fixed, an::kSetupSize, mt);
+      rp.pointerWords("tracker (state)", s, h.trk, m.trk, msm2::tracker::kTrackerSize, mt);
+    } else {
+      rp.words("config", s, h.config, m.config, an::kSwingConfigSize);
+      rp.words("setup.low", s, h.low, m.low, an::kSetupSize);
+      rp.words("setup.high", s, h.high, m.high, an::kSetupSize);
+      rp.words("setup.fixed", s, h.fixed, m.fixed, an::kSetupSize);
+      rp.words("tracker (state)", s, h.trk, m.trk, msm2::tracker::kTrackerSize);
+    }
     // The MoverStandard words MoverVelocity reads: (+0x2d4 - +0x3c4 [- +0x304]) / +0x44c.
     auto mv = [](const uint8_t* p, uint32_t off) {
       msm2::Vec3 v;
@@ -163,6 +285,11 @@ void tracker(const ts::Recording& rec, uint64_t s0, const std::vector<an::Record
   std::printf("tracker update 0xf2f120: script frames %u-%u (%zu host frames, %u logged twice)\n", lo, hi, host.size(),
               twice);
   rp.print();
+  if (src) {
+    std::printf("  host pointer words: the tuning source %s (image base 0x%llx)\n", src->path.c_str(),
+                (unsigned long long)src->space.imageBase);
+    rp.printWords();
+  }
 }
 
 void initAnim(const ts::Recording& rec, uint64_t s0, const std::vector<an::Record>& log) {
@@ -622,21 +749,116 @@ void jumpEnter(const ts::Recording& rec, uint64_t s0, const std::vector<an::Reco
   rp.print();
 }
 
+// Jump rate HeroStateJump vf30 0x12dd030 (kind JumpRate, hook HeroStateJump_vf30_inputs: proc, graph, clock) and Jump
+// exit JumpLocal vf27 0x12e9f30 (kind JumpExit, hook JumpLocal_vf27_inputs at 0x12e9fa4: proc rax, drv rbx, graph rdi,
+// mover rbp, clock): the first host probe of each script frame against the first recorded call of that frame, over
+// the script frames the host logged. vf27's hook sits after its gate (driver +0x354 not 0xb, 0xc or 0x38 and
+// State_TimeInState 0x3673d70 >= 0.05), the host probe before it, so a host exit probe counts as a call only past the
+// same gate on its own driver and clock. Compared: the fields vf30 / vf27 read (msm2/state_jump_exit.h) at their
+// native offsets in the host's processor and driver copies, mover +0x6dc and Hero50 +0xa0 / +0xa8. The layer-0
+// instance (Handle_Get [cache+0x50]+0x70) is not in these PRE dumps; the clip clock fields are not compared.
+void jumpProbes(const ts::Recording& rec, uint64_t s0, const std::vector<an::Record>& log, an::Kind kind,
+                const char* hook) {
+  const bool exit = kind == an::Kind::JumpExit;
+  std::map<uint32_t, const an::JumpProbe*> host;
+  uint32_t lo = UINT32_MAX, hi = 0, gated = 0;
+  for (auto& r : log) {
+    if (r.kind != kind) continue;
+    if (r.data.size() != sizeof(an::JumpProbe)) tracker_rec::fail("jump probe answer size", r.frame);
+    const auto* p = reinterpret_cast<const an::JumpProbe*>(r.data.data());
+    lo = std::min(lo, r.frame), hi = std::max(hi, r.frame);
+    const uint32_t type = ts::at<uint32_t>(std::span<const uint8_t>(p->driver, sizeof p->driver), 0x354);
+    if (exit && (type - 0xb <= 1 || type == 0x38 || !(float(p->now - p->enteredTime) >= 0.05f))) {
+      gated++;
+      continue;
+    }
+    host.emplace(r.frame, p);
+  }
+  std::map<uint32_t, ts::Call> msm2;
+  for (auto& c : rec.calls(hook))
+    if (c.frame >= s0) msm2.emplace(uint32_t(c.frame - s0), c);
+  std::printf("%s 0x%llx: %zu host frames past the hook's point (%u gated off), %zu recorded, script frames %u-%u\n",
+              hook, (unsigned long long)rec.hook_by_name(hook)->rva, host.size(), gated, msm2.size(), lo, hi);
+  if (lo > hi) return;
+  Report rp;
+  struct Run {
+    uint32_t from, to;
+    const char* side;
+  };
+  std::vector<Run> only;
+  using B = std::span<const uint8_t>;
+  auto f32 = [](B b, uint32_t off) { return ts::at<float>(b, off); };
+  auto u32 = [](B b, uint32_t off) { return ts::at<uint32_t>(b, off); };
+  for (uint32_t s = lo; s <= hi; s++) {
+    auto h = host.find(s);
+    auto m = msm2.find(s);
+    rp.u("called", s, h != host.end(), m != msm2.end());
+    if ((h == host.end()) != (m == msm2.end())) {
+      const char* side = h != host.end() ? "host" : "msm2";
+      if (!only.empty() && only.back().to + 1 == s && only.back().side == side) only.back().to = s;
+      else only.push_back({s, s, side});
+    }
+    if (h == host.end() || m == msm2.end()) continue;
+    const an::JumpProbe& a = *h->second;
+    const ts::Call& c = m->second;
+    const B hp(a.processor, sizeof a.processor), mp = c.pre_dump("proc");
+    rp.u("proc +0x474 flags", s, hp[0x474], mp[0x474]);
+    if (!exit) {
+      rp.u("proc +0x43c type", s, u32(hp, 0x43c), u32(mp, 0x43c));
+      static const struct { uint32_t off; const char* name; } kProc[] = {
+          {0x3b8, "proc +0x3b8"}, {0x3bc, "proc +0x3bc"}, {0x3c0, "proc +0x3c0"}, {0x3c4, "proc +0x3c4"},
+          {0x3c8, "proc +0x3c8"}, {0x3cc, "proc +0x3cc phase limit"}, {0x3d0, "proc +0x3d0"}, {0x3d4, "proc +0x3d4"},
+          {0x3dc, "proc +0x3dc vy"}};
+      for (auto [off, name] : kProc) rp.f(name, s, f32(hp, off), f32(mp, off));
+      continue;
+    }
+    const B hd(a.driver, sizeof a.driver), md = c.pre_dump("drv");
+    rp.u("drv +0x354 type", s, u32(hd, 0x354), u32(md, 0x354));
+    rp.u("drv +0x374", s, hd[0x374], md[0x374]);
+    static const struct { uint32_t off; const char* name; } kDrv[] = {
+        {0x268, "drv +0x268"}, {0x270, "drv +0x270"}, {0x274, "drv +0x274"}, {0x278, "drv +0x278"},
+        {0x284, "drv +0x284"}, {0x288, "drv +0x288"}, {0x294, "drv +0x294"}, {0x298, "drv +0x298"},
+        {0x2a0, "drv +0x2a0"}};
+    for (auto [off, name] : kDrv) rp.f(name, s, f32(hd, off), f32(md, off));
+    rp.f("proc +0x3a4 time to land", s, f32(hp, 0x3a4), f32(mp, 0x3a4));
+    rp.f("mover +0x6dc", s, a.moverLandProbe, f32(c.pre_dump("mover"), 0x6dc));
+    if (!a.hero50Present) tracker_rec::fail("host exit probe without Hero50", s);
+    const B g = c.pre_dump("graph");
+    rp.u("Hero50 +0xa0", s, a.hero50A0 & 0xff, g[0xa0]);
+    rp.u("Hero50 +0xa8", s, a.hero50A8 & 0xff, g[0xa8]);
+  }
+  rp.print();
+  for (const Run& r : only) std::printf("  called by %s only: script frames %u-%u\n", r.side, r.from, r.to);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 3) {
-    std::fprintf(stderr, "usage: answer_diff <recording dir> <answers file>\n");
+  std::vector<std::string> args(argv + 1, argv + argc);
+  std::optional<TuningSource> src;
+  if (args.size() == 4 && args[0] == "--tuning-source") {
+    src = loadTuningSource(args[1]);
+    args.erase(args.begin(), args.begin() + 2);
+  }
+  if (args.size() != 2) {
+    std::fprintf(stderr, "usage: answer_diff [--tuning-source <tst>.source] <recording dir> <answers file>\n");
     return 2;
   }
-  const std::string dir = argv[1];
+  const std::string dir = args[0];
   const uint64_t s0 = scriptStart(dir);
-  const std::vector<an::Record> log = an::read(argv[2]);
+  const std::vector<an::Record> log = an::read(args[1]);
   const ts::Recording rec = ts::Recording::load(
       dir, {"trk_update", "fn_132b040", "anim_ia_chase", "anim_ia_indoor", "anim_ia_axis", "tm_pointlaunch", "sph_input",
-            "zip_p_enter", "TM_TransitionSwingJump", "HeroStateJumpLocal_OnEnter", "gt_gather"});
+            "zip_p_enter", "TM_TransitionSwingJump", "HeroStateJumpLocal_OnEnter", "gt_gather",
+            "HeroStateJump_vf30_inputs", "JumpLocal_vf27_inputs"});
   std::printf("answer_diff %s (script frame 0 = recording frame %llu), %zu answers\n", dir.c_str(),
               (unsigned long long)s0, log.size());
+  std::map<an::Kind, uint32_t> kinds;
+  for (const an::Record& r : log) {
+    if (uint32_t(r.kind) < 1 || uint32_t(r.kind) > uint32_t(an::Kind::JumpExit))
+      tracker_rec::fail("unknown answer kind", r.frame);
+    kinds[r.kind]++;
+  }
   uint32_t coverageFailures = 0;
   auto captured = [&](const char* hook) {
     if (rec.hook_by_name(hook)) return true;
@@ -646,7 +868,7 @@ int main(int argc, char** argv) {
   };
   //An absent hook is distinct from a captured hook with zero calls. Keep
   //available original boundaries readable without inventing missing answers.
-  if (captured("trk_update")) tracker(rec, s0, log);
+  if (captured("trk_update")) tracker(rec, s0, log, src ? &*src : nullptr);
   const bool hasInit = captured("fn_132b040");
   for (const char* hook : {"anim_ia_chase", "anim_ia_indoor", "anim_ia_axis"}) captured(hook);
   if (hasInit) initAnim(rec, s0, log);
@@ -656,6 +878,13 @@ int main(int argc, char** argv) {
   if (captured("zip_p_enter")) zipEnter(rec, s0, log);
   if (captured("TM_TransitionSwingJump")) zipExit(rec, s0, log);
   if (captured("HeroStateJumpLocal_OnEnter")) jumpEnter(rec, s0, log);
+  for (auto [kind, hook] : {std::pair{an::Kind::JumpRate, "HeroStateJump_vf30_inputs"},
+                            std::pair{an::Kind::JumpExit, "JumpLocal_vf27_inputs"}}) {
+    if (captured(hook)) jumpProbes(rec, s0, log, kind, hook);
+    else std::printf("  %u host records of answer kind %u not compared\n", kinds[kind], uint32_t(kind));
+  }
+  std::printf("CameraCollision 0x334a440 (answer kind 9): %u host records, not compared by answer_diff\n",
+              kinds[an::Kind::CameraCollision]);
   std::printf("answer_diff: %u missing-hook coverage failures, %llu numerical differences\n", coverageFailures,
               static_cast<unsigned long long>(numericFailures));
   return coverageFailures || numericFailures ? 1 : 0;

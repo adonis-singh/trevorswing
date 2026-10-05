@@ -184,9 +184,15 @@ def answers(gdir: Path, name: str) -> list[str]:
     return answer_diff(cfg, out / "answers.bin")
 
 
+# The MSM2 process the host tuning (data/gta/tuning/high_swings.tst) was copied from: answer_diff names the host's
+# pointer words through it (gta/plugin/tools/tuning_source.py).
+TUNING_SOURCE = sbs_host.ROOT / "data/gta/tuning/high_swings.tst.source"
+
+
 def answer_diff(cfg: dict, log: Path) -> list[str]:
-    res = subprocess.run([sbs_host.HEAVY, str(sbs_host.HEAD_BUILD / "tests/host/answer_diff"),
-                          str(sbs_host.ROOT / cfg["msm2"]), str(log)], check=True, capture_output=True, text=True)
+    res = subprocess.run([sbs_host.HEAVY, str(sbs_host.HEAD_BUILD / "tests/host/answer_diff"), "--tuning-source",
+                          str(TUNING_SOURCE), str(sbs_host.ROOT / cfg["msm2"]), str(log)], check=True,
+                         capture_output=True, text=True)
     return res.stdout.splitlines()
 
 
