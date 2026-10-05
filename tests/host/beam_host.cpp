@@ -16,7 +16,9 @@
 //   walk:   every perch type, idleEntry on the point with ground (a half plane at the point's height) on the path's
 //           +side and the stick pushed fully that way: HeroBeamCollision finds the +side clear and BeamIdle walks off
 //           into HeroStateRun (type 0x18, speed 0.4, toward the stick) after sideWalkoffInputTime, unless the path
-//           has no side exit (flags bit 8), where the hero stays perched for the 200 frames.
+//           has no side exit (flags bit 8), where the hero stays perched for the 200 frames, or is a point perch
+//           (type 4: TransitionBeamIdle's charge, so BeamIdle's mode 4, an along mode; without NextBeam the along end
+//           has no walk-off), where the hero stays perched until the host's ground jump from 2 s in BeamIdle.
 //   crouch: every perch type, idleEntry on the point for 260 frames, the traversal tracker's charge
 //           (BeamFrame::charge) rising from frame 40 to 74 and from frame 100 on, 0 in between: BeamIdle's vfa0
 //           requests HeroStateBeamIdleChargeJump, the spent charge goes back to BeamIdle (TransitionBeamIdle anim
@@ -214,7 +216,7 @@ struct Pad final : msm2host::TmInputHost {
 enum class Kind { Air, Jump, Charge, Idle, Walk, Move, Crouch, Side, Drop };
 
 struct Stats {
-  uint64_t runs[9] = {}, sideExits = 0, sideLong = 0, drops = 0, sideNoExit = 0, handoffs = 0, falls = 0, jumps = 0, walkoffs = 0, noSideExit = 0, moves = 0, moveEntries = 0;
+  uint64_t runs[9] = {}, sideExits = 0, sideLong = 0, drops = 0, sideNoExit = 0, handoffs = 0, falls = 0, jumps = 0, walkoffs = 0, noSideExit = 0, alongEnd = 0, moves = 0, moveEntries = 0;
   uint64_t shortPaths = 0, endWalkoffs = 0, turns = 0, crouches = 0, impacts[3] = {};
   int firstCrouch = 1000, lastCrouch = -1;
   uint64_t kinds[8] = {};
@@ -532,6 +534,11 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, const c
           s.noSideExit++;
           continue;
         }
+        if (path.perch_type == 4) {
+          if (h.runs || h.falls) fail(i, what, "walked off a point perch");
+          s.alongEnd++;
+          continue;
+        }
         if (!left || h.runs != 1) fail(i, what, "no walk-off");
         if (h.runReq.type != 0x18 || h.runReq.speed != 0.4f || dist(h.runReq.dir, tm.stick) != 0.0f)
           fail(i, what, "walk-off request");
@@ -585,7 +592,7 @@ int main(int argc, char** argv) {
               (unsigned long long)s.sideNoExit);
   std::printf("beam_host: %llu air, %llu jump, %llu charge, %llu idle, %llu walk, %llu move and %llu crouch scenarios (kinds "
               "1/3/4: %llu/%llu/%llu), %llu hand-offs to BeamIdle, %llu drops to fall, %llu jumps, %llu walk-offs (%llu "
-              "paths without side exit stay), hero at most %.4f m from the perch point in BeamIdle, %llu moves back "
+              "paths without side exit stay, %llu point perches jump), hero at most %.4f m from the perch point in BeamIdle, %llu moves back "
               "in BeamIdle with %llu BeamMove entries (walks %.2f..%.2f m, %llu turning onto the finder's next entry), %llu walk off the end, %llu short paths "
               "stay, %llu crouches (ChargeJump from frame %d..%d, the loop, back to BeamIdle, the jump out of it), pose bytes equal "
               "over two runs; perch impact shake in %llu/%llu air, %llu/%llu jump, %llu/%llu charge scenarios\n",
@@ -594,7 +601,7 @@ int main(int argc, char** argv) {
               (unsigned long long)s.runs[6],
               (unsigned long long)s.kinds[1], (unsigned long long)s.kinds[3], (unsigned long long)s.kinds[4],
               (unsigned long long)s.handoffs, (unsigned long long)s.falls, (unsigned long long)s.jumps,
-              (unsigned long long)s.walkoffs, (unsigned long long)s.noSideExit, s.worstHold,
+              (unsigned long long)s.walkoffs, (unsigned long long)s.noSideExit, (unsigned long long)s.alongEnd, s.worstHold,
               (unsigned long long)s.moves, (unsigned long long)s.moveEntries, s.shortestWalk, s.longestWalk,
               (unsigned long long)s.turns, (unsigned long long)s.endWalkoffs, (unsigned long long)s.shortPaths,
               (unsigned long long)s.crouches, s.firstCrouch, s.lastCrouch, (unsigned long long)s.impacts[0],

@@ -164,7 +164,9 @@ graph float 0x67421fec synced to bit 5 (bit 6 = bit 5), the four look variables 
 0x3bff28c9 (negative: 1e30) into +0x194 / +0x198. Without one: 0xf32780, the same graph float and bit, the event
 times on layer 0's instance. Then the hand IK 0x12031f0 (plain, holdDist < 0.03), mover +0x154 |= 4 (| 1 << 26 with
 +0x44), 0xfbb0a0, 0x115ca20(3), 0x115cbb0(1), fallSpeed = min(mover vy, 0), [cache+0x98] +0x6c, mode -1 or (charge)
-the perch target's ([cache+0x278] +0x7c, component +0x87); modes 7 / 8 clear [cache+0x2a8] +0x88 bit 3 and set
+the perch target's ([cache+0x278] +0x7c, component +0x87: +0x48 is the perch ref the base OnEnter 0x12182b0 has just
+set from the request, the one the Local's +0x140 points at, so the mode is the perched path's own +0x87; the host
+answers its LS path's perch_type, 4 on point perches as on every Peter opening); modes 7 / 8 clear [cache+0x2a8] +0x88 bit 3 and set
 0x28ce990(0x4548da6, 0xa3460509 / 0xc5de725a). Oracle `state_beam_enter_oracle` (every engine call stubbed into a call
 log): 1,000,000 cases, 0 mismatches; 23 of 24 mutations caught (the survivor drops a test the exe repeats).
 
@@ -303,7 +305,9 @@ OnExit (the air OnExit is not hosted; the launch's runs after).
 all hand over to BeamIdle within 3 s; 2,942 direct BeamIdle entries; the hero stays on the perch point (0.0000 m)
 until the ground jump (type 3 or 0x1c on point perches, flags 0x106 / 0x104); 15 short-ledge drops to fall over
 the idle and move scenarios, each with both finder sides at most 0.5 m (13 on nearly vertical paths, whose samples
-are horizontally short: BeamBaseLocalBatchA's timer); byte-identical over two runs. PerchEnter's own jump (0x134e780): 1,417 shallow entries (0.2 m above, 0.45 m back, the
+are horizontally short: BeamBaseLocalBatchA's timer); byte-identical over two runs. Walk scenario (stick to the
++side over ground): 1,525 line-perch walk-offs; the 1,417 point perches (BeamIdle mode 4 from the perch target, an along
+mode with no NextBeam in LS) have no walk-off and stay until the ground jump. PerchEnter's own jump (0x134e780): 1,417 shallow entries (0.2 m above, 0.45 m back, the
 stick along the path) leave PerchEnter when it is ready (frame 8: the entry clip's minPhaseTime 0.234 s, event
 0x3bff28c9) with type 0x1e flags 5 when A was pressed on frames 2-3, and with the charge jump 0x1c / 0x104 without a
 press. The gate 0x29deee0 reads a jump history that starts at PerchEnter's entry (its window TimeInState - 0.05, at

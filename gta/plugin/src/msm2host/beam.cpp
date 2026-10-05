@@ -392,7 +392,13 @@ struct HostBeam::Impl {
         void Q115cbb0(uint32_t) override {}
         Vec3 MoverVelocity() override { return m.f->moverVel; }
         void CameraHint(uint32_t) override {}
-        bool PerchTargetMode(uint8_t*) override { return false; }  // STAND-IN: [cache+0x278] perch target
+        // [cache+0x278] +0x7c is the handle of the perch target's ref at +0x48, which BaseEnter just set from the
+        // request (0x12182b0 SetRef on [proc+0x100], the same ref the Local's +0x140 points at, 0x1218fb0).
+        bool PerchTargetMode(uint8_t* mode) override {
+            const tslp::Path* p = m.pathOf(m.ref.handle);
+            if (p) *mode = p->perch_type;
+            return p != nullptr;
+        }
         void ClearCrawlFlag() override {}
         void GraphReset() override { m.graph.Restart(0); }
         uint8_t ActorF2f7e0() override { return 0; }

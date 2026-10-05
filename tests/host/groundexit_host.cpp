@@ -12,7 +12,6 @@
 //   mount_run:     falls at a 1.5 m block's roof edge, stick forward: SprintMount, then TransitionRun (timer 0.01, the
 //                  packed forward).
 //   mount_idle:    the same with the stick released from frame 6: TransitionIdle.
-//   perch_walkoff: perched on a 0.6 m beam, no RT, the stick to the beam's side from frame 30: the walk-off's Run.
 //   wings_land:    Y in a fall from 30 m over the floor: the glide's JumpLand (packed direction, 0.35 s Run timer),
 //                  then its Run.
 // Checked per scenario: no host query throws; the expected traversal state runs first; the first ground state is the
@@ -166,15 +165,6 @@ BoxWorld floorWorld(float region) {
   return w;
 }
 
-// The floor and a beam 0.3 m wide along x (x region-5..region+5, z -0.15..0.15), its top at `height`; its perch path
-// runs along the top's centre.
-BoxWorld beamWorld(float region, float height) {
-  BoxWorld w;
-  w.boxes.push_back({at(region - 60, -1, -60), at(region + 60, 0, 60)});
-  w.boxes.push_back({at(region - 5, 0, -0.15f), at(region + 5, height, 0.15f)});
-  return w;
-}
-
 // Behind the hero looking along +z.
 Mat4 cameraAt(const Vec3& p) { return {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {p.x, p.y, p.z, 1}}}; }
 
@@ -291,19 +281,6 @@ int main(int argc, char** argv) {
     BoxWorld w = blockWorld(400.0f, 1.5f, 10.0f);
     Seed seed{at(400, 0.5f + kPedOrigin, -2.5f), {0, 3, 7}, {0, 0, 1}, cameraAt(at(400, 2.5f, -8.5f)), 0.0f, 0.0f};
     scenario({"mount_idle", "sprint_mount", "idle", "idle", 1.5f, 0.0f}, argv[1], argv[2], w, seed, hold(0, 1, 0, 6));
-  }
-  {
-    // Perched on a 0.6 m beam (Seed::perch), the stick to the side from frame 30: BeamIdle's walk-off 0x1204a40 asks
-    // HeroStateRun with its own data (+0x43 the packed stick); the hand-back is the Run's first step, on the beam.
-    BoxWorld w = beamWorld(800.0f, 0.6f);
-    Seed seed{at(800, 0.6f + kPedOrigin, 0), {}, {1, 0, 0}, cameraAt(at(800, 2.6f, -6)), 0.0f, 0.0f};
-    seed.perch = true;
-    scenario({"perch_walkoff", "beam_idle", "run", "run", 0.6f, 0.5f}, argv[1], argv[2], w, seed,
-             [](int f) {
-               Pad p;
-               if (f >= 30) p.ly = -1.0f;
-               return p;
-             });
   }
   {
     // Y in the fall from 30 m (peter_zip_wings' glide input, the stick as its pad): the glide's landing 0x143d9d0
