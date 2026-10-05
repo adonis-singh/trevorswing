@@ -13,7 +13,8 @@ spot_pipeline.py: claude-sbs's perch pipeline on this worktree; sheet.py: contac
 - Specs: hook/specs/present_reference/answer.spec (dev/peter_fall_answer_1004's 37-hook union), testset/perch.spec,
   testset/input.spec, present_reference/input.spec (at_input 0x113d250 TM + clock, ia_axis 0x348aad0 every caller),
   testset/camera.spec (claude-airfix's perched camera idle time): 326 hooks, the game runs at ~58 fps.
-- Holds no lock between takes. Next: see the table below for which references remain.
+- Holds no lock. All 11 perch configs (and peter_fall_landing_perch) point at present-mapped takes (table below);
+  the old references stay. Unchosen and failed takes were deleted. Open: claude-sbs re-runs these configs (GTA).
 
 ## 2026-10-05
 
@@ -44,6 +45,7 @@ the same perch with sbs_spot's formula, which keeps Trevor's start facing; it fa
 | peter_slingshot_perch | dev/peter_slingshot_ref_1005 | 913 | equal | 440 -> 827 | 322.8 -> 322.8 |
 | web_wings_perch | dev/web_wings_ref_1005c | 957 | equal to 8.98 s (WebZip after the wall-run jump where the old take wall-runs again; best of 5) | 560 -> 726 | 128.3 -> 128.9 |
 | peter_wallcrawl_perch | dev/peter_wallcrawl_ref_1005 | 569 | equal | 380 -> 539 | 286.6 -> 278.5 (his jump leaves the perch 8.1 deg differently; perch tangent and facing turned together) |
+| peter_air_tricks_perch | dev/peter_air_tricks_ref_1005c | 896 | equal (second take) | 700 -> 809 | 257.4 -> 256.2 |
 
 peter_fall_landing_perch: dev/peter_fall_answer_1004 had no pc_bil_check, so its heading was the older tangent +
 perch_takeoff_deg 73.14 (Trevor faced along the perch line, 89.9). With the new take's perch tangent sbs_spot orients the
