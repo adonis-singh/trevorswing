@@ -14,7 +14,7 @@ import open3d as o3d
 
 import gta_collision as gc
 
-RENDERS = gc.REPO / "data" / "gta" / "renders"
+RENDERS = gc.DATA / "renders"
 TOP_Z = 2000.0
 
 
@@ -172,6 +172,8 @@ def main():
     print(f"scene: {ntri} default-state triangles")
     xs, ys, z, tri = heightmap(scene, tri_ids, region)
     np.savez_compressed(gc.COLLISION_DIR / "heightmap_1m.npz", x=xs, y=ys, z=z, tri=tri)
+    if sys.argv[1:] == ["heightmap"]:  # a whole-map tile (run_world.sh): the downtown landmarks and views do not apply
+        return
     report = landmark_report(col, xs, ys, z, tri)
     (RENDERS / "landmarks.json").write_text(json.dumps(report, indent=1))
     for k, v in report.items():

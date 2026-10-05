@@ -1,12 +1,15 @@
 """Loader for data/gta/collision (written by volumes/cwextract). See volumes/README.md for the format."""
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
 REPO = Path(__file__).resolve().parent.parent
-COLLISION_DIR = REPO / "data" / "gta" / "collision"
+# The pipeline's data directory: data/gta, or one tile's directory of the whole-map run (run_world.sh).
+DATA = Path(os.environ.get("TS_GTA_DATA", REPO / "data" / "gta"))
+COLLISION_DIR = DATA / "collision"
 
 MAP_MOVER = 1 << 2
 FOLIAGE = 1 << 19

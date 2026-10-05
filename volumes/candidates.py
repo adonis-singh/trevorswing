@@ -28,7 +28,7 @@ import gta_collision as gc
 import tiers as tr
 from gen_volumes_v1 import TREE_RX
 
-F = gc.REPO / "data" / "gta" / "features"
+F = gc.DATA / "features"
 VEG_RX = re.compile(r"(^|_)(bush|veg|shrub)", re.I)
 MIN_DROP = 6.0
 MIN_FACE = 3.0
