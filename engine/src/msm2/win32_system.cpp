@@ -371,6 +371,8 @@ void RegisterWin32System(std::map<std::string,Win32Handler>& h) {
         c.ret(c.win.objects().add(o));c.win.setLastError(0);});
     D("winhttp.dll","WinHttpCloseHandle",[](Win32Call& c){
         const bool ok=c.win.objects().close(c.arg(0));c.win.setLastError(ok?0:6);c.ret(ok);});
+    // AreFileApisANSI: kernelbase's !oem_file_apis (no SetFileApisToOEM on this platform)
+    D("kernel32.dll","AreFileApisANSI",[](Win32Call& c){c.ret(1);});
     // ---- COM ----
     D("ole32.dll","CoInitializeEx",[](Win32Call& c){c.ret(Win32CoInitializeEx());});
     D("ole32.dll","CoUninitialize",[](Win32Call&){});

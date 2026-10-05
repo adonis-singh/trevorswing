@@ -49,3 +49,8 @@ tse_lift_module(cfgmgr32lifted fafa0 2 "Translating cfgmgr32.dll (lift.py)"
                 ${CMAKE_CURRENT_SOURCE_DIR}/module.sh ${TSE_WINE_DLL_DIR}/cfgmgr32.dll)
 tse_lift_module(setupapilifted f8110 4 "Translating setupapi.dll (lift.py)"
                 ${CMAKE_CURRENT_SOURCE_DIR}/module.sh ${TSE_WINE_DLL_DIR}/setupapi.dll)
+# The install's HBAO+ (GFSDK_SSAO_D3D11.win64.dll, a static import of Spider-Man2.exe that render init calls;
+# MSVC-built, imports only KERNEL32; coordinator 2026-10-05: translated as a module)
+set(TSE_MSM2_GAME_DIR "$ENV{HOME}/Games/MSM2" CACHE PATH "Marvel's Spider-Man 2 install (Spider-Man2.exe and its DLLs)")
+tse_lift_module(gfsdkssaolifted f10eb 2 "Translating GFSDK_SSAO_D3D11.win64.dll (lift.py)"
+                ${CMAKE_CURRENT_SOURCE_DIR}/module.sh ${TSE_MSM2_GAME_DIR}/GFSDK_SSAO_D3D11.win64.dll)

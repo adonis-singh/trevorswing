@@ -17,7 +17,7 @@ uint8_t* Msm2ModuleImage::Map(uint64_t bytes,uint64_t& mapped) {
     return reinterpret_cast<uint8_t*>(aligned);
 }
 Msm2ModuleImage::Msm2ModuleImage(const std::string& gameDir)
-    :bytes_(msm2::assets::InstalledImage(gameDir).imageBytes()),mapped_(0),base_(Map(bytes_,mapped_)),
+    :gameDir_(gameDir),bytes_(msm2::assets::InstalledImage(gameDir).imageBytes()),mapped_(0),base_(Map(bytes_,mapped_)),
      installed_(gameDir,uint64_t(uintptr_t(base_))) {
     installed_.load(base_);
 }
@@ -28,7 +28,7 @@ uint8_t* Msm2ModuleImage::MapAt(uint64_t base,uint64_t bytes,uint64_t& mapped) {
     return static_cast<uint8_t*>(m);
 }
 Msm2ModuleImage::Msm2ModuleImage(const std::string& gameDir,uint64_t base)
-    :bytes_(msm2::assets::InstalledImage(gameDir).imageBytes()),mapped_(0),
+    :gameDir_(gameDir),bytes_(msm2::assets::InstalledImage(gameDir).imageBytes()),mapped_(0),
      base_(base?MapAt(base,bytes_,mapped_):Map(bytes_,mapped_)),installed_(gameDir,uint64_t(uintptr_t(base_))) {
     installed_.load(base_);
 }

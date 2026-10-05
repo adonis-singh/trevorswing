@@ -1063,7 +1063,9 @@ class Lifter:
               f"of = (((aa ^ bb) & (aa ^ rr)) >> {bits - 1}) & 1; "
               + self.flags_logic("rr", bits) + f" {advance}g[7] += {bits // 8}; --g[1]; if ({stop}) break; }}")
             return
-        if m == "mfence":
+        if m in ("mfence", "sfence"):
+            # sfence orders stores (non-temporal ones; the translation's stores are ordinary): a full fence is a
+            # stronger ordering with the same results (GFSDK_SSAO_D3D11.win64.dll 0x28f5b)
             E("simd::mfence();")
             return
         if m == "clflush":
@@ -1189,6 +1191,10 @@ class Lifter:
             fn, n = {"pextrb": ("simd::extract_epi8", 15), "pextrw": ("simd::extract_epi16", 7),
                      "pextrd": ("simd::extract_epi32", 3)}[m]
             E(self.iwrite(i, d, f"static_cast<uint64_t>(static_cast<uint32_t>({fn}<{k.imm & n}>(simd::castps_si128({self.xreg(s)}))))"))
+            return
+        if m == "pcmpistri":
+            d, s, k = ops
+            E(f"g[1] = liftPcmpistri({self.xreg(d)}, {self.xsrc128(i, s)}, {k.imm & 0xff}, cf, zf, sf, of, pf);")
             return
         if m == "ptest":
             d, s = ops
@@ -2292,6 +2298,11 @@ class Lifter:
             if self.im.section_of(t) != ".text":
                 raise SystemExit(f"call through 0x{slot:x} at 0x{rva:x}: its value 0x{t:x} is not code")
             j = next(self.md.disasm(self.im.bytes(t, 16), BASE + t))
+            while j.mnemonic == "jmp" and j.operands[0].type == x86.X86_OP_IMM:
+                # an incremental-linking thunk (an MSVC DLL's ILT: GFSDK_SSAO_D3D11.win64.dll's dispatch pointer
+                # 0x184020 -> 0x1a5f -> _guard_dispatch_icall_nop)
+                t = j.operands[0].imm - BASE
+                j = next(self.md.disasm(self.im.bytes(t, 16), BASE + t))
             if is_ret(j):
                 return "(void)0;"
             if j.mnemonic == "jmp" and j.op_str == "rax" and self.prog.open_sites:
@@ -2675,7 +2686,11 @@ _PROGRAM = None
 
 
 def _lift_one(f):
-    return _PROGRAM.lift_one(f)
+    # a pool worker that exits (SystemExit is not an Exception to multiprocessing) leaves the pool waiting forever
+    try:
+        return _PROGRAM.lift_one(f)
+    except SystemExit as failure:
+        raise RuntimeError(str(failure)) from None
 
 
 if __name__ == "__main__":

@@ -265,6 +265,9 @@ Msm2Win32::Msm2Win32(Msm2Process& process,PlatformSync& sync,std::string moduleP
     for(const char* dll:{"ucrtbase","vcruntime140","msvcp140","cfgmgr32","setupapi"})
         loadPeModule(std::string(dll)+".dll",std::string(TSE_WINE_DLL_DIR)+"/"+dll+".dll",
                      std::string(libs?libs:TSE_MSM2_MODULE_LIBS)+"/lib"+dll+"lifted.so");
+    // the install's HBAO+, a static import render init calls (MSVC-built, KERNEL32 only), translated
+    loadPeModule("gfsdk_ssao_d3d11.win64.dll",image_.gameDir()+"/GFSDK_SSAO_D3D11.win64.dll",
+                 std::string(libs?libs:TSE_MSM2_MODULE_LIBS)+"/libgfsdkssaolifted.so");
 }
 
 // An import "dll!name" as the loader binds it: a loaded module's export (its forwarder followed; the

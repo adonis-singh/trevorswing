@@ -222,6 +222,82 @@ __attribute__((target("sse4.1"))) inline simd::f32x4 liftDpps(simd::f32x4 a, sim
 #endif
 inline bool parity8(uint8_t v) { return !__builtin_parity(v); }
 
+
+// PCMPISTRI (Intel SDM: PCMPxSTRx with implicit lengths): a and b are the two operands, imm the control byte; the
+// index into ecx and CF (IntRes2 != 0), ZF (b has a null element), SF (a has one), OF (IntRes2 bit 0); AF = PF = 0.
+inline uint32_t liftPcmpistri(simd::f32x4 av, simd::f32x4 bv, uint8_t imm, bool& cf, bool& zf, bool& sf, bool& of, bool& pf) {
+  uint8_t a[16], b[16];
+  simd::storeu_ps(reinterpret_cast<float*>(a), av);
+  simd::storeu_ps(reinterpret_cast<float*>(b), bv);
+  const bool words = imm & 1, signed_ = imm & 2;
+  const int n = words ? 8 : 16;
+  auto element = [&](const uint8_t* v, int k) -> int32_t {
+    if (words) {
+      const uint16_t u = uint16_t(v[2 * k] | v[2 * k + 1] << 8);
+      return signed_ ? int32_t(int16_t(u)) : int32_t(u);
+    }
+    return signed_ ? int32_t(int8_t(v[k])) : int32_t(v[k]);
+  };
+  int la = n, lb = n;
+  for (int k = 0; k < n; ++k) if (element(a, k) == 0) { la = k; break; }
+  for (int k = 0; k < n; ++k) if (element(b, k) == 0) { lb = k; break; }
+  bool bool_res[16][16];  // [i over a][j over b]
+  const int aggregation = (imm >> 2) & 3;
+  for (int i = 0; i < n; ++i)
+    for (int j = 0; j < n; ++j) {
+      const bool ai = i < la, bj = j < lb;
+      const int32_t x = element(a, i), y = element(b, j);
+      bool r;
+      switch (aggregation) {
+        case 0:  // equal any
+        case 3:  // equal ordered
+          r = ai && bj ? x == y : (aggregation == 3 ? (!ai) : false);
+          break;
+        case 1:  // ranges: a holds (low, high) pairs
+          r = ai && bj ? ((i & 1) ? y <= x : y >= x) : false;
+          break;
+        default:  // equal each
+          r = ai && bj ? x == y : (!ai && !bj);
+          break;
+      }
+      bool_res[i][j] = r;
+    }
+  uint32_t res1 = 0;
+  for (int j = 0; j < n; ++j) {
+    bool r = false;
+    switch (aggregation) {
+      case 0:
+        for (int i = 0; i < n; ++i) r = r || bool_res[i][j];
+        break;
+      case 1:
+        for (int i = 0; i + 1 < n; i += 2) r = r || (bool_res[i][j] && bool_res[i + 1][j]);
+        break;
+      case 2:
+        r = bool_res[j][j];
+        break;
+      default: {
+        r = true;
+        for (int i = 0, k = j; i < n - j; ++i, ++k) r = r && bool_res[i][k];
+        break;
+      }
+    }
+    if (r) res1 |= 1u << j;
+  }
+  uint32_t res2 = res1;
+  switch ((imm >> 4) & 3) {
+    case 1: res2 = ~res1 & ((1u << n) - 1); break;
+    case 3: res2 = res1 ^ (((1u << lb) - 1)); break;
+    default: break;
+  }
+  cf = res2 != 0;
+  zf = lb < n;
+  sf = la < n;
+  of = res2 & 1;
+  pf = false;
+  if (!res2) return uint32_t(n);
+  return (imm & 0x40) ? uint32_t(31 - __builtin_clz(res2)) : uint32_t(__builtin_ctz(res2));
+}
+
 // CRT memory functions on GTA addresses, byte by byte through P() (memmove semantics for overlaps).
 inline uint64_t liftMemmove(uint64_t d, uint64_t s, uint64_t n) {
     if (d < s)

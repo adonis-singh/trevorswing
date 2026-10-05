@@ -839,7 +839,7 @@ add_test(NAME d3d12_recorder_test COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/game
 # The MSM2 program: Spider-Man2.exe's translated code (port/lifted) on this host's Win32 platform.
 enable_language(ASM)
 # The translations as shared libraries, built on request; the platform opens them at run time (msm2::lifted::Library).
-foreach(lib msm2lifted ucrtbaselifted vcruntime140lifted msvcp140lifted cfgmgr32lifted setupapilifted)
+foreach(lib msm2lifted ucrtbaselifted vcruntime140lifted msvcp140lifted cfgmgr32lifted setupapilifted gfsdkssaolifted)
   add_library(${lib} SHARED EXCLUDE_FROM_ALL $<TARGET_OBJECTS:${lib}_objects> ${TSE_WINE_MATH} ../port/math/crt.cpp
               src/core/lifted/crt.cpp)
   target_include_directories(${lib} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../port/include ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -861,5 +861,5 @@ target_link_libraries(tse_msm2_program PRIVATE tse_msm2_win32)
 add_executable(tse_msm2_program_oracle EXCLUDE_FROM_ALL src/msm2/program_oracle.cpp)
 target_link_libraries(tse_msm2_program_oracle PRIVATE tse_msm2_win32)
 target_compile_definitions(tse_msm2_program_oracle PRIVATE TSE_MSM2_LIFT_DIR="${CMAKE_BINARY_DIR}/port/lifted/msm2lifted")
-add_dependencies(tse_msm2_program msm2lifted ucrtbaselifted vcruntime140lifted msvcp140lifted cfgmgr32lifted setupapilifted)
-add_dependencies(tse_msm2_program_oracle msm2lifted ucrtbaselifted vcruntime140lifted msvcp140lifted cfgmgr32lifted setupapilifted)
+add_dependencies(tse_msm2_program msm2lifted ucrtbaselifted vcruntime140lifted msvcp140lifted cfgmgr32lifted setupapilifted gfsdkssaolifted)
+add_dependencies(tse_msm2_program_oracle msm2lifted ucrtbaselifted vcruntime140lifted msvcp140lifted cfgmgr32lifted setupapilifted gfsdkssaolifted)

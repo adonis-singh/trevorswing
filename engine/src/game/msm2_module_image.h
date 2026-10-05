@@ -18,12 +18,14 @@ public:
     Msm2ModuleImage(const Msm2ModuleImage&)=delete;
     Msm2ModuleImage& operator=(const Msm2ModuleImage&)=delete;
     uint8_t* base() const {return base_;}
+    const std::string& gameDir() const {return gameDir_;}  // the install (Spider-Man2.exe and its DLLs)
     uint64_t bytes() const {return bytes_;}
     uint8_t* at(uint32_t rva,uint32_t count) const;  // the module's storage at rva (fails outside the image)
     msm2::assets::InstalledImage& installed() {return installed_;}  // installed values relocated to base()
 private:
     static uint8_t* Map(uint64_t bytes,uint64_t& mapped);
     static uint8_t* MapAt(uint64_t base,uint64_t bytes,uint64_t& mapped);
+    std::string gameDir_;
     uint64_t bytes_,mapped_;
     uint8_t* base_;
     msm2::assets::InstalledImage installed_;

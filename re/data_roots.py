@@ -18,6 +18,9 @@ pe.parse_data_directories(directories=[msm2.pefile.DIRECTORY_ENTRY["IMAGE_DIRECT
                                        msm2.pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_EXPORT"]])
 im = msm2.img() if path == msm2.EXE else msm2.Image(path, pe.OPTIONAL_HEADER.ImageBase)
 starts = set(int(x) for x in im.pdata[:, 0])
+# Wine's builtin DLLs (GCC) mark their DOS stub; another DLL (MSVC, e.g. the install's GFSDK_SSAO_D3D11.win64.dll) is
+# rooted as the exe is: its data also points at leaf code (incremental-linking jmp thunks in its vtables)
+wine = path != msm2.EXE and b"Wine builtin DLL" in open(path, "rb").read(0x80)
 begins, ends = im.pdata[:, 0], im.pdata[:, 1]
 
 
@@ -34,7 +37,7 @@ for block in pe.DIRECTORY_ENTRY_BASERELOC:
             v = (im.u64(e.rva) - base) % 2**64
             # (a DLL built by GCC has an unwind entry for every function; its .text also holds data such as Wine's
             # RTTI descriptors, so only function starts count there)
-            if v in starts or (path == msm2.EXE and im.section_of(v) == ".text" and leaf(v)):
+            if v in starts or (not wine and im.section_of(v) == ".text" and leaf(v)):
                 roots.add(v)
 if path != msm2.EXE:
     # Wine's builtin DLLs keep data in .text inside asm dummy functions (__asm_dummy_*: RTTI descriptors), each

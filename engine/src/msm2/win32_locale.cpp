@@ -276,6 +276,17 @@ void RegisterWin32Locale(std::map<std::string,Win32Handler>& h) {
         const std::u16string name=localeName(c.arg(0));
         if(name==u"en-GB"||name==u"en-gb"||name.empty()) {c.ret(1);return;}
         throw std::runtime_error("MSM2 program: IsValidLocaleName of another locale");});
+    // LCMapStringEx(name, flags, src, srclen, dst, dstlen, version, reserved, handle): as LCMapStringW for the user's
+    // locale (null name: LOCALE_NAME_USER_DEFAULT), the invariant one or en-GB; Wine's case tables do not depend on
+    // the locale for LCMAP_LOWERCASE / LCMAP_UPPERCASE without LCMAP_LINGUISTIC_CASING. Other mappings stop.
+    K("LCMapStringEx",[localeName](Win32Call& c){
+        const std::u16string name=localeName(c.arg(0));
+        if(c.arg(0)&&!name.empty()&&name!=u"en-GB"&&name!=u"en-gb")Stop("LCMapStringEx of locale "+std::string(name.begin(),name.end()));
+        const uint32_t flags=uint32_t(c.arg(1));
+        if(flags!=0x100&&flags!=0x200)Stop("LCMapStringEx flags "+std::to_string(flags));
+        Nls nls(c);
+        c.ret(uint32_t(wine_LCMapCase(flags,reinterpret_cast<const uint16_t*>(c.arg(2)),int32_t(c.arg(3)),
+              reinterpret_cast<uint16_t*>(c.arg(4)),int32_t(c.arg(5)))));});
     K("GetStringTypeW",[](Win32Call& c){  // (type, src, count, chartype)
         Nls nls(c);
         c.ret(uint32_t(wine_GetStringTypeW(uint32_t(c.arg(0)),reinterpret_cast<const uint16_t*>(c.arg(1)),int32_t(c.arg(2)),
