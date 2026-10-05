@@ -1,7 +1,5 @@
 #include "msm2/abilities_swing_kick.h"
 
-#include <stdexcept>
-
 namespace msm2::swingkick {
 
 namespace {
@@ -619,22 +617,9 @@ void Exit(TweakSync& s, Engine& e) {
   s.rootComp = 0;
 }
 
-// 0x10330e0
-void SetWebLinePoint(WebLinePoints& m, const Vec3& p, int32_t i) {
-  if (i != -1 && i < 11) {
-    if (i < 0) throw std::logic_error("WebLineEventManager 0x10330e0: negative point index other than -1 not hosted");
-    m.mask |= uint64_t(1) << i;
-    m.points[i] = p;
-    return;
-  }
-  m.mask = 0x7ff;
-  for (Vec3& q : m.points) q = p;
-}
-
 // 0x125af80
 void WebPoint(TweakSync& s, Engine& e) {
-  WebLinePoints* m = e.WebLineManager();
-  if (!m) return;
+  if (!e.WebLineManager()) return;
   if (s.hunter == 0) {
     const sf zero = 0.0f, one = 1.0f;
     const Vec4 j = e.RootJoint().r[3];
@@ -662,7 +647,7 @@ void WebPoint(TweakSync& s, Engine& e) {
     const bool tiny = sq < kTiny;
     const sf y = tiny ? zero : fy * k, z = tiny ? zero : fz * k, x = tiny ? len : fx * k;
     s.webPoint = {float(x + tx), float(y + sf(s.target.y)), float(z + tz)};
-    if (!e.HasTargetObject()) SetWebLinePoint(*m, s.webPoint, -1);
+    if (!e.HasTargetObject()) e.WebLineSetPoint(s.webPoint, -1);
     return;
   }
   if (s.hunter != 1) return;
@@ -675,7 +660,7 @@ void WebPoint(TweakSync& s, Engine& e) {
     if (!e.HasTargetObject()) e.HuntPoint(s.start);
     s.webPoint = {s.start.x, float(sf(s.start.y) + sf(50.0f)), s.start.z};
   }
-  SetWebLinePoint(*m, s.webPoint, -1);
+  e.WebLineSetPoint(s.webPoint, -1);
 }
 
 }  // namespace msm2::swingkick

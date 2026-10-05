@@ -310,8 +310,9 @@ struct HostSwingKick::Impl final : sk::Engine {
     void ClearTargetingFlag() override {}  // HostZip::dodgeWallClear after exit() (Ported::kickFrame)
     void VerticalReset() override {}
     void ReleaseRootComp(uint32_t) override {}
-    sk::WebLinePoints* WebLineManager() override {
-        throw std::logic_error("HostSwingKick: web line manager (0x125af80) not hosted yet");
+    bool WebLineManager() override { throw std::logic_error("HostSwingKick: web line manager (0x125af80) not hosted yet"); }
+    void WebLineSetPoint(const Vec3&, int32_t) override {
+        throw std::logic_error("HostSwingKick: web line SetPoint (0x125af80) not hosted yet");
     }
     Mat4 RootJoint() override { throw std::logic_error("HostSwingKick: root joint (0x125af80) not hosted yet"); }
     bool HuntResult(Vec3*) override { throw std::logic_error("HostSwingKick: hunter result (0x125af80) not hosted yet"); }

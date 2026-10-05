@@ -724,7 +724,8 @@ struct PortEngine : Engine {
   void ExitChannel(uint32_t a, uint32_t b) override { log.add(kChannel, W(a, b)); }
   void AttackEnd() override { log.add(kAttackEnd); }
   void HuntReset() override { log.add(kHuntReset); }
-  WebLinePoints* WebLineManager() override { std::abort(); }
+  bool WebLineManager() override { std::abort(); }
+  void WebLineSetPoint(const Vec3&, int32_t) override { std::abort(); }
   Mat4 RootJoint() override { std::abort(); }
   bool HuntResult(Vec3*) override { std::abort(); }
   void ExitNotify(uint32_t id) override { log.add(kNotify, W(id)); }
