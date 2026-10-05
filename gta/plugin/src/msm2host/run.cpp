@@ -33,6 +33,9 @@ constexpr float kWalkBand = FloatFromBits(0x3d4ccccd);     // 0x99e8174, 0.05
 constexpr st::RunAvoidTuning kAvoid{FloatFromBits(0x3ecccccd), FloatFromBits(0x3ecccccd), 2.0f, 5.0f, 4.0f, 2.0f};
 constexpr float kAvoidSlow[2] = {0.75f, FloatFromBits(0x3f333333)};  // 0x99fd418, 0x99fd41c
 constexpr uint32_t kGaitVar = 0x6341694;                   // the graph's speed enum variable
+// HeroStateMeleeLandLocal's: .data 0x99e8018 (0.5, read only), kStickMin, and u32 0xb23b83c, which the static
+// initializer 0x13fb10 sets to crc32_name("HeroStateMeleeLandIdle").
+constexpr st::MeleeLandGlobals kMeleeLandGlobals{FloatFromBits(0x3f000000), kStickMin, 0xa0a6ac58};
 constexpr uint32_t kAllowIdle = 0x372bbe14;                // AllowIdleTransitionEvent
 constexpr uint32_t kDriverName = 0x7a8704f5;               // its DriverName (+0x138, hash +0x144)
 // The field after DriverName in the class's name table (.rdata 0x5887f50): +0x148, 1 after the reset vf10 0x20f3ba0.
@@ -87,11 +90,15 @@ struct HostRun::Impl {
     HostMover& hm;
     uint32_t (&rng)[4];
 
-    st::JumpLandDriver landD{};
-    alignas(st::RunProc) st::JumpLandProc landP{};
+    // MeleeLand's images extend JumpLand's, which extend Run's.
+    st::MeleeLandDriver meleeD{};
+    alignas(st::RunProc) st::MeleeLandProc meleeP{};
+    st::JumpLandDriver& landD = meleeD.land;
+    st::JumpLandProc& landP = meleeP.land;
     st::RunDriver& d = landD.run;
     st::RunProc& p = *reinterpret_cast<st::RunProc*>(&landP);
     bool landing = false;
+    bool melee = false;  // HeroStateMeleeLand (landing too)
     uint32_t flags = 0;  // HeroMacroState +0x4c, JumpLand sets/clears 0x40
     st::RunRestart restart{};
     bool active = false;
@@ -181,6 +188,7 @@ struct HostRun::Impl {
     struct LandEnterEnv;
     struct LandCheckEnv;
     struct LandJumpEnv;
+    struct MeleeEnv;
 };
 
 struct HostRun::Impl::ProcEnv final : st::RunProcEnv {
@@ -728,7 +736,69 @@ struct HostRun::Impl::LandCheckEnv final : st::JumpLandCheckEnv {
     bool Tm6f0(const st::StrafeStandData&) override { return false; }
     bool Tm6e8() override { return false; }
     bool Tm250() override { return base.YankCollectible(); }
+    bool Vf52(const st::JumpLandDriver& d, bool a, uint32_t anim) override;
 };
+
+// HeroStateMeleeLandLocal's calls. The host runs no melee move: MeleeLand is entered with the empty move handle, so
+// the targets, the lock-on target and the target actor stay 0 (the driver's arrays are only filled from a move).
+struct HostRun::Impl::MeleeEnv final : st::MeleeLandEnv {
+    Impl& m;
+    ProcEnv& proc;
+    DriverEnv& base;
+    MeleeEnv(Impl& i, ProcEnv& p, DriverEnv& b) : m(i), proc(p), base(b) {}
+    void LandReset() override {
+        LandEnterEnv env(m, base);
+        st::JumpLandDriverReset(m.landD, env);
+    }
+    void LandOnEnter(const st::MeleeLandData& data) override {
+        LandEnterEnv env(m, base);
+        st::JumpLandDriverOnEnter(m.landD, data.land, env);
+    }
+    bool LandCheck() override {
+        LandCheckEnv env(m, proc, base);
+        return st::JumpLandCheckTransitions(m.landD, env);
+    }
+    void RunOnExit() override { st::RunExit(m.d, m.next, m.restart, base); }
+    bool LandIdle(bool a, uint32_t anim) override {
+        LandCheckEnv env(m, proc, base);
+        return st::JumpLandIdle(m.landD, a, anim, env);
+    }
+    const st::MeleeMove* Move(uint32_t move) override {
+        if (move) throw std::logic_error("HostRun: melee move handle (no melee moves on the host)");
+        return nullptr;  // 0xfbe2c0 of the empty handle
+    }
+    // [cache+0x208], the lock-on (always there: 0x124fed0 calls 0xfc6630 without a test), is not hosted. With target 0
+    // and no lock targets (no entities) 0xfc6630 writes only its +0x2f8..+0x308 and +0xf0 bit 1, which OnExit's
+    // 0xfc5da0 clears; no hosted code reads them.
+    void LockOnSet(uint32_t target, float) override {
+        if (target) throw std::logic_error("HostRun: melee lock-on target");
+    }
+    bool TargetActor(uint32_t target) override {
+        if (target) throw std::logic_error("HostRun: melee target actor");
+        return false;  // 0x28a8970 of the empty handle
+    }
+    void EffectsTime(float) override { throw std::logic_error("HostRun: melee effects without a target actor"); }
+    bool HasLockOn() override { return true; }
+    void LockOnClear() override {}  // 0xfc5da0: the lock-on's words above
+    float GraphTime() override { return m.graph.LayerTime(0); }
+    bool JumpPressed() override { return m.f->input->pressed(0xd69724b0, 0.2f); }
+    bool Tm148(const st::TransitionWindow&) override {
+        throw std::logic_error("HostRun: melee TM +0x148 without a move target");
+    }
+    float TimeInState() override { return base.TimeInState(); }
+    float StickMag() override { return m.tm().f7d4; }  // 0x1136cb0: TM +0x7d4
+    bool HasGoto() override { return false; }           // no [cache+0x2c8] on the host
+    uint8_t GotoStance() override { throw std::logic_error("HostRun: goto stance without a goto"); }
+    bool RequestLandIdle(const st::MeleeLandIdleData& data) override {
+        return m.exit(st::RunNext::kOther, m.h->meleeLandIdle(data));
+    }
+};
+
+bool HostRun::Impl::LandCheckEnv::Vf52(const st::JumpLandDriver& d, bool a, uint32_t anim) {
+    if (!m.melee) return st::JumpLandIdle(d, a, anim, *this);
+    MeleeEnv env(m, proc, base);
+    return st::MeleeLandIdleRequest(m.meleeD, a, anim, kMeleeLandGlobals, env);
+}
 
 HostRun::HostRun(const std::string& tuningPath, SwingAnim& anim, HostMover& mover, uint32_t (&rng)[4])
     : m_(std::make_unique<Impl>(tuningPath, anim, mover, rng)) {}
@@ -737,6 +807,7 @@ HostRun::~HostRun() = default;
 void HostRun::reset() {
     m_->active = false;
     m_->landing = false;
+    m_->melee = false;
     m_->flags = 0;
     m_->restart = {};
 }
@@ -749,8 +820,9 @@ void HostRun::enter(const RunFrame& f, const st::RunEnterData& data, RunHost& h)
     Impl::ProcEnv pe(m);
     Impl::DriverEnv de(m, pe);
     m.landing = false;
-    m.landD = {};
-    m.landP = {};
+    m.melee = false;
+    m.meleeD = {};
+    m.meleeP = {};
     m.msgTime = -1.0f;
     st::RunActivate(m.d, m.restart, m.mv(), de);
     st::RunProcInit(m.p, pe);
@@ -768,14 +840,36 @@ void HostRun::enterLanding(const RunFrame& f, const st::JumpLandData& data, RunH
     Impl::DriverEnv de(m, pe);
     Impl::LandProcEnv lp(m, pe);
     Impl::LandEnterEnv ld(m, de);
-    m.landD = {};
-    m.landP = {};
+    m.meleeD = {};
+    m.meleeP = {};
     m.landing = true;
+    m.melee = false;
     m.msgTime = -1.0f;
     st::JumpLandDriverReset(m.landD, ld);
     st::JumpLandProcReset(m.landP, lp);
     st::JumpLandDriverOnEnter(m.landD, data, ld);
     st::JumpLandProcOnEnter(m.landP, data, lp);
+    m.active = true;
+    m.update(de, de);
+}
+
+void HostRun::enterMeleeLanding(const RunFrame& f, const st::MeleeLandData& data, RunHost& h) {
+    Impl& m = *m_;
+    m.f = &f;
+    m.h = &h;
+    Impl::ProcEnv pe(m);
+    Impl::DriverEnv de(m, pe);
+    Impl::LandProcEnv lp(m, pe);
+    Impl::MeleeEnv me(m, pe, de);
+    m.meleeD = {};
+    m.meleeP = {};
+    m.landing = true;
+    m.melee = true;
+    m.msgTime = -1.0f;
+    st::MeleeLandDriverReset(m.meleeD, kMeleeLandGlobals, me);  // vf10 0x124fe90
+    st::JumpLandProcReset(m.landP, lp);                         // processor vf10 is JumpLand's
+    st::MeleeLandDriverOnEnter(m.meleeD, data, me);             // vf11 0x124fed0
+    st::MeleeLandProcOnEnter(m.meleeP, data, lp);               // processor vf11 0x124f500
     m.active = true;
     m.update(de, de);
 }
@@ -796,7 +890,10 @@ bool HostRun::frame(const RunFrame& f, RunHost& h) {
         }
     }
     bool leave;
-    if (m.landing) {
+    if (m.melee) {
+        Impl::MeleeEnv env(m, pe, de);
+        leave = st::MeleeLandCheckTransitions(m.meleeD, env);  // vf12 0x1250000
+    } else if (m.landing) {
         Impl::LandCheckEnv env(m, pe, de);
         leave = st::JumpLandCheckTransitions(m.landD, env);
     } else {
@@ -804,12 +901,18 @@ bool HostRun::frame(const RunFrame& f, RunHost& h) {
     }
     if (leave) {
         if (m.next == st::RunNext::kNone) throw std::logic_error("HostRun: a transition without a RunHost exit");
-        st::RunExit(m.d, m.next, m.restart, de);
+        if (m.melee) {
+            Impl::MeleeEnv env(m, pe, de);
+            st::MeleeLandDriverOnExit(m.meleeD, env);  // vf13 0x12500e0: Run's, then the lock-on's clear
+        } else {
+            st::RunExit(m.d, m.next, m.restart, de);
+        }
         if (m.landing) {
             Impl::LandProcEnv env(m, pe);
-            st::JumpLandProcOnExit(env);
+            st::JumpLandProcOnExit(env);  // MeleeLand's vf13 0x124f510 jumps to it
         } else st::RunProcExit(m.p, pe);
         m.landing = false;
+        m.melee = false;
         m.active = false;
         return false;
     }

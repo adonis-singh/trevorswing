@@ -135,6 +135,9 @@ struct JumpLandCheckEnv : LandTmEnv {
   virtual bool Tm6f0(const StrafeStandData& s) = 0;  // 0x112e950 StrafeStand
   virtual bool Tm6e8() = 0;                    // 0x112e790 Strafe (1, 0, 0, 0, 0)
   virtual bool Tm250() = 0;                    // 0x110c770 WebYankCollectible
+  // Driver vf52 (+0x1a0), called through the vtable: JumpLand's 0x12e69f0 (JumpLandIdle below); HeroStateMeleeLandLocal
+  // overrides it (0x1250120, state_melee_land.h).
+  virtual bool Vf52(const JumpLandDriver& d, bool a, uint32_t anim);
 };
 
 struct JumpLandEnterEnv {

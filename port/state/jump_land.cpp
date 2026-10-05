@@ -127,6 +127,8 @@ bool JumpLandIdle(const JumpLandDriver& d, bool a, uint32_t anim, JumpLandCheckE
   return env.Tm68(a, (d.run.f34f >> 3) & 1, anim);
 }
 
+bool JumpLandCheckEnv::Vf52(const JumpLandDriver& d, bool a, uint32_t anim) { return JumpLandIdle(d, a, anim, *this); }
+
 bool JumpLandCheckTransitions(JumpLandDriver& d, JumpLandCheckEnv& env) {
   if (std::isnan(d.clipEnd) || d.clipEnd == kUnread) {
     float end, fallFrom, length;
@@ -154,7 +156,7 @@ bool JumpLandCheckTransitions(JumpLandDriver& d, JumpLandCheckEnv& env) {
   const bool clipAnimOn = d.run.f34f & 8;
   uint32_t anim = clipAnimOn ? 0xc4a88e8a : 0;
   if (RunClipAnim(d.run) && clipAnimOn) anim = RunClipAnim(d.run);
-  if (t >= d.run.f204 && JumpLandIdle(d, false, anim, env)) return true;
+  if (t >= d.run.f204 && env.Vf52(d, false, anim)) return true;
   if (cur != 0x6c238546 && d.strafe && env.Tm6e8()) return true;
   if (env.Tm250()) return true;
 
@@ -168,7 +170,7 @@ bool JumpLandCheckTransitions(JumpLandDriver& d, JumpLandCheckEnv& env) {
   const bool leave = ended || late || held || changed;
   if (static_cast<int8_t>(d.run.f34c) < 0 && env.Tm70(5)) return true;
   if (leave && (env.Tm6e8() || env.Tm70(d.sprint != 0))) return true;
-  return idle && JumpLandIdle(d, leave, anim, env);
+  return idle && env.Vf52(d, leave, anim);
 }
 
 }  // namespace msm2::state

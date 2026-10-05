@@ -123,6 +123,7 @@ struct Host final : RunHost {
   bool jump() override { return false; }
   bool idle(uint8_t, uint32_t, const Vec3*, float) override { return take(Exit::Idle); }
   bool landingIdle(bool, bool, uint32_t) override { return take(Exit::Idle); }
+  bool meleeLandIdle(const st::MeleeLandIdleData&) override { std::abort(); }  // Run enters no MeleeLand here
   bool run(int32_t) override { return false; }
   bool landingJump(uint8_t, uint32_t, const st::SwingJumpData&, float) override { return false; }
   int32_t cameraMode() override { return 0; }
