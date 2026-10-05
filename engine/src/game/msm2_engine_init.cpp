@@ -13,11 +13,15 @@ namespace {
 struct Calls {
     Msm2Program& p;
     uint64_t base;
+    const Msm2StepObserver* observer=nullptr;
     bool trace=std::getenv("TSE_MSM2_ENGINE_TRACE")!=nullptr;  // each step's rva on stderr
     uint64_t call(uint32_t rva,std::initializer_list<uint64_t> args={}) const {
         if(trace)std::fprintf(stderr,"[engine init] %x\n",rva);
-        return p.call(rva,args);
+        const uint64_t r=p.call(rva,args);
+        observed(rva,args.size()?*args.begin():0);
+        return r;
     }
+    void observed(uint32_t rva,uint64_t rcx) const {if(observer&&*observer)(*observer)(rva,rcx);}
     template<class T> T read(uint32_t rva) const {T v;std::memcpy(&v,reinterpret_cast<const void*>(base+rva),sizeof v);return v;}
     template<class T> void write(uint32_t rva,T v) const {std::memcpy(reinterpret_cast<void*>(base+rva),&v,sizeof v);}
     uint64_t a(uint32_t rva) const {return base+rva;}
@@ -35,11 +39,30 @@ struct Calls {
     }
 };
 
+// The users system 9f97f00 as engine init's 2db8c50(c10f9c8) -> 2dba720 leaves it, built by the Game: 2dba720 is never
+// called (it starts with Steam 372770/372330 and the PSN PC SDK 43a4f00/43a5fb0; decision 2026-10-05). One local
+// offline user, user 0 (users+488). The values are the shipped game's at game init 374b30 (native snapshot,
+// tools/msm2/engine_init_oracle.py), on the fields game init and the Actor path read (read trace in
+// docs/log/claude-standalone.md). Fields 2dba720 sets that neither reads are not built: the user's name +310, its state
+// +394..+3b4, the event queue +8..+10f, the session slot +1488.
+bool UsersSystem(const Calls& c) {
+    const uint64_t users=c.a(0x9f97f00),user0=users+0x488;
+    // 2dba720's first step 2db8ba0: the users' reset (2db9020) and each user's input mapping (29dd190 over the
+    // settings c145098..c1450ab)
+    if(!c.ok(0x2db8ba0,{users}))return false;
+    // the users system's own event handler 2dbb1f0, registered as 2dba720 does: 2db8e80's free-slot search gives slot 2
+    // after the two engine-init handlers (2bb1730, 2bafe90)
+    if(c.call(0x2db8e80,{users,c.a(0x2dbb1f0),0})!=2)throw std::runtime_error("MSM2 users system: handler 2dbb1f0 not in slot 2");
+    // user 0 in the two user lists read by 2db8460 (the primary user): vf50 2db89d0 (+470, count +480) and vf48 2db8b00
+    // (+420, count +440)
+    c.write<uint64_t>(0x9f97f00+0x420,user0);c.write<uint32_t>(0x9f97f00+0x440,1);
+    c.write<uint64_t>(0x9f97f00+0x470,user0);c.write<uint32_t>(0x9f97f00+0x480,1);
+    return true;
+}
+
 // 2a6b420's body, its calls in its order, with its tests of the settings (Engine/Render/Physics containers in the
-// module's data) and its two stores. Left out:
-// - 2db8c50(c10f9c8) at 2a6b794: the online/PSN services (9f97f00: 2dba720 -> scePsPcInitialize 0x43a5fb0, whose
-//   Proton/Steam Deck check goes through the Steam module 0x450d730/0x450d9f0 into the protected layer). Out of scope
-//   by decision (online/account/licensing).
+// module's data) and its two stores. In place of 2db8c50(c10f9c8) at 2a6b794 (the users system's initialiser 2dba720,
+// which runs Steam and the PSN PC SDK) the Game builds the users system (UsersSystem above). Left out:
 // - Sound::Initialize 2d2c090 at 2a6b80b: the Wwise sound engine (memory/stream managers, SoundEngine::Init, its
 //   audio thread opening the WASAPI output: CoCreateInstance(MMDeviceEnumerator) from 4dd1b4d), SoundEngineConfig and
 //   a second reference to sound/banks/Events.wwiselookup. Audio is outside the Actor path's scope (loading, animation,
@@ -117,6 +140,7 @@ bool EngineSubsystems(const Calls& c,Msm2Program& program) {
         std::memcpy(reinterpret_cast<void*>(frame),reinterpret_cast<const void*>(c.a(0xbd24d78)),0x18);
         if(!c.ok(0x2a249e0,{frame+0x40,frame+0x20,frame}))return false;
     }
+    if(!UsersSystem(c))return false;
     if(!c.ok(0x2b3c420,{c.a(0xbd564c0),c.read<uint32_t>(0xc144bc4),c.read<uint32_t>(0xc144bc8)}))return false;
     if(!c.ok(0x2ce9f90,{c.a(0xc0bd340)}))return false;
     if(!c.ok(0x2bc54b0,{c.a(0x9f47170)}))return false;
@@ -125,6 +149,11 @@ bool EngineSubsystems(const Calls& c,Msm2Program& program) {
     c.call(0x2adce30);
     c.call(0x2a2efb0,{c.a(0xbb50dc8)});
     c.call(0x2add590);
+    // The UI init (2a479b0, left out above) pushes the UI's input context bd13070 onto each user's input stack: COGUI's
+    // 436c1e0 -> 2a48b00 (MSM2's own code: 29dbe90 per user, no cohtml). The users' input stacks are read by game init
+    // and the Actor path (29dd3a0, 29dfcf0, 29e05b0 on user+8 +24c..+270), so the Game runs this step where the UI init
+    // runs (2a6b857, after 2add590: rendering and c143620 set).
+    if(c.read<uint8_t>(0xc143620)&&c.read<uint8_t>(0xc144400))c.call(0x2a48b00);
     double interval=0;  // xmm1 of 2dad300: 52f5cb8 / 2c82a80(c0b28b0) in single precision, as a double; 0 without rendering
     uint8_t rendering=c.read<uint8_t>(0xc144400);
     if(rendering) {
@@ -134,6 +163,7 @@ bool EngineSubsystems(const Calls& c,Msm2Program& program) {
             uint64_t xmm0;
             if(c.trace)std::fprintf(stderr,"[engine init] 2c82a80\n");
             program.call(0x2c82a80,{c.a(0xc0b28b0)},none,&xmm0);
+            c.observed(0x2c82a80,c.a(0xc0b28b0));
             float rate,numerator=c.read<float>(0x52f5cb8);
             std::memcpy(&rate,&xmm0,4);
             interval=double(numerator/rate);
@@ -145,6 +175,7 @@ bool EngineSubsystems(const Calls& c,Msm2Program& program) {
         std::memcpy(&xmm[1],&interval,8);
         if(c.trace)std::fprintf(stderr,"[engine init] 2dad300\n");
         program.call(0x2dad300,{c.a(0xc10e640),0,c.read<uint8_t>(0xc142be0),edi},xmm,&xmm0);
+        c.observed(0x2dad300,c.a(0xc10e640));
     }
     c.call(0x296f8a0);
     if(!c.ok(0x2da6dc0,{c.a(0xc10a2d0),c.read<uint32_t>(0xc143180)}))return false;
@@ -161,17 +192,9 @@ bool EngineSubsystems(const Calls& c,Msm2Program& program) {
 // and stores in its order on the application object (the phase's rcx). Left out:
 // - 2dbc1b0 at 2af60bb: the startup movies (the Bink player 9f16e80: 2b69310/2b6a5b0, the graphics vf f0 query), out
 //   of scope with the movie player (above).
-bool Msm2EngineInit(Msm2Program& program) {
-    const Calls c{program,program.moduleBase()};
+bool Msm2EngineInit(Msm2Program& program,const Msm2StepObserver& observer) {
+    const Calls c{program,program.moduleBase(),&observer};
     const uint64_t app=program.application();
-    // The users system 9f97f00 (2db8c50 -> 2dba720, left out above with the PSN step it starts with) is read through
-    // 2db8460 (its primary user: vf 0x50 / 0x48 / 0x30); uninitialised, those return users in zeroed storage. The first
-    // read stops here instead of faulting in its caller.
-    program.win32().setHook(0x2db8460,[](Win32Call&) {
-        throw std::runtime_error("MSM2 program: the users system 9f97f00 is read (2db8460) but not initialised: its "
-                                 "initialiser 2dba720 starts with Steam 372770/372330 and the PSN PC SDK 43a4f00/43a5fb0, "
-                                 "left out by decision");
-    });
     if(!c.ok(0x2af6040,{app}))return false;
     c.write<uint64_t>(0xc22aa80,app);
     // 2af6060(app, c22aa90)
@@ -214,6 +237,12 @@ bool Msm2GameInit(Msm2Program& program) {
         } else name=c.call(0x3098730,{c.a(0xc1439b0)});
     }
     c.write<uint64_t>(0xc19cda8,name);
+    // Game init's systems (35073b0 -> 2d74d50, each system's vf1) include the PSN universal data system (UDSSystem,
+    // 2bbd110): it registers its users-event handler (2bb21a0: 2bb22f0 through 2db8e80), then asks Steam for the
+    // distribution platform (372770/372330) and initialises the PSN PC SDK's NpUniversalDataSystem (43b43a0). PSN and
+    // Steam are never run (scope decision): the Game runs its registration and leaves it as on its failure path
+    // (+260 stays 0, so nothing later calls the PSN SDK through it). The shipped game logs no failure here.
+    program.win32().setHook(0x2bbd110,[](Win32Call& h){h.win.callback(h.entryRsp,h.win.moduleBase()+0x2bb21a0,{h.arg(0)});});
     if(!c.okVirtual(app,0xe8,{app}))return false;
     c.callVirtual(app,0xf0,{app});
     c.call(0x307a6e0);

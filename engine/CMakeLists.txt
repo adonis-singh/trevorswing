@@ -862,6 +862,9 @@ target_include_directories(tse_msm2_win32 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../
 # Not part of `all`: the translation is ~3 GB of generated C++; build tse_msm2_program explicitly.
 add_executable(tse_msm2_program EXCLUDE_FROM_ALL src/msm2/program_main.cpp)
 target_link_libraries(tse_msm2_program PRIVATE tse_msm2_win32)
+add_executable(tse_msm2_engine_init_oracle EXCLUDE_FROM_ALL src/msm2/engine_init_oracle.cpp)
+target_link_libraries(tse_msm2_engine_init_oracle PRIVATE tse_msm2_win32)
+add_dependencies(tse_msm2_engine_init_oracle msm2lifted ucrtbaselifted vcruntime140lifted msvcp140lifted cfgmgr32lifted setupapilifted gfsdkssaolifted)
 add_executable(tse_msm2_program_oracle EXCLUDE_FROM_ALL src/msm2/program_oracle.cpp)
 target_link_libraries(tse_msm2_program_oracle PRIVATE tse_msm2_win32)
 target_compile_definitions(tse_msm2_program_oracle PRIVATE TSE_MSM2_LIFT_DIR="${CMAKE_BINARY_DIR}/port/lifted/msm2lifted")

@@ -980,3 +980,40 @@ Blocker list now:
 
 Order note: while game init is stopped, the Game loads the BODY between engine init and game init (Msm2EngineInit ->
 Msm2LoadHeroBody -> Msm2GameInit -> Msm2CreateHeroActor); asset loading does not depend on game init here.
+
+## 2026-10-05 (claude-standalone, evening) — users system built by the Game; game init runs; hero Actor created
+
+Lead decisions of 2026-10-05 applied (1: the Game builds the users system's post-init state; 2dba720 is never called).
+- Native snapshot (oracle): the shipped game under Proton with a hook spec on game init 374b30's entry dumping the users
+  system 9f97f00 (0x1490 bytes) and every qword's pointee (dev recordings standalone-users-init1,
+  standalone-engine-init1). Layout seen: vtable 82b7e98; event queue +8..+10f (8 x 0x20, head +108, count +10c); event
+  handlers +110 (0x18 each: fn, ctx, slot byte; slot mask +290, count +294); user lists +420/+440, +448/+468,
+  +470/+480; four users of 0x400 at +488 (vtable 82b7e48; +8 the input object, vtable 82b7c18; +310 name "Player.1.0";
+  +394 state 0xc9; +3a4 index), +1488 session slot. At 374b30 user 0 is in lists +420 and +470 (count 1 each), the
+  handler 2dbb1f0 is in slot 2, and every user's input stack holds one context (bd13070, +24c = 6).
+- Which fields matter, from the game-init side only: a page-protection read tracer (scratch, not committed: the pages of
+  9f97f00 PROT_NONE, each fault logged with the lifted function and single-stepped) over Msm2GameInit and
+  Msm2CreateHeroActor. Reads: +0 (vtable), +290/+294 (game init's handler registrations, 2db8e80), +470/+480 (vf50
+  2db89d0 from 2db8460, the primary user), user 0's button table +498.. (29dba40), its input object +6d4..+768
+  (29dd3a0, 29dfcf0, 29e05b0, 29dfbb0, 29e0110, 3093350, 3096cd0), +82c (user index; df2d10, 3454cf0). The name, state
+  +394.., queue and session slot are not read on this path.
+- The Game (UsersSystem in msm2_engine_init.cpp, at 2a6b794's place): 2db8ba0 (2dba720's first step: 2db9020 reset +
+  29dd190 input mapping per user; its call graph reaches no Steam/PSN entry), the handler 2dbb1f0 through 2db8e80 (slot
+  2), user 0 in lists +420/+470. Every user's input context comes from the UI init (COGUI 436c1e0 -> 2a48b00 -> 29dbe90
+  per user, MSM2's own code), so the Game runs 2a48b00 where the UI init runs (after 2add590, when c143620).
+- Game init's systems loop (2d74d50) reaches the PSN universal data system's init 2bbd110 (Steam 372770/372330 for the
+  distribution platform, then the PSN PC SDK's NpUniversalDataSystem 43b43a0). Hooked: only its users-event handler
+  registration 2bb21a0 runs (it takes game init's slot order); +260 stays 0 as on its failure path, so no later PSN call
+  goes through it. The shipped game logs no UDS failure (its init succeeds there).
+- Never-run guards (Msm2Program): 2a6b420, 2dba720, 372330, 43a4f00, 43a5fb0, 450d730, 450d9f0 stop the program when
+  reached. 372770 is NOT guarded: the language query 3074b00 reaches it in pre-init (call chain 3074b14 < 3507b31 <
+  2a6bf8b < 30f7fd6 < ... < 322dfca), answered by the platform's Steam boundary (win32_steam.cpp) as before. Open with
+  the lead.
+- Test: tse_msm2_engine_init_oracle + tools/msm2/engine_init_oracle.py (spec / capture / compare). The users system at
+  374b30's entry, native vs the Game: 22/22 read fields match (pointers compared as image rvas or as "both pointers";
+  user-list entries as users+488; pointees of the input object compared qword by qword). The same run records each
+  engine-init step's object (0x400 bytes at rcx after the call, native: the step's top-level call from 35070e0 /
+  2af6060 / 2a6b420 / 2dba720 / 436c1e0); the per-step report is the start of decision 3 (not yet triaged; the hook
+  DLL attaches during graphics init, so 2af6040, 3175ee0, 3179b50, 317ac50 have no native record).
+- Run (tse_msm2_program, gamescope headless): engine init -> BODY (48/50 refs) -> game init (374b30 .. 373cb0's tail)
+  -> MSM2 hero Actor 001060f2, flags 0004220b, 33 components. Next: Actor ticking each frame.

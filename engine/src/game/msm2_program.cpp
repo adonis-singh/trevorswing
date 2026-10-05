@@ -1,4 +1,5 @@
 #include <cstring>
+#include <cstdio>
 #include "msm2_program.h"
 #include "msm2_process.h"
 #include "../msm2/win32.h"
@@ -90,6 +91,16 @@ struct Msm2Program::Impl {
                 c.win.objects().wait(&event,1,false,1000,c.win.threadId());
             }
         });
+        // Never run (scope decision 2026-10-05): MSM2's top-level engine init 2a6b420, the users system's initialiser
+        // 2dba720, the Steam call 372330, the PSN PC SDK 43a4f00/43a5fb0 and the Steam module 450d730/450d9f0 (they
+        // lead into the protected layer). Reaching one stops the program. 372770 (the Steam apps interface) is reached
+        // by the language query 3074b00 in pre-init (call chain 3074b14 < 3507b31 < 2a6bf8b < ... < 322dfca), answered by
+        // the platform's Steam boundary (win32_steam.cpp); open with the coordinator.
+        for(uint32_t rva:{0x2a6b420u,0x2dba720u,0x372330u,0x43a4f00u,0x43a5fb0u,0x450d730u,0x450d9f0u})
+            win->setHook(rva,[rva](Win32Call& c) {
+                char b[96];std::snprintf(b,sizeof b,"MSM2 program: %x is reached; it is never run (scope decision)",rva);
+                throw std::runtime_error(b+(", call chain "+c.win.callChain(c.entryRsp)));
+            });
         // The engine-init phase: the program parks; the Game runs the engine-init subsystems it needs (Msm2EngineInit).
         // MSM2's top-level engine init 2a6b420 itself is not run (its PSN PC SDK step leads into the protected layer).
         win->setHook(kEngineInitPhase,[this](Win32Call& c) {
