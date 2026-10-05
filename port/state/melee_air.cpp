@@ -290,4 +290,26 @@ bool MeleeAirRequest(MeleeAirMove& m, const MeleeAirStateType& hst, const uint32
   return c.Request(d);
 }
 
+void MeleeAirEnterPre(MeleeAirTail& t, const MeleeAirData& d, const MeleeAirStateType* hst, const Vec3& row2) {
+  t.subLocation = d.subLocation;
+  t.move = d.move;
+  t.targetCount = 0;
+  t.target = 0;
+  t.heading = Zero(d.dir.x) && Zero(d.dir.y) && Zero(d.dir.z) ? row2 : d.dir;
+  const uint8_t keep = hst && hst->keepMomentum ? 0x10 : 0;
+  t.vyOffset = float(F(0x7149f2ca));
+  t.f478 = float(F(0x7149f2ca));
+  t.controlTime = float(F(0x7149f2ca));
+  t.flags = uint8_t((t.flags & 0xc0) | keep);
+  TransitionWindowInit(t.window, float(F(0x7149f2ca)));
+  t.targetTravel = {0.0f, 0.0f, 0.0f};
+  t.horiz = {};
+  t.vert = {};
+  t.subLocation = 0;
+}
+
+void MeleeAirEnterPost(MeleeAirTail& t, bool syncedDamage, const MeleeAirData& d) {
+  t.flags = uint8_t((t.flags & 0xfb) | (syncedDamage && !d.fb6 ? 4 : 0));
+}
+
 }  // namespace msm2::state

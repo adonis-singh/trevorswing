@@ -185,4 +185,13 @@ bool MeleeAirRequest(MeleeAirMove& m, const MeleeAirStateType& hst, const uint32
                      const AirMotionMover& mover, uint32_t frame, uint32_t typeId, uint32_t* tmB60, uint32_t* f128,
                      MeleeAirRequestCalls& c);
 
+// HeroStateMeleeAirLocal OnEnter 0x12444a0 before its HeroStateJumpLocal_OnEnter, for a move without targets (the
+// move's +0x68 count 0): the move and sub-location, the heading (data +0xa8 unless zero, else the actor's row 2), the
+// flags (bits 6, 7 kept; bit 4 KeepMomentumWithNoTarget), 1e30 times, the window, and the cleared records. hst: the
+// move's WAMHeroStateType_Air or null; row2: the actor transform's row 2 (.data 0xa019980 +0x20 without one).
+void MeleeAirEnterPre(MeleeAirTail& t, const MeleeAirData& d, const MeleeAirStateType* hst, const Vec3& row2);
+// Its tail after HeroStateJumpLocal_OnEnter: bit 2 when the move's damage application (+0x138 with move +0x1b8 bit 2,
+// else [move+0x90]+0x268; its +0x28) is a WAMDamageApplicationType_Synced (0x65f62a4b) and data +0xb6 is clear.
+void MeleeAirEnterPost(MeleeAirTail& t, bool syncedDamage, const MeleeAirData& d);
+
 }  // namespace msm2::state
