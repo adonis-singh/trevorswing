@@ -35,6 +35,10 @@
 | HeroStateDodgeToWall: HeroStateJumpDodge not hosted (3/600) | dodgewall.cpp WallJump, A on a wall after a dodge | yes | no-op |
 | wall grasp exit 2 (10/600), swing wall grasp exit (1/600) | ported.cpp wallGrasp (air, swing, swing kick): grasp whose first crawl step took a fall | yes | grasp declined, hero stays in his air state |
 | unordered_map::at (5/600) | port/animgraph Graph::RefreshBindings: a clone's Insert ran UpdateBlends and dropped an emptied layer still in `order` | yes | skip the dropped layer (native slot count 0) |
-| swing anim: air_sling has no baked variant | swing_anim_graph.cpp | yes | claude-variants (rebake) |
+| swing anim: air_sling / air_sling_lh has no baked variant (gta5b, 2 sessions) | swing_anim_graph.cpp | yes | claude-variants (8c71fb6fc, ed61d548b) |
+| swing anim: no layer-0 instance pushed a pose (layer 0: f5b6c18d flags 00180200) (gta5b 6001_mazebank_plaza, twice) | swing_anim_graph.cpp GraphSwingAnim::layer, state wall_run: RT held running into a wall at the Maze Bank plaza | yes | anim owner; tse_game does not run this path, only GTA finds it |
+| GTA hang watchdog crash: GTA5_Enhanced.exe+0x12c6eb writes 0 after 60 missed main-thread heartbeats (watchdog 0x12c4c0, docs/re-gta/boot.md) | gta5b twice: during fuzz pad 5000_legion (22:14) and with the game idle at Legion Square, no input sent, after 15 min (22:57). Older dumps on both instances (gta5 and gta5b CrashLogs) show the same address | not input | open: the dumps keep 0x200 bytes of stack per thread, no plugin frame on them; a >8 s stall caught with gdb had no plugin frame either |
 
-- After the fixes all 19 fuzzB findings replay clean (tse_game_B).
+Counts (offline, tse_game, 2400-frame scripts, seeds 2000-2599): before (main 6929a36d1 + predecessor's air dodge
+fix) 19 of 600 scripts threw; after (main ff95ca760, claude-variants included) 0 of 600; seeds 3000-3899 on the fixed
+tree 0 of 900. The anim-layer fatals only show in GTA (tse_game does not build GTA clip plays).
