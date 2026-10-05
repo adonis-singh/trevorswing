@@ -89,6 +89,7 @@ public:
     msm2::animgraph::Graph& heroGraph() override { return graph_; }
     int32_t heroDefaultAttitude() const override { return defaultAttitude_; }
     const msm2::abilitylock::MoveAbilities& heroMoveAbilities() const override { return moves_; }
+    const msm2::state::DodgeConfig& heroDodgeConfig() const override { return dodge_; }
 
     const msm2::animgraph::Graph& hero() const { return graph_; }
     // The newest layer-0 instance with weight above 0 (the oldest while none has): what the graph shows. Throws when layer 0 is empty, on a class with no baked clip
@@ -183,6 +184,7 @@ private:
     msm2::abilities::HeroTrickConfig trickConfig_;
     int32_t defaultAttitude_;
     msm2::abilitylock::MoveAbilities moves_;  // msm2::abilitylock::LoadCharacterMoves
+    msm2::state::DodgeConfig dodge_;          // msm2::state::LoadDodgeConfig
     msm2::pose::Rig rig_;
     msm2::animgraph::Clips clips_;
     std::vector<uint8_t> eventScratch_ = std::vector<uint8_t>(1u << 20);  // native retained event-query arena

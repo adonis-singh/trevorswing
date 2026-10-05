@@ -664,6 +664,7 @@ void HostZip::stateChanged(ZipState s) {
         case ZipState::SprintMountToVault: m.rva = 0xb24a4e0, m.base = 0; break;  // HeroStateSprintMountToVault
         case ZipState::WallGrasp: m.rva = 0xb24be40, m.base = 0; break;   // HeroStateWallGrasp
         case ZipState::WallCrawlPerch: m.rva = 0xb25b030, m.base = 0; break;  // HeroStateWallCrawlPerch
+        case ZipState::DodgeToWall: m.rva = 0xb244c70, m.base = 0; break;     // HeroStateDodgeToWall
     }
     z::ManagerStateChange(m.mgr, m);
 }

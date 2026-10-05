@@ -36,5 +36,11 @@ Vec3 AverageVelocity(const History& h, float window, bool offPlatform);
 // vf26 0x350bac0(this, unused float, window, offPlatform): the length of AverageVelocity (vf26 converts its u8
 // argument to the float window; its float argument is not read).
 float AverageSpeed(const History& h, uint8_t window, bool offPlatform);
+// vf27 0x350b910(this, &dir, window, offPlatform, 0) with vf23 0x350b700: the length of AverageVelocity, and in dir its
+// Normalize (0x38a3d0); a velocity of 0 (NaN components count as 0) gives the actor's forward (its transform object +0x20) divided by its
+// z scale (+0x78; times 0 when the scale is not above 0), or (0, 0, 1) without the object (actor null). vf27's
+// flattening branch (its last argument set: the velocity without its part along the mover's up) is not ported.
+float AverageDirection(const History& h, float window, bool offPlatform, const Vec3* forward, float scaleZ,
+                       Vec3* dir);
 
 }  // namespace msm2::mover

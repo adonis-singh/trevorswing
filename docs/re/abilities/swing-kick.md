@@ -191,8 +191,8 @@ names (static initializers 0x13f9e0 / 0x13fb10): MeleeLand 0xce4e34fc, MeleeLand
 Hosted (HostRun::enterMeleeLanding, HostGround State::MeleeLand / MeleeLandIdle; `melee_land_host`). The kick's own
 check (claude-zipkick, docs/log/claude-zipkick.md): HostKickCheck runs 0x1249e80 every kick frame before the step, with
 vf27 (TransitionDodgeToWall over the targeting's dodge-to-wall probes, `msm2/dodge_to_wall.h`; TransitionWallGrasp) and
-the windows 0x11a0420 / 0x119fb80 (`msm2/transition_window_air.h`); `kick_host`. Not hosted, named: HeroStateDodgeToWall
-(the request throws), melee moves (0xfbe2c0), targets, TM +0x138 / +0x148, the WAM attack query 0xfc7740 (the host's
+the windows 0x11a0420 / 0x119fb80 (`msm2/transition_window_air.h`); `kick_host`. HeroStateDodgeToWall is hosted
+(HostDodgeToWall, [dodge-to-wall.md](dodge-to-wall.md)). Not hosted, named: melee moves (0xfbe2c0), targets, TM +0x138 / +0x148, the WAM attack query 0xfc7740 (the host's
 picker holds no move: 0xfc9d20 false).
 
 ## Dodge to wall (static, 10-05)

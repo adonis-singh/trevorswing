@@ -46,8 +46,10 @@ struct WarpWorld : FacingWorld {
   virtual Quat ClipPose() = 0;                  // graph +0x5b4: layer 0's root rotation from the clip start
 };
 
-// The remaining root motion is 0x28cbf10 / 0x28ccbe0 as in RequestFacing. When t1 is before the clip's previous
-// time 0x28cbf10 leaves it unwritten (the engine reads stack); the port throws there.
+// The remaining root motion is 0x28cbf10 / 0x28ccbe0 as in RequestFacing. When t1 is before the clip's previous time
+// 0x28cbf10 leaves it unwritten and the engine reads stack. Outside the window (the clip past t1) only the return
+// value depends on it: the port returns false, as on every such recorded call (dev/air_dodge, HeroStateDodgeToWall's
+// motion: 12 frames, HeroState_Move turn 0). Inside the window (a wrap or a restart) the port throws.
 bool RequestWarp(const WarpRequest& r, Vec3* disp, Vec3* facing, float* speedRatio, WarpWorld& w);
 
 }  // namespace msm2::anim

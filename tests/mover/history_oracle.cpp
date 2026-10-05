@@ -3,7 +3,8 @@
 // 0x350b700, vf29 0x350bb20 through the real vtable 0x542c658) and the velocity query vf22 0x350b810 from
 // Spider-Man2.exe on random histories, and the port on the same. Patched: the mover handle lookup 0x29bd7b0 and
 // Driver_ActorPosition 0x29ba760. Compared: the entries, head and last index after a push (not +0xd14), the speed
-// and the velocity. Needs the game files.
+// and the velocity, and vf27's direction and speed without its flattening (with and without an actor). Needs the
+// game files.
 #include <immintrin.h>
 #include <sys/mman.h>
 
@@ -181,6 +182,41 @@ int main(int argc, char** argv) {
       nZero += want.x == 0.0f && want.y == 0.0f && want.z == 0.0f;
     }
     std::printf("history_oracle velocity vf22 0x350b810: %llu cases (%llu zero), %llu mismatches -> %s\n",
+                (unsigned long long)N, (unsigned long long)nZero, (unsigned long long)bad, bad ? "FAIL" : "PASS");
+  }
+
+  {
+    // vf27 0x350b910(mgr, &dir, window, offPlatform, 0): its vf23 0x350b700 falls back to the actor's forward
+    // (+0x10 -> transform object +0x20, scale +0x78) when the velocity is exactly 0.
+    auto direction = (MSABI float (*)(void*, Vec3*, float, uint8_t, uint8_t))RVA(0x350b910);
+    alignas(16) static uint8_t xform[0x80];
+    void* xformPtr = xform;
+    Rng r(4);
+    uint64_t bad = 0, nZero = 0;
+    for (uint64_t i = 0; i < N; i++) {
+      History h;
+      randomHistory(r, h);
+      if (r.chance(20))
+        for (HistoryEntry& e : h.Entries) e.Delta = e.DeltaOffPlatform = {0, 0, 0};
+      setHistory(h);
+      const bool actor = r.chance(70);
+      const Vec3 fwd = r.v(1.0f);
+      const float scale = r.chance(70) ? 1.0f : r.f(2.0f);
+      std::memcpy(xform + 0x20, &fwd, 12), std::memcpy(xform + 0x78, &scale, 4);
+      void* holder = actor ? (void*)&xformPtr : (void*)&g_noMover;
+      std::memcpy(g_mgr + 0x10, &holder, 8);
+      const float window = r.chance(60) ? 0.2f : r.chance(80) ? r.uni(0.0f, 2.0f) : r.f(2.0f);
+      const bool offPlatform = r.chance(50);
+      Vec3 wantDir{}, gotDir{};
+      const float want = direction(g_mgr, &wantDir, window, offPlatform, 0);
+      const float got = AverageDirection(h, window, offPlatform, actor ? &fwd : nullptr, scale, &gotDir);
+      uint64_t f = report(bad, "vf27 0x350b910 speed", i, &got, &want, 4);
+      f |= report(bad, "vf27 0x350b910 dir", i, &gotDir, &wantDir, 12);
+      fails += f;
+      nZero += want == 0.0f;
+    }
+    std::memcpy(g_mgr + 0x10, &noMover, 8);
+    std::printf("history_oracle direction vf27 0x350b910: %llu cases (%llu zero), %llu mismatches -> %s\n",
                 (unsigned long long)N, (unsigned long long)nZero, (unsigned long long)bad, bad ? "FAIL" : "PASS");
   }
 

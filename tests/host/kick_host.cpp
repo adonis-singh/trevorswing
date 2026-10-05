@@ -7,10 +7,13 @@
 //   kick_ground: from 6 m over a flat floor: the kick meets the floor and plays on the ground until its window lets
 //                it go (0x11a0420), the hand-back from Idle.
 //   kick_air:    from 60 m: the kick's window lets the fall go at its kFall event (0x119fb80, TM +0xb0).
-//   kick_wall:   from 30 m with a wall 7 m ahead: the dodge-to-wall probes find it and TransitionDodgeToWall requests
-//                HeroStateDodgeToWall, which the host does not run (the run ends at that named throw).
-// Checked: the states in order, no other host query throws, the kick never more than 5 cm into the floor; prints each
-// run's states, the kick's ground contact and its lowest feet height.
+//   kick_wall:   from 30 m with a wall 7 m ahead: the dodge-to-wall probes find it, TransitionDodgeToWall requests
+//                HeroStateDodgeToWall (HostDodgeToWall): the hero dodges to 0.3 m off the wall, holds there for
+//                HeroDodgeConfig's MaxTimeOnWall after its clip's 0x3bff28c9 event and falls off at 3 m/s along the
+//                wall's normal, lands and is handed back from Idle.
+// Checked: the states in order, no host query throws, the kick never more than 5 cm into the floor, the dodge never
+// closer to the wall than its target and holding at it, the fall moving off the wall; prints each run's states, the
+// kick's ground contact and its lowest feet height, and the dodge's hold.
 // Usage: kick_host <high_swings.tst> <data/anim/graph>
 #include <cmath>
 #include <cstdio>
@@ -103,8 +106,8 @@ const Mat4 kCamera = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 2, -4, 1}}}
   std::abort();
 }
 
-void scenario(const char* name, float height, const std::vector<Plane>& extra, const char* expectEnd,
-              const char* expectThrow, const char* tuning, const char* graph) {
+void scenario(const char* name, float height, const std::vector<Plane>& extra, const std::vector<std::string>& expect,
+              const char* tuning, const char* graph) {
   Planes world;
   for (const Plane& p : extra) world.planes.push_back(p);
   GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
@@ -113,8 +116,13 @@ void scenario(const char* name, float height, const std::vector<Plane>& extra, c
   traversal->enter(seed, world);
   Observed observed{seed.pos, seed.vel};
   std::string sequence, last, thrown;
+  std::vector<std::string> states;
   int kicked = -1, contact = -1, end = -1;
   float lowest = 1e30f;  // the kick's lowest feet height
+  // The dodge to wall: its closest gap to the wall (the last plane), the frames it holds 0.3 m off it, the velocity
+  // along the wall's normal on the fall's first frame.
+  float closest = 1e30f, offWall = 0.0f;
+  int holdFrom = -1, holdTo = -1, fallFrame = -1;
   for (int f = 0; f < 600 && end < 0; ++f) {
     Pad pad;
     if (kicked < 0) pad.buttons = Pad::X;
@@ -128,27 +136,45 @@ void scenario(const char* name, float height, const std::vector<Plane>& extra, c
     }
     observed = {out.pos, out.vel};
     if (last != out.state) {
+      if (last == "dodge_to_wall" && out.state == "fall") {
+        fallFrame = f;
+        offWall = dot(world.planes.back().n, out.vel);
+      }
       last = out.state;
+      states.push_back(last);
       sequence += (sequence.empty() ? "" : " ") + last + "@" + std::to_string(f);
+    }
+    if (last == "dodge_to_wall") {
+      const Plane& w = world.planes.back();
+      const float gap = dot(w.n, out.pos) - w.d;
+      closest = std::fmin(closest, gap);
+      if (std::fabs(gap - 0.3f) < 1e-4f) {
+        if (holdFrom < 0) holdFrom = f;
+        holdTo = f;
+      }
     }
     if (out.cancelled) fail(name, f, "cancelled: " + sequence);
     if (kicked < 0 && last == "swing_kick") kicked = f;
     if (kicked >= 0 && contact < 0 && last == "swing_kick" && out.pos.y - kPedOrigin < 0.05f) contact = f;
     if (last == "swing_kick") lowest = std::fmin(lowest, out.pos.y - kPedOrigin);
-    if (out.grounded || (kicked >= 0 && last == expectEnd)) end = f;
+    if (out.grounded || (kicked >= 0 && last == expect.back())) end = f;
   }
   if (kicked < 0) fail(name, end, "no swing kick: " + sequence);
-  if (expectThrow) {
-    if (thrown.find(expectThrow) == std::string::npos) fail(name, end, "want throw '" + std::string(expectThrow) +
-                                                                          "', got '" + thrown + "': " + sequence);
-  } else {
-    if (!thrown.empty()) fail(name, end, "threw: " + thrown + ": " + sequence);
-    if (last != expectEnd) fail(name, end, "ended in " + last + ", want " + expectEnd + ": " + sequence);
-  }
+  if (!thrown.empty()) fail(name, end, "threw: " + thrown + ": " + sequence);
+  if (states != expect) fail(name, end, "states " + sequence);
   if (lowest < -0.05f) fail(name, end, "the kick went " + std::to_string(-lowest) + " m into the floor: " + sequence);
-  std::printf("%s: %s%s%s; kick ground contact %s, lowest feet %.3f m\n", name, sequence.c_str(),
-              thrown.empty() ? "" : ("; threw at " + std::to_string(end) + ": ").c_str(), thrown.c_str(),
-              contact < 0 ? "none" : ("@" + std::to_string(contact)).c_str(), lowest);
+  std::string dodge;
+  if (closest < 1e30f) {
+    if (closest < 0.3f - 1e-4f) fail(name, end, "the dodge went " + std::to_string(closest) + " m from the wall");
+    if (holdFrom < 0) fail(name, end, "the dodge never held 0.3 m off the wall: " + sequence);
+    if (!(offWall > 0.0f) && fallFrame >= 0) fail(name, end, "the fall off the wall does not move off it");
+    char b[160];
+    std::snprintf(b, sizeof b, "; dodge held 0.300 m off the wall @%d..@%d, fall off it at %.3f m/s", holdFrom,
+                  holdTo, offWall);
+    dodge = b;
+  }
+  std::printf("%s: %s; kick ground contact %s, lowest feet %.3f m%s\n", name, sequence.c_str(),
+              contact < 0 ? "none" : ("@" + std::to_string(contact)).c_str(), lowest, dodge.c_str());
   std::fflush(stdout);
 }
 
@@ -160,8 +186,9 @@ int main(int argc, char** argv) {
     return 2;
   }
   ts::set_game_mxcsr();
-  scenario("kick_ground", 6.0f, {}, "idle", nullptr, argv[1], argv[2]);
-  scenario("kick_air", 60.0f, {}, "fall", nullptr, argv[1], argv[2]);
-  scenario("kick_wall", 30.0f, {{{0, 0, -1}, -7.0f}}, "", "HeroStateDodgeToWall is not hosted", argv[1], argv[2]);
+  scenario("kick_ground", 6.0f, {}, {"fall", "melee_air", "swing_kick", "idle"}, argv[1], argv[2]);
+  scenario("kick_air", 60.0f, {}, {"fall", "melee_air", "swing_kick", "fall"}, argv[1], argv[2]);
+  scenario("kick_wall", 30.0f, {{{0, 0, -1}, -7.0f}},
+           {"fall", "melee_air", "swing_kick", "dodge_to_wall", "fall", "jump_land_idle", "idle"}, argv[1], argv[2]);
   return 0;
 }

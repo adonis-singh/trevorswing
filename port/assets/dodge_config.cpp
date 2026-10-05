@@ -119,6 +119,11 @@ DodgeConfig LoadDodgeConfig(const assets::Archives& archives) {
   constexpr const char* airs[] = {"DodgeJumpFromAir", "DodgeCounterFromAirStrafe", "DodgeCounterFromAirAway"};
   for (size_t i = 0; i < out.jump.size(); ++i) jump(out.jump[i], config.content.find(jumps[i]));
   for (size_t i = 0; i < out.air.size(); ++i) air(out.air[i], config.content.find(airs[i]));
+  out.maxTimeOnWall = FloatFromBits(0x3ea8f5c3);  // HeroDodgeOnWallData vf10 0x1f1efa0: 0.33
+  if (const auto* onWall = config.content.find("DodgeOnWallData")) {
+    object(*onWall);
+    number(out.maxTimeOnWall, *onWall, "MaxTimeOnWall");
+  }
   return out;
 }
 }  // namespace msm2::state

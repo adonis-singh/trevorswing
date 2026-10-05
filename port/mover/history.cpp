@@ -45,4 +45,24 @@ float AverageSpeed(const History& h, uint8_t window, bool offPlatform) {
   return float(sf(0.0f) < m ? r : sf(0.0f));
 }
 
+float AverageDirection(const History& h, float window, bool offPlatform, const Vec3* forward, float scaleZ,
+                       Vec3* dir) {
+  const Vec3 vel = AverageVelocity(h, window, offPlatform);
+  // vucomiss 0 / jne per component: a NaN component counts as 0.
+  const auto zero = [](float v) { return !(v < 0.0f || v > 0.0f); };
+  if (!zero(vel.x) || !zero(vel.y) || !zero(vel.z)) {
+    *dir = Norm(vel);
+  } else if (!forward) {
+    *dir = {0.0f, 0.0f, 1.0f};
+  } else {
+    const sf s = sf(scaleZ) > sf(0.0f) ? sf(1.0f) / sf(scaleZ) : sf(0.0f);
+    *dir = {float(s * sf(forward->x)), float(s * sf(forward->y)), float(s * sf(forward->z))};
+  }
+  const sf m = fmax_sse(fmax_sse(fabs_bits(sf(vel.y)), fabs_bits(sf(vel.z))), fabs_bits(sf(vel.x)));
+  const sf s = sf(1.0f) / m;
+  const sf sx = s * sf(vel.x), sy = s * sf(vel.y), sz = s * sf(vel.z);
+  const sf r = sqrt_ss(sy * sy + sx * sx + sz * sz) * m;
+  return float(sf(0.0f) < m ? r : sf(0.0f));
+}
+
 }  // namespace msm2::mover

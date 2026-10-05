@@ -4,7 +4,8 @@
 // patched (0x3967b0, State_Dt, Handle_Get, EntityRegistry_Lookup, 0x28ccbe0, 0x28cbe50, 0x28cba80) to stubs
 // answering from random cases; the port answers from the same cases. Compared: the displacement, facing and
 // speed-ratio bits, the return value and the root-motion calls with their times. Cases where the engine reads
-// unwritten stack (anim_warp.h) check only that the port throws. Needs the game files.
+// unwritten stack (anim_warp.h) check, inside the time window, that the port throws, and outside it everything but
+// the return value, which the stack decides (the port's is false). Needs the game files.
 #include <asm/prctl.h>
 #include <immintrin.h>
 #include <sys/mman.h>
@@ -344,8 +345,10 @@ int main(int argc, char** argv) {
     const float len = c.hasClip ? c.clip.duration : 0.0f;
     const bool fromPrev = !(c.req.t1 >= len) || !c.hold;
     const float t1 = c.req.t1 > 0.0f ? c.req.t1 : c.clip.duration;
-    if (fromPrev && c.hasClip && c.clip.duration * c.clip.prevPhase > t1) {
-      ++unwritten;
+    const bool stack = fromPrev && c.hasClip && c.clip.duration * c.clip.prevPhase > t1;
+    const float tNow = c.hasClip ? c.clip.duration * c.clip.phase : 0.0f;
+    unwritten += stack;
+    if (stack && tNow >= c.req.t0 && !(tNow >= c.req.t1)) {
       bool threw = false;
       try {
         Vec3 d, f;
@@ -357,7 +360,7 @@ int main(int argc, char** argv) {
       w.root = 0;
       if (!threw) {
         ++bad;
-        std::printf("case %ld: unwritten remaining root motion, the port did not throw\n", i);
+        std::printf("case %ld: unwritten remaining root motion in the window, the port did not throw\n", i);
       }
       continue;
     }
@@ -396,7 +399,8 @@ int main(int argc, char** argv) {
     auto same = [](const Vec3& a, const Vec3& b) {
       return bits(a.x) == bits(b.x) && bits(a.y) == bits(b.y) && bits(a.z) == bits(b.z);
     };
-    if (same(de, dp) && same(fe, fp) && bits(ke) == bits(kp) && re == rp && g_exeCalls == w.calls) continue;
+    if (same(de, dp) && same(fe, fp) && bits(ke) == bits(kp) && (stack ? !rp : re == rp) && g_exeCalls == w.calls)
+      continue;
     ++bad;
     std::printf("case %ld: disp exe %08x %08x %08x port %08x %08x %08x  facing exe %08x %08x %08x port %08x %08x "
                 "%08x  ratio %08x/%08x  ret %d/%d  calls %zu/%zu  t0 %g t1 %g clip %d (%g %g %g) flags %d%d%d%d\n",

@@ -24,6 +24,7 @@
 #include "msm2/anim.h"
 #include "msm2/anim_initanim.h"
 #include "msm2/animgraph.h"
+#include "msm2/dodge_config.h"
 #include "msm2/hero_moves.h"
 #include "traversal.h"
 
@@ -63,6 +64,8 @@ public:
     // HeroCharacterData +0x170 (CharacterOptions.Abilities.MoveAbilities) of the hero's character, which the
     // character apply 0x106a110 turns into HeroAbilityLock set-0 locks at hero spawn.
     virtual const msm2::abilitylock::MoveAbilities& heroMoveAbilities() const = 0;
+    // The hero's HeroDodgeConfig (configs/hero/hero_dodgeconfig.config, LoadDodgeConfig): 0x1086c10's config.
+    virtual const msm2::state::DodgeConfig& heroDodgeConfig() const = 0;
     // Evaluate the scripted entry's recorded predecessor into entity/queued/prior pose after tags/vars are set.
     virtual void seedPredecessor(uint32_t cls, float time) = 0;
     // RootDelta 0x28cbdd0 of a heroGraph() instance between instance times t0 and t1 (Graph::RootMotion: the

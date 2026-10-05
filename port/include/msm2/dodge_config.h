@@ -43,6 +43,8 @@ struct DodgeConfig {
   std::array<DodgeJumpEntry, 8> jump;
   // Natived80/e58/f30: from air, counter strafe, counter away.
   std::array<DodgeAirEntry, 3> air;
+  // +0x1140 DodgeOnWallData.MaxTimeOnWall: HeroStateDodgeToWall's hold before it falls off (0x12d0ed0).
+  float maxTimeOnWall;
   const DodgeEntry& entry(int32_t type) const;
   static uint32_t entryClass(int32_t type);
 };

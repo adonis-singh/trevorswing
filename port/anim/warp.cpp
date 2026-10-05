@@ -37,14 +37,19 @@ Split SplitAlong(const Vec3& t, const Vec3& u) {
   return {fabs_bits(tu), Length(sf(t.x) - sf(u.x) * k, sf(t.y) - sf(u.y) * k, sf(t.z) - sf(u.z) * k)};
 }
 
-// 0x28cbf10(graph, out, t1) as in facing.cpp, with the translation.
-launch::RootDelta RemainingFrom(float t1, WarpWorld& w) {
+// 0x28cbf10(graph, out, t1) as in facing.cpp, with the translation. False when t1 is before the clip's previous
+// time: out unwritten.
+bool RemainingFrom(float t1, WarpWorld& w, launch::RootDelta* R) {
   const ClipClock* c = w.Clip();
-  if (!c) return w.ClipMotion(0.0f, 1.0f);
+  if (!c) {
+    *R = w.ClipMotion(0.0f, 1.0f);
+    return true;
+  }
   const float end = t1 > 0.0f ? t1 : c->duration;
   const float t0 = float(sf(c->duration) * c->prevPhase);
-  if (t0 > end) throw std::logic_error("0x28c7f70: t1 before the clip's previous time (0x28cbf10 writes nothing)");
-  return w.ClipMotion(t0, end);
+  if (t0 > end) return false;
+  *R = w.ClipMotion(t0, end);
+  return true;
 }
 
 Vec3 Cross(const Vec3& f, const Vec3& d) {
@@ -71,7 +76,8 @@ bool RequestWarp(const WarpRequest& r, Vec3* disp, Vec3* facing, float* speedRat
   const ClipClock* c = w.Clip();
   const sf t = c ? sf(c->duration) * c->phase : sf(0.0f);
   const float len = c ? c->duration : 0.0f;
-  launch::RootDelta R = r.t1 >= len && w.RootHold() ? w.MotionToEnd() : RemainingFrom(r.t1, w);
+  launch::RootDelta R{{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}};
+  const bool rootKnown = r.t1 >= len && w.RootHold() ? (R = w.MotionToEnd(), true) : RemainingFrom(r.t1, w, &R);
   R.t = Scale(R.t, S);
   const Split rem = SplitAlong(R.t, U);
 
@@ -88,8 +94,9 @@ bool RequestWarp(const WarpRequest& r, Vec3* disp, Vec3* facing, float* speedRat
              float((sf(g.x) * X.r[0].z + sf(g.y) * X.r[1].z) + sf(g.z) * X.r[2].z)};
     *facing = Rotate(F, G.q);
     if (speedRatio) *speedRatio = 1.0f;
-    return rootTurns;
+    return rootKnown && rootTurns;
   }
+  if (!rootKnown) throw std::logic_error("0x28c7f70: t1 before the clip's previous time in its window (0x28cbf10 writes nothing)");
 
   // The target direction off the actor's up, normalised.
   const sf du = (sf(U.x) * r.dir.x + sf(r.dir.y) * U.y) + sf(r.dir.z) * U.z;

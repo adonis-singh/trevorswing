@@ -93,6 +93,9 @@ public:
     void tag(uint32_t, uint32_t) override {}
     msm2::animgraph::Graph& heroGraph() override { throw std::logic_error("swing anim stand-in has no hero graph"); }
     int32_t heroDefaultAttitude() const override { throw std::logic_error("swing anim stand-in has no hero profile"); }
+    const msm2::state::DodgeConfig& heroDodgeConfig() const override {
+        throw std::logic_error("swing anim stand-in has no hero dodge config");
+    }
     const msm2::abilitylock::MoveAbilities& heroMoveAbilities() const override {
         throw std::logic_error("swing anim stand-in has no hero character");
     }
