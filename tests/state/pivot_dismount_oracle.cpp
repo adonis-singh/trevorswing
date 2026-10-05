@@ -301,7 +301,7 @@ void reset() {
 int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   ts::Oracle& o = ts::Oracle::get();
-  const int n = argc > 1 ? std::atoi(argv[1]) : 100000;
+  const int n = argc > 3 ? std::atoi(argv[3]) : 100000;
   ts::Checker k{"state_pivot_dismount_oracle"};
   Rng r(1);
   c.base = &o.exe.ref<uint8_t>(0);

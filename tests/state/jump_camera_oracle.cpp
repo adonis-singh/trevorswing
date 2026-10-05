@@ -202,7 +202,7 @@ float RandomCase(Rng& r) {
 int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   ts::Oracle& o = ts::Oracle::get();
-  const int n = argc > 1 ? std::atoi(argv[1]) : 1000000;
+  const int n = argc > 3 ? std::atoi(argv[3]) : 1000000;
   ts::Checker k{"state_jump_camera_oracle"};
   Rng r(1);
 
