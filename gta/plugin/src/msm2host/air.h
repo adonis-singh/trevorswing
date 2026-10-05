@@ -151,6 +151,7 @@ struct AirFrame {
     TmInputHost* inputHost;                // the aim update's stick
     AirDodgeBinding* dodge = nullptr;     // borrowed native component/services; absent until actor creation
     msm2::zip::WebZipManager* zipManager = nullptr;
+    uint32_t frame = 0;  // frame counter 0xc10e708
 };
 
 // Required native actor boundary, borrowed for the traversal's lifetime. A real HeroDodgeManager must be
@@ -382,7 +383,7 @@ public:
     // Motion (Fall: batch A) and Update of this frame; the AirDive motion batch 0x12bd6e0 while diving.
     Motion motion(const AirFrame& f);
     // HTM batch update 0x113cf10 after the states of the frame. airborne: the hero is in a state this driver runs.
-    void tmUpdate(float dt, double now, uint8_t mover716, bool airborne);
+    void tmUpdate(float dt, uint32_t frame, uint8_t mover716, bool airborne);
     // The jump states' camera callback 0x12ec730 (jump_camera.h), from HeroCameraManager::Update before the camera
     // target update. hero: the actor's position; mover: the MoverStandard image.
     void cameraCallback(float dt, const Vec3& hero, const uint8_t* mover, CameraTargetCalls& target);

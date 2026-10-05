@@ -1186,6 +1186,9 @@ void lifecycle(const char* graph, const char* assets, const AirTuning& air, cons
     driver.tm().f802 |= 4;
     driver.tm().cam = f.camera;
     driver.tm().facing = driver.tm().dodgeInput = {0, 0, 1};
+    // The mover velocity and the horizontal stick direction vf12 0x1102720 and 0x113d250 write before the states.
+    driver.tm().heroVel = f.vel;
+    driver.tm().camDir = f.stickDir;
     Hooks hooks;
     trace.calls.clear();
     check(get<float>(manager.b, 0x1cf4) > 0, "native cooldown retained after exit");

@@ -699,7 +699,7 @@ public:
     uint32_t& WeaponFlags() override { return g_.weapon744; }
     void WeaponVf25() override {}
     WeaponD8Bytes& WeaponD8() override { return g_.d8; }
-    uint32_t FrameValue() override { return __builtin_bit_cast(uint32_t, static_cast<float>(f_.now)); }
+    uint32_t FrameValue() override { return f_.frame; }
     float TrackerF154() override { return f_.terminal; }
     Vec3 CameraVf36() override { return row(f_.camTarget->matrix(), 3); }
     uint32_t* CameraModes() override { return reinterpret_cast<uint32_t*>(&f_.camTarget->state().src.mode); }
@@ -1099,7 +1099,7 @@ private:
         return v;
     }
     FallProcessor& proc() { return *reinterpret_cast<FallProcessor*>(proc_); }
-    uint32_t frameValue() const { return __builtin_bit_cast(uint32_t, static_cast<float>(f_.now)); }
+    uint32_t frameValue() const { return f_.frame; }
     float eventTime(uint32_t type) const {
         const auto ev = g_.FirstEvent(*in_, type);
         return ev ? ev->time : -1.0f;
@@ -1767,7 +1767,7 @@ FrameClock frameClock(const AirFrame& f) {
     clk.now = f.now;
     clk.frameDt = f.dt;
     clk.inputDt = f.dt;
-    clk.frameValue = static_cast<float>(f.now);
+    clk.frameValue = __builtin_bit_cast(float, f.frame);
     return clk;
 }
 
@@ -1823,9 +1823,6 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
         enterFall(g, &req);
         return Result::None;
     }
-    tm_.heroVel = f.vel;
-    tm_.camDir = f.camForward;
-    tm_.f7d4 = f.stickMag;
     if (tricking_) return checkTrick(f, hooks);
     if (windup_) return checkWindup(f, hooks);
     const FrameClock clk = frameClock(f);
@@ -1899,14 +1896,14 @@ AirDriver::Result AirDriver::land(const AirFrame& f, AirHooks& hooks) {
     return Result::Land;
 }
 
-void AirDriver::tmUpdate(float dt, double now, uint8_t mover716, bool airborne) {
+void AirDriver::tmUpdate(float dt, uint32_t frame, uint8_t mover716, bool airborne) {
     TmUpdateHost env(!airborne ? kStateOther
                      : diving_  ? kStateAirDive
                      : tricking_ ? kStateAirTrick2
                      : dodge_ ? 0xb2547a0
                                  : kStateJump,
                      airborne && !diving_);
-    TmUpdate(tm_, dt, static_cast<float>(now), mover716, env);
+    TmUpdate(tm_, dt, __builtin_bit_cast(float, frame), mover716, env);
 }
 
 namespace {

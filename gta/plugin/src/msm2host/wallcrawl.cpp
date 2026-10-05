@@ -682,7 +682,7 @@ struct EnterW final : wc::EnterWorld {
     void Hero140(const Vec3&) override {}
     void Hero140Off() override {}
     void Tm113df90() override {
-        msm2::state::TmSet(m.tm(), msm2::state::kTmB68, std::bit_cast<uint32_t>(static_cast<float>(m.f->now)));
+        msm2::state::TmSet(m.tm(), msm2::state::kTmB68, m.f->frame);
     }
     bool GraphA0() override { return true; }
     bool GraphA8() override { return m.graphA8(); }

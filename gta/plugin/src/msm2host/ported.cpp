@@ -568,6 +568,7 @@ public:
         seedSwing_.reset();
         seedSwingTracker_.reset();
         seedSwingCamera_.reset();
+        transitioned_ = false;
         forward_ = s.forward;
         input_ = std::make_unique<HostTmInput>(inputPath_);
         inputNow_ = input_->startTime();
@@ -749,6 +750,11 @@ public:
         }
         setActorPos(pos_);
         cameraFrame(dt, xf_);
+        // HTM vf12 0x1102720 ends a frame whose state machine took a transition (dil, 0x1102f05..0x1102f45) by copying
+        // HeroMacroState +0x4c to +0x7d0 (0x110304e); the next frame's tracker update reads that copy before tmInput
+        // rewrites it (peter_fall_answer_1004: trk_update +0x7d0 is the new state's macro at 117, 186 and 610).
+        if (transitioned_) tm().f7d0 = macro();
+        transitioned_ = false;
 
         Output o{};
         o.actor = xf_;
@@ -840,7 +846,7 @@ private:
         float stickAngle;
         const float stickMag = input_->stickPolar(&stickAngle);
         zip_.stickLock().update(dt_, stickMag, stickAngle);
-        air_.tmUpdate(dt_, now_, moverMode716(), jumpState);
+        air_.tmUpdate(dt_, frame_, moverMode716(), jumpState);
         float mover6dc;
         std::memcpy(&mover6dc, mover_ + 0x6dc, 4);
         const msm2::tracker::FrameIn fin{dt_, true, reinterpret_cast<const uint8_t*>(&tm()), mover6dc, tun_->cfg, false,
@@ -867,6 +873,7 @@ private:
     void stateChange(ZipState s) {
         zip_.stateChanged(s);
         st::TmStateChange(tm(), zip_.stateIsJump());
+        transitioned_ = true;
     }
     float timeInState() { return static_cast<float>(now_ - s().enterTime); }
 
@@ -1038,6 +1045,22 @@ private:
         st::TmSet<Mat4>(t, 0x720, cam_);
         t.heroVel = moverVel(false);
         st::TmSet<Vec3>(t, 0x7b4, moverVel(true));
+        // vf12 0x11028a7..0x110292a: +0x7ff bit 0 = the hero graph's layer-0 instance resolves, bit 1 = its sync record
+        // (+0x3d0) lo < hi, +0x7e8 = the track value there ((hi - lo) * frac + lo; 0 with a negative phase or no
+        // instance). Bits 2..7 are 0x1453a70's environment query (0x110295d..0x1102a50), not hosted.
+        {
+            const msm2::animgraph::Instance* layer0 = anim_.heroGraph().Current(0);
+            uint8_t& f7ff = reinterpret_cast<uint8_t*>(&t)[0x7ff];
+            float track = 0.0f;
+            bool rising = false;
+            if (layer0) {
+                const msm2::pose::SyncRecord& w = layer0->window;
+                if (!(0.0f > w.phase)) track = (w.hi - w.lo) * w.frac + w.lo;
+                rising = w.lo < w.hi;
+            }
+            st::TmSet<float>(t, 0x7e8, track);
+            f7ff = static_cast<uint8_t>((f7ff & 0xfc) | (layer0 ? 1 : 0) | (rising ? 2 : 0));
+        }
         // HTM vf12 0x1102720: +0x802 bit 3 (airborne, X is trick mode rather than melee) = tracker +0x76f bit 5 (set
         // by the tracker frame after a swing, ground jump or glide) && !bit 4 && !(+0x7d0 bit 14). STAND-IN: bit 4,
         // an enemy within melee range (the actor loop at 0x1102c20), is 0: the host has no enemies.
@@ -1050,7 +1073,7 @@ private:
         clk.now = now_;
         clk.frameDt = dt_;
         clk.inputDt = dt_;
-        clk.frameValue = static_cast<float>(now_);
+        clk.frameValue = __builtin_bit_cast(float, frame_);
         input_->update(t, clk, *this);
         stickDir_ = st::TmGet<Vec3>(t, 0x760);
         stickMag_ = t.f7d4;
@@ -1220,7 +1243,7 @@ private:
                 &tracker(), &trackerHost_, &momentumCfg(),
                 zip_.speedStacks(), st::TmGet<uint32_t>(tm(), 0xae0) != 0, &lock_, input_.get(), world_,
                 &camera_.blender(), tun_->cfg, &zip_.stickLock(), &surfaces_, &camTarget_,
-                &stateLines_, &aim_, this, dodgeBinding_, &zip_.manager()};
+                &stateLines_, &aim_, this, dodgeBinding_, &zip_.manager(), frame_};
     }
 
     void airFrame(float dt) {
@@ -4670,6 +4693,7 @@ private:
     bool wallRunEntry_ = false;  // the wall run was requested from the ground: its first frame is enter() and motion
     bool crawlEntry_ = false;    // the ground crawl request waits for enterRequested on its first frame
     bool seedConsume_ = false;      // enter() took a seeded jump request: step() consumes the takeoff's kJump press
+    bool transitioned_ = false;     // stateChange() ran this frame: HTM vf12's macro copy at the frame's end
     Vec3 runMomentum_{};          // Run +0x24c
     bool afterZip_ = false;  // in the swing jump a zip ended with (macro 0x2020)
     bool zipEnterMover_ = false;  // the zip's OnEnter mover flags wait for the left state's OnExit
