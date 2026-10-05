@@ -145,7 +145,7 @@ void Host::forceEnter(const float* velGta, const JumpSeed* jump, const float* pe
     if (active_) throw std::runtime_error("traversal already active");
     const Vector3 at = ENTITY::GET_ENTITY_COORDS(player(), true);
     world_.streamNow(at.x, at.y);
-    if (!covered(player())) throw std::runtime_error("the ped is outside the engine cache's covered area");
+    if (!covered(player())) throw std::runtime_error("the ped is outside the map collision the host has (GtaWorld::covers)");
     enter(velGta, jump, perch, swing, wallRun);
 }
 
@@ -298,7 +298,7 @@ void Host::tick() {
     }
     bool freefall = PED::IS_PED_IN_PARACHUTE_FREE_FALL(p);
     bool onFoot = (PED::IS_PED_ON_FOOT(p) || freefall) && !dead;
-    // Outside the area the engine cache covers the traversal has no world (no ground under a jump): there the ped and
+    // Outside the map collision the host has (GtaWorld::covers) the traversal has no world: there the ped and
     // all his buttons are GTA's.
     streamMap(p);
     const bool inside = covered(p);
