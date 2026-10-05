@@ -322,6 +322,13 @@ void RegisterWin32Handlers(std::map<std::string,Win32Handler>& h) {
         auto o=c.win.objects().get(c.arg(0));
         if(!o||o->kind!=Kind::Thread) {SetError(c,6);c.ret(0);return;}
         Wr<uint32_t>(c.arg(1),o->exitCode);c.ret(1);});
+    // GetExitCodeProcess as Wine's (NtQueryInformationProcess ProcessBasicInformation): the current process (-1) is
+    // STILL_ACTIVE; the program opens no other process, so any other handle is invalid (ERROR_INVALID_HANDLE), as for
+    // 2af7800's unset helper-process handle bd54308.
+    K("GetExitCodeProcess",[](Call& c){
+        if(c.arg(0)==~0ull) {Wr<uint32_t>(c.arg(1),0x103);c.ret(1);return;}
+        if(c.win.objects().get(c.arg(0)))Stop("GetExitCodeProcess of a handle that is not a process");
+        SetError(c,6);c.ret(0);});
     K("GetThreadId",[](Call& c){
         if(c.arg(0)==~1ull) {c.ret(c.win.threadId());return;}
         auto o=c.win.objects().get(c.arg(0));c.ret(o?o->threadId:0);});
@@ -353,11 +360,13 @@ void RegisterWin32Handlers(std::map<std::string,Win32Handler>& h) {
     // Critical sections as Wine's ntdll keeps them (RTL_CRITICAL_SECTION {DebugInfo, LockCount, RecursionCount,
     // OwningThread, LockSemaphore, SpinCount}; RTL_CRITICAL_SECTION_DEBUG {Type, CreatorBackTraceIndex,
     // CriticalSection, ProcessLocksList, EntryCount, ContentionCount, Spare[1]}), the waiting itself the platform's
-    // lock for that address (PlatformSync). A section is usable without InitializeCriticalSection when its memory
-    // holds the initial state (Wine's builtin DLLs define static ones {&debug, -1, 0, 0, 0, 0}): its first use makes
-    // the platform's lock.
+    // lock for that address (PlatformSync). RtlInitializeCriticalSectionEx makes debug info only with
+    // RTL_CRITICAL_SECTION_FLAG_FORCE_DEBUG_INFO, else DebugInfo is the marker -1; InitializeCriticalSection(AndSpinCount)
+    // pass crit_sect_default_flags(), 0 for the Windows 10 the prefix reports. A section is usable without
+    // InitializeCriticalSection when its memory holds the initial state (Wine's builtin DLLs define static ones
+    // {&debug, -1, 0, 0, 0, 0}): its first use makes the platform's lock.
     auto initialize=[](Call& c,uint64_t cs,uint32_t spin,uint32_t flags) {
-        if(flags&0x01000000)Wr<uint64_t>(cs,~0ull);  // RTL_CRITICAL_SECTION_FLAG_NO_DEBUG_INFO: the marker
+        if(!(flags&0x10000000))Wr<uint64_t>(cs,~0ull);  // no RTL_CRITICAL_SECTION_FLAG_FORCE_DEBUG_INFO: the marker
         else {
             const uint64_t debug=Alloc(48);
             Wr<uint16_t>(debug,0);Wr<uint16_t>(debug+2,0);Wr<uint64_t>(debug+8,cs);
@@ -379,7 +388,8 @@ void RegisterWin32Handlers(std::map<std::string,Win32Handler>& h) {
         const uint64_t cs=c.arg(0);
         Wr<int32_t>(cs+8,-1);Wr<int32_t>(cs+12,0);Wr<uint64_t>(cs+16,0);
         const uint64_t debug=Rd<uint64_t>(cs);
-        if(debug&&debug!=~0ull&&!Rd<uint64_t>(debug+40)) {Free(debug);Wr<uint64_t>(cs,0);}  // only its own debug info
+        if(!debug||debug==~0ull)Wr<uint64_t>(cs,0);
+        else if(!Rd<uint64_t>(debug+40)) {Free(debug);Wr<uint64_t>(cs,0);}  // only its own debug info
         Wr<uint64_t>(cs+24,0);
         c.win.sync().destroy(reinterpret_cast<void*>(cs));});
     auto section=[](Call& c)->uint64_t {

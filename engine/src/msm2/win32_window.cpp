@@ -1075,6 +1075,19 @@ void RegisterWin32Window(std::map<std::string,Win32Handler>& h) {
         c.ret(1);});
     // ClipCursor(rect): the server's clip rectangle (an inverted rect fails); the X11 driver confines the pointer,
     // which this platform does not (no visible effect on the program but GetClipCursor, not imported).
+    // GetPhysicalCursorPos = GetCursorPos (user32's sysparams.c) = NtUserGetCursorPos: the driver's pointer position
+    // (as GetCursorInfo above), FALSE for a null point.
+    U("GetPhysicalCursorPos",[](Win32Call& c){
+        if(!c.arg(0)) {c.ret(0);return;}
+        int32_t x,y;CursorPos(x,y);Wr<int32_t>(c.arg(0),x);Wr<int32_t>(c.arg(0)+4,y);c.ret(1);});
+    // ScreenToClient as win32u's screen_to_client: the offset from the desktop to the window's client origin (the
+    // program's windows are top-level, unmirrored, at the system DPI); no window: ERROR_INVALID_WINDOW_HANDLE.
+    U("ScreenToClient",[](Win32Call& c){
+        if(!c.arg(0)) {c.win.setLastError(1400);c.ret(0);return;}
+        const Rect r=ClientRect(c.arg(0));
+        const uint64_t p=c.arg(1);
+        Wr<int32_t>(p,Rd<int32_t>(p)-r.left);Wr<int32_t>(p+4,Rd<int32_t>(p+4)-r.top);c.ret(1);});
+    U("PhysicalToLogicalPoint",[](Win32Call& c){c.ret(1);});  // user32's sysparams.c: TRUE, the point unchanged
     U("ClipCursor",[](Win32Call& c){
         const uint64_t r=c.arg(0);
         if(r&&(Rd<int32_t>(r)>Rd<int32_t>(r+8)||Rd<int32_t>(r+4)>Rd<int32_t>(r+12))) {c.ret(0);return;}
@@ -1098,6 +1111,13 @@ void RegisterWin32Window(std::map<std::string,Win32Handler>& h) {
         const uint32_t style=uint32_t(c.arg(1));
         if((style&0x80000000u)&&(ex&0x80))Stop("AdjustWindowRect of a popup tool window (Wine's frame metrics)");
         c.ret(1);};
+    // GetClientRect as win32u's get_client_rect (COORDS_CLIENT) for a window of the program (not mirrored, system DPI):
+    // the client rect offset to its own origin.
+    U("GetClientRect",[](Win32Call& c){
+        const Rect r=ClientRect(c.arg(0));
+        const uint64_t p=c.arg(1);
+        Wr<int32_t>(p,0);Wr<int32_t>(p+4,0);Wr<int32_t>(p+8,r.right-r.left);Wr<int32_t>(p+12,r.bottom-r.top);
+        c.ret(1);});
     U("AdjustWindowRect",[adjust](Win32Call& c){adjust(c,0);});
     U("AdjustWindowRectEx",[adjust](Win32Call& c){adjust(c,uint32_t(c.arg(3)));});
 }

@@ -38,19 +38,6 @@ uint64_t Interface(Win32Call& c,const std::string& version) {
     return object;
 }
 Msm2Platform& Settings(Win32Call& c) {return dynamic_cast<Msm2Platform&>(c.win.registry());}
-struct Dlc {uint32_t id;std::string name;};
-std::vector<Dlc> DlcList(Win32Call& c) {
-    std::vector<Dlc> out;
-    const std::string& text=Settings(c).steamValue("Dlc");
-    size_t at=0;
-    while(at<text.size()) {
-        size_t end=text.find(',',at);if(end==std::string::npos)end=text.size();
-        const std::string item=text.substr(at,end-at);const size_t eq=item.find('=');
-        out.push_back({uint32_t(std::stoul(item.substr(0,eq))),item.substr(eq+1)});
-        at=end+1;
-    }
-    return out;
-}
 uint64_t StaticString(Win32Call& c,const std::string& s) {
     static std::mutex m;static std::map<std::string,uint64_t> strings;
     std::lock_guard<std::mutex> l(m);
@@ -62,7 +49,12 @@ uint64_t StaticString(Win32Call& c,const std::string& s) {
 
 void RegisterWin32Steam(std::map<std::string,Win32Handler>& h) {
     auto S=[&](const char* name,Win32Handler f) {h[std::string("steam_api64.dll!")+name]=std::move(f);};
-    S("SteamAPI_RestartAppIfNecessary",[](Win32Call& c){c.ret(0);});  // launched by the user's launcher: no restart
+    // Never answered (coordinator 2026-10-05): ownership, entitlement, subscription, app restart, DRM. Reaching one
+    // stops the program.
+    auto never=[&](const std::string& name,const char* what) {
+        h["steam_api64.dll!"+name]=[name,what](Win32Call& c){Stop("Steam "+name+" ("+what+") is reached; it is never answered; call chain "+c.win.callChain(c.entryRsp));};
+    };
+    never("SteamAPI_RestartAppIfNecessary","app restart");
     // ESteamAPIInitResult: 0 OK; the user's launch initializes (RUNE)
     S("SteamInternal_SteamAPI_Init",[](Win32Call& c){
         if(!Settings(c).steamInitialized())Stop("SteamAPI_Init with [Steam] Initialized=0 (not the user's launch)");
@@ -87,29 +79,19 @@ void RegisterWin32Steam(std::map<std::string,Win32Handler>& h) {
         c.ret(data+16);});
     // ISteamApps (STEAMAPPS_INTERFACE_VERSION008, isteamapps.h order; this = rcx)
     const std::string apps="STEAMAPPS_INTERFACE_VERSION008#";
-    S((apps+"0").c_str(),[](Win32Call& c){c.ret(1);});   // BIsSubscribed
-    S((apps+"1").c_str(),[](Win32Call& c){c.ret(0);});   // BIsLowViolence
-    S((apps+"2").c_str(),[](Win32Call& c){c.ret(0);});   // BIsCybercafe
-    S((apps+"3").c_str(),[](Win32Call& c){c.ret(0);});   // BIsVACBanned
+    never(apps+"0","BIsSubscribed");
+    never(apps+"1","BIsLowViolence, a license variant");
+    never(apps+"2","BIsCybercafe, a license type");
+    never(apps+"3","BIsVACBanned");
     S((apps+"4").c_str(),[](Win32Call& c){c.ret(StaticString(c,Settings(c).steamLanguage()));});  // GetCurrentGameLanguage
     S((apps+"5").c_str(),[](Win32Call& c){c.ret(StaticString(c,Settings(c).steamLanguage()));});  // GetAvailableGameLanguages
-    S((apps+"6").c_str(),[](Win32Call& c){  // BIsSubscribedApp(appId)
-        const uint32_t id=uint32_t(c.arg(1));bool yes=id==uint32_t(std::stoul(Settings(c).steamValue("AppId")));
-        for(auto& d:DlcList(c))yes=yes||d.id==id;c.ret(yes);});
-    S((apps+"7").c_str(),[](Win32Call& c){  // BIsDlcInstalled(appId)
-        const uint32_t id=uint32_t(c.arg(1));bool yes=false;for(auto& d:DlcList(c))yes=yes||d.id==id;c.ret(yes);});
-    S((apps+"9").c_str(),[](Win32Call& c){c.ret(0);});   // BIsSubscribedFromFreeWeekend
-    S((apps+"10").c_str(),[](Win32Call& c){c.ret(uint32_t(DlcList(c).size()));});  // GetDLCCount
-    S((apps+"11").c_str(),[](Win32Call& c){  // BGetDLCDataByIndex(index, AppId_t*, bool* available, char* name, int size)
-        const auto list=DlcList(c);const uint32_t i=uint32_t(c.arg(1));
-        if(i>=list.size()) {c.ret(0);return;}
-        Wr<uint32_t>(c.arg(2),list[i].id);Wr<uint8_t>(c.arg(3),1);
-        const int32_t size=int32_t(c.arg(5));const uint64_t out=c.arg(4);
-        if(out&&size>0) {const size_t n=std::min<size_t>(list[i].name.size(),size_t(size-1));
-            std::memcpy(reinterpret_cast<void*>(out),list[i].name.data(),n);Wr<char>(out+n,0);}
-        c.ret(1);});
+    never(apps+"6","BIsSubscribedApp");
+    never(apps+"7","BIsDlcInstalled, DLC ownership");
+    never(apps+"9","BIsSubscribedFromFreeWeekend");
+    never(apps+"10","GetDLCCount, DLC ownership");
+    never(apps+"11","BGetDLCDataByIndex, DLC ownership");
     S((apps+"15").c_str(),[](Win32Call& c){c.ret(0);});  // GetCurrentBetaName: not on a beta branch
-    S((apps+"27").c_str(),[](Win32Call& c){c.ret(0);});  // BIsSubscribedFromFamilySharing
+    never(apps+"27","BIsSubscribedFromFamilySharing");
     // ISteamUtils (SteamUtils010): isteamutils.h order with its two private slots (GetCSERIPPort after
     // GetImageRGBA, RunFrame after GetAPICallResult), as the SDK's vtable has them (gbe_fork's isteamutils010.h; the
     // game reads IsSteamRunningOnSteamDeck at +0x110 = slot 34).

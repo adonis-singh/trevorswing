@@ -1017,3 +1017,38 @@ Lead decisions of 2026-10-05 applied (1: the Game builds the users system's post
   DLL attaches during graphics init, so 2af6040, 3175ee0, 3179b50, 317ac50 have no native record).
 - Run (tse_msm2_program, gamescope headless): engine init -> BODY (48/50 refs) -> game init (374b30 .. 373cb0's tail)
   -> MSM2 hero Actor 001060f2, flags 0004220b, 33 components. Next: Actor ticking each frame.
+
+## 2026-10-05 (late) — first engine frames; Steam boundary restricted (coordinator ruling); stop at Steam startup
+
+Engine frames (experiment, not committed: tse_msm2_program calling the runner's frame 2af6620(app) + 3073a80 after
+game init). Platform answers the frame reached, as Wine 11 (Proton, data/wine-src) gives them:
+GetPhysicallyInstalledSystemMemory (kernelbase: ullTotalPhys / 1024), GetClientRect (win32u get_client_rect,
+COORDS_CLIENT), GetPhysicalCursorPos (= GetCursorPos), PhysicalToLogicalPoint (TRUE, unchanged), ScreenToClient
+(win32u screen_to_client), GetExitCodeProcess (the frame's 2af7800 polls an unset helper-process handle bd54308:
+ERROR_INVALID_HANDLE as Wine).
+- Bug fixed (found comparing the world object b6c2a08 natively vs ours): critical sections followed an older Wine. This
+  Wine's RtlInitializeCriticalSectionEx makes debug info only with RTL_CRITICAL_SECTION_FLAG_FORCE_DEBUG_INFO, and
+  InitializeCriticalSection(AndSpinCount) pass 0 on Windows 10, so DebugInfo is the marker -1 (ours stored a host
+  pointer); RtlDeleteCriticalSection sets a marker/NULL DebugInfo to NULL. The world's section at +0xd0 now matches.
+- Frame 0 then faults in the systems update (2af6190 -> 2d74db0 -> 155a550 -> 1538e60): the world component of system
+  b6a91d0 (descriptor b6a9170: kind 1, index 0, id 0x21a6159f) is not in the world's table [b6c2a08+0x30]; natively
+  2cde3b0 finds it on frame 1 (hook recording dev/standalone-sys1). Ours differs from native before frame 1 in the
+  world's id counters (+8: 0x95/0x96 vs 7/8) and +0xc0, likely because the Game loads the BODY before game init; the
+  runner's post-init (322e9f0: input context c1de6e0 and bindings per user) is also not run yet. Open.
+Coordinator ruling (372770): the Steam boundary may answer the language query; it answers nothing about ownership,
+entitlement, subscription, app restart or DRM. win32_steam.cpp now stops on SteamAPI_RestartAppIfNecessary,
+ISteamApps BIsSubscribed, BIsLowViolence, BIsCybercafe, BIsVACBanned, BIsSubscribedApp, BIsDlcInstalled,
+BIsSubscribedFromFreeWeekend, GetDLCCount, BGetDLCDataByIndex, BIsSubscribedFromFamilySharing (the DLC list from the
+settings is gone). Still answered, each reached at startup by the program: SteamAPI_Init / IsSteamRunning /
+GetHSteamUser / GetHSteamPipe / ContextInit / Find-CreateInterface / Register-UnregisterCallback / RunCallbacks /
+Shutdown (the interfaces through which the rest is reached; no events dispatched); ISteamApps GetCurrentGameLanguage,
+GetAvailableGameLanguages, GetCurrentBetaName (language and the data branch: which strings and assets load);
+ISteamUtils GetAppID, GetConnectedUniverse, GetSteamUILanguage, overlay/VR/Big Picture/China/Steam Deck queries
+(render and input paths: the Steam Deck answer decided UMA/managed buffers), SetOverlayNotificationPosition,
+SetWarningMessageHook, SetGameLauncherMode; ISteamUser GetHSteamUser, BLoggedOn, GetSteamID (the save folder is
+the Steam id's: "...\Marvel's Spider-Man 2\<id>\prefs-autosave.save"); ISteamFriends GetPersonaName/State,
+GetFriendCount; ISteamInput Init/RunFrame/GetConnectedControllers (no Steam controllers; pads are XInput);
+ISteamUserStats RequestCurrentStats; ISteamRemotePlay GetSessionCount.
+STOP: the program now stops at startup: SteamAPI_RestartAppIfNecessary is called from 32002d6 (call chain 32002d6 <
+31fc16b < 31fb7b0 < 31fbb2a < 30f74af < 320de8a < 31b04fd < 32019ca < 3731f2 (WinMain)), before engine init. How the
+program leaves that Steam startup out is a decision for the coordinator; not analysed further.

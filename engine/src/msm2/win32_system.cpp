@@ -222,6 +222,13 @@ void RegisterWin32System(std::map<std::string,Win32Handler>& h) {
         std::memcpy(cached,reinterpret_cast<const void*>(p),64);have=true;
         return true;};
     K("GlobalMemoryStatusEx",[memoryStatusEx](Win32Call& c){c.ret(memoryStatusEx(c,c.arg(0)));});
+    // GetPhysicallyInstalledSystemMemory as Wine's kernelbase: GlobalMemoryStatusEx's ullTotalPhys in KiB.
+    K("GetPhysicallyInstalledSystemMemory",[memoryStatusEx](Win32Call& c){
+        if(!c.arg(0)) {c.win.setLastError(87);c.ret(0);return;}
+        uint8_t ex[64]={};const uint32_t len=64;std::memcpy(ex,&len,4);
+        memoryStatusEx(c,uint64_t(uintptr_t(ex)));
+        uint64_t total;std::memcpy(&total,ex+8,8);
+        Wr<uint64_t>(c.arg(0),total/1024);c.ret(1);});
     // GlobalMemoryStatus as Wine's kernel32 for a 64-bit process: GlobalMemoryStatusEx's values copied unclamped
     // into MEMORYSTATUS (SIZE_T fields), dwLength 56.
     K("GlobalMemoryStatus",[memoryStatusEx](Win32Call& c){
