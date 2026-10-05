@@ -344,7 +344,7 @@ target_include_directories(tse_traversal PUBLIC src/traversal ${TSE_MSM2HOST} ${
                                                 ${CMAKE_CURRENT_SOURCE_DIR}/../port)
 target_link_libraries(tse_traversal PUBLIC tse_physics msm2port)
 # MSM2's collision query service answered from GTA's world for the translated program (docs/re/world-queries.md).
-add_library(tse_msm2_world_queries STATIC src/msm2/world_queries.cpp)
+add_library(tse_msm2_world_queries STATIC src/msm2/world_queries.cpp src/msm2/attach_volumes.cpp)
 target_include_directories(tse_msm2_world_queries PUBLIC src/msm2)
 target_link_libraries(tse_msm2_world_queries PUBLIC tse_traversal)
 add_executable(tse_world_queries_host_test tests/world_queries_host_test.cpp)
@@ -355,6 +355,10 @@ add_executable(tse_world_queries_oracle tests/world_queries_oracle.cpp ${CMAKE_C
 target_link_libraries(tse_world_queries_oracle tse_msm2_world_queries)
 add_test(NAME world_queries_oracle COMMAND tse_world_queries_oracle ${CMAKE_SOURCE_DIR}/data/engine/cache
          ${CMAKE_SOURCE_DIR}/data/engine/ipl_active.txt ${CMAKE_SOURCE_DIR}/data/gta/volumes/gta_swing_volumes_v1.tsvol)
+add_executable(tse_attach_volumes_oracle tests/attach_volumes_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_link_libraries(tse_attach_volumes_oracle tse_msm2_world_queries)
+add_test(NAME attach_volumes_oracle COMMAND tse_attach_volumes_oracle
+         ${CMAKE_SOURCE_DIR}/data/gta/volumes/gta_swing_volumes_v1.tsvol)
 
 # GTA's own boot steps translated (src/boot/boot.h): static initializers, files, game config, CPhysics init.
 add_library(tse_boot STATIC src/boot/boot.cpp src/boot/lifted.cpp src/boot/window_resources.cpp src/boot/protection.cpp src/boot/shared_time.cpp src/boot/protection_time.cpp src/boot/process_debug.cpp src/boot/mouse_input.cpp src/boot/hardware_message.cpp src/boot/hardware_queue.cpp src/boot/hardware_server.cpp src/boot/hardware_creation.cpp)

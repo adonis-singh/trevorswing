@@ -112,3 +112,26 @@ materials to MSM2's material table, with the evidence. docs/re/world-queries.md 
 - GTA configs to rerun (plugin behaviour changes: props, fences, foliage, water hits): sbs-perch-b1 (wallcrawl_perch,
   jump_zips_perch), sbs-landing-perch (fall_landing_perch), and any session whose path touches props, fences, bushes or
   water (wall run / crawl on props now falls or does not start; aim and hunter no longer target fences or foliage).
+
+## 2026-10-05 — level data for Phase 2: attach volumes in, setup volumes none, LedgePaths located
+
+Coordinator (2026-10-05): level-data cuts in Peter's order. docs/re/world-queries.md section 2 "In the standalone".
+
+- The registries: GameplayBuiltVolumeSystem<SwingHintVolumeBuilt> (0x99e9da0; Init 0x1469140 gives the sphere database
+  0x99e9dc0 its storage, 20 K entries from SharedSettings), LedgePathPoolSystem (0x99e83f0) and the scene's per-type
+  databases (scene init 0x2ce9f90 from engine init) are all set up at application init, before the parked run loop,
+  and empty without a zone.
+- Attach volumes: engine/src/msm2/attach_volumes.h inserts every .tsvol record (the native 0x74-byte zone record)
+  through the database's insert 0x3159140 as the system's zone update 0x1469630 does, record i in slot i;
+  ProgramAttachVolumes runs it after Msm2Program::start (game.cpp: two lines and a member next to the world queries).
+  The program's GatherVolumes and the rest run unchanged. Phase 1's VolumeIndex::spheres now tests as the query
+  0x3159a10 does (squared distance against (r + R)^2, R >= 0; it compared lengths). Check: attach_volumes_oracle
+  (exe code natively: Init, the inserts, the query) 10,231 records in their slots, 40,000 queries including
+  2-ulp boundary and over-cap ones: 0 differences against VolumeIndex::spheres. The program run itself is not
+  exercised here (no translated module in this worktree's build).
+- Setup and environment volumes: HeroSetupVolume lookup 0x14544d0, 0x1454640 and VolumeHunter's 0x33dda50 /
+  0x33ddbe0 read registries that are empty without a level (scene component registry, the component's handle lists
+  filled from the empty scene Volume database): "none" natively, nothing cut.
+- LedgePaths: the type-4 query reads the scene Curve database, filled by the scene sync for curve transforms that
+  LedgePathPoolSystem shows after a zone load fills its pool slots from the zone's LedgePaths sections. The cut is the
+  .tslp's DAT1 body handed to that zone load (the zone section lookup to locate); next.

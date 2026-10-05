@@ -165,14 +165,56 @@ lookup the hero calls, not the shared primitives under it (sphere database 0x315
 | Platforms / entities | SurfaceOf 0x3535590, PlatformVelocity 0x145d7f0 / Displacement 0x145e2e0, entity transforms | GTA vehicles as moving surfaces; zero / unchanged |
 | Setup / camera volumes | VolumeHunter 0x1454640 / 0x14544d0 (29 wrappers), 0x1453a70 flag record, env volumes 0x33dda50 / 0x33ddbe0, swing setup lookups 0x1452250.., Chase 0x145e410, camera volumes 0x9bf480 / 0x9bccc0 / 0x9bc1d0 / 0x1442db0 | none / false / snapshot defaults |
 
-Not implemented in the standalone yet (section 3).
+### In the standalone (Phase 2), in Peter's order
+
+All three registries get their storage at application init, before the run loop the program parks at: 0x374b30
+lists the gameplay systems (GameplayBuiltVolumeSystem<SwingHintVolumeBuilt> 0x99e9da0 at 0x374d92,
+LedgePathPoolSystem 0x99e83f0 at 0x374dbc), the system manager calls each one's Init (vf1, 0x2d74d50), and engine
+init 0x2a6b420 runs the scene init 0x2ce9f90 (its per-type spatial databases at 0xc0bd340 + 0x7b38 + type * 0x2d0).
+With no Manhattan zone loaded they are empty.
+
+**Attach volumes (done).** GameplayBuiltVolumeSystem<SwingHintVolumeBuilt> (vtable 0x5471340, RTTI
+`GameplayBuiltVolumeSystem<SwingHintVolumeBuilt>`) holds the sphere database at +0x20 = 0x99e9dc0; its Init 0x1469140
+calls 0x3159470(db, allocator 0x2af3f10(), SharedSettings GameplayBuiltVolumeMaxBuilttVolumes [0xc279af4] = 20 K in
+the ?i30 settings, "Gameplay Built Volume DB"). Database layout (0x48 bytes): +0x00 spheres in blocks of 4 (x[4], y[4],
+z[4], r[4]; empty r = -1048576), +0x08 payload per slot, +0x10 frame per slot, +0x18 slot allocator (+0x38 high-water
+mark), +0x40 allocator. A loaded zone's records (sections 0xc7f59bb2 count, 0x6a2f8294 the 0x74-byte records, load
+callback 0x1469450) are inserted by the system's update 0x1469630 (at most 100 a frame) with insert 0x3159140(db,
+record, record + 0x4c, [0xc10e708]); the query 0x3159a10 keeps entries with `dy^2 + dx^2 + dz^2 <= (r + R)^2` and
+`R >= 0` in slot order, up to the cap. A .tsvol record is that 0x74-byte record (+0x00 matrix, +0x40 half extents,
++0x4c center, +0x58 radius, +0x5c byte 1, +0x60 anchor, +0x6c id, +0x70 flags byte). engine/src/msm2/attach_volumes.h
+inserts every .tsvol record through the database's own insert, record i in slot i (ProgramAttachVolumes, after
+Msm2Program::start), so the program's GatherVolumes 0xf423e0 / 0xf430b0 and everything after them run unchanged.
+Phase 1's VolumeIndex::spheres now uses the query's test (it compared lengths, which differs at the boundary).
+Check: engine/tests/attach_volumes_oracle.cpp (exe code natively: Init, inserts, query): 10,231 records in their
+slots with sphere and frame, 40,000 queries (half of them touching a volume's sphere to within 2 ulps, one in 50 past
+the 0x600 cap) equal to VolumeIndex::spheres under GtaVolumeDatabase's cap: 0 differences.
+
+**Setup and environment volumes (none, natively).** HeroSetupVolume lookup 0x14544d0 gathers the HeroSetupVolume
+components (ClassInfo 0xb260ed0) from the scene's component registry (0x2cf9e00 / 0x2cf7ff0): none without a level,
+so null. 0x1454640 returns at once for a null actor, else reads the actor's VolumeHunter component (ClassInfo
+0xc20f1e0) lists. The env volume reads 0x33dda50 / 0x33ddbe0 are VolumeHunter methods over the component's
+double-buffered handle lists (+0x744 buffer, counts +0x434, handles +0x134), filled by its check 0x33dd670 from the
+scene's Volume database (0x2cf93b0 type 2), which is empty: count 0, null. Los Santos has no setup or environment
+volumes, so the native code answers "none" with nothing cut.
+
+**LedgePaths (next).** The query 0x2cf93b0 type 4 reads the scene's Curve database (0xc0bd340 + 0x7b38 + 4 * 0x2d0,
+capacity SceneSettings.CurveMax 40 K); entries are inserted by the scene sync 0x2cf2390 (0x31548c0: a 16-byte key of
+the transform's offset from the scene base and a 0.5 m grid sphere) for shown curve transforms. LedgePathPoolSystem's
+Init 0x1461d90 preallocates 7 pools of hidden entities with curve transforms (GameSettings LedgePathPoolCount_002..128:
+12000 / 8000 / 2500 / 1500 / 400 / 48 / 32); a zone's LedgePaths (sections 0x752c4a43, 0x5804e6d5; load callback
+0x1463490 -> 0x1463740) fill slots (0x1461ff0 / 0x14623f0 -> 0x29e7c90 curve, 0x2cf5bd0 transform, 0x2cf66b0) and the
+system's update 0x1463a20 shows them (0xf9b080), after which the scene sync inserts them. The .tslp embeds the same
+paths as a LedgePaths asset body (DAT1). The cut: hand that body to the pool system the way a zone load does (the
+zone object's section lookup is the boundary), so the slots, components, curves and the Curve database are the
+native ones; it needs the program's frames (update and scene sync) and the zone section lookup located.
+
 
 ## 3. Open
 
-- Level data (section 2): none cut yet. First, by Peter's walk / jump / swing path: attach volumes (0x3159a10 for
-  registry 0x99e9dc0 from .tsvol), LedgePaths (0x2cf93b0 and the LedgePath component lookups from .tslp), setup
-  volumes (VolumeHunter 0x1454640 / 0x14544d0 and env volumes 0x33dda50 / 0x33ddbe0 answering "none", which is what
-  LS has).
+- Level data (section 2): LedgePaths from the .tslp's DAT1 body through LedgePathPoolSystem's zone load (the zone
+  section lookup to locate); the rest of the inventory after it. Attach volumes are in; setup and environment volumes
+  answer none natively.
 - GTA entities as MSM2 collidables (vehicles; Phase 1 GtaWorld): a body table 0xc0bdbc8 entry per entity; until then
   a vehicle hit stops.
 - Batched queries with completion callbacks (0x2c00740 wall corner rays, 0x2c00960), actor-shape casts (0x2bf04d0 /

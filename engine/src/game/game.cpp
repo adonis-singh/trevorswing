@@ -138,6 +138,8 @@ struct Game::Impl {
             // hooks, set before the program runs).
             worldQueries=std::make_unique<ProgramWorldQueries>(program->win32(),world);
             program->start();
+            // MSM2's attach volumes: the Game's .tsvol in the program's SwingHintVolume database (claude-worldq).
+            attachVolumes=std::make_unique<ProgramAttachVolumes>(*program,s.volumes);
             std::fprintf(stderr,"MSM2 program parked at the application's run loop\n");
         } else {
             if (!nativeSettings.initializeSettings())
@@ -180,6 +182,7 @@ struct Game::Impl {
         program.release();
         platform.release();
         worldQueries.release();  // hooked into the program, which outlives the Game
+        attachVolumes.release();  // the program's volume database points at its records
     }
 
     Boot boot;
@@ -191,6 +194,7 @@ struct Game::Impl {
     std::unique_ptr<Msm2Program> program;  // Spider-Man2.exe's translated code on the Win32 platform (actor load)
     std::unique_ptr<Msm2Platform> platform;
     std::unique_ptr<ProgramWorldQueries> worldQueries;  // the program's collision queries, answered by `world`
+    std::unique_ptr<ProgramAttachVolumes> attachVolumes;  // the program's attach volumes, from the Game's .tsvol
     std::unique_ptr<Msm2ActorScratch> actorScratch;
     std::unique_ptr<Msm2ComponentRegistry> actorRegistry;
     std::unique_ptr<Msm2ActorResources> actorResources;

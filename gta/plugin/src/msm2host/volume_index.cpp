@@ -88,6 +88,12 @@ void VolumeIndex::gather(Vec3 center, float radius, std::vector<const tsvol::Rec
         }
 }
 
+// MSM2's sphere database test (query 0x3159a10): dy^2 + dx^2 + dz^2 <= (r + R)^2 with R >= 0, in that order.
+static bool touches(const tsvol::Record& v, Vec3 c, float r) {
+    const float dx = c.x - v.center[0], dy = c.y - v.center[1], dz = c.z - v.center[2], s = r + v.radius;
+    return dy * dy + dx * dx + dz * dz <= s * s && 0.0f <= v.radius;
+}
+
 void VolumeIndex::spheres(Vec3 c, float r, std::vector<const tsvol::Record*>& out) {
     out.clear();
     if (!hdr_) return;
@@ -107,7 +113,7 @@ void VolumeIndex::spheres(Vec3 c, float r, std::vector<const tsvol::Record*>& ou
                 if (stamp_[v] == stampNow_) continue;
                 stamp_[v] = stampNow_;
                 const tsvol::Record& rec = recs_[v];
-                if (length(Vec3{rec.center[0] - c.x, rec.center[1] - c.y, rec.center[2] - c.z}) <= r + rec.radius) out.push_back(&rec);
+                if (touches(rec, c, r)) out.push_back(&rec);
             }
         }
     std::sort(out.begin(), out.end());
@@ -117,7 +123,7 @@ size_t VolumeIndex::spheresBrute(Vec3 c, float r) const {
     size_t n = 0;
     for (uint32_t i = 0; i < count(); ++i) {
         const tsvol::Record& v = recs_[i];
-        n += length(Vec3{v.center[0] - c.x, v.center[1] - c.y, v.center[2] - c.z}) <= r + v.radius;
+        n += touches(v, c, r);
     }
     return n;
 }

@@ -40,4 +40,13 @@ void ProgramWorldQueries::unlock(uint64_t srwLock) {
     win_.callHandler("kernel32.dll!ReleaseSRWLockExclusive", c, c.g[4]);
 }
 
+ProgramAttachVolumes::ProgramAttachVolumes(Msm2Program& program, const std::string& tsvolPath)
+    : program_(program), volumes_(*this, tsvolPath) {}
+
+uint8_t* ProgramAttachVolumes::at(uint64_t rva) { return reinterpret_cast<uint8_t*>(program_.moduleBase() + rva); }
+
+uint64_t ProgramAttachVolumes::call(uint32_t rva, std::initializer_list<uint64_t> args) {
+    return program_.call(rva, args);
+}
+
 }  // namespace tse

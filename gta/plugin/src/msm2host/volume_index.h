@@ -23,7 +23,8 @@ public:
 
     // Static records whose XZ disc (center, |(hx, hz)|) intersects the disc (center, radius), in grid order.
     void gather(Vec3 center, float radius, std::vector<const tsvol::Record*>& out);
-    // Static records whose bounding sphere touches the sphere (c, r), in file order.
+    // Static records whose bounding sphere touches the sphere (c, r) as MSM2's sphere database tests it (0x3159a10),
+    // in file order.
     void spheres(Vec3 c, float r, std::vector<const tsvol::Record*>& out);
     size_t spheresBrute(Vec3 c, float r) const;
 
