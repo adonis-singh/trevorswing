@@ -3,6 +3,9 @@
 
   tools/verify_sessions.py <build dir> <testset.txt> <out dir> [-j N] [-R regex]
 
+On a machine without heavy.sh's systemd slice (tools/offload_tests.sh, workhorse) VERIFY_CAPPED and VERIFY_HEAVY give the
+command prefixes of the two run modes and VERIFY_LIGHT_JOBS the number of capped runs at a time.
+
 Tests registered as `<exe> <recordings dir> <testset file>` run once per session, with a recordings root that
 holds only that session: `<out>/roots/<s>/` mirrors data/ (every entry symlinked, so `<recordings>/../msm2` still
 resolves) except `recordings/`, which contains only `testset/<s>` (no dev/), plus a one-line test set file.
@@ -30,6 +33,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import subprocess
 import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
@@ -37,9 +41,11 @@ from pathlib import Path
 
 HEAVY = Path(__file__).resolve().parent / "heavy.sh"
 LIGHT_MB = 4096
-LIGHT_JOBS = 2
-CAPPED = ["systemd-run", "--user", "--scope", "--quiet", "--slice=swarm.slice",
-          "-p", f"MemoryMax={LIGHT_MB}M", "-p", "MemorySwapMax=0", str(HEAVY.parent / "quiet.sh")]
+LIGHT_JOBS = int(os.environ.get("VERIFY_LIGHT_JOBS", 2))
+RUNNERS = {"capped": shlex.split(os.environ["VERIFY_CAPPED"]) if "VERIFY_CAPPED" in os.environ else
+           ["systemd-run", "--user", "--scope", "--quiet", "--slice=swarm.slice", "-p", f"MemoryMax={LIGHT_MB}M",
+            "-p", "MemorySwapMax=0", str(HEAVY.parent / "quiet.sh")],
+           "heavy": shlex.split(os.environ["VERIFY_HEAVY"]) if "VERIFY_HEAVY" in os.environ else [str(HEAVY)]}
 CHECK = re.compile(r"(\d+) checks,? +(\d+) mismatches|(?<![\w.])(\d+)\s+inputs\s+(\d+)\s+mismatches"
                    r"|(?:inputs|checks)\s+(\d+)\s+mismatches (\d+)|(\d+) cases\b.*?(\d+) mismatches")
 # graph_test.cpp final totals use successful/total, with approximate ratios kept separately.
@@ -103,7 +109,7 @@ def run(cmd, log, cwd, mode):
     t = time.time()
     peak = 0
     with open(log, "w") as f:
-        p = subprocess.Popen([*(CAPPED if mode == "capped" else [str(HEAVY)]), *cmd], stdout=f,
+        p = subprocess.Popen([*RUNNERS[mode], *cmd], stdout=f,
                              stderr=subprocess.STDOUT, cwd=cwd)
         while p.poll() is None:
             peak = max(peak, anon_kb(p.pid))

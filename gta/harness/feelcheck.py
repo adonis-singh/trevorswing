@@ -44,7 +44,7 @@ SKELETON = ROOT / "data/anim/gta_skeleton_player_two.json"
 TSE_RAY = ROOT / "data/build-head/latest/build/engine/tse_ray"
 LAG_ROWS = 30  # camera lag window (rows = script frames)
 ENTRY_ROWS = 8  # rows a state needs before its ground speed counts (MSM2's JumpLand brakes from 8-9 to 4.6 m/s in 4-8)
-SLIDE_V_MIN, SLIDE_ROWS, STRIDE_MIN = 3.0, 15, 0.2  # legs standing still: travel m/s, window, foot-to-body travel ratio
+SLIDE_V_MIN, SLIDE_ROWS, STRIDE_MIN = 3.0, 15, 0.3  # legs standing still: travel m/s, window, foot-to-body travel ratio
 RUN = 3  # rows in a row a speed or penetration finding needs
 SNAP_MARGIN = 1.5  # a pose blend turns a bone up to this much faster than either clip does
 BLEND_ROWS = 12  # rows after a state change MSM2's clips of the state before still count for a bone's rate limit
