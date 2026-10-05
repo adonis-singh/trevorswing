@@ -1,0 +1,22 @@
+{
+ "msm2": "data/recordings/testset.1004-0159/web_wings",
+ "pad": "harness/pads/testset/web_wings.pad",
+ "hero": "peter",
+ "spot": {
+  "x": -356.35,
+  "y": -141.5,
+  "z": 60.24,
+  "heading": 128.3
+ },
+ "spot_source": "sbs_spot.py (start_perch, window 0-560) top 40 LS point perches oriented by Peter's recorded perch tangent; each played by tse_game at the published head (data/scratch/claude-sbs/spot_follow.py): this perch follows Peter longest, path within 0.5 m to 212 and 2 m to 224, host camera query first compressed at 224, first state difference [222, 'swing', 'HeroStateWallRunMove'] (next best held to 207); 40 spots played",
+ "clock": [
+  14,
+  0
+ ],
+ "weather": "EXTRASUNNY",
+ "window": [
+  0,
+  560
+ ],
+ "start_perch": true
+}

@@ -45,3 +45,32 @@ and passes (landing perch).
   at 114, velocity 134, state 168 (no wall where Peter grasps). Root step 90.9 at 286.
 - high_swings_perch: class/clip 87 (Peter fall_land, host still ledgeperch_leap_toair), rope 91 (host attaches a row
   later), best of 40 perches holds the path only to 101.
+
+## 2026-10-05 re-pick after claude-perchcam / groundexit / aim / lens (main c4ae71a11)
+
+Spots re-picked (pipeline.py: sbs_spot.py with Peter's recorded perch tangent, then spot_follow.py on its 40, rerank.py:
+the longest of path within 0.5 m and no host camera compression, then 2 m). dev/peter_swing_jump_chain has no
+pc_bil_check: swing_jump_chain_perch uses testset.1004-0159/peter_swing_jump_chain. swing_launch (wall run row): sbs_spot
+finds no LS LedgePath of the kind Peter's point launch targets (ledge_keys empty). Three first-ranked perches let GTA move
+Trevor before row 0 (corners 0.114 m, high_swings 0.010 m, swing_jump_chain 0.404 m; limit 0.01): the second one is used.
+sbs_diff maps the host's launch_jump (LaunchAir) to ZipToPointLaunch.
+
+Captures (GTA, main c4ae71a11 + configs): b2 jump_zips; b4 charge_jump; b5 landing; b6 zip_wings, peter_swing_launch;
+b7 high_swings, corners_turns; b8 swing_jump_chain, web_wings (data/gta/sessions/sbs-perch-b*-20261005-*).
+Plugin fatals: slingshot (AimModeIdle a75c7bf0 has no baked clip), air_tricks (Combo_Air_1 a8703c07 no baked clip),
+wallcrawl (zip 2: the host zips a third time at 304 where Peter crawls; zip_hands has two).
+
+- landing_perch (b5): channels PASS before split 169, feel checks PASS, answers FAIL -> DIAGNOSTIC render
+  (out/peter_fall_landing_perch_DIAGNOSTIC.mp4, sheet viewed: both perched, jump, swing over different towers, release,
+  roll landing, Trevor runs on after the hand-back).
+- jump_zips (b2): every channel within to 312 (class/clip/rope/cam to the end of the window), feel PASS; velocity 312:
+  Peter's horizontal velocity steps (-12.17,-10.34) -> (-13.20,-8.81) in one Fall row (dive clip, stick held), the host
+  stays smooth; same row on all 5 top perches (spot-independent). 27 reference images missing: no render.
+- charge_jump (b4): class/clip 153 (Peter fall_land), air steering from 134 (stick yaw -7.93 vs -8.50 at 140), root
+  step 107.6 at 276.
+- zip_wings / peter_swing_launch (b6): the host attaches at 107 (Peter 110 / 112): hunter selected valid from 51 on LS
+  volumes where Peter's had none (geometry). zip_wings camera step at 21 on the perch over MSM2's max.
+- high_swings (b7): class/clip 87 (Peter fall_land), rope 91; camera step 2.4 at 393 (jump; MSM2 max 2.1).
+- corners_turns (b7): within to 222 (cam_dist) / 232 (landing surface); camera cut 0.48 m at 500 (gta>jump re-entry).
+- swing_jump_chain (b8): takeoff a row late (host and standalone 120, Peter 119; A and stick both at 117).
+- web_wings (b8): velocity 191 / rope 191 (swing anchor); state 223 swing vs wall run (no wall); swing facing 7 rows over.

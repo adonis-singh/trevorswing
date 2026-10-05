@@ -1,0 +1,22 @@
+{
+ "msm2": "data/recordings/testset.1004-0159/peter_swing_launch",
+ "pad": "harness/pads/testset/peter_swing_launch.pad",
+ "hero": "peter",
+ "spot": {
+  "x": 324.4,
+  "y": -1452.5,
+  "z": 46.51,
+  "heading": 225.9
+ },
+ "spot_source": "sbs_spot.py (start_perch, window 0-360) top 40 LS point perches oriented by Peter's recorded perch tangent; each played by tse_game at the published head (data/scratch/claude-sbs/spot_follow.py): this perch follows Peter longest, path within 0.5 m to 138 and 2 m to 171, host camera query first compressed at 289, first state difference [107, 'swing', 'HeroStateFall'] (next best held to 128); 38 spots played",
+ "clock": [
+  14,
+  0
+ ],
+ "weather": "EXTRASUNNY",
+ "window": [
+  0,
+  360
+ ],
+ "start_perch": true
+}

@@ -3,12 +3,12 @@
  "pad": "harness/pads/testset/peter_jump_zips.pad",
  "hero": "peter",
  "spot": {
-  "x": 7.82,
-  "y": -939.58,
-  "z": 120.61,
-  "heading": 125.1
+  "x": -242.61,
+  "y": -831.65,
+  "z": 126.29,
+  "heading": 188.7
  },
- "spot_source": "sbs_spot.py (start_perch, window 0-420) top 40 on LS point perches at tangent + perch_takeoff_deg 35.11 (Jump OnEnter +0x34 vs Peter's forward at his takeoff), each played by tse_game at the published head (data/scratch/claude-sbs/spot_follow.py): this perch follows Peter longest, within 0.5 m to 204 and 2 m to 231 (next best 204 / 231); first state difference [375, 'gta', 'HeroStateJumpLand']",
+ "spot_source": "sbs_spot.py (start_perch, window 0-420) top 40 LS point perches oriented by Peter's recorded perch tangent; each played by tse_game at the published head (data/scratch/claude-sbs/spot_follow.py): this perch follows Peter longest, path within 0.5 m to 316 and 2 m to 333, host camera query first compressed at None, first state difference [332, 'fall', 'HeroStateJumpLand'] (next best held to 316); 40 spots played",
  "clock": [
   14,
   0

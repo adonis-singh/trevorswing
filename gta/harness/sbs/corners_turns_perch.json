@@ -1,0 +1,22 @@
+{
+ "msm2": "data/recordings/testset.1004-0159/corners_turns",
+ "pad": "harness/pads/testset/corners_turns.pad",
+ "hero": "peter",
+ "spot": {
+  "x": 292.4,
+  "y": -1413.5,
+  "z": 41.51,
+  "heading": 26.5
+ },
+ "spot_source": "sbs_spot.py (start_perch, window 0-600) top 40 LS point perches oriented by Peter's recorded perch tangent; each played by tse_game at the published head (data/scratch/claude-sbs/spot_follow.py): this perch (second by the rank; the first, 116.91,-70.96, let GTA move Trevor 0.114 m on it before row 0 in sbs-perch-b4-20261005-073818) follows Peter, path within 0.5 m to 247 and 2 m to 258, host camera query first compressed at None, first state difference [242, 'jump_land', 'HeroStateSprintMount'] (next best held to 247); 40 spots played",
+ "clock": [
+  14,
+  0
+ ],
+ "weather": "EXTRASUNNY",
+ "window": [
+  0,
+  600
+ ],
+ "start_perch": true
+}

@@ -72,7 +72,7 @@ HOST_STATE = {"idle_charge_jump": "HeroStateIdleChargeJump", "jump": "HeroStateJ
               "beam_charge_jump": "HeroStateBeamIdleChargeJump", "zip": "HeroStateWebZip", "ledge_crest": "HeroStateLedgeCrest",
               "glide": "HeroStateWingsuitGlide", "sprint_mount": "HeroStateSprintMount", "airdive": "HeroStateAirDive",
               "air_trick": "HeroStateAirTrick", "ledge_vault": "HeroStateLedgeVault", "wall_run_jump": "HeroStateWallRunJump",
-              "point_launch": "HeroStateZipToPointLaunch", "wall_run": "HeroStateWallRunMove",
+              "point_launch": "HeroStateZipToPointLaunch", "launch_jump": "HeroStateZipToPointLaunch", "wall_run": "HeroStateWallRunMove",
               "over_ledge": "HeroStateJumpOverLedge", "wall_crawl": "HeroStateWallCrawl",
               "vault_dismount": "HeroStateVaultDismount", "sprint_mount_vault": "HeroStateSprintMountToVault",
               "idle": "HeroStateIdle", "run": "HeroStateRun", "jump_land": "HeroStateJumpLand",

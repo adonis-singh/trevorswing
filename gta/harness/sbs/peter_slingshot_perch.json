@@ -3,12 +3,12 @@
  "pad": "harness/pads/testset/peter_slingshot.pad",
  "hero": "peter",
  "spot": {
-  "x": -265.6,
-  "y": -738.86,
-  "z": 124.21,
-  "heading": 259.3
+  "x": 39.65,
+  "y": -907.5,
+  "z": 123.08,
+  "heading": 322.8
  },
- "spot_source": "sbs_spot.py (start_perch, window 0-440) top 40 on LS point perches at tangent + perch_takeoff_deg -10.69 (Jump OnEnter +0x34 vs Peter's forward at his takeoff), each played by tse_game at the published head (data/scratch/claude-sbs/spot_follow.py): this perch follows Peter longest, within 0.5 m to 150 and 2 m to 205 (next best 150 / 205); first state difference [254, 'jump_land_idle', 'HeroStateAimModeIdle']",
+ "spot_source": "sbs_spot.py (start_perch, window 0-440) top 40 LS point perches oriented by Peter's recorded perch tangent; each played by tse_game at the published head (data/scratch/claude-sbs/spot_follow.py): this perch follows Peter longest, path within 0.5 m to 160 and 2 m to 220, host camera query first compressed at None, first state difference [254, 'jump_land_idle', 'HeroStateAimModeIdle'] (next best held to 160); 40 spots played",
  "clock": [
   14,
   0
