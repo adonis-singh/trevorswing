@@ -18,7 +18,7 @@
 // +0xa1e4 and the render z bias +0x9c (0x13daca0 / 0x2cf6400); HeroTargetTrackerGame [cache+0x140] (0xf2b370 /
 // 0xf2b220). The state's TM exits to states the host does not run decline, as the swing kick's and WallGrasp's do:
 // TM +0x1c0 0x110aa60, +0xf8 Parry 0x11064e0, +0x1f8 0x110af30 (combat), +0x260 0x110c8a0, +0x688 0x112d0b0,
-// +0xc8 Roll 0x11048d0 (the dodge button: B cancels the hosted traversal); TM +0x158 0x1108580 throws where it would
+// +0xc8 Roll 0x11048d0 (the dodge button's ground roll); TM +0x158 0x1108580 throws where it would
 // request HeroStateJumpDodge (the jump press with DodgeJumpFromWall enabled).
 #pragma once
 #include <cstdint>

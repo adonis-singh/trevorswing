@@ -172,3 +172,13 @@ SyncRecord). The host writes neither variable now, so Land always selects Jump_L
 looks the mode up in a config (0x107d240 on [cache+0x80]), creates an entity on +0x50 (0x1052b40, 0x1053dd0) whose
 0xfaa950 is the vertical offset 0x1053150 reads and 0xfaac80 its stop (0x10537b0 also clears +0x68 / +0x7c on a
 falling mover). Porting it is its own job (the entity's update 0xfaa950 and creation), not started.
+
+## 2026-10-05 B is the dodge, Back cancels
+
+User decision: B becomes MSM2's dodge in traversal, the cancel moves to Back / View. B already reached the ported
+HeroButtonCache as circle (HostTmInput id 6, 0x5f911068); only Ported's Output::cancelled read B. It reads Pad::Back now
+(ported.cpp), host.h documents the controls, ground_host's charge_cancel presses Back. No padscript / sbs tool encoded
+the cancel (the pad scripts are MSM2's own inputs; their B rows now reach the dodge). Consequence until the dodges are
+hosted: B in the air throws in AirDriver's TransitionJump ("Dodge actor/component binding"), B on the ground takes
+Idle's / Run's TM +0xc8 roll, which the host declines. The standalone (engine/src/game/play.cpp) quits on Back: its owner
+decides its cancel.

@@ -788,7 +788,9 @@ public:
         o.moverContactTime = moverFull().contactTime;
         o.transitionFlags801 = reinterpret_cast<const uint8_t*>(&tm())[0x801];
         o.grounded = grounded_;
-        o.cancelled = !nativeGround_ && (pad.buttons & Pad::B) != 0;
+        // The traversal's cancel is Back / View (user, 2026-10-05): MSM2 reads it only as the map, unused in traversal;
+        // B is MSM2's dodge (circle, HeroButtonCache 0x5f911068 through HostTmInput).
+        o.cancelled = !nativeGround_ && (pad.buttons & Pad::Back) != 0;
         // GTA's explicit cancel must survive the native charge release grace period before another Idle entry.
         if (o.cancelled && move_ == Move::Ground) groundChargeCancelled_ = true;
         o.forward = forward_;

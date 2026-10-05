@@ -156,7 +156,7 @@ struct Output {
                         // shakes: what MSM2 recordings give as its camera (mover_frame_b post 'cam')
     float cameraFov;    // the MSM2 camera system's FOV as GTA's vertical FOV in degrees (SET_CAM_FOV)
     bool grounded;   // traversal reached a ground state: hand back to GTA locomotion
-    bool cancelled;  // player cancelled traversal: hand back to GTA (falls under GTA's own control)
+    bool cancelled;  // player cancelled traversal (Back / View): hand back to GTA (falls under GTA's own control)
     bool line;       // the hero hangs on a web line (swing, launch pull); lineAnchor is its world end
     Vec3 lineAnchor;
     WebRopes* webs;    // the hero's web lines (the traversal's): the host runs their update and draws them

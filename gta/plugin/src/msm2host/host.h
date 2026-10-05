@@ -9,6 +9,10 @@
 // GTA's player controls are disabled and ragdoll is off. When the traversal reports grounded or cancelled,
 // control returns to GTA with the traversal's velocity and the gameplay camera turned to the traversal
 // camera's heading.
+// Controls in traversal mode (user, 2026-10-05): the pad is MSM2's (A jump, B dodge / roll, X melee, Y, LB, RB, LT
+// aim, RT swing, sticks), read by the ported HeroButtonCache (HostTmInput); Back / View cancels the traversal (hands back
+// to GTA). B in the air reaches TransitionJump's dodge, which throws while the dodge states are not hosted
+// (docs/log/claude-dodgeaim.md).
 #pragma once
 #include <memory>
 #include <optional>

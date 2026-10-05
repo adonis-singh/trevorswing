@@ -314,7 +314,7 @@ void gtaChargeScenario(const char* tuning, const char* graph, int mode, bool ext
     Pad pad;
     pad.rt = f >= 30 && f < (unwind ? 80 : cancel ? 81 : 184) ? 1.0f : 0.0f;
     if (f >= 40 && f < (cancel ? 81 : 180)) pad.buttons = Pad::A;
-    if (cancel && f == 80) pad.buttons |= Pad::B; // Cancel while held, without a simultaneous jump release.
+    if (cancel && f == 80) pad.buttons |= Pad::Back; // Cancel while held, without a simultaneous jump release.
     if (!active) {
       seed.pos = observed.pos;
       seed.vel = observed.vel;
