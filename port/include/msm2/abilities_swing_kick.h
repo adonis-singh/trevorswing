@@ -30,7 +30,7 @@ struct TweakSync {
   Vec3 target;          // +0x50c warp target (vf27: the enemy's position, or hero + heading * +0x5b8)
   Vec3 dir;             // +0x518
   Vec3 start;           // +0x524 hero position at OnEnter
-  uint8_t pad530[0x53c - 0x530];
+  Vec3 webPoint;        // +0x530 the web line's far end (WebPoint 0x125af80)
   Vec3 offset;          // +0x53c approach offset: XZ length back along dir, y down
   Vec3 approach;        // +0x548 phase 0 approach point (start - dir * |offset.xz| - offset.y)
   Vec3 locator;         // +0x554 kick locator position (0x36a0c00), kept while the locator is invalid
@@ -70,7 +70,7 @@ static_assert(offsetof(TweakSync, locator) == 0x554 &&
               offsetof(TweakSync, rootComp) == 0x458 && offsetof(TweakSync, exitId) == 0x5c0 && offsetof(TweakSync, offset) == 0x53c && offsetof(TweakSync, approach) == 0x548 &&
               offsetof(TweakSync, heading) == 0x144 && offsetof(TweakSync, probePos) == 0x3d4 &&
               offsetof(TweakSync, probeHit) == 0x42c && offsetof(TweakSync, warp) == 0x45c &&
-              offsetof(TweakSync, sweeps) == 0x4fc &&
+              offsetof(TweakSync, sweeps) == 0x4fc && offsetof(TweakSync, webPoint) == 0x530 &&
               offsetof(TweakSync, target) == 0x50c && offsetof(TweakSync, phase) == 0x560 &&
               offsetof(TweakSync, hunter) == 0x570 && offsetof(TweakSync, vel) == 0x580 &&
               offsetof(TweakSync, targetSpeed) == 0x5a4 && offsetof(TweakSync, scale) == 0x5b8 &&
@@ -110,6 +110,16 @@ struct RateBand {
   uint8_t pad3d[3];
 };
 static_assert(sizeof(RateBand) == 0x40 && offsetof(RateBand, minDist) == 0x28);
+
+// The WebLineEventManager's far end points (manager +0xc8): a mask of the points set and 11 points.
+struct WebLinePoints {
+  uint64_t mask;      // +0xc8
+  Vec3 points[11];    // +0xd0
+};
+static_assert(offsetof(WebLinePoints, points) == 8);
+
+// 0x10330e0(mgr, &p, i): point i (mask bit i); i == -1 or i >= 11: every point, mask 0x7ff. Other negative i throw.
+void SetWebLinePoint(WebLinePoints& m, const Vec3& p, int32_t i);
 
 struct Engine {
   virtual float AnimTime() = 0;                         // 0x28cc750(anim, 0)
@@ -189,6 +199,13 @@ struct Engine {
   virtual void ClearTargetingFlag() = 0;                // [cache+0x258] +0x1503e = 0
   virtual void VerticalReset() = 0;                     // 0x10537b0([cache+0x228])
   virtual void ReleaseRootComp(uint32_t handle) = 0;    // 0x29bd730(&handle): releases it, the handle becomes 0
+  // WebPoint 0x125af80.
+  // The WebLineEventManager 0x29bd7b0([[this+0xf0]+0x178]+100): its points (+0xc8), null when the handle is empty.
+  virtual WebLinePoints* WebLineManager() = 0;
+  virtual Mat4 RootJoint() = 0;  // 0x36a0c00(0x29bd7b0(+0x458), out, *0x29ba730(this), 0)
+  // The hero's MeleeSwingPointHunter (0x29bd860 / 0x29bea20 class 0xb1f40b0) has result 0 (0xf3d9b0(hunter, 0)):
+  // *p = 0xf3d960(hunter, 0).
+  virtual bool HuntResult(Vec3* p) = 0;
 };
 
 // 0x32d2100: the warp's position for p at clip time t (p when the sample fails).
@@ -267,5 +284,12 @@ void Step(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e);
 // vf13 0x1256430, leaving the state: the engine-side releases in order, flags bit 0 with the melee flag end, and
 // the root component handle cleared.
 void Exit(TweakSync& s, Engine& e);
+
+// 0x125af80, every frame from the TweakSync batches 0x12579a0 / 0x125a8e0, with the WebLineEventManager present:
+// hunter 0 (no hunter): webPoint = target + the XZ direction from the hero to it (heading when degenerate) at the root
+// joint's XZ length, set as every manager point when there is no target object. Hunter 1: the hunter's result
+// (hunter 2, hunter reset), else webPoint = start + (0, 50, 0) with the hunter aimed at start when there is no target
+// object; set as every manager point.
+void WebPoint(TweakSync& s, Engine& e);
 
 }  // namespace msm2::swingkick
