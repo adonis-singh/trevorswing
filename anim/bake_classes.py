@@ -114,6 +114,7 @@ TUNING = "data/gta/tuning/*"
 
 
 KANY = 0xfe3ea8d6  # tag value matching any
+OTHER_TAG = 1  # a tag key no clip group entry names
 
 
 def tsag_groups(path):
@@ -188,7 +189,8 @@ class ClassGraph(Graph):
 def clip_variants(g, group_of):
     """[picks {group key: clip key}] the clip groups of the nodes the class's root reaches can resolve to under one
     tag set ([{}] without groups): every combination of the groups' tag keys, each unset, one of the values an entry
-    names or kAny (the launch and beam states set kDirection to it), and every variant of the entries it selects.
+    names or kAny (the launch and beam states set kDirection to it), with a key none of them names unset or kAny,
+    and every variant of the entries it selects.
     The plugin matches the clip nodes the instance's last clock reached, which all resolved under the instance's one
     set (GraphSwingAnim::checkBaked enumerates the same from the TSAG at boot). group_of(name): (key, (default
     entry, entries)) of the group a clip node names."""
@@ -201,6 +203,9 @@ def clip_variants(g, group_of):
             for t, v in et.items():
                 if v != KANY:
                     dims.setdefault(t, set()).add(v)
+    # A key no entry names holding kAny (kDirection after a launch or a beam exit): 0x28f7245 adds the set's wildcards
+    # to every entry's score, so the first all-kAny entry wins instead of the last.
+    dims[OTHER_TAG] = set()
     out, seen = [], set()
     for values in itertools.product(*(sorted(v) + [None, KANY] for v in dims.values())):
         tags = {t: v for t, v in zip(dims, values) if v is not None}

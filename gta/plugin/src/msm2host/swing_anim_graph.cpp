@@ -466,6 +466,7 @@ std::vector<std::string> GraphSwingAnim::bakedDicts() const {
 }
 
 std::pair<size_t, size_t> GraphSwingAnim::checkBaked() const {
+    constexpr uint32_t kOtherTag = 1;  // no clip group entry names tag key 1
     loadBaked();
     std::string missing;
     size_t sets = 0, misses = 0;
@@ -489,6 +490,10 @@ std::pair<size_t, size_t> GraphSwingAnim::checkBaked() const {
                     auto& vs = dims.try_emplace(k, std::vector<uint32_t>{0, ag::kTagAny}).first->second;
                     if (std::find(vs.begin(), vs.end(), v) == vs.end()) vs.push_back(v);
                 }
+        // A key no entry names holding kAny (kDirection after a launch or a beam exit, in a class whose groups do not
+        // name it): 0x28f7245 adds the set's wildcards to every entry's score, so the first all-wildcard entry wins
+        // instead of the last.
+        dims.try_emplace(kOtherTag, std::vector<uint32_t>{0, ag::kTagAny});
         std::set<std::vector<uint32_t>> picks;  // per group (in `groups` order): its clip, 0 when it resolves none
         std::vector<size_t> at(dims.size(), 0);
         for (bool more = true; more;) {

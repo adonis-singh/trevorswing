@@ -109,9 +109,10 @@ public:
     // Throws on a class or variant the bake does not have.
     const std::vector<std::pair<uint32_t, uint32_t>>& bakedPicks(uint32_t cls, uint32_t variant) const;
     // Every baked class against the graph data, at boot: for every tag set (each tag key the entries of the clip groups
-    // its root reaches name unset, kTagAny or one of the values an entry names; another value matches as unset does),
-    // the entry 0x28f7245 selects in each group and every combination of those entries' variants: a baked variant
-    // holds those picks. Throws listing every class and pick set without one. Returns {classes, pick sets}.
+    // its root reaches name unset, kTagAny or one of the values an entry names, another value matching as unset does;
+    // a key none of them names unset or kTagAny), the entry 0x28f7245 selects in each group and every combination of
+    // those entries' variants: a baked variant holds those picks. Throws listing every class and pick set without one.
+    // Returns {classes, pick sets}.
     std::pair<size_t, size_t> checkBaked() const;
     // The dictionaries the baked classes are in (<hero>_clips.tsv's last column), sorted.
     std::vector<std::string> bakedDicts() const;
