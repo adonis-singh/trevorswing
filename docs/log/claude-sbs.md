@@ -74,3 +74,27 @@ wallcrawl (zip 2: the host zips a third time at 304 where Peter crawls; zip_hand
 - corners_turns (b7): within to 222 (cam_dist) / 232 (landing surface); camera cut 0.48 m at 500 (gta>jump re-entry).
 - swing_jump_chain (b8): takeoff a row late (host and standalone 120, Peter 119; A and stick both at 117).
 - web_wings (b8): velocity 191 / rope 191 (swing anchor); state 223 swing vs wall run (no wall); swing facing 7 rows over.
+
+## 2026-10-05 rerun on main f1dcf8cf1 (landfix, zipkick, bake)
+
+Captures sbs-perch-c1..c5 and sbs-perch-landing-20261005-103122 (data/gta/sessions). Load was 17-50 from other
+agents' tests for c1-c5 (wallcrawl in c2 dropped video frames: 345 for 380 rows; rerun in c3); only the landing,
+the one renderable reference, was captured at load 13 (no dropped frames). sbs_diff maps aim_mode_idle, melee_air,
+melee_land(_idle), swing_kick, pivot_dismount, traversal_dodge. air_tricks: second-ranked perch (first moved Trevor
+0.029 m before row 0); then plugin fatal "swing kick: HeroStateDodgeToWall is not hosted" (claude-airfix).
+- landing_perch: channels PASS before split 169, feel PASS (camera follows the landing, jump_land_tojog 563-653,
+  hand-back 653), answers FAIL -> out/peter_fall_landing_perch_DIAGNOSTIC_v2.mp4 (sheet viewed).
+- jump_zips: unchanged, velocity 312 first (Peter's one-row steer step in the dive), cam_dist now within; feel PASS.
+- slingshot: host enters AimModeIdle 264 (Peter 255), plant 287 = Peter 287; velocity 136 / cam_pitch 148 (camera
+  latch over GTA's ground, geometry per claude-perchcam); root step 101.1 at 385 (slingshot_jump_fromground ->
+  fastfall_land_roll, no blend).
+- wallcrawl: velocity 135 / position 161 after zip 1's LS point; Fall at 263 where Peter crawls (no wall); camera step
+  2.1 at 195 in wall_crawl (MSM2 max 1.9).
+- charge_jump: class 153 fall_land (Peter), root step 69.5 at 236 (fall_cycle -> fall_land, no blend),
+  landing_falls 278-391.
+- zip_wings / peter_swing_launch: host attaches at 107 on LS volumes (geometry). zip_wings camera check flags the
+  perch turn 17-30, which equals MSM2's own camera to 0.1 deg (msm2_limits beam_idle max below this recording's).
+- high_swings: class 87 fall_land (Peter), rope 91; root step 152.3 at 369 (land -> stand_jump, no blend).
+- corners_turns: within to 222 (cam_dist) / 232 (landing); camera cut 0.49 m at 500 (gta>jump re-entry).
+- swing_jump_chain: takeoff 120 vs Peter 119; root step 167.6 at 173 (land -> sprint_jump, no blend).
+- web_wings: velocity/rope 191 (swing anchor), wall at 223 missing; swing facing over MSM2 at 366.
