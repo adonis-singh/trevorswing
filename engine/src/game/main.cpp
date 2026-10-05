@@ -161,6 +161,7 @@ int main(int argc, char** argv) {
         else if (k == "--camera-idle") setup.cameraIdle = std::stof(v);
         else if (k == "--ground") setup.nativeGround = std::stoi(v) != 0;
         else if (k == "--actor-load") setup.actorLoad = std::stoi(v) != 0;
+        else if (k == "--platform-settings") setup.platformSettings = v;
         else if (k == "--seed-follow-turn") {
             if (swingCamera.followerTurn) fatal("--seed-follow-turn: specified twice");
             if (i + 2 >= argc) fatal("--seed-follow-turn: want YAW PITCH in radians/s");

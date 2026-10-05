@@ -553,3 +553,7 @@ add_executable(file_system_io_oracle file_system_io_oracle.cpp ${PROJECT_SOURCE_
 target_include_directories(file_system_io_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
 target_link_libraries(file_system_io_oracle PRIVATE msm2port)
 add_test(NAME file_system_io_oracle COMMAND file_system_io_oracle)
+add_executable(platform_oracle platform_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(platform_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(platform_oracle PRIVATE msm2port)
+add_test(NAME platform_oracle COMMAND platform_oracle)

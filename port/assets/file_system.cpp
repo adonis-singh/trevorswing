@@ -443,6 +443,29 @@ void ResolveIoThread(void* worker,FileSystemState& state,FileSystemServices& ser
     }
     services.ExitThread();
 }
+const char* FindIgnoringCase(const char* text,const char* part) {
+    const uint64_t length=std::strlen(text),wanted=std::strlen(part);
+    if(length<wanted)return nullptr;
+    auto lower=[](char c) {
+        if(int8_t(c)<0)Required("ASCII text for CRT tolower in 3082af0");
+        return c>='A'&&c<='Z'?char(c+32):c;
+    };
+    for(uint64_t start=0;start<=length-wanted;++start) {
+        uint64_t k=0;
+        while(k<wanted&&lower(text[start+k])==lower(part[k]))++k;
+        if(k==wanted)return text+start;
+    }
+    return nullptr;
+}
+bool OpenLanguageArchive(void* worker,uint32_t language,FileSystemState& state,FileSystemServices& services) {
+    const int64_t count=int32_t(Read<uint32_t>(worker,0x60));
+    for(int64_t index=0;index<count;++index) {
+        const char* archive=reinterpret_cast<const char*>(Read<const uint8_t*>(worker,0x58)+index*0x42);
+        if(archive[0x40]||uint8_t(archive[0x41])!=language)continue;
+        if(!archive[0]||!FindIgnoringCase(archive,"screenreader"))return OpenArchive(worker,int32_t(index),state,services);
+    }
+    return false;
+}
 uint64_t CommandRingBytes(const FileSystemInputs& in) {
     const auto* metadata=static_cast<const uint8_t*>(in.assetManagerMetadata);
     const uint32_t count=Read<uint16_t>(metadata,0x18);

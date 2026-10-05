@@ -30,6 +30,7 @@ public:
     bool initialize();
     const msm2::settings::SceneSettings& scene() const;
     const msm2::settings::AssetManagerSettings& assetManager() const;
+    msm2::settings::AssetManagerSettings& assetManager(); //Live object the game's runtime writes (3507b20 languages).
     const msm2::settings::EngineAllocatorSettings& allocator() const;
     const msm2::settings::SystemMemorySettings& memory() const;
     const msm2::settings::SystemMemorySettings& memoryState() const; //Borrow actual c1c4858 during pre-parse statistics startup too.

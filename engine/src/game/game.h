@@ -48,7 +48,8 @@ struct GameSetup {
     Conditions cond;
     CameraAim aim;
     float cameraIdle = 0;  // seconds since the player last turned the camera before the first frame
-    bool actorLoad = false;  // run MSM2's own asset startup toward the loaded hero Actor (FileSystem 2a418d0 onward)
+    bool actorLoad = false;
+    std::string platformSettings;  // MSM2 platform answers (tse::Msm2Platform); empty: its default path  // run MSM2's own asset startup toward the loaded hero Actor (FileSystem 2a418d0 onward)
     bool nativeGround = false;  // standalone Idle/Run; scripted oracle runs opt in explicitly
     bool render = false;   // load the renderer and the native hero's suit
     std::vector<const char*> instanceExtensions;  // the renderer's, for a window's presentation (tse::Renderer)

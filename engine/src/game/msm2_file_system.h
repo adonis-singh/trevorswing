@@ -1,6 +1,7 @@
 // MSM2's FileSystem in the Game: native .data images, the "FileSystem" heaps and the ArchiveFileSystem worker over
 // the user's install. 2a418d0 runs once; the IO system, threads and archive opens are its platform services.
 #pragma once
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -17,6 +18,7 @@ public:
     Msm2FileSystem& operator=(const Msm2FileSystem&)=delete;
     bool initialize();  //2a418d0
     void* worker();     //bb8ef50, the initialized ArchiveFileSystem
+    bool openLanguageArchive(uint32_t language);  //2a41c80 -> ArchiveFileSystem vf17
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

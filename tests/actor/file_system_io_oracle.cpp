@@ -404,6 +404,98 @@ void Io(){
         (unsigned long long)kinds[0],(unsigned long long)kinds[1],(unsigned long long)kinds[2],(unsigned long long)kinds[3],
         (unsigned long long)handled,(unsigned long long)ioSleeps);
 }
+
+// --- 2a43c80 language archives and 3082af0 ---
+MSABI int CrtLower(int c){return c>='A'&&c<='Z'?c+32:c;}
+MSABI uint8_t NOpenArchive(void* w,int32_t index){
+    const char* name=reinterpret_cast<const char*>(Read<const uint8_t*>(w,0x58)+int64_t(index)*0x42);
+    std::string n(name);const auto slash=n.rfind('\\');Log("lib "+(slash==std::string::npos?n:n.substr(slash+1)));return 0;
+}
+struct LanguagePort final : msm2::fs::FileSystemServices {
+    bool InitializeSection(void*,uint32_t) override {throw std::runtime_error("unused");}
+    void InitializeCondition(void*) override {throw std::runtime_error("unused");}
+    void Lock(void*) override {throw std::runtime_error("unused");}
+    void Unlock(void*) override {throw std::runtime_error("unused");}
+    void Wake(void*) override {throw std::runtime_error("unused");}
+    void WakeAll(void*) override {throw std::runtime_error("unused");}
+    void Sleep(void*,void*) override {throw std::runtime_error("unused");}
+    int64_t Counter() override {throw std::runtime_error("unused");}
+    void* CreateSystem() override {throw std::runtime_error("unused");}
+    void SetErrorCallback(uint64_t,uint8_t,void*) override {throw std::runtime_error("unused");}
+    void* CreateQueue(void*,const Queue&) override {throw std::runtime_error("unused");}
+    // OpenArchive's first IO-system open names the archive; its result decides vf16's.
+    uint32_t OpenIoFile(void*,const char* path) override {
+        std::string p(path);const auto slash=p.rfind('\\');Log("lib "+p.substr(slash+1));return 0;
+    }
+    uint64_t IoFileBytes(void*,uint32_t) override {throw std::runtime_error("unused");}
+    uint64_t ReadMemory(void*,void*,uint32_t,uint32_t,uint32_t,uint32_t*,uint8_t) override {throw std::runtime_error("unused");}
+    uint64_t ReadObject(void*,void*,uint32_t,const void*,uint32_t,uint32_t,uint32_t,uint32_t*) override {throw std::runtime_error("unused");}
+    uint64_t Signal(void*,void*,void*,uint64_t) override {throw std::runtime_error("unused");}
+    void Submit(void*) override {throw std::runtime_error("unused");}
+    uint32_t WaitAny(void* const*,uint32_t) override {throw std::runtime_error("unused");}
+    void* AllocatePermanent(uint64_t,uint32_t,const char*) override {throw std::runtime_error("unused");}
+    void* AllocateObject(uint64_t) override {throw std::runtime_error("unused");}
+    void LabelFailure() override {throw std::runtime_error("unused");}
+    const char* ModuleDirectory() override {throw std::runtime_error("unused");}
+    int64_t OpenFile(const char*) override {throw std::runtime_error("unused");}
+    int64_t FileSize(int64_t) override {throw std::runtime_error("unused");}
+    void ReadFile(int64_t,void*,uint32_t) override {throw std::runtime_error("unused");}
+    void SeekFile(int64_t,int64_t) override {throw std::runtime_error("unused");}
+    void CloseFile(int64_t) override {throw std::runtime_error("unused");}
+    bool FileExists(const char*) override {throw std::runtime_error("unused");}
+    void InitializeHeap(msm2::settings::LinearHeap&,uint64_t,uint64_t,uint64_t,uint64_t,const char*,uint8_t) override {throw std::runtime_error("unused");}
+    void* AllocateHeap(msm2::settings::LinearHeap&,uint64_t,uint64_t,const char*) override {throw std::runtime_error("unused");}
+    void* AllocateMain(uint64_t,const char*) override {throw std::runtime_error("unused");}
+    uint64_t Budget(const char*) override {throw std::runtime_error("unused");}
+    void RingSize(uint32_t) override {throw std::runtime_error("unused");}
+    uint32_t CreateThread(uint32_t,void*,uint32_t,const char*) override {throw std::runtime_error("unused");}
+    void* CreateEvent() override {throw std::runtime_error("unused");}
+    void HandleAssetRequest(void*,uint8_t*) override {throw std::runtime_error("unused");}
+    bool DispatchReads(void*,uint8_t,const void*,uint32_t) override {throw std::runtime_error("unused");}
+    uint8_t LooseRead(void*,void*,uint32_t,uint64_t,uint32_t) override {throw std::runtime_error("unused");}
+    void ExitThread() override {throw std::runtime_error("unused");}
+};
+void Languages(){
+    exe->set_import("api-ms-win-crt-string-l1-1-0.dll!tolower",reinterpret_cast<void*>(CrtLower));
+    const auto find=reinterpret_cast<const char*(MSABI*)(const char*,const char*)>(exe->at(0x3082af0));
+    for(unsigned trial=0;trial<300000;++trial){
+        static constexpr char a[]="abAB screnRadSCREEN";
+        std::string t,p;for(unsigned i=Random()%24;i;--i)t+=a[Random()%(sizeof a-1)];
+        for(unsigned i=Random()%6;i;--i)p+=a[Random()%(sizeof a-1)];
+        if(trial%5==0)p="screenreader";
+        if(trial%7==0)t.insert(Random()%(t.size()+1),"ScreenReader");
+        const char* n=find(t.c_str(),p.c_str());const char* q=msm2::fs::FindIgnoringCase(t.c_str(),p.c_str());
+        Require((n?n-t.c_str():-1)==(q?q-t.c_str():-1),"3082af0 position");
+    }
+    exe->patch_jump(0x2a44050,reinterpret_cast<void*>(NOpenArchive));
+    const auto language=reinterpret_cast<uint8_t(MSABI*)(void*,uint32_t)>(exe->at(0x2a43c80));
+    LanguagePort port;
+    msm2::fs::FileSystemData data;msm2::fs::FileSystemHeaps heaps;msm2::fs::StreamingData stream;msm2::fs::VersionLabels labels;
+    msm2::fs::FileSystemState state{data,heaps,stream,labels};
+    std::vector<uint8_t> archives(0x42*40);std::array<uint32_t,40> handles{};std::array<uint64_t,40> bases{};
+    uint64_t opened=0;
+    for(unsigned trial=0;trial<50000;++trial){
+        const uint32_t count=uint32_t(Random()%40);
+        for(uint32_t i=0;i<count;++i){
+            uint8_t* r=archives.data()+i*0x42;std::memset(r,0,0x42);
+            static const char* names[]={"","d\\a1","d\\ScreenReader_fr","d\\lang_fr","d\\SCREENREADER","d\\b"};
+            std::strcpy(reinterpret_cast<char*>(r),names[Random()%6]);
+            r[0x40]=uint8_t(Random()%4==0);r[0x41]=uint8_t(Random()%5);
+        }
+        Write(worker.data(),0x58,archives.data());Write<uint32_t>(worker.data(),0x60,count);
+        Write(worker.data(),0x78,handles.data());Write(worker.data(),0x80,bases.data());
+        std::strcpy(reinterpret_cast<char*>(worker.data()+0x348),"base");
+        const uint32_t lang=uint32_t(Random()%5);
+        events.clear();const uint8_t r1=language(worker.data(),lang);
+        const auto native=events;
+        events.clear();const bool r2=msm2::fs::OpenLanguageArchive(worker.data(),lang,state,port);
+        // vf16's own opens are covered by file_system_oracle; here the archive chosen and the result decide.
+        Require(native==events,"2a43c80 archive choice");
+        Require(bool(r1)==r2,"2a43c80 result");
+        opened+=!native.empty();
+    }
+    std::printf("languages: 300000 3082af0 roots, 50000 2a43c80 roots (%llu chose an archive)\n",(unsigned long long)opened);
+}
 }  // namespace
 int main(){
     try{
@@ -412,7 +504,7 @@ int main(){
         auto crt=ts::PeImage::load(std::string(std::getenv("HOME"))+"/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll");
         for(const char* name:{"memcpy","memmove","memset"})
             if(image.iat.contains(std::string("vcruntime140.dll!")+name))image.set_import(std::string("vcruntime140.dll!")+name,reinterpret_cast<void*>(crt.export_va(name)));
-        Threads();Io();
+        Threads();Io();Languages();
         std::printf("FileSystem IO: %llu checks0\n",(unsigned long long)checks);
         return 0;
     }catch(const std::exception& e){std::fprintf(stderr,"file system io: %s\n",e.what());return 1;}

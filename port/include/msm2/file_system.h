@@ -115,6 +115,9 @@ bool ArchiveDebugPaths(void* worker,char* dag,uint64_t dagCapacity,char* names,u
 bool InitializeArchiveFileSystem(void* worker,FileSystemState&,settings::LinearHeap&,const FileSystemInputs&,
                                  FileSystemServices&);
 bool OpenArchive(void* worker,int32_t index,FileSystemState&,FileSystemServices&);  //vf16 2a44050
+// vf17 2a43c80 (through 2a41c80): opens the first non-screenreader archive of `language`; false when none.
+bool OpenLanguageArchive(void* worker,uint32_t language,FileSystemState&,FileSystemServices&);
+const char* FindIgnoringCase(const char* text,const char* part);  //3082af0
 // The IO threads 2a429e0 / 2a43ef0 / 2a44730 on `worker`, returning when told to stop or their ring/events fail.
 void AssetIoThread(void* worker,FileSystemState&,FileSystemServices&);
 void LooseIoThread(void* worker,FileSystemState&,const FileSystemInputs&,FileSystemServices&);

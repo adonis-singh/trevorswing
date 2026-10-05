@@ -30,6 +30,8 @@
 #include "msm2_component_registry.h"
 #include "msm2_file_system.h"
 #include "msm2_threads.h"
+#include "msm2_platform.h"
+#include "msm2/installed_image.h"
 #include "msm2/archive_language.h"
 
 namespace tse {
@@ -136,6 +138,10 @@ struct Game::Impl {
             threads->registerMain();  //2949d0, a static initializer in the shipped game
             fileSystem=std::make_unique<Msm2FileSystem>(nativeSettings,*actorHeaps,*threads,s.msm2Dir);
             if(!fileSystem->initialize())fatal("MSM2 FileSystem startup 2a418d0 returned 0");
+            platform=std::make_unique<Msm2Platform>(s.platformSettings.empty()?Msm2Platform::defaultPath():s.platformSettings);
+            SelectLanguages(nativeSettings,*fileSystem,*platform);  //application vf2 3507670 -> 3507b20
+            cryptors=std::make_unique<Msm2Cryptors>(nativeSettings.image().imageBase());  //static initializer 25e230
+            if(!cryptors->initialize())fatal("MSM2 BCryptor startup 29e6c40 returned 0");
         }
         actorScratch=std::make_unique<Msm2ActorScratch>(nativeSettings,*actorHeaps);
         if(!actorScratch->initialize())fatal("native Actor Scratch startup failed");
@@ -180,6 +186,8 @@ struct Game::Impl {
     std::unique_ptr<Msm2ActorHeaps> actorHeaps;
     std::unique_ptr<Msm2Threads> threads;
     std::unique_ptr<Msm2FileSystem> fileSystem;
+    std::unique_ptr<Msm2Platform> platform;
+    std::unique_ptr<Msm2Cryptors> cryptors;
     std::unique_ptr<Msm2ActorScratch> actorScratch;
     std::unique_ptr<Msm2ComponentRegistry> actorRegistry;
     std::unique_ptr<Msm2ActorResources> actorResources;

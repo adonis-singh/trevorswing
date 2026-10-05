@@ -207,6 +207,10 @@ bool Msm2FileSystem::initialize() {
     msm2::fs::FileSystemState state=i.state();
     return msm2::fs::InitializeFileSystem(state,*i.inputs,i);
 }
+bool Msm2FileSystem::openLanguageArchive(uint32_t language) {
+    auto state=impl_->state();
+    return msm2::fs::OpenLanguageArchive(worker(),language,state,*impl_);
+}
 void* Msm2FileSystem::worker() {
     if(!impl_->data.b[0xc0])throw std::logic_error("MSM2 FileSystem is not initialized");
     return Read<void*>(impl_->data.b,0xb8);

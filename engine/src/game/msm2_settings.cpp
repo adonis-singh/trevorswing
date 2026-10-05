@@ -210,6 +210,7 @@ bool Msm2Settings::initialize() {
 }
 const msm2::settings::SceneSettings& Msm2Settings::scene() const {impl_->ready();return impl_->scene;}
 const msm2::settings::AssetManagerSettings& Msm2Settings::assetManager() const {impl_->ready();return impl_->assetManager;}
+msm2::settings::AssetManagerSettings& Msm2Settings::assetManager() {impl_->ready();return impl_->assetManager;}
 const msm2::settings::EngineAllocatorSettings& Msm2Settings::allocator() const {impl_->ready();return impl_->allocator;}
 const msm2::settings::SystemMemorySettings& Msm2Settings::memory() const {impl_->ready();return impl_->memory;}
 const msm2::settings::SystemMemorySettings& Msm2Settings::memoryState() const {return impl_->memory;}

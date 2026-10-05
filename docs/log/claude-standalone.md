@@ -157,3 +157,33 @@ callback), the DirectStorage dispatch 2a44e30 and GDeflate reads.
 Planned sourcing for the platform answers (same inputs the shipped game reads on this machine, read-only): the
 install's steam_emu.ini for the Steam language and the Proton prefix's user.reg for the MSM2 settings key, with
 the store's own writes kept in the engine. Wine's answers for locale/CPU topology where the game asks Windows.
+
+## 2026-10-05 08:00 — blocker 2, part 1: platform answers, runtime languages, BCryptors (removed)
+
+Coordinator decision (2026-10-05): the standalone answers MSM2's PC platform queries from the engine's own
+settings file, never from the Proton prefix or steam_emu.ini; missing keys fail fast; the game's registry writes
+go to the same file; CPU topology/locale come from the host OS; BCrypt is implemented and checked against
+Windows/Wine.
+
+- engine/config/msm2-platform.ini (seed, provenance per key) -> $XDG_CONFIG_HOME/trevorswing/msm2-platform.ini
+  (`--platform-settings FILE` overrides). [Steam] Initialized=1 (the user's registry has englishVO but no
+  AudioLanguage, so 3507b20 took the Steam branch), GameLanguage=english (RUNE steam_emu.ini). [Settings] =
+  HKCU\Software\Insomniac Games\Marvel's Spider-Man 2: englishVO=1, FirstRun=0, ShowLauncher=1, TextLanguage=1.
+  tse::Msm2Platform (engine/src/game/msm2_platform.cpp).
+- msm2::platform (port/assets/platform.cpp): NxSettingsImpl vf4/vf5/vf10 (31fb5a0/31fb560/31fafe0), Steam
+  language 372340, GameModeControl vf25 374140 / vf26 3742b0 (audio availability = ArchiveFileSystem vf17
+  2a43c80, which opens the language archive; 3082af0), vf32 3507b20 writing AssetManager Audio/Text c1431b8/bc
+  before 295dae0. The no-command-line values (region a0160dc=11, override c1de857/a028284) are the installed
+  ones: only WinMain's `-sku` and language options write them.
+- BCryptors: static initializer 25e230 (29e5dd0 x2), 29e6c40 (vf1 29e63e0 AES+RNG+GCM, vf8 29e62d0, vf10
+  29e6160 with key d352ae76 73a4fe16 567aac88 78a5d8d6). The engine's BCrypt answers AES ObjectLength 654,
+  the value GE-Proton 11-3 returns (probe data/scratch/claude-standalone/bcrypt/probe.cpp; Windows 10 gives the
+  same). AES-GCM encryption itself stays an explicit stop until saves use it.
+
+Checks: platform_oracle 7,872 exhaustive vf25/vf26 mappings (region -3..20 x language 0..40 x 4 availability
+masks), 29 Steam names, 100,000 3507b20 selections (store gets/sets/default write-backs, archive checks),
+2,000 cryptor startups with injected BCrypt failures: 211,901 checks 0. file_system_io_oracle adds 300,000
+3082af0 and 50,000 2a43c80 roots: 715,973 checks 0.
+
+Integrated `--actor-load 1`: languages selected (Audio 1, Text 1 for this install), cryptors up, session rc 0.
+Next: 295dae0(0x8000) LocalizationAssetManager (ctor + vf0 2adbf50), 2adce20, blocking frame 295e980(1).
