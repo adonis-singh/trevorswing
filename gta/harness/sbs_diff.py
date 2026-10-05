@@ -74,8 +74,9 @@ HOST_STATE = {"idle_charge_jump": "HeroStateIdleChargeJump", "jump": "HeroStateJ
               "air_trick": "HeroStateAirTrick", "ledge_vault": "HeroStateLedgeVault", "wall_run_jump": "HeroStateWallRunJump",
               "point_launch": "HeroStateZipToPointLaunch", "wall_run": "HeroStateWallRunMove",
               "over_ledge": "HeroStateJumpOverLedge", "wall_crawl": "HeroStateWallCrawl",
-              "vault_dismount": "HeroStateVaultDismount", "sprint_mount_vault": "HeroStateSprintMountToVault"}
-ENGINE_STATE = {**HOST_STATE, "idle": "HeroStateIdle", "run": "HeroStateRun", "jump_land": "HeroStateJumpLandIdle"}
+              "vault_dismount": "HeroStateVaultDismount", "sprint_mount_vault": "HeroStateSprintMountToVault",
+              "idle": "HeroStateIdle", "run": "HeroStateRun", "jump_land": "HeroStateJumpLand",
+              "jump_land_idle": "HeroStateJumpLandIdle", "roll_land": "HeroStateRollLand"}
 MSM2_GROUP = {s: "HeroStateWallCrawl" for s in ("HeroStateWallGrasp", "HeroStateWallCrawlEnter", "HeroStateWallCrawlIdle",
                                              "HeroStateWallCrawlMove", "HeroStateWallCrawlToJump")}
 HOST_VAR = {0x14049A0B: "graph_swing_angle", 0xF8D44865: "graph_lean", 0x31B78A49: "graph_twist",
@@ -388,7 +389,7 @@ def engine_sides(outdir: Path) -> tuple[dict, dict, int, int, dict]:
             clip = graph_trace.CELL.match(r["anim_clip"].lower()).group(1)
             clip = re.sub(r"_f[0-9a-f]{8}$", "", clip)
             playback_source = "gta_clip_adapter"
-        g[s] = {"state": ENGINE_STATE[r["state"]] if r["state"] != "gta" else "gta", "pos": ho, "vel": hv,
+        g[s] = {"state": HOST_STATE[r["state"]] if r["state"] != "gta" else "gta", "pos": ho, "vel": hv,
                 "energy": hv @ hv / 2 + G * ho[2],
                 "rope": float(np.linalg.norm(np.array([float(r[k]) for k in ("ax", "ay", "az")]) - hp(s)))
                         if r["line"] == "1" else None,

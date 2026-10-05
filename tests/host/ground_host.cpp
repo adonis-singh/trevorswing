@@ -363,6 +363,50 @@ void gtaChargeScenario(const char* tuning, const char* graph, int mode, bool ext
   std::printf("gta_charge: mode%d external%d entry%d loop%d jump%d handback%d height%.2f entry_view%.9f/follow%.9f\n",
               mode, externalCamera, charged, crouch, jumped, returned, maxHeight, entryViewStep, entryFollowStep);
 }
+
+// Phase 1 traversal fall onto GTA ground (Host::tick after an RT press in the air): the ported Fall's landing choice
+// enters its hosted landing state, which plays its graph class (baked for the GTA ped) and hands back to GTA locomotion
+// when it exits into Idle or Run, with the state's velocity. Stick forward: JumpLand; released: JumpLandIdle.
+void gtaFallLandingScenario(const char* tuning, const char* graph, bool stick) {
+  Floor floor;
+  GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
+  auto traversal = makePorted(tuning, anim);
+  Seed seed{{0, kPedOrigin + 40.0f, 0}, {0, 0, 8}, {0, 0, 1}, kCamera, 50.0f, 0.0f, 0.0f};
+  traversal->enter(seed, floor);
+  Observed observed{seed.pos, seed.vel};
+  const char* landing = stick ? "jump_land" : "jump_land_idle";
+  int landed = -1, back = -1;
+  uint32_t landClass = 0;
+  std::string landClip, backState;
+  Output out{};
+  for (int f = 0; f < 300 && back < 0; ++f) {
+    Pad pad;
+    pad.ly = stick ? 1.0f : 0.0f;
+    out = traversal->step(1.0f / 30.0f, pad, observed, floor);
+    observed = {out.pos, out.vel};
+    const ClipPlay clip = anim.current();  // throws on a class without a baked clip
+    if (clip.clips[0].empty()) fail(Kind::Go, f, "GTA landing shows no playable clip");
+    if (landed < 0 && out.anim.move == Move::Ground) {
+      landed = f;
+      if (std::strcmp(out.state, landing)) fail(Kind::Go, f, "fall landed in another state than the port's request");
+      landClass = anim.heroGraph().Current(0)->cls->hash();
+      landClip = clip.clips[0];
+    }
+    if (landed < 0 && (out.grounded || out.cancelled)) fail(Kind::Go, f, "handed back before a landing state");
+    if (landed >= 0) {
+      if (out.anim.move != Move::Ground) fail(Kind::Go, f, "landing left the ground states before the hand-back");
+      if (!(out.up.y > 0.999f && std::fabs(out.pos.y - kPedOrigin) < 0.01f)) fail(Kind::Go, f, "landing off the floor");
+    }
+    if (out.cancelled) fail(Kind::Go, f, "landing cancelled");
+    if (out.grounded) back = f, backState = out.state;
+  }
+  if (landed < 0 || back < 0) fail(Kind::Go, back, "fall did not land and hand back within 10 s");
+  const float speed = std::hypot(out.vel.x, out.vel.z);
+  if (stick ? backState != "run" || !(speed > 1.0f) : backState != "idle" || speed > 0.5f)
+    fail(Kind::Go, back, "hand-back state or carried velocity");
+  std::printf("gta_fall_landing: stick%d %s at %d class %08x clip %s, hand-back %d in %s at %.2f m/s\n", stick, landing,
+              landed, landClass, landClip.c_str(), back, backState.c_str(), speed);
+}
 #endif
 
 void landingScenario(const char* tuning, const char* buttons, const char* graph, const char* moverTuning,
@@ -535,6 +579,8 @@ int main(int argc, char** argv) {
     gtaChargeScenario(argv[5], argv[3], 0, true);
     gtaChargeScenario(argv[5], argv[3], 1, true);
     gtaChargeScenario(argv[5], argv[3], 2, true);
+    gtaFallLandingScenario(argv[5], argv[3], true);
+    gtaFallLandingScenario(argv[5], argv[3], false);
   }
 #endif
   return 0;
