@@ -49,7 +49,7 @@ class SwingAnim;
 // kJumpLaunch is the web zip's exit jump; kJumpPointLaunch is the point launch's jump 0x12df2d0(data, 0x2c); kJumpAirTrick
 // is HeroStateAirTrick2Local; kJumpWall is the wall jump off a wall run (TransitionJump 0x1111680); kJumpOverLedge is
 // HeroStateJumpOverLedgeLocal and HeroStateWallRunTopCrestLocal; kJumpWallAttach is the jump off a wall crawl (TM vf90
-// 0x1112330); kJumpMeleeAir is HeroStateMeleeAirLocal, the swing kick's windup. kJumpGround, kJumpSprint and kJumpStand are
+// 0x1112330), kJumpCrawlPerch the jumps off a wall crawl perch (TM vf91 0x1112620, vf92 0x1112830); kJumpMeleeAir is HeroStateMeleeAirLocal, the swing kick's windup. kJumpGround, kJumpSprint and kJumpStand are
 // TransitionGroundJump's from Run (vf45 0x1305920) and Idle (vf20 0x1363bf0), kJumpPerch from HeroStateBeamIdle (vf12
 // 0x120a530), kJumpParkourLaunch from HeroStateSprintMount (CheckTransitions 0x131b6a0). kJumpLedgeDown,
 // kJumpLedgeStepDown and kJumpLedgeHandPlant are HeroStateJumpDismount's from TransitionJumpDownFromLedge 0x1113f00.
@@ -67,6 +67,7 @@ enum : uint32_t {
     kJumpLaunch = 0x12,
     kJumpWall = 0x14,
     kJumpWallAttach = 0x18,
+    kJumpCrawlPerch = 0x19,
     kJumpPerch = 0x1c,
     kJumpPointLaunch = 0x2c,
     kJumpAirTrick = 0x38,
@@ -86,15 +87,15 @@ struct AirTuning {
         alignas(16) uint8_t proc[0x4e8];
     };
     Kind swingJump, jump, fall, launchJump, pointLaunchJump, airTrick, wallJump, overLedge, wallAttach, meleeAir,
-        sprintJump, standJump, perchJump, parkourLaunch, ledgeDown, ledgeHandPlant, ledgeStepDown;
+        sprintJump, standJump, perchJump, parkourLaunch, ledgeDown, ledgeHandPlant, ledgeStepDown, crawlPerchJump;
     float stickMin, stickDeadzone, ceilMargin, cfg1fe0;
     msm2::state::FallDiveConfig dive;
     float divePad;
     float fallCfgF10;  // 0xf3c610(actor, 0xb) +0x10
     float diveCfgF10;  // 0xf3c610(actor, 0xc) +0x10 (TransitionFall with request +0x99 bit 0)
     msm2::tracker::FallSpeedConfig fallSpeed;  // HeroTraversalConfig +0x68..+0x77
-    msm2::state::JumpMotionConfig wallAttachMotion;  // 0xf3c0d0(actor, 0x18)
-    msm2::state::JumpSpeedConfig wallAttachSpeed;    // 0xf3c610(actor, 0x18)
+    msm2::state::JumpMotionConfig wallAttachMotion;  // 0xf3c0d0(actor, 0x18 and 0x19)
+    msm2::state::JumpSpeedConfig wallAttachSpeed;    // 0xf3c610(actor, 0x18 and 0x19)
     // 0xf3c0d0 / 0xf3c610(actor, 0 and 3 / 1 / 2 / 0x1c)
     msm2::state::JumpMotionConfig standMotion, sprintMotion, parkourMotion, perchMotion;
     msm2::state::JumpMotionConfig ledgeDownMotion[3];  // 0xf3c0d0(actor, 8 / 9 / 10): ledge jump/step/hand-plant down
@@ -103,7 +104,7 @@ struct AirTuning {
     float sprintAngleMax, sprintMoveStart;              // +0x1cd0, +0x1cd4
     float diveImpactTime;  // +0x1ce0 DiveImpact.DiveImpactTime: a longer dive lands hard (FallLanding)
     alignas(16) uint8_t mover[0x690];
-    // tools/airdive_tuning.py snapshot (.tad next to the .tsair15).
+    // tools/airdive_tuning.py snapshot (.tad next to the .tsair16).
     struct Dive {
         msm2::abilities::SwingFailDiveData cfg;  // HeroTraversalConfig +0x7b0
         uint32_t requestType;  // .data 0xb24286c

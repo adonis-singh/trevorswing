@@ -1,5 +1,5 @@
 // Differential test of the host's air motion answers (gta/plugin/src/msm2host/air.cpp HostAirMotionEnv): every
-// recorded vf41 0x12eb300 of the states the host runs (Jump types 0, 1, 2, 3, 0x14, 0x18 and 0x2c, SwingJump 0x11 and 0x12,
+// recorded vf41 0x12eb300 of the states the host runs (Jump types 0, 1, 2, 3, 0x14, 0x18, 0x19 and 0x2c, SwingJump 0x11 and 0x12,
 // AirTrick 0x38, Fall 0xb) is replayed from its
 // driver pre-state with the host's answers to MSM2's engine calls. Only what the host gets from outside is taken
 // from the recording: stick (InputQueryByHash, StickWorldDirection, jump button), camera matrix, MoverStandard,
@@ -8,12 +8,12 @@
 // assist component 0xf14c70). The driver post-state, the facing blend
 // global and the displacement and facing of the update message must match MSM2. Calls in situations the host does
 // not enter (moving platform, air combat handle, MSM2's deflector and input-lock volumes) are counted, not compared. Separately counted: whether the
-// host's snapshot (data/gta/tuning/<x>.tsair15) matches the configs and globals MSM2 used on each call. The
+// host's snapshot (data/gta/tuning/<x>.tsair16) matches the configs and globals MSM2 used on each call. The
 // terminal speed is the host's tracker update (port/tracker) run from the value MSM2 read the frame before. Every
 // HeroStateJump entry from Idle, Run or SprintMount's parkour launch without the charge launch must have the anim, vy and
 // gravities of SwingJumpFill over the snapshot's jump configs.
 //
-//   air_host <recordings> <testset> <.tsair15>
+//   air_host <recordings> <testset> <.tsair16>
 #include <cmath>
 #include <cstring>
 #include <deque>
@@ -41,8 +41,8 @@ const std::map<std::pair<uint32_t, uint32_t>, std::pair<const char*, size_t>> kH
     {{0x5462ca8, 0x12}, {"SwingJump 0x12", 0x3a0}}, {{0x5446e00, 0x2c}, {"Jump 0x2c", 0x3a0}},
     {{0x54531e0, kJumpAirTrick}, {"AirTrick 0x38", 0x3c0}}, {{0x5446e00, 0x14}, {"Jump 0x14", 0x3a0}},
     {{0x5446e00, 0x18}, {"Jump 0x18", 0x3a0}}, {{0x5446e00, 1}, {"Jump 1", 0x3a0}}, {{0x5446e00, 3}, {"Jump 3", 0x3a0}},
-    {{0x5446e00, 0x1c}, {"Jump 0x1c", 0x3a0}}, {{0x5446e00, 2}, {"Jump 2", 0x3a0}}};
-const std::set<uint32_t> kSnapshotTypes = {0, 1, 2, 3, 7, 0xb, 0x11, 0x12, 0x14, 0x18, 0x1c, 0x2c, kJumpAirTrick, 0x39};
+    {{0x5446e00, 0x1c}, {"Jump 0x1c", 0x3a0}}, {{0x5446e00, 2}, {"Jump 2", 0x3a0}}, {{0x5446e00, 0x19}, {"Jump 0x19", 0x3a0}}};
+const std::set<uint32_t> kSnapshotTypes = {0, 1, 2, 3, 7, 0xb, 0x11, 0x12, 0x14, 0x18, 0x19, 0x1c, 0x2c, kJumpAirTrick, 0x39};
 
 const std::set<std::string> kDriverFns = {
     "JumpLocal_vf49", "FallLocal_vf49", "JumpLocal_vf40", "JumpLocal_vf24", "JumpLocal_vf22", "JumpLocal_vf46",

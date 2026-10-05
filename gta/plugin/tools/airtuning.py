@@ -4,10 +4,10 @@ dumps). Per hosted jump type the host starts each state from the driver and tran
 state's first OnEnter, and answers the config calls with what MSM2 returned in that state.
 
   airtuning.py <out> <session>...   each part from the first listed session that has it; one process per session
-  e.g. data/gta/tuning/high_swings.tsair15 testset/high_swings testset/falls_landings testset/point_launch
+  e.g. data/gta/tuning/high_swings.tsair16 testset/high_swings testset/falls_landings testset/point_launch
   testset/air_tricks dev/ground_jump testset/swing_jump_chain (dev/ground_jump has the HeroTraversalConfig dump)
 
-File (little endian): "TSAIR015", then for SwingJump (type 0x11, HeroStateJumpLocal_OnEnter), Jump (type 0,
+File (little endian): "TSAIR016", then for SwingJump (type 0x11, HeroStateJumpLocal_OnEnter), Jump (type 0,
 HeroStateJumpLocal_OnEnter), Fall (type 0xb, HeroStateFallLocal_OnEnter), the web zip's exit jump (SwingJump
 type 0x12), the point launch's jump (Jump type 0x2c, testset/point_launch), the air trick (HeroStateAirTrick2Local
 type 0x38, testset/air_tricks; its OnEnter 0x12c3ba0 calls HeroStateJumpLocal_OnEnter), the wall jump (Jump type 0x14,
@@ -19,7 +19,8 @@ Idle vf20 0x1363bf0, testset/abilities_ground), the perch jump (Jump type 0x1c, 
 testset/swing_jump_chain), the parkour launch (Jump type 2, HeroStateSprintMount 0x131b6a0, testset/air_tricks) and
 HeroStateJumpDismount's ledge jump down, hand-plant down and step down (Jump types 8, 0xa and 9,
 TransitionJumpDownFromLedge 0x1113f00, testset/high_swings, airtuning/swing_jump_chain_0256 and
-airtuning/swing_jump_chain_1015 6284) in that order:
+airtuning/swing_jump_chain_1015 6284) and the wall crawl perch's jump (Jump type 0x19, TM vf91 0x1112620,
+testset.1004-0159/swing_hang frame 2124) in that order:
   driver pre-state 0x3c0, transition data 0xb0,
   driver +0x268..+0x2e4 (0x7c) and +0x35c (u32) after the state's first Motion (vf39 entity config),
   vf20 config 0x70, vf21 config 0x28, 0xf3c540 config 0x60 at the first vf41 (Fall: driver +0x358 0x3e or 0xb)
@@ -65,7 +66,7 @@ KINDS = [(0x11, "HeroStateJumpLocal_OnEnter", 0x5462ca8), (0, "HeroStateJumpLoca
          (1, "HeroStateJumpLocal_OnEnter", 0x5446e00), (3, "HeroStateJumpLocal_OnEnter", 0x5446e00),
          (0x1c, "HeroStateJumpLocal_OnEnter", 0x5446e00), (2, "HeroStateJumpLocal_OnEnter", 0x5446e00),
          (8, "HeroStateJumpLocal_OnEnter", 0x5455e50), (0xa, "HeroStateJumpLocal_OnEnter", 0x5455e50),
-         (9, "HeroStateJumpLocal_OnEnter", 0x5455e50)]
+         (9, "HeroStateJumpLocal_OnEnter", 0x5455e50), (0x19, "HeroStateJumpLocal_OnEnter", 0x5446e00)]
 # Fall (0xb) runs with the config of jump type driver +0x358 (vf20 0x12e99e0, vf21 0x12e9a80); +0x358 == 0x3e
 # (TransitionFall's default request) and +0x358 == 0xb (the swing-fail dive's fall) both select the Fall config.
 FALL_OWN_CONFIG = (0x3e, 0xb)
@@ -130,6 +131,8 @@ def scan(src):
         _, _, pre = st.pop()
         enclosing41 = next((s for s in reversed(st) if s[0] in ("JumpLocal_vf41", "HeroStateJumpLocal_Motion")), None)
         if name == "HeroStateJumpLocal_Motion":
+            if "pre drv" not in pre:
+                continue  # the driver dump was unreadable (testset.1004-0159/swing_hang has such calls)
             t = struct.unpack_from("<I", pre["pre drv"], 0x354)[0]
             post = d["post drv"]
             if t in entry and t not in cfgblock and post[0x360] == 1:
@@ -180,7 +183,7 @@ def main():
         sys.exit(f"not in these sessions: {missing}")
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "wb") as f:
-        f.write(b"TSAIR015")
+        f.write(b"TSAIR016")
         for t, _, _ in KINDS:
             drv, data = entry[t]
             f.write(drv + data + cfgblock[t])
