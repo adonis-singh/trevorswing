@@ -18,13 +18,13 @@ uint32_t DropoffProbes::store(bool hit, const Vec3& pos) {
 
 uint32_t DropoffProbes::sweep(const float from[3], const float to[3], float radius) {
     coll::Hit h;
-    const bool hit = coll::sweep(*world, {from[0], from[1], from[2]}, {to[0], to[1], to[2]}, radius, h);
+    const bool hit = coll::sweep(*world, {from[0], from[1], from[2]}, {to[0], to[1], to[2]}, radius, coll::presetMask(3), h);
     return store(hit, h.pos);
 }
 
 uint32_t DropoffProbes::ray(const float from[3], const float to[3]) {
     coll::Hit h;
-    const bool hit = coll::ray(*world, {from[0], from[1], from[2]}, {to[0], to[1], to[2]}, h);
+    const bool hit = coll::ray(*world, {from[0], from[1], from[2]}, {to[0], to[1], to[2]}, coll::presetMask(3), h);
     return store(hit, h.pos);
 }
 

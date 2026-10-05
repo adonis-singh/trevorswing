@@ -34,8 +34,15 @@ void WallProbeWorld::put(Test& t, const std::vector<coll::Hit>& hits) {
     t.l = {t.h.data(), uint16_t(hits.size()), uint16_t(hits.size())};
 }
 
-void WallProbeWorld::cast(Test& t, const Vec3& from, const Vec3& to, float r, uint16_t maxHits) {
-    put(t, r > 0.0f ? coll::sweeps(*world, from, to, r, maxHits, scratch_) : coll::rays(*world, from, to, maxHits, scratch_));
+// The request's mask (+6): the preset's, with a nonzero addMask ORed in (0xffff taken as 0).
+static uint16_t mask(const wp::Filter& f) {
+    const uint16_t m = coll::presetMask(f.preset);
+    return f.addMask ? uint16_t((m == 0xffff ? 0 : m) | f.addMask) : m;
+}
+
+void WallProbeWorld::cast(Test& t, const Vec3& from, const Vec3& to, float r, const wp::Filter& f) {
+    put(t, r > 0.0f ? coll::sweeps(*world, from, to, r, f.maxHits, mask(f), scratch_)
+                    : coll::rays(*world, from, to, f.maxHits, mask(f), scratch_));
 }
 
 uint32_t WallProbeWorld::store(const Test& t) {
@@ -49,19 +56,19 @@ uint32_t WallProbeWorld::store(const Test& t) {
 
 uint32_t WallProbeWorld::ray(const Vec3& from, const Vec3& to, const wp::Filter& f, uint8_t) {
     Test t;
-    cast(t, from, to, 0.0f, f.maxHits);
+    cast(t, from, to, 0.0f, f);
     return store(t);
 }
 
 uint32_t WallProbeWorld::sweep(const Vec3& from, const Vec3& to, float r, const wp::Filter& f) {
     Test t;
-    cast(t, from, to, r, f.maxHits);
+    cast(t, from, to, r, f);
     return store(t);
 }
 
 uint32_t WallProbeWorld::capsule(const Vec3& a, const Vec3& b, float r, const Vec3& move, const wp::Filter& f) {
     Test t;
-    put(t, coll::capsules(*world, a, b, r, move, f.maxHits, scratch_));
+    put(t, coll::capsules(*world, a, b, r, move, f.maxHits, mask(f), scratch_));
     return store(t);
 }
 
@@ -71,7 +78,7 @@ uint32_t WallProbeWorld::createShape(const Vec3& scale) {
     return kShape;
 }
 
-uint32_t WallProbeWorld::shapeCast(uint32_t shape, const Mat4& xf, const wp::Filter&) {
+uint32_t WallProbeWorld::shapeCast(uint32_t shape, const Mat4& xf, const wp::Filter& f) {
     if (shape != kShape || !hasShape_) std::abort();
     const Vec3 x = {xf.r[0].x, xf.r[0].y, xf.r[0].z}, y = {xf.r[1].x, xf.r[1].y, xf.r[1].z},
                z = {xf.r[2].x, xf.r[2].y, xf.r[2].z}, p = {xf.r[3].x, xf.r[3].y, xf.r[3].z};
@@ -86,7 +93,7 @@ uint32_t WallProbeWorld::shapeCast(uint32_t shape, const Mat4& xf, const wp::Fil
                               {at(0, h * 0.5f, -r), at(0, h * 0.5f, r)}};
     Test t{};
     for (const auto& l : lines) {
-        cast(t, l[0], l[1], 0.0f, 1);
+        cast(t, l[0], l[1], 0.0f, {f.preset, f.addMask, 1, f.exclude});
         if (t.hit) break;
     }
     return store(t);
@@ -107,7 +114,7 @@ wp::HitList* WallProbeWorld::result(uint32_t& h) {
 wp::HitList* WallProbeWorld::sweepNow(const Vec3& from, const Vec3& to, float r, const wp::Filter& f) {
     Test& t = now_[nextNow_];
     nextNow_ = (nextNow_ + 1) % kNow;
-    cast(t, from, to, r, f.maxHits);
+    cast(t, from, to, r, f);
     return t.hit ? &t.l : nullptr;
 }
 

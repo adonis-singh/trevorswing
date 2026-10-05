@@ -60,10 +60,11 @@ ledge, sprint mount, swing kick, wall run, wall crawl) answer through coll_answe
 queries (the engine collision: include flags map | vehicles | objects, options 0) as the native hits:
 - fraction = hit distance / query length (the move for capsules); for overlaps the distance to the surface;
 - position the contact's; the sync ray's (0x2c00720) from + (to - from) * fraction, as 0x2befb30 computes it;
-- flags 0x6bf map, 0x43f vehicle, 0x120 water;
+- flags, material (+0x3a = +0x3c) and key (+0x30): the primitive's MSM2 surface ("GTA surfaces" below);
 - body 0 for GTA's map and props (static here; MSM2's static world resolves to entity 0); a vehicle's body is its GTA
   handle with generation 1 (entity id (1 << 20) | handle through 0x2bf17e0's packing) — the standalone stops on one;
-- part -1, local 0, key 0, material 0;
+- part -1, local 0;
+- the surfaces met: the request's mask and query layer ("Request filters" below); the hit limit applies to them;
 - hit limits: the request's (+4). Rays, sweeps and capsule casts keep the `maxHits` nearest hits (World::rays /
   sweeps / capsuleCasts over CollisionWorld::segment / capsule with a limit: one hit per primitive, the first found,
   then each nearer one in the place of the farthest; limit 1 is the single query, bit-identical to before on 200,000
@@ -74,15 +75,74 @@ radius 0.015: msm2/cylinder.h, exe oracle cylinder_oracle) where the capsule cas
 `cylinders` answers them with CollisionWorld::convex (the GJK cast of capsule() over the cylinder's vertices grown by
 its convex radius). docs/re/abilities/wall-crawl.md "Crawl body".
 
+### Request filters
+
+InsomniacCollisionFilter 0x2bd83c0 tests the filter word 0x2bf69e0 builds from the request (`mask & 0x7ff |
+(layer & 0xf) << 12 | 0x800 | exclusion set << 17 | 0x10000 if +0x14 bit 0`) against each body / triangle's filter
+info:
+- mask: collide when `mask & flags` (the triangle's flags, below) is nonzero; mask 0 skips the test. The hero's
+  requests are presets (0x2bcdee0(req, preset) copies entry `preset` of the 20-entry table PhysicsSystem vf1
+  0x35a6a80 builds): masks {5, 1, 5, 7, 2, 0x404, 4, 4, 4, 8, 0x10, 0x20, 0x40, 8, 8, 0x80, 0x200, 0x100, 0x104,
+  0xffff} (coll::presetMask). Callers then OR bits in (the crawl body's vf14 0x1531170: 0xffff as 0, | 0x200; the
+  wall crawl IK's 0x1020ce0 request: 0x2bcdf60's 0xffff as 0, | 9; the wall probe's addMask).
+- query layer (+8 & 0xf): the body layers met, .rdata 0x5d4e358 [0xfffffdff, 0xfffffdcf, 0xfffffd4f, 0xfffffdfe, 0xc,
+  ...]. Every preset gets layer 1 (0x35a6a80 sets a 0 to 1) and every recorded static-world hit is under layer 1, so
+  the static world's body layer is none of 4, 5, 9; layer 0 (0x2bcdf60's: met by all but 9) meets it too. Layers 2-4
+  stop in the service until the static world's body layer is established.
+- exclusion set (+0 id, +0xc / +0x10 entity layers, 0x2bd6cd0 / 0x2bd6bc0 ids): a body is in the set by its MSM2
+  collision id (filter bits 19+); GTA's surfaces have none, so they are in no set: met by an exclusion set, never by an
+  include set (+0x14 bit 0, filter bit 0x10000; the service passes mask 0x800, a bit no surface has).
+
+Each adapter passes its request's mask: the preset of the exe function it stands for (the 0x2bcdee0 call in that
+function, read from the disassembly; the port headers name them): aim 13, beam 3, camera collision sweep 11 and ray 3,
+dropoff 3, free run 3, hunter 10, ledge grab 3, launch (exit probe 0x13ab030 and dodge sphere 0x13a8b30 3, path clear
+0x13a9b50, floor sweep and sling validation 5), perch 5, attach collider 5, ported down sweep 8, landing predictor its
+profile (the preset), scaled ledge 13 (grab offset) and 8 (land), vault dismount 3, sprint mount 3, swing kick 1, wall
+crawl perch sweeps 3, ToFall floor probe 6, FromWallRun body clearance 3, IK rays 9, surface rays 16, wall run 3 and
+swing wall 15, ranged entry 3, wings 5, zip fan / target / perch lines 3 (0x11512e0), dodge to wall fan 3 (0x1151b60)
+and verification 1 (0x11520c0), mover body and ground the request's filter (preset, then the body processor's vf14),
+ground mask (MoverStandard GroundMask) the same, wall probe the filter's preset and addMask.
+
+### GTA surfaces
+
+A hit's flags are the triangle's (IgShapeTagCodec's per-triangle filter info: kMove 1, kHeroMove 2, kGround 4,
+kProjectile 8, kTargeting 0x10, kCamera 0x20, kCamObstruct 0x40, kWallRun 0x80, kWater 0x100, kWallCrawl 0x200,
+kHeroAltMove 0x400; enum .data 0x9fa5530), not the material's: one PhysicsAVMaterials entry carries several flag sets
+in the recordings (kConcrete 9: 0x6bf, 0x43f, 0x2bf, 0x6bb, 0xbf, 0x280). The material (+0x3a, +0x3c) is an index into
+PhysicsAVMaterials (90 entries, descriptor .rdata 0x82e3020; +0x3c = +0x3a in all but 549 of 165,519 recorded hits),
+the key (+0x30) the render .material asset id.
+
+The recorded static-world hits (165,519 on the test set; data/scratch/claude-worldq/re3/agg.out): flags 0x6bf
+134,085, 0x2bf 14,352, 0x43f 7,921, 0x6bb 6,032, 0xbf 1,198, 0x4e7 886, 0x4bf 470, 0x42f 223, 0x280 184, 0x3f 162.
+GTA's primitives get them by class (engine_world.cpp classFlags), by GTA material type (collision.tsc materialnames,
+213 names, kGtaMaterials):
+- solid map polygons 0x6bf (MSM2's building walls: wall run and crawl); solid polygons of entities (props, GTA
+  objects) 0x43f, kDefault (MSM2's props: 0x43f on kConcrete, kWoodThick, kCanvas, kMetalMedium...);
+- fences (METAL_CHAINLINK_*, METAL_GRILLE, METAL_RAILING, WOOD_LATTICE, PHYS_ELECTRIC_FENCE, PHYS_BARBED_WIRE) 0x4e7,
+  MSM2's railing hits (no projectile, targeting or crawl);
+- foliage (BUSHES, TWIGS, LEAVES, BUSHES_NOINST) 0x42f, MSM2's kFoliage / kFoliageThick hits (no targeting, camera
+  obstruction, wall run or crawl);
+- water (WATER, PUDDLE) 0x120 (the web-zip recordings' water hits);
+- vehicles: props of CAR_METAL (0x43f, kMetalMedium).
+The material index is the PhysicsAVMaterials entry closest by name and use (CONCRETE -> kConcrete 9, TARMAC ->
+kAsphalt 2, METAL_SOLID_MEDIUM / CAR_METAL -> kMetalMedium 45, GLASS_BULLETPROOF -> kGlassUnbreakable 26, ...;
+the table in engine_world.cpp); the key is the entry's most recorded key, else the install's most used material asset
+of that primary entry (re3/rep_keys.tsv), 0 for entries no asset uses. GTA's surfaces have no other MSM2 identity, so
+the material and key say which MSM2 surface a GTA surface plays, not which asset it is.
+
 ### Evidence
 
 - engine/tests/world_queries_host_test.cpp (a): the service against the Phase 1 adapters HostBody (sync ray, sweeps,
   capsule casts, overlap, async sweep and capsule) and WallProbeWorld (async ray, sweep, capsule, sync sweep, hit
-  limits 1 and 8, records compared byte for byte) on 2000 downtown places, 15,992 query sets: 0 differences; and
-  CollisionWorld's limits 1 / 8 / 64 against all its hits (the nearest kept; limit 1 = the single query).
+  limits 1 and 8, records compared byte for byte), each query on a random preset's request (the service's request,
+  HostBody::BodyRequest, the wall probe filter), on 2000 downtown places, 16,000 query sets: 0 differences;
+  CollisionWorld's limits 1 / 8 / 64 against all its hits (the nearest kept, but for ties within float rounding of
+  the slab test; limit 1 = the single query); the masked engine rays and capsule casts = the unmasked ones' hits the
+  mask meets.
 - engine/tests/world_queries_oracle.cpp (b, exe): the exe's own API, allocator, submission, completion, getters,
   accessors and recycles with only the cut functions patched (dispatched through Msm2WorldQueries::dispatch with the
-  native caller's registers and stack): 2000 frames, 12,000 async + 12,000 sync queries, 179,908 checks, 0 differences.
+  native caller's registers and stack), requests of random presets, query layers 0 / 1 and include sets: 2000
+  frames, 12,000 async + 12,000 sync queries, 176,146 checks, 0 differences.
 - tests/coll/coll_rec.cpp (b, recordings): every recorded call on the 37 test set sessions: 6,943,998 handles (all
   6,868,400 same-frame pairs share the frame's generation), 170,269 requests, 121,461 results, 165,519 hits;
   stored = count, count <= hit limit, part -1 => local 0, body generation byte: 21,792,355 checks, 0 mismatches.
@@ -117,7 +177,7 @@ Not implemented in the standalone yet (section 3).
   a vehicle hit stops.
 - Batched queries with completion callbacks (0x2c00740 wall corner rays, 0x2c00960), actor-shape casts (0x2bf04d0 /
   0x2bee5b0: the hero's hknp shape as a GTA cast), the second sync ray 0x2bf00d0 and the 0x2c00840 pair: stopped.
-- Request layers and exclusions are not mapped (Phase 1's single probe answers every request); a request for
-  characters or triggers only would get GTA map hits.
-- MSM2 materials on GTA surfaces (flags, material, key): constant per Phase 1; native flags vary by surface (0x6bf,
-  0x2bf, 0x43f, 0x6bb, 0x4e7 recorded on walls).
+- Query layers 2-4 (the static world's body layer); the standalone stops on them.
+- GTA surfaces get one flag set per class; MSM2's static world varies within a class (0x2bf walls without
+  kHeroAltMove, 0x6bb without kGround, 0xbf ledges without crawl): which GTA polygons should carry those is not
+  established.

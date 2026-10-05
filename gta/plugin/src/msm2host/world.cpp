@@ -250,7 +250,7 @@ void GtaWorld::overlap(Vec3 c, float radius, std::vector<RayHit>& out) {
 }
 
 bool GtaWorld::probe(Vec3 a, Vec3 b, float grow, RayHit& hit) {
-    probes(a, b, grow, 1, hits_);
+    probes(a, b, grow, 1, 0, hits_);
     if (hits_.empty()) return false;
     hit = hits_[0];
     return true;
@@ -259,13 +259,16 @@ bool GtaWorld::probe(Vec3 a, Vec3 b, float grow, RayHit& hit) {
 // The map's `maxHits` nearest hits (the engine collision), then the vehicles: GTA's shape test hit and the boxes the
 // shape test does not see, each kept when there is room or when strictly nearer than the farthest kept (in its place).
 // Distances are the kept fractions times the segment length.
-void GtaWorld::probes(Vec3 a, Vec3 b, float grow, uint16_t maxHits, std::vector<RayHit>& out) {
+void GtaWorld::probes(Vec3 a, Vec3 b, float grow, uint16_t maxHits, uint16_t mask, std::vector<RayHit>& out) {
     HostMxcsr host;
     const float segLen = length(b - a);
     if (grow > 0.0f)
-        tse::hostCapsuleCasts(*collision_, a, a, grow, b - a, maxHits, contacts_, out);
+        tse::hostCapsuleCasts(*collision_, a, a, grow, b - a, maxHits, mask, contacts_, out);
     else
-        tse::hostRays(*collision_, a, b, maxHits, contacts_, out);
+        tse::hostRays(*collision_, a, b, maxHits, mask, contacts_, out);
+    // Vehicles are props of car metal (msm2Surface).
+    const tse::Msm2Surface car = tse::msm2Surface(*collision_, "CAR_METAL", true);
+    const bool cars = !(mask & 0x7ff) || (car.flags & mask);
     std::vector<float> t;
     for (const RayHit& h : out) t.push_back(h.dist / segLen);
     auto keep = [&](float tt, const RayHit& h) {
@@ -280,42 +283,47 @@ void GtaWorld::probes(Vec3 a, Vec3 b, float grow, uint16_t maxHits, std::vector<
         if (tt < t[f]) out[f] = h, t[f] = tt;
     };
     LosHit l = los(toGta(a), toGta(b), kVehicleFlag, ignorePed_);
-    if (l.any && l.entity && ENTITY::GET_ENTITY_TYPE(l.entity) == kEntityVehicle) {
+    if (cars && l.any && l.entity && ENTITY::GET_ENTITY_TYPE(l.entity) == kEntityVehicle) {
         RayHit h{};
         h.pos = m(l.end);
         h.normal = m(l.normal);
         h.entity = l.entity;
         h.vehicle = true;
+        h.flags = car.flags, h.material = car.material, h.key = car.key;
         keep(length(h.pos - a) / segLen, h);
     }
     for (size_t i = 0; i < vehRecs_.size(); ++i) {
         float tb;
         Vec3 n;
-        if (vehRayBox_[i] && segmentBox(vehRecs_[i], a, b, grow, tb, n)) {
+        if (cars && vehRayBox_[i] && segmentBox(vehRecs_[i], a, b, grow, tb, n)) {
             RayHit h{};
             h.pos = a + (b - a) * tb;
             h.normal = n;
             h.entity = vehEntities_[i];
             h.vehicle = true;
+            h.flags = car.flags, h.material = car.material, h.key = car.key;
             keep(tb, h);
         }
     }
     for (size_t i = 0; i < out.size(); ++i) out[i].dist = t[i] * segLen;
 }
 
-void GtaWorld::rays(Vec3 a, Vec3 b, uint16_t maxHits, std::vector<RayHit>& out) { probes(a, b, 0, maxHits, out); }
-
-void GtaWorld::sweeps(Vec3 a, Vec3 b, float radius, uint16_t maxHits, std::vector<RayHit>& out) {
-    probes(a, b, radius, maxHits, out);
+void GtaWorld::rays(Vec3 a, Vec3 b, uint16_t maxHits, uint16_t mask, std::vector<RayHit>& out) {
+    probes(a, b, 0, maxHits, mask, out);
 }
 
-void GtaWorld::capsuleCasts(Vec3 a, Vec3 b, float radius, Vec3 move, uint16_t maxHits, std::vector<RayHit>& out) {
-    tse::hostCapsuleCasts(*collision_, a, b, radius, move, maxHits, contacts_, out);
+void GtaWorld::sweeps(Vec3 a, Vec3 b, float radius, uint16_t maxHits, uint16_t mask, std::vector<RayHit>& out) {
+    probes(a, b, radius, maxHits, mask, out);
 }
 
-void GtaWorld::convexCasts(const std::vector<Vec3>& pts, float radius, Vec3 move, uint16_t maxHits,
+void GtaWorld::capsuleCasts(Vec3 a, Vec3 b, float radius, Vec3 move, uint16_t maxHits, uint16_t mask,
+                            std::vector<RayHit>& out) {
+    tse::hostCapsuleCasts(*collision_, a, b, radius, move, maxHits, mask, contacts_, out);
+}
+
+void GtaWorld::convexCasts(const std::vector<Vec3>& pts, float radius, Vec3 move, uint16_t maxHits, uint16_t mask,
                            std::vector<RayHit>& out) {
-    tse::hostConvexCasts(*collision_, pts, radius, move, maxHits, contacts_, out);
+    tse::hostConvexCasts(*collision_, pts, radius, move, maxHits, mask, contacts_, out);
 }
 
 Mat4 GtaWorld::entityTransform(int entity) {

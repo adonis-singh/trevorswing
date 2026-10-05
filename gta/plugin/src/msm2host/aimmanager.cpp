@@ -120,11 +120,11 @@ struct ViewQueries final : aim::ViewQueries {
     }
     uint32_t Ray(const msm2::Vec3& a, const msm2::Vec3& b) override {
         coll::Hit h{};
-        return issue(0, coll::ray(world, a, b, h), h);
+        return issue(0, coll::ray(world, a, b, coll::presetMask(13), h), h);
     }
     uint32_t Sweep(const msm2::Vec3& a, const msm2::Vec3& b, float radius) override {
         coll::Hit h{};
-        return issue(1, coll::sweep(world, a, b, radius, h), h);
+        return issue(1, coll::sweep(world, a, b, radius, coll::presetMask(13), h), h);
     }
 };
 

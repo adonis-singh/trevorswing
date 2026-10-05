@@ -48,11 +48,12 @@ void HostPredict::air(World& world, const uint8_t* mover, msm2::state::FallProc&
     std::memcpy(reinterpret_cast<uint8_t*>(&p) + 0x108, &r_, sizeof r_);
 }
 
-// 0x2c00720 (now), 0x2c006d0 / 0x2c00900 (issued). A GTA hit has no entity record (key 0).
-bool HostPredict::cast(const Vec3& a, const Vec3& b, float radius, bool now, mp::Hit& out) {
+// 0x2c00720 (now), 0x2c006d0 / 0x2c00900 (issued) on the request of preset `profile`. A GTA hit has no entity record
+// (key 0).
+bool HostPredict::cast(const Vec3& a, const Vec3& b, float radius, bool now, uint32_t profile, mp::Hit& out) {
     coll::Hit h;
-    if (!(radius > 0.0f ? coll::sweep(*world_, a, b, radius, h)
-                        : now ? coll::rayNow(*world_, a, b, h) : coll::ray(*world_, a, b, h)))
+    if (!(radius > 0.0f ? coll::sweep(*world_, a, b, radius, coll::presetMask(profile), h)
+                        : now ? coll::rayNow(*world_, a, b, coll::presetMask(profile), h) : coll::ray(*world_, a, b, coll::presetMask(profile), h)))
         return false;
     out = {h.fraction, h.flags, h.normal, h.pos, 0};
     return true;
@@ -73,19 +74,19 @@ const mp::Hit* HostPredict::Result(uint32_t handle) {
     return &hits_[slot];
 }
 
-const mp::Hit* HostPredict::RayNow(const Vec3& from, const Vec3& to, uint32_t) {
-    return cast(from, to, 0.0f, true, now_) ? &now_ : nullptr;
+const mp::Hit* HostPredict::RayNow(const Vec3& from, const Vec3& to, uint32_t profile) {
+    return cast(from, to, 0.0f, true, profile, now_) ? &now_ : nullptr;
 }
 
-uint32_t HostPredict::Sweep(const Vec3& from, const Vec3& to, float radius, uint32_t) {
+uint32_t HostPredict::Sweep(const Vec3& from, const Vec3& to, float radius, uint32_t profile) {
     mp::Hit h{};
-    const bool hit = cast(from, to, radius, false, h);
+    const bool hit = cast(from, to, radius, false, profile, h);
     return store(hit, h);
 }
 
-uint32_t HostPredict::Ray(const Vec3& from, const Vec3& to, uint32_t) {
+uint32_t HostPredict::Ray(const Vec3& from, const Vec3& to, uint32_t profile) {
     mp::Hit h{};
-    const bool hit = cast(from, to, 0.0f, false, h);
+    const bool hit = cast(from, to, 0.0f, false, profile, h);
     return store(hit, h);
 }
 

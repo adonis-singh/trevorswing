@@ -59,7 +59,7 @@ uint32_t HostBody::put(std::vector<coll::Hit> hits) {
 
 uint64_t HostBody::Overlap(const Vec3& p, float radius) {
     world->overlap(p, radius, contacts_);
-    const uint32_t slot = put(coll::collect(contacts_, maxHits_));
+    const uint32_t slot = put(coll::collect(contacts_, maxHits_, mask_));
     return results_[slot].empty() ? 0 : slot + 1;
 }
 
@@ -69,11 +69,11 @@ uint64_t HostBody::CapsuleCast(const Vec3& a, const Vec3& b, float radius, const
 }
 
 uint32_t HostBody::IssueCapsuleCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) {
-    return put(coll::capsules(*world, a, b, radius, move, maxHits_, contacts_));
+    return put(coll::capsules(*world, a, b, radius, move, maxHits_, mask_, contacts_));
 }
 
 uint64_t HostBody::Ray(const Vec3& from, const Vec3& to) {
-    uint32_t slot = put(coll::raysNow(*world, from, to, maxHits_, contacts_));
+    uint32_t slot = put(coll::raysNow(*world, from, to, maxHits_, mask_, contacts_));
     return Result(slot);
 }
 
@@ -83,7 +83,7 @@ uint64_t HostBody::Sweep(const Vec3& from, const Vec3& to, float radius) {
 }
 
 uint32_t HostBody::IssueSweep(const Vec3& from, const Vec3& to, float radius) {
-    return put(coll::sweeps(*world, from, to, radius, maxHits_, contacts_));
+    return put(coll::sweeps(*world, from, to, radius, maxHits_, mask_, contacts_));
 }
 
 uint64_t HostBody::Result(uint32_t& handle) {
@@ -111,8 +111,8 @@ uint32_t HostMover::cast(const Vec3& from, const Vec3& to, float radius, bool no
     next_ = (next_ + 1) % kSlots;
     coll::Hit h{};
     Hit& out = hits_[slot];
-    out.any = radius > 0.0f ? coll::sweep(*world, from, to, radius, h)
-                            : now ? coll::rayNow(*world, from, to, h) : coll::ray(*world, from, to, h);
+    out.any = radius > 0.0f ? coll::sweep(*world, from, to, radius, mask_, h)
+                            : now ? coll::rayNow(*world, from, to, mask_, h) : coll::ray(*world, from, to, mask_, h);
     out.pos = h.pos;
     out.normal = h.normal;
     out.flags = h.flags;
@@ -251,7 +251,7 @@ void HostMover::crawlEnd() {
 
 uint32_t HostMover::SurfaceRays::Ray(const Vec3& from, const Vec3& to) {
     coll::Hit h{};
-    const bool hit = coll::ray(*m.world, from, to, h);
+    const bool hit = coll::ray(*m.world, from, to, coll::presetMask(16), h);
     hits.push_back({h.pos, h.normal, h.flags});
     any.push_back(hit);
     return uint32_t(hits.size());

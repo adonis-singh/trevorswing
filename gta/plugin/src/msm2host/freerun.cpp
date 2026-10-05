@@ -146,12 +146,12 @@ struct HostFreeRun::Impl final : fr::InputWorld, fr::SearchWorld, fr::ChainWorld
     // ValidationWorld.
     uint32_t issueSweep(fr::Validation, const Vec3& from, const Vec3& to, float radius) override {
         coll::Hit hit{};
-        const bool any = coll::sweep(*world, from, to, radius, hit);
+        const bool any = coll::sweep(*world, from, to, radius, coll::presetMask(3), hit);
         return q.issue(any, hit.pos);
     }
     uint32_t issueRay(fr::Validation, const Vec3& from, const Vec3& to) override {
         coll::Hit hit{};
-        const bool any = coll::ray(*world, from, to, hit);
+        const bool any = coll::ray(*world, from, to, coll::presetMask(3), hit);
         return q.issue(any, hit.pos);
     }
 

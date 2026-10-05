@@ -184,7 +184,7 @@ struct HostSwingKick::Impl final : sk::Engine {
     }
     uint32_t IssueSweep(const Vec3& from, const Vec3& to, float radius) override {
         coll::Hit h{};
-        const bool hit = coll::sweep(*world, from, to, radius, h);
+        const bool hit = coll::sweep(*world, from, to, radius, coll::presetMask(1), h);
         const uint32_t handle = nextHandle;
         nextHandle = nextHandle == 0xfffe ? 1 : nextHandle + 1;
         lines[handle] = {hit, h.pos, frames};

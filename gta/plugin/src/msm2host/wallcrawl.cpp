@@ -312,7 +312,8 @@ struct CrawlIk {
         uint32_t Ray(const Vec3& from, const Vec3& to) override {
             if (++k.nextRay == 0xffff) k.nextRay = 1;
             msm2::coll::Hit hit;
-            k.rays[k.nextRay] = coll::ray(k.world, from, to, hit) ? std::optional(hit) : std::nullopt;
+            // The request 0x1020ce0 builds: 0x2bcdf60's mask 0xffff taken as 0, | 9 (kMove | kProjectile).
+            k.rays[k.nextRay] = coll::ray(k.world, from, to, 9, hit) ? std::optional(hit) : std::nullopt;
             return k.nextRay;
         }
         const msm2::coll::Hit* Result(uint32_t* h) override {
@@ -1292,7 +1293,7 @@ struct ClearanceW final : wc::ClearanceWorld {
     uint32_t IssueSweep(const Vec3& a, const Vec3& b, float r) override {
         coll::Hit hit{};
         const uint32_t h = (1u << 16) | (++m.perchSweepNext & 0xfffe);
-        m.perchSweeps[h] = coll::sweep(m.world, a, b, r, hit);
+        m.perchSweeps[h] = coll::sweep(m.world, a, b, r, coll::presetMask(3), hit);
         return h;
     }
 };
@@ -1595,7 +1596,7 @@ struct ToFallW final : ExitW<wc::ToFallWorld> {
     // 0x2c00950 with radius 0.1 (wallcrawl_tofall.h).
     bool FloorProbe(const Vec3& from, const Vec3& to, float* y) override {
         coll::Hit hit{};
-        if (!coll::sweep(m.world, from, to, 0.1f, hit)) return false;
+        if (!coll::sweep(m.world, from, to, 0.1f, coll::presetMask(6), hit)) return false;
         *y = hit.pos.y;
         return true;
     }
@@ -1746,7 +1747,7 @@ struct FromWallRunW final : wc::FromWallRunWorld {
     float TimeInPhase() override { return m.graph.LayerTime(0); }
     bool Sweep(const Vec3& from, const Vec3& to, float radius, Vec3* hit) override {
         coll::Hit h{};
-        if (!coll::sweep(m.world, from, to, radius, h)) return false;
+        if (!coll::sweep(m.world, from, to, radius, coll::presetMask(3), h)) return false;
         *hit = h.pos;
         return true;
     }
@@ -2091,7 +2092,9 @@ struct GraspTransW final : wc::GraspTransitionCalls {
     void TrackerArm() override {}
     bool WallRun(const Vec3& dir) override { return m.hostExit(m.h->wallRun(0x101, &dir)); }
     bool LedgeGrab() override { return m.hostExit(m.h->ledgeGrab(6)); }
-    bool Fall() override { unreachable("a grasp contact without flag bit 7 / 9 (GTA map hits report 0x6bf)"); }
+    // A grasp contact without kWallRun / kWallCrawl (GTA props 0x43f, fences, foliage: world-queries.md "GTA
+    // surfaces"). TransitionFall(&0, 0, null) is not forced; the host's fall is (as ToWallRun's Fall, force 1).
+    bool Fall() override { return m.hostExit(m.h->fall({0, 0, 0}, nullptr)); }
     bool NoWallStick(uint32_t) override { return false; }  // no ModifyWallStick components in Los Santos
     Vec3 EntityPoint(uint32_t, const Vec3& p) override { return p; }
     Vec3 EntityDir(uint32_t, const Vec3& d) override { return d; }

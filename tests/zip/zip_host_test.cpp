@@ -24,6 +24,7 @@
 #include <map>
 
 #include "msm2/camera.h"
+#include "msm2/coll.h"
 #include "msm2/state.h"
 #include "msm2/zip.h"
 #include "msm2/anim_zip.h"
@@ -111,9 +112,9 @@ struct RecWorld final : msm2host::World {
     if (!d) return false;
     const HitRecord rh = zt::load<HitRecord>(d->data);
     if (rh.flags == 0) fail("hit with flags 0", frame);
-    const bool water = rh.flags & 0x100;
-    um.water += water;
-    hit = {rh.pos, {0.0f, 1.0f, 0.0f}, 0.0f, 0, false, water};
+    um.water += (rh.flags & 0x100) != 0;
+    const msm2::coll::Hit ch = zt::load<msm2::coll::Hit>(d->data);
+    hit = {rh.pos, {0.0f, 1.0f, 0.0f}, 0.0f, 0, false, uint16_t(rh.flags), ch.material, ch.key};
     return true;
   }
   bool ray(Vec3 a, Vec3 b, RayHit& hit) override { return issue(a, b, 0.0f, false, hit); }

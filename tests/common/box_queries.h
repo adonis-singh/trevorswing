@@ -121,13 +121,14 @@ inline bool convex(const Box& x, const std::vector<Vec3>& pts, float r, const Ve
     return true;
 }
 
-// One hit per box (`hit(box, RayHit&)`), the `maxHits` nearest kept.
+// One hit per box (`hit(box, RayHit&)`) whose surface `mask` meets (World::meets; every box has the map's flags),
+// the `maxHits` nearest kept.
 template <class F>
-void nearest(const std::vector<Box>& boxes, uint16_t maxHits, std::vector<RayHit>& out, F&& hit) {
+void nearest(const std::vector<Box>& boxes, uint16_t maxHits, uint16_t mask, std::vector<RayHit>& out, F&& hit) {
     out.clear();
     for (const Box& x : boxes) {
         RayHit h{};
-        if (!hit(x, h)) continue;
+        if (!hit(x, h) || !msm2host::World::meets(h, mask)) continue;
         if (out.size() < maxHits) {
             out.push_back(h);
             continue;

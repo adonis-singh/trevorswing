@@ -45,22 +45,24 @@ public:
   }
   bool capsuleCast(Vec3 a, Vec3 b, float r, Vec3 move, RayHit& hit) override {
     std::vector<RayHit> h;
-    capsuleCasts(a, b, r, move, 1, h);
+    capsuleCasts(a, b, r, move, 1, 0, h);
     if (h.empty()) return false;
     hit = h[0];
     return true;
   }
-  void rays(Vec3 a, Vec3 b, uint16_t n, std::vector<RayHit>& out) override {
-    boxq::nearest(boxes, n, out, [&](const Box& x, RayHit& h) { return boxq::cast(&x, &x + 1, a, b, 0.0f, h); });
+  void rays(Vec3 a, Vec3 b, uint16_t n, uint16_t mask, std::vector<RayHit>& out) override {
+    boxq::nearest(boxes, n, mask, out, [&](const Box& x, RayHit& h) { return boxq::cast(&x, &x + 1, a, b, 0.0f, h); });
   }
-  void sweeps(Vec3 a, Vec3 b, float r, uint16_t n, std::vector<RayHit>& out) override {
-    boxq::nearest(boxes, n, out, [&](const Box& x, RayHit& h) { return boxq::cast(&x, &x + 1, a, b, r, h); });
+  void sweeps(Vec3 a, Vec3 b, float r, uint16_t n, uint16_t mask, std::vector<RayHit>& out) override {
+    boxq::nearest(boxes, n, mask, out, [&](const Box& x, RayHit& h) { return boxq::cast(&x, &x + 1, a, b, r, h); });
   }
-  void capsuleCasts(Vec3 a, Vec3 b, float r, Vec3 move, uint16_t n, std::vector<RayHit>& out) override {
-    boxq::nearest(boxes, n, out, [&](const Box& x, RayHit& h) { return boxq::capsule(x, a, b, r, move, h); });
+  void capsuleCasts(Vec3 a, Vec3 b, float r, Vec3 move, uint16_t n, uint16_t mask,
+                    std::vector<RayHit>& out) override {
+    boxq::nearest(boxes, n, mask, out, [&](const Box& x, RayHit& h) { return boxq::capsule(x, a, b, r, move, h); });
   }
-  void convexCasts(const std::vector<Vec3>& pts, float r, Vec3 move, uint16_t n, std::vector<RayHit>& out) override {
-    boxq::nearest(boxes, n, out, [&](const Box& x, RayHit& h) { return boxq::convex(x, pts, r, move, h); });
+  void convexCasts(const std::vector<Vec3>& pts, float r, Vec3 move, uint16_t n, uint16_t mask,
+                   std::vector<RayHit>& out) override {
+    boxq::nearest(boxes, n, mask, out, [&](const Box& x, RayHit& h) { return boxq::convex(x, pts, r, move, h); });
   }
   void overlap(Vec3 c, float r, std::vector<RayHit>& out) override {
     out.clear();

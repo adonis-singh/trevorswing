@@ -294,12 +294,12 @@ struct HostPerch::Impl {
         void Unignore(uint64_t) override { unreachable("CustomPointLaunch"); }
         uint32_t Sweep(const Vec3& a, const Vec3& b, float radius) override {
             coll::Hit h{};
-            const bool hit = coll::sweep(*m.world, a, b, radius, h);
+            const bool hit = coll::sweep(*m.world, a, b, radius, coll::presetMask(5), h);
             return m.issue(hit, h);
         }
         uint32_t Ray(const Vec3& a, const Vec3& b) override {
             coll::Hit h{};
-            const bool hit = coll::ray(*m.world, a, b, h);
+            const bool hit = coll::ray(*m.world, a, b, coll::presetMask(5), h);
             return m.issue(hit, h);
         }
     };

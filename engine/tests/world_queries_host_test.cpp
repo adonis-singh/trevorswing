@@ -97,7 +97,9 @@ void compareProbe(const std::string& kind, const msm2::wallprobe::HitList* p, co
 const coll::HitList* list(uint64_t r) { return reinterpret_cast<const coll::HitList*>(r); }
 
 // `kept` holds min(limit, all) hits of `all` (by primitive) and none of the hits it left out is nearer than its
-// farthest.
+// farthest, but for ties within float rounding: the traversal skips a node whose slab entry rounds past the kept
+// bound, so of two triangles hit on their shared edge (t 0.200767726 and 0.200767741) the one found first stays, in
+// the single query as with a limit.
 bool nearest(const std::vector<tse::CollisionHit>& all, const std::vector<tse::CollisionHit>& kept, size_t limit) {
     if (kept.size() != std::min(limit, all.size())) return false;
     auto same = [](const tse::CollisionHit& a, const tse::CollisionHit& b) {
@@ -113,7 +115,7 @@ bool nearest(const std::vector<tse::CollisionHit>& all, const std::vector<tse::C
     for (const auto& h : all) {
         bool in = false;
         for (const auto& k : kept) in |= same(h, k);
-        if (!in && h.t < far) return false;
+        if (!in && h.t < far * (1.0f - 1e-6f)) return false;
     }
     return true;
 }
@@ -136,13 +138,10 @@ int main(int argc, char** argv) {
     body.world = &world;
     msm2host::WallProbeWorld probe;
     probe.world = &world;
-    const msm2::wallprobe::Filter filter{3, 0, 1, 0}, filter8{3, 0, 8, 0};
-
     coll::Request req{};
     req.exclusion = -1;
     req.maxHits = 1;
-    coll::Request req8 = req;
-    req8.maxHits = 8;  // the wall corner hunter's rays, sweeps and capsules
+    req._8 = 1;  // every preset's query layer (0x35a6a80)
 
     // Async: build, then the module's issue (slot 0 state 1 in the issued list), submit, complete.
     auto async = [&](uint64_t command) -> const coll::HitList& {
@@ -173,6 +172,14 @@ int main(int argc, char** argv) {
         if (!cw.segment({x, y, 400}, {x, y, -50}, down, g)) continue;
         const Vec3 base = msm2host::toMsm2({g.pos.x + uni(-2, 2), g.pos.y + uni(-2, 2), g.pos.z + uni(0.2f, 2.5f)});
         for (int k = 0; k < 8; k++, queries++) {
+            // One preset's request on every side: the service's request, HostBody's (BodyRequest), WallProbeWorld's
+            // filter; limit 8 as the wall corner hunter's rays, sweeps and capsules.
+            const uint32_t preset = uint32_t(rng() % 20);
+            req.mask = msm2host::coll::presetMask(preset);
+            coll::Request req8 = req;
+            req8.maxHits = 8;
+            body.BodyRequest(preset, 0);
+            const msm2::wallprobe::Filter filter{uint8_t(preset), 0, 1, 0}, filter8{uint8_t(preset), 0, 8, 0};
             const Vec3 to = base + dir() * uni(0.5f, 25.0f);
             const float r = uni(0.05f, 0.6f);
             const Vec3 b = base + Vec3{0, uni(0.0f, 1.2f), 0}, move = dir() * uni(0.05f, 4.0f);
@@ -265,6 +272,25 @@ int main(int argc, char** argv) {
                     cw.capsule(a3, a3, r, m3, pr, lim, kept);
                     check("CollisionWorld capsule keeps the nearest", nearest(all, kept, lim), base);
                 }
+            }
+            // The surface filter: the masked query's hits are the unmasked query's hits the mask meets.
+            {
+                std::vector<tse::CollisionHit> scratch;
+                std::vector<msm2host::RayHit> masked, every;
+                auto key = [](std::vector<msm2host::RayHit> v) {
+                    std::vector<std::pair<float, uint16_t>> k;
+                    for (const msm2host::RayHit& h : v) k.push_back({h.dist, h.flags});
+                    std::sort(k.begin(), k.end());
+                    return k;
+                };
+                tse::hostRays(cw, base, to, 0xffff, req.mask, scratch, masked);
+                tse::hostRays(cw, base, to, 0xffff, 0, scratch, every);
+                std::erase_if(every, [&](const msm2host::RayHit& h) { return !msm2host::World::meets(h, req.mask); });
+                check("masked rays = rays the mask meets", key(masked) == key(every), base);
+                tse::hostCapsuleCasts(cw, base, b, r, move, 0xffff, req.mask, scratch, masked);
+                tse::hostCapsuleCasts(cw, base, b, r, move, 0xffff, 0, scratch, every);
+                std::erase_if(every, [&](const msm2host::RayHit& h) { return !msm2host::World::meets(h, req.mask); });
+                check("masked capsules = capsules the mask meets", key(masked) == key(every), base);
             }
 
             for (const coll::HitList* l : {&ar, &as, &ac, &ao, &ar8, &as8, &ac8})

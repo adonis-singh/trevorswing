@@ -58,7 +58,7 @@ struct HostVaultDismount::Impl final : st::VaultDismountWorld, st::VaultDismount
     uint64_t SweepResult(uint32_t* handle) override { return sweeps.result(handle); }
     Vec3 HitPosition(uint64_t r) override { return sweeps.hits.at(r); }
     uint32_t Sweep(float radius, const Vec3& from, const Vec3& to) override {
-        return sweeps.sweep(*f->world, f->frame, radius, from, to);
+        return sweeps.sweep(*f->world, f->frame, radius, from, to, coll::presetMask(3));
     }
     void Move(const Vec3& step, const Vec3& facing) override { out = {step, facing}; }
 

@@ -72,7 +72,7 @@ private:
     };
     void put(Test& t, const std::vector<coll::Hit>& hits);
     // A ray (radius 0) or sphere sweep keeping the filter's hit limit.
-    void cast(Test& t, const Vec3& from, const Vec3& to, float radius, uint16_t maxHits);
+    void cast(Test& t, const Vec3& from, const Vec3& to, float radius, const msm2::wallprobe::Filter& f);
     uint32_t store(const Test& t);
     static constexpr uint32_t kSlots = 0x1000, kNow = 8;
     uint32_t next_ = 0, nextNow_ = 0;

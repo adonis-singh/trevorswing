@@ -45,14 +45,15 @@ public:
     msm2::mover::MoverStandard* Mover() override { return mover; }
     msm2::mover::BodyHistory* History() override { return &history; }
     bool MoverIsStandard() override { return true; }
-    // The request filters pick MSM2 collision layers; World's queries have GtaWorld's one probe. The crawl body's
-    // vf14 0x1531170 ORs 0x200 into the request mask, which widens it (InsomniacCollisionFilter 0x2bd83c0 collides
-    // when surface flags & mask != 0; every GTA map hit has 0x200), and raises the hit limit to 0x40 (0x2bce250); a
-    // request keeps one hit (0x2bcdee0).
-    void BodyRequest(uint32_t, uint32_t) override { maxHits_ = 1; }
+    // A request's mask (+6) and hit limit (+4): the preset's (0x2bcdee0, one hit); the crawl body's vf14 0x1531170
+    // ORs 0x200 into the mask (crawlMask) and raises the limit to 0x40 (0x2bce250). filter2 (0x2bce040) and the
+    // exclusions pick MSM2 bodies, which GTA's surfaces are not.
+    void BodyRequest(uint32_t filter, uint32_t) override { maxHits_ = 1, mask_ = coll::presetMask(filter); }
     void BodyRequestEnd() override { maxHits_ = 1; }
-    void CrawlMask() override { maxHits_ = 0x40; }
-    void CrawlRequest(uint32_t) override { maxHits_ = 1; }
+    void CrawlMask() override { maxHits_ = 0x40, mask_ = crawlMask(mask_); }
+    void CrawlRequest(uint32_t filter) override { maxHits_ = 1, mask_ = coll::presetMask(filter); }
+    // 0x1531170's mask: 0xffff taken as 0, | 0x200 (kWallCrawl).
+    static uint16_t crawlMask(uint16_t m) { return uint16_t((m == 0xffff ? 0 : m) | 0x200); }
     // The crawl casts 0x2c008f0 / 0x2c00890 cast an hknpCylinderShape (coll::cylinders): a flat disc of radius 0.75 from
     // 0.3 m off the face, which slides over the coplanar pieces a face is built of and stops on geometry rising off
     // it (a pilaster: sbs-perch-c3-20261005-100755, peter_wallcrawl_perch rows 221-253).
@@ -61,7 +62,7 @@ public:
         return Result(slot);
     }
     uint32_t IssueCrawlCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) override {
-        return put(coll::cylinders(*world, a, b, radius, move, maxHits_, contacts_));
+        return put(coll::cylinders(*world, a, b, radius, move, maxHits_, mask_, contacts_));
     }
     bool ActorQuery() override { return false; }  // as HostWallCorner answers 0x14541f0
     const msm2::wallcorner::Record& CornerRecord(int i) override { return corners->record(i); }
@@ -105,6 +106,7 @@ private:
     std::vector<RayHit> contacts_;
     uint32_t next_ = 0;
     uint16_t maxHits_ = 1;  // the request's hit limit (+4)
+    uint16_t mask_ = 0;     // and mask (+6)
 };
 
 // The hero's mover and ground processor. Probes are evaluated at issue time (nearest hit only). A handle is a
@@ -177,8 +179,10 @@ public:
     Mat4 ActorXform() override { return actor; }
     msm2::mover::MoverStandard* Mover() override { return mover; }
     bool ActorFlag() override { return true; }  // the hero actor has a mover
-    void RequestSetup(uint8_t*, uint32_t) override {}
-    void RequestFinish(uint8_t*, uint32_t) override {}
+    // The ground request: preset `filter` (0x2bce260), then the body processor's vf14 (+0x760: the crawl body's while
+    // crawling).
+    void RequestSetup(uint8_t*, uint32_t filter) override { mask_ = coll::presetMask(filter); }
+    void RequestFinish(uint8_t*, uint32_t) override { mask_ = processed(mask_); }
     bool Paused() override { return false; }
     uint64_t Sweep(const Vec3& from, const Vec3& to, float radius) override;
     uint64_t Ray(const Vec3& from, const Vec3& to) override;
@@ -207,9 +211,7 @@ public:
     void PathRelease() override;
     bool Platform(uint32_t) override;
     bool PlatformFind(uint64_t, const Vec3&, const Vec3&, uint8_t*, int16_t*, uint32_t*) override;
-    // Every GTA hit is ground: its flags (0x6bf map, 0x43f vehicle, wallprobe.h) share bits 0x3f with every
-    // recorded ground hit (0xbf, 0x43f, 0x4bf, 0x6bf on falls_landings).
-    uint16_t GroundMask(uint32_t) override { return 0x3f; }
+    uint16_t GroundMask(uint32_t filter) override { return processed(coll::presetMask(filter)); }
     float Dt() override { return dt_; }
     void LeftGround() override {}
     void Landed(uint32_t) override {}
@@ -232,6 +234,8 @@ private:
     Hit& hit(uint64_t r) { return hits_[r - 1]; }
     // 0x2c00950 / 0x2c00720 (`now`) or 0x2c00900 / 0x2c006d0; a ray without radius.
     uint32_t cast(const Vec3& from, const Vec3& to, float radius, bool now);
+    uint16_t processed(uint16_t m) const { return crawling ? HostBody::crawlMask(m) : m; }
+    uint16_t mask_ = 0;  // the ground request's mask (+6)
 
     // The surface probes over World::ray; a result is read in the frame after its issue.
     struct SurfaceRays final : msm2::wallcrawl::SurfaceWorld {

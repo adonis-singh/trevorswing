@@ -3,6 +3,7 @@
 // Queries filter primitives by their part's archetype type flags (EBoundCompositeFlags in CodeWalker).
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -29,9 +30,11 @@ constexpr uint32_t DynamicPropType = Object, DynamicPropInclude = 0x7f33ec4, Dyn
 }  // namespace typeflag
 
 // A query collides with a primitive when (prim type & typeMask) and (prim include & probeType), minus the materials
-// its options exclude.
+// its options exclude, and, with `accept`, when it accepts the primitive's material type and its instance's entity
+// (-1 for a static ybn): a caller's own surface filter (MSM2's request masks, engine/src/traversal/engine_world.cpp).
 struct Probe {
     uint32_t typeMask, probeType, options;
+    const std::function<bool(uint32_t material, int32_t entity)>* accept = nullptr;
 };
 // Measured on rays1 (options 0 and 7 only): option 7 skips polygons and parts whose phMaterial has SEE_THROUGH or
 // SHOOT_THROUGH, and nothing by material type (map GLASS_* surfaces are hit). Which of bits 1 and 4 skips SHOOT_THROUGH

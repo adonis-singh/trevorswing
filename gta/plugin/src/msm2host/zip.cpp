@@ -89,7 +89,9 @@ public:
 
     uint32_t issue(const Vec3& from, const Vec3& to, float radius, bool sweep) {
         coll::Hit h{};
-        const bool any = sweep ? coll::sweep(*world, from, to, radius, h) : coll::ray(*world, from, to, h);
+        // The fan and target requests of 0x11512e0: preset 3.
+        const uint16_t mask = coll::presetMask(3);
+        const bool any = sweep ? coll::sweep(*world, from, to, radius, mask, h) : coll::ray(*world, from, to, mask, h);
         const uint32_t slot = next_++ & (kSlots - 1);
         if (slot == 0) gen_ = gen_ == 0xffff ? 0x40 : gen_ + 1;
         Slot& s = slots_[slot];
@@ -119,9 +121,8 @@ private:
     Slot slots_[kSlots];
 };
 
-// The dodge-to-wall probes' queries (dodge_to_wall.h) resolved at issue time over World, read once. Host hits: flags
-// 0x43f (water 0x120, as Queries), no entity or actor, the fraction their distance over the segment's length, and
-// +0x38 0: GTA's collision carries no MSM2 hit attributes (read only into HeroStateDodgeToWall's request, not hosted).
+// The dodge-to-wall probes' queries (dodge_to_wall.h) resolved at issue time over World, read once: coll_answer.h's
+// records (no entity or actor on GTA's map and props).
 class DodgeWallQueries final : public st::DodgeWallEnv {
 public:
     World* world = nullptr;
@@ -135,8 +136,12 @@ public:
         s.read = true;
         return &s.hit;
     }
-    uint32_t Sweep(const Vec3& from, const Vec3& to, float radius, uint8_t) override { return issue(from, to, radius); }
-    uint32_t Ray(const Vec3& from, const Vec3& to, uint8_t) override { return issue(from, to, 0.0f); }
+    // The fan sweeps (type 1, 0x114a9b0) run on 0x1151b60's preset-3 request, the verification probes (type 2,
+    // 0x114add0) on 0x11520c0's preset-1 request.
+    uint32_t Sweep(const Vec3& from, const Vec3& to, float radius, uint8_t type) override {
+        return issue(from, to, radius, mask(type));
+    }
+    uint32_t Ray(const Vec3& from, const Vec3& to, uint8_t type) override { return issue(from, to, 0.0f, mask(type)); }
     uint64_t HitActor(const st::DodgeWallHit&) override { return 0; }
     bool ActorHasC225640(uint64_t) override { throw std::logic_error("dodge wall: hit actor on the host"); }
     int32_t ActorBe27550Type(uint64_t) override { throw std::logic_error("dodge wall: hit actor on the host"); }
@@ -157,9 +162,14 @@ private:
         bool any, read;
         st::DodgeWallHit hit;
     };
-    uint32_t issue(const Vec3& from, const Vec3& to, float radius) {
+    static uint16_t mask(uint8_t type) {
+        if (type == 1) return coll::presetMask(3);
+        if (type == 2) return coll::presetMask(1);
+        throw std::logic_error("dodge wall: query type " + std::to_string(type));
+    }
+    uint32_t issue(const Vec3& from, const Vec3& to, float radius, uint16_t mask) {
         coll::Hit h{};
-        const bool any = radius > 0.0f ? coll::sweep(*world, from, to, radius, h) : coll::ray(*world, from, to, h);
+        const bool any = radius > 0.0f ? coll::sweep(*world, from, to, radius, mask, h) : coll::ray(*world, from, to, mask, h);
         Slot s{any, false, {}};
         if (any) std::memcpy(&s.hit, &h, sizeof s.hit);
         hits_.push_back(s);
@@ -194,12 +204,12 @@ public:
     void Unignore(uint64_t) override { noCustomLaunch(); }
     uint32_t Sweep(const Vec3& a, const Vec3& b, float radius) override {
         coll::Hit h{};
-        const bool hit = coll::sweep(*world, a, b, radius, h);
+        const bool hit = coll::sweep(*world, a, b, radius, coll::presetMask(3), h);
         return issue(hit, h);
     }
     uint32_t Ray(const Vec3& a, const Vec3& b) override {
         coll::Hit h{};
-        const bool hit = coll::ray(*world, a, b, h);
+        const bool hit = coll::ray(*world, a, b, coll::presetMask(3), h);
         return issue(hit, h);
     }
 

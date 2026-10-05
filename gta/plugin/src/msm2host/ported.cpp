@@ -210,9 +210,9 @@ class SyncCollisions final : public msm2::attach::CollisionQueries {
 public:
     World* world = nullptr;
 
-    uint32_t issue_ray(const Vec3& from, const Vec3& to) override { return store(coll::ray(*world, from, to, hit_), hit_); }
+    uint32_t issue_ray(const Vec3& from, const Vec3& to) override { return store(coll::ray(*world, from, to, coll::presetMask(5), hit_), hit_); }
     uint32_t issue_sweep(const Vec3& from, const Vec3& to, float radius) override {
-        return store(coll::sweep(*world, from, to, radius, hit_), hit_);
+        return store(coll::sweep(*world, from, to, radius, coll::presetMask(5), hit_), hit_);
     }
     bool ready(uint32_t) override { return true; }
     bool result(uint32_t& handle, Hit* hit) override {
@@ -4946,7 +4946,7 @@ private:
         float Clearance(const Vec3& dir) override { return o->wallRun_->hunter().clearance(dir); }
         bool DownSweep(const Vec3& from, const Vec3& to, float* hitY) override {
             coll::Hit h;
-            if (!coll::sweep(*o->world_, from, to, 0.2f, h)) return false;
+            if (!coll::sweep(*o->world_, from, to, 0.2f, coll::presetMask(8), h)) return false;
             *hitY = h.pos.y;
             return true;
         }

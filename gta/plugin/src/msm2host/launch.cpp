@@ -269,9 +269,9 @@ struct HostLaunch::Impl {
         auto it = lines.find(handle);
         return it != lines.end() && it->second.hit ? &it->second : nullptr;
     }
-    uint32_t sweep(const Vec3& a, const Vec3& b, float r) {
+    uint32_t sweep(const Vec3& a, const Vec3& b, float r, uint16_t mask) {
         coll::Hit h{};
-        const bool hit = coll::sweep(*world, a, b, r, h);
+        const bool hit = coll::sweep(*world, a, b, r, mask, h);
         return issue(hit, h);
     }
 
@@ -527,7 +527,9 @@ struct HostLaunch::Impl {
         L::EnterQueries& enter;
         BatchQ(Impl& i, L::EnterQueries& e) : m(i), enter(e) {}
         Mat4 Hero() override { return m.f->hero; }
-        uint32_t DodgeSphere(const Vec3& at, float radius) override { return m.sweep(at, at, radius); }
+        uint32_t DodgeSphere(const Vec3& at, float radius) override {
+            return m.sweep(at, at, radius, coll::presetMask(3));
+        }
         bool ProcFlying() override { return L::IntroGroup(m.p); }
         bool Window0() override { return L::WindowPhase(m.p); }
         Mat4 ProcTarget() override { return toMat4(m.p.Target); }
@@ -539,7 +541,7 @@ struct HostLaunch::Impl {
             return t;
         }
         Vec3 PathTangent(const lg::CurveXform& x, float t) override { return lg::Tangent(x.curve, t); }
-        uint32_t Sweep(const Vec3& a, const Vec3& b, float r) override { return m.sweep(a, b, r); }
+        uint32_t Sweep(const Vec3& a, const Vec3& b, float r) override { return m.sweep(a, b, r, coll::presetMask(5)); }
         void EntityMatrices(L::ZipToPointLaunchLocal& d) override { L::UpdateEntityMatrices(d, enter); }
         void DepthOfField(bool, float) override {}  // STAND-IN: no depth of field on the host
     };
@@ -554,7 +556,7 @@ struct HostLaunch::Impl {
             m.lines.erase(h);
             return l != nullptr;
         }
-        uint32_t Sweep(const Vec3& a, const Vec3& b, float r) override { return m.sweep(a, b, r); }
+        uint32_t Sweep(const Vec3& a, const Vec3& b, float r) override { return m.sweep(a, b, r, coll::presetMask(3)); }
         bool ProcFlying() override { return L::IntroGroup(m.p); }
         void Sound(uint32_t) override {}  // STAND-IN: no sounds
         void SoundParam(uint32_t, uint32_t) override {}
@@ -595,7 +597,9 @@ struct HostLaunch::Impl {
             m.lines.erase(h);
             return l != nullptr;
         }
-        uint32_t FloorSweep(const Vec3& from, const Vec3& to) override { return m.sweep(from, to, 0.2f); }
+        uint32_t FloorSweep(const Vec3& from, const Vec3& to) override {
+            return m.sweep(from, to, 0.2f, coll::presetMask(5));
+        }
     };
 
     // ---- processor ----------------------------------------------------------------------------------------
@@ -782,7 +786,9 @@ struct HostLaunch::Impl {
         L::RootDelta GraphRoot(float t0, float t1) override { return m.rootDelta(layer0(), t0, t1); }
         Vec3 ActorPosition() override { return m.heroPos(); }
         void WallNormalSet(const Vec3&) override {}  // STAND-IN: hero component +0xea0 not on the host
-        uint32_t SlingSweep(const Vec3& a, const Vec3& b, float r) override { return m.sweep(a, b, r); }
+        uint32_t SlingSweep(const Vec3& a, const Vec3& b, float r) override {
+            return m.sweep(a, b, r, coll::presetMask(5));
+        }
         void WebLines() override { L::WebLines(m.p, false, m.webQ); }
     };
 

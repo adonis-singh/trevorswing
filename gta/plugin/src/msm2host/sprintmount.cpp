@@ -144,7 +144,7 @@ struct HostSprintMount::Impl {
 
         bool GroundRay(const Vec3& from, const Vec3& to, Vec3* hit) override {
             coll::Hit r{};
-            if (!coll::rayNow(*m.f->world, from, to, r)) return false;
+            if (!coll::rayNow(*m.f->world, from, to, coll::presetMask(3), r)) return false;
             *hit = r.pos;
             return true;
         }
@@ -239,7 +239,7 @@ struct HostSprintMount::Impl {
         }
 
         uint32_t DismountSweep(float radius, const Vec3& from, const Vec3& to) override {
-            return b().sweep(radius, from, to);
+            return b().sweep(radius, from, to, coll::presetMask(3));
         }
         uint64_t SweepResult(uint32_t* handle) override { return b().result(handle); }
         Vec3 HitPosition(uint64_t r) override { return b().hits.at(r); }

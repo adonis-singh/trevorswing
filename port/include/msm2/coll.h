@@ -16,12 +16,15 @@ namespace msm2::coll {
 struct Request {
   int32_t exclusion;  // +0x00 exclusion set id in 0xbec6fd8, -1 none
   uint16_t maxHits;   // +0x04 hits kept, 1..0x40 (0x2bce250 clamps to 0x40; 0x2bcdee0 sets 1)
-  uint16_t mask;      // +0x06 preset mask; callers OR in 0x200 (crawlable) and read 0xffff as 0
-  uint8_t _8;         // +0x08 preset byte
+  uint16_t mask;      // +0x06 triangle flags met (any common bit in & 0x7ff, 0 meets all: 0x2bd83c0); callers OR in
+                      // 0x200 (crawlable) and read 0xffff as 0
+  uint8_t _8;         // +0x08 query layer (& 0xf: the body layers met, .rdata 0x5d4e358); presets get 1 (0x35a6a80),
+                      // 0x2bcdf60 leaves 0
   uint8_t _9[3];
-  uint32_t layers;    // +0x0c layers queried (0x2bce000 with include)
-  uint32_t ignore;    // +0x10 layers ignored (0x2bce000 without include)
-  uint8_t flags;      // +0x14 bit 0 cleared by every hero request; bits 1, 2 the collector's; bit 3 batch ids
+  uint32_t layers;    // +0x0c entity layers of the exclusion set (0x2bce000 with include)
+  uint32_t ignore;    // +0x10 entity layers ignored (0x2bce000 without include)
+  uint8_t flags;      // +0x14 bit 0: the exclusion set is an include set (filter bit 0x10000), cleared by every hero
+                      // request; bits 1, 2 the collector's; bit 3 batch ids
   uint8_t _15[3];
   uint64_t context;   // +0x18 a query context the sync queries enter (0x2bd84a0) and leave (0x2bd8540)
 };

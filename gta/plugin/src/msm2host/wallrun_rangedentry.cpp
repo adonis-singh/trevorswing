@@ -102,7 +102,7 @@ struct HostWallRunRangedEntry::Impl final : wr::WallRunLedgeTransitionCalls,
     // The world's sweeps leave out the hero, as the query 0x2bcdee0(3) with the actor excluded.
     int Sweep(const Vec3& from, const Vec3& to, float radius) override {
         coll::Hit hit;
-        if (!coll::sweep(world, from, to, radius, hit)) return 0;
+        if (!coll::sweep(world, from, to, radius, coll::presetMask(3), hit)) return 0;
         hits.push_back(hit);
         return int(hits.size());
     }

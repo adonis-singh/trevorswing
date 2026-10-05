@@ -177,12 +177,12 @@ public:
         if (set != cam::SweepSet::All) throw std::runtime_error("camera sweeps: the host World has no platform filter");
         hits.clear();
         coll::Hit h;
-        if (coll::sweep(*world, from, to, radius, h)) hits.push_back({h.pos, h.flags});
+        if (coll::sweep(*world, from, to, radius, coll::presetMask(11), h)) hits.push_back({h.pos, h.flags});
         return !hits.empty();
     }
     bool ray(const msm2::Vec3& from, const msm2::Vec3& to, msm2::Vec3& hit) override {
         coll::Hit h;
-        if (!coll::ray(*world, from, to, h)) return false;
+        if (!coll::ray(*world, from, to, coll::presetMask(3), h)) return false;
         hit = h.pos;
         return true;
     }

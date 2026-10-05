@@ -90,7 +90,7 @@ struct HostLedgeGrab::Impl::Calls final : st::LedgeGrabWorld {
     }
     int Capsule(const Vec3& from, const Vec3& to, float radius) override {
         coll::Hit h;
-        if (!coll::sweep(*f.world, from, to, radius, h)) return 0;
+        if (!coll::sweep(*f.world, from, to, radius, coll::presetMask(3), h)) return 0;
         hits.push_back(h.pos);
         return int(hits.size());
     }

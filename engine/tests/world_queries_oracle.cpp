@@ -252,6 +252,12 @@ int main(int argc, char** argv) {
             coll::Request req{};
             req.exclusion = -1;
             req.maxHits = 1;
+            // A preset's mask, query layer 0 or 1, and one request in eight with an include set (meets no GTA
+            // surface: mask 0x800, a bit no surface has).
+            req.mask = msm2host::coll::presetMask(uint32_t(rng() % 20));
+            req._8 = uint8_t(rng() % 2);
+            if (rng() % 8 == 0) req.flags |= 1;
+            const uint16_t m = req.flags & 1 ? 0x800 : req.mask;
             const Vec3 to = base + dir() * uni(0.5f, 25.0f), b = base + Vec3{0, uni(0.0f, 1.2f), 0};
             const Vec3 move = dir() * uni(0.05f, 4.0f);
             const float r = uni(0.05f, 0.6f), R = uni(0.3f, 2.0f);
@@ -262,20 +268,20 @@ int main(int argc, char** argv) {
             switch (what) {
             case 0:
                 fn<IssueRay>(0x2c006d0)(worldObj, &p.handle, &req, &base, &to, 0, kind, "ray");
-                if (msm2host::coll::ray(world, base, to, h)) p.want = {h};
+                if (msm2host::coll::ray(world, base, to, m, h)) p.want = {h};
                 break;
             case 1:
                 fn<IssueSweep>(0x2c00900)(worldObj, &p.handle, &req, &base, &to, r, kind, "sweep");
-                if (msm2host::coll::sweep(world, base, to, r, h)) p.want = {h};
+                if (msm2host::coll::sweep(world, base, to, r, m, h)) p.want = {h};
                 break;
             case 2:
                 fn<IssueCapsule>(0x2c007d0)(worldObj, &p.handle, &req, &base, &b, r, &move, kind, "capsule");
-                if (msm2host::coll::capsule(world, base, b, r, move, h)) p.want = {h};
+                if (msm2host::coll::capsule(world, base, b, r, move, m, h)) p.want = {h};
                 break;
             default:
                 req.maxHits = 0x40;
                 fn<IssueOverlap>(0x2c00680)(worldObj, &p.handle, &req, &base, R, kind, "overlap");
-                p.want = msm2host::coll::overlap(world, base, R, 0x40, scratch);
+                p.want = msm2host::coll::overlap(world, base, R, 0x40, m, scratch);
             }
             ++issued;
             check((p.handle & 0xffff) < 0x1000 && p.handle >> 16 == gen, "handle slot / generation", f);
@@ -289,19 +295,19 @@ int main(int argc, char** argv) {
             switch (what) {
             case 0:
                 l = fn<RayNow>(0x2c00720)(worldObj, &req, &base, &to, "ray now");
-                if (msm2host::coll::rayNow(world, base, to, h)) want = {h};
+                if (msm2host::coll::rayNow(world, base, to, m, h)) want = {h};
                 break;
             case 1:
                 l = fn<SweepNow>(0x2c00950)(worldObj, &req, &base, &to, r, "sweep now");
-                if (msm2host::coll::sweep(world, base, to, r, h)) want = {h};
+                if (msm2host::coll::sweep(world, base, to, r, m, h)) want = {h};
                 break;
             case 2:
                 l = fn<CapsuleNow>(0x2c00830)(worldObj, &req, &base, &b, r, &move, "capsule now");
-                if (msm2host::coll::capsule(world, base, b, r, move, h)) want = {h};
+                if (msm2host::coll::capsule(world, base, b, r, move, m, h)) want = {h};
                 break;
             default:
                 l = fn<OverlapNow>(0x2c006c0)(worldObj, &req, &base, R, "overlap now");
-                want = msm2host::coll::overlap(world, base, R, 0x40, scratch);
+                want = msm2host::coll::overlap(world, base, R, 0x40, m, scratch);
             }
             ++syncs;
             check(sameHits(l, want), "sync result", f);

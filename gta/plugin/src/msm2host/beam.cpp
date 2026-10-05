@@ -242,12 +242,12 @@ struct HostBeam::Impl {
         Vec3 ActorPosition() override { return pos(m.pose); }
         uint32_t Capsule(const Vec3& a, const Vec3& b, float radius, const Vec3& move) override {
             coll::Hit h{};
-            const bool hit = coll::capsule(*m.f->world, a, b, radius, move, h);
+            const bool hit = coll::capsule(*m.f->world, a, b, radius, move, coll::presetMask(3), h);
             return m.issueCast(hit, h.pos);
         }
         uint32_t Sweep(const Vec3& from, const Vec3& to, float radius) override {
             coll::Hit h{};
-            const bool hit = coll::sweep(*m.f->world, from, to, radius, h);
+            const bool hit = coll::sweep(*m.f->world, from, to, radius, coll::presetMask(3), h);
             return m.issueCast(hit, h.pos);
         }
         bool Take(uint32_t& handle, Vec3* hit) override { return m.takeCast(handle, hit); }
@@ -453,7 +453,7 @@ struct HostBeam::Impl {
         }
         uint32_t Ray(const Vec3& from, const Vec3& to) override {
             coll::Hit h{};
-            const bool hit = coll::ray(*m.f->world, from, to, h);
+            const bool hit = coll::ray(*m.f->world, from, to, coll::presetMask(3), h);
             return m.issueCast(hit, h.pos);
         }
     } handPoses;
@@ -874,7 +874,7 @@ struct HostBeam::Impl {
         explicit CollQ(Impl& i) : m(i) {}
         void Sweep(int slot, const Vec3& from, const Vec3& to, float radius) override {
             coll::Hit h{};
-            hit[slot] = coll::sweep(*m.f->world, from, to, radius, h);
+            hit[slot] = coll::sweep(*m.f->world, from, to, radius, coll::presetMask(3), h);
             hits[slot] = {h.pos.y, h.flags};
         }
         bool Result(int slot, st::BeamSideHit* out) override {

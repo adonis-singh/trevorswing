@@ -429,7 +429,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     void QueryEnd() override {}
     bool SphereHit(const Vec3& from, const Vec3& to, float radius) override {
         coll::Hit hit{};
-        return coll::sweep(*pw.world, from, to, radius, hit);
+        return coll::sweep(*pw.world, from, to, radius, coll::presetMask(3), hit);
     }
     bool TransitionWallCrawl(const Vec3& point, const Vec3& normal, uint32_t handle, const Vec3& velDir) override {
         return h->wallCrawl(point, normal, handle, velDir);
@@ -579,7 +579,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         void FromHit(msm2::ledge::Entry& e, const msm2::wallprobe::LedgeHit& h) override { m.contour.from_hit(e, h); }
         bool Sweep(const Vec3& from, const Vec3& to, float radius, Vec3* hit) override {
             coll::Hit r{};
-            if (!coll::sweep(*m.pw.world, from, to, radius, r)) return false;
+            if (!coll::sweep(*m.pw.world, from, to, radius, coll::presetMask(15), r)) return false;
             *hit = r.pos;
             return true;
         }
@@ -889,7 +889,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         uint32_t CollEntity(const void* res) override { return coll::entityId(static_cast<const Line*>(res)->h.body); }
         uint32_t IssueRay(const Vec3& from, const Vec3& to) override {
             Line l{};
-            l.hit = coll::ray(*m.pw.world, from, to, l.h);
+            l.hit = coll::ray(*m.pw.world, from, to, coll::presetMask(3), l.h);
             const uint32_t handle = nextRay;
             nextRay = nextRay == 0xfffe ? 1 : nextRay + 1;
             issued[handle] = l;
@@ -1082,7 +1082,7 @@ struct HostWallRun::Impl::AssistHost final : wr::AssistCalls {
     uint32_t IssueSweep(const Vec3& from, const Vec3& to, float radius) override {
         coll::Hit h{};
         AssistSweep q{};
-        q.hit = coll::sweep(*m.pw.world, from, to, radius, h);
+        q.hit = coll::sweep(*m.pw.world, from, to, radius, coll::presetMask(3), h);
         q.pos = h.pos;
         q.normal = h.normal;
         if (++m.assistHandle == 0) ++m.assistHandle;
@@ -1122,7 +1122,7 @@ struct HostWallRun::Impl::InnerCornerHost final : wr::InnerCornerCalls {
     void RayBegin() override {}
     bool Ray(const Vec3& from, const Vec3& to, Vec3* pos) override {
         coll::Hit h{};
-        if (!coll::rayNow(*m.pw.world, from, to, h)) return false;
+        if (!coll::rayNow(*m.pw.world, from, to, coll::presetMask(3), h)) return false;
         if (pos) *pos = h.pos;
         return true;
     }

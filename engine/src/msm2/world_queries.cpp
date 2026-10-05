@@ -40,6 +40,21 @@ T& in(uint8_t* base, uint64_t offset) {
 
 }  // namespace
 
+// The surfaces a request meets, by InsomniacCollisionFilter 0x2bd83c0 on the filter word 0x2bf69e0 builds:
+// - mask (+6 & 0x7ff): any common bit with the surface's flags; 0 skips the test.
+// - query layer (+8 & 0xf): the body layers it meets, .rdata 0x5d4e358 [0xfffffdff, 0xfffffdcf, 0xfffffd4f, 0xfffffdfe,
+//   0xc, ...]. MSM2's static world is met by layer 1 (every preset's, 0x35a6a80; every recorded static-world hit), so
+//   its body layer is none of 4, 5, 9, and layer 0 (excluding only 9) meets it too. Layers 2-4 stop until the static
+//   world's body layer is established.
+// - exclusion set (+0xc, +0x10 entity layers, +0x10.. ids): GTA's surfaces carry no MSM2 collision id, so they are in
+//   no set; a request with +0x14 bit 0 (the set is an include set, filter bit 0x10000) meets none of them. Such a
+//   request gets 0x800, a bit no surface's flags have.
+static uint16_t mask(const coll::Request& r) {
+    if ((r._8 & 0xf) > 1) stop("request query layer " + std::to_string(r._8 & 0xf) + " (only layers 0 and 1 are established)");
+    if (r.flags & 1) return 0x800;
+    return r.mask & 0x7ff;
+}
+
 const std::vector<uint32_t>& Msm2WorldQueries::cut() {
     static const std::vector<uint32_t> rvas = {
         kOverlapNow, kRayNow, kCapsuleNow, kSweepNow, kBuildOverlap, kBuildRay, kBuildCapsule, kBuildSweep,
@@ -67,30 +82,30 @@ uint64_t Msm2WorldQueries::result(uint64_t service, const std::vector<coll::Hit>
 
 uint64_t Msm2WorldQueries::rayNow(uint64_t service, const coll::Request& r, const Vec3& from, const Vec3& to) {
     if (!finite(from) || !finite(to)) return 0;
-    return result(service, msm2host::coll::raysNow(world_, from, to, r.maxHits, scratch_));
+    return result(service, msm2host::coll::raysNow(world_, from, to, r.maxHits, mask(r), scratch_));
 }
 
 uint64_t Msm2WorldQueries::sweepNow(uint64_t service, const coll::Request& r, const Vec3& from, const Vec3& to,
                                     float radius) {
     if (!finite(from) || !finite(to)) return 0;
-    return result(service, msm2host::coll::sweeps(world_, from, to, radius, r.maxHits, scratch_));
+    return result(service, msm2host::coll::sweeps(world_, from, to, radius, r.maxHits, mask(r), scratch_));
 }
 
 uint64_t Msm2WorldQueries::capsuleNow(uint64_t service, const coll::Request& r, const Vec3& a, const Vec3& b,
                                       float radius, const Vec3& move) {
     if (!finite(a) || !finite(b) || !finite(move) || !finite(radius)) return 0;
-    return result(service, msm2host::coll::capsules(world_, a, b, radius, move, r.maxHits, scratch_));
+    return result(service, msm2host::coll::capsules(world_, a, b, radius, move, r.maxHits, mask(r), scratch_));
 }
 
 uint64_t Msm2WorldQueries::crawlNow(uint64_t service, const coll::Request& r, const Vec3& a, const Vec3& b,
                                     float radius, const Vec3& move) {
     if (!finite(a) || !finite(b) || !finite(radius) || !finite(move)) return 0;
-    return result(service, msm2host::coll::cylinders(world_, a, b, radius, move, r.maxHits, scratch_));
+    return result(service, msm2host::coll::cylinders(world_, a, b, radius, move, r.maxHits, mask(r), scratch_));
 }
 
 uint64_t Msm2WorldQueries::overlapNow(uint64_t service, const coll::Request& r, const Vec3& c, float radius) {
     if (!finite(c) || !finite(radius)) return 0;
-    return result(service, msm2host::coll::overlap(world_, c, radius, r.maxHits, scratch_));
+    return result(service, msm2host::coll::overlap(world_, c, radius, r.maxHits, mask(r), scratch_));
 }
 
 uint64_t Msm2WorldQueries::command(const coll::Request&, std::vector<coll::Hit> hits) {
@@ -103,25 +118,25 @@ uint64_t Msm2WorldQueries::command(const coll::Request&, std::vector<coll::Hit> 
 uint64_t Msm2WorldQueries::buildRay(const coll::Request& r, const Vec3& from, const Vec3& to, uint8_t flag) {
     // NRayCastQuery +0xe8; every recorded hero ray passes 0 and its meaning for hknp is not located.
     if (flag) stop("ray command flag " + std::to_string(flag) + " (NRayCastQuery +0xe8) is not located");
-    return command(r, msm2host::coll::rays(world_, from, to, r.maxHits, scratch_));
+    return command(r, msm2host::coll::rays(world_, from, to, r.maxHits, mask(r), scratch_));
 }
 
 uint64_t Msm2WorldQueries::buildSweep(const coll::Request& r, const Vec3& from, const Vec3& to, float radius) {
-    return command(r, msm2host::coll::sweeps(world_, from, to, radius, r.maxHits, scratch_));
+    return command(r, msm2host::coll::sweeps(world_, from, to, radius, r.maxHits, mask(r), scratch_));
 }
 
 uint64_t Msm2WorldQueries::buildCapsule(const coll::Request& r, const Vec3& a, const Vec3& b, float radius,
                                         const Vec3& move) {
-    return command(r, msm2host::coll::capsules(world_, a, b, radius, move, r.maxHits, scratch_));
+    return command(r, msm2host::coll::capsules(world_, a, b, radius, move, r.maxHits, mask(r), scratch_));
 }
 
 uint64_t Msm2WorldQueries::buildCrawl(const coll::Request& r, const Vec3& a, const Vec3& b, float radius,
                                       const Vec3& move) {
-    return command(r, msm2host::coll::cylinders(world_, a, b, radius, move, r.maxHits, scratch_));
+    return command(r, msm2host::coll::cylinders(world_, a, b, radius, move, r.maxHits, mask(r), scratch_));
 }
 
 uint64_t Msm2WorldQueries::buildOverlap(const coll::Request& r, const Vec3& c, float radius) {
-    return command(r, msm2host::coll::overlap(world_, c, radius, r.maxHits, scratch_));
+    return command(r, msm2host::coll::overlap(world_, c, radius, r.maxHits, mask(r), scratch_));
 }
 
 // 0x2bf38b0 without the hknp job: under the service lock, when slots are issued, the exclusion table's commit

@@ -57,9 +57,9 @@ struct HostSweeps {
     uint32_t nextHandle = 1;
     uint64_t nextHit = 1;
 
-    uint32_t sweep(World& w, uint32_t frame, float radius, const Vec3& a, const Vec3& b) {
+    uint32_t sweep(World& w, uint32_t frame, float radius, const Vec3& a, const Vec3& b, uint16_t mask) {
         coll::Hit h{};
-        const bool hit = coll::sweep(w, a, b, radius, h);
+        const bool hit = coll::sweep(w, a, b, radius, mask, h);
         const uint32_t handle = nextHandle;
         nextHandle = nextHandle == 0xfffe ? 1 : nextHandle + 1;
         lines[handle] = {hit, h.pos, frame};
@@ -284,8 +284,8 @@ struct ScaledLedgeBase : HostSweeps {
         return nullptr;
     }
 
-    uint32_t sweep(float radius, const Vec3& a, const Vec3& b) {
-        return HostSweeps::sweep(*f->world, f->frame, radius, a, b);
+    uint32_t sweep(float radius, const Vec3& a, const Vec3& b, uint16_t mask) {
+        return HostSweeps::sweep(*f->world, f->frame, radius, a, b, mask);
     }
     // 0x2beead0 on both queries.
     bool ready(const uint32_t (&h)[2]) const {
@@ -382,7 +382,9 @@ struct ScaledLedgeBase : HostSweeps {
         bool SweepReady() override { return m.ready(m.p.sweep); }
         uint64_t SweepResult(uint32_t* h) override { return m.result(h); }
         Vec3 SweepHitPosition(uint64_t r) override { return m.hits.at(r); }
-        uint32_t Sweep(float radius, const Vec3& from, const Vec3& to) override { return m.sweep(radius, from, to); }
+        uint32_t Sweep(float radius, const Vec3& from, const Vec3& to) override {
+            return m.sweep(radius, from, to, coll::presetMask(13));
+        }
         Mat4 MoverMatrix() override { return m.f->hero; }
         void Move(const Vec3& step, const Vec3& dir) override { m.out = {step, dir}; }
         Vec3 RootStep() override { return m.frameRoot().t; }
@@ -467,7 +469,7 @@ struct ScaledLedgeBase : HostSweeps {
             return true;
         }
         uint32_t LandSweep(float radius, const Vec3& from, const Vec3& to) override {
-            return m.sweep(radius, from, to);
+            return m.sweep(radius, from, to, coll::presetMask(8));
         }
         float LayerDuration() override { return m.graph.LayerDuration(0); }
         float LayerTime() override { return m.graph.LayerTime(0); }

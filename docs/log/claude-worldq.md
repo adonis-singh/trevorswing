@@ -61,3 +61,54 @@ Coordinator (2026-10-05): Phase 1's adapters on the shared native-contract answe
   part (0 -> -1, the native none). GTA-side changes come from what EngineWorld does not have: vehicles (unchanged rule),
   props (entity ids), the camera sweep flags (0x6bf has bit 0x40, which port/camera/collision.cpp treats as soft
   geometry: GTA walls now act as MSM2's 0x6bf walls do for the camera).
+
+## 2026-10-05 — request filters and MSM2 surfaces on GTA's world
+
+Coordinator (2026-10-05): request filters (layers / exclusions) and per-surface material / flags mapped from GTA
+materials to MSM2's material table, with the evidence. docs/re/world-queries.md "Request filters", "GTA surfaces".
+
+- Correction to the entry above: 0x6bf does not have bit 0x40 (0x6bf = 0x400 | 0x200 | 0x80 | 0x3f). The camera's
+  soft-geometry test (port/camera/collision.cpp, flags & 0x40) does not apply to GTA's map walls, before or after.
+- Filter: InsomniacCollisionFilter 0x2bd83c0 on the word 0x2bf69e0 builds. Mask: any common bit with the triangle's
+  flags, 0 skips the test. Query layer (+8): table .rdata 0x5d4e358; layers 0 and 1 meet the static world (presets get 1
+  from 0x35a6a80; 0x2bcdf60 leaves 0, which excludes only layer 9, a subset of layer 1's exclusions), 2-4 stop in the
+  service. Exclusion sets match MSM2 collision ids, which GTA surfaces lack: an exclusion set excludes none of them, an
+  include set (+0x14 bit 0) meets none (the service passes mask 0x800).
+- coll_answer.h, World::rays / sweeps / capsuleCasts / convexCasts, EngineWorld / GtaWorld and the engine collision
+  (Probe::accept, a surface filter on material type and entity) take the request's mask; the hit limit applies to the
+  surfaces it meets. Every Phase 1 adapter passes the mask of the preset its exe function builds (the 0x2bcdee0 call
+  read from the disassembly; list in world-queries.md). New request details found on the way: the dodge-to-wall fan
+  (type 1) is 0x1151b60's preset 3 and its verification probes (type 2) 0x11520c0's preset 1; the launch path clear test
+  0x13a9b50, floor sweep and sling validation are preset 5; the wall crawl IK rays (0x1020ce0) mask 9; the crawl body's
+  vf14 0x1531170 is `(mask == 0xffff ? 0 : mask) | 0x200` with limit 0x40; the mover ground request is preset `filter`
+  (0x2bce260) then the body processor's vf14, and GroundMask is that request's mask (was the constant 0x3f).
+- Surfaces (engine_world.cpp msm2Surface, by GTA material type and prop / map): flags per class from the recorded
+  static-world hits (map solid 0x6bf, props 0x43f, fences 0x4e7, foliage 0x42f, water 0x120, vehicles CAR_METAL props),
+  material = the PhysicsAVMaterials entry of each of the 213 GTA materials, key = that entry's most recorded key or the
+  install's most used material asset of it. Hit flags are per triangle (one material carries 0x6bf, 0x43f, 0x2bf, 0x6bb,
+  0xbf, 0x280 in the recordings), so a class rule is the established part; which GTA polygons should carry 0x2bf / 0x6bb
+  / 0xbf is open.
+- Behaviour changes for GTA: props are 0x43f (movement masks still meet them, but their hits lack kWallRun 0x80 and
+  kWallCrawl 0x200, so the code that tests those flags rejects them, and masks 0x80 / 0x200 alone, presets 15 / 16, pass
+  them); fences 0x4e7 are not met by projectile, targeting (aim preset 13 mask 8, hunter preset 10 mask 0x10) or crawl
+  masks; foliage 0x42f is not met by targeting, camera obstruction, wall run or crawl; water 0x120 is met only by
+  kCamera / kWater masks (no hero movement mask: the web-zip probes, ground and wall probes pass over it); camera
+  collision sweep (preset 11, mask 0x20) meets map, props, fences, foliage, water; hits carry material and key (were 0).
+- Found on the way: wall crawl's grasp transition (0x112c300 / 0x112c7e0) Fall, an `unreachable` while every GTA hit was
+  0x6bf, is reachable on props / fences / foliage now: hosted as ToWallRun's Fall (the host's fall, forced; native
+  TransitionFall(&0, 0, null) is not forced, which needs groundGap < -0.07) — claude-crawl's area, a minimal hunk.
+  world_queries_host_test's "keeps the nearest" check fired on a tie within float rounding (two triangles hit on their
+  shared edge, t 0.200767726 / 0.200767741: the BVH slab test culls the node of the later one, in the single query too);
+  the check now allows that rounding.
+- Checks: world_queries_host_test (random preset per query on all three sides, 2000 places, 16,000 query sets; masked
+  engine queries = unmasked hits the mask meets) PASS 0 differences; world_queries_oracle (random presets, query layers
+  0 / 1, include sets) 176,146 checks 0 differences; coll_rec passes; the 43 host and collision tests (tests/host,
+  *_host, crawl_perch_host, camera_collquery, collision_query, webdraw_host) match the 30da479a9 head: the same two
+  failures there (scaledledge_host, zip_host_aim 123); the Windows plugin (snapshot files) builds. tse_game on
+  EngineWorld, 30da479a9 vs this build, same pads: peter_wallcrawl_perch, peter_jump_zips_perch,
+  peter_fall_landing_perch frames.csv, native_pose.csv, native_parts.csv, graph.csv identical; the answer records differ
+  in heap pointers, a tracker hit's flags 0x6bf -> 0x42f (foliage, wallcrawl rows 251+) and one InitAnim near-zero float
+  (fall landing frame 180).
+- GTA configs to rerun (plugin behaviour changes: props, fences, foliage, water hits): sbs-perch-b1 (wallcrawl_perch,
+  jump_zips_perch), sbs-landing-perch (fall_landing_perch), and any session whose path touches props, fences, bushes or
+  water (wall run / crawl on props now falls or does not start; aim and hunter no longer target fences or foliage).

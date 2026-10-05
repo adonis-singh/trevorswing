@@ -705,6 +705,7 @@ void CollisionWorld::segmentBound(uint32_t ii, Vec3 wa, Vec3 wb, const Probe& pr
         for (uint32_t i = n.start; i < n.start + n.count; i++) {
             const Prim& p = prims_[i];
             if (!(p.typeFlags & probe.typeMask) || !(p.includeFlags & probe.probeType) || (p.ignore & probe.options)) continue;
+            if (probe.accept && !(*probe.accept)(p.material, in.entity)) continue;
             float t;
             V nn;
             if (!hitPrim(p, o, dir, near.bound(1.0f), t, nn)) continue;
@@ -778,6 +779,7 @@ void CollisionWorld::nearPrims(const Instance& in, const float* lmn, const float
         for (uint32_t i = n.start; i < n.start + n.count; i++) {
             const Prim& p = prims_[i];
             if (!(p.typeFlags & probe.typeMask) || !(p.includeFlags & probe.probeType) || (p.ignore & probe.options)) continue;
+            if (probe.accept && !(*probe.accept)(p.material, in.entity)) continue;
             visit(p);
         }
     }

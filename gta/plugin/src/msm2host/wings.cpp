@@ -126,7 +126,7 @@ public:
 
     uint32_t issue(const Vec3& from, const Vec3& to, float radius) {
         coll::Hit h{};
-        const bool any = coll::sweep(*world, from, to, radius, h);
+        const bool any = coll::sweep(*world, from, to, radius, coll::presetMask(5), h);
         const uint32_t slot = next_++ & (kSlots - 1);
         if (slot == 0) gen_ = gen_ == 0xffff ? 0x40 : gen_ + 1;
         Slot& s = slots_[slot];

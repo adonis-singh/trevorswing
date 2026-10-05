@@ -181,7 +181,11 @@ struct RayHit {
     float dist;
     int entity;  // 0 = map geometry
     bool vehicle;  // the hit entity is a vehicle
-    bool water = false;  // water surface (MSM2 hit flags 0x120: bit 8, which the web-zip probes skip)
+    // MSM2's surface (engine_world.h Msm2Surface): triangle flags, PhysicsAVMaterials index, material key. The test
+    // worlds' boxes leave the map's flags.
+    uint16_t flags = 0x6bf;
+    int16_t material = 0;
+    uint64_t key = 0;
 };
 
 class World {
@@ -197,29 +201,33 @@ public:
     // dist the distance moved to it, pos the obstacle's point, normal from it toward the capsule. A capsule touching
     // at the start and moving away does not hit, nor one that starts overlapping the obstacle.
     virtual bool capsuleCast(Vec3 a, Vec3 b, float radius, Vec3 move, RayHit& hit) = 0;
-    // The `maxHits` nearest hits of ray(), sweep() and capsuleCast(), as the engine collision keeps them
-    // (CollisionWorld::segment / capsule with a hit limit: one per primitive, the first found, then each nearer one
-    // in the place of the farthest); maxHits 1 is the single query. A world without them answers one hit only.
-    virtual void rays(Vec3 a, Vec3 b, uint16_t maxHits, std::vector<RayHit>& out) {
+    // The `maxHits` nearest hits of ray(), sweep() and capsuleCast() among the surfaces whose flags meet `mask` (a
+    // request's +6: any common bit in 0x7ff; none there meets every surface, as 0x2bd83c0 skips the test), as the engine collision keeps them (CollisionWorld::segment / capsule with a hit
+    // limit and a surface filter: one per primitive, the first found, then each nearer one in the place of the
+    // farthest); maxHits 1 is the single query. A world without them answers its single hit when the mask meets its
+    // surface (exact for the test worlds, whose surfaces are all the map's).
+    virtual void rays(Vec3 a, Vec3 b, uint16_t maxHits, uint16_t mask, std::vector<RayHit>& out) {
         single(maxHits, out);
         RayHit h{};
-        if (ray(a, b, h)) out.push_back(h);
+        if (ray(a, b, h) && meets(h, mask)) out.push_back(h);
     }
-    virtual void sweeps(Vec3 a, Vec3 b, float radius, uint16_t maxHits, std::vector<RayHit>& out) {
+    virtual void sweeps(Vec3 a, Vec3 b, float radius, uint16_t maxHits, uint16_t mask, std::vector<RayHit>& out) {
         single(maxHits, out);
         RayHit h{};
-        if (sweep(a, b, radius, h)) out.push_back(h);
+        if (sweep(a, b, radius, h) && meets(h, mask)) out.push_back(h);
     }
-    virtual void capsuleCasts(Vec3 a, Vec3 b, float radius, Vec3 move, uint16_t maxHits, std::vector<RayHit>& out) {
+    virtual void capsuleCasts(Vec3 a, Vec3 b, float radius, Vec3 move, uint16_t maxHits, uint16_t mask,
+                              std::vector<RayHit>& out) {
         single(maxHits, out);
         RayHit h{};
-        if (capsuleCast(a, b, radius, move, h)) out.push_back(h);
+        if (capsuleCast(a, b, radius, move, h) && meets(h, mask)) out.push_back(h);
     }
     // The `maxHits` first contacts of the convex hull of `pts` grown by `radius` moved along `move` (hknp's convex
     // cast shapes, e.g. the crawl body's cylinder, msm2/cylinder.h), as capsuleCasts keeps them.
-    virtual void convexCasts(const std::vector<Vec3>&, float, Vec3, uint16_t, std::vector<RayHit>&) {
+    virtual void convexCasts(const std::vector<Vec3>&, float, Vec3, uint16_t, uint16_t, std::vector<RayHit>&) {
         throw std::logic_error("this World has no convex casts");
     }
+    static bool meets(const RayHit& h, uint16_t mask) { return !(mask & 0x7ff) || (h.flags & mask); }
     // Every obstacle closer than radius to c: dist the distance to its surface, pos its closest point, normal from
     // it toward c.
     virtual void overlap(Vec3 c, float radius, std::vector<RayHit>& out) = 0;

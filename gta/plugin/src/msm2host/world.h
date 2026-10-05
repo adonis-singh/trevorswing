@@ -35,10 +35,11 @@ public:
     // vehicles.
     bool capsuleCast(Vec3 a, Vec3 b, float radius, Vec3 move, RayHit& hit) override;
     void overlap(Vec3 c, float radius, std::vector<RayHit>& out) override;
-    void rays(Vec3 a, Vec3 b, uint16_t maxHits, std::vector<RayHit>& out) override;
-    void sweeps(Vec3 a, Vec3 b, float radius, uint16_t maxHits, std::vector<RayHit>& out) override;
-    void capsuleCasts(Vec3 a, Vec3 b, float radius, Vec3 move, uint16_t maxHits, std::vector<RayHit>& out) override;
-    void convexCasts(const std::vector<Vec3>& pts, float radius, Vec3 move, uint16_t maxHits,
+    void rays(Vec3 a, Vec3 b, uint16_t maxHits, uint16_t mask, std::vector<RayHit>& out) override;
+    void sweeps(Vec3 a, Vec3 b, float radius, uint16_t maxHits, uint16_t mask, std::vector<RayHit>& out) override;
+    void capsuleCasts(Vec3 a, Vec3 b, float radius, Vec3 move, uint16_t maxHits, uint16_t mask,
+                      std::vector<RayHit>& out) override;
+    void convexCasts(const std::vector<Vec3>& pts, float radius, Vec3 move, uint16_t maxHits, uint16_t mask,
                      std::vector<RayHit>& out) override;
     Mat4 entityTransform(int entity) override;
     Vec3 entityVelocity(int entity) override;
@@ -58,7 +59,7 @@ public:
 
 private:
     bool probe(Vec3 a, Vec3 b, float grow, RayHit& hit);
-    void probes(Vec3 a, Vec3 b, float grow, uint16_t maxHits, std::vector<RayHit>& out);
+    void probes(Vec3 a, Vec3 b, float grow, uint16_t maxHits, uint16_t mask, std::vector<RayHit>& out);
 
     std::string path_;
     std::vector<char> file_;

@@ -15,7 +15,7 @@ uint32_t HunterLines::issue(const float from[3], const float to[3]) {
     next_ = (next_ + 1) % kSlots;
     gen_[slot] = static_cast<uint16_t>(gen_[slot] == 0xffff ? 1 : gen_[slot] + 1);
     coll::Hit h;
-    hit_[slot] = coll::ray(*world, {from[0], from[1], from[2]}, {to[0], to[1], to[2]}, h);
+    hit_[slot] = coll::ray(*world, {from[0], from[1], from[2]}, {to[0], to[1], to[2]}, coll::presetMask(10), h);
     return uint32_t{gen_[slot]} << 16 | slot;
 }
 
