@@ -102,3 +102,18 @@ zip_wings perch: ACCEPTED ("perfect now").
 web_wings perch: ACCEPTED except a one-frame rubberband/teleport during swing_jump -> fall (webzip_jump_airpose_lh) - ped placement (claude-airmelee task 4).
 slingshot perch: nearly perfect; after landing a small glitch then snap to standing at hand-back (A).
 fall_landing: after the landing hands back to GTA ("gta" state, 0 m/s, by a hedge/wall) Trevor flips upside down - GTA physics/ragdoll or collision at the hand-back position (claude-airmelee A/ped placement).
+
+## Verbatim (part 8: airmelee4/5 videos, sessions airmelee4-20261005-193513, airmelee5-20261005-194854)
+corners turn has trevor fall over after his landing, which is very much in character so its fine but he glitches/tps a bit in the 2nd ss u see this.
+air tricks, the first jump has him in gta 5 flying mode I think? for a bit at least before he gets his parachute for a moment then goes into msm mode and nearly flies off screen. also trevor going over this wall feels weird, also another little snap/rubberband at this point where he goes a bit down for a frame and back up, rest is fine.
+fall and land is mostly good but he has a little snap at that point, you can see the little yellow bump for it I think.
+sling shot perch is perfect except once again leaving msm mode snaps trevor to his gta position.
+web wings perch is perfect except the little snap/bump/tp he does after web zip
+jump zips perch is is perfect till the landing where msm get up animation has him still moving while his legs are not moving, and then it snaps into gta trevor again.
+
+## Triage (part 8)
+OK: corners_turns fall-over after landing ("in character").
+S1 one-frame snaps/teleports (speed-chart spikes): corners_turns after landing, air_tricks (down-and-up), fall_landing, web_wings after zip.
+H1 hand-back to GTA snaps to GTA's position/pose: slingshot, jump_zips (after a get-up that slides with still legs).
+G1 air_tricks: first jump is handed to GTA mid-air (host "gta" at 14.9 m/s: GTA skydive pose, parachute appears) before traversal resumes, then nearly out of frame.
+V1 air_tricks wall vault: sprint_vault_flip_alt_lr with X 6.68 / Lean -1.74 (out of 0..1 range) - looks weird.
