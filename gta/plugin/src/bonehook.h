@@ -10,14 +10,18 @@
 
 namespace bonehook {
 
-// Loads Trevor's IK rig (fingers: the GTA bone index of each kFingerJoints entry) and hooks GTA. Fails on any error.
-void install(const std::string& tsik, const int (&fingers)[2][15]);
+// Loads Trevor's IK rig and hooks GTA. Fails on any error.
+void install(const std::string& tsik);
 // Unhooks and waits for the GTA threads inside the hook to leave it.
 void uninstall();
 // The ped whose skeleton (its CPed, from getScriptHandleBaseAddress) gets the targets from now on; null: none.
 void publish(const uint8_t* ped, const msm2host::BoneTargets& t);
-// The rig (chain joints as GTA bones) and the composes the targets were applied to so far.
-const msm2host::BoneOverride& rig();
-uint64_t applied();
+// The composes the targets were applied to so far, and the last one: its targets and what it did.
+struct Last {
+    uint64_t applied = 0;
+    msm2host::BoneTargets t;
+    msm2host::BoneDiag d;
+};
+Last last();
 
 }  // namespace bonehook

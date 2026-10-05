@@ -124,6 +124,8 @@ private:
     bool active_ = false;
     bool handBackRelease_ = false;  // the hand-back's held pose blends out on the next tick
     float rtPrev_ = 1;  // RT last frame: entry needs a fresh press
+    uint32_t fingerModel_ = 0;  // the model fingers_ were looked up on
+    int fingers_[2][15] = {};  // its bone index of each kFingerJoints entry (bones.h)
     float airTime_ = 0;  // seconds GTA's ped has been falling (GTA mode)
     float cameraIdle_ = 0;  // Seed::cameraIdle
     bool fallHold_ = false;  // GTA mode: ragdoll held off during GTA's fall (host.cpp gtaImpactHeight)

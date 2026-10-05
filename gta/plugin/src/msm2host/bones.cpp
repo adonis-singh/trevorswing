@@ -46,7 +46,7 @@ constexpr msm2::ik::Globals kGlobals{40, true};
 
 }  // namespace
 
-BoneOverride::BoneOverride(const std::string& tsik, const int (&fingers)[2][15]) {
+BoneOverride::BoneOverride(const std::string& tsik) {
     std::ifstream f(tsik, std::ios::binary);
     if (!f) throw std::runtime_error("cannot open " + tsik);
     std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
@@ -58,7 +58,6 @@ BoneOverride::BoneOverride(const std::string& tsik, const int (&fingers)[2][15])
     if (header(rig_).chainCount != 4) throw std::runtime_error(tsik + ": not the 4-chain hero rig");
     for (int c = 0; c < 4; ++c)
         if (chains(rig_)[c].jointCount != 3) throw std::runtime_error(tsik + ": a chain without 3 joints");
-    std::memcpy(fingers_, fingers, sizeof fingers_);
 }
 
 int BoneOverride::chainCount() const { return header(rig_).chainCount; }
@@ -68,9 +67,21 @@ int BoneOverride::chainBone(int chain, int joint) const {
     return jointList(rig_)[joints(rig_)[c.joint0 + joint].matrix];
 }
 
-void BoneOverride::apply(const BoneTargets& t, uint8_t* locals, uint8_t* objects, const uint16_t* parents,
-                         int count) const {
+void BoneOverride::apply(const BoneTargets& t, uint8_t* locals, uint8_t* objects, const uint16_t* parents, int count,
+                         BoneDiag* diag) const {
     if (!t.mask) return;
+    BoneDiag d;
+    for (int c = 0; c < 4; ++c) d.lowComposed[c] = d.lowSolved[c] = NAN;
+    // The lowest of the hand's finger joints above the plane, the hand's object at e moved to `to`.
+    auto lowest = [&](const LimbTarget& l, int hand, const Mat4& e, const Mat4& to) {
+        const Mat4 move = msm2::Mul(msm2::InverseAffine(e), to);
+        float low = INFINITY;
+        for (int b : t.fingers[hand]) {
+            const Vec3 p = row(msm2::Mul(load(objects + 64 * b), move), 3);
+            low = std::fmin(low, dot({p.x - l.planePoint.x, p.y - l.planePoint.y, p.z - l.planePoint.z}, l.planeNormal));
+        }
+        return low;
+    };
     std::vector<Mat4> pose(count);
     for (int i = 0; i < count; ++i) pose[i] = load(objects + 64 * i);
     // Depth-first: a bone's subtree is the descendants[b] bones after it.
@@ -93,18 +104,14 @@ void BoneOverride::apply(const BoneTargets& t, uint8_t* locals, uint8_t* objects
         if (l.contact) {
             // The fingers ride with the end joint: their place when it is on the target.
             const int hand = chainHash(c) == kLeftArmChain ? 0 : 1;
-            const Mat4 toTarget = msm2::Mul(msm2::InverseAffine(e), target);
-            float low = INFINITY;
-            for (int b : fingers_[hand]) {
-                const Vec3 p = row(msm2::Mul(pose[b], toTarget), 3);
-                low = std::fmin(low, dot({p.x - l.planePoint.x, p.y - l.planePoint.y, p.z - l.planePoint.z},
-                                         l.planeNormal));
-            }
-            const float up = l.fingerHeight - low;
+            d.lowComposed[c] = lowest(l, hand, e, e);
+            const float up = l.fingerHeight - lowest(l, hand, e, target);
             target.r[3].x += l.planeNormal.x * up;
             target.r[3].y += l.planeNormal.y * up;
             target.r[3].z += l.planeNormal.z * up;
         }
+        d.end[c] = row(e, 3);
+        d.target[c] = row(target, 3);
         slots[c].weight = l.weight;
         slots[c].flags = l.flags;
         slots[c].target = target;
@@ -119,7 +126,11 @@ void BoneOverride::apply(const BoneTargets& t, uint8_t* locals, uint8_t* objects
             const int b = chainBone(c, j);
             store(locals + 64 * b, msm2::Mul(pose[b], msm2::InverseAffine(pose[parents[b]])));
         }
+        const Mat4 e = load(objects + 64 * chainBone(c, 2));
+        d.solved[c] = row(e, 3);
+        if (t.limb[c].contact) d.lowSolved[c] = lowest(t.limb[c], chainHash(c) == kLeftArmChain ? 0 : 1, e, e);
     }
+    if (diag) *diag = d;
 }
 
 }  // namespace msm2host

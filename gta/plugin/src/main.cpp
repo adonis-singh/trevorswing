@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "bonehook.h"
 #include "msm2host/anim_gta.h"
 #include "msm2host/answers.h"
 #include "msm2host/attach_world.h"
@@ -63,23 +64,25 @@ FILE* g_out = nullptr;
 long g_inOffset = 0;
 // `log <name>`: <name>.csv one row per frame; <name>_bones.csv Trevor's skeleton per frame, world position and world
 // rotation (GET_ENTITY_BONE_ROTATION) by bone index; <name>_world.csv the vehicles and peds within kWorldRadius;
-// <name>_webs.csv one row per web line the host drew this frame (WebDrawer::lines).
+// <name>_webs.csv one row per web line the host drew this frame (WebDrawer::lines); <name>_ik.csv the bone override's
+// last application (bonehook::last: per rig chain its targets and what the solve did, ped space).
 FILE* g_csv = nullptr;
 FILE* g_bones = nullptr;
 FILE* g_world = nullptr;
 FILE* g_webs = nullptr;
+FILE* g_ik = nullptr;
 int g_boneCount = 0;
 constexpr float kWorldRadius = 80.0f;
 
 void flushLog() {
-    for (FILE* f : {g_csv, g_bones, g_world, g_webs})
+    for (FILE* f : {g_csv, g_bones, g_world, g_webs, g_ik})
         if (f) fflush(f);
 }
 
 void closeLog() {
-    for (FILE* f : {g_csv, g_bones, g_world, g_webs})
+    for (FILE* f : {g_csv, g_bones, g_world, g_webs, g_ik})
         if (f) fclose(f);
-    g_csv = g_bones = g_world = g_webs = nullptr;
+    g_csv = g_bones = g_world = g_webs = g_ik = nullptr;
     msm2host::answers::close();
 }
 
@@ -261,6 +264,24 @@ void logTick() {
             fprintf(g_webs, "%d,%u,%d,%d,0x%02X,%u,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.5f,%.4f,%u,%u,%u,%u,%u\n", frame, w.index,
                     w.kind, w.slot, w.flags, w.points, w.nearEnd.x, w.nearEnd.y, w.nearEnd.z, w.farEnd.x, w.farEnd.y,
                     w.farEnd.z, w.radius, w.dissolve, w.tubeTris, w.knots, w.knotTris, w.coneTris, g_host.webs().polys());
+
+    const bonehook::Last ik = bonehook::last();
+    fprintf(g_ik, "%d,%llu,%u", frame, static_cast<unsigned long long>(ik.applied), ik.t.mask);
+    for (int c = 0; c < 4; ++c) {
+        const msm2host::LimbTarget& l = ik.t.limb[c];
+        const msm2host::BoneDiag& d = ik.d;
+        if (!(ik.t.mask >> c & 1)) {
+            fprintf(g_ik, ",,,,,,,,,,,,,,,,,,,,,,,");
+            continue;
+        }
+        fprintf(g_ik, ",%.4f,%.4f,%.4f,%.3f,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,"
+                      "%.4f,%.4f,%.4f",
+                l.shift.x, l.shift.y, l.shift.z, l.weight, l.contact, l.planePoint.x, l.planePoint.y, l.planePoint.z,
+                l.planeNormal.x, l.planeNormal.y, l.planeNormal.z, l.fingerHeight, d.end[c].x, d.end[c].y, d.end[c].z,
+                d.target[c].x, d.target[c].y, d.target[c].z, d.solved[c].x, d.solved[c].y, d.solved[c].z,
+                d.lowComposed[c], d.lowSolved[c]);
+    }
+    fprintf(g_ik, "\n");
 
     int arr[1024];
     for (char kind : {'v', 'p'}) {
@@ -598,6 +619,14 @@ void handle(long id, const std::vector<std::string>& a) {
             g_bones = open("_bones");
             g_world = open("_world");
             g_webs = open("_webs");
+            g_ik = open("_ik");
+            fprintf(g_ik, "frame,applied,mask");
+            for (int c = 0; c < 4; ++c)
+                fprintf(g_ik, ",c%d_shift_x,c%d_shift_y,c%d_shift_z,c%d_weight,c%d_contact,c%d_plane_x,c%d_plane_y,c%d_plane_z,"
+                              "c%d_normal_x,c%d_normal_y,c%d_normal_z,c%d_finger_h,c%d_end_x,c%d_end_y,c%d_end_z,c%d_target_x,"
+                              "c%d_target_y,c%d_target_z,c%d_solved_x,c%d_solved_y,c%d_solved_z,c%d_low_composed,c%d_low_solved",
+                        c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c);
+            fprintf(g_ik, "\n");
             msm2host::answers::open(g_dir + "\\" + a[1] + "_answers.bin");
             // Host::tick retains the actual pad read and its dt even while GTA owns locomotion.
             fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time,speech_any,speech_amb,falling,para,on_foot,qpc_us,voice,pain,anim_blend,anim_weights,cam_x,cam_y,cam_z,cam_rx,cam_ry,cam_rz,cam_fov,clock_h,clock_m,clock_s,weather_from,weather_to,weather_mix,drift_x,drift_y,drift_z,host_fall,anchor_x,anchor_y,anchor_z,lt,perch_lock,perch_lock_ready,perch_found,perch_count,graph_class,graph_swing_angle,graph_lean,graph_twist,graph_flop,graph_swing_time,graph_direction_pitch,hcam_x,hcam_y,hcam_z,hcam_rx,hcam_rz,host_dt,interior,room,collided,hit_material,hit_nx,hit_ny,hit_nz,input_dt,pad_rx,pad_ry,camera_written,host_cam_x,host_cam_y,host_cam_z,host_cam_rx,host_cam_ry,host_cam_rz,host_cam_fov\n");

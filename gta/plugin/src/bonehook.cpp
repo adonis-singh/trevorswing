@@ -29,7 +29,7 @@ std::atomic<const uint8_t*> g_locals{nullptr};
 std::mutex g_lock;  // g_targets
 msm2host::BoneTargets g_targets;
 std::atomic<int> g_inside{0};
-std::atomic<uint64_t> g_applied{0};
+Last g_last;  // guarded by g_lock
 
 // The ped's crSkeleton: CPed +0x50 its dynamic entity component, +0x30 the crCreature, +0x20 the skeleton (+0x10 its
 // locals, +0x18 its objects = locals + 0x40 * bones, u32 +0x20 bones; the anim director is the component's +0x40).
@@ -55,9 +55,11 @@ void finish(uint8_t* state, void* record) {
             // The port's solver runs as MSM2 does, with FTZ | DAZ (msm2host/mxcsr.h).
             const unsigned csr = simd::getcsr();
             simd::setcsr(csr | 0x8040);
-            g_rig->apply(t, locals, locals + 64 * n, *reinterpret_cast<const uint16_t* const*>(state + 0x80), n);
+            msm2host::BoneDiag d;
+            g_rig->apply(t, locals, locals + 64 * n, *reinterpret_cast<const uint16_t* const*>(state + 0x80), n, &d);
             simd::setcsr(csr);
-            g_applied.fetch_add(1);
+            std::lock_guard<std::mutex> l(g_lock);
+            g_last = {g_last.applied + 1, t, d};
         }
     }
     g_inside.fetch_sub(1);
@@ -69,8 +71,8 @@ void check(MH_STATUS s, const char* what) {
 
 }  // namespace
 
-void install(const std::string& tsik, const int (&fingers)[2][15]) {
-    g_rig = std::make_unique<msm2host::BoneOverride>(tsik, fingers);
+void install(const std::string& tsik) {
+    g_rig = std::make_unique<msm2host::BoneOverride>(tsik);
     g_target = reinterpret_cast<uint8_t*>(GetModuleHandleA(nullptr)) + kFinish;
     check(MH_Initialize(), "MH_Initialize");
     check(MH_CreateHook(g_target, reinterpret_cast<void*>(&finish), reinterpret_cast<void**>(&g_original)),
@@ -93,7 +95,9 @@ void publish(const uint8_t* ped, const msm2host::BoneTargets& t) {
     g_locals = skeletonLocals(ped);
 }
 
-const msm2host::BoneOverride& rig() { return *g_rig; }
-uint64_t applied() { return g_applied.load(); }
+Last last() {
+    std::lock_guard<std::mutex> l(g_lock);
+    return g_last;
+}
 
 }  // namespace bonehook

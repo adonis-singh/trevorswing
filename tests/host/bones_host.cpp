@@ -88,7 +88,7 @@ int main(int argc, char** argv) {
     int fingers[2][15];
     for (int h = 0; h < 2; ++h)
         for (int k = 0; k < 15; ++k) fingers[h][k] = ped.boneByTag(kFingerJoints[h][k].tag);
-    const BoneOverride ov(argv[2], fingers);
+    const BoneOverride ov(argv[2]);
 
     // Rest pose with elbows, knees and shoulders bent, so every chain has a bend plane.
     std::vector<tse::BoneLocal> local = ped.restPose();
@@ -117,6 +117,7 @@ int main(int argc, char** argv) {
     // Every chain: turned 20 degrees and moved 3-4 cm; the arms on a contact plane 4 cm under their lowest finger.
     BoneTargets t;
     t.mask = 0xf;
+    std::memcpy(t.fingers, fingers, sizeof fingers);
     const Vec3 shift{0.03f, -0.02f, 0.04f};
     float plane[2] = {};
     for (int c = 0; c < 4; ++c) {

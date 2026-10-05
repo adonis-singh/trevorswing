@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <stdexcept>
 #include <windows.h>
 
@@ -129,13 +130,8 @@ void Host::init(const std::string& volumesPath, const std::string& tuningPath, c
     trav_ = makePorted(tuningPath, *swingAnim_);
     trav_->webs().assets(web_->look(), world_);
     anim_.load(*swingAnim_);
-    int fingers[2][15];
-    for (int h = 0; h < 2; ++h)
-        for (int k = 0; k < 15; ++k)
-            if ((fingers[h][k] = PED::GET_PED_BONE_INDEX(player(), kFingerJoints[h][k].tag)) < 0)
-                throw std::runtime_error("the player ped has no bone " + std::to_string(kFingerJoints[h][k].tag));
     // Trevor's IK rig: anim/ik_rig.py's data/anim/ik/trevor.tsik, beside the graph directory.
-    bonehook::install(animGraphDir + "\\..\\ik\\trevor.tsik", fingers);
+    bonehook::install(animGraphDir + "\\..\\ik\\trevor.tsik");
 }
 
 void Host::restart() {
@@ -404,6 +400,18 @@ void Host::tick() {
     const GQuat q = entityQuaternion(toGta(o.front), toGta(o.up));
     ENTITY::SET_ENTITY_QUATERNION(p, q.x, q.y, q.z, q.w);
     bones.t = boneTargets(o);
+    if (bones.t.mask) {
+        // The finger bones of the ped the host drives (Trevor; looked up again after a model change).
+        const Hash model = ENTITY::GET_ENTITY_MODEL(p);
+        if (model != fingerModel_) {
+            for (int h = 0; h < 2; ++h)
+                for (int k = 0; k < 15; ++k)
+                    if ((fingers_[h][k] = PED::GET_PED_BONE_INDEX(p, kFingerJoints[h][k].tag)) < 0)
+                        throw std::runtime_error("the ped has no bone " + std::to_string(kFingerJoints[h][k].tag));
+            fingerModel_ = model;
+        }
+        std::memcpy(bones.t.fingers, fingers_, sizeof fingers_);
+    }
 
     GVec cp = toGta(row(o.camera, 3));
     GVec cr = camRotation(toGta(row(o.camera, 2)), toGta(row(o.camera, 1)));

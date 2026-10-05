@@ -59,16 +59,25 @@ struct LimbTarget {
     float fingerHeight;            // Peter's lowest finger joint above the plane, times kRetargetScale
 };
 
-// The chains to solve (bit c = chain c of the rig: legs L / R, arms L / R) and their targets.
+// The chains to solve (bit c = chain c of the rig: legs L / R, arms L / R), their targets and the ped's GTA bone index
+// of each kFingerJoints entry.
 struct BoneTargets {
     uint32_t mask = 0;
     LimbTarget limb[4];
+    int fingers[2][15];
+};
+
+// What one apply did per solved chain (ped space): the composed end joint, its target and the solved end joint; for an
+// arm with a contact, the lowest finger joint above the plane as composed and as solved (else NaN).
+struct BoneDiag {
+    Vec3 end[4], target[4], solved[4];
+    float lowComposed[4], lowSolved[4];
 };
 
 class BoneOverride {
 public:
-    // tsik: anim/ik_rig.py's file. fingers[h]: the GTA bone index of each kFingerJoints[h] entry.
-    BoneOverride(const std::string& tsik, const int (&fingers)[2][15]);
+    // tsik: anim/ik_rig.py's file.
+    explicit BoneOverride(const std::string& tsik);
     // The rig's chain joints as GTA bone indices (3 per chain, root first).
     int chainBone(int chain, int joint) const;
     int chainCount() const;
@@ -76,12 +85,12 @@ public:
     // GTA's composed skeleton of the ped: count bones, `locals` then `objects` (ped space), 0x40-byte row-vector
     // affine matrices (rows 0-2 the axes, row 3 the translation; GTA leaves the fourth lane of each row undefined),
     // parents (0xffff for the root) in depth-first order. Solves t.mask's chains; only their joints' locals and the
-    // objects of their subtrees are written, the fourth lanes kept.
-    void apply(const BoneTargets& t, uint8_t* locals, uint8_t* objects, const uint16_t* parents, int count) const;
+    // objects of their subtrees are written, the fourth lanes kept. diag (optional): what was done.
+    void apply(const BoneTargets& t, uint8_t* locals, uint8_t* objects, const uint16_t* parents, int count,
+               BoneDiag* diag = nullptr) const;
 
 private:
     std::vector<uint8_t> rig_;
-    int fingers_[2][15];
 };
 
 }  // namespace msm2host
