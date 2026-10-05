@@ -329,6 +329,12 @@ void HostFallProc::update(st::FallProc& p, const AirFrame& f, const st::Transiti
     st::FallUpdateB(p, env);
 }
 
+void HostFallProc::jumpLean(st::FallProc& p, const AirFrame& f, const st::TransitionManager& tm,
+                            JumpServices* services) {
+    Env env(*this, p, f, tm, {}, services ? &services->calls : nullptr);
+    st::JumpVf31(p, f.dt * p.dtScale, services ? services->globals : g_, env);
+}
+
 void HostFallProc::jumpExit(st::FallProc& p, uint32_t next, const st::FallData* nextData,
                           const AirFrame& f, const st::TransitionManager& tm, JumpServices& services) {
     // Existing port reads nextData+2c/+94 on these branches. No transition-data substitute is supplied.

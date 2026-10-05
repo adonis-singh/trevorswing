@@ -2118,6 +2118,8 @@ AirDriver::Motion AirDriver::motion(const AirFrame& f) {
         fallProc_.update(p, f, tm_);
     } else {
         predict_.air(*f.world, f.mover, p, row(f.xf, 3), air.res, f.dt);
+        // Batch A 0x12df410 in order: vf29, vf31 (the air lean; HeroStateMeleeAir's 0x1243bf0 is empty), vf30.
+        if (!windup_) fallProc_.jumpLean(p, f, tm_, dodge_ ? &dodge_->processorServices : nullptr);
         jumpRate(p, f);
         if (jumpClass(p.type) != kStateMeleeAir) jumpLines(f);
     }

@@ -27,6 +27,10 @@ const std::set<std::string> kPortedHooks = {"HeroStateJump_UpdateA", "HeroStateF
                                             "HeroStateJump_vf35",    "HeroStateJumpBase_vf21", "HeroStateJump_vf47",
                                             "FallProc_AnimSelect",   "HeroStateFall_OnEnter", "HeroStateJump_OnEnter",
                                             "HeroStateFall_OnExit",  "fn_12deef0",            "HeroStateJump_vf10"};
+// Virtuals batch A 0x12df410 calls that are the same function in every Jump-derived processor's vtable (vf31 0x12dd330:
+// their vf44 is 0x12de770 in each; vf34 0x12ddc80, vf21 0x12dfbc0). HeroStateMeleeAir's vf31 is empty and never reaches
+// the hook. vf33 is shared too, but its sound ids are dumped only by the Fall batches' context.
+const std::set<std::string> kShared = {"HeroStateJump_vf31", "HeroStateJump_vf34", "HeroStateJumpBase_vf21"};
 const std::set<std::string> kEngine = {
     "fn_1455380",  "anim_instance", "anim_request", "anim_ltime", "anim_ldur",   "anim_nearend", "anim_setvar",
     "anim_getvar", "anim_setrate",  "anim_restart", "anim_iflag2", "anim_webline", "fn_28ce660", "fn_28ce180",
@@ -814,10 +818,16 @@ int main(int argc, char** argv) {
           mark(top, k);
         }
     };
+    // Batches of the other Jump-derived processors (Jump, SwingJump, JumpOverLedge, AirTrick2, ...): only their
+    // calls of the virtuals every such class shares (kShared) are checked.
+    std::set<const st::Node*> other;
     for (const char* b : {"HeroStateJump_UpdateA", "HeroStateFall_UpdateB", "HeroStateJump_vf10", "HeroStateFall_OnEnter",
                           "HeroStateFall_OnExit"})
       for (const st::Node* c : tree.calls(b)) {
-        if (st::load<uint64_t>(c->pre_dump("proc")) != rec.image_base + kFallVtable) continue;
+        if (st::load<uint64_t>(c->pre_dump("proc")) != rec.image_base + kFallVtable) {
+          if (std::string(b) != "HeroStateJump_UpdateA") continue;
+          other.insert(c);
+        }
         batch[c] = c;
         mark(c, c);
       }
@@ -826,6 +836,7 @@ int main(int argc, char** argv) {
       for (const st::Node* c : tree.calls(s.hook)) {
         auto it = batch.find(c);
         if (it == batch.end()) continue;
+        if (other.count(it->second) && !kShared.count(s.hook)) continue;
         const st::Node& top = *it->second;
         Ctx x = context(top);
         FallProc p = st::load<FallProc>(c->pre_dump("proc"));

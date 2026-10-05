@@ -55,6 +55,10 @@ public:
                   const AirFrame& f, const msm2::state::TransitionManager& tm, JumpServices& services);
     // One Fall frame after the driver's Motion: batch A (dt = frame dt x +0x18), then batch B.
     void update(msm2::state::FallProc& p, const AirFrame& f, const msm2::state::TransitionManager& tm);
+    // A Jump state's air lean: batch A 0x12df410's vf31 0x12dd330 (every Jump-derived processor's but
+    // HeroStateMeleeAir's; their vf44 is 0x12de770, false), dt = frame dt x +0x18.
+    void jumpLean(msm2::state::FallProc& p, const AirFrame& f, const msm2::state::TransitionManager& tm,
+                  JumpServices* services = nullptr);
     // next: a ClassInfo above; nextData: the next Fall's transition data (read only when next is Fall).
     void exit(msm2::state::FallProc& p, uint32_t next, const msm2::state::FallData* nextData, const AirFrame& f,
               const msm2::state::TransitionManager& tm);
