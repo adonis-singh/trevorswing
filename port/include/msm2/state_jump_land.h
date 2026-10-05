@@ -57,12 +57,13 @@ struct JumpLandDriver {
   uint32_t eventAnim; // +0x35c anim of the clip's 0x2d62526c event (+0x144)
   float vy;           // +0x360 vertical speed at the landing (data +0x50)
   float clipEnd;      // +0x364 the clip's 0x3bff28c9 range (its length when negative); 1e30 until read
-  float f368;         // +0x368 with Run +0x1a9, past max(this, +0x204) the clip may be left
+  float f368;         // +0x368 the clip's AllowSpeedTransitionEvent 0xdaec0b0d range (0x12e6c60): with Run +0x1a9, past
+                      //        max(this, +0x204) the clip may be left
   float fallFrom;     // +0x36c the clip's 0x4b4fc056 range (0.12 when negative): Fall is taken from this time
   uint8_t eventJump;  // +0x370 the 0x2d62526c event came
   uint8_t events;     // +0x371 the clip's events are read
-  uint8_t f372;
-  uint8_t f373;       // +0x373
+  uint8_t clipRead;   // +0x372 0x12e6c60 has read the clip
+  uint8_t f373;       // +0x373 the handspring jump was pressed (0x12e6ee0)
   uint8_t camLand;    // +0x374 the camera's land blend ran
   uint8_t sprint;     // +0x375 Run +0x241 at the landing
   uint8_t strafe;     // +0x376 data +0x59
@@ -168,6 +169,25 @@ struct JumpLandJumpEnv {
 
 // vf45 0x12e6910: while the clip's events are read, the jump is the 0x2d62526c event's anim (type 0x33).
 bool JumpLandJump(const JumpLandDriver& d, JumpLandJumpEnv& env);
+
+// What the motion's prologue reads.
+struct JumpLandMotionEnv {
+  // [cache+0x50]'s layer-0 instance (Handle_Get +0x70, 0x28b6720): false without one; *time = +0x400 * +0x3f4.
+  virtual bool Clip(float* time) = 0;
+  virtual float ClipRange(uint32_t key) = 0;  // EntityConfig_Range 0x3257000(actor, instance, key): -1 without
+  virtual Vec3 ActorForward() = 0;            // [actor] row 2 (0xa019980 when null)
+  // 0x29b9ef0(drv, {0x12e6e50 JumpLandStopTurnEvent, .data 0xba80760 (AllowStopTurnEvent)}).
+  virtual void SubscribeStopTurn() = 0;
+  virtual bool QuickRecovery() = 0;           // the actor's QuickRecoveryPerk 0xb6b4db0 component (0x29bd860 / 0x29bea20)
+  virtual bool LockedSix() = 0;               // [cache+0x60] non-null and its vf14 (+0x70)(6)
+  virtual bool JumpPressed(float window) = 0;  // 0x11389d0(tm, 1, window)
+};
+// The JumpLand motion batch 0x12e6a80 / 0x12e6ee0 before Run's motion 0x1308910: once per entry 0x12e6c60 (the clip's
+// AllowStopTurn range into +0x34c bits 4 / 5, its HandspringExitOn range into +0x371 with the QuickRecoveryPerk, its
+// AllowSpeedTransition range into +0x368), then +0x373.
+void JumpLandMotionPrologue(JumpLandDriver& d, JumpLandMotionEnv& env);
+// 0x12e6e50, the AllowStopTurnEvent handler.
+inline void JumpLandStopTurnEvent(JumpLandDriver& d) { d.run.f34c = uint8_t((d.run.f34c & 0xdf) | 0x10); }
 bool JumpLandIdle(const JumpLandDriver& d, bool a, uint32_t anim, JumpLandCheckEnv& env);  // vf52 0x12e69f0
 
 }  // namespace msm2::state

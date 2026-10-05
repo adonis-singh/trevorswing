@@ -16,6 +16,7 @@
 #include "msm2/mover.h"
 #include "msm2/state_air.h"
 #include "msm2/stick.h"
+#include "perks.h"
 #include "ported.h"
 
 namespace msm2host {
@@ -99,6 +100,7 @@ struct HostRun::Impl {
     st::RunProc& p = *reinterpret_cast<st::RunProc*>(&landP);
     bool landing = false;
     bool melee = false;  // HeroStateMeleeLand (landing too)
+    bool stopTurn = false;  // the landing subscribed JumpLandStopTurnEvent 0x12e6e50 to AllowStopTurnEvent
     uint32_t flags = 0;  // HeroMacroState +0x4c, JumpLand sets/clears 0x40
     st::RunRestart restart{};
     bool active = false;
@@ -176,6 +178,7 @@ struct HostRun::Impl {
     // Phase A (its Action message runs the processor's vf15 and the mover move at once), then phase B.
     void update(st::RunLifeEnv& life, st::RunPhaseBEnv& phaseB) {
         h->animAdvance();
+        if (landing) landMotion();  // 0x12e6ee0 before Run's motion 0x1308910
         st::RunFrame(d, f->dt, mv(), frameIn(), life);
         st::RunPhaseB(d, {f->now, kInterval}, phaseB);
         insts.clear();
@@ -189,7 +192,35 @@ struct HostRun::Impl {
     struct LandCheckEnv;
     struct LandJumpEnv;
     struct MeleeEnv;
+    struct LandMotionEnv;
+    void landMotion();
 };
+
+// HeroStateJumpLandLocal's motion prologue calls on the hero graph, the actor, the perks and the input.
+struct HostRun::Impl::LandMotionEnv final : st::JumpLandMotionEnv {
+    Impl& m;
+    explicit LandMotionEnv(Impl& i) : m(i) {}
+    bool Clip(float* time) override {
+        const ag::Instance* c = m.graph.Current(0);
+        if (!c) return false;
+        *time = float(msm2::sf(c->duration) * msm2::sf(c->phase));
+        return true;
+    }
+    float ClipRange(uint32_t key) override {
+        const auto e = m.graph.FirstEvent(*m.graph.Current(0), key);
+        return e ? e->time : -1.0f;
+    }
+    Vec3 ActorForward() override { return {m.hm.actor.r[2].x, m.hm.actor.r[2].y, m.hm.actor.r[2].z}; }
+    void SubscribeStopTurn() override { m.stopTurn = true; }
+    bool QuickRecovery() override { return Perks().hasClass(kQuickRecoveryPerk); }
+    bool LockedSix() override { return msm2::abilitylock::Locked(*m.f->lock, 6, m.f->now); }
+    bool JumpPressed(float window) override { return m.f->input->pressed(0xd69724b0, window); }
+};
+
+void HostRun::Impl::landMotion() {
+    LandMotionEnv env(*this);
+    st::JumpLandMotionPrologue(landD, env);
+}
 
 struct HostRun::Impl::ProcEnv final : st::RunProcEnv {
     Impl& m;
@@ -844,6 +875,7 @@ void HostRun::enterLanding(const RunFrame& f, const st::JumpLandData& data, RunH
     m.meleeP = {};
     m.landing = true;
     m.melee = false;
+    m.stopTurn = false;
     m.msgTime = -1.0f;
     st::JumpLandDriverReset(m.landD, ld);
     st::JumpLandProcReset(m.landP, lp);
@@ -865,6 +897,7 @@ void HostRun::enterMeleeLanding(const RunFrame& f, const st::MeleeLandData& data
     m.meleeP = {};
     m.landing = true;
     m.melee = true;
+    m.stopTurn = false;
     m.msgTime = -1.0f;
     st::MeleeLandDriverReset(m.meleeD, kMeleeLandGlobals, me);  // vf10 0x124fe90
     st::JumpLandProcReset(m.landP, lp);                         // processor vf10 is JumpLand's
@@ -883,6 +916,7 @@ bool HostRun::frame(const RunFrame& f, RunHost& h) {
     m.next = st::RunNext::kNone;
     if (m.landing) {
         for (const auto& e : m.graph.Events()) {
+            if (e.ev->type == 0x36671470 && m.stopTurn) st::JumpLandStopTurnEvent(m.landD);  // AllowStopTurnEvent
             if (e.ev->type != 0x2d62526c && e.ev->type != 0xb9c3ece6) continue;
             const auto* anim = e.ev->Field(0x3f6b1c39);  // HandspringExitOnEvent.JumpDriverName, parsed hash +0x144
             const auto* resume = e.ev->Field(0xb6db6492);  // HandspringExitOffEvent.ResumeStandardJumps (+0x138)
@@ -913,6 +947,7 @@ bool HostRun::frame(const RunFrame& f, RunHost& h) {
         } else st::RunProcExit(m.p, pe);
         m.landing = false;
         m.melee = false;
+        m.stopTurn = false;
         m.active = false;
         return false;
     }

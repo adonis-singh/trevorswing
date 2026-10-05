@@ -16,7 +16,7 @@ const PerkInfo kPerks[kPerkCount] = {
     {"WingsuitSteering", ab::kPerkWingsSteer, true}, {"ChargeJumpFastCharge", 0xb6b03e0, false},
     {"PointLaunchBoost", 0xb6b48c0, true},      {"PointLaunchExitSpeed", 0xb6b49c0, false},
     {"TraversalChargeBoost", 0xb6b8510, true},  {"TrickCharge", 0xb6b8410, false},
-    {"AerialEscapades", 0xb6ae8f0, true},
+    {"AerialEscapades", 0xb6ae8f0, true},       {"QuickRecovery", kQuickRecoveryPerk, true},
 };
 
 namespace {

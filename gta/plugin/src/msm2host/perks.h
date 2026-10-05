@@ -31,6 +31,7 @@ enum class Perk : uint8_t {
     TraversalChargeBoost,
     TrickCharge,
     AerialEscapades,
+    QuickRecovery,
     Count
 };
 constexpr int kPerkCount = int(Perk::Count);
@@ -72,6 +73,9 @@ public:
 private:
     uint32_t bits_ = 0;
 };
+
+// QuickRecoveryPerk's ClassInfo (image offset): the landing's handspring exits (HeroStateJumpLand 0x12e6c60).
+inline constexpr uint32_t kQuickRecoveryPerk = 0xb6b4db0;
 
 // The host's selected set; "save" until SelectPerks.
 const PerkSet& Perks();

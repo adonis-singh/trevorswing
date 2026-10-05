@@ -77,7 +77,7 @@ void JumpLandDriverReset(JumpLandDriver& d, JumpLandEnterEnv& env) {
   d.run.f34f |= 4;
   d.run.f243 = 0;
   d.run.gaitHold = 1;
-  d.eventJump = d.events = d.f372 = d.f373 = 0;
+  d.eventJump = d.events = d.clipRead = d.f373 = 0;
   d.eventAnim = 0;
   d.camLand = d.sprint = 0;
   d.f368 = -1.0f;
@@ -110,6 +110,26 @@ void JumpLandEvent(JumpLandDriver& d, uint32_t type, uint32_t e144, uint8_t e138
   }
   d.eventJump = 0;
   d.events = e138 == 0;
+}
+
+void JumpLandMotionPrologue(JumpLandDriver& d, JumpLandMotionEnv& env) {
+  float time;
+  if (!d.clipRead && env.Clip(&time)) {
+    const float stop = env.ClipRange(0x36671470);
+    const bool on = stop >= -0.0001f;
+    uint8_t f = uint8_t((d.run.f34c & 0xdf) | (on << 5));
+    if (on) {
+      d.run.f34c = uint8_t(((f | 0x10) & 0xdf) | (stop > time ? 0x20 : 0));
+      d.run.prevDir = env.ActorForward();
+      env.SubscribeStopTurn();
+    } else {
+      d.run.f34c = uint8_t(f & 0xef);
+    }
+    if (env.QuickRecovery() && !env.LockedSix()) d.events = env.ClipRange(0x2d62526c) >= 0.0f;
+    d.f368 = env.ClipRange(0xdaec0b0d);
+    d.clipRead = 1;
+  }
+  d.f373 = d.events && !d.eventJump && (d.f373 || env.JumpPressed(0.25f));
 }
 
 bool JumpLandJump(const JumpLandDriver& d, JumpLandJumpEnv& env) {
