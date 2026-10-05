@@ -12,8 +12,17 @@ than the larger limit of the two states (GTA's side of a hand-back is a landing)
 hand-back: there the camera's position changes its motion (cut_excess) no more than MSM2's 99th percentile in the
 states on either side (MSM2 has no camera hand-over, and its maxima include its own snaps: 2.5 m into JumpLand off a
 wingsuit, demo30's hand-back cuts 1.3-2.0 m).
+
+lint (user's 10-05 complaints, each on host rows, held to MSM2's own limits in data/gta/msm2_limits.json "lint",
+msm2limits.py lint): camera lag (the follow camera further from the hero than MSM2's for the state, or growing faster
+over LAG_ROWS rows: the parked camera of a landing), foot slide (a hero on the ground faster than MSM2's ground speed
+in the state after its entry rows, or legs standing still while he travels), pose snap (a bone turning faster than
+MSM2's clips of the state turn it), hand-back snap (the same pose limit and MSM2's largest speed change into
+an on-foot state, across a host -> GTA hand-back), penetration (the body or the camera inside GTA's collision, tse_ray).
 """
 import csv
+import functools
+import itertools
 import json
 import math
 import subprocess
@@ -29,7 +38,41 @@ FACING_MIN_SPEED = 2.0  # m/s; slower has no heading to face
 # share of a segment's video frames equal to one of the 6 before: a stalled PipeWire capture cycles through a few stale
 # buffers (demo37-20261002-184959: 1.0 in every segment); live video 0.08-0.40 (demo38-20261002-185919, launch perched)
 VIDEO_REPEATS_MAX = 0.8
-MSM2_LIMITS = Path(__file__).resolve().parents[2] / "data/gta/msm2_limits.json"
+ROOT = Path(__file__).resolve().parents[2]
+MSM2_LIMITS = ROOT / "data/gta/msm2_limits.json"
+SKELETON = ROOT / "data/anim/gta_skeleton_player_two.json"
+TSE_RAY = ROOT / "data/build-head/latest/build/engine/tse_ray"
+LAG_ROWS = 30  # camera lag window (rows = script frames)
+ENTRY_ROWS = 8  # rows a state needs before its ground speed counts (MSM2's JumpLand brakes from 8-9 to 4.6 m/s in 4-8)
+SLIDE_V_MIN, SLIDE_ROWS, STRIDE_MIN = 3.0, 15, 0.2  # legs standing still: travel m/s, window, foot-to-body travel ratio
+RUN = 3  # rows in a row a speed or penetration finding needs
+SNAP_MARGIN = 1.5  # a pose blend turns a bone up to this much faster than either clip does
+BLEND_ROWS = 12  # rows after a state change MSM2's clips of the state before still count for a bone's rate limit
+PED_ORIGIN_M = 1.0  # the host ped's origin is this far above its feet (sbs_diff.PED_ORIGIN)
+CAMERA_RADIUS_M = 0.18  # the camera eye's clearance (near plane and collision margin) like a bone's BODY_RADIUS
+PEN_DEPTH_M = 0.08  # the skin is inside collision when a surface is this much nearer than the bone's radius
+FLOOR_NZ = 0.7  # a surface whose normal points this far up or down is a floor or ceiling
+RAY_FLAGS = 19  # map, vehicles, objects: what the host's own queries test (sbs_host.RAY_FLAGS)
+# bones that carry the retargeted pose (anim/bonemap.tsv without fingers and the entity root)
+POSE_BONES = ("SKEL_Pelvis", "SKEL_Spine_Root", "SKEL_Spine0", "SKEL_Spine1", "SKEL_Spine2", "SKEL_Spine3", "SKEL_Neck_1",
+              "SKEL_Head", "SKEL_L_Clavicle", "SKEL_L_UpperArm", "SKEL_L_Forearm", "SKEL_L_Hand", "SKEL_R_Clavicle",
+              "SKEL_R_UpperArm", "SKEL_R_Forearm", "SKEL_R_Hand", "SKEL_L_Thigh", "SKEL_L_Calf", "SKEL_L_Foot",
+              "SKEL_L_Toe0", "SKEL_R_Thigh", "SKEL_R_Calf", "SKEL_R_Foot", "SKEL_R_Toe0")
+# bone -> body half thickness (m) around its centre: closer than that to collision and the skin is inside it (Trevor's
+# trunk and thighs at the retarget's rest pose; hands and feet touch walls by design and are not tested)
+BODY_RADIUS = {"SKEL_Pelvis": 0.15, "SKEL_Spine1": 0.15, "SKEL_Spine3": 0.15, "SKEL_Head": 0.10, "SKEL_L_Thigh": 0.10,
+               "SKEL_R_Thigh": 0.10, "SKEL_L_UpperArm": 0.06, "SKEL_R_UpperArm": 0.06}
+# host state -> MSM2 clip categories (data/msm2/anim/<hero>/<category>) whose rates bound its poses; states not listed
+# take every traversal category (all but "other", which holds the combat finishers)
+POSE_CATEGORIES = {"jump": ("fall", "landing"), "fall": ("fall", "landing"), "airdive": ("fall",), "glide": ("fall",),
+                   "swing": ("swing", "swing_intro", "reswing", "corner_swing", "swing_kick"),
+                   "swing_kick": ("swing_kick", "swing"), "swing_release": ("swing_release",),
+                   "swing_jump": ("swing_jump",), "zip": ("web_zip",), "point_launch": ("point_launch",),
+                   "launch_jump": ("point_launch",), "slingshot": ("sling",), "aim_mode_idle": ("sling",),
+                   "jump_land": ("landing", "fall"), "jump_land_idle": ("landing", "fall"), "roll_land": ("landing", "fall"),
+                   "wall_crawl": ("wall_crawl",), "wall_run": ("wall_crawl",), "air_trick": ("trick",)}
+SLIDE_STATES = ("jump_land", "jump_land_idle", "roll_land", "melee_land", "melee_land_idle", "sprint_mount",
+                "sprint_mount_vault", "wall_run", "wall_crawl", "beam_move")
 # host states that are a family of MSM2 states, held to the family's largest camera steps
 MSM2_FAMILY = {"wall_run": ("HeroStateWallRun", "HeroStateWallCrawlToWallRun"),
                "wall_crawl": ("HeroStateWallCrawl", "HeroStateWallRunToWallCrawl"),
@@ -79,8 +122,7 @@ def camera_limits(path: Path = MSM2_LIMITS) -> dict[str, tuple[float, float]]:
     msm2 = json.loads(path.read_text())["states"]
     out = {}
     for host in set(HOST_STATE) | set(MSM2_FAMILY) | {"gta"}:
-        family = MSM2_FAMILY.get(host, ("HeroStateJumpLand",) if host == "gta" else ())
-        hits = [v for s, v in msm2.items() if s == HOST_STATE.get(host) or s.startswith(family or ("\0",))]
+        hits = [msm2[s] for s in msm2_states(host, msm2)]
         if hits:
             out[host] = (max(v["offset_m"][0] for v in hits), max(v["view_deg"][0] for v in hits),
                          max(v["cut_p99_m"] for v in hits))
@@ -224,6 +266,202 @@ def checks(rows: dict[int, dict], root: dict[int, Mat], frames: list[int], *, ca
     c["pass"] = (playing >= ANIM_PLAYING_MIN * len(trav) and worst[0] <= ROOT_STEP_MAX and not bad_start
                  and not landed and not landing and not short and not over and not c["camera_no_msm2_state"]
                  and not turned and not no_facing)
+    return c
+
+
+def euler_matrices(e: np.ndarray) -> np.ndarray:
+    """euler_matrix for an array of (rx, ry, rz) degrees: (..., 3) -> (..., 3, 3)."""
+    rx, ry, rz = (np.radians(e[..., i]) for i in range(3))
+    (cx, sx), (cy, sy), (cz, sz) = ((np.cos(a), np.sin(a)) for a in (rx, ry, rz))
+    m = np.empty(e.shape[:-1] + (3, 3))
+    m[..., 0, 0], m[..., 0, 1], m[..., 0, 2] = cz * cy - sz * sx * sy, -sz * cx, cz * sy + sz * sx * cy
+    m[..., 1, 0], m[..., 1, 1], m[..., 1, 2] = sz * cy + cz * sx * sy, cz * cx, sz * sy - cz * sx * cy
+    m[..., 2, 0], m[..., 2, 1], m[..., 2, 2] = -cx * sy, sx, cx * cy
+    return m
+
+
+def load_bones(log: Path, f0: int = 0) -> dict[int, np.ndarray]:
+    """<log>_bones.csv: plugin frame - f0 -> (bones, 6) world x y z rx ry rz by skeleton bone index."""
+    with open(log.parent / f"{log.name}_bones.csv") as f:
+        r = csv.reader(f)
+        next(r)
+        data = np.array([[float(x) for x in row] for row in r])
+    return {int(fr) - f0: v.reshape(-1, 6) for fr, v in zip(data[:, 0], data[:, 1:])}
+
+
+@functools.cache
+def skeleton() -> tuple[dict[str, int], list[int]]:
+    """GTA player_two bone name -> index, and the parent index of each bone."""
+    bones = json.loads(SKELETON.read_text())["bones"]
+    return {b["name"]: b["index"] for b in bones}, [b["parent"] for b in bones]
+
+
+def lint_limits(path: Path = MSM2_LIMITS) -> dict:
+    return json.loads(path.read_text())["lint"]
+
+
+def msm2_states(host: str, states: dict) -> list[str]:
+    """The MSM2 states of msm2_limits that a host state is held to (camera_limits' mapping)."""
+    from sbs_diff import HOST_STATE
+    family = MSM2_FAMILY.get(host, ("HeroStateJumpLand",) if host == "gta" else ())
+    return [s for s in states if s == HOST_STATE.get(host) or s.startswith(family or ("\0",))]
+
+
+def pose_limit(host: str, pose_dps: dict, bone: str) -> float:
+    """The largest rate (deg/s) MSM2's clips of the host state's categories turn the bone."""
+    cats = POSE_CATEGORIES.get(host) or tuple(c for c in pose_dps if c != "other")
+    return max(pose_dps[c][bone] for c in cats if bone in pose_dps[c])
+
+
+def local_steps(bones: dict[int, np.ndarray], frames: list[int]) -> dict[int, np.ndarray]:
+    """Frame s -> the angle (deg) each POSE_BONES bone's parent-relative rotation turned from frame s - 1 to s."""
+    names, parent = skeleton()
+    idx = [names[b] for b in POSE_BONES]
+    fs = [s for s in frames if s in bones and s - 1 in bones]
+    pairs = sorted({g for s in fs for g in (s - 1, s)})
+    rot = {g: euler_matrices(bones[g][:, 3:6]) for g in pairs}
+    local = {g: np.stack([rot[g][parent[i]].T @ rot[g][i] if parent[i] >= 0 else rot[g][i] for i in idx]) for g in pairs}
+    return {s: np.degrees(np.arccos(np.clip((np.einsum("bij,bij->b", local[s], local[s - 1]) - 1) / 2, -1, 1))) for s in fs}
+
+
+def row_dt(r: dict) -> float:
+    return float(r["host_dt"] if r["host"] != "gta" else r["dt"])
+
+
+def ray_clearance(points: list[tuple[np.ndarray, float]]) -> list[tuple[float, int]]:
+    """For each (point, reach m): the distance to the nearest GTA collision surface within reach that is no floor (a
+    normal under FLOOR_NZ: rolls and lying poses sink into floors by design, a wall or a building is what the user saw
+    clipped; reach if none) and how many of 26 rays found a back face of such a surface first (the point is inside a
+    solid). tse_ray: the engine's collision world."""
+    dirs = [np.array(d) / np.linalg.norm(d) for d in itertools.product((-1, 0, 1), repeat=3) if any(d)]
+    lines = "".join(f"{p[0]:.4f} {p[1]:.4f} {p[2]:.4f} {q[0]:.4f} {q[1]:.4f} {q[2]:.4f} {RAY_FLAGS} 0\n"
+                    for p, reach in points for q in (p + d * reach for d in dirs))
+    out = subprocess.run([str(TSE_RAY), str(ROOT / "data/engine/cache"), str(ROOT / "data/engine/ipl_active.txt")],
+                         input=lines, capture_output=True, text=True, check=True).stdout.splitlines()
+    res = []
+    for i, (_, reach) in enumerate(points):
+        best, back = reach, 0
+        for o in out[i * len(dirs):(i + 1) * len(dirs)]:
+            if o.startswith("hit=1"):
+                kv = dict(x.split("=", 1) for x in o.split()[1:])
+                if abs(float(kv["normal"].split(",")[2])) < FLOOR_NZ:
+                    best, back = min(best, float(kv["t"]) * reach), back + (kv["back"] == "1")
+        res.append((best, back))
+    return res
+
+
+def runs(rows: list[int], length: int) -> list[int]:
+    """The first row of each stretch of at least `length` consecutive rows."""
+    out, start, prev = [], None, None
+    for s in sorted(rows):
+        if prev is None or s != prev + 1:
+            start = s
+        if s - start + 1 == length:
+            out.append(start)
+        prev = s
+    return out
+
+
+def lint(rows: dict[int, dict], bones: dict[int, np.ndarray], frames: list[int], path: Path = MSM2_LIMITS) -> dict:
+    """The user's feel complaints as checks on host rows, each a list of findings (empty = pass), limits from `path`:
+    camera_lag [row, state, eye to feet distance m, MSM2's largest in the state, "dist"]: the follow camera further from
+      the hero than MSM2's camera ever is in that state; [row, state, growth over LAG_ROWS host rows in a row, MSM2's largest, "grow"].
+    foot_slide [row, state, ground speed m/s, MSM2's largest in the state after ENTRY_ROWS rows, "speed"]: faster than
+      that for RUN rows, in a SLIDE_STATES state; [row, state, speed, feet-to-pelvis travel over speed, "legs"]: over
+      SLIDE_ROWS rows at SLIDE_V_MIN m/s or more, the feet move relative to the pelvis less than STRIDE_MIN of his travel.
+    pose_snap [row, state, worst bone, deg/s, limit, bones over]: a POSE_BONES bone's parent-relative rotation turns
+      SNAP_MARGIN times faster than MSM2's clips of the state (POSE_CATEGORIES, and of the state before for BLEND_ROWS
+      rows) turn its source joint.
+    hand_back_snap [row, "pose", worst bone, deg/s, limit, bones over]: the same on the two rows from a host -> GTA
+      hand-back, against the state before; [row, "speed", change m/s, limit]: the speed change over the hand-back against
+      MSM2's largest change into an on-foot state from the state before (ground_dv).
+    penetration [row, point, distance m, radius]: a BODY_RADIUS bone, or the camera eye (CAMERA_RADIUS_M), PEN_DEPTH_M
+      nearer than its radius to a GTA collision wall or prop (not a floor), or inside a solid, for 2 rows in a row."""
+    lim = lint_limits(path)
+    states, pose_dps = lim["states"], lim["pose_dps"]
+    host = [s for s in frames if s in rows and s - 1 in rows and rows[s]["host"] != "gta"]
+    names, _ = skeleton()
+    pos = lambda s: np.array([float(rows[s][k]) for k in "xyz"])  # noqa: E731
+    speed = lambda s: float(np.linalg.norm(pos(s) - pos(s - 1))) / row_dt(rows[s])  # noqa: E731
+    ground = lambda s: math.hypot(*(pos(s) - pos(s - 1))[:2]) / row_dt(rows[s])  # noqa: E731
+    # camera lag
+    lag = []
+    dist = {s: math.dist(camera_pose(rows, s)[0], pos(s) - [0, 0, PED_ORIGIN_M]) for s in host
+            if rows[s]["camera_written"] == "1"}
+    for s in dist:
+        hits = msm2_states(rows[s]["host"], states)
+        if not hits:
+            continue
+        top, grow = max(states[h]["dist_m"][0] for h in hits), max(states[h]["grow_m"][0] for h in hits)
+        if dist[s] > top:
+            lag.append([s, rows[s]["host"], round(dist[s], 2), round(top, 2), "dist"])
+        elif all(g in dist for g in range(s - LAG_ROWS, s)) and dist[s] - dist[s - LAG_ROWS] > grow:
+            lag.append([s, rows[s]["host"], round(dist[s] - dist[s - LAG_ROWS], 2), round(grow, 2), "grow"])
+    # foot slide
+    slide, since = [], {}
+    for s in sorted(host):
+        since[s] = since[s - 1] + 1 if s - 1 in since and rows[s - 1]["host"] == rows[s]["host"] else 0
+    over = [s for s in host if rows[s]["host"] in SLIDE_STATES and since[s] >= ENTRY_ROWS
+            and (hits := msm2_states(rows[s]["host"], states))
+            and ground(s) > max(states[h]["ground_v"][0] for h in hits)]
+    for s in runs(over, RUN):
+        hits = msm2_states(rows[s]["host"], states)
+        slide.append([s, rows[s]["host"], round(float(ground(s)), 1), round(max(states[h]["ground_v"][0] for h in hits), 1), "speed"])
+    feet = [names["SKEL_L_Foot"], names["SKEL_R_Foot"]]
+    pelvis = names["SKEL_Pelvis"]
+    stride = {s: max(np.linalg.norm((bones[s][f, :3] - bones[s][pelvis, :3]) - (bones[s - 1][f, :3] - bones[s - 1][pelvis, :3]))
+                     for f in feet) / row_dt(rows[s]) for s in host if s in bones and s - 1 in bones}
+    for s in host:
+        win = range(s - SLIDE_ROWS + 1, s + 1)
+        if rows[s]["host"] in SLIDE_STATES and since[s] >= SLIDE_ROWS - 1 and all(g in stride for g in win):
+            v, st = np.mean([speed(g) for g in win]), np.mean([stride[g] for g in win])
+            if v >= SLIDE_V_MIN and st < STRIDE_MIN * v:
+                slide.append([s, rows[s]["host"], round(float(v), 1), round(float(st / v), 2), "legs"])
+    # pose snap
+    steps = local_steps(bones, frames)
+    snaps = []
+    for s in host:
+        if s not in steps:
+            continue
+        # the MSM2 clips of this state and, just after a state change, of the one before
+        ago = next((k for k in range(BLEND_ROWS) if s - k - 1 in rows and rows[s - k - 1]["host"] != rows[s]["host"]), None)
+        prev = rows[s - ago - 1]["host"] if ago is not None else None
+        if prev == "gta":  # GTA's pose blending into the first traversal state is no MSM2 clip
+            continue
+        over = [(rate / limit, b, rate, limit) for b, a in zip(POSE_BONES, steps[s])
+                if (rate := a / row_dt(rows[s])) > SNAP_MARGIN * (limit := max(
+                    pose_limit(h, pose_dps, b) for h in (rows[s]["host"],) + ((prev,) if prev else ())))]
+        if over:
+            worst = max(over)
+            snaps.append([s, rows[s]["host"], worst[1], round(worst[2]), round(worst[3]), len(over)])
+    # hand-back snap
+    back = []
+    for b in (s for s in frames if s in rows and s - 1 in rows and rows[s]["host"] == "gta" and rows[s - 1]["host"] != "gta"):
+        before = rows[b - 1]["host"]
+        for s in (b, b + 1):
+            if s in steps:
+                over = [(rate / limit, bone, rate, limit) for bone, a in zip(POSE_BONES, steps[s])
+                        if (rate := a / row_dt(rows[s])) > SNAP_MARGIN * (limit := pose_limit(before, pose_dps, bone))]
+                if over:
+                    worst = max(over)
+                    back.append([s, "pose", worst[1], round(worst[2]), round(worst[3]), len(over)])
+        hits = msm2_states(before, lim["ground_dv"])
+        if hits and b + 1 in rows and b >= 2:
+            dv, top = abs(speed(b + 1) - speed(b - 1)), max(lim["ground_dv"][h][0] for h in hits)
+            if dv > top:
+                back.append([b, "speed", round(float(dv), 1), round(float(top), 1)])
+    # penetration
+    points = [(s, p, bones[s][names[p], :3], r) for s in host if s in bones for p, r in BODY_RADIUS.items()]
+    points += [(s, "camera", np.array(camera_pose(rows, s)[0]), CAMERA_RADIUS_M) for s in host
+               if rows[s]["camera_written"] == "1"]
+    found = [(s, p, d, r) for (s, p, _, r), (d, back_faces) in
+             zip(points, ray_clearance([(q, r) for _, _, q, r in points])) if r - d >= PEN_DEPTH_M or back_faces >= 4]
+    pen = []
+    for p in {f[1] for f in found}:
+        mine = {f[0]: f for f in found if f[1] == p}
+        pen += [[s, p, round(float(mine[s][2]), 2), mine[s][3]] for s in runs(list(mine), 2)]
+    c = {"camera_lag": lag, "foot_slide": slide, "pose_snap": snaps, "hand_back_snap": back, "penetration": sorted(pen)}
+    c["pass"] = not any(c.values())
     return c
 
 
@@ -403,3 +641,20 @@ def contact_sheet(video: Path, n_frames: int, out: Path) -> None:
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-vf",
                     f"select='{picks}',scale=640:-2,tile=3x3", "-frames:v", "1", "-fps_mode", "passthrough", str(out)],
                    check=True)
+
+
+if __name__ == "__main__":
+    import sys
+    if sys.argv[1] != "lint":
+        raise SystemExit("usage: feelcheck.py lint <gta session dir> <cfg> [msm2_limits.json]")
+    gdir, name = Path(sys.argv[2]), sys.argv[3]
+    f0 = json.loads((gdir / f"sbs_{name}.json").read_text())["padscript_start"]["frame"]
+    rows, _ = load(gdir / f"sbs_{name}", f0)
+    result = lint(rows, load_bones(gdir / f"sbs_{name}", f0), sorted(s for s in rows if s >= 0),
+                  Path(sys.argv[4]) if len(sys.argv) > 4 else MSM2_LIMITS)
+    for check, found in result.items():
+        if check != "pass":
+            print(f"{check}: {len(found)}")
+            for r in found[:6]:
+                print("   ", r)
+    print("pass" if result["pass"] else "FAIL")

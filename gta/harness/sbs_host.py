@@ -1548,6 +1548,7 @@ CAPTURE_SHOWN_MIN = 0.95  # video frames over the window's span per row
 def script_checks(gdir: Path, name: str, meta: dict, ss: list[int]) -> dict:
     """feelcheck's checks on the window's host frames, rows keyed by script frame."""
     rows, root = feelcheck.load(gdir / f"sbs_{name}", meta["padscript_start"]["frame"])
+    bones = feelcheck.load_bones(gdir / f"sbs_{name}", meta["padscript_start"]["frame"])
     entry = seeded_entry(meta)
     if entry:
         start = entry[0]
@@ -1555,15 +1556,21 @@ def script_checks(gdir: Path, name: str, meta: dict, ss: list[int]) -> dict:
         # the checks; no camera/root step may be hidden inside the traversal segment.
         rows = {s: r for s, r in rows.items() if s >= start}
         root = {s: r for s, r in root.items() if s >= start}
+        bones = {s: b for s, b in bones.items() if s >= start}
     # The rows logged after the shown window (run's landing tail) complete a late hand-back's landing window.
     ss = ss + [s for s in sorted(rows) if s > ss[-1]]
-    raw = feelcheck.checks(rows, root, ss)
+    # feel lint (camera lag, foot slide, pose and hand-back snaps, penetration) against MSM2's limits; part of "pass"
+    lint = feelcheck.lint(rows, bones, ss)
+
+    def labeled(c: dict) -> dict:
+        return c | {"lint": lint, "pass": c["pass"] and lint["pass"]}
+    raw = labeled(feelcheck.checks(rows, root, ss))
     sys.path.insert(0, str(ROOT / 'harness'))
     from presentation import native_video_map
     if native_video_map(ROOT / meta['msm2']) is None:
         return raw
     # The measured native Primary view is final; pair it with the proven host command/display stage.
-    displayed = feelcheck.checks(rows, root, ss, camera_source='displayed')
+    displayed = labeled(feelcheck.checks(rows, root, ss, camera_source='displayed'))
     displayed['camera_source'] = 'actual SET_CAM / next GET_FINAL; GTA getter on hand-back'
     displayed['raw_follow_checks'] = raw
     return displayed

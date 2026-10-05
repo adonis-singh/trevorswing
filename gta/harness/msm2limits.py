@@ -12,8 +12,17 @@ actor is the clip's own (kick_2rh_pull faces the camera in MSM2 too, lead 10-02 
 on its entity facing; the clip and phase are sbs_diff's to compare.
 
   msm2limits.py <test set dir>              every session in tests/testset.txt -> data/gta/msm2_limits.json
+  msm2limits.py lint <test set dir>         adds the "lint" limits (feelcheck.lint) to data/gta/msm2_limits.json
   msm2limits.py camera <session> <out>      one recording's per-frame camera (run through tools/heavy.sh)
   msm2limits.py facing <session> <out> [graph dir]  one recording's swing facing; optional retained graph metadata
+
+Lint limits (feelcheck.lint), per MSM2 hero state: the largest distance from the follow camera's eye to the hero's feet
+(dist_m) and the largest growth of it over LAG_ROWS frames (grow_m), the largest ground speed after the state's first
+ENTRY_ROWS frames (ground_v), all on the recordings' export and camera csv; per state, the largest change of the hero's
+speed from one frame to the next where it changes into an on-foot state (ground_dv: MSM2 has no hand-back to GTA's ped
+on foot, this is the nearest thing). Pose, per clip category of data/msm2/anim (the hero clips by the bake's own
+categories): per GTA bone of anim/bonemap.tsv, the largest rate (deg/s) its MSM2 source joint's parent-relative
+rotation turns anywhere in a non-additive clip of the category (pose_dps).
 """
 import csv
 import json
@@ -32,6 +41,7 @@ import graph_trace  # on sys.path through sbs_host
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "data/gta/msm2_limits.json"
 SWING_TIME = 0xE47DA57F
+ON_FOOT = ("HeroStateIdle", "HeroStateRun", "HeroStateAlertedIdle")  # what GTA's ped is after a hand-back
 
 
 def camera(sdir: Path, out: Path) -> None:
@@ -92,15 +102,21 @@ def session_facing(sdir: Path) -> list[dict]:
     return list(csv.DictReader(open(out)))
 
 
-def session_steps(sdir: Path) -> list[tuple[str, int, float, float, float | None]]:
-    """(state, frame, offset step m, view step deg, feelcheck.cut_excess or None) for each script frame whose camera and
-    the one before it are known (the excess needs the two before)."""
+def session_inputs(sdir: Path) -> tuple[dict[int, dict], dict[int, dict], int]:
+    """The recording's export rows and camera csv rows by recording frame, and its script start frame (the files
+    session_steps reads, written through tools/heavy.sh when missing)."""
     export, s0 = sbs_host.msm2_export(sdir)
     camf = sbs_host.SCRATCH / f"{export.stem.removesuffix('_game')}_camera.csv"
     if not camf.exists():
         subprocess.run([sbs_host.HEAVY, sys.executable, __file__, "camera", str(sdir), str(camf)], check=True)
-    hero = {int(r["frame"]): r for r in csv.DictReader(open(export))}
-    cam = {int(r["frame"]): r for r in csv.DictReader(open(camf))}
+    return ({int(r["frame"]): r for r in csv.DictReader(open(export))},
+            {int(r["frame"]): r for r in csv.DictReader(open(camf))}, s0)
+
+
+def session_steps(sdir: Path) -> list[tuple[str, int, float, float, float | None]]:
+    """(state, frame, offset step m, view step deg, feelcheck.cut_excess or None) for each script frame whose camera and
+    the one before it are known (the excess needs the two before)."""
+    hero, cam, s0 = session_inputs(sdir)
     out = []
     for f in sorted(cam):
         if f <= s0 or f - 1 not in cam or not hero.get(f, {}).get("state") or f + 1 not in hero:
@@ -117,6 +133,71 @@ def session_steps(sdir: Path) -> list[tuple[str, int, float, float, float | None
             cut = feelcheck.cut_excess(eye, ped)
         out.append((hero[f]["state"], f - s0, math.hypot(*off), ang, cut))
     return out
+
+
+def session_lint(sdir: Path) -> tuple[dict[str, dict[str, float]], list[tuple[str, float, int]]]:
+    """Per state: dist_m, grow_m and ground_v maxima (see the module docstring) over the recording's script frames; and
+    (state before, change of the speed, script frame) at each frame the state changes into an on-foot state."""
+    hero, cam, s0 = session_inputs(sdir)
+    dist = {f: math.dist([float(c[k]) for k in ("ex", "ey", "ez")], [float(hero[f + 1][k]) for k in ("px", "py", "pz")])
+            for f, c in cam.items() if f > s0 and hero.get(f + 1, {}).get("px")}
+    speed = {f: [float(r[k]) for k in ("vx", "vy", "vz")] for f, r in hero.items() if f >= s0 and r["vx"] and r["state"]}
+    out: dict[str, dict[str, float]] = {}
+    changes, since = [], 0
+    for f in sorted(speed):
+        state = hero[f]["state"]
+        since = since + 1 if f - 1 in speed and hero[f - 1]["state"] == state else 0
+        lim = out.setdefault(state, {"dist_m": 0.0, "grow_m": 0.0, "ground_v": 0.0})
+        if f in dist:
+            lim["dist_m"] = max(lim["dist_m"], dist[f])
+            if f - feelcheck.LAG_ROWS in dist:
+                lim["grow_m"] = max(lim["grow_m"], dist[f] - dist[f - feelcheck.LAG_ROWS])
+        if since >= feelcheck.ENTRY_ROWS:
+            lim["ground_v"] = max(lim["ground_v"], math.hypot(speed[f][0], speed[f][2]))
+        if since == 0 and f - 1 in speed and state in ON_FOOT:
+            changes.append((hero[f - 1]["state"], math.dist(speed[f], speed[f - 1]), f - s0))
+    return out, changes
+
+
+def pose_rates() -> dict[str, dict[str, float]]:
+    """clip category -> GTA bone -> the largest rate (deg/s) of its MSM2 source joint's local rotation in the category's
+    non-additive clips (data/msm2/anim/<hero>/<category>/<clip>.npz, assets/extract_anims.py)."""
+    bonemap = [l.rstrip("\n").split("\t") for l in open(ROOT / "anim/bonemap.tsv") if not l.startswith("#")][1:]
+    source = {r[0]: r[1] for r in bonemap if r[0] in feelcheck.POSE_BONES}
+    rates: dict[str, dict[str, float]] = {}
+    for path in sorted((ROOT / "data/msm2/anim").glob("*/*/*.npz")):
+        clip = np.load(path)
+        if int(clip["flags"]) & 0x40 or len(clip["rot"]) < 2:  # additive clips are deltas
+            continue
+        q = clip["rot"].astype(float)
+        step = np.degrees(2 * np.arccos(np.clip(np.abs(np.einsum("fjk,fjk->fj", q[1:], q[:-1])), 0, 1))) * float(clip["fps"])
+        joint = {n: i for i, n in enumerate(clip["joint_names"])}
+        cat = rates.setdefault(path.parent.name, {})
+        for bone, src in source.items():
+            if src in joint:
+                cat[bone] = max(cat.get(bone, 0.0), float(step[:, joint[src]].max()))
+    return rates
+
+
+def lint_main(testset: Path) -> None:
+    sessions = [l.strip() for l in open(ROOT / "tests/testset.txt") if l.strip() and not l.startswith("#")]
+    states: dict[str, dict] = {}
+    dv: dict[str, list] = {}
+    for name in sessions:
+        per_state, changes = session_lint(testset / name.removeprefix("testset/"))
+        for state, m in per_state.items():
+            lim = states.setdefault(state, {k: [0.0, None] for k in m})
+            for k, v in m.items():
+                if v > lim[k][0]:
+                    lim[k] = [v, name]
+        for before, v, f in changes:
+            if v > dv.setdefault(before, [0.0, None, 0])[0]:
+                dv[before] = [v, name, f]
+        print(name, flush=True)
+    data = json.loads(OUT.read_text())
+    data["lint"] = {"testset": testset.resolve().name, "states": states, "ground_dv": dv, "pose_dps": pose_rates()}
+    OUT.write_text(json.dumps(data, indent=1) + "\n")
+    print(f"wrote {OUT} lint: {len(states)} states, {len(data['lint']['pose_dps'])} clip categories")
 
 
 def main(testset: Path) -> None:
@@ -151,5 +232,7 @@ if __name__ == "__main__":
         facing(Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]) if len(sys.argv) > 4 else graph_trace.GRAPH)
     elif sys.argv[1] == "camera":
         camera(Path(sys.argv[2]), Path(sys.argv[3]))
+    elif sys.argv[1] == "lint":
+        lint_main(Path(sys.argv[2]))
     else:
         main(Path(sys.argv[1]))
