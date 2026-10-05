@@ -11,6 +11,7 @@ difftest(wallrun_topmount_replay wallrun_topmount_replay.cpp)
 difftest(wallrun_animentry_replay wallrun_animentry_replay.cpp)
 difftest(wallrun_cornersling_replay wallrun_cornersling_replay.cpp)
 difftest(wallrun_rangedentry_replay wallrun_rangedentry_replay.cpp)
+difftest(wallrun_assist_replay wallrun_assist_replay.cpp)
 
 # Oracle: the original helpers from Spider-Man2.exe against the port on random inputs (needs the game files).
 difftest(wallrun_oracle wallrun_oracle.cpp)
@@ -53,6 +54,8 @@ difftest(wallrun_cornersling_oracle wallrun_cornersling_oracle.cpp)
 target_link_libraries(wallrun_cornersling_oracle PRIVATE swingoracle)
 difftest(wallrun_rangedentry_oracle wallrun_rangedentry_oracle.cpp)
 target_link_libraries(wallrun_rangedentry_oracle PRIVATE swingoracle)
+difftest(wallrun_assist_oracle wallrun_assist_oracle.cpp)
+target_link_libraries(wallrun_assist_oracle PRIVATE swingoracle)
 set(TS_HOST ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host)
 difftest(wallrun_contour_oracle wallrun_contour_oracle.cpp ${TS_HOST}/contour.cpp)
 target_link_libraries(wallrun_contour_oracle PRIVATE swingoracle)
@@ -74,7 +77,7 @@ find_program(WALLRUN_FIXTURE_PYTHON NAMES python python3
 add_test(NAME wallrun_box_ledge COMMAND ${WALLRUN_FIXTURE_PYTHON}
          ${CMAKE_CURRENT_SOURCE_DIR}/gen_box_ledge.py ${CMAKE_CURRENT_BINARY_DIR})
 set_tests_properties(wallrun_box_ledge PROPERTIES FIXTURES_SETUP wallrun_box)
-add_test(NAME wallrun_host COMMAND wallrun_host ${PROJECT_SOURCE_DIR}/data/gta/tuning/wallrun.tswr7
+add_test(NAME wallrun_host COMMAND wallrun_host ${PROJECT_SOURCE_DIR}/data/gta/tuning/wallrun.tswr8
          ${PROJECT_SOURCE_DIR}/data/gta/tuning/buttons.tbc ${CMAKE_CURRENT_BINARY_DIR}/wallrun_box.tslp
          ${CMAKE_CURRENT_BINARY_DIR}/wallrun_overhang.tslp ${CMAKE_CURRENT_BINARY_DIR}/wallrun_low.tslp
          ${PROJECT_SOURCE_DIR}/data/anim/graph ${PROJECT_SOURCE_DIR}/data/gta/tuning/camera.tct5

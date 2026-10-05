@@ -801,6 +801,67 @@ testset.1002-0256 (falls_landings, low_swings). Processor 0xb24c440 (vtable: vf1
 - Oracle tests/wallrun/wallrun_rangedentry_oracle.cpp: every function above against the exe, 1,000,000 cases, 30 M
   checks, 0 mismatches; 9 of 9 mutants caught (the transition's dot order needs its exact 0.25 gate cases).
 
+## WallRunSteeringAssistant 0xb1f4dc0 (ported, port/wallrun/assist.cpp, exe oracle; hosted in msm2host/wallrun.cpp)
+
+Hero component (0x378 bytes, registered by 0x109460; layout msm2::WallRunSteeringAssistant in wallrun_layout.h). The
+wall run reads its pull through 0xf656a0 (f364, dir, f35c, f360) and VolAngle reads f36c / f370; the side step
+record 0xf65510 reads its candidates.
+- ClassInfo phase table: phase 0 0xf64e80 (per enabled component: +0x36c = 1e30, collect 0xf65b80, out of phase 0
+  0x29ba130(this, 1) when +0x374 is clear), phase 3 0xf64f10 (+0x370 = 1e30, +0x374 = HeroMacroState vf+0x60(4);
+  clear: 0x29ba130(this, 8) and no candidates; set: 0xf66080, 0xf65150, 0xf65770). vf0 0xf64d70 resets it (+0x368
+  untouched); the wake 0xf65ad0 (HeroMacroState vf10 0xf1b350 with bit 4 new; its vf11 does not touch it) sets +0x374
+  and schedules phases 0 and 3 (0x29ba9f0).
+- Frame order (testset wallrun_assist_replay): phase 0 runs before the hero states and phase 3 after them. Every read
+  from the wall run's Motion sees nothing issued (+0x368 clear) and either the collect's records with the pull
+  computed from them or the cleared block; the copy 0xf66080 made is the wall run driver after the previous frame's
+  batch 0x1423230.
+- 0xf66080: from the actor's HeroStateWallRunMoveLocal its +0x24c / +0x35c (the hooked driver's +0x240 / +0x350,
+  l_vel_dir / l_normal, on every recorded read) into +0xac / +0x88; flat normal +0x94 = (x, 0, z) normalized
+  (max-abs scale, then 1 / sqrt(z z + x x), only with the scale above 0); dir +0xa0 = (-flat z, 0, flat x) normalized
+  the same way; then the actor matrix (identity 0xa019980 without one) into +0x48.
+- 0xf65150: candidates from the sphere database 0x99e9e78 within 10 m of Driver_ActorPosition (at most 16): an
+  entry's box (shape [payload +0x10][0], type +0x5f == 2: rows +0x00 / +0x20, centre +0x30, half sizes +0x50 / +0x54 /
+  +0x58) with |local x| <= half x + 1 (strictly below: f370 = min(f370, hero y - box top) when that is above -0.5),
+  |local z| <= 0.2 + half z and the box bottom at or above the hero: {handle, half x, local x, bottom - hero y}. Then,
+  with TM +0x7ff bit 5 (0x1138980), f370 = min(min(0x35139b0(mover), mover +0x6e0), f370). The same database feeds
+  TryAnimToVaultable's inputs (0x1144410 / 0x1143a30 / 0x1145020); no recorded read had a candidate.
+- 0xf65770: clears +0x1bc..+0x367, then 13 sphere sweeps 20 m straight up, radius HeroMoverManager +0xd98 - 0.01,
+  request type 3 without the hero's actor, collision type 2: from base = hero position + HMM capsule lift +0xd24 +
+  (0, 1, 0), and from base -/+ dir * i * 0.11666667 (i = 1..6, the minus sweep first) into +0x29c / +0x1dc + 0x20 (i -
+  1); +0x368 = 1.
+- 0xf65b80: without +0x368 clears +0x1bc..+0x367. Else +0x368 = 0, reads the 13 results (0xf65b00 for the up sweep,
+  then minus and plus per i), f364 = 0, f35c = 100 (up hit: its y - hero y), f360 = 0. Per side and i, for a hit at
+  height d above the hero: weight max(w, (0.7 - (i-1) k) (1 - sat((d - 4) / 8))), f36c = min(f36c, d), nearest =
+  min(d, nearest), and the side's gap i k once d > max(f36c + 6, 10) while unset; a miss sets the gap when it is unset
+  or the last hit opened it. With the up hit: no gap on either side: none; the plus side's gap smaller: f364 =
+  max(gap+ + 0.1, w-), f360 = nearest-; else f364 = -max(gap- + 0.1, w+), f360 = nearest+. Without it: f364 = w- with
+  f360 = nearest- when only the minus side weighs, else -w+ with nearest+.
+- Oracle tests/wallrun/wallrun_assist_oracle.cpp: the phase batches, vf0 and the wake against the exe (engine calls
+  stubbed, 0x35139b0 real), 200,000 cases each, 1,600,000 checks (component bytes and call log), 0 mismatches;
+  mutants 16/22, the 6 survivors equivalent (NaN-free operand orders: the side weight is never NaN or negative, the
+  gaps are never NaN). Recorded: wallrun_assist_replay, testset.1004-0159 (34 sessions, 26 with wall runs): 152,251
+  checks, 0 mismatches.
+- Host: HostWallRun runs phase 0 in hunterFrame and phase 3 in probeFrame on World::sweep (resolved at issue,
+  collected the next frame), wakes it when the probe's wall state (macro bit 4) turns on, no database entries.
+  STAND-IN: HeroMoverManager's lifts are not hosted; the host mover's capsule offset and radius stand in for +0xd24
+  and +0xd98 (recorded: 0.39999995 / 0.39999998 and lifts up to 0.45 m in wall states).
+
+## TryAnimToVaultable TM +0x618 0x112a780 (not ported; unreachable in Los Santos)
+
+Called by the wall run's and ToLedge's CheckTransitions. False with TM +0x7c0 bit 26. Path 1: the targeting's vault
+target (HeroTraversalTargeting +0x14474, valid +0x14489, 0x1148940) with TM +0x7d0 bit 8 clear and vel_dir.y >= 0.3:
+a HeroStateWallRunAnimToVaultable 0xb25d2a0 request (0x1cfce1dd). Path 2: the wall vault sweep's clear result
+(+0x14458 query, 0x11488f0: Coll_GetResult once per issue, +0x1446d) toward its candidate +0x1445c..+0x14470: HTM
+vf148 TransitionZipToPointLaunch (1, 1, 1) when +0x18 and the facing dot > -0.1, else at a dot >= 0.3 a
+HeroStateWallRunSyncRelativeAnim 0xb25f3c0 request (ctor 0x142f120, clip 0xd4dc9573 / 0xd0fc60a4 / 0xa706b9fc /
+0xd6c66c23). Both inputs come only from the sphere database 0x99e9e78: the issue 0x11512e0 clears +0x1446c..+0x1446e
+every frame, then 0x1145020 / 0x1143a30 (the wall vault candidate, the only writers of +0x1446c, which gates the
+sweep IssueWallVaultCollision) and 0x1144410 (the target, clearing +0x14489 first) query it. With no entries the
+target and the query stay invalid and the function returns false, which the host answers (Los Santos has none of
+the database's level boxes). In the test set every recorded call returned false (wrx_tm_vault, wrtlx_vault), no
+session entered SyncRelativeAnim or AnimToVaultable, and no steering assistant read had a candidate from the same
+database.
+
 ## Wall probe object W = cache+0x290
 
 Probe records at `W+0x38c + 0x38*i` (0xf50b40 clamps i to 0..23): `+0x18` normal, `+0x28` flags, `+0x30`
@@ -830,7 +891,8 @@ hunt's side rays sit on ray 0 and fan A (clearance > 2) is never issued.
   0x1427500 and 0x1427620 not called.
 - `dev/wallrun-dev6` (wallrun.spec with the receiver hooks wr_recv, wr_ranim, wrx_c590, wrx_volfaces, wr_move;
   same pad): 3,960 frames, 538 Motion frames, 14 OnEnter calls, 11 entries, 391 TransitionJump calls (4 jumps).
-  The reference for wallrun_replay and the host snapshot data/gta/tuning/wallrun.tswr7.
+  The reference for wallrun_replay and the host snapshot data/gta/tuning/wallrun.tswr8 (TSWR0007 without the
+  assistant component, now hosted).
 - `dev/wallrun-dev7` (wallrun.spec at f34868c with the wrj_* jump hooks): one HeroStateWallRunJump (26 frames, 123
   TransitionWallRunJump calls with the ledge ok, 3 top crest tries). The reference for wallrun_jump_replay and the
   jump part of the host snapshot (wallrun_tuning.py dev/wallrun-dev6 dev/wallrun-dev7; dev5's configs differ from

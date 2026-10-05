@@ -37,8 +37,9 @@
 // order.
 // From a wall crawl (HostWallCrawl runs HeroStateWallCrawlToWallRun): requestFromCrawl() is the crawl's
 // TransitionWallRun, probeBasis() / probeWall() are that state's probe calls, reenter() is its vf22.
-// The hunter and the probe run every frame (hunterFrame() before the states, probeFrame() after them); their
-// queries resolve at issue time over World::sweep and are read on a later frame, as in MSM2. The driver, its
+// The hunter and the probe run every frame (hunterFrame() before the states, probeFrame() after them), and so do the
+// steering assistant's (msm2/wallrun_assist.h) phase 0 collect and phase 3 issue; their queries resolve at issue time
+// over World::sweep and are read on a later frame, as in MSM2. The driver, its
 // OnEnter request, the receiver state, the mover and the configs come from a snapshot of MSM2 recordings
 // (gta/plugin/tools/wallrun_tuning.py). The clips, their events and ranges, times and rates are the hero's anim
 // graph (SwingAnim::heroGraph()), driven by the receiver's animation part 0x1420730 and the jump's clip calls.
@@ -46,8 +47,8 @@
 // What MSM2's engine answered inside these functions on the dev/wallrun sessions is answered the same way here:
 // no override volumes, lane markups, side-step records, character contacts or assist mode; the hero bytes
 // +0xa0/+0xa8 1/0; the SSM byte +0xe38 0; the wall entity has no transform (the wall frame is the identity). Not
-// MSM2 here (each marked STAND-IN in wallrun.cpp): the steering assistant pull (its +0x364 is 0), the event
-// WallRunOnEvent 0xd6f66c29 (not posted), the in-phase test 0x3673dc0 (false), the HeroMoverManager velocity (zero),
+// MSM2 here (each marked STAND-IN in wallrun.cpp): the HeroMoverManager lifts the steering assistant reads (the
+// host mover's capsule), the event WallRunOnEvent 0xd6f66c29 (not posted), the HeroMoverManager velocity (zero),
 // the camera, sounds and the ability lock bookkeeping beyond WallRunHost::lock; in the jump the MSM2 mover attach; in ToLedge the mover attach, the
 // HeroMoverManager feet, the camera hint and the probe's basis (inactive); in Idle the same and the mover's first
 // bytes (the jump's base, zeros). The exits to states the host does not run (ledge, vault, anim to vaultable, wall run anim entry, corner sling, lane jumps, launch, vent, tunnel,
@@ -108,7 +109,6 @@ struct WallRunTuning {
     std::map<uint8_t, msm2::WallRunAngleConfig> angle;   // by sel
     std::map<int, msm2::wallrun::WallRunEngageConfig> engage;  // 0 standard, 1 swing, 2 wingsuit
     msm2::wallrun::WallJumpConfig jump;
-    msm2::WallRunSteeringAssistant assistant;
     float refreshPeriod;
     uint32_t jumpTypeId;
     alignas(16) msm2::wallrun::WallRunJumpLocal jumpDrv;
@@ -285,6 +285,7 @@ public:
     HostWallHunter& hunter();
     WallProbeWorld& probeWorld();
     const HostWallProbe& probe() const;
+    const msm2::WallRunSteeringAssistant& assistant() const;
     const WallRunTuning& tuning() const;
 
 private:

@@ -31,16 +31,44 @@ struct WallRunMover {  // 0x460 bytes, MoverStandard (cache+0xf8)
   uint8_t grounded;  // +0x45d 0x142a110
   uint8_t pad_45e[0x2];
 };
-struct WallRunSteeringAssistant {  // 0x374 bytes, component 0xb1f4dc0
-  uint8_t pad_0[0xa0];
-  Vec3 dir;  // +0xa0 pull direction (negated when f364 < 0)
-  uint8_t pad_ac[0x2b0];
-  float f35c;  // +0x35c 0xf656a0 out 3
-  float f360;  // +0x360 0xf656a0 out 4
+struct WallRunAssistCandidate {  // 0x10 bytes, side-step candidate (0xf65150)
+  uint32_t handle;  // +0x0 entity handle (index +8 & 0x7ff << 20 | serial +0xc & 0xfffff)
+  float half_width;  // +0x4 the box's +0x50
+  float local_x;  // +0x8 the hero's offset along the box's first axis
+  float below;  // +0xc box bottom (centre y - its +0x54) above the hero
+};
+struct WallRunAssistSweep {  // 0x20 bytes, clearance sweep (0xf65770 issue, 0xf65b80 collect)
+  uint32_t handle;  // +0x0 Coll_IssueSweep handle
+  Vec3 pos;  // +0x4 hit position (0x2bf1a40), zero without a hit
+  Vec3 normal;  // +0x10 hit normal (0x2bf1960), zero without a hit
+  uint8_t hit;  // +0x1c
+  uint8_t pad_1d[0x3];
+};
+struct WallRunSteeringAssistant {  // 0x378 bytes, component 0xb1f4dc0
+  uint8_t pad_0[0x10];
+  uint64_t actor;  // +0x10 component actor
+  uint8_t pad_18[0xd];
+  uint8_t batch_flags;  // +0x25 bit 0 enabled, bit 1 off: the phase batches skip the component
+  uint8_t pad_26[0x22];
+  Mat4 actor_xf;  // +0x48 0xf66080: the actor's matrix (identity 0xa019980 without one)
+  Vec3 normal;  // +0x88 0xf66080: HeroStateWallRunMoveLocal +0x35c
+  Vec3 flat_normal;  // +0x94 0xf66080: normal's (x, 0, z), normalized
+  Vec3 dir;  // +0xa0 0xf66080: (-flat z, 0, flat x) normalized; the pull direction (negated when f364 < 0)
+  Vec3 vel_dir;  // +0xac 0xf66080: HeroStateWallRunMoveLocal +0x24c
+  WallRunAssistCandidate cand[16];  // +0xb8 0xf65150, from the sphere database 0x99e9e78
+  uint32_t cand_count;  // +0x1b8
+  WallRunAssistSweep up;  // +0x1bc straight up from the hero
+  WallRunAssistSweep plus[6];  // +0x1dc up from the hero + dir * i * 0.11666667
+  WallRunAssistSweep minus[6];  // +0x29c up from the hero - dir * i * 0.11666667
+  float f35c;  // +0x35c 0xf656a0 out 3: the up sweep's hit height above the hero, 100 without
+  float f360;  // +0x360 0xf656a0 out 4: the nearest hit height on the pulled side
   float f364;  // +0x364 signed pull amount; |f364| <= 1e-4: none
-  uint8_t pad_368[0x4];
-  float f36c;  // +0x36c 0xf65690
-  float f370;  // +0x370 0xf65680
+  uint8_t issued;  // +0x368 0xf65770 issued sweeps for the next collect
+  uint8_t pad_369[0x3];
+  float f36c;  // +0x36c 0xf65690: lowest side hit height above the hero (1e30 none)
+  float f370;  // +0x370 0xf65680: least height of the hero over a box top (above -0.5) or, with TM +0x7ff bit 5, the ground (1e30 none)
+  uint8_t active;  // +0x374 HeroMacroState vf+0x60(4) at phase 3; the wake 0xf65ad0 sets it
+  uint8_t pad_375[0x3];
 };
 struct WallRunProbeRecord {  // 0x38 bytes, wall probe sample
   uint8_t pad_0[0x18];
@@ -350,18 +378,42 @@ static_assert(offsetof(WallRunStateValue, flags) == 0x2);
 static_assert(offsetof(WallRunStateValue, time) == 0x4);
 static_assert(offsetof(WallRunStateValue, handle) == 0x8);
 static_assert(sizeof(WallRunStateValue) == 0xc);
+static_assert(offsetof(WallRunMover, f70) == 0x70);
 static_assert(offsetof(WallRunMover, f78) == 0x78);
 static_assert(offsetof(WallRunMover, flags154) == 0x154);
 static_assert(offsetof(WallRunMover, ground_normal) == 0x3f4);
 static_assert(offsetof(WallRunMover, grounded) == 0x45d);
 static_assert(sizeof(WallRunMover) == 0x460);
+static_assert(offsetof(WallRunAssistCandidate, handle) == 0x0);
+static_assert(offsetof(WallRunAssistCandidate, half_width) == 0x4);
+static_assert(offsetof(WallRunAssistCandidate, local_x) == 0x8);
+static_assert(offsetof(WallRunAssistCandidate, below) == 0xc);
+static_assert(sizeof(WallRunAssistCandidate) == 0x10);
+static_assert(offsetof(WallRunAssistSweep, handle) == 0x0);
+static_assert(offsetof(WallRunAssistSweep, pos) == 0x4);
+static_assert(offsetof(WallRunAssistSweep, normal) == 0x10);
+static_assert(offsetof(WallRunAssistSweep, hit) == 0x1c);
+static_assert(sizeof(WallRunAssistSweep) == 0x20);
+static_assert(offsetof(WallRunSteeringAssistant, actor) == 0x10);
+static_assert(offsetof(WallRunSteeringAssistant, batch_flags) == 0x25);
+static_assert(offsetof(WallRunSteeringAssistant, actor_xf) == 0x48);
+static_assert(offsetof(WallRunSteeringAssistant, normal) == 0x88);
+static_assert(offsetof(WallRunSteeringAssistant, flat_normal) == 0x94);
 static_assert(offsetof(WallRunSteeringAssistant, dir) == 0xa0);
+static_assert(offsetof(WallRunSteeringAssistant, vel_dir) == 0xac);
+static_assert(offsetof(WallRunSteeringAssistant, cand) == 0xb8);
+static_assert(offsetof(WallRunSteeringAssistant, cand_count) == 0x1b8);
+static_assert(offsetof(WallRunSteeringAssistant, up) == 0x1bc);
+static_assert(offsetof(WallRunSteeringAssistant, plus) == 0x1dc);
+static_assert(offsetof(WallRunSteeringAssistant, minus) == 0x29c);
 static_assert(offsetof(WallRunSteeringAssistant, f35c) == 0x35c);
 static_assert(offsetof(WallRunSteeringAssistant, f360) == 0x360);
 static_assert(offsetof(WallRunSteeringAssistant, f364) == 0x364);
+static_assert(offsetof(WallRunSteeringAssistant, issued) == 0x368);
 static_assert(offsetof(WallRunSteeringAssistant, f36c) == 0x36c);
 static_assert(offsetof(WallRunSteeringAssistant, f370) == 0x370);
-static_assert(sizeof(WallRunSteeringAssistant) == 0x374);
+static_assert(offsetof(WallRunSteeringAssistant, active) == 0x374);
+static_assert(sizeof(WallRunSteeringAssistant) == 0x378);
 static_assert(offsetof(WallRunProbeRecord, normal) == 0x18);
 static_assert(offsetof(WallRunProbeRecord, flags) == 0x28);
 static_assert(offsetof(WallRunProbeRecord, dist) == 0x30);

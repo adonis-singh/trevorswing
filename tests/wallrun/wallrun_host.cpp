@@ -23,7 +23,7 @@
 // tenth run takes the ToLedge overhang with a face 2 m back above it: HeroStateWallRunAnimEntry climbs onto that face
 // and back into the wall run. An eleventh runs along a face to its side edge 8 m away and pushes the stick into the
 // face as the wall ends: HeroStateWallRunCornerSling swings the hero around the corner and jumps.
-// Usage: wallrun_host <tuning .tswr7> <buttons .tbc> <box ledge .tslp> <overhang ledge .tslp> <low ledge .tslp>
+// Usage: wallrun_host <tuning .tswr8> <buttons .tbc> <box ledge .tslp> <overhang ledge .tslp> <low ledge .tslp>
 //        <hero graph dir> <camera .tct5> <high_swings.tst> <webline.tswl2>
 //        (the ledge files from tests/wallrun/gen_box_ledge.py, the graph from data/anim/graph)
 #include <stdexcept>
@@ -245,7 +245,7 @@ Mat4 heroMatrix(const Vec3& p, const Vec3& fwd) {
 
 struct Run {
   int startFrame = -1, exitFrame = -1, wallFrames = 0, farFrames = 0;
-  float startY = 0, topY = 0, maxZ = -1e30f, minZ = 1e30f;
+  float startY = 0, topY = 0, maxZ = -1e30f, minZ = 1e30f, minX = 1e30f, maxX = -1e30f;
   int ledgeFrame = -1, ledgeFrames = 0;  // wall run frames with contour 1's result ok
   float ledgeHeroY = 0;
   Vec3 ledgePos{};
@@ -254,6 +254,10 @@ struct Run {
   float jumpY0 = 0, jumpY1 = 0;
   bool reentered = false;  // the jump ended back in the wall run
   int toLedgeFrame = -1, toLedgeFrames = 0;
+  // The steering assistant as the wall run's Motion reads it (after phase 0): frames in the wall run at phase 0, those
+  // whose collect had sweeps, with the up sweep hitting, with a pull; the least up-sweep hit height above the hero.
+  int assistFrames = 0, assistCollected = 0, assistUpHits = 0, assistPulls = 0;
+  float assistUpMin = 1e30f;
   // HeroStateWallRunAnimEntry: first frame, frames in it, its layer 0 class, whether it re-entered the wall run, the
   // hero's position when it left.
   int animEntryFrame = -1, animEntryFrames = 0;
@@ -386,6 +390,14 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
     hin.tracker76f = 0x20;
     hin.tracker104 = h.info104, hin.tracker110 = h.info110;
     if (!(s.seeded && i == 0)) wr.hunterFrame(hin, {});
+    if (wr.active()) {
+      const msm2::WallRunSteeringAssistant& as = wr.assistant();
+      r.assistFrames++;
+      r.assistCollected += as.up.handle != 0;
+      r.assistUpHits += as.up.hit;
+      if (as.up.hit) r.assistUpMin = std::fmin(r.assistUpMin, as.f35c);
+      r.assistPulls += std::fabs(as.f364) > 1e-4f;
+    }
     msm2::ledge::HunterFrame(lh, pos, fwd, lw, lw);
 
     heroCamera->hero = hero;
@@ -487,6 +499,7 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
       r.topY = std::fmax(r.topY, pos.y);
       r.maxZ = std::fmax(r.maxZ, pos.z);
       r.minZ = std::fmin(r.minZ, pos.z);
+      r.minX = std::fmin(r.minX, pos.x), r.maxX = std::fmax(r.maxX, pos.x);
       r.farFrames += pos.z < -1.5f;
       if (const msm2::animgraph::Instance* in = anim.heroGraph().Current(0); in && !wr.jumping() && !wr.toLedge()) {
         if (r.clips.empty() || r.clips.back() != in->cls->hash()) r.clips.push_back(in->cls->hash());
@@ -721,7 +734,7 @@ int main(int argc, char** argv) {
   BoxWorld boxes;
   boxes.boxes = {{{-20.0f, 0.0f, 0.0f}, {20.0f, 30.0f, 4.0f}}, {{-50.0f, -1.0f, -50.0f}, {50.0f, 0.0f, 50.0f}}};
   if (argc != 10) {
-    std::fprintf(stderr, "usage: wallrun_host wallrun.tswr7 buttons.tbc box.tslp overhang.tslp low.tslp "
+    std::fprintf(stderr, "usage: wallrun_host wallrun.tswr8 buttons.tbc box.tslp overhang.tslp low.tslp "
                          "(tests/wallrun/gen_box_ledge.py) graph_dir camera.tct5 high_swings.tst webline.tswl2\n");
     return 2;
   }
@@ -755,6 +768,11 @@ int main(int argc, char** argv) {
   k.eq_u32(a.exitFrame >= 0, 1, "wall run ends", 0);
   k.eq_u32(h.locks, 0, "ability lock released", 0);
   k.eq_u32(a.clearMax == 4.0f, 1, "the probe measures 4 m clear behind the hero", 0);
+  std::printf("assistant: %d of %d wall frames collected, %d up hits, %d pulls\n", a.assistCollected, a.assistFrames,
+              a.assistUpHits, a.assistPulls);
+  k.eq_u32(a.assistFrames > 20 && a.assistCollected == a.assistFrames, 1,
+           "the steering assistant collects on every frame in the wall run", 0);
+  k.eq_u32(a.assistUpHits + a.assistPulls, 0, "nothing over the plain face: no up hit, no pull", 0);
   std::printf("ledge: contour 1 ok from frame %d (hero y %.2f) on %d frames, at (%.2f, %.2f, %.2f)\n", a.ledgeFrame,
               a.ledgeHeroY, a.ledgeFrames, a.ledgePos.x, a.ledgePos.y, a.ledgePos.z);
   k.eq_u32(a.ledgeFrame >= 0, 1, "contour 1 finds the roof edge", 0);
@@ -866,6 +884,24 @@ int main(int argc, char** argv) {
   k.eq_u32(std::sqrt(edge.y * edge.y + edge.z * edge.z) < 1.0f, 1, "ToLedge ends within 1 m of the overhang edge", 0);
   k.eq_u32(o.falls + o.jumps, 0, "no fall or jump", 0);
   k.eq_u32(o.locks, 0, "ability lock released (ToLedge)", 0);
+  std::printf("to ledge assistant: %d wall frames collected, %d up hits (least %.2f m), %d pulls\n", d.assistCollected,
+              d.assistUpHits, d.assistUpMin, d.assistPulls);
+  k.eq_u32(d.assistUpHits > 0 && d.assistUpMin > 0.0f && d.assistUpMin < 20.0f, 1,
+           "the steering assistant's up sweep meets the overhang", 0);
+
+  // An overhang over the right half of the run only: the assistant pulls the run to the clear side.
+  BoxWorld side;
+  side.boxes = boxes.boxes;
+  side.boxes.push_back({{0.3f, 26.0f, -1.5f}, {20.0f, 27.0f, 4.0f}});
+  static msm2::ledge::Hunter sideHunter;
+  msm2::ledge::InitHunter(sideHunter, {}, kWallClimbSearch);
+  HostWallRun sideRun(argv[1], side, ledges, anim);
+  Host sideHost;
+  const Run sd = fly(sideRun, anim, input, inputNow, sideHost, {}, ledges, sideHunter);
+  std::printf("side overhang: %d of %d wall frames collected, %d up hits, %d pulls, x %.2f..%.2f, top y %.2f\n",
+              sd.assistCollected, sd.assistFrames, sd.assistUpHits, sd.assistPulls, sd.minX, sd.maxX, sd.topY);
+  k.eq_u32(sd.assistPulls > 0, 1, "the steering assistant pulls under a one-sided overhang", 0);
+  k.eq_u32(sd.minX < -0.3f && sd.maxX < 0.3f, 1, "the run moves to the clear side", 0);
 
   Host q;
   const Run g = fly(wr, anim, input, inputNow, q, {.rtOff = 10}, ledges, lh);

@@ -12,6 +12,7 @@
 #include "graph_facing.h"
 #include "ledgeworld.h"
 #include "msm2/animgraph.h"
+#include "msm2/wallrun_assist.h"
 #include "msm2/wallrun_idle.h"
 #include "ported.h"
 #include "swing_anim_graph.h"
@@ -76,7 +77,7 @@ std::unique_ptr<WallRunTuning> loadWallRunTuning(const std::string& path) {
     };
     char magic[8];
     take(magic, 8);
-    if (std::memcmp(magic, "TSWR0007", 8) != 0) throw std::runtime_error("bad wall run tuning magic " + path);
+    if (std::memcmp(magic, "TSWR0008", 8) != 0) throw std::runtime_error("bad wall run tuning magic " + path);
     auto t = std::make_unique<WallRunTuning>();
     take(&t->drv, sizeof t->drv);
     take(&t->req, sizeof t->req);
@@ -101,7 +102,6 @@ std::unique_ptr<WallRunTuning> loadWallRunTuning(const std::string& path) {
         take(&t->engage[which[0]], sizeof(wr::WallRunEngageConfig));
     }
     take(&t->jump, sizeof t->jump);
-    take(&t->assistant, sizeof t->assistant);
     take(&t->refreshPeriod, 4);
     take(&t->jumpTypeId, 4);
     take(&t->jumpDrv, sizeof t->jumpDrv);
@@ -116,8 +116,6 @@ std::unique_ptr<WallRunTuning> loadWallRunTuning(const std::string& path) {
     take(&t->syncFps, 4);
     take(t->sync.data(), t->sync.size() * sizeof(Vec3));
     if (o != b.size()) throw std::runtime_error("trailing bytes in wall run tuning file " + path);
-    // STAND-IN: no steering assistant targets on the host; +0x364 0 makes 0xf656a0 report none.
-    t->assistant.f364 = 0.0f;
     return t;
 }
 
@@ -191,6 +189,21 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     HostWallRunCornerSling cornerSling;
     HostWallRunTopMount topMount;
     HostWallRunRangedEntry rangedEntry;
+    // Hero::WallRunSteeringAssistant (component 0xb1f4dc0): reset at mode entry; phase 0 in hunterFrame (before the
+    // hero states), phase 3 in probeFrame (after them; testset wallrun_assist_replay: the reads in Motion see phase 0's
+    // collect and the driver as the previous frame's batch left it). Its sweeps resolve at issue time over
+    // World::sweep and are collected the next frame.
+    alignas(16) msm2::WallRunSteeringAssistant assist{};
+    bool assistPhase0 = true, assistPhase3 = true;  // in the phase batches (0x29ba130 / 0x29ba9f0)
+    bool assistWall = false;                        // HeroMacroState bit 4 at the last phase 3
+    struct AssistSweep {
+        uint32_t handle;
+        bool hit;
+        Vec3 pos, normal;
+    };
+    std::vector<AssistSweep> assistSweeps;  // the last phase 3's
+    uint32_t assistHandle = 0;
+    struct AssistHost;
 
     Impl(const std::string& path, World& world, tslp::LedgeWorld& ledges, SwingAnim& a)
         : t(loadWallRunTuning(path)), anim(a), graph(a.heroGraph()), contour(ledges, t->mover.f70), animTo(a, *t),
@@ -221,9 +234,9 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     float TimeInState() override { return static_cast<float>(f->now - enterTime); }
     Vec3 Position() override { return row(f->hero, 3); }
     const Mat4* ActorMatrix() override { return &f->hero; }
-    bool AssistLocked() override { return false; }
+    bool AssistLocked() override { return (tm().f7ff >> 5) & 1; }  // 0x1138980: TM +0x7ff bit 5
     std::vector<float> ResolverContacts() override { return {}; }
-    const msm2::WallRunSteeringAssistant& SteeringAssistant() override { return t->assistant; }
+    const msm2::WallRunSteeringAssistant& SteeringAssistant() override { return assist; }
     float Clock34588b0() override { unreachable("StateValue clock 0x34588b0"); }
     double Now() override { return f->now; }
     double Now6f8() override { return f->input->now(); }
@@ -277,8 +290,10 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     wr::LaneMarkup Markup() override { return {false, false, 0.0f}; }
     Vec3 ActorForward() override { return row(f->hero, 2); }
     bool ActionHeld(uint32_t hash) override { return f->input->analogAbove(hash, 0.0f); }
+    // 0x1138d30: game setting 0x59 == 1 (0xb6c9270); the host has no settings table and runs it off, as every
+    // recorded session (wrx_assist_d30 0 on every call).
     bool AssistActive() override { return false; }
-    bool AssistHeld() override { return false; }
+    bool AssistHeld() override { return tm().f802 >> 7; }  // 0x1138df0: TM +0x802 bit 7
     Vec3 StickWorld(float* mag, float* angle) override {
         const msm2::stick::Args a{true, 0.02f, 0.0f, nullptr, msm2::stick::kMoveX, msm2::stick::kMoveY, false, true, 0xcf8dea56};
         float ang = angle ? *angle : 0.0f;
@@ -314,7 +329,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         *v = {0.0f, 0.0f, 0.0f};
         return true;
     }
-    uint8_t AssistSelector() override { return 0; }
+    uint8_t AssistSelector() override { return (tm().f7ff >> 2) & 1; }  // 0x11389b0: TM +0x7ff bit 2
     Vec3 MoverVelocity() override { return f->moverVel; }
     float WallInfoF128() override { return h->trackerF128(); }
     void ImpactSound() override {}
@@ -632,7 +647,8 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     const wr::WallRunJumpRemote& Remote() override { return jp; }
     const wr::WallRunJumpRemote& RemoteComponent() override { return jp; }
     float FrameRate() override { return kMsm2FrameRate; }
-    bool InPhase() override { return false; }  // STAND-IN: 0x3673dc0(this, 0), false on every recorded call
+    // 0x3673dc0(this, 0): the hero graph's +0xa0 bit 0 (set on the host) selects +0xa8 bit 0, layer 0's clip ended.
+    bool InPhase() override { return graph.NearEnd(0.0f, 0); }
     bool Fall() override { return h->fall({0.0f, 0.0f, 0.0f}); }
     void CameraJumpEnter() override {
         cam().controller().swingcam.aim_height_on = 0;
@@ -1012,6 +1028,66 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     }
 };
 
+// The steering assistant's engine calls on the host.
+struct HostWallRun::Impl::AssistHost final : wr::AssistCalls {
+    Impl& m;
+    const WallRunFrame* f;
+    bool wall;
+    AssistHost(Impl& i, const WallRunFrame* fr, bool w) : m(i), f(fr), wall(w) {}
+    bool WallState() override { return wall; }
+    void Unschedule(uint16_t mask) override {
+        if (mask & 1) m.assistPhase0 = false;
+        if (mask & 8) m.assistPhase3 = false;
+    }
+    void Schedule(uint16_t mask) override {
+        if (mask & 1) m.assistPhase0 = true;
+        if (mask & 8) m.assistPhase3 = true;
+    }
+    // The actor's HeroStateWallRunMoveLocal: the wall run without a sub-state. Its lookup's +0x24c / +0x35c are the
+    // driver's l_vel_dir / l_normal (testset wallrun_assist_replay).
+    bool MoveState(Vec3* v, Vec3* n) override {
+        if (!m.on || m.jumping || m.toLedge || m.idle || m.animTo.active() || m.animEntry.active() || m.leap.active() ||
+            m.cornerHook.active() || m.cornerSling.active() || m.topMount.active() || m.rangedEntry.active())
+            return false;
+        *v = m.d.l_vel_dir;
+        *n = m.d.l_normal;
+        return true;
+    }
+    const Mat4* ActorMatrix() override { return &f->hero; }
+    Vec3 ActorPosition() override { return row(f->hero, 3); }
+    // The sphere database 0x99e9e78 holds level boxes Los Santos has none of; no recorded read had a candidate.
+    int Boxes(const Vec3&, float, const wr::AssistBox**) override { return 0; }
+    bool TmAssistLocked() override { return (f->tm->f7ff >> 5) & 1; }
+    float MoverHeight() override { return f->mover->heightAbove; }
+    float MoverHeightB() override { return f->mover->validB ? f->mover->heightB : msm2::FloatFromBits(0x7149f2ca); }
+    // STAND-IN: HeroMoverManager's lifts (port/mover/lift.cpp) are not hosted; the host mover's capsule offset and
+    // radius stand in for its capsule lift +0xd24 and radius target +0xd98 (recorded: lifts up to 0.45 m in the wall
+    // states, radius target 0.39999995 or 0.39999998).
+    Vec3 ManagerCapsuleLift() override { return f->mover->capsule.offset; }
+    float ManagerRadius() override { return f->mover->capsule.radius; }
+    uint32_t IssueSweep(const Vec3& from, const Vec3& to, float radius) override {
+        RayHit h{};
+        AssistSweep q{};
+        q.hit = m.pw.world->sweep(from, to, radius, h);
+        q.pos = h.pos;
+        q.normal = h.normal;
+        if (++m.assistHandle == 0) ++m.assistHandle;
+        q.handle = m.assistHandle;
+        m.assistSweeps.push_back(q);
+        return q.handle;
+    }
+    bool SweepResult(uint32_t handle, Vec3* pos, Vec3* normal) override {
+        for (const AssistSweep& q : m.assistSweeps)
+            if (q.handle == handle) {
+                if (!q.hit) return false;
+                *pos = q.pos;
+                *normal = q.normal;
+                return true;
+            }
+        throw std::logic_error("wall run assistant: collect of a sweep that was not issued");
+    }
+};
+
 HostWallRun::HostWallRun(const std::string& tuningPath, World& world, tslp::LedgeWorld& ledges, SwingAnim& anim)
     : m_(std::make_unique<Impl>(tuningPath, world, ledges, anim)) {
     reset();
@@ -1044,12 +1120,22 @@ void HostWallRun::reset() {
     m.rangedEntry.reset();
     m.hunter.reset();
     m.probe.reset();
+    // A new component: zeroed, then vf0 (which keeps +0x368, so nothing is pending).
+    m.assist = {};
+    wr::AssistInit(m.assist);
+    m.assistPhase0 = m.assistPhase3 = true;
+    m.assistWall = false;
+    m.assistSweeps.clear();
 }
 
 void HostWallRun::hunterFrame(const msm2::wallprobe::HunterInput& in, const msm2::wallprobe::HunterPose& pose) {
     Impl& m = *m_;
     m.pw.actor = row(in.actor, 3);
     m.hunter.frame(in, pose, m.pw);
+    if (m.assistPhase0) {
+        Impl::AssistHost c(m, nullptr, m.assistWall);
+        wr::AssistCollect(m.assist, c);
+    }
 }
 
 namespace {
@@ -1476,6 +1562,14 @@ void HostWallRun::probeFrame(const WallRunFrame& f) {
     m.probe.frame(b, f.dt, m.pw);
     m.contour.setHunter(f.ledgeHunter);
     m.probe.contours(m.pw, m.contour);
+    // HeroMacroState vf10 0xf1b350 wakes the assistant (0xf65ad0) when it sets bit 4 anew, during the states.
+    Impl::AssistHost c(m, &f, b.active);
+    if (b.active && !m.assistWall) wr::AssistWake(m.assist, c);
+    m.assistWall = b.active;
+    if (m.assistPhase3) {
+        m.assistSweeps.clear();
+        wr::AssistIssue(m.assist, c);
+    }
 }
 
 void HostWallRun::probeBasis(const msm2::wallprobe::WallBasis& b) {
@@ -1509,6 +1603,7 @@ const HostWallHunter& HostWallRun::hunter() const { return m_->hunter; }
 HostWallHunter& HostWallRun::hunter() { return m_->hunter; }
 WallProbeWorld& HostWallRun::probeWorld() { return m_->pw; }
 const HostWallProbe& HostWallRun::probe() const { return m_->probe; }
+const msm2::WallRunSteeringAssistant& HostWallRun::assistant() const { return m_->assist; }
 const WallRunTuning& HostWallRun::tuning() const { return *m_->t; }
 
 }  // namespace msm2host

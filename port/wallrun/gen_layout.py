@@ -210,6 +210,8 @@ PROBEREC = ("WallRunProbeRecord", 0x38, "wall probe sample", [
 ])
 # Wall probe object W = [cache+0x290] (only the fields read so far).
 PROBE = ("WallRunProbe", 0x1d00, "wall probe object (cache+0x290)", [
+    (0x123c, "f32", "top_gap", "0x1414610: no re-entry below 2.3 (with has_top)"),
+    (0x11ac, "u32", "wall_handle", "entity handle of the wall"),
     (0x38c, "WallRunProbeRecord[24]", "rec", "0xf50b40; sample spacing 0xf50b70 = 0.33"),
     (0x1160, "f32", "f1160", "0x14233c0: turn boost ramp 3..8"),
     (0x1164, "u8", "f1164", "0x14233c0: turn boost active"),
@@ -237,19 +239,47 @@ STATEVAL = ("WallRunStateValue", 0xc, "StateValue (setter 0x3676910)", [
 ])
 # MoverStandard (cache+0xf8), fields read by the wall run.
 MOVER = ("WallRunMover", 0x460, "MoverStandard (cache+0xf8)", [
+    (0x70, "f32", "f70", "height (0xf55ff0: contour 2's query)"),
     (0x78, "f32", "f78", "0x1414020"),
     (0x154, "u32", "flags154", "bit 0 cleared by Motion when the side step ends"),
     (0x3f4, "Vec3", "ground_normal", "0x142a110"),
     (0x45d, "u8", "grounded", "0x142a110"),
 ])
-# Hero::WallRunSteeringAssistant component (type 0xb1f4dc0), fields read by 0xf656a0 / 0xf65690 / 0xf65680.
-ASSIST = ("WallRunSteeringAssistant", 0x374, "component 0xb1f4dc0", [
-    (0xa0, "Vec3", "dir", "pull direction (negated when f364 < 0)"),
-    (0x35c, "f32", "f35c", "0xf656a0 out 3"),
-    (0x360, "f32", "f360", "0xf656a0 out 4"),
+# Hero::WallRunSteeringAssistant component (type 0xb1f4dc0, 0x378 bytes; port/wallrun/assist.cpp, msm2/wallrun_assist.h).
+# Phase 3 0xf64f10 issues the clearance sweeps and gathers the side-step candidates; phase 0 0xf64e80 collects the
+# sweeps into the pull 0xf656a0 / 0xf65690 / 0xf65680 read.
+ASSISTCAND = ("WallRunAssistCandidate", 0x10, "side-step candidate (0xf65150)", [
+    (0x0, "u32", "handle", "entity handle (index +8 & 0x7ff << 20 | serial +0xc & 0xfffff)"),
+    (0x4, "f32", "half_width", "the box's +0x50"),
+    (0x8, "f32", "local_x", "the hero's offset along the box's first axis"),
+    (0xc, "f32", "below", "box bottom (centre y - its +0x54) above the hero"),
+])
+ASSISTREC = ("WallRunAssistSweep", 0x20, "clearance sweep (0xf65770 issue, 0xf65b80 collect)", [
+    (0x0, "u32", "handle", "Coll_IssueSweep handle"),
+    (0x4, "Vec3", "pos", "hit position (0x2bf1a40), zero without a hit"),
+    (0x10, "Vec3", "normal", "hit normal (0x2bf1960), zero without a hit"),
+    (0x1c, "u8", "hit", ""),
+])
+ASSIST = ("WallRunSteeringAssistant", 0x378, "component 0xb1f4dc0", [
+    (0x10, "ptr", "actor", "component actor"),
+    (0x25, "u8", "batch_flags", "bit 0 enabled, bit 1 off: the phase batches skip the component"),
+    (0x48, "Mat4", "actor_xf", "0xf66080: the actor's matrix (identity 0xa019980 without one)"),
+    (0x88, "Vec3", "normal", "0xf66080: HeroStateWallRunMoveLocal +0x35c"),
+    (0x94, "Vec3", "flat_normal", "0xf66080: normal's (x, 0, z), normalized"),
+    (0xa0, "Vec3", "dir", "0xf66080: (-flat z, 0, flat x) normalized; the pull direction (negated when f364 < 0)"),
+    (0xac, "Vec3", "vel_dir", "0xf66080: HeroStateWallRunMoveLocal +0x24c"),
+    (0xb8, "WallRunAssistCandidate[16]", "cand", "0xf65150, from the sphere database 0x99e9e78"),
+    (0x1b8, "u32", "cand_count", ""),
+    (0x1bc, "WallRunAssistSweep", "up", "straight up from the hero"),
+    (0x1dc, "WallRunAssistSweep[6]", "plus", "up from the hero + dir * i * 0.11666667"),
+    (0x29c, "WallRunAssistSweep[6]", "minus", "up from the hero - dir * i * 0.11666667"),
+    (0x35c, "f32", "f35c", "0xf656a0 out 3: the up sweep's hit height above the hero, 100 without"),
+    (0x360, "f32", "f360", "0xf656a0 out 4: the nearest hit height on the pulled side"),
     (0x364, "f32", "f364", "signed pull amount; |f364| <= 1e-4: none"),
-    (0x36c, "f32", "f36c", "0xf65690"),
-    (0x370, "f32", "f370", "0xf65680"),
+    (0x368, "u8", "issued", "0xf65770 issued sweeps for the next collect"),
+    (0x36c, "f32", "f36c", "0xf65690: lowest side hit height above the hero (1e30 none)"),
+    (0x370, "f32", "f370", "0xf65680: least height of the hero over a box top (above -0.5) or, with TM +0x7ff bit 5, the ground (1e30 none)"),
+    (0x374, "u8", "active", "HeroMacroState vf+0x60(4) at phase 3; the wake 0xf65ad0 sets it"),
 ])
 
 # OnEnter 0x14211e0 data (built by TransitionWallRun 0x1127070); only the fields read.
@@ -300,7 +330,7 @@ REMOTE = ("WallRunRemote", 0x1f0, "Hero::HeroStateWallRunMove (ClassInfo 0xb25ed
     (0x1e8, "f32", "spring_vel", "0x1420730: SpringStep velocity"),
 ])
 
-STRUCTS = [STATEVAL, MOVER, ASSIST, PROBEREC, PROBE, SPEEDSETUP, SPEEDPAIR, RUNCFG, ANGLECFG, ENTERREQ, DRIVER, REMOTE]
+STRUCTS = [STATEVAL, MOVER, ASSISTCAND, ASSISTREC, ASSIST, PROBEREC, PROBE, SPEEDSETUP, SPEEDPAIR, RUNCFG, ANGLECFG, ENTERREQ, DRIVER, REMOTE]
 
 SIMPLE = {"f32": ("float", 4), "f64": ("double", 8), "u8": ("uint8_t", 1), "u32": ("uint32_t", 4),
           "u64": ("uint64_t", 8), "ptr": ("uint64_t", 8), "Vec3": ("Vec3", 12), "Mat4": ("Mat4", 64)}
