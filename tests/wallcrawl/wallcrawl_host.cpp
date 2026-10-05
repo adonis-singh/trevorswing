@@ -214,7 +214,7 @@ struct Host final : WallCrawlHost {
     return true;
   }
   bool declineReentry = false;  // the wall run side refuses ToWallRun's re-entry and fall
-  bool fall(const Vec3&, const st::FallRequest*) override {
+  bool fall(const Vec3&, const st::FallRequest*, bool) override {
     if (declineReentry) return false;
     falls++;
     return true;

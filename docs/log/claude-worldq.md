@@ -135,3 +135,17 @@ Coordinator (2026-10-05): level-data cuts in Peter's order. docs/re/world-querie
 - LedgePaths: the type-4 query reads the scene Curve database, filled by the scene sync for curve transforms that
   LedgePathPoolSystem shows after a zone load fills its pool slots from the zone's LedgePaths sections. The cut is the
   .tslp's DAT1 body handed to that zone load (the zone section lookup to locate); next.
+
+## 2026-10-05 — wall grasp Fall the native way
+
+Coordinator (2026-10-05): the wall grasp's Fall forced the fall; host it as the native call evaluates.
+
+- The crawl host's fall exit takes TransitionFall's force: the wall grasp (0x112c300 / 0x112c7e0) passes 0, ToFall,
+  the swing grasp and ToWallRun 1. The host decides it with the port's TransitionFall (AirDriver::fallTaken: forced,
+  or the mover's ground gap +0x6dc below -0.07) and returns false when not taken; past the gate force changes
+  nothing, so the deferred enterFall enters the same Fall.
+- Oracle: state_transition_fall replays every recorded native call of 0x1103dc0 (18,580 on the test set, 18,246
+  unforced, the gate's decisions and the request data byte for byte): 0 mismatches. wallcrawl_host and
+  crawl_perch_host pass. The accepted crawl session crawl-20261005-190018 (peter_wallcrawl_perch and _t1004) rerun in
+  tse_game: frames.csv, graph.csv, native_pose.csv, native_parts.csv identical to the 9122c9c17 head and to the
+  session's own offline outputs.

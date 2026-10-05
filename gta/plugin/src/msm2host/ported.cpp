@@ -3807,7 +3807,10 @@ private:
             PerchJumpEnv env(*this);
             return st::TransitionPerchDrop(o->tm(), fwd, window, perchTypeId(), env);
         }
-        bool fall(const Vec3& vel, const st::FallRequest* r) override {
+        bool fall(const Vec3& vel, const st::FallRequest* r, bool force) override {
+            AirFrame af = o->airFrame();
+            af.vel = vel;
+            if (!o->air_.fallTaken(af, r, force)) return false;
             o->crawlFallVel_ = vel;
             o->crawlFallReq_ = r ? &(o->crawlFall_ = *r) : nullptr;
             o->crawlNext_ = CrawlNext::Fall;

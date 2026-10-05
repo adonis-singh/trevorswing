@@ -379,6 +379,9 @@ public:
     // TransitionFall 0x1103dc0 with velocity f.vel and request `req` (null: the default request), forced, then
     // HeroStateFallLocal OnEnter.
     void enterFall(const AirFrame& f, const msm2::state::FallRequest* req);
+    // Whether TransitionFall 0x1103dc0(&f.vel, force, req) is taken: forced, or the mover's ground gap (+0x6dc) below
+    // -0.07. Past that gate force has no effect, so enterFall (forced) then enters the same Fall.
+    bool fallTaken(const AirFrame& f, const msm2::state::FallRequest* req, bool force);
     // HTM +0x3b8 TransitionSwing(0) from a state outside the driver (the glide); true when the swing was requested
     // (AirHooks::startSwing ran).
     bool transitionSwing(const AirFrame& f, AirHooks& hooks);
