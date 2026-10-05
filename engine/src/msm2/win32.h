@@ -14,6 +14,7 @@
 namespace tse {
 class PlatformSync;
 class Msm2ModuleImage;
+class Msm2Process;
 class Msm2Win32;
 class Win32Objects;
 // One call of an import: its arguments (Microsoft x64), its results.
@@ -36,17 +37,20 @@ public:
     struct Options {
         bool native=false;         // run the exe's own machine code (the image at its preferred base) instead of
                                    // the translation: the oracle's reference
-        bool deterministic=false;  // clocks, ids and memory the module sees from fixed counters and address ranges
         bool record=false;         // log every platform call (name and register arguments)
         std::vector<uint32_t> rdtscSites;  // native deterministic runs: the module's rdtsc instructions
     };
     // commandLine: the process's command line (GetCommandLineW), its first word the module path.
-    Msm2Win32(Msm2ModuleImage&,std::string modulePath,std::u16string commandLine,Options);
+    // The process (its deterministic option makes clocks and ids fixed too) and its critical sections.
+    Msm2Win32(Msm2Process&,PlatformSync&,std::string modulePath,std::u16string commandLine,Options);
     ~Msm2Win32();
     Msm2Win32(const Msm2Win32&)=delete;
     Msm2Win32& operator=(const Msm2Win32&)=delete;
     // Runs the program from its entry point on the calling thread (the main thread); its exit code.
     uint32_t run();
+    // The calling host thread joins the process to run module code (not needed for the process's first thread).
+    void attachThread();
+    Msm2Process& process();
     // Calls module code at `address` (a module address) from inside an import: a new register file whose entry stack is
     // below the import's frame on the same thread, rcx/rdx/r8/r9 = args; returns rax.
     uint64_t callback(uint64_t importEntryRsp,uint64_t address,std::initializer_list<uint64_t> args);

@@ -68,6 +68,7 @@ struct Msm2Threads::Impl final : msm2::threads::Services {
                 std::unique_lock lock(t->mutex);
                 t->resumed.wait(lock,[t]{return t->running;});
             }
+            host.process().attach();  // the loader's thread start: TEB, TLS block, stack
             msm2::threads::Start(static_cast<uint8_t*>(record),priorities.data(),*this);
         });
         std::unique_lock lock(started);

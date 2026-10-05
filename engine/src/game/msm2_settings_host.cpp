@@ -1,5 +1,5 @@
 #include "msm2_settings_host.h"
-#include "msm2_module_image.h"
+#include "msm2_process.h"
 #include "msm2_settings.h"
 #include "msm2_heap.h"
 #include "msm2/scratch.h"
@@ -26,42 +26,24 @@ template<class T> T Installed(msm2::assets::InstalledImage& image,uint32_t rva) 
 [[noreturn]] void MemoryFailure(const char* service,uint64_t bytes,uint32_t error) {
     throw std::runtime_error(std::string("MSM2 settings ")+service+" bytes="+std::to_string(bytes)+" error="+std::to_string(error));
 }
+// The module's thread bookkeeping: next index a018c94, main index a018c98; per thread in its TLS block +b0 the
+// thread index, +b4 its thread record slot (3083860), +b8 object-accounting suppression (from the TLS template).
 struct ModuleThreads {
     uint32_t& nextIndex;  //a018c94
     uint32_t& mainIndex;  //a018c98
-    uint32_t initialCurrent,initialRecord;
-    uint8_t initialSuppression;
-    ModuleThreads(msm2::assets::InstalledImage& image,uint8_t* module)
-        :nextIndex(*reinterpret_cast<uint32_t*>(module+0xa018c94)),mainIndex(*reinterpret_cast<uint32_t*>(module+0xa018c98)) {
-        //The PE loader copies the installed TLS template for every real thread.
-        //Native+b0 is the thread index, +b4 its thread record slot (3083860), +b8 object-accounting suppression.
-        const auto bounds=Installed<std::array<uint64_t,2>>(image,0x8ce1380);
-        if(bounds[1]<bounds[0] || bounds[1]-bounds[0]<0xb9)Required("installed module TLS object/thread extent");
-        initialCurrent=Installed<uint32_t>(image,image.rva(bounds[0])+0xb0);
-        initialSuppression=Installed<uint8_t>(image,image.rva(bounds[0])+0xb8);
-        initialRecord=Installed<uint32_t>(image,image.rva(bounds[0])+0xb4);
-    }
+    explicit ModuleThreads(uint8_t* module)
+        :nextIndex(*reinterpret_cast<uint32_t*>(module+0xa018c94)),mainIndex(*reinterpret_cast<uint32_t*>(module+0xa018c98)) {}
 };
-struct ModuleThreadSlot {std::weak_ptr<ModuleThreads> module;uint32_t index;uint8_t suppression;uint32_t record;};
-ModuleThreadSlot& CurrentThread(const std::shared_ptr<ModuleThreads>& module) {
-    //Real C++ TLS dies with its host thread. Weak module ownership prevents a
-    //later SettingsHost at a reused address from inheriting an old thread slot.
-    thread_local std::vector<std::unique_ptr<ModuleThreadSlot>> slots;
-    for(auto i=slots.begin();i!=slots.end();) {
-        const auto owner=(*i)->module.lock();
-        if(!owner)i=slots.erase(i);
-        else if(owner==module)return **i;
-        else ++i;
-    }
-    slots.push_back(std::make_unique<ModuleThreadSlot>(ModuleThreadSlot{module,module->initialCurrent,module->initialSuppression,module->initialRecord}));
-    return *slots.back();
-}
+uint32_t& TlsIndex(Msm2Process& p) {return *reinterpret_cast<uint32_t*>(p.tls()+0xb0);}
+uint32_t& TlsRecord(Msm2Process& p) {return *reinterpret_cast<uint32_t*>(p.tls()+0xb4);}
+uint8_t& TlsSuppression(Msm2Process& p) {return p.tls()[0xb8];}
 }
 struct Msm2SettingsHost::Impl final : Msm2SettingsServices,Msm2HeapServices,Msm2MemoryDiagnostics,
                                     msm2::settings::ObjectAllocationServices,msm2::settings::ObjectStatisticsStartup {
-    Msm2ModuleImage module_;
+    Msm2Process process;
     msm2::assets::InstalledImage& installed;
     struct Mapped {uint8_t* base;uint64_t bytes;} mapped;
+    const bool attached;  // the constructing thread is the process's first thread
     uint64_t pageBytes,largePageBytes;
     PlatformSync sync;
     Msm2Memory backing;
@@ -71,19 +53,20 @@ struct Msm2SettingsHost::Impl final : Msm2SettingsServices,Msm2HeapServices,Msm2
     int32_t contextCount;
     void* fallback;
     std::string module;
-    std::shared_ptr<ModuleThreads> threads;
+    ModuleThreads threads;
     msm2::settings::ObjectStatistics& objectStats;  //c1b0e40
     std::array<std::string,7> objectNames;
     std::unique_ptr<Msm2Settings> owner; // Released before every borrowed service/state above.
 
-    explicit Impl(const std::string& gameDir)
-        :module_(gameDir),installed(module_.installed()),mapped{module_.base(),module_.bytes()},pageBytes(Installed<uint64_t>(installed,0x837c948)),
+    Impl(const std::string& gameDir,const Msm2Process::Options& processOptions)
+        :process(gameDir,processOptions),installed(process.image().installed()),mapped{process.image().base(),process.image().bytes()},
+         attached((process.attach(),true)),pageBytes(Installed<uint64_t>(installed,0x837c948)),
          largePageBytes(Installed<uint64_t>(installed,0x837c938)),backing(pageBytes,largePageBytes,*this),
          dispatch(installed,*reinterpret_cast<uint32_t*>(mapped.base+0xa019448),mapped.base[0xc1b1290],backing,*this),
          entries(Installed<const uint8_t*>(installed,0xc14df68)),ids(Installed<const uint64_t*>(installed,0xc14df70)),
          contextCount(Installed<int32_t>(installed,0xc14df7c)),fallback(Installed<void*>(installed,0xc14df80)),
          module((std::filesystem::path(gameDir)/"Spider-Man2.exe").string()),
-         threads(std::make_shared<ModuleThreads>(installed,mapped.base)),
+         threads(mapped.base),
          objectStats(*reinterpret_cast<msm2::settings::ObjectStatistics*>(mapped.base+0xc1b0e40)) {
         // Actual cold PE state is valid. Non-cold native VAs need their live producer;
         // they cannot be replaced by a selected default context or captured table.
@@ -111,7 +94,7 @@ struct Msm2SettingsHost::Impl final : Msm2SettingsServices,Msm2HeapServices,Msm2
     }
     void* Malloc(uint64_t bytes) override {return std::malloc(size_t(bytes));}
     void Free(void* allocation) override {std::free(allocation);}
-    uint8_t TrackingSuppressed() override {return CurrentThread(threads).suppression;}
+    uint8_t TrackingSuppressed() override {return TlsSuppression(process);}
     void BudgetExceeded(void* callback,uint32_t,const char*,uint64_t,uint64_t) override {
         if(reinterpret_cast<uintptr_t>(callback)!=installed.imageBase()+0x2a6bcc0)
             Required("live memory budget callback");
@@ -166,7 +149,9 @@ struct Msm2SettingsHost::Impl final : Msm2SettingsServices,Msm2HeapServices,Msm2
         throw std::runtime_error(std::string("MSM2 settings arena diagnostic: ")+format+" "+std::to_string(first)+" "+std::to_string(second));
     }
 };
-Msm2SettingsHost::Msm2SettingsHost(const std::string& gameDir):impl_(std::make_unique<Impl>(gameDir)) {}
+Msm2SettingsHost::Msm2SettingsHost(const std::string& gameDir,const Msm2Process::Options& options)
+    :impl_(std::make_unique<Impl>(gameDir,options)) {}
+Msm2Process& Msm2SettingsHost::process() {return impl_->process;}
 Msm2SettingsHost::~Msm2SettingsHost()=default;
 bool Msm2SettingsHost::initializeSettings() {
     if(!impl_->owner->initialize())return false;
@@ -174,20 +159,20 @@ bool Msm2SettingsHost::initializeSettings() {
     return true;
 }
 uint32_t Msm2SettingsHost::registerMainThread() {
-    auto& module=*impl_->threads;
-    msm2::scratch::MainThreadState state{module.nextIndex,module.mainIndex,CurrentThread(impl_->threads).index};
+    auto& module=impl_->threads;
+    msm2::scratch::MainThreadState state{module.nextIndex,module.mainIndex,TlsIndex(impl_->process)};
     return msm2::scratch::RegisterMainThread(state);
 }
 bool Msm2SettingsHost::isMainThread() {
-    auto& module=*impl_->threads;
-    const msm2::scratch::MainThreadState state{module.nextIndex,module.mainIndex,CurrentThread(impl_->threads).index};
+    auto& module=impl_->threads;
+    const msm2::scratch::MainThreadState state{module.nextIndex,module.mainIndex,TlsIndex(impl_->process)};
     return msm2::scratch::IsMainThread(state);
 }
 void* Msm2SettingsHost::allocateObject(uint64_t bytes) {return msm2::settings::AllocateTrackedObject(bytes,impl_->ObjectState(),*impl_);}
 void Msm2SettingsHost::releaseObject(void* allocation) {msm2::settings::FreeTrackedObject(allocation,impl_->ObjectState(),*impl_);}
 uint8_t Msm2SettingsHost::trackingSuppressed() {return impl_->TrackingSuppressed();}
-void Msm2SettingsHost::setThreadRecord(uint32_t slot) {CurrentThread(impl_->threads).record=slot;}
-uint32_t Msm2SettingsHost::threadRecord() {return CurrentThread(impl_->threads).record;}
+void Msm2SettingsHost::setThreadRecord(uint32_t slot) {TlsRecord(impl_->process)=slot;}
+uint32_t Msm2SettingsHost::threadRecord() {return TlsRecord(impl_->process);}
 void Msm2SettingsHost::recordThreadStack(uint64_t bytes) {
     //30f75f0: thread count c1b1070 (statistics+0x230), then "Threads" when SystemMemory c1c4881 is set.
     auto* count=impl_->objectStats.b+0x230;

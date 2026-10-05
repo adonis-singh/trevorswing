@@ -4,7 +4,8 @@
 // and the platform call log. Two runs, native and translated (two processes), must write the same bytes.
 //   tse_msm2_program_oracle native|translated <MSM2 dir> <stop import "dll!name"> <out file>
 #include "win32.h"
-#include "../game/msm2_module_image.h"
+#include "../game/msm2_process.h"
+#include "tse/platform_sync.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -18,18 +19,21 @@ int main(int argc,char** argv) {
     if(argc!=5) {std::fprintf(stderr,"usage: tse_msm2_program_oracle native|translated <MSM2 dir> <stop import> <out>\n");return 2;}
     const std::string mode=argv[1],dir=argv[2],stop=argv[3],out=argv[4];
     try {
-        tse::Msm2ModuleImage image(dir,0x140000000ull);
+        tse::Msm2Process process(dir,{0x140000000ull,true});
+        process.attach();
+        tse::PlatformSync sync;
+        auto& image=process.image();
         const std::string path="C:\\Games\\MSM2\\Spider-Man2.exe";
         const std::u16string line=u"\""+std::u16string(path.begin(),path.end())+u"\"";
         tse::Msm2Win32::Options options;
-        options.native=mode=="native";options.deterministic=true;options.record=true;
+        options.native=mode=="native";options.record=true;
         if(options.native) {
             FILE* sites=std::fopen(TSE_MSM2_LIFT_DIR "/rdtsc_sites.txt","r");
             if(!sites)throw std::runtime_error("no " TSE_MSM2_LIFT_DIR "/rdtsc_sites.txt");
             unsigned rva;while(std::fscanf(sites,"%x",&rva)==1)options.rdtscSites.push_back(rva);
             std::fclose(sites);
         }
-        tse::Msm2Win32 win(image,path,line,options);
+        tse::Msm2Win32 win(process,sync,path,line,options);
         const std::string root="/tmp/msm2-oracle-drive-"+mode;
         std::filesystem::create_directories(root+"/drive_c/users/steamuser");
         win.setDriveRoot(root,std::filesystem::canonical(dir).string());
@@ -47,6 +51,7 @@ int main(int argc,char** argv) {
             // TEB+0x1f00..0x1f10: the platform's own bookkeeping for natively run code (not a Windows field)
             std::vector<uint8_t> copy(arena,arena+bytes);
             const uint64_t teb=uint64_t(uintptr_t(win.Teb()))-uint64_t(uintptr_t(arena));
+            (void)image;
             std::memset(copy.data()+teb+0x1f00,0,16);
             std::fwrite(copy.data(),1,copy.size(),f);
             std::fclose(f);

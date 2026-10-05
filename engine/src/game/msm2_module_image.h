@@ -12,7 +12,7 @@ class Msm2ModuleImage {
 public:
     explicit Msm2ModuleImage(const std::string& gameDir);
     // At a requested base (fails when that range is taken), e.g. the preferred 0x140000000 in oracles that also run
-    // the exe's own code at it.
+    // the exe's own code at it; 0: a base the kernel picks.
     Msm2ModuleImage(const std::string& gameDir,uint64_t base);
     ~Msm2ModuleImage();
     Msm2ModuleImage(const Msm2ModuleImage&)=delete;

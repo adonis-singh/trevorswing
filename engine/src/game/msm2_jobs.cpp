@@ -38,10 +38,6 @@ struct Event {
     std::condition_variable signaled;
     bool set=false;
 };
-// The module TLS words the job system owns (+20 queue, +24 worker, +28 generation), per host thread and owner,
-// starting from the installed TLS template like every PE thread's block.
-struct TlsOwner {std::array<uint8_t,0x30> initial;};
-struct TlsBlock {std::weak_ptr<TlsOwner> owner;std::array<uint8_t,0x30> bytes;};
 }  // namespace
 
 template<class T> T& Module(Msm2SettingsHost& host,uint32_t rva) {return *reinterpret_cast<T*>(host.moduleData(rva,sizeof(T)));}
@@ -66,7 +62,6 @@ struct Msm2Jobs::Impl final : msm2::jobs::TopologyServices,msm2::jobs::Scheduler
     float& renderWait;
     std::map<uint32_t,std::string> strings;  // installed literals the scheduler's names point at
     std::vector<const char*> names;
-    std::shared_ptr<TlsOwner> tls;
     PlatformSync sync;
     std::mutex eventsMutex;
     std::deque<Event> events;
@@ -93,11 +88,7 @@ struct Msm2Jobs::Impl final : msm2::jobs::TopologyServices,msm2::jobs::Scheduler
             const uint64_t va=Installed<uint64_t>(image,0x9f10110+i*8);
             names.push_back(va?InstalledString(image.rva(va)):nullptr);
         }
-        const auto bounds=Installed<std::array<uint64_t,2>>(image,0x8ce1380);
-        if(bounds[1]-bounds[0]<0x30)Required("an installed module TLS template covering +20..+2c");
-        tls=std::make_shared<TlsOwner>();
-        const auto initial=image.bytes(image.rva(bounds[0]),0x30);
-        std::memcpy(tls->initial.data(),initial.data(),0x30);
+        // The job system's TLS words (+20 queue, +24 worker, +28 generation) are each thread's module TLS block.
     }
     msm2::jobs::SchedulerInputs Inputs() {
         auto name=[this](uint32_t rva){return InstalledString(rva);};
@@ -207,17 +198,7 @@ struct Msm2Jobs::Impl final : msm2::jobs::TopologyServices,msm2::jobs::Scheduler
     }
     void Spin() override {for(int i=0;i<20;++i)_mm_pause();}
     bool IsMainThread() override {return host.isMainThread();}
-    uint8_t* ModuleTls() override {
-        thread_local std::vector<std::unique_ptr<TlsBlock>> blocks;
-        for(auto i=blocks.begin();i!=blocks.end();) {
-            const auto owner=(*i)->owner.lock();
-            if(!owner)i=blocks.erase(i);
-            else if(owner==tls)return (*i)->bytes.data();
-            else ++i;
-        }
-        blocks.push_back(std::make_unique<TlsBlock>(TlsBlock{tls,tls->initial}));
-        return blocks.back()->bytes.data();
-    }
+    uint8_t* ModuleTls() override {return host.process().tls();}
     void RunJob(uint64_t function,uint8_t* job,void* stack,uint32_t bytes,uint32_t worker) override {
         const uint64_t rva=function-imageBase;
         if(rva==0x2bfc880) {msm2::jobs::FlushJob(job,physics.modelPlaceLoadsSingleThreaded,scheduler,*this,*this);return;}

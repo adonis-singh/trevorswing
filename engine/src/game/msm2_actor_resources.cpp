@@ -38,34 +38,22 @@ std::string InstalledName(msm2::assets::InstalledImage& image,uint32_t rva) {
     return {reinterpret_cast<const char*>(bytes.data()),size_t(end-bytes.data())};
 }
 [[noreturn]] void Required(const char* service) {throw std::logic_error(std::string("MSM2 Actor resource requires ")+service);}
-struct RuntimeProfiles {
-    std::string defaultName,defaultPurpose;
-    const char *name,*purpose;
-    explicit RuntimeProfiles(msm2::assets::InstalledImage& image) {
-        //Installed PE TLS directory8ce1380 supplies the module's real initial
-        //thread data. 3134290/2b0 read+c8/+c0; no zero/default TLS answers.
-        const auto directory=Installed<std::array<uint64_t,5>>(image,0x8ce1380);
-        if(directory[1]<directory[0]||directory[1]-directory[0]<0xd0)
-            Required("installed module TLS profile extent");
-        const auto fields=Installed<std::array<uint64_t,2>>(image,image.rva(directory[0])+0xc0);
-        defaultName=InstalledName(image,image.rva(fields[1]));
-        defaultPurpose=InstalledName(image,image.rva(fields[0]));
-        if(defaultName!=InstalledName(image,0x5d470f4)||defaultPurpose!=InstalledName(image,0x52fa863))
-            Required("native TLS profile null-substitution strings");
-        name=defaultName.c_str();purpose=defaultPurpose.c_str();
-    }
+// The thread's allocation profile in its module TLS block: +c8 name, +c0 purpose (3134290/31342b0 read them,
+// 31342d0 sets them, each null replaced by the TLS template's own value, the installed strings 5d470f4/52fa863).
+struct ThreadProfile {
+    uint8_t* tls;
+    const uint8_t* initial;  // the TLS template
+    const char* name() const {return Read<const char*>(tls+0xc8);}
+    const char* purpose() const {return Read<const char*>(tls+0xc0);}
     void set(const char* nextName,const char* nextPurpose) {
-        //31342d0 replaces each null independently with its installed string.
-        name=nextName?nextName:defaultName.c_str();
-        purpose=nextPurpose?nextPurpose:defaultPurpose.c_str();
+        Write(tls+0xc8,nextName?nextName:Read<const char*>(initial+0xc8));
+        Write(tls+0xc0,nextPurpose?nextPurpose:Read<const char*>(initial+0xc0));
     }
 };
-RuntimeProfiles& Profiles(msm2::assets::InstalledImage& image) {
-    //One module profile state per actual host thread, as the PE TLS loader
-    //provides; the installed default strings outlive individual resource owners.
-    thread_local std::unique_ptr<RuntimeProfiles> profiles;
-    if(!profiles)profiles=std::make_unique<RuntimeProfiles>(image);
-    return *profiles;
+ThreadProfile Profile(Msm2SettingsHost& host) {
+    auto& image=host.image();
+    const auto directory=Installed<std::array<uint64_t,2>>(image,0x8ce1380);
+    return {host.process().tls(),host.process().image().base()+image.rva(directory[0])};
 }
 }
 template<class T> T& Module(Msm2SettingsHost& host,uint32_t rva) {return *reinterpret_cast<T*>(host.moduleData(rva,sizeof(T)));}
@@ -312,9 +300,9 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
         //Its null path requires no initialized backing, preserving pending teardown.
         heaps.releaseAsset(reinterpret_cast<void*>(allocation));
     }
-    const char* ProfileName() override {return Profiles(host.image()).name;}
-    const char* ProfilePurpose() override {return Profiles(host.image()).purpose;}
-    void SetProfile(const char* name,const char* purpose) override {Profiles(host.image()).set(name,purpose);}
+    const char* ProfileName() override {return Profile(host).name();}
+    const char* ProfilePurpose() override {return Profile(host).purpose();}
+    void SetProfile(const char* name,const char* purpose) override {Profile(host).set(name,purpose);}
     struct AcquireServices final : msm2::actor::AssetAcquireServices,msm2::assets::ArchiveLookupServices {
         Impl& resources;
         const msm2::assets::Archives& archives;

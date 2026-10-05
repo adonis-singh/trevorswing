@@ -50,7 +50,7 @@ add_library(tse_msm2_settings STATIC src/game/msm2_settings.cpp)
 target_include_directories(tse_msm2_settings PUBLIC src/game)
 target_link_libraries(tse_msm2_settings PUBLIC tse_msm2_heap msm2port)
 
-add_library(tse_msm2_settings_host STATIC src/game/msm2_settings_host.cpp src/game/msm2_module_image.cpp)
+add_library(tse_msm2_settings_host STATIC src/game/msm2_settings_host.cpp src/game/msm2_module_image.cpp src/game/msm2_process.cpp)
 target_link_libraries(tse_msm2_settings_host PUBLIC tse_msm2_settings tse_msm2_memory tse_platform_sync)
 add_executable(msm2_settings_host_test tests/msm2_settings_host_test.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
 target_include_directories(msm2_settings_host_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)

@@ -110,7 +110,7 @@ int main() {
         Require(host.isMainThread()&&nativeMain(),"registered native main query");
         Require(host.registerMainThread()==nativeRegister(),"repeated main registration");
         bool workerMain=true;
-        std::thread worker([&]{workerMain=host.isMainThread();});worker.join();
+        std::thread worker([&]{host.process().attach();workerMain=host.isMainThread();host.process().detach();});worker.join();
         Require(!workerMain&&host.isMainThread(),"actual host TLS isolation");
         tse::Msm2ActorScratch scratch(host,heaps);Require(scratch.initialize(),"actual configured Scratch startup");
         auto& nativeHeader=exe.ref<msm2::scratch::Header>(0xbd539a8);

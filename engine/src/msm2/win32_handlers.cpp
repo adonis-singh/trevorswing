@@ -1,6 +1,7 @@
 // Import handlers of the MSM2 program platform (win32.h), by "dll!name": Windows' behaviour as the shipped game sees it
 // under Wine/Proton, on this host. An import the program reaches without a handler stops it, naming the import.
 #include "win32.h"
+#include "../game/msm2_process.h"
 #include "../game/msm2_module_image.h"
 #include "tse/platform_sync.h"
 #include "../game/msm2_host_cpu.h"
@@ -112,7 +113,7 @@ void RegisterWin32Handlers(std::map<std::string,Win32Handler>& h) {
     K("GetTickCount",[](Call& c){c.ret(uint32_t(c.win.performanceCounter()/10000));});
     K("GetTickCount64",[](Call& c){c.ret(c.win.performanceCounter()/10000);});
     K("GetSystemTime",[](Call& c){SystemTime(c.arg(0),c.win.systemFileTime(),false);});
-    K("GetLocalTime",[](Call& c){SystemTime(c.arg(0),c.win.systemFileTime(),!c.win.options().deterministic);});
+    K("GetLocalTime",[](Call& c){SystemTime(c.arg(0),c.win.systemFileTime(),!c.win.process().deterministic());});
     K("SystemTimeToFileTime",[](Call& c){
         const uint64_t s=c.arg(0);
         tm parts{};parts.tm_year=Rd<uint16_t>(s)-1900;parts.tm_mon=Rd<uint16_t>(s+2)-1;parts.tm_mday=Rd<uint16_t>(s+6);

@@ -83,7 +83,7 @@ int main(){try {
  release(nullptr);host.releaseObject(nullptr);
  {std::vector<uint8_t> e(exe.at(0xc1b0e40),exe.at(0xc1b0e40)+sizeof host.objectStatistics().b);ts::Rebase(e.data(),e.size(),exe.base,host.image().imageBase(),host.image().imageBytes());Require(std::memcmp(e.data(),host.objectStatistics().b,e.size())==0,"real NULL release statistics differ");}
  //A second physical C++ thread gets its own module slot from the installed TLS template.
- bool workerPass=false;std::thread worker([&]{workerPass=host.trackingSuppressed()==tls[0xb8];});worker.join();
+ bool workerPass=false;std::thread worker([&]{host.process().attach();workerPass=host.trackingSuppressed()==tls[0xb8];host.process().detach();});worker.join();
  Require(workerPass,"worker TLS does not use the installed suppression template");
  Require(host.trackingSuppressed()==tls[0xb8],"worker query changed the main module TLS slot");
  std::printf("Actual tracked objects:%llu startup/config/TLS/physical-prefix/payload/statistics checks0,48allocations+48releases/%llu bytes,tracking%u/Slop%llu; native roots intact, actual owned settings and real CRT/thread services; no loadedActor claim\n",(unsigned long long)checks,(unsigned long long)physicalBytes,memory.b[0x28],(unsigned long long)host.settings().budget("Slop"));

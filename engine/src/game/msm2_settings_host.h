@@ -3,6 +3,7 @@
 #include <memory>
 #include <cstdint>
 #include <string>
+#include "msm2_process.h"
 
 namespace msm2::assets {class InstalledImage;}
 namespace msm2::settings {struct ObjectStatistics;}
@@ -13,7 +14,9 @@ class Msm2Heap;
 class Msm2Settings;
 class Msm2SettingsHost {
 public:
-    explicit Msm2SettingsHost(const std::string& gameDir);
+    // Creates the module's process (image, PEB) and attaches the calling thread as its first thread.
+    explicit Msm2SettingsHost(const std::string& gameDir,const Msm2Process::Options& process={});
+    Msm2Process& process();
     ~Msm2SettingsHost();
     Msm2SettingsHost(const Msm2SettingsHost&)=delete;
     Msm2SettingsHost& operator=(const Msm2SettingsHost&)=delete;
