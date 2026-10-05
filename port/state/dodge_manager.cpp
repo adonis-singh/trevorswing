@@ -254,6 +254,20 @@ void DodgeManagerContinue(DodgeManager& m, double now, DodgeManagerEnv& env) {
   set(m, 0x1cf0, 0.001f);
 }
 
+void DodgeManagerChain(DodgeManager& m, DodgeStartEnv& env) {
+  if (!(m.b[0x1d97] & 0x40)) return;
+  const float t = env.ActorRecoveryTime();
+  set(m, 0x1cfc, t);
+  if (!(t >= 0.0f)) env.SetRecoveryMode(0);
+  m.b[0x1d97] &= 0xbf;
+}
+
+void JumpProcDodgeStart(DodgeManager& m, double now, uint32_t type, const Vec3& dir, DodgeStartEnv& env) {
+  if (type == 0) return;
+  if (get<uint32_t>(m, 0x1d30) == 0) DodgeManagerStart(m, now, type, 0, &dir, true, env);
+  else DodgeManagerChain(m, env);
+}
+
 void DodgeManagerCooldown(DodgeManager& m, float dt, const DodgeCooldownState& state) {
   const sf t = dt;
   const auto down = [&](size_t off) {
