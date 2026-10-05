@@ -1,12 +1,12 @@
 {
- "msm2": "data/recordings/testset.1004-0159/peter_wallcrawl",
+ "msm2": "data/recordings/dev/peter_wallcrawl_ref_1005",
  "pad": "harness/pads/testset/peter_wallcrawl.pad",
  "hero": "peter",
  "spot": {
   "x": -322.1,
   "y": -713.75,
   "z": 51.74,
-  "heading": 286.6
+  "heading": 278.5
  },
  "spot_source": "sbs_spot.py (start_perch, window 0-380) top 40 LS point perches oriented by Peter's recorded perch tangent; each played by tse_game at the published head (data/scratch/claude-sbs/spot_follow.py): this perch follows Peter longest, path within 0.5 m to 186 and 2 m to 196, host camera query first compressed at None, first state difference [167, 'swing_jump', 'HeroStateWallGrasp'] (next best held to 168); 40 spots played",
  "clock": [
@@ -16,7 +16,8 @@
  "weather": "EXTRASUNNY",
  "window": [
   0,
-  380
+  539
  ],
- "start_perch": true
+ "start_perch": true,
+ "msm2_source": "harness/present_reference.py take (video_present_map.json: every script row has its own image) replacing data/recordings/testset.1004-0159/peter_wallcrawl: hero states over its window's 9.264 s of game time equal; window 380 -> 539 rows (same game time; this take ran at ~60 fps); heading 286.6 -> 278.5: sbs_spot's for this perch with this take's perch tangent -8.530 (start facing heading + -124.930; was 286.6 + -132.998)"
 }
