@@ -8,8 +8,11 @@ namespace tse {
 
 namespace {
 
-// GtaWorld's shape test: include flags map | vehicles | objects, options 7.
-const Probe kProbe = losProbe(1 | 2 | 16, 7);
+// The host's map queries: include flags map | vehicles | objects, options 0. GTA's peds collide with polygons whose
+// material is SEE_THROUGH or SHOOT_THROUGH (windows: bt1_02_0.ybn's GLASS_BULLETPROOF storefront at -380.9, -159.2,
+// 43.4 stops a ped); a shape test's options 1 and 2 skip them, and with them the swing of sbs-perch-c5-20261005-101822
+// (web_wings_perch, row 223) passed through that window into the building.
+const Probe kProbe = losProbe(1 | 2 | 16, 0);
 
 Vec3 gta(msm2host::Vec3 m) {
     msm2host::GVec g = msm2host::toGta(m);

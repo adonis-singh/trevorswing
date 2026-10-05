@@ -101,6 +101,11 @@ if(NOT CMAKE_CROSSCOMPILING)
                             ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tsair15
                             ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc
                             ${CMAKE_SOURCE_DIR}/data/recordings/dev/peter_retained_graph_1004)
+  # The host's map queries stop at GTA's see-through windows (a swing's path into a storefront, web_wings_perch).
+  add_executable(map_probe_host map_probe_host.cpp)
+  target_link_libraries(map_probe_host PRIVATE tse_traversal tsrec)
+  add_test(NAME map_probe_host COMMAND map_probe_host ${CMAKE_SOURCE_DIR}/data/engine/cache
+                                                      ${CMAKE_SOURCE_DIR}/data/engine/ipl_active.txt)
   # The aim mode (HostAimManager, HeroStateAimModeIdle) from a JumpLandIdle landing into the slingshot or back to Idle.
   add_executable(aim_host aim_host.cpp)
   target_link_libraries(aim_host PRIVATE tse_traversal tsrec)

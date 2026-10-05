@@ -29,8 +29,8 @@ namespace {
 GVec g(const Vector3& v) { return {v.x, v.y, v.z}; }
 Vec3 m(const Vector3& v) { return toMsm2(g(v)); }
 
-// Shape-test options: ignore glass, see-through and no-collision surfaces.
-constexpr int kRayOptions = 7;
+// Shape-test options: none, as the map queries (engine_world.cpp): a vehicle's windows stop the probe.
+constexpr int kRayOptions = 0;
 constexpr int kVehicleFlag = 2;
 constexpr int kEntityVehicle = 2;  // GET_ENTITY_TYPE
 
