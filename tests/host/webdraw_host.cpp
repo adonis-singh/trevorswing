@@ -3,7 +3,10 @@
 // while the second shoots) and the slingshot's two strands (ab::SlingshotLinesFire 0x1310fa0), the lines built are
 // the manager's live ropes with two points or more, in rope order, each with its own polyline's ends; each line's
 // tube reaches both ends and is as thick as the rope's width (+0x864); knots are placed (the hero's knot list read
-// from the MSM2 install) and only inside the view; a released line dissolves over its config's release time.
+// from the MSM2 install) and only inside the view; a released line dissolves over its config's release time. Each
+// anchor is on a wall (the World the cones' sweep and rays hit): every rope gets its end cone (WebConeEndModel), whose
+// splat machine settles (state 6), places the cone at the far end and ends the polyline on it at the wall; the cone is
+// drawn once placed.
 //   webdraw_host <high_swings.tst> <webline.tswl2> <MSM2 install>
 #include <cmath>
 #include <cstdio>
@@ -34,6 +37,27 @@ void check(bool ok, const char* what, const char* scene, int frame) {
     std::printf("FAIL %s: %s (frame %d)\n", scene, what, frame);
     ++g_fail;
 }
+
+// A wall: the plane z = at (MSM2 world), facing -z.
+struct Wall final : World {
+    float at;
+    explicit Wall(float z) : at(z) {}
+    bool cross(Vec3 a, Vec3 b, float radius, RayHit& hit) {
+        const float da = at - radius - a.z, db = at - radius - b.z;
+        if ((da > 0) == (db > 0) || da == 0) return false;
+        const float t = da / (da - db);
+        const Vec3 c = a + (b - a) * t;
+        hit = {{c.x, c.y, at}, {0, 0, -1}, length(b - a) * t, 0, false};
+        return true;
+    }
+    bool ray(Vec3 a, Vec3 b, RayHit& hit) override { return cross(a, b, 0, hit); }
+    bool sweep(Vec3 a, Vec3 b, float radius, RayHit& hit) override { return cross(a, b, radius, hit); }
+    void gather(Vec3, float, std::vector<Volume>&) override { throw std::logic_error("gather"); }
+    bool capsuleCast(Vec3, Vec3, float, Vec3, RayHit&) override { throw std::logic_error("capsuleCast"); }
+    void overlap(Vec3, float, std::vector<RayHit>&) override { throw std::logic_error("overlap"); }
+    Mat4 entityTransform(int) override { throw std::logic_error("entityTransform"); }
+    void spheres(Vec3, float, std::vector<const tsvol::Record*>&) override { throw std::logic_error("spheres"); }
+};
 
 struct Ledges final : msm2::ledge::RefLookup {
     const msm2::ledge::CurveXform* resolve(uint64_t, Vec3* jointOffset) override {
@@ -77,9 +101,10 @@ struct Scene {
     const char* name;
     WebRopes& w;
     const WebMesh& mesh;
+    float wall;
     Vec3 hero{0.3f, 1.5f, 0};
     int frame = 0;
-    int maxLines = 0, knots = 0, culledKnots = 0;
+    int maxLines = 0, knots = 0, culledKnots = 0, cones = 0, settled = 0;
     bool dissolved = false;
 
     WebRopes::Hand hand(Vec3 p) const { return {p, p + Vec3{0.1f, 0, 0}, p + Vec3{0, 0.01f, 0}}; }
@@ -98,7 +123,7 @@ struct Scene {
         w.forEachLive([&](const wl::Rope& r) {
             if (r.count < 2) return;
             live.push_back(&r);
-            lines.push_back(mesh.build(r, uint32_t(reinterpret_cast<uintptr_t>(r.pts) % 65535), v, tris));
+            lines.push_back(mesh.build(r, uint32_t(reinterpret_cast<uintptr_t>(r.pts) % 65535), v, w.cone(r.splat), tris));
         });
         int ropesLive = 0;
         w.forEachLive([&](const wl::Rope& r) { ropesLive += r.count >= 2; });
@@ -129,7 +154,17 @@ struct Scene {
                   frame);
             if (released && l.dissolve > 0.5f) dissolved = true;
             knots += int(l.knots);
-            at += l.tubeTris + l.knotTris;
+            const WebRopes::Cone* cone = w.cone(r.splat);
+            check(cone != nullptr, "rope has its end cone", name, frame);
+            check((l.coneTris > 0) == (cone && r.splat_state >= 3), "cone drawn once placed", name, frame);
+            if (l.coneTris) ++cones;
+            if (r.splat_state == 6) {
+                ++settled;
+                check(std::fabs(cone->frame.r[3].z - wall) < 1e-3f, "settled cone stands on the wall", name, frame);
+                check(std::fabs(r.pts[n - 1].z - wall) < 0.6f && r.pts[n - 1].z <= wall + 1e-3f,
+                      "polyline ends on the cone at the wall", name, frame);
+            }
+            at += l.tubeTris + l.knotTris + l.coneTris;
         }
         check(at == tris.size(), "triangles are the lines'", name, frame);
         // A camera turned away from the ropes that lie wholly behind it: their knots are outside the frustum, dropped.
@@ -144,7 +179,8 @@ struct Scene {
             bool behind = true;
             for (int i = 0; i < r->count; i++) behind &= r->pts[i].z > back.r[3].z + 0.5f;
             if (behind)
-                culledKnots += int(mesh.build(*r, uint32_t(reinterpret_cast<uintptr_t>(r->pts) % 65535), away, scratch).knots);
+                culledKnots +=
+                    int(mesh.build(*r, uint32_t(reinterpret_cast<uintptr_t>(r->pts) % 65535), away, nullptr, scratch).knots);
         }
         ++frame;
     }
@@ -155,7 +191,9 @@ void report(const Scene& s, int wantLines) {
     check(s.knots > 0, "knots placed", s.name, s.frame);
     check(s.culledKnots == 0, "no knots behind the camera", s.name, s.frame);
     check(s.dissolved, "released line dissolves", s.name, s.frame);
-    std::printf("%s: %d frames, at most %d lines, %d knots drawn\n", s.name, s.frame, s.maxLines, s.knots);
+    check(s.cones > 0 && s.settled > 0, "cones drawn and settled", s.name, s.frame);
+    std::printf("%s: %d frames, at most %d lines, %d knots, %d cone frames (%d settled)\n", s.name, s.frame, s.maxLines,
+                s.knots, s.cones, s.settled);
 }
 
 }  // namespace
@@ -172,10 +210,13 @@ int main(int argc, char** argv) {
     const uint8_t* swing = tst.data() + 8 + 0x780;
     const WebMesh mesh(msm2::LoadWebLook(msm2::assets::Archives(argv[3])));
     Ledges ledges;
+    uint32_t rng[4] = {0x2545f491, 0x9e3779b9, 0x6a09e667, 0xbb67ae85};
 
     {  // Swing: kind 2 from the right hand (the swing engine's acquire and far end), released after 2 s.
-        WebRopes w(swing, argv[2], ledges);
-        Scene s{"swing", w, mesh};
+        WebRopes w(swing, argv[2], ledges, rng);
+        Wall wall(30);
+        w.assets(mesh.look(), wall);
+        Scene s{"swing", w, mesh, 30.0f};
         uint32_t h = 0;
         w.acquire(&h, 2, 1, 0, 0, 0);
         w.farEntity(h, 0, {4, 30, 30}, false);
@@ -186,9 +227,11 @@ int main(int argc, char** argv) {
         report(s, 1);
     }
     {  // Zip: kind 3 (vf27 0x1392010's acquire, user 0x100, far point), dropped 0.25 s after the exit (0x10ebbc0).
-        WebRopes w(swing, argv[2], ledges);
+        WebRopes w(swing, argv[2], ledges, rng);
+        Wall wall(25);
+        w.assets(mesh.look(), wall);
         Lines c(w);
-        Scene s{"zip", w, mesh};
+        Scene s{"zip", w, mesh, 25.0f};
         uint32_t h = 0;
         c.Acquire(&h, 3, 1, 0, 0x100, 0);
         c.FarPoint(h, {-3, 6, 25});
@@ -198,12 +241,14 @@ int main(int argc, char** argv) {
         report(s, 1);
     }
     {  // Two zips: the second shoots 0.65 s after the first was dropped, while the first still falls (peter_jump_zips).
-        WebRopes w(swing, argv[2], ledges);
+        WebRopes w(swing, argv[2], ledges, rng);
+        Wall wall(40);
+        w.assets(mesh.look(), wall);
         Lines c(w);
-        Scene s{"double zip", w, mesh};
+        Scene s{"double zip", w, mesh, 40.0f};
         uint32_t a = 0, b = 0;
         c.Acquire(&a, 3, 1, 0, 0x100, 0);
-        c.FarPoint(a, {-3, 6, 25});
+        c.FarPoint(a, {-3, 6, 40});
         for (int i = 0; i < 12; i++) s.step();
         c.DropTogether(a, 0, 0.25f);
         for (int i = 0; i < 20; i++) s.step();
@@ -216,9 +261,11 @@ int main(int argc, char** argv) {
     }
     {  // Slingshot: SlingshotLinesFire's two kind-3 strands, slot 0 to the left anchor and slot 1 to the right one,
        // standing (no move), released together (LineRelease 0xab25e0 on both).
-        WebRopes w(swing, argv[2], ledges);
+        WebRopes w(swing, argv[2], ledges, rng);
+        Wall wall(8);
+        w.assets(mesh.look(), wall);
         Lines c(w);
-        Scene s{"slingshot", w, mesh};
+        Scene s{"slingshot", w, mesh, 8.0f};
         msm2::abilities::SlingshotProc p{};
         p.left = {-2.5f, 3.0f, 8};
         p.right = {3.5f, 3.0f, 8};

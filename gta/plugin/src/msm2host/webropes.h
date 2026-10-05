@@ -4,17 +4,25 @@
 // live rope's polyline. The rope configs are HeroSwingConfig's (the .tst) and the three StartWebLineEvent RopeConfig
 // assets; the assets and every config's sway come from data/gta/tuning/webline.tswl2
 // (gta/plugin/tools/webline_tuning.py). Up is MSM2's fixed (0, 1, 0) (dev/webline-3:
-// 469 frames), no suit flag and no forced strands (no strands in any recorded rope). Render and sound are not hosted:
-// no instances, no splat model, so the splat state machine 0xab39a0 returns at once (MSM2 runs it from state 2 and
-// freezes the far end at its impact point from state 3), no effects, no sounds.
+// 469 frames), no suit flag and no forced strands (no strands in any recorded rope). With assets() (the host's
+// drawer loads them from the MSM2 install) the manager has its knot list and end cone model as MSM2's does: a rope
+// whose config has splat_on gets a cone instance and runs the splat state machine 0xab39a0 (msm2/webline_cone.h),
+// which sweeps for the impact, freezes the far end on the cone and lays the cone's four legs with rays; the sweep and
+// rays are the host World's (map collision and vehicle boxes; a hit is not followed on a moving vehicle), the spread
+// draw steps the traversal's global generator. Not hosted: the impact effect 0xae47a594, sounds, the tube and strand
+// instances (the drawer builds the tube from the points).
 #pragma once
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "msm2/webline.h"
 #include "traversal.h"
 
+namespace msm2 {
+struct WebLook;
+}
 namespace msm2::ledge {
 struct RefLookup;
 }
@@ -24,9 +32,21 @@ namespace msm2host {
 class WebRopes {
 public:
     // swingConfig: HeroSwingConfig, 0x10a0 bytes, outliving this. ledges: the far ends' entities (LedgePath
-    // handles), outliving this.
-    WebRopes(const uint8_t* swingConfig, const std::string& tuningPath, msm2::ledge::RefLookup& ledges);
+    // handles), outliving this. rng: the game's global Xorshift128 state (0xc149df8, 0x307ec20), outliving this.
+    WebRopes(const uint8_t* swingConfig, const std::string& tuningPath, msm2::ledge::RefLookup& ledges,
+             uint32_t (&rng)[4]);
     ~WebRopes();
+    // The manager's loaded render assets (init 0xaaa5a0 from RopeManagerData): the knot list (a rope's knot count
+    // +0x8a0 is the render block's +0xa0, the list's model count) and WebConeEndModel; world answers the cones'
+    // sweeps and rays. Both outlive this; ropes created afterwards get them.
+    void assets(const msm2::WebLook& look, World& world);
+    // A rope's end cone instance (rope +0x8dc), null without one: the model's world frame and its joints' model-space
+    // matrices in the cone model's joint order.
+    struct Cone {
+        Mat4 frame;
+        std::vector<Mat4> joints;
+    };
+    const Cone* cone(uint32_t splat) const;
 
     // A RopeConfig inside HeroSwingConfig, for acquire's config (e.g. +0x7d8 WallRunCornerRopeConfig).
     uint64_t config(uint32_t offset) const;

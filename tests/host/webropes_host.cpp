@@ -108,7 +108,8 @@ int main(int argc, char** argv) {
     const uint8_t* swing = tst.data() + 8 + 0x780;  // HeroSwingConfig, after the magic and the tracker
 
     Ledges ledges;
-    WebRopes w(swing, argv[2], ledges);
+    uint32_t rng[4] = {0x2545f491, 0x9e3779b9, 0x6a09e667, 0xbb67ae85};
+    WebRopes w(swing, argv[2], ledges, rng);
     line(w, true, 1, {4, 30, 12}, 60);
     line(w, false, 0, {-6, 3, 25}, 40);
 

@@ -205,7 +205,7 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir, con
   uint32_t rng[4] = {0x2545f491, 0x9e3779b9, 0x6a09e667, 0xbb67ae85};
   msm2host::HostShakes shakes(shakeTcs, rng);
   msm2host::HostLaunch launch(launchTpl, world, perch, shakes, anim, perks);
-  msm2host::WebRopes webs(swing, tswl, world);
+  msm2host::WebRopes webs(swing, tswl, world, rng);
   ClearWorld cw;
   Stats st;
   uint32_t frame = 1000;

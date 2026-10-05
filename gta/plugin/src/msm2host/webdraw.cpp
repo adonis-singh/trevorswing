@@ -22,7 +22,8 @@ void WebDrawer::draw(const WebRopes& webs, const WebView& view) {
     polys_ = 0;
     // MSM2 seeds a rope's knots with its tube instance's address % 65535; the host's per-rope object is the points.
     webs.forEachLive([&](const msm2::webline::Rope& r) {
-        if (r.count >= 2) lines_.push_back(mesh_.build(r, uint32_t(reinterpret_cast<uintptr_t>(r.pts) % 65535), view, tris_));
+        if (r.count >= 2)
+            lines_.push_back(mesh_.build(r, uint32_t(reinterpret_cast<uintptr_t>(r.pts) % 65535), view, webs.cone(r.splat), tris_));
     });
     const GVec eye = toGta(view.eye);
     for (const WebTri& t : tris_) {

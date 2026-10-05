@@ -82,14 +82,16 @@ void Host::init(const std::string& volumesPath, const std::string& tuningPath, c
     world_.loadCollision(engineCacheDir, iplActive);
     tuningPath_ = tuningPath;
     swingAnim_ = std::make_unique<GraphSwingAnim>(animGraphDir, msm2Dir, "peter");
-    trav_ = makePorted(tuningPath, *swingAnim_);
-    anim_.load(*swingAnim_);
     web_ = std::make_unique<WebDrawer>(msm2Dir);
+    trav_ = makePorted(tuningPath, *swingAnim_);
+    trav_->webs().assets(web_->look(), world_);
+    anim_.load(*swingAnim_);
 }
 
 void Host::restart() {
     if (active_) throw std::runtime_error("restart while traversal is active");
     trav_ = makePorted(tuningPath_, *swingAnim_);
+    trav_->webs().assets(web_->look(), world_);
     swingAnim_->reset();
     endEase();
     cross_.reset();

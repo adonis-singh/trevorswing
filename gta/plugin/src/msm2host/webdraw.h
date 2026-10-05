@@ -21,6 +21,7 @@ class WebDrawer {
     // This frame's ropes, in rope order, and the triangles submitted.
     const std::vector<WebLineBuilt>& lines() const { return lines_; }
     uint32_t polys() const { return polys_; }
+    const msm2::WebLook& look() const { return mesh_.look(); }
 
  private:
     WebMesh mesh_;

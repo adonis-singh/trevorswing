@@ -252,6 +252,8 @@ public:
     virtual void enter(const Seed& seed, World& world) = 0;
     virtual Output step(float dt, double inputDt, const Pad& pad, const Observed& obs, World& world) = 0;
     virtual PerchLock perchLock() = 0;
+    // The hero's web lines (the rope manager the states call).
+    virtual WebRopes& webs() = 0;
     // Borrowed actor binding must outlive this traversal; rebind only after its Dodge has exited.
     virtual void setDodgeBinding(AirDodgeBinding* binding) = 0;
 };

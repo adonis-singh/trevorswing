@@ -2,11 +2,15 @@
 
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <stdexcept>
 #include <vector>
 
 #include "coords.h"
+#include "msm2/anim_initanim.h"
 #include "msm2/ledge.h"
+#include "msm2/web_look.h"
+#include "msm2/webline_cone.h"
 
 namespace msm2host {
 
@@ -33,7 +37,7 @@ std::vector<uint8_t> readFile(const std::string& path) {
 
 }  // namespace
 
-struct WebRopes::Impl final : wl::RopeCalls {
+struct WebRopes::Impl final : wl::RopeCalls, wl::ConeCalls {
     struct Sway {
         const wl::RopeConfig* config;
         uint32_t type;
@@ -46,6 +50,23 @@ struct WebRopes::Impl final : wl::RopeCalls {
 
     const uint8_t* swing;
     msm2::ledge::RefLookup& entities;
+    uint32_t (&rng)[4];
+    const msm2::WebLook* look = nullptr;
+    World* world = nullptr;
+    // The cone instances (0x2ce6290), handle = index + 1; the cone queries' results by handle (issued in one update,
+    // read in the next: kept for two updates).
+    struct ConeInstance {
+        bool live = false;
+        Cone c;
+    };
+    ConeInstance cones[kRopes]{};
+    struct Query {
+        uint32_t frame;
+        bool hit;
+        RayHit h;
+    };
+    std::map<uint32_t, Query> queries;
+    uint32_t nextQuery = 0;
     bool swayOn = false;
     wl::SwayBlock swayDefault{};
     std::vector<Asset> assets;  // sized once: sways point into it
@@ -57,8 +78,8 @@ struct WebRopes::Impl final : wl::RopeCalls {
     Hand hands[2]{};
     Vec3 actor{}, move{};
 
-    Impl(const uint8_t* swingConfig, const std::string& path, msm2::ledge::RefLookup& ledges)
-        : swing(swingConfig), entities(ledges) {
+    Impl(const uint8_t* swingConfig, const std::string& path, msm2::ledge::RefLookup& ledges, uint32_t (&state)[4])
+        : swing(swingConfig), entities(ledges), rng(state) {
         const std::vector<uint8_t> b = readFile(path);
         size_t o = 0;
         auto take = [&](void* dst, size_t n) {
@@ -114,6 +135,86 @@ struct WebRopes::Impl final : wl::RopeCalls {
     }
 
     const wl::RopeConfig& Config(uint64_t cfg) override { return *reinterpret_cast<const wl::RopeConfig*>(cfg); }
+
+    // ---- the end cone (0xab39a0's model, joint and collision services)
+    ConeInstance& inst(uint32_t splat) {
+        if (splat == 0 || splat > kRopes || !cones[splat - 1].live) unreachable("a cone handle without an instance");
+        return cones[splat - 1];
+    }
+    size_t joint(uint32_t hash) const {
+        for (size_t i = 0; i < look->cone.joints.size(); i++)
+            if (look->cone.joints[i].hash == hash) return i;
+        char buf[64];
+        snprintf(buf, sizeof buf, "web ropes: the cone model has no joint %08x", hash);
+        throw std::runtime_error(buf);
+    }
+    Vec3 FarEnd(const wl::Rope& r) override { return wl::FarEnd(r, *this); }
+    bool Model(uint32_t splat) override { return splat != 0 && splat <= kRopes && cones[splat - 1].live; }
+    const Mat4& ModelFrame(uint32_t splat) override { return inst(splat).c.frame; }
+    // Instance +0x5c: none of the 0x1e0 bits on the host's cone; they only pick Freeze (0x2cf5b80, render) and,
+    // with config +0x175 (kind 5's config only), state 6 over 5 for a detached rope.
+    uint32_t ModelFlags(uint32_t) override { return 0; }
+    Mat4 Joint(uint32_t splat, uint32_t hash) override { return inst(splat).c.joints[joint(hash)]; }
+    void JointFrame(uint32_t splat, uint32_t hash, const Mat4& w) override {
+        ConeInstance& c = inst(splat);
+        const size_t i = joint(hash);
+        wl::EndConeJointFrame(&c.c.joints[i], look->cone.joints[i].descendants, c.c.frame, w);
+    }
+    // 0x2cf66b0 keeps the instance's scales; the host's cone has scale 1.
+    void Place(uint32_t splat, const Mat4& w) override { inst(splat).c.frame = w; }
+    void Move(uint32_t splat, const Vec3& p) override { inst(splat).c.frame.r[3] = {p.x, p.y, p.z, 1}; }
+    void Freeze(uint32_t) override {}
+    void Submit(uint32_t) override {}
+    uint32_t Owner(const wl::RopeManager&) override { return 0; }  // the hero is not among the queries' entities
+    bool Entity(uint32_t handle) override {
+        wl::EntityRef e;
+        return Entity(handle, &e);
+    }
+    Mat4 EntityFrame(uint32_t handle) override {
+        wl::EntityRef e;
+        if (!Entity(handle, &e)) return {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+        return e.world;
+    }
+    Vec3 EntityForward(uint32_t handle) override {
+        wl::EntityRef e;
+        if (!Entity(handle, &e)) return {0, 0, 1};
+        const Vec3 f{e.world.r[2].x, e.world.r[2].y, e.world.r[2].z};
+        return f * (1.0f / msm2::Len(f));
+    }
+    bool EntityJoint(uint32_t, int32_t, Mat4*) override { return false; }  // LedgePaths have no joints
+    void Retain(wl::RopeManager&, uint32_t) override {}
+    // The host's World answers at once (MSM2's queries complete a frame later or more).
+    bool Ready(uint32_t) override { return true; }
+    uint64_t Result(uint32_t* query) override {
+        const uint32_t q = *query;
+        *query = 0;
+        return q;
+    }
+    int32_t HitCount(uint64_t result) override { return queries.at(uint32_t(result)).hit ? 1 : 0; }
+    wl::ConeHit Hit(uint64_t result, int32_t index) override {
+        const Query& q = queries.at(uint32_t(result));
+        wl::ConeHit h;
+        if (index < 0 || !q.hit) return h;
+        h.point = q.h.pos;
+        h.normal = q.h.normal;
+        return h;
+    }
+    uint32_t query(const wl::ConeQuery& q, bool hit, const RayHit& h) {
+        queries[++nextQuery] = {frame, q.enabled && hit, h};
+        return nextQuery;
+    }
+    uint32_t Sweep(const wl::ConeQuery& q, const Vec3& a, const Vec3& b, float radius) override {
+        RayHit h{};
+        const bool hit = world->sweep(a, b, radius, h);
+        return query(q, hit, h);
+    }
+    uint32_t Ray(const wl::ConeQuery& q, const Vec3& a, const Vec3& b) override {
+        RayHit h{};
+        const bool hit = world->ray(a, b, h);
+        return query(q, hit, h);
+    }
+    uint32_t Random() override { return msm2::anim::Xorshift128(rng); }
+    void Impact(const wl::RopeManager&, const wl::Rope&, const Mat4&) override {}
     wl::HeroRope& Record(const wl::RopeManager&, uint16_t index) override {
         if (index >= kRopes) unreachable("a rope index past the pool");
         return records[index];
@@ -140,7 +241,7 @@ struct WebRopes::Impl final : wl::RopeCalls {
         e->pos = {x->m.r[3].x, x->m.r[3].y, x->m.r[3].z};
         return true;
     }
-    void Splat(wl::RopeManager&, wl::Rope&, float) override {}
+    void Splat(wl::RopeManager& mgr, wl::Rope& r, float) override { wl::UpdateEndCone(mgr, r, *this); }
     bool Instance(uint32_t) override { return false; }
     void PlaceEffect(wl::Rope&) override { unreachable("the +0x10 effect"); }
     bool Velocity(Vec3* v) override {
@@ -170,10 +271,26 @@ struct WebRopes::Impl final : wl::RopeCalls {
     }
     uint32_t TubeInstance(const wl::RopeManager&) override { return 0; }
     uint32_t CapInstance(const wl::RopeManager&) override { unreachable("the cap asset"); }
-    uint32_t SplatInstance(const wl::RopeManager&, int64_t) override { unreachable("the splat asset"); }
+    // 0x2ce6290 at the create: the cone model in its bind pose (Empty(0)) at the hero.
+    uint32_t SplatInstance(const wl::RopeManager&, int64_t) override {
+        for (uint32_t i = 0; i < kRopes; i++) {
+            if (cones[i].live) continue;
+            cones[i].live = true;
+            cones[i].c.frame = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {actor.x, actor.y, actor.z, 1}}};
+            cones[i].c.joints.resize(look->cone.joints.size());
+            for (size_t j = 0; j < look->cone.joints.size(); j++)
+                cones[i].c.joints[j] = look->coneBind.Joint(look->cone.joints[j].hash);
+            return i + 1;
+        }
+        unreachable("a cone instance past the pool");
+    }
     uint32_t SoundEntity(const wl::RopeManager&) override { return 0; }
     uint32_t StrandInstance(const wl::RopeManager&) override { unreachable("the strands"); }
-    bool SplatJoint(uint32_t, Vec3*) override { unreachable("the splat model"); }
+    bool SplatJoint(uint32_t splat, Vec3* t) override {
+        const Mat4 j = Joint(splat, wl::ConeBaseJoint);
+        *t = {j.r[3].x, j.r[3].y, j.r[3].z};
+        return true;
+    }
     void Fade(uint32_t, float) override { unreachable("an effect instance"); }
     uint64_t DissolveSound(const wl::RopeConfig&) override { return 0; }
     bool UpSource(Vec3* up) override {
@@ -182,13 +299,29 @@ struct WebRopes::Impl final : wl::RopeCalls {
     }
     void Callback(wl::RopeManager&, wl::Rope&) override { unreachable("a rope callback"); }
     void Submit(wl::RopeManager&) override {}
-    void FreeInstances(wl::Rope&, wl::HeroRope&) override {}
+    void FreeInstances(wl::Rope& r, wl::HeroRope&) override {
+        if (r.splat) inst(r.splat).live = false;
+    }
     void Arrived(const wl::Rope&) override {}
     void Effects(wl::Rope&) override {}
 };
 
-WebRopes::WebRopes(const uint8_t* swingConfig, const std::string& tuningPath, msm2::ledge::RefLookup& ledges)
-    : m_(std::make_unique<Impl>(swingConfig, tuningPath, ledges)) {}
+WebRopes::WebRopes(const uint8_t* swingConfig, const std::string& tuningPath, msm2::ledge::RefLookup& ledges,
+                   uint32_t (&rng)[4])
+    : m_(std::make_unique<Impl>(swingConfig, tuningPath, ledges, rng)) {}
+
+void WebRopes::assets(const msm2::WebLook& look, World& world) {
+    m_->look = &look;
+    m_->world = &world;
+    const uint32_t knots = uint32_t(look.knotModels.size());
+    std::memcpy(m_->m.render_block[0] + 0xa0, &knots, 4);
+    m_->m.splat_asset[0] = int64_t(look.coneAssetId | (1ull << 63));  // negative: loaded
+}
+
+const WebRopes::Cone* WebRopes::cone(uint32_t splat) const {
+    if (splat == 0 || splat > kRopes || !m_->cones[splat - 1].live) return nullptr;
+    return &m_->cones[splat - 1].c;
+}
 
 WebRopes::~WebRopes() = default;
 
@@ -239,6 +372,7 @@ void WebRopes::update(const Hand (&hands)[2], float dt) {
     m_->hands[0] = hands[0];
     m_->hands[1] = hands[1];
     ++m_->frame;
+    std::erase_if(m_->queries, [&](const auto& q) { return q.second.frame + 2 <= m_->frame; });
     wl::UpdateManager(m_->m, dt, *m_);
 }
 

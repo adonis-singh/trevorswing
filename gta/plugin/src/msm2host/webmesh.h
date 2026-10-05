@@ -4,18 +4,21 @@
 // +0x870, Catmull-Rom unless +0x840; the knots (msm2::BuildRopeKnots, 0x2b4a4c0) on the tube's spline with the rope's
 // knot block (+0x878: flags, then the RopeKnotData its config +0x130..+0x150 gave at the create) and the hero
 // manager's knot list (RopeKnotList_Common, loaded from the install), kept within the block's fade distance and inside
-// the view frustum (0x2c6e280 on the model's bounding sphere); the release dissolve (instance +0xad =
-// Sat(+0x84c / config release time) while the rope is released). The create 0xaabd20 copies the knot count +0x8a0
-// from the manager's render block (+0x88 +0xa0), the loaded list's model count; the host's manager has no render
-// block, so the mesh supplies it from the look it loaded. Every live rope with two points is built; nothing is capped.
+// the view frustum (0x2c6e280 on the model's bounding sphere), when the rope's knot count +0x8a0 (the manager's
+// loaded list, WebRopes::assets) is set; the end cone (WebConeEndModel, rope +0x8dc) skinned on the joints the
+// splat state machine posed, once it is placed (state 3 on; at state 2 MSM2's instance still stands at its create
+// transform); the release dissolve (instance +0xad = Sat(+0x84c / config release time) while the rope is released,
+// on the tube, its knots and the cone). Every live rope with two points is built; nothing is capped.
 #pragma once
 #include <array>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "coords.h"
 #include "msm2/web_look.h"
 #include "msm2/webline.h"
+#include "webropes.h"
 
 namespace msm2host {
 
@@ -43,14 +46,16 @@ struct WebLineBuilt {
     GVec nearEnd, farEnd;  // the polyline's first and last point
     float radius;          // +0x864
     float dissolve;
-    uint32_t tubeTris, knots, knotTris;
+    uint32_t tubeTris, knots, knotTris, coneTris;
 };
 
 class WebMesh {
 public:
     explicit WebMesh(msm2::WebLook look) : look_(std::move(look)) {}
-    // Appends the rope's triangles to tris. seed: the rope's knot seed (MSM2: its tube instance address % 65535).
-    WebLineBuilt build(const msm2::webline::Rope& r, uint32_t seed, const WebView& view, std::vector<WebTri>& tris) const;
+    // Appends the rope's triangles to tris. seed: the rope's knot seed (MSM2: its tube instance address % 65535);
+    // cone: the rope's end cone instance (WebRopes::cone), null without one.
+    WebLineBuilt build(const msm2::webline::Rope& r, uint32_t seed, const WebView& view, const WebRopes::Cone* cone,
+                       std::vector<WebTri>& tris) const;
     const msm2::WebLook& look() const { return look_; }
 
 private:

@@ -56,6 +56,50 @@ uint32_t mesh(const uint8_t* verts, const uint16_t* idx, size_t n, Vec3 center, 
     return uint32_t(n / 3);
 }
 
+// The cone model skinned on the instance's joints: skin matrix = inverse bind x joint (model space) x model frame
+// (msm2SkinMatrices); each vertex blends its joints' matrices by the mesh's skin batches (one u32 per 32 vertices:
+// offset, wide flag bit 20, influences - 1 at bits 21-24, base joint high bits; then per vertex {joint, weight/256},
+// the joint a running sum of deltas), as MSM2's skinning compute program #770 reads them.
+uint32_t skinned(const msm2::assets::Model& model, const WebRopes::Cone& c, float dissolve, std::vector<WebTri>& out) {
+    std::vector<Mat4> skin(model.joints.size());
+    for (size_t i = 0; i < skin.size(); i++) {
+        Mat4 inverse;
+        std::memcpy(&inverse, model.joints[i].inverseBind.data(), sizeof inverse);
+        skin[i] = msm2::Mul(msm2::Mul(inverse, c.joints[i]), c.frame);
+    }
+    uint32_t n = 0;
+    std::vector<Vert> v;
+    for (const msm2::assets::ModelMesh& me : model.meshes) {
+        const uint32_t count = uint32_t(me.verts.size() / 16);
+        v.resize(count);
+        const auto* bytes = reinterpret_cast<const uint8_t*>(me.skin.data());
+        for (uint32_t i = 0; i < count; i++) {
+            const uint32_t cw = me.skin.at(i / 32), k = ((cw >> 21) & 15) + 1, lane = i % 32;
+            const uint8_t* data = bytes + 4 * ((cw & 0xfffff) + me.skinClusters);
+            const bool wide = cw & (1u << 20);
+            uint32_t j = (cw >> 17) & 0xf00;
+            Mat4 M{};
+            for (uint32_t w = 0; w < k; w++) {
+                const uint32_t at = k == 1 ? lane * (wide ? 2 : 1) : (lane * k + w) * (wide ? 3 : 2);
+                const float wt = k == 1 ? 1.0f : float(data[at + (wide ? 2 : 1)]) / 256.0f;
+                j = wide ? uint32_t(data[at]) | uint32_t(data[at + 1]) << 8 : k == 1 ? (data[at] | j) : j + data[at];
+                const Mat4& s = skin.at(j);
+                for (int r = 0; r < 4; r++)
+                    M.r[r] = {M.r[r].x + s.r[r].x * wt, M.r[r].y + s.r[r].y * wt, M.r[r].z + s.r[r].z * wt, 0};
+            }
+            v[i] = decode(me.verts.data() + 16 * size_t(i), {0, 0, 0}, me.positionScale, &M);
+        }
+        for (size_t i = 0; i + 2 < me.idx.size(); i += 3) {
+            Vert a = v[me.idx[i]], b = v[me.idx[i + 1]], cc = v[me.idx[i + 2]];
+            const GVec fn = cross(sub(b.p, a.p), sub(cc.p, a.p));
+            if (dot(fn, {a.n.x + b.n.x + cc.n.x, a.n.y + b.n.y + cc.n.y, a.n.z + b.n.z + cc.n.z}) < 0) std::swap(b, cc);
+            out.push_back({a.p, b.p, cc.p, dissolve});
+        }
+        n += uint32_t(me.idx.size() / 3);
+    }
+    return n;
+}
+
 std::array<float, 4> plane(Vec3 n, Vec3 at) { return {n.x, n.y, n.z, -(n.x * at.x + n.y * at.y + n.z * at.z)}; }
 
 }  // namespace
@@ -76,15 +120,19 @@ WebView MakeWebView(const Mat4& camera, float fovDeg, float aspect) {
              plane(mix(f, std::sin(hv), u, std::cos(hv)), e), plane(mix(f, std::sin(hv), u, -std::cos(hv)), e)}};
 }
 
-WebLineBuilt WebMesh::build(const wl::Rope& r, uint32_t seed, const WebView& view, std::vector<WebTri>& tris) const {
+WebLineBuilt WebMesh::build(const wl::Rope& r, uint32_t seed, const WebView& view, const WebRopes::Cone* cone,
+                            std::vector<WebTri>& tris) const {
     const auto& cfg = *reinterpret_cast<const wl::RopeConfig*>(r.cfg);
     const float dissolve = (r.flags & 2) ? msm2::Sat(r.released / cfg.release_time) : 0.0f;
     const uint32_t n = uint32_t(r.count) < 128u ? uint32_t(r.count) : 128u;
-    WebLineBuilt line{r.index, r.kind, r.slot, r.flags, n, toGta(r.pts[0]), toGta(r.pts[n - 1]), r.width, dissolve, 0, 0, 0};
+    WebLineBuilt line{r.index, r.kind, r.slot, r.flags, n, toGta(r.pts[0]), toGta(r.pts[n - 1]), r.width, dissolve, 0, 0, 0, 0};
     const bool linear = r.fixed_count != 0;
     const msm2::SplineTube t = msm2::BuildRopeTube(r.pts, n, r.width, r.f870, linear);
     if (t.rings == 0) return line;
     line.tubeTris = mesh(t.verts.data(), t.idx.data(), t.idx.size(), t.center, t.scale, nullptr, dissolve, tris);
+    if (cone && r.splat_state >= 3) line.coneTris = skinned(look_.cone, *cone, dissolve, tris);
+    if (r.f8a0 == 0) return line;
+    if (r.f8a0 != look_.knotModels.size()) throw std::logic_error("web mesh: rope knot count is not the loaded list's");
 
     msm2::RopeKnots k;
     static_assert(sizeof k.flags + 9 * sizeof(float) == offsetof(msm2::RopeKnots, models));

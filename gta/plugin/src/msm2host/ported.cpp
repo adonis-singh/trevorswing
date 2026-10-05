@@ -297,7 +297,7 @@ public:
           ledgeGrabTun_(loadLedgeGrabTuning(ledgeGrabPath)),
           beam_(beamPath, *ledges_, anim, rng_),
           charge_(chargePath),
-          webs_(tun_->cfg, weblinePath, *ledges_),
+          webs_(tun_->cfg, weblinePath, *ledges_, rng_),
           sling_(zip_.slingshotConfig(), anim) {
         loadHeroMover(heroMoverPath, heroMover_);
         // HeroCharacterManager's character apply 0x106a110 at hero spawn: the character's move abilities as set-0
@@ -358,6 +358,7 @@ public:
         if (binding) binding->validate();
         dodgeBinding_ = binding;
     }
+    WebRopes& webs() override { return webs_; }
     PerchLock perchLock() override {
         const msm2::launch::PerchTargeting& t = perch_.targeting();
         return {t.Lock != 0, t.LockReady != 0, t.Found != 0, t.Count};
