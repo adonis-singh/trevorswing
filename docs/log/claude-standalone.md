@@ -214,3 +214,30 @@ compared), 2960f80 over its path-identity/argument mapping: 139,492 checks 0. ac
 Integrated `--actor-load 1`: 295dae0(0x8000) returns 1, the Localization manager is registered and its vf0
 acquires the localization asset (record requested, not yet loaded); 1160-frame session rc 0.
 Next: 2adce20 and the blocking frame 295e980(1) until the localization record reaches the loaded state.
+
+## 2026-10-05 11:40 — blocker 2, part 3: the asset frame 295e980 ported (not yet wired)
+
+msm2::actor::UpdateAssetFrame (port/actor/asset_frame.cpp) = 295ea30 + 295f010: priority table 9efcfc8 (qsort
+3080580), budget fraction baa0ea4 from the application phase (bd53ce0->+8b8), EngineAmortization (c142958 +c/+10/
++14/+18/+1c) and Engine+10c (c142c4c) budgets scaled by the frame time 2c83700 (renderer history c0b46f0/c0b4710
+via 2c8c1b0, fixed time c0b2a68, display settings = graphics settings +7a8 via 3175ee0 vf32, refresh 31faa30 asked
+twice) and 295da80; per-manager vf2/295fcf0/vf3; the Ready Queue loop 295cfc0 (+307e5a0 version labels c149d60)
+into 29606f0 with 295f6a0 on refusal; 2961700 per manager; 2adc320/2adc280 Localization upkeep; 2a46b80/3095f30
+file-handle map bd0f0a0 aged by c10e6f4; 2e39cf0 (Zone's no-op path); 295e540 (29601b0, catalogue dependencies
+2967ae0/2966760/2967c40 over badd160 with chain base c0bd738, 2961f70, 295f780) into 295e1e0; 2965bc0 (29622d0 ->
+2a41fe0 kind-2 messages on the commit ring bb8ee98); vf9 + 2961be0 release sweep with Zone+298. Also the
+AssetManagerBase defaults 2960f60/28a7420/2962270/2961970/2960290/30cfd10 and 295f610/295f780.
+Explicit stops (each names its native): job queue bec7150 (2bfe080), Config reload (baa0ea8), non-blocking
+manager updates, the deferred-completion flush (2c8dce0/2a6ea90), Zone config apply/handle release, debug heap.
+
+Check: tests/actor/asset_frame_oracle runs every original intact against the port over the same arena + exe .data
+regions (fake managers on real 2960ce0 storage and UID maps, real loader/commit rings): 13 leaves x 6000 cases,
+3000 dependency queries (16,469 dependencies), 3000 x 2961f70 / 2965bc0 / 295cfc0+307e5a0 / 2adc320 / 3095f30+2a46b80
+/ frame timing, and 4000 whole 295e980(1) frames (7993 ready jobs, 7084 handled, 3705 submits, 4885 releases, 320
+posts): 79,748 checks, 0 differences. 29622d0's packed byte 3 is an uninitialized stack byte in the original; the
+port writes 0 and the oracle clears it on both sides.
+
+Next: host the frame's globals in the Game (Zone static 283b00, file-handle map 2600c0, EngineAmortization settings
+container, application phase, frame-time history, graphics settings +7a8), run `while (2960f60(Localization))
+295e980(1)`, and port the FileSystem side the first request reaches: 2a42eb0 (load jobs 295cc50/295cdf0/295d170/
+295d310), 2a44e30 DispatchReads, the load callback 295d5c0, then Localization vf22 2adc0f0 -> 2adbb50.

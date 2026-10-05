@@ -561,3 +561,7 @@ add_executable(asset_startup_oracle asset_startup_oracle.cpp ${PROJECT_SOURCE_DI
 target_include_directories(asset_startup_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
 target_link_libraries(asset_startup_oracle PRIVATE msm2port)
 add_test(NAME asset_startup_oracle COMMAND asset_startup_oracle)
+add_executable(asset_frame_oracle asset_frame_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(asset_frame_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(asset_frame_oracle PRIVATE msm2port)
+add_test(NAME asset_frame_oracle COMMAND asset_frame_oracle)

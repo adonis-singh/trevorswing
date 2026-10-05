@@ -5,4 +5,4 @@ target_sources(msm2port PRIVATE gpu_owner.cpp)
 target_sources(msm2port PRIVATE gpu_factory.cpp)
 
 target_sources(msm2port PRIVATE model_defaults.cpp)
-target_sources(msm2port PRIVATE asset_startup.cpp)
+target_sources(msm2port PRIVATE asset_startup.cpp asset_frame.cpp)
