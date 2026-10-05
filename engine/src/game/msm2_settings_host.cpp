@@ -25,19 +25,20 @@ template<class T> T Installed(msm2::assets::InstalledImage& image,uint32_t rva) 
     throw std::runtime_error(std::string("MSM2 settings ")+service+" bytes="+std::to_string(bytes)+" error="+std::to_string(error));
 }
 struct ModuleThreads {
-    uint32_t nextIndex,mainIndex,initialCurrent;
+    uint32_t nextIndex,mainIndex,initialCurrent,initialRecord;
     uint8_t initialSuppression;
     explicit ModuleThreads(msm2::assets::InstalledImage& image)
         :nextIndex(Installed<uint32_t>(image,0xa018c94)),mainIndex(Installed<uint32_t>(image,0xa018c98)) {
         //The PE loader copies the installed TLS template for every real thread.
-        //Native+b0 is the thread index, +b8 is object-accounting suppression.
+        //Native+b0 is the thread index, +b4 its thread record slot (3083860), +b8 object-accounting suppression.
         const auto bounds=Installed<std::array<uint64_t,2>>(image,0x8ce1380);
         if(bounds[1]<bounds[0] || bounds[1]-bounds[0]<0xb9)Required("installed module TLS object/thread extent");
         initialCurrent=Installed<uint32_t>(image,image.rva(bounds[0])+0xb0);
         initialSuppression=Installed<uint8_t>(image,image.rva(bounds[0])+0xb8);
+        initialRecord=Installed<uint32_t>(image,image.rva(bounds[0])+0xb4);
     }
 };
-struct ModuleThreadSlot {std::weak_ptr<ModuleThreads> module;uint32_t index;uint8_t suppression;};
+struct ModuleThreadSlot {std::weak_ptr<ModuleThreads> module;uint32_t index;uint8_t suppression;uint32_t record;};
 ModuleThreadSlot& CurrentThread(const std::shared_ptr<ModuleThreads>& module) {
     //Real C++ TLS dies with its host thread. Weak module ownership prevents a
     //later SettingsHost at a reused address from inheriting an old thread slot.
@@ -48,7 +49,7 @@ ModuleThreadSlot& CurrentThread(const std::shared_ptr<ModuleThreads>& module) {
         else if(owner==module)return **i;
         else ++i;
     }
-    slots.push_back(std::make_unique<ModuleThreadSlot>(ModuleThreadSlot{module,module->initialCurrent,module->initialSuppression}));
+    slots.push_back(std::make_unique<ModuleThreadSlot>(ModuleThreadSlot{module,module->initialCurrent,module->initialSuppression,module->initialRecord}));
     return *slots.back();
 }
 }
@@ -178,6 +179,15 @@ bool Msm2SettingsHost::isMainThread() {
 void* Msm2SettingsHost::allocateObject(uint64_t bytes) {return msm2::settings::AllocateTrackedObject(bytes,impl_->ObjectState(),*impl_);}
 void Msm2SettingsHost::releaseObject(void* allocation) {msm2::settings::FreeTrackedObject(allocation,impl_->ObjectState(),*impl_);}
 uint8_t Msm2SettingsHost::trackingSuppressed() {return impl_->TrackingSuppressed();}
+void Msm2SettingsHost::setThreadRecord(uint32_t slot) {CurrentThread(impl_->threads).record=slot;}
+uint32_t Msm2SettingsHost::threadRecord() {return CurrentThread(impl_->threads).record;}
+void Msm2SettingsHost::recordThreadStack(uint64_t bytes) {
+    //30f75f0: thread count c1b1070 (statistics+0x230), then "Threads" when SystemMemory c1c4881 is set.
+    auto* count=impl_->objectStats.b+0x230;
+    uint32_t value;std::memcpy(&value,count,4);++value;std::memcpy(count,&value,4);
+    if(impl_->owner->memoryState().b[0x29])
+        msm2::settings::RecordObjectAllocation(impl_->threadsName,bytes,impl_->ObjectState(),static_cast<msm2::settings::ObjectAllocationServices&>(*impl_));
+}
 const msm2::settings::ObjectStatistics& Msm2SettingsHost::objectStatistics() const {return impl_->objectStats;}
 msm2::assets::InstalledImage& Msm2SettingsHost::image() {return impl_->installed;}
 Msm2Memory& Msm2SettingsHost::memory() {return impl_->backing;}

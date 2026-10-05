@@ -17,6 +17,12 @@ public:
     void unlock(void* section);
     // The caller must have stopped users of this section before deletion.
     void destroy(void* section);
+    // Native 3083360/30830e0/3083390: Wake(All)ConditionVariable and SleepConditionVariableCS over a section of
+    // this owner. A condition is identified by its native address; its 8 bytes are not interpreted. Sleep releases
+    // one recursion level, as Windows does, and returns false on timeout (0xffffffff waits forever).
+    void wake(void* condition);
+    void wakeAll(void* condition);
+    bool sleep(void* condition,void* section,uint32_t milliseconds);
     static uint32_t threadId();
 private:
     struct Impl;

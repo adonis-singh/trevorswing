@@ -169,16 +169,6 @@ bool ParseArchiveToc(void* toc,const void* dat1) {
     if(Read<uint64_t>(toc,0x10))Write(toc,0x50,size(0xbf546e3e)>>3);
     return true;
 }
-void InitializeRing(void* ring,void* memory,uint32_t bytes,SyncServices& services) {
-    Write(ring,0x18,bytes);
-    Write<uint32_t>(ring,8,0);Write<uint32_t>(ring,0xc,0);
-    Write(ring,0,uint64_t(bytes)<<32);
-    Write<uint64_t>(ring,0x1c,0);
-    Write(ring,0x10,memory);
-    services.InitializeSection(Field(ring,0x28),0x50);
-    services.InitializeCondition(Field(ring,0x58));
-    services.InitializeCondition(Field(ring,0x60));
-}
 void RegisterVersionLabel(VersionLabels& labels,uint64_t* label) {
     // 30c99c0 (its one-time registration call) is a leaf returning 0.
     if(!labels.b[0x60])labels.b[0x60]=1;
@@ -290,6 +280,169 @@ bool OpenArchive(void* worker,int32_t index,FileSystemState& state,FileSystemSer
                                                           Read<uint32_t>(Read<uint8_t*>(worker,0x78),i*4)));
     return Read<uint64_t>(Read<uint8_t*>(worker,0x70),i*8)!=0;
 }
+namespace {
+constexpr uint64_t kVersionMask=0x0fffffffffffffffull,kHalf=0x0800000000000000ull;
+}  // namespace
+void SetReadStatus(void* read,uint32_t status,FileSystemState& state,FileSystemServices& services) {
+    void* section=Field(state.data.b,0x68);
+    services.Lock(section);
+    Write(read,4,status);
+    services.WakeAll(Field(state.data.b,0x98));
+    services.Unlock(section);
+}
+bool ParseRequest(const void* request,uint32_t bytes,void* header,void* sections) {
+    const auto* p=static_cast<const uint8_t*>(request);
+    Write(header,0,Read<uint64_t>(p,0));
+    const uint64_t count=Read<uint16_t>(p,4),strings=Read<uint16_t>(p,6);
+    const bool extended=p[3]&1;
+    if(count*0x10+strings*10+(extended?count:0)*0xc>uint64_t(bytes)-8)return false;
+    const uint8_t* q=p+8;
+    Write<const void*>(sections,0,count?q:nullptr);
+    Write<const void*>(sections,8,count?q+count*8:nullptr);
+    q+=count*0x10;
+    if(!extended)Write<const void*>(sections,0x10,nullptr);
+    else {Write<const void*>(sections,0x10,count?q:nullptr);q+=count*0xc;}
+    Write<const void*>(sections,0x18,strings?q:nullptr);
+    q+=strings*2;
+    Write<const void*>(sections,0x20,strings?q:nullptr);
+    return true;
+}
+void ReceiveMessage(uint8_t* message,void* ring,FileSystemServices& services) {
+    Write<uint32_t>(message,0x38,0);message[0x4c]=0;Write<uint64_t>(message,0x58,0);Write<uint64_t>(message,0x40,0);
+    Write<uint32_t>(message,0x48,0);Write<uint64_t>(message,0,0);Write<uint64_t>(message,0x50,0);Write<uint64_t>(message,8,0);
+    std::memset(message+0x10,0,0x20);Write<uint64_t>(message,0x30,0);Write(message,0x60,ring);
+    uint8_t header[0x18];
+    if(!ring::Read(ring,header,0x18,services))return;
+    const uint32_t type=Read<uint32_t>(header,0);
+    Write(message,0x58,type);
+    Write(message,0x48,Read<uint32_t>(header,4));
+    Write(message,0x50,Read<uint64_t>(header,8));
+    if(type!=1)return;
+    const uint32_t count=Read<uint16_t>(header,0x14),bytes=Read<uint32_t>(header,0x10);
+    Write(message,0x38,count);
+    message[0x4c]=Read<uint16_t>(header,0x16)!=0;
+    Write(message,0x5c,count*8+bytes);
+    auto* data=static_cast<uint8_t*>(ring::Peek(ring,count*8+bytes,1,services));
+    if(!data) {Write<uint32_t>(message,0x5c,0);return;}
+    Write(message,0x40,data);
+    ParseRequest(data+uint64_t(count)*8,bytes,message+8,message+0x10);
+    Write(message,0,data+uint64_t(count)*8);
+}
+void FinishMessage(uint8_t* message,FileSystemServices& services) {
+    if(!Read<uint32_t>(message,0x5c))return;
+    ring::Release(Read<void*>(message,0x60),Read<uint32_t>(message,0x5c),services);
+    Write<uint32_t>(message,0x5c,0);
+    Write<uint64_t>(message,0x60,0);
+}
+void AssetIoThread(void* worker,FileSystemState&,FileSystemServices& services) {
+    bool running=true;
+    do {
+        alignas(16) uint8_t message[0x68];
+        ReceiveMessage(message,Read<void*>(worker,0x268),services);
+        const uint32_t type=Read<uint32_t>(message,0x58);
+        if(!type)running=false;
+        else if(type==1)services.HandleAssetRequest(worker,message);
+        FinishMessage(message,services);
+    } while(running);
+    services.ExitThread();
+}
+void LooseIoThread(void* worker,FileSystemState& state,const FileSystemInputs& in,FileSystemServices& services) {
+    void* commands=Field(worker,0x2a0);
+    for(;;) {
+        if(in.engine.b[0x79]) {
+            const void* command=ring::Peek(commands,0x28,1,services);
+            if(!command)break;
+            const uint32_t readable=uint32_t(ring::Readable(commands));
+            bool stop=false;
+            for(uint32_t bucket=0;bucket<4;++bucket)
+                if(!services.DispatchReads(worker,uint8_t(bucket),command,readable/0x28))stop=true;
+            ring::Release(commands,readable,services);
+            if(stop)break;
+            continue;
+        }
+        const auto* command=static_cast<const uint8_t*>(ring::Peek(commands,0x28,1,services));
+        if(!command)break;
+        void* read=Read<void*>(command,0);
+        const uint64_t position=Read<uint64_t>(read,8);
+        const uint32_t file=Read<uint32_t>(Read<const uint8_t*>(worker,0x78),(position>>32)*4);
+        uint8_t done=0;
+        if(file)done=services.LooseRead(Read<void*>(state.data.b,0xd8),Read<void*>(command,8),file,
+                                        uint32_t(position)+Read<uint64_t>(command,0x10),Read<uint32_t>(command,0x18));
+        SetReadStatus(read,done?3:0x8000000a,state,services);
+        ring::Release(commands,0x28,services);
+    }
+    services.ExitThread();
+}
+bool ResolveReads(void* worker,uint8_t bucket,uint8_t completed,FileSystemState& state,FileSystemServices& services) {
+    void* reads=Field(worker,0x88+uint64_t(bucket)*0x68);
+    const uint64_t done=Read<uint64_t>(worker,0x228+uint64_t(bucket)*8)&kVersionMask;
+    uint32_t readable=uint32_t(ring::Readable(reads));
+    if(!readable)return Read<uint64_t>(reads,0x10)!=0;
+    auto* record=static_cast<uint8_t*>(ring::Peek(reads,0x10,1,services));
+    if(!record)return false;
+    // `version` is no later than `done` on the 60-bit wrapping counter.
+    auto reached=[&](uint64_t version) {
+        return version==done||(version<done&&done-version<kHalf)||(version>done&&version-done>kHalf);
+    };
+    bool ready=record[8]==0xbb&&reached(Read<uint64_t>(worker,0x248+uint64_t(bucket)*8)&kVersionMask);
+    bool pending=completed;
+    for(;;) {
+        if(!pending&&!ready)return true;
+        uint32_t index=0;
+        if(record[8]==0xcc) {
+            const uint64_t marker=Read<uint64_t>(record,0),version=marker&kVersionMask;
+            if(version!=done) {
+                if(version<done) {if(done-version>kHalf)return true;}
+                else if(version-done<kHalf)return true;
+            }
+            Write(worker,0x248+uint64_t(bucket)*8,marker);
+            index=1;
+        }
+        const uint32_t records=readable>>4;
+        uint64_t next=0x1000000000000000ull;
+        bool marked=false;
+        for(;index<records;++index) {
+            const uint8_t* entry=record+uint64_t(index)*0x10;
+            if(entry[8]==0xbb)SetReadStatus(Read<void*>(entry,0),3,state,services);
+            else if(entry[8]==0xcc) {next=Read<uint64_t>(record,uint64_t(index)*0x10);marked=true;break;}
+        }
+        ring::Release(reads,index<<4,services);
+        pending=false;
+        if(marked&&uint8_t(next>>60)!=1) {
+            const uint64_t version=next&kVersionMask;
+            pending=version==done||(version<done&&done-version<kHalf)||(version>done&&version-done>kHalf);
+        }
+        ready=false;
+        readable=uint32_t(ring::Readable(reads));
+        if(!readable)continue;
+        record=static_cast<uint8_t*>(ring::Peek(reads,0x10,1,services));
+        if(!record)return false;
+        ready=record[8]==0xbb;
+    }
+}
+void ResolveIoThread(void* worker,FileSystemState& state,FileSystemServices& services) {
+    for(;;) {
+        uint64_t version=0;uint8_t bucket;
+        const uint32_t result=WaitReads(Field(worker,0x308),&version,&bucket,100,services);
+        if(result==2||result==3)break;
+        if(!result) {
+            Write(worker,0x228+uint64_t(bucket)*8,version);
+            if(!ResolveReads(worker,bucket,1,state,services))break;
+        }
+        bool stop=false;
+        for(uint32_t b=0;b<4&&!stop;++b) {
+            const uint64_t dispatched=Read<uint64_t>(worker,0x248+uint64_t(b)*8)&kVersionMask;
+            const uint64_t done=Read<uint64_t>(worker,0x228+uint64_t(b)*8)&kVersionMask;
+            uint8_t completed;
+            if(dispatched==done)completed=0;
+            else if((dispatched<done&&done-dispatched<kHalf)||(dispatched>done&&dispatched-done>kHalf))completed=1;
+            else continue;
+            if(!ResolveReads(worker,uint8_t(b),completed,state,services))stop=true;
+        }
+        if(stop)break;
+    }
+    services.ExitThread();
+}
 uint64_t CommandRingBytes(const FileSystemInputs& in) {
     const auto* metadata=static_cast<const uint8_t*>(in.assetManagerMetadata);
     const uint32_t count=Read<uint16_t>(metadata,0x18);
@@ -372,13 +525,13 @@ bool InitializeArchiveFileSystem(void* worker,FileSystemState& state,settings::L
     const uint64_t commandBytes=uint64_t(int64_t(Read<int32_t>(in.assetManager.b,0x13c)))*0x30;
     void* commands=services.AllocateHeap(heap,commandBytes,0x40,"File System File Command Buffer");
     if(!commands)return false;
-    InitializeRing(Field(worker,0x2a0),commands,uint32_t(commandBytes),services);
+    ring::Initialize(Field(worker,0x2a0),commands,uint32_t(commandBytes),services);
     if(directStorage) {
         const uint64_t readBytes=uint64_t(int64_t(Read<int32_t>(in.assetManager.b,0x140)))<<4;
         for(uint32_t bucket=0;bucket<4;++bucket) {
             void* reads=services.AllocateHeap(heap,readBytes,0x40,"File System Dispatched Reads Buffer");
             if(!reads)return false;
-            InitializeRing(Field(worker,0x88+uint64_t(bucket)*0x68),reads,uint32_t(readBytes),services);
+            ring::Initialize(Field(worker,0x88+uint64_t(bucket)*0x68),reads,uint32_t(readBytes),services);
             Write<uint64_t>(worker,0x228+bucket*8,0x1000000000000000ull);
             Write<uint64_t>(worker,0x248+bucket*8,0x1000000000000000ull);
         }
@@ -431,7 +584,7 @@ bool InitializeFileSystem(FileSystemState& state,const FileSystemInputs& in,File
     if(!commands)return false;
     bool initialized=false;
     if(Read<void*>(data.b,0xb8)) {
-        InitializeRing(data.b,commands,uint32_t(ringBytes),services);
+        ring::Initialize(data.b,commands,uint32_t(ringBytes),services);
         void* current=Read<void*>(data.b,0xb8);
         if(Read<uint64_t>(current,0)!=in.imageBase+0x5d34f20)Required("the ArchiveFileSystem vtable 5d34f20 for vf0");
         initialized=InitializeArchiveFileSystem(current,state,heap,in,services);

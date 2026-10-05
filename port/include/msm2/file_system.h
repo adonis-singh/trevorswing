@@ -4,6 +4,7 @@
 #pragma once
 #include <cstdint>
 #include <initializer_list>
+#include "msm2/ring.h"
 #include "msm2/settings.h"
 
 namespace msm2::fs {
@@ -35,16 +36,9 @@ void InitializeLinearHeapMemory(settings::LinearHeap&,void* memory,uint64_t byte
 // 2a40b50: section pointers of the parsed archive TOC (0x58 bytes at ArchiveFileSystem+0x18).
 bool ParseArchiveToc(void* toc,const void* dat1);
 
-struct SyncServices {
-    virtual ~SyncServices()=default;
-    virtual bool InitializeSection(void* section,uint32_t spinCount)=0;  //3083310
-    virtual void InitializeCondition(void* condition)=0;  //30832f0 (always succeeds)
-};
-// 3134a60 RingAllocator: header, its section+0x28 (spin 0x50) and two conditions+0x58/+0x60.
-void InitializeRing(void* ring,void* memory,uint32_t bytes,SyncServices&);
 
 // The IO system 3226xxx (Nixxes' DirectStorage layer) and the OS calls StreamingFileSystem makes.
-struct StreamingServices : SyncServices {
+struct StreamingServices : ring::Services {
     struct Queue {uint32_t capacity,stagingBytes;const char* name;};  // 5d35380..5d353b0
     virtual void* CreateSystem()=0;  //3226570
     virtual void SetErrorCallback(uint64_t callback,uint8_t enable,void* context)=0;  //32266e0 -> 32264a0
@@ -61,8 +55,6 @@ struct StreamingServices : SyncServices {
     virtual uint32_t WaitAny(void* const* events,uint32_t milliseconds)=0;  //WaitForMultipleObjects(4,events,0,ms)
     virtual void* AllocatePermanent(uint64_t bytes,uint32_t alignment,const char* name)=0;  //2af4460
     virtual void* AllocateObject(uint64_t bytes)=0;  //30f7460
-    virtual void Lock(void* section)=0;    //3083150
-    virtual void Unlock(void* section)=0;  //3083340
     virtual void LabelFailure()=0;  //307e3b0 "[StreamingFileSystem] Could not allocate the completed version label."
 };
 // 2a45a70 StreamingFileSystem init for `files` archives. Labels 3..6 track the four queues.
@@ -96,8 +88,12 @@ struct FileSystemServices : StreamingServices {
     // ArchiveFileSystem vf0 (2a43610) boundaries.
     virtual uint32_t CreateThread(uint32_t procedure,void* worker,uint32_t stack,const char* name)=0;  //3083550, priority3, c149e20 affinity
     virtual void* CreateEvent()=0;  //CreateEventW(0,0,0,0)
+    // The IO threads' boundaries.
+    virtual void HandleAssetRequest(void* worker,uint8_t* message)=0;  //2a42eb0
+    virtual bool DispatchReads(void* worker,uint8_t bucket,const void* commands,uint32_t count)=0;  //2a44e30
+    virtual uint8_t LooseRead(void* queue,void* destination,uint32_t file,uint64_t offset,uint32_t bytes)=0;  //3226650
+    virtual void ExitThread()=0;  //30835e0
 };
-
 struct FileSystemInputs {
     const void* assetManagerMetadata;  // 9ffca60 AssetManager DDL (count+0x18, hashes+0x58, kinds+0x68, flags+0x70, offsets+0x88, types+0x90)
     const settings::AssetManagerSettings& assetManager;  // c143090
@@ -119,4 +115,14 @@ bool ArchiveDebugPaths(void* worker,char* dag,uint64_t dagCapacity,char* names,u
 bool InitializeArchiveFileSystem(void* worker,FileSystemState&,settings::LinearHeap&,const FileSystemInputs&,
                                  FileSystemServices&);
 bool OpenArchive(void* worker,int32_t index,FileSystemState&,FileSystemServices&);  //vf16 2a44050
+// The IO threads 2a429e0 / 2a43ef0 / 2a44730 on `worker`, returning when told to stop or their ring/events fail.
+void AssetIoThread(void* worker,FileSystemState&,FileSystemServices&);
+void LooseIoThread(void* worker,FileSystemState&,const FileSystemInputs&,FileSystemServices&);
+void ResolveIoThread(void* worker,FileSystemState&,FileSystemServices&);
+// 2a45220/2a454d0: one 0x68-byte asset message from the command ring (type+0x58: 0 stop, 1 request).
+void ReceiveMessage(uint8_t* message,void* ring,FileSystemServices&);
+void FinishMessage(uint8_t* message,FileSystemServices&);
+bool ParseRequest(const void* request,uint32_t bytes,void* header,void* sections);  //2a426e0
+bool ResolveReads(void* worker,uint8_t bucket,uint8_t completed,FileSystemState&,FileSystemServices&);  //2a44840
+void SetReadStatus(void* read,uint32_t status,FileSystemState&,FileSystemServices&);  //2a42140
 }  // namespace msm2::fs

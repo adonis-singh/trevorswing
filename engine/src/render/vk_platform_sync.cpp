@@ -1,5 +1,7 @@
 #include "tse/platform_sync.h"
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cerrno>
 #include <limits>
 #include <mutex>
@@ -40,6 +42,14 @@ struct PlatformSync::Impl {
     };
     std::mutex registryMutex;
     std::unordered_map<void*,std::shared_ptr<Section>> sections;
+    std::mutex conditionsMutex;
+    std::unordered_map<void*,std::shared_ptr<std::condition_variable_any>> conditions;
+    std::shared_ptr<std::condition_variable_any> condition(void* address) {
+        std::lock_guard lock(conditionsMutex);
+        auto& slot=conditions[address];
+        if(!slot)slot=std::make_shared<std::condition_variable_any>();
+        return slot;
+    }
     std::shared_ptr<Section> find(void* address) {
         std::lock_guard lock(registryMutex);
         const auto it=sections.find(address);
@@ -99,6 +109,30 @@ void PlatformSync::unlock(void* address) {
     if(!--section->depth)section->owner=0;
     section->unlock();
     section->users.fetch_sub(2); // transient find plus the held lock.
+}
+void PlatformSync::wake(void* address) {impl_->condition(address)->notify_one();}
+void PlatformSync::wakeAll(void* address) {impl_->condition(address)->notify_all();}
+bool PlatformSync::sleep(void* condition,void* address,uint32_t milliseconds) {
+    const uint32_t thread=threadId();
+    auto section=impl_->find(address);
+    if(section->owner!=thread || !section->depth) {
+        --section->users;
+        throw std::logic_error("native condition sleep without its critical section");
+    }
+    auto variable=impl_->condition(condition);
+    const uint32_t depth=section->depth;
+    if(!--section->depth)section->owner=0;
+    struct Level {
+        Impl::Section& section;
+        void lock() {section.lock();}
+        void unlock() {section.unlock();}
+    } level{*section};
+    bool woken=true;
+    if(milliseconds==0xffffffff)variable->wait(level);
+    else woken=variable->wait_for(level,std::chrono::milliseconds(milliseconds))==std::cv_status::no_timeout;
+    section->owner=thread;section->depth=depth;
+    --section->users;
+    return woken;
 }
 void PlatformSync::destroy(void* address) {
     std::lock_guard lock(impl_->registryMutex);

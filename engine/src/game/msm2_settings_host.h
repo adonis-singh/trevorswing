@@ -22,6 +22,9 @@ public:
     void* allocateObject(uint64_t bytes); //30f7460 over actual CRT, authored MemoryConfig and module TLS+b8.
     void releaseObject(void* allocation); //30f74e0, including native non-prefix/null handling.
     uint8_t trackingSuppressed(); //Reads this real host thread's installed module TLS template/slot.
+    void setThreadRecord(uint32_t slot); //3083860: this host thread's module TLS+0xb4.
+    uint32_t threadRecord();
+    void recordThreadStack(uint64_t bytes); //30f75f0 over the live object statistics.
     const msm2::settings::ObjectStatistics& objectStatistics() const;
     msm2::assets::InstalledImage& image();
     Msm2Memory& memory();

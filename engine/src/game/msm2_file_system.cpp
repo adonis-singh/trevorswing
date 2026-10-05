@@ -2,6 +2,7 @@
 #include "msm2_actor_heaps.h"
 #include "msm2_io_system.h"
 #include "msm2_permanent.h"
+#include "msm2_threads.h"
 #include "msm2_memory.h"
 #include "msm2_settings.h"
 #include "msm2_settings_host.h"
@@ -11,12 +12,14 @@
 #include "msm2/installed_image.h"
 #include "tse/platform_sync.h"
 #include <array>
+#include <functional>
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
 #include <stdexcept>
 #include <string>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 namespace tse {
@@ -34,9 +37,10 @@ std::string HostPath(const char* path) {
 }
 }  // namespace
 
-struct Msm2FileSystem::Impl final : msm2::fs::FileSystemServices {
+struct Msm2FileSystem::Impl final : msm2::fs::FileSystemServices,Msm2MemoryDiagnostics {
     Msm2SettingsHost& host;
     Msm2ActorHeaps& actorHeaps;
+    Msm2Threads& threads;
     std::string module;
     msm2::assets::DdlMetadata assetMetadata;
     msm2::fs::FileSystemData data;
@@ -47,22 +51,37 @@ struct Msm2FileSystem::Impl final : msm2::fs::FileSystemServices {
     // which clears all 0x4e8 bytes, so its backend word stays zero in the shipped executable.
     msm2::settings::Heap mainHeap{};
     const uint64_t pageBytes,largePageBytes;
+    // The FileSystem heaps' own OS backing: MSM2 never stops its IO threads, so this memory lives as long as they do.
+    Msm2Memory backing;
+    std::unique_ptr<msm2::fs::FileSystemInputs> inputs;
     PlatformSync sync;
     Msm2IoSystem io;  // after sync/heaps: its queue threads stop first
     bool attempted=false,heapInitialized=false;
 
-    Impl(Msm2SettingsHost& settings,Msm2ActorHeaps& allocation,std::string moduleDirectory)
-        :host(settings),actorHeaps(allocation),module(std::move(moduleDirectory)),assetMetadata(settings.image(),0x9ffca60),
+    Impl(Msm2SettingsHost& settings,Msm2ActorHeaps& allocation,Msm2Threads& threadOwner,std::string moduleDirectory)
+        :host(settings),actorHeaps(allocation),threads(threadOwner),module(std::move(moduleDirectory)),assetMetadata(settings.image(),0x9ffca60),
          data(Installed<msm2::fs::FileSystemData>(settings.image(),msm2::fs::kFileSystemDataRva)),
          heaps(Installed<msm2::fs::FileSystemHeaps>(settings.image(),msm2::fs::kFileSystemHeapsRva)),
          streaming(Installed<msm2::fs::StreamingData>(settings.image(),msm2::fs::kStreamingRva)),
          labels(Installed<msm2::fs::VersionLabels>(settings.image(),msm2::fs::kLabelsRva)),
          pageBytes(Installed<uint64_t>(settings.image(),0x837c948)),
-         largePageBytes(Installed<uint64_t>(settings.image(),0x837c938)) {}
+         largePageBytes(Installed<uint64_t>(settings.image(),0x837c938)),backing(pageBytes,largePageBytes,*this) {}
+    [[noreturn]] void DivisionFault() override {Required("a nonzero native page size");}
+    void AllocationFailure(void* callback,msm2::settings::LinearHeap&,const char* name,uint64_t bytes) override {
+        Required("FileSystem heap space for "+std::string(name)+" ("+std::to_string(bytes)+" bytes, callback "+
+                 std::to_string(reinterpret_cast<uintptr_t>(callback)-host.image().imageBase())+")");
+    }
+    void LogExhausted(const char* name) override {Required("FileSystem heap "+std::string(name)+" within its reservation");}
+    void ReserveFailure(uint32_t bytes,const char* name,uint32_t error) override {
+        Required("a "+std::to_string(bytes)+"-byte reservation for "+name+" (error "+std::to_string(error)+")");
+    }
+    void DecommitFailure(void*,uint32_t,uint32_t error) override {Required("decommit (error "+std::to_string(error)+")");}
+    void ReleaseFailure(void*,uint32_t error) override {Required("release (error "+std::to_string(error)+")");}
+    void ArenaDiagnostic(const char*,uint64_t,uint64_t) override {Required("no arena diagnostics in the FileSystem heaps");}
     ~Impl() {
         if(heapInitialized) {
             const msm2::settings::LinearHeapState pages{pageBytes,largePageBytes,nullptr};
-            msm2::settings::DestroyLinearHeap(heap(),pages,host.memory());
+            msm2::settings::DestroyLinearHeap(heap(),pages,backing);
         }
     }
     msm2::settings::LinearHeap& heap() {return *reinterpret_cast<msm2::settings::LinearHeap*>(heaps.b+0x60);}
@@ -98,11 +117,11 @@ struct Msm2FileSystem::Impl final : msm2::fs::FileSystemServices {
                         uint64_t alignment,const char* name,uint8_t large) override {
         const msm2::settings::LinearHeapState pages{pageBytes,largePageBytes,nullptr};
         heapInitialized=msm2::settings::InitializeLinearHeap(target,reserve,initial,commit,alignment,name,nullptr,0,large,
-                                                             pages,host.memory());
+                                                             pages,backing);
     }
     void* AllocateHeap(msm2::settings::LinearHeap& target,uint64_t bytes,uint64_t alignment,const char* name) override {
         const msm2::settings::LinearHeapState pages{pageBytes,largePageBytes,nullptr};
-        return msm2::settings::AllocateLinearHeap(target,bytes,alignment,name,pages,host.memory());
+        return msm2::settings::AllocateLinearHeap(target,bytes,alignment,name,pages,backing);
     }
     void* AllocateMain(uint64_t,const char*) override {
         if(Read<uint64_t>(mainHeap.b))Required("an initialized main heap c1b1790 in 3133fb0");
@@ -138,17 +157,37 @@ struct Msm2FileSystem::Impl final : msm2::fs::FileSystemServices {
     void* AllocateObject(uint64_t bytes) override {return host.allocateObject(bytes);}
     void Lock(void* section) override {sync.lock(section);}
     void Unlock(void* section) override {sync.unlock(section);}
-    void LabelFailure() override {Required("the four StreamingFileSystem version label objects");}
-    uint32_t CreateThread(uint32_t procedure,void*,uint32_t,const char* name) override {
-        char rva[16];std::snprintf(rva,sizeof rva,"%x",procedure);
-        Required("FileSystem thread \""+std::string(name)+"\" procedure "+rva+
-                 " (3083de0 thread records, affinity c149e20 from 2a6ded0)");
+    void Wake(void* condition) override {sync.wake(condition);}
+    void WakeAll(void* condition) override {sync.wakeAll(condition);}
+    void Sleep(void* condition,void* section) override {sync.sleep(condition,section,0xffffffff);}
+    int64_t Counter() override {
+        // Wine's QueryPerformanceCounter: CLOCK_MONOTONIC_RAW in 100 ns units (frequency 10 MHz).
+        timespec now;
+        clock_gettime(CLOCK_MONOTONIC_RAW,&now);
+        return int64_t(now.tv_sec)*10000000+now.tv_nsec/100;
     }
+    void LabelFailure() override {Required("the four StreamingFileSystem version label objects");}
+    msm2::fs::FileSystemState state() {return {data,heaps,streaming,labels};}
+    uint32_t CreateThread(uint32_t procedure,void* worker,uint32_t stack,const char* name) override {
+        std::function<void()> body;
+        if(procedure==0x2a429e0)body=[this,worker]{auto s=state();msm2::fs::AssetIoThread(worker,s,*this);};
+        else if(procedure==0x2a43ef0)body=[this,worker]{auto s=state();msm2::fs::LooseIoThread(worker,s,*inputs,*this);};
+        else if(procedure==0x2a44730)body=[this,worker]{auto s=state();msm2::fs::ResolveIoThread(worker,s,*this);};
+        else Required("a FileSystem thread procedure");
+        // c149e20: 2a6ded0 stores it only for a command-line topology mode; the user's launch passes none,
+        // so the installed value stands.
+        const int32_t affinity=Installed<int32_t>(host.image(),0xc149e20);
+        return uint32_t(threads.create(procedure,worker,stack,3,name,affinity,std::move(body)));
+    }
+    void HandleAssetRequest(void*,uint8_t*) override {Required("the asset request handler 2a42eb0");}
+    bool DispatchReads(void*,uint8_t,const void*,uint32_t) override {Required("the DirectStorage read dispatch 2a44e30");}
+    uint8_t LooseRead(void*,void*,uint32_t,uint64_t,uint32_t) override {Required("IO-system loose reads 3226650");}
+    void ExitThread() override {threads.exit();}
     void* CreateEvent() override {return io.createEvent(false,false);}
 };
 
-Msm2FileSystem::Msm2FileSystem(Msm2SettingsHost& host,Msm2ActorHeaps& heaps,std::string moduleDirectory)
-    :impl_(std::make_unique<Impl>(host,heaps,std::move(moduleDirectory))) {}
+Msm2FileSystem::Msm2FileSystem(Msm2SettingsHost& host,Msm2ActorHeaps& heaps,Msm2Threads& threads,std::string moduleDirectory)
+    :impl_(std::make_unique<Impl>(host,heaps,threads,std::move(moduleDirectory))) {}
 Msm2FileSystem::~Msm2FileSystem()=default;
 bool Msm2FileSystem::initialize() {
     Impl& i=*impl_;
@@ -163,10 +202,10 @@ bool Msm2FileSystem::initialize() {
     if(!std::memchr(literal.data(),0,literal.size()))Required("a terminated dx_scrnrdr literal");
     uint64_t dx=0;
     msm2::assets::PathIdentity(&dx,reinterpret_cast<const char*>(literal.data()));
-    const msm2::fs::FileSystemInputs inputs{i.assetMetadata.metadata(),i.host.settings().assetManager(),
-        i.host.settings().engine(),dx,image.imageBase()};
-    msm2::fs::FileSystemState state{i.data,i.heaps,i.streaming,i.labels};
-    return msm2::fs::InitializeFileSystem(state,inputs,i);
+    i.inputs=std::make_unique<msm2::fs::FileSystemInputs>(msm2::fs::FileSystemInputs{i.assetMetadata.metadata(),
+        i.host.settings().assetManager(),i.host.settings().engine(),dx,image.imageBase()});
+    msm2::fs::FileSystemState state=i.state();
+    return msm2::fs::InitializeFileSystem(state,*i.inputs,i);
 }
 void* Msm2FileSystem::worker() {
     if(!impl_->data.b[0xc0])throw std::logic_error("MSM2 FileSystem is not initialized");

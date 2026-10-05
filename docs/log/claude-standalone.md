@@ -109,3 +109,27 @@ from 2a6ded0)`.
 Next (blocker 1, part 3): thread creation 3083de0/30833c0/3083860 with its affinity input (2a6ded0's CPU topology
 -> c149e20), RingAllocator 3134xxx reads/commits with condition waits, and the three thread procedures
 2a429e0 (asset requests: 2a45220/2a42eb0/2a454d0), 2a43ef0 (loose/dispatch: 2a44e30), 2a44730 (resolve: 2a44840).
+
+## 2026-10-05 06:10 — blocker 1, part 3: IO threads (removed) — FileSystem startup complete
+
+Ported: RingAllocator 3134a60/3134810/3134510/3134b80/31345f0(+31346d0)/3134b20/31347b0 (port/assets/ring.cpp);
+thread records 30833c0/3083de0/3083860/30835e0 and the static "Main" registration 2949d0 (port/assets/threads.cpp,
+its TLS half being 3083b80); the IO thread bodies 2a429e0 (asset messages 2a45220/2a426e0/2a454d0), 2a43ef0
+(loose/DirectStorage command ring), 2a44730 (completion events, 1 ms poll) with read resolution 2a44840 and status
+2a42140. Game: Msm2Threads (c149e70 table, suspended start, module TLS+0xb4, "Threads" stack statistics 30f75f0
+through the settings host), PlatformSync condition variables (Sleep/Wake/WakeAll over its sections), Wine's
+10 MHz QueryPerformanceCounter. c149e20 (thread affinity) keeps its installed 0: 2a6ded0 stores it only for a
+command-line topology mode and the user's launch passes none. MSM2's FileSystem shutdown never stops these
+threads, so the Game keeps the FileSystem (with its own OS backing) and thread records for the process lifetime.
+
+Checks: ring_oracle 1,000,000 roots (sleeps stand for the other thread: commit/release/teardown) 5,000,000
+checks 0; file_system_io_oracle 20,000 thread-record roots (create/start through a real gs-based TEB for module
+TLS) + 60,000 IO roots (asset loop, loose loop both paths, resolve thread, 2a44840) 315,973 checks 0;
+file_system_oracle unchanged 2,803,124 checks 0.
+
+Integrated `--actor-load 1`: 2a418d0 returns 1 (bb8ef58 set); the Asset IO, Loose IO and Resolve IO threads run
+parked on their rings/events; the 1160-frame Peter session completes (rc 0, 5 of 5 runs).
+
+Next (blocker 2): the rest of 2a6bcd0 after FileSystem: bd53ce0 vf2, 29e6c40 (two crypto/hash providers with a
+16-byte key), 295dae0(0x8000) with LocalizationAssetManager construction and vf0 2adbf50, 2adce20's localization
+Acquire, and the blocking asset frame 295e980(1) until it loads.
