@@ -150,3 +150,25 @@ Ported::step o.cancelled). Missing, each needing its own port and recorded evide
   landings) and leaves at the clip's end range near phase 0.49, so the crouched half of the roll is shown while the
   mover sprints. Open: whether MSM2 writes Initial_Phase_Ascending at a landing (writers 0x421fa0, 0x553240, 0xef8170 crawl
   corner, 0x32e8b20, 0x176fd60.., none in the hosted states) and an MSM2 take of an RT-sprint long landing to compare.
+
+### D: who writes Initial_Phase_Ascending (0x33655333)
+
+Hero code writing it: only HeroCharacter's 0xef8170 (the rest are BotState*, the crawl's reads 0x13dd8e0 / 0x13f4980..
+via 0x28d2a10, and non-hero code). 0xef8170 freezes the binding of 0xdeb9e3f and 0x33655333 (0x28db0d0) on the
+current instance of each of layers 0..3, then writes both: with HeroTraversalTracker +0x1bd == 1, 1.0 / 1; == 2, -1.0 /
+0; else from the current instance of layer 0, else layer 0x17: Initial_Phase_Ascending = 1 if its sync window
+(+0x3d4 -> +0x3d8) rises, 0 if it falls, else its own bound value; 0xdeb9e3f = window phase (+0x3d0) < 0 ? 0 :
++0x3d4 + (+0x3d8 - +0x3d4) x +0x3dc. So it is the foot phase that picks Land's right (Jump_Land_Group) or left
+(Jump_Land_L_Group) landing, not the slide. Callers: HeroCharacter vf7 0xef5470 and vf19 0xef5e70 (both through
+0xef84d0 first), and 0xef5f50 / 0xef8360 (each after 0x29ba030 on .data 0xb1e7120 / its own: message handlers). When
+they run during traversal is not known from the exe alone; no recording hooks them (the anim_setvari hooks filter on
+the swing / jump callers). Next: a dev take with hooks on 0xef8170 (tracker +0x1bd, layer 0 / 0x17 windows, the two
+values written) and the callers' ret, then the port (no new host state needed: the instance windows are the port's
+SyncRecord). The host writes neither variable now, so Land always selects Jump_Land_Group (right foot).
+
+### JumpDodge components: [cache+0x228]
+
+0x1053810 (JumpDodge's Cache228(4, 0, id)) is not a single call: it sets the component's +0x60 / +0x64 mode words,
+looks the mode up in a config (0x107d240 on [cache+0x80]), creates an entity on +0x50 (0x1052b40, 0x1053dd0) whose
+0xfaa950 is the vertical offset 0x1053150 reads and 0xfaac80 its stop (0x10537b0 also clears +0x68 / +0x7c on a
+falling mover). Porting it is its own job (the entity's update 0xfaa950 and creation), not started.
