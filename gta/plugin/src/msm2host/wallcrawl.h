@@ -28,8 +28,10 @@
 //
 // The hero graph is SwingAnim::heroGraph() (advanced by the host before the states); its data must carry the crawl
 // classes and the event payload types the states query (anim/graph_data.py EVENT_TYPES). Root motion over a time range
-// is SwingAnim::rootMotion. Not MSM2 here (each marked STAND-IN in wallcrawl.cpp): the camera, IK, sounds, LOD and
-// z bias calls (no-ops),
+// is SwingAnim::rootMotion. The IK Move and Idle switch (0x13db050 / 0x13daa60: the chains of the hero's chain-target
+// component, the IKManager's arm flags, WallCrawlCustomIKTargets) runs after each crawl frame's batches on the entity
+// pose (ikMask). Not MSM2 here (each marked STAND-IN in wallcrawl.cpp): the camera, the perch's IK (0x13db1c0) and
+// Corner's foot IK at the roof (batch A 0x13dd4f0: ground fit 0x325f3f0), sounds, LOD and z bias calls (no-ops),
 // WallCrawlTracker (+0x50 0, +0x58 kept), the body processor's +0x160 (0), HeroMoverManager's lift channels
 // (setters are no-ops, the capsule lift +0xd24 reads 0), the HeroCameraManager (driver +0x118: the host camera's matrix;
 // mode and target requests dropped),
@@ -46,19 +48,21 @@
 // the effect 0xaa3f038b, HeroMoverManager's feet and the [cache+0x140] push are no-ops. Systems the host does not
 // have, so their calls are no-ops in every state: HeroTargetTrackerGame ([cache+0x140]: 0xf2b370 / 0xf2b220 offset
 // its targeting origin by +0x2e60), the mover's platform component (+0x740: 0x3533ce0 re-arms or clears the
-// platform link, 0x35357e0 / 0x119f190 attach; no moving platforms), IK, look-at ([cache+0x2c8], [cache+0x2f8]).
+// platform link, 0x35357e0 / 0x119f190 attach; no moving platforms), look-at ([cache+0x2c8], [cache+0x2f8]).
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
 #include <cstdint>
 #include <memory>
 #include <string>
 
+#include "msm2/ik.h"
 #include "msm2/mover_history.h"
 #include "msm2/state.h"
 #include "msm2/state_fall_enter.h"
 #include "msm2/wallcrawl.h"
 #include "msm2/wallcrawl_entry.h"
 #include "msm2/wallcrawl_grasp.h"
+#include "msm2/wallcrawl_ik.h"
 #include "msm2/wallcrawl_shared.h"
 #include "msm2/wallcrawl_tostand.h"
 #include "msm2/wallcrawl_towallrun.h"
@@ -224,6 +228,20 @@ public:
     // (assumed: the driver reads the probe's point from 1e-4 s on). Call between the states and the probe's frame.
     // false, and b untouched, in the other states.
     bool wallBasis(const WallCrawlFrame& f, WallCrawlHost& h, msm2::wallprobe::WallBasis* b);
+
+    // The IK pass of the last crawl frame (the hero's chain targets, IKManager, WallCrawlCustomIKTargets and the IK
+    // service on the entity pose): the chains stored (a bit per chain of the hero's IK rig) and per chain, in world
+    // space, its end joint and the locator named by the chain as stored, the slot's target for the end joint, both
+    // after the solve, and the slot's weight; the hero matrix the pose was solved on (the body fit's tilt and lift);
+    // WallCrawlCustomIKTargets while the crawl has it.
+    struct IkChain {
+        Mat4 end, locator, target, endSolved, locatorSolved;
+        float weight;
+    };
+    uint32_t ikMask() const;
+    const IkChain& ikChain(int chain) const;
+    const Mat4& ikBody() const;
+    const msm2::wallcrawl::IkTargets* ikTargets() const;
 
     bool active() const;
     State state() const;

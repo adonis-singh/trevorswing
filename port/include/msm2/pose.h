@@ -33,6 +33,8 @@ class Rig {
     float offset[4][3];
   };
   Locator FindLocator(uint32_t hash) const;
+  // 0x2b16f60 (0x2afcb10 on the model): the model has a locator `hash`.
+  bool HasLocator(uint32_t hash) const;
 
  private:
   std::vector<uint8_t> asset_;

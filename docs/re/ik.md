@@ -1,9 +1,12 @@
 # IK (feet on perches and landings, hands and feet on walls)
 
 Status: solver ported (abilities, 10-02): `port/ik/solve.cpp`, `msm2/ik.h` (0x28eada0, 0x28ea350 and its leaves),
-ik_solve_oracle 1M random chains and 250k random skeletons, 0 mismatches. The service store, IKManager and the rig
-loader are not; the host poses without IK, so hands and feet keep the clip's placement on perches, walls and uneven
-landings.
+ik_solve_oracle 1M random chains and 250k random skeletons, 0 mismatches. Ported 10-05 (claude-crawl-ik): the
+chain-target component's switches 0x325e780 / 0x325e720 and update 0x3260a80, IKManager 0x3260310 and vf12 0x325dc70
+(`port/ik/component.cpp`, ik_targets_oracle 100k component and 100k vf12 cases, 0 mismatches; the ground fit 0x325f3f0
+and the pelvis state 0x3260850 are callbacks, not ported) and WallCrawlCustomIKTargets ("Wall crawl targets" below).
+Hosted: the wall crawl's IK (Move / Idle) in HostWallCrawl on the hero's entity pose. GTA's ped plays baked clips, so a
+solved pose does not reach GTA (no post-compose bone write); the standalone renders the entity pose.
 
 ## Who turns chains on
 
@@ -120,6 +123,42 @@ chains at weight 1 (mask 0xf). Weighted distance from each slot target to its en
 cm; Idle (69) hands 2.1 / 3.7 and 2.3 / 3.8 cm, feet 0.2 / 0.5 and 1.9 / 2.6 cm. ToJump's two fade frames hold the
 old contacts while the clip leaves (0.3-0.46 m weighted). So on a flat wall the crawl clips put Peter's hands and
 feet within a few cm of the wall points; the IK is a small correction there.
+
+## Wall crawl targets (WallCrawlCustomIKTargets, ported)
+
+Component 0xb21da10 (0x858 bytes, `msm2/wallcrawl_ik.h`, `port/wallcrawl/ik_targets.cpp`), added by the crawl's IK on
+0x13db050 (Move / Idle OnEnter), removed by IK off 0x13daa60. Nine chains: legs 0x6c8e2082 / 0x96811de1 (flags 7),
+arms 0xbb15a07f / 0xa8a6e397 (0xb), then 0x0b11bab9 (a joint of Peter), 0xd3491188, 0x54ab3147, 0x33e832a0,
+0x311d089a (locators of Peter); Peter's model has all nine.
+
+- Probes 0x1020ce0 (batch 0x101fd00, then the fit): per chain until the first the skeleton lacks, the locator (else
+  joint) model / world matrix; while holding (0x1020210(1), Idle after its pending clip) x and z from the layer-0 clip at
+  time 0. Rays along the hero's up from 0.5 m above his plane; look-ahead chains (flags bit 0) while not holding cast
+  three more from the clip's pose at phase * length + k dt with the hero moved by k dt of his planar velocity. Last
+  frame's results are taken first; the highest hit's height becomes the contact (point = sample 0's in-plane offset +
+  that height along up). Hands without a hit at step 0 take the first of four rays stepped back 0.08 m along -forward
+  (0x1020060). A hit on an entity whose mesh has at most 350 (3000 with flags bit 1) triangles is refined by 0x2afd370
+  within 1.2 m (0.8 with flags bits 2-3).
+- Fit 0x1020230: limb heights (+0x7f4) ProfileStep toward each contact's height above the hero plane (acc / dec 4.5 k +
+  0.5, max 9.5 k + 0.5, k = LinearStep(planar speed, 0.5, 3.5), 1 while holding), the hands' in-plane offsets SpringStepV
+  (-1, -1.5, 0.5), the mean height (49.5 k + 0.5). Then (byte 0x99e6ee0 = 1) the body fit: the least-squares slope of
+  the contact heights over their forward distances (0x3504580), -atan clamped to -8..15 degrees, sprung (0x3112b60), tilts
+  the hero about his side axis (0x3127740 from up to the turned up); the hero rises along up toward the mean height at
+  the mean locator depth (0x844, not above 0 when 0x14541f0); 0x2cf66b0 sets the matrix, the old one kept at +0x770
+  and put back by vf11 0x101fc80.
+- vf10 0x101f650, the chain-target component's provider for its nine hashes: with a valid contact the target turns by
+  the rotation from the hero's up to the held up and moves along the held up to its height above the hero plus the limb
+  height, clamped to the body offset +- 0.2 m narrowing to 0.05 (bit 2) or 0 m as the locator's x-z distance from the
+  root rises (0.1..0.8 or 0.2..1.0 m), plus the hand offset for the arms. So each limb lands at its clip height above
+  the wall under it: on a flat wall with the hero on it the IK moves nothing.
+- Oracle wallcrawl_ik_oracle: 400,000 random components (constructor, vf0, setters, batch with probes and fit, vf10,
+  vf11; scripted skeleton, clip, mover, results with entities and meshes, platform), 0 mismatches.
+- Host (HostWallCrawl, 10-05): after each crawl frame's batches, on Peter's entity pose. wallcrawl_host: all four
+  chains stored in every Idle / Move frame, contacts on the face, every fully weighted end joint on its target; on the
+  flat box face the hand locators stay where the clip puts them (left 0.051 m in front of the face, -0.019..0.134;
+  right 0.016, -0.145..0.094; wrists 0.15 m); over a 2 cm strip the left hand rises by up to 1.8 cm. Trevor: his crawl
+  hands are inside the face because of the retarget (his clip heights below the hero plane); this IK keeps clip
+  heights, so it does not move them out (a retarget contact constraint would, as for the perch).
 
 ## Rig data (model section 0x9a434b29)
 

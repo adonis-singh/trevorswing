@@ -116,6 +116,11 @@ public:
     msm2::animgraph::Graph::RootPose rootFromStart() const override { return rootFromStart_; }
     msm2::Vec3 jointPosition(const msm2::animgraph::Instance& in, uint32_t hash) const override;
     std::optional<msm2::Mat4> posedJoint(uint32_t hash) const override;
+    msm2::pose::Pose* ikPose() override { return pose_ ? &*pose_ : nullptr; }
+    const msm2::pose::Rig& heroRig() const override { return rig_; }
+    msm2::pose::Pose instancePose(const msm2::animgraph::Instance& in, float t) const override {
+        return graph_.InstancePose(in, t, clips_, rig_);
+    }
     // Entity-space matrices in MSM2 axes, row-vector convention, indexed by Pose::hashes (helpers included).
     // Null until the entity's first pose is ready. The renderer applies the model's inverse binds by hash.
     const msm2::pose::Pose* nativePose() const { return pose_ ? &*pose_ : nullptr; }

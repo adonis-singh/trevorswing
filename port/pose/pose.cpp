@@ -332,9 +332,10 @@ void Modifier::Apply(std::span<Joint> local) const {
   modifierApply(record_.data(), pose);
 }
 
-Rig::Locator Rig::FindLocator(uint32_t hash) const {
-  const assets::Dat1 d(asset_);
-  const auto table = d.Section(0x731CBC2E), records = d.Section(0x9F614FAB);
+namespace {
+
+// The sorted {hash, index} locator table's entry for hash (0x2afcb10), or null.
+const uint8_t* LocatorEntry(std::span<const uint8_t> table, uint32_t hash) {
   uint32_t lo = 0, hi = uint32_t(table.size() / 8);
   while (lo < hi) {
     const uint32_t mid = (lo + hi) / 2;
@@ -343,8 +344,23 @@ Rig::Locator Rig::FindLocator(uint32_t hash) const {
     else
       hi = mid;
   }
-  if (lo == table.size() / 8 || Get<uint32_t>(table.data() + 8 * lo) != hash) Fail("no such locator");
-  const uint8_t* r = records.data() + 64 * Get<uint32_t>(table.data() + 8 * lo + 4);
+  if (lo == table.size() / 8 || Get<uint32_t>(table.data() + 8 * lo) != hash) return nullptr;
+  return table.data() + 8 * lo;
+}
+
+}  // namespace
+
+bool Rig::HasLocator(uint32_t hash) const {
+  const assets::Dat1 d(asset_);
+  return LocatorEntry(d.Find(0x731CBC2E), hash) != nullptr;
+}
+
+Rig::Locator Rig::FindLocator(uint32_t hash) const {
+  const assets::Dat1 d(asset_);
+  const auto table = d.Section(0x731CBC2E), records = d.Section(0x9F614FAB);
+  const uint8_t* e = LocatorEntry(table, hash);
+  if (!e) Fail("no such locator");
+  const uint8_t* r = records.data() + 64 * Get<uint32_t>(e + 4);
   Locator out;
   out.joint = Get<int32_t>(r + 8);
   std::memcpy(out.offset, r + 0x10, sizeof out.offset);

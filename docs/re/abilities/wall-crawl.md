@@ -603,12 +603,16 @@ HeroStateWallCrawlBase (0x188, vtable 0x5442818, ClassInfo 0xb259ed0):
   - Mover up (0, 1, 0) unless the next state is WebLineFire; mover +0x624 = 0; LODLimiter 0x339fb50(1).
 - vf23 0x13da520 (message): aim yaw 0x3cb31d7d and pitch 0x3ecc7218 go to graph variables 0xb9381d66 and 0x9de5bef1
   (used by the states whose vf15 is the base's; not ported yet). The batch 0x13da5d0 calls vf20 and vf21 (empty).
-- IK on 0x13db050, only when byte 0x99e6ed4 is set:
+- IK on 0x13db050, only when byte 0x99e6ed4 is set (it is, 1):
   - [cache+0x318] 0x325e780(chain, 0, 1, 0, 0.45, 0.45, 0) for chains 0x6c8e2082, 0x96811de1, 0xbb15a07f and 0xa8a6e397.
   - IKManager 0x3260310(0xbb15a07f / 0xa8a6e397, 0).
-  - Adds WallCrawlCustomIKTargets.
-- IK off 0x13daa60: 0x325e720 for the four chains, [cache+0x310] 0x3260310(.., 1) for the two arm chains,
-  WallCrawlCustomIKTargets 0x29ba570(0).
+  - Adds WallCrawlCustomIKTargets (ported, `docs/re/ik.md` "Wall crawl targets"; hosted).
+- IK off 0x13daa60: 0x325e720 for the four chains, [cache+0x310] 0x3260310(.., 1) for the two arm chains (the same
+  IKManager: dev/abilities-ik5 has the arm flags 0 in the crawl, 1 after it), WallCrawlCustomIKTargets 0x29ba570(0).
+- Move's and Idle's OnEnter snap the component (0x10201b0) to request +0x50 when |+0x50| > 1e-4 (xmm1 carries it).
+- Not hosted: Perch's IK on 0x13db1c0 (WallCrawlPerchCustomIKTargets 0xb21db00 and the PerchToWallCrawl component
+  0xb21dc00) and Corner's foot IK at the roof (batch A 0x13dd4f0, 0x13dece0, 0x13df640: the legs with locators
+  0x1b8547c2 / 0xa0d49c6e fitted to the ground by 0x325f3f0, pelvis state 0x3260850).
 
 HeroStateWallCrawlMove (0x1e0, vtable 0x5469078, ClassInfo 0xb25ac30), the crawl's clip and blend driver:
 

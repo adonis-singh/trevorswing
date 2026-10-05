@@ -115,6 +115,11 @@ public:
         throw std::logic_error("swing anim stand-in has no joint tracks");
     }
     std::optional<msm2::Mat4> posedJoint(uint32_t) const override { return std::nullopt; }
+    msm2::pose::Pose* ikPose() override { return nullptr; }
+    const msm2::pose::Rig& heroRig() const override { throw std::logic_error("swing anim stand-in has no rig"); }
+    msm2::pose::Pose instancePose(const msm2::animgraph::Instance&, float) const override {
+        throw std::logic_error("swing anim stand-in has no joint tracks");
+    }
 
 private:
     Graph graph_;

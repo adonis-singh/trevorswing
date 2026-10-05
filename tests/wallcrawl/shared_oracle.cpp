@@ -450,9 +450,9 @@ MSABI void o_customoff(void* c, uint64_t a) {
   if (c != g_cik) std::abort();
   g_olog.add(kCustomOff, W(b8(a)));
 }
-MSABI void o_customsnap(void* c) {
+MSABI void o_customsnap(void* c, float v) {
   if (c != g_cik) std::abort();
-  g_olog.add(kCustomSnap);
+  g_olog.add(kCustomSnap, W(fb(v)));
 }
 MSABI void* o_travcfg(void*) { return g_cfg; }
 MSABI void* o_cfgo(void* actor) {
@@ -918,8 +918,8 @@ struct PortWorld : SharedWorld {
   void CustomIkOff() override {
     if (a.cik) log.add(kCustomOff, W(0u));
   }
-  void CustomIkSnap() override {
-    if (a.cik) log.add(kCustomSnap);
+  void CustomIkSnap(float v) override {
+    if (a.cik) log.add(kCustomSnap, W(fb(v)));
   }
   CrawlConfig Config() override {
     log.add(kCfg);

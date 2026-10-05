@@ -4,7 +4,11 @@
 // crawl must reach Move with the hero's up turned to the face normal, keep the hero on the face and climb it; near the
 // top WallCornerHunter must find the roof edge with room to stand, WallCrawlSurfaceProbe must bend the hero forward
 // toward it (graph variable 0xa1eeb2b6 above 0.5), and Move's TM +0x560 must turn the hero over the edge through
-// HeroStateWallCrawlCorner onto the roof, upright, then hand over to the host's ground. A second climb taps A and must leave through
+// HeroStateWallCrawlCorner onto the roof, upright, then hand over to the host's ground. In its Idle and Move frames the
+// crawl's IK (the chain-target component, IKManager, WallCrawlCustomIKTargets and the solve on Peter's pose) must store
+// all four limbs, find their wall contacts on the face and solve each end joint onto its target; on the flat face it
+// leaves the hands where the clip puts them, and over a strip 2 cm proud of the face under the left hand's path it
+// lifts the left hand onto the strip and leaves the right. A second climb taps A and must leave through
 // ToJump into the host's jump, away from the face. A third climbs a little, then pulls the stick down; the crawl must
 // turn around (Crawl_180 with the graph's facing request 0x28c8f30) and leave at the floor through ToStand into the
 // host's ground state, standing. A fourth climbs, then the host's wall run side takes Move's TransitionWallRun; the
@@ -316,6 +320,20 @@ struct Run {
   Mat4 perchPose{};
   int perchPressFrame = -1;  // perchButton's tap
   float perchClimbY = -1e30f;  // highest Move position after the perch
+  // The crawl's IK in Idle and Move frames (the hero's IK rig chains: legs 0 / 1, arms 2 / 3): frames, frames with
+  // all four chains stored, the largest |z| of a limb's wall contact (the face is z = 0), the largest distance of a
+  // fully weighted end joint from its slot target after the solve, and per arm the distances in front of the face
+  // (-z) of the hand locator (igLoc_LF / RT_gunAttach) and the wrist as stored and after the solve.
+  int ikIdleMove = 0, ikFrames = 0, ikFull = 0;
+  float contactZ = 0.0f, solveErr = 0.0f;
+  struct Dist {
+    double sum = 0;
+    float lo = 1e30f, hi = -1e30f;
+    int n = 0;
+    void add(float d) { sum += d, lo = std::fmin(lo, d), hi = std::fmax(hi, d), n++; }
+    float mean() const { return n ? float(sum / n) : 0.0f; }
+  } hand[2], handSolved[2], wrist[2], wristSolved[2], lift[2];
+  int stripFrames = 0;  // the left arm's contact on the strip of the strip run (z -0.02)
 };
 
 // One jump at the face; pressJumpAfter > 0 taps A, downAfter > 0 pulls the stick down and wallRunAfter > 0 lets the
@@ -510,6 +528,31 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
                      i, name(wc.state()), pos.x, pos.y, pos.z, hero.r[1].x, hero.r[1].y, hero.r[1].z, hero.r[2].x,
                      hero.r[2].y, hero.r[2].z, vel.x, vel.y, vel.z);
       if (wc.state() == HostWallCrawl::State::Idle || wc.state() == HostWallCrawl::State::Move) {
+        r.ikIdleMove++;
+        if (wc.ikMask() == 0xf) {
+          r.ikFrames++;
+          if (const msm2::wallcrawl::IkTargets* t = wc.ikTargets())
+            for (int c = 0; c < 4; ++c)
+              if (t->contacts[c].flags & 1) r.contactZ = std::fmax(r.contactZ, std::fabs(t->contacts[c].pos.z));
+          if (const msm2::wallcrawl::IkTargets* t = wc.ikTargets())
+            r.stripFrames += (t->contacts[2].flags & 1) && t->contacts[2].pos.z < -0.015f;
+          for (int c = 0; c < 4; ++c) {
+            const HostWallCrawl::IkChain& q = wc.ikChain(c);
+            if (q.weight != 1.0f) continue;
+            r.ikFull++;
+            const float dx = q.endSolved.r[3].x - q.target.r[3].x, dy = q.endSolved.r[3].y - q.target.r[3].y,
+                        dz = q.endSolved.r[3].z - q.target.r[3].z;
+            r.solveErr = std::fmax(r.solveErr, std::sqrt(dx * dx + dy * dy + dz * dz));
+          }
+          for (int a = 0; a < 2; ++a) {
+            const HostWallCrawl::IkChain& q = wc.ikChain(2 + a);
+            r.lift[a].add(q.locator.r[3].z - q.locatorSolved.r[3].z);
+            r.hand[a].add(-q.locator.r[3].z);
+            r.handSolved[a].add(-q.locatorSolved.r[3].z);
+            r.wrist[a].add(-q.end.r[3].z);
+            r.wristSolved[a].add(-q.endSolved.r[3].z);
+          }
+        }
         r.topY = std::fmax(r.topY, pos.y);
         r.maxZ = std::fmax(r.maxZ, pos.z);
         r.minZ = std::fmin(r.minZ, pos.z);
@@ -735,6 +778,42 @@ int main(int argc, char** argv) {
            "Corner runs for its clip, on the face or above the roof", 0);
   k.eq_u32(a.exitPose.r[1].y > 0.95f && a.exitPose.r[3].z > 0.1f && std::fabs(a.exitPose.r[3].y - 30.0f) < 0.01f, 1,
            "upright on the roof", 0);
+  std::printf("climb IK: %d Idle / Move frames, %d with the four chains stored (%d fully weighted chains); contacts "
+              "|z| <= %.5f; solved end joint to target <= %.4f m\n",
+              a.ikIdleMove, a.ikFrames, a.ikFull, a.contactZ, a.solveErr);
+  std::printf("  solve moved the hand locators off the face by left %.4f (%.4f..%.4f), right %.4f (%.4f..%.4f)\n",
+              a.lift[0].mean(), a.lift[0].lo, a.lift[0].hi, a.lift[1].mean(), a.lift[1].lo, a.lift[1].hi);
+  for (int s = 0; s < 2; ++s)
+    std::printf("  %s arm in front of the face (m): hand locator %.3f (%.3f..%.3f) -> %.3f (%.3f..%.3f), wrist %.3f "
+                "(%.3f..%.3f) -> %.3f (%.3f..%.3f)\n",
+                s ? "right" : "left", a.hand[s].mean(), a.hand[s].lo, a.hand[s].hi, a.handSolved[s].mean(),
+                a.handSolved[s].lo, a.handSolved[s].hi, a.wrist[s].mean(), a.wrist[s].lo, a.wrist[s].hi,
+                a.wristSolved[s].mean(), a.wristSolved[s].lo, a.wristSolved[s].hi);
+  k.eq_u32(a.ikFrames + 2 >= a.ikIdleMove && a.ikFrames > 100, 1, "the crawl's IK stores all four limbs in Idle and Move",
+           0);
+  k.eq_u32(a.contactZ < 1e-4f, 1, "the limbs' wall contacts lie on the face", 0);
+  k.eq_u32(a.solveErr < 1e-3f, 1, "the solve puts each fully weighted end joint on its target", 0);
+  k.eq_u32(std::fabs(a.lift[0].mean()) < 1e-4f && std::fabs(a.lift[1].mean()) < 1e-4f, 1,
+           "on a flat face the IK leaves the hands where the clip puts them", 0);
+
+  // The climb again with a strip 2 cm proud of the face under the left hand's path (x 0.2..0.7; the hands reach x
+  // 0.2..0.34 and -0.26..-0.46, the feet -0.15..0.18): the crawl's IK lifts the left hand onto it.
+  boxes.boxes.push_back({{0.2f, 2.0f, -0.02f}, {0.7f, 25.0f, 0.0f}});
+  Host hs;
+  const Run sr = run(wc, mover, heroMover, hunter, pw, input, inputNow, anim, hs, 0, 0, 0, false);
+  boxes.boxes = world;
+  std::printf("strip climb IK: %d frames with the left hand's contact on the strip; hand locator moved off the face "
+              "by the solve: left %.4f (%.4f..%.4f), right %.4f (%.4f..%.4f); wrist left %.3f -> %.3f, right %.3f -> "
+              "%.3f; solved end joint to target <= %.4f m; exit %s\n",
+              sr.stripFrames, sr.lift[0].mean(), sr.lift[0].lo, sr.lift[0].hi, sr.lift[1].mean(), sr.lift[1].lo,
+              sr.lift[1].hi, sr.wrist[0].mean(), sr.wristSolved[0].mean(), sr.wrist[1].mean(),
+              sr.wristSolved[1].mean(), sr.solveErr, name(sr.exitState));
+  k.eq_u32(sr.stripFrames > 50, 1, "the left hand's ray finds the strip", 0);
+  k.eq_u32(sr.lift[0].mean() > 0.005f && sr.lift[0].hi > 0.015f && sr.lift[0].hi < 0.021f, 1,
+           "the IK lifts the left hand onto the 2 cm strip", 0);
+  k.eq_u32(std::fabs(sr.lift[1].mean()) < 0.003f, 1, "the right hand off the strip stays", 0);
+  k.eq_u32(sr.solveErr < 1e-3f, 1, "the solve puts each end joint on its target over the strip", 0);
+  k.eq_u32(sr.exitState == HostWallCrawl::State::Corner, 1, "the strip climb still reaches the roof", 0);
 
   Host j;
   const Run b = run(wc, mover, heroMover, hunter, pw, input, inputNow, anim, j, 10, 0, 0, false);

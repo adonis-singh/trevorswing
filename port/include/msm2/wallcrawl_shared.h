@@ -133,7 +133,7 @@ struct SharedWorld {
   virtual void Cache310(uint32_t hash) = 0;      // when [cache+0x310]: 0x3260310(it, hash, 1)
   virtual void AddCustomIk() = 0;                // 0x28a42c0(actor, WallCrawlCustomIKTargets, 0)
   virtual void CustomIkOff() = 0;                // when WallCrawlCustomIKTargets: 0x29ba570(it, 0)
-  virtual void CustomIkSnap() = 0;               // when WallCrawlCustomIKTargets: 0x10201b0(it)
+  virtual void CustomIkSnap(float v) = 0;        // when WallCrawlCustomIKTargets: 0x10201b0(it, v)
   // ---- HeroStateWallCrawlMove
   virtual CrawlConfig Config() = 0;
   virtual void MoverF5c8(float a, float b, float c) = 0;  // Mover_SetF5c8 0x3514e50(mover, a, b, c)

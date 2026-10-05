@@ -167,7 +167,7 @@ void MoveSharedOnEnter(MoveShared& s, uint32_t entity, uint8_t flags, float f50,
   MoveSharedClips(s, w);
   w.SurfaceProbe(true);
   IkOn(w);
-  if (Abs(f50) > F(0x38d1b717)) w.CustomIkSnap();
+  if (Abs(f50) > F(0x38d1b717)) w.CustomIkSnap(f50);
   if (w.TuneMoverCheck()) {
     w.TuneMover();
     s.moverTuned = 1;
@@ -320,7 +320,7 @@ void IdleSharedOnEnter(IdleShared& s, uint32_t entity, const IdleRequest& r, Sha
   s.start = Mul(r.pose, Inverse(s.b.ent));
   IkOn(w);
   if (!requested) w.CustomIkHold(false);
-  if (Abs(r.f50) > F(0x38d1b717)) w.CustomIkSnap();
+  if (Abs(r.f50) > F(0x38d1b717)) w.CustomIkSnap(r.f50);
   uint32_t h;
   if ((r.flags & 4) && w.AddConstraint(&h)) {
     s.constraint = h;

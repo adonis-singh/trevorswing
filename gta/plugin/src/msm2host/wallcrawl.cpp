@@ -2,6 +2,7 @@
 #include "coll_answer.h"
 #include "wallcrawl.h"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstdio>
@@ -18,6 +19,8 @@
 #include "graph_facing.h"
 #include "msm2/anim_facing.h"
 #include "msm2/animgraph.h"
+#include "msm2/assets.h"
+#include "msm2/ik.h"
 #include "msm2/mover_history.h"
 #include "msm2/state_air.h"
 #include "msm2/stick.h"
@@ -28,6 +31,7 @@
 #include "msm2/wallcrawl_exit.h"
 #include "msm2/wallcrawl_fromwallrun.h"
 #include "msm2/wallcrawl_grasp.h"
+#include "msm2/wallcrawl_ik.h"
 #include "msm2/wallcrawl_perch.h"
 #include "msm2/wallcrawl_surface.h"
 #include "msm2/wallcrawl_tofall.h"
@@ -164,6 +168,292 @@ namespace wcdetail {
 
 using State = HostWallCrawl::State;
 
+// The hero's IK as the wall crawl drives it (docs/re/ik.md): the chain-target component [cache+0x318] with a record
+// per chain of the hero's IK rig (model section 0x9a434b29), the IKManager with an entry per chain (also
+// [cache+0x310]: IkOn's 0x3260310(.., 0) and IkOff's (.., 1) on the arms are one manager, dev/abilities-ik5 frames
+// 3507 / 3620), WallCrawlCustomIKTargets while the crawl has added it, and the IK service's block of the hero. Both
+// start as recorded on Peter: the component dev/abilities-ik2 ik_comp frame 3070 (mode 0, filter 13, rates 2 / 1, skip
+// mask 0x100, records off with probes 0.45 / 0.45 and clamps 0.471 / 0.698 on the legs, 1e30 on the arms), the
+// manager dev/abilities-ik5 ik_weights frame 3205 (entries of kind -1, weight 0, rate 1, flag 1).
+//
+// pass() runs once per crawl frame after the states' batches (order assumed: MSM2 runs the components, the manager
+// and the solve in every frame of the hero): WallCrawlCustomIKTargets' batch 0x101fd00, the component batch 0x325e330,
+// IKManager vf11 / vf12 into the service's block, the solve 0x28eada0 on the entity pose with the hero matrix as the
+// body fit left it (body()), then vf11 0x101fc80 (the matrix back). The IK side reads the hero matrix the crawl left
+// in hm.actor and leaves it unchanged; the body fit's tilt and lift live in body() for the pose.
+struct CrawlIk {
+    World& world;
+    SwingAnim& anim;
+    std::vector<uint8_t> rig;          // section 0x9a434b29 of the hero model
+    std::vector<uint16_t> descendants;  // per rig joint: section 0x15DF9D3B entry +4
+    std::vector<msm2::ik::TargetRecord> records;
+    alignas(16) msm2::ik::TargetComponent comp{};
+    std::vector<msm2::ik::Entry> entries;
+    msm2::ik::Manager mgr{};
+    std::optional<wc::IkTargets> targets;  // WallCrawlCustomIKTargets while the crawl has added it
+    std::vector<msm2::ik::Slot> slots;
+    std::vector<HostWallCrawl::IkChain> chains;  // per chain of the rig: the pass's joints (HostWallCrawl::ikChain)
+    uint32_t mask = 0;  // the service block's chains stored this frame
+    Mat4 actor{};       // [owner] during the pass
+    Mat4 bodyMatrix{};  // the hero matrix the pose was solved on
+    // Async rays (Coll_IssueRay 0x2c006d0): answered when issued, taken by Coll_GetResult the next frame.
+    std::unordered_map<uint32_t, std::optional<msm2::coll::Hit>> rays;
+    uint32_t nextRay = 0;
+    msm2::coll::Hit taken[4];
+    uint32_t takenNext = 0;
+    // The layer-0 instance (Handle_Get 0x28d2480(graph +0x70, &h, 0)) and its poses at the times probed this pass.
+    const ag::Instance* clip = nullptr;
+    std::unordered_map<uint32_t, msm2::pose::Pose> clipPoses;
+    Vec3 moverVel{}, surfaceNormal{};
+    uint64_t clock = 0;
+
+    CrawlIk(World& w, SwingAnim& a) : world(w), anim(a) {
+        const msm2::assets::Dat1 d(a.heroRig().Asset());
+        const auto s = d.Section(0x9a434b29);
+        rig.assign(s.begin(), s.end());
+        const auto joints = d.Section(0x15DF9D3B);
+        descendants.resize(a.heroRig().Joints());
+        for (size_t j = 0; j < descendants.size(); ++j) std::memcpy(&descendants[j], joints.data() + 16 * j + 4, 2);
+        const auto& h = *reinterpret_cast<const msm2::ik::RigHeader*>(rig.data());
+        const auto* chains = reinterpret_cast<const msm2::ik::IkChain*>(rig.data() + h.chains);
+        records.resize(h.chainCount);
+        entries.resize(h.chainCount);
+        slots.resize(h.chainCount);
+        this->chains.resize(h.chainCount);
+        for (int c = 0; c < h.chainCount; ++c) {
+            msm2::ik::TargetRecord& r = records[c];
+            r = {};
+            r.hash = chains[c].hash;
+            r.probe[0] = r.probe[1] = r.probe[2] = r.probe[3] = 0xffff;
+            r.probeUp = r.probeDown = 0.45f;
+            const bool leg = c < 2;
+            r.clamp[0] = leg ? std::bit_cast<float>(0x3ef14a9a) : 1e30f;  // 0.471239
+            r.clamp[1] = leg ? std::bit_cast<float>(0x3f32b8c2) : 1e30f;  // 0.698132
+            r.normal = {0, 1, 0};
+            msm2::ik::Entry& e = entries[c];
+            e = {};
+            e.kind = -1;
+            e.hash = chains[c].hash;
+            e.rate = 1.0f;
+            e.flag = 1;
+        }
+        comp.records = records.data();
+        comp.count = uint32_t(records.size());
+        comp.up = {0, 1, 0};
+        comp.filter = 13;
+        comp.offsetRate = 2.0f;
+        comp.pelvisRate = 1.0f;
+        comp.surfaceMask = 0x100;
+        mgr.entries = entries.data();
+        mgr.count = uint32_t(entries.size());
+    }
+
+    // 0x28a42c0(actor, WallCrawlCustomIKTargets, 0): the existing component, else a new one (constructor 0x101fde0,
+    // the Component ctor's time scale 1, enabled, vf0 0x101f410).
+    void addTargets(const Mat4& hero) {
+        if (targets) return;
+        actor = hero;
+        targets.emplace();
+        std::memset(&*targets, 0, sizeof(wc::IkTargets));
+        wc::IkTargetsConstruct(*targets);
+        targets->timeScale = 1.0f;
+        targets->compFlags = 1;
+        TargetsW w{*this};
+        wc::IkTargetsActivate(*targets, w);
+    }
+
+    const msm2::pose::Pose& pose() const {
+        const msm2::pose::Pose* p = anim.ikPose();
+        if (!p) throw std::logic_error("wall crawl IK: no entity pose");
+        return *p;
+    }
+    // Anim_JointMatrix 0x2b15fe0 on the entity pose: identity without the locator.
+    Mat4 locator(uint32_t hash) const {
+        return anim.heroRig().HasLocator(hash) ? pose().Locator(anim.heroRig(), hash) : kI4;
+    }
+    bool hasJoint(uint32_t hash) const {
+        const auto& hs = pose().hashes;
+        return std::find(hs.begin(), hs.end(), hash) != hs.end();
+    }
+    // 0x28da620 / 0x28da300: the locator / joint in the layer-0 instance at instance time t.
+    Mat4 clipJoint(uint32_t hash, float t, bool loc) {
+        const uint32_t key = std::bit_cast<uint32_t>(t);
+        auto it = clipPoses.find(key);
+        if (it == clipPoses.end()) it = clipPoses.emplace(key, anim.instancePose(*clip, t)).first;
+        return loc ? it->second.Locator(anim.heroRig(), hash) : it->second.Joint(hash);
+    }
+
+    struct TargetsW final : wc::IkTargetsWorld {
+        CrawlIk& k;
+        explicit TargetsW(CrawlIk& c) : k(c) {}
+        const Mat4* Actor() override { return &k.actor; }
+        bool ActorHidden() override { return false; }
+        void SetActor(const Mat4& m) override { k.actor = m; }
+        bool Restricted() override { return false; }  // 0x1454640: the VolumeHunter query, no MSM2 volumes in LS
+        bool Mover(Vec3* vel, Vec3* up) override {
+            *vel = k.moverVel;
+            *up = k.surfaceNormal;
+            return true;
+        }
+        bool HasLocator(uint32_t h) override { return k.anim.heroRig().HasLocator(h); }
+        bool HasJoint(uint32_t h) override { return k.hasJoint(h); }
+        Mat4 Locator(uint32_t h) override { return k.locator(h); }
+        Mat4 Joint(uint32_t h) override { return k.pose().Joint(h); }
+        bool Clip(float* phase, float* length, bool* loops) override {
+            if (!k.clip) return false;
+            *phase = k.clip->phase;
+            *length = k.clip->duration;
+            *loops = (k.clip->flags & 4) != 0;
+            return true;
+        }
+        Mat4 ClipLocator(uint32_t h, float t) override { return k.clipJoint(h, t, true); }
+        Mat4 ClipJoint(uint32_t h, float t) override { return k.clipJoint(h, t, false); }
+        uint64_t Clock() override { return k.clock; }
+        uint32_t Ray(const Vec3& from, const Vec3& to) override {
+            if (++k.nextRay == 0xffff) k.nextRay = 1;
+            msm2::coll::Hit hit;
+            k.rays[k.nextRay] = coll::ray(k.world, from, to, hit) ? std::optional(hit) : std::nullopt;
+            return k.nextRay;
+        }
+        const msm2::coll::Hit* Result(uint32_t* h) override {
+            const auto it = k.rays.find(*h);
+            *h = 0xffff;
+            if (it == k.rays.end()) return nullptr;
+            const std::optional<msm2::coll::Hit> hit = it->second;
+            k.rays.erase(it);
+            if (!hit) return nullptr;
+            msm2::coll::Hit& t = k.taken[k.takenNext++ % 4];
+            t = *hit;
+            return &t;
+        }
+        bool HitMesh(const msm2::coll::Hit& hit, uint32_t*) override {
+            if (hit.body) unreachable("a crawl IK ray on a vehicle (0x2bf19a0's entity mesh)");
+            return false;
+        }
+        bool MeshPoint(const msm2::coll::Hit&, const Vec3&, const Vec3&, Vec3*, Vec3*) override {
+            unreachable("the crawl IK mesh query 0x2afd370");
+        }
+        bool Platform() override { return false; }  // no MovingSurfaceRider: GTA walls do not move
+        Vec3 PlatformPoint(const Vec3&) override { unreachable("the moving surface point"); }
+        Vec3 PlatformDir(const Vec3&) override { unreachable("the moving surface direction"); }
+    };
+
+    struct ComponentW final : msm2::ik::TargetWorld {
+        CrawlIk& k;
+        explicit ComponentW(CrawlIk& c) : k(c) {}
+        const Mat4* Actor() override { return &k.actor; }
+        bool ActorHidden() override { return false; }
+        Mat4 Locator(uint32_t h) override { return k.locator(h); }
+        bool Provide(uint32_t h, Mat4* target, uint8_t*) override {
+            if (!k.targets) return false;
+            TargetsW w{k};
+            return wc::IkTargetsProvide(*k.targets, h, target, w);
+        }
+        Vec3 Up() override { return k.surfaceNormal; }  // MoverStandard vf+0x88: +0x2f8
+        float UpSourceF6dc() override { unreachable("the chain-target component's mode 1"); }
+        float UpSourceF440() override { unreachable("the chain-target component's mode 1"); }
+        float FitGround(msm2::ik::TargetRecord&, Mat4*, const Mat4&, float) override {
+            unreachable("the ground fit 0x325f3f0 (no crawl chain uses a locator or a fitted target)");
+        }
+        uint32_t Ray(const msm2::ik::GroundRay&) override { unreachable("the ground probe 0x325eba0"); }
+        bool RootPinned() override { return false; }
+        Vec3 ActorPosition() override { return row(k.actor, 3); }
+        void SetActorPosition(const Vec3& p) override { k.actor.r[3] = {p.x, p.y, p.z, 1.0f}; }
+    };
+
+    // The IK service's stores 0x28e90f0 / 0x28e92d0: chain index by hash in the rig (0x28e8f40), the end joint and
+    // the locator named by the chain in world space.
+    struct StoreW final : msm2::ik::StoreWorld {
+        CrawlIk& k;
+        explicit StoreW(CrawlIk& c) : k(c) {}
+        int chain(uint32_t hash, Mat4* end, Mat4* loc) {
+            const auto& h = *reinterpret_cast<const msm2::ik::RigHeader*>(k.rig.data());
+            const auto* chains = reinterpret_cast<const msm2::ik::IkChain*>(k.rig.data() + h.chains);
+            const auto* joints = reinterpret_cast<const msm2::ik::IkJoint*>(k.rig.data() + h.joints);
+            const auto* list = reinterpret_cast<const uint16_t*>(k.rig.data() + h.jointList);
+            for (int c = 0; c < h.chainCount; ++c) {
+                if (chains[c].hash != hash) continue;
+                const msm2::ik::IkJoint& last = joints[chains[c].joint0 + chains[c].jointCount - 1];
+                Mat4 m;
+                std::memcpy(&m, &k.pose().model.at(list[last.matrix]), sizeof m);
+                *end = Mul(m, k.actor);
+                *loc = Mul(k.locator(hash), k.actor);
+                k.chains[c].end = *end;
+                k.chains[c].locator = *loc;
+                k.mask |= 1u << c;
+                return c;
+            }
+            unreachable("a store for a chain the hero's rig lacks");
+        }
+        void StoreMatrix(uint32_t hash, const Mat4& target, float weight, uint8_t flag) override {
+            Mat4 end, loc;
+            const int c = chain(hash, &end, &loc);
+            msm2::ik::StoreMatrix(k.slots[c], end, loc, target, weight, flag);
+            k.chains[c].target = k.slots[c].target;
+            k.chains[c].weight = weight;
+        }
+        void StorePoint(uint32_t hash, const Vec3& point, float weight, uint8_t flag) override {
+            Mat4 end, loc;
+            const int c = chain(hash, &end, &loc);
+            msm2::ik::StorePoint(k.slots[c], end, loc, point, weight, flag);
+            k.chains[c].target = k.slots[c].target;
+            k.chains[c].weight = weight;
+        }
+        bool Entity(uint32_t, const Mat4**, bool*) override { unreachable("an IK target in an entity's frame"); }
+        bool EntityJoint(uint32_t, uint32_t, Mat4*) override { unreachable("an IK target at an entity joint"); }
+    };
+
+    // One frame: hero = the hero matrix the crawl left this frame, vel = MoverStandard vf+0x80(&v, 1), normal = its
+    // vf+0x88 (+0x2f8), now = the game clock 0xc10e6e0.
+    // The pass needs the entity pose, which the host's graph has from its second advance after a reset on (MSM2's
+    // hero is posed from spawn).
+    void pass(const Mat4& hero, const Vec3& vel, const Vec3& normal, double now, float dt) {
+        if (!anim.ikPose()) return;
+        actor = hero;
+        moverVel = vel;
+        surfaceNormal = normal;
+        clock = std::bit_cast<uint64_t>(now);
+        clip = anim.heroGraph().Current(0);
+        clipPoses.clear();
+        if (targets) {
+            TargetsW w{*this};
+            wc::IkTargetsFrame(*targets, dt, w);
+        }
+        ComponentW cw{*this};
+        msm2::ik::UpdateTargets(comp, &mgr, dt, cw);
+        // The animation's outputs named by the chains (0x28cbff0): no clip has one (docs/re/ik.md "Host plan").
+        static const msm2::ik::AnimOutputs kNone{};
+        bool snap = mgr.snap != 0;
+        msm2::ik::UpdateWeights(entries.data(), mgr.count, snap, dt, kNone);
+        mgr.snap = snap;
+        StoreW sw{*this};
+        mask = 0;
+        for (uint32_t i = 0; i < mgr.count; ++i) msm2::ik::PassTarget(mgr, &comp, int(i), sw);
+        bodyMatrix = actor;
+        if (mask) {
+            msm2::pose::Pose& p = *anim.ikPose();
+            const msm2::ik::Globals g{40, true};  // .data 0x9efc5d8 iterations, 0x9efc544 cone limits
+            msm2::ik::SolveActor(rig.data(), mask, slots.data(), actor, reinterpret_cast<Mat4*>(p.model.data()),
+                                 descendants.data(), g);
+            const auto& h = *reinterpret_cast<const msm2::ik::RigHeader*>(rig.data());
+            const auto* cs = reinterpret_cast<const msm2::ik::IkChain*>(rig.data() + h.chains);
+            const auto* js = reinterpret_cast<const msm2::ik::IkJoint*>(rig.data() + h.joints);
+            const auto* list = reinterpret_cast<const uint16_t*>(rig.data() + h.jointList);
+            for (int c = 0; c < h.chainCount; ++c) {
+                if (!(mask >> c & 1)) continue;
+                Mat4 m;
+                std::memcpy(&m, &p.model.at(list[js[cs[c].joint0 + cs[c].jointCount - 1].matrix]), sizeof m);
+                chains[c].endSolved = Mul(m, actor);
+                chains[c].locatorSolved = Mul(locator(cs[c].hash), actor);
+            }
+        }
+        if (targets) {
+            TargetsW w{*this};
+            wc::IkTargetsRestore(*targets, w);
+        }
+    }
+};
+
 // State, the mover stand-in and the graph helpers every adapter reads.
 struct Core {
     std::unique_ptr<WallCrawlTuning> t;
@@ -228,6 +518,7 @@ struct Core {
     wc::SurfaceProbe probe = newProbe();
     uint32_t macro = 0;  // HeroMacroState bits: vf+0x50 sets, vf+0x58 clears
     std::optional<wc::CrawlTracker> tracker;  // the actor's WallCrawlTracker component while it has one
+    CrawlIk ik;
 
     // The transition a request of this frame asked for.
     struct Pending {
@@ -270,7 +561,7 @@ struct Core {
     Core(const std::string& path, World& w, SwingAnim& a, HostWallHunter& hu, WallProbeWorld& p, HostMover& m,
          const msm2::mover::History& hi, uint32_t (&r)[4])
         : t(loadWallCrawlTuning(path)), world(w), anim(a), graph(a.heroGraph()), hunter(hu), pw(p), hm(m), history(hi),
-          rng(r) {}
+          ik(w, a), rng(r) {}
 
     msm2::state::TransitionManager& tm() { return *f->tm; }
     float timeInState() const { return float(f->now - enterTime); }
@@ -811,13 +1102,21 @@ struct SharedW final : wc::SharedWorld {
     void HmmMoverUp(const Vec3& up) override { msm2::mover::SetUp(m.mv(), up); }
     void CameraBlend() override {}
     void MoverReset() override {}
-    bool IkGlobal() override { return false; }
-    void IkChain(uint32_t, bool) override {}
-    void IkManager(uint32_t) override {}
-    void Cache310(uint32_t) override {}
-    void AddCustomIk() override {}
-    void CustomIkOff() override {}
-    void CustomIkSnap() override {}
+    bool IkGlobal() override { return true; }  // .data 0x99e6ed4 is 1
+    void IkChain(uint32_t h, bool on) override {
+        if (on)
+            msm2::ik::EnableChain(m.ik.comp, h, 0, 1, 0, std::bit_cast<float>(0x3ee66666), std::bit_cast<float>(0x3ee66666),
+                                  0);  // 0.45
+        else
+            msm2::ik::DisableChain(m.ik.comp, h, 0);
+    }
+    void IkManager(uint32_t h) override { msm2::ik::SetCallerFlag(m.ik.mgr, h, 0); }
+    void Cache310(uint32_t h) override { msm2::ik::SetCallerFlag(m.ik.mgr, h, 1); }
+    void AddCustomIk() override { m.ik.addTargets(m.hm.actor); }
+    void CustomIkOff() override { m.ik.targets.reset(); }
+    void CustomIkSnap(float v) override {
+        if (m.ik.targets) wc::IkTargetsSnap(*m.ik.targets, v);
+    }
     wc::CrawlConfig Config() override { return m.t->crawl; }
     void MoverF5c8(float a, float b, float c) override { m.mv().facingRates = {a, b, c}; }
     void CrawlTags() override {}
@@ -882,7 +1181,9 @@ struct SharedW final : wc::SharedWorld {
     bool AddConstraint(uint32_t*) override { return false; }  // no MoverConstraintPosition
     void MoverConstraint(uint32_t h) override { m.mv().constraint = h; }
     void ReleaseHandle(uint32_t* h) override { *h = 0; }
-    void CustomIkHold(bool) override {}
+    void CustomIkHold(bool on) override {
+        if (m.ik.targets) wc::IkTargetsHold(*m.ik.targets, on);
+    }
     void TraversalTrackerClear() override {}
     bool AimBone(Vec3* p) override {
         const std::optional<Mat4> j = m.anim.posedJoint(0x78d9813a);
@@ -962,8 +1263,8 @@ struct PerchTransW final : wc::PerchTransCalls {
     }
     bool PerchButton(uint32_t, bool) override { unreachable("the perch buttons (HTM +0x7ff bit 6)"); }
     uint32_t ContactEntity() override { return m.mv().contactEntity; }  // 0x3513610(mover)
-    float CustomIk() override { unreachable("WallCrawlCustomIKTargets"); }
-    bool HasCustomIk() override { return false; }  // IK custom targets are not hosted (no component)
+    float CustomIk() override { return wc::IkTargetsOffset(*m.ik.targets); }
+    bool HasCustomIk() override { return m.ik.targets.has_value(); }
     bool EntityMatrix(uint32_t, Mat4*) override { return false; }  // GTA walls have no entity transform
     uint32_t ResolveHandle(uint32_t h) override { return h; }
     bool RequestPerch(const wc::PerchRequest& q) override {
@@ -2185,6 +2486,7 @@ struct HostWallCrawl::Impl : Core {
         }
         corner.end(pw);
         wc::SurfaceProbeFrame(probe, f->dt, probeW);
+        ik.pass(hm.actor, moverVelocity(true), mv().pubSurfaceNormal, f->now, f->dt);
     }
 
     bool airEntry(const WallCrawlFrame& fr, WallCrawlHost& host) {
@@ -2372,6 +2674,12 @@ void HostWallCrawl::cameraCallback(const WallCrawlFrame& f) {
     }
 }
 bool HostWallCrawl::active() const { return m_->st != State::None; }
+uint32_t HostWallCrawl::ikMask() const { return m_->ik.mask; }
+const HostWallCrawl::IkChain& HostWallCrawl::ikChain(int chain) const { return m_->ik.chains.at(chain); }
+const Mat4& HostWallCrawl::ikBody() const { return m_->ik.bodyMatrix; }
+const msm2::wallcrawl::IkTargets* HostWallCrawl::ikTargets() const {
+    return m_->ik.targets ? &*m_->ik.targets : nullptr;
+}
 HostWallCrawl::State HostWallCrawl::state() const { return m_->st; }
 const Mat4& HostWallCrawl::pose() const { return m_->hm.actor; }
 uint32_t HostWallCrawl::macro() const { return m_->macro; }

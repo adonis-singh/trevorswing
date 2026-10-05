@@ -86,6 +86,13 @@ public:
     // Anim_JointMatrix 0x2b15dc0 reads); nullopt before the graph's pose exists. Throws on a joint the rig does not
     // have.
     virtual std::optional<msm2::Mat4> posedJoint(uint32_t hash) const = 0;
+    // The entity's pose (entity +0xd8) that the IK service edits in place after the animation update (0x28eada0 on
+    // its model matrices), and the hero model's rig; null before the graph's pose exists.
+    virtual msm2::pose::Pose* ikPose() = 0;
+    virtual const msm2::pose::Rig& heroRig() const = 0;
+    // A heroGraph() instance alone at instance time t (Graph::InstancePose), whose locators and joints 0x28da620 /
+    // 0x28da300 read.
+    virtual msm2::pose::Pose instancePose(const msm2::animgraph::Instance& in, float t) const = 0;
 };
 
 // Native Dodge requires Traversal::setDodgeBinding; air.h defines its borrowed actor/service contract.
