@@ -301,3 +301,77 @@ hook wrx_anim_d2480 28d2480
   callers 13da000-13f4000
 hook wrx_anim_inst 28b6720
   callers 13da000-13f4000
+
+# Perch (port/wallcrawl/perch.cpp; swing_hang reaches it after 8 s of crawl Idle): shared state 0x238 (vtable
+# 0x54693f0), driver 0x220 (vtable 0x5469540), request 0x58 (0x13efea0). Shared OnEnter 0x13ef880, frame
+# 0x13f10c0 (batch A 0x13efd50 per state), HeroPreUpdateEvent 0x13f0f30, done 0x13f0030, OnExit 0x13efbc0.
+hook wc_perch_on 13ef880
+  pre  regs
+  pre  st     rcx 0x238
+  pre  td     rdx 0x58
+  pre  actor  [[rcx+0x10]] 0x80
+  post st     @rcx 0x238
+hook wc_perch_a 13f10c0
+  pre  regs
+  pre  st     rcx 0x238
+  pre  actor  [[rcx+0x10]] 0x40
+  pre  root   [[rcx+0xf0]+0x50]+0x5b0 0x20
+  post st     @rcx 0x238
+hook wc_perch_pre 13f0f30
+  pre  st     rcx 0x238
+  post regs
+hook wc_perch_done 13f0030
+  pre  regs
+  pre  st     rcx 0x238
+  post regs
+hook wc_perch_off 13efbc0
+  pre  regs
+  pre  st     rcx 0x238
+  post st     @rcx 0x238
+# Driver: OnEnter 0x13f19f0, CheckTransitions 0x13f2080, batch A 0x13f27d0 (drivers, count, dt; aim 0x13f2de0),
+# batch B 0x13f28c0, OnExit 0x13f2670.
+hook wc_perchl_on 13f19f0
+  pre  regs
+  pre  drv    rcx 0x220
+  pre  td     rdx 0x58
+  post drv    @rcx 0x220
+hook wc_perchl_check 13f2080
+  pre  regs
+  pre  drv    rcx 0x220
+  post regs
+  post drv    @rcx 0x220
+hook wc_perchl_a 13f27d0
+  pre  regs
+  pre  drv    [rcx] 0x220
+  post drv    [@rcx] 0x220
+hook wc_perchl_b 13f28c0
+  pre  regs
+  pre  drv    [rcx] 0x220
+  post drv    [@rcx] 0x220
+hook wc_perchl_off 13f2670
+  pre  regs
+  pre  drv    rcx 0x220
+  post drv    @rcx 0x220
+# HeroTransitionManager perch slots +0x570 0x11257f0 / +0x590 0x1125d20, the perch jumps +0x2d8 0x1112620 /
+# +0x2e0 0x1112830 (jump type 0x19; rdx the transition record) and WallCrawlPerchClearanceChecker UpdateFirst
+# 0x13f1700.
+hook wc_perch_tm570 11257f0
+  pre  regs
+  post regs
+hook wc_perch_tm590 1125d20
+  pre  regs
+  post regs
+hook wc_perch_jump 1112620
+  pre  regs
+  pre  tm7c0  rcx+0x7c0 4
+  post regs
+  post out    @rdx 0x80
+hook wc_perch_jump2 1112830
+  pre  regs
+  pre  tm7c0  rcx+0x7c0 4
+  post regs
+  post out    @rdx 0x80
+hook wc_perch_clear 13f1700
+  pre  regs
+  pre  k      rcx 0x50
+  post k      @rcx 0x50
