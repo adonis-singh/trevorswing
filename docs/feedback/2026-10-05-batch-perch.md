@@ -40,3 +40,15 @@ I. Wall crawl: Trevor's body inside the wall (crawl surface offset / retarget th
 J. Web wings (glide): graph shows web_swing_jump_high, not the wingsuit classes; stuck pose until landing, crumples on wingsuit_to_land (camera 1.6 m). Also a few bad frames at swing start.
 K. swing_jump_chain: some odd frames (decide native-on-Trevor vs bug).
 L. web_wings: passes through a building (camera ends inside geometry: grey void, upside-down sky); wings pose missing (same as J).
+
+## Verbatim (part 3, on handback-perchhands videos: sessions dodgeaim-ab-20261005-143935)
+corner turns perch has trevor snap up. otherwise, perch is amazing.
+
+peter air tracks has trevor glitched during the time he climbs onto the ledge, the mount ig. also after the jump he's close to being out of frame, intended? the combo air part is just wrong, he looks back and gets stuck in one position during the combo, there is no anim during it. then snaps forward for swing kick lean
+
+## Triage (part 3)
+B (perch hands): ACCEPTED ("perch is amazing").
+A2. corners_turns: at the end of jump_land (crouch) Trevor snaps up to standing (landing -> hand-back still not smooth).
+M. air_tricks: sprint_mount (climbing onto the ledge) pose glitch.
+N. air_tricks: after stand_sprint_jump_backflip Trevor is nearly out of frame (camera 6.8 m, hero at top edge) - check vs MSM2's camera at the same moment.
+E2. air combo (melee_air, combo_air_1): Trevor faces backwards (toward camera) and holds one pose with no animation, then snaps forward into swing_kick (Lean 0.50).
