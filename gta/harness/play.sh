@@ -8,7 +8,7 @@ ROOT="$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --g
 cd "$ROOT"
 export GTA_OWNER=play GTA_INSTANCE=gta5
 python3 gta/harness/gtalock.py lock play
-trap 'python3 gta/harness/gtalock.py unlock' EXIT
+trap 'python3 "$ROOT/gta/harness/gtalock.py" unlock' EXIT
 eval "$(python3 gta/harness/gtalock.py paths)"
 python3 -c 'import sys; sys.path.insert(0, "gta/harness"); import boot; boot.install()'
 mkdir -p "$GTA_CTL"
