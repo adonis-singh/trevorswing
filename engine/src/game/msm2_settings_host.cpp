@@ -11,6 +11,7 @@
 #include <locale>
 #include <stdexcept>
 #include <system_error>
+#include <sys/mman.h>
 #include <vector>
 
 namespace tse {
@@ -25,10 +26,12 @@ template<class T> T Installed(msm2::assets::InstalledImage& image,uint32_t rva) 
     throw std::runtime_error(std::string("MSM2 settings ")+service+" bytes="+std::to_string(bytes)+" error="+std::to_string(error));
 }
 struct ModuleThreads {
-    uint32_t nextIndex,mainIndex,initialCurrent,initialRecord;
+    uint32_t& nextIndex;  //a018c94
+    uint32_t& mainIndex;  //a018c98
+    uint32_t initialCurrent,initialRecord;
     uint8_t initialSuppression;
-    explicit ModuleThreads(msm2::assets::InstalledImage& image)
-        :nextIndex(Installed<uint32_t>(image,0xa018c94)),mainIndex(Installed<uint32_t>(image,0xa018c98)) {
+    ModuleThreads(msm2::assets::InstalledImage& image,uint8_t* module)
+        :nextIndex(*reinterpret_cast<uint32_t*>(module+0xa018c94)),mainIndex(*reinterpret_cast<uint32_t*>(module+0xa018c98)) {
         //The PE loader copies the installed TLS template for every real thread.
         //Native+b0 is the thread index, +b4 its thread record slot (3083860), +b8 object-accounting suppression.
         const auto bounds=Installed<std::array<uint64_t,2>>(image,0x8ce1380);
@@ -37,6 +40,24 @@ struct ModuleThreads {
         initialSuppression=Installed<uint8_t>(image,image.rva(bounds[0])+0xb8);
         initialRecord=Installed<uint32_t>(image,image.rva(bounds[0])+0xb4);
     }
+};
+// The module's address range: SizeOfImage bytes, 64 KiB aligned like the Windows loader's ASLR bases. Not executable;
+// it holds the image's bytes as loaded (code and constants are identities and data, never run).
+struct MappedImage {
+    uint8_t* base;
+    uint64_t bytes,mapped;
+    explicit MappedImage(uint32_t size):bytes(size),mapped(uint64_t(size)+0x10000) {
+        void* m=mmap(nullptr,mapped,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE,-1,0);
+        if(m==MAP_FAILED)throw std::system_error(errno,std::generic_category(),"MSM2 module image mapping");
+        const uintptr_t start=uintptr_t(m),aligned=(start+0xffff)&~uintptr_t(0xffff);
+        if(aligned>start)munmap(m,aligned-start);
+        const uintptr_t end=start+mapped,used=aligned+((bytes+0xfff)&~uint64_t(0xfff));
+        if(end>used)munmap(reinterpret_cast<void*>(used),end-used);
+        base=reinterpret_cast<uint8_t*>(aligned);mapped=used-aligned;
+    }
+    ~MappedImage() {munmap(base,mapped);}
+    MappedImage(const MappedImage&)=delete;
+    MappedImage& operator=(const MappedImage&)=delete;
 };
 struct ModuleThreadSlot {std::weak_ptr<ModuleThreads> module;uint32_t index;uint8_t suppression;uint32_t record;};
 ModuleThreadSlot& CurrentThread(const std::shared_ptr<ModuleThreads>& module) {
@@ -55,10 +76,11 @@ ModuleThreadSlot& CurrentThread(const std::shared_ptr<ModuleThreads>& module) {
 }
 struct Msm2SettingsHost::Impl final : Msm2SettingsServices,Msm2HeapServices,Msm2MemoryDiagnostics,
                                     msm2::settings::ObjectAllocationServices,msm2::settings::ObjectStatisticsStartup {
+    MappedImage mapped;
     msm2::assets::InstalledImage installed;
+    const bool loaded;  // the image is laid out in `mapped` before anything below binds its statics
     uint64_t pageBytes,largePageBytes;
     PlatformSync sync;
-    std::vector<uint8_t> moduleData;
     Msm2Memory backing;
     Msm2Heap dispatch;
     const uint8_t* entries;
@@ -67,24 +89,24 @@ struct Msm2SettingsHost::Impl final : Msm2SettingsServices,Msm2HeapServices,Msm2
     void* fallback;
     std::string module;
     std::shared_ptr<ModuleThreads> threads;
-    msm2::settings::ObjectStatistics objectStats;
+    msm2::settings::ObjectStatistics& objectStats;  //c1b0e40
     std::array<std::string,7> objectNames;
-    std::vector<uint8_t> moduleHeaders;
     std::unique_ptr<Msm2Settings> owner; // Released before every borrowed service/state above.
 
     explicit Impl(const std::string& gameDir)
-        :installed(gameDir),pageBytes(Installed<uint64_t>(installed,0x837c948)),
+        :mapped(msm2::assets::InstalledImage(gameDir).imageBytes()),installed(gameDir,uint64_t(uintptr_t(mapped.base))),
+         loaded((installed.load(mapped.base),true)),pageBytes(Installed<uint64_t>(installed,0x837c948)),
          largePageBytes(Installed<uint64_t>(installed,0x837c938)),backing(pageBytes,largePageBytes,*this),
-         dispatch(installed,backing,*this),
+         dispatch(installed,*reinterpret_cast<uint32_t*>(mapped.base+0xa019448),mapped.base[0xc1b1290],backing,*this),
          entries(Installed<const uint8_t*>(installed,0xc14df68)),ids(Installed<const uint64_t*>(installed,0xc14df70)),
          contextCount(Installed<int32_t>(installed,0xc14df7c)),fallback(Installed<void*>(installed,0xc14df80)),
          module((std::filesystem::path(gameDir)/"Spider-Man2.exe").string()),
-         threads(std::make_shared<ModuleThreads>(installed)) {
+         threads(std::make_shared<ModuleThreads>(installed,mapped.base)),
+         objectStats(*reinterpret_cast<msm2::settings::ObjectStatistics*>(mapped.base+0xc1b0e40)) {
         // Actual cold PE state is valid. Non-cold native VAs need their live producer;
         // they cannot be replaced by a selected default context or captured table.
         if(entries || ids || contextCount || fallback)Required("live initialized DDL context producer");
         owner=std::make_unique<Msm2Settings>(installed,dispatch,*this);
-        objectStats=Installed<msm2::settings::ObjectStatistics>(installed,0xc1b0e40);
         constexpr std::array<uint32_t,7> strings{0x837b140,0x837b160,0x837b178,0x837b148,0x837b158,0x52f5450,0x5d39d48};
         for(size_t i=0;i<strings.size();++i) {
             const auto bytes=installed.bytes(strings[i],256);
@@ -92,8 +114,6 @@ struct Msm2SettingsHost::Impl final : Msm2SettingsServices,Msm2HeapServices,Msm2
             if(!end)Required("installed allocation statistic name extent");
             objectNames[i].assign(reinterpret_cast<const char*>(bytes.data()),size_t(end-bytes.data()));
         }
-        const auto headers=installed.headers();
-        moduleHeaders.assign(headers.begin(),headers.end());
         exeName=objectNames[3].c_str();threadsName=objectNames[4].c_str();
         initAllocatorName=objectNames[5].c_str();threadScratchName=objectNames[6].c_str();
         //2af63c0 ->30f7d90 requires parser-complete c1b10a4, then2a6bcd0 ->30f7670.
@@ -116,7 +136,7 @@ struct Msm2SettingsHost::Impl final : Msm2SettingsServices,Msm2HeapServices,Msm2
         //Installed2a6bcc0 RET0: no diagnostic/state write, not a selected fallback.
     }
     void NegativeBalance(const char*,const char*) override {Required("native negative allocation diagnostic307e3b0");}
-    const void* ModuleImage() override {return moduleHeaders.data();}
+    const void* ModuleImage() override {return mapped.base;}  // GetModuleHandleA(NULL): the loaded image's headers
     void TrackingStart() override {} //Installed3073ab0 RET0, checked before startup.
     void StartupCallback(void*) override {Required("live native statistics startup callback");}
     uint32_t ModuleFilename(std::span<char,256> out) override {
@@ -132,6 +152,10 @@ struct Msm2SettingsHost::Impl final : Msm2SettingsServices,Msm2HeapServices,Msm2
     void* AllocateAlias(void*,uint64_t,uint32_t,uint32_t) override {Required("native alias allocation3131670");}
     void CopyStruct(void*,void*,const void*) override {Required("native borrowed DDL copy callback");}
     void DestroyHeap(msm2::settings::Heap& heap) override {dispatch.destroy(heap);}
+    uint8_t* ModuleData(uint32_t rva,uint32_t bytes) override {
+        if(uint64_t(rva)+bytes>mapped.bytes)throw std::logic_error("MSM2 module data outside the image: "+std::to_string(rva));
+        return mapped.base+rva;
+    }
     void CriticalSection(void* section,uint32_t spin,const char*,bool) override {
         if(auto error=sync.initialize(section,spin))throw std::system_error(error,"MSM2 settings critical section");
     }
@@ -197,11 +221,9 @@ msm2::assets::InstalledImage& Msm2SettingsHost::image() {return impl_->installed
 Msm2Memory& Msm2SettingsHost::memory() {return impl_->backing;}
 PlatformSync& Msm2SettingsHost::sync() {return impl_->sync;}
 uint8_t* Msm2SettingsHost::moduleData(uint32_t rva,uint32_t bytes) {
-    constexpr uint32_t kDataRva=0x991c000,kDataBytes=0x2a349a8;
-    if(rva<kDataRva||uint64_t(rva)+bytes>uint64_t(kDataRva)+kDataBytes)
-        throw std::logic_error("MSM2 module data outside the data section: "+std::to_string(rva));
-    if(impl_->moduleData.empty())impl_->moduleData=impl_->installed.bytes(kDataRva,kDataBytes);
-    return impl_->moduleData.data()+(rva-kDataRva);
+    if(uint64_t(rva)+bytes>impl_->mapped.bytes)
+        throw std::logic_error("MSM2 module data outside the image: "+std::to_string(rva));
+    return impl_->mapped.base+rva;
 }
 Msm2Heap& Msm2SettingsHost::heap() {return impl_->dispatch;}
 Msm2Settings& Msm2SettingsHost::settings() {return *impl_->owner;}

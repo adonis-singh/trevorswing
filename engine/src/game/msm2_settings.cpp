@@ -17,13 +17,22 @@ template<class T> void Installed(msm2::assets::InstalledImage& image,uint32_t rv
 [[noreturn]] void Required(const char* name) {
     throw std::logic_error(std::string("MSM2 Actor settings requires ")+name);
 }
+template<class T> T& Module(Msm2SettingsServices& services,uint32_t rva) {
+    return *reinterpret_cast<T*>(services.ModuleData(rva,sizeof(T)));
+}
+// The settings system's statics in the module image: container count c1c3d60 and list c1c3d68, table c1c3f70,
+// profile count c1c3f78 and profiles c1c3f80 (Bootstrap adds four native, one module and two installed profiles).
 struct SettingsTables {
-    int32_t containerCount=0,profileCount=0;
-    Container* containers=nullptr;
-    ContainerEntry* table=nullptr;
+    int32_t& containerCount;
+    int32_t& profileCount;
+    Container*& containers;
+    ContainerEntry*& table;
     const ContainerEntry* parserTable=nullptr;
-    // Bootstrap adds exactly four native, one module and two installed profiles.
-    std::array<uint32_t,7> profiles{};
+    std::array<uint32_t,7>& profiles;
+    explicit SettingsTables(Msm2SettingsServices& services)
+        :containerCount(Module<int32_t>(services,0xc1c3d60)),profileCount(Module<int32_t>(services,0xc1c3f78)),
+         containers(Module<Container*>(services,0xc1c3d68)),table(Module<ContainerEntry*>(services,0xc1c3f70)),
+         profiles(Module<std::array<uint32_t,7>>(services,0xc1c3f80)) {}
 };
 }
 struct Msm2Settings::Impl final : SettingsTables,ParserEnv,ArrayEnv,AssetSettingsEnv,StructArrayEnv,ContextEnv,SystemEnv,BootstrapEnv {
@@ -32,47 +41,55 @@ struct Msm2Settings::Impl final : SettingsTables,ParserEnv,ArrayEnv,AssetSetting
     Msm2Heap& dispatch;
     Msm2SettingsServices& services;
     std::vector<std::shared_ptr<msm2::assets::DdlSource>> retainedTypes;
-    SceneSettings scene;
-    AssetManagerSettings assetManager;
-    EngineAllocatorSettings allocator;
-    SystemMemorySettings memory;
-    EngineSettings engine;
-    RenderSettings render;
-    EngineAmortizationSettings amortization;
-    EngineDebugSettings debug;
-    Heap settingsHeap;
-    alignas(16) std::array<uint8_t,0x10000> arena; //31543f0 borrows c1b3d60/65536.
-    TypeRegistry registry;
-    alignas(16) std::array<uint8_t,0x4b000> registryStorage; //30bc4c0 c14e4f0.
+    // Container objects and the system's statics, in the module image at their rvas.
+    SceneSettings& scene;
+    AssetManagerSettings& assetManager;
+    EngineAllocatorSettings& allocator;
+    SystemMemorySettings& memory;
+    EngineSettings& engine;
+    RenderSettings& render;
+    EngineAmortizationSettings& amortization;
+    EngineDebugSettings& debug;
+    PhysicsSettings& physics;
+    Heap& settingsHeap;  //c1b3870
+    std::array<uint8_t,0x10000>& arena; //31543f0 borrows c1b3d60/65536.
+    TypeRegistry& registry;  //c14e4b0
+    std::array<uint8_t,0x4b000>& registryStorage; //30bc4c0 c14e4f0.
     Reader lookupReader;
-    uint8_t enabled,initialized,complete;
-    std::array<Container,8> nodes;
-    std::array<std::string,8> names;
+    uint8_t& enabled;  //a022340
+    uint8_t& initialized;  //c1b3d58
+    uint8_t& complete;  //c1b10a4
+    std::array<Container,9> nodes;
+    std::array<std::string,9> names;
     bool heapInitialized=false;
     int32_t result=1;
     uint64_t warnings=0;
     std::string failure;
 
     Impl(msm2::assets::InstalledImage& installed,Msm2Heap& heap,Msm2SettingsServices& required)
-        :ParserEnv(containerCount,parserTable,profileCount,profiles.data()),image(installed),source(installed),dispatch(heap),services(required) {
-        Installed(image,0xa022340,enabled);Installed(image,0xc1b3d58,initialized);Installed(image,0xc1b10a4,complete);
-        Installed(image,0xc1c3d60,containerCount);Installed(image,0xc1c3f78,profileCount);
-        uint64_t oldContainers,oldTable;
-        Installed(image,0xc1c3d68,oldContainers);Installed(image,0xc1c3f70,oldTable);
-        if(initialized || complete || containerCount || profileCount || oldContainers || oldTable)
+        :SettingsTables(required),ParserEnv(containerCount,parserTable,profileCount,profiles.data()),image(installed),source(installed),
+         dispatch(heap),services(required),
+         scene(Object<SceneSettings>(0xa0031d8)),assetManager(Object<AssetManagerSettings>(0x9ffcba8)),
+         allocator(Object<EngineAllocatorSettings>(0x9ffc078)),memory(Object<SystemMemorySettings>(0xa025f88)),
+         engine(Object<EngineSettings>(0x9ffc058)),render(Object<RenderSettings>(0xa002608)),
+         amortization(Object<EngineAmortizationSettings>(0x9ffba18)),debug(Object<EngineDebugSettings>(0x9ffc098)),
+         physics(Object<PhysicsSettings>(0x9fff288)),
+         settingsHeap(Module<Heap>(required,0xc1b3870)),arena(Module<std::array<uint8_t,0x10000>>(required,0xc1b3d60)),
+         registry(Module<TypeRegistry>(required,0xc14e4b0)),registryStorage(Module<std::array<uint8_t,0x4b000>>(required,0xc14e4f0)),
+         enabled(Module<uint8_t>(required,0xa022340)),initialized(Module<uint8_t>(required,0xc1b3d58)),
+         complete(Module<uint8_t>(required,0xc1b10a4)) {
+        if(initialized || complete || containerCount || profileCount || containers || table)
             Required("cold registered startup state");
-        Installed(image,0xc1b3870,settingsHeap);Installed(image,0xc1b3d60,arena);
-        Installed(image,0xc14e4b0,registry);Installed(image,0xc14e4f0,registryStorage);
         // Native static containers select these objects/metadata. Rebase only
         // their owned data pointers; no installed callback is executed.
-        const std::array<uint32_t,8> records{0xa0031d8,0x9ffcba8,0x9ffc078,0xa025f88,0x9ffc058,0xa002608,0x9ffba18,0x9ffc098};
-        const std::array<uint32_t,8> types{0xa003090,0x9ffca60,0x9ffbdc0,0xa025c30,0x9ffbc70,0xa000690,0x9ffb8b0,0x9ffbf10};
-        const std::array<void*,8> objects{&scene,&assetManager,&allocator,&memory,&engine,&render,&amortization,&debug};
-        const std::array<uint32_t,8> sizes{sizeof scene,sizeof assetManager,sizeof allocator,sizeof memory,sizeof engine,sizeof render,
-            sizeof amortization,sizeof debug};
-        const std::array<const void*,8> metadata{source.sceneSelectorMetadata(),source.assetManagerSelectorMetadata(),
+        const std::array<uint32_t,9> records{0xa0031d8,0x9ffcba8,0x9ffc078,0xa025f88,0x9ffc058,0xa002608,0x9ffba18,0x9ffc098,0x9fff288};
+        const std::array<uint32_t,9> types{0xa003090,0x9ffca60,0x9ffbdc0,0xa025c30,0x9ffbc70,0xa000690,0x9ffb8b0,0x9ffbf10,0x9ffeff0};
+        const std::array<void*,9> objects{&scene,&assetManager,&allocator,&memory,&engine,&render,&amortization,&debug,&physics};
+        const std::array<uint32_t,9> sizes{sizeof scene,sizeof assetManager,sizeof allocator,sizeof memory,sizeof engine,sizeof render,
+            sizeof amortization,sizeof debug,sizeof physics};
+        const std::array<const void*,9> metadata{source.sceneSelectorMetadata(),source.assetManagerSelectorMetadata(),
             source.engineAllocatorSelectorMetadata(),source.systemMemorySelectorMetadata(),source.engineSelectorMetadata(),source.renderSelectorMetadata(),
-            source.engineAmortizationSelectorMetadata(),source.engineDebugSelectorMetadata()};
+            source.engineAmortizationSelectorMetadata(),source.engineDebugSelectorMetadata(),source.physicsSelectorMetadata()};
         for(size_t i=0;i<nodes.size();++i) {
             const auto record=image.bytes(records[i],32);
             if(Read<uint64_t>(record.data()+0x10)!=image.imageBase()+types[i] || Read<uint64_t>(record.data()+0x18))
@@ -81,8 +98,7 @@ struct Msm2Settings::Impl final : SettingsTables,ParserEnv,ArrayEnv,AssetSetting
             const auto* end=static_cast<const uint8_t*>(std::memchr(name.data(),0,name.size()));
             if(!end)Required("terminated installed container name");
             names[i].assign(reinterpret_cast<const char*>(name.data()),size_t(end-name.data()));
-            const auto object=image.bytes(image.rva(Read<uint64_t>(record.data()+8)),sizes[i]);
-            std::memcpy(objects[i],object.data(),object.size());
+            if(Read<uint64_t>(record.data()+8)!=uint64_t(uintptr_t(objects[i])))Required("installed container object address");
             nodes[i]={names[i].c_str(),objects[i],const_cast<void*>(metadata[i]),nullptr};
         }
         dispatch.construct(settingsHeap);
@@ -90,12 +106,12 @@ struct Msm2Settings::Impl final : SettingsTables,ParserEnv,ArrayEnv,AssetSetting
         ConstructEngineAllocatorSettings(allocator);ConstructSystemMemorySettings(memory);
         ConstructEngineSettings(engine);
         ConstructRenderSettings(render);
-        ConstructEngineAmortizationSettings(amortization);ConstructEngineDebugSettings(debug);
+        ConstructEngineAmortizationSettings(amortization);ConstructEngineDebugSettings(debug);ConstructPhysicsSettings(physics);
         for(const void* metadata:{source.sceneSelectorMetadata(),source.assetManagerSelectorMetadata(),source.assetTypeSelectorMetadata(),
             source.engineAllocatorSelectorMetadata(),source.heapTemplateSelectorMetadata(),source.systemMemorySelectorMetadata(),source.allocationLimitSelectorMetadata(),
             source.engineSelectorMetadata(),source.engineEventSelectorMetadata(),source.renderSelectorMetadata(),
             source.renderVector2SelectorMetadata(),source.renderVector3SelectorMetadata(),
-            source.engineAmortizationSelectorMetadata(),source.engineDebugSelectorMetadata()})
+            source.engineAmortizationSelectorMetadata(),source.engineDebugSelectorMetadata(),source.physicsSelectorMetadata()})
             RegisterStruct(registry,registryStorage.data(),const_cast<void*>(metadata),lookupReader,static_cast<AssetSettingsEnv&>(*this));
         for(auto& node:nodes)RegisterContainer(&node,enabled,initialized,containerCount,containers);
     }
@@ -111,6 +127,10 @@ struct Msm2Settings::Impl final : SettingsTables,ParserEnv,ArrayEnv,AssetSetting
             ClearScalarString(assetManager.b+0x158,context,static_cast<AssetSettingsEnv&>(*this));
             services.DestroyHeap(settingsHeap);
         }
+    }
+    template<class T> T& Object(uint32_t record) {
+        const auto pointer=image.bytes(record+8,8);
+        return Module<T>(services,image.rva(Read<uint64_t>(pointer.data())));
     }
     uint32_t callback(void* address) const {return image.rva(reinterpret_cast<uintptr_t>(address));}
     void ready() const {if(!complete || result)Required("successful authored startup before reading settings");}
@@ -156,6 +176,7 @@ struct Msm2Settings::Impl final : SettingsTables,ParserEnv,ArrayEnv,AssetSetting
         switch(callback(address)) {
         case 0x2ff7460:ResetSceneSettings(*static_cast<SceneSettings*>(object));break;
         case 0x2fda660:ResetEngineAmortizationSettings(*static_cast<EngineAmortizationSettings*>(object));break;
+        case 0x2fea5e0:ResetPhysicsSettings(*static_cast<PhysicsSettings*>(object));break;
         case 0x2fec560:ResetRenderSettings(*static_cast<RenderSettings*>(object),source.renderDefaults(),*this);break;
         default:Required("checked DDL reset callback");
         }
@@ -226,6 +247,7 @@ const msm2::settings::EngineSettings& Msm2Settings::engine() const {impl_->ready
 const msm2::settings::RenderSettings& Msm2Settings::render() const {impl_->ready();return impl_->render;}
 const msm2::settings::EngineAmortizationSettings& Msm2Settings::amortization() const {impl_->ready();return impl_->amortization;}
 const msm2::settings::EngineDebugSettings& Msm2Settings::debug() const {impl_->ready();return impl_->debug;}
+const msm2::settings::PhysicsSettings& Msm2Settings::physics() const {impl_->ready();return impl_->physics;}
 uint8_t Msm2Settings::renderEnable() const {return impl_->source.renderEnable(render());}
 int32_t Msm2Settings::modelSubsetGpuRegistrySize() const {return impl_->source.modelSubsetGpuRegistrySize(render());}
 int32_t Msm2Settings::actorCapacity() const {return impl_->source.actorMax(scene());}

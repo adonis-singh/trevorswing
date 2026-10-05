@@ -23,7 +23,8 @@ struct Msm2AssetLoaderHost {
 class Msm2FileSystem {
 public:
     // Settings and heaps outlive this owner; moduleDirectory is the directory of the user's Spider-Man2.exe.
-    Msm2FileSystem(Msm2SettingsHost&,Msm2ActorHeaps&,Msm2Threads&,std::string moduleDirectory);
+    // threadAffinity: c149e20 in the job system's affinity image (2a6ded0 writes it), read by 3083550 at thread creation.
+    Msm2FileSystem(Msm2SettingsHost&,Msm2ActorHeaps&,Msm2Threads&,const int32_t& threadAffinity,std::string moduleDirectory);
     ~Msm2FileSystem();
     Msm2FileSystem(const Msm2FileSystem&)=delete;
     Msm2FileSystem& operator=(const Msm2FileSystem&)=delete;

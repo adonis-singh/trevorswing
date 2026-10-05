@@ -38,7 +38,8 @@ struct Msm2ActorScratch::Impl final : msm2::scratch::Env,msm2::scratch::Selectio
     Msm2SettingsHost& host;
     Msm2ActorHeaps& heaps;
     uint64_t pageBytes;
-    msm2::scratch::Header main,persistent;
+    msm2::scratch::Header& main;  //bd539a8, in the module image
+    msm2::scratch::Header& persistent;  //bd539e0
     std::string debugName,mainName,persistentName,allocationName;
     std::vector<msm2::scratch::Scope> scopes;
     bool attempted=false,ready=false,debug=false;
@@ -48,8 +49,8 @@ struct Msm2ActorScratch::Impl final : msm2::scratch::Env,msm2::scratch::Selectio
     Impl(Msm2SettingsHost& runtime,Msm2ActorHeaps& allocation)
         :host(runtime),heaps(allocation),
          pageBytes(Installed<uint64_t>(host.image(),0x837c948)),
-         main(Installed<msm2::scratch::Header>(host.image(),0xbd539a8)),
-         persistent(Installed<msm2::scratch::Header>(host.image(),0xbd539e0)),
+         main(*reinterpret_cast<msm2::scratch::Header*>(host.moduleData(0xbd539a8,sizeof(msm2::scratch::Header)))),
+         persistent(*reinterpret_cast<msm2::scratch::Header*>(host.moduleData(0xbd539e0,sizeof(msm2::scratch::Header)))),
          debugName(InstalledName(host.image(),0x5d44988)),mainName(InstalledName(host.image(),0x5d44998)),
          persistentName(InstalledName(host.image(),0x5d449a8)),allocationName(InstalledName(host.image(),0x5d449c8)) {
         host.settings().engine();heaps.permanent();
@@ -62,7 +63,11 @@ struct Msm2ActorScratch::Impl final : msm2::scratch::Env,msm2::scratch::Selectio
     }
     void requireReady() const {if(!ready)Required("successful normal startup before allocation");}
     bool IsMainThread() override {return host.isMainThread();}
-    msm2::scratch::Header* WorkerScratch() override {Required("actual scheduler worker TLS/table Scratch producer");}
+    std::function<msm2::scratch::Header*()> workerScratch;
+    msm2::scratch::Header* WorkerScratch() override {
+        if(!workerScratch)Required("the job system's worker Scratch 2a6c730 (scheduler not started)");
+        return workerScratch();
+    }
     void* backing(uint64_t& bytes) {
         if(!debug)return heaps.permanent().Allocate(bytes,0x80,allocationName.c_str()); //2af4298..42bb.
         if(!pageBytes)DivisionFault();
@@ -146,3 +151,6 @@ void* Msm2ActorScratch::allocateFrom(msm2::scratch::Header& header,uint64_t byte
 }
 const msm2::scratch::Header& Msm2ActorScratch::persistentHeader() const {impl_->requireReady();return impl_->persistent;}
 } //namespace tse
+namespace tse {
+void Msm2ActorScratch::setWorkerScratch(std::function<msm2::scratch::Header*()> answer) {impl_->workerScratch=std::move(answer);}
+}  // namespace tse

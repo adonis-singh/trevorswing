@@ -31,6 +31,7 @@
 #include "msm2_file_system.h"
 #include "msm2_threads.h"
 #include "msm2_graphics.h"
+#include "msm2_jobs.h"
 #include "msm2_platform.h"
 #include "msm2/asset_frame.h"
 #include "msm2/installed_image.h"
@@ -141,10 +142,19 @@ struct Game::Impl {
             //2a6bcd0 pre-init: FileSystem 2a418d0 follows InitAllocator, then Localization's blocking first load.
             threads=std::make_unique<Msm2Threads>(nativeSettings);
             threads->registerMain();  //2949d0, a static initializer in the shipped game
-            fileSystem=std::make_unique<Msm2FileSystem>(nativeSettings,*actorHeaps,*threads,s.msm2Dir);
+            const auto& physics=nativeSettings.settings().physics().b;
+            jobs=std::make_unique<Msm2Jobs>(nativeSettings,*actorHeaps,*actorScratch,*threads,
+                                            Msm2Jobs::Physics{physics[4],physics[5],physics[0xb8]});
+            jobs->detectCpu();  //3175880 (WinMain) runs 31f35e0 before it creates the logger and graphics
+            graphics=std::make_unique<Msm2Graphics>();  //3175880's graphics object (3178cd0), before pre-init
+            //2a6bcd0 after InitAllocator 2af3fa0: thread topology 2a6ded0, JobScheduler 2a6cef0, then FileSystem.
+            if(!jobs->initializeTopology())fatal("MSM2 thread topology 2a6ded0 returned 0");
+            if(!jobs->initializeScheduler())fatal("MSM2 JobScheduler startup 2a6cef0 returned 0");
+            actorScratch->setWorkerScratch([this]{return jobs->workerScratch();});
+            fileSystem=std::make_unique<Msm2FileSystem>(nativeSettings,*actorHeaps,*threads,
+                *reinterpret_cast<const int32_t*>(jobs->affinity().b+0x10),s.msm2Dir);
             if(!fileSystem->initialize())fatal("MSM2 FileSystem startup 2a418d0 returned 0");
             platform=std::make_unique<Msm2Platform>(s.platformSettings.empty()?Msm2Platform::defaultPath():s.platformSettings);
-            graphics=std::make_unique<Msm2Graphics>();  //3175880's graphics object (3178cd0), before pre-init
             SelectLanguages(nativeSettings,*fileSystem,*platform);  //application vf2 3507670 -> 3507b20
             cryptors=std::make_unique<Msm2Cryptors>(nativeSettings.image().imageBase());  //static initializer 25e230
             if(!cryptors->initialize())fatal("MSM2 BCryptor startup 29e6c40 returned 0");
@@ -192,6 +202,7 @@ struct Game::Impl {
     }
 
     ~Impl() {
+        jobs.reset();  // 2a6e690: workers stop before the heaps, Scratch and threads they use
         // MSM2's FileSystem shutdown (2a421d0/ArchiveFileSystem vf2) never stops its IO threads; they stay parked
         // until the process ends. Their state and thread records therefore live for the process too.
         fileSystem.release();
@@ -205,6 +216,7 @@ struct Game::Impl {
     std::unique_ptr<GraphicsDevice> graphicsDevice;
     std::unique_ptr<Msm2ActorHeaps> actorHeaps;
     std::unique_ptr<Msm2Threads> threads;
+    std::unique_ptr<Msm2Jobs> jobs;
     std::unique_ptr<Msm2FileSystem> fileSystem;
     std::unique_ptr<Msm2Platform> platform;
     std::unique_ptr<Msm2Cryptors> cryptors;
@@ -248,6 +260,9 @@ struct Game::Impl {
             return game.actorResources->loadCallback(callback,job,header,context,*this);
         }
         void* allocateMain(uint64_t bytes,const char* purpose) override {return game.fileSystem->allocateMain(bytes,purpose);}
+        void flushJobQueue() override {game.jobs->flushJobQueue();}
+        void waitForRender() override {game.jobs->waitForRender(false);}
+        void waitIdle() override {game.jobs->waitIdle();}
     };
     std::unique_ptr<StartupHost> startupHost;
     std::unique_ptr<Msm2ActorScratch> actorScratch;

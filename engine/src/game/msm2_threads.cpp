@@ -33,18 +33,19 @@ struct HostThread {
 
 struct Msm2Threads::Impl final : msm2::threads::Services {
     Msm2SettingsHost& host;
-    msm2::threads::ThreadTable table;
-    const uint64_t mainStack;
-    std::array<int32_t,8> priorities;
+    // In the module image: the thread table c149e70, the main stack size c149e68, priorities a018ca0.
+    msm2::threads::ThreadTable& table;
+    const uint64_t& mainStack;
+    std::array<int32_t,8>& priorities;
     uint64_t imageBase;
     std::mutex mutex;
     std::list<HostThread> hosts;
     std::map<uint64_t,std::function<void()>> bodies;  // by native argument/procedure pair
 
     explicit Impl(Msm2SettingsHost& settings)
-        :host(settings),table(Installed<msm2::threads::ThreadTable>(settings.image(),msm2::threads::kTableRva)),
-         mainStack(Installed<uint64_t>(settings.image(),0xc149e68)),
-         priorities(Installed<std::array<int32_t,8>>(settings.image(),0xa018ca0)),
+        :host(settings),table(*reinterpret_cast<msm2::threads::ThreadTable*>(settings.moduleData(msm2::threads::kTableRva,sizeof(msm2::threads::ThreadTable)))),
+         mainStack(*reinterpret_cast<const uint64_t*>(settings.moduleData(0xc149e68,8))),
+         priorities(*reinterpret_cast<std::array<int32_t,8>*>(settings.moduleData(0xa018ca0,32))),
          imageBase(settings.image().imageBase()) {
         // 2949b0 (static initializer): GetSystemInfo().dwAllocationGranularity, 64 KiB on Windows and Wine.
         const uint64_t granularity=0x10000;

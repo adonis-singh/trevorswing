@@ -18,6 +18,7 @@ struct Msm2SettingsServices {
     virtual void* AllocateAlias(void*,uint64_t,uint32_t,uint32_t)=0;
     virtual void CopyStruct(void*,void*,const void*)=0;
     virtual void DestroyHeap(msm2::settings::Heap&)=0;
+    virtual uint8_t* ModuleData(uint32_t rva,uint32_t bytes)=0;  // the module image's storage at rva
 };
 class Msm2Settings {
 public:
@@ -37,6 +38,7 @@ public:
     const msm2::settings::EngineSettings& engine() const; //Actual ScratchSize/stream settings container.
     const msm2::settings::RenderSettings& render() const; //Actual Model GPU startup settings.
     const msm2::settings::EngineAmortizationSettings& amortization() const; //c142958, the asset frame's budgets.
+    const msm2::settings::PhysicsSettings& physics() const; //c143be0, the job system's PhysicsEnable and serial loads.
     const msm2::settings::EngineDebugSettings& debug() const; //c142f40, 29606f0's forced failures.
     uint8_t renderEnable() const;
     int32_t modelSubsetGpuRegistrySize() const;

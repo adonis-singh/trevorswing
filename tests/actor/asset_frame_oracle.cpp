@@ -145,6 +145,14 @@ MSABI void* NAcquirePath(void* m,const char* path,void* consumer,void* parent,co
     Log("acquire "+Where(m)+" "+(path?path:"null")+" "+Where(consumer)+" "+Where(parent)+" "+(origin?origin:"null")+" "+std::to_string(policy));
     return reinterpret_cast<void*>(Answer(2004));}
 MSABI void NDiagnostic(const char* f){Log(std::string("diag ")+f);}
+MSABI void NFlush(void* q){Log("flush "+Where(q));}
+MSABI float NWaitRender(uint32_t all){Log("waitrender "+std::to_string(all));return 0.0f;}
+MSABI void NWaitIdle(uint32_t queue){Log("idle "+std::to_string(queue));}
+MSABI void NModelLoaded(void* m,void* r){Log("2b21cd0 "+Where(m)+" "+Where(r));}
+MSABI void NRenderModel(void* m,void* r){Log("2cf2290 "+Where(m)+" "+Where(r));}
+MSABI void NModelAsset(void* m,uint64_t id){Log("2b645c0 "+Where(m)+" "+Hex(id));}
+MSABI void NMaterialLoaded(void* m,void* r){Log("2aed8a0 "+Where(m)+" "+Where(r));}
+MSABI void NRender9f0d110(void* m,void* r){Log("2cf2150 "+Where(m)+" "+Where(r));}
 
 // The port's services: the same recorders, the ported subroutines where the original calls its own code.
 struct Port final : AssetFrameServices,LocalizationServices {
@@ -215,6 +223,14 @@ struct Port final : AssetFrameServices,LocalizationServices {
     uint8_t HandleLoad(void* m,void* j,uint8_t f,uint8_t r) override {return NHandle(m,j,f,r);}
     void UpdateLoads() override {NUpdate();}
     void SubmitReads() override {NSubmit();}
+    void FlushJobQueue() override {NFlush(exe->at(0xbec7150));}
+    void WaitForRender() override {NWaitRender(0);}
+    void WaitIdle() override {NWaitIdle(exe->ref<uint32_t>(0xbd24dd0));}
+    void ModelLoaded(void* m,void* r) override {NModelLoaded(m,r);}
+    void RenderModelLoaded(void* m,void* r) override {NRenderModel(m,r);}
+    void ModelAssetLoaded(void* m,uint64_t id) override {NModelAsset(m,id);}
+    void MaterialLoaded(void* m,void* r) override {NMaterialLoaded(m,r);}
+    void RenderLoaded9f0d110(void* m,void* r) override {NRender9f0d110(m,r);}
 };
 Port port;
 struct FailQueue final : AssetFailQueueServices {
@@ -333,6 +349,14 @@ int main(){
         image.patch_jump(0x2adc210,reinterpret_cast<void*>(NPath));
         image.patch_jump(0x2960f80,reinterpret_cast<void*>(NAcquirePath));
         image.patch_jump(0x307e3b0,reinterpret_cast<void*>(NDiagnostic));
+        image.patch_jump(0x2bfe080,reinterpret_cast<void*>(NFlush));
+        image.patch_jump(0x2c8dce0,reinterpret_cast<void*>(NWaitRender));
+        image.patch_jump(0x2a6ea90,reinterpret_cast<void*>(NWaitIdle));
+        image.patch_jump(0x2b21cd0,reinterpret_cast<void*>(NModelLoaded));
+        image.patch_jump(0x2cf2290,reinterpret_cast<void*>(NRenderModel));
+        image.patch_jump(0x2b645c0,reinterpret_cast<void*>(NModelAsset));
+        image.patch_jump(0x2aed8a0,reinterpret_cast<void*>(NMaterialLoaded));
+        image.patch_jump(0x2cf2150,reinterpret_cast<void*>(NRender9f0d110));
         static auto table=Table(std::make_integer_sequence<int,40>());fakeVtable=&table;
         platformVtable.fill(nullptr);platformVtable[32]=reinterpret_cast<void*>(NDisplayVf);platformObject[0]=platformVtable.data();
         // Constant inputs live in the arena below every case's base.
@@ -593,11 +617,12 @@ int main(){
         for(auto [rva,n]:std::initializer_list<std::pair<uint64_t,size_t>>{{0xbaa0c78,0x270},{0xbaa0f00,0x3c030},{0x9efcfc8,0xd8},
             {0x9f15810,0x1b0},{0x9f9ace0,0x3d0},{0xbd0f0a0,0x40},{0xc142958,0x20},{0xc142b40,0x118},{0xbd53ce0,8},{0xc0b2a68,4},
             {0xc0b46f0,0x24},{0xc10e6f4,4},{0xc1b108c,4},{0xc1b1790,8},{0xbadd160,0x40},{0xc0bd738,4},{0xc149d60,0x88},
-            {0x9f0d860,8},{0xbb8ee98,0xe8},{0xbec7150+0x8008,8}})AddRegion(rva,n);
+            {0x9f0d860,8},{0xbb8ee98,0xe8},{0xbec7150+0x8008,8},{0xbd24dd0,4},{0x9f16630,0x50},{0x9f16170,0x50},
+            {0x9f0d110,0x50}})AddRegion(rva,n);
         const AssetFrameConstants frameConstants{image.ref<float>(0x5367be0),image.ref<float>(0x5308774),image.ref<float>(0x52f5cb8),
             image.ref<float>(0x5d29b8c),image.ref<float>(0x52f9954),image.ref<float>(0x54278ec),image.ref<float>(0x530cc60),frameK};
         const std::vector<uint8_t> installedZone(image.at(0x9f9ace0),image.at(0x9f9ace0)+0x3d0);
-        uint64_t frames=0,frameJobs=0,frameHandled=0,frameUpdates=0,frameReleases=0,framePosts=0,frameCreates=0,frameEvents=0;
+        uint64_t frames=0,frameJobs=0,frameHandled=0,frameUpdates=0,frameReleases=0,framePosts=0,frameCreates=0,frameEvents=0,frameDeferred=0,frameKinds=0;
         for(int trial=0;trial<4000;++trial){
             front=base;answers.clear();
             for(auto& r:regions)std::memset(r.p,0,r.n);
@@ -663,7 +688,7 @@ int main(){
                 for(int b=0;b<0xb0;++b)job[b]=uint8_t(Random());
                 const uint64_t tag=Below(4)==0?Below(16):0;
                 Write<uint64_t>(job,8,tag<<60|(values[tag]&0x0fffffffffffffffull));
-                Write<uint32_t>(job,0x10,1);
+                Write<uint32_t>(job,0x10,Below(3)?1:uint32_t(Below(3)));
                 const int which=int(Below(fakes.size()));
                 Write<uint64_t>(job,0x14,Below(4)?fakes[which].ids[Below(fakes[which].ids.size())]:0);
                 job[0x20]=uint8_t(slots[which]);
@@ -671,6 +696,8 @@ int main(){
             }
             image.ref<uint8_t>(0x9f0d860)=0;msm2::ring::Initialize(image.at(0xbb8ee98),Alloc(0x10000,64),0x10000,port);
             image.ref<int32_t>(0xbb8ee98+0xe0)=int32_t(Below(2));
+            image.ref<uint32_t>(0xbd24dd0)=uint32_t(Below(3));
+            for(uint64_t m:{0x9f16630,0x9f16170,0x9f0d110}){image.ref<uint64_t>(m+0x40)=Random();image.ref<uint64_t>(m+0x48)=Below(0x400);}
             // Completion list entries for registered managers.
             {uint8_t* list=image.at(0xbaa0f00);const int32_t n=int32_t(Below(4));Write(list,0x3c000,n);
              for(int32_t e=0;e<n;++e){uint8_t* entry=list+e*0x18;const int which=int(Below(fakes.size()));
@@ -687,7 +714,7 @@ int main(){
             ScriptVf(11,{1,0,1});ScriptVf(10,{0,0,1});ScriptVf(12,{1});ScriptVf(23,{0});ScriptVf(24,{0});ScriptVf(25,{0});ScriptVf(6,{0});ScriptVf(26,{0});
             answers[2000]=Below(3)?Bytes(12,40):Bytes(12,4000);
             answers[2001]={0};
-            answers[2002]={1,1,Below(2),1};
+            answers[2002]={1,Below(2),Below(2),1,Below(2)};
             answers[2004]={0};
             AssetFrameState state{registered,image.at(0x9efcfc8),image.ref<float>(0xbaa0ea4),image.ref<float>(0xbaa0ec0),
                 image.ref<int64_t>(0xbaa0dc0),image.ref<double>(0xbaa0dc8),image.ref<void*>(0xbaa0e98),image.ref<uint32_t>(0xbaa0ea0),
@@ -698,17 +725,19 @@ int main(){
                 localization,image.at(0x9f9ace0),image.at(0xbd0f0a0),image.ref<uint32_t>(0xc10e6f4),image.ref<uint32_t>(0xc1b108c),
                 image.ref<uint64_t>(0xc1b1790),image.at(0xbadd160),image.ref<int32_t>(0xc0bd738),
                 reinterpret_cast<const void* const*>(image.at(0xc149d60)),{image.ref<uint8_t>(0x9f0d860),image.at(0xbb8ee98)},
-                image.ref<int32_t>(0xbb8ee98+0xe0),image.ref<uint32_t>(0xbec7150+0x8008)};
+                image.ref<int32_t>(0xbb8ee98+0xe0),image.at(0x9f16630),image.at(0x9f16170),image.at(0x9f0d110),image.at(0xc0bd340),
+                image.at(0x9f16c90)};
             Compare("295e980",[&]{reinterpret_cast<void(MSABI*)(uint8_t)>(Native(0x295e980))(1);return uint64_t(0);},
                 [&]{UpdateAssetFrame(1,state,frameConstants,port);return uint64_t(0);});
             normalize=nullptr;
             ++frames;frameJobs+=uint64_t(jobs);
             for(auto& e:events){frameHandled+=e.rfind("handle",0)==0;frameUpdates+=e=="update";frameReleases+=e.rfind("vf24",0)==0||e.rfind("vf25",0)==0;
-                framePosts+=e.rfind("wake x+bb8",0)==0;frameCreates+=e.rfind("create",0)==0;frameEvents+=1;}
+                framePosts+=e.rfind("wake x+bb8",0)==0;frameDeferred+=e.rfind("idle",0)==0;frameKinds+=e.rfind("2b21cd0",0)==0||e.rfind("2aed8a0",0)==0||e.rfind("2cf2150",0)==0;frameCreates+=e.rfind("create",0)==0;frameEvents+=1;}
         }
         std::printf("frame: %llu frames, %llu ready jobs, %llu handled, %llu submits, %llu releases, %llu posts, %llu dependency creates, %llu boundary calls\n",
             (unsigned long long)frames,(unsigned long long)frameJobs,(unsigned long long)frameHandled,(unsigned long long)frameUpdates,
             (unsigned long long)frameReleases,(unsigned long long)framePosts,(unsigned long long)frameCreates,(unsigned long long)frameEvents);
+        std::printf("frame: %llu deferred retries, %llu kind completions\n",(unsigned long long)frameDeferred,(unsigned long long)frameKinds);
         std::printf("asset frame: %llu checks, 0 differences\n",(unsigned long long)checks);
         return 0;
     }catch(const std::exception& e){std::fprintf(stderr,"asset frame: %s\n",e.what());return 1;}

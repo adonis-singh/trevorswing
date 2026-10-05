@@ -139,6 +139,7 @@ int main() {
                     Require(actualMetadata==host.settings().lookupType(hash),"actual Prius registry identity differs");
                 }
                 Write(copy.data()+0xc8,actualMetadata);
+                ts::Rebase(copy.data(),copy.size(),exe.base,host.image().imageBase(),host.image().imageBytes());
                 Require(!std::memcmp(copy.data(),actual,copy.size()),"actual complete ClassInfo differs");checks+=4;
             }
             const auto nativeLookup=reinterpret_cast<void*(MSABI*)(void*,uint32_t)>(exe.at(0x29bfbe0));

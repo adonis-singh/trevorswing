@@ -2,6 +2,7 @@
 #pragma once
 #include "msm2_component_registry.h"
 #include "msm2/scratch.h"
+#include <functional>
 #include <memory>
 
 namespace tse {
@@ -27,6 +28,8 @@ public:
     void* allocateTransient(uint64_t bytes,uint64_t alignment);  //2af4500: 3132ba0 on 2af4760, 0 bytes asks 1
     void* allocateFrom(msm2::scratch::Header&,uint64_t bytes,uint64_t alignment);  //3132ba0
     const msm2::scratch::Header& persistentHeader() const;
+    // 2a6c730: a worker thread's Scratch, answered by the job system (which starts after this owner).
+    void setWorkerScratch(std::function<msm2::scratch::Header*()>);
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

@@ -38,6 +38,9 @@ struct Msm2AssetFrameHost : Msm2AssetStartupHost {
     virtual const void* const* versionLabels()=0;               //c149d60
     virtual const int32_t& applicationPhase()=0;                //application bd53ce0 +8b8
     virtual const uint64_t& mainHeap()=0;                       //c1b1790, the main heap's backend word
+    virtual void flushJobQueue()=0;                             //2bfe080(bec7150)
+    virtual void waitForRender()=0;                             //2c8dce0(0)
+    virtual void waitIdle()=0;                                  //2a6ea90([bd24dd0])
 };
 struct Msm2MainHeap {
     virtual ~Msm2MainHeap()=default;

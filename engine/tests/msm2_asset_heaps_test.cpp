@@ -1,6 +1,7 @@
 // Selected actual InitAllocator/Dynamic→Asset stage versus independent real OS backing.
 #include "msm2_actor_heaps.h"
 #include "msm2_settings_host.h"
+#include "msm2/installed_image.h"
 #include "msm2_settings.h"
 #include "msm2_heap.h"
 #include "msm2/pool.h"
@@ -64,7 +65,8 @@ struct Comparison {
     void Heap(const char* name,const msm2::settings::Heap& original,const msm2::settings::Heap& actual) {
         auto copy=original;
         const auto* a=Read<const uint8_t*>(copy.b),*b=Read<const uint8_t*>(actual.b);
-        Require(a&&b&&!std::memcmp(a,b,0x80),"actual backend metadata identity");Write(copy.b,b);
+        Require(a&&b&&uintptr_t(b)==Normalize(uintptr_t(a)),"actual backend metadata identity");
+        Same("backend metadata",a,b,0x80);Write(copy.b,b);
         const auto* an=Read<const char*>(copy.b+0x38),*bn=Read<const char*>(actual.b+0x38);
         Require(an&&bn&&!std::strcmp(an,bn),"actual installed heap name");Write(copy.b+0x38,bn);
         Same(name,copy.b,actual.b,sizeof copy.b);
@@ -145,6 +147,8 @@ int main() {
             comparison.ranges.push_back({a,b,1}); //Only opaque OS handle identity changes.
             comparison.ranges.push_back({uintptr_t(pair.original),uintptr_t(pair.actual),sizeof(msm2::settings::Heap)});
         }
+        // Last: the rest of the exe image (preferred base) is the host's relocated module image.
+        comparison.ranges.push_back({uintptr_t(exe.base),uintptr_t(host.image().imageBase()),host.image().imageBytes()});
         Require(exe.ref<uint64_t>(0xbd52898)==heaps.assetRangeBegin(),"actual native Small range begin");
         Require(exe.ref<uint64_t>(0xbd52d88)==heaps.assetRangeEnd(),"actual native Small range end");
         auto compare=[&] {

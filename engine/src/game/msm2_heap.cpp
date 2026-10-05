@@ -17,24 +17,19 @@ struct Msm2Heap::Impl {
     Msm2Memory& memory;
     Msm2HeapServices& services;
     uint64_t imageBase;
-    std::array<std::array<uint8_t,0x80>,5> tables{};
     std::array<const uint8_t*,5> types{};
-    uint32_t limited;
-    uint8_t failed;
+    uint32_t& limited;
+    uint8_t& failed;
     std::string unknown;
     std::function<uint64_t(const char*)> budget;
     Msm2HeapPoolServices* pools=nullptr;
     Msm2PrivateHeapServices* privateHeaps=nullptr;
-    Impl(msm2::assets::InstalledImage& source,Msm2Memory& backing,Msm2HeapServices& required)
-        :memory(backing),services(required),imageBase(source.imageBase()) {
-        //312cc30/312d3b0 index the original837c688 table, retaining opaque VAs.
+    Impl(msm2::assets::InstalledImage& source,uint32_t& limitedMode,uint8_t& failure,Msm2Memory& backing,Msm2HeapServices& required)
+        :memory(backing),services(required),imageBase(source.imageBase()),limited(limitedMode),failed(failure) {
+        //312cc30/312d3b0 index the original 837c688 table: the backend type objects in the module image at
+        //source.imageBase() (the loaded module), read there when a heap uses them.
         const auto pointers=source.bytes(0x837c688,uint32_t(types.size()*8));
-        for(size_t i=0;i<types.size();++i)if(const auto address=Read<uint64_t>(pointers.data()+i*8)) {
-            const auto data=source.bytes(source.rva(address),tables[i].size());
-            std::memcpy(tables[i].data(),data.data(),data.size());types[i]=tables[i].data();
-        }
-        const auto mode=source.bytes(0xa019448,4),failure=source.bytes(0xc1b1290,1);
-        limited=Read<uint32_t>(mode.data());failed=failure[0];
+        for(size_t i=0;i<types.size();++i)types[i]=reinterpret_cast<const uint8_t*>(Read<uint64_t>(pointers.data()+i*8));
         const auto name=source.bytes(0x837c6d0,32);
         for(const auto byte:name) {if(!byte)break;unknown.push_back(char(byte));}
         if(unknown.size()==name.size())throw std::runtime_error("MSM2 heap: unterminated installed failure name");
@@ -52,8 +47,8 @@ struct Msm2Heap::Impl {
         return uint32_t(value-imageBase);
     }
 };
-Msm2Heap::Msm2Heap(msm2::assets::InstalledImage& source,Msm2Memory& memory,Msm2HeapServices& services)
-    :impl_(std::make_unique<Impl>(source,memory,services)) {}
+Msm2Heap::Msm2Heap(msm2::assets::InstalledImage& source,uint32_t& limitedMode,uint8_t& failed,Msm2Memory& memory,Msm2HeapServices& services)
+    :impl_(std::make_unique<Impl>(source,limitedMode,failed,memory,services)) {}
 Msm2Heap::~Msm2Heap()=default;
 msm2::settings::HeapState Msm2Heap::heapState() const {return {impl_->types.data(),impl_->limited};}
 msm2::settings::HeapAllocationState Msm2Heap::allocationState() {return {impl_->failed,impl_->unknown.c_str()};}

@@ -40,6 +40,15 @@ struct PendingSubmission final : msm2::actor::AssetSubmissionServices {
     }
 };
 }
+// One process: its own settings host (module image) and heaps. Resource owners register into the module's statics,
+// which persist for the module's life, so each scenario below runs in its own.
+struct Process {
+    tse::Msm2SettingsHost settings;
+    tse::Msm2ActorHeaps heaps;
+    explicit Process(const std::string& dir):settings(dir),heaps((Require(settings.initializeSettings(),"actual settings startup"),settings)) {
+        Require(heaps.initialize(),"actual Actor heap startup");
+    }
+};
 int main() {
     try {
         const char* home=std::getenv("HOME");
@@ -58,6 +67,7 @@ int main() {
             Require(!dat1.Find(0x135832c8).empty(),"installed BODY authored components");
         }
         {
+            Process process(dir);auto& settings=process.settings;auto& heaps=process.heaps;
             tse::Msm2ActorResources resources(settings,heaps);
             Require(resources.initialize(),"actual registered Actor resource manager");
             const auto* manager=static_cast<const uint8_t*>(resources.manager());
@@ -94,18 +104,24 @@ int main() {
             Require(resources.create(msm2::assets::AssetId(names[0]),names[0])==first,"pending shutdown record");
         }
         {
+            // A second resource owner is a second process: the module statics the first one registered persist in its
+            // module image, so this one starts from its own settings host (own image) and heaps.
+            tse::Msm2SettingsHost fresh(dir);
+            Require(fresh.initializeSettings(),"actual settings startup");
+            tse::Msm2ActorHeaps freshHeaps(fresh);
+            Require(freshHeaps.initialize(),"actual Actor heap startup");
             //This startup stage retains the actual installed cold locale. A
             //live locale producer supplies these references when it is bound;
             //the resource owner itself supplies no chosen language.
             auto installed=[&]<class T>(uint32_t rva) {
-                const auto bytes=settings.image().bytes(rva,sizeof(T));return Read<T>(bytes.data());
+                const auto bytes=fresh.image().bytes(rva,sizeof(T));return Read<T>(bytes.data());
             };
             const int32_t primary=installed.operator()<int32_t>(0xa0160d8);
             const int32_t secondary=installed.operator()<int32_t>(0xa0160d4);
             const uint64_t localized=installed.operator()<uint64_t>(0xbd0ef80);
             const uint32_t initialSequence=installed.operator()<uint32_t>(0xbaa0ed0);
             const msm2::assets::ArchiveLanguageState languages{primary,secondary,localized};
-            tse::Msm2ActorResources resources(settings,heaps);
+            tse::Msm2ActorResources resources(fresh,freshHeaps);
             Require(resources.initialize(),"actual Acquire resource manager startup");
             const auto* manager=static_cast<const uint8_t*>(resources.manager());
             Require(resources.acquire(0,"invalid",archives,languages)==nullptr,"native Acquire zero AssetId rejection");
@@ -142,6 +158,7 @@ int main() {
             Require(resources.discard(id),"deferred native teardown");
         }
         {
+            Process process(dir);auto& settings=process.settings;auto& heaps=process.heaps;
             msm2::assets::ArchiveLanguages languages(settings.image());
             languages.initialize(settings.settings().assetManager());
             const auto state=languages.state();
@@ -164,6 +181,7 @@ int main() {
             Require(Read<uint16_t>(manager+0xc0)==0&&Read<int32_t>(manager+0x6c)==0,"normal language Acquire shutdown is empty");
         }
         {
+            Process process(dir);auto& settings=process.settings;auto& heaps=process.heaps;
             settings.registerMainThread();
             tse::Msm2ActorScratch scratch(settings,heaps);
             Require(scratch.initialize(),"normal authored physical scratch startup");

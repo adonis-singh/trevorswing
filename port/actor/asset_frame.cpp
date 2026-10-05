@@ -626,7 +626,7 @@ void UpdateAssetFrame(uint8_t blocking,AssetFrameState& s,const AssetFrameConsta
         break;
     }
     for(int i=0;i<25;++i)if(s.registered[i])RetireAssetLoadJobs(s.registered[i],services);
-    if(s.jobCount)Stop("the job queue bec7150 flush 2bfe080 (job system 2a6e740)");
+    services.FlushJobQueue();
     if(s.configHandle)Stop("the Config bootstrap reload in 295ea30 (config handle baa0ea8)");
     if(!blocking)Stop("the non-blocking frame's manager updates (aa4e60/b21b40/aed6c0/aed4b0/d7ac60/da32c0)");
     if(!s.readsPending)services.SubmitReads();
@@ -636,7 +636,30 @@ void UpdateAssetFrame(uint8_t blocking,AssetFrameState& s,const AssetFrameConsta
     UpdateZoneConfig(s.zone);
     UpdatePendingLoads(s,services);
     FlushAssetCompletions(s.completions,s.registered,25,s.debugHeap,s.post,services);
-    if(s.deferredJob)Stop("the deferred completion flush in 295f010 (job system 2c8dce0/2a6ea90)");
+    if(s.deferredJob) {
+        services.WaitForRender();
+        services.WaitIdle();
+        void* job=s.deferredJob;
+        auto record=[&](void* manager) {
+            return reinterpret_cast<void*>(Read<uint64_t>(manager,0x40)
+                   +uint64_t(int64_t(Read<int32_t>(job,0x1c))*Read<int64_t>(manager,0x48)));
+        };
+        do {
+            void* manager=s.registered[Read<int8_t>(job,0x20)];
+            const uint8_t reloadable=services.Reloadable(Virtual(manager,0x70),manager);
+            if(services.HandleLoad(manager,job,1,reloadable)) {
+                const uint8_t kind=Read<uint8_t>(job,0x20);
+                if(kind==6) {
+                    void* model=record(s.models);
+                    services.ModelLoaded(s.models,model);
+                    services.RenderModelLoaded(s.renderer,model);
+                    services.ModelAssetLoaded(s.object9f16c90,Read<uint64_t>(job,0x14));
+                } else if(kind==10)services.MaterialLoaded(s.materials,record(s.materials));
+                else if(kind==23&&Read<uint32_t>(job,0x10)==0)services.RenderLoaded9f0d110(s.renderer,record(s.manager9f0d110));
+            }
+        } while(PopReadyAssetJob(job,s.loader,s.versionLabels,rings));
+        s.deferredJob=nullptr;
+    }
     Write<uint32_t>(s.priorities,0,0xffffffff);Write<uint32_t>(s.priorities,4,0xffffffff);
     uint32_t lowest=0xffffffff;
     for(int i=0;i<25;++i) {

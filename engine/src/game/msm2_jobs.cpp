@@ -44,6 +44,7 @@ struct TlsOwner {std::array<uint8_t,0x30> initial;};
 struct TlsBlock {std::weak_ptr<TlsOwner> owner;std::array<uint8_t,0x30> bytes;};
 }  // namespace
 
+template<class T> T& Module(Msm2SettingsHost& host,uint32_t rva) {return *reinterpret_cast<T*>(host.moduleData(rva,sizeof(T)));}
 struct Msm2Jobs::Impl final : msm2::jobs::TopologyServices,msm2::jobs::SchedulerServices,msm2::jobs::JobQueueServices,
                               msm2::jobs::RenderWaitServices {
     Msm2SettingsHost& host;
@@ -52,15 +53,17 @@ struct Msm2Jobs::Impl final : msm2::jobs::TopologyServices,msm2::jobs::Scheduler
     Msm2Threads& threads;
     const Physics physics;
     const uint64_t imageBase,pageSize;
-    msm2::jobs::CpuInfo cpu;
-    msm2::jobs::Affinity affinity;
-    msm2::jobs::Scheduler scheduler;
-    msm2::jobs::JobQueue queue;
-    const uint32_t workerOverride;  // bae8ea0: only WinMain's command line writes it; the user's launch passes none
+    // The job system's statics in the module image (Msm2SettingsHost::moduleData).
+    msm2::jobs::CpuInfo& cpu;
+    msm2::jobs::Affinity& affinity;
+    msm2::jobs::Scheduler& scheduler;
+    msm2::jobs::JobQueue& queue;
+    const uint32_t& workerOverride;  // bae8ea0: only WinMain's command line writes it; the user's launch passes none
     // The render thread's frame state c0b3c60..c0b3cb0 and c0b4c14: no MSM2 render thread exists before engine
     // init, so its state word keeps the installed 0 and 2c8dce0 returns at once.
-    struct alignas(16) RenderFrame {uint8_t b[0x50];} render;
-    float renderWait;
+    struct alignas(16) RenderFrame {uint8_t b[0x50];};
+    RenderFrame& render;
+    float& renderWait;
     std::map<uint32_t,std::string> strings;  // installed literals the scheduler's names point at
     std::vector<const char*> names;
     std::shared_ptr<TlsOwner> tls;
@@ -76,12 +79,12 @@ struct Msm2Jobs::Impl final : msm2::jobs::TopologyServices,msm2::jobs::Scheduler
     Impl(Msm2SettingsHost& settings,Msm2ActorHeaps& allocation,Msm2ActorScratch& scratch,Msm2Threads& owner,const Physics& p)
         :host(settings),heaps(allocation),mainScratch(scratch),threads(owner),physics(p),
          imageBase(settings.image().imageBase()),pageSize(Installed<uint64_t>(settings.image(),0x837c948)),
-         cpu(Installed<msm2::jobs::CpuInfo>(settings.image(),msm2::jobs::kCpuInfoRva)),
-         affinity(Installed<msm2::jobs::Affinity>(settings.image(),msm2::jobs::kAffinityRva)),
-         scheduler(Installed<msm2::jobs::Scheduler>(settings.image(),msm2::jobs::kSchedulerRva)),
-         queue(Installed<msm2::jobs::JobQueue>(settings.image(),msm2::jobs::kJobQueueRva)),
-         workerOverride(Installed<uint32_t>(settings.image(),msm2::jobs::kWorkerOverrideRva)),
-         render(Installed<RenderFrame>(settings.image(),0xc0b3c60)),renderWait(Installed<float>(settings.image(),0xc0b4c14)) {
+         cpu(Module<msm2::jobs::CpuInfo>(settings,msm2::jobs::kCpuInfoRva)),
+         affinity(Module<msm2::jobs::Affinity>(settings,msm2::jobs::kAffinityRva)),
+         scheduler(Module<msm2::jobs::Scheduler>(settings,msm2::jobs::kSchedulerRva)),
+         queue(Module<msm2::jobs::JobQueue>(settings,msm2::jobs::kJobQueueRva)),
+         workerOverride(Module<uint32_t>(settings,msm2::jobs::kWorkerOverrideRva)),
+         render(Module<RenderFrame>(settings,0xc0b3c60)),renderWait(Module<float>(settings,0xc0b4c14)) {
         msm2::assets::InstalledImage& image=settings.image();
         msm2::jobs::ConstructScheduler(scheduler);
         // 9f10110: "Job Lo 0".."Job Lo 7" and "Job Hi 0".."Job Hi 7" in the first 8 of each queue's 16 slots; the

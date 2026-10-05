@@ -147,7 +147,13 @@ struct AssetFrameState {
     const void* const* versionLabels;  //c149d60
     AssetPostState post;         //9f0d860 / bb8ee98
     const int32_t& readsPending; //FileSystem bb8ef78 (bb8ee98+e0)
-    const uint32_t& jobCount;    //bec7150+8008 (2bfe080)
+    // The deferred completion's managers (295f010): Model 9f16630, Material 9f16170, 9f0d110, the renderer c0bd340
+    // and 9f16c90.
+    void* models;
+    void* materials;
+    void* manager9f0d110;
+    void* renderer;
+    void* object9f16c90;
 };
 struct AssetFrameConstants {
     float priorityStep;   //5367be0
@@ -170,6 +176,17 @@ struct AssetFrameServices : AssetJobServices,AssetReleaseServices,AssetSweepServ
     virtual uint8_t HandleLoad(void* manager,void* job,uint8_t forceReload,uint8_t reloadingEnabled)=0;  //29606f0
     virtual void UpdateLoads()=0;                                  //295e1e0
     virtual void SubmitReads()=0;                                  //2a45990
+    // The job system (295ea30's 2bfe080(bec7150); 295f010's 2c8dce0(0) and 2a6ea90([bd24dd0]) before it retries the
+    // deferred job).
+    virtual void FlushJobQueue()=0;                                //2bfe080(bec7150)
+    virtual void WaitForRender()=0;                                //2c8dce0(0), result unused
+    virtual void WaitIdle()=0;                                     //2a6ea90([bd24dd0])
+    // 295f010's deferred retry, after 29606f0 accepted the job: per kind.
+    virtual void ModelLoaded(void* models,void* record)=0;         //2b21cd0 (kind 6)
+    virtual void RenderModelLoaded(void* renderer,void* record)=0; //2cf2290 (kind 6)
+    virtual void ModelAssetLoaded(void* object,uint64_t assetId)=0;  //2b645c0(9f16c90, job+14) (kind 6)
+    virtual void MaterialLoaded(void* materials,void* record)=0;   //2aed8a0 (kind 10)
+    virtual void RenderLoaded9f0d110(void* renderer,void* record)=0;  //2cf2150 (kind 23, job+10 == 0)
 };
 void UpdateAssetFrame(uint8_t blocking,AssetFrameState&,const AssetFrameConstants&,AssetFrameServices&);  //295e980
 }  // namespace msm2::actor

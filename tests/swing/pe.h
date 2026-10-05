@@ -3,6 +3,7 @@
 // the oracle for per-function differential tests (docs/AGENT_BRIEF.md, "Pure leaf functions ...").
 #pragma once
 #include <cstdint>
+#include <cstring>
 #include <map>
 #include <string>
 
@@ -26,5 +27,20 @@ struct PeImage {
   void set_import(const std::string& dll_name, const void* fn) const;
   uint64_t export_va(const std::string& name) const;
 };
+
+// The same bytes as another load of the module would hold them: every 8-byte-aligned value inside
+// [from, from + bytes) moved to the same offset from `to` (a pointer into the exe image here, into a relocated
+// module image there). For comparing exe-run state with a host whose module is loaded at another base.
+inline void Rebase(void* data, size_t count, uint64_t from, uint64_t to, uint64_t bytes) {
+  auto* p = static_cast<uint8_t*>(data);
+  for (size_t i = 0; i + 8 <= count; i += 8) {
+    uint64_t v;
+    std::memcpy(&v, p + i, 8);
+    if (v >= from && v - from < bytes) {
+      v = v - from + to;
+      std::memcpy(p + i, &v, 8);
+    }
+  }
+}
 
 }  // namespace ts

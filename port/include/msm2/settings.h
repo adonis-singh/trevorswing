@@ -23,6 +23,8 @@ struct RenderSettingsDefaults {const char* windowTitle;};
 struct alignas(4) AssetTypeSettings {uint8_t b[8]{};};  //9ffc910,MaxCount+0/AutoReloadEnable+4
 struct alignas(8) AssetManagerSettings {uint8_t b[0x170]{};};
 struct alignas(4) EngineAmortizationSettings {uint8_t b[0x24]{};};  //9ffb8b0, no context; c142958
+// 9ffeff0, no context; c143be0: +4 SingleThreadedInZonePlaceLoads, +5 SingleThreadedInModelPlaceLoads, +b8 PhysicsEnable.
+struct alignas(4) PhysicsSettings {uint8_t b[0xbc]{};};
 struct alignas(8) EngineDebugSettings {uint8_t b[0x60]{};};  //9ffbf10, context+58; c142f40  //9ffca60, actual context+168
 struct alignas(8) HeapTemplate {uint8_t b[0x60]{};};  //a024ee0, name+0/context+58
 struct alignas(8) EngineAllocatorSettings {uint8_t b[0x2d8]{};};  //9ffbdc0, seven templates/context+2d0
@@ -304,6 +306,8 @@ bool ResetEngineSettings(EngineSettings&,const EngineSettingsDefaults&,AssetSett
 bool InitializeEngineSettings(EngineSettings&,void* context,const EngineSettingsDefaults&,AssetSettingsEnv&);  //2fdaf70
 EngineAmortizationSettings* ConstructEngineAmortizationSettings(EngineAmortizationSettings&);  //2fda7a0
 bool ResetEngineAmortizationSettings(EngineAmortizationSettings&);  //2fda660 (DDL+d8; no +100 initializer)
+PhysicsSettings* ConstructPhysicsSettings(PhysicsSettings&);  //2fea4e0
+bool ResetPhysicsSettings(PhysicsSettings&);  //2fea5e0 (DDL+d8) -> 2feae10(0, object); no +100 initializer
 EngineDebugSettings* ConstructEngineDebugSettings(EngineDebugSettings&);  //2fdac90 (static 291bd0 is the same)
 //30c8730: scalar file set {text+0 owned by the context heap, length+8, hash+c}; 30986a0 releases the old text.
 void SetFileSet(void* field,const char* text,uint32_t length,uint64_t hash,void* context,AssetSettingsEnv&);

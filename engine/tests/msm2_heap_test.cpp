@@ -77,7 +77,8 @@ int main() {
     msm2::assets::InstalledImage source(home+"/Games/MSM2");
     const auto pageBytes=source.bytes(0x837c948,8),largeBytes=source.bytes(0x837c938,8);
     Diagnostics diagnostics;tse::Msm2Memory memory(Read<uint64_t>(pageBytes.data()),Read<uint64_t>(largeBytes.data()),diagnostics);
-    tse::Msm2Heap runtime(source,memory,services);
+    uint32_t limitedMode=Read<uint32_t>(source.bytes(0xa019448,4).data());uint8_t failed=source.bytes(0xc1b1290,1)[0];
+    tse::Msm2Heap runtime(source,limitedMode,failed,memory,services);
     auto exe=ts::PeImage::load(home+"/Games/MSM2/Spider-Man2.exe");
     auto crt=ts::PeImage::load(home+"/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll");
     exe.set_import("vcruntime140.dll!memset",reinterpret_cast<void*>(crt.export_va("memset")));

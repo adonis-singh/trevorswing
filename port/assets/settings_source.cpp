@@ -51,7 +51,7 @@ struct SettingsSource::Impl {
     std::vector<uint8_t> text;
     std::string profile;
     Selector scene,assetManager,assetType,allocator,heapTemplate,systemMemory,allocationLimit,engine,engineEvent,render,renderVector2,renderVector3,
-             engineAmortization,engineDebug;
+             engineAmortization,engineDebug,physics;
     std::array<char,4> toc;
     std::array<char,9> temporaryDir;
     std::array<char,29> windowTitle;
@@ -71,7 +71,8 @@ struct SettingsSource::Impl {
         render(source,0xa000690,sizeof(settings::RenderSettings),true),
         renderVector2(source,0xa00ba90,0x28,false),renderVector3(source,0xa00bd30,0x30,false),
         engineAmortization(source,0x9ffb8b0,sizeof(settings::EngineAmortizationSettings),false),
-        engineDebug(source,0x9ffbf10,sizeof(settings::EngineDebugSettings),false) {
+        engineDebug(source,0x9ffbf10,sizeof(settings::EngineDebugSettings),false),
+        physics(source,0x9ffeff0,sizeof(settings::PhysicsSettings),false) {
         //2ff28c0 source operand, shared by2ff3c8f;28 bytes plus terminator.
         const auto titleBytes=source.bytes(0x8363550,windowTitle.size());
         std::memcpy(windowTitle.data(),titleBytes.data(),windowTitle.size());
@@ -116,6 +117,7 @@ const void* SettingsSource::engineSelectorMetadata() const {return impl_->engine
 const void* SettingsSource::engineEventSelectorMetadata() const {return impl_->engineEvent.metadata();}
 const void* SettingsSource::engineAmortizationSelectorMetadata() const {return impl_->engineAmortization.metadata();}
 const void* SettingsSource::engineDebugSelectorMetadata() const {return impl_->engineDebug.metadata();}
+const void* SettingsSource::physicsSelectorMetadata() const {return impl_->physics.metadata();}
 settings::EngineSettingsDefaults SettingsSource::engineDefaults() const {return {impl_->toc.data(),impl_->temporaryDir.data()};}
 uint64_t SettingsSource::engineScratchBytes(const settings::EngineSettings& engine,bool persistent) const {
     const auto index=persistent?impl_->persistentScratchIndex:impl_->scratchIndex;

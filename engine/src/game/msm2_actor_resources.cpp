@@ -68,6 +68,7 @@ RuntimeProfiles& Profiles(msm2::assets::InstalledImage& image) {
     return *profiles;
 }
 }
+template<class T> T& Module(Msm2SettingsHost& host,uint32_t rva) {return *reinterpret_cast<T*>(host.moduleData(rva,sizeof(T)));}
 struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
                                       msm2::actor::LocalizationServices,
                                       msm2::actor::AssetStartupServices,
@@ -79,33 +80,36 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
     Msm2SettingsHost& host;
     Msm2ActorHeaps& heaps;
     msm2::assets::AssetQueueIdentities identities;
-    alignas(16) std::array<uint8_t,0x140> owner;
-    alignas(16) std::array<uint8_t,0x90> defaultRecord;
-    std::array<uint8_t,25*32> entries;
-    std::array<uint8_t,25*12> descriptions;
-    std::array<void*,25> registered;
-    std::array<uint8_t,0xd8> vtable;
+    // Every object below is the module's own static at its rva in the module image (Msm2SettingsHost::moduleData);
+    // vtables are the image's .rdata objects.
+    std::array<uint8_t,0x140>& owner;  //Actor manager 9efbfa0
+    std::array<uint8_t,0x90>& defaultRecord;  //ba9c820
+    std::array<uint8_t,25*32>& entries;  //descriptors 9efd0a0
+    std::array<uint8_t,25*12>& descriptions;  //5d28df0
+    std::array<void*,25>& registered;  //baa0dd0
+    std::array<uint8_t,0xd8>& vtable;  //5d20f70
     // LocalizationAssetManager .data 9f15810 and its vtable 5d42ef0 (same AssetManagerBase slots but vf0/1/22/24).
-    alignas(16) std::array<uint8_t,msm2::actor::kLocalizationBytes> localization;
-    std::array<uint8_t,0xd8> localizationVtable;
-    // 295dae0's loader globals; the completion list is 0x3c030 bytes of .bss.
-    msm2::actor::AssetLoaderData loader;
-    std::unique_ptr<msm2::actor::AssetCompletions> completions=std::make_unique<msm2::actor::AssetCompletions>();
-    uint32_t loaderStarted;
-    uint64_t configHandle;
+    std::array<uint8_t,msm2::actor::kLocalizationBytes>& localization;
+    std::array<uint8_t,0xd8>& localizationVtable;
+    // 295dae0's loader globals; the completion list baa0f00 is 0x3c030 bytes of .bss.
+    msm2::actor::AssetLoaderData& loader;
+    msm2::actor::AssetCompletions& completions;
+    uint32_t& loaderStarted;  //baa0ea0
+    uint64_t& configHandle;  //baa0ea8
     bool staticsConstructed=false;
     // The Zone manager (static 283b00) and the file-handle map (static 2600c0): the frame reads both before 295dae0
-    // registers the Zone. The Zone's vtable 82bcc08 is copied like the others'; nothing calls it before then.
-    alignas(16) std::array<uint8_t,msm2::actor::kZoneManagerBytes> zone;
-    std::array<uint8_t,0xd8> zoneVtable;
-    alignas(16) std::array<uint8_t,msm2::actor::kFileHandleMapBytes> fileHandles;
+    // registers the Zone. Nothing calls the Zone's vtable 82bcc08 before then.
+    std::array<uint8_t,msm2::actor::kZoneManagerBytes>& zone;
+    std::array<uint8_t,0xd8>& zoneVtable;
+    std::array<uint8_t,msm2::actor::kFileHandleMapBytes>& fileHandles;
     // 295e980's own statics: priority table 9efcfc8, budget fraction baa0ea4, completion window baa0ec0/baa0dc0/
     // baa0dc8, deferred job baa0e98.
-    std::array<uint8_t,0xd8> priorities;
-    float budgetFraction,completionBudget;
-    int64_t completionStart;
-    double completionFrequency;
-    void* deferredJob;
+    std::array<uint8_t,0xd8>& priorities;
+    float& budgetFraction;
+    float& completionBudget;
+    int64_t& completionStart;
+    double& completionFrequency;
+    void*& deferredJob;
     // Other subsystems' statics the frame reads (renderer frame-time history c0b46f0/c0b4710 and fixed frame time
     // c0b2a68, frame counter c10e6f4, debug reference counts c1b108c, name catalogue badd160 and chain base c0bd738,
     // job queue count bec7150+8008) are the module's own static storage (Msm2SettingsHost::moduleData), which those
@@ -123,44 +127,45 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
     const void* const& catalogueKeys;
     const uint32_t* const& catalogueOffsets;
     const char* const& catalogueStrings;
-    void* createdCallback;
-    void* acquireFilter;
-    uint32_t acquireSequence;
-    uint8_t loadAdmission;
+    void*& createdCallback;  //baa0ed8
+    void*& acquireFilter;  //baa0ec8
+    uint32_t& acquireSequence;  //baa0ed0
+    uint8_t& loadAdmission;  //baa0ee4
     bool attempted=false,ready=false;
     struct Registration {void* callback;void* manager;};
     std::vector<Registration> destructors;
 
     Impl(Msm2SettingsHost& settings,Msm2ActorHeaps& allocation)
         :host(settings),heaps(allocation),identities(settings.image()),
-         owner(Installed<decltype(owner)>(host.image(),0x9efbfa0)),
-         defaultRecord(Installed<decltype(defaultRecord)>(host.image(),0xba9c820)),
-         entries(Installed<decltype(entries)>(host.image(),0x9efd0a0)),
-         descriptions(Installed<decltype(descriptions)>(host.image(),0x5d28df0)),
-         registered(Installed<decltype(registered)>(host.image(),0xbaa0dd0)),
-         vtable(Installed<decltype(vtable)>(host.image(),0x5d20f70)),
-         localization(Installed<decltype(localization)>(host.image(),0x9f15810)),
-         localizationVtable(Installed<decltype(localizationVtable)>(host.image(),0x5d42ef0)),
-         loader(Installed<msm2::actor::AssetLoaderData>(host.image(),msm2::actor::kAssetLoaderRva)),
-         loaderStarted(Installed<uint32_t>(host.image(),0xbaa0ea0)),
-         configHandle(Installed<uint64_t>(host.image(),0xbaa0ea8)),
+         owner(Module<std::array<uint8_t,0x140>>(settings,0x9efbfa0)),
+         defaultRecord(Module<std::array<uint8_t,0x90>>(settings,0xba9c820)),
+         entries(Module<std::array<uint8_t,25*32>>(settings,0x9efd0a0)),
+         descriptions(Module<std::array<uint8_t,25*12>>(settings,0x5d28df0)),
+         registered(Module<std::array<void*,25>>(settings,0xbaa0dd0)),
+         vtable(Module<std::array<uint8_t,0xd8>>(settings,0x5d20f70)),
+         localization(Module<std::array<uint8_t,msm2::actor::kLocalizationBytes>>(settings,0x9f15810)),
+         localizationVtable(Module<std::array<uint8_t,0xd8>>(settings,0x5d42ef0)),
+         loader(Module<msm2::actor::AssetLoaderData>(settings,msm2::actor::kAssetLoaderRva)),
+         completions(Module<msm2::actor::AssetCompletions>(settings,0xbaa0f00)),
+         loaderStarted(Module<uint32_t>(settings,0xbaa0ea0)),
+         configHandle(Module<uint64_t>(settings,0xbaa0ea8)),
+         zone(Module<std::array<uint8_t,msm2::actor::kZoneManagerBytes>>(settings,msm2::actor::kZoneManagerRva)),
+         zoneVtable(Module<std::array<uint8_t,0xd8>>(settings,0x82bcc08)),
+         fileHandles(Module<std::array<uint8_t,msm2::actor::kFileHandleMapBytes>>(settings,msm2::actor::kFileHandleMapRva)),
+         priorities(Module<std::array<uint8_t,0xd8>>(settings,0x9efcfc8)),
+         budgetFraction(Module<float>(settings,0xbaa0ea4)),completionBudget(Module<float>(settings,0xbaa0ec0)),
+         completionStart(Module<int64_t>(settings,0xbaa0dc0)),completionFrequency(Module<double>(settings,0xbaa0dc8)),
+         deferredJob(Module<void*>(settings,0xbaa0e98)),
          defaultName(InstalledName(host.image(),0x5d20f50)),
          catalogueCount(*reinterpret_cast<const uint32_t*>(host.moduleData(0xbadd160,4))),
          catalogueKeys(*reinterpret_cast<const void* const*>(host.moduleData(0xbadd168,8))),
          catalogueOffsets(*reinterpret_cast<const uint32_t* const*>(host.moduleData(0xbadd190,8))),
          catalogueStrings(*reinterpret_cast<const char* const*>(host.moduleData(0xbadd198,8))),
-         createdCallback(Installed<void*>(host.image(),0xbaa0ed8)),
-         acquireFilter(Installed<void*>(host.image(),0xbaa0ec8)),
-         acquireSequence(Installed<uint32_t>(host.image(),0xbaa0ed0)),
-         loadAdmission(Installed<uint8_t>(host.image(),0xbaa0ee4)) {
+         createdCallback(Module<void*>(settings,0xbaa0ed8)),
+         acquireFilter(Module<void*>(settings,0xbaa0ec8)),
+         acquireSequence(Module<uint32_t>(settings,0xbaa0ed0)),
+         loadAdmission(Module<uint8_t>(settings,0xbaa0ee4)) {
         auto& image=host.image();
-        zone=Installed<decltype(zone)>(image,msm2::actor::kZoneManagerRva);
-        zoneVtable=Installed<decltype(zoneVtable)>(image,0x82bcc08);
-        fileHandles=Installed<decltype(fileHandles)>(image,msm2::actor::kFileHandleMapRva);
-        priorities=Installed<decltype(priorities)>(image,0x9efcfc8);
-        budgetFraction=Installed<float>(image,0xbaa0ea4);completionBudget=Installed<float>(image,0xbaa0ec0);
-        completionStart=Installed<int64_t>(image,0xbaa0dc0);completionFrequency=Installed<double>(image,0xbaa0dc8);
-        deferredJob=Installed<void*>(image,0xbaa0e98);
         constexpr uint32_t text[12]{0x5d29cb0,0x5d29cd0,0x5d29d10,0x5d29d60,0x5d29d98,0x5d29dc8,
                                     0x5d29e38,0x5d29ec0,0x5d29e48,0x5d29e80,0x5d29f20,0x5d29f48};
         for(int k=0;k<12;++k)completionText[size_t(k)]=InstalledName(image,text[k]);
@@ -179,12 +184,10 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
             if(configRva<0xc143090||uint64_t(configRva-0xc143090)+8>sizeof(msm2::settings::AssetManagerSettings))
                 Required("installed descriptor capacities inside AssetManager settings");
             const auto* config=host.settings().assetManager().b+(configRva-0xc143090);
-            Write(entry+0x10,config);
+            if(Read<const uint8_t*>(entry+0x10)!=config)Required("the descriptor's capacity in the live AssetManager settings");
             const uint64_t manager=Read<uint64_t>(entry+8);
-            if(manager==host.image().imageBase()+0x9f15810)Write(entry+8,localization.data());
             if(manager!=host.image().imageBase()+0x9efbfa0)continue;
             if(Read<int32_t>(config)!=host.settings().actorAssetCapacity())Required("authored Actor descriptor capacity");
-            Write(entry+8,owner.data());
             actorMask=uint32_t(1)<<uint8_t(kind);++found;
         }
         if(found!=1)Required("one installed Actor resource descriptor");
@@ -499,6 +502,14 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
             msm2::actor::UpdateAssetManagers(r.registered,{r.loadAdmission,r.acquireSequence},services);
         }
         void SubmitReads() override {game.submitReads();}
+        void FlushJobQueue() override {game.flushJobQueue();}
+        void WaitForRender() override {game.waitForRender();}
+        void WaitIdle() override {game.waitIdle();}
+        void ModelLoaded(void*,void*) override {Required("the Model manager's deferred completion 2b21cd0");}
+        void RenderModelLoaded(void*,void*) override {Required("the renderer's deferred Model completion 2cf2290");}
+        void ModelAssetLoaded(void*,uint64_t) override {Required("9f16c90's deferred Model completion 2b645c0");}
+        void MaterialLoaded(void*,void*) override {Required("the Material manager's deferred completion 2aed8a0");}
+        void RenderLoaded9f0d110(void*,void*) override {Required("the renderer's deferred 9f0d110 completion 2cf2150");}
     };
 };
 Msm2ActorResources::Msm2ActorResources(Msm2SettingsHost& host,Msm2ActorHeaps& heaps)
@@ -545,7 +556,7 @@ bool Msm2ActorResources::start(uint32_t mask,Msm2AssetStartupHost& startupHost) 
     Impl& i=*impl_;
     constructStatics();
     i.startHost=&startupHost;
-    msm2::actor::AssetStartupState state{i.entries.data(),i.registered.data(),i.descriptions.data(),i.loader,*i.completions,
+    msm2::actor::AssetStartupState state{i.entries.data(),i.registered.data(),i.descriptions.data(),i.loader,i.completions,
         i.loaderStarted,i.configHandle,i.host.settings().assetManager().b,startupHost.renderEnable(),startupHost.scratch()};
     const bool started=msm2::actor::StartAssetManagers(mask,state,i,i.host.image().imageBase());
     i.startHost=nullptr;
@@ -592,13 +603,14 @@ void Msm2ActorResources::frame(uint8_t blocking,Msm2AssetFrameHost& host) {
         {installed(0x53b8f54),installed(0x52fb460)}};
     msm2::actor::AssetFrameState state{i.registered.data(),i.priorities.data(),i.budgetFraction,i.completionBudget,
         i.completionStart,i.completionFrequency,i.deferredJob,i.loaderStarted,i.configHandle,i.acquireSequence,i.loader,
-        *i.completions,i.host.settings().amortization().b,
+        i.completions,i.host.settings().amortization().b,
         *reinterpret_cast<const float*>(i.host.settings().engine().b+0x10c),host.applicationPhase(),
         {reinterpret_cast<const float*>(module(0xc0b46f0,0x20)),*reinterpret_cast<const int32_t*>(module(0xc0b4710,4)),
          *reinterpret_cast<const float*>(module(0xc0b2a68,4))},i.localization.data(),i.zone.data(),i.fileHandles.data(),
         *reinterpret_cast<const uint32_t*>(module(0xc10e6f4,4)),*reinterpret_cast<const uint32_t*>(module(0xc1b108c,4)),
         host.mainHeap(),module(0xbadd160,0x30),*reinterpret_cast<const int32_t*>(module(0xc0bd738,4)),host.versionLabels(),
-        host.postState(),host.readsPending(),*reinterpret_cast<const uint32_t*>(module(0xbec7150+0x8008,4))};
+        host.postState(),host.readsPending(),module(0x9f16630,0x50),module(0x9f16170,0x50),module(0x9f0d110,0x50),
+        module(0xc0bd340,8),module(0x9f16c90,8)};
     i.startHost=&host;
     Impl::FrameServices services(i,host);
     msm2::actor::UpdateAssetFrame(blocking,state,constants,services);

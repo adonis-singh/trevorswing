@@ -1,5 +1,5 @@
 // EngineAmortization 2fda7a0/2fda660 and EngineDebug 2fdac90/2fdafb0 (2fdc7f0, 2fdda10, 30c8730, 30986a0) against
-// msm2::settings over random prior object bytes; heap allocation/free and the default context are recorded.
+// msm2::settings, and Physics 2fea4e0/2fea5e0 (2feae10), over random prior object bytes; heap allocation/free and the default context are recorded.
 #include "msm2/settings.h"
 #include "msm2/asset_queue_identity.h"
 #include "pe.h"
@@ -56,9 +56,9 @@ int main(){
         image.ref<uint64_t>(0xc142fa0)=hash;image.ref<int32_t>(0xc142fa8)=1;
         using Fn=uint64_t(MSABI*)(void*);using Fn2=uint64_t(MSABI*)(void*,void*);
         for(int trial=0;trial<20000;++trial){
-            alignas(16) uint8_t a[0x60],b[0x60];
+            alignas(16) uint8_t a[0xc0],b[0xc0];
             for(auto& x:a)x=uint8_t(Random());
-            const int op=trial%4;
+            const int op=trial%6;
             if(op==3){const int k=int(Random()%4);Write<uint64_t>(a,0x18,k==0?0:k==1?uint64_t(-8):Random()>>1);Write<uint64_t>(a,0x58,k==3?0:uintptr_t(heapContext));}
             std::memcpy(b,a,sizeof a);
             void* heap=Random()%2?heapContext:defaultContext;
@@ -67,7 +67,9 @@ int main(){
             case 0:Fn(image.at(0x2fda7a0))(a);break;
             case 1:r1=Fn(image.at(0x2fda660))(a)&0xff;break;
             case 2:Fn(image.at(0x2fdac90))(a);break;
-            case 3:r1=Fn2(image.at(0x2fdafb0))(a,heap)&0xff;break;}
+            case 3:r1=Fn2(image.at(0x2fdafb0))(a,heap)&0xff;break;
+            case 4:Fn(image.at(0x2fea4e0))(a);break;
+            case 5:r1=Fn(image.at(0x2fea5e0))(a)&0xff;break;}
             const auto e1=events;const std::vector<uint8_t> m1(arena.begin(),arena.begin()+front);
             events.clear();front=0;uint64_t r2=0;
             auto& amort=*reinterpret_cast<msm2::settings::EngineAmortizationSettings*>(b);
@@ -76,13 +78,15 @@ int main(){
             case 0:msm2::settings::ConstructEngineAmortizationSettings(amort);break;
             case 1:r2=msm2::settings::ResetEngineAmortizationSettings(amort);break;
             case 2:msm2::settings::ConstructEngineDebugSettings(debug);break;
-            case 3:r2=msm2::settings::InitializeEngineDebugSettings(debug,heap,env);break;}
+            case 3:r2=msm2::settings::InitializeEngineDebugSettings(debug,heap,env);break;
+            case 4:msm2::settings::ConstructPhysicsSettings(*reinterpret_cast<msm2::settings::PhysicsSettings*>(b));break;
+            case 5:r2=msm2::settings::ResetPhysicsSettings(*reinterpret_cast<msm2::settings::PhysicsSettings*>(b));break;}
             const std::vector<uint8_t> m2(arena.begin(),arena.begin()+front);
             // The copied text pointer is the arena address in both runs.
             Require(e1==events,"call log");Require(r1==r2,"result");Require(m1==m2,"allocated text");
-            Require(!std::memcmp(a,b,op<2?0x24:0x60),"object bytes");
+            Require(!std::memcmp(a,b,sizeof a),"object bytes");
         }
-        std::printf("amortization/debug settings: 20000 roots, %llu checks, 0 differences\n",(unsigned long long)checks);
+        std::printf("amortization/debug/physics settings: 20000 roots, %llu checks, 0 differences\n",(unsigned long long)checks);
         return 0;
     }catch(const std::exception& e){std::fprintf(stderr,"amortization settings: %s\n",e.what());return 1;}
 }

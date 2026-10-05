@@ -21,6 +21,7 @@ public:
     const void* engineSelectorMetadata() const;  //9ffbc70; authored Engine fields and actual Event child
     const void* engineEventSelectorMetadata() const;  //9ffbb20; register in the same native DDL registry
     const void* engineAmortizationSelectorMetadata() const;  //9ffb8b0; Reset 2fda660, no initializer
+    const void* physicsSelectorMetadata() const;  //9ffeff0; Reset 2fea5e0, no initializer
     const void* engineDebugSelectorMetadata() const;  //9ffbf10; Initialize 2fdafb0, scalar file set +18
     settings::EngineSettingsDefaults engineDefaults() const;  //owned installed default strings, not chosen settings
     uint64_t engineScratchBytes(const settings::EngineSettings&,bool persistent) const;

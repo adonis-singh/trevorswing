@@ -5,6 +5,7 @@
 #include "msm2_settings_host.h"
 #include "msm2/pool.h"
 #include "msm2/strings.h"
+#include "msm2/installed_image.h"
 #include "pe.h"
 #include <array>
 #include <cstdio>
@@ -32,7 +33,7 @@ uint32_t MSABI ThreadId() {++nativeThreadQueries;return runtime->heap().ThreadId
 struct Comparison {
     uint64_t checks=0,bytes=0;
     struct Range {uintptr_t native,actual;uint64_t bytes;};
-    std::array<Range,4> ranges;
+    std::array<Range,5> ranges;  // the last: the exe image (preferred base) -> the host's relocated module image
     uintptr_t Normalize(uintptr_t value) const {
         for(const auto& r:ranges)if(value>=r.native && value-r.native<r.bytes)
             return r.actual+(value-r.native);
@@ -53,7 +54,8 @@ struct Comparison {
         auto copy=native;
         const auto* originalType=Read<const void*>(copy.b);
         const auto* actualType=Read<const void*>(actual.b);
-        Require(originalType&&actualType&&std::memcmp(originalType,actualType,0x80)==0,"installed backend metadata differs");++checks;
+        Require(originalType&&actualType&&uintptr_t(actualType)==Normalize(uintptr_t(originalType)),"installed backend metadata address differs");
+        Same("installed backend metadata",originalType,actualType,0x80);
         Write(copy.b,actualType);
         Require(std::strcmp(Read<const char*>(copy.b+0x38),Read<const char*>(actual.b+0x38))==0,"installed DynamicHeap name differs");++checks;
         Write(copy.b+0x38,Read<const char*>(actual.b+0x38));
@@ -108,7 +110,8 @@ int main() {
         Comparison comparison{.ranges={Comparison::Range{uintptr_t(nativeArena),uintptr_t(actualArena),arenaBytes},
             {uintptr_t(nativePoolData),uintptr_t(actualPoolData),poolBytes},
             {uintptr_t(&nativeHeap),uintptr_t(&heap),sizeof heap},
-            {uintptr_t(&nativePool),uintptr_t(&pool),sizeof pool}}};
+            {uintptr_t(&nativePool),uintptr_t(&pool),sizeof pool},
+            {uintptr_t(exe.base),uintptr_t(host.image().imageBase()),host.image().imageBytes()}}};
         auto compare=[&] {
             comparison.Heaps(nativeHeap,heap);
             comparison.Same("pool header",nativePool.b,pool.b,sizeof pool);

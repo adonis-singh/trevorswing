@@ -21,6 +21,7 @@ template<class T> T Installed(msm2::assets::InstalledImage& image,uint32_t rva) 
     throw std::logic_error(std::string("MSM2 component registry requires ")+service);
 }
 }
+template<class T> T& Module(Msm2SettingsHost& host,uint32_t rva) {return *reinterpret_cast<T*>(host.moduleData(rva,sizeof(T)));}
 struct Msm2ComponentRegistry::Impl final : msm2::components::RegistryServices,
                                           msm2::components::TypeBuildServices,
                                           msm2::components::StaticTypeServices {
@@ -29,24 +30,26 @@ struct Msm2ComponentRegistry::Impl final : msm2::components::RegistryServices,
     Msm2ComponentScratch& scratch;
     std::shared_ptr<msm2::assets::DdlSource> ddl;
     msm2::components::InstalledComponentTypes declarations;
-    void* table;
-    int32_t count;
-    void* dependencies;
-    uint8_t enabled,initialized;
-    uint16_t propertySequence;
-    uint32_t baseUid;
+    // Registry statics in the module image.
+    void*& table;  //bae4930
+    int32_t& count;  //bae4938
+    void*& dependencies;  //bae4940
+    uint8_t& enabled;  //9f017b8
+    uint8_t& initialized;  //bae4928
+    uint16_t& propertySequence;  //bae4924
+    uint32_t& baseUid;  //bae48ac
     int32_t allocationLimit;
-    msm2::settings::HashMap map;
+    msm2::settings::HashMap& map;  //bae4948
     msm2::settings::Reader reader{};
     bool attempted=false,ready=false;
 
     Impl(Msm2SettingsHost& settings,Msm2ActorHeaps& allocation,Msm2ComponentScratch& required)
         :host(settings),heaps(allocation),scratch(required),ddl(std::make_shared<msm2::assets::DdlSource>(host.image())),declarations(host.image()),
-         table(Installed<void*>(host.image(),0xbae4930)),count(Installed<int32_t>(host.image(),0xbae4938)),
-         dependencies(Installed<void*>(host.image(),0xbae4940)),enabled(Installed<uint8_t>(host.image(),0x9f017b8)),
-         initialized(Installed<uint8_t>(host.image(),0xbae4928)),propertySequence(Installed<uint16_t>(host.image(),0xbae4924)),
-         baseUid(Installed<uint32_t>(host.image(),0xbae48ac)),allocationLimit(0),
-         map(Installed<msm2::settings::HashMap>(host.image(),0xbae4948)) {
+         table(Module<void*>(host,0xbae4930)),count(Module<int32_t>(host,0xbae4938)),
+         dependencies(Module<void*>(host,0xbae4940)),enabled(Module<uint8_t>(host,0x9f017b8)),
+         initialized(Module<uint8_t>(host,0xbae4928)),propertySequence(Module<uint16_t>(host,0xbae4924)),
+         baseUid(Module<uint32_t>(host,0xbae48ac)),allocationLimit(0),
+         map(Module<msm2::settings::HashMap>(host,0xbae4948)) {
         host.settings().scene();heaps.permanent(); // Both actual startup owners must be ready.
         if(table||count||dependencies||initialized)Required("cold component registration state");
         // C144C08 is the registered Scene object's ComponentBlockSizeMax field,

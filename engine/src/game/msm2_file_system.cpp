@@ -47,10 +47,11 @@ struct Msm2FileSystem::Impl final : msm2::fs::FileSystemServices,Msm2MemoryDiagn
     Msm2Threads& threads;
     std::string module;
     msm2::assets::DdlMetadata assetMetadata;
-    msm2::fs::FileSystemData data;
-    msm2::fs::FileSystemHeaps heaps;
-    msm2::fs::StreamingData streaming;
-    msm2::fs::VersionLabels labels;
+    // The FileSystem's statics in the module image.
+    msm2::fs::FileSystemData& data;  //bb8ee98
+    msm2::fs::FileSystemHeaps& heaps;  //9f0d860
+    msm2::fs::StreamingData& streaming;  //bd0ef80
+    msm2::fs::VersionLabels& labels;  //c149d60
     // c1b1790: the static main heap 3133fb0 allocates from, in the module's static storage. Its only writer is the
     // 312bc80 static constructor, which clears all 0x4e8 bytes of this .bss object, so its backend word stays zero.
     msm2::settings::Heap& mainHeap=*reinterpret_cast<msm2::settings::Heap*>(host.moduleData(0xc1b1790,sizeof(msm2::settings::Heap)));
@@ -61,22 +62,23 @@ struct Msm2FileSystem::Impl final : msm2::fs::FileSystemServices,Msm2MemoryDiagn
     PlatformSync& sync;
     // 2a42eb0's inputs: the request table bb8ef80 (.bss), the type hash per manager kind 5d28f20, the seven AssetIds of
     // 5d35168, and the asset loader the jobs go to.
-    std::unique_ptr<uint8_t[]> requests=std::make_unique<uint8_t[]>(uint64_t(msm2::fs::kRequestRows)*0x18);
+    uint8_t* requests=host.moduleData(0xbb8ef80,msm2::fs::kRequestRows*0x18);
+    const int32_t& threadAffinity;  //c149e20
     std::array<uint32_t,25> kindTypes;
     std::array<uint64_t,7> plainIds;
     Msm2AssetLoaderHost* loaderHost=nullptr;
     Msm2IoSystem io;  // after sync/heaps: its queue threads stop first
     bool attempted=false,heapInitialized=false;
 
-    Impl(Msm2SettingsHost& settings,Msm2ActorHeaps& allocation,Msm2Threads& threadOwner,std::string moduleDirectory)
+    Impl(Msm2SettingsHost& settings,Msm2ActorHeaps& allocation,Msm2Threads& threadOwner,const int32_t& affinity,std::string moduleDirectory)
         :host(settings),actorHeaps(allocation),threads(threadOwner),module(std::move(moduleDirectory)),assetMetadata(settings.image(),0x9ffca60),
-         data(Installed<msm2::fs::FileSystemData>(settings.image(),msm2::fs::kFileSystemDataRva)),
-         heaps(Installed<msm2::fs::FileSystemHeaps>(settings.image(),msm2::fs::kFileSystemHeapsRva)),
-         streaming(Installed<msm2::fs::StreamingData>(settings.image(),msm2::fs::kStreamingRva)),
-         labels(Installed<msm2::fs::VersionLabels>(settings.image(),msm2::fs::kLabelsRva)),
+         data(*reinterpret_cast<msm2::fs::FileSystemData*>(settings.moduleData(msm2::fs::kFileSystemDataRva,sizeof(msm2::fs::FileSystemData)))),
+         heaps(*reinterpret_cast<msm2::fs::FileSystemHeaps*>(settings.moduleData(msm2::fs::kFileSystemHeapsRva,sizeof(msm2::fs::FileSystemHeaps)))),
+         streaming(*reinterpret_cast<msm2::fs::StreamingData*>(settings.moduleData(msm2::fs::kStreamingRva,sizeof(msm2::fs::StreamingData)))),
+         labels(*reinterpret_cast<msm2::fs::VersionLabels*>(settings.moduleData(msm2::fs::kLabelsRva,sizeof(msm2::fs::VersionLabels)))),
          pageBytes(Installed<uint64_t>(settings.image(),0x837c948)),
          largePageBytes(Installed<uint64_t>(settings.image(),0x837c938)),backing(pageBytes,largePageBytes,*this),
-         sync(settings.sync()),kindTypes(Installed<decltype(kindTypes)>(settings.image(),0x5d28f20)),
+         sync(settings.sync()),threadAffinity(affinity),kindTypes(Installed<decltype(kindTypes)>(settings.image(),0x5d28f20)),
          plainIds(Installed<decltype(plainIds)>(settings.image(),0x5d35168)) {}
     [[noreturn]] void DivisionFault() override {Required("a nonzero native page size");}
     void AllocationFailure(void* callback,msm2::settings::LinearHeap&,const char* name,uint64_t bytes) override {
@@ -181,15 +183,12 @@ struct Msm2FileSystem::Impl final : msm2::fs::FileSystemServices,Msm2MemoryDiagn
         else if(procedure==0x2a43ef0)body=[this,worker]{auto s=state();msm2::fs::LooseIoThread(worker,s,*inputs,*this);};
         else if(procedure==0x2a44730)body=[this,worker]{auto s=state();msm2::fs::ResolveIoThread(worker,s,*this);};
         else Required("a FileSystem thread procedure");
-        // c149e20: 2a6ded0 stores it only for a command-line topology mode; the user's launch passes none,
-        // so the installed value stands.
-        const int32_t affinity=Installed<int32_t>(host.image(),0xc149e20);
-        return uint32_t(threads.create(procedure,worker,stack,3,name,affinity,std::move(body)));
+        return uint32_t(threads.create(procedure,worker,stack,3,name,threadAffinity,std::move(body)));
     }
     void HandleAssetRequest(void* worker,uint8_t* message) override {
         if(!loaderHost)Required("the asset loader before the first asset request");
         auto s=state();
-        const msm2::fs::AssetIoState assets{loaderHost->loader(),requests.get(),loaderHost->languages(),kindTypes.data(),plainIds.data()};
+        const msm2::fs::AssetIoState assets{loaderHost->loader(),requests,loaderHost->languages(),kindTypes.data(),plainIds.data()};
         msm2::fs::HandleAssetRequest(worker,message,s,assets,*this);
     }
     uint32_t CurrentThreadId() override {return PlatformSync::threadId();}
@@ -197,15 +196,16 @@ struct Msm2FileSystem::Impl final : msm2::fs::FileSystemServices,Msm2MemoryDiagn
     uint8_t LoadCallback(uint64_t callback,void* job,const void* header,void* context) override {
         return loaderHost->loadCallback(callback,job,header,context);
     }
-    bool TryLock(void*) override {Required("TryEnterCriticalSection 3083370 (295d170 without waiting)");}
+    bool TryLock(void* section) override {return sync.tryLock(section);}
     bool DispatchReads(void*,uint8_t,const void*,uint32_t) override {Required("the DirectStorage read dispatch 2a44e30");}
     uint8_t LooseRead(void*,void*,uint32_t,uint64_t,uint32_t) override {Required("IO-system loose reads 3226650");}
     void ExitThread() override {threads.exit();}
     void* CreateEvent() override {return io.createEvent(false,false);}
 };
 
-Msm2FileSystem::Msm2FileSystem(Msm2SettingsHost& host,Msm2ActorHeaps& heaps,Msm2Threads& threads,std::string moduleDirectory)
-    :impl_(std::make_unique<Impl>(host,heaps,threads,std::move(moduleDirectory))) {}
+Msm2FileSystem::Msm2FileSystem(Msm2SettingsHost& host,Msm2ActorHeaps& heaps,Msm2Threads& threads,const int32_t& threadAffinity,
+                               std::string moduleDirectory)
+    :impl_(std::make_unique<Impl>(host,heaps,threads,threadAffinity,std::move(moduleDirectory))) {}
 Msm2FileSystem::~Msm2FileSystem()=default;
 bool Msm2FileSystem::initialize() {
     Impl& i=*impl_;

@@ -4,6 +4,7 @@
 #include "msm2_heap.h"
 #include "msm2/settings_source.h"
 #include "msm2/assets.h"
+#include "msm2/installed_image.h"
 #include "msm2/strings.h"
 #include "msm2/object_allocation.h"
 #include "msm2/asset_queue_identity.h"
@@ -118,9 +119,9 @@ int main() {
         exe.patch_jump(0x3151b60,reinterpret_cast<void*>(&Fatal));
         auto* nativeHeap=reinterpret_cast<msm2::settings::Heap*>(exe.at(0xc1b3870));
         reinterpret_cast<void*(MSABI*)(void*)>(exe.at(0x312bc80))(nativeHeap);
-        const std::array<uint32_t,8> descriptors{0xa0031d8,0x9ffcba8,0x9ffc078,0xa025f88,0x9ffc058,0xa002608,0x9ffba18,0x9ffc098};
-        const std::array<uint32_t,8> constructors{0x2ff7490,0x2fdfe50,0x2fdb0c0,0x316aa90,0x2fdae50,0x2fece80,0x2fda7a0,0x2fdac90};
-        std::array<msm2::settings::Container*,8> containers;
+        const std::array<uint32_t,9> descriptors{0xa0031d8,0x9ffcba8,0x9ffc078,0xa025f88,0x9ffc058,0xa002608,0x9ffba18,0x9ffc098,0x9fff288};
+        const std::array<uint32_t,9> constructors{0x2ff7490,0x2fdfe50,0x2fdb0c0,0x316aa90,0x2fdae50,0x2fece80,0x2fda7a0,0x2fdac90,0x2fea4e0};
+        std::array<msm2::settings::Container*,9> containers;
         // EngineDebug's 2fdda10 keeps the clearinghouse path hash in a function-local static (c142fa0 under guard
         // c142fa8, epoch gs:[58][_tls_index]+160): give this thread a TEB past the guard with the static's value set.
         static std::array<uint8_t,0x200> tlsBlock{};static std::array<uint64_t,8> tlsArray{};static std::array<uint8_t,0x100> teb{};
@@ -133,7 +134,7 @@ int main() {
             containers[i]=reinterpret_cast<msm2::settings::Container*>(exe.at(descriptors[i]));
             reinterpret_cast<void*(MSABI*)(void*)>(exe.at(constructors[i]))(containers[i]->object);
         }
-        for(uint32_t rva:{0xa003090,0x9ffca60,0x9ffc910,0x9ffbdc0,0xa024ee0,0xa025c30,0xa025ae0,0x9ffbc70,0x9ffbb20,0xa000690,0xa00ba90,0xa00bd30,0x9ffb8b0,0x9ffbf10})
+        for(uint32_t rva:{0xa003090,0x9ffca60,0x9ffc910,0x9ffbdc0,0xa024ee0,0xa025c30,0xa025ae0,0x9ffbc70,0x9ffbb20,0xa000690,0xa00ba90,0xa00bd30,0x9ffb8b0,0x9ffbf10,0x9ffeff0})
             reinterpret_cast<void(MSABI*)(void*,void*)>(exe.at(0x30bc4c0))(nullptr,exe.at(rva));
         for(auto* container:containers)
             reinterpret_cast<void(MSABI*)(msm2::settings::Container*)>(exe.at(0x3154750))(container);
@@ -143,7 +144,12 @@ int main() {
         Require(OriginalEmbeddedBootstrap(exe.base+0x322e066,source.projectProfile().c_str())==0,"original full bootstrap/parser failed");
         Require(exe.ref<uint8_t>(0xc1b3d58)==1 && exe.ref<uint8_t>(0xc1b10a4)==1,"original startup did not finish");
         reinterpret_cast<void(MSABI*)(void*)>(exe.at(0x30f7670))(exe.at(0x2a6bcc0));
-        Require(std::memcmp(exe.at(0xc1b0e40),host.objectStatistics().b,sizeof host.objectStatistics().b)==0,"original statistics startup differs");
+        // Pointers into the module are relocated in the host's image (its base) and not in the exe's (preferred base).
+        for(size_t i=0;i<sizeof host.objectStatistics().b;i+=8) {
+            const uint64_t native=Read<uint64_t>(exe.at(0xc1b0e40)+i),runtime=Read<uint64_t>(host.objectStatistics().b+i);
+            const bool inImage=native>=exe.base&&native-exe.base<host.image().imageBytes();
+            Require(runtime==(inImage?native-exe.base+host.image().imageBase():native),"original statistics startup differs");
+        }
         Require(exe.ref<int32_t>(0xc1c3d60)==int32_t(containers.size()) && exe.ref<int32_t>(0xc1c3f78)==7,"original registered startup counts differ");
         Require(lockInitializations==1 && locks && locks==unlocks && threadQueries,"original startup missed real OS services");
         Comparison comparison{.expectedHeap=nativeHeap,.actualHeap=Read<const void*>(actual.memory().b+0x30)};
@@ -196,6 +202,7 @@ int main() {
          Write(expectedDebug.b+0x18,b);}
         comparison.Context(expectedDebug.b,actual.debug().b,0x58);
         comparison.Same("EngineDebug",expectedDebug.b,actual.debug().b,sizeof expectedDebug);
+        comparison.Same("Physics",containers[8]->object,&actual.physics(),sizeof actual.physics());
         Require(notices==actual.warningCount(),"full startup warning count differs");++comparison.checks;
         const std::array<const char*,7> fields{"DynamicHeapTemplate","DDLHeapTemplate","AssetHeapTemplate","PhysicsHeapTemplate",
             "ComponentHeapTemplate","SoundBanksHeapTemplate","SoundHeapTemplate"};

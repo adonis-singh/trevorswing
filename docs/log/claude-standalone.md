@@ -427,3 +427,69 @@ engine/third_party/d3d12-native (build.sh); environment in docs/ENVIRONMENT.md.
 Open: DXVK's native SDL3 WSI has no EDID reader, so outputs report blank HDR metadata and luminance where Wine read
 the monitor's EDID (the shipped game logged Min 0.5 / Max 270 nits); 31fbc20 puts that peak into HDRMaxNits. To fix
 in the DXVK build (read /sys/class/drm/*/edid for the SDL display) before graphics PreInit runs on it.
+
+## 2026-10-05 21:00 — job system integrated; Physics container; module image mapped; lift plan
+
+Integrated claude-jobs' Msm2Jobs (main 132a410ec) in the Game, in WinMain/pre-init order: 3175880's 31f35e0
+(detectCpu) before the graphics object, then after InitAllocator 2a6ded0 (initializeTopology) and 2a6cef0
+(initializeScheduler), then FileSystem 2a418d0. Wiring:
+- Physics settings container c143be0 (descriptor 9fff288, type 9ffeff0, 0xbc bytes): constructor 2fea4e0 (memset)
+  and DDL Reset 2fea5e0 -> 2feae10(0, object) ported (port/settings/physics_settings.cpp; amortization_settings_oracle
+  extended, 20,000 roots / 0 differences over the four settings types), registered in Msm2Settings as the ninth
+  container; Msm2Jobs reads its +4/+5/+b8 bytes (1/1/1 from Reset; the authored text does not set them).
+- FileSystem threads take c149e20 from Msm2Jobs::affinity()+0x10; FileSystem TryLock (295d170's
+  TryEnterCriticalSection 3083370) goes to PlatformSync::tryLock.
+- Msm2ActorScratch's worker Scratch (2a6c730) answers from Msm2Jobs::workerScratch().
+- Asset frame: 295ea30's 2bfe080(bec7150) is called every frame (FlushJobQueue); 295f010's deferred retry is
+  ported: 2c8dce0(0), 2a6ea90([bd24dd0]), then per job 29606f0(force 1, vf14) and the kind 6 (2b21cd0, 2cf2290,
+  2b645c0), kind 10 (2aed8a0) and kind 23 with job+10 == 0 (2cf2150) completions, 295cfc0, baa0e98 = 0. The kind
+  completions are frame services; the Game's are explicit stops until Model/Material/9f0d110 and the renderer land.
+  asset_frame_oracle covers it (356 deferred retries, 41 kind completions in 4,000 frames, 0 differences). The
+  frame state no longer reads bec7150+8008 (the job queue is the job system's).
+Run: localization loaded after 1907 blocking frames (job workers running), session rc 0.
+
+Module image: Msm2SettingsHost::moduleData now returns the module's whole address range: SizeOfImage bytes mapped
+at a 64 KiB-aligned base the kernel picks (GTA's image holds 0x140000000 in the Game), filled as the Windows loader
+does (headers, sections, zero tails, every DIR64 base relocation applied for the base delta). InstalledImage takes
+the same base, so installed pointers, imageBase()+rva identities and moduleData agree; oracles keep the preferred
+base (no relocation), as ts::PeImage maps the exe. This is the storage lifted code addresses (G(rva) = base + rva).
+Migrated so far (each subsystem's statics are now references into the image at their rvas, no copies): settings
+(the nine container objects, Settings Heap c1b3870, arena c1b3d60, registry c14e4b0/c14e4f0, flags a022340/c1b3d58/
+c1b10a4, container/profile counts, list and table c1c3d60..c1c3f80), heap mode/failure a019448/c1b1290 and backend
+types 837c688 (now the image's .rdata objects), object statistics c1b0e40, thread indices a018c94/a018c98, Actor
+heaps (9f162e0, bd523b0, bd519d0, bd51ec0, bd52d90, bd519c4..bd52d88), Scratch headers bd539a8/bd539e0, component
+registry (bae4924..bae4948, 9f017b8), FileSystem (bb8ee98, 9f0d860, bd0ef80, c149d60, request table bb8ef80), thread
+table c149e70/c149e68/a018ca0, job system (c1c4b60, c149e10, bd24db0, bec7150, bae8ea0, c0b3c60, c0b4c14), Actor/
+Localization/Zone managers, descriptors, loader, completions, frame statics (9efbfa0, ba9c820, 9efd0a0, baa0dd0,
+9f15810, baa0c78, baa0f00, baa0e98..baa0ee4, 9f9ace0, bd0f0a0, 9efcfc8) and their .rdata vtables. The descriptor
+table no longer gets rewritten: its installed (relocated) pointers already name the image's settings and managers.
+Not yet: component ClassInfo records (InstalledComponentTypes copies), DDL metadata copies (DdlMetadata), the
+container records' list (host nodes), module TLS (per-thread copies of fields), RuntimeProfiles.
+Tests: every exe-vs-host comparison maps exe-image addresses (preferred base) to the host's relocated image
+(ts::Rebase in tests/swing/pe.h, or the comparison's range table); msm2_actor_resources_test runs each scenario in
+its own process state (a second resource owner on one module would see the first one's registrations).
+
+For claude-jobs: msm2_jobs_test is flaky on its own build too (claude-jobs worktree binary, 2 of 12 runs SIGSEGV; on
+lead 4 of 12 SIGSEGV and 1 hang at 100% CPU on the main thread). The crash is inside the test's job body:
+#0 std::_Function_handler<..., main::$_0>::_M_invoke, #1 tse::Msm2Jobs::Impl::RunJob, #2 msm2::jobs::WorkerThread,
+#3 HavokWorkerThread, thread "Job Hi/Lo n". Msm2Jobs' images are now references into the module image (same
+layout, same initial values); ctest ran it green once on lead before the migration as well.
+
+Plan for engine init (2a6b420) and graphics PreInit (317c750): mechanical translation with engine/tools/lift.py.
+--check over 2a6b420 with --follow --open-sites: 4,624 functions; what does not translate is OS imports (critical
+sections, events, semaphores, VirtualAlloc, QPC, threads, malloc, FormatMessage...), gs (TEB/TLS), a few
+instructions (tzcnt, cvtps2ph/cvtph2ps, vinsertf128, psrad by register, btr mem/reg) and 4 ordinal imports
+(XAudio2_9 #1, SHELL32 #165, two .rdata slots). lift.py gained --import-host (an import without --icall becomes
+liftImport(c, slot, entry_rsp), the host's platform implementation of that import) and two VEX fixes (VexInsn has
+no capstone id; one-operand VEX forms). Prerequisite: every ported subsystem's statics at their rvas in the module
+image (settings containers, FileSystem, scratch headers, job system images and TLS), so lifted and hand-ported code
+share one storage. That migration is next, then the import/TEB layer, then 2a6b420 with call-sequence oracles.
+
+For claude-d3d (docs/log/claude-d3d.md): the code above the boundary calls D3D12/DXGI the way the exe does —
+exported entry points (CreateDXGIFactory2, D3D12CreateDevice, D3D12GetDebugInterface, ...) and COM methods through
+vtables with the Windows x64 calling convention (ms_abi), on objects whose layout is the COM layout. Please provide:
+(1) the implementation behind those entry points with ms_abi COM vtables (vkd3d-proton's native build declares its
+COM methods ms_abi on x86_64; please confirm DXVK native's DXGI does the same, or say what it uses); (2) the
+recording harness at the vtable level — a wrapper that can hand recording COM objects to code run from the exe
+image in-process (ts::PeImage oracles) and to the port alike, logging interface, method, arguments (pointers
+normalized to object ids) and results, so one log format compares both.

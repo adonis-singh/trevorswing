@@ -1,6 +1,7 @@
 // Intact native mode4 wrappers with explicit controlled OS responses; runtime provider is separate.
 #include "msm2_heap.h"
 #include "msm2_settings_host.h"
+#include "msm2/installed_image.h"
 #include "pe.h"
 #include <array>
 #include <cstdio>
@@ -70,7 +71,16 @@ int main() {
             {0x3131510,0x13},{0x3131540,0x6a},{0x3131500,3},{0x3131530,3}}};
         std::vector<std::vector<uint8_t>> originalBodies;
         for(const auto [rva,length]:bodies)originalBodies.emplace_back(exe.at(rva),exe.at(rva)+length);
-        auto callback=[&](uint32_t rva){return reinterpret_cast<void*>(exe.base+rva);};
+        // The host's module image is relocated (its own base); the exe runs at its preferred base. Identities and
+        // installed pointers compare after mapping exe-image addresses to the host's.
+        auto callback=[&](uint32_t rva){return reinterpret_cast<void*>(host.image().imageBase()+rva);};
+        auto rebase=[&](msm2::settings::Heap value) {
+            for(size_t i=0;i+8<=sizeof value.b;i+=8) {
+                uint64_t v;std::memcpy(&v,value.b+i,8);
+                if(v>=exe.base&&v-exe.base<host.image().imageBytes()) {v=v-exe.base+host.image().imageBase();std::memcpy(value.b+i,&v,8);}
+            }
+            return value;
+        };
         msm2::settings::Heap heap;
         bool missing=false;
         try {runtime.Initialize(callback(0x3131440),heap,nullptr,1,0,0,0);}catch(const std::logic_error&) {missing=true;}
@@ -86,7 +96,8 @@ int main() {
             const uint64_t bytes=trial%5?Random():std::array<uint64_t,5>{0,1,0xffff,0x100000,0x100001}[(trial/5)%5];
             void* memory=provider.allocations.data()+(trial%8)*16;
             auto check=[&](const msm2::settings::Heap& expected,const std::vector<Event>& events) {
-                Require(!std::memcmp(&heap,&expected,sizeof heap),"whole mode4 heap state differs");
+                const auto relocated=rebase(expected);
+                Require(!std::memcmp(&heap,&relocated,sizeof heap),"whole mode4 heap state differs");
                 Require(provider.events==events,"raw private-heap service arguments/order differ");
             };
             auto old=heap;provider.events.clear();const bool originalInit=init(&heap,memory,bytes);
@@ -98,7 +109,7 @@ int main() {
             check(expected,events);
 
             heap=old;Write(heap.b,exe.at(0xa019d90));provider.events.clear();destroy(&heap);
-            expected=heap;events=provider.events;heap=old;Write(heap.b,exe.at(0xa019d90));provider.events.clear();
+            expected=heap;events=provider.events;heap=old;Write(heap.b,host.moduleData(0xa019d90,0x80));provider.events.clear();
             runtime.destroyBackend(heap);check(expected,events);
 
             heap=old;provider.events.clear();void* originalAllocation=allocate(&heap,bytes,nullptr,Random());
@@ -118,7 +129,7 @@ int main() {
             heap=old;snapshot(&heap,originalOutput.data());expected=heap;heap=old;
             runtime.Snapshot(callback(0x3131540),heap,output);
             Require(!std::memcmp(output.data(),originalOutput.data(),output.size()),"whole mode4 Snapshot incl untouched padding");
-            Require(!std::memcmp(&heap,&expected,sizeof heap),"Snapshot heap writes");
+            {const auto relocated=rebase(expected);Require(!std::memcmp(&heap,&relocated,sizeof heap),"Snapshot heap writes");}
             Require(runtime.BackendContains(callback(0x3131500),heap,memory)==contains(&heap,memory),"native mode4 Contains false root");
             Require(runtime.Reserve(callback(0x3131530),memory)==reserve(memory),"native mode4 zero Reserve root");
         }

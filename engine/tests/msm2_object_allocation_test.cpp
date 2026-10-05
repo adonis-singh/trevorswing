@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -51,7 +52,9 @@ int main(){try {
  //The native oracle borrows this same actual authored container, not a chosen limit or captured manager.
  std::memcpy(exe.at(0xc1c4858),parsed.memory().b,sizeof memory.b);
  initialize(exe.at(0x2a6bcc0));
- Require(std::memcmp(exe.at(0xc1b0e40),host.objectStatistics().b,sizeof host.objectStatistics().b)==0,"actual post-parse statistics startup differs");
+ {std::vector<uint8_t> expected(exe.at(0xc1b0e40),exe.at(0xc1b0e40)+sizeof host.objectStatistics().b);
+  ts::Rebase(expected.data(),expected.size(),exe.base,host.image().imageBase(),host.image().imageBytes());
+  Require(std::memcmp(expected.data(),host.objectStatistics().b,expected.size())==0,"actual post-parse statistics startup differs");}
  const auto bounds=host.image().bytes(0x8ce1380,16);const uint64_t templateAddress=Read<uint64_t>(bounds.data());
  const auto copied=host.image().bytes(host.image().rva(templateAddress),0xb9);
  std::array<uint8_t,0x180> tls{};std::memcpy(tls.data(),copied.data(),copied.size());
@@ -70,15 +73,15 @@ int main(){try {
   Require(Read<void*>(prefix)==prefix,"real CRT prefix must point to its own base");
   Require(Read<uint64_t>(prefix,8)==Read<uint64_t>(static_cast<uint8_t*>(original[i])-16,8),"real suppression/prefix size differs");
   if(bytes){std::memset(allocations[i],int(i),size_t(bytes));Require(static_cast<uint8_t*>(allocations[i])[bytes-1]==uint8_t(i),"real CRT payload missing");}
-  Require(std::memcmp(exe.at(0xc1b0e40),host.objectStatistics().b,sizeof host.objectStatistics().b)==0,"real allocation statistics differ");
+  {std::vector<uint8_t> e(exe.at(0xc1b0e40),exe.at(0xc1b0e40)+sizeof host.objectStatistics().b);ts::Rebase(e.data(),e.size(),exe.base,host.image().imageBase(),host.image().imageBytes());Require(std::memcmp(e.data(),host.objectStatistics().b,e.size())==0,"real allocation statistics differ");}
   physicalBytes+=bytes;
  }
  for(unsigned i=0;i<allocations.size();++i) {
   const unsigned index=(i*17)%allocations.size();release(original[index]);host.releaseObject(allocations[index]);
-  Require(std::memcmp(exe.at(0xc1b0e40),host.objectStatistics().b,sizeof host.objectStatistics().b)==0,"real release statistics differ");
+  {std::vector<uint8_t> e(exe.at(0xc1b0e40),exe.at(0xc1b0e40)+sizeof host.objectStatistics().b);ts::Rebase(e.data(),e.size(),exe.base,host.image().imageBase(),host.image().imageBytes());Require(std::memcmp(e.data(),host.objectStatistics().b,e.size())==0,"real release statistics differ");}
  }
  release(nullptr);host.releaseObject(nullptr);
- Require(std::memcmp(exe.at(0xc1b0e40),host.objectStatistics().b,sizeof host.objectStatistics().b)==0,"real NULL release statistics differ");
+ {std::vector<uint8_t> e(exe.at(0xc1b0e40),exe.at(0xc1b0e40)+sizeof host.objectStatistics().b);ts::Rebase(e.data(),e.size(),exe.base,host.image().imageBase(),host.image().imageBytes());Require(std::memcmp(e.data(),host.objectStatistics().b,e.size())==0,"real NULL release statistics differ");}
  //A second physical C++ thread gets its own module slot from the installed TLS template.
  bool workerPass=false;std::thread worker([&]{workerPass=host.trackingSuppressed()==tls[0xb8];});worker.join();
  Require(workerPass,"worker TLS does not use the installed suppression template");

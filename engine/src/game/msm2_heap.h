@@ -42,15 +42,15 @@ struct Msm2HeapServices {
 };
 class Msm2Heap final : public msm2::settings::ConfiguredHeapEnv,public msm2::settings::HeapReallocationEnv {
 public:
-    // Copies only installed metadata/static initial state. Borrowed backing and
-    // services, and this owned callback table, must outlive every initialized heap.
-    Msm2Heap(msm2::assets::InstalledImage&,Msm2Memory&,Msm2HeapServices&);
+    // limitedMode/failed: the module statics a019448 (backend mode limit) and c1b1290 (allocation failure byte).
+    // Borrowed statics, backing and services outlive every initialized heap.
+    Msm2Heap(msm2::assets::InstalledImage&,uint32_t& limitedMode,uint8_t& failed,Msm2Memory&,Msm2HeapServices&);
     ~Msm2Heap();
     Msm2Heap(const Msm2Heap&)=delete;
     Msm2Heap& operator=(const Msm2Heap&)=delete;
     msm2::settings::HeapState heapState() const;
     msm2::settings::HeapAllocationState allocationState();
-    uint32_t& limitedMode();  // Actual live a019448, initialized from installed data.
+    uint32_t& limitedMode();  // a019448
     void setBudgetProvider(std::function<uint64_t(const char*)>);
     void bindPools(Msm2HeapPoolServices&); // One live startup owner, released after its heaps/pools.
     void unbindPools(Msm2HeapPoolServices&);

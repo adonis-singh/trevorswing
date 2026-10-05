@@ -32,18 +32,23 @@ bool HasLimit(const msm2::settings::SystemMemorySettings& memory,const char* nam
     return false;
 }
 }
+template<class T> T& Module(Msm2SettingsHost& host,uint32_t rva) {return *reinterpret_cast<T*>(host.moduleData(rva,sizeof(T)));}
 struct Msm2ActorHeaps::Impl final : Msm2HeapPoolServices,Msm2PrivateHeapServices,msm2::pool::Env {
     Msm2SettingsHost& host;
     PlatformHeap privateHeaps;
     uint64_t pageBytes,largePageBytes,poolGranularity;
     std::string unknownName,initName,dynamicName,assetBudgetName,smallAssetName,largeAssetName;
-    msm2::settings::LinearHeap permanentHeader;
+    // The module's statics at their rvas in the module image.
+    msm2::settings::LinearHeap& permanentHeader;  //9f162e0
     Msm2Permanent permanent;
-    msm2::settings::Heap dynamic;
-    msm2::settings::Heap smallAssets,largeAssets;
-    msm2::pool::Header pool;
-    uint64_t assetThreshold,assetBegin,assetEnd;
-    uint32_t assetFailures;
+    msm2::settings::Heap& dynamic;  //bd523b0
+    msm2::settings::Heap& smallAssets;  //bd519d0
+    msm2::settings::Heap& largeAssets;  //bd51ec0
+    msm2::pool::Header& pool;  //bd52d90
+    uint64_t& assetThreshold;  //bd519c8
+    uint64_t& assetBegin;  //bd52898
+    uint64_t& assetEnd;  //bd52d88
+    uint32_t& assetFailures;  //bd519c4
     bool attempted=false,ready=false,poolInitialized=false;
     bool assetsAttempted=false,assetsReady=false;
     explicit Impl(Msm2SettingsHost& runtime)
@@ -54,15 +59,15 @@ struct Msm2ActorHeaps::Impl final : Msm2HeapPoolServices,Msm2PrivateHeapServices
          initName(InstalledName(host.image(),0x52f5450)),dynamicName(InstalledName(host.image(),0x5d44960)),
          assetBudgetName(InstalledName(host.image(),0x5d449e0)),
          smallAssetName(InstalledName(host.image(),0x5d449f0)),largeAssetName(InstalledName(host.image(),0x5d44a00)),
-         permanentHeader(Installed<msm2::settings::LinearHeap>(host.image(),0x9f162e0)),
+         permanentHeader(Module<msm2::settings::LinearHeap>(host,0x9f162e0)),
          permanent(permanentHeader,{pageBytes,largePageBytes,unknownName.c_str()},host.memory()),
-         dynamic(Installed<msm2::settings::Heap>(host.image(),0xbd523b0)),
-         smallAssets(Installed<msm2::settings::Heap>(host.image(),0xbd519d0)),
-         largeAssets(Installed<msm2::settings::Heap>(host.image(),0xbd51ec0)),
-         pool(Installed<msm2::pool::Header>(host.image(),0xbd52d90)),
-         assetThreshold(Installed<uint64_t>(host.image(),0xbd519c8)),
-         assetBegin(Installed<uint64_t>(host.image(),0xbd52898)),assetEnd(Installed<uint64_t>(host.image(),0xbd52d88)),
-         assetFailures(Installed<uint32_t>(host.image(),0xbd519c4)) {
+         dynamic(Module<msm2::settings::Heap>(host,0xbd523b0)),
+         smallAssets(Module<msm2::settings::Heap>(host,0xbd519d0)),
+         largeAssets(Module<msm2::settings::Heap>(host,0xbd51ec0)),
+         pool(Module<msm2::pool::Header>(host,0xbd52d90)),
+         assetThreshold(Module<uint64_t>(host,0xbd519c8)),
+         assetBegin(Module<uint64_t>(host,0xbd52898)),assetEnd(Module<uint64_t>(host,0xbd52d88)),
+         assetFailures(Module<uint32_t>(host,0xbd519c4)) {
         host.settings().allocator(); // Actual parsed startup is mandatory before heap production.
         host.heap().construct(dynamic);
         host.heap().construct(smallAssets);host.heap().construct(largeAssets);

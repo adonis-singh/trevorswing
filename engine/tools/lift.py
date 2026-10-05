@@ -61,6 +61,8 @@ trees whose static initializers store .rdata addresses next to the exe's own. An
 rewrote on the stack (GTA's protection guards) is popped and jumped to through liftDispatch, which ends the caller.
 --guard-stack: retain the native ordered push/lea/xchg writes below the entry stack in disguised jumps;
 registers and flags stay unchanged. Default emission remains unchanged; unsupported forms stop explicitly.
+--import-host: a call through an import slot without --icall statement that is not a translated CRT function is
+liftImport(c, slot, entry_rsp), which the host defines (the platform's implementation of that import, by slot).
 --text-pool: a qword the code loads from .text (the constant pools of GTA's obfuscated code) that is a code address
 lifts the function there too, for liftDispatch.
 --stop INSN: the function returns at the instruction INSN (not run, nor what only it reaches), for an entry run up to
@@ -118,6 +120,7 @@ class VexInsn:
 
     def __init__(self, mnemonic, operands, i):
         self.mnemonic, self.operands, self.address, self.size, self.op_str = mnemonic, operands, i.address, i.size, i.op_str
+        self.id = None  # never RET; Lifter.one dispatches a VexInsn by mnemonic
 
     def group(self, g):
         return False
@@ -1586,7 +1589,7 @@ class Lifter:
             return
         legacy = VexInsn(m, ops, i)
         # Immediate extraction/shuffle has no vvvv source; retain destination, SIMD source and selector.
-        if len(ops) == 2 or m in ("pshufd", "pshuflw", "pshufhw", "pextrb", "pextrw", "pextrd", "pextrq", "extractps"):
+        if len(ops) <= 2 or m in ("pshufd", "pshuflw", "pshufhw", "pextrb", "pextrw", "pextrd", "pextrq", "extractps"):
             self.one(legacy)
             return
         d, a = ops[0], ops[1]
@@ -1625,6 +1628,8 @@ class Lifter:
             return ("{ const uint64_t cmp = liftCode(g[9]); liftQsort(g[1], g[2], g[8], [&](uint64_t a, uint64_t b) { "
                     f"g[1] = a; g[2] = b; switch (cmp) {{ {cases} default: liftBadTarget({rva:#x}, cmp); }} "
                     "return static_cast<int32_t>(g[0]); }); }")
+        if name not in CRT and self.prog.import_host and name is not None:
+            return self.host_statement(f"liftImport(c, {slot:#x}, {{entry_rsp}});", tail)
         if name not in CRT:
             raise SystemExit(f"call through import slot 0x{slot:x} ({name}) at 0x{rva:x} has no --icall statement")
         # A JMP shares the caller's return slot; a CALL pushed one below the current RSP.
@@ -1681,7 +1686,7 @@ def main():
     k = 3
     while k < len(args):
         flag = args[k]
-        if flag in ("--follow", "--check", "--open-sites", "--vtables-global", "--rdata-global", "--return-rewrites", "--guard-stack",
+        if flag in ("--follow", "--check", "--open-sites", "--import-host", "--vtables-global", "--rdata-global", "--return-rewrites", "--guard-stack",
                     "--text-pool"):
             setattr(prog, flag[2:].replace("-", "_"), True)
             k += 1
@@ -1895,6 +1900,7 @@ class Program:
         self.return_rewrites = False  # --return-rewrites: a call whose return address was rewritten jumps there
         self.guard_stack = False  # --guard-stack: retain ordered push/lea/xchg stack writes in disguised jumps
         self.text_pool = False  # --text-pool: a code address the code loads from .text lifts that function too
+        self.import_host = False  # --import-host: an import without --icall (not a CRT function) is liftImport
         self.check = False  # --check: report every function that does not translate, then fail
         self.caller, self.current = {}, None
 
