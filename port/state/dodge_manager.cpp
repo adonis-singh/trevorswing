@@ -254,6 +254,20 @@ void DodgeManagerContinue(DodgeManager& m, double now, DodgeManagerEnv& env) {
   set(m, 0x1cf0, 0.001f);
 }
 
+void DodgeManagerCooldown(DodgeManager& m, float dt, const DodgeCooldownState& state) {
+  const sf t = dt;
+  const auto down = [&](size_t off) {
+    const sf v = get<float>(m, off);
+    set(m, off, (v > t || !(t >= sf(0.0f))) ? float(v - t) : 0.0f);
+  };
+  if (!(sf(get<float>(m, 0x1cf4)) > sf(0.0f))) return;
+  down(0x1cf4);
+  down(0x1cf8);
+  if (get<uint32_t>(m, 0x1d30) == 9 || state.fall || state.melee) return;
+  if (state.swing && !(sf(0.0001f) > sf(get<float>(m, 0x1cf8)))) return;
+  set<uint64_t>(m, 0x1cf4, 0);
+}
+
 Vec3 DodgeManagerDirectionHint(const DodgeManager& m) { return get<Vec3>(m, 0x1d3c); }
 
 Vec3 DodgeManagerDirection(const DodgeManager& m, const Vec3& dir, DodgeManagerEnv& env) {

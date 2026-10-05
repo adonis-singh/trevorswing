@@ -32,6 +32,7 @@ struct Context {
 } c;
 void need(bool ok) { if (!ok) std::abort(); }
 template<class T> void put(void* p, const T& v) { std::memcpy(p, &v, sizeof v); }
+uint32_t get32(const uint8_t* p) { uint32_t v; std::memcpy(&v, p, 4); return v; }
 template<class T> void append(const T& v) {
   const auto* p = reinterpret_cast<const uint8_t*>(&v);
   c.log[c.side].insert(c.log[c.side].end(), p, p + sizeof v);
@@ -316,6 +317,61 @@ void decisionCases(ts::Oracle& oracle, const uint8_t* nativeDecision, uint64_t& 
               (unsigned long long)dc.counterKinds[0], (unsigned long long)dc.counterKinds[1],
               (unsigned long long)dc.counterKinds[2]);
 }
+// 0x108dde0's air dodge cooldown block: the native update with every later callee a no-op and the manager's later
+// timers set so their branches skip; only +0x1cf4 / +0x1cf8 are compared.
+struct CooldownCase {
+  int cls;  // 0 none, 1 Fall, 2 MeleeAir, 3 MeleeTweakSync, 4 Swing, 5 another state
+  uint64_t cases = 0, cleared = 0, kept = 0, counted = 0;
+} cc;
+MSABI bool isA(const void* cls, const void* base) {
+  const auto& exe = ts::Oracle::get().exe;
+  need(cls == exe.at(0xb000000 + uint32_t(cc.cls)));
+  const uint32_t want[] = {0, 0xb244ea0, 0xb23ada0, 0xb23c3e0, 0xb24b740, 0};
+  return want[cc.cls] && base == exe.at(want[cc.cls]);
+}
+MSABI void noop(void*) {}
+void cooldownCases(ts::Oracle& oracle, uint64_t& checked, uint64_t& failed) {
+  oracle.exe.patch_jump(0x29ba530, reinterpret_cast<const void*>(isA));
+  for (uint32_t f : {0x108cb90u, 0x108b1f0u, 0x108c620u, 0x108ceb0u})
+    oracle.exe.patch_jump(f, reinterpret_cast<const void*>(noop));
+  using Update = void (MSABI *)(void*, float);
+  for (uint32_t test = 0; test < 200000; ++test) {
+    DodgeManager m{};
+    for (size_t i = 0; i < sizeof m.b; i += 8) put(m.b + i, next());
+    put(m.b + 0x1cf4, next() & 3 ? std::bit_cast<float>(uint32_t(next() % 0x40400000)) : value());
+    put(m.b + 0x1cf8, next() & 3 ? std::bit_cast<float>(uint32_t(next() % 0x40400000)) : value());
+    put(m.b + 0x1d30, next() & 3 ? uint32_t(next() % 0x20) : uint32_t(9));
+    m.b[0x1d94] = 1;                        // skips the 0x108de03 component lookup
+    m.b[0x1d98] = (m.b[0x1d98] & ~4) | 2;   // skips the 0x2daf300 and component branches
+    put(m.b + 0x1ce8, 0.0f);
+    put(m.b + 0x1cfc, -1.0f);
+    put(m.b + 0x1cf0, 0.0f);
+    put(m.b + 0x1d88, 0.0f);
+    put(m.b + 0x1d90, 0.0f);
+    cc.cls = int(next() % 6);
+    const void* cls = cc.cls ? oracle.exe.at(0xb000000 + uint32_t(cc.cls)) : nullptr;
+    put(oracle.exe.at(0xb223c48), cls);
+    float dt = next() & 7 ? std::bit_cast<float>(uint32_t(next() % 0x3e800000)) : value();
+    if (!(next() & 7)) {  // the Swing threshold exactly
+      dt = 0.0f;
+      put(m.b + 0x1cf8, 0.0001f);
+    }
+    const DodgeCooldownState state{cc.cls == 1, cc.cls == 2 || cc.cls == 3, cc.cls == 4};
+    DodgeManager port = m;
+    DodgeManagerCooldown(port, dt, state);
+    oracle.fn<Update>(0x108dde0)(&m, dt);
+    ++checked;
+    ++cc.cases;
+    if (std::memcmp(port.b + 0x1cf4, m.b + 0x1cf4, 8) != 0 && failed++ < 8)
+      std::printf("FAIL cooldown case%u class%d\n", test, cc.cls);
+    float before;
+    std::memcpy(&before, m.b + 0x1cf4, 4);
+    if (get32(m.b + 0x1cf4) == 0 && get32(m.b + 0x1cf8) == 0) ++cc.cleared; else ++cc.kept;
+    (void)before;
+  }
+  std::printf("cooldown: %llu cases, %llu cleared, %llu kept\n", (unsigned long long)cc.cases,
+              (unsigned long long)cc.cleared, (unsigned long long)cc.kept);
+}
 }  // namespace
 
 int main() {
@@ -425,6 +481,7 @@ int main() {
     }
   }
   decisionCases(oracle, nativeDecision, checked, failed);
+  cooldownCases(oracle, checked, failed);
   std::printf("dodge_manager_oracle: %llu checks/%llu mismatches; continues%llu fxStops%llu targetQueries%llu starts%llu directionNotifies%llu cooldowns%llu\n",
       (unsigned long long)checked, (unsigned long long)failed, (unsigned long long)c.continues,
       (unsigned long long)c.fxStops, (unsigned long long)c.targetQueries, (unsigned long long)c.starts,
