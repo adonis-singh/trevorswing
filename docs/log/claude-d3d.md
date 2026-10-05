@@ -68,16 +68,74 @@ swapchain on a hidden window of a live compositor works only without vsync (FIFO
 hidden surface's frames). The headless path is the shipped game's: run under `gamescope --backend headless -W 1920 -H 1080
 -r 60` (SDL x11 driver on gamescope's Xwayland); presents with vsync work there.
 
+## Recording shim (engine/include/tse/d3d12_recorder.h; targets tse_d3d12_recorder, tse_d3d12_msabi)
+
+`tse::d3d12::Recorder(real, vtables)` sits between a caller and a real implementation (normally `Host()`): every object
+it hands out is a recording object (a vtable + the real object) that writes one line per call and forwards to the real
+object, with the recording objects among the inputs replaced by the real ones (also inside structs: barriers, copy
+locations, pipeline descs, the pipeline state stream). Line format (from d3d12_recorder_test):
+
+    t1 CreateDXGIFactory2(flags=0, riid=IDXGIFactory6) -> factory=IDXGIFactory#1 = 0x00000000
+    t1 ID3D12Device#4.CreateConstantBufferView(desc={BufferLocation=ID3D12Resource#12+0,SizeInBytes=256}, descriptor=ID3D12DescriptorHeap#11[1])
+    t1 ID3D12Resource#12.Unmap(sub_resource=0, written_range={Begin=16,End=48}, written=x"303336...8a8d")
+    t1 ID3D12Fence#8.SetEventOnCompletion(value=1, event=handle#1) = 0x00000000
+
+Thread (first-seen order), object and method or export, arguments in order (structs field by field, enums by name,
+floats with 9/17 significant digits, unions by their discriminant), then " -> " outputs and returned objects, " = "
+result. Run-independent names: objects "<interface>#n" by first appearance (named by the first interface of their chain:
+an ID3D12GraphicsCommandList is "ID3D12CommandList#n"), "handle#n", "hwnd#n", "hmonitor#n", descriptor handles
+"<heap>[index]", GPU virtual addresses "<buffer>+offset", mapped memory "mapped(<resource>,sub)"; Unmap writes the bytes
+written (the written range, or the whole buffer when the range is null); blobs up to 64 bytes in hex, longer ones as size
++ FNV-1a 64. The same calls give the same lines.
+
+The interface code is generated at build time from the same headers (engine/tools/d3d12/gen_recorder.py, libclang from
+the clang package): 119 interfaces in 51 families (a recording object's vtable is its family's most derived interface),
+446 methods, 171 struct printers, 120 enums. Pointer arguments are read by rules (counts beside arrays, explicit
+METHOD_RULES/FIELD_RULES/UNION_RULES); a method whose arguments are not described stops the process with its name when
+called (build/engine/d3d12-recorder/recorder_report.txt lists them): raytracing (CreateStateObject, AddToStateObject,
+GetRaytracingAccelerationStructurePrebuildInfo, Build/EmitRaytracingAccelerationStructure*), UpdateTileMappings, meta
+commands, WriteToSubresource/ReadFromSubresource, SetPrivateDataInterface, shader cache sessions, pipeline library
+Serialize, debug-device parameters, DXGI device residency/offer. Not seen by the recorder: CPU writes into memory that
+stays mapped (only Unmap shows writes). Values that depend on timing (GetCompletedValue, GetClockCalibration,
+QueryVideoMemoryInfo, frame statistics) differ between runs by nature.
+
+Use in oracles (one Recorder at a time; it must outlive the objects):
+
+    // port side: the ported code takes its tse::d3d12::Api from the recorder
+    { tse::d3d12::Recorder r(tse::d3d12::Host(), tse::d3d12::NativeVtables()); RunPort(r.api()); port = r.lines(); }
+    // exe side: the oracle's GetProcAddress(d3d12.dll/dxgi.dll, name) boundary returns tse::d3d12::MsAbiExport(name);
+    // the exe then calls the recording objects' Microsoft x64 vtables
+    { tse::d3d12::Recorder r(tse::d3d12::Host(), tse::d3d12::MsAbiVtables()); RunExe(); exe = r.lines(); }
+    // compare exe and port line by line
+
+Both sides run on the same real implementation, so the answers they get are identical and the logs differ only where
+the calls do. The exe side needs the same platform values as the port (an SDL_Window* with SDL_WINDOW_VULKAN where the
+exe's CreateWindow boundary returns its HWND, eventfds where its CreateEventW boundary returns event handles).
+Spider-Man2.exe does not import d3d12.dll/dxgi.dll statically: it resolves D3D12CreateDevice, CreateDXGIFactory/1/2,
+D3D12SerializeRootSignature, D3D12SerializeVersionedRootSignature and D3D12EnableExperimentalFeatures by name (the
+strings are in the exe; sl.interposer.dll (Streamline) is also named), and exports D3D12SDKVersion/D3D12SDKPath (Agility
+SDK). The IIDs it holds include ID3D12Device..Device9, GraphicsCommandList..5, IDXGIFactory6, IDXGIAdapter4,
+IDXGIOutput6, IDXGISwapChain4 (data/scratch/claude-d3d/iidscan.py).
+
 ## Tests
 
-- d3d12_provider_test (ctest, via tests/d3d12_provider_test.sh inside gamescope headless): factory/adapter/outputs
+- d3d12_provider_test (ctest, via tests/gamescope_test.sh inside gamescope headless): factory/adapter/outputs
   checked against Vulkan's physical device (name, PCI ids), D3D12CreateDevice on that adapter (device LUID = adapter LUID),
   feature queries, committed texture upload + read back (byte exact), a heap with a placed texture and a placed buffer
   (uploads read back byte exact), a 3-buffer FLIP_DISCARD swapchain: 6 frames cleared, read back exactly and presented
   with sync interval 1. Pass (1.2 s).
+- d3d12_recorder_test (ctest, inside gamescope headless): one session of 84 calls (factory, adapter, output, mode list,
+  device, QueryInterface, feature query, queue/allocator/list/fence, SetName, D3D12SerializeRootSignature + blob +
+  CreateRootSignature, shader-visible descriptor heap, CBV on a mapped upload buffer's GPU address, heap + placed
+  texture filled by CopyTextureRegion, SRV, root signature/CBV/table bindings, swapchain on the window, RTV, clear,
+  barriers, ExecuteCommandLists, Present, fence wait on an eventfd, read back, Release of everything) recorded through
+  native calls, again, and through the Microsoft x64 entry points (vtable slots and MsAbiExport, as the exe calls):
+  all three logs identical line by line, chosen lines as expected. Pass (1.9 s).
 - mingw: the engine is Linux-only (CMakeLists: `if(NOT CMAKE_CROSSCOMPILING) add_subdirectory(engine)`), so tse_d3d12 is
   not built there; on Windows the provider would be the system's d3d12.dll/dxgi.dll.
 
-## Next
+## Open
 
-The recording shim (every call, arguments, results, for the exe-side and port-side oracles).
+- Raytracing and the other methods above are not recorded yet; each needs its argument rules when MSM2 reaches it.
+- Interop between the engine's Vulkan renderer and the D3D12 device (one composed frame): not built.
+- mingw: the engine is not built there (above).

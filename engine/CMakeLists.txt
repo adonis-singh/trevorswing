@@ -762,6 +762,8 @@ target_include_directories(msm2_jobs_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/sw
 target_link_libraries(msm2_jobs_test PRIVATE tse_msm2_jobs)
 add_test(NAME msm2_jobs_test COMMAND msm2_jobs_test)
 
+
+
 # D3D12/DXGI: the platform boundary under MSM2's ported graphics code (include/tse/d3d12.h, docs/log/claude-d3d.md).
 # Provider: vkd3d-proton and DXVK built natively by third_party/d3d12-native/build.sh. Headers: mingw-w64 14's d3d12.h
 # (ID3D12Device10, GraphicsCommandList7) over DXVK's native Windows shim and DXGI 1.6 headers.
@@ -787,4 +789,26 @@ target_compile_definitions(tse_d3d12 PRIVATE TSE_DXVK_DXGI="${TSE_DXVK_NATIVE}/l
 target_link_libraries(tse_d3d12 PUBLIC ${CMAKE_DL_LIBS})
 add_executable(d3d12_provider_test tests/d3d12_provider_test.cpp)
 target_link_libraries(d3d12_provider_test PRIVATE tse_d3d12 SDL3::SDL3 Vulkan::Vulkan)
-add_test(NAME d3d12_provider_test COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/d3d12_provider_test.sh $<TARGET_FILE:d3d12_provider_test>)
+add_test(NAME d3d12_provider_test COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/gamescope_test.sh $<TARGET_FILE:d3d12_provider_test>)
+# Recording shim for oracles (include/tse/d3d12_recorder.h). Its per-method code, printers and vtables are generated from
+# the same headers by tools/d3d12/gen_recorder.py (libclang); recorder_report.txt lists the methods it does not record.
+execute_process(COMMAND ${CMAKE_CXX_COMPILER} -print-resource-dir OUTPUT_VARIABLE TSE_CLANG_RESOURCE_DIR OUTPUT_STRIP_TRAILING_WHITESPACE)
+set(TSE_D3D12_GEN ${CMAKE_CURRENT_BINARY_DIR}/d3d12-recorder)
+add_custom_command(
+  OUTPUT ${TSE_D3D12_GEN}/recorder_gen.h ${TSE_D3D12_GEN}/recorder_gen.cpp ${TSE_D3D12_GEN}/recorder_msabi.cpp ${TSE_D3D12_GEN}/recorder_report.txt
+  COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/d3d12/gen_recorder.py ${TSE_D3D12_GEN} ${CMAKE_CURRENT_SOURCE_DIR}/include/tse/d3d12.h
+          -isystem ${TSE_CLANG_RESOURCE_DIR}/include -I${TSE_D3D12_INCLUDE} -I${TSE_DXVK_NATIVE}/include/dxvk
+  DEPENDS tools/d3d12/gen_recorder.py include/tse/d3d12.h ${TSE_D3D12_INCLUDE}/d3d12.h
+  COMMENT "gen_recorder.py")
+add_library(tse_d3d12_recorder STATIC src/d3d12/recorder.cpp ${TSE_D3D12_GEN}/recorder_gen.cpp)
+# Methods the recorder stops at keep their parameters unused.
+set_source_files_properties(${TSE_D3D12_GEN}/recorder_gen.cpp ${TSE_D3D12_GEN}/recorder_msabi.cpp PROPERTIES COMPILE_OPTIONS -Wno-unused-parameter)
+target_include_directories(tse_d3d12_recorder PRIVATE src/d3d12 ${TSE_D3D12_GEN})
+target_link_libraries(tse_d3d12_recorder PUBLIC tse_d3d12)
+# The Microsoft x64 entry points (oracles running Spider-Man2.exe's code; x86-64 only).
+add_library(tse_d3d12_msabi STATIC src/d3d12/recorder_msabi_exports.cpp ${TSE_D3D12_GEN}/recorder_msabi.cpp)
+target_include_directories(tse_d3d12_msabi PRIVATE src/d3d12 ${TSE_D3D12_GEN})
+target_link_libraries(tse_d3d12_msabi PUBLIC tse_d3d12_recorder)
+add_executable(d3d12_recorder_test tests/d3d12_recorder_test.cpp)
+target_link_libraries(d3d12_recorder_test PRIVATE tse_d3d12_msabi SDL3::SDL3)
+add_test(NAME d3d12_recorder_test COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/gamescope_test.sh $<TARGET_FILE:d3d12_recorder_test>)

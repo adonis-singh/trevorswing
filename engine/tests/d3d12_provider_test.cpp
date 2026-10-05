@@ -2,7 +2,7 @@
 // Vulkan's own physical device), a D3D12 device on that adapter, committed and placed resources, texture and buffer uploads
 // read back, and a DXGI swapchain on a hidden SDL window whose cleared back buffers are read back and presented with vsync.
 // Usage: d3d12_provider_test <SDL video driver> [result file]. ctest runs it headless inside gamescope --backend headless
-// (d3d12_provider_test.sh), the compositor the harness runs the shipped game in: NVIDIA cannot present to a
+// (tests/gamescope_test.sh), the compositor the harness runs the shipped game in: NVIDIA cannot present to a
 // VK_EXT_headless_surface, so SDL's "offscreen" driver has no DXGI swapchain.
 #include "tse/d3d12.h"
 
