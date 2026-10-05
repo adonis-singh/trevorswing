@@ -100,6 +100,20 @@ uint32_t skinned(const msm2::assets::Model& model, const WebRopes::Cone& c, floa
     return n;
 }
 
+// The posed cone's bounds (0x2cf6450 publishes them from the pose): a sphere at the frame's origin over the model's
+// bounds sphere and every joint, against the view's planes (0x2c6e280), as MSM2's renderer culls the instance.
+bool coneInView(const msm2::assets::Model& model, const WebRopes::Cone& c, const WebView& view) {
+    const Vec3 o{c.frame.r[3].x, c.frame.r[3].y, c.frame.r[3].z};
+    const auto& b = model.boundsSphere;
+    float radius = std::sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]) + b[3];
+    for (const Mat4& j : c.joints) {
+        const Mat4 w = msm2::Mul(j, c.frame);
+        const Vec3 d{w.r[3].x - o.x, w.r[3].y - o.y, w.r[3].z - o.z};
+        radius = std::fmax(radius, std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z) + b[3]);
+    }
+    return msm2::SplineSphereInFrustum(view.planes, o, radius);
+}
+
 std::array<float, 4> plane(Vec3 n, Vec3 at) { return {n.x, n.y, n.z, -(n.x * at.x + n.y * at.y + n.z * at.z)}; }
 
 }  // namespace
@@ -130,7 +144,8 @@ WebLineBuilt WebMesh::build(const wl::Rope& r, uint32_t seed, const WebView& vie
     const msm2::SplineTube t = msm2::BuildRopeTube(r.pts, n, r.width, r.f870, linear);
     if (t.rings == 0) return line;
     line.tubeTris = mesh(t.verts.data(), t.idx.data(), t.idx.size(), t.center, t.scale, nullptr, dissolve, tris);
-    if (cone && r.splat_state >= 3) line.coneTris = skinned(look_.cone, *cone, dissolve, tris);
+    if (cone && r.splat_state >= 3 && coneInView(look_.cone, *cone, view))
+        line.coneTris = skinned(look_.cone, *cone, dissolve, tris);
     if (r.f8a0 == 0) return line;
     if (r.f8a0 != look_.knotModels.size()) throw std::logic_error("web mesh: rope knot count is not the loaded list's");
 

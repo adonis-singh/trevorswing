@@ -156,7 +156,7 @@ struct Scene {
             knots += int(l.knots);
             const WebRopes::Cone* cone = w.cone(r.splat);
             check(cone != nullptr, "rope has its end cone", name, frame);
-            check((l.coneTris > 0) == (cone && r.splat_state >= 3), "cone drawn once placed", name, frame);
+            check(l.coneTris == 0 || (cone && r.splat_state >= 3), "cone drawn once placed", name, frame);
             if (l.coneTris) ++cones;
             if (r.splat_state == 6) {
                 ++settled;
@@ -178,9 +178,11 @@ struct Scene {
         for (const wl::Rope* r : live) {
             bool behind = true;
             for (int i = 0; i < r->count; i++) behind &= r->pts[i].z > back.r[3].z + 0.5f;
-            if (behind)
-                culledKnots +=
-                    int(mesh.build(*r, uint32_t(reinterpret_cast<uintptr_t>(r->pts) % 65535), away, nullptr, scratch).knots);
+            if (behind) {
+                const WebLineBuilt l =
+                    mesh.build(*r, uint32_t(reinterpret_cast<uintptr_t>(r->pts) % 65535), away, w.cone(r->splat), scratch);
+                culledKnots += int(l.knots) + int(l.coneTris);
+            }
         }
         ++frame;
     }
@@ -189,7 +191,7 @@ struct Scene {
 void report(const Scene& s, int wantLines) {
     check(s.maxLines == wantLines, "lines at once", s.name, s.frame);
     check(s.knots > 0, "knots placed", s.name, s.frame);
-    check(s.culledKnots == 0, "no knots behind the camera", s.name, s.frame);
+    check(s.culledKnots == 0, "no knots or cones behind the camera", s.name, s.frame);
     check(s.dissolved, "released line dissolves", s.name, s.frame);
     check(s.cones > 0 && s.settled > 0, "cones drawn and settled", s.name, s.frame);
     std::printf("%s: %d frames, at most %d lines, %d knots, %d cone frames (%d settled)\n", s.name, s.frame, s.maxLines,
@@ -219,7 +221,7 @@ int main(int argc, char** argv) {
         Scene s{"swing", w, mesh, 30.0f};
         uint32_t h = 0;
         w.acquire(&h, 2, 1, 0, 0, 0);
-        w.farEntity(h, 0, {4, 30, 30}, false);
+        w.farEntity(h, 0, {4, 12, 30}, false);
         for (int i = 0; i < 60; i++) s.step();
         w.singleHand(h);
         w.release(&h, false, false);

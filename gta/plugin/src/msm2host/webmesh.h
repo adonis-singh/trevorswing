@@ -7,7 +7,7 @@
 // the view frustum (0x2c6e280 on the model's bounding sphere), when the rope's knot count +0x8a0 (the manager's
 // loaded list, WebRopes::assets) is set; the end cone (WebConeEndModel, rope +0x8dc) skinned on the joints the
 // splat state machine posed, once it is placed (state 3 on; at state 2 MSM2's instance still stands at its create
-// transform); the release dissolve (instance +0xad = Sat(+0x84c / config release time) while the rope is released,
+// transform) and while its posed bounds are in the view; the release dissolve (instance +0xad = Sat(+0x84c / config release time) while the rope is released,
 // on the tube, its knots and the cone). Every live rope with two points is built; nothing is capped.
 #pragma once
 #include <array>
