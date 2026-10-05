@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "traversal.h"
+#include "tse/physics.h"
 
 namespace boxq {
 
@@ -99,6 +100,25 @@ inline bool capsule(const Box& x, const Vec3& a, const Vec3& b, float r, const V
             hit = h, any = true;
     }
     return any;
+}
+
+// The convex hull of `pts` grown by r (the crawl body's cylinder, msm2/cylinder.h) moved by `move` against box x, as
+// CollisionWorld::convex casts it (its castConvexPrim on the box as a primitive).
+inline bool convex(const Box& x, const std::vector<Vec3>& pts, float r, const Vec3& move, RayHit& h) {
+    std::vector<tse::Vec3> q;
+    for (const Vec3& p : pts) q.push_back({p.x, p.y, p.z});
+    tse::CollisionWorld::Prim p{};
+    p.type = tse::CollisionWorld::Box;
+    p.a[0] = x.lo.x, p.a[1] = x.lo.y, p.a[2] = x.lo.z;
+    p.b[0] = x.hi.x - x.lo.x, p.c[1] = x.hi.y - x.lo.y, p.d[2] = x.hi.z - x.lo.z;
+    float t;
+    tse::Vec3 pos, nrm;
+    if (!tse::CollisionWorld::castConvexPrim(p, q.data(), int(q.size()), r, {move.x, move.y, move.z}, t, pos, nrm))
+        return false;
+    h = {};
+    h.pos = {pos.x, pos.y, pos.z}, h.normal = {nrm.x, nrm.y, nrm.z};
+    h.dist = t * std::sqrt(move.x * move.x + move.y * move.y + move.z * move.z);
+    return true;
 }
 
 // One hit per box (`hit(box, RayHit&)`), the `maxHits` nearest kept.

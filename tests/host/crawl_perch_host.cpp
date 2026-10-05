@@ -59,6 +59,9 @@ public:
   void capsuleCasts(Vec3 a, Vec3 b, float r, Vec3 move, uint16_t n, std::vector<RayHit>& out) override {
     boxq::nearest(boxes, n, out, [&](const Box& x, RayHit& h) { return boxq::capsule(x, a, b, r, move, h); });
   }
+  void convexCasts(const std::vector<Vec3>& pts, float r, Vec3 move, uint16_t n, std::vector<RayHit>& out) override {
+    boxq::nearest(boxes, n, out, [&](const Box& x, RayHit& h) { return boxq::convex(x, pts, r, move, h); });
+  }
   void overlap(Vec3 c, float r, std::vector<RayHit>& out) override {
     out.clear();
     for (const Box& x : boxes) {
