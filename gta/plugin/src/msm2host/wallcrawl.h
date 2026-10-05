@@ -4,7 +4,8 @@
 // 0x13e8cd0..), ToJump, ToFall and ToStand (0x1400760.. / 0x13fe370.. / 0x1402360..), WallCrawlToWallRun (shared
 // 0x140b630.., driver 0x140dc10..; the wall run side through WallCrawlHost) and WallRunToWallCrawl (shared
 // 0x1405d50.., driver 0x14077d0..; requested by the wall run through requestFromWallRun), Corner (shared 0x13dd150..,
-// driver 0x13df780..; over a roof edge it hands over to the host's ground), WallGrasp (TransitionWallGrasp 0x112c300
+// driver 0x13df780..; over a roof edge it hands over to the host's ground), Perch (shared 0x13ef880.., driver
+// 0x13f19f0..; after 8 s of Idle, TM +0x570 / +0x590, with WallCrawlPerchClearanceChecker 0x13f1700), WallGrasp (TransitionWallGrasp 0x112c300
 // from the air checks' step 22, shared 0x133fb70.., driver 0x1340f70..; it enters the crawl through HTM vf161
 // 0x1122a00), the HTM transitions between them
 // (0x1123360, 0x1123510, 0x1125ff0, 0x1126250, 0x11266f0, 0x1123280, 0x1124820), the hero's WallCornerHunter
@@ -36,7 +37,7 @@
 // feet). Recorded answers: TrackerReady 0xf310a0 false, TrackerQuery 0xf31e30 false,
 // TrackerSteer 0xf31670 unchanged (dev/wallcrawl-4), camera hold 0x1059910 0 (47/47 calls). GTA walls have no entity
 // transform (entity space is world space) and no crawl cylinders. The transitions to states the host does not run
-// decline: perch (TM +0x260), web zip, ground jump and the rest of Move's and Idle's TM slots, and ToWallRun's TM +0x7a0, top mount
+// decline: TM +0x260, web zip, ground jump and the rest of Move's and Idle's TM slots, and ToWallRun's TM +0x7a0, top mount
 // (+0x5f0), to ledge (+0x5f8) and anim to wall run (+0x630), and WallGrasp's attacks (TM +0x1c0, +0x1f8, +0x170),
 // perch (+0x260) and wall jumps (+0x2c8 0x1111fe0, +0x158 0x1108580). WallGrasp on the host: no grasp of vehicles
 // (as the crawl entry; their transforms are not followed), the traversal tracker arm 0xf31110,
@@ -156,7 +157,7 @@ public:
 
 class HostWallCrawl {
 public:
-    enum class State { None, Enter, Idle, Move, ToJump, ToFall, ToStand, ToWallRun, FromWallRun, Corner, Grasp };
+    enum class State { None, Enter, Idle, Move, ToJump, ToFall, ToStand, ToWallRun, FromWallRun, Corner, Grasp, Perch };
 
     // hunter and probeWorld are the hero's (HostWallRun's): the crawl never resets or frames the hunter. mover is the
     // hero's: while the crawl is active its actor is the hero's pose and the crawl runs its frames. history: the

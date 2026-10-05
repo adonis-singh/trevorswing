@@ -254,7 +254,16 @@ A to HeroStateJump at 2124.
   pre-update, camera callback, line message, CheckTransitions, done, both OnExits) and 100,000 transition cases
   (+0x570, +0x590 with the request record, 0x1137db0, the checker), 0 mismatches. 20 of 25 hand mutations caught;
   the 5 misses are commutative swaps (sums, AngleBetween's operands) or a NaN branch the code before it rules out.
+- Shared message vf15 0x13da300 (HeroStateBase vf15, then the base vf23 0x13da520): the driver's yaw / pitch fields
+  into graph variables 0xb9381d66 / 0x9de5bef1 (the head aim); in the oracle (message steps).
 - Not recorded in the test set (wallcrawl.spec has no Perch hooks), so no recorded replay yet.
+- Host (HostWallCrawl State::Perch): Idle's and Move's TM +0x570 run TransitionPerchIdle; the checker runs each crawl
+  frame over World::sweep, the pre-update before CheckTransitions; batches driver A, message, shared A, mover,
+  driver B, shared B; the camera callback. Exits hosted: back onto the wall (+0x500 -> TransitionWallCrawlEnter ->
+  Enter, type 3), web zip (+0x3e0 0x1008). Declined with reasons in wallcrawl.cpp PerchW: the jumps +0x2d8 (0x1112620,
+  jump type 0x19 on A) and +0x2e0 (0x1112830, type 0x19 on B), because the air host has no HeroStateJump snapshot of
+  type 0x19 (STAND-IN); stealth, combat, prompt, interaction, tunnel and mission slots (none in LS). wallcrawl_host
+  perch run: Idle 8.03 s -> Perch, 67 frames on the face, stick up -> Enter 7 frames later, then the climb.
 
 ## Entry (ported, `port/wallcrawl/entry.cpp`, API `msm2/wallcrawl_entry.h`)
 

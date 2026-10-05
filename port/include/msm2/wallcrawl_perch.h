@@ -139,6 +139,9 @@ struct PerchWorld : BaseWorld {
   virtual float AnimTime() = 0;                 // 0x28cc750(graph, 0)
   virtual float TimeInPhase() = 0;              // State_TimeInPhase 0x3673d20(state, 0)
   virtual void GraphVar(uint32_t hash, float v) = 0;     // 0x28cebc0(graph, hash, v)
+  virtual void MessageBase() = 0;                       // HeroStateBase vf15 0x119dfd0(state, msg)
+  // 0x3093b20(msg+0x10, hash), when found 0x35051c0(msg, index, dst, size); false when not found or not read.
+  virtual bool MessageRead(uint32_t hash, void* dst, uint32_t size) = 0;
   virtual void GraphRequest(uint32_t anim, float blend) = 0;  // AnimGraph_Request 0x28c7080(graph, &h, anim, 0, blend, 0)
   virtual RootMotion GraphRoot() = 0;           // graph +0x5b0
   virtual float SlowMotion() = 0;               // 0x2daf300(.data 0x9f97420, 0xc)
@@ -228,6 +231,9 @@ void PerchPreUpdate(PerchShared& s, PerchWorld& w);                        // He
 // 0x13f0030(state, n): the hold phase, or the anim time past the last of the first n+1 set end events.
 bool PerchDone(const PerchShared& s, int32_t n, PerchWorld& w);
 Mat3 PerchMatrix(const PerchShared& s);                                    // 0x13f0e90: targetRot * entity 3x3
+// vf15 0x13da300 (HeroStateBase vf15 0x119dfd0, then vf23 0x13da520): with the driver's aim fields 0x3cb31d7d and
+// 0x3ecc7218 in the message, graph variables 0xb9381d66 = yaw and 0x9de5bef1 = pitch.
+void PerchSharedMessage(PerchWorld& w);
 // 0x3676910(&v, value) with the clock it reads.
 void SetPhase(PhaseValue& v, uint8_t value, float clock);
 

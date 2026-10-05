@@ -300,7 +300,7 @@ bool is_a(uint32_t ci) {
   X(LedgeRef) X(Stick) X(Cam1230)                                                                                  \
   X(TrkReady) X(Combat) X(TrEntity) X(CurveClosest) X(CurveTan) X(Portal) X(PortalClear) X(Blocked) X(TrFind)       \
   X(InAction) X(Pressed) X(Held) X(Contact) X(CustomIk) X(Request) X(FillEnt) X(FillResolve) X(CkFind)             \
-  X(GetResult) X(CkPos) X(Issue)
+  X(GetResult) X(CkPos) X(Issue) X(MsgBase) X(MsgRead)
 #define ENUM(n) k##n,
 #define NAME(n) #n,
 enum { KINDS(ENUM) kTrans0 };
@@ -618,6 +618,29 @@ MSABI void o_refresh(void* s) {
   std::memcpy(g_S + 0x104, &g_a.E, 0x40);
   std::memcpy(g_S + 0x144, &g_a.I, 0x40);
 }
+// The shared message 0x13da300 -> 0x13da520: field k present / read / value from the case.
+struct MsgAns {
+  bool present[2], read[2];
+  float value[2];
+};
+MsgAns g_m;
+uint8_t g_rfidx[2] = {0, 1};
+MSABI void o_msgbase(void* s, void* msg) {
+  if (s != g_S) std::abort();
+  g_olog.add(kMsgBase);
+}
+MSABI const uint8_t* o_rfield(void*, uint32_t hash) {
+  const int k = hash == 0x3ecc7218;
+  if (!k && hash != 0x3cb31d7d) std::abort();
+  return g_m.present[k] ? &g_rfidx[k] : nullptr;
+}
+MSABI bool o_rread(void*, uint32_t idx, float* dst, uint32_t size) {
+  if (idx > 1 || size != 4) std::abort();
+  g_olog.add(kMsgRead, W(idx));
+  if (!g_m.read[idx]) return false;
+  *dst = g_m.value[idx];
+  return true;
+}
 MSABI void o_camcommit(void* cm, uint64_t z) {
   if (cm != &g_cm || z != 0) std::abort();
   g_olog.add(kCam1230);
@@ -934,6 +957,15 @@ struct PW final : PerchWorld {
     s->base.inv = g_a.I;
   }
   void SharedBaseOnExit() override { L.add(kBaseExit, W(g_a.next)); }
+  void MessageBase() override { L.add(kMsgBase); }
+  bool MessageRead(uint32_t hash, void* dst, uint32_t size) override {
+    const int k = hash == 0x3ecc7218;
+    if (!g_m.present[k]) return false;
+    L.add(kMsgRead, W(uint32_t(k)));
+    if (!g_m.read[k]) return false;
+    std::memcpy(dst, &g_m.value[k], size);
+    return true;
+  }
   void SharedRefresh() override {
     L.add(kRefresh);
     s->base.ent = g_a.E;
@@ -1565,6 +1597,10 @@ void install() {
       {0x13da666, (void*)&o_hinit}, {0x13da691, (void*)&stub_void}, {0x13db558, (void*)&o_fillent},
       {0x13db563, (void*)&o_fillplat}, {0x13db5d3, (void*)&o_fillmat}, {0x13db715, (void*)&o_fillres},
       {0x1125f90, (void*)&o_trfind}, {0x1125f9b, (void*)&o_trfind}, {0x1125fa8, (void*)&o_customik},
+      // shared message 0x13da300 -> 0x13da520
+      {0x13da310, (void*)&o_msgbase}, {0x13da544, (void*)&o_rfield}, {0x13da574, (void*)&o_rfield},
+      {0x13da55f, (void*)&o_rread}, {0x13da58f, (void*)&o_rread}, {0x13da5a6, (void*)&o_graphvar},
+      {0x13da5b9, (void*)&o_graphvar},
       // clearance checker 0x13f1700
       {0x13f173c, (void*)&o_ckfind}, {0x13f1747, (void*)&o_ckfind}, {0x13f176d, (void*)&o_ckfind},
       {0x13f1778, (void*)&o_ckfind}, {0x13f179e, (void*)&o_ckfind}, {0x13f17a9, (void*)&o_ckfind},
@@ -1800,7 +1836,7 @@ bool compareStep(const Port& p, long i, int step, bool ro, bool rp) {
 
 long runStates(long n, uint64_t seed) {
   Rng r(seed);
-  long bad = 0, steps = 0, checks = 0, taken = 0, perchSteps[10] = {};
+  long bad = 0, steps = 0, checks = 0, taken = 0, perchSteps[13] = {};
   static Port p;
   PW pw;
   pw.s = &p.s;
@@ -1906,9 +1942,9 @@ long runStates(long n, uint64_t seed) {
         kind = 1;
       else if (step == nSteps + 1)
         kind = 11;
-      else
-        kind = 2 + int(r.next() % 9);
-      perchSteps[kind < 10 ? kind : 9]++;
+      else if ((kind = 2 + int(r.next() % 10)) == 11)
+        kind = 12;
+      perchSteps[kind]++;
       const float dt = r.chance(5) ? 0.0f : r.uni(0.001f, 0.05f);
       switch (kind) {
         case 0:
@@ -1971,6 +2007,13 @@ long runStates(long n, uint64_t seed) {
           rp = PerchDone(p.s, k, pw);
           break;
         }
+        case 12: {
+          for (int k = 0; k < 2; ++k)
+            g_m.present[k] = r.chance(85), g_m.read[k] = r.chance(85), g_m.value[k] = r.f(1.5f);
+          ms<V2>(0x13da300)(g_S, msg);
+          PerchSharedMessage(pw);
+          break;
+        }
         case 11: {
           const uint32_t nexts[] = {0, 0xb259ed0, 0xb25a3d0, 0xb259fe0, 0xb234b10, 0xb25a6d0, 0xb251ae0, 0xb245e90};
           g_a.next = nexts[r.next() % 8];
@@ -1998,9 +2041,10 @@ long runStates(long n, uint64_t seed) {
     }
   }
   std::printf("perch states: %ld cases, %ld steps (enter %ld/%ld, frame %ld, frame B %ld, pre-update %ld, local "
-              "frame %ld, local B %ld, camera %ld, line %ld, check %ld with %ld taken), %ld mismatches\n",
+              "frame %ld, local B %ld, camera %ld, line %ld, check %ld with %ld taken, done %ld, message %ld, exits %ld), %ld "
+              "mismatches\n",
               n, steps, perchSteps[0], perchSteps[1], perchSteps[2], perchSteps[3], perchSteps[4], perchSteps[5],
-              perchSteps[6], perchSteps[7], perchSteps[8], checks, taken, bad);
+              perchSteps[6], perchSteps[7], perchSteps[8], checks, taken, perchSteps[10], perchSteps[12], perchSteps[11], bad);
   return bad;
 }
 

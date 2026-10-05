@@ -595,6 +595,7 @@ void HostZip::stateChanged(ZipState s) {
         case ZipState::VaultDismount: m.rva = 0xb24ba40, m.base = 0; break;  // HeroStateVaultDismount
         case ZipState::SprintMountToVault: m.rva = 0xb24a4e0, m.base = 0; break;  // HeroStateSprintMountToVault
         case ZipState::WallGrasp: m.rva = 0xb24be40, m.base = 0; break;   // HeroStateWallGrasp
+        case ZipState::WallCrawlPerch: m.rva = 0xb25b030, m.base = 0; break;  // HeroStateWallCrawlPerch
     }
     z::ManagerStateChange(m.mgr, m);
 }

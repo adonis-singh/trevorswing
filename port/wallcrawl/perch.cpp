@@ -66,6 +66,15 @@ void SetPhase(PhaseValue& v, uint8_t value, float clock) {
 
 Mat3 PerchMatrix(const PerchShared& s) { return MulMat3(s.targetRot, E3(s)); }
 
+void PerchSharedMessage(PerchWorld& w) {
+  w.MessageBase();
+  float yaw, pitch;
+  if (!w.MessageRead(0x3cb31d7d, &yaw, 4)) return;
+  if (!w.MessageRead(0x3ecc7218, &pitch, 4)) return;
+  w.GraphVar(0xb9381d66, yaw);
+  w.GraphVar(0x9de5bef1, pitch);
+}
+
 Vec3 PerchFeet(const PerchActor& a, const Vec3& P, const Mat3& M) {
   sf cx = 0.0f, cy = F(0xc9800000), cz = 0.0f, r = 0.0f;
   if (a.has) {

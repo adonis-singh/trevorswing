@@ -3383,6 +3383,7 @@ private:
             case HostWallCrawl::State::FromWallRun: return ZipState::WallRunToWallCrawl;
             case HostWallCrawl::State::Corner: return ZipState::WallCrawlCorner;
             case HostWallCrawl::State::Grasp: return ZipState::WallGrasp;
+            case HostWallCrawl::State::Perch: return ZipState::WallCrawlPerch;
             case HostWallCrawl::State::None: break;
         }
         throw std::logic_error("wall crawl state");

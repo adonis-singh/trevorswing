@@ -5,7 +5,9 @@
 - Worktree data/worktrees/claude-wallcrawl, branch claude-wallcrawl. No game lock held.
 - Done: HeroStateWallCrawlPerch + PerchLocal + TM +0x570/+0x590 + WallCrawlPerchClearanceChecker ported with the exe
   oracle `wallcrawl_perch_oracle` (port/wallcrawl/perch.cpp, msm2/wallcrawl_perch.h).
-- Next: host Perch in HostWallCrawl (Idle's Tm570, State::Perch, exits +0x500 / jumps), then the ledge row.
+- Perch port merged (c59b149e5). Perch hosted (HostWallCrawl State::Perch; wallcrawl_host 53/53).
+- Open on Perch: the jumps off it (+0x2d8 / +0x2e0, jump type 0x19) need an AirTuning kind 0x19 (airtuning.py from
+  testset/swing_hang frame 2124 + HeroTraversalConfig's type 0x19 configs; air.h/air.cpp are claude-answers' area).
 
 ## Log
 
@@ -21,3 +23,9 @@
 - wallcrawl_perch_oracle (seed 7): 100,000 state cases / 800,572 steps and 100,000 transition cases, 0 mismatches;
   mutations 20/25 (5 equivalent). util.h now holds the request fill 0x13db530 (Fill) and RotRows that
   transitions.cpp and corner.cpp had as copies; BaseLocal +0x1e0 named (f1e0, 1.0 from the ctor).
+
+### 10-05 Perch hosted
+- HostWallCrawl State::Perch with PerchW / PerchTransW / ClearanceW; Idle and Move's TM +0x570 run the port.
+  ZipState::WallCrawlPerch added (zip.h/zip.cpp/ported.cpp one line each). wallcrawl_host perch run: Idle at 74,
+  Perch at 315 (8.03 s), 67 Perch frames 0 off the face, stick up at 375 -> Enter at 382 -> climb to y 29.2; 53/53.
+- PerchSharedMessage (0x13da300 -> 0x13da520) ported and in the oracle (100,000 cases, 0 mismatches).

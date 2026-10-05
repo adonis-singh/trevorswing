@@ -260,7 +260,8 @@ Mat4 heroMatrix(const Vec3& p, const Vec3& fwd) {
 }
 
 const char* name(HostWallCrawl::State s) {
-  static const char* n[] = {"None", "Enter", "Idle", "Move", "ToJump", "ToFall", "ToStand", "ToWallRun", "FromWallRun", "Corner", "Grasp"};
+  static const char* n[] = {"None",        "Enter",  "Idle",  "Move",  "ToJump", "ToFall", "ToStand",
+                            "ToWallRun",   "FromWallRun", "Corner", "Grasp", "Perch"};
   return n[int(s)];
 }
 
@@ -283,6 +284,13 @@ struct Run {
   int shakeFrame = -1;  // the first frame HostShakes moves the camera
   HostWallCrawl::State graspNext = HostWallCrawl::State::None;
   Mat4 graspPose{};  // hero in the last Grasp frame
+  // perch: the stick let go (releaseFrame), the first Idle after it, the first Perch, Perch frames off the face, the
+  // stick up again, the state after Perch and the hero pose in the last Perch frame
+  int releaseFrame = -1, idleFrame = -1, perchFrame = -1, perchFrames = 0, perchOff = 0, stickBackFrame = -1,
+      perchExitFrame = -1;
+  HostWallCrawl::State perchNext = HostWallCrawl::State::None;
+  Mat4 perchPose{};
+  float perchClimbY = -1e30f;  // highest Move position after the perch
 };
 
 // One jump at the face; pressJumpAfter > 0 taps A, downAfter > 0 pulls the stick down and wallRunAfter > 0 lets the
@@ -293,7 +301,7 @@ struct Run {
 Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& heroMover, HostWallHunter& hunter,
         WallProbeWorld& pw, HostTmInput& input, double& inputNow, SwingAnim& anim, Host& h, int pressJumpAfter,
         int downAfter, int wallRunAfter, bool fromWallRun, float startX = 0.0f, int sideAfter = 0,
-        const Mat4& cam = kCamera, bool grasp = false) {
+        const Mat4& cam = kCamera, bool grasp = false, int perchAfter = 0) {
   InputHost ih;
   ih.cam = &cam;
   st::TransitionManager tm{};
@@ -315,14 +323,19 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
   double now = 100.0;
   float a8c = 10.0f, af0 = 0.0f;
   Run r;
-  for (int i = 0; i < 400; i++) {
+  for (int i = 0; i < (perchAfter > 0 ? 800 : 400); i++) {
     now += dt, inputNow += dt;
     const bool pressA = pressJumpAfter > 0 && r.moveFrame >= 0 && i == r.moveFrame + pressJumpAfter;
+    // The stick let go perchAfter frames into Move, and up again 2 s into the perch.
+    const bool released = perchAfter > 0 && r.moveFrame >= 0 && i >= r.moveFrame + perchAfter &&
+                          (r.perchFrame < 0 || i < r.perchFrame + 60);
+    if (released && r.releaseFrame < 0) r.releaseFrame = i;
+    if (perchAfter > 0 && r.perchFrame >= 0 && !released && r.stickBackFrame < 0) r.stickBackFrame = i;
     const bool down = downAfter > 0 && r.moveFrame >= 0 && i >= r.moveFrame + downAfter;
     const bool side = sideAfter > 0 && r.moveFrame >= 0 && i >= r.moveFrame + sideAfter;
     if (side && r.sideFrame < 0) r.sideFrame = i;
     input.frame(RawPad{uint16_t(pressA ? 0x1000 : 0), 0, 0, int16_t(down ? -6000 : side ? 32767 : 0),
-                       int16_t(down ? -32000 : side ? 0 : 32767), 0, 0},
+                       int16_t(down ? -32000 : side || released ? 0 : 32767), 0, 0},
                 inputNow, dt);
     std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x6e0, &hero, sizeof hero);
     const Vec3 camFwd = {0, 0, 1};
@@ -437,6 +450,17 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
         r.fromNext = wc.state();
       }
       if (wc.state() == HostWallCrawl::State::Move && r.moveFrame < 0) r.moveFrame = i;
+      if (r.releaseFrame >= 0 && r.idleFrame < 0 && wc.state() == HostWallCrawl::State::Idle) r.idleFrame = i;
+      if (wc.state() == HostWallCrawl::State::Perch) {
+        if (r.perchFrame < 0) r.perchFrame = i;
+        r.perchFrames++;
+        r.perchPose = wc.pose();
+        r.perchOff += wc.pose().r[3].z < -1.0f || wc.pose().r[3].z > 0.01f;
+      } else if (r.perchFrame >= 0 && r.perchNext == HostWallCrawl::State::None) {
+        r.perchNext = wc.state(), r.perchExitFrame = i;
+      }
+      if (r.perchExitFrame >= 0 && wc.state() == HostWallCrawl::State::Move)
+        r.perchClimbY = std::fmax(r.perchClimbY, wc.pose().r[3].y);
       r.exitState = wc.state();
       hero = wc.pose();
       pos = {hero.r[3].x, hero.r[3].y, hero.r[3].z};
@@ -658,6 +682,23 @@ int main(int argc, char** argv) {
   k.eq_u32(gr.graspNext == HostWallCrawl::State::Enter && gr.moveFrame > gr.entryFrame, 1,
            "enters the crawl (HTM vf161), then Move", 0);
   k.eq_u32(gr.topY > gr.entryY + 2.0f && gr.farFrames == 0 && gh.falls == 0, 1, "then climbs the face", 0);
+  Host ph;
+  const Run pr = run(wc, mover, heroMover, hunter, pw, input, inputNow, anim, ph, 0, 0, 0, false, 0.0f, 0, kCamera,
+                     false, 40);
+  const Mat4& pp = pr.perchPose;
+  std::printf("perch: Move from frame %d, stick let go at %d, Idle at %d, Perch at %d (%.2f s of Idle), %d Perch frames "
+              "(%d off the face), stick up at %d, then %s at %d, climbs to y %.2f; last Perch pos (%.3f %.3f %.3f) up "
+              "(%.2f %.2f %.2f) fwd (%.2f %.2f %.2f), falls %d, jumps %d\n",
+              pr.moveFrame, pr.releaseFrame, pr.idleFrame, pr.perchFrame, (pr.perchFrame - pr.idleFrame) / 30.0f,
+              pr.perchFrames, pr.perchOff, pr.stickBackFrame, name(pr.perchNext), pr.perchExitFrame, pr.perchClimbY,
+              pp.r[3].x, pp.r[3].y, pp.r[3].z, pp.r[1].x, pp.r[1].y, pp.r[1].z, pp.r[2].x, pp.r[2].y, pp.r[2].z, ph.falls,
+              ph.jumps);
+  k.eq_u32(pr.idleFrame > pr.releaseFrame && pr.perchFrame > pr.idleFrame, 1, "Idle, then Perch", 0);
+  k.eq_u32(pr.perchFrame - pr.idleFrame == 241, 1, "Perch after 8 s of Idle (TM +0x570: TimeInState > 8)", 0);
+  k.eq_u32(pr.perchOff, 0, "the perch keeps the hero on the face", 0);
+  k.eq_u32(pr.perchNext == HostWallCrawl::State::Enter && pr.perchExitFrame > pr.stickBackFrame, 1,
+           "the stick held up leaves the perch through TM +0x500 into Enter", 0);
+  k.eq_u32(pr.perchClimbY > pp.r[3].y + 1.0f && ph.falls == 0 && ph.jumps == 0, 1, "then climbs the face", 0);
   std::printf("shake from frame: climb %d, jump %d, down %d, wall run %d, from wall run %d, side %d, grasp %d\n", a.shakeFrame,
               b.shakeFrame, c.shakeFrame, e.shakeFrame, g.shakeFrame, o.shakeFrame, gr.shakeFrame);
   k.eq_u32(gr.shakeFrame == gr.entryFrame, 1, "the grasp's OnEnter starts the camera shake", 0);

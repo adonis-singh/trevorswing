@@ -27,6 +27,7 @@
 #include "msm2/wallcrawl_exit.h"
 #include "msm2/wallcrawl_fromwallrun.h"
 #include "msm2/wallcrawl_grasp.h"
+#include "msm2/wallcrawl_perch.h"
 #include "msm2/wallcrawl_surface.h"
 #include "msm2/wallcrawl_tofall.h"
 #include "msm2/wallcrawl_tojump.h"
@@ -47,10 +48,11 @@ namespace {
 // ClassInfo RVAs of the drivers (Local) and the shared states.
 constexpr uint32_t kBaseLocal = 0xb259fe0, kEnterLocal = 0xb25a4e0, kIdleLocal = 0xb25ab00, kMoveLocal = 0xb25ad40,
                    kToFallLocal = 0xb25bfa0, kToJumpLocal = 0xb25c1a0, kToStandLocal = 0xb25c3a0,
-                   kToWallRunLocal = 0xb25cea0, kFromWallRunLocal = 0xb25c9a0, kCornerLocal = 0xb25a2d0;
+                   kToWallRunLocal = 0xb25cea0, kFromWallRunLocal = 0xb25c9a0, kCornerLocal = 0xb25a2d0,
+                   kPerchLocal = 0xb25b130;
 constexpr uint32_t kCrawlBase = 0xb259ed0, kEnter = 0xb25a3d0, kIdle = 0xb25aa00, kMove = 0xb25ac30,
                    kToFall = 0xb25bea0, kToJump = 0xb25c0a0, kToStand = 0xb25c2a0, kToWallRun = 0xb25cda0,
-                   kFromWallRun = 0xb25c8a0, kCorner = 0xb25a1d0;
+                   kFromWallRun = 0xb25c8a0, kCorner = 0xb25a1d0, kPerch = 0xb25b030;
 constexpr uint32_t kGrasp = 0xb24be40;  // HeroStateWallGrasp
 // Next state of an exit the host takes over (air, ground): no crawl class is-a it.
 constexpr uint32_t kOutside = 1;
@@ -77,13 +79,15 @@ const Mat4 kI4 = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
 // WallGrasp's entity rows (0x13402c0, 0x13418b0) of a wall without an entity transform.
 const wc::EntityRows kRowsI = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
 
-// IsA over the crawl classes the host runs: Idle, Move, WallRunToWallCrawl and Corner derive from the crawl bases,
-// the rest from nothing here.
+// IsA over the crawl classes the host runs: Idle, Move, WallRunToWallCrawl, Corner and Perch derive from the crawl
+// bases, the rest from nothing here.
 bool isA(uint32_t next, uint64_t cls) {
     if (next == cls) return true;
     if (cls == kBaseLocal)
-        return next == kIdleLocal || next == kMoveLocal || next == kFromWallRunLocal || next == kCornerLocal;
-    if (cls == kCrawlBase) return next == kIdle || next == kMove || next == kFromWallRun || next == kCorner;
+        return next == kIdleLocal || next == kMoveLocal || next == kFromWallRunLocal || next == kCornerLocal ||
+               next == kPerchLocal;
+    if (cls == kCrawlBase)
+        return next == kIdle || next == kMove || next == kFromWallRun || next == kCorner || next == kPerch;
     return false;
 }
 
@@ -93,6 +97,24 @@ wc::RootMotion toRoot(const ag::Graph::RootPose& p) {
     r.q = p.q;
     r.t = p.t;
     return r;
+}
+
+wc::PerchShared newPerchShared() {
+    wc::PerchShared s{};
+    s.phase = {0xff, 0xff, 1, 0, 0.0f, 0};
+    return s;
+}
+wc::PerchLocal newPerchLocal() {
+    wc::PerchLocal d{};
+    d.b.timeScale = 1.0f;
+    d.b.f1e0 = 1.0f;
+    return d;
+}
+// The checker as the component starts: no sweep issued, not clear.
+wc::ClearanceChecker newChecker() {
+    wc::ClearanceChecker c{};
+    c.sweep = 0xffff;
+    return c;
 }
 
 // WallCrawlSurfaceProbe as the hero's component starts: enabled, time scale 1, off until a crawl state switches it on.
@@ -181,6 +203,15 @@ struct Core {
     wc::CornerLocal cornerD{};
     wc::GraspShared graspS{};
     wc::GraspLocal graspD{};
+    // The actor's Perch components live as long as the hero (the driver's +0x1ec line entity is not reset by its
+    // OnEnter): the shared ctor 0x13f0400 leaves the phase at 0xff, the driver ctor +0x18 and +0x1e0 at 1.
+    wc::PerchShared perchS = newPerchShared();
+    wc::PerchLocal perchD = newPerchLocal();
+    // WallCrawlPerchClearanceChecker (component 0xb25af40 while HeroMoverManager is in crawl mode: 0x10bb120 adds
+    // it, 0x10baf90 removes it) and its sweeps: id -> hit, issued by one UpdateFirst and read by the next.
+    wc::ClearanceChecker checker = newChecker();
+    std::unordered_map<uint32_t, bool> perchSweeps;
+    uint32_t perchSweepNext = 0;
     // WallGrasp's contact tests: handle -> found something, issued by one batch and read by the next.
     std::unordered_map<uint32_t, bool> graspTests;
     uint32_t graspTestNext = 0;
@@ -209,6 +240,7 @@ struct Core {
         wc::FromWallRunData fromWallRun{};
         wc::CornerData corner{};
         wc::GraspRequest grasp{};
+        wc::PerchRequest perch{};
         uint32_t entity = 0;
     } pend;
 
@@ -230,7 +262,7 @@ struct Core {
 
     // The StateUpdateCameraCallbackEvent subscription of the current state (0x29b9ef0, key [0xba5b4d0]); it ends with
     // the state.
-    enum class CameraEvent { None, ToFall, ToJump, Corner } cameraEvent = CameraEvent::None;
+    enum class CameraEvent { None, ToFall, ToJump, Corner, Perch } cameraEvent = CameraEvent::None;
     HostCamera& cam() const { return *f->heroCamera; }
     msm2::camera::CameraTargetBlender& blender() const { return f->heroCamera->blender(); }
 
@@ -317,6 +349,11 @@ struct Core {
     }
 
     // ---- inputs ------------------------------------------------------------------------------------------
+    // What the perch slots +0x570 / +0x590 read from the HTM.
+    wc::PerchTransInput perchInput() {
+        const auto& m = tm();
+        return {tmGet<uint32_t>(m, 0x7c4), m.f7ff, tmGet<Vec3>(m, 0x6f0), tmGet<Vec3>(m, 0x700), tmGet<Vec3>(m, 0x710)};
+    }
     wc::TransInput transInput() {
         const auto& m = tm();
         return {f->now,
@@ -582,12 +619,14 @@ struct EntryW final : wc::CrawlEntryCalls {
     bool NoCrawlVolume(const Vec3&, const Vec3&) override { return false; }
     bool HasState() override { return true; }
     // The host's air states are none of the special ones; WallGrasp's shared state is HeroStateWallGrasp.
-    bool StateIsA(uint32_t cls) override { return m.st == State::Grasp && cls == kGrasp; }
+    bool StateIsA(uint32_t cls) override {
+        return (m.st == State::Grasp && cls == kGrasp) || (m.st == State::Perch && cls == kPerch);
+    }
     bool Tm538() override { unreachable("the wall tunnel entry"); }
     bool Tm530() override { unreachable("the wall tunnel entry"); }
-    bool HasPerchObj() override { unreachable("the perch entry"); }
-    bool ActorRow2(Vec3*, float*) override { unreachable("the perch entry"); }
-    float PerchObjSpeed() override { unreachable("the perch entry"); }
+    bool HasPerchObj() override { return false; }  // [cache+0x310], the IK service: not hosted
+    bool ActorRow2(Vec3*, float*) override { unreachable("the perch object speed"); }
+    float PerchObjSpeed() override { unreachable("the perch object speed"); }
     bool Pressed(uint32_t hash, float window) override { return m.pressed(hash, window); }
     void Consume(uint32_t hash) override { m.consume(hash); }
     float MoverF6dc() override { return m.mv().contactTime; }
@@ -740,10 +779,13 @@ struct SharedW final : wc::SharedWorld {
     // Both switch only when HMM +0xe9d (standing mode) says the other mode is on.
     void HmmMode(bool crawl) override {
         if (crawl == m.hm.crawling) return;
-        if (crawl)
+        if (crawl) {
             m.hm.crawlStart(m.corners);
-        else
+            m.checker = newChecker();  // 0x10bb120 adds WallCrawlPerchClearanceChecker
+            m.perchSweeps.clear();
+        } else {
             m.hm.crawlEnd();
+        }
     }
     void HmmMover624(int32_t v) override { m.mv().upMode = uint32_t(v); }
     void LodLimit(bool) override {}
@@ -759,7 +801,8 @@ struct SharedW final : wc::SharedWorld {
     bool NextIsA(uint64_t cls) override { return isA(m.nextShared, cls); }
     void PointerCacheClear4000() override { m.macro &= ~0x4000u; }
     bool HasHmm() override { return true; }
-    bool PrevWasPerch() override { return false; }
+    // 0x36743d0([[cache+0xb8]+0x50], 0) == HeroStateWallCrawlPerch: the state being left.
+    bool PrevWasPerch() override { return m.st == State::Perch; }
     Mat4 ActorTransform() override { return m.hm.actor; }
     void HmmFeet(const Vec3&) override {}  // STAND-IN: HeroMoverManager feet
     void HmmF38(float) override {}  // STAND-IN: HeroMoverManager lift (mover_lift.h, not hosted)
@@ -895,6 +938,63 @@ struct FacingW final : msm2::anim::FacingWorld {
     Quat FrameRoot() override { return m.frameRoot().q; }
 };
 
+// The HTM perch slots +0x570 0x11257f0 and +0x590 0x1125d20 over the host. GTA has no MSM2 stealth, combat, tunnels,
+// portal targets or volumes; HTM +0x7ff bit 6 is never set on the host (only bits 0 and 1 are written), so +0x570
+// always asks +0x590 with `now` and the perch buttons are never read.
+struct PerchTransW final : wc::PerchTransCalls {
+    Core& m;
+    explicit PerchTransW(Core& c) : m(c) {}
+    bool TrackerReady() override { return false; }  // 0xf310a0 false 20/20 (dev/wallcrawl-4), as TransW
+    bool HasStealth() override { return true; }     // [cache+0x120]: the hero's, out of every stealth mode
+    int32_t StealthMode() override { return 0; }
+    bool Combat() override { return false; }        // 0x115dd50([cache+0xd8]): no MSM2 combat target
+    bool CurvePoint(uint32_t, const Vec3&, Vec3*, Vec3*, Mat3*) override { unreachable("a perch curve entity"); }
+    bool Portal(bool*) override { unreachable("the stealth ceiling hang"); }
+    void PortalClear() override { unreachable("the stealth ceiling hang"); }
+    bool Tm578() override { unreachable("the stealth ceiling hang"); }
+    bool Tm588(bool, const uint32_t*) override { unreachable("the stealth wall crawl aim"); }
+    bool Tm590(bool now) override { return wc::TransitionPerch(m.perchInput(), now, false, 0, *this); }
+    bool PerchBlocked() override { return false; }  // 0x14544b0: the VolumeHunter query, no MSM2 volumes
+    bool Clearance(bool* clear) override {
+        *clear = m.checker.clear != 0;
+        return m.hm.crawling;
+    }
+    bool PerchButton(uint32_t, bool) override { unreachable("the perch buttons (HTM +0x7ff bit 6)"); }
+    uint32_t ContactEntity() override { return m.mv().contactEntity; }  // 0x3513610(mover)
+    float CustomIk() override { unreachable("WallCrawlCustomIKTargets"); }
+    bool HasCustomIk() override { return false; }  // IK custom targets are not hosted (no component)
+    bool EntityMatrix(uint32_t, Mat4*) override { return false; }  // GTA walls have no entity transform
+    uint32_t ResolveHandle(uint32_t h) override { return h; }
+    bool RequestPerch(const wc::PerchRequest& q) override {
+        m.pend.perch = q;
+        return m.request(State::Perch, q.b.entity);
+    }
+};
+
+// WallCrawlPerchClearanceChecker UpdateFirst 0x13f1700 over World::sweep. The sweep is answered when issued and read
+// by the next update, as Coll_GetResult reads the query.
+struct ClearanceW final : wc::ClearanceWorld {
+    Core& m;
+    explicit ClearanceW(Core& c) : m(c) {}
+    bool StateActive() override { return m.st == State::Perch; }  // the other four states are not hosted
+    bool SweepHit(uint16_t id, uint16_t gen) override {
+        auto it = m.perchSweeps.find(uint32_t(gen) << 16 | id);
+        if (it == m.perchSweeps.end()) unreachable("a clearance sweep the checker did not issue");
+        return it->second;
+    }
+    bool MoverUp(Vec3* up) override {
+        *up = m.mv().refUp;
+        return true;
+    }
+    Vec3 ActorPos() override { return m.actorPos(); }
+    uint32_t IssueSweep(const Vec3& a, const Vec3& b, float r) override {
+        RayHit hit{};
+        const uint32_t h = (1u << 16) | (++m.perchSweepNext & 0xfffe);
+        m.perchSweeps[h] = m.world.sweep(a, b, r, hit);
+        return h;
+    }
+};
+
 // HeroStateWallCrawlIdleLocal / MoveLocal (and the BaseLocal code they share).
 struct MoveW final : wc::MoveWorld {
     Core& m;
@@ -1010,7 +1110,11 @@ struct MoveW final : wc::MoveWorld {
     }
     bool Tm538() override { return wc::TransitionMove(m.transInput(), false, tr); }
     bool Tm560(const Vec3& dir) override { return wc::TransitionCorner(m.transInput(), dir, tr); }
-    bool Tm570(float) override { return false; }
+    // Idle's +0x570(TimeInState, 0, 1) and Move's +0x570(0, 0, 1).
+    bool Tm570(float t) override {
+        PerchTransW pt(m);
+        return wc::TransitionPerchIdle(m.perchInput(), t, nullptr, true, pt);
+    }
     bool Tm598() override { return wc::TransitionToJump(m.transInput(), false, false, tr); }
     bool Tm5a0(bool a, bool b) override { return wc::TransitionToFall(m.transInput(), a, b, false, tr); }
     bool Tm5a8(const Vec3& dir) override { return wc::TransitionToStand(m.transInput(), dir, tr); }
@@ -1370,6 +1474,175 @@ struct FromWallRunW final : wc::FromWallRunWorld {
     }
 };
 
+// HeroStateWallCrawlPerch and its driver: the base calls as in MoveW / SharedW. Not MSM2 here (STAND-IN no-ops or
+// answers, as in the other crawl states): HeroMoverManager feet and speed, the IK (custom targets, chains, perch IK),
+// the z bias, [cache+0xd0] input flags and the input mode 0x26, the look-at and platform components, and of the
+// HeroCameraManager 0x105ea80 / 0x105eb10 (the target's no_yaw cm+0x1304, the WallPerch camera inputs cm+0x7c0..+0x7d8,
+// component 0xc202080 +0x4c), the blend spring 0xf7def0 of the jump exit and cm+0x1230, read as 0. The
+// actor's bounding sphere only feeds the HeroMoverManager feet.
+struct PerchW final : wc::PerchWorld {
+    Core& m;
+    MoveW& mw;
+    SharedW& sw;
+    PerchW(Core& c, MoveW& w, SharedW& s) : m(c), mw(w), sw(s) {}
+    // ---- shared state
+    void SharedBaseOnEnter() override { wc::SharedOnEnter(m.perchS.base, m.entity, sw); }
+    void SharedBaseOnExit() override { wc::SharedOnExit({true, 0, 0}, sw); }
+    void SharedRefresh() override { wc::SharedRefresh(m.perchS.base, sw); }
+    uint32_t ActorHandle() override { return 0; }  // the host's actor id, as MoveEnv::actorId
+    float PhaseClock() override { return float(m.f->now); }  // the hero's entity clock is the game clock
+    wc::PerchActor Actor() override { return {true, m.hm.actor, {0, 0, 0}, 0.0f, {1, 1, 1}}; }
+    Mat3 EntityRot(const Mat3& r) override { return r; }  // GTA walls have no entity transform
+    bool SelectClip(uint32_t anim) override { return m.selectClip(anim); }
+    // 0x3256bd0(actor, clip, 0x3bff28c9, ends, 2, 0): the times of the first two such events.
+    void ClipEnds(float* ends) override {
+        const std::vector<ag::Graph::Event> e = m.graph.EventsOf(*m.clip, 0x3bff28c9);
+        if (e.size() > 2) unreachable("more than two end events on the perch intro (0x3256bd0 stops at two)");
+        for (size_t i = 0; i < e.size(); i++) ends[i] = e[i].time;
+    }
+    float ClipRange() override { return m.eventTime(*m.clip, 0x54638a5f); }
+    float ClipLength() override { return m.clip->duration; }
+    void ClipVar(float v) override { m.clipVar(v); }
+    wc::RootMotion ClipRootMotion() override { return toRoot(m.anim.rootMotion(*m.clip, 0.0f, m.clip->duration)); }
+    void ClipRelease() override { m.clip = nullptr; }
+    void MacroSet() override { m.macro |= 0x10000; }
+    void MacroClear() override { m.macro &= ~0x10000u; }
+    bool HasHmm() override { return true; }
+    void HmmFeet(const Vec3&) override {}       // STAND-IN: HeroMoverManager feet
+    void HmmSpeed(float) override {}            // STAND-IN: HeroMoverManager lift (mover_lift.h, not hosted)
+    void ZBias3() override {}                   // STAND-IN: the crawl z bias, as SharedW::ZBias
+    void MoverEnter() override {
+        m.moverFlags(true, 1);
+        m.mv().actorMode = 4;
+    }
+    void MoverExit() override {
+        m.moverFlags(false, 1);
+        m.mv().actorMode = 2;
+    }
+    void Hmm115ca30() override {}               // STAND-IN: [cache+0xd0] input flags, as MoveW::ActivateFlags
+    void PerchToCrawlIk(const Vec3&) override {}  // STAND-IN: IK custom targets
+    void SubscribePreUpdate() override {}       // frame() runs PerchPreUpdate while the state is active
+    bool PerchToCrawlIkTarget(Vec3*) override { return false; }  // the component PerchToCrawlIk would add
+    void PerchToCrawlIkOff() override {}
+    void PerchIkOn() override {}                // STAND-IN: IK chains and the perch IK component
+    void PerchIkOff() override {}
+    bool PerchIkPresent() override { return false; }
+    void PerchIkWeight(float) override { unreachable("the perch IK weight"); }
+    float AnimTime() override { return m.graph.LayerTime(0); }
+    float TimeInPhase() override { return m.graph.LayerTime(0); }
+    void GraphVar(uint32_t hash, float v) override { m.graph.SetVar(hash, v); }
+    void MessageBase() override {}
+    bool MessageRead(uint32_t hash, void* dst, uint32_t size) override { return m.read(hash, dst, size); }
+    void GraphRequest(uint32_t anim, float blend) override { m.graph.Request(anim, blend); }
+    wc::RootMotion GraphRoot() override { return m.clipSoFar(); }
+    float SlowMotion() override { return 1.0f; }  // the host has no MSM2 slow motion
+    void GraphRate(float r) override { m.graph.SetRate(r, 0); }
+    bool GraphA0Bit() override { return true; }
+    bool GraphA8Bit() override { return m.graphA8(); }
+    bool Layer0Plain() override {
+        const ag::Instance* c = m.graph.Current(0);
+        return c && !(c->flags & 0x300000);
+    }
+    float GameTimeScale() override { return 1.0f; }
+    Vec3 MoverF104() override { return m.mv().up; }
+    void SetMoverF104(const Vec3& v) override { m.mv().up = v; }
+    void MoverUpTo(const Vec3& up) override { msm2::mover::SetUp(m.mv(), up); }
+    // 0x3514a30(mover, &p, &b): MovePose 0x3514690 with p minus the actor position (0x378800).
+    void MoverPose(const Vec3& p, const Mat3& b) override {
+        const Vec3 a = m.actorPos();
+        m.movePose({float(msm2::sf(p.x) - a.x), float(msm2::sf(p.y) - a.y), float(msm2::sf(p.z) - a.z)}, b, false);
+    }
+    void HmmFacing(const Vec3& f) override { m.hm.crawlForward = f; }
+    // ---- driver
+    uint32_t HandleCopy(uint32_t h) override { return h; }
+    void Input744() override {}
+    void SubscribeLine() override {}  // WebLineConnectedEvent: no web line connects while perched on the host
+    void LookAt(const Vec3&, const Vec3&, uint32_t) override {}
+    Mat4 CamMatrix() override { return m.cam().target().mat; }
+    Vec3 DirToWorld(const Vec3& v, uint32_t) override { return v; }
+    void CamMode(uint32_t m80, uint32_t m84) override { m.cam().targetMode(int32_t(m80), int32_t(m84)); }
+    void CamTarget(const Vec3& p, uint8_t mode) override { m.f->cameraTarget->at(p, mode); }
+    Vec3 CamOffset() override { return msm2::camera::FollowController_Pivot(m.cam().controller(), m.cam().target().mat); }
+    void CamPerch(const Vec3&, const Vec3&, uint32_t) override {}
+    Vec3 DirToEntity(const Vec3& v, uint32_t) override { return v; }
+    Vec3 PointToEntity(const Vec3& p, uint32_t) override { return p; }
+    Vec3 PointToWorld(const Vec3& p, uint32_t) override { return p; }
+    void CamLook(const Vec3& p) override { m.cam().pivotPoint(p); }
+    void PlatformBasis(const Mat3&) override {}
+    void InputModeOn() override { unreachable("the perch input mode (request bit 1)"); }
+    void InputModeOff() override { unreachable("the perch input mode (request bit 1)"); }
+    void SubscribeCamera() override { m.cameraEvent = Core::CameraEvent::Perch; }
+    bool HasCam() override { return true; }
+    void CamRelease() override {}
+    void CamReset() override { m.cam().pivotRelease(); }
+    void CamBlendOut() override {}
+    void LookReset() override {}
+    void PlatformReset() override {}
+    void SendMessage() override {
+        m.inbox = std::move(m.outbox);
+        m.outbox.clear();
+    }
+    float CamBlend() override { return 0.0f; }
+    void CamCommit() override { msm2::camera::CameraTargetBlender_Snap(m.blender(), false); }
+    void TmStamp() override { msm2::state::TmSet(m.tm(), msm2::state::kTmB68, m.f->frame); }
+    Vec3 ActorPos() override { return m.actorPos(); }
+    bool Tm4d0(const Vec3&) override { unreachable("the stealth perch slot +0x4d0 (input mode)"); }
+    bool TmZip() override { return (m.tm().f7ff >> 6) & 1; }
+    bool Tm260() override { return false; }  // as MoveW
+    bool Tm450() override { return false; }  // TransitionWebTunnel: no WebTunnel actors in Los Santos
+    bool Tm1138810() override { return (m.tm().f7ff >> 7) & 1; }
+    bool TmWebZip() override { return m.hostExit(m.h->webZip(0x1008)); }
+    bool Tm5b0(const Vec3&) override { return false; }  // HeroStateWallCrawlFire: no MSM2 combat
+    bool Tm4c8() override { return false; }             // no interaction prompts on the host
+    bool Tm728() override { return false; }             // as MoveW
+    bool Tm290(const Vec3&) override { return false; }  // the web yank wall perches are mission props
+    bool LineCurve(uint32_t line, Vec3*, Vec3*, uint64_t*) override {
+        if (line) unreachable("a web line entity on the perch");
+        return false;
+    }
+    bool Tm6c0(uint64_t, float, const Vec3&, bool) override { unreachable("the beam from the perch's web line"); }
+    bool TmLocked() override { return (m.tm().f7ff >> 5) & 1; }
+    // STAND-IN: the jumps off the perch (TransitionPerchJump 0x1112620, type 0x19 on the jump button, and 0x1112830 on
+    // B) decline: the air host has no HeroStateJump snapshot of type 0x19 (msm2host/air.h AirTuning).
+    bool Tm2d8(const Vec3&, float) override { return false; }
+    bool Tm2e0(const Vec3&, float) override { return false; }
+    int32_t StealthMode() override { return 0; }
+    Vec3 StickDir(const Vec3& up) override {
+        const msm2::stick::Args a{true, 0.02f, 0.0f, &up, msm2::stick::kMoveX, msm2::stick::kMoveY, false, true, 0};
+        return m.f->input->stickWorld(a, nullptr, nullptr, *m.f->inputHost);
+    }
+    // TM +0x500 TransitionWallCrawlEnter 0x1122ad0: back onto the wall through HeroStateWallCrawlEnter.
+    bool Tm500(const Vec3& point, const Vec3& normal, uint32_t entity, const Vec3& up) override {
+        EntryW e(m);
+        return wc::TransitionEnter(m.entryInput(), point, normal, entity, up, 0, -1.0f, e);
+    }
+    // ---- BaseWorld (the driver's, as MoveW)
+    void StateCallback(float dt) override { mw.StateCallback(dt); }
+    bool WallMatrix(Mat4* w) override { return mw.WallMatrix(w); }
+    float TimeSinceMessage() override { return mw.TimeSinceMessage(); }
+    float TimeInState() override { return mw.TimeInState(); }
+    void MessageField(uint32_t hash, const void* v, uint32_t size) override { mw.MessageField(hash, v, size); }
+    void SendPhaseMessage() override { mw.SendPhaseMessage(); }
+    void SetLook(const Vec3& d) override { mw.SetLook(d); }
+    Mat4 ViewXform() override { return mw.ViewXform(); }
+    Mat4 Bone(uint32_t h) override { return mw.Bone(h); }
+    int16_t Fade() override { return mw.Fade(); }
+    void SetFade(int16_t v) override { mw.SetFade(v); }
+    void SetFacing(const Vec3& v) override { mw.SetFacing(v); }
+    Vec3 MoverUp() override { return mw.MoverUp(); }
+    Vec3 Facing() override { return mw.Facing(); }
+    bool StickPolar(float* mag, float* ang) override { return mw.StickPolar(mag, ang); }
+    void DriverActivate() override { mw.DriverActivate(); }
+    void ActivateFlags(bool zip) override { mw.ActivateFlags(zip); }
+    void DriverOnEnter() override { mw.DriverOnEnter(); }
+    uint32_t EnterHandle() override { return mw.EnterHandle(); }
+    void StateOnExit() override { mw.StateOnExit(); }
+    bool NextIsA(uint32_t cls) override { return mw.NextIsA(cls); }
+    void CameraExit() override { mw.CameraExit(); }
+    void ResetLook() override { mw.ResetLook(); }
+    void TrackerRelease() override { mw.TrackerRelease(); }
+};
+
 // HeroStateWallCrawlCorner and its driver: bases as in FromWallRunW; the roof landing's ground states are the host's.
 struct CornerW final : wc::CornerWorld {
     Core& m;
@@ -1596,6 +1869,8 @@ struct HostWallCrawl::Impl : Core {
     CornerW cornerW{*this, trans, moveW, sharedW};
     GraspTransW graspTrans{*this};
     GraspW graspW{*this, entry};
+    PerchW perchW{*this, moveW, sharedW};
+    ClearanceW clearanceW{*this};
     using Core::Core;
 
     void begin(const WallCrawlFrame& fr, WallCrawlHost& host) {
@@ -1620,6 +1895,7 @@ struct HostWallCrawl::Impl : Core {
             case State::FromWallRun: return wc::FromWallRunLocalCheckTransitions(fromS, fromW);
             case State::Corner: return wc::CornerLocalCheckTransitions(cornerS, cornerW);
             case State::Grasp: return wc::GraspCheckTransitions(graspD, graspW);
+            case State::Perch: return wc::PerchLocalCheckTransitions(perchD, perchS, perchW);
             case State::None: break;
         }
         unreachable("a check without a crawl state");
@@ -1635,9 +1911,10 @@ struct HostWallCrawl::Impl : Core {
             case State::ToStand: nextLocal = kToStandLocal, nextShared = kToStand; break;
             case State::ToWallRun: nextLocal = kToWallRunLocal, nextShared = kToWallRun; break;
             case State::Corner: nextLocal = kCornerLocal, nextShared = kCorner; break;
+            case State::Perch: nextLocal = kPerchLocal, nextShared = kPerch; break;
             case State::None: nextLocal = nextShared = kOutside; break;
             case State::Enter:
-                if (st != State::Grasp) unreachable("a crawl entry from the crawl");
+                if (st != State::Grasp && st != State::Perch) unreachable("a crawl entry from the crawl");
                 nextLocal = kEnterLocal, nextShared = kEnter;
                 break;
             case State::FromWallRun: unreachable("a wall run entry from the crawl");
@@ -1681,6 +1958,10 @@ struct HostWallCrawl::Impl : Core {
             case State::Corner:
                 wc::CornerLocalOnExit(cornerD, cornerW);
                 wc::CornerOnExit(cornerS, cornerW);
+                break;
+            case State::Perch:
+                wc::PerchLocalOnExit(perchD, x, perchW);
+                wc::PerchOnExit(perchS, {nextShared, 0}, perchW);
                 break;
             case State::Grasp:
                 // HeroStateWallGraspLocal OnExit 0x1341740: the wall hunter's wanted direction cleared (0xf5dfe0).
@@ -1769,6 +2050,12 @@ struct HostWallCrawl::Impl : Core {
                 wc::CornerLocalOnEnter(cornerD, pend.corner, cornerW);
                 wc::SharedActivate(cornerS.base, sharedW);
                 wc::CornerOnEnter(cornerS, pend.corner, cornerW);
+                break;
+            case State::Perch:
+                wc::BaseActivate(perchD.b, false, moveW);  // vf10 0x13dbb10
+                wc::PerchLocalOnEnter(perchD, pend.perch, perchW);
+                wc::SharedActivate(perchS.base, sharedW);
+                wc::PerchOnEnter(perchS, pend.perch, perchW);
                 break;
             case State::Grasp: {
                 const wc::GraspRequest& q = pend.grasp;
@@ -1876,6 +2163,15 @@ struct HostWallCrawl::Impl : Core {
                 wc::PhaseB(cornerD.b, f->dt, hm.actor, moveW);
                 wc::CornerFrameB(cornerS, cornerW);
                 break;
+            case State::Perch:  // driver batches 0x13f27d0 / 0x13f28c0, shared 0x13efd50 / 0x13efe30
+                wc::PerchLocalFrame(perchD, f->dt, perchW);
+                wc::PerchSharedMessage(perchW);
+                inbox.clear();
+                wc::PerchFrame(perchS, perchW);
+                moverPhase();
+                wc::PerchLocalFrameB(perchD, perchW);
+                wc::PerchFrameB(perchS, perchW);
+                break;
             case State::Grasp:  // batch 0x1340c30 from 0x13400d0 (dt times the processor's time scale, 1)
                 wc::GraspBatch(graspS, hm.actor, f->dt, graspW);
                 moverPhase();
@@ -1952,6 +2248,10 @@ struct HostWallCrawl::Impl : Core {
     bool frame(const WallCrawlFrame& fr, WallCrawlHost& host) {
         if (st == State::None) unreachable("a crawl frame without a crawl state");
         begin(fr, host);
+        // WallCrawlPerchClearanceChecker UpdateFirst (assumed before the state machine), and the perch's
+        // HeroPreUpdateEvent handler 0x13f0f30.
+        if (hm.crawling) wc::ClearanceUpdate(checker, clearanceW);
+        if (st == State::Perch) wc::PerchPreUpdate(perchS, perchW);
         if (check()) {
             if (pend.to == State::None && !pend.host) unreachable("a transition without a request");
             leave();
@@ -2044,6 +2344,7 @@ void HostWallCrawl::cameraCallback(const WallCrawlFrame& f) {
             wc::CornerCamera(m.cornerD, m.cornerS, w);
             return;
         }
+        case Core::CameraEvent::Perch: wc::PerchCamera(m.perchD, static_cast<HostWallCrawl::Impl&>(m).perchW); return;
     }
 }
 bool HostWallCrawl::active() const { return m_->st != State::None; }
