@@ -47,15 +47,36 @@ struct WebLineBuilt {
     float radius;          // +0x864
     float dissolve;
     uint32_t tubeTris, knots, knotTris, coneTris;
+    uint32_t drawnTris;  // submitted to GTA this frame (facing the eye, within kWebTriBudget)
 };
+
+// One piece of a built line: its tube, its cone or one knot, triangles [first, first + count) of the build's list, with
+// the squared distance of its centre from the eye (-1 for the tube).
+struct WebPart {
+    uint32_t line, first, count;
+    float dist2;
+};
+
+// GTA keeps the DRAW_POLY triangles of the frames in flight in one buffer of ~120k triangles and drops what does not
+// fit (polyprobe-20261005-223245: 80k a frame drew 80k and ~39k on alternate frames, 100k drew 100k and ~20k;
+// slingwebs-20261005-215628 submitted 105k a frame and every other frame lost the second slingshot strand). A third of
+// it per frame stays drawn with three frames in flight.
+constexpr uint32_t kWebTriBudget = 40000;
+
+// The triangles to submit (indices into tris): those facing the eye, part by part with every tube first and then the
+// cones and knots nearest first, up to budget (the drawer's kWebTriBudget); a part that does not fit and every farther
+// one is left out. Sets each line's drawnTris.
+void SelectWebTris(const std::vector<WebTri>& tris, std::vector<WebPart> parts, GVec eye, uint32_t budget,
+                   std::vector<WebLineBuilt>& lines, std::vector<uint32_t>& out);
 
 class WebMesh {
 public:
     explicit WebMesh(msm2::WebLook look) : look_(std::move(look)) {}
     // Appends the rope's triangles to tris. seed: the rope's knot seed (MSM2: its tube instance address % 65535);
     // cone: the rope's end cone instance (WebRopes::cone), null without one.
+    // parts: the line's tube, cone and knots as WebParts of line index `line`.
     WebLineBuilt build(const msm2::webline::Rope& r, uint32_t seed, const WebView& view, const WebRopes::Cone* cone,
-                       std::vector<WebTri>& tris) const;
+                       uint32_t line, std::vector<WebTri>& tris, std::vector<WebPart>& parts) const;
     const msm2::WebLook& look() const { return look_; }
 
 private:

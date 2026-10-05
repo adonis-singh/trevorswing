@@ -8,6 +8,7 @@
 // splat machine settles (state 6), places the cone at the far end and ends the polyline on it at the wall; the cone is
 // drawn once placed.
 //   webdraw_host <high_swings.tst> <webline.tswl2> <MSM2 install>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -104,10 +105,55 @@ struct Scene {
     float wall;
     Vec3 hero{0.3f, 1.5f, 0};
     int frame = 0;
-    int maxLines = 0, knots = 0, culledKnots = 0, cones = 0, settled = 0;
+    int maxLines = 0, knots = 0, culledKnots = 0, cones = 0, settled = 0, budgetCuts = 0;
     bool dissolved = false;
 
     WebRopes::Hand hand(Vec3 p) const { return {p, p + Vec3{0.1f, 0, 0}, p + Vec3{0, 0.01f, 0}}; }
+
+    // The submitted triangles: every tube's facing triangles, then whole cones and knots nearest first, and the
+    // first part left out is past the budget (the parts cover the lines' triangles once).
+    void selected(const std::vector<WebTri>& tris, const std::vector<WebPart>& parts, const WebView& v,
+                  std::vector<WebLineBuilt>& lines, uint32_t budget) {
+        std::vector<uint32_t> out;
+        const GVec eye = g(v.eye);
+        SelectWebTris(tris, parts, eye, budget, lines, out);
+        auto facing = [&](uint32_t i) {
+            const WebTri& t = tris[i];
+            const GVec ab{t.b.x - t.a.x, t.b.y - t.a.y, t.b.z - t.a.z}, ac{t.c.x - t.a.x, t.c.y - t.a.y, t.c.z - t.a.z};
+            const GVec n{ab.y * ac.z - ab.z * ac.y, ab.z * ac.x - ab.x * ac.z, ab.x * ac.y - ab.y * ac.x};
+            return n.x * (eye.x - t.a.x) + n.y * (eye.y - t.a.y) + n.z * (eye.z - t.a.z) > 0;
+        };
+        check(out.size() <= budget, "submitted within the budget", name, frame);
+        std::vector<char> in(tris.size(), 0);
+        for (uint32_t i : out) in[i] = 1;
+        size_t covered = 0;
+        uint32_t drawn = 0;
+        for (const WebLineBuilt& l : lines) drawn += l.drawnTris;
+        check(drawn == out.size(), "lines' drawn triangles are the submitted ones", name, frame);
+        std::vector<WebPart> order = parts;
+        std::stable_sort(order.begin(), order.end(), [](const WebPart& a, const WebPart& b) { return a.dist2 < b.dist2; });
+        bool cut = false;
+        uint32_t before = 0;
+        for (const WebPart& p : order) {
+            covered += p.count;
+            uint32_t face = 0, sent = 0;
+            for (uint32_t i = p.first; i < p.first + p.count; i++) {
+                face += facing(i);
+                sent += in[i];
+                check(!in[i] || facing(i), "only facing triangles submitted", name, frame);
+            }
+            if (p.dist2 < 0) check(sent == face, "every tube submitted whole", name, frame);
+            if (!cut && sent == 0 && face > 0) {
+                cut = true;
+                check(before + face > budget, "a part is left out only past the budget", name, frame);
+            }
+            if (cut) check(sent == 0, "nothing farther than a left-out part", name, frame);
+            if (!cut) check(sent == face, "parts within the budget submitted whole", name, frame);
+            before += sent;
+        }
+        check(covered == tris.size(), "parts cover the triangles", name, frame);
+        if (cut) ++budgetCuts;
+    }
 
     // One host frame: the manager update, then the lines built for the view, checked against the live ropes.
     void step(Vec3 move = {0, 0, 0.3f}) {
@@ -118,12 +164,14 @@ struct Scene {
         w.update(hands, dt);
         const WebView v = view(hero);
         std::vector<WebTri> tris;
+        std::vector<WebPart> parts;
         std::vector<WebLineBuilt> lines;
         std::vector<const wl::Rope*> live;
         w.forEachLive([&](const wl::Rope& r) {
             if (r.count < 2) return;
             live.push_back(&r);
-            lines.push_back(mesh.build(r, uint32_t(reinterpret_cast<uintptr_t>(r.pts) % 65535), v, w.cone(r.splat), tris));
+            lines.push_back(mesh.build(r, uint32_t(reinterpret_cast<uintptr_t>(r.pts) % 65535), v, w.cone(r.splat),
+                                       uint32_t(lines.size()), tris, parts));
         });
         int ropesLive = 0;
         w.forEachLive([&](const wl::Rope& r) { ropesLive += r.count >= 2; });
@@ -167,6 +215,11 @@ struct Scene {
             at += l.tubeTris + l.knotTris + l.coneTris;
         }
         check(at == tris.size(), "triangles are the lines'", name, frame);
+        // The drawer's budget, and a small one that leaves knots out.
+        uint32_t tubes = 0;
+        for (const WebLineBuilt& l : lines) tubes += l.tubeTris;
+        selected(tris, parts, v, lines, tubes + 3000);
+        selected(tris, parts, v, lines, kWebTriBudget);
         // A camera turned away from the ropes that lie wholly behind it: their knots are outside the frustum, dropped.
         Mat4 back{};
         back.r[0] = {1, 0, 0, 0};
@@ -175,12 +228,14 @@ struct Scene {
         back.r[3] = {hero.x, hero.y + 1.5f, hero.z - 4.0f, 1};
         const WebView away = MakeWebView(back, 50.0f, 16.0f / 9.0f);
         std::vector<WebTri> scratch;
+        std::vector<WebPart> scratchParts;
         for (const wl::Rope* r : live) {
             bool behind = true;
             for (int i = 0; i < r->count; i++) behind &= r->pts[i].z > back.r[3].z + 0.5f;
             if (behind) {
                 const WebLineBuilt l =
-                    mesh.build(*r, uint32_t(reinterpret_cast<uintptr_t>(r->pts) % 65535), away, w.cone(r->splat), scratch);
+                    mesh.build(*r, uint32_t(reinterpret_cast<uintptr_t>(r->pts) % 65535), away, w.cone(r->splat), 0, scratch,
+                               scratchParts);
                 culledKnots += int(l.knots) + int(l.coneTris);
             }
         }
@@ -194,8 +249,9 @@ void report(const Scene& s, int wantLines) {
     check(s.culledKnots == 0, "no knots or cones behind the camera", s.name, s.frame);
     check(s.dissolved, "released line dissolves", s.name, s.frame);
     check(s.cones > 0 && s.settled > 0, "cones drawn and settled", s.name, s.frame);
-    std::printf("%s: %d frames, at most %d lines, %d knots, %d cone frames (%d settled)\n", s.name, s.frame, s.maxLines,
-                s.knots, s.cones, s.settled);
+    check(s.budgetCuts > 0, "the small budget left parts out", s.name, s.frame);
+    std::printf("%s: %d frames, at most %d lines, %d knots, %d cone frames (%d settled), %d budget cuts\n", s.name,
+                s.frame, s.maxLines, s.knots, s.cones, s.settled, s.budgetCuts);
 }
 
 }  // namespace

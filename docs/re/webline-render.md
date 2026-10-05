@@ -129,14 +129,16 @@ KnotData) and RopeManagerData (KnotListConfig configs/other/RopeKnotList_Common.
 prop_web_cone_spread_reduced.model, InnerMaterial gbl_webline_spline_core.material). Equal to the rope dump of
 dev/webline-3 (rope +0x870..+0x8a8).
 
-GTA host (gta/plugin/src/msm2host/webmesh.cpp, webdraw.cpp; log docs/log/claude-webs.md): 0xaaca50 on every live rope
-of the hosted manager, nothing capped: tube on the rope's radius +0x864 / tile +0x870 / mode +0x840, knots from the
+GTA host (gta/plugin/src/msm2host/webmesh.cpp, webdraw.cpp; logs docs/log/claude-webs.md, claude-slingwebs.md): 0xaaca50
+on every live rope of the hosted manager: tube on the rope's radius +0x864 / tile +0x870 / mode +0x840, knots from the
 rope's knot block +0x878 (its config's RopeKnotData) when +0x8a0 is set, culled to the view as 2b4a4c0 does with one,
 the end cone skinned on its posed joints from state 3 when its posed bounds are in view, the release dissolve as
 alpha. Submitted as DRAW_POLY (one-sided, depth tested, unlit), each triangle turned outwards by its vertex normals and
 culled against the camera, white at alpha 168 x (1 - dissolve). Knots and cone are LOD0 (MSM2's model LOD choice is not
 ported; the cone's LODs are 31251 / 15626 / 7032 / 2038 triangles, knot1-3 3-4k / 1.5-2k); a frame with two ropes
-and their cones in view submits 55-95k triangles (GTA frame 16.7 -> 21-27 ms).
+and their cones in view builds 55-105k facing triangles (GTA frame 16.7 -> 21-50 ms). GTA holds ~120k DRAW_POLY
+triangles for the frames in flight and drops the rest, so the host submits at most 40k a frame: every tube, then the
+cones and knots nearest the camera first (SelectWebTris).
 
 ## End cone (ab39a0, per rope with rope +0x931 != 0)
 

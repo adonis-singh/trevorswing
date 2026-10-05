@@ -1,5 +1,6 @@
 #include "webmesh.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <utility>
@@ -134,18 +135,44 @@ WebView MakeWebView(const Mat4& camera, float fovDeg, float aspect) {
              plane(mix(f, std::sin(hv), u, std::cos(hv)), e), plane(mix(f, std::sin(hv), u, -std::cos(hv)), e)}};
 }
 
+void SelectWebTris(const std::vector<WebTri>& tris, std::vector<WebPart> parts, GVec eye, uint32_t budget,
+                   std::vector<WebLineBuilt>& lines, std::vector<uint32_t>& out) {
+    out.clear();
+    for (WebLineBuilt& l : lines) l.drawnTris = 0;
+    std::stable_sort(parts.begin(), parts.end(), [](const WebPart& a, const WebPart& b) { return a.dist2 < b.dist2; });
+    for (const WebPart& p : parts) {
+        const size_t at = out.size();
+        for (uint32_t i = p.first; i < p.first + p.count; i++) {
+            const WebTri& t = tris[i];
+            if (dot(cross(sub(t.b, t.a), sub(t.c, t.a)), sub(eye, t.a)) > 0) out.push_back(i);
+        }
+        if (out.size() > budget) {
+            out.resize(at);
+            return;
+        }
+        lines.at(p.line).drawnTris += uint32_t(out.size() - at);
+    }
+}
+
 WebLineBuilt WebMesh::build(const wl::Rope& r, uint32_t seed, const WebView& view, const WebRopes::Cone* cone,
-                            std::vector<WebTri>& tris) const {
+                            uint32_t index, std::vector<WebTri>& tris, std::vector<WebPart>& parts) const {
     const auto& cfg = *reinterpret_cast<const wl::RopeConfig*>(r.cfg);
     const float dissolve = (r.flags & 2) ? msm2::Sat(r.released / cfg.release_time) : 0.0f;
     const uint32_t n = uint32_t(r.count) < 128u ? uint32_t(r.count) : 128u;
-    WebLineBuilt line{r.index, r.kind, r.slot, r.flags, n, toGta(r.pts[0]), toGta(r.pts[n - 1]), r.width, dissolve, 0, 0, 0, 0};
+    WebLineBuilt line{r.index, r.kind, r.slot, r.flags, n, toGta(r.pts[0]), toGta(r.pts[n - 1]), r.width, dissolve, 0, 0, 0, 0, 0};
+    auto dist2 = [&](float x, float y, float z) {
+        return (x - view.eye.x) * (x - view.eye.x) + (y - view.eye.y) * (y - view.eye.y) + (z - view.eye.z) * (z - view.eye.z);
+    };
     const bool linear = r.fixed_count != 0;
     const msm2::SplineTube t = msm2::BuildRopeTube(r.pts, n, r.width, r.f870, linear);
     if (t.rings == 0) return line;
-    line.tubeTris = mesh(t.verts.data(), t.idx.data(), t.idx.size(), t.center, t.scale, nullptr, dissolve, tris);
-    if (cone && r.splat_state >= 3 && coneInView(look_.cone, *cone, view))
-        line.coneTris = skinned(look_.cone, *cone, dissolve, tris);
+    parts.push_back({index, uint32_t(tris.size()), 0, -1.0f});
+    line.tubeTris = parts.back().count = mesh(t.verts.data(), t.idx.data(), t.idx.size(), t.center, t.scale, nullptr, dissolve, tris);
+    if (cone && r.splat_state >= 3 && coneInView(look_.cone, *cone, view)) {
+        const Vec3 o{cone->frame.r[3].x, cone->frame.r[3].y, cone->frame.r[3].z};
+        parts.push_back({index, uint32_t(tris.size()), 0, dist2(o.x, o.y, o.z)});
+        line.coneTris = parts.back().count = skinned(look_.cone, *cone, dissolve, tris);
+    }
     if (r.f8a0 == 0) return line;
     if (r.f8a0 != look_.knotModels.size()) throw std::logic_error("web mesh: rope knot count is not the loaded list's");
 
@@ -162,9 +189,12 @@ WebLineBuilt WebMesh::build(const wl::Rope& r, uint32_t seed, const WebView& vie
     const msm2::RopeKnotView kv{spheres, view.planes};
     for (const msm2::RopeKnot& knot : msm2::BuildRopeKnots(r.pts, n, linear, k, seed, view.eye, &kv)) {
         ++line.knots;
+        const msm2::Vec4& o = knot.transform.r[3];
+        parts.push_back({index, uint32_t(tris.size()), 0, dist2(o.x, o.y, o.z)});
         for (const msm2::assets::ModelMesh& m : look_.knotModels[knot.model].meshes)
-            line.knotTris += mesh(m.verts.data(), m.idx.data(), m.idx.size(), {0, 0, 0}, m.positionScale, &knot.transform,
-                                  dissolve, tris);
+            parts.back().count += mesh(m.verts.data(), m.idx.data(), m.idx.size(), {0, 0, 0}, m.positionScale,
+                                       &knot.transform, dissolve, tris);
+        line.knotTris += parts.back().count;
     }
     return line;
 }

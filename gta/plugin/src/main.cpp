@@ -285,9 +285,10 @@ void logTick() {
 
     if (g_host.active())
         for (const msm2host::WebLineBuilt& w : g_host.webs().lines())
-            fprintf(g_webs, "%d,%u,%d,%d,0x%02X,%u,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.5f,%.4f,%u,%u,%u,%u,%u\n", frame, w.index,
+            fprintf(g_webs, "%d,%u,%d,%d,0x%02X,%u,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.5f,%.4f,%u,%u,%u,%u,%u,%u\n", frame, w.index,
                     w.kind, w.slot, w.flags, w.points, w.nearEnd.x, w.nearEnd.y, w.nearEnd.z, w.farEnd.x, w.farEnd.y,
-                    w.farEnd.z, w.radius, w.dissolve, w.tubeTris, w.knots, w.knotTris, w.coneTris, g_host.webs().polys());
+                    w.farEnd.z, w.radius, w.dissolve, w.tubeTris, w.knots, w.knotTris, w.coneTris, w.drawnTris,
+                    g_host.webs().polys());
 
     int arr[1024];
     for (char kind : {'v', 'p'}) {
@@ -634,7 +635,7 @@ void handle(long id, const std::vector<std::string>& a) {
             fprintf(g_bones, "\n");
             fprintf(g_world, "frame,kind,id,model,x,y,z,heading\n");
             fprintf(g_webs, "frame,rope,kind,slot,flags,points,near_x,near_y,near_z,far_x,far_y,far_z,radius,dissolve,"
-                            "tube_tris,knots,knot_tris,cone_tris,polys\n");
+                            "tube_tris,knots,knot_tris,cone_tris,drawn_tris,polys\n");
         }
         reply(id, "ok", a[1]);
     } else if (c == "anim_hold") {
