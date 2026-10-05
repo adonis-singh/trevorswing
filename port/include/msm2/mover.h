@@ -628,4 +628,11 @@ void MovePose(MoverStandard& m, const Vec3& disp, const Mat3& rot, MoverWorld& w
 // +0x6b8 0, facing to's forward, +0x745 = 1. Returns the new actor matrix: to with its rows normalized (0x4dfa40).
 Mat4 Teleport(MoverStandard& m, const Mat4& to, const Mat4& actor, float t, float dt);
 
+// 0x145a970(&out, actor, &r, ceiling): the dodges' floor clamp of a displacement r (TraversalDodge vf60 0x13888e0,
+// AirDodge vf60 0x12bf730). The floor is the published ground point's y (+0x45f) and, with `ceiling`, recordB's y
+// (+0x460) less min(ceilMargin (.data 0x99e81d0), 1). An actor at or above the floor whose move would end below it
+// stops on it (+0x77c bit 7 off, bit 28 on); otherwise bit 28 goes off and bit 7 on above the floor, or off with a
+// downward move held at 0 below it (on with an upward one).
+Vec3 FloorClamp(MoverStandard& m, float actorY, const Vec3& r, bool ceiling, float ceilMargin);
+
 }  // namespace msm2::mover
