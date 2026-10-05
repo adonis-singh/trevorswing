@@ -431,6 +431,39 @@ void pointsBox(const V* pts, int n, float r, float* mn, float* mx) {
     }
 }
 
+}  // namespace
+
+// The `limit` nearest hits found so far (fraction type T): below the limit each is kept; then one no farther than the
+// farthest kept (the first of equal fractions) replaces it, ties to the later as the single-hit queries always did.
+// It is MSM2's query hit collector's rule (IgCollisionQueryHitCollector 0x2bd5f50, msm2host/coll_answer.h) over
+// GTA's primitives, one hit per primitive; with limit 1 the nearest hit.
+template <class T>
+struct CollisionWorld::Nearest {
+    uint16_t limit;
+    std::vector<CollisionHit>& out;
+    std::vector<T> t{};
+    size_t farthest() const {
+        size_t f = 0;
+        for (size_t i = 1; i < t.size(); i++)
+            if (t[i] > t[f]) f = i;
+        return f;
+    }
+    // A hit counts when its fraction is at most this.
+    T bound(T end) const { return out.size() < limit ? end : t[farthest()]; }
+    void add(T tt, const CollisionHit& h) {
+        if (out.size() < limit) {
+            out.push_back(h);
+            t.push_back(tt);
+            return;
+        }
+        const size_t f = farthest();
+        out[f] = h;
+        t[f] = tt;
+    }
+};
+
+namespace {
+
 std::string lower(std::string s) {
     for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
     return s;
@@ -643,16 +676,16 @@ uint32_t CollisionWorld::buildNodes(std::vector<Node>& nodes, std::vector<uint32
     return root;
 }
 
-bool CollisionWorld::segmentBound(const Instance& in, Vec3 wa, Vec3 wb, const Probe& probe, float& tBest, CollisionHit& hit) const {
+void CollisionWorld::segmentBound(uint32_t ii, Vec3 wa, Vec3 wb, const Probe& probe, Nearest<float>& near) const {
+    const Instance& in = inst_[ii];
     V o = xpoint(in.toLocal.m.data(), v(wa)), e = xpoint(in.toLocal.m.data(), v(wb));
     V dir = e - o, inv = {1.0f / dir.x, 1.0f / dir.y, 1.0f / dir.z};
-    bool any = false;
     uint32_t stack[64];
     int sp = 0;
     stack[sp++] = trees_[in.bound].node;
     while (sp) {
         const Node& n = nodes_[stack[--sp]];
-        if (!slab(n.mn, n.mx, o, inv, tBest)) continue;
+        if (!slab(n.mn, n.mx, o, inv, near.bound(1.0f))) continue;
         if (n.count == 0) {
             stack[sp++] = n.start;
             stack[sp++] = n.start + 1;
@@ -663,42 +696,40 @@ bool CollisionWorld::segmentBound(const Instance& in, Vec3 wa, Vec3 wb, const Pr
             if (!(p.typeFlags & probe.typeMask) || !(p.includeFlags & probe.probeType) || (p.ignore & probe.options)) continue;
             float t;
             V nn;
-            if (!hitPrim(p, o, dir, tBest, t, nn)) continue;
-            tBest = t;
-            any = true;
+            if (!hitPrim(p, o, dir, near.bound(1.0f), t, nn)) continue;
             V wn = norm(xdir(in.toWorld.m.data(), nn));
             V wp = v(wa) + (v(wb) - v(wa)) * t;
-            hit = {t, {wp.x, wp.y, wp.z}, {wn.x, wn.y, wn.z}, 0, p.part, p.poly, p.material, in.entity};
+            near.add(t, {t, {wp.x, wp.y, wp.z}, {wn.x, wn.y, wn.z}, ii, p.part, p.poly, p.material, in.entity});
         }
     }
-    return any;
 }
 
-bool CollisionWorld::segment(Vec3 a, Vec3 b, const Probe& probe, CollisionHit& hit) const {
-    if (top_.empty()) return false;
+void CollisionWorld::segment(Vec3 a, Vec3 b, const Probe& probe, uint16_t maxHits, std::vector<CollisionHit>& out) const {
+    out.clear();
+    if (top_.empty()) return;
+    Nearest<float> near{maxHits, out};
     V o = v(a), dir = v(b) - o, inv = {1.0f / dir.x, 1.0f / dir.y, 1.0f / dir.z};
-    float tBest = 1.0f;
-    bool any = false;
     uint32_t stack[64];
     int sp = 0;
     stack[sp++] = 0;
     while (sp) {
         const Node& n = top_[stack[--sp]];
-        if (!slab(n.mn, n.mx, o, inv, tBest)) continue;
+        if (!slab(n.mn, n.mx, o, inv, near.bound(1.0f))) continue;
         if (n.count == 0) {
             stack[sp++] = n.start;
             stack[sp++] = n.start + 1;
             continue;
         }
-        for (uint32_t i = n.start; i < n.start + n.count; i++) {
-            uint32_t ii = topOrder_[i];
-            if (segmentBound(inst_[ii], a, b, probe, tBest, hit)) {
-                hit.instance = ii;
-                any = true;
-            }
-        }
+        for (uint32_t i = n.start; i < n.start + n.count; i++) segmentBound(topOrder_[i], a, b, probe, near);
     }
-    return any;
+}
+
+bool CollisionWorld::segment(Vec3 a, Vec3 b, const Probe& probe, CollisionHit& hit) const {
+    std::vector<CollisionHit> out;
+    segment(a, b, probe, 1, out);
+    if (out.empty()) return false;
+    hit = out[0];
+    return true;
 }
 
 template <class F>
@@ -741,12 +772,13 @@ void CollisionWorld::nearPrims(const Instance& in, const float* lmn, const float
     }
 }
 
-bool CollisionWorld::capsule(Vec3 a, Vec3 b, float r, Vec3 move, const Probe& probe, CollisionHit& hit) const {
+void CollisionWorld::capsule(Vec3 a, Vec3 b, float r, Vec3 move, const Probe& probe, uint16_t maxHits,
+                            std::vector<CollisionHit>& out) const {
+    out.clear();
+    Nearest<double> near{maxHits, out};
     const V wpts[4] = {v(a), v(b), v(a) + v(move), v(b) + v(move)};
     float qmn[3], qmx[3];
     pointsBox(wpts, 4, r, qmn, qmx);
-    double tBest = 1;
-    bool any = false;
     instancesNear(qmn, qmx, [&](uint32_t ii) {
         const Instance& in = inst_[ii];
         const float* L = in.toLocal.m.data();
@@ -757,14 +789,19 @@ bool CollisionWorld::capsule(Vec3 a, Vec3 b, float r, Vec3 move, const Probe& pr
         nearPrims(in, lmn, lmx, probe, [&](const Prim& p) {
             double t;
             D pos, n;
-            if (!castPrim(p, dv(la), dv(lb), r, dv(lm), tBest, t, pos, n)) return;
-            tBest = t;
-            any = true;
+            if (!castPrim(p, dv(la), dv(lb), r, dv(lm), near.bound(1.0), t, pos, n)) return;
             const float* W = in.toWorld.m.data();
-            hit = {float(t), fv3(xpoint(W, fv(pos))), fv3(xdir(W, fv(n))), ii, p.part, p.poly, p.material, in.entity};
+            near.add(t, {float(t), fv3(xpoint(W, fv(pos))), fv3(xdir(W, fv(n))), ii, p.part, p.poly, p.material, in.entity});
         });
     });
-    return any;
+}
+
+bool CollisionWorld::capsule(Vec3 a, Vec3 b, float r, Vec3 move, const Probe& probe, CollisionHit& hit) const {
+    std::vector<CollisionHit> out;
+    capsule(a, b, r, move, probe, 1, out);
+    if (out.empty()) return false;
+    hit = out[0];
+    return true;
 }
 
 void CollisionWorld::overlap(Vec3 c, float r, const Probe& probe, std::vector<CollisionHit>& out) const {

@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "coll_answer.h"
 #include "camera.h"
 #include "msm2/mover.h"
 #include "msm2/swing_layout.h"
@@ -175,14 +176,13 @@ public:
                std::vector<cam::CollisionHit>& hits) override {
         if (set != cam::SweepSet::All) throw std::runtime_error("camera sweeps: the host World has no platform filter");
         hits.clear();
-        RayHit h;
-        if (world->capsuleCast(from, from, radius, to - from, h)) hits.push_back({h.pos, 0});
-        if (world->sweep(from, to, radius, h)) hits.push_back({h.pos, 0});
+        coll::Hit h;
+        if (coll::sweep(*world, from, to, radius, h)) hits.push_back({h.pos, h.flags});
         return !hits.empty();
     }
     bool ray(const msm2::Vec3& from, const msm2::Vec3& to, msm2::Vec3& hit) override {
-        RayHit h;
-        if (!world->ray(from, to, h)) return false;
+        coll::Hit h;
+        if (!coll::ray(*world, from, to, h)) return false;
         hit = h.pos;
         return true;
     }

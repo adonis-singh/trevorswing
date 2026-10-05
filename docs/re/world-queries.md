@@ -52,25 +52,33 @@ construction. Why not lower (hknpWorld castRay / castShape): hknp's hits reach t
 0x2bd5f50 and the body table 0xc0bdbc8 (material, collidable, entity), i.e. MSM2's physics world; GTA geometry has no
 hknp bodies.
 
-### The GTA answer (gta/plugin/src/msm2host/coll_answer.h, shared with Phase 1's semantics)
+### The GTA answer (gta/plugin/src/msm2host/coll_answer.h): one implementation for both hosts
 
-Phase 1's map queries (World::ray / sweep / capsuleCast / overlap over the engine collision: hostRay,
-hostCapsuleCast, hostOverlap, include flags map | vehicles | objects, options 0) as native records: fraction = hit
-distance / query length (the move for capsules, the distance itself for overlaps), position the contact's (the sync
-ray's from + (to - from) * fraction, as 0x2befb30 computes it), flags 0x6bf map / 0x120 water (wallprobe.h), body 0
-(static world, entity 0 as MSM2's static hits), part -1, local 0, key 0, material 0. Rays and casts give the nearest
-contact; overlaps go through the hit collector's rule (0x2bd5f50: up to the hit limit, then the nearest replace the
-farthest). Vehicles stop: they need GTA entities registered as MSM2 collidables.
+The service and every Phase 1 collision adapter (mover body and ground, wall probe and wall corner, zip, dodge to
+wall, landing predictor, camera, aim, dropoff, hunter, free run, launch, perch, beam, wings, ledge grab, scaled
+ledge, sprint mount, swing kick, wall run, wall crawl) answer through coll_answer.h, which records World's map
+queries (the engine collision: include flags map | vehicles | objects, options 0) as the native hits:
+- fraction = hit distance / query length (the move for capsules); for overlaps the distance to the surface;
+- position the contact's; the sync ray's (0x2c00720) from + (to - from) * fraction, as 0x2befb30 computes it;
+- flags 0x6bf map, 0x43f vehicle, 0x120 water;
+- body 0 for GTA's map and props (static here; MSM2's static world resolves to entity 0); a vehicle's body is its GTA
+  handle with generation 1 (entity id (1 << 20) | handle through 0x2bf17e0's packing) — the standalone stops on one;
+- part -1, local 0, key 0, material 0;
+- hit limits: the request's (+4). Rays, sweeps and capsule casts keep the `maxHits` nearest hits (World::rays /
+  sweeps / capsuleCasts over CollisionWorld::segment / capsule with a limit: one hit per primitive, the first found,
+  then each nearer one in the place of the farthest; limit 1 is the single query, bit-identical to before on 200,000
+  queries); overlaps go through the hit collector's rule (0x2bd5f50: up to the limit, then a nearer contact replaces
+  the farthest).
+The crawl body's welding (HostBody::crawlWelded: contacts on the crawled face's plane do not count, claude-clip) is
+applied per contact before the request's collector, so the crawl body's 0x40 limit keeps the nearest unwelded
+contacts.
 
 ### Evidence
 
-- engine/tests/world_queries_host_test.cpp (a): the service against Phase 1's HostBody on 2000 downtown places,
-  15,992 query sets (ray, sweep, capsule, overlap; sync and async): 0 differences in count, fraction, normal, flags, position, body.
-  Reported Phase 1 divergences (Phase 1 differs from the native contract, the service follows the native one): prop
-  hits carry a GTA entity id in Phase 1 (5-15%), HostBody's overlap fraction is 0 (hknp: distance; the hero body reads
-  only the position), overlaps beyond the hit limit (52), the sync ray's lerped position (52 of 7,652 differ from the
-  contact point). WallProbeWorld agrees on rays and sweeps except prop entity ids; its capsule is three sphere sweeps
-  (3,984 of 4,143 fractions differ).
+- engine/tests/world_queries_host_test.cpp (a): the service against the Phase 1 adapters HostBody (sync ray, sweeps,
+  capsule casts, overlap, async sweep and capsule) and WallProbeWorld (async ray, sweep, capsule, sync sweep, hit
+  limits 1 and 8, records compared byte for byte) on 2000 downtown places, 15,992 query sets: 0 differences; and
+  CollisionWorld's limits 1 / 8 / 64 against all its hits (the nearest kept; limit 1 = the single query).
 - engine/tests/world_queries_oracle.cpp (b, exe): the exe's own API, allocator, submission, completion, getters,
   accessors and recycles with only the cut functions patched (dispatched through Msm2WorldQueries::dispatch with the
   native caller's registers and stack): 2000 frames, 12,000 async + 12,000 sync queries, 179,908 checks, 0 differences.
@@ -106,8 +114,6 @@ Not implemented in the standalone yet (section 3).
   LS has).
 - GTA entities as MSM2 collidables (vehicles; Phase 1 GtaWorld): a body table 0xc0bdbc8 entry per entity; until then
   a vehicle hit stops.
-- Hit limits above 1 for rays and casts: native keeps the N nearest (wall corner rays 8, crawl body 0x40); Phase 1
-  and the service give the nearest only. Needs a multi-hit CollisionWorld segment / capsule (both hosts).
 - Crawl casts and requests with the crawl filter 0x200 from the crawl body: Phase 1 welds contacts on the crawled
   face from the mover state (HostBody::crawlWelded, claude-clip), which the query arguments do not carry; stopped.
 - Batched queries with completion callbacks (0x2c00740 wall corner rays, 0x2c00960), actor-shape casts (0x2bf04d0 /

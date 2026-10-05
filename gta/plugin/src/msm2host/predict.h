@@ -38,7 +38,7 @@ public:
     uint32_t Ray(const Vec3& from, const Vec3& to, uint32_t profile) override;
 
 private:
-    bool cast(const Vec3& a, const Vec3& b, float radius, msm2::predict::Hit& out);
+    bool cast(const Vec3& a, const Vec3& b, float radius, bool now, msm2::predict::Hit& out);
     uint32_t store(bool hit, const msm2::predict::Hit& h);
     static constexpr uint32_t kSlots = 0x1000;
     World* world_ = nullptr;

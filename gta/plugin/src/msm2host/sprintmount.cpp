@@ -1,3 +1,4 @@
+#include "coll_answer.h"
 #include "sprintmount.h"
 
 #include <cstring>
@@ -142,8 +143,8 @@ struct HostSprintMount::Impl {
         }
 
         bool GroundRay(const Vec3& from, const Vec3& to, Vec3* hit) override {
-            RayHit r{};
-            if (!m.f->world->ray(from, to, r)) return false;
+            coll::Hit r{};
+            if (!coll::rayNow(*m.f->world, from, to, r)) return false;
             *hit = r.pos;
             return true;
         }

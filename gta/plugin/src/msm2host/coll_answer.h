@@ -5,39 +5,55 @@
 // docs/re/world-queries.md.
 //
 // GTA's side of each field:
-// - fraction: the hit distance over the query length (segment for rays and sweeps, the move for capsule casts), as
-//   the Phase 1 adapters compute it; for overlaps the distance to the surface (hknp's closest-points distance).
-// - flags: wallprobe.h's rule (map 0x6bf, vehicle 0x43f, water 0x120).
-// - body 0: GTA's map and its props are static here (no physics), and MSM2's static world resolves to no entity
-//   (every recorded wall corner hit's 0x2bf17e0 entity is 0). A vehicle needs a GTA entity registered as an MSM2
-//   collidable (body table 0xc0bdbc8), which does not exist yet: such a hit stops.
-// - part -1, local 0, key 0, material 0: GTA surfaces have no MSM2 material (the Phase 1 adapters answer 0).
+// - fraction: the hit distance over the query length (segment for rays and sweeps, the move for capsule casts); for
+//   overlaps the distance to the surface (hknp's closest-points distance).
+// - position: the contact's; the sync ray's is from + (to - from) * fraction, as 0x2befb30 computes it.
+// - flags: map 0x6bf, vehicle 0x43f, water 0x120 (wallprobe.h).
+// - body: 0 for GTA's map and its props, which are static here: MSM2's static world resolves to no entity (every
+//   recorded wall corner hit's 0x2bf17e0 entity is 0). A vehicle's body is its GTA handle with generation 1, so
+//   its entity id (0x2bf17e0) is (1 << 20) | handle; the standalone has no vehicle collidables yet and stops on one.
+// - part -1, local 0, key 0, material 0: GTA surfaces have no MSM2 material.
 #pragma once
 #include <cstdint>
-#include <stdexcept>
 #include <vector>
 
-#include "coords.h"
+#include <cmath>
 #include "msm2/coll.h"
 #include "traversal.h"
-#include "wallprobe.h"
+
+namespace msm2host {
+
+// Hit flags of GTA hits. MSM2 building walls report 0x6bf (bit 7 wall-runnable, bit 9 crawlable; most frequent
+// value on walls in the recorded test set), vehicle boxes get 0x43f (neither).
+constexpr uint32_t kMapHitFlags = 0x6bf, kVehicleHitFlags = 0x43f;
+
+}  // namespace msm2host
 
 namespace msm2host::coll {
 
 using msm2::coll::Hit;
 
+// |v| as msm2host::length (coords.h) computes it.
+inline float length(Vec3 v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
+
+// A vehicle's body: index = GTA handle, generation 1.
+inline uint32_t body(const RayHit& h) { return h.vehicle ? (1u << 24 | (uint32_t(h.entity) & 0xffffff)) : 0; }
+
+// CollResult_HitEntityId 0x2bf17e0 of a body: ((generation & 0x7ff) << 20) | (index & 0xfffff), 0 without one.
+inline uint32_t entityId(uint32_t body) { return body ? ((body >> 24) & 0x7ff) << 20 | (body & 0xfffff) : 0; }
+
 inline Hit hit(const RayHit& h, float fraction, Vec3 pos) {
-    if (h.vehicle) throw std::logic_error("collision query hit a GTA vehicle: GTA entities are not MSM2 collidables yet");
     Hit r{};
     r.fraction = fraction;
-    r.flags = h.water ? 0x120u : kMapHitFlags;
+    r.flags = h.water ? 0x120u : h.vehicle ? kVehicleHitFlags : kMapHitFlags;
+    r.body = body(h);
     r.normal = h.normal;
     r.pos = pos;
     r.part = -1;
     return r;
 }
 
-// Nearest hit of the segment (hknp castRay's closest-hit answer). The async ray's position is the contact's.
+// Coll_IssueRay 0x2c006d0: the nearest hit of the segment (hknp castRay's closest hit), at the contact.
 inline bool ray(World& w, Vec3 from, Vec3 to, Hit& out) {
     RayHit h{};
     if (!w.ray(from, to, h)) return false;
@@ -45,7 +61,7 @@ inline bool ray(World& w, Vec3 from, Vec3 to, Hit& out) {
     return true;
 }
 
-// The sync ray (0x2befb30) places its hit at from + (to - from) * fraction itself.
+// The sync ray 0x2c00720 (0x2befb30) places its hit at from + (to - from) * fraction itself.
 inline bool rayNow(World& w, Vec3 from, Vec3 to, Hit& out) {
     if (!ray(w, from, to, out)) return false;
     const float f = out.fraction;
@@ -53,7 +69,37 @@ inline bool rayNow(World& w, Vec3 from, Vec3 to, Hit& out) {
     return true;
 }
 
-// Sphere of `radius` swept from `from` to `to`: first contact.
+// The `maxHits` nearest hits of a ray, sweep or capsule cast (World::rays / sweeps / capsuleCasts), as records.
+inline std::vector<Hit> records(const std::vector<RayHit>& hits, float length) {
+    std::vector<Hit> r;
+    for (const RayHit& h : hits) r.push_back(hit(h, h.dist / length, h.pos));
+    return r;
+}
+inline std::vector<Hit> rays(World& w, Vec3 from, Vec3 to, uint16_t maxHits, std::vector<RayHit>& scratch) {
+    w.rays(from, to, maxHits, scratch);
+    return records(scratch, length(to - from));
+}
+// The sync ray's positions from the fractions (0x2befb30).
+inline std::vector<Hit> raysNow(World& w, Vec3 from, Vec3 to, uint16_t maxHits, std::vector<RayHit>& scratch) {
+    std::vector<Hit> r = rays(w, from, to, maxHits, scratch);
+    for (Hit& h : r) {
+        const float f = h.fraction;
+        h.pos = {(to.x - from.x) * f + from.x, (to.y - from.y) * f + from.y, (to.z - from.z) * f + from.z};
+    }
+    return r;
+}
+inline std::vector<Hit> sweeps(World& w, Vec3 from, Vec3 to, float radius, uint16_t maxHits,
+                               std::vector<RayHit>& scratch) {
+    w.sweeps(from, to, radius, maxHits, scratch);
+    return records(scratch, length(to - from));
+}
+inline std::vector<Hit> capsules(World& w, Vec3 a, Vec3 b, float radius, Vec3 move, uint16_t maxHits,
+                                 std::vector<RayHit>& scratch) {
+    w.capsuleCasts(a, b, radius, move, maxHits, scratch);
+    return records(scratch, length(move));
+}
+
+// Sphere sweeps 0x2c00900 / 0x2c00950: a sphere of `radius` from `from` to `to`, first contact.
 inline bool sweep(World& w, Vec3 from, Vec3 to, float radius, Hit& out) {
     RayHit h{};
     if (!w.sweep(from, to, radius, h)) return false;
@@ -61,7 +107,7 @@ inline bool sweep(World& w, Vec3 from, Vec3 to, float radius, Hit& out) {
     return true;
 }
 
-// Capsule (axis a-b, radius) moved by `move`: first contact.
+// Capsule casts 0x2c007d0 / 0x2c00830: the capsule (axis a-b, radius) moved by `move`, first contact.
 inline bool capsule(World& w, Vec3 a, Vec3 b, float radius, Vec3 move, Hit& out) {
     RayHit h{};
     if (!w.capsuleCast(a, b, radius, move, h)) return false;
@@ -96,12 +142,18 @@ private:
     std::vector<Hit> hits_;
 };
 
-// Every obstacle within `radius` of `c` (hknp closest points), through the collector.
+// Overlap contacts (World::overlap) through the collector: the hits of the closest-points query.
+inline std::vector<Hit> collect(const std::vector<RayHit>& contacts, uint16_t maxHits) {
+    Collector k(maxHits);
+    for (const RayHit& h : contacts) k.add(hit(h, h.dist, h.pos));
+    return k.hits();
+}
+
+// Overlaps 0x2c00680 / 0x2c006c0: every obstacle within `radius` of `c` (hknp closest points), through the
+// collector.
 inline std::vector<Hit> overlap(World& w, Vec3 c, float radius, uint16_t maxHits, std::vector<RayHit>& scratch) {
     w.overlap(c, radius, scratch);
-    Collector k(maxHits);
-    for (const RayHit& h : scratch) k.add(hit(h, h.dist, h.pos));
-    return k.hits();
+    return collect(scratch, maxHits);
 }
 
 }  // namespace msm2host::coll

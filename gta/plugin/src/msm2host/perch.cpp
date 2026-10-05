@@ -1,3 +1,4 @@
+#include "coll_answer.h"
 #include "perch.h"
 
 #include <cstdio>
@@ -114,7 +115,7 @@ struct HostPerch::Impl {
     bool valid(uint64_t handle) const { return handle != 0 && handle <= comps.size(); }
     const L::TargetingView& view() const { return *f->view; }
 
-    uint32_t issue(bool hit, const RayHit& h) {
+    uint32_t issue(bool hit, const coll::Hit& h) {
         lines.push_back({hit, h.pos});
         return gen << 16 | uint32_t(lines.size() - 1);
     }
@@ -292,13 +293,13 @@ struct HostPerch::Impl {
         void Ignore(uint64_t) override { unreachable("CustomPointLaunch"); }
         void Unignore(uint64_t) override { unreachable("CustomPointLaunch"); }
         uint32_t Sweep(const Vec3& a, const Vec3& b, float radius) override {
-            RayHit h{};
-            const bool hit = m.world->sweep(a, b, radius, h);
+            coll::Hit h{};
+            const bool hit = coll::sweep(*m.world, a, b, radius, h);
             return m.issue(hit, h);
         }
         uint32_t Ray(const Vec3& a, const Vec3& b) override {
-            RayHit h{};
-            const bool hit = m.world->ray(a, b, h);
+            coll::Hit h{};
+            const bool hit = coll::ray(*m.world, a, b, h);
             return m.issue(hit, h);
         }
     };

@@ -1,5 +1,6 @@
 // HeroStateWallRunRangedEntry on the host: its transition, processor and driver calls over the wall run host, the
 // world's sweeps and the hero graph.
+#include "coll_answer.h"
 #include "wallrun_rangedentry.h"
 
 #include <cstring>
@@ -45,7 +46,7 @@ struct HostWallRunRangedEntry::Impl final : wr::WallRunLedgeTransitionCalls,
     alignas(16) wr::WallRunRangedEntry p{};
     wr::WallRunRangedEntryData req{};
     std::optional<wr::WallRunReentry> reentry;
-    std::vector<RayHit> hits;  // the transition's sweep hits by id - 1
+    std::vector<coll::Hit> hits;  // the transition's sweep hits by id - 1
     bool requested = false;
     bool on = false;
     // OnEnter's callbacks 0x1347190 / 0x13471c0 see the graph advances after OnEnter, so the events of the entry
@@ -100,13 +101,13 @@ struct HostWallRunRangedEntry::Impl final : wr::WallRunLedgeTransitionCalls,
     Vec3 Hero() override { return f().tm->pos; }
     // The world's sweeps leave out the hero, as the query 0x2bcdee0(3) with the actor excluded.
     int Sweep(const Vec3& from, const Vec3& to, float radius) override {
-        RayHit hit;
-        if (!world.sweep(from, to, radius, hit)) return 0;
+        coll::Hit hit;
+        if (!coll::sweep(world, from, to, radius, hit)) return 0;
         hits.push_back(hit);
         return int(hits.size());
     }
     uint8_t HitFlags(int hit) override {
-        return uint8_t(hits[hit - 1].vehicle ? kVehicleHitFlags : kMapHitFlags);
+        return uint8_t(hits[hit - 1].flags);
     }
     uint32_t LedgeHandle(uint64_t) override { return 0; }  // the host's walls are not entities
     uint64_t WallRef(uint32_t handle) override { return handle; }

@@ -11,6 +11,7 @@
 #include <string>
 #include <unordered_map>
 
+#include "coll_answer.h"
 #include "contour.h"
 #include "graph_facing.h"
 #include "ledgegrab.h"
@@ -57,8 +58,8 @@ struct HostSweeps {
     uint64_t nextHit = 1;
 
     uint32_t sweep(World& w, uint32_t frame, float radius, const Vec3& a, const Vec3& b) {
-        RayHit h{};
-        const bool hit = w.sweep(a, b, radius, h);
+        coll::Hit h{};
+        const bool hit = coll::sweep(w, a, b, radius, h);
         const uint32_t handle = nextHandle;
         nextHandle = nextHandle == 0xfffe ? 1 : nextHandle + 1;
         lines[handle] = {hit, h.pos, frame};

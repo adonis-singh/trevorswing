@@ -1,3 +1,4 @@
+#include "coll_answer.h"
 #include "zip.h"
 
 #include <cmath>
@@ -87,18 +88,15 @@ public:
     World* world = nullptr;
 
     uint32_t issue(const Vec3& from, const Vec3& to, float radius, bool sweep) {
-        RayHit h{};
-        const bool any = sweep ? world->sweep(from, to, radius, h) : world->ray(from, to, h);
+        coll::Hit h{};
+        const bool any = sweep ? coll::sweep(*world, from, to, radius, h) : coll::ray(*world, from, to, h);
         const uint32_t slot = next_++ & (kSlots - 1);
         if (slot == 0) gen_ = gen_ == 0xffff ? 0x40 : gen_ + 1;
         Slot& s = slots_[slot];
         s.handle = gen_ << 10 | slot;
         s.any = any;
         s.hit = {};
-        if (any) {
-            s.hit.flags = h.water ? 0x120 : 0x43f;  // recorded MSM2 hit flags: water, or a static-world value
-            s.hit.pos = h.pos;
-        }
+        if (any) std::memcpy(&s.hit, &h, sizeof s.hit);
         return s.handle;
     }
     const z::HitRecord* result(uint32_t& handle) {
@@ -160,16 +158,10 @@ private:
         st::DodgeWallHit hit;
     };
     uint32_t issue(const Vec3& from, const Vec3& to, float radius) {
-        RayHit h{};
-        const bool any = radius > 0.0f ? world->sweep(from, to, radius, h) : world->ray(from, to, h);
+        coll::Hit h{};
+        const bool any = radius > 0.0f ? coll::sweep(*world, from, to, radius, h) : coll::ray(*world, from, to, h);
         Slot s{any, false, {}};
-        if (any) {
-            const Vec3 d{to.x - from.x, to.y - from.y, to.z - from.z};
-            s.hit.fraction = h.dist / std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
-            s.hit.flags = h.water ? 0x120 : 0x43f;
-            s.hit.normal = h.normal;
-            s.hit.pos = h.pos;
-        }
+        if (any) std::memcpy(&s.hit, &h, sizeof s.hit);
         hits_.push_back(s);
         return first_ + uint32_t(hits_.size());
     }
@@ -201,13 +193,13 @@ public:
     void Ignore(uint64_t) override { noCustomLaunch(); }
     void Unignore(uint64_t) override { noCustomLaunch(); }
     uint32_t Sweep(const Vec3& a, const Vec3& b, float radius) override {
-        RayHit h{};
-        const bool hit = world->sweep(a, b, radius, h);
+        coll::Hit h{};
+        const bool hit = coll::sweep(*world, a, b, radius, h);
         return issue(hit, h);
     }
     uint32_t Ray(const Vec3& a, const Vec3& b) override {
-        RayHit h{};
-        const bool hit = world->ray(a, b, h);
+        coll::Hit h{};
+        const bool hit = coll::ray(*world, a, b, h);
         return issue(hit, h);
     }
 
@@ -225,7 +217,7 @@ private:
         bool hit;
         Vec3 pos;
     };
-    uint32_t issue(bool hit, const RayHit& h) {
+    uint32_t issue(bool hit, const coll::Hit& h) {
         lines_.push_back({hit, h.pos});
         return gen_ << 16 | uint32_t(lines_.size() - 1);
     }

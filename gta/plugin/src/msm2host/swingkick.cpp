@@ -1,3 +1,4 @@
+#include "coll_answer.h"
 #include "swingkick.h"
 
 #include <algorithm>
@@ -182,8 +183,8 @@ struct HostSwingKick::Impl final : sk::Engine {
         return true;
     }
     uint32_t IssueSweep(const Vec3& from, const Vec3& to, float radius) override {
-        RayHit h{};
-        const bool hit = world->sweep(from, to, radius, h);
+        coll::Hit h{};
+        const bool hit = coll::sweep(*world, from, to, radius, h);
         const uint32_t handle = nextHandle;
         nextHandle = nextHandle == 0xfffe ? 1 : nextHandle + 1;
         lines[handle] = {hit, h.pos, frames};

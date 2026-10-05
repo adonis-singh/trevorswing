@@ -48,7 +48,14 @@ const std::vector<uint32_t>& Msm2WorldQueries::cut() {
     return rvas;
 }
 
+// A GTA vehicle is no MSM2 collidable yet (no body table 0xc0bdbc8 entry): its hit stops.
+static void collidable(const std::vector<coll::Hit>& hits) {
+    for (const coll::Hit& h : hits)
+        if (h.body) stop("a hit on a GTA vehicle: GTA entities are not MSM2 collidables yet");
+}
+
 uint64_t Msm2WorldQueries::result(uint64_t service, const std::vector<coll::Hit>& hits) {
+    collidable(hits);
     if (hits.empty()) return 0;
     // 0x2bf2570(service, count): a HitList with `count` hits from the service's heap, freed at its next frame.
     const uint64_t list = module_.call(0x2bf2570, service, hits.size());
@@ -58,24 +65,21 @@ uint64_t Msm2WorldQueries::result(uint64_t service, const std::vector<coll::Hit>
     return list;
 }
 
-uint64_t Msm2WorldQueries::rayNow(uint64_t service, const coll::Request&, const Vec3& from, const Vec3& to) {
+uint64_t Msm2WorldQueries::rayNow(uint64_t service, const coll::Request& r, const Vec3& from, const Vec3& to) {
     if (!finite(from) || !finite(to)) return 0;
-    coll::Hit h;
-    return msm2host::coll::rayNow(world_, from, to, h) ? result(service, {h}) : 0;
+    return result(service, msm2host::coll::raysNow(world_, from, to, r.maxHits, scratch_));
 }
 
-uint64_t Msm2WorldQueries::sweepNow(uint64_t service, const coll::Request&, const Vec3& from, const Vec3& to,
+uint64_t Msm2WorldQueries::sweepNow(uint64_t service, const coll::Request& r, const Vec3& from, const Vec3& to,
                                     float radius) {
     if (!finite(from) || !finite(to)) return 0;
-    coll::Hit h;
-    return msm2host::coll::sweep(world_, from, to, radius, h) ? result(service, {h}) : 0;
+    return result(service, msm2host::coll::sweeps(world_, from, to, radius, r.maxHits, scratch_));
 }
 
-uint64_t Msm2WorldQueries::capsuleNow(uint64_t service, const coll::Request&, const Vec3& a, const Vec3& b,
+uint64_t Msm2WorldQueries::capsuleNow(uint64_t service, const coll::Request& r, const Vec3& a, const Vec3& b,
                                       float radius, const Vec3& move) {
     if (!finite(a) || !finite(b) || !finite(move) || !finite(radius)) return 0;
-    coll::Hit h;
-    return msm2host::coll::capsule(world_, a, b, radius, move, h) ? result(service, {h}) : 0;
+    return result(service, msm2host::coll::capsules(world_, a, b, radius, move, r.maxHits, scratch_));
 }
 
 uint64_t Msm2WorldQueries::overlapNow(uint64_t service, const coll::Request& r, const Vec3& c, float radius) {
@@ -84,6 +88,7 @@ uint64_t Msm2WorldQueries::overlapNow(uint64_t service, const coll::Request& r, 
 }
 
 uint64_t Msm2WorldQueries::command(const coll::Request&, std::vector<coll::Hit> hits) {
+    collidable(hits);
     auto* c = new Command{};
     c->hits = std::move(hits);
     return reinterpret_cast<uint64_t>(c);
@@ -92,25 +97,16 @@ uint64_t Msm2WorldQueries::command(const coll::Request&, std::vector<coll::Hit> 
 uint64_t Msm2WorldQueries::buildRay(const coll::Request& r, const Vec3& from, const Vec3& to, uint8_t flag) {
     // NRayCastQuery +0xe8; every recorded hero ray passes 0 and its meaning for hknp is not located.
     if (flag) stop("ray command flag " + std::to_string(flag) + " (NRayCastQuery +0xe8) is not located");
-    coll::Hit h;
-    std::vector<coll::Hit> hits;
-    if (msm2host::coll::ray(world_, from, to, h)) hits.push_back(h);
-    return command(r, std::move(hits));
+    return command(r, msm2host::coll::rays(world_, from, to, r.maxHits, scratch_));
 }
 
 uint64_t Msm2WorldQueries::buildSweep(const coll::Request& r, const Vec3& from, const Vec3& to, float radius) {
-    coll::Hit h;
-    std::vector<coll::Hit> hits;
-    if (msm2host::coll::sweep(world_, from, to, radius, h)) hits.push_back(h);
-    return command(r, std::move(hits));
+    return command(r, msm2host::coll::sweeps(world_, from, to, radius, r.maxHits, scratch_));
 }
 
 uint64_t Msm2WorldQueries::buildCapsule(const coll::Request& r, const Vec3& a, const Vec3& b, float radius,
                                         const Vec3& move) {
-    coll::Hit h;
-    std::vector<coll::Hit> hits;
-    if (msm2host::coll::capsule(world_, a, b, radius, move, h)) hits.push_back(h);
-    return command(r, std::move(hits));
+    return command(r, msm2host::coll::capsules(world_, a, b, radius, move, r.maxHits, scratch_));
 }
 
 uint64_t Msm2WorldQueries::buildOverlap(const coll::Request& r, const Vec3& c, float radius) {

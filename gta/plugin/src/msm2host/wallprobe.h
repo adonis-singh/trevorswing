@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 
+#include "coll_answer.h"
 #include "msm2/wallhunter.h"
 #include "msm2/wallprobe.h"
 #include "msm2/wallprobe_contour.h"
@@ -14,16 +15,13 @@
 
 namespace msm2host {
 
-// Hit flags of GTA hits. MSM2 building walls report 0x6bf (bit 7 wall-runnable, bit 9 crawlable; most frequent
-// value on walls in the recorded test set), vehicle boxes get 0x43f (neither).
-constexpr uint32_t kMapHitFlags = 0x6bf, kVehicleHitFlags = 0x43f;
 // HunterInput::shapeConfig: hero config record 6 +8 in every recorded frame (dev/wallprobe-3).
 constexpr float kCrawlShapeRadius = 0.3f;
 
-// The engine side of both components. Rays, sweeps and capsules are evaluated at issue time (nearest hit only),
-// so every request is finished when collected. Handles follow MSM2's layout (generation << 16 | slot, slot <
-// 0x1000); kNoProbe, handle 0 and handles of reused slots are not live. A result stays valid until its slot is
-// reused. Hit entity handles are GTA entity handles with generation byte 1.
+// The engine side of both components. Rays, sweeps and capsules are evaluated at issue time (the filter's hit
+// limit, coll_answer.h's records), so every request is finished when collected. Handles follow MSM2's layout (generation
+// << 16 | slot, slot < 0x1000); kNoProbe, handle 0 and handles of reused slots are not live. A result stays valid
+// until its slot is reused.
 class WallProbeWorld final : public msm2::wallprobe::World {
 public:
     msm2host::World* world = nullptr;
@@ -37,7 +35,6 @@ public:
     const uint8_t* heroConfig() override;
     uint32_t ray(const Vec3& from, const Vec3& to, const msm2::wallprobe::Filter& f, uint8_t arg) override;
     uint32_t sweep(const Vec3& from, const Vec3& to, float radius, const msm2::wallprobe::Filter& f) override;
-    // Spheres at a, the middle and b, each swept by `move`; the nearest hit.
     uint32_t capsule(const Vec3& a, const Vec3& b, float radius, const Vec3& move,
                      const msm2::wallprobe::Filter& f) override;
     msm2::wallprobe::HitList* result(uint32_t& h) override;
@@ -69,17 +66,20 @@ private:
     bool hasShape_ = false;
     Vec3 shapeScale_{};
     struct Test {
-        bool hit;
-        msm2::wallprobe::Hit h;
-        msm2::wallprobe::HitList l;
+        bool hit = false;
+        std::vector<msm2::wallprobe::Hit> h;
+        msm2::wallprobe::HitList l{};
     };
-    void cast(Test& t, const Vec3& from, const Vec3& to, float radius);
+    void put(Test& t, const std::vector<coll::Hit>& hits);
+    // A ray (radius 0) or sphere sweep keeping the filter's hit limit.
+    void cast(Test& t, const Vec3& from, const Vec3& to, float radius, uint16_t maxHits);
     uint32_t store(const Test& t);
     static constexpr uint32_t kSlots = 0x1000, kNow = 8;
     uint32_t next_ = 0, nextNow_ = 0;
     uint16_t gen_[kSlots] = {};
     Test test_[kSlots] = {};
     Test now_[kNow] = {};
+    std::vector<RayHit> scratch_;
 };
 
 // WallContourProbe at [cache+0x290]: what the wall run states read (point, records, ranges, clearance).

@@ -35,6 +35,7 @@
 #include <utility>
 #include <vector>
 
+#include "../common/box_queries.h"
 #include "aim.h"
 #include "aimmanager.h"
 #include "camera_shake.h"
@@ -53,53 +54,59 @@ namespace {
 HeroCamera* heroCamera = nullptr;
 HostShakes* shakes = nullptr;
 
-struct Box {
-  Vec3 lo, hi;
-};
+using Box = boxq::Box;
 
 // Segment a->b against boxes grown by `r` (sphere sweep as a ray against the Minkowski box); nearest entry.
 class BoxWorld final : public World {
 public:
   std::vector<Box> boxes;
   void gather(Vec3, float, std::vector<Volume>&) override { std::abort(); }
-  bool ray(Vec3 a, Vec3 b, RayHit& hit) override { return cast(all(), all() + boxes.size(), a, b, 0.0f, hit); }
+  bool ray(Vec3 a, Vec3 b, RayHit& hit) override { return boxq::cast(boxes.data(), boxes.data() + boxes.size(), a, b, 0.0f, hit); }
   bool sweep(Vec3 a, Vec3 b, float r, RayHit& hit) override {
-    return cast(all(), all() + boxes.size(), a, b, r, hit);
+    return boxq::cast(boxes.data(), boxes.data() + boxes.size(), a, b, r, hit);
   }
-  // CollisionWorld::capsule's rule over the capsule as 5 spheres along its axis: a box the capsule starts overlapping
-  // does not hit, else the earliest contact of the spheres swept along `move`.
   bool capsuleCast(Vec3 a, Vec3 b, float r, Vec3 move, RayHit& hit) override {
-    bool found = false;
-    for (const Box& x : boxes) {
-      RayHit best{};
-      bool any = false, inside = false;
-      for (int i = 0; i <= 4 && !inside; i++) {
-        const float t = i * 0.25f;
-        const Vec3 p = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
-        RayHit h{};
-        if (touch(x, p, r, h))
-          inside = true;
-        else if (advance(x, p, move, r, h) && (!any || h.dist < best.dist))
-          best = h, any = true;
-      }
-      if (inside || !any) continue;
-      if (!found || best.dist < hit.dist) hit = best, found = true;
-    }
-    return found;
+    std::vector<RayHit> h;
+    capsuleCasts(a, b, r, move, 1, h);
+    if (h.empty()) return false;
+    hit = h[0];
+    return true;
+  }
+  // One hit per box (tests/common/box_queries.h), the limit's nearest.
+  void rays(Vec3 a, Vec3 b, uint16_t n, std::vector<RayHit>& out) override {
+    boxq::nearest(boxes, n, out, [&](const Box& x, RayHit& h) { return boxq::cast(&x, &x + 1, a, b, 0.0f, h); });
+  }
+  void sweeps(Vec3 a, Vec3 b, float r, uint16_t n, std::vector<RayHit>& out) override {
+    boxq::nearest(boxes, n, out, [&](const Box& x, RayHit& h) { return boxq::cast(&x, &x + 1, a, b, r, h); });
+  }
+  void capsuleCasts(Vec3 a, Vec3 b, float r, Vec3 move, uint16_t n, std::vector<RayHit>& out) override {
+    boxq::nearest(boxes, n, out, [&](const Box& x, RayHit& h) { return capsuleBox(x, a, b, r, move, h); });
   }
   // Each box closer than r: its closest point; from inside, the nearest face's point with the normal out of it.
   void overlap(Vec3 c, float r, std::vector<RayHit>& out) override {
     out.clear();
     for (const Box& x : boxes) {
       RayHit h{};
-      if (touch(x, c, r, h)) out.push_back(h);
+      if (boxq::touch(x, c, r, h)) out.push_back(h);
     }
   }
   Mat4 entityTransform(int) override { std::abort(); }
   void spheres(Vec3, float, std::vector<const tsvol::Record*>&) override { std::abort(); }
 
 private:
-  const Box* all() const { return boxes.data(); }
+  // CollisionWorld::capsule's rule over the capsule as 5 spheres along its axis: a box the capsule starts overlapping
+  // does not hit, else the earliest contact of the spheres swept along `move`.
+  static bool capsuleBox(const Box& x, const Vec3& a, const Vec3& b, float r, const Vec3& move, RayHit& best) {
+    bool any = false;
+    for (int i = 0; i <= 4; i++) {
+      const float t = i * 0.25f;
+      const Vec3 p = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+      RayHit h{};
+      if (boxq::touch(x, p, r, h)) return false;
+      if (advance(x, p, move, r, h) && (!any || h.dist < best.dist)) best = h, any = true;
+    }
+    return any;
+  }
   // The sphere at c moved by `move` against box x, as CollisionWorld::capsule casts (conservative advancement along
   // the closest points, so an edge is met rounded): the first touch at most 1e-5 off, its closest point on the box and
   // the normal from it toward the sphere; none when the sphere moves away there.
@@ -127,70 +134,6 @@ private:
       if (t > 1.0f) return false;
     }
     return false;
-  }
-  // The sphere (c, r) against box x: closest point, normal toward c, distance; from inside, the nearest face.
-  static bool touch(const Box& x, const Vec3& c, float r, RayHit& h) {
-    const Vec3 q = {std::fmin(std::fmax(c.x, x.lo.x), x.hi.x), std::fmin(std::fmax(c.y, x.lo.y), x.hi.y),
-                    std::fmin(std::fmax(c.z, x.lo.z), x.hi.z)};
-    const Vec3 d = {c.x - q.x, c.y - q.y, c.z - q.z};
-    const float l = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
-    if (!(l < r)) return false;
-    h = {};
-    if (l > 0.0f) {
-      h.pos = q, h.normal = {d.x / l, d.y / l, d.z / l}, h.dist = l;
-      return true;
-    }
-    const float lo[3] = {c.x - x.lo.x, c.y - x.lo.y, c.z - x.lo.z}, hi[3] = {x.hi.x - c.x, x.hi.y - c.y, x.hi.z - c.z};
-    int k = 0;
-    float best = lo[0], sign = -1.0f;
-    for (int i = 0; i < 3; i++) {
-      if (lo[i] < best) best = lo[i], k = i, sign = -1.0f;
-      if (hi[i] < best) best = hi[i], k = i, sign = 1.0f;
-    }
-    float n[3] = {}, p[3] = {c.x, c.y, c.z};
-    n[k] = sign;
-    p[k] += sign * best;
-    h.pos = {p[0], p[1], p[2]}, h.normal = {n[0], n[1], n[2]}, h.dist = 0.0f;
-    return true;
-  }
-  static bool cast(const Box* first, const Box* last, const Vec3& a, const Vec3& b, float r, RayHit& hit) {
-    const float d[3] = {b.x - a.x, b.y - a.y, b.z - a.z}, o[3] = {a.x, a.y, a.z};
-    const float len = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-    bool found = false;
-    float best = 2.0f;
-    for (const Box* bx = first; bx != last; ++bx) {
-      const Box& x = *bx;
-      const float lo[3] = {x.lo.x - r, x.lo.y - r, x.lo.z - r}, hi[3] = {x.hi.x + r, x.hi.y + r, x.hi.z + r};
-      float t0 = 0.0f, t1 = 1.0f;
-      int axis = -1;
-      float sign = 0.0f;
-      bool miss = false;
-      for (int k = 0; k < 3 && !miss; k++) {
-        if (std::fabs(d[k]) < 1e-9f) {
-          miss = o[k] < lo[k] || o[k] > hi[k];
-          continue;
-        }
-        float ta = (lo[k] - o[k]) / d[k], tb = (hi[k] - o[k]) / d[k];
-        float s = -1.0f;
-        if (ta > tb) std::swap(ta, tb), s = 1.0f;
-        if (ta > t0) t0 = ta, axis = k, sign = s;
-        t1 = std::fmin(t1, tb);
-        miss = t0 > t1;
-      }
-      if (miss || axis < 0 || t0 >= best) continue;
-      found = true;
-      best = t0;
-      float nv[3] = {};
-      nv[axis] = sign;
-      const Vec3 n = {nv[0], nv[1], nv[2]};
-      const Vec3 c = {o[0] + d[0] * t0, o[1] + d[1] * t0, o[2] + d[2] * t0};
-      hit.normal = n;
-      hit.pos = {c.x - n.x * r, c.y - n.y * r, c.z - n.z * r};
-      hit.dist = t0 * len;
-      hit.entity = 0;
-      hit.vehicle = false;
-    }
-    return found;
   }
 };
 

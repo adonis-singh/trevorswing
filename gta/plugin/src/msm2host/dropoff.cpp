@@ -1,3 +1,4 @@
+#include "coll_answer.h"
 #include "dropoff.h"
 
 #include <cstring>
@@ -16,14 +17,14 @@ uint32_t DropoffProbes::store(bool hit, const Vec3& pos) {
 }
 
 uint32_t DropoffProbes::sweep(const float from[3], const float to[3], float radius) {
-    RayHit h;
-    const bool hit = world->sweep({from[0], from[1], from[2]}, {to[0], to[1], to[2]}, radius, h);
+    coll::Hit h;
+    const bool hit = coll::sweep(*world, {from[0], from[1], from[2]}, {to[0], to[1], to[2]}, radius, h);
     return store(hit, h.pos);
 }
 
 uint32_t DropoffProbes::ray(const float from[3], const float to[3]) {
-    RayHit h;
-    const bool hit = world->ray({from[0], from[1], from[2]}, {to[0], to[1], to[2]}, h);
+    coll::Hit h;
+    const bool hit = coll::ray(*world, {from[0], from[1], from[2]}, {to[0], to[1], to[2]}, h);
     return store(hit, h.pos);
 }
 

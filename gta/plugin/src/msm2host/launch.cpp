@@ -1,3 +1,4 @@
+#include "coll_answer.h"
 #include "launch.h"
 
 #include <algorithm>
@@ -257,11 +258,10 @@ struct HostLaunch::Impl {
         Quat FrameRoot() override { return m.frameRoot().q; }
     };
 
-    uint32_t issue(bool hit, const RayHit& h, const Vec3& a, const Vec3& b) {
-        const float len = msm2::Dist(a, b);
+    uint32_t issue(bool hit, const coll::Hit& h) {
         const uint32_t handle = nextHandle;
         nextHandle = nextHandle == 0xfffe ? 1 : nextHandle + 1;
-        lines[handle] = {hit, h.pos, len > 0.0f ? h.dist / len : 0.0f, f->frame};
+        lines[handle] = {hit, h.pos, h.fraction, f->frame};
         return handle;
     }
     // Coll_GetResult: a result only for a query that hit; the caller's handle is released.
@@ -270,9 +270,9 @@ struct HostLaunch::Impl {
         return it != lines.end() && it->second.hit ? &it->second : nullptr;
     }
     uint32_t sweep(const Vec3& a, const Vec3& b, float r) {
-        RayHit h{};
-        const bool hit = world->sweep(a, b, r, h);
-        return issue(hit, h, a, b);
+        coll::Hit h{};
+        const bool hit = coll::sweep(*world, a, b, r, h);
+        return issue(hit, h);
     }
 
     // ---- hero graph ---------------------------------------------------------------------------------------

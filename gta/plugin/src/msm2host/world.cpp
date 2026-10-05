@@ -250,33 +250,67 @@ void GtaWorld::overlap(Vec3 c, float radius, std::vector<RayHit>& out) {
 }
 
 bool GtaWorld::probe(Vec3 a, Vec3 b, float grow, RayHit& hit) {
+    probes(a, b, grow, 1, hits_);
+    if (hits_.empty()) return false;
+    hit = hits_[0];
+    return true;
+}
+
+// The map's `maxHits` nearest hits (the engine collision), then the vehicles: GTA's shape test hit and the boxes the
+// shape test does not see, each kept when there is room or when strictly nearer than the farthest kept (in its place).
+// Distances are the kept fractions times the segment length.
+void GtaWorld::probes(Vec3 a, Vec3 b, float grow, uint16_t maxHits, std::vector<RayHit>& out) {
     HostMxcsr host;
-    float segLen = length(b - a);
-    const bool map = grow > 0.0f ? tse::hostCapsuleCast(*collision_, a, a, grow, b - a, hit) : tse::hostRay(*collision_, a, b, hit);
-    float best = map ? hit.dist / segLen : 2.0f;
+    const float segLen = length(b - a);
+    if (grow > 0.0f)
+        tse::hostCapsuleCasts(*collision_, a, a, grow, b - a, maxHits, contacts_, out);
+    else
+        tse::hostRays(*collision_, a, b, maxHits, contacts_, out);
+    std::vector<float> t;
+    for (const RayHit& h : out) t.push_back(h.dist / segLen);
+    auto keep = [&](float tt, const RayHit& h) {
+        if (out.size() < maxHits) {
+            out.push_back(h);
+            t.push_back(tt);
+            return;
+        }
+        size_t f = 0;
+        for (size_t i = 1; i < t.size(); ++i)
+            if (t[i] > t[f]) f = i;
+        if (tt < t[f]) out[f] = h, t[f] = tt;
+    };
     LosHit l = los(toGta(a), toGta(b), kVehicleFlag, ignorePed_);
-    if (l.any && l.entity && ENTITY::GET_ENTITY_TYPE(l.entity) == kEntityVehicle &&
-        length(m(l.end) - a) / segLen < best) {
-        hit.pos = m(l.end);
-        hit.normal = m(l.normal);
-        best = length(hit.pos - a) / segLen;
-        hit.entity = l.entity;
-        hit.vehicle = true;
+    if (l.any && l.entity && ENTITY::GET_ENTITY_TYPE(l.entity) == kEntityVehicle) {
+        RayHit h{};
+        h.pos = m(l.end);
+        h.normal = m(l.normal);
+        h.entity = l.entity;
+        h.vehicle = true;
+        keep(length(h.pos - a) / segLen, h);
     }
     for (size_t i = 0; i < vehRecs_.size(); ++i) {
-        float t;
+        float tb;
         Vec3 n;
-        if (vehRayBox_[i] && segmentBox(vehRecs_[i], a, b, grow, t, n) && t < best) {
-            best = t;
-            hit.pos = a + (b - a) * t;
-            hit.normal = n;
-            hit.entity = vehEntities_[i];
-            hit.vehicle = true;
+        if (vehRayBox_[i] && segmentBox(vehRecs_[i], a, b, grow, tb, n)) {
+            RayHit h{};
+            h.pos = a + (b - a) * tb;
+            h.normal = n;
+            h.entity = vehEntities_[i];
+            h.vehicle = true;
+            keep(tb, h);
         }
     }
-    if (best > 1.0f) return false;
-    hit.dist = best * segLen;
-    return true;
+    for (size_t i = 0; i < out.size(); ++i) out[i].dist = t[i] * segLen;
+}
+
+void GtaWorld::rays(Vec3 a, Vec3 b, uint16_t maxHits, std::vector<RayHit>& out) { probes(a, b, 0, maxHits, out); }
+
+void GtaWorld::sweeps(Vec3 a, Vec3 b, float radius, uint16_t maxHits, std::vector<RayHit>& out) {
+    probes(a, b, radius, maxHits, out);
+}
+
+void GtaWorld::capsuleCasts(Vec3 a, Vec3 b, float radius, Vec3 move, uint16_t maxHits, std::vector<RayHit>& out) {
+    tse::hostCapsuleCasts(*collision_, a, b, radius, move, maxHits, contacts_, out);
 }
 
 Mat4 GtaWorld::entityTransform(int entity) {

@@ -1,4 +1,5 @@
 // HostWallCrawl (wallcrawl.h): the ported wall crawl states over the host's hero, input, hunter and hero graph.
+#include "coll_answer.h"
 #include "wallcrawl.h"
 
 #include <bit>
@@ -988,9 +989,9 @@ struct ClearanceW final : wc::ClearanceWorld {
     }
     Vec3 ActorPos() override { return m.actorPos(); }
     uint32_t IssueSweep(const Vec3& a, const Vec3& b, float r) override {
-        RayHit hit{};
+        coll::Hit hit{};
         const uint32_t h = (1u << 16) | (++m.perchSweepNext & 0xfffe);
-        m.perchSweeps[h] = m.world.sweep(a, b, r, hit);
+        m.perchSweeps[h] = coll::sweep(m.world, a, b, r, hit);
         return h;
     }
 };
@@ -1290,9 +1291,10 @@ struct ToFallW final : ExitW<wc::ToFallWorld> {
         msm2::camera::CameraTargetBlender_HoldRelease(m.blender());
         msm2::camera::CameraTargetBlender_Catchup(m.blender(), 0.1f, 1.0f);
     }
+    // 0x2c00950 with radius 0.1 (wallcrawl_tofall.h).
     bool FloorProbe(const Vec3& from, const Vec3& to, float* y) override {
-        RayHit hit{};
-        if (!m.world.ray(from, to, hit)) return false;
+        coll::Hit hit{};
+        if (!coll::sweep(m.world, from, to, 0.1f, hit)) return false;
         *y = hit.pos.y;
         return true;
     }
@@ -1437,8 +1439,8 @@ struct FromWallRunW final : wc::FromWallRunWorld {
     bool StateDone() override { return false; }  // STAND-IN: 0x3673dc0(state, 0), the anim component's +0xa0/+0xa8 bits
     float TimeInPhase() override { return m.graph.LayerTime(0); }
     bool Sweep(const Vec3& from, const Vec3& to, float radius, Vec3* hit) override {
-        RayHit h{};
-        if (!m.world.sweep(from, to, radius, h)) return false;
+        coll::Hit h{};
+        if (!coll::sweep(m.world, from, to, radius, h)) return false;
         *hit = h.pos;
         return true;
     }

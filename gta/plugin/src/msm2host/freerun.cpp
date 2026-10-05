@@ -1,3 +1,4 @@
+#include "coll_answer.h"
 #include "freerun.h"
 
 #include <cstdio>
@@ -144,13 +145,13 @@ struct HostFreeRun::Impl final : fr::InputWorld, fr::SearchWorld, fr::ChainWorld
 
     // ValidationWorld.
     uint32_t issueSweep(fr::Validation, const Vec3& from, const Vec3& to, float radius) override {
-        RayHit hit{};
-        const bool any = world->sweep(from, to, radius, hit);
+        coll::Hit hit{};
+        const bool any = coll::sweep(*world, from, to, radius, hit);
         return q.issue(any, hit.pos);
     }
     uint32_t issueRay(fr::Validation, const Vec3& from, const Vec3& to) override {
-        RayHit hit{};
-        const bool any = world->ray(from, to, hit);
+        coll::Hit hit{};
+        const bool any = coll::ray(*world, from, to, hit);
         return q.issue(any, hit.pos);
     }
 

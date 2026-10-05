@@ -1,3 +1,4 @@
+#include "coll_answer.h"
 #include "predict.h"
 
 #include <cmath>
@@ -9,9 +10,8 @@ namespace msm2host {
 namespace mp = msm2::predict;
 
 namespace {
-// Hit flags (0x2bf1880) for map geometry: dev/landing-1 records only 0x43f and 0x6bf. The up rays ignore hits with
+// Hits are coll_answer.h's (dev/landing-1 records only 0x43f and 0x6bf as flags). The up rays ignore hits with
 // flags 0 or bit 0x100.
-constexpr uint32_t kHitFlags = 0x43f;
 static_assert(offsetof(msm2::state::FallProc, timeToLand) == 0x108 + offsetof(mp::TrajectoryResult, timeToLand) &&
               offsetof(msm2::state::FallProc, f3a8) == 0x108 + offsetof(mp::TrajectoryResult, clampTime) &&
               0x108 + sizeof(mp::TrajectoryResult) <= offsetof(msm2::state::FallProc, f3b8));
@@ -48,11 +48,13 @@ void HostPredict::air(World& world, const uint8_t* mover, msm2::state::FallProc&
     std::memcpy(reinterpret_cast<uint8_t*>(&p) + 0x108, &r_, sizeof r_);
 }
 
-bool HostPredict::cast(const Vec3& a, const Vec3& b, float radius, mp::Hit& out) {
-    RayHit h;
-    if (!(radius > 0.0f ? world_->sweep(a, b, radius, h) : world_->ray(a, b, h))) return false;
-    const Vec3 d = b - a;
-    out = {h.dist / std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z), kHitFlags, h.normal, h.pos, 0};
+// 0x2c00720 (now), 0x2c006d0 / 0x2c00900 (issued). A GTA hit has no entity record (key 0).
+bool HostPredict::cast(const Vec3& a, const Vec3& b, float radius, bool now, mp::Hit& out) {
+    coll::Hit h;
+    if (!(radius > 0.0f ? coll::sweep(*world_, a, b, radius, h)
+                        : now ? coll::rayNow(*world_, a, b, h) : coll::ray(*world_, a, b, h)))
+        return false;
+    out = {h.fraction, h.flags, h.normal, h.pos, 0};
     return true;
 }
 
@@ -72,18 +74,18 @@ const mp::Hit* HostPredict::Result(uint32_t handle) {
 }
 
 const mp::Hit* HostPredict::RayNow(const Vec3& from, const Vec3& to, uint32_t) {
-    return cast(from, to, 0.0f, now_) ? &now_ : nullptr;
+    return cast(from, to, 0.0f, true, now_) ? &now_ : nullptr;
 }
 
 uint32_t HostPredict::Sweep(const Vec3& from, const Vec3& to, float radius, uint32_t) {
     mp::Hit h{};
-    const bool hit = cast(from, to, radius, h);
+    const bool hit = cast(from, to, radius, false, h);
     return store(hit, h);
 }
 
 uint32_t HostPredict::Ray(const Vec3& from, const Vec3& to, uint32_t) {
     mp::Hit h{};
-    const bool hit = cast(from, to, 0.0f, h);
+    const bool hit = cast(from, to, 0.0f, false, h);
     return store(hit, h);
 }
 

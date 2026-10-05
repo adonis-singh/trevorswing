@@ -18,6 +18,11 @@ bool hostCapsuleCast(const CollisionWorld& w, msm2host::Vec3 a, msm2host::Vec3 b
                      msm2host::RayHit& hit);
 void hostOverlap(const CollisionWorld& w, msm2host::Vec3 c, float radius, std::vector<CollisionHit>& scratch,
                  std::vector<msm2host::RayHit>& out);
+// The `maxHits` nearest of each (CollisionWorld's hit limit); `scratch` holds the engine hits between calls.
+void hostRays(const CollisionWorld& w, msm2host::Vec3 a, msm2host::Vec3 b, uint16_t maxHits,
+              std::vector<CollisionHit>& scratch, std::vector<msm2host::RayHit>& out);
+void hostCapsuleCasts(const CollisionWorld& w, msm2host::Vec3 a, msm2host::Vec3 b, float radius, msm2host::Vec3 move,
+                      uint16_t maxHits, std::vector<CollisionHit>& scratch, std::vector<msm2host::RayHit>& out);
 
 class EngineWorld final : public msm2host::World {
 public:
@@ -34,6 +39,17 @@ public:
     }
     void overlap(msm2host::Vec3 c, float radius, std::vector<msm2host::RayHit>& out) override {
         hostOverlap(collision_, c, radius, contacts_, out);
+    }
+    void rays(msm2host::Vec3 a, msm2host::Vec3 b, uint16_t maxHits, std::vector<msm2host::RayHit>& out) override {
+        hostRays(collision_, a, b, maxHits, contacts_, out);
+    }
+    void sweeps(msm2host::Vec3 a, msm2host::Vec3 b, float radius, uint16_t maxHits,
+                std::vector<msm2host::RayHit>& out) override {
+        hostCapsuleCasts(collision_, a, a, radius, b - a, maxHits, contacts_, out);
+    }
+    void capsuleCasts(msm2host::Vec3 a, msm2host::Vec3 b, float radius, msm2host::Vec3 move, uint16_t maxHits,
+                      std::vector<msm2host::RayHit>& out) override {
+        hostCapsuleCasts(collision_, a, b, radius, move, maxHits, contacts_, out);
     }
     msm2host::Mat4 entityTransform(int entity) override;
     void spheres(msm2host::Vec3 c, float r, std::vector<const tsvol::Record*>& out) override;

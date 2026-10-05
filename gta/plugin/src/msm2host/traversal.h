@@ -197,6 +197,24 @@ public:
     // dist the distance moved to it, pos the obstacle's point, normal from it toward the capsule. A capsule touching
     // at the start and moving away does not hit, nor one that starts overlapping the obstacle.
     virtual bool capsuleCast(Vec3 a, Vec3 b, float radius, Vec3 move, RayHit& hit) = 0;
+    // The `maxHits` nearest hits of ray(), sweep() and capsuleCast(), as the engine collision keeps them
+    // (CollisionWorld::segment / capsule with a hit limit: one per primitive, the first found, then each nearer one
+    // in the place of the farthest); maxHits 1 is the single query. A world without them answers one hit only.
+    virtual void rays(Vec3 a, Vec3 b, uint16_t maxHits, std::vector<RayHit>& out) {
+        single(maxHits, out);
+        RayHit h{};
+        if (ray(a, b, h)) out.push_back(h);
+    }
+    virtual void sweeps(Vec3 a, Vec3 b, float radius, uint16_t maxHits, std::vector<RayHit>& out) {
+        single(maxHits, out);
+        RayHit h{};
+        if (sweep(a, b, radius, h)) out.push_back(h);
+    }
+    virtual void capsuleCasts(Vec3 a, Vec3 b, float radius, Vec3 move, uint16_t maxHits, std::vector<RayHit>& out) {
+        single(maxHits, out);
+        RayHit h{};
+        if (capsuleCast(a, b, radius, move, h)) out.push_back(h);
+    }
     // Every obstacle closer than radius to c: dist the distance to its surface, pos its closest point, normal from
     // it toward c.
     virtual void overlap(Vec3 c, float radius, std::vector<RayHit>& out) = 0;
@@ -207,6 +225,12 @@ public:
     // Volumes whose bounding sphere (center, radius) touches the sphere (c, r), static ones in file order, then
     // vehicle boxes (the query port/attach's VolumeDatabase makes).
     virtual void spheres(Vec3 c, float r, std::vector<const tsvol::Record*>& out) = 0;
+
+private:
+    static void single(uint16_t maxHits, std::vector<RayHit>& out) {
+        if (maxHits > 1) throw std::logic_error("this World answers the nearest hit only");
+        out.clear();
+    }
 };
 
 // Perch targeting's lock for the log (PerchTargeting +0xf9c Lock, +0xf9d LockReady, +0xfb9 Found, +0xdc8 Count).

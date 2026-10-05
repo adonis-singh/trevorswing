@@ -1,3 +1,4 @@
+#include "coll_answer.h"
 #include "ledgegrab.h"
 
 #include <cstdio>
@@ -88,8 +89,8 @@ struct HostLedgeGrab::Impl::Calls final : st::LedgeGrabWorld {
         return wallRun.wallRunLedge(e, radius, height, b4);
     }
     int Capsule(const Vec3& from, const Vec3& to, float radius) override {
-        RayHit h;
-        if (!f.world->sweep(from, to, radius, h)) return 0;
+        coll::Hit h;
+        if (!coll::sweep(*f.world, from, to, radius, h)) return 0;
         hits.push_back(h.pos);
         return int(hits.size());
     }

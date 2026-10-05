@@ -1,3 +1,4 @@
+#include "coll_answer.h"
 #include "wallprobe.h"
 
 #include <cmath>
@@ -20,27 +21,21 @@ struct HeroConfig {
 };
 const HeroConfig kHeroConfig;
 
-float length(const Vec3& a, const Vec3& b) {
-    const float x = b.x - a.x, y = b.y - a.y, z = b.z - a.z;
-    return std::sqrt(x * x + y * y + z * z);
-}
-
 }  // namespace
 
 const uint8_t* WallProbeWorld::heroConfig() { return kHeroConfig.bytes; }
 
-void WallProbeWorld::cast(Test& t, const Vec3& from, const Vec3& to, float r) {
-    RayHit h{};
-    t.hit = r > 0.0f ? world->sweep(from, to, r, h) : world->ray(from, to, h);
-    t.h = {};
-    if (!t.hit) return;
-    const float len = length(from, to);
-    t.h.t = len > 0.0f ? h.dist / len : 0.0f;
-    t.h.flags = h.vehicle ? kVehicleHitFlags : kMapHitFlags;
-    t.h.entity = h.entity ? (1u << 24 | (uint32_t(h.entity) & 0xffffff)) : 0;
-    t.h.normal = h.normal;
-    t.h.pos = h.pos;
-    t.l = {&t.h, 0, 1};
+// The hits as the service records them (msm2::wallprobe::Hit is its 0x40-byte record).
+void WallProbeWorld::put(Test& t, const std::vector<coll::Hit>& hits) {
+    static_assert(sizeof(wp::Hit) == sizeof(coll::Hit));
+    t.hit = !hits.empty();
+    t.h.resize(hits.size());
+    std::memcpy(t.h.data(), hits.data(), hits.size() * sizeof(coll::Hit));
+    t.l = {t.h.data(), uint16_t(hits.size()), uint16_t(hits.size())};
+}
+
+void WallProbeWorld::cast(Test& t, const Vec3& from, const Vec3& to, float r, uint16_t maxHits) {
+    put(t, r > 0.0f ? coll::sweeps(*world, from, to, r, maxHits, scratch_) : coll::rays(*world, from, to, maxHits, scratch_));
 }
 
 uint32_t WallProbeWorld::store(const Test& t) {
@@ -48,31 +43,26 @@ uint32_t WallProbeWorld::store(const Test& t) {
     next_ = (next_ + 1) % kSlots;
     gen_[slot] = static_cast<uint16_t>(gen_[slot] == 0xffff ? 1 : gen_[slot] + 1);
     test_[slot] = t;
-    test_[slot].l.hits = &test_[slot].h;
+    test_[slot].l.hits = test_[slot].h.data();
     return uint32_t{gen_[slot]} << 16 | slot;
 }
 
-uint32_t WallProbeWorld::ray(const Vec3& from, const Vec3& to, const wp::Filter&, uint8_t) {
+uint32_t WallProbeWorld::ray(const Vec3& from, const Vec3& to, const wp::Filter& f, uint8_t) {
     Test t;
-    cast(t, from, to, 0.0f);
+    cast(t, from, to, 0.0f, f.maxHits);
     return store(t);
 }
 
-uint32_t WallProbeWorld::sweep(const Vec3& from, const Vec3& to, float r, const wp::Filter&) {
+uint32_t WallProbeWorld::sweep(const Vec3& from, const Vec3& to, float r, const wp::Filter& f) {
     Test t;
-    cast(t, from, to, r);
+    cast(t, from, to, r, f.maxHits);
     return store(t);
 }
 
-uint32_t WallProbeWorld::capsule(const Vec3& a, const Vec3& b, float r, const Vec3& move, const wp::Filter&) {
-    const Vec3 starts[3] = {a, {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (a.z + b.z) * 0.5f}, b};
-    Test best{};
-    for (const Vec3& s : starts) {
-        Test t;
-        cast(t, s, {s.x + move.x, s.y + move.y, s.z + move.z}, r);
-        if (t.hit && (!best.hit || t.h.t < best.h.t)) best = t;
-    }
-    return store(best);
+uint32_t WallProbeWorld::capsule(const Vec3& a, const Vec3& b, float r, const Vec3& move, const wp::Filter& f) {
+    Test t;
+    put(t, coll::capsules(*world, a, b, r, move, f.maxHits, scratch_));
+    return store(t);
 }
 
 uint32_t WallProbeWorld::createShape(const Vec3& scale) {
@@ -96,7 +86,7 @@ uint32_t WallProbeWorld::shapeCast(uint32_t shape, const Mat4& xf, const wp::Fil
                               {at(0, h * 0.5f, -r), at(0, h * 0.5f, r)}};
     Test t{};
     for (const auto& l : lines) {
-        cast(t, l[0], l[1], 0.0f);
+        cast(t, l[0], l[1], 0.0f, 1);
         if (t.hit) break;
     }
     return store(t);
@@ -114,11 +104,10 @@ wp::HitList* WallProbeWorld::result(uint32_t& h) {
     return &test_[handle & 0xffff].l;
 }
 
-wp::HitList* WallProbeWorld::sweepNow(const Vec3& from, const Vec3& to, float r, const wp::Filter&) {
+wp::HitList* WallProbeWorld::sweepNow(const Vec3& from, const Vec3& to, float r, const wp::Filter& f) {
     Test& t = now_[nextNow_];
     nextNow_ = (nextNow_ + 1) % kNow;
-    cast(t, from, to, r);
-    t.l.hits = &t.h;
+    cast(t, from, to, r, f.maxHits);
     return t.hit ? &t.l : nullptr;
 }
 

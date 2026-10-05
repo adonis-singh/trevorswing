@@ -1,20 +1,21 @@
-// The standalone's collision query service (engine/src/msm2/world_queries.cpp) against the Phase 1 host's answers on
-// GTA scenes: the same query, the same EngineWorld (the engine collision both hosts map), every hit field compared.
+// The standalone's collision query service (engine/src/msm2/world_queries.cpp) against the Phase 1 host's adapters on
+// GTA scenes: the same query on the same EngineWorld (the engine collision both hosts map), every hit field compared
+// bit for bit. Both answer through msm2host/coll_answer.h; this checks that each adapter keeps the native record
+// (fraction, flags, body, normal, position, part, material) the service writes.
 // Places come from downward rays at random points of downtown (as tse_collision_query); around each, rays, sphere
-// sweeps, capsule casts and overlaps in random directions, sync and async (issued, submitted, completed through
-// the service's slot lists).
-// Reference: HostBody (msm2host/mover.h), the hero mover body's adapter, which answers every query kind. Checked
-// equal: hit count, fraction, normal, flags and position, except the sync ray's position, which the exe's 0x2befb30
-// derives from the fraction (counted separately), and the body of prop hits (Phase 1 gives GTA handles, the
-// service no body: counted separately), the overlap's fraction (Phase 1 stores 0; hknp's closest points give the
-// distance, which the service keeps; the hero body reads only the position) and overlaps with more contacts than
-// the hit limit (Phase 1 keeps all; the collector keeps the nearest). Reported, not checked: WallProbeWorld (msm2host/wallprobe.h), whose capsule
-// is three sphere sweeps.
+// sweeps, capsule casts and overlaps in random directions, sync and async (issued, submitted, completed through the
+// service's slot lists).
+// Adapters: HostBody (msm2host/mover.h: sync ray 0x2c00720, sweeps, capsule casts, overlap with the standard
+// request's limit 1, async sweep and capsule) and WallProbeWorld (msm2host/wallprobe.h: async ray, sweep, capsule,
+// sync sweep, with hit limits 1 and the wall corner hunter's 8; its hits are the 0x40-byte records). And
+// CollisionWorld's hit limits (1, 8, 64) against all its hits of the segment or capsule cast: the nearest kept, limit
+// 1 the single query.
 //
 //   tse_world_queries_host_test <cache> <ipl_active.txt> <volumes.tsvol> [places]
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <algorithm>
 #include <deque>
 #include <map>
 #include <random>
@@ -66,38 +67,56 @@ struct Tally {
 std::map<std::string, Tally> tallies;
 long shown = 0;
 
-// Phase 1 divergences the service does not share (see the header): counted and printed, not failed.
-bool reported(const std::string& what) {
-    return what.rfind("[wallprobe]", 0) == 0 || what.find("prop hits") != std::string::npos ||
-           what.find("(sync ray") != std::string::npos || what.find("(Phase 1") != std::string::npos;
-}
-
 bool same(float a, float b) { return std::memcmp(&a, &b, 4) == 0; }
 bool same(const Vec3& a, const Vec3& b) { return same(a.x, b.x) && same(a.y, b.y) && same(a.z, b.z); }
 
 void check(const std::string& what, bool ok, const Vec3& at) {
     Tally& t = tallies[what];
     ++t.n;
-    if (!ok && ++t.bad && !reported(what) && ++shown <= 30)
+    if (!ok && ++t.bad && ++shown <= 30)
         std::fprintf(stderr, "%s differs at %.3f,%.3f,%.3f\n", what.c_str(), at.x, at.y, at.z);
 }
 
-// One hit of the service against Phase 1's (fraction, normal, flags, position).
-void compare(const std::string& kind, const coll::Hit& s, float fraction, const Vec3& normal, uint32_t flags,
-             const Vec3& pos, uint32_t entity, const Vec3& at, bool lerpPos) {
-    check(kind + " fraction", same(s.fraction, fraction), at);
-    check(kind + " normal", same(s.normal, normal), at);
-    check(kind + " flags", s.flags == flags, at);
-    check(kind + (lerpPos ? " position (sync ray: from + (to - from) * fraction)" : " position"), same(s.pos, pos), at);
-    check(kind + " body", s.body == 0, at);
-    check(kind + " prop hits (Phase 1 entity id, service no body)", entity == 0, at);
+// Hit i of a HostBody result against the service's record.
+void compare(const std::string& kind, const coll::Hit& s, msm2host::HostBody& b, uint64_t r, int i, const Vec3& at) {
+    check(kind + " fraction", same(s.fraction, b.HitFraction(r, i)), at);
+    check(kind + " normal", same(s.normal, b.HitNormal(r, i)), at);
+    check(kind + " flags", s.flags == b.HitFlags(r, i), at);
+    check(kind + " position", same(s.pos, b.HitPos(r, i)), at);
+    check(kind + " body", s.body == b.HitValue(r, i) && msm2host::coll::entityId(s.body) == b.HitEntity(r, i), at);
+    check(kind + " part / material", s.part == b.Hit38(r, i) && s.material == b.HitMaterial(r, i), at);
 }
 
-struct RayHitView {
-    float fraction;
-};
+// A WallProbeWorld result against the service's: the same 0x40-byte records.
+void compareProbe(const std::string& kind, const msm2::wallprobe::HitList* p, const coll::HitList* s, const Vec3& at) {
+    const int n = p ? p->count : 0, ns = s ? s->count : 0;
+    check(kind + " count", n == ns, at);
+    if (n && n == ns) check(kind + " records", std::memcmp(p->hits, s->hits, n * sizeof(coll::Hit)) == 0, at);
+}
 
 const coll::HitList* list(uint64_t r) { return reinterpret_cast<const coll::HitList*>(r); }
+
+// `kept` holds min(limit, all) hits of `all` (by primitive) and none of the hits it left out is nearer than its
+// farthest.
+bool nearest(const std::vector<tse::CollisionHit>& all, const std::vector<tse::CollisionHit>& kept, size_t limit) {
+    if (kept.size() != std::min(limit, all.size())) return false;
+    auto same = [](const tse::CollisionHit& a, const tse::CollisionHit& b) {
+        return a.instance == b.instance && a.part == b.part && a.poly == b.poly && a.t == b.t;
+    };
+    float far = 0;
+    for (const auto& k : kept) {
+        bool found = false;
+        for (const auto& h : all) found |= same(h, k);
+        if (!found) return false;
+        far = std::max(far, k.t);
+    }
+    for (const auto& h : all) {
+        bool in = false;
+        for (const auto& k : kept) in |= same(h, k);
+        if (!in && h.t < far) return false;
+    }
+    return true;
+}
 
 }  // namespace
 
@@ -117,13 +136,13 @@ int main(int argc, char** argv) {
     body.world = &world;
     msm2host::WallProbeWorld probe;
     probe.world = &world;
-    const msm2::wallprobe::Filter filter{3, 0, 1, 0};
+    const msm2::wallprobe::Filter filter{3, 0, 1, 0}, filter8{3, 0, 8, 0};
 
     coll::Request req{};
     req.exclusion = -1;
     req.maxHits = 1;
-    coll::Request many = req;
-    many.maxHits = 0x40;
+    coll::Request req8 = req;
+    req8.maxHits = 8;  // the wall corner hunter's rays, sweeps and capsules
 
     // Async: build, then the module's issue (slot 0 state 1 in the issued list), submit, complete.
     auto async = [&](uint64_t command) -> const coll::HitList& {
@@ -147,7 +166,7 @@ int main(int argc, char** argv) {
         return d * (1 / msm2host::length(d));
     };
     const tse::Probe down = tse::losProbe(1 | 16, 0);
-    long queries = 0;
+    long queries = 0, props = 0, multi = 0;
     for (int place = 0; place < places; place++) {
         tse::CollisionHit g;
         const float x = uni(-300, 600), y = uni(-1300, -600);
@@ -157,118 +176,109 @@ int main(int argc, char** argv) {
             const Vec3 to = base + dir() * uni(0.5f, 25.0f);
             const float r = uni(0.05f, 0.6f);
             const Vec3 b = base + Vec3{0, uni(0.0f, 1.2f), 0}, move = dir() * uni(0.05f, 4.0f);
+            msm2host::RayHit gta{};
+            props += world.ray(base, to, gta) && gta.entity != 0;
 
             // Sync ray (0x2c00720) and HostBody::Ray.
             uint64_t s = service.rayNow(svc.base(), req, base, to);
             uint64_t p = body.Ray(base, to);
             check("ray-now count", (s ? list(s)->count : 0) == body.HitCount(p), base);
-            if (s && p) {
-                const coll::Hit& h = list(s)->hits[0];
-                const float f = body.HitFraction(p, 0);
-                const Vec3 lerp{(to.x - base.x) * f + base.x, (to.y - base.y) * f + base.y, (to.z - base.z) * f + base.z};
-                check("ray-now position = from + (to - from) * fraction", same(h.pos, lerp), base);
-                compare("ray-now", h, f, body.HitNormal(p, 0), body.HitFlags(p, 0), body.HitPos(p, 0),
-                        body.HitEntity(p, 0), base, true);
-            }
-            // Async ray (0x2c006d0) against HostBody::Ray's contact.
+            if (s && p) compare("ray-now", list(s)->hits[0], body, p, 0, base);
+            // Async ray (0x2c006d0) and WallProbeWorld::ray.
             const coll::HitList& ar = async(service.buildRay(req, base, to, 0));
-            check("ray count", ar.count == body.HitCount(p), base);
-            if (ar.count && p)
-                compare("ray", ar.hits[0], body.HitFraction(p, 0), body.HitNormal(p, 0), body.HitFlags(p, 0),
-                        body.HitPos(p, 0), body.HitEntity(p, 0), base, false);
+            uint32_t handle = probe.ray(base, to, filter, 0);
+            compareProbe("ray", probe.result(handle), &ar, base);
 
-            // Sphere sweeps (0x2c00950 sync, 0x2c00900 async) and HostBody::Sweep / IssueSweep.
+            // Sphere sweeps (0x2c00950 sync, 0x2c00900 async): HostBody::Sweep / IssueSweep, WallProbeWorld.
             s = service.sweepNow(svc.base(), req, base, to, r);
             p = body.Sweep(base, to, r);
             check("sweep-now count", (s ? list(s)->count : 0) == body.HitCount(p), base);
-            if (s && p)
-                compare("sweep-now", list(s)->hits[0], body.HitFraction(p, 0), body.HitNormal(p, 0),
-                        body.HitFlags(p, 0), body.HitPos(p, 0), body.HitEntity(p, 0), base, false);
-            uint32_t handle = body.IssueSweep(base, to, r);
-            p = body.Result(handle);
+            if (s && p) compare("sweep-now", list(s)->hits[0], body, p, 0, base);
+            compareProbe("sweep-now (wall probe)", probe.sweepNow(base, to, r, filter), list(s), base);
+            uint32_t bh = body.IssueSweep(base, to, r);
+            p = body.Result(bh);
             const coll::HitList& as = async(service.buildSweep(req, base, to, r));
             check("sweep count", as.count == body.HitCount(p), base);
-            if (as.count && p)
-                compare("sweep", as.hits[0], body.HitFraction(p, 0), body.HitNormal(p, 0), body.HitFlags(p, 0),
-                        body.HitPos(p, 0), body.HitEntity(p, 0), base, false);
+            if (as.count && p) compare("sweep", as.hits[0], body, p, 0, base);
+            handle = probe.sweep(base, to, r, filter);
+            compareProbe("sweep (wall probe)", probe.result(handle), &as, base);
 
-            // Capsule casts (0x2c00830 sync, 0x2c007d0 async) and HostBody::CapsuleCast / IssueCapsuleCast.
+            // Capsule casts (0x2c00830 sync, 0x2c007d0 async): HostBody::CapsuleCast / IssueCapsuleCast, WallProbeWorld.
             s = service.capsuleNow(svc.base(), req, base, b, r, move);
             p = body.CapsuleCast(base, b, r, move);
             check("capsule-now count", (s ? list(s)->count : 0) == body.HitCount(p), base);
-            if (s && p)
-                compare("capsule-now", list(s)->hits[0], body.HitFraction(p, 0), body.HitNormal(p, 0),
-                        body.HitFlags(p, 0), body.HitPos(p, 0), body.HitEntity(p, 0), base, false);
-            handle = body.IssueCapsuleCast(base, b, r, move);
-            p = body.Result(handle);
+            if (s && p) compare("capsule-now", list(s)->hits[0], body, p, 0, base);
+            bh = body.IssueCapsuleCast(base, b, r, move);
+            p = body.Result(bh);
             const coll::HitList& ac = async(service.buildCapsule(req, base, b, r, move));
             check("capsule count", ac.count == body.HitCount(p), base);
-            if (ac.count && p)
-                compare("capsule", ac.hits[0], body.HitFraction(p, 0), body.HitNormal(p, 0), body.HitFlags(p, 0),
-                        body.HitPos(p, 0), body.HitEntity(p, 0), base, false);
+            if (ac.count && p) compare("capsule", ac.hits[0], body, p, 0, base);
+            handle = probe.capsule(base, b, r, move, filter);
+            compareProbe("capsule (wall probe)", probe.result(handle), &ac, base);
 
-            // Overlaps (0x2c006c0 sync, 0x2c00680 async), hit limit 0x40, and HostBody::Overlap (every contact).
+            // Overlaps with the standard request's limit 1 (0x2c006c0 sync, 0x2c00680 async) and HostBody::Overlap.
             const float R = uni(0.3f, 2.0f);
-            s = service.overlapNow(svc.base(), many, base, R);
+            s = service.overlapNow(svc.base(), req, base, R);
             p = body.Overlap(base, R);
             const int n = s ? list(s)->count : 0;
-            if (body.HitCount(p) > many.maxHits) {
-                check("overlap-now over the hit limit (Phase 1 keeps every contact)", false, base);
-            } else {
-                check("overlap-now count", n == body.HitCount(p), base);
-                for (int i = 0; i < n && i < body.HitCount(p); i++) {
-                    const coll::Hit& h = list(s)->hits[i];
-                    const RayHitView v{body.HitFraction(p, i)};
-                    check("overlap-now fraction (Phase 1: 0, service: distance)", same(h.fraction, v.fraction), base);
-                    coll::Hit z = h;
-                    z.fraction = v.fraction;
-                    compare("overlap-now", z, v.fraction, body.HitNormal(p, i), body.HitFlags(p, i),
-                            body.HitPos(p, i), body.HitEntity(p, i), base, false);
-                }
-            }
-            const coll::HitList& ao = async(service.buildOverlap(many, base, R));
+            check("overlap-now count", n == body.HitCount(p), base);
+            for (int i = 0; i < n && i < body.HitCount(p); i++) compare("overlap-now", list(s)->hits[i], body, p, i, base);
+            const coll::HitList& ao = async(service.buildOverlap(req, base, R));
             check("overlap count", ao.count == n, base);
             for (int i = 0; i < ao.count && i < n; i++)
                 check("overlap = overlap-now", std::memcmp(&ao.hits[i], &list(s)->hits[i], sizeof(coll::Hit)) == 0,
                       base);
 
-            // WallProbeWorld (reported): ray, sweep, sweepNow, capsule.
-            auto wp = [&](const char* kind, msm2::wallprobe::HitList* l, const coll::HitList* sl) {
-                const int c = l ? l->count : 0, cs = sl ? sl->count : 0;
-                tallies[std::string("[wallprobe] ") + kind + " count"].n++;
-                if (c != cs) tallies[std::string("[wallprobe] ") + kind + " count"].bad++;
-                if (!c || !cs) return;
-                const auto& w = l->hits[0];
-                const coll::Hit& e = sl->hits[0];
-                for (auto [f, ok] : {std::pair{"fraction", same(w.t, e.fraction)}, {"normal", same(w.normal, e.normal)},
-                                     {"flags", w.flags == e.flags}, {"position", same(w.pos, e.pos)},
-                                     {"body", w.entity == e.body}}) {
-                    Tally& t = tallies[std::string("[wallprobe] ") + kind + " " + f];
-                    ++t.n;
-                    t.bad += !ok;
+            // Hit limit 8: WallProbeWorld with the wall corner filter, the service with the same request.
+            const coll::HitList& ar8 = async(service.buildRay(req8, base, to, 0));
+            handle = probe.ray(base, to, filter8, 0);
+            compareProbe("ray, 8 hits", probe.result(handle), &ar8, base);
+            const coll::HitList& as8 = async(service.buildSweep(req8, base, to, r));
+            handle = probe.sweep(base, to, r, filter8);
+            compareProbe("sweep, 8 hits", probe.result(handle), &as8, base);
+            const coll::HitList& ac8 = async(service.buildCapsule(req8, base, b, r, move));
+            handle = probe.capsule(base, b, r, move, filter8);
+            compareProbe("capsule, 8 hits", probe.result(handle), &ac8, base);
+            multi += ar8.count > 1 || as8.count > 1 || ac8.count > 1;
+
+            // CollisionWorld's hit limits against all its hits: the kept set is the nearest ones; limit 1 is the
+            // single query.
+            {
+                const msm2host::GVec ga = msm2host::toGta(base), gb = msm2host::toGta(to);
+                const tse::Vec3 a3{ga.x, ga.y, ga.z}, b3{gb.x, gb.y, gb.z};
+                const tse::Probe pr = tse::losProbe(1 | 2 | 16, 0);
+                std::vector<tse::CollisionHit> all, kept;
+                cw.segment(a3, b3, pr, 0xffff, all);
+                for (uint16_t lim : {1, 8, 64}) {
+                    cw.segment(a3, b3, pr, lim, kept);
+                    check("CollisionWorld segment keeps the nearest", nearest(all, kept, lim), base);
                 }
-            };
-            handle = probe.ray(base, to, filter, 0);
-            wp("ray", probe.result(handle), &ar);
-            handle = probe.sweep(base, to, r, filter);
-            wp("sweep", probe.result(handle), &as);
-            wp("sweep-now", probe.sweepNow(base, to, r, filter), list(service.sweepNow(svc.base(), req, base, to, r)));
-            handle = probe.capsule(base, b, r, move, filter);
-            wp("capsule", probe.result(handle), &ac);
-            service.release(reinterpret_cast<uint64_t>(&ar) - coll::kCommandResult);
-            service.release(reinterpret_cast<uint64_t>(&as) - coll::kCommandResult);
-            service.release(reinterpret_cast<uint64_t>(&ac) - coll::kCommandResult);
-            service.release(reinterpret_cast<uint64_t>(&ao) - coll::kCommandResult);
+                tse::CollisionHit one;
+                const bool any = cw.segment(a3, b3, pr, one);
+                cw.segment(a3, b3, pr, 1, kept);
+                check("CollisionWorld segment limit 1 = single",
+                      any == !kept.empty() && (!any || std::memcmp(&one, &kept[0], sizeof one) == 0), base);
+                const msm2host::GVec gm = msm2host::toGta(move);
+                const tse::Vec3 m3{gm.x, gm.y, gm.z};
+                cw.capsule(a3, a3, r, m3, pr, 0xffff, all);
+                for (uint16_t lim : {1, 8, 64}) {
+                    cw.capsule(a3, a3, r, m3, pr, lim, kept);
+                    check("CollisionWorld capsule keeps the nearest", nearest(all, kept, lim), base);
+                }
+            }
+
+            for (const coll::HitList* l : {&ar, &as, &ac, &ao, &ar8, &as8, &ac8})
+                service.release(reinterpret_cast<uint64_t>(l) - coll::kCommandResult);
             module.hits.clear();
             module.lists.clear();
         }
     }
     long failed = 0;
     for (auto& [what, t] : tallies) {
-        std::printf("%-62s %8ld %8ld differ%s\n", what.c_str(), t.n, t.bad, reported(what) ? "  (reported)" : "");
-        if (!reported(what)) failed += t.bad;
+        std::printf("%-40s %8ld %8ld differ\n", what.c_str(), t.n, t.bad);
+        failed += t.bad;
     }
-    std::printf("%ld queries at %d places: %s (%ld differences against HostBody)\n", queries, places,
-                failed ? "FAIL" : "PASS", failed);
+    std::printf("%ld queries at %d places (%ld rays hit a prop, %ld 8-hit queries kept several): %s (%ld differences)\n",
+                queries, places, props, multi, failed ? "FAIL" : "PASS", failed);
     return failed ? 1 : 0;
 }

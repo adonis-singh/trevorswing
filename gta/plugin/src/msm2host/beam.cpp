@@ -1,3 +1,4 @@
+#include "coll_answer.h"
 #include "beam.h"
 
 #include <cstring>
@@ -240,13 +241,13 @@ struct HostBeam::Impl {
         }
         Vec3 ActorPosition() override { return pos(m.pose); }
         uint32_t Capsule(const Vec3& a, const Vec3& b, float radius, const Vec3& move) override {
-            RayHit h{};
-            const bool hit = m.f->world->capsuleCast(a, b, radius, move, h);
+            coll::Hit h{};
+            const bool hit = coll::capsule(*m.f->world, a, b, radius, move, h);
             return m.issueCast(hit, h.pos);
         }
         uint32_t Sweep(const Vec3& from, const Vec3& to, float radius) override {
-            RayHit h{};
-            const bool hit = m.f->world->sweep(from, to, radius, h);
+            coll::Hit h{};
+            const bool hit = coll::sweep(*m.f->world, from, to, radius, h);
             return m.issueCast(hit, h.pos);
         }
         bool Take(uint32_t& handle, Vec3* hit) override { return m.takeCast(handle, hit); }
@@ -451,8 +452,8 @@ struct HostBeam::Impl {
             return m.takeCast(h, &pos);
         }
         uint32_t Ray(const Vec3& from, const Vec3& to) override {
-            RayHit h{};
-            const bool hit = m.f->world->ray(from, to, h);
+            coll::Hit h{};
+            const bool hit = coll::ray(*m.f->world, from, to, h);
             return m.issueCast(hit, h.pos);
         }
     } handPoses;
@@ -872,9 +873,9 @@ struct HostBeam::Impl {
         st::BeamSideHit hits[4] = {};
         explicit CollQ(Impl& i) : m(i) {}
         void Sweep(int slot, const Vec3& from, const Vec3& to, float radius) override {
-            RayHit h{};
-            hit[slot] = m.f->world->sweep(from, to, radius, h);
-            hits[slot] = {h.pos.y, h.vehicle ? kVehicleHitFlags : kMapHitFlags};
+            coll::Hit h{};
+            hit[slot] = coll::sweep(*m.f->world, from, to, radius, h);
+            hits[slot] = {h.pos.y, h.flags};
         }
         bool Result(int slot, st::BeamSideHit* out) override {
             *out = hits[slot];

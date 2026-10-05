@@ -37,6 +37,7 @@
 #include <memory>
 #include <vector>
 
+#include "../common/box_queries.h"
 #include "camera.h"
 #include "camera_world.h"
 #include "hero_camera.h"
@@ -53,61 +54,38 @@ namespace st = msm2::state;
 
 namespace {
 
-struct Box {
-  Vec3 lo, hi;
-};
+using Box = boxq::Box;
 
 // Segment a->b against boxes grown by `r` (sphere sweep as a ray against the Minkowski box); nearest entry.
+// Boxes (tests/common/box_queries.h): rays and sweeps against the boxes grown by the radius, the capsule as 5 spheres
+// (CollisionWorld::capsule's rule: a box the capsule starts overlapping does not hit), one hit per box with a limit.
 class BoxWorld final : public World {
 public:
   std::vector<Box> boxes;
   void gather(Vec3, float, std::vector<Volume>&) override { std::abort(); }
-  bool ray(Vec3 a, Vec3 b, RayHit& hit) override { return cast(a, b, 0.0f, hit); }
-  bool sweep(Vec3 a, Vec3 b, float r, RayHit& hit) override { return cast(a, b, r, hit); }
-  bool capsuleCast(msm2host::Vec3, msm2host::Vec3, float, msm2host::Vec3, msm2host::RayHit&) override { std::abort(); }
+  bool ray(Vec3 a, Vec3 b, RayHit& hit) override { return boxq::cast(boxes.data(), boxes.data() + boxes.size(), a, b, 0.0f, hit); }
+  bool sweep(Vec3 a, Vec3 b, float r, RayHit& hit) override {
+    return boxq::cast(boxes.data(), boxes.data() + boxes.size(), a, b, r, hit);
+  }
+  bool capsuleCast(Vec3 a, Vec3 b, float r, Vec3 move, RayHit& hit) override {
+    std::vector<RayHit> h;
+    capsuleCasts(a, b, r, move, 1, h);
+    if (h.empty()) return false;
+    hit = h[0];
+    return true;
+  }
+  void rays(Vec3 a, Vec3 b, uint16_t n, std::vector<RayHit>& out) override {
+    boxq::nearest(boxes, n, out, [&](const Box& x, RayHit& h) { return boxq::cast(&x, &x + 1, a, b, 0.0f, h); });
+  }
+  void sweeps(Vec3 a, Vec3 b, float r, uint16_t n, std::vector<RayHit>& out) override {
+    boxq::nearest(boxes, n, out, [&](const Box& x, RayHit& h) { return boxq::cast(&x, &x + 1, a, b, r, h); });
+  }
+  void capsuleCasts(Vec3 a, Vec3 b, float r, Vec3 move, uint16_t n, std::vector<RayHit>& out) override {
+    boxq::nearest(boxes, n, out, [&](const Box& x, RayHit& h) { return boxq::capsule(x, a, b, r, move, h); });
+  }
   void overlap(msm2host::Vec3, float, std::vector<msm2host::RayHit>&) override { std::abort(); }
   Mat4 entityTransform(int) override { std::abort(); }
   void spheres(Vec3, float, std::vector<const tsvol::Record*>&) override { std::abort(); }
-
-private:
-  bool cast(const Vec3& a, const Vec3& b, float r, RayHit& hit) const {
-    const float d[3] = {b.x - a.x, b.y - a.y, b.z - a.z}, o[3] = {a.x, a.y, a.z};
-    const float len = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-    bool found = false;
-    float best = 2.0f;
-    for (const Box& x : boxes) {
-      const float lo[3] = {x.lo.x - r, x.lo.y - r, x.lo.z - r}, hi[3] = {x.hi.x + r, x.hi.y + r, x.hi.z + r};
-      float t0 = 0.0f, t1 = 1.0f;
-      int axis = -1;
-      float sign = 0.0f;
-      bool miss = false;
-      for (int k = 0; k < 3 && !miss; k++) {
-        if (std::fabs(d[k]) < 1e-9f) {
-          miss = o[k] < lo[k] || o[k] > hi[k];
-          continue;
-        }
-        float ta = (lo[k] - o[k]) / d[k], tb = (hi[k] - o[k]) / d[k];
-        float s = -1.0f;
-        if (ta > tb) std::swap(ta, tb), s = 1.0f;
-        if (ta > t0) t0 = ta, axis = k, sign = s;
-        t1 = std::fmin(t1, tb);
-        miss = t0 > t1;
-      }
-      if (miss || axis < 0 || t0 >= best) continue;
-      found = true;
-      best = t0;
-      float nv[3] = {};
-      nv[axis] = sign;
-      const Vec3 n = {nv[0], nv[1], nv[2]};
-      const Vec3 c = {o[0] + d[0] * t0, o[1] + d[1] * t0, o[2] + d[2] * t0};
-      hit.normal = n;
-      hit.pos = {c.x - n.x * r, c.y - n.y * r, c.z - n.z * r};
-      hit.dist = t0 * len;
-      hit.entity = 0;
-      hit.vehicle = false;
-    }
-    return found;
-  }
 };
 
 const Mat4 kCamera = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 3, -6, 1}}};

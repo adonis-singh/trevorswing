@@ -1,3 +1,4 @@
+#include "coll_answer.h"
 #include "ported.h"
 
 #include <cfloat>
@@ -208,9 +209,9 @@ class SyncCollisions final : public msm2::attach::CollisionQueries {
 public:
     World* world = nullptr;
 
-    uint32_t issue_ray(const Vec3& from, const Vec3& to) override { return store(from, to, world->ray(from, to, hit_), hit_); }
+    uint32_t issue_ray(const Vec3& from, const Vec3& to) override { return store(coll::ray(*world, from, to, hit_), hit_); }
     uint32_t issue_sweep(const Vec3& from, const Vec3& to, float radius) override {
-        return store(from, to, world->sweep(from, to, radius, hit_), hit_);
+        return store(coll::sweep(*world, from, to, radius, hit_), hit_);
     }
     bool ready(uint32_t) override { return true; }
     bool result(uint32_t& handle, Hit* hit) override {
@@ -229,17 +230,17 @@ private:
         bool any = false;
         Hit hit{};
     };
-    uint32_t store(const Vec3& from, const Vec3& to, bool any, const RayHit& h) {
+    uint32_t store(bool any, const coll::Hit& h) {
         uint32_t slot = next_++ & (kSlots - 1);
         if (slot == 0) ++gen_;
         uint32_t handle = gen_ << 10 | slot;
         Slot& s = slots_[slot];
         s.handle = handle;
         s.any = any;
-        if (any) s.hit = {h.dist / length(to - from), h.pos, h.normal};
+        if (any) s.hit = {h.fraction, h.pos, h.normal};
         return handle;
     }
-    RayHit hit_{};
+    coll::Hit hit_{};
     uint32_t next_ = 0, gen_ = 0x100;
     Slot slots_[kSlots];
 };
@@ -4857,8 +4858,8 @@ private:
         int32_t CombatMode() override { return 0; }  // 0x1069280 gave 0 or 1 on every recorded call (charge-jump.md)
         float Clearance(const Vec3& dir) override { return o->wallRun_->hunter().clearance(dir); }
         bool DownSweep(const Vec3& from, const Vec3& to, float* hitY) override {
-            RayHit h;
-            if (!o->world_->sweep(from, to, 0.2f, h)) return false;
+            coll::Hit h;
+            if (!coll::sweep(*o->world_, from, to, 0.2f, h)) return false;
             *hitY = h.pos.y;
             return true;
         }

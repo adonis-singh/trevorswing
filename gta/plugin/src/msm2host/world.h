@@ -35,6 +35,9 @@ public:
     // vehicles.
     bool capsuleCast(Vec3 a, Vec3 b, float radius, Vec3 move, RayHit& hit) override;
     void overlap(Vec3 c, float radius, std::vector<RayHit>& out) override;
+    void rays(Vec3 a, Vec3 b, uint16_t maxHits, std::vector<RayHit>& out) override;
+    void sweeps(Vec3 a, Vec3 b, float radius, uint16_t maxHits, std::vector<RayHit>& out) override;
+    void capsuleCasts(Vec3 a, Vec3 b, float radius, Vec3 move, uint16_t maxHits, std::vector<RayHit>& out) override;
     Mat4 entityTransform(int entity) override;
     Vec3 entityVelocity(int entity) override;
     void spheres(Vec3 c, float r, std::vector<const tsvol::Record*>& out) override;
@@ -53,6 +56,7 @@ public:
 
 private:
     bool probe(Vec3 a, Vec3 b, float grow, RayHit& hit);
+    void probes(Vec3 a, Vec3 b, float grow, uint16_t maxHits, std::vector<RayHit>& out);
 
     std::string path_;
     std::vector<char> file_;
@@ -72,6 +76,7 @@ private:
     std::unique_ptr<tse::WorldView> view_;
     std::unique_ptr<tse::CollisionWorld> collision_;
     std::vector<tse::CollisionHit> contacts_;
+    std::vector<RayHit> hits_;
 };
 
 }  // namespace msm2host

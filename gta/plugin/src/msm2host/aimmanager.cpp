@@ -1,3 +1,4 @@
+#include "coll_answer.h"
 #include "aimmanager.h"
 
 #include <stdexcept>
@@ -110,19 +111,20 @@ struct ViewQueries final : aim::ViewQueries {
     bool hit[2]{};
     uint32_t handles[2]{};
     ViewQueries(World& w, uint32_t& s) : world(w), serial(s) {}
-    uint32_t issue(int i, bool found, const RayHit& h) {
+    // A GTA hit has no MSM2 entity record (0x2bf1720).
+    uint32_t issue(int i, bool found, const coll::Hit& h) {
         hit[i] = found;
-        if (found) hits[i] = {h.pos, h.normal, 0, 0, false, 0, 0};
+        if (found) hits[i] = {h.pos, h.normal, uint16_t(h.flags), h.part, false, 0, 0};
         serial = serial % 0xffff + 1;
         return handles[i] = serial << 16 | uint32_t(i);
     }
     uint32_t Ray(const msm2::Vec3& a, const msm2::Vec3& b) override {
-        RayHit h{};
-        return issue(0, world.ray(a, b, h), h);
+        coll::Hit h{};
+        return issue(0, coll::ray(world, a, b, h), h);
     }
     uint32_t Sweep(const msm2::Vec3& a, const msm2::Vec3& b, float radius) override {
-        RayHit h{};
-        return issue(1, world.sweep(a, b, radius, h), h);
+        coll::Hit h{};
+        return issue(1, coll::sweep(world, a, b, radius, h), h);
     }
 };
 

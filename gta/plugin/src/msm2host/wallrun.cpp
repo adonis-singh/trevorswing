@@ -1,4 +1,5 @@
 // HostWallRun (wallrun.h): the ported wall run over the host's hero, input, hunter and probe.
+#include "coll_answer.h"
 #include "wallrun.h"
 
 #include <bit>
@@ -425,8 +426,8 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     void QueryBegin() override {}
     void QueryEnd() override {}
     bool SphereHit(const Vec3& from, const Vec3& to, float radius) override {
-        RayHit hit{};
-        return pw.world->sweep(from, to, radius, hit);
+        coll::Hit hit{};
+        return coll::sweep(*pw.world, from, to, radius, hit);
     }
     bool TransitionWallCrawl(const Vec3& point, const Vec3& normal, uint32_t handle, const Vec3& velDir) override {
         return h->wallCrawl(point, normal, handle, velDir);
@@ -575,8 +576,8 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         }
         void FromHit(msm2::ledge::Entry& e, const msm2::wallprobe::LedgeHit& h) override { m.contour.from_hit(e, h); }
         bool Sweep(const Vec3& from, const Vec3& to, float radius, Vec3* hit) override {
-            RayHit r{};
-            if (!m.pw.world->sweep(from, to, radius, r)) return false;
+            coll::Hit r{};
+            if (!coll::sweep(*m.pw.world, from, to, radius, r)) return false;
             *hit = r.pos;
             return true;
         }
@@ -771,7 +772,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         // Rays of the last update (read by this one) and of this one, by handle.
         struct Line {
             bool hit;
-            RayHit h;
+            coll::Hit h;
         };
         std::map<uint32_t, Line> read, issued;
         uint32_t nextRay = 1;
@@ -883,10 +884,10 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         bool CollHit(const void* res) override { return static_cast<const Line*>(res)->hit; }
         Vec3 CollPosition(const void* res) override { return static_cast<const Line*>(res)->h.pos; }
         Vec3 CollNormal(const void* res) override { return static_cast<const Line*>(res)->h.normal; }
-        uint32_t CollEntity(const void* res) override { return uint32_t(static_cast<const Line*>(res)->h.entity); }
+        uint32_t CollEntity(const void* res) override { return coll::entityId(static_cast<const Line*>(res)->h.body); }
         uint32_t IssueRay(const Vec3& from, const Vec3& to) override {
             Line l{};
-            l.hit = m.pw.world->ray(from, to, l.h);
+            l.hit = coll::ray(*m.pw.world, from, to, l.h);
             const uint32_t handle = nextRay;
             nextRay = nextRay == 0xfffe ? 1 : nextRay + 1;
             issued[handle] = l;
@@ -1077,9 +1078,9 @@ struct HostWallRun::Impl::AssistHost final : wr::AssistCalls {
     Vec3 ManagerCapsuleLift() override { return f->lifts->capsule; }
     float ManagerRadius() override { return f->lifts->radiusTarget; }
     uint32_t IssueSweep(const Vec3& from, const Vec3& to, float radius) override {
-        RayHit h{};
+        coll::Hit h{};
         AssistSweep q{};
-        q.hit = m.pw.world->sweep(from, to, radius, h);
+        q.hit = coll::sweep(*m.pw.world, from, to, radius, h);
         q.pos = h.pos;
         q.normal = h.normal;
         if (++m.assistHandle == 0) ++m.assistHandle;
@@ -1118,8 +1119,8 @@ struct HostWallRun::Impl::InnerCornerHost final : wr::InnerCornerCalls {
     // World::ray leaves the hero's ped out, as the query leaves out the hero's actor.
     void RayBegin() override {}
     bool Ray(const Vec3& from, const Vec3& to, Vec3* pos) override {
-        RayHit h{};
-        if (!m.pw.world->ray(from, to, h)) return false;
+        coll::Hit h{};
+        if (!coll::rayNow(*m.pw.world, from, to, h)) return false;
         if (pos) *pos = h.pos;
         return true;
     }

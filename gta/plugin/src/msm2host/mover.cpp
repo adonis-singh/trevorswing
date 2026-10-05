@@ -1,3 +1,4 @@
+#include "coll_answer.h"
 #include "mover.h"
 
 #include <cmath>
@@ -28,9 +29,6 @@ void loadHeroMover(const std::string& path, mv::MoverStandard& out) {
 
 namespace {
 
-// MSM2 entity id ((generation & 0x7ff) << 20) | index: GTA handle, generation 1.
-uint32_t entityId(int entity) { return entity ? (1u << 20 | (uint32_t(entity) & 0xfffff)) : 0; }
-
 uint32_t bits(float f) {
     uint32_t u;
     std::memcpy(&u, &f, 4);
@@ -51,29 +49,31 @@ const Setting kCrawlSettings[] = {
 
 }  // namespace
 
-uint32_t HostBody::put(bool any, const RayHit& h, float length) {
+// A new result slot: the hits not welded to the crawled face, through the request's collector.
+uint32_t HostBody::put(std::vector<coll::Hit> hits) {
     const uint32_t slot = next_;
     next_ = (next_ + 1) % kSlots;
-    results_[slot].clear();
-    if (any)
-        results_[slot].push_back({h.dist / length, h.pos, h.normal, h.vehicle ? kVehicleHitFlags : kMapHitFlags,
-                                  entityId(h.entity)});
+    if (crawlFilter_) {
+        std::erase_if(hits, [&](const coll::Hit& h) { return crawlWelded(h.pos); });
+        coll::Collector k(maxHits_);
+        for (const coll::Hit& h : hits) k.add(h);
+        hits = k.hits();
+    }
+    results_[slot] = std::move(hits);
     return slot;
 }
 
-bool HostBody::crawlWelded(const RayHit& h) const {
-    if (!crawlFilter_) return false;
+bool HostBody::crawlWelded(const Vec3& pos) const {
     const msm2::mover::MoverStandard& m = *mover;
-    return std::fabs(dot(h.pos - m.position, m.up)) <= m.capsule.radius;
+    return std::fabs(dot(pos - m.position, m.up)) <= m.capsule.radius;
 }
+
+// In a crawl request every contact, filtered then kept (put); else the request's limit.
+uint16_t HostBody::queryLimit() const { return crawlFilter_ ? 0xffff : maxHits_; }
 
 uint64_t HostBody::Overlap(const Vec3& p, float radius) {
     world->overlap(p, radius, contacts_);
-    const uint32_t slot = put(false, {}, 1.0f);
-    for (const RayHit& h : contacts_)
-        if (!crawlWelded(h))
-            results_[slot].push_back(
-                {0.0f, h.pos, h.normal, h.vehicle ? kVehicleHitFlags : kMapHitFlags, entityId(h.entity)});
+    const uint32_t slot = put(coll::collect(contacts_, queryLimit()));
     return results_[slot].empty() ? 0 : slot + 1;
 }
 
@@ -83,15 +83,11 @@ uint64_t HostBody::CapsuleCast(const Vec3& a, const Vec3& b, float radius, const
 }
 
 uint32_t HostBody::IssueCapsuleCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) {
-    RayHit h{};
-    const bool any = world->capsuleCast(a, b, radius, move, h) && !crawlWelded(h);
-    return put(any, h, length(move));
+    return put(coll::capsules(*world, a, b, radius, move, queryLimit(), contacts_));
 }
 
 uint64_t HostBody::Ray(const Vec3& from, const Vec3& to) {
-    RayHit h{};
-    const bool any = world->ray(from, to, h) && !crawlWelded(h);
-    uint32_t slot = put(any, h, length(to - from));
+    uint32_t slot = put(coll::raysNow(*world, from, to, queryLimit(), contacts_));
     return Result(slot);
 }
 
@@ -101,9 +97,7 @@ uint64_t HostBody::Sweep(const Vec3& from, const Vec3& to, float radius) {
 }
 
 uint32_t HostBody::IssueSweep(const Vec3& from, const Vec3& to, float radius) {
-    RayHit h{};
-    const bool any = world->sweep(from, to, radius, h) && !crawlWelded(h);
-    return put(any, h, length(to - from));
+    return put(coll::sweeps(*world, from, to, radius, queryLimit(), contacts_));
 }
 
 uint64_t HostBody::Result(uint32_t& handle) {
@@ -113,7 +107,7 @@ uint64_t HostBody::Result(uint32_t& handle) {
 }
 
 void HostBody::MoveClosestFirst(uint64_t r) {
-    std::vector<Hit>& hits = result(r);
+    std::vector<coll::Hit>& hits = result(r);
     auto best = hits.begin();
     for (auto it = hits.begin(); it != hits.end(); ++it)
         if (it->fraction < best->fraction) best = it;
@@ -126,32 +120,33 @@ bool HostBody::ActorForward(Vec3* row, float* scale) {
     return true;
 }
 
-uint32_t HostMover::cast(const Vec3& from, const Vec3& to, float radius) {
+uint32_t HostMover::cast(const Vec3& from, const Vec3& to, float radius, bool now) {
     const uint32_t slot = next_;
     next_ = (next_ + 1) % kSlots;
-    RayHit h{};
+    coll::Hit h{};
     Hit& out = hits_[slot];
-    out.any = radius > 0.0f ? world->sweep(from, to, radius, h) : world->ray(from, to, h);
+    out.any = radius > 0.0f ? coll::sweep(*world, from, to, radius, h)
+                            : now ? coll::rayNow(*world, from, to, h) : coll::ray(*world, from, to, h);
     out.pos = h.pos;
     out.normal = h.normal;
-    out.flags = h.vehicle ? kVehicleHitFlags : kMapHitFlags;
-    out.entity = entityId(h.entity);
+    out.flags = h.flags;
+    out.entity = coll::entityId(h.body);
     return slot;
 }
 
 uint64_t HostMover::Sweep(const Vec3& from, const Vec3& to, float radius) {
-    const uint32_t slot = cast(from, to, radius);
+    const uint32_t slot = cast(from, to, radius, true);
     return hits_[slot].any ? slot + 1 : 0;
 }
 
 uint64_t HostMover::Ray(const Vec3& from, const Vec3& to) {
-    const uint32_t slot = cast(from, to, 0.0f);
+    const uint32_t slot = cast(from, to, 0.0f, true);
     return hits_[slot].any ? slot + 1 : 0;
 }
 
-uint32_t HostMover::IssueSweep(const Vec3& from, const Vec3& to, float radius) { return cast(from, to, radius); }
+uint32_t HostMover::IssueSweep(const Vec3& from, const Vec3& to, float radius) { return cast(from, to, radius, false); }
 
-uint32_t HostMover::IssueRay(const Vec3& from, const Vec3& to) { return cast(from, to, 0.0f); }
+uint32_t HostMover::IssueRay(const Vec3& from, const Vec3& to) { return cast(from, to, 0.0f, false); }
 
 uint64_t HostMover::Result(uint32_t& handle) {
     const uint32_t slot = handle;
@@ -269,9 +264,9 @@ void HostMover::crawlEnd() {
 }
 
 uint32_t HostMover::SurfaceRays::Ray(const Vec3& from, const Vec3& to) {
-    RayHit h{};
-    const bool hit = m.world->ray(from, to, h);
-    hits.push_back({h.pos, h.normal, h.vehicle ? kVehicleHitFlags : kMapHitFlags});
+    coll::Hit h{};
+    const bool hit = coll::ray(*m.world, from, to, h);
+    hits.push_back({h.pos, h.normal, h.flags});
     any.push_back(hit);
     return uint32_t(hits.size());
 }

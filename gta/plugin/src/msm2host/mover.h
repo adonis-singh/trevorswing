@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "coll_answer.h"
 #include "msm2/mover.h"
 #include "msm2/mover_lift.h"
 #include "msm2/wallcorner.h"
@@ -26,8 +27,8 @@ struct CrawlCorners {
     virtual float maxAngleDeg() = 0;                           // 0xf58ba0
 };
 
-// The hero's MoveProcessorBodyStandard (port/mover/body.cpp) over World::capsuleCast, overlap, ray and sweep. Casts are
-// answered at issue time (nearest contact only), overlaps with every contact. A handle is a slot; a result is slot + 1.
+// The hero's MoveProcessorBodyStandard (port/mover/body.cpp) over World's queries as coll_answer.h records them, answered
+// at issue time with the request's hit limit. A handle is a slot; a result is slot + 1.
 class HostBody final : public msm2::mover::BodyWorld {
 public:
     World* world = nullptr;
@@ -52,10 +53,11 @@ public:
     // edge-on, and MSM2's crawl body hit nothing in all 501 recorded crawl Move frames (+0x1a8 and +0x160 stay 0 in
     // wc_move_m, testset.1002-1015). Geometry rising off the face (a pilaster) stops the body: without it the crawl
     // went into one (sbs-perch-c3-20261005-100755, peter_wallcrawl_perch rows 221-253).
-    void BodyRequest(uint32_t, uint32_t) override { crawlFilter_ = false; }
-    void BodyRequestEnd() override { crawlFilter_ = false; }
-    void CrawlMask() override { crawlFilter_ = true; }
-    void CrawlRequest(uint32_t) override { crawlFilter_ = false; }
+    // A request keeps one hit (0x2bcdee0); the crawl body's vf14 raises the limit to 0x40 (0x2bce250).
+    void BodyRequest(uint32_t, uint32_t) override { crawlFilter_ = false, maxHits_ = 1; }
+    void BodyRequestEnd() override { crawlFilter_ = false, maxHits_ = 1; }
+    void CrawlMask() override { crawlFilter_ = true, maxHits_ = 0x40; }
+    void CrawlRequest(uint32_t) override { crawlFilter_ = false, maxHits_ = 1; }
     uint64_t CrawlCast(const Vec3& a, const Vec3& b, float radius, const Vec3& move) override {
         return CapsuleCast(a, b, radius, move);
     }
@@ -73,10 +75,10 @@ public:
     Vec3 HitPos(uint64_t r, int i) override { return result(r)[i].pos; }
     Vec3 HitNormal(uint64_t r, int i) override { return result(r)[i].normal; }
     uint32_t HitFlags(uint64_t r, int i) override { return result(r)[i].flags; }
-    uint32_t HitValue(uint64_t, int) override { return 0; }
-    int32_t Hit38(uint64_t, int) override { return 0; }
-    int32_t HitMaterial(uint64_t, int) override { return 0; }
-    uint32_t HitEntity(uint64_t r, int i) override { return result(r)[i].entity; }
+    uint32_t HitValue(uint64_t r, int i) override { return result(r)[i].body; }
+    int32_t Hit38(uint64_t r, int i) override { return result(r)[i].part; }
+    int32_t HitMaterial(uint64_t r, int i) override { return result(r)[i].material; }
+    uint32_t HitEntity(uint64_t r, int i) override { return coll::entityId(result(r)[i].body); }
     void MoveClosestFirst(uint64_t r) override;
     // GTA's own physics pushes the entity: the plugin sets the ped to the host's position with its velocity.
     void PushEntity(uint64_t, int) override {}
@@ -97,21 +99,18 @@ public:
 
 private:
     static constexpr uint32_t kSlots = 64;  // a frame uses at most 4 * rounds + 2 (22 for the hero)
-    struct Hit {
-        float fraction;
-        Vec3 pos, normal;
-        uint32_t flags, entity;
-    };
-    std::vector<Hit>& result(uint64_t r) { return results_[r - 1]; }
-    // A new result slot holding `hit` when `any`.
-    uint32_t put(bool any, const RayHit& hit, float length);
-    // In a crawl request: the contact lies on the crawled face's plane.
-    bool crawlWelded(const RayHit& hit) const;
+    std::vector<coll::Hit>& result(uint64_t r) { return results_[r - 1]; }
+    uint32_t put(std::vector<coll::Hit> hits);
+    // The contact lies on the crawled face's plane (within the crawl capsule radius of the plane through the mover
+    // position across its up).
+    bool crawlWelded(const Vec3& pos) const;
+    uint16_t queryLimit() const;
 
-    std::vector<Hit> results_[kSlots];
+    std::vector<coll::Hit> results_[kSlots];
     std::vector<RayHit> contacts_;
     uint32_t next_ = 0;
     bool crawlFilter_ = false;
+    uint16_t maxHits_ = 1;  // the request's hit limit (+4)
 };
 
 // The hero's mover and ground processor. Probes are evaluated at issue time (nearest hit only). A handle is a
@@ -237,7 +236,8 @@ private:
         bool any;
     };
     Hit& hit(uint64_t r) { return hits_[r - 1]; }
-    uint32_t cast(const Vec3& from, const Vec3& to, float radius);
+    // 0x2c00950 / 0x2c00720 (`now`) or 0x2c00900 / 0x2c006d0; a ray without radius.
+    uint32_t cast(const Vec3& from, const Vec3& to, float radius, bool now);
 
     // The surface probes over World::ray; a result is read in the frame after its issue.
     struct SurfaceRays final : msm2::wallcrawl::SurfaceWorld {

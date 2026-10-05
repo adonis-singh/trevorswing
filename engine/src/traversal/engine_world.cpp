@@ -70,6 +70,20 @@ void hostOverlap(const CollisionWorld& w, msm2host::Vec3 c, float radius, std::v
     for (const CollisionHit& h : scratch) out.push_back(hostHit(h, h.t));
 }
 
+void hostRays(const CollisionWorld& w, msm2host::Vec3 a, msm2host::Vec3 b, uint16_t maxHits,
+              std::vector<CollisionHit>& scratch, std::vector<msm2host::RayHit>& out) {
+    w.segment(gta(a), gta(b), kProbe, maxHits, scratch);
+    out.clear();
+    for (const CollisionHit& h : scratch) out.push_back(hostHit(h, h.t * msm2host::length(b - a)));
+}
+
+void hostCapsuleCasts(const CollisionWorld& w, msm2host::Vec3 a, msm2host::Vec3 b, float radius, msm2host::Vec3 move,
+                      uint16_t maxHits, std::vector<CollisionHit>& scratch, std::vector<msm2host::RayHit>& out) {
+    w.capsule(gta(a), gta(b), radius, gta(move), kProbe, maxHits, scratch);
+    out.clear();
+    for (const CollisionHit& h : scratch) out.push_back(hostHit(h, h.t * msm2host::length(move)));
+}
+
 msm2host::Mat4 EngineWorld::entityTransform(int entity) {
     throw std::runtime_error("entity " + std::to_string(entity) + ": the engine has no moving entities yet");
 }
