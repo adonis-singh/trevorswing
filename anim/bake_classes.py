@@ -456,7 +456,7 @@ def import_clips(data):
     tmp = os.path.join(cache, "clips_import")
     os.makedirs(tmp, exist_ok=True)
     ycds = sorted(glob.glob(os.path.join(data, "anim/ycd/trevorswing@*.ycd")))
-    subprocess.run(["dotnet", os.path.join(REPO, "data/engine/bin/tsimport/tsimport.dll"), "--clips",
+    subprocess.run([os.path.join(REPO, "data/tools/dotnet10/dotnet"), os.path.join(REPO, "data/engine/bin/tsimport/tsimport.dll"), "--clips",
                     os.path.expanduser("~/Games/GTAV"), tmp, *GTA_CLIP_SETS, *ycds], check=True)
     os.replace(os.path.join(tmp, "clips.tsc"), os.path.join(cache, "clips.tsc"))
     shutil.rmtree(tmp)

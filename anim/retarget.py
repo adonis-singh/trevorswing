@@ -39,7 +39,7 @@ GTA_SKEL = os.path.join(REPO, "data/anim/gta_skeleton_player_two.json")
 CLIPS = os.path.join(REPO, "data/msm2/anim/peter")
 BONEMAP = os.path.join(REPO, "anim/bonemap.tsv")
 OUT = os.path.join(REPO, "data/anim")
-YCDTOOL = ["dotnet", os.path.join(REPO, "data/gta/ycdtool/ycdtool.dll")]
+YCDTOOL = [os.path.join(REPO, "data/tools/dotnet10/dotnet"), os.path.join(REPO, "data/gta/ycdtool/ycdtool.dll")]  # project-local .NET 10 runtime
 
 # MSM2 character space (X left, Y up, Z forward) -> GTA ped space (X right, Y forward, Z up)
 M = np.array([[-1.0, 0, 0], [0, 0, 1], [0, 1, 0]])
