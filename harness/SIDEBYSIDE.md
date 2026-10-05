@@ -19,6 +19,15 @@ Frame sync: `video_map.csv` estimates the recording frame for each captured vide
 the latency, mapping method and missing script rows inside the mapped span. Async capture can skip
 a game-frame interval; this mapping is not a native present-frame identifier. The right panel draws the recording frame of the left one.
 
+Present-mapped references: `video_present_map.json` (harness/presentation.py, preferred by sbs_host) maps every
+script row to the encoded image of that frame's own Present, measured, not estimated. Record such a take with
+
+    MSM2_OWNER=<you> python3 harness/present_reference.py record dev/<name> <session json> [--seconds S] [--window N] [--like <earlier take>]
+
+(lock, identity-observing gamescope, producer clock, NVAPI marker trace, specs `hook/specs/present_reference/*` +
+`testset/perch.spec` + `testset/input.spec`; it fails unless every script row has its image). `present_reference.py
+map <session> --out DIR` re-derives a map without touching the recording.
+
 ## Port output CSV
 
 One header line, then one row per recording frame the port simulated (any order; frames without a row
