@@ -103,7 +103,8 @@ void resetLifts() {
 const uint8_t* swingConfig = nullptr;
 const char* weblinePath = nullptr;
 std::unique_ptr<WebRopes> webs;
-void newWebs(msm2::ledge::RefLookup& ledges) { webs = std::make_unique<WebRopes>(swingConfig, weblinePath, ledges); }
+uint32_t websRng[4] = {0x2545f491, 0x9e3779b9, 0x6a09e667, 0xbb67ae85};  // the traversal's global generator at start
+void newWebs(msm2::ledge::RefLookup& ledges) { webs = std::make_unique<WebRopes>(swingConfig, weblinePath, ledges, websRng); }
 
 // The frame's rope update from hands 0.3 m either side of the hero's chest, then each shot (not released or
 // retracting) rope's frame and far end by its hand slot.
