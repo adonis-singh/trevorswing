@@ -33,8 +33,8 @@ import gta_collision as gc
 import runtime
 import tiers as tr
 
-F = gc.REPO / "data" / "gta" / "features"
-OUT = gc.REPO / "data" / "gta" / "volumes"
+F = gc.DATA / "features"
+OUT = gc.DATA / "volumes"
 UP = np.array([0.0, 0.0, 1.0])
 LABELS = ["facade_panel", "tier_box", "roof_box", "tree_point", "mast_point", "flag_point", "deck_slab", "deck_light"]
 
