@@ -67,7 +67,7 @@ add_executable(msm2_actor_resources_test tests/msm2_actor_resources_test.cpp)
 target_link_libraries(msm2_actor_resources_test PRIVATE tse_msm2_actor_resources)
 add_test(NAME msm2_actor_resources_test COMMAND msm2_actor_resources_test)
 
-add_library(tse_msm2_file_system STATIC src/game/msm2_file_system.cpp src/game/msm2_io_system.cpp src/game/msm2_threads.cpp src/game/msm2_platform.cpp)
+add_library(tse_msm2_file_system STATIC src/game/msm2_file_system.cpp src/game/msm2_io_system.cpp src/game/msm2_threads.cpp src/game/msm2_platform.cpp src/game/msm2_thread_priority.cpp)
 target_link_libraries(tse_msm2_file_system PUBLIC tse_msm2_actor_heaps)
 # The IO system's DSAR reads against Spider-Man2.exe's own LZ4/GDeflate decoders over the install's archives
 # (ctest samples every 97th block; `msm2_dsar_sweep` with no arguments checks every block).
@@ -754,3 +754,10 @@ add_executable(msm2_asset_heaps_test tests/msm2_asset_heaps_test.cpp ${PROJECT_S
 target_include_directories(msm2_asset_heaps_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
 target_link_libraries(msm2_asset_heaps_test PRIVATE tse_msm2_actor_heaps tse_platform_sync)
 add_test(NAME msm2_asset_heaps_test COMMAND msm2_asset_heaps_test)
+
+add_library(tse_msm2_jobs STATIC src/game/msm2_jobs.cpp src/game/msm2_host_cpu.cpp)
+target_link_libraries(tse_msm2_jobs PUBLIC tse_msm2_file_system tse_msm2_actor_scratch)
+add_executable(msm2_jobs_test tests/msm2_jobs_test.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(msm2_jobs_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
+target_link_libraries(msm2_jobs_test PRIVATE tse_msm2_jobs)
+add_test(NAME msm2_jobs_test COMMAND msm2_jobs_test)

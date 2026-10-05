@@ -1,5 +1,6 @@
 #include "msm2_threads.h"
 #include "msm2_settings_host.h"
+#include "msm2_thread_priority.h"
 #include "msm2/installed_image.h"
 #include "msm2/threads.h"
 #include "tse/platform_sync.h"
@@ -87,9 +88,7 @@ struct Msm2Threads::Impl final : msm2::threads::Services {
         t->resumed.notify_one();
     }
     void SetThreadSlot(uint32_t slot) override {host.setThreadRecord(slot);}
-    void SetPriority(void*,int32_t priority) override {
-        if(priority)Required("a host mapping for native thread priority "+std::to_string(priority));
-    }
+    void SetPriority(void*,int32_t priority) override {ApplyNativeThreadPriority(priority);}  // on the new thread
     void SetAffinity(void*,uint64_t mask) override {
         Required("a host mapping for native thread affinity "+std::to_string(mask));
     }

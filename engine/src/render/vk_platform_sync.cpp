@@ -31,11 +31,13 @@ struct PlatformSync::Impl {
         ~Section() {DeleteCriticalSection(&native);}
         void lock() {EnterCriticalSection(&native);}
         void unlock() {LeaveCriticalSection(&native);}
+        bool tryLock() {return TryEnterCriticalSection(&native);}
 #else
         std::recursive_mutex mutex;
         explicit Section(uint32_t) {}
         void lock() {mutex.lock();}
         void unlock() {mutex.unlock();}
+        bool tryLock() {return mutex.try_lock();}
 #endif
         std::atomic<uint32_t> users=0;
         std::atomic<uint32_t> owner=0,depth=0;
@@ -98,6 +100,14 @@ void PlatformSync::lock(void* address) {
     if(!section->depth)section->owner=thread;
     ++section->depth;
     // users includes each held recursion until its corresponding unlock.
+}
+bool PlatformSync::tryLock(void* address) {
+    const uint32_t thread=threadId();
+    auto section=impl_->find(address);
+    if(!section->tryLock()) {--section->users;return false;}
+    if(!section->depth)section->owner=thread;
+    ++section->depth;
+    return true;
 }
 void PlatformSync::unlock(void* address) {
     const uint32_t thread=threadId();

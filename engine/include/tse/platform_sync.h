@@ -15,6 +15,7 @@ public:
     std::error_code initialize(void* section,uint32_t spinCount);
     void lock(void* section);
     void unlock(void* section);
+    bool tryLock(void* section);  // 3083370 TryEnterCriticalSection
     // The caller must have stopped users of this section before deletion.
     void destroy(void* section);
     // Native 3083360/30830e0/3083390: Wake(All)ConditionVariable and SleepConditionVariableCS over a section of
