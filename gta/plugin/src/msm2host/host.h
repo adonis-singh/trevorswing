@@ -125,7 +125,8 @@ private:
     std::unique_ptr<Traversal> trav_;
     std::unique_ptr<WebDrawer> web_;
     bool active_ = false;
-    bool handBackRelease_ = false;  // the hand-back's held pose blends out on the next tick
+    bool handBackRelease_ = false;  // the hand-back's held pose blends out once it plays
+    int handBackWait_ = 0;  // ticks it has waited to play
     float rtPrev_ = 1;  // RT last frame: entry needs a fresh press
     float airTime_ = 0;  // seconds GTA's ped has been falling (GTA mode)
     float cameraIdle_ = 0;  // Seed::cameraIdle

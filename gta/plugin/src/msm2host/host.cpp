@@ -52,6 +52,9 @@ float gtaImpactHeight(float fallSpeed) { return 4.86f + 0.093f * fallSpeed; }
 // the trigger frame itself cost the impact ragdoll (voice3 gta_drop_45m).
 constexpr float kHoldLead = 0.1f;
 
+// Ticks the hand-back's held clip may take to start playing before that is an error.
+constexpr int kHeldStartFrames = 5;
+
 // RENDER_SCRIPT_CAMS ease from the traversal camera to GTA's at the hand-back.
 constexpr int kHandBackEaseMs = 1000;
 // Trevor's on-foot speeds (m/s) at move blend ratio 1 / 2 / 3 (docs/log/gta-re.md) and GTA's motion states
@@ -158,6 +161,7 @@ void Host::enter(const float* velGta, const JumpSeed* jump, const float* perch, 
         ENTITY::SET_ENTITY_VELOCITY(p, v.x, v.y, v.z);
     }
     fallHold_ = false;
+    handBackRelease_ = false;  // the traversal's clips replace a held one still waiting to play
     setRagdoll(p, false);
     // GTA's collision does not act on the hosted ped: the ported traversal, on GTA's collision through the host's
     // answers, alone decides where he goes (GTA resolved his capsule against geometry the answers lack and moved him
@@ -231,6 +235,7 @@ void Host::exit(const char* why) {
                                         false, 0, false);
         anim_.handBack(*swingAnim_);
         handBackRelease_ = true;
+        handBackWait_ = 0;
     } else {
         anim_.stop();
     }
@@ -274,9 +279,14 @@ void Host::tick() {
     last_.pad = pad;
     last_.dt = dt;
 
-    if (handBackRelease_) {
+    // The held clip blends out once GTA plays it: TASK_PLAY_ANIM had not started on the hand-back row, so the
+    // next tick's stop had nothing to blend from (airmelee4-20261005-193513 slingshot 730 -> 731: the pelvis moved
+    // 0.28 m and turned 44 deg in a frame).
+    if (handBackRelease_ && clips_.playing()) {
         anim_.release();
         handBackRelease_ = false;
+    } else if (handBackRelease_ && ++handBackWait_ > kHeldStartFrames) {
+        throw std::runtime_error("the hand-back's held clip did not start playing");
     }
     if (!active_) {
         bool airborne = PED::IS_PED_FALLING(p) || ENTITY::IS_ENTITY_IN_AIR(p) || freefall;

@@ -20,6 +20,7 @@ public:
     void stop(float blendOut) override;
     bool load(const char* dict) override;
     std::string status() const;
+    bool playing() const;  // the clip play() started is playing (IS_ENTITY_PLAYING_ANIM)
 
 private:
     const char* dict_ = nullptr;
