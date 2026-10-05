@@ -6,11 +6,12 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(dirname "$HERE")"
 GTA="${GTA_DIR:-$HOME/Games/GTAV}"
+DOTNET="$REPO/data/tools/dotnet10/dotnet"   # project-local .NET 10 runtime (no system dotnet)
 REGION=(-1100 700 -1500 100)   # xmin xmax ymin ymax, GTA world metres
 MIN_PROP_HEIGHT=3.0
 
-dotnet "$HERE/cwextract/bin/Release/net10.0/cwextract.dll" "$GTA" "$REPO/data/gta/collision" "${REGION[@]}" "$MIN_PROP_HEIGHT"
-dotnet "$HERE/cwextract/bin/Release/net10.0/cwextract.dll" "$GTA" "$REPO/data/gta/collision_props" "${REGION[@]}" 0.3
+"$DOTNET" "$HERE/cwextract/bin/Release/net10.0/cwextract.dll" "$GTA" "$REPO/data/gta/collision" "${REGION[@]}" "$MIN_PROP_HEIGHT"
+"$DOTNET" "$HERE/cwextract/bin/Release/net10.0/cwextract.dll" "$GTA" "$REPO/data/gta/collision_props" "${REGION[@]}" 0.3
 cd "$HERE"
 .venv/bin/python render.py
 .venv/bin/python features.py

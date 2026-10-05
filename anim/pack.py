@@ -22,7 +22,7 @@ sys.path.append(str(ROOT / "gta" / "harness"))
 import gtalock  # noqa: E402
 
 GTA = gtalock.GAME
-YCDTOOL = ["dotnet", str(ROOT / "data/gta/ycdtool/ycdtool.dll")]
+YCDTOOL = [str(ROOT / "data/tools/dotnet10/dotnet"), str(ROOT / "data/gta/ycdtool/ycdtool.dll")]  # project-local .NET 10 runtime
 BUILD = ROOT / "data" / "anim" / "pack"
 DLCLIST = ROOT / "data" / "anim" / "gtafiles" / "dlclist.xml"
 ASI = ROOT / "data" / "anim" / "build" / "RageOpenV.asi"
