@@ -37,11 +37,12 @@ def baked(graph_dir: Path = GRAPH) -> dict[int, tuple[int, int]]:
 
 
 def class_records(graph_dir: Path = GRAPH, hero: str = "peter"):
-    """Native TSAG0003 words/node blobs (anim/graph_data.py); no GTA bake or clip cache."""
+    """Native class words/node blobs (anim/graph_data.py); no GTA bake or clip cache. The class section is the same in
+    TSAG0003 (frozen captures' copies) and TSAG0004 (which only adds clip group weights after it)."""
     if hero not in ("peter", "miles"):
         raise ValueError(f"unknown graph hero: {hero}")
     b = (graph_dir / f"{hero}.tsag").read_bytes()
-    assert b[:8] == b"TSAG0003", b[:8]
+    assert b[:8] in (b"TSAG0003", b"TSAG0004"), b[:8]
     (n,) = struct.unpack_from("<I", b, 8)
     o = 12
     for _ in range(n):
