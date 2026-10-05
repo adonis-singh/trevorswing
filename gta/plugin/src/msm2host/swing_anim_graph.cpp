@@ -346,8 +346,13 @@ std::pair<size_t, float> cell(const std::vector<float>& g, float v) {
 
 void GraphSwingAnim::corners(const ag::Instance& in, const Baked& b, ClipPlay& out) const {
     std::string set = b.clip;
+    out.fallMode = 0;
     if (!b.fallModes.empty()) {
-        uint32_t mode = graph_.Tag(kFallMode);
+        // 0x28dbef0: the instance's groups match its own tags, +0x58 when it is frozen or pinned (a pinned fall
+        // mode keeps the clip the tracker's mode change would replace), else the graph's.
+        const ag::TagSet& tags = (in.flags & ag::kFrozen) || in.pinCount ? in.merged : *in.tags;
+        const uint32_t mode = ag::NativeTagValue(tags.bytes.data(), kFallMode);
+        out.fallMode = mode;
         if (std::find(b.fallModes.begin(), b.fallModes.end(), mode) == b.fallModes.end()) {
             char m[96];
             std::snprintf(m, sizeof m, "swing anim: %s has no clips for fall mode %08x", b.clip.c_str(), mode);
@@ -398,8 +403,12 @@ ClipPlay GraphSwingAnim::current() const {
     loadBaked();
     const std::vector<ag::Instance*>& list = graph_.Layer(0);
     if (list.empty()) throw std::runtime_error("swing anim: no graph instance on layer 0");
-    // A request made after this frame's advance (in the motion) has weight 0 until the next advance.
-    auto shown = std::find_if(list.rbegin(), std::prev(list.rend()), [](const ag::Instance* i) { return i->weight > 0; });
+    // A request made after this frame's advance (in the motion) has weight 0 until the next advance. 0x28d2b60's
+    // frozen clones (flag 0x80000000) fade out the clips their instance had: the instance is shown, its new clips
+    // blending in (ClipPlay::fallMode).
+    auto shown = std::find_if(list.rbegin(), std::prev(list.rend()), [](const ag::Instance* i) {
+        return i->weight > 0 && !(i->flags & 0x80000000u);
+    });
     const ag::Instance& in = **shown;
     auto it = baked_.find(in.cls->hash());
     if (it == baked_.end()) {

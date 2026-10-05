@@ -27,6 +27,9 @@ struct ClipPlay {
     float phase;           // 0..1: Swing_Time for classes whose clips follow it, else the instance phase
     float blendIn;         // seconds the instance blends in over (0 = cut)
     uint32_t handle;       // graph instance handle; a new handle on top is a new request
+    // The fall mode the instance's own tags resolve its clip group by (0: its clips have none). It changes under one
+    // handle when 0x28d2b60 crossfades the instance into its new clips: the GTA side blends over blendIn (word 17).
+    uint32_t fallMode;
 };
 
 // Clip event payloads (anim/graph_data.py fields) as the handlers' event objects. events() is read before the next

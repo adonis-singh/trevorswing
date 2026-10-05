@@ -55,9 +55,10 @@ void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing) {
         const ClipPlay top = swing.current();
         bool sameClips = clip_ == blendClips_[0].c_str() && top.clips[0] == blendClips_[0] &&
                          top.clips[1] == blendClips_[1] && top.clips[2] == blendClips_[2];
-        if (top.handle != handle_) playBlend(top, top.blendIn);
+        if (top.handle != handle_ || top.fallMode != fallMode_) playBlend(top, top.blendIn);
         else if (!sameClips) playBlend(top, kRegrid);
         handle_ = top.handle;
+        fallMode_ = top.fallMode;
         sink_.setWeights(top.weights);
         for (int i = 0; i < 3; i++) blendWeights_[i] = top.weights[i];
         sink_.setRate(0.0f);
