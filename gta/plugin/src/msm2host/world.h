@@ -4,8 +4,12 @@
 // collision; a box is wrong for rays where the shape test works: a flatbed's box is cab-high over the bed). Capsule
 // casts and overlaps meet every vehicle's box (GTA has no synchronous capsule or closest-point query).
 #pragma once
+#include <array>
+#include <cfloat>
+#include <future>
 #include <memory>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "coords.h"
@@ -22,11 +26,18 @@ public:
     // Loads a .tsvol file (Windows path). Aborts through std::runtime_error on a malformed file or a
     // gta_to_msm2 transform that differs from coords.h.
     void load(const std::string& path);
-    // Maps the engine cache's collision (tse::CollisionWorld over collision.tsc and world.tsc, the IPL groups in
-    // `iplActive`): the map collision ray, sweep, capsuleCast and overlap answer from, as in tse_game.
+    // Maps the engine cache (collision.tsc and world.tsc, the IPL groups in `iplActive`; data/engine/cache_host_world
+    // holds the whole map) that the map collision ray, sweep, capsuleCast and overlap answer from, as in tse_game.
     void loadCollision(const std::string& cacheDir, const std::string& iplActive);
-    // The GTA-space point is inside the area the engine cache's collision covers, kCoverMargin from its edge: the
-    // traversal's map queries there see everything GTA has. Outside it the cache has no ground and no walls.
+    // Keeps the map collision (a tse::CollisionWorld) of the kTile square around the GTA-space point (the ped): once
+    // the point is kRestream from the square's centre, the square around it is built on a worker thread and replaces
+    // the old one when done. The whole map's collision is 60 M primitives, 6 GB built.
+    void stream(float x, float y);
+    // stream(), then waits for the builds until the square around the point is in use (a forced entry right after a
+    // teleport).
+    void streamNow(float x, float y);
+    // The GTA-space point is inside the built square and the cache's map, kCoverMargin from their edges: the
+    // traversal's map queries there see everything GTA has. Outside it the host has no ground and no walls.
     bool covers(float x, float y) const {
         return x >= cover_[0] && x <= cover_[2] && y >= cover_[1] && y <= cover_[3];
     }
@@ -92,12 +103,19 @@ private:
     std::vector<Vec3> vehVel_;  // GET_ENTITY_VELOCITY
     std::vector<bool> vehRayBox_;  // rays hit the vehicle's box (the shape test does not see the vehicle)
     int ignorePed_ = 0;
+    const tse::CollisionWorld& map() const;
+
     std::unique_ptr<tse::Cache> cache_;
     std::unique_ptr<tse::WorldView> view_;
-    std::unique_ptr<tse::CollisionWorld> collision_;
+    std::unordered_set<std::string> groups_;
+    std::unique_ptr<tse::CollisionWorld> collision_;  // the built square
+    std::array<float, 4> square_{};                   // its xy box (min x, min y, max x, max y)
+    std::future<std::unique_ptr<tse::CollisionWorld>> next_;  // the square being built
+    std::array<float, 4> nextSquare_{};
     std::vector<tse::CollisionHit> contacts_;
     std::vector<RayHit> hits_;
-    float cover_[4] = {};  // covers(): min x, min y, max x, max y (GTA space)
+    float map_[4] = {};  // the cache's map: its loaded in-region entities' xy box less kCoverMargin
+    float cover_[4] = {FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX};  // covers(): min x, min y, max x, max y (GTA space)
     std::vector<Push> pushes_;
 };
 

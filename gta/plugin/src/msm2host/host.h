@@ -115,6 +115,7 @@ private:
                const SwingSeed* swing = nullptr, const WallRunSeed* wallRun = nullptr);
     void exit(const char* why);
     bool covered(int ped) const;  // GtaWorld::covers at the ped
+    void streamMap(int ped);      // GtaWorld::stream at the ped
     void endEase();  // destroys the camera the hand-back eases out of
 
     GtaWorld world_;

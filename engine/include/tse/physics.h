@@ -2,6 +2,8 @@
 // matrix, as GTA places bounds), a BVH per bound in bound space shared by its instances, and a BVH over instances.
 // Queries filter primitives by their part's archetype type flags (EBoundCompositeFlags in CodeWalker).
 #pragma once
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -56,8 +58,11 @@ struct CollisionHit {
 
 class CollisionWorld {
 public:
-    // Static ybns (map-group ones only if their group is active) and the collision of loaded in-region entities.
-    CollisionWorld(const Cache& c, const WorldView& w, const std::unordered_set<std::string>& activeIplGroups);
+    // Static ybns (map-group ones only if their group is active) and the collision of loaded in-region entities,
+    // those whose bound box meets the xy box `xy` (min x, min y, max x, max y; the Phase 1 host streams the map by
+    // tile, everything else places the whole cache).
+    CollisionWorld(const Cache& c, const WorldView& w, const std::unordered_set<std::string>& activeIplGroups,
+                   std::array<float, 4> xy = {-INFINITY, -INFINITY, INFINITY, INFINITY});
 
     // Nearest hit of the segment a->b.
     bool segment(Vec3 a, Vec3 b, const Probe& probe, CollisionHit& hit) const;

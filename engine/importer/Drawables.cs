@@ -9,7 +9,7 @@ sealed class DrawableImport
     readonly CacheFile df, tf;
     readonly Section drw, mdl, geo, mat, par, val, vtx, idx, lit, uv2, uv2geo, tex, texdata;
     readonly Dictionary<string, uint> texIndex = new Dictionary<string, uint>();
-    readonly Dictionary<uint, YddFile> ydds = new Dictionary<uint, YddFile>();
+    static readonly Dictionary<uint, YddFile> ydds = new Dictionary<uint, YddFile>();
     readonly LinkedList<(uint, YtdFile)> ytdLru = new LinkedList<(uint, YtdFile)>();
     readonly HashSet<uint> missingYtd = new HashSet<uint>();
     YtdFile[] globalTxds;
@@ -154,7 +154,7 @@ sealed class DrawableImport
         return fmtTexUnresolved;
     }
 
-    (DrawableBase d, string src, uint kind, Bounds bound) Find(Archetype a)
+    static (DrawableBase d, string src, uint kind, Bounds bound) Find(Archetype a)
     {
         var gfc = Program.Gfc; var rep = Program.Rep;
         if (a.DrawableDict != 0)
@@ -460,6 +460,24 @@ sealed class DrawableImport
     public uint Resolve(TextureBase tb, DrawableBase d, string src, List<YtdFile> chain, string what) => ResolveTexture(tb, d, src, chain, what, false);
     public YtdFile Dictionary(string name) => Ytd(JenkHash.GenHash(name)) ?? throw new Exception("no texture dictionary " + name);
 
+    // The embedded collision of the archetypes the engine collision world places (an HD or orphan-HD user: LOD
+    // entities carry no collision), without writing drawables or textures (tsimport --collision).
+    public static void RunBounds(WorldImport world, CollisionImport collision)
+    {
+        var order = Enumerable.Range(0, world.Archetypes.Count)
+            .Where(i => world.Archetypes[i].Users.Any(u => world.Entities[u].Def._CEntityDef.lodLevel is rage__eLodType.LODTYPES_DEPTH_HD or rage__eLodType.LODTYPES_DEPTH_ORPHANHD))
+            .OrderBy(i => world.Archetypes[i].Arch.DrawableDict.Hash).ToList();
+        int done = 0;
+        foreach (var ai in order)
+        {
+            var ia = world.Archetypes[ai];
+            if (++done % 5000 == 0) Program.Log($"bounds {done}/{order.Count}");
+            var (d, src, _, bound) = Find(ia.Arch);
+            if (d != null && bound != null) ia.Collision = collision.AddArchetype(ia.Arch, bound, src);
+        }
+        Program.Rep.Count("collision", "archetypes_with_hd_users", order.Count);
+    }
+
     public void Run(WorldImport world, CollisionImport collision, Action<DrawableImport> ped)
     {
         var rep = Program.Rep; var S = df.Str;
@@ -486,6 +504,11 @@ sealed class DrawableImport
         rep.Count("textures", "count", tex.Count);
         rep.Count("textures", "bytes", texBytes);
         rep.Count("textures", "missing_ytd_hashes", missingYtd.Count);
+        Finish();
+    }
+
+    public void Finish()
+    {
         df.Finish();
         tf.Finish();
     }
