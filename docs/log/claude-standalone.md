@@ -385,3 +385,27 @@ Game:
   IO system answers each read with the same bytes. Decision point for the coordinator.
 Not reached by this load (explicit stops kept): the frame's job queue, Config reload, non-blocking frame,
 deferred completion flush, Zone config/handles, every other manager's slots, the asset failure diagnostics.
+
+## 2026-10-05 18:20 — coordinator decisions applied: DSAR as a proven platform service, module static storage
+
+Platform service: Msm2IoSystem stands for Nixxes' DirectStorage layer (3226xxx: queues, files, fences, events) and
+the decompression it requests. Map checked in the exe: DSAR block type -> request format at 322bb3e (0 -> none,
+1 -> 0x80, 2 -> 1 GDeflate, 3 -> 0x81 LZ4); the custom-decompression handler 3229600 decodes 0x81 with 3089690 and
+format 1 with the GDeflate tile loop over 506f9d0/506fa20/506fa10 (64 KiB tiles, header id 4, offset 0 = last tile's
+size). The install has only types 2 and 3. engine/tests/msm2_dsar_sweep reads every block of every DSAR archive
+through Msm2IoSystem at its uncompressed range, plus a 64-byte read across every block boundary, and compares them
+with the exe's own decoders run in-process: 180 archives, 2,586,998 blocks (2,467,663 LZ4, 119,335 GDeflate),
+231,434,665,984 bytes, 2,546,471 boundary reads, 0 differences (1 min 55 s on adipc). ctest runs it on every
+97th block. The 11 non-DSAR files are read raw.
+Other platform services (OS level): critical sections/condition variables (PlatformSync, one owner per process),
+QueryPerformanceCounter/Frequency (Wine's 10 MHz), GetSystemMetrics (SDL3 primary display), file IO, threads.
+
+Module static storage: Msm2SettingsHost::moduleData(rva, bytes) is the image's data section (.data + .bss, rva
+991c000, 0x2a349a8 bytes) at its installed values, one copy per process. The statics of subsystems that are not
+ported yet are read there and nowhere else: renderer frame-time history c0b46f0/c0b4710 and fixed frame time
+c0b2a68, frame counter c10e6f4, debug reference counts c1b108c, name catalogue badd160 and chain base c0bd738, job
+queue count bec7150+8008, main heap c1b1790 (FileSystem). When a subsystem lands it takes its storage from the same
+call; there is no second copy to switch from.
+For claude-jobs: the job queue object at bec7150 (the asset frame reads its count at +8008 via 2bfe080's test) is
+moduleData(0xbec7150, <its size>); please take it from there so the frame and the job system share one object.
+The frame's stop is `if(s.jobCount)` in msm2::actor::UpdateAssetFrame.

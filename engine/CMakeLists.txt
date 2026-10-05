@@ -69,6 +69,12 @@ add_test(NAME msm2_actor_resources_test COMMAND msm2_actor_resources_test)
 
 add_library(tse_msm2_file_system STATIC src/game/msm2_file_system.cpp src/game/msm2_io_system.cpp src/game/msm2_threads.cpp src/game/msm2_platform.cpp)
 target_link_libraries(tse_msm2_file_system PUBLIC tse_msm2_actor_heaps)
+# The IO system's DSAR reads against Spider-Man2.exe's own LZ4/GDeflate decoders over the install's archives
+# (ctest samples every 97th block; `msm2_dsar_sweep` with no arguments checks every block).
+add_executable(msm2_dsar_sweep tests/msm2_dsar_sweep.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
+target_include_directories(msm2_dsar_sweep PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing src/game)
+target_link_libraries(msm2_dsar_sweep PRIVATE tse_msm2_file_system)
+add_test(NAME msm2_dsar_sweep COMMAND msm2_dsar_sweep --every 97)
 
 add_library(tse_msm2_component_registry STATIC src/game/msm2_component_registry.cpp)
 target_link_libraries(tse_msm2_component_registry PUBLIC tse_msm2_actor_heaps)

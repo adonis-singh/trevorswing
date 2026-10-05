@@ -34,6 +34,10 @@ public:
     // The process's critical sections and condition variables (3083310/3150/3340/3360/30e0/3390): one owner, as
     // Windows has, so every MSM2 subsystem locks the same section by its native address.
     PlatformSync& sync();
+    // The module's static storage: the image's data section (.data + .bss, rva 991c000) at its installed initial
+    // values, one copy per process. A subsystem whose port does not yet own its statics reads them here, and owns
+    // this same storage when it lands.
+    uint8_t* moduleData(uint32_t rva,uint32_t bytes);
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

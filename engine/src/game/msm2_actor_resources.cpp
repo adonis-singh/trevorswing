@@ -106,16 +106,10 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
     int64_t completionStart;
     double completionFrequency;
     void* deferredJob;
-    // Other subsystems' statics the frame reads before those subsystems start: the renderer's frame-time history
-    // c0b46f0 (cursor c0b4710) and fixed frame time c0b2a68, the frame counter c10e6f4, debug reference counts
-    // c1b108c, the catalogue badd160 and its chain base c0bd738, and the job queue count bec7150+8008.
-    std::array<float,8> frameHistory;
-    int32_t frameCursor;
-    float fixedFrameTime;
-    uint32_t frameCounter,debugReferenceCounts;
-    std::array<uint8_t,0x30> catalogue;
-    int32_t dependencyChain;
-    uint32_t jobCount;
+    // Other subsystems' statics the frame reads (renderer frame-time history c0b46f0/c0b4710 and fixed frame time
+    // c0b2a68, frame counter c10e6f4, debug reference counts c1b108c, name catalogue badd160 and chain base c0bd738,
+    // job queue count bec7150+8008) are the module's own static storage (Msm2SettingsHost::moduleData), which those
+    // subsystems own when they land.
     // 29606f0's diagnostics (5d29cb0..5d29f48).
     std::array<std::string,12> completionText;
     // The load buffers' purposes: AssetManagerBase vf4 295faf0 (554298c) and vf7 295fbd0 (5d29c20).
@@ -124,10 +118,11 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
     std::string defaultName;
     uint64_t initializerSlot=0;
     uint32_t actorMask=0;
-    uint32_t catalogueCount;
-    const void* catalogueKeys;
-    const uint32_t* catalogueOffsets;
-    const char* catalogueStrings;
+    // The name catalogue badd160 in the module's static storage.
+    const uint32_t& catalogueCount;
+    const void* const& catalogueKeys;
+    const uint32_t* const& catalogueOffsets;
+    const char* const& catalogueStrings;
     void* createdCallback;
     void* acquireFilter;
     uint32_t acquireSequence;
@@ -150,10 +145,10 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
          loaderStarted(Installed<uint32_t>(host.image(),0xbaa0ea0)),
          configHandle(Installed<uint64_t>(host.image(),0xbaa0ea8)),
          defaultName(InstalledName(host.image(),0x5d20f50)),
-         catalogueCount(Installed<uint32_t>(host.image(),0xbadd160)),
-         catalogueKeys(Installed<const void*>(host.image(),0xbadd168)),
-         catalogueOffsets(Installed<const uint32_t*>(host.image(),0xbadd190)),
-         catalogueStrings(Installed<const char*>(host.image(),0xbadd198)),
+         catalogueCount(*reinterpret_cast<const uint32_t*>(host.moduleData(0xbadd160,4))),
+         catalogueKeys(*reinterpret_cast<const void* const*>(host.moduleData(0xbadd168,8))),
+         catalogueOffsets(*reinterpret_cast<const uint32_t* const*>(host.moduleData(0xbadd190,8))),
+         catalogueStrings(*reinterpret_cast<const char* const*>(host.moduleData(0xbadd198,8))),
          createdCallback(Installed<void*>(host.image(),0xbaa0ed8)),
          acquireFilter(Installed<void*>(host.image(),0xbaa0ec8)),
          acquireSequence(Installed<uint32_t>(host.image(),0xbaa0ed0)),
@@ -166,10 +161,6 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
         budgetFraction=Installed<float>(image,0xbaa0ea4);completionBudget=Installed<float>(image,0xbaa0ec0);
         completionStart=Installed<int64_t>(image,0xbaa0dc0);completionFrequency=Installed<double>(image,0xbaa0dc8);
         deferredJob=Installed<void*>(image,0xbaa0e98);
-        frameHistory=Installed<decltype(frameHistory)>(image,0xc0b46f0);frameCursor=Installed<int32_t>(image,0xc0b4710);
-        fixedFrameTime=Installed<float>(image,0xc0b2a68);frameCounter=Installed<uint32_t>(image,0xc10e6f4);
-        debugReferenceCounts=Installed<uint32_t>(image,0xc1b108c);catalogue=Installed<decltype(catalogue)>(image,0xbadd160);
-        dependencyChain=Installed<int32_t>(image,0xc0bd738);jobCount=Installed<uint32_t>(image,0xbec7150+0x8008);
         constexpr uint32_t text[12]{0x5d29cb0,0x5d29cd0,0x5d29d10,0x5d29d60,0x5d29d98,0x5d29dc8,
                                     0x5d29e38,0x5d29ec0,0x5d29e48,0x5d29e80,0x5d29f20,0x5d29f48};
         for(int k=0;k<12;++k)completionText[size_t(k)]=InstalledName(image,text[k]);
@@ -595,6 +586,7 @@ void Msm2ActorResources::frame(uint8_t blocking,Msm2AssetFrameHost& host) {
     if(!i.staticsConstructed)throw std::logic_error("MSM2 asset frame before the asset manager statics");
     auto& image=i.host.image();
     auto installed=[&](uint32_t rva) {return Installed<float>(image,rva);};
+    auto module=[&](uint32_t rva,uint32_t bytes) {return i.host.moduleData(rva,bytes);};
     const msm2::actor::AssetFrameConstants constants{installed(0x5367be0),installed(0x5308774),installed(0x52f5cb8),
         installed(0x5d29b8c),installed(0x52f9954),installed(0x54278ec),installed(0x530cc60),
         {installed(0x53b8f54),installed(0x52fb460)}};
@@ -602,9 +594,11 @@ void Msm2ActorResources::frame(uint8_t blocking,Msm2AssetFrameHost& host) {
         i.completionStart,i.completionFrequency,i.deferredJob,i.loaderStarted,i.configHandle,i.acquireSequence,i.loader,
         *i.completions,i.host.settings().amortization().b,
         *reinterpret_cast<const float*>(i.host.settings().engine().b+0x10c),host.applicationPhase(),
-        {i.frameHistory.data(),i.frameCursor,i.fixedFrameTime},i.localization.data(),i.zone.data(),i.fileHandles.data(),
-        i.frameCounter,i.debugReferenceCounts,host.mainHeap(),i.catalogue.data(),i.dependencyChain,host.versionLabels(),
-        host.postState(),host.readsPending(),i.jobCount};
+        {reinterpret_cast<const float*>(module(0xc0b46f0,0x20)),*reinterpret_cast<const int32_t*>(module(0xc0b4710,4)),
+         *reinterpret_cast<const float*>(module(0xc0b2a68,4))},i.localization.data(),i.zone.data(),i.fileHandles.data(),
+        *reinterpret_cast<const uint32_t*>(module(0xc10e6f4,4)),*reinterpret_cast<const uint32_t*>(module(0xc1b108c,4)),
+        host.mainHeap(),module(0xbadd160,0x30),*reinterpret_cast<const int32_t*>(module(0xc0bd738,4)),host.versionLabels(),
+        host.postState(),host.readsPending(),*reinterpret_cast<const uint32_t*>(module(0xbec7150+0x8008,4))};
     i.startHost=&host;
     Impl::FrameServices services(i,host);
     msm2::actor::UpdateAssetFrame(blocking,state,constants,services);

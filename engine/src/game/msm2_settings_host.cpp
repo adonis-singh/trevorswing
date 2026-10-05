@@ -58,6 +58,7 @@ struct Msm2SettingsHost::Impl final : Msm2SettingsServices,Msm2HeapServices,Msm2
     msm2::assets::InstalledImage installed;
     uint64_t pageBytes,largePageBytes;
     PlatformSync sync;
+    std::vector<uint8_t> moduleData;
     Msm2Memory backing;
     Msm2Heap dispatch;
     const uint8_t* entries;
@@ -192,6 +193,13 @@ const msm2::settings::ObjectStatistics& Msm2SettingsHost::objectStatistics() con
 msm2::assets::InstalledImage& Msm2SettingsHost::image() {return impl_->installed;}
 Msm2Memory& Msm2SettingsHost::memory() {return impl_->backing;}
 PlatformSync& Msm2SettingsHost::sync() {return impl_->sync;}
+uint8_t* Msm2SettingsHost::moduleData(uint32_t rva,uint32_t bytes) {
+    constexpr uint32_t kDataRva=0x991c000,kDataBytes=0x2a349a8;
+    if(rva<kDataRva||uint64_t(rva)+bytes>uint64_t(kDataRva)+kDataBytes)
+        throw std::logic_error("MSM2 module data outside the data section: "+std::to_string(rva));
+    if(impl_->moduleData.empty())impl_->moduleData=impl_->installed.bytes(kDataRva,kDataBytes);
+    return impl_->moduleData.data()+(rva-kDataRva);
+}
 Msm2Heap& Msm2SettingsHost::heap() {return impl_->dispatch;}
 Msm2Settings& Msm2SettingsHost::settings() {return *impl_->owner;}
 } // namespace tse

@@ -51,9 +51,9 @@ struct Msm2FileSystem::Impl final : msm2::fs::FileSystemServices,Msm2MemoryDiagn
     msm2::fs::FileSystemHeaps heaps;
     msm2::fs::StreamingData streaming;
     msm2::fs::VersionLabels labels;
-    // c1b1790: the static main heap 3133fb0 allocates from. Its only writer is the 312bc80 static constructor,
-    // which clears all 0x4e8 bytes, so its backend word stays zero in the shipped executable.
-    msm2::settings::Heap mainHeap{};
+    // c1b1790: the static main heap 3133fb0 allocates from, in the module's static storage. Its only writer is the
+    // 312bc80 static constructor, which clears all 0x4e8 bytes of this .bss object, so its backend word stays zero.
+    msm2::settings::Heap& mainHeap=*reinterpret_cast<msm2::settings::Heap*>(host.moduleData(0xc1b1790,sizeof(msm2::settings::Heap)));
     const uint64_t pageBytes,largePageBytes;
     // The FileSystem heaps' own OS backing: MSM2 never stops its IO threads, so this memory lives as long as they do.
     Msm2Memory backing;
