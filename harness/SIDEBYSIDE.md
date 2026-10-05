@@ -25,7 +25,7 @@ script row to the encoded image of that frame's own Present, measured, not estim
     MSM2_OWNER=<you> python3 harness/present_reference.py record dev/<name> <session json> [--seconds S] [--window N] [--like <earlier take>]
 
 (lock, identity-observing gamescope, producer clock, NVAPI marker trace, specs `hook/specs/present_reference/*` +
-`testset/perch.spec` + `testset/input.spec`; it fails unless every script row has its image). `present_reference.py
+`testset/perch.spec` + `testset/input.spec` + `testset/camera.spec`; it fails unless every script row has its image). `present_reference.py
 map <session> --out DIR` re-derives a map without touching the recording.
 
 ## Port output CSV

@@ -8,7 +8,8 @@
       stops the game, releases the lock, then runs `finish`. --seconds plays only the leading pad lines that cover
       S seconds of game time (the take keeps the played pad as pad.pad).
   present_reference.py finish SESSION [--window N] [--like SESSION]
-      Capture checks (see finish()), then `map` over the rows that cover --like's first N rows of game time.
+      Capture checks (see finish()), then `map`; with --like, also over the rows that cover that take's first N rows
+      of game time, and how this take's hero states compare with that take's there (like.same).
   present_reference.py map SESSION [--window N] [--out DIR]
       Joins the native Present packets (render_present), the NVAPI application -> device marker IDs
       (presentation-trace.log), the compositor's QueuePresent -> commit -> PipeWire buffer ledger (video_identity.*)
@@ -42,7 +43,8 @@ import states  # noqa: E402
 from presentation import SOURCE_FILES, validate_map  # noqa: E402
 
 SPECS = [HARNESS / "hook/specs/present_reference/answer.spec", HARNESS / "hook/specs/testset/perch.spec",
-         HARNESS / "hook/specs/testset/input.spec", HARNESS / "hook/specs/present_reference/input.spec"]
+         HARNESS / "hook/specs/testset/input.spec", HARNESS / "hook/specs/present_reference/input.spec",
+         HARNESS / "hook/specs/testset/camera.spec"]
 # Gamescope 3.16.31 with harness/gamescope_capture.patch and its WSI layer, built by msm2-harness (delivery-fall).
 COMPOSITOR = REPO / "data/scratch/msm2-harness/delivery-fall/compositor-source"
 CLOCK_SO = REPO / "build/hook/capture_clock.so"  # make -C harness/hook ../../build/hook/capture_clock.so
@@ -114,15 +116,16 @@ def entered(session_dir):
 
 def finish(session, window, like):
     """Capture checks (written to session.json), then the map. Checks: no swim, a perch tangent (pc_bil_check) from
-    script frame 0, the config's expect_states when the whole pad was played, and with `like` the hero states
-    entered within the game time `window` rows of that take cover equal this take's (up to the last two, at the
-    window's edge); this take's script must reach that game time, its row there is `like.window_rows`."""
+    script frame 0, the config's expect_states when the whole pad was played, and with `like` this take's script
+    reaching the game time `window` rows of that take cover (its row there is `like.window_rows`). `like.same`: the
+    hero states entered within that time equal that take's (up to the last two, at the window's edge); otherwise
+    `like.first_difference_s` is when they first differ (replays drift: compare takes, keep the closest)."""
     out = msm2.RECORDINGS / session
     meta = json.loads((out / "session.json").read_text())
     cfg = json.loads((REPO / meta["config"]).read_text())
     dts, seq = entered(out)
     counts = collections.Counter(s for _, s in seq)
-    failed = [f"{s} entered {counts[s]} < {n}" for s, n in cfg["expect_states"].items()
+    failed = [f"{s} entered {counts[s]} < {n}" for s, n in cfg.get("expect_states", {}).items()
               if meta["pad_lines"] == len(cfg["pad_ms"]) and counts[s] < n]
     if counts["HeroStateSwim"]:
         failed.append("the hero ended up in the water")
@@ -135,14 +138,15 @@ def finish(session, window, like):
     if like:
         like_dts, like_seq = entered(msm2.RECORDINGS / like)
         span = sum(like_dts[:window])
-        a = [s for t, s in seq if t < span]
+        a = [(t, s) for t, s in seq if t < span]
         b = [s for t, s in like_seq if t < span]
-        n = min(len(a), len(b))
+        differ = next((i for i, (x, y) in enumerate(zip(a, b)) if x[1] != y), None)
         script = sum(1 for p in recording.load(out, set()).pads if p.frame >= start and p.source)
         rows = next((i + 1 for i in range(len(dts)) if sum(dts[:i + 1]) >= span), None)
-        checks["like"] = dict(session=like, window=window, game_seconds=span, window_rows=rows, script_rows=script)
-        if a[:n] != b[:n] or abs(len(a) - len(b)) > 2:
-            failed.append(f"hero states in the first {span:.3f} s differ from {like}: {a} vs {b}")
+        checks["like"] = dict(session=like, window=window, game_seconds=span, window_rows=rows, script_rows=script,
+                              first_difference_s=None if differ is None else a[differ][0],
+                              same=differ is None and abs(len(a) - len(b)) <= 2,
+                              take=[s for _, s in a], earlier=b)
         if rows is None or rows > script:
             failed.append(f"the script ends before {span:.3f} s of game time")
     checks["failed"] = failed
@@ -222,14 +226,7 @@ def read_recording(source):
             else:
                 p = active[c.tid].pop()
                 assert p["seq"] == c.seq and p["packet"] == packet
-                status = struct.unpack("<I", ds["status"].data)[0]
-                m = p["markers"]
-                assert [r["type"] for r in m] == [4, 5] and [r["caller"] for r in m] == MARKER_CALLERS
-                assert p["qpc_pre"] <= m[0]["qpc"] <= m[1]["qpc"] <= c.qpc
-                assert m[0]["swapchain"] == m[1]["swapchain"] and m[1]["hresult"] == status == 0
-                p.update(qpc_post=c.qpc)
-                del p["packet"]
-                presents.append(p)
+                presents.append(closed(p, c.qpc, struct.unpack("<I", ds["status"].data)[0]))
         else:
             assert c.phase == 0 and len(active[c.tid]) == 1
             p = active[c.tid][-1]
@@ -238,8 +235,23 @@ def read_recording(source):
                                      caller=struct.unpack("<Q", ds["ret"].data)[0] - rec.image_base,
                                      swapchain=struct.unpack("<Q", ds["swapchain_slot"].data)[0],
                                      hresult=regs["rdi"] & 0xffffffff))
-    assert not any(active.values())
+    # rec_stop can fall inside a Present: one that already returned PRESENT_END S_OK is identified as well.
+    for open_ in active.values():
+        assert len(open_) <= 1
+        for p in open_:
+            presents.append(closed(p, p["markers"][-1]["qpc"], p["markers"][-1]["hresult"]))
     return frames, pads, presents, contexts, anchor_rows
+
+
+def closed(p, qpc_post, status):
+    """A hooked Present with its PRESENT_START (4) and PRESENT_END (5) markers, S_OK."""
+    m = p["markers"]
+    assert [r["type"] for r in m] == [4, 5] and [r["caller"] for r in m] == MARKER_CALLERS
+    assert p["qpc_pre"] <= m[0]["qpc"] <= m[1]["qpc"] <= qpc_post
+    assert m[0]["swapchain"] == m[1]["swapchain"] and m[1]["hresult"] == status == 0
+    p.update(qpc_post=qpc_post)
+    del p["packet"]
+    return p
 
 
 def recording_end(source):
