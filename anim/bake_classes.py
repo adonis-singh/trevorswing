@@ -95,6 +95,10 @@ CLASS_PREFIXES = ("Trick_", "Fastfall_Trick_", "Web_Swing_", "Web_Reswing_")
 # the hosted states request (wall run and crawl jumps, zip exits, ground jumps, swing pivots, ...), any of which can
 # be layer 0's newest instance when the host plays the graph's clip (msm2host/anim.cpp).
 SOURCES = ("port/**/*.cpp", "port/**/*.h", "gta/plugin/src/msm2host/*.cpp")
+# Then every layer-0 class whose hash is a 4-aligned word of a host tuning snapshot (data/gta/tuning/*, the .source
+# text excluded): the jump data's entry classes (Combo_Air_1 of HeroStateMeleeAir, the wall run / wingsuit / trick
+# names), which the host requests from data rather than from a constant in the code.
+TUNING = "data/gta/tuning/*"
 
 
 class ClassGraph(Graph):
@@ -165,6 +169,19 @@ def ported_classes(stack, skip):
     return sorted(n for n, b in (built[h] for h in found if h in built) if b[12] == 0 and n not in skip)
 
 
+def tuned_classes(stack, skip):
+    """Layer-0 classes whose crc32 is a 4-aligned word of a TUNING file, except skip."""
+    built = {crc32_name(n): (n, bl.by_name[n][0]) for bl in reversed(stack) for n in bl.by_name}
+    found = set()
+    for path in glob.glob(os.path.join(REPO, TUNING)):
+        if path.endswith(".source"):
+            continue
+        with open(path, "rb") as f:
+            data = f.read()
+        found.update(struct.unpack(f"<{len(data) // 4}I", data[:len(data) // 4 * 4]))
+    return sorted(n for n, b in (built[h] for h in found if h in built) if b[12] == 0 and n not in skip)
+
+
 def main():
     rt = retarget.Retargeter()
     stack = [Blobs(a) for a in animsets("peter")]
@@ -180,8 +197,10 @@ def main():
                 if n not in CLASSES + REQUESTED and animset(n).by_name[n][0][12] == 0 and playable(n)]
     ported = [n for n in ported_classes(stack, CLASSES + REQUESTED + families) if playable(n)]
     print(f"{len(ported)} classes named in the ported code")
+    tuned = [n for n in tuned_classes(stack, CLASSES + REQUESTED + families + ported) if playable(n)]
+    print(f"{len(tuned)} classes named in the tuning snapshots: {' '.join(tuned)}")
     sources, rows = [], []
-    for name in CLASSES + REQUESTED + families + ported:
+    for name in CLASSES + REQUESTED + families + ported + tuned:
         bl = animset(name)
         b, _ = bl.blob(name)
         assert b[12] == 0, f"{name}: layer {b[12]}"
