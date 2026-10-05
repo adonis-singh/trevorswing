@@ -182,7 +182,7 @@ MSABI const AirCfg* s_cfg(void* drv) {
 }
 
 // ---- the port's side
-struct Port final : MeleeAirVf39Calls, MeleeAirMotionCalls {
+struct Port final : MeleeAirVf39Calls, MeleeAirMotionCalls, MeleeAirVf56Calls {
   void LoadEntityConfig() override { call(0, kLoad); }
   float ClipRange(uint32_t key) override {
     call(0, kFloat), val(0, key);

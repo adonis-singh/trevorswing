@@ -133,8 +133,12 @@ Vec3 MeleeAirVf57(const MeleeAirTail& t, bool paused, const Vec3& row2);
 
 // vf41 0x12eb300 of a HeroStateMeleeAirLocal: `d` is the start of a 0x488-byte driver, its MeleeAirTail at +0x3a0.
 // Overrides: vf40, vf46, vf48 0x1245d30 (no target: nothing), vf56, vf57, vf58 0x1245f20 (false).
-struct MeleeAirMotionCalls : MeleeAirVf56Calls {
-  virtual float TimeInPhase() = 0;  // State_TimeInPhase 0x3673d20(drv, 0)
+struct MeleeAirMotionCalls {
+  virtual float TimeInPhase() = 0;               // State_TimeInPhase 0x3673d20(drv, 0)
+  virtual bool Paused() = 0;                     // as MeleeAirVf56Calls
+  virtual bool ProcessorStop() = 0;
+  virtual bool VerticalOffset(float* dy) = 0;
+  virtual bool Cushion(float dt, Vec3* disp) = 0;
 };
 void AirMotionMeleeAir(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGlobals& g, AirMotionEnv& env,
                        MeleeAirMotionCalls& calls);

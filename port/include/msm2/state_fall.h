@@ -190,6 +190,9 @@ struct JumpMotionEnv {
   virtual float TrackerF308e0() = 0;             // 0xf308e0(tracker)
   virtual float EntityRange(const FallEntity& e) = 0;  // 0x3257000(actor, e, 0xc9305508)
   virtual bool StateMachineBusy() = 0;           // [tm+0x50]+0xe38
+  // The driver's vf39, Motion's first call: HeroStateJumpLocal_LoadEntityConfig 0x12eac20 (JumpLocalLoadEntityConfig)
+  // unless the class overrides it (HeroStateMeleeAirLocal 0x1244e60).
+  virtual void Vf39(AirDriver& d);
 };
 
 // Global float 0xb24710c: Motion adds dt every frame (also read by 0x12effa0 and the swing landing lead).

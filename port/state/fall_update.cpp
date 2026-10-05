@@ -73,11 +73,13 @@ void JumpLocalLoadEntityConfig(AirDriver& d, JumpMotionEnv& env) {
   }
 }
 
+void JumpMotionEnv::Vf39(AirDriver& d) { JumpLocalLoadEntityConfig(d, *this); }
+
 void JumpLocalMotion(AirDriver& d, float dt, TransitionManager& tm, uint32_t frameValue, float& airTime, JumpMotionEnv& env) {
   float limit = env.Processor().f3cc;
   float phase = env.TimeInPhase();
   d.f361 = !d.f362 && !(phase >= limit);
-  JumpLocalLoadEntityConfig(d, env);
+  env.Vf39(d);
   airTime = float(sf(dt) + sf(airTime));
   d.f284 = float(sf(d.f284) - sf(dt));
   env.Vf41(dt);

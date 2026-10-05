@@ -3571,7 +3571,9 @@ private:
             o->hostMover_.actor = o->xf_;
             return o->ground_->requestAimIdle(o->groundFrameIn(), anim, o->nativeGroundHost_) && next(KickNext::Ground);
         }
-        bool airMelee() override { return o->meleeWindup() && next(KickNext::Windup); }
+        bool airMelee() override {
+            return o->meleeWindup() && o->air_.windupRequest(o->airFrame()) && next(KickNext::Windup);
+        }
         bool airWebZip(uint32_t f04) override {
             switch (o->webZip(0x20, f04)) {
                 case WebZipResult::None: return false;
@@ -3679,7 +3681,9 @@ private:
             return o->wallRun_->request(0x80, nullptr, 0, 0.0f, o->wallRunFrameIn(), o->wallRunHost_) &&
                    next(DodgeNext::WallRun);
         }
-        bool melee() override { return o->meleeWindup() && next(DodgeNext::Windup); }
+        bool melee() override {
+            return o->meleeWindup() && o->air_.windupRequest(o->airFrame()) && next(DodgeNext::Windup);
+        }
         bool jumpPressed(float window) override { return o->input_->pressed(kActJump, window); }
         bool fall(const Vec3& vel) override {
             return o->nativeGroundHost_.fall(vel, true, false) && next(DodgeNext::GroundLeft);

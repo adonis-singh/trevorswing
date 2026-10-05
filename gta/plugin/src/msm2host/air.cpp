@@ -338,6 +338,7 @@ public:
 
     AirDriver::Result result = AirDriver::Result::None;
     std::function<AirDriver::Result()> land;  // AirDriver::land on this frame
+    std::function<bool()> melee;              // AirDriver::windupRequest on this frame
     bool sling = false;  // result Zip is vf129's AutoLaunchSling
     TransitionManager* tm = nullptr;
     HostAirTrick* trick = nullptr;
@@ -516,7 +517,7 @@ public:
     bool TmF8() override { return false; }
     bool Tm1f8() override { return false; }
     bool Tm170() override {
-        if (!h_.meleeWindup()) return false;
+        if (!h_.meleeWindup() || !melee()) return false;
         meleeRequested = true;
         return true;
     }
@@ -962,8 +963,18 @@ public:
     // Set in HeroStateJumpOverLedgeLocal and HeroStateWallRunTopCrestLocal (their vf56 / vf57 overrides).
     msm2::state::AirCrestCalls* crest = nullptr;
     TraversalDodgeCalls* dodge = nullptr;
+    // Set in HeroStateMeleeAirLocal: its vf39 0x1244e60 and vf41 overrides.
+    msm2::state::MeleeAirMotionCalls* melee = nullptr;
+    msm2::state::MeleeAirVf39Calls* meleeVf39 = nullptr;
 
     float timeInState() const { return static_cast<float>(f_.now - d_.enterTime); }
+    msm2::state::AirDriver& driver() { return d_; }
+    // The layer-0 instance (Entity's), for the melee calls.
+    const msm2::animgraph::Instance* clip() {
+        Entity();
+        return in_;
+    }
+
 
     // ---- JumpMotionEnv, FallFrameEnv
     FallProcessor& Processor() override { return proc(); }
@@ -1011,9 +1022,16 @@ public:
         return true;
     }
     const uint8_t* WingEvent() override { return event_; }
+    void Vf39(msm2::state::AirDriver& d) override {
+        if (!meleeVf39) return JumpMotionEnv::Vf39(d);
+        msm2::state::MeleeAirVf39(*reinterpret_cast<AirMotionDriver*>(&d),
+                                  *reinterpret_cast<msm2::state::MeleeAirTail*>(reinterpret_cast<uint8_t*>(&d) + 0x3a0),
+                                  d.cfgLoaded, d.f268, d.f294, *meleeVf39);
+    }
     void Vf41(float dt) override {
         auto& d = *reinterpret_cast<AirMotionDriver*>(&d_);
-        if (dodge) AirMotionDodge(d, dt, f_.xf, ag_, air_, *dodge);
+        if (melee) AirMotionMeleeAir(d, dt, f_.xf, ag_, air_, *melee);
+        else if (dodge) AirMotionDodge(d, dt, f_.xf, ag_, air_, *dodge);
         else if (crest) AirMotionOverLedge(d, dt, f_.xf, ag_, air_, *crest);
         else AirMotion(d, fall_, dt, f_.xf, ag_, air_);
     }
@@ -1726,14 +1744,73 @@ void AirDriver::enterTrick(const AirFrame& f) {
     tricking_ = true;
 }
 
-// HeroStateMeleeAirLocal OnEnter 0x12444a0 runs JumpOnEnter on the request after setting up its tail from the WAM
-// move (targets, move window +0x3e0). STAND-IN: the tail is not set up and the motion is the Jump's, without the
-// vf56 0x1245250 / vf57 0x1245be0 overrides (the move's anim root motion and target warp).
+namespace {
+// The air melee move TM +0x170's attack query picks without a target: spiderman_default.wam.nodegraph's ComboAir1
+// (Combo_Air_1), as dev/airmelee-sk recorded it at 0x1108c30 (move +0xd0 4, +0x1b8 0, no targets, its
+// WAMHeroStateType_Air the vf11 0x1961430 defaults with MaxResidualSpeedAtImpact 2, its damage application
+// WAMDamageApplicationType_Synced) and the config 0x107ddc0([cache+0x80]) +0x780 (20, 2, 1).
+msm2::state::MeleeAirStateType comboAir1Type() {
+    msm2::state::MeleeAirStateType t{};
+    t.maxSnapXZ = 7.0f;
+    t.maxSnapY = 3.5f;
+    t.keepMomentum = 1;
+    t.maxInitialSpeed = -1.0f;
+    t.maxResidualSpeed = 2.0f;
+    t.maxResidualDistance = -1.0f;
+    return t;
+}
+const msm2::state::MeleeAirStateType kComboAir1Type = comboAir1Type();
+constexpr bool kComboAir1Synced = true;
+constexpr float kMeleeAirConfig[3] = {20.0f, 2.0f, 1.0f};
+constexpr uint32_t kComboAir1Move = 0x200;   // the move handle 0x1108c30 passes on (query +0x00)
+constexpr uint32_t kMeleeAirTypeId = 0xfbd02607;  // global 0xb23ae1c (HeroStateMeleeAir's transition data type)
+constexpr uint32_t kCombatStance = 0x17ea5606;    // 0xfb9650([cache+0x1f0]) in dev/airmelee-sk
+
+struct MeleeRequestCalls final : msm2::state::MeleeAirRequestCalls {
+    std::optional<msm2::state::MeleeAirData> data;
+    bool Busy() override { return false; }  // 0xf1f570([cache+0x2d8]): no such component on the host hero
+    uint32_t Stance() override { return kCombatStance; }
+    const float* KeepConfig() override { return kMeleeAirConfig; }
+    bool Request(const msm2::state::MeleeAirData& d) override {
+        data = d;
+        return true;
+    }
+};
+}  // namespace
+
+bool AirDriver::windupRequest(const AirFrame& f) {
+    msm2::state::MeleeAirMove m{{0.0f, 0.0f, 0.0f}, 4, 0};
+    uint32_t query[0x24] = {};
+    query[0] = kComboAir1Move;
+    const msm2::state::MeleeAirTm tm{TmGet<uint32_t>(tm_, 0x7c0), TmGet<uint32_t>(tm_, 0x7c4), TmGet<uint32_t>(tm_, 0x7c8),
+                                     TmGet<Vec3>(tm_, 0x700),     TmGet<Vec3>(tm_, 0x760),     TmGet<float>(tm_, 0x7d4)};
+    uint32_t b60 = 0, f128 = 0;
+    MeleeRequestCalls calls;
+    if (!msm2::state::MeleeAirRequest(m, kComboAir1Type, query, tm,
+                                      *reinterpret_cast<const msm2::state::AirMotionMover*>(f.mover), f.frame,
+                                      kMeleeAirTypeId, &b60, &f128, calls))
+        return false;
+    TmSet<uint32_t>(tm_, 0xb60, b60);
+    windupData_ = calls.data;
+    return true;
+}
+
+// HeroStateMeleeAirLocal OnEnter 0x12444a0: MeleeAirEnterPre, HeroStateJumpLocal_OnEnter on the request, then
+// MeleeAirEnterPost. The processor OnEnter 0x1242f30 is HeroStateJump_OnEnter on the snapshot's processor image (the
+// move's fields +0x4ac..+0x4e4 as dev/swingkick-1 recorded them for the same move), then 0x1243181..0x124319b.
 void AirDriver::enterWindup(const AirFrame& f) {
-    FallData d;
-    std::memcpy(&d, t_.kind(kJumpMeleeAir).data, sizeof d);
+    if (!windupData_) throw std::logic_error("air: enterWindup without a windupRequest");
+    const msm2::state::MeleeAirData md = *windupData_;
+    windupData_.reset();
+    FallData d{};
+    std::memcpy(&d, &md, 0x9c);
     begin(kJumpMeleeAir, false, f, 0, 0, &d);
-    onEnter(d, f);
+    std::memset(drv_ + sizeof kind_->drv, 0, sizeof drv_ - sizeof kind_->drv);
+    auto& tail = *reinterpret_cast<msm2::state::MeleeAirTail*>(drv_ + 0x3a0);
+    msm2::state::MeleeAirEnterPre(tail, md, &kComboAir1Type, row(f.xf, 2));
+    driverEnter(d, f);
+    msm2::state::MeleeAirEnterPost(tail, kComboAir1Synced, md);
+    jumpProcEnter(d, f);
     // After HeroStateJump_OnEnter (whose rising entry leaves the clip at rate 0.001), 0x1243181..0x124319b: +0x474
     // bit 6 cleared and the hero graph's layer 0 at rate 1 (0x28ce590). The processor's vf30 / vf31 are empty
     // (0x1243be0 / 0x1243bf0).
@@ -1848,6 +1925,7 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
     env.tm = &tm_;
     env.clk = &clk;
     env.land = [&] { return land(f, hooks); };
+    env.melee = [&] { return windupRequest(f); };
     env.dive = &t_.airDive;
     env.trick = &trick_;
     env.heroGravity = heroGravity_;
@@ -1963,6 +2041,7 @@ AirDriver::Result AirDriver::checkTrick(const AirFrame& f, AirHooks& hooks) {
     jump.tm = &tm_;
     jump.clk = &clk;
     jump.land = [&] { return land(f, hooks); };
+    jump.melee = [&] { return windupRequest(f); };
     jump.dive = &t_.airDive;
     jump.trick = &trick_;
     jump.heroGravity = heroGravity_;
@@ -2087,6 +2166,79 @@ void AirDriver::jumpRate(const FallProc& p, const AirFrame& f) {
     JumpVf30(p, env);
 }
 
+namespace {
+// HeroStateMeleeAirLocal's motion calls on the host (no target, no time stop, no CeilingCushioner or vertical-offset
+// component port).
+class MeleeAirCalls final : public msm2::state::MeleeAirMotionCalls, public msm2::state::MeleeAirVf39Calls {
+public:
+    MeleeAirCalls(FrameEnv& env, const AirFrame& f, msm2::animgraph::Graph& g, const uint8_t* proc, double enterTime,
+                  const msm2::state::MeleeAirStateType& type)
+        : env_(env), f_(f), g_(g), proc_(proc), enterTime_(enterTime), type_(type) {}
+
+    // vf39
+    void LoadEntityConfig() override { msm2::state::JumpLocalLoadEntityConfig(env_.driver(), env_); }
+    float ClipRange(uint32_t key) override {
+        const auto* c = env_.clip();
+        if (!c) return -1.0f;
+        const auto e = g_.FirstEvent(*c, key);
+        return e ? e->time : -1.0f;
+    }
+    void FillWindow(msm2::state::TransitionWindow& w) override {
+        const auto* c = env_.clip();
+        if (!c) {
+            msm2::state::TransitionWindowFill(w, nullptr, false);
+            return;
+        }
+        msm2::state::TransitionWindowClip clip{ClipRange(0x3bff28c9), ClipRange(0x74afcc3f), ClipRange(0xcfa2c928),
+                                               ClipRange(0x07eff416), c->duration, {}};
+        for (const auto& e : g_.EventsOf(*c, 0xad5d536a)) {  // AllowHeroTransitionEvent
+            const auto* mask = e.ev->Field(0x6b90827d);
+            if (!mask) unhosted("AllowHeroTransitionEvent without AllowedTransitions");
+            clip.events.push_back({*mask, e.time});
+        }
+        msm2::state::TransitionWindowFill(w, &clip, false);
+    }
+    // [cache+0x228] +0x7c: the vertical-offset component's mode, which the processor OnEnter's 0x10536a0 / 0x1053560
+    // start; not ported (dev/airmelee-sk: +0x478 = window start[3] on every entry, mode <= 1 or no range).
+    int32_t VerticalMode() override { return 0; }
+    void PickerWindow(const msm2::state::TransitionWindow&) override {}  // the WAM picker's lock-on (no targets)
+    // 0x3b68e0(actor, -1, t): (t - the layer-0 time) / its rate, 1e30 at rate <= 0.
+    float TimeTo(float t) override {
+        const auto* c = g_.Current(0);
+        if (!c) return 1.0f;
+        const msm2::sf rate = c->rate;
+        if (!(rate > msm2::sf(0.0f))) return 1e30f;
+        return float((msm2::sf(t) - msm2::sf(g_.LayerTime(0))) / rate);
+    }
+    const msm2::state::MeleeAirStateType* StateType() override { return &type_; }
+    float Height() override {
+        float h;
+        std::memcpy(&h, f_.mover + 0x6e0, 4);
+        return h;
+    }
+    // vf41
+    float TimeInPhase() override { return static_cast<float>(f_.now - enterTime_); }
+    bool Paused() override { return false; }  // 0x342a180: the actor's time-stop component (0xc219b00) is absent
+    bool ProcessorStop() override { return proc_[0x4e4] & 0x40; }
+    // STAND-IN: 0x1053150 answered true with dy 0, as in all 161 dev/airmelee-sk calls (the component is not ported).
+    bool VerticalOffset(float* dy) override {
+        *dy = 0.0f;
+        return true;
+    }
+    // STAND-IN: the CeilingCushioner 0xafa230 is not ported; it passed the displacement through in 157 of the 161
+    // dev/airmelee-sk calls.
+    bool Cushion(float, Vec3*) override { return false; }
+
+private:
+    FrameEnv& env_;
+    const AirFrame& f_;
+    msm2::animgraph::Graph& g_;
+    const uint8_t* proc_;
+    double enterTime_;
+    const msm2::state::MeleeAirStateType& type_;
+};
+}  // namespace
+
 AirDriver::Motion AirDriver::motion(const AirFrame& f) {
     if (diving_) {
         // STAND-IN: the batch's anim time 0x28cc750 is the time in state; driver +0x18 is 1.
@@ -2107,6 +2259,11 @@ AirDriver::Motion AirDriver::motion(const AirFrame& f) {
     FrameEnv env(d, fall_, f, tm_, proc_, ag_, air, momentum_, t_.dive, anim_.heroGraph());
     OverLedgeMotionCalls crest(row(f.xf, 3), camMgr_);
     if (overLedge_) env.crest = &crest;
+    MeleeAirCalls melee(env, f, anim_.heroGraph(), proc_, d.enterTime, kComboAir1Type);
+    if (windup_) {
+        env.melee = &melee;
+        env.meleeVf39 = &melee;
+    }
     if (dodge_) env.dodge = &dodge_->motionEnv;
     if (fall_) FallFrameA(d, dt, ag_.airTime, camFlag_, env);
     else env.Motion(dt);

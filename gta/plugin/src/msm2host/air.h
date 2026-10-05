@@ -27,6 +27,7 @@
 #include "msm2/state_fall.h"
 #include "msm2/state_fall_enter.h"
 #include "msm2/state_ground_jump.h"
+#include "msm2/state_melee_air.h"
 #include "msm2/state_landing.h"
 #include "msm2/state_wall_attach_jump.h"
 #include "msm2/tracker.h"
@@ -383,7 +384,10 @@ public:
                                                             uint32_t flags, const msm2::state::SwingJumpData& d);
     std::optional<msm2::state::SwingStartData> transitionSwing(const AirFrame& f, AirHooks& hooks,
                                                                const msm2::state::SwingRequest& r);
-    // HeroStateMeleeAir from TM +0x170's pick (the swing kick's windup, AirHooks::meleeWindup).
+    // TM +0x170's pick of the air melee move (AirHooks::meleeWindup) as HTM +0x168 0x1108c30 requests it: the
+    // HeroStateMeleeAir data of kComboAir1 (MeleeAirRequest); false when 0x1108c30 declines.
+    bool windupRequest(const AirFrame& f);
+    // HeroStateMeleeAir from the last windupRequest: OnEnter 0x12444a0 around HeroStateJumpLocal_OnEnter.
     void enterWindup(const AirFrame& f);
     // A state change the driver does not see (swing, zip, launch pull): TransitionManager +0xa0.
     void stateChanged(double now);
@@ -493,6 +497,7 @@ private:
     uint8_t* camMgr_ = nullptr;
     msm2::ledge::RefLookup* ledges_ = nullptr;  // enterOverLedge's, for the OverLedge far end
     bool windup_ = false;
+    std::optional<msm2::state::MeleeAirData> windupData_;  // windupRequest's, consumed by enterWindup
     AirDodgeBinding* dodge_ = nullptr;  // retained until native driver and processor exits both complete
     HostFallProc fallProc_;
     // The HeroStateFall processor between Fall entries; proc_ while in Fall.
