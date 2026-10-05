@@ -7,6 +7,8 @@
 #include "msm2_settings_host.h"
 #include "msm2/actor.h"
 #include "msm2/asset_queue.h"
+#include "msm2/asset_frame.h"
+#include "msm2/asset_io.h"
 #include "msm2/asset_queue_identity.h"
 #include "msm2/asset_startup.h"
 #include "msm2/assets.h"
@@ -92,6 +94,32 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
     uint32_t loaderStarted;
     uint64_t configHandle;
     bool staticsConstructed=false;
+    // The Zone manager (static 283b00) and the file-handle map (static 2600c0): the frame reads both before 295dae0
+    // registers the Zone. The Zone's vtable 82bcc08 is copied like the others'; nothing calls it before then.
+    alignas(16) std::array<uint8_t,msm2::actor::kZoneManagerBytes> zone;
+    std::array<uint8_t,0xd8> zoneVtable;
+    alignas(16) std::array<uint8_t,msm2::actor::kFileHandleMapBytes> fileHandles;
+    // 295e980's own statics: priority table 9efcfc8, budget fraction baa0ea4, completion window baa0ec0/baa0dc0/
+    // baa0dc8, deferred job baa0e98.
+    std::array<uint8_t,0xd8> priorities;
+    float budgetFraction,completionBudget;
+    int64_t completionStart;
+    double completionFrequency;
+    void* deferredJob;
+    // Other subsystems' statics the frame reads before those subsystems start: the renderer's frame-time history
+    // c0b46f0 (cursor c0b4710) and fixed frame time c0b2a68, the frame counter c10e6f4, debug reference counts
+    // c1b108c, the catalogue badd160 and its chain base c0bd738, and the job queue count bec7150+8008.
+    std::array<float,8> frameHistory;
+    int32_t frameCursor;
+    float fixedFrameTime;
+    uint32_t frameCounter,debugReferenceCounts;
+    std::array<uint8_t,0x30> catalogue;
+    int32_t dependencyChain;
+    uint32_t jobCount;
+    // 29606f0's diagnostics (5d29cb0..5d29f48).
+    std::array<std::string,12> completionText;
+    // The load buffers' purposes: AssetManagerBase vf4 295faf0 (554298c) and vf7 295fbd0 (5d29c20).
+    std::string assetBufferName,mainBufferName;
 
     std::string defaultName;
     uint64_t initializerSlot=0;
@@ -130,6 +158,22 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
          acquireFilter(Installed<void*>(host.image(),0xbaa0ec8)),
          acquireSequence(Installed<uint32_t>(host.image(),0xbaa0ed0)),
          loadAdmission(Installed<uint8_t>(host.image(),0xbaa0ee4)) {
+        auto& image=host.image();
+        zone=Installed<decltype(zone)>(image,msm2::actor::kZoneManagerRva);
+        zoneVtable=Installed<decltype(zoneVtable)>(image,0x82bcc08);
+        fileHandles=Installed<decltype(fileHandles)>(image,msm2::actor::kFileHandleMapRva);
+        priorities=Installed<decltype(priorities)>(image,0x9efcfc8);
+        budgetFraction=Installed<float>(image,0xbaa0ea4);completionBudget=Installed<float>(image,0xbaa0ec0);
+        completionStart=Installed<int64_t>(image,0xbaa0dc0);completionFrequency=Installed<double>(image,0xbaa0dc8);
+        deferredJob=Installed<void*>(image,0xbaa0e98);
+        frameHistory=Installed<decltype(frameHistory)>(image,0xc0b46f0);frameCursor=Installed<int32_t>(image,0xc0b4710);
+        fixedFrameTime=Installed<float>(image,0xc0b2a68);frameCounter=Installed<uint32_t>(image,0xc10e6f4);
+        debugReferenceCounts=Installed<uint32_t>(image,0xc1b108c);catalogue=Installed<decltype(catalogue)>(image,0xbadd160);
+        dependencyChain=Installed<int32_t>(image,0xc0bd738);jobCount=Installed<uint32_t>(image,0xbec7150+0x8008);
+        constexpr uint32_t text[12]{0x5d29cb0,0x5d29cd0,0x5d29d10,0x5d29d60,0x5d29d98,0x5d29dc8,
+                                    0x5d29e38,0x5d29ec0,0x5d29e48,0x5d29e80,0x5d29f20,0x5d29f48};
+        for(int k=0;k<12;++k)completionText[size_t(k)]=InstalledName(image,text[k]);
+        assetBufferName=InstalledName(image,0x554298c);mainBufferName=InstalledName(image,0x5d29c20);
         host.settings().assetManager(); //Parsed native storage must already exist.
         for(auto* manager:registered)if(manager)Required("live existing resource manager producer");
         //Every descriptor's capacity points into the live AssetManager settings. The Actor and Localization
@@ -158,10 +202,15 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
         if(attempted)msm2::actor::ShutdownActorAssetManager(owner.data(),*this);
         //528f9f0 / 52901b0: each static manager's atexit entry is 295f230 on that manager.
         for(auto i=destructors.rbegin();i!=destructors.rend();++i) {
-            const bool actor=i->callback==reinterpret_cast<void*>(host.image().imageBase()+0x528f9f0)&&i->manager==owner.data();
-            const bool local=i->callback==reinterpret_cast<void*>(host.image().imageBase()+0x52901b0)&&i->manager==localization.data();
-            if(!actor&&!local)std::terminate();
-            msm2::actor::DestroyAssetManagerBase(i->manager,reinterpret_cast<void*>(host.image().imageBase()+0x5d21080));
+            const uint64_t base=host.image().imageBase();
+            const bool actor=i->callback==reinterpret_cast<void*>(base+0x528f9f0)&&i->manager==owner.data();
+            const bool local=i->callback==reinterpret_cast<void*>(base+0x52901b0)&&i->manager==localization.data();
+            const bool zoned=i->callback==reinterpret_cast<void*>(base+0x5291230)&&i->manager==zone.data();
+            const bool handles=i->callback==reinterpret_cast<void*>(base+0x528ff80)&&i->manager==fileHandles.data();
+            if(!actor&&!local&&!zoned&&!handles)std::terminate();
+            if(handles)continue;  //528ff80 -> 3093340, a complete RET
+            if(zoned)msm2::actor::DestroyZoneManager(i->manager,reinterpret_cast<void*>(base+0x5d21080));
+            else msm2::actor::DestroyAssetManagerBase(i->manager,reinterpret_cast<void*>(base+0x5d21080));
         }
     }
     int32_t RegisterDestructor(void* callback,void* manager) override {
@@ -188,7 +237,7 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
     }
     const char* LocalizationPath() override {return identities.localizationPath();}
     //295dae0's services: sections/conditions of the loader rings, its language/callback/scratch hosts.
-    PlatformSync sync;
+    PlatformSync& sync=host.sync();
     Msm2AssetStartupHost* startHost=nullptr;
     void ApplyLanguages(const uint8_t* assetManager) override {startHost->applyLanguages(assetManager);}
     void RegistrationFailed(int32_t kind) override {
@@ -318,6 +367,148 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
         }
         void SubmitLoads(const void* request) override {loader.SubmitLoads(request);}
     };
+
+    // 295e980's view of the Game. Manager callbacks dispatch by their installed identity to the ported function;
+    // a callback without a port stops naming its rva.
+    struct FrameServices final : msm2::actor::AssetFrameServices,msm2::actor::AssetFailQueueServices,
+                                 msm2::actor::AssetLoadServices {
+        Impl& r;
+        Msm2AssetFrameHost& game;
+        Msm2ActorScratch& scratch;
+        FrameServices(Impl& owner,Msm2AssetFrameHost& host):r(owner),game(host),scratch(host.actorScratch()) {}
+        bool Is(void* callback,uint32_t rva) const {return callback==reinterpret_cast<void*>(r.host.image().imageBase()+rva);}
+        [[noreturn]] void Unported(const char* slot,void* callback) const {
+            char text[96];
+            std::snprintf(text,sizeof text,"%s %llx",slot,
+                          (unsigned long long)(reinterpret_cast<uintptr_t>(callback)-r.host.image().imageBase()));
+            Required(text);
+        }
+        msm2::actor::UidMapServices& Maps() {return static_cast<msm2::actor::AssetFlushServices&>(*this);}
+        static void* Slot(void* manager,uint32_t offset) {return Read<void*>(Read<const uint8_t*>(manager)+offset);}
+        // UidMapServices / scratch / rings.
+        [[noreturn]] void DivisionFault() override {r.DivisionFault();}
+        void BeginScratch(msm2::scratch::Scope& s) override {scratch.BeginScratch(s);}
+        void EndScratch(msm2::scratch::Scope& s) override {scratch.EndScratch(s);}
+        void* AllocateScratch(uint64_t bytes,uint64_t alignment,uint64_t) override {return scratch.allocateTransient(bytes,alignment);}
+        void* AllocateCurrent(uint64_t bytes,uint64_t alignment,uint64_t flags) override {
+            return scratch.AllocateScratch(bytes,uint32_t(alignment),uint32_t(flags));
+        }
+        msm2::scratch::Header* ThreadScratch() override {return &scratch.threadScratch();}
+        void* AllocateFrom(msm2::scratch::Header* h,uint64_t bytes,uint64_t alignment) override {return scratch.allocateFrom(*h,bytes,alignment);}
+        bool InitializeSection(void* section,uint32_t spin) override {return r.InitializeSection(section,spin);}
+        void InitializeCondition(void* condition) override {r.InitializeCondition(condition);}
+        void Lock(void* section) override {r.Lock(section);}
+        void Unlock(void* section) override {r.Unlock(section);}
+        void Wake(void* condition) override {r.Wake(condition);}
+        void WakeAll(void* condition) override {r.WakeAll(condition);}
+        void Sleep(void* condition,void* section) override {r.Sleep(condition,section);}
+        int64_t Counter() override {return game.counter();}
+        double Frequency() override {return game.frequency();}
+        // Record lifetime (as the startup host answers them).
+        void DeleteName(void* allocation) override {r.DeleteName(allocation);}
+        void FinishRelease(void* manager,void* record) override {msm2::actor::DeferAssetRelease(manager,record,Maps());}
+        void CancelVirtual(void* callback,void* manager,void* record) override {r.CancelVirtual(callback,manager,record);}
+        void RemoveVirtual(void* callback,void*,void*,uint32_t) override {Unported("asset manager vf24",callback);}
+        void FreeBaseVirtual(void* callback,void* manager,uint64_t allocation) override {r.FreeBaseVirtual(callback,manager,allocation);}
+        const char* ProfileName() override {return r.ProfileName();}
+        const char* ProfilePurpose() override {return r.ProfilePurpose();}
+        void SetProfile(const char* name,const char* purpose) override {r.SetProfile(name,purpose);}
+        void LastOwner(void* manager,void*) override {
+            void* callback=Slot(manager,0xd0);
+            if(!Is(callback,0x29618d0))Unported("asset manager vf26",callback);  //29618d0: RET
+        }
+        // Manager virtuals the frame calls.
+        void Begin(void* callback,void*) override {if(!Is(callback,0x29618c0))Unported("asset manager vf2",callback);}  //RET
+        void End(void* callback,void*) override {if(!Is(callback,0x29616f0))Unported("asset manager vf3",callback);}    //RET
+        uint8_t Reloadable(void* callback,void* manager) override {
+            if(!Is(callback,0x28a7420))Unported("asset manager vf14",callback);
+            return msm2::actor::AssetManagerReloadable(manager);
+        }
+        void Settle(void* callback,void* manager) override {
+            if(!Is(callback,0x2962270))Unported("asset manager vf9",callback);
+            msm2::actor::SettleAssetManager(manager);
+        }
+        uint8_t Status(void* callback,void*,void*) override {
+            if(!Is(callback,0x2960120))Unported("asset manager vf18",callback);
+            return 4;  //2960120: mov al,4
+        }
+        void FailRecord(void* callback,void* manager,void* record,uint32_t index) override {
+            if(!Is(callback,0x2960290))Unported("asset manager vf17",callback);
+            msm2::actor::FailQueuedAssetRecord(manager,record,index,*this);
+        }
+        void FailBuild(void* callback,void*,void*) override {Unported("asset manager vf29",callback);}
+        uint8_t Accepts(void* callback,void* manager,void* record) override {
+            if(!Is(callback,0x295f690))Unported("asset manager vf11",callback);
+            (void)record;
+            return Reloadable(Slot(manager,0x70),manager);  //295f690 tail-calls vf14
+        }
+        uint8_t Busy(void* callback,void*,void*) override {
+            if(!Is(callback,0x2961d90))Unported("asset manager vf10",callback);
+            return 0;  //2961d90: xor al,al
+        }
+        uint8_t Requeue(void* callback,void* manager,void* record) override {
+            if(!Is(callback,0x2961970))Unported("asset manager vf12",callback);
+            return msm2::actor::RequeueAssetRecord(manager,record,Maps());
+        }
+        void Activate(void* callback,void*,void*,uint8_t) override {if(!Is(callback,0x29616e0))Unported("asset manager vf23",callback);}
+        void* Create(void* manager,uint64_t id) override {
+            msm2::actor::AssetResult result;
+            msm2::actor::CreateAssetRecord(manager,result,id,nullptr,nullptr,nullptr,r.createdCallback,r);
+            return Read<void*>(result.b);
+        }
+        uint8_t Pending(void* callback,void* manager) override {
+            if(!Is(callback,0x2960f60))Unported("asset manager vf15",callback);
+            return msm2::actor::AssetManagerPending(manager);
+        }
+        msm2::actor::LocalizationServices& Localization() override {return r;}
+        // 29606f0 and what it reaches.
+        void BeginFailure(void* callback,void* manager,void* record,uint32_t index) override {FailRecord(callback,manager,record,index);}
+        void BuildFailure(void* callback,void*,void*) override {Unported("asset manager vf29",callback);}
+        void LoadFailure(void* callback,void*,void*) override {Unported("asset manager vf28",callback);}
+        void ReportFailure(void*,void*,uint32_t,const char*,const char* name,uint64_t) override {
+            Required((std::string("the asset failure report 2961da0 for ")+(name?name:"?")).c_str());
+        }
+        void LogFailure(const char* format,const char*,uint64_t) override {Required((std::string("the 307e3b0 diagnostic: ")+format).c_str());}
+        void LogOrigin(const char* format,const char*) override {Required((std::string("the 307e3b0 diagnostic: ")+format).c_str());}
+        void SpecialLoad(void* callback,void*,void*) override {Unported("asset manager vf8/vf19",callback);}
+        void ReleaseLoadJob(void* callback,void*,void*) override {Unported("asset manager vf5",callback);}
+        void RemoveForReload(void* callback,void*,void*,uint8_t) override {Unported("asset manager vf24",callback);}
+        bool RetainReloadRecord(void* callback,void*) override {Unported("asset manager vf32",callback);}
+        void ReleaseLoadBacking(void* callback,void* manager,uint64_t allocation) override {r.FreeBaseVirtual(callback,manager,allocation);}
+        uint8_t PlaceLoadJob(void* callback,void* manager,void* record,void* job) override {
+            if(!Is(callback,0x295f9e0))Unported("asset manager vf21",callback);
+            return msm2::actor::LoadAssetRecord(manager,record,job,*this);
+        }
+        uint8_t PlaceLoaded(void* callback,void*,void* record,void* data) override {
+            if(!Is(callback,0x2adc0f0))Unported("asset manager vf22",callback);
+            return msm2::actor::PlaceLocalizationAsset(record,data);  //2adc0f0 -> 2adbb50
+        }
+        void ActivateLoaded(void* callback,void*,void*,uint32_t) override {
+            if(!Is(callback,0x29616e0))Unported("asset manager vf23",callback);
+        }
+        void LoadedNotify(void* callback,void*) override {Unported("the manager+b0 loaded callback",callback);}
+        uint8_t HandleLoad(void* manager,void* job,uint8_t forceReload,uint8_t reloadingEnabled) override {
+            const auto& debug=r.host.settings().debug();
+            const msm2::actor::AssetCompletionState state{debug.b[9],{debug.b[0xa],r.host.settings().assetManager().b[0x131]}};
+            const auto& t=r.completionText;
+            const msm2::actor::AssetCompletionConstants constants{t[0].c_str(),t[1].c_str(),t[2].c_str(),t[3].c_str(),t[4].c_str(),
+                t[5].c_str(),{t[6].c_str(),t[7].c_str(),t[8].c_str(),t[9].c_str(),t[10].c_str(),t[11].c_str()}};
+            return msm2::actor::HandleAssetLoad(manager,job,forceReload,reloadingEnabled,state,constants,*this);
+        }
+        // Display, FileSystem.
+        const uint8_t* DisplaySettings() override {return game.displaySettings();}
+        uint32_t RefreshRate(const uint8_t* settings) override {return game.refreshRate(settings);}
+        void UpdateLoads() override {
+            struct Submit final : msm2::actor::AssetSubmissionServices {
+                Msm2AssetFrameHost& game;
+                explicit Submit(Msm2AssetFrameHost& host):game(host) {}
+                void SubmitLoads(const void* request) override {game.requestLoads(request);}
+            } submit(game);
+            UpdateServices services(r,scratch,submit);
+            msm2::actor::UpdateAssetManagers(r.registered,{r.loadAdmission,r.acquireSequence},services);
+        }
+        void SubmitReads() override {game.submitReads();}
+    };
 };
 Msm2ActorResources::Msm2ActorResources(Msm2SettingsHost& host,Msm2ActorHeaps& heaps)
     :impl_(std::make_unique<Impl>(host,heaps)) {}
@@ -340,15 +531,22 @@ void Msm2ActorResources::constructStatics() {
     Impl& i=*impl_;
     if(i.staticsConstructed)return;
     const auto base=i.host.image().imageBase();
-    //Static initializers 24ec80 (Actor) and 264c80 (Localization) in CRT order.
+    //Static initializers in CRT order: 24ec80 (Actor), 2600c0 (file-handle map), 264c80 (Localization), 283b00 (Zone).
     const msm2::actor::ActorAssetManagerStatic actor{i.vtable.data(),reinterpret_cast<void*>(base+0x28a74a0),
         reinterpret_cast<void*>(base+0x528f9f0),&i.initializerSlot};
     if(msm2::actor::ConstructActorAssetManager(i.owner.data(),actor,i)!=0)
         throw std::runtime_error("MSM2 Actor resource destructor registration failed");
+    msm2::actor::ConstructFileHandleMap(i.fileHandles.data());  //2600c0, then atexit(528ff80)
+    if(i.RegisterDestructor(reinterpret_cast<void*>(base+0x528ff80),i.fileHandles.data())!=0)
+        throw std::runtime_error("MSM2 file-handle map destructor registration failed");
     const msm2::actor::ActorAssetManagerStatic localization{i.localizationVtable.data(),reinterpret_cast<void*>(base+0x28a74a0),
         reinterpret_cast<void*>(base+0x52901b0),&i.initializerSlot};
     if(msm2::actor::ConstructLocalizationManager(i.localization.data(),localization,i)!=0)
         throw std::runtime_error("MSM2 Localization manager destructor registration failed");
+    const msm2::actor::ActorAssetManagerStatic zone{i.zoneVtable.data(),reinterpret_cast<void*>(base+0x28a74a0),
+        reinterpret_cast<void*>(base+0x5291230),&i.initializerSlot};
+    if(msm2::actor::ConstructZoneManager(i.zone.data(),zone,i)!=0)
+        throw std::runtime_error("MSM2 Zone manager destructor registration failed");
     i.staticsConstructed=true;
     i.attempted=true;
 }
@@ -364,6 +562,54 @@ bool Msm2ActorResources::start(uint32_t mask,Msm2AssetStartupHost& startupHost) 
     return started;
 }
 void* Msm2ActorResources::localizationManager() {return impl_->localization.data();}
+void Msm2ActorResources::acquireLocalization(Msm2AssetStartupHost& startupHost) {
+    Impl& i=*impl_;
+    i.startHost=&startupHost;
+    msm2::actor::AcquireLocalizationAsset(i.localization.data(),i);
+    i.startHost=nullptr;
+}
+msm2::actor::AssetLoaderData& Msm2ActorResources::loaderData() {return impl_->loader;}
+uint8_t Msm2ActorResources::loadCallback(uint64_t callback,void* job,const void* header,void*,Msm2MainHeap& main) {
+    Impl& i=*impl_;
+    const uint64_t base=i.host.image().imageBase();
+    if(callback!=base+0x295d5c0)Required("the FileSystem load callback 295d5c0 (bd0efe8)");
+    struct Buffers final : msm2::actor::AssetLoadCallbackServices,msm2::actor::AssetBufferServices {
+        Impl& r;Msm2MainHeap& heap;uint64_t base;
+        Buffers(Impl& owner,Msm2MainHeap& mainHeap,uint64_t imageBase):r(owner),heap(mainHeap),base(imageBase) {}
+        uint8_t Prepare(void* callback,void*,void* job,const void* header) override {
+            if(callback==reinterpret_cast<void*>(base+0x295faf0))return msm2::actor::PrepareAssetBuffer(job,header,r.assetBufferName.c_str(),*this);
+            if(callback==reinterpret_cast<void*>(base+0x295fbd0))return msm2::actor::PrepareMainBuffer(job,header,r.mainBufferName.c_str(),*this);
+            char text[64];
+            std::snprintf(text,sizeof text,"asset manager vf4/vf7 %llx",(unsigned long long)(reinterpret_cast<uintptr_t>(callback)-base));
+            Required(text);
+        }
+        void* AllocateAsset(uint64_t bytes,const char* purpose,uint64_t alignment) override {return r.heaps.allocateAsset(bytes,purpose,alignment);}
+        void* AllocateMain(uint64_t bytes,const char* purpose) override {return heap.allocateMain(bytes,purpose);}
+    } services(i,main,base);
+    return msm2::actor::DispatchAssetLoad(job,header,i.registered.data(),services);
+}
+const uint8_t* Msm2ActorResources::localizationRecord() {return Read<const uint8_t*>(impl_->localization.data()+0x118);}
+bool Msm2ActorResources::localizationPending() {return msm2::actor::AssetManagerPending(impl_->localization.data());}
+void Msm2ActorResources::frame(uint8_t blocking,Msm2AssetFrameHost& host) {
+    Impl& i=*impl_;
+    if(!i.staticsConstructed)throw std::logic_error("MSM2 asset frame before the asset manager statics");
+    auto& image=i.host.image();
+    auto installed=[&](uint32_t rva) {return Installed<float>(image,rva);};
+    const msm2::actor::AssetFrameConstants constants{installed(0x5367be0),installed(0x5308774),installed(0x52f5cb8),
+        installed(0x5d29b8c),installed(0x52f9954),installed(0x54278ec),installed(0x530cc60),
+        {installed(0x53b8f54),installed(0x52fb460)}};
+    msm2::actor::AssetFrameState state{i.registered.data(),i.priorities.data(),i.budgetFraction,i.completionBudget,
+        i.completionStart,i.completionFrequency,i.deferredJob,i.loaderStarted,i.configHandle,i.acquireSequence,i.loader,
+        *i.completions,i.host.settings().amortization().b,
+        *reinterpret_cast<const float*>(i.host.settings().engine().b+0x10c),host.applicationPhase(),
+        {i.frameHistory.data(),i.frameCursor,i.fixedFrameTime},i.localization.data(),i.zone.data(),i.fileHandles.data(),
+        i.frameCounter,i.debugReferenceCounts,host.mainHeap(),i.catalogue.data(),i.dependencyChain,host.versionLabels(),
+        host.postState(),host.readsPending(),i.jobCount};
+    i.startHost=&host;
+    Impl::FrameServices services(i,host);
+    msm2::actor::UpdateAssetFrame(blocking,state,constants,services);
+    i.startHost=nullptr;
+}
 void* Msm2ActorResources::manager() {
     if(!impl_->ready)throw std::logic_error("MSM2 Actor resource manager is not initialized");
     return impl_->owner.data();

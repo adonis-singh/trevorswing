@@ -191,6 +191,7 @@ void Msm2SettingsHost::recordThreadStack(uint64_t bytes) {
 const msm2::settings::ObjectStatistics& Msm2SettingsHost::objectStatistics() const {return impl_->objectStats;}
 msm2::assets::InstalledImage& Msm2SettingsHost::image() {return impl_->installed;}
 Msm2Memory& Msm2SettingsHost::memory() {return impl_->backing;}
+PlatformSync& Msm2SettingsHost::sync() {return impl_->sync;}
 Msm2Heap& Msm2SettingsHost::heap() {return impl_->dispatch;}
 Msm2Settings& Msm2SettingsHost::settings() {return *impl_->owner;}
 } // namespace tse

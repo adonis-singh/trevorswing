@@ -22,7 +22,7 @@ struct AssetLoadRequestServices {
     virtual void QueryPerformanceCounter(int64_t& output)=0; //raw return ignored; output required.
     virtual double PerformanceFrequency()=0;                //315b160, actual cached provider.
     virtual void Commit(void* buffer,uint32_t bytes)=0;      //3134510.
-    virtual void NotifyWorker(void* callback,void* worker)=0; //vf19/+98, identity from live worker.
+    virtual void NotifyWorker(const void* vtable,void* worker)=0; //the live worker's vf19 (+98); its vtable is an identity.
 };
 //56B request: pointers0/8/10/18/20, counts28/2a/2c, priority30, flags34.
 uint8_t RequestAssetLoads(const void* request56,const AssetLoadRequestState&,AssetLoadRequestServices&);

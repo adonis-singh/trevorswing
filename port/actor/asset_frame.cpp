@@ -1,5 +1,6 @@
 // 295e980 and its callees; see asset_frame.h.
 #include "msm2/asset_frame.h"
+#include "msm2/bitmap.h"
 #include "msm2/qsort.h"
 #include <bit>
 #include <cstring>
@@ -530,6 +531,30 @@ void UpdatePendingLoads(AssetFrameState& s,AssetFrameServices& services) {
 }
 }
 
+int32_t ConstructZoneManager(void* zone,const ActorAssetManagerStatic& source,ActorAssetManagerStaticServices& services) {
+    auto* z=static_cast<uint8_t*>(zone);
+    ConstructUidMap(z+8);
+    Write<uint64_t>(z,0x68,0);Write<uint32_t>(z,0x70,UINT32_MAX);Write<uint32_t>(z,0x74,0);
+    std::memset(z+0x50,0,16);Write<uint64_t>(z,0x60,0);Write<uint16_t>(z,0x78,0);
+    Write(z,0x108,source.immediate);Write(z,0x110,source.initializerSlot);Write(z,0,source.vtable);
+    for(uint32_t at=0x260;at<=0x288;at+=8)Write<uint64_t>(z,at,0);
+    Write<uint64_t>(z,0x2d0,0);Write<uint32_t>(z,0x2c8,0);Write<uint32_t>(z,0x2c2,0);Write<uint16_t>(z,0x2c0,0);
+    Write<uint64_t>(z,0x2e8,0);Write<uint32_t>(z,0x2e0,0);Write<uint32_t>(z,0x2da,0);Write<uint16_t>(z,0x2d8,0);
+    ConstructUidMap(z+0x310);
+    Write<uint64_t>(z,0x378,0);Write<uint32_t>(z,0x380,UINT32_MAX);Write<uint32_t>(z,0x384,0);
+    std::memset(z+0x360,0,16);Write<uint64_t>(z,0x370,0);Write<uint64_t>(z,0x348,0);Write<uint64_t>(z,0x388,0);
+    bitmap::Init(z+0x360,0,nullptr);
+    Write<uint64_t>(z,0x3a0,0);Write<uint64_t>(z,0x3a8,0);Write<uint64_t>(z,0x3b0,0);
+    return services.RegisterDestructor(source.destructor,zone);
+}
+void DestroyZoneManager(void* zone,const void* baseVtable) {
+    bitmap::Init(static_cast<uint8_t*>(zone)+0x360,0,nullptr);
+    DestroyAssetManagerBase(zone,baseVtable);
+}
+void ConstructFileHandleMap(void* map) {
+    ConstructUidMap(map);
+    Write<uint32_t>(map,0x38,0);
+}
 void UpdateAssetFrame(uint8_t blocking,AssetFrameState& s,const AssetFrameConstants& k,AssetFrameServices& services) {
     UidMapServices& maps=static_cast<AssetFlushServices&>(services);
     ring::Services& rings=static_cast<AssetFlushServices&>(services);

@@ -94,6 +94,16 @@ bool ErasePointerKey(void* map,uint64_t key);  //3095f30
 void PurgeStaleFileHandles(void* map,uint32_t frame,AssetScratchServices&);  //2a46b80
 // Zone manager 9f9ace0: pending config AssetId +3b8 (applied when its high word is negative), handle list +2a0/+2a8.
 void UpdateZoneConfig(void* zone);  //2e39cf0
+// The Zone manager's static constructor 283b00 over its .data image (0x3c0 bytes from 9f9ace0): AssetManagerBase
+// fields as 24ec80 writes them, the zone lists, the UID map +310 (30932f0) and bitmap +360 (312b440), then the
+// atexit registration of 5291230. Returns the registration's result.
+constexpr uint32_t kZoneManagerRva=0x9f9ace0,kZoneManagerBytes=0x3c0;
+int32_t ConstructZoneManager(void* zone,const ActorAssetManagerStatic&,ActorAssetManagerStaticServices&);
+void DestroyZoneManager(void* zone,const void* baseVtable);  //5291230: 312b440 +360, 3093340 (RET) +310, 295f230
+// The file-handle map's static constructor 2600c0 (bd0f0a0, 0x40 bytes): 30932f0, +38 = 0. Its atexit entry
+// 528ff80 is 3093340, a complete RET.
+constexpr uint32_t kFileHandleMapRva=0xbd0f0a0,kFileHandleMapBytes=0x40;
+void ConstructFileHandleMap(void* map);
 // Frame timing: renderer history c0b46f0 (8 floats, cursor c0b4710), fixed frame time c0b2a68 (c0b28b0+1b8).
 float FrameTimeAverage(const float* ring,int32_t count,int32_t cursor,int32_t size);  //2c8c1b0
 struct FrameTimingState {const float* history;const int32_t& cursor;const float& fixedFrameTime;};

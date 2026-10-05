@@ -286,7 +286,11 @@ text.asm (full .text listing, addresses without the 0x140000000 base).
 Kept on the critical path by me: FileSystem asset requests (2a42210 wiring, Asset IO 2a42eb0 with load jobs
 295cc50/295cdf0/295d170/295d310, 2a44230, 2a45890, DispatchReads 2a44e30, GDeflate, load callback 295d5c0 into the
 Ready Queue), the Localization handler vf22 2adc0f0 -> 2adbb50, and the Game's hosting of the frame statics (Zone
-283b00, file-handle map 2600c0, application phase, frame-time history).
+283b00, file-handle map 2600c0, application phase, frame-time history). Status 17:30: all done except 2a44e30
+(DispatchReads, the Loose IO thread's path; this load does not reach it). Items 3 and 4 as above; for item 3 the
+frame services in Msm2ActorResources (FrameServices) are where each new manager's vtable slots get dispatched, and
+the Ready Queue load callback (Msm2ActorResources::loadCallback) is where its vf4/vf7 go. For item 4 the frame's
+stop is `if(s.jobCount)` in UpdateAssetFrame (bec7150+8008, hosted at its installed 0).
 
 ## 2026-10-05 13:40 — item 2 removed: EngineAmortization and EngineDebug settings
 
@@ -337,3 +341,47 @@ dedicated+shared memory < 12000 MB). On this machine the shipped game logged NVI
 "Ray Tracing Tier 1.1", one output 1920x1080 with 60 Hz modes only, HDR off, max luminance 270, VSync on, Reflex
 on; registry FirstRun=0, ShowLauncher=1. The engine init stage will need these from the host (Vulkan device
 properties/ray-tracing extensions, SDL3 display modes) plus a [Graphics] section in msm2-platform.ini.
+
+## 2026-10-05 17:30 — milestone: the Localization asset loads through MSM2's own path
+
+Integrated `tse_game ... --ground 1 --hero peter --frames-every 0 --actor-load 1` (build data/worktrees/lead/build,
+needs SDL video: XDG_RUNTIME_DIR + WAYLAND_DISPLAY on adipc): pre-init now runs 2adce20 (2adc280) and
+`while (2960f60(Localization)) 295e980(1)`. The request goes 295e540 -> 295e1e0 -> 2a42210 onto the command ring, the
+Asset IO thread's 2a42eb0 resolves it in the archive TOC, claims a load job in the Ready Queue, the load callback
+295d5c0 -> Localization vf4 295faf0 allocates the buffer (Small/Large asset heaps), the read goes to the IO system
+(queue 3) and signals the StreamingFileSystem label; the frame pops the job (295cfc0/307e5a0), 29606f0 -> vf21
+295f9e0 -> vf22 2adc0f0 -> 2adbb50 places it and 2960330 marks the record 4. Run: "MSM2 localization asset loaded
+after 1595 blocking asset frames (section d540a903 word 94733)", then the 1160-frame session, rc 0; frames.csv is
+byte-identical to the same session without --actor-load.
+
+Ported (each with an exe oracle, all 0 differences):
+- 2a42eb0 HandleAssetRequest, 2a44230 ResolveAssetRequests (2a40e10 TOC lookup, languages a0160d8/a0160d4, dx id
+  bd0ef80, archive open on first use, rows bb8ef80 = 0x10000 x 0x18 sorted by 3080580/2a427e0 (64-bit key), status-1
+  jobs for missing AssetIds), 2a45890/295d6e0 type check (5d28f20). Read batches as 2a42eb0 cuts them (0x7e jobs /
+  0x6400000 bytes per submit, 0x100 reads / 0x1000000 bytes per 2a45e70). 307e610's running version only feeds
+  2a45e70's unused seventh argument and 2a45940 is a RET; neither is modelled. asset_io_oracle: 20,000 roots
+  (15,000 whole requests, 45,352 load callbacks, 47,693 reads in 17,090 batches, 20,233 Ready Queue waits).
+- Load jobs (port/actor/asset_io.cpp): 295cc50 claim, 295cdf0 publish, 295d170/295d310 loader section + owner, 295cf90,
+  the load callback 295d5c0 and AssetManagerBase vf4 295faf0 / vf7 295fbd0. RingAllocator 3134cc0 (claim without
+  publishing) and 31344b0 (publish): ring_oracle extended to 9 operations, 1,000,000 roots.
+- Zone manager static constructor 283b00 / destructor 5291230 and the file-handle map's 2600c0, and Localization
+  2adbb50: asset_statics_oracle (20,000 + 20,000 roots).
+- 2a42210's worker notification now passes the worker's vtable identity (vf19 2a44150 is a RET); the
+  asset_load_request_oracle reads the slot itself (unchanged result).
+Game:
+- One critical-section owner for MSM2 (Msm2SettingsHost::sync()): the FileSystem and the asset managers lock each
+  other's sections (the Asset IO thread claims jobs in the loader's ring).
+- Msm2ActorResources hosts 295e980's statics (9efcfc8 priorities, baa0ea4/ec0/dc0/dc8/e98) and, before their own
+  subsystems exist, the renderer's frame-time history (c0b46f0/c0b4710/c0b2a68), c10e6f4, c1b108c, badd160/c0bd738
+  and the job count bec7150+8008 at their installed values; the Zone image (283b00) and the file-handle map
+  (2600c0) are constructed with the other static managers in CRT order. Its frame services dispatch the
+  Localization manager's vtable slots by identity (RETs 29618c0/29616f0/29616e0/29618d0, 2960120 = 4, 2961d90 = 0,
+  295f690 -> vf14, the ported 28a7420/2962270/2960290/2961970/2960f60/295f9e0/2adc0f0); any other slot stops with its
+  rva. The application phase (ac3b7c0+8b8) is 0 from its constructor 2af5e30.
+- Graphics: the frame's display block is the graphics constructor's 31fba30 result (see 15:10).
+- IO system: DSAR archives are read in their uncompressed address space through the block table (LZ4 type 3,
+  GDeflate type 2, the decoders lead already checks against these archives). This is the work of Nixxes' IO layer
+  (3229150 parses the DSAR header, 3227800 builds the DirectStorage requests) and is not ported line by line: the
+  IO system answers each read with the same bytes. Decision point for the coordinator.
+Not reached by this load (explicit stops kept): the frame's job queue, Config reload, non-blocking frame,
+deferred completion flush, Zone config/handles, every other manager's slots, the asset failure diagnostics.

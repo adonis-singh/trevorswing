@@ -4,6 +4,8 @@
 #pragma once
 #include <cstdint>
 #include <initializer_list>
+#include "msm2/archive_lookup.h"
+#include "msm2/asset_io.h"
 #include "msm2/ring.h"
 #include "msm2/settings.h"
 
@@ -69,7 +71,7 @@ void SubmitReads(const StreamingData&,StreamingServices&);  //2a45990
 // 2a46240: 0 event (version/bucket written), 1 timeout, 3 failure. timeout in microseconds, 0 waits forever.
 uint32_t WaitReads(uint8_t* events,uint64_t* version,uint8_t* bucket,uint32_t timeout,StreamingServices&);
 
-struct FileSystemServices : StreamingServices {
+struct FileSystemServices : StreamingServices,actor::LoadJobLockServices,assets::ArchiveLookupServices {
     // Platform: the module directory (30d3ef0, c19d980) and files (30d2b90/30d36e0/30d3240/30d3510/30d1290/30d2150).
     virtual const char* ModuleDirectory()=0;
     virtual int64_t OpenFile(const char* path)=0;  // -1 on failure
@@ -93,6 +95,10 @@ struct FileSystemServices : StreamingServices {
     virtual bool DispatchReads(void* worker,uint8_t bucket,const void* commands,uint32_t count)=0;  //2a44e30
     virtual uint8_t LooseRead(void* queue,void* destination,uint32_t file,uint64_t offset,uint32_t bytes)=0;  //3226650
     virtual void ExitThread()=0;  //30835e0
+    // 2a42eb0's boundaries.
+    virtual uint32_t CurrentThreadId()=0;  //30836f0
+    virtual bool ArchiveOpen(void* worker,int32_t index)=0;  //worker vf16 2a44050 (OpenArchive)
+    virtual uint8_t LoadCallback(uint64_t callback,void* job,const void* header,void* context)=0;  //bd0efe8(job, header, bd0eff0)
 };
 struct FileSystemInputs {
     const void* assetManagerMetadata;  // 9ffca60 AssetManager DDL (count+0x18, hashes+0x58, kinds+0x68, flags+0x70, offsets+0x88, types+0x90)
@@ -128,4 +134,21 @@ void FinishMessage(uint8_t* message,FileSystemServices&);
 bool ParseRequest(const void* request,uint32_t bytes,void* header,void* sections);  //2a426e0
 bool ResolveReads(void* worker,uint8_t bucket,uint8_t completed,FileSystemState&,FileSystemServices&);  //2a44840
 void SetReadStatus(void* read,uint32_t status,FileSystemState&,FileSystemServices&);  //2a42140
+// The Asset IO request handler 2a42eb0. Rows of the request table bb8ef80 (0x18 bytes): request index +0, archive
+// index +4, archive offset +8, TOC word +c, asset header offset +10 (from worker+50), language +14, flags +15 (bit 0
+// unless the AssetId is one of 5d35168's seven).
+constexpr uint32_t kRequestRows=0x10000;
+struct AssetIoState {
+    actor::AssetLoaderData& loader;          // baa0c78: jobs are claimed in its Ready Queue
+    uint8_t* requests;                       // bb8ef80, kRequestRows rows
+    const assets::ArchiveLanguageState& languages;
+    const uint32_t* kindTypes;               // 5d28f20: the asset type hash per manager kind (295d6e0)
+    const uint64_t* plainIds;                // 5d35168: seven AssetIds
+};
+// 2a44230: TOC rows for the request's AssetIds (archives opened on first use) sorted by flags/archive/offset;
+// AssetIds without a row get a status-1 job published. Returns the row count.
+uint32_t ResolveAssetRequests(void* worker,const uint64_t* ids,const uint8_t* entries,int32_t count,FileSystemState&,
+                              const AssetIoState&,FileSystemServices&);
+bool AssetTypeMatches(uint32_t type,uint8_t kind,const uint32_t* kindTypes);  //2a45890 over 295d6e0
+void HandleAssetRequest(void* worker,const uint8_t* message,FileSystemState&,const AssetIoState&,FileSystemServices&);
 }  // namespace msm2::fs

@@ -17,6 +17,9 @@ namespace msm2::assets {
 
 // Asset id of a path: CRC-64 (poly 0xC96C5795D7870F42) of the lower-cased, '/'-separated path, >> 2 | 1 << 63.
 uint64_t AssetId(std::string_view path);
+// A DSAR archive block (Nixxes' IO layer parses the header in 3229150): type 3 LZ4, type 2 GDeflate; throws on any
+// other type or a size mismatch.
+void DecodeDsarBlock(uint8_t type,const uint8_t* stored,size_t storedBytes,uint8_t* out,size_t outBytes);
 
 // The install's toc and archives. Extract returns the toc header followed by the asset body, as stored, from the
 // nth span holding the asset (a texture's HD mips are its entry in the second).

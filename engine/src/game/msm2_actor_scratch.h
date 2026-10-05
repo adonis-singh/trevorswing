@@ -23,6 +23,9 @@ public:
     void EndScratch(msm2::scratch::Scope&); //Actual caller-owned2af3660 scope.
     const msm2::scratch::Header& header() const;
     msm2::scratch::Header& header();  //Live main-thread scratch (2af4760 on the main thread).
+    msm2::scratch::Header& threadScratch();  //2af4760: the main header on the main thread
+    void* allocateTransient(uint64_t bytes,uint64_t alignment);  //2af4500: 3132ba0 on 2af4760, 0 bytes asks 1
+    void* allocateFrom(msm2::scratch::Header&,uint64_t bytes,uint64_t alignment);  //3132ba0
     const msm2::scratch::Header& persistentHeader() const;
 private:
     struct Impl;

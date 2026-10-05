@@ -75,6 +75,12 @@ void Lz4Block(const uint8_t* s, size_t n, uint8_t* dst, size_t out) {
 
 }  // namespace
 
+void DecodeDsarBlock(uint8_t type,const uint8_t* stored,size_t storedBytes,uint8_t* out,size_t outBytes) {
+  if (type == 3) Lz4Block(stored, storedBytes, out, outBytes);
+  else if (type == 2) GDeflate(stored, storedBytes, out, outBytes);
+  else Fail("DSAR block type is neither LZ4 nor GDeflate", "");
+}
+
 uint64_t AssetId(std::string_view path) {
   static const auto table = [] {
     std::array<uint64_t, 256> t{};

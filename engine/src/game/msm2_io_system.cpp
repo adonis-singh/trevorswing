@@ -1,4 +1,6 @@
 #include "msm2_io_system.h"
+#include "msm2/assets.h"
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -30,7 +32,35 @@ struct Request {
 }  // namespace
 
 struct Msm2IoSystem::Impl {
-    struct File {std::string path;int fd;uint64_t bytes;};
+    // A DSAR archive (header magic 'DSAR', block table end +c) is read in its uncompressed address space through its
+    // 32-byte blocks {real offset, stored offset, real size, stored size, type}, as Nixxes' IO layer does (3229150).
+    struct Block {uint64_t realOffset,storedOffset;uint32_t realBytes,storedBytes;uint8_t type,pad[7];};
+    struct File {std::string path;int fd;uint64_t bytes;std::vector<Block> blocks;};
+    static void ReadAt(const File& f,uint8_t* out,uint64_t offset,uint64_t bytes) {
+        uint64_t done=0;
+        while(done<bytes) {
+            const ssize_t got=::pread(f.fd,out+done,bytes-done,off_t(offset+done));
+            if(got<=0)Required("a complete archive read ("+f.path+", "+std::to_string(bytes)+" bytes at "+
+                               std::to_string(offset)+" of "+std::to_string(f.bytes)+")");
+            done+=uint64_t(got);
+        }
+    }
+    static void Read(const File& f,uint8_t* out,uint64_t offset,uint64_t bytes) {
+        if(f.blocks.empty()) {ReadAt(f,out,offset,bytes);return;}
+        auto it=std::upper_bound(f.blocks.begin(),f.blocks.end(),offset,[](uint64_t o,const Block& b) {return o<b.realOffset;});
+        if(it==f.blocks.begin())Required("a DSAR read inside "+f.path+"'s blocks");
+        std::vector<uint8_t> stored,real;
+        for(size_t i=size_t(it-f.blocks.begin())-1;bytes;++i) {
+            if(i>=f.blocks.size())Required("a DSAR read inside "+f.path+"'s blocks");
+            const Block& b=f.blocks[i];
+            stored.resize(b.storedBytes);real.resize(b.realBytes);
+            ReadAt(f,stored.data(),b.storedOffset,b.storedBytes);
+            msm2::assets::DecodeDsarBlock(b.type,stored.data(),stored.size(),real.data(),real.size());
+            const uint64_t at=offset-b.realOffset,take=std::min<uint64_t>(bytes,b.realBytes-at);
+            std::memcpy(out,real.data()+at,take);
+            out+=take;offset+=take;bytes-=take;
+        }
+    }
     struct Queue {
         std::string name;
         uint32_t capacity;
@@ -40,7 +70,7 @@ struct Msm2IoSystem::Impl {
     };
     std::mutex mutex;  // files, queues, events
     std::condition_variable work,events;
-    std::vector<File> files;
+    std::deque<File> files;  // references stay valid while readers hold them
     std::list<Queue> queues;
     std::list<Event> eventStorage;
     bool stopping=false;
@@ -60,15 +90,9 @@ struct Msm2IoSystem::Impl {
             Request r=q.submitted.front();q.submitted.pop_front();
             if(r.kind==Request::Read) {
                 if(!r.file||r.file>files.size())Required("a valid file id in a read");
-                const int fd=files[r.file-1].fd;
+                const File& file=files[r.file-1];
                 lock.unlock();
-                auto* out=static_cast<uint8_t*>(r.destination);
-                uint64_t done=0;
-                while(done<r.bytes) {
-                    const ssize_t got=::pread(fd,out+done,r.bytes-done,off_t(r.offset+done));
-                    if(got<=0)Required("a complete archive read");
-                    done+=uint64_t(got);
-                }
+                Read(file,static_cast<uint8_t*>(r.destination),r.offset,r.bytes);
                 if(r.status)std::atomic_ref<uint32_t>(*r.status).store(0);
                 lock.lock();
             } else {
@@ -97,7 +121,17 @@ uint32_t Msm2IoSystem::openFile(const char* path) {
     struct stat status;
     if(::fstat(fd,&status)) {::close(fd);return 0;}
     std::lock_guard lock(impl_->mutex);
-    impl_->files.push_back({host,fd,uint64_t(status.st_size)});
+    std::vector<Impl::Block> blocks;
+    uint8_t head[32];
+    if(status.st_size>=32&&::pread(fd,head,32,0)==32) {
+        uint32_t magic,end;std::memcpy(&magic,head,4);std::memcpy(&end,head+12,4);
+        if(magic==0x52415344) {
+            if(end<32||(end-32)%sizeof(Impl::Block))Required("a DSAR block table in "+host);
+            blocks.resize((end-32)/sizeof(Impl::Block));
+            if(::pread(fd,blocks.data(),end-32,32)!=ssize_t(end-32))Required("the DSAR block table of "+host);
+        }
+    }
+    impl_->files.push_back({host,fd,uint64_t(status.st_size),std::move(blocks)});
     return uint32_t(impl_->files.size());
 }
 uint64_t Msm2IoSystem::fileBytes(uint32_t file) {

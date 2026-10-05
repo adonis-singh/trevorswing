@@ -51,6 +51,9 @@ struct LocalizationServices {
 int32_t ConstructLocalizationManager(void* manager,const ActorAssetManagerStatic&,ActorAssetManagerStaticServices&);  //264c80
 bool InitializeLocalizationManager(void* manager,int32_t capacity,LocalizationServices&,AssetStorageServices&,
                                    AssetNameServices&);  //vf0 2adbf50
+// LocalizationAssetManager vf22 2adc0f0 -> 2adbb50: a DAT1 of type 97f26013 whose nine sections must all exist; the
+// record keeps section d540a903's leading dword (+30) and the other eight sections' addresses (+38..+70).
+uint8_t PlaceLocalizationAsset(void* record,const void* data);
 void* AcquireAssetByPath(void* manager,const char* path,void* consumer,void* parent,const char* origin,int32_t policy,
                          uint64_t& assetId,const AssetAcquireState&,AssetAcquireServices&);  //2960f80
 }  // namespace msm2::actor

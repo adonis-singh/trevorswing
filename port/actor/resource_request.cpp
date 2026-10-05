@@ -103,7 +103,7 @@ uint8_t RequestAssetLoads(const void* request,const AssetLoadRequestState& state
         services.Copy(destination,consumers,uint64_t(uint16_t(consumerCount))*8);
         services.Commit(state.commitBuffer,totalBytes);
         void* worker=state.workers[0];const void* table=Read<const void*>(worker);
-        services.NotifyWorker(Read<void*>(table,0x98),worker);
+        services.NotifyWorker(table,worker);
     }
     services.EndScratch(scope);return 1;
 }

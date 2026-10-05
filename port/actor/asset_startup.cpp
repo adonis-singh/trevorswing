@@ -1,5 +1,6 @@
 #include "msm2/asset_startup.h"
 #include "msm2/asset_queue_identity.h"
+#include "msm2/assets.h"
 #include <cstring>
 
 namespace msm2::actor {
@@ -93,5 +94,16 @@ void* AcquireAssetByPath(void* manager,const char* path,void* consumer,void* par
     msm2::assets::PathIdentity(&assetId,path);
     AssetAcquireState copy=state;
     return AcquireAssetRecord(manager,assetId,consumer,path,parent,const_cast<char*>(origin),policy,copy,services);
+}
+uint8_t PlaceLocalizationAsset(void* record,const void* data) {
+    if(Read<uint32_t>(data,4)!=0x97f26013)return 0;  //295bad0
+    constexpr uint32_t tags[9]{0xd540a903,0x6a58050,0xc43731b5,0xcd2cfe9,0xa4ea55b2,0xf80deeb4,0xb0653243,0x4d73cebd,0x70a382b8};
+    const uint8_t* sections[9];
+    for(int k=0;k<9;++k)sections[k]=assets::FindSectionHeader(data,tags[k]);
+    for(const uint8_t* section:sections)if(!section)return 0;
+    const auto* base=static_cast<const uint8_t*>(data);
+    Write(record,0x30,Read<uint32_t>(base,Read<uint32_t>(sections[0],4)));
+    for(int k=1;k<9;++k)Write(record,0x30+uint64_t(k)*8,base+Read<uint32_t>(sections[k],4));
+    return 1;
 }
 }  // namespace msm2::actor

@@ -1,11 +1,15 @@
 #include "msm2_file_system.h"
 #include "msm2_actor_heaps.h"
+#include "msm2_actor_scratch.h"
+#include "msm2_platform.h"
 #include "msm2_io_system.h"
 #include "msm2_permanent.h"
 #include "msm2_threads.h"
 #include "msm2_memory.h"
 #include "msm2_settings.h"
 #include "msm2_settings_host.h"
+#include "msm2/asset_frame.h"
+#include "msm2/asset_load_request.h"
 #include "msm2/asset_queue_identity.h"
 #include "msm2/ddl_source.h"
 #include "msm2/file_system.h"
@@ -54,7 +58,13 @@ struct Msm2FileSystem::Impl final : msm2::fs::FileSystemServices,Msm2MemoryDiagn
     // The FileSystem heaps' own OS backing: MSM2 never stops its IO threads, so this memory lives as long as they do.
     Msm2Memory backing;
     std::unique_ptr<msm2::fs::FileSystemInputs> inputs;
-    PlatformSync sync;
+    PlatformSync& sync;
+    // 2a42eb0's inputs: the request table bb8ef80 (.bss), the type hash per manager kind 5d28f20, the seven AssetIds of
+    // 5d35168, and the asset loader the jobs go to.
+    std::unique_ptr<uint8_t[]> requests=std::make_unique<uint8_t[]>(uint64_t(msm2::fs::kRequestRows)*0x18);
+    std::array<uint32_t,25> kindTypes;
+    std::array<uint64_t,7> plainIds;
+    Msm2AssetLoaderHost* loaderHost=nullptr;
     Msm2IoSystem io;  // after sync/heaps: its queue threads stop first
     bool attempted=false,heapInitialized=false;
 
@@ -65,7 +75,9 @@ struct Msm2FileSystem::Impl final : msm2::fs::FileSystemServices,Msm2MemoryDiagn
          streaming(Installed<msm2::fs::StreamingData>(settings.image(),msm2::fs::kStreamingRva)),
          labels(Installed<msm2::fs::VersionLabels>(settings.image(),msm2::fs::kLabelsRva)),
          pageBytes(Installed<uint64_t>(settings.image(),0x837c948)),
-         largePageBytes(Installed<uint64_t>(settings.image(),0x837c938)),backing(pageBytes,largePageBytes,*this) {}
+         largePageBytes(Installed<uint64_t>(settings.image(),0x837c938)),backing(pageBytes,largePageBytes,*this),
+         sync(settings.sync()),kindTypes(Installed<decltype(kindTypes)>(settings.image(),0x5d28f20)),
+         plainIds(Installed<decltype(plainIds)>(settings.image(),0x5d35168)) {}
     [[noreturn]] void DivisionFault() override {Required("a nonzero native page size");}
     void AllocationFailure(void* callback,msm2::settings::LinearHeap&,const char* name,uint64_t bytes) override {
         Required("FileSystem heap space for "+std::string(name)+" ("+std::to_string(bytes)+" bytes, callback "+
@@ -160,12 +172,7 @@ struct Msm2FileSystem::Impl final : msm2::fs::FileSystemServices,Msm2MemoryDiagn
     void Wake(void* condition) override {sync.wake(condition);}
     void WakeAll(void* condition) override {sync.wakeAll(condition);}
     void Sleep(void* condition,void* section) override {sync.sleep(condition,section,0xffffffff);}
-    int64_t Counter() override {
-        // Wine's QueryPerformanceCounter: CLOCK_MONOTONIC_RAW in 100 ns units (frequency 10 MHz).
-        timespec now;
-        clock_gettime(CLOCK_MONOTONIC_RAW,&now);
-        return int64_t(now.tv_sec)*10000000+now.tv_nsec/100;
-    }
+    int64_t Counter() override {return PerformanceCounter();}
     void LabelFailure() override {Required("the four StreamingFileSystem version label objects");}
     msm2::fs::FileSystemState state() {return {data,heaps,streaming,labels};}
     uint32_t CreateThread(uint32_t procedure,void* worker,uint32_t stack,const char* name) override {
@@ -179,7 +186,18 @@ struct Msm2FileSystem::Impl final : msm2::fs::FileSystemServices,Msm2MemoryDiagn
         const int32_t affinity=Installed<int32_t>(host.image(),0xc149e20);
         return uint32_t(threads.create(procedure,worker,stack,3,name,affinity,std::move(body)));
     }
-    void HandleAssetRequest(void*,uint8_t*) override {Required("the asset request handler 2a42eb0");}
+    void HandleAssetRequest(void* worker,uint8_t* message) override {
+        if(!loaderHost)Required("the asset loader before the first asset request");
+        auto s=state();
+        const msm2::fs::AssetIoState assets{loaderHost->loader(),requests.get(),loaderHost->languages(),kindTypes.data(),plainIds.data()};
+        msm2::fs::HandleAssetRequest(worker,message,s,assets,*this);
+    }
+    uint32_t CurrentThreadId() override {return PlatformSync::threadId();}
+    bool ArchiveOpen(void* worker,int32_t index) override {auto s=state();return msm2::fs::OpenArchive(worker,index,s,*this);}
+    uint8_t LoadCallback(uint64_t callback,void* job,const void* header,void* context) override {
+        return loaderHost->loadCallback(callback,job,header,context);
+    }
+    bool TryLock(void*) override {Required("TryEnterCriticalSection 3083370 (295d170 without waiting)");}
     bool DispatchReads(void*,uint8_t,const void*,uint32_t) override {Required("the DirectStorage read dispatch 2a44e30");}
     uint8_t LooseRead(void*,void*,uint32_t,uint64_t,uint32_t) override {Required("IO-system loose reads 3226650");}
     void ExitThread() override {threads.exit();}
@@ -215,6 +233,44 @@ void Msm2FileSystem::setLoadCallback(uint64_t callback,void* context) {
     std::memcpy(impl_->streaming.b+0x68,&callback,8);
     std::memcpy(impl_->streaming.b+0x70,&context,8);
 }
+namespace {
+// 2a42210's boundaries: the caller's Scratch, the commit ring bb8ee98 under this FileSystem's sections.
+struct RequestServices final : msm2::assets::AssetLoadRequestServices {
+    msm2::fs::FileSystemServices& fs;
+    Msm2ActorScratch& scratch;
+    const uint64_t imageBase;
+    RequestServices(msm2::fs::FileSystemServices& owner,Msm2ActorScratch& temporary,uint64_t base)
+        :fs(owner),scratch(temporary),imageBase(base) {}
+    void BeginScratch(msm2::scratch::Scope& s) override {scratch.BeginScratch(s);}
+    void EndScratch(msm2::scratch::Scope& s) override {scratch.EndScratch(s);}
+    void* AllocateTransient(uint64_t bytes,uint64_t alignment,uint64_t) override {return scratch.allocateTransient(bytes,alignment);}
+    void* Reserve(void* buffer,uint32_t bytes,uint32_t,uint8_t wait) override {return msm2::ring::Reserve(buffer,bytes,nullptr,wait,fs);}
+    void Copy(void* destination,const void* source,uint64_t bytes) override {std::memcpy(destination,source,bytes);}
+    void QueryPerformanceCounter(int64_t& output) override {output=PerformanceCounter();}
+    double PerformanceFrequency() override {return tse::PerformanceFrequency();}
+    void Commit(void* buffer,uint32_t bytes) override {msm2::ring::Commit(buffer,bytes,fs);}
+    void NotifyWorker(const void* vtable,void* worker) override {
+        // ArchiveFileSystem vf19 2a44150 is a complete RET.
+        if(reinterpret_cast<uintptr_t>(vtable)!=imageBase+0x5d34f20)Required("the ArchiveFileSystem vtable 5d34f20 for vf19");
+        (void)worker;
+    }
+};
+}  // namespace
+uint8_t Msm2FileSystem::requestLoads(const void* request,Msm2ActorScratch& scratch,const msm2::assets::ArchiveLanguageState& languages) {
+    Impl& i=*impl_;
+    worker();
+    RequestServices services(i,scratch,i.host.image().imageBase());
+    const msm2::assets::AssetLoadRequestState state{i.heaps.b[0],languages,*reinterpret_cast<const uint64_t*>(i.data.b+0xc8),
+        *reinterpret_cast<uint32_t*>(i.data.b+0xc4),i.data.b,reinterpret_cast<void* const*>(i.data.b+0xb8)};
+    return msm2::assets::RequestAssetLoads(request,state,services);
+}
+void Msm2FileSystem::submitReads() {msm2::fs::SubmitReads(impl_->streaming,*impl_);}
+msm2::actor::AssetPostState Msm2FileSystem::postState() {return {impl_->heaps.b[0],impl_->data.b};}
+const int32_t& Msm2FileSystem::readsPending() const {return *reinterpret_cast<const int32_t*>(impl_->data.b+0xe0);}
+const uint64_t& Msm2FileSystem::mainHeap() const {return *reinterpret_cast<const uint64_t*>(impl_->mainHeap.b);}
+void* Msm2FileSystem::allocateMain(uint64_t bytes,const char* purpose) {return impl_->AllocateMain(bytes,purpose);}
+void Msm2FileSystem::setAssetLoader(Msm2AssetLoaderHost& host) {impl_->loaderHost=&host;}
+const void* const* Msm2FileSystem::versionLabels() const {return reinterpret_cast<const void* const*>(impl_->labels.b);}
 const uint64_t& Msm2FileSystem::streamingIdentity() const {return *reinterpret_cast<const uint64_t*>(impl_->streaming.b);}
 void* Msm2FileSystem::scratchProbe() {
     worker();  // bb8ef50 must exist; vf6 2a44500 is a complete `return 0`

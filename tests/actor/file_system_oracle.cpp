@@ -214,6 +214,12 @@ struct PortServices final : msm2::fs::FileSystemServices {
     bool DispatchReads(void*,uint8_t,const void*,uint32_t) override {throw std::runtime_error("unused");}
     uint8_t LooseRead(void*,void*,uint32_t,uint64_t,uint32_t) override {throw std::runtime_error("unused");}
     void ExitThread() override {throw std::runtime_error("unused");}
+    // 2a42eb0's boundaries, not reached here.
+    uint32_t CurrentThreadId() override {throw std::runtime_error("unused");}
+    bool ArchiveOpen(void*,int32_t) override {throw std::runtime_error("unused");}
+    uint8_t LoadCallback(uint64_t,void*,const void*,void*) override {throw std::runtime_error("unused");}
+    bool TryLock(void*) override {throw std::runtime_error("unused");}
+    [[noreturn]] void DivisionFault() override {throw std::runtime_error("unused");}
     void LabelFailure() override {NativeDiagnostic("[StreamingFileSystem] Could not allocate the completed version label.\n",0);}
     uint32_t CreateThread(uint32_t p,void* w,uint32_t s,const char* n) override {
         return uint32_t(NativeThread(kBase+p,w,s,n,3,exe->ref<int32_t>(0xc149e20)));

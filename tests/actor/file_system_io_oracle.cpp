@@ -277,6 +277,12 @@ struct IoPort final : msm2::fs::FileSystemServices {
     bool DispatchReads(void* w,uint8_t b,const void* c,uint32_t n) override {return IDispatch(w,b,c,n);}
     uint8_t LooseRead(void* q,void* d,uint32_t f,uint64_t o,uint32_t b) override {return ILoose(q,d,f,o,b,nullptr);}
     void ExitThread() override {IExit(0);}
+    // 2a42eb0's boundaries, not reached here.
+    uint32_t CurrentThreadId() override {throw std::runtime_error("unused");}
+    bool ArchiveOpen(void*,int32_t) override {throw std::runtime_error("unused");}
+    uint8_t LoadCallback(uint64_t,void*,const void*,void*) override {throw std::runtime_error("unused");}
+    bool TryLock(void*) override {throw std::runtime_error("unused");}
+    [[noreturn]] void DivisionFault() override {throw std::runtime_error("unused");}
 };
 // A ring over pool memory holding `messages` asset messages and a stop message.
 void FillCommandRing(uint8_t* ring,uint8_t* memory,uint32_t size,unsigned messages,bool stop){
@@ -454,6 +460,12 @@ struct LanguagePort final : msm2::fs::FileSystemServices {
     bool DispatchReads(void*,uint8_t,const void*,uint32_t) override {throw std::runtime_error("unused");}
     uint8_t LooseRead(void*,void*,uint32_t,uint64_t,uint32_t) override {throw std::runtime_error("unused");}
     void ExitThread() override {throw std::runtime_error("unused");}
+    // 2a42eb0's boundaries, not reached here.
+    uint32_t CurrentThreadId() override {throw std::runtime_error("unused");}
+    bool ArchiveOpen(void*,int32_t) override {throw std::runtime_error("unused");}
+    uint8_t LoadCallback(uint64_t,void*,const void*,void*) override {throw std::runtime_error("unused");}
+    bool TryLock(void*) override {throw std::runtime_error("unused");}
+    [[noreturn]] void DivisionFault() override {throw std::runtime_error("unused");}
 };
 void Languages(){
     exe->set_import("api-ms-win-crt-string-l1-1-0.dll!tolower",reinterpret_cast<void*>(CrtLower));

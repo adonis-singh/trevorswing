@@ -7,6 +7,7 @@
 namespace msm2::assets {class InstalledImage;}
 namespace msm2::settings {struct ObjectStatistics;}
 namespace tse {
+class PlatformSync;
 class Msm2Memory;
 class Msm2Heap;
 class Msm2Settings;
@@ -30,6 +31,9 @@ public:
     Msm2Memory& memory();
     Msm2Heap& heap();
     Msm2Settings& settings();
+    // The process's critical sections and condition variables (3083310/3150/3340/3360/30e0/3390): one owner, as
+    // Windows has, so every MSM2 subsystem locks the same section by its native address.
+    PlatformSync& sync();
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

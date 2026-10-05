@@ -30,7 +30,9 @@
 #include "msm2_component_registry.h"
 #include "msm2_file_system.h"
 #include "msm2_threads.h"
+#include "msm2_graphics.h"
 #include "msm2_platform.h"
+#include "msm2/asset_frame.h"
 #include "msm2/installed_image.h"
 #include "msm2/archive_language.h"
 
@@ -142,6 +144,7 @@ struct Game::Impl {
             fileSystem=std::make_unique<Msm2FileSystem>(nativeSettings,*actorHeaps,*threads,s.msm2Dir);
             if(!fileSystem->initialize())fatal("MSM2 FileSystem startup 2a418d0 returned 0");
             platform=std::make_unique<Msm2Platform>(s.platformSettings.empty()?Msm2Platform::defaultPath():s.platformSettings);
+            graphics=std::make_unique<Msm2Graphics>();  //3175880's graphics object (3178cd0), before pre-init
             SelectLanguages(nativeSettings,*fileSystem,*platform);  //application vf2 3507670 -> 3507b20
             cryptors=std::make_unique<Msm2Cryptors>(nativeSettings.image().imageBase());  //static initializer 25e230
             if(!cryptors->initialize())fatal("MSM2 BCryptor startup 29e6c40 returned 0");
@@ -154,8 +157,19 @@ struct Game::Impl {
         actorResources=std::make_unique<Msm2ActorResources>(nativeSettings,*actorHeaps);
         if(s.actorLoad) {
             startupHost=std::make_unique<StartupHost>(*this);
+            fileSystem->setAssetLoader(*startupHost);
             //2a6bcd0: 295dae0(0x8000) registers the LocalizationAssetManager, whose vf0 acquires the localization asset.
             if(!actorResources->start(0x8000,*startupHost))fatal("MSM2 asset manager startup 295dae0(0x8000) returned 0");
+            //2a6bfa2: 2adce20 acquires the localization asset, then blocking asset frames until it is no longer pending.
+            actorResources->acquireLocalization(*startupHost);
+            uint32_t frames=0;
+            while(actorResources->localizationPending()) {actorResources->frame(1,*startupHost);++frames;}
+            // 2960330 marks a placed record 4; anything else here means the load failed.
+            const uint8_t* record=actorResources->localizationRecord();
+            if(record[0]!=4)fatal("MSM2 localization asset did not load (record state "+std::to_string(record[0])+")");
+            uint32_t leading;std::memcpy(&leading,record+0x30,4);
+            std::fprintf(stderr,"MSM2 localization asset loaded after %u blocking asset frames (section d540a903 word %u)\n",
+                         frames,leading);
         } else {
             archiveLanguages.initialize(nativeSettings.settings().assetManager()); //295dae0 prefix, before selected entries.
             if(!actorResources->initialize())fatal("native Actor resource manager startup failed");
@@ -194,8 +208,10 @@ struct Game::Impl {
     std::unique_ptr<Msm2FileSystem> fileSystem;
     std::unique_ptr<Msm2Platform> platform;
     std::unique_ptr<Msm2Cryptors> cryptors;
-    // 295dae0's view of the rest of the Game.
-    struct StartupHost final : Msm2AssetStartupHost {
+    std::unique_ptr<Msm2Graphics> graphics;
+    int32_t applicationPhase=0;  //application ac3b7c0 +8b8: its constructor 2af5e30 writes 0
+    // 295dae0's and 295e980's view of the rest of the Game.
+    struct StartupHost final : Msm2AssetFrameHost,Msm2AssetLoaderHost,Msm2MainHeap {
         Impl& game;
         uint8_t render;
         explicit StartupHost(Impl& owner):game(owner),render(owner.nativeSettings.settings().renderEnable()) {}
@@ -216,6 +232,22 @@ struct Game::Impl {
             if(!locale)throw std::logic_error("MSM2 asset startup reads languages before 295dae0 applied them");
             return *locale;
         }
+        Msm2ActorScratch& actorScratch() override {return *game.actorScratch;}
+        double frequency() override {return PerformanceFrequency();}
+        const uint8_t* displaySettings() override {return game.graphics->liveDisplay();}
+        uint32_t refreshRate(const uint8_t* settings) override {return game.graphics->refreshRate(settings);}
+        void requestLoads(const void* request) override {game.fileSystem->requestLoads(request,*game.actorScratch,languages());}
+        void submitReads() override {game.fileSystem->submitReads();}
+        msm2::actor::AssetPostState postState() override {return game.fileSystem->postState();}
+        const int32_t& readsPending() override {return game.fileSystem->readsPending();}
+        const void* const* versionLabels() override {return game.fileSystem->versionLabels();}
+        const int32_t& applicationPhase() override {return game.applicationPhase;}
+        const uint64_t& mainHeap() override {return game.fileSystem->mainHeap();}
+        msm2::actor::AssetLoaderData& loader() override {return game.actorResources->loaderData();}
+        uint8_t loadCallback(uint64_t callback,void* job,const void* header,void* context) override {
+            return game.actorResources->loadCallback(callback,job,header,context,*this);
+        }
+        void* allocateMain(uint64_t bytes,const char* purpose) override {return game.fileSystem->allocateMain(bytes,purpose);}
     };
     std::unique_ptr<StartupHost> startupHost;
     std::unique_ptr<Msm2ActorScratch> actorScratch;

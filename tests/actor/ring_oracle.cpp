@@ -1,4 +1,4 @@
-// Intact RingAllocator 3134a60/3134810/3134510/3134b80/31345f0/3134b20/31347b0 against msm2::ring on random headers.
+// Intact RingAllocator 3134a60/3134810/3134510/3134b80/31345f0/3134b20/31347b0/3134cc0/31344b0 against msm2::ring on random headers.
 // Sections, conditions and the counter are controlled; a sleep is where another thread would commit, release or
 // tear the ring down, so the controlled sleep does one of those (identically on both sides).
 #include "msm2/ring.h"
@@ -90,11 +90,13 @@ int main(){
         const auto peek=reinterpret_cast<void*(MSABI*)(void*,uint32_t,uint8_t)>(exe.at(0x31345f0));
         const auto release=reinterpret_cast<void(MSABI*)(void*,uint32_t)>(exe.at(0x3134b20));
         const auto readable=reinterpret_cast<uint64_t(MSABI*)(const void*)>(exe.at(0x31347b0));
+        const auto allocate=reinterpret_cast<void*(MSABI*)(void*,uint32_t,uint8_t)>(exe.at(0x3134cc0));
+        const auto publish=reinterpret_cast<void(MSABI*)(void*,uint32_t)>(exe.at(0x31344b0));
         Port port;
-        std::array<uint64_t,7> calls{};
+        std::array<uint64_t,9> calls{};
         for(unsigned trial=0;trial<1000000;++trial){
             RandomRing();
-            const unsigned op=trial%7;
+            const unsigned op=trial%9;
             const uint32_t size=Read<uint32_t>(ring.data(),0x18);
             const uint32_t bytes=uint32_t(Random()%(trial%11?size/2+2:size+8));
             const uint8_t wait=uint8_t(Random()%3?1:0);
@@ -110,6 +112,8 @@ int main(){
             case 3:r1=read(ring.data(),out1.data(),bytes);break;
             case 4:r1=uintptr_t(peek(ring.data(),bytes,wait));break;
             case 5:release(ring.data(),bytes);break;
+            case 7:r1=uintptr_t(allocate(ring.data(),bytes,wait));break;
+            case 8:publish(ring.data(),bytes);break;
             default:r1=readable(ring.data());break;
             }
             const auto nativeEvents=events;const auto nativeRing=ring;const auto nativeMemory=memory;
@@ -126,6 +130,8 @@ int main(){
             case 3:r2=msm2::ring::Read(ring.data(),out2.data(),bytes,port);break;
             case 4:r2=uintptr_t(msm2::ring::Peek(ring.data(),bytes,wait,port));break;
             case 5:msm2::ring::Release(ring.data(),bytes,port);break;
+            case 7:r2=uintptr_t(msm2::ring::Allocate(ring.data(),bytes,wait,port));break;
+            case 8:msm2::ring::Publish(ring.data(),bytes,port);break;
             default:r2=msm2::ring::Readable(ring.data());break;
             }
             Require(r1==r2,"result");
@@ -135,9 +141,10 @@ int main(){
             Require(waited1==waited2,"waited ticks");
             ++calls[op];
         }
-        std::printf("RingAllocator: 1000000 roots (init %llu reserve %llu commit %llu read %llu peek %llu release %llu readable %llu), %llu sleeps, %llu teardowns, %llu checks0\n",
+        std::printf("RingAllocator: 1000000 roots (init %llu reserve %llu commit %llu read %llu peek %llu release %llu readable %llu allocate %llu publish %llu), %llu sleeps, %llu teardowns, %llu checks0\n",
             (unsigned long long)calls[0],(unsigned long long)calls[1],(unsigned long long)calls[2],(unsigned long long)calls[3],(unsigned long long)calls[4],
-            (unsigned long long)calls[5],(unsigned long long)calls[6],(unsigned long long)sleeps,(unsigned long long)teardowns,(unsigned long long)checks);
+            (unsigned long long)calls[5],(unsigned long long)calls[6],(unsigned long long)calls[7],(unsigned long long)calls[8],
+            (unsigned long long)sleeps,(unsigned long long)teardowns,(unsigned long long)checks);
         return 0;
     }catch(const std::exception& e){std::fprintf(stderr,"ring: %s\n",e.what());return 1;}
 }

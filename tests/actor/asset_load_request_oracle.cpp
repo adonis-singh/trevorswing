@@ -92,7 +92,8 @@ struct Services final:AssetLoadRequestServices {
         if(trial%3==0){*activeWorker=state.otherWorker.data();++mutations;}
         *sequence^=0x80000001;
     }
-    void NotifyWorker(void* callback,void* worker)override {++notified;Record(9,{uintptr_t(callback),uintptr_t(worker)});static_cast<uint8_t*>(worker)[8]^=0xb6;}
+    void Notified(void* callback,void* worker) {++notified;Record(9,{uintptr_t(callback),uintptr_t(worker)});static_cast<uint8_t*>(worker)[8]^=0xb6;}
+    void NotifyWorker(const void* vtable,void* worker)override {Notified(Read<void*>(vtable,0x98),worker);}
 }services;
 void MSABI Begin(void* p){services.BeginScratch(*static_cast<msm2::scratch::Scope*>(p));}
 void MSABI End(void* p){services.EndScratch(*static_cast<msm2::scratch::Scope*>(p));}
@@ -102,8 +103,8 @@ void* MSABI Copy(void* d,const void* s,uint64_t n){services.Copy(d,s,n);return d
 int MSABI Counter(int64_t* p){services.QueryPerformanceCounter(*p);return services.trial%3?1:0;}
 int MSABI Frequency(int64_t* p){return services.QueryFrequency(*p);}
 void MSABI Commit(void* b,uint32_t n){services.Commit(b,n);}
-void MSABI Notify(void* p){services.NotifyWorker(reinterpret_cast<void*>(&Notify),p);}
-void MSABI OtherNotify(void* p){services.NotifyWorker(reinterpret_cast<void*>(&OtherNotify),p);}
+void MSABI Notify(void* p){services.Notified(reinterpret_cast<void*>(&Notify),p);}
+void MSABI OtherNotify(void* p){services.Notified(reinterpret_cast<void*>(&OtherNotify),p);}
 const std::array<void*,20> table=[] {std::array<void*,20> a{};a[19]=reinterpret_cast<void*>(&Notify);return a;}();
 const std::array<void*,20> otherTable=[] {std::array<void*,20> a{};a[19]=reinterpret_cast<void*>(&OtherNotify);return a;}();
 }

@@ -140,6 +140,51 @@ void Release(void* ring,uint32_t bytes,Services& services) {
     services.Unlock(At(ring,0x28));
     services.Wake(At(ring,0x58));
 }
+void* Allocate(void* ring,uint32_t bytes,uint8_t wait,Services& services) {
+    void* section=At(ring,0x28);
+    services.Lock(section);
+    Largest(ring,bytes);
+    const uint32_t size=Read<uint32_t>(ring,0x18);
+    uint8_t* result=nullptr;
+    if(bytes<=size>>1) {
+        auto* base=Read<uint8_t*>(ring,0x10);
+        for(;;) {
+            const uint64_t header=Read<uint64_t>(ring,0);
+            const uint32_t read=Read<uint32_t>(ring,8);
+            uint32_t write=uint32_t(header),wrapEnd=uint32_t(header>>32);
+            uint64_t end=uint32_t(write+bytes);
+            bool fits=false;
+            if(write>=read) {
+                if(end<=size)fits=true;
+                else {wrapEnd=write;write=0;end=bytes;}
+            }
+            if(!fits&&end<read)fits=true;
+            if(fits) {
+                Write(ring,0,(uint64_t(wrapEnd)<<32)|write);
+                result=base+write;
+                if(result) {
+                    const uint32_t next=write+bytes;
+                    Write(ring,0,(uint64_t(wrapEnd>next?wrapEnd:next)<<32)|next);
+                }
+                break;
+            }
+            if(!wait)break;
+            services.Sleep(At(ring,0x58),section);
+            if(!Read<uint32_t>(ring,0x18))break;
+        }
+    }
+    services.Unlock(section);
+    return result;
+}
+void Publish(void* ring,uint32_t bytes,Services& services) {
+    services.Lock(At(ring,0x28));
+    const uint32_t peak=Read<uint32_t>(ring,0x20);
+    Write(ring,0xc,Read<uint32_t>(ring,0xc)+bytes);
+    const uint32_t used=Read<uint32_t>(ring,0xc);
+    Write(ring,0x20,used>peak?used:peak);
+    services.Unlock(At(ring,0x28));
+    services.Wake(At(ring,0x60));
+}
 uint64_t Readable(const void* ring) {
     uint32_t read;
     const uint32_t used=Read<uint32_t>(ring,0xc);

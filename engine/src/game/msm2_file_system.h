@@ -5,10 +5,21 @@
 #include <memory>
 #include <string>
 
+namespace msm2::assets {struct ArchiveLanguageState;}
+namespace msm2::actor {struct AssetPostState;struct AssetLoaderData;}
 namespace tse {
+class Msm2ActorScratch;
 class Msm2SettingsHost;
 class Msm2ActorHeaps;
 class Msm2Threads;
+// The asset loader the Asset IO thread claims load jobs in (295dae0's Ready Queue) and its load callback (2a42130's
+// bd0efe8, called with the job, its asset header and bd0eff0).
+struct Msm2AssetLoaderHost {
+    virtual ~Msm2AssetLoaderHost()=default;
+    virtual msm2::actor::AssetLoaderData& loader()=0;  //baa0c78
+    virtual const msm2::assets::ArchiveLanguageState& languages()=0;
+    virtual uint8_t loadCallback(uint64_t callback,void* job,const void* header,void* context)=0;
+};
 class Msm2FileSystem {
 public:
     // Settings and heaps outlive this owner; moduleDirectory is the directory of the user's Spider-Man2.exe.
@@ -22,6 +33,15 @@ public:
     void setLoadCallback(uint64_t callback,void* context);  //2a42130: bd0efe8/bd0eff0
     void* scratchProbe();
     const uint64_t& streamingIdentity() const;  //bd0ef80  //2a41f30 -> ArchiveFileSystem vf6 2a44500 (xor eax,eax; ret)
+    // 2a42210 on the main thread (295e1e0's submission): the 0x38-byte request is borrowed until it returns.
+    uint8_t requestLoads(const void* request,Msm2ActorScratch&,const msm2::assets::ArchiveLanguageState&);
+    void submitReads();  //2a45990
+    msm2::actor::AssetPostState postState();  //9f0d860 worker bucket, bb8ee98 commit ring
+    const int32_t& readsPending() const;      //bb8ef78: Asset IO requests being handled
+    const void* const* versionLabels() const; //c149d60
+    const uint64_t& mainHeap() const;          //c1b1790's backend word (3133fb0's first test)
+    void* allocateMain(uint64_t bytes,const char* purpose);  //3133fb0
+    void setAssetLoader(Msm2AssetLoaderHost&);  // before the first asset request reaches the Asset IO thread
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

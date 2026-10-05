@@ -1,12 +1,14 @@
 #include "msm2/file_system.h"
 #include "msm2/actor.h"
 #include "msm2/assets.h"
+#include "msm2/qsort.h"
 #include "msm2/strings.h"
 #include <bit>
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace msm2::fs {
 namespace {
@@ -306,6 +308,144 @@ bool ParseRequest(const void* request,uint32_t bytes,void* header,void* sections
     q+=strings*2;
     Write<const void*>(sections,0x20,strings?q:nullptr);
     return true;
+}
+namespace {
+uint64_t RequestKey(const uint8_t* row) {
+    return (((uint64_t(row[0x15])<<32)|Read<uint32_t>(row,4))<<31)|(Read<uint32_t>(row,8)>>1);
+}
+int CompareRequestRows(const void* a,const void* b) {  //2a427e0: the 64-bit difference's sign
+    const int64_t d=int64_t(RequestKey(static_cast<const uint8_t*>(a))-RequestKey(static_cast<const uint8_t*>(b)));
+    return d<0?-1:d>0?1:0;
+}
+}  // namespace
+uint32_t ResolveAssetRequests(void* worker,const uint64_t* ids,const uint8_t* entries,int32_t count,FileSystemState& state,
+                              const AssetIoState& io,FileSystemServices& services) {
+    const auto* toc=static_cast<const uint8_t*>(worker)+0x18;
+    const assets::ArchiveLookupTable table{Read<const void*>(toc,0),Read<const uint64_t*>(toc,8),Read<const void*>(toc,0x20)};
+    uint32_t rows=0;
+    for(int32_t i=0;i<count;++i) {
+        const uint8_t* entry=entries+uint64_t(i)*8;
+        const uint64_t id=ids[i];
+        const int32_t primary=io.languages.primary;
+        int32_t language=io.languages.secondary;
+        const uint8_t* found=nullptr;
+        if(entry[0]==0xe) {
+            if(id==Read<uint64_t>(state.streaming.b,0))language=primary;
+            found=static_cast<const uint8_t*>(assets::FindArchiveAsset(table,id,language,0,services));
+        }
+        if(!found) {
+            found=static_cast<const uint8_t*>(assets::FindArchiveAsset(table,id,primary,0,services));
+            if(found)language=uint8_t(primary);
+            else {
+                found=static_cast<const uint8_t*>(assets::FindArchiveAsset(table,id,language,0,services));
+                if(!found) {
+                    found=static_cast<const uint8_t*>(assets::FindArchiveAsset(table,id,0,0,services));
+                    language&=~0xff;
+                }
+            }
+        }
+        if(found&&Read<int32_t>(found,0xc)!=-1) {
+            const uint64_t position=Read<uint64_t>(found,4);
+            if(!Read<int32_t>(Read<const uint8_t*>(worker,0x78),uint64_t(int64_t(int32_t(position)))*4))
+                services.ArchiveOpen(worker,int32_t(position));
+            uint8_t* row=io.requests+uint64_t(rows)*0x18;
+            Write<uint32_t>(row,0,uint32_t(i));
+            Write(row,4,position);
+            Write(row,0xc,Read<uint32_t>(found,0));
+            Write(row,0x10,Read<uint32_t>(found,0xc));
+            row[0x14]=uint8_t(language);
+            row[0x15]|=1;
+            for(int k=0;k<7;++k)if(id==io.plainIds[k]) {row[0x15]&=0xfe;break;}
+            ++rows;
+            continue;
+        }
+        const uint32_t thread=services.CurrentThreadId();
+        actor::LockLoadJobs(io.loader,thread,1,services,services);
+        if(actor::ClaimLoadJob(io.loader,0,1,id,entry,entry[1],services))actor::PublishLoadJobs(io.loader,1,services);
+        actor::UnlockLoadJobs(io.loader,services.CurrentThreadId(),services);
+    }
+    Qsort(io.requests,size_t(int64_t(int32_t(rows))),0x18,CompareRequestRows);
+    return rows;
+}
+bool AssetTypeMatches(uint32_t type,uint8_t kind,const uint32_t* kindTypes) {
+    return type==kindTypes[int8_t(kind)];
+}
+void HandleAssetRequest(void* worker,const uint8_t* message,FileSystemState& state,const AssetIoState& io,FileSystemServices& services) {
+    Write(state.data.b,0xe0,Read<int32_t>(state.data.b,0xe0)+1);
+    const auto* ids=Read<const uint64_t*>(message,0x10);
+    const auto* entries=Read<const uint8_t*>(message,0x18);
+    const uint32_t rows=ResolveAssetRequests(worker,ids,entries,Read<uint16_t>(message,0xc),state,io,services);
+    // The read batch: 0x48-byte records (destination +0, archive position +28, offset within the asset +30, bytes
+    // +38, compressed +40) and the job version slots they complete.
+    std::vector<uint8_t> records(0x100*0x48);
+    void* targets[0x100];
+    uint32_t reads=0,readBytes=0,batchJobs=0,batchBytes=0,finished=0;
+    const uint32_t thread=services.CurrentThreadId();
+    actor::LockLoadJobs(io.loader,thread,1,services,services);
+    auto enqueue=[&] {
+        uint64_t version;
+        EnqueueReads(&version,reads,records.data(),nullptr,3,state.streaming,state.labels,services);
+        for(uint32_t k=0;k<reads;++k)Write(targets[k],0,version);
+        actor::PublishLoadJobs(io.loader,finished,services);
+        finished=0;reads=0;readBytes=0;
+    };
+    const uint8_t* headers=Read<const uint8_t*>(worker,0x50);
+    for(uint32_t r=0;r<rows;++r) {
+        const uint8_t* row=io.requests+uint64_t(r)*0x18;
+        const uint32_t index=Read<uint32_t>(row,0);
+        const uint8_t* entry=entries+uint64_t(index)*8;
+        const uint8_t* header=headers+Read<uint32_t>(row,0x10);
+        const uint8_t language=row[0x14];
+        const uint64_t id=ids[index];
+        auto* job=static_cast<uint8_t*>(actor::ClaimLoadJob(io.loader,1,0,id,entry,language,services));
+        if(!job) {
+            // 2a45940 (a RET) would log 5d35238 here.
+            if(reads)enqueue();
+            SubmitReads(state.streaming,services);
+            batchJobs=0;batchBytes=0;
+            job=static_cast<uint8_t*>(actor::ClaimLoadJob(io.loader,0,0,id,entry,language,services));
+            if(!job)break;
+        }
+        if(!AssetTypeMatches(Read<uint32_t>(header,0),entry[0],io.kindTypes))Write<uint32_t>(job,0x10,7);
+        else if(!services.LoadCallback(Read<uint64_t>(state.streaming.b,0x68),job,header,Read<void*>(state.streaming.b,0x70)))
+            Write<uint32_t>(job,0x10,4);
+        else {
+            const uint64_t position=(uint64_t(Read<uint32_t>(row,4))<<32)|Read<uint32_t>(row,8);
+            const int32_t buffers=Read<int32_t>(job,0x24);
+            if(batchJobs+uint32_t(buffers)>0x7e||batchBytes>=0x6400000) {
+                if(reads)enqueue();
+                SubmitReads(state.streaming,services);
+                batchJobs=0;batchBytes=0;
+            } else if(reads+uint32_t(buffers)>=0x100||readBytes>=0x1000000)enqueue();
+            // 307e610 keeps the batch's latest job version here; it only feeds 2a45e70's unused seventh argument.
+            uint32_t offset=0;
+            for(int32_t b=0;b<buffers;++b) {
+                const uint8_t* buffer=Read<const uint8_t*>(job,0x28)+uint64_t(b)*0x18;
+                const uint32_t bytes=Read<uint32_t>(buffer,8);
+                if(!bytes)continue;
+                uint8_t* record=records.data()+uint64_t(reads)*0x48;
+                targets[reads]=job+8;
+                ++reads;readBytes+=bytes;++batchJobs;batchBytes+=bytes;
+                Write(record,0,Read<uint64_t>(buffer,0));
+                Write(record,0x28,position);
+                Write<uint64_t>(record,0x30,offset);
+                Write<uint64_t>(record,0x38,bytes);
+                Write<uint32_t>(record,0x40,buffer[0x10]!=0);
+                offset+=bytes;
+            }
+        }
+        ++finished;
+    }
+    if(batchJobs) {
+        if(reads)enqueue();
+        SubmitReads(state.streaming,services);
+        batchJobs=0;batchBytes=0;
+    }
+    if(finished)actor::PublishLoadJobs(io.loader,finished,services);
+    actor::UnlockLoadJobs(io.loader,services.CurrentThreadId(),services);
+    SubmitReads(state.streaming,services);
+    Write(state.data.b,0xe0,Read<int32_t>(state.data.b,0xe0)-1);
+    SubmitReads(state.streaming,services);
 }
 void ReceiveMessage(uint8_t* message,void* ring,FileSystemServices& services) {
     Write<uint32_t>(message,0x38,0);message[0x4c]=0;Write<uint64_t>(message,0x58,0);Write<uint64_t>(message,0x40,0);

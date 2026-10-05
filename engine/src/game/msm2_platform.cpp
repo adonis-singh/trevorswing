@@ -112,6 +112,7 @@ int64_t PerformanceCounter() {
     clock_gettime(CLOCK_MONOTONIC_RAW,&now);
     return int64_t(now.tv_sec)*10000000+now.tv_nsec/100;
 }
+double PerformanceFrequency() {return 10000000.0;}
 void SelectLanguages(Msm2SettingsHost& host,Msm2FileSystem& fileSystem,Msm2Platform& platform) {
     msm2::assets::InstalledImage& image=host.image();
     auto installed=[&](uint32_t rva) {int32_t v;std::memcpy(&v,image.bytes(rva,4).data(),4);return v;};
