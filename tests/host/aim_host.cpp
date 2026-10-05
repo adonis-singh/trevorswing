@@ -141,6 +141,7 @@ void meleeAir(const char* tuning, const char* graph) {
   Observed observed{seed.pos, seed.vel};
   std::string sequence, last;
   uint32_t windup = 0;
+  float windupTime = 0.0f;
   for (int f = 0; f < 120; ++f) {
     Pad pad;
     if (f >= 5) pad.buttons = Pad::X;
@@ -154,12 +155,15 @@ void meleeAir(const char* tuning, const char* graph) {
     if (last == "melee_air" || last == "swing_kick") {
       const uint32_t cls = anim.heroGraph().Current(0)->cls->hash();
       if (anim.current().clips[0].empty()) fail("melee_air", f, "no baked clip");
-      if (last == "melee_air") windup = cls;
+      if (last == "melee_air") windup = cls, windupTime = anim.heroGraph().LayerTime(0);
       // The kick's class is the melee OnEnter's request (TweakSync +0x150, SwingKick), on the graph from its first
       // frame; the windup's clip does not stay held through the kick.
       else if (cls != 0x932e8f5du) fail("melee_air", f, "swing kick without its graph class: " + sequence);
+      // MeleeAir OnEnter sets layer 0's rate to 1 after JumpOnEnter's 0.001: the windup clip plays.
+      else if (!(windupTime > 0.1f)) fail("melee_air", f, "windup clip held: " + std::to_string(windupTime));
       else {
-        std::printf("melee_air: %s; class %08x, kick class %08x\n", sequence.c_str(), windup, cls);
+        std::printf("melee_air: %s; class %08x played to %.3f s, kick class %08x\n", sequence.c_str(), windup,
+                    windupTime, cls);
         return;
       }
     }

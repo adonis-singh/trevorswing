@@ -83,7 +83,8 @@ HOST_STATE = {"idle_charge_jump": "HeroStateIdleChargeJump", "jump": "HeroStateJ
 MSM2_GROUP = {s: "HeroStateWallCrawl" for s in ("HeroStateWallGrasp", "HeroStateWallCrawlEnter", "HeroStateWallCrawlIdle",
                                              "HeroStateWallCrawlMove", "HeroStateWallCrawlToJump")}
 HOST_VAR = {0x14049A0B: "graph_swing_angle", 0xF8D44865: "graph_lean", 0x31B78A49: "graph_twist",
-            0xFC348363: "graph_flop", 0xE47DA57F: "graph_swing_time"}  # msm2/anim.h kVar*
+            0xFC348363: "graph_flop", 0xE47DA57F: "graph_swing_time",
+            0x9D1AEA3D: "graph_direction_pitch"}  # msm2/anim.h kVar*
 SWING_ANGLE, SWING_TIME = 0x14049A0B, 0xE47DA57F
 PED_ORIGIN = 1.0
 CHANNELS = ["state", "class", "clip", "X", "Lean", "Swing_Angle", "Swing_Time", "position", "height", "velocity",

@@ -59,3 +59,35 @@ pose steps (body joints, entity space) on the same frames:
   placement against GTA's physics step, not animation (handed back as a finding).
 - swing_jump_chain: the GTA run left the offline replay's path (heading 306 vs 266 at 316), so its later frames have
   no native reference in that session.
+
+## 2026-10-05 fixes (merged)
+
+- cf7522061 (E, J): HostSwingKick::animClass() (TweakSync +0x150 of the snapshot); Ported requests it on the hero graph
+  before the kick's vf27, sets the layer-0 rate to the kick's playback rate after each step (vf30's 0x28ce590) and at
+  exit rate 1 + Restart(0) (vf13's ExitAnim). WingsHost gets the glide's own graph calls (graphRequest / graphSpeed /
+  graphVar / graphVarGet / graphInGlide / graphReset / graphPinTag); the stand-ins in wings.cpp are gone, and
+  Ported answers graphPhase / Pending / Blending / NearEnd from the hero graph (LayerTime(0), layer 0 non-empty,
+  Completion().ended bit 0, NearEnd). The snapshot keeps supplying the requested clip's length / ranges / wingsuit
+  vars (one variant per clip in wings.twt); its anim params are no longer read. AnimDriver's onGraph() adds
+  SwingKick, Glide and DodgeToWall (Dodge_ToWall was already requested by HostDodgeToWall, and held the previous
+  clip too). Offline (tse_game on the sessions' invocation.json): air_tricks swing_kick 518 / 547 SwingKick 0x932e8f5d;
+  zip_wings glide 255 Wingsuit_Intro_FromAir, 319 Wingsuit_Fly, 333 Wingsuit_To_Land (MSM2 peter_zip_wings: intro 662,
+  fly 741, to-land 793); glide positions identical to the old replay on all 340 frames. Tests: aim_host melee_air
+  (now also the swing kick on SwingKick: fall@0 melee_air@7 swing_kick@13), groundexit_host wings_land (the glide's
+  classes start with Wingsuit_Intro_FromAir), abilities_wings_host (916 s, pass), swingkick_host, animdriver_host,
+  perch_takeoff_host, cliptags_host pass.
+- 990eb80c0 (J, also slingshot): anim/bake_classes.py bakes Direction_Pitch (graph hash 0x9d1aea3d) as X on its 1-D
+  blend range ends for the 36 classes that blend on it with no other X (Wingsuit_* 0/0.5/1, Slingshot_* charge and
+  jumps, HandPlant_*, WebZip twists / to-perch). The glide moves it 0.5 -> 0.85 (zip_wings replay 256..328); the old
+  bake held 0.5. Installed with claude-dodgeaim's bake from main 61d2ee985 (14:39; wingsuit_fly X 0,0.5,1 Y Lean).
+
+## Found, not fixed (other owners)
+
+- Jump states run no air lean: the host's jump path (AirDriver::motion, not fall_) runs the predictor, JumpVf30 and
+  the lines, not batch A's vf31 0x12dd330. MSM2 (testset.1004-0159/high_swings 209, 367, 455, 746) requests Air_Lean
+  and writes Lean 0.5 at every swing jump; the host leaves Lean at the swing's last value (high_swings 0.73,
+  swing_jump_chain 0.79) through the jump. JumpVf31 assumes vf44 false (true for Fall only as ported), so hosting it
+  for the jump classes needs their vf44.
+- Ped placement shake: drift (GTA's position after its physics step minus the commanded one) in the air varies by
+  0.1..0.5 m frame to frame (high_swings 130..155, swing_launch 144..155) and 0.29..0.47 m in jump_zips 120..170.
+- slingshot 315: a one-frame 0.61 m GTA push of the ped during the ground charge (drift spike).

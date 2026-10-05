@@ -1734,6 +1734,11 @@ void AirDriver::enterWindup(const AirFrame& f) {
     std::memcpy(&d, t_.kind(kJumpMeleeAir).data, sizeof d);
     begin(kJumpMeleeAir, false, f, 0, 0, &d);
     onEnter(d, f);
+    // After HeroStateJump_OnEnter (whose rising entry leaves the clip at rate 0.001), 0x1243181..0x124319b: +0x474
+    // bit 6 cleared and the hero graph's layer 0 at rate 1 (0x28ce590). The processor's vf30 / vf31 are empty
+    // (0x1243be0 / 0x1243bf0).
+    reinterpret_cast<FallProc*>(proc_)->flags474 &= ~0x40;
+    anim_.heroGraph().SetRate(1.0f, 0);
     windup_ = true;
 }
 
