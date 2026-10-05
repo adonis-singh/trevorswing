@@ -37,3 +37,15 @@ longer (0.562 m on 0.819 m legs vs 0.491 m on 0.862 m), so in the leaning crouch
 than Peter's at grip 0 (0.25 vs 0.07 m) and 0.14 m at grip 1. MSM2 runs no hand IK there, so the port has no target to
 solve for; keeping Trevor's hands on the surface would be a retarget contact constraint (like retarget.py's web-hand
 step 6), a separate decision.
+
+## GTA (10-05 11:37-12:33)
+
+- Every GTA boot from 11:32 hung at the Trevor switch (no reply to `state`). The plugin was not the cause: the last-good
+  plugin f1dcf8cf1 (sbs-perch-landing-20261005-103122) hung the same way when rebuilt (perchik-bisect-f1dcf8-20261005-115342).
+  The pack was: trevorswing@class.ycd had grown from 133,077,573 to 143,189,016 bytes, past 128 MiB. claude-dodgeaim
+  split the class dictionary (c4018832d).
+- perchik-perch-20261005-122924 (main c4018832d, peter_fall_landing_perch, the user's lamp post): row 645
+  ledgeperch_idle_x0, rows 646-733 ledgeperch_topointperch (the ray misses on the post), rows 734-757
+  ledgeperch_idle_x10000 (Perch_Grip 1), jump at 758. sbs_host stopped on capture.py's 30 s stop timeout, so there is
+  no render. Frames from the .mkv, contact sheet and note: data/scratch/claude-perchik/out/ (NOTE.txt). On the post the
+  hands are curled in front at about foot height: MSM2's point-perch pose, placed further ahead by the retarget (above).
