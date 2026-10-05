@@ -1,0 +1,123 @@
+# claude-dodgeaim
+
+Workstream: host HeroStateJumpDodge / HeroStateAirDodge, the AimModeIdle aim writer, Fall_ToDive_Slow's clip group, the
+class bake's dictionary split, and the dodge / dismount state oracles that ran 0 cases. Worktree
+data/worktrees/claude-dodgeaim, scratch data/scratch/claude-dodgeaim.
+
+## 2026-10-05 State oracles ran 0 cases
+
+difftest passes `<recordings> <test set>`; state_air_dodge_oracle, state_air_dodge_proc_oracle, state_jump_dodge_oracle,
+state_jump_dodge_proc_oracle, state_jump_dismount_oracle, state_pivot_dismount_oracle and state_jump_camera_oracle read
+their case count from argv[1] (atoi of a path: 0). They read argv[3] now, as the others do. 100,000 cases each (jump
+camera 1,000,000): air_dodge 4.6M checks, air_dodge_proc 1.4M, jump_dodge 10M, jump_dodge_proc 1.4M, jump_dismount
+1.5M, pivot_dismount 2.5M, jump_camera 6.95M, 0 mismatches.
+
+## 2026-10-05 Fall_ToDive_Slow: a clip group, not a nested class
+
+anim/graph_data.py wrote a clip node key that is a group in the clip lookup but also names a class as TSAG kind 2
+("sub-class"), and the port resolved no clip for it. The clip node resolve 0x28dbef0 calls 0x28f87c0, which walks the
+animset stack calling 0x28f70b0 on each animset's clip lookup: 0x308def0 finds the key, entry byte +4 zero is a clip
+(0x28f81d0), anything else a group (record at +0x10). No class lookup on that path. 20 of Peter's keys were affected:
+Fall_ToDive_Slow, Air_Dodge_Counter_Away / _Strafe, Wall_Crack_* (6), React_* (7), WebYank_Intro_2H, WebStrike_Intro,
+WingSuit_WebStrike_Intro, Equip_Suit, Strafe_Idle. graph_data.py writes them as groups (peter 556 groups, 5198 clips;
+miles 677 / 6101); TSAG kind 2 is not written any more and the port's ClipDef::SubClass / Instance::subClass are gone
+(the reader refuses kind 2: regenerate old .tsag files). bake_classes.py takes those groups from the TSAG like every
+other (its animset-entry fallback, variant 0, is gone).
+
+Tests (staged data): graph_select_oracle 29.4M checks 0, graph_query_oracle 5.15M 0, instance_param_oracle 0,
+clip_events_test PASS with the new pinned counts and digests (peter 8614 sound / 4333 foot, digest ef962193f3bae7ba;
+miles 10166 / 4761, 630d402b2cee50ea: the 57 group member clips' payloads), anim_initanim PASS (34 sessions, 1260
+checks), animgraph: entity joints 18140/18416 bit-exact (head 18130/18416), every other line as on head.
+
+## 2026-10-05 The class bake in several dictionaries; all aim grids baked
+
+CodeWalker's ResourceBuilder.Build failed on one 8427-clip dictionary: ResourceBuilder.cs:596 reads the system stream
+into a buffer sized by its page flags, which describe fewer pages than the blocks fill. anim/bake_classes.py now fills
+dictionaries trevorswing@class0, 1, ... in class order, a new one when the next class would take the current one past
+DICT_FRAMES (250,000 frames; the last single dictionary held 270k), and builds each as soon as it is full (memory stays
+one dictionary's). peter_clips.tsv gets an 11th column, the class's dictionary. The aim grid is no longer limited to
+AimModeIdle and the web zips: every class whose 1-D blend input (or select) is Aim_Horizontal, or whose blend input or
+clip phase is Aim_Vertical, is baked on its grid (43 classes: idles, perches, slings, Dual_Aim_*, crawl aims, ...).
+
+Plugin: ClipPlay carries its dictionary; AnimDriver's slots carry dictionary and clip; ClipSink::playBlend takes a
+dictionary per clip (TASK_SCRIPTED_ANIMATION's ANIM_DATA has one per priority); AnimDriver::load requests
+trevorswing@land and every dictionary peter_clips.tsv names (GraphSwingAnim::bakedDicts). main.cpp's anim_blend probe
+passes its one dictionary three times.
+
+Result: 800 classes, 9438 clips in 3 dictionaries (145, 134, 126 MB). Regenerate (outputs under data/ are gitignored):
+```
+data/venv/bin/python anim/graph_data.py peter          # data/anim/graph/peter.tsag (seconds)
+data/venv/bin/python anim/graph_data.py miles
+data/venv/bin/python anim/bake_classes.py               # ~10 min: data/anim/ycd/trevorswing@class<n>.ycd,
+                                                        # data/anim/graph/peter_clips.tsv, data/engine/cache/clips.tsc
+```
+bake_classes.py takes an optional data directory (it reads <dir>/anim/graph/peter.tsag and writes under <dir>), used
+to stage the bake in data/scratch/claude-dodgeaim/stage before installing it. Not checked in a game (no game runs):
+whether GTA streams three ~135 MB clip dictionaries at once where it streamed one of 141 MB.
+
+## 2026-10-05 The AimModeIdle aim: AimAngleGeneratorLocal's source 0x40
+
+Who writes Aim_Horizontal / Aim_Vertical in AimModeIdle: HeroStateIdle vf28 0x13615e0 (AimModeIdle keeps Idle's slot;
+ported IdleProcLook, hosted in HostGround) on the driver's look message 0x3cb31d7d / 0x3ecc7218, which IdleDriverPhaseB
+fills from AimAngleGeneratorLocal [cache+0x118] (HostAim). On the host the graph already held them (Aim_Horizontal 0.5,
+Aim_Vertical 0.529 in aim_host's AimModeIdle: the camera look), but HostAim declined source 0x40: in aim mode
+0xf68eb0 takes, before the stick and camera sources, [cache+0x128]'s aim point while its type +0x68 is 1 or 2
+(0x10481a0's aim target, else 0x1048750(m, &p, 0)). That point is the aim manager's camera view collision, record 0 of
+five at +0x90 ("RequestCameraViewColl", HeroViewCollData, 0x40 each): batch 0x104cae0 (ClassInfo +0x28) requests a ray
+and a 0.06 m sweep along the camera's forward turned by the record's pitch about the camera's right axis (0x1049bd0,
+ends 0x10487f0: from where that line passes the hero, 0.35 m short, 256 m long without a weapon), batch 0x104da90
+(+0x10) turns the finished results into the point (0x104a090: the hit projected onto the camera ray, or 256 m along it).
+
+Ported (msm2/aim_view.h, port/aimmode/view.cpp): 0x10487f0's geometry (ViewRay, ViewRange), 0x1049bd0 (ViewCollRequest),
+0x104a090 (ViewCollResult), 0x1048750 (ViewPoint), the activation's record words (ViewCollActivate in
+AimManagerActivate). Exe oracle `aim_view_oracle` (tests/aim): 0x10487f0 / 0x1049bd0 / 0x104a090 / 0x1048750 from the
+exe with QuatFromAxisAngle, RotateVector, 0x30d4560 and 0x185a9a0 real, the camera, IsA, handle table, collision
+filter builders, Coll_IssueRay / Sweep, query state, Coll_GetResult and CollResult_* stubbed: 200,000 cases (59,865
+with a weapon, 29,928 not done, 118,561 hits, 102,079 with an entity), 2,200,000 checks, 0 mismatches. Mutants 7/10
+killed; the 3 survivors are commutative swaps (two) and `<` vs `<=` at exactly 1e-15.
+
+Hosted: HostAimManager runs record 0 after the update (result, then request) on the host camera and the hero
+transform, the queries on the World (GTA ray / sweep). HostAim's source 0x40 takes HostAimManager::viewPoint(0) in aim
+types 1 / 2; the stick source's gates read the aim type and HeroMacroState +0x4c & 0x100000. Not MSM2, named
+(aimmanager.h, aim.h): the queries finish at the next frame's result and the batch order +0x00 / +0x10 / +0x28 is
+assumed (neither recorded); a GTA hit has no MSM2 entity, hit flags or material (0, 0: no hosted reader); records 1..4
+do not run (viewPoint throws for modes 1..4); 0x10481a0 finds no target (no MSM2 targets in Los Santos). Shared-file
+hunks: msm2/aim_manager.h (+0x90 records), port/aimmode/manager.cpp (activation), aim.h / aim.cpp (constructor takes the
+manager and the macro), aimmanager.h / .cpp, ported.cpp (member order, the frame's camera / hero / world), the tests
+constructing HostAim (ground_host, beam_host, melee_land_host, run_host, wallcrawl_host, dodge_binding) and their
+CMakeLists (aimmanager.cpp next to aim.cpp).
+
+Host test aim_host aim_view (new): AimModeIdle with LT held, the right stick turning the camera: the graph's
+Aim_Horizontal leaves the centre with the camera, Aim_Vertical follows its pitch, and the baked grid weights put the
+pose at the graph's values every frame. Needs a recorded check: aim_mode.spec's next test set with the record 0 words
+(+0x90..+0xd0) dumped at aimm_upd would compare the host's point with MSM2's.
+
+## 2026-10-05 HeroStateJumpDodge off a wall: TM +0x158 0x1108580 ported
+
+HeroTransitionManager vf43 0x1108580 (DodgeToWall's jump press, type 0x21; the wall crawl grasp's, 0x23 with request
++0xa4 bit 6): not a TransitionJump call but its own JumpDodge request: entry 0x1086810(mgr, 0x21) for both types
+(enabled), SwingJumpData for the type, speed (Ramp(stick, 0, 0.9) between MinForwardStickSpeed and BaseTranslationDistance) / (TimeToFall + TimeToPeak),
+the wall normal flattened (NormXZ_MaxZ0X), consume the jump press unless +0xe38. Ported `TransitionJumpDodgeOffWall`
+(port/state/transition_jump.cpp); exe oracle in state_transition_jump_oracle (0x1086810 stubbed, the rest as for
+0x1105420): 200,000 cases, 61,740 requests, 0 mismatches (the oracle 1,400,000 checks with 0x1105420 / 0x1105fe0).
+Not wired into HostDodgeToWall: its next call, SwingJumpFill's 0xf3c0d0(actor, 0x21), has no host config (below), so
+the host still throws at the same decision (the jump press with the wall entry enabled).
+
+### What hosting HeroStateJumpDodge / HeroStateAirDodge still needs (not done)
+
+The states themselves are ported and exe-oracled (driver, processor, the `jd` / `ad` motion branches); the host has
+the TraversalDodge path only through AirDodgeBinding, which no plugin provides (B is GTA's cancel on the host:
+Ported::step o.cancelled). Missing, each needing its own port and recorded evidence:
+- the JumpDodge / AirDodge driver and processor images: tools/airtuning.py kinds. testset/air_dodge holds one
+  JumpDodge entry (type 0x22) and four AirDodge entries (type 0x24), with drv dumps of 0x3c0 bytes (the drivers are
+  0x3e0 / 0x3d8); DodgeToWall's type 0x21 is not recorded (the wall jump off DodgeToWall never happened in a take).
+- 0xf3c0d0 / 0xf3c610 for the dodge jump types (SwingJumpFill's MotionConfig): HeroTraversalConfig fields airtuning
+  does not export.
+- [cache+0x228] (0x1053810 start, 0x1053150 the vertical offset JumpDodge vf60 adds, 0x10537b0 stop) and the
+  CeilingCushioner (0xafa480 / 0xafa230 / 0xafa4a0): the swing kick host stands both in by recorded zeros
+  (swingkick.cpp); the dodges start them, so their motion depends on them. Not recorded for dodges (union.spec hooks
+  1053150 / afa230 only under the kick's callers).
+- HeroDodgeManager state: 0x1086c10(mgr) +0x128 (JumpDodge OnEnter), Continue / Start's actor, cooldown and event
+  services (AirDodgeBinding's DodgeStartEnv: cooldown component 0xc205e40, damage immunity 0x108a410, ...).
+- HeroStateJumpDodgeLand in HostGround (ported Idle-derived callbacks, state_jump_dodge_land.h).
+- The dodge button: B cancels the hosted traversal; a dodge needs another cancel binding (a user decision).

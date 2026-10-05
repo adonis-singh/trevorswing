@@ -211,4 +211,37 @@ bool TransitionJump(TransitionManager& tm, float window, const Vec3* dir, uint8_
   return true;
 }
 
+bool TransitionJumpDodgeOffWall(const TransitionManager& tm, const Vec3& normal, uint32_t type, float window,
+                                bool force, uint32_t typeId, JumpDodgeOffWallEnv& env) {
+  if (!force) {
+    if (tm.f7c0 >> 5 & 1) return false;
+    if (!(tm.f7d0 >> 14 & 1) && sf(-0.5f) > sf(normal.y)) return false;
+    if (!env.Pressed(window)) return false;
+  }
+  const DodgeJumpEntry* e = env.DataOf(0x21);  // the wall entry for either type
+  if (!e || !e->isEnabled) return false;
+  const SwingJumpData s = SwingJumpFill(type, 0.0f, env);
+  // The distance from the stick (0.9 full) between MinForwardStickSpeed and BaseTranslationDistance, over the jump.
+  const sf t = Ramp(tm.f7d4, 0.0f, FloatFromBits(0x3f666666));  // .rdata 0x53059a8
+  const sf time = sf(e->timeToFall) + e->timeToPeak;
+  const sf speed = (t * (sf(e->baseTranslationDistance) - e->minForwardStickSpeed) + e->minForwardStickSpeed) / time;
+  const XZ h = NormXZ_MaxZ0X(normal.x, normal.z);
+  FallData j = JumpDataBase(typeId);  // 0x12e10f0: then +0x9c..+0xa3 and +0xa4 zero, size 0xa5
+  j.size = 0xa5;
+  j.flags |= 1;
+  j.dir = abilities::JumpDataDirection({float(h.x), 0.0f, float(h.z)}, {0.0f, 1.0f, 0.0f});
+  j.f74 = 1.0f;
+  SetJumpType(j, type);
+  j.anim = s.anim;
+  j.vy = s.f14;
+  j.hspeed = float(speed);
+  j.gravity = s.gravity;
+  j.jumpGravity = s.jumpGravity;
+  JumpDodgeRequest r = RequestOf(j);
+  if (type == 0x23) r.flags |= 0x40;
+  if (!env.Request(r)) return false;
+  if (!env.InputHeld()) env.Consume();
+  return true;
+}
+
 }  // namespace msm2::state

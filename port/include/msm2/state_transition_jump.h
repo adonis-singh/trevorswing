@@ -159,4 +159,18 @@ bool TransitionJump(TransitionManager& tm, float window, const Vec3* dir, uint8_
                     const SwingJumpData* data, const void* entity, float minTime, int32_t type,
                     const TransitionJumpWorld& w, TransitionJumpEnv& env);
 
+// HeroTransitionManager vf43 0x1108580 (TM +0x158): HeroStateJumpDodge away from a wall, requested by
+// HeroStateDodgeToWall (type 0x21) and the wall crawl's grasp (0x23, request +0xa4 bit 6). The jump press and the
+// wall normal's slope are skipped with `force`.
+struct JumpDodgeOffWallEnv : SwingJumpFillEnv {
+  virtual bool Pressed(float window) = 0;                    // 0x1056720([tm+0x60], 0xd69724b0, window, 0, 0)
+  virtual const DodgeJumpEntry* DataOf(uint32_t type) = 0;   // 0x1086810([[tm+0x658]+0x168], 0x21)
+  virtual bool Request(const JumpDodgeRequest& r) = 0;       // [tm+0x50] vf+0x50(0xb2464b0, &r)
+  virtual bool InputHeld() = 0;                              // [tm+0x50] byte +0xe38
+  virtual void Consume() = 0;                                // 0x1056b90([tm+0x60], 0xd69724b0, 0.0, 0, 0)
+};
+// 0x1108580(tm, &normal, type, window, force). typeId: global 0xb24652c.
+bool TransitionJumpDodgeOffWall(const TransitionManager& tm, const Vec3& normal, uint32_t type, float window,
+                                bool force, uint32_t typeId, JumpDodgeOffWallEnv& env);
+
 }  // namespace msm2::state

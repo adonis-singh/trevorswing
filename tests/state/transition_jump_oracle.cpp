@@ -1,5 +1,5 @@
-// Oracle test of HeroTransitionManager vf28 TransitionJump 0x1105420 and vf29 TransitionSplineDodge 0x1105fe0
-// (port/state/transition_jump.cpp) on random transition manager fields, flags, types, directions, dodge entries, mover
+// Oracle test of HeroTransitionManager vf28 TransitionJump 0x1105420, vf29 TransitionSplineDodge 0x1105fe0 and vf43
+// TransitionJumpDodgeOffWall 0x1108580 (port/state/transition_jump.cpp) on random transition manager fields, flags, types, directions, dodge entries, mover
 // and tracker fields and callee answers. The original runs from Spider-Man2.exe with vf29, the dodge manager reads
 // 0x1087f60 / 0x10882a0, 0x4c1790, the request constructors 0x12e10f0 / 0x12beaa0 / 0x1317c20, JumpData_SetDirection /
 // SetType, SwingJumpData_Ctor and 0xf3ba60's anim switch real; every other callee is a logging stub (input, the dodge
@@ -62,7 +62,7 @@ struct Ctx {
   uint64_t volHandle;
   float stick, grav, pathT;
   Vec3 hint[2], entPos, actorPos, tangent, dirOut, mv;
-  bool passDir;
+  bool passDir, dataNull;
   const void* tmVt[0x100] = {};
   const void* ssmVt[0x20] = {};
   const void* moverVt[0x20] = {};
@@ -193,7 +193,31 @@ struct Port final : TransitionJumpEnv {
   void Consume() override { call(0, kConsume), val(0, 0x5f911068u), val(0, 0.0f), val(0, 0u), val(0, uint8_t(0)); }
 };
 
+// 0x1108580's callees as the port calls them.
+struct OffWall final : JumpDodgeOffWallEnv {
+  Port& p;
+  explicit OffWall(Port& port) : p(port) {}
+  JumpMotionConfig MotionConfig(uint32_t type) override { return p.MotionConfig(type); }
+  float StickInput() override { return p.StickInput(); }
+  uint32_t TraversalAnim(uint32_t off) override { return p.TraversalAnim(off); }
+  bool OverrideAnim(uint32_t* anim) override { return p.OverrideAnim(anim); }
+  float HeroGravity() override { return p.HeroGravity(); }
+  bool Pressed(float window) override { return p.Pressed(0xd69724b0, window); }
+  const DodgeJumpEntry* DataOf(uint32_t type) override {
+    call(0, kEntry), val(0, int32_t(type));
+    return c.dataNull ? nullptr : reinterpret_cast<const DodgeJumpEntry*>(entryOf(int32_t(type)));
+  }
+  bool Request(const JumpDodgeRequest& r) override { return logRequest(0, 0xb2464b0, &r), c.ok; }
+  bool InputHeld() override { return c.ssm[0xe38]; }
+  void Consume() override { call(0, kConsume), val(0, 0xd69724b0u), val(0, 0.0f), val(0, 0u), val(0, uint8_t(0)); }
+};
+
 // The original's side.
+MSABI const void* s_dataOf(void* mgr, int32_t type) {
+  need(mgr == c.dodgeMgr);
+  call(1, kEntry), val(1, type);
+  return c.dataNull ? nullptr : entryOf(type);
+}
 MSABI void* s_comp(void* list, const void* cls) {
   need(list == c.actor + 0x80 || list == c.actor + 0x58);
   const uint32_t k = uint32_t((const uint8_t*)cls - c.base);
@@ -364,6 +388,7 @@ void randomize(Rng& r, ts::Oracle& o, SwingJumpData& data) {
     put(e + 0xb4, r.chance(50) ? 0.0f : val(r, -0.5f, 1));
     put(e + 0xb8, val(r, 0, 1));
     put(e + 0xc4, val(r, 0, 20));
+    put(e + 0xc8, val(r, 0, 1));
     c.cls[i] = r.chance(45) ? 0xc5043bf2u : r.chance(80) ? 0xd92af381u : uint32_t(r.next());
   }
   // Answers.
@@ -526,5 +551,30 @@ int main(int argc, char** argv) {
   }
   put64(c.cache + 0x250, c.tracker);
   std::fprintf(stderr, "0x1105fe0: %d cases, %d requests granted\n", n, n_spline);
+
+  o.exe.patch_jump(0x1086810, (const void*)&s_dataOf);
+  auto o_offWall = o.fn<MSABI bool (*)(void*, const Vec3*, uint32_t, float, uint8_t)>(0x1108580);
+  int n_wall = 0;
+  for (int i = 0; i < n; ++i) {
+    SwingJumpData data;
+    randomize(r, o, data);
+    put<uint32_t>(c.tm + 0x7c0, r.chance(85) ? 0u : uint32_t(r.next()));
+    put<uint32_t>(c.tm + 0x7d0, r.chance(70) ? 0u : uint32_t(r.next()));
+    c.dataNull = r.chance(10);
+    const Vec3 normal = r.chance(80) ? unit(r) : rvec(r, 1);
+    const uint32_t type = r.chance(45) ? 0x21u : r.chance(80) ? 0x23u : uint32_t(r.next() % 0x40);
+    const float window = r.chance(70) ? 0.2f : r.uni(0, 1);
+    const uint8_t force = uint8_t(r.chance(20));
+    for (int who = 0; who < 2; ++who) c.log[who].clear();
+    const bool want = o_offWall(c.tm, &normal, type, window, force);
+    static Port port;
+    OffWall env(port);
+    const bool got = TransitionJumpDodgeOffWall(*reinterpret_cast<const TransitionManager*>(c.tm), normal, type, window,
+                                                force != 0, w.jumpDodgeTypeId, env);
+    k.eq_u32(got, want, "0x1108580 result", i);
+    k.eq_bytes(c.log[0], c.log[1], "0x1108580 calls", i);
+    n_wall += want;
+  }
+  std::fprintf(stderr, "0x1108580: %d cases, %d requests granted\n", n, n_wall);
   return k.report();
 }
