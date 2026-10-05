@@ -70,6 +70,7 @@ enum : uint32_t {
     kJumpCrawlPerch = 0x19,
     kJumpPerch = 0x1c,
     kJumpPointLaunch = 0x2c,
+    kJumpHandspring = 0x33,
     kJumpAirTrick = 0x38,
     kJumpMeleeAir = 0x39
 };
@@ -87,7 +88,8 @@ struct AirTuning {
         alignas(16) uint8_t proc[0x4e8];
     };
     Kind swingJump, jump, fall, launchJump, pointLaunchJump, airTrick, wallJump, overLedge, wallAttach, meleeAir,
-        sprintJump, standJump, perchJump, parkourLaunch, ledgeDown, ledgeHandPlant, ledgeStepDown, crawlPerchJump;
+        sprintJump, standJump, perchJump, parkourLaunch, ledgeDown, ledgeHandPlant, ledgeStepDown, crawlPerchJump,
+        handspringJump;
     float stickMin, stickDeadzone, ceilMargin, cfg1fe0;
     msm2::state::FallDiveConfig dive;
     float divePad;
@@ -103,8 +105,10 @@ struct AirTuning {
     msm2::state::SprintMomentumConfig sprintMomentum;  // HeroTraversalConfig +0x1cc0 (SprintJumpMomentum)
     float sprintAngleMax, sprintMoveStart;              // +0x1cd0, +0x1cd4
     float diveImpactTime;  // +0x1ce0 DiveImpact.DiveImpactTime: a longer dive lands hard (FallLanding)
+    msm2::state::JumpMotionConfig handspringMotion;  // 0xf3c0d0(actor, 0x33): HeroTraversalConfig +0x990
+    msm2::state::GroundJumpSpeed handspringSpeed;    // 0xf3c610(actor, 0x33): +0x1b80
     alignas(16) uint8_t mover[0x690];
-    // tools/airdive_tuning.py snapshot (.tad next to the .tsair16).
+    // tools/airdive_tuning.py snapshot (.tad next to the .tsair17).
     struct Dive {
         msm2::abilities::SwingFailDiveData cfg;  // HeroTraversalConfig +0x7b0
         uint32_t requestType;  // .data 0xb24286c
