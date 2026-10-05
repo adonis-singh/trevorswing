@@ -346,7 +346,9 @@ turn before a ledge drop (PivotDismountRequest, state_jump_down.h). Processor On
 +0x100 dir, +0x10c pivot, +0x110 anim; mover +0x154 |= 1 and +0x77c |= 0xa0 (root motion; not null-checked);
 graph variable 0x995ee29c = pivot; AnimGraph_Request(anim, -1); +0x114 = the clip has an entity; clip rate as
 JumpDismount's (1 without the graph state entity); HeroState_SetProcFlags(1); 0xfbadc0([cache+0x1f0]). OnExit
-0x12f6520 clears the mover bits and calls 0xfbad50. Driver OnEnter 0x12f6730: +0x140 the actor transform, +0x180 dir,
+0x12f6520 clears the mover bits and calls 0xfbad50. The processor batch 0x12f65c0 (one processor: 0x12f66e0) sets the
+layer 0 rate to 1 for each processor with +0x25 bit 0 set and bit 1 clear, every frame after the graph advance, so a
+rate 0 from OnEnter (the previous clip mid-play) holds the clip only on the entry frame. Driver OnEnter 0x12f6730: +0x140 the actor transform, +0x180 dir,
 +0x18c -1, +0x190 dist, +0x194 run, +0x195 mount, motion classes HeroSimpleMotionUpdate/Action, [cache+0x108] +0x80 =
 1 and +0x84 = 2, [cache+0xd8] +0x744 |= 0x45, 0x10a3140([cache+0x240]). CheckTransitions 0x12f6830: TM vf47 leaves;
 once the clip is done (not playing, or time >= +0x18c) TM vf223(0x85a6f299) or vf224 leave, else

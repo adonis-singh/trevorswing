@@ -9,7 +9,7 @@ plugin `swing_enter_jump`). Scratch: data/scratch/claude-perch/.
 - Merged/queued: the side exits (0x1204be0, TM vf99 0x1113e10, TM vf104 0x1114df0) ported with the exe oracle
   `state_beam_side_oracle` and hosted (HostBeam -> BeamHost -> Ported::perchSideExit); `beam_host` side / drop
   scenarios; `perch_takeoff_host` (whole traversal, Seed::perch, box world).
-- Open: HostPivotDismount from a perch stalls (rate 0, see below); BeamHop 0x12045f0 / HeroStateBeamHop, NextBeam
+- Open: BeamHop 0x12045f0 / HeroStateBeamHop, NextBeam
   0x1203f70, BeamIdle vfa0 0x12089a0, BeamEnter, FlyToPerch not ported (none taken on the 34-session set); the perched
   start's time-dependent BeamIdle fields (below) are not seeded from the recording.
 - No game lock held.
@@ -44,7 +44,7 @@ the hero): jump (A on 30-31) jumps on frame 32 with request type 0x1c / +0x94 0,
 (RT + forward from 30) jumps on frame 30 with type 2 / +0x94 0x20, peter_ground's request; drop (RT + stick sideways)
 enters pivot_dismount on frame 38.
 
-Finding (not fixed, not mine): HostPivotDismount from a perch stalls. PivotDismountProcOnEnter's rate is
+Finding (fixed in claude-pivot: the missing processor batch 0x12f65c0, not the entity): HostPivotDismount from a perch stalls. PivotDismountProcOnEnter's rate is
 GraphStateRate(graph state entity, dt); the host answers the entity with layer 0's current instance
 (pivot_dismount.cpp ProcCalls::Entity), here BeamIdle's looping 0x90f34330 mid-loop, so the rate is 0 and the pivot
 clip 0x8741b81b never advances (52 frames at t 0). MSM2's 0x28b6720(0xba9da60, Handle_Get([cache+0x50]+0x70)) is not

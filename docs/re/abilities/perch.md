@@ -592,9 +592,9 @@ with more than 1.5 m ahead do not; 1,417 ask vf104 then vf99 once the button is 
 path 4528, a street plane 20 m below, camera along the hero, 30 Hz): A on frames 30-31 jumps on frame 32 with the
 request type 0x1c / +0x94 0 (the ten Peter openings' request), RT + forward from frame 30 takes the side exit and TM
 vf102's type-2 jump on frame 30 (+0x94 0x20, peter_ground's request), RT + the stick toward the side enters
-HeroStateParkourPivotToDismountJump on frame 38 through vf99. That pivot then stays at its clip's time 0: the
-processor's GraphStateRate reads layer 0's instance as the graph state entity (HostPivotDismount), BeamIdle's looping
-clip mid-loop, so the rate is 0; MSM2's entity for a perch drop is not recorded.
+HeroStateParkourPivotToDismountJump on frame 38 through vf99, and the jump on frame 45. OnEnter's rate is 0 there
+(BeamIdle's loop mid-clip), as MSM2's from BeamIdle (swing_hang 8510); the processor batch 0x12f65c0 sets it back to 1
+(docs/log/claude-pivot.md).
 
 ## Not ported
 
