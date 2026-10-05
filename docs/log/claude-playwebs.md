@@ -31,19 +31,25 @@ does not eat it, and play1 has no Triangle press while GTA had the ped (0 presse
 
 - Coverage guard: one exit, frame 93398 at x = -1100 (west edge of the engine cache, Del Perro), correct.
 
-## Other
+## Wall run stop at the top of a low wall (host bug, fixed in 0af8a3f58)
 
-- tse_game segfault (offline replay of play1 rows 7727+, ground wall-crawl entry): GtaCameraWorld::controller from
-  HostWallCrawl enterRequested -> CameraEnter. Not reproduced in GTA.
+- play1 75594-75666, rooftop -191,-594,49, five times: jump + RT into a wall, wall run 2.5 m up, then 0.6 s still at
+  zero velocity (graph 0x2f0e6f14 = HeroStateWallRunIdle's up clip), then a fall when RT was let go.
+- MSM2: the wall run requests HeroStateWallRunIdle when the wall top is within 2.5 m (docs/re/wallrun.md step 12).
+  In Idle, holding RT with the stick into the wall does not run up again (ReEnter refuses the up direction within
+  2.3 m of the top), so the stop while RT is held is MSM2's. Letting go of RT tries TransitionWallCrawl from 0.75 m
+  above the point (onto the wall top) before the fall.
+- Host: Idle's TransitionWallCrawl returned false, so the release always fell. It now goes to HeroStateWallRunToWallCrawl
+  through the same HTM +0x520 hook as the running wall run. tse_game replay of rows 8000-8300: Idle, then crawl on
+  the release (frame 179). Idle has no MSM2 recording (only the exe oracle); why the wall run took Idle there and not
+  TopMount (MSM2 tries TopMount for tops under 6 m first) is not checked.
 
-## Web wings feel: "couldn't go up even with plenty of speed" (play1's 5 glides)
+## tse_game / GTA segfault on a ground wall crawl entry (host bug, fixed in 73ff9a040)
 
-- Pitch sign is right: stick back (ly -1) climbs, forward dives. 71852: entry 66 m/s, ly -1 -> vz +4 to +42 m/s while
-  speed drops to 28 (speed into height); 70285 the same. Triangle and ly come through GTA's controls unchanged (ly =
-  -INPUT_MOVE_UD, GTA's 0.25 dead zone undone in input.cpp).
-- What reads as "no climb": control authority after deploy ramps from 0 at 0.66 s to full at 1.5 s in state (setup
-  config S +0x148/+0x14c, 0.85/2.0 in the alternate mode; wings.twt from the MSM2 recordings). 67490 (62 m/s): ly -1
-  from the deploy, no climb for ~0.7 s, then +5 m/s. At 25-28 m/s (73008, 69436) a pull-up only slows the sink.
-  This is MSM2's driver as recorded (abilities_wings_host exact on 403k checks with recorded axes).
-- Perks: the selected set is the recorded Peter save's: WingsuitLift (lift x1.0 instead of 0.85), WingsuitDiveBoost,
-  WingsuitSteering; WingsuitDrag is not in it (drag x1.15 instead of 1.0). `perks save,WingsuitDrag` would add it.
+- GtaCameraWorld::controller read CameraHero.tracker == null: the crawl's OnEnter camera cut runs before the
+  traversal's first camera frame, and CameraHero was only set by a camera frame. GTA hits it when the first entry after
+  boot or after a fatal hand-back (Host::recover rebuilds the traversal) is a ground wall crawl (walking into a wall).
+  A segfault is not a C++ exception, so in GTA it is a crash, not a hand-back. Later entries read the previous
+  traversal's stale hero instead.
+- Fix: placeCamera (every hand-over from GTA) sets the camera's hero for the current pose. The play1 rows 7727+ replay
+  now runs; the idle+slingshot replay is byte-identical.
