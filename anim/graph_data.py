@@ -95,6 +95,9 @@ EVENT_TYPES = {
     0x1F2F2BEA,  # AllowRunTransitionEvent, native AnimMotion/RollLand run subscription (0x12c5b50)
     0xDAEC0B0D,  # AllowSpeedTransitionEvent, JumpLand's motion prologue range (+0x368, 0x12e6c60)
     0x36671470,  # AllowStopTurnEvent, JumpLand's motion prologue range and its subscription (0x12e6e50)
+    0x737A70AB,  # AnimMeleeDamageEvent, HeroStateMeleeAirLocal vf39 0x1244e60 (the clip end)
+    0x5C8C0EC0,  # SyncedAnimImpactEvent, vf39's clip end without a damage range
+    0x34D4F71D,  # MeleeAirFallNoTargetEvent, vf39's fall time without a target
     0x3BFF28C9,  # AllowEarlyTransitionEvent
     0xA959982C,  # SwingAllowKickEvent
     0xBE47E933,  # SwingAllowFlopEvent
