@@ -23,6 +23,7 @@ Not generated, following MSM2 (s3, s5): ordinary street lights and traffic signa
 """
 import json
 import re
+import sys
 
 import numpy as np
 from scipy import ndimage
@@ -299,9 +300,9 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     vols, T, info = generate()
     arrays = dict(
-        transform=np.array([v["transform"] for v in vols], np.float32),
-        half_extents=np.array([v["half_extents"] for v in vols], np.float32),
-        center=np.array([v["center"] for v in vols], np.float32),
+        transform=np.array([v["transform"] for v in vols], np.float32).reshape(-1, 4, 4),
+        half_extents=np.array([v["half_extents"] for v in vols], np.float32).reshape(-1, 3),
+        center=np.array([v["center"] for v in vols], np.float32).reshape(-1, 3),
         radius=np.array([v["radius"] for v in vols], np.float32),
         u0=np.ones(len(vols), np.uint32),
         flags=np.array([v["flags"] for v in vols], np.uint32),
@@ -309,6 +310,8 @@ def main():
         label_names=np.array(LABELS),
     )
     np.savez_compressed(OUT / "gta_swing_volumes_v1.npz", **arrays)
+    if sys.argv[1:] == ["npz"]:  # a whole-map tile (run_world.sh): merge_world.py writes the runtime file
+        return
     runtime.write(OUT / "gta_swing_volumes_v1.tsvol", arrays["transform"], arrays["half_extents"], arrays["flags"], arrays["label"])
     check = runtime.validate(OUT / "gta_swing_volumes_v1.tsvol", OUT / "gta_swing_volumes_v1.npz")
     stats = {"total": len(vols), **{k: int((arrays["label"] == i).sum()) for i, k in enumerate(LABELS)},

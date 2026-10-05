@@ -1418,7 +1418,8 @@ extern "C" __declspec(dllexport) void core_init() {
             std::replace(p.begin(), p.end(), '/', '\\');
             return p;
         };
-        g_host.init(winPath("TREVORSWING_VOLUMES"), winPath("TREVORSWING_TUNING"), winPath("TREVORSWING_ANIMGRAPH"),
+        g_host.init(winPath("TREVORSWING_VOLUMES"), winPath("TREVORSWING_LEDGEPATHS"), winPath("TREVORSWING_TUNING"),
+                    winPath("TREVORSWING_ANIMGRAPH"),
                     winPath("TREVORSWING_ENGINE_CACHE"), winPath("TREVORSWING_IPL"), winPath("TREVORSWING_MSM2"));
     } catch (const std::exception& e) {
         reply(0, "evt", std::string("init_error ") + e.what());

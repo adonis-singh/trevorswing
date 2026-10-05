@@ -21,15 +21,15 @@ tile() {  # tile <x> <y>: the tile [x, x + 1500) x [y, y + 1500), on the 3 cores
     local cpus="$((slot * 3))-$((slot * 3 + 2))"
     (
         export TS_GTA_DATA="$d" OMP_NUM_THREADS=3 OPENBLAS_NUM_THREADS=3
-        run() { taskset -c "$cpus" nice -n 10 "$@" >> "$d/log" 2>&1; }
+        run() { taskset -c "$cpus" nice -n 10 "$@" >> "$d/log" 2>&1 || exit 1; }
         cd "$HERE"
         run dotnet cwextract/bin/Release/net10.0/cwextract.dll "$GTA" "$d/collision" "${r[@]}" 3.0
         run dotnet cwextract/bin/Release/net10.0/cwextract.dll "$GTA" "$d/collision_props" "${r[@]}" 0.3
         run .venv/bin/python render.py heightmap
         run .venv/bin/python features.py
-        run .venv/bin/python gen_volumes_v1.py
+        run .venv/bin/python gen_volumes_v1.py npz
         run .venv/bin/python candidates.py
-        run .venv/bin/python gen_ledgepaths.py
+        run .venv/bin/python gen_ledgepaths.py npz
         command rm -rf "$d/collision" "$d/collision_props" "$d/features"
         touch "$d/done"
     ) || echo "${x}_${y}" >> "$W/failed.txt"

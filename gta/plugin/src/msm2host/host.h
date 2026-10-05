@@ -62,8 +62,9 @@ struct WallRunSeed {
 
 class Host {
 public:
-    void init(const std::string& volumesPath, const std::string& tuningPath, const std::string& animGraphDir,
-              const std::string& engineCacheDir, const std::string& iplActive, const std::string& msm2Dir);
+    void init(const std::string& volumesPath, const std::string& ledgePathsPath, const std::string& tuningPath,
+              const std::string& animGraphDir, const std::string& engineCacheDir, const std::string& iplActive,
+              const std::string& msm2Dir);
     void tick();
     void shutdown();
     // Enter traversal mode now (scripted start, as MSM2's 0x113f010), optionally seeding this velocity (GTA space),
@@ -129,7 +130,7 @@ private:
     // coords + velocity set falls about 0.5 m/s short horizontally while the ped is on foot (IS_ENTITY_IN_AIR 0),
     // and taking that back compounds it (velprobe3-20261002-000942, sbs-20261002-001526).
     Observed state_{};
-    std::string tuningPath_;
+    std::string tuningPath_, ledgePathsPath_;
     std::unique_ptr<GraphSwingAnim> swingAnim_;
     std::unique_ptr<Traversal> trav_;
     std::unique_ptr<WebDrawer> web_;
