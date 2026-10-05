@@ -17,7 +17,7 @@ from shapely.geometry import MultiPoint
 
 import gta_collision as gc
 
-OUT = gc.REPO / "data" / "gta" / "features"
+OUT = gc.DATA / "features"
 WELD = 0.02          # m, vertex weld grid
 UP_NZ = 0.85         # face normal z for walkable tops
 WALL_NZ = 0.3        # |normal z| below this = wall

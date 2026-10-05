@@ -79,9 +79,9 @@ sys.path.insert(0, str(REPO / "assets"))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "msm2"))
 from msm2lib.core import crc64_path  # noqa: E402
 
-F = REPO / "data" / "gta" / "features"
-OUT = REPO / "data" / "gta" / "ledgepaths"
-PROPS = REPO / "data" / "gta" / "collision_props"
+F = gc.DATA / "features"
+OUT = gc.DATA / "ledgepaths"
+PROPS = gc.DATA / "collision_props"
 LABELS = ["roof_edge", "pole_perch", "light_perch", "roof_perch", "prop_ledge", "railing"]
 KIND = {"roof_edge": dict(flags=0xED, flags2=0x00, perch=3, material=0),
         "pole_perch": dict(flags=0x410004C, flags2=0x40, perch=4, material=0),
