@@ -89,7 +89,7 @@ TMP=$(mktemp)
     echo "HOME=\$O/home VERIFY_LIGHT_JOBS=$LIGHT_JOBS \\"
     echo "  VERIFY_CAPPED='systemd-run --user --scope --quiet -p MemoryMax=4096M -p MemorySwapMax=0' \\"
     echo "  VERIFY_HEAVY='systemd-run --user --scope --quiet -p MemoryMax=20G -p MemorySwapMax=0' \\"
-    echo "  python3 \$O/jobs/$JOBNAME/verify_sessions.py build tests/testset.txt \$OUT -j $HEAVY_JOBS $(printf '%q ' "${REGEX[@]}" "$@") | tee \$OUT/table.txt"
+    echo "  python3 \$O/jobs/$JOBNAME/verify_sessions.py build tests/testset.txt \$OUT -j $HEAVY_JOBS $([ $# -gt 0 -o ${#REGEX[@]} -gt 0 ] && printf '%q ' "${REGEX[@]}" "$@") | tee \$OUT/table.txt"
   else
     echo "HOME=\$O/home ctest --test-dir build $(printf '%q ' "${REGEX[@]}") -j $HEAVY_JOBS --output-on-failure > \$OUT/ctest.log 2>&1 || true"
     echo "tail -5 \$OUT/ctest.log"
