@@ -27,3 +27,8 @@ add_test(NAME swingkick_host_testset COMMAND swingkick_host ${TS_RECORDINGS_DIR}
 add_executable(swingkick_hunter_oracle hunter_oracle.cpp)
 target_link_libraries(swingkick_hunter_oracle PRIVATE swingoracle)
 add_test(NAME swingkick_hunter_oracle COMMAND swingkick_hunter_oracle)
+
+# Replay of the hunter and the web point on dev/swingkick-web (skw_* hooks, data/scratch/claude-swingkick/take/skweb.spec).
+add_executable(swingkick_hunter_replay hunter_replay.cpp)
+target_link_libraries(swingkick_hunter_replay PRIVATE msm2port tsrec)
+add_test(NAME swingkick_hunter_replay COMMAND swingkick_hunter_replay ${TS_RECORDINGS_DIR} dev/swingkick-web)
