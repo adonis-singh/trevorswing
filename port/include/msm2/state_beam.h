@@ -71,6 +71,23 @@ Vec3 BeamUnturn(const Vec3& tangent, const Quat& q);
 // faces (flags bit 3: the hero's own facing). No move while the point is within holdDist.
 void BeamIdleMotion(BeamIdleProc& p, const ledge::Entry& ref, float dt, BeamIdleMotionEnv& env);
 
+// The engine calls of the hand-pose ray in the update 0x1209580 (Hero::HeroStateBeamIdle::UpdateHandPoses), in order.
+struct BeamIdleHandEnv {
+  virtual bool Macro100() = 0;                // HeroMacroState [cache+0xa8] vf+0x60(0x100)
+  virtual Mat4 Actor() = 0;                   // [[proc+0x10]] (identity 0xa019980 without one)
+  virtual bool Ready(uint32_t handle) = 0;    // 0x2beead0(&proc+0x168): the query finished
+  virtual bool Hit(uint32_t handle) = 0;      // Coll_GetResult 0x2beea10(&proc+0x168) != 0 (releases it)
+  // Coll_IssueRay 0x2c006d0 on the collision world 0x9f57530 with query preset 3 (0x2bcdee0) leaving out the
+  // actor (0x2bd6cd0(q, 0), 0x2bd6bc0(q, actor)), q +0x14 bit 0 cleared: the new query's handle.
+  virtual uint32_t Ray(const Vec3& from, const Vec3& to) = 0;
+};
+
+// The hand-pose ray of 0x1209580, between the motion and vf23: with flags bit 5 (hands on a surface) and bit 3 set,
+// bit 7 clear and no HeroMacroState 0x100, the last ray's result (when finished) sets bit 5 to whether it hit, and
+// while bit 5 holds a new ray goes down from 0.1 above to 0.1 below the point 0.15 ahead of the actor (row 2). With
+// bit 5 gone, vf23 plays LedgePerch_ToPointPerch 0xee09575 and sets the graph's Perch_Grip 0x67421fec to 1.
+void BeamIdleHandPoses(BeamIdleProc& p, BeamIdleHandEnv& env);
+
 // HeroStateBeamBaseLocal, the head of the PerchEnter, BeamIdle and BeamMove Locals.
 struct BeamBaseLocal {
   uint8_t base[0x140];  // HeroStateBaseLocal: +0x10 actor, +0x110 TM, +0x128 HeroPointerCache

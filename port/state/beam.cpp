@@ -46,6 +46,16 @@ Vec3 BeamUnturn(const Vec3& tangent, const Quat& q) {
   return Rotate(tangent, {float(nx * k), float(ny * k), float(nz * k), float(k * w)});
 }
 
+void BeamIdleHandPoses(BeamIdleProc& p, BeamIdleHandEnv& env) {
+  if (!(p.flags & 0x20) || !(p.flags & 8) || (p.flags & 0x80) || env.Macro100()) return;
+  const Mat4 a = env.Actor();
+  if (env.Ready(p.f168)) p.flags = uint8_t((p.flags & ~0x20) | (env.Hit(p.f168) ? 0x20 : 0));
+  if (!(p.flags & 0x20)) return;
+  const Vec4 &f = a.r[2], &pos = a.r[3];
+  const sf x = sf(f.x) * 0.15f + pos.x, y = sf(pos.y) + sf(f.y) * 0.15f, z = sf(pos.z) + sf(f.z) * 0.15f;
+  p.f168 = env.Ray({float(x), float(y + 0.1f), float(z)}, {float(x), float(y - 0.1f), float(z)});
+}
+
 void BeamIdleMotion(BeamIdleProc& p, const ledge::Entry& ref, float dt, BeamIdleMotionEnv& env) {
   const Vec3 shift = env.PlatformMotion(ref.handle, ref.point);
   const sf Px = sf(ref.point.x) - shift.x, Py = sf(ref.point.y) - shift.y, Pz = sf(ref.point.z) - shift.z;
