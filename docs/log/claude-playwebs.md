@@ -35,3 +35,15 @@ does not eat it, and play1 has no Triangle press while GTA had the ped (0 presse
 
 - tse_game segfault (offline replay of play1 rows 7727+, ground wall-crawl entry): GtaCameraWorld::controller from
   HostWallCrawl enterRequested -> CameraEnter. Not reproduced in GTA.
+
+## Web wings feel: "couldn't go up even with plenty of speed" (play1's 5 glides)
+
+- Pitch sign is right: stick back (ly -1) climbs, forward dives. 71852: entry 66 m/s, ly -1 -> vz +4 to +42 m/s while
+  speed drops to 28 (speed into height); 70285 the same. Triangle and ly come through GTA's controls unchanged (ly =
+  -INPUT_MOVE_UD, GTA's 0.25 dead zone undone in input.cpp).
+- What reads as "no climb": control authority after deploy ramps from 0 at 0.66 s to full at 1.5 s in state (setup
+  config S +0x148/+0x14c, 0.85/2.0 in the alternate mode; wings.twt from the MSM2 recordings). 67490 (62 m/s): ly -1
+  from the deploy, no climb for ~0.7 s, then +5 m/s. At 25-28 m/s (73008, 69436) a pull-up only slows the sink.
+  This is MSM2's driver as recorded (abilities_wings_host exact on 403k checks with recorded axes).
+- Perks: the selected set is the recorded Peter save's: WingsuitLift (lift x1.0 instead of 0.85), WingsuitDiveBoost,
+  WingsuitSteering; WingsuitDrag is not in it (drag x1.15 instead of 1.0). `perks save,WingsuitDrag` would add it.
