@@ -7,6 +7,8 @@ set -euo pipefail
 ROOT="$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")"
 cd "$ROOT"
 export GTA_OWNER=play GTA_INSTANCE=gta5
+# A previous play.sh keeps the lock until Proton has fully shut its game down (a few seconds after the window closes).
+while python3 gta/harness/gtalock.py status | grep -q "^held by play"; do echo "waiting for the previous game to close"; sleep 2; done
 python3 gta/harness/gtalock.py lock play
 trap 'python3 "$ROOT/gta/harness/gtalock.py" unlock' EXIT
 eval "$(python3 gta/harness/gtalock.py paths)"
