@@ -3,8 +3,8 @@
 // variables, rates, Restart, instance flags, tag pins, actor tags, the fall's layer time sets 0x28ce660 and removes
 // 0x28cae60) is replayed into the port in call order, the
 // port's graph advances at every captured node-clock call (including dt=0), using xmm1 and emit flag 8;
-// phase-only command shifts (flags 4 without 1) remain explicitly unsupported. Legacy specs use frame dt.
-// and recorded layer queries
+// phase-only command shifts (flags 4 without 1) shift the resident command buffer (Graph::AdvanceRetained), whose
+// pose and events are then evaluated as an emitted buffer's. Legacy specs use frame dt. Recorded layer queries
 // (LayerTime, LayerDuration, LayerPhase, NearEnd) must return the recorded value bit-exactly.
 //
 // Requests are recorded only from some callers (the swing processor, the fall and air states), so another
@@ -156,7 +156,9 @@ struct Stats {
   // 0x2b15dc0 / 0x2b15fe0 (entity joint, locator) against the pose of the graph's commands (0x28d4b80) of the
   // advance before the latest one, bit-exact
   Count jointEntity;
-  uint64_t advanceCaptured = 0, advanceLegacy = 0, advanceDifferent = 0, advanceUnsupported = 0;
+  uint64_t jointUnknown = 0;
+  uint64_t advanceCaptured = 0, advanceLegacy = 0, advanceDifferent = 0, advanceRetained = 0;
+  uint64_t retainedBeforeRecording = 0;  // flags 4 on the buffer the native emitted before the recording started
 };
 
 
@@ -313,6 +315,24 @@ int main(int, char** argv) {
     std::tuple<uint64_t, uint32_t, uint32_t> tagWrite{};  // 0x28f3b50: set, key, value
     std::map<uint64_t, uint32_t> findLayer;  // 0x28cc1a0 pre seq -> class
     std::map<uint64_t, uint32_t> probeEvent; // 0x3257000 on the retagged instance: pre seq -> payload type
+    Stats s;
+    // The graph's resident command buffer (graph +0x408): rebuilt by an emitting advance (flags 1|8), shifted in
+    // place by a retained one (flags 4, 0x28d463b..0x28d4826). Null until the replay's first emitting advance.
+    std::unique_ptr<pose::Commands> resident;
+    auto evaluate = [&](uint64_t f, const pose::Commands& cmds) {
+      if (cmds.Nodes() == 0) return;  // 0x28b3fc0 runs no evaluation job on an empty buffer: the entity keeps its pose
+      pose::Matrix identity{};
+      for (int i = 0; i < 4; ++i) identity.m[i][i] = 1.0f;
+      prevPose = std::move(nextPose);
+      nextPose = pose::Run(cmds, rig, identity);
+      for (const auto& e : pose::Events(cmds, rig, eventScratch)) {
+        uint32_t payloadType;
+        std::memcpy(&payloadType, reinterpret_cast<const uint8_t*>(e.payload & ~uint64_t(1)) + 4, 4);
+        if (payloadType == kFallModeEvent) ++portFme[f];
+        for (auto& [h, type] : kTrickHandlers)
+          if (payloadType == type) portTrick.insert({type, f, e.metadata[2], bits(e.time)});
+      }
+    };
     auto advance = [&](uint64_t f, bool emitPose = true) {
       probe = nullptr, probeAddr = 0;
       auto it = dt.find(f);
@@ -320,23 +340,33 @@ int main(int, char** argv) {
         std::fprintf(stderr, "%s: frame %llu has no dt\n", dir.c_str(), (unsigned long long)f);
         std::exit(1);
       }
-      pose::Commands cmds(0x4000, 0x32, 0);
-      const Graph::Emit emit{cmds, heroClips};
-      g.Advance(it->second, emitPose ? &emit : nullptr);
-      cmds.Finish();
-      if (emitPose && cmds.Nodes() != 0) {  // 0x28b3fc0 runs no evaluation job on an empty buffer: the entity keeps its pose
-        pose::Matrix identity{};
-        for (int i = 0; i < 4; ++i) identity.m[i][i] = 1.0f;
+      if (!emitPose) {
+        g.Advance(it->second, nullptr);
+        return;
+      }
+      auto cmds = std::make_unique<pose::Commands>(0x4000, 0x32, 0);
+      const Graph::Emit emit{*cmds, heroClips};
+      g.Advance(it->second, &emit);
+      cmds->Finish();
+      evaluate(f, *cmds);
+      resident = std::move(cmds);
+    };
+    // 0x28d4560 flags 4 without 1 (0x28cb1f0's 0x3c): phases and the resident buffer's subtrees shift by dt * rate,
+    // then 0x28d38b0 finishes it and 0x28cb1f0 runs its events (0x10, 0x2938e10) and pose (0x20, 0x28b3fc0).
+    auto advanceRetained = [&](uint64_t f, float step) {
+      probe = nullptr, probeAddr = 0;
+      if (!resident) {
+        // The native buffer was emitted before the recording started: its subtrees, pose and events are unknown.
+        pose::Commands none(0x4000, 0x32, 0);
+        g.AdvanceRetained(step, none);
         prevPose = std::move(nextPose);
-        nextPose = pose::Run(cmds, rig, identity);
+        nextPose.reset();
+        ++s.retainedBeforeRecording;
+        return;
       }
-      if (emitPose && cmds.Nodes()) for (const auto& e : pose::Events(cmds, rig, eventScratch)) {
-        uint32_t payloadType;
-        std::memcpy(&payloadType, reinterpret_cast<const uint8_t*>(e.payload & ~uint64_t(1)) + 4, 4);
-        if (payloadType == kFallModeEvent) ++portFme[f];
-        for (auto& [h, type] : kTrickHandlers)
-          if (payloadType == type) portTrick.insert({type, f, e.metadata[2], bits(e.time)});
-      }
+      g.AdvanceRetained(step, *resident);
+      resident->Finish();
+      evaluate(f, *resident);
     };
     // With the anim_advance marker the graph advances where the game's does (0x28d4560 on the hero graph), after
     // the frame's state OnEnter calls; older recordings advance at the start of each frame.
@@ -346,7 +376,6 @@ int main(int, char** argv) {
           return def.phase == 0 && def.kind == 1;
         });
     uint64_t advanced = 0;  // last frame the marker advanced
-    Stats s;
     int printed = 0;
     for (const ts::CallRecord& r : rec.records) {
       // State specs name the same graph setters differently (e.g. AirDodge ad_rate).
@@ -387,13 +416,21 @@ int main(int, char** argv) {
             auto prior = dt.find(r.frame);
             s.advanceDifferent += prior == dt.end() || bits(prior->second) != bits(step);
             ++s.advanceCaptured;
-            // 28d4560 flags 1 clocks the nodes; flags 8 builds a fresh pose tree. Native AirDodge
-            // uses a dt>0 clock before its writes, then a dt=0 pose clock. Neither may be dropped.
-            if (!(native.r8 & 1)) {
-              ++s.advanceUnsupported;  // flags 4 shift a retained command tree, not Graph::Advance.
+            // 28d4560 flags 1 clocks the nodes (blends with 1 or 2); flags 8 builds a fresh pose tree. Native
+            // AirDodge uses a dt>0 clock before its writes, then a dt=0 pose clock. Neither may be dropped. Flags 4
+            // without 1 shift the resident tree.
+            const uint16_t flags = uint16_t(native.r8);
+            if ((flags & 7) == 4) {
+              ++s.advanceRetained;
+              advanceRetained(r.frame, step);
               continue;
             }
-            emitPose = native.r8 & 8;
+            if (!(flags & 1) || (flags & 4)) {
+              std::fprintf(stderr, "%s: frame %llu graph advance flags %#x not ported\n", dir.c_str(),
+                           (unsigned long long)r.frame, flags);
+              return 1;
+            }
+            emitPose = flags & 8;
             dt[r.frame] = step;
           } else {
             ++s.advanceLegacy;
@@ -687,6 +724,8 @@ int main(int, char** argv) {
           const uint64_t failed = s.jointEntity.failed;
           check(name == "anim_joint_a" ? prevPose->Joint(hash) : prevPose->Locator(rig, hash), s.jointEntity, "entity");
           if (s.jointEntity.failed != failed) jointFailFrames.push_back(r.frame);
+        } else {
+          ++s.jointUnknown;  // no evaluated pose before the latest advance in this replay
         }
         continue;
       }
@@ -793,10 +832,12 @@ int main(int, char** argv) {
     total.fallMode.add(s.fallMode);
     total.jointAnim.add(s.jointAnim);
     total.jointEntity.add(s.jointEntity);
+    total.jointUnknown += s.jointUnknown;
     total.advanceCaptured += s.advanceCaptured;
     total.advanceLegacy += s.advanceLegacy;
     total.advanceDifferent += s.advanceDifferent;
-    total.advanceUnsupported += s.advanceUnsupported;
+    total.advanceRetained += s.advanceRetained;
+    total.retainedBeforeRecording += s.retainedBeforeRecording;
   }
   std::printf("animgraph: swing processor queries %s match (%llu failed); approx %s; other callers %s, approx %s\n",
               total.swing.str().c_str(), (unsigned long long)total.swing.failed, total.swingApprox.str().c_str(),
@@ -816,13 +857,16 @@ int main(int, char** argv) {
               total.root.str().c_str(), total.rootMaxT, total.rootMaxQ, (unsigned long long)total.rootUnknown);
   std::printf("animgraph: 0x28da620 locator matrices from InstancePose %s bit-exact (%llu failed)\n",
               total.jointAnim.str().c_str(), (unsigned long long)total.jointAnim.failed);
-  std::printf("animgraph: entity joints (0x2b15dc0, 0x2b15fe0) from the graph's commands %s bit-exact (%llu failed)\n",
-              total.jointEntity.str().c_str(), (unsigned long long)total.jointEntity.failed);
+  std::printf("animgraph: entity joints (0x2b15dc0, 0x2b15fe0) from the graph's commands %s bit-exact (%llu failed); "
+              "%llu reads without an evaluated pose\n",
+              total.jointEntity.str().c_str(), (unsigned long long)total.jointEntity.failed,
+              (unsigned long long)total.jointUnknown);
   std::printf("animgraph: advance dt %llu native inputs (%llu differ from frame dt), %llu legacy frame inputs\n",
               (unsigned long long)total.advanceCaptured, (unsigned long long)total.advanceDifferent,
               (unsigned long long)total.advanceLegacy);
-  std::printf("animgraph: %llu unsupported native updates without node clocks\n",
-              (unsigned long long)total.advanceUnsupported);
+  std::printf("animgraph: %llu retained native updates without node clocks (%llu on the buffer emitted before the "
+              "recording: pose and events unknown)\n",
+              (unsigned long long)total.advanceRetained, (unsigned long long)total.retainedBeforeRecording);
   std::printf("animgraph: missing-class request rejections %s (%llu failed)\n",
               total.rejectedRequests.str().c_str(), (unsigned long long)total.rejectedRequests.failed);
   std::printf("animgraph: native command event selection uses retained owned scratch; initial recorded workspace unavailable\n");
@@ -833,7 +877,7 @@ int main(int, char** argv) {
               (unsigned long long)total.instanceTag.failed);
   return total.swing.failed || total.event.failed || total.window.failed || total.trick.failed ||
                  total.fallMode.failed || total.root.failed || total.findLayer.failed || total.instanceTag.failed ||
-                 total.jointAnim.failed || total.jointEntity.failed || total.advanceUnsupported ||
+                 total.jointAnim.failed || total.jointEntity.failed ||
                  total.rejectedRequests.failed
              ? 1
              : 0;

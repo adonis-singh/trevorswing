@@ -45,7 +45,6 @@ CHECK = re.compile(r"(\d+) checks,? +(\d+) mismatches|(?<![\w.])(\d+)\s+inputs\s
 # graph_test.cpp final totals use successful/total, with approximate ratios kept separately.
 GRAPH_CHECK = re.compile(r"(?<![\w.])(\d+)/(\d+)\s+(?:match|bit-exact)\b"
                          r"|(?<![\w.])(\d+)/(\d+)\s*\(\d+ failed\b")
-GRAPH_UNSUPPORTED = re.compile(r"^animgraph: (\d+) unsupported native updates\b")
 
 
 def counts(text):
@@ -53,7 +52,6 @@ def counts(text):
     if "== total" in (l.strip() for l in lines):
         lines = lines[[l.strip() for l in lines].index("== total") + 1:]
     found = []
-    unsupported = False
     for l in lines:
         m = CHECK.search(l)
         if m:
@@ -65,13 +63,11 @@ def counts(text):
                 if passed > total:
                     raise ValueError("invalid graph success/total counters: " + l)
                 found.append((l, total, total - passed))
-            missing = GRAPH_UNSUPPORTED.match(l)
-            unsupported |= bool(missing and int(missing[1]))
     final = [(l, c, mm) for l, c, mm in found if re.search(r"-> (PASS|FAIL)\s*$", l)]
     use = final or found
     c = sum(c for _, c, _ in use)
     mm = sum(mm for _, _, mm in use)
-    any_mism = any(mm for _, _, mm in found) or unsupported
+    any_mism = any(mm for _, _, mm in found)
     return c, mm, any_mism
 
 
