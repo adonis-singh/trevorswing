@@ -78,7 +78,7 @@ HOST_STATE = {"idle_charge_jump": "HeroStateIdleChargeJump", "jump": "HeroStateJ
               "idle": "HeroStateIdle", "run": "HeroStateRun", "jump_land": "HeroStateJumpLand",
               "jump_land_idle": "HeroStateJumpLandIdle", "roll_land": "HeroStateRollLand", "slingshot": "HeroStateSlingshotPlant",
               "scaled_ledge": "HeroStateScaledAnimToLedge", "aim_mode_idle": "HeroStateAimModeIdle", "melee_air": "HeroStateMeleeAir",
-              "melee_land": "HeroStateMeleeLand", "melee_land_idle": "HeroStateMeleeLandIdle", "swing_kick": "HeroStateMeleeTweakSync",
+              "melee_land": "HeroStateMeleeLand", "dodge_to_wall": "HeroStateDodgeToWall", "melee_land_idle": "HeroStateMeleeLandIdle", "swing_kick": "HeroStateMeleeTweakSync",
               "pivot_dismount": "HeroStateParkourPivotToDismountJump", "traversal_dodge": "HeroStateTraversalDodge"}
 MSM2_GROUP = {s: "HeroStateWallCrawl" for s in ("HeroStateWallGrasp", "HeroStateWallCrawlEnter", "HeroStateWallCrawlIdle",
                                              "HeroStateWallCrawlMove", "HeroStateWallCrawlToJump")}
