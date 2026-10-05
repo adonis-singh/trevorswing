@@ -979,7 +979,10 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
             m.syncProbe();
             return ok;
         }
-        bool TransitionWallCrawl(const Vec3&, const Vec3&, uint32_t, const Vec3&) override { return false; }
+        // Letting go of the wall run at the top of a low wall climbs onto it (HTM +0x520 from 0.75 above the point).
+        bool TransitionWallCrawl(const Vec3& point, const Vec3& normal, uint32_t handle, const Vec3& velDir) override {
+            return m.h->wallCrawl(point, normal, handle, velDir);
+        }
         bool Fall(const Vec3& vel) override { return m.h->fall(vel); }
         bool TryPointLaunch() override { return m.h->pointLaunch(0x4000); }
         bool TryYankCollectible() override { return false; }
