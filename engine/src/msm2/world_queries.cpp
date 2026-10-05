@@ -1,0 +1,207 @@
+#include "world_queries.h"
+
+#include <cstddef>
+#include <cstring>
+#include <stdexcept>
+#include <string>
+
+#include "coll_answer.h"
+
+namespace tse {
+
+namespace coll = msm2::coll;
+using msm2::Vec3;
+
+// An async command as the module sees it: only the result at +0x30 is read (GetResult 0x2beea10, Peek 0x2beea90).
+struct Msm2WorldQueries::Command {
+    uint8_t head[coll::kCommandResult];
+    coll::HitList result;
+    std::vector<coll::Hit> hits;  // the GTA answer, computed when the query is built
+};
+
+namespace {
+
+[[noreturn]] void stop(const std::string& what) { throw std::logic_error("MSM2 world query: " + what); }
+
+std::string hex(uint64_t v) {
+    char b[24];
+    std::snprintf(b, sizeof b, "0x%llx", static_cast<unsigned long long>(v));
+    return b;
+}
+
+// The sync bodies' input test: no component with an all-ones exponent (vpand / vpcmpeqd against 0x52f8530).
+bool finite(float f) { return (__builtin_bit_cast(uint32_t, f) & 0x7f800000u) != 0x7f800000u; }
+bool finite(const Vec3& v) { return finite(v.x) && finite(v.y) && finite(v.z); }
+
+template <class T>
+T& in(uint8_t* base, uint64_t offset) {
+    return *reinterpret_cast<T*>(base + offset);
+}
+
+}  // namespace
+
+const std::vector<uint32_t>& Msm2WorldQueries::cut() {
+    static const std::vector<uint32_t> rvas = {
+        kOverlapNow, kRayNow, kCapsuleNow, kSweepNow, kBuildOverlap, kBuildRay, kBuildCapsule, kBuildSweep,
+        kSubmit, kComplete, kRelease, kRayAnyNow, kBodyCastNow, kPairNow, kCrawlNow, kBuildBodyCast, kBuildPair,
+        kBuildCrawl, kBatchRays, kBatchSweeps, kBatchLink};
+    return rvas;
+}
+
+uint64_t Msm2WorldQueries::result(uint64_t service, const std::vector<coll::Hit>& hits) {
+    if (hits.empty()) return 0;
+    // 0x2bf2570(service, count): a HitList with `count` hits from the service's heap, freed at its next frame.
+    const uint64_t list = module_.call(0x2bf2570, service, hits.size());
+    if (!list) return 0;
+    auto* l = reinterpret_cast<coll::HitList*>(list);
+    std::memcpy(l->hits, hits.data(), hits.size() * sizeof(coll::Hit));
+    return list;
+}
+
+uint64_t Msm2WorldQueries::rayNow(uint64_t service, const coll::Request&, const Vec3& from, const Vec3& to) {
+    if (!finite(from) || !finite(to)) return 0;
+    coll::Hit h;
+    return msm2host::coll::rayNow(world_, from, to, h) ? result(service, {h}) : 0;
+}
+
+uint64_t Msm2WorldQueries::sweepNow(uint64_t service, const coll::Request&, const Vec3& from, const Vec3& to,
+                                    float radius) {
+    if (!finite(from) || !finite(to)) return 0;
+    coll::Hit h;
+    return msm2host::coll::sweep(world_, from, to, radius, h) ? result(service, {h}) : 0;
+}
+
+uint64_t Msm2WorldQueries::capsuleNow(uint64_t service, const coll::Request&, const Vec3& a, const Vec3& b,
+                                      float radius, const Vec3& move) {
+    if (!finite(a) || !finite(b) || !finite(move) || !finite(radius)) return 0;
+    coll::Hit h;
+    return msm2host::coll::capsule(world_, a, b, radius, move, h) ? result(service, {h}) : 0;
+}
+
+uint64_t Msm2WorldQueries::overlapNow(uint64_t service, const coll::Request& r, const Vec3& c, float radius) {
+    if (!finite(c) || !finite(radius)) return 0;
+    return result(service, msm2host::coll::overlap(world_, c, radius, r.maxHits, scratch_));
+}
+
+uint64_t Msm2WorldQueries::command(const coll::Request&, std::vector<coll::Hit> hits) {
+    auto* c = new Command{};
+    c->hits = std::move(hits);
+    return reinterpret_cast<uint64_t>(c);
+}
+
+uint64_t Msm2WorldQueries::buildRay(const coll::Request& r, const Vec3& from, const Vec3& to, uint8_t flag) {
+    // NRayCastQuery +0xe8; every recorded hero ray passes 0 and its meaning for hknp is not located.
+    if (flag) stop("ray command flag " + std::to_string(flag) + " (NRayCastQuery +0xe8) is not located");
+    coll::Hit h;
+    std::vector<coll::Hit> hits;
+    if (msm2host::coll::ray(world_, from, to, h)) hits.push_back(h);
+    return command(r, std::move(hits));
+}
+
+uint64_t Msm2WorldQueries::buildSweep(const coll::Request& r, const Vec3& from, const Vec3& to, float radius) {
+    coll::Hit h;
+    std::vector<coll::Hit> hits;
+    if (msm2host::coll::sweep(world_, from, to, radius, h)) hits.push_back(h);
+    return command(r, std::move(hits));
+}
+
+uint64_t Msm2WorldQueries::buildCapsule(const coll::Request& r, const Vec3& a, const Vec3& b, float radius,
+                                        const Vec3& move) {
+    coll::Hit h;
+    std::vector<coll::Hit> hits;
+    if (msm2host::coll::capsule(world_, a, b, radius, move, h)) hits.push_back(h);
+    return command(r, std::move(hits));
+}
+
+uint64_t Msm2WorldQueries::buildOverlap(const coll::Request& r, const Vec3& c, float radius) {
+    return command(r, msm2host::coll::overlap(world_, c, radius, r.maxHits, scratch_));
+}
+
+// 0x2bf38b0 without the hknp job: under the service lock, when slots are issued, the exclusion table's commit
+// 0x2beb080, then every issued slot (last first) moves to the submitted list in state 2. The job wait 0x2bf4780
+// finds no job group (none is ever started) and the scratch the job array came from is not taken.
+void Msm2WorldQueries::submit(uint64_t service, uint64_t listAddr) {
+    uint8_t* svc = reinterpret_cast<uint8_t*>(service);
+    auto& list = *reinterpret_cast<coll::SlotList*>(listAddr);
+    module_.lock(service + coll::kLock);
+    if (list.issuedCount > 0) {
+        module_.call(0x2beb080, reinterpret_cast<uint64_t>(module_.at(0xbec6fd8)), 0);
+        while (list.issuedCount > 0) {
+            const uint16_t slot = list.issued[--list.issuedCount];
+            if (list.submittedCount >= 0x1000) stop("submitted list overflow");
+            list.submitted[list.submittedCount++] = slot;
+            in<coll::Slot>(svc, coll::kSlots + slot * sizeof(coll::Slot)).state = 2;
+        }
+    }
+    module_.unlock(service + coll::kLock);
+}
+
+// 0x2bf4820 with the GTA hits in place of hknp's: under the service lock, every submitted slot (last first) moves to
+// the completed list in state 3 and its command's result gets its hits (count 0 without).
+void Msm2WorldQueries::complete(uint64_t service, uint64_t listAddr) {
+    uint8_t* svc = reinterpret_cast<uint8_t*>(service);
+    auto& list = *reinterpret_cast<coll::SlotList*>(listAddr);
+    module_.lock(service + coll::kLock);
+    while (list.submittedCount > 0) {
+        const uint16_t slot = list.submitted[--list.submittedCount];
+        if (list.completedCount >= 0x1000) stop("completed list overflow");
+        list.completed[list.completedCount++] = slot;
+        auto& s = in<coll::Slot>(svc, coll::kSlots + slot * sizeof(coll::Slot));
+        s.state = 3;
+        auto* c = reinterpret_cast<Command*>(s.command);
+        if (c->hits.empty()) {
+            c->result.count = 0;
+        } else {
+            c->result.hits = c->hits.data();
+            c->result.stored = static_cast<uint16_t>(c->hits.size());
+            c->result.count = static_cast<uint16_t>(c->hits.size());
+        }
+        if (*reinterpret_cast<uint32_t*>(module_.at(coll::kDebugFlags))) stop("debug draw of a command (0xbe27aa4 set)");
+    }
+    module_.unlock(service + coll::kLock);
+}
+
+void Msm2WorldQueries::release(uint64_t command) {
+    delete reinterpret_cast<Command*>(command);
+}
+
+void Msm2WorldQueries::dispatch(msm2::lifted::Cpu& c, uint32_t rva, uint64_t entryRsp) {
+    auto vec = [](uint64_t p) { return *reinterpret_cast<const Vec3*>(p); };
+    auto req = [](uint64_t p) -> const coll::Request& { return *reinterpret_cast<const coll::Request*>(p); };
+    auto stack = [&](uint32_t off) { return *reinterpret_cast<const uint64_t*>(entryRsp + off); };
+    auto stackF = [&](uint32_t off) { return *reinterpret_cast<const float*>(entryRsp + off); };
+    auto xmm = [&](int i) { return msm2::lifted::code::lane0(c.x[i]); };
+    // Builders get {request*, -1} in rcx.
+    auto ctxReq = [&]() -> const coll::Request& { return req(*reinterpret_cast<const uint64_t*>(c.g[1])); };
+    uint64_t& rax = c.g[0];
+    switch (rva) {
+    case kRayNow: rax = rayNow(c.g[1], req(c.g[2]), vec(c.g[8]), vec(c.g[9])); return;
+    case kSweepNow: rax = sweepNow(c.g[1], req(c.g[2]), vec(c.g[8]), vec(c.g[9]), stackF(0x28)); return;
+    case kCapsuleNow:
+        rax = capsuleNow(c.g[1], req(c.g[2]), vec(c.g[8]), vec(c.g[9]), stackF(0x28), vec(stack(0x30)));
+        return;
+    case kOverlapNow: rax = overlapNow(c.g[1], req(c.g[2]), vec(c.g[8]), xmm(3)); return;
+    case kBuildRay: rax = buildRay(ctxReq(), vec(c.g[2]), vec(c.g[8]), uint8_t(c.g[9])); return;
+    case kBuildSweep: rax = buildSweep(ctxReq(), vec(c.g[2]), vec(c.g[8]), xmm(3)); return;
+    case kBuildCapsule: rax = buildCapsule(ctxReq(), vec(c.g[2]), vec(c.g[8]), xmm(3), vec(stack(0x28))); return;
+    case kBuildOverlap: rax = buildOverlap(ctxReq(), vec(c.g[2]), xmm(2)); return;
+    case kSubmit: submit(c.g[1], c.g[2]); return;
+    case kComplete: complete(c.g[1], c.g[2]); return;
+    case kRelease: release(c.g[1]); return;
+    case kRayAnyNow: stop("0x2c00730 -> 0x2bf00d0 (a second sync ray) is not located");
+    case kBodyCastNow:
+    case kBuildBodyCast: stop("cast of an actor's hknp shape (0x2bf04d0 / 0x2bee5b0) needs MSM2 shapes as GTA casts");
+    case kPairNow:
+    case kBuildPair: stop("0x2c00840 / 0x2c00880 (0x2bee750 / 0x2bf08e0) are not located");
+    case kCrawlNow:
+    case kBuildCrawl:
+        stop("crawl body cast (0x2bf0df0 / 0x2bee810): Phase 1 welds contacts on the crawled face from the mover "
+             "(msm2host::HostBody::crawlWelded), which the query's arguments do not carry");
+    case kBatchRays:
+    case kBatchSweeps:
+    case kBatchLink: stop("batched queries with a completion callback (0x2c00740 / 0x2c00960) are not hosted yet");
+    }
+    stop("not a cut function: " + hex(rva));
+}
+
+}  // namespace tse

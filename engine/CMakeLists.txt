@@ -343,6 +343,18 @@ add_library(tse_traversal STATIC src/traversal/engine_world.cpp ${TSE_MSM2HOST}/
 target_include_directories(tse_traversal PUBLIC src/traversal ${TSE_MSM2HOST} ${CMAKE_CURRENT_SOURCE_DIR}/../volumes/runtime
                                                 ${CMAKE_CURRENT_SOURCE_DIR}/../port)
 target_link_libraries(tse_traversal PUBLIC tse_physics msm2port)
+# MSM2's collision query service answered from GTA's world for the translated program (docs/re/world-queries.md).
+add_library(tse_msm2_world_queries STATIC src/msm2/world_queries.cpp)
+target_include_directories(tse_msm2_world_queries PUBLIC src/msm2)
+target_link_libraries(tse_msm2_world_queries PUBLIC tse_traversal)
+add_executable(tse_world_queries_host_test tests/world_queries_host_test.cpp)
+target_link_libraries(tse_world_queries_host_test tse_msm2_world_queries)
+add_test(NAME world_queries_host COMMAND tse_world_queries_host_test ${CMAKE_SOURCE_DIR}/data/engine/cache
+         ${CMAKE_SOURCE_DIR}/data/engine/ipl_active.txt ${CMAKE_SOURCE_DIR}/data/gta/volumes/gta_swing_volumes_v1.tsvol)
+add_executable(tse_world_queries_oracle tests/world_queries_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_link_libraries(tse_world_queries_oracle tse_msm2_world_queries)
+add_test(NAME world_queries_oracle COMMAND tse_world_queries_oracle ${CMAKE_SOURCE_DIR}/data/engine/cache
+         ${CMAKE_SOURCE_DIR}/data/engine/ipl_active.txt ${CMAKE_SOURCE_DIR}/data/gta/volumes/gta_swing_volumes_v1.tsvol)
 
 # GTA's own boot steps translated (src/boot/boot.h): static initializers, files, game config, CPhysics init.
 add_library(tse_boot STATIC src/boot/boot.cpp src/boot/lifted.cpp src/boot/window_resources.cpp src/boot/protection.cpp src/boot/shared_time.cpp src/boot/protection_time.cpp src/boot/process_debug.cpp src/boot/mouse_input.cpp src/boot/hardware_message.cpp src/boot/hardware_queue.cpp src/boot/hardware_server.cpp src/boot/hardware_creation.cpp)
@@ -825,9 +837,10 @@ foreach(lib msm2lifted ucrtbaselifted vcruntime140lifted msvcp140lifted cfgmgr32
               src/core/lifted/crt.cpp)
   target_include_directories(${lib} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../port/include ${CMAKE_CURRENT_SOURCE_DIR}/include)
 endforeach()
-add_library(tse_msm2_win32 STATIC src/game/msm2_program.cpp src/msm2/lifted_loader.cpp src/msm2/win32.cpp src/msm2/win32_objects.cpp src/msm2/win32_handlers.cpp src/msm2/win32_files.cpp src/msm2/win32_modules.cpp src/msm2/win32_system.cpp src/msm2/win32_user.cpp src/msm2/win32_locale.cpp src/msm2/win32_registry.cpp src/msm2/win32_bcrypt.cpp src/msm2/win32_steam.cpp src/msm2/win32_env.cpp src/msm2/win32_storage.cpp src/msm2/win32_version.cpp src/msm2/win32_dll.cpp src/msm2/msabi_call.S src/msm2/native_entry.S)
+add_library(tse_msm2_win32 STATIC src/game/msm2_program.cpp src/msm2/lifted_loader.cpp src/msm2/win32.cpp src/msm2/win32_objects.cpp src/msm2/win32_handlers.cpp src/msm2/win32_files.cpp src/msm2/win32_modules.cpp src/msm2/win32_system.cpp src/msm2/win32_user.cpp src/msm2/win32_locale.cpp src/msm2/win32_registry.cpp src/msm2/win32_bcrypt.cpp src/msm2/win32_steam.cpp src/msm2/win32_env.cpp src/msm2/win32_storage.cpp src/msm2/win32_version.cpp src/msm2/win32_dll.cpp src/msm2/msabi_call.S src/msm2/native_entry.S
+            src/msm2/world_queries_program.cpp)
 find_package(OpenSSL REQUIRED)
-target_link_libraries(tse_msm2_win32 PUBLIC SDL3::SDL3 Vulkan::Vulkan OpenSSL::Crypto ${CMAKE_DL_LIBS} tse_msm2_jobs tse_msm2_io tse_winenls tse_d3d12_msabi tse_d3d12_recorder tse_winemath tse_msm2_settings_host tse_platform_sync)
+target_link_libraries(tse_msm2_win32 PUBLIC SDL3::SDL3 tse_msm2_world_queries Vulkan::Vulkan OpenSSL::Crypto ${CMAKE_DL_LIBS} tse_msm2_jobs tse_msm2_io tse_winenls tse_d3d12_msabi tse_d3d12_recorder tse_winemath tse_msm2_settings_host tse_platform_sync)
 target_compile_definitions(tse_msm2_win32 PRIVATE TSE_MSM2_LIFTED_LIB="$<TARGET_FILE:msm2lifted>"
                            TSE_MSM2_MODULE_LIBS="$<TARGET_FILE_DIR:msvcp140lifted>"
                            TSE_WINE_DLL_DIR="${TSE_WINE_DLL_DIR}"
