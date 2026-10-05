@@ -513,11 +513,6 @@ def main():
     col, _, sc = tr.load_inputs()
     colp = gc.load(PROPS)
     paths, snap_info = build(c, col, sc, colp, tr.default_scene(colp))
-    recs = records(paths)
-    dat1 = lf.dat1(recs)
-    (OUT / "gta_ledgepaths.dat1").write_bytes(dat1)
-    info = write_tslp(OUT / "gta_ledgepaths.tslp", paths, dat1)
-    info["validate"] = validate(OUT / "gta_ledgepaths.tslp", paths)
     lab = np.array([LABELS.index(p["label"]) for p in paths], np.uint8)
     npts = np.array([len(p["msm2"]) for p in paths], np.int32)
     np.savez_compressed(OUT / "gta_ledgepaths.npz", label=lab, label_names=np.array(LABELS), npts=npts,
@@ -525,8 +520,15 @@ def main():
                         looping=np.array([p["looping"] for p in paths], np.uint8),
                         length=np.array([p["length"] for p in paths], np.float32),
                         drop=np.array([p["drop"] for p in paths], np.float32),
-                        points_gta=np.concatenate([p["gta"] for p in paths]).astype(np.float32),
-                        points_msm2=np.concatenate([p["msm2"] for p in paths]).astype(np.float32))
+                        points_gta=np.array([q for p in paths for q in p["gta"]], np.float32).reshape(-1, 3),
+                        points_msm2=np.array([q for p in paths for q in p["msm2"]], np.float32).reshape(-1, 3))
+    if sys.argv[1:] == ["npz"]:  # a whole-map tile (run_world.sh): merge_world.py writes the runtime file
+        return
+    recs = records(paths)
+    dat1 = lf.dat1(recs)
+    (OUT / "gta_ledgepaths.dat1").write_bytes(dat1)
+    info = write_tslp(OUT / "gta_ledgepaths.tslp", paths, dat1)
+    info["validate"] = validate(OUT / "gta_ledgepaths.tslp", paths)
     verts = np.concatenate([p["gta"] for p in paths if p["label"] == "roof_edge"])
     from scipy.spatial import cKDTree
     d, _ = cKDTree(verts[:, :2]).query(c["corner_p"][:, :2].astype(np.float64))

@@ -96,6 +96,9 @@ public:
 };
 
 std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& anim);
+// The same with the ledge paths (.tslp) from `ledgePathsPath`; the one above reads ../ledgepaths/gta_ledgepaths.tslp
+// beside the tuning (downtown; the GTA plugin reads the whole map's, volumes/merge_world.py).
+std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, const std::string& ledgePathsPath, SwingAnim& anim);
 
 // STAND-IN for the hosts that run without the hero graph data (air_host): every clip lasts 1 s, graph variables
 // are dropped, joints are the identity, attach space is world space (attach handle 0 only).
