@@ -4,6 +4,7 @@
 // Also the Localization manager's placement 2adbb50 (vf22 2adc0f0) over random DAT1 buffers.
 #include "msm2/actor.h"
 #include "msm2/asset_frame.h"
+#include "msm2/asset_managers.h"
 #include "msm2/asset_startup.h"
 #include <algorithm>
 #include "pe.h"
@@ -33,10 +34,49 @@ int main(){
     try{
         const std::string home=std::getenv("HOME");
         auto image=ts::PeImage::load(home+"/Games/MSM2/Spider-Man2.exe");exe=&image;
+        auto crt=ts::PeImage::load(home+"/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll");
+        for(const char* n:{"memcpy","memmove","memset"})if(image.iat.contains(std::string("vcruntime140.dll!")+n))
+            image.set_import(std::string("vcruntime140.dll!")+n,reinterpret_cast<void*>(crt.export_va(n)));
         image.patch_jump(0x50678b8,reinterpret_cast<void*>(NAtexit));
         uint8_t* zone=image.at(kZoneManagerRva);
         uint8_t* map=image.at(kFileHandleMapRva);
         const std::vector<uint8_t> installedZone(zone,zone+kZoneManagerBytes),installedMap(map,map+kFileHandleMapBytes);
+        // The other 22 static asset managers: initializer (and the constructor it calls) and atexit destructor.
+        uint64_t managerRoots=0;
+        {
+            constexpr uint32_t kWindow=0x1100;
+            AssetManagerConstants constants{};std::memcpy(constants.modelDefaults.data(),image.at(0x5336fb0),16);
+            constants.c108d70SubVtable=reinterpret_cast<void*>(image.base+0x82b66e0);
+            for(const auto& st:kAssetManagerStatics){
+                uint8_t* object=image.at(st.rva);
+                const std::vector<uint8_t> installed(object,object+kWindow);
+                for(int trial=0;trial<400;++trial){
+                    const bool destroy=trial%2;
+                    std::memcpy(object,installed.data(),kWindow);
+                    for(int k=0;k<24;++k)object[Random()%kWindow]=uint8_t(Random());
+                    std::vector<uint8_t> port(object,object+kWindow);
+                    registered.clear();
+                    if(!destroy){
+                        const int32_t nativeResult=reinterpret_cast<int32_t(MSABI*)()>(image.at(st.initializer))();
+                        Require(registered.size()==1&&registered[0].first==st.destructor,"initializer "+std::to_string(st.initializer)+" registers its destructor");
+                        Recorder r;r.result=nativeResult;uint64_t slot=0;
+                        const ActorAssetManagerStatic source{reinterpret_cast<void*>(image.base+st.vtable),reinterpret_cast<void*>(image.base+0x28a74a0),
+                            reinterpret_cast<void*>(image.base+st.destructor),&slot};
+                        Require(ConstructAssetManager(st,port.data(),source,constants,r)==nativeResult,"constructor result");
+                        Require(r.calls.size()==1&&r.calls[0].first==image.base+st.destructor,"constructor registers its destructor");
+                        std::memset(object+0x110,0,8);std::memset(port.data()+0x110,0,8);
+                    } else {
+                        reinterpret_cast<void(MSABI*)()>(image.at(st.destructor))();
+                        DestroyAssetManager(st,port.data(),image.at(0x5d21080));
+                    }
+                    for(uint32_t i=0;i<kWindow;++i)if(object[i]!=port[i]){
+                        char b[128];std::snprintf(b,sizeof b,"manager %x %s: byte +%x native %02x port %02x",st.rva,destroy?"destructor":"constructor",i,object[i],port[i]);
+                        throw std::runtime_error(b);}
+                    ++checks;++managerRoots;
+                }
+                std::memcpy(object,installed.data(),kWindow);
+            }
+        }
         // 2adbb50: DAT1 type, nine section lookups (3099fa0 over sorted 12-byte headers at +10), the record's +30..+77.
         uint64_t placed=0;
         for(int trial=0;trial<20000;++trial){
@@ -90,8 +130,8 @@ int main(){
                 char b[96];std::snprintf(b,sizeof b,"op %d: byte +%x native %02x port %02x",op,i,object[i],port[i]);throw std::runtime_error(b);}
             ++checks;
         }
-        std::printf("asset statics: 20000 roots + 20000 Localization placements (%llu placed), %llu checks, 0 differences\n",
-            (unsigned long long)placed,(unsigned long long)checks);
+        std::printf("asset statics: 20000 roots + %llu manager constructor/destructor roots + 20000 Localization placements (%llu placed), %llu checks, 0 differences\n",
+            (unsigned long long)managerRoots,(unsigned long long)placed,(unsigned long long)checks);
         return 0;
     }catch(const std::exception& e){std::fprintf(stderr,"asset statics: %s\n",e.what());return 1;}
 }
