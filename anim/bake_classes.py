@@ -8,7 +8,7 @@ keeps the shared outputs untouched).
 
 Each class is evaluated from its root node with anim/bake_swing.py's evaluator over the frames of its duration
 clip, on a grid over Y (Lean, else Aim_Vertical, when the class binds it) and the class's other variable X (Twist,
-Swing_Angle, Flop, WallRun_Angle, Perch_Grip or Aim_Horizontal blending, or the SwingRelease_Mirror / AirPose_Mirror select
+Swing_Angle, Flop, WallRun_Angle, Perch_Grip, Aim_Horizontal or Direction_Pitch blending, or the SwingRelease_Mirror / AirPose_Mirror select
 index, when it has one): one clip per grid point. Aim_Horizontal / Aim_Vertical grids are the range ends of the
 1-D blends bound to them (between them the graph's weights, 0x28dc4e0, are linear in the variable), plus AIM_PHASES
 where Aim_Vertical is a clip phase (the pitch sweeps). Swing_Time and Swing_Angle2 follow the frame (as in
@@ -217,7 +217,10 @@ X_GRID = {"Twist": (0.0, 0.5, 1.0), "Swing_Angle": (0.0, 0.5, 1.0), "Flop": (0.0
           # BeamIdle's grip: 0 hands on the surface (LedgePerch_Idle's flat grip, the ledge fidgets), 1 a point perch
           # (bend grip, point fidgets); 0x1209140 writes only 0 or 1 (flags bit 5, the hand-pose ray's hit). Before
           # Aim_Horizontal: a class binding both (Beam_Idle) keeps its grip on X and Aim_Horizontal at 0.5 (two grid axes).
-          "Perch_Grip": (0.0, 1.0), "Aim_Horizontal": None}
+          "Perch_Grip": (0.0, 1.0), "Aim_Horizontal": None,
+          # The glide's dive pitch (Wingsuit_*: WingsPose 0x143ed00 moves it 0.5 -> 0.85 into a dive), the slingshot's
+          # aim pitch, the hand plants and zip twists: the range ends of its 1-D blends, as for Aim_Horizontal.
+          "Direction_Pitch": None}
 INDEX_VARS = {"SwingRelease_Mirror", "AirPose_Mirror"}  # int variables selecting a child (type 9), set by JumpOnEnter
 # Aim_Vertical as a clip phase (the pitch sweeps, 21..81 frames): sampled every 1/10, linear between (the sweep frames
 # between grid points are within 0.65 deg of the line on the median sweep).
@@ -245,13 +248,13 @@ def y_var(g):
 
 
 def grid_of(g, var):
-    """var's grid. Aim_Horizontal / Aim_Vertical: the range ends of the 1-D blends bound to it (0x28dc4e0 blends the
+    """var's grid. Aim_Horizontal / Aim_Vertical / Direction_Pitch: the range ends of the 1-D blends bound to it (0x28dc4e0 blends the
     first child whose [lo, hi) holds x with the next one when its range holds x too, at (x - lo[i+1]) / (hi[i] -
     lo[i+1]): between consecutive range ends every such blend holds one child or one pair at a weight linear in x),
     with AIM_PHASES when Aim_Vertical is also a clip phase."""
     if var == "Lean":
         return LEANS
-    if var not in ("Aim_Horizontal", "Aim_Vertical"):
+    if var not in ("Aim_Horizontal", "Aim_Vertical", "Direction_Pitch"):
         return X_GRID[var]
     ends = {e for (k, off), name in g.binding.items() if name == var and (g.nodes[k]["type"], off) == (5, 0x30)
             for r in g.nodes[k]["ranges"] for e in r}
