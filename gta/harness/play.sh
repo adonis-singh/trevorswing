@@ -25,10 +25,8 @@ export WINEPREFIX="$GTA_PREFIX" WINEDLLOVERRIDES="dinput8=n,b;xinput1_4=n,b;vers
 export DXVK_FILTER_DEVICE_NAME="RTX 5090" VKD3D_FILTER_DEVICE_NAME="RTX 5090"
 # TREVORSWING_PLAY: a fatal in the plugin hands Trevor back to GTA and shows the message (main.cpp core_tick).
 export TREVORSWING_PLAY=1 TREVORSWING_CTL="$GTA_CTL" TREVORSWING_CORE="$ROOT/gta/plugin/build/TrevorSwingCore.dll" \
-  TREVORSWING_VOLUMES="$ROOT/data/gta/volumes/gta_swing_volumes_v1.tsvol" \
-  TREVORSWING_TUNING="$ROOT/data/gta/tuning/high_swings.tst" TREVORSWING_ANIMGRAPH="$ROOT/data/anim/graph" \
-  TREVORSWING_ENGINE_CACHE="$ROOT/data/engine/cache" TREVORSWING_IPL="$ROOT/data/engine/ipl_active.txt" \
   TREVORSWING_MSM2="$HOME/Games/MSM2"
+while IFS='=' read -r k v; do export "$k=$ROOT/$v"; done < gta/harness/plugin_data.txt
 unset PROTON_LOG PROTON_LOG_DIR
 # The 100% save is in first person on foot, and the mod's world collision (data/engine/cache) only covers downtown
 # Los Santos: once the player is Trevor with control, put him in Legion Square in third person (as boot.py does).
