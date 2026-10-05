@@ -131,5 +131,6 @@ void* Msm2ActorScratch::AllocateScratch(uint64_t bytes,uint32_t alignment,uint32
     return msm2::scratch::AllocateCurrent(bytes,alignment,flags,impl_->main,*impl_,impl_->pageBytes,*impl_);
 }
 const msm2::scratch::Header& Msm2ActorScratch::header() const {impl_->requireReady();return impl_->main;}
+msm2::scratch::Header& Msm2ActorScratch::header() {impl_->requireReady();return impl_->main;}
 const msm2::scratch::Header& Msm2ActorScratch::persistentHeader() const {impl_->requireReady();return impl_->persistent;}
 } //namespace tse

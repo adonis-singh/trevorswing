@@ -24,6 +24,7 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
+int64_t PerformanceCounter();  // Wine's QueryPerformanceCounter: CLOCK_MONOTONIC_RAW in 100 ns (10 MHz)
 // GameModeControl::vf32 3507b20 (application vf2 3507670 in pre-init): runtime AssetManager Audio/Text.
 void SelectLanguages(Msm2SettingsHost&,Msm2FileSystem&,Msm2Platform&);
 // The two Cryptography::BCryptor objects (.data bae9030) over the platform's BCrypt: AES-GCM and RNG providers.

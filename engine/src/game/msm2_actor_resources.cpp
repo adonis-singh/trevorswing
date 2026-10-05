@@ -8,9 +8,12 @@
 #include "msm2/actor.h"
 #include "msm2/asset_queue.h"
 #include "msm2/asset_queue_identity.h"
+#include "msm2/asset_startup.h"
 #include "msm2/assets.h"
 #include "msm2/bitmap.h"
 #include "msm2/installed_image.h"
+#include "tse/platform_sync.h"
+#include <cstdio>
 #include <array>
 #include <bit>
 #include <cstring>
@@ -64,8 +67,9 @@ RuntimeProfiles& Profiles(msm2::assets::InstalledImage& image) {
 }
 }
 struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
+                                      msm2::actor::LocalizationServices,
+                                      msm2::actor::AssetStartupServices,
                                       msm2::actor::ActorAssetManagerStaticServices,
-                                      msm2::actor::AssetManagerRegistrationServices,
                                       msm2::actor::AssetManagerLifecycleServices,
                                       msm2::actor::AssetCreateServices,
                                       msm2::actor::AssetNameAllocationServices,
@@ -79,6 +83,16 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
     std::array<uint8_t,25*12> descriptions;
     std::array<void*,25> registered;
     std::array<uint8_t,0xd8> vtable;
+    // LocalizationAssetManager .data 9f15810 and its vtable 5d42ef0 (same AssetManagerBase slots but vf0/1/22/24).
+    alignas(16) std::array<uint8_t,msm2::actor::kLocalizationBytes> localization;
+    std::array<uint8_t,0xd8> localizationVtable;
+    // 295dae0's loader globals; the completion list is 0x3c030 bytes of .bss.
+    msm2::actor::AssetLoaderData loader;
+    std::unique_ptr<msm2::actor::AssetCompletions> completions=std::make_unique<msm2::actor::AssetCompletions>();
+    uint32_t loaderStarted;
+    uint64_t configHandle;
+    bool staticsConstructed=false;
+
     std::string defaultName;
     uint64_t initializerSlot=0;
     uint32_t actorMask=0;
@@ -102,6 +116,11 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
          descriptions(Installed<decltype(descriptions)>(host.image(),0x5d28df0)),
          registered(Installed<decltype(registered)>(host.image(),0xbaa0dd0)),
          vtable(Installed<decltype(vtable)>(host.image(),0x5d20f70)),
+         localization(Installed<decltype(localization)>(host.image(),0x9f15810)),
+         localizationVtable(Installed<decltype(localizationVtable)>(host.image(),0x5d42ef0)),
+         loader(Installed<msm2::actor::AssetLoaderData>(host.image(),msm2::actor::kAssetLoaderRva)),
+         loaderStarted(Installed<uint32_t>(host.image(),0xbaa0ea0)),
+         configHandle(Installed<uint64_t>(host.image(),0xbaa0ea8)),
          defaultName(InstalledName(host.image(),0x5d20f50)),
          catalogueCount(Installed<uint32_t>(host.image(),0xbadd160)),
          catalogueKeys(Installed<const void*>(host.image(),0xbadd168)),
@@ -113,30 +132,36 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
          loadAdmission(Installed<uint8_t>(host.image(),0xbaa0ee4)) {
         host.settings().assetManager(); //Parsed native storage must already exist.
         for(auto* manager:registered)if(manager)Required("live existing resource manager producer");
-        //Only the Actor descriptor is selected. Every other installed descriptor
-        //is retained, and its opaque unbound manager/config address is not read.
+        //Every descriptor's capacity points into the live AssetManager settings. The Actor and Localization
+        //managers are hosted; any other descriptor keeps its installed manager address as an identity, and
+        //registering it requires that manager's own port.
         unsigned found=0;
         for(size_t i=0;i<25;++i) {
             auto* entry=entries.data()+i*32;
-            if(Read<uint64_t>(entry+8)!=host.image().imageBase()+0x9efbfa0)continue;
             const int8_t kind=Read<int8_t>(entry);
-            if(kind<0||kind>=25)Required("installed Actor descriptor kind");
+            if(kind<0||kind>=25)Required("installed descriptor kinds 0..24");
             const uint32_t configRva=host.image().rva(Read<uint64_t>(entry+0x10));
             if(configRva<0xc143090||uint64_t(configRva-0xc143090)+8>sizeof(msm2::settings::AssetManagerSettings))
-                Required("installed Actor capacity inside AssetManager settings");
+                Required("installed descriptor capacities inside AssetManager settings");
             const auto* config=host.settings().assetManager().b+(configRva-0xc143090);
+            Write(entry+0x10,config);
+            const uint64_t manager=Read<uint64_t>(entry+8);
+            if(manager==host.image().imageBase()+0x9f15810)Write(entry+8,localization.data());
+            if(manager!=host.image().imageBase()+0x9efbfa0)continue;
             if(Read<int32_t>(config)!=host.settings().actorAssetCapacity())Required("authored Actor descriptor capacity");
-            Write(entry+8,owner.data());Write(entry+0x10,config);
+            Write(entry+8,owner.data());
             actorMask=uint32_t(1)<<uint8_t(kind);++found;
         }
         if(found!=1)Required("one installed Actor resource descriptor");
     }
     ~Impl() {
         if(attempted)msm2::actor::ShutdownActorAssetManager(owner.data(),*this);
+        //528f9f0 / 52901b0: each static manager's atexit entry is 295f230 on that manager.
         for(auto i=destructors.rbegin();i!=destructors.rend();++i) {
-            if(i->callback!=reinterpret_cast<void*>(host.image().imageBase()+0x528f9f0)||i->manager!=owner.data())
-                std::terminate();
-            msm2::actor::DestroyAssetManagerBase(owner.data(),reinterpret_cast<void*>(host.image().imageBase()+0x5d21080));
+            const bool actor=i->callback==reinterpret_cast<void*>(host.image().imageBase()+0x528f9f0)&&i->manager==owner.data();
+            const bool local=i->callback==reinterpret_cast<void*>(host.image().imageBase()+0x52901b0)&&i->manager==localization.data();
+            if(!actor&&!local)std::terminate();
+            msm2::actor::DestroyAssetManagerBase(i->manager,reinterpret_cast<void*>(host.image().imageBase()+0x5d21080));
         }
     }
     int32_t RegisterDestructor(void* callback,void* manager) override {
@@ -146,12 +171,47 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
         catch(const std::bad_alloc&) {return -1;}
     }
     bool Initialize(void* callback,void* manager,int32_t capacity) override {
-        if(callback!=reinterpret_cast<void*>(host.image().imageBase()+0x28a7220)||manager!=owner.data())
-            Required("checked Actor resource vf0 callback");
+        if(callback==reinterpret_cast<void*>(host.image().imageBase()+0x2adbf50)&&manager==localization.data())
+            return msm2::actor::InitializeLocalizationManager(manager,capacity,*this,
+                static_cast<msm2::actor::ActorAssetManagerServices&>(*this),static_cast<msm2::actor::ActorAssetManagerServices&>(*this));
+        if(callback!=reinterpret_cast<void*>(host.image().imageBase()+0x28a7220)||manager!=owner.data()) {
+            char rva[16];std::snprintf(rva,sizeof rva,"%llx",(unsigned long long)(reinterpret_cast<uintptr_t>(callback)-host.image().imageBase()));
+            Required((std::string("asset manager vf0 ")+rva+", the next registered manager's port").c_str());
+        }
         //28a7220 never reads physicsComponent; placement later needs its actual
         //registered/rebased component metadata, not this opaque installed ID.
         const msm2::actor::ActorAssetConstants constants{defaultName.c_str(),reinterpret_cast<void*>(host.image().imageBase()+0xbae5410)};
         return msm2::actor::InitializeActorAssetManager(manager,capacity,defaultRecord.data(),constants,*this);
+    }
+    void* AllocatePermanent(uint64_t bytes,uint64_t alignment,const char* name) override {
+        return heaps.permanent().Allocate(bytes,alignment,name);
+    }
+    const char* LocalizationPath() override {return identities.localizationPath();}
+    //295dae0's services: sections/conditions of the loader rings, its language/callback/scratch hosts.
+    PlatformSync sync;
+    Msm2AssetStartupHost* startHost=nullptr;
+    void ApplyLanguages(const uint8_t* assetManager) override {startHost->applyLanguages(assetManager);}
+    void RegistrationFailed(int32_t kind) override {
+        Required((std::string("asset manager registration, kind ")+std::to_string(kind)+" failed").c_str());
+    }
+    uint64_t CurrentThreadId() override {return PlatformSync::threadId();}
+    void SetLoadCallback(uint64_t callback,void* context) override {startHost->setLoadCallback(callback,context);}
+    uint64_t PageSize() override {return Installed<uint64_t>(host.image(),0x837c948);}
+    void* WorkerScratchProbe(msm2::scratch::Header& h) override {return startHost->workerScratchProbe(h);}
+    bool InitializeSection(void* section,uint32_t spin) override {return !sync.initialize(section,spin);}
+    void InitializeCondition(void* condition) override {std::memset(condition,0,8);}
+    void Lock(void* section) override {sync.lock(section);}
+    void Unlock(void* section) override {sync.unlock(section);}
+    void Wake(void* condition) override {sync.wake(condition);}
+    void WakeAll(void* condition) override {sync.wakeAll(condition);}
+    void Sleep(void* condition,void* section) override {sync.sleep(condition,section,0xffffffff);}
+    int64_t Counter() override {return startHost->counter();}
+    void* Acquire(void* manager,const char* path,void* consumer,void* parent,const char* origin,int32_t policy) override {
+        if(!startHost)Required("the startup host for a startup Acquire");
+        AcquireServices services(*this,startHost->archives(),startHost->languages());
+        msm2::actor::AssetAcquireState state{acquireFilter,acquireSequence,host.settings().assetManager().b[0xc1431c1-0xc143090]};
+        uint64_t id;
+        return msm2::actor::AcquireAssetByPath(manager,path,consumer,parent,origin,policy,id,state,services);
     }
     void* AllocateAssetStorage(uint64_t bytes,uint32_t alignment,const char* purpose) override {
         return heaps.permanent().Allocate(bytes,alignment,purpose);
@@ -225,9 +285,9 @@ struct Msm2ActorResources::Impl final : msm2::actor::ActorAssetManagerServices,
             return resources.registered[kind];
         }
         void Activate(void* manager,void*,uint8_t) override {
-            //Actual Actor vf23(+b8)29616e0 is a complete RET0.
+            //Actual Actor/Localization vf23(+b8)29616e0 is a complete RET0.
             const auto* table=Read<const uint8_t*>(manager);
-            if(manager!=resources.owner.data() || Read<void*>(table+0xb8)!=
+            if((manager!=resources.owner.data()&&manager!=resources.localization.data()) || Read<void*>(table+0xb8)!=
                reinterpret_cast<void*>(resources.host.image().imageBase()+0x29616e0))
                 Required("actual Actor activation callback");
         }
@@ -269,13 +329,41 @@ bool Msm2ActorResources::initialize() {
         reinterpret_cast<void*>(base+0x528f9f0),&impl_->initializerSlot};
     if(msm2::actor::ConstructActorAssetManager(impl_->owner.data(),source,*impl_)!=0)
         throw std::runtime_error("MSM2 Actor resource destructor registration failed");
-    impl_->attempted=true;
+    impl_->attempted=true;impl_->staticsConstructed=true;
     const int32_t failed=msm2::actor::InitializeAssetManagerEntries(impl_->entries.data(),impl_->registered.data(),
         impl_->descriptions.data(),impl_->actorMask,*impl_);
     if(failed!=-1)return false;
     msm2::actor::ApplyAssetManagerKeepLoaded(impl_->entries.data(),impl_->registered.data(),impl_->actorMask);
     impl_->ready=true;return true;
 }
+void Msm2ActorResources::constructStatics() {
+    Impl& i=*impl_;
+    if(i.staticsConstructed)return;
+    const auto base=i.host.image().imageBase();
+    //Static initializers 24ec80 (Actor) and 264c80 (Localization) in CRT order.
+    const msm2::actor::ActorAssetManagerStatic actor{i.vtable.data(),reinterpret_cast<void*>(base+0x28a74a0),
+        reinterpret_cast<void*>(base+0x528f9f0),&i.initializerSlot};
+    if(msm2::actor::ConstructActorAssetManager(i.owner.data(),actor,i)!=0)
+        throw std::runtime_error("MSM2 Actor resource destructor registration failed");
+    const msm2::actor::ActorAssetManagerStatic localization{i.localizationVtable.data(),reinterpret_cast<void*>(base+0x28a74a0),
+        reinterpret_cast<void*>(base+0x52901b0),&i.initializerSlot};
+    if(msm2::actor::ConstructLocalizationManager(i.localization.data(),localization,i)!=0)
+        throw std::runtime_error("MSM2 Localization manager destructor registration failed");
+    i.staticsConstructed=true;
+    i.attempted=true;
+}
+bool Msm2ActorResources::start(uint32_t mask,Msm2AssetStartupHost& startupHost) {
+    Impl& i=*impl_;
+    constructStatics();
+    i.startHost=&startupHost;
+    msm2::actor::AssetStartupState state{i.entries.data(),i.registered.data(),i.descriptions.data(),i.loader,*i.completions,
+        i.loaderStarted,i.configHandle,i.host.settings().assetManager().b,startupHost.renderEnable(),startupHost.scratch()};
+    const bool started=msm2::actor::StartAssetManagers(mask,state,i,i.host.image().imageBase());
+    i.startHost=nullptr;
+    if(started&&(mask&i.actorMask))i.ready=true;
+    return started;
+}
+void* Msm2ActorResources::localizationManager() {return impl_->localization.data();}
 void* Msm2ActorResources::manager() {
     if(!impl_->ready)throw std::logic_error("MSM2 Actor resource manager is not initialized");
     return impl_->owner.data();

@@ -22,6 +22,7 @@ public:
     void BeginScratch(msm2::scratch::Scope&); //Actual caller-owned2af35f0 scope.
     void EndScratch(msm2::scratch::Scope&); //Actual caller-owned2af3660 scope.
     const msm2::scratch::Header& header() const;
+    msm2::scratch::Header& header();  //Live main-thread scratch (2af4760 on the main thread).
     const msm2::scratch::Header& persistentHeader() const;
 private:
     struct Impl;

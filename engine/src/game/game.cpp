@@ -132,6 +132,9 @@ struct Game::Impl {
         actorHeaps=std::make_unique<Msm2ActorHeaps>(nativeSettings);
         if(!actorHeaps->initialize())fatal("native Actor heap startup failed");
         nativeSettings.registerMainThread();
+        actorScratch=std::make_unique<Msm2ActorScratch>(nativeSettings,*actorHeaps);
+        if(!actorScratch->initialize())fatal("native Actor Scratch startup failed");
+        if(!actorHeaps->initializeAssets())fatal("native Small/Large AssetHeap startup failed");
         if(s.actorLoad) {
             //2a6bcd0 pre-init: FileSystem 2a418d0 follows InitAllocator, then Localization's blocking first load.
             threads=std::make_unique<Msm2Threads>(nativeSettings);
@@ -143,17 +146,20 @@ struct Game::Impl {
             cryptors=std::make_unique<Msm2Cryptors>(nativeSettings.image().imageBase());  //static initializer 25e230
             if(!cryptors->initialize())fatal("MSM2 BCryptor startup 29e6c40 returned 0");
         }
-        actorScratch=std::make_unique<Msm2ActorScratch>(nativeSettings,*actorHeaps);
-        if(!actorScratch->initialize())fatal("native Actor Scratch startup failed");
-        if(!actorHeaps->initializeAssets())fatal("native Small/Large AssetHeap startup failed");
         actorRegistry=std::make_unique<Msm2ComponentRegistry>(nativeSettings,*actorHeaps,*actorScratch);
         if(!actorRegistry->initialize())fatal("native Actor component registry startup failed");
         //Model resource startup precedes scene/window drawing and uses the same
         //physical device even during headless simulation. All borrowers die first.
         graphicsDevice=std::make_unique<GraphicsDevice>(s.instanceExtensions);
         actorResources=std::make_unique<Msm2ActorResources>(nativeSettings,*actorHeaps);
-        archiveLanguages.initialize(nativeSettings.settings().assetManager()); //295dae0 prefix, before selected entries.
-        if(!actorResources->initialize())fatal("native Actor resource manager startup failed");
+        if(s.actorLoad) {
+            startupHost=std::make_unique<StartupHost>(*this);
+            //2a6bcd0: 295dae0(0x8000) registers the LocalizationAssetManager, whose vf0 acquires the localization asset.
+            if(!actorResources->start(0x8000,*startupHost))fatal("MSM2 asset manager startup 295dae0(0x8000) returned 0");
+        } else {
+            archiveLanguages.initialize(nativeSettings.settings().assetManager()); //295dae0 prefix, before selected entries.
+            if(!actorResources->initialize())fatal("native Actor resource manager startup failed");
+        }
         wind::gWindHost = &windHost;
         wind::windInit(ambient.weather);
         if (s.render) {
@@ -188,6 +194,30 @@ struct Game::Impl {
     std::unique_ptr<Msm2FileSystem> fileSystem;
     std::unique_ptr<Msm2Platform> platform;
     std::unique_ptr<Msm2Cryptors> cryptors;
+    // 295dae0's view of the rest of the Game.
+    struct StartupHost final : Msm2AssetStartupHost {
+        Impl& game;
+        uint8_t render;
+        explicit StartupHost(Impl& owner):game(owner),render(owner.nativeSettings.settings().renderEnable()) {}
+        std::optional<msm2::assets::ArchiveLanguageState> locale;
+        void applyLanguages(const uint8_t*) override {
+            game.archiveLanguages.initialize(game.nativeSettings.settings().assetManager());
+            // bd0ef80 is the FileSystem's live dx_scrnrdr identity (its vf0 wrote it), not the installed copy.
+            const auto selected=game.archiveLanguages.state();
+            locale.emplace(msm2::assets::ArchiveLanguageState{selected.primary,selected.secondary,game.fileSystem->streamingIdentity()});
+        }
+        void setLoadCallback(uint64_t callback,void* context) override {game.fileSystem->setLoadCallback(callback,context);}
+        void* workerScratchProbe(msm2::scratch::Header&) override {return game.fileSystem->scratchProbe();}
+        msm2::scratch::Header& scratch() override {return game.actorScratch->header();}
+        int64_t counter() override {return PerformanceCounter();}
+        const uint8_t& renderEnable() override {return render;}
+        const msm2::assets::Archives& archives() override {return game.suitArchives;}
+        const msm2::assets::ArchiveLanguageState& languages() override {
+            if(!locale)throw std::logic_error("MSM2 asset startup reads languages before 295dae0 applied them");
+            return *locale;
+        }
+    };
+    std::unique_ptr<StartupHost> startupHost;
     std::unique_ptr<Msm2ActorScratch> actorScratch;
     std::unique_ptr<Msm2ComponentRegistry> actorRegistry;
     std::unique_ptr<Msm2ActorResources> actorResources;

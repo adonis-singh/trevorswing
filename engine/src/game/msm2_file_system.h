@@ -19,6 +19,9 @@ public:
     bool initialize();  //2a418d0
     void* worker();     //bb8ef50, the initialized ArchiveFileSystem
     bool openLanguageArchive(uint32_t language);  //2a41c80 -> ArchiveFileSystem vf17
+    void setLoadCallback(uint64_t callback,void* context);  //2a42130: bd0efe8/bd0eff0
+    void* scratchProbe();
+    const uint64_t& streamingIdentity() const;  //bd0ef80  //2a41f30 -> ArchiveFileSystem vf6 2a44500 (xor eax,eax; ret)
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

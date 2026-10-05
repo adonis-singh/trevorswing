@@ -211,6 +211,15 @@ bool Msm2FileSystem::openLanguageArchive(uint32_t language) {
     auto state=impl_->state();
     return msm2::fs::OpenLanguageArchive(worker(),language,state,*impl_);
 }
+void Msm2FileSystem::setLoadCallback(uint64_t callback,void* context) {
+    std::memcpy(impl_->streaming.b+0x68,&callback,8);
+    std::memcpy(impl_->streaming.b+0x70,&context,8);
+}
+const uint64_t& Msm2FileSystem::streamingIdentity() const {return *reinterpret_cast<const uint64_t*>(impl_->streaming.b);}
+void* Msm2FileSystem::scratchProbe() {
+    worker();  // bb8ef50 must exist; vf6 2a44500 is a complete `return 0`
+    return nullptr;
+}
 void* Msm2FileSystem::worker() {
     if(!impl_->data.b[0xc0])throw std::logic_error("MSM2 FileSystem is not initialized");
     return Read<void*>(impl_->data.b,0xb8);

@@ -4,6 +4,7 @@
 #include "msm2_settings_host.h"
 #include "msm2/installed_image.h"
 #include <climits>
+#include <time.h>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -105,6 +106,11 @@ bool Msm2Platform::SetInt(const char* key,int32_t section,int32_t value) {
     }
     i.save();
     return true;
+}
+int64_t PerformanceCounter() {
+    timespec now;
+    clock_gettime(CLOCK_MONOTONIC_RAW,&now);
+    return int64_t(now.tv_sec)*10000000+now.tv_nsec/100;
 }
 void SelectLanguages(Msm2SettingsHost& host,Msm2FileSystem& fileSystem,Msm2Platform& platform) {
     msm2::assets::InstalledImage& image=host.image();

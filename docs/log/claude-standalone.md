@@ -187,3 +187,30 @@ masks), 29 Steam names, 100,000 3507b20 selections (store gets/sets/default writ
 
 Integrated `--actor-load 1`: languages selected (Audio 1, Text 1 for this install), cryptors up, session rc 0.
 Next: 295dae0(0x8000) LocalizationAssetManager (ctor + vf0 2adbf50), 2adce20, blocking frame 295e980(1).
+
+## 2026-10-05 09:20 — blocker 2, part 2: 295dae0(0x8000) and the Localization manager (removed)
+
+Ported 295dae0 (msm2::actor::StartAssetManagers, port/actor/asset_startup.cpp): language setters 30750c0/3075110,
+loader byte from settings+0xe8, descriptor registration + KeepLoaded (lead's ports), the 0x40/0x2 settings
+zeroing, the one-time block (2965950 completion list + section, 295d0b0 "Asset Loader Temp Allocator" (settings
++0x114) and "Asset Loader Ready Queue" (0x1600000) rings on the permanent heap with the producer thread id,
+2a42130 load callback 295d5c0 into bd0efe8, worker scratch extent 2af4680/2a41f30). The Config bootstrap 29d92f0
+and the VFX branch are explicit stops (not reached by mask 0x8000). Regions: AssetLoaderData baa0c78 (0x148),
+AssetCompletions baa0f00 (0x3c030), started baa0ea0, config handle baa0ea8. Localization: static ctor 264c80
+(24ec80 + byte +0x133), vf0 2adbf50 (0x78-byte records, "Default Localization Asset", 2960ce0 storage, +0x78 |= 8,
+acquires 2adc210's path through 2960f80 = 3075160 path identity + 2961000 with origin "Localization Manager").
+Game: Msm2ActorResources hosts the Localization manager image 9f15810 with its vtable copy 5d42ef0 next to the
+Actor manager, maps descriptor capacities to the live settings and dispatches vf0 2adbf50 to the port (any other
+manager's vf0 is an explicit stop naming its rva); `start(0x8000, host)` replaces the old direct initialize in
+--actor-load mode.
+
+Checks: asset_startup_oracle 3000 intact-295dae0 roots (8 masks, injected allocation and vf0 failures, loader
+already started or not; descriptors, registered table, loader, completions, settings, started/config, bd0efe8 and
+every allocation compared byte for byte), 4000 intact 264c80 + 2adbf50 roots (capacity 0..8, injected record
+allocation failure, Acquire returning a record or null; manager image, records, UID storage and the call log
+compared), 2960f80 over its path-identity/argument mapping: 139,492 checks 0. actor_manager / actor_manager_static
+/ model_manager oracles unchanged (0 differences).
+
+Integrated `--actor-load 1`: 295dae0(0x8000) returns 1, the Localization manager is registered and its vf0
+acquires the localization asset (record requested, not yet loaded); 1160-frame session rc 0.
+Next: 2adce20 and the blocking frame 295e980(1) until the localization record reaches the loaded state.
