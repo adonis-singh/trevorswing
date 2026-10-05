@@ -54,8 +54,8 @@ def nlerp(a, b, u):
 class Pose:
     """Local transforms for every MSM2 skeleton joint; additive poses hold deltas (identity where untouched)."""
 
-    def __init__(self, q, t):
-        self.q, self.t = q, t
+    def __init__(self, q, t, additive):
+        self.q, self.t, self.additive = q, t, additive
 
 
 class Graph:
@@ -136,11 +136,11 @@ class Graph:
         return n["children"][min(max(int(var[b]) if b else 0, 0), len(n["children"]) - 1)]
 
     def sample(self, label, phase):
-        q, t, _ = self.clip(label)
+        q, t, z = self.clip(label)
         x = phase * (len(q) - 1)
         i = min(int(x), len(q) - 2)
         u = x - i
-        return Pose(nlerp(q[i], q[i + 1], u), (1 - u) * t[i] + u * t[i + 1])
+        return Pose(nlerp(q[i], q[i + 1], u), (1 - u) * t[i] + u * t[i + 1], bool(int(z["flags"]) & 0x40))
 
     def eval(self, k, var):
         n = self.nodes[k]
@@ -150,19 +150,19 @@ class Graph:
         if n["type"] == 2:
             a, b, w = self.eval(n["a"], var), self.eval(n["b"], var), n["w"]
             if n["mode"] == "lerp":
-                return Pose(nlerp(a.q, b.q, w), (1 - w) * a.t + w * b.t)
+                return Pose(nlerp(a.q, b.q, w), (1 - w) * a.t + w * b.t, a.additive)
             if n["mode"] == "combine-additive":  # b at weight 1 whatever w (graph.cpp NodeEvents' op 3 weights)
                 w = 1.0
             else:
                 assert n["mode"] == "additive", n
-            return Pose(nlerp(a.q, qmul(b.q, a.q), w), a.t + w * b.t)
+            return Pose(nlerp(a.q, qmul(b.q, a.q), w), a.t + w * b.t, a.additive)
         if n["type"] == 5:
             kids = self.blend1d(k, var)
             if len(kids) == 1:
                 return self.eval(kids[0][0], var)
             (ka, _), (kb, u) = kids
             a, b = self.eval(ka, var), self.eval(kb, var)
-            return Pose(nlerp(a.q, b.q, u), (1 - u) * a.t + u * b.t)
+            return Pose(nlerp(a.q, b.q, u), (1 - u) * a.t + u * b.t, a.additive)
         if n["type"] == 9:
             return self.eval(self.selected(k, var), var)
         if n["type"] == 7:  # random select: the first child (the engine picks one per instance)
@@ -172,14 +172,21 @@ class Graph:
         raise ValueError(n)
 
 
-# The mirror op 0x2924080 with axis 0 (every mirror node of the hero animsets): per variant of the model's mirror
-# table, the quaternion's (x, y, z, w) components taken in this order with these signs, and the translation's signs
-# (kMirrorMasks .data 0x149efcc70, rows 0..11: a vpshufb shuffle, then xor sign masks on the rotation and translation).
+# The mirror op 0x2924080 (axis 0, every mirror node of the hero animsets): per variant of the model's mirror table,
+# the quaternion's (x, y, z, w) components taken in this order with these signs, and the translation's signs
+# (kMirrorMasks .data 0x149efcc70: a vpshufb shuffle, then xor sign masks on the rotation and translation). Its last
+# argument picks the table half: rows 0..11 for a pose, rows 12..23 for an additive pose (identity deltas stay
+# identity). Both checked against the port's native pose (Web_Swing_Release_High's mirror, Web_Swing_Kick_2RH_A's
+# mirrored lean: every joint within 0.5 deg).
 MIRROR_VARIANTS = (
-    ((0, 1, 2, 3), (1, 1, 1, 1), (-1, -1, -1)),   # limbs: the same local rotation, translation negated
-    ((3, 2, 1, 0), (1, 1, -1, -1), (-1, -1, -1)),
-    ((3, 2, 1, 0), (1, -1, 1, -1), (-1, 1, 1)),   # upleg, clavicle: (w, -z, y, -x)
-    ((0, 1, 2, 3), (-1, 1, 1, -1), (-1, 1, 1)),   # centre joints: reflected in the YZ plane
+    (((0, 1, 2, 3), (1, 1, 1, 1), (-1, -1, -1)),   # limbs: the same local rotation, translation negated
+     ((3, 2, 1, 0), (1, 1, -1, -1), (-1, -1, -1)),
+     ((3, 2, 1, 0), (1, -1, 1, -1), (-1, 1, 1)),   # upleg, clavicle: (w, -z, y, -x)
+     ((0, 1, 2, 3), (-1, 1, 1, -1), (-1, 1, 1))),  # centre joints: reflected in the YZ plane
+    (((0, 1, 2, 3), (1, 1, 1, 1), (-1, -1, -1)),
+     ((0, 1, 2, 3), (-1, 1, 1, -1), (-1, 1, 1)),
+     ((0, 1, 2, 3), (1, -1, -1, 1), (-1, 1, 1)),
+     ((0, 1, 2, 3), (-1, 1, 1, -1), (-1, 1, 1))),
 )
 
 
@@ -188,10 +195,10 @@ def mirror(sk, p):
     the variant (A == B: its own)."""
     q, t = p.q.copy(), p.t.copy()
     for a, v, b in sk.mirror:
-        order, qs, ts = MIRROR_VARIANTS[v]
+        order, qs, ts = MIRROR_VARIANTS[p.additive][v]
         q[a], q[b] = p.q[b][list(order)] * qs, p.q[a][list(order)] * qs
         t[a], t[b] = p.t[b] * ts, p.t[a] * ts
-    return Pose(q, t)
+    return Pose(q, t, p.additive)
 
 
 def bake(g, node, var):
