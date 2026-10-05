@@ -80,3 +80,12 @@ Host defects (data/gta/sessions sbs-landing-perch-20261005-041130, sbs-perch-b1-
 - (c) wallcrawl 286: crawl_outro (0x942cec71) plays continuously (anim_time 0.7300, 0.7529, 0.7758); MSM2's pose is
   continuous there (joint 0b11bab9 yaw 14.35 / pitch -8.14 at all three) and the baked track has no sign flip; the
   one-frame root jump (b0 84 vs 5.7 deg, 0.3 m) is GTA-side, not the graph.
+
+## 07:35 variant picks, instance flags, release handles
+- graph_test: anim_variant records feed VariantHistory::observe (checks the record and history byte the port draws
+  from, takes the recorded pick's byte where history is unknown); anim_release by port handle; anim_setvarint;
+  iflag through SetInstanceFlag(hash, on) (0x28db0d0 writes entry byte +8 bit 7 in the instance blob; varOff gone).
+- 1004-0159 set: 761 failed checks (was 768), 9/34 pass. 1005-0709 set: 369 failed, 13/34 pass; generator
+  111459/111489. Host tests (ground, run, wallcrawl, wallrun, perch_takeoff, anim_swing) and graph_select_oracle pass.
+- sbs_diff on TSAG0004: phase1-fall-landing runs; tse_game peter_jump_zips_perch engine run diffs without reader
+  errors (its own acceptance failures: no class/clip reference rows).

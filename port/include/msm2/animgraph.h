@@ -126,6 +126,10 @@ struct Data {
 struct VariantHistory {
   std::unordered_map<uint64_t, uint8_t> last;  // (group key << 32 | entry) -> last pick
   uint8_t& At(uint32_t group, uint32_t entry) { return last.try_emplace(uint64_t(group) << 32 | entry, 0xff).first->second; }
+  // Before each 0x28f7d90 (every clip group variant pick, one-variant entries included): the record, its history
+  // byte and the generator it draws from. A replay compares them with, or takes them from, the recorded picks.
+  std::function<void(uint32_t group, uint32_t entry, const GroupEntry& record, uint8_t& last, const uint32_t* rng,
+                     bool noCommit)> observe;
 };
 
 // 0x307ebd0 / 0x307ec20 xorshift128 step on a state the caller owns; returns the new last word.
@@ -274,7 +278,6 @@ struct Instance {
   // per node word: the clip a clip node resolved (node +0x40). The blob keeps the node's own fields: the tag
   // fingerprint it resolved with (+0x30) and its group entry (+0x64, 0xffff none).
   std::vector<const ClipDef*> clipOf;
-  std::vector<uint8_t> varOff;         // per variable binding: bit 7 of entry byte +8 (SetInstanceFlag)
   uint8_t pinCount = 0;                // +0x36c
   std::array<uint8_t, 0x48> pins{};    // +0x370 (PinNativeTag)
   // +0x50: the graph's tag set, or a probe's own: 0x28d3aa0 copies the actor set (graph +0x158) after the node blob
@@ -498,7 +501,10 @@ class Graph final : public anim::AnimGraph {
   uint32_t Request(uint32_t anim, float blend) override;
   bool LayerInstance(int layer) override;
   bool HandleInstance(uint32_t handle) override;
-  void SetInstanceFlag(uint32_t hash) override;
+  void SetInstanceFlag(uint32_t hash) override;  // 0x28db0d0(instance, hash, 1)
+  // 0x28db0d0 on the instance of the last LayerInstance / HandleInstance: on stops the variable binding found for
+  // hash (its entry byte +8 bit 7, in the instance's blob), off resumes it.
+  void SetInstanceFlag(uint32_t hash, bool on);
   void TrackerReset() override {}
 
   // Graph +0x48. Bit 1: set by the Jump/Fall driver OnExit 0x12e8050, Run OnExit and crawl Idle OnExit 0x13e7ee0,

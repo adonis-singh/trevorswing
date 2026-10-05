@@ -501,7 +501,7 @@ void Graph::SetInstanceVar(const Instance& probe, uint32_t key, uint32_t bits) {
     const uint32_t e = c.varOff() + 12 * i;
     if (At<uint32_t>(in.blob, e) != key) continue;
     const uint8_t flags = At<uint8_t>(in.blob, e + 8);
-    if ((flags & 0x80) || in.varOff[i]) return;
+    if (flags & 0x80) return;
     uint32_t list = flags & 1 ? At<uint16_t>(in.blob, e + 6) * 4u : e + 6;
     for (uint16_t t; (t = At<uint16_t>(in.blob, list)) != 0; list += 2) {
       if (t & 0x8000) Fail("ramp binding target", t);
@@ -555,7 +555,7 @@ void Graph::Bind(Instance& in) const {
   for (uint32_t i = 0; i < c.vars(); ++i) {
     uint32_t e = c.varOff() + 12 * i;
     uint8_t flags = At<uint8_t>(in.blob, e + 8);
-    if ((flags & 0x80) || in.varOff[i]) continue;
+    if (flags & 0x80) continue;
     auto it = vars_.find(At<uint32_t>(in.blob, e));
     if (it == vars_.end()) continue;
     uint32_t list = e + 6;
@@ -642,6 +642,7 @@ ResolvedClip ResolveClip(const Data& data, VariantHistory& history, uint32_t key
   auto variant = [&](uint32_t e) {  // 0x28f7e80, then the variant's lookup (0x308def0, 0x28f81d0)
     const GroupEntry& g = c.group[e];
     uint8_t& last = history.At(key, e);
+    if (history.observe) history.observe(key, e, g, last, rng, noCommit);
     const uint32_t v = PickVariant(g.flags, g.weights.data(), 1, uint32_t(g.variants.size()), g.weightSum, last,
                                    rng, noCommit);
     drew |= g.variants.size() > 1;
@@ -1703,7 +1704,6 @@ std::unique_ptr<Instance> Graph::Make(const ClassDef& cls, TagSet* tags, uint32_
   in.cls = &cls;
   in.blob = cls.blob;
   in.clipOf.assign(in.blob.size() / 4 + 1, nullptr);
-  in.varOff.assign(cls.vars(), 0);
   // 28d8ef0: +0x50 the tag set, +0x58 a fingerprinted copy of it, +0x3b8 the generator.
   in.tags = tags;
   in.merged = *tags;
@@ -1936,11 +1936,15 @@ bool Graph::HandleInstance(uint32_t handle) {
   return last_ != nullptr;
 }
 
-void Graph::SetInstanceFlag(uint32_t hash) {
+void Graph::SetInstanceFlag(uint32_t hash) { SetInstanceFlag(hash, true); }
+
+void Graph::SetInstanceFlag(uint32_t hash, bool on) {  // 0x28db0d0: the binding's entry byte +8 bit 7
   if (!last_) Fail("SetInstanceFlag without an instance", hash);
   const ClassDef& c = *last_->cls;
-  for (uint32_t i = 0; i < c.vars(); ++i)
-    if (At<uint32_t>(c.blob, c.varOff() + 12 * i) == hash) last_->varOff[i] = 1;
+  const int64_t i = SearchKey(last_->blob.data() + c.varOff(), 12, c.vars(), hash);
+  if (i < 0) return;
+  uint8_t& flags = last_->blob[c.varOff() + 12 * uint32_t(i) + 8];
+  flags = uint8_t(on ? flags | 0x80 : flags & 0x7f);
 }
 
 void Graph::PinTag(uint32_t key, bool pin) {

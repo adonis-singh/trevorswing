@@ -26,6 +26,10 @@
 // The fall's 0x28cc1a0 lookups (found or not) are compared with Graph::CurrentOf on layers with a seen request. Its
 // tag writes to a new 0x28ce180 instance (0x28f3b50 then 0x28d7b40) must target that instance's own tag set and are
 // replayed with Graph::SetInstanceTag; the event times 0x3257000 then reads from that instance must match.
+// The graph's generator (runtime +0x410) is taken from the first recorded state (anim_advance rng, else anim_emit's
+// runtime dump) and checked at every later one; anim_variant's picks give each group entry's history byte the first
+// time the port picks it and are checked after. With anim.spec's anim_hero_* hooks the hero graph's inputs come from
+// every caller and the caller-filtered hooks at the same entries are ignored.
 // Data: data/anim/graph/<hero>.tsag from anim/graph_data.py, the hero's rig and clips from the install in
 // ~/Games/MSM2; hero from the session's session.json.
 #include <algorithm>
@@ -156,7 +160,9 @@ struct Stats {
   // 0x2b15dc0 / 0x2b15fe0 (entity joint, locator) against the pose of the graph's commands (0x28d4b80) of the
   // advance before the latest one, bit-exact
   Count jointEntity;
-  Count rng;  // the graph's generator (runtime +0x410) at 0x28d4b80's entry against anim_emit's runtime dump
+  Count rng;  // the graph's generator (runtime +0x410) at 0x28d4560 (anim_advance rng) and 0x28d4b80 (anim_emit)
+  Count picks;  // clip group variant picks (anim_variant): record, history byte and generator; each pick once
+  uint64_t releaseUnknown = 0;  // 0x28cadb0 on a handle no recorded request returned
   uint64_t rngSyncs = 0, rngFirst = 0;
   uint64_t jointUnknown = 0;
   uint64_t advanceCaptured = 0, advanceLegacy = 0, advanceDifferent = 0, advanceRetained = 0;
@@ -249,7 +255,8 @@ int main(int, char** argv) {
   const std::set<std::string> kGraphCalls = {"anim_request", "anim_setvar", "anim_setvari", "anim_setrate",
                                              "anim_restart", "anim_ltime",  "anim_ldur",    "anim_lphase",
                                              "anim_nearend", "at_anim",     "at_animvar",   "fn_28ce660",
-                                             "fn_28cae60",   "fn_28cc1a0",  "fn_28ce180"};
+                                             "fn_28cae60",   "fn_28cc1a0",  "fn_28ce180",  "anim_setvarint",
+                                             "anim_release"};
   const std::set<std::string> kUsed = {"anim_request", "anim_setvar",  "anim_setvari", "anim_varwrite",
                                        "anim_setrate", "anim_restart", "anim_iflag",   "anim_iflag2",  "anim_ltime",
                                        "anim_ldur",    "anim_lphase",  "anim_nearend",
@@ -257,7 +264,17 @@ int main(int, char** argv) {
                                        "at_evoff",     "at_evfall",    "fme_event",    "anim_advance", "at_animvar",  "at_check",
                                        "anim_joint_a", "anim_joint_b", "anim_joint_anim", "fn_28ce660", "fn_28cae60",
                                        "fn_28cc1a0",   "fn_28ce180",   "fn_28f3b50",   "fn_28d7b40", "anim_emit",
-                                       "bc_update"};
+                                       "bc_update", "anim_setvarint", "anim_release", "anim_variant",
+                                       "anim_hero_setvar", "anim_hero_tag", "anim_hero_varint", "anim_hero_rate",
+                                       "anim_hero_restart", "anim_hero_layertime", "anim_hero_release",
+                                       "anim_hero_releasecls", "anim_hero_varwrite", "anim_hero_iflag", "anim_hero_pin"};
+  // anim.spec's anim_hero_* hooks record the hero graph's inputs from every caller; with them the caller-filtered
+  // hooks at the same entries only duplicate calls.
+  const std::map<uint64_t, std::string> kComplete = {
+      {0x28cebc0, "anim_setvar"},   {0x28ce990, "anim_setvari"},  {0x28ceaf0, "anim_setvarint"},
+      {0x28ce590, "anim_setrate"},  {0x28cb150, "anim_restart"},  {0x28ce660, "fn_28ce660"},
+      {0x28cadb0, "anim_release"},  {0x28cae60, "fn_28cae60"},    {0x28d4340, "anim_varwrite"},
+      {0x28db0d0, "anim_iflag"},    {0x28daca0, "anim_iflag2"}};
   Stats total;
   for (auto& dir : dirs) {
     if (!std::filesystem::exists(dir + "/rec.bin")) continue;
@@ -317,7 +334,8 @@ int main(int, char** argv) {
       }
     }
 
-    Graph g(data[hero], std::make_shared<VariantHistory>());
+    auto history = std::make_shared<VariantHistory>();
+    Graph g(data[hero], history);
     bool rngKnown = false;
     g.SetTag(kFallMode, kAirPose);
     g.SetTag(kIndex, kIndexOne);
@@ -360,11 +378,9 @@ int main(int, char** argv) {
       }
     };
     // The recorded generator at 0x28d4b80's entry: checked once the port's is known, else adopted.
-    auto generator = [&](size_t index, uint64_t f) {
-      const auto e = emitRuntime.find(index);
-      if (e == emitRuntime.end()) return;
+    auto generatorIs = [&](const uint8_t* state, uint64_t f) {
       std::array<uint32_t, 4> want;
-      std::memcpy(want.data(), e->second->data.data() + 0x410, 16);
+      std::memcpy(want.data(), state, 16);
       if (rngKnown) {
         ++s.rng.checked;
         if (want != g.Rng()) {
@@ -382,6 +398,60 @@ int main(int, char** argv) {
       }
       rngKnown = true;
     };
+    // anim_emit's runtime dump (0x28d4b80's entry, after the binding refresh and 0x28d5050).
+    auto generator = [&](size_t index, uint64_t f) {
+      if (const auto e = emitRuntime.find(index); e != emitRuntime.end()) generatorIs(e->second->data.data() + 0x410, f);
+    };
+    // anim_variant: each recorded 0x28f7d90 with the hero generator, in record order: the port's picks take them
+    // frame by frame. A history byte the replay has not seen yet is taken from the recording, later ones compared.
+    struct RecordedPick {
+      uint64_t frame;
+      uint8_t flags, noCommit;
+      uint32_t count, last;
+      uint16_t sum;
+      std::array<uint32_t, 4> rng;
+    };
+    std::vector<RecordedPick> recordedPicks;
+    for (const auto& r : rec.records)
+      if (r.phase == 0 && rec.hooks.at(r.hook).name == "anim_variant") {
+        const ts::Regs* R = regs(rec, r);
+        std::span<const uint8_t> stk(dump(rec, r, "stk")->data);
+        RecordedPick p{r.frame, uint8_t(R->rcx), ts::at<uint8_t>(stk, 0x18), uint32_t(R->r9), ts::at<uint32_t>(stk, 8),
+                       ts::at<uint16_t>(stk, 0), {}};
+        std::memcpy(p.rng.data(), dump(rec, r, "rng")->data.data(), 16);
+        recordedPicks.push_back(p);
+      }
+    size_t nextPick = 0;
+    std::set<uint64_t> historyKnown;
+    auto pickFailed = [&](const char* what, uint32_t group, uint32_t entry) {
+      ++s.picks.failed;
+      if (printed++ < 8)
+        std::fprintf(stderr, "  %s frame %llu variant pick %08x entry %u: %s\n", dir.c_str(), (unsigned long long)frame,
+                     group, entry, what);
+    };
+    history->observe = [&](uint32_t group, uint32_t entry, const GroupEntry& e, uint8_t& last, const uint32_t* rng,
+                           bool noCommit) {
+      if (recordedPicks.empty() || rng != g.Rng().data()) return;  // a set without anim_variant; a probe's copy
+      while (nextPick < recordedPicks.size() && recordedPicks[nextPick].frame < frame) {
+        ++s.picks.checked;
+        pickFailed("recorded pick the port did not make", 0, 0);
+        ++nextPick;
+      }
+      ++s.picks.checked;
+      if (nextPick == recordedPicks.size() || recordedPicks[nextPick].frame != frame) {
+        pickFailed("port pick not in the recording", group, entry);
+        return;
+      }
+      const RecordedPick& p = recordedPicks[nextPick++];
+      if (p.flags != e.flags || p.count != e.variants.size() || p.sum != e.weightSum || bool(p.noCommit) != noCommit) {
+        pickFailed("record differs", group, entry);
+        return;
+      }
+      if (!std::equal(p.rng.begin(), p.rng.end(), rng)) pickFailed("generator differs", group, entry);
+      const uint64_t key = uint64_t(group) << 32 | entry;
+      if (historyKnown.insert(key).second) last = uint8_t(p.last);
+      else if (last != p.last) pickFailed("history byte differs", group, entry);
+    };
     auto advance = [&](uint64_t f, bool emitPose, size_t index) {
       probe = nullptr, probeAddr = 0;
       auto it = dt.find(f);
@@ -389,6 +459,8 @@ int main(int, char** argv) {
         std::fprintf(stderr, "%s: frame %llu has no dt\n", dir.c_str(), (unsigned long long)f);
         std::exit(1);
       }
+      if (index != ~size_t(0))
+        if (const ts::Dump* d = dump(rec, rec.records[index], "rng")) generatorIs(d->data.data(), f);  // 0x28d4560 entry
       g.AdvanceBlends(it->second);
       generator(index, f);
       if (!emitPose) {
@@ -427,16 +499,23 @@ int main(int, char** argv) {
           return def.phase == 0 && def.kind == 1;
         });
     uint64_t advanced = 0;  // last frame the marker advanced
+    const bool complete = rec.hook_by_name("anim_hero_tag") != nullptr;
+    std::map<uint32_t, uint32_t> portHandle;  // the native request's handle -> the port's
     for (const ts::CallRecord& r : rec.records) {
       // State specs name the same graph setters differently (e.g. AirDodge ad_rate).
       // Dispatch by native entry so captured predecessor-state writes are not lost.
       const auto& hook = rec.hooks.at(r.hook);
       std::string name = hook.name;
-      switch (hook.rva) {
-        case 0x28cebc0: name = "anim_setvar"; break;
-        case 0x28ce990: name = "anim_setvari"; break;
-        case 0x28ce590: name = "anim_setrate"; break;
-        case 0x28cb150: name = "anim_restart"; break;
+      if (const auto c = kComplete.find(hook.rva); complete && c != kComplete.end()) {
+        if (!name.starts_with("anim_hero_")) continue;
+        name = c->second;
+      } else {
+        switch (hook.rva) {
+          case 0x28cebc0: name = "anim_setvar"; break;
+          case 0x28ce990: name = "anim_setvari"; break;
+          case 0x28ce590: name = "anim_setrate"; break;
+          case 0x28cb150: name = "anim_restart"; break;
+        }
       }
       if (!kUsed.count(name)) continue;
       if (r.frame != frame) {
@@ -614,25 +693,37 @@ int main(int, char** argv) {
           }
           bySwing[int(it->second.layer())] = a >= kSwingLo && a < kSwingHi;
           newHandle = g.Request(anim, blend);
+          if (const auto out = requestResults.find(r.seq); out != requestResults.end()) portHandle[out->second] = newHandle;
         } else if (name == "anim_setvar") {
           g.SetVar(uint32_t(R->rdx), R->xmm_f(2));
         } else if (name == "anim_setvari" || name == "at_animvar") {  // 0x28ce990: the graph's tag set (+0x158 via 0x28f3b50), sub-graph fan-out
           g.SetTag(uint32_t(R->rdx), uint32_t(R->r8));
         } else if (name == "anim_varwrite") {
-          if (a >= kApiLo && a < kApiHi) {  // direct calls (SetVariable's own write is replayed as anim_setvar)
+          // Direct calls: SetVariable's and SetVariableInt's own writes (returning to 0x28cec1b, 0x28ceb41) are
+          // replayed as those calls; the caller-filtered hook keeps only the drivers' range.
+          if (complete ? a != 0x28cec1b && a != 0x28ceb41 : a >= kApiLo && a < kApiHi) {
             uint32_t v = u32(dump(rec, r, "val"));
             uint8_t type = uint8_t(R->r9);
             if (type == 1) g.SetVar(uint32_t(R->r8), fbits(v));
             else if (type == 0) g.SetVarInt(uint32_t(R->r8), int32_t(v));
+            else if (complete) {
+              std::fprintf(stderr, "%s: frame %llu variable %08x of type %u (8 bytes) not ported\n", dir.c_str(),
+                           (unsigned long long)r.frame, uint32_t(R->r8), type);
+              return 1;
+            }
           }
+        } else if (name == "anim_setvarint") {
+          g.SetVarInt(uint32_t(R->rdx), int32_t(uint32_t(R->r8)));
+        } else if (name == "anim_release") {
+          if (const auto h = portHandle.find(uint32_t(R->rdx)); h != portHandle.end()) g.Release(h->second);
+          else ++s.releaseUnknown;
         } else if (name == "anim_setrate") {
           g.SetRate(R->xmm_f(1), int(uint32_t(R->r8)));
         } else if (name == "anim_restart") {
           g.Restart(int(uint8_t(R->rdx)));
         } else if (name == "anim_iflag") {
-          if (uint8_t(R->r8) != 1) continue;
           bool have = newHandle ? g.HandleInstance(newHandle) : g.LayerInstance(0);
-          if (have) g.SetInstanceFlag(uint32_t(R->rdx));
+          if (have) g.SetInstanceFlag(uint32_t(R->rdx), uint8_t(R->r8) != 0);
         } else if (name == "anim_iflag2") {  // the callers' Handle_Get(graph+0x70, &h, 0): layer 0's newest
           bool have = newHandle ? g.HandleInstance(newHandle) : g.LayerInstance(0);
           if (have) g.PinTag(uint32_t(R->rdx), uint8_t(R->r8) != 0);
@@ -812,6 +903,10 @@ int main(int, char** argv) {
                        fbits(want), cur ? cur->cls->hash() : 0, cur ? cur->updates : 0, cur ? cur->duration : 0.0f);
       }
     }
+    for (; nextPick < recordedPicks.size(); ++nextPick) {
+      ++s.picks.checked;
+      pickFailed("recorded pick the port did not make", 0, 0);
+    }
     if (marked && rec.hook_by_name("at_evon") && rec.hook_by_name("at_check")) {
       std::multiset<EventKey> port;
       for (const EventKey& k : portTrick)
@@ -861,8 +956,10 @@ int main(int, char** argv) {
       }
       std::printf("%s: entity joints %s, failing frames%s\n", dir.c_str(), s.jointEntity.str().c_str(), ranges.c_str());
     }
-    std::printf("%s: graph generator at emission %s (%llu syncs, first at frame %llu)\n", dir.c_str(),
-                s.rng.str().c_str(), (unsigned long long)s.rngSyncs, (unsigned long long)s.rngFirst);
+    std::printf("%s: graph generator at emission %s (%llu syncs, first at frame %llu); variant picks %s; %llu "
+                "releases of unknown handles%s\n", dir.c_str(), s.rng.str().c_str(), (unsigned long long)s.rngSyncs,
+                (unsigned long long)s.rngFirst, s.picks.str().c_str(), (unsigned long long)s.releaseUnknown,
+                complete ? "; inputs from every caller" : "");
     std::printf("%s: current of class %s (%llu on unknown layers); retagged instance %s\n", dir.c_str(),
                 s.findLayer.str().c_str(), (unsigned long long)s.findLayerUnknown, s.instanceTag.str().c_str());
     total.findLayer.add(s.findLayer);
@@ -888,6 +985,7 @@ int main(int, char** argv) {
     total.jointEntity.add(s.jointEntity);
     total.jointUnknown += s.jointUnknown;
     total.rng.add(s.rng);
+    total.picks.add(s.picks);
     total.rngSyncs += s.rngSyncs;
     total.advanceCaptured += s.advanceCaptured;
     total.advanceLegacy += s.advanceLegacy;
@@ -923,6 +1021,8 @@ int main(int, char** argv) {
   std::printf("animgraph: graph generator at emission (runtime +0x410) %s match (%llu failed); %llu adopted from the "
               "recording (the first per session: the state before it is not recorded)\n",
               total.rng.str().c_str(), (unsigned long long)total.rng.failed, (unsigned long long)total.rngSyncs);
+  std::printf("animgraph: clip group variant picks (anim_variant) %s match (%llu failed)\n", total.picks.str().c_str(),
+              (unsigned long long)total.picks.failed);
   std::printf("animgraph: %llu retained native updates without node clocks (%llu on the buffer emitted before the "
               "recording: pose and events unknown)\n",
               (unsigned long long)total.advanceRetained, (unsigned long long)total.retainedBeforeRecording);
@@ -936,7 +1036,7 @@ int main(int, char** argv) {
               (unsigned long long)total.instanceTag.failed);
   return total.swing.failed || total.event.failed || total.window.failed || total.trick.failed ||
                  total.fallMode.failed || total.root.failed || total.findLayer.failed || total.instanceTag.failed ||
-                 total.jointAnim.failed || total.jointEntity.failed || total.rng.failed ||
+                 total.jointAnim.failed || total.jointEntity.failed || total.rng.failed || total.picks.failed ||
                  total.rejectedRequests.failed
              ? 1
              : 0;
