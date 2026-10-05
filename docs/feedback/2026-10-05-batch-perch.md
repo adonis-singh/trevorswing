@@ -23,3 +23,20 @@ E. Air combo (combo_air_1 / swing_kick / melee_air) frozen in one pose.
 F. Fall: Peter leans gradually; Trevor holds fall_cycle (X 0.00) then snaps to the dive late (charge_jump, slingshot). Likely the unplayed graph layers (Air_Lean / Air_HeadAim are layer 1/2 classes the host never plays) and/or fall blend variables.
 G. Webs: second zip shows no web; web look isn't MSM2's; slingshot shows one web line.
 H. Slingshot: Trevor glitches for a few frames. jump_zips: a few frames of odd animation; slight mid-air body shake.
+
+## Verbatim (part 2)
+wall crawl goes into some geometry? BRO HE CLIPPED INTO THE BUILDING lol.
+
+peter zip wings perch has trevor go into the air and just be stuck in this weird pose? and animation bugs out at the start of the swing btw, for a few frames. he's just stuck in this pose till he lands. at which point he crumples.
+
+swing jump chain has frames of weird animations. dk how much is vanilla (just peters animation looking weird on trevor, or actual bugs). otherwise it looks pretty nice acc.
+
+webwings perch he just clips into some building and the whole recording is invalid. plus his webwings is not even there, he's in some weird pose instead.
+
+(perch hands, from claude-perchik: MSM2 runs no hand IK on point perches; the grip pose holds the hands in front; Trevor's longer torso puts them 0.42 m ahead vs Peter's 0.28 m. Decision: add a retarget contact rule.)
+
+## Triage (part 2)
+I. Wall crawl: Trevor's body inside the wall (crawl surface offset / retarget thickness).
+J. Web wings (glide): graph shows web_swing_jump_high, not the wingsuit classes; stuck pose until landing, crumples on wingsuit_to_land (camera 1.6 m). Also a few bad frames at swing start.
+K. swing_jump_chain: some odd frames (decide native-on-Trevor vs bug).
+L. web_wings: passes through a building (camera ends inside geometry: grey void, upside-down sky); wings pose missing (same as J).
