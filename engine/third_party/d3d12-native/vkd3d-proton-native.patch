@@ -90,3 +90,22 @@ index fa299e33..43ba8696 100644
  
  #ifdef _WIN32
      passthrough_unix_environment("VKD3D_UNIX_POST_ENV");
+diff --git a/libs/vkd3d-common/platform.c b/libs/vkd3d-common/platform.c
+index 088784f1..d1a992d6 100644
+--- a/libs/vkd3d-common/platform.c
++++ b/libs/vkd3d-common/platform.c
+@@ -66,6 +66,14 @@ bool vkd3d_get_program_name(char program_name[VKD3D_PATH_MAX])
+ {
+     char *name, *p, *real_path = NULL;
+ 
++    /* A native host running a Windows program's code names that program (app profiles, VkApplicationInfo). */
++    if ((name = getenv("VKD3D_PROGRAM_NAME")))
++    {
++        strncpy(program_name, name, VKD3D_PATH_MAX);
++        program_name[VKD3D_PATH_MAX - 1] = '\0';
++        return true;
++    }
++
+     if ((name = strrchr(program_invocation_name, '/')))
+     {
+         real_path = realpath("/proc/self/exe", NULL);

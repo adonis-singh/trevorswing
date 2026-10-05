@@ -54,13 +54,17 @@ links its C API (`libdxil-spirv-c-shared.so`) to translate MSM2's own programs f
 material graphs' passes, and the oracle for the lifted programs in tests/render). The game's vkd3d-proton (GE-Proton11-3,
 build 3dfc6f07) bundles dxil-spirv 7ecda135; source in `~/Games/tools/vkd3d-proton`.
 
-Native D3D12/DXGI provider (the platform boundary under MSM2's ported graphics code): DXVK 1a5919b7 (the DXGI
+Native D3D12/DXGI provider (the platform boundary under MSM2's ported graphics code; engine target `tse_d3d12`,
+`tse::d3d12::Host()` in engine/include/tse/d3d12.h, details in docs/log/claude-d3d.md): DXVK 1a5919b7 (the DXGI
 GE-Proton11-3 ships) built natively with the SDL3 WSI in `~/Games/tools/dxvk/install-native` (`libdxvk_dxgi.so`; an
-SDL_Window* is the HWND), and vkd3d-proton 3dfc6f07 built natively with engine/third_party/d3d12-native's patch in
-`~/Games/tools/vkd3d-proton-native/install` (`libvkd3d-proton-d3d12.so`, which loads `libvkd3d-proton-d3d12core.so`
-from the library path). engine/third_party/d3d12-native/build.sh rebuilds both. Runtime: `DXVK_WSI_DRIVER=SDL3`;
-`DXVK_CONFIG="dxgi.hideNvidiaGpu = False"` so DXGI reports the real NVIDIA vendor (Proton's default spoofs AMD).
-DXVK's native SDL3 WSI has no EDID reader, so outputs report blank HDR metadata/luminance.
+SDL_Window* is the HWND), and vkd3d-proton 3dfc6f07 in `~/Games/tools/vkd3d-proton-native/install`
+(`libvkd3d-proton-d3d12.so` + `libvkd3d-proton-d3d12core.so`), both with the patches in engine/third_party/d3d12-native
+(16-bit WCHAR in DXVK, EDID from DRM for the SDL3 WSI, the native adapter -> device path, VKD3D_PROGRAM_NAME);
+engine/third_party/d3d12-native/build.sh rebuilds both. Headers: mingw-w64-headers 14 (`d3d12.h`) over DXVK's native
+shim. `Host()` loads the libraries by path and sets `DXVK_WSI_DRIVER=SDL3`, `DXVK_CONFIG="dxgi.hideNvidiaGpu = False"`
+(the real NVIDIA vendor; DXVK's default spoofs AMD), `VKD3D_PROGRAM_NAME=Spider-Man2.exe` and the pipeline cache path.
+NVIDIA cannot present to a VK_EXT_headless_surface: a DXGI swapchain needs a compositor; headless, that is
+`gamescope --backend headless` (as for the shipped game; its output has no EDID, so 0.5/270 nits as the game logged).
 
 RenderDoc 1.45: the pacman package (`renderdoc`) supplies the capture layer (`ENABLE_VULKAN_RENDERDOC_CAPTURE=1`);
 its python module is built from the v1.45 tag in `~/Games/tools/renderdoc/build/lib` (`-DENABLE_PYRENDERDOC=ON

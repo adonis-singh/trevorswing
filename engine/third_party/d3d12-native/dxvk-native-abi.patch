@@ -1,0 +1,122 @@
+diff --git a/include/native/windows/windows_base.h b/include/native/windows/windows_base.h
+index 8650d2e3..8a2b864a 100644
+--- a/include/native/windows/windows_base.h
++++ b/include/native/windows/windows_base.h
+@@ -27,7 +27,7 @@ typedef int32_t *LPLONG;
+ 
+ typedef int32_t HRESULT;
+ 
+-typedef wchar_t WCHAR;
++typedef char16_t WCHAR;
+ typedef WCHAR *NWPSTR, *LPWSTR, *PWSTR;
+ typedef unsigned char UCHAR, *PUCHAR;
+ 
+@@ -130,7 +130,7 @@ typedef UINT_PTR* PUINT_PTR;
+ #endif /*STRICT*/
+ 
+ typedef char* LPSTR;
+-typedef const wchar_t* LPCWSTR;
++typedef const WCHAR* LPCWSTR;
+ 
+ typedef struct LUID {
+   DWORD LowPart;
+diff --git a/src/wsi/sdl3/wsi_monitor_sdl3.cpp b/src/wsi/sdl3/wsi_monitor_sdl3.cpp
+index f5688478..fb3dbd3b 100644
+--- a/src/wsi/sdl3/wsi_monitor_sdl3.cpp
++++ b/src/wsi/sdl3/wsi_monitor_sdl3.cpp
+@@ -8,8 +8,10 @@
+ #include "../../util/util_string.h"
+ #include "../../util/log/log.h"
+ 
++#include <filesystem>
++#include <fstream>
++#include <iterator>
+ #include <string>
+-#include <sstream>
+ 
+ 
+ namespace dxvk::wsi {
+@@ -46,13 +48,10 @@ namespace dxvk::wsi {
+     if (!displayId)
+       return false;
+ 
+-    std::wstringstream nameStream;
+-    nameStream << LR"(\\.\DISPLAY)" << displayId;
+-
+-    std::wstring name = nameStream.str();
++    std::string name = str::format(R"(\\.\DISPLAY)", displayId);
+ 
+     std::memset(Name, 0, sizeof(Name));
+-    name.copy(Name, name.length(), 0);
++    str::transcodeString(Name, std::size(Name) - 1, name.data(), name.size());
+ 
+     return true;
+   }
+@@ -147,11 +146,52 @@ namespace dxvk::wsi {
+   }
+ 
+ 
++  // EDID of the connected DRM connector whose monitor name descriptor (tag 0xfc) ends SDL's display name ("<make> <model>"
++  // from wl_output/KMS). No EDID when no connector, or more than one, matches: the display is virtual or ambiguous.
+   std::vector<uint8_t> Sdl3WsiDriver::getMonitorEdid(HMONITOR hMonitor) {
+-    Logger::err("getMonitorEdid not implemented on this platform.");
+-    return {};
+-  }
++    SDL_DisplayID displayId = fromHmonitor(hMonitor);
+ 
++    if (!displayId)
++      return {};
++
++    const char* sdlName = SDL_GetDisplayName(displayId);
++    std::string displayName = sdlName ? sdlName : "";
++    std::vector<uint8_t> result;
++    uint32_t matches = 0;
++
++    std::error_code ec;
++    for (const auto& entry : std::filesystem::directory_iterator("/sys/class/drm", ec)) {
++      std::ifstream status(entry.path() / "status");
++      std::string state;
++      if (!(status >> state) || state != "connected")
++        continue;
++
++      std::ifstream file(entry.path() / "edid", std::ios::binary);
++      std::vector<uint8_t> edid((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
++      if (edid.size() < 128)
++        continue;
++
++      for (size_t d = 54; d + 18 <= 126; d += 18) {
++        if (edid[d] || edid[d + 1] || edid[d + 3] != 0xfc)
++          continue;
++        std::string monitorName(reinterpret_cast<const char*>(&edid[d + 5]), 13);
++        monitorName = monitorName.substr(0, monitorName.find('\n'));
++        while (!monitorName.empty() && monitorName.back() == ' ')
++          monitorName.pop_back();
++        if (!monitorName.empty() && displayName.size() >= monitorName.size()
++         && !displayName.compare(displayName.size() - monitorName.size(), monitorName.size(), monitorName)) {
++          matches += 1;
++          result = edid;
++        }
++      }
++    }
++
++    if (matches != 1) {
++      Logger::warn(str::format("SDL3 WSI: ", matches, " DRM connectors match display '", displayName, "', no EDID"));
++      return {};
++    }
++    return result;
++  }
+ }
+ 
+ #endif
+diff --git a/src/wsi/sdl3/wsi_platform_sdl3_funcs.h b/src/wsi/sdl3/wsi_platform_sdl3_funcs.h
+index 7115423d..44c18035 100644
+--- a/src/wsi/sdl3/wsi_platform_sdl3_funcs.h
++++ b/src/wsi/sdl3/wsi_platform_sdl3_funcs.h
+@@ -1,6 +1,7 @@
+ SDL_PROC(const char*, SDL_GetError, (void))
+ SDL_PROC(SDL_DisplayID*, SDL_GetDisplays, (int*))
+ SDL_PROC(bool, SDL_GetDisplayBounds, (SDL_DisplayID, SDL_Rect*))
++SDL_PROC(const char*, SDL_GetDisplayName, (SDL_DisplayID))
+ SDL_PROC(bool, SDL_GetDisplayUsableBounds, (SDL_DisplayID, SDL_Rect*))
+ SDL_PROC(SDL_DisplayMode*, SDL_GetCurrentDisplayMode, (SDL_DisplayID))
+ SDL_PROC(SDL_DisplayMode*, SDL_GetDesktopDisplayMode, (SDL_DisplayID))

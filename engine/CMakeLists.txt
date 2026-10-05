@@ -761,3 +761,30 @@ add_executable(msm2_jobs_test tests/msm2_jobs_test.cpp ${PROJECT_SOURCE_DIR}/tes
 target_include_directories(msm2_jobs_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
 target_link_libraries(msm2_jobs_test PRIVATE tse_msm2_jobs)
 add_test(NAME msm2_jobs_test COMMAND msm2_jobs_test)
+
+# D3D12/DXGI: the platform boundary under MSM2's ported graphics code (include/tse/d3d12.h, docs/log/claude-d3d.md).
+# Provider: vkd3d-proton and DXVK built natively by third_party/d3d12-native/build.sh. Headers: mingw-w64 14's d3d12.h
+# (ID3D12Device10, GraphicsCommandList7) over DXVK's native Windows shim and DXGI 1.6 headers.
+set(TSE_DXVK_NATIVE "$ENV{HOME}/Games/tools/dxvk/install-native" CACHE PATH "DXVK native install (third_party/d3d12-native/build.sh)")
+set(TSE_VKD3D_PROTON_NATIVE "$ENV{HOME}/Games/tools/vkd3d-proton-native/install" CACHE PATH "vkd3d-proton native install")
+set(TSE_MINGW_INCLUDE "/usr/x86_64-w64-mingw32/include" CACHE PATH "mingw-w64-headers 14 include directory")
+foreach(f ${TSE_DXVK_NATIVE}/lib/libdxvk_dxgi.so.0 ${TSE_VKD3D_PROTON_NATIVE}/lib/libvkd3d-proton-d3d12.so
+          ${TSE_VKD3D_PROTON_NATIVE}/lib/libvkd3d-proton-d3d12core.so ${TSE_MINGW_INCLUDE}/d3d12.h)
+  if(NOT EXISTS ${f})
+    message(FATAL_ERROR "${f} missing: run engine/third_party/d3d12-native/build.sh (and pacman -S mingw-w64-headers)")
+  endif()
+endforeach()
+set(TSE_D3D12_INCLUDE ${CMAKE_CURRENT_BINARY_DIR}/d3d12-include)
+foreach(h d3d12.h d3d12sdklayers.h d3dcommon.h)
+  configure_file(${TSE_MINGW_INCLUDE}/${h} ${TSE_D3D12_INCLUDE}/${h} COPYONLY)
+endforeach()
+add_library(tse_d3d12 STATIC src/render/vk_d3d12.cpp)
+target_include_directories(tse_d3d12 SYSTEM PUBLIC ${TSE_D3D12_INCLUDE} ${TSE_DXVK_NATIVE}/include/dxvk)
+target_include_directories(tse_d3d12 PUBLIC include)
+target_compile_definitions(tse_d3d12 PRIVATE TSE_DXVK_DXGI="${TSE_DXVK_NATIVE}/lib/libdxvk_dxgi.so.0"
+  TSE_VKD3D_PROTON_D3D12="${TSE_VKD3D_PROTON_NATIVE}/lib/libvkd3d-proton-d3d12.so"
+  TSE_VKD3D_PROTON_CORE="${TSE_VKD3D_PROTON_NATIVE}/lib/libvkd3d-proton-d3d12core.so")
+target_link_libraries(tse_d3d12 PUBLIC ${CMAKE_DL_LIBS})
+add_executable(d3d12_provider_test tests/d3d12_provider_test.cpp)
+target_link_libraries(d3d12_provider_test PRIVATE tse_d3d12 SDL3::SDL3 Vulkan::Vulkan)
+add_test(NAME d3d12_provider_test COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/d3d12_provider_test.sh $<TARGET_FILE:d3d12_provider_test>)
