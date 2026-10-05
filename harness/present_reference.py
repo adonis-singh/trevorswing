@@ -235,11 +235,13 @@ def read_recording(source):
                                      caller=struct.unpack("<Q", ds["ret"].data)[0] - rec.image_base,
                                      swapchain=struct.unpack("<Q", ds["swapchain_slot"].data)[0],
                                      hresult=regs["rdi"] & 0xffffffff))
-    # rec_stop can fall inside a Present: one that already returned PRESENT_END S_OK is identified as well.
+    # rec_stop can fall inside a Present: one that already returned PRESENT_END S_OK is identified as well; one
+    # whose markers came after the recording is not a recorded Present (its image is a post-recording one).
     for open_ in active.values():
         assert len(open_) <= 1
         for p in open_:
-            presents.append(closed(p, p["markers"][-1]["qpc"], p["markers"][-1]["hresult"]))
+            if p["markers"]:
+                presents.append(closed(p, p["markers"][-1]["qpc"], p["markers"][-1]["hresult"]))
     return frames, pads, presents, contexts, anchor_rows
 
 
