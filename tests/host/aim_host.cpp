@@ -13,6 +13,10 @@
 //                  for 40 frames: the baked clips' weights put the pose at the graph's own values, Aim_Horizontal
 //                  read back from the root 1-D blend's children and weight (0x28dc4e0, instance blob +0x34/+0x35/+0x38)
 //                  and Aim_Vertical from the pitch sweeps' bound phase.
+//   aim_view:      aim_release's AimModeIdle with LT held and the right stick turning the camera from 10 frames in:
+//                  AimAngleGeneratorLocal's source 0x40 aims at the aim manager's camera view point, so the graph's
+//                  Aim_Horizontal (Idle's vf28 0x13615e0 from the driver's look message) leaves the centre with the
+//                  camera and Aim_Vertical follows the camera's pitch; the baked clips' weights put the pose there.
 // Checked: no host query throws; the states in that order, no hand-back before the expected one; AimModeIdle plays a
 // graph class on a baked GTA clip (so does the melee windup's); the hero stays upright on the floor in the ground
 // states.
@@ -243,6 +247,66 @@ void aimWeights(const char* tuning, const char* graph) {
   std::fflush(stdout);
 }
 
+// AimModeIdle with the camera turned by the right stick: the graph's Aim values follow the camera's view point.
+void aimView(const char* tuning, const char* graph) {
+  constexpr uint32_t kAimH = 0xb9381d66, kAimV = 0x9de5bef1;
+  Floor floor;
+  GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
+  auto traversal = makePorted(tuning, anim);
+  Seed seed{{0, kPedOrigin + 40.0f, 0}, {0, 0, 8}, {0, 0, 1}, kCamera, 0.0f, 0.0f, {}};
+  traversal->enter(seed, floor);
+  Observed observed{seed.pos, seed.vel};
+  const std::regex cellName(".*_x([0-9]+)_l([0-9]+)");
+  bool landed = false;
+  int aimed = -1, checked = 0;
+  float h0 = -1.0f, hMin = 1.0f, hMax = 0.0f, vMin = 1.0f, vMax = 0.0f;
+  std::string last, sequence;
+  for (int f = 0; f < 400 && checked < 60; ++f) {
+    Pad pad;
+    if (landed) pad.lt = 1.0f;
+    if (aimed >= 0 && f >= aimed + 10) pad.rx = f < aimed + 40 ? 1.0f : -1.0f, pad.ry = f < aimed + 25 ? 0.5f : -0.5f;
+    const Output out = traversal->step(1.0f / 30.0f, 1.0 / 30.0, pad, observed, floor);
+    observed = {out.pos, out.vel};
+    if (last != out.state) {
+      last = out.state;
+      sequence += (sequence.empty() ? "" : " ") + last + "@" + std::to_string(f);
+    }
+    if (out.cancelled) fail("aim_view", f, "cancelled: " + sequence);
+    landed |= last == "jump_land_idle";
+    if (last != "aim_mode_idle") {
+      if (aimed >= 0) fail("aim_view", f, "left AimModeIdle: " + sequence);
+      continue;
+    }
+    if (aimed < 0) aimed = f;
+    const float h = anim.hero().Var(kAimH), v = anim.hero().Var(kAimV);
+    if (!(h >= 0.0f && h <= 1.0f && v >= 0.0f && v <= 1.0f)) fail("aim_view", f, "Aim values outside [0, 1]");
+    if (f == aimed + 9) h0 = h;
+    if (f >= aimed + 10) {
+      hMin = std::min(hMin, h), hMax = std::max(hMax, h), vMin = std::min(vMin, v), vMax = std::max(vMax, v);
+      const ClipPlay c = anim.current();
+      float x = 0, y = 0;
+      for (int i = 0; i < 3; i++) {
+        std::smatch m;
+        if (!std::regex_match(c.clips[i], m, cellName)) fail("aim_view", f, "clip " + c.clips[i] + " has no grid cell");
+        x += c.weights[i] * std::stof(m[1]) / 10000.0f;
+        y += c.weights[i] * std::stof(m[2]) / 10000.0f;
+      }
+      const auto* in = anim.hero().Current(0);
+      const float gh = blendInput(*in);
+      const float gv = std::min(1.0f - 1e-5f, std::max(0.0f, std::bit_cast<float>(anim.hero().BoundBits(*in, kAimV))));
+      if (std::fabs(x - gh) > 2e-5f || std::fabs(y - gv) > 2e-5f) fail("aim_view", f, "weights off the graph's Aim values");
+      ++checked;
+    }
+  }
+  char msg[200];
+  std::snprintf(msg, sizeof msg, "Aim_Horizontal %.4f before, %.4f..%.4f turning; Aim_Vertical %.4f..%.4f", h0, hMin,
+                hMax, vMin, vMax);
+  if (checked < 60 || h0 < 0.0f) fail("aim_view", -1, "too few AimModeIdle frames: " + sequence);
+  if (!(hMax - hMin > 0.1f) || !(vMax - vMin > 0.02f)) fail("aim_view", -1, std::string("Aim values do not follow the camera: ") + msg);
+  std::printf("aim_view: %s; %d frames; %s\n", sequence.c_str(), checked, msg);
+  std::fflush(stdout);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -255,5 +319,6 @@ int main(int argc, char** argv) {
   scenario("aim_release", false, argv[1], argv[2]);
   meleeAir(argv[1], argv[2]);
   aimWeights(argv[1], argv[2]);
+  aimView(argv[1], argv[2]);
   return 0;
 }

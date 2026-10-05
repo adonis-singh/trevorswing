@@ -11,6 +11,7 @@
 
 #include "air.h"
 #include "aim.h"
+#include "aimmanager.h"
 #include "camera.h"
 #include "msm2/webline.h"
 #include "recording.h"
@@ -1120,7 +1121,8 @@ void lifecycle(const char* graph, const char* assets, const AirTuning& air, cons
     HostTmInput input(buttons);
     input.frame({}, input.startTime() + 1, 1.0 / 30);
     Input inputHost;
-    HostAim aim(anim);
+    HostAimManager aimManager;  // inactive: aim type 0
+    HostAim aim(anim, aimManager, [] { return 0u; });
     msm2::camera::CameraTargetBlender blender{};
     uint8_t swingConfig[0x10a0]{};
     HostSurfaces surfaces;

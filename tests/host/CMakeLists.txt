@@ -16,12 +16,12 @@ if(NOT CMAKE_CROSSCOMPILING)
   add_test(NAME camera_seed_oracle COMMAND camera_seed_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe
                                            ${CMAKE_SOURCE_DIR}/data/gta/tuning/camera.tct5)
 endif()
-add_executable(air_host air_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/air.cpp ${MSM2HOST}/swing_anim_graph.cpp ${MSM2HOST}/answers.cpp ${MSM2HOST}/surface.cpp ${MSM2HOST}/fallproc.cpp ${MSM2HOST}/predict.cpp ${MSM2HOST}/perks.cpp ${MSM2HOST}/airtrick.cpp ${MSM2HOST}/tminput.cpp ${MSM2HOST}/overledge.cpp ${MSM2HOST}/camera.cpp ${MSM2HOST}/swing_anim_standin.cpp)
+add_executable(air_host air_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/aimmanager.cpp ${MSM2HOST}/air.cpp ${MSM2HOST}/swing_anim_graph.cpp ${MSM2HOST}/answers.cpp ${MSM2HOST}/surface.cpp ${MSM2HOST}/fallproc.cpp ${MSM2HOST}/predict.cpp ${MSM2HOST}/perks.cpp ${MSM2HOST}/airtrick.cpp ${MSM2HOST}/tminput.cpp ${MSM2HOST}/overledge.cpp ${MSM2HOST}/camera.cpp ${MSM2HOST}/swing_anim_standin.cpp)
 target_include_directories(air_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(air_host PRIVATE msm2port tsrec)
 add_test(NAME air_host COMMAND air_host ${TS_RECORDINGS_DIR} ${TS_TESTSET} ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tsair15)
 
-add_executable(airdive_host airdive_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/air.cpp ${MSM2HOST}/swing_anim_graph.cpp ${MSM2HOST}/answers.cpp ${MSM2HOST}/surface.cpp ${MSM2HOST}/fallproc.cpp ${MSM2HOST}/predict.cpp ${MSM2HOST}/perks.cpp ${MSM2HOST}/airtrick.cpp ${MSM2HOST}/tminput.cpp ${MSM2HOST}/overledge.cpp ${MSM2HOST}/camera.cpp)
+add_executable(airdive_host airdive_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/aimmanager.cpp ${MSM2HOST}/air.cpp ${MSM2HOST}/swing_anim_graph.cpp ${MSM2HOST}/answers.cpp ${MSM2HOST}/surface.cpp ${MSM2HOST}/fallproc.cpp ${MSM2HOST}/predict.cpp ${MSM2HOST}/perks.cpp ${MSM2HOST}/airtrick.cpp ${MSM2HOST}/tminput.cpp ${MSM2HOST}/overledge.cpp ${MSM2HOST}/camera.cpp)
 target_include_directories(airdive_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(airdive_host PRIVATE msm2port tsrec)
 add_test(NAME airdive_host COMMAND airdive_host ${TS_RECORDINGS_DIR} ${TS_TESTSET} ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tsair15)
@@ -48,7 +48,7 @@ add_test(NAME mover_host COMMAND mover_host ${TS_RECORDINGS_DIR} ${TS_TESTSET})
 
 # GTA host perching (gta/plugin/src/msm2host/beam.cpp) over the LS LedgePaths with the snapshot data/gta/tuning/beam.tsbm3
 # (gta/plugin/tools/beam_tuning.py) and the hero graph.
-add_executable(beam_host beam_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/beam.cpp ${MSM2HOST}/camera_shake.cpp ${MSM2HOST}/swing_anim_graph.cpp
+add_executable(beam_host beam_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/aimmanager.cpp ${MSM2HOST}/beam.cpp ${MSM2HOST}/camera_shake.cpp ${MSM2HOST}/swing_anim_graph.cpp
                          ${MSM2HOST}/tminput.cpp ${MSM2HOST}/mover.cpp ${MSM2HOST}/surface.cpp)
 target_include_directories(beam_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(beam_host PRIVATE msm2port tsrec)
@@ -60,7 +60,7 @@ add_test(NAME beam_host COMMAND beam_host ${CMAKE_SOURCE_DIR}/data/gta/ledgepath
 
 # GTA host running (gta/plugin/src/msm2host/run.cpp) on a flat floor with data/gta/tuning/run.tsrn
 # (gta/plugin/tools/run_tuning.py).
-add_executable(run_host run_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/run.cpp ${MSM2HOST}/mover.cpp ${MSM2HOST}/surface.cpp
+add_executable(run_host run_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/aimmanager.cpp ${MSM2HOST}/run.cpp ${MSM2HOST}/mover.cpp ${MSM2HOST}/surface.cpp
                         ${MSM2HOST}/swing_anim_graph.cpp ${MSM2HOST}/tminput.cpp)
 target_include_directories(run_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(run_host PRIVATE msm2port tsrec)
@@ -70,7 +70,7 @@ add_test(NAME run_host COMMAND run_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/run.
                                         ${CMAKE_SOURCE_DIR}/data/gta/tuning/hero_mover.tmv)
 
 # HeroStateMeleeLand / MeleeLandIdle (HostRun / HostGround) requested after Idle, back to Idle.
-add_executable(melee_land_host melee_land_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/ground.cpp ${MSM2HOST}/run.cpp
+add_executable(melee_land_host melee_land_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/aimmanager.cpp ${MSM2HOST}/ground.cpp ${MSM2HOST}/run.cpp
                                ${MSM2HOST}/mover.cpp ${MSM2HOST}/surface.cpp ${MSM2HOST}/swing_anim_graph.cpp
                                ${MSM2HOST}/tminput.cpp)
 target_include_directories(melee_land_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
@@ -82,7 +82,7 @@ add_test(NAME melee_land_host COMMAND melee_land_host ${CMAKE_SOURCE_DIR}/data/g
 
 # GTA host ground states (gta/plugin/src/msm2host/ground.cpp: Idle and Run) on run_host's floor and data
 # (data/gta/tuning/run.tsrn).
-add_executable(ground_host ground_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/ground.cpp ${MSM2HOST}/run.cpp
+add_executable(ground_host ground_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/aimmanager.cpp ${MSM2HOST}/ground.cpp ${MSM2HOST}/run.cpp
                            ${MSM2HOST}/mover.cpp ${MSM2HOST}/surface.cpp ${MSM2HOST}/swing_anim_graph.cpp
                            ${MSM2HOST}/tminput.cpp)
 target_include_directories(ground_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)

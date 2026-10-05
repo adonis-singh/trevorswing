@@ -2,15 +2,21 @@
 // and the update 0xf68eb0(aim, 0) its component batches run each frame, and the update the states call again, over
 // the hero matrix, the host camera and the left stick.
 // The states send yaw() / pitch() to the hero graph as head-look variables (crawl Idle 0x3cb31d7d / 0x3ecc7218).
-// Not MSM2 here (STAND-IN in aim.cpp): the sources other than the stick and the camera decline; in traversal states
-// MSM2 took only those two (dev/aim-crawl2, 1329 updates).
+// Source 0x40 is the aim manager's (aimmanager.h): in aim mode (+0x68 1 or 2) the camera view collision's aim point;
+// 0x10481a0 finds no aim target (its targeting [cache+0x138] 0x10ddba0 and the lock slots have no MSM2 target in Los
+// Santos), so 0x1048750's record 0. The stick source's gates read the aim type and HeroMacroState +0x4c & 0x100000.
+// Not MSM2 here (STAND-IN in aim.cpp): the look-at, [cache+0x2b8], combat, 0x80, 2 and 4 sources decline; in
+// traversal states MSM2 took only the stick and the camera (dev/aim-crawl2, 1329 updates).
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
+#include <cstdint>
+#include <functional>
 
 #include "msm2/anim_aim.h"
 
 namespace msm2host {
 
+class HostAimManager;
 class HostTmInput;
 class SwingAnim;
 class TmInputHost;
@@ -26,7 +32,8 @@ struct AimIn {
 
 class HostAim {
 public:
-    explicit HostAim(const SwingAnim& anim);
+    // manager: the hero's HeroAimManagerLocal [cache+0x128]; macro: HeroMacroState +0x4c.
+    HostAim(const SwingAnim& anim, const HostAimManager& manager, std::function<uint32_t()> macro);
     // The batch 0xf67600: `crawl` = macro bit 0x4000, `up` the mover's reference up.
     void frame(bool crawl, const msm2::Vec3& up) { msm2::anim::AimFrame(g_, crawl, up); }
     void update(const AimIn& in);
@@ -37,6 +44,8 @@ public:
 
 private:
     const SwingAnim& anim_;
+    const HostAimManager& manager_;
+    std::function<uint32_t()> macro_;
     msm2::anim::AimGenerator g_;
 };
 

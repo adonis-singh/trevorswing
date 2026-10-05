@@ -1,1 +1,1 @@
-target_sources(msm2port PRIVATE manager.cpp)
+target_sources(msm2port PRIVATE manager.cpp view.cpp)

@@ -6,13 +6,17 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "msm2/aim_view.h"
+
 namespace msm2::aim {
 
 // The manager's words the update and its helpers read and write (activation 0x10455e0 sets the ones it names).
 struct AimManager {
   uint8_t pad0[0x68];
   int32_t type;             // +0x68 SyncField value: 0 off, 1 aim, 2 aim latched (setting 0x99e7514 modes 1..3)
-  uint8_t pad6c[0xb9e0 - 0x6c];
+  uint8_t pad6c[0x90 - 0x6c];
+  ViewColl view[5];         // +0x90 the camera view collision records (msm2/aim_view.h)
+  uint8_t pad1d0[0xb9e0 - 0x1d0];
   uint8_t cameraCut;        // +0xb9e0 entering type 1 cuts the camera (0x105bf70); the activation's 0x10410c0 zeroes it
                             //        (+0x1d8 block +0xb808), the aim target update 0x10434b0 writes it
   uint8_t padb9e1[0xba74 - 0xb9e1];
@@ -58,7 +62,8 @@ struct AimManager {
   int32_t lockOn;           // +0xca74 0x1049200 sets, 0x1049250 clears; nonzero blocks the slow motion
   uint8_t padca78[0xcab0 - 0xca78];
 };
-static_assert(offsetof(AimManager, type) == 0x68 && offsetof(AimManager, cameraCut) == 0xb9e0 &&
+static_assert(offsetof(AimManager, type) == 0x68 && offsetof(AimManager, view) == 0x90 &&
+              offsetof(AimManager, cameraCut) == 0xb9e0 &&
               offsetof(AimManager, release) == 0xba74 && offsetof(AimManager, quiet) == 0xba7c &&
               offsetof(AimManager, entered) == 0xc988 && offsetof(AimManager, hold) == 0xc994 &&
               offsetof(AimManager, slowEnabled) == 0xc9a4 && offsetof(AimManager, slowState) == 0xc9a8 &&
@@ -68,7 +73,7 @@ static_assert(offsetof(AimManager, type) == 0x68 && offsetof(AimManager, cameraC
               offsetof(AimManager, fc9e4) == 0xc9e4 && offsetof(AimManager, setting54) == 0xca5c &&
               offsetof(AimManager, lockOn) == 0xca74 && sizeof(AimManager) == 0xcab0);
 
-// The fields 0x10455e0 (the activation) writes that the update reads.
+// The fields 0x10455e0 (the activation) writes that the update and the view collision read.
 void AimManagerActivate(AimManager& m);
 
 // HeroAimModeConfig (0x808) as 0x1045390 finds it: [[cache+0x80]+0x48]+0x900, null without [cache+0x80].

@@ -45,6 +45,7 @@ void AimManagerActivate(AimManager& m) {
   m.fc9d1 = 0;
   m.fc9e4 = -1;
   m.cameraCut = 0;  // 0x10410c0 on the +0x1d8 block
+  for (ViewColl& v : m.view) ViewCollActivate(v);
 }
 
 bool AimAllowed(const AimManager&, AimManagerEnv& env) {

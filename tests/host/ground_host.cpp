@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "aim.h"
+#include "aimmanager.h"
 #include "coords.h"
 #include "ground.h"
 #include "mover.h"
@@ -134,7 +135,8 @@ Result scenario(Kind kind, HostGround& ground, HostMover& mover, const msm2::mov
                 HostSurfaces& surfaces, Floor& floor, HostTmInput& input, double& inputNow, SwingAnim& anim) {
   InputHost ih;
   st::TransitionManager tm{};
-  HostAim aim(anim);
+  HostAimManager aimManager;  // inactive: aim type 0
+  HostAim aim(anim, aimManager, [] { return 0u; });
   msm2::tracker::Tracker trk{};
   msm2::abilitylock::Lock lock{};
   // Idle1360320 releases index1/set3; locks held by other sets/indices survive entry.
@@ -456,7 +458,8 @@ void landingScenario(const char* tuning, const char* buttons, const char* graph,
   HostGround ground(anim, mover, run, rng);
   HostTmInput input(buttons);
   InputHost ih;
-  HostAim aim(anim);
+  HostAimManager aimManager;  // inactive: aim type 0
+  HostAim aim(anim, aimManager, [] { return 0u; });
   msm2::tracker::Tracker tracker{};
   msm2::abilitylock::Lock lock{};
   msm2::dropoff::DropoffHunter dropoff{};

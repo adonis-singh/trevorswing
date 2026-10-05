@@ -5,3 +5,5 @@ add_test(NAME aim_replay COMMAND aim_replay ${TS_RECORDINGS_DIR} ${TS_TESTSET} $
 difftest(aim_manager_oracle aim_manager_oracle.cpp)
 target_link_libraries(aim_manager_oracle PRIVATE swingoracle)
 difftest(aim_mode_replay aim_mode_replay.cpp)
+difftest(aim_view_oracle aim_view_oracle.cpp)
+target_link_libraries(aim_view_oracle PRIVATE swingoracle)

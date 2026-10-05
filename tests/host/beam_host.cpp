@@ -69,6 +69,7 @@
 #include <vector>
 
 #include "aim.h"
+#include "aimmanager.h"
 #include "beam.h"
 #include "camera_shake.h"
 #include "ledgeworld.h"
@@ -322,7 +323,8 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, const c
       float walk = 0.0f;
       Vec3 sideStick{};
       msm2host::HostBeam::State last = msm2host::HostBeam::State::None;
-      msm2host::HostAim aim(anim);
+      msm2host::HostAimManager aimManager;  // inactive: aim type 0
+      msm2host::HostAim aim(anim, aimManager, [] { return 0u; });
       const int frames = kind == Kind::Crouch ? 260 : kind == Kind::Move ? 230 : 200;
       for (int f = 0; f < frames; f++, now += dt) {
         inputNow += dt;

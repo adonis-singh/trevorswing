@@ -3230,7 +3230,7 @@ private:
     // once GTA's view, held for the entry blend, has been handed over.
     void aimManagerFrame() {
         aimMgr_.frame({dt_, inputDt_, now_, input_.get(), &lock_, macro(), !externalCamera_.has_value(),
-                       perch_.targeting().Lock},
+                       perch_.targeting().Lock, cam_, xf_, world_},
                       aimMgrHost_);
     }
 
@@ -5173,9 +5173,9 @@ private:
     bool crestReq_ = false;   // vf129 or the sling requested HeroStateLedgeCrest (td in crestHost_)
     st::FallData crestJump_{};  // the ledge crest's HeroStateJump request
     HostShakes shakes_;
-    HostAim aim_{anim_};
     // HeroAimManagerLocal: activated at the mode entry, updated before the hero states (aimManagerFrame).
     HostAimManager aimMgr_;
+    HostAim aim_{anim_, aimMgr_, [this] { return macro(); }};
     struct AimMgrHostImpl final : AimManagerHost {
         Ported* o = nullptr;
         void cameraCut(float time) override {

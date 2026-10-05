@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "aim.h"
+#include "aimmanager.h"
 #include "attitude.h"
 #include "mover.h"
 #include "recording.h"
@@ -165,7 +166,8 @@ Result scenario(Kind kind, HostRun& run, HostMover& mover, const msm2::mover::Mo
                 HostAttitude& attitude, const st::RunEnterData& data) {
   InputHost ih;
   st::TransitionManager tm{};
-  HostAim aim(anim);
+  HostAimManager aimManager;  // inactive: aim type 0
+  HostAim aim(anim, aimManager, [] { return 0u; });
   msm2::tracker::Tracker trk{};
   const msm2::abilitylock::Lock lock{};
   run.reset();

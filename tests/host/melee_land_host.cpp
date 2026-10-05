@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "aim.h"
+#include "aimmanager.h"
 #include "ground.h"
 #include "mover.h"
 #include "recording.h"
@@ -150,7 +151,8 @@ void scenario(Kind kind, const char* tuning, const char* buttons, const char* gr
   HostGround ground(anim, mover, run, rng);
   HostTmInput input(buttons);
   InputHost ih;
-  HostAim aim(anim);
+  HostAimManager aimManager;  // inactive: aim type 0
+  HostAim aim(anim, aimManager, [] { return 0u; });
   msm2::tracker::Tracker tracker{};
   msm2::abilitylock::Lock lock{};
   msm2::dropoff::DropoffHunter dropoff{};

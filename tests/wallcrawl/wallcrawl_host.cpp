@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "aim.h"
+#include "aimmanager.h"
 #include "camera_shake.h"
 #include "hero_camera.h"
 #include "recording.h"
@@ -310,7 +311,8 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
   InputHost ih;
   ih.cam = &cam;
   st::TransitionManager tm{};
-  HostAim aim(anim);
+  HostAimManager aimManager;  // inactive: aim type 0
+  HostAim aim(anim, aimManager, [] { return 0u; });
   wc.reset();
   hunter.reset();
   shakes->reset();
@@ -545,7 +547,8 @@ GroundRun groundRun(HostWallCrawl& wc, HostMover& mover, const msm2::mover::Move
                     Host& h, float gap) {
   InputHost ih;
   st::TransitionManager tm{};
-  HostAim aim(anim);
+  HostAimManager aimManager;  // inactive: aim type 0
+  HostAim aim(anim, aimManager, [] { return 0u; });
   wc.reset();
   hunter.reset();
   shakes->reset();

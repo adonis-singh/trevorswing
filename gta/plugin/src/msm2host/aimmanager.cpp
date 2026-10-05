@@ -5,6 +5,7 @@
 
 #include "msm2/math.h"
 #include "tminput.h"
+#include "traversal.h"
 
 namespace msm2host {
 namespace {
@@ -100,17 +101,60 @@ struct Env final : aim::AimManagerEnv {
 
 }  // namespace
 
+// Record 0's queries on the GTA world (aimmanager.h). A handle is u16 slot (0 ray, 1 sweep) | u16 serial << 16, a
+// live query for 0x2beead0 (slot not 0xffff, serial not 0).
+struct ViewQueries final : aim::ViewQueries {
+    World& world;
+    uint32_t& serial;
+    aim::ViewHit hits[2]{};
+    bool hit[2]{};
+    uint32_t handles[2]{};
+    ViewQueries(World& w, uint32_t& s) : world(w), serial(s) {}
+    uint32_t issue(int i, bool found, const RayHit& h) {
+        hit[i] = found;
+        if (found) hits[i] = {h.pos, h.normal, 0, 0, false, 0, 0};
+        serial = serial % 0xffff + 1;
+        return handles[i] = serial << 16 | uint32_t(i);
+    }
+    uint32_t Ray(const msm2::Vec3& a, const msm2::Vec3& b) override {
+        RayHit h{};
+        return issue(0, world.ray(a, b, h), h);
+    }
+    uint32_t Sweep(const msm2::Vec3& a, const msm2::Vec3& b, float radius) override {
+        RayHit h{};
+        return issue(1, world.sweep(a, b, radius, h), h);
+    }
+};
+
 HostAimManager::HostAimManager() : m_(std::make_unique<aim::AimManager>()) { activate(); }
 HostAimManager::~HostAimManager() = default;
 
 void HostAimManager::activate() {
     *m_ = {};  // the constructor 0x1046a60's zeros (+0xba70..+0xba7f among them)
     aim::AimManagerActivate(*m_);
+    ray_ = sweep_ = {};
 }
 
 void HostAimManager::frame(const AimManagerFrame& f, AimManagerHost& h) {
     Env env(f, h, *m_);
     aim::AimManagerUpdate(*m_, f.dt, {f.frameDt, kControl, 0}, env);
+    // Record 0 (aimmanager.h): the last request's queries are done at the next frame's result.
+    aim::ViewColl& r = m_->view[0];
+    const float range = aim::ViewRange(false, false, 0.0f);
+    const bool done = ray_.handle != 0 && r.ray == ray_.handle;
+    aim::ViewCollResult(r, f.camera, range, done, ray_.hit ? &ray_.result : nullptr,
+                        sweep_.hit ? &sweep_.result : nullptr);
+    msm2::Vec3 start, end;
+    aim::ViewRay(f.camera, f.hero, r.pitch, range, &start, &end);
+    ViewQueries q(*f.world, serial_);
+    aim::ViewCollRequest(r, f.camera, start, end, q);
+    ray_ = {q.handles[0], q.hit[0], q.hits[0]};
+    sweep_ = {q.handles[1], q.hit[1], q.hits[1]};
+}
+
+msm2::Vec3 HostAimManager::viewPoint(int32_t mode) const {
+    if (mode >= 1 && mode <= 4) unhosted("view collision records 1..4 (aimmanager.h)");
+    return aim::ViewPoint(m_->view, mode);
 }
 
 int32_t HostAimManager::type() const { return m_->type; }
