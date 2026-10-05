@@ -125,7 +125,7 @@ void scenario(Kind kind, const char* tuning, const char* graph, const Perch& per
   const Vec3 f = perch.forward;
   Mat4 camera = msm2::BasisFromDirPos({perch.point.x - 4.0f * f.x, perch.point.y + 2.0f, perch.point.z - 4.0f * f.z},
                                       f, {0.0f, 1.0f, 0.0f});
-  Seed seed{{perch.point.x, perch.point.y + kPedOrigin, perch.point.z}, {}, f, camera, 50.0f, 0.0f, 0.0f};
+  Seed seed{{perch.point.x, perch.point.y + kPedOrigin, perch.point.z}, {}, f, camera, 0.0f, 0.0f};
   seed.perch = true;
   const std::string log = std::string("perch_takeoff_") + name(kind) + ".answers";
   answers::open(log);

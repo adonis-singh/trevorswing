@@ -119,7 +119,6 @@ Seed Host::seed(const float* velGta) const {
     s.vel = velGta ? toMsm2({velGta[0], velGta[1], velGta[2]}) : toMsm2(g(ENTITY::GET_ENTITY_VELOCITY(p)));
     s.forward = toMsm2(forwardOfHeading(ENTITY::GET_ENTITY_HEADING(p)));
     s.camera = renderedCamera();
-    s.cameraFov = CAMERA::GET_FINAL_RENDERED_CAM_FOV();
     s.airTime = airTime_;
     s.cameraIdle = cameraIdle_;
     s.externalCamera = true;
@@ -168,7 +167,8 @@ void Host::enter(const float* velGta, const JumpSeed* jump, bool perch, const Sw
     endEase();
     GVec cp = toGta(row(s.camera, 3));
     GVec cr = g(CAMERA::GET_FINAL_RENDERED_CAM_ROT(2));
-    cam_ = CAMERA::CREATE_CAM_WITH_PARAMS("DEFAULT_SCRIPTED_CAMERA", cp.x, cp.y, cp.z, cr.x, cr.y, cr.z, s.cameraFov,
+    cam_ = CAMERA::CREATE_CAM_WITH_PARAMS("DEFAULT_SCRIPTED_CAMERA", cp.x, cp.y, cp.z, cr.x, cr.y, cr.z,
+                                          CAMERA::GET_FINAL_RENDERED_CAM_FOV(),
                                           true, 2);
     CAMERA::RENDER_SCRIPT_CAMS(true, false, 0, true, false, 0);
     cmdPrev_ = toGta(s.vel);

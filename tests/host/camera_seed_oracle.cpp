@@ -32,17 +32,20 @@ unsigned placementChecks(const char* tuning) {
     const auto t = loadCameraTuning(tuning);
     EmptyWorld queries;
     GtaCameraWorld world(t, 0x140000000, queries);
+    // MSM2's mode 1 lens whatever GTA's camera: the block FOV (degrees) times Output 0xf7be60's 0x3c8efa35, which
+    // Camera_SetFov 0x2983b20 stores as it is inside (1e-4, pi).
+    const float lens = t.m1_cfg.fov * std::bit_cast<float>(0x3c8efa35u);
     unsigned bad = 0, words = 0;
     for (unsigned i = 0; i < 64; ++i) {
         const auto actor = msm2::BasisFromDirPos({195.f + i, 29.68f, 933.f}, {0, 0, 1}, {0, 1, 0});
         const auto seed = cameraFromGta({196.f + i, -928.f, 31.5f},
                                        {float(i % 5) * -10, float(i % 7) * 4, float(i * 5)});
-        const float fov = 60.f + i;
-        auto camera = GtaCameraWorld::place(t, seed, fov, actor, 0);
-        // view() must be the host pose even before the first CameraSystem update.
-        words += 17;
+        auto camera = GtaCameraWorld::place(t, seed, actor, 0);
+        // view() must be the host pose even before the first CameraSystem update, with MSM2's lens.
+        words += 18;
         if (std::memcmp(&camera.view(), &seed, sizeof seed) ||
-            std::bit_cast<uint32_t>(camera.viewFov()) != std::bit_cast<uint32_t>(camera.lensFov())) ++bad;
+            std::bit_cast<uint32_t>(camera.viewFov()) != std::bit_cast<uint32_t>(lens) ||
+            std::bit_cast<uint32_t>(camera.lensFov()) != std::bit_cast<uint32_t>(lens)) ++bad;
         unsigned char tracker[0x1000]{};
         msm2::mover::MoverStandard mover{};
         mover.refUp = {0, 1, 0};
@@ -56,9 +59,9 @@ unsigned placementChecks(const char* tuning) {
         camera.targetMode(1, 2);
         camera.cutPush(1);
         camera.systemUpdate(0, world);
-        // A newly pushed blend has zero weight: its lens is the seeded source lens.
+        // A newly pushed blend has zero weight: its lens is the placed source lens.
         ++words;
-        if (std::bit_cast<uint32_t>(camera.viewFov()) != std::bit_cast<uint32_t>(fov * 0.0174532925f)) ++bad;
+        if (std::bit_cast<uint32_t>(camera.viewFov()) != std::bit_cast<uint32_t>(lens)) ++bad;
     }
     std::printf("camera placement: 64 prior views/first pushes, %u words, %u mismatches\n", words, bad);
     return bad;
@@ -80,7 +83,7 @@ unsigned activationChecks(const char* tuning) {
     unsigned bad = 0, words = 0, frames = 0;
     for (unsigned i = 0; i < 64; ++i) {
         const auto actor = msm2::BasisFromDirPos({195.f + i, 29.68f, 933.f}, {0, 0, 1}, {0, 1, 0});
-        auto camera = GtaCameraWorld::place(t, cameraFromGta({196.f + i, -928.f, 31.5f}, {-10, 0, 150}), 60, actor, 0);
+        auto camera = GtaCameraWorld::place(t, cameraFromGta({196.f + i, -928.f, 31.5f}, {-10, 0, 150}), actor, 0);
         unsigned char tracker[0x1000]{};
         msm2::mover::MoverStandard mover{};
         mover.refUp = {0, 1, 0};

@@ -74,8 +74,7 @@ HostCamera GtaCameraWorld::start(const CameraTuning& t) {
     return c;
 }
 
-HostCamera GtaCameraWorld::place(const CameraTuning& t, const msm2::Mat4& gta, float fov, const msm2::Mat4& actor,
-                                  float input_time) {
+HostCamera GtaCameraWorld::place(const CameraTuning& t, const msm2::Mat4& gta, const msm2::Mat4& actor, float input_time) {
     HostCamera c = start(t);
     if (HostFollower* f = c.follower()) f->m.input_time = f->m.block_until = input_time;
     const msm2::Vec3 f = row3(gta, 2), p = row3(actor, 3);
@@ -95,7 +94,7 @@ HostCamera GtaCameraWorld::place(const CameraTuning& t, const msm2::Mat4& gta, f
 
     cam::FollowController& k = c.controller();
     cam::CamBlock blk = k.out;
-    blk.v[0] = fov;
+    blk.v[0] = t.m1_cfg.fov;
     k.out = blk;
     mv.pivot_off = cam::FollowController_Pivot(k, actor);
     mv.pivot = cam::FollowCameraMover_Pivot(mv, p, actor);
@@ -120,7 +119,9 @@ HostCamera GtaCameraWorld::place(const CameraTuning& t, const msm2::Mat4& gta, f
     mv.off_level = mv.off_neg = mv.off_pos = mv.off_local = l;
     mv.off_world = mv.offset = d;
     mv.coll_scale = 1.0f;
-    c.placeView(gta, fov * 0.0174532925f);
+    float lens = c.lensFov();
+    cam::Camera_SetFov(lens, blk.v[0] * std::bit_cast<float>(0x3c8efa35u));  // as Output 0xf7be60
+    c.placeView(gta, lens);
     return c;
 }
 

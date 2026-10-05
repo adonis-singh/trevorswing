@@ -246,14 +246,15 @@ public:
         f.input_time = f.block_until = 0.0f;
         return f;
     }
-    // The hand-over from GTA's camera `gta` with horizontal lens FOV `fov` (degrees) at a ground-to-air entry (GOAL
-    // "Mode switch"): start() with the mover turned to `gta`, the target points and blender at rest on the hero
-    // `actor`, and the controller's blend on a block that puts the camera at `gta` (its FOV, and its offset from
-    // the pivot in `gta`'s frame as all three offsets). Mode 0, so the first update's mode selection runs the mode
-    // change 0xf7da10 and MSM2's blend carries the camera from GTA's pose to the mode's block; no snap.
+    // The hand-over from GTA's camera `gta` at a ground-to-air entry (GOAL "Mode switch"): start() with the mover
+    // turned to `gta`, the target points and blender at rest on the hero `actor`, and the controller's blend on a
+    // block that puts the camera at `gta` (its offset from the pivot in `gta`'s frame as all three offsets). Mode 0,
+    // so the first update's mode selection runs the mode change 0xf7da10 and MSM2's blend carries the camera from
+    // GTA's pose to the mode's block; no snap. The lens is MSM2's, never GTA's FOV (user decision 2026-10-05): the
+    // block FOV of FollowController mode 1 (config HeroConfigManager holder +0xb20, m1_cfg; 65 deg), MSM2's camera
+    // for a hero on foot or falling, set on the camera by Output 0xf7be60's Camera_SetFov.
     // The Follower's last input (+0x4f8, and its block time +0x4fc) is `input_time`.
-    static HostCamera place(const CameraTuning& t, const msm2::Mat4& gta, float fov, const msm2::Mat4& actor,
-                            float input_time);
+    static HostCamera place(const CameraTuning& t, const msm2::Mat4& gta, const msm2::Mat4& actor, float input_time);
 
     double time() override { return h_.time; }
     void controller(const cam::FollowController& c, bool snap, cam::FollowControllerGame& g) override;

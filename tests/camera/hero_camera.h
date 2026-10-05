@@ -36,9 +36,9 @@ struct HeroCamera final : CameraTargetCalls {
   msm2::Mat4 matrix() override { return cam.target().mat; }
   float height() override { return cam.controller().blend.v[1]; }
   msm2::Vec3 last() override { return cam.targetLastPos(); }
-  // A run's start: the hand-over from the camera `gta` (60 deg) onto the hero `actor`, as Ported::placeCamera.
+  // A run's start: the hand-over from the camera `gta` onto the hero `actor`, as Ported::placeCamera.
   void place(const msm2::Mat4& gta, const msm2::Mat4& actor, double now) {
-    cam = GtaCameraWorld::place(tuning, gta, 60.0f, actor, float(now));
+    cam = GtaCameraWorld::place(tuning, gta, actor, float(now));
   }
 };
 

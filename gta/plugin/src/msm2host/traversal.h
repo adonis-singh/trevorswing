@@ -82,7 +82,6 @@ inline float cameraIdleAfter(float idle, const Pad& p, float dt) {
 struct Seed {
     Vec3 pos, vel, forward;
     Mat4 camera;  // current gameplay camera: rows X, Y (up), Z (forward), translation
-    float cameraFov;
     float airTime;  // seconds GTA's ped has been falling before the mode switch (0 when it was on the ground)
     float cameraIdle;  // seconds since the player last turned the camera (MSM2's camera Follower waits 4 s after it)
     const uint8_t* jump = nullptr;  // a HeroStateJump request (FallData, 0xb0 bytes, MSM2 space) to start, or none
@@ -148,7 +147,7 @@ struct Output {
     Mat4 camera;     // rows X, Y (up), Z (forward), translation
     Mat4 cameraFollow;  // the follow camera after FollowCameraMover frame B, before the roll / pitch effects and the
                         // shakes: what MSM2 recordings give as its camera (mover_frame_b post 'cam')
-    float cameraFov;
+    float cameraFov;    // the MSM2 camera system's FOV as GTA's vertical FOV in degrees (SET_CAM_FOV)
     bool grounded;   // traversal reached a ground state: hand back to GTA locomotion
     bool cancelled;  // player cancelled traversal: hand back to GTA (falls under GTA's own control)
     bool line;       // the hero hangs on a web line (swing, launch pull); lineAnchor is its world end

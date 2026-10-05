@@ -204,7 +204,7 @@ void traversalScenario(const char* tuning, const char* graph, bool jump) {
   Floor floor;
   GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
   auto traversal = makePorted(tuning, anim);
-  Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 50.0f, 0.0f, 0.0f};
+  Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
   seed.ground = true;
   traversal->enter(seed, floor);
   Observed observed{seed.pos, seed.vel};
@@ -250,7 +250,7 @@ void chargeScenario(const char* tuning, const char* graph) {
   Floor floor;
   GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
   auto traversal = makePorted(tuning, anim);
-  Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 50.0f, 0.0f, 0.0f};
+  Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
   seed.ground = true;
   traversal->enter(seed, floor);
   Observed observed{seed.pos, seed.vel};
@@ -295,7 +295,7 @@ void gtaChargeScenario(const char* tuning, const char* graph, int mode, bool ext
   Floor floor;
   GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
   auto traversal = makePorted(tuning, anim);
-  Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 50.0f, 0.0f, 0.0f};
+  Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
   if (externalCamera) {
     seed.externalCamera = true;
     // charge_cancel-20261003-204310 initial GTA view, translated so the actor's feet are at this floor origin.
@@ -371,7 +371,7 @@ void gtaFallLandingScenario(const char* tuning, const char* graph, bool stick) {
   Floor floor;
   GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
   auto traversal = makePorted(tuning, anim);
-  Seed seed{{0, kPedOrigin + 40.0f, 0}, {0, 0, 8}, {0, 0, 1}, kCamera, 50.0f, 0.0f, 0.0f};
+  Seed seed{{0, kPedOrigin + 40.0f, 0}, {0, 0, 8}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
   traversal->enter(seed, floor);
   Observed observed{seed.pos, seed.vel};
   const char* landing = stick ? "jump_land" : "jump_land_idle";

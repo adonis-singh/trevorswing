@@ -228,7 +228,7 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter
         i.airTime = i.ped.grounded ? 0 : i.airTime + frameTime;
         bool press = pad.rt > 0.12f && i.rtPrev <= 0.12f;
         i.rtPrev = pad.rt;
-        mh::Seed s{m(i.ped.pos), m(i.ped.vel), mh::toMsm2(mh::forwardOfHeading(i.ped.heading)), i.cam, i.fov, i.airTime,
+        mh::Seed s{m(i.ped.pos), m(i.ped.vel), mh::toMsm2(mh::forwardOfHeading(i.ped.heading)), i.cam, i.airTime,
                    i.cameraIdle};
         s.zipHands = i.zipHands;
         s.graph = enter ? enter->graph : nullptr;
@@ -363,7 +363,7 @@ void Game::selectHero(const std::string& hero) {
     graph->initAnimRng(i.initAnimRng);
     auto traversal = mh::makePorted(i.tuning.c_str(), *graph);
     mh::Seed seed{m(i.ped.pos), m(i.ped.vel), mh::toMsm2(mh::forwardOfHeading(i.ped.heading)),
-                  i.cam, i.fov, i.airTime, i.cameraIdle};
+                  i.cam, i.airTime, i.cameraIdle};
     seed.ground = i.nativeGround && i.ped.grounded;
     seed.zipHands = i.zipHands;
     traversal->enter(seed, i.world);

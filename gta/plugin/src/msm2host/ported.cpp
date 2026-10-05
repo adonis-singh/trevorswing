@@ -787,7 +787,7 @@ public:
         o.webs = &webs_;
         o.camera = cam_;
         o.cameraFollow = camFollow_;
-        o.cameraFov = verticalFov(fov_);
+        o.cameraFov = verticalFov(viewFov_);
         o.state = stateName();
         o.freeFall = freeFall();
         float arc = move_ == Move::Swing ? d().arc : 0.0f;
@@ -887,19 +887,14 @@ private:
 
     // ---- frame inputs
 
-    // MSM2's lens FOV is horizontal at 16:9 (the test set records 55 to 112.5 degrees); GTA's camera FOV is vertical.
-    static float verticalFov(float deg) {
-        return 2.0f * std::atan(std::tan(deg * 0.5f * 0.0174532925f) * (9.0f / 16.0f)) * 57.2957795f;
-    }
-
-    static float horizontalFov(float deg) {
-        return 2.0f * std::atan(std::tan(deg * 0.5f * 0.0174532925f) * (16.0f / 9.0f)) * 57.2957795f;
-    }
+    // MSM2's FOV (radians) is horizontal at 16:9: its projection's y scale is 16/9 times the x scale 1 / tan(fov / 2)
+    // (render_view 0x2c61a80 view +0x40 / +0x54 at 62 deg: 1.66428 / -2.95872, dev/peter_fall_answer_1004). GTA's
+    // camera FOV is vertical (SET_CAM_FOV, degrees).
+    static float verticalFov(float rad) { return 2.0f * std::atan(std::tan(rad * 0.5f) * (9.0f / 16.0f)) * 57.2957795f; }
 
     void placeCamera(const Seed& s) {
-        camera_ = GtaCameraWorld::place(*camTun_, s.camera, horizontalFov(s.cameraFov), xf_,
-                                        static_cast<float>(now_) - s.cameraIdle);
-        fov_ = camera_.lensFov() * 57.2957795f;
+        camera_ = GtaCameraWorld::place(*camTun_, s.camera, xf_, static_cast<float>(now_) - s.cameraIdle);
+        viewFov_ = camera_.lensFov();
         camFx_ = false;
         camRendered_ = s.camera;
         externalCamera_ = s.externalCamera ? std::optional<cam::CameraNode>(camera_.node()) : std::nullopt;
@@ -985,7 +980,7 @@ private:
         // The shakes rotate the viewport camera only; the hero reads the camera actor's matrix.
         shakes_.update(dt, frame_, cam_, camera_.viewFov());
         camRendered_ = cam_;
-        fov_ = camera_.viewFov() * 57.2957795f;
+        viewFov_ = camera_.viewFov();
     }
 
     // HeroTraversalCameraShaker batch 0xf80ee0 (port/camerashake/traversal_shaker.cpp). The dive flag +0x7c is set
@@ -1567,7 +1562,7 @@ private:
         f.moverUp = moverFull().surfaceNormal;
         f.camera = cam_;
         f.cameraFinal = camRendered_;
-        f.fovRad = std::fmin(fov_ * 0.0174532925f, 2.44346f);
+        f.fovRad = std::fmin(viewFov_, 2.44346f);
         const msm2::stick::Args a{true, 0.02f, 0.16f, nullptr, msm2::stick::kMoveX, msm2::stick::kMoveY, false, true, 0};
         f.stick.dir = input_->stickWorld(a, &f.stick.mag, &f.stick.ang, *this);
         const msm2::stick::Args ac{true, 0.02f, 0.0f, nullptr, msm2::stick::kMoveX, msm2::stick::kMoveY, false, true, 0};
@@ -4327,7 +4322,7 @@ private:
         if (!(groundJumpReq_ || groundLaunchReq_ || groundMountReq_ || groundSlingReq_ ||
               groundWall_ != GroundWall::None || downNext_ != DownNext::None))
             throw std::logic_error("ground: state left without a hosted request");
-        const Seed s{pos_ + kUp * kPedOrigin, moverVel(false), forward_, cam_, verticalFov(fov_), 0.0f, 0.0f};
+        const Seed s{pos_ + kUp * kPedOrigin, moverVel(false), forward_, cam_, 0.0f, 0.0f};
         enter(s, *world_);
         switch (move_) {
             case Move::Jump: airMotion(); return;
@@ -4701,7 +4696,7 @@ private:
     HostZip zip_;
     ZipHostImpl zipHost_;
     NoZipPoints zipPoints_;
-    float fov_ = 0.0f;  // MSM2 lens FOV, degrees
+    float viewFov_ = 0.0f;  // the camera system's FOV of the last camera frame (0x29851a0), radians
     GroundEnvImpl groundEnv_;
     FreeRunLaunchEnvImpl freeRunLaunchEnv_;
     bool groundMountReq_ = false;  // ground()'s free-run launch requested HeroStateSprintMount this frame
