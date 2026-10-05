@@ -531,7 +531,7 @@ def run(cfg_path: Path) -> None:
         crash = e
     clocks.append((time.clock_gettime_ns(time.CLOCK_MONOTONIC), time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)))
     cap.send_signal(signal.SIGINT)
-    cap.wait(30)
+    cap.wait(300)  # the encoder flushes ~150 MB captures; 30 s cut later configs in the same session
     start = parse(gtactl.wait_event("padscript_start", pos, 5))
     for f in (log, gtactl.CTL / f"sbs_{name}_bones.csv", gtactl.CTL / f"sbs_{name}_world.csv"):
         shutil.copy2(f, sdir / f.name)
