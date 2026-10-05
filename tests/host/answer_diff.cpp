@@ -8,7 +8,7 @@
 // through answer_words.h, which proves a differing pointer word the same object (image RVA or same-label dump
 // offset); without it raw. InitAnim 0x132b040: the n-th host call against the n-th recorded call from script
 // frame 0 (the swing may start a frame apart); chase, indoor and axis only where MSM2 asked. TM_TransitionPointLaunch
-// 0x111cb10: the recorded tm_pointlaunch call of the same script frame. WebZip OnEnter 0x1390520: the n-th host
+// 0x111cb10: the recorded tm_pointlaunch call of the same script frame, from the host's first answer frame. WebZip OnEnter 0x1390520: the n-th host
 // zip against the n-th recorded zip_p_enter call, and its swing jump request (TM_TransitionSwingJump from the zip).
 // HeroStateJumpLocal OnEnter 0x12e82d0: each recorded request against the host's nearest one within 3 script frames.
 // Jump rate vf30 0x12dd030 and exit vf27 0x12e9f30 (answers::JumpProbe): the recorded PRE of the same script frame.
@@ -418,6 +418,8 @@ void launchStart(const ts::Recording& rec, uint64_t s0, const std::vector<an::Re
   for (auto& c : rec.calls("tm_pointlaunch"))
     if (c.frame >= s0) msm2.emplace(uint32_t(c.frame - s0), c);
   const uint32_t end = std::min<uint64_t>(rec.frames.back().index + 1 - s0, log.back().frame + 1);
+  // Before the host's first answer GTA owns the hero (the hand-over), so no host call can exist there.
+  const uint32_t first = std::min_element(log.begin(), log.end(), [](auto& a, auto& b) { return a.frame < b.frame; })->frame;
   Report rp;
   struct Run {
     uint32_t from, to;
@@ -425,7 +427,7 @@ void launchStart(const ts::Recording& rec, uint64_t s0, const std::vector<an::Re
     uint32_t flags;
   };
   std::vector<Run> only;
-  for (uint32_t s = 0; s < end; s++) {
+  for (uint32_t s = first; s < end; s++) {
     auto h = host.find(s);
     auto m = msm2.find(s);
     rp.u("called", s, h != host.end(), m != msm2.end());
@@ -468,7 +470,9 @@ void launchStart(const ts::Recording& rec, uint64_t s0, const std::vector<an::Re
       rp.u(n + " flags", s, a.input[o + 0x30], inp[o + 0x30]);
     }
   }
-  std::printf("TM_TransitionPointLaunch 0x111cb10: %zu host frames, %zu recorded\n", host.size(), msm2.size());
+  std::printf("TM_TransitionPointLaunch 0x111cb10: %zu host frames, %zu recorded (%zu before the host's first answer "
+              "frame %u: GTA's rows, not compared)\n", host.size(), msm2.size(),
+              size_t(std::count_if(msm2.begin(), msm2.end(), [&](auto& m) { return m.first < first; })), first);
   rp.print();
   for (const Run& r : only) std::printf("  called by %s only: script frames %u-%u, flags 0x%x\n", r.side, r.from, r.to, r.flags);
 }
