@@ -1,0 +1,23 @@
+{
+ "msm2": "data/recordings/dev/peter_slingshot",
+ "pad": "harness/pads/testset/peter_slingshot.pad",
+ "hero": "peter",
+ "spot": {
+  "x": -265.6,
+  "y": -738.86,
+  "z": 124.21,
+  "heading": 259.3
+ },
+ "spot_source": "sbs_spot.py (start_perch, window 0-440) top 40 on LS point perches at tangent + perch_takeoff_deg -10.69 (Jump OnEnter +0x34 vs Peter's forward at his takeoff), each played by tse_game at the published head (data/scratch/claude-sbs/spot_follow.py): this perch follows Peter longest, within 0.5 m to 150 and 2 m to 205 (next best 150 / 205); first state difference [254, 'jump_land_idle', 'HeroStateAimModeIdle']",
+ "clock": [
+  14,
+  0
+ ],
+ "weather": "EXTRASUNNY",
+ "window": [
+  0,
+  440
+ ],
+ "start_perch": true,
+ "perch_takeoff_deg": -10.69
+}

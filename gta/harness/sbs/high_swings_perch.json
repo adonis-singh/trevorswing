@@ -1,0 +1,23 @@
+{
+ "msm2": "data/recordings/testset.1004-0159/high_swings",
+ "pad": "harness/pads/testset/high_swings.pad",
+ "hero": "peter",
+ "spot": {
+  "x": 100.44,
+  "y": -702.54,
+  "z": 57.23,
+  "heading": 28.7
+ },
+ "spot_source": "sbs_spot.py (start_perch, window 0-420) top 40 on LS point perches at tangent + perch_takeoff_deg 118.69 (Jump OnEnter +0x34 vs Peter's forward at his takeoff), each played by tse_game at the published head (data/scratch/claude-sbs/spot_follow.py): this perch follows Peter longest, within 0.5 m to 101 and 2 m to 111 (next best 99 / 110); first state difference [208, 'swing', 'HeroStateSwingJump']",
+ "clock": [
+  14,
+  0
+ ],
+ "weather": "EXTRASUNNY",
+ "window": [
+  0,
+  420
+ ],
+ "start_perch": true,
+ "perch_takeoff_deg": 118.69
+}

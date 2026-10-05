@@ -1,0 +1,23 @@
+{
+ "msm2": "data/recordings/testset.1004-0159/peter_wallcrawl",
+ "pad": "harness/pads/testset/peter_wallcrawl.pad",
+ "hero": "peter",
+ "spot": {
+  "x": 193.59,
+  "y": -123.12,
+  "z": 72.17,
+  "heading": 43.0
+ },
+ "spot_source": "sbs_spot.py (start_perch, window 0-380) top 40 on LS point perches at tangent + perch_takeoff_deg 133.02 (Jump OnEnter +0x34 vs Peter's forward at his takeoff), each played by tse_game at the published head (data/scratch/claude-sbs/spot_follow.py): this perch follows Peter longest, within 0.5 m to 170 and 2 m to 179 (next best 167 / 175); first state difference [167, 'swing_jump', 'HeroStateWallGrasp']",
+ "clock": [
+  14,
+  0
+ ],
+ "weather": "EXTRASUNNY",
+ "window": [
+  0,
+  380
+ ],
+ "start_perch": true,
+ "perch_takeoff_deg": 133.02
+}
