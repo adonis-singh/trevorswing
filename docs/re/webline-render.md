@@ -129,8 +129,14 @@ KnotData) and RopeManagerData (KnotListConfig configs/other/RopeKnotList_Common.
 prop_web_cone_spread_reduced.model, InnerMaterial gbl_webline_spline_core.material). Equal to the rope dump of
 dev/webline-3 (rope +0x870..+0x8a8).
 
-GTA host (gta/plugin/src/msm2host/webdraw.cpp): tube + knots as DRAW_POLY (one-sided, depth tested, unlit),
-each triangle turned outwards by its vertex normals and culled against the camera, white at alpha 168.
+GTA host (gta/plugin/src/msm2host/webmesh.cpp, webdraw.cpp; log docs/log/claude-webs.md): 0xaaca50 on every live rope
+of the hosted manager, nothing capped: tube on the rope's radius +0x864 / tile +0x870 / mode +0x840, knots from the
+rope's knot block +0x878 (its config's RopeKnotData) when +0x8a0 is set, culled to the view as 2b4a4c0 does with one,
+the end cone skinned on its posed joints from state 3 when its posed bounds are in view, the release dissolve as
+alpha. Submitted as DRAW_POLY (one-sided, depth tested, unlit), each triangle turned outwards by its vertex normals and
+culled against the camera, white at alpha 168 x (1 - dissolve). Knots and cone are LOD0 (MSM2's model LOD choice is not
+ported; the cone's LODs are 31251 / 15626 / 7032 / 2038 triangles, knot1-3 3-4k / 1.5-2k); a frame with two ropes
+and their cones in view submits 55-95k triangles (GTA frame 16.7 -> 21-27 ms).
 
 ## End cone (ab39a0, per rope with rope +0x931 != 0)
 
@@ -143,8 +149,8 @@ xorshift in [cfg +0x168, cfg +0x16c]; the web impact effect 0xae47a594 spawns th
 BasisFromDirectionPos(P, normal or -entity velocity, up); 4 rays (length 3, or 1 when +0x8c0 == 3) from the
 cone's joint 0xb11bab9 along the 4 leg directions (table 0x149939dd0: leg joint hashes) times +0x920. 4: each hit
 puts its leg joint (2b1aaa0) at the hit, scaled by cfg +0x170; misses keep the bind pose. 5/6: the cone follows the
-end (2cf6a30) and, on an entity, its legs follow the hit bones. Not ported yet (needs GTA shape tests and the cone's
-skinning).
+end (2cf6a30) and, on an entity, its legs follow the hit bones. Ported in port/webline/cone.cpp; the GTA host runs it
+on its World (gta/plugin/src/msm2host/webropes.cpp) and skins the cone in webmesh.cpp.
 
 ## Character shaders (Peter's suit, hero_spiderman_suit_aniso.materialgraph)
 
