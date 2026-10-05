@@ -356,6 +356,24 @@ std::pair<size_t, float> cell(const std::vector<float>& g, float v, bool isInt) 
     return {i, std::clamp(u, 0.0f, 1.0f)};
 }
 
+// The baked clips' phase. MSM2 samples a clip node at its own clip time (0x28dddf0: ClipTime of the instance phase),
+// which leaves the instance phase once the node has phase-synced to the previous instance's window (+0x5c the phase
+// at the sync, +0x60 the clip time it synced to): a landing roll after Fall_Land starts at the sync time and runs at
+// (segment - from) / (1 - p0). The bake samples every unbound clip node of a class at one normalized time, so the
+// first unbound clip node with a clip gives it; the instance phase when there is none.
+float clipPhase(const ag::Graph& g, const ag::Instance& in) {
+    for (size_t w = 0; w < in.clipOf.size(); ++w) {
+        const ag::ClipDef* c = in.clipOf[w];
+        if (!c) continue;
+        const uint32_t off = uint32_t(w * 4);
+        uint16_t nflags;
+        std::memcpy(&nflags, in.blob.data() + off + 0x28, 2);
+        if ((in.blob[off + 5] & 1) || (nflags & 0x11)) continue;  // a bound phase or a held frame
+        return g.ClipTime(in, off, *c, in.phase, in.loops) / c->duration;
+    }
+    return in.phase;
+}
+
 }  // namespace
 
 void GraphSwingAnim::corners(const ag::Instance& in, const Baked& b, ClipPlay& out) const {
@@ -455,7 +473,7 @@ ClipPlay GraphSwingAnim::play(const ag::Instance& in) const {
     ClipPlay c{};
     c.dict = it->second.dict;
     corners(in, it->second, c);
-    c.phase = it->second.phaseVar ? graph_.Var(it->second.phaseVar) : in.phase;
+    c.phase = it->second.phaseVar ? graph_.Var(it->second.phaseVar) : clipPhase(graph_, in);
     c.rate = it->second.phaseVar ? 0.0f : in.rate;
     c.blendIn = in.blendSecs, c.handle = in.handle, c.weight = 1.0f;
     return c;

@@ -509,6 +509,8 @@ class Graph final : public anim::AnimGraph {
   // cleared by Run and crawl Idle activation; read by the facing request 0x28c8f30 (root to the clip end).
   uint32_t flags48 = 0;
 
+  // A clip node's clip time at instance phase p after `loops` laps (0x28dddf0 without a bound phase).
+  float ClipTime(const Instance& in, uint32_t off, const ClipDef& c, float p, uint16_t loops) const;
  private:
   struct VarValue {
     uint8_t type;  // 0 int, 1 float
@@ -546,8 +548,6 @@ class Graph final : public anim::AnimGraph {
   // frame: the window of the last clock (+0x3f0 to +0x3f4), else 0 to instance time `end`.
   bool NodeEvents(const Instance& in, uint32_t off, bool frame, float end, std::vector<Event>& out) const;
   std::vector<Event> BoundEvents(const Instance& in, uint32_t type, uint32_t maxEvents) const;
-  // A clip node's clip time at instance phase p after `loops` laps (0x28dddf0 without a bound phase).
-  float ClipTime(const Instance& in, uint32_t off, const ClipDef& c, float p, uint16_t loops) const;
   void UpdateBlends(float dt, bool setCurrent);  // 0x28d5050
   // 0x28cff60 after the class lookup: blend time, blends, slot; clock: bind and clock it once (else option 1).
   uint32_t Insert(std::unique_ptr<Instance> in, float blend, bool clock);
