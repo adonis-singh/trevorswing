@@ -172,9 +172,26 @@ class Graph:
         raise ValueError(n)
 
 
+# The mirror op 0x2924080 with axis 0 (every mirror node of the hero animsets): per variant of the model's mirror
+# table, the quaternion's (x, y, z, w) components taken in this order with these signs, and the translation's signs
+# (kMirrorMasks .data 0x149efcc70, rows 0..11: a vpshufb shuffle, then xor sign masks on the rotation and translation).
+MIRROR_VARIANTS = (
+    ((0, 1, 2, 3), (1, 1, 1, 1), (-1, -1, -1)),   # limbs: the same local rotation, translation negated
+    ((3, 2, 1, 0), (1, 1, -1, -1), (-1, -1, -1)),
+    ((3, 2, 1, 0), (1, -1, 1, -1), (-1, 1, 1)),   # upleg, clavicle: (w, -z, y, -x)
+    ((0, 1, 2, 3), (-1, 1, 1, -1), (-1, 1, 1)),   # centre joints: reflected in the YZ plane
+)
+
+
 def mirror(sk, p):
-    mi = retarget.mirror_index(sk)
-    return Pose(p.q[mi] * [1, -1, -1, 1], p.t[mi] * [-1, 1, 1])
+    """A mirror node: each pair (A, variant, B) of the model's mirror table takes the other joint's transform through
+    the variant (A == B: its own)."""
+    q, t = p.q.copy(), p.t.copy()
+    for a, v, b in sk.mirror:
+        order, qs, ts = MIRROR_VARIANTS[v]
+        q[a], q[b] = p.q[b][list(order)] * qs, p.q[a][list(order)] * qs
+        t[a], t[b] = p.t[b] * ts, p.t[a] * ts
+    return Pose(q, t)
 
 
 def bake(g, node, var):

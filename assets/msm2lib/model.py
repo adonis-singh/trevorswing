@@ -5,6 +5,8 @@ Sections used:
              u32 name offset relative to the record start}, names stored inline after the records
   0xDCC88A19 local bind pose: N x {vec4 scale, quat xyzw, vec4 translation}
   0x2C2CA205 inverse bind matrices: N x 4x4 f32, row-vector convention (translation in the last row)
+  0xC5354B60 mirror table: u32 per pair, joint A in bits 0-11, the mirror variant in bits 12-15, joint B in bits 16-31
+             (the graph's mirror op 0x2924080 swaps A and B through the variant's shuffle and sign masks)
 Y is up, units are meters.
 """
 import struct
@@ -17,6 +19,7 @@ MODEL_MAGIC = 0x1B069A8A
 S_JOINTS = 0x15DF9D3B
 S_LOCAL_BIND = 0xDCC88A19
 S_INV_BIND = 0x2C2CA205
+S_MIRROR = 0xC5354B60
 
 
 def quat_to_mat(q):
@@ -64,6 +67,8 @@ class Skeleton:
         self.trans = lb[:, 2, :3].astype(np.float64)
         off, _ = secs[S_INV_BIND]
         self.inv_bind = np.frombuffer(dat1, "<f4", n * 16, off).reshape(n, 4, 4).astype(np.float64)
+        off, sz = secs[S_MIRROR]
+        self.mirror = [(e & 0xFFF, (e >> 12) & 0xF, e >> 16) for e in struct.unpack_from(f"<{sz // 4}I", dat1, off)]
 
     def world(self, scale=None, rot=None, trans=None):
         scale = self.scale if scale is None else scale
@@ -87,4 +92,5 @@ class Skeleton:
                 "world_position": w[i, 3, :3].tolist(),
                 "inverse_bind": self.inv_bind[i].tolist(),
             } for i in range(len(self.names))],
+            "mirror": [list(m) for m in self.mirror],
         }

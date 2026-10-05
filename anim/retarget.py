@@ -87,8 +87,9 @@ def fk(parent, rot, trans):
 
 
 class Skel:
-    def __init__(self, names, parent, t0, q0):
+    def __init__(self, names, parent, t0, q0, mirror=()):
         self.names = list(names)
+        self.mirror = list(mirror)  # MSM2: [(joint A, variant, joint B)] of the model's mirror table
         self.idx = {n: i for i, n in enumerate(self.names)}
         self.parent = np.array(parent)
         self.t0 = np.array(t0, dtype=np.float64)
@@ -97,9 +98,10 @@ class Skel:
 
 
 def load_msm2():
-    js = json.load(open(MSM2_SKEL))["joints"]
+    sk = json.load(open(MSM2_SKEL))
+    js = sk["joints"]
     return Skel([j["name"] for j in js], [j["parent"] for j in js],
-                [j["local"]["translation"] for j in js], [j["local"]["rotation"] for j in js])
+                [j["local"]["translation"] for j in js], [j["local"]["rotation"] for j in js], sk["mirror"])
 
 
 def load_gta():
