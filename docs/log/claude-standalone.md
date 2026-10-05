@@ -815,3 +815,50 @@ method it does not describe (ID3D12CommandQueue::UpdateTileMappings was the firs
 bug made buffers tiled). The program needs claude-d3d's Microsoft-x64 entry points without recording.
 - The Game's actor load constructs claude-worldq's ProgramWorldQueries(program->win32(), world) before the
   program starts (its hooks are set before any code runs); released with the program, which outlives the Game.
+
+## 2026-10-05 (evening) — D3D12/DXGI passthrough, end-to-end pad test, WinRT activation, jump tables; stop at HBAO+
+
+Coordinator decisions applied (claude-d3d finished; no free slot):
+- D3D12/DXGI passthrough (engine/include/tse/d3d12_msabi.h, engine/src/d3d12/passthrough.cpp, generated
+  passthrough_gen.cpp; details in docs/log/claude-d3d.md): Microsoft x64 entry points and per-family vtables over
+  vkd3d-proton/DXVK, nothing recorded, all 446 methods of the 51 families forwarded (passthrough_report.txt lists
+  none unforwarded; gen_recorder.py's array counts now also find a count after the array and "NumX" names, which
+  covered IDXGIDevice QueryResourceResidency / OfferResources / ReclaimResources). Handwritten: pipeline state
+  streams, state objects, the info-queue callback, fence events and the frame latency waitable object over the
+  caller's PlatformEvents (vkd3d-proton's handles are eventfds; the MSM2 platform gives Win32Objects events and
+  semaphores), private data holding objects. The program uses it by default; Msm2Win32::Options::recordD3D12
+  (tse_msm2_program_oracle sets it) selects the Recorder. d3d12_recorder_test now also runs its session through the
+  passthrough plus a waitable swapchain and private data: pass. The program now passes the PSO cache stage, creates
+  the swapchain and calls MakeWindowAssociation.
+- End-to-end pad test `input_pad_boundary` (tests/input/pad_boundary_test.cpp): every in_xpad call of the 34 test set
+  recordings (8,312 pad reads: trigger bytes and stick shorts the shipped game read) is set on an SDL virtual
+  gamepad (the SDL value for each XInput value found by sweeping all 65,536 virtual values through LivePad +
+  nativeXInputGetState per axis), read by tse::LivePad, returned by nativeXInputGetState, and converted by the exe's
+  0x3221970 (Spider-Man2.exe mapped by tests/math/pe.h) with the recorded device settings: XInputGetState values,
+  floats and returns equal the recordings, 0 mismatches. Every recorded value is reachable from SDL.
+- Windows.Gaming.Input activation at the boundary (engine/src/msm2/win32_winrt.cpp): LoadLibraryW of
+  api-ms-win-core-winrt-l1-1-0.dll is Wine's apiset host combase.dll; combase RoInitialize (CoInitializeEx MTA),
+  WindowsCreateStringReference, WindowsGetStringRawBuffer, RoGetActivationFactory (the class's DllPath from
+  HKLM\Software\Microsoft\WindowsRuntime\ActivatableClassId, now in msm2-machine.reg from the prefix) as in Wine's
+  roapi.c / string.c; windows.gaming.input's DllGetActivationFactory and the Gamepad / RawGameController statics
+  objects (layout, QueryInterface, references, event handler tokens, empty vector views) as in Wine, with platform
+  thunks as methods and guest AddRef/Release calls for registered handlers. The controllers are the boundary's:
+  Wine lists the HID game controllers its monitor thread enumerates, and the boundary exposes none (its gamepads are
+  XInput users, its HID devices winebus's mouse and keyboard), so the lists are empty and no Added event fires; the
+  shipped log likewise has no "raw-controller found" line. Our log no longer has "Could not initialize
+  Windows.Gaming.Input" (shipped: no such line). Wine's internal monitor thread is not made. Methods the game does
+  not reach (FromGameController, ICustomGameControllerFactory, IIterable::First) have no handler and stop.
+- Lifter (engine/tools/lift.py): 31 MSVC switches in Spider-Man2.exe were lifted as liftDispatch (the first,
+  0x2c86da9 in render init, stopped the program). Fixed: register jumps are analysed after the rest of the function
+  is decoded (the bound's cmp / the base's lea were on paths decoded later); the bound may be 'cmp I, R' with R
+  loaded by 'mov R32, imm'; add..jmp may have xor/lea/stores/vector zeroing between; a byte table may share the
+  dword table's base register or have it as index; with no bound in the code (a loop counter, a sum of flag bits,
+  a byte table's entries) the table's entries are read while they are addresses of the function before the table
+  (a value past them is liftBadTarget). All 31 sites are now switches (data/scratch/claude-standalone/jt_check.py);
+  the other 179 dispatched register jumps are pointer tail calls (vtable / callback fields, 'pop; jmp R').
+Stop and open decision: render init (0x2c8c6b0 -> 0x2a7ad10) calls GFSDK_SSAO_CreateContext_D3D11 (static import of
+the install's GFSDK_SSAO_D3D11.win64.dll, HBAO+) with the render device from 0x14c0afad0, even with Ambient
+Occlusion: SSAO as in the shipped settings. The DLL imports only KERNEL32; its CreateContext allocates a 0x1258-byte
+context, stores it and initialises it with the device (its D3D calls go through the device's vtable, i.e. the
+passthrough). HBAO+ is deferred by decision; translating this DLL as a lifted module (port/lifted/module.sh, as for
+the CRT DLLs) is the exact answer.

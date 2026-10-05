@@ -26,7 +26,7 @@ int main(int argc,char** argv) {
         const std::string path="C:\\Games\\MSM2\\Spider-Man2.exe";
         const std::u16string line=u"\""+std::u16string(path.begin(),path.end())+u"\"";
         tse::Msm2Win32::Options options;
-        options.native=mode=="native";options.record=true;
+        options.native=mode=="native";options.record=true;options.recordD3D12=true;
         if(options.native) {
             FILE* sites=std::fopen(TSE_MSM2_LIFT_DIR "/rdtsc_sites.txt","r");
             if(!sites)throw std::runtime_error("no " TSE_MSM2_LIFT_DIR "/rdtsc_sites.txt");

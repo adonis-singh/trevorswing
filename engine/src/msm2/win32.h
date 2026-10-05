@@ -50,6 +50,8 @@ public:
         bool native=false;         // run the exe's own machine code (the image at its preferred base) instead of
                                    // the translation: the oracle's reference
         bool record=false;         // log every platform call (name and register arguments)
+        bool recordD3D12=false;    // d3d12.dll/dxgi.dll are tse::d3d12::Recorder (the oracles' log of every D3D12/DXGI
+                                   // call) instead of the passthrough (tse/d3d12_msabi.h)
         std::vector<uint32_t> rdtscSites;  // native deterministic runs: the module's rdtsc instructions
     };
     // commandLine: the process's command line (GetCommandLineW), its first word the module path.
@@ -211,6 +213,9 @@ void RegisterWin32System(std::map<std::string,Win32Handler>&);
 void RegisterWin32User(std::map<std::string,Win32Handler>&);
 void RegisterWin32Window(std::map<std::string,Win32Handler>&);
 void RegisterWin32Input(std::map<std::string,Win32Handler>&);
+void RegisterWin32WinRT(std::map<std::string,Win32Handler>&);
+// CoInitializeEx on the calling thread: S_OK the first time, S_FALSE after (RoInitialize is one).
+uint32_t Win32CoInitializeEx();
 void RegisterWin32Locale(std::map<std::string,Win32Handler>&);
 void RegisterWin32Registry(std::map<std::string,Win32Handler>&);
 void RegisterWin32BCrypt(std::map<std::string,Win32Handler>&);

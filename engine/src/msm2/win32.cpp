@@ -119,6 +119,7 @@ struct Msm2Win32::Impl {
         RegisterWin32User(handlers);
         RegisterWin32Window(handlers);
         RegisterWin32Input(handlers);
+        RegisterWin32WinRT(handlers);
         RegisterWin32Locale(handlers);
         RegisterWin32Registry(handlers);
         RegisterWin32BCrypt(handlers);

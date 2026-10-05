@@ -370,8 +370,16 @@ def two_level_table(im, seen, jmp, before):
     while not (k.mnemonic == "add" and k.operands[0].type == x86.X86_OP_REG and k.operands[0].reg == jr
                and k.operands[1].type == x86.X86_OP_REG):
         hops += 1
-        if hops > 6 or not (k.mnemonic in ("mov", "pop", "add", "lea") and k.operands and k.operands[0].type == x86.X86_OP_REG
-                            and GPR.get(k.reg_name(k.operands[0].reg), (None,))[0] != GPR[jmp.reg_name(jr)][0]):
+        # between add and jmp: writes of other general registers (0x1527401 'xor esi, esi', 0x367078b
+        # 'lea esi, [r14 + 1]'), stores not addressed through R (0x30abd48), vector zeroing (0x2df070f)
+        other = (k.mnemonic in ("mov", "pop", "add", "lea", "xor") and k.operands and k.operands[0].type == x86.X86_OP_REG
+                 and GPR.get(k.reg_name(k.operands[0].reg), (None,))[0] != GPR[jmp.reg_name(jr)][0])
+        store = (k.mnemonic == "mov" and k.operands[0].type == x86.X86_OP_MEM and k.operands[1].type == x86.X86_OP_REG
+                 and gpr(k, k.operands[1].reg) != gpr(jmp, jr)
+                 and gpr(k, k.operands[0].mem.base) != gpr(jmp, jr) and gpr(k, k.operands[0].mem.index) != gpr(jmp, jr))
+        vector = k.mnemonic in ("vxorps", "xorps", "vxorpd", "xorpd") and all(
+            o.type == x86.X86_OP_REG and gpr(k, o.reg) is None for o in k.operands)
+        if hops > 6 or not (other or store or vector):
             return None
         k = before(k)
     add = k
@@ -401,23 +409,54 @@ def two_level_table(im, seen, jmp, before):
     if not ((mm.base == b and add.reg_name(b) == mov.reg_name(mm.base))
             or (image_base(mm.base, mov.address) and image_base(b, add.address))):
         return None
+    def constant_operand(x, k):
+        """The value of x's operand k: an immediate, or a register whose nearest earlier write in address order is
+        'mov R32, imm' (0x2c86da9 'cmp eax, r15d' after 'mov r15d, 5')."""
+        o = x.operands[k]
+        if o.type == x86.X86_OP_IMM:
+            return o.imm
+        if o.type != x86.X86_OP_REG or gpr(x, o.reg) is None:
+            return None
+        r = gpr(x, o.reg)
+        for w in sorted((y for y in seen.values() if y.address < x.address), key=lambda y: y.address, reverse=True):
+            if any(gpr(w, q) == r for q in w.regs_access()[1]):
+                if (w.mnemonic == "mov" and w.operands[0].type == x86.X86_OP_REG and w.operands[1].type == x86.X86_OP_IMM
+                        and w.operands[0].size == 4):
+                    return w.operands[1].imm
+                return None
+        return None
     t2 = mm.disp
     byte = None
     k = before(mov)
     if (k.mnemonic == "movzx" and k.operands[1].type == x86.X86_OP_MEM and k.operands[1].size == 1
             and GPR[k.reg_name(k.operands[0].reg)][0] == GPR[k.reg_name(mm.index)][0]):
-        if not image_base(k.operands[1].mem.base, k.address) or k.operands[1].mem.scale != 1:
+        # the byte table's base: the dword table's (the same image base; 0x490ba0d's block is entered from a path
+        # whose last 'lea rdx' in address order is another), as base or index (0x509a41d 'byte ptr [rax + r13 + t1]')
+        bm = k.operands[1].mem
+        if bm.scale != 1 or not (gpr(mov, mm.base) in (gpr(k, bm.base), gpr(k, bm.index)) or image_base(bm.base, k.address)):
             return None
-        byte = k.operands[1].mem.disp
+        byte = bm.disp
+    def scanned():
+        """No bound in the code (an index the compiler knows is small: a loop counter 0x926380, a sum of flag bits
+        0x45f5480, a byte table's entries 0x490b93e): the table's entries up to the first that is not an address of
+        the function before the table (MSVC puts a function's tables after its code). A target past them at run time
+        is the switch's liftBadTarget."""
+        lo, out = min(seen), []
+        while True:
+            t = struct.unpack("<I", im.bytes(t2 + 4 * len(out), 4))[0]
+            if not (lo <= t < t2):
+                return sorted(set(out))
+            out.append(t)
     # the bound: the nearest cmp + ja/jae before the load
     k = before(mov)
     n = None
     for _ in range(24):
         if k.mnemonic in ("ja", "jae"):
             c = before(k)
-            if not (c.mnemonic == "cmp" and c.operands[1].type == x86.X86_OP_IMM):
+            bound = constant_operand(c, 1) if c.mnemonic == "cmp" else None
+            if bound is None:
                 return None
-            n = c.operands[1].imm + (1 if k.mnemonic == "ja" else 0)
+            n = bound + (1 if k.mnemonic == "ja" else 0)
             break
         if k.mnemonic.startswith("j") or k.mnemonic in ("call", "ret"):
             break
@@ -428,7 +467,7 @@ def two_level_table(im, seen, jmp, before):
         # instruction between it and the load writing the index register. A value without a case at run time is
         # the switch's liftBadTarget.
         if byte is not None:
-            return None
+            return scanned() or None
         ix = gpr(mov, mm.index)
         earlier = sorted((x for x in seen.values() if x.address < mov.address), key=lambda x: x.address, reverse=True)
         for j, x in enumerate(earlier):
@@ -436,17 +475,17 @@ def two_level_table(im, seen, jmp, before):
                     and earlier[j + 1].address + earlier[j + 1].size == x.address
                     and earlier[j + 1].operands[0].type == x86.X86_OP_REG
                     and gpr(earlier[j + 1], earlier[j + 1].operands[0].reg) == ix
-                    and earlier[j + 1].operands[1].type == x86.X86_OP_IMM):
-                n = earlier[j + 1].operands[1].imm + (1 if x.mnemonic == "ja" else 0)
+                    and constant_operand(earlier[j + 1], 1) is not None):
+                n = constant_operand(earlier[j + 1], 1) + (1 if x.mnemonic == "ja" else 0)
                 break
             if any(gpr(x, r) == ix for r in x.regs_access()[1]):
                 if (x.mnemonic in ("mov", "movsxd", "movzx") and x.operands[1].type == x86.X86_OP_REG
                         and gpr(x, x.operands[1].reg) is not None):
                     ix = gpr(x, x.operands[1].reg)  # a copy of the index (0x3150612 'movsxd rax, r10d')
                     continue
-                return None
+                return scanned() or None
         if n is None:
-            return None
+            return scanned() or None
     if n <= 0 or n > 4096:
         return None
     slots = range(n) if byte is None else sorted({im.bytes(byte + j, 1)[0] for j in range(n)})
@@ -656,8 +695,42 @@ def function_insns(im, md, rva, sites=(), executed=None, cuts=(), open_sites=Fal
             raise SystemExit(f"undecodable bytes at 0x{a:x}")
         return i
 
-    seen, pseudo, skip, tails, todo = {}, {}, set(), set(), [rva]
-    while todo:
+    def register_jump(a, i):
+        def prior(x):
+            for k in seen.values():
+                if k.address + k.size == x.address:
+                    return k
+            raise SystemExit(f"no instruction before 0x{x.address - BASE:x}")
+        try:
+            jt = jump_table(im, seen, i, dispatch or {})
+        except SystemExit as failure:
+            try:
+                targets = two_level_table(im, seen, i, prior)
+                if targets is None:
+                    targets = relative_table(im, seen, i, prior)
+            except SystemExit:
+                targets = None
+            if targets is not None:
+                pseudo[a] = ("goto_table", targets)
+                todo.extend(targets)
+                return
+            # not a jump table: the --site's targets, else liftBadTarget
+            if not open_sites and a not in sites:
+                raise failure
+            tails.add(a)
+            return
+        pseudo[jt[0]] = ("switch",) + jt[1:]
+        for k in jt[3]:
+            seen[k.address - BASE] = k
+            skip.add(k.address - BASE)
+        todo.extend(t for _, t in jt[2])
+
+    seen, pseudo, skip, tails, todo, pending = {}, {}, set(), set(), [rva], []
+    while todo or pending:
+        if not todo:
+            a = pending.pop(0)
+            register_jump(a, seen[a])
+            continue
         a = todo.pop()
         while a not in seen:
             i = at(a)
@@ -712,34 +785,10 @@ def function_insns(im, md, rva, sites=(), executed=None, cuts=(), open_sites=Fal
                     tails.add(a)
                     break
                 if op.type == x86.X86_OP_REG and i.mnemonic == "jmp":
-                    def prior(x):
-                        for k in seen.values():
-                            if k.address + k.size == x.address:
-                                return k
-                        raise SystemExit(f"no instruction before 0x{x.address - BASE:x}")
-                    try:
-                        jt = jump_table(im, seen, i, dispatch or {})
-                    except SystemExit as failure:
-                        try:
-                            targets = two_level_table(im, seen, i, prior)
-                            if targets is None:
-                                targets = relative_table(im, seen, i, prior)
-                        except SystemExit:
-                            targets = None
-                        if targets is not None:
-                            pseudo[a] = ("goto_table", targets)
-                            todo.extend(targets)
-                            break
-                        # not a jump table: the --site's targets, else liftBadTarget
-                        if not open_sites and a not in sites:
-                            raise failure
-                        tails.add(a)
-                        break
-                    pseudo[jt[0]] = ("switch",) + jt[1:]
-                    for k in jt[3]:
-                        seen[k.address - BASE] = k
-                        skip.add(k.address - BASE)
-                    todo.extend(t for _, t in jt[2])
+                    # analysed once everything else reachable is decoded: the bound's cmp and the table base's lea
+                    # may be on a path decoded later (0xa0d006's 'cmp ecx, 5; ja' falls into a block other paths
+                    # jump to)
+                    pending.append(a)
                     break
                 if op.type != x86.X86_OP_IMM:
                     raise SystemExit(f"indirect jump at 0x{a:x}")

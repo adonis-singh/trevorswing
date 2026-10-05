@@ -2,18 +2,25 @@
 // root signature, descriptor heaps and views, committed/placed resources, a mapped upload, a texture copy, a swapchain
 // cleared and presented, fence wait) made once through native calls and once through the Microsoft x64 entry points as
 // Spider-Man2.exe's code makes them in an oracle. Checks that both logs are identical line by line, that a repeat gives
-// the same log, and that chosen lines read as expected. Usage: d3d12_recorder_test <SDL video driver> [result file]
-// (ctest: inside gamescope --backend headless, tests/gamescope_test.sh).
+// the same log, and that chosen lines read as expected. Then the same session through the passthrough
+// (tse/d3d12_msabi.h, what the MSM2 program uses): its readback and fence event through the platform's events, a frame
+// latency waitable object, and private data holding a passthrough object and one of the caller's own.
+// Usage: d3d12_recorder_test <SDL video driver> [result file] (ctest: inside gamescope --backend headless,
+// tests/gamescope_test.sh).
+#include "tse/d3d12_msabi.h"
 #include "tse/d3d12_recorder.h"
 
 #include <SDL3/SDL.h>
 #include <sys/eventfd.h>
 #include <unistd.h>
 
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -49,6 +56,12 @@ struct NativeCalls {
   HRESULT D3D12SerializeRootSignature(const D3D12_ROOT_SIGNATURE_DESC* desc, D3D_ROOT_SIGNATURE_VERSION v, ID3DBlob** blob,
                                       ID3DBlob** error) const {
     return api.D3D12SerializeRootSignature(desc, v, blob, error);
+  }  template <class F> void WaitFence(F* fence, UINT64 value) const {
+    const int event = eventfd(0, EFD_CLOEXEC);
+    HR((*this)(fence, &ID3D12Fence::SetEventOnCompletion, value, (HANDLE)(intptr_t)event));
+    uint64_t signalled;
+    CHECK(read(event, &signalled, sizeof(signalled)) == sizeof(signalled));
+    close(event);
   }
 };
 
@@ -71,8 +84,85 @@ struct MsCalls {
                                       ID3DBlob** error) const {
     using F = HRESULT(__attribute__((ms_abi)) *)(const D3D12_ROOT_SIGNATURE_DESC*, D3D_ROOT_SIGNATURE_VERSION, ID3DBlob**, ID3DBlob**);
     return reinterpret_cast<F>(const_cast<void*>(tse::d3d12::MsAbiExport("D3D12SerializeRootSignature")))(desc, v, blob, error);
+  }  template <class F> void WaitFence(F* fence, UINT64 value) const {
+    const int event = eventfd(0, EFD_CLOEXEC);
+    HR((*this)(fence, &ID3D12Fence::SetEventOnCompletion, value, (HANDLE)(intptr_t)event));
+    uint64_t signalled;
+    CHECK(read(event, &signalled, sizeof(signalled)) == sizeof(signalled));
+    close(event);
   }
 };
+
+// The caller's events for the passthrough: handles are tokens, set and released counts are kept.
+class TestEvents final : public tse::d3d12::PlatformEvents {
+public:
+  void set(void* event) override {
+    std::lock_guard lock(mutex_);
+    ++signals_[event];
+    changed_.notify_all();
+  }
+  void* createSemaphore(long maximum) override {
+    std::lock_guard lock(mutex_);
+    void* s = reinterpret_cast<void*>(uintptr_t(0x5e000 + 4 * maximums_.size()));
+    maximums_[s] = maximum;
+    return s;
+  }
+  void release(void* semaphore) override { set(semaphore); }
+  long maximum(void* semaphore) {
+    std::lock_guard lock(mutex_);
+    return maximums_.at(semaphore);
+  }
+  void wait(void* handle, int count) {
+    std::unique_lock lock(mutex_);
+    changed_.wait(lock, [&] { return signals_[handle] >= count; });
+  }
+
+private:
+  std::mutex mutex_;
+  std::condition_variable changed_;
+  std::map<void*, int> signals_;
+  std::map<void*, long> maximums_;
+};
+TestEvents& Events() {
+  static TestEvents e;
+  return e;
+}
+
+// Calls as Spider-Man2.exe's code makes them on the MSM2 program: the passthrough's exports.
+struct PassCalls : MsCalls {
+  template <class F> static F Export(const char* name) {
+    return reinterpret_cast<F>(const_cast<void*>(tse::d3d12::MsAbiPassthrough(name, Events())));
+  }
+  HRESULT CreateDXGIFactory2(UINT flags, REFIID iid, void** out) const {
+    return Export<HRESULT(__attribute__((ms_abi)) *)(UINT, REFIID, void**)>("CreateDXGIFactory2")(flags, iid, out);
+  }
+  HRESULT D3D12CreateDevice(IUnknown* adapter, D3D_FEATURE_LEVEL level, REFIID iid, void** out) const {
+    return Export<HRESULT(__attribute__((ms_abi)) *)(IUnknown*, D3D_FEATURE_LEVEL, REFIID, void**)>("D3D12CreateDevice")(adapter, level, iid, out);
+  }
+  HRESULT D3D12SerializeRootSignature(const D3D12_ROOT_SIGNATURE_DESC* desc, D3D_ROOT_SIGNATURE_VERSION v, ID3DBlob** blob,
+                                      ID3DBlob** error) const {
+    return Export<HRESULT(__attribute__((ms_abi)) *)(const D3D12_ROOT_SIGNATURE_DESC*, D3D_ROOT_SIGNATURE_VERSION, ID3DBlob**, ID3DBlob**)>(
+        "D3D12SerializeRootSignature")(desc, v, blob, error);
+  }
+  template <class F> void WaitFence(F* fence, UINT64 value) const {
+    void* event = reinterpret_cast<void*>(uintptr_t(0xe7e0 + 4 * value));
+    HR((*this)(fence, &ID3D12Fence::SetEventOnCompletion, value, (HANDLE)event));
+    Events().wait(event, 1);
+  }
+};
+
+// One of the caller's own objects: a Microsoft x64 IUnknown counting its references.
+struct CallerObject {
+  const void* const* vtbl;
+  int references;
+};
+HRESULT __attribute__((ms_abi)) CallerQueryInterface(CallerObject*, REFIID, void** out) {
+  *out = nullptr;
+  return E_NOINTERFACE;
+}
+ULONG __attribute__((ms_abi)) CallerAddRef(CallerObject* o) { return ULONG(++o->references); }
+ULONG __attribute__((ms_abi)) CallerRelease(CallerObject* o) { return ULONG(--o->references); }
+const void* const kCallerVtable[] = {(const void*)&CallerQueryInterface, (const void*)&CallerAddRef, (const void*)&CallerRelease};
 
 template <class T> void** Out(T** p) { return reinterpret_cast<void**>(p); }
 // IUnknown::QueryInterface, not DXVK's template overload.
@@ -263,11 +353,7 @@ template <class C> void Session(const C& call, SDL_Window* window) {
   call(queue, &ID3D12CommandQueue::ExecuteCommandLists, 1u, lists);
   HR(call(swapchain, &IDXGISwapChain::Present, 1u, 0u));
   HR(call(queue, &ID3D12CommandQueue::Signal, fence, UINT64(1)));
-  const int event = eventfd(0, EFD_CLOEXEC);
-  HR(call(fence, &ID3D12Fence::SetEventOnCompletion, UINT64(1), (HANDLE)(intptr_t)event));
-  uint64_t signalled;
-  CHECK(read(event, &signalled, sizeof(signalled)) == sizeof(signalled));
-  close(event);
+  call.WaitFence(fence, UINT64(1));
   HR(call(rb, &ID3D12Resource::Map, 0u, (const D3D12_RANGE*)nullptr, Out(&mapped)));
   for (int i = 0; i < 256; ++i) CHECK(mapped[i] == uint8_t(i * 3));
   call(rb, &ID3D12Resource::Unmap, 0u, &none);
@@ -275,6 +361,69 @@ template <class C> void Session(const C& call, SDL_Window* window) {
   for (IUnknown* o : std::initializer_list<IUnknown*>{back, rtvHeap, swapchain, swapchain1, rb, staging, texture, memory, cb, heap, root,
                                                       fence, list, allocator, queue, device9, device, output6, output, adapter, factory})
     call(o, &IUnknown::Release);
+}
+
+// Through the passthrough only: a frame latency waitable object and private data holding objects.
+void PassExtras(SDL_Window* window) {
+  const PassCalls call;
+  IDXGIFactory6* factory;
+  HR(call.CreateDXGIFactory2(0, IID_IDXGIFactory6, Out(&factory)));
+  IDXGIAdapter4* adapter;
+  HR(call(factory, &IDXGIFactory6::EnumAdapterByGpuPreference, 0u, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_IDXGIAdapter4, Out(&adapter)));
+  ID3D12Device* device;
+  HR(call.D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_12_0, IID_ID3D12Device, Out(&device)));
+  D3D12_COMMAND_QUEUE_DESC qd{};
+  qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+  ID3D12CommandQueue* queue;
+  HR(call(device, &ID3D12Device::CreateCommandQueue, &qd, IID_ID3D12CommandQueue, Out(&queue)));
+
+  DXGI_SWAP_CHAIN_DESC1 sd{};
+  sd.Width = 320;
+  sd.Height = 180;
+  sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+  sd.SampleDesc.Count = 1;
+  sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+  sd.BufferCount = 2;
+  sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+  sd.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+  IDXGISwapChain1* swapchain1;
+  HR(call(factory, &IDXGIFactory2::CreateSwapChainForHwnd, (IUnknown*)queue, (HWND)window, &sd,
+          (const DXGI_SWAP_CHAIN_FULLSCREEN_DESC*)nullptr, (IDXGIOutput*)nullptr, &swapchain1));
+  IDXGISwapChain2* swapchain;
+  HR(call(swapchain1, kQueryInterface, IID_IDXGISwapChain2, Out(&swapchain)));
+  // The semaphore starts at the frame latency, 1: one release reaches the caller's semaphore.
+  void* waitable = call(swapchain, &IDXGISwapChain2::GetFrameLatencyWaitableObject);
+  CHECK(waitable);
+  CHECK(Events().maximum(waitable) == DXGI_MAX_SWAP_CHAIN_BUFFERS);
+  Events().wait(waitable, 1);
+
+  // Private data: a passthrough object comes back as itself, the caller's own object as itself with one reference
+  // more; replacing the data drops the implementation's reference.
+  static const GUID kQueueKey = {0x7e57da7a, 0x1, 0x2, {3, 4, 5, 6, 7, 8, 9, 10}};
+  static const GUID kCallerKey = {0x7e57da7a, 0x1, 0x2, {3, 4, 5, 6, 7, 8, 9, 11}};
+  HR(call(device, &ID3D12Object::SetPrivateDataInterface, kQueueKey, (const IUnknown*)queue));
+  IUnknown* got = nullptr;
+  UINT size = sizeof(got);
+  HR(call(device, &ID3D12Object::GetPrivateData, kQueueKey, &size, (void*)&got));
+  CHECK(size == sizeof(got) && got == static_cast<IUnknown*>(queue));
+  call(got, &IUnknown::Release);
+  CallerObject mine{kCallerVtable, 1};
+  HR(call(device, &ID3D12Object::SetPrivateDataInterface, kCallerKey, (const IUnknown*)&mine));
+  CHECK(mine.references == 2);
+  got = nullptr;
+  HR(call(device, &ID3D12Object::GetPrivateData, kCallerKey, &size, (void*)&got));
+  CHECK(got == reinterpret_cast<IUnknown*>(&mine) && mine.references == 3);
+  CallerRelease(&mine);
+  HR(call(device, &ID3D12Object::SetPrivateDataInterface, kCallerKey, (const IUnknown*)nullptr));
+  CHECK(mine.references == 1);
+  HR(call(factory, &IDXGIObject::SetPrivateDataInterface, kCallerKey, (const IUnknown*)&mine));
+  CHECK(mine.references == 2);
+  const UINT64 plain = 0x1234;
+  HR(call(factory, &IDXGIObject::SetPrivateData, kCallerKey, UINT(sizeof(plain)), (const void*)&plain));
+  CHECK(mine.references == 1);
+  HR(call(device, &ID3D12Object::SetPrivateDataInterface, kQueueKey, (const IUnknown*)nullptr));
+
+  for (IUnknown* o : std::initializer_list<IUnknown*>{swapchain, swapchain1, queue, device, adapter, factory}) call(o, &IUnknown::Release);
 }
 
 std::vector<std::string> Record(const tse::d3d12::VtableSet& vtables, bool ms, SDL_Window* window) {
@@ -321,7 +470,10 @@ int main(int argc, char** argv) {
             "descriptor=ID3D12DescriptorHeap#11[1])"));
   CHECK(has("t1 ID3D12CommandList#7.SetGraphicsRootDescriptorTable(root_parameter_index=1, base_descriptor=ID3D12DescriptorHeap#11[2])"));
   CHECK(has("t1 ID3D12Fence#8.SetEventOnCompletion(value=1, event=handle#1) = 0x00000000"));
-  std::printf("d3d12_recorder_test: %zu calls, native = repeat = ms_abi: pass\n", native.size());
+  Session(PassCalls{}, window);
+  PassExtras(window);
+  std::printf("d3d12_recorder_test: %zu calls, native = repeat = ms_abi; passthrough session, waitable, private data: pass\n",
+              native.size());
   SDL_DestroyWindow(window);
   SDL_Quit();
   if (argc >= 3) {

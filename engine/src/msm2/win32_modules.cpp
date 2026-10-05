@@ -4,6 +4,7 @@
 // Windows DLL cannot on this host.
 #include "win32.h"
 #include "../game/msm2_module_image.h"
+#include "tse/d3d12_msabi.h"
 #include "tse/d3d12_recorder.h"
 #include <cstring>
 #include <memory>
@@ -53,8 +54,27 @@ bool Provided(const std::string& name) {
     for(const char* s:system)if(name==s)return true;
     return false;
 }
+// The program's events and semaphores for the D3D12/DXGI passthrough (tse/d3d12_msabi.h).
+class ProgramEvents final : public d3d12::PlatformEvents {
+public:
+    explicit ProgramEvents(Msm2Win32& w):win(w) {}
+    void set(void* event) override {win.objects().set(uint64_t(uintptr_t(event)));}
+    void* createSemaphore(long maximum) override {
+        Win32Objects::Object o{Win32Objects::Object::Kind::Semaphore};o.count=0;o.maximum=maximum;
+        return reinterpret_cast<void*>(uintptr_t(win.objects().add(std::move(o))));
+    }
+    void release(void* semaphore) override {win.objects().release(uint64_t(uintptr_t(semaphore)),1,nullptr);}
+private:
+    Msm2Win32& win;
+};
+d3d12::PlatformEvents& D3d12Events(Msm2Win32& w) {static ProgramEvents events(w);return events;}
+// Wine's apiset schema (dlls/apisetschema): the API set names the program loads by name, to their host DLLs.
+std::string ApiSetHost(const std::string& name) {
+    if(name=="api-ms-win-core-winrt-l1-1-0.dll")return "combase.dll";
+    return name;
+}
 uint64_t Load(Win32Call& c,const std::string& requested) {
-    const std::string name=ModuleName(requested);
+    const std::string name=ApiSetHost(ModuleName(requested));
     if(Msm2Win32::PeModule* dll=c.win.peModule(name))return dll->base;
     if(!Provided(name)) {c.win.setLastError(126);return 0;}
     Modules& m=TheModules();
@@ -63,7 +83,7 @@ uint64_t Load(Win32Call& c,const std::string& requested) {
     if(it!=m.handles.end())return it->second;
     const uint64_t handle=kModuleBase+0x10000*m.handles.size();
     m.handles.emplace(name,handle);m.names.emplace(handle,name);
-    if((name=="d3d12.dll"||name=="dxgi.dll")&&!m.recorder)
+    if((name=="d3d12.dll"||name=="dxgi.dll")&&c.win.options().recordD3D12&&!m.recorder)
         m.recorder=std::make_unique<d3d12::Recorder>(d3d12::Host(),d3d12::MsAbiVtables());
     return handle;
 }
@@ -129,7 +149,8 @@ void RegisterWin32Modules(std::map<std::string,Win32Handler>& h) {
         std::string name;
         {std::lock_guard<std::mutex> lock(m.mutex);auto it=m.names.find(module);if(it!=m.names.end())name=it->second;}
         if(name=="d3d12.dll"||name=="dxgi.dll") {
-            const void* f=d3d12::MsAbiExport(symbol.c_str());
+            const void* f=c.win.options().recordD3D12?d3d12::MsAbiExport(symbol.c_str())
+                                                      :d3d12::MsAbiPassthrough(symbol.c_str(),D3d12Events(c.win));
             if(!f) {c.win.setLastError(127);c.ret(0);return;}
             c.ret(uint64_t(uintptr_t(f)));return;
         }

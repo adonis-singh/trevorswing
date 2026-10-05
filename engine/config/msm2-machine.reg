@@ -1574,6 +1574,290 @@ WINE REGISTRY Version 2
 @=hex(ffff0012):57,00,69,00,6e,00,65,00,20,00,48,00,49,00,44,00,20,00,6b,00,65,\
   00,79,00,62,00,6f,00,61,00,72,00,64,00,00,00
 
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.ApplicationModel.DataTransfer.DragDrop.Core.CoreDragDropManager] 1784963764
+#time=1dd1c0574a5bb20
+"DllPath"="C:\\windows\\system32\\dataexchange.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.ApplicationModel.DesignMode] 1784963765
+#time=1dd1c0574cf4706
+"DllPath"="C:\\windows\\system32\\windows.applicationmodel.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.ApplicationModel.Package] 1784963765
+#time=1dd1c0574cf4698
+"DllPath"="C:\\windows\\system32\\windows.applicationmodel.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Data.Json.JsonObject] 1784963765
+#time=1dd1c0574d1490c
+"DllPath"="C:\\windows\\system32\\windows.web.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Data.Json.JsonValue] 1784963765
+#time=1dd1c0574d149d4
+"DllPath"="C:\\windows\\system32\\windows.web.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Devices.Bluetooth.Advertisement.BluetoothLEAdvertisementWatcher] 1784963765
+#time=1dd1c0574cf5c32
+"DllPath"="C:\\windows\\system32\\windows.devices.bluetooth.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Devices.Bluetooth.BluetoothAdapter] 1784963765
+#time=1dd1c0574cf5a3e
+"DllPath"="C:\\windows\\system32\\windows.devices.bluetooth.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Devices.Bluetooth.BluetoothDevice] 1784963765
+#time=1dd1c0574cf5ae8
+"DllPath"="C:\\windows\\system32\\windows.devices.bluetooth.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Devices.Bluetooth.BluetoothLEDevice] 1784963765
+#time=1dd1c0574cf5b88
+"DllPath"="C:\\windows\\system32\\windows.devices.bluetooth.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Devices.Enumeration.DeviceAccessInformation] 1784963765
+#time=1dd1c0574cf7050
+"DllPath"="C:\\windows\\system32\\windows.devices.enumeration.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Devices.Enumeration.DeviceInformation] 1784963765
+#time=1dd1c0574cf6fd8
+"DllPath"="C:\\windows\\system32\\windows.devices.enumeration.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Devices.Geolocation.Geolocator] 1784963764
+#time=1dd1c0574aa8baa
+"DllPath"="C:\\windows\\system32\\geolocation.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Devices.Usb.UsbDevice] 1784963765
+#time=1dd1c0574cf82c0
+"DllPath"="C:\\windows\\system32\\windows.devices.usb.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Foundation.Collections.PropertySet] 1784963765
+#time=1dd1c0574d4f868
+"DllPath"="C:\\windows\\system32\\wintypes.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Foundation.Metadata.ApiInformation] 1784963765
+#time=1dd1c0574d4f908
+"DllPath"="C:\\windows\\system32\\wintypes.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Foundation.PropertyValue] 1784963765
+#time=1dd1c0574d4f7be
+"DllPath"="C:\\windows\\system32\\wintypes.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Foundation.Uri] 1784963764
+#time=1dd1c0574ac5ec6
+"DllPath"="C:\\windows\\system32\\iertutil.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Gaming.Input.Custom.GameControllerFactoryManager] 1784963765
+#time=1dd1c0574cf98b4
+"DllPath"="C:\\windows\\system32\\windows.gaming.input.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Gaming.Input.ForceFeedback.ConditionForceEffect] 1784963765
+#time=1dd1c0574cf9b52
+"DllPath"="C:\\windows\\system32\\windows.gaming.input.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Gaming.Input.ForceFeedback.ConstantForceEffect] 1784963765
+#time=1dd1c0574cf995e
+"DllPath"="C:\\windows\\system32\\windows.gaming.input.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Gaming.Input.ForceFeedback.PeriodicForceEffect] 1784963765
+#time=1dd1c0574cf9ada
+"DllPath"="C:\\windows\\system32\\windows.gaming.input.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Gaming.Input.ForceFeedback.RampForceEffect] 1784963765
+#time=1dd1c0574cf9a1c
+"DllPath"="C:\\windows\\system32\\windows.gaming.input.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Gaming.Input.Gamepad] 1784963765
+#time=1dd1c0574cf979c
+"DllPath"="C:\\windows\\system32\\windows.gaming.input.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Gaming.Input.RacingWheel] 1784963765
+#time=1dd1c0574cf981e
+"DllPath"="C:\\windows\\system32\\windows.gaming.input.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Gaming.Input.RawGameController] 1784963765
+#time=1dd1c0574cf971a
+"DllPath"="C:\\windows\\system32\\windows.gaming.input.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Gaming.UI.GameBar] 1784963765
+#time=1dd1c0574cfad86
+"DllPath"="C:\\windows\\system32\\windows.gaming.ui.gamebar.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Globalization.ApplicationLanguages] 1784963765
+#time=1dd1c0574cfc294
+"DllPath"="C:\\windows\\system32\\windows.globalization.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Globalization.GeographicRegion] 1784963765
+#time=1dd1c0574cfc1d6
+"DllPath"="C:\\windows\\system32\\windows.globalization.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Globalization.Language] 1784963765
+#time=1dd1c0574cfc118
+"DllPath"="C:\\windows\\system32\\windows.globalization.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Graphics.Capture.GraphicsCaptureSession] 1784963764
+#time=1dd1c0574aab3b4
+"DllPath"="C:\\windows\\system32\\graphicscapture.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Graphics.Holographic.HolographicSpace] 1784963765
+#time=1dd1c0574d08526
+"DllPath"="C:\\windows\\system32\\windows.perception.stub.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Management.Deployment.PackageManager] 1784963764
+#time=1dd1c0574a10062
+"DllPath"="C:\\windows\\system32\\appxdeploymentclient.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Media.ClosedCaptioning.ClosedCaptionProperties] 1784963765
+#time=1dd1c0574cfe850
+"DllPath"="C:\\windows\\system32\\windows.media.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Media.Devices.MediaDevice] 1784963765
+#time=1dd1c0574cfd4fa
+"DllPath"="C:\\windows\\system32\\windows.media.devices.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Media.Playback.BackgroundMediaPlayer] 1784963765
+#time=1dd1c0574d00fd8
+"DllPath"="C:\\windows\\system32\\windows.media.playback.backgroundmediaplayer.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Media.Playback.MediaPlayer] 1784963765
+#time=1dd1c0574d022e8
+"DllPath"="C:\\windows\\system32\\windows.media.playback.mediaplayer.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Media.SpeechRecognition.SpeechRecognitionListConstraint] 1784963765
+#time=1dd1c0574d03814
+"DllPath"="C:\\windows\\system32\\windows.media.speech.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Media.SpeechRecognition.SpeechRecognizer] 1784963765
+#time=1dd1c0574d03788
+"DllPath"="C:\\windows\\system32\\windows.media.speech.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Media.SpeechSynthesis.SpeechSynthesizer] 1784963765
+#time=1dd1c0574d0388c
+"DllPath"="C:\\windows\\system32\\windows.media.speech.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Media.SystemMediaTransportControls] 1784963765
+#time=1dd1c0574cffc5a
+"DllPath"="C:\\windows\\system32\\windows.media.mediacontrol.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Media.Transcoding.MediaTranscoder] 1784963765
+#time=1dd1c0574cfe8fa
+"DllPath"="C:\\windows\\system32\\windows.media.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Networking.Connectivity.NetworkInformation] 1784963765
+#time=1dd1c0574d04b74
+"DllPath"="C:\\windows\\system32\\windows.networking.connectivity.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Networking.HostName] 1784963765
+#time=1dd1c0574d06faa
+"DllPath"="C:\\windows\\system32\\windows.networking.hostname.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Perception.Spatial.SpatialAnchorExporter] 1784963765
+#time=1dd1c0574d083aa
+"DllPath"="C:\\windows\\system32\\windows.perception.stub.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Perception.Spatial.Surfaces.SpatialSurfaceObserver] 1784963765
+#time=1dd1c0574d08468
+"DllPath"="C:\\windows\\system32\\windows.perception.stub.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Security.Authentication.OnlineId.OnlineIdServiceTicketRequest] 1784963765
+#time=1dd1c0574d09944
+"DllPath"="C:\\windows\\system32\\windows.security.authentication.onlineid.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Security.Authentication.OnlineId.OnlineIdSystemAuthenticator] 1784963765
+#time=1dd1c0574d0989a
+"DllPath"="C:\\windows\\system32\\windows.security.authentication.onlineid.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Security.Credentials.KeyCredentialManager] 1784963764
+#time=1dd1c0574a2f46c
+"DllPath"="C:\\windows\\system32\\cryptowinrt.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Security.Credentials.UI.UserConsentVerifier] 1784963765
+#time=1dd1c0574d0ac22
+"DllPath"="C:\\windows\\system32\\windows.security.credentials.ui.userconsentverifier.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Security.Cryptography.CryptographicBuffer] 1784963764
+#time=1dd1c0574a2f3fe
+"DllPath"="C:\\windows\\system32\\cryptowinrt.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Security.ExchangeActiveSyncProvisioning.EasClientDeviceInformation] 1784963765
+#time=1dd1c0574c9e8ce
+"DllPath"="C:\\windows\\system32\\twinapi.appcore.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Security.Isolation.IsolatedWindowsEnvironmentHost] 1784963764
+#time=1dd1c0574ab6c00
+"DllPath"="C:\\windows\\system32\\hvsimanagementapi.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Storage.ApplicationData] 1784963765
+#time=1dd1c0574d0bf00
+"DllPath"="C:\\windows\\system32\\windows.storage.applicationdata.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Storage.Streams.Buffer] 1784963765
+#time=1dd1c0574d4f9b2
+"DllPath"="C:\\windows\\system32\\wintypes.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Storage.Streams.DataWriter] 1784963765
+#time=1dd1c0574d4fa48
+"DllPath"="C:\\windows\\system32\\wintypes.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Storage.Streams.InMemoryRandomAccessStream] 1784963765
+#time=1dd1c0574d0d3b4
+"DllPath"="C:\\windows\\system32\\windows.storage.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Storage.Streams.RandomAccessStreamReference] 1784963765
+#time=1dd1c0574d0d33c
+"DllPath"="C:\\windows\\system32\\windows.storage.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.System.DispatcherQueueController] 1784963764
+#time=1dd1c0574a2ad54
+"DllPath"="C:\\windows\\system32\\coremessaging.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.System.Profile.AnalyticsInfo] 1784963765
+#time=1dd1c0574c9e964
+"DllPath"="C:\\windows\\system32\\twinapi.appcore.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.System.Profile.SystemIdentification] 1784963765
+#time=1dd1c0574d0e6c4
+"DllPath"="C:\\windows\\system32\\windows.system.profile.systemid.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.System.Profile.SystemManufacturers.SmbiosInformation] 1784963765
+#time=1dd1c0574d0f9c0
+"DllPath"="C:\\windows\\system32\\windows.system.profile.systemmanufacturers.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.System.Threading.ThreadPool] 1784963765
+#time=1dd1c0574c99e96
+"DllPath"="C:\\windows\\system32\\threadpoolwinrt.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.System.UserProfile.AdvertisingManager] 1784963765
+#time=1dd1c0574c9e9fa
+"DllPath"="C:\\windows\\system32\\twinapi.appcore.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.System.UserProfile.GlobalizationPreferences] 1784963765
+#time=1dd1c0574cfc06e
+"DllPath"="C:\\windows\\system32\\windows.globalization.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.UI.ColorHelper] 1784963765
+#time=1dd1c0574d135ac
+"DllPath"="C:\\windows\\system32\\windows.ui.xaml.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.UI.ViewManagement.AccessibilitySettings] 1784963765
+#time=1dd1c0574d1215c
+"DllPath"="C:\\windows\\system32\\windows.ui.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.UI.ViewManagement.ApplicationView] 1784963765
+#time=1dd1c0574c9eaa4
+"DllPath"="C:\\windows\\system32\\twinapi.appcore.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.UI.ViewManagement.Core.CoreInputView] 1784963765
+#time=1dd1c0574d10d52
+"DllPath"="C:\\windows\\system32\\windows.ui.core.textinput.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.UI.ViewManagement.InputPane] 1784963765
+#time=1dd1c0574d122ce
+"DllPath"="C:\\windows\\system32\\windows.ui.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.UI.ViewManagement.UISettings] 1784963765
+#time=1dd1c0574d121de
+"DllPath"="C:\\windows\\system32\\windows.ui.dll"
+
+[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.UI.ViewManagement.UIViewSettings] 1784963765
+#time=1dd1c0574d12256
+"DllPath"="C:\\windows\\system32\\windows.ui.dll"
+
 ;; Volatile in Wine (win32u link_device, each session):
 [System\\ControlSet001\\Control\\DeviceClasses\\{5B45201D-F2F2-4F3B-85BB-30FF1F953599}\\##?#PCI#VEN_10DE&DEV_2B85&SUBSYS_00000000&REV_00#00000000#{5B45201D-F2F2-4F3B-85BB-30FF1F953599}\\#]
 "SymbolicLink"="\\\\?\\PCI#VEN_10DE&DEV_2B85&SUBSYS_00000000&REV_00#00000000#{5B45201D-F2F2-4F3B-85BB-30FF1F953599}"

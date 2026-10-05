@@ -54,6 +54,8 @@ uint32_t flsNext=0;
 thread_local std::map<uint32_t,uint64_t> flsValues;
 }  // namespace
 
+uint32_t Win32CoInitializeEx() {thread_local int count=0;return count++?1:0;}
+
 void RegisterWin32System(std::map<std::string,Win32Handler>& h) {
     auto K=[&](const char* name,Win32Handler f) {h[std::string("kernel32.dll!")+name]=std::move(f);};
     auto D=[&](const char* dll,const char* name,Win32Handler f) {h[std::string(dll)+"!"+name]=std::move(f);};
@@ -370,8 +372,7 @@ void RegisterWin32System(std::map<std::string,Win32Handler>& h) {
     D("winhttp.dll","WinHttpCloseHandle",[](Win32Call& c){
         const bool ok=c.win.objects().close(c.arg(0));c.win.setLastError(ok?0:6);c.ret(ok);});
     // ---- COM ----
-    D("ole32.dll","CoInitializeEx",[](Win32Call& c){
-        thread_local int count=0;c.ret(count++?1:0);});  // S_OK the first time on a thread, S_FALSE after
+    D("ole32.dll","CoInitializeEx",[](Win32Call& c){c.ret(Win32CoInitializeEx());});
     D("ole32.dll","CoUninitialize",[](Win32Call&){});
     // CoTaskMemAlloc / CoTaskMemFree: Wine's IMalloc over the process heap.
     D("ole32.dll","CoTaskMemAlloc",[](Win32Call& c){c.ret(Win32HeapAlloc(c.arg(0)));});

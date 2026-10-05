@@ -8,6 +8,11 @@ Microsoft x64 ABI (recorder_msabi.cpp: Spider-Man2.exe's code calls these in ora
 reached. A pointer argument the rules below cannot describe makes that method stop with its name when called;
 recorder_report.txt lists them.
 
+The same headers also give the passthrough (passthrough_gen.cpp, tse::d3d12::MsAbiPassthrough): Microsoft x64 objects that
+forward every method by slot to the real object, unwrapping the objects among the inputs (also inside structs) and
+wrapping returned objects, with nothing recorded. Methods whose inputs hold objects the generic rules cannot reach are
+handwritten (PASS_SPECIAL, Pass_<I>_<M> in src/d3d12/passthrough.cpp); passthrough_report.txt lists them.
+
 Usage: gen_recorder.py <out dir> <header> <clang args...>
 """
 import re
@@ -161,6 +166,15 @@ METHOD_RULES = {
     'IDXGIAdapter::CheckInterfaceSupport': {'umd_version': 'out'},
 }
 
+# Passthrough methods written by hand (src/d3d12/passthrough.cpp): objects inside inputs the generic rules do not reach,
+# callbacks crossing the calling convention, the caller's synchronization objects (vkd3d-proton's are eventfds) and
+# the caller's own objects stored as private data.
+PASS_SPECIAL = {'ID3D12Device2::CreatePipelineState', 'ID3D12Device5::CreateStateObject', 'ID3D12Device7::AddToStateObject',
+                'ID3D12InfoQueue1::RegisterMessageCallback', 'ID3D12Fence::SetEventOnCompletion',
+                'ID3D12Device1::SetEventOnMultipleFenceCompletion', 'IDXGISwapChain2::GetFrameLatencyWaitableObject',
+                'ID3D12Object::GetPrivateData', 'ID3D12Object::SetPrivateData', 'ID3D12Object::SetPrivateDataInterface',
+                'IDXGIObject::GetPrivateData', 'IDXGIObject::SetPrivateData', 'IDXGIObject::SetPrivateDataInterface'}
+
 # Typedefs the runtime prints through its tables, by spelling.
 NAMED_VALUE = {
     'D3D12_GPU_VIRTUAL_ADDRESS': 'PutGpuVa', 'D3D12_CPU_DESCRIPTOR_HANDLE': 'PutCpuHandle',
@@ -168,7 +182,7 @@ NAMED_VALUE = {
     'GUID': 'PutGuid', 'IID': 'PutGuid', '_GUID': 'PutGuid', 'LUID': 'PutLuid', '_LUID': 'PutLuid',
     'LARGE_INTEGER': 'PutLargeInteger', '_LARGE_INTEGER': 'PutLargeInteger', 'HDC': 'PutHandle',
 }
-COUNT_NAME = re.compile(r'count|^num_|_num|^num[A-Z]|Count')
+COUNT_NAME = re.compile(r'count|^num_|_num|^[nN]um[A-Z]|Count')
 
 
 def bare(spelling):
@@ -491,9 +505,10 @@ class Gen:
         return body
 
     # Methods ----------------------------------------------------------------------------------------------------------
-    def roles(self, iface, m):
+    def roles(self, iface, m, rules=None):
         key = f'{iface}::{m.spelling}'
-        rules = METHOD_RULES.get(key, {})
+        if rules is None:
+            rules = METHOD_RULES.get(key, {})
         params = list(m.get_arguments())
         if isinstance(rules, dict):
             unknown = set(rules) - {p.spelling for p in params}
@@ -533,8 +548,14 @@ class Gen:
             pt = c.get_pointee()
             ptc = pt.get_canonical()
             prev = params[i - 1] if i else None
-            counted = prev is not None and prev.type.get_canonical().kind in (T.UINT, T.ULONG, T.ULONGLONG, T.INT) \
-                and COUNT_NAME.search(prev.spelling) is not None
+            is_count = lambda q: q is not None and q.type.get_canonical().kind in (T.UINT, T.ULONG, T.ULONGLONG, T.INT) \
+                and COUNT_NAME.search(q.spelling) is not None
+            counted = is_count(prev)
+            if not counted:
+                # The count after the array (IDXGIDevice::QueryResourceResidency(resources, residency, resource_count)).
+                later = [q for q in params[i + 1:] if is_count(q)]
+                if len(later) == 1:
+                    prev, counted = later[0], True
             if self.is_iface(pt):
                 out.append((name, t, 'obj_in', ''))
             elif ptc.kind == T.POINTER and self.is_iface(ptc.get_pointee()):
@@ -828,6 +849,147 @@ class Gen:
                   f'{len(self.record_order)} records, {len(self.enums)} enums',
                   'Not recorded (stops when called):'] + ['  ' + p for p in self.problems]
         (out_dir / 'recorder_report.txt').write_text('\n'.join(report) + '\n')
+        self.generate_passthrough(out_dir, methods, unwrap_bodies)
+
+
+    # Passthrough ------------------------------------------------------------------------------------------------------
+    def pass_mentions_objects(self, t, depth=0):
+        """Whether a value of this type can hold an interface pointer (through pointers, arrays and records)."""
+        c = t.get_canonical()
+        if depth > 6:
+            return False
+        if c.kind == T.POINTER:
+            p = c.get_pointee()
+            return self.is_iface(p) or self.pass_mentions_objects(p, depth + 1)
+        if c.kind in (T.CONSTANTARRAY, T.INCOMPLETEARRAY):
+            return self.pass_mentions_objects(c.get_array_element_type(), depth + 1)
+        if c.kind == T.RECORD:
+            if self.is_iface(c):
+                return False
+            return any(self.pass_mentions_objects(f.type, depth + 1) for f in self.members(c.get_declaration()))
+        return False
+
+    def gen_pass_method(self, iface, m):
+        key = f'{iface}::{m.spelling}'
+        params = list(m.get_arguments())
+        sig = self.signature(iface, m, 'F', 'MSABI ')
+        if key in PASS_SPECIAL:
+            args = ''.join(', ' + p.spelling for p in params)
+            self.pass_special.append(key)
+            return f'static {sig} {{ return Pass_{iface}_{m.spelling}(self{args}); }}'
+        rule = METHOD_RULES.get(key, {})
+        roles = self.roles(iface, m, rule if isinstance(rule, dict) else {})
+        post, fwd = [], []
+        arena = False
+        for name, t, role, arg in roles:
+            c = t.get_canonical()
+            el = arg_type(t)
+            if role == 'obj_in':
+                fwd.append(f'({t.spelling})Unwrap({name})')
+            elif role == 'obj_array_in':
+                arena = True
+                fwd.append(f'UnwrapObjects({name}, (size_t)({arg}), a)')
+            elif role == 'in' and self.needs_unwrap(el):
+                arena = True
+                fwd.append(f'UnwrapArray({name}, 1, a)')
+            elif role == 'in_array' and el.get_canonical().kind == T.POINTER and self.is_iface(el.get_canonical().get_pointee()):
+                arena = True
+                fwd.append(f'UnwrapObjects({name}, (size_t)({arg}), a)')
+            elif role == 'in_array' and self.needs_unwrap(el):
+                arena = True
+                fwd.append(f'UnwrapArray({name}, (size_t)({arg}), a)')
+            elif role == 'obj_out_iid':
+                post.append(f'if (ok && {name} && *{name}) *{name} = WrapOutIid(*{name}, {arg}, "{key}");')
+                fwd.append(name)
+            elif role == 'obj_out':
+                if arg not in self.family:
+                    self.pass_problems.append(f'{key}: {name} returns the shared base {arg}')
+                    return f'static {sig} {{ Unsupported("{key} ({name}: {arg})"); }}'
+                fam = self.leaves.index(self.family[arg])
+                post.append(f'if (ok && {name} && *{name}) *{name} = ({c.get_pointee().spelling})WrapOut(*{name}, &kFamilies[{fam}]);')
+                fwd.append(name)
+            elif role == 'unsupported' or role in ('in', 'inout', 'in_array'):
+                if self.pass_mentions_objects(t):
+                    self.pass_problems.append(f'{key}: {name}')
+                    return f'static {sig} {{ Unsupported("{key} ({name}: objects inside)"); }}'
+                fwd.append(name)
+            else:
+                fwd.append(name)
+        rt = m.result_type
+        rk = rt.get_canonical().kind
+        if rk == T.POINTER and self.is_iface(rt.get_canonical().get_pointee()):
+            self.pass_problems.append(f'{key}: returns {rt.spelling}')
+            return f'static {sig} {{ Unsupported("{key} (result)"); }}'
+        lines = [f'static {sig} {{']
+        if arena:
+            lines.append('  Arena a;')
+        real = f'static_cast<{iface}*>(self->real)->{m.spelling}({", ".join(fwd)})'
+        if rk == T.VOID:
+            lines.append(f'  {real};')
+        else:
+            lines.append(f'  {rt.spelling} r = {real};')
+        if post:
+            lines.append('  const bool ok = SUCCEEDED(r);' if bare(rt.spelling) == 'HRESULT' else '  const bool ok = true;')
+            lines += ['  ' + p for p in post]
+        if rk != T.VOID:
+            lines.append('  return r;')
+        lines.append('}')
+        return '\n'.join(lines)
+
+    def generate_passthrough(self, out_dir, methods, unwrap_bodies):
+        self.pass_problems, self.pass_special = [], []
+        g = ['// Generated by engine/tools/d3d12/gen_recorder.py from engine/include/tse/d3d12.h. Do not edit. The',
+             '// passthrough objects (tse::d3d12::MsAbiPassthrough): every method forwards by slot to the real object.',
+             '#include "passthrough_runtime.h"', '', 'namespace tse::d3d12::pass {', '#define MSABI __attribute__((ms_abi))']
+        bodies = [self.gen_pass_method(n, m) for (n, mn), m in methods.items()]
+        unwrap_bodies = dict(unwrap_bodies)
+        while len(unwrap_bodies) < len(self.unwrap):
+            for name in list(self.unwrap):
+                if name not in unwrap_bodies:
+                    unwrap_bodies[name] = self.gen_unwrap(name)
+        for name in unwrap_bodies:
+            g.append(f'void U_{name}(const {self.ctype(name)}& in, {self.ctype(name)}& out, Arena& a);')
+            g.append(f'inline void Unwrap1(const {self.ctype(name)}& in, {self.ctype(name)}& out, Arena& a) {{ U_{name}(in, out, a); }}')
+        g += ['template <class S> const S* UnwrapArray(const S* in, size_t n, Arena& a) {',
+              '  if (!in) return nullptr;', '  S* out = a.alloc<S>(n);',
+              '  for (size_t i = 0; i < n; ++i) Unwrap1(in[i], out[i], a);', '  return out;', '}']
+        for name, body in unwrap_bodies.items():
+            g.append(f'void U_{name}(const {self.ctype(name)}& in, {self.ctype(name)}& out, Arena& a) {{')
+            g.append('  (void)a;')
+            g.append('  out = in;')
+            g += ['  ' + b for b in body]
+            g.append('}')
+        for leaf in self.leaves:
+            ids = ', '.join(f'&IID_{n}' for n in self.chain(leaf))
+            g.append(f'static const IID* const kIids_{leaf}[] = {{{ids}, nullptr}};')
+        g.append('const Family kFamilies[] = {')
+        for i, leaf in enumerate(self.leaves):
+            g.append(f'  {{"{leaf}", kIids_{leaf}, {i}}},')
+        g.append('};')
+        g.append('const Family* FamilyOf(REFIID iid) {')
+        for n, leaf in sorted(self.family.items()):
+            g.append(f'  if (iid == IID_{n}) return &kFamilies[{self.leaves.index(leaf)}];')
+        g.append('  return nullptr;')
+        g.append('}')
+        g.append('static HRESULT MSABI F_QueryInterface(Wrapper* self, REFIID iid, void** out) { return QueryInterface(self, iid, out); }')
+        g.append('static ULONG MSABI F_AddRef(Wrapper* self) { return AddRef(self); }')
+        g.append('static ULONG MSABI F_Release(Wrapper* self) { return Release(self); }')
+        g += bodies
+        for leaf in self.leaves:
+            slots = []
+            for n in self.chain(leaf):
+                if n == 'IUnknown':
+                    slots += ['(const void*)&F_QueryInterface', '(const void*)&F_AddRef', '(const void*)&F_Release']
+                else:
+                    slots += [f'(const void*)&F_{n}_{m.spelling}' for m in self.ifaces[n][1]]
+            g.append(f'static const void* const kPass_{leaf}[] = {{{", ".join(slots)}}};')
+        g.append('const void* const* const kTables[] = {' + ', '.join(f'kPass_{l}' for l in self.leaves) + '};')
+        g.append('}  // namespace tse::d3d12::pass')
+        (out_dir / 'passthrough_gen.cpp').write_text('\n'.join(g) + '\n')
+        report = [f'{len(methods)} methods forwarded, {len(self.leaves)} families',
+                  'Handwritten (src/d3d12/passthrough.cpp): ' + ', '.join(self.pass_special),
+                  'Not forwarded (stops when called):'] + ['  ' + p for p in self.pass_problems]
+        (out_dir / 'passthrough_report.txt').write_text('\n'.join(report) + '\n')
 
 
 def main():

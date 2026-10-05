@@ -119,6 +119,37 @@ strings are in the exe; sl.interposer.dll (Streamline) is also named), and expor
 SDK). The IIDs it holds include ID3D12Device..Device9, GraphicsCommandList..5, IDXGIFactory6, IDXGIAdapter4,
 IDXGIOutput6, IDXGISwapChain4 (data/scratch/claude-d3d/iidscan.py).
 
+## Passthrough (engine/include/tse/d3d12_msabi.h; target tse_d3d12_passthrough) — what the MSM2 program uses
+
+Written by the lead (coordinator 2026-10-06: claude-d3d finished, the Recorder is for oracles only). Microsoft x64
+d3d12.dll/dxgi.dll entry points (`tse::d3d12::MsAbiPassthrough(name, events)`: D3D12CreateDevice,
+D3D12GetDebugInterface, D3D12GetInterface, D3D12SerializeRootSignature / SerializeVersionedRootSignature (blobs
+wrapped), D3D12CreateRootSignatureDeserializer / CreateVersionedRootSignatureDeserializer,
+D3D12EnableExperimentalFeatures, CreateDXGIFactory/1/2, DXGIGetDebugInterface1, DXGIDeclareAdapterRemovalSupport)
+over `tse::d3d12::Host()`, nothing recorded. Objects are wrappers {vtable, real object, family, magic, references}
+with one Microsoft x64 vtable per interface family (laid out as its most derived interface); every method forwards
+by slot to the real object, objects among the inputs (arguments, arrays with their count, objects inside input
+structs through the recorder's U_ unwrap functions) replaced by the real ones, returned objects wrapped (one wrapper
+per real object and family). gen_recorder.py generates the methods and tables from the same headers as the Recorder
+(passthrough_gen.cpp, passthrough_report.txt): 446 methods of 51 families, every one forwarded. Handwritten
+(src/d3d12/passthrough.cpp): ID3D12Device2::CreatePipelineState (the stream copied, its root signature replaced; the
+subobject sizes per type), ID3D12Device5::CreateStateObject / ID3D12Device7::AddToStateObject (global/local root
+signatures and existing collections replaced, association subobject pointers into the copy),
+ID3D12InfoQueue1::RegisterMessageCallback (a native trampoline to the caller's callback), and the methods that cross
+the caller's platform:
+- synchronization objects (`tse::d3d12::PlatformEvents`, given by the caller's platform; vkd3d-proton's are eventfds):
+  ID3D12Fence::SetEventOnCompletion and ID3D12Device1::SetEventOnMultipleFenceCompletion pass a fresh eventfd whose
+  signal sets the caller's event (one-shot, watched on one epoll thread); IDXGISwapChain2::GetFrameLatencyWaitableObject
+  returns a caller semaphore (maximum DXGI_MAX_SWAP_CHAIN_BUFFERS, as vkd3d-proton's CreateSemaphoreA on Windows) that
+  gets one release per release of the implementation's semaphore eventfd. DXVK native's event methods
+  (RegisterOcclusionStatusEvent etc.) do nothing with the handle and pass it through.
+- private data holding objects (ID3D12Object / IDXGIObject GetPrivateData, SetPrivateData, SetPrivateDataInterface): a
+  passthrough object is stored as its real object and comes back as its wrapper; a caller's own object is stored as a
+  native IUnknown forwarding to it (each implementation reference one on the caller's object) and comes back as itself.
+The MSM2 platform (engine/src/msm2/win32_modules.cpp) answers GetProcAddress on d3d12.dll/dxgi.dll with the passthrough
+and its events/semaphores (Win32Objects); `Msm2Win32::Options::recordD3D12` (set by tse_msm2_program_oracle) selects
+the Recorder (MsAbiExport) instead.
+
 ## Tests
 
 - d3d12_provider_test (ctest, via tests/gamescope_test.sh inside gamescope headless): factory/adapter/outputs
@@ -132,12 +163,17 @@ IDXGIOutput6, IDXGISwapChain4 (data/scratch/claude-d3d/iidscan.py).
   texture filled by CopyTextureRegion, SRV, root signature/CBV/table bindings, swapchain on the window, RTV, clear,
   barriers, ExecuteCommandLists, Present, fence wait on an eventfd, read back, Release of everything) recorded through
   native calls, again, and through the Microsoft x64 entry points (vtable slots and MsAbiExport, as the exe calls):
-  all three logs identical line by line, chosen lines as expected. Pass (1.9 s).
+  all three logs identical line by line, chosen lines as expected. Then the same session through the passthrough's
+  exports (readback checked, the fence event through a test PlatformEvents), a FRAME_LATENCY_WAITABLE_OBJECT swapchain
+  (the caller semaphore created with maximum 16 and released once for the initial frame latency), and private data
+  (a passthrough object back as itself; a caller object's references +1 while stored, +1 for GetPrivateData, back to
+  1 when replaced with plain data). Pass.
 - mingw: the engine is Linux-only (CMakeLists: `if(NOT CMAKE_CROSSCOMPILING) add_subdirectory(engine)`), so tse_d3d12 is
   not built there; on Windows the provider would be the system's d3d12.dll/dxgi.dll.
 
 ## Open
 
-- Raytracing and the other methods above are not recorded yet; each needs its argument rules when MSM2 reaches it.
+- Raytracing and the other methods above are not recorded yet; each needs its argument rules when MSM2 reaches it
+  (the Recorder only; the passthrough forwards all of them).
 - Interop between the engine's Vulkan renderer and the D3D12 device (one composed frame): not built.
 - mingw: the engine is not built there (above).
