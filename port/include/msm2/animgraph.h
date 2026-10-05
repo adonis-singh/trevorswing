@@ -177,6 +177,12 @@ struct ResolvedClip {
 };
 ResolvedClip ResolveClip(const Data& data, VariantHistory& history, uint32_t key, const TagSet& tags,
                          uint16_t prevEntry, uint32_t rng[4], bool noCommit);
+// 0x28f7245: the entry of a clip group a non-empty tag set (not in any mode) matches: the first of the highest
+// scoring entries whose every position is equal or a wildcard, the last all-wildcard entry while nothing scored,
+// else the default entry; -1 without one (the node resolves no clip).
+int64_t MatchGroupEntry(const ClipDef& group, const TagSet& tags);
+// Byte offsets of the nodes a class's root reaches (through every child of its blends and selects).
+std::vector<uint32_t> ReachableNodes(const ClassDef& cls);
 // Instance flag bits (+0x04).
 enum : uint32_t {
   kAdditive = 0x2,  // an additive layer entry (0x28d5050 entry +8 bit 0)
@@ -277,6 +283,11 @@ struct Instance {
   // per node word: the clip a clip node resolved (node +0x40). The blob keeps the node's own fields: the tag
   // fingerprint it resolved with (+0x30) and its group entry (+0x64, 0xffff none).
   std::vector<const ClipDef*> clipOf;
+  // per node word: the root pass (RootNode) in which 0x28dc900 last reached the clip node. A 1-D blend or a select
+  // reaches only its current children, so a clip node outside them keeps the clip of the tags of its last visit.
+  std::vector<uint32_t> reachedIn;
+  uint32_t pass = 0;
+  bool Reached(size_t word) const { return pass != 0 && reachedIn[word] == pass; }
   uint8_t pinCount = 0;                // +0x36c
   std::array<uint8_t, 0x48> pins{};    // +0x370 (PinNativeTag)
   // +0x50: the graph's tag set, or a probe's own: 0x28d3aa0 copies the actor set (graph +0x158) after the node blob
@@ -565,6 +576,7 @@ class Graph final : public anim::AnimGraph {
   // Durations and sync records, 0x28da200. sync bit 0: phase-sync a clip that starts to the record src (none: the
   // sync fails, the clip starts at 0); bit 1: a second blend child, whose synced start is not stepped back.
   void Node(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src) const;
+  void RootNode(Instance& in, uint8_t sync, const SyncRecord* src) const;  // Node on the root, a new Instance::pass
   void ClipNode(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src) const;  // 0x28dc900
   // 0x28d75c0's evaluation at the clocked phase: the nodes' sync records and, with emit, their pose commands.
   void Evaluate(Instance& in, uint32_t off, const Emit* emit, uint32_t* clipHash = nullptr) const;

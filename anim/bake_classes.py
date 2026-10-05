@@ -16,10 +16,11 @@ trevorswing@swingvar); every other variable is 0.5. The plugin blends the three 
 the graph's (X, Y) with barycentric weights; for classes whose clips follow Swing_Time it plays them at that graph variable, for the
 others at the layer phase. A class whose clip nodes name clip groups is baked once per clip variant its groups can
 resolve to (the groups' tags select an entry, the entry's variants a clip, data/anim/graph/<hero>.tsag): for every
-combination of the groups' tag values (each key unset or one of its values), every group takes the entry
+combination of the groups' tag values (each key unset, kAny or one of its values), every group takes the entry
 port/animgraph ResolveClip takes (group_entry), and each of that entry's variants. The plugin plays the variant
-holding the clips the graph instance resolved (clipOf), so the clip shown is the one MSM2's tags chose (kSpeed,
-kFallMode, kAwareness, ...).
+holding the clips the graph instance resolved (clipOf) in the clip nodes its last clock reached, so the clip shown is
+the one MSM2's tags chose (kSpeed, kFallMode, kAwareness, ...); GraphSwingAnim::checkBaked fails the plugin at init
+when a pick set the groups can resolve to has no baked variant.
 
 Writes the dictionaries data/anim/ycd/trevorswing@class<n>.ycd (clips <lower-case class>[_v<variant>][_x<X>][_l<Y>],
 grid values in basis points; a class's clips in one dictionary, classes in bake order, a new dictionary when the next
@@ -153,16 +154,21 @@ def tsag_groups(path):
 
 
 def group_entry(group, tags):
-    """The entry of a clip group under a non-empty tag set {key: value}, as port/animgraph ResolveClip (0x28f7245):
-    the first of the highest scoring entries whose tags all match (kAny matches anything; score: its tags that are not
-    kAny), an all-kAny entry while none scored (the last such), else the default entry. Without one the port resolves
-    no clip; the bake then takes the first entry, which the plugin never chooses by (the node's clip is null)."""
+    """The entry of a clip group under a non-empty tag set {key: value}, as port/animgraph MatchGroupEntry
+    (0x28f7245) over the union of the set's and the entry's keys (a key the entry lacks is kAny there, one the set
+    lacks is 0): the first of the highest scoring entries whose every position is equal or kAny on either side
+    (score: the set's kAny values minus the entry's plus the positions), the last all-kAny entry while none scored,
+    else the default entry. Without one the port resolves no clip; the bake then takes the first entry, which the
+    plugin never chooses by (the node's clip is null)."""
     default, entries = group
     best, best_score = None, 0
     for i, (et, _) in enumerate(entries):
-        score = sum(v != KANY for v in et.values())
-        match = all(v == KANY or tags.get(k) == v for k, v in et.items())
-        if (score == 0 and best_score == 0) or (match and score > best_score):
+        keys = set(et) | set(tags)
+        entry_any = sum(et.get(k, KANY) == KANY for k in keys)
+        set_any = sum(tags.get(k, 0) == KANY for k in keys)
+        match = all(KANY in (tags.get(k, 0), et.get(k, KANY)) or tags.get(k, 0) == et.get(k, KANY) for k in keys)
+        score = set_any - entry_any + len(keys)
+        if (len(keys) == entry_any and best_score == 0) or (match and score > best_score):
             best, best_score = i, score
     if best is None:
         best = 0 if default == 0xffff else min(default, len(entries) - 1)
@@ -180,10 +186,14 @@ class ClassGraph(Graph):
 
 
 def clip_variants(g, group_of):
-    """[picks {group key: clip key}] the class's clip groups can resolve to ([{}] without groups). group_of(name):
-    (key, (default entry, entries)) of the group a clip node names."""
-    groups = dict(group_of(n["clip"].removeprefix("class ")) for n in g.nodes.values()
-                  if n["type"] == 1 and n["clip"].startswith("class "))
+    """[picks {group key: clip key}] the clip groups of the nodes the class's root reaches can resolve to under one
+    tag set ([{}] without groups): every combination of the groups' tag keys, each unset, one of the values an entry
+    names or kAny (the launch and beam states set kDirection to it), and every variant of the entries it selects.
+    The plugin matches the clip nodes the instance's last clock reached, which all resolved under the instance's one
+    set (GraphSwingAnim::checkBaked enumerates the same from the TSAG at boot). group_of(name): (key, (default
+    entry, entries)) of the group a clip node names."""
+    groups = dict(group_of(g.nodes[k]["clip"].removeprefix("class ")) for k in sorted(reachable(g))
+                  if g.nodes[k]["type"] == 1 and g.nodes[k]["clip"].startswith("class "))
     keys = sorted(groups)
     dims = {}
     for k in keys:
@@ -191,13 +201,13 @@ def clip_variants(g, group_of):
             for t, v in et.items():
                 if v != KANY:
                     dims.setdefault(t, set()).add(v)
-    out = []
-    for values in itertools.product(*(sorted(v) + [None] for v in dims.values())):
+    out, seen = [], set()
+    for values in itertools.product(*(sorted(v) + [None, KANY] for v in dims.values())):
         tags = {t: v for t, v in zip(dims, values) if v is not None}
         for clips in itertools.product(*(group_entry(groups[k], tags)[1] for k in keys)):
-            picks = dict(zip(keys, clips))
-            if picks not in out:
-                out.append(picks)
+            if clips not in seen:
+                seen.add(clips)
+                out.append(dict(zip(keys, clips)))
     return out
 
 

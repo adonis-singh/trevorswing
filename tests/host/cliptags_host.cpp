@@ -7,6 +7,12 @@
 //             or 0x12c3a20's 0x09c66779 for a trick past 7: the group's default entry).
 //   variants: Web_Swing_Jump requested 12 times: each plays the baked variant of the clip the graph picked, and the
 //             picks are not all the same.
+//   checkBaked: every baked class's resolvable clip pick sets (GraphSwingAnim::checkBaked, run at plugin init) have
+//             a baked variant.
+//   stale:    Air_Sling (a 1-D blend on Direction_Yaw over five directions, each a group keyed by kFallMode) with the
+//             yaw on one side under one fall mode, then on the other side under another: the direction the blend
+//             left keeps the first fall mode's clip, and the variant played is the one of the clips the blend reaches
+//             (live play, 2026-10-05: "air_sling has no baked variant for its resolved clips").
 // Usage: cliptags_host <data/anim/graph>
 #include <algorithm>
 #include <cstdio>
@@ -109,6 +115,42 @@ void variants(GraphSwingAnim& anim) {
     std::printf("Web_Swing_Jump: 12 requests, %zu variants, each the graph's pick\n", picks.size());
 }
 
+void stale(GraphSwingAnim& anim) {
+    constexpr uint32_t kAirSling = 0x078a6128, kDirectionYaw = 0x14c28d6c, kFallMode = 0xcf48f8a7;
+    anim.reset();
+    anim.tag(kFallMode, 0x46a67755);
+    anim.graph().SetVar(kDirectionYaw, 0.9f);
+    check(anim.request(kAirSling) != 0, "Air_Sling: request");
+    anim.frameStart(kDt);
+    const uint32_t first = anim.current().variant;
+    anim.tag(kFallMode, 0xc2b934e1);  // kAirPose
+    anim.graph().SetVar(kDirectionYaw, 0.3f);
+    anim.frameStart(kDt);
+    const ClipPlay c = anim.current();
+    check(c.variant != first, "Air_Sling: the fall mode did not change the variant");
+    const ag::Instance* in = anim.hero().Current(0);
+    const auto& picks = anim.bakedPicks(kAirSling, c.variant);
+    size_t reached = 0, kept = 0;
+    for (size_t w = 0; w < in->clipOf.size(); ++w) {
+        const ag::ClipDef* clip = in->clipOf[w];
+        if (!clip) continue;
+        uint32_t key;
+        std::memcpy(&key, in->blob.data() + w * 4 + 0x2c, 4);
+        const auto pick = std::find_if(picks.begin(), picks.end(), [&](const auto& g) { return g.first == key; });
+        check(pick != picks.end(), "Air_Sling: group " + hex(key) + " is not in the baked variant");
+        if (in->Reached(w)) {
+            ++reached;
+            check(pick->second == clip->key, "Air_Sling: a reached node's clip " + hex(clip->key) + " is not the variant's");
+        } else {
+            kept += pick->second != clip->key;
+        }
+    }
+    check(reached == 4 && kept == 4, "Air_Sling: want 4 reached nodes and 4 keeping the first fall mode's clip, got " +
+                                         std::to_string(reached) + " and " + std::to_string(kept));
+    std::printf("Air_Sling: %zu reached nodes play %s, %zu nodes keep the other fall mode's clip\n", reached,
+                c.clips[0].c_str(), kept);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -118,6 +160,8 @@ int main(int argc, char** argv) {
     }
     try {
         GraphSwingAnim anim(argv[1], std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
+        const auto [classes, sets] = anim.checkBaked();
+        std::printf("checkBaked: %zu classes, %zu resolvable clip pick sets, each baked\n", classes, sets);
         tags(anim, "Dodge_Jump", 0xbd65b0dd, kDirection);
         tags(anim, "Dodge_Jump_Land", 0xe055d1ac, kDirection);
         tags(anim, "Dodge_Air", 0xbf687ec9, kDirection);
@@ -125,6 +169,7 @@ int main(int argc, char** argv) {
         tags(anim, "Trick_Fail_Fall", 0xaeed5231, kAirTrickDirection);
         tags(anim, "Trick_Fail_Ground", 0x1fc77309, kAirTrickDirection);
         variants(anim);
+        stale(anim);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "cliptags_host: %s\n", e.what());
         return 1;

@@ -487,7 +487,7 @@ void Graph::SetInstanceTag(const Instance& probe, uint32_t key, uint32_t value) 
   Instance* in = it->get();
   if (!SetNativeTag(in->tags->bytes.data(), key, value)) Fail("probe tag set full", key);
   BindTags(*in);
-  Node(*in, in->cls->root(), 0, nullptr);
+  RootNode(*in, 0, nullptr);
   in->duration = At<float>(in->blob, in->cls->root() + kDur);
 }
 
@@ -630,37 +630,9 @@ void Graph::BindTags(Instance& in) const {  // 28d9da0's first loop
 
 // ---- clip groups ------------------------------------------------------------------------------------------
 
-ResolvedClip ResolveClip(const Data& data, VariantHistory& history, uint32_t key, const TagSet& tags,
-                         uint16_t prevEntry, uint32_t rng[4], bool noCommit) {
-  const auto it = data.clips.find(key);
-  if (it == data.clips.end()) Fail("clip key not in the data", key);
-  const ClipDef& c = it->second;
-  if (c.kind == ClipDef::Clip) return {0, &c, 0xffff, false};
-  if (c.kind == ClipDef::Missing) return {1, nullptr, 0xffff, false};
-  bool drew = false;
-  auto variant = [&](uint32_t e) {  // 0x28f7e80, then the variant's lookup (0x308def0, 0x28f81d0)
-    const GroupEntry& g = c.group[e];
-    uint8_t& last = history.At(key, e);
-    if (history.observe) history.observe(key, e, g, last, rng, noCommit);
-    const uint32_t v = PickVariant(g.flags, g.weights.data(), 1, uint32_t(g.variants.size()), g.weightSum, last,
-                                   rng, noCommit);
-    drew |= g.variants.size() > 1;
-    if (!noCommit) last = uint8_t(v);
-    if (v >= g.variants.size()) Fail("variant pick outside the group entry", key);
-    const auto clip = data.clips.find(g.variants[v]);
-    if (clip == data.clips.end() || clip->second.kind != ClipDef::Clip) Fail("group variant", g.variants[v]);
-    return &clip->second;
-  };
+int64_t MatchGroupEntry(const ClipDef& c, const TagSet& tags) {
   const uint32_t n = uint32_t(c.group.size());
-  const uint16_t flags = tags.Flags(), count = tags.Count();
-  if (flags & 2) {  // 28f71be: any mode or an empty set: a random entry, reported as no entry
-    drew = true;
-    const uint32_t e = uint32_t(RandomRange(rng, 0, int32_t(n) - 1));
-    if (e >= n) Fail("random group entry outside the group", key);
-    const ClipDef* clip = variant(e);
-    return {0, clip, 0xffff, drew};
-  }
-  if (!count) return {1, nullptr, 0xffff, false};
+  const uint16_t count = tags.Count();
   // 28f7245: best tag match: every position equal or a wildcard; score = set wildcards - entry wildcards +
   // positions, the first all-wildcard entry while nothing scored.
   int64_t best = -1;
@@ -695,9 +667,45 @@ ResolvedClip ResolveClip(const Data& data, VariantHistory& history, uint32_t key
     }
   }
   if (best < 0) {
-    if (c.defaultEntry == 0xffff || n == 0) return {1, nullptr, 0xffff, false};
+    if (c.defaultEntry == 0xffff || n == 0) return -1;
     best = std::min<uint32_t>(c.defaultEntry, n - 1);
   }
+  return best;
+}
+
+ResolvedClip ResolveClip(const Data& data, VariantHistory& history, uint32_t key, const TagSet& tags,
+                         uint16_t prevEntry, uint32_t rng[4], bool noCommit) {
+  const auto it = data.clips.find(key);
+  if (it == data.clips.end()) Fail("clip key not in the data", key);
+  const ClipDef& c = it->second;
+  if (c.kind == ClipDef::Clip) return {0, &c, 0xffff, false};
+  if (c.kind == ClipDef::Missing) return {1, nullptr, 0xffff, false};
+  bool drew = false;
+  auto variant = [&](uint32_t e) {  // 0x28f7e80, then the variant's lookup (0x308def0, 0x28f81d0)
+    const GroupEntry& g = c.group[e];
+    uint8_t& last = history.At(key, e);
+    if (history.observe) history.observe(key, e, g, last, rng, noCommit);
+    const uint32_t v = PickVariant(g.flags, g.weights.data(), 1, uint32_t(g.variants.size()), g.weightSum, last,
+                                   rng, noCommit);
+    drew |= g.variants.size() > 1;
+    if (!noCommit) last = uint8_t(v);
+    if (v >= g.variants.size()) Fail("variant pick outside the group entry", key);
+    const auto clip = data.clips.find(g.variants[v]);
+    if (clip == data.clips.end() || clip->second.kind != ClipDef::Clip) Fail("group variant", g.variants[v]);
+    return &clip->second;
+  };
+  const uint32_t n = uint32_t(c.group.size());
+  const uint16_t flags = tags.Flags(), count = tags.Count();
+  if (flags & 2) {  // 28f71be: any mode or an empty set: a random entry, reported as no entry
+    drew = true;
+    const uint32_t e = uint32_t(RandomRange(rng, 0, int32_t(n) - 1));
+    if (e >= n) Fail("random group entry outside the group", key);
+    const ClipDef* clip = variant(e);
+    return {0, clip, 0xffff, drew};
+  }
+  if (!count) return {1, nullptr, 0xffff, false};
+  const int64_t best = MatchGroupEntry(c, tags);
+  if (best < 0) return {1, nullptr, 0xffff, false};
   if (uint16_t(best) == prevEntry) return {2, nullptr, prevEntry, false};
   const ClipDef* clip = variant(uint32_t(best));
   return {0, clip, uint16_t(best), drew};
@@ -707,6 +715,7 @@ ResolvedClip ResolveClip(const Data& data, VariantHistory& history, uint32_t key
 
 void Graph::ClipNode(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src) const {
   std::vector<uint8_t>& b = in.blob;
+  in.reachedIn[off / 4] = in.pass;
   uint16_t nflags = At<uint16_t>(b, off + 0x28);
   bool changed = false;
   if (!(nflags & 0x20)) {  // 0x28dbef0
@@ -780,6 +789,49 @@ void Graph::ClipNode(Instance& in, uint32_t off, uint8_t sync, const SyncRecord*
     dur = Scaled(len, At<float>(b, off + kSpeed));
   ClipPhaseRecord(Rec(b, off), *clip, ClipTime(in, off, *clip, in.phase, in.loops));
   if (hit && in.updates != 0 && !(sync & 2)) At<float>(b, off + 0x60) -= in.step;
+}
+
+void Graph::RootNode(Instance& in, uint8_t sync, const SyncRecord* src) const {
+  ++in.pass;
+  Node(in, in.cls->root(), sync, src);
+}
+
+std::vector<uint32_t> ReachableNodes(const ClassDef& cls) {
+  const std::vector<uint8_t>& b = cls.blob;
+  std::vector<uint32_t> out, todo;
+  if (cls.nodes() != 0) todo.push_back(cls.root());
+  auto word = [&](uint16_t w) {
+    if (w != kNone) todo.push_back(w * 4u);
+  };
+  while (!todo.empty()) {
+    const uint32_t off = todo.back();
+    todo.pop_back();
+    if (std::find(out.begin(), out.end(), off) != out.end()) continue;
+    out.push_back(off);
+    switch (At<uint8_t>(b, off + kType)) {
+      case 1:
+        break;
+      case 2:
+        word(At<uint16_t>(b, off + 0x28));
+        word(At<uint16_t>(b, off + 0x2a));
+        break;
+      case 5:
+      case 7:
+        for (uint32_t i = 0, n = At<uint16_t>(b, off + 0x2a); i < n; ++i)
+          word(At<uint16_t>(b, At<uint16_t>(b, off + 0x2c) * 4u + 2 * i));
+        break;
+      case 9:
+        for (uint32_t i = 0, n = At<uint16_t>(b, off + 0x28); i < n; ++i)
+          word(At<uint16_t>(b, At<uint16_t>(b, off + 0x2a) * 4u + 2 * i));
+        break;
+      case 10:
+        word(At<uint16_t>(b, off + 0x28));
+        break;
+      default:
+        Fail("node type not ported", At<uint8_t>(b, off + kType));
+    }
+  }
+  return out;
 }
 
 void Graph::Node(Instance& in, uint32_t off, uint8_t sync, const SyncRecord* src) const {
@@ -1301,7 +1353,7 @@ void Graph::Clock(Instance& in, float dt, const SyncRecord* src, bool sync, cons
   in.step = dt * in.rate;
   in.synced = false;
   BindTags(in);
-  Node(in, in.cls->root(), sync ? 1 : 0, src);
+  RootNode(in, sync ? 1 : 0, src);
   float dur = At<float>(in.blob, in.cls->root() + kDur);
   in.duration = dur;
   AdvancePhase(in, dt, dur);
@@ -1322,7 +1374,7 @@ void Graph::EvaluateAt(Instance c, float t0, float t, pose::Commands& cmds, cons
     return;
   }
   BindTags(c);
-  Node(c, c.cls->root(), 0, nullptr);
+  RootNode(c, 0, nullptr);
   const float dur = At<float>(c.blob, c.cls->root() + kDur);
   const float end = dur - 1e-4f;
   const float t1 = MinSS(end, t == FLT_MAX ? end : t), inv = 1.0f / dur;
@@ -1702,6 +1754,7 @@ std::unique_ptr<Instance> Graph::Make(const ClassDef& cls, TagSet* tags, uint32_
   in.cls = &cls;
   in.blob = cls.blob;
   in.clipOf.assign(in.blob.size() / 4 + 1, nullptr);
+  in.reachedIn.assign(in.blob.size() / 4 + 1, 0);
   // 28d8ef0: +0x50 the tag set, +0x58 a fingerprinted copy of it, +0x3b8 the generator.
   in.tags = tags;
   in.merged = *tags;
@@ -1766,7 +1819,7 @@ uint32_t Graph::Ready(const Instance& in) const {
   if (in.cls->nodes() == 0) return 0;
   Instance copy = in;
   BindTags(copy);
-  Node(copy, copy.cls->root(), 0, nullptr);
+  RootNode(copy, 0, nullptr);
   const float duration = At<float>(copy.blob, copy.cls->root() + kDur);
   copy.prevPhase = 0.0f;
   copy.phase = duration > 1e-5f ? (MinSS(duration - 1e-4f, kMinDur) / duration) : 0.0f;

@@ -82,6 +82,7 @@ void Host::init(const std::string& volumesPath, const std::string& tuningPath, c
     world_.loadCollision(engineCacheDir, iplActive);
     tuningPath_ = tuningPath;
     swingAnim_ = std::make_unique<GraphSwingAnim>(animGraphDir, msm2Dir, "peter");
+    swingAnim_->checkBaked();
     web_ = std::make_unique<WebDrawer>(msm2Dir);
     trav_ = makePorted(tuningPath, *swingAnim_);
     trav_->webs().assets(web_->look(), world_);
