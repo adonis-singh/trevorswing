@@ -8,6 +8,7 @@ hook HeroStateSwingLocal_OnEnter 132f260
 hook hero_update f02130
   keep retained_runtime [[rcx+0x108]+0x50]+0x70 12
   keep hero_emit_runtime [[rcx+0x108]+0x50]+0x70 12
+  keep hero_graph [[rcx+0x108]+0x50]+0x70 65535
   pre retained_cache rcx+0x108 8
   pre retained_graph [rcx+0x108]+0x50 8
   pre retained_tm [rcx+0x108]+0xb8 8
@@ -244,6 +245,9 @@ hook anim_request 28c7080
 hook anim_advance 28d4560
   pre  regs
   pre  g      rcx 4
+# The generator requested instances draw from (runtime +0x410, xorshift128 0x307ebd0; 28d0620 passes it to
+# 28d8ef0): random select nodes 0x28dd0a0 and clip group picks 0x28f70b0 (tests/animgraph/graph_test.cpp).
+  pre  rng    rcx+0x410 16
 # RootDelta 0x28cbdd0(comp, instance rdx, &out r8, t0 xmm3, t1 [rsp+0x28]) from the motion warp (point launch,
 # pedestrians) and the wall crawl; the instance dump gives its class (+0), tag set (+0x58) and duration (+0x400);
 # blob is its node blob (+0x20, 0x28d8fb0; the largest hero class blob is 6016 bytes) with the bound variables
@@ -433,3 +437,52 @@ hook anim_modifier 28b6680
 hook anim_modifier_init 2940780
   pre obj rcx 0x90
   post obj @rcx 0x90
+#
+# The hero graph's inputs from every caller (tests/animgraph/graph_test.cpp replays them; the caller-filtered hooks
+# above miss states outside their ranges, e.g. a Restart from the wall run's entry). hero_graph is graph +0x70.
+hook anim_hero_setvar 28cebc0
+  when rcx+0x70 in hero_graph
+  pre  regs
+hook anim_hero_tag 28ce990
+  when rcx+0x70 in hero_graph
+  pre  regs
+hook anim_hero_varint 28ceaf0
+  when rcx+0x70 in hero_graph
+  pre  regs
+hook anim_hero_rate 28ce590
+  when rcx+0x70 in hero_graph
+  pre  regs
+hook anim_hero_restart 28cb150
+  when rcx+0x70 in hero_graph
+  pre  regs
+hook anim_hero_layertime 28ce660
+  when rcx+0x70 in hero_graph
+  pre  regs
+hook anim_hero_release 28cadb0
+  when rcx+0x70 in hero_graph
+  pre  regs
+hook anim_hero_releasecls 28cae60
+  when rcx+0x70 in hero_graph
+  pre  regs
+# VarWrite(graph+0x70, &value, hash r8d, type r9b): direct callers (SetVariable's own call returns to 28cec..).
+hook anim_hero_varwrite 28d4340
+  when rcx in hero_graph
+  pre  ret    rsp 8
+  pre  regs
+  pre  val    rdx 8
+# Instance calls (rcx = instance; +0x48 = graph+0xf8): bool parameter 0x28db0d0, tag pin 0x28daca0.
+hook anim_hero_iflag 28db0d0
+  when [rcx+0x48]-0x88 in hero_graph
+  pre  regs
+hook anim_hero_pin 28daca0
+  when [rcx+0x48]-0x88 in hero_graph
+  pre  regs
+# Clip group variant picks 0x28f7d90(flags cl, weights rdx, stride r8d, count r9d, sum [rsp+0x28], last pick
+# [rsp+0x30], generator [rsp+0x38], noCommit [rsp+0x40]) -> eax with the hero graph's generator: the group record's
+# last pick (+0xb, shared with every graph of the animset) and the generator before the pick.
+hook anim_variant 28f7d90
+  when [rsp+0x38]-0x410 in hero_graph
+  pre  regs
+  pre  stk    rsp+0x28 0x20
+  pre  rng    [rsp+0x38] 16
+  post regs
