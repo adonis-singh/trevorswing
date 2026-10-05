@@ -156,6 +156,8 @@ struct Stats {
   // 0x2b15dc0 / 0x2b15fe0 (entity joint, locator) against the pose of the graph's commands (0x28d4b80) of the
   // advance before the latest one, bit-exact
   Count jointEntity;
+  Count rng;  // the graph's generator (runtime +0x410) at 0x28d4b80's entry against anim_emit's runtime dump
+  uint64_t rngSyncs = 0, rngFirst = 0;
   uint64_t jointUnknown = 0;
   uint64_t advanceCaptured = 0, advanceLegacy = 0, advanceDifferent = 0, advanceRetained = 0;
   uint64_t retainedBeforeRecording = 0;  // flags 4 on the buffer the native emitted before the recording started
@@ -196,7 +198,7 @@ bool SameBoundVars(const Instance& in, std::span<const uint8_t> blob) {
 // duration (+0x400).
 Instance RecordedInstance(const std::shared_ptr<const Data>& data, std::span<const uint8_t> ent,
                           std::span<const uint8_t> blob) {
-  Graph g(data, [](int) { return 0; });
+  Graph g(data, std::make_shared<VariantHistory>());
   ApplyTags(g, ent.subspan(kInstanceTags));
   const ClassDef& c = data->classes.at(ts::at<uint32_t>(ent, 0));
   std::span<const uint8_t> table(c.blob);
@@ -254,7 +256,8 @@ int main(int, char** argv) {
                                        "fn_3257000",   "anim_root",    "at_anim",      "at_evon",
                                        "at_evoff",     "at_evfall",    "fme_event",    "anim_advance", "at_animvar",  "at_check",
                                        "anim_joint_a", "anim_joint_b", "anim_joint_anim", "fn_28ce660", "fn_28cae60",
-                                       "fn_28cc1a0",   "fn_28ce180",   "fn_28f3b50",   "fn_28d7b40"};
+                                       "fn_28cc1a0",   "fn_28ce180",   "fn_28f3b50",   "fn_28d7b40", "anim_emit",
+                                       "bc_update"};
   Stats total;
   for (auto& dir : dirs) {
     if (!std::filesystem::exists(dir + "/rec.bin")) continue;
@@ -279,6 +282,13 @@ int main(int, char** argv) {
           requestResults[r.seq] = u32(out);
     for (auto& f : rec.frames)
       if (f.dt.size() == 8) dt[f.index] = float(f.dt_f64());
+    // The game clock 0xc10e6e0 each frame (bc_update): the hero actor's time (0x28a5340, unscaled), which the
+    // requests and the binding refresh blend by.
+    std::map<uint64_t, double> clock;
+    for (const auto& r : rec.records)
+      if (r.phase == 0 && rec.hooks.at(r.hook).name == "bc_update")
+        if (const ts::Dump* c = dump(rec, r, "clock"); c && !clock.count(r.frame))
+          clock[r.frame] = ts::at<double>(std::span<const uint8_t>(c->data), 0);
 
     // The hero's graph: the one the swing processor queries.
     std::map<uint64_t, int> graphs;
@@ -292,8 +302,23 @@ int main(int, char** argv) {
       continue;
     }
     uint64_t graph = std::max_element(graphs.begin(), graphs.end(), [](auto& a, auto& b) { return a.second < b.second; })->first;
+    // Each hero advance's 0x28d4b80 call with its runtime dump (anim_emit pre, same thread, before the thread's next
+    // advance), by the advance's record index.
+    std::map<size_t, const ts::Dump*> emitRuntime;
+    {
+      std::map<uint32_t, size_t> lastAdvance;
+      for (size_t i = 0; i < rec.records.size(); ++i) {
+        const ts::CallRecord& r = rec.records[i];
+        if (r.phase != 0) continue;
+        const std::string& n = rec.hooks.at(r.hook).name;
+        if (n == "anim_advance" && regs(rec, r) && regs(rec, r)->rcx == graph + 0x70) lastAdvance[r.tid] = i;
+        if (n == "anim_emit" && regs(rec, r) && regs(rec, r)->rcx == graph + 0x70 && lastAdvance.count(r.tid))
+          if (const ts::Dump* d = dump(rec, r, "runtime")) emitRuntime.emplace(lastAdvance[r.tid], d);
+      }
+    }
 
-    Graph g(data[hero], [](int) { return 0; });
+    Graph g(data[hero], std::make_shared<VariantHistory>());
+    bool rngKnown = false;
     g.SetTag(kFallMode, kAirPose);
     g.SetTag(kIndex, kIndexOne);
     std::map<int, bool> bySwing;  // layer -> its last seen request came from the swing processor
@@ -316,6 +341,7 @@ int main(int, char** argv) {
     std::map<uint64_t, uint32_t> findLayer;  // 0x28cc1a0 pre seq -> class
     std::map<uint64_t, uint32_t> probeEvent; // 0x3257000 on the retagged instance: pre seq -> payload type
     Stats s;
+    int printed = 0;
     // The graph's resident command buffer (graph +0x408): rebuilt by an emitting advance (flags 1|8), shifted in
     // place by a retained one (flags 4, 0x28d463b..0x28d4826). Null until the replay's first emitting advance.
     std::unique_ptr<pose::Commands> resident;
@@ -333,20 +359,45 @@ int main(int, char** argv) {
           if (payloadType == type) portTrick.insert({type, f, e.metadata[2], bits(e.time)});
       }
     };
-    auto advance = [&](uint64_t f, bool emitPose = true) {
+    // The recorded generator at 0x28d4b80's entry: checked once the port's is known, else adopted.
+    auto generator = [&](size_t index, uint64_t f) {
+      const auto e = emitRuntime.find(index);
+      if (e == emitRuntime.end()) return;
+      std::array<uint32_t, 4> want;
+      std::memcpy(want.data(), e->second->data.data() + 0x410, 16);
+      if (rngKnown) {
+        ++s.rng.checked;
+        if (want != g.Rng()) {
+          ++s.rng.failed;
+          if (printed++ < 8)
+            std::fprintf(stderr, "  %s frame %llu generator: port %08x %08x %08x %08x, recorded %08x %08x %08x %08x\n",
+                         dir.c_str(), (unsigned long long)f, g.Rng()[0], g.Rng()[1], g.Rng()[2], g.Rng()[3], want[0],
+                         want[1], want[2], want[3]);
+        }
+      }
+      if (!rngKnown || want != g.Rng()) {
+        if (!rngKnown) s.rngFirst = f;
+        g.Rng() = want;
+        ++s.rngSyncs;
+      }
+      rngKnown = true;
+    };
+    auto advance = [&](uint64_t f, bool emitPose, size_t index) {
       probe = nullptr, probeAddr = 0;
       auto it = dt.find(f);
       if (it == dt.end()) {
         std::fprintf(stderr, "%s: frame %llu has no dt\n", dir.c_str(), (unsigned long long)f);
         std::exit(1);
       }
+      g.AdvanceBlends(it->second);
+      generator(index, f);
       if (!emitPose) {
-        g.Advance(it->second, nullptr);
+        g.AdvanceClocks(it->second, nullptr);
         return;
       }
       auto cmds = std::make_unique<pose::Commands>(0x4000, 0x32, 0);
       const Graph::Emit emit{*cmds, heroClips};
-      g.Advance(it->second, &emit);
+      g.AdvanceClocks(it->second, &emit);
       cmds->Finish();
       evaluate(f, *cmds);
       resident = std::move(cmds);
@@ -376,7 +427,6 @@ int main(int, char** argv) {
           return def.phase == 0 && def.kind == 1;
         });
     uint64_t advanced = 0;  // last frame the marker advanced
-    int printed = 0;
     for (const ts::CallRecord& r : rec.records) {
       // State specs name the same graph setters differently (e.g. AirDodge ad_rate).
       // Dispatch by native entry so captured predecessor-state writes are not lost.
@@ -391,9 +441,10 @@ int main(int, char** argv) {
       if (!kUsed.count(name)) continue;
       if (r.frame != frame) {
         if (frame != 0 && !marked)
-          for (uint64_t f = frame + 1; f <= r.frame; ++f) advance(f);
+          for (uint64_t f = frame + 1; f <= r.frame; ++f) advance(f, true, ~size_t(0));
         frame = r.frame;
         newHandle = 0;
+        if (const auto c = clock.find(frame); c != clock.end()) g.SetTime(c->second);
       }
       if (name == "anim_advance") {
         if (dump(rec, r, "g")->addr == graph + 0x70 && (advanceHasRegs || advanced != r.frame)) {
@@ -435,11 +486,12 @@ int main(int, char** argv) {
           } else {
             ++s.advanceLegacy;
           }
-          advance(r.frame, emitPose);
+          advance(r.frame, emitPose, size_t(&r - rec.records.data()));
           advanced = r.frame;
         }
         continue;
       }
+      if (name == "anim_emit" || name == "bc_update") continue;
       if (name == "at_check") {
         if (r.phase == 0) trickFrames.insert(r.frame);
         continue;
@@ -809,6 +861,8 @@ int main(int, char** argv) {
       }
       std::printf("%s: entity joints %s, failing frames%s\n", dir.c_str(), s.jointEntity.str().c_str(), ranges.c_str());
     }
+    std::printf("%s: graph generator at emission %s (%llu syncs, first at frame %llu)\n", dir.c_str(),
+                s.rng.str().c_str(), (unsigned long long)s.rngSyncs, (unsigned long long)s.rngFirst);
     std::printf("%s: current of class %s (%llu on unknown layers); retagged instance %s\n", dir.c_str(),
                 s.findLayer.str().c_str(), (unsigned long long)s.findLayerUnknown, s.instanceTag.str().c_str());
     total.findLayer.add(s.findLayer);
@@ -833,6 +887,8 @@ int main(int, char** argv) {
     total.jointAnim.add(s.jointAnim);
     total.jointEntity.add(s.jointEntity);
     total.jointUnknown += s.jointUnknown;
+    total.rng.add(s.rng);
+    total.rngSyncs += s.rngSyncs;
     total.advanceCaptured += s.advanceCaptured;
     total.advanceLegacy += s.advanceLegacy;
     total.advanceDifferent += s.advanceDifferent;
@@ -864,6 +920,9 @@ int main(int, char** argv) {
   std::printf("animgraph: advance dt %llu native inputs (%llu differ from frame dt), %llu legacy frame inputs\n",
               (unsigned long long)total.advanceCaptured, (unsigned long long)total.advanceDifferent,
               (unsigned long long)total.advanceLegacy);
+  std::printf("animgraph: graph generator at emission (runtime +0x410) %s match (%llu failed); %llu adopted from the "
+              "recording (the first per session: the state before it is not recorded)\n",
+              total.rng.str().c_str(), (unsigned long long)total.rng.failed, (unsigned long long)total.rngSyncs);
   std::printf("animgraph: %llu retained native updates without node clocks (%llu on the buffer emitted before the "
               "recording: pose and events unknown)\n",
               (unsigned long long)total.advanceRetained, (unsigned long long)total.retainedBeforeRecording);
@@ -877,7 +936,7 @@ int main(int, char** argv) {
               (unsigned long long)total.instanceTag.failed);
   return total.swing.failed || total.event.failed || total.window.failed || total.trick.failed ||
                  total.fallMode.failed || total.root.failed || total.findLayer.failed || total.instanceTag.failed ||
-                 total.jointAnim.failed || total.jointEntity.failed ||
+                 total.jointAnim.failed || total.jointEntity.failed || total.rng.failed ||
                  total.rejectedRequests.failed
              ? 1
              : 0;
