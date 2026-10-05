@@ -314,9 +314,21 @@ struct CrawlIk {
             if (++k.nextRay == 0xffff) k.nextRay = 1;
             msm2::coll::Hit hit;
             k.rays[k.nextRay] = coll::ray(k.world, from, to, hit) ? std::optional(hit) : std::nullopt;
+            {
+                static FILE* rl = std::fopen("Z:\\home\\adityas\\Projects\\trevorswing\\data\\scratch\\claude-bones\\rays.txt", "w");
+                const auto& r = k.rays[k.nextRay];
+                std::fprintf(rl, "%u ray %.3f %.3f %.3f -> %.3f %.3f %.3f hit %d %.3f %.3f %.3f\n", k.nextRay, from.x, from.y, from.z, to.x, to.y, to.z, r ? 1 : 0, r ? r->pos.x : 0.f, r ? r->pos.y : 0.f, r ? r->pos.z : 0.f);
+                std::fflush(rl);
+            }
             return k.nextRay;
         }
         const msm2::coll::Hit* Result(uint32_t* h) override {
+            {
+                static FILE* rq = std::fopen("Z:\\home\\adityas\\Projects\\trevorswing\\data\\scratch\\claude-bones\\results.txt", "w");
+                const auto f = k.rays.find(*h);
+                std::fprintf(rq, "%.4f res %u found %d hit %d\n", std::bit_cast<double>(k.clock), *h, f != k.rays.end(), f != k.rays.end() && f->second ? 1 : 0);
+                std::fflush(rq);
+            }
             const auto it = k.rays.find(*h);
             *h = 0xffff;
             if (it == k.rays.end()) return nullptr;
