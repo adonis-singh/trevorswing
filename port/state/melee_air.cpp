@@ -1,6 +1,11 @@
 // HeroStateMeleeAirLocal's motion (msm2/state_melee_air.h).
 #include "msm2/state_melee_air.h"
 
+#include <cstring>
+#include <stdexcept>
+
+#include "msm2/state_ground_jump.h"
+
 namespace msm2::state {
 namespace {
 
@@ -186,5 +191,103 @@ Vec3 MeleeAirVf56(AirMotionDriver& d, MeleeAirTail& t, float mag, float dt, Mele
 }
 
 Vec3 MeleeAirVf57(const MeleeAirTail& t, bool paused, const Vec3& row2) { return paused ? row2 : t.heading; }
+
+namespace {
+// 0x12ded50 JumpData_SetDirection(data, &dir, &up): dir without its component along up, normalised unless every
+// |component| <= 0.01.
+Vec3 PlaneDirection(const Vec3& d, const Vec3& n) {
+  const sf dot = (sf(d.x) * n.x + sf(d.y) * n.y) + sf(d.z) * n.z;
+  const Vec3 p = {float(sf(d.x) - dot * n.x), float(sf(d.y) - dot * n.y), float(sf(d.z) - dot * n.z)};
+  const sf e = F(0x3c23d70a);
+  return fabs_bits(sf(p.x)) > e || fabs_bits(sf(p.y)) > e || fabs_bits(sf(p.z)) > e ? Norm(p) : p;
+}
+bool Zero(float x) { return !(x < 0.0f || x > 0.0f); }  // ucomiss / jne: unordered counts as zero
+}  // namespace
+
+bool MeleeAirRequest(MeleeAirMove& m, const MeleeAirStateType& hst, const uint32_t* query, const MeleeAirTm& tm,
+                     const AirMotionMover& mover, uint32_t frame, uint32_t typeId, uint32_t* tmB60, uint32_t* f128,
+                     MeleeAirRequestCalls& c) {
+  const bool free = (m.f1b8 & 2) != 0;
+  if (!free && ((((m.fd0 >> 15) & 1) ? tm.f7c8 >> 2 : tm.f7c0 >> 3) & 1)) return false;
+  *tmB60 = frame;
+  if (c.Busy()) return false;
+  if (!free && ((m.fd0 >> 10) & 1) && ((tm.f7c4 >> 22) & 1)) return false;
+  Vec3 dir = m.dir;
+  if (Zero(dir.x) && Zero(dir.y) && Zero(dir.z)) {
+    dir = sf(F(0x3c23d70a)) >= sf(tm.stickMag) ? tm.facing : tm.stick;
+    m.dir = dir;
+  }
+  *f128 = query[2];
+  if (int32_t(query[5]) >= 1) throw std::logic_error("MeleeAirRequest: a move with a target");
+
+  MeleeAirData d;
+  std::memset(&d, 0, sizeof d);
+  FallData& j = reinterpret_cast<FallData&>(d);
+  const FallData base = JumpDataBase(typeId);
+  std::memcpy(&d, &base, 0x9c);
+  j.size = 0xbb;
+  d.move = query[0];
+  d.fa0 = query[0x20];
+  d.dir = dir;
+  const uint32_t stance = c.Stance();
+  std::memcpy(d.stance, &stance, 4);
+  j.dir = PlaneDirection(dir, {0.0f, 1.0f, 0.0f});
+
+  const sf k = sf(0.0f) < sf(mover.dt) ? sf(1.0f) / mover.dt : sf(0.0f);
+  sf vz = k * ((sf(mover.pos.z) - mover.prevPos.z) - mover.platDisp.z);
+  sf vx = k * ((sf(mover.pos.x) - mover.prevPos.x) - mover.platDisp.x);
+  sf vy = k * ((sf(mover.pos.y) - mover.prevPos.y) - mover.platDisp.y);
+  const sf cap0 = hst.maxInitialSpeed;
+  if (cap0 >= sf(0.0f)) {
+    const sf m1 = fmax_sse(fmax_sse(fabs_bits(vz), fabs_bits(vy)), fabs_bits(vx));
+    if (m1 > sf(0.0f)) {
+      const sf s = sf(1.0f) / m1;
+      const sf a = vz * s, b = vx * s, cc = vy * s;
+      const sf q = sqrt_ss((cc * cc + b * b) + a * a);
+      const sf inv = sf(1.0f) / q;
+      if (q * m1 > cap0) {
+        vx = (b * inv) * cap0;
+        vy = (cc * inv) * cap0;
+        vz = (a * inv) * cap0;
+      }
+    }
+  }
+  if (hst.keepMomentum) {
+    const float* cfg = c.KeepConfig();
+    const sf m2 = fmax_sse(fmax_sse(fabs_bits(vz), sf(0.0f)), fabs_bits(vx));
+    const sf s2 = sf(1.0f) / m2;
+    const sf bx = vx * s2, bz = vz * s2;
+    const Vec3 n = Norm({float(vx), 0.0f, float(vz)});
+    const sf dot = (sf(dir.y) * n.y + sf(dir.x) * n.x) + sf(dir.z) * n.z;
+    sf r = Ramp(float(fmax_sse(dot, sf(0.0f))), 0.0f, float(F(0x3f75c28f)));
+    const sf hl = sf(0.0f) < m2 ? sqrt_ss(bz * bz + bx * bx) * m2 : sf(0.0f);
+    r = r * hl;
+    const sf px = r * dir.x, py = sf(dir.y) * r, pz = sf(dir.z) * r;
+    const sf m3 = fmax_sse(fmax_sse(fabs_bits(pz), fabs_bits(py)), fabs_bits(px));
+    const sf s3 = sf(1.0f) / m3;
+    const sf a3 = s3 * py, c3 = s3 * pz, b3 = s3 * px;
+    const sf plen = sf(0.0f) < m3 ? sqrt_ss((a3 * a3 + b3 * b3) + c3 * c3) * m3 : sf(0.0f);
+    const sf cap = cfg[2];
+    if (cap >= sf(0.0f) && !(vy >= sf(0.0f))) vy = fmax_sse(-cap, vy);
+    j.hspeed = float(plen);
+    j.f40 = {float(vx - px), float(-py), float(vz - pz)};
+    j.vy = float(vy);
+    j.jumpGravity = cfg[1];
+    j.gravity = cfg[0];
+  } else {
+    j.f40 = {float(vx), float(vy), float(vz)};
+    j.vy = 0.0f;
+    j.hspeed = 0.0f;
+    j.gravity = 0.0f;
+    j.jumpGravity = 0.0f;
+  }
+  SetJumpType(j, 0x39);
+  j.flags |= 1;
+  if (hst.rateScaleToSpeed) {
+    j.f40 = {0.0f, 0.0f, 0.0f};
+    d.rateScale = 1;
+  }
+  return c.Request(d);
+}
 
 }  // namespace msm2::state

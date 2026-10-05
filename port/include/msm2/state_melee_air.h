@@ -10,6 +10,7 @@
 #include "msm2/math.h"
 #include "msm2/state_air_motion.h"
 #include "msm2/state_fall.h"
+#include "msm2/state_fall_enter.h"
 #include "msm2/transition_window.h"
 
 namespace msm2::state {
@@ -137,5 +138,51 @@ struct MeleeAirMotionCalls : MeleeAirVf56Calls {
 };
 void AirMotionMeleeAir(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGlobals& g, AirMotionEnv& env,
                        MeleeAirMotionCalls& calls);
+
+// HeroStateMeleeAir transition data: 0x1243f30 on JumpData_Ctor 0x12dec80 (type id global 0xb23ae1c, size 0xbb).
+struct MeleeAirData {
+  uint8_t jump[0x9c];     // FallData +0x00..+0x9b
+  uint32_t move;          // +0x9c the query's move handle
+  uint32_t fa0;           // +0xa0 query +0x80
+  uint32_t subLocation;   // +0xa4 the target's sub-location (0 without a target)
+  Vec3 dir;               // +0xa8 the move's direction
+  uint8_t targetHit;      // +0xb4 0xfb55c0(target) (0 without)
+  uint8_t rateScale;      // +0xb5 HeroStateType +0x30: velocity cleared
+  uint8_t fb6;            // +0xb6
+  uint8_t stance[4];      // +0xb7 0xfb9650([cache+0x1f0]), unaligned
+  uint8_t padbb[5];
+};
+static_assert(sizeof(MeleeAirData) == 0xc0 && offsetof(MeleeAirData, move) == 0x9c &&
+              offsetof(MeleeAirData, dir) == 0xa8 && offsetof(MeleeAirData, stance) == 0xb7);
+
+// The WAM move (0xfbe2c0 of the query's handle) as 0x1108c30 reads it.
+struct MeleeAirMove {
+  Vec3 dir;       // +0x14 (filled from the stick or the facing when zero)
+  uint32_t fd0;   // +0xd0 bit 10: blocked by TM +0x7c4 bit 22; bit 15: TM +0x7c8 bit 2 gates instead of +0x7c0 bit 3
+  uint8_t f1b8;   // +0x1b8 bit 1: no gate
+};
+
+// The HeroTransitionManager words 0x1108c30 reads.
+struct MeleeAirTm {
+  uint32_t f7c0, f7c4, f7c8;
+  Vec3 facing;     // +0x700
+  Vec3 stick;      // +0x760
+  float stickMag;  // +0x7d4
+};
+
+struct MeleeAirRequestCalls {
+  virtual bool Busy() = 0;                 // 0xf1f570([cache+0x2d8]) non-null
+  virtual uint32_t Stance() = 0;           // 0xfb9650([cache+0x1f0])
+  virtual const float* KeepConfig() = 0;   // 0x107ddc0([cache+0x80]) +0x780: gravity, jump gravity, fall speed cap
+  virtual bool Request(const MeleeAirData& d) = 0;  // [tm+0x50] vf+0x50(0xb23ada0, &d)
+};
+
+// HTM +0x168 0x1108c30(tm, &query) for a move whose HeroStateType is WAMHeroStateType_Air and that has no target
+// (query +0x14 < 1): the gates, then the HeroStateMeleeAir request (the velocity from the mover, clamped to
+// MaxInitialSpeedWithNoTarget, with KeepMomentumWithNoTarget turned toward the move direction). query: the 0x90-byte
+// attack buffer (+0x00 move handle, +0x08, +0x80); frame: 0xc10e708 (-> TM +0xb60); f128: [cache+0x1f0] +0x128.
+bool MeleeAirRequest(MeleeAirMove& m, const MeleeAirStateType& hst, const uint32_t* query, const MeleeAirTm& tm,
+                     const AirMotionMover& mover, uint32_t frame, uint32_t typeId, uint32_t* tmB60, uint32_t* f128,
+                     MeleeAirRequestCalls& c);
 
 }  // namespace msm2::state
