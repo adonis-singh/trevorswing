@@ -120,6 +120,8 @@ struct Msm2Win32::Impl {
         RegisterWin32Window(handlers);
         RegisterWin32Input(handlers);
         RegisterWin32WinRT(handlers);
+        RegisterWin32Network(handlers);
+        RegisterWin32Timezone(handlers);
         RegisterWin32Locale(handlers);
         RegisterWin32Registry(handlers);
         RegisterWin32BCrypt(handlers);
@@ -565,7 +567,8 @@ bool Msm2Win32::Foreign(msm2::lifted::Cpu& c,uint64_t site,uint64_t address) {
             const std::string name=it->second;
             lock.unlock();
             auto h=impl_->handlers.find(name);
-            if(h==impl_->handlers.end())Stop("a call of "+name+" ("+Hex(address)+", resolved by GetProcAddress; no handler) at "+Hex(site));
+            if(h==impl_->handlers.end())Stop("a call of "+name+" ("+Hex(address)+", resolved by GetProcAddress; no handler) at "+Hex(site)+
+                                             ", call chain "+callChain(c.g[4]));
             impl_->dispatch(name,h->second,c,c.g[4]);
             return true;
         }

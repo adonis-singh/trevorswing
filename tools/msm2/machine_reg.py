@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """engine/config/msm2-machine.reg from the user's Proton prefix registry (pfx/system.reg): the HKLM keys of the display
-adapter, monitor and input devices, the WinRT activatable classes as Wine keeps them for the shipped game on this machine (the device tree, their classes, the
+adapter, monitor and input devices, the WinRT activatable classes, the time zones as Wine keeps them for the shipped game on this machine (the device tree, their classes, the
 display/monitor device interfaces, the video keys), copied verbatim in Wine's .reg format (keys relative to HKLM),
 plus the volatile interface links Wine's win32u makes each session (link_device), which system.reg does not hold.
 
@@ -26,7 +26,9 @@ PREFIXES = [B.join(["System", "ControlSet001", "Enum", "DISPLAY", ""]),
             B.join(["System", "ControlSet001", "Control", "Keyboard Layouts", ""]),
             B.join(["System", "ControlSet001", "Control", "Nls", "Sorting", "Ids"]),
             # WinRT activatable classes (combase RoGetActivationFactory's DllPath)
-            B.join(["Software", "Microsoft", "WindowsRuntime", "ActivatableClassId", ""])]
+            B.join(["Software", "Microsoft", "WindowsRuntime", "ActivatableClassId", ""]),
+            # Windows time zones (ntdll's get_timezone_info matches the host's rules against them)
+            B.join(["Software", "Microsoft", "Windows NT", "CurrentVersion", "Time Zones"])]
 # The devices present in the platform's sessions: the RTX 5090 (instance 00000000), gamescope's monitor, and the
 # input devices Wine's winebus always makes (its virtual mouse 845E:0001 and keyboard 845E:0002; the user's own HID
 # devices are not part of the platform); link_device makes DeviceClasses\{class}\##?#<instance>#{class}\#

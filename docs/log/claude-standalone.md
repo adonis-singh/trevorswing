@@ -862,3 +862,22 @@ Occlusion: SSAO as in the shipped settings. The DLL imports only KERNEL32; its C
 context, stores it and initialises it with the device (its D3D calls go through the device's vtable, i.e. the
 passthrough). HBAO+ is deferred by decision; translating this DLL as a lifted module (port/lifted/module.sh, as for
 the CRT DLLs) is the exact answer.
+
+## 2026-10-05 (night) — HBAO+ translated; engine init platform calls; stop before the PSN PC SDK step
+
+- HBAO+ (coordinator: translate as a module): GFSDK_SSAO_D3D11.win64.dll from the install is lifted like the CRT
+  modules (libgfsdkssaolifted.so) and loaded by the platform; render init's GFSDK_SSAO_CreateContext_D3D11 returns
+  and render init continues. Lifter additions it needed: CFG dispatch pointers through incremental-linking thunks,
+  sfence, PCMPISTRI (liftPcmpistri: all 128 control bytes x 200,000 random operand pairs vs the CPU, 0 mismatches).
+  The CreateContext oracle against the exe's own call into the DLL has not been run.
+- Platform calls after render init, as Wine answers them: HeapCreate/HeapDestroy (per-heap blocks), critical section
+  re-initialization (Wine overwrites), ws2_32 gethostname/getaddrinfo/freeaddrinfo, CoCreateGuid (UuidCreate),
+  GetTimeZoneInformation / GetDynamicTimeZoneInformation (ntdll's host-rule matching against the Time Zones keys, now
+  in msm2-machine.reg from the prefix; names from tzres.dll), LCMapStringEx, AreFileApisANSI. A GetProcAddress'd
+  call without a handler now reports its call chain.
+- Stop: the next engine-init step reaching the program is the PSN PC SDK initialization (0x43a5fb0: "[PSN]
+  scePsPcInitialize", its "not supported on proton or steamdeck" check through the Steam module 0x450d730/0x450d9f0),
+  which leads into the protected (anti-tamper/licensing) layer. By decision that layer is not lifted, stepped through
+  or run; the runtime-roots loop and the lifter changes made only for it are reverted. The step is online/account
+  linking (the shipped run logs "scePsPcInitialize failed" and continues), outside the Actor path; how the Game leaves
+  it out is open with the coordinator.

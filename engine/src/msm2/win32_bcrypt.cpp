@@ -156,6 +156,17 @@ void RegisterWin32BCrypt(std::map<std::string,Win32Handler>& h) {
         if(cap<out.size()+1) {Wr<uint32_t>(c.arg(4),uint32_t(out.size()+1));c.win.setLastError(234);c.ret(0);return;}
         std::memcpy(reinterpret_cast<void*>(c.arg(3)),out.c_str(),out.size()+1);
         Wr<uint32_t>(c.arg(4),uint32_t(out.size()));c.ret(1);};
+    // CoCreateGuid: rpcrt4 UuidCreate (BCryptGenRandom bytes, version 4, variant 10)
+    h["ole32.dll!CoCreateGuid"]=[](Win32Call& c){
+        const uint64_t g=c.arg(0);
+        for(uint32_t done=0;done<16;) {
+            const ssize_t n=getrandom(reinterpret_cast<void*>(g+done),16-done,0);
+            if(n<=0)Stop("getrandom");
+            done+=uint32_t(n);
+        }
+        Wr<uint16_t>(g+6,uint16_t((Rd<uint16_t>(g+6)&0x0fff)|0x4000));
+        Wr<uint8_t>(g+8,uint8_t((Rd<uint8_t>(g+8)&0x3f)|0x80));
+        c.ret(0);};
     B("BCryptGenRandom",[](Win32Call& c){
         const uint64_t out=c.arg(1);const uint32_t bytes=uint32_t(c.arg(2));
         for(uint32_t done=0;done<bytes;) {

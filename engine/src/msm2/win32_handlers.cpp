@@ -17,6 +17,7 @@
 #include <ctime>
 #include <fcntl.h>
 #include <map>
+#include <set>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -69,6 +70,21 @@ uint64_t Alloc(uint64_t bytes,uint64_t alignment=16) {
     return p;
 }
 void Free(uint64_t p) {if(p)heapOwner->hostFree(Rd<uint64_t>(p-8));}
+// Heaps from HeapCreate (Wine's RtlCreateHeap: a 64 KiB-aligned region whose address is the handle) and the blocks
+// each holds (HeapDestroy frees them); the process heap's blocks are not tracked.
+struct Heaps {
+    std::mutex mutex;
+    std::map<uint64_t,std::set<uint64_t>> blocks;
+};
+Heaps& TheHeaps() {static Heaps h;return h;}
+void Track(uint64_t heap,uint64_t p,bool add) {
+    if(heap==Msm2Process::kProcessHeap||!p)return;
+    Heaps& h=TheHeaps();
+    std::lock_guard<std::mutex> lock(h.mutex);
+    auto it=h.blocks.find(heap);
+    if(it==h.blocks.end())throw std::runtime_error("MSM2 program: a heap call on heap "+std::to_string(heap)+", not a heap");
+    if(add)it->second.insert(p);else it->second.erase(p);
+}
 }  // namespace
 uint64_t Win32HeapAlloc(uint64_t bytes) {return Alloc(bytes);}
 void Win32HeapFree(uint64_t p) {Free(p);}
@@ -325,7 +341,10 @@ void RegisterWin32Handlers(std::map<std::string,Win32Handler>& h) {
         }
         Wr<int32_t>(cs+8,-1);Wr<int32_t>(cs+12,0);Wr<uint64_t>(cs+16,0);Wr<uint64_t>(cs+24,0);
         Wr<uint64_t>(cs+32,HostProcessorCount()<=1?0:(spin&~0x80000000u));
-        if(c.win.sync().initialize(reinterpret_cast<void*>(cs),spin))Stop("a critical section initialized twice");
+        // Wine's RtlInitializeCriticalSectionEx overwrites a section whatever it held (memory reused without
+        // DeleteCriticalSection, e.g. an object freed and another made at its address): a fresh lock replaces ours
+        if(c.win.sync().initialized(reinterpret_cast<void*>(cs)))c.win.sync().destroy(reinterpret_cast<void*>(cs));
+        if(c.win.sync().initialize(reinterpret_cast<void*>(cs),spin))Stop("a critical section's lock");
     };
     K("InitializeCriticalSection",[initialize](Call& c){initialize(c,c.arg(0),0,0);});
     K("InitializeCriticalSectionAndSpinCount",[initialize](Call& c){initialize(c,c.arg(0),uint32_t(c.arg(1)),0);c.ret(1);});
@@ -449,7 +468,25 @@ void RegisterWin32Handlers(std::map<std::string,Win32Handler>& h) {
         Wr<uint16_t>(p+44,6);Wr<uint16_t>(p+46,0);});
     K("GetProcessHeap",[](Call& c){c.ret(c.win.processHeap());});
     K("HeapAlloc",[](Call& c){
-        const uint64_t p=Alloc(c.arg(2));if(p&&(c.arg(1)&8))std::memset(reinterpret_cast<void*>(p),0,c.arg(2));c.ret(p);});
+        const uint64_t p=Alloc(c.arg(2));if(p&&(c.arg(1)&8))std::memset(reinterpret_cast<void*>(p),0,c.arg(2));
+        Track(c.arg(0),p,true);c.ret(p);});
+    // HeapCreate(options, initial, maximum): a growable heap (maximum 0) of the platform's blocks
+    K("HeapCreate",[](Call& c){
+        if(c.arg(2))Stop("HeapCreate with a maximum size");
+        const uint64_t heap=c.win.hostAlloc(0x10000,0x10000);
+        {Heaps& h=TheHeaps();std::lock_guard<std::mutex> lock(h.mutex);h.blocks[heap];}
+        c.ret(heap);});
+    K("HeapDestroy",[](Call& c){
+        const uint64_t heap=c.arg(0);
+        std::set<uint64_t> blocks;
+        {
+            Heaps& h=TheHeaps();std::lock_guard<std::mutex> lock(h.mutex);
+            auto it=h.blocks.find(heap);
+            if(it==h.blocks.end()) {SetError(c,6);c.ret(0);return;}
+            blocks=std::move(it->second);h.blocks.erase(it);
+        }
+        for(uint64_t p:blocks)Free(p);
+        c.win.hostFree(heap);c.ret(1);});
     // HeapSize / HeapReAlloc on the platform's blocks (size at -16): a new block, the old bytes copied, the old freed
     // (HEAP_ZERO_MEMORY 8 zeroes what grows; HEAP_REALLOC_IN_PLACE_ONLY 0x10 cannot move: fails unless it shrinks)
     K("HeapSize",[](Call& c){c.ret(c.arg(2)?Rd<uint64_t>(c.arg(2)-16):~0ull);});
@@ -465,8 +502,9 @@ void RegisterWin32Handlers(std::map<std::string,Win32Handler>& h) {
         if(!p) {SetError(c,8);c.ret(0);return;}
         std::memcpy(reinterpret_cast<void*>(p),reinterpret_cast<const void*>(old),std::min(had,bytes));
         if((flags&8)&&bytes>had)std::memset(reinterpret_cast<void*>(p+had),0,bytes-had);
+        Track(c.arg(0),old,false);Track(c.arg(0),p,true);
         Free(old);c.ret(p);});
-    K("HeapFree",[](Call& c){Free(c.arg(2));c.ret(1);});
+    K("HeapFree",[](Call& c){Track(c.arg(0),c.arg(2),false);Free(c.arg(2));c.ret(1);});
     K("LocalAlloc",[](Call& c){const uint64_t p=Alloc(c.arg(1));if(p&&(c.arg(0)&0x40))std::memset(reinterpret_cast<void*>(p),0,c.arg(1));c.ret(p);});
     K("LocalFree",[](Call& c){Free(c.arg(0));c.ret(0);});
 
