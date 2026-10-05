@@ -24,7 +24,7 @@ volumes/run_world.sh   # run.sh's pipeline on 1.5 km tiles (+150 m margin) of th
 
 `merge_world.py` writes `data/gta/volumes/gta_swing_volumes_world{.npz,.tsvol,_stats.json}` and
 `data/gta/ledgepaths/gta_ledgepaths_world{.tslp,_stats.json}`: downtown's records first and in their order (its
-`.tsvol` records are byte-identical; its ledge path points come from the npz, float32, within 0.4 mm), then each
+`.tsvol` and `.tslp` records are byte-identical, checked by merge_world.py; gen_ledgepaths.py stores float64 points in its npz), then each
 tile's volumes and paths whose centre lies in the tile, outside downtown and above 2 m under sea level (the
 ground estimate, tuned on downtown, takes the sea bed's relief for buildings: about 1 in 3 of the first southern
 tiles' volumes were under water; the Alamo Sea's bed and steep terrain are not filtered). Tiles with no collision in the
