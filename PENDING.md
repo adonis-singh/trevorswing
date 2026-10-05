@@ -20,10 +20,17 @@ clips, ported camera, same hero's clips) exists and the user accepts it, no trav
 **ported (tests verified; Feel pending)**. Only helper rows (input, math) may read **verified**.
 For non-port items: **not started**, **in progress**, **done** (with evidence).
 
-Current test set: `tests/testset.txt`,34 sessions (`testset.1004-0159`, recorded10-04 01:59),19 Miles
-and15 Peter (hero recorded in each session.json). All34 capture-state checks pass,78340 native frames;
-no exclusions. Run14 pins explicit paths and published `d52d622541ff7578c022eb55d6d9bd7f49e731b3`,
-with all9442 replays+once jobs completed. Source audits retain4443 mapped video gaps,288 uncalled
+Current test set: `tests/testset.txt`,34 sessions in `testset.1005-0709` (the `data/recordings/testset` link;
+recorded 10-05 from main `c403445d7`),19 Miles and15 Peter. All34 capture-state checks pass,no exclusions,
+75,610 native frames,214.79 GB,57 specs/2788 hooks (306 never called,41 dump labels never readable). Eight
+sessions needed 2-3 tries (pads are not deterministic). Run15 pins `testset.1005-0709` and published
+`a91c7fd36ae29d0f7a6339d0b66cfb37cde0ee67`: 9486 replays+618 once jobs in ~19,900 s,
+`data/scratch/testset-verify/a91c7fd`:76,308,238,499 recognized checks/497 mismatches;182 DIFFPASS/80 PARTIAL/
+4 FAIL/368 ZERO/263 ONCE of897 tests (run14: 179/71/9/108/132 of499, 75.83 B/191,187). FAIL: animgraph
+(374 mismatches),zip_host (123, web_wings frame4113 aim byte 0x25),launch_proc (beam_launch rc134),
+population_cycle_boot_oracle (rc134, boot: external callback already bound). Run14's `testset.1004-0159`
+(34 sessions,78340 frames,208.27 GB,57 specs/2769 hooks) stays on disk. Run14 pinned explicit paths and published
+`d52d622541ff7578c022eb55d6d9bd7f49e731b3`,with all9442 replays+once jobs completed. Source audits retain4443 mapped video gaps,288 uncalled
 hooks and44 never-readable dump labels; native nulls/uncaptured edges remain explicit.
 
 Historical32-session `testset.1003-0354` had17 Miles/15 Peter and excluded failed `air_tricks`.
