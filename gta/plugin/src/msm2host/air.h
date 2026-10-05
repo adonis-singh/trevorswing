@@ -375,6 +375,15 @@ public:
     // HTM +0x3b8 TransitionSwing(0) from a state outside the driver (the glide); true when the swing was requested
     // (AirHooks::startSwing ran).
     bool transitionSwing(const AirFrame& f, AirHooks& hooks);
+    // TM +0xe0 TransitionJump(window, null, 0, flags, &d, null, -1, -1) and HTM +0x3b8 TransitionSwing(&r) as this
+    // driver's CheckTransitions answers them, from a state outside the driver (the swing kick's air window 0x119fb80):
+    // the dodge or swing requested, entered after that state's OnExit (enterDodge, AirHooks::startSwing).
+    std::optional<msm2::state::DodgeRequest> transitionJump(const AirFrame& f, AirHooks& hooks, float window,
+                                                            uint32_t flags, const msm2::state::SwingJumpData& d);
+    std::optional<msm2::state::SwingStartData> transitionSwing(const AirFrame& f, AirHooks& hooks,
+                                                               const msm2::state::SwingRequest& r);
+    // HeroStateMeleeAir from TM +0x170's pick (the swing kick's windup, AirHooks::meleeWindup).
+    void enterWindup(const AirFrame& f);
     // A state change the driver does not see (swing, zip, launch pull): TransitionManager +0xa0.
     void stateChanged(double now);
     // Resets the TransitionManager (host mode entry).
@@ -432,7 +441,6 @@ private:
     // HeroStateAirTrick2Local OnExit 0x12c3ee0's tail.
     void exitTrick(const AirFrame& f);
     Result checkTrick(const AirFrame& f, AirHooks& hooks);
-    void enterWindup(const AirFrame& f);
     Result checkWindup(const AirFrame& f, AirHooks& hooks);
     msm2::state::OverLedgeTail& overLedgeTail() { return *reinterpret_cast<msm2::state::OverLedgeTail*>(drv_ + 0x3a0); }
     msm2::state::OverLedgeLine& overLedgeLine() { return *reinterpret_cast<msm2::state::OverLedgeLine*>(proc_ + 0x498); }

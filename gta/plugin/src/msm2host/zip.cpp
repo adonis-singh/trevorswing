@@ -1,5 +1,6 @@
 #include "zip.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <optional>
@@ -9,6 +10,7 @@
 #include "answers.h"
 #include "ledgeworld.h"
 #include "msm2/animgraph.h"
+#include "msm2/dodge_to_wall.h"
 #include "msm2/zip.h"
 #include "msm2/zip_crest.h"
 #include "msm2/zip_manager.h"
@@ -117,6 +119,63 @@ private:
     };
     uint32_t next_ = 0, gen_ = 0x40;
     Slot slots_[kSlots];
+};
+
+// The dodge-to-wall probes' queries (dodge_to_wall.h) resolved at issue time over World, read once. Host hits: flags
+// 0x43f (water 0x120, as Queries), no entity or actor, the fraction their distance over the segment's length, and
+// +0x38 0: GTA's collision carries no MSM2 hit attributes (read only into HeroStateDodgeToWall's request, not hosted).
+class DodgeWallQueries final : public st::DodgeWallEnv {
+public:
+    World* world = nullptr;
+
+    const st::DodgeWallHit* Result(uint32_t* handle) override {
+        const uint32_t h = *handle;
+        *handle = 0;
+        if (h <= first_ || h > first_ + hits_.size()) return nullptr;
+        Slot& s = hits_[h - first_ - 1];
+        if (!s.any || s.read) return nullptr;
+        s.read = true;
+        return &s.hit;
+    }
+    uint32_t Sweep(const Vec3& from, const Vec3& to, float radius, uint8_t) override { return issue(from, to, radius); }
+    uint32_t Ray(const Vec3& from, const Vec3& to, uint8_t) override { return issue(from, to, 0.0f); }
+    uint64_t HitActor(const st::DodgeWallHit&) override { return 0; }
+    bool ActorHasC225640(uint64_t) override { throw std::logic_error("dodge wall: hit actor on the host"); }
+    int32_t ActorBe27550Type(uint64_t) override { throw std::logic_error("dodge wall: hit actor on the host"); }
+    bool ActorHasAe918a0(uint64_t) override { throw std::logic_error("dodge wall: hit actor on the host"); }
+    bool Ae918a0B0e430(uint64_t) override { throw std::logic_error("dodge wall: hit actor on the host"); }
+    bool Ae918a0B0e410(uint64_t) override { throw std::logic_error("dodge wall: hit actor on the host"); }
+    uint32_t ActorId(uint64_t) override { throw std::logic_error("dodge wall: hit actor on the host"); }
+    // A result lives through the frame after its issue (MSM2 reads every probe there or sooner).
+    void frame() {
+        const size_t drop = keep_;
+        hits_.erase(hits_.begin(), hits_.begin() + long(drop));
+        first_ += uint32_t(drop);
+        keep_ = hits_.size();
+    }
+
+private:
+    struct Slot {
+        bool any, read;
+        st::DodgeWallHit hit;
+    };
+    uint32_t issue(const Vec3& from, const Vec3& to, float radius) {
+        RayHit h{};
+        const bool any = radius > 0.0f ? world->sweep(from, to, radius, h) : world->ray(from, to, h);
+        Slot s{any, false, {}};
+        if (any) {
+            const Vec3 d{to.x - from.x, to.y - from.y, to.z - from.z};
+            s.hit.fraction = h.dist / std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+            s.hit.flags = h.water ? 0x120 : 0x43f;
+            s.hit.normal = h.normal;
+            s.hit.pos = h.pos;
+        }
+        hits_.push_back(s);
+        return first_ + uint32_t(hits_.size());
+    }
+    std::vector<Slot> hits_;
+    uint32_t first_ = 0;  // the handle before hits_[0]
+    size_t keep_ = 0;     // hits_ issued before the current frame
 };
 
 [[noreturn]] void noCustomLaunch() { throw std::logic_error("HostZip perch sweeps: LS has no CustomPointLaunch"); }
@@ -258,14 +317,19 @@ struct HostZip::Impl final : z::FanWorld,
     z::LedgeSlot slots[2]{};
     z::PerchPick nearPick{};
     PerchLines perchLines;
+    // Targeting block +0x14d10 with its config +0x14ec0 and flag +0x1503e; the frame counts frameStart() calls (the
+    // evaluation's once-per-frame stamp, .data 0xc10e708 in MSM2).
+    st::DodgeWallBlock dodgeWall{};
+    st::DodgeWallConfig dodgeWallCfg{};
+    bool dodgeWallArmed = false;
+    uint32_t frame = 0;
+    DodgeWallQueries dodgeWallQ;
     z::WebZipManager mgr{};
     ZipCameraHost* cam;
     SwingAnim* anim;
     HostStickLock stickLock;
     bool exitTweak = false;  // vf21 reached its SwingCam Z override (ZipCamera::exit does it with the mode clear)
     uint32_t* rng;  // the host's engine RNG state (.data 0xc149df8)
-    std::string hands;  // HostZip::hands
-    size_t zips = 0;    // zip entries since hands()
     Vec3 rates{};       // FacingRates of the last entry
     msm2::tracker::Tracker* trk;
     msm2::tracker::TrackerHost* trackerHost;
@@ -307,9 +371,10 @@ struct HostZip::Impl final : z::FanWorld,
         std::memcpy(&p, tun->proc, sizeof p);
         aim = {};
         stickLock = {};
-        hands.clear();
-        zips = 0;
         requested.reset();
+        dodgeWall = {};
+        dodgeWallCfg = {};
+        dodgeWallArmed = false;
     }
 
     // ---- FanWorld (0x114c900)
@@ -329,18 +394,10 @@ struct HostZip::Impl final : z::FanWorld,
     }
     // 0x2bf17e0: hits carry no entity, so the td attach points are world points (handle 0).
     uint32_t HitId(const z::HitRecord&) override { return 0; }
-    // With recorded hands every hand draw gives MSM2's hand of the next zip: (r >> 15) & 1 keeps the left hand.
-    // After the last recorded zip (the host throws at a further entry) the targeting draws from the RNG.
-    uint32_t SideRandom() override {
-        if (zips < hands.size() && hands[zips] == 'L') return 1u << 15;
-        if (zips < hands.size() && hands[zips] == 'R') return 0;
-        return z::Rand(rng);
-    }
-    // MSM2 attached one hand (L / R): one point; neither or both ('-'): both points.
-    uint32_t PairRandom() override {
-        if (zips < hands.size()) return hands[zips] == '-' ? 0 : 1u << 15;
-        return z::Rand(rng);
-    }
+    // The hand draws: 0x307ec20 on the host's generator. MSM2's global generator (.data 0xc149df8) is drawn by every
+    // game system between two zips, so its state at a zip is not computable from an earlier one.
+    uint32_t SideRandom() override { return z::Rand(rng); }
+    uint32_t PairRandom() override { return z::Rand(rng); }
 
     // ---- ZipTDWorld (0x111b670)
     // 0x1148ac0: the fallback builder, then the zip-point list (empty: no zip points on the host) or the entry.
@@ -361,19 +418,7 @@ struct HostZip::Impl final : z::FanWorld,
         throw std::runtime_error("attach entity transform on the host");
     }
     // Only the two-sided hand pick draws here.
-    uint32_t Random() override {
-        if (!hands.empty()) {
-            if (zips >= hands.size()) throw std::runtime_error("zip " + std::to_string(zips) + ": no recorded hand");
-            if (hands[zips] == '-')
-                throw std::runtime_error("zip " + std::to_string(zips) + ": hand pick where MSM2 zipped with neither or both");
-        }
-        return SideRandom();
-    }
-    void countZip() {
-        if (!hands.empty() && zips >= hands.size())
-            throw std::runtime_error("zip " + std::to_string(zips) + ": MSM2 zipped " + std::to_string(hands.size()) + " times");
-        ++zips;
-    }
+    uint32_t Random() override { return z::Rand(rng); }
 
     // ---- EffectsWorld (0x1394c10) over the ZipCameraHost.
     void CameraForcedMode() override { cam->entry(); }
@@ -541,11 +586,31 @@ HostZip::~HostZip() = default;
 
 void HostZip::reset() { m_->reset(); }
 
-void HostZip::hands(const std::string& h) { m_->hands = h; }
-
 HostStickLock& HostZip::stickLock() { return m_->stickLock; }
 
-void HostZip::frameStart(float dt) { z::ManagerUpdate(m_->mgr, 1, 1.0f, dt); }
+void HostZip::frameStart(float dt) {
+    z::ManagerUpdate(m_->mgr, 1, 1.0f, dt);
+    ++m_->frame;
+}
+
+void HostZip::dodgeWallArm(const st::DodgeWallConfig& c) {
+    m_->dodgeWallCfg = c;
+    m_->dodgeWallArmed = true;
+}
+
+void HostZip::dodgeWallClear() { m_->dodgeWallArmed = false; }
+
+namespace {
+st::DodgeWallHero dodgeWallHero(const z::TargetingCtx& c) {
+    return {{c.hero.r[1].x, c.hero.r[1].y, c.hero.r[1].z}, {c.hero.r[3].x, c.hero.r[3].y, c.hero.r[3].z}, c.vel, c.speed};
+}
+}  // namespace
+
+const st::DodgeWallBlock* HostZip::dodgeWallTarget(World& w) {
+    Impl& m = *m_;
+    m.dodgeWallQ.world = &w;
+    return st::DodgeWallTarget(m.dodgeWall, dodgeWallHero(m.ctx), m.frame, m.dodgeWallQ);
+}
 
 void HostZip::lockout(float t, bool inc) { z::ManagerSetLockout(m_->mgr, t, inc); }
 
@@ -645,6 +710,15 @@ void HostZip::target(const ZipFrame& f, World& w, ZipPoints& points, const ZipLe
     z::IssueAltSweeps(m.pool, m.pick, o, m.perchLines);
     m.perchLines.world = nullptr;
     z::Fan(m.ctx, m.entry, m.fl, o, m);
+    // 0x1151b60's block +0x14d10 (0x114d8f0, 0x1142eb0 with State_Dt 0x29ba820 at time scale 1, 0x114a9b0), then
+    // 0x11520c0's 0x114add0. Block +0x14b60 (armed by the dodge button, read by TM +0xd8 0x1105280) is not hosted.
+    m.dodgeWallQ.world = &w;
+    m.dodgeWallQ.frame();
+    const st::DodgeWallHero hero = dodgeWallHero(m.ctx);
+    st::DodgeWallEvaluate(m.dodgeWall, hero, m.frame, m.dodgeWallQ);
+    st::DodgeWallArm(m.dodgeWall, m.dodgeWallCfg, m.dodgeWallArmed, hero, f.dt);
+    st::DodgeWallIssue(m.dodgeWall, hero, m.dodgeWallQ);
+    st::DodgeWallCandidates(m.dodgeWall, m.dodgeWallQ);
 }
 
 const msm2::launch::PerchRecord* HostZip::perchTarget() {
@@ -734,7 +808,6 @@ void HostZip::enterRequested(const ZipFrame& f) {
     z::EntryEffects(m.d, m);
     z::ProcInit(m.p, false);
     putEnter(data, f);
-    m.countZip();
     z::ProcEnter(m.p, data, f.hero, f.moverUp, f.moverVel);
     z::RequestAnim(m.p, data, f.hero, m.aim, m.anim->heroGraph());
     z::LineEvent(m.p, lineEvent(m.anim->heroGraph()));
@@ -765,7 +838,6 @@ void HostZip::Impl::enterSlingTD(const uint8_t (&td)[0xb4]) {
     z::EntryEffects(d, *this);
     z::ProcInit(p, true);
     putEnter(data, *f);
-    countZip();
     z::ProcEnter(p, data, f->hero, f->moverUp, f->moverVel);
     z::RequestAnim(p, data, f->hero, aim, anim->heroGraph());
     z::LineEvent(p, lineEvent(anim->heroGraph()));

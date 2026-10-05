@@ -20,11 +20,12 @@ HeroStateJump at the MSM2 hero's takeoff row with his recorded request and facin
 HeroStateBeamIdle on the GTA point perch at the spot from script frame 0, plugin `swing_enter_perch 0`; the spot is a
 perch from sbs_spot.py, Trevor faces the spot heading turned as MSM2's hero faced from his path (msm2_perch_facing), and GTA's
 camera waits at the port's own perch camera on that perch (perch_camera, tse_game's row 0), which the host's camera
-continues: there is no turn calibration, the host plays the whole script). Every run also gives the host MSM2's hand per web zip (plugin
-`zip_hands`, from the recording's zip_p_enter): where both hands can attach, MSM2 drops one by a random draw from the
-game’s RNG, which the host’s RNG does not reproduce; for the same reason every run gives the host's swing InitAnim
-MSM2's RNG state at each of its calls (plugin `initanim_rng`, from the recording's fn_132b040), so the weighted pick
-of the swing's clips (kick A or B) is MSM2's.
+continues: there is no turn calibration, the host plays the whole script). Every run gives the host's swing InitAnim
+MSM2's state of the game's global generator (.data 0xc149df8) at each of its calls (plugin `initanim_rng`, from the
+recording's fn_132b040), so the weighted pick of the swing's clips (kick A or B) is MSM2's: every game system draws
+from that generator between two swings, so its state at a swing is not computable from an earlier one. The web zip's
+hand draws use the host's own generator (where both hands can attach, MSM2 drops one by a draw; zip_hands below only
+reports MSM2's hands).
 Standalone seeds can also restore recorded tracker/SwingCam history and, with `seed_follow_turn`,
 the selected entry's two native follower angular rates once. Follower history requires `seed_swing_camera`;
 it supplies no per-frame input or world-query answers and has no plugin command.
@@ -303,7 +304,6 @@ def run(cfg_path: Path) -> None:
     if attach is not None and wallrun is not None:
         raise RuntimeError("choose one scripted traversal entry")
     seed = takeoff_seed(cfg) if cfg.get("seed_takeoff") and not seeded else None
-    hands = zip_hands(cfg)
     rngs = initanim_rng(cfg)
     perch = cfg.get("start_perch")
     dts = msm2_dts(cfg)
@@ -492,8 +492,6 @@ def run(cfg_path: Path) -> None:
     tracker_seed = swing_tracker_seed(cfg) if cfg.get("seed_swing_tracker") else None
     if tracker_seed:
         send("swing_seed_swing_tracker " + tracker_seed["hex"])
-    if hands:
-        send(f"zip_hands {hands}")
     if rngs:
         send(f"initanim_rng {rngs}")
     log = gtactl.CTL / f"sbs_{name}.csv"
@@ -662,7 +660,7 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, init
     dtf, per script frame from 0: the game's frame time (the recording's per-frame dt, seconds) and actual PAD
     state/source, including source-0 rows after completion (buttons '-' or hex; empty only if unrecorded).
     handsf: per web zip entry from script frame 0 (zip_p_enter pre 'td', zip.spec), the hand it attached with: L
-    (td +0x83 bit 0x1000), R (0x2000), - (neither or both); the plugin's zip_hands.
+    (td +0x83 bit 0x1000), R (0x2000), - (neither or both).
     initanimf: per swing InitAnim from script frame 0 (fn_132b040 pre 'rng', anim.spec), the game's RNG state 0xc149df8
     it draws its weighted pick from, hex, comma-separated; the plugin's initanim_rng.
     attachf: each swing OnEnter script row, 0x84-byte data, pre xform position/forward, fn_13371b0's pre mover
@@ -831,7 +829,7 @@ def msm2_cam(cfg: dict, s: int, col: str) -> float:
 
 
 def zip_hands(cfg: dict) -> str:
-    """MSM2's hand per web zip of the script (msm2rec handsf), which the host's zip hand pick keeps."""
+    """MSM2's hand per web zip of the script (msm2rec handsf), for comparing with the host's."""
     return msm2_rec(ROOT / cfg["msm2"])[3].read_text().strip()
 
 
@@ -1354,7 +1352,7 @@ def engine(tse_game: Path, gdir: Path, name: str, s_to: int | None) -> None:
 
 def run_tse_game(cmd: list[str], cfg: dict, pad: Path, out: Path, start: list, camera: tuple, extra: list[str]) -> None:
     """tse_game (`cmd`) on `pad` from start (x, y, z, heading) with the plugin's volumes, tuning and anim graph, the
-    config's clock, weather, start (takeoff seed or perch) and MSM2's zip hands, and GTA's camera rotation (rx, rz) at the hand-over."""
+    config's clock, weather, start (takeoff seed or perch), and GTA's camera rotation (rx, rz) at the hand-over."""
     if cfg["hero"] not in ("peter", "miles"):
         raise RuntimeError(f"unknown native hero: {cfg['hero']}")
     cond = f"{cfg['clock'][0]:02d}{cfg['clock'][1]:02d}_{cfg['weather']}"
@@ -1373,8 +1371,6 @@ def run_tse_game(cmd: list[str], cfg: dict, pad: Path, out: Path, start: list, c
     follow_seed = swing_follow_turn_seed(cfg) if cfg.get("seed_follow_turn") else None
     if follow_seed:
         seed += ["--seed-follow-turn", *map(str, follow_seed["rates"])]
-    hands = zip_hands(cfg)
-    seed += ["--zip-hands", hands] if hands else []
     rngs = initanim_rng(cfg)
     seed += ["--initanim-rng", rngs] if rngs else []
     argv = [*cmd, "data/engine/cache", "data/engine/ipl_active.txt", "data/gta/volumes/gta_swing_volumes_v1.tsvol",

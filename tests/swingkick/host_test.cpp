@@ -16,7 +16,6 @@
 // limit. Not compared: the handles (move, root component, warp, sweeps), the base melee state (+0x0..+0x13b,
 // +0x150..+0x453), the warp before the kick sets it up (leftovers), and the target right after vf27 (the root pose
 // STAND-IN; the first step recomputes it). Also:
-// transitionAllowed() is false before every recorded step and true at every exit past 1.7 s of clip.
 // The displacement and direction of the two steps where phase 1 ends (the first with the clip past the end time, and
 // the next) are measured, not checked: MSM2's RootMotion there still carries the root frame alignment, the host's is
 // the bare clip delta (STAND-IN).
@@ -273,7 +272,6 @@ int main(int argc, char** argv) {
         eq_state(chk, host.state(), c.post_dump("this"), c.frame, true, warped);
         kicks++;
       } else if (o.kind == 1) {
-        eq(chk, host.transitionAllowed(), 0, "transition allowed before a recorded step", c.frame);
         f.dt = ts::at<float>(c.pre_dump("stk"), 0x28);
         const bool warping = host.state().phase == 1, ending = warping && (host.state().flags & 4);
         const msm2host::KickMotion m = host.step(f, world);
@@ -293,10 +291,7 @@ int main(int argc, char** argv) {
         if (m.vyLimitSet) near(chk, m.vyLimit, ts::at<float>(c.post_dump("mv"), 0x718), "motion", "vertical limit", c.frame);
         steps++;
       } else {
-        if (host.clipTime() >= 1.7f) {
-          eq(chk, host.transitionAllowed(), 1, "transition allowed at a full-length exit", c.frame);
-          full++;
-        }
+        if (host.clipTime() >= 1.7f) full++;
         host.exit(f, world);
         eq_state(chk, host.state(), c.post_dump("this"), c.frame, false, warped);
         exits++;

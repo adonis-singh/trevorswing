@@ -56,6 +56,7 @@
 #include "slingshot.h"
 #include "sprintmount.h"
 #include "swing_anim_graph.h"
+#include "kickcheck.h"
 #include "swingkick.h"
 #include "swing/arc.h"
 #include "swing/common.h"
@@ -316,6 +317,7 @@ public:
         pivotHost_.o = this;
         groundEnv_.o = this;
         nativeGroundHost_.o = this;
+        kickHost_.o = this;
         freeRunLaunchEnv_.o = this;
         launchHost_.o = this;
         launchCam_.o = this;
@@ -600,7 +602,6 @@ public:
         ground_->reset();
         aimMgr_.activate();
         zip_.reset();
-        zip_.hands(s.zipHands);
         afterZip_ = false;
         wings_.reset();
         glideStart_ = false;
@@ -1402,7 +1403,7 @@ private:
     // TransitionWallGrasp over HostWallCrawl; its wall run and ledge grab come back through crawlHost_.
     GraspResult wallGrasp(float a) override {
         crawlNext_ = CrawlNext::None;
-        if (!crawl_->airGrasp(crawlFrameIn(), crawlHost_, a)) return GraspResult::None;
+        if (!crawl_->airGrasp(crawlFrameIn(), crawlHost_, a, false, -0.9f, 0)) return GraspResult::None;
         const CrawlNext next = crawlNext_;
         crawlNext_ = CrawlNext::None;
         switch (next) {
@@ -3402,34 +3403,151 @@ private:
         return f;
     }
 
+    enum class KickNext { None, Ground, GroundLeft, Windup, Dodge, Swing, Zip, PointLaunch, Perch, Grasp, WallRun, LedgeGrab };
+
     void kickEnter() {
         move_ = Move::SwingKick;
         afterZip_ = false;
         air_.stateChanged(now_);
         kickStart_ = true;
         camTarget_.stateChange();
+        kickCheck_.enter(xf_);
+        // TweakSync vf21 0x12565b0 (move flag 11): targeting +0x14ec0 zero, +0x14ec8..+0x14ee0 -1, +0x14ee4 0 (its low
+        // byte; the rest is stack), +0x1503e 1. Not hosted, named: its [cache+0x228] 0x10536a0 and [cache+0xa8] vf+0x50.
+        zip_.dodgeWallArm({{0.0f, 0.0f, 0.0f}, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, 0, {}});
         kick_.begin(kickFrameIn(), *world_);
         kickMotion();
     }
 
-    // STAND-IN for the melee base CheckTransitions 0x1249e80: the kick ends at its AllowHeroTransitionEvent into the
-    // host's Fall (TransitionFall's default request). On the ground (mover +0x6dc >= 0) 0x1249e80 requests
-    // HeroStateMeleeLand 0xb23b6c0 / HeroStateMeleeLandIdle 0xb23b7c0 (or a jump); none of them is ported.
+    KickCheckFrame kickCheckFrameIn() {
+        return {kick_.clipTime(), kick_.rate(), kick_.tuning().duration, moverFull().contactTime, moverVel(true), xf_,
+                st::TmGet<uint32_t>(tm(), 0x7c4)};
+    }
+
+    // The kick's CheckTransitions (HostKickCheck), before its step vf30 as in MSM2. A transition leaves the kick
+    // (vf13 0x1256430, which clears targeting +0x1503e) for the state it requested.
     void kickFrame() {
-        if (!(moverFull().contactTime < 0.0f))
-            throw std::logic_error("swing kick on the ground: melee CheckTransitions 0x1249e80 and HeroStateMeleeLand / "
-                                   "HeroStateMeleeLandIdle are not ported");
-        if (!kick_.transitionAllowed()) {
+        kickNext_ = KickNext::None;
+        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = false;
+        groundWall_ = GroundWall::None;
+        downNext_ = DownNext::None;
+        hostMover_.actor = xf_;
+        if (!kickCheck_.check(kickCheckFrameIn(), kick_.state(), kick_.tuning().move, kickHost_)) {
             kickMotion();
             return;
         }
+        if (kickNext_ == KickNext::None) throw std::logic_error("swing kick: a transition without a hosted request");
         kick_.exit(kickFrameIn(), *world_);
+        zip_.dodgeWallClear();
         air_.stateChanged(now_);
-        move_ = Move::Fall;
-        stateChange(ZipState::Fall);
-        air_.enterFall(airFrame(), nullptr);
-        airMotion();
+        switch (kickNext_) {
+            case KickNext::None: break;
+            case KickNext::Ground: groundEnter(); return;
+            case KickNext::GroundLeft: groundLeft(); return;
+            case KickNext::Windup:
+                air_.enterWindup(airFrame());
+                move_ = Move::Jump;  // HeroStateMeleeAir is a jump state (jump type 0x39)
+                stateChange(ZipState::Jump);
+                airMotion();
+                return;
+            case KickNext::Dodge:
+                air_.enterDodge(*kickDodge_, airFrame());
+                move_ = Move::Jump;
+                stateChange(ZipState::TraversalDodge);
+                airMotion();
+                return;
+            case KickNext::Swing:
+                startSwing(*kickSwing_);
+                swingMotion(dt_);
+                return;
+            case KickNext::Zip: zipEnter(); return;
+            case KickNext::PointLaunch: launchEnter(); return;
+            case KickNext::Perch:
+                beam_.requestedEntry(beamFrameIn(), beamHost_);
+                perchEntered();
+                return;
+            case KickNext::Grasp:
+                crawl_->enterRequested(crawlFrameIn(), crawlHost_);
+                crawlEntered();
+                return;
+            case KickNext::WallRun: wallRunEnter(false); return;
+            case KickNext::LedgeGrab: ledgeGrabEnter(); return;
+        }
+        throw std::logic_error("swing kick: request");
     }
+
+    // HostKickCheck's TM transitions over the host's states.
+    struct KickHostImpl final : KickHost {
+        Ported* o = nullptr;
+        bool next(KickNext n) {
+            o->kickNext_ = n;
+            return true;
+        }
+        bool jumpPressed(float window) override { return o->input_->pressed(kActJump, window); }
+        bool actionHeld(uint32_t action) override { return o->input_->analogAbove(action, 0.0f); }
+        uint8_t aimType() override { return uint8_t(o->aimMgr_.type()); }
+        void tmStamp() override { st::TmSet<float>(o->tm(), 0xb60, float(o->now_)); }
+        // HeroStateDodgeToWall (0xb244c70: processor OnEnter 0x12cf4b0, driver 0x12d0ce0 / 0x12d0ed0) is not ported.
+        bool dodgeToWall() override {
+            struct Env final : st::DodgeToWallEnv {
+                Ported& o;
+                explicit Env(Ported& o) : o(o) {}
+                bool TrackerTarget() override { return false; }  // the host never sets tracker +0xfc
+                const st::DodgeWallBlock* Target() override { return o.zip_.dodgeWallTarget(*o.world_); }
+                uint32_t Stance() override { throw std::logic_error("swing kick: HeroStateDodgeToWall is not hosted"); }
+                uint64_t Handle(uint32_t) override { throw std::logic_error("unreachable"); }
+                bool Request(const st::DodgeToWallData&) override { throw std::logic_error("unreachable"); }
+            } env(*o);
+            return st::TransitionDodgeToWall(uint32_t(o->tm().f7c0), 0, env);
+        }
+        bool wallGrasp(float a, bool p3, float p4, uint8_t p5) override {
+            o->crawlNext_ = CrawlNext::None;
+            if (!o->crawl_->airGrasp(o->crawlFrameIn(), o->crawlHost_, a, p3, p4, p5)) return false;
+            const CrawlNext n = o->crawlNext_;
+            o->crawlNext_ = CrawlNext::None;
+            if (n == CrawlNext::None) return next(KickNext::Grasp);
+            if (n == CrawlNext::WallRunStart) return next(KickNext::WallRun);
+            if (n == CrawlNext::LedgeGrab) return next(KickNext::LedgeGrab);
+            throw std::logic_error("swing kick: wall grasp exit");
+        }
+        bool fall(const Vec3& vel, bool force, const st::FallRequest* req) override {
+            if (req) throw std::logic_error("swing kick: a fall request");  // 0x119fb80 and 0x11a0420 get no request
+            return o->nativeGroundHost_.fall(vel, force, false) && next(KickNext::GroundLeft);
+        }
+        bool idle(const st::TransitionIdleArgs& a) override { return o->groundRequestIdle(a) && next(KickNext::Ground); }
+        bool run(int32_t mode, bool a4) override {
+            return o->groundRequestRun({mode, false, a4, false, 0xccf0abb4, 0xbc424c14, 0x6c5e4010, 0.0f, false, 0, 0.0f}) &&
+                   next(KickNext::Ground);
+        }
+        bool groundJump(uint8_t type, uint32_t flags, float window) override {
+            return o->nativeGroundHost_.groundJump(type, flags, window) && next(KickNext::GroundLeft);
+        }
+        bool groundWebZip() override { return o->nativeGroundHost_.webZip(0x22) && next(KickNext::GroundLeft); }
+        // TM +0x6d0 TransitionPerch(0), on the ground as in the air.
+        bool groundPerch() override { return airPerch(); }
+        bool aimIdle(uint32_t anim) override {
+            o->hostMover_.actor = o->xf_;
+            return o->ground_->requestAimIdle(o->groundFrameIn(), anim, o->nativeGroundHost_) && next(KickNext::Ground);
+        }
+        bool airMelee() override { return o->meleeWindup() && next(KickNext::Windup); }
+        bool airWebZip(uint32_t f04) override {
+            switch (o->webZip(0x20, f04)) {
+                case WebZipResult::None: return false;
+                case WebZipResult::Zip: return next(KickNext::Zip);
+                case WebZipResult::PointLaunch: return next(KickNext::PointLaunch);
+            }
+            throw std::logic_error("swing kick: web zip result");
+        }
+        bool airPerch() override { return o->perch(false) && next(KickNext::Perch); }
+        bool airJump(float window, const st::SwingJumpData& d) override {
+            o->kickDodge_ = o->air_.transitionJump(o->airFrame(), *o, window, 0x800, d);
+            return o->kickDodge_ && next(KickNext::Dodge);
+        }
+        bool airSwing(const st::SwingRequest& r) override {
+            o->kickSwing_ = o->air_.transitionSwing(o->airFrame(), *o, r);
+            return o->kickSwing_ && next(KickNext::Swing);
+        }
+    };
 
     void kickMotion() {
         animAdvance();
@@ -4491,6 +4609,12 @@ private:
             return;
         }
         onGround_ = false;
+        groundLeft();
+    }
+
+    // The state a ground state's (or the swing kick's) CheckTransitions requested through NativeGroundHost, after its
+    // OnExits: the fall, the zip, or a jump, launch, mount, wall or ledge request.
+    void groundLeft() {
         if (groundFallReq_) {
             groundFallReq_ = false;
             AirFrame af = airFrame();
@@ -4947,6 +5071,11 @@ private:
     ShakerWorldImpl shakerWorld_;
     HostLaunch launch_;
     HostSwingKick kick_;
+    HostKickCheck kickCheck_;
+    KickNext kickNext_ = KickNext::None;  // the state the kick's CheckTransitions requested
+    std::optional<st::DodgeRequest> kickDodge_;
+    std::optional<st::SwingStartData> kickSwing_;
+    KickHostImpl kickHost_;
     float meleeHold_ = -1;  // seconds X (melee) has been held since the frame it was pressed, -1 when up
     bool kickStart_ = false;
     LaunchHostImpl launchHost_;

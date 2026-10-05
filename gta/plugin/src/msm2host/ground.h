@@ -111,6 +111,7 @@ public:
     // requested state enters with enterRequested, after the requesting state's OnExits.
     bool requestIdle(const GroundFrame& f, const msm2::state::TransitionIdleArgs& a, GroundHost& h);
     bool requestRun(const GroundFrame& f, const msm2::state::TransitionRunArgs& a, GroundHost& h);
+    bool requestAimIdle(const GroundFrame& f, uint32_t anim, GroundHost& h);  // TM +0x298 0x110f3c0(anim, 0)
     void request(const msm2::state::RunEnterData& data);  // HeroStateRun 0xb248790
     void request(const msm2::state::JumpLandIdleData& data);
     void request(const msm2::state::JumpLandData& data);

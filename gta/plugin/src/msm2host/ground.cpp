@@ -1254,6 +1254,14 @@ bool HostGround::requestRun(const GroundFrame& f, const st::TransitionRunArgs& a
     return Impl::Requests(m).run(a);
 }
 
+bool HostGround::requestAimIdle(const GroundFrame& f, uint32_t anim, GroundHost& h) {
+    Impl& m = *m_;
+    m.f = &f;
+    m.h = &h;
+    m.next = {};
+    return Impl::Requests(m).aimIdle(anim, false);
+}
+
 void HostGround::request(const st::RunEnterData& data) { m_->next = data; }
 void HostGround::request(const st::JumpLandIdleData& data) { m_->next = data; }
 void HostGround::request(const st::JumpLandData& data) { m_->next = data; }

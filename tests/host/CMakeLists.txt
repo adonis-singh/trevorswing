@@ -105,6 +105,10 @@ if(NOT CMAKE_CROSSCOMPILING)
   add_executable(aim_host aim_host.cpp)
   target_link_libraries(aim_host PRIVATE tse_traversal tsrec)
   add_test(NAME aim_host COMMAND aim_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph)
+  # The swing kick's CheckTransitions (HostKickCheck) on a floor, in the air and against a wall.
+  add_executable(kick_host kick_host.cpp)
+  target_link_libraries(kick_host PRIVATE tse_traversal tsrec)
+  add_test(NAME kick_host COMMAND kick_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph)
   # Perched takeoffs (Seed::perch on an LS point perch) through the whole traversal over a box world.
   add_executable(perch_takeoff_host perch_takeoff_host.cpp)
   target_link_libraries(perch_takeoff_host PRIVATE tse_traversal tsrec)

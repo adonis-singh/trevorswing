@@ -188,10 +188,24 @@ names (static initializers 0x13f9e0 / 0x13fb10): MeleeLand 0xce4e34fc, MeleeLand
   past its time unless the actor's HeroStateIdle component (exact-class lookup) has mode 3, then JumpLandIdle's.
 - The lock-on [cache+0x208] is set at both entries (0xfc6630) and cleared at the exits (0xfc5da0), without a null test.
 
-Hosted (HostRun::enterMeleeLanding, HostGround State::MeleeLand / MeleeLandIdle; `melee_land_host`). Not hosted, named:
-0x1249e80 itself (it needs the melee driver run every kick frame for its latches, 0x119fb80, DodgeToWall and the
-lock-on), so the host's kick still throws at ground contact (ported.cpp kickFrame); melee moves (0xfbe2c0), targets,
-TM +0x138 / +0x148 and the lock-on's words.
+Hosted (HostRun::enterMeleeLanding, HostGround State::MeleeLand / MeleeLandIdle; `melee_land_host`). The kick's own
+check (claude-zipkick, docs/log/claude-zipkick.md): HostKickCheck runs 0x1249e80 every kick frame before the step, with
+vf27 (TransitionDodgeToWall over the targeting's dodge-to-wall probes, `msm2/dodge_to_wall.h`; TransitionWallGrasp) and
+the windows 0x11a0420 / 0x119fb80 (`msm2/transition_window_air.h`); `kick_host`. Not hosted, named: HeroStateDodgeToWall
+(the request throws), melee moves (0xfbe2c0), targets, TM +0x138 / +0x148, the WAM attack query 0xfc7740 (the host's
+picker holds no move: 0xfc9d20 false).
+
+## Dodge to wall (static, 10-05)
+
+The swing kick's vf21 0x12565b0 arms targeting block +0x14d10 (+0x1503e, config +0x14ec0..+0x14ee4 all defaults; OnExit
+clears it). Each frame the targeting update 0x1151b60 evaluates the last frame's probes (0x114d8f0), arms the block
+when the hero moves at 3 m/s or more (0x1142eb0: the velocity's direction, range min(speed * 2 dt + 0.25, 2)), and
+issues 18 sweeps of 0.4 m (0x114a9b0: from 2, 1.65 and 1.35 m up, along the direction turned 0 / -10 / +10 deg, then
+0.75 m higher at 0 / -5 / +5); the late update 0x11520c0 turns their hits into candidates (0x114add0: solid, |n.y| <=
+0.6, its normal within 60 deg of against the probe, not across a gap) with 4 probes each (the wall at both sides 0.3 m apart, 0.8 m
+down, and a ray 2.4 m down 0.7 m out). A candidate passes when both side sweeps meet the wall within 0.5 m, the low
+sweep meets it more than 0.6 m below, and nothing is within 1.2 m below in front; the best by facing (0.99) and
+height (0.01) is the target 0x1148660 that TM +0xd0 0x11050c0 turns into HeroStateDodgeToWall (0xb244c70).
 
 ## What Los Santos must provide
 

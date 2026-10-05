@@ -306,7 +306,7 @@ struct HostSwingKick::Impl final : sk::Engine {
     void AttackEnd() override {}                      // STAND-IN: melee attack
     void HuntReset() override {}
     void ExitNotify(uint32_t) override {}
-    void ClearTargetingFlag() override {}
+    void ClearTargetingFlag() override {}  // HostZip::dodgeWallClear after exit() (Ported::kickFrame)
     void VerticalReset() override {}
     void ReleaseRootComp(uint32_t) override {}
 
@@ -360,7 +360,6 @@ void HostSwingKick::exit(const KickFrame& f, World& w) {
 }
 
 bool HostSwingKick::active() const { return m_->live; }
-bool HostSwingKick::transitionAllowed() const { return m_->time >= m_->tun->allowTransition; }
 bool HostSwingKick::damageWindow() const { return m_->time >= m_->tun->damageStart && m_->time < m_->tun->damageEnd; }
 float HostSwingKick::clipTime() const { return m_->time; }
 float HostSwingKick::rate() const { return m_->playRate; }
