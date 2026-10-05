@@ -156,8 +156,8 @@ struct Msm2FileSystem::Impl final : msm2::fs::FileSystemServices,Msm2MemoryDiagn
     uint32_t OpenIoFile(void*,const char* path) override {return io.openFile(path);}
     uint64_t IoFileBytes(void*,uint32_t file) override {return io.fileBytes(file);}
     uint64_t ReadMemory(void* queue,void* destination,uint32_t file,uint32_t offset,uint32_t bytes,uint32_t* status,
-                        uint8_t compressed) override {
-        return io.readMemory(queue,destination,file,offset,bytes,status,compressed);
+                        uint8_t kind) override {
+        return io.readMemory(queue,destination,file,offset,bytes,status,kind);
     }
     uint64_t ReadObject(void*,void*,uint32_t,const void*,uint32_t,uint32_t,uint32_t,uint32_t*) override {
         Required("IO-system object reads 32265b0/32265c0");

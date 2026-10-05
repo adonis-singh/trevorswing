@@ -142,8 +142,8 @@ uint64_t Msm2IoSystem::fileBytes(uint32_t file) {
     return impl_->files[file-1].bytes;
 }
 uint64_t Msm2IoSystem::readMemory(void* handle,void* destination,uint32_t file,uint32_t offset,uint32_t bytes,
-                                  uint32_t* status,uint8_t compressed) {
-    if(compressed)Required("the GDeflate read path of 3228070 (flag 1)");
+                                  uint32_t* status,uint8_t kind) {
+    if(kind>1)Required("an object read (3228070 kind "+std::to_string(kind)+")");
     if(!file)Required("a nonzero file id (3228070 reports 0x80000004)");
     std::lock_guard lock(impl_->mutex);
     if(status)*status=0;

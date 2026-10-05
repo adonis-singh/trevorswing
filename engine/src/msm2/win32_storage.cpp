@@ -41,7 +41,7 @@ void RegisterNxStorage(Msm2Win32& w,Msm2IoSystem& io) {
     w.setHook(0x3226630,[&io,&w](Win32Call& c){
         c.ret(io.openFile(w.hostPath(Utf16(reinterpret_cast<const char*>(c.arg(1)))).c_str()));});
     w.setHook(0x32265e0,[&io](Win32Call& c){c.ret(io.fileBytes(uint32_t(c.arg(1))));});  // 3228460(system, file)
-    // 32265a0(queue, destination, file, offset, bytes, status*, compressed) -> 3228070
+    // 32265a0(queue, destination, file, offset, bytes, status*, kind) -> 3228070
     w.setHook(0x32265a0,[&io](Win32Call& c){
         c.ret(io.readMemory(reinterpret_cast<void*>(c.arg(0)),reinterpret_cast<void*>(c.arg(1)),uint32_t(c.arg(2)),
                             uint32_t(c.arg(3)),uint32_t(c.arg(4)),reinterpret_cast<uint32_t*>(c.arg(5)),uint8_t(c.arg(6))));});
