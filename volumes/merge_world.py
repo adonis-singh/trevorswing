@@ -3,9 +3,11 @@ data/gta/ledgepaths, first and in their order, so downtown queries answer as bef
 run_world.sh (data/gta/world/<x>_<y>/) with its volumes and paths whose centre is in the tile, outside downtown and
 above SEA_BED.
 Writes data/gta/volumes/gta_swing_volumes_world{.npz,.tsvol,_stats.json} and
-data/gta/ledgepaths/gta_ledgepaths_world{.tslp,_stats.json}. Downtown's ledge path points come from its npz (float32).
+data/gta/ledgepaths/gta_ledgepaths_world{.tslp,_stats.json}. Downtown's volume and path records (and path points) are
+byte-identical to its own .tsvol and .tslp (checked; its npz holds the float64 points the .tslp was written from).
 """
 import json
+import struct
 from pathlib import Path
 
 import numpy as np
@@ -46,6 +48,17 @@ def paths_of(npz, ids):
     return out
 
 
+def check_downtown(world, own, n):
+    """The first n records of the world .tslp equal downtown's own .tslp: path records and points."""
+    def read(p):
+        b = Path(p).read_bytes()
+        h = struct.unpack_from("<8s7I12f3f6I2I", b, 0)
+        return np.frombuffer(b, gl.PATH_DTYPE, h[3], h[23]), np.frombuffer(b, "<f4", 6 * h[4], h[24]).reshape(-1, 6)
+    (a, p), (a0, p0) = read(world), read(own)
+    assert len(a0) == n and a[:n].tobytes() == a0.tobytes() and p[:len(p0)].tobytes() == p0.tobytes(), \
+        f"{world}: downtown's path records differ from {own}"
+
+
 def main():
     downtown = json.loads((D / "collision" / "index.json").read_text())["region_xy"]
     keys = ["transform", "half_extents", "center", "radius", "u0", "flags", "label"]
@@ -70,12 +83,16 @@ def main():
     np.savez_compressed(out.with_suffix(".npz"), **arrays)
     runtime.write(out.with_suffix(".tsvol"), arrays["transform"], arrays["half_extents"], arrays["flags"], arrays["label"])
     check = runtime.validate(out.with_suffix(".tsvol"), out.with_suffix(".npz"))
+    own = runtime.TsVol(D / "volumes" / "gta_swing_volumes_v1.tsvol")
+    assert runtime.TsVol(out.with_suffix(".tsvol")).rec[:own.n].tobytes() == own.rec.tobytes(), \
+        "downtown's volume records differ from gta_swing_volumes_v1.tsvol"
     stats = {"total": len(arrays["label"]), "per_tile": counts, "tsvol": check}
     Path(str(out) + "_stats.json").write_text(json.dumps(stats, indent=1))
     dat1 = gl.lf.dat1(gl.records(paths))
     lp = D / "ledgepaths" / "gta_ledgepaths_world.tslp"
     info = gl.write_tslp(lp, paths, dat1)
     info["validate"] = gl.validate(lp, paths)
+    check_downtown(lp, D / "ledgepaths" / "gta_ledgepaths.tslp", counts_lp["downtown"])
     (D / "ledgepaths" / "gta_ledgepaths_world_stats.json").write_text(
         json.dumps({"paths": len(paths), "per_tile": counts_lp, "tslp": info}, indent=1))
     print(json.dumps({"volumes": stats["total"], "tsvol": check, "ledgepaths": len(paths), "tslp": info}, indent=1))

@@ -518,10 +518,10 @@ def main():
     np.savez_compressed(OUT / "gta_ledgepaths.npz", label=lab, label_names=np.array(LABELS), npts=npts,
                         start=np.r_[0, np.cumsum(npts)[:-1]].astype(np.int64),
                         looping=np.array([p["looping"] for p in paths], np.uint8),
-                        length=np.array([p["length"] for p in paths], np.float32),
+                        length=np.array([p["length"] for p in paths], np.float64),
                         drop=np.array([p["drop"] for p in paths], np.float32),
-                        points_gta=np.array([q for p in paths for q in p["gta"]], np.float32).reshape(-1, 3),
-                        points_msm2=np.array([q for p in paths for q in p["msm2"]], np.float32).reshape(-1, 3))
+                        points_gta=np.array([q for p in paths for q in p["gta"]], np.float64).reshape(-1, 3),
+                        points_msm2=np.array([q for p in paths for q in p["msm2"]], np.float64).reshape(-1, 3))
     if sys.argv[1:] == ["npz"]:  # a whole-map tile (run_world.sh): merge_world.py writes the runtime file
         return
     recs = records(paths)
