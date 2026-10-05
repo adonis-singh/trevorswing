@@ -468,7 +468,7 @@ public:
         }
         if (downNext_ != DownNext::None) {
             if (place) placeCamera(s);
-            if (downNext_ == DownNext::Mount) groundRunLayer();
+            if (downNext_ == DownNext::Mount) groundRunLayer(place);
             downEnter(false);
             return true;
         }
@@ -487,7 +487,7 @@ public:
         if (groundMountReq_) {
             groundMountReq_ = false;
             if (place) placeCamera(s);
-            groundRunLayer();
+            groundRunLayer(place);
             sprintMountEnter();
             return true;
         }
@@ -2685,10 +2685,13 @@ private:
         return f;
     }
 
-    // STAND-IN for HeroStateRun's layer 0 while the ground is GTA's (not a hosted ground state). Run plays Move
-    // (0xdfaef7c8), the class the mount's clip pick reads (SprintMountPick::prev).
-    void groundRunLayer() {
-        if (!nativeGround_ && move_ != Move::Ground) anim_.heroGraph().Request(0xdfaef7c8, 0.0f);
+    // STAND-IN for HeroStateRun's layer 0 while the ground is GTA's (gtaGround: enterRequested from enter()) or the
+    // request came from a hosted non-ground state. Run plays Move (0xdfaef7c8), the class the mount's clip pick reads
+    // (SprintMountPick::prev). On GTA's ground it is requested even when the last hosted state was Idle or Run (move_
+    // Ground): the graph's layer 0 had emptied while GTA ran (handoff1-20261005-201946 air_tricks 8955: "no clip
+    // playing on layer 0" at a mount 46 frames after the hand-back).
+    void groundRunLayer(bool gtaGround) {
+        if (!nativeGround_ && (gtaGround || move_ != Move::Ground)) anim_.heroGraph().Request(0xdfaef7c8, 0.0f);
     }
 
     // The request frame: the air OnExit is not hosted; SprintMount's OnEnters and batches run this frame.
