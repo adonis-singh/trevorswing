@@ -1,5 +1,5 @@
 {
- "msm2": "data/recordings/dev/peter_slingshot",
+ "msm2": "data/recordings/dev/peter_slingshot_ref_1005",
  "pad": "harness/pads/testset/peter_slingshot.pad",
  "hero": "peter",
  "spot": {
@@ -16,7 +16,8 @@
  "weather": "EXTRASUNNY",
  "window": [
   0,
-  440
+  827
  ],
- "start_perch": true
+ "start_perch": true,
+ "msm2_source": "harness/present_reference.py take (video_present_map.json: every script row has its own image) replacing data/recordings/dev/peter_slingshot: hero states over its window's 13.024 s of game time equal; window 440 -> 827 rows (same game time; this take ran at ~60 fps); heading 322.8 -> 322.8: sbs_spot's for this perch with this take's perch tangent 127.191 (start facing heading + 10.791; was 322.8 + 10.770)"
 }

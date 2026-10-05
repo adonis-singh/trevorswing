@@ -38,6 +38,10 @@ the same perch with sbs_spot's formula, which keeps Trevor's start facing; it fa
 | high_swings_perch | dev/high_swings_ref_1005 | 809 | equal to 8.59 s (wall run where 1004-0159 swing-jumps; 0 of 5 takes matched, testset.1005-0709 wall-runs there too) | 420 -> 641 | 272.3 -> 272.7 |
 | swing_jump_chain_perch | dev/swing_jump_chain_ref_1005d | 1124 | equal to 9.32 s (best of 4 good takes, 7.3-9.3 s: the chain after a wall run is not reproducible) | 560 -> 878 | 254.0 -> 258.4 |
 | corners_turns_perch | dev/corners_turns_ref_1005c | 1103 | equal to 6.79 s on all 5 takes (Run after the roof landing where 1004-0159 SprintMounts; systematic at ~60 fps) | 600 -> 935 | 26.5 -> 31.9 |
+| peter_zip_wings_perch | dev/peter_zip_wings_ref_1005c | 870 | equal to 7.68 s (SwingJump -> JumpLand where the old take falls first; best of 2 good takes) | 340 -> 545 | 289.1 -> 287.6 |
+| peter_swing_launch_perch | dev/peter_swing_launch_ref_1005d | 579 | equal to 5.40 s (a brief Idle after the perch Run on all 3 good takes) | 360 -> 568 | 225.9 -> 226.1 |
+| peter_charge_jump_perch | dev/peter_charge_jump_ref_1005 | 1105 | equal | 470 -> 842 | 322.9 -> 322.8 |
+| peter_slingshot_perch | dev/peter_slingshot_ref_1005 | 1105 | equal | 440 -> 827 | 322.8 -> 322.8 |
 
 peter_fall_landing_perch: dev/peter_fall_answer_1004 had no pc_bil_check, so its heading was the older tangent +
 perch_takeoff_deg 73.14 (Trevor faced along the perch line, 89.9). With the new take's perch tangent sbs_spot orients the
