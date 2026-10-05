@@ -97,6 +97,7 @@ public:
     const msm2::animgraph::Graph& heroGraph() const { return swingAnim_->heroGraph(); }
     CrossGame& cross() { return cross_; }
     const Voice& voice() const { return voice_; }
+    const WebDrawer& webs() const { return *web_; }
 
 private:
     Seed seed(const float* velGta) const;

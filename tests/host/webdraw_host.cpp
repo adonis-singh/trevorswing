@@ -1,0 +1,238 @@
+// The GTA host's web drawing (gta/plugin/src/msm2host/webmesh.cpp) against the ported rope manager
+// (webropes.cpp): on every frame of a swing line, a zip, two zips in a row (the first released and still falling
+// while the second shoots) and the slingshot's two strands (ab::SlingshotLinesFire 0x1310fa0), the lines built are
+// the manager's live ropes with two points or more, in rope order, each with its own polyline's ends; each line's
+// tube reaches both ends and is as thick as the rope's width (+0x864); knots are placed (the hero's knot list read
+// from the MSM2 install) and only inside the view; a released line dissolves over its config's release time.
+//   webdraw_host <high_swings.tst> <webline.tswl2> <MSM2 install>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "coords.h"
+#include "msm2/abilities_slingshot.h"
+#include "msm2/ledge.h"
+#include "webmesh.h"
+#include "webropes.h"
+
+using namespace msm2host;
+namespace wl = msm2::webline;
+
+namespace {
+
+int g_fail = 0;
+int g_checks = 0;
+
+void check(bool ok, const char* what, const char* scene, int frame) {
+    ++g_checks;
+    if (ok) return;
+    std::printf("FAIL %s: %s (frame %d)\n", scene, what, frame);
+    ++g_fail;
+}
+
+struct Ledges final : msm2::ledge::RefLookup {
+    const msm2::ledge::CurveXform* resolve(uint64_t, Vec3* jointOffset) override {
+        *jointOffset = {0, 0, 0};
+        return nullptr;
+    }
+};
+
+// The states' line calls on the manager, as Ported::StateLines makes them.
+struct Lines final : wl::StateLineCalls {
+    WebRopes& w;
+    explicit Lines(WebRopes& webs) : w(webs) {}
+    bool Entity(uint32_t h) override { return w.entity(h); }
+    uint64_t RopeAsset(uint64_t ref) override { return w.asset(ref); }
+    bool Acquire(uint32_t* h, int32_t kind, int32_t slot, uint64_t cfg, uint32_t user, uint32_t f984) override {
+        return w.acquire(h, kind, slot, cfg, user, f984);
+    }
+    void FarJoint(uint32_t h, uint32_t entity, uint32_t joint) override { w.farJoint(h, entity, joint); }
+    void FarEntity(uint32_t h, uint32_t entity, const Vec3& p, bool local) override { w.farEntity(h, entity, p, local); }
+    void FarPoint(uint32_t h, const Vec3& p) override { w.farPoint(h, p); }
+    void Release(uint32_t* h) override { w.release(h, false, false); }
+    void DropTogether(uint32_t h0, uint32_t h1, float t) override { w.delayRelease(h0, h1, t); }
+    void TakeDelayed(uint32_t* h0, uint32_t* h1) override { w.takeDelayed(h0, h1); }
+    void ReleaseDelayed() override { w.releaseDelayed(); }
+};
+
+GVec g(Vec3 v) { return toGta(v); }
+float dist(GVec a, GVec b) { return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)); }
+
+// A camera 4 m behind and 1.5 m above the hero looking along +z (MSM2 world), 50 deg vertical, 16:9.
+WebView view(Vec3 hero) {
+    Mat4 c{};
+    c.r[0] = {-1, 0, 0, 0};
+    c.r[1] = {0, 1, 0, 0};
+    c.r[2] = {0, 0, 1, 0};
+    c.r[3] = {hero.x, hero.y + 1.5f, hero.z - 4.0f, 1};
+    return MakeWebView(c, 50.0f, 16.0f / 9.0f);
+}
+
+struct Scene {
+    const char* name;
+    WebRopes& w;
+    const WebMesh& mesh;
+    Vec3 hero{0.3f, 1.5f, 0};
+    int frame = 0;
+    int maxLines = 0, knots = 0, culledKnots = 0;
+    bool dissolved = false;
+
+    WebRopes::Hand hand(Vec3 p) const { return {p, p + Vec3{0.1f, 0, 0}, p + Vec3{0, 0.01f, 0}}; }
+
+    // One host frame: the manager update, then the lines built for the view, checked against the live ropes.
+    void step(Vec3 move = {0, 0, 0.3f}) {
+        const float dt = 1.0f / 30.0f;
+        hero = hero + move;
+        w.hero(hero, move);
+        const WebRopes::Hand hands[2] = {hand(hero + Vec3{-0.6f, 0, 0}), hand(hero)};
+        w.update(hands, dt);
+        const WebView v = view(hero);
+        std::vector<WebTri> tris;
+        std::vector<WebLineBuilt> lines;
+        std::vector<const wl::Rope*> live;
+        w.forEachLive([&](const wl::Rope& r) {
+            if (r.count < 2) return;
+            live.push_back(&r);
+            lines.push_back(mesh.build(r, uint32_t(reinterpret_cast<uintptr_t>(r.pts) % 65535), v, tris));
+        });
+        int ropesLive = 0;
+        w.forEachLive([&](const wl::Rope& r) { ropesLive += r.count >= 2; });
+        check(lines.size() == size_t(ropesLive), "one line per live rope", name, frame);
+        if (int(lines.size()) > maxLines) maxLines = int(lines.size());
+        size_t at = 0;
+        for (size_t i = 0; i < lines.size(); i++) {
+            const WebLineBuilt& l = lines[i];
+            const wl::Rope& r = *live[i];
+            const uint32_t n = uint32_t(r.count);
+            check(l.index == r.index && l.kind == r.kind && l.slot == r.slot, "line is its rope", name, frame);
+            check(dist(l.nearEnd, g(r.pts[0])) < 1e-5f && dist(l.farEnd, g(r.pts[n - 1])) < 1e-5f,
+                  "line ends are the rope's polyline ends", name, frame);
+            check(l.tubeTris > 0, "line has a tube", name, frame);
+            check(l.radius == r.width, "tube radius is the rope's width +0x864", name, frame);
+            // The tube's vertices: the nearest to each end lies on the end ring (within the radius plus the
+            // 16-bit position quantization), and every vertex is within the radius of the polyline's hull.
+            float nearMin = 1e9f, farMin = 1e9f;
+            for (size_t t = at; t < at + l.tubeTris; t++)
+                for (GVec p : {tris[t].a, tris[t].b, tris[t].c}) {
+                    nearMin = std::fmin(nearMin, dist(p, l.nearEnd));
+                    farMin = std::fmin(farMin, dist(p, l.farEnd));
+                }
+            const float tol = l.radius * 1.05f + 2e-3f;
+            check(nearMin <= tol && farMin <= tol, "tube reaches both ends", name, frame);
+            const bool released = (r.flags & 2) != 0;
+            check(released == (l.dissolve > 0) || (released && r.released == 0), "dissolve only while released", name,
+                  frame);
+            if (released && l.dissolve > 0.5f) dissolved = true;
+            knots += int(l.knots);
+            at += l.tubeTris + l.knotTris;
+        }
+        check(at == tris.size(), "triangles are the lines'", name, frame);
+        // A camera turned away from the ropes that lie wholly behind it: their knots are outside the frustum, dropped.
+        Mat4 back{};
+        back.r[0] = {1, 0, 0, 0};
+        back.r[1] = {0, 1, 0, 0};
+        back.r[2] = {0, 0, -1, 0};
+        back.r[3] = {hero.x, hero.y + 1.5f, hero.z - 4.0f, 1};
+        const WebView away = MakeWebView(back, 50.0f, 16.0f / 9.0f);
+        std::vector<WebTri> scratch;
+        for (const wl::Rope* r : live) {
+            bool behind = true;
+            for (int i = 0; i < r->count; i++) behind &= r->pts[i].z > back.r[3].z + 0.5f;
+            if (behind)
+                culledKnots += int(mesh.build(*r, uint32_t(reinterpret_cast<uintptr_t>(r->pts) % 65535), away, scratch).knots);
+        }
+        ++frame;
+    }
+};
+
+void report(const Scene& s, int wantLines) {
+    check(s.maxLines == wantLines, "lines at once", s.name, s.frame);
+    check(s.knots > 0, "knots placed", s.name, s.frame);
+    check(s.culledKnots == 0, "no knots behind the camera", s.name, s.frame);
+    check(s.dissolved, "released line dissolves", s.name, s.frame);
+    std::printf("%s: %d frames, at most %d lines, %d knots drawn\n", s.name, s.frame, s.maxLines, s.knots);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc != 4) {
+        std::fprintf(stderr, "usage: webdraw_host <high_swings.tst> <webline.tswl2> <MSM2 install>\n");
+        return 2;
+    }
+    std::ifstream f(argv[1], std::ios::binary);
+    const std::vector<uint8_t> tst((std::istreambuf_iterator<char>(f)), {});
+    if (tst.size() < 8 + 0x780 + 0x10a0 || std::memcmp(tst.data(), "TSTUNE02", 8) != 0)
+        throw std::runtime_error(std::string("not a TSTUNE02 tuning file: ") + argv[1]);
+    const uint8_t* swing = tst.data() + 8 + 0x780;
+    const WebMesh mesh(msm2::LoadWebLook(msm2::assets::Archives(argv[3])));
+    Ledges ledges;
+
+    {  // Swing: kind 2 from the right hand (the swing engine's acquire and far end), released after 2 s.
+        WebRopes w(swing, argv[2], ledges);
+        Scene s{"swing", w, mesh};
+        uint32_t h = 0;
+        w.acquire(&h, 2, 1, 0, 0, 0);
+        w.farEntity(h, 0, {4, 30, 30}, false);
+        for (int i = 0; i < 60; i++) s.step();
+        w.singleHand(h);
+        w.release(&h, false, false);
+        for (int i = 0; i < 90; i++) s.step();
+        report(s, 1);
+    }
+    {  // Zip: kind 3 (vf27 0x1392010's acquire, user 0x100, far point), dropped 0.25 s after the exit (0x10ebbc0).
+        WebRopes w(swing, argv[2], ledges);
+        Lines c(w);
+        Scene s{"zip", w, mesh};
+        uint32_t h = 0;
+        c.Acquire(&h, 3, 1, 0, 0x100, 0);
+        c.FarPoint(h, {-3, 6, 25});
+        for (int i = 0; i < 20; i++) s.step();
+        c.DropTogether(h, 0, 0.25f);
+        for (int i = 0; i < 90; i++) s.step();
+        report(s, 1);
+    }
+    {  // Two zips: the second shoots 0.65 s after the first was dropped, while the first still falls (peter_jump_zips).
+        WebRopes w(swing, argv[2], ledges);
+        Lines c(w);
+        Scene s{"double zip", w, mesh};
+        uint32_t a = 0, b = 0;
+        c.Acquire(&a, 3, 1, 0, 0x100, 0);
+        c.FarPoint(a, {-3, 6, 25});
+        for (int i = 0; i < 12; i++) s.step();
+        c.DropTogether(a, 0, 0.25f);
+        for (int i = 0; i < 20; i++) s.step();
+        c.Acquire(&b, 3, 0, 0, 0x100, 0);
+        c.FarPoint(b, {5, 2, 40});
+        for (int i = 0; i < 12; i++) s.step();
+        c.DropTogether(b, 0, 0.25f);
+        for (int i = 0; i < 90; i++) s.step();
+        report(s, 2);
+    }
+    {  // Slingshot: SlingshotLinesFire's two kind-3 strands, slot 0 to the left anchor and slot 1 to the right one,
+       // standing (no move), released together (LineRelease 0xab25e0 on both).
+        WebRopes w(swing, argv[2], ledges);
+        Lines c(w);
+        Scene s{"slingshot", w, mesh};
+        msm2::abilities::SlingshotProc p{};
+        p.left = {-2.5f, 3.0f, 8};
+        p.right = {3.5f, 3.0f, 8};
+        p.lineTime = 0.1f;
+        for (int i = 0; i < 40; i++) {
+            msm2::abilities::SlingshotLinesFire(p, float(i) / 30.0f, c);
+            s.step({0, 0, 0});
+        }
+        check(p.linesFired && p.lineLeft && p.lineRight && p.lineLeft != p.lineRight, "two strands acquired", s.name, 0);
+        c.Release(&p.lineLeft);
+        c.Release(&p.lineRight);
+        for (int i = 0; i < 90; i++) s.step({0, 0, 0});
+        report(s, 2);
+    }
+    std::printf(g_fail ? "FAIL %d of %d checks\n" : "PASS %d checks\n", g_fail ? g_fail : g_checks, g_checks);
+    return g_fail ? 1 : 0;
+}

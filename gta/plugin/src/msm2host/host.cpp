@@ -358,11 +358,7 @@ void Host::tick() {
     {
         GameMxcsr game;
         o.webs->update(hands, dt);
-        web_->beginFrame();
-        // MSM2 seeds a rope's knots with its tube instance's address % 65535; the host's per-rope object is the points.
-        o.webs->forEach([&](const Vec3* points, uint32_t count) {
-            web_->draw(points, count, uint32_t(reinterpret_cast<uintptr_t>(points) % 65535), cp);
-        });
+        web_->draw(*o.webs, MakeWebView(o.camera, o.cameraFov, GRAPHICS::GET_ASPECT_RATIO(false)));
     }
     airPrev_ = !o.grounded;
     if (o.grounded) exit("grounded");

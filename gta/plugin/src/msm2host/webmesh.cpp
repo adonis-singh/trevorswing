@@ -1,0 +1,109 @@
+#include "webmesh.h"
+
+#include <cmath>
+#include <cstring>
+#include <utility>
+
+#include "msm2/webmesh_tube.h"
+
+namespace msm2host {
+
+namespace wl = msm2::webline;
+
+namespace {
+
+struct Vert {
+    GVec p, n;
+};
+
+// The 16-byte MSM2 vertex (webmesh_tube.h): i16 x, y, z at +0; the normal's 10-bit hemisphere code at +8 (x bits 0-9,
+// y 10-19, z sign bit 31), decoded as web.vert does; xf: the knot's transform (rows, translation in row 3).
+Vert decode(const uint8_t* v, Vec3 center, float scale, const Mat4* xf) {
+    int16_t q[3];
+    uint32_t w;
+    std::memcpy(q, v, 6);
+    std::memcpy(&w, v + 8, 4);
+    const float nx = float(w & 1023u) * 0.000977517105638980865478515625f * 2.8284270763397216796875f - 1.41421353816986083984375f;
+    const float ny = float((w >> 10) & 1023u) * 0.000977517105638980865478515625f * 2.8284270763397216796875f - 1.41421353816986083984375f;
+    const float d = nx * nx + ny * ny, k = std::sqrt(1.0f - d * 0.25f), nz = std::fabs(1.0f - d * 0.5f);
+    Vec3 p{center.x + q[0] * scale, center.y + q[1] * scale, center.z + q[2] * scale};
+    Vec3 n{k * nx, k * ny, (w >> 31) ? nz : -nz};
+    if (xf) {
+        const msm2::Vec4* r = xf->r;
+        p = {p.x * r[0].x + p.y * r[1].x + p.z * r[2].x + r[3].x, p.x * r[0].y + p.y * r[1].y + p.z * r[2].y + r[3].y,
+             p.x * r[0].z + p.y * r[1].z + p.z * r[2].z + r[3].z};
+        n = {n.x * r[0].x + n.y * r[1].x + n.z * r[2].x, n.x * r[0].y + n.y * r[1].y + n.z * r[2].y,
+             n.x * r[0].z + n.y * r[1].z + n.z * r[2].z};
+    }
+    return {toGta(p), toGta(n)};
+}
+
+GVec sub(GVec a, GVec b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+float dot(GVec a, GVec b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+GVec cross(GVec a, GVec b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+
+// Triangles of an indexed mesh, each wound to face the way its vertex normals point.
+uint32_t mesh(const uint8_t* verts, const uint16_t* idx, size_t n, Vec3 center, float scale, const Mat4* xf, float dissolve,
+              std::vector<WebTri>& out) {
+    for (size_t i = 0; i + 2 < n; i += 3) {
+        Vert a = decode(verts + 16 * size_t(idx[i]), center, scale, xf);
+        Vert b = decode(verts + 16 * size_t(idx[i + 1]), center, scale, xf);
+        Vert c = decode(verts + 16 * size_t(idx[i + 2]), center, scale, xf);
+        const GVec fn = cross(sub(b.p, a.p), sub(c.p, a.p));
+        if (dot(fn, {a.n.x + b.n.x + c.n.x, a.n.y + b.n.y + c.n.y, a.n.z + b.n.z + c.n.z}) < 0) std::swap(b, c);
+        out.push_back({a.p, b.p, c.p, dissolve});
+    }
+    return uint32_t(n / 3);
+}
+
+std::array<float, 4> plane(Vec3 n, Vec3 at) { return {n.x, n.y, n.z, -(n.x * at.x + n.y * at.y + n.z * at.z)}; }
+
+}  // namespace
+
+WebView MakeWebView(const Mat4& camera, float fovDeg, float aspect) {
+    auto row = [&](int i) { return Vec3{camera.r[i].x, camera.r[i].y, camera.r[i].z}; };
+    auto unit = [](Vec3 v) {
+        const float k = 1.0f / std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+        return Vec3{v.x * k, v.y * k, v.z * k};
+    };
+    const Vec3 e = row(3), f = unit(row(2)), u = unit(row(1)), x = unit(row(0));
+    const float hv = 0.5f * fovDeg * kDeg, hh = std::atan(std::tan(hv) * aspect);
+    auto mix = [](Vec3 a, float s, Vec3 b, float t) { return Vec3{a.x * s + b.x * t, a.y * s + b.y * t, a.z * s + b.z * t}; };
+    // Near / far as GTA's scripted camera (0.15 m, 10 km); sides through the eye.
+    return {e,
+            {plane(f, mix(e, 1, f, 0.15f)), plane(mix(f, -1, {0, 0, 0}, 0), mix(e, 1, f, 10000.0f)),
+             plane(mix(f, std::sin(hh), x, std::cos(hh)), e), plane(mix(f, std::sin(hh), x, -std::cos(hh)), e),
+             plane(mix(f, std::sin(hv), u, std::cos(hv)), e), plane(mix(f, std::sin(hv), u, -std::cos(hv)), e)}};
+}
+
+WebLineBuilt WebMesh::build(const wl::Rope& r, uint32_t seed, const WebView& view, std::vector<WebTri>& tris) const {
+    const auto& cfg = *reinterpret_cast<const wl::RopeConfig*>(r.cfg);
+    const float dissolve = (r.flags & 2) ? msm2::Sat(r.released / cfg.release_time) : 0.0f;
+    const uint32_t n = uint32_t(r.count) < 128u ? uint32_t(r.count) : 128u;
+    WebLineBuilt line{r.index, r.kind, r.slot, r.flags, n, toGta(r.pts[0]), toGta(r.pts[n - 1]), r.width, dissolve, 0, 0, 0};
+    const bool linear = r.fixed_count != 0;
+    const msm2::SplineTube t = msm2::BuildRopeTube(r.pts, n, r.width, r.f870, linear);
+    if (t.rings == 0) return line;
+    line.tubeTris = mesh(t.verts.data(), t.idx.data(), t.idx.size(), t.center, t.scale, nullptr, dissolve, tris);
+
+    msm2::RopeKnots k;
+    static_assert(sizeof k.flags + 9 * sizeof(float) == offsetof(msm2::RopeKnots, models));
+    k.flags = uint32_t(r.f878);
+    std::memcpy(&k.minInterval, r.copied, sizeof r.copied);
+    const msm2::RopeKnots list = look_.knots();
+    k.models = list.models;
+    k.weights = list.weights;
+    k.scales = list.scales;
+    std::vector<std::array<float, 4>> spheres;
+    for (const msm2::assets::Model& m : look_.knotModels) spheres.push_back(m.boundsSphere);
+    const msm2::RopeKnotView kv{spheres, view.planes};
+    for (const msm2::RopeKnot& knot : msm2::BuildRopeKnots(r.pts, n, linear, k, seed, view.eye, &kv)) {
+        ++line.knots;
+        for (const msm2::assets::ModelMesh& m : look_.knotModels[knot.model].meshes)
+            line.knotTris += mesh(m.verts.data(), m.idx.data(), m.idx.size(), {0, 0, 0}, m.positionScale, &knot.transform,
+                                  dissolve, tris);
+    }
+    return line;
+}
+
+}  // namespace msm2host
