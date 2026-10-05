@@ -313,7 +313,9 @@ static_assert(offsetof(SwingLocal, stateFlags) == 0xe8 && offsetof(SwingLocal, m
 
 // HeroTransitionManager (vtable 0x542ebe0, 0xbc0 bytes): fields read or written by the swing transitions.
 struct TransitionManager {
-  uint8_t pad0[0xa0];
+  uint8_t pad0[0x84];
+  uint8_t f84;       // +0x84 bit 2: TM +0x298 refuses AimModeIdle
+  uint8_t pad85[0xa0 - 0x85];
   double stateTime;  // +0xa0 actor time of the last state change (TransitionSwing: p.minAge)
   uint8_t pada8[0x6f0 - 0xa8];
   Vec3 up;           // +0x6f0 hero up axis
@@ -341,8 +343,8 @@ struct TransitionManager {
   float f7e8;        // +0x7e8 TransitionJumpDownFromLedge: negative with +0x7ff bit 0 keeps the first anim
   uint8_t pad7ec[0x7ff - 0x7ec];
   uint8_t f7ff;      // +0x7ff bit 2: TransitionSwingJump blend 0.1 instead of 0.25
-  uint8_t f800;      // +0x800 bit 0: 0x1138820
-  uint8_t pad801;
+  uint8_t f800;      // +0x800 bit 0: 0x1138820; bit 1: TM +0x298 refuses AimModeIdle
+  uint8_t f801;      // +0x801 bit 4: TM +0x298 refuses AimModeIdle
   uint8_t f802;      // +0x802 bit 5: 0x1138d20 (swing held in assist mode); bit 6: free-run launch from the ground
   uint8_t f803;      // +0x803 bit 0: swing start blocked
   uint8_t pad804[0x844 - 0x804];
@@ -373,7 +375,8 @@ struct TransitionManager {
   double retryTime;  // +0xba0 now + 0.35 after a failed start
   uint8_t padba8[0xbc0 - 0xba8];
 };
-static_assert(offsetof(TransitionManager, stateTime) == 0xa0 && offsetof(TransitionManager, facing) == 0x700 &&
+static_assert(offsetof(TransitionManager, f84) == 0x84 && offsetof(TransitionManager, f801) == 0x801 &&
+              offsetof(TransitionManager, stateTime) == 0xa0 && offsetof(TransitionManager, facing) == 0x700 &&
               offsetof(TransitionManager, up) == 0x6f0 && offsetof(TransitionManager, pos) == 0x710 &&
               offsetof(TransitionManager, f7e8) == 0x7e8 && offsetof(TransitionManager, fa98) == 0xa98 &&
               offsetof(TransitionManager, fad8) == 0xad8 &&
