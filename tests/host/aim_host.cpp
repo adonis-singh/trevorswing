@@ -1,0 +1,130 @@
+// GTA host aim mode through the whole traversal (msm2host::makePorted, Phase 1) on a flat floor: HeroAimManagerLocal's
+// update 0x104c100 (HostAimManager) sets the aim type once LT has been held longer than its 0.11 s threshold, and the
+// readers of [cache+0x128] +0x68 take it: JumpLandIdle's transition window takes AnimTransition's AimIdle slot (TM
+// +0x298 0x110f3c0) into HeroStateAimModeIdle (HostGround), whose vf20 0x1357600 reaches TransitionWebZip(2) ->
+// TransitionSlingshot (kAimMode and kJump down) or, with LT let go, whose vf21 0x1357640 asks TransitionIdle once the
+// aim type has been 0 for over 1 s. Frames at 30 Hz.
+//   aim_slingshot: a fall from 40 m with the stick released (gta_fall_landing's): JumpLandIdle; LT from the landing's
+//                  next frame; A with LT 10 frames into AimModeIdle: HeroStateSlingshotPlant.
+//   aim_release:   the same with LT let go 10 frames into AimModeIdle: AimModeIdle -> Idle after 1 s, the hand-back.
+// Checked: no host query throws; the states in that order, no hand-back before the expected one; AimModeIdle plays a
+// graph class; the hero stays upright on the floor in the ground states.
+// Usage: aim_host <high_swings.tst> <data/anim/graph>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "ported.h"
+#include "recording.h"
+#include "swing_anim_graph.h"
+#include "traversal.h"
+
+using namespace msm2host;
+
+namespace {
+
+// The half space y < 0 (run_host's floor).
+class Floor final : public World {
+public:
+  void gather(Vec3, float, std::vector<Volume>&) override {}
+  bool ray(Vec3 a, Vec3 b, RayHit& hit) override { return sweep(a, b, 0.0f, hit); }
+  bool sweep(Vec3 a, Vec3 b, float r, RayHit& hit) override {
+    if (!(a.y >= r) || !(b.y <= r) || a.y == b.y) return false;
+    const float t = (a.y - r) / (a.y - b.y);
+    hit = {};
+    hit.pos = {a.x + t * (b.x - a.x), 0.0f, a.z + t * (b.z - a.z)};
+    hit.normal = {0.0f, 1.0f, 0.0f};
+    hit.dist = t * std::sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y) + (b.z - a.z) * (b.z - a.z));
+    return true;
+  }
+  bool capsuleCast(Vec3 a, Vec3 b, float r, Vec3 move, RayHit& hit) override {
+    const Vec3 low = a.y < b.y ? a : b;
+    const float gap = low.y - r;
+    if (gap < -1e-5f || (gap > 0.0f ? !(move.y < -gap) : !(move.y < 0.0f))) return false;
+    const float s = gap > 0.0f ? gap / -move.y : 0.0f;
+    hit = {};
+    hit.pos = {low.x + s * move.x, 0.0f, low.z + s * move.z};
+    hit.normal = {0.0f, 1.0f, 0.0f};
+    hit.dist = s * std::sqrt(move.x * move.x + move.y * move.y + move.z * move.z);
+    return true;
+  }
+  void overlap(Vec3 c, float r, std::vector<RayHit>& out) override {
+    out.clear();
+    if (!(c.y < r)) return;
+    RayHit h{};
+    h.pos = {c.x, 0.0f, c.z};
+    h.normal = {0.0f, 1.0f, 0.0f};
+    h.dist = std::fmax(c.y, 0.0f);
+    out.push_back(h);
+  }
+  Mat4 entityTransform(int) override { std::abort(); }
+  void spheres(Vec3, float, std::vector<const tsvol::Record*>&) override {}
+};
+
+const Mat4 kCamera = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 2, -4, 1}}};
+
+[[noreturn]] void fail(const char* scenario, int frame, const std::string& msg) {
+  std::fprintf(stderr, "%s frame %d: %s\n", scenario, frame, msg.c_str());
+  std::abort();
+}
+
+void scenario(const char* name, bool sling, const char* tuning, const char* graph) {
+  Floor floor;
+  GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
+  auto traversal = makePorted(tuning, anim);
+  Seed seed{{0, kPedOrigin + 40.0f, 0}, {0, 0, 8}, {0, 0, 1}, kCamera, 0.0f, 0.0f, {}};
+  traversal->enter(seed, floor);
+  Observed observed{seed.pos, seed.vel};
+  int landed = -1, aimed = -1, after = -1, back = -1;
+  std::string sequence, last;
+  uint32_t aimClass = 0;
+  const char* expect = sling ? "slingshot" : "idle";
+  Output out{};
+  for (int f = 0; f < 600 && after < 0; ++f) {
+    Pad pad;
+    if (landed >= 0 && (sling || aimed < 0 || f < aimed + 10)) pad.lt = 1.0f;
+    if (sling && aimed >= 0 && f >= aimed + 10) pad.buttons = Pad::A;
+    out = traversal->step(1.0f / 30.0f, pad, observed, floor);
+    observed = {out.pos, out.vel};
+    if (last != out.state) {
+      last = out.state;
+      sequence += (sequence.empty() ? "" : " ") + last + "@" + std::to_string(f);
+    }
+    if (out.cancelled) fail(name, f, "cancelled: " + sequence);
+    if (landed < 0 && last == "jump_land_idle") landed = f;
+    if (aimed < 0 && last == "aim_mode_idle") {
+      if (landed < 0) fail(name, f, "AimModeIdle before the landing: " + sequence);
+      aimed = f;
+      const auto* c = anim.heroGraph().Current(0);
+      if (!c) fail(name, f, "AimModeIdle plays no graph class");
+      aimClass = c->cls->hash();
+    }
+    if (out.anim.move == Move::Ground && !(out.up.y > 0.999f && std::fabs(out.pos.y - kPedOrigin) < 0.01f))
+      fail(name, f, "ground state off the floor: " + sequence);
+    if (out.grounded) {
+      if (sling) fail(name, f, "handed back: " + sequence);
+      back = f;
+    }
+    if (aimed >= 0 && last == expect && (sling || back >= 0)) after = f;
+  }
+  if (landed < 0 || aimed < 0 || after < 0) fail(name, -1, "states: " + sequence);
+  if (!sling && last != "idle") fail(name, back, "hand-back from " + last + ": " + sequence);
+  std::printf("%s: %s; AimModeIdle class %08x\n", name, sequence.c_str(), aimClass);
+  std::fflush(stdout);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc != 3) {
+    std::fprintf(stderr, "usage: aim_host <high_swings.tst> <data/anim/graph>\n");
+    return 2;
+  }
+  ts::set_game_mxcsr();
+  scenario("aim_slingshot", true, argv[1], argv[2]);
+  scenario("aim_release", false, argv[1], argv[2]);
+  return 0;
+}

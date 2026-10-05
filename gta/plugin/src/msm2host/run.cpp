@@ -535,7 +535,7 @@ struct HostRun::Impl::DriverEnv final : st::RunLifeEnv, st::RunTransitionsEnv, s
     bool TransitionIdle(uint8_t flag, uint32_t anim, const Vec3* dir, float blend) override {
         return m.exit(st::RunNext::kOther, m.h->idle(flag, anim, dir, blend));
     }
-    bool Alerted() override { return false; }
+    bool Alerted() override { return m.f->aimType != 0; }  // [cache+0x128] +0x68
     bool CombatStance() override { return false; }
     Vec3 MoverFacing() override { return m.mv().facing; }
     float LookYaw() override { return m.f->aim->yaw(); }
@@ -697,7 +697,7 @@ struct HostRun::Impl::LandCheckEnv final : st::JumpLandCheckEnv {
     bool Ready() override { return base.Ready(); }
     float TimeInState() override { return base.TimeInState(); }
     Vec3 MoverVelocity() override { return st::MoverVelocity(m.smv(), false); }
-    bool Lock128() override { return false; }  // no alert object
+    bool Lock128() override { return m.f->aimType != 0; }  // [cache+0x128] +0x68
     bool DriverVf37() override { return st::RunPastStopEnd(m.d, base); }
     bool Jump() override {
         LandJumpEnv env(m);

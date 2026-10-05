@@ -14,6 +14,7 @@
 #include "msm2/anim_initanim.h"
 #include "msm2/animgraph.h"
 #include "msm2/mover.h"
+#include "msm2/state_aim_mode_idle.h"
 #include "msm2/state_idle_charge_jump.h"
 #include "msm2/state_run_request.h"
 #include "ported.h"
@@ -31,6 +32,11 @@ constexpr float kStickMin = FloatFromBits(0x3ca3d70a);  // 0x99c1820, 0.02
 // HeroStateIdle's .data look limits, image values: 0x99c191c 30 deg, 0x99c1918 65 deg.
 constexpr st::IdleGlobals kIdleGlobals{FloatFromBits(0x3f060a92), FloatFromBits(0x3f91361e)};
 constexpr uint32_t kIdleTypeId = 0x8099d5a6;  // u32 global 0xb25044c, as falls_landings' idle_denter data has it
+// u32 global 0xb24edbc (HeroStateAimModeIdle's data), as peter_slingshot's idle_denter data at its entry has it.
+constexpr uint32_t kAimModeIdleTypeId = 0xc709d38d;
+// .data 0x9f97430, the game time scale (MSM2's slow motion): 1 on the host, as camera_world's; with the state's own
+// +0x18 scale 1 (no hosted writer) AimModeIdle's batch 0x13570e0 sets the graph rate 1.
+constexpr float kGameTimeScale = 1.0f, kStateTimeScale = 1.0f;
 constexpr uint32_t kAllowRun = 0x1f2f2bea;    // AllowRunTransitionEvent
 constexpr uint32_t kEnableIntros = 0x8e660680;  // its EnableIntros (+0x138)
 // HeroFlavorAnimFidgetData as vf29 reads it (+8 FidgetIntervalMin .. +0x14 LongFidgetIntervalMax): the class defaults
@@ -57,6 +63,9 @@ struct HostGround::Impl {
     // The charged processor extends the same Idle image, within JumpLandIdle's larger storage.
     st::IdleChargeJumpProc& chargeP = *reinterpret_cast<st::IdleChargeJumpProc*>(&landP);
     static_assert(sizeof(st::IdleChargeJumpProc) <= sizeof(st::JumpLandIdleProc));
+    // AimModeIdle's driver extends the Idle driver image (its processor is Idle's).
+    st::AimModeIdleDriver& aimD = *reinterpret_cast<st::AimModeIdleDriver*>(&landD);
+    static_assert(sizeof(st::AimModeIdleDriver) <= sizeof(st::JumpLandIdleDriver));
     st::RollLandDriver rollD{};
     uint32_t procFlags = 0;
     uint8_t rollCamera[0x90]{}, rollCombat[0x750]{};
@@ -96,7 +105,8 @@ struct HostGround::Impl {
     float now() const { return float(f->now); }
 
     RunFrame runFrame() const {
-        return {f->now, f->dt, f->frameDt, f->camera, f->tm, f->input, f->inputHost, f->aim, f->tracker, f->lock};
+        return {f->now, f->dt, f->frameDt, f->camera, f->tm, f->input, f->inputHost, f->aim, f->tracker, f->lock,
+                f->aimType};
     }
     const ag::Instance& probe(uint32_t h) const { return *probes.at(h).in; }
 
@@ -110,6 +120,8 @@ struct HostGround::Impl {
     struct ChargeEnv;
     struct RollProcEnv;
     struct RollEnv;
+    struct AimProcEnv;
+    struct AimDriverEnv;
 
     void idleEnter(const st::IdleData& data, uint32_t cls);
     void idleExit();
@@ -123,7 +135,8 @@ struct HostGround::Impl {
 };
 
 // TransitionIdle, TransitionRun and PathBlockedStop on the host TM: a request for Idle or Run becomes `next`.
-struct HostGround::Impl::Requests final : st::TransitionIdleEnv, st::TransitionRunEnv, st::PathBlockedEnv {
+struct HostGround::Impl::Requests final : st::TransitionIdleEnv, st::TransitionRunEnv, st::PathBlockedEnv,
+                                           st::TmAimIdleEnv {
     Impl& m;
     explicit Requests(Impl& i) : m(i) {}
 
@@ -134,11 +147,23 @@ struct HostGround::Impl::Requests final : st::TransitionIdleEnv, st::TransitionR
         return run({mode, false, false, false, 0xccf0abb4, 0xbc424c14, 0x6c5e4010, 0.0f, false, 0, 0.0f});
     }
     bool blockedStop(bool stick, const Vec3* dir) { return st::PathBlockedStop(m.tm(), stick, dir, kStickMin, *this); }
+    // TM +0x298 0x110f3c0(anim, force): HeroStateAimModeIdle.
+    bool aimIdle(uint32_t anim, bool force) {
+        return st::TransitionAimModeIdle(m.tm(), m.f->aimType, anim, force, kStickMin, kAimModeIdleTypeId, *this);
+    }
+    // The state machine's request stamps the base data with the actor: +0x05 its position, +0x22 the packed yaw of
+    // its forward (falls_landings idle_denter: 4 of 4 entries).
+    void stamp(st::IdleData& d) const {
+        const Mat4& a = m.hm.actor;
+        const Vec3 pos{a.r[3].x, a.r[3].y, a.r[3].z};
+        std::memcpy(d.base05, &pos, 12);
+        d.base05[0x22 - 5] = msm2::YawToByte({a.r[2].x, a.r[2].y, a.r[2].z});
+    }
 
     // TransitionIdleEnv
     bool TmA0(uint32_t) override { return false; }        // TM +0x2a0: no emote on the host
-    bool Alerted() override { return false; }              // no [cache+0x128] alert object on the host
-    bool TmA298(uint32_t, bool) override { return false; }  // TM +0x298 likewise
+    bool Alerted() override { return m.f->aimType != 0; }  // [cache+0x128] +0x68
+    bool TmA298(uint32_t anim, bool force) override { return aimIdle(anim, force); }
     bool Gate() override { return sf(kStickMin) < sf(m.tm().f7d4) && StickGate({}); }  // 0x1138320: the stick pushed
     float TrackerCharge() override { return m.f->tracker->charge; }
     bool InChargeJump() override { return m.state == State::IdleChargeJump; }
@@ -146,17 +171,23 @@ struct HostGround::Impl::Requests final : st::TransitionIdleEnv, st::TransitionR
     bool HasGoto() override { return false; }
     uint8_t GotoStance() override { unhosted("goto stance without a goto driver"); }
     bool GotoDone() override { unhosted("goto without a goto driver"); }
-    // The state machine's request stamps the base data with the actor: +0x05 its position, +0x22 the packed yaw of
-    // its forward (falls_landings idle_denter: 4 of 4 entries).
     bool Request(uint32_t cls, const st::IdleData& data) override {
         if (cls != st::kIdleClass && cls != st::kIdleChargeJumpClass) return false;  // AlertedIdle needs combat
         st::IdleData d = data;
-        const Mat4& a = m.hm.actor;
-        const Vec3 pos{a.r[3].x, a.r[3].y, a.r[3].z};
-        std::memcpy(d.base05, &pos, 12);
-        d.base05[0x22 - 5] = msm2::YawToByte({a.r[2].x, a.r[2].y, a.r[2].z});
+        stamp(d);
         m.next = d;
         m.nextIdleClass = cls;
+        return true;
+    }
+
+    // TmAimIdleEnv
+    bool CombatBlocks() override { return false; }  // [cache+0xd0] 0x115bac0: no combat action on the host
+    bool InAimModeIdle() override { return m.state == State::AimModeIdle; }
+    bool Request(const st::IdleData& data) override {
+        st::IdleData d = data;
+        stamp(d);
+        m.next = d;
+        m.nextIdleClass = st::kAimModeIdleClass;
         return true;
     }
 
@@ -321,7 +352,9 @@ struct HostGround::Impl::ProcEnv final : st::IdleProcEnv {
 
     float Vf24(const Vec3& dir) override { return st::IdleProcFacingAngle(dir, *this); }
     uint32_t Vf25(int32_t mode) override;
-    float Vf26(int32_t) override { return st::IdleProcBlend(m.p); }
+    float Vf26(int32_t mode) override {
+        return m.state == State::AimModeIdle ? st::AimModeIdleProcBlend(mode, kGameTimeScale) : st::IdleProcBlend(m.p);
+    }
     void Vf27(float start) override { st::IdleProcPlay(m.p, start, *this); }
     void Vf28() override;
     void Vf29(float* a, float* b, float* c, float* d) override { st::IdleProcTimes(a, b, c, d, *this); }
@@ -415,6 +448,7 @@ struct HostGround::Impl::DriverEnv final : st::IdleDriverEnv {
             case 0xc8: return m.h->roll(0.2f);
             case 0x6b8: return m.h->beamMove(0);
             case 0x640: return m.h->wallEngage();
+            case 0x298: return req.aimIdle(0x1622dd14, false);
             default: return false;
         }
     }
@@ -428,12 +462,12 @@ struct HostGround::Impl::DriverEnv final : st::IdleDriverEnv {
         return req.idle({true, false, false, true, anim, nullptr, 1.0f, false, true, false, false, 0.0f, false});
     }
     bool TmStrafeStand(bool) override { return false; }
-    bool Alerted() override { return false; }
+    bool Alerted() override { return m.f->aimType != 0; }  // [cache+0x128] +0x68
     int32_t CombatStance() override { return 0; }   // no combat component [cache+0x2a8]
     bool HoldButton() override { return false; }    // no avoid list [cache+0x2c0]
     float ProcTimeInPhase() override { return m.graph.LayerTime(0); }
-    bool Vf20() override { return st::IdleDriverTransitions(*this); }
-    bool Vf21() override { return st::IdleDriverRunExit(m.d, m.p, *this); }
+    bool Vf20() override;
+    bool Vf21() override;
     bool Vf22() override;
     bool Vf23() override;
 };
@@ -508,7 +542,73 @@ bool HostGround::Impl::DriverEnv::Vf22() {
     return st::IdleChargeJumpStance(m.d, env);
 }
 
+// HeroStateAimModeIdle's processor overrides over Idle's.
+struct HostGround::Impl::AimProcEnv final : st::AimModeIdleProcEnv {
+    Impl& m;
+    ProcEnv& base;
+    AimProcEnv(Impl& i, ProcEnv& b) : m(i), base(b) {}
+    void IdleOnEnter(const st::IdleData& d) override { st::IdleProcOnEnter(m.p, d, base); }
+    void IdleOnExit() override { st::IdleProcOnExit(base); }
+    // HeroWeaponManager [cache+0xd0] +0x87c / +0x880 / +0x884 / +0x888: no hosted reader (camera mode select's weapon
+    // queries answer none).
+    void CombatSet888(uint8_t) override {}
+    void CombatAim(int32_t) override {}
+    void CombatAimEnd() override {}
+    bool HasGraph() override { return true; }
+    void SetGraphRate(float rate) override { m.graph.SetRate(rate, 0); }
+    bool Layer0Instance() override { return m.graph.LayerInstance(0); }
+    void InstFlag(uint32_t hash) override { m.graph.SetInstanceFlag(hash); }
+    bool HasCombat() override { return true; }
+    bool WeaponFiring() override { return false; }  // 0x115c720: no HeroWeaponStateFiring on the host hero
+    bool IsClip(uint32_t anim) override { return base.IsFidgetClip(anim); }  // 0x3258070(actor, anim, 1)
+};
+
+// HeroStateAimModeIdleLocal's overrides over Idle's driver.
+struct HostGround::Impl::AimDriverEnv final : st::AimModeIdleDriverEnv {
+    Impl& m;
+    DriverEnv& base;
+    Requests& req;
+    AimDriverEnv(Impl& i, DriverEnv& b, Requests& r) : m(i), base(b), req(r) {}
+    void IdleOnEnter(const st::IdleData& d) override { st::IdleDriverOnEnter(m.d, d, base); }
+    // [[cache+0xd0]+0x1c], the weapon manager's handle: only vf19 resolves it, and AimModeIdle's batches run no vf19.
+    uint32_t CombatHandle() override { return 0; }
+    void TargetTick() override {}  // 0xfc6450: nothing without the lock-on's [cache+0x208] +0x320
+    void IdleMotion(float) override { unhosted("AimModeIdle vf19 (its batches run no phase A)"); }
+    bool CombatResolve(uint32_t) override { unhosted("AimModeIdle vf19"); }
+    bool CombatAction() override { unhosted("AimModeIdle vf19"); }
+    bool ActionAims() override { unhosted("AimModeIdle vf19"); }
+    Vec3 Vf24() override { unhosted("AimModeIdle vf24 (vf19 only)"); }
+    void MessageSet(uint32_t hash, const void* v, uint32_t size) override { base.MessageSet(hash, v, size); }
+    bool WeaponReady() override { return true; }  // 0x115e000: no HeroWeaponStateFiring on the host hero
+    bool IdleTransitions() override { return st::IdleDriverTransitions(base); }
+    bool TmRun() override { return req.runRequest(2); }
+    int32_t AimType() override { return m.f->aimType; }
+    float TimeInState() override { return base.TimeInState(); }
+    int32_t CombatStance() override { return base.CombatStance(); }
+    bool GraphHas(uint32_t anim) override { return m.graph.data().classes.count(anim) != 0; }  // 0x28cd810
+    // vf+0x68 TransitionIdle(1, 0, 0, anim != 0, anim, null, 1.0, 0, 0, 0, 0, 0.0, 0)
+    bool TmIdle(uint32_t anim) override {
+        return req.idle({true, false, false, anim != 0, anim, nullptr, 1.0f, false, false, false, false, 0.0f, false});
+    }
+};
+
+bool HostGround::Impl::DriverEnv::Vf20() {
+    if (m.state != State::AimModeIdle) return st::IdleDriverTransitions(*this);
+    AimDriverEnv env(m, *this, req);
+    return st::AimModeIdleDriverTransitions(env);
+}
+
+bool HostGround::Impl::DriverEnv::Vf21() {
+    if (m.state != State::AimModeIdle) return st::IdleDriverRunExit(m.d, m.p, *this);
+    AimDriverEnv env(m, *this, req);
+    return st::AimModeIdleDriverExit(env);
+}
+
 uint32_t HostGround::Impl::ProcEnv::Vf25(int32_t mode) {
+    if (m.state == State::AimModeIdle) {
+        AimProcEnv env(m, *this);
+        return st::AimModeIdleProcAnim(m.p, mode, env);
+    }
     if (m.state == State::IdleChargeJump) {
         ChargeEnv env(m, *this);
         return st::IdleChargeJumpAnim(m.chargeP, mode, env);
@@ -540,7 +640,7 @@ struct HostGround::Impl::LandTransitions final : st::AnimTransitionEnv {
     // HeroStateBaseLocal vf16/vf17 0x119f390/0x119f3a0, inherited by JumpLandIdleLocal.
     uint8_t JumpType() override { return 0; }
     uint32_t JumpFlags() override { return 0xa0; }
-    bool Alerted() override { return false; }
+    bool Alerted() override { return m.f->aimType != 0; }  // [cache+0x128] +0x68
     bool ActionHeld(uint32_t action) override { return m.f->input->analogAbove(action, 0.0f); }
     void TmStamp() override { st::TmSet<float>(m.tm(), 0xb60, m.now()); }
     bool Death() override { return false; }
@@ -565,7 +665,7 @@ struct HostGround::Impl::LandTransitions final : st::AnimTransitionEnv {
     bool WebZip() override { return m.h->webZip(0x22); }
     bool AimPreFire(uint32_t) override { return false; }
     bool Perch() override { return m.h->perch(); }
-    bool AimIdle(uint32_t) override { return false; }
+    bool AimIdle(uint32_t anim) override { return req.aimIdle(anim, false); }
     bool Strafe() override { return false; }
     bool Run(int32_t mode, bool a4) override {
         return st::TransitionRun({mode, false, a4, false, 0xccf0abb4, 0xbc424c14, 0x6c5e4010, 0.0f, false, 0, 0.0f},
@@ -726,7 +826,7 @@ struct HostGround::Impl::RollEnv final : st::AnimMotionEnv, st::AnimMotionFrameE
     bool RequestJumpLand(const st::JumpLandData& d) override { m.next = d; return true; }
     bool TmB0Fall(const Vec3& v, const st::FallRequest& d) override { return m.h->landingFall(v, d); }
     bool Tm810() override { return false; } // no combat stance
-    bool Lock128() override { return false; } // no alert lock component
+    bool Lock128() override { return m.f->aimType != 0; }  // [cache+0x128] +0x68
     bool Tm6f0(const st::StrafeStandData&) override { return false; }
     bool Tm270() override { return false; } // no WebYank target
     bool Indoors() override { return false; } // no indoor traversal volume in the host
@@ -825,6 +925,19 @@ void HostGround::Impl::idleEnter(const st::IdleData& data, uint32_t cls) {
     landD = {};
     landP = {};
     probes.clear();
+    if (cls == st::kAimModeIdleClass) {
+        AimProcEnv ap(*this, pe);
+        AimDriverEnv ad(*this, de, rq);
+        state = State::AimModeIdle;
+        st::IdleDriverReset(d, de);  // vf10 is Idle's for both
+        st::IdleProcReset(p, kIdleGlobals, pe);
+        st::AimModeIdleDriverOnEnter(aimD, data, ad);
+        st::AimModeIdleProcOnEnter(data, ap);
+        h->animAdvance();
+        pe.SetGraphRate(st::AimModeIdleProcRate(kGameTimeScale, kStateTimeScale));  // processor batch 0x13570e0
+        st::IdleDriverPhaseB(d, p, f->dt, de);                                        // driver batch 0x1357880
+        return;
+    }
     state = cls == st::kIdleChargeJumpClass ? State::IdleChargeJump : State::Idle;
     st::IdleDriverReset(d, de);
     ChargeEnv ce(*this, pe);
@@ -867,6 +980,10 @@ void HostGround::Impl::idleExit() {
         LandProcEnv lp(*this, pe);
         st::JumpLandIdleDriverOnExit(landD, ld);
         st::JumpLandIdleProcOnExit(lp);
+    } else if (state == State::AimModeIdle) {
+        AimProcEnv ap(*this, pe);
+        st::IdleDriverOnExit(d, de);  // vf13 0x1357330 jumps to Idle's
+        st::AimModeIdleProcOnExit(ap);
     } else {
         st::IdleDriverOnExit(d, de);
         st::IdleProcOnExit(pe);
@@ -886,6 +1003,12 @@ void HostGround::Impl::idleUpdate() {
             const uint32_t* v = e.ev->Field(kEnableIntros);
             st::IdleEvent(p, uint8_t(v ? *v : 0));
         }
+    if (state == State::AimModeIdle) {
+        // Its processor batch 0x13570e0 sets the graph rate only; its first driver batch 0x1357800 builds no message.
+        pe.SetGraphRate(st::AimModeIdleProcRate(kGameTimeScale, kStateTimeScale));
+        st::IdleDriverPhaseB(d, p, f->dt, de);
+        return;
+    }
     if (state == State::JumpLandIdle) {
         LandProcEnv lp(*this, pe);
         st::JumpLandIdleProcMove(landP, lp);
@@ -1029,7 +1152,8 @@ bool HostGround::frame(const GroundFrame& f, GroundHost& h) {
         }
         case State::Idle:
         case State::IdleChargeJump:
-        case State::JumpLandIdle: {
+        case State::JumpLandIdle:
+        case State::AimModeIdle: {
             Impl::ProcEnv pe(m);
             Impl::Requests rq(m);
             Impl::DriverEnv de(m, pe, rq);

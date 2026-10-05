@@ -168,7 +168,7 @@ Result scenario(Kind kind, HostGround& ground, HostMover& mover, const msm2::mov
     clk.now = now, clk.frameDt = dt, clk.inputDt = dt, clk.frameValue = float(i);
     input.update(tm, clk, ih);
     mover.frameDt(dt);
-    const GroundFrame f{now, dt, dt, kCamera, 0.0f, 0.0f, &tm, &input, &ih, &aim, &trk, &lock, &dropoff};
+    const GroundFrame f{now, dt, dt, kCamera, 0.0f, 0.0f, &tm, &input, &ih, &aim, &trk, &lock, &dropoff, 0};
     if (i == 0) {
       if (!ground.requestIdle(f, {true, false, false, false, 0xffffffff, nullptr, 1.0f, false, false, false, false, 0.0f,
                                   false}, h))
@@ -485,7 +485,7 @@ void landingScenario(const char* tuning, const char* buttons, const char* graph,
     clock.frameValue = float(f);
     input.update(tm, clock, ih);
     mover.frameDt(host.dt);
-    GroundFrame frame{now, host.dt, host.dt, kCamera, 0, 0, &tm, &input, &ih, &aim, &tracker, &lock, &dropoff};
+    GroundFrame frame{now, host.dt, host.dt, kCamera, 0, 0, &tm, &input, &ih, &aim, &tracker, &lock, &dropoff, 0};
     if (f == 0) {
       if (rolling) ground.request(rollData);
       else if (running) ground.request(runData);

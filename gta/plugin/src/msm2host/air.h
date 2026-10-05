@@ -154,6 +154,7 @@ struct AirFrame {
     msm2::zip::WebZipManager* zipManager = nullptr;
     uint32_t frame = 0;  // frame counter 0xc10e708
     msm2::mover::MoverLifts* lifts = nullptr;  // HeroMoverManager [cache+0xf0] +0xd18 (HostMover::lifts)
+    int32_t aimType = 0;  // HeroAimManagerLocal [cache+0x128] +0x68 (HostAimManager)
 };
 
 // Required native actor boundary, borrowed for the traversal's lifetime. A real HeroDodgeManager must be

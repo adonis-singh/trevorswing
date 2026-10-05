@@ -66,6 +66,7 @@ struct RunFrame {
     HostAim* aim;                        // [cache+0x118] AimAngleGeneratorLocal
     msm2::tracker::Tracker* tracker;     // [cache+0x250] HeroTraversalTracker
     const msm2::abilitylock::Lock* lock;  // [cache+0x60] HeroAbilityLock
+    int32_t aimType;                      // HeroAimManagerLocal [cache+0x128] +0x68 (HostAimManager)
 };
 
 // The host side: Run's exits and the graph advance. An exit returns true when the host requested its state; HostRun

@@ -64,13 +64,16 @@ hook aimm_53 1138610
   callers 104c100-104cad6
   post regs
 hook aimm_action 115bac0
-  callers 104c100-104cad6 10471a0-1047240
+  callers 104c100-104cad6 10471a0-1047240 110f3c0-110f4de
   post regs
   post f624    rax+0x624 1
 hook aimm_button 1056720
   callers 104c100-104cad6
   pre  regs
   post regs
+hook aimm_consume 1056b90
+  callers 104c100-104cad6
+  pre  regs
 hook aimm_resolve 29bd7b0
   callers 104c100-104cad6 104b180-104b2fa
   pre  regs

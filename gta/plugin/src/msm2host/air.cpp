@@ -255,9 +255,6 @@ private:
 
 // ---- the landing vf28: FallLanding 0x12d3d70 with its landed step 0x12d4b40, JumpLanding 0x12ea100
 
-// [cache+0x128] +0x68, the ground slingshot aim: 0 in the air (as CheckEnv::HunterF68).
-constexpr int32_t kNoSlingshotAim = 0;
-
 // Every state request is accepted.
 class LandingCalls final : public LandingEnv {
 public:
@@ -288,7 +285,7 @@ public:
     uint32_t TmF7c0() override { return tm_.f7c0; }
     uint8_t TmF800() override { return tm_.f800 & 1; }
     bool Tm1138750() override { return false; }  // the WAM [tm+0x658] state machine: no combat in the host
-    const int32_t* Lock128F68() override { return &kNoSlingshotAim; }
+    const int32_t* Lock128F68() override { return &f_.aimType; }  // [cache+0x128] +0x68
     bool RequestRollLand(const AnimMotionData& d) override { return request = LandRequest{d, transform_}, true; }
     bool RequestJumpLand(const JumpLandData& d) override { return request = LandRequest{d, transform_}, true; }
     bool RequestJumpLandIdle(const JumpLandIdleData& d) override {
@@ -585,7 +582,7 @@ public:
     bool DiveAssist() override { return false; }
     float Setting5b() override { return 0; }
     float MoverF440() override { return h_.groundHeight(); }
-    uint32_t HunterF68() override { return 0; }
+    uint32_t HunterF68() override { return uint32_t(f_.aimType); }  // [cache+0x128] +0x68
     bool HunterFbc9() override { return false; }
     void SwingFailEvent() override {}
     bool DivePerk() override { return Perks().has(Perk::SwingLoop); }

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "aim.h"
+#include "aimmanager.h"
 #include "air.h"
 #include "answers.h"
 #include "attitude.h"
@@ -332,6 +333,7 @@ public:
         overLedgeHero_.o = this;
         beamHost_.o = this;
         slingHost_.o = this;
+        aimMgrHost_.o = this;
         std::memcpy(drv_, tun_->drv, sizeof drv_);
         std::memcpy(proc_, tun_->proc, sizeof proc_);
         std::memcpy(counters_, tun_->counters, sizeof counters_);
@@ -595,6 +597,7 @@ public:
         if (!run_) run_ = std::make_unique<HostRun>(runPath_, anim_, hostMover_, rng_);
         if (!ground_) ground_ = std::make_unique<HostGround>(anim_, hostMover_, *run_, rng_);
         ground_->reset();
+        aimMgr_.activate();
         zip_.reset();
         zip_.hands(s.zipHands);
         afterZip_ = false;
@@ -698,6 +701,7 @@ public:
             wallHunterFrame();
             promptFrame();
             deliverEvents();
+            aimManagerFrame();
             aimFrame();
         }
 
@@ -1264,7 +1268,7 @@ private:
                 &tracker(), &trackerHost_, &momentumCfg(),
                 zip_.speedStacks(), st::TmGet<uint32_t>(tm(), 0xae0) != 0, &lock_, input_.get(), world_,
                 &camera_.blender(), tun_->cfg, &zip_.stickLock(), &surfaces_, &camTarget_,
-                &stateLines_, &aim_, this, dodgeBinding_, &zip_.manager(), frame_, &hostMover_.lifts};
+                &stateLines_, &aim_, this, dodgeBinding_, &zip_.manager(), frame_, &hostMover_.lifts, aimMgr_.type()};
     }
 
     void airFrame(float dt) {
@@ -3185,6 +3189,15 @@ private:
 
     // AimAngleGeneratorLocal's component batches, the frame step 0xf67600 and the update 0xf67590, ahead of the states,
     // which update it again (dev/aim-crawl2: the batch update came first in all 744 frames).
+    // The aim batch 0x10461a0 -> 0x104d500 -> 0x104c100 before the hero states (its order against the other hero
+    // components: aim_mode.spec's aimm_upd in the next test set). The host camera is the camera system's active camera
+    // once GTA's view, held for the entry blend, has been handed over.
+    void aimManagerFrame() {
+        aimMgr_.frame({dt_, double(dt_), now_, input_.get(), &lock_, macro(), !externalCamera_.has_value(),
+                       perch_.targeting().Lock},
+                      aimMgrHost_);
+    }
+
     void aimFrame() {
         aim_.frame((macro() & 0x4000) != 0, moverFull().refUp);
         aim_.update({dt_, xf_, cam_, input_.get(), this});
@@ -3780,6 +3793,7 @@ private:
             if (ground_->state() == HostGround::State::JumpLand) return "jump_land";
             if (ground_->state() == HostGround::State::IdleChargeJump) return "idle_charge_jump";
             if (ground_->state() == HostGround::State::RollLand) return "roll_land";
+            if (ground_->state() == HostGround::State::AimModeIdle) return "aim_mode_idle";
             return "idle";
         }
         if (air_.dodging()) return "traversal_dodge";
@@ -4290,7 +4304,7 @@ private:
         float sx, sy;
         msm2::input::CameraStick(rawPad(pad_).rx, rawPad(pad_).ry, camTun_->stick_snap != 0, &sx, &sy);
         return {now_, dt_, double(dt_), cam_, sx, sy, &tm(), input_.get(), this, &aim_, &tracker(), &lock_,
-                &dropoff_.state()};
+                &dropoff_.state(), aimMgr_.type()};
     }
 
     ZipState groundZipState() const {
@@ -4301,6 +4315,7 @@ private:
             case HostGround::State::JumpLand: return ZipState::Ground;
             case HostGround::State::IdleChargeJump: return ZipState::IdleChargeJump;
             case HostGround::State::RollLand: return ZipState::RollLand;
+            case HostGround::State::AimModeIdle: return ZipState::AimModeIdle;
             default: throw std::logic_error("ground: no active state for HTM state change");
         }
     }
@@ -4403,10 +4418,15 @@ private:
             o->groundWall_ = GroundWall::WallRun;
             return true;
         }
+        // 0x111b670: the point launch +0x400, TransitionSlingshot +0x3e8 (slingshotCheck; the slots between them as
+        // webZipLaunch says), then the web zip.
         bool webZip(uint32_t mode) override {
-            const WebZipResult r = o->webZip(mode, 0);
-            if (r == WebZipResult::PointLaunch) o->groundLaunchReq_ = true;
-            return r != WebZipResult::None;
+            if (o->webZipLaunch(mode)) {
+                o->groundLaunchReq_ = true;
+                return true;
+            }
+            if ((o->groundSlingReq_ = o->slingshotCheck(mode))) return true;
+            return o->zipStart(mode, 0);
         }
         // STAND-IN: ground TransitionPerchEnter/BeamMove and dodge roll need their own TM request adapters.
         bool perch() override { return false; }
@@ -4886,6 +4906,16 @@ private:
     st::FallData crestJump_{};  // the ledge crest's HeroStateJump request
     HostShakes shakes_;
     HostAim aim_{anim_};
+    // HeroAimManagerLocal: activated at the mode entry, updated before the hero states (aimManagerFrame).
+    HostAimManager aimMgr_;
+    struct AimMgrHostImpl final : AimManagerHost {
+        Ported* o = nullptr;
+        void cameraCut(float time) override {
+            o->camera_.cut(o->camWorld_);
+            o->camera_.cutPush(time);
+        }
+        void lookMoverGyro(uint8_t v) override { o->camera_.mover().gyro_on = v; }
+    } aimMgrHost_;
     msm2::camerashake::Shaker shaker_{};
     ShakerWorldImpl shakerWorld_;
     HostLaunch launch_;

@@ -203,7 +203,7 @@ Result scenario(Kind kind, HostRun& run, HostMover& mover, const msm2::mover::Mo
     attitude.phaseA(dt, attitudeInput);
     if (kind == Kind::Sprint && !((tm.f802 >> 6) & 1)) fail(kind, i, "RT does not set kSprint (TM +0x802 bit 6)");
     mover.frameDt(dt);
-    const RunFrame f{now, dt, dt, kCamera, &tm, &input, &ih, &aim, &trk, &lock};
+    const RunFrame f{now, dt, dt, kCamera, &tm, &input, &ih, &aim, &trk, &lock, 0};
     if (i == 0) {
       run.enter(f, data, h);
     } else if (!run.frame(f, h)) {

@@ -13,7 +13,8 @@ struct AimManager {
   uint8_t pad0[0x68];
   int32_t type;             // +0x68 SyncField value: 0 off, 1 aim, 2 aim latched (setting 0x99e7514 modes 1..3)
   uint8_t pad6c[0xb9e0 - 0x6c];
-  uint8_t cameraCut;        // +0xb9e0 entering type 1 cuts the camera (0x105bf70); no writer in 0x1000000..0x1400000
+  uint8_t cameraCut;        // +0xb9e0 entering type 1 cuts the camera (0x105bf70); the activation's 0x10410c0 zeroes it
+                            //        (+0x1d8 block +0xb808), the aim target update 0x10434b0 writes it
   uint8_t padb9e1[0xba74 - 0xb9e1];
   uint32_t release;         // +0xba74 handle 0x1047450 releases (0x29bd730)
   uint32_t input;           // +0xba78 handle written by 0x104d500 each frame: the object 0xfebb40 updates
@@ -49,7 +50,7 @@ struct AimManager {
   uint8_t padc9d2[0xc9d8 - 0xc9d2];
   uint32_t fc9d8;           // +0xc9d8 an id 0x1047450 ends with 0xdf7820(id, 0)
   uint8_t padc9dc[0xc9e4 - 0xc9dc];
-  int32_t fc9e4;            // +0xc9e4 -1 at an entry
+  int32_t fc9e4;            // +0xc9e4 -1 at an entry (activation -1)
   int32_t fc9e8;            // +0xc9e8 0 at an entry
   uint8_t padc9ec[0xca5c - 0xc9ec];
   uint8_t setting54;        // +0xca5c game setting 0x54 != 0, rewritten every update

@@ -43,6 +43,8 @@ void AimManagerActivate(AimManager& m) {
   m.fc9cc = 0;
   m.fc9d0 = 0;
   m.fc9d1 = 0;
+  m.fc9e4 = -1;
+  m.cameraCut = 0;  // 0x10410c0 on the +0x1d8 block
 }
 
 bool AimAllowed(const AimManager&, AimManagerEnv& env) {

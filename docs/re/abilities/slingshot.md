@@ -47,6 +47,41 @@ HeroStateAimModePreFire OnEnter 0x1357b50.
 - `SlingshotLaunchPerk` (0xb6b6720) required, unless the ground context type is 0x12 (super-slingshot
   pole, see below). Debug byte 0xb223c42 bypasses.
 
+### Aim mode (the LT that the slingshot needs)
+
+Ported in `port/aimmode/manager.cpp` (`msm2/aim_manager.h`) and `port/state/aim_mode_idle.cpp`
+(`msm2/state_aim_mode_idle.h`); exe oracles `aim_manager_oracle`, `state_aim_mode_idle_oracle`; replay
+`aim_mode_replay` (spec `aim_mode.spec`); hosted by `HostAimManager` and HostGround (docs/log/claude-aim.md).
+
+- HeroAimManagerLocal ([cache+0x128], ClassInfo 0xb21f680, 0xcab0 bytes; activation vf0 0x10455e0): its batch
+  0x10461a0 -> 0x104d500 calls the update 0x104c100 every frame (0x104d500 first writes the RemoteHackManager and
+  InvestigationScannerControl handles +0xba78 / +0xba7c). The update sets the SyncField value +0x68 (the aim type every
+  `[cache+0x128] +0x68` reader takes): 1 once the aim binding (kAimMode 0x514d1888; 0xff5f38cd with the
+  [cache+0x78] selector in mode 4) has been held longer than 0.11 s (0.35 s while RT 0xcd07a28 is also held; 0 with
+  byte 0xbb50cf8 and mode 4), when allowed: not +0xc9ae, actor not hidden (0x3362cc0) and alive (0x34711b0), no macro
+  0x800000, 0x10471a0 (selector modes 4/6 need a combat action with flag bit 15), the hero camera active (0x105e270)
+  or 0x105e100 / macro 0x10000 / a lock-on +0xca74, and a HeroAimModeConfig. +0xc994 holds the hold time, +0xc9ad
+  the "let go since the last exit" latch (cleared while the binding is held, by its press edge 0x29df5b0 when
+  AimingRequiresRepress). Game setting 0x53 (0xbbc910) switches to the band queries 0x29de910 and [cache+0xb8] +0x7f0.
+  The aim control 0x99e7514 (3 in the image) gives type 2 by its analog threshold ([cache+0x328] +0xf0/+0xf4), the
+  toggle button 0x80cf9ef5 or a combat action's +0x624. Entry: ability lock 0x2d set 2, 0x1047340 -> 0x104b180 (the
+  aim slow motion: TimeScaleData StartDelay into +0xc998), MinAimModeDuration into +0xc990, event 0x5f280337; type 1
+  also cuts the camera (0x105bf70, with +0xb9e0) and sets the camera mover's +0x282. Exit: +0xc9ad, 0x1047450,
+  event 0x4d18dd01, lock 0x2d released, +0x282 = 0 and the cut.
+- TM +0x298 0x110f3c0(anim, force): HeroStateAimModeIdle with IdleData (type id u32 0xb24edbc, anim into +0x2f with
+  flags bit 3), unless TM +0x801 bit 4, the aim type 0, +0x7c4 bit 6, +0x84 bit 2, +0x800 bit 1, a combat action with
+  vf+0x3d8, the stick past 0x99c1820 (unless force) or already in AimModeIdle. Callers: Idle's vf20 (0x1622dd14),
+  TransitionIdle with the aim set, AnimTransition's AimIdle slot (JumpLandIdle's window).
+- HeroStateAimModeIdle (0xb24ed40, Idle's 0x170) / Local (0xb24ee40, 0x188): processor vf11 0x1356ed0 (Idle's, then
+  HeroWeaponManager +0x888 = 3, +0x87c = 1 / +0x884 frame), vf13 0x1356f10 (graph rate 1, three layer-0 tag pins,
+  0x115b440), vf25 0x1356fd0 (0x21fdeac3 while HeroWeaponStateFiring exists, else 0xa75c7bf0 / 0x3d19d259 /
+  0xecb475a5 by the actor's clips), vf26 0x1357060 (time scale in [0.1, 1], 1 for mode 3); driver vf11 0x13572f0
+  (+0x180 = the weapon manager's handle, 0xfc6450), vf13 = Idle's, vf19 0x1357560 (Idle's, then a combat action's aim
+  facing from vf24 0x1357340), vf20 0x1357600 (0x115e000 && Idle's vf20, whose +0x3e0 TransitionWebZip(2) reaches
+  TransitionSlingshot), vf21 0x1357640 (TransitionRun(2) or, aim type 0 for over 1 s, TransitionIdle with 0x26d562c7
+  / 0x99ffbd0d). Its batches differ from Idle's: 0x13570e0 sets the graph rate only, 0x1357800 builds no message,
+  0x1357880 is Idle's phase B.
+
 ## Exit
 
 CheckTransitions 0x1311540: on release, launch (HTM +0x3c0 → HeroStateSwingJump); cancel paths return to

@@ -13,6 +13,9 @@
 // stance clips). Not MSM2 here (each marked STAND-IN in ground.cpp): fidgets (0xa8e4d0 taken as true), the combat,
 // leg IK and camera components, graph +0x74 / +0x48 and the forced graph update, the tracker path probe 0xf31740.
 // Charged Idle and Idle/Run/roll landings use their native processors and drivers. AlertedIdle and strafe requests decline.
+// HeroStateAimModeIdle (TM +0x298, from Idle's checks, TransitionIdle with the aim set and JumpLandIdle's AimIdle slot) is
+// Idle with its overrides (state_aim_mode_idle.h): its frame is the check, the graph advance, its processor batch's
+// graph rate and Idle's phase B (its first driver batch builds no message).
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
 #include <cstdint>
@@ -50,6 +53,7 @@ struct GroundFrame {
     msm2::tracker::Tracker* tracker;     // [cache+0x250] HeroTraversalTracker
     msm2::abilitylock::Lock* lock;        // [cache+0x60] HeroAbilityLock
     const msm2::dropoff::DropoffHunter* dropoff;  // the hero's DropoffHunter after this frame's collect
+    int32_t aimType;  // HeroAimManagerLocal [cache+0x128] +0x68 after this frame's update (HostAimManager)
 };
 
 // The host side: the exits out of the ground states (true when the host requested the state; the states' OnExits
@@ -88,7 +92,7 @@ public:
 
 class HostGround {
 public:
-    enum class State { None, Idle, Run, JumpLandIdle, JumpLand, IdleChargeJump, RollLand };
+    enum class State { None, Idle, Run, JumpLandIdle, JumpLand, IdleChargeJump, RollLand, AimModeIdle };
 
     // rng: the state of Xorshift128 0x307ec20 (image 0xc149df8). The stance tags come from run's tuning (gaitEnum).
     HostGround(SwingAnim& anim, HostMover& mover, HostRun& run, uint32_t (&rng)[4]);
