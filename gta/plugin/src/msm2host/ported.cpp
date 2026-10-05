@@ -578,6 +578,11 @@ public:
     void reset(const Seed& s, World& world) {
         world_ = &world;
         cq_.world = &world;
+        // The actor clock starts again at the GTA air time. HeroAbilityLock's timed entries end at clock times
+        // (now + time), so they move with it and keep the time they had left; like the tracker's lock timers they only
+        // run on host frames. Left at the old clock, a lock taken late in a long session held until the new clock
+        // caught up: play1 75144, the wings toggle lock 0x3e (TM +0x7c4 bit 30) blocked every glide after that hand-back.
+        for (msm2::abilitylock::TimedEntry& e : lock_.timed) e.end += static_cast<float>(s.airTime - now_);
         now_ = s.airTime;
         frame_ = 0;
         animAdvanced_ = true;  // a seeded enter() runs before the first frame
