@@ -235,6 +235,19 @@ bool BeamWalkoff(const Vec3& stick, uint32_t type, BeamWalkoffEnv& env) {
   return true;
 }
 
+bool BeamSideExit(const BeamBaseLocal& L, const TransitionManager& tm, BeamSideExitEnv& env) {
+  if (0.02f >= tm.f7d4 || !env.StickGate(tm.stick)) return false;  // .data 0x99c1820
+  if (!((tm.f802 >> 6) & 1) || env.NoSideExit()) return false;
+  float f[3];
+  std::memcpy(f, L.actorBlock + 0x20, sizeof f);
+  const Vec3& S = L.stickDir;
+  const sf d = (sf(S.y) * f[1] + sf(S.x) * f[0]) + sf(S.z) * f[2];
+  if (!(d >= sf(0.8f))) return false;
+  const float side = L.along ? L.ahead : L.behind;
+  if (side > 1.5f) return false;
+  return env.GroundFreeRun();
+}
+
 namespace {
 
 LedgeRequestHead RefHead(uint32_t typeId, uint8_t size, const ledge::Entry& ref, float t) {

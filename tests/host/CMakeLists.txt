@@ -90,6 +90,12 @@ if(NOT CMAKE_CROSSCOMPILING)
                             ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tsair15
                             ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc
                             ${CMAKE_SOURCE_DIR}/data/recordings/dev/peter_retained_graph_1004)
+  # Perched takeoffs (Seed::perch on an LS point perch) through the whole traversal over a box world.
+  add_executable(perch_takeoff_host perch_takeoff_host.cpp)
+  target_link_libraries(perch_takeoff_host PRIVATE tse_traversal tsrec)
+  add_test(NAME perch_takeoff_host COMMAND perch_takeoff_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst
+                                  ${CMAKE_SOURCE_DIR}/data/anim/graph
+                                  ${CMAKE_SOURCE_DIR}/data/gta/ledgepaths/gta_ledgepaths.tslp)
 endif()
 
 # GTA host web lines (gta/plugin/src/msm2host/webropes.cpp) on the host's HeroSwingConfig and

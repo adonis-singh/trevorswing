@@ -30,9 +30,10 @@
 // BeamIdle perch mode of [cache+0x278] (-1), the [cache+0xe8] points (none near), camera flag writes, the actor events 0xf2f3e0 / 0xf328e0, the clip
 // variant variable of its clip start (not set), its driver batch 0x29ba030 and update message (stamped only), the
 // entity clock (0: the phase clock is the game clock). The transitions to states the host does not run
-// decline: DynamicSplineMove, the side exits to free run and jump-down (0x1204be0, TM +0x340 /
-// +0x318), the beam hop 0x12045f0, the next beam 0x1203f70, the perch-to-perch launch and the other TM slots. LS
-// ledges have no platform and no 0xae9d900 component.
+// decline: DynamicSplineMove, the beam hop 0x12045f0, the next beam 0x1203f70, the perch-to-perch launch and the
+// other TM slots. The side exits (0x1204be0 with TM vf102, TM vf104 +0x340 and vf99 +0x318) are ported and go to the
+// host's free-run launch, free-run mount and ledge drop through BeamHost. LS ledges have no platform and no
+// 0xae9d900 or markup 0xb1f0c00 component.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
 #include <cstdint>
@@ -46,6 +47,7 @@
 #include "msm2/state_beam.h"
 #include "msm2/state_beam_finder.h"
 #include "msm2/state_beam_move.h"
+#include "msm2/state_jump_down.h"
 #include "msm2/tracker.h"
 #include "tminput.h"
 #include "traversal.h"
@@ -90,6 +92,7 @@ struct BeamFrame {
     msm2::camera::FollowController* camera;  // HeroCameraManager +0x3a8: BeamMove's camera alignment (0x120fde0)
     HostShakes* shakes;                  // the camera shake manager HeroCameraManager vf+0xc0 spawns on
     msm2::mover::MoverWorld* moverEnv;    // same moverImage/actor; frame dt set before the states, job after them
+    float stickMin;                       // global 0x99c181c, the TM side exits' stick threshold
 };
 
 // The host side: the transitions out of the perch states (true when the host took the transition and has left the
@@ -120,6 +123,12 @@ public:
     virtual msm2::Mat3 turn(const Mat4& hero, const Vec3& facing, bool snap) = 0;
     // 0x28d4560, the graph advance: after the state's CheckTransitions and OnEnter, before its batches.
     virtual void animAdvance() = 0;
+    // The side exits' TM transitions: vf102 0x1114d00(0), the free-run launch off the ground (0x1204be0's); vf100
+    // TransitionJumpDownFromLedge 0x1113f00 (vf99 0x1113e10's); vf105 0x1114e70(tm, 0, 0, 0, 0, perched entity, 0)
+    // (vf104 0x1114df0's; the LS perch has no markup component 0xb1f0c00).
+    virtual bool groundFreeRun() = 0;
+    virtual bool jumpDown(const msm2::state::JumpDownParams& p) = 0;
+    virtual bool freeRunLaunch() = 0;
 };
 
 class HostBeam {
@@ -157,6 +166,7 @@ public:
     const msm2::state::BeamPathFinder& finder() const;
     const msm2::state::BeamMoveLocal& moveLocal() const;  // the BeamMove Local while in BeamMove
     const msm2::state::BeamIdleProc& idleProc() const;    // the BeamIdle processor while in BeamIdle / ChargeJump
+    const msm2::state::BeamIdleLocal& idleLocal() const;  // the BeamIdle Local while in BeamIdle / ChargeJump
 
 private:
     struct Impl;

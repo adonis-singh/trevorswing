@@ -259,6 +259,21 @@ struct BeamWalkoffEnv {
 // lock 0x21 set 2 for speed seconds.
 bool BeamWalkoff(const Vec3& stick, uint32_t type, BeamWalkoffEnv& env);
 
+// The calls of the side exit 0x1204be0.
+struct BeamSideExitEnv {
+  virtual bool StickGate(const Vec3& stick) = 0;  // 0x144ec00(actor, &stick), inside 0x1138380(tm, 0)
+  // The perched entity (Local ref +0x34) resolves with component 0xb1f8b70 whose +0x78 bit 8 is set.
+  virtual bool NoSideExit() = 0;
+  virtual bool GroundFreeRun() = 0;  // tm vf+0x330(0): TransitionGroundFreeRun 0x1114d00
+};
+
+// 0x1204be0(L), BeamIdle's and BeamMove's side exit: the TM stick gate 0x1138380 (TM +0x7d4 not at most 0.02 (.data
+// 0x99c1820; NaN passes) and 0x144ec00 on the TM stick), the free-run button (TM_Bit802_6 0x1138aa0), the perched
+// entity without bit 8 of its 0xb1f8b70 +0x78, the stick within acos 0.8 of the actor block's forward (+0x16c; NaN
+// fails), at most 1.5 m of ledge the way the hero faces (ahead when along, else behind; NaN passes), then the
+// free-run launch off the ground, TM vf102.
+bool BeamSideExit(const BeamBaseLocal& L, const TransitionManager& tm, BeamSideExitEnv& env);
+
 // ---- HTM vf218 0x112e110 (+0x6d0): the air states' perch enter ----------------------------------------------
 
 #pragma pack(push, 1)

@@ -253,7 +253,8 @@ delivered when sent: batch A's graph message to the processor's vf16 (and throug
 0x120c410. PhaseDone 0x3673dc0 is the anim component's layer-0 end test (HostLaunch's
 LayerDone): Perch_Enter_AirPose_Over_Short has no 0x3bff28c9 event, so its hand-off waits for the clip's end. The
 hero takes the states' displacement and orientation at once (STAND-IN for the mover); the transitions to states the
-host does not run decline (DynamicSplineMove, side exits, beam hop, next beam, perch-to-perch). BeamIdle and
+host does not run decline (DynamicSplineMove, beam hop, next beam, perch-to-perch). The side exits run (see "Side
+exits" below). BeamIdle and
 ChargeJump switch state when a request was made even if CheckTransitions returns false (Local vf20 requests and
 returns false). BeamIdle's and BeamMove's processor updates start with 0x1218f10: the host sets the tracker's
 standing ledge 0xf32d30 to the ref (the refresh 0xfaa060 and hand probe 0x1218a00 not run). TimeInPhase is LayerTime(0); SetPhase and the phase clock emulate 0x3676910 / 0x3676890 on the frame clock;
@@ -509,13 +510,56 @@ coverage): 100,000 cases per set each for 0xfa9840 (targets: own path, up to thr
 0xfa5f60 and 0xf9de30 (random points, reaches, caps), 0 mismatches; mutations 31/33 (survivors equivalent: the
 length's scale factor without |y|, 0xfa6410's own-path skip that 0xf9de30 already does).
 
+## Side exits (ported, `BeamSideExit`, `TransitionJumpDownStick`, `TransitionFreeRunLaunchHeld`)
+
+With the stick off the beam's side (BeamIdle CheckTransitions' last block: stick magnitude above 0.05, no 0xb1f8b70
++0x78 bit 8, acos|ref side . stick| in degrees at least sideWalkoffInputAngle) BeamIdle and BeamMove try 0x1204be0;
+with the stick toward the side (under that angle) BeamIdle tries TM vf104 then vf99.
+- 0x1204be0(L): the TM stick gate 0x1138380 (TM +0x7d4 not at most 0.02 (.data 0x99c1820; NaN passes, `jae`) and
+  0x144ec00(actor, &TM +0x760)), TM_Bit802_6 0x1138aa0 (the free-run button), the perched entity (Local ref +0x34)
+  without 0xb1f8b70 +0x78 bit 8, the stick +0x18c within acos 0.8 of the actor block's forward +0x16c (`(s.y f.y + s.x
+  f.x) + s.z f.z >= 0.8`, NaN fails), at most 1.5 m of ledge the way the hero faces (+0x1b8 when +0x1c4, else +0x1bc;
+  NaN passes, `ja`), then TM vf102 0x1114d00(0), the free-run launch off the ground (vf98's mount or dive-off, vf100's
+  pivot / dismount / type-2 jump).
+- TM vf99 0x1113e10(tm) and vf104 0x1114df0(tm, ledge) share a gate: stick magnitude +0x7d4 not under global 0x99c181c
+  (`ja`, NaN passes) and TM +0xaa0 (the free-run hold time the HTM input update keeps) not under 0.25, or 0.4 when TM
+  +0xa9d is set (vblendvps on the dword compare). vf99 then needs TM +0x7c4 bits 4 and 8 clear and the tracker charge
+  ([[tm+0x658]+0x250] +0x2fc) at most 0.05 (`jb`, NaN fails) and calls vf100 TransitionJumpDownFromLedge with
+  {0, TM stick +0x760, anim 0, distance 0.66, mount / force / run 0; +0x1b not written}. vf104 calls vf105 0x1114e70(tm,
+  0, 0, 0, 0, ledge, 0) with BeamIdle's perched entity (rbx at 0x120af39) as the ledge, whose markup component
+  0xb1f0c00 the free-run launch reads (LS ledges have none).
+
+Oracle `state_beam_side_oracle` (tests/state, exe vs port; 0x1138380 and 0x1138aa0 native, 0x144ec00, the resolve,
+both component lookups and the TM vtable's +0x320 / +0x330 / +0x348 stubbed into a call log): 1,000,000 cases (74,883
+side exits reach vf102, 142,277 vf99 calls reach vf100, 525,102 vf104 calls reach vf105), 0 mismatches; mutations 24/24
+(`data/scratch/claude-perch/side_mut.py`). Recorded: 0x1204be0 returns true once in peter_ground (Peter's RT + forward
+off the perch: HeroStateJump type 2, +0x94 0x20) and once in swing_launch; TM vf104 / vf99 are called 2-3 times per
+session from BeamIdle and never true on the 34-session set.
+
+Host: HostBeam's check envs run the three (StickGate true: no look component target; NoSideExit from the LS path's
+flags bit 8; the tracker charge from BeamFrame::tracker; global 0x99c181c as BeamFrame::stickMin) and hand the TM
+calls to BeamHost: groundFreeRun (Ported::groundFreeRunCheck, the ground's TM vf102), jumpDown
+(TransitionJumpDownFromLedge on Ported's jump-down world and free-run env) and freeRunLaunch (HostMount's
+FreeRunLaunch with no markup). Ported::perchSideExit sorts the result: a ground jump request (GroundEnvImpl in
+Move::Perch) is BeamNext::Jump, a pivot or dismount request downNext_, any other taken one the SprintMount / vault
+request (DownNext::Mount); perchFrame enters it with downEnter(true). `beam_host` side / drop scenarios check
+HostBeam's calls (1,322 point perches ask the free-run launch on the first frame of the stick along the hero, 95
+with more than 1.5 m ahead do not; 1,417 ask vf104 then vf99 once the button is held 0.25 s). `perch_takeoff_host` (tests/host) runs the whole traversal (makePorted, Seed::perch on LS point perch
+path 4528, a street plane 20 m below, camera along the hero, 30 Hz): A on frames 30-31 jumps on frame 32 with the
+request type 0x1c / +0x94 0 (the ten Peter openings' request), RT + forward from frame 30 takes the side exit and TM
+vf102's type-2 jump on frame 30 (+0x94 0x20, peter_ground's request), RT + the stick toward the side enters
+HeroStateParkourPivotToDismountJump on frame 38 through vf99. That pivot then stays at its clip's time 0: the
+processor's GraphStateRate reads layer 0's instance as the graph state entity (HostPivotDismount), BeamIdle's looping
+clip mid-loop, so the rate is 0; MSM2's entity for a perch drop is not recorded.
+
 ## Not ported
 
-NextBeam 0x1203f70 (Los Santos has no beam links, component 0xb1f8a50: the host answers false), the rest of the BeamIdle
+NextBeam 0x1203f70 (Los Santos has no beam links, component 0xb1f8a50: the host answers false; never true on the
+34-session set), the rest of the BeamIdle
 processor (vfa0 0x12089a0: after BeamBase's 0x1202f20, which moves the ref to (entity, t) through 0x1218620 /
 0xfaa0a0 and sets up the hand IK, it re-reads the new path's perch mode into +0x1a4, sets or clears flags bit 3 and
 requests 0xee09575 (phase 4) or 0xf0d04aa7 (phase 1); no caller in the beam code, it runs when the ref moves onto
-another path, which needs beam links that Los Santos does not have; the hand-pose ray in 0x1209580),
-HeroStateBeamHop (0xb237640, from 0x12045f0), the side exits
-0x1204be0 (TM vf102 TransitionGroundFreeRun) / TM vf104 0x1114df0 (vf105 free-run launch search) / vf99 0x1113e10 (vf100
-TransitionJumpDownFromLedge).
+another path, which needs beam links that Los Santos does not have; no call on the 34-session set (pc_bi_va0); the
+hand-pose ray in 0x1209580),
+HeroStateBeamHop (0xb237640, from 0x12045f0: the finder's hop target 0xf93c60 at 1.7; never true on the 34-session
+set), HeroStateBeamEnter and HeroStateFlyToPerch (no recording has them).

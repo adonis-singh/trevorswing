@@ -31,6 +31,13 @@
 //           it). Paths with at most
 //           0.255 m of ledge on both sides (the BeamPathFinder's sides after the entry) stay in BeamIdle, as BeamMove
 //           0x1204860 requires.
+//   side:   point perches, idleEntry on the point, from frame 30 the stick along the hero's forward with the free-run
+//           button held (TM +0x802 bit 6, TM +0xaa0 counting from 0): BeamIdle's side exit 0x1204be0 asks the host's
+//           free-run launch (TM vf102) on frame 30, unless the path has no side exit (flags bit 8) or more than 1.5 m
+//           of ledge the way the hero faces.
+//   drop:   as side with the stick along the perch's side: TM vf104 (the free-run launch, declined here) and vf99
+//           (TransitionJumpDownFromLedge along the stick, 0.66 m) once the button has been held 0.25 s (TM +0xaa0),
+//           on frame 37; none without a side exit.
 // Frames at 30 Hz: pad, graph Advance, the hero's LedgePathHunter, then perchEntry / idleEntry or frame(); the hero
 // runs HostMover::step and feeds its placed actor back on the next frame. BeamMove's camera alignment writes a
 // FollowController nothing reads. The world has no geometry except the walk scenario's ground; the hero capsule's radius is 0.4
@@ -141,6 +148,8 @@ struct Host final : msm2host::BeamHost {
   float skipTime = 0.0f;
   uint8_t jumpType = 0;
   uint32_t jumpFlags = 0;
+  int freeRuns = 0, launches = 0, downs = 0, exitFrame = -1, frame = 0;
+  st::JumpDownParams down{};
   bool groundJump(uint8_t type, uint32_t flags, const Vec3*, const st::SwingJumpData*, float) override {
     if (!takeJump) return false;
     jumps++;
@@ -167,6 +176,21 @@ struct Host final : msm2host::BeamHost {
   }
   msm2::Mat3 turn(const Mat4&, const Vec3&, bool) override { throw std::logic_error("BeamHost::turn no longer used"); }
   void animAdvance() override { anim->frameStart(dt); }
+  bool groundFreeRun() override {
+    freeRuns++;
+    exitFrame = frame;
+    return true;
+  }
+  bool jumpDown(const st::JumpDownParams& p) override {
+    downs++;
+    down = p;
+    exitFrame = frame;
+    return true;
+  }
+  bool freeRunLaunch() override {
+    launches++;
+    return false;
+  }
 };
 
 // The camera looks along cam; nothing else of the hero is asked for.
@@ -187,10 +211,10 @@ struct Pad final : msm2host::TmInputHost {
   bool inAirTrick() override { return false; }
 };
 
-enum class Kind { Air, Jump, Charge, Idle, Walk, Move, Crouch };
+enum class Kind { Air, Jump, Charge, Idle, Walk, Move, Crouch, Side, Drop };
 
 struct Stats {
-  uint64_t runs[7] = {}, handoffs = 0, falls = 0, jumps = 0, walkoffs = 0, noSideExit = 0, moves = 0, moveEntries = 0;
+  uint64_t runs[9] = {}, sideExits = 0, sideLong = 0, drops = 0, sideNoExit = 0, handoffs = 0, falls = 0, jumps = 0, walkoffs = 0, noSideExit = 0, moves = 0, moveEntries = 0;
   uint64_t shortPaths = 0, endWalkoffs = 0, turns = 0, crouches = 0, impacts[3] = {};
   int firstCrouch = 1000, lastCrouch = -1;
   uint64_t kinds[8] = {};
@@ -233,16 +257,18 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, const c
       lg::ClosestPolylineWorld(x, {mid.pos[0], mid.pos[1], mid.pos[2]}, &t, &d);
     else
       lg::ClosestSplineWorld(x, {mid.pos[0], mid.pos[1], mid.pos[2]}, &t, &d, 1);
-    for (const Kind kind : {Kind::Air, Kind::Jump, Kind::Charge, Kind::Idle, Kind::Walk, Kind::Move, Kind::Crouch}) {
-      const bool onPoint = kind == Kind::Idle || kind == Kind::Walk || kind == Kind::Crouch;
-      if (kind == Kind::Move ? path.perch_type == 4 : !onPoint && path.perch_type != 4) continue;
+    for (const Kind kind : {Kind::Air, Kind::Jump, Kind::Charge, Kind::Idle, Kind::Walk, Kind::Move, Kind::Crouch,
+                            Kind::Side, Kind::Drop}) {
+      const bool sideways = kind == Kind::Side || kind == Kind::Drop;
+      const bool onPoint = kind == Kind::Idle || kind == Kind::Walk || kind == Kind::Crouch || sideways;
+      if (kind == Kind::Move ? path.perch_type == 4 : (!onPoint || sideways) && path.perch_type != 4) continue;
       if (kind == Kind::Move) t = 0.5f;
       lg::Entry e{};
       lg::SetRef(e, i + 1, t, 0, nullptr, world);
       const Vec3 point = e.point;
       const float tl = std::hypot(e.tangent.x, e.tangent.z);
       const Vec3 along{e.tangent.x / tl, 0.0f, e.tangent.z / tl};
-      static const char* const names[] = {"air", "jump", "charge", "idle", "walk", "move", "crouch"};
+      static const char* const names[] = {"air", "jump", "charge", "idle", "walk", "move", "crouch", "side", "drop"};
       const char* what = names[int(kind)];
       const bool shallow = kind == Kind::Jump || kind == Kind::Charge;
       s.runs[int(kind)]++;
@@ -292,6 +318,7 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, const c
       int moveEntries = 0, chargeEntries = 0, chargeExits = 0, firstCrouch = -1;
       bool crouchLoop = false;
       float walk = 0.0f;
+      Vec3 sideStick{};
       msm2host::HostBeam::State last = msm2host::HostBeam::State::None;
       msm2host::HostAim aim(anim);
       const int frames = kind == Kind::Crouch ? 260 : kind == Kind::Move ? 230 : 200;
@@ -301,6 +328,19 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, const c
         const bool push = kind == Kind::Move && f < 100;
         tm.stick = push ? along : kind == Kind::Move ? Vec3{0.0f, 0.0f, 0.0f} : tm.stick;
         tm.f7d4 = push ? 1.0f : kind == Kind::Move ? 0.0f : tm.f7d4;
+        if (sideways && f == 30) {
+          const Vec3 d = kind == Kind::Side ? Vec3{H.r[2].x, H.r[2].y, H.r[2].z} : e.side;
+          const float l = std::hypot(d.x, d.z);
+          sideStick = {d.x / l, 0.0f, d.z / l};
+        }
+        if (sideways && f >= 30) {
+          tm.stick = sideStick;
+          tm.f7d4 = 1.0f;
+          tm.f802 |= 0x40;
+          const float held = float(f - 29) * dt;
+          std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0xaa0, &held, 4);
+        }
+        h.frame = f;
         input.frame(msm2host::RawPad{a, 0, 0, 0, int16_t(push ? 32767 : 0), 0, 0}, inputNow, dt);
         tm.pos = pos(H);
         lg::HunterFrame(*hunter, pos(H), {H.r[2].x, H.r[2].y, H.r[2].z}, world, world);
@@ -324,11 +364,14 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, const c
         moverEnv.frameDt(dt);
         bf.cameraMatrix = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
         bf.aim = &aim;
+        bf.stickMin = 0.04f;  // global 0x99c181c
         trk.charge = kind != Kind::Crouch     ? 0.0f
                      : f >= 100              ? std::fmin(float(f - 99) / 30.0f, 1.0f)
                      : f >= 40 && f < 75     ? std::fmin(float(f - 39) / 30.0f, 1.0f)
                                              : 0.0f;
-        h.takeJump = kind == Kind::Crouch ? f >= 230 : shallow || (idleSince >= 0.0 && now - idleSince >= 2.0);
+        h.takeJump = kind == Kind::Crouch ? f >= 230
+                     : sideways          ? false
+                                         : shallow || (idleSince >= 0.0 && now - idleSince >= 2.0);
         if (f == 0) {
           bool entered;
           if (!onPoint && kind != Kind::Move) {
@@ -454,6 +497,34 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, const c
         s.shortestWalk = std::fmin(s.shortestWalk, walk);
         continue;
       }
+      if (sideways) {
+        const bool noSide = (path.flags >> 8) & 1;
+        const st::BeamBaseLocal& L = beam.idleLocal().b;
+        if (noSide) {
+          if (left || h.freeRuns || h.launches || h.downs) fail(i, what, "side exit on a path without side exit");
+          s.sideNoExit++;
+          continue;
+        }
+        if (h.jumps || h.falls || h.runs) fail(i, what, "left by a jump, drop or walk-off");
+        if (kind == Kind::Side) {
+          if ((L.along ? L.ahead : L.behind) > 1.5f) {
+            if (left || h.freeRuns) fail(i, what, "side exit with more than 1.5 m of ledge ahead");
+            s.sideLong++;
+            continue;
+          }
+          if (!left || leftAt != 30 || h.freeRuns != 1 || h.exitFrame != 30 || h.launches || h.downs)
+            fail(i, what, "no free-run launch through the side exit on frame 30");
+          s.sideExits++;
+          continue;
+        }
+        if (!left || leftAt != 37 || h.launches != 1 || h.downs != 1 || h.exitFrame != 37 || h.freeRuns)
+          fail(i, what, "no TM vf104 then vf99 drop on frame 37");
+        if (std::memcmp(&h.down.dir, &sideStick, 12) || __builtin_bit_cast(uint32_t, h.down.dist) != 0x3f28f5c3 ||
+            h.down.anim || h.down.mount || h.down.force || h.down.run)
+          fail(i, what, "vf99's TransitionJumpDownFromLedge parameters");
+        s.drops++;
+        continue;
+      }
       if (kind == Kind::Walk) {
         const bool noSide = (path.flags >> 8) & 1;
         if (noSide) {
@@ -507,6 +578,11 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "two runs differ\n");
     std::abort();
   }
+  std::printf("beam_host: side exits: %llu side scenarios ask the free-run launch on frame 30 (%llu with over 1.5 m "
+              "ahead stay), %llu drop scenarios ask TM vf104 then vf99 on frame 37, %llu side / drop scenarios on paths without "
+              "side exit stay\n",
+              (unsigned long long)s.sideExits, (unsigned long long)s.sideLong, (unsigned long long)s.drops,
+              (unsigned long long)s.sideNoExit);
   std::printf("beam_host: %llu air, %llu jump, %llu charge, %llu idle, %llu walk, %llu move and %llu crouch scenarios (kinds "
               "1/3/4: %llu/%llu/%llu), %llu hand-offs to BeamIdle, %llu drops to fall, %llu jumps, %llu walk-offs (%llu "
               "paths without side exit stay), hero at most %.4f m from the perch point in BeamIdle, %llu moves back "
