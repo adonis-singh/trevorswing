@@ -30,7 +30,7 @@ def tiles():
 
 
 def paths_of(npz, ids):
-    g = np.load(npz)
+    g = dict(np.load(npz))
     names = list(g["label_names"])
     out = []
     for i in range(len(g["label"])):

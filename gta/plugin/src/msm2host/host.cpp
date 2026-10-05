@@ -78,23 +78,25 @@ WebRopes::Hand handLocators(Ped p, int i) {
 
 }  // namespace
 
-void Host::init(const std::string& volumesPath, const std::string& tuningPath, const std::string& animGraphDir,
-                const std::string& engineCacheDir, const std::string& iplActive, const std::string& msm2Dir) {
+void Host::init(const std::string& volumesPath, const std::string& ledgePathsPath, const std::string& tuningPath,
+                const std::string& animGraphDir, const std::string& engineCacheDir, const std::string& iplActive,
+                const std::string& msm2Dir) {
     g_hostMxcsr = simd::getcsr();
     world_.load(volumesPath);
     world_.loadCollision(engineCacheDir, iplActive);
     tuningPath_ = tuningPath;
+    ledgePathsPath_ = ledgePathsPath;
     swingAnim_ = std::make_unique<GraphSwingAnim>(animGraphDir, msm2Dir, "peter");
     swingAnim_->checkBaked();
     web_ = std::make_unique<WebDrawer>(msm2Dir);
-    trav_ = makePorted(tuningPath, *swingAnim_);
+    trav_ = makePorted(tuningPath, ledgePathsPath, *swingAnim_);
     trav_->webs().assets(web_->look(), world_);
     anim_.load(*swingAnim_);
 }
 
 void Host::restart() {
     if (active_) throw std::runtime_error("restart while traversal is active");
-    trav_ = makePorted(tuningPath_, *swingAnim_);
+    trav_ = makePorted(tuningPath_, ledgePathsPath_, *swingAnim_);
     trav_->webs().assets(web_->look(), world_);
     swingAnim_->reset();
     endEase();
