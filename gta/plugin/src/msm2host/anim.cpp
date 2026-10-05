@@ -1,5 +1,6 @@
 #include "anim.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <stdexcept>
 
@@ -42,30 +43,86 @@ void AnimDriver::play(const char* dict, const char* clip, float blend, int flags
     ++plays_;
 }
 
-void AnimDriver::playBlend(const ClipPlay& c, float blend) {
-    for (int i = 0; i < 3; i++) blendClips_[i] = c.clips[i];
-    sink_.playBlend(kClassDict, blendClips_, c.weights, c.phase, blend, kBlend, kAnimHoldLast | kAnimSecondary);
+void AnimDriver::playBlend(const std::string (&clips)[3], const float (&weights)[3], const float (&phases)[3],
+                           float blend) {
+    for (int i = 0; i < 3; i++) blendClips_[i] = clips[i];
+    sink_.playBlend(kClassDict, blendClips_, weights, phases, blend, kBlend, kAnimHoldLast | kAnimSecondary);
     dict_ = kClassDict;
     clip_ = blendClips_[0].c_str();
     ++plays_;
 }
 
+void AnimDriver::stack(const GraphSwingAnim& swing) {
+    const ClipPlay top = swing.current();
+    const float phases[3] = {top.phase, top.phase, top.phase};
+    const bool sameClips = !layered_ && clip_ == blendClips_[0].c_str() && top.clips[0] == blendClips_[0] &&
+                           top.clips[1] == blendClips_[1] && top.clips[2] == blendClips_[2];
+    if (layered_ || top.handle != handle_ || top.variant != variant_) playBlend(top.clips, top.weights, phases, top.blendIn);
+    else if (!sameClips) playBlend(top.clips, top.weights, phases, kRegrid);
+    layered_ = false;
+    handle_ = top.handle;
+    variant_ = top.variant;
+    sink_.setWeights(top.weights);
+    for (int i = 0; i < 3; i++) blendWeights_[i] = top.weights[i];
+    sink_.setRate(0.0f);
+    sink_.setTimes(phases);
+}
+
 void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing) {
-    if (onGraph(a.move)) {
-        const ClipPlay top = swing.current();
-        bool sameClips = clip_ == blendClips_[0].c_str() && top.clips[0] == blendClips_[0] &&
-                         top.clips[1] == blendClips_[1] && top.clips[2] == blendClips_[2];
-        if (top.handle != handle_ || top.variant != variant_) playBlend(top, top.blendIn);
-        else if (!sameClips) playBlend(top, kRegrid);
-        handle_ = top.handle;
-        variant_ = top.variant;
-        sink_.setWeights(top.weights);
-        for (int i = 0; i < 3; i++) blendWeights_[i] = top.weights[i];
-        sink_.setRate(0.0f);
-        sink_.setTime(top.phase);
+    if (!onGraph(a.move)) {
+        handle_ = 0;
         return;
     }
-    handle_ = 0;
+    // Each instance's share of the layer pose: Graph::Advance blends instance k onto the ones before it at its entry
+    // weight f[k], so its share is f[k] times (1 - f[j]) of every later one; its clips split it by their grid weights.
+    struct Slot {
+        std::string clip;
+        float phase, weight;
+    };
+    const std::vector<ClipPlay> layer = swing.layer();
+    std::vector<Slot> slots;
+    float rest = 1.0f;
+    for (size_t k = layer.size(); k-- > 0;) {
+        const float f = k == 0 ? 1.0f : layer[k].weight;
+        for (int i = 0; i < 3; i++) {
+            const float w = rest * f * layer[k].weights[i];
+            if (!(w > 0.0f)) continue;
+            auto same = std::find_if(slots.begin(), slots.end(), [&](const Slot& s) {
+                return s.clip == layer[k].clips[i] && s.phase == layer[k].phase;
+            });
+            if (same != slots.end()) same->weight += w;
+            else slots.push_back({layer[k].clips[i], layer[k].phase, w});
+        }
+        rest *= 1.0f - f;
+    }
+    if (slots.size() > 3) return stack(swing);
+    // The playing task is kept while each of the layer's clips is at a priority of it (each priority once); a new one
+    // holds slot k at priority k, its free priorities repeating slot 0 at weight 0.
+    int at[3] = {-1, -1, -1};
+    bool same = layered_ && clip_ == blendClips_[0].c_str();
+    bool used[3] = {};
+    for (size_t k = 0; same && k < slots.size(); k++) {
+        for (int c = 0; c < 3 && at[k] < 0; c++)
+            if (!used[c] && blendClips_[c] == slots[k].clip) at[k] = c;
+        if (at[k] < 0) same = false;
+        else used[at[k]] = true;
+    }
+    std::string clips[3];
+    float weights[3] = {}, phases[3];
+    for (int c = 0; c < 3; c++) clips[c] = same ? blendClips_[c] : slots[0].clip, phases[c] = slots[0].phase;
+    for (size_t k = 0; k < slots.size(); k++) {
+        const int c = same ? at[k] : int(k);
+        clips[c] = slots[k].clip, weights[c] = slots[k].weight, phases[c] = slots[k].phase;
+    }
+    // A new task cuts: the weights are the graph's from its first frame.
+    if (!same) playBlend(clips, weights, phases, 0.0f);
+    layered_ = true;
+    handle_ = layer.back().handle;
+    variant_ = layer.back().variant;
+    sink_.setWeights(weights);
+    for (int i = 0; i < 3; i++) blendWeights_[i] = weights[i];
+    sink_.setRate(0.0f);
+    sink_.setTimes(phases);
 }
 
 void AnimDriver::land() {

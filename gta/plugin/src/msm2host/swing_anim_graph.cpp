@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -435,17 +436,8 @@ const std::vector<std::pair<uint32_t, uint32_t>>& GraphSwingAnim::bakedPicks(uin
     throw std::runtime_error("swing anim: " + b.clip + " has no baked variant " + std::to_string(variant));
 }
 
-ClipPlay GraphSwingAnim::current() const {
+ClipPlay GraphSwingAnim::play(const ag::Instance& in) const {
     loadBaked();
-    const std::vector<ag::Instance*>& list = graph_.Layer(0);
-    if (list.empty()) throw std::runtime_error("swing anim: no graph instance on layer 0");
-    // A request made after this frame's advance (in the motion) has weight 0 until the next advance. 0x28d2b60's
-    // frozen clones (flag 0x80000000) fade out the clips their instance had: the instance is shown, its new clips
-    // blending in (ClipPlay::variant).
-    auto shown = std::find_if(list.rbegin(), std::prev(list.rend()), [](const ag::Instance* i) {
-        return i->weight > 0 && !(i->flags & 0x80000000u);
-    });
-    const ag::Instance& in = **shown;
     auto it = baked_.find(in.cls->hash());
     if (it == baked_.end()) {
         char m[80];
@@ -455,8 +447,37 @@ ClipPlay GraphSwingAnim::current() const {
     ClipPlay c{};
     corners(in, it->second, c);
     c.phase = it->second.phaseVar ? graph_.Var(it->second.phaseVar) : in.phase;
-    c.blendIn = in.blendSecs, c.handle = in.handle;
+    c.blendIn = in.blendSecs, c.handle = in.handle, c.weight = 1.0f;
     return c;
+}
+
+ClipPlay GraphSwingAnim::current() const {
+    const std::vector<ag::Instance*>& list = graph_.Layer(0);
+    if (list.empty()) throw std::runtime_error("swing anim: no graph instance on layer 0");
+    // A request made after this frame's advance (in the motion) has weight 0 until the next advance. 0x28d2b60's
+    // frozen clones (flag 0x80000000) fade out the clips their instance had: the instance is shown, its new clips
+    // blending in (ClipPlay::variant).
+    auto shown = std::find_if(list.rbegin(), std::prev(list.rend()), [](const ag::Instance* i) {
+        return i->weight > 0 && !(i->flags & 0x80000000u);
+    });
+    return play(**shown);
+}
+
+std::vector<ClipPlay> GraphSwingAnim::layer() const {
+    std::vector<ClipPlay> out;
+    float sum = 0.0f;
+    for (const ag::Instance* in : graph_.Layer(0)) {
+        if (in->flags & ag::kAdditive) throw std::runtime_error("swing anim: additive instance on layer 0");
+        // Graph::Advance's entry weights (0x28d5050).
+        const float w = in->flags & (ag::kBlendIn | ag::kBlendOut | ag::kWeightHeld) ? in->weight : 1.0f;
+        sum += w;
+        if (!(in->flags & ag::kPushed)) continue;
+        ClipPlay c = play(*in);
+        c.weight = w / std::max(sum, FLT_MIN);
+        out.push_back(std::move(c));
+    }
+    if (out.empty()) throw std::runtime_error("swing anim: no layer-0 instance pushed a pose");
+    return out;
 }
 
 }  // namespace msm2host
