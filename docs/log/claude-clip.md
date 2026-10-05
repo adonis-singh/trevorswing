@@ -69,3 +69,23 @@ session's config; traj.py; rays*.txt for tse_ray).
   roof). 62/62 with the fix; with the stand-in the 45-degree pilaster check fails (min x -5.6).
 - Offline the current config (dev/peter_wallcrawl_ref_1005) grasps the face at 244 and falls at 302 in tse_game, head
   and fixed alike (no crawl Move): the GTA run decides whether it reaches the pilaster.
+
+## 10-05 merged, tests, GTA
+
+- Merged afc73100c (be74a7673 probe options 0 + map_probe_host; 5cfc1bed8 crawl welding + wallcrawl_host checks).
+  ctest in the worktree build: surface, groundexit_world, beam, run, ground, dodge_binding, map_probe, aim,
+  perch_takeoff, groundexit, wallcrawl, mover, overledge, camera_host 14/14; abilities_wings/tminput, air, airdive,
+  padscript, camera_seed_oracle, wallrun_box_ledge pass.
+- GTA session data/gta/sessions/clip-20261005-154001 (main 566e13b9d, current configs), renders --diagnostic and
+  notes in data/scratch/claude-clip/out/.
+- web_wings_perch: swing 279, wall_run 332..448 up bt1_02_0's storefront (Peter: HeroStateWallRunMove there), jump
+  off the roof 451, zip, swing jump, glide 627 at 76 m above the city, lands on the street at 745. Nothing inside
+  geometry, camera outside. Feel checks pass. The render needed sbs_diff's X/Lean rows to skip the wingsuit grid
+  variable 9d1aea3d (this capture predates the graph_direction_pitch column, a2073af94).
+- peter_wallcrawl_perch: no crawl in this run. Trevor reaches the face moving along it (rows 240-261, 10-14 m/s),
+  TransitionWallGrasp declines (move . normal must be <= -0.9; Peter grasps at 251), he slides into the corner by
+  the pilaster, falls down it at 262 and lands in the courtyard at 344; no clipping. The pilaster crawl stays covered
+  by wallcrawl_host only.
+- Not done: Trevor's crawl hands sit 1-10 cm inside the face on a plain face (sbs-perch-c3 rows 216-246, finger bones);
+  MSM2 runs arm IK in the crawl, the host has none (STAND-IN in wallcrawl.cpp). Torso and pelvis stay off the face, so
+  no retarget proportion correction was needed for I.
