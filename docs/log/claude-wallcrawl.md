@@ -55,3 +55,14 @@
   that fresh node. The first entry (from GTA's ground, 4380) is the real hand-over and stays. Fix: the request part
   of enter() is enterRequested(s, place); nativeGroundFrame calls it with place false. tse_game lw3: crawl entries
   at 17 and 76 now keep 47.9 / 46.8; largest FOV step over the run 0.8 deg (the ToFall's lens ease).
+
+### 10-05 Ledge grab: scaledledge_host on testset.1004-0159
+- FAIL: runs part passes; clip reads exact in lengths and 30/30 events; 3 of 8 TransitionLedgeGrab sync-bone samples
+  off: 8753d1dc (f495b198 wall_mount_jump_up_low_intro) at 0.166665 by 0.021 m (low_swings 6273,
+  peter_swing_jump_chain 6258), 8fd9a45b (bb6cf20f ledge_overhang_attach_fwd1m_up2m) at 0.200608 by 0.19 m (7170).
+- The sync joint is parentless and takes the clip's track; the host's InstancePose equals msm2lib's AnimClip decode at
+  every frame (scratch syncdump.py), and with the modifier off nothing changes. MSM2's values lie on no time of the
+  track (scan of t over the clip, and of the clip node's sync fields +0x5c/+0x60: best 0.016 m). 0x28da300 ->
+  0x28da520 -> 0x28da330 -> 0x28db610(instance, cmds, 0, t0 0, t, 0, 1, 1) -> AnimOps_Run, the same chain as
+  0x28da620 that graph_test checks bit-exact, so the difference is the instance (a9722480, from sal_proc_lookup),
+  which the spec does not dump. Not fixed; needs the instance blob at sal_proc_sample or an exe call of 0x28da300.
