@@ -237,6 +237,7 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter
         i.rtPrev = pad.rt;
         mh::Seed s{m(i.ped.pos), m(i.ped.vel), mh::toMsm2(mh::forwardOfHeading(i.ped.heading)), i.cam, i.airTime,
                    i.cameraIdle};
+        s.externalFov = i.fov;  // as Host::seed: the natural hand-over activates from the shown camera
         s.zipHands = i.zipHands;
         s.graph = enter ? enter->graph : nullptr;
         s.swingTracker = enter ? enter->swingTracker : nullptr;
@@ -251,6 +252,7 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter
             s.vel = enter->vel;
             s.forward = enter->forward;
             s.camera = enter->camera;
+            s.externalFov = 0;
             start = true;
         }
         else if (!armed && i.nativeGround && i.ped.grounded) s.ground = true, start = true;

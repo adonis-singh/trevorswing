@@ -891,13 +891,24 @@ private:
     // (render_view 0x2c61a80 view +0x40 / +0x54 at 62 deg: 1.66428 / -2.95872, dev/peter_fall_answer_1004). GTA's
     // camera FOV is vertical (SET_CAM_FOV, degrees).
     static float verticalFov(float rad) { return 2.0f * std::atan(std::tan(rad * 0.5f) * (9.0f / 16.0f)) * 57.2957795f; }
+    static float horizontalFov(float deg) { return 2.0f * std::atan(std::tan(deg * 0.5f * 0.0174532925f) * (16.0f / 9.0f)); }
 
     void placeCamera(const Seed& s) {
         camera_ = GtaCameraWorld::place(*camTun_, s.camera, xf_, static_cast<float>(now_) - s.cameraIdle);
-        viewFov_ = camera_.lensFov();
         camFx_ = false;
         camRendered_ = s.camera;
-        externalCamera_ = s.externalCamera ? std::optional<cam::CameraNode>(camera_.node()) : std::nullopt;
+        if (s.externalFov > 0) {
+            // GTA's view as the previous camera node (0x2986790 copies the top node as the blend's from): its pose and
+            // its FOV turned to MSM2's horizontal 16:9. The blend 0x2987f60 lerps the node FOV +0xf0 from it to the
+            // Follow camera's lens; until that first camera frame it is the camera system's FOV the hero reads.
+            cam::CameraNode gta = camera_.node();
+            gta.fov = horizontalFov(s.externalFov);
+            externalCamera_ = gta;
+            viewFov_ = gta.fov;
+        } else {
+            externalCamera_.reset();
+            viewFov_ = camera_.lensFov();
+        }
     }
 
     void activateExternalCamera() {
