@@ -1,6 +1,7 @@
 #include "world.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
@@ -282,25 +283,64 @@ bool GtaWorld::ray(Vec3 a, Vec3 b, RayHit& hit) { return probe(a, b, 0, hit); }
 
 bool GtaWorld::sweep(Vec3 a, Vec3 b, float radius, RayHit& hit) { return probe(a, b, radius, hit); }
 
+namespace {
+// Side of the streamed square (m): 1.5 km builds in 0.5-0.65 s natively (3-3.7 M primitives downtown, Paleto Bay,
+// Sandy Shores), about 0.4 GB.
+constexpr float kTile = 1500.0f;
+// Distance (m, per axis) from the square's centre that starts the next build: the ped still has
+// kTile / 2 - kCoverMargin - kRestream = 390 m of square, 8 s at a fast swing's 50 m/s.
+constexpr float kRestream = 300.0f;
+// The hero stays this far inside the collision the host has: farther than a step's map queries reach around him (the
+// longest, the swing line and the camera boom, stay under it).
+constexpr float kCoverMargin = 60.0f;
+}  // namespace
+
 void GtaWorld::loadCollision(const std::string& cacheDir, const std::string& iplActive) {
-    auto groups = tse::readIplGroups(iplActive);
+    groups_ = tse::readIplGroups(iplActive);
     cache_ = std::make_unique<tse::Cache>(cacheDir);
-    view_ = std::make_unique<tse::WorldView>(*cache_, groups);
-    collision_ = std::make_unique<tse::CollisionWorld>(*cache_, *view_, groups);
-    // The import region is the xy box of the entities imported for their position (fmt::EntInRegion; the others are
-    // LOD ancestors from outside it). Props and their collision end at its edge, so the hero stays kCoverMargin
-    // inside: farther than a step's map queries reach around him (the longest, the swing line and the camera boom,
-    // stay under it).
-    constexpr float kCoverMargin = 60.0f;
+    view_ = std::make_unique<tse::WorldView>(*cache_, groups_);
+    // The import region is the xy box of the loaded entities imported for their position (fmt::EntInRegion; the others
+    // are LOD ancestors from outside it; a whole-map import also holds the IPL-gated islands, which are not loaded
+    // here). Props and their collision end at its edge.
     float mn[2] = {FLT_MAX, FLT_MAX}, mx[2] = {-FLT_MAX, -FLT_MAX};
     for (const tse::fmt::Entity& e : view_->entities) {
-        if (!(e.flags2 & tse::fmt::EntInRegion)) continue;
+        if (!(e.flags2 & tse::fmt::EntInRegion) || !view_->loaded(e)) continue;
         for (int i = 0; i < 2; ++i) mn[i] = std::min(mn[i], e.pos[i]), mx[i] = std::max(mx[i], e.pos[i]);
     }
-    cover_[0] = mn[0] + kCoverMargin, cover_[1] = mn[1] + kCoverMargin;
-    cover_[2] = mx[0] - kCoverMargin, cover_[3] = mx[1] - kCoverMargin;
-    if (!(cover_[0] < cover_[2] && cover_[1] < cover_[3]))
+    map_[0] = mn[0] + kCoverMargin, map_[1] = mn[1] + kCoverMargin;
+    map_[2] = mx[0] - kCoverMargin, map_[3] = mx[1] - kCoverMargin;
+    if (!(map_[0] < map_[2] && map_[1] < map_[3]))
         throw std::runtime_error("engine cache " + cacheDir + ": no in-region entities to take the covered area from");
+}
+
+void GtaWorld::stream(float x, float y) {
+    using namespace std::chrono_literals;
+    if (next_.valid() && next_.wait_for(0s) == std::future_status::ready) {
+        collision_ = next_.get();
+        square_ = nextSquare_;
+        cover_[0] = std::max(map_[0], square_[0] + kCoverMargin), cover_[1] = std::max(map_[1], square_[1] + kCoverMargin);
+        cover_[2] = std::min(map_[2], square_[2] - kCoverMargin), cover_[3] = std::min(map_[3], square_[3] - kCoverMargin);
+    }
+    const float cx = (square_[0] + square_[2]) * 0.5f, cy = (square_[1] + square_[3]) * 0.5f;
+    if (next_.valid() || (collision_ && std::max(std::fabs(x - cx), std::fabs(y - cy)) <= kRestream)) return;
+    nextSquare_ = {x - kTile * 0.5f, y - kTile * 0.5f, x + kTile * 0.5f, y + kTile * 0.5f};
+    next_ = std::async(std::launch::async, [this, sq = nextSquare_] {
+        simd::setcsr(g_hostMxcsr);  // as on the script thread
+        return std::make_unique<tse::CollisionWorld>(*cache_, *view_, groups_, sq);
+    });
+}
+
+void GtaWorld::streamNow(float x, float y) {
+    stream(x, y);
+    while (next_.valid()) {
+        next_.wait();
+        stream(x, y);
+    }
+}
+
+const tse::CollisionWorld& GtaWorld::map() const {
+    if (!collision_) throw std::runtime_error("map query before the first collision square is built");
+    return *collision_;
 }
 
 bool GtaWorld::capsuleCast(Vec3 a, Vec3 b, float radius, Vec3 move, RayHit& hit) {
@@ -312,9 +352,9 @@ bool GtaWorld::capsuleCast(Vec3 a, Vec3 b, float radius, Vec3 move, RayHit& hit)
 
 // The map's contacts (the engine collision), then each vehicle box within `radius`.
 void GtaWorld::overlap(Vec3 c, float radius, std::vector<RayHit>& out) {
-    tse::hostOverlap(*collision_, c, radius, contacts_, out);
+    tse::hostOverlap(map(), c, radius, contacts_, out);
     HostMxcsr host;
-    const tse::Msm2Surface car = tse::msm2Surface(*collision_, "CAR_METAL", true);
+    const tse::Msm2Surface car = tse::msm2Surface(map(), "CAR_METAL", true);
     for (size_t i = 0; i < vehRecs_.size(); ++i) {
         RayHit h{};
         h.dist = boxClosest(vehRecs_[i], c, h.pos, h.normal);
@@ -352,11 +392,11 @@ void GtaWorld::probes(Vec3 a, Vec3 b, float grow, uint16_t maxHits, uint16_t mas
     HostMxcsr host;
     const float segLen = length(b - a);
     if (grow > 0.0f)
-        tse::hostCapsuleCasts(*collision_, a, a, grow, b - a, maxHits, mask, contacts_, out);
+        tse::hostCapsuleCasts(map(), a, a, grow, b - a, maxHits, mask, contacts_, out);
     else
-        tse::hostRays(*collision_, a, b, maxHits, mask, contacts_, out);
+        tse::hostRays(map(), a, b, maxHits, mask, contacts_, out);
     // Vehicles are props of car metal (msm2Surface).
-    const tse::Msm2Surface car = tse::msm2Surface(*collision_, "CAR_METAL", true);
+    const tse::Msm2Surface car = tse::msm2Surface(map(), "CAR_METAL", true);
     const bool cars = !(mask & 0x7ff) || (car.flags & mask);
     std::vector<float> t;
     for (const RayHit& h : out) t.push_back(h.dist / segLen);
@@ -398,9 +438,9 @@ void GtaWorld::sweeps(Vec3 a, Vec3 b, float radius, uint16_t maxHits, uint16_t m
 // keeps them.
 void GtaWorld::capsuleCasts(Vec3 a, Vec3 b, float radius, Vec3 move, uint16_t maxHits, uint16_t mask,
                             std::vector<RayHit>& out) {
-    tse::hostCapsuleCasts(*collision_, a, b, radius, move, maxHits, mask, contacts_, out);
+    tse::hostCapsuleCasts(map(), a, b, radius, move, maxHits, mask, contacts_, out);
     HostMxcsr host;
-    const tse::Msm2Surface car = tse::msm2Surface(*collision_, "CAR_METAL", true);
+    const tse::Msm2Surface car = tse::msm2Surface(map(), "CAR_METAL", true);
     if ((mask & 0x7ff) && !(car.flags & mask)) return;
     const float len = length(move);
     std::vector<float> t;
@@ -431,7 +471,7 @@ void GtaWorld::pushEntity(uint32_t entity, Vec3 pos, Vec3 normal) {
 
 void GtaWorld::convexCasts(const std::vector<Vec3>& pts, float radius, Vec3 move, uint16_t maxHits, uint16_t mask,
                            std::vector<RayHit>& out) {
-    tse::hostConvexCasts(*collision_, pts, radius, move, maxHits, mask, contacts_, out);
+    tse::hostConvexCasts(map(), pts, radius, move, maxHits, mask, contacts_, out);
 }
 
 Mat4 GtaWorld::entityTransform(int entity) {

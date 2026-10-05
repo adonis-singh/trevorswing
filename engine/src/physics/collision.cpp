@@ -497,8 +497,21 @@ Probe losProbe(int f, int options) {
     return {m, TestScript, static_cast<uint32_t>(options)};
 }
 
-CollisionWorld::CollisionWorld(const Cache& c, const WorldView& w, const std::unordered_set<std::string>& groups) : c_(c) {
+CollisionWorld::CollisionWorld(const Cache& c, const WorldView& w, const std::unordered_set<std::string>& groups,
+                               std::array<float, 4> xy)
+    : c_(c) {
     auto bounds = c.collision.get<fmt::Bound>("bounds");
+    // The bound's box (bound space) placed by m meets xy.
+    auto inXy = [&](const fmt::Bound& bd, const Mat34& m) {
+        float mn[2] = {INFINITY, INFINITY}, mx[2] = {-INFINITY, -INFINITY};
+        for (int k = 0; k < 8; k++) {
+            V q = xpoint(m.m.data(), {k & 1 ? bd.bbMax[0] : bd.bbMin[0], k & 2 ? bd.bbMax[1] : bd.bbMin[1],
+                                      k & 4 ? bd.bbMax[2] : bd.bbMin[2]});
+            mn[0] = std::min(mn[0], q.x), mx[0] = std::max(mx[0], q.x);
+            mn[1] = std::min(mn[1], q.y), mx[1] = std::max(mx[1], q.y);
+        }
+        return mx[0] >= xy[0] && mn[0] <= xy[2] && mx[1] >= xy[1] && mn[1] <= xy[3];
+    };
     trees_.resize(bounds.size());
     typing_.assign(bounds.size(), ~0u);
     auto add = [&](uint32_t b, int32_t entity, const Mat34& m, const fmt::Archetype* a) {
@@ -518,6 +531,7 @@ CollisionWorld::CollisionWorld(const Cache& c, const WorldView& w, const std::un
         const fmt::Bound& bd = bounds[b];
         if (bd.kind != fmt::BoundStatic) continue;
         if ((bd.flags & fmt::BoundMapGroup) && !groups.count(lower(c.collision.str(bd.group)))) continue;
+        if (!inXy(bd, Mat34::identity())) continue;
         add(b, -1, Mat34::identity(), nullptr);
     }
     for (uint32_t i = 0; i < w.entities.size(); i++) {
@@ -529,7 +543,9 @@ CollisionWorld::CollisionWorld(const Cache& c, const WorldView& w, const std::un
         // Dynamic props of priority PRI_OPTIONAL_LOW get no object in GTA at the reference settings (rays3: 10 of 11
         // absent; static ones of that priority 22 of 22 present).
         if ((a.flags & typeflag::kArchDynamic) && e.priority == kPriOptionalLow) continue;
-        add(a.collision, static_cast<int32_t>(i), entityMatrix(e, false), &a);
+        const Mat34 m = entityMatrix(e, false);
+        if (!inXy(bounds[a.collision], m)) continue;
+        add(a.collision, static_cast<int32_t>(i), m, &a);
     }
     std::vector<float> boxes(inst_.size() * 6);
     for (size_t i = 0; i < inst_.size(); i++)
@@ -555,7 +571,9 @@ void CollisionWorld::buildBound(uint32_t bi, const fmt::Archetype* a) {
     if (dynamic) at = DynamicPropType, ai = all ? DynamicPropIncludeAll : DynamicPropInclude;
     else if (a && a->kind == fmt::ArchBase && !(bd.flags & fmt::BoundComposite)) at = MapPropType, ai = MapPropInclude;
     if (foliage) at = FoliagePropType, ai = FoliagePropInclude;
-    if (a && !at && !(bd.flags & fmt::BoundChildFlags))
+    // fn_132e3e0 gives a non-dynamic time archetype (model type 3) no flags: its bound meets no probe
+    // (prop_beach_lg_stretch on Vespucci beach, the only one in the whole map).
+    if (a && !at && !(bd.flags & fmt::BoundChildFlags) && a->kind != fmt::ArchTime)
         fatal("collision: archetype bound without flags from fn_132e3e0 or its file: " + std::string(c_.collision.str(bd.name)));
     auto parts = c_.collision.get<fmt::BoundPart>("parts");
     auto polys = c_.collision.get<fmt::BoundPoly>("polys");

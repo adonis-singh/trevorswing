@@ -121,6 +121,11 @@ bool Host::covered(int p) const {
     return world_.covers(at.x, at.y);
 }
 
+void Host::streamMap(int p) {
+    const Vector3 at = ENTITY::GET_ENTITY_COORDS(p, true);
+    world_.stream(at.x, at.y);
+}
+
 void Host::recover() {
     Ped p = player();
     if (active_) {
@@ -136,6 +141,8 @@ void Host::recover() {
 void Host::forceEnter(const float* velGta, const JumpSeed* jump, const float* perch, const SwingSeed* swing,
                       const WallRunSeed* wallRun) {
     if (active_) throw std::runtime_error("traversal already active");
+    const Vector3 at = ENTITY::GET_ENTITY_COORDS(player(), true);
+    world_.streamNow(at.x, at.y);
     if (!covered(player())) throw std::runtime_error("the ped is outside the engine cache's covered area");
     enter(velGta, jump, perch, swing, wallRun);
 }
@@ -291,6 +298,7 @@ void Host::tick() {
     bool onFoot = (PED::IS_PED_ON_FOOT(p) || freefall) && !dead;
     // Outside the area the engine cache covers the traversal has no world (no ground under a jump): there the ped and
     // all his buttons are GTA's.
+    streamMap(p);
     const bool inside = covered(p);
     if (enabled && onFoot && inside) {
         // LT is MSM2's aim (zip, point launch chord with RT), not GTA's free aim
