@@ -100,3 +100,32 @@ Tests: wallrun_host 128/0 (new: the wall run's feet lift the capsule 0..0.45 m, 
 zeroes every channel at 4/s), lift_oracle 30,000 chains 0 mismatches, groundexit_host 7/7 (same hand-backs),
 ground_host, run_host, air_host, perch_takeoff_host, beam_host, launch_host, wallcrawl_host, crest_host,
 sprint_mount_host, dodge_binding PASS.
+
+## 2026-10-05 JumpLandIdle -> AimModeIdle (claude-sbs defect 4, peter_slingshot_perch)
+
+dev/peter_slingshot: JumpLandIdle 215, LT held from script 217, HeroStateAimModeIdle 255, A -> SlingshotPlant 287. The
+host stays in JumpLandIdle, hands back from Idle at 297 and GTA's ground starts the slingshot at 306. The native path,
+none of which the host runs yet:
+
+1. HeroAimManagerLocal (the [cache+0x128] component; its activation 0x10455e0 sets the slot) update 0x104c100 sets
+   AimType, SyncField +0x58 / value +0x68 (the word every hosted "Alerted / Lock128 / HunterF68" STAND-IN answers 0
+   for): 1 once kAimMode 0x514d1888 (0xff5f38cd with [cache+0x78] mode 4) has been held longer than +0xc994's
+   threshold 0.35 s (0.11 s variant), behind game setting 0x54, ability lock 0x26, 0x10471a0, the camera checks
+   0x105e270 / 0x105e100 and the aim control setting 0x99e7514 (hold / analog / toggle 0x80cf9ef5 / 3); entering it
+   runs 0x1047450, the camera aim 0x105bf70 and events. 443 decompiled lines plus helpers (0x1045390, 0x10471a0,
+   0x1047340, 0x104b180, 0x1047450); not ported.
+2. JumpLandIdle CheckTransitions 0x1366330 -> AnimTransition 0x11a0420 slot 0x1 AimIdle = TM +0x298 0x110f3c0
+   (ported AnimTransition; host's LandTransitions::AimIdle answers false): with AimType != 0, TM +0x801 bit 4,
+   +0x7c4 bit 6, +0x84 bit 2, +0x800 bit 1 clear, no [cache+0xd0] combat vf+0x3d8, stick <= 0.02 unless forced, not
+   already in 0xb24ed40: RequestTransition HeroStateAimModeIdle 0xb24ed40, data 0x13571d0 (+0x2f anim, flag 8).
+   Idle's TransitionIdle reaches the same slot through Alerted() && TmA298. Not ported.
+3. HeroStateAimModeIdle = HeroStateIdle with overrides: processor vf11 0x1356ed0, vf13 0x1356f10, vf25 0x1356fd0,
+   vf26 0x1357060; driver vf11 0x13572f0, vf13 0x1357330, vf19 0x1357560, vf20 0x1357600 (AimType still set via
+   0x115e000([cache+0xd8]), then 25 TM slots, among them +0x3e0 TransitionWebZip(2, 0) -> 0x111b670 -> the ported
+   TransitionSlingshot 0x111bd60 on kAimMode + kJump), vf21 0x1357640 (TransitionRun(2, ...) or, AimType 0 for over
+   1 s, TransitionIdle), vf24 0x1357340. About 450 decompiled lines; they read [cache+0xd0], [cache+0xd8],
+   [cache+0x208] components the host does not have. Not ported.
+
+What it takes: port 1 (with an exe oracle and a mover/aim spec for recordings), 0x110f3c0 and 3 with oracles, host
+AimModeIdle in HostGround (Idle machinery) and answer AimIdle / Alerted / Lock128 / HunterF68 from the hosted
+AimType. Until then the host's AimType is 0 (a STAND-IN in every reader).
