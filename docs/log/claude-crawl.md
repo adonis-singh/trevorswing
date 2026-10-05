@@ -75,3 +75,26 @@ Owner: claude-crawl (Claude), worktree data/worktrees/claude-crawl, branch claud
   the perch jumps 0x1112620 / 0x1112830 (regs, TM +0x7c0, the record at rdx) and the clearance checker 0x13f1700.
   The union merges (msm2.merge_specs). The 01:00 run of 10-06 (claude-testset overnight.sh) resumes testset.new with
   its specs pinned at 8d85c4392 (spec_blobs.json), so these record from the next fresh test set, not tonight's.
+
+## 10-05 Crawl IK (sub-worktree claude-crawl-ik, merged 9aea691a9, 93e475a7d, 30da479a9)
+
+- Ported with exe oracles, 0 mismatches: chain on/off 0x325e780 / 0x325e720 / 0x3260310 and the chain-target component
+  update 0x3260a80, IKManager vf12 0x325dc70 (ik_targets_oracle 100k + 100k), WallCrawlCustomIKTargets probes
+  0x1020ce0 (+0x1020060), fit 0x1020230, vf10 0x101f650, vf11 0x101fc80, restore 0x101f410, ctor 0x101fde0, setters
+  0x10201a0 / 0x10201b0 / 0x1020210, batch 0x101fd00 (wallcrawl_ik_oracle 400,000). RotationFromTo 0x3127740 and
+  0x3112660 in math; FitSlope 0x3504580 moved to math. The snap 0x10201b0 takes request +0x50 in xmm1 (CustomIkSnap
+  dropped it). docs/re/ik.md "Wall crawl targets".
+- Hosted in HostWallCrawl (CrawlIk; Move / Idle): after each crawl frame's batches the targets batch, the component
+  update, the manager weights and stores, the solve on the entity pose, the restore; initial component and manager
+  state from dev/abilities-ik2 / dev/abilities-ik5. The IK no-ops are gone. wallcrawl_host 87/87 on main.
+- The crawl IK moves each limb by the wall's height under it relative to the hero plane (plus a body tilt and lift).
+  Box world, flat face: all four chains stored in all 198 Idle / Move frames, every fully weighted end joint on its
+  target (< 0.1 mm), the hands where the clip put them (left hand locator 0.051 m in front, -0.019..0.134; right 0.016,
+  -0.145..0.094); a 2 cm strip under the left hand lifts it by 0.8 cm on average, up to 1.8 cm.
+- So Trevor's 1-7 cm finger penetration on GTA's flat glass (crawl-20261005-175449 bones 72-93) is the retarget's clip
+  height, which MSM2's IK keeps; removing it is a retarget contact constraint (claude-pose's area), not MSM2 logic. And
+  GTA plays the baked clips: the plugin has no post-compose bone write, so the solved pose reaches tse_game's entity
+  pose and not the ped.
+- Not hosted: perch IK 0x13db1c0 (WallCrawlPerchCustomIKTargets, perch-to-crawl 0xb21dc00), Corner's foot IK at the
+  roof (0x13dd4f0 / 0x13dece0 / 0x13df640: legs only, needs the ground fit 0x325f3f0 and pelvis state 0x3260850); the
+  pass runs in crawl frames only (MSM2 runs it every frame, so entries blending out at a crawl exit keep their weights).
