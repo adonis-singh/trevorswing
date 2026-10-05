@@ -130,6 +130,42 @@ bool TransitionSwingWallGrasp(const GraspInput& in, const Vec3& vel, const Vec3&
   return c.Request(q);
 }
 
+bool TransitionDodgeWallGrasp(const GraspInput& in, float maxAngle, GraspTransitionCalls& c) {
+  if ((in.f7c0 >> 27) & 1) return false;
+  const GraspContact& k = in.contact;
+  if (!k.touched) return false;
+  const sf one = 1.0f, zero = 0.0f;
+  const sf inv = zero < sf(k.moveTime) ? one / k.moveTime : zero;
+  const sf vz = inv * k.move.z, vx = sf(k.move.x) * inv;
+  sf hx = k.normal.x, hy = zero, hz = k.normal.z;
+  const sf m = fmax_sse(fmax_sse(zero, sf(Abs(k.normal.z))), sf(Abs(k.normal.x)));
+  if (m > zero) {
+    const sf r = one / m;
+    const sf y = r * zero, z = r * k.normal.z, x = r * k.normal.x;
+    const sf q = one / SqrtSS((y * y + x * x) + z * z);
+    hx = q * x, hy = q * y, hz = q * z;
+  }
+  if (Abs(k.normal.y) > F(0x3e99999a)) return false;
+  const Vec3 d = Norm({float(vx), 0.0f, float(vz)});
+  const sf nx = -hx, ny = -hy, nz = -hz;
+  const sf dot = (ny * d.y + nx * d.x) + nz * d.z;
+  if (!(dot >= sf(Cos(maxAngle)))) return false;
+  if (int8_t(in.f802) < 0) {
+    c.TrackerArm();
+    if (c.WallRun({float(nx), float(ny), float(nz)})) return true;
+  }
+  if (!(k.flags & 1)) return false;
+  GraspRequest q{};
+  q.entity = k.entity;
+  q.point = c.EntityPoint(k.entity, {k.point.x, in.heroY, k.point.z});
+  q.normal = c.EntityDir(k.entity, k.normal);
+  q.b44 = 1;
+  q.b45 = 1;
+  q.b46 = in.cache1c0 ? 0 : 1;
+  q.flags = k.flags;
+  return c.Request(q);
+}
+
 bool JumpGraspArg(uint32_t type, bool f36a, float timeInState, float* a) {
   if (type <= 2 || type == 0x33) return false;
   float x = F(0xbf800000);

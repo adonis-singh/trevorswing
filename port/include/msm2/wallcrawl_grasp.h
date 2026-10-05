@@ -77,6 +77,14 @@ bool TransitionWallGrasp(const GraspInput& in, float a, bool p3, float p4, uint8
 // with the hit's normal, +0x44 the constructor's 1. Calls: WallRun, Fall, EntityPoint, EntityDir, Request.
 bool TransitionSwingWallGrasp(const GraspInput& in, const Vec3& vel, const Vec3& normal, GraspTransitionCalls& c);
 
+// HTM vf207 0x112cac0(tm), the dodges' wall grasp (HeroStateAirDodgeLocal vf33 0x12bfa10, HeroStateJumpDodgeLocal
+// vf33 0x12e3650): the mover's contact as 0x112c300 reads it, a wall within 0.3 of vertical and the horizontal move
+// into the wall within maxAngle (HeroDodgeConfig +0x64 DodgeIntoWallGraspMaxAngle, radians; 0x1086c10's config):
+// with +0x802 bit 7 TransitionWallRun toward the wall first (0xf31110 armed); then, with contact bit 0, HeroStateWallGrasp
+// with the contact's point at the hero's height and its normal, +0x44 and +0x45 1. Calls: TrackerArm, WallRun,
+// EntityPoint, EntityDir, Request.
+bool TransitionDodgeWallGrasp(const GraspInput& in, float maxAngle, GraspTransitionCalls& c);
+
 // HeroStateJumpLocal vf33 0x12ea880 (driver +0x354 type, +0x36a): false without calling HTM vf+0x668 for types up
 // to 2, 0x33 and +0x36a; else *a for TransitionWallGrasp(a, 0, -0.9, 0): -1, for types 0x12 and 0x3b LinearStep(time
 // in state, 0.1, 0.35).

@@ -145,7 +145,8 @@ struct Rng {
 };
 
 struct Case {
-  int mode;  // 0 TransitionWallGrasp, 1 Jump vf33, 2 HTM vf161, 3 batch, 4 CheckTransitions, 5 0x112c7e0
+  int mode;  // 0 TransitionWallGrasp, 1 Jump vf33, 2 HTM vf161, 3 batch, 4 CheckTransitions, 5 0x112c7e0, 6 0x112cac0
+  float maxAngle;  // 6
   Vec3 vel, hitN;  // 5
   // 0
   GraspInput in;
@@ -272,7 +273,7 @@ MSABI void o_arm(void* t, uint64_t a) {
 MSABI bool o_wallrun(void* tm, uint32_t flags, const Vec3* dir, uint64_t r9, float f) {
   if (tm != g_tm) std::abort();
   g_olog.add(kWallRun, dir ? W(flags, *dir, b32(r9), fb(f)) : W(flags, kNoDir, b32(r9), fb(f)));
-  return g_case.mode == 0 || g_case.mode == 5 ? g_case.wallRunRet : g_case.ret[1];
+  return g_case.mode == 0 || g_case.mode >= 5 ? g_case.wallRunRet : g_case.ret[1];
 }
 MSABI bool o_ledge(void* tm, uint32_t a, uint64_t b) {
   if (tm != g_tm) std::abort();
@@ -381,6 +382,8 @@ MSABI void o_push(void* c, const Vec3* v) {
   g_olog.add(kPush, W(*v));
 }
 MSABI void* o_cfg(void*) { return g_cfgblk; }
+alignas(16) uint8_t g_dodgecfg[0x80];
+MSABI void* o_dodgecfg(void*) { return g_dodgecfg; }
 MSABI void* o_entact(const uint32_t*) { return g_case.locActor ? &g_entActor : nullptr; }
 MSABI void* o_curproc(void*) { return g_shared2; }
 MSABI float o_stickmag(void* tm) {
@@ -440,6 +443,9 @@ MSABI bool o_tm158(void* tm, const Vec3* n, uint32_t a, float t, uint64_t b) {
 void install() {
   // 0x112c300
   patch_call(0x112c605, (void*)&o_arm);
+  // 0x112cac0
+  patch_call(0x112cc30, (void*)&o_dodgecfg);
+  patch_call(0x112ccb4, (void*)&o_arm);
   patch_call(0x112c6c9, (void*)&o_actor);
   patch_call(0x112c6ea, (void*)&o_findcomp);
   patch_call(0x112c6f5, (void*)&o_findcomp);
@@ -685,7 +691,8 @@ Mat4 rand_rot(Rng& r, const Vec3& pos) {
 
 void make_case(Rng& r, Case& c) {
   c = Case{};
-  c.mode = int(r.next() % 6);
+  c.mode = int(r.next() % 7);
+  c.maxAngle = r.chance(70) ? 0.785398f : r.chance(10) ? r.f(10.0f) : r.uni(0.0f, 3.2f);
   GraspInput& in = c.in;
   in.f7c0 = r.chance(10) ? (1u << 27) | uint32_t(r.next()) : uint32_t(r.next()) & ~(1u << 27);
   in.f7d4 = r.chance(60) ? r.uni(0.0f, 0.05f) : r.chance(5) ? 0.05f : r.f(1.0f);
@@ -813,6 +820,7 @@ void setup_original(const Case& c) {
   std::memcpy(g_mover + 0x450, &k.moveTime, 4);
   std::memset(g_req, 0xcd, sizeof g_req);
   g_reqSeen = false;
+  std::memcpy(g_dodgecfg + 0x64, &c.maxAngle, 4);
 
   std::memcpy(g_drv + 0x354, &c.type, 4);
   g_drv[0x36a] = c.f36a;
@@ -893,7 +901,7 @@ int main(int argc, char** argv) {
   thread_setup();
   install();
   Rng r(seed);
-  long bad = 0, taken = 0, reqs = 0, mode[6] = {}, falls = 0, crawls = 0;
+  long bad = 0, taken = 0, reqs = 0, mode[7] = {}, falls = 0, crawls = 0;
   for (long i = 0; i < n && bad < 10; ++i) {
     make_case(r, g_case);
     const Case& c = g_case;
@@ -906,6 +914,21 @@ int main(int argc, char** argv) {
         PortTransition pc(plog);
         o = ((TransFn)RVA(0x112c300))(g_tm, c.a, c.p3, c.p4, c.p5);
         p = TransitionWallGrasp(c.in, c.a, c.p3, c.p4, c.p5, pc);
+        if (g_reqSeen != pc.reqSeen) why += " request-seen";
+        if (g_reqSeen && pc.reqSeen) {
+          reqs++;
+          uint8_t b[0x80];
+          std::memcpy(b, g_req, sizeof b);
+          port_request_bytes(pc.req, b);
+          if (std::memcmp(b + 0x24, g_req + 0x24, 0x23) || std::memcmp(b + 0x48, g_req + 0x48, 4)) why += " request";
+        }
+        break;
+      }
+      case 6: {
+        PortTransition pc(plog);
+        using DodgeFn = MSABI bool (*)(void*);
+        o = ((DodgeFn)RVA(0x112cac0))(g_tm);
+        p = TransitionDodgeWallGrasp(c.in, c.maxAngle, pc);
         if (g_reqSeen != pc.reqSeen) why += " request-seen";
         if (g_reqSeen && pc.reqSeen) {
           reqs++;
@@ -988,8 +1011,8 @@ int main(int argc, char** argv) {
       }
     }
   }
-  std::printf("wallcrawl_grasp_oracle: %ld cases (transition %ld, vf33 %ld, vf161 %ld, batch %ld, check %ld, swing %ld), "
-              "%ld true, %ld requests, %ld falls, %ld crawl calls, %ld mismatches\n",
-              n, mode[0], mode[1], mode[2], mode[3], mode[4], mode[5], taken, reqs, falls, crawls, bad);
+  std::printf("wallcrawl_grasp_oracle: %ld cases (transition %ld, vf33 %ld, vf161 %ld, batch %ld, check %ld, swing %ld, "
+              "dodge %ld), %ld true, %ld requests, %ld falls, %ld crawl calls, %ld mismatches\n",
+              n, mode[0], mode[1], mode[2], mode[3], mode[4], mode[5], mode[6], taken, reqs, falls, crawls, bad);
   return bad ? 1 : 0;
 }
