@@ -421,39 +421,43 @@ public:
         return false;
     }
 
-    void enter(const Seed& s, World& world) override {
+    // The state a ground frame requested (GTA's ground through Host::enter, or the host's own native ground). Only
+    // GTA's hands the camera over: from the host's ground the host camera keeps running, as MSM2's does across a
+    // state change (placing it again restarted it at the Follow lens: a 7.4 deg FOV step at the crawl re-entry,
+    // phase1-fall-landing-20261005-035414 4439).
+    bool enterRequested(const Seed& s, bool place) {
         if (groundChargeReq_) {
             groundChargeReq_ = false;
-            placeCamera(s);
+            if (place) placeCamera(s);
             ground_->reset();
             move_ = Move::Ground;
             // step() enters through TransitionIdle with the live tracker; no reset of charge or input clocks.
-            return;
+            return true;
         }
         if (groundSlingReq_) {
             groundSlingReq_ = false;
-            placeCamera(s);
+            if (place) placeCamera(s);
             sling_.enter(slingFrameIn());
             move_ = Move::Slingshot;
             slingEntry_ = true;
             stateChange(ZipState::Slingshot);
-            return;
+            return true;
         }
         if (groundLaunchReq_) {
             groundLaunchReq_ = false;
-            placeCamera(s);
+            if (place) placeCamera(s);
             launchStateEnter();
             launchEntry_ = true;
-            return;
+            return true;
         }
         if (downNext_ != DownNext::None) {
-            placeCamera(s);
+            if (place) placeCamera(s);
             if (downNext_ == DownNext::Mount) groundRunLayer();
             downEnter(false);
-            return;
+            return true;
         }
         if (groundWall_ != GroundWall::None) {
-            placeCamera(s);
+            if (place) placeCamera(s);
             if (groundWall_ == GroundWall::Crawl) {
                 move_ = Move::WallCrawl;
                 crawlEntry_ = true;
@@ -462,23 +466,28 @@ public:
                 wallRunEntry_ = true;
             }
             groundWall_ = GroundWall::None;
-            return;
+            return true;
         }
         if (groundMountReq_) {
             groundMountReq_ = false;
-            placeCamera(s);
+            if (place) placeCamera(s);
             groundRunLayer();
             sprintMountEnter();
-            return;
+            return true;
         }
         if (groundJumpReq_) {
             groundJumpReq_ = false;
-            placeCamera(s);
+            if (place) placeCamera(s);
             air_.enterJumpData(groundJump_.type, groundJump_, airFrame());
             move_ = Move::Jump;
             stateChange(ZipState::Jump);
-            return;
+            return true;
         }
+        return false;
+    }
+
+    void enter(const Seed& s, World& world) override {
+        if (enterRequested(s, true)) return;
         reset(s, world);
         if (s.swingCamera) {
             if (!s.swing) throw std::runtime_error("Swing camera seed requires a scripted Swing entry");
@@ -4334,7 +4343,7 @@ private:
               groundWall_ != GroundWall::None || downNext_ != DownNext::None))
             throw std::logic_error("ground: state left without a hosted request");
         const Seed s{pos_ + kUp * kPedOrigin, moverVel(false), forward_, cam_, 0.0f, 0.0f};
-        enter(s, *world_);
+        enterRequested(s, false);
         switch (move_) {
             case Move::Jump: airMotion(); return;
             case Move::LaunchPull: launchFrame(); return;

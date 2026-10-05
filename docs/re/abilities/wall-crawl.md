@@ -309,6 +309,11 @@ A to HeroStateJump at 2124.
   dot(+0x76c, -N), dot(+0x76c, dir) each >= lim (jb: NaN fails). Then TM +0xaa8 = 1 (0x113cf10 counts +0xaa4 while
   it is set); unless sprint 0x83646ce7 was pressed within 0.1 s, +0x1bc > +0xaa4 fails; slot +0x500 with P, N, h,
   up (0, 1, 0), 0, -1.0.
+- Low obstacles: the crawl sweep 1 m above the feet (radius 0.25) passes over anything under 0.75 m, so a 0.7 m box is
+  never taken. A ~1 m step is taken when ValidatePointForWallCrawl's sweep 0.47 m higher meets a surface (a wall
+  behind it); Enter's stand clip 0xe3c0e76b lifts the root 1.06 m, past the top, the contact time drops below -0.07
+  and the crawl leaves through ToFall; JumpLand's TM +0x640 takes it again while the stick is held (GTA host
+  phase1-fall-landing-20261005-035414; wallcrawl_host ground runs).
 - Test: `wallcrawl_entry_oracle` runs the originals with every engine call patched; 0x112b6c0 runs for real through
   the fake TM's slots +0x648/+0x650 (+0x660 recorded). 1M cases per seed, 0 mismatches on seeds 1 and 2 (357k air,
   204k direct, 88k history, 350k ground: 4.5k ground wall runs and 78k ground crawls taken; 246k crawl requests

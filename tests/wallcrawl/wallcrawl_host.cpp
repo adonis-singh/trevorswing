@@ -16,7 +16,11 @@
 // side face. A seventh flies into the face 20 degrees off square at 12 m/s; TransitionWallGrasp must take the hero
 // mover's body contact (HeroStateWallGrasp), hold the hero 0.4 m off the face turned square to it, and after 0.65 s
 // with the stick toward the face enter the crawl (HTM vf161) and climb; its OnEnter starts the wall grasp camera
-// shake (HostShakes moves the camera from the entry frame on), and no other run shakes the camera.
+// shake (HostShakes moves the camera from the entry frame on), and no other run shakes the camera. Then ground entries,
+// the hero standing in front of a face with the stick held into it (the ground wall engage 0x112b6c0 every frame): a
+// 3 m wall must be taken after the 0.2 s hold and climbed over through Corner; a 0.7 m box never; GTA's 1.02 m step
+// with a panel behind it (phase1-fall-landing-20261005-035414) is taken, Enter's clip lifts the hero past its top and
+// the crawl leaves through ToFall, with or without the canopy above it.
 // Usage: wallcrawl_host <tuning .twc> <buttons .tbc> <graph dir> <hero_mover.tmv> <camera.tct5> <camerashake.tcs>
 // (WC_DEBUG=1 prints the crawl state per frame)
 #include <array>
@@ -25,6 +29,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "aim.h"
@@ -525,6 +530,115 @@ Run run(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& h
 }
 
 
+// The hero stands on the floor `gap` m in front of the face at z = 0, facing it (+z), the stick held toward it from
+// the first frame; the ground wall engage 0x112b6c0 (TM +0x640, as Idle and Run run it last) is asked every frame
+// until it requests the crawl's Enter, then the crawl runs until it leaves.
+struct GroundRun {
+  int entryFrame = -1, exitFrame = -1, moveFrame = -1, idleFrame = -1, cornerFrames = 0;
+  HostWallCrawl::State exitState = HostWallCrawl::State::None;
+  float topY = -1e30f;     // highest crawl position
+  Mat4 exitPose{};
+};
+
+GroundRun groundRun(HostWallCrawl& wc, HostMover& mover, const msm2::mover::MoverStandard& heroMover,
+                    HostWallHunter& hunter, WallProbeWorld& pw, HostTmInput& input, double& inputNow, SwingAnim& anim,
+                    Host& h, float gap) {
+  InputHost ih;
+  st::TransitionManager tm{};
+  HostAim aim(anim);
+  wc.reset();
+  hunter.reset();
+  shakes->reset();
+  Vec3 pos{0.0f, 0.0f, -gap}, vel{0.0f, 0.0f, 0.0f};
+  Mat4 hero = heroMatrix(pos, {0, 0, 1});
+  *mover.mover = heroMover;
+  mover.actor = hero;
+  mover.place(pos);
+  const float dt = 1.0f / 30.0f;
+  h.anim = &anim;
+  h.dt = dt;
+  double now = 100.0;
+  GroundRun r;
+  for (int i = 0; i < 150; i++) {
+    now += dt, inputNow += dt;
+    input.frame(RawPad{0, 0, 0, 0, 32767, 0, 0}, inputNow, dt);
+    std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x6e0, &hero, sizeof hero);
+    const Vec3 camFwd = {0, 0, 1};
+    std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x740, &camFwd, 12);
+    tm.heroVel = vel;
+    // TmUpdate 0x113cf10: +0xa8c runs; +0xaa4 (+0xaf0) is the time +0xaa8 (+0xaf4) stayed set, which it clears.
+    for (const auto [time, flag] : {std::pair{0xaa4, 0xaa8}, std::pair{0xaf0, 0xaf4}}) {
+      float t;
+      uint8_t set;
+      std::memcpy(&t, reinterpret_cast<uint8_t*>(&tm) + time, 4);
+      std::memcpy(&set, reinterpret_cast<uint8_t*>(&tm) + flag, 1);
+      t = set ? t + dt : 0.0f;
+      set = 0;
+      std::memcpy(reinterpret_cast<uint8_t*>(&tm) + time, &t, 4);
+      std::memcpy(reinterpret_cast<uint8_t*>(&tm) + flag, &set, 1);
+    }
+    const float a8c = 10.0f + float(i) * dt;
+    std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0xa8c, &a8c, 4);
+    st::FrameClock clk{};
+    clk.now = now, clk.frameDt = dt, clk.inputDt = dt, clk.frameValue = float(i);
+    ih.mode = wc.active() ? 0 : 1;  // the host's ground mover mode (1 in every recording)
+    wc.trackerFrame(input, ih, dt);
+    input.update(tm, clk, ih);
+    h.advanced = false;
+    if (!wc.active()) h.animAdvance();
+    msm2::wallprobe::HunterInput hin{};
+    hin.actor = hero;
+    hin.stick = {0, 0, 1};
+    hin.stickMag = 1.0f;
+    hin.vel = hin.vel1 = vel;
+    hin.moveMode = uint8_t(ih.mode);
+    hin.groundValid = 1;
+    hin.groundHeight = 0.0f;
+    hin.hasShapeConfig = true;
+    hin.shapeConfig = kCrawlShapeRadius;
+    pw.actor = pos;
+    hunter.frame(hin, {}, pw);
+    h.heroPos = pos;
+    heroCamera->hero = hero;
+    static const std::array<uint8_t, 0x800> kTracker{};
+    CameraHero ch{};
+    ch.time = now, ch.dt = dt, ch.stateDt = dt, ch.frame = uint32_t(i);
+    ch.actor = hero, ch.mover = mover.mover, ch.vel = vel, ch.tracker = kTracker.data();
+    heroCamera->world.frame(ch, heroCamera->cam);
+    WallCrawlFrame f{now, dt, uint32_t(i), hero, vel, kCamera, &tm, &input, &ih, &heroCamera->cam, &heroCamera->world,
+                     heroCamera, shakes, &aim};
+    bool crawling = false;
+    if (!wc.active()) {
+      if (wc.groundEngage(f, h)) {
+        wc.enterRequested(f, h);
+        r.entryFrame = i;
+        crawling = true;
+      }
+    } else if (wc.frame(f, h)) {
+      crawling = true;
+    } else {
+      r.exitFrame = i;
+      r.exitPose = wc.pose();
+      break;
+    }
+    if (!crawling) wc.hunterFrame(f);
+    if (wc.active()) wc.cameraCallback(f);
+    if (!crawling) continue;
+    r.exitState = wc.state();
+    if (wc.state() == HostWallCrawl::State::Move && r.moveFrame < 0) r.moveFrame = i;
+    if (wc.state() == HostWallCrawl::State::Idle && r.idleFrame < 0) r.idleFrame = i;
+    r.cornerFrames += wc.state() == HostWallCrawl::State::Corner;
+    hero = wc.pose();
+    pos = {hero.r[3].x, hero.r[3].y, hero.r[3].z};
+    vel = st::MoverVelocity(*reinterpret_cast<const st::MoverStandard*>(mover.mover), true);
+    r.topY = std::fmax(r.topY, pos.y);
+    if (std::getenv("WC_DEBUG"))
+      std::fprintf(stderr, "ground %d %s pos (%.3f %.3f %.3f) up (%.2f %.2f %.2f) contact %.3f\n", i, name(wc.state()),
+                   pos.x, pos.y, pos.z, hero.r[1].x, hero.r[1].y, hero.r[1].z, mover.mover->contactTime);
+  }
+  return r;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -705,5 +819,50 @@ int main(int argc, char** argv) {
   k.eq_u32(a.shakeFrame < 0 && b.shakeFrame < 0 && c.shakeFrame < 0 && e.shakeFrame < 0 && g.shakeFrame < 0 &&
                o.shakeFrame < 0,
            1, "no shake without the grasp", 0);
+
+  // Ground entries: the stick held into a face from the floor (GTA host phase1-fall-landing-20261005-035414,
+  // 4373..4498: Trevor after a landing roll, held into a step, crawled, fell off and landed, three times).
+  const std::vector<Box> world = boxes.boxes;
+  auto ground = [&](const char* what, float gap, std::vector<Box> extra, Host& gh) {
+    boxes.boxes = {{{-50.0f, -1.0f, -50.0f}, {50.0f, 0.0f, 50.0f}}};
+    boxes.boxes.insert(boxes.boxes.end(), extra.begin(), extra.end());
+    const GroundRun g = groundRun(wc, mover, heroMover, hunter, pw, input, inputNow, anim, gh, gap);
+    std::printf("ground, %s: entry frame %d, Move from %d, %d Corner frames, top y %.3f, exit frame %d (%s) at (%.3f "
+                "%.3f %.3f) up (%.2f %.2f %.2f), falls %d, grounds %d, locks %d\n",
+                what, g.entryFrame, g.moveFrame, g.cornerFrames, g.topY, g.exitFrame, name(g.exitState),
+                g.exitPose.r[3].x, g.exitPose.r[3].y, g.exitPose.r[3].z, g.exitPose.r[1].x, g.exitPose.r[1].y,
+                g.exitPose.r[1].z, gh.falls, gh.grounds, gh.locks);
+    return g;
+  };
+  // GTA's step at (321.05, -127.6, 67.13) (collision record 154 of the map bounds there): its face 0.35 m in front of
+  // Trevor, 0.87 m high, then a lip 6 cm back up to 1.02 m; a panel rises from the step's top 0.72 m behind the face;
+  // a canopy 1.85 m above the floor. The ground wall engage's fan sweeps (0.4 m, starting inside the face's reach)
+  // hit the lip and the panel, its crawl sweep at 1 m the lip, and ValidatePointForWallCrawl's sweep 0.47 m above
+  // the panel.
+  const std::vector<Box> step = {{{-3.0f, 0.0f, 0.0f}, {3.0f, 0.87f, 0.6f}},
+                                 {{-3.0f, 0.87f, 0.06f}, {3.0f, 1.02f, 0.6f}},
+                                 {{-3.0f, 1.02f, 0.72f}, {3.0f, 2.5f, 0.8f}}};
+  std::vector<Box> canopy = step;
+  canopy.push_back({{-3.0f, 1.85f, -3.0f}, {3.0f, 2.05f, 0.8f}});
+  Host g1, g2, g3, g4, g5;
+  const GroundRun tall = ground("3 m wall 0.5 m off", 0.5f, {{{-3.0f, 0.0f, 0.0f}, {3.0f, 3.0f, 0.6f}}}, g1);
+  const GroundRun low = ground("0.7 m box 0.5 m off", 0.5f, {{{-3.0f, 0.0f, 0.0f}, {3.0f, 0.7f, 0.6f}}}, g2);
+  const GroundRun lowNear = ground("0.7 m box 0.35 m off", 0.35f, {{{-3.0f, 0.0f, 0.0f}, {3.0f, 0.7f, 0.6f}}}, g3);
+  const GroundRun gta = ground("GTA's 1.02 m step under its canopy", 0.35f, canopy, g4);
+  const GroundRun open = ground("the step without the canopy", 0.35f, step, g5);
+  boxes.boxes = world;
+  k.eq_u32(tall.entryFrame >= 6 && tall.entryFrame <= 8, 1,
+           "a wall: the ground engage takes it once the stick held 0.2 s (CrawlGroundConfig +0x1bc)", 0);
+  k.eq_u32(tall.moveFrame > tall.entryFrame && tall.exitState == HostWallCrawl::State::Corner && g1.grounds == 1 &&
+               g1.falls == 0 && std::fabs(tall.exitPose.r[3].y - 3.0f) < 0.01f,
+           1, "climbs it and turns over its top through Corner onto it", 0);
+  k.eq_u32(low.entryFrame < 0 && lowNear.entryFrame < 0, 1,
+           "a 0.7 m box: never taken (the crawl sweep 1 m up passes over it)", 0);
+  k.eq_u32(gta.entryFrame >= 0 && gta.topY > 1.02f && gta.cornerFrames == 0 &&
+               gta.exitState == HostWallCrawl::State::ToFall && g4.falls == 1,
+           1, "GTA's step: taken; Enter's clip lifts the hero past its top, contact lost, ToFall into the fall", 0);
+  k.eq_u32(open.entryFrame == gta.entryFrame && open.exitFrame == gta.exitFrame &&
+               open.exitState == HostWallCrawl::State::ToFall && g5.falls == 1,
+           1, "the same without the canopy", 0);
   return k.report();
 }
