@@ -444,6 +444,22 @@ struct CrawlIk {
             TargetsW w{*this};
             wc::IkTargetsFrame(*targets, dt, w);
         }
+        if (targets) {
+            static FILE* dbg = std::fopen("Z:\\home\\adityas\\Projects\\trevorswing\\data\\scratch\\claude-bones\\ikdebug.txt", "w");
+            const Mat4 inv = msm2::InverseAffine(actor);
+            std::fprintf(dbg, "%.4f st %d cls %08x ph %.3f dur %.3f", now, targets->state, clip ? clip->cls->hash() : 0u, clip ? clip->phase : -1.f, clip ? clip->duration : -1.f);
+            for (int a = 0; a < 2; ++a) {
+                const uint32_t h = a ? 0xa8a6e397u : 0xbb15a07fu;
+                const Mat4 cur = locator(h);
+                const Mat4 c0 = clip ? clipJoint(h, 0.0f, true) : cur;
+                const Vec3 cp = row(Mul(Mat4{{{targets->contacts[2+a].pos.x,targets->contacts[2+a].pos.y,targets->contacts[2+a].pos.z,0},{0,0,0,0},{0,0,0,0},{targets->contacts[2+a].pos.x,targets->contacts[2+a].pos.y,targets->contacts[2+a].pos.z,1}}}, inv), 3);
+                std::fprintf(dbg, " | a%d cur %.3f %.3f %.3f c0 %.3f %.3f %.3f model %.3f %.3f %.3f off %.3f %.3f %.3f ct%d %.3f %.3f %.3f h %.3f", a,
+                    cur.r[3].x, cur.r[3].y, cur.r[3].z, c0.r[3].x, c0.r[3].y, c0.r[3].z, targets->model[2+a].r[3].x, targets->model[2+a].r[3].y, targets->model[2+a].r[3].z,
+                    targets->handOffset[a].x, targets->handOffset[a].y, targets->handOffset[a].z, targets->contacts[2+a].flags, cp.x, cp.y, cp.z, targets->height[2+a]);
+            }
+            std::fprintf(dbg, " body %.3f ang %.3f\n", targets->bodyOffset, targets->bodyAngle);
+            std::fflush(dbg);
+        }
         ComponentW cw{*this};
         msm2::ik::UpdateTargets(comp, &mgr, dt, cw);
         // The animation's outputs named by the chains (0x28cbff0): no clip has one (docs/re/ik.md "Host plan").
