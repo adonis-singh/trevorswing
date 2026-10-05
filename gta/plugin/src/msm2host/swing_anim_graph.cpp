@@ -504,7 +504,15 @@ std::vector<ClipPlay> GraphSwingAnim::layer() const {
         c.weight = w / std::max(sum, FLT_MIN);
         out.push_back(std::move(c));
     }
-    if (out.empty()) throw std::runtime_error("swing anim: no layer-0 instance pushed a pose");
+    if (out.empty()) {
+        std::string what = "swing anim: no layer-0 instance pushed a pose (layer 0:";
+        char buf[48];
+        for (const ag::Instance* in : graph_.Layer(0)) {
+            snprintf(buf, sizeof buf, " %08x flags %08x", in->cls->hash(), in->flags);
+            what += buf;
+        }
+        throw std::runtime_error(what + ")");
+    }
     return out;
 }
 
