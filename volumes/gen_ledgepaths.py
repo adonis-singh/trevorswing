@@ -412,7 +412,9 @@ def build(c, col, sc, colp, scp):
         paths.append({"label": label, "gta": P, "looping": False, "drop": float("nan")})
     from scipy.spatial import cKDTree
     roof = roof_objects(col, sc)
-    d, _ = cKDTree(c["pole_top"][:, :2].astype(np.float64)).query(roof[:, :2])
+    # A tile of run_world.sh may have no poles: then no roof object has a pole perch near it.
+    poles = c["pole_top"].reshape(-1, 3)[:, :2].astype(np.float64)
+    d = cKDTree(poles).query(roof[:, :2])[0] if len(poles) else np.full(len(roof), np.inf)
     for top in roof[d > PERCH_DEDUP]:
         P = np.array([top + [-PERCH_LEN / 2, 0, DY], top + [PERCH_LEN / 2, 0, DY]])
         paths.append({"label": "roof_perch", "gta": P, "looping": False, "drop": float("nan")})
