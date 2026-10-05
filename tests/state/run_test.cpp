@@ -52,7 +52,7 @@ struct Seq {
   bool desync = false;
   uint8_t* mover = nullptr;
   std::optional<Span> cache, gflags, avoid, tracker, mj, tm7d0, crowd, alert, stance, enums, fxkeep, actor;
-  std::optional<Mat4> xform;
+  std::vector<std::pair<size_t, Mat4>> xforms;  // rn_xform results by their position among kids
 
   Seq(const st::Node& n, ts::Checker& c, uint64_t imageBase, bool flatten) : on(n), chk(c), base(imageBase) {
     add(n, flatten);
@@ -61,12 +61,13 @@ struct Seq {
     crowd = opt_dump(n, "crowd"), alert = opt_dump(n, "alert"), stance = opt_dump(n, "stance");
     enums = opt_dump(n, "enums"), fxkeep = opt_dump(n, "fxkeep"), actor = opt_dump(n, "actor");
   }
-  // rn_xform is the actor's transform, the same for every call of one state function; the port reads it from
-  // the actor where the exe calls it, so it is answered out of order.
+  // rn_xform is the actor's transform; the port reads it from the actor where the exe calls it, so it is answered
+  // out of order with the latest one recorded before the next unconsumed kid: a callee can move the actor within
+  // one call (RunFrame zip_back frame 5996 reads a new transform after the processor message).
   void add(const st::Node& n, bool flatten) {
     for (const st::Node* k : n.kids)
       if (k->name() == "rn_xform")
-        xform = st::load<Mat4>(k->post_dump("m"));
+        xforms.emplace_back(kids.size(), st::load<Mat4>(k->post_dump("m")));
       else if (flatten && kInline.count(k->name()))
         add(*k, true);
       else
@@ -85,6 +86,15 @@ struct Seq {
       return false;
     }
     return true;
+  }
+  Mat4 xform() {
+    if (xforms.empty()) {
+      fail("actor transform not recorded");
+      return Mat4{};
+    }
+    auto it = xforms.begin();
+    while (it + 1 != xforms.end() && (it + 1)->first <= next) ++it;
+    return it->second;
   }
   const st::Node* peek() const { return !desync && next < kids.size() ? kids[next] : nullptr; }
   const st::Node* kid(const char* name) {
@@ -175,10 +185,7 @@ struct Replay final : Seq, RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
   void MotionClipLookup() override { calls("rn_cliplookup"); }
   float TimeInState() override { return xmm0(kid("gm_timestate")); }
   float TimeInPhase() override { return xmm0(kid("gm_timephase")); }
-  Mat4 ActorXform() override {
-    if (!xform) fail("actor transform not recorded");
-    return xform.value_or(Mat4{});
-  }
+  Mat4 ActorXform() override { return xform(); }
   float PhaseTimerAge() override { return xmm0(kid("rn_phaseage")); }
 
   // RunPhaseEventsEnv
@@ -430,7 +437,17 @@ struct Replay final : Seq, RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
     return k ? *reinterpret_cast<const RunMomentumCfg*>(k->post_dump("mom").data()) : none;
   }
   void ForcedGaitEnded() override {}
-  void TimersEnded() override { calls("rn_timers"); }
+  // HeroStateBaseLocal input locks: driver +0x138 bit 0 / 1 mirrors [cache+0xd0]+0x744 bit 0 / 16 and changes only
+  // when [cache+0xd0] exists (set 0x119f570 / 0x119f540, clear 0x11a12d0 / 0x11a12a0 and OnExit 0x119f330).
+  void InputLock(uint8_t bit, bool on) {
+    if (!driver) std::abort();
+    uint8_t& locks = driver->base100[0x38];
+    if (bool(locks & bit) != on && slot(0xd0)) locks ^= bit;
+  }
+  void TimersEnded() override {
+    calls("rn_timers");
+    InputLock(1, false), InputLock(2, false);
+  }
   void SetSprinting(uint8_t on) override {
     const st::Node* k = kid("rn_sprint");
     if (k) arg(uint8_t(k->pre_regs().rdx), on, "sprinting");
@@ -459,7 +476,10 @@ struct Replay final : Seq, RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
     driver->base100[0] = flags;
   }
   void ForcedGaitStarted() override {}
-  void TimersStarted() override { calls("rn_timerson"), calls("rn_timerson2"); }
+  void TimersStarted() override {
+    calls("rn_timerson"), InputLock(1, true);
+    calls("rn_timerson2"), InputLock(2, true);
+  }
   void TimerTag() override {
     if (slot(0x2d8)) calls("rn_timertag");
   }
@@ -486,7 +506,10 @@ struct Replay final : Seq, RunLifeEnv, RunTransitionsEnv, RunPhaseBEnv {
       if (k) arg(st::load<uint64_t>(k->pre_dump("s")) - base, h, "enter subscription handler");
     }
   }
-  void BaseExit() override { calls("rn_baseexit"); }
+  void BaseExit() override {
+    calls("rn_baseexit");
+    InputLock(1, false), InputLock(2, false);
+  }
   void ReleaseDrift() override {
     calls("rn_releasedrift");
     if (!driver) std::abort();
@@ -747,10 +770,7 @@ struct ProcReplay final : Seq, RunProcEnv {
     const st::Node* k = kid(gait == kGaitSprint ? "gm_steersprint" : gait == kGaitWalk ? "gm_steerwalk" : "gm_steercfg");
     return k ? *reinterpret_cast<const RunSteerCfg*>(k->post_dump("cfg").data()) : none;
   }
-  Mat4 ActorXform() override {
-    if (!xform) fail("actor transform not recorded");
-    return xform.value_or(Mat4{});
-  }
+  Mat4 ActorXform() override { return xform(); }
   RunLayerInst* LayerInstance() override { return static_cast<RunLayerInst*>(inst(kid("rn_cliplookup"))); }
   float Dt() override { return xmm0(kid("rn_dt")); }
   float GraphVarF(uint32_t hash) override {
@@ -1030,6 +1050,7 @@ int main(int argc, char** argv) {
     ts::Checker chk{"state_run"};
     st::Tree tree(rec, keep);
     std::map<std::string, Count> counts;
+    int slotMoves = 0;
     const auto run = [&](const char* hook, auto&& body) {
       for (const st::Node* on : tree.calls(hook)) {
         Count& c = counts[hook];
@@ -1186,12 +1207,18 @@ int main(int argc, char** argv) {
       chk.eq_u32(restart.pending, post[1], "exit restart flag", on.frame);
       chk.eq_bytes({reinterpret_cast<const uint8_t*>(&restart.momentum), 12}, post.subspan(8, 12),
                    "exit restart momentum", on.frame);
-      chk.eq_bytes(bytes(d), on.post_dump("drv"), "exit driver", on.frame);
+      // Component header +0x34: the driver's slot in the engine's active-component list, moved when 0x29ba570
+      // deactivates another component of the list (0x29bd730 releasing the drift handle calls it).
+      const Span drv = on.post_dump("drv");
+      slotMoves += std::memcmp(bytes(d).data() + 0x34, drv.data() + 0x34, 4) != 0;
+      std::memcpy(reinterpret_cast<uint8_t*>(&d) + 0x34, drv.data() + 0x34, 4);
+      chk.eq_bytes(bytes(d), drv, "exit driver", on.frame);
       return true;
     });
 
     std::fprintf(stderr, "%s:", st::session_name(dir).c_str());
     for (auto& [hook, c] : counts) std::fprintf(stderr, " %s %d (%d desync)", hook.c_str(), c.n, c.skipped);
+    std::fprintf(stderr, " exit component slot moves %d", slotMoves);
     std::fprintf(stderr, "\n");
     all.add(chk, st::session_name(dir));
   }
