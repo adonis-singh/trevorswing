@@ -1,1 +1,1 @@
-target_sources(msm2port PRIVATE lock.cpp)
+target_sources(msm2port PRIVATE lock.cpp moves.cpp)

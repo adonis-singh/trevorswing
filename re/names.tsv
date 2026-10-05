@@ -484,3 +484,11 @@ f30000	Tracker_BonusCapC	float(trk): lerp(cfg+0xc04, cfg+0xc0c, Sat(sum +0xc of 
 1113e10	TM_TransitionJumpDownStick	HTM vf99: free-run hold gate, vf100 TransitionJumpDownFromLedge along the stick 0.66 m
 1114df0	TM_TransitionFreeRunLaunchHeld	HTM vf104(tm, ledge): free-run hold gate, vf105 0x1114e70(0,0,0,0,ledge,0)
 1138380	TM_StickGate	!(0.02 >= TM +0x7d4) && 0x144ec00(actor, &TM +0x760)
+1068b10	HeroMoveAbilities_LockMask	void(HeroMoveAbilities*, u32 out[4]): each set move bool +0x20..+0x59 -> lock indices; docs/re/ability-lock.md
+106a110	HeroCharacterManager_ApplyCharacter	void(hcm): the character's HeroCharacterData ([hcm+0x90], index [hcm+0x98], 0x2a0 each); +0x170 moves -> 0x106b710
+106b710	HeroAbilityLock_ApplyMoves	void(actor, u32 mask[4]): lockable list .rdata 0x54299f0; release set 0 of mask, add set 0 of the rest
+33d0010	IndexLock_AddMask	void(lock, u32* mask, words, set, bool invert): vf10(i, set, 0) per set (or clear) bit
+33d0330	IndexLock_ReleaseMask	void(lock, u32* mask, words, set, bool invert): vf11(i, set) per set (or clear) bit
+33cf5f0	LockMask_Set	void(u32 mask[4], index): bit set when index < 0x80
+33cf610	LockMask_SetList	void(u32 mask[4], u32* indices, n)
+33cf7b0	LockMask_Clear	void(u32 mask[4])

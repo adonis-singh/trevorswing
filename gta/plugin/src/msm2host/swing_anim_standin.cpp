@@ -93,6 +93,9 @@ public:
     void tag(uint32_t, uint32_t) override {}
     msm2::animgraph::Graph& heroGraph() override { throw std::logic_error("swing anim stand-in has no hero graph"); }
     int32_t heroDefaultAttitude() const override { throw std::logic_error("swing anim stand-in has no hero profile"); }
+    const msm2::abilitylock::MoveAbilities& heroMoveAbilities() const override {
+        throw std::logic_error("swing anim stand-in has no hero character");
+    }
     void seedPredecessor(uint32_t, float) override {
         throw std::logic_error("swing anim stand-in has no predecessor pose");
     }

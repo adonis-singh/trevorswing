@@ -112,6 +112,7 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir, const std::string& msm2Di
       archives_(msm2Dir),
       trickConfig_(msm2::abilities::LoadHeroTrickConfig(archives_, hero)),
       defaultAttitude_(defaultAttitude(archives_, hero)),
+      moves_(msm2::abilitylock::LoadCharacterMoves(archives_, hero)),
       rig_(archives_.Extract(model.empty() ? ag::HeroModel(hero) : model),
            msm2::assets::AssetId(model.empty() ? ag::HeroModel(hero) : model)),
       clips_(archives_, ag::Animsets(archives_, hero), rig_),

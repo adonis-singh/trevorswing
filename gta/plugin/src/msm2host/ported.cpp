@@ -295,6 +295,11 @@ public:
           webs_(tun_->cfg, weblinePath, *ledges_),
           sling_(zip_.slingshotConfig(), anim) {
         loadHeroMover(heroMoverPath, heroMover_);
+        // HeroCharacterManager's character apply 0x106a110 at hero spawn: the character's move abilities as set-0
+        // HeroAbilityLock locks (0x1068b10, 0x106b710; dev/claude_locks_load).
+        uint32_t moveMask[4];
+        msm2::abilitylock::MovesMask(anim.heroMoveAbilities(), moveMask);
+        msm2::abilitylock::ApplyMoves(lock_, moveMask);
         jumpEnv_.o = this;
         swingEngine_.o = this;
         stateLines_.o = this;
