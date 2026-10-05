@@ -13,6 +13,9 @@ Method (per mapped bone, see anim/bonemap.tsv and docs/anim.md):
      is not put in the clip but written to data/anim/rootmotion/<clip>.json.
   6. Hand contact: where Peter's wrists touch (both hands on the web), a two-bone arm IK gives Trevor's wrists
      Peter's wrist-to-wrist offset (leg-scaled); step 4 alone leaves them apart by the shoulder-width difference.
+  7. Perch grip: in the ledge perch clips (PERCH_GRIP), while Peter's wrists are down at his feet, the same IK gives
+     Trevor's wrists Peter's wrist-to-ankle offset (leg-scaled): with step 4 alone Trevor's longer torso puts his hands
+     0.14-0.17 m further ahead of the perch than Peter's (docs/log/claude-perchik.md "Retarget and the hands").
 Outputs: data/anim/ycd/<dict>.ycd(.xml); data/anim/retarget/<clip>.npz (source and round-tripped target joint
 positions for renders, per-bone direction errors); data/anim/rootmotion/<clip>.json.
 Every dictionary is round-tripped (XML -> ycdtool import -> ycdtool xml -> read) and the target pose is rebuilt from
@@ -45,6 +48,10 @@ S = np.diag([-1.0, 1, 1])
 # Peter's wrists closer than this (m) hold one thing (the web in the 2-handed swing clips: 0.09 m); the contact
 # weight fades to 0 at CONTACT_NONE.
 CONTACT_FULL, CONTACT_NONE = 0.12, 0.2
+# The ledge perch clips (GTA clip names): LedgePerch_* and Ledge_Perch_* classes, the ledge grips Peter crouches in on a
+# perch point. A wrist this far (m) above Peter's ankles is on the perch; the rule fades out by PERCH_NONE (the leaps).
+PERCH_GRIP = ("ledgeperch_", "ledge_perch_")
+PERCH_FULL, PERCH_NONE = 0.35, 0.6
 
 # dictionary -> [(clip name in GTA, MSM2 clip path under CLIPS without extension, mirrored)]
 DICTS = {
@@ -196,7 +203,7 @@ class Retargeter:
     def clip(self, path, mirror):
         return self.clip_arrays(np.load(os.path.join(CLIPS, path + ".npz")), mirror)
 
-    def clip_arrays(self, npz, mirror):
+    def clip_arrays(self, npz, mirror, perch=False):
         tg, sk = self.tgt, self.src
         sr, sp = source_fk(sk, *source_clip(sk, npz), mirror)
         sr0, sp0 = source_fk(sk, sk.q0[None], sk.t0[None], mirror)
@@ -217,6 +224,8 @@ class Retargeter:
         body = sk.idx["a_body"]
         root_t = tg.t0[tg.idx["SKEL_ROOT"]] + self.scale * (sp[:, body] - sp0[0, body])
         self.hand_contact(wr, root_t, sp)
+        if perch:
+            self.perch_grip(wr, root_t, sp)
         rot = {}
         for j in self.by_tgt:
             p = tg.parent[j]
@@ -269,11 +278,37 @@ class Retargeter:
             return
         off = self.scale * (sp[:, s["LF_wrist"]] - sp[:, s["RT_wrist"]])
         mid = (wp[:, hand["L"]] + wp[:, hand["R"]]) / 2
-        goal = {"L": mid + off / 2, "R": mid - off / 2}
-        for x in "LR":
-            up, fore, h = tg.idx[f"SKEL_{x}_UpperArm"], tg.idx[f"SKEL_{x}_Forearm"], hand[x]
+        self.arm_ik(wr, wp, {"L": mid + off / 2, "R": mid - off / 2}, {"L": w, "R": w})
+
+    def perch_grip(self, wr, root_t, sp):
+        """Step 7: each of Trevor's wrists moved towards his ankle midpoint plus Peter's wrist-to-ankle-midpoint offset
+        times the leg scale, at full weight while Peter's wrist is within PERCH_FULL above his ankle midpoint, fading out
+        by PERCH_NONE."""
+        tg, s = self.tgt, self.src.idx
+        feet = (sp[:, s["LF_foot"]] + sp[:, s["RT_foot"]]) / 2
+        wp = self.positions(wr, root_t)
+        tfeet = (wp[:, tg.idx["SKEL_L_Foot"]] + wp[:, tg.idx["SKEL_R_Foot"]]) / 2
+        goals, weights = {}, {}
+        for x, y in (("L", "LF"), ("R", "RT")):
+            rel = sp[:, s[f"{y}_wrist"]] - feet
+            goals[x] = tfeet + self.scale * rel
+            weights[x] = np.clip((PERCH_NONE - rel[:, 2]) / (PERCH_NONE - PERCH_FULL), 0, 1)
+        on = weights["L"] + weights["R"] > 0
+        if not on.any():
+            return
+        held = wr[on].copy()
+        self.arm_ik(held, wp[on], {x: g[on] for x, g in goals.items()}, {x: w[on] for x, w in weights.items()})
+        assert np.isfinite(held).all(), "perch grip IK: degenerate arm"
+        wr[on] = held
+
+    def arm_ik(self, wr, wp, goals, weights):
+        """Two-bone IK on upper arm and forearm moving each wrist x of goals towards goals[x] by weights[x] (elbow kept on
+        its side of the shoulder-wrist line); the hands keep their world rotation, unmapped bones follow their parents."""
+        tg = self.tgt
+        for x in goals:
+            up, fore, h = tg.idx[f"SKEL_{x}_UpperArm"], tg.idx[f"SKEL_{x}_Forearm"], tg.idx[f"SKEL_{x}_Hand"]
             S, E, W = wp[:, up], wp[:, fore], wp[:, h]
-            T = W + w[:, None] * (goal[x] - W)
+            T = W + weights[x][:, None] * (goals[x] - W)
             a, b = np.linalg.norm(E - S, axis=1), np.linalg.norm(W - E, axis=1)
             st = T - S
             dist = np.clip(np.linalg.norm(st, axis=1), np.abs(a - b) + 1e-4, a + b - 1e-4)
@@ -328,7 +363,7 @@ def build(rt, name, sources):
     clips, extra = [], {}
     for clip, npz, path, mirror in sources:
         try:
-            data, sp, motion = rt.clip_arrays(npz, mirror)
+            data, sp, motion = rt.clip_arrays(npz, mirror, clip.startswith(PERCH_GRIP))
         except (ValueError, np.linalg.LinAlgError) as e:
             raise ValueError(f"{name}/{clip}: retargeting {path}") from e
         clips.append((clip, data))

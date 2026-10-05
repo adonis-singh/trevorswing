@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <stdexcept>
 
 #include "natives.h"
 
@@ -93,6 +94,11 @@ void GtaClipSink::setRate(float rate) {
         return;
     }
     for (int c = 0; c < 3; c++) TASK::SET_ANIM_RATE(ped, rate, c, true);
+}
+
+void GtaClipSink::setTime(float phase) {
+    if (blend_) throw std::logic_error("GtaClipSink::setTime on a blend");
+    ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(ped, dict_, clip_, phase);
 }
 
 void GtaClipSink::stop(float blendOut) {

@@ -17,6 +17,7 @@ public:
     void setWeights(const float (&weights)[3]) override;
     void setTimes(const float (&phases)[3]) override;
     void setRate(float rate) override;
+    void setTime(float phase) override;
     void stop(float blendOut) override;
     bool load(const char* dict) override;
     std::string status() const;

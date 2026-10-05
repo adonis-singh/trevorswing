@@ -40,6 +40,7 @@ struct Sink final : ClipSink {
     void setWeights(const float (&w)[3]) override { std::copy(w, w + 3, weights); }
     void setTimes(const float (&p)[3]) override { std::copy(p, p + 3, phases); }
     void setRate(float) override {}
+    void setTime(float) override { throw std::logic_error("setTime"); }
     void stop(float) override {}
     bool load(const char*) override { return true; }
     // The weight and phase of the priorities holding clips named prefix*.

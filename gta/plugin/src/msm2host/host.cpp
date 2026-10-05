@@ -54,6 +54,10 @@ constexpr float kHoldLead = 0.1f;
 
 // RENDER_SCRIPT_CAMS ease from the traversal camera to GTA's at the hand-back.
 constexpr int kHandBackEaseMs = 1000;
+// Trevor's on-foot speeds (m/s) at move blend ratio 1 / 2 / 3 (docs/log/gta-re.md) and GTA's motion states
+// MotionState_Walk / _Run / _Sprint.
+constexpr float kGtaWalk = 1.85f, kGtaRun = 4.65f, kGtaSprint = 6.39f;
+constexpr Hash kMotionWalk = 0xD827C3DB, kMotionRun = 0xFFF7E7A4, kMotionSprint = 0xBD8817DB;
 
 // MSM2's web locators webStart, gunAttach, webAttach (data/msm2/skeleton/peter_spiderman.json, LF_ / RT_ on the
 // wrist and the forearm's bind_5) at rest, in SKEL_L_Hand / SKEL_R_Hand's frame through anim/retarget.py's rest
@@ -202,8 +206,23 @@ void Host::exit(const char* why) {
     cam_ = 0;
     cross_.reset();
     clips_.ped = p;
-    if (grounded && last_.out.anim.move != Move::Ground) anim_.land();
-    else anim_.stop();
+    if (grounded && last_.out.anim.move != Move::Ground) {
+        anim_.land();
+    } else if (grounded) {
+        // A landing becomes GTA's walk, run or sprint at the carried velocity (GOAL "Mode switch"): GTA's motion state
+        // nearest the hero's horizontal speed (Trevor: walk 1.85, run 4.65, sprint 6.39 m/s, docs/log/gta-re.md), with
+        // the graph's last pose held over it and blended out from the next frame.
+        const float speed = std::hypot(v.x, v.y);
+        if (speed >= 0.5f * kGtaWalk)
+            PED::FORCE_PED_MOTION_STATE(p, speed >= 0.5f * (kGtaRun + kGtaSprint)   ? kMotionSprint
+                                           : speed >= 0.5f * (kGtaWalk + kGtaRun) ? kMotionRun
+                                                                                  : kMotionWalk,
+                                        false, 0, false);
+        anim_.handBack();
+        handBackRelease_ = true;
+    } else {
+        anim_.stop();
+    }
     // Charged Idle borrowed the ground input stream. Keep its held-button history on hand-back to GTA.
     groundPrev_ = last_.out.anim.move == Move::Ground && (grounded || std::string(why) == "cancelled");
     active_ = false;
@@ -244,6 +263,10 @@ void Host::tick() {
     last_.pad = pad;
     last_.dt = dt;
 
+    if (handBackRelease_) {
+        anim_.release();
+        handBackRelease_ = false;
+    }
     if (!active_) {
         bool airborne = PED::IS_PED_FALLING(p) || ENTITY::IS_ENTITY_IN_AIR(p) || freefall;
         airTime_ = airborne ? airTime_ + frameTime : 0;

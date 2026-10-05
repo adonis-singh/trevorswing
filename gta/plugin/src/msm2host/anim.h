@@ -32,6 +32,7 @@ struct ClipSink {
     virtual void setWeights(const float (&weights)[3]) = 0;  // the playing blend's weights
     virtual void setTimes(const float (&phases)[3]) = 0;     // the playing blend's phases, 0..1
     virtual void setRate(float rate) = 0;
+    virtual void setTime(float phase) = 0;  // the playing single clip's phase, 0..1
     virtual void stop(float blendOut) = 0;
     // Requests the dictionary; true once it is resident.
     virtual bool load(const char* dict) = 0;
@@ -50,6 +51,10 @@ public:
     // land_tocrouch cut in (the hand-back cleared GTA's tasks, so GTA's idle pose is all there is to blend from; the
     // clip starts at the impact), then GTA locomotion takes over when it ends.
     void land();
+    // A grounded hand-back from a hosted ground state: the heaviest clip of the graph blend held at its phase as a single
+    // clip, cut in over the cleared tasks; release() on the next frame blends it out over GTA's locomotion.
+    void handBack();
+    void release();
     // Any other handback: stop the traversal clip.
     void stop();
     std::string status() const;
@@ -72,7 +77,7 @@ private:
     const char* dict_ = nullptr;
     const char* clip_ = nullptr;
     std::string blendDicts_[3], blendClips_[3];  // the graph blend playing; dict_ / clip_ point at the first
-    float blendWeights_[3] = {};
+    float blendWeights_[3] = {}, blendPhases_[3] = {};
     uint32_t handle_ = 0;  // graph instance playing (swing)
     uint32_t variant_ = 0;  // its clips' variant (ClipPlay::variant)
     bool layered_ = false;  // the playing task holds the layer's clips at their shares (else stack())

@@ -67,7 +67,7 @@ void AnimDriver::stack(const GraphSwingAnim& swing) {
     handle_ = top.handle;
     variant_ = top.variant;
     sink_.setWeights(top.weights);
-    for (int i = 0; i < 3; i++) blendWeights_[i] = top.weights[i];
+    for (int i = 0; i < 3; i++) blendWeights_[i] = top.weights[i], blendPhases_[i] = phases[i];
     sink_.setRate(0.0f);
     sink_.setTimes(phases);
 }
@@ -128,7 +128,7 @@ void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing) {
     handle_ = layer.back().handle;
     variant_ = layer.back().variant;
     sink_.setWeights(weights);
-    for (int i = 0; i < 3; i++) blendWeights_[i] = weights[i];
+    for (int i = 0; i < 3; i++) blendWeights_[i] = weights[i], blendPhases_[i] = phases[i];
     sink_.setRate(0.0f);
     sink_.setTimes(phases);
 }
@@ -136,6 +136,23 @@ void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing) {
 void AnimDriver::land() {
     play(kLandDict, "land_tocrouch", 0.0f, 0);
     handle_ = 0;
+}
+
+void AnimDriver::handBack() {
+    if (!blendClips()) return stop();
+    const int top = int(std::max_element(blendWeights_, blendWeights_ + 3) - blendWeights_);
+    const std::string dict = blendDicts_[top], clip = blendClips_[top];
+    const float phase = blendPhases_[top];
+    blendDicts_[0] = dict, blendClips_[0] = clip;
+    play(blendDicts_[0].c_str(), blendClips_[0].c_str(), 0.0f, kAnimHoldLast);
+    sink_.setRate(0.0f);
+    sink_.setTime(phase);
+    handle_ = 0;
+}
+
+void AnimDriver::release() {
+    if (clip_) sink_.stop(kBlend);
+    dict_ = clip_ = nullptr;
 }
 
 void AnimDriver::stop() {
