@@ -3,15 +3,13 @@
 #include <algorithm>
 
 #include "natives.h"
-#include "world.h"
 
 namespace msm2host {
 
 namespace {
 constexpr int kApplyTypeImpulse = 1;  // APPLY_FORCE_TYPE: FORCE 0, IMPULSE 1, EXTERNAL_FORCE 2, EXTERNAL_IMPULSE 3
-constexpr float kMinDv = 1.0f;         // m/s lost to a collision in one frame before it counts
-constexpr float kContactGap = 0.6f;    // m from the ped origin to the vehicle box: the ped capsule touches it
-constexpr int kEpisodeGap = 10;        // frames without touching that end a contact episode
+constexpr float kMinDv = 1.0f;         // m/s into the vehicle before a push counts as an impact
+constexpr int kEpisodeGap = 10;        // frames without a push that end a contact episode
 // GTA applies about a third of APPLY_FORCE_TO_ENTITY impulses at exactly half (free-fall Mule: 7/20 with time-warp
 // scaling, 8/20 without, session halve1; gta/NOTES.md). A whole impulse on the Mule gave 0.32-0.50 or 0.82-1.22
 // m/s for the same J and point (cal6-cal9). Split over the impact frame and the next, a halved frame costs a
@@ -19,49 +17,40 @@ constexpr int kEpisodeGap = 10;        // frames without touching that end a con
 constexpr int kImpulseFrames = 2;
 }  // namespace
 
-// The impact is the first frame the ped loses kMinDv. J is the ped's momentum along the lost direction before it:
-// GTA stops the ped over one to three frames, reports the touch one or two frames late, and the loss summed up to
-// the report clustered at 680 and 1080 kg m/s for the same flight (sessions cal1/cal2; cal4 with two frames:
-// 505-970). The vehicle is the one the ped touches or is within kContactGap of on that frame.
-void CrossGame::tick(int ped, GVec cmdPrev, GVec obs, const std::vector<int>& vehicles) {
-    Vector3 pp = ENTITY::GET_ENTITY_COORDS(ped, true);
-    float pos[3] = {pp.x, pp.y, pp.z};
+// The impact is the first push of a vehicle with the hero going kMinDv or more into it. J is his momentum along the
+// contact normal before the step: the mover's slide takes that component away, as GTA's collision took the velocity
+// the calibration measured (the loss on the first frame of GTA's stop, sessions cal5-cal11).
+void CrossGame::tick(GVec cmdPrev, GVec pos, const std::vector<GtaWorld::Push>& pushes) {
+    touching_.clear();
+    for (const GtaWorld::Push& p : pushes)
+        if (std::find(touching_.begin(), touching_.end(), p.vehicle) == touching_.end()) touching_.push_back(p.vehicle);
     if (episode_) {
-        if (ENTITY::IS_ENTITY_TOUCHING_ENTITY(ped, episode_) || vehicleBoxGap(episode_, pos) < kContactGap)
+        if (std::find(touching_.begin(), touching_.end(), episode_) != touching_.end())
             episodeGap_ = 0;
         else if (++episodeGap_ > kEpisodeGap)
             episode_ = 0;
     }
-    GVec lost{cmdPrev.x - obs.x, cmdPrev.y - obs.y, cmdPrev.z - obs.z};
-    float lostLen = length(toMsm2(lost));
-    if (lostLen < kMinDv) return;
-    GVec n{lost.x / lostLen, lost.y / lostLen, lost.z / lostLen};
-    float approach = cmdPrev.x * n.x + cmdPrev.y * n.y + cmdPrev.z * n.z;
-    if (approach <= 0) return;
-    int v = 0;
-    for (int veh : vehicles) {
-        if (ENTITY::IS_ENTITY_TOUCHING_ENTITY(ped, veh) || vehicleBoxGap(veh, pos) < kContactGap) {
-            v = veh;
-            break;
-        }
+    for (const GtaWorld::Push& p : pushes) {
+        if (p.vehicle == episode_) continue;  // one impulse per impact: resting or sliding against it adds none
+        const GVec n{-p.normal.x, -p.normal.y, -p.normal.z};
+        const float approach = cmdPrev.x * n.x + cmdPrev.y * n.y + cmdPrev.z * n.z;
+        if (approach < kMinDv) continue;
+        const int v = p.vehicle;
+        GVec j{n.x * approach * kHeroMass, n.y * approach * kHeroMass, n.z * approach * kHeroMass};
+        Vector3 off = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(v, pos.x, pos.y, pos.z);
+        lastOffset = {off.x, off.y, off.z};
+        GVec part{j.x * gain / kImpulseFrames, j.y * gain / kImpulseFrames, j.z * gain / kImpulseFrames};
+        GVec at{off.x * lever, off.y * lever, off.z * lever};
+        apply({v, part, at, 0});
+        for (int k = 1; k < kImpulseFrames; ++k) kicks_.push_back({v, part, at, k - 1});
+        if (back > 0) kicks_.push_back({v, {-j.x * gain * back, -j.y * gain * back, -j.z * gain * back}, at, delay - 1});
+        ++impulses;
+        episode_ = v;
+        episodeGap_ = 0;
+        lastVehicle = v;
+        lastImpulse = j;
+        return;
     }
-    if (!v || v == episode_) return;  // one impulse per impact: resting or sliding against it afterwards adds none
-    GVec j{n.x * approach * kHeroMass, n.y * approach * kHeroMass, n.z * approach * kHeroMass};
-    Vector3 off = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(v, pp.x, pp.y, pp.z);
-    lastOffset = {off.x, off.y, off.z};
-    off.x *= lever;
-    off.y *= lever;
-    off.z *= lever;
-    GVec part{j.x * gain / kImpulseFrames, j.y * gain / kImpulseFrames, j.z * gain / kImpulseFrames};
-    GVec at{off.x, off.y, off.z};
-    apply({v, part, at, 0});
-    for (int k = 1; k < kImpulseFrames; ++k) kicks_.push_back({v, part, at, k - 1});
-    if (back > 0) kicks_.push_back({v, {-j.x * gain * back, -j.y * gain * back, -j.z * gain * back}, at, delay - 1});
-    ++impulses;
-    episode_ = v;
-    episodeGap_ = 0;
-    lastVehicle = v;
-    lastImpulse = j;
 }
 
 void CrossGame::apply(const Kick& k) {

@@ -931,6 +931,9 @@ void handle(long id, const std::vector<std::string>& a) {
                                    reply(0, "evt", fmt("enter_wallrun frame=%d row=%d", frame, g_armedWallRun.row));
                                    g_armedWallRun.row = -1;
                                }
+                               if (g_armedPerch >= 0)
+                                   ENTITY::FREEZE_ENTITY_POSITION(PLAYER::PLAYER_PED_ID(),
+                                                                  frame < msm2host::g_padScript.startFrame + g_armedPerch);
                                if (g_armedPerch >= 0 && frame == msm2host::g_padScript.startFrame + g_armedPerch) {
                                    g_host.ownEntry = true;
                                    g_host.forceEnter(nullptr, nullptr, &g_armedPerchCameraIdle);
@@ -1034,11 +1037,16 @@ void handle(long id, const std::vector<std::string>& a) {
         // swing_enter_perch ROW IDLE: for the next padscript, enter traversal mode in HeroStateBeamIdle on the LS point
         // perch nearest the ped (Seed::perch, at most 5 m) on the frame that reads row ROW, the camera's Follower IDLE
         // seconds after MSM2's last camera input (Seed::perchCameraIdle); until then the host takes no ground jump of
-        // its own. The recorded openings start on a point perch.
+        // its own. The recorded openings start on a point perch. The ped is put on that point now and held there
+        // (MSM2's hero is on it from row 0; GTA's landing after the placement slid Trevor 0.03 m off the spot, which is
+        // the perch rounded to 0.01 m: airmelee4-20261005-193513 peter_air_tricks_perch moved 0.015 m at the entry).
         g_armedPerch = n(a, 1);
         g_armedPerchCameraIdle = f(a, 2);
         g_host.ownEntry = false;
-        reply(id, "ok", fmt("armed perch row=%d", g_armedPerch));
+        const msm2host::GVec at = g_host.perchPoint();
+        ENTITY::FREEZE_ENTITY_POSITION(p, true);
+        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(p, at.x, at.y, at.z, false, false, false);
+        reply(id, "ok", fmt("armed perch row=%d at=%.4f,%.4f,%.4f", g_armedPerch, at.x, at.y, at.z));
     } else if (c == "swing_enter_swing") {
         // swing_enter_swing ROW HEX PX PY PZ VX VY VZ FX FZ C0..C11: for the next padscript, move the ped to Peter's
         // position and enter traversal mode in HeroStateSwing with his recorded transition data on the frame that

@@ -1,12 +1,14 @@
 // GTA implementation of msm2host::World: generated swing volumes (.tsvol, volumes/README.md), vehicle
 // bounding boxes as volumes, map rays from the engine collision (as EngineWorld), GTA shape tests for vehicle rays,
 // plus analytic ray/box tests against the boxes of vehicles the shape test does not see (GTA's dummy traffic has no
-// collision; a box is wrong for rays where the shape test works: a flatbed's box is cab-high over the bed).
+// collision; a box is wrong for rays where the shape test works: a flatbed's box is cab-high over the bed). Capsule
+// casts and overlaps meet every vehicle's box (GTA has no synchronous capsule or closest-point query).
 #pragma once
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "coords.h"
 #include "tse/physics.h"
 #include "traversal.h"
 
@@ -37,8 +39,8 @@ public:
     // The map part is the engine segment, as EngineWorld's (GTA's map shape test let a 30 m/s fall through the
     // street, exit2-20261002-094805): it ignores the radius; vehicle boxes are grown by it.
     bool sweep(Vec3 a, Vec3 b, float radius, RayHit& hit) override;
-    // Map collision from the engine cache (no GTA native gives a synchronous capsule cast or closest points); no
-    // vehicles.
+    // Map collision from the engine cache (no GTA native gives a synchronous capsule cast or closest points) and the
+    // vehicle boxes.
     bool capsuleCast(Vec3 a, Vec3 b, float radius, Vec3 move, RayHit& hit) override;
     void overlap(Vec3 c, float radius, std::vector<RayHit>& out) override;
     void rays(Vec3 a, Vec3 b, uint16_t maxHits, uint16_t mask, std::vector<RayHit>& out) override;
@@ -49,6 +51,13 @@ public:
                      std::vector<RayHit>& out) override;
     Mat4 entityTransform(int entity) override;
     Vec3 entityVelocity(int entity) override;
+    // A vehicle the mover's body pushed this frame (GTA space), for CrossGame.
+    struct Push {
+        int vehicle;
+        GVec pos, normal;  // the contact, the normal from the vehicle toward the hero
+    };
+    void pushEntity(uint32_t entity, Vec3 pos, Vec3 normal) override;
+    const std::vector<Push>& pushes() const { return pushes_; }
     void spheres(Vec3 c, float r, std::vector<const tsvol::Record*>& out) override;
 
     // Brute-force version of spheres() over every record (check of the grid path).
@@ -66,6 +75,8 @@ public:
 private:
     bool probe(Vec3 a, Vec3 b, float grow, RayHit& hit);
     void probes(Vec3 a, Vec3 b, float grow, uint16_t maxHits, uint16_t mask, std::vector<RayHit>& out);
+    // Keeps vehicle hit h at fraction t among `out` (fractions `t`) under the limit, as probes() keeps them.
+    static void keep(std::vector<RayHit>& out, std::vector<float>& t, uint16_t maxHits, float tt, const RayHit& h);
 
     std::string path_;
     std::vector<char> file_;
@@ -87,6 +98,7 @@ private:
     std::vector<tse::CollisionHit> contacts_;
     std::vector<RayHit> hits_;
     float cover_[4] = {};  // covers(): min x, min y, max x, max y (GTA space)
+    std::vector<Push> pushes_;
 };
 
 }  // namespace msm2host

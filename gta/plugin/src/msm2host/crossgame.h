@@ -1,15 +1,17 @@
 // Cross-game contact rules (docs/cross-game.md) that need host code.
 //
-// GTA's physics does not pass momentum from the velocity-driven traversal ped to a vehicle it hits (measured:
-// the ped stops, the car stays at rest). So on the first frame of an impact, the ped's momentum along the velocity
-// it lost, kHeroMass * (velocity set last frame . lost direction), goes to the vehicle it touches as a GTA physics
-// impulse at the ped's position (times kImpulseGain, shaped below), once per contact episode; GTA's vehicle
-// physics does the rest. Peds (GTA ragdolls them itself), attachments, shocking events and the wanted level need
-// no host code.
+// While the traversal drives the ped it has no GTA collision (host.cpp enter): the ported mover is the only authority
+// on where he goes, and it meets vehicles as entities through the host's answers (GtaWorld: GTA's shape test and the
+// vehicle boxes). A vehicle the mover's body hits is pushed (MSM2's 0x3523060 -> 0x2a0aad0, GtaWorld::pushes); GTA's
+// reaction to that push is a GTA physics impulse: on the first push of a contact episode the hero's momentum into the
+// vehicle, kHeroMass * (velocity going into the step . the contact normal into the vehicle), goes to it at the
+// hero's position (times kImpulseGain, shaped below); GTA's vehicle physics does the rest. Peds (GTA ragdolls them
+// itself), attachments, shocking events and the wanted level need no host code.
 #pragma once
 #include <vector>
 
 #include "coords.h"
+#include "world.h"
 
 namespace msm2host {
 
@@ -23,23 +25,28 @@ inline constexpr float kImpulseLever = 0.5f;
 
 class CrossGame {
 public:
-    // One traversal frame, GTA space: `cmdPrev` the velocity the host set last frame, `obs` the ped's velocity
-    // after GTA's collision this frame, `vehicles` the vehicles near the ped.
-    void tick(int ped, GVec cmdPrev, GVec obs, const std::vector<int>& vehicles);
+    // One traversal step, GTA space: `cmdPrev` the hero's velocity going into it, `pos` his position after it,
+    // `pushes` the vehicles his mover's body pushed in it.
+    void tick(GVec cmdPrev, GVec pos, const std::vector<GtaWorld::Push>& pushes);
     // Every host frame, traversal active or not: applies the jolt's impulses that are due.
     void frame();
-    void reset() { episode_ = 0; }
+    void reset() {
+        episode_ = 0;
+        touching_.clear();
+    }
+    // The vehicles the hero's body touched in the last step.
+    const std::vector<int>& touching() const { return touching_; }
 
     // Jolt shape: impulse gain * J, split over the impact frame and the next, then -back * gain * J `delay` frames
     // after the impact frame at the same point;
-    // the point is the ped's position in the vehicle frame times `lever` (0 = the vehicle origin).
+    // the point is the hero's position in the vehicle frame times `lever` (0 = the vehicle origin).
     float gain = kImpulseGain, back = 0, lever = kImpulseLever;
     int delay = 0;
 
     int impulses = 0;
     int lastVehicle = 0;
     GVec lastImpulse{};
-    GVec lastOffset{};  // ped position in the vehicle frame at the impulse (before `lever`)
+    GVec lastOffset{};  // hero position in the vehicle frame at the impulse (before `lever`)
 
 private:
     struct Kick {
@@ -49,6 +56,7 @@ private:
     };
     std::vector<Kick> kicks_;
     static void apply(const Kick& k);
+    std::vector<int> touching_;
     int episode_ = 0, episodeGap_ = 0;  // vehicle of the current contact episode (already got its impulse)
 };
 

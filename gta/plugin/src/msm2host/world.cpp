@@ -83,6 +83,52 @@ bool segmentBox(const tsvol::Record& r, Vec3 a, Vec3 b, float grow, float& tOut,
     return true;
 }
 
+// Spacing (m) of the axis samples of a capsule cast against a box: between two samples' spheres the capsule's side
+// is at most r - sqrt(r^2 - 0.025^2) deeper (1.6 mm for the hero's 0.2 m radius).
+constexpr float kAxisStep = 0.05f;
+
+// The capsule (axis a-b, radius) moved along `move` against an oriented box record: each axis sample's sphere as a
+// segment against the box grown by the radius (segmentBox), the first entry. pos the box's point (the touching
+// sphere's centre less the radius along the normal), nOut the face's normal toward the capsule. A sample starting
+// inside does not hit, as World::capsuleCast's start overlap.
+bool capsuleBox(const tsvol::Record& r, Vec3 a, Vec3 b, float radius, Vec3 move, float& tOut, Vec3& nOut, Vec3& pos) {
+    const int n = std::max(1, static_cast<int>(std::ceil(length(b - a) / kAxisStep)));
+    bool any = false;
+    for (int i = 0; i <= n; ++i) {
+        const Vec3 p = a + (b - a) * (static_cast<float>(i) / n);
+        float t;
+        Vec3 nn;
+        if (segmentBox(r, p, p + move, radius, t, nn) && (!any || t < tOut)) {
+            any = true;
+            tOut = t;
+            nOut = nn;
+            pos = p + move * t - nn * radius;
+        }
+    }
+    return any;
+}
+
+// The point of an oriented box record nearest to c and its distance; `normal` from that point toward c (c inside:
+// the nearest face's).
+float boxClosest(const tsvol::Record& r, Vec3 c, Vec3& pos, Vec3& normal) {
+    const Vec3 ctr{r.center[0], r.center[1], r.center[2]};
+    pos = ctr;
+    float depth = INFINITY;
+    Vec3 face{};
+    for (int i = 0; i < 3; ++i) {
+        const Vec3 ax{r.transform[i][0], r.transform[i][1], r.transform[i][2]};
+        const float o = dot(c - ctr, ax), h = r.half_extents[i];
+        pos = pos + ax * std::fmax(-h, std::fmin(h, o));
+        if (h - std::fabs(o) < depth) {
+            depth = h - std::fabs(o);
+            face = o < 0 ? ax * -1.0f : ax;
+        }
+    }
+    const float d = length(c - pos);
+    normal = d > 0 ? (c - pos) * (1.0f / d) : face;
+    return d;
+}
+
 }  // namespace
 
 void GtaWorld::load(const std::string& path) {
@@ -112,6 +158,7 @@ void GtaWorld::load(const std::string& path) {
 
 void GtaWorld::beginFrame(Vec3 center, float radius, int ignorePed) {
     ignorePed_ = ignorePed;
+    pushes_.clear();
     vehRecs_.clear();
     vehEntities_.clear();
     vehVel_.clear();
@@ -257,11 +304,38 @@ void GtaWorld::loadCollision(const std::string& cacheDir, const std::string& ipl
 }
 
 bool GtaWorld::capsuleCast(Vec3 a, Vec3 b, float radius, Vec3 move, RayHit& hit) {
-    return tse::hostCapsuleCast(*collision_, a, b, radius, move, hit);
+    capsuleCasts(a, b, radius, move, 1, 0, hits_);
+    if (hits_.empty()) return false;
+    hit = hits_[0];
+    return true;
 }
 
+// The map's contacts (the engine collision), then each vehicle box within `radius`.
 void GtaWorld::overlap(Vec3 c, float radius, std::vector<RayHit>& out) {
     tse::hostOverlap(*collision_, c, radius, contacts_, out);
+    HostMxcsr host;
+    const tse::Msm2Surface car = tse::msm2Surface(*collision_, "CAR_METAL", true);
+    for (size_t i = 0; i < vehRecs_.size(); ++i) {
+        RayHit h{};
+        h.dist = boxClosest(vehRecs_[i], c, h.pos, h.normal);
+        if (!(h.dist < radius)) continue;
+        h.entity = vehEntities_[i];
+        h.vehicle = true;
+        h.flags = car.flags, h.material = car.material, h.key = car.key;
+        out.push_back(h);
+    }
+}
+
+void GtaWorld::keep(std::vector<RayHit>& out, std::vector<float>& t, uint16_t maxHits, float tt, const RayHit& h) {
+    if (out.size() < maxHits) {
+        out.push_back(h);
+        t.push_back(tt);
+        return;
+    }
+    size_t f = 0;
+    for (size_t i = 1; i < t.size(); ++i)
+        if (t[i] > t[f]) f = i;
+    if (tt < t[f]) out[f] = h, t[f] = tt;
 }
 
 bool GtaWorld::probe(Vec3 a, Vec3 b, float grow, RayHit& hit) {
@@ -286,17 +360,6 @@ void GtaWorld::probes(Vec3 a, Vec3 b, float grow, uint16_t maxHits, uint16_t mas
     const bool cars = !(mask & 0x7ff) || (car.flags & mask);
     std::vector<float> t;
     for (const RayHit& h : out) t.push_back(h.dist / segLen);
-    auto keep = [&](float tt, const RayHit& h) {
-        if (out.size() < maxHits) {
-            out.push_back(h);
-            t.push_back(tt);
-            return;
-        }
-        size_t f = 0;
-        for (size_t i = 1; i < t.size(); ++i)
-            if (t[i] > t[f]) f = i;
-        if (tt < t[f]) out[f] = h, t[f] = tt;
-    };
     LosHit l = los(toGta(a), toGta(b), kVehicleFlag, ignorePed_);
     if (cars && l.any && l.entity && ENTITY::GET_ENTITY_TYPE(l.entity) == kEntityVehicle) {
         RayHit h{};
@@ -305,7 +368,7 @@ void GtaWorld::probes(Vec3 a, Vec3 b, float grow, uint16_t maxHits, uint16_t mas
         h.entity = l.entity;
         h.vehicle = true;
         h.flags = car.flags, h.material = car.material, h.key = car.key;
-        keep(length(h.pos - a) / segLen, h);
+        keep(out, t, maxHits, length(h.pos - a) / segLen, h);
     }
     for (size_t i = 0; i < vehRecs_.size(); ++i) {
         float tb;
@@ -317,7 +380,7 @@ void GtaWorld::probes(Vec3 a, Vec3 b, float grow, uint16_t maxHits, uint16_t mas
             h.entity = vehEntities_[i];
             h.vehicle = true;
             h.flags = car.flags, h.material = car.material, h.key = car.key;
-            keep(tb, h);
+            keep(out, t, maxHits, tb, h);
         }
     }
     for (size_t i = 0; i < out.size(); ++i) out[i].dist = t[i] * segLen;
@@ -331,9 +394,39 @@ void GtaWorld::sweeps(Vec3 a, Vec3 b, float radius, uint16_t maxHits, uint16_t m
     probes(a, b, radius, maxHits, mask, out);
 }
 
+// The map's `maxHits` first contacts (the engine collision), then the vehicle boxes (capsuleBox), kept as probes()
+// keeps them.
 void GtaWorld::capsuleCasts(Vec3 a, Vec3 b, float radius, Vec3 move, uint16_t maxHits, uint16_t mask,
                             std::vector<RayHit>& out) {
     tse::hostCapsuleCasts(*collision_, a, b, radius, move, maxHits, mask, contacts_, out);
+    HostMxcsr host;
+    const tse::Msm2Surface car = tse::msm2Surface(*collision_, "CAR_METAL", true);
+    if ((mask & 0x7ff) && !(car.flags & mask)) return;
+    const float len = length(move);
+    std::vector<float> t;
+    bool any = false;
+    for (size_t i = 0; i < vehRecs_.size(); ++i) {
+        float tb;
+        RayHit h{};
+        if (!capsuleBox(vehRecs_[i], a, b, radius, move, tb, h.normal, h.pos)) continue;
+        if (!any) {
+            for (const RayHit& m : out) t.push_back(m.dist / len);
+            any = true;
+        }
+        h.entity = vehEntities_[i];
+        h.vehicle = true;
+        h.flags = car.flags, h.material = car.material, h.key = car.key;
+        keep(out, t, maxHits, tb, h);
+    }
+    if (any)
+        for (size_t i = 0; i < out.size(); ++i) out[i].dist = t[i] * len;
+}
+
+void GtaWorld::pushEntity(uint32_t entity, Vec3 pos, Vec3 normal) {
+    const int v = static_cast<int>(entity & 0xfffff);  // coll::entityId: generation 1, index the GTA handle
+    if (std::find(vehEntities_.begin(), vehEntities_.end(), v) == vehEntities_.end())
+        throw std::logic_error("pushed entity " + std::to_string(entity) + " is not a vehicle of this frame");
+    pushes_.push_back({v, toGta(pos), toGta(normal)});
 }
 
 void GtaWorld::convexCasts(const std::vector<Vec3>& pts, float radius, Vec3 move, uint16_t maxHits, uint16_t mask,
