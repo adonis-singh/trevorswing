@@ -701,8 +701,12 @@ public:
     Vec3 CameraVf36() override { return row(f_.camTarget->matrix(), 3); }
     uint32_t* CameraModes() override { return reinterpret_cast<uint32_t*>(&f_.camTarget->state().src.mode); }
     void Camera1061090(const Vec3& v) override { f_.camTarget->at(v, 0); }
-    CameraEnterBytes& CameraBytes() override { return g_.camBytes; }
-    bool F3d150(uint32_t, bool) override { return false; }  // false on every call
+    // cm+0x1258..+0x1267 is the FollowController's +0xeb0..+0xebf (latch timer +0xeb0, hold +0xebb).
+    CameraEnterBytes& CameraBytes() override {
+        return *reinterpret_cast<CameraEnterBytes*>(&f_.camTarget->controller().eb0);
+    }
+    // 0x14543b0: the host has no interiors (ported.cpp's free-run answer too).
+    bool F3d150(uint32_t type, bool latched) override { return msm2::state::JumpCameraLatch(type, latched, false); }
     Vec3 MoverVelocity() override {
         return msm2::state::MoverVelocity(*reinterpret_cast<const MoverStandard*>(f_.mover), true);
     }

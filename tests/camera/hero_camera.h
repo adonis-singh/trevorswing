@@ -28,6 +28,7 @@ struct HeroCamera final : CameraTargetCalls {
   explicit HeroCamera(const CameraTuning& t)
       : world(t, 0x140000000, hits), cam(GtaCameraWorld::start(t)), tuning(t) {}
   msm2::camera::HeroCameraTarget& state() override { return cam.targetState(); }
+  msm2::camera::FollowController& controller() override { return cam.controller(); }
   void stateChange() override { cam.targetStateChange(mover); }
   void at(const msm2::Vec3& p, uint32_t flags) override {
     world.heroNow(cam, hero, &mover, 0);

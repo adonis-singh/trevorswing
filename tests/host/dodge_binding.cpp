@@ -326,6 +326,8 @@ struct Camera final : CameraTargetCalls {
     Mat4 matrix() override { return msm2::BasisFromDirPos({0, 30, 0}, {0, 0, 1}, {0, 1, 0}); }
     float height() override { return 1; }
     Vec3 last() override { return {}; }
+    msm2::camera::FollowController& controller() override { return ctrl; }
+    msm2::camera::FollowController ctrl{};
 };
 struct Input final : TmInputHost {
     msm2::Mat3 camera() override { return {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}}; }

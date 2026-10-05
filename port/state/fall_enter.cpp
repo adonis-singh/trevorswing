@@ -24,6 +24,14 @@ Vec3 PlaneDir(const Vec3& d, const Vec3& n) {
 
 }  // namespace
 
+bool JumpCameraLatch(uint32_t type, bool latched, bool indoor) {
+  switch (type) {
+    case 6: case 7: case 0x13: return true;
+    case 0x11: case 0x12: case 0x3a: case 0x3b: return !indoor;
+    default: return latched;
+  }
+}
+
 FallRequest DefaultFallRequest() {
   FallRequest r;
   std::memset(&r, 0, sizeof r);

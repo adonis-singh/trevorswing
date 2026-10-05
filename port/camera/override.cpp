@@ -2,6 +2,8 @@
 // defaults 0x1a69f60 / 0x1a6a100, component init 0x9b03d0 over the FollowModifierTargetFacing init 0x9ad000), the
 // FollowController forced mode 0xf7df50 / 0xf7bfc0, SwingCam's Z override 0xf745f0, and the camera re-aim of
 // HeroStateWebZipLocal vf19 0x1394c10.
+#include <cstring>
+
 #include "camutil.h"
 #include "msm2/camera.h"
 
@@ -126,6 +128,43 @@ void FollowController_PopBlock(FollowController& c, float gain, float damp, floa
   c.e40 = {gain, damp, speed};
   c.e68 = 0;
   c.e50 = 1;
+}
+
+void SwingCam_Init(SwingCam& m, float now) {
+  uint8_t* b = reinterpret_cast<uint8_t*>(&m);
+  auto u8 = [&](uint32_t o, uint8_t v) { b[o] = v; };
+  auto u16 = [&](uint32_t o, uint16_t v) { std::memcpy(b + o, &v, 2); };
+  auto u32 = [&](uint32_t o, uint32_t v) { std::memcpy(b + o, &v, 4); };
+  auto u64 = [&](uint32_t o, uint64_t v) { std::memcpy(b + o, &v, 8); };
+  u16(0x38, 0);
+  u32(0x1d8, 0);
+  for (uint32_t o : {0x1fcu, 0x214u, 0x21cu, 0x2b8u, 0x258u, 0x2b0u, 0x2f4u, 0x2c0u, 0x2d4u, 0x2e4u, 0x2ecu, 0x11cu,
+                     0x224u, 0x284u})
+    u64(o, 0);
+  for (uint32_t o : {0x260u, 0x2fcu, 0xd0u, 0x1acu, 0x44u, 0x108u, 0x29cu}) u32(o, 0);
+  for (uint32_t o : {0x22cu, 0x48u, 0x300u, 0x43u, 0x40u}) u8(o, 0);
+  u16(0x1cc, 0);
+  u16(0x3e, 0);
+  u32(0x2dc, 0x7149f2ca);
+  for (uint32_t o : {0x1d0u, 0x1d4u, 0x2acu, 0x1c8u, 0x1c4u, 0x1c0u}) u32(o, 0xbf800000);
+  u64(0x148, 0x3f800000);
+  for (uint32_t o : {0x1b0u, 0x1b4u, 0x1b8u, 0x270u, 0x1f0u}) u32(o, 0x3f800000);
+  u32(0x1bc, 0x7149f2ca);
+  u32(0x1a4, 0x7149f2ca);
+  u8(0x1ce, 1);
+  u64(0x27c, 0x3f800000);
+  u32(0x1ec, 0x7149f2ca);
+  u64(0x1f4, 0x3f800000);
+  // StateValue_Set 0x3676910(+0x20, 0xff) on the constructor's 0xff value with the actor clock (flags bit 3).
+  m.sub = 0xff;
+  m.sub_prev = 0xff;
+  m.sub_flags = uint8_t((m.sub_flags & 0xf9) | 9);
+  m.sub_time = now;
+  for (uint32_t o : {0x124u, 0x12cu, 0x134u, 0x13cu, 0x174u, 0x18cu, 0x168u}) u64(o, 0);
+  for (uint32_t o : {0x144u, 0x15cu, 0x184u}) u32(o, 0);
+  for (uint32_t o : {0x160u, 0x17cu, 0x194u, 0x19cu}) u64(o, 0x3f800000);
+  u32(0x188, 0x3f800000);
+  u32(0x170, 0x3f800000);
 }
 
 void SwingCam_SetZOverride(SwingCam& m, const float (&p)[8]) {

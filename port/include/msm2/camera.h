@@ -82,6 +82,11 @@ struct SwingCamWorld {
 };
 
 // 0xf75120: FOV channel (m.fov, m.fov_vel).
+// The module's init vf0 0xf74020 (FollowController init 0xf7c4f0 at a camera's construction) over the state of a level
+// start: its fields set to their initial values and the sub-state StateValue (+0x20) to 0xff, changed at `now` (the
+// actor clock). The handles (+0xc..+0x1c, +0x28, +0x10c..+0x118, by the base init 0xf7bd10 and the component lookups)
+// and the block pointer +0x30 (0xf74570) are the camera's and stay.
+void SwingCam_Init(SwingCam& m, float now);
 void SwingCam_Fov(SwingCam& m, float dt, bool active, const HeroSwingCameraConfig& cfg);
 // 0xf76160: X offset (m.x). Wingsuit branch not ported (aborts).
 void SwingCam_XOffset(SwingCam& m, float dt, bool active, const HeroSwingCameraConfig& cfg, const SwingCamWorld& w);

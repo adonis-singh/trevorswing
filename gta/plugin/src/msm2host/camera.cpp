@@ -177,6 +177,17 @@ void HostCamera::activateFrom(const cam::CameraNode& previous, float componentBl
     reset(w);
 }
 
+void HostCamera::activateFirst(CameraWorld& w) {
+    cam::MoverActivateGame g{};
+    g.target = true;
+    g.target_mat = target_.mat;
+    g.actor_mat = matrix_;
+    ActivateCalls calls(this, &w);
+    cam::FollowCameraMover_Activate(mv_, g, calls);
+    blending_ = false;
+    placeView(matrix_, lens_);
+}
+
 void HostCamera::stickSelect(CameraWorld& w) {
     cam::MoverConfigSet set;
     cam::MoverConfigState st;

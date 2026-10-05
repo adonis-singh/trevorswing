@@ -135,6 +135,7 @@ struct RecordedEnv final : FallEnterEnv {
     arg(k, k->pre_regs().r8 & 0xff, cam1263, "r8b");
     bool r = (k->post_regs().rax & 0xff) != 0;
     seen[r ? "branch: fn_f3d150 true" : "branch: fn_f3d150 false"]++;
+    chk.eq_u32(state::JumpCameraLatch(type, cam1263, false), r, "JumpCameraLatch (outdoors)", frame());
     return r;
   }
   Vec3 MoverVelocity() override { return state::MoverVelocity(mover, true); }

@@ -233,7 +233,6 @@ struct AirEnterObjects {
     Vec3 carry{};  // 0xb247100
     uint32_t weapon744 = 0;
     msm2::state::WeaponD8Bytes d8{};
-    msm2::state::CameraEnterBytes camBytes{};
     uint8_t shakerF7c = 0;
     uint8_t cameraCd8 = 0;  // HeroCameraManager +0xcd8 (air trick)
 };
@@ -407,6 +406,8 @@ public:
     bool fall() const { return fall_; }
     // Processor vf28 0x12dce10: the landing predictor's time to land.
     float timeToLand() const { return msm2::state::JumpVf28(*reinterpret_cast<const msm2::state::FallProc*>(proc_)); }
+    // The live processor's procFlags +0xf8 (0x119e2a0 tests them; bit 3 is set by the processor update FallUpdate).
+    uint32_t procFlags() const { return reinterpret_cast<const msm2::state::FallProc*>(proc_)->procFlags; }
     // The live state's vf19 as the tracker frame 0xf348e0 calls it: HeroStateJumpLocal 0x12e9910 (JumpCanDive) or
     // HeroStateFallLocal 0x12d3290 (FallCanAutoDive). mover: the MoverStandard image.
     bool diveTest(double now, const uint8_t* mover) const;

@@ -74,14 +74,10 @@ HostCamera GtaCameraWorld::start(const CameraTuning& t) {
     return c;
 }
 
-HostCamera GtaCameraWorld::place(const CameraTuning& t, const msm2::Mat4& gta, const msm2::Mat4& actor, float input_time) {
+HostCamera GtaCameraWorld::atHero(const CameraTuning& t, const msm2::Mat4& actor, float input_time) {
     HostCamera c = start(t);
     if (HostFollower* f = c.follower()) f->m.input_time = f->m.block_until = input_time;
-    const msm2::Vec3 f = row3(gta, 2), p = row3(actor, 3);
-    cam::FollowCameraMover& mv = c.mover();
-    mv.yaw = std::atan2(f.x, f.z);
-    mv.pitch = -std::atan2(f.y, std::sqrt(f.x * f.x + f.z * f.z));
-    mv.turn_vx = mv.turn_vy = 0.0f;
+    const msm2::Vec3 p = row3(actor, 3);
     cam::CameraTargetBlender& b = c.blender();
     b.pos = p;
     b.delta = b.to_target = msm2::Vec3{};
@@ -91,6 +87,16 @@ HostCamera GtaCameraWorld::place(const CameraTuning& t, const msm2::Mat4& gta, c
     tg.prev = tg.src;
     c.target().mat = actor;
     c.targetEnd();
+    return c;
+}
+
+HostCamera GtaCameraWorld::place(const CameraTuning& t, const msm2::Mat4& gta, const msm2::Mat4& actor, float input_time) {
+    HostCamera c = atHero(t, actor, input_time);
+    const msm2::Vec3 f = row3(gta, 2), p = row3(actor, 3);
+    cam::FollowCameraMover& mv = c.mover();
+    mv.yaw = std::atan2(f.x, f.z);
+    mv.pitch = -std::atan2(f.y, std::sqrt(f.x * f.x + f.z * f.z));
+    mv.turn_vx = mv.turn_vy = 0.0f;
 
     cam::FollowController& k = c.controller();
     cam::CamBlock blk = k.out;

@@ -673,6 +673,17 @@ CameraTargetBlender, batch 0x3333460), `frameA()` (0x9999c0) and `frameB()` (0x9
 (HeroStateSwingLocal_OnEnter) = `enter()`: FollowController::Update (xmm1 = 0.001 is not read), then the
 settings choice; the caller then sets cm+0x80 = 1, cm+0x84 = 2.
 
+Perched start (Seed::perch, every Peter opening, claude-perchcam 2026-10-05): MSM2's level starts on the perch, so
+the host's camera is not placed from GTA's: `GtaCameraWorld::atHero` (the tuning snapshot with the target at the
+perched hero) with SwingCam's init 0xf74020 (`SwingCam_Init`: the snapshot holds a swing's pitch state, a level
+start the init's), FollowController::Update with snap (mode 6, the perch config: lens 62, the perch outer limits) and
+`activateFirst()`, the camera-system activation with no previous camera (FollowCameraMover_Activate: behind the
+hero's forward at the Follower's default pitch, 10 deg, then the snap); no blend node. On dev/peter_slingshot the
+row-0 lens / override angle and the perch gather's outer limits are then MSM2's until the camera's mode-8 switch,
+and the camera is along the hero as MSM2's. Residual: MSM2's perched camera turns slowly while its mover yaw and
+pitch stay put (TM camera forward vs the hero -0.039 deg at row 0, -0.107 at 112; pitch -10.035 -> -10.049; eye
+offset 0.9843 -> 0.9887), from before the recording starts; the host's stays at the activation pose.
+
 HeroCameraManager API on the Follower of cm+0x1a8 (port/camera/follower_api.cpp; each does nothing without a
 Follower; 0x1060870 acts on cm+0x1ac too):
 
@@ -880,7 +891,15 @@ What the hero values are in MSM2:
   settings choice takes the wingsuit asset (+0x1e0). camera_host GTA pass on the 20-session set: 1,888 glide
   updates hosted (web_wings 1,236, peter_zip_wings 652), all checkers 0 mismatches.
 - Landing flag (`CameraHero::landing`): procFlags bit 3 of the hero's state, which the ported fall processor
-  sets (`FallUpdate`, port/state/fall_proc.cpp) for the states the air driver runs.
+  sets (`FallUpdate`, port/state/fall_proc.cpp) for the states the air driver runs (type 2 at once, type 1 after 1.5
+  s and types 0xb / 0xc while the landing predictor's time to land exceeds 1 s); the host reads it from the air
+  driver's processor (`AirDriver::procFlags`). It sets the airborne latch +0xeb9, so a high jump or fall goes to
+  mode 8 and SwingCam's pitch (dev/peter_slingshot: latch at 143 when the predicted landing passes 2 s).
+- Jump latch hold: HeroStateJumpLocal OnEnter 0x12e82d0 calls 0xf3d150(actor, type, cm+0x1263) and on true 0xf7dea0
+  (cm+0x3a8, 1): +0xebb = 1, +0xeb0 = -1, so the mode selection keeps the latch with no countdown until a state change
+  (HeroCameraManager vf34 0x1058d10: with +0xebb and +0xeb0 < 0, 0xf7dec0(0.001) releases it the next update).
+  0xf3d150: types 6, 7, 0x13 true; 0x11, 0x12, 0x3a, 0x3b !indoor (0x14543b0); else the held byte
+  (`msm2::state::JumpCameraLatch`). dev/peter_jump_zips: zip 1's swing jump (type 0x12) at 117.
 - Time scale (`CameraHero::timeScale`): img+0x9f97430, MSM2's slow motion at ability starts (FollowController
   dt = clock / scale). The GTA host runs at 1.
 - Mode 1 block target (`g.m1_target`): the mode 1 module's component is the HeroTraversalTracker (ClassInfo

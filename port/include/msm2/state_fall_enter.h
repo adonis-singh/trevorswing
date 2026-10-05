@@ -314,6 +314,9 @@ struct FallEnterEnv : JumpEnterEnv {
 };
 
 // 0x12e82d0 HeroStateJumpLocal::OnEnter (vf11), shared by the HeroStateJumpLocal family.
+// 0xf3d150(actor, type, latched): whether the jump OnEnter holds the camera's airborne latch (0xf7dea0): jump types 6,
+// 7 and 0x13 always, 0x11, 0x12, 0x3a and 0x3b outside interiors (indoor: 0x14543b0(actor)), else `latched` (cm+0x1263).
+bool JumpCameraLatch(uint32_t type, bool latched, bool indoor);
 void JumpOnEnter(FallDriver& s, const FallData& d, JumpEnterEnv& env);
 // 0x12d2db0 HeroStateFallLocal::OnEnter: JumpOnEnter, then the Fall fields.
 void FallOnEnter(FallDriver& s, const FallData& d, FallEnterEnv& env);

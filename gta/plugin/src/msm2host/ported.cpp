@@ -374,16 +374,16 @@ public:
         cam_ = s.camera;
         camRendered_ = s.camera;
         pad_ = pad;
-        inputNow_ += dt;
-        input_->frame(rawPad(pad), inputNow_, dt);
         setActor(pos_, forward_);
         moverFrame();
         trackerFrame();
+        dropoff_.collect(xf_);
+        hunterFrame(dt);
+        inputNow_ += dt;
+        input_->frame(rawPad(pad), inputNow_, dt);
         tmInput();
         attitude_.phaseA(dt_, attitudeInputs());
         mount_.frame(mountFrameIn(), dt);
-        dropoff_.collect(xf_);
-        hunterFrame(dt);
         wallHunterFrame();
         promptFrame();
         deliverEvents();
@@ -527,6 +527,7 @@ public:
             if (!beam_.idleEntry(beamFrameIn(), e.handle, e.t, 0, 0, 0.0f, beamHost_))
                 throw std::runtime_error("perched start: TransitionBeamIdle declined");
             perchEntered();
+            perchCamera(s);
             return;
         }
         if (s.swing) {
@@ -658,12 +659,6 @@ public:
             animAdvanced_ = false;
             prevPos_ = pos_;
             pos_ = obs.pos - drawnUp_ * kPedOrigin;
-            inputNow_ += dt;
-            input_->frame(rawPad(pad), inputNow_, dt);
-        }
-        if (seedConsume_) {
-            input_->consume(kActJump, 0.0f, 0, false);
-            seedConsume_ = false;
         }
         pad_ = pad;
         meleeHold_ = !(pad.buttons & Pad::X) ? -1.0f : meleeHold_ < 0 ? 0.0f : meleeHold_ + dt;
@@ -691,13 +686,19 @@ public:
                 restoreSwingTracker(*seedSwingTracker_);
                 seedSwingTracker_.reset();
             }
+            dropoff_.collect(xf_);
+            hunterFrame(dt);
+            inputNow_ += dt;
+            input_->frame(rawPad(pad), inputNow_, dt);
+        }
+        if (seedConsume_) {
+            input_->consume(kActJump, 0.0f, 0, false);
+            seedConsume_ = false;
+        }
+        if (!entry) {
             tmInput();
             attitude_.phaseA(dt_, attitudeInputs());
             mount_.frame(mountFrameIn(), dt);
-        }
-        if (!entry) {
-            dropoff_.collect(xf_);
-            hunterFrame(dt);
             wallHunterFrame();
             promptFrame();
             deliverEvents();
@@ -926,6 +927,23 @@ private:
         }
     }
 
+    // The perched start's camera is MSM2's at the start of a level on the perch (every Peter opening): the follow
+    // camera at the perched hero with SwingCam's init state (the tuning snapshot holds a swing's), its FollowController
+    // updated with snap in the perch's mode (6: macro 0x180000) and activated with no previous camera. GTA's camera is
+    // not its source.
+    void perchCamera(const Seed& s) {
+        camera_ = GtaCameraWorld::atHero(*camTun_, xf_, static_cast<float>(now_) - s.cameraIdle);
+        msm2::camera::SwingCam_Init(camera_.controller().swingcam, static_cast<float>(now_));
+        camFx_ = false;
+        externalCamera_.reset();
+        camSweeps_.world = world_;
+        camWorld_.frame(cameraHero(0.0f, xf_, move_), camera_);
+        camera_.update(true, camWorld_);
+        camera_.activateFirst(camWorld_);
+        cam_ = camRendered_ = camera_.view();
+        viewFov_ = camera_.viewFov();
+    }
+
     void activateExternalCamera() {
         if (!externalCamera_) return;
         // Native 29850a0 kind1: a new FollowCamera handle is absent from the previous GTA camera node.
@@ -954,7 +972,7 @@ private:
         h.swingState = state == Move::Swing;
         h.jumpState = state == Move::Jump || state == Move::Fall || state == Move::SwingRelease ||
                       state == Move::SwingJump || state == Move::LaunchAir;
-        h.landing = h.jumpState && grounded();  // STAND-IN: the host's landing test for the fall processor's flag
+        h.landing = h.jumpState && (air_.procFlags() & 8);
         h.fallDive = state == Move::Fall && air_.image()[0x3a8] != 0;
         h.swing = h.swingState ? &d() : nullptr;
         if (state == Move::Perch) {
@@ -1229,6 +1247,8 @@ private:
 
     uint8_t moverMode716() const { return mover_[0x716]; }
 
+    // MSM2's late hunter update 0xf41830 of the frame before (as trackerFrame): it runs before this row's input
+    // update, so its stick is that frame's.
     void hunterFrame(float dt) {
         HunterFrame f{};
         f.hero = xf_;
@@ -1854,6 +1874,7 @@ private:
         Mat4 matrix() override { return o->camera_.target().mat; }
         float height() override { return o->camera_.controller().blend.v[1]; }
         Vec3 last() override { return o->camera_.targetLastPos(); }
+        msm2::camera::FollowController& controller() override { return o->camera_.controller(); }
     };
 
     void lockAdd(uint32_t index) { msm2::abilitylock::Add(lock_, index, 2, 0.0f, now_); }

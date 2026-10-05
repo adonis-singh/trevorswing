@@ -187,6 +187,10 @@ public:
     // camera's 0x29838f0 result, previous is the camera-system top node. Negative time selects native 0.75 s.
     // The activation is queued before any self-cut and consumed by systemUpdate (0x35df670 -> 0x2986790).
     void activateFrom(const cam::CameraNode& previous, float componentBlend, float time, CameraWorld& w);
+    // The camera system's activation (0x2986790) of this camera with no previous camera, as when a level starts
+    // on it: the mover activation vf12 0x3344360 with no previous camera component (behind the target at the
+    // Follower's default pitch, the reset vf 0xf0 0x999f60 and the snap) and the node at the camera, no blend node.
+    void activateFirst(CameraWorld& w);
     // CameraTargetBlender update 0x33343f0 of the camera's blender, between update() and frameA(). The mover pivots
     // on its position (0x3333780) in the frame of the target matrix (camera object vf 0x58).
     void targetUpdate(CameraWorld& w);
@@ -416,6 +420,7 @@ public:
     virtual msm2::Mat4 matrix() = 0;                            // vf36 0x1059a40: the CameraTargetManual matrix
     virtual float height() = 0;                                 // cm+0x3e4: FollowController blend.v[1]
     virtual msm2::Vec3 last() = 0;                              // cm+0x1f0
+    virtual cam::FollowController& controller() = 0;            // cm+0x3a8
 };
 
 }  // namespace msm2host

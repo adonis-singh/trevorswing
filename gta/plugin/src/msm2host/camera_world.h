@@ -255,6 +255,9 @@ public:
     // for a hero on foot or falling, set on the camera by Output 0xf7be60's Camera_SetFov.
     // The Follower's last input (+0x4f8, and its block time +0x4fc) is `input_time`.
     static HostCamera place(const CameraTuning& t, const msm2::Mat4& gta, const msm2::Mat4& actor, float input_time);
+    // start() with the target points and blender at rest on the hero `actor` and the Follower's last input (+0x4f8,
+    // and its block time +0x4fc) at `input_time`: the camera before its first controller update and activation.
+    static HostCamera atHero(const CameraTuning& t, const msm2::Mat4& actor, float input_time);
 
     double time() override { return h_.time; }
     void controller(const cam::FollowController& c, bool snap, cam::FollowControllerGame& g) override;
