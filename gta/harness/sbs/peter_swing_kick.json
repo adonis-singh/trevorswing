@@ -1,0 +1,22 @@
+{
+ "msm2": "data/recordings/testset/swing_kick",
+ "pad": "harness/pads/testset/swing_kick.pad",
+ "hero": "peter",
+ "spot": {
+  "x": 325.75,
+  "y": -11.12,
+  "z": 153.85,
+  "heading": 333.7
+ },
+ "spot_source": "sbs_spot.py (start_perch, run over window 0-215: Peter's perch jump, MeleeAir 63-105, fall, landing 179) top 40 LS point perches oriented by Peter's recorded perch tangent; each played by tse_game at the published head d594b220a (data/scratch/claude-refs/spot_follow.py): every perch leaves Peter's path at the same rows (velocity/energy 62 at MeleeAir, state 71 where the port's windup stand-in enters swing_kick and Peter stays in MeleeAir, 0.5 m at 76), so the rank is claude-sbs's rerank (0.5 m, host camera query compression, then 2 m): this perch holds 2 m to 101, no compressed camera query, lands at 195 (Peter 179); the first-ranked 380.65,-1402.75 hits a wall at 99 (wall_crawl) and compresses the camera at 141; 40 spots played",
+ "clock": [
+  14,
+  0
+ ],
+ "weather": "EXTRASUNNY",
+ "window": [
+  0,
+  715
+ ],
+ "start_perch": true
+}
