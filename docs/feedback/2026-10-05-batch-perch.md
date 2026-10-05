@@ -52,3 +52,18 @@ A2. corners_turns: at the end of jump_land (crouch) Trevor snaps up to standing 
 M. air_tricks: sprint_mount (climbing onto the ledge) pose glitch.
 N. air_tricks: after stand_sprint_jump_backflip Trevor is nearly out of frame (camera 6.8 m, hero at top edge) - check vs MSM2's camera at the same moment.
 E2. air combo (melee_air, combo_air_1): Trevor faces backwards (toward camera) and holds one pose with no animation, then snaps forward into swing_kick (Lean 0.50).
+
+## Verbatim (part 4: clipping-fix web_wings + anim-fixes videos)
+in the one clipping fix video, trevor body looks a bit weird? fix does work but ensure this is intended. and while climbing his legs bug out. and he still looks weird in wingsuit, although wingsuit does atleast seem to work and its deploy animation on his body looks generally right
+
+anim fixes:
+f charge jump is amazing. well done.
+sbs corner turn perch diag, trevor still snaps up like nearly instantly. same with next jump, he lands fine in msm mode and then tp's a bit back
+sbs peter air tricks perch diag, trevor legs while mounting still weird. combo air 1 still turns him to face the camera, doing no clear animation of anything, then when the swing kick is done he faces back the other way. just the combo part feels off. rest is good.
+
+## Triage (part 4)
+F (fall into dive): ACCEPTED.
+L2. web_wings (clip-20261005-154001): body pose looks odd during swing (web_swing_kick_lh_spin), legs glitch during wall_run, wingsuit pose still odd (deploy OK) - check vs MSM2 pose at same states (retarget vs bug).
+A3. corners_turns: still snaps up at end of landing; after the next jump's landing he teleports a bit back (ped placement/hand-back position).
+M2. air_tricks mount: legs weird; the overlay shows sprint_mount_rl with X 2.37 (outside 0..1) - suspect an out-of-range blend variable.
+E3. air combo: still turns to face camera, no clear animation, then faces back after the swing kick.
