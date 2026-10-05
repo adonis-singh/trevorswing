@@ -27,7 +27,8 @@ export TREVORSWING_CTL="$GTA_CTL" TREVORSWING_CORE="$ROOT/gta/plugin/build/Trevo
   TREVORSWING_ENGINE_CACHE="$ROOT/data/engine/cache" TREVORSWING_IPL="$ROOT/data/engine/ipl_active.txt" \
   TREVORSWING_MSM2="$HOME/Games/MSM2"
 unset PROTON_LOG PROTON_LOG_DIR
-# The 100% save is in first person on foot; once the player has control, switch to third person (as boot.py does).
+# The 100% save is in first person on foot, and the mod's world collision (data/engine/cache) only covers downtown
+# Los Santos: once the player is Trevor with control, put him in Legion Square in third person (as boot.py does).
 python3 -c '
 import sys, time
 sys.path.insert(0, sys.argv[1])
@@ -38,9 +39,11 @@ while True:
         st = gtactl.parse(gtactl.send("state"))
     except Exception:
         continue
-    if st["control"] == "1" and st["switching"] == "0":
+    if st["char"] == "trevor" and st["control"] == "1" and st["switching"] == "0":
         break
+gtactl.send("tp 195.0 -933.0 30.7 150.0", 60)
 gtactl.send("native SET_FOLLOW_PED_CAM_VIEW_MODE v i:1")
+gtactl.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
 ' "$ROOT/gta/harness" &
 cd "$GTA_GAME"
 systemd-run --user --scope --quiet --slice=games.slice umu-run "$GTA_GAME/PlayGTAV.exe" -nobattleye -noBE
