@@ -29,3 +29,29 @@
   ZipState::WallCrawlPerch added (zip.h/zip.cpp/ported.cpp one line each). wallcrawl_host perch run: Idle at 74,
   Perch at 315 (8.03 s), 67 Perch frames 0 off the face, stick up at 375 -> Enter at 382 -> climb to y 29.2; 53/53.
 - PerchSharedMessage (0x13da300 -> 0x13da520) ported and in the oracle (100,000 cases, 0 mismatches).
+
+### 10-05 GTA run: crawl loop on a step, FOV step at the re-entry (coordinator report)
+- Session phase1-fall-landing-20261005-035414 (c403445d7), 4373..4498: after the landing roll, stick (0.427, 1.0)
+  held, the host loops Enter (0xe3c0e76b) -> Idle (0x942cec71) -> ToFall (0x1b7ed1bf) -> Fall -> JumpLand -> Enter.
+  Reproduced offline: tse_game from (321.0471, -127.5842, 68.2147) heading 168.04, --ground 1, stick held
+  (scratch lw1: crawl at 17, 76, 135, 194, 253, the same cycle).
+- The obstacle is not 0.7 m (that was the ped centre's z): GTA map collision (record 154) has a step 0.35 m in front
+  of Trevor, face 0.87 m high then a lip 6 cm back up to 1.02 m, a panel rising from the step's top 0.72 m behind
+  its face, and a canopy 1.85 m above the floor. No LedgePath within 4 m (so Run's PerchEnter +0x6b0, a host
+  STAND-IN, would decline anyway).
+- MSM2's own logic on it (all exe-checked ports): the ground engage 0x112b6c0 -> 0x112baf0 needs the hunter's crawl
+  surface within 0.66 m (CrawlGroundConfig), the fan sweeps (0.4 m) hit the lip and the panel, the 1 m crawl sweep
+  the lip, ValidatePointForWallCrawl's sweep 0.47 m higher the panel; 0.2 s of hold -> Enter. Enter's stand clip
+  lifts the root 1.06 m, past the 1.02 m top; the mover's contact time drops below -0.07 and the first crawl check
+  (TM +0x5a0) takes ToFall; the fall lands and JumpLand's own TM +0x640 takes the step again. A 0.7 m box is never
+  taken: the crawl sweep at 1 m (radius 0.25) passes over it. No host defect in the crawl path; the host-side inputs
+  are GTA's collision shape and the constant map hit flags 0x6bf (every GTA map surface crawlable, msm2host/wallprobe.h).
+- wallcrawl_host: ground runs (hero on the floor, stick held, 0x112b6c0 every frame): 3 m wall taken at frame 7
+  and climbed over through Corner; 0.7 m box at 0.5 / 0.35 m never; GTA's step with and without the canopy taken,
+  ToFall at 31, fall. 58/58.
+- FOV step (4439: 46.80 -> 39.45) was a host defect, not MSM2's camera: a state requested from the host's own ground
+  (nativeGroundFrame) went through Ported::enter, which placed the camera again from GTA's (placeCamera: a new
+  HostCamera at the Follow lens 65 deg = 39.4 vertical, no activation blend), so the crawl's cut push blended from
+  that fresh node. The first entry (from GTA's ground, 4380) is the real hand-over and stays. Fix: the request part
+  of enter() is enterRequested(s, place); nativeGroundFrame calls it with place false. tse_game lw3: crawl entries
+  at 17 and 76 now keep 47.9 / 46.8; largest FOV step over the run 0.8 deg (the ToFall's lens ease).
