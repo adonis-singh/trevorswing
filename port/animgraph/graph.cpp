@@ -1913,7 +1913,11 @@ void Graph::RefreshBindings() {  // 0x28d2b60 (runtime +4 bit 0x200, set for the
     for (const auto& entry : layers_) order.push_back(entry.first);
     std::sort(order.begin(), order.end());
     for (const int layer : order) {
-      std::vector<Instance*>& list = layers_.at(layer);
+      // A clone's Insert runs UpdateBlends, which drops a layer whose instances all finished: the native slot is then
+      // empty (count 0) and has nothing to refresh.
+      const auto slot = layers_.find(layer);
+      if (slot == layers_.end()) continue;
+      std::vector<Instance*>& list = slot->second;
       const size_t count = list.size();  // 28d2bf0: the count before the clones join the slot
       for (size_t j = 0; j < count && j < list.size(); ++j) {  // a clone's blend update may drop finished ones
         Instance& in = *list[j];

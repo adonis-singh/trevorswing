@@ -3,6 +3,7 @@
 // space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
+#include <stdexcept>
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -95,7 +96,7 @@ public:
     uint64_t AsyncResult(uint32_t& handle) override { return Result(handle); }
     // The +0x770 CVCResolver pushes MSM2 characters apart; GTA has none.
     bool Resolver() override { return false; }
-    bool Resolve(const Vec3&, const Vec3&, const Vec3&, const Vec3&, bool) override { std::abort(); }
+    bool Resolve(const Vec3&, const Vec3&, const Vec3&, const Vec3&, bool) override { throw std::logic_error("HostMover: CVCResolver Resolve not hosted"); }
 
 private:
     static constexpr uint32_t kSlots = 64;  // a frame uses at most 4 * rounds + 2 (22 for the hero)
@@ -257,10 +258,10 @@ private:
         Vec3 ActorPosition() override { return m.ActorPosition(); }
         float MaxAngleDeg() override { return m.body.corners->maxAngleDeg(); }
         const void* Cylinder(uint32_t) override { return nullptr; }  // no crawl cylinders in GTA
-        Vec3 CurveClosest(const void*, const Vec3&, float*) override { std::abort(); }
-        float CurveAdvance(const void*, float, float) override { std::abort(); }
-        Vec3 CurvePoint(const void*, float) override { std::abort(); }
-        Mat4 CurveMatrix(const void*) override { std::abort(); }
+        Vec3 CurveClosest(const void*, const Vec3&, float*) override { throw std::logic_error("HostMover: crawl CurveClosest not hosted"); }
+        float CurveAdvance(const void*, float, float) override { throw std::logic_error("HostMover: crawl CurveAdvance not hosted"); }
+        Vec3 CurvePoint(const void*, float) override { throw std::logic_error("HostMover: crawl CurvePoint not hosted"); }
+        Mat4 CurveMatrix(const void*) override { throw std::logic_error("HostMover: crawl CurveMatrix not hosted"); }
     };
     SurfaceRays rays_{*this};
     // The standing hero's values of the words crawlStart sets.

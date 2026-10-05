@@ -142,12 +142,12 @@ uint64_t HostMover::Result(uint32_t& handle) {
 
 // Paths the hero's mover flags (+0x154 0x2060010 / 0x3060010 in every recorded frame) never take: 0x352b550 needs
 // ActorFlag false, materials a material component, path and platform lookups flag 0x10000000.
-void HostMover::IssueSet(const Vec3&, const Vec3&, const Vec3&, bool) { std::abort(); }
-void HostMover::SetMaterialEntry(int) { std::abort(); }
-bool HostMover::PathEntity(int16_t, uint8_t*, uint32_t*) { std::abort(); }
-void HostMover::PathRelease() { std::abort(); }
-bool HostMover::Platform(uint32_t) { std::abort(); }
-bool HostMover::PlatformFind(uint64_t, const Vec3&, const Vec3&, uint8_t*, int16_t*, uint32_t*) { std::abort(); }
+void HostMover::IssueSet(const Vec3&, const Vec3&, const Vec3&, bool) { throw std::logic_error("HostMover::IssueSet not hosted"); }
+void HostMover::SetMaterialEntry(int) { throw std::logic_error("HostMover::SetMaterialEntry not hosted"); }
+bool HostMover::PathEntity(int16_t, uint8_t*, uint32_t*) { throw std::logic_error("HostMover::PathEntity not hosted"); }
+void HostMover::PathRelease() { throw std::logic_error("HostMover::PathRelease not hosted"); }
+bool HostMover::Platform(uint32_t) { throw std::logic_error("HostMover::Platform not hosted"); }
+bool HostMover::PlatformFind(uint64_t, const Vec3&, const Vec3&, uint8_t*, int16_t*, uint32_t*) { throw std::logic_error("HostMover::PlatformFind not hosted"); }
 
 bool HostMover::RiderTurn(bool any, msm2::Quat* q) {
     const msm2::surface::Rider& r = surfaces->rider();

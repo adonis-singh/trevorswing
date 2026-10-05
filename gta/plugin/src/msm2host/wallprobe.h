@@ -3,6 +3,7 @@
 // space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
+#include <stdexcept>
 #include <cstdlib>
 #include <functional>
 #include <memory>
@@ -49,7 +50,7 @@ public:
     uint32_t entityKey(uint32_t handle) override { return handle & 0xffffff; }
     // The contour searches find LS LedgePaths, whose platform handle (LedgePath +0x1c) is 0 and never resolves.
     bool contourPlatform(uint32_t handle) override {
-        if (handle) std::abort();
+        if (handle) throw std::logic_error("WallProbeWorld: contour platform handle");
         return false;
     }
     // One clearance shape (handle 0x01000001): a cylinder of radius scale.x about the placement's row 1, from its

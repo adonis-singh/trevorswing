@@ -79,7 +79,7 @@ uint32_t WallProbeWorld::createShape(const Vec3& scale) {
 }
 
 uint32_t WallProbeWorld::shapeCast(uint32_t shape, const Mat4& xf, const wp::Filter& f) {
-    if (shape != kShape || !hasShape_) std::abort();
+    if (shape != kShape || !hasShape_) throw std::logic_error("WallProbeWorld: shape cast without the clearance shape");
     const Vec3 x = {xf.r[0].x, xf.r[0].y, xf.r[0].z}, y = {xf.r[1].x, xf.r[1].y, xf.r[1].z},
                z = {xf.r[2].x, xf.r[2].y, xf.r[2].z}, p = {xf.r[3].x, xf.r[3].y, xf.r[3].z};
     const float r = shapeScale_.x, h = shapeScale_.y;

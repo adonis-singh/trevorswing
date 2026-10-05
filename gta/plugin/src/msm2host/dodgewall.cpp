@@ -197,14 +197,8 @@ struct HostDodgeToWall::Impl final : st::DodgeToWallProcCalls, st::DodgeToWallDr
     bool Roll() override { return false; }
     // 0x1108580(tm, &normal, 0x21, 0.2, 0): HeroStateJumpDodge off the wall on the jump press, when TM +0x7c0 bit 5
     // is clear, the normal is not steeply down (y >= -0.5, or TM +0x7d0 bit 14) and DodgeJumpFromWall is enabled.
-    bool WallJump(const Vec3& n) override {
-        const msm2::state::TransitionManager& tm = *f->tm;
-        if ((tm.f7c0 >> 5) & 1) return false;
-        if (!(((tm.f7d0 >> 14) & 1) || -0.5f <= n.y)) return false;
-        if (!h->jumpPressed(0.2f)) return false;
-        if (!config.entry(0x21).isEnabled) return false;
-        unhosted("TM +0x158 0x1108580's HeroStateJumpDodge");
-    }
+    // HeroStateJumpDodge is not hosted: the jump press does nothing and the hero stays on the wall.
+    bool WallJump(const Vec3&) override { return false; }
     float MaxTimeOnWall() override { return config.maxTimeOnWall; }
     bool Fall(const Vec3& vel) override { return h->fall(vel); }
 };

@@ -1,6 +1,8 @@
 #include "airtrick.h"
 
 #include <cstdio>
+#include <stdexcept>
+#include <string>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -25,10 +27,7 @@ AirTrickProcessor& proc(uint8_t* p) { return *reinterpret_cast<AirTrickProcessor
 // 0x34588b0, actor clock) are not set on this StateValue in any recording.
 float stateClock(const AirTrickProcessor& p, const TrickFrame& f) {
     const uint8_t fl = p.phase.flags;
-    if (fl & 0xa) {
-        std::fprintf(stderr, "airtrick: StateValue time source %#x not hosted\n", fl);
-        std::abort();
-    }
+    if (fl & 0xa) throw std::logic_error("airtrick: StateValue time source " + std::to_string(fl) + " not hosted");
     return static_cast<float>(fl & 4 ? f.now6f8 : f.now);
 }
 

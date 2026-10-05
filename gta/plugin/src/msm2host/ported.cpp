@@ -1428,9 +1428,11 @@ private:
             case CrawlNext::None: return GraspResult::Grasp;
             case CrawlNext::WallRunStart: return GraspResult::WallRun;
             case CrawlNext::LedgeGrab: return GraspResult::LedgeGrab;
+            // The grasp's first crawl step took a fall (crawlHost_ fall): the hero stays in his air state.
+            case CrawlNext::Fall: return GraspResult::None;
             default: break;
         }
-        throw std::logic_error("wall grasp exit");
+        throw std::logic_error("wall grasp exit " + std::to_string(int(next)));
     }
     bool freeRun(const Vec3& fwd, bool apex) override {
         return mount_.transitionFreeRun(false, &fwd, 0.785398f, true, apex);
@@ -3574,7 +3576,8 @@ private:
             if (n == CrawlNext::None) return next(KickNext::Grasp);
             if (n == CrawlNext::WallRunStart) return next(KickNext::WallRun);
             if (n == CrawlNext::LedgeGrab) return next(KickNext::LedgeGrab);
-            throw std::logic_error("swing kick: wall grasp exit");
+            if (n == CrawlNext::Fall) return false;  // the grasp's first crawl step took a fall: no grasp
+            throw std::logic_error("swing kick: wall grasp exit " + std::to_string(int(n)));
         }
         bool fall(const Vec3& vel, bool force, const st::FallRequest* req) override {
             if (req) throw std::logic_error("swing kick: a fall request");  // 0x119fb80 and 0x11a0420 get no request
@@ -4493,7 +4496,9 @@ private:
         const CrawlNext next = crawlNext_;
         crawlNext_ = CrawlNext::None;
         if (next == CrawlNext::WallRunStart) return wallRunReq_ = true;
-        if (next != CrawlNext::None) throw std::logic_error("swing wall grasp exit");
+        // The grasp's first crawl step took a fall: the hero keeps swinging.
+        if (next == CrawlNext::Fall) return false;
+        if (next != CrawlNext::None) throw std::logic_error("swing wall grasp exit " + std::to_string(int(next)));
         return swingGraspReq_ = true;
     }
     bool AirDash(uint64_t) override { return false; }

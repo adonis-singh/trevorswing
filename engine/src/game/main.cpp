@@ -358,8 +358,14 @@ int main(int argc, char** argv) {
         const double inputDt = pads[f].inputDt > 0 ? pads[f].inputDt : 1.0 / 60.0;
         const Game::Enter* enter = static_cast<int>(f) == jumpRow ? &jump : static_cast<int>(f) == perchRow ? &perch :
                                   static_cast<int>(f) == swingRow ? &swing : static_cast<int>(f) == wallRunRow ? &wallRun : nullptr;
-        if (game.step(static_cast<uint32_t>(f), pad, dt, inputDt, enter, jumpRow >= 0 || perchRow >= 0 || swingRow >= 0 || wallRunRow >= 0))
-            jumpRow = perchRow = swingRow = wallRunRow = -1;
+        try {
+            if (game.step(static_cast<uint32_t>(f), pad, dt, inputDt, enter, jumpRow >= 0 || perchRow >= 0 || swingRow >= 0 || wallRunRow >= 0))
+                jumpRow = perchRow = swingRow = wallRunRow = -1;
+        } catch (const std::exception& e) {
+            // The row and the state the throw came from (gta/harness/freeplay_fuzz.py reads this line).
+            std::fprintf(stderr, "throw frame=%zu host=%s state=%s what=%s\n", f, game.host(), game.state(), e.what());
+            throw;
+        }
         // Record this frame's actual native draw result, after rendering, rather than the prior frame's stats.
         if (every > 0 && f >= static_cast<size_t>(framesFrom) && f % every == 0) {
             char name[64];

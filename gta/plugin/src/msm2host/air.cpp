@@ -495,10 +495,9 @@ public:
     bool Jump(const SwingJumpData& data) override { return jump(0.2f, 0, data); }
     // TM +0xe0 TransitionJump(window, null, 0, flags, &data, null, -1, -1).
     bool jump(float window, uint32_t flags, const SwingJumpData& data) {
-        if (!f_.dodge) {
-            if (f_.input && f_.input->down(0x5f911068, true)) unhosted("Dodge actor/component binding");
-            return false;
-        }
+        // Without the dodge states (no Dodge actor/component binding on this host) the dodge button does nothing in
+        // the air: TransitionJump declines, as it does in MSM2 while the button is up.
+        if (!f_.dodge) return false;
         f_.dodge->validate();
         if (!f_.zipManager) unhosted("Dodge WebZipManager");
         TransitionJumpWorld world = f_.dodge->world(f_);
