@@ -4804,9 +4804,12 @@ private:
         groundHandBack();
     }
 
-    // Phase 1 borrows MSM2's ground states only until they reach Idle or Run; there GTA locomotion takes over.
+    // Phase 1 borrows MSM2's ground states only until they reach Idle or Run on the ground (the mover's contact time
+    // +0x6dc positive); there GTA locomotion takes over. Off the ground MSM2's state keeps running and its own
+    // CheckTransitions take the fall: air_tricks' mount vault ended in Run over an 18 m drop, and the hand-back left
+    // Trevor to GTA's fall and parachute (airmelee4-20261005-193513 peter_air_tricks_perch row 249).
     void groundHandBack() {
-        if (!nativeGround_ &&
+        if (!nativeGround_ && moverFull().contactTime > 0.0f &&
             (ground_->state() == HostGround::State::Idle || ground_->state() == HostGround::State::Run))
             grounded_ = true;
     }
