@@ -132,4 +132,14 @@ struct DodgeStartEnv : DodgeManagerEnv {
 };
 void DodgeManagerStart(DodgeManager& manager, double now, uint32_t type, uint32_t target,
                        const Vec3* dir, bool allowCounterImmunity, DodgeStartEnv& env);
+// The current hero state class (.data 0xb223c48, written by HTM vf12 0x1102720) as the update's IsA tests see it.
+struct DodgeCooldownState {
+  bool fall;   // IsA HeroStateFall 0xb244ea0
+  bool melee;  // IsA HeroStateMeleeAir 0xb23ada0 or HeroStateMeleeTweakSync 0xb23c3e0
+  bool swing;  // IsA HeroStateSwing 0xb24b740
+};
+// The air dodge cooldown block of the manager update 0x108dde0 (0x108de35..0x108df63; batch 0x1083f40, dt = batch dt
+// x component +0x18): +0x1cf4 and +0x1cf8 count down by dt (to 0 at most dt); unless the active dodge +0x1d30 is 9,
+// both are cleared outside Fall and the melee states, in Swing only once +0x1cf8 is below 0.0001.
+void DodgeManagerCooldown(DodgeManager& manager, float dt, const DodgeCooldownState& state);
 }  // namespace msm2::state
