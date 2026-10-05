@@ -241,3 +241,49 @@ Next: host the frame's globals in the Game (Zone static 283b00, file-handle map 
 container, application phase, frame-time history, graphics settings +7a8), run `while (2960f60(Localization))
 295e980(1)`, and port the FileSystem side the first request reaches: 2a42eb0 (load jobs 295cc50/295cdf0/295d170/
 295d310), 2a44e30 DispatchReads, the load callback 295d5c0, then Localization vf22 2adc0f0 -> 2adbb50.
+
+## Separable work items (2026-10-05 12:30)
+
+Each item is independent of the others; interfaces are the port's service boundaries. Static analysis helpers on
+adipc: data/scratch/claude-standalone/msdis.py (whole-function disassembly by .pdata), xref.py (rip-relative refs),
+text.asm (full .text listing, addresses without the 0x140000000 base).
+
+1. Nixxes graphics settings (blocks the first asset frame). Object c1c4910 = 3178cd0 -> ctor 3176ac0 (0xff0 bytes,
+   vtable 83878e8), created in platform init 3175880. The asset frame reads vf32 31792c0 = +7a8, a 0x10c-byte display
+   block, through msm2::actor::DisplayServices (DisplaySettings(), RefreshRate(settings) = 31faa30, asked twice) and
+   uses +0 Fullscreen, +1 ExclusiveFullscreen, +4 Monitor, +34 RefreshRate, +38 VSync. Producers: defaults 31fba30
+   (31fb780 presets, 31fbc20 monitor mode/refresh: display manager c1c4950 = 31e7150 vf5 count / vf6(i) monitor,
+   31e8760 modes, 31e7ce0 current refresh via EnumDisplaySettings, default 60), registry schema 31f8fd0 (61 keys of
+   HKCU\Software\Insomniac Games\Marvel's Spider-Man 2\Graphics -> offsets, kinds 0 bool/1 int/2 dword/3 float) read
+   by NxSettingsImpl 31faaa0/31fc700, applied by vf33 3178360 (vf37 317f9b0 sanitize: GPU feature queries via
+   3175ee0 vf+a0, upscaler/frame-gen mode +d8, VSync/Exclusive rules; 31f7980 compare). Engine side: a [Graphics]
+   section in the engine settings file (seed: this install's registry values above), host monitor/GPU answers.
+2. Settings containers EngineAmortization and EngineDebug in Msm2Settings (lead's 6-container host):
+   EngineAmortization descriptor 9ffba18 {name 83503e8, object c142958, type 9ffb8b0} - the frame reads +c/+10
+   completion window min/max, +14 enable, +18/+1c release window min/max. EngineDebug descriptor 9ffc088 {object
+   c142f40, type 9ffbf10} - 29606f0 reads +9 force load failure, +a force diagnostic. Needs their selector
+   metadata in SettingsSource, constructors/initializers from the type metadata, and registration order.
+3. The 24 other asset managers for 295dae0(0x1ff7fff): per manager its static constructor (CRT), vf0, and the
+   vtable slots the frame/loads reach (AssetManagerBase defaults are ported in asset_frame.cpp). Descriptor
+   9efd0a0 index = kind:
+    0 Level 9f103f0 ctor 264870 vt 5d3acf8 vf0 2a76610 | 1 Zone 9f9ace0 ctor 283b00 vt 82bcc08 vf0 2e35c10
+    3 Conduit 9f0c3a0 ctor 25dbe0 vt 5d2ef98 vf0 29c97d0 | 4 Config 9f0c520 ctor 25e030 vt 5d2f568 vf0 29d8ad0
+    5 Cinematic2 9eff460 ctor 25c410 vt 5d2d3a8 vf0 29b2dc0 | 6 Model 9f16630 ctor 2653f0 vt 5d46038 vf0 2b20140
+    7 AnimClip 9efc1f0 ctor 2502f0 vt 5d22bf8 vf0 28bf770 | 8 AnimSet 9efc5e0 ctor 250930 vt 5d24c78 vf0 28f82f0
+    9 Material 9f15f40 ctor 264d80 vt 5d43fe8 vf0 2aeb670 | 10 MaterialTemplate 9f16170 ctor 264e40 vt 5d440f8 vf0 2aebd80
+    11 c108d70 (bss object, ctor not located) | 12 9efd5a0 ctor 250f60
+    13 VisualEffect 9f99430 ctor 2831d0 vt 82b9aa8 vf0 2ddce60 | 14 SoundBank 9f6adc0 ctor 280730 vt 812c4e8 vf0 2d2e460
+    16 ZoneCover 9f9abb0 ctor 283a70 vt 82bcaa0 vf0 2e35330 | 17 bd4d3b0 (bss object, ctor not located)
+    18 NodeGraph 9f46fe0 ctor 266360 vt 5d4c218 vf0 2bc1590 | 19 9efdb60 ctor 25a200 vt 5d2bb80 vf0 2982fa0
+    20 WwiseLookup 9f73fd0 ctor 281dd0 vt 8131f98 vf0 2d54560 | 21 UberModel 9f97dd0 ctor 282e80 vt 82b7ae8 vf0 2db6fa0
+    22 Terrain 9f7e6b0 ctor 2826b0 vt 8134010 vf0 2d7a0e0 | 23 9f0d110 ctor 25e350 vt 5d31570 vf0 2a086e0
+    24 Landscape 9f10250 ctor 2647e0 vt 5d3a600 vf0 2a73140
+   (2 Actor and 15 Localization are done.) Interface: Msm2ActorResources hosts each image + vtable copy and
+   dispatches vf0/vfN by identity to the manager's port; capacity = AssetManager settings c143090+offset.
+4. Job system: CPU topology 2a6ded0 (31f35e0 detection; host OS), scheduler 2a6cef0 (workers bd24db0, count
+   bd24dd0/bd24dc8), job submit 2a6e740/2a6e490, waits 2c8dce0/2a6ea90. The asset frame stops at the job queue
+   bec7150 (2bfe080) and the deferred-completion flush until this exists.
+Kept on the critical path by me: FileSystem asset requests (2a42210 wiring, Asset IO 2a42eb0 with load jobs
+295cc50/295cdf0/295d170/295d310, 2a44230, 2a45890, DispatchReads 2a44e30, GDeflate, load callback 295d5c0 into the
+Ready Queue), the Localization handler vf22 2adc0f0 -> 2adbb50, and the Game's hosting of the frame statics (Zone
+283b00, file-handle map 2600c0, application phase, frame-time history).
