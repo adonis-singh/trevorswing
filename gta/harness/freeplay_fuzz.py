@@ -276,8 +276,7 @@ def gta(a: argparse.Namespace) -> None:
             findings.append(f)
             print(f"{seed} {start} frame {frame} {m[1]}: {m[2].strip()[:200]}", flush=True)
         if "no reply" not in reply:
-            logs = [gtalock.CTL / f"fuzz_{seed}{s}.csv" for s in ("", "_bones", "_world", "_webs")]
-            with open(logs[0]) as fh:
+            with open(gtalock.CTL / f"fuzz_{seed}.csv") as fh:
                 frames = [(int(r["frame"]), float(r["game_ms"]) / 1000.0, r["host"], float(r["x"]), float(r["y"]),
                            float(r["z"]), r["buttons"] == "0" and float(r["lt"]) == float(r["rt"]) == float(r["lx"]) == float(r["ly"]) == 0.0)
                           for r in csv.DictReader(fh)]
@@ -286,7 +285,7 @@ def gta(a: argparse.Namespace) -> None:
                 findings.append({"script": str(pad), "seed": seed, "start": start, "kind": "hang",
                                  "pad_history": history(rows, frame), **h, "frame": frame})
                 print(f"{seed} {start} frame {frame} {h['message']}", flush=True)
-            for path in logs + [gtalock.CTL / f"fuzz_{seed}_answers.bin"]:
+            for path in [*gtalock.CTL.glob(f"fuzz_{seed}_*"), gtalock.CTL / f"fuzz_{seed}.csv"]:
                 path.unlink()
         (out / "findings.json").write_text(json.dumps(findings, indent=1) + "\n")
         print(f"{seed} {start}: {reply[:120]} | {gtactl.send('swing')[:160] if 'no reply' not in reply else ''}", flush=True)
