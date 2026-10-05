@@ -98,8 +98,10 @@ struct ArmedJump {
     msm2host::JumpSeed seed;
 } g_armedJump;
 
-// swing_enter_perch: the row of the next padscript on which the traversal starts perched (-1: none).
+// swing_enter_perch: the row of the next padscript on which the traversal starts perched (-1: none) and its
+// Seed::perchCameraIdle.
 int g_armedPerch = -1;
+float g_armedPerchCameraIdle;
 
 // swing_enter_swing: the swing the next padscript starts in on the frame that reads `row` (-1: none).
 struct ArmedSwing {
@@ -869,7 +871,7 @@ void handle(long id, const std::vector<std::string>& a) {
                                                                   frame < msm2host::g_padScript.startFrame + g_armedSwing.row);
                                if (g_armedSwing.row >= 0 && frame == msm2host::g_padScript.startFrame + g_armedSwing.row) {
                                    g_host.ownEntry = true;
-                                   g_host.forceEnter(nullptr, nullptr, false, &g_armedSwing.seed);
+                                   g_host.forceEnter(nullptr, nullptr, nullptr, &g_armedSwing.seed);
                                    reply(0, "evt", fmt("enter_swing frame=%d row=%d", frame, g_armedSwing.row));
                                    g_armedSwing.row = -1;
                                }
@@ -878,13 +880,13 @@ void handle(long id, const std::vector<std::string>& a) {
                                                                   frame < msm2host::g_padScript.startFrame + g_armedWallRun.row);
                                if (g_armedWallRun.row >= 0 && frame == msm2host::g_padScript.startFrame + g_armedWallRun.row) {
                                    g_host.ownEntry = true;
-                                   g_host.forceEnter(nullptr, nullptr, false, nullptr, &g_armedWallRun.seed);
+                                   g_host.forceEnter(nullptr, nullptr, nullptr, nullptr, &g_armedWallRun.seed);
                                    reply(0, "evt", fmt("enter_wallrun frame=%d row=%d", frame, g_armedWallRun.row));
                                    g_armedWallRun.row = -1;
                                }
                                if (g_armedPerch >= 0 && frame == msm2host::g_padScript.startFrame + g_armedPerch) {
                                    g_host.ownEntry = true;
-                                   g_host.forceEnter(nullptr, nullptr, true);
+                                   g_host.forceEnter(nullptr, nullptr, &g_armedPerchCameraIdle);
                                    // the `cam` camera sbs_host left at the perch camera: the host's camera continues it
                                    if (g_cam) CAMERA::DESTROY_CAM(g_cam, false);
                                    g_cam = 0;
@@ -982,10 +984,12 @@ void handle(long id, const std::vector<std::string>& a) {
         reply(id, "ok", fmt("armed graph class=%08x vars=%u tags=%u", g_host.seedGraph->anim,
                            unsigned(nv), unsigned(nt)));
     } else if (c == "swing_enter_perch") {
-        // swing_enter_perch ROW: for the next padscript, enter traversal mode in HeroStateBeamIdle on the LS point
-        // perch nearest the ped (Seed::perch, at most 5 m) on the frame that reads row ROW; until then the host takes
-        // no ground jump of its own. The recorded openings start on a point perch.
+        // swing_enter_perch ROW IDLE: for the next padscript, enter traversal mode in HeroStateBeamIdle on the LS point
+        // perch nearest the ped (Seed::perch, at most 5 m) on the frame that reads row ROW, the camera's Follower IDLE
+        // seconds after MSM2's last camera input (Seed::perchCameraIdle); until then the host takes no ground jump of
+        // its own. The recorded openings start on a point perch.
         g_armedPerch = n(a, 1);
+        g_armedPerchCameraIdle = f(a, 2);
         g_host.ownEntry = false;
         reply(id, "ok", fmt("armed perch row=%d", g_armedPerch));
     } else if (c == "swing_enter_swing") {

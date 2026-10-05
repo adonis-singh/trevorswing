@@ -1778,7 +1778,7 @@ FrameClock frameClock(const AirFrame& f) {
     FrameClock clk{};
     clk.now = f.now;
     clk.frameDt = f.dt;
-    clk.inputDt = f.dt;
+    clk.inputDt = f.inputDt;
     clk.frameValue = __builtin_bit_cast(float, f.frame);
     return clk;
 }

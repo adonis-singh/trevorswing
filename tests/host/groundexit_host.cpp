@@ -194,7 +194,7 @@ void scenario(const Expect& e, const char* tuning, const char* graph, BoxWorld& 
   uint32_t groundClass = 0;
   Output out{};
   for (int f = 0; f < 600 && back < 0; ++f) {
-    out = traversal->step(1.0f / 30.0f, padAt(f), observed, world);
+    out = traversal->step(1.0f / 30.0f, 1.0 / 30.0, padAt(f), observed, world);
     observed = {out.pos, out.vel};
     if (last != out.state) {
       last = out.state;

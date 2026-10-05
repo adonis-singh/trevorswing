@@ -17,7 +17,8 @@ x, y, roof z, heading: where the hero path starts and the direction it leaves in
 `weather`, `window` (default script frame range of the render), `seed_takeoff` (true: the host enters
 HeroStateJump at the MSM2 hero's takeoff row with his recorded request and facing, plugin
 `swing_enter_jump <row> <hex> <fx> <fz>`; lead ruling 10-01 21:37, for the perch jump the host does not have), or `start_perch` (true: the host starts in
-HeroStateBeamIdle on the GTA point perch at the spot from script frame 0, plugin `swing_enter_perch 0`; the spot is a
+HeroStateBeamIdle on the GTA point perch at the spot from script frame 0, plugin `swing_enter_perch 0 <idle>` with
+msm2_perch_camera_idle; the spot is a
 perch from sbs_spot.py, Trevor faces the spot heading turned as MSM2's hero faced from his path (msm2_perch_facing), and GTA's
 camera waits at the port's own perch camera on that perch (perch_camera, tse_game's row 0), which the host's camera
 continues: there is no turn calibration, the host plays the whole script). Every run gives the host's swing InitAnim
@@ -114,17 +115,27 @@ def pad_rows(cfg: dict) -> list[list[str]]:
     return [[r[k] for k in ("buttons", "lt", "rt", "lx", "ly", "rx", "ry")] for r in selected]
 
 
-def write_pad(rows: list[list[str]], dts: list[float], path: Path) -> None:
-    """One line per row with the MSM2 recording's frame time of that row as an 8th column: the host steps the row
-    with it, so both games cover the same time per row."""
-    if len(dts) < len(rows):
-        raise RuntimeError(f"{path.name}: {len(rows)} rows, the recording has frame times for {len(dts)}")
-    path.write_text("".join(f"1 {' '.join(r)} {dt:.17g}\n" for r, dt in zip(rows, dts)))
+def write_pad(rows: list[list[str]], dts: list[float], input_dts: list[float | None], path: Path) -> None:
+    """One line per row with the MSM2 recording's frame time (game dt) and input dt of that row as 8th and 9th
+    columns: the host steps the row with them, so both games cover the same time per row and both input clocks
+    advance alike."""
+    if len(dts) < len(rows) or len(input_dts) < len(rows):
+        raise RuntimeError(f"{path.name}: {len(rows)} rows, the recording has frame times for {len(dts)} and input dts "
+                           f"for {len(input_dts)}")
+    if None in input_dts[:len(rows)]:
+        raise RuntimeError(f"{path.name}: no recorded input dt at row {input_dts.index(None)}")
+    path.write_text("".join(f"1 {' '.join(r)} {dt:.17g} {idt:.17g}\n" for r, dt, idt in zip(rows, dts, input_dts)))
 
 
 def msm2_dts(cfg: dict) -> list[float]:
     """The MSM2 recording's frame time per script frame from 0 (seconds)."""
     return [float(r["dt"]) for r in csv.DictReader(open(msm2_rec(ROOT / cfg["msm2"])[2]))]
+
+
+def msm2_input_dts(cfg: dict) -> list[float | None]:
+    """The MSM2 recording's input dt per script frame from 0 (seconds; None where it is not recorded)."""
+    return [float(r["input_dt"]) if r["input_dt"] else None
+            for r in csv.DictReader(open(msm2_rec(ROOT / cfg["msm2"])[2]))]
 
 
 # ---------------------------------------------------------------- run (inside session.py)
@@ -308,12 +319,13 @@ def run(cfg_path: Path) -> None:
     perch = cfg.get("start_perch")
     dts = msm2_dts(cfg)
     turn_pad = sdir / f"turn_{name}.pad"
-    write_pad(rows[:first], dts, turn_pad)
+    input_dts = msm2_input_dts(cfg)
+    write_pad(rows[:first], dts, input_dts, turn_pad)
     play_pad = sdir / f"play_{name}.pad"
-    write_pad(rows[:cfg["window"][1]], dts, play_pad)
+    write_pad(rows[:cfg["window"][1]], dts, input_dts, play_pad)
     probe_pad = sdir / f"probe_{name}.pad"
     write_pad([["-", "0", "0", "0", "0", "0", "0"]] * PROBE_STILL + [["-", "0", "0", "0", "0", "32767", "0"]] * PROBE_TURN,
-              [1 / 60] * (PROBE_STILL + PROBE_TURN), probe_pad)
+              [1 / 60] * (PROBE_STILL + PROBE_TURN), [1 / 60] * (PROBE_STILL + PROBE_TURN), probe_pad)
 
     frames = lambda n: wait_frames(send, parse, n)
 
@@ -481,7 +493,7 @@ def run(cfg_path: Path) -> None:
     elif wallrun:
         send("swing_enter_wallrun " + " ".join(map(str, wallrun)))
     elif perch:
-        send("swing_enter_perch 0")
+        send(f"swing_enter_perch 0 {msm2_perch_camera_idle(cfg)!r}")
     else:
         if seed:
             send("swing_enter_jump " + " ".join(map(str, seed)))
@@ -657,8 +669,10 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, init
     takeoff: script frame and hex of the first HeroStateJumpLocal_OnEnter request (pre 'data', the FallData the
     Jump enters with, state-machine.spec) at or after script frame 0, and the hero's forward x z there (pre 'xform'
     row 2; MSM2 often jumps off at an angle to it).
-    dtf, per script frame from 0: the game's frame time (the recording's per-frame dt, seconds) and actual PAD
-    state/source, including source-0 rows after completion (buttons '-' or hex; empty only if unrecorded).
+    dtf, per script frame from 0: the game's frame time (the recording's per-frame dt, seconds), its input dt (the raw
+    frame time f64 0xc10e700 its input clock 0xc10e6f8 advances by: hero_update pre 'g_dt_raw', boot.spec; empty if
+    unrecorded) and actual PAD state/source, including source-0 rows after completion (buttons '-' or hex; empty only
+    if unrecorded).
     handsf: per web zip entry from script frame 0 (zip_p_enter pre 'td', zip.spec), the hand it attached with: L
     (td +0x83 bit 0x1000), R (0x2000), - (neither or both).
     initanimf: per swing InitAnim from script frame 0 (fn_132b040 pre 'rng', anim.spec), the game's RNG state 0xc149df8
@@ -674,7 +688,7 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, init
     s0 = json.loads((sdir / "session.json").read_text())["script_start_frame"]
     rec = recording.load(sdir, {"mover_frame_b", "fc_pivot_m", "HeroStateJumpLocal_OnEnter", "zip_p_enter",
                                     "fn_132b040", "HeroStateSwingLocal_OnEnter", "fn_13371b0",
-                                    "anim_swing_update", "pr_motion"})
+                                    "anim_swing_update", "pr_motion", "hero_update"})
     for need, spec in (("zip_p_enter", "zip.spec"), ("fn_132b040", "anim.spec")):
         if need not in {h.name for h in rec.hooks.values()}:
             raise RuntimeError(f"{sdir}: no {need} hook ({spec})")
@@ -683,10 +697,16 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, init
     follow, eye, piv, jump, hands, rngs, attaches = set(), {}, {}, None, "", [], []
     lines = {}
     velocities = {}
+    input_dts = {}
     for c in rec.calls:
         dumps = {label[d.id]: d for d in c.dumps}
         hook = rec.hooks[c.hook].name
-        if hook == "fc_pivot_m":
+        if hook == "hero_update":
+            if c.phase == 0:
+                idt = struct.unpack("<d", dumps[(0, "g_dt_raw")].data)[0]
+                if input_dts.setdefault(c.frame, idt) != idt:
+                    raise RuntimeError(f"{sdir}: two input dts in frame {c.frame}")
+        elif hook == "fc_pivot_m":
             piv[c.frame] = m4(dumps[(0, "m")].data)[3, :3]
         elif hook == "HeroStateJumpLocal_OnEnter":
             if jump is None and c.phase == 0 and c.frame >= s0:
@@ -752,13 +772,14 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, init
                                                    *cam[:, :3].flat)) + "\n")
     pads = {p.frame: p for p in rec.pads}
     with open(dtf, "w") as f:
-        f.write("script_frame,dt,buttons,lt,rt,lx,ly,rx,ry,pad_source\n")
+        f.write("script_frame,dt,input_dt,buttons,lt,rt,lx,ly,rx,ry,pad_source\n")
         for fr in rec.frames:
             if fr.index >= s0:
                 p = pads.get(fr.index)
                 pad = (f"{f'{p.buttons:#x}' if p.buttons else '-'},{p.lt},{p.rt},{p.lx},{p.ly},{p.rx},{p.ry}"
                        if p else ",,,,,,")
-                f.write(f"{fr.index - s0},{struct.unpack('<d', fr.dt)[0]:.17g},{pad},{p.source if p else ''}\n")
+                idt = f"{input_dts[fr.index]:.17g}" if fr.index in input_dts else ""
+                f.write(f"{fr.index - s0},{struct.unpack('<d', fr.dt)[0]:.17g},{idt},{pad},{p.source if p else ''}\n")
 
 
 def msm2_path_dir(sdir: Path) -> float:
@@ -806,6 +827,31 @@ def msm2_perch_tangent(cfg: dict) -> float:
     return (math.degrees(msm2_path_dir(sdir)) - math.degrees(math.atan2(t[2], t[0])) + 540) % 360 - 180
 
 
+def msm2_perch_camera_idle(cfg: dict) -> float:
+    """Seconds from MSM2's follow camera Follower input time to the start of script frame 0 (Seed::perchCameraIdle):
+    the clock 0x14c10e6e0 of frame 0's FollowCameraMover vf 0xe8 0x999ae0 (camera.spec mover_mods 't') less frame 0's
+    dt, less the Follower's +0x4f8 before its frame-0 update 0x9aa660 (mod_follower). The openings' camera was
+    activated at the level load (its reset 0x999f60 set the block time +0x4fc = +0x4f8), 21-31 s before frame 0."""
+    sys.path.insert(0, str(ROOT / "harness"))
+    import recording
+    sdir = ROOT / cfg["msm2"]
+    s0 = msm2_export(sdir)[1]
+    rec = recording.load(sdir, {"mod_follower", "mover_mods"})
+    missing = {"mod_follower", "mover_mods"} - {h.name for h in rec.hooks.values()}
+    if missing:
+        raise RuntimeError(f"{sdir}: no {sorted(missing)} hook (camera.spec): the perched camera's Follower input time "
+                           "is not recorded")
+    label = {d.id: (d.phase, d.label) for h in rec.hooks.values() for d in h.dumps}
+    first = {}
+    for c in rec.calls:
+        if c.frame == s0 and c.phase == 0:
+            first.setdefault(rec.hooks[c.hook].name, {label[x.id]: x.data for x in c.dumps})
+    t = np.frombuffer(first["mover_mods"][(0, "t")], np.float64, 1)[0]
+    dt = np.frombuffer(first["mover_mods"][(0, "dt")], np.float32, 1)[0]
+    since = np.frombuffer(first["mod_follower"][(0, "mod")], np.float32, 1, 0x4f8)[0]
+    return float(t - float(dt) - float(since))
+
+
 def perch_camera(cfg: dict) -> tuple[list[float], list[float], float]:
     """The port's camera of a perched start on the spot: tse_game (the published head) plays script row 0 perched
     from where sbs_host puts Trevor; its eye, forward (GTA) and vertical FOV after the row. GTA's camera waits there,
@@ -814,7 +860,7 @@ def perch_camera(cfg: dict) -> tuple[list[float], list[float], float]:
     out = SCRATCH / f"perch_camera_{Path(cfg['msm2']).name}"
     out.mkdir(parents=True, exist_ok=True)
     pad = out / "script.pad"
-    write_pad(pad_rows(cfg)[:1], msm2_dts(cfg)[:1], pad)
+    write_pad(pad_rows(cfg)[:1], msm2_dts(cfg)[:1], msm2_input_dts(cfg)[:1], pad)
     run_tse_game([str(HEAD_BUILD / "engine/tse_game")], cfg, pad, out, [sp["x"], sp["y"], sp["z"] + 1, start_facing(cfg)],
                  (0.0, sp["heading"]), [])
     r = next(csv.DictReader(open(out / "frames.csv")))
@@ -1345,7 +1391,7 @@ def engine(tse_game: Path, gdir: Path, name: str, s_to: int | None) -> None:
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir()
     pad = out / "script.pad"
-    write_pad(pad_rows(cfg)[:s_to], msm2_dts(cfg), pad)
+    write_pad(pad_rows(cfg)[:s_to], msm2_dts(cfg), msm2_input_dts(cfg), pad)
     run_tse_game([HEAVY, str(tse_game.resolve())], cfg, pad, out, [r0[k] for k in ("x", "y", "z", "heading")],
                  (rh["cam_rx"], rh["cam_rz"]), ["--frames-every", "1"])
 
@@ -1359,7 +1405,7 @@ def run_tse_game(cmd: list[str], cfg: dict, pad: Path, out: Path, start: list, c
     seed = ["--enter-wallrun", *map(str, wallrun_seed(cfg))] if cfg.get("seed_wallrun") else \
         ["--enter-swing", *map(str, attach_seed(cfg))] if cfg.get("seed_attach") else \
         ["--enter-jump", *map(str, takeoff_seed(cfg))] if cfg.get("seed_takeoff") else \
-        ["--enter-perch", "0"] if cfg.get("start_perch") else []
+        ["--enter-perch", "0", repr(msm2_perch_camera_idle(cfg))] if cfg.get("start_perch") else []
     if cfg.get("seed_attach") or cfg.get("seed_wallrun"):
         seed += ["--seed-graph", *predecessor_seed(cfg)]
     tracker_seed = swing_tracker_seed(cfg) if cfg.get("seed_swing_tracker") else None

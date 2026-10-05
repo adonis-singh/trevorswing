@@ -86,6 +86,10 @@ struct Seed {
     float cameraIdle;  // seconds since the player last turned the camera (MSM2's camera Follower waits 4 s after it)
     const uint8_t* jump = nullptr;  // a HeroStateJump request (FallData, 0xb0 bytes, MSM2 space) to start, or none
     bool perch = false;  // start in HeroStateBeamIdle on the LS point perch closest to pos (the perched openings)
+    // Perched start: seconds from MSM2's follow camera Follower input time (FollowModifierFollower +0x4f8, its
+    // activation's block time +0x4fc when no camera input followed) to the start of row 0. The openings' camera was
+    // activated at the level load, 21-31 s before the script; the Follower waits 4 s after it (0x9aa660).
+    float perchCameraIdle;
     // A HeroStateSwing transition data (SwingEnterData, 0x84 bytes, MSM2 space, world attach) to start in, or none.
     const uint8_t* swing = nullptr;
     const WallRunStart* wallRun = nullptr;  // scripted TransitionWallRun start on a world wall
@@ -217,11 +221,12 @@ public:
     virtual ~Traversal() = default;
     virtual const char* name() const = 0;
     // One frame of GTA's ped on the ground (`first`: the last frame was not one): MSM2's ground states' jump check.
-    // True when it requested a jump; enter() then starts it.
-    virtual bool ground(bool first, float dt, const Pad& pad, const Seed& seed, World& world) = 0;
+    // True when it requested a jump; enter() then starts it. dt: MSM2's game dt f64 0xc10e6e8; inputDt: its raw frame
+    // time f64 0xc10e700, the step of its input clock 0xc10e6f8 and the input histories' and hold timers' dt.
+    virtual bool ground(bool first, float dt, double inputDt, const Pad& pad, const Seed& seed, World& world) = 0;
     // A jump ground() requested, else the seed's jump request, else a fall from the seed.
     virtual void enter(const Seed& seed, World& world) = 0;
-    virtual Output step(float dt, const Pad& pad, const Observed& obs, World& world) = 0;
+    virtual Output step(float dt, double inputDt, const Pad& pad, const Observed& obs, World& world) = 0;
     virtual PerchLock perchLock() = 0;
     // Borrowed actor binding must outlive this traversal; rebind only after its Dodge has exited.
     virtual void setDodgeBinding(AirDodgeBinding* binding) = 0;

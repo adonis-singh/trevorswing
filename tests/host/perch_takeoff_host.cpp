@@ -127,6 +127,7 @@ void scenario(Kind kind, const char* tuning, const char* graph, const Perch& per
                                       f, {0.0f, 1.0f, 0.0f});
   Seed seed{{perch.point.x, perch.point.y + kPedOrigin, perch.point.z}, {}, f, camera, 0.0f, 0.0f};
   seed.perch = true;
+  seed.perchCameraIdle = 0.0f;  // the Follower's input time is the start
   const std::string log = std::string("perch_takeoff_") + name(kind) + ".answers";
   answers::open(log);
   traversal->enter(seed, street);
@@ -143,7 +144,7 @@ void scenario(Kind kind, const char* tuning, const char* graph, const Perch& per
       if (kind == Kind::FreeRun) pad.ly = 1.0f;
       else pad.lx = sideX > 0.0f ? 1.0f : -1.0f;
     }
-    const Output out = traversal->step(1.0f / 30.0f, pad, observed, street);
+    const Output out = traversal->step(1.0f / 30.0f, 1.0 / 30.0, pad, observed, street);
     observed = {out.pos, out.vel};
     if (out.grounded || out.cancelled) fail(kind, i, "handed back to GTA");
     const Vec3 feet{out.pos.x, out.pos.y - kPedOrigin, out.pos.z};

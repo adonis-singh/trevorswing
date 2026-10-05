@@ -31,11 +31,13 @@ int main(int argc, char** argv) {
         check(padScriptLoad(argv[1]) == count, "software expanded length");
         for (int k = 0; k < count; ++k) {
             g_padScript.rows[static_cast<size_t>(k)].dt = 0.01f + k * 0.00001f;
+            g_padScript.rows[static_cast<size_t>(k)].inputDt = 0.02 + k * 0.00001;
             check(!padScriptStep(99 + k), "software injects before final read");
             check(g_inject.active && g_inject.pad.buttons == rows[static_cast<size_t>(k)].pad.buttons &&
                   g_inject.pad.ly == rows[static_cast<size_t>(k)].pad.ly, "software next-frame input preserved");
             check(g_padScript.startFrame == 100, "software read start remains next GTA frame");
             if (k) check(padScriptDt(99 + k, 0.5f) == 0.01f + (k - 1) * 0.00001f, "software dt belongs to read row");
+            if (k) check(padScriptInputDt(99 + k, 0.5) == 0.02 + (k - 1) * 0.00001, "software input dt belongs to read row");
         }
         check(padScriptStep(99 + count) && !g_inject.active, "software done on last read clears injection");
         check(padScriptDt(99 + count, 0.5f) == 0.01f + (count - 1) * 0.00001f, "software last read dt retained");

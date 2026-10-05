@@ -1,7 +1,7 @@
 // tse_game: the standalone engine's game loop, headless and scripted for now.
 //   tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <GTA dir> --msm2 <MSM2 dir>
 //            --tuning <.tst> --anim-graph <data/anim/graph> [--frames-every N] [--frames-from ROW] [--cond 1300_EXTRASUNNY] [--audio <export dir>]
-//            [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] [--initanim-rng STATES] [--camera RX RZ]
+//            [--enter-jump ROW HEX FX FZ] [--enter-perch ROW IDLE] [--initanim-rng STATES] [--camera RX RZ]
 //            [--camera-idle S] [--ground 1] [--actor-load 1] [--hero peter|miles] [--suit-choice FILE] [--answers <file>]
 // --suit-choice uses SuitMenu's saved hero/suit/variant format without changing the live menu preference.
 // --ground 1 starts the standalone Idle/Run loop when grounded; tse_play uses it by default.
@@ -13,7 +13,8 @@
 // steps with the row's MSM2 dt when the script has one. --enter-jump is the plugin's swing_enter_jump: HeroStateJump
 // with this 0xb0-byte request (FallData, MSM2 space) on row ROW, the hero facing (FX, 0, FZ), and no ground jump of
 // the ped's own before it.
-// --enter-perch starts HeroStateBeamIdle on row ROW on the LS point perch closest to the ped (the perched openings).
+// --enter-perch starts HeroStateBeamIdle on row ROW on the LS point perch closest to the ped (the perched openings),
+// the camera's Follower IDLE seconds after MSM2's last camera input (Seed::perchCameraIdle), as swing_enter_perch.
 // --enter-swing ROW HEX PX PY PZ VX VY VZ FX FZ C0..C11 matches swing_enter_swing: 0x84-byte SwingEnterData,
 // recorded feet/velocity/forward and camera XYZ rows in MSM2 space at the GTA spot. The shown segment starts there.
 // --enter-wallrun ROW TMHEX FLAGS DIRHEX ANIM MINSPEED point3 normal3 pos3 vel3 FX FZ camera12 matches
@@ -112,7 +113,7 @@ int main(int argc, char** argv) {
     simd::setcsr(kGtaMxcsr);
     if (argc < 18)
         fatal("usage: tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <dir> --msm2 <dir> --tuning <.tst> "
-              "--anim-graph <dir> [--frames-every N] [--frames-from ROW] [--cond HHMM_WEATHER] [--audio <export dir>] [--enter-jump ROW HEX FX FZ] [--enter-perch ROW] "
+              "--anim-graph <dir> [--frames-every N] [--frames-from ROW] [--cond HHMM_WEATHER] [--audio <export dir>] [--enter-jump ROW HEX FX FZ] [--enter-perch ROW IDLE] "
               "[--enter-swing ROW HEX P V FX FZ C0..C11] [--enter-wallrun ROW TMHEX FLAGS DIRHEX ANIM MINSPEED point3 normal3 pos3 vel3 FX FZ camera12] "
               "[--seed-graph CLASS TIME NV NT VARS TAGS] [--seed-swing-tracker HEX] [--seed-swing-camera HEX] [--seed-follow-turn YAW PITCH] "
               "[--initanim-rng STATES] [--camera RX RZ] [--camera-idle S] [--ground 1] [--actor-load 1] [--hero peter|miles] [--suit-choice FILE] [--answers <file>]");
@@ -154,8 +155,12 @@ int main(int argc, char** argv) {
         else if (k == "--frames-from") framesFrom = std::stoi(v);
         else if (k == "--audio") setup.audioDir = v;
         else if (k == "--answers") mh::answers::open(v);
-        else if (k == "--enter-perch") perchRow = std::stoi(v);
-        else if (k == "--initanim-rng") setup.initAnimRng = v;
+        else if (k == "--enter-perch") {
+            if (i + 2 >= argc) fatal("--enter-perch ROW IDLE");
+            perchRow = std::stoi(v);
+            perch.perchCameraIdle = std::stof(argv[i + 2]);
+            i += 1;
+        } else if (k == "--initanim-rng") setup.initAnimRng = v;
         else if (k == "--camera-idle") setup.cameraIdle = std::stof(v);
         else if (k == "--ground") setup.nativeGround = std::stoi(v) != 0;
         else if (k == "--actor-load") setup.actorLoad = std::stoi(v) != 0;
@@ -348,11 +353,12 @@ int main(int argc, char** argv) {
 
     for (size_t f = 0; f < pads.size(); f++) {
         const mh::Pad& pad = pads[f].pad;
-        // The traversal steps with the row's MSM2 dt, as the plugin's padScriptDt
+        // The traversal steps with the row's MSM2 dt and input dt, as the plugin's padScriptDt / padScriptInputDt
         const float dt = pads[f].dt > 0 ? pads[f].dt : 1.0f / 60.0f;
+        const double inputDt = pads[f].inputDt > 0 ? pads[f].inputDt : 1.0 / 60.0;
         const Game::Enter* enter = static_cast<int>(f) == jumpRow ? &jump : static_cast<int>(f) == perchRow ? &perch :
                                   static_cast<int>(f) == swingRow ? &swing : static_cast<int>(f) == wallRunRow ? &wallRun : nullptr;
-        if (game.step(static_cast<uint32_t>(f), pad, dt, enter, jumpRow >= 0 || perchRow >= 0 || swingRow >= 0 || wallRunRow >= 0))
+        if (game.step(static_cast<uint32_t>(f), pad, dt, inputDt, enter, jumpRow >= 0 || perchRow >= 0 || swingRow >= 0 || wallRunRow >= 0))
             jumpRow = perchRow = swingRow = wallRunRow = -1;
         // Record this frame's actual native draw result, after rendering, rather than the prior frame's stats.
         if (every > 0 && f >= static_cast<size_t>(framesFrom) && f % every == 0) {

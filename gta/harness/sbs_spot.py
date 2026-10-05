@@ -47,7 +47,7 @@ sbs_host.py probe still checks GTA's own collision on the chosen spots.
 A start_perch config is tried on every LS point perch (data/gta/ledgepaths/gta_ledgepaths.tslp, perch type 4, first
 point, on a heightmap cell within 1 m of it) instead of the roof cells, at the two headings that put the perch
 tangent where MSM2's was from his path (sbs_host.msm2_perch_tangent, either way along it; no heading refinement), without the ground checks before MSM2's takeoff (the hero is on the perch), and
-tse_game starts it perched (--enter-perch 0) with the camera at MSM2's row-0 pose.
+tse_game starts it perched (--enter-perch 0 with sbs_host.msm2_perch_camera_idle) with the camera at MSM2's row-0 pose.
 """
 import argparse
 import csv
@@ -412,7 +412,7 @@ def engine_paths(cfg: dict, spots: list[dict], launch: int | None, name: str) ->
     rows = sbs_host.pad_rows(cfg)
     pad = out / "script.pad"
     rows = rows[:cfg["window"][1] + (PERCH_RUN if launch is not None else 0)]
-    sbs_host.write_pad(rows, sbs_host.msm2_dts(cfg), pad)
+    sbs_host.write_pad(rows, sbs_host.msm2_dts(cfg), sbs_host.msm2_input_dts(cfg), pad)
     ex, _ = sbs_host.gta_turn(cfg)
     s0 = sbs_host.msm2_export(ROOT / cfg["msm2"])[1]
     mgraph = {f - s0: cls for f, (cls, _) in graph_trace.msm2_graph(ROOT / cfg["msm2"]).items()}

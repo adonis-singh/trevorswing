@@ -62,9 +62,10 @@ public:
     void tick();
     void shutdown();
     // Enter traversal mode now (scripted start, as MSM2's 0x113f010), optionally seeding this velocity (GTA space),
-    // in HeroStateJump with `jump` (Seed::jump, facing its forward) when given, perched (Seed::perch) with `perch`,
+    // in HeroStateJump with `jump` (Seed::jump, facing its forward) when given, perched (Seed::perch) with `perch`
+    // (Seed::perchCameraIdle),
     // in HeroStateSwing with `swing` (the ped moved to its position), else in Fall.
-    void forceEnter(const float* velGta, const JumpSeed* jump = nullptr, bool perch = false,
+    void forceEnter(const float* velGta, const JumpSeed* jump = nullptr, const float* perch = nullptr,
                     const SwingSeed* swing = nullptr, const WallRunSeed* wallRun = nullptr);
     // End traversal mode now and hand the ped back to GTA with the traversal's last velocity.
     void forceExit();
@@ -95,7 +96,7 @@ public:
 
 private:
     Seed seed(const float* velGta) const;
-    void enter(const float* velGta, const JumpSeed* jump = nullptr, bool perch = false,
+    void enter(const float* velGta, const JumpSeed* jump = nullptr, const float* perch = nullptr,
                const SwingSeed* swing = nullptr, const WallRunSeed* wallRun = nullptr);
     void exit(const char* why);
     void endEase();  // destroys the camera the hand-back eases out of

@@ -127,7 +127,7 @@ int main(int argc, char** argv) {
         if (stepped) {
             pad.buttons &= ~mh::Pad::Start;
             // Game's translated timer uses this frame as QPC; menu presentation must not advance it.
-            game.step(simulationFrame++, pad, 1.0f / 60.0f, nullptr, false);
+            game.step(simulationFrame++, pad, 1.0f / 60.0f, 1.0 / 60.0, nullptr, false);
             if (trace) stepEnd = std::chrono::steady_clock::now();
             image = game.present();
             if (trace) sceneEnd = std::chrono::steady_clock::now();

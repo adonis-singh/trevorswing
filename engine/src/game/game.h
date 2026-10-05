@@ -66,6 +66,7 @@ public:
         const uint8_t* jump = nullptr;
         msm2host::Vec3 forward{};
         bool perch = false;
+        float perchCameraIdle;  // Seed::perchCameraIdle of the perched entry
         const uint8_t* swing = nullptr;  // SwingEnterData 0x84, static world attach, MSM2 space
         msm2host::Vec3 pos{}, vel{};  // the recorded hero's feet and velocity at the scripted entry
         msm2host::Mat4 camera{};
@@ -74,11 +75,11 @@ public:
         const msm2host::SwingTrackerStart* swingTracker = nullptr;
         const msm2host::SwingCameraStart* swingCamera = nullptr;
     };
-    // Frame `frame` (from 0) on `pad`; the traversal steps `dt`, everything else 1/60 s. On the ground the traversal's
-    // jump check hands the ped over, in the air a fresh RT press, unless `enter` starts it now or `armed` says a scripted
-    // start is still to come (then the ped makes no ground jump of its own). Grounded or cancelled hands it back.
-    // Returns whether the traversal started on this frame.
-    bool step(uint32_t frame, const msm2host::Pad& pad, float dt, const Enter* enter, bool armed);
+    // Frame `frame` (from 0) on `pad`; the traversal steps `dt` with input dt `inputDt`, everything else 1/60 s. On the
+    // ground the traversal's jump check hands the ped over, in the air a fresh RT press, unless `enter` starts it now or
+    // `armed` says a scripted start is still to come (then the ped makes no ground jump of its own). Grounded or
+    // cancelled hands it back. Returns whether the traversal started on this frame.
+    bool step(uint32_t frame, const msm2host::Pad& pad, float dt, double inputDt, const Enter* enter, bool armed);
     // Draw the native hero pose and selected suit from the active camera at 1280x720 (setup.render).
     void render(const std::string& png);
     // The same frame into the renderer's output image for a presenter (Renderer::present); returns its VkImage handle.

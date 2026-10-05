@@ -97,7 +97,7 @@ void scenario(const char* name, bool sling, const char* tuning, const char* grap
     Pad pad;
     if (landed >= 0 && (sling || aimed < 0 || f < aimed + 10)) pad.lt = 1.0f;
     if (sling && aimed >= 0 && f >= aimed + 10) pad.buttons = Pad::A;
-    out = traversal->step(1.0f / 30.0f, pad, observed, floor);
+    out = traversal->step(1.0f / 30.0f, 1.0 / 30.0, pad, observed, floor);
     observed = {out.pos, out.vel};
     if (last != out.state) {
       last = out.state;
@@ -139,7 +139,7 @@ void meleeAir(const char* tuning, const char* graph) {
   for (int f = 0; f < 120; ++f) {
     Pad pad;
     if (f >= 5) pad.buttons = Pad::X;
-    const Output out = traversal->step(1.0f / 30.0f, pad, observed, floor);
+    const Output out = traversal->step(1.0f / 30.0f, 1.0 / 30.0, pad, observed, floor);
     observed = {out.pos, out.vel};
     if (last != out.state) {
       last = out.state;
@@ -199,7 +199,7 @@ void aimWeights(const char* tuning, const char* graph) {
       anim.heroGraph().SetVar(kAimH, h);
       anim.heroGraph().SetVar(kAimV, v);
     }
-    const Output out = traversal->step(1.0f / 30.0f, pad, observed, floor);
+    const Output out = traversal->step(1.0f / 30.0f, 1.0 / 30.0, pad, observed, floor);
     observed = {out.pos, out.vel};
     if (last != out.state) {
       last = out.state;

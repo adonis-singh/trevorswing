@@ -101,7 +101,7 @@ void Host::restart() {
     last_ = {};
 }
 
-void Host::forceEnter(const float* velGta, const JumpSeed* jump, bool perch, const SwingSeed* swing,
+void Host::forceEnter(const float* velGta, const JumpSeed* jump, const float* perch, const SwingSeed* swing,
                       const WallRunSeed* wallRun) {
     if (active_) throw std::runtime_error("traversal already active");
     enter(velGta, jump, perch, swing, wallRun);
@@ -125,14 +125,15 @@ Seed Host::seed(const float* velGta) const {
     return s;
 }
 
-void Host::enter(const float* velGta, const JumpSeed* jump, bool perch, const SwingSeed* swing,
+void Host::enter(const float* velGta, const JumpSeed* jump, const float* perch, const SwingSeed* swing,
                  const WallRunSeed* wallRun) {
     Ped p = player();
     Seed s = seed(velGta);
     s.graph = seedGraph ? &*seedGraph : nullptr;
     s.swingTracker = seedSwingTracker ? &*seedSwingTracker : nullptr;
     if (jump) s.jump = jump->req, s.forward = jump->forward;
-    s.perch = perch;
+    s.perch = perch != nullptr;
+    if (perch) s.perchCameraIdle = *perch;
     if (swing || wallRun) {
         s.swing = swing ? swing->data : nullptr;
         s.wallRun = wallRun ? &wallRun->entry : nullptr;
@@ -217,7 +218,9 @@ void Host::tick() {
     cross_.frame();
     Ped p = player();
     const float frameTime = MISC::GET_FRAME_TIME();
-    const float dt = padScriptDt(MISC::GET_FRAME_COUNT(), clock_.step(frameTime));
+    const int frameCount = MISC::GET_FRAME_COUNT();
+    const float dt = padScriptDt(frameCount, clock_.step(frameTime));
+    const double inputDt = padScriptInputDt(frameCount, frameTime);
     if (easeCam_ && (easeLeft_ -= frameTime) <= 0) endEase();
     bool dead = ENTITY::IS_ENTITY_DEAD(p, false);
     if (PED::GET_PED_PARACHUTE_STATE(p) == -1) {
@@ -270,7 +273,7 @@ void Host::tick() {
             bool jump;
             {
                 GameMxcsr game;
-                jump = trav_->ground(!groundPrev_, dt, pad, s, world_);
+                jump = trav_->ground(!groundPrev_, dt, inputDt, pad, s, world_);
             }
             if (jump) enter(nullptr);
         } else if (ready && press && ownEntry) {
@@ -295,7 +298,7 @@ void Host::tick() {
     Output o;
     {
         GameMxcsr game;
-        o = trav_->step(dt, pad, obs, world_);
+        o = trav_->step(dt, inputDt, pad, obs, world_);
     }
     last_.out = o;
     clips_.ped = p;

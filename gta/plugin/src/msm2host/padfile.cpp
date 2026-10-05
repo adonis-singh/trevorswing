@@ -40,15 +40,17 @@ std::vector<PadRow> loadPadFile(const std::string& path) {
         if (auto k = line.find('#'); k != std::string::npos) line.resize(k);
         std::istringstream ls(line);
         long n, lt, rt, lx, ly, rx, ry;
-        std::string b, dtText;
+        std::string b, dtText, inputDtText;
         if (!(ls >> n)) continue;
         const std::string where = path + ":" + std::to_string(lineno);
         if (!(ls >> b >> lt >> rt >> lx >> ly >> rx >> ry)) throw std::runtime_error(where + ": bad pad line");
         const bool hasDt = static_cast<bool>(ls >> dtText);
-        if (withDt >= 0 && hasDt != (withDt == 1)) throw std::runtime_error(where + ": dt column on some lines only");
+        if (hasDt && !(ls >> inputDtText)) throw std::runtime_error(where + ": dt without input dt");
+        if (withDt >= 0 && hasDt != (withDt == 1)) throw std::runtime_error(where + ": dt columns on some lines only");
         withDt = hasDt;
         const float dt = hasDt ? std::stof(dtText) : 0.0f;
-        if (hasDt && !(dt > 0.0f)) throw std::runtime_error(where + ": dt not positive");
+        const double inputDt = hasDt ? std::stod(inputDtText) : 0.0;
+        if (hasDt && !(dt > 0.0f && inputDt > 0.0)) throw std::runtime_error(where + ": dt not positive");
         Pad p;
         p.buttons = parseButtons(b);
         p.lt = static_cast<float>(lt) / 255.0f;
@@ -57,7 +59,7 @@ std::vector<PadRow> loadPadFile(const std::string& path) {
         p.ly = stick(ly);
         p.rx = stick(rx);
         p.ry = stick(ry);
-        rows.insert(rows.end(), static_cast<size_t>(n), PadRow{p, dt});
+        rows.insert(rows.end(), static_cast<size_t>(n), PadRow{p, dt, inputDt});
     }
     return rows;
 }
