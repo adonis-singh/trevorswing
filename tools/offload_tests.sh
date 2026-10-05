@@ -49,15 +49,18 @@ rsy() { rsync -a --partial -e "ssh -o Compression=no -c aes128-gcm@openssh.com -
 retry() { local n=0; until "$@"; do n=$((n + 1)); [ $n -ge 30 ] && return 1; echo "retry $n: $1 ${2:0:60}" >&2; sleep 20; done; }
 
 echo "== 1. commit $SHORT to $HOST"
-TIP=$(retry remote "git -C $O/repo rev-parse -q --verify refs/offload/tip || true")
-git -C "$REPO" update-ref refs/offload/tip "$REV"
-BASE=()
-[ -n "$TIP" ] && git -C "$REPO" cat-file -e "$TIP^{commit}" 2>/dev/null && BASE=("^$TIP")
-BUNDLE=$(mktemp --suffix=.bundle)
-git -C "$REPO" bundle create "$BUNDLE" refs/offload/tip "${BASE[@]}" 2>&1 | tail -1
-retry rsy "$BUNDLE" "$HOST:trevorswing-offload/offload.bundle"
-rm -f "$BUNDLE"
-retry remote "cd $O/repo && git fetch -q $O/offload.bundle refs/offload/tip:refs/offload/tip && git checkout -q --detach $REV"
+if ! retry remote "git -C $O/repo cat-file -e $REV^{commit} 2>/dev/null && echo have" | grep -q have; then
+  TIP=$(retry remote "git -C $O/repo rev-parse -q --verify refs/offload/tip || true")
+  git -C "$REPO" update-ref refs/offload/tip "$REV"
+  BASE=()
+  [ -n "$TIP" ] && git -C "$REPO" cat-file -e "$TIP^{commit}" 2>/dev/null && BASE=("^$TIP")
+  BUNDLE=$(mktemp --suffix=.bundle)
+  git -C "$REPO" bundle create "$BUNDLE" refs/offload/tip "${BASE[@]}" 2>&1 | tail -1
+  retry rsy "$BUNDLE" "$HOST:trevorswing-offload/offload.bundle"
+  rm -f "$BUNDLE"
+  retry remote "cd $O/repo && git fetch -q $O/offload.bundle refs/offload/tip:refs/offload/tip"
+fi
+retry remote "cd $O/repo && git checkout -q --detach $REV"
 
 echo "== 2. build inputs and recordings"
 cd "$REPO/data"
