@@ -1052,3 +1052,19 @@ ISteamUserStats RequestCurrentStats; ISteamRemotePlay GetSessionCount.
 STOP: the program now stops at startup: SteamAPI_RestartAppIfNecessary is called from 32002d6 (call chain 32002d6 <
 31fc16b < 31fb7b0 < 31fbb2a < 30f74af < 320de8a < 31b04fd < 32019ca < 3731f2 (WinMain)), before engine init. How the
 program leaves that Steam startup out is a decision for the coordinator; not analysed further.
+
+## 2026-10-05 (late) — coordinator decisions: WinMain without its Steam startup; UDS hook accepted
+
+- WinMain 372ef0 is run by the Game in its order (Msm2Program, hook on 372ef0): startup config 371950 and its strings
+  (registry key, the wide company/product key through WinMain's inline growth via 372ce0, AppID 0x287490), the Nixxes
+  platform objects 3175880(0), the platform's command-line parse (vf18 on 320de10's narrow copy), vf10 with the
+  listener 52f4640, the crash reporter URL, SetThreadPriority(GetCurrentThread(), 2), the NxApp runner 322dfa0, 371f60.
+  Left out: the platform's vf20 at 3731ee (the Steam backend's Init 32001f0, which reaches
+  SteamAPI_RestartAppIfNecessary: real stack 372ef0 -> 32001f0, from gdb) and the steam_api64 function table built for
+  it (373054..373118). WinMain's vf28 branch (platform +114 set: ISteamApps BIsSubscribedApp(0x28af46) to pick the
+  other crash URL) stops if reached; it is not (+114 stays 0). Not analysed further.
+- Differences from the shipped run this makes visible: our log has "[Input] ERROR: Could not initilize SteamController
+  library." (Steam Input is not initialised without the Steam startup; pads are XInput through the gamepad boundary).
+- Checks: tse_msm2_program reaches the hero Actor (33 components); the users-system oracle still 22/22.
+- UDS hook (game init's PSN universal data system 2bbd110: only its users-event registration 2bb21a0 runs): accepted
+  by the coordinator. Known difference from native (natively its init succeeds and sets +260); no gameplay effect found.

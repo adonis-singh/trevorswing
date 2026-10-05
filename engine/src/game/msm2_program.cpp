@@ -101,6 +101,12 @@ struct Msm2Program::Impl {
                 char b[96];std::snprintf(b,sizeof b,"MSM2 program: %x is reached; it is never run (scope decision)",rva);
                 throw std::runtime_error(b+(", call chain "+c.win.callChain(c.entryRsp)));
             });
+        // WinMain 372ef0(hInstance, hPrevInstance, lpCmdLine, nShowCmd), run by the Game in WinMain's order without its
+        // Steam startup (decision 2026-10-05): the platform object's vf20 at 3731ee (the Steam backend's Init 32001f0,
+        // given the Steam AppID and the steam_api64 function table built at 373054..373118, which only it takes) is left
+        // out, and with it the table. Its locals (the startup config 371950 at rbp+10, the narrow command line) live in
+        // a frame below WinMain's entry stack; the module's calls run below that frame.
+        win->setHook(0x372ef0,[this](Win32Call& c){WinMain(c);});
         // The engine-init phase: the program parks; the Game runs the engine-init subsystems it needs (Msm2EngineInit).
         // MSM2's top-level engine init 2a6b420 itself is not run (its PSN PC SDK step leads into the protected layer).
         win->setHook(kEngineInitPhase,[this](Win32Call& c) {
@@ -113,6 +119,56 @@ struct Msm2Program::Impl {
         });
     }
     ~Impl() {if(stack)munmap(stack,kHostStack);}
+    void WinMain(Win32Call& c) {
+        const uint64_t base=win->moduleBase(),hInstance=c.arg(0),hPrevInstance=c.arg(1),commandLine=c.arg(2),show=c.arg(3);
+        const uint64_t frame=(c.entryRsp-0x1000)&~0xfull,config=frame+0x100,narrow=frame+0x400,listener=frame+0x440;
+        auto at=[&](uint64_t address,std::initializer_list<uint64_t> args){return c.win.callback(frame,address,args);};
+        auto call=[&](uint32_t rva,std::initializer_list<uint64_t> args){return at(base+rva,args);};
+        auto method=[&](uint64_t object,uint32_t slot,std::initializer_list<uint64_t> args){return at(Rd(Rd(object)+slot),args);};
+        auto import=[&](const char* name,std::initializer_list<uint64_t> args) {
+            msm2::lifted::Cpu cpu{};const int regs[4]={1,2,8,9};int k=0;
+            for(uint64_t a:args)cpu.g[regs[k++]]=a;
+            c.win.callHandler(name,cpu,frame-8);
+            return cpu.g[0];
+        };
+        call(0x371950,{config});
+        call(0x372d50,{config+0x28,base+0x52f4738,0x2e});  // "Software\Insomniac Games\Marvel's Spider-Man 2"
+        std::memcpy(reinterpret_cast<void*>(config+0x88),"\x90\x74\x28\x00",4);  // 0x287490: the Steam AppID
+        // the wide L"Insomniac Games\Marvel's Spider-Man 2" (0x25 characters) into config+48 (empty, capacity 7):
+        // WinMain's inline growth to capacity 0x27 through 372ce0, the 0x4a bytes of 52f4770 and the terminator
+        const uint64_t key=call(0x372ce0,{config+0x48,0x28});
+        std::memcpy(reinterpret_cast<void*>(key),reinterpret_cast<const void*>(base+0x52f4770),0x4a);
+        Wr(key+0x4a,uint16_t(0));
+        Wr(config+0x48,key);Wr(config+0x58,uint64_t(0x25));Wr(config+0x60,uint64_t(0x27));
+        call(0x3175880,{0});  // the Nixxes platform objects
+        const uint64_t platform=call(0x3176070,{});
+        uint64_t length=0;
+        while(Rd16(commandLine+2*length))++length;
+        call(0x320de10,{narrow,commandLine,length,~0ull});  // the command line, narrowed
+        const uint64_t capacity=Rd(narrow+0x18);
+        method(platform,0x18,{platform,capacity>=0x10?Rd(narrow):narrow});
+        if(capacity>=0x10) {  // the string's buffer freed as WinMain's inline destructor does
+            uint64_t buffer=Rd(narrow);
+            if(capacity+1>=0x1000)buffer=Rd(buffer-8);
+            call(0x50672ac,{buffer});
+        }
+        Wr(listener,base+0x52f4640);
+        method(platform,0x10,{platform,listener});
+        // left out: platform vf20 (the Steam startup)
+        call(0x372d50,{config+0x1a8,base+0x52f47c0,0x94});  // the crash reporter's upload URL
+        // vf28 (3200a60: the platform's byte +114): when set, WinMain asks Steam whether app 0x28af46 is owned (ISteamApps
+        // vf30, BIsSubscribedApp) to pick the other upload URL; ownership is never asked (coordinator ruling)
+        if(uint8_t(method(platform,0x28,{platform})))
+            throw std::runtime_error("MSM2 program: WinMain's Steam ownership query (platform +114 set) is reached");
+        import("kernel32.dll!SetThreadPriority",{import("kernel32.dll!GetCurrentThread",{}),2});  // THREAD_PRIORITY_HIGHEST
+        const uint64_t code=at(base+0x322dfa0,{base+0x52f48e8,base+0x373980,base+0xac3b7c0,hInstance,hPrevInstance,commandLine,
+                                              show,config});  // the NxApp runner
+        call(0x371f60,{config});
+        c.ret(uint32_t(code));
+    }
+    static uint64_t Rd(uint64_t p) {uint64_t v;std::memcpy(&v,reinterpret_cast<const void*>(p),8);return v;}
+    static uint16_t Rd16(uint64_t p) {uint16_t v;std::memcpy(&v,reinterpret_cast<const void*>(p),2);return v;}
+    template<class T> static void Wr(uint64_t p,T v) {std::memcpy(reinterpret_cast<void*>(p),&v,sizeof v);}
     static void Body(int hi,int lo) {
         Impl& self=*reinterpret_cast<Impl*>((uintptr_t(uint32_t(hi))<<32)|uintptr_t(uint32_t(lo)));
         try {self.exitCode=self.win->run();}
