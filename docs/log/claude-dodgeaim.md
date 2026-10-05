@@ -182,3 +182,23 @@ the cancel (the pad scripts are MSM2's own inputs; their B rows now reach the do
 hosted: B in the air throws in AirDriver's TransitionJump ("Dodge actor/component binding"), B on the ground takes
 Idle's / Run's TM +0xc8 roll, which the host declines. The standalone (engine/src/game/play.cpp) quits on Back: its owner
 decides its cancel.
+
+## 2026-10-05 A and B in GTA (perch configs)
+
+Plugin from main (61d2ee985 / afc73100c / d7c2314c7), the split class bake installed 14:39. Sessions under
+data/gta/sessions/: dodgeaim-ab-20261005-143935 (corners_turns_perch; air_tricks aborted at the spot check "Trevor
+moved 0.016 m before the hand-over", a placement flake: it ran in its own session later), dodgeaim-ab2-20261005-144952
+(charge_jump), dodgeaim-high_swings_perch-20261005-145544, dodgeaim-peter_air_tricks_perch-20261005-150041. Every
+session after the first ends rc 1 on the harness's capture stop (sbs_host.py:534 cap.wait(30) TimeoutExpired on 150 MB
+mkvs) after the play and the CSVs are written, so the next config in the same session does not run; one config per
+session works. sbs_host render refuses while the root STOP exists, so the mp4s are cuts of the GTA capture
+(data/scratch/claude-dodgeaim/out/*_host_DIAGNOSTIC.mp4) plus contact sheets (*_sheet.png).
+
+- A: corners_turns hands back from jump_land at 5.2 m/s, GTA runs on at ~4 m/s from the roll with no idle pose;
+  high_swings at 4.3 m/s with the stick released: GTA runs and slows to a stop (at a wall) from the crouched run;
+  charge_jump and air_tricks end at rest (idle). air_tricks has a one-frame hand-back sprint_mount -> gta -> jump (row
+  1410, 9.4 m/s): the release on the next tick runs before the re-entry, no visible snap.
+- B: the perch crouch on all four (ledge, pole top, vent rim, roof edge) has the hands down at the feet on the edge.
+- C again in high_swings: the host swung this time (perch leap -> swing), swing-jumped, dived, landed at row 1430 and
+  JumpLand took the A at 1445 (stand_jump at 1454): MSM2's A there is the release of its second swing, which the host
+  does not get (no attach point). Unchanged diagnosis.
