@@ -11,9 +11,15 @@ can throw.
       the same scripts in a booted GTA (GTA_INSTANCE, the caller holds the lock and has booted with boot.py) with
       `play 1`, so a throw hands back to GTA and is reported as `evt fatal_handback`; every one is a finding, as is
       the game ending.
+
+Both modes also report hangs (kind "hang"): a hosted state other than REST that keeps the ped within HANG_M of one
+point, with no state change, for more than HANG_S while the pad is idle (no button, trigger or left stick), like the
+pole-top pivot_dismount that held Trevor until swing_exit (docs/log/claude-pivot.md). Scripts let go of the pad for
+3.5-5.5 s at random so every state gets the chance to end on its own.
 """
 import argparse
 import concurrent.futures
+import csv
 import json
 import os
 import random
@@ -26,6 +32,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 F = 32767
+HANG_S = 3.0
+HANG_M = 0.05
+# Hosted states MSM2 holds without input: a point perch and the wall crawl. "gta" is GTA's own control.
+REST = {"gta", "beam_idle", "wall_crawl"}
 # x, y, z, heading: street level, a plaza, rooftops (ground z from GTA) and mid-air above downtown.
 STARTS = {
     "legion": (195.0, -933.0, 30.7, 150.0),
@@ -70,7 +80,9 @@ def script(seed: int, frames: int) -> list[str]:
     while n < frames:
         st = stick(r)
         m = r.random()
-        if m < 0.14:
+        if r.random() < 0.06:
+            hold(r.randint(210, 330), st=(0, 0))  # let go of the pad
+        elif m < 0.14:
             hold(r.randint(2, 10), "A", st=st)
             hold(r.randint(5, 40), st=st)
         elif m < 0.36:
@@ -142,6 +154,30 @@ def history(rows: list[str], frame: int, back: int = 180) -> list[str]:
     return [f"{k} {e}" for k, e in out]
 
 
+def idle(pad: str) -> bool:
+    """An expanded pad row (buttons lt rt lx ly rx ry) with no button, trigger or left stick; the camera may turn."""
+    b, lt, rt, lx, ly = pad.split()[:5]
+    return b == "-" and lt == rt == lx == ly == "0"
+
+
+def hangs(frames: list[tuple[int, float, str, float, float, float, bool]]) -> list[dict]:
+    """Spans of (frame, time s, state, x, y, z, pad idle) rows longer than HANG_S in one hosted non-REST state, with
+    the pad idle and the ped within HANG_M of the span's first position."""
+    out = []
+    i = 0
+    while i < len(frames):
+        f0, t0, s0, x0, y0, z0, idle0 = frames[i]
+        j = i
+        while (j + 1 < len(frames) and frames[j + 1][2] == s0 and frames[j + 1][6] and idle0
+               and ((frames[j + 1][3] - x0) ** 2 + (frames[j + 1][4] - y0) ** 2 + (frames[j + 1][5] - z0) ** 2) ** 0.5 <= HANG_M):
+            j += 1
+        if s0 not in REST and idle0 and frames[j][1] - t0 > HANG_S:
+            out.append({"frame": f0, "state": s0, "seconds": round(frames[j][1] - t0, 2), "pos": [x0, y0, z0],
+                        "message": f"hang: {s0} holds the ped still for {frames[j][1] - t0:.1f} s with the pad idle"})
+        i = j + 1
+    return out
+
+
 def key(msg: str) -> str:
     """A message without its numbers, hashes and addresses, to group findings."""
     return re.sub(r"\b(0x)?[0-9a-fA-F]{6,}\b|-?\d+(\.\d+)?(e-?\d+)?", "#", msg)[:200]
@@ -158,17 +194,23 @@ def run_offline(tse_game: str, out: Path, seed: int, start: str, frames: int) ->
                         "--anim-graph", "data/anim/graph", "--hero", "peter", "--cond", "1200_EXTRASUNNY",
                         "--camera", "0", str(h)], cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                        stderr=subprocess.PIPE, text=True, timeout=600)
+    pads = expand(rows)
+    with open(run / "frames.csv") as fh:
+        frames = [(int(r["frame"]), int(r["frame"]) / 60.0, r["state"], float(r["x"]), float(r["y"]), float(r["z"]),
+                   int(r["frame"]) >= len(pads) or idle(pads[int(r["frame"])])) for r in csv.DictReader(fh)]
     subprocess.run(["rm", "-rf", str(run)])
+    found = [{"script": str(pad), "seed": seed, "start": start, "kind": "hang", "exit": p.returncode,
+              "pad_history": history(rows, h["frame"]), **h} for h in hangs(frames)]
     if p.returncode == 0:
-        return None
+        return found
     err = [l for l in p.stderr.splitlines() if not l.startswith(("MSM2 component", "renderer:"))]
     m = next((re.match(r"throw frame=(\d+) host=(\S+) state=(\S+) what=(.*)", l) for l in err if l.startswith("throw frame=")), None)
     if m:
         frame, state, msg = int(m[1]), m[3], m[4]
     else:
         frame, state, msg = -1, "?", " | ".join(err[-3:]) or f"exit {p.returncode}"
-    return {"script": str(pad), "seed": seed, "start": start, "frame": frame, "state": state,
-            "message": msg, "exit": p.returncode, "pad_history": history(rows, frame) if frame >= 0 else []}
+    return found + [{"script": str(pad), "seed": seed, "start": start, "frame": frame, "state": state, "kind": "throw",
+                     "message": msg, "exit": p.returncode, "pad_history": history(rows, frame) if frame >= 0 else []}]
 
 
 def offline(a: argparse.Namespace) -> None:
@@ -178,13 +220,15 @@ def offline(a: argparse.Namespace) -> None:
     jobs = [(a.seed + i, list(STARTS)[i % len(STARTS)]) for i in range(a.count)]
     findings = []
     with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
-        for f in ex.map(lambda j: run_offline(a.tse_game, out, j[0], j[1], a.frames), jobs):
-            if f:
+        for found in ex.map(lambda j: run_offline(a.tse_game, out, j[0], j[1], a.frames), jobs):
+            for f in found:
                 findings.append(f)
-                print(f"{f['seed']} {f['start']} frame {f['frame']} state {f['state']}: {f['message'][:160]}", flush=True)
+                print(f"{f['seed']} {f['start']} frame {f['frame']} {f['kind']} state {f['state']}: {f['message'][:160]}", flush=True)
     (out / "findings.json").write_text(json.dumps(findings, indent=1) + "\n")
+    throws = {f["seed"] for f in findings if f["kind"] == "throw"}
+    hung = {f["seed"] for f in findings if f["kind"] == "hang"}
     groups = Counter(key(f["message"]) for f in findings)
-    print(f"\n{len(findings)} of {a.count} scripts ended in a throw or abort; {len(groups)} distinct messages")
+    print(f"\n{len(throws)} of {a.count} scripts ended in a throw or abort, {len(hung)} had a hang; {len(groups)} distinct messages")
     for k, c in groups.most_common():
         states = Counter(f["state"] for f in findings if key(f["message"]) == k)
         print(f"{c:4d}  {k}   states {dict(states)}")
@@ -211,8 +255,10 @@ def gta(a: argparse.Namespace) -> None:
         gtactl.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
         gtactl.send("native SET_ENTITY_HEALTH v i:%s i:200 i:0" % gtactl.send("native PLAYER_PED_ID i"))
         mark = ctl_out.stat().st_size
+        gtactl.send(f"log fuzz_{seed}")
         try:
             reply = gtactl.send(f"padscript {pad}", a.frames / 20 + 60)
+            gtactl.send("log off")
         except Exception as e:  # the game ended or stopped answering
             reply = f"no reply: {e}"
         new = ctl_out.read_bytes()[mark:].decode(errors="replace")
@@ -229,6 +275,19 @@ def gta(a: argparse.Namespace) -> None:
                  "pad_history": history(rows, frame) if frame >= 0 else []}
             findings.append(f)
             print(f"{seed} {start} frame {frame} {m[1]}: {m[2].strip()[:200]}", flush=True)
+        if "no reply" not in reply:
+            logs = [gtalock.CTL / f"fuzz_{seed}{s}.csv" for s in ("", "_bones", "_world", "_webs")]
+            with open(logs[0]) as fh:
+                frames = [(int(r["frame"]), float(r["game_ms"]) / 1000.0, r["host"], float(r["x"]), float(r["y"]),
+                           float(r["z"]), r["buttons"] == "0" and float(r["lt"]) == float(r["rt"]) == float(r["lx"]) == float(r["ly"]) == 0.0)
+                          for r in csv.DictReader(fh)]
+            for h in hangs(frames):
+                frame = h["frame"] - start_frame
+                findings.append({"script": str(pad), "seed": seed, "start": start, "kind": "hang",
+                                 "pad_history": history(rows, frame), **h, "frame": frame})
+                print(f"{seed} {start} frame {frame} {h['message']}", flush=True)
+            for path in logs + [gtalock.CTL / f"fuzz_{seed}_answers.bin"]:
+                path.unlink()
         (out / "findings.json").write_text(json.dumps(findings, indent=1) + "\n")
         print(f"{seed} {start}: {reply[:120]} | {gtactl.send('swing')[:160] if 'no reply' not in reply else ''}", flush=True)
         if "no reply" in reply:
