@@ -52,12 +52,23 @@ bool padScriptStep(int frameCount) {
     return false;
 }
 
-float padScriptDt(int frameCount, float frameTime) {
+namespace {
+const PadRow* readRow(int frameCount) {
     const PadScript& s = g_padScript;
     const int k = frameCount - s.startFrame;
-    if (s.startFrame < 0 || k < 0 || k >= static_cast<int>(s.rows.size())) return frameTime;
-    const float dt = s.rows[static_cast<size_t>(k)].dt;
-    return dt > 0.0f ? dt : frameTime;
+    if (s.startFrame < 0 || k < 0 || k >= static_cast<int>(s.rows.size())) return nullptr;
+    return &s.rows[static_cast<size_t>(k)];
+}
+}  // namespace
+
+float padScriptDt(int frameCount, float frameTime) {
+    const PadRow* r = readRow(frameCount);
+    return r && r->dt > 0.0f ? r->dt : frameTime;
+}
+
+double padScriptInputDt(int frameCount, double frameInterval) {
+    const PadRow* r = readRow(frameCount);
+    return r && r->inputDt > 0.0 ? r->inputDt : frameInterval;
 }
 
 }  // namespace msm2host

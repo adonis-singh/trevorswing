@@ -128,7 +128,7 @@ void scenario(const char* name, float height, const std::vector<Plane>& extra, c
     if (kicked < 0) pad.buttons = Pad::X;
     Output out{};
     try {
-      out = traversal->step(1.0f / 30.0f, pad, observed, world);
+      out = traversal->step(1.0f / 30.0f, 1.0 / 30.0, pad, observed, world);
     } catch (const std::exception& e) {
       thrown = e.what();
       end = f;

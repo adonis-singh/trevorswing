@@ -123,6 +123,7 @@ struct AirDodgeBinding;
 struct AirFrame {
     double now;  // host clock, seconds
     float dt;
+    double inputDt;  // f64 0xc10e700 (Traversal::step)
     Mat4 xf;          // actor transform, origin at the feet
     Vec3 vel;         // ped velocity
     Mat4 camera;      // HeroCameraManager vf16 matrix

@@ -216,7 +216,7 @@ void traversalScenario(const char* tuning, const char* graph, bool jump) {
     Pad pad;
     pad.ly = f >= 30 && f < 90 ? 1.0f : 0.0f;
     if (jump && f == 70) pad.buttons = Pad::A;
-    out = traversal->step(1.0f / 30.0f, pad, observed, floor);
+    out = traversal->step(1.0f / 30.0f, 1.0 / 30.0, pad, observed, floor);
     observed = {out.pos, out.vel};
     if (out.grounded || out.cancelled) fail(Kind::Go, f, "Traversal handed back during the ground/jump scenario");
     if (std::strcmp(out.state, "run") == 0 && ran < 0) ran = f;
@@ -264,7 +264,7 @@ void chargeScenario(const char* tuning, const char* graph) {
     // Peter's native intro lasts100frames at30Hz; hold140 to exercise its actual transition into the loop.
     pad.rt = f >= 30 && f < 184 ? 1.0f : 0.0f;
     if (f >= 40 && f < 180) pad.buttons = Pad::A;
-    out = traversal->step(1.0f / 30.0f, pad, observed, floor);
+    out = traversal->step(1.0f / 30.0f, 1.0 / 30.0, pad, observed, floor);
     observed = {out.pos, out.vel};
     maxHeight = std::fmax(maxHeight, out.pos.y - kPedOrigin);
     if (out.grounded || out.cancelled) fail(Kind::Stand, f, "charged jump handed back to GTA");
@@ -316,7 +316,7 @@ void gtaChargeScenario(const char* tuning, const char* graph, int mode, bool ext
     if (!active) {
       seed.pos = observed.pos;
       seed.vel = observed.vel;
-      if (traversal->ground(first, 1.0f / 30.0f, pad, seed, floor)) {
+      if (traversal->ground(first, 1.0f / 30.0f, 1.0 / 30.0, pad, seed, floor)) {
         if (f < 40 || returned >= 0) fail(Kind::Stand, f, "GTA ground unexpectedly taken over");
         anim.reset(); // Host::enter resets graph instances, while retaining the ground request/tracker.
         traversal->enter(seed, floor);
@@ -326,7 +326,7 @@ void gtaChargeScenario(const char* tuning, const char* graph, int mode, bool ext
       first = false;
     }
     if (!active) continue;
-    const Output out = traversal->step(1.0f / 30.0f, pad, observed, floor);
+    const Output out = traversal->step(1.0f / 30.0f, 1.0 / 30.0, pad, observed, floor);
     if (externalCamera && entries == 1 && charged < 0) {
       auto step = [&](const Mat4& m) {
         const Vec3 d{m.r[3].x - seed.camera.r[3].x, m.r[3].y - seed.camera.r[3].y,
@@ -395,7 +395,7 @@ void gtaFallLandingScenario(const char* tuning, const char* graph, bool stick) {
   for (int f = 0; f < 300 && back < 0; ++f) {
     Pad pad;
     pad.ly = stick ? 1.0f : 0.0f;
-    out = traversal->step(1.0f / 30.0f, pad, observed, floor);
+    out = traversal->step(1.0f / 30.0f, 1.0 / 30.0, pad, observed, floor);
     observed = {out.pos, out.vel};
     const ClipPlay clip = anim.current();  // throws on a class without a baked clip
     if (clip.clips[0].empty()) fail(Kind::Go, f, "GTA landing shows no playable clip");

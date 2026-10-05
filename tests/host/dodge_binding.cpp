@@ -1133,7 +1133,7 @@ void lifecycle(const char* graph, const char* assets, const AirTuning& air, cons
     msm2::mover::MoverLifts lifts = msm2::mover::InitialLifts();
     AirFrame f{};
     f.lifts = &lifts;
-    f.now = 100; f.dt = 1.0f / 30; f.xf = camera.matrix(); f.camera = camera.matrix();
+    f.now = 100; f.dt = 1.0f / 30; f.inputDt = 1.0 / 30; f.xf = camera.matrix(); f.camera = camera.matrix();
     f.vel = {0, 1, 12}; f.camForward = f.stickDir = {0, 0, 1};
     f.mover = mover; f.tracker = &tracker; f.trackerHost = &trackerHost; f.momentum = &momentumConfig;
     f.lock = &lock; f.input = &input; f.world = &world; f.platform = &surfaces; f.camTarget = &camera;

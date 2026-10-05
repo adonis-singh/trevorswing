@@ -308,7 +308,7 @@ struct Game::Impl {
 Game::Game(const GameSetup& s) : impl_(std::make_unique<Impl>(s)) {}
 Game::~Game() = default;
 
-bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter, bool armed) {
+bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, double inputDt, const Enter* enter, bool armed) {
     Impl& i = *impl_;
     i.nativeDraws = 0;
     i.nativeWebDraws = 0;
@@ -337,7 +337,7 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter
         s.swingCamera = enter ? enter->swingCamera : nullptr;
         mh::GameMxcsr game;
         if (enter && enter->jump) s.jump = enter->jump, s.forward = enter->forward, start = true;
-        else if (enter && enter->perch) s.perch = true, start = true;
+        else if (enter && enter->perch) s.perch = true, s.perchCameraIdle = enter->perchCameraIdle, start = true;
         else if (enter && (enter->swing || enter->wallRun)) {
             s.swing = enter->swing;
             s.wallRun = enter->wallRun;
@@ -349,7 +349,7 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter
             start = true;
         }
         else if (!armed && i.nativeGround && i.ped.grounded) s.ground = true, start = true;
-        else start = i.ped.grounded ? !armed && i.trav->ground(!i.groundPrev, dt, pad, s, i.world) : press;
+        else start = i.ped.grounded ? !armed && i.trav->ground(!i.groundPrev, dt, inputDt, pad, s, i.world) : press;
         i.groundPrev = i.ped.grounded && !start;
         if (start) {
             i.trav->enter(s, i.world);
@@ -361,7 +361,7 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, const Enter* enter
     if (i.active) {
         {
             mh::GameMxcsr game;
-            i.o = i.trav->step(dt, pad, i.state, i.world);
+            i.o = i.trav->step(dt, inputDt, pad, i.state, i.world);
             // Idle's animation request is made by its first frame, not by OnEnter.
             // Evaluate only a missing entity pose at the class's existing native clock.
             if (!i.swingAnim->initializePose()) fatal("native traversal frame has no layer-0 pose source");

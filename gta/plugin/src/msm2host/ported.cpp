@@ -362,12 +362,13 @@ public:
         return {t.Lock != 0, t.LockReady != 0, t.Found != 0, t.Count};
     }
 
-    bool ground(bool first, float dt, const Pad& pad, const Seed& s, World& world) override {
+    bool ground(bool first, float dt, double inputDt, const Pad& pad, const Seed& s, World& world) override {
         if (first) reset(s, world);
         onGround_ = true;
         world_ = &world;
         cq_.world = &world;
         dt_ = dt;
+        inputDt_ = inputDt;
         now_ += dt;
         ++frame_;
         animAdvanced_ = false;
@@ -384,11 +385,11 @@ public:
         trackerFrame();
         dropoff_.collect(xf_);
         hunterFrame(dt);
-        inputNow_ += dt;
-        input_->frame(rawPad(pad), inputNow_, dt);
+        inputNow_ += inputDt_;
+        input_->frame(rawPad(pad), inputNow_, inputDt_);
         tmInput();
         attitude_.phaseA(dt_, attitudeInputs());
-        mount_.frame(mountFrameIn(), dt);
+        mount_.frame(mountFrameIn(), inputDt_);
         wallHunterFrame();
         promptFrame();
         deliverEvents();
@@ -647,7 +648,7 @@ public:
         runMomentum_ = {0.0f, 0.0f, 0.0f};
     }
 
-    Output step(float dt, const Pad& pad, const Observed& obs, World& world) override {
+    Output step(float dt, double inputDt, const Pad& pad, const Observed& obs, World& world) override {
         const Mat4 previousActor = xf_;
         world_ = &world;
         cq_.world = &world;
@@ -658,6 +659,7 @@ public:
         onGround_ = move_ == Move::Ground;
         if (!entry) {
             dt_ = dt;
+            inputDt_ = inputDt;
             now_ += dt;
             ++frame_;
             animAdvanced_ = false;
@@ -692,8 +694,8 @@ public:
             }
             dropoff_.collect(xf_);
             hunterFrame(dt);
-            inputNow_ += dt;
-            input_->frame(rawPad(pad), inputNow_, dt);
+            inputNow_ += inputDt_;
+            input_->frame(rawPad(pad), inputNow_, inputDt_);
         }
         if (seedConsume_) {
             input_->consume(kActJump, 0.0f, 0, false);
@@ -702,7 +704,7 @@ public:
         if (!entry) {
             tmInput();
             attitude_.phaseA(dt_, attitudeInputs());
-            mount_.frame(mountFrameIn(), dt);
+            mount_.frame(mountFrameIn(), inputDt_);
             wallHunterFrame();
             promptFrame();
             deliverEvents();
@@ -935,9 +937,12 @@ private:
     // The perched start's camera is MSM2's at the start of a level on the perch (every Peter opening): the follow
     // camera at the perched hero with SwingCam's init state (the tuning snapshot holds a swing's), its FollowController
     // updated with snap in the perch's mode (6: macro 0x180000) and activated with no previous camera. GTA's camera is
-    // not its source.
+    // not its source. MSM2 activated it at the level load, s.perchCameraIdle before row 0: its reset 0x999f60 set the
+    // Follower's block time (+0x4fc) and that frame's 0x9aa660 ran under it, a camera input: input time (+0x4f8) =
+    // block time, turn accelerations (+0x104 / +0x110) cleared.
     void perchCamera(const Seed& s) {
-        camera_ = GtaCameraWorld::atHero(*camTun_, xf_, static_cast<float>(now_) - s.cameraIdle);
+        const float followerInput = static_cast<float>(now_) - s.perchCameraIdle;
+        camera_ = GtaCameraWorld::atHero(*camTun_, xf_, followerInput);
         msm2::camera::SwingCam_Init(camera_.controller().swingcam, static_cast<float>(now_));
         camFx_ = false;
         externalCamera_.reset();
@@ -945,6 +950,10 @@ private:
         camWorld_.frame(cameraHero(0.0f, xf_, move_), camera_);
         camera_.update(true, camWorld_);
         camera_.activateFirst(camWorld_);
+        if (HostFollower* f = camera_.follower()) {
+            f->m.input_time = f->m.block_until = followerInput;
+            f->m.tf.yaw_acc = f->m.tf.pitch_acc = 0.0f;
+        }
         cam_ = camRendered_ = camera_.view();
         viewFov_ = camera_.viewFov();
     }
@@ -1119,7 +1128,7 @@ private:
         st::FrameClock clk{};
         clk.now = now_;
         clk.frameDt = dt_;
-        clk.inputDt = dt_;
+        clk.inputDt = inputDt_;
         clk.frameValue = __builtin_bit_cast(float, frame_);
         input_->update(t, clk, *this);
         stickDir_ = st::TmGet<Vec3>(t, 0x760);
@@ -1286,7 +1295,7 @@ private:
 
     AirFrame airFrame() {
         float angle;
-        return {now_,     dt_,       xf_,
+        return {now_,     dt_,       inputDt_, xf_,
                 vel_,     cam_,      camForward_,
                 stickDir_, stickMag_, input_->stickPolar(&angle),
                 input_->value(kActSwing), input_->down(kActJump, true), mover_, trkF(0x154),
@@ -2597,7 +2606,7 @@ private:
         f.now = now_;
         f.frameDt = dt_;
         f.dt = dt_;
-        f.inputDt = dt_;
+        f.inputDt = inputDt_;
         f.frame = frame_;
         f.hero = xf_;
         std::memcpy(&f.moverRadius, mover_ + 0x78, 4);
@@ -3220,7 +3229,7 @@ private:
     // components: aim_mode.spec's aimm_upd in the next test set). The host camera is the camera system's active camera
     // once GTA's view, held for the entry blend, has been handed over.
     void aimManagerFrame() {
-        aimMgr_.frame({dt_, double(dt_), now_, input_.get(), &lock_, macro(), !externalCamera_.has_value(),
+        aimMgr_.frame({dt_, inputDt_, now_, input_.get(), &lock_, macro(), !externalCamera_.has_value(),
                        perch_.targeting().Lock},
                       aimMgrHost_);
     }
@@ -3236,7 +3245,7 @@ private:
         BeamFrame f{};
         f.now = now_;
         f.dt = dt_;
-        f.inputDt = dt_;
+        f.inputDt = inputDt_;
         f.hero = xf_;
         f.moverVel = moverVel(true);
         // STAND-IN: HeroCameraManager vf+0x90 / +0x98 are 0.
@@ -3819,7 +3828,7 @@ private:
         f.now = now_;
         f.gameTime = now_;
         f.dt = dt_;
-        f.inputDt = dt_;
+        f.inputDt = inputDt_;
         f.xf = xf_;
         f.camera = cam_;
         f.mover = glideMover_;
@@ -5071,6 +5080,7 @@ private:
     double now_ = 0;
     uint32_t frame_ = 0;
     float dt_ = 1.0f / 30.0f;
+    double inputDt_ = 1.0 / 30.0;  // MSM2's raw frame time f64 0xc10e700 (Traversal::step)
     Vec3 pos_{}, prevPos_{}, vel_{}, forward_{0, 0, 1}, disp_{};
     Vec3 drawnUp_{0, 1, 0};  // Output::up of the last hosted frame: the ped's origin sits kPedOrigin along it
     // The last mover frame's move of the hero by the surface it rides (vf27's ground offset and lift). With the state's
