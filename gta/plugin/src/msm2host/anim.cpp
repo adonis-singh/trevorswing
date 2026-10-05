@@ -37,8 +37,8 @@ bool AnimDriver::load(const GraphSwingAnim& swing) {
 
 // AF_SECONDARY: on the secondary task slot (full body), so GTA's own in-air fall task, which replaces primary
 // tasks once the ped falls, does not end the clip.
-void AnimDriver::play(const char* dict, const char* clip, float blend, int flags) {
-    sink_.play(dict, clip, blend, kBlend, flags | kAnimSecondary);
+void AnimDriver::play(const char* dict, const char* clip, float blend, int flags, float phase) {
+    sink_.play(dict, clip, blend, kBlend, flags | kAnimSecondary, phase);
     dict_ = dict;
     clip_ = clip;
     ++plays_;
@@ -147,9 +147,8 @@ void AnimDriver::handBack(const GraphSwingAnim& swing) {
     const std::string dict = blendDicts_[top], clip = blendClips_[top];
     const float phase = blendPhases_[top], rate = blendRates_[top];
     blendDicts_[0] = dict, blendClips_[0] = clip;
-    play(blendDicts_[0].c_str(), blendClips_[0].c_str(), 0.0f, kAnimHoldLast);
+    play(blendDicts_[0].c_str(), blendClips_[0].c_str(), 0.0f, kAnimHoldLast, phase);
     sink_.setRate(rate);
-    sink_.setTime(phase);
     handle_ = 0;
 }
 

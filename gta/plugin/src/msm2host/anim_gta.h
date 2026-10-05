@@ -11,13 +11,12 @@ class GtaClipSink final : public ClipSink {
 public:
     int ped = 0;  // set by the host every tick
 
-    void play(const char* dict, const char* clip, float blendIn, float blendOut, int flags) override;
+    void play(const char* dict, const char* clip, float blendIn, float blendOut, int flags, float phase) override;
     void playBlend(const std::string (&dicts)[3], const std::string (&clips)[3], const float (&weights)[3],
                    const float (&phases)[3], float blendIn, float blendOut, int flags) override;
     void setWeights(const float (&weights)[3]) override;
     void setTimes(const float (&phases)[3]) override;
     void setRate(float rate) override;
-    void setTime(float phase) override;
     void stop(float blendOut) override;
     bool load(const char* dict) override;
     std::string status() const;

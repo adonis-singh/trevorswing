@@ -30,7 +30,7 @@ struct Sink final : ClipSink {
     float weights[3] = {}, phases[3] = {};
     int starts = 0;
     float lastBlend = -1.0f;
-    void play(const char*, const char*, float, float, int) override { throw std::logic_error("one-shot"); }
+    void play(const char*, const char*, float, float, int, float) override { throw std::logic_error("one-shot"); }
     void playBlend(const std::string (&)[3], const std::string (&c)[3], const float (&w)[3], const float (&p)[3],
                    float blendIn, float, int) override {
         for (int i = 0; i < 3; i++) clips[i] = c[i], weights[i] = w[i], phases[i] = p[i];
@@ -40,7 +40,6 @@ struct Sink final : ClipSink {
     void setWeights(const float (&w)[3]) override { std::copy(w, w + 3, weights); }
     void setTimes(const float (&p)[3]) override { std::copy(p, p + 3, phases); }
     void setRate(float) override {}
-    void setTime(float) override { throw std::logic_error("setTime"); }
     void stop(float) override {}
     bool load(const char*) override { return true; }
     // The weight and phase of the priorities holding clips named prefix*.

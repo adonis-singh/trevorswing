@@ -38,8 +38,10 @@ void priorityWeights(const float (&w)[3], float (&out)[3]) {
 }
 }  // namespace
 
-void GtaClipSink::play(const char* dict, const char* clip, float blendIn, float blendOut, int flags) {
-    TASK::TASK_PLAY_ANIM(ped, dict, clip, speed(blendIn), -speed(blendOut), -1, flags, 0.0f, false, false, false);
+// TASK_PLAY_ANIM's eighth argument is the start phase: SET_ENTITY_ANIM_CURRENT_TIME on the frame the task is given
+// does not reach it before its first pose (pose-falllanding-20261005-173415: the held roll restarted upside down).
+void GtaClipSink::play(const char* dict, const char* clip, float blendIn, float blendOut, int flags, float phase) {
+    TASK::TASK_PLAY_ANIM(ped, dict, clip, speed(blendIn), -speed(blendOut), -1, flags, phase, false, false, false);
     startNow(ped);
     dict_ = dict;
     clip_ = clip;
@@ -94,11 +96,6 @@ void GtaClipSink::setRate(float rate) {
         return;
     }
     for (int c = 0; c < 3; c++) TASK::SET_ANIM_RATE(ped, rate, c, true);
-}
-
-void GtaClipSink::setTime(float phase) {
-    if (blend_) throw std::logic_error("GtaClipSink::setTime on a blend");
-    ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(ped, dict_, clip_, phase);
 }
 
 void GtaClipSink::stop(float blendOut) {
