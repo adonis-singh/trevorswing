@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 """Query IS_IPL_ACTIVE in the running game for every IPL group the volumes extraction knows about: all manifest
 map-data groups (index.json map_groups), the groups that own in-region collision records, and the scripted ymaps
-in the region. Writes data/gta/ipl_state.json. Run inside a session (session.py) or against a running game.
+in the region; and the map groups of the host's whole-map engine cache (data/engine/cache_host_world: its ymaps'
+and static bounds' groups). Writes data/gta/ipl_state.json. Run inside a session (session.py) or against a running
+game.
 """
 import collections
 import json
+import sys
 import time
 from pathlib import Path
 
 import gtactl
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "engine/tools"))
+from tsc import Cache  # noqa: E402
 
 
 def main() -> None:
@@ -29,6 +34,14 @@ def main() -> None:
         names.setdefault(n, "record_map_group")
     for n in scripted:
         names.setdefault(n, "scripted_ymap")
+    world = Cache(ROOT / "data/engine/cache_host_world/world.tsc")
+    for y in world["ymaps"]:
+        if y["flags"] & 2:
+            names.setdefault(world.s(y["group"]).lower(), "host_world_ymap")
+    coll = Cache(ROOT / "data/engine/cache_host_world/collision.tsc")
+    for b in coll["bounds"]:
+        if b["flags"] & 2:
+            names.setdefault(coll.s(b["group"]).lower(), "host_world_bound")
     st = gtactl.parse(gtactl.send("state"))
     groups = {}
     for n in sorted(names):
