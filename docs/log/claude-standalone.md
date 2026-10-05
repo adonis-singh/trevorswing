@@ -565,3 +565,24 @@ Decisions needed (coordinator):
 3. v8 compiles JavaScript to machine code at run time (cohtml passes no --jitless); a static translation cannot run
    generated code. Options: run v8 with --jitless (interpreter only; same JavaScript semantics, different v8 code
    path), or a run-time translator for v8's generated code. The UI (title screen, menus, HUD) runs on it.
+
+## 2026-10-06 — coordinator decisions on the program (delegated by the user)
+
+1. Whole-program translation accepted as the mechanism for MSM2 functions; one implementation per function (an
+   oracle-verified hand port either stays and the translation calls it, or is deleted for the translation; recorded
+   per function below). The program oracle stays the exactness proof. Scope: not the full MSM2 game. The Game drives
+   startup and runs the engine-init subsystems the Actor/graph/traversal/character-rendering path needs, in the
+   shipped order; out-of-scope subsystems (title screen, menus, HUD, movies, crash reporting) are not initialized,
+   each skip documented here with evidence that the required path reads no state it would have written.
+2. Not translated: Coherent UI (cohtml, RenoirCore, v8*), Bink, the Sony crash reporter, AMD AGS. Deferred: HBAO+,
+   NRD/NRI (renderer rule when character rendering needs them), lipsync (voice).
+3. Steam: platform service from msm2-platform.ini; the emulator is not translated.
+4. v8: moot.
+Next milestone: the real Peter Actor loaded through MSM2's path in the Game (Wwise lookup -> BODY + references ->
+model/GPU via claude-d3d's provider).
+
+Implementation choices (this entry is the per-function record; extended as functions are reached):
+- Kept hand ports (the translation calls them where it reaches them; the Game calls them directly): settings
+  bootstrap, InitAllocator heaps/scratch, job system (claude-jobs' Msm2Jobs), FileSystem + IO system (DirectStorage
+  platform service), asset frame / Localization / Actor manager pieces already oracle-verified.
+- New work runs as the translation: graphics PreInit/Init, engine-init subsystems, manager vf0s not yet ported.
