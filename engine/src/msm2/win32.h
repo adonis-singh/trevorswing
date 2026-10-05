@@ -62,6 +62,9 @@ public:
     Msm2Win32& operator=(const Msm2Win32&)=delete;
     // Runs the program from its entry point on the calling thread (the main thread); its exit code.
     uint32_t run();
+    // Oracles of one DLL function: run()'s start (the DLLs' process attach on the first thread), then the export
+    // `symbol` of the loaded module `dll` called with args instead of the exe's entry point; its rax.
+    uint64_t runExport(const std::string& dll,const std::string& symbol,std::initializer_list<uint64_t> args);
     // The calling host thread joins the process to run module code (not needed for the process's first thread).
     void attachThread();
     Msm2Process& process();

@@ -459,6 +459,17 @@ uint32_t Msm2Win32::run() {
     for(auto& m:impl_->modules)dllMain(*m,1,1,top-0x1000+0x200+8);
     return uint32_t(callback(top-0x1000+0x200+8,impl_->base+impl_->entry,{}));
 }
+uint64_t Msm2Win32::runExport(const std::string& dll,const std::string& symbol,std::initializer_list<uint64_t> args) {
+    Msm2Process::Thread& t=impl_->process.current();
+    impl_->enter(t);
+    const uint64_t top=uint64_t(uintptr_t(t.stack+t.stackBytes));
+    for(auto& m:impl_->modules)dllMain(*m,1,1,top-0x1000+0x200+8);
+    PeModule* m=peModule(dll);
+    if(!m)Stop("runExport: "+dll+" is not loaded");
+    const uint64_t address=m->exportAddress(symbol);
+    if(!address)Stop("runExport: "+dll+" does not export "+symbol);
+    return callback(top-0x1000+0x200+8,address,args);
+}
 void Msm2Win32::attachThread() {impl_->attach(0);}
 
 uint64_t Msm2Win32::callback(uint64_t importEntryRsp,uint64_t address,std::initializer_list<uint64_t> args) {

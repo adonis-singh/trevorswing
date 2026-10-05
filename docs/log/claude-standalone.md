@@ -881,3 +881,44 @@ the CRT DLLs) is the exact answer.
   or run; the runtime-roots loop and the lifter changes made only for it are reverted. The step is online/account
   linking (the shipped run logs "scePsPcInitialize failed" and continues), outside the Actor path; how the Game leaves
   it out is open with the coordinator.
+
+## 2026-10-05 (late night) — HBAO+ CreateContext oracle (open differences)
+
+`tse_msm2_ssao_oracle native|translated <MSM2 dir> <out>` (engine/src/msm2/ssao_oracle.cpp): the deterministic program
+platform as tse_msm2_program_oracle makes it (exe image at 0x140000000, not run), every module's process attach, then
+`Msm2Win32::runExport("gfsdk_ssao_d3d11.win64.dll", "GFSDK_SSAO_CreateContext_D3D11", ...)` with render init's
+arguments (0x2a7ad10: device, &context, no custom heap, version {4, 0, 0x16b9370}). The device answers only slot 37
+(the DLL's ID3D11Device::GetFeatureLevel; on the render device's ID3D12Device vtable that slot is
+GetDeviceRemovedReason, S_OK for a live device); any other slot stops. Both runs: status 0xe (the DLL's
+feature-level failure, returned after the context is allocated and stored), context 0x6e0000533150, 817 platform
+calls. Open: the outputs are not yet byte-identical: (1) call 753 `kernel32.dll!FlsGetValue` differs in one recorded
+register (0x6f0000008520 native, 0x6f0000008340 translated); (2) 870 bytes of the platform memory dump differ from
+offset 0x1f1538. Both look like stack addresses (the 0x6f... range); unconfirmed.
+
+## Hand-off (end of this session)
+
+State: the MSM2 program platform runs Spider-Man2.exe's translation with the D3D12/DXGI passthrough, the gamepad
+boundary (end-to-end pad test passing), Windows.Gaming.Input activation, HBAO+ translated, and engine-init platform
+calls answered as Wine does. Driving MSM2's top-level engine init (2a6b420) further is stopped by decision: its PSN PC
+SDK step (0x43a5fb0) leads into the protected (anti-tamper/licensing) layer, which is not lifted, analysed, stepped
+through, run or stood in for.
+
+Plan (coordinator 2026-10-05): the Game calls, in its own order, only the subsystem initialisers the Actor path needs,
+using the translated functions for each subsystem's own code; nothing on that path calls the PSN/Steam-player/
+protected code. If a needed initialiser itself calls into the protected layer, stop and report. Order (addresses from
+"MSM2's actual startup order" above):
+- Done in the Game (earlier sessions): pre-init pieces of 2a6bcd0 — settings, InitAllocator 2af3fa0, CPU/job
+  topology 2a6ded0, job scheduler 2a6cef0, FileSystem init 2a418d0 (StreamingFileSystem 2a45a70, IO threads),
+  application object bd53ce0 vf2, 29e6c40, 295dae0(0x8000) + Localization (2adbf50, 2adce20) and the blocking asset
+  frame 295e980(1) until the localization asset loads.
+- Next: 295dae0(0x1ff7fff) — the other 24 asset managers' registration (descriptor table 9efd0a0); graphics PreInit
+  (vf24 3743e0 -> 31760b0 -> 317c750) and the Init pieces the renderer the Actor needs (device c1c4960, render init
+  0x2c8c6b0 incl. HBAO+ 0x2a7ad10 -> status 0xe); WwiseLookup (manager vf0 2d54560 acquiring
+  sound/banks/Events.wwiselookup, vf22 2d54650 opening admission baa0ee4 via 2961d80); hero BODY load + Place
+  (Actor vf22 / PlaceActorAsset) with its 50 references; Actor creation + graph.
+- Do not call 2a6b420 itself, 0x43a5fb0, 0x450d730/0x450d9f0 (Steam module) or anything leading into the protected
+  layer.
+
+Worktree (data/worktrees/lead, branch lead): everything committed and queued (tools/merge.sh). Last queues:
+`lead bf42f4f2f` (HBAO+ module 3afd0f7d5, platform calls 9aef8563d) and this oracle commit. Run the program with
+`T=<secs> /tmp/qg.sh <lines>` (gamescope headless; log under ~/Games/prefixes/msm2-program); the SSAO oracle as above.
