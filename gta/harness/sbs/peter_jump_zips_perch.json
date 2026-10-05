@@ -18,5 +18,9 @@
   0,
   420
  ],
- "start_perch": true
+ "start_perch": true,
+ "split": {
+  "row": 312,
+  "why": "Peter's mover body meets a Manhattan wall: MoverStandard +0x1a8 contact 1 with normal (0,0,1) (+0x16c, +0x3f4, +0x45d set) from recording frame 9285 to 9291 (rows 312-318), its step's z clipped to the plane z -75.255 (+-0.003 m skin), while the Fall's requested velocity (proc +0x40c, swing_platvel) continues the host's (row 312 host -12.198,-10.355, Peter requested -12.231,-10.315, stepped -13.202,-8.805); HeroStateJumpLocal Motion's contact correction (driver +0x1a4/+0x1bc, counts 1-2 from 9285, decayed to 0 at 9289, reset at 9292) then folds the clipped step into +0x1b0 (row 316 request 0.45 m/s off the host's, 0.2 m/s after); the ground below jumps 12.1 -> 30.1 m when the contact ends (+0x440); no GTA perch spot puts a wall there (same on every spot played)"
+ }
 }
