@@ -1,12 +1,12 @@
 {
- "msm2": "data/recordings/testset.1004-0159/peter_air_tricks",
+ "msm2": "data/recordings/dev/peter_air_tricks_ref_1005c",
  "pad": "harness/pads/testset/peter_air_tricks.pad",
  "hero": "peter",
  "spot": {
   "x": 578.24,
   "y": 99.1,
   "z": 121.11,
-  "heading": 257.4
+  "heading": 256.2
  },
  "spot_source": "sbs_spot.py (start_perch, window 0-700) top 40 LS point perches oriented by Peter's recorded perch tangent; each played by tse_game at the published head (data/scratch/claude-sbs/spot_follow.py): this perch (second by the rank, 2 rows shorter; on the first, 174.15,-568.5, GTA moved Trevor 0.029 m before row 0 in sbs-perch-c1-20261005-093929) follows Peter, path within 0.5 m to 154 and 2 m to 163, host camera query first compressed at None, first state difference [149, 'jump_land', 'HeroStateJump'] (next best held to 152); 24 spots played",
  "clock": [
@@ -16,7 +16,8 @@
  "weather": "EXTRASUNNY",
  "window": [
   0,
-  700
+  809
  ],
- "start_perch": true
+ "start_perch": true,
+ "msm2_source": "harness/present_reference.py take (video_present_map.json: every script row has its own image) replacing data/recordings/testset.1004-0159/peter_air_tricks: hero states over its window's 20.273 s of game time equal; window 700 -> 809 rows (same game time; this take ran at ~60 fps); heading 257.4 -> 256.2: sbs_spot's for this perch with this take's perch tangent -166.154 (start facing heading + 77.446; was 257.4 + 76.170)"
 }
