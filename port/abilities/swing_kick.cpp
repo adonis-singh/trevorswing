@@ -1,5 +1,7 @@
 #include "msm2/abilities_swing_kick.h"
 
+#include <stdexcept>
+
 namespace msm2::swingkick {
 
 namespace {
@@ -615,6 +617,65 @@ void Exit(TweakSync& s, Engine& e) {
   e.VerticalReset();
   e.ReleaseRootComp(s.rootComp);
   s.rootComp = 0;
+}
+
+// 0x10330e0
+void SetWebLinePoint(WebLinePoints& m, const Vec3& p, int32_t i) {
+  if (i != -1 && i < 11) {
+    if (i < 0) throw std::logic_error("WebLineEventManager 0x10330e0: negative point index other than -1 not hosted");
+    m.mask |= uint64_t(1) << i;
+    m.points[i] = p;
+    return;
+  }
+  m.mask = 0x7ff;
+  for (Vec3& q : m.points) q = p;
+}
+
+// 0x125af80
+void WebPoint(TweakSync& s, Engine& e) {
+  WebLinePoints* m = e.WebLineManager();
+  if (!m) return;
+  if (s.hunter == 0) {
+    const sf zero = 0.0f, one = 1.0f;
+    const Vec4 j = e.RootJoint().r[3];
+    const Vec3 a = e.HeroPos();
+    const sf tz = s.target.z, tx = s.target.x;
+    const sf dz = tz - sf(a.z), dx = tx - sf(a.x);
+    const sf md = fmax_sse(fmax_sse(fabs_bits(dz), zero), fabs_bits(dx));
+    sf fx = s.heading.x, fy = s.heading.y, fz = s.heading.z;
+    if (md > zero) {
+      const sf inv = one / md;
+      const sf sx = dx * inv, sz = dz * inv;
+      const sf k = one / sqrt_ss(sz * sz + sx * sx);
+      fx = k * sx;
+      fz = k * sz;
+      fy = zero;
+    }
+    const sf lx = j.x, lz = j.z;
+    const sf ml = fmax_sse(fabs_bits(lx), fabs_bits(lz));
+    const sf il = one / ml;
+    const sf zl = lz * il, xl = il * lx;
+    const sf r = sqrt_ss(zl * zl + xl * xl) * ml;
+    const sf len = zero < ml ? r : zero;
+    const sf sq = (fy * fy + fx * fx) + fz * fz;
+    const sf k = len / sqrt_ss(sq);
+    const bool tiny = sq < kTiny;
+    const sf y = tiny ? zero : fy * k, z = tiny ? zero : fz * k, x = tiny ? len : fx * k;
+    s.webPoint = {float(x + tx), float(y + sf(s.target.y)), float(z + tz)};
+    if (!e.HasTargetObject()) SetWebLinePoint(*m, s.webPoint, -1);
+    return;
+  }
+  if (s.hunter != 1) return;
+  Vec3 r;
+  if (e.HuntResult(&r)) {
+    s.webPoint = r;
+    s.hunter = 2;
+    e.HuntReset();
+  } else {
+    if (!e.HasTargetObject()) e.HuntPoint(s.start);
+    s.webPoint = {s.start.x, float(sf(s.start.y) + sf(50.0f)), s.start.z};
+  }
+  SetWebLinePoint(*m, s.webPoint, -1);
 }
 
 }  // namespace msm2::swingkick

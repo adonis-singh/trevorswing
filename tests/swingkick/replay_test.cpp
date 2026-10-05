@@ -342,6 +342,9 @@ struct RecEngine : Engine {
     if (c && c->post_regs().rax) pop("sk_huntreset");
   }
   void ExitNotify(uint32_t) override {}
+  WebLinePoints* WebLineManager() override { std::abort(); }
+  Mat4 RootJoint() override { std::abort(); }
+  bool HuntResult(Vec3*) override { std::abort(); }
   void ClearTargetingFlag() override {}
   void VerticalReset() override { pop("sk_vreset"); }
   void ReleaseRootComp(uint32_t) override {}

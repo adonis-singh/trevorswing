@@ -21,3 +21,9 @@ add_test(NAME swingkick_host COMMAND swingkick_host ${TS_RECORDINGS_DIR} ${CMAKE
          ${CMAKE_SOURCE_DIR}/data/gta/tuning/swing_kick.tssk)
 add_test(NAME swingkick_host_testset COMMAND swingkick_host ${TS_RECORDINGS_DIR} ${TS_TESTSET}
          ${CMAKE_SOURCE_DIR}/data/gta/tuning/swing_kick.tssk)
+
+# Oracle: MeleeSwingPointHunter (port/abilities/swing_kick_hunter.cpp) and the TweakSync web point 0x125af80 vs the
+# originals on random states (needs the game files).
+add_executable(swingkick_hunter_oracle hunter_oracle.cpp)
+target_link_libraries(swingkick_hunter_oracle PRIVATE swingoracle)
+add_test(NAME swingkick_hunter_oracle COMMAND swingkick_hunter_oracle)
