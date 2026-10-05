@@ -50,8 +50,11 @@ add_library(tse_msm2_settings STATIC src/game/msm2_settings.cpp)
 target_include_directories(tse_msm2_settings PUBLIC src/game)
 target_link_libraries(tse_msm2_settings PUBLIC tse_msm2_heap msm2port)
 
+# This host's processor as Proton reports it (GetLogicalProcessorInformationEx records, processor count).
+add_library(tse_msm2_host_cpu STATIC src/game/msm2_host_cpu.cpp)
+target_link_libraries(tse_msm2_host_cpu PUBLIC msm2port)
 add_library(tse_msm2_settings_host STATIC src/game/msm2_settings_host.cpp src/game/msm2_module_image.cpp src/game/msm2_process.cpp)
-target_link_libraries(tse_msm2_settings_host PUBLIC tse_msm2_settings tse_msm2_memory tse_platform_sync)
+target_link_libraries(tse_msm2_settings_host PUBLIC tse_msm2_settings tse_msm2_memory tse_platform_sync tse_msm2_host_cpu)
 add_executable(msm2_settings_host_test tests/msm2_settings_host_test.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
 target_include_directories(msm2_settings_host_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
 target_link_libraries(msm2_settings_host_test PRIVATE tse_msm2_settings_host)
@@ -67,8 +70,11 @@ add_executable(msm2_actor_resources_test tests/msm2_actor_resources_test.cpp)
 target_link_libraries(msm2_actor_resources_test PRIVATE tse_msm2_actor_resources)
 add_test(NAME msm2_actor_resources_test COMMAND msm2_actor_resources_test)
 
-add_library(tse_msm2_file_system STATIC src/game/msm2_file_system.cpp src/game/msm2_io_system.cpp src/game/msm2_threads.cpp src/game/msm2_platform.cpp src/game/msm2_thread_priority.cpp)
-target_link_libraries(tse_msm2_file_system PUBLIC tse_msm2_actor_heaps)
+# The platform IO layer (Nixxes' DirectStorage layer's boundary): DSAR archives through their block table.
+add_library(tse_msm2_io STATIC src/game/msm2_io_system.cpp)
+target_link_libraries(tse_msm2_io PUBLIC msm2port)
+add_library(tse_msm2_file_system STATIC src/game/msm2_file_system.cpp src/game/msm2_threads.cpp src/game/msm2_platform.cpp src/game/msm2_thread_priority.cpp)
+target_link_libraries(tse_msm2_file_system PUBLIC tse_msm2_actor_heaps tse_msm2_io)
 # The IO system's DSAR reads against Spider-Man2.exe's own LZ4/GDeflate decoders over the install's archives
 # (ctest samples every 97th block; `msm2_dsar_sweep` with no arguments checks every block).
 add_executable(msm2_dsar_sweep tests/msm2_dsar_sweep.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
@@ -526,10 +532,8 @@ target_link_libraries(tse_game tse_msm2_file_system tse_traversal tse_render tse
 # The player's gamepad (SDL3) as the traversal's pad.
 find_package(SDL3 REQUIRED CONFIG)
 target_link_libraries(tse_render PUBLIC SDL3::SDL3)
-# MSM2's Nixxes graphics object (display blocks and refresh rate), answered from this host through SDL video.
-add_library(tse_msm2_graphics STATIC src/game/msm2_graphics.cpp)
-target_link_libraries(tse_msm2_graphics PUBLIC msm2port SDL3::SDL3)
-target_link_libraries(tse_game tse_msm2_graphics tse_msm2_jobs)
+# The MSM2 program (Spider-Man2.exe translated, on the Win32 platform) for the actor-load path.
+target_link_libraries(tse_game tse_msm2_jobs tse_msm2_win32)
 add_library(tse_live_pad STATIC src/game/live_pad.cpp)
 target_include_directories(tse_live_pad PUBLIC src/game)
 target_link_libraries(tse_live_pad PUBLIC tse_traversal tse_native_xinput SDL3::SDL3)
@@ -537,7 +541,7 @@ add_executable(tse_live_pad_test tests/live_pad_test.cpp)
 target_link_libraries(tse_live_pad_test tse_live_pad tse_boot)
 add_test(NAME live_pad COMMAND tse_live_pad_test)
 add_executable(tse_play src/game/play.cpp src/game/game.cpp src/game/ped.cpp src/game/suit_menu.cpp)
-target_link_libraries(tse_play tse_msm2_file_system tse_msm2_graphics tse_msm2_jobs tse_live_pad tse_render tse_ambient tse_ambient_audio tse_boot tse_msm2_settings_host tse_msm2_actor_resources tse_msm2_actor_scratch)
+target_link_libraries(tse_play tse_msm2_file_system tse_msm2_jobs tse_msm2_win32 tse_live_pad tse_render tse_ambient tse_ambient_audio tse_boot tse_msm2_settings_host tse_msm2_actor_resources tse_msm2_actor_scratch)
 target_include_directories(tse_play SYSTEM PRIVATE third_party)
 add_executable(tse_suit_menu_test tests/suit_menu_test.cpp src/game/suit_menu.cpp)
 target_link_libraries(tse_suit_menu_test tse_live_pad)
@@ -755,8 +759,8 @@ target_include_directories(msm2_asset_heaps_test PRIVATE ${PROJECT_SOURCE_DIR}/t
 target_link_libraries(msm2_asset_heaps_test PRIVATE tse_msm2_actor_heaps tse_platform_sync)
 add_test(NAME msm2_asset_heaps_test COMMAND msm2_asset_heaps_test)
 
-add_library(tse_msm2_jobs STATIC src/game/msm2_jobs.cpp src/game/msm2_host_cpu.cpp)
-target_link_libraries(tse_msm2_jobs PUBLIC tse_msm2_file_system tse_msm2_actor_scratch)
+add_library(tse_msm2_jobs STATIC src/game/msm2_jobs.cpp)
+target_link_libraries(tse_msm2_jobs PUBLIC tse_msm2_file_system tse_msm2_actor_scratch tse_msm2_host_cpu)
 add_executable(msm2_jobs_test tests/msm2_jobs_test.cpp ${PROJECT_SOURCE_DIR}/tests/swing/pe.cpp)
 target_include_directories(msm2_jobs_test PRIVATE ${PROJECT_SOURCE_DIR}/tests/swing)
 target_link_libraries(msm2_jobs_test PRIVATE tse_msm2_jobs)
@@ -815,11 +819,27 @@ add_test(NAME d3d12_recorder_test COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/game
 
 # The MSM2 program: Spider-Man2.exe's translated code (port/lifted) on this host's Win32 platform.
 enable_language(ASM)
-add_library(tse_msm2_win32 STATIC EXCLUDE_FROM_ALL src/msm2/win32.cpp src/msm2/win32_objects.cpp src/msm2/win32_handlers.cpp src/msm2/win32_files.cpp src/msm2/win32_modules.cpp src/msm2/win32_system.cpp src/msm2/win32_user.cpp src/msm2/win32_crt_inline.cpp src/msm2/msabi_call.S src/msm2/native_entry.S)
-target_link_libraries(tse_msm2_win32 PUBLIC SDL3::SDL3 msm2lifted tse_msm2_jobs tse_d3d12_msabi tse_d3d12_recorder tse_winemath tse_msm2_settings_host tse_platform_sync)
+# The translations as shared libraries, built on request; the platform opens them at run time (msm2::lifted::Library).
+foreach(lib msm2lifted ucrtbaselifted vcruntime140lifted msvcp140lifted cfgmgr32lifted setupapilifted)
+  add_library(${lib} SHARED EXCLUDE_FROM_ALL $<TARGET_OBJECTS:${lib}_objects> ${TSE_WINE_MATH} ../port/math/crt.cpp
+              src/core/lifted/crt.cpp)
+  target_include_directories(${lib} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../port/include ${CMAKE_CURRENT_SOURCE_DIR}/include)
+endforeach()
+add_library(tse_msm2_win32 STATIC src/game/msm2_program.cpp src/msm2/lifted_loader.cpp src/msm2/win32.cpp src/msm2/win32_objects.cpp src/msm2/win32_handlers.cpp src/msm2/win32_files.cpp src/msm2/win32_modules.cpp src/msm2/win32_system.cpp src/msm2/win32_user.cpp src/msm2/win32_locale.cpp src/msm2/win32_registry.cpp src/msm2/win32_bcrypt.cpp src/msm2/win32_steam.cpp src/msm2/win32_env.cpp src/msm2/win32_storage.cpp src/msm2/win32_version.cpp src/msm2/win32_dll.cpp src/msm2/msabi_call.S src/msm2/native_entry.S)
+find_package(OpenSSL REQUIRED)
+target_link_libraries(tse_msm2_win32 PUBLIC SDL3::SDL3 Vulkan::Vulkan OpenSSL::Crypto ${CMAKE_DL_LIBS} tse_msm2_jobs tse_msm2_io tse_winenls tse_d3d12_msabi tse_d3d12_recorder tse_winemath tse_msm2_settings_host tse_platform_sync)
+target_compile_definitions(tse_msm2_win32 PRIVATE TSE_MSM2_LIFTED_LIB="$<TARGET_FILE:msm2lifted>"
+                           TSE_MSM2_MODULE_LIBS="$<TARGET_FILE_DIR:msvcp140lifted>"
+                           TSE_WINE_DLL_DIR="${TSE_WINE_DLL_DIR}"
+                           TSE_WINE_NLS_DIR="${TSE_WINE_DLL_DIR}/../../../share/wine/nls"
+                           TSE_MSM2_MACHINE_REG="${CMAKE_CURRENT_SOURCE_DIR}/config/msm2-machine.reg"
+                           TSE_MSM2_USER_REG="${CMAKE_CURRENT_SOURCE_DIR}/config/msm2-user.reg")
+target_include_directories(tse_msm2_win32 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../port/include)
 # Not part of `all`: the translation is ~3 GB of generated C++; build tse_msm2_program explicitly.
 add_executable(tse_msm2_program EXCLUDE_FROM_ALL src/msm2/program_main.cpp)
 target_link_libraries(tse_msm2_program PRIVATE tse_msm2_win32)
 add_executable(tse_msm2_program_oracle EXCLUDE_FROM_ALL src/msm2/program_oracle.cpp)
 target_link_libraries(tse_msm2_program_oracle PRIVATE tse_msm2_win32)
-target_compile_definitions(tse_msm2_program_oracle PRIVATE TSE_MSM2_LIFT_DIR="${CMAKE_BINARY_DIR}/port/lifted/program")
+target_compile_definitions(tse_msm2_program_oracle PRIVATE TSE_MSM2_LIFT_DIR="${CMAKE_BINARY_DIR}/port/lifted/msm2lifted")
+add_dependencies(tse_msm2_program msm2lifted ucrtbaselifted vcruntime140lifted msvcp140lifted cfgmgr32lifted setupapilifted)
+add_dependencies(tse_msm2_program_oracle msm2lifted ucrtbaselifted vcruntime140lifted msvcp140lifted cfgmgr32lifted setupapilifted)

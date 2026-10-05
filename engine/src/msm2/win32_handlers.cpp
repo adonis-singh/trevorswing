@@ -9,6 +9,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <pthread.h>
+#include <sys/uio.h>
+#include <unistd.h>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
@@ -45,17 +48,6 @@ std::string Utf8(const std::u16string& w) {
     }
     return out;
 }
-// 100 ns ticks since 1601-01-01 (FILETIME).
-uint64_t FileTimeNow() {
-    timespec ts;clock_gettime(CLOCK_REALTIME,&ts);
-    return uint64_t(ts.tv_sec)*10000000ull+uint64_t(ts.tv_nsec)/100+116444736000000000ull;
-}
-// Wine's QueryPerformanceCounter: 100 ns units of the monotonic clock (frequency 10 MHz).
-uint64_t Performance() {
-    timespec ts;clock_gettime(CLOCK_MONOTONIC_RAW,&ts);
-    return uint64_t(ts.tv_sec)*10000000ull+uint64_t(ts.tv_nsec)/100;
-}
-uint64_t TickMs() {timespec ts;clock_gettime(CLOCK_MONOTONIC,&ts);return uint64_t(ts.tv_sec)*1000+uint64_t(ts.tv_nsec)/1000000;}
 // SYSTEMTIME from 100 ns ticks since 1601 (UTC or local).
 void SystemTime(uint64_t out,uint64_t fileTime,bool local) {
     const time_t t=time_t((fileTime-116444736000000000ull)/10000000ull);
@@ -64,20 +56,7 @@ void SystemTime(uint64_t out,uint64_t fileTime,bool local) {
         uint16_t(parts.tm_hour),uint16_t(parts.tm_min),uint16_t(parts.tm_sec),uint16_t((fileTime/10000)%1000)};
     for(int i=0;i<8;++i)Wr<uint16_t>(out+2*i,v[i]);
 }
-// The CRT's own state: onexit/atexit lists, argv, the stdio streams.
-struct Crt {
-    std::mutex mutex;
-    std::vector<uint64_t> atexit;
-    int32_t argc=0;
-    std::vector<std::string> args;
-    std::vector<uint64_t> argv;
-    std::vector<std::u16string> wargs;
-    std::vector<uint64_t> wargv;
-    uint64_t argcCell=0,argvCell=0,wargvCell=0,wargvArray=0;
-    uint64_t winmainCell=0;
-};
-Crt& TheCrt() {static Crt crt;return crt;}
-// Module heap memory (CRT heap, HeapAlloc, LocalAlloc): the platform's (deterministic in oracle runs).
+// Module heap memory (HeapAlloc, LocalAlloc): the platform's (deterministic in oracle runs).
 // A block: its size at -16 and the platform allocation it lies in at -8.
 Msm2Win32* heapOwner=nullptr;
 uint64_t Alloc(uint64_t bytes,uint64_t alignment=16) {
@@ -88,7 +67,6 @@ uint64_t Alloc(uint64_t bytes,uint64_t alignment=16) {
     Wr<uint64_t>(p-16,bytes);Wr<uint64_t>(p-8,raw);
     return p;
 }
-uint64_t BlockBytes(uint64_t p) {return Rd<uint64_t>(p-16);}
 void Free(uint64_t p) {if(p)heapOwner->hostFree(Rd<uint64_t>(p-8));}
 void SetError(Call& c,uint32_t e) {c.win.setLastError(e);}
 }  // namespace
@@ -96,16 +74,33 @@ void SetError(Call& c,uint32_t e) {c.win.setLastError(e);}
 void BindWin32Heap(Msm2Win32& w) {heapOwner=&w;}
 void RegisterWin32Handlers(std::map<std::string,Win32Handler>& h) {
     auto K=[&](const char* name,Win32Handler f) {h[std::string("kernel32.dll!")+name]=std::move(f);};
-    auto CRT=[&](const char* dll,const char* name,Win32Handler f) {h[std::string(dll)+"!"+name]=std::move(f);};
-    const char* runtime="api-ms-win-crt-runtime-l1-1-0.dll";
-    const char* heap="api-ms-win-crt-heap-l1-1-0.dll";
-    const char* str="api-ms-win-crt-string-l1-1-0.dll";
-    const char* stdio="api-ms-win-crt-stdio-l1-1-0.dll";
-    const char* conv="api-ms-win-crt-convert-l1-1-0.dll";
-    const char* math="api-ms-win-crt-math-l1-1-0.dll";
-    const char* vcr="vcruntime140.dll";
 
+    // a DLL loaded as Windows code no longer gets thread attach/detach calls
+    K("DisableThreadLibraryCalls",[](Call& c){
+        Msm2Win32::PeModule* dll=c.win.peModuleAt(c.arg(0));
+        if(!dll||dll->base!=c.arg(0)) {c.win.setLastError(6);c.ret(0);return;}
+        dll->threadCalls=false;c.ret(1);});
     // ---- time ----
+    // ntdll's _setjmp/_setjmpex(buffer, frame), which Wine's ucrtbase forwards setjmp to: MSVC's _JUMP_BUFFER (x64)
+    // as Wine writes it: Frame, Rbx, Rsp (the caller's, after the return), Rbp, Rsi, Rdi, R12..R15, Rip (the return
+    // address), MxCsr, FpCsr (Spare untouched), Xmm6..Xmm15; FpCsr is a Windows x64 thread's x87 control word 0x27f
+    // (nothing translated changes it). Returns 0. longjmp (back into a translated setjmp) is not implemented: it stops.
+    auto setjmp=[](Call& c){
+        const uint64_t b=c.arg(0);
+        Wr<uint64_t>(b,c.arg(1));Wr<uint64_t>(b+0x08,c.c.g[3]);Wr<uint64_t>(b+0x10,c.entryRsp+8);Wr<uint64_t>(b+0x18,c.c.g[5]);
+        Wr<uint64_t>(b+0x20,c.c.g[6]);Wr<uint64_t>(b+0x28,c.c.g[7]);
+        for(int r=12;r<16;++r)Wr<uint64_t>(b+0x30+8*uint64_t(r-12),c.c.g[r]);
+        Wr<uint64_t>(b+0x50,Rd<uint64_t>(c.entryRsp));Wr<uint32_t>(b+0x58,simd::getcsr());Wr<uint16_t>(b+0x5c,0x27f);
+        for(int r=6;r<16;++r)simd::storeu_ps(reinterpret_cast<float*>(b+0x60+16*uint64_t(r-6)),c.c.x[r]);
+        c.ret(0);
+    };
+    h["ntdll.dll!_setjmp"]=setjmp;
+    h["ntdll.dll!_setjmpex"]=setjmp;
+    h["ntdll.dll!longjmp"]=[](Call& c){
+        char b[128];std::snprintf(b,sizeof b,"longjmp(%#llx, %lld) from %llx",(unsigned long long)c.arg(0),(long long)c.arg(1),
+                                  (unsigned long long)Rd<uint64_t>(c.entryRsp));
+        Stop(b);};
+    h["ntdll.dll!NtQuerySystemTime"]=[](Call& c){Wr<uint64_t>(c.arg(0),c.win.systemFileTime());c.ret(0);};
     K("GetSystemTimeAsFileTime",[](Call& c){Wr<uint64_t>(c.arg(0),c.win.systemFileTime());});
     K("GetSystemTimePreciseAsFileTime",[](Call& c){Wr<uint64_t>(c.arg(0),c.win.systemFileTime());});
     K("QueryPerformanceCounter",[](Call& c){Wr<uint64_t>(c.arg(0),c.win.performanceCounter());c.ret(1);});
@@ -122,10 +117,48 @@ void RegisterWin32Handlers(std::map<std::string,Win32Handler>& h) {
         Wr<uint64_t>(c.arg(1),uint64_t(t)*10000000ull+Rd<uint16_t>(s+14)*10000ull+116444736000000000ull);c.ret(1);});
     K("Sleep",[](Call& c){const uint32_t ms=uint32_t(c.arg(0));if(ms)std::this_thread::sleep_for(std::chrono::milliseconds(ms));else std::this_thread::yield();});
     K("SleepEx",[](Call& c){const uint32_t ms=uint32_t(c.arg(0));if(ms)std::this_thread::sleep_for(std::chrono::milliseconds(ms));else std::this_thread::yield();c.ret(0);});
-    CRT("api-ms-win-crt-time-l1-1-0.dll","_time64",[](Call& c){
-        const uint64_t t=(c.win.systemFileTime()-116444736000000000ull)/10000000ull;if(c.arg(0))Wr<uint64_t>(c.arg(0),t);c.ret(t);});
 
     // ---- process and threads ----
+    // RaiseException(code, flags, count, args). Wine's dispatch for MS_VC_EXCEPTION 0x406D1388 with info[0] 0x1000
+    // names the thread (info[2]: -1 or this thread; the host thread's name, 15 bytes), then runs the handlers:
+    // none vectored (the crash reporter's are not installed), then the caller's frame. Only that frame is handled: a
+    // __C_specific_handler scope covering the call with the constant filter EXCEPTION_EXECUTE_HANDLER whose target
+    // is where the call returns to (directly or past a "jmp +0"), so the unwind to it is the call's return. Any other
+    // exception or frame stops.
+    K("RaiseException",[](Call& c){
+        const uint32_t code=uint32_t(c.arg(0)),count=uint32_t(c.arg(2));
+        const uint64_t info=c.arg(3);
+        char what[96];
+        if(code!=0x406D1388u) {std::snprintf(what,sizeof what,"RaiseException %#x (SEH dispatch)",code);throw std::runtime_error(std::string("MSM2 program: ")+what);}
+        if(count>=3&&Rd<uint64_t>(info)==0x1000) {
+            const uint32_t tid=uint32_t(Rd<uint64_t>(info+16));
+            if(tid!=0xffffffffu&&tid!=c.win.threadId())throw std::runtime_error("MSM2 program: naming another thread");
+            std::string name;for(uint64_t p=Rd<uint64_t>(info+8);Rd<char>(p)&&name.size()<15;++p)name+=Rd<char>(p);
+            pthread_setname_np(pthread_self(),name.c_str());
+        }
+        const uint8_t* m=c.win.image().base();
+        const uint64_t base=uint64_t(uintptr_t(m));
+        const uint32_t ret=uint32_t(Rd<uint64_t>(c.entryRsp)-c.win.moduleBase());
+        const uint32_t nt=Rd<uint32_t>(base+0x3c),pdata=Rd<uint32_t>(base+nt+24+112+24),psize=Rd<uint32_t>(base+nt+24+112+28);
+        for(uint32_t f=pdata;f<pdata+psize;f+=12) {
+            if(ret<Rd<uint32_t>(base+f)||ret>=Rd<uint32_t>(base+f+4))continue;
+            const uint32_t unwind=Rd<uint32_t>(base+f+8);
+            const uint8_t flags=uint8_t(Rd<uint8_t>(base+unwind)>>3),codes=Rd<uint8_t>(base+unwind+2);
+            const uint32_t handler=unwind+4+2*((codes+1u)&~1u);
+            if(!(flags&1)||Rd<uint32_t>(base+handler)!=0x506fc3bu)break;  // __C_specific_handler's import thunk
+            const uint32_t scopes=Rd<uint32_t>(base+handler+4);
+            for(uint32_t i=0;i<scopes;++i) {
+                const uint64_t sc=base+handler+8+16*i;
+                if(ret<Rd<uint32_t>(sc)||ret>=Rd<uint32_t>(sc+4))continue;
+                const uint32_t target=Rd<uint32_t>(sc+12);
+                const bool resumes=target==ret||(Rd<uint16_t>(base+ret)==0x00eb&&target==ret+2);
+                if(Rd<uint32_t>(sc+8)==1&&resumes)return;
+                break;
+            }
+            break;
+        }
+        std::snprintf(what,sizeof what,"RaiseException %#x from %#x outside a resuming __except",code,ret);
+        throw std::runtime_error(std::string("MSM2 program: ")+what);});
     K("GetCurrentProcessId",[](Call& c){c.ret(c.win.processId());});
     K("GetCurrentThreadId",[](Call& c){c.ret(c.win.threadId());});
     K("GetCurrentProcess",[](Call& c){c.ret(~0ull);});
@@ -139,24 +172,24 @@ void RegisterWin32Handlers(std::map<std::string,Win32Handler>& h) {
         static const uint32_t present[]={2,3,6,7,8,9,10,12,13,17,20,23,36,37,38,39,40};
         bool yes=false;for(uint32_t p:present)yes=yes||p==f;
         c.ret(yes);});
-    K("GetModuleHandleW",[](Call& c){
-        if(c.arg(0))Stop("GetModuleHandleW("+Utf8(WideAt(c.arg(0)))+")");
-        c.ret(c.win.moduleBase());});
-    K("GetModuleHandleA",[](Call& c){
-        if(c.arg(0))Stop("GetModuleHandleA("+NarrowAt(c.arg(0))+")");
-        c.ret(c.win.moduleBase());});
-    K("GetModuleFileNameW",[](Call& c){
-        if(c.arg(0)&&c.arg(0)!=c.win.moduleBase())Stop("GetModuleFileNameW of another module");
-        const std::u16string path(c.win.modulePath().begin(),c.win.modulePath().end());
+    // the exe's path, or a DLL loaded as Windows code in the system directory (Wine's builtins live there)
+    auto pathOf=[](Call& c,uint64_t module)->std::string {
+        if(!module||module==c.win.moduleBase())return c.win.modulePath();
+        Msm2Win32::PeModule* dll=c.win.peModuleAt(module);
+        if(!dll||dll->base!=module)Stop("the file name of a module the program has not loaded");
+        return "C:\\windows\\system32\\"+dll->name;
+    };
+    auto modulePath=[pathOf](Call& c)->std::string {return pathOf(c,c.arg(0));};
+    K("GetModuleFileNameW",[modulePath](Call& c){
+        const std::string name=modulePath(c);const std::u16string path(name.begin(),name.end());
         const uint32_t size=uint32_t(c.arg(2));
         const uint32_t n=uint32_t(std::min<size_t>(path.size(),size?size-1:0));
         for(uint32_t i=0;i<n;++i)Wr<char16_t>(c.arg(1)+2*i,path[i]);
         if(size)Wr<char16_t>(c.arg(1)+2*n,0);
         if(path.size()>=size)SetError(c,122);
         c.ret(n);});
-    K("GetModuleFileNameA",[](Call& c){
-        if(c.arg(0)&&c.arg(0)!=c.win.moduleBase())Stop("GetModuleFileNameA of another module");
-        const std::string& path=c.win.modulePath();
+    K("GetModuleFileNameA",[modulePath](Call& c){
+        const std::string path=modulePath(c);
         const uint32_t size=uint32_t(c.arg(2));
         const uint32_t n=uint32_t(std::min<size_t>(path.size(),size?size-1:0));
         for(uint32_t i=0;i<n;++i)Wr<char>(c.arg(1)+i,path[i]);
@@ -168,14 +201,68 @@ void RegisterWin32Handlers(std::map<std::string,Win32Handler>& h) {
         std::call_once(once,[&]{const auto& s=c.win.commandLine();line=c.win.hostAlloc(2*(s.size()+1));
             for(size_t i=0;i<s.size();++i)Wr<char16_t>(line+2*i,s[i]);Wr<char16_t>(line+2*s.size(),0);});
         c.ret(line);});
+    // K32GetModuleBaseNameA/W(process, module, buffer, size): the module's file name (Wine: the loader's BaseDllName,
+    // truncated to the buffer with its NUL), the number of characters copied
+    auto baseName=[pathOf](Call& c)->std::string {
+        if(c.arg(0)!=~0ull)Stop("K32GetModuleBaseName of another process");
+        const std::string path=pathOf(c,c.arg(1));
+        return path.substr(path.find_last_of('\\')+1);
+    };
+    K("K32GetModuleBaseNameA",[baseName](Call& c){
+        const std::string name=baseName(c);const uint32_t size=uint32_t(c.arg(3));
+        if(!size) {SetError(c,122);c.ret(0);return;}
+        const uint32_t n=uint32_t(std::min<size_t>(name.size(),size-1));
+        for(uint32_t i=0;i<n;++i)Wr<char>(c.arg(2)+i,name[i]);
+        Wr<char>(c.arg(2)+n,0);c.ret(n);});
+    K("K32GetModuleBaseNameW",[baseName](Call& c){
+        const std::string name=baseName(c);const uint32_t size=uint32_t(c.arg(3));
+        if(!size) {SetError(c,122);c.ret(0);return;}
+        const uint32_t n=uint32_t(std::min<size_t>(name.size(),size-1));
+        for(uint32_t i=0;i<n;++i)Wr<char16_t>(c.arg(2)+2*i,char16_t(uint8_t(name[i])));
+        Wr<char16_t>(c.arg(2)+2*n,0);c.ret(n);});
+    K("GetCommandLineA",[](Call& c){  // the command line in the ANSI code page (ASCII here)
+        static uint64_t line=0;static std::once_flag once;
+        std::call_once(once,[&]{const auto& s=c.win.commandLine();line=c.win.hostAlloc(s.size()+1);
+            for(size_t i=0;i<s.size();++i) {if(s[i]>=0x80)Stop("a non-ASCII command line");Wr<char>(line+i,char(s[i]));}
+            Wr<char>(line+s.size(),0);});
+        c.ret(line);});
+    // FILE_TYPE_DISK for the platform's files; anything else (the absent standard handles) is not a handle
+    K("GetFileType",[](Call& c){
+        auto o=c.win.objects().get(c.arg(0));
+        if(!o) {SetError(c,6);c.ret(0);return;}
+        if(o->kind!=Kind::File)Stop("GetFileType of a handle that is no file");
+        SetError(c,0);c.ret(1);});
+    // IsBadStringPtrA/W(string, max): whether reading the string (to its NUL, at most max characters) faults; a
+    // read of this process's own memory that reports EFAULT where Windows' would fault
+    auto badString=[](uint64_t p,uint64_t max,uint64_t unit)->bool {
+        if(!p)return max!=0;
+        for(uint64_t i=0;i<max;++i) {
+            uint16_t ch=0;
+            iovec local{&ch,unit},remote{reinterpret_cast<void*>(p+i*unit),unit};
+            if(process_vm_readv(getpid(),&local,1,&remote,1,0)!=ssize_t(unit))return true;
+            if(!ch)return false;
+        }
+        return false;
+    };
+    K("IsBadStringPtrA",[badString](Call& c){c.ret(badString(c.arg(0),c.arg(1),1));});
+    K("IsBadStringPtrW",[badString](Call& c){c.ret(badString(c.arg(0),c.arg(1),2));});
+    // DuplicateHandle(source process, handle, target process, out*, access, inherit, options): within this process
+    // (the pseudo handle -1), a new handle to the same object; DUPLICATE_CLOSE_SOURCE (1) closes the source
+    K("DuplicateHandle",[](Call& c){
+        if(c.arg(0)!=~0ull||c.arg(2)!=~0ull)Stop("DuplicateHandle across processes");
+        if(c.arg(1)>=~3ull)Stop("DuplicateHandle of a pseudo handle");
+        const uint64_t d=c.win.objects().duplicate(c.arg(1));
+        if(!d) {SetError(c,6);c.ret(0);return;}
+        if(c.arg(3))Wr<uint64_t>(c.arg(3),d);
+        if(Rd<uint32_t>(c.entryRsp+8+8*6)&1)c.win.objects().close(c.arg(1));
+        c.ret(1);});
     K("GetStartupInfoW",[](Call& c){
         const uint64_t p=c.arg(0);std::memset(reinterpret_cast<void*>(p),0,0x68);Wr<uint32_t>(p,0x68);});
+    // console control handlers: the process has no console; the handler list is kept and never called (no Ctrl+C)
+    K("SetConsoleCtrlHandler",[](Call& c){c.ret(1);});
+    K("GetStartupInfoA",[](Call& c){
+        const uint64_t p=c.arg(0);std::memset(reinterpret_cast<void*>(p),0,0x68);Wr<uint32_t>(p,0x68);});
     K("CreateThread",[](Call& c){
-        uint64_t handle;
-        const uint32_t id=c.win.startThread(c.arg(2),c.arg(3),c.arg(1),(c.arg(4)&4)!=0,handle);
-        if(c.arg(5))Wr<uint32_t>(c.arg(5),id);
-        c.ret(handle);});
-    CRT(runtime,"_beginthreadex",[](Call& c){
         uint64_t handle;
         const uint32_t id=c.win.startThread(c.arg(2),c.arg(3),c.arg(1),(c.arg(4)&4)!=0,handle);
         if(c.arg(5))Wr<uint32_t>(c.arg(5),id);
@@ -197,32 +284,106 @@ void RegisterWin32Handlers(std::map<std::string,Win32Handler>& h) {
     K("SetThreadIdealProcessor",[](Call& c){c.ret(0);});
 
     // ---- synchronization ----
-    K("InitializeCriticalSection",[](Call& c){(void)c.win.sync().initialize(reinterpret_cast<void*>(c.arg(0)),0);});
-    K("InitializeCriticalSectionAndSpinCount",[](Call& c){c.ret(!c.win.sync().initialize(reinterpret_cast<void*>(c.arg(0)),uint32_t(c.arg(1))));});
-    K("InitializeCriticalSectionEx",[](Call& c){c.ret(!c.win.sync().initialize(reinterpret_cast<void*>(c.arg(0)),uint32_t(c.arg(1))));});
-    K("DeleteCriticalSection",[](Call& c){c.win.sync().destroy(reinterpret_cast<void*>(c.arg(0)));});
-    K("EnterCriticalSection",[](Call& c){c.win.sync().lock(reinterpret_cast<void*>(c.arg(0)));});
-    K("LeaveCriticalSection",[](Call& c){c.win.sync().unlock(reinterpret_cast<void*>(c.arg(0)));});
-    K("TryEnterCriticalSection",[](Call& c){c.ret(c.win.sync().tryLock(reinterpret_cast<void*>(c.arg(0))));});
+    // Critical sections as Wine's ntdll keeps them (RTL_CRITICAL_SECTION {DebugInfo, LockCount, RecursionCount,
+    // OwningThread, LockSemaphore, SpinCount}; RTL_CRITICAL_SECTION_DEBUG {Type, CreatorBackTraceIndex,
+    // CriticalSection, ProcessLocksList, EntryCount, ContentionCount, Spare[1]}), the waiting itself the platform's
+    // lock for that address (PlatformSync). A section is usable without InitializeCriticalSection when its memory
+    // holds the initial state (Wine's builtin DLLs define static ones {&debug, -1, 0, 0, 0, 0}): its first use makes
+    // the platform's lock.
+    auto initialize=[](Call& c,uint64_t cs,uint32_t spin,uint32_t flags) {
+        if(flags&0x01000000)Wr<uint64_t>(cs,~0ull);  // RTL_CRITICAL_SECTION_FLAG_NO_DEBUG_INFO: the marker
+        else {
+            const uint64_t debug=Alloc(48);
+            Wr<uint16_t>(debug,0);Wr<uint16_t>(debug+2,0);Wr<uint64_t>(debug+8,cs);
+            Wr<uint64_t>(debug+16,debug+16);Wr<uint64_t>(debug+24,debug+16);
+            Wr<uint32_t>(debug+32,0);Wr<uint32_t>(debug+36,0);Wr<uint64_t>(debug+40,0);
+            Wr<uint64_t>(cs,debug);
+        }
+        Wr<int32_t>(cs+8,-1);Wr<int32_t>(cs+12,0);Wr<uint64_t>(cs+16,0);Wr<uint64_t>(cs+24,0);
+        Wr<uint64_t>(cs+32,HostProcessorCount()<=1?0:(spin&~0x80000000u));
+        if(c.win.sync().initialize(reinterpret_cast<void*>(cs),spin))Stop("a critical section initialized twice");
+    };
+    K("InitializeCriticalSection",[initialize](Call& c){initialize(c,c.arg(0),0,0);});
+    K("InitializeCriticalSectionAndSpinCount",[initialize](Call& c){initialize(c,c.arg(0),uint32_t(c.arg(1)),0);c.ret(1);});
+    K("InitializeCriticalSectionEx",[initialize](Call& c){initialize(c,c.arg(0),uint32_t(c.arg(1)),uint32_t(c.arg(2)));c.ret(1);});
+    K("DeleteCriticalSection",[](Call& c){
+        const uint64_t cs=c.arg(0);
+        Wr<int32_t>(cs+8,-1);Wr<int32_t>(cs+12,0);Wr<uint64_t>(cs+16,0);
+        const uint64_t debug=Rd<uint64_t>(cs);
+        if(debug&&debug!=~0ull&&!Rd<uint64_t>(debug+40)) {Free(debug);Wr<uint64_t>(cs,0);}  // only its own debug info
+        Wr<uint64_t>(cs+24,0);
+        c.win.sync().destroy(reinterpret_cast<void*>(cs));});
+    auto section=[](Call& c)->uint64_t {
+        const uint64_t cs=c.arg(0);
+        if(!c.win.sync().initialized(reinterpret_cast<void*>(cs))) {
+            if(Rd<int32_t>(cs+8)!=-1||Rd<int32_t>(cs+12)!=0||Rd<uint64_t>(cs+16)!=0)Stop("a critical section used before its initialization");
+            if(c.win.sync().initialize(reinterpret_cast<void*>(cs),uint32_t(Rd<uint64_t>(cs+32))))Stop("a static critical section's lock");
+        }
+        return cs;
+    };
+    auto lockCount=[](uint64_t cs){return reinterpret_cast<int32_t*>(cs+8);};
+    K("EnterCriticalSection",[section,lockCount](Call& c){
+        const uint64_t cs=section(c);const uint64_t self=c.win.threadId();
+        if(__atomic_add_fetch(lockCount(cs),1,__ATOMIC_SEQ_CST)&&Rd<uint64_t>(cs+16)==self) {
+            c.win.sync().lock(reinterpret_cast<void*>(cs));
+            Wr<int32_t>(cs+12,Rd<int32_t>(cs+12)+1);return;
+        }
+        c.win.sync().lock(reinterpret_cast<void*>(cs));
+        Wr<uint64_t>(cs+16,self);Wr<int32_t>(cs+12,1);});
+    K("LeaveCriticalSection",[section,lockCount](Call& c){
+        const uint64_t cs=section(c);
+        const int32_t recursion=Rd<int32_t>(cs+12)-1;
+        Wr<int32_t>(cs+12,recursion);
+        if(recursion>0)__atomic_sub_fetch(lockCount(cs),1,__ATOMIC_SEQ_CST);
+        else {Wr<uint64_t>(cs+16,0);__atomic_sub_fetch(lockCount(cs),1,__ATOMIC_SEQ_CST);}
+        c.win.sync().unlock(reinterpret_cast<void*>(cs));});
+    K("TryEnterCriticalSection",[section,lockCount](Call& c){
+        const uint64_t cs=section(c);const uint64_t self=c.win.threadId();
+        int32_t expected=-1;
+        if(Rd<uint64_t>(cs+16)==self) {
+            c.win.sync().lock(reinterpret_cast<void*>(cs));
+            __atomic_add_fetch(lockCount(cs),1,__ATOMIC_SEQ_CST);Wr<int32_t>(cs+12,Rd<int32_t>(cs+12)+1);c.ret(1);return;
+        }
+        if(!c.win.sync().tryLock(reinterpret_cast<void*>(cs))) {c.ret(0);return;}
+        if(!__atomic_compare_exchange_n(lockCount(cs),&expected,0,false,__ATOMIC_SEQ_CST,__ATOMIC_SEQ_CST))
+            Stop("a critical section free on the host and taken in its memory");
+        Wr<uint64_t>(cs+16,self);Wr<int32_t>(cs+12,1);c.ret(1);});
     K("InitializeConditionVariable",[](Call& c){Wr<uint64_t>(c.arg(0),0);});
     K("WakeConditionVariable",[](Call& c){c.win.sync().wake(reinterpret_cast<void*>(c.arg(0)));});
     K("WakeAllConditionVariable",[](Call& c){c.win.sync().wakeAll(reinterpret_cast<void*>(c.arg(0)));});
+    // Wine's RtlSleepConditionVariableCS: leave the section (one level), wait, enter it again (its memory with it)
     K("SleepConditionVariableCS",[](Call& c){
-        const bool ok=c.win.sync().sleep(reinterpret_cast<void*>(c.arg(0)),reinterpret_cast<void*>(c.arg(1)),uint32_t(c.arg(2)));
+        const uint64_t cs=c.arg(1);const uint64_t self=c.win.threadId();
+        auto* lockCount=reinterpret_cast<int32_t*>(cs+8);
+        const int32_t recursion=Rd<int32_t>(cs+12)-1;
+        Wr<int32_t>(cs+12,recursion);
+        if(!recursion)Wr<uint64_t>(cs+16,0);
+        __atomic_sub_fetch(lockCount,1,__ATOMIC_SEQ_CST);
+        const bool ok=c.win.sync().sleep(reinterpret_cast<void*>(c.arg(0)),reinterpret_cast<void*>(cs),uint32_t(c.arg(2)));
+        __atomic_add_fetch(lockCount,1,__ATOMIC_SEQ_CST);
+        Wr<uint64_t>(cs+16,self);Wr<int32_t>(cs+12,recursion+1);
         if(!ok)SetError(c,1460);c.ret(ok);});
-    K("CreateEventW",[](Call& c){
-        Win32Objects::Object o{Kind::Event};o.manual=c.arg(1)!=0;o.signaled=c.arg(2)!=0;
-        if(c.arg(3))Stop("a named event");c.ret(c.win.objects().add(o));});
-    K("CreateEventA",[](Call& c){
-        Win32Objects::Object o{Kind::Event};o.manual=c.arg(1)!=0;o.signaled=c.arg(2)!=0;
-        if(c.arg(3))Stop("a named event");c.ret(c.win.objects().add(o));});
-    K("CreateSemaphoreW",[](Call& c){
+    // Named objects live in the process (one MSM2 process per host process): a second create of a name opens the
+    // first object, last error ERROR_ALREADY_EXISTS (183); a new object sets last error 0 (Wine's CreateMutexExW
+    // and the others set RtlNtStatusToDosError(STATUS_SUCCESS)).
+    auto create=[](Call& c,Win32Objects::Object o,const std::u16string& name) {
+        if(name.empty()) {c.ret(c.win.objects().add(std::move(o)));return;}
+        bool existed=false;
+        c.ret(c.win.objects().addNamed(name,std::move(o),existed));
+        SetError(c,existed?183:0);
+    };
+    auto ansi=[](uint64_t p){std::u16string s;if(!p)return s;for(char ch;(ch=Rd<char>(p))!=0;++p)s+=char16_t(uint8_t(ch));return s;};
+    K("CreateEventW",[create](Call& c){
+        Win32Objects::Object o{Kind::Event};o.manual=c.arg(1)!=0;o.signaled=c.arg(2)!=0;create(c,o,WideAt(c.arg(3)));});
+    K("CreateEventA",[create,ansi](Call& c){
+        Win32Objects::Object o{Kind::Event};o.manual=c.arg(1)!=0;o.signaled=c.arg(2)!=0;create(c,o,ansi(c.arg(3)));});
+    K("CreateSemaphoreW",[create](Call& c){
         Win32Objects::Object o{Kind::Semaphore};o.count=int32_t(c.arg(1));o.maximum=int32_t(c.arg(2));
-        if(c.arg(3))Stop("a named semaphore");c.ret(c.win.objects().add(o));});
-    K("CreateMutexW",[](Call& c){
+        create(c,o,WideAt(c.arg(3)));});
+    K("CreateMutexW",[create](Call& c){
         Win32Objects::Object o{Kind::Mutex};
         if(c.arg(1)) {o.owner=c.win.threadId();o.recursion=1;}
-        if(c.arg(2))Stop("a named mutex");c.ret(c.win.objects().add(o));});
+        create(c,o,WideAt(c.arg(2)));});
     K("SetEvent",[](Call& c){c.win.objects().set(c.arg(0));c.ret(1);});
     K("ResetEvent",[](Call& c){c.win.objects().reset(c.arg(0));c.ret(1);});
     K("ReleaseSemaphore",[](Call& c){
@@ -265,250 +426,31 @@ void RegisterWin32Handlers(std::map<std::string,Win32Handler>& h) {
     K("GetProcessHeap",[](Call& c){c.ret(c.win.processHeap());});
     K("HeapAlloc",[](Call& c){
         const uint64_t p=Alloc(c.arg(2));if(p&&(c.arg(1)&8))std::memset(reinterpret_cast<void*>(p),0,c.arg(2));c.ret(p);});
+    // HeapSize / HeapReAlloc on the platform's blocks (size at -16): a new block, the old bytes copied, the old freed
+    // (HEAP_ZERO_MEMORY 8 zeroes what grows; HEAP_REALLOC_IN_PLACE_ONLY 0x10 cannot move: fails unless it shrinks)
+    K("HeapSize",[](Call& c){c.ret(c.arg(2)?Rd<uint64_t>(c.arg(2)-16):~0ull);});
+    K("HeapReAlloc",[](Call& c){
+        const uint32_t flags=uint32_t(c.arg(1));const uint64_t old=c.arg(2),bytes=c.arg(3);
+        if(!old) {SetError(c,87);c.ret(0);return;}
+        const uint64_t had=Rd<uint64_t>(old-16);
+        if(flags&0x10) {
+            if(bytes>had) {SetError(c,8);c.ret(0);return;}
+            Wr<uint64_t>(old-16,bytes);c.ret(old);return;
+        }
+        const uint64_t p=Alloc(bytes);
+        if(!p) {SetError(c,8);c.ret(0);return;}
+        std::memcpy(reinterpret_cast<void*>(p),reinterpret_cast<const void*>(old),std::min(had,bytes));
+        if((flags&8)&&bytes>had)std::memset(reinterpret_cast<void*>(p+had),0,bytes-had);
+        Free(old);c.ret(p);});
     K("HeapFree",[](Call& c){Free(c.arg(2));c.ret(1);});
     K("LocalAlloc",[](Call& c){const uint64_t p=Alloc(c.arg(1));if(p&&(c.arg(0)&0x40))std::memset(reinterpret_cast<void*>(p),0,c.arg(1));c.ret(p);});
     K("LocalFree",[](Call& c){Free(c.arg(0));c.ret(0);});
-    CRT(heap,"malloc",[](Call& c){c.ret(Alloc(c.arg(0)));});
-    CRT(heap,"calloc",[](Call& c){const uint64_t n=c.arg(0)*c.arg(1);const uint64_t p=Alloc(n);if(p)std::memset(reinterpret_cast<void*>(p),0,n);c.ret(p);});
-    CRT(heap,"free",[](Call& c){Free(c.arg(0));});
-    CRT(heap,"realloc",[](Call& c){
-        // the platform allocator keeps no sizes: the module's realloc copies the old block's bytes up to the new size
-        // (blocks only grow in place in this allocator's arena when they are the newest)
-        const uint64_t old=c.arg(0),bytes=c.arg(1);
-        if(!old) {c.ret(Alloc(bytes));return;}
-        if(!bytes) {Free(old);c.ret(0);return;}
-        const uint64_t p=Alloc(bytes);
-        std::memcpy(reinterpret_cast<void*>(p),reinterpret_cast<const void*>(old),std::min<uint64_t>(bytes,BlockBytes(old)));
-        Free(old);c.ret(p);});
-    CRT(heap,"_aligned_malloc",[](Call& c){c.ret(Alloc(c.arg(0),c.arg(1)));});
-    CRT(heap,"_aligned_free",[](Call& c){Free(c.arg(0));});
-    CRT(heap,"_callnewh",[](Call& c){c.ret(0);});
-    CRT(heap,"_set_new_mode",[](Call& c){c.ret(0);});
 
-    // ---- CRT startup and exit ----
-    CRT(runtime,"_initterm",[](Call& c){
-        for(uint64_t p=c.arg(0);p<c.arg(1);p+=8) {const uint64_t f=Rd<uint64_t>(p);if(f)c.win.callback(c.entryRsp,f,{});}});
-    CRT(runtime,"_initterm_e",[](Call& c){
-        for(uint64_t p=c.arg(0);p<c.arg(1);p+=8) {
-            const uint64_t f=Rd<uint64_t>(p);if(!f)continue;
-            const uint32_t r=uint32_t(c.win.callback(c.entryRsp,f,{}));
-            if(r) {c.ret(r);return;}
-        }
-        c.ret(0);});
-    CRT(runtime,"_initialize_onexit_table",[](Call& c){
-        const uint64_t t=c.arg(0);Wr<uint64_t>(t,0);Wr<uint64_t>(t+8,0);Wr<uint64_t>(t+16,0);c.ret(0);});
-    CRT(runtime,"_register_onexit_function",[](Call& c){
-        // the table {first, last, end} of the module: grown in host memory
-        const uint64_t t=c.arg(0);uint64_t first=Rd<uint64_t>(t),last=Rd<uint64_t>(t+8),end=Rd<uint64_t>(t+16);
-        if(last==end) {
-            const uint64_t n=first?(end-first)/8:0,grown=n?n*2:32;
-            const uint64_t p=Alloc(grown*8);
-            if(first) {std::memcpy(reinterpret_cast<void*>(p),reinterpret_cast<const void*>(first),last-first);Free(first);}
-            last=p+(last-first);first=p;end=p+grown*8;
-        }
-        Wr<uint64_t>(last,c.arg(1));Wr<uint64_t>(t,first);Wr<uint64_t>(t+8,last+8);Wr<uint64_t>(t+16,end);c.ret(0);});
-    CRT(runtime,"_execute_onexit_table",[](Call& c){
-        const uint64_t t=c.arg(0);const uint64_t first=Rd<uint64_t>(t),last=Rd<uint64_t>(t+8);
-        Wr<uint64_t>(t,0);Wr<uint64_t>(t+8,0);Wr<uint64_t>(t+16,0);
-        for(uint64_t p=last;p>first;) {p-=8;const uint64_t f=Rd<uint64_t>(p);if(f)c.win.callback(c.entryRsp,f,{});}
-        Free(first);c.ret(0);});
-    CRT(runtime,"_crt_atexit",[](Call& c){std::lock_guard<std::mutex> l(TheCrt().mutex);TheCrt().atexit.push_back(c.arg(0));c.ret(0);});
-    CRT(runtime,"_register_thread_local_exe_atexit_callback",[](Call& c){(void)c;});
-    CRT(runtime,"_set_app_type",[](Call& c){(void)c;});
-    CRT(runtime,"__setusermatherr",[](Call& c){(void)c;});
-    CRT(runtime,"_configthreadlocale",[](Call& c){c.ret(2);});
-    CRT(runtime,"_seh_filter_exe",[](Call& c){c.ret(0);});
-    CRT(runtime,"_set_invalid_parameter_handler",[](Call& c){c.ret(0);});
-    CRT(runtime,"__p___argc",[](Call& c){
-        Crt& crt=TheCrt();std::lock_guard<std::mutex> l(crt.mutex);
-        if(!crt.argcCell) {crt.argcCell=Alloc(8);Wr<int32_t>(crt.argcCell,crt.argc);}
-        c.ret(crt.argcCell);});
-    CRT(runtime,"_get_wide_winmain_command_line",[](Call& c){
-        // the command line after the program name (CRT rules: the first word, quoted or not, and the blanks after)
-        Crt& crt=TheCrt();std::lock_guard<std::mutex> l(crt.mutex);
-        if(!crt.winmainCell) {
-            const std::u16string& line=c.win.commandLine();size_t i=0;bool quoted=false;
-            for(;i<line.size();++i) {if(line[i]==u'"')quoted=!quoted;else if(!quoted&&(line[i]==u' '||line[i]==u'\t'))break;}
-            while(i<line.size()&&(line[i]==u' '||line[i]==u'\t'))++i;
-            const std::u16string rest=line.substr(i);
-            crt.winmainCell=Alloc(2*(rest.size()+1));
-            for(size_t k=0;k<rest.size();++k)Wr<char16_t>(crt.winmainCell+2*k,rest[k]);Wr<char16_t>(crt.winmainCell+2*rest.size(),0);
-        }
-        c.ret(crt.winmainCell);});
-    CRT(runtime,"_cexit",[](Call& c){
-        std::vector<uint64_t> fs;{std::lock_guard<std::mutex> l(TheCrt().mutex);fs.swap(TheCrt().atexit);}
-        for(auto it=fs.rbegin();it!=fs.rend();++it)c.win.callback(c.entryRsp,*it,{});});
-    CRT(runtime,"exit",[](Call& c){Stop("exit("+std::to_string(int32_t(c.arg(0)))+")");});
-    CRT(runtime,"_exit",[](Call& c){Stop("_exit("+std::to_string(int32_t(c.arg(0)))+")");});
-    CRT(runtime,"terminate",[](Call&){Stop("terminate()");});
-    CRT(runtime,"abort",[](Call&){Stop("abort()");});
-    CRT(runtime,"_invalid_parameter_noinfo_noreturn",[](Call&){Stop("_invalid_parameter_noinfo_noreturn()");});
-    CRT(runtime,"__fpe_flt_rounds",[](Call& c){c.ret(1);});
     K("SetUnhandledExceptionFilter",[](Call& c){c.ret(0);});
     K("SetErrorMode",[](Call& c){c.ret(0);});
     K("GetErrorMode",[](Call& c){c.ret(0);});
 
-    // ---- strings ----
-    K("MultiByteToWideChar",[](Call& c){
-        const uint32_t page=uint32_t(c.arg(0));
-        if(page!=65001&&page!=0&&page!=3)Stop("MultiByteToWideChar code page "+std::to_string(page));
-        const uint64_t src=c.arg(2);int32_t n=int32_t(c.arg(3));
-        std::string in=n<0?NarrowAt(src)+std::string(1,'\0'):std::string(reinterpret_cast<const char*>(src),size_t(n));
-        std::u16string out;
-        for(size_t i=0;i<in.size();) {
-            uint8_t b=uint8_t(in[i]);uint32_t cp;int len;
-            if(b<0x80) {cp=b;len=1;}else if((b>>5)==6) {cp=b&0x1f;len=2;}else if((b>>4)==14) {cp=b&0xf;len=3;}else {cp=b&7;len=4;}
-            for(int k=1;k<len&&i+k<in.size();++k)cp=(cp<<6)|(uint8_t(in[i+k])&0x3f);
-            i+=size_t(len);
-            if(cp>=0x10000) {cp-=0x10000;out+=char16_t(0xd800+(cp>>10));out+=char16_t(0xdc00+(cp&0x3ff));}else out+=char16_t(cp);
-        }
-        const int32_t cap=int32_t(c.arg(5));
-        if(cap==0) {c.ret(uint32_t(out.size()));return;}
-        if(int32_t(out.size())>cap) {SetError(c,122);c.ret(0);return;}
-        for(size_t i=0;i<out.size();++i)Wr<char16_t>(c.arg(4)+2*i,out[i]);
-        c.ret(uint32_t(out.size()));});
-    K("WideCharToMultiByte",[](Call& c){
-        const uint32_t page=uint32_t(c.arg(0));
-        if(page!=65001&&page!=0&&page!=3)Stop("WideCharToMultiByte code page "+std::to_string(page));
-        const uint64_t src=c.arg(2);int32_t n=int32_t(c.arg(3));
-        std::u16string in;
-        if(n<0) {in=WideAt(src);in.push_back(0);} else for(int32_t i=0;i<n;++i)in+=Rd<char16_t>(src+2*uint64_t(i));
-        std::string out=Utf8(in);
-        if(n<0&&!in.empty()&&out.empty())out.push_back(0);
-        const int32_t cap=int32_t(c.arg(5));
-        if(cap==0) {c.ret(uint32_t(out.size()));return;}
-        if(int32_t(out.size())>cap) {SetError(c,122);c.ret(0);return;}
-        std::memcpy(reinterpret_cast<void*>(c.arg(4)),out.data(),out.size());
-        if(c.arg(7))Wr<int32_t>(c.arg(7),0);
-        c.ret(uint32_t(out.size()));});
-    CRT(str,"strnlen",[](Call& c){c.ret(strnlen(reinterpret_cast<const char*>(c.arg(0)),c.arg(1)));});
-    CRT(str,"wcsnlen",[](Call& c){uint64_t n=0;while(n<c.arg(1)&&Rd<char16_t>(c.arg(0)+2*n))++n;c.ret(n);});
-    CRT(str,"strncmp",[](Call& c){c.ret(uint32_t(std::strncmp(reinterpret_cast<const char*>(c.arg(0)),reinterpret_cast<const char*>(c.arg(1)),c.arg(2))));});
-    CRT(str,"isdigit",[](Call& c){const int v=int(c.arg(0));c.ret(v>='0'&&v<='9'?4:0);});
-    CRT(str,"isspace",[](Call& c){const int v=int(c.arg(0));c.ret((v==' '||(v>=9&&v<=13))?8:0);});
-    CRT(str,"strncpy_s",[](Call& c){
-        // (dest, size, src, count): copy min(count, strlen) bytes; _TRUNCATE (-1) truncates; errors return EINVAL/ERANGE
-        const uint64_t d=c.arg(0),size=c.arg(1),s=c.arg(2),count=c.arg(3);
-        if(!d||!size) {c.ret(22);return;}
-        if(!s) {Wr<char>(d,0);c.ret(22);return;}
-        const uint64_t len=strnlen(reinterpret_cast<const char*>(s),count==~0ull?size:count);
-        if(count==~0ull&&len>=size) {std::memcpy(reinterpret_cast<void*>(d),reinterpret_cast<const void*>(s),size-1);Wr<char>(d+size-1,0);c.ret(80);return;}
-        if(len>=size) {Wr<char>(d,0);c.ret(34);return;}
-        std::memcpy(reinterpret_cast<void*>(d),reinterpret_cast<const void*>(s),len);Wr<char>(d+len,0);c.ret(0);});
-    CRT(str,"wcsncpy_s",[](Call& c){
-        const uint64_t d=c.arg(0),size=c.arg(1),s=c.arg(2),count=c.arg(3);
-        if(!d||!size) {c.ret(22);return;}
-        if(!s) {Wr<char16_t>(d,0);c.ret(22);return;}
-        const uint64_t limit=count==~0ull?size:count;uint64_t len=0;while(len<limit&&Rd<char16_t>(s+2*len))++len;
-        if(count==~0ull&&len>=size) {std::memcpy(reinterpret_cast<void*>(d),reinterpret_cast<const void*>(s),2*(size-1));Wr<char16_t>(d+2*(size-1),0);c.ret(80);return;}
-        if(len>=size) {Wr<char16_t>(d,0);c.ret(34);return;}
-        std::memcpy(reinterpret_cast<void*>(d),reinterpret_cast<const void*>(s),2*len);Wr<char16_t>(d+2*len,0);c.ret(0);});
-    CRT(str,"wcsncpy",[](Call& c){
-        const uint64_t d=c.arg(0),s=c.arg(1),n=c.arg(2);uint64_t i=0;
-        for(;i<n&&Rd<char16_t>(s+2*i);++i)Wr<char16_t>(d+2*i,Rd<char16_t>(s+2*i));
-        for(;i<n;++i)Wr<char16_t>(d+2*i,0);c.ret(d);});
-    CRT(str,"strcat_s",[](Call& c){
-        const uint64_t d=c.arg(0),size=c.arg(1),s=c.arg(2);
-        const uint64_t at=strnlen(reinterpret_cast<const char*>(d),size),len=std::strlen(reinterpret_cast<const char*>(s));
-        if(at==size||at+len>=size) {if(d&&size)Wr<char>(d,0);c.ret(34);return;}
-        std::memcpy(reinterpret_cast<void*>(d+at),reinterpret_cast<const void*>(s),len+1);c.ret(0);});
-    CRT(str,"strncat_s",[](Call& c){
-        const uint64_t d=c.arg(0),size=c.arg(1),s=c.arg(2),count=c.arg(3);
-        const uint64_t at=strnlen(reinterpret_cast<const char*>(d),size);
-        uint64_t len=strnlen(reinterpret_cast<const char*>(s),count==~0ull?~0ull:count);
-        if(at==size) {Wr<char>(d,0);c.ret(22);return;}
-        if(at+len>=size) {
-            if(count==~0ull) {len=size-1-at;std::memcpy(reinterpret_cast<void*>(d+at),reinterpret_cast<const void*>(s),len);Wr<char>(d+at+len,0);c.ret(80);return;}
-            Wr<char>(d,0);c.ret(34);return;
-        }
-        std::memcpy(reinterpret_cast<void*>(d+at),reinterpret_cast<const void*>(s),len);Wr<char>(d+at+len,0);c.ret(0);});
-    auto wlen=[](uint64_t p,uint64_t max){uint64_t n=0;while(n<max&&Rd<char16_t>(p+2*n))++n;return n;};
-    CRT(str,"wcscat_s",[wlen](Call& c){
-        const uint64_t d=c.arg(0),size=c.arg(1),s=c.arg(2);
-        const uint64_t at=wlen(d,size),len=wlen(s,~0ull);
-        if(at==size||at+len>=size) {if(d&&size)Wr<char16_t>(d,0);c.ret(34);return;}
-        std::memcpy(reinterpret_cast<void*>(d+2*at),reinterpret_cast<const void*>(s),2*(len+1));c.ret(0);});
-    CRT(str,"wcsncat_s",[wlen](Call& c){
-        const uint64_t d=c.arg(0),size=c.arg(1),s=c.arg(2),count=c.arg(3);
-        const uint64_t at=wlen(d,size);uint64_t len=wlen(s,count==~0ull?~0ull:count);
-        if(at==size) {Wr<char16_t>(d,0);c.ret(22);return;}
-        if(at+len>=size) {
-            if(count==~0ull) {len=size-1-at;std::memcpy(reinterpret_cast<void*>(d+2*at),reinterpret_cast<const void*>(s),2*len);Wr<char16_t>(d+2*(at+len),0);c.ret(80);return;}
-            Wr<char16_t>(d,0);c.ret(34);return;
-        }
-        std::memcpy(reinterpret_cast<void*>(d+2*at),reinterpret_cast<const void*>(s),2*len);Wr<char16_t>(d+2*(at+len),0);c.ret(0);});
-    CRT(vcr,"memchr",[](Call& c){c.ret(uint64_t(uintptr_t(std::memchr(reinterpret_cast<const void*>(c.arg(0)),int(c.arg(1)&0xff),c.arg(2)))));});
-    CRT(vcr,"memcmp",[](Call& c){const int r=std::memcmp(reinterpret_cast<const void*>(c.arg(0)),reinterpret_cast<const void*>(c.arg(1)),c.arg(2));c.ret(uint32_t(r<0?-1:r>0?1:0));});
-    CRT(vcr,"strchr",[](Call& c){c.ret(uint64_t(uintptr_t(std::strchr(reinterpret_cast<const char*>(c.arg(0)),int(c.arg(1)&0xff)))));});
-    CRT(vcr,"strrchr",[](Call& c){c.ret(uint64_t(uintptr_t(std::strrchr(reinterpret_cast<const char*>(c.arg(0)),int(c.arg(1)&0xff)))));});
-    CRT(vcr,"wcsstr",[](Call& c){
-        const std::u16string h=WideAt(c.arg(0)),n=WideAt(c.arg(1));const size_t at=h.find(n);
-        c.ret(at==std::u16string::npos?0:c.arg(0)+2*at);});
-    CRT(conv,"atoi",[](Call& c){c.ret(uint32_t(std::atoi(reinterpret_cast<const char*>(c.arg(0)))));});
-    CRT(conv,"atof",[](Call& c){c.retDouble(std::atof(reinterpret_cast<const char*>(c.arg(0))));});
-    CRT(conv,"strtod",[](Call& c){char* e;const double v=std::strtod(reinterpret_cast<const char*>(c.arg(0)),&e);if(c.arg(1))Wr<uint64_t>(c.arg(1),uint64_t(uintptr_t(e)));c.retDouble(v);});
-    CRT(conv,"strtoul",[](Call& c){char* e;const unsigned long v=std::strtoul(reinterpret_cast<const char*>(c.arg(0)),&e,int(c.arg(2)));if(c.arg(1))Wr<uint64_t>(c.arg(1),uint64_t(uintptr_t(e)));c.ret(uint32_t(v>0xffffffffull?0xffffffffull:v));});
-    CRT(conv,"_strtoi64",[](Call& c){char* e;const long long v=std::strtoll(reinterpret_cast<const char*>(c.arg(0)),&e,int(c.arg(2)));if(c.arg(1))Wr<uint64_t>(c.arg(1),uint64_t(uintptr_t(e)));c.ret(uint64_t(v));});
-    CRT(conv,"_strtoui64",[](Call& c){char* e;const unsigned long long v=std::strtoull(reinterpret_cast<const char*>(c.arg(0)),&e,int(c.arg(2)));if(c.arg(1))Wr<uint64_t>(c.arg(1),uint64_t(uintptr_t(e)));c.ret(v);});
-    CRT(math,"roundf",[](Call& c){c.retFloat(std::round(c.argFloat(0)));});
-    CRT(math,"round",[](Call& c){c.retDouble(std::round(c.argDouble(0)));});
-    CRT(math,"sqrt",[](Call& c){c.retDouble(std::sqrt(c.argDouble(0)));});
-    CRT(math,"fmaxf",[](Call& c){c.retFloat(std::fmax(c.argFloat(0),c.argFloat(1)));});
-
-    CRT(stdio,"_set_fmode",[](Call& c){c.ret(0);});
-    CRT(stdio,"__p__commode",[](Call& c){static uint64_t commode=0;static std::once_flag once;std::call_once(once,[]{commode=Alloc(4);});c.ret(commode);});
-    CRT(runtime,"_configure_wide_argv",[](Call& c){
-        // argv as the CRT parses the command line (Windows rules: quotes, backslashes before quotes)
-        Crt& crt=TheCrt();std::lock_guard<std::mutex> l(crt.mutex);
-        if(!crt.wargv.empty()) {c.ret(0);return;}
-        const std::u16string& line=c.win.commandLine();
-        std::u16string cur;bool quoted=false,any=false;size_t slashes=0;
-        auto flush=[&]{crt.wargs.push_back(cur);cur.clear();any=false;};
-        for(size_t i=0;i<line.size();++i) {
-            const char16_t ch=line[i];
-            if(ch==u'\\') {++slashes;continue;}
-            if(ch==u'"') {
-                cur.append(slashes/2,u'\\');
-                if(slashes%2)cur+=u'"';else quoted=!quoted;
-                slashes=0;any=true;continue;
-            }
-            cur.append(slashes,u'\\');slashes=0;
-            if(!quoted&&(ch==u' '||ch==u'\t')) {if(any||!cur.empty())flush();continue;}
-            cur+=ch;any=true;
-        }
-        cur.append(slashes,u'\\');
-        if(any||!cur.empty())flush();
-        for(auto& a:crt.wargs) {
-            const uint64_t p=Alloc(2*(a.size()+1));
-            for(size_t i=0;i<a.size();++i)Wr<char16_t>(p+2*i,a[i]);Wr<char16_t>(p+2*a.size(),0);
-            crt.wargv.push_back(p);
-        }
-        crt.wargv.push_back(0);crt.argc=int32_t(crt.wargs.size());
-        crt.wargvArray=Alloc(8*crt.wargv.size());
-        for(size_t i=0;i<crt.wargv.size();++i)Wr<uint64_t>(crt.wargvArray+8*i,crt.wargv[i]);
-        c.ret(0);});
-    CRT(runtime,"__p___wargv",[](Call& c){
-        Crt& crt=TheCrt();std::lock_guard<std::mutex> l(crt.mutex);
-        if(!crt.wargvCell) {crt.wargvCell=Alloc(8);Wr<uint64_t>(crt.wargvCell,crt.wargvArray);}
-        c.ret(crt.wargvCell);});
-    CRT(runtime,"_initialize_wide_environment",[](Call& c){c.ret(0);});
-    CRT(runtime,"_get_initial_wide_environment",[](Call& c){static uint64_t empty=0;static std::once_flag once;std::call_once(once,[]{empty=Alloc(8);});c.ret(empty);});
-    CRT(runtime,"_errno",[](Call& c){thread_local uint64_t cell=0;if(!cell)cell=Alloc(4);c.ret(cell);});
-    CRT(runtime,"_set_purecall_handler",[](Call& c){c.ret(0);});
-    h["vcruntime140.dll!_set_purecall_handler"]=[](Call& c){c.ret(0);};
-    CRT(runtime,"set_terminate",[](Call& c){c.ret(0);});
-    CRT("api-ms-win-crt-locale-l1-1-0.dll","_configthreadlocale",[](Call& c){c.ret(2);});
-    CRT("api-ms-win-crt-math-l1-1-0.dll","__setusermatherr",[](Call& c){(void)c;});
-    // ---- stdio ----
-    CRT(stdio,"__acrt_iob_func",[](Call& c){
-        static uint64_t iob=0;static std::once_flag once;std::call_once(once,[]{iob=Alloc(3*0x58);});
-        c.ret(iob+0x58*(c.arg(0)%3));});
-    CRT(stdio,"setvbuf",[](Call& c){c.ret(0);});
-    CRT(stdio,"fflush",[](Call& c){c.ret(0);});
-
     // ---- environment ----
-    K("GetEnvironmentVariableW",[](Call& c){SetError(c,203);c.ret(0);});
-    CRT("api-ms-win-crt-environment-l1-1-0.dll","getenv",[](Call& c){c.ret(0);});
     K("OutputDebugStringA",[](Call& c){std::fprintf(stderr,"[debug] %s",NarrowAt(c.arg(0)).c_str());});
     K("OutputDebugStringW",[](Call& c){std::fprintf(stderr,"[debug] %s",Utf8(WideAt(c.arg(0))).c_str());});
 }

@@ -4,6 +4,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
+#include <stdexcept>
 #include <unistd.h>
 #include <unordered_map>
 
@@ -12,6 +13,7 @@ struct Win32Objects::Impl {
     std::mutex mutex;
     std::condition_variable changed;
     std::unordered_map<uint64_t,std::shared_ptr<Object>> objects;
+    std::unordered_map<std::u16string,std::weak_ptr<Object>> named;
     uint64_t next=0x100;
     bool ready(Object& o,uint32_t thread) {
         switch(o.kind) {
@@ -35,10 +37,28 @@ uint64_t Win32Objects::add(Object o) {
     impl_->objects.emplace(h,std::make_shared<Object>(std::move(o)));
     return h;
 }
+uint64_t Win32Objects::addNamed(const std::u16string& name,Object o,bool& existed) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    std::shared_ptr<Object> object=impl_->named[name].lock();
+    existed=object!=nullptr;
+    if(existed&&object->kind!=o.kind)throw std::runtime_error("MSM2 program: a named object of another kind");
+    if(!existed) {object=std::make_shared<Object>(std::move(o));impl_->named[name]=object;}
+    const uint64_t h=impl_->next;impl_->next+=4;
+    impl_->objects.emplace(h,std::move(object));
+    return h;
+}
 std::shared_ptr<Win32Objects::Object> Win32Objects::get(uint64_t h) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     auto it=impl_->objects.find(h);
     return it==impl_->objects.end()?nullptr:it->second;
+}
+uint64_t Win32Objects::duplicate(uint64_t h) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    auto it=impl_->objects.find(h);
+    if(it==impl_->objects.end())return 0;
+    const uint64_t d=impl_->next;impl_->next+=4;
+    impl_->objects.emplace(d,it->second);
+    return d;
 }
 bool Win32Objects::close(uint64_t h) {
     std::lock_guard<std::mutex> lock(impl_->mutex);

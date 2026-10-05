@@ -14,7 +14,7 @@ mkdir -p "$out"
 python3 "$here/re/data_roots.py" > "$out/roots.txt"
 python3 "$here/re/lift_msm2.py" 0x5067fd4 programEntry '->eax' --follow --open-sites --lift-taken --import-host \
   --gs 'liftTeb()' --rdata-global --vtables-global --rsp-arg --root 0x5067b14 --roots-file "$out/roots.txt" \
-  --dispatch-fallback 'liftForeign(c, site, target)' --jobs "$(nproc)" > "$out/program.inc.tmp"
+  --dispatch-fallback 'liftForeign(c, site, target)' --jobs "$(nproc)" --hook-bits > "$out/program.inc.tmp"
 mv "$out/program.inc.tmp" "$out/program.inc"
 python3 "$here/re/split_lift.py" "$out/program.inc" "$out" "$parts"
 # The rdtsc instructions (oracles running the exe's own code trap them to answer as the translation does).

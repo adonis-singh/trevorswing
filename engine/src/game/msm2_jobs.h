@@ -27,8 +27,6 @@ public:
     ~Msm2Jobs();  // 2a6e690 after a started scheduler: workers stop and are waited for
     Msm2Jobs(const Msm2Jobs&)=delete;
     Msm2Jobs& operator=(const Msm2Jobs&)=delete;
-    // 3175880 (Nixxes platform init, from WinMain) runs 31f35e0 at 31758b8, before it creates the logger c1c4938.
-    void detectCpu();
     // 2a6bcd0's order: InitAllocator 2af3fa0, then these two on the main thread, before FileSystem 2a418d0.
     bool initializeTopology();   //2a6ded0 (31f35e0 inside)
     bool initializeScheduler();  //2a6cef0(Engine.JobBatchMax c142bd8): two queues of workers, main thread priority
@@ -50,4 +48,7 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
+// 31f35e0 on this host's processor answers into the module's CpuInfo c1c4b60: 3175880 (Nixxes platform init, from
+// WinMain) runs it at 31758b8, before it creates the logger c1c4938 (a message there would be a native null call).
+void DetectHostCpu(Msm2SettingsHost&);
 }  // namespace tse

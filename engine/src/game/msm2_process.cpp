@@ -1,4 +1,5 @@
 #include "msm2_process.h"
+#include "msm2_host_cpu.h"
 #include "tse/platform_sync.h"
 #include <atomic>
 #include <cerrno>
@@ -64,6 +65,8 @@ Msm2Process::Msm2Process(const std::string& gameDir,Options options)
     peb_=allocate(0x1000,0x1000);
     Write<uint64_t>(peb_+0x10,base);                                       // ImageBaseAddress
     Write<uint32_t>(peb_+0x118,10);Write<uint32_t>(peb_+0x11c,0);Write<uint16_t>(peb_+0x120,19045);Write<uint32_t>(peb_+0x128,2);
+    // ProcessHeap (Wine's headers read it inline for GetProcessHeap), OSPlatformId, NumberOfProcessors
+    Write<uint64_t>(peb_+0x30,kProcessHeap);Write<uint32_t>(peb_+0x124,2);Write<uint32_t>(peb_+0xb8,HostProcessorCount());
 }
 Msm2Process::~Msm2Process()=default;
 

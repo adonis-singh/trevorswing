@@ -83,11 +83,39 @@ void RegisterWin32Files(std::map<std::string,Win32Handler>& h) {
     K("SetFilePointerEx",[](Win32Call& c){
         auto o=c.win.objects().get(c.arg(0));
         if(!o||o->kind!=Kind::File) {c.win.setLastError(6);c.ret(0);return;}
-        const int whence=c.arg(2)==0?SEEK_SET:c.arg(2)==1?SEEK_CUR:SEEK_END;
+        // (handle, distance, new position*, method)
+        const int whence=c.arg(3)==0?SEEK_SET:c.arg(3)==1?SEEK_CUR:SEEK_END;
         const off_t at=lseek(o->fd,off_t(int64_t(c.arg(1))),whence);
         if(at<0) {c.win.setLastError(131);c.ret(0);return;}
-        if(c.arg(3))Wr<int64_t>(c.arg(3),int64_t(at));
+        if(c.arg(2))Wr<int64_t>(c.arg(2),int64_t(at));
         c.ret(1);});
+    // The current directory: the module's directory (the shipped game is started from its install directory).
+    K("GetCurrentDirectoryW",[](Win32Call& c){
+        const std::u16string dir=c.win.moduleDirectory();
+        const uint64_t size=uint32_t(c.arg(0)),out=c.arg(1);
+        if(dir.size()+1>size) {c.ret(dir.size()+1);return;}
+        for(size_t i=0;i<dir.size();++i)Wr<char16_t>(out+2*i,dir[i]);
+        Wr<char16_t>(out+2*dir.size(),0);
+        c.ret(dir.size());});
+    // SHCreateDirectoryExW(hwnd, path, security) as Wine's shell32: the directory, then its missing parents when it
+    // failed for another reason than existing; returns the error (0, 183 when it exists), which is also last error.
+    h["shell32.dll!SHCreateDirectoryExW"]=[](Win32Call& c){
+        const std::u16string windows=WideAt(c.arg(1));
+        if(windows.size()<3||windows[1]!=u':'||windows[2]!=u'\\') {c.win.setLastError(161);c.ret(161);return;}
+        const std::string path=c.win.hostPath(windows);
+        struct stat existing;
+        // the install stays as it is: a directory that exists there is answered (183) without a write
+        if(c.win.isInstallPath(path)&&(stat(path.c_str(),&existing)||!S_ISDIR(existing.st_mode)))
+            Stop("a directory created in the install: "+path);
+        auto make=[](const std::string& p)->uint32_t {return ::mkdir(p.c_str(),0777)?Win32Error(errno):0;};
+        uint32_t r=make(path);
+        if(r==80)r=183;
+        if(r&&r!=183) {
+            for(size_t at=path.find('/',1);at!=std::string::npos;at=path.find('/',at+1))::mkdir(path.substr(0,at).c_str(),0777);
+            r=make(path);
+            if(r==80)r=183;
+        }
+        c.win.setLastError(r);c.ret(r);};
     K("GetFileSizeEx",[](Win32Call& c){
         auto o=c.win.objects().get(c.arg(0));
         if(!o||o->kind!=Kind::File) {c.win.setLastError(6);c.ret(0);return;}

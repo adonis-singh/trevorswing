@@ -1,4 +1,6 @@
+#include <cstdio>
 #include "win32.h"
+#include "../game/msm2_io_system.h"
 #include "../game/msm2_process.h"
 #include "tse/platform_sync.h"
 #include <algorithm>
@@ -9,9 +11,11 @@
 #include <condition_variable>
 #include <cpuid.h>
 #include <csignal>
+#include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
 #include <mutex>
+#include <set>
 #include <stdexcept>
 #include <sys/mman.h>
 #include <sys/syscall.h>
@@ -62,11 +66,16 @@ struct Msm2Win32::Impl {
     uint32_t entry=0;
     Win32Objects objects;
     std::string driveRoot,installDir;
+    Win32Registry* registry=nullptr;
     std::atomic<uint64_t> tsc{0x100000000ull},clock{0};
     std::string stopAt;
     std::function<void()> atStop;
     std::mutex logMutex;
     std::vector<std::string> log;
+    std::unique_ptr<Msm2IoSystem> storage;  // Nixxes' DirectStorage layer (its hooks)
+    std::vector<std::unique_ptr<Msm2Win32::PeModule>> modules;  // DLLs loaded as Windows code (win32_dll.cpp)
+    std::set<std::string> moduleExports;  // "dll!name" of the exe's imports from them
+    std::string handlerName(const std::string& name);
 
     Impl(Msm2Win32& w,Msm2Process& p,PlatformSync& s,Options o)
         :owner(w),process(p),sync(s),options(o),base(uint64_t(uintptr_t(p.image().base()))) {
@@ -107,7 +116,12 @@ struct Msm2Win32::Impl {
         RegisterWin32Modules(handlers);
         RegisterWin32System(handlers);
         RegisterWin32User(handlers);
-        RegisterWin32CrtInline(handlers);
+        RegisterWin32Locale(handlers);
+        RegisterWin32Registry(handlers);
+        RegisterWin32BCrypt(handlers);
+        RegisterWin32Steam(handlers);
+        RegisterWin32Environment(handlers);
+        RegisterWin32Version(handlers);
         for(auto& [slot,name]:imports) {auto it=handlers.find(name);if(it!=handlers.end())bySlot.emplace(slot,&it->second);}
         // The loader binds every import: the IAT holds the platform's thunk for it (code that copies an import's
         // address and calls it later reaches the same handler).
@@ -158,7 +172,8 @@ struct Msm2Win32::Impl {
         if(syscall(SYS_arch_prctl,ARCH_SET_GS,t.teb))Stop("arch_prctl ARCH_SET_GS");
     }
     void record(const std::string& name,msm2::lifted::Cpu& c,uint64_t entryRsp) {
-        if(!options.record||Win32InlineCrt(name))return;
+        // calls of a loaded DLL's exports are module code, as when run natively (no platform call)
+        if(!options.record||moduleExports.count(name))return;
         char line[256];
         std::snprintf(line,sizeof line,"%s %llx %llx %llx %llx",name.c_str(),(unsigned long long)c.g[1],
                       (unsigned long long)c.g[2],(unsigned long long)c.g[8],(unsigned long long)c.g[9]);
@@ -166,11 +181,17 @@ struct Msm2Win32::Impl {
         std::lock_guard<std::mutex> lock(logMutex);
         log.push_back(line);
     }
+    const bool trace=std::getenv("TSE_MSM2_TRACE")!=nullptr;  // every platform call to stderr
     void dispatch(const std::string& name,Win32Handler& h,msm2::lifted::Cpu& c,uint64_t entryRsp) {
         record(name,c,entryRsp);
+        if(trace)
+            std::fprintf(stderr,"[msm2] %s(%llx, %llx, %llx, %llx) <- %llx\n",name.c_str(),(unsigned long long)c.g[1],
+                (unsigned long long)c.g[2],(unsigned long long)c.g[8],(unsigned long long)c.g[9],
+                (unsigned long long)(Read<uint64_t>(reinterpret_cast<const void*>(entryRsp))-base));
         if(!stopAt.empty()&&name==stopAt)atStop();
         Win32Call call{c,entryRsp,owner};
         h(call);
+        if(trace)std::fprintf(stderr,"[msm2]   = %llx\n",(unsigned long long)c.g[0]);
     }
 };
 
@@ -196,6 +217,8 @@ extern "C" uint64_t tse_native_thunk(uint32_t index,uint8_t* regs,uint64_t entry
     msm2::lifted::Cpu c{};
     for(int i=0;i<16;++i)c.g[i]=Read<uint64_t>(regs+8*i);
     for(int i=0;i<6;++i)c.x[i]=simd::loadu_ps(reinterpret_cast<const float*>(regs+128+16*i));
+    // xmm6..xmm15: native_entry.S's save area, 160 bytes below the block
+    for(int i=6;i<16;++i)c.x[i]=simd::loadu_ps(reinterpret_cast<const float*>(regs-160+16*(i-6)));
     c.g[4]=entryRsp;
     w.callThunk(index,c,entryRsp);
     // back to the caller: the volatile registers as the handler leaves them in the register file, as the
@@ -228,15 +251,113 @@ void Win32Call::retDouble(double v) {alignas(16) double d[2]={v,0};c.x[0]=simd::
 Msm2Win32::Msm2Win32(Msm2Process& process,PlatformSync& sync,std::string modulePath,std::u16string commandLine,Options options)
     :image_(process.image()),modulePath_(std::move(modulePath)),commandLine_(std::move(commandLine)),
      impl_(std::make_unique<Impl>(*this,process,sync,options)) {
-    msm2::lifted::Bind(*this,impl_->base);
+    msm2::lifted::Program().Bind(*this,impl_->base);
     BindWin32Heap(*this);
+    impl_->storage=std::make_unique<Msm2IoSystem>();
+    RegisterNxStorage(*this,*impl_->storage);
+    // Wine's builtin C and C++ runtime (as the shipped game loads it under GE-Proton), translated, in dependency
+    // order; $TSE_MSM2_MODULE_LIBS overrides the directory of the translations (lib<name>lifted.so).
+    const char* libs=std::getenv("TSE_MSM2_MODULE_LIBS");
+    for(const char* dll:{"ucrtbase","vcruntime140","msvcp140","cfgmgr32","setupapi"})
+        loadPeModule(std::string(dll)+".dll",std::string(TSE_WINE_DLL_DIR)+"/"+dll+".dll",
+                     std::string(libs?libs:TSE_MSM2_MODULE_LIBS)+"/lib"+dll+"lifted.so");
+}
+
+// An import "dll!name" as the loader binds it: a loaded module's export (its forwarder followed; the
+// api-ms-win-crt-* sets are ucrtbase's), else the platform's thunk.
+uint64_t Msm2Win32::bindImport(const std::string& name) {
+    const size_t bang=name.find('!');
+    std::string dll=name.substr(0,bang);
+    const std::string symbol=name.substr(bang+1);
+    if(dll.rfind("api-ms-win-crt-",0)==0&&peModule("ucrtbase.dll"))dll="ucrtbase.dll";
+    if(PeModule* m=peModule(dll)) {
+        auto f=m->forwards.find(symbol);
+        if(f!=m->forwards.end())return bindImport(f->second);
+        const uint64_t address=m->exportAddress(symbol);
+        if(!address)Stop("the import "+name+": "+dll+" does not export it");
+        return address;
+    }
+    return thunk(impl_->handlerName(name));
+}
+
+Msm2Win32::PeModule& Msm2Win32::addPeModule(std::unique_ptr<PeModule> module) {
+    PeModule& m=*module;
+    impl_->modules.push_back(std::move(module));
+    // each export: a handler running the translation there on the caller's register file (entry stack = its
+    // return address slot), under the module's name and, for ucrtbase, under every api-ms-win-crt-* name the exe
+    // imports it by
+    for(auto& [symbol,rva]:m.exports) {
+        const uint32_t at=rva;
+        impl_->handlers[m.name+"!"+symbol]=[&m,at](Win32Call& c) {
+            const uint64_t saved=c.c.g[4];
+            c.c.g[4]=c.entryRsp;
+            m.library->Call(c.c,at);
+            c.c.g[4]=saved;
+        };
+        impl_->moduleExports.insert(m.name+"!"+symbol);
+    }
+    // each forwarder: the handler of what it forwards to (a module loaded before it, or the platform's)
+    for(auto& [symbol,target]:m.forwards) {
+        auto h=impl_->handlers.find(target);
+        if(h==impl_->handlers.end())continue;  // a call of it stops as an import without a handler
+        impl_->handlers[m.name+"!"+symbol]=h->second;
+        if(impl_->moduleExports.count(target))impl_->moduleExports.insert(m.name+"!"+symbol);
+    }
+    // the exe's imports of it: their addresses in its import table (data exports are read there), their calls the
+    // export's handler
+    for(auto& [slot,name]:impl_->imports) {
+        const size_t bang=name.find('!');
+        const std::string dll=name.substr(0,bang),symbol=name.substr(bang+1);
+        const bool crt=dll.rfind("api-ms-win-crt-",0)==0&&m.name=="ucrtbase.dll";
+        if(dll!=m.name&&!crt)continue;
+        if(!m.exports.count(symbol)&&!m.forwards.count(symbol))Stop("the exe's import "+name+": "+m.name+" does not export it");
+        Write<uint64_t>(image_.base()+slot,bindImport(name));
+        impl_->handlers[name]=impl_->handlers.at(m.name+"!"+symbol);
+        impl_->bySlot[slot]=&impl_->handlers[name];
+        impl_->moduleExports.insert(name);
+    }
+    return m;
+}
+Msm2Win32::PeModule* Msm2Win32::peModule(const std::string& name) {
+    for(auto& m:impl_->modules)if(m->name==name)return m.get();
+    return nullptr;
+}
+Msm2Win32::PeModule* Msm2Win32::peModuleAt(uint64_t address) {
+    for(auto& m:impl_->modules)if(address>=m->base&&address-m->base<m->bytes)return m.get();
+    return nullptr;
+}
+// A handler's name: kernelbase.dll's functions (Wine's builtin DLLs import them there) are the platform's under the
+// DLL that forwards to kernelbase (kernel32, advapi32, user32, shlwapi).
+std::string Msm2Win32::Impl::handlerName(const std::string& name) {
+    if(handlers.count(name)||name.rfind("kernelbase.dll!",0)!=0)return name;
+    const std::string symbol=name.substr(15);
+    for(const char* dll:{"kernel32.dll!","advapi32.dll!","user32.dll!","shlwapi.dll!"})
+        if(handlers.count(dll+symbol))return dll+symbol;
+    return name;
+}
+void Msm2Win32::callHandler(const std::string& requested,msm2::lifted::Cpu& c,uint64_t entryRsp) {
+    const std::string name=impl_->handlerName(requested);
+    auto h=impl_->handlers.find(name);
+    if(h==impl_->handlers.end())Stop("import "+name+" (no handler), call chain "+callChain(entryRsp));
+    impl_->dispatch(name,h->second,c,entryRsp);
+}
+// DllMain(base, reason, reserved) on the calling thread below entryRsp (process attach: reserved 1, a static load).
+void Msm2Win32::dllMain(PeModule& m,uint32_t reason,uint64_t reserved,uint64_t entryRsp) {
+    if(!uint32_t(callback(entryRsp,m.base+m.entry,{m.base,reason,reserved})))
+        Stop(m.name+" DllMain("+std::to_string(reason)+") failed");
 }
 Msm2Win32::~Msm2Win32()=default;
 const Msm2Win32::Options& Msm2Win32::options() const {return impl_->options;}
 uint64_t Msm2Win32::moduleBase() const {return impl_->base;}
 Win32Objects& Msm2Win32::objects() {return impl_->objects;}
+void Msm2Win32::setRegistry(Win32Registry& r) {impl_->registry=&r;}
+Win32Registry& Msm2Win32::registry() {
+    if(!impl_->registry)Stop("the registry before the platform settings are bound");
+    return *impl_->registry;
+}
 PlatformSync& Msm2Win32::sync() {return impl_->sync;}
 Msm2Process& Msm2Win32::process() {return impl_->process;}
+uint64_t Msm2Win32::processHeap() const {return Msm2Process::kProcessHeap;}
 uint32_t Msm2Win32::threadId() {return impl_->process.current().id;}
 uint32_t Msm2Win32::processId() const {return impl_->process.processId();}
 uint64_t Msm2Win32::hostAlloc(uint64_t bytes,uint64_t alignment) {return uint64_t(uintptr_t(impl_->process.allocate(bytes,alignment)));}
@@ -293,7 +414,16 @@ uint32_t Msm2Win32::startThread(uint64_t address,uint64_t param,uint64_t stackBy
         start.cv.notify_all();
         impl_->objects.waitResumed(h);
         const uint64_t top=uint64_t(uintptr_t(t.stack+t.stackBytes));
-        const uint32_t code=uint32_t(callback(top-0x100,address,{param}));
+        uint32_t code=0;
+        try {
+            for(auto& m:impl_->modules)if(m->threadCalls)dllMain(*m,2,0,top-0x100);  // DLL_THREAD_ATTACH
+            code=uint32_t(callback(top-0x100,address,{param}));
+            for(auto& m:impl_->modules)if(m->threadCalls)dllMain(*m,3,0,top-0x100);  // DLL_THREAD_DETACH
+        } catch(const std::exception& e) {  // a stop on a program thread ends the process with it
+            std::fprintf(stderr,"%s (thread %u)\n",e.what(),t.id);
+            std::fflush(stderr);
+            std::_Exit(3);
+        }
         impl_->objects.threadExited(h,code);
         impl_->process.detach();
     }).detach();
@@ -311,12 +441,15 @@ uint32_t Msm2Win32::run() {
     Msm2Process::Thread& t=impl_->process.current();
     impl_->enter(t);
     const uint64_t top=uint64_t(uintptr_t(t.stack+t.stackBytes));
+    // the loader initializes the exe's DLLs (process attach) before its entry point
+    for(auto& m:impl_->modules)dllMain(*m,1,1,top-0x1000+0x200+8);
     return uint32_t(callback(top-0x1000+0x200+8,impl_->base+impl_->entry,{}));
 }
 void Msm2Win32::attachThread() {impl_->attach(0);}
 
 uint64_t Msm2Win32::callback(uint64_t importEntryRsp,uint64_t address,std::initializer_list<uint64_t> args) {
-    if(address<impl_->base||address-impl_->base>=image_.bytes())Stop("a callback to "+Hex(address)+", outside the module");
+    PeModule* dll=peModuleAt(address);
+    if(!dll&&(address<impl_->base||address-impl_->base>=image_.bytes()))Stop("a callback to "+Hex(address)+", outside the modules");
     // The callee's entry stack: below the import's frame, 16-aligned at the call.
     const uint64_t callRsp=(importEntryRsp-0x200)&~0xfull;
     if(impl_->options.native) {
@@ -344,7 +477,8 @@ uint64_t Msm2Win32::callback(uint64_t importEntryRsp,uint64_t address,std::initi
         else Write<uint64_t>(reinterpret_cast<void*>(entryRsp+8+8*uint64_t(k)),a);
         ++k;
     }
-    msm2::lifted::Call(c,uint32_t(address-impl_->base));
+    if(dll)dll->library->Call(c,uint32_t(address-dll->base));
+    else msm2::lifted::Program().Call(c,uint32_t(address-impl_->base));
     return c.g[0];
 }
 
@@ -358,6 +492,28 @@ void Msm2Win32::callThunk(uint32_t index,msm2::lifted::Cpu& c,uint64_t entryRsp)
     impl_->dispatch(name,h->second,c,entryRsp);
 }
 
+// The module return addresses on the calling thread's stack above rsp (values after a call instruction: e8 rel32,
+// ff /2 with a register, [reg+disp8], [reg+disp32] or [rip+disp32]), innermost first: a stop's call chain.
+std::string Msm2Win32::callChain(uint64_t rsp) {
+    const auto& t=impl_->process.current();
+    const uint64_t top=uint64_t(uintptr_t(t.stack+t.stackBytes));
+    const uint8_t* m=image_.base();
+    std::string out;
+    int n=0;
+    for(uint64_t p=rsp;p+8<=top&&n<40;p+=8) {
+        const uint64_t v=Read<uint64_t>(reinterpret_cast<const void*>(p));
+        if(v<impl_->base+16||v-impl_->base>=image_.bytes())continue;
+        const uint8_t* r=m+(v-impl_->base);
+        const bool call=r[-5]==0xe8||(r[-2]==0xff&&(r[-1]&0x38)==0x10&&(r[-1]>>6)==3)||
+                        (r[-3]==0xff&&(r[-2]&0x38)==0x10&&(r[-2]>>6)==1)||(r[-6]==0xff&&(r[-5]&0x38)==0x10&&(r[-5]>>6)==2)||
+                        (r[-6]==0xff&&r[-5]==0x15);
+        if(!call)continue;
+        out+=(n?" < ":"")+Hex(v-impl_->base);
+        ++n;
+    }
+    return out;
+}
+
 void Msm2Win32::Import(msm2::lifted::Cpu& c,uint32_t slot,uint64_t entryRsp) {
     auto n=impl_->imports.find(slot);
     if(n!=impl_->imports.end()&&!impl_->stopAt.empty()&&n->second==impl_->stopAt) {
@@ -365,10 +521,30 @@ void Msm2Win32::Import(msm2::lifted::Cpu& c,uint32_t slot,uint64_t entryRsp) {
         impl_->atStop();
     }
     auto it=impl_->bySlot.find(slot);
-    if(it==impl_->bySlot.end())Stop("import "+(n==impl_->imports.end()?"slot "+Hex(slot):n->second)+" (no handler)");
+    if(it==impl_->bySlot.end())
+        Stop("import "+(n==impl_->imports.end()?"slot "+Hex(slot):n->second)+" (no handler), call chain "+
+             callChain(entryRsp));
     impl_->dispatch(n->second,*it->second,c,entryRsp);
 }
 
+static std::string HookName(uint32_t rva) {char b[48];std::snprintf(b,sizeof b,"spider-man2.exe!%x",rva);return b;}
+void Msm2Win32::setHook(uint32_t rva,Win32Handler handler) {
+    const std::string name=HookName(rva);
+    impl_->handlers[name]=std::move(handler);
+    if(!impl_->options.native)msm2::lifted::Program().SetHook(rva);
+    else {
+        // jmp [rip+0]; the hook's thunk (14 bytes over the entry)
+        uint8_t* at=image_.base()+rva;
+        const uint64_t thunk=impl_->thunkFor(name);
+        at[0]=0xff;at[1]=0x25;Write<uint32_t>(at+2,0);Write<uint64_t>(at+6,thunk);
+    }
+}
+void Msm2Win32::Hook(msm2::lifted::Cpu& c,uint32_t rva,uint64_t entryRsp) {
+    const std::string name=HookName(rva);
+    auto h=impl_->handlers.find(name);
+    if(h==impl_->handlers.end())Stop("hooked function "+Hex(rva)+" without a handler");
+    impl_->dispatch(name,h->second,c,entryRsp);
+}
 bool Msm2Win32::Foreign(msm2::lifted::Cpu& c,uint64_t site,uint64_t address) {
     {
         std::unique_lock<std::mutex> lock(impl_->thunkMutex);
@@ -382,6 +558,7 @@ bool Msm2Win32::Foreign(msm2::lifted::Cpu& c,uint64_t site,uint64_t address) {
             return true;
         }
     }
+    if(PeModule* dll=peModuleAt(address)) {dll->library->Call(c,uint32_t(address-dll->base));return true;}
     Dl_info info;
     if(!dladdr(reinterpret_cast<void*>(address),&info)||!info.dli_fname)
         Stop("a call at "+Hex(site)+" to "+Hex(address)+" (module base "+Hex(impl_->base)+"), outside the module and its platform");

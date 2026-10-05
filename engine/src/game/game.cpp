@@ -28,12 +28,8 @@
 #include "msm2_actor_resources.h"
 #include "msm2_actor_scratch.h"
 #include "msm2_component_registry.h"
-#include "msm2_file_system.h"
-#include "msm2_threads.h"
-#include "msm2_graphics.h"
-#include "msm2_jobs.h"
+#include "msm2_program.h"
 #include "msm2_platform.h"
-#include "msm2/asset_frame.h"
 #include "msm2/installed_image.h"
 #include "msm2/archive_language.h"
 
@@ -129,60 +125,33 @@ struct Game::Impl {
           hero(s.hero), animGraph(s.animGraph), msm2Dir(s.msm2Dir), tuning(s.tuning), initAnimRng(s.initAnimRng),
           cameraIdle(s.cameraIdle) {
         if (hero != "peter" && hero != "miles") fatal("hero must be peter or miles");
-        if (!nativeSettings.initializeSettings())
-            fatal("native Actor settings: " + nativeSettings.settings().parseFailure());
-        actorHeaps=std::make_unique<Msm2ActorHeaps>(nativeSettings);
-        if(!actorHeaps->initialize())fatal("native Actor heap startup failed");
-        nativeSettings.registerMainThread();
-        actorScratch=std::make_unique<Msm2ActorScratch>(nativeSettings,*actorHeaps);
-        if(!actorScratch->initialize())fatal("native Actor Scratch startup failed");
-        if(!actorHeaps->initializeAssets())fatal("native Small/Large AssetHeap startup failed");
         if(s.actorLoad) {
-            //2a6bcd0 pre-init: FileSystem 2a418d0 follows InitAllocator, then Localization's blocking first load.
-            threads=std::make_unique<Msm2Threads>(nativeSettings);
-            threads->registerMain();  //2949d0, a static initializer in the shipped game
-            const auto& physics=nativeSettings.settings().physics().b;
-            jobs=std::make_unique<Msm2Jobs>(nativeSettings,*actorHeaps,*actorScratch,*threads,
-                                            Msm2Jobs::Physics{physics[4],physics[5],physics[0xb8]});
-            jobs->detectCpu();  //3175880 (WinMain) runs 31f35e0 before it creates the logger and graphics
-            graphics=std::make_unique<Msm2Graphics>();  //3175880's graphics object (3178cd0), before pre-init
-            //2a6bcd0 after InitAllocator 2af3fa0: thread topology 2a6ded0, JobScheduler 2a6cef0, then FileSystem.
-            if(!jobs->initializeTopology())fatal("MSM2 thread topology 2a6ded0 returned 0");
-            if(!jobs->initializeScheduler())fatal("MSM2 JobScheduler startup 2a6cef0 returned 0");
-            actorScratch->setWorkerScratch([this]{return jobs->workerScratch();});
-            fileSystem=std::make_unique<Msm2FileSystem>(nativeSettings,*actorHeaps,*threads,
-                *reinterpret_cast<const int32_t*>(jobs->affinity().b+0x10),s.msm2Dir);
-            if(!fileSystem->initialize())fatal("MSM2 FileSystem startup 2a418d0 returned 0");
+            // MSM2's own startup: the translated program from its entry point (CRT, static initializers, WinMain,
+            // the runner's application phases: pre-init, graphics PreInit, engine init), parked at its run loop.
+            const char* drive=std::getenv("TSE_MSM2_DRIVE");
             platform=std::make_unique<Msm2Platform>(s.platformSettings.empty()?Msm2Platform::defaultPath():s.platformSettings);
-            SelectLanguages(nativeSettings,*fileSystem,*platform);  //application vf2 3507670 -> 3507b20
-            cryptors=std::make_unique<Msm2Cryptors>(nativeSettings.image().imageBase());  //static initializer 25e230
-            if(!cryptors->initialize())fatal("MSM2 BCryptor startup 29e6c40 returned 0");
-        }
-        actorRegistry=std::make_unique<Msm2ComponentRegistry>(nativeSettings,*actorHeaps,*actorScratch);
-        if(!actorRegistry->initialize())fatal("native Actor component registry startup failed");
-        //Model resource startup precedes scene/window drawing and uses the same
-        //physical device even during headless simulation. All borrowers die first.
-        graphicsDevice=std::make_unique<GraphicsDevice>(s.instanceExtensions);
-        actorResources=std::make_unique<Msm2ActorResources>(nativeSettings,*actorHeaps);
-        if(s.actorLoad) {
-            startupHost=std::make_unique<StartupHost>(*this);
-            fileSystem->setAssetLoader(*startupHost);
-            //2a6bcd0: 295dae0(0x8000) registers the LocalizationAssetManager, whose vf0 acquires the localization asset.
-            if(!actorResources->start(0x8000,*startupHost))fatal("MSM2 asset manager startup 295dae0(0x8000) returned 0");
-            //2a6bfa2: 2adce20 acquires the localization asset, then blocking asset frames until it is no longer pending.
-            actorResources->acquireLocalization(*startupHost);
-            uint32_t frames=0;
-            while(actorResources->localizationPending()) {actorResources->frame(1,*startupHost);++frames;}
-            // 2960330 marks a placed record 4; anything else here means the load failed.
-            const uint8_t* record=actorResources->localizationRecord();
-            if(record[0]!=4)fatal("MSM2 localization asset did not load (record state "+std::to_string(record[0])+")");
-            uint32_t leading;std::memcpy(&leading,record+0x30,4);
-            std::fprintf(stderr,"MSM2 localization asset loaded after %u blocking asset frames (section d540a903 word %u)\n",
-                         frames,leading);
+            program=std::make_unique<Msm2Program>(nativeSettings.process(),nativeSettings.sync(),*platform,s.msm2Dir,
+                drive?drive:std::string(std::getenv("HOME"))+"/Games/prefixes/msm2-program");
+            program->start();
+            std::fprintf(stderr,"MSM2 program parked at the application's run loop\n");
         } else {
+            if (!nativeSettings.initializeSettings())
+                fatal("native Actor settings: " + nativeSettings.settings().parseFailure());
+            actorHeaps=std::make_unique<Msm2ActorHeaps>(nativeSettings);
+            if(!actorHeaps->initialize())fatal("native Actor heap startup failed");
+            nativeSettings.registerMainThread();
+            actorScratch=std::make_unique<Msm2ActorScratch>(nativeSettings,*actorHeaps);
+            if(!actorScratch->initialize())fatal("native Actor Scratch startup failed");
+            if(!actorHeaps->initializeAssets())fatal("native Small/Large AssetHeap startup failed");
+            actorRegistry=std::make_unique<Msm2ComponentRegistry>(nativeSettings,*actorHeaps,*actorScratch);
+            if(!actorRegistry->initialize())fatal("native Actor component registry startup failed");
+            actorResources=std::make_unique<Msm2ActorResources>(nativeSettings,*actorHeaps);
             archiveLanguages.initialize(nativeSettings.settings().assetManager()); //295dae0 prefix, before selected entries.
             if(!actorResources->initialize())fatal("native Actor resource manager startup failed");
         }
+        //Model resource startup precedes scene/window drawing and uses the same
+        //physical device even during headless simulation. All borrowers die first.
+        graphicsDevice=std::make_unique<GraphicsDevice>(s.instanceExtensions);
         wind::gWindHost = &windHost;
         wind::windInit(ambient.weather);
         if (s.render) {
@@ -201,11 +170,10 @@ struct Game::Impl {
     }
 
     ~Impl() {
-        jobs.reset();  // 2a6e690: workers stop before the heaps, Scratch and threads they use
-        // MSM2's FileSystem shutdown (2a421d0/ArchiveFileSystem vf2) never stops its IO threads; they stay parked
-        // until the process ends. Their state and thread records therefore live for the process too.
-        fileSystem.release();
-        threads.release();
+        // The program's threads (job workers, IO threads) run until the process ends, on its platform and module
+        // image: the parked program, its platform and the process outlive the Game.
+        program.release();
+        platform.release();
     }
 
     Boot boot;
@@ -214,56 +182,8 @@ struct Game::Impl {
     msm2::assets::ArchiveLanguages archiveLanguages;
     std::unique_ptr<GraphicsDevice> graphicsDevice;
     std::unique_ptr<Msm2ActorHeaps> actorHeaps;
-    std::unique_ptr<Msm2Threads> threads;
-    std::unique_ptr<Msm2Jobs> jobs;
-    std::unique_ptr<Msm2FileSystem> fileSystem;
+    std::unique_ptr<Msm2Program> program;  // Spider-Man2.exe's translated code on the Win32 platform (actor load)
     std::unique_ptr<Msm2Platform> platform;
-    std::unique_ptr<Msm2Cryptors> cryptors;
-    std::unique_ptr<Msm2Graphics> graphics;
-    int32_t applicationPhase=0;  //application ac3b7c0 +8b8: its constructor 2af5e30 writes 0
-    // 295dae0's and 295e980's view of the rest of the Game.
-    struct StartupHost final : Msm2AssetFrameHost,Msm2AssetLoaderHost,Msm2MainHeap {
-        Impl& game;
-        uint8_t render;
-        explicit StartupHost(Impl& owner):game(owner),render(owner.nativeSettings.settings().renderEnable()) {}
-        std::optional<msm2::assets::ArchiveLanguageState> locale;
-        void applyLanguages(const uint8_t*) override {
-            game.archiveLanguages.initialize(game.nativeSettings.settings().assetManager());
-            // bd0ef80 is the FileSystem's live dx_scrnrdr identity (its vf0 wrote it), not the installed copy.
-            const auto selected=game.archiveLanguages.state();
-            locale.emplace(msm2::assets::ArchiveLanguageState{selected.primary,selected.secondary,game.fileSystem->streamingIdentity()});
-        }
-        void setLoadCallback(uint64_t callback,void* context) override {game.fileSystem->setLoadCallback(callback,context);}
-        void* workerScratchProbe(msm2::scratch::Header&) override {return game.fileSystem->scratchProbe();}
-        msm2::scratch::Header& scratch() override {return game.actorScratch->header();}
-        int64_t counter() override {return PerformanceCounter();}
-        const uint8_t& renderEnable() override {return render;}
-        const msm2::assets::Archives& archives() override {return game.suitArchives;}
-        const msm2::assets::ArchiveLanguageState& languages() override {
-            if(!locale)throw std::logic_error("MSM2 asset startup reads languages before 295dae0 applied them");
-            return *locale;
-        }
-        Msm2ActorScratch& actorScratch() override {return *game.actorScratch;}
-        double frequency() override {return PerformanceFrequency();}
-        const uint8_t* displaySettings() override {return game.graphics->liveDisplay();}
-        uint32_t refreshRate(const uint8_t* settings) override {return game.graphics->refreshRate(settings);}
-        void requestLoads(const void* request) override {game.fileSystem->requestLoads(request,*game.actorScratch,languages());}
-        void submitReads() override {game.fileSystem->submitReads();}
-        msm2::actor::AssetPostState postState() override {return game.fileSystem->postState();}
-        const int32_t& readsPending() override {return game.fileSystem->readsPending();}
-        const void* const* versionLabels() override {return game.fileSystem->versionLabels();}
-        const int32_t& applicationPhase() override {return game.applicationPhase;}
-        const uint64_t& mainHeap() override {return game.fileSystem->mainHeap();}
-        msm2::actor::AssetLoaderData& loader() override {return game.actorResources->loaderData();}
-        uint8_t loadCallback(uint64_t callback,void* job,const void* header,void* context) override {
-            return game.actorResources->loadCallback(callback,job,header,context,*this);
-        }
-        void* allocateMain(uint64_t bytes,const char* purpose) override {return game.fileSystem->allocateMain(bytes,purpose);}
-        void flushJobQueue() override {game.jobs->flushJobQueue();}
-        void waitForRender() override {game.jobs->waitForRender(false);}
-        void waitIdle() override {game.jobs->waitIdle();}
-    };
-    std::unique_ptr<StartupHost> startupHost;
     std::unique_ptr<Msm2ActorScratch> actorScratch;
     std::unique_ptr<Msm2ComponentRegistry> actorRegistry;
     std::unique_ptr<Msm2ActorResources> actorResources;

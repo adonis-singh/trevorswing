@@ -73,6 +73,7 @@ struct Msm2IoSystem::Impl {
     std::deque<File> files;  // references stay valid while readers hold them
     std::list<Queue> queues;
     std::list<Event> eventStorage;
+    std::function<void(uint64_t,bool)> win32Events;
     bool stopping=false;
 
     ~Impl() {
@@ -97,7 +98,8 @@ struct Msm2IoSystem::Impl {
                 lock.lock();
             } else {
                 std::atomic_ref<uint64_t>(*static_cast<uint64_t*>(r.destination)).store(r.value);
-                if(r.event)set(*static_cast<Event*>(r.event));
+                if(r.event&&win32Events)win32Events(uint64_t(uintptr_t(r.event)),true);
+                else if(r.event)set(*static_cast<Event*>(r.event));
             }
         }
     }
@@ -150,7 +152,8 @@ uint64_t Msm2IoSystem::readMemory(void* handle,void* destination,uint32_t file,u
 }
 uint64_t Msm2IoSystem::signal(void* handle,void* event,void* destination,uint64_t value) {
     std::lock_guard lock(impl_->mutex);
-    if(event)static_cast<Event*>(event)->signaled=false;
+    if(event&&impl_->win32Events)impl_->win32Events(uint64_t(uintptr_t(event)),false);
+    else if(event)static_cast<Event*>(event)->signaled=false;
     impl_->queue(handle).enqueued.push_back({Request::Signal,destination,0,0,0,nullptr,event,value});
     return 0;
 }
@@ -162,6 +165,10 @@ void Msm2IoSystem::submit(void* handle) {
         q.enqueued.clear();
     }
     impl_->work.notify_all();
+}
+void Msm2IoSystem::useWin32Events(std::function<void(uint64_t,bool)> events) {
+    std::lock_guard lock(impl_->mutex);
+    impl_->win32Events=std::move(events);
 }
 void* Msm2IoSystem::createEvent(bool manualReset,bool initialState) {
     std::lock_guard lock(impl_->mutex);

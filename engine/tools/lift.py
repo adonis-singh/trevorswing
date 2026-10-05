@@ -29,6 +29,8 @@ then lists the targets to add to the tree, e.g. with --site INSN=@RVA).
 --pause STMT: a pause instruction (a spin-wait for another thread) runs STMT; without it, nothing.
 --stack: size of the translation's private stack (default 0x2000; entry rsp 0x1000 below its top, the top 0x1000
 for stack arguments).
+--hook-bits: every translated function starts by testing its bit in liftHookBits (rva >> 3, bit rva & 7; the host's
+array, set at run time): a hooked function is liftHook(c, rva, entry rsp), then returns.
 --rsp-arg: no private stack; the entry takes a leading uint64_t a_rsp, the entry rsp (return address slot) on a stack
 the caller owns, so stack contents the code reads without writing them are the caller's.
 --executed FILE: RVAs (hex, one per line) of the instructions a trace saw execute (tse_vehphys_replay / tse_ped_dump_trace
@@ -208,6 +210,16 @@ def imports():
     return _imports
 
 
+# Imports that do not return (GCC's code has no int3 after calls of them, e.g. Wine msvcp140's .cold blocks)
+NORETURN_IMPORTS = {"abort", "exit", "_exit", "_Exit", "quick_exit", "terminate", "_invoke_watson"}
+
+
+def noreturn_call(i):
+    op = i.operands[0] if i.operands else None
+    return (i.mnemonic == "call" and op is not None and op.type == x86.X86_OP_MEM and op.mem.base == x86.X86_REG_RIP
+            and imports().get(i.address + i.size + op.mem.disp - BASE) in NORETURN_IMPORTS)
+
+
 def is_entry(im, rva):
     i = im.func_index(rva)
     return i is not None and int(im.pdata[i, 0]) == rva
@@ -274,6 +286,175 @@ def image_relative_table(im, seen, jmp, add, before):
         raise SystemExit(f"indirect jump at 0x{a:x} (image-relative table without cmp I, N; ja)")
     cases = [(k, struct.unpack("<I", im.bytes(mm.disp + 4 * k, 4))[0]) for k in range(cmp.operands[1].imm + 1)]
     return mov.address - BASE, mm.index, cases, [add, *restore, jmp], restore
+
+
+def gpr(insn, reg):
+    """The 64-bit register a register operand is part of (None for a non-general register)."""
+    return GPR.get(insn.reg_name(reg), (None,))[0]
+
+
+def relative_table(im, seen, jmp, before):
+    """GCC's switch (Wine's builtin DLLs): 'lea T, [rip+tb]', 'movsxd R, dword ptr [T + I*4]', 'add R, T', 'jmp R',
+    the entries signed offsets from tb, with other instructions between them (the index zero-extended with
+    'movzx I, Ib', loads into other registers). The bound is the nearest 'cmp I, N' + 'ja'/'jae' on the index (or on
+    the register it was extended from), in address order before the load. Returns the sorted case targets, or None
+    for another shape; a value without a case at run time is the switch's liftBadTarget."""
+    jr = jmp.operands[0].reg
+    add = before(jmp)
+    if not (add.mnemonic == "add" and add.operands[0].type == x86.X86_OP_REG and add.operands[0].reg == jr
+            and add.operands[1].type == x86.X86_OP_REG):
+        return None
+    t = add.operands[1].reg
+    k = before(add)
+    for _ in range(6):
+        if (k.mnemonic == "movsxd" and k.operands[0].type == x86.X86_OP_REG and gpr(k, k.operands[0].reg) == gpr(jmp, jr)
+                and k.operands[1].type == x86.X86_OP_MEM):
+            break
+        if not (k.operands and k.operands[0].type == x86.X86_OP_REG and k.mnemonic in ("mov", "lea", "movzx", "movsxd")
+                and gpr(k, k.operands[0].reg) not in (gpr(jmp, jr), gpr(add, t))):
+            return None
+        k = before(k)
+    else:
+        return None
+    load = k
+    mm = load.operands[1].mem
+    if mm.scale != 4 or mm.disp or not mm.index or gpr(load, mm.base) != gpr(add, t):
+        return None
+    leas = sorted((x for x in seen.values() if x.mnemonic == "lea" and x.operands[0].type == x86.X86_OP_REG
+                   and gpr(x, x.operands[0].reg) == gpr(add, t) and x.address < load.address), key=lambda x: x.address)
+    if not leas or leas[-1].operands[1].mem.base != x86.X86_REG_RIP:
+        return None
+    tb = leas[-1].address + leas[-1].size + leas[-1].operands[1].mem.disp - BASE
+    if im.section_of(tb) not in (".rdata", ".text"):
+        return None
+    ix = gpr(load, mm.index)
+    n = None
+    earlier = sorted((x for x in seen.values() if x.address < load.address), key=lambda x: x.address, reverse=True)
+    for j, x in enumerate(earlier):
+        if x.mnemonic in ("ja", "jae") and j + 1 < len(earlier):
+            c = earlier[j + 1]
+            if (c.mnemonic == "cmp" and c.address + c.size == x.address and c.operands[0].type == x86.X86_OP_REG
+                    and gpr(c, c.operands[0].reg) == ix and c.operands[1].type == x86.X86_OP_IMM):
+                n = (c.operands[1].imm & ((1 << (8 * c.operands[0].size)) - 1)) + (1 if x.mnemonic == "ja" else 0)
+                break
+        if x is leas[-1]:
+            continue
+        if any(gpr(x, r) == ix for r in x.regs_access()[1]):
+            if (x.mnemonic in ("movzx", "mov", "movsxd") and x.operands[1].type == x86.X86_OP_REG
+                    and gpr(x, x.operands[1].reg) is not None):
+                ix = gpr(x, x.operands[1].reg)  # the index extended or copied from a register
+                continue
+            if x.mnemonic == "lea" and gpr(x, x.operands[0].reg) == ix:
+                return None
+            return None
+    if n is None or n <= 0 or n > 4096:
+        return None
+    text = im.section(".text")
+    targets = sorted({(tb + struct.unpack("<i", im.bytes(tb + 4 * k, 4))[0]) % 2**32 for k in range(n)})
+    if any(not (text[0] <= x < text[0] + text[1]) for x in targets):
+        return None
+    return targets
+
+
+def two_level_table(im, seen, jmp, before):
+    """Spider-Man2.exe's image-relative switches in their other shapes: 'jmp R' after 'add R, B' with B the image base
+    (its last 'lea B, [rip+d]' before the table load points at the base) and 'mov R32, dword ptr [B + I*4 + t2]', with
+    other instructions in between (a reload of B, register moves), optionally indexed through a byte table
+    'movzx I, byte ptr [B' + J + t1]' (two-level). The bound is the nearest 'cmp X, N' + 'ja' (cases 0..N) or + 'jae'
+    (0..N-1) before the load. Returns the sorted case targets (RVAs, every t2[k] or t2[t1[k]]), or None for another
+    shape. The instructions run as they are; the jmp becomes a switch over the computed target."""
+    jr = jmp.operands[0].reg
+    a = jmp.address - BASE
+    k = before(jmp)
+    hops = 0
+    while not (k.mnemonic == "add" and k.operands[0].type == x86.X86_OP_REG and k.operands[0].reg == jr
+               and k.operands[1].type == x86.X86_OP_REG):
+        hops += 1
+        if hops > 6 or not (k.mnemonic in ("mov", "pop", "add", "lea") and k.operands and k.operands[0].type == x86.X86_OP_REG
+                            and GPR.get(k.reg_name(k.operands[0].reg), (None,))[0] != GPR[jmp.reg_name(jr)][0]):
+            return None
+        k = before(k)
+    add = k
+    b = add.operands[1].reg
+    k = before(add)
+    while not (k.mnemonic == "mov" and k.operands[0].type == x86.X86_OP_REG and k.operands[1].type == x86.X86_OP_MEM
+               and k.operands[0].size == 4 and GPR[k.reg_name(k.operands[0].reg)][0] == GPR[jmp.reg_name(jr)][0]):
+        if not (k.mnemonic == "lea" and k.operands[0].reg == b) and not (
+                k.mnemonic in ("mov", "lea", "movzx", "movsxd") and k.operands[0].type == x86.X86_OP_REG
+                and gpr(k, k.operands[0].reg) not in (gpr(jmp, jr), gpr(add, b))):
+            return None
+        k = before(k)
+    mov = k
+    mm = mov.operands[1].mem
+    if mm.scale != 4 or not mm.index:
+        return None
+    def image_base(reg, at):
+        leas = [x for x in seen.values() if x.mnemonic == "lea" and x.operands[0].type == x86.X86_OP_REG
+                and GPR.get(x.reg_name(x.operands[0].reg), (None,))[0] == GPR[x.reg_name(reg)][0] and x.address < at]
+        leas.sort(key=lambda x: x.address)
+        return bool(leas) and leas[-1].operands[1].mem.base == x86.X86_REG_RIP and (
+            leas[-1].address + leas[-1].size + leas[-1].operands[1].mem.disp == BASE)
+    # the base: the register the load and the add share (the table's displacement is an image RVA, so it can only be
+    # the image base; 0x14b5603 loaded it long before, on another path than the function's later leas of it), or
+    # two registers whose last leas point at the base (0x29cd8c7). A wrong base at run time is the switch's
+    # liftBadTarget.
+    if not ((mm.base == b and add.reg_name(b) == mov.reg_name(mm.base))
+            or (image_base(mm.base, mov.address) and image_base(b, add.address))):
+        return None
+    t2 = mm.disp
+    byte = None
+    k = before(mov)
+    if (k.mnemonic == "movzx" and k.operands[1].type == x86.X86_OP_MEM and k.operands[1].size == 1
+            and GPR[k.reg_name(k.operands[0].reg)][0] == GPR[k.reg_name(mm.index)][0]):
+        if not image_base(k.operands[1].mem.base, k.address) or k.operands[1].mem.scale != 1:
+            return None
+        byte = k.operands[1].mem.disp
+    # the bound: the nearest cmp + ja/jae before the load
+    k = before(mov)
+    n = None
+    for _ in range(24):
+        if k.mnemonic in ("ja", "jae"):
+            c = before(k)
+            if not (c.mnemonic == "cmp" and c.operands[1].type == x86.X86_OP_IMM):
+                return None
+            n = c.operands[1].imm + (1 if k.mnemonic == "ja" else 0)
+            break
+        if k.mnemonic.startswith("j") or k.mnemonic in ("call", "ret"):
+            break
+        k = before(k)
+    if n is None:
+        # an index bounded once and reused by later switches (0x31505c0's 'cmp r10d, 0xf' for 0x3150612 and
+        # 0x3150739): the nearest earlier 'cmp I, N' + ja/jae on the index register, in address order, with no
+        # instruction between it and the load writing the index register. A value without a case at run time is
+        # the switch's liftBadTarget.
+        if byte is not None:
+            return None
+        ix = gpr(mov, mm.index)
+        earlier = sorted((x for x in seen.values() if x.address < mov.address), key=lambda x: x.address, reverse=True)
+        for j, x in enumerate(earlier):
+            if (x.mnemonic in ("ja", "jae") and j + 1 < len(earlier) and earlier[j + 1].mnemonic == "cmp"
+                    and earlier[j + 1].address + earlier[j + 1].size == x.address
+                    and earlier[j + 1].operands[0].type == x86.X86_OP_REG
+                    and gpr(earlier[j + 1], earlier[j + 1].operands[0].reg) == ix
+                    and earlier[j + 1].operands[1].type == x86.X86_OP_IMM):
+                n = earlier[j + 1].operands[1].imm + (1 if x.mnemonic == "ja" else 0)
+                break
+            if any(gpr(x, r) == ix for r in x.regs_access()[1]):
+                if (x.mnemonic in ("mov", "movsxd", "movzx") and x.operands[1].type == x86.X86_OP_REG
+                        and gpr(x, x.operands[1].reg) is not None):
+                    ix = gpr(x, x.operands[1].reg)  # a copy of the index (0x3150612 'movsxd rax, r10d')
+                    continue
+                return None
+        if n is None:
+            return None
+    if n <= 0 or n > 4096:
+        return None
+    slots = range(n) if byte is None else sorted({im.bytes(byte + j, 1)[0] for j in range(n)})
+    targets = sorted({struct.unpack("<I", im.bytes(t2 + 4 * j, 4))[0] for j in slots})
+    text = im.section(".text")
+    if any(not (text[0] <= t < text[0] + text[1]) for t in targets):
+        return None
+    return targets
 
 
 def jump_table(im, seen, jmp, dispatch):
@@ -531,11 +712,27 @@ def function_insns(im, md, rva, sites=(), executed=None, cuts=(), open_sites=Fal
                     tails.add(a)
                     break
                 if op.type == x86.X86_OP_REG and i.mnemonic == "jmp":
+                    def prior(x):
+                        for k in seen.values():
+                            if k.address + k.size == x.address:
+                                return k
+                        raise SystemExit(f"no instruction before 0x{x.address - BASE:x}")
                     try:
                         jt = jump_table(im, seen, i, dispatch or {})
-                    except SystemExit:  # not a jump table: the --site's targets, else liftBadTarget
+                    except SystemExit as failure:
+                        try:
+                            targets = two_level_table(im, seen, i, prior)
+                            if targets is None:
+                                targets = relative_table(im, seen, i, prior)
+                        except SystemExit:
+                            targets = None
+                        if targets is not None:
+                            pseudo[a] = ("goto_table", targets)
+                            todo.extend(targets)
+                            break
+                        # not a jump table: the --site's targets, else liftBadTarget
                         if not open_sites and a not in sites:
-                            raise
+                            raise failure
                         tails.add(a)
                         break
                     pseudo[jt[0]] = ("switch",) + jt[1:]
@@ -553,7 +750,7 @@ def function_insns(im, md, rva, sites=(), executed=None, cuts=(), open_sites=Fal
                 todo.append(t)
                 if i.mnemonic == "jmp":
                     break
-            if is_ret(i) or i.mnemonic in ("int3", "ud2"):
+            if is_ret(i) or i.mnemonic in ("int3", "ud2") or noreturn_call(i):
                 break
             a += i.size
     order = sorted(seen)
@@ -698,6 +895,8 @@ class Lifter:
                     targets.add(self.pseudo[a][1])
                 if self.pseudo[a][0] == "switch":
                     targets |= {t for _, t in self.pseudo[a][2]}
+                if self.pseudo[a][0] == "goto_table":
+                    targets |= set(self.pseudo[a][1])
                 continue
             if i.group(capstone.CS_GRP_JUMP) and i.operands[0].type == x86.X86_OP_IMM:
                 targets.add(i.operands[0].imm - BASE)
@@ -721,6 +920,11 @@ class Lifter:
                 self.emit(f"liftProbe({a:#x}, g, reinterpret_cast<const uint8_t*>(x));")
             if a in self.pseudo:
                 p = self.pseudo[a]
+                if p[0] == "goto_table":
+                    r = GPR[self.reg(i.operands[0].reg)][0]
+                    cases = " ".join(f"case {t:#x}: goto L{t:x};" for t in p[1])
+                    self.emit(f"switch (liftCode(g[{r}])) {{ {cases} default: liftBadTarget({a:#x}, liftCode(g[{r}])); }}")
+                    continue
                 if p[0] == "switch":
                     r = GPR[self.reg(i.operands[0].reg)][0]
                     x = f"g[{GPR[self.reg(p[1])][0]}]"
@@ -768,6 +972,19 @@ class Lifter:
             # DF clear (Win64): element by element forward, rcx counts down; flags unchanged
             bits = copies[m]
             E(f"while (g[1]) {{ wr<{UTYPE[bits]}>(g[7], rd<{UTYPE[bits]}>(g[6])); g[6] += {bits // 8}; g[7] += {bits // 8}; --g[1]; }}")
+            return
+        singles = {f"movs{suffix}": bits for suffix, bits in (("b", 8), ("w", 16), ("d", 32), ("q", 64))}
+        singles.update({f"stos{suffix}": bits for suffix, bits in (("b", 8), ("w", 16), ("d", 32), ("q", 64))})
+        string = (len(ops) == 2 and ops[0].type == x86.X86_OP_MEM and ops[0].mem.base == x86.X86_REG_RDI
+                  and ((m.startswith("movs") and ops[1].type == x86.X86_OP_MEM and ops[1].mem.base == x86.X86_REG_RSI)
+                       or (m.startswith("stos") and ops[1].type == x86.X86_OP_REG)))
+        if m in singles and string and i.addr_size == 8 and not i.prefix[0]:
+            # one element, DF clear (Win64); flags unchanged (Wine's sse2_memmove aligns with movsb/movsw/movsd)
+            bits = singles[m]
+            if m.startswith("movs"):
+                E(f"wr<{UTYPE[bits]}>(g[7], rd<{UTYPE[bits]}>(g[6])); g[6] += {bits // 8}; g[7] += {bits // 8};")
+            else:
+                E(f"wr<{UTYPE[bits]}>(g[7], static_cast<{UTYPE[bits]}>(g[0])); g[7] += {bits // 8};")
             return
         if m == "crc32":
             d, s = ops
@@ -1108,6 +1325,15 @@ class Lifter:
               f" simd::storeu_ps(reinterpret_cast<float*>(b), {self.xsrc128(i, s)});"
               f" r[0] = a[0] + a[1]; r[1] = a[2] + a[3]; r[2] = b[0] + b[1]; r[3] = b[2] + b[3];"
               f" {self.xreg(d)} = simd::loadu_ps(reinterpret_cast<const float*>(r)); }}")
+            return
+        if m in ("addsubpd", "addsubps"):
+            # lane 0 (and 2) subtract, lane 1 (and 3) add
+            d, s = ops
+            ty, n = ("double", 2) if m == "addsubpd" else ("float", 4)
+            E(f"{{ alignas(16) {ty} a[{n}], b[{n}]; simd::storeu_ps(reinterpret_cast<float*>(a), {self.xreg(d)});"
+              f" simd::storeu_ps(reinterpret_cast<float*>(b), {self.xsrc128(i, s)});"
+              f" for (int k = 0; k < {n}; ++k) a[k] = (k & 1) ? a[k] + b[k] : a[k] - b[k];"
+              f" {self.xreg(d)} = simd::loadu_ps(reinterpret_cast<const float*>(a)); }}")
             return
         if m == "divpd":
             d, s = ops
@@ -1495,13 +1721,18 @@ class Lifter:
             bits = d.size * 8
             cnt = f"({self.iread(i, s)} & {63 if bits == 64 else 31})"
             a = self.iread(i, d)
+            # CF: the last bit shifted out; OF (defined for a count of 1, the same formula otherwise): shl MSB(r) ^ CF,
+            # shr MSB(a), sar 0. Wine's GCC code branches on CF after 'shr r, 1' (ucrtbase's sse2_memmove).
             if m == "shl":
                 expr = f"(a << c)"
+                cf = f"cf = c <= {bits} && ((a >> ({bits} - c)) & 1); of = ((r >> {bits - 1}) & 1) != cf;"
             elif m == "shr":
                 expr = f"(a >> c)"
+                cf = f"cf = (a >> (c - 1)) & 1; of = (a >> {bits - 1}) & 1;"
             else:
                 expr = f"static_cast<uint64_t>(static_cast<int64_t>(static_cast<{STYPE[bits]}>(a)) >> c)"
-            E(f"{{ uint64_t a = {a}, c = {cnt}; if (c) {{ uint64_t r = {expr} & {MASK[bits]}; {self.flags_logic('r', bits)}")
+                cf = f"cf = (static_cast<uint64_t>(static_cast<int64_t>(static_cast<{STYPE[bits]}>(a)) >> (c - 1))) & 1; of = false;"
+            E(f"{{ uint64_t a = {a}, c = {cnt}; if (c) {{ uint64_t r = {expr} & {MASK[bits]}; {self.flags_logic('r', bits)} {cf}")
             E("  " + self.iwrite(i, d, "r") + " } }")
             return
         if m in ("shld", "shrd"):
@@ -1581,6 +1812,16 @@ class Lifter:
             if m == "div" and bits == 64:
                 E(f"{{ unsigned __int128 n = static_cast<unsigned __int128>(g[2]) << 64 | g[0]; uint64_t dv = "
                   f"{self.iread(i, s)}; g[0] = static_cast<uint64_t>(n / dv); g[2] = static_cast<uint64_t>(n % dv); }}")
+                return
+            if m == "idiv" and bits == 16:
+                E(f"{{ int32_t n = static_cast<int32_t>(static_cast<uint32_t>((g[2] & 0xffffull) << 16 | (g[0] & 0xffffull)));"
+                  f" int32_t dv = static_cast<int16_t>({self.iread(i, s)});"
+                  f" g[0] = (g[0] & ~0xffffull) | (static_cast<uint32_t>(n / dv) & 0xffffull);"
+                  f" g[2] = (g[2] & ~0xffffull) | (static_cast<uint32_t>(n % dv) & 0xffffull); }}")
+                return
+            if m == "idiv" and bits == 8:
+                E(f"{{ int32_t n = static_cast<int16_t>(g[0] & 0xffffull), dv = static_cast<int8_t>({self.iread(i, s)});"
+                  f" g[0] = (g[0] & ~0xffffull) | (static_cast<uint32_t>(n % dv) & 0xffull) << 8 | (static_cast<uint32_t>(n / dv) & 0xffull); }}")
                 return
             if m == "idiv" and bits == 64:
                 E(f"{{ __int128 n = static_cast<__int128>(static_cast<unsigned __int128>(g[2]) << 64 | g[0]); int64_t dv = "
@@ -1669,6 +1910,8 @@ class Lifter:
                 return
             if op.type == x86.X86_OP_MEM and op.mem.base == x86.X86_REG_RIP:
                 E(self.pushed(i) + self.icall(i.address + i.size + op.mem.disp - BASE, rva, ret=i.address + i.size))
+                if noreturn_call(i):
+                    E("std::abort();")
                 return
             if op.type == x86.X86_OP_REG and self.reg(op.reg) in self.slotregs:
                 E(self.pushed(i) + self.icall(self.slotregs[self.reg(op.reg)], rva, ret=i.address + i.size))
@@ -1701,6 +1944,10 @@ class Lifter:
             return
         if m == "stmxcsr":
             E(f"wr<uint32_t>({self.addr(i, i.operands[0])}, simd::getcsr());")
+            return
+        if m == "fnstcw":
+            # the x87 control word of a Windows x64 thread (0x27f): nothing translated changes it (no fldcw)
+            E(f"wr<uint16_t>({self.addr(i, i.operands[0])}, 0x27f);")
             return
         if m == "ldmxcsr":
             E(f"simd::setcsr(rd<uint32_t>({self.addr(i, i.operands[0])}));")
@@ -2078,7 +2325,7 @@ def main():
     while k < len(args):
         flag = args[k]
         if flag in ("--follow", "--check", "--open-sites", "--import-host", "--lift-taken", "--vtables-global", "--rdata-global", "--return-rewrites", "--guard-stack",
-                    "--text-pool"):
+                    "--text-pool", "--hook-bits"):
             setattr(prog, flag[2:].replace("-", "_"), True)
             k += 1
             continue
@@ -2170,6 +2417,10 @@ def main():
         print("    simd::f32x4* x = c.x;")
         print("    uint64_t* g = c.g;")
         print("    bool zf = false, sf = false, cf = false, of = false, pf = false;")
+        if prog.hook_bits:
+            # a hooked function (liftHookBits, set at run time) is the platform's: its handler, then the return (the
+            # caller pops the return address, as after every translated function)
+            print(f"    if (liftHookBits[{f >> 3:#x}] & {1 << (f & 7):#x}) {{ liftHook(c, {f:#x}, g[4]); return; }}")
         if any("xh[" in line for line in body):
             print("    simd::f32x4 xh[16] = {};")
         for line in body:
@@ -2300,6 +2551,7 @@ class Program:
         self.return_rewrites = False  # --return-rewrites: a call whose return address was rewritten jumps there
         self.guard_stack = False  # --guard-stack: retain ordered push/lea/xchg stack writes in disguised jumps
         self.text_pool = False  # --text-pool: a code address the code loads from .text lifts that function too
+        self.hook_bits = False  # --hook-bits: hooks set at run time (liftHookBits)
         self.lift_taken = False  # --lift-taken: every function whose address a lifted function takes is lifted too
         self.import_host = False  # --import-host: an import without --icall (not a CRT function) is liftImport
         self.check = False  # --check: report every function that does not translate, then fail
@@ -2310,6 +2562,8 @@ class Program:
         return self.consts[rva][0]
 
     def need(self, rva):
+        if rva in self.calls:  # a --call function is its statement, never translated
+            return
         if rva not in self.seen:
             self.seen.add(rva)
             self.order.append(rva)

@@ -105,7 +105,7 @@ int main(){
         // Reset 2feae10 values (the settings host does not hold the Physics container; the Game must).
         const uint8_t zone=1,model=1,physics=1;
         tse::Msm2Jobs jobs(host,heaps,scratch,threads,{zone,model,physics});
-        jobs.detectCpu();
+        tse::DetectHostCpu(host);
         Require(jobs.initializeTopology(),"2a6ded0");
         Require(Read<uint32_t>(jobs.scheduler().b,0)==workers,"Game worker count");
         Require(jobs.initializeScheduler(),"2a6cef0");

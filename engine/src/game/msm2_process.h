@@ -36,6 +36,7 @@ public:
     Thread* currentOrNull();
     uint8_t* tls() {return current().tls;}
     uint8_t* peb() const {return peb_;}
+    static constexpr uint64_t kProcessHeap=0x50000;  // the process heap's handle (PEB+0x30, GetProcessHeap)
     uint32_t processId() const;
     bool deterministic() const {return options_.deterministic;}
     // Memory the platform hands the module (heaps it asks for, TEBs, stacks, CRT objects): zeroed.

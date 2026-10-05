@@ -17,6 +17,9 @@ import lift  # noqa: E402
 lift.BASE = msm2.BASE
 lift.img = msm2.img
 lift.RDATA_RUNTIME = []
+# printf formatting is the platform's (engine/src/msm2/win32_printf.cpp: the ucrt format language with floating point);
+# the GTA translation's inline liftVsprintf has no %f.
+del lift.CRT["__stdio_common_vsprintf"]
 _pe = msm2.pefile.PE(msm2.EXE, fast_load=True)
 _pe.parse_data_directories(directories=[msm2.pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"]])
 # Imports by name, and by ordinal as "DLL#n" (XAudio2_9 #1, SHELL32 #165).

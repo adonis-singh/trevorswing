@@ -35,6 +35,26 @@
 #define __exp2f_data msm2_wine___exp2f_data
 #define __pow_log_data msm2_wine___pow_log_data
 #define __powf_log2_data msm2_wine___powf_log2_data
+#define cos msm2_wine_cos
+#define sin msm2_wine_sin
+#define tan msm2_wine_tan
+#define __tan msm2_wine___tan
+#define __rem_pio2 msm2_wine___rem_pio2
+#define log msm2_wine_log
+#define __log_data msm2_wine___log_data
+#define log10 msm2_wine_log10
+#define log2f msm2_wine_log2f
+#define __log2f_data msm2_wine___log2f_data
+#define log10f msm2_wine_log10f
+#define exp2f msm2_wine_exp2f
+#define fmod msm2_wine_fmod
+#define __math_divzerof msm2_wine___math_divzerof
+#define __math_invalidf msm2_wine___math_invalidf
+#define __math_divzero msm2_wine___math_divzero
+#define __math_invalid msm2_wine___math_invalid
+#define __math_oflow msm2_wine___math_oflow
+#define __math_uflow msm2_wine___math_uflow
+#define __math_xflow msm2_wine___math_xflow
 /* declared in libm.h, not vendored */
 #define __sin msm2_wine___sin
 #define __cos msm2_wine___cos

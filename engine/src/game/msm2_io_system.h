@@ -4,6 +4,7 @@
 // that queue completed, as a DirectStorage fence does.
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -21,6 +22,10 @@ public:
     uint64_t readMemory(void* queue,void* destination,uint32_t file,uint32_t offset,uint32_t bytes,uint32_t* status,
                         uint8_t compressed);
     uint64_t signal(void* queue,void* event,void* destination,uint64_t value);  // resets `event` now (3228360)
+    // The program's Win32 events (Msm2Win32 objects) instead of this layer's own: signal's `event` is a Win32
+    // handle, reset (false) when enqueued and set (true) when the signal completes. Msm2FileSystem uses this
+    // layer's events until it is retired for the translated FileSystem.
+    void useWin32Events(std::function<void(uint64_t handle,bool set)>);
     void submit(void* queue);
     // Win32 auto/manual-reset events (CreateEventW/SetEvent/ResetEvent/WaitForMultipleObjects(any)).
     void* createEvent(bool manualReset,bool initialState);

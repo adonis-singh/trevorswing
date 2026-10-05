@@ -27,6 +27,7 @@ struct Msm2Platform::Impl {
     std::string path;
     std::vector<std::string> lines;  // the file as read, comments kept for write-back
     std::map<std::string,std::pair<size_t,std::string>> values;  // "Section.Key" -> line, value
+    std::map<std::string,size_t> sections;  // name -> header line
     std::string steamLanguage;
     bool steamInitialized=false;
     std::string& value(const std::string& section,const std::string& key) {
@@ -52,7 +53,7 @@ Msm2Platform::Msm2Platform(std::string path):impl_(std::make_unique<Impl>()) {
         if(t.empty()||t[0]=='#'||t[0]==';')continue;
         if(t.front()=='[') {
             if(t.back()!=']')Required("a closed section header: "+t);
-            section=t.substr(1,t.size()-2);continue;
+            section=t.substr(1,t.size()-2);i.sections[section]=i.lines.size()-1;continue;
         }
         const auto eq=t.find('=');
         if(eq==std::string::npos||section.empty())Required("key=value lines inside a section: "+t);
@@ -76,6 +77,7 @@ std::string Msm2Platform::defaultPath() {
 const std::string& Msm2Platform::path() const {return impl_->path;}
 bool Msm2Platform::steamInitialized() const {return impl_->steamInitialized;}
 const std::string& Msm2Platform::steamLanguage() const {return impl_->steamLanguage;}
+const std::string& Msm2Platform::steamValue(const std::string& key) {return impl_->value("Steam",key);}
 // The registry key HKCU\Software\Insomniac Games\Marvel's Spider-Man 2 is [Settings]; section 0 adds no subkey (a0276f0[0] is "").
 bool Msm2Platform::TryGetInt(const char* key,int32_t section,int32_t& value) {
     if(section)Required("settings section 0");
@@ -106,6 +108,57 @@ bool Msm2Platform::SetInt(const char* key,int32_t section,int32_t value) {
     }
     i.save();
     return true;
+}
+namespace {
+std::string Lower(std::string s) {for(char& c:s)if(c>='A'&&c<='Z')c=char(c-'A'+'a');return s;}
+// The section holding a registry key (the registry is case-insensitive; sections are matched that way).
+std::string SectionOf(const std::string& path) {
+    const std::string game="HKCU\\Software\\Insomniac Games\\Marvel's Spider-Man 2";
+    if(Lower(path)==Lower(game))return "Settings";
+    if(Lower(path).rfind(Lower(game)+"\\",0)==0)return "Settings"+path.substr(game.size());
+    return path;
+}
+}  // namespace
+// The registry sections: [Settings] / [Settings\\X] are the game's key / its subkey X, [HKLM\\...] / [HKCU\\...] the key
+// named; values are REG_DWORD integers or `sz:text` REG_SZ strings.
+void Msm2Platform::Load(const std::function<void(const std::string& path)>& key,
+                        const std::function<void(const std::string& path,const std::string& name,uint32_t type,
+                                                 const std::vector<uint8_t>& data)>& value) {
+    const std::string game="HKCU\\Software\\Insomniac Games\\Marvel's Spider-Man 2";
+    auto pathOf=[&](const std::string& section)->std::string {
+        if(section=="Settings")return game;
+        if(section.rfind("Settings\\",0)==0)return game+section.substr(8);
+        if(section.rfind("HKLM\\",0)==0||section.rfind("HKCU\\",0)==0)return section;
+        return "";
+    };
+    for(auto& [name,line]:impl_->sections) {(void)line;const std::string p=pathOf(name);if(!p.empty())key(p);}
+    for(auto& [k,v]:impl_->values) {
+        const auto dot=k.rfind('.');
+        const std::string p=pathOf(k.substr(0,dot));
+        if(p.empty())continue;
+        const std::string& text=v.second;
+        std::vector<uint8_t> data;
+        if(text.rfind("sz:",0)==0) {
+            for(size_t i=3;i<text.size();++i) {if(uint8_t(text[i])>=0x80)Required("an ASCII sz: value");data.push_back(uint8_t(text[i]));data.push_back(0);}
+            data.push_back(0);data.push_back(0);
+            value(p,k.substr(dot+1),1,data);
+            continue;
+        }
+        size_t used=0;long long parsed;
+        try {parsed=std::stoll(text,&used,0);}
+        catch(const std::exception&) {Required("a REG_DWORD or sz: value for ["+k.substr(0,dot)+"] "+k.substr(dot+1));}
+        if(used!=text.size()||parsed<INT32_MIN||parsed>UINT32_MAX)Required("a 32-bit ["+k.substr(0,dot)+"] "+k.substr(dot+1));
+        const uint32_t d=uint32_t(parsed);data.resize(4);std::memcpy(data.data(),&d,4);
+        value(p,k.substr(dot+1),4,data);
+    }
+}
+void Msm2Platform::CreateKey(const std::string& path) {Required("a new subkey of the game's key: "+path);}
+void Msm2Platform::SetValue(const std::string& path,const std::string& name,uint32_t type,const std::vector<uint8_t>& data) {
+    const std::string section=SectionOf(path);
+    if(section!="Settings")Required("a registry write outside the game's key: "+path+" "+name);
+    if(type!=4||data.size()!=4)Required("a REG_DWORD write to the game's key ("+name+")");
+    uint32_t v;std::memcpy(&v,data.data(),4);
+    SetInt(name.c_str(),0,int32_t(v));
 }
 int64_t PerformanceCounter() {
     timespec now;

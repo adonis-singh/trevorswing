@@ -229,8 +229,19 @@ Msm2Jobs::~Msm2Jobs() {
     // An abandoned worker still sleeps on the scheduler's condition: its state (native .bss) stays, as in the game.
     if(impl_->abandoned)impl_.release();
 }
-void Msm2Jobs::detectCpu() {
-    msm2::jobs::DetectCpu(impl_->cpu,*impl_);
+void DetectHostCpu(Msm2SettingsHost& host) {
+    struct Services final : msm2::jobs::TopologyServices {
+        bool ProcessorInformation(uint32_t relation,void* buffer,uint32_t& length) override {
+            return HostProcessorInformation(relation,buffer,length);
+        }
+        void Cpuid(uint32_t leaf,uint32_t subleaf,uint32_t r[4]) override {__cpuid_count(leaf,subleaf,r[0],r[1],r[2],r[3]);}
+        uint32_t HardwareConcurrency() override {return HostProcessorCount();}
+        void Log(uint32_t format,int32_t) override {
+            Required("the Nixxes logger c1c4938 for 31f35e0's message "+Hex(format)+" (3175880 calls 31f35e0 before creating it: native null call)");
+        }
+        void MissingCpuFeature(uint32_t key,bool) override {Required("a CPU with the feature MSM2 checks (key "+Hex(key)+")");}
+    } services;
+    msm2::jobs::DetectCpu(*reinterpret_cast<msm2::jobs::CpuInfo*>(host.moduleData(msm2::jobs::kCpuInfoRva,sizeof(msm2::jobs::CpuInfo))),services);
 }
 bool Msm2Jobs::initializeTopology() {
     Impl& i=*impl_;

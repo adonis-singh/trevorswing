@@ -5,12 +5,17 @@
 #pragma once
 #include <memory>
 #include <string>
+#include <vector>
 #include "msm2/platform.h"
+#include "../msm2/win32.h"
 
 namespace tse {
 class Msm2SettingsHost;
 class Msm2FileSystem;
-class Msm2Platform final : public msm2::platform::SettingsStore {
+// Registry keys: the game's key HKCU\Software\Insomniac Games\Marvel's Spider-Man 2 is [Settings] and its subkey X
+// [Settings\X]; any other key is the section named by its full path (e.g. [HKLM\SOFTWARE\Microsoft\Cryptography]).
+// A value is a REG_DWORD integer, or a REG_SZ string written `sz:text`.
+class Msm2Platform final : public msm2::platform::SettingsStore,public Win32Registry {
 public:
     explicit Msm2Platform(std::string path);  // throws when the file is missing or malformed
     ~Msm2Platform() override;
@@ -18,8 +23,15 @@ public:
     const std::string& path() const;
     bool steamInitialized() const;           // [Steam] Initialized: SteamAPI_Init succeeded (ISteamApps exists)
     const std::string& steamLanguage() const;  // [Steam] GameLanguage: ISteamApps::GetCurrentGameLanguage
+    // Any [Steam] key (AppId, AccountId, UserName, Dlc); fails when it is missing.
+    const std::string& steamValue(const std::string& key);
     bool TryGetInt(const char* key,int32_t section,int32_t& value) override;
     bool SetInt(const char* key,int32_t section,int32_t value) override;
+    void Load(const std::function<void(const std::string& path)>& key,
+              const std::function<void(const std::string& path,const std::string& name,uint32_t type,
+                                       const std::vector<uint8_t>& data)>& value) override;
+    void CreateKey(const std::string& path) override;
+    void SetValue(const std::string& path,const std::string& name,uint32_t type,const std::vector<uint8_t>& data) override;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

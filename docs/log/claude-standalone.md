@@ -586,3 +586,139 @@ Implementation choices (this entry is the per-function record; extended as funct
   bootstrap, InitAllocator heaps/scratch, job system (claude-jobs' Msm2Jobs), FileSystem + IO system (DirectStorage
   platform service), asset frame / Localization / Actor manager pieces already oracle-verified.
 - New work runs as the translation: graphics PreInit/Init, engine-init subsystems, manager vf0s not yet ported.
+
+## 2026-10-06 — the Game's MSM2 startup is the translated program, parked at the run loop
+
+Approach (per-function record for decision 1): MSM2's startup in the Game is Spider-Man2.exe's own code, translated,
+from the PE entry point: CRT startup and every static initializer, WinMain 372ef0 (3175880 in full, Steam, the
+runner 322dfa0) and the runner's application phases (vf0 373c80 -> pre-init 2a6bcd0, vf24 3743e0 -> graphics
+PreInit, vf1 373cb0 -> engine init 2a6b420). The runner then calls the application's run loop (vf17 373cf0); that
+function is a hook where the program parks: tse::Msm2Program (engine/src/game/msm2_program.cpp) runs the program on
+its own host stack (ucontext, same OS thread: the process's first thread), the hook swaps back to the Game, and
+start() returns. The Game owns the frame loop and calls module functions (Msm2Program::call) on the module stack below
+the parked frames; finish() returns from the run loop and lets the runner, WinMain and the CRT end the program.
+This replaces the Game's hand-sequenced startup (platformInit's copy of 3175880, the hand-port order of pre-init):
+`--actor-load 1` now constructs the program and starts it; the default mode keeps its hand-port initialization (it
+creates no MSM2 state the frame loop uses). Hand ports the actor-load Game no longer calls: settings bootstrap
+(Msm2Settings), InitAllocator heaps/Scratch, component registry, Msm2Threads, claude-jobs' Msm2Jobs, Msm2FileSystem,
+SelectLanguages, BCryptors, asset startup/frame/Localization (Msm2ActorResources). They stay for the default mode and
+their oracles until the actor-load Game replaces the default mode; then each is deleted for the translation (no
+hook can keep them: their state and threads are the module's own once the translated startup made them). Kept as
+the platform: Msm2IoSystem behind Nixxes' DirectStorage layer (below), D3D12/DXGI (tse_d3d12 behind GetProcAddress),
+Steam (msm2-platform.ini), Win32.
+
+Hooks (Msm2Win32::setHook; lift.py --hook-bits): every translated function starts by testing its bit in
+liftHookBits (set at run time), so a hook needs no new translation; native runs patch the function's entry. Hooks now:
+- Nixxes' DirectStorage layer: its API stubs 3226570..3226720 (each a jmp to its body; the bodies have no other
+  callers) answered by Msm2IoSystem (engine/src/msm2/win32_storage.cpp): system, queues (3226580 reads the
+  {capacity, staging, name} record), files (UTF-8 Windows paths through the platform's drive mapping), memory reads
+  (32265a0), signals (32265d0: the event is the program's Win32 event, reset now, set when the signal completes),
+  submit; 32266e0 stores callback/context/enable at c1dd698/c1dd6a0/c1dd6a8 as 32264a0 does. The stubs not reached
+  yet (object reads 32265b0/32265c0, loose read 3226650, NxStorage setup's 3226590/3226610/3226720, 3226660,
+  release 3226670) stop with their name.
+- The run loop 373cf0 (above).
+- Out of scope, skipped: NxExceptions vf1 31ab770 (crash handling install, called by graphics PreInit 317c7e9).
+  Evidence (static): it starts the Sony crash reporter (31ab7e0 -> crs-client crs_start_handler; 31ab7e0 writes no
+  module data, reads only NxApp getters vf21 3179420 / vf24 3179510 / vf83 3179490 / vf92 3179a10, which return
+  fields, and logs through c1c4938 vf6), registers the process's fault handlers (AddVectoredExceptionHandler
+  31adac0, SetUnhandledExceptionFilter 31adaa0, _set_invalid_parameter_handler 31ac020, _set_purecall_handler
+  31ac490, set_terminate 31ada90: they run only when the process faults) and sets its installed byte +38, which none
+  of the other NxExceptions methods (vtable 838fbe0: 31aa530, 31ac030, 31ab4a0, 31ac080, 31ad7c0, 31ac500) reads.
+
+Platform answers added on the way (tse_msm2_program, now Msm2Program start/finish under gamescope headless):
+setjmp (__intrinsic_setjmp writes MSVC's _JUMP_BUFFER as Wine does; used by the settings parser 3153f00, whose
+longjmp only follows a "[SETTINGS ERROR]" and stops), named events/semaphores/mutexes (a second create opens the
+first, ERROR_ALREADY_EXISTS), WinHttpOpen/WinHttpCloseHandle (a session handle; no request is made), registry subkey
+paths parsed as the Wine server does ("X\\" names X), SetFilePointerEx's argument order (fixed), version.dll
+(GetFileVersionInfoSizeW/GetFileVersionInfoW/VerQueryValueW over the file's VS_VERSIONINFO as Wine's version.dll:
+graphics PreInit reads the exe's version), SHCreateDirectoryExW, and the user folders a Wine prefix has
+(Documents, AppData\Roaming, ...: without Documents the Nixxes log directory falls back to the install directory).
+Lifter: image-relative switches whose index was bounded by an earlier switch on the same register (0x3150612,
+0x3150739), with loads between the table load and the add, whose base register is the load's own base (0x14b5603),
+or whose bound is behind a copy of the index (movsxd rax, r10d). Open `jmp reg` sites in the whole exe: 2,911 before
+the generic table, 242 after (tail calls through registers, plus byte-computed indexes without a bound such as
+0x45f5476, which stay liftDispatch: a target without a case is fatal at run time).
+
+## 2026-10-06 (later) — Wine's C/C++ runtime translated with the exe; the platform reaches graphics PreInit
+
+The CRT the program calls is now GE-Proton's own: Wine's builtin ucrtbase.dll, vcruntime140.dll and msvcp140.dll
+(files/lib/wine/x86_64-windows), translated whole like the exe (port/lifted/module.sh, re/lift_pe.py; namespaces by
+entry point: f185c0, f1570, feb00), mapped into the process with their relocations (engine/src/msm2/win32_dll.cpp),
+each with its DllMain (process attach before the exe's entry, thread attach/detach around each thread unless
+DisableThreadLibraryCalls). Imports between them and the exe's are bound to their exports (data exports by address
+in the import tables; calls run the export's translation on the caller's register file); the api-ms-win-crt-* sets
+are ucrtbase's, as Wine's apiset maps them. This replaced the platform's own CRT handlers (printf, stdio, strings,
+conversions, heap, argv/environment, _initterm, setjmp: win32_printf/stdio/crt/crt_inline.cpp deleted). Why: the
+program's behaviour depends on Wine's CRT in many places (iostreams and locale facets in msvcp140 under graphics
+PreInit's settings code, ucrt locale/mbcs state, printf's float formatting); running Wine's code is exact by
+construction where a reimplementation is not. The exe's inline memcpy/memset/strings/math (lift.py's CRT table) stay
+inline: they are ports of these same Wine functions.
+Lifter, for GCC-built code: single movs/stos; idiv 8/16; addsubpd/ps; fnstcw (0x27f); noreturn imports (abort,
+exit...: GCC emits no int3 after them); GCC switches with table-relative entries (relative_table); exports without
+unwind entries (import thunks such as ucrtbase _setjmp) as roots; Wine's __asm_dummy_* data blocks in .text excluded.
+Bug fixed that affected the exe's translation too: shl/shr/sar left CF/OF unchanged (now the last bit out / Intel's
+OF); Wine's memmove branches on CF after 'shr r, 1'.
+Platform, Wine's semantics: critical sections keep Wine's RTL_CRITICAL_SECTION/DEBUG memory (DebugInfo allocated,
+LockCount/RecursionCount/OwningThread maintained by Enter/Leave/TryEnter and SleepConditionVariableCS; static ones
+{&debug,-1,0,0} usable without initialization; msvcp140 writes DebugInfo->Spare[0]); PEB ProcessHeap/OSPlatformId/
+NumberOfProcessors (Wine's headers read GetProcessHeap inline); Wine debug channels from ntdll (__wine_dbg_*:
+fixme/err on, as the user's PROTON_LOG launch has them); code pages, MultiByteToWideChar/WideCharToMultiByte,
+GetCPInfo, IsValidCodePage, GetStringTypeW and LCMapStringW case mapping are Wine's kernelbase/ntdll code
+(port/wine/nls, LGPL, extracted verbatim with a type shim) over GE-Proton's NLS files (ANSI 1252, OEM 850 for
+en-GB); GlobalMemoryStatusEx as Wine computes it; version.dll over the file's VS_VERSIONINFO; the module path is
+X:\Games\MSM2\Spider-Man2.exe as under the user's prefix (x: -> $HOME); monitors/GetDeviceCaps/EnumDisplayDevicesW
+(HMONITOR = SDL display id, as DXVK's), the Graphics/Input registry keys seeded into msm2-platform.ini.
+Skipped (out of scope, evidence in code comments of msm2_program.cpp): the five cohtml static initializers
+348950/3489c0/3489f0/348a20/348a50 (Coherent UI objects in c2a63a0..c2a6640, read only by COGUI init 4368080 and their
+atexit destructors) and NxExceptions install 31ab770 (above).
+Reference: the shipped game's own Nixxes log (prefix Documents\Marvel's Spider-Man 2\Marvel's Spider-Man 2.log) and
+ours (program drive, same path) match line for line so far except: Avail RAM (now Wine's formula), NVAPI ("Done
+loading NVAPI" there: Proton's dxvk-nvapi nvapi64.dll; here nvapi64.dll does not load) — open: NVAPI as a platform
+service (dxvk-nvapi's answers) or its translation, a renderer-side decision; display mode list (gamescope's 18 modes
+there; ours come from DXVK's SDL backend) — for claude-d3d.
+
+## 2026-10-06 (evening) — engine init past display settings, upscalers and the launcher; next: the window
+
+The program now runs engine init 2a6b420 through graphics vf4 3179c2d to the main window's creation (31b6da0).
+Platform answers added, each as Wine (ValveSoftware/wine proton_10.0 sources) does it:
+- EnumDisplaySettingsW(ENUM_CURRENT_SETTINGS): "Wine Display Driver", spec/driver 0x401, dmSize 188, fields
+  0x7c00a0, the display's position, 32 bpp, SDL's current mode (1920x1080 60 under gamescope). Indexed modes stop.
+- FormatMessageA (kernelbase get_message + ntdll RtlFindMessage/find_entry + RtlFormatMessageEx): message tables of
+  the program's image or of GE-Proton's kernelbase.dll file, with Wine's language list (for 0x400: 0x400, 0, thread
+  0x809, user 0x809, user neutral 0x9, system 0x809, 0x9, 0x409; kernelbase has 0x9). Our log now reads
+  "[NxFfx] FFX api module error message = Module not found." where the upscaler DLLs are absent by decision 3.
+  The shipped run had DLSS/XeSS/FFX loaded; ours logs "DLSS dll missing" and Validate Settings switches DLSS,
+  Reflex and the upscale method off (decision 3 consequences, as expected).
+- IntersectRect, MulDiv (kernelbase main.c), timeBeginPeriod/timeEndPeriod (winmm time.c), EventRegister/
+  EventUnregister/EventSetInformation/EventWriteTransfer (ntdll misc.c stubs: handle 0xdeadbeef, ERROR_SUCCESS).
+- SystemParametersInfoW for the actions reached (win32u sysparams.c): GET/SETSTICKYKEYS (Wine: flags 0 / not
+  implemented, ERROR_INVALID_SPI_VALUE), GET/SETMOUSETRAILS (uint entry "Control Panel\Mouse\MouseTrails"),
+  GET/SETMOUSESONAR (UserPreferencesMask byte 1 bit 0x40). Entries load from HKCU\Software\Wine\Temporary System
+  Parameters (volatile) then HKCU, cache, and a set without SPIF_UPDATEINIFILE writes the volatile key.
+  The HKCU values come from engine/config/msm2-user.reg, generated by tools/msm2/user_reg.py from the prefix's
+  user.reg (Wine's sysparams keys only); the registry tree loads it next to msm2-machine.reg.
+- RegisterWindowMessageW: a global atom table from 0xC000 (Wine server add_atom: lowest free slot, names
+  case-insensitive). The shipped game shares Wine's session-wide table with explorer.exe and others, so its values
+  there are session-dependent; here the program is the only user. NVIDIA_Reflex_PC_Latency_Ping is the first.
+- RaiseException for MS_VC_EXCEPTION 0x406D1388 (thread naming, 317f330): Wine names the thread (here the host
+  thread, 15 bytes) and dispatches to the caller's __except. The handler checks that frame statically: the
+  function's unwind info has __C_specific_handler (506fc3b) with a scope covering the call, filter constant 1 and
+  target 317f365 = the call's return past "jmp +0", so the unwind is the call's return. Any other exception stops
+  (no general SEH dispatch yet).
+- A stop on a program thread now ends the process with its message (_Exit 3) instead of std::terminate.
+Skipped (UI, decision 1): the Nixxes launcher. Graphics init calls Launcher vf3 31c4fc0 (vtable 8391f60) when the
+user's ShowLauncher=1 (prefix registry, as in msm2-platform.ini); it opens a GDI window and runs a message loop until
+a button sets the result through vf10 31c4fb0. Buttons (376820): 0 Play -> 2, 1 -> 31c47c0, 2 -> 31c4840, 3 Quit ->
+3; the checkbox 31c50d0 toggles the caller's byte. 317a0e5 continues only on 2 and applies settings only if that byte
+changed. The hook answers 2 with the byte and settings untouched, which is the window's result when Play is pressed
+at once (its fonts and window, 31c3fe0, are destroyed by 31c3db0 before it returns). A launcher without its game
+interface (+18) stops.
+Next stop: the main window. 31b6da0 calls LoadCursorW, GetSystemMetrics, GetStockObject, RegisterClassExW
+(style 0xb, wndproc 31b8610, BLACK_BRUSH), AdjustWindowRect, CreateWindowExW, GetSystemMenu, InsertMenuItemW x2,
+DrawMenuBar, ShowWindow, SetWindowPos; the wndproc forwards each message to a listener and switches on most of
+them (input, focus, size). This needs Wine's win32u window/message semantics for the paths the program takes
+(NtUserCreateWindowEx: WM_GETMINMAXINFO, WM_NCCREATE, WM_NCCALCSIZE, WM_CREATE; ShowWindow/SetWindowPos/activation
+messages; DefWindowProcW), on SDL windows (HWND = SDL_Window*, DXVK native's convention for the swapchain).
+Tests: the subsystem set (ctest -R msm2|program|win32|platform|settings|d3d12|lifted|jobs|io_system|localization|
+actor) passes except msm2_lighting_test (shader translation, 12 words differ by up to 8.7e-08 in the Skin case;
+not touched here). The full suite's recording replays time out at 900 s under -j24 (1.2 TB of recordings).

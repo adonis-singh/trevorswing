@@ -1,0 +1,135 @@
+#include <cstring>
+#include "msm2_program.h"
+#include "msm2_process.h"
+#include "../msm2/win32.h"
+#include <exception>
+#include <cstdlib>
+#include <filesystem>
+#include <stdexcept>
+#include <sys/mman.h>
+#include <system_error>
+#include <ucontext.h>
+
+namespace tse {
+namespace {
+constexpr uint32_t kRunLoop=0x373cf0;            // application vf17 (jmp 3507ca0), called by the runner at 322ea92
+constexpr uint64_t kHostStack=uint64_t(1)<<30;  // the program's host stack (translated frames): reserved, not committed
+}  // namespace
+
+struct Msm2Program::Impl {
+    Msm2Process& process;
+    std::unique_ptr<Msm2Win32> win;
+    ucontext_t game{},program{};
+    void* stack=nullptr;
+    enum class State {Created,Running,Parked,Finishing,Ended} state=State::Created;
+    uint64_t parkedRsp=0;   // the run loop hook's entry rsp: the lowest live frame of the parked program
+    uint64_t runLoopResult=0;
+    uint32_t exitCode=0;
+    std::exception_ptr failure;
+
+    Impl(Msm2Process& p,PlatformSync& sync,Win32Registry& registry,const std::string& gameDir,const std::string& driveRoot,
+         const std::u16string& arguments):process(p) {
+        // The module path as the shipped game sees it under the user's Proton prefix, whose X: drive is $HOME
+        // (dosdevices/x: -> /home/<user>): the install relative to $HOME on X: ("Working directory: X:\Games\MSM2"
+        // in its log). The command line as Windows passes it: the quoted module path, then the arguments.
+        const std::string install=std::filesystem::canonical(gameDir).string(),home=std::getenv("HOME");
+        if(install.rfind(home+"/",0)!=0)throw std::runtime_error("MSM2 program: the install outside $HOME (the X: drive)");
+        std::string path="X:";
+        for(char ch:install.substr(home.size()))path+=ch=='/'?'\\':ch;
+        path+="\\Spider-Man2.exe";
+        std::u16string line=u"\""+std::u16string(path.begin(),path.end())+u"\"";
+        if(!arguments.empty())line+=u" "+arguments;
+        win=std::make_unique<Msm2Win32>(p,sync,path,line,Msm2Win32::Options{});
+        // the user's folders a Wine prefix has from its creation (wineboot), as the Proton prefix the shipped game
+        // runs in
+        for(const char* folder:{"AppData/Local","AppData/Local/Temp","AppData/LocalLow","AppData/Roaming","Contacts","Desktop","Documents",
+                                "Downloads","Favorites","Links","Music","Pictures","Saved Games","Searches","Videos"})
+            std::filesystem::create_directories(driveRoot+"/drive_c/users/steamuser/"+folder);
+        win->setDriveRoot(driveRoot,std::filesystem::canonical(gameDir).string());
+        win->setRegistry(registry);
+        // Out of scope (crash reporting, UI, movies), not run: each skip and the evidence that the required path
+        // reads nothing it writes is in docs/log/claude-standalone.md.
+        // NxExceptions vf1 31ab770 (crash handling install, from graphics PreInit 317c7e9): the Sony crash reporter
+        // (31ab7e0 -> crs_start_handler), the process's fault handlers (AddVectoredExceptionHandler 31adac0,
+        // SetUnhandledExceptionFilter 31adaa0, _set_invalid_parameter_handler 31ac020, _set_purecall_handler
+        // 31ac490, set_terminate 31ada90) and its installed byte +38, which no other NxExceptions method reads.
+        win->setHook(0x31ab770,[](Win32Call&){});
+        // Coherent UI (decision 2: not translated): the static initializers 348950, 3489c0, 3489f0, 348a20 and
+        // 348a50 construct cohtml objects (cohtml.WindowsDesktop.dll constructors) into c2a63a0..c2a6640 and register
+        // their destructors 5292dd0..5292e10 with atexit; that storage is read only by the COGUI init 4368080 and
+        // those destructors.
+        for(uint32_t rva:{0x348950u,0x3489c0u,0x3489f0u,0x348a20u,0x348a50u})win->setHook(rva,[](Win32Call&){});
+        // The Nixxes launcher (UI; the user's ShowLauncher=1): Launcher vf3 31c4fc0 (vtable 8391f60, called from
+        // graphics init 317a0c6) opens a GDI window and runs its message loop until a button sets the result through
+        // vf10 31c4fb0. The buttons (376820): 0 Play -> result 2, 1 -> 31c47c0, 2 -> 31c4840, 3 Quit -> result 3;
+        // the checkbox 31c50d0 toggles the caller's byte (r8). Answered as Play pressed at once: result 2, the byte
+        // and the settings (rdx) unchanged, which is what the window returns then (the window and fonts it creates
+        // in 31c3fe0 are destroyed by 31c3db0 before it returns). A launcher without its game interface (+18) logs and
+        // returns 1 instead; that case stops.
+        win->setHook(0x31c4fc0,[](Win32Call& c) {
+            uint64_t game;std::memcpy(&game,reinterpret_cast<const void*>(c.arg(0)+0x18),8);
+            if(!game)throw std::runtime_error("MSM2 program: the launcher without its game interface");
+            c.ret(2);
+        });
+        win->setHook(kRunLoop,[this](Win32Call& c) {
+            if(state!=State::Running)throw std::logic_error("MSM2 program: the run loop entered twice");
+            parkedRsp=c.entryRsp;
+            state=State::Parked;
+            swapcontext(&program,&game);
+            c.ret(runLoopResult);
+        });
+    }
+    ~Impl() {if(stack)munmap(stack,kHostStack);}
+    static void Body(int hi,int lo) {
+        Impl& self=*reinterpret_cast<Impl*>((uintptr_t(uint32_t(hi))<<32)|uintptr_t(uint32_t(lo)));
+        try {self.exitCode=self.win->run();}
+        catch(...) {self.failure=std::current_exception();}
+        self.state=State::Ended;
+        swapcontext(&self.program,&self.game);
+    }
+    void resume() {
+        if(swapcontext(&game,&program))throw std::system_error(errno,std::generic_category(),"MSM2 program context");
+        if(failure)std::rethrow_exception(std::exchange(failure,nullptr));
+    }
+};
+
+Msm2Program::Msm2Program(Msm2Process& process,PlatformSync& sync,Win32Registry& registry,const std::string& gameDir,
+                         const std::string& driveRoot,const std::u16string& arguments)
+    :impl_(std::make_unique<Impl>(process,sync,registry,gameDir,driveRoot,arguments)) {}
+Msm2Program::~Msm2Program()=default;
+Msm2Win32& Msm2Program::win32() {return *impl_->win;}
+uint64_t Msm2Program::moduleBase() const {return impl_->win->moduleBase();}
+
+void Msm2Program::start() {
+    Impl& i=*impl_;
+    if(i.state!=Impl::State::Created)throw std::logic_error("MSM2 program started twice");
+    i.stack=mmap(nullptr,kHostStack,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE,-1,0);
+    if(i.stack==MAP_FAILED)throw std::system_error(errno,std::generic_category(),"MSM2 program host stack");
+    getcontext(&i.program);
+    i.program.uc_stack.ss_sp=i.stack;
+    i.program.uc_stack.ss_size=kHostStack;
+    i.program.uc_link=nullptr;
+    const uintptr_t self=uintptr_t(&i);
+    makecontext(&i.program,reinterpret_cast<void(*)()>(&Impl::Body),2,int(uint32_t(self>>32)),int(uint32_t(self)));
+    i.state=Impl::State::Running;
+    i.resume();
+    if(i.state==Impl::State::Ended)throw std::runtime_error("MSM2 program ended (exit code "+std::to_string(i.exitCode)+
+                                                            ") before the application's run loop");
+}
+
+uint32_t Msm2Program::finish() {
+    Impl& i=*impl_;
+    if(i.state!=Impl::State::Parked)throw std::logic_error("MSM2 program finish without a parked run loop");
+    i.state=Impl::State::Finishing;
+    i.resume();
+    if(i.state!=Impl::State::Ended)throw std::logic_error("MSM2 program parked again after its run loop");
+    return i.exitCode;
+}
+
+uint64_t Msm2Program::call(uint32_t rva,std::initializer_list<uint64_t> args) {
+    Impl& i=*impl_;
+    if(i.state!=Impl::State::Parked)throw std::logic_error("MSM2 program call outside the parked run loop");
+    // below the parked program's frames: the platform never nests Game calls
+    return i.win->callback(i.parkedRsp,i.win->moduleBase()+rva,args);
+}
+}  // namespace tse

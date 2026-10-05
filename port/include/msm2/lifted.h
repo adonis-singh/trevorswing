@@ -24,6 +24,8 @@ struct Platform {
     // (xmm0..3) and at entryRsp + 0x28...; its results into rax (xmm0). entryRsp is the import's entry stack (the
     // return address slot).
     virtual void Import(Cpu&, uint32_t slot, uint64_t entryRsp) = 0;
+    // A module function SetHook marked was called (its arguments as for Import).
+    virtual void Hook(Cpu&, uint32_t rva, uint64_t entryRsp) = 0;
     // gs: the calling thread's TEB.
     virtual uint8_t* Teb() = 0;
     // An indirect call to an address outside the module (a platform object's method, e.g. D3D12/DXGI COM): run it
@@ -34,10 +36,23 @@ struct Platform {
     virtual uint64_t Rdtsc() = 0;
     [[noreturn]] virtual void BadTarget(uint64_t site, uint64_t address) = 0;
 };
-// The module is mapped at imageBase; the platform serves every thread that runs translated code.
-void Bind(Platform&, uint64_t imageBase);
-// Runs the module function at `rva` on the register file (rsp = c.g[4] is its entry stack: the return address slot).
-void Call(Cpu&, uint32_t rva);
-// The PE entry point 5067fd4 (WinMainCRTStartup) on the stack whose entry rsp (return address slot) is `entryRsp`.
-uint32_t RunEntry(uint64_t entryRsp);
+// A translated module: a shared library built on request (port/lifted: msm2lifted, msvcp140lifted), opened at run
+// time; construction fails when it is missing.
+class Library {
+public:
+    explicit Library(const std::string& path);
+    // The module is mapped at imageBase; the platform serves every thread that runs its translated code.
+    void Bind(Platform&, uint64_t imageBase);
+    // Runs the module function at `rva` on the register file (rsp = c.g[4] is its entry stack: the return address
+    // slot).
+    void Call(Cpu&, uint32_t rva);
+    // Calls of the module function at `rva` become the platform's Hook (lift.py --hook-bits).
+    void SetHook(uint32_t rva);
+private:
+    void (*bind_)(Platform*, uint64_t);
+    void (*call_)(Cpu*, uint32_t);
+    void (*hook_)(uint32_t);
+};
+// Spider-Man2.exe's translation: $TSE_MSM2_LIFTED, else the build's.
+Library& Program();
 }  // namespace msm2::lifted

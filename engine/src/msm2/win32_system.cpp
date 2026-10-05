@@ -3,6 +3,7 @@
 #include "../game/msm2_host_cpu.h"
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -14,6 +15,7 @@
 
 namespace tse {
 namespace {
+void Write32(uint8_t* p,uint32_t v) {std::memcpy(p,&v,4);}
 template<class T> T Rd(uint64_t p) {T v;std::memcpy(&v,reinterpret_cast<const void*>(p),sizeof v);return v;}
 template<class T> void Wr(uint64_t p,T v) {std::memcpy(reinterpret_cast<void*>(p),&v,sizeof v);}
 [[noreturn]] void Stop(const std::string& what) {throw std::runtime_error("MSM2 program: "+what);}
@@ -50,17 +52,6 @@ std::map<uint64_t,int> onceState;
 std::mutex flsMutex;
 uint32_t flsNext=0;
 thread_local std::map<uint32_t,uint64_t> flsValues;
-// msvcp140 mutexes (_Mtx_t in place) by address
-struct MtxTable {
-    std::mutex mutex;
-    std::map<uint64_t,std::unique_ptr<std::recursive_mutex>> mtx;
-    std::recursive_mutex& at(uint64_t a) {
-        std::lock_guard<std::mutex> l(mutex);
-        auto& p=mtx[a];if(!p)p=std::make_unique<std::recursive_mutex>();
-        return *p;
-    }
-};
-MtxTable& Mtx() {static MtxTable t;return t;}
 }  // namespace
 
 void RegisterWin32System(std::map<std::string,Win32Handler>& h) {
@@ -74,19 +65,156 @@ void RegisterWin32System(std::map<std::string,Win32Handler>& h) {
         Wr<char16_t>(p+20,0);
         if(size>=0x11c) {Wr<uint16_t>(p+276,0);Wr<uint16_t>(p+278,0);Wr<uint16_t>(p+280,0x100);Wr<uint8_t>(p+282,1);Wr<uint8_t>(p+283,0);}
         c.ret(1);});
+    // VerSetConditionMask / VerifyVersionInfoW as Wine's ntdll (RtlVerifyVersionInfo) over the version above:
+    // 10.0.19045, platform 2, service pack 0.0, suite 0x100, product type 1.
+    // timeBeginPeriod/timeEndPeriod(period) as Wine's winmm: 0, or TIMERR_NOCANDO (97) outside 1..65535.
+    D("winmm.dll","timeBeginPeriod",[](Win32Call& c){const uint32_t p=uint32_t(c.arg(0));c.ret(p<1||p>65535?97:0);});
+    D("winmm.dll","timeEndPeriod",[](Win32Call& c){const uint32_t p=uint32_t(c.arg(0));c.ret(p<1||p>65535?97:0);});
+    // Event tracing (advapi32 forwards to ntdll's Etw*): Wine's stubs. EventRegister gives the handle 0xdeadbeef.
+    auto A=[&](const char* name,Win32Handler f) {h[std::string("advapi32.dll!")+name]=std::move(f);};
+    A("EventRegister",[](Win32Call& c){
+        if(!c.arg(3)) {c.ret(87);return;}
+        std::memcpy(reinterpret_cast<void*>(c.arg(3)),"\xef\xbe\xad\xde\0\0\0\0",8);c.ret(0);});
+    A("EventUnregister",[](Win32Call& c){c.ret(0);});
+    A("EventSetInformation",[](Win32Call& c){c.ret(0);});
+    A("EventWriteTransfer",[](Win32Call& c){c.ret(0);});
+    // MulDiv(a, b, c) as Wine's kernelbase: a*b/c rounded half away from zero, -1 for c 0 or a result past INT_MAX.
+    K("MulDiv",[](Win32Call& c){
+        int32_t a=int32_t(c.arg(0)),b=int32_t(c.arg(1)),d=int32_t(c.arg(2));
+        if(!d) {c.ret(uint32_t(-1));return;}
+        if(d<0) {a=int32_t(0u-uint32_t(a));d=int32_t(0u-uint32_t(d));}
+        const int64_t r=((a<0&&b<0)||(a>=0&&b>=0))?(int64_t(a)*b+d/2)/d:(int64_t(a)*b-d/2)/d;
+        c.ret(uint32_t(r>2147483647||r<-2147483647?-1:int32_t(r)));});
+    K("VerSetConditionMask",[](Win32Call& c){
+        uint64_t mask=c.arg(0);const uint32_t type=uint32_t(c.arg(1));const uint64_t condition=c.arg(2)&7;
+        if(!type||!condition) {c.ret(mask);return;}
+        int shift=-1;
+        if(type&0x80)shift=7;else if(type&0x40)shift=6;else if(type&0x20)shift=5;else if(type&0x10)shift=4;
+        else if(type&0x08)shift=3;else if(type&0x04)shift=2;else if(type&0x02)shift=1;else if(type&0x01)shift=0;
+        if(shift>=0)mask|=condition<<(3*shift);
+        c.ret(mask);});
+    K("VerifyVersionInfoW",[](Win32Call& c){
+        const uint64_t info=c.arg(0);const uint32_t type=uint32_t(c.arg(1));const uint64_t mask=c.arg(2);
+        constexpr uint32_t kMajor=10,kMinor=0,kBuild=19045,kPlatform=2;constexpr uint16_t kSpMajor=0,kSpMinor=0,kSuite=0x100;
+        constexpr uint8_t kProduct=1;
+        enum {Ok,Mismatch,Invalid};
+        auto compare=[](uint32_t left,uint32_t right,uint32_t condition)->int {
+            switch(condition) {
+            case 1: return left!=right?Mismatch:Ok;
+            case 2: return left<=right?Mismatch:Ok;
+            case 3: return left<right?Mismatch:Ok;
+            case 4: return left>=right?Mismatch:Ok;
+            case 5: return left>right?Mismatch:Ok;
+            default: return Invalid;
+            }
+        };
+        auto verify=[&]()->int {
+            if(!type||!mask)return Invalid;
+            int st;
+            if(type&0x80&&(st=compare(kProduct,Rd<uint8_t>(info+282),uint32_t(mask>>21&7))))return st;
+            if(type&0x40) {
+                const uint16_t want=Rd<uint16_t>(info+280);
+                switch(mask>>18&7) {
+                case 6: if((want&kSuite)!=want)return Mismatch;break;
+                case 7: if(!(want&kSuite)&&want)return Mismatch;break;
+                default: return Invalid;
+                }
+            }
+            if(type&0x08&&(st=compare(kPlatform,Rd<uint32_t>(info+16),uint32_t(mask>>9&7))))return st;
+            if(type&0x04&&(st=compare(kBuild,Rd<uint32_t>(info+12),uint32_t(mask>>6&7))))return st;
+            if(type&(0x02|0x01|0x20|0x10)) {
+                st=Ok;bool next=true;
+                auto step=[&](uint32_t have,uint32_t want,uint32_t condition) {
+                    st=compare(have,want,condition);next=have==want&&condition>=1&&condition<=5;
+                };
+                if(type&0x02)step(kMajor,Rd<uint32_t>(info+4),uint32_t(mask>>3&7));
+                if(type&0x01&&next)step(kMinor,Rd<uint32_t>(info+8),uint32_t(mask&7));
+                if(type&0x20&&next)step(kSpMajor,Rd<uint16_t>(info+276),uint32_t(mask>>15&7));
+                if(type&0x10&&next)st=compare(kSpMinor,Rd<uint16_t>(info+278),uint32_t(mask>>12&7));
+                if(st)return st;
+            }
+            return Ok;
+        };
+        const int r=verify();
+        if(r==Invalid) {c.win.setLastError(160);c.ret(0);return;}
+        if(r==Mismatch) {c.win.setLastError(1150);c.ret(0);return;}
+        c.ret(1);});
     K("GetLogicalProcessorInformationEx",[](Win32Call& c){
         uint32_t length=Rd<uint32_t>(c.arg(2));
         const bool ok=HostProcessorInformation(uint32_t(c.arg(0)),reinterpret_cast<void*>(c.arg(1)),length);
         Wr<uint32_t>(c.arg(2),length);
         if(!ok)c.win.setLastError(122);
         c.ret(ok);});
+    K("GetLogicalProcessorInformation",[](Win32Call& c){
+        // The legacy array Wine builds next to the Ex records, in the same order: per Ex record of relation core (0),
+        // NUMA node (1), cache (2) or package (3) a 32-byte entry {ProcessorMask, Relationship, 16-byte union};
+        // group records (4) have no legacy form.
+        const std::vector<uint8_t>& ex=HostProcessorRecords();
+        std::vector<uint8_t> out;
+        for(size_t at=0;at<ex.size();) {
+            const uint32_t relation=Rd<uint32_t>(uint64_t(uintptr_t(ex.data()+at))),size=Rd<uint32_t>(uint64_t(uintptr_t(ex.data()+at+4)));
+            const uint8_t* r=ex.data()+at+8;
+            uint8_t e[32]={};
+            uint64_t mask=0;
+            switch(relation) {
+            case 0: case 3:  // PROCESSOR_RELATIONSHIP {Flags, EfficiencyClass, Reserved[20], GroupCount, GroupMask[]}
+                mask=Rd<uint64_t>(uint64_t(uintptr_t(r+24)));e[16]=r[0];break;
+            case 1:          // NUMA_NODE_RELATIONSHIP {NodeNumber, Reserved[18], GroupCount, GroupMask}
+                mask=Rd<uint64_t>(uint64_t(uintptr_t(r+24)));std::memcpy(e+16,r,4);break;
+            case 2:          // CACHE_RELATIONSHIP {Level, Associativity, LineSize, CacheSize, Type, Reserved[18], GroupCount, GroupMask}
+                mask=Rd<uint64_t>(uint64_t(uintptr_t(r+32)));
+                e[16]=r[0];e[17]=r[1];std::memcpy(e+18,r+2,2);std::memcpy(e+20,r+4,4);std::memcpy(e+24,r+8,4);break;
+            default: at+=size;continue;
+            }
+            std::memcpy(e,&mask,8);Write32(e+8,relation);
+            out.insert(out.end(),e,e+32);
+            at+=size;
+        }
+        const uint32_t cap=Rd<uint32_t>(c.arg(1));
+        Wr<uint32_t>(c.arg(1),uint32_t(out.size()));
+        if(!c.arg(0)||cap<out.size()) {c.win.setLastError(122);c.ret(0);return;}
+        std::memcpy(reinterpret_cast<void*>(c.arg(0)),out.data(),out.size());c.ret(1);});
+    // GlobalMemoryStatusEx as Wine's kernelbase over ntdll's Linux performance information: physical memory from
+    // /proc/meminfo (MemAvailable, else MemFree + Buffers + Cached), page file = RAM + swap, the 64-bit user address
+    // range 0x10000..0x7ffffffeffff, available virtual = that minus the process's working set (VmRSS); answers
+    // computed less than a second (tick count) after the last are that last answer.
     K("GlobalMemoryStatusEx",[](Win32Call& c){
+        static std::mutex cacheMutex;static uint8_t cached[64];static uint64_t lastCheck=0;static bool have=false;
         const uint64_t p=c.arg(0);
-        const uint64_t page=uint64_t(sysconf(_SC_PAGESIZE)),total=uint64_t(sysconf(_SC_PHYS_PAGES))*page,
-                       avail=uint64_t(sysconf(_SC_AVPHYS_PAGES))*page;
-        Wr<uint32_t>(p+4,uint32_t(total?100-avail*100/total:0));
-        Wr<uint64_t>(p+8,total);Wr<uint64_t>(p+16,avail);Wr<uint64_t>(p+24,total);Wr<uint64_t>(p+32,avail);
-        Wr<uint64_t>(p+40,0x7ffffffe0000ull);Wr<uint64_t>(p+48,0x7ffffffe0000ull);Wr<uint64_t>(p+56,0);
+        if(Rd<uint32_t>(p)!=64) {c.win.setLastError(87);c.ret(0);return;}
+        const uint64_t tick=c.win.performanceCounter()/10000;
+        std::lock_guard<std::mutex> l(cacheMutex);
+        if(have&&uint32_t(tick-lastCheck)<1000) {std::memcpy(reinterpret_cast<void*>(p),cached,64);c.ret(1);return;}
+        lastCheck=tick;
+        uint64_t totalram=0,freeram=0,totalswap=0,freeswap=0,available=0;
+        if(FILE* f=std::fopen("/proc/meminfo","r")) {
+            char line[64];unsigned long long v;
+            while(std::fgets(line,sizeof line,f)) {
+                if(std::sscanf(line,"MemTotal: %llu kB",&v)==1)totalram+=v*1024;
+                else if(std::sscanf(line,"MemFree: %llu kB",&v)==1)freeram+=v*1024;
+                else if(std::sscanf(line,"SwapTotal: %llu kB",&v)==1)totalswap+=v*1024;
+                else if(std::sscanf(line,"SwapFree: %llu kB",&v)==1)freeswap+=v*1024;
+                else if(std::sscanf(line,"Buffers: %llu",&v))freeram+=v*1024;
+                else if(std::sscanf(line,"Cached: %llu",&v))freeram+=v*1024;
+                else if(std::sscanf(line,"MemAvailable: %llu",&v))available=v*1024;
+            }
+            std::fclose(f);
+        }
+        if(available)freeram=available;
+        uint64_t rss=0;
+        if(FILE* f=std::fopen("/proc/self/status","r")) {
+            char line[128];unsigned long long v;
+            while(std::fgets(line,sizeof line,f))if(std::sscanf(line,"VmRSS: %llu kB",&v)==1)rss=v*1024;
+            std::fclose(f);
+        }
+        const uint64_t page=4096;
+        const uint64_t totalPhys=totalram/page*page,availPhys=freeram/page*page;
+        const uint64_t limit=(totalram+totalswap)/page*page,committed=(totalram+totalswap-freeram-freeswap)/page*page;
+        const uint64_t totalVirtual=0x7ffffffeffffull-0x10000+1;
+        Wr<uint32_t>(p+4,uint32_t(totalPhys?(totalPhys-availPhys)/(totalPhys/100):0));
+        Wr<uint64_t>(p+8,totalPhys);Wr<uint64_t>(p+16,availPhys);Wr<uint64_t>(p+24,limit);Wr<uint64_t>(p+32,limit-committed);
+        Wr<uint64_t>(p+40,totalVirtual);Wr<uint64_t>(p+48,totalVirtual-rss);Wr<uint64_t>(p+56,0);
+        std::memcpy(cached,reinterpret_cast<const void*>(p),64);have=true;
         c.ret(1);});
     K("GetComputerNameA",[](Win32Call& c){
         char name[256]={};gethostname(name,sizeof name-1);std::string n(name);
@@ -161,20 +289,6 @@ void RegisterWin32System(std::map<std::string,Win32Handler>& h) {
         if(c.arg(1)&4) {s=0;} else {s=2;Wr<uint64_t>(c.arg(0),(c.arg(2)&~3ull)|2);}
         onceChanged.notify_all();c.ret(1);});
 
-    // ---- msvcp140 ----
-    const char* cpp="msvcp140.dll";
-    D(cpp,"_Query_perf_counter",[](Win32Call& c){timespec ts;clock_gettime(CLOCK_MONOTONIC_RAW,&ts);c.ret(uint64_t(ts.tv_sec)*10000000ull+uint64_t(ts.tv_nsec)/100);});
-    D(cpp,"_Query_perf_frequency",[](Win32Call& c){c.ret(10000000);});
-    D(cpp,"_Thrd_hardware_concurrency",[](Win32Call& c){c.ret(HostProcessorCount());});
-    D(cpp,"_Thrd_id",[](Win32Call& c){c.ret(c.win.threadId());});
-    D(cpp,"_Thrd_yield",[](Win32Call&){std::this_thread::yield();});
-    D(cpp,"_Mtx_init_in_situ",[](Win32Call& c){Mtx().at(c.arg(0));});
-    D(cpp,"_Mtx_destroy_in_situ",[](Win32Call&){});
-    D(cpp,"_Mtx_lock",[](Win32Call& c){Mtx().at(c.arg(0)).lock();c.ret(0);});
-    D(cpp,"_Mtx_unlock",[](Win32Call& c){Mtx().at(c.arg(0)).unlock();c.ret(0);});
-    D(cpp,"?_Xlength_error@std@@YAXPEBD@Z",[](Win32Call&){Stop("std::_Xlength_error");});
-    D(cpp,"?_Throw_C_error@std@@YAXH@Z",[](Win32Call& c){Stop("std::_Throw_C_error "+std::to_string(int32_t(c.arg(0))));});
-    D(cpp,"?_Throw_Cpp_error@std@@YAXH@Z",[](Win32Call& c){Stop("std::_Throw_Cpp_error "+std::to_string(int32_t(c.arg(0))));});
 
     // ---- Winsock (by ordinal as the module imports it) ----
     h["ws2_32.dll#115"]=[](Win32Call& c){  // WSAStartup(version, WSADATA*): Wine's WSADATA for 2.2
@@ -183,6 +297,66 @@ void RegisterWin32System(std::map<std::string,Win32Handler>& h) {
         std::memcpy(reinterpret_cast<void*>(p+0x10),"WinSock 2.0",12);std::memcpy(reinterpret_cast<void*>(p+0x111),"Running",8);
         c.ret(0);};
     h["ws2_32.dll#116"]=[](Win32Call& c){c.ret(0);};  // WSACleanup
+    // The process's standard handles (Wine's PEB ProcessParameters StdInput/StdOutput/StdError): a Proton process
+    // started without a console has none (0) until SetStdHandle sets one.
+    static std::mutex stdMutex;static uint64_t stdHandles[3]={0,0,0};
+    K("SetStdHandle",[](Win32Call& c){
+        const uint32_t which=uint32_t(c.arg(0));
+        if(which<0xfffffff4u||which>0xfffffff6u) {c.win.setLastError(6);c.ret(0);return;}
+        std::lock_guard<std::mutex> l(stdMutex);stdHandles[0xfffffff6u-which]=c.arg(1);c.ret(1);});
+    K("GetStdHandle",[](Win32Call& c){
+        const uint32_t which=uint32_t(c.arg(0));
+        if(which<0xfffffff4u||which>0xfffffff6u) {c.win.setLastError(6);c.ret(~0ull);return;}
+        std::lock_guard<std::mutex> l(stdMutex);c.ret(stdHandles[0xfffffff6u-which]);});
+    // Wine's debug channels, which Wine's builtin DLLs (msvcp140) resolve from ntdll: the user's launch logs Proton
+    // (PROTON_LOG=1: WINEDEBUG=+timestamp,+pid,+tid,+seh,+debugstr,+loaddll,+mscoree), so every channel keeps
+    // Wine's default classes fixme and err (flags 1 << 0 | 1 << 1). Messages go to stderr; results are lengths.
+    static const char* const kClass[]={"fixme","err","warn","trace"};
+    // ntdll's answer is cached in a channel still marked for initialization (flags bit 7)
+    D("ntdll.dll","__wine_dbg_get_channel_flags",[](Win32Call& c){
+        if(Rd<uint8_t>(c.arg(0))&0x80)Wr<uint8_t>(c.arg(0),3);
+        c.ret(3);});
+    D("ntdll.dll","__wine_dbg_header",[](Win32Call& c){  // (class, channel {flags, name[15]}, function)
+        const uint32_t cls=uint32_t(c.arg(0));
+        if(cls>3||!((3u>>cls)&1)) {c.ret(uint32_t(-1));return;}
+        char line[256];
+        const int n=std::snprintf(line,sizeof line,"%04x:%s:%s:%s ",c.win.threadId(),kClass[cls],
+                                  reinterpret_cast<const char*>(c.arg(1)+1),reinterpret_cast<const char*>(c.arg(2)));
+        std::fputs(line,stderr);c.ret(uint32_t(n));});
+    // a copy in the thread's string ring (Wine's debug_info strings: 1024 bytes, reused from the start when full)
+    D("ntdll.dll","__wine_dbg_strdup",[](Win32Call& c){
+        thread_local uint64_t ring=0;thread_local uint64_t used=0;
+        if(!ring)ring=c.win.hostAlloc(1024,16);
+        const char* text=reinterpret_cast<const char*>(c.arg(0));
+        const uint64_t n=std::strlen(text)+1;
+        if(n>1024)Stop("a Wine debug string longer than the ring");
+        if(used+n>1024)used=0;
+        std::memcpy(reinterpret_cast<void*>(ring+used),text,n);
+        c.ret(ring+used);used+=n;});
+    D("ntdll.dll","__wine_dbg_output",[](Win32Call& c){
+        const char* text=reinterpret_cast<const char*>(c.arg(0));
+        std::fputs(text,stderr);c.ret(uint32_t(std::strlen(text)));});
+    // rpcrt4 UuidFromStringW as Wine: "XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX" (36 characters, hex digits), a null
+    // string the nil UUID; anything else RPC_S_INVALID_STRING_UUID (1705)
+    D("rpcrt4.dll","UuidFromStringW",[](Win32Call& c){
+        const uint64_t s=c.arg(0),out=c.arg(1);
+        if(!s) {std::memset(reinterpret_cast<void*>(out),0,16);c.ret(0);return;}
+        std::u16string t;for(uint64_t p=s;Rd<char16_t>(p);p+=2)t+=Rd<char16_t>(p);
+        auto hex=[](char16_t ch)->int {if(ch>=u'0'&&ch<=u'9')return ch-u'0';if(ch>=u'a'&&ch<=u'f')return ch-u'a'+10;if(ch>=u'A'&&ch<=u'F')return ch-u'A'+10;return -1;};
+        if(t.size()!=36||t[8]!=u'-'||t[13]!=u'-'||t[18]!=u'-'||t[23]!=u'-') {c.ret(1705);return;}
+        for(int i=0;i<36;++i)if(i!=8&&i!=13&&i!=18&&i!=23&&hex(t[size_t(i)])<0) {c.ret(1705);return;}
+        auto num=[&](int at,int n){uint64_t v=0;for(int i=0;i<n;++i)v=v*16+uint64_t(hex(t[size_t(at+i)]));return v;};
+        Wr<uint32_t>(out,uint32_t(num(0,8)));Wr<uint16_t>(out+4,uint16_t(num(9,4)));Wr<uint16_t>(out+6,uint16_t(num(14,4)));
+        Wr<uint8_t>(out+8,uint8_t(num(19,2)));Wr<uint8_t>(out+9,uint8_t(num(21,2)));
+        for(int k=0;k<6;++k)Wr<uint8_t>(out+10+uint64_t(k),uint8_t(num(24+2*k,2)));
+        c.ret(0);});
+    // WinHTTP sessions: the handle of a session object; no request is made through one yet (WinHttpConnect and the
+    // request functions have no handler). Wine sets last error 0 on success.
+    D("winhttp.dll","WinHttpOpen",[](Win32Call& c){
+        Win32Objects::Object o{Win32Objects::Object::Kind::Other};
+        c.ret(c.win.objects().add(o));c.win.setLastError(0);});
+    D("winhttp.dll","WinHttpCloseHandle",[](Win32Call& c){
+        const bool ok=c.win.objects().close(c.arg(0));c.win.setLastError(ok?0:6);c.ret(ok);});
     // ---- COM ----
     D("ole32.dll","CoInitializeEx",[](Win32Call& c){
         thread_local int count=0;c.ret(count++?1:0);});  // S_OK the first time on a thread, S_FALSE after

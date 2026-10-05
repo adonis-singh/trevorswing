@@ -13,6 +13,7 @@ public:
     PlatformSync(const PlatformSync&)=delete;
     PlatformSync& operator=(const PlatformSync&)=delete;
     std::error_code initialize(void* section,uint32_t spinCount);
+    bool initialized(void* section);  // initialize succeeded for it and it was not destroyed since
     void lock(void* section);
     void unlock(void* section);
     bool tryLock(void* section);  // 3083370 TryEnterCriticalSection

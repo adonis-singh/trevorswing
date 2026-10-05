@@ -18,11 +18,14 @@ BASE = 0x140000000
 
 
 class Image:
-    def __init__(self, path=EXE):
+    def __init__(self, path=EXE, base=BASE):
         os.makedirs(DATA, exist_ok=True)
         self.path = path
-        cache = os.path.join(DATA, "image.npy")
-        meta = os.path.join(DATA, "sections.txt")
+        self.base = base
+        # the exe's caches keep their names; another PE's are named by its file
+        self.prefix = "" if path == EXE else os.path.basename(path) + "."
+        cache = os.path.join(DATA, self.prefix + "image.npy")
+        meta = os.path.join(DATA, self.prefix + "sections.txt")
         if not os.path.exists(cache) or os.path.getmtime(cache) < os.path.getmtime(path):
             self._build(cache, meta)
         self.mem = np.load(cache, mmap_mode="r")
@@ -94,7 +97,7 @@ class Image:
     def ptr_rva(self, rva):
         """Read an absolute 64-bit pointer and convert to RVA (None if outside image)."""
         v = self.u64(rva)
-        r = v - BASE
+        r = v - self.base
         return r if 0 <= r < len(self.mem) else None
 
     # --- .pdata ----------------------------------------------------------------------------------
@@ -144,7 +147,7 @@ class Image:
     @cached_property
     def roots(self):
         """Primary-entry begin RVA for every .pdata row (same order as self.pdata)."""
-        cache = os.path.join(DATA, "pdata_roots.npy")
+        cache = os.path.join(DATA, self.prefix + "pdata_roots.npy")
         if os.path.exists(cache):
             return np.load(cache)
         out = np.empty(len(self.pdata), dtype=np.int64)

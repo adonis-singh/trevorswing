@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <unordered_map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -32,6 +33,16 @@ struct Win32Call {
 };
 using Win32Handler=std::function<void(Win32Call&)>;
 
+// The registry keys and values the platform settings file holds (Msm2Platform): paths "HKCU\\..." / "HKLM\\...",
+// strings as REG_SZ UTF-16 with their NUL. The game's key persists there: keys created and values written under it.
+struct Win32Registry {
+    virtual ~Win32Registry()=default;
+    virtual void Load(const std::function<void(const std::string& path)>& key,
+                      const std::function<void(const std::string& path,const std::string& name,uint32_t type,
+                                               const std::vector<uint8_t>& data)>& value)=0;
+    virtual void CreateKey(const std::string& path)=0;
+    virtual void SetValue(const std::string& path,const std::string& name,uint32_t type,const std::vector<uint8_t>& data)=0;
+};
 class Msm2Win32 final : public msm2::lifted::Platform {
 public:
     struct Options {
@@ -57,12 +68,15 @@ public:
     // A host address the program may call (GetProcAddress results): calls of it run `handler`.
     uint64_t thunk(const std::string& name);
     Msm2ModuleImage& image() {return image_;}
+    std::string callChain(uint64_t rsp);
     uint64_t moduleBase() const;
     // Win32 last error of the calling thread (TEB+0x68).
     void setLastError(uint32_t);
     uint32_t lastError();
     const std::u16string& commandLine() const {return commandLine_;}
     Win32Objects& objects();
+    void setRegistry(Win32Registry&);
+    Win32Registry& registry();
     PlatformSync& sync();
     // A Windows path of the program as a host path: the module's directory is the install; every other drive path
     // is under the program's drive root (driveRoot/drive_c/...).
@@ -74,7 +88,7 @@ public:
     // The calling thread's id (as GetCurrentThreadId).
     uint32_t threadId();
     // Process heap and allocations (HeapAlloc on GetProcessHeap, LocalAlloc, CRT malloc): host malloc.
-    uint64_t processHeap() const {return 0x50000;}
+    uint64_t processHeap() const;
     const std::string& modulePath() const {return modulePath_;}
     // Thread start for CreateThread/_beginthreadex: a host thread with its own TEB, TLS and stack runs `address(param)`.
     uint32_t startThread(uint64_t address,uint64_t param,uint64_t stackBytes,bool suspended,uint64_t& handle);
@@ -97,13 +111,38 @@ public:
     void callThunk(uint32_t index,msm2::lifted::Cpu&,uint64_t entryRsp);
     // Platform
     void Import(msm2::lifted::Cpu&,uint32_t slot,uint64_t entryRsp) override;
+    void Hook(msm2::lifted::Cpu&,uint32_t rva,uint64_t entryRsp) override;
+    // The module function at rva (listed in port/lifted/hooks.txt) runs `handler` instead: a hand port, or a
+    // documented skip. Natively run code reaches it through a jump patched over the function's entry.
+    void setHook(uint32_t rva,Win32Handler handler);
     uint8_t* Teb() override;
     bool Foreign(msm2::lifted::Cpu&,uint64_t site,uint64_t address) override;
     void Cpuid(uint64_t* g) override;
     uint64_t Rdtsc() override;
     [[noreturn]] void BadTarget(uint64_t site,uint64_t address) override;
+    // A DLL loaded as Windows code (win32_dll.cpp): its image in the process, its exports and imports, its translation.
+    struct PeModule {
+        std::string name;                                  // lower case, e.g. "msvcp140.dll"
+        uint64_t base=0,bytes=0;
+        uint32_t entry=0;                                  // DllMain
+        std::map<std::string,uint32_t> exports;            // name -> rva
+        std::map<std::string,std::string> forwards;        // name -> "dll!name"
+        std::unordered_map<uint32_t,std::string> imports;  // import slot rva -> "dll!name"
+        std::unique_ptr<msm2::lifted::Library> library;
+        std::unique_ptr<msm2::lifted::Platform> platform;
+        bool threadCalls=true;                             // DLL_THREAD_ATTACH/DETACH (DisableThreadLibraryCalls)
+        uint64_t exportAddress(const std::string& symbol) const;  // 0 when it does not export it
+    };
+    PeModule& loadPeModule(const std::string& name,const std::string& pePath,const std::string& libPath);
+    uint64_t bindImport(const std::string& name);  // the address the loader puts in an import slot
+    PeModule* peModule(const std::string& lowerName);
+    PeModule* peModuleAt(uint64_t address);
+    // The handler for "dll!name" on an import's register file (entryRsp: its return address slot); stops without one.
+    void callHandler(const std::string& name,msm2::lifted::Cpu&,uint64_t entryRsp);
     struct Impl;
 private:
+    PeModule& addPeModule(std::unique_ptr<PeModule>);
+    void dllMain(PeModule&,uint32_t reason,uint64_t reserved,uint64_t entryRsp);
     Msm2ModuleImage& image_;
     std::string modulePath_;
     std::u16string commandLine_;
@@ -127,7 +166,11 @@ public:
     Win32Objects();
     ~Win32Objects();
     uint64_t add(Object);
+    // A named object: a new handle to the live object of that name when one exists (existed = true; the given
+    // object is not used), else a new object of that name.
+    uint64_t addNamed(const std::u16string& name,Object,bool& existed);
     std::shared_ptr<Object> get(uint64_t handle);       // null when the handle is not open
+    uint64_t duplicate(uint64_t handle);                // a new handle to the same object; 0 when it is not open
     bool close(uint64_t handle);
     // Signals and waits under the objects' one lock. wait: 0 WAIT_OBJECT_0, 0x102 WAIT_TIMEOUT, 0xffffffff failed.
     void set(uint64_t handle);
@@ -143,12 +186,24 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 // Handlers by "DLL!name" (DLL lower case, e.g. "kernel32.dll!CreateEventW"), registered by the handler files.
+// The platform registry (win32_registry.cpp) for handlers whose Windows state lives in it (Wine's win32u system
+// parameters): a value under a predefined root (0x80000001 HKCU, ...) and a path; set creates the key.
+bool Win32RegQuery(Win32Call&,uint64_t root,const std::u16string& path,const std::u16string& name,uint32_t& type,
+                   std::vector<uint8_t>& data);
+void Win32RegSet(Win32Call&,uint64_t root,const std::u16string& path,const std::u16string& name,uint32_t type,
+                 const std::vector<uint8_t>& data);
 void RegisterWin32Handlers(std::map<std::string,Win32Handler>&);
 void BindWin32Heap(Msm2Win32&);
 void RegisterWin32Files(std::map<std::string,Win32Handler>&);
 void RegisterWin32Modules(std::map<std::string,Win32Handler>&);
 void RegisterWin32System(std::map<std::string,Win32Handler>&);
 void RegisterWin32User(std::map<std::string,Win32Handler>&);
-void RegisterWin32CrtInline(std::map<std::string,Win32Handler>&);
-bool Win32InlineCrt(const std::string& name);
+void RegisterWin32Locale(std::map<std::string,Win32Handler>&);
+void RegisterWin32Registry(std::map<std::string,Win32Handler>&);
+void RegisterWin32BCrypt(std::map<std::string,Win32Handler>&);
+void RegisterWin32Steam(std::map<std::string,Win32Handler>&);
+void RegisterWin32Environment(std::map<std::string,Win32Handler>&);
+void RegisterWin32Version(std::map<std::string,Win32Handler>&);
+class Msm2IoSystem;
+void RegisterNxStorage(Msm2Win32&,Msm2IoSystem&);  // hooks of Nixxes' DirectStorage layer (win32_storage.cpp)
 }  // namespace tse

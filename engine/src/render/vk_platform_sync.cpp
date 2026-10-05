@@ -92,6 +92,10 @@ std::error_code PlatformSync::initialize(void* address,uint32_t spinCount) {
     catch(const std::bad_alloc&) {return std::make_error_code(std::errc::not_enough_memory);}
     return {};
 }
+bool PlatformSync::initialized(void* address) {
+    std::lock_guard lock(impl_->registryMutex);
+    return impl_->sections.contains(address);
+}
 void PlatformSync::lock(void* address) {
     const uint32_t thread=threadId();
     auto section=impl_->find(address);
