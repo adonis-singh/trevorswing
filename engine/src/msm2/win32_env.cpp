@@ -32,6 +32,18 @@ const std::map<std::string,std::u16string>& Environment() {
 
 void RegisterWin32Environment(std::map<std::string,Win32Handler>& h) {
     auto K=[&](const char* name,Win32Handler f) {h[std::string("kernel32.dll!")+name]=std::move(f);};
+    // GetUserNameA/W: Proton's advapi32 answers "steamuser" (ERROR_INSUFFICIENT_BUFFER with the size when it does
+    // not fit with its NUL), the user of the prefix's C:\users\steamuser
+    h["advapi32.dll!GetUserNameA"]=[](Win32Call& c){
+        const uint64_t size=c.arg(1);uint32_t n;std::memcpy(&n,reinterpret_cast<const void*>(size),4);
+        const uint32_t need=10;std::memcpy(reinterpret_cast<void*>(size),&need,4);
+        if(n<need) {c.win.setLastError(122);c.ret(0);return;}
+        std::memcpy(reinterpret_cast<void*>(c.arg(0)),"steamuser",10);c.ret(1);};
+    h["advapi32.dll!GetUserNameW"]=[](Win32Call& c){
+        const uint64_t size=c.arg(1);uint32_t n;std::memcpy(&n,reinterpret_cast<const void*>(size),4);
+        const uint32_t need=10;std::memcpy(reinterpret_cast<void*>(size),&need,4);
+        if(n<need) {c.win.setLastError(122);c.ret(0);return;}
+        std::memcpy(reinterpret_cast<void*>(c.arg(0)),u"steamuser",20);c.ret(1);};
     K("GetEnvironmentVariableW",[](Win32Call& c){
         const auto& env=Environment();auto it=env.find(Upper(WideAt(c.arg(0))));
         if(it==env.end()) {c.win.setLastError(203);c.ret(0);return;}

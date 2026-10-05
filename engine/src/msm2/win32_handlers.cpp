@@ -130,6 +130,21 @@ void RegisterWin32Handlers(std::map<std::string,Win32Handler>& h) {
     K("GetTickCount64",[](Call& c){c.ret(c.win.performanceCounter()/10000);});
     K("GetSystemTime",[](Call& c){SystemTime(c.arg(0),c.win.systemFileTime(),false);});
     K("GetLocalTime",[](Call& c){SystemTime(c.arg(0),c.win.systemFileTime(),!c.win.process().deterministic());});
+    // FileTimeToSystemTime(ft, st): kernelbase over ntdll RtlTimeToTimeFields (proleptic Gregorian from 1601-01-01, a
+    // Monday); a negative time fails with ERROR_INVALID_PARAMETER
+    K("FileTimeToSystemTime",[](Call& c){
+        const int64_t t=Rd<int64_t>(c.arg(0));
+        if(t<0) {SetError(c,87);c.ret(0);return;}
+        const int64_t days=t/864000000000ll,rest=t%864000000000ll;
+        // civil date from days since 1601-01-01 (Hinnant's civil_from_days, shifted to its 0000-03-01 era base)
+        const int64_t z=days+584694;  // days from 0000-03-01
+        const int64_t era=z/146097,doe=z-era*146097,yoe=(doe-doe/1460+doe/36524-doe/146096)/365;
+        const int64_t doy=doe-(365*yoe+yoe/4-yoe/100),mp=(5*doy+2)/153,day=doy-(153*mp+2)/5+1,month=mp<10?mp+3:mp-9;
+        const int64_t year=yoe+era*400+(month<=2);
+        const uint16_t v[8]={uint16_t(year),uint16_t(month),uint16_t((days+1)%7),uint16_t(day),uint16_t(rest/36000000000ll),
+                             uint16_t(rest/600000000ll%60),uint16_t(rest/10000000ll%60),uint16_t(rest/10000ll%1000)};
+        for(int i=0;i<8;++i)Wr<uint16_t>(c.arg(1)+2*i,v[i]);
+        c.ret(1);});
     K("SystemTimeToFileTime",[](Call& c){
         const uint64_t s=c.arg(0);
         tm parts{};parts.tm_year=Rd<uint16_t>(s)-1900;parts.tm_mon=Rd<uint16_t>(s+2)-1;parts.tm_mday=Rd<uint16_t>(s+6);
