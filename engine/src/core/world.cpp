@@ -64,9 +64,11 @@ WorldView::WorldView(const Cache& c, const std::unordered_set<std::string>& acti
     auto ymapState = [&](auto& self, uint32_t y) -> bool {
         if (state[y] >= 0) return state[y];
         const fmt::Ymap& m = ymaps[y];
-        bool parentScripted = m.parent != fmt::kNone && (ymaps[m.parent].flags & fmt::YmapScripted);
-        bool ok = (m.parent == fmt::kNone || self(self, m.parent)) && !((m.flags & fmt::YmapScripted) && !parentScripted) &&
-                  (!(m.flags & fmt::YmapMapGroup) || activeIplGroups.count(lower(cache.world.str(m.group))));
+        const bool parentScripted = m.parent != fmt::kNone && (ymaps[m.parent].flags & fmt::YmapScripted);
+        const bool active = m.flags & fmt::YmapMapGroup ? activeIplGroups.count(lower(cache.world.str(m.group)))
+                            : (m.flags & fmt::YmapScripted) && !parentScripted ? activeIplGroups.count(lower(cache.world.str(m.name)))
+                                                                                : true;
+        const bool ok = (m.parent == fmt::kNone || self(self, m.parent)) && active;
         state[y] = ok;
         return ok;
     };

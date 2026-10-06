@@ -66,8 +66,9 @@ struct WorldView {
     };
     std::vector<Root> roots;
     // Per ymap: loaded in this world state. A ymap loads when its parent ymap does; a map-group (IPL) ymap only when
-    // its group is active; a scripted ymap never (scripts request those). Active groups are GTA's IPL state
-    // (IS_IPL_ACTIVE, recorded by the Phase 1 plugin: data/gta/ipl_state.json via engine/tools/ipl_active.py).
+    // its group is active (every map-group ymap is also flagged scripted); another scripted root ymap only when it is
+    // active by its own name (REQUEST_IPL of the ymap). Active names are GTA's IPL state (IS_IPL_ACTIVE, recorded by
+    // the Phase 1 plugin: gta/harness/ipl_state.py -> data/gta/ipl_state.json -> engine/tools/ipl_active.py).
     std::vector<uint8_t> ymapLoaded;
     WorldView(const Cache& c, const std::unordered_set<std::string>& activeIplGroups);
 
