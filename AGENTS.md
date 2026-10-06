@@ -150,3 +150,7 @@ ragdoll in MSM2 mode). No fall damage in MSM2 mode. Health reaching zero hands t
 Armed: fully GTA incl. ragdolls. Work order: (1) MSM2 ground movement always on with fists + the fists/weapon switch +
 phone/vehicle/death hand-backs, (2) ground combat, (3) MSM2 hit reactions on Trevor and on GTA peds, (4) web shooters,
 gadgets, abilities.
+
+## Phase 2 dropped (user, 2026-10-06): "Let's fuck phase 2 dude, just focus on phase 1 being perfected."
+No Phase 2 work of either kind (translation or Los Santos inside MSM2). lsmap/ (the Maze Bank feasibility converter,
+docs/msm2-world-format.md) and the lead branch stay in the repo, untouched. All effort goes to Phase 1.
