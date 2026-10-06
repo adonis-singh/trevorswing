@@ -2360,7 +2360,7 @@ AirDriver::Result AirDriver::checkMeleeAir(const AirFrame& f, AirHooks& hooks) {
         bool GroundJump() override { return window = h.meleeGroundJump(); }
         bool Vf26() override { return MeleeAirVf26(*this); }
         bool Vf28() override { return MeleeAirVf28(o.as<JumpLocal>(), *this); }
-        bool Swim() override { return false; }
+        bool Swim() override { return h.swim(0x7855324c, false, nullptr); }  // TM +0x700(0x7855324c)
         bool Notify178C() override { return false; }  // 0x10b7f30: slow-motion channel 4 (no slow motion hosted)
         bool Vf27() override { return j.jumpVf27(); }
         bool Vf29() override { return MeleeAirVf29(o.as<JumpLocal>(), *this); }
