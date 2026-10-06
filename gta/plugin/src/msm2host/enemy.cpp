@@ -110,9 +110,11 @@ struct HostEnemies::Bot {
     Mat4 anchor{};
     float release = -1.0f;
     Phase followUp = Phase::Done;
-    // KnockUp / Flung: the flight.
-    Vec3 vel{};
-    float gravity = 0.0f, peakTime = 0.0f, t = 0.0f;
+    // KnockUp: BotReactKnockUpNodeDef's PeakHeight / TimeToPeak (the rise), DescendHeight / TimeToDescend (the slow
+    // descent after it), TravelDistance (away from the hero over both), Drag; Flung: a flight with gravity.
+    float peak = 0.0f, tPeak = 0.0f, descend = 0.0f, tDescend = 0.0f, travel = 0.0f, drag = 0.0f;
+    Vec3 dir{}, vel{};
+    float gravity = 0.0f, t = 0.0f, y0 = 0.0f;
     bool airborne = false;
     // The clip shown on the ped.
     uint32_t shownHandle = 0, shownVariant = 0;
@@ -225,22 +227,26 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 if (!released) break;
                 b.joined = false;
                 if (b.followUp == Bot::Phase::KnockUp) {
-                    // BotReactKnockUpNodeDef (the hunter's React_AirDefault knock up): PeakHeight / TimeToPeak, the
-                    // descent DescendHeight / TimeToDescend.
-                    const float peak = b.airborne ? 0.4f : 1.6f, tPeak = b.airborne ? 0.2f : 0.45f;
-                    b.gravity = 2.0f * peak / (tPeak * tPeak);
-                    b.vel = {0.0f, b.gravity * tPeak, 0.0f};
-                    b.peakTime = tPeak;
+                    // The hunter's knock ups in dev/enemyreact-7: the launcher PeakHeight 2.64, TimeToPeak 0.568,
+                    // DescendHeight 0.4, TimeToDescend 0.35, TravelDistance 1.25; an air hit (AttackReactionAirOverrides)
+                    // PeakHeight 0, DescendHeight 0.25, TimeToDescend 0.5, TravelDistance 1.5, Drag -0.2.
+                    const bool air = b.airborne;
+                    b.peak = air ? 0.0f : 2.64f, b.tPeak = air ? 0.0f : 0.568f;
+                    b.descend = air ? 0.25f : 0.4f, b.tDescend = air ? 0.5f : 0.35f;
+                    b.travel = air ? 1.5f : 1.25f, b.drag = air ? -0.2f : 0.0f;
+                    const Vec3 away = Pos(b.world) - Pos(hero.world);
+                    const float l = std::sqrt(away.x * away.x + away.z * away.z);
+                    b.dir = l > 1e-4f ? Vec3{away.x / l, 0.0f, away.z / l} : Vec3{b.world.r[2].x, 0.0f, b.world.r[2].z};
                     b.t = 0.0f;
+                    b.y0 = Pos(b.world).y;
                     b.airborne = true;
                     b.phase = Bot::Phase::KnockUp;
                 } else if (b.followUp == Bot::Phase::Flung) {
-                    const Vec3 away = Pos(b.world) - Pos(hero.world);
-                    const float l = std::sqrt(away.x * away.x + away.z * away.z);
-                    const Vec3 dir = l > 1e-4f ? Vec3{away.x / l, 0.0f, away.z / l} : Vec3{b.world.r[2].x, 0, b.world.r[2].z};
-                    b.vel = {dir.x * 8.0f, 3.0f, dir.z * 8.0f};
-                    b.gravity = 20.0f;
-                    b.graph.request(ClassHash(d, "React_Knockdown"), 0.1f);
+                    // The fly back's flight driver is the playing guest clip (FlightDriverAlreadyPlaying): the bot
+                    // stays on the anchor through the clip, then falls.
+                    b.vel = {0.0f, 0.0f, 0.0f};
+                    b.gravity = 9.8f;
+                    b.airborne = true;
                     b.phase = Bot::Phase::Flung;
                 } else if (b.airborne) {
                     b.vel = {0.0f, 0.0f, 0.0f};
@@ -252,14 +258,46 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 }
                 break;
             }
-            case Bot::Phase::KnockUp:
-            case Bot::Phase::Flung: {
+            case Bot::Phase::KnockUp: {
+                // STAND-IN flight (see Bot): the rise to PeakHeight at TimeToPeak (constant deceleration), then the
+                // descent of DescendHeight over TimeToDescend, then a fall; the travel away from the hero over both.
+                const float t0 = b.t;
                 b.t += dt;
+                auto height = [&](float t) {
+                    if (t <= b.tPeak) {
+                        const float u = b.tPeak > 0.0f ? t / b.tPeak : 1.0f;
+                        return b.peak * (2.0f * u - u * u);
+                    }
+                    const float d = t - b.tPeak, g = 2.0f * b.descend / (b.tDescend * b.tDescend);
+                    return b.peak - 0.5f * g * d * d;
+                };
+                const float span = std::fmax(b.tPeak + b.tDescend, 1e-3f);
+                const float speed = b.travel / span * std::exp(b.drag * b.t);
+                Vec3 p = Pos(b.world);
+                p.x += b.dir.x * speed * dt;
+                p.z += b.dir.z * speed * dt;
+                p.y += height(b.t) - height(t0);
+                RayHit hit{};
+                if (b.t > b.tPeak && w.ray({p.x, p.y + 1.0f, p.z}, {p.x, p.y - 0.05f, p.z}, hit)) {
+                    p.y = hit.pos.y;
+                    b.airborne = false;
+                    b.graph.request(ClassHash(d, "React_Ground_Flop"), 0.1f);
+                    b.phase = Bot::Phase::GroundFlop;
+                }
+                SetPos(b.world, p);
+                break;
+            }
+            case Bot::Phase::Flung: {
+                if (in->phase < 1.0f) {
+                    const Mat4 prev = b.world;
+                    b.world = Upright(msm2::Mul(msm2::InverseRigid(b.graph.sync(*in, in->Time())), b.anchor));
+                    if (dt > 0.0f) b.vel = (Pos(b.world) - Pos(prev)) * (1.0f / dt);
+                    break;
+                }
                 b.vel.y -= b.gravity * dt;
                 Vec3 p = Pos(b.world) + b.vel * dt;
                 RayHit hit{};
-                const Vec3 from{p.x, p.y + 1.0f, p.z};
-                if (b.vel.y < 0.0f && w.ray(from, {p.x, p.y - 0.05f, p.z}, hit)) {
+                if (b.vel.y < 0.0f && w.ray({p.x, p.y + 1.0f, p.z}, {p.x, p.y - 0.05f, p.z}, hit)) {
                     p.y = hit.pos.y;
                     b.airborne = false;
                     b.graph.request(ClassHash(d, "React_Ground_Flop"), 0.1f);
