@@ -255,10 +255,12 @@ void GtaThreats::apply(int self, const ThreatOutput& out, const Mat4& camera, fl
             const float w = 2.0f * std::hypot(ex - sx, (ey - sy) / GRAPHICS::GET_ASPECT_RATIO(false));
             const float h = w * GRAPHICS::GET_ASPECT_RATIO(false);
             const int alpha = int(230 * halo_);
-            const int gb = int(255 - 215 * red_);
+            // MSM2's red state (dev/spidersense-1 3898-3905): the rings stay visible, pink, over a soft red glow
+            // about 1.6 times their size.
+            const int gb = int(255 - 110 * red_);
             if (red_ > 0)
-                GRAPHICS::DRAW_SPRITE(kDict, "ss_glow", sx, sy, w * 1.25f, h * 1.25f, 0.0f, 255, 30, 20,
-                                      int(200 * red_ * halo_), false, 0);
+                GRAPHICS::DRAW_SPRITE(kDict, "ss_glow", sx, sy, w * 1.6f, h * 1.6f, 0.0f, 255, 30, 20,
+                                      int(140 * red_ * halo_), false, 0);
             GRAPHICS::DRAW_SPRITE(kDict, "ss_halo", sx, sy, w, h, 0.0f, 255, gb, gb, alpha, false, 0);
         }
     }
@@ -274,9 +276,10 @@ void GtaThreats::apply(int self, const ThreatOutput& out, const Mat4& camera, fl
         GVec side{d.y * viewDir.z - d.z * viewDir.y, d.z * viewDir.x - d.x * viewDir.z, d.x * viewDir.y - d.y * viewDir.x};
         const float l = len(side);
         if (l <= 0) continue;
-        side = {side.x / l * 0.03f, side.y / l * 0.03f, side.z / l * 0.03f};
+        // MSM2's beam is ~0.15 m wide, translucent white, orange-red in the perfect window
+        side = {side.x / l * 0.075f, side.y / l * 0.075f, side.z / l * 0.075f};
         const bool perfect = t.lead - t.age <= t.perfect;
-        quad(from, chest, side, 255, perfect ? 40 : 255, perfect ? 30 : 255, perfect ? 170 : 110);
+        quad(from, chest, side, 255, perfect ? 90 : 255, perfect ? 60 : 255, perfect ? 130 : 80);
     }
     // MSM2's dodge time scale.
     if (out.timeScale != timeScale_) {
