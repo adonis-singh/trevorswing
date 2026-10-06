@@ -333,7 +333,9 @@ public:
     // GTA's health of the ped is gone (dead or dying).
     virtual bool pedDead(int) { throw std::logic_error("this World has no peds"); }
     // GTA takes the ped back: its AI (ragdoll false) or GTA's ragdoll (a dead ped: GTA's death).
-    virtual void releasePed(int, bool) { throw std::logic_error("this World has no peds"); }
+    // GTA takes the ped back: its AI (standing), or its ragdoll (the end of a combat exchange: a knockdown, a final
+    // blow, death) launched at velocity (MSM2 space, m/s).
+    virtual void releasePed(int, bool, const Vec3&) { throw std::logic_error("this World has no peds"); }
     // A taken ped's MSM2 state for peds() (GTA's in-air and ragdoll tests see a frozen ped standing): airborne (in the
     // air: knocked up, flung), down (on the ground: flopped, getting up). Cleared by releasePed.
     virtual void pedBotState(int, bool, bool) { throw std::logic_error("this World has no peds"); }

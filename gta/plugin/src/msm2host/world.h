@@ -97,7 +97,7 @@ public:
     void placePed(int ped, const Mat4& m) override;
     std::unique_ptr<ClipSink> pedClips(int ped) override;
     bool pedDead(int ped) override;
-    void releasePed(int ped, bool ragdoll) override;
+    void releasePed(int ped, bool ragdoll, const Vec3& velocity) override;
     void pedBotState(int ped, bool airborne, bool down) override;
     // The hits since the last call (the plugin's melee_hit events).
     std::vector<PedHit> takeHits() { return std::exchange(pedHits_, {}); }
