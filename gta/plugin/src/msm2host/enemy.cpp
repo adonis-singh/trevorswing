@@ -274,11 +274,17 @@ void HostEnemies::startReaction(Bot& b, const msm2::wam::GraphNode& node, const 
     b.reactName = NodeName(node);
     b.joined = false;
     if (node.cls == msm2::wam::Crc32Name("BotReactKnockUpNodeDef")) {
-        // The node's PeakHeight / TimeToPeak / DescendHeight / TimeToDescend / TravelDistance / Drag (its percent
-        // variances are not applied) and its driver clip (ReactDriverName; none keeps the playing clip).
-        b.peak = DefGet<float>(def, 0xd0), b.tPeak = DefGet<float>(def, 0xd4);
+        // The node's PeakHeight / TimeToPeak (times 1 + a percent variance, one draw u for both as the executor
+        // 0x4b89b0 makes it: min + (max - min) u from +0xe0 / +0xe4 and +0xe8 / +0xec; u from the host's generator,
+        // MSM2's is its global Xorshift128), DescendHeight / TimeToDescend / TravelDistance / Drag (-|Drag|) and its
+        // driver clip (ReactDriverName; none keeps the playing clip).
+        const float u = float(rng_() >> 8) * 5.960465e-08f;
+        b.peak = DefGet<float>(def, 0xd0) *
+                 ((DefGet<float>(def, 0xe4) - DefGet<float>(def, 0xe0)) * u + DefGet<float>(def, 0xe0) + 1.0f);
+        b.tPeak = DefGet<float>(def, 0xd4) *
+                  ((DefGet<float>(def, 0xec) - DefGet<float>(def, 0xe8)) * u + DefGet<float>(def, 0xe8) + 1.0f);
         b.descend = DefGet<float>(def, 0xd8), b.tDescend = DefGet<float>(def, 0xdc);
-        b.travel = DefGet<float>(def, 0xf4), b.drag = DefGet<float>(def, 0xfc);
+        b.travel = DefGet<float>(def, 0xf4), b.drag = -std::fabs(DefGet<float>(def, 0xfc));
         const std::string driver = DefString(def, 0xa8);
         if (!driver.empty()) b.graph.request(ClassHash(d, driver.c_str()), -1.0f);
         const Vec3 away = Pos(b.world) - Pos(hero.world);
