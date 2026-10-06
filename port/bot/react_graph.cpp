@@ -163,6 +163,13 @@ void CheckSpecialReactSwitch(Instance& in, uint8_t* n) {  // 0x4dafb0 (entries 0
   }
   in.Fire(Slot(n, any ? 0x2c : 0x28));
 }
+void CheckWAMAction(Instance& in, uint8_t* n) {  // 0x4db520: the packet's move against the def's WAMAttack (+0x48)
+  const uint8_t* move = PacketMove(in);
+  Choose(in, n, move && AttackMatches(move, Def(n) + 0x48), 0x28, 0x2c);
+}
+// 0x480800 BotReactOfferInterceptShotJobNode's Offer: an AI job offer (the bot's intercept-shot job) the host has no
+// AI for.
+void OfferInterceptShotJob(Instance&, uint8_t*) { throw std::logic_error("react graph: OfferInterceptShotJob is not hosted"); }
 void CheckWAMActionSwitch(Instance& in, uint8_t* n) {  // 0x4db5a0 (entries 0xb0 bytes, +0x20 the WAMAttack)
   const uint8_t* move = PacketMove(in);
   bool any = false;
@@ -178,26 +185,29 @@ void CheckWAMActionSwitch(Instance& in, uint8_t* n) {  // 0x4db5a0 (entries 0xb0
 // 0x4da920 / 0x4da7d0: the move's selector tags (the first input: +0x30 inverted, +0x38 / +0x40 the tags) or, without a
 // move, the special react against the second input's list (+0x30 inverted, +0x38 the ids via 0x18d4eb0, count +0x40):
 // Passed +0x30 / Failed +0x34 (inverted swaps them).
-void SelectorCheck(Instance& in, uint8_t* n, const uint8_t* move, int32_t special) {
+// special: the special react, asked only without a move (0xbe08d0 for CheckSelector, the context's for CheckReactingTo).
+template <class Special> void SelectorCheck(Instance& in, uint8_t* n, const uint8_t* move, Special special) {
   const uint8_t* tags = in.Pull(Slot(n, 0x28));
   const uint8_t* bar = in.Pull(Slot(n, 0x2c));
   size_t out = 0x34;
   if (move) {
     const bool has = MoveHasTags(move, Elements(tags + 0x38), Get<uint32_t>(tags, 0x40));
     if (has != (Get<int32_t>(tags, 0x30) == 0)) out = 0x30;
-  } else if (special != 0) {
+  } else if (const int32_t sp = special(); sp != 0) {
     bool found = false;
     const uint32_t* ids = reinterpret_cast<const uint32_t*>(Elements(bar + 0x38));
-    for (uint32_t i = 0; i < Get<uint32_t>(bar, 0x40) && !found; ++i) found = int32_t(ids[i]) == special;
+    for (uint32_t i = 0; i < Get<uint32_t>(bar, 0x40) && !found; ++i) found = int32_t(ids[i]) == sp;
     if (found == (Get<int32_t>(bar, 0x30) != 0)) out = 0x30;
   }
   in.Fire(Slot(n, out));
 }
-void CheckSelector(Instance& in, uint8_t* n) { SelectorCheck(in, n, PacketMove(in), R(in).world->SpecialReact(C(in))); }
+void CheckSelector(Instance& in, uint8_t* n) {
+  SelectorCheck(in, n, PacketMove(in), [&] { return R(in).world->SpecialReact(C(in)); });
+}
 void CheckReactingTo(Instance& in, uint8_t* n) {
   ReactContext& c = C(in);
   SelectorCheck(in, n, R(in).world->Move(c.at<uint32_t>(ReactContext::kReactingToMove)),
-                c.at<int32_t>(ReactContext::kReactingToName));
+                [&] { return c.at<int32_t>(ReactContext::kReactingToName); });
 }
 // 0x692ab0 / 0x692b60: the history's 8 records {id, f32 time} (0x692b60: {id, time, u32}) of the last `window`
 // seconds (the game clock 0xc10e6e0 as a float) matching, at least `count` of them.
@@ -259,8 +269,9 @@ template <uint32_t... Offs> void Bind(Instance& in, uint8_t* node, int32_t index
   for (uint32_t off : {Offs...}) {
     uint32_t h = 0;
     for (uint32_t k = 0; k < g.plugCount; ++k)
-      if (in.graph().plugs[g.firstPlug + k].defOff + 8 == off)  // the plug id word (plug +8); id 0: no handle
-        h = in.graph().plugs[g.firstPlug + k].id ? uint32_t(pe[g.firstPlug + k] + 1) : 0u;
+      // The plug id word (plug +8). A plug the asset leaves out has its signal too (MSM2's loader gives it an id no
+      // connection names, which the bind finds): a switch's unconnected Any still runs its signal's primary entry.
+      if (in.graph().plugs[g.firstPlug + k].defOff + 8 == off) h = uint32_t(pe[g.firstPlug + k] + 1);
     Put<uint32_t>(node, slot, h);
     slot += 4;
   }
@@ -296,7 +307,9 @@ const NodeClass kClasses[] = {
     {K("BotReactCheckSpecialReactSwitchNodeDef"), 0x30, Bind<0x90, 0x60>},
     {K("BotReactCheckStaggerMeterFullNodeDef"), 0x38, Bind<0x50, 0x90, 0xb0>},
     {K("BotReactCheckVaultingNodeDef"), 0x30, Bind<0x50, 0x70>},
+    {K("BotReactCheckWAMActionNodeDef"), 0x30, Bind<0xd8, 0xf8>},
     {K("BotReactCheckWAMActionSwitchNodeDef"), 0x30, Bind<0x90, 0x60>},
+    {K("BotReactOfferInterceptShotJobNodeDef"), 0x28, nullptr},
     {K("BotReactCheckWAMComboTagNodeDef"), 0x30, Bind<0x58, 0x78>},
     {K("BotReactCheckWAMTargetFlagsNodeDef"), 0x38, Bind<0x50, 0x78, 0x98, 0xb8>},
     {K("BotReactCheckWantsPanicFromTargetNodeDef"), 0x30, Bind<0x50, 0x70>},
@@ -333,6 +346,8 @@ const HandlerInfo kHandlers[] = {
     {K("BotReactCheckSpecialReactSwitchNodeDef"), K("Check"), 0x4dafb0, nullptr, CheckSpecialReactSwitch},
     {K("BotReactCheckStaggerMeterFullNodeDef"), K("Check"), 0x4db0f0, nullptr, CheckStaggerMeterFull},
     {K("BotReactCheckVaultingNodeDef"), K("Check"), 0x4db4d0, nullptr, CheckFlag<7>},
+    {K("BotReactCheckWAMActionNodeDef"), K("Check"), 0x4db520, nullptr, CheckWAMAction},
+    {K("BotReactOfferInterceptShotJobNodeDef"), K("Offer"), 0x480800, nullptr, OfferInterceptShotJob},
     {K("BotReactCheckWAMActionSwitchNodeDef"), K("Check"), 0x4db5a0, nullptr, CheckWAMActionSwitch},
     {K("BotReactCheckWAMComboTagNodeDef"), K("Check"), 0x4db6f0, nullptr, CheckWAMComboTag},
     {K("BotReactCheckWAMTargetFlagsNodeDef"), K("Check"), 0x4db750, nullptr, CheckBits<ReactContext::kTargetFlags>},
