@@ -8,10 +8,13 @@ common:/, platform:/ and dlcpacks:/, allows OPEN (unencrypted) RPFs and skips th
   newmods/dlcpacks/trevorswing/dlc.rpf       OPEN RPF: setup2.xml, content.xml,
                                              x64/anim/ingame/clip_trevorswing.rpf (OPEN, the .ycd files),
                                              x64/models/cdimages/trevorswing_peds.rpf (OPEN: player_two_trevorswing/
-                                             task_000_u.ydd + task_diff_000_a_uni.ytd, player_two_trevorswing.ymt),
+                                             task_000_u.ydd + task_diff_000_a_uni.ytd, player_two_trevorswing.ymt,
+                                             trevorswing_fx.ytd),
                                              common/data/player_two_trevorswing_shop.meta
 The web wings files come from gta/plugin/tools/webwings.py (data/gta/webwings); the ped component route is mpheist's
 trevor_heist (RPF_FILE of the cdimage + SHOP_PED_APPAREL_META_FILE naming player_two and the dlc name).
+trevorswing_fx.ytd (the spider sense halo, gta/plugin/tools/spidersense_fx.py, data/gta/spidersense) streams from the
+same cdimage by name (REQUEST_STREAMED_TEXTURE_DICT("trevorswing_fx")).
 No original game file is modified. <game> is the directory of the instance GTA_INSTANCE (gta/harness/gtalock.py).
 
 Usage:
@@ -33,6 +36,7 @@ BUILD = ROOT / "data" / "anim" / "pack"
 DLCLIST = ROOT / "data" / "anim" / "gtafiles" / "dlclist.xml"
 WINGS = ROOT / "data" / "gta" / "webwings"
 WINGS_PED = "player_two_trevorswing"
+FX = ROOT / "data" / "gta" / "spidersense"
 ASI = ROOT / "data" / "anim" / "build" / "RageOpenV.asi"
 
 SETUP2 = """<?xml version="1.0" encoding="UTF-8"?>
@@ -140,7 +144,7 @@ def build(ycds: list[Path]) -> Path:
     peds = BUILD / "trevorswing_peds.rpf"
     ycdtool("rpf", str(peds), "OPEN", f"{WINGS_PED}/task_000_u.ydd={WINGS / 'task_000_u.ydd'}",
             f"{WINGS_PED}/task_diff_000_a_uni.ytd={WINGS / 'task_diff_000_a_uni.ytd'}",
-            f"{WINGS_PED}.ymt={WINGS / (WINGS_PED + '.ymt')}")
+            f"{WINGS_PED}.ymt={WINGS / (WINGS_PED + '.ymt')}", f"trevorswing_fx.ytd={FX / 'trevorswing_fx.ytd'}")
     dlc = BUILD / "dlc.rpf"
     ycdtool("rpf", str(dlc), "OPEN", f"setup2.xml={BUILD / 'setup2.xml'}", f"content.xml={BUILD / 'content.xml'}",
             f"x64/anim/ingame/clip_trevorswing.rpf={clips}", f"x64/models/cdimages/trevorswing_peds.rpf={peds}",
