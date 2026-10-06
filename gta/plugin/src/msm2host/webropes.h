@@ -70,14 +70,20 @@ public:
     void releaseDelayed();                                            // Hero 0x10ebec0
     void takeDelayed(uint32_t* h0, uint32_t* h1);                     // Hero 0x10ebfb0
 
-    // The hero this frame (MSM2 world): the actor position and the frame's displacement (the sway's vel_source,
-    // 0x3534250: the component's +0x48 + +0x64).
-    void hero(const Vec3& actor, const Vec3& move);
+    // The hero this frame (MSM2 world): the actor position, the frame's displacement (the sway's vel_source,
+    // 0x3534250: the component's +0x48 + +0x64) and the HeroMacroState flags (Hero vf+0x80 picks the rope config of
+    // kinds other than 2..6 by flags 0x200 / 0x400).
+    void hero(const Vec3& actor, const Vec3& move, uint32_t macro);
     // The hand slots' locators (MSM2 world), [0] left, [1] right: webStart (the near end), gunAttach (the aim and
-    // the hand curve's end), webAttach (the hand curve's start).
+    // the hand curve's end), webAttach (the hand curve's start), webEnd (igLoc_*_webEnd on MSM2's pose: a kind-7
+    // rope's aim, manager +0x414).
     struct Hand {
-        Vec3 webStart, gunAttach, webAttach;
+        Vec3 webStart, gunAttach, webAttach, webEnd;
     };
+    // The hero's clip events the manager's init 0xaaa5a0 subscribes to: HeroRopeAttachEvent 0xaae010 (hand 0 left,
+    // 1 right; autoRelease -1 none) and HeroRopeReleaseEvent 0xaae380. The events carry no HeroRopeConfig asset.
+    void ropeAttach(int32_t hand, float autoRelease);
+    void ropeRelease(int32_t hand);
     // Hero vf10 0x10e9550: the manager update, after the frame's calls.
     void update(const Hand (&hands)[2], float dt);
     // A live rope released (flags bit 1, dissolving until its config's release_time) or a release pending (the

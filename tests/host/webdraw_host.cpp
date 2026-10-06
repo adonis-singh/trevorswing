@@ -6,7 +6,9 @@
 // from the MSM2 install) and only inside the view; a released line dissolves over its config's release time. Each
 // anchor is on a wall (the World the cones' sweep and rays hit): every rope gets its end cone (WebConeEndModel), whose
 // splat machine settles (state 6), places the cone at the far end and ends the polyline on it at the wall; the cone is
-// drawn once placed.
+// drawn once placed. A HeroRopeAttachEvent's kind-7 rope (the AirDodge's, auto release 0.3 s) from the left hand
+// aims at the hand's web end 6 m ahead, captures its far end where its ray meets the wall 4 m ahead, and is released
+// by its auto release.
 //   webdraw_host <high_swings.tst> <webline.tswl2> <MSM2 install>
 #include <algorithm>
 #include <cmath>
@@ -108,7 +110,8 @@ struct Scene {
     int maxLines = 0, knots = 0, culledKnots = 0, cones = 0, settled = 0, budgetCuts = 0;
     bool dissolved = false;
 
-    WebRopes::Hand hand(Vec3 p) const { return {p, p + Vec3{0.1f, 0, 0}, p + Vec3{0, 0.01f, 0}}; }
+    // webEnd 6 m ahead (+z): a kind-7 rope's aim.
+    WebRopes::Hand hand(Vec3 p) const { return {p, p + Vec3{0.1f, 0, 0}, p + Vec3{0, 0.01f, 0}, p + Vec3{0, 0, 6}}; }
 
     // The submitted triangles: every tube's facing triangles, then whole cones and knots nearest first, and the
     // first part left out is past the budget (the parts cover the lines' triangles once).
@@ -159,7 +162,7 @@ struct Scene {
     void step(Vec3 move = {0, 0, 0.3f}) {
         const float dt = 1.0f / 30.0f;
         hero = hero + move;
-        w.hero(hero, move);
+        w.hero(hero, move, 0);
         const WebRopes::Hand hands[2] = {hand(hero + Vec3{-0.6f, 0, 0}), hand(hero)};
         w.update(hands, dt);
         const WebView v = view(hero);
@@ -337,6 +340,29 @@ int main(int argc, char** argv) {
         c.Release(&p.lineRight);
         for (int i = 0; i < 90; i++) s.step({0, 0, 0});
         report(s, 2);
+    }
+    {  // A dodge's rope event: kind 7 from the left hand, AutoReleaseTime 0.3 s, the wall 4 m ahead of the web end's 6.
+        WebRopes w(swing, argv[2], ledges, rng);
+        Wall wall(4);
+        w.assets(mesh.look(), wall);
+        Scene s{"dodge rope", w, mesh, 4.0f};
+        w.ropeAttach(0, 0.3f);
+        int captured = -1, released = -1;
+        for (int i = 0; i < 90; i++) {
+            s.step({0, 0, 0});
+            w.forEachLive([&](const wl::Rope& r) {
+                check(r.kind == 7 && r.slot == 0, "the rope is the event's kind-7 left-hand rope", s.name, i);
+                if (captured < 0 && r.splat_state >= 3) {
+                    captured = i;
+                    check(std::fabs(r.far_local.z - 4.0f) < 1e-3f, "far end captured on the wall", s.name, i);
+                }
+                if (released < 0 && (r.flags & 2)) released = i;
+            });
+        }
+        check(captured >= 0 && captured <= 3, "the ray captures the wall within 3 frames", s.name, captured);
+        check(released >= 8 && released <= 10, "auto release after 0.3 s", s.name, released);
+        std::printf("dodge rope: captured at frame %d, released at frame %d\n", captured, released);
+        report(s, 1);
     }
     std::printf(g_fail ? "FAIL %d of %d checks\n" : "PASS %d checks\n", g_fail ? g_fail : g_checks, g_checks);
     return g_fail ? 1 : 0;

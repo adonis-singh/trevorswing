@@ -110,7 +110,7 @@ void newWebs(msm2::ledge::RefLookup& ledges) { webs = std::make_unique<WebRopes>
 // The frame's rope update from hands 0.3 m either side of the hero's chest, then each shot (not released or
 // retracting) rope's frame and far end by its hand slot.
 void webFrame(const Vec3& pos, const Vec3& move, float dt, int (&frames)[2], Vec3 (&end)[2]) {
-  webs->hero(pos, move);
+  webs->hero(pos, move, 0);
   WebRopes::Hand hands[2];
   for (int i = 0; i < 2; i++) {
     const Vec3 p = pos + Vec3{i ? 0.3f : -0.3f, 1.4f, 0.0f};

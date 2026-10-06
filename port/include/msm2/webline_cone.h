@@ -50,6 +50,9 @@ struct ConeCalls {
   virtual ConeHit Hit(uint64_t result, int32_t index) = 0;
   virtual uint32_t Sweep(const ConeQuery& q, const Vec3& a, const Vec3& b, float radius) = 0;
   virtual uint32_t Ray(const ConeQuery& q, const Vec3& a, const Vec3& b) = 0;
+  // A hit entity's joint (a collision result's joint index) as a model matrix: 0x2b15e60(object, &m, 0x2afca60(object
+  // +0x80, joint)) on the entity's kind-0 object (0xaaea70).
+  virtual Mat4 HitJoint(uint32_t entity, int32_t joint) = 0;
   virtual uint32_t Random() = 0;  // shared Xorshift128 0x307ec20
   // 0xae47a594 impact message(s), with spread, far entity and hit shape; 0x480fa649 for a far entity.
   virtual void Impact(const RopeManager& m, const Rope& r, const Mat4& frame) = 0;
@@ -65,5 +68,10 @@ Mat4 EndConeScale(const Mat4& frame, const Vec3& scale);
 void EndConeJointFrame(Mat4* joint, uint16_t descendants, const Mat4& model, const Mat4& world);
 void EndConeFrame(const RopeManager& m, Rope& r, ConeCalls& c);  // 0xab3520
 void UpdateEndCone(RopeManager& m, Rope& r, ConeCalls& c);  // 0xab39a0 (dt is unused)
+// 0xaaea70 up to its rope update 0xaafef0 (port/webline/manager.cpp): a kind-7 rope (HeroRopeAttachEvent) not released
+// and not yet captured (splat state 0 / 1) aims its far end at the slot's web end (manager +0x414, the igLoc_*_webEnd
+// locator) and casts a ray from the slot's web start to half a metre past it; a hit (EndConeHit, not an entity with
+// the target component) captures the far end there (splat state 3, the cone's), on the hit entity when there is one.
+void TrackEventRope(RopeManager& m, Rope& r, RopeCalls& c, ConeCalls& cc);
 
 }  // namespace msm2::webline

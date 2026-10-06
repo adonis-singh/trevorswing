@@ -106,6 +106,8 @@ EVENT_TYPES = {
     0xA5E6644E,  # SwingAllowLoopEvent
     0xBEC67A6F,  # HeroSetSwingRopeHandEvent
     0x430D2232,  # StopWebLineEvent
+    0xE6C77D1F,  # HeroRopeAttachEvent (RopeManager handler 0xaae010: a kind-7 rope; Dodge_Air)
+    0x9FE82ED8,  # HeroRopeReleaseEvent (handler 0xaae380)
     0x4B4FC056,  # LandToFallEvent
     # Point launch (HostLaunch, 0x3257000 first-event search): ranges, then events.
     0xAFEA2DDE,

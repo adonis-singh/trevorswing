@@ -109,6 +109,7 @@ struct Calls final : RopeCalls {
   void RefreshSlots(RopeManager&) override { std::abort(); }
   uint8_t OwnerKind() override { std::abort(); }
   void Splat(RopeManager&, Rope&, float) override { std::abort(); }
+  void EventRope(RopeManager&, Rope&) override { std::abort(); }
   bool Instance(uint32_t) override { std::abort(); }
   void PlaceEffect(Rope&) override { std::abort(); }
   bool Velocity(Vec3*) override { std::abort(); }

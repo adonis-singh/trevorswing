@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "msm2/webline.h"
+#include "msm2/webline_cone.h"
 
 namespace msm2::webline {
 
@@ -85,7 +86,7 @@ void UpdateBase(RopeManager& m, sf dt, RopeCalls& c) {
       continue;
     }
     if (r.kind == 0) continue;
-    if (r.kind == 7) std::abort();  // the kind-7 update 0xaaea70, not ported
+    if (r.kind == 7) c.EventRope(m, r);  // 0xaaea70: the tracking, then 0xaafef0
     UpdateRope(m, r, float(dt), c);
   }
   for (uint32_t i = 0; i < m.rope_count && m.live != 0; i++) {
@@ -281,6 +282,105 @@ void TakeDelayed(RopeManager& m, uint32_t* h0, uint32_t* h1) {
   *h1 = m.delayed[1];
   m.delayed[0] = m.delayed[1] = 0;
   m.delay_timer = -1;
+}
+
+// 0xaae010 / 0xaae380's search: the first kind-7 rope of the hand (or any hand for -1) not released, as a handle
+// (index | generation << 16), 0 without one.
+uint32_t FindEventRope(RopeManager& m, int32_t hand) {
+  Rope* ropes = Ropes(m);
+  for (uint32_t i = 0; i < m.rope_count; i++) {
+    const Rope& r = ropes[i];
+    if (r.kind == 7 && (hand == r.slot || hand == -1) && !(r.flags & 2)) return uint32_t(r.gen) << 16 | i;
+  }
+  return 0;
+}
+
+void RopeAttachEvent(RopeManager& m, int32_t hand, float autoRelease, uint64_t cfg, RopeCalls& c) {
+  if (Rope* old = Lookup(m, FindEventRope(m, hand))) Release(m, *old, false, c);
+  Rope* r = Lookup(m, Create(m, 7, hand, cfg, c));
+  if (!r) return;
+  uint64_t k = cfg;
+  if (k == 0 && (k = c.KindConfig(r->kind)) == 0) return;
+  r->delay = autoRelease;
+  r->count = 1;
+  r->fixed_count = 0;
+  r->age = 0;
+  r->released = 0;
+  r->phase1 = 0;
+  r->phase2 = 0;
+  r->travel = 0;
+  r->cfg = k;
+  r->width = c.Config(k).width;
+}
+
+void RopeReleaseEvent(RopeManager& m, int32_t hand, RopeCalls& c) {
+  if (Rope* r = Lookup(m, FindEventRope(m, hand))) Release(m, *r, false, c);
+}
+
+void TrackEventRope(RopeManager& m, Rope& r, RopeCalls& c, ConeCalls& cc) {
+  const Vec3 start = Slot(m, m.web_start, r.slot, c), end = Slot(m, m.web_end, r.slot, c);
+  if ((r.flags & 2) || r.splat_state > 1) return;
+  r.far_entity = 0;
+  r.far_joint = 0;
+  r.far_local = end;
+  if (cc.Ready(r.rays[0])) {
+    const uint64_t result = cc.Result(&r.rays[0]);
+    const int32_t index = result ? EndConeHit(r, result, cc) : -1;
+    if (index >= 0) {
+      const ConeHit hit = cc.Hit(result, index);
+      const bool entity = cc.Entity(hit.entity);
+      if (!(entity && hit.excluded)) {
+        r.far_entity = 0;
+        r.far_joint = 0;
+        r.far_local = hit.point;
+        r.splat_state = 3;
+        r.cap_world = hit.point;
+        r.cap_normal = hit.normal;
+        r.f92c = hit.shape;
+        if (!entity) {
+          r.entity = 0;
+        } else {
+          Vec3 p = hit.point;
+          if (hit.joint >= 0) {
+            // The hit's local point through the joint's model matrix, then the entity's world matrix.
+            const Mat4 J = cc.HitJoint(hit.entity, hit.joint), W = cc.EntityFrame(hit.entity);
+            const sf lx = hit.local.x, ly = hit.local.y, lz = hit.local.z;
+            const sf z = ((ly * J.r[1].z + lx * J.r[0].z) + lz * J.r[2].z) + J.r[3].z;
+            const sf y = ((ly * J.r[1].y + lx * J.r[0].y) + lz * J.r[2].y) + J.r[3].y;
+            const sf x = ((ly * J.r[1].x + lx * J.r[0].x) + lz * J.r[2].x) + J.r[3].x;
+            p.z = float(((x * W.r[0].z + y * W.r[1].z) + z * W.r[2].z) + W.r[3].z);
+            p.y = float(((x * W.r[0].y + y * W.r[1].y) + z * W.r[2].y) + W.r[3].y);
+            p.x = float(((x * W.r[0].x + y * W.r[1].x) + z * W.r[2].x) + W.r[3].x);
+          }
+          FarEntity(r, hit.entity, p, false, c);
+          // The captured point and normal in the entity's frame, by the inverse's 3x3 alone.
+          const Mat4 I = Inverse(cc.EntityFrame(hit.entity));
+          const Vec3 w = r.cap_world, n = r.cap_normal;
+          r.cap_local = {float((sf(I.r[0].x) * w.x + sf(I.r[1].x) * w.y) + sf(w.z) * I.r[2].x),
+                         float((sf(I.r[0].y) * w.x + sf(I.r[1].y) * w.y) + sf(w.z) * I.r[2].y),
+                         float((sf(w.x) * I.r[0].z + sf(w.y) * I.r[1].z) + sf(w.z) * I.r[2].z)};
+          r.cap_nlocal = {float((sf(n.x) * I.r[0].x + sf(n.y) * I.r[1].x) + sf(n.z) * I.r[2].x),
+                          float((sf(n.x) * I.r[0].y + sf(n.y) * I.r[1].y) + sf(n.z) * I.r[2].y),
+                          float((sf(n.x) * I.r[0].z + sf(n.y) * I.r[1].z) + sf(n.z) * I.r[2].z)};
+          r.entity = hit.entity;
+        }
+      }
+    }
+  }
+  if (r.splat_state == 3) return;
+  // A ray from the hand slot past the web end by half a metre (Coll_IssueRay preset 13 with 0xab30f0's filter).
+  const sf dz = sf(end.z) - start.z, dy = sf(end.y) - start.y, dx = sf(end.x) - start.x;
+  sf nz = dz, ny = dy, nx = dx;
+  const sf most = fmax_sse(fabs_bits(dx), fmax_sse(fabs_bits(dz), fabs_bits(dy)));
+  if (most > sf(0.0f)) {
+    const sf inv = sf(1.0f) / most;
+    const sf sz = inv * dz, sy = inv * dy, sx = inv * dx;
+    const sf k = sf(1.0f) / sqrt_ss((sx * sx + sy * sy) + sz * sz);
+    nz = sz * k, ny = sy * k, nx = sx * k;
+  }
+  const sf half = 0.5f;
+  const Vec3 to{float(sf(end.x) + nx * half), float(ny * half + end.y), float(nz * half + end.z)};
+  r.rays[0] = cc.Ray(EndConeQuery(m, r, cc), start, to);
 }
 
 void UpdateManager(RopeManager& m, float dt_, RopeCalls& c) {

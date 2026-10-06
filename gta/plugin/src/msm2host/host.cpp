@@ -8,6 +8,7 @@
 #include "coords.h"
 #include "gta_camera.h"
 #include "input.h"
+#include "msm2/assets.h"
 #include "mxcsr.h"
 #include "natives.h"
 #include "padscript.h"
@@ -70,10 +71,16 @@ constexpr float kLocators[2][3][3] = {
     {{-0.0089f, 0.0073f, -0.0299f}, {0.1457f, -0.0024f, -0.0274f}, {-0.0089f, 0.0071f, -0.0300f}},
 };
 
-WebRopes::Hand handLocators(Ped p, int i) {
+// webEnd: MSM2's igLoc_LF_webEnd / igLoc_RT_webEnd on the hero graph's pose times the hero's MSM2 actor matrix (the
+// slot refresh 0xaab480's locator x actor), not on Trevor's bones: it is a point the clip places away from the body.
+WebRopes::Hand handLocators(Ped p, int i, const GraphSwingAnim& anim, const Mat4& actor) {
     const int bone = i ? 57005 : 18905;  // SKEL_R_Hand, SKEL_L_Hand
     auto at = [&](const float* l) { return toMsm2(g(PED::GET_PED_BONE_COORDS(p, bone, l[0], l[1], l[2]))); };
-    return {at(kLocators[i][0]), at(kLocators[i][1]), at(kLocators[i][2])};
+    const msm2::pose::Pose* pose = anim.nativePose();
+    if (!pose) throw std::runtime_error("web hands: the hero graph has no pose for igLoc_*_webEnd");
+    const uint32_t webEnd = msm2::assets::NameHash(i ? "igLoc_RT_webEnd" : "igLoc_LF_webEnd");
+    const Mat4 m = msm2::Mul(pose->Locator(anim.nativeRig(), webEnd), actor);
+    return {at(kLocators[i][0]), at(kLocators[i][1]), at(kLocators[i][2]), {m.r[3].x, m.r[3].y, m.r[3].z}};
 }
 
 }  // namespace
@@ -307,7 +314,7 @@ void Host::exit(const char* why) {
 
 void Host::webFrame(int p, WebRopes& webs, const Mat4& camera, float fov, float dt, bool wings) {
     WebRopes::Hand hands[2];
-    for (int i = 0; i < 2; ++i) hands[i] = handLocators(p, i);
+    for (int i = 0; i < 2; ++i) hands[i] = handLocators(p, i, *swingAnim_, last_.out.actor);
     GameMxcsr game;
     webs.update(hands, dt);
     const WebView view = MakeWebView(camera, fov, GRAPHICS::GET_ASPECT_RATIO(false));
@@ -451,6 +458,9 @@ void Host::tick() {
     try {
         GameMxcsr game;
         o = trav_->step(dt, inputDt, pad, obs, world_);
+        // The first hosted frame has no evaluated pose yet (frameStart moves the next pose in): evaluate the class at
+        // its clock, as tse_game does, for the web hands' igLoc_*_webEnd.
+        if (!swingAnim_->initializePose()) throw std::runtime_error("hosted frame without a layer-0 pose source");
     } catch (const WaterEntry& w) {
         waterEntry(w.state);
         return;
