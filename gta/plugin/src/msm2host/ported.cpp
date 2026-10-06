@@ -1119,6 +1119,7 @@ private:
         }
         zip_.stateChanged(s);
         st::TmStateChange(tm(), zip_.stateIsJump());
+        hostMover_.stateChangeReset();
         transitioned_ = true;
     }
     float timeInState() { return static_cast<float>(now_ - s().enterTime); }
@@ -4527,7 +4528,7 @@ private:
             else
                 msm2::abilitylock::Release(o->lock_, 1, 3);
         }
-        bool jump(const Vec3& up, const Vec3&) override {
+        bool jump(const Vec3& up) override {
             const AirTuning& t = *o->airTun_;
             uint32_t typeId;
             std::memcpy(&typeId, t.wallAttach.data, 4);

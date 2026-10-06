@@ -182,6 +182,16 @@ void HostMover::liftReset() {
     std::memcpy(&lifts.pushSpeed, &mover->capsule.pushSpeed, 4);
 }
 
+void HostMover::stateChangeReset() {
+    const float rate = liftResetRate >= 0.0f ? liftResetRate : 1.0f;
+    mv::MoverStandard& s = *mover;
+    mv::SetCapsuleLift(lifts, s, {0, 0, 0}, lifts.capsuleWorld, rate, lifts.capsuleB1, lifts.capsuleCeiling);
+    mv::SetLift(lifts.probe, s.offset, s.worldOffset, {0, 0, 0}, lifts.probe.world, rate, lifts.probe.b1);
+    mv::SetLift(lifts.lift3, s.offsetBC, s.worldBC, {0, 0, 0}, lifts.lift3.world, rate, lifts.lift3.b1);
+    mv::SetLift(lifts.lift4, s.offsetE0, s.worldE0, {0, 0, 0}, lifts.lift4.world, rate, lifts.lift4.b1);
+    liftResetRate = -1.0f;
+}
+
 // The ceiling clamp reads the actor's scales; the hero entity's scale is 1 (SetActorRotation).
 void HostMover::liftUpdate(float dt) {
     const mv::LiftActor a{actor, {1.0f, 1.0f, 1.0f}};

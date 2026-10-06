@@ -170,13 +170,19 @@ public:
     // liftUpdate (the hero manager batch 0x10bbd60's base update 0x350daf0, before the hero states) writes them into
     // the mover. The batch's joint lift and capsule blend do not run: the host graph sends no
     // HeroAnimMovePillTracksJoint and nothing hosted sets +0xef8. While crawling the crawl's settings (crawlStart) hold
-    // the words the update writes; the crawl's lift calls are not hosted, so the update waits for crawlEnd.
+    // the words the update writes, so the update waits for crawlEnd; the crawl's snaps (rate 0) write at once.
     msm2::mover::MoverLifts lifts{};
+    float liftResetRate = -1.0f;  // HeroMoverManager +0xf38: the next state change's reset rate (negative or NaN: 1)
     // The constructor's block (0x350a950). STAND-IN for the radius block: the loaded standing mover's capsule radius
     // (0x3ecccccc). MSM2's is the body size vf15 0x10b9ff0 selects (hero config 0x107c610, scale 0x107e0a0) by the hero
     // actor's scale (0x350c760), which the host does not have: recorded radius targets 0x3ecccc88..0x3ecccccd.
     void liftReset();
     void liftUpdate(float dt);
+    // HTM 0x11396f0 on every hero state change, before the new state's OnEnter: HeroMoverManager reset 0x10bae50 ->
+    // 0x350cfe0(+0xf38, 1 when negative or NaN) -> vf14 0x350ada0, each offset channel (capsule, probe, lift3, lift4)
+    // toward 0 at that rate (the rate kept when the target is already 0; below 1e-4 it snaps); +0xf38 = -1. The
+    // reset's other calls (vf11-13, the body size vf15, the joint lifts, the settle) are not hosted.
+    void stateChangeReset();
     // The body as a collected frame at `pos` leaves it: the target there, the capsule's ends (+0x190..+0x1a4,
     // 0x3526510) and the body's history, so the next frame's body processor sees no change of shape.
     void seat(const Vec3& pos);

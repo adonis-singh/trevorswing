@@ -186,7 +186,8 @@ struct Host final : WallCrawlHost {
   }
   int locks = 0, jumps = 0, falls = 0, swingJumps = 0, grounds = 0, wallRuns = 0, reentries = 0, probeWalls = 0,
       wallInfos = 0;
-  Vec3 jumpUp{}, jumpVel{};
+  Vec3 jumpUp{}, jumpOffset{};  // the standing capsule's offset (world) when ToJump asks for the jump
+  const msm2::mover::MoverStandard* mv = nullptr;
   bool grantWallRun = false;  // the wall run side takes TransitionWallRun from the crawl
   Vec3 heroPos{};
   msm2::wallrun::WallRunReentry reentry{};
@@ -194,9 +195,9 @@ struct Host final : WallCrawlHost {
   msm2::WallRunConfig config{};
   float heroGravity() override { return -20.0f; }
   void lock(bool on) override { locks += on ? 1 : -1; }
-  bool jump(const Vec3& up, const Vec3& vel) override {
+  bool jump(const Vec3& up) override {
     jumps++;
-    jumpUp = up, jumpVel = vel;
+    jumpUp = up, jumpOffset = mv->capsule.offset;
     return true;
   }
   // The perch's TM +0x2d8 / +0x2e0: their button test (0x1112620 / 0x1112830 ask HeroButtonCache_Pressed first); the
@@ -831,14 +832,15 @@ int main(int argc, char** argv) {
   k.eq_u32(sr.exitState == HostWallCrawl::State::Corner, 1, "the strip climb still reaches the roof", 0);
 
   Host j;
+  j.mv = mover.mover;
   const Run b = run(wc, mover, heroMover, hunter, pw, input, inputNow, anim, j, 10, 0, 0, false);
-  std::printf("jump: Move from frame %d, exit frame %d (%s), jumps %d, up (%.2f, %.2f, %.2f), vel (%.2f, %.2f, %.2f), "
-              "locks %d\n",
-              b.moveFrame, b.exitFrame, name(b.exitState), j.jumps, j.jumpUp.x, j.jumpUp.y, j.jumpUp.z, j.jumpVel.x,
-              j.jumpVel.y, j.jumpVel.z, j.locks);
+  std::printf("jump: Move from frame %d, exit frame %d (%s), jumps %d, up (%.2f, %.2f, %.2f), capsule offset (%.2f, "
+              "%.2f, %.2f), locks %d\n",
+              b.moveFrame, b.exitFrame, name(b.exitState), j.jumps, j.jumpUp.x, j.jumpUp.y, j.jumpUp.z, j.jumpOffset.x,
+              j.jumpOffset.y, j.jumpOffset.z, j.locks);
   k.eq_u32(b.exitState == HostWallCrawl::State::ToJump, 1, "A leaves through ToJump", 0);
   k.eq_u32(j.jumps, 1, "host jump requested", 0);
-  k.eq_u32(j.jumpVel.z < 0.0f, 1, "jump away from the face", 0);
+  k.eq_u32(j.jumpOffset.z < -0.4f, 1, "the standing capsule held off the face", 0);
   k.eq_u32(j.locks, 0, "ability lock released", 0);
 
 

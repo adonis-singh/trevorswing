@@ -122,9 +122,8 @@ public:
     virtual float heroGravity() = 0;  // 0xf2fcf0(actor)
     // HeroAbilityLock [cache+0x60] counted lock 1 of set 3: vf+0x50(1, 3, 0.0) on, vf+0x58(1, 3) off.
     virtual void lock(bool on) = 0;
-    // ToJump's end: TM vf+0x2d0(&up) with the jump-off velocity the state last handed the hero mover. true when
-    // the host took it.
-    virtual bool jump(const Vec3& up, const Vec3& vel) = 0;
+    // ToJump's end: TM vf+0x2d0(&up). true when the host took it.
+    virtual bool jump(const Vec3& up) = 0;
     // Perch's jumps, TM +0x2d8 TransitionPerchJump 0x1112620 and +0x2e0 TransitionPerchDrop 0x1112830 (&fwd, window):
     // HeroStateJump of type 0x19. true when the host took it.
     virtual bool perchJump(const Vec3& fwd, float window) = 0;
