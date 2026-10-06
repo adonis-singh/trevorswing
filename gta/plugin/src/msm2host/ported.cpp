@@ -340,6 +340,7 @@ public:
           sling_(zip_.slingshotConfig(), anim) {
         loadHeroMover(heroMoverPath, heroMover_);
         airTun_->setDodgeConfig(anim.heroDodgeConfig());
+        airTun_->setCombatOverrides();
         // HeroCharacterManager's character apply 0x106a110 at hero spawn: the character's move abilities as set-0
         // HeroAbilityLock locks (0x1068b10, 0x106b710; dev/claude_locks_load).
         uint32_t moveMask[4];
@@ -5904,12 +5905,13 @@ private:
             throw std::runtime_error(std::string("ground jump: not hosted: ") + what);
         }
         st::JumpMotionConfig MotionConfig(uint32_t type) override {
-            const uint8_t* tb = reinterpret_cast<const uint8_t*>(&o->tm());
-            if (((tb[0x7ff] >> 2) & 1) || ((tb[0x801] >> 6) & 1)) unhosted("0xf3c0d0 override data");
-            // 0xf3c0d0's default case covers PerchEnter's type 0x1e.
+            // 0xf3c0d0's default case covers PerchEnter's type 0x1e. With TM +0x7ff bit 2 or +0x801 bit 6 the set's
+            // override entry: SingleJumpConfig's equals its standard data, Sprint / ParkourLaunch differ
+            // (AirTuning::setCombatOverrides); the other sets have none.
+            const bool combat = combatConfigs();
             if (type == kJumpGround || type == kJumpStand || type == 0x1e) return o->airTun_->standMotion;
-            if (type == kJumpSprint) return o->airTun_->sprintMotion;
-            if (type == kJumpParkourLaunch) return o->airTun_->parkourMotion;
+            if (type == kJumpSprint) return combat ? o->airTun_->sprintMotionCombat : o->airTun_->sprintMotion;
+            if (type == kJumpParkourLaunch) return combat ? o->airTun_->parkourMotionCombat : o->airTun_->parkourMotion;
             if (type == kJumpPerch) return o->airTun_->perchMotion;
             if (type == kJumpHandspring) return o->airTun_->handspringMotion;
             if (type >= kJumpLedgeDown && type <= kJumpLedgeHandPlant)
@@ -5943,10 +5945,16 @@ private:
         bool TrackerTarget() override { return false; }  // the host never sets tracker +0xfc
         int32_t TrackerMode() override { unhosted("0xf30360 tracker mode"); }
         bool RequestTrackerJump(const st::TrackerJumpRequest&) override { unhosted("tracker jump request"); }
+        bool combatConfigs() {
+            const uint8_t* tb = reinterpret_cast<const uint8_t*>(&o->tm());
+            return ((tb[0x7ff] >> 2) & 1) || ((tb[0x801] >> 6) & 1);
+        }
+        // 0xf3c610: GroundJumpSpeed has no override entry; SprintJumpSpeed / ParkourLaunchJumpSpeed do.
         st::GroundJumpSpeed SpeedConfig(uint32_t type) override {
+            const bool combat = combatConfigs();
             if (type == kJumpGround || type == kJumpStand || type == 0x1e) return o->airTun_->standSpeed;
-            if (type == kJumpSprint) return o->airTun_->sprintSpeed;
-            if (type == kJumpParkourLaunch) return o->airTun_->parkourSpeed;
+            if (type == kJumpSprint) return combat ? o->airTun_->sprintSpeedCombat : o->airTun_->sprintSpeed;
+            if (type == kJumpParkourLaunch) return combat ? o->airTun_->parkourSpeedCombat : o->airTun_->parkourSpeed;
             if (type == kJumpPerch) return o->airTun_->perchSpeed;
             if (type == kJumpHandspring) return o->airTun_->handspringSpeed;
             unhosted("0xf3c610 jump type");

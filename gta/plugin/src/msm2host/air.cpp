@@ -1473,6 +1473,71 @@ void loadAirDive(const std::string& path, AirTuning::Dive& d) {
 }
 }  // namespace
 
+namespace {
+void putF(void* p, size_t off, float v) { std::memcpy(static_cast<uint8_t*>(p) + off, &v, 4); }
+float getF(const void* p, size_t off) {
+    float v;
+    std::memcpy(&v, static_cast<const uint8_t*>(p) + off, 4);
+    return v;
+}
+// A recorded standard word against the dumped HeroTraversalConfig's.
+void expectF(const void* p, size_t off, float want, const char* what) {
+    if (getF(p, off) != want)
+        throw std::runtime_error(std::string("air tuning: ") + what + " is not the dumped standard data's");
+}
+}  // namespace
+
+// The override entries' words that differ from their set's standard data (dev/combat-1 jo_cfg, HeroJumpMotionData /
+// HeroJumpSpeedData offsets): SingleJumpConfig's entry equals its standard data; SprintJumpConfig and
+// ParkourLaunchConfig JumpHeight 2 and VelocityAccelAccelMin 5; WebZipJumpConfig VelocityAccelAccel 12 / 20,
+// VelocityAccelTime 0.25 / 0.55, FacingToInputTime 0.25 / 0.65; SprintJumpSpeed / ParkourLaunchJumpSpeed launch speeds
+// 12 / 20 and 10 / 20; SwingJumpSpeed WalkSpeedMax 2, RunSpeedMax 8 / 12. The kinds by 0xf3c0d0's and 0xf3c610's type
+// switches: sprintJump (type 1, Sprint), parkourLaunch (2, ParkourLaunch), launchJump (0x12, WebZip motion and Swing
+// speed), swingJump (0x11) and pointLaunchJump (0x2c) Swing speed.
+void AirTuning::setCombatOverrides() {
+    expectF(&sprintJump.cfg, 0x20, 2.5f, "sprint jump JumpHeight");
+    expectF(&sprintJump.cfg, 0x38, 6.0f, "sprint jump VelocityAccelAccelMin");
+    sprintJump.combatCfgData = sprintJump.cfg;
+    putF(&sprintJump.combatCfgData, 0x20, 2.0f);
+    putF(&sprintJump.combatCfgData, 0x38, 5.0f);
+    sprintJump.combatCfg = &sprintJump.combatCfgData;
+    expectF(&parkourLaunch.cfg, 0x20, 2.25f, "parkour launch JumpHeight");
+    expectF(&parkourLaunch.cfg, 0x38, 6.0f, "parkour launch VelocityAccelAccelMin");
+    parkourLaunch.combatCfgData = parkourLaunch.cfg;
+    putF(&parkourLaunch.combatCfgData, 0x20, 2.0f);
+    putF(&parkourLaunch.combatCfgData, 0x38, 5.0f);
+    parkourLaunch.combatCfg = &parkourLaunch.combatCfgData;
+    expectF(&launchJump.cfg, 0x38, 5.0f, "web zip jump VelocityAccelAccelMin");
+    expectF(&launchJump.cfg, 0x50, 1.25f, "web zip jump FacingToInputTimeMax");
+    launchJump.combatCfgData = launchJump.cfg;
+    putF(&launchJump.combatCfgData, 0x38, 12.0f);
+    putF(&launchJump.combatCfgData, 0x3c, 20.0f);
+    putF(&launchJump.combatCfgData, 0x40, 0.25f);
+    putF(&launchJump.combatCfgData, 0x44, 0.55f);
+    putF(&launchJump.combatCfgData, 0x4c, 0.25f);
+    putF(&launchJump.combatCfgData, 0x50, 0.65f);
+    launchJump.combatCfg = &launchJump.combatCfgData;
+    for (Kind* k : {&swingJump, &launchJump, &pointLaunchJump}) {
+        expectF(&k->cfg2, 0x08, 3.0f, "SwingJumpSpeed WalkSpeedMax");
+        expectF(&k->cfg2, 0x0c, 14.0f, "SwingJumpSpeed RunSpeedMaxMin");
+        expectF(&k->cfg2, 0x10, 16.0f, "SwingJumpSpeed RunSpeedMaxMax");
+        k->combatCfg2Data = k->cfg2;
+        putF(&k->combatCfg2Data, 0x08, 2.0f);
+        putF(&k->combatCfg2Data, 0x0c, 8.0f);
+        putF(&k->combatCfg2Data, 0x10, 12.0f);
+        k->combatCfg2 = &k->combatCfg2Data;
+    }
+    if (sprintMotion.jumpHeight != 2.5f || parkourMotion.jumpHeight != 2.25f)
+        throw std::runtime_error("air tuning: the ground jumps' JumpHeight is not the dumped standard data's");
+    sprintMotionCombat = {2.0f, sprintMotion.timeToPeak, sprintMotion.timeToFall};
+    parkourMotionCombat = {2.0f, parkourMotion.timeToPeak, parkourMotion.timeToFall};
+    if (sprintSpeed.minSpeed != 20.0f || sprintSpeed.maxSpeed != 30.0f || parkourSpeed.minSpeed != 14.0f ||
+        parkourSpeed.maxSpeed != 30.0f)
+        throw std::runtime_error("air tuning: the ground jumps' launch speeds are not the dumped standard data's");
+    sprintSpeedCombat = {sprintSpeed.fullSpeed, 12.0f, 20.0f};
+    parkourSpeedCombat = {parkourSpeed.fullSpeed, 10.0f, 20.0f};
+}
+
 std::unique_ptr<AirTuning> loadAirTuning(const std::string& path) {
     FILE* f = fopen(path.c_str(), "rb");
     if (!f) throw std::runtime_error("cannot open " + path);

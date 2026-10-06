@@ -98,6 +98,12 @@ struct AirTuning {
         uint32_t entityId;    // driver +0x35c
         msm2::state::AirCfg cfg;
         msm2::state::AirCfg2 cfg2;
+        // The configs 0xf3c0d0 / 0xf3c610 give the kind's type while TM +0x7ff bit 2 or +0x801 bit 6 (an actor
+        // targeting the hero within 50 m) is set: the set's override entry (setCombatOverrides); null: the same.
+        const msm2::state::AirCfg* combatCfg = nullptr;
+        const msm2::state::AirCfg2* combatCfg2 = nullptr;
+        msm2::state::AirCfg combatCfgData;
+        msm2::state::AirCfg2 combatCfg2Data;
         msm2::state::AirCfg3 cfg3;
         alignas(16) uint8_t proc[0x4e8];
     };
@@ -113,6 +119,12 @@ struct AirTuning {
     Kind traversalDodge, airDodge, jumpDodge, jumpDodgeWall;
     // Fills jumpDodgeWall from jumpDodge and the hero's dodge config.
     void setDodgeConfig(const msm2::state::DodgeConfig& c);
+    // HeroTraversalConfig's override entries (OverrideMode 0, the one entry of each set that has one; dev/combat-1
+    // jo_cfg): the kinds' combat configs, and the ground jumps' (sprintMotionCombat ..). Checks each kind's recorded
+    // standard words against the dumped standard data first.
+    void setCombatOverrides();
+    msm2::state::JumpMotionConfig sprintMotionCombat, parkourMotionCombat;
+    msm2::state::GroundJumpSpeed sprintSpeedCombat, parkourSpeedCombat;
     float stickMin, stickDeadzone, ceilMargin, cfg1fe0;
     msm2::state::FallDiveConfig dive;
     float divePad;
@@ -299,8 +311,13 @@ public:
     void Enter(uint32_t) override {}
     void Leave(uint32_t, const void*, uint32_t) override {}
     const msm2::state::AirMotionMover& Mover() override;
-    const msm2::state::AirCfg& Cfg() override { return k_.cfg; }
-    const msm2::state::AirCfg2& Cfg2() override { return k_.cfg2; }
+    // Driver vf20 / vf21: 0xf3c0d0 / 0xf3c610 answer the set's override entry while TM +0x7ff bit 2 or +0x801 bit 6.
+    const msm2::state::AirCfg& Cfg() override { return combat() && k_.combatCfg ? *k_.combatCfg : k_.cfg; }
+    const msm2::state::AirCfg2& Cfg2() override { return combat() && k_.combatCfg2 ? *k_.combatCfg2 : k_.cfg2; }
+    bool combat() const {
+        const uint8_t* b = reinterpret_cast<const uint8_t*>(&tm_);
+        return ((b[0x7ff] >> 2) & 1) || ((b[0x801] >> 6) & 1);
+    }
     float TimeInState() override { return static_cast<float>(f_.now - enterTime_); }
     msm2::state::RootMotion Root() override;
     float StickInput() override { return f_.stick; }
