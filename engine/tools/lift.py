@@ -1792,7 +1792,11 @@ class Lifter:
             locked = i.mnemonic.startswith("lock ")
             if locked:
                 ty = UTYPE[bits]
-                before = (f"simd::lockedUpdate<{ty}>({self.lptr(i, d)}, [](uint64_t a) {{ return static_cast<{ty}>({expr}); }})")
+                if m in ("inc", "dec"):
+                    delta = "1" if m == "inc" else MASK[bits]
+                    before = f"simd::lockedAdd<{ty}>({self.lptr(i, d)}, static_cast<{ty}>({delta}))"
+                else:
+                    before = (f"simd::lockedUpdate<{ty}>({self.lptr(i, d)}, [](uint64_t a) {{ return static_cast<{ty}>({expr}); }})")
             else:
                 before = self.iread(i, d)
             E(f"{{ uint64_t a = {before}, r = ({expr}) & {MASK[bits]};")

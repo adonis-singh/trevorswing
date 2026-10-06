@@ -3386,9 +3386,9 @@ L13a630:
     // 13a63f: mov rax, rcx
     g[0] = (g[1] & ~0ull);
     // 13a642: lock cmpxchg qword ptr [rsi], rbp
-    { uint64_t a = (g[0] & ~0ull), b = static_cast<uint64_t>(rd<uint64_t>((g[6]))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+    { uint64_t a = (g[0] & ~0ull), b = simd::lockedCmpxchg<uint64_t>(reinterpret_cast<void*>(P((g[6]), 8)), static_cast<uint64_t>(a), static_cast<uint64_t>((g[5] & ~0ull))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
-      if (zf) { wr<uint64_t>((g[6]), static_cast<uint64_t>((g[5] & ~0ull))); } else { g[0] = b; }
+      if (!zf) { g[0] = b; }
     }
     // 13a647: cmp rcx, rax
     { uint64_t a = (g[1] & ~0ull), b = (g[0] & ~0ull), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
@@ -3497,7 +3497,7 @@ L13a6de:
     // 13a6de: mov rax, rdi
     g[0] = (g[7] & ~0ull);
     // 13a6e1: xchg qword ptr [rsi + r15*8 + 0x10], rax
-    { uint64_t a = static_cast<uint64_t>(rd<uint64_t>((g[6] + g[15] * 8 + 0x10ull))), b = (g[0] & ~0ull); wr<uint64_t>((g[6] + g[15] * 8 + 0x10ull), static_cast<uint64_t>(b)); g[0] = a; }
+    { uint64_t a = simd::lockedXchg<uint64_t>(reinterpret_cast<void*>(P((g[6] + g[15] * 8 + 0x10ull), 8)), static_cast<uint64_t>((g[0] & ~0ull))); g[0] = a; }
     // 13a6e6: mov rbx, qword ptr [rsi + 0x78]
     g[3] = static_cast<uint64_t>(rd<uint64_t>((g[6] + 0x78ull)));
     // 13a6ea: cmp rdi, rbx
@@ -3562,9 +3562,9 @@ L13a720:
     // 13a73e: mov rax, rcx
     g[0] = (g[1] & ~0ull);
     // 13a741: lock cmpxchg qword ptr [rdi], rbp
-    { uint64_t a = (g[0] & ~0ull), b = static_cast<uint64_t>(rd<uint64_t>((g[7]))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+    { uint64_t a = (g[0] & ~0ull), b = simd::lockedCmpxchg<uint64_t>(reinterpret_cast<void*>(P((g[7]), 8)), static_cast<uint64_t>(a), static_cast<uint64_t>((g[5] & ~0ull))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
-      if (zf) { wr<uint64_t>((g[7]), static_cast<uint64_t>((g[5] & ~0ull))); } else { g[0] = b; }
+      if (!zf) { g[0] = b; }
     }
     // 13a746: cmp rcx, rax
     { uint64_t a = (g[1] & ~0ull), b = (g[0] & ~0ull), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
@@ -3642,9 +3642,9 @@ L13a788:
     // 13a7a2: mov rax, rbx
     g[0] = (g[3] & ~0ull);
     // 13a7a5: lock cmpxchg qword ptr [rsi], rcx
-    { uint64_t a = (g[0] & ~0ull), b = static_cast<uint64_t>(rd<uint64_t>((g[6]))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+    { uint64_t a = (g[0] & ~0ull), b = simd::lockedCmpxchg<uint64_t>(reinterpret_cast<void*>(P((g[6]), 8)), static_cast<uint64_t>(a), static_cast<uint64_t>((g[1] & ~0ull))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
-      if (zf) { wr<uint64_t>((g[6]), static_cast<uint64_t>((g[1] & ~0ull))); } else { g[0] = b; }
+      if (!zf) { g[0] = b; }
     }
     // 13a7aa: mov rbp, rax
     g[5] = (g[0] & ~0ull);
@@ -4900,9 +4900,9 @@ L13b130:
     // 13b168: mov rax, rsi
     g[0] = (g[6] & ~0ull);
     // 13b16b: lock cmpxchg qword ptr [r12], rbx
-    { uint64_t a = (g[0] & ~0ull), b = static_cast<uint64_t>(rd<uint64_t>((g[12]))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+    { uint64_t a = (g[0] & ~0ull), b = simd::lockedCmpxchg<uint64_t>(reinterpret_cast<void*>(P((g[12]), 8)), static_cast<uint64_t>(a), static_cast<uint64_t>((g[3] & ~0ull))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
-      if (zf) { wr<uint64_t>((g[12]), static_cast<uint64_t>((g[3] & ~0ull))); } else { g[0] = b; }
+      if (!zf) { g[0] = b; }
     }
     // 13b171: cmp rsi, rax
     { uint64_t a = (g[6] & ~0ull), b = (g[0] & ~0ull), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
@@ -8446,9 +8446,9 @@ L105cfa0:
       g[2] = r;
     }
     // 105cfbb: lock cmpxchg qword ptr [r9], rdx
-    { uint64_t a = (g[0] & ~0ull), b = static_cast<uint64_t>(rd<uint64_t>((g[9]))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+    { uint64_t a = (g[0] & ~0ull), b = simd::lockedCmpxchg<uint64_t>(reinterpret_cast<void*>(P((g[9]), 8)), static_cast<uint64_t>(a), static_cast<uint64_t>((g[2] & ~0ull))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
-      if (zf) { wr<uint64_t>((g[9]), static_cast<uint64_t>((g[2] & ~0ull))); } else { g[0] = b; }
+      if (!zf) { g[0] = b; }
     }
     // 105cfc0: jne 0x14105cfa0
     if (!zf) goto L105cfa0;
@@ -8572,9 +8572,9 @@ L105d080:
       g[2] = r;
     }
     // 105d09a: lock cmpxchg qword ptr [rsi], rdx
-    { uint64_t a = (g[0] & ~0ull), b = static_cast<uint64_t>(rd<uint64_t>((g[6]))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+    { uint64_t a = (g[0] & ~0ull), b = simd::lockedCmpxchg<uint64_t>(reinterpret_cast<void*>(P((g[6]), 8)), static_cast<uint64_t>(a), static_cast<uint64_t>((g[2] & ~0ull))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
-      if (zf) { wr<uint64_t>((g[6]), static_cast<uint64_t>((g[2] & ~0ull))); } else { g[0] = b; }
+      if (!zf) { g[0] = b; }
     }
     // 105d09f: jne 0x14105d080
     if (!zf) goto L105d080;
@@ -8692,9 +8692,9 @@ L105d160:
       g[2] = r;
     }
     // 105d17c: lock cmpxchg qword ptr [r10], rdx
-    { uint64_t a = (g[0] & ~0ull), b = static_cast<uint64_t>(rd<uint64_t>((g[10]))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+    { uint64_t a = (g[0] & ~0ull), b = simd::lockedCmpxchg<uint64_t>(reinterpret_cast<void*>(P((g[10]), 8)), static_cast<uint64_t>(a), static_cast<uint64_t>((g[2] & ~0ull))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
-      if (zf) { wr<uint64_t>((g[10]), static_cast<uint64_t>((g[2] & ~0ull))); } else { g[0] = b; }
+      if (!zf) { g[0] = b; }
     }
     // 105d181: jne 0x14105d160
     if (!zf) goto L105d160;
@@ -8835,9 +8835,9 @@ static void f105e7a0(Cpu& c) {
       g[3] = r;
     }
     // 105e837: lock cmpxchg qword ptr [rdx], rbx
-    { uint64_t a = (g[0] & ~0ull), b = static_cast<uint64_t>(rd<uint64_t>((g[2]))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+    { uint64_t a = (g[0] & ~0ull), b = simd::lockedCmpxchg<uint64_t>(reinterpret_cast<void*>(P((g[2]), 8)), static_cast<uint64_t>(a), static_cast<uint64_t>((g[3] & ~0ull))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
-      if (zf) { wr<uint64_t>((g[2]), static_cast<uint64_t>((g[3] & ~0ull))); } else { g[0] = b; }
+      if (!zf) { g[0] = b; }
     }
     // 105e83c: je 0x14105e92d
     if (zf) goto L105e92d;
@@ -11864,9 +11864,9 @@ L1073a50:
       g[6] = r;
     }
     // 1073a6a: lock cmpxchg qword ptr [r11], rsi
-    { uint64_t a = (g[0] & ~0ull), b = static_cast<uint64_t>(rd<uint64_t>((g[11]))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+    { uint64_t a = (g[0] & ~0ull), b = simd::lockedCmpxchg<uint64_t>(reinterpret_cast<void*>(P((g[11]), 8)), static_cast<uint64_t>(a), static_cast<uint64_t>((g[6] & ~0ull))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
-      if (zf) { wr<uint64_t>((g[11]), static_cast<uint64_t>((g[6] & ~0ull))); } else { g[0] = b; }
+      if (!zf) { g[0] = b; }
     }
     // 1073a6f: jne 0x141073a50
     if (!zf) goto L1073a50;
@@ -11979,9 +11979,9 @@ L1073b10:
       g[6] = r;
     }
     // 1073b2a: lock cmpxchg qword ptr [r14], rsi
-    { uint64_t a = (g[0] & ~0ull), b = static_cast<uint64_t>(rd<uint64_t>((g[14]))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+    { uint64_t a = (g[0] & ~0ull), b = simd::lockedCmpxchg<uint64_t>(reinterpret_cast<void*>(P((g[14]), 8)), static_cast<uint64_t>(a), static_cast<uint64_t>((g[6] & ~0ull))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
-      if (zf) { wr<uint64_t>((g[14]), static_cast<uint64_t>((g[6] & ~0ull))); } else { g[0] = b; }
+      if (!zf) { g[0] = b; }
     }
     // 1073b2f: jne 0x141073b10
     if (!zf) goto L1073b10;
@@ -13582,9 +13582,8 @@ static void f1077ec0(Cpu& c) {
     // 1077f95: mov eax, 1
     g[0] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // 1077f9a: lock xadd dword ptr [rsi], eax
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[6]))), b = (g[0] & 0xffffffffull), r = (a + b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+    { uint64_t b = (g[0] & 0xffffffffull), a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[6]), 4)), static_cast<uint32_t>(b)), r = (a + b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> 31) & 1;
-      wr<uint32_t>((g[6]), static_cast<uint32_t>(r));
       g[0] = (a) & 0xffffffffull;
     }
     // 1077f9e: cmp eax, r12d
@@ -13651,9 +13650,8 @@ L107802d:
     // 107802d: mov eax, 1
     g[0] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // 1078032: lock xadd dword ptr [rsi], eax
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[6]))), b = (g[0] & 0xffffffffull), r = (a + b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+    { uint64_t b = (g[0] & 0xffffffffull), a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[6]), 4)), static_cast<uint32_t>(b)), r = (a + b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> 31) & 1;
-      wr<uint32_t>((g[6]), static_cast<uint32_t>(r));
       g[0] = (a) & 0xffffffffull;
     }
     // 1078036: cmp eax, r12d
@@ -23392,9 +23390,8 @@ static void f1cac050(Cpu& c) {
     // 1cac057: mov eax, 1
     g[0] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // 1cac05c: lock xadd dword ptr [rdx], eax
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[2]))), b = (g[0] & 0xffffffffull), r = (a + b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+    { uint64_t b = (g[0] & 0xffffffffull), a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[2]), 4)), static_cast<uint32_t>(b)), r = (a + b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> 31) & 1;
-      wr<uint32_t>((g[2]), static_cast<uint32_t>(r));
       g[0] = (a) & 0xffffffffull;
     }
     // 1cac060: cmp eax, 0xff
@@ -59533,9 +59530,8 @@ L1078a05:
     // 1078a05: mov edx, 1
     g[2] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // 1078a0a: lock xadd dword ptr [rip + 0x33f15a6], edx
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>(G(0x4469fb8ull))), b = (g[2] & 0xffffffffull), r = (a + b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+    { uint64_t b = (g[2] & 0xffffffffull), a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P(G(0x4469fb8ull), 4)), static_cast<uint32_t>(b)), r = (a + b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> 31) & 1;
-      wr<uint32_t>(G(0x4469fb8ull), static_cast<uint32_t>(r));
       g[2] = (a) & 0xffffffffull;
     }
     // 1078a12: cmp edx, dword ptr [r13 + 0x18]
@@ -74188,9 +74184,8 @@ static void f1072020(Cpu& c) {
     // 1072184: mov eax, 1
     g[0] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // 1072189: lock xadd dword ptr [r14], eax
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[14]))), b = (g[0] & 0xffffffffull), r = (a + b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+    { uint64_t b = (g[0] & 0xffffffffull), a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[14]), 4)), static_cast<uint32_t>(b)), r = (a + b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> 31) & 1;
-      wr<uint32_t>((g[14]), static_cast<uint32_t>(r));
       g[0] = (a) & 0xffffffffull;
     }
     // 107218e: cmp eax, r15d
@@ -74255,9 +74250,8 @@ L1072200:
     // 1072200: mov eax, 1
     g[0] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // 1072205: lock xadd dword ptr [r14], eax
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[14]))), b = (g[0] & 0xffffffffull), r = (a + b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+    { uint64_t b = (g[0] & 0xffffffffull), a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[14]), 4)), static_cast<uint32_t>(b)), r = (a + b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> 31) & 1;
-      wr<uint32_t>((g[14]), static_cast<uint32_t>(r));
       g[0] = (a) & 0xffffffffull;
     }
     // 107220a: cmp eax, r15d
@@ -84971,9 +84965,9 @@ L105e522:
       g[7] = r;
     }
     // 105e567: lock cmpxchg qword ptr [rcx], rdi
-    { uint64_t a = (g[0] & ~0ull), b = static_cast<uint64_t>(rd<uint64_t>((g[1]))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+    { uint64_t a = (g[0] & ~0ull), b = simd::lockedCmpxchg<uint64_t>(reinterpret_cast<void*>(P((g[1]), 8)), static_cast<uint64_t>(a), static_cast<uint64_t>((g[7] & ~0ull))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
-      if (zf) { wr<uint64_t>((g[1]), static_cast<uint64_t>((g[7] & ~0ull))); } else { g[0] = b; }
+      if (!zf) { g[0] = b; }
     }
     // 105e56c: je 0x14105e57b
     if (zf) goto L105e57b;
@@ -136276,9 +136270,8 @@ static void f105c3a0(Cpu& c) {
     // 105c452: mov eax, 1
     g[0] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // 105c457: lock xadd dword ptr [rcx + 0x10], eax
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[1] + 0x10ull))), b = (g[0] & 0xffffffffull), r = (a + b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+    { uint64_t b = (g[0] & 0xffffffffull), a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[1] + 0x10ull), 4)), static_cast<uint32_t>(b)), r = (a + b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> 31) & 1;
-      wr<uint32_t>((g[1] + 0x10ull), static_cast<uint32_t>(r));
       g[0] = (a) & 0xffffffffull;
     }
     // 105c45c: movzx edx, word ptr [rcx + 0x14]
@@ -145710,9 +145703,9 @@ L10712a7:
       g[3] = r;
     }
     // 10712e7: lock cmpxchg qword ptr [r15], rbx
-    { uint64_t a = (g[0] & ~0ull), b = static_cast<uint64_t>(rd<uint64_t>((g[15]))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+    { uint64_t a = (g[0] & ~0ull), b = simd::lockedCmpxchg<uint64_t>(reinterpret_cast<void*>(P((g[15]), 8)), static_cast<uint64_t>(a), static_cast<uint64_t>((g[3] & ~0ull))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
-      if (zf) { wr<uint64_t>((g[15]), static_cast<uint64_t>((g[3] & ~0ull))); } else { g[0] = b; }
+      if (!zf) { g[0] = b; }
     }
     // 10712ec: je 0x1410712fb
     if (zf) goto L10712fb;
@@ -145822,9 +145815,9 @@ L1c57577:
     // 1c5757f: mov rax, rdx
     g[0] = (g[2] & ~0ull);
     // 1c57582: lock cmpxchg qword ptr [rbx + 0x40], rcx
-    { uint64_t a = (g[0] & ~0ull), b = static_cast<uint64_t>(rd<uint64_t>((g[3] + 0x40ull))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+    { uint64_t a = (g[0] & ~0ull), b = simd::lockedCmpxchg<uint64_t>(reinterpret_cast<void*>(P((g[3] + 0x40ull), 8)), static_cast<uint64_t>(a), static_cast<uint64_t>((g[1] & ~0ull))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
-      if (zf) { wr<uint64_t>((g[3] + 0x40ull), static_cast<uint64_t>((g[1] & ~0ull))); } else { g[0] = b; }
+      if (!zf) { g[0] = b; }
     }
     // 1c57588: cmp rdx, rax
     { uint64_t a = (g[2] & ~0ull), b = (g[0] & ~0ull), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
@@ -183972,9 +183965,9 @@ L10734b0:
       g[7] = r;
     }
     // 10734cb: lock cmpxchg qword ptr [r9], rdi
-    { uint64_t a = (g[0] & ~0ull), b = static_cast<uint64_t>(rd<uint64_t>((g[9]))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+    { uint64_t a = (g[0] & ~0ull), b = simd::lockedCmpxchg<uint64_t>(reinterpret_cast<void*>(P((g[9]), 8)), static_cast<uint64_t>(a), static_cast<uint64_t>((g[7] & ~0ull))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
-      if (zf) { wr<uint64_t>((g[9]), static_cast<uint64_t>((g[7] & ~0ull))); } else { g[0] = b; }
+      if (!zf) { g[0] = b; }
     }
     // 10734d0: jne 0x1410734b0
     if (!zf) goto L10734b0;
@@ -198199,9 +198192,9 @@ L1c574c5:
       g[7] = r;
     }
     // 1c57506: lock cmpxchg qword ptr [rcx], rdi
-    { uint64_t a = (g[0] & ~0ull), b = static_cast<uint64_t>(rd<uint64_t>((g[1]))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+    { uint64_t a = (g[0] & ~0ull), b = simd::lockedCmpxchg<uint64_t>(reinterpret_cast<void*>(P((g[1]), 8)), static_cast<uint64_t>(a), static_cast<uint64_t>((g[7] & ~0ull))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
-      if (zf) { wr<uint64_t>((g[1]), static_cast<uint64_t>((g[7] & ~0ull))); } else { g[0] = b; }
+      if (!zf) { g[0] = b; }
     }
     // 1c5750b: je 0x141c5751a
     if (zf) goto L1c5751a;
@@ -202527,9 +202520,9 @@ L1c5242d:
       g[2] = r;
     }
     // 1c524a7: lock cmpxchg qword ptr [r10 + 0x20], rdx
-    { uint64_t a = (g[0] & ~0ull), b = static_cast<uint64_t>(rd<uint64_t>((g[10] + 0x20ull))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+    { uint64_t a = (g[0] & ~0ull), b = simd::lockedCmpxchg<uint64_t>(reinterpret_cast<void*>(P((g[10] + 0x20ull), 8)), static_cast<uint64_t>(a), static_cast<uint64_t>((g[2] & ~0ull))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
-      if (zf) { wr<uint64_t>((g[10] + 0x20ull), static_cast<uint64_t>((g[2] & ~0ull))); } else { g[0] = b; }
+      if (!zf) { g[0] = b; }
     }
     // 1c524ad: je 0x141c5254c
     if (zf) goto L1c5254c;

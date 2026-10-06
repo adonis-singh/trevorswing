@@ -1220,3 +1220,27 @@ changes; compare output data/scratch/claude-standalone/oracle/compare.txt): user
 - stack frames passed as rcx (2a249e0, 2a24db0, 2a25000, 2a24d90): not objects.
 13 steps are the Game's own (users system 2dba720's steps, 2d2c090, graphics Init 3179b50/317ac50, 2af6040) and have
 no native top-level record (the hook DLL attaches after them or they run inside 2dba720 natively).
+
+## 2026-10-06 05:40 Atomic LOCK forms in every committed translation (note for the GTA/engine translation owners)
+
+lift.py now translates LOCK read-modify-writes (xadd, cmpxchg, xchg with memory, add/sub/and/or/xor/inc/dec/neg/not,
+bts/btr/btc) and LOCK CMPXCHG16B as host atomics (tse/simd.h lockedAdd / lockedCmpxchg / lockedXchg / lockedUpdate:
+compare-exchange on an aligned operand, one mutex for a misaligned one; cmpxchg16b<true> is the host's
+`lock cmpxchg16b`). Before, they were plain read-modify-writes: two threads could lose an update (the MSM2 render
+job pool lost job completions at 2c72b70 `lock xadd [rbx+0x9c]` and hung).
+- Re-translated: every committed lift.py output with a LOCK instruction, in place, by engine/tools/lift_lockfix.py
+  (rewrites only the LOCK instruction blocks; blocks that are liftUnreached stay). A full lift_regen.py run was not
+  used: 90 files drift (-10k lines of unrelated changes) and 12 no longer regenerate (e.g. "unsupported instruction
+  movbe"). For every file that regenerates, the rewritten LOCK blocks are identical to the new lift.py's (scratch
+  lockcheck/blocks.py, 0 differences).
+- Files changed (27): engine/src/boot/boot.inc; core/lifted 22d57e0, 22ddad0; euphoria/2116fd0; physics/bounds
+  9513d0; physics/ped 106f530, 1077ec0, 1b42d00, 1b53480, 1b67620; physics/simulator 1080ae0; traffic/lifted
+  1b64bf0, 94ec30, d6a9d0, dd2140, f02a30, f03890, f7a350; vehicle db8a00, driving_frames, driving_pre,
+  driving_signals, entry_callbacks, f27cf0, task_cleanup; port/cloth/hcl.inc; port/pose/vm.inc. compose.cpp and
+  tests/compose_held.cpp bring the new helpers into their local `simd` namespaces.
+- Checks: full build; the 162 tests of executables that link these translations and are in their areas (traffic,
+  vehicle, driving, population, physics, ped, euphoria, compose, cloth, pose, simd, lift_oracle): 160 pass.
+  cloth_take ("0 checks": its pinned take is not on this machine) and population_cycle_boot_oracle ("boot: external
+  callback already bound") fail the same way in the claude-dodges, claude-worldq and claude-bones builds.
+- For owners: new translations get the atomic forms from lift.py; a translation regenerated from an old command
+  picks them up with no further change.

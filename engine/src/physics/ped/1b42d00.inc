@@ -8185,9 +8185,8 @@ static void f105c3a0(Cpu& c) {
     // 105c452: mov eax, 1
     g[0] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // 105c457: lock xadd dword ptr [rcx + 0x10], eax
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[1] + 0x10ull))), b = (g[0] & 0xffffffffull), r = (a + b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+    { uint64_t b = (g[0] & 0xffffffffull), a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[1] + 0x10ull), 4)), static_cast<uint32_t>(b)), r = (a + b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> 31) & 1;
-      wr<uint32_t>((g[1] + 0x10ull), static_cast<uint32_t>(r));
       g[0] = (a) & 0xffffffffull;
     }
     // 105c45c: movzx edx, word ptr [rcx + 0x14]

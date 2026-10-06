@@ -23,6 +23,10 @@ namespace lifted {
 namespace simd {
 using namespace tse::simd::portable;
 using tse::simd::Flags;
+using tse::simd::lockedAdd;
+using tse::simd::lockedCmpxchg;
+using tse::simd::lockedUpdate;
+using tse::simd::lockedXchg;
 }  // namespace simd
 #include "runtime.h"
 #include "native_memory.h"

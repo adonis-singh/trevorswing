@@ -14613,9 +14613,8 @@ static void f312a050(Cpu& c) {
     // 312a05f: mov r9d, r8d
     g[9] = ((g[8] & 0xffffffffull)) & 0xffffffffull;
     // 312a062: lock xadd dword ptr [rcx + 0xc], r9d
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[1] + 0xcull))), b = (g[9] & 0xffffffffull), r = (a + b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+    { uint64_t b = (g[9] & 0xffffffffull), a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[1] + 0xcull), 4)), static_cast<uint32_t>(b)), r = (a + b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> 31) & 1;
-      wr<uint32_t>((g[1] + 0xcull), static_cast<uint32_t>(r));
       g[9] = (a) & 0xffffffffull;
     }
     // 312a068: mov edx, dword ptr [rcx + 8]
@@ -14629,7 +14628,7 @@ static void f312a050(Cpu& c) {
     // 312a071: jbe 0x14312a079
     if (cf || zf) goto L312a079;
     // 312a073: xchg dword ptr [rcx + 0xc], edx
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[1] + 0xcull))), b = (g[2] & 0xffffffffull); wr<uint32_t>((g[1] + 0xcull), static_cast<uint32_t>(b)); g[2] = (a) & 0xffffffffull; }
+    { uint64_t a = simd::lockedXchg<uint32_t>(reinterpret_cast<void*>(P((g[1] + 0xcull), 4)), static_cast<uint32_t>((g[2] & 0xffffffffull))); g[2] = (a) & 0xffffffffull; }
     // 312a076: xor eax, eax
     { uint64_t a = (g[0] & 0xffffffffull), b = (g[0] & 0xffffffffull), r = (a ^ b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       cf = of = false;

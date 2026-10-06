@@ -26001,9 +26001,9 @@ L10734b0:
       g[7] = r;
     }
     // 10734cb: lock cmpxchg qword ptr [r9], rdi
-    { uint64_t a = (g[0] & ~0ull), b = static_cast<uint64_t>(rd<uint64_t>((g[9]))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+    { uint64_t a = (g[0] & ~0ull), b = simd::lockedCmpxchg<uint64_t>(reinterpret_cast<void*>(P((g[9]), 8)), static_cast<uint64_t>(a), static_cast<uint64_t>((g[7] & ~0ull))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
-      if (zf) { wr<uint64_t>((g[9]), static_cast<uint64_t>((g[7] & ~0ull))); } else { g[0] = b; }
+      if (!zf) { g[0] = b; }
     }
     // 10734d0: jne 0x1410734b0
     if (!zf) goto L10734b0;

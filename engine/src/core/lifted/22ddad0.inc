@@ -290,10 +290,9 @@ L22dabe8:
     // 22dac6f: mov qword ptr [rax + 0x50], rsi
     wr<uint64_t>((g[0] + 0x50ull), static_cast<uint64_t>((g[6] & ~0ull)));
     // 22dac73: lock inc dword ptr [rbp + rdi + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[5] + g[7] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[5] + g[7] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[5] + g[7] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22dac78: movsxd rax, dword ptr [r12 + 0xb2c]
     g[0] = static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(static_cast<uint64_t>(rd<uint32_t>((g[12] + 0xb2cull))))));
@@ -776,10 +775,9 @@ static void f22d9f50(Cpu& c) {
     // 22da035: mov qword ptr [rax + 0x50], rbp
     wr<uint64_t>((g[0] + 0x50ull), static_cast<uint64_t>((g[5] & ~0ull)));
     // 22da039: lock inc dword ptr [rdi + rbx + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[7] + g[3] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[7] + g[3] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[7] + g[3] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22da03e: mov rax, qword ptr [r12 + 0xfa8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[12] + 0xfa8ull)));
@@ -887,10 +885,9 @@ L22da0db:
     // 22da14c: mov qword ptr [rsi + 0x50], rdi
     wr<uint64_t>((g[6] + 0x50ull), static_cast<uint64_t>((g[7] & ~0ull)));
     // 22da150: lock inc dword ptr [rdx + rbx + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[2] + g[3] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[2] + g[3] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[2] + g[3] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22da155: mov rsi, qword ptr [r12 + 0xfa8]
     g[6] = static_cast<uint64_t>(rd<uint64_t>((g[12] + 0xfa8ull)));
@@ -1013,10 +1010,9 @@ L22da1ec:
     // 22da283: mov qword ptr [rax + 0x50], rbp
     wr<uint64_t>((g[0] + 0x50ull), static_cast<uint64_t>((g[5] & ~0ull)));
     // 22da287: lock inc dword ptr [rdi + rbx + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[7] + g[3] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[7] + g[3] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[7] + g[3] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22da28c: mov dword ptr [rdi + rbx], r14d
     wr<uint32_t>((g[7] + g[3] * 1), static_cast<uint32_t>((g[14] & 0xffffffffull)));
@@ -1172,10 +1168,9 @@ L22da35d:
     // 22da3d5: mov qword ptr [rax + 0x50], rbp
     wr<uint64_t>((g[0] + 0x50ull), static_cast<uint64_t>((g[5] & ~0ull)));
     // 22da3d9: lock inc dword ptr [rbx + rdi + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[3] + g[7] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[3] + g[7] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[3] + g[7] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22da3de: mov qword ptr [rbx + rdi], r13
     wr<uint64_t>((g[3] + g[7] * 1), static_cast<uint64_t>((g[13] & ~0ull)));
@@ -1458,10 +1453,9 @@ L22da534:
     // 22da536: mov qword ptr [rcx + 0x58], rax
     wr<uint64_t>((g[1] + 0x58ull), static_cast<uint64_t>((g[0] & ~0ull)));
     // 22da53a: lock inc dword ptr [rax + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[0] + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[0] + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[0] + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22da53e: mov rax, qword ptr [r12 + rdx*8 + 0x620]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[12] + g[2] * 8 + 0x620ull)));
@@ -1606,9 +1600,9 @@ L22da5d0:
       g[1] = r;
     }
     // 22da602: lock cmpxchg qword ptr [rbp + rdx*8], rcx
-    { uint64_t a = (g[0] & ~0ull), b = static_cast<uint64_t>(rd<uint64_t>((g[5] + g[2] * 8))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+    { uint64_t a = (g[0] & ~0ull), b = simd::lockedCmpxchg<uint64_t>(reinterpret_cast<void*>(P((g[5] + g[2] * 8), 8)), static_cast<uint64_t>(a), static_cast<uint64_t>((g[1] & ~0ull))), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
-      if (zf) { wr<uint64_t>((g[5] + g[2] * 8), static_cast<uint64_t>((g[1] & ~0ull))); } else { g[0] = b; }
+      if (!zf) { g[0] = b; }
     }
     // 22da609: jne 0x1422da5c0
     if (!zf) goto L22da5c0;
@@ -1823,10 +1817,9 @@ L22da738:
     // 22da742: mov qword ptr [rcx + 0x50], rax
     wr<uint64_t>((g[1] + 0x50ull), static_cast<uint64_t>((g[0] & ~0ull)));
     // 22da746: lock inc dword ptr [rax + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[0] + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[0] + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[0] + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22da74a: mov rdx, qword ptr [r12 + 0x10]
     g[2] = static_cast<uint64_t>(rd<uint64_t>((g[12] + 0x10ull)));
@@ -1901,10 +1894,9 @@ L22da792:
     // 22da79c: mov qword ptr [rcx + 0x50], rax
     wr<uint64_t>((g[1] + 0x50ull), static_cast<uint64_t>((g[0] & ~0ull)));
     // 22da7a0: lock inc dword ptr [rax + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[0] + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[0] + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[0] + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22da7a4: mov rdx, qword ptr [r12 + 0x10]
     g[2] = static_cast<uint64_t>(rd<uint64_t>((g[12] + 0x10ull)));
@@ -2534,10 +2526,9 @@ L22db3be:
     // 22db453: mov qword ptr [rax + 0x50], r14
     wr<uint64_t>((g[0] + 0x50ull), static_cast<uint64_t>((g[14] & ~0ull)));
     // 22db457: lock inc dword ptr [rbx + rbp + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[3] + g[5] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[3] + g[5] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[3] + g[5] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22db45c: mov dword ptr [rbx + rbp], r15d
     wr<uint32_t>((g[3] + g[5] * 1), static_cast<uint32_t>((g[15] & 0xffffffffull)));
@@ -2621,10 +2612,9 @@ L22db4a0:
     // 22db510: mov qword ptr [rbx + 0x50], rbp
     wr<uint64_t>((g[3] + 0x50ull), static_cast<uint64_t>((g[5] & ~0ull)));
     // 22db514: lock inc dword ptr [rcx + rdx + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[1] + g[2] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[1] + g[2] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[1] + g[2] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22db519: mov dword ptr [rcx + rdx], 2
     wr<uint32_t>((g[1] + g[2] * 1), static_cast<uint32_t>(static_cast<uint64_t>(0x2ull)));
@@ -3121,10 +3111,9 @@ L22db846:
     // 22db8eb: mov qword ptr [rax + 0x50], r14
     wr<uint64_t>((g[0] + 0x50ull), static_cast<uint64_t>((g[14] & ~0ull)));
     // 22db8ef: lock inc dword ptr [rdi + rbx + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[7] + g[3] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[7] + g[3] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[7] + g[3] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22db8f4: mov dword ptr [rdi + rbx], r15d
     wr<uint32_t>((g[7] + g[3] * 1), static_cast<uint32_t>((g[15] & 0xffffffffull)));
@@ -3483,10 +3472,9 @@ L22dbb5b:
     // 22dbbf2: mov qword ptr [rax + 0x50], r14
     wr<uint64_t>((g[0] + 0x50ull), static_cast<uint64_t>((g[14] & ~0ull)));
     // 22dbbf6: lock inc dword ptr [rbx + rbp + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[3] + g[5] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[3] + g[5] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[3] + g[5] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22dbbfb: mov dword ptr [rbx + rbp], r15d
     wr<uint32_t>((g[3] + g[5] * 1), static_cast<uint32_t>((g[15] & 0xffffffffull)));
@@ -3595,10 +3583,9 @@ L22dbc46:
     // 22dbcec: mov qword ptr [rax + 0x50], rdi
     wr<uint64_t>((g[0] + 0x50ull), static_cast<uint64_t>((g[7] & ~0ull)));
     // 22dbcf0: lock inc dword ptr [rsi + rbp + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[6] + g[5] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[6] + g[5] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[6] + g[5] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22dbcf5: lea eax, [r14 - 1]
     g[0] = ((g[14] + 0xffffffffffffffffull)) & 0xffffffffull;
@@ -3607,10 +3594,9 @@ L22dbc46:
     // 22dbcfe: mov qword ptr [rcx + 0x50], rdi
     wr<uint64_t>((g[1] + 0x50ull), static_cast<uint64_t>((g[7] & ~0ull)));
     // 22dbd02: lock inc dword ptr [rsi + rbp + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[6] + g[5] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[6] + g[5] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[6] + g[5] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22dbd07: mov ecx, dword ptr [rsp + 0x50]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>((g[4] + 0x50ull)))) & 0xffffffffull;
@@ -3877,10 +3863,9 @@ L22dbe78:
     // 22dbfa2: mov qword ptr [rax + 0x50], r14
     wr<uint64_t>((g[0] + 0x50ull), static_cast<uint64_t>((g[14] & ~0ull)));
     // 22dbfa6: lock inc dword ptr [r15 + r12 + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[15] + g[12] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[15] + g[12] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[15] + g[12] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22dbfac: lea eax, [rbx - 1]
     g[0] = ((g[3] + 0xffffffffffffffffull)) & 0xffffffffull;
@@ -3889,10 +3874,9 @@ L22dbe78:
     // 22dbfb4: mov qword ptr [rcx + 0x50], r14
     wr<uint64_t>((g[1] + 0x50ull), static_cast<uint64_t>((g[14] & ~0ull)));
     // 22dbfb8: lock inc dword ptr [r15 + r12 + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[15] + g[12] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[15] + g[12] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[15] + g[12] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22dbfbe: mov ecx, dword ptr [rsp + 0x6c]
     g[1] = (static_cast<uint64_t>(rd<uint32_t>((g[4] + 0x6cull)))) & 0xffffffffull;
@@ -4271,10 +4255,9 @@ L22dc190:
     // 22dc294: mov qword ptr [rax + 0x50], r14
     wr<uint64_t>((g[0] + 0x50ull), static_cast<uint64_t>((g[14] & ~0ull)));
     // 22dc298: lock inc dword ptr [r13 + rdi + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[13] + g[7] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[13] + g[7] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[13] + g[7] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22dc29e: dec ebp
     { uint64_t a = (g[5] & 0xffffffffull), r = (a - 1) & 0xffffffffull;
@@ -4289,10 +4272,9 @@ L22dc190:
     // 22dc2aa: mov qword ptr [rax + 0x50], r14
     wr<uint64_t>((g[0] + 0x50ull), static_cast<uint64_t>((g[14] & ~0ull)));
     // 22dc2ae: lock inc dword ptr [r13 + rdi + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[13] + g[7] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[13] + g[7] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[13] + g[7] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22dc2b4: mov eax, dword ptr [rsp + 0x60]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>((g[4] + 0x60ull)))) & 0xffffffffull;
@@ -4413,10 +4395,9 @@ L22dc345:
     // 22dc3e0: mov qword ptr [rax + 0x50], r15
     wr<uint64_t>((g[0] + 0x50ull), static_cast<uint64_t>((g[15] & ~0ull)));
     // 22dc3e4: lock inc dword ptr [rbx + rbp + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[3] + g[5] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[3] + g[5] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[3] + g[5] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22dc3e9: mov dword ptr [rbx + rbp], r12d
     wr<uint32_t>((g[3] + g[5] * 1), static_cast<uint32_t>((g[12] & 0xffffffffull)));
@@ -4840,10 +4821,9 @@ L22daf80:
     // 22db09e: mov qword ptr [r13 + 0x58], r15
     wr<uint64_t>((g[13] + 0x58ull), static_cast<uint64_t>((g[15] & ~0ull)));
     // 22db0a2: lock inc dword ptr [rbp + rdi + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[5] + g[7] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[5] + g[7] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[5] + g[7] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22db0a7: movsxd rax, dword ptr [rsi + 0xb2c]
     g[0] = static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(static_cast<uint64_t>(rd<uint32_t>((g[6] + 0xb2cull))))));
@@ -4986,10 +4966,9 @@ static void f22da850(Cpu& c) {
     // 22da8f3: mov qword ptr [rax + 0x50], r15
     wr<uint64_t>((g[0] + 0x50ull), static_cast<uint64_t>((g[15] & ~0ull)));
     // 22da8f7: lock inc dword ptr [rbx + rbp + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[3] + g[5] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[3] + g[5] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[3] + g[5] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22da8fc: mov dword ptr [rbx + rbp], r12d
     wr<uint32_t>((g[3] + g[5] * 1), static_cast<uint32_t>((g[12] & 0xffffffffull)));
@@ -5220,10 +5199,9 @@ L22daa2a:
     // 22daab9: mov qword ptr [rax + 0x50], r12
     wr<uint64_t>((g[0] + 0x50ull), static_cast<uint64_t>((g[12] & ~0ull)));
     // 22daabd: lock inc dword ptr [rdi + rbx + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[7] + g[3] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[7] + g[3] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[7] + g[3] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22daac2: cmp r13d, r14d
     { uint64_t a = (g[13] & 0xffffffffull), b = (g[14] & 0xffffffffull), r = (a - b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
@@ -5394,10 +5372,9 @@ L22dd2e0:
     // 22dd313: mov qword ptr [rax + 0x50], r11
     wr<uint64_t>((g[0] + 0x50ull), static_cast<uint64_t>((g[11] & ~0ull)));
     // 22dd317: lock inc dword ptr [r9]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[9]))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[9]), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[9]), static_cast<uint32_t>(r));
     }
     // 22dd31b: mov qword ptr [rcx + r10*8 + 0x620], r11
     wr<uint64_t>((g[1] + g[10] * 8 + 0x620ull), static_cast<uint64_t>((g[11] & ~0ull)));
@@ -5957,10 +5934,9 @@ L22dc91a:
     // 22dca4d: mov qword ptr [rcx + 0x50], r14
     wr<uint64_t>((g[1] + 0x50ull), static_cast<uint64_t>((g[14] & ~0ull)));
     // 22dca51: lock inc dword ptr [rax]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[0]))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[0]), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[0]), static_cast<uint32_t>(r));
     }
     // 22dca54: mov eax, dword ptr [rsi + 0xb2c]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>((g[6] + 0xb2cull)))) & 0xffffffffull;
@@ -6050,10 +6026,9 @@ L22dca8c:
     // 22dcb03: mov qword ptr [rbp + 0x50], rdx
     wr<uint64_t>((g[5] + 0x50ull), static_cast<uint64_t>((g[2] & ~0ull)));
     // 22dcb07: lock inc dword ptr [rax + rcx + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[0] + g[1] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[0] + g[1] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[0] + g[1] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22dcb0c: mov dword ptr [rax + rcx], 0
     wr<uint32_t>((g[0] + g[1] * 1), static_cast<uint32_t>(static_cast<uint64_t>(0x0ull)));
@@ -6426,10 +6401,9 @@ static void f22dd380(Cpu& c) {
     // 22dd417: mov qword ptr [rax + 0x50], r12
     wr<uint64_t>((g[0] + 0x50ull), static_cast<uint64_t>((g[12] & ~0ull)));
     // 22dd41b: lock inc dword ptr [rbx + rdi + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[3] + g[7] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[3] + g[7] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[3] + g[7] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22dd420: mov qword ptr [rbx + rdi], 0
     wr<uint64_t>((g[3] + g[7] * 1), static_cast<uint64_t>(static_cast<uint64_t>(0x0ull)));
@@ -6596,10 +6570,9 @@ static void f22dd4c0(Cpu& c) {
     // 22dd568: mov qword ptr [rax + 0x50], r12
     wr<uint64_t>((g[0] + 0x50ull), static_cast<uint64_t>((g[12] & ~0ull)));
     // 22dd56c: lock inc dword ptr [rbp + rdi + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[5] + g[7] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[5] + g[7] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[5] + g[7] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22dd571: mov dword ptr [rbp + rdi], r13d
     wr<uint32_t>((g[5] + g[7] * 1), static_cast<uint32_t>((g[13] & 0xffffffffull)));
@@ -6817,10 +6790,9 @@ static void f22dcbc0(Cpu& c) {
     // 22dccf3: mov qword ptr [rbx + 0x50], r15
     wr<uint64_t>((g[3] + 0x50ull), static_cast<uint64_t>((g[15] & ~0ull)));
     // 22dccf7: lock inc dword ptr [rdi + rbp + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[7] + g[5] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[7] + g[5] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[7] + g[5] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22dccfc: mov dword ptr [rdi + rbp], r14d
     wr<uint32_t>((g[7] + g[5] * 1), static_cast<uint32_t>((g[14] & 0xffffffffull)));
@@ -6975,10 +6947,9 @@ L22dcdd0:
     // 22dce3b: mov qword ptr [rbx + 0x50], r14
     wr<uint64_t>((g[3] + 0x50ull), static_cast<uint64_t>((g[14] & ~0ull)));
     // 22dce3f: lock inc dword ptr [rbp + r13 + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[5] + g[13] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[5] + g[13] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[5] + g[13] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22dce45: mov eax, dword ptr [rsp + 0x3c]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>((g[4] + 0x3cull)))) & 0xffffffffull;
@@ -7211,10 +7182,9 @@ L22dcf80:
     // 22dd00c: mov qword ptr [r14 + 0x50], rbx
     wr<uint64_t>((g[14] + 0x50ull), static_cast<uint64_t>((g[3] & ~0ull)));
     // 22dd010: lock inc dword ptr [rdi + rbp + 0x68]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[7] + g[5] * 1 + 0x68ull))), r = (a + 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[7] + g[5] * 1 + 0x68ull), 4)), static_cast<uint32_t>(1)), r = (a + 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = r == (1ull << 31);
-      wr<uint32_t>((g[7] + g[5] * 1 + 0x68ull), static_cast<uint32_t>(r));
     }
     // 22dd015: mov dword ptr [rdi + rbp], r12d
     wr<uint32_t>((g[7] + g[5] * 1), static_cast<uint32_t>((g[12] & 0xffffffffull)));

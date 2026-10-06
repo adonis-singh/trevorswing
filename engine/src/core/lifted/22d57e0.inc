@@ -19,9 +19,8 @@ static void f22d57e0(Cpu& c) {
     // 22d57ef: mov rax, qword ptr [rax + 8]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[0] + 0x8ull)));
     // 22d57f3: lock or qword ptr [rax + rdx*8], rcx
-    { uint64_t a = static_cast<uint64_t>(rd<uint64_t>((g[0] + g[2] * 8))), b = (g[1] & ~0ull), r = (a | b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+    { uint64_t b = (g[1] & ~0ull), a = simd::lockedUpdate<uint64_t>(reinterpret_cast<void*>(P((g[0] + g[2] * 8), 8)), [b](uint64_t a) { return static_cast<uint64_t>(a | b); }), r = (a | b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = of = false;
-      wr<uint64_t>((g[0] + g[2] * 8), static_cast<uint64_t>(r));
     }
     // 22d57f8: mov al, 1
     g[0] = (g[0] & ~0xffull) | ((static_cast<uint64_t>(0x1ull)) & 0xffull);

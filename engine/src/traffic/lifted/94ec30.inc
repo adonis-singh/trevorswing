@@ -45,9 +45,8 @@ static void f94ec30(Cpu& c) {
     // 94ec63: mov eax, 0xffffffff
     g[0] = (static_cast<uint64_t>(0xffffffffull)) & 0xffffffffull;
     // 94ec68: lock xadd dword ptr [rdi], eax
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[7]))), b = (g[0] & 0xffffffffull), r = (a + b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+    { uint64_t b = (g[0] & 0xffffffffull), a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[7]), 4)), static_cast<uint32_t>(b)), r = (a + b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> 31) & 1;
-      wr<uint32_t>((g[7]), static_cast<uint32_t>(r));
       g[0] = (a) & 0xffffffffull;
     }
     // 94ec6c: cmp eax, 0x80000001
@@ -2809,9 +2808,8 @@ L950030:
     // 950144: mov eax, 1
     g[0] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // 950149: lock xadd dword ptr [rcx], eax
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[1]))), b = (g[0] & 0xffffffffull), r = (a + b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+    { uint64_t b = (g[0] & 0xffffffffull), a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[1]), 4)), static_cast<uint32_t>(b)), r = (a + b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> 31) & 1;
-      wr<uint32_t>((g[1]), static_cast<uint32_t>(r));
       g[0] = (a) & 0xffffffffull;
     }
     // 95014d: mov rcx, qword ptr [r11]

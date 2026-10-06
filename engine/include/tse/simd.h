@@ -106,10 +106,19 @@ struct Flags {
 
 namespace portable {
 
-// CMPXCHG16B (GTA allocator1e9f0b3): translations serialize memory RMW, as for scalar CMPXCHG/XADD.
+// CMPXCHG16B (GTA allocator1e9f0b3). LOCK CMPXCHG16B is the host's 16-byte compare-exchange (atomic for every thread
+// of the translated program, as the scalar locked forms above); without LOCK the plain read-modify-write.
 template <bool Locked = false>
 inline bool cmpxchg16b(void* memory, uint64_t& low, uint64_t& high, uint64_t nextLow, uint64_t nextHigh) {
   if (reinterpret_cast<uintptr_t>(memory) & 15) std::abort();
+  if constexpr (Locked) {
+    bool equal;
+    asm volatile("lock cmpxchg16b %1"
+                 : "=@ccz"(equal), "+m"(*static_cast<unsigned __int128*>(memory)), "+a"(low), "+d"(high)
+                 : "b"(nextLow), "c"(nextHigh)
+                 : "memory");
+    return equal;
+  }
   uint64_t current[2];
   std::memcpy(current, memory, sizeof current);
   if (current[0] == low && current[1] == high) {

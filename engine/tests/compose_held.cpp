@@ -27,6 +27,10 @@ namespace cj {
 namespace simd {
 using namespace tse::simd::portable;
 using tse::simd::Flags;
+using tse::simd::lockedAdd;
+using tse::simd::lockedCmpxchg;
+using tse::simd::lockedUpdate;
+using tse::simd::lockedXchg;
 }  // namespace simd
 #include "../src/core/lifted/runtime.h"
 #include "../src/core/lifted/native_memory.h"

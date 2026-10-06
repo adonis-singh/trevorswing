@@ -91,10 +91,9 @@ static void ff02a30(Cpu& c) {
     // f02ae0: call 0x140f14f70
     g[4] -= 8; wr<uint64_t>(g[4], G(0xf02ae5ull)); ff14f70(c); g[4] += 8;
     // f02ae5: lock dec dword ptr [r14]
-    { uint64_t a = static_cast<uint64_t>(rd<uint32_t>((g[14]))), r = (a - 1) & 0xffffffffull;
+    { uint64_t a = simd::lockedAdd<uint32_t>(reinterpret_cast<void*>(P((g[14]), 4)), static_cast<uint32_t>(0xffffffffull)), r = (a - 1) & 0xffffffffull;
       zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       of = a == (1ull << 31);
-      wr<uint32_t>((g[14]), static_cast<uint32_t>(r));
     }
     // f02ae9: mov al, 1
     g[0] = (g[0] & ~0xffull) | ((static_cast<uint64_t>(0x1ull)) & 0xffull);
