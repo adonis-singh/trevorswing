@@ -593,6 +593,26 @@ struct ReactGraph::Impl {
     }
     in.trace = nullptr;
     in.user = nullptr;
+    return Select(ctx, false);
+  }
+  // 0x4c8b60 (BehaviorBotReactGraph vf15 0x4a9080 through 0x4c8a70, on a result with a synced reaction): the synced
+  // node's OnRelease (def +0x60) and OnDone (+0x80) signals fired, the queue run, then 0x4c9c90 with its last argument
+  // 1 (a later candidate replaces an earlier one): the reactions that follow the synced one.
+  ReactResult Outputs(const GraphNode& synced, ReactContext& ctx, ReactWorld& w, std::vector<wam::Instance::Step>& trace) {
+    struct Run r{&ctx, &w};
+    in.user = &r;
+    trace.clear();
+    in.trace = &trace;
+    ctx.at<int32_t>(ReactContext::kCandidateCount) = 0;
+    in.Fire(in.HandleOfPlugId(Get<uint64_t>(synced.def, 0x68)));
+    in.Fire(in.HandleOfPlugId(Get<uint64_t>(synced.def, 0x88)));
+    in.RunSignal(0);
+    in.trace = nullptr;
+    in.user = nullptr;
+    return Select(ctx, true);
+  }
+  // 0x4c9c90: each candidate into its kind's slot; last false keeps the first of a kind, true the last.
+  ReactResult Select(const ReactContext& ctx, bool last) {
     ReactResult out;
     for (int32_t i = 0; i < ctx.at<int32_t>(ReactContext::kCandidateCount); ++i) {
       const uint64_t id = Get<uint64_t>(ctx.b + ReactContext::kCandidates + size_t(i) * 0x18, 0);
@@ -601,14 +621,12 @@ struct ReactGraph::Impl {
         if (x.id == id) n = &x;
       if (!n) continue;
       if (ReactDefIsA(n->cls, kSynced)) {
-        if (!out.synced) out.synced = n;
+        if (last || !out.synced) out.synced = n;
       } else if (ReactDefIsA(n->cls, kFullBody)) {
-        if (!out.attack) out.attack = n;
+        if (last || !out.attack) out.attack = n;
       } else if (ReactDefIsA(n->cls, kResponse)) {
         if (ReactDefIsA(n->cls, kCombo)) throw std::logic_error("react graph: a BotReactComboNode response is not ported");
-        if (!out.response) out.response = n;
-      } else if (!ReactDefIsA(n->cls, kPartial) && !ReactDefIsA(n->cls, kDamageMod)) {
-        continue;
+        if (last || !out.response) out.response = n;
       }
     }
     return out;
@@ -619,5 +637,8 @@ ReactGraph::ReactGraph(const wam::Graph& g) : m_(new Impl(g)) {}
 ReactGraph::~ReactGraph() { delete m_; }
 ReactResult ReactGraph::Impact(ReactContext& ctx, ReactWorld& w) { return m_->Run(m_->impact, ctx, w, trace); }
 ReactResult ReactGraph::Incoming(ReactContext& ctx, ReactWorld& w) { return m_->Run(m_->incoming, ctx, w, trace); }
+ReactResult ReactGraph::Outputs(const wam::GraphNode& synced, ReactContext& ctx, ReactWorld& w) {
+  return m_->Outputs(synced, ctx, w, trace);
+}
 
 }  // namespace msm2::bot
