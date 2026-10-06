@@ -88,10 +88,13 @@ VaultMeleeRange, candidates from HeroRangedTargetProcessor); 0xfada70 takes ring
 
 ## Port (port/wamtarget, msm2/wam_target.h)
 
-TargetPick, SelectAir / SelectSwingKick / SelectPerch, PickGiven, Fill, Pick, UpdateStick, FillContext; the picker
-is the MSM2 object (Picker, 0x31a8, the same layout). Throw (not ported): type 0 on the ground (0xfb0580 / 0xfb0020),
-type 0 kind 3 (0xfb0f90), kind 6 (0xfaded0 / 0xfb56d0), types 2-4, 6, 7, 9-16, filter flags 0x40 / 0x80, sub-location
-overflow; the vault pick 0xfada70.
+TargetPick, SelectAir / SelectSwingKick / SelectPerch, SelectGroundToAir (0xfb0580, with KeepGroundToAir 0xfb7de0),
+SelectGround (0xfb0020), SelectGroundHold (type 0 kind 3, 0xfb0f90), SelectFinisher (kind 6 for types 0 and 1,
+0xfaded0) and RefreshSlot (0xfb56d0), ReachTest (0xfb7f70), the filter's knock-up / finisher flags 0x40 / 0x80 and
+key (+0xc0) with the target's bias blocks, PickGiven, Fill, Pick, UpdateStick, FillContext; the picker is the MSM2
+object (Picker, 0x31a8, the same layout). Throw (not ported): query types 2-4, 6, 7, 9-16 (the hosted hero states
+query types 0 and 1 only), a sub-location overflow (the peds have no sub-locations); the vault pick 0xfada70. A GTA
+ped reaches none of them. Kind 6 with a ped finds no target: a ped has no finisher tracker, so Valid fails.
 
 The host implements `World` (and `ContextWorld` for 0xfc97e0):
 - Hero(), TransformOf(actor) (matrix rows and row lengths at +0x70), HandleOf / ActorOf.
@@ -173,8 +176,9 @@ The host implements `World` (and `ContextWorld` for 0xfc97e0):
 
 ## Left
 
-- Type 0 on the ground (0xfb0580 / 0xfb0020 with 0xfb7de0 and the ground reach test 0xfb7f70), the perch / lock
-  paths' finishers (0xfaded0, 0xfb56d0).
+- The ground selections, the finisher pick and the lock refresh have the oracle only (no take with enemies on the
+  ground was replayed through them yet); the host answers NavPointAt false (no MSM2 navmesh in GTA: the reach test's
+  nav point is never found) and FinisherAllowed / NavPosition / NavRay throw (not reached without a nav point).
 - No take calls the target lists or the vault pick with candidates, so they have the oracle only.
 - The context replay: wamtgt-3 does not record 0xfc97e0's engine answers (location record, ranged collider, combo
   tags, hit react, stairs); the oracle covers it.
