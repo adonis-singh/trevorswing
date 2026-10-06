@@ -219,6 +219,12 @@ void WingsUpdate(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const Wings
 // left 0; 0x105fa00 does not keep it.
 camera::CameraSettleDesc WingsLevelingSettle(const Mat4& camera);
 
+// 0x143dec0(driver, leveling): the deploy camera shake's amplitude (instance +0x270) from the carried vertical speed
+// +0x51c, or false for no shake (speed above the high end). OnEnter calls it with leveling 0 (-40..-20 m/s, x0.8),
+// the update's deploy leveling with 1 (-30..-10 m/s). The shake is HeroCameraConfig ShakeWingsuitDeploy through
+// HeroCameraManager vf 0xc0 (stopPrev 0, flag 1, 'Hero::HeroStateWingsuitGlideLocal::TriggerDeployCameraShake').
+bool WingsDeployShake(const WingsuitGlideLocal& d, bool leveling, float* amplitude);
+
 // TransitionData passed to OnEnter (rdx): +0x21 state byte, +0x24 entry anim hash (0 = default), +0x28 velocity,
 // +0x34 -> +0x780, +0x38 -> +0x55c, +0x3c -> +0x824, +0x40 no entry anim, +0x41 fast entry, +0x42 keep the
 // graph, +0x43 bit 0 (no deploy blend).

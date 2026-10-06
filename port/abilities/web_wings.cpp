@@ -1387,6 +1387,17 @@ camera::CameraSettleDesc WingsLevelingSettle(const Mat4& camera) {
   return d;
 }
 
+bool WingsDeployShake(const WingsuitGlideLocal& d, bool leveling, float* amplitude) {
+  const sf zero = 0.0f, one = 1.0f;
+  const sf lo = leveling ? -30.0f : -40.0f, hi = leveling ? -10.0f : -20.0f, vy = d.s(0x51c);
+  if (vy > hi) return false;
+  const sf t = fmin_sse(fmax_sse((vy - lo) / (hi - lo), zero), one);
+  sf a = one - t;
+  if (!leveling) a = a * sf(F(0x3f4ccccd));
+  *amplitude = float(a);
+  return true;
+}
+
 void WingsUpdate(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const WingsuitSetupConfig& s, float aero,
                  float dtf, WingsFrameEnv& env) {
   const sf one = 1.0f, zero = 0.0f, dt = dtf;

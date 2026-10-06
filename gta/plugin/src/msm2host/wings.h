@@ -12,8 +12,8 @@
 // The snapshot also carries game setting 0x5a (1, toggle mode, in the Peter save: every recorded glide start leaves
 // HTM +0xae6 = 1, +0xaec = 0.7).
 //
-// Not MSM2 here (each marked STAND-IN in wings.cpp): camera effects (deploy shake, glide shake,
-// heading hint), audio and render parameters, rewards and the glide meter, events. The anim graph calls go to
+// Not MSM2 here (each marked STAND-IN in wings.cpp): audio and render parameters, rewards and the glide meter,
+// events. The anim graph calls go to
 // WingsHost (the hero graph); the requested clip's data (length, ranges, wingsuit vars) come from the snapshot. Paths that need MSM2 content Los Santos lacks trap:
 // updraft, push and view volumes, wind, slipstreams.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
@@ -102,6 +102,20 @@ public:
     virtual void landingPredict(float t, float x) = 0;
     // Deploy leveling 0x143fbe0: 0x105fce0(cm, &handle, 0, d), then 0x1061950(cm) (the Follower's input time 0).
     virtual void cameraLeveling(const msm2::camera::CameraSettleDesc& d) = 0;
+    // HeroCameraManager vf 0xc0 0x1059ff0(cm, &id, asset, name, stopPrev 0, flag 1) on the camera shake manager:
+    // the handle, 0 when none was free; 0x2986730(handle) +0x270 / +0x274 (amplitude, time rate) when it is live;
+    // 0x1062330(cm, handle, fade).
+    virtual uint32_t shakeSpawn(uint64_t asset) = 0;
+    virtual void shakeScale(uint32_t handle, float amplitude, float timeRate) = 0;
+    virtual void shakeStop(uint32_t handle, float fade) = 0;
+    // The glide's camera heading (0x143f4b0): cm +0x14c = v, +0x158 = 1 (the camera target's velocity override),
+    // then 0xf74520(cm+0xc98, v) (SwingCam +0x220 = v, +0x22c = 1). Cleared by OnExit (both zeroed, 0xf73920).
+    virtual void cameraHeading(const Vec3& v) = 0;
+    virtual void cameraHeadingClear() = 0;
+    // The CameraTargetBlender of the camera actor cm+0x1a8 (component 0xc1fe940): the fast entry's hold 0x33341a0(b,
+    // time); 0x143f3b0 when +0x81c runs out: 0x33336a0(b), then 0x3333fe0(b, 0, 0.25) when its dt is under 1.
+    virtual void blenderHold(float time) = 0;
+    virtual void blenderHoldEnd(float dt) = 0;
     // Exits the host has (HTM slots and the landing requests). true: the state accepted; the host enters it after
     // check() returns true (MSM2 runs the glide's OnExit first).
     virtual bool swing() = 0;                  // +0x3b8 TransitionSwing(0)

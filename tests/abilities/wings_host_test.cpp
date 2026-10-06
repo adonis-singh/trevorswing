@@ -209,6 +209,14 @@ struct RecHost final : msm2host::WingsHost {
   bool landingIdle(float t, float x) override { return ce->LandingIdle(t, x); }
   void landingPredict(float t, float x) override { ce->LandingPredict(t, x); }
   void cameraLeveling(const camera::CameraSettleDesc&) override {}  // abilities_wings_leveling checks it
+  // Camera shakes, the heading hint and the target blender go to the host camera (driver +0x818 is masked).
+  uint32_t shakeSpawn(uint64_t) override { return 1; }
+  void shakeScale(uint32_t, float, float) override {}
+  void shakeStop(uint32_t, float) override {}
+  void cameraHeading(const Vec3&) override {}
+  void cameraHeadingClear() override {}
+  void blenderHold(float) override {}
+  void blenderHoldEnd(float) override {}
   bool swing() override { return ce->Swing(); }
   bool webZip(uint32_t flags) override { return ce->WebZipEarly(flags); }
   bool fall(const Vec3& vel, uint32_t hash, uint32_t hashC, bool flag) override {

@@ -39,6 +39,10 @@ struct WingsTuning {
 
 namespace {
 
+// HeroCameraConfig ShakeWingsuitDeploy / ShakeWingsuitGlide (+0x218 / +0x230; asset refs +0xc read at +0x224 /
+// +0x23c): configs/camerashake/camerashake_wingsuitdeploy.config and camerashake_wingsuitglide.config.
+constexpr uint64_t kShakeWingsuitDeploy = 0x99fb12f198c3d643, kShakeWingsuitGlide = 0xae1905bfd3553f97;
+
 std::unique_ptr<WingsTuning> loadWingsTuning(const std::string& path) {
     FILE* f = fopen(path.c_str(), "rb");
     if (!f) throw std::runtime_error("cannot open " + path);
@@ -173,6 +177,14 @@ struct HostWings::Impl {
     const WingsFrame* f = nullptr;
     WingsHost* host = nullptr;
 
+    // 0x143dec0(driver, leveling): HeroCameraConfig ShakeWingsuitDeploy with the amplitude from the carried vertical
+    // speed.
+    void deployShake(bool leveling) {
+        float a;
+        if (!ab::WingsDeployShake(d, leveling, &a)) return;
+        host->shakeScale(host->shakeSpawn(kShakeWingsuitDeploy), a, 1.0f);
+    }
+
     struct FrameEnv;
     struct EnterEnv;
     struct ExitEnv;
@@ -202,9 +214,11 @@ struct HostWings::Impl::FrameEnv final : ab::WingsFrameEnv {
         *normal = h->normal;
         return true;
     }
-    // STAND-IN: the deploy shake 0x143dec0(driver, 1).
-    void DeployLeveling() override { o.host->cameraLeveling(ab::WingsLevelingSettle(f().camera)); }
-    void CameraEffectTimerDone(float) override {}  // STAND-IN: camera effect
+    void DeployLeveling() override {
+        o.host->cameraLeveling(ab::WingsLevelingSettle(f().camera));
+        o.deployShake(true);
+    }
+    void CameraEffectTimerDone(float dt) override { o.host->blenderHoldEnd(dt); }
     // 0x34c9f50: kind 4 or 5 of the current entry of the table [0x34c8e20()+0x10]+0x68 (index
     // [0x345d160()+0x6278]); 1 on every recorded glide frame (wings7, testset web_wings and peter_zip_wings).
     bool HighAltitude() override { return true; }
@@ -212,10 +226,10 @@ struct HostWings::Impl::FrameEnv final : ab::WingsFrameEnv {
         st::TmSet<float>(*o.tm, 0xaec, 0.5f);
         if (!st::TmGet<uint8_t>(*o.tm, 0xae6) && o.tun->toggleMode) st::TmSet<uint8_t>(*o.tm, 0xae6, 1);
     }
-    uint32_t CreateGlideShake() override { return 1; }  // STAND-IN: glide camera shake
-    void GlideShake(uint32_t, float) override {}         // STAND-IN
+    uint32_t CreateGlideShake() override { return o.host->shakeSpawn(kShakeWingsuitGlide); }
+    void GlideShake(uint32_t handle, float k) override { o.host->shakeScale(handle, k, k); }
     void AudioParams(float, float) override {}           // STAND-IN: audio
-    void CameraHeading(const Vec3&) override {}          // STAND-IN: HeroCameraManager heading hint
+    void CameraHeading(const Vec3& v) override { o.host->cameraHeading(v); }
     bool MoverContact(Vec3* n) override {
         std::memcpy(n, f().mover + 0x16c, sizeof *n);
         return f().mover[0x1a8] != 0;
@@ -304,8 +318,8 @@ struct HostWings::Impl::EnterEnv final : ab::WingsEnterEnv {
     uint32_t SwingMode() override { return o.f->trackerState; }
     void SwingEnd() override { o.host->swingEnd(); }
     void SwingCarry(float* a, float* b, float* rate) override { o.host->swingCarry(a, b, rate); }
-    void DeployCameraShake() override {}       // STAND-IN
-    void FastEntryEffect(float) override {}    // STAND-IN
+    void DeployCameraShake() override { o.deployShake(false); }
+    void FastEntryEffect(float time) override { o.host->blenderHold(time); }
     void EnterNotify(bool) override {}         // STAND-IN: traversal component and message subscriptions
 };
 
@@ -313,7 +327,10 @@ struct HostWings::Impl::ExitEnv final : ab::WingsExitEnv {
     Impl& o;
     explicit ExitEnv(Impl& o) : o(o) {}
     void BaseExit() override {}
-    void StopGlideShake(uint32_t, float) override {}  // STAND-IN
+    void StopGlideShake(uint32_t handle, float fade) override {
+        o.host->shakeStop(handle, fade);
+        o.host->cameraHeadingClear();
+    }
     void ExitNotify() override {}                     // STAND-IN
     void SwingHandoff(float carry, bool flag20) override { o.host->swingHandoff(carry, flag20); }
     void ConsumeButton(uint32_t action) override { o.host->consume(action); }

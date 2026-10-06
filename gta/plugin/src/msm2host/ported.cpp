@@ -4102,6 +4102,30 @@ private:
         camera_.settleSlot(0, d, now_);
         camera_.followerInputClear();
     }
+    uint32_t shakeSpawn(uint64_t asset) override { return shakes_.spawn(asset, false, true); }
+    void shakeScale(uint32_t handle, float amplitude, float timeRate) override {
+        if (msm2::camerashake::Instance* i = shakes_.resolve(handle)) {
+            i->Amplitude = amplitude;
+            i->TimeRate = timeRate;
+        }
+    }
+    void shakeStop(uint32_t handle, float fade) override { shakes_.stop(handle, fade); }
+    void cameraHeading(const Vec3& v) override {
+        std::memcpy(camera_.managerBytes() + 0x14c, &v, sizeof v);
+        camera_.managerBytes()[0x158] = 1;
+        camera_.controller().swingcam.vel_ovr = v;
+        camera_.controller().swingcam.vel_ovr_on = 1;
+    }
+    void cameraHeadingClear() override {
+        std::memset(camera_.managerBytes() + 0x14c, 0, 13);
+        camera_.controller().swingcam.vel_ovr = {};
+        camera_.controller().swingcam.vel_ovr_on = 0;
+    }
+    void blenderHold(float time) override { msm2::camera::CameraTargetBlender_Hold(camera_.blender(), time); }
+    void blenderHoldEnd(float dt) override {
+        msm2::camera::CameraTargetBlender_HoldRelease(camera_.blender());
+        if (dt < 1.0f) msm2::camera::CameraTargetBlender_Catchup(camera_.blender(), 0.0f, 0.25f);
+    }
     bool swing() override {
         glideNext_ = GlideNext::Swing;
         if (air_.transitionSwing(airFrame(), *this)) return true;
