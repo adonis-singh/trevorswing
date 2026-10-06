@@ -56,7 +56,8 @@ struct HeroWAMUser {
   double moveTime;         // +0xf8 its start time (0xc10e6f8, 0xfbacb0)
   float f100;              // +0x100 timer (counts down in the pre pass)
   float descentHeight;     // +0x104 mover height while kInAir, else 0 (WAMAttackDescentHeight)
-  uint8_t pad108[0x118 - 0x108];
+  float targetDistance;    // +0x108 distance to the move's target at a melee start (0x1242f30, 0x1247e20)
+  uint8_t pad10c[0x118 - 0x10c];
   float parkourTime;       // +0x118 kParkour persist timer
   uint32_t f11c;           // +0x11c
   float f120;              // +0x120 timer
