@@ -1161,6 +1161,11 @@ private:
         const bool air = (reinterpret_cast<const uint8_t*>(&tracker())[0x76f] & 0x20) && !(f802 & 0x10) &&
                          !((t.f7d0 >> 14) & 1);
         f802 = static_cast<uint8_t>((f802 & 0xf7) | (air ? 8 : 0));
+        // vf12 0x1102e6a..0x1102ea0: +0x802 bit 2 (TransitionTraversalDodge's gate) = tracker +0x76f bit 5 && the
+        // mover not standing (+0x45c, its published mode) && !(+0x7ff bit 2).
+        const bool traversal = (reinterpret_cast<const uint8_t*>(&tracker())[0x76f] & 0x20) && moverFull().pubMode != 0 &&
+                               !(reinterpret_cast<const uint8_t*>(&t)[0x7ff] & 4);
+        f802 = static_cast<uint8_t>((f802 & 0xfb) | (traversal ? 4 : 0));
         crawl_->trackerFrame(*input_, *this, dt_);
         st::FrameClock clk{};
         clk.now = now_;
