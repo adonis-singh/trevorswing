@@ -6,9 +6,9 @@
   "x": -322.1,
   "y": -713.75,
   "z": 51.74,
-  "heading": 278.5
+  "heading": 300.0
  },
- "spot_source": "sbs_spot.py (start_perch, window 0-380) top 40 LS point perches oriented by Peter's recorded perch tangent; each played by tse_game at the published head (data/scratch/claude-sbs/spot_follow.py): this perch follows Peter longest, path within 0.5 m to 186 and 2 m to 196, host camera query first compressed at None, first state difference [167, 'swing_jump', 'HeroStateWallGrasp'] (next best held to 168); 40 spots played",
+ "spot_source": "the sbs_spot.py perch (-322.1,-713.75; window 0-380 pick at heading 278.5 grasped no wall: swing jump 221, fall 263, landing 345) turned to 300.0: tse_game (build-head 6d2847a0e, data/scratch/claude-freeplay/crawl/spot_follow.py, 21 headings 278.5-303 and 0.5 m shifts) grasps at 266 and crawls to the jump off at 439 as Peter (grasp 251, crawl enter 288, jump 439); path within 0.5 m to 249, 2 m to 254; 288-298 grasp later or not at all, 294 falls off at 308",
  "clock": [
   14,
   0
