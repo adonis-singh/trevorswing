@@ -558,6 +558,10 @@ public:
         setActor(pos_, forward_);
         placeCamera(s);
         moverReset();
+        // The mover's facing (+0x680) is the seed's: the snapshot heroMover_ carries the recorded hero's, a fixed world
+        // direction the ground states turned Trevor to on every Idle entry (70 deg in 3 frames, claude-ground
+        // moving-20261006 row 576).
+        std::memcpy(mover_ + 0x680, &forward_, 12);
         moverDt_ = 0.0f;
         hunter_.reset();
         kickWeb_.reset();
