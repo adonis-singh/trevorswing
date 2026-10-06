@@ -53,6 +53,8 @@ struct TrapHost : msm2::wamuser::WamUserHost {
   bool MarkerRule() override { __builtin_trap(); }
   uint32_t SpawnMarker(uint32_t, float) override { __builtin_trap(); }
   void StopEffect(uint32_t) override { __builtin_trap(); }
+  void PickerMoveEnd() override { __builtin_trap(); }
+  void MoveDamageSourceEnd(uint32_t) override { __builtin_trap(); }
 };
 
 }  // namespace wamtest

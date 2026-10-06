@@ -224,6 +224,11 @@ class WamUserHost {
   // Effects: 0xdf59d0(&fx, target actor, 0xc, {0, height, 0}, 0, 0, 0) -> fx; 0xdf7820(fx, 0).
   virtual uint32_t SpawnMarker(uint32_t target, float height) = 0;
   virtual void StopEffect(uint32_t fx) = 0;
+  // The move's end 0xfbabf0: the attack picker's 0xfca0b0([cache+0x208]); the move's damage source (0xfbe2c0, 0xfbda90:
+  // [cache+0x1d8] +0x48 when the damage type +0x38 is 1, else the move's hero +0x04) and its AnimDamageHandlerGame
+  // (0xad684b0): 0x324b490(c, [0x5301270]).
+  virtual void PickerMoveEnd() = 0;
+  virtual void MoveDamageSourceEnd(uint32_t move) = 0;
 };
 
 // The started WAM move as 0xfba4f0 reads it (0xfbe2c0(handle), MeleeManager 0x10b87a0).
@@ -291,6 +296,9 @@ bool FreeToFight(const HeroWAMUser& u, WamUserHost& h);
 // (+0x138 kept and decremented while the same fight goes on, else reset; 1 with ChainFinisherPerk) and the finisher
 // storage spend, +0x134 = the first target.
 void MoveStarted(HeroWAMUser& u, const MoveStart& m, WamUserHost& h);
+// 0xfbabf0 (MeleeManager 0x10b81f0 at a move's end): the picker's move end, the damage source's end, +0xdc = +0xd8,
+// +0xd8 = 0, +0x68 = 0.
+void MoveEnded(HeroWAMUser& u, WamUserHost& h);
 // 0xfbade0 (the HeroWAMUser update from 0xf07e30, dt = the actor's 0x28a5370): the combo depth timer +0x13c runs down
 // (scaled by 1 / (0x9f97430 * +0x18)), at 0 the depth ends; then the lock-on update 0xfbbe70 with the same dt.
 void Update(HeroWAMUser& u, WamUserHost& h, float dt);
@@ -311,6 +319,38 @@ uint64_t Tags(const ComboTagTracker& t);
 float FocusAvailable(const SpiderAssault& s);
 // 0x10872c0 (WAMParryPowerSetType 0xfd8870 with [cache+0x168]): 0..5.
 int ParryPowerSetType(WamUserHost& h);
+
+// ---- the attack's graph tags ------------------------------------------------------------------------------------
+// 0xfbb590's callees; the graph is the hero's [[user+0x58]+0x50].
+struct AttackTagsEnv {
+  virtual ~AttackTagsEnv() = default;
+  virtual const uint8_t* Move(uint32_t move) = 0;          // 0xfbe2c0 (the move image), null without
+  virtual bool IsA(const void* object, uint32_t hash) = 0; // the def's HeroStateType object's vf+0x40(hash)
+  virtual Vec3 HeroPosition() = 0;                         // Driver_ActorPosition 0x29ba760(user)
+  virtual Vec3 TargetPosition(uint64_t target) = 0;        // 0x378800(target)
+  // [target]: the transform (+0x20 the forward row, +0x78 its scale), null without one.
+  virtual const uint8_t* TargetTransform(uint64_t target) = 0;
+  // The target's component 0xad6ec60: 0x3eef60(it) (its kind's tag); false without the component.
+  virtual bool TargetTag(uint64_t target, uint32_t* tag) = 0;
+  virtual void SetTag(uint32_t key, uint32_t value) = 0;   // 0x28ce990(graph, key, value)
+  virtual void SetFloat(uint32_t key, float value) = 0;    // 0x28cebc0(graph, key, value)
+  // 0xfb9650's reads (the combat location; msm2/state_dodge_to_wall.h CombatLocationCalls).
+  virtual bool Macro(uint32_t mask) = 0;                   // [cache+0xa8] vf+0x60(mask)
+  virtual const uint8_t* BeamIdle() = 0;                   // the hero's HeroStateBeamIdle (0xb237840), null without
+  virtual bool WallGrasp() = 0;                            // the hero's HeroStateWallGrasp (0xb24be40) exists
+  virtual float MoverContactTime() = 0;                    // [cache+0xf8] +0x6dc
+  virtual void TrackerFallMode0() = 0;                     // Tracker_SetFallMode 0xf329f0([cache+0x250], 0, 0, 0)
+  virtual void TrackerF146() = 0;                          // 0xf32b40([cache+0x250]): +0x146 = 1
+};
+// 0xfbb590(user, target, &dir, move, stance): the attack's graph tags on the hero graph: the direction toward the target
+// (dir without one) in the hero's facing basis (+0xe0) -> 0x4548da6; with a target, its facing toward the hero ->
+// 0xd2af81f0; unless the move is a web strike / traversal strike (+0xd0 bits 12, 13), its distance against the def's
+// +0x198 / +0x19c (2.5 without a move) -> 0x7e41973b and 0xe69327f1; with stance (not a WebStrikeIntro move) the
+// combat location (0xfb9650) -> 0x3b8958d4 and user +0x124; 0xd86b4289 (a target), 0x1f389aec (its kind), 0xb3fcf4f3
+// (user +0x128); the tracker's fall mode 0 and +0x146.
+void AttackTags(HeroWAMUser& u, uint64_t target, const float dir[3], uint32_t move, bool stance, AttackTagsEnv& e);
+// 0xfbb0a0(user, stance): the graph tag 0x3b8958d4 and user +0x124.
+void SetStance(HeroWAMUser& u, uint32_t stance, AttackTagsEnv& e);
 
 // The user part of the WAM context 0xfc9460 (ctx offsets), apart from the query's fields and the current move's tags.
 struct UserContext {

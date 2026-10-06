@@ -190,6 +190,14 @@ void AddCombo(HeroWAMUser& u, WamUserHost& h) {
 
 bool FreeToFight(const HeroWAMUser&, WamUserHost& h) { return !h.AbilityLocked(0x38) && !h.AbilityLocked(3); }
 
+void MoveEnded(HeroWAMUser& u, WamUserHost& h) {
+  h.PickerMoveEnd();
+  h.MoveDamageSourceEnd(u.moveHandle);
+  u.fdc = u.moveHandle;
+  u.moveHandle = 0;
+  std::memset(u.f68, 0, 4);
+}
+
 void MoveStarted(HeroWAMUser& u, const MoveStart& m, WamUserHost& h) {
   u.f16c |= 0xc;
   const int32_t n = m.targetCount < 2 ? m.targetCount : 2;

@@ -80,7 +80,9 @@ struct World {
   bool lockOk, lockMove;
   WamUserHost::LockResult lock;
   uint32_t lockMoveHandle;
+  bool adh;  // the hero's AnimDamageHandlerGame (0xfbabf0)
 } W;
+alignas(16) uint8_t g_adh[0x40];
 
 int TargetIndex(uint32_t h) {
   for (int i = 0; i < kTargets; i++)
@@ -119,6 +121,7 @@ MSABI void* s_find(uint8_t* table, const void* cls) {
     if (c == 0xb6b01e0) return W.chainPerk ? g_perk : nullptr;
     if (c == 0xb6b11e0) return W.extraPerk ? g_perk : nullptr;
     if (c == 0xb21eef0) return W.hasCam ? g_cam : nullptr;
+    if (c == 0xad684b0) return W.adh ? g_adh : nullptr;
     ERR;
     return nullptr;
   }
@@ -209,6 +212,20 @@ MSABI uint8_t s_query(void* p, uint8_t* q, uint32_t a, uint32_t b, uint64_t c, u
   put<uint32_t>(q, 0x84, W.lock.handle);
   return W.lockOk;
 }
+// The move end 0xfbabf0's callees.
+MSABI void s_pickerEnd(void* p) {
+  if (p != g_picker) ERR;
+  Log(0x70);
+}
+MSABI uint32_t* s_damageSource(void* m, uint32_t* out) {
+  if (m != g_move && m != g_lockMove) ERR;
+  *out = kHero;
+  return out;
+}
+MSABI void s_damageSourceEnd(void* c, float f) {
+  if (c != g_adh) ERR;
+  Log(0x71, __builtin_bit_cast(uint32_t, f));
+}
 MSABI void* s_move(const uint32_t* h) {
   if (*h == 0x777) return g_move;
   if (*h == W.lockMoveHandle && *h) return g_lockMove;
@@ -250,6 +267,11 @@ void Flush() {
 }
 
 struct Host : wamtest::TrapHost {
+  void PickerMoveEnd() override { Log(0x70); }
+  void MoveDamageSourceEnd(uint32_t move) override {
+    if (!s_move(&move)) return;
+    if (W.adh) Log(0x71, ts::Oracle::get().exe.ref<uint32_t>(0x5301270));
+  }
   uint32_t ComboMode() override { return ts::Oracle::get().exe.ref<uint32_t>(0x99c9b50); }
   int FinisherStorageBase() override { return 1; }
   bool HasExtraFinisherStoragePerk() override { return W.extraPerk; }
@@ -321,7 +343,7 @@ void RandomWorld(Rng& r) {
   }
   W.state38 = r.chance(10), W.state3 = r.chance(10), W.chainPerk = r.chance(40), W.extraPerk = r.chance(40);
   W.camHold = r.chance(30), W.hasCam = true, W.hasGate = r.chance(85), W.gate3 = r.chance(15), W.gate10 = r.chance(15);
-  W.hasHook = r.chance(50), W.rule = r.chance(50);
+  W.hasHook = r.chance(50), W.rule = r.chance(50), W.adh = r.chance(60);
   W.tmFrame = uint32_t(r.next() % 8);
   W.dt = r.chance(80) ? r.uni(0, 0.05f) : r.f(1.0f);
   W.scale = r.chance(70) ? 1.0f : r.f(2.0f);
@@ -385,6 +407,9 @@ int main(int argc, char** argv) {
   e.patch_jump(0xdf7820, (const void*)&s_stop);
   e.patch_jump(0x106d3f0, (const void*)&s_storage);
   e.patch_jump(0x29ba730, (const void*)&s_actorHandle);
+  e.patch_jump(0xfca0b0, (const void*)&s_pickerEnd);
+  e.patch_jump(0xfbda90, (const void*)&s_damageSource);
+  e.patch_jump(0x324b490, (const void*)&s_damageSourceEnd);
   g_stateVt[14] = (void*)&s_state;
   put<void*>(g_stateObj, 0, g_stateVt);
   put<uint16_t>(g_hero, 8, 0x123);
@@ -403,6 +428,7 @@ int main(int argc, char** argv) {
 
   using U = MSABI void (*)(void*);
   const auto oMove = o.fn<MSABI void (*)(void*, uint32_t)>(0xfba4f0);
+  const auto oEnd = o.fn<MSABI void (*)(void*)>(0xfbabf0);
   const auto oUpdate = o.fn<U>(0xfbade0);
   const auto oLock = o.fn<MSABI void (*)(void*, float)>(0xfbbe70);
   const auto oFree = o.fn<MSABI uint8_t (*)(void*)>(0xfba430);
@@ -470,6 +496,9 @@ int main(int argc, char** argv) {
       run("0xfbbe70", i, [&] { oLock(g_user, W.dt); }, [&] { LockUpdate(pu, host); });
     }
     k.eq_u32(FreeToFight(pu, host), oFree(g_user), "0xfba430", uint64_t(i));
+    RandomUser(r);
+    put<uint32_t>(g_user, 0xd8, r.chance(70) ? 0x777u : r.chance(50) ? 0u : uint32_t(r.next()));
+    run("0xfbabf0", i, [&] { oEnd(g_user); }, [&] { MoveEnded(pu, host); });
     if (g_err) std::fprintf(stderr, "case %d: stub check at line %d\n", i, g_errLine);
     k.eq_u32(uint32_t(g_err), 0, "stub argument checks", uint64_t(i));
     g_err = 0;

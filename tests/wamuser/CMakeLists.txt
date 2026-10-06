@@ -14,3 +14,7 @@ add_test(NAME wamuser_replay COMMAND wamuser_replay ${TS_RECORDINGS_DIR} dev/wam
 # from Spider-Man2.exe on random states, side effects logged (needs the game files).
 difftest(wamuser_combo_oracle combo_oracle.cpp)
 target_link_libraries(wamuser_combo_oracle PRIVATE swingoracle)
+
+# Oracle: the attack's graph tags 0xfbb590 and the stance 0xfbb0a0 (port/wamuser/attack.cpp).
+difftest(wamuser_attack_oracle attack_oracle.cpp)
+target_link_libraries(wamuser_attack_oracle PRIVATE swingoracle)
