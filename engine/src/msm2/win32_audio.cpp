@@ -5,7 +5,9 @@
 // ("mmdevapi.dll!<object>.<method>") as their methods; a method without a handler stops the program by name.
 #include "win32.h"
 #include <SDL3/SDL_audio.h>
+#include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_init.h>
+#include <pulse/pulseaudio.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -102,11 +104,13 @@ const Guid kSubtypeFloat{0x00000003,0x0000,0x0010,{0x80,0x00,0x00,0xaa,0x00,0x38
 // stored as its 16-byte blob and read back as VT_BLOB (MMDevice_GetPropValue has no CLSID case).
 struct PropValue {uint16_t vt=VT_EMPTY;std::u16string text;uint32_t number=0;std::vector<uint8_t> blob;};
 
+constexpr uint64_t kHKCU=0x80000001;
+constexpr int kDeviceFrames=256;
 // winepulse's PhysDevice: the boundary's host device (SDL's playback / recording devices; pulse_test_connect lists
 // the server default first, as "PulseAudio Output" / "PulseAudio Input", index 0, no proplist).
 struct HostDevice {
     std::u16string name;      // get_device_name(description)
-    std::string hostName;     // pulse_name: "" for the default; here SDL's device name
+    std::string hostName;     // pulse_name: "" for the default, else the sink's / source's name
     SDL_AudioDeviceID sdl=0;
     uint32_t index=0,form=0,channelMask=0;
     WaveFormat format{};      // pulse_probe_settings' mix format
@@ -140,11 +144,40 @@ std::u16string Utf16(const std::string& s) {
     }
     return r;
 }
+// The server's sinks or sources, description -> name (pulse_test_connect's pa_context_get_sink_info_list /
+// get_source_info_list): SDL names a device by its description; Wine keys its device GUIDs by the name.
+std::map<std::string,std::string> PulseNames(bool sinks) {
+    pa_mainloop* loop=pa_mainloop_new();
+    pa_context* context=pa_context_new(pa_mainloop_get_api(loop),"trevorswing");
+    if(pa_context_connect(context,nullptr,PA_CONTEXT_NOFLAGS,nullptr)<0)Stop("the PulseAudio server's connection");
+    for(;;) {
+        const pa_context_state_t st=pa_context_get_state(context);
+        if(st==PA_CONTEXT_READY)break;
+        if(!PA_CONTEXT_IS_GOOD(st))Stop("the PulseAudio server's connection");
+        pa_mainloop_iterate(loop,1,nullptr);
+    }
+    struct Out {
+        std::map<std::string,std::string> names;bool done=false;
+        static void add(Out& o,const char* name,const char* description) {
+            if(!o.names.emplace(description,name).second)Stop(std::string("two audio devices described as ")+description);
+        }
+    } out;
+    pa_operation* op=sinks
+        ?pa_context_get_sink_info_list(context,[](pa_context*,const pa_sink_info* i,int eol,void* u){
+            auto& o=*static_cast<Out*>(u);if(eol)o.done=true;else if(i)Out::add(o,i->name,i->description);},&out)
+        :pa_context_get_source_info_list(context,[](pa_context*,const pa_source_info* i,int eol,void* u){
+            auto& o=*static_cast<Out*>(u);if(eol)o.done=true;else if(i)Out::add(o,i->name,i->description);},&out);
+    while(!out.done)pa_mainloop_iterate(loop,1,nullptr);
+    pa_operation_unref(op);
+    pa_context_disconnect(context);pa_context_unref(context);pa_mainloop_free(loop);
+    return out.names;
+}
 // pulse_probe_settings for one host device: a float32 stream at the device's rate and channels (FIX_RATE,
 // FIX_CHANNELS); def_period = min_period = the device's buffer in 100 ns (10 * minreq bytes as microseconds).
 void Probe(HostDevice& d) {
     SDL_AudioSpec spec{};int frames=0;
     if(!SDL_GetAudioDeviceFormat(d.sdl,&spec,&frames))Stop(std::string("SDL_GetAudioDeviceFormat: ")+SDL_GetError());
+    if(frames!=kDeviceFrames)Stop("SDL gives the audio device "+std::to_string(frames)+" sample frames, not "+std::to_string(kDeviceFrames));
     WaveFormat& f=d.format;
     f.tag=0xfffe;f.extra=22;
     ConvertChannelMap(spec.channels,f);
@@ -208,9 +241,9 @@ struct Mmdevapi {
     std::vector<uint64_t> clients;          // registered IMMNotificationClient
     std::mutex mutex;
     uint64_t enumeratorAt() {return uint64_t(uintptr_t(&enumerator));}
-    void init(Msm2Win32& w) {std::call_once(once,[&]{build(w);});}
-    void build(Msm2Win32& w);
-    Device& create(const HostDevice& host,uint32_t flow,bool isDefault);
+    void init(Win32Call& c) {std::call_once(once,[&]{build(c);});}
+    void build(Win32Call& c);
+    Device& create(Win32Call& c,const HostDevice& host,uint32_t flow,bool isDefault);
 };
 Mmdevapi& The() {static Mmdevapi m;return m;}
 
@@ -218,7 +251,8 @@ Mmdevapi& The() {static Mmdevapi m;return m;}
 // created (MMDevice_Create) with a new GUID (get_device_guid on an empty registry: CoCreateGuid), the first one the
 // default, and its formats set (set_format). The platform's registry holds no earlier devices
 // (load_devices_from_reg finds none).
-void Mmdevapi::build(Msm2Win32& w) {
+void Mmdevapi::build(Win32Call& c) {
+    Msm2Win32& w=c.win;
     enumeratorTable=Table(w,"enumerator",{"EnumAudioEndpoints","GetDefaultAudioEndpoint","GetDevice",
         "RegisterEndpointNotificationCallback","UnregisterEndpointNotificationCallback"});
     collectionTable=Table(w,"collection",{"GetCount","Item"});
@@ -239,6 +273,9 @@ void Mmdevapi::build(Msm2Win32& w) {
         "GetSupportedAudioObjectFormatEnumerator","GetMaxFrameCount","IsAudioObjectFormatSupported",
         "IsSpatialAudioStreamAvailable","ActivateSpatialAudioStream"});
     enumerator.vtable=uint64_t(uintptr_t(enumeratorTable.data()));enumerator.ref=1;
+    // the device buffer of pulse_probe_settings' minreq under this host's server (256 frames: Wine's minimum period
+    // 53333 at 48 kHz, GE-Proton11-3 probe, docs/log/claude-standalone.md)
+    if(!SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES,std::to_string(kDeviceFrames).c_str()))Stop("the SDL audio sample frames hint");
     if(!SDL_InitSubSystem(SDL_INIT_AUDIO))Stop(std::string("SDL audio: ")+SDL_GetError());
     for(uint32_t flow:{eRender,eCapture}) {
         auto& list=hosts[flow];
@@ -250,11 +287,14 @@ void Mmdevapi::build(Msm2Win32& w) {
         int count=0;
         SDL_AudioDeviceID* ids=flow==eRender?SDL_GetAudioPlaybackDevices(&count):SDL_GetAudioRecordingDevices(&count);
         if(!ids)Stop(std::string("SDL audio devices: ")+SDL_GetError());
+        const std::map<std::string,std::string> pulse=PulseNames(flow==eRender);
         for(int i=0;i<count;++i) {
             HostDevice d;
             const char* n=SDL_GetAudioDeviceName(ids[i]);
             if(!n)Stop(std::string("SDL_GetAudioDeviceName: ")+SDL_GetError());
-            d.hostName=n;d.name=Utf16(n);d.sdl=ids[i];d.index=uint32_t(i+1);
+            const auto named=pulse.find(n);
+            if(named==pulse.end())Stop(std::string("no PulseAudio device described as ")+n);
+            d.hostName=named->second;d.name=Utf16(n);d.sdl=ids[i];d.index=uint32_t(i+1);
             d.form=flow==eRender?kSpeakers:kMicrophone;
             list.push_back(d);
         }
@@ -263,19 +303,41 @@ void Mmdevapi::build(Msm2Win32& w) {
         // pulse_phys_speakers_cb: the default render device's speakers are the OR of every sink's
         if(flow==eRender)for(HostDevice& d:list) {d.channelMask=AlsaMask(d.format.channels);if(&d!=&list.front())list.front().channelMask|=d.channelMask;}
         bool first=true;
-        for(const HostDevice& d:list) {create(d,flow,first);first=false;}
+        for(const HostDevice& d:list) {create(c,d,flow,first);first=false;}
     }
+    // device_list in load_devices_from_reg's order: the Capture, then the Render keys of
+    // HKLM\...\MMDevices\Audio, each in the registry's order of their names (the GUIDs, upper-cased); every device is
+    // in the registry from its first run (MMDevice_Create), its GUID kept by get_device_guid
+    devices.sort([](const Device& a,const Device& b){
+        if(a.flow!=b.flow)return a.flow==eCapture;
+        return GuidText(a.guid)<GuidText(b.guid);});
 }
 
-Device& Mmdevapi::create(const HostDevice& host,uint32_t flow,bool isDefault) {
+Device& Mmdevapi::create(Win32Call& c,const HostDevice& host,uint32_t flow,bool isDefault) {
     Device& d=devices.emplace_back();
     d.deviceTable=uint64_t(uintptr_t(deviceTable.data()));d.endpointTable=uint64_t(uintptr_t(endpointTable.data()));
     d.flow=flow;d.state=DEVICE_STATE_ACTIVE;d.driverId=host.name;d.host=&host;
-    uint64_t g[2];
-    std::random_device random;
-    for(uint64_t& x:g)x=uint64_t(random())<<32|random();
-    std::memcpy(&d.guid,g,16);
-    d.guid.c=uint16_t((d.guid.c&0x0fff)|0x4000);d.guid.d[0]=uint8_t((d.guid.d[0]&0x3f)|0x80);  // CoCreateGuid: v4 UUID
+    // get_device_guid: the REG_BINARY GUID under HKCU\Software\Wine\Drivers\winepulse.drv\devices\<flow>,<pulse name>,
+    // made by CoCreateGuid (a version 4 UUID) and kept there the first time (the platform settings hold the user's
+    // Proton prefix's)
+    std::u16string key=u"Software\\Wine\\Drivers\\winepulse.drv\\devices\\";
+    key+=flow==eCapture?u"1,":u"0,";
+    key+=Utf16(host.hostName);
+    uint32_t type=0;std::vector<uint8_t> data;
+    if(Win32RegQuery(c,kHKCU,key,u"guid",type,data)) {
+        if(type!=3||data.size()!=16)Stop("a device GUID that is not 16 REG_BINARY bytes");
+        std::memcpy(&d.guid,data.data(),16);
+    } else {
+        uint64_t g[2];
+        std::random_device random;
+        for(uint64_t& x:g)x=uint64_t(random())<<32|random();
+        std::memcpy(&d.guid,g,16);
+        d.guid.c=uint16_t((d.guid.c&0x0fff)|0x4000);d.guid.d[0]=uint8_t((d.guid.d[0]&0x3f)|0x80);
+        std::vector<uint8_t> bytes(16);std::memcpy(bytes.data(),&d.guid,16);
+        Win32RegSet(c,kHKCU,key,u"guid",3,bytes);
+        std::string path="HKCU\\";for(char16_t ch:key) {if(ch>=0x80)Stop("a non-ASCII audio device name");path+=char(ch);}
+        c.win.registry().SetValue(path,"guid",3,bytes);
+    }
     // MMDevice_Create's properties, in its order
     PropValue path;  // set_driver_prop_value(devicepath_key): pulse's get_device_path (no bus: ROOT\MEDIA\index)
     {
@@ -598,7 +660,7 @@ uint32_t StreamFormat(Stream& s,const WaveFormat& f) {
 // get_periods: the device's default and minimum periods, the default at least 10 ms
 void Periods(const Client& c,int64_t* def,int64_t* min) {
     if(def)*def=std::max<int64_t>(c.parent->host->period,100000);
-    if(min)*min=c.parent->host->period;
+    if(min)*min=std::max<int64_t>(c.parent->host->period,30000);  // MinimumPeriod
 }
 }  // namespace
 
@@ -612,7 +674,7 @@ void RegisterWin32Audio(std::map<std::string,Win32Handler>& h) {
         if(!out) {c.ret(E_POINTER_);return;}
         Wr<uint64_t>(out,0);
         if(outer) {c.ret(CLASS_E_NOAGGREGATION_);return;}
-        The().init(c.win);
+        The().init(c);
         if(!Is(iid,kIUnknown)&&!Is(iid,kIMMDeviceEnumerator)) {c.ret(E_NOINTERFACE_);return;}
         __atomic_add_fetch(&The().enumerator.ref,1,__ATOMIC_SEQ_CST);
         Wr<uint64_t>(out,The().enumeratorAt());
@@ -889,6 +951,9 @@ void RegisterWin32Audio(std::map<std::string,Win32Handler>& h) {
         const SDL_AudioSpec spec{s->format,int(s->channels),int(s->rate)};
         s->sdl=SDL_OpenAudioDeviceStream(cl->parent->host->sdl,&spec,nullptr,nullptr);
         if(!s->sdl)Stop(std::string("SDL_OpenAudioDeviceStream: ")+SDL_GetError());
+        {SDL_AudioSpec opened{};int frames=0;
+         if(!SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(s->sdl),&opened,&frames)||frames!=kDeviceFrames)
+             Stop("the opened SDL audio device runs "+std::to_string(frames)+" sample frames, not "+std::to_string(kDeviceFrames));}
         s->realBufsizeBytes=s->bufsizeFrames*2*s->frameBytes;
         s->local=c.win.hostAlloc(s->realBufsizeBytes);
         cl->stream=s;

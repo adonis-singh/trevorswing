@@ -5,6 +5,7 @@
 // events are the program's Win32 events.
 #include "win32.h"
 #include "../game/msm2_io_system.h"
+#include "tse/d3d12_msabi.h"
 #include <cstring>
 #include <sys/stat.h>
 #include <stdexcept>
@@ -45,6 +46,19 @@ void RegisterNxStorage(Msm2Win32& w,Msm2IoSystem& io) {
     w.setHook(0x32265a0,[&io](Win32Call& c){
         c.ret(io.readMemory(reinterpret_cast<void*>(c.arg(0)),reinterpret_cast<void*>(c.arg(1)),uint32_t(c.arg(2)),
                             uint32_t(c.arg(3)),uint32_t(c.arg(4)),reinterpret_cast<uint32_t*>(c.arg(5)),uint8_t(c.arg(6))));});
+    // 32265b0(queue, resource, subresource, box, file, offset, bytes, status) -> 3228310 = 32281a0 (kind 2) and
+    // 32265c0(queue, resource, first subresource, file, offset, bytes, status) -> 3228320 (kind 3, no box): the
+    // program's texture (a D3D12 passthrough object) is the implementation's resource underneath.
+    w.setHook(0x32265b0,[&io](Win32Call& c){
+        const auto* box=reinterpret_cast<const Msm2IoSystem::Box*>(c.arg(3));
+        if(!box)Stop("a kind 2 object read without a box");
+        c.ret(io.readObject(reinterpret_cast<void*>(c.arg(0)),d3d12::MsAbiUnwrap(reinterpret_cast<void*>(c.arg(1))),
+                            uint32_t(c.arg(2)),box,uint32_t(c.arg(4)),c.arg(5),uint32_t(c.arg(6)),
+                            reinterpret_cast<uint32_t*>(c.arg(7))));});
+    w.setHook(0x32265c0,[&io](Win32Call& c){
+        c.ret(io.readObject(reinterpret_cast<void*>(c.arg(0)),d3d12::MsAbiUnwrap(reinterpret_cast<void*>(c.arg(1))),
+                            uint32_t(c.arg(2)),nullptr,uint32_t(c.arg(3)),c.arg(4),uint32_t(c.arg(5)),
+                            reinterpret_cast<uint32_t*>(c.arg(6))));});
     // 32265d0(queue, event, destination, value) -> 3228360
     w.setHook(0x32265d0,[&io](Win32Call& c){
         c.ret(io.signal(reinterpret_cast<void*>(c.arg(0)),reinterpret_cast<void*>(c.arg(1)),reinterpret_cast<void*>(c.arg(2)),c.arg(3)));});
@@ -73,8 +87,6 @@ void RegisterNxStorage(Msm2Win32& w,Msm2IoSystem& io) {
     // Not reached yet: each stops with its name.
     struct Open {uint32_t rva;const char* what;};
     static constexpr Open kOpen[]={
-        {0x32265b0,"32265b0 -> 3228310 (object read, kind 2)"},
-        {0x32265c0,"32265c0 -> 3228320 (object read, kind 3)"},
         {0x3226650,"3226650 -> 3229ed0 (loose read)"},{0x3226660,"3226660 -> 322a0a0"},{0x3226670,"3226670 (release)"}};
     for(const Open& o:kOpen)w.setHook(o.rva,[what=std::string(o.what)](Win32Call&){Stop("the DirectStorage layer's "+what);});
 }

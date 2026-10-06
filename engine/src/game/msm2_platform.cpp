@@ -3,6 +3,7 @@
 #include "msm2_settings.h"
 #include "msm2_settings_host.h"
 #include "msm2/installed_image.h"
+#include <cstdio>
 #include <climits>
 #include <time.h>
 #include <cstdint>
@@ -120,7 +121,7 @@ std::string SectionOf(const std::string& path) {
 }
 }  // namespace
 // The registry sections: [Settings] / [Settings\\X] are the game's key / its subkey X, [HKLM\\...] / [HKCU\\...] the key
-// named; values are REG_DWORD integers or `sz:text` REG_SZ strings.
+// named; values are REG_DWORD integers, `sz:text` REG_SZ strings or `hex:xx,xx,...` REG_BINARY bytes.
 void Msm2Platform::Load(const std::function<void(const std::string& path)>& key,
                         const std::function<void(const std::string& path,const std::string& name,uint32_t type,
                                                  const std::vector<uint8_t>& data)>& value) {
@@ -138,6 +139,14 @@ void Msm2Platform::Load(const std::function<void(const std::string& path)>& key,
         if(p.empty())continue;
         const std::string& text=v.second;
         std::vector<uint8_t> data;
+        if(text.rfind("hex:",0)==0) {
+            for(size_t i=4;i<text.size();i+=3) {
+                if(i+2>text.size()||(i+2<text.size()&&text[i+2]!=','))Required("a hex:xx,xx,... value for ["+k.substr(0,dot)+"] "+k.substr(dot+1));
+                data.push_back(uint8_t(std::stoul(text.substr(i,2),nullptr,16)));
+            }
+            value(p,k.substr(dot+1),3,data);
+            continue;
+        }
         if(text.rfind("sz:",0)==0) {
             for(size_t i=3;i<text.size();++i) {if(uint8_t(text[i])>=0x80)Required("an ASCII sz: value");data.push_back(uint8_t(text[i]));data.push_back(0);}
             data.push_back(0);data.push_back(0);
@@ -155,6 +164,26 @@ void Msm2Platform::Load(const std::function<void(const std::string& path)>& key,
 void Msm2Platform::CreateKey(const std::string& path) {Required("a new subkey of the game's key: "+path);}
 void Msm2Platform::SetValue(const std::string& path,const std::string& name,uint32_t type,const std::vector<uint8_t>& data) {
     const std::string section=SectionOf(path);
+    // Wine's audio driver keys (HKCU\Software\Wine\Drivers\winepulse.drv\devices\<flow>,<name>: the device GUIDs
+    // get_device_guid keeps across runs): REG_BINARY `hex:` values in their own sections.
+    if(Lower(path).rfind("hkcu\\software\\wine\\drivers\\",0)==0) {
+        if(type!=3)Required("a REG_BINARY write to "+path);
+        std::string text="hex:";
+        for(size_t i=0;i<data.size();++i) {char b[4];std::snprintf(b,sizeof b,"%02x",data[i]);text+=(i?",":"");text+=b;}
+        Impl& i=*impl_;
+        const std::string key=section+"."+name;
+        if(auto it=i.values.find(key);it!=i.values.end()) {it->second.second=text;i.lines[it->second.first]=name+"="+text;}
+        else {
+            if(!i.sections.count(section)) {i.lines.push_back("");i.lines.push_back("["+section+"]");i.sections[section]=i.lines.size()-1;}
+            const size_t at=i.sections[section]+1;
+            i.lines.insert(i.lines.begin()+long(at),name+"="+text);
+            for(auto& [n,v]:i.values)if(v.first>=at)++v.first;
+            for(auto& [n,l]:i.sections)if(l>=at)++l;
+            i.values[key]={at,text};
+        }
+        i.save();
+        return;
+    }
     if(section!="Settings")Required("a registry write outside the game's key: "+path+" "+name);
     if(type!=4||data.size()!=4)Required("a REG_DWORD write to the game's key ("+name+")");
     uint32_t v;std::memcpy(&v,data.data(),4);

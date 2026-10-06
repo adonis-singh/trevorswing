@@ -72,7 +72,7 @@ add_test(NAME msm2_actor_resources_test COMMAND msm2_actor_resources_test)
 
 # The platform IO layer (Nixxes' DirectStorage layer's boundary): DSAR archives through their block table.
 add_library(tse_msm2_io STATIC src/game/msm2_io_system.cpp)
-target_link_libraries(tse_msm2_io PUBLIC msm2port)
+target_link_libraries(tse_msm2_io PUBLIC msm2port PRIVATE tse_d3d12)
 add_library(tse_msm2_file_system STATIC src/game/msm2_file_system.cpp src/game/msm2_threads.cpp src/game/msm2_platform.cpp src/game/msm2_thread_priority.cpp)
 target_link_libraries(tse_msm2_file_system PUBLIC tse_msm2_actor_heaps tse_msm2_io)
 # The IO system's DSAR reads against Spider-Man2.exe's own LZ4/GDeflate decoders over the install's archives
@@ -851,7 +851,7 @@ endforeach()
 add_library(tse_msm2_win32 STATIC src/game/msm2_program.cpp src/game/msm2_engine_init.cpp src/game/msm2_hero.cpp src/msm2/lifted_loader.cpp src/msm2/win32.cpp src/msm2/win32_objects.cpp src/msm2/win32_handlers.cpp src/msm2/win32_files.cpp src/msm2/win32_modules.cpp src/msm2/win32_system.cpp src/msm2/win32_user.cpp src/msm2/win32_locale.cpp src/msm2/win32_registry.cpp src/msm2/win32_bcrypt.cpp src/msm2/win32_steam.cpp src/msm2/win32_env.cpp src/msm2/win32_storage.cpp src/msm2/win32_version.cpp src/msm2/win32_dll.cpp src/msm2/win32_resources.cpp src/msm2/win32_window.cpp src/msm2/win32_input.cpp src/msm2/win32_winrt.cpp src/msm2/win32_audio.cpp src/msm2/win32_network.cpp src/msm2/win32_timezone.cpp src/msm2/msabi_call.S src/msm2/native_entry.S
             src/msm2/world_queries_program.cpp)
 find_package(OpenSSL REQUIRED)
-target_link_libraries(tse_msm2_win32 PUBLIC SDL3::SDL3 tse_native_xinput tse_msm2_world_queries Vulkan::Vulkan OpenSSL::Crypto ${CMAKE_DL_LIBS} tse_msm2_jobs tse_msm2_io tse_winenls tse_d3d12_passthrough tse_d3d12_msabi tse_d3d12_recorder tse_winemath tse_msm2_settings_host tse_platform_sync)
+target_link_libraries(tse_msm2_win32 PUBLIC SDL3::SDL3 tse_native_xinput tse_msm2_world_queries Vulkan::Vulkan OpenSSL::Crypto ${CMAKE_DL_LIBS} tse_msm2_jobs tse_msm2_io pulse tse_winenls tse_d3d12_passthrough tse_d3d12_msabi tse_d3d12_recorder tse_winemath tse_msm2_settings_host tse_platform_sync)
 target_compile_definitions(tse_msm2_win32 PRIVATE TSE_MSM2_LIFTED_LIB="$<TARGET_FILE:msm2lifted>"
                            TSE_MSM2_MODULE_LIBS="$<TARGET_FILE_DIR:msvcp140lifted>"
                            TSE_WINE_DLL_DIR="${TSE_WINE_DLL_DIR}"

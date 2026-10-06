@@ -24,6 +24,15 @@ public:
     // the same way for both (322c6f0). The destination receives the same bytes either way.
     uint64_t readMemory(void* queue,void* destination,uint32_t file,uint32_t offset,uint32_t bytes,uint32_t* status,
                         uint8_t kind);
+    // A texture destination: 32265b0 -> 3228310 (kind 2, a region of one subresource) or 32265c0 -> 3228320 (kind 3, a
+    // first subresource; box null). `resource` is the implementation's ID3D12Resource (vkd3d-proton's), held until
+    // the read completes. The bytes reach the texture as through Nixxes' worker (32284d0 -> 322cb40 / 322d040): one
+    // whole DSAR block (or a raw file's bytes) whose subresource footprint fits as one DirectStorage request (data in
+    // GetCopyableFootprints layout: kind 2 that subresource, kind 3 it and every later one), anything else staged and
+    // uploaded by Nixxes' upload callback 322d440 (one subresource from tightly packed rows, the box unused).
+    struct Box {uint32_t left,top,front,right,bottom,back;};
+    uint64_t readObject(void* queue,void* resource,uint32_t subresource,const Box* box,uint32_t file,uint64_t offset,
+                        uint32_t bytes,uint32_t* status);
     uint64_t signal(void* queue,void* event,void* destination,uint64_t value);  // resets `event` now (3228360)
     // The program's Win32 events (Msm2Win32 objects) instead of this layer's own: signal's `event` is a Win32
     // handle, reset (false) when enqueued and set (true) when the signal completes. Msm2FileSystem uses this

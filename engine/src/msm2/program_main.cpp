@@ -68,7 +68,8 @@ int main(int argc,char** argv) {
         // the program's other threads still use the platform: the process ends here, the program parked
         try {
             program.start();
-            std::fprintf(stderr,"MSM2 program: parked at the engine-init phase\n");
+            std::fprintf(stderr,"MSM2 program: parked at the engine-init phase (Spider-Man2.exe image at 0x%llx)\n",
+                         static_cast<unsigned long long>(program.win32().moduleBase()));
             if(!tse::Msm2EngineInit(program))throw std::runtime_error("MSM2 engine init: a subsystem initialiser failed");
             std::fprintf(stderr,"MSM2 program: engine-init subsystems initialised\n");
             if(!tse::Msm2GameInit(program))throw std::runtime_error("MSM2 game init: a subsystem initialiser failed");
