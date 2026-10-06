@@ -141,6 +141,43 @@ bool g_play = false;
 std::string g_notice;    // shown top-left while g_noticeLeft > 0
 float g_noticeLeft = 0;  // seconds
 
+void showNotice(std::string text) {
+    std::replace(text.begin(), text.end(), '~', '-');  // GTA text tokens
+    g_notice = text.substr(0, 495);
+    g_noticeLeft = 12.0f;
+}
+
+void noticeTick() {
+    if (g_noticeLeft <= 0) return;
+    g_noticeLeft -= MISC::GET_FRAME_TIME();
+    HUD::SET_TEXT_FONT(0);
+    HUD::SET_TEXT_SCALE(0.0f, 0.38f);
+    HUD::SET_TEXT_COLOUR(255, 255, 255, 255);
+    HUD::SET_TEXT_OUTLINE();
+    HUD::SET_TEXT_WRAP(0.02f, 0.75f);
+    // CELL_EMAIL_BCON takes several string components of at most 99 characters.
+    HUD::BEGIN_TEXT_COMMAND_DISPLAY_TEXT("CELL_EMAIL_BCON");
+    for (size_t i = 0; i < g_notice.size(); i += 99) HUD::ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME(g_notice.substr(i, 99).c_str());
+    HUD::END_TEXT_COMMAND_DISPLAY_TEXT(0.02f, 0.03f, 0);
+}
+bool g_freeze = false;  // freeze: static world for oracle shots
+
+void clearAmbient(V3 at) {
+    MISC::CLEAR_AREA_OF_PEDS(at.x, at.y, at.z, 3000.0f, 0);
+    MISC::CLEAR_AREA_OF_VEHICLES(at.x, at.y, at.z, 3000.0f, false, false, false, false, false, false, 0);
+}
+
+void freezeTick() {
+    if (!g_freeze) return;
+    PED::SET_PED_DENSITY_MULTIPLIER_THIS_FRAME(0);
+    PED::SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME(0, 0);
+    VEHICLE::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0);
+    VEHICLE::SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0);
+    VEHICLE::SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0);
+}
+bool g_reload = false;
+msm2host::Host g_host;
+
 // The settings menu (docs/menu.md): L3 + R3 together on the pad, or F8, opens and closes it; the D-pad moves and
 // changes, A changes, B closes. Play builds keep the settings in TrevorSwing.ini beside GTA's exe and TrevorSwing.asi;
 // harness sessions run on the defaults (their scripts set what they test).
@@ -235,42 +272,6 @@ void menuTick() {
              200);
 }
 
-void showNotice(std::string text) {
-    std::replace(text.begin(), text.end(), '~', '-');  // GTA text tokens
-    g_notice = text.substr(0, 495);
-    g_noticeLeft = 12.0f;
-}
-
-void noticeTick() {
-    if (g_noticeLeft <= 0) return;
-    g_noticeLeft -= MISC::GET_FRAME_TIME();
-    HUD::SET_TEXT_FONT(0);
-    HUD::SET_TEXT_SCALE(0.0f, 0.38f);
-    HUD::SET_TEXT_COLOUR(255, 255, 255, 255);
-    HUD::SET_TEXT_OUTLINE();
-    HUD::SET_TEXT_WRAP(0.02f, 0.75f);
-    // CELL_EMAIL_BCON takes several string components of at most 99 characters.
-    HUD::BEGIN_TEXT_COMMAND_DISPLAY_TEXT("CELL_EMAIL_BCON");
-    for (size_t i = 0; i < g_notice.size(); i += 99) HUD::ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME(g_notice.substr(i, 99).c_str());
-    HUD::END_TEXT_COMMAND_DISPLAY_TEXT(0.02f, 0.03f, 0);
-}
-bool g_freeze = false;  // freeze: static world for oracle shots
-
-void clearAmbient(V3 at) {
-    MISC::CLEAR_AREA_OF_PEDS(at.x, at.y, at.z, 3000.0f, 0);
-    MISC::CLEAR_AREA_OF_VEHICLES(at.x, at.y, at.z, 3000.0f, false, false, false, false, false, false, 0);
-}
-
-void freezeTick() {
-    if (!g_freeze) return;
-    PED::SET_PED_DENSITY_MULTIPLIER_THIS_FRAME(0);
-    PED::SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME(0, 0);
-    VEHICLE::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0);
-    VEHICLE::SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0);
-    VEHICLE::SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0);
-}
-bool g_reload = false;
-msm2host::Host g_host;
 
 // cam_orbit: GTA's third-person orbit distance, held every frame until the traversal takes over (< 0: GTA's own);
 // the traversal's camera starts from GTA's, at 4.6-4.7 m from Trevor standing still (sbs-20261002-202927)
