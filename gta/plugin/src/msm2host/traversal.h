@@ -275,6 +275,12 @@ public:
     virtual Vec3 perchPoint(Vec3 pos) const = 0;
     // The hero's web lines (the rope manager the states call).
     virtual WebRopes& webs() = 0;
+    // A frame after the hand-back (GTA's ped: `pos` its origin, `move` its displacement this frame, MSM2 space). MSM2's
+    // hero update runs the web line components every frame, so the lines and ropes the traversal left dying keep
+    // going until they are gone: a stopped WebShooterLine's 2 s to its Die 0x1033870 (the line batch 0x1033490) and
+    // the ropes released or with a release pending (the rope manager update's dissolve). Returns the rope manager while
+    // any of them is left (the host then runs its update and draws it, as after step()), else null.
+    virtual WebRopes* handedBack(float dt, const Vec3& pos, const Vec3& move) = 0;
 };
 
 }  // namespace msm2host

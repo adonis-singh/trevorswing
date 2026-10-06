@@ -278,8 +278,28 @@ void Host::exit(const char* why) {
     lastExit_ = why;
 }
 
+void Host::webFrame(int p, WebRopes& webs, const Mat4& camera, float fov, float dt) {
+    WebRopes::Hand hands[2];
+    for (int i = 0; i < 2; ++i) hands[i] = handLocators(p, i);
+    GameMxcsr game;
+    webs.update(hands, dt);
+    web_->draw(webs, MakeWebView(camera, fov, GRAPHICS::GET_ASPECT_RATIO(false)));
+    websDrawn_ = true;
+}
+
+void Host::handedBackWebs(int p, float dt) {
+    const GVec at = g(ENTITY::GET_ENTITY_COORDS(p, true)), v = g(ENTITY::GET_ENTITY_VELOCITY(p));
+    WebRopes* webs;
+    {
+        GameMxcsr game;
+        webs = trav_->handedBack(dt, toMsm2(at), toMsm2({v.x * dt, v.y * dt, v.z * dt}));
+    }
+    if (webs) webFrame(p, *webs, renderedCamera(), CAMERA::GET_FINAL_RENDERED_CAM_FOV(), dt);
+}
+
 void Host::tick() {
     last_.cameraWritten = false;
+    websDrawn_ = false;
     applyInjection();
     cross_.frame();
     Ped p = player();
@@ -361,10 +381,14 @@ void Host::tick() {
             enter(nullptr);
         }
         groundPrev_ = ground && !active_;
-        if (!active_) return;
+        if (!active_) {
+            handedBackWebs(p, dt);
+            return;
+        }
     }
     if (dead || PED::IS_PED_IN_ANY_VEHICLE(p, true)) {
         exit("not_on_foot");
+        handedBackWebs(p, dt);
         return;
     }
     // The traversal carried him to the edge of the covered area: GTA takes the ped where he is, with his velocity
@@ -372,6 +396,7 @@ void Host::tick() {
     if (!inside) {
         exit("uncovered");
         notice = "Left the swing area (downtown Los Santos): GTA has control until you are back inside.";
+        handedBackWebs(p, dt);
         return;
     }
 
@@ -422,13 +447,7 @@ void Host::tick() {
     CAMERA::SET_CAM_FOV(cam_, o.cameraFov);
     last_.cameraWritten = true;
 
-    WebRopes::Hand hands[2];
-    for (int i = 0; i < 2; ++i) hands[i] = handLocators(p, i);
-    {
-        GameMxcsr game;
-        o.webs->update(hands, dt);
-        web_->draw(*o.webs, MakeWebView(o.camera, o.cameraFov, GRAPHICS::GET_ASPECT_RATIO(false)));
-    }
+    webFrame(p, *o.webs, o.camera, o.cameraFov, dt);
     airPrev_ = !o.grounded;
     if (o.grounded) exit("grounded");
     else if (o.cancelled) exit("cancelled");
