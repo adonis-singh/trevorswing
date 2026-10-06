@@ -71,12 +71,27 @@ outside); +0xe0 = Norm(BlendDir 0x3113950(+0xe0, Norm(actor forward / scale), -6
   SpiderAssault +0x118, else 0xff. ctx +0x50 = max(+0x138, ComboCount).
 - 0xfba480 InCombo, 0xfb9cf0 cap (mode 0: 0x106d3f0([cache+0x160]) +0x3c or 1, +1 with ExtraFinisherStoragePerk;
   mode 1 the bar count), 0xfb8c40 add (mode 0 only).
-- Depth +0x138 / timer +0x13c: written by the hit handler 0xfba4f0 (chunks 0xfba50a..0xfba8e0: on a landed attack,
-  per target WAMFinisherStateTracker 0xfc4500, messages 0xa8b23d43 / 0x259ccc86; depth reset to 0 or 1 with
-  ChainFinisherPerk, or decremented) and decayed by the HeroWAMUser update 0xfbade0 (+0x13c -= dt / (k * +0x18), at 0
-  depth 0). 0xfbade0 also runs the lock-on query 0xfc7740(q, 0x2c4) and fills +0x140..+0x148 (lock list), +0x14c..+0x154,
-  +0x164 and the lock markers +0x170 (3 x 0xc, count +0x188). Not ported (needs the picker query and enemies; no
-  enemy in the recorded sessions, depth and count stay 0).
+- Move start 0xfba4f0(user, move handle), from MeleeManager 0x10b87a0 (ported: MoveStarted): +0x16c |= 0xc, the
+  move's first min(+0x68, 2) targets (+0x60) to +0x158 / +0x160; once, 0xf10c30([cache+0x150]) (+0x16c bit 5); per
+  target with an actor: level = max WAMFinisherStateTracker 0xfc4500, message 0xa8b23d43 to the target (byte
+  0xfb9c30(move)+0x5c) and 0x259ccc86 to the hero (the target); level 0 with move +0xd0 bit 18 unless +0xac == 6,
+  spent = move +0xd0 bit 32 ? 0 : level. Unless +0x16c bit 6: with a depth, spent <= 1 and the first target not
+  +0x134, depth - 1 (at 0 the combo effect 0xa96b90(actor, 4) ends, +0x16c bit 4); else depth 0 (effect ends), 1 with
+  ChainFinisherPerk (0xb6b01e0), and the finisher storage pays `spent` (mode 0: +0x130 -= spent, capped; mode 1:
+  0x10f1ed0(SpiderAssault, spent * -100, 10, "Used Finisher")). +0x134 = the first target; 0x338b410(actor, 0xab, 0).
+- User update 0xfbade0 (from 0xf07e30, dt = 0x28a5370(actor); ported: Update): with a depth and +0x13c > 0 (and not
+  +0x16c bit 2 with CombatCameraManager 0x103a550(cam, 0)), +0x13c counts down by dt / (global f32 0x9f97430 * +0x18)
+  when that product is > 0; at 0 depth 0, +0x13c = -1, effect end. Then the lock-on update 0xfbbe70.
+- Lock-on update 0xfbbe70 (ported: LockUpdate): blocked when HeroAbilityLock [cache+0x60] holds lock 0x38 or 3
+  (0xfba430) or not InCombo; gated by +0x16c bit 3, [cache+0x128] 0x1049190(3 / 10) and +0x168 <= TM +0xb60. Query
+  0xfc7740([cache+0x208], q, 0, 0, 0, 0x2c4, 0) on q from 0xfc5590: on success +0x164 = q +0x84 and the first
+  min(q +0x14, 2, then 1) targets less the finisher-locked ones (0xfc4cc0) are kept; markers +0x170 (target, effect,
+  effect2; count +0x188 = 2) not kept are stopped (0xdf7820), new ones spawned (0xdf59d0(actor, 0xc, (0, WAMTarget
+  0xfdd7f0 or 2, 0))); with global 0x99c9b74 a marker's second effect stops unless the lock move's +0x194 /
+  [+0x90]+0x2c4 byte is set. +0x140 / +0x148 = q +0xc.. / min(q +0x14, 2) (whatever the query left, also on failure),
+  +0x14c / +0x154 the kept list, +0x16c bit 1 = locked with messages 0xf1d2f487 / 0x2f70cc77 on the change and the
+  HUD 0x17f7f60 / 0x17f98f0. The target picker 0xfc8320 reads +0x140 / +0x148 / +0x164.
+- In the recorded sessions (no enemy) the depth, the counts and the lock stay 0; 0xfba4f0 runs on each attack start.
 
 ## Combo tags (ctx +0x28, WAMHasComboTag 0xfd7dd0)
 
@@ -94,9 +109,60 @@ ignored, blocked bits +0x58 skip the set; 0xfc36d0 remove).
 | +0x58 | mover +0x6e0 (GroundState vf26 0x350ff60, docs/re/mover.md; ported port/mover/standard.cpp) | the host's mover byte image (ported.cpp reads mover_ + 0x6e0) |
 | +0x6c bits 0 / 1 | CombatTracker +0x48 == 3 / == 2 | WamUserHost::CombatState() |
 | WAMAttackDescentHeight 0xfd6e10 | HeroWAMUser +0x104 (the location pass) | ported |
-| WAMHeroHasUpgrade 0xfd8050 | def +0x94 asset id (bit 63 set = valid); 0xf06f50(0x99c9160) -> +0x108 -> [+0xc8] -> 0x14b4290 (GameEquipInventory at +0x2118) vf47 0x34c01a0(id, 1) = count >= 1 | WamUserHost::HasItem(id). Peter's graph: kSkillPassiveGroundStrike, kSkillAirSwap, kSkillWallThrash (2 nodes), kSkillSwingKickCombo |
+| WAMHeroHasUpgrade 0xfd8050 | def +0x94 asset id (bit 63 set = valid); 0xf06f50(0x99c9160) -> +0x108 -> [+0xc8] -> 0x14b4290 (GameEquipInventory at +0x2118) vf47 0x34c01a0(id, 1) = count >= 1 | WamUserHost::HasItem(id). Peter's graph: kSkillPassiveGroundStrike, kSkillAirSwap, kSkillWallThrash (2 nodes), kSkillSwingKickCombo. The peter_tower save owns all four (its inventory in slot1-autosave.save section 0x65f6fa6e lists each ItemConfigHash with ItemCount 1; data/scratch/claude-wam-user/save4.py): kPeterTowerSkills. Not reached without an enemy (dev/wamuser-2 hooked 0x34c01a0: no call) |
 | WAMParryPowerSetType 0xfd8870 | [cache+0x168] null -> +0x38; else 0x10872c0 -> 0..3 (+0x28..+0x34), other values +0x38 | ported ParryPowerSetType over the host's character / game mode answers |
 | WAMStickInput 0xfd88f0 | ctx +0x68 magnitude (0 -> +0x28); dir ctx +0x5c..+0x64 . ctx +0xa0..+0xa8 >= cos(config +0x708 deg) -> +0x2c. ctx +0x5c..+0x68 = the src of 0xfc9460 +4..+0x10 = picker +0x7c..+0x84 and the stick magnitude (0xfc7b30 at 0xfc7c61; written by the picker update 0xfcb280 from HeroButtonCache) | picker port (claude-wam) |
 | WAMCollisionFeature 0xfd78e0 | ctx +0x98 = target part 0xfc97e0: the target's HeroWAMTargetPicker entry +0xa0 (0xfbe970), 4 without an entry; no target: 0 (0xfcc590), or with picker +0xf0 bit 5 the hero's own entry | target picker (claude-wam-targets) |
 | WAMDoesDriverExist 0xfd7ab0 | 0x3258070(actor, driver id, 1) on Self | hero states |
 | WAMFindPerch 0xfd7b90 | perch search on Self (SearchRadius 3, SearchHeightUp 0.5), result to out +0x268 | not ported |
+
+## The GTA host: WamUserHost
+
+The host owns one `HeroWAMUser` (0x190 bytes, ctor values: flags kNone, +0x13c -1, +0x188 2) and one
+`ComboTagTracker` (0x130), runs `ApplyConfig` once with Peter's WAMUserConfig (CharacterComboTag 0x14), then per frame
+`PreUpdate` and `LocationUpdate` (dt * +0x18) after the mover's move, `Update` (actor dt), `MoveStarted` on each WAM
+move start, the macro bridge (`MacroSet` / `MacroCleared` with the bits newly set / cleared in its macro word) and the
+other setters where the hosted hero states call them. Answers, with the dev/wamuser-2 values (no enemy):
+
+| Method | MSM2 value | Host source |
+|---|---|---|
+| MoverHeight / ContactTime / Dt / Move / Up | MoverStandard +0x6e0 / +0x6dc / +0x450 / +0x2bc / +0x2ec | the host's ported mover (`moverFull()` in msm2host/ported.cpp: heightAbove, contactTime) |
+| MoverVelocity | GetVelocity 0x350f0e0(mover, 1) | `moverVel(true)` in ported.cpp |
+| TrackerSprint | HeroTraversalTracker +0x770 bit 1 (0) | the host tracker image (camera_world reads +0x770) |
+| HasHealth / HealthVf0 / HealthEe6050 | HeroHealth present, vf0 false, 0xee6050 = 0 every frame | not hosted: Peter has HeroHealth; these values until a hit system exists |
+| HasTransform / TransformForward / TransformScale | [actor] +0x20 / +0x78 (scale 1) | the hosted hero matrix (forward row) |
+| WamVolume | 0xfda370 volume id (0) | no WAM volume in the GTA world: 0 |
+| CombatState | CombatTracker +0x48 (1) | not hosted (no combat tracker): 1 out of combat |
+| ComboMode | global 0x99c9b50 (1, the image's value) | constant 1 |
+| Assault | HeroSpiderAssaultManager (bars 16.22 / 100, 0 / 100, 0 / 100, count 3, used 0) | not hosted: the save's bars |
+| HasItem | GameEquipInventory | kPeterTowerSkills (all four owned) |
+| AbilityLocked | HeroAbilityLock vf14 0x33cf2b0 | the hosted ability lock (port/include/msm2/ability_lock.h) |
+| FinisherStorageBase / HasExtraFinisherStoragePerk / HasChainFinisherPerk | 0x106d3f0, perk components | perk set (msm2host/perks.h) |
+| Target* / Post* / SpawnMarker / StopEffect / HudLock / ComboEffect / SpendFocus / ActorEvent / FirstAttackHook | target components, messages, effects | the target side (claude-wam-targets) and the host's message / effect layer |
+| LockQuery | 0xfc7740(picker, q, .., 0x2c4) | the picker port (claude-wam) |
+| CharacterType / CharacterFlags15d / GameMode / SuitPowerBit / CharacterCheck10688b0 | ParryPowerSetType inputs | not recorded (the node needs [cache+0x168]; no parry in the test set) |
+
+## Tests (10-06)
+
+- `wamuser_oracle` (tests/wamuser/user_oracle.cpp): 0xfb8c80, 0xfbb010, 0xfb94e0, 0xfba2e0, 0xfba300, 0xfbadc0,
+  0xfbad50, 0xfbaf00, 0xf1b350 / 0xf1b620 (with 0x347fff0 / 0x3480010), 0xfbc640, 0xfbc870, 0xfb9c00, 0xfba480,
+  0xfb9cf0, 0xfb8c40, 0xfc2f60, 0xfc36d0, 0xfc33d0, 0x10f2b60, 0x10872c0 on 200000 random states: 5159811 checks,
+  0 mismatches.
+- `wamuser_combo_oracle` (combo_oracle.cpp): 0xfba4f0, 0xfbade0 (with 0xfbbe70), 0xfbbe70, 0xfba430, side effects
+  logged in order: 1319898 checks, 0 mismatches.
+- Mutants (data/scratch/claude-wam-user/mutants.py, 20 one-line changes of user.cpp): 18 fail an oracle; the two that
+  pass are equivalent (FocusAvailable `r > 0` vs `r >= 0`: -0 is unreachable; the commuted sum in the sprint test only
+  changes a NaN payload that the compare ignores).
+- `wamuser_replay` (user_replay.cpp) on dev/wamuser-2: 0xfbc640 / 0xfbc870 pre -> post on 3810 frames each, 3816 flag
+  set / clear calls, 4698 macro calls, 356 user contexts of 0xfc9460 (+0x28, +0x4c, +0x50, +0x54, +0x58, +0x6c): 30061
+  checks, 1 mismatch: the chained flags at frame 4476 gain kParkour from 0xfbadc0, which take 2 did not hook (take 3
+  hooks every writer).
+
+## Not ported
+
+- 0xfb8d00(user, move handle, kind, packet, flag) and 0xfbcc30: the attack's DamagePacket from the move data and the
+  hero's perks (AirDamagePerk 0xb6aebf0, the attack damage modifier, WAMTarget 0xfc4440); read by the pick 0xfc7b30
+  (follow-up graphs) and WAMCanFinisherKillTarget 0xfd8cc0. Needs a target and the damage system.
+- WAMFindPerch 0xfd7b90 (a perch search around Self) and WAMDoesDriverExist 0xfd7ab0 (0x3258070 on Self).
+- The other flag writers' own logic (the dodge manager, the melee states, rage, stealth takedown, web yank, the
+  stairs check 0x10966c0): the port gives them SetFlags / ClearFlags; their callers belong to those systems.
