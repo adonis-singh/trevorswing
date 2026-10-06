@@ -1,6 +1,8 @@
 #include "input.h"
 
-#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <windows.h>
 
 #include "gta_controls.h"
 #include "natives.h"
@@ -23,14 +25,19 @@ constexpr ButtonAction kButtons[] = {
     {Pad::Start, 199}, {Pad::Back, 217},
 };
 
-// GTA reports axes as (|raw| - 0.25) / 0.75 with a 0.25 dead zone (measured, gta/harness/padsweep.py); this
-// undoes it so the port gets raw device values. Raw values inside the dead zone read as 0.
-constexpr float kGtaDeadZone = 0.25f;
+// The player's CControl (.data 0x3d7ec30, docs/re-gta/vehicles.md) holds one 0x48-byte rage::ioValue per input id
+// from +0x9fe0, value +0x00 and scale +0x04 (docs/re-gta/locomotion.md, port-gta/include/gta/input.h). Its
+// GET_*_CONTROL_NORMAL natives are ioValue::GetNorm 0x6d7ee0 with a 0.25 dead zone on each axis, which zeroes every
+// axis under a quarter deflection (a light steer while pulling back reads 0) where MSM2 has one radial dead zone on
+// the raw stick (docs/re/input.md). The host reads value * scale, before any dead zone: the pad's 8-bit axis (ioPad
+// 0x6d9858 keeps XInput's high byte) or the value SET_CONTROL_VALUE_NEXT_FRAME injected.
+constexpr uintptr_t kPlayerControl = 0x3d7ec30, kIoValues = 0x9fe0, kIoValueSize = 0x48;
 
-float axis(int group, int action) {
-    float v = PAD::GET_DISABLED_CONTROL_NORMAL(group, action);
-    if (v == 0.0f) return 0.0f;
-    return std::copysign(kGtaDeadZone + (1.0f - kGtaDeadZone) * std::fabs(v), v);
+float axis(int action) {
+    static const uintptr_t control = reinterpret_cast<uintptr_t>(GetModuleHandleA(nullptr)) + kPlayerControl;
+    float v[2];
+    std::memcpy(v, reinterpret_cast<const void*>(control + kIoValues + action * kIoValueSize), sizeof v);
+    return v[0] * v[1];
 }
 
 }  // namespace
@@ -39,12 +46,12 @@ Pad readPad() {
     Pad p;
     const bool vehicle = PED::IS_PED_IN_ANY_VEHICLE(PLAYER::PLAYER_PED_ID(), false);
     // Read the same active control context that gtaControls injects; foot attack is zero while driving.
-    p.lx = axis(kPlayer, vehicle ? 59 : 30);
-    p.ly = -axis(kPlayer, vehicle ? 60 : 31);
-    p.rx = axis(kPlayer, 1);
-    p.ry = -axis(kPlayer, 2);
-    p.rt = axis(kPlayer, vehicle ? 71 : kInputAttack);
-    p.lt = axis(kPlayer, vehicle ? 72 : kInputAim);
+    p.lx = axis(vehicle ? 59 : 30);
+    p.ly = -axis(vehicle ? 60 : 31);
+    p.rx = axis(1);
+    p.ry = -axis(2);
+    p.rt = axis(vehicle ? 71 : kInputAttack);
+    p.lt = axis(vehicle ? 72 : kInputAim);
     for (const ButtonAction& b : kButtons)
         if (PAD::IS_DISABLED_CONTROL_PRESSED(kFrontend, b.action)) p.buttons |= b.bit;
     return p;

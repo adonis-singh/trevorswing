@@ -1,5 +1,6 @@
-// MSM2 pad from GTA's control system (CONTROL natives). Values are read with the *_DISABLED_* natives so they
-// are available while the host disables GTA's own use of the same actions.
+// MSM2 pad from GTA's control system: the axes are the player's control values before GTA's dead zone (input.cpp),
+// the buttons are read with the *_DISABLED_* natives so they are available while the host disables GTA's own use of
+// the same actions.
 //
 // Mapping (GTA control action ids from the game's control list):
 //   sticks   left = INPUT_MOVE_LR/UD (30/31), right = INPUT_LOOK_LR/UD (1/2); GTA's UD is +down, negated here
