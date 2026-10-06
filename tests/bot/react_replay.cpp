@@ -1,5 +1,6 @@
 // Replay of the bot react graph (port/bot/react_graph.cpp, msm2/bot_react.h) on recorded react graph runs: every
-// DamageIncoming (0x4c7390, rg_inc) and DamageImpact (0x4c76e0, rg_imp) run of a bot on the hunter's graph (a bot that
+// DamageIncoming (0x4c7390, rg_inc), DamageImpact (0x4c76e0, rg_imp) and reaction output (0x4c88f0, rg_out, with the
+// plug lookup 0x45b580 before it, takes with react6.spec) run of a bot on the hunter's graph (a bot that
 // queued a node of it) runs the port on the recorded context. The world calls the run made (move lookups 0xfbe2c0 with
 // the move images, the special react 0xbe08d0, custom data checks 0x3426850 and reads 0x3426610) are its script: the
 // port's ReactWorld calls must come in the same order with the same arguments and get the recorded answers. Checked:
@@ -116,12 +117,15 @@ int main(int argc, char** argv) {
   for (const std::string& dir : ts::testset(argv[1], argv[2])) {
     const ts::Recording rec = ts::Recording::load(
         dir, {"rg_inc", "rg_imp", "rg_node_inc", "rg_node_imp", "rw_move_inc", "rw_move_imp", "rw_special_inc",
-              "rw_special_imp", "rw_cdhas_inc", "rw_cdhas_imp", "rw_cdread_inc", "rw_cdread_imp", "rg_sel_inc", "rg_sel_imp"});
-    for (const char* par : {"inc", "imp"}) {
+              "rw_special_imp", "rw_cdhas_inc", "rw_cdhas_imp", "rw_cdread_inc", "rw_cdread_imp", "rg_sel_inc", "rg_sel_imp",
+              "rg_out", "rg_plug", "rg_node_out", "rw_move_out", "rw_special_out", "rw_cdhas_out", "rw_cdread_out", "rg_sel_out"});
+    for (const char* par : {"inc", "imp", "out"}) {
       const std::string P = par;
+      if (!rec.hook_by_name("rg_" + P)) continue;  // takes before react5.spec have no outputs runs
       const auto rgs = rec.calls("rg_" + P);
       const auto nodes = rec.calls("rg_node_" + P);
       const auto sels = rec.calls("rg_sel_" + P);
+      const auto looks = rec.calls("rg_plug");
       std::vector<WorldCall> world;
       std::vector<std::vector<ts::Call>> keep;
       keep.reserve(4);
@@ -142,7 +146,8 @@ int main(int argc, char** argv) {
       }
       size_t ni = 0, wi = 0, si = 0;
       for (const ts::Call& r : rgs) {
-        const auto pre = r.pre_dump("ctx");
+        // An output run's context is the one vf12 rebuilds inside it: its post image (the run writes only the candidates).
+        const auto pre = P == "out" ? r.post_dump("ctx") : r.pre_dump("ctx");
         std::vector<std::pair<uint32_t, uint64_t>> want;
         for (; ni < nodes.size() && nodes[ni].pre < r.pre; ++ni) {}
         for (; ni < nodes.size() && nodes[ni].pre < r.post; ++ni) {
@@ -165,8 +170,18 @@ int main(int argc, char** argv) {
         auto ctx = std::make_unique<ReactContext>();
         std::memcpy(ctx->b, pre.data(), sizeof ctx->b);
         try {
-          if (P == "imp") graph.Impact(*ctx, w);
-          else graph.Incoming(*ctx, w);
+          if (P == "imp") {
+            graph.Impact(*ctx, w);
+          } else if (P == "inc") {
+            graph.Incoming(*ctx, w);
+          } else {
+            // The fired plug: the last 0x45b580 lookup (its plug's id) before the run.
+            const ts::Call* lk = nullptr;
+            for (const ts::Call& l : looks)
+              if (l.pre < r.pre) lk = &l;
+            if (!lk) throw std::runtime_error("replay: an outputs run without its plug lookup");
+            graph.Output(ts::at<uint64_t>(lk->pre_dump("plug"), 8), *ctx, w);
+          }
         } catch (const std::exception& e) {
           std::printf("frame %llu rg_%s: %s\n", (unsigned long long)r.frame, par, e.what());
           k.eq_u32(1, 0, "run completed", r.frame);

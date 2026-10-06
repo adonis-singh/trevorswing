@@ -92,9 +92,10 @@ class ReactGraph {
   ReactResult Impact(ReactContext& ctx, ReactWorld& w);
   // 0x4c7390: the DamageIncoming starts' run on ctx.
   ReactResult Incoming(ReactContext& ctx, ReactWorld& w);
-  // 0x4c8b60: a synced reaction's OnRelease and OnDone signals' run on ctx (the reactions after it; later candidates
-  // win).
-  ReactResult Outputs(const wam::GraphNode& synced, ReactContext& ctx, ReactWorld& w);
+  // 0x4c88f0: the run of one output signal of a reaction node (its plug id: a synced reaction's OnRelease, def +0x60,
+  // at its release; its OnDone, +0x80, at its end) on ctx; later candidates win.
+  ReactResult Output(uint64_t plugId, ReactContext& ctx, ReactWorld& w);
+  enum : size_t { kSyncedOnRelease = 0x60, kSyncedOnDone = 0x80 };  // the synced node def's output plugs
   // Handler entries the last run ran (node index, handler rva), for replays.
   std::vector<wam::Instance::Step> trace;
 
