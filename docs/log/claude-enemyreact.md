@@ -23,8 +23,31 @@ target, jump to an air target). RE notes: docs/re/enemy-react.md.
   sync-joint alignment, no anchor modes / windows / modifiers). Unhosted react node kinds throw.
 - data/gta/tuning/react_hunter.twam: `gta/plugin/tools/wam_graph.py build 8354EB3574D2F8FC <defaults> <out>` with
   defaults from `wam_graph.py types` + tests/wam wam_type_defaults twice (data/scratch/claude-enemyreact/react/).
-- Next: GTA verification of the graph's picks (combo, launcher + juggle, crowd), side-by-sides, the KnockUp state port,
-  then finishers / takedowns (moves without a HeroStateType, docs/log/claude-combat.md) and the SyncedAnimManager.
+- Not merged on purpose: unhosted react node kinds (MeleeWallFlop, AirKnockDown, Stunned, Knockback, attack
+  responses ...) throw, which hands Trevor back to GTA mid-fight; merge once those are hosted.
+- Next: host the remaining follow-up kinds the hunter graph picks, the KnockUp state port (OnEnter 0x8484f0, update
+  0x8497e0 / 0x849a60, params from the executor 0x4b89b0), the hero side of the launcher (MSM2's hero rises with the
+  enemy into MeleeAir; in GTA Trevor stays on the ground, so no air juggle connects: claude-combat's melee), record
+  0x36a0db0 / 0x36a0d30 for the replay's last CheckWantsSyncedReact run, finishers / takedowns (moves without a
+  HeroStateType) and the SyncedAnimManager.
+
+## 10-07 00:30-01:10 Reaction runs exact, GTA juggles
+
+- Replay (tests/bot bot_react_replay, sessions dev/enemyreact-9 and -11): 209 hunter runs (DamageImpact, DamageIncoming
+  and 744 reaction-output runs 0x4c88f0), 9086 checks, 1 mismatch (a CheckWantsSyncedReact run needs 0x36a0db0).
+- Follow-ups: MSM2 picks them when the synced reaction releases: the synced node's OnRelease output (OnDone at its end)
+  is fired (0x4c88f0, on the context vf12 rebuilds, later candidates win) and reaches the KnockUp's ContinueSyncedReact
+  (0x4dc2c0 registered under it for five classes). The host does the same at the hero clip's SyncedAnimReleaseEvent.
+- The WAM picker's killing-blow check (0x36a5f00 / 0x3424ce0 / 0x3424a70) threw in the air follow-up; hosted on GTA's
+  health (a hit that takes the ped to 100 is a kill).
+- GTA enemy10 / enemy11: ground combo on a ped: react_combo_ground_1 / 2 / 3 synced on each hit, then back to GTA's AI
+  standing; launcher: react_knockup_attack, the KnockUp flight (the node's 3 m / 0.6 s), GTA ragdoll at the fall (3
+  ragdolls); crowd: several bots at once. No fatal. Videos (Mac ~/Desktop/trevorswing-videos/enemy-reactions/):
+  sbs_combo / sbs_launcher (MSM2 dev/enemyreact-9 left, GTA right), gta_combo_ped, gta_launcher_knockup_ragdoll,
+  gta_juggle_crowd, gta_combo_crowd, combatstate_*.
+- Differences seen: MSM2's 5-press combo ends with the thug knocked far (the ender's follow-up); in GTA the ped stays on
+  its feet after 3 joined hits (Trevor's later presses did not join it). In MSM2 the launcher takes Spider-Man up into
+  three MeleeAir hits; in GTA Trevor stays on the ground and the ped falls into GTA's ragdoll.
 
 ## 10-07 00:20 Combat state only once a fight begins (user)
 
