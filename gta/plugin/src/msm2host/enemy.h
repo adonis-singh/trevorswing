@@ -103,7 +103,7 @@ private:
     std::map<int, std::unique_ptr<Bot>> bots_;
     World* world_ = nullptr;  // the last frame's (a new bot's matrix before its first frame)
     // Status counters: moves started on a ped, joins, moves that ended before the join; the last frame's hero.
-    int starts_ = 0, joins_ = 0, misses_ = 0;
+    int starts_ = 0, joins_ = 0, misses_ = 0, unreacted_ = 0;  // unreacted: joins the react graph picked nothing for
     // The baked enemy dictionaries are streamed in (requested every frame from the first until all are loaded).
     bool dictsLoaded_ = false;
     EnemyHero hero_;

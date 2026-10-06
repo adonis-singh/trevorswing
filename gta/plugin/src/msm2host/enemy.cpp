@@ -325,9 +325,9 @@ bool HostEnemies::anchor(int ped, uint32_t guestClass, float t, Mat4* out) {
 }
 
 std::string HostEnemies::status() const {
-    char head[160];
-    std::snprintf(head, sizeof head, "enemy_starts=%d enemy_joins=%d enemy_misses=%d enemy_hero=%d/%.3f/%.3f/%.3f/0x%08X/%zu enemy_bots=",
-                  starts_, joins_, misses_, int(hero_.attack), hero_.time, hero_.impact, hero_.release, hero_.guestClass,
+    char head[200];
+    std::snprintf(head, sizeof head, "enemy_starts=%d enemy_joins=%d enemy_misses=%d enemy_unreacted=%d enemy_hero=%d/%.3f/%.3f/%.3f/0x%08X/%zu enemy_bots=",
+                  starts_, joins_, misses_, unreacted_, int(hero_.attack), hero_.time, hero_.impact, hero_.release, hero_.guestClass,
                   hero_.guests.size());
     std::string s;
     for (const auto& [p, b] : bots_) {
@@ -401,6 +401,14 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 b.phase = Bot::Phase::Synced;
             } else if (r.attack) {
                 startReaction(b, *r.attack, hero);
+            } else {
+                ++unreacted_;
+                if (b.phase == Bot::Phase::Waiting) {
+                    // The graph picked nothing for a bot that was not reacting: GTA keeps the ped.
+                    w.releasePed(b.ped, false);
+                    it = bots_.erase(it);
+                    continue;
+                }
             }
         }
         if (b.pending && !guest) {
