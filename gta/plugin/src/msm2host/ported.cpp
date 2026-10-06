@@ -6053,7 +6053,8 @@ private:
         if (!taken) return false;
         if (hitRelease_) {  // on a wall: the crawl's release into HeroStateWallCrawlToFall, which the crawl runs on
             hitRelease_ = false;
-            crawl_->hitReleaseEnter();
+            const WallCrawlFrame cf = crawlFrameIn();
+            crawl_->hitReleaseEnter(cf, crawlHost_);
             crawlPose();
             return true;
         }

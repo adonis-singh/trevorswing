@@ -2647,9 +2647,11 @@ bool HostWallCrawl::hitRelease(const WallCrawlFrame& f, WallCrawlHost& h) {
     m.begin(f, h);
     return wc::TransitionToFall(m.transInput(), true, false, false, m.trans);
 }
-void HostWallCrawl::hitReleaseEnter() {
+void HostWallCrawl::hitReleaseEnter(const WallCrawlFrame& f, WallCrawlHost& h) {
     Impl& m = *m_;
     if (m.pend.to != State::ToFall) unreachable("a hit release entry without its ToFall request");
+    m.f = &f;  // hitRelease's frame is gone: rebind without begin(), which drops the request
+    m.h = &h;
     m.leave();
     m.enter();
     m.batches();
