@@ -19,4 +19,6 @@ target_sources(msm2port PRIVATE landing.cpp jump_land.cpp jump_land_idle.cpp ani
                                melee_transition.cpp melee_air_check.cpp swim.cpp
                                web_line_fire_tm.cpp web_line_fire.cpp)
 target_sources(msm2port PRIVATE melee_air_enter.cpp)
+                               melee_transition.cpp melee_air_check.cpp swim.cpp)
 target_sources(msm2port PRIVATE hit_react_transition.cpp hit_react_state.cpp react_recover.cpp)
+target_sources(msm2port PRIVATE melee_air_enter.cpp melee_synced.cpp)
