@@ -96,6 +96,7 @@ private:
     void context(msm2::bot::ReactContext& c, const Bot& b, const EnemyHero& hero, bool impact) const;
     // A follow-up reaction node (the react graph's BotReactFullBodyNodeBaseDef pick) starts on b.
     void startReaction(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero);
+    void startClipReaction(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero);
     EnemyAnim anim_;
     msm2::wam::Graph reactData_;
     msm2::bot::ReactGraph react_;

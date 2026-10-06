@@ -579,7 +579,8 @@ def write_clips_tsv(out, rows, built, clips):
 # react config's drivers and states outside that prefix: stun, float, pop up, get up, death).
 ENEMY_DICT = "trevorswing@enemy"
 ENEMY_CLASSES = """Stunned Stunned_Stumble DazedStanding_Idle GetUp_Back_Idle PopUp_Flail FullBodyPopUpFlail Float_Idle
-Float_Prone_Idle ProneGround_Knockback Dodge_Under_Slam WebZipVictim KnockedOut_Breathe ShootoutGetUp Death""".split()
+Float_Prone_Idle ProneGround_Knockback Dodge_Under_Slam WebZipVictim KnockedOut_Breathe ShootoutGetUp Death
+Parry_HeavyKnockback Idle Poison_Intro Poison_Loop Poison_Outro Carry_Idle_Thug""".split()  # + the react graph's drivers
 
 
 def bake_enemy(data, rt, stack, animset, label, group_of, exported, playable):

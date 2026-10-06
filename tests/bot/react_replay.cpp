@@ -70,7 +70,6 @@ struct ScriptWorld final : bot::ReactWorld {
   }
   // The context's move handles (0xfbe2c0 by pointer into the context): the recorded lookup's answer.
   const uint8_t* Move(uint32_t) override { return Image(*Pop(WorldCall::kMove, "Move (0xfbe2c0)").call); }
-  bool SpecialMatches(uint32_t, const uint8_t*) override { throw std::runtime_error("replay: 0x3f8a10 is not recorded"); }
   int32_t SpecialReact(const ReactContext&) override {
     return int32_t(Pop(WorldCall::kSpecial, "SpecialReact (0xbe08d0)").call->post_regs().rax);
   }

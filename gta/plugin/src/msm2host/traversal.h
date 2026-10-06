@@ -342,6 +342,8 @@ public:
     // A taken ped's MSM2 state for peds() (GTA's in-air and ragdoll tests see a frozen ped standing): airborne (in the
     // air: knocked up, flung), down (on the ground: flopped, getting up). Cleared by releasePed.
     virtual void pedBotState(int, bool, bool) { throw std::logic_error("this World has no peds"); }
+    // A released ped's AI fights the player (an MSM2 attack response).
+    virtual void pedFight(int) { throw std::logic_error("this World has no peds"); }
     // Volumes whose XZ disc intersects the disc (center, radius): static records plus vehicle boxes.
     virtual void gather(Vec3 center, float radius, std::vector<Volume>& out) = 0;
     // Nearest hit of the segment a->b against map collision (GTA shape test, ped ignored) and vehicle boxes.
