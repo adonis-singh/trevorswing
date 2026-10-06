@@ -267,6 +267,7 @@ struct WorldPed {
     float heightAbove = 0;   // its feet above the ground below them (0 standing)
     float groundTime = 0;    // seconds on the ground (> 0), or minus the seconds in the air
     float health = 0;        // GTA's health (a ped is dead at kPedDeadHealth and below)
+    uint32_t botFlags = 0;   // WAMTarget state bits of an MSM2-driven ped's reaction (World::pedBotState)
 };
 // GTA's ped health at which a ped is dead (peds run 100..200).
 constexpr float kPedDeadHealth = 100.0f;
@@ -340,8 +341,8 @@ public:
     // blow, death) launched at velocity (MSM2 space, m/s).
     virtual void releasePed(int, bool, const Vec3&) { throw std::logic_error("this World has no peds"); }
     // A taken ped's MSM2 state for peds() (GTA's in-air and ragdoll tests see a frozen ped standing): airborne (in the
-    // air: knocked up, flung), down (on the ground: flopped, getting up). Cleared by releasePed.
-    virtual void pedBotState(int, bool, bool) { throw std::logic_error("this World has no peds"); }
+    // air), its reaction's WAMTarget state bits (WorldPed::botFlags). Cleared by releasePed.
+    virtual void pedBotState(int, bool, uint32_t) { throw std::logic_error("this World has no peds"); }
     // A released ped's AI fights the player (an MSM2 attack response).
     virtual void pedFight(int) { throw std::logic_error("this World has no peds"); }
     // Volumes whose XZ disc intersects the disc (center, radius): static records plus vehicle boxes.

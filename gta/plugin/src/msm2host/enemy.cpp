@@ -219,6 +219,14 @@ struct HostEnemies::ReactWorldOf final : msm2::bot::ReactWorld {
 // state, the height off the ground, the WAMTarget flags and pose (0x4ca7f0), the run flags (+0x8d4: bit 0 / 1 as the
 // recorded hunters', bit 2 the impact run). Left 0: movement / move phase, combo names and tags, angles, the hit and
 // special histories, the meters.
+// The WAMTarget state bits of a reacting bot as the hunters' carry them in the takes' react contexts (+0x4d8):
+// 0x8 launched into the air (0x240808 in a knock up), 0x40 hit reacting on the ground (0x243040).
+uint32_t HostEnemies::BotTargetFlags(const Bot& b) {
+    if (b.phase == Bot::Phase::KnockUp) return 0x8;
+    if (b.phase == Bot::Phase::Synced || b.phase == Bot::Phase::HitReact) return b.airborne ? 0x8 : 0x40;
+    return 0;
+}
+
 void HostEnemies::context(msm2::bot::ReactContext& c, const Bot& b, const EnemyHero& hero, bool impact) const {
     using C = msm2::bot::ReactContext;
     std::memset(c.b, 0, sizeof c.b);
@@ -242,7 +250,7 @@ void HostEnemies::context(msm2::bot::ReactContext& c, const Bot& b, const EnemyH
     WorldPed wp;
     wp.inAir = b.airborne;
     wp.heightAbove = height;
-    wp.ragdoll = false;
+    wp.botFlags = BotTargetFlags(b);
     const uint32_t tf = PedTargetFlags(wp);
     c.at<uint32_t>(C::kTargetFlags) = tf;
     // 0x4ca7f0: 3 in the air, 2 down, else 1 when the damager is more than acos(0.1305) behind the bot's facing, 0.
@@ -639,7 +647,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             b.sink->setTimes(phases);
         }
         w.placePed(b.ped, b.world);
-        w.pedBotState(b.ped, b.airborne, false);
+        w.pedBotState(b.ped, b.airborne, BotTargetFlags(b));
         ++it;
     }
 }

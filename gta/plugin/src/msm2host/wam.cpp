@@ -91,7 +91,7 @@ wt::Range rangeAt(const std::vector<uint8_t>& c, size_t off) {
 }  // namespace
 
 uint32_t PedTargetFlags(const WorldPed& p) {
-    uint32_t f = 0x40000 | 0x200000;
+    uint32_t f = 0x40000 | 0x200000 | p.botFlags;
     if (p.inAir) {
         f |= 0x800;
         if (p.heightAbove <= 1.0f) f |= 0x1000;
