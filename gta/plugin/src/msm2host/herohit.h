@@ -53,6 +53,10 @@ private:
     int health_ = 0;
     std::unordered_map<int, GVec> carVel_;  // nearby vehicles' velocity last frame
     std::unordered_map<int, bool> carTouch_;  // vehicles in contact last frame (one hit per contact)
+    // The last explosion within kExplosionReach and the frames since GTA last listed it: a blast is listed for one or
+    // two frames (IS_EXPLOSION_IN_AREA, gta5 10-06), its damage can land after that.
+    GVec boomAt_{};
+    int boomAge_ = -1;  // -1: none within kBoomFrames
 };
 
 }  // namespace msm2host

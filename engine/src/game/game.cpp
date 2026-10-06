@@ -319,6 +319,23 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, double inputDt, co
     if (i.active) {
         {
             mh::GameMxcsr game;
+            // TSE_HITS_EVERY=N: a GTA hit every N frames through Traversal::hit (the hit-reaction sweep of
+            // freeplay_fuzz --hits): in turn a sniper bullet (Knockdown), a punch (Knockback), an explosion (Knockdown
+            // with a HitDirection) and a pistol bullet (Twitch), the attacker 10 m from the hero.
+            static const int hitsEvery = std::getenv("TSE_HITS_EVERY") ? std::atoi(std::getenv("TSE_HITS_EVERY")) : 0;
+            if (hitsEvery > 0 && frame % uint32_t(hitsEvery) == 0) {
+                const int k = int(frame / uint32_t(hitsEvery)) % 4;
+                mh::HeroHit h;
+                h.amount = 20.0f;
+                h.attacker = k != 2;
+                h.attackerPos = {i.state.pos.x + 10.0f * std::cos(0.7f * float(frame)), i.state.pos.y,
+                                 i.state.pos.z + 10.0f * std::sin(0.7f * float(frame))};
+                if (k == 0) h.type = h.category = 2, h.knockback = 5, h.knockbackAmount = 15.0f;
+                if (k == 1) h.type = h.category = 1, h.knockback = 3, h.knockbackAmount = -1.0f;
+                if (k == 2) h.type = h.category = 4, h.knockback = 5, h.knockbackAmount = 35.0f, h.hitDirection = {0.6f, 0.0f, 0.8f};
+                if (k == 3) h.type = h.category = 2, h.knockback = 1, h.knockbackAmount = 15.0f;
+                i.trav->hit(h);
+            }
             try {
                 i.o = i.trav->step(dt, inputDt, pad, i.state, i.world);
             } catch (const mh::WaterEntry& w) {

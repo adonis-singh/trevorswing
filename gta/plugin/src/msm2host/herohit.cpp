@@ -16,6 +16,7 @@ constexpr float kAttackerReach = 150.0f;  // m: peds farther than this are not a
 constexpr float kCarReach = 20.0f;        // m: vehicles tracked for contacts
 constexpr float kCarContact = 0.45f;      // m between the ped's position and the vehicle's model box
 constexpr float kCarClosingMin = 2.0f;    // m/s: slower contacts are pushes, not hits (GTA's 3.6 m/s hit did nothing)
+constexpr int kBoomFrames = 20;  // frames after an explosion its damage still counts as the explosion's
 constexpr float kExplosionReach = 30.0f;  // m: the box the explosion's centre is searched in
 
 GVec sub(GVec a, GVec b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
@@ -123,6 +124,7 @@ void HeroHits::reset(int ped) {
     WEAPON::CLEAR_PED_LAST_WEAPON_DAMAGE(ped);
     carVel_.clear();
     carTouch_.clear();
+    boomAge_ = -1;
 }
 
 std::optional<GtaHit> HeroHits::frame(int ped, const GtaWorld& world) {
@@ -155,6 +157,11 @@ std::optional<GtaHit> HeroHits::frame(int ped, const GtaWorld& world) {
         if (car->amount > 0) PED::APPLY_DAMAGE_TO_PED(ped, car->amount, false, 0, kWeaponRammedByCar);
     }
 
+    {
+        GVec p;
+        if (explosionCenter(at, &p)) boomAt_ = p, boomAge_ = 0;
+        else if (boomAge_ >= 0 && ++boomAge_ > kBoomFrames) boomAge_ = -1;
+    }
     const int health = ENTITY::GET_ENTITY_HEALTH(ped) + PED::GET_PED_ARMOUR(ped);
     const int lost = health_ - health;
     health_ = health;
@@ -170,10 +177,10 @@ std::optional<GtaHit> HeroHits::frame(int ped, const GtaWorld& world) {
 
     GtaHit hit;
     hit.amount = lost;
-    // An explosion within kExplosionReach this frame makes the loss an explosion's: ADD_EXPLOSION's blasts damage the
-    // ped without a weapon GTA reports (HAS_PED_BEEN_DAMAGED_BY_WEAPON(WEAPON_EXPLOSION) false; gta5b 10-06).
-    GVec boomAt{};
-    const bool boom = explosionCenter(at, &boomAt);
+    // An explosion within kExplosionReach in the last kBoomFrames frames makes the loss an explosion's: ADD_EXPLOSION's
+    // blasts damage the ped without a weapon GTA reports (HAS_PED_BEEN_DAMAGED_BY_WEAPON(WEAPON_EXPLOSION) false).
+    const bool boom = boomAge_ >= 0;
+    const GVec boomAt = boomAt_;
     if (WEAPON::HAS_PED_BEEN_DAMAGED_BY_WEAPON(ped, 0, 1)) hit.kind = GtaHit::Kind::Melee;
     else if (boom || WEAPON::HAS_PED_BEEN_DAMAGED_BY_WEAPON(ped, kWeaponExplosion, 0)) hit.kind = GtaHit::Kind::Explosion;
     else if (WEAPON::HAS_PED_BEEN_DAMAGED_BY_WEAPON(ped, kWeaponFire, 0)) hit.kind = GtaHit::Kind::Fire;
