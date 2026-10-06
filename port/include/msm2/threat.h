@@ -37,6 +37,7 @@ struct ThreatMessage {
   float f9, f10;
   uint64_t p11, p12;
   bool twelve;  // 0x2a3eba0 (no f10)
+  bool nullPayload = false;  // the payload pointer is null (payload unused)
 };
 
 // The engine calls of the attack functions, one per native callee.
@@ -146,5 +147,76 @@ void ThreatActivate(DodgeManager& m, size_t rec, ThreatEnv& env);
 void ThreatClear(DodgeManager& m, size_t rec, ThreatEnv& env);
 // 0x108a780: the "attack registered" message's withdrawal (+0x8c bit 12).
 void ThreatWithdraw(DodgeManager& m, size_t rec, ThreatEnv& env);
+
+}  // namespace msm2::state
+
+namespace msm2::state {
+
+// The calls of the attack window update 0x108b1f0 beyond ThreatEnv's.
+struct ThreatWindowEnv : ThreatEnv {
+  virtual uint32_t Frame() = 0;          // global 0xc10e6f4
+  virtual uint64_t Tracker() = 0;        // cache +0x138
+  virtual const uint8_t* Config() = 0;   // 0x107db10(cache +0x80): HeroDodgeConfig
+  virtual Vec3 HeroPosition() = 0;       // 0x29ba760(manager)
+  virtual float ActorTimeStep() = 0;     // 0x28a5370(actor)
+  virtual uint32_t DifficultyIndex() = 0;  // 0x3603cd0 / 0xbea9f0 (0x1086c20's)
+  virtual void PickReaction(uint32_t index) = 0;  // 0x108c9c0(manager, index)
+  virtual uint64_t FindHandleObject(uint32_t handle) = 0;  // 0x29bd7b0
+  virtual uint32_t HandleGet(uint64_t object) = 0;  // Handle_Get 0x28d2480(object +0x70, &out, 0)
+  virtual uint64_t EntityLookup(uint32_t handle) = 0;  // 0x28b6720(0xba9da60, handle)
+  virtual float ActorValue(uint64_t actor, uint64_t entity, uint32_t hash) = 0;  // 0x3257870
+  virtual float LayerTime(uint64_t object) = 0;  // 0x28cc750(object, 0)
+  virtual Vec3 AttackerPosition(uint64_t actor) = 0;  // 0x378800(actor)
+  virtual int32_t DebugMode() = 0;       // global 0xb220430
+  virtual bool DebugNoPenalty() = 0;     // global 0xb220423
+  virtual float ParryPenalty(const uint8_t* config, uint32_t index) = 0;  // 0x1f1d300(config +0x11a0, index) +8
+  virtual void SlowMoHint(size_t rec) = 0;  // 0x108ac60(manager, record)
+  virtual void SetTargetBits(uint64_t actor, uint32_t bits) = 0;  // 0xf6c690
+  virtual void TrackAttacker(uint64_t tracker, uint64_t actor) = 0;  // 0x10e1450
+  virtual uint64_t SpiderSense() = 0;    // cache +0x198
+  virtual void ImminentOn(uint64_t sense) = 0;   // 0x10f5110
+  virtual void ImminentOff(uint64_t sense) = 0;  // 0x10f4c10
+  // 0x10f53e0 (inline store): sense +0x3a8 = time to the nearest perfect window, +0x3ac = in one.
+  virtual void SenseWindow(uint64_t sense, uint8_t inWindow, float lead) = 0;
+};
+// 0x108b1f0(manager, force): the attack windows of every record (dodge, perfect, parry, impact), the summary flags
+// +0x1d96..+0x1d98, the attacker and summary messages, the records' removal.
+void ThreatWindows(DodgeManager& m, bool force, ThreatWindowEnv& env);
+
+}  // namespace msm2::state
+
+namespace msm2::state {
+
+// The calls of the spider sense pass 0x108ceb0 beyond ThreatWindowEnv's.
+struct ThreatSenseEnv : ThreatWindowEnv {
+  virtual bool HeroIsLocal() = 0;          // 0x28a5b60(actor)
+  virtual uint64_t Camera() = 0;           // 0x2c9faa0(-2)
+  virtual bool HeroHasComponent() = 0;     // the hero's 0xb8786c0 component
+  virtual bool WebStateBusy() = 0;         // 0x1137b90(cache +0xb8) vf14(10)
+  virtual uint32_t ZipFrame() = 0;         // cache +0xb8 -> +0xb64 (frame of the last web zip?)
+  virtual uint32_t Frame708() = 0;         // global 0xc10e708
+  virtual const float* ActorTransform(uint64_t actor) = 0;  // [actor] (null: none)
+  virtual bool SphereVisible(uint64_t camera, const float* sphere, float margin) = 0;  // 0x2c6e280
+  virtual bool RangedWarnings() = 0;       // global 0x99e772a
+  virtual bool SenseNeedsUnparryable() = 0;  // global 0x99e7728
+  virtual bool SenseDisabled() = 0;        // global 0xb220421
+  virtual void SenseAdd(uint64_t sense, uint32_t handle) = 0;      // 0x10f50a0
+  virtual void SenseRelease(uint64_t sense, uint32_t handle) = 0;  // 0x10f4b90
+  // 0x29bd7b0(record +0x1c) / 0xa24a30(attacker, 0), 0xa24b30 +0x82 (SpiderSenseUsesWeaponActor), 0xab9c90 and
+  // 0x28a42c0(SpiderSenseRangedWarning 0xae8b670): the ranged warning effect on the attacker (or its weapon actor);
+  // returns its handle.
+  virtual uint32_t CreateRangedWarning(uint64_t attacker, uint32_t weapon, float leadTime, float perfect,
+                                       uint32_t warningId) = 0;
+  virtual void HitReactNotify(uint64_t component) = 0;  // 0x3efba0 (attacker's 0xad6ec60 component)
+  virtual void AttackerReact(size_t rec) = 0;           // 0x1085010(manager, record)
+  virtual void TimeScaleClear() = 0;                    // 0x2db0240(0x9f97420, 3, 0)
+  virtual void TimeScaleSet(float scale, float time) = 0;  // 0x2db0240(.., 3, 1) and 0x2db0190(.., 3, scale, time, 0, 0)
+};
+// 0x108a650: the "attack registered" message to the attacker (+0x8c bit 12).
+void ThreatRegisterMessage(DodgeManager& m, size_t rec, ThreatEnv& env);
+// 0x108ceb0 (and the same block inline at the end of 0x108dde0): per record, whether the attack counts for the spider
+// sense (record +0x8c bit 25, HeroSpiderSenseManager +0x38c), the ranged warning effect (bit 19), the registered
+// message (bit 12); the dodge time scale.
+void ThreatSense(DodgeManager& m, ThreatSenseEnv& env);
 
 }  // namespace msm2::state
