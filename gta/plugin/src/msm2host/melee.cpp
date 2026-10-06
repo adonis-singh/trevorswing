@@ -59,6 +59,10 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     const st::MeleeData* data = nullptr;
     // The host manager (STAND-IN): its handle and the hits it holds for the impact.
     uint32_t manager = 0;
+    // The host manager's facing: toward the target when the manager starts (the hero's heading closer than 0.3 m or
+    // without a target), kept for the clip as MSM2's anchor solve keeps the hero's orientation to its guest.
+    Vec3 managerFace{0.0f, 0.0f, 1.0f};
+    bool managerFaceSet = false;
     std::vector<WamHit> pending;
     float hitTime = 0.0f;
     st::MeleeMoveAnim anim{};
@@ -187,6 +191,7 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     uint32_t AddManager(const ManagerDesc&) override {
         g().SetTag(0x93c5124a, 0x7ad14d6d);
         manager = kManagerHandle;
+        managerFaceSet = false;
         return manager;
     }
     uint32_t AnchorModifierType() override {
@@ -275,11 +280,16 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
         };
         *disp = toWorld(root.t);
         const Vec3 hero = row(f->hero, 3);
-        *face = s.heading;
-        if (!HasTargetObject()) return;
-        const Vec3 t = targetPos();
-        const float fx = t.x - hero.x, fz = t.z - hero.z, fl = std::sqrt(fx * fx + fz * fz);
-        if (fl > 1e-4f) *face = {fx / fl, 0.0f, fz / fl};
+        const bool target = HasTargetObject();
+        const Vec3 t = target ? targetPos() : hero;
+        if (!managerFaceSet) {
+            managerFace = s.heading;
+            const float fx = t.x - hero.x, fz = t.z - hero.z, fl = std::sqrt(fx * fx + fz * fz);
+            if (target && fl > 0.3f) managerFace = {fx / fl, 0.0f, fz / fl};
+            managerFaceSet = true;
+        }
+        *face = managerFace;
+        if (!target) return;
         const float t1 = c.Time(), t0 = c.prevPhase * c.duration, ti = s.window430;
         if (!(ti > t0)) return;
         // Where the clip alone leaves the hero at the impact, and the point kContactDistance from the target on the

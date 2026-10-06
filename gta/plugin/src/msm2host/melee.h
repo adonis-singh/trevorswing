@@ -10,7 +10,7 @@
 //   hero's motion from its anchor solve 0x36a25d0, which needs the guests' clips (the bots' synced reactions). The host
 //   has no guest clips: its manager is a handle whose motion is the hero clip's frame root motion in the attack's
 //   heading basis plus a horizontal warp that brings the hero to kContactDistance from the target at the clip's
-//   impact time, facing the target; it is aligned from the start (no guest waits), and it sets the hero graph's
+//   impact time, facing the target as it was when the clip started; it is aligned from the start (no guest waits), and it sets the hero graph's
 //   participant tag 0x93c5124a = 0x7ad14d6d (0x369ee00, entry 0 the host) so the hero class picks its host variety.
 // - The bots' synced reaction: MSM2 sends the move start's damage packet (0x10b87a0) to each guest's HitReactGame,
 //   whose synced reaction applies it. A GTA ped gets that packet (HostWam::takeStartHits) as World::hitPed at the
