@@ -5,11 +5,11 @@ namespace msm2::state {
 
 bool WamPickerActive(const WamPicker& p) { return p.move != 0; }
 
-const float* WamPickerLockOn(const WamPicker& p) { return p.lockTarget != 0 ? &p.lockTime : nullptr; }
+const float* WamPickerLockOn(const WamPicker& p) { return p.lock.move != 0 ? &p.lock.time : nullptr; }
 
 void WamPickerWindow(WamPicker& p, const TransitionWindow& w, bool follow) {
   p.window = w;
-  if (p.lockFollow || follow) p.lockTime = w.start[1];
+  if (p.lock.follow || follow) p.lock.time = w.start[1];
 }
 
 }  // namespace msm2::state

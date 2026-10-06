@@ -9,3 +9,11 @@ add_executable(wam_graph_replay graph_replay.cpp)
 target_link_libraries(wam_graph_replay PRIVATE msm2port tsrec)
 add_test(NAME wam_graph_replay COMMAND wam_graph_replay ${TS_RECORDINGS_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/sessions.txt
          ${CMAKE_SOURCE_DIR}/data/gta/tuning/wam_peter.twam)
+
+# Oracle tests of the attack picker (port/wam/picker.cpp, moves.cpp) against Spider-Man2.exe: random states, scripted
+# engine answers, the original's engine calls stubbed into the same script.
+add_executable(wam_picker_oracle picker_oracle.cpp)
+target_link_libraries(wam_picker_oracle PRIVATE msm2port tsrec swingoracle)
+foreach(mode update small qsort)
+  add_test(NAME wam_picker_oracle_${mode} COMMAND wam_picker_oracle ${mode})
+endforeach()
