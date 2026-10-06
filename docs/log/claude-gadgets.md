@@ -8,13 +8,18 @@ abilities as MSM2 runs them, against GTA peds.
 
 (kept current at the end of each entry)
 
-In: the air web strike (Y in the air with an enemy ped in front of the camera within 16 m): HeroStateWebLineFire,
-HeroStateTraversalStrikeFlight, TM +0x4f8 into the WAM's TraversalStrikeGround move (HeroStateMeleeSynced), on GTA
-peds, verified in GTA (session strike20). Videos: Mac ~/Desktop/trevorswing-videos/gadgets/gta_air_webstrike.mp4,
-sbs_air_webstrike.mp4 (MSM2 dev/gadgets-2 left). STAND-INs (gta/plugin/src/msm2host/webstrike.h): the ranged target
-(HeroRangedTargetCollider not ported), the flight's motion (plan speeds, not the clip's root motion), the line's far
-end on a ped. Next: the ground web strike (HeroStateWebRushToMelee motion), web yank, the webbed state on peds,
-gadgets, abilities, the focus bar, docs/menu.md for the controls.
+In (main be025f528): the web strike from the air and the ground (Y): HeroStateWebLineFire -> HeroStateTraversalStrikeFlight
+(or HeroStateWebRushToMelee) -> HeroStateMeleeSynced on GTA peds; the flight moves with MSM2's rush motion; the line's
+far end sits on the ped's bounds centre and follows it. Videos: Mac ~/Desktop/trevorswing-videos/gadgets/.
+STAND-INs left: HeroRangedTargetCollider / Processor (target pick, ~17 KB: 0x10d1ce0 / 0x10d1e90 / 0x10d83b0 batches);
+the strike cameras (FollowController mode 0xb module 0xf798d0 / 0xf79c10 and the target focus 0xf79810 are not ported:
+the camera chases the flight).
+Next: the RB web shooter. MSM2's path: every state's TM +0x688 0x112d0b0 (HeroWeaponManagerLocal [cache+0xd8],
+Weapon::WeaponManagerBase) -> TM +0x690 HeroStateStationaryFire / +0x698 HeroStateAirFire, the weapon state machine
+(HeroWeaponStateIdleReady / Firing / Cinematic), WeaponWebShooter (WeaponBase, 137 vfuncs) and ShotWebShooter /
+ShotMotionWebShooter (ShotBase). Coverage take dev/gadgets-weap1 (754 count hooks, data/scratch/claude-gadgets/
+take/weapons.spec; 566 called, bots' weapons included): data/scratch/claude-gadgets/weap1_calls.txt.
+The MSM2 ground take dev/gadgets-ground1 has no strike (Peter faced a wall).
 
 ## 10-06 18:20 Recon: MSM2's bindings, the save's kit, the entry points
 
