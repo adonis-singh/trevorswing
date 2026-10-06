@@ -55,6 +55,9 @@ struct DodgeConfig {
   // +0x128 JumpOffYankData PeakRelativeInputStart / End / TransitionTime (defaults vf10 0x1f1f0c0: -1, 0.1, 0):
   // 0x1086c10's +0x128, the JumpDodge driver's +0x3c8.
   Vec3 jumpOffYank;
+  // +0x64 DodgeIntoWallGraspMaxAngle (HeroDodgeConfig defaults 0x1f1e2f0: 60; HTM vf207 0x112cac0 takes EngineCos of the
+  // stored value, radians).
+  float wallGraspMaxAngle;
   const DodgeEntry& entry(int32_t type) const;
   static uint32_t entryClass(int32_t type);
 };
