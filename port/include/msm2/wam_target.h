@@ -49,6 +49,7 @@ struct MeleeConfig {
   Range airToGround;    // +0x80 AirToGroundMeleeRange
   Range swingKick;      // +0xf8 SwingKickMeleeRange
   Range perch;          // +0x1c0 PerchMeleeRange
+  Range vault;          // +0x120 VaultMeleeRange (the vault pick 0xfada70)
   // InputAccuracy (HeroMeleeInputAccuracyData at +0x718).
   float distNear;       // +0x720 DistForNearAccuracy
   float distFar;        // +0x724 DistForFarAccuracy
@@ -94,7 +95,8 @@ struct Picker {
   uint32_t aimMode;     // +0x318c 1 forward, 2/3 move direction, 4 the direction +0x3194, 5 the actor +0x3190
   uint32_t aimActor;    // +0x3190 handle
   Vec3 aimDir;          // +0x3194
-  uint8_t pad31a0[8];
+  uint8_t vaultRan;     // +0x31a0 set by 0xfada70
+  uint8_t pad31a1[7];
 };
 static_assert(offsetof(Picker, stickDir) == 0x5c && offsetof(Picker, flags) == 0x68 &&
               offsetof(Picker, excluded) == 0x6c && offsetof(Picker, slots) == 0x70 &&
@@ -142,6 +144,7 @@ struct TargetInfo {
   uint32_t wamFlags;           // +0x108 | +0x10c (WAMTargetStateFlags)
   float nearGroundHeight;      // its WAMTargetPrius DefaultNearGroundHeight (+0xb8)
   uint32_t subLocations;       // 0xfdd920: 0 unless +0x11e, then the prius SubLocations count
+  uint64_t graph;              // its WAMTargetPrius +0x14 (0xfddd50, the target's WAM graph)
   bool hasGroundProvider;      // the component of handle +0x70 (its vf 0x58 answers GroundProvider)
   bool hasWtMover;             // the MoverStandard of handle +0x5c
   float wtMoverHeight;         // its +0x6e0
@@ -202,7 +205,41 @@ struct World {
   virtual Vec3 MoveDirection() = 0;
   // 0xf31670(hero, dir, &1.0f, 1, 0.7f, 0, 0): HeroTraversalTracker's adjustment of the attack direction.
   virtual void TraversalAdjust(Vec3* dir) = 0;
+  // HeroRangedTargetProcessor (cache +0x138) 0x10dd760(proc, out, 0x80): its target handles (the vault pick's).
+  virtual uint32_t RangedTargets(uint32_t* out, uint32_t max) = 0;
 };
+
+// 0xfddd50(wt, &out): the WAMTarget's graph, its prius +0x14 (a hunter's is 0; some bot types have one).
+inline uint64_t TargetGraph(const TargetInfo& t) { return t.graph; }
+
+// The target lists the WAM graph reads (ctx +0xcc / +0xd8 / +0xe4, 0xfc9770 / 0xfca810): from the result slot of
+// `id` (generation id >> 4, at least two entries, a best one), the best entry's handle then a partner entry's are
+// appended while the list holds fewer than 2. Partners: another handle whose score is not below 0 (a NaN score
+// counts). Each returns whether a partner was found (the list is unchanged otherwise).
+struct TargetList {
+  uint32_t handles[2];
+  int32_t count;
+};
+// 0xfb2930: the partner whose distance from the hero is closest to the best one's (|d - d0| / 6) and whose direction
+// from the hero is closest to the best one's on the hero's horizontal plane: 0.4 * (1 - dist term) + 0.6 * dir term.
+bool TargetList1(const Picker& p, uint32_t id, TargetList& out, World& w);
+// 0xfb3600: a partner at about the best one's XZ distance (within 1.5 m), within 2 m of it, roughly across the line
+// from the hero (|cos| <= 0.5).
+bool TargetList2(const Picker& p, uint32_t id, TargetList& out, World& w);
+// 0xfb31c0: a partner such that the hero stands between the two (projection 0..1 on the segment, off it by at most a
+// band that is widest at the middle).
+bool TargetList3(const Picker& p, uint32_t id, TargetList& out, World& w);
+
+// 0xfada70, run by the attack picker's update: the vault target of HeroFreeRunTargeting from the ranged targets
+// (VaultMeleeRange, flags 0x205), sets +0x31a0. With a pick, HeroFreeRunTargeting gets the handle (0x10a42c0); with
+// none (and with no candidates, when no ring slot is opened) the stick direction, or the hero forward without input
+// (0x10a42a0).
+struct VaultResult {
+  bool hasTarget;
+  uint32_t handle;
+  Vec3 dir;
+};
+VaultResult VaultPick(Picker& p, const MeleeConfig& c, World& w);
 
 // 0xfb7c80, run by the attack picker's update: bit 0 = the stick magnitude (0x1136cb0 of cache +0xb8) > 0,
 // stickDir = its world direction (0x1136c70).

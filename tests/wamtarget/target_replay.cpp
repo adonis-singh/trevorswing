@@ -220,6 +220,7 @@ struct ReplayWorld : World {
     if (!move) Missing("the move direction");
     return *move;
   }
+  uint32_t RangedTargets(uint32_t*, uint32_t) override { Missing("the ranged targets"); }
   void TraversalAdjust(Vec3* dir) override {
     if (travNext >= trav.size()) Missing("the traversal adjustment");
     auto& [in, out] = trav[travNext++];

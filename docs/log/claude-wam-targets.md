@@ -33,3 +33,13 @@ Workstream: the target side of the WAM attack pick (HeroWAMTargetPicker, 0xfc832
   MSM2 leaves the filter's +0xc4 (ground reach switch) uninitialized in these selections: the port takes 0.
 - Picker +0x5c / +0x68 bit 0 are written every frame by 0xfb7c80 (the attack picker update 0xfcb280): UpdateStick.
 - Mutants (data/scratch/claude-wam-targets/mutate.py): 17 of 18 caught, the survivor equivalent.
+
+## 10-06 07:30 Target lists, graph, vault pick; hunter values (for claude-wam)
+
+- Ported 0xfb2930 / 0xfb3600 / 0xfb31c0 (TargetList1/2/3), 0xfddd50 (TargetGraph = TargetInfo::graph) and the vault
+  pick 0xfada70 (VaultPick, World::RangedTargets, MeleeConfig::vault). wamtarget_oracle seeds 1-6: 6,000,000 cases,
+  0 mismatches. Mutants: 24 of 26 caught at 100k cases; the unrolled max order of 0xfb2930 (MSM2's loop is unrolled
+  by 4 and those blocks take max(|z|, |y|)) is caught by seed 4 at 1M (a NaN z with x = 0), the aim-actor one is
+  equivalent.
+- dev/wamtgt-4 (tg.spec): the lists, 0xfbe9c0 and 0x69a3d0 were never called; the values MSM2's hunters answer are in
+  docs/re/wam-targets.md (scripts values*.py in scratch).
