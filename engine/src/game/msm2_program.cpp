@@ -98,6 +98,11 @@ struct Msm2Program::Impl {
         // the platform's Steam boundary (win32_steam.cpp); open with the coordinator.
         for(uint32_t rva:{0x2a6b420u,0x2dba720u,0x372330u,0x43a4f00u,0x43a5fb0u,0x450d730u,0x450d9f0u})
             win->setHook(rva,[rva](Win32Call& c) {
+                // The distribution platform query 372330 at d10dd1 (d10d70, reached in the loading mode through d1becf):
+                // answered without running it, with the shipped game's answer 1 (Steam; 2dba720's esi). The site only
+                // tests the answer for 2, so 1 and the static stub's 0 give the same flag (+219).
+                uint64_t ret;std::memcpy(&ret,reinterpret_cast<const void*>(c.entryRsp),8);
+                if(rva==0x372330u&&ret==c.win.moduleBase()+0xd10dd6) {c.ret(1);return;}
                 char b[96];std::snprintf(b,sizeof b,"MSM2 program: %x is reached; it is never run (scope decision)",rva);
                 throw std::runtime_error(b+(", call chain "+c.win.callChain(c.entryRsp)));
             });

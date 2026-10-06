@@ -151,6 +151,22 @@ void RegisterWin32Handlers(std::map<std::string,Win32Handler>& h) {
         parts.tm_hour=Rd<uint16_t>(s+8);parts.tm_min=Rd<uint16_t>(s+10);parts.tm_sec=Rd<uint16_t>(s+12);
         const int64_t t=int64_t(timegm(&parts));
         Wr<uint64_t>(c.arg(1),uint64_t(t)*10000000ull+Rd<uint16_t>(s+14)*10000ull+116444736000000000ull);c.ret(1);});
+    // FileTimeToDosDateTime(ft, fatdate, fattime) as kernel32's: RtlTimeToTimeFields, before 1980
+    // ERROR_INVALID_PARAMETER, either output null ERROR_INVALID_PARAMETER.
+    K("FileTimeToDosDateTime",[](Call& c){
+        if(!c.arg(1)||!c.arg(2)) {SetError(c,87);c.ret(0);return;}
+        const int64_t t=Rd<int64_t>(c.arg(0));
+        if(t<0)throw std::runtime_error("MSM2 program: FileTimeToDosDateTime of a negative time");
+        const int64_t days=t/864000000000ll,rest=t%864000000000ll;
+        const int64_t z=days+584694;
+        const int64_t era=z/146097,doe=z-era*146097,yoe=(doe-doe/1460+doe/36524-doe/146096)/365;
+        const int64_t doy=doe-(365*yoe+yoe/4-yoe/100),mp=(5*doy+2)/153,day=doy-(153*mp+2)/5+1,month=mp<10?mp+3:mp-9;
+        const int64_t year=yoe+era*400+(month<=2);
+        if(year<1980) {SetError(c,87);c.ret(0);return;}
+        const int64_t hour=rest/36000000000ll,minute=rest/600000000ll%60,second=rest/10000000ll%60;
+        Wr<uint16_t>(c.arg(2),uint16_t((hour<<11)+(minute<<5)+second/2));
+        Wr<uint16_t>(c.arg(1),uint16_t(((year-1980)<<9)+(month<<5)+day));
+        c.ret(1);});
     K("Sleep",[](Call& c){const uint32_t ms=uint32_t(c.arg(0));if(ms)std::this_thread::sleep_for(std::chrono::milliseconds(ms));else std::this_thread::yield();});
     K("SleepEx",[](Call& c){const uint32_t ms=uint32_t(c.arg(0));if(ms)std::this_thread::sleep_for(std::chrono::milliseconds(ms));else std::this_thread::yield();c.ret(0);});
 

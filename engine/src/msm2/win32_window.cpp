@@ -1087,6 +1087,12 @@ void RegisterWin32Window(std::map<std::string,Win32Handler>& h) {
         const Rect r=ClientRect(c.arg(0));
         const uint64_t p=c.arg(1);
         Wr<int32_t>(p,Rd<int32_t>(p)-r.left);Wr<int32_t>(p+4,Rd<int32_t>(p+4)-r.top);c.ret(1);});
+    // ClientToScreen as win32u's client_to_screen: the inverse offset.
+    U("ClientToScreen",[](Win32Call& c){
+        if(!c.arg(0)) {c.win.setLastError(1400);c.ret(0);return;}
+        const Rect r=ClientRect(c.arg(0));
+        const uint64_t p=c.arg(1);
+        Wr<int32_t>(p,Rd<int32_t>(p)+r.left);Wr<int32_t>(p+4,Rd<int32_t>(p+4)+r.top);c.ret(1);});
     U("PhysicalToLogicalPoint",[](Win32Call& c){c.ret(1);});  // user32's sysparams.c: TRUE, the point unchanged
     U("ClipCursor",[](Win32Call& c){
         const uint64_t r=c.arg(0);

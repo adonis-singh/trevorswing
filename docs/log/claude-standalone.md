@@ -1244,3 +1244,60 @@ job pool lost job completions at 2c72b70 `lock xadd [rbx+0x9c]` and hung).
   callback already bound") fail the same way in the claude-dodges, claude-worldq and claude-bones builds.
 - For owners: new translations get the atomic forms from lift.py; a translation regenerated from an old command
   picks them up with no further change.
+
+## 2026-10-06 11:00 Object reads, loading to Gameplay, the save folder, audio period and device order
+
+DirectStorage object reads (Msm2IoSystem::readObject; hooks 32265b0 -> 3228310 kind 2, 32265c0 -> 3228320 kind 3):
+- Nixxes' worker 32284d0 decides per request (32281a0's record: +8 file, +10 offset, +18 bytes, +20 resource, +28
+  subresource, +2c box, +48 kind): a raw file goes to one DirectStorage request (322d040); a DSAR read goes direct
+  (322cb40's first branch, compression byte from the block type: GDeflate 1, LZ4 the custom 0x81) only when it is
+  exactly one whole block and GetCopyableFootprints of that one subresource totals at most the bytes; otherwise its
+  blocks are staged in memory and the completion thread (322b4xx) hands them to the upload callback at system+0x108,
+  whose only value is Nixxes' own 322d440 (3226700, its setter, has no caller).
+- Direct = DSTORAGE_REQUEST_DESTINATION_TEXTURE_REGION (kind 2) / MULTIPLE_SUBRESOURCES (kind 3): the data is the
+  GetCopyableFootprints layout of the subresource (kind 2) or of it and every later one (kind 3), copied with
+  CopyTextureRegion per subresource (DirectStorage DeveloperGuidance.md). A kind 2 box that is not the whole
+  subresource stops (not seen). Staged = 322d440: the subresource's footprint filled from tightly packed rows (row
+  pitch = width in elements or 4x4 blocks times its element-bytes table at 322d9c8/322d9ac, decoded), copied whole,
+  the box unused.
+- The bytes: the IO system decodes the blocks on the CPU (msm2::assets::DecodeDsarBlock, GDeflate and LZ4, the
+  decoders the DSAR sweep checked against the exe's own) and copies them into the program's texture on a copy
+  queue of the program's own D3D12 device (the passthrough object unwrapped, d3d12::MsAbiUnwrap), waiting for the
+  copy before the request completes (a later signal follows it, as a DirectStorage fence).
+- Fixed on the way: a read's status gets the byte count on completion (32284d0 writes [record+0x50] = bytes), not 0.
+- Run: Boot -> Lobby 2 -> Loading 3 -> Gameplay 4 (the title screen's lobby world) at frame 971; loading finishes.
+- Not checked yet: the native capture of the destination resources. The textures live in GPU memory, so the shipped
+  game's bytes need a GPU readback inside the native process (the hook DLL: copy the request's subresources to a
+  readback buffer some frames after the request, write them out with the request's file/offset/bytes/subresource/box).
+  The hook DLL has one writer (msm2-harness); this needs that handoff.
+
+Also on the loading path:
+- 372330 (the distribution platform query, never run) is reached from d10dd1 (d10d70, from the loading mode through
+  d1becf). Answered at that call site only, without running it: 1 (Steam, the answer 2dba720 takes natively); the
+  site only tests the answer for 2, so 0 and 1 give the same flag. Any other caller still stops.
+- ClientToScreen (win32u's client_to_screen); FindFirstFileW / FindNextFileW / FindClose as kernelbase
+  FindFirstFileExW over ntdll's NtQueryDirectoryFile (mask fix-up, wildcard matching, generated 8.3 names, "." and
+  ".." first and the rest sorted case-insensitively, get_file_info's attributes/times/size, ERROR_FILE_NOT_FOUND /
+  ERROR_NO_MORE_FILES); FileTimeToDosDateTime (kernel32's).
+
+prefs-autosave.save "missing" (and every save slot):
+- The save folder is Documents\Marvel's Spider-Man 2\<id> only when the Steam user context exists: 2ce1e40 (save
+  lookup) -> 372700 reads ISteamUser through SteamInternal_ContextInit(991c028) and GetSteamID; with no context the
+  id is missing and the save system looks nowhere (no file access at all).
+- The contexts were empty because SteamAPI_Init is only called by WinMain's Steam backend startup, which the Game
+  leaves out. With the contexts filled (as after SteamAPI_Init in the user's launch), the save folder is found and
+  listed, and the analytics event builder (30ce650: "event_type", "steam:%s", POST "events"; frame step from
+  2a2c72b) calls ISteamApps::GetAppOwner (slot 20, 372690 from 30ce7a6) - an ownership query, a fatal stop by the
+  rules. So the contexts stay empty for now. DECISION NEEDED (see the report).
+- The native folder id 76561200107749375 = 0x0110000100000000 + 0x7fffffff: RUNE reads steam_emu.ini AccountId
+  (17 digits) into a 32-bit long, which saturates. GetSteamID now answers that.
+
+Audio (win32_audio.cpp):
+- SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES 256 before SDL audio starts; probing a device or opening a stream stops if SDL
+  gives another size. 256 frames at 48 kHz = 53333: GetDevicePeriod answers 100000 / 53333 as Wine (winepulse's
+  max(DefaultPeriod 100000) / max(MinimumPeriod 30000)).
+- Device GUIDs as winepulse's get_device_guid: REG_BINARY under HKCU\Software\Wine\Drivers\winepulse.drv\devices\
+  <flow>,<pulse name> (the name from the PulseAudio server's sink/source list, matched to SDL's device by its
+  description), seeded with the user's Proton prefix values (engine/config/msm2-platform.ini), new devices get a new
+  one written back. The endpoint list is in load_devices_from_reg's order (Capture keys, then Render, each sorted by
+  GUID), so it is the user's order wherever the prefix knows the device.

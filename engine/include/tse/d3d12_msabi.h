@@ -27,4 +27,8 @@ protected:
 // platform: every call passes the same events.
 const void* MsAbiPassthrough(const char* name, PlatformEvents& events);
 
+// The implementation's object behind a passthrough object (null stays null); anything else stops. For platform code
+// that works on the caller's objects directly (the DirectStorage boundary's copies into a caller's texture).
+void* MsAbiUnwrap(const void* passthroughObject);
+
 }  // namespace tse::d3d12

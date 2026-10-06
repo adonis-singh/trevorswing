@@ -571,4 +571,5 @@ const void* MsAbiPassthrough(const char* name, PlatformEvents& events) {
     if (!std::strcmp(e.name, name)) return e.entry;
   return nullptr;
 }
+void* MsAbiUnwrap(const void* passthroughObject) { return pass::Unwrap(passthroughObject); }
 }  // namespace tse::d3d12

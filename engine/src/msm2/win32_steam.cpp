@@ -4,6 +4,7 @@
 // slots are platform functions "steam_api64.dll!<interface version>#<slot>"; a slot without a handler stops the
 // program naming it when called.
 #include "win32.h"
+#include <algorithm>
 #include "../game/msm2_platform.h"
 #include <cstring>
 #include <map>
@@ -22,7 +23,6 @@ constexpr uint32_t kSlots=96;
 struct Steam {
     std::mutex mutex;
     std::map<std::string,uint64_t> interfaces;  // version -> object
-    uint64_t counter=0;                          // SteamInternal_ContextInit's generation (1 after SteamAPI_Init)
     std::map<uint64_t,int32_t> callbacks;        // CCallbackBase* -> callback id
 };
 Steam& TheSteam() {static Steam s;return s;}
@@ -58,7 +58,6 @@ void RegisterWin32Steam(std::map<std::string,Win32Handler>& h) {
     // ESteamAPIInitResult: 0 OK; the user's launch initializes (RUNE)
     S("SteamInternal_SteamAPI_Init",[](Win32Call& c){
         if(!Settings(c).steamInitialized())Stop("SteamAPI_Init with [Steam] Initialized=0 (not the user's launch)");
-        TheSteam().counter=1;
         if(c.arg(1))Wr<char>(c.arg(1),0);
         c.ret(0);});
     S("SteamAPI_IsSteamRunning",[](Win32Call& c){c.ret(1);});
@@ -69,9 +68,14 @@ void RegisterWin32Steam(std::map<std::string,Win32Handler>& h) {
     S("SteamAPI_RegisterCallback",[](Win32Call& c){std::lock_guard<std::mutex> l(TheSteam().mutex);TheSteam().callbacks[c.arg(0)]=int32_t(c.arg(1));});
     S("SteamAPI_UnregisterCallback",[](Win32Call& c){std::lock_guard<std::mutex> l(TheSteam().mutex);TheSteam().callbacks.erase(c.arg(0));});
     // SteamInternal_ContextInit(data): data = {void (*init)(void* context); uintptr counter; context...}: the
-    // context is (re)filled by init whenever the generation changed; returns the context
+    // context is (re)filled by init whenever the generation changed; returns the context. The generation stays 0:
+    // SteamAPI_Init is only called by WinMain's Steam backend startup (the platform object's vf20 32001f0), which the
+    // Game leaves out, so every context stays empty (null interfaces). Natively (RUNE) the contexts are filled; with
+    // them the analytics frame step reaches ISteamApps::GetAppOwner (372690 from 30ce7a6), an ownership query this
+    // boundary never answers, so the empty contexts stay until that is decided (the save folder then has no Steam id:
+    // 2ce21d2 -> 372700 finds no ISteamUser and the saves live in Documents\Marvel's Spider-Man 2 itself).
     S("SteamInternal_ContextInit",[](Win32Call& c){
-        const uint64_t data=c.arg(0);const uint64_t generation=TheSteam().counter;
+        const uint64_t data=c.arg(0);const uint64_t generation=0;
         if(Rd<uint64_t>(data+8)!=generation) {
             c.win.callback(c.entryRsp,Rd<uint64_t>(data),{data+16});
             Wr<uint64_t>(data+8,generation);
@@ -113,8 +117,12 @@ void RegisterWin32Steam(std::map<std::string,Win32Handler>& h) {
     const std::string user="SteamUser023#";
     S((user+"0").c_str(),[](Win32Call& c){c.ret(1);});   // GetHSteamUser
     S((user+"1").c_str(),[](Win32Call& c){c.ret(1);});   // BLoggedOn (the emulator's Offline=0)
-    S((user+"2").c_str(),[](Win32Call& c){                // GetSteamID
-        Wr<uint64_t>(c.arg(1),std::stoull(Settings(c).steamValue("AccountId")));c.ret(c.arg(1));});
+    // GetSteamID: RUNE's emulator reads steam_emu.ini AccountId into a 32-bit long (strtol saturates the 17-digit
+    // value at LONG_MAX) and answers the individual account 0x7fffffff of the public universe: the user's runs keep
+    // their saves in Documents\Marvel's Spider-Man 2\76561200107749375 (= 0x0110000100000000 + 0x7fffffff).
+    S((user+"2").c_str(),[](Win32Call& c){
+        const uint64_t account=std::min<uint64_t>(std::stoull(Settings(c).steamValue("AccountId")),0x7fffffff);
+        Wr<uint64_t>(c.arg(1),0x0110000100000000ull+account);c.ret(c.arg(1));});
     // ISteamFriends (SteamFriends017, isteamfriends.h order)
     const std::string friends="SteamFriends017#";
     S((friends+"0").c_str(),[](Win32Call& c){c.ret(StaticString(c,Settings(c).steamValue("UserName")));});  // GetPersonaName
