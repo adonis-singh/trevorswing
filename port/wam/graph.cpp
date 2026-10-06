@@ -2,6 +2,7 @@
 // 0x2bc5dd0 / 0x2bc4c30 / 0x2bc23e0 / 0x2bc5cb0, data pulls 0x2bc23d0, the WAM run 0xfccf40 / 0xfccc50.
 #include "msm2/wam_graph.h"
 
+#include <algorithm>
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -20,7 +21,6 @@ template <class T> T Get(const uint8_t* p, size_t off) {
 }
 
 constexpr size_t kQueueCapacity = 1024;  // the instance's +0xd4 (dev/wam-2: 1024 entries of 8 bytes)
-constexpr size_t kValueObject = 0x80;    // the largest value object a plug holds (WAMAnimVarietyPlug 0x60)
 
 }  // namespace
 
@@ -119,7 +119,8 @@ Instance::Instance(const Graph& g, World& world, const Registry& registry) : g_(
       if (!p.output) continue;
       signals_.emplace_back();
       const int32_t s = int32_t(signals_.size() - 1);
-      signals_[s].owned.reset(new uint8_t[kValueObject]());
+      // The value object: the plug type's value (its size - 0x18), at least the 0x80 bytes handlers may write.
+      signals_[s].owned.reset(new uint8_t[std::max<size_t>(p.valueSize, 0x80)]());
       InitOutputValue(signals_[s].owned.get(), n.def + p.defOff, p.valueSize);
       signals_[s].value = signals_[s].owned.get();
       signals_[s].primary = addEntry(int32_t(i), s, pi);
