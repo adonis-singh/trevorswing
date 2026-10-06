@@ -69,7 +69,7 @@ void FillContext(TargetContext& t, const ContextQuery& q, ContextWorld& w) {
   sf x = sf(q.point.x) - h.x, z = sf(q.point.z) - h.z;
   const sf m = fmax_sse(fmax_sse(fabs_bits(z), sf(0.0f)), fabs_bits(x));
   sf dist = 0.0f;
-  if (!(m <= sf(0.0f))) {
+  if (sf(0.0f) < m) {
     const sf s = sf(1.0f) / m;
     x = s * x;
     z = s * z;
@@ -86,16 +86,17 @@ void FillContext(TargetContext& t, const ContextQuery& q, ContextWorld& w) {
   const sf ndx = -sf(t.dirXZ.x), ndz = -sf(t.dirXZ.z);
   sf dot, fz, fx;
   if (const Transform* tf = w.TransformOf(a)) {
-    // The dot product scales by 0 < len ? 1/len : 0, the sign test by len <= 0 ? 0 : 1/len (they differ for NaN).
+    // Both scale the forward by 1/len when len > 0 (vcomiss / jbe; a NaN length gives 0): the dot product by k,
+    // the sign test by 0 * row or a second 1/len.
     const sf k = sf(0.0f) < tf->scale.z ? sf(1.0f) / tf->scale.z : sf(0.0f);
-    dot = ((k * tf->m.r[2].x) * ndx + ((-sf(t.dirXZ.y)) * k) * tf->m.r[2].y) + (k * tf->m.r[2].z) * ndz;
-    if (tf->scale.z <= 0.0f) {
-      fz = sf(0.0f) * tf->m.r[2].z;
-      fx = sf(0.0f) * tf->m.r[2].x;
-    } else {
+    dot = ((k * tf->m.r[2].x) * ndx + (-sf(t.dirXZ.y)) * (k * tf->m.r[2].y)) + (k * tf->m.r[2].z) * ndz;
+    if (sf(0.0f) < tf->scale.z) {
       const sf j = sf(1.0f) / tf->scale.z;
       fz = j * tf->m.r[2].z;
       fx = j * tf->m.r[2].x;
+    } else {
+      fz = sf(0.0f) * tf->m.r[2].z;
+      fx = sf(0.0f) * tf->m.r[2].x;
     }
   } else {
     dot = ndz;

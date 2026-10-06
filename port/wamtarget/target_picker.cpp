@@ -98,20 +98,19 @@ bool Valid(const Picker& p, const Filter& f, Actor a, bool awareness, World& w) 
   return true;
 }
 
-// The hero transform's row r scaled by k = 1/length (length at +0x70 + 4r); `none` without a transform. The sites
-// test the length two ways: `len <= 0 ? 0 : 1/len` (0xfb4910 head, 0xfb57e0) and `0 < len ? 1/len : 0` (0xfb4910
-// tail); they differ for a NaN length.
-Vec3 HeroRow(World& w, int r, Vec3 none, bool positiveTest) {
+// The hero transform's row r scaled by k = 1/length (length at +0x70 + 4r; k = 0 unless the length is > 0, NaN
+// included: vcomiss / jbe); `none` without a transform.
+Vec3 HeroRow(World& w, int r, Vec3 none) {
   const Transform* t = w.TransformOf(w.Hero());
   if (!t) return none;
   const float len = r == 1 ? t->scale.y : t->scale.z;
-  sf k;
-  if (positiveTest)
-    k = 0.0f < len ? sf(1.0f) / len : sf(0.0f);
-  else
-    k = len <= 0.0f ? sf(0.0f) : sf(1.0f) / len;
+  const sf k = 0.0f < len ? sf(1.0f) / len : sf(0.0f);
   return {float(k * t->m.r[r].x), float(k * t->m.r[r].y), float(k * t->m.r[r].z)};
 }
+
+// vucomiss 0, x / jne: x counts as non-zero only when ordered and != 0 (a NaN component is a zero).
+bool NonZero(float x) { return x < 0.0f || x > 0.0f; }
+bool NonZero(const Vec3& v) { return NonZero(v.x) || NonZero(v.y) || NonZero(v.z); }
 
 // 0xfb57e0: scores candidate c along d into out; false when it is out of range or angle.
 bool Score(const Filter& f, Entry& out, const Cand& c, const Vec3& d, bool hasInput, const MeleeConfig& cfg,
@@ -121,7 +120,7 @@ bool Score(const Filter& f, Entry& out, const Cand& c, const Vec3& d, bool hasIn
   TargetInfo t{};
   w.Info(a, &t);
   const Range& R = f.ranges[c.rangeIndex];
-  const Vec3 up = HeroRow(w, 1, {0.0f, 1.0f, 0.0f}, false);
+  const Vec3 up = HeroRow(w, 1, {0.0f, 1.0f, 0.0f});
   const sf ux = up.x, uy = up.y, uz = up.z;
   const Vec3 P = c.point;
   const Vec3 T = PositionOf(a, w);
@@ -142,7 +141,7 @@ bool Score(const Filter& f, Entry& out, const Cand& c, const Vec3& d, bool hasIn
   sf dist = 0.0f;
   {
     const sf m = fmax_sse(fmax_sse(fabs_bits(az), fabs_bits(ay)), fabs_bits(ax));
-    if (!(m <= sf(0.0f))) {
+    if (sf(0.0f) < m) {
       sf s = sf(1.0f) / m;
       az = s * az;
       ay = s * ay;
@@ -158,7 +157,7 @@ bool Score(const Filter& f, Entry& out, const Cand& c, const Vec3& d, bool hasIn
   sf tt;
   {
     const sf e = fmax_sse(sf(R.maxXZ), sf(4.0f)) - sf(2.0f);
-    if (fabs_bits(e) <= sf(0.0001f))
+    if (!(fabs_bits(e) > sf(0.0001f)))
       tt = sf(2.0f) <= dist ? (sf(2.0f) < dist ? sf(1.0f) : sf(0.5f)) : sf(0.0f);
     else
       tt = fmin_sse(fmax_sse((dist - sf(2.0f)) / e, sf(0.0f)), sf(1.0f));
@@ -178,8 +177,7 @@ bool Score(const Filter& f, Entry& out, const Cand& c, const Vec3& d, bool hasIn
     }
   }
   sf ang = 0.0f;
-  if ((d.x != 0.0f || d.y != 0.0f || d.z != 0.0f) &&
-      (bx != sf(0.0f) || by != sf(0.0f) || bz != sf(0.0f)))
+  if (NonZero(d) && NonZero(Vec3{float(bx), float(by), float(bz)}))
     ang = AngleBetween(d, Vec3{float(bx), float(by), float(bz)});
   if (!hasInput && f.aimActor == a) {
     ang = 0.0f;
@@ -214,11 +212,14 @@ bool Score(const Filter& f, Entry& out, const Cand& c, const Vec3& d, bool hasIn
   if ((f.flags & 0x2000) && w.HandleOf(a) == w.MeleeTarget()) xz = fmax_sse(xz * sf(0.5f), xz - sf(3.0f));
   const sf de = vxz + dist;
   const sf hh = vy + h;
-  // Filters with the ground reach test (+0xc4) are not ported (0xfb0f90 / 0xfb0020 / 0xfaded0).
-  const bool fail = (((hh <= bot) || (top <= hh)) && ((bd <= bot) || (top <= bd))) || (xz <= de);
-  const sf snap = ((sf(R.snapMax) - R.snapMin) * tt + R.snapMin) * sf(0.017453292f);
-  const bool angleOk = (ang <= snap) || (dist <= sf(R.ignoreAngle));
-  if (fail || (f.fallbackActor != a && !angleOk)) return false;
+  // In range: above the bottom (vcomiss / jbe) and not at or over the top (jb, NaN passes). Filters with the
+  // ground reach test (+0xc4) are not ported (0xfb0f90 / 0xfb0020 / 0xfaded0); MSM2 leaves +0xc4 unset in these
+  // filters, the port takes it as 0.
+  const bool heightOk = (hh > bot && !(hh >= top)) || (bd > bot && !(bd >= top));
+  const bool ok = heightOk && !(de >= xz);
+  const sf snap = sf(0.017453292f) * (((sf(R.snapMax) - R.snapMin) * tt + R.snapMin));
+  const bool angleOk = !(ang > snap) || !(dist > sf(R.ignoreAngle));
+  if (!ok || (f.fallbackActor != a && !angleOk)) return false;
   sf mulD = 1.0f, mulA = 1.0f, addD = 0.0f, addA = 0.0f;
   if (!(f.flags & 0x100) || f.suggested != a) {
     // MSM2 also asks HeroRangedTargetProcessor (0x10ddb10) and the WAMTarget score blocks (0xfdd820) here with the
@@ -240,19 +241,19 @@ bool Score(const Filter& f, Entry& out, const Cand& c, const Vec3& d, bool hasIn
   {
     const sf near = cfg.distNear;
     const sf den = sf(cfg.distFar) - near;
-    if (fabs_bits(den) <= sf(0.0001f))
+    if (!(fabs_bits(den) > sf(0.0001f)))
       k = near <= dS ? (near < dS ? sf(1.0f) : sf(0.5f)) : sf(0.0f);
     else
       k = fmin_sse(fmax_sse((dS - near) / den, sf(0.0f)), sf(1.0f));
   }
-  const sf inner = ((sf(cfg.innerFar) + sf(0.1f)) - cfg.innerNear) * k + cfg.innerNear;
+  const sf inner = ((sf(0.1f) + cfg.innerFar) - cfg.innerNear) * k + cfg.innerNear;
   sf wgt = 1.0f;
   if (hasInput) {
-    const sf outer = ((sf(cfg.outerFar) + sf(0.1f)) - cfg.outerNear) * k + cfg.outerNear;
+    const sf outer = ((sf(0.1f) + cfg.outerFar) - cfg.outerNear) * k + cfg.outerNear;
     wgt = Ramp(float(aS * sf(57.295776f)), float(outer), float(inner));
   }
-  if (dX < sf(0.0f)) dX = dX * wgt;
-  if (aX < sf(0.0f)) aX = aX * wgt;
+  if (!(dX >= sf(0.0f))) dX = dX * wgt;
+  if (!(aX >= sf(0.0f))) aX = aX * wgt;
   const sf D = fmax_sse(dX + dist, sf(0.0f));
   sf ae = fmin_sse(fmax_sse(aX + ang, sf(0.0f)), sf(FloatFromBits(0x40490fdb)));
   ae = fmax_sse(ae - inner * sf(0.017453292f), sf(0.0f));
@@ -288,9 +289,9 @@ bool ScoreAll(Slot& s, const Filter& f, const Vec3& d, bool hasInput, const Mele
 // 0xfb4910: the direction to score along: the given one or the stick (with input), else by the aim mode.
 bool PickDir(const Picker& p, Slot& s, Filter& f, const Vec3& dir, const MeleeConfig& cfg, World& w) {
   Vec3 d = dir;
-  if (dir.x == 0.0f && dir.y == 0.0f && dir.z == 0.0f) d = (p.flags & 1) ? p.stickDir : Vec3{0.0f, 0.0f, 0.0f};
-  if (d.x != 0.0f || d.y != 0.0f || d.z != 0.0f) return ScoreAll(s, f, d, true, cfg, w);
-  Vec3 fwd = HeroRow(w, 2, {0.0f, 0.0f, 1.0f}, false);
+  if (!NonZero(dir)) d = (p.flags & 1) ? p.stickDir : Vec3{0.0f, 0.0f, 0.0f};
+  if (NonZero(d)) return ScoreAll(s, f, d, true, cfg, w);
+  Vec3 fwd = HeroRow(w, 2, {0.0f, 0.0f, 1.0f});
   if (f.flags & 4) {
     if (p.aimMode == 5) {
       f.aimActor = w.ActorOf(p.aimActor);
@@ -305,7 +306,7 @@ bool PickDir(const Picker& p, Slot& s, Filter& f, const Vec3& dir, const MeleeCo
       const Vec3 m = w.MoveDirection();
       sf x = m.x, y = 0.0f, z = m.z;
       const sf mm = fmax_sse(fmax_sse(fabs_bits(y), fabs_bits(z)), fabs_bits(x));
-      if (mm <= sf(0.0f)) {
+      if (!(mm > sf(0.0f))) {
         y = 0.0f;
       } else {
         sf k = sf(1.0f) / mm;
@@ -325,7 +326,7 @@ bool PickDir(const Picker& p, Slot& s, Filter& f, const Vec3& dir, const MeleeCo
       if (ScoreAll(s, f, p.aimDir, false, cfg, w)) return true;
     }
     if (((p.aimMode - 1u) & 0xfffffffdu) != 0) return false;
-    fwd = HeroRow(w, 2, {0.0f, 0.0f, 1.0f}, true);
+    fwd = HeroRow(w, 2, {0.0f, 0.0f, 1.0f});
   }
   return ScoreAll(s, f, fwd, false, cfg, w);
 }
