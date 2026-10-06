@@ -276,3 +276,32 @@ uint32_t ThreatReact(DodgeManager& m, const uint8_t* config, DodgeReactionEvent&
 void ThreatBeatPass(DodgeManager& m, ThreatDodgeEnv& env);
 
 }  // namespace msm2::state
+
+namespace msm2::state {
+
+// 0x108a410(manager, target, bits, time): Start's counter immunity: every record of `target` (its attacker, or its
+// hit handle when record +0x9e bit 1) that has `bits` gets a filter entry of at least `time`.
+void ThreatDamageImmunity(DodgeManager& m, uint32_t target, uint32_t bits, float time, ThreatImmunityEnv& env);
+// 0x108a5f0 (HeroStateHitReact OnEnter): +0x1d98 bit 5 and +0x1d58 cleared, each record's +0x58, +0x9c and +0x8c
+// bit 21.
+void ThreatHitReset(DodgeManager& m);
+// 0x1087740(manager, handle): the record of an attacker (its offset), 0 none.
+size_t ThreatRecordOf(const DodgeManager& m, uint32_t handle);
+
+// 0x108a940(manager, chase): the dodge's time scale (+0x1d98 bit 4): time scale key 10 on (0x2db0240(0x9f97420, 10,
+// 1)), the HeroDodgeConfig TimeScaleBasePrius reference by the dodge (Accurate / Perfect +0xe0 / +0xf0, their Chase
+// versions +0x100 / +0x110; a HeroDodgeGround entry's DodgeTimeScale +0x68 when its OverrideTimeScaleValues +0x60),
+// applied (0x2daf1b0) when its TimeScale (+0x40) is below 1.
+struct ThreatTimeScaleEnv {
+  virtual ~ThreatTimeScaleEnv() = default;
+  virtual void Enable() = 0;                     // 0x2db0240(0x9f97420, 10, 1)
+  virtual const uint8_t* Config() = 0;           // 0x107db10(cache +0x80) (called twice)
+  // The TimeScaleBasePrius a reference at config +off points to (null: none) and the reference's name hash (+8 -> +0xc,
+  // 0 without a name).
+  virtual const uint8_t* Prius(size_t off) = 0;
+  virtual uint32_t NameHash(size_t off) = 0;
+  virtual void Apply(const uint8_t* prius, uint32_t name) = 0;  // 0x29bfbe0(0xbae4948, name), 0x29ba730, 0x2daf1b0
+};
+void ThreatRecoveryTimeScale(DodgeManager& m, bool chase, ThreatTimeScaleEnv& env);
+
+}  // namespace msm2::state
