@@ -25,6 +25,7 @@
 #include "msm2/state_melee_air_check.h"
 #include "msm2/state_melee_air_enter.h"
 #include "msm2/state_melee_synced.h"
+#include "msm2/state_rate_scale.h"
 #include "msm2/melee_manager.h"
 #include "msm2/abilities_swing_kick.h"
 #include "msm2/state_jump_exit.h"
@@ -2272,8 +2273,40 @@ public:
     }
     void JumpOnEnter() override { jump_(); }
     bool FromWebRush() override { return false; }  // the host has no HeroStateWebRushToMelee
-    bool RateScale(uint64_t, float, const uint8_t*) override {
-        throw std::logic_error("MeleeAir enter: 0x1248fc0 (RateScaleToMatchIncomingSpeed with a target) is not hosted");
+    // 0x1248fc0(hero, target, time, space) (msm2/state_rate_scale.h): no AnimRateWindowController and no
+    // SyncedAnimManager on the host hero in a MeleeAir enter.
+    bool RateScale(uint64_t target, float time, const uint8_t* space) override {
+        struct Env final : msm2::state::RateScaleEnv {
+            MeleeAirEnterHost& m;
+            uint64_t target;
+            const uint8_t* space;
+            Env(MeleeAirEnterHost& h, uint64_t t, const uint8_t* s) : m(h), target(t), space(s) {}
+            bool RateWindow() override { return false; }
+            Vec3 MoverVelocity() override {
+                return msm2::state::MoverVelocity(*reinterpret_cast<const msm2::state::MoverStandard*>(m.f_.mover), true);
+            }
+            Vec3 TargetPosition() override { return row(m.h_.wam().transformOf(target)->m, 3); }
+            Vec3 LocationPos() override {  // 0x2afa310: the location's entity transform applied to its local frame
+                const auto& l = *reinterpret_cast<const msm2::swingkick::TargetLocation*>(space);
+                const uint64_t a = m.h_.wam().actorOf(l.handle);
+                if (!a || !(l.flags & 1)) throw std::logic_error("MeleeAir enter: a target location without its entity");
+                const Mat4& x = m.h_.wam().transformOf(a)->m;
+                return {x.r[3].x + x.r[0].x * l.pos.x + x.r[1].x * l.pos.y + x.r[2].x * l.pos.z,
+                        x.r[3].y + x.r[0].y * l.pos.x + x.r[1].y * l.pos.y + x.r[2].y * l.pos.z,
+                        x.r[3].z + x.r[0].z * l.pos.x + x.r[1].z * l.pos.y + x.r[2].z * l.pos.z};
+            }
+            Vec3 HeroPosition() override { return row(m.f_.xf, 3); }
+            bool Manager(uint32_t*) override { return false; }
+            float AnimTime() override { throw std::logic_error("MeleeAir enter: rate scale without a manager"); }
+            Vec3 AnimRootDelta(float, float) override {
+                throw std::logic_error("MeleeAir enter: rate scale without a manager");
+            }
+            Mat4 HeroMatrix() override { return m.f_.xf; }
+        } env(*this, target, space);
+        float rate;
+        if (!msm2::state::RateScaleToMatchIncomingSpeed(target != 0, time, space != nullptr, &rate, env)) return false;
+        g_.SetRate(rate, 0);
+        return true;
     }
     // The hero's character controller (CVCMoveData / CVCCollData, 0x35206b0 / 0x3520520 / 0x351f9a0 / 0x351fa10):
     // the host's traversal has no collision with characters (crossgame.h), so the attack's settings have no effect.
