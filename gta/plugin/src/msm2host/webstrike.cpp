@@ -613,7 +613,6 @@ struct HostWebStrike::Impl final : wl::LineEngine {
             PedHit h{};
             h.entity = p->entity;
             h.knockback = 1;
-            h.heroPos = o.heroPos();
             o.f->hooks->hit(h);
         }
         bool Platform() override { return false; }
