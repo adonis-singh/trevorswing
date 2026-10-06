@@ -10,3 +10,7 @@ target_link_libraries(webline_far_end_oracle PRIVATE swingoracle)
 # states, every engine callee stubbed (needs the game files).
 difftest(webline_events_oracle events_oracle.cpp)
 target_link_libraries(webline_events_oracle PRIVATE swingoracle)
+# Replay: the swing kick's web line on dev/swingkick-web through the port, rope calls and line states vs the recording.
+add_executable(webline_events_replay events_replay.cpp)
+target_link_libraries(webline_events_replay PRIVATE msm2port tsrec)
+add_test(NAME webline_events_replay COMMAND webline_events_replay ${TS_RECORDINGS_DIR} dev/swingkick-web)
