@@ -266,7 +266,10 @@ struct WorldPed {
     bool visible = false;    // a clear line from the hero's chest to its chest
     float heightAbove = 0;   // its feet above the ground below them (0 standing)
     float groundTime = 0;    // seconds on the ground (> 0), or minus the seconds in the air
+    float health = 0;        // GTA's health (a ped is dead at kPedDeadHealth and below)
 };
+// GTA's ped health at which a ped is dead (peds run 100..200).
+constexpr float kPedDeadHealth = 100.0f;
 
 // A ped near the hero (MSM2 space) as MSM2's avoid list [cache+0x2c0] reads it (fn_1095540): Run steers around and
 // slows for the ones within 2 m ahead (RunAvoid).
