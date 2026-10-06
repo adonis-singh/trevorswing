@@ -53,6 +53,10 @@ constexpr int kInputPhone = 27, kInputEnter = 23;
 constexpr float kIntentHold = 0.5f;
 // Y is GTA's enter-vehicle within this distance (m) of a vehicle's model box (GET_MODEL_DIMENSIONS).
 constexpr float kEnterReach = 3.0f;
+// MSM2 mode starts from GTA's rendered camera (Seed::camera): only once it is this close (m) to the ped. After a
+// teleport GTA's camera stays at the old place for a few seconds, and a traversal camera seeded there stayed 1 km
+// away from Trevor (claude-ground boot, 287,117 for the ped at 195,-933).
+constexpr float kCameraReach = 15.0f;
 
 // Ticks the hand-back's held clip may take to start playing before that is an error.
 constexpr int kHeldStartFrames = 5;
@@ -352,6 +356,8 @@ Host::GtaPlayer Host::gtaPlayer(int p) const {
     r.control = PLAYER::IS_PLAYER_CONTROL_ON(id);
     r.ragdoll = PED::IS_PED_RAGDOLL(p) || TASK::IS_PED_GETTING_UP(p);
     r.water = ENTITY::IS_ENTITY_IN_WATER(p) || PED::IS_PED_SWIMMING(p);
+    const GVec cam = g(CAMERA::GET_FINAL_RENDERED_CAM_COORD()), at = g(ENTITY::GET_ENTITY_COORDS(p, true));
+    r.cameraNear = std::hypot(cam.x - at.x, cam.y - at.y, cam.z - at.z) < kCameraReach;
     return r;
 }
 
@@ -461,12 +467,13 @@ void Host::tick() {
         }
         airPrev_ = airborne;
         // MSM2 mode (AGENTS.md "Phase 1"): Trevor on foot with fists, GTA giving the player control, nothing GTA is
-        // in the middle of (ragdoll or get-up, a wheel held open, the phone, a pad intent's hold), inside the map
+        // in the middle of (ragdoll or get-up, a wheel held open, the phone, a pad intent's hold), its rendered camera
+        // at the ped (kCameraReach), inside the map
         // collision the host has and out of the water (the host does not run HeroStateSwim). On the ground he enters
         // MSM2's Idle, in the air its Fall.
         const bool ready = ownEntry && !teleporting_ && !immediateTakeBack(gta, inside) && !gta.armed && !gta.phone &&
                            !gta.wheel && gta.control && !gta.ragdoll && !gta.water && !water_ && fatalPause_ <= 0 &&
-                           gtaHold_ <= 0 && !(pad.buttons & (Pad::LB | Pad::Down));
+                           gtaHold_ <= 0 && gta.cameraNear && !(pad.buttons & (Pad::LB | Pad::Down));
         if (ready) enter(nullptr, nullptr, nullptr, nullptr, nullptr, !airborne);
         if (!active_) {
             handedBackWebs(p, dt);

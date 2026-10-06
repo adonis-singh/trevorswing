@@ -198,6 +198,8 @@ def boot(location: str = "legion", shot_path: str = str(ROOT / "data/screenshots
         print(f"{time.time() - t0:6.1f}s switched to Trevor at {st['pos']}", flush=True)
 
     wear_save_outfit()
+    # GTA mode for the placement and the camera checks: on foot with fists Trevor would be in MSM2 mode (its camera).
+    gtactl.send("swing_hold")
     x, y, z, h = LOCATIONS[location]
     print(gtactl.send(f"tp {x} {y} {z} {h}", 60), flush=True)
     # The save uses first-person on foot; SET_FOLLOW_PED_CAM_VIEW_MODE(1) = third person, medium distance.
@@ -223,6 +225,7 @@ def boot(location: str = "legion", shot_path: str = str(ROOT / "data/screenshots
             gtactl.send("native STOP_CUTSCENE_IMMEDIATELY v")
         time.sleep(1)
     print(f"{time.time() - t0:6.1f}s gameplay camera rendering", flush=True)
+    gtactl.send("swing_own")
     boot = time.time() - t0
     (gtalock.RUN / "boot_time").write_text(f"{boot:.1f}\n")
     time.sleep(2)
