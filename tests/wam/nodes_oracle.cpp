@@ -1182,14 +1182,16 @@ void HandlerCase(Rng& r, Mirror& m, const HandlePool& hp, int32_t ni, const Hand
 
   // The original.
   Side o, p;
-  // MSM2 reads address 0x14: a combo depth without a Name, with a move.
   OracleWorld world;
   g_nearCalls.clear();
   g_itemCalls.clear();
   g_portItemCalls.clear();
-  const bool expectThrow = (hi->rva == 0xfd8450 && ((ctx0.at<uint32_t>(0x54) & 0x2000) ||
-                                                    (world.CharacterKind() == 4 && (ctx0.at<uint8_t>(0xc0) & 1)))) ||
-                           (hi->rva == 0xfd79f0 && !Get<uint32_t>(node, 0x6c) && world.Move(ctx0.at<uint32_t>(0x3c)));
+  // A combo depth with an unbound Name and a move: MSM2 binds every def plug (a plug the asset leaves out gets a
+  // private signal with the def's default value, dev/wam-combo-1 in wam_graph_replay), so its Name is never unbound;
+  // the port reads the def's plug there. Not comparable here (the original reads address 0x14).
+  if (hi->rva == 0xfd79f0 && !Get<uint32_t>(node, 0x6c) && world.Move(ctx0.at<uint32_t>(0x3c))) return;
+  const bool expectThrow = hi->rva == 0xfd8450 && ((ctx0.at<uint32_t>(0x54) & 0x2000) ||
+                                                   (world.CharacterKind() == 4 && (ctx0.at<uint8_t>(0xc0) & 1)));
   if (!expectThrow) {
     o.ctx = ctx0;
     o.out = out0;

@@ -378,9 +378,10 @@ void CollisionFeature(Instance& in, uint8_t* n) {
 // leaves one out: slot 0) MSM2 reads the name only with a current move, from address 0x14 (a fault; here a throw).
 void ComboDepth(Instance& in, uint8_t* n) {
   const uint8_t* move = in.world().Move(in.ctx().at<uint32_t>(0x3c));
-  const uint8_t* name = Slot(n, 0x6c) ? in.Pull(Slot(n, 0x6c)) : nullptr;
+  // A Name plug the asset leaves out is the def's default plug (+0x60); its value object (+0x18) is the private
+  // signal's, as for an unconnected input.
+  const uint8_t* name = Slot(n, 0x6c) ? in.Pull(Slot(n, 0x6c)) : Def(n) + 0x60 + 0x18;
   int32_t depth = 0;
-  if (move && !name) throw std::logic_error("wam graph: WAMComboDepthNode without its Name input, with a move");
   if (move && Get<int32_t>(move, 0xdc) == Get<int32_t>(name, 0x14)) depth = Get<int32_t>(move, 0xd8);
   int32_t i = Get<int32_t>(n, 0x68) - 1;
   if (depth < i) i = depth;
