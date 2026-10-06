@@ -300,7 +300,7 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir, con
           heldLine = true;
           st.lineFrames++;
         }
-        webs.hero(hero, disp);
+        webs.hero(hero, disp, 0);
         const msm2host::WebRopes::Hand hand{add(hero, {0.0f, 1.4f, 0.0f}), add(hero, {0.0f, 1.4f, 0.1f}),
                                            add(hero, {0.0f, 1.39f, 0.0f})};
         const msm2host::WebRopes::Hand hands[2] = {hand, hand};

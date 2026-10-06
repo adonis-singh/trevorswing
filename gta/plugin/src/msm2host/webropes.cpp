@@ -77,6 +77,7 @@ struct WebRopes::Impl final : wl::RopeCalls, wl::ConeCalls {
     uint32_t frame = 0;
     Hand hands[2]{};
     Vec3 actor{}, move{};
+    uint32_t macro = 0;
 
     Impl(const uint8_t* swingConfig, const std::string& path, msm2::ledge::RefLookup& ledges, uint32_t (&state)[4])
         : swing(swingConfig), entities(ledges), rng(state) {
@@ -205,11 +206,13 @@ struct WebRopes::Impl final : wl::RopeCalls, wl::ConeCalls {
     }
     uint32_t Sweep(const wl::ConeQuery& q, const Vec3& a, const Vec3& b, float radius) override {
         RayHit h{};
+        if (!world) unreachable("a rope's collision query before assets() gave the World");
         const bool hit = world->sweep(a, b, radius, h);
         return query(q, hit, h);
     }
     uint32_t Ray(const wl::ConeQuery& q, const Vec3& a, const Vec3& b) override {
         RayHit h{};
+        if (!world) unreachable("a rope's collision query before assets() gave the World");
         const bool hit = world->ray(a, b, h);
         return query(q, hit, h);
     }
@@ -226,6 +229,7 @@ struct WebRopes::Impl final : wl::RopeCalls, wl::ConeCalls {
             mgr.web_start[i] = hands[i].webStart;
             mgr.gun_attach[i] = hands[i].gunAttach;
             mgr.web_attach[i] = hands[i].webAttach;
+            mgr.web_end[i] = hands[i].webEnd;
         }
     }
     uint8_t OwnerKind() override { return 0; }  // dev/webline-3: [[mgr+0x10]]+0x5f is 0 on every rope update
@@ -243,6 +247,8 @@ struct WebRopes::Impl final : wl::RopeCalls, wl::ConeCalls {
     }
     bool EntityJoint(uint32_t, uint32_t, Mat4*, Mat4*) override { return false; }  // LedgePaths have no joints
     void Splat(wl::RopeManager& mgr, wl::Rope& r, float) override { wl::UpdateEndCone(mgr, r, *this); }
+    void EventRope(wl::RopeManager& mgr, wl::Rope& r) override { wl::TrackEventRope(mgr, r, *this, *this); }
+    Mat4 HitJoint(uint32_t, int32_t) override { unreachable("a hit entity's joint (the World's hits have no entity)"); }
     bool Instance(uint32_t) override { return false; }
     void PlaceEffect(wl::Rope&) override { unreachable("the +0x10 effect"); }
     bool Velocity(Vec3* v) override {
@@ -267,7 +273,11 @@ struct WebRopes::Impl final : wl::RopeCalls, wl::ConeCalls {
             case 4: return reinterpret_cast<uint64_t>(swing + 0x448);
             case 5: return reinterpret_cast<uint64_t>(swing + 0x610);
             case 6: return reinterpret_cast<uint64_t>(swing + 0x9a0);
-            default: unreachable("a rope kind picked by the hero state flags 0x200 / 0x400");
+            // HeroMacroState [hero+0xa8] vf+0x60(0x200), then (0x400).
+            default:
+                if (macro & 0x200) return reinterpret_cast<uint64_t>(swing + 0x610);
+                if (macro & 0x400) return reinterpret_cast<uint64_t>(swing + 0x448);
+                return reinterpret_cast<uint64_t>(swing + 0x280);
         }
     }
     uint32_t TubeInstance(const wl::RopeManager&) override { return 0; }
@@ -365,10 +375,14 @@ void WebRopes::delayRelease(uint32_t h0, uint32_t h1, float t) { wl::DelayReleas
 void WebRopes::releaseDelayed() { wl::ReleaseDelayed(m_->m, *m_); }
 void WebRopes::takeDelayed(uint32_t* h0, uint32_t* h1) { wl::TakeDelayed(m_->m, h0, h1); }
 
-void WebRopes::hero(const Vec3& actor, const Vec3& move) {
+void WebRopes::hero(const Vec3& actor, const Vec3& move, uint32_t macro) {
     m_->actor = actor;
     m_->move = move;
+    m_->macro = macro;
 }
+
+void WebRopes::ropeAttach(int32_t hand, float autoRelease) { wl::RopeAttachEvent(m_->m, hand, autoRelease, 0, *m_); }
+void WebRopes::ropeRelease(int32_t hand) { wl::RopeReleaseEvent(m_->m, hand, *m_); }
 
 void WebRopes::update(const Hand (&hands)[2], float dt) {
     m_->hands[0] = hands[0];

@@ -249,6 +249,7 @@ struct Calls final : RopeCalls {
     return true;
   }
   bool EntityJoint(uint32_t, uint32_t, Mat4*, Mat4*) override { std::abort(); }  // far_joint is 0 here
+  void EventRope(RopeManager&, Rope&) override { std::abort(); }  // the pool has no kind-7 rope there
   void Splat(RopeManager& m, Rope& r, float dt) override { s_splat(&m, &r, dt); }
   bool Instance(uint32_t) override { return false; }
   void PlaceEffect(Rope&) override { std::abort(); }
@@ -797,6 +798,8 @@ int main(int argc, char** argv) {
   const auto setGrabTime = o.fn<void(MSABI*)(RopeManager*, uint32_t, float)>(0x10ebb40);
   const auto delayRelease = o.fn<void(MSABI*)(RopeManager*, uint32_t, uint32_t, float)>(0x10ebbc0);
   const auto releaseAfter = o.fn<void(MSABI*)(RopeManager*, const uint32_t*, float)>(0xab2710);
+  const auto ropeAttach = o.fn<void(MSABI*)(RopeManager*, const uint8_t*)>(0xaae010);
+  const auto ropeRelease = o.fn<void(MSABI*)(RopeManager*, const uint8_t*)>(0xaae380);
   const auto zipLines = o.fn<void(MSABI*)(zip::WebZipProc*)>(0x1392010);
   const auto slingLines = o.fn<void(MSABI*)(abilities::SlingshotProc*)>(0x1310fa0);
   const auto crestBatch = o.fn<void(MSABI*)(zip::LedgeCrestProc* const*, int32_t, float)>(0x1216670);
@@ -810,7 +813,7 @@ int main(int argc, char** argv) {
   long created = 0, reused = 0, acquiredNew = 0, fades = 0, dissolves = 0, callbacks = 0, delayed = 0;
   long zipShots = 0, zipLinesShot = 0, zipAsset = 0, slingShots = 0, slingJoints = 0;
   long crestShots = 0, crestTaken = 0, crestStops = 0, crestDrops = 0;
-  long jumpShots = 0, jumpReleases = 0, overLedgeEnters = 0;
+  long jumpShots = 0, jumpReleases = 0, overLedgeEnters = 0, attachEvents = 0;
   long unitFailed[16] = {};
   static Rope r0, rExe, pool0[kPool], poolExe[kPool];
   static RopeManager m0, mExe;
@@ -1012,6 +1015,38 @@ int main(int argc, char** argv) {
                                       ReleaseAfter(g_m, &g1, gt);
                                     }))
       unitFailed[9]++;
+    resetPool();
+
+    // HeroRopeAttachEvent 0xaae010 and HeroRopeReleaseEvent 0xaae380 on a pool with kind-7 ropes, the events without
+    // a HeroRopeConfig asset (+0x144 0).
+    for (int i = 0; i < kPool; i++)
+      if (g_pool[i].kind != 0 && rng.chance(40)) {
+        g_pool[i].kind = 7;
+        g_pool[i].slot = rng.chance(80) ? int32_t(rng.next() % 3) : random_slot();
+      }
+    {
+      alignas(16) static uint8_t ev[0x160];
+      std::memset(ev, 0, sizeof ev);
+      const int32_t hand = rng.chance(80) ? int32_t(rng.next() % 3) : (rng.chance(50) ? -1 : random_slot());
+      const float autoRelease = rng.chance(40) ? -1.0f : rng.uni(0, 1);
+      std::memcpy(ev + 0x150, &hand, 4);
+      std::memcpy(ev + 0x154, &autoRelease, 4);
+      const int32_t releaseHand = rng.chance(80) ? int32_t(rng.next() % 3) : (rng.chance(50) ? -1 : random_slot());
+      if (unitFailed[15] < 4 &&
+          !check("rope events", n, true,
+                 [&] {
+                   ropeAttach(&g_m, ev);
+                   std::memcpy(ev + 0x138, &releaseHand, 4);
+                   ropeRelease(&g_m, ev);
+                   std::memset(ev + 0x138, 0, 4);
+                 },
+                 [&] {
+                   RopeAttachEvent(g_m, hand, autoRelease, 0, g_calls);
+                   RopeReleaseEvent(g_m, releaseHand, g_calls);
+                 }))
+        unitFailed[15]++;
+      attachEvents += g_n.release > 0;
+    }
     resetPool();
 
     std::memset(&g_zip, 0, sizeof g_zip);
@@ -1268,5 +1303,6 @@ int main(int argc, char** argv) {
               crestDrops);
   std::printf("jump lines: %ld shots, %ld delayed releases; far ends and %ld over-ledge enters checked\n", jumpShots,
               jumpReleases, overLedgeEnters);
-  return failed ? 1 : 0;
+  std::printf("rope events: %ld attach/release pairs releasing a rope, %ld mismatches\n", attachEvents, unitFailed[15]);
+  return failed || unitFailed[15] ? 1 : 0;
 }

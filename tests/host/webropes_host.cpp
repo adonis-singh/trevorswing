@@ -78,7 +78,7 @@ void line(WebRopes& w, bool swing, int hand, Vec3 anchor, int on) {
             w.release(&h, false, false);
         }
         p = p + move;
-        w.hero(p, move);
+        w.hero(p, move, 0);
         WebRopes::Hand h[2] = {handAt(p + Vec3{-0.6f, 0, 0}), handAt(p)};
         w.update(h, dt);
         const Live l = live(w);

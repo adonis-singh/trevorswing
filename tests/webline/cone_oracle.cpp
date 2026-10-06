@@ -1,4 +1,5 @@
-// The exe's UpdateEndCone, frame helper, query filter, hit picker and leg scale against port/webline/cone.cpp.
+// The exe's UpdateEndCone, frame helper, query filter, hit picker and leg scale against port/webline/cone.cpp, and the
+// kind-7 rope tracking 0xaaea70 (its rope update 0xaafef0 stubbed) against TrackEventRope (port/webline/manager.cpp).
 // Collision service and model publication are stubbed; original math/state and joint placement execute.
 #include <algorithm>
 #include <array>
@@ -137,6 +138,10 @@ struct Calls final : ConeCalls {
     QueryEvent(false, q, a, b, 0); return 0x800 + issued++;
   }
   uint32_t Random() override { return randomValue; }
+  Mat4 HitJoint(uint32_t h, int32_t joint) override {
+    events.push_back(11); events.push_back(h); events.push_back(uint32_t(joint));
+    return entityJoints[h - 0x101][joint];
+  }
   void Impact(const RopeManager&, const Rope& r, const Mat4& m) override {
     events.push_back(9); Words(m); Words(r.splat_rand); events.push_back(r.far_entity); events.push_back(r.f92c);
     if (Entity(r.far_entity)) events.push_back(10);
@@ -188,6 +193,97 @@ MS void s_messageFrame(void*, const Mat4* m, bool) {
   events.push_back(9); Words(*m); Words(rope.splat_rand); events.push_back(rope.far_entity); events.push_back(rope.f92c);
 }
 MS uint32_t* s_actor(RopeManager*, uint32_t* p) { *p = 0x101; return p; }
+
+// The kind-7 tracking's other calls: the slot refresh (manager vf+0xb0), the frame clock 0xc10e6f4, the rope update
+// 0xaafef0 (recorded), the far end on an entity 0xab2800 (0x28a8970 / 0x60df50 above, 0x378800 the position) and
+// the hit entity's joint 0x2afca60 / 0x2b15e60.
+uint32_t frameClock;
+const Vec3 kNoEntity{-1048576.0f, -1048576.0f, -1048576.0f};
+void Refresh(RopeManager& m) { events.push_back(12); events.push_back(m.stamp); m.stamp = frameClock; }
+MS void s_refresh(RopeManager* m) { Refresh(*m); }
+MS void s_updateRope(RopeManager*, Rope*, float dt) { events.push_back(13); Words(dt); }
+MS const Vec3* s_position(uint8_t** slot) {
+  return *slot ? reinterpret_cast<const Vec3*>(*slot + 0x30) : &kNoEntity;
+}
+MS uint32_t s_jointOf(void*, int32_t joint) { return uint32_t(joint); }
+MS Mat4* s_jointModel(uint8_t* object, Mat4* out, uint32_t joint) {
+  for (int i = 0; i < 2; i++)
+    if (object == entity[i]) {
+      events.push_back(11); events.push_back(0x101 + i); events.push_back(joint);
+      *out = entityJoints[i][joint];
+      return out;
+    }
+  std::abort();
+}
+void* vtable[0x20];
+struct LineCalls final : RopeCalls {
+  const RopeConfig& Config(uint64_t) override { return config; }
+  uint32_t FrameClock() override { return frameClock; }
+  void RefreshSlots(RopeManager& m) override { Refresh(m); }
+  bool Entity(uint32_t h, EntityRef* e) override {
+    if (!Slot(h)) return false;
+    const uint8_t* o = Object(h);
+    e->present = o != nullptr;
+    e->kind = o ? o[0x5f] : 0;
+    e->world = o ? Get<Mat4>(o, 0) : identity;
+    e->pos = o ? Get<Vec3>(o, 0x30) : kNoEntity;
+    return true;
+  }
+  HeroRope& Record(const RopeManager&, uint16_t) override { std::abort(); }
+  uint8_t OwnerKind() override { std::abort(); }
+  bool EntityJoint(uint32_t, uint32_t, Mat4*, Mat4*) override { std::abort(); }
+  void Splat(RopeManager&, Rope&, float) override { std::abort(); }
+  void EventRope(RopeManager&, Rope&) override { std::abort(); }
+  bool Instance(uint32_t) override { std::abort(); }
+  void PlaceEffect(Rope&) override { std::abort(); }
+  bool Velocity(Vec3*) override { std::abort(); }
+  Vec3 ActorPosition() override { std::abort(); }
+  bool SwayOn() override { std::abort(); }
+  const SwayBlock* SwayGlobal() override { std::abort(); }
+  const SwayBlock& SwayDefault() override { std::abort(); }
+  bool SwayAssetType(const RopeConfig&, uint32_t*) override { std::abort(); }
+  const SwayBlock& SwayAsset(const RopeConfig&) override { std::abort(); }
+  bool SuitFlag() override { std::abort(); }
+  bool ForceStrands() override { std::abort(); }
+  uint64_t KindConfig(int32_t) override { std::abort(); }
+  uint32_t TubeInstance(const RopeManager&) override { std::abort(); }
+  uint32_t CapInstance(const RopeManager&) override { std::abort(); }
+  uint32_t SplatInstance(const RopeManager&, int64_t) override { std::abort(); }
+  uint32_t SoundEntity(const RopeManager&) override { std::abort(); }
+  uint32_t StrandInstance(const RopeManager&) override { std::abort(); }
+  bool SplatJoint(uint32_t, Vec3*) override { std::abort(); }
+  void Fade(uint32_t, float) override { std::abort(); }
+  uint64_t DissolveSound(const RopeConfig&) override { std::abort(); }
+  bool UpSource(Vec3*) override { std::abort(); }
+  void Callback(RopeManager&, Rope&) override { std::abort(); }
+  void Submit(RopeManager&) override { std::abort(); }
+  void FreeInstances(Rope&, HeroRope&) override { std::abort(); }
+  void Arrived(const Rope&) override { std::abort(); }
+  void Effects(Rope&) override { std::abort(); }
+} lineCalls;
+
+// A kind-7 rope on top of Setup's: a hand slot (or one past the slots), the manager's slot points and refresh stamp,
+// released or not, splat states 0..3; hits with a joint only on the kind-0 objects (the exe reads the object's
+// resource without a test).
+void SetupEventRope(Rng& rng) {
+  rope.kind = 7;
+  rope.slot = rng.chance(85) ? int32_t(rng.next() % 11) : (rng.chance(50) ? -1 : 11 + int32_t(rng.next() % 3));
+  rope.splat_state = uint8_t(rng.next() % 4);
+  rope.flags = uint8_t(rng.next());
+  rope.f984 = rng.chance(80) ? 0 : rng.next() % 4;
+  for (int i = 0; i < 11; i++) {
+    manager.web_start[i] = rng.vec(40);
+    manager.web_end[i] = rng.chance(5) ? manager.web_start[i] : rng.vec(40);
+  }
+  frameClock = 100 + uint32_t(rng.next() % 4);
+  manager.stamp = frameClock - uint32_t(rng.next() % 4);
+  const uint64_t vt = uint64_t(vtable);
+  std::memcpy(&manager, &vt, 8);
+  for (int i = 0; i < 2; i++) entity[i][0x5f] = 0;
+  for (::Result& res : results)
+    for (ConeHit& h : res.hits)
+      if (!Object(h.entity)) h.joint = -1;
+}
 
 // Query helpers use a small semantic trace: the original EndConeQuery builds the query, our stubs retain its
 // entity insertions, mode mask and byte flags. The collision stubs then compare the resulting query/endpoints.
@@ -319,13 +415,16 @@ int main(int argc, char** argv) {
   patch(0x2bd6cd0, (const void*)&s_queryCollection); patch(0x2be4170, (const void*)&s_collection);
   patch(0x2bce250, (const void*)&s_queryMask); patch(0x2bd6b90, (const void*)&s_void);
   patch(0x2c00900, (const void*)&s_sweep); patch(0x2c006d0, (const void*)&s_ray);
+  patch(0xaafef0, (const void*)&s_updateRope); patch(0x378800, (const void*)&s_position);
+  patch(0x2afca60, (const void*)&s_jointOf); patch(0x2b15e60, (const void*)&s_jointModel);
+  vtable[0xb0 / 8] = (void*)&s_refresh;
   using FrameFn = MS void(*)(RopeManager*, Rope*, uint8_t*);
   using UpdateFn = MS void(*)(RopeManager*, Rope*, float);
   using ScaleFn = MS Mat4*(*)(Mat4*, const Vec3*);
   ts::Checker frame{"webline end cone frame"}, state{"webline end cone state"}, scale{"webline end cone scale"},
-      hit{"webline end cone hit"}, joint{"webline end cone joint placement"};
+      hit{"webline end cone hit"}, joint{"webline end cone joint placement"}, track{"webline kind-7 rope tracking"};
   Rng rng;
-  uint64_t states[7]{};
+  uint64_t states[7]{}, captured = 0, onEntity = 0, onJoint = 0, cast = 0;
   for (int i = 0; i < cases; i++) {
     Setup(rng);
     for (Result& result : results) {
@@ -370,9 +469,33 @@ int main(int argc, char** argv) {
     o.fn<MS void(*)(uint8_t*, uint32_t, const Mat4*)>(0x2b1aaa0)(model, hash, &requested);
     expected.Save(); const auto jointTrace = events;
     before.Load(); ResetEvents(); SetJoint(hash, requested); Compare(joint, expected, jointTrace, i);
-    if (frame.failed + state.failed + scale.failed + hit.failed + joint.failed > 80) break;
+    // The kind-7 tracking.
+    Setup(rng);
+    SetupEventRope(rng);
+    o.exe.ref<uint32_t>(0xc10e6f4) = frameClock;
+    {
+      const float dt = rng.f(0, 0.05f);
+      const RopeManager mBefore = manager;
+      before.Save(); ResetEvents();
+      o.fn<UpdateFn>(0xaaea70)(&manager, &rope, dt);
+      expected.Save(); const auto trackTrace = events; const RopeManager mExpected = manager;
+      captured += rope.splat_state == 3 && before.r.splat_state != 3;
+      onEntity += rope.entity != 0 && rope.splat_state == 3 && before.r.splat_state != 3;
+      onJoint += std::count(trackTrace.begin(), trackTrace.end(), 11u) > 0;
+      cast += std::count(trackTrace.begin(), trackTrace.end(), 8u) > 0;
+      before.Load(); manager = mBefore; ResetEvents();
+      TrackEventRope(manager, rope, lineCalls, calls);
+      s_updateRope(&manager, &rope, dt);
+      Compare(track, expected, trackTrace, i);
+      track.eq_bytes({reinterpret_cast<const uint8_t*>(&manager), sizeof manager},
+                     {reinterpret_cast<const uint8_t*>(&mExpected), sizeof manager}, "manager", i);
+    }
+    if (frame.failed + state.failed + scale.failed + hit.failed + joint.failed + track.failed > 80) break;
   }
   std::printf("states 0..6:"); for (auto n : states) std::printf(" %llu", (unsigned long long)n); std::puts("");
   std::printf("original joint placements: %llu\n", (unsigned long long)jointCalls);
-  return frame.report() | state.report() | scale.report() | hit.report() | joint.report();
+  std::printf("kind-7 tracking: %llu captures (%llu on an entity, %llu through a joint), %llu rays cast\n",
+              (unsigned long long)captured, (unsigned long long)onEntity, (unsigned long long)onJoint,
+              (unsigned long long)cast);
+  return frame.report() | state.report() | scale.report() | hit.report() | joint.report() | track.report();
 }

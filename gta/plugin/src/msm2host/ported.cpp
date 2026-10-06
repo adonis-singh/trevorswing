@@ -106,6 +106,8 @@ constexpr float kMeleeKeepConfig[3] = {20.0f, 2.0f, 1.0f};
 // dev/airmelee-sk's requests carry it); the other states' data ids are unread by the host's OnEnters.
 constexpr msm2::state::MeleeTransitionGlobals kMeleeGlobals{0, 0, 0, 0, 0, 0, 0, 0, 0, 0xfbd02607};
 constexpr uint32_t kActSwing = 0x0cd07a28, kActJump = 0xd69724b0, kActDash = 0x775e96e1, kActSprint = 0x83646ce7;
+// HeroRopeAttachEvent / HeroRopeReleaseEvent payload types.
+constexpr uint32_t kRopeAttachEvent = 0xe6c77d1f, kRopeReleaseEvent = 0x9fe82ed8;
 
 Vec3 xyz(const Vec4& v) { return {v.x, v.y, v.z}; }
 
@@ -392,7 +394,7 @@ public:
     WebRopes* handedBack(float dt, const Vec3& pos, const Vec3& move) override {
         if (!kickWeb_.dying() && !webs_.releasing()) return nullptr;
         kickWeb_.lineBatch(dt);
-        webs_.hero(pos - kUp * kPedOrigin, move);
+        webs_.hero(pos - kUp * kPedOrigin, move, macro());
         return &webs_;
     }
     Vec3 perchPoint(Vec3 pos) const override {
@@ -874,7 +876,7 @@ public:
             o.line = lp.Lines[0] != 0 || lp.Lines[1] != 0;
             o.lineAnchor = lp.WorldPoint;
         }
-        webs_.hero(pos_, carry_ + disp_);
+        webs_.hero(pos_, carry_ + disp_, macro());
         o.webs = &webs_;
         o.camera = cam_;
         o.cameraFollow = camFollow_;
@@ -916,6 +918,25 @@ private:
         eventsPending_ = true;
     }
 
+    // A HeroRopeAttachEvent / HeroRopeReleaseEvent: AttachHand (enum 0x54a30759: kLeftHand 0, kRightHand 1, the iron
+    // arms and snatch slots not on Peter's dodges; DDL default 1, vf10 0x23b2930 / 0x23b2a20), AutoReleaseTime (default
+    // -1), HeroRopeConfig (an asset; none on the dodge clips).
+    void ropeEvent(const msm2::animgraph::ClipEvent& ev) {
+        int32_t hand = 1;
+        if (const uint32_t* h = ev.Field(0x2f3b6036)) {
+            if (*h == 0xeb643a7d) hand = 0;       // kLeftHand
+            else if (*h == 0xcd169386) hand = 1;  // kRightHand
+            else throw std::runtime_error("rope event: an AttachHand other than kLeftHand / kRightHand");
+        }
+        if (ev.type == kRopeReleaseEvent) {
+            webs_.ropeRelease(hand);
+            return;
+        }
+        if (ev.Field(0x0de76c9f)) throw std::runtime_error("rope event: a HeroRopeConfig asset (not hosted)");
+        const uint32_t* t = ev.Field(0x4bbd2af8);
+        webs_.ropeAttach(hand, t ? __builtin_bit_cast(float, *t) : -1.0f);
+    }
+
     // The clip events of the last advance, delivered at the start of the next frame (before the hero state's
     // checks) to the handlers ported so far.
     void deliverEvents() {
@@ -930,6 +951,12 @@ private:
             // 0x1032d90 / 0x1032e70). Other states' clips' web line events are not routed to it.
             else if (move_ == Move::SwingKick && (e.ev->type == 0xc2b52c3b || e.ev->type == 0x430d2232))
                 kickWeb_.clipEvent(*e.ev);
+            // HeroRopeAttachEvent / HeroRopeReleaseEvent go to the hero's rope manager (handlers 0xaae010 / 0xaae380,
+            // registered by its init 0xaaa5a0 for every clip). Routed from the dodge states' clips (Dodge_Air); other
+            // states' clips (the air tricks, some with a HeroRopeConfig asset) are not routed.
+            else if (move_ == Move::Jump && air_.dodge() != AirDriver::Dodge::None &&
+                     (e.ev->type == kRopeAttachEvent || e.ev->type == kRopeReleaseEvent))
+                ropeEvent(*e.ev);
             else if (e.ev->type == 0xd7b720c7) {  // HeroSetFallModeEvent, the tracker's handler
                 const msm2::tracker::SetFallModeEvent fe = FallModeEventOf(*e.ev);
                 // No clip of peter.tsag sets Deferred; the held-event apply 0xf32640 is not hosted.

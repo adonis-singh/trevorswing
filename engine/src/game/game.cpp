@@ -345,8 +345,10 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, double inputDt, co
                 return mh::row(msm2::Mul(local, i.o.actor), 3);
             };
             const mh::WebRopes::Hand hands[2] = {
-                {point("igLoc_LF_webStart"), point("igLoc_LF_gunAttach"), point("igLoc_LF_webAttach")},
-                {point("igLoc_RT_webStart"), point("igLoc_RT_gunAttach"), point("igLoc_RT_webAttach")}};
+                {point("igLoc_LF_webStart"), point("igLoc_LF_gunAttach"), point("igLoc_LF_webAttach"),
+                 point("igLoc_LF_webEnd")},
+                {point("igLoc_RT_webStart"), point("igLoc_RT_gunAttach"), point("igLoc_RT_webAttach"),
+                 point("igLoc_RT_webEnd")}};
             i.o.webs->update(hands, dt);
             i.o.webs->forEachLive([&](const msm2::webline::Rope& rope) {
                 if (rope.count < 2) return;

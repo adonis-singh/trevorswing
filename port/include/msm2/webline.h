@@ -268,6 +268,8 @@ struct RopeCalls {
   // and the object's matrix as stored (Mat4_Mul's b); false without either.
   virtual bool EntityJoint(uint32_t handle, uint32_t joint, Mat4* model, Mat4* object) = 0;
   virtual void Splat(RopeManager& m, Rope& r, float dt) = 0;  // 0xab39a0
+  // 0xaaea70 before its rope update 0xaafef0: a kind-7 rope's tracking (TrackEventRope, msm2/webline_cone.h).
+  virtual void EventRope(RopeManager& m, Rope& r) = 0;
   virtual bool Instance(uint32_t handle) = 0;  // 0x2cf6280 / 0x2cf61a0
   // The +0x10 effect along the rope (render): with effect_pin set, its point and index into effect_point and
   // effect_index.
@@ -322,6 +324,13 @@ bool Acquire(RopeManager& m, uint32_t* handle, int32_t kind, int32_t slot, uint6
 void SetFarEntity(RopeManager& m, uint32_t handle, uint32_t entity, const Vec3& p, bool local, RopeCalls& c);
 void SetFarPoint(RopeManager& m, uint32_t handle, const Vec3& p);  // 0xab51d0
 void SetFarJoint(RopeManager& m, uint32_t handle, uint32_t entity, uint32_t joint);  // 0xab5230
+// HeroRopeAttachEvent (0xe6c77d1f) and HeroRopeReleaseEvent (0x9fe82ed8), the handlers the manager's init 0xaaa5a0
+// registers for the hero's clip events: 0xaae010(m, ev) releases the hand's kind-7 rope (event +0x150 AttachHand, -1
+// any) and creates a new one (kind 7, slot = the hand, cfg = the event's HeroRopeConfig asset or 0) with delay = event
+// +0x154 AutoReleaseTime (-1 none); 0xaae380(m, ev) releases the hand's (event +0x138). cfg: the asset 0xaae010
+// resolves from event +0x138 / +0x144 (0 without one).
+void RopeAttachEvent(RopeManager& m, int32_t hand, float autoRelease, uint64_t cfg, RopeCalls& c);
+void RopeReleaseEvent(RopeManager& m, int32_t hand, RopeCalls& c);
 // 0xab5170(m, handle, slot) with Hero vf+0x78 0x10eb640 (the hand curve's other hand follows).
 void SetSlot(RopeManager& m, uint32_t handle, int32_t slot, RopeCalls& c);
 // 0xaae910(m, r, now): fade the effects, then kill, retract or release.

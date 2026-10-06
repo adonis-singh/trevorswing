@@ -18,6 +18,7 @@
 // Checked: the states in order, no host query throws, the JumpDodge and the second AirDodge moving at least 1 m off the
 // wall.
 // Usage: dodge_host <high_swings.tst> <data/anim/graph>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -30,6 +31,9 @@
 #include "recording.h"
 #include "swing_anim_graph.h"
 #include "traversal.h"
+#include "webropes.h"
+#include "msm2/web_look.h"
+#include "msm2/assets.h"
 
 using namespace msm2host;
 using planes::dot;
@@ -54,6 +58,9 @@ void scenario(const char* name, float height, int press, const std::vector<Plane
   for (const Plane& p : extra) world.planes.push_back(p);
   GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
   auto traversal = makePorted(tuning, anim);
+  // The web drawer's assets (Host::init): the knot list and end cone, and the World the ropes' rays hit.
+  static const msm2::WebLook look = msm2::LoadWebLook(msm2::assets::Archives(std::string(std::getenv("HOME")) + "/Games/MSM2"));
+  traversal->webs().assets(look, world);
   Seed seed{{0, kPedOrigin + height, 0}, {0, 0, 2}, {0, 0, 1}, kCamera, 0.0f, 0.0f, {}};
   traversal->enter(seed, world);
   Observed observed{seed.pos, seed.vel};
@@ -66,6 +73,10 @@ void scenario(const char* name, float height, int press, const std::vector<Plane
   float offWall = 0.0f;
   // HeroStateRoll's travel: where it starts, its horizontal (x, z) displacement when it ends.
   Vec3 rollAt{}, rollMove{};
+  // The AirDodge's web (Dodge_Air's HeroRopeAttachEvent / HeroRopeReleaseEvent): the frames a kind-7 rope is held
+  // (live, not released) and the state it starts in.
+  int ropeFirst = -1, ropeLast = -1;
+  std::string ropeState;
   for (int f = 0; f < 600 && end < 0; ++f) {
     Pad pad;
     if (press >= 0 && f >= press && f < press + 4) pad.buttons = Pad::B;
@@ -79,6 +90,16 @@ void scenario(const char* name, float height, int press, const std::vector<Plane
       fail(name, f, std::string("threw: ") + e.what() + ": " + sequence);
     }
     observed = {out.pos, out.vel};
+    // The host draws the webs after the step (Host::webFrame): the manager update with hands at the hero.
+    const WebRopes::Hand hand{out.pos, out.pos, out.pos, out.pos + Vec3{0, 0, 6}};
+    const WebRopes::Hand hands[2] = {hand, hand};
+    traversal->webs().update(hands, 1.0f / 30.0f);
+    bool held = false;
+    traversal->webs().forEachLive([&](const msm2::webline::Rope& r) { held |= r.kind == 7 && !(r.flags & 2); });
+    if (held) {
+      if (ropeFirst < 0) ropeFirst = f, ropeState = out.state;
+      ropeLast = f;
+    }
     if (last != out.state) {
       if (last == "dodge_to_wall") left = true, leftAt = out.pos;
       if (last == "roll") rollMove = {out.pos.x - rollAt.x, 0.0f, out.pos.z - rollAt.z};
@@ -94,9 +115,13 @@ void scenario(const char* name, float height, int press, const std::vector<Plane
     if (out.grounded) end = f;
   }
   if (states != expect) fail(name, end, "states " + sequence);
+  const bool airDodge = std::find(states.begin(), states.end(), "air_dodge") != states.end();
+  if (airDodge != (ropeFirst >= 0)) fail(name, end, "a kind-7 web exactly when an AirDodge runs");
+  if (ropeFirst >= 0 && ropeState != "air_dodge") fail(name, ropeFirst, "the kind-7 web starts in " + ropeState);
   if (onWall && !(offWall > 1.0f)) fail(name, end, "the state after DodgeToWall does not move 1 m off the wall");
   std::printf("%s: %s", name, sequence.c_str());
   if (onWall) std::printf("; %.2f m off the wall in %s", offWall, states[3].c_str());
+  if (ropeFirst >= 0) std::printf("; kind-7 web held frames %d-%d", ropeFirst, ropeLast);
   if (onLand == 2) {
     // The roll's clips (layer-0 classes the GTA plugin needs baked, anim/bake_classes.py).
     const auto& e = anim.heroDodgeConfig().groundEntry(1);
