@@ -1013,6 +1013,16 @@ bool HostLaunch::check(const LaunchFrame& f, LaunchHost& h) {
     return left;
 }
 
+void HostLaunch::leave(const LaunchFrame& f, LaunchHost& h) {
+    Impl& m = *m_;
+    if (!m.live) throw std::logic_error("HostLaunch: leave without a launch");
+    m.begin(f, &h, nullptr);
+    L::OnExit(m.d, 0, m.exitFx);
+    L::ProcOnExit(m.p, L::ExitTo::Other, {0.0f, 1.0f, 0.0f}, m.pexitQ);
+    m.live = false;
+    m.end();
+}
+
 HostLaunch::Motion HostLaunch::motion(const LaunchFrame& f, LaunchHost& h, World& w) {
     Impl& m = *m_;
     if (!m.live) throw std::logic_error("HostLaunch: motion without a launch");

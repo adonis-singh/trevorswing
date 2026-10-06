@@ -63,6 +63,8 @@ public:
     void enter(WallRunAnimToHost& h);
     // CheckTransitions 0x1413030. true: left (both OnExits ran); the re-entry went through h.RequestWallRun.
     bool check(const msm2::wallrun::WallRunReentryTm& tm, WallRunAnimToHost& h);
+    // The state's OnExits (a hit reaction taken before its CheckTransitions).
+    void leave(WallRunAnimToHost& h);
     // Batch 1: the processor's step (MoverMove), then its rays (World::ray, read on the next frame).
     void motion(WallRunAnimToHost& h);
     // Batch 2 and batch B: the processor's and the driver's frames, then the camera event.

@@ -925,6 +925,15 @@ bool HostZip::check(const ZipFrame& f, ZipHost& host) {
     return true;
 }
 
+void HostZip::leave(const ZipFrame& f, ZipHost& host) {
+    Impl& m = *m_;
+    m.f = &f;
+    m.host = &host;
+    if (m.sling) z::SlingExit(m.d, m);
+    else z::DriverExit(m.d, m);
+    m.cam->exit(m.exitTweak);
+}
+
 void HostZip::platformMoved(z::ZipPlatform& w) {
     z::DriverPlatformMoved(m_->d, w);
     z::ProcPlatformMoved(m_->p, w);

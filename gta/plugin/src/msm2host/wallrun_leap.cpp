@@ -178,9 +178,16 @@ bool HostWallRunLeap::check(WallRunLeapHost& h) {
     if (!m.on) throw std::logic_error("wall run leap: check outside the state");
     m.h = &h;
     if (!wr::LeapCheckTransitions(m.p, m, m)) return false;
+    leave(h);
+    return true;
+}
+
+void HostWallRunLeap::leave(WallRunLeapHost& h) {
+    Impl& m = *m_;
+    if (!m.on) throw std::logic_error("wall run leap: leave outside the state");
+    m.h = &h;
     wr::LeapOnExit(m.p, m);
     m.on = false;
-    return true;
 }
 
 void HostWallRunLeap::motion(WallRunLeapHost& h) {

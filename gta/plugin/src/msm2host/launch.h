@@ -149,6 +149,8 @@ public:
     void enter(const LaunchFrame& f, LaunchHost& h);
     // CheckTransitions 0x13a5ae0. true: a transition was taken through `h` and OnExit 0x13a6ba0 ran.
     bool check(const LaunchFrame& f, LaunchHost& h);
+    // TransitionHitReact (HTM vf263, before CheckTransitions) took a hit reaction: the state's OnExits.
+    void leave(const LaunchFrame& f, LaunchHost& h);
     struct Motion {
         Vec3 disp;      // hero displacement this frame (HeroState_Move / MoverStandard_Move velocity * dt / hold)
         Vec3 facing;    // hero forward

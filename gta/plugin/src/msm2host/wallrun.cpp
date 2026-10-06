@@ -1388,6 +1388,27 @@ void HostWallRun::enter(const WallRunFrame& f, WallRunHost& h) {
     m.enterMove();
 }
 
+void HostWallRun::leave(const WallRunFrame& f, WallRunHost& h) {
+    Impl& m = *m_;
+    if (!m.on) throw std::logic_error("wall run: leave outside the wall run");
+    m.bind(f, h);
+    if (m.jumping) m.exitJump();
+    else if (m.toLedge) m.exitToLedge();
+    else if (m.animEntry.active()) m.animEntry.leave(m);
+    else if (m.idle) m.exitIdle();
+    else if (m.animTo.active()) m.animTo.leave(m);
+    else if (m.leap.active()) m.leap.leave(m);
+    else if (m.topMount.active()) m.topMount.leave(m);
+    else if (m.cornerHook.active()) m.cornerHook.leave(m);
+    else if (m.cornerSling.active()) m.cornerSling.leave(m);
+    else if (m.rangedEntry.active()) m.rangedEntry.leave(m);
+    else {
+        wr::OnExit(m.d, true, m);
+        wallRunMoverFlags(*m.f, false);
+    }
+    m.on = false;
+}
+
 bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
     Impl& m = *m_;
     if (!m.on) throw std::logic_error("wall run: check outside the wall run");

@@ -305,12 +305,19 @@ bool HostWallRunAnimTo::check(const wr::WallRunReentryTm& tm, WallRunAnimToHost&
     if (!m.on) throw std::logic_error("wall run anim to wall run: check outside the state");
     m.h = &h;
     if (!wr::AnimToDriverCheckTransitions(m.d, h.WallProbe(), tm, m)) return false;
+    leave(h);
+    return true;
+}
+
+void HostWallRunAnimTo::leave(WallRunAnimToHost& h) {
+    Impl& m = *m_;
+    if (!m.on) throw std::logic_error("wall run anim to wall run: leave outside the state");
+    m.h = &h;
     wr::AnimToDriverOnExit(m);
     wr::AnimToOnExit(m.p, m);
     m.on = false;
     m.cameraEvent = false;
     m.events = m.eventsLive = false;
-    return true;
 }
 
 void HostWallRunAnimTo::motion(WallRunAnimToHost& h) {

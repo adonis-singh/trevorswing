@@ -375,6 +375,9 @@ public:
     virtual Output step(float dt, double inputDt, const Pad& pad, const Observed& obs, World& world) = 0;
     // A hit GTA dealt the ped since the last step; the next step records it before the hero state runs.
     virtual void hit(const HeroHit& h) = 0;
+    // TransitionHitReact's inputs and answer on the last step that recorded hits (HTM +0x7d0, the air test's mover
+    // values, the re-react cooldown, taken or not), then cleared.
+    virtual std::string hitNote() = 0;
     virtual PerchLock perchLock() = 0;
     // Where Seed::perch puts the ped standing at `pos` (MSM2 space, the ped origin kPedOrigin above the feet): on the
     // LS point perch nearest his feet.

@@ -1181,6 +1181,13 @@ bool HostBeam::frame(const BeamFrame& f, BeamHost& h) {
     return true;
 }
 
+void HostBeam::leave(const BeamFrame& f, BeamHost& h) {
+    Impl& m = *m_;
+    m.begin(f, h);
+    m.exitState();
+    m.coll.pending = m.coll.valid = 0;
+}
+
 bool HostBeam::active() const { return m_->state != State::None; }
 HostBeam::State HostBeam::state() const { return m_->state; }
 const Mat4& HostBeam::pose() const { return m_->pose; }

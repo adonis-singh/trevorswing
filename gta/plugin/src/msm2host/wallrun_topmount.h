@@ -49,6 +49,8 @@ public:
     void enter(WallRunTopMountHost& h);
     // The driver's CheckTransitions. true: an exit was taken through WallRunHost and both OnExits ran.
     bool check(WallRunTopMountHost& h);
+    // The state's OnExits (a hit reaction taken before its CheckTransitions).
+    void leave(WallRunTopMountHost& h);
     void motion(WallRunTopMountHost& h);
     void batch(WallRunTopMountHost& h);
     bool active() const;

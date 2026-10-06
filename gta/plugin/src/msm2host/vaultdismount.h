@@ -77,6 +77,8 @@ public:
                VaultDismountCamera& cam);
     // True when the state left (the host took an exit and both OnExits ran).
     bool check(const VaultDismountFrame& f, VaultDismountHost& h, VaultDismountCamera& cam);
+    // TransitionHitReact (HTM vf263, before CheckTransitions) took a hit reaction: the state's OnExits.
+    void leave(const VaultDismountFrame& f, VaultDismountHost& h, VaultDismountCamera& cam);
     // MoverStandard_Move of this frame.
     HostScaledLedge::Motion motion(const VaultDismountFrame& f, VaultDismountCamera& cam);
 

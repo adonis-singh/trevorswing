@@ -320,11 +320,12 @@ void hitTick() {
     // state after this frame's step.
     for (const msm2host::Host::HitLog& h : g_host.takeHeroHits())
         reply(0, "evt", fmt("hero_hit frame=%d kind=%s damage=%d attacker=%d closing=%.2f center=%d type=%d category=%d "
-                            "knockback=%d knockback_amount=%.1f state_before=%s state_after=%s",
+                            "knockback=%d knockback_amount=%.1f state_before=%s state_after=%s %s",
                             MISC::GET_FRAME_COUNT(), msm2host::kindName(h.gta.kind), h.gta.amount, h.gta.attacker,
                             h.gta.closing, h.gta.center, h.msm2.type, h.msm2.category, h.msm2.knockback,
                             h.msm2.knockbackAmount, h.stateBefore,
-                            g_host.active() && g_host.last().out.state ? g_host.last().out.state : "gta"));
+                            g_host.active() && g_host.last().out.state ? g_host.last().out.state : "gta",
+                            g_host.hitNote().c_str()));
 }
 
 void logTick() {

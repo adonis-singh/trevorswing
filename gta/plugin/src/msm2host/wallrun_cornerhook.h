@@ -52,6 +52,8 @@ public:
     // The driver's CheckTransitions. true: an exit was taken through `h` (WallRunFrom or WallRunHost::jump) and
     // both OnExits ran.
     bool check(WallRunCornerHost& h);
+    // The state's OnExits (a hit reaction taken before its CheckTransitions).
+    void leave(WallRunCornerHost& h);
     void motion(WallRunCornerHost& h);
     void batch(WallRunCornerHost& h);
     bool active() const;
