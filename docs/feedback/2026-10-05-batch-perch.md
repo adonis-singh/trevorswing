@@ -153,3 +153,7 @@ C1 handback-3 peter_fall_landing_perch: wall_run (11.7 m/s, X 0.86, around scrip
 C2 same video, end (script frame ~696): wall_crawl at 0 m/s with Trevor half inside a louvred vent wall (penetration).
 rest is perfect dude. web wings look amazing btw.
 ACCEPTED (part 12): all handback-3 renders except peter_fall_landing_perch (C1, C2); the web wings model and glide pose (wings-2 pose_AFTER).
+
+## Verbatim (part 13, 2026-10-06: ropes)
+ropes seems perfect looking at ground now
+ACCEPTED (part 13): ropes renders (air_dodge, wall_dodge clip webs). air_tricks' missing trick is with claude-wam.
