@@ -350,6 +350,13 @@ MSABI void* s_stairs(void* vh, const void* cls) {
   if (cls != Cls(0xb2610c0)) { g_errors++; g_errWhere = "s_stairs"; }
   return f->stairsVal ? g_stairs : nullptr;
 }
+alignas(16) uint8_t g_rcoll[0x10];  // the HeroRangedTargetCollider [cache +0x128]
+void* g_collActor = nullptr;       // its target this case (0x10481a0)
+MSABI void* s_collTarget(void* coll, uint32_t type, uint8_t one) {
+  if (coll != g_rcoll || one != 1) { g_errors++; g_errWhere = "s_collTarget"; }
+  g_olog.add(0x1048, {type});
+  return g_collActor;
+}
 MSABI uint32_t s_rangedList(void* p, uint32_t* out, uint32_t max) {
   if (p != g_rtp || max != 0x80) { g_errors++; g_errWhere = "s_rangedList"; }
   for (uint32_t i = 0; i < g_ranged_n; ++i) out[i] = g_ranged_h[i];
@@ -520,6 +527,10 @@ struct PortWorld : World {
   uint32_t RangedTargets(uint32_t* out, uint32_t max) override {
     for (uint32_t i = 0; i < g_ranged_n && i < max; ++i) out[i] = g_ranged_h[i];
     return g_ranged_n;
+  }
+  Actor CollTarget(uint32_t type) override {
+    g_plog.add(0x1048, {type});
+    return (Actor)g_collActor;
   }
   bool FreeRunTarget(uint32_t* h) override {
     if (g_ftHas) std::memcpy(h, g_ft + 0x62f8, 4);
@@ -951,6 +962,7 @@ void install(ts::Oracle& o) {
   e.patch_jump(0x1136cb0, (const void*)&s_stickMag);
   e.patch_jump(0x1136c70, (const void*)&s_stickDir);
   e.patch_jump(0x10dd760, (const void*)&s_rangedList);
+  e.patch_jump(0x10481a0, (const void*)&s_collTarget);
   e.patch_jump(0x10a42a0, (const void*)&s_vaultDir);
   e.patch_jump(0x10a42c0, (const void*)&s_vaultTarget);
   e.patch_jump(0x10a1170, (const void*)&s_ftTarget);
@@ -975,6 +987,7 @@ void install(ts::Oracle& o) {
   put(0x178, g_mm);
   put(0x1a8, g_sct);
   put(0x138, g_rtp);
+  put(0x128, g_rcoll);
   put(0xf0, g_hmm);
   put(0x1e8, g_tp);
   put(0x1f0, g_user);
@@ -1204,7 +1217,8 @@ int main(int argc, char** argv) {
           for (auto& b : q) b = uint8_t(r.next());
           const Vec3 qd = RandomDir(r);
           int32_t kind = r.chance(40) ? 1 : r.chance(40) ? 3 : r.chance(40) ? 6 : int32_t(r.u(7));
-          int32_t type = r.chance(45) ? 1 : r.chance(30) ? 5 : r.chance(30) ? 8 : 0;
+          int32_t type = r.chance(45) ? 1 : r.chance(30) ? 5 : r.chance(30) ? 8 : r.chance(40) ? (r.chance(34) ? 2 : r.chance(50) ? 3 : 9) : 0;
+          g_collActor = g_n && r.chance(70) ? g_a[r.u(uint32_t(g_n))].obj : nullptr;
           uint32_t uflags = uint32_t(r.next());
           // The WAMUser's lock list (+0x140, count +0x148) and its result id (+0x164).
           const uint32_t uid = ListSlot(r, pp);

@@ -242,14 +242,14 @@ const std::map<uint32_t, uint32_t> kBinds = {
     {C("WAMTargetHeightAboveGroundNodeDef"), 0xfd2670}, {C("WAMParryPowerSetTypeNodeDef"), 0xfce4d0},
     {C("WAMStartSelectionNodeDef"), 0xfd0460},   {C("WAMHeroMacroAttackTypeNodeDef"), 0xfd32d0},
     {C("WAMStickInputNodeDef"), 0xfd2e40},       {C("WAMAttackDescentHeightNodeDef"), 0xfd27e0},
-    {C("WAMHeightAboveGroundNodeDef"), 0xfd2500},
+    {C("WAMHeightAboveGroundNodeDef"), 0xfd2500},   {C("WAMDoesDriverExistNodeDef"), 0xfcfcb0},
 };
 
 // The tested handlers (the ported ones).
 const std::set<uint32_t> kTestedHandlers = {0xfd8170, 0xfd7670, 0xfd80f0, 0x35745b0, 0x3573f80, 0xfd6f40, 0xfd89b0,
                                             0xfd9010, 0xfd91e0, 0xfd7dd0, 0xfd77d0, 0x3578480, 0xfd6980, 0xfd6ec0,
                                             0xfd6e70, 0xfd6e10, 0xfd78e0, 0xfd79f0, 0xfd8ba0, 0xfd8390, 0xfd88f0, 0xfd8450,
-                                            0xfd8050};
+                                            0xfd8050, 0xfd7ab0};
 const char* HandlerName(uint32_t rva) {
   switch (rva) {
     case 0xfd8170: return "MacroAttackType 0xfd8170";
@@ -261,6 +261,7 @@ const char* HandlerName(uint32_t rva) {
     case 0xfd89b0: return "TargetLocationType 0xfd89b0";
     case 0xfd8450: return "IsTargetStealthable 0xfd8450";
     case 0xfd8050: return "HeroHasUpgrade 0xfd8050";
+    case 0xfd7ab0: return "DoesDriverExist 0xfd7ab0";
     case 0xfd9010: return "Self 0xfd9010";
     case 0xfd91e0: return "Target 0xfd91e0";
     case 0xfd7dd0: return "HasComboTag 0xfd7dd0";
@@ -537,7 +538,19 @@ MSABI uint8_t s_hasItem(void*, int64_t item, uint32_t n) {
   g_itemCalls.emplace_back(uint64_t(item), n);
   return g_itemAnswer;
 }
+// The actors' anim drivers for 0xfd7ab0 (0x3258070, stubbed).
+bool g_driverAnswer;
+std::vector<std::pair<uint64_t, uint32_t>> g_driverCalls, g_portDriverCalls;
+MSABI uint8_t s_driver(void* actor, uint32_t hash, uint8_t one) {
+  if (one != 1) throw std::logic_error("0x3258070: its third argument is not 1");
+  g_driverCalls.emplace_back(uint64_t(actor), hash);
+  return g_driverAnswer;
+}
 struct OracleWorld final : World {
+  bool DriverExists(uint64_t a, uint32_t hash) override {
+    g_portDriverCalls.emplace_back(a, hash);
+    return g_driverAnswer;
+  }
   bool HasItem(int64_t item) override {
     if (!g_hasPlayer || !Get<uint64_t>(g_player, 0xc8) || !g_hasInv) return false;
     g_portItemCalls.emplace_back(uint64_t(item), 1u);
@@ -835,6 +848,7 @@ void Install() {
   e.patch_jump(0xfb5510, reinterpret_cast<const void*>(&s_near));
   e.patch_jump(0x1069280, reinterpret_cast<const void*>(&s_kind));
   e.patch_jump(0xf06f50, reinterpret_cast<const void*>(&s_player));
+  e.patch_jump(0x3258070, reinterpret_cast<const void*>(&s_driver));
   e.patch_jump(0x14b4290, reinterpret_cast<const void*>(&s_inventory));
   g_vtInv[0x178 / 8] = reinterpret_cast<void*>(&s_hasItem);
   Put<void*>(g_inv, 0, g_vtInv);
@@ -1113,6 +1127,7 @@ void HandlerCase(Rng& r, Mirror& m, const HandlePool& hp, int32_t ni, const Hand
     g_kind = r.chance(40) ? 4 : r.chance(50) ? 1 : int32_t(r.next());
     if (r.chance(70)) ctx0.at<uint32_t>(0x54) &= ~0x2000u;
   }
+  if (hi->rva == 0xfd7ab0) g_driverAnswer = r.chance(50);
   if (hi->rva == 0xfd8050) {  // the inventory and its answer
     g_hasPlayer = r.chance(85);
     Put<uint64_t>(g_player, 0xc8, r.chance(85) ? 1 : 0);
@@ -1186,10 +1201,14 @@ void HandlerCase(Rng& r, Mirror& m, const HandlePool& hp, int32_t ni, const Hand
   g_nearCalls.clear();
   g_itemCalls.clear();
   g_portItemCalls.clear();
+  g_driverCalls.clear();
+  g_portDriverCalls.clear();
   // A combo depth with an unbound Name and a move: MSM2 binds every def plug (a plug the asset leaves out gets a
   // private signal with the def's default value, dev/wam-combo-1 in wam_graph_replay), so its Name is never unbound;
   // the port reads the def's plug there. Not comparable here (the original reads address 0x14).
   if (hi->rva == 0xfd79f0 && !Get<uint32_t>(node, 0x6c) && world.Move(ctx0.at<uint32_t>(0x3c))) return;
+  // The same for the driver test's two inputs (the original reads address 8 / 0x14; the port the def's plugs).
+  if (hi->rva == 0xfd7ab0 && (!Get<uint32_t>(node, 0x28) || !Get<uint32_t>(node, 0x34))) return;
   const bool expectThrow = hi->rva == 0xfd8450 && ((ctx0.at<uint32_t>(0x54) & 0x2000) ||
                                                    (world.CharacterKind() == 4 && (ctx0.at<uint8_t>(0xc0) & 1)));
   if (!expectThrow) {
@@ -1258,6 +1277,7 @@ void HandlerCase(Rng& r, Mirror& m, const HandlePool& hp, int32_t ni, const Hand
     if (g_pullErrors) why += " pull of an unknown plug";
     if (g_nearCalls != g_portNearCalls) why += " 0xfb5510 calls";
     if (g_itemCalls != g_portItemCalls) why += " inventory calls";
+    if (g_driverCalls != g_portDriverCalls) why += " driver calls";
     st.fires += o.fires.size();
     st.pulls += o.pulls.size();
     st.outChanged += std::memcmp(o.out.b, out0.b, sizeof out0.b) != 0;

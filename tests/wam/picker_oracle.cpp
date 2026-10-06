@@ -474,6 +474,7 @@ struct OracleEngine final : WamPickerEngine {
   bool TargetNearGround(uint64_t, float) override { throw std::logic_error("picker oracle: 0xfb5510"); }
   int32_t CharacterKind() override { throw std::logic_error("picker oracle: 0x1069280"); }
   bool HasItem(int64_t) override { throw std::logic_error("picker oracle: the inventory (0xfd8050)"); }
+  bool DriverExists(uint64_t, uint32_t) override { throw std::logic_error("picker oracle: the anim drivers (0x3258070)"); }
 };
 
 OracleEngine* g_e = nullptr;

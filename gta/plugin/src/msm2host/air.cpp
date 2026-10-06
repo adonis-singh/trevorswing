@@ -534,7 +534,11 @@ public:
     bool Tm140() override { return false; }
     bool Tm490() override { return false; }
     bool Tm128() override { return false; }
-    bool WebLineFire() override { return false; }
+    bool WebLineFire() override {  // HTM +0x260 (0, 1)
+        if (!h_.webLineFire()) return false;
+        result = AirDriver::Result::WebStrike;
+        return true;
+    }
     bool WingsuitGlide(uint32_t flags, const float* arg, uint32_t anim) override {
         if (!h_.wingsuitGlide(flags, arg, anim)) return false;
         result = AirDriver::Result::Glide;
@@ -2036,6 +2040,7 @@ uint32_t AirDriver::resultClass(Result r, bool sling) const {
         case Result::SprintMount: return kClassSprintMountLocal;
         case Result::LedgeGrab: return kClassScaledAnimToLedgeLocal;
         case Result::WallFlop: return kClassWallFlopLocal;
+        case Result::WebStrike: return 0xb23f3a0;  // HeroStateWebLineFireLocal
         case Result::None: break;
     }
     throw std::logic_error("air: no state for result None");

@@ -69,6 +69,7 @@
 #include "melee.h"
 #include "swingkick.h"
 #include "kickweb.h"
+#include "webstrike.h"
 #include "swing/arc.h"
 #include "swing/common.h"
 #include "swing/contact.h"
@@ -351,10 +352,11 @@ public:
         msm2::abilitylock::ApplyMoves(lock_, moveMask);
         jumpEnv_.o = this;
         wamHero_.o = this;
-        wam_ = std::make_unique<HostWam>(tuningDir + "wam_peter.twam", tuningDir + "wam_meleecfg.bin", wamHero_);
+        wam_ = std::make_unique<HostWam>(tuningDir + "wam_peter.twam", tuningDir + "hero_meleeconfig.bin", wamHero_);
         hitTun_ = loadHitReactTuning(tuningDir + "hitreact.tshr");
         swingEngine_.o = this;
         kickWebWorld_.o = this;
+        webStrikeHooks_.o = this;
         stateLines_.o = this;
         mountHost_.o = this;
         rollHost_.o = this;
@@ -685,6 +687,7 @@ public:
         moverDt_ = 0.0f;
         hunter_.reset();
         kickWeb_.reset();
+        webStrike_.reset();
         wam_->reset(now_);
         // CombatTracker vf0 0xa585a0 with the prius defaults: state 0 until its first update.
         combat_ = {};
@@ -873,6 +876,7 @@ public:
         else if (move_ == Move::VaultDismount) vaultDismountFrame();
         else if (move_ == Move::DodgeToWall) dodgeWallFrame();
         else if (move_ == Move::WallFlop) wallFlopFrame();
+        else if (move_ == Move::WebStrike) webStrikeFrame();
         else airFrame(dt);
         animAdvance();
         attitude_.phaseB(dt_, attitudeInputs());
@@ -1032,6 +1036,9 @@ private:
             // 0x1032d90 / 0x1032e70). Other states' clips' web line events are not routed to it.
             else if (move_ == Move::SwingKick && (e.ev->type == 0xc2b52c3b || e.ev->type == 0x430d2232))
                 kickWeb_.clipEvent(*e.ev);
+            // The web strike's fire clip events go to the strike's own WebLineEventManager (0x1288350 adds it).
+            else if (move_ == Move::WebStrike && (e.ev->type == 0xc2b52c3b || e.ev->type == 0x430d2232))
+                webStrike_.clipEvent(webStrikeFrameIn(), *e.ev);
             // HeroDisableGravityEvent / HeroEnableGravityEvent go to the melee state's vf40 / vf41 (its handlers
             // 0x1248d90 / 0x1248d9c, registered by the melee base OnEnter).
             else if (move_ == Move::MeleeSynced && (e.ev->type == 0x022988d2 || e.ev->type == 0x8795799c))
@@ -1633,6 +1640,10 @@ private:
         }
         if (r == AirDriver::Result::MeleeSynced) {
             syncedEnter();
+            return;
+        }
+        if (r == AirDriver::Result::WebStrike) {
+            webStrikeEnter();
             return;
         }
         if (r == AirDriver::Result::MeleeExit) {
@@ -3982,6 +3993,83 @@ private:
         if (move_ == Move::SwingKick) kick_.webPoint(kickFrameIn(), *world_);
         kickWeb_.batchB();
         kickWeb_.lineBatch(dt_);
+        webStrike_.lineBatch(webStrikeFrameIn());
+    }
+
+    // ---- the air web strike (HostWebStrike: HeroStateWebLineFire, then HeroStateTraversalStrikeFlight), requested by
+    // the air states' TM +0x260 and entered after the air driver's OnExit; it leaves for the melee move its TM +0x4f8
+    // requested (HeroStateMeleeSynced, the windup or the kick) or for the fall.
+    struct WebStrikeStance final : st::CombatLocationCalls {
+        Ported& o;
+        explicit WebStrikeStance(Ported& p) : o(p) {}
+        bool Macro(uint32_t mask) override { return (o.macro() & mask) != 0; }
+        const uint8_t* BeamIdle() override { throw std::logic_error("web strike: the combat location's BeamIdle lookup"); }
+        bool WallGrasp() override { return false; }
+        float MoverF6dc() override { return o.moverFull().contactTime; }
+    };
+    WebStrikeFrame webStrikeFrameIn() {
+        WebStrikeFrame f;
+        f.now = now_;
+        f.dt = dt_;
+        f.frame = uint32_t(frame_);
+        f.hero = xf_;
+        f.mover = mover_;
+        f.tm = &tm();
+        f.input = input_.get();
+        f.moverVel = moverVel(true);
+        WebStrikeStance stance(*this);
+        f.stance = st::CombatLocation(stance);
+        f.camera = cam_;
+        f.stickAmount = tm().f7d4;
+        f.enemies = &enemies_;
+        f.world = world_;
+        f.wam = wam_.get();
+        f.anim = &anim_;
+        f.ropes = &kickWebWorld_;
+        f.hooks = &webStrikeHooks_;
+        return f;
+    }
+    bool webLineFire() override { return webStrike_.transition(webStrikeFrameIn()); }
+    void webStrikeEnter() {
+        move_ = Move::WebStrike;
+        afterZip_ = false;
+        air_.stateChanged(now_);
+        camTarget_.stateChange();
+        webStrike_.enter(webStrikeFrameIn());
+        animAdvance();
+        webStrike_.step(webStrikeFrameIn());
+    }
+    void webStrikeFrame() {
+        const HostWebStrike::Next n = webStrike_.check(webStrikeFrameIn());
+        if (n == HostWebStrike::Next::None) {
+            animAdvance();
+            webStrike_.step(webStrikeFrameIn());
+            return;
+        }
+        webStrike_.exit(webStrikeFrameIn());
+        air_.stateChanged(now_);
+        if (n == HostWebStrike::Next::Window) {
+            meleeNext();
+            return;
+        }
+        if (n == HostWebStrike::Next::Melee) {
+            if (meleeReq_.synced) {
+                syncedEnter();
+            } else if (meleeReq_.air) {
+                air_.enterWindup(airFrame(), *this);
+                move_ = Move::Jump;
+                stateChange(ZipState::Jump);
+                airMotion();
+            } else {
+                kickEnter();
+            }
+            return;
+        }
+        AirFrame af = airFrame();
+        air_.enterFall(af, nullptr);
+        move_ = Move::Fall;
+        stateChange(ZipState::Fall);
+        airMotion();
     }
 
     // ---- swing kick (HeroStateMeleeTweakSync, HostSwingKick), entered from the AirDriver windup
@@ -5057,6 +5145,7 @@ private:
             case Move::VaultDismount: return "vault_dismount";
             case Move::DodgeToWall: return "dodge_to_wall";
             case Move::WallFlop: return "wall_flop";
+            case Move::WebStrike: return webStrike_.stateName();
             default: return "?";
         }
     }
@@ -6827,7 +6916,25 @@ private:
         void FarJoint(uint32_t h, uint32_t e, uint32_t j) override { o->webs_.farJoint(h, e, j); }
         void Release(uint32_t* h, bool now, bool keep) override { o->webs_.release(h, now, keep); }
     } kickWebWorld_;
-    HostKickWeb kickWeb_{kickWebWorld_};  // the hero's MeleeSwingPointHunter and WebLineEventManager (the kick's line)
+    HostKickWeb kickWeb_{kickWebWorld_};
+    // The air web strike (HostWebStrike): HeroStateWebLineFire and HeroStateTraversalStrikeFlight with their lines.
+    struct WebStrikeHooksImpl final : WebStrikeHooks {
+        Ported* o = nullptr;
+        void move(const Vec3& disp, const Vec3& face, bool turn) override {
+            o->disp_ = disp;
+            o->moverFacing(face, turn);
+        }
+        bool meleeTransition(const st::WamAttack& q) override { return o->meleeTransition(q); }
+        void hit(const PedHit& h) override { o->world_->hitPed(h); }
+        bool animTransition(const st::TransitionWindow& w) override {
+            o->kickNext_ = KickNext::None;
+            const bool ground = !(o->moverFull().contactTime < 0.0f);  // 0x11a0de0: mover +0x6dc < 0 is the air's
+            const KickCheckFrame f = o->syncedCheckFrameIn();
+            return ground ? MeleeGroundWindow(f, o->kickHost_, w, 0xffffffff, nullptr)
+                          : MeleeAirWindow(f, o->kickHost_, w, 0xffffffff, nullptr);
+        }
+    } webStrikeHooks_;
+    HostWebStrike webStrike_;  // the hero's MeleeSwingPointHunter and WebLineEventManager (the kick's line)
     // The swing processor's engine: the graph's joints (SwingAnim::engine) and the swing line on webs_.
     struct SwingEngine final : an::SwingAnimEngine {
         Ported* o = nullptr;

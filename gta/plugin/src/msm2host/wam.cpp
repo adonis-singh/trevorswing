@@ -267,6 +267,11 @@ struct HostWam::Engine final : wam::WamPickerEngine {
         return false;
     }
 
+    // A ped has no MSM2 anim graph (no driver); the hero's graph drivers are not hosted yet.
+    bool DriverExists(uint64_t a, uint32_t) override {
+        if (!reinterpret_cast<const Actor*>(a)->ped) throw std::logic_error("HostWam: the hero's anim graph drivers (0x3258070)");
+        return false;
+    }
     wam::WamSystem& System() override { return *o.sys_; }
     msm2::input::ButtonCache& Buttons() override { return o.hero_.buttons(); }
     float StickAmount() override { return o.hero_.stickAmount(); }
@@ -490,6 +495,8 @@ struct HostWam::TargetWorld final : wt::World, wt::ContextWorld {
         throw std::logic_error("HostWam: a navmesh ray");
     }
     // HeroRangedTargetProcessor's targets: the peds the halo sees.
+    // STAND-IN: the HeroRangedTargetCollider is not ported; the queries that use it (the web strike's) give their target.
+    wt::Actor CollTarget(uint32_t) override { return 0; }
     uint32_t RangedTargets(uint32_t* out, uint32_t max) override {
         uint32_t n = 0;
         for (size_t i = 1; i < o.actors_.size() && n < max; ++i)
@@ -532,7 +539,9 @@ struct HostWam::TargetWorld final : wt::World, wt::ContextWorld {
             }
         return false;
     }
-    bool Ranged(uint32_t, uint8_t[4]) override { notHosted("HeroRangedTargetCollider records"); }
+    // STAND-IN: the HeroRangedTargetCollider is not ported: no record for the ranged picks (the web strike's), so the
+    // context's ranged state stays 0.
+    bool Ranged(uint32_t, uint8_t[4]) override { return false; }
     int Stairs(wt::Actor) override { return -1; }  // no VolumeHunter on the peds
 };
 
@@ -762,8 +771,10 @@ struct HostWam::Melee final : ml::MeleeEnv {
     void TrackingSenseAttack() override { throw std::logic_error("HostWam: TrackingSense without the component"); }
     // HeroCombatActionEvent / takedown events: listeners are MSM2's HUD, audio and stats (none on the host).
     void PostCombatAction(const ml::CombatActionEvent&) override {}
-    void PostStealthTakedown(uint32_t) override { notHosted("HeroStealthTakedownEvent"); }
-    void PostTraversalStrikeTakedown(uint32_t, const Vec3&) override { notHosted("HeroTraversalStrikeTakedownEvent"); }
+    void PostStealthTakedown(uint32_t) override {}
+    // HeroTraversalStrikeTakedownEvent (the air web strike's takedown): its listeners are the HUD, audio and stats too;
+    // the ped gets the move's hits.
+    void PostTraversalStrikeTakedown(uint32_t, const Vec3&) override {}
     void UserMoveStarted(uint32_t move) override {
         const wam::WamMove* m = wam::MoveOf(*o.sys_, move);
         if (!m) throw std::logic_error("HostWam: 0xfba4f0 of a stale move");
@@ -775,12 +786,18 @@ struct HostWam::Melee final : ml::MeleeEnv {
         s.finisherByte = ml::Move{reinterpret_cast<const uint8_t*>(m)}.damage()[ml::kDpKillsTarget];
         wu::MoveStarted(o.user_, s, *o.userHost_);
     }
-    void StealthTakedownStart(const uint8_t*, uint32_t, bool) override { notHosted("0x10f87d0 (stealth takedowns)"); }
-    void InvolvedAttackStart() override { notHosted("0x10b96b0 (involved attacks)"); }
+    // 0x10f87d0([cache+0x1a0]): the takedown component's start (the hero's stealth flags, the camera, the targets' AI
+    // and their takedown records); the host has no such component, the target's damage comes from the move's hits.
+    void StealthTakedownStart(const uint8_t*, uint32_t, bool) override {}
+    // 0x10b96b0(mgr): the involved attack's start sets +0x140 bit 0; the rest (the hero's AI and camera flags, the
+    // targets' involved-attack components in +0x11c.., 0x10baf60 on [cache+0xf0], [cache+0x220] +0x7c) the host has not.
+    void InvolvedAttackStart() override { o.mgr_.flags |= 1; }
     bool HasCombatTargets() override { return false; }
     bool CombatTargets105dcd0(uint64_t) override { throw std::logic_error("HostWam: [cache+0x108] is absent"); }
     bool SkirmishCrowded(uint64_t) override { return false; }  // the peds have no SkirmishJobHost
-    bool Hero8b5090() override { notHosted("0x8b5090"); }
+    // 0x8b5090(hero): the BehaviorHost (0xc1e3820) +0x14c of the attack picker's target (the player hero's) or of the
+    // hero; the host's hero and peds have no BehaviorHost.
+    bool Hero8b5090() override { return false; }
     void CombatCameraStart(uint32_t, bool) override {}  // 0x103a570: MSM2's combat camera (the host camera is its own)
     bool ManagerVf30() override { return false; }
     void HudAttack(uint32_t, uint32_t) override {}      // the HUD's attack notice (no HUD on the host)
@@ -835,8 +852,10 @@ struct HostWam::Melee final : ml::MeleeEnv {
     void ReactInvulnerable() override {}
     void ReactAbility(uint32_t) override {}
     // The hit window (0x10b85f0 / 0x10b8180).
-    void InvolvedAttackEnd() override { throw std::logic_error("HostWam: an involved attack's end"); }
-    void StealthTakedownEnd(const uint8_t*, bool) override { notHosted("0x10f83c0 (stealth takedowns)"); }
+    // 0x10b6b60(mgr): clears +0x140 bit 0 (the rest undoes what the host's start did not do).
+    void InvolvedAttackEnd() override { o.mgr_.flags &= 0xfe; }
+    // 0x10f83c0([cache+0x1a0]): the takedown component's end (see StealthTakedownStart; the host has none).
+    void StealthTakedownEnd(const uint8_t*, bool) override {}
     bool HasUser() override { return true; }
     void PickerHitStamp() override {}  // 0xfca1d0: the picker's lock-on component (+0x5c) does not resolve
     void Comp54End() override {}
@@ -857,7 +876,9 @@ struct HostWam::Melee final : ml::MeleeEnv {
     void CacheA8Vf58(uint32_t) override {}  // the hero's state-flag component (see CacheA8Vf50)
     // 0x69bd40(the target's HitReactGame, hero, move): the ped's reaction is GTA's (World::hitPed from the hits).
     void TargetAttackEnd(uint64_t, uint32_t) override {}
-    void TraversalStrikeEnd() override { notHosted("0x10f8770 (a traversal strike's end)"); }
+    // 0x10f8770([cache+0x1a0]): the traversal strike's tracker the flight starts (0x10f8ca0, HostWebStrike) and the move's
+    // end resets; the host has no such component (neither side sets it).
+    void TraversalStrikeEnd() override {}
     void UserFinisherEnd() override { notHosted("0xfba8e0 (finishers)"); }
     void IronArmsEnd() override { throw std::logic_error("HostWam: IronArms"); }
     void MegaVenomBlastEnd() override { throw std::logic_error("HostWam: MegaVenomBlast"); }
@@ -882,7 +903,7 @@ void HostWam::hitWindowEnd() { ml::HitWindowEnd(mgr_, *melee_); }
 
 HostWam::HostWam(const std::string& twam, const std::string& meleeCfg, WamHero& hero)
     : hero_(hero), graph_(readFile(twam), kPeterGraph), meleeCfg_(readFile(meleeCfg)) {
-    if (meleeCfg_.size() != 0x740) throw std::runtime_error("HostWam: " + meleeCfg + " is not a 0x740-byte config");
+    if (meleeCfg_.size() != 0xf88) throw std::runtime_error("HostWam: " + meleeCfg + " is not a 0xf88-byte HeroMeleeConfig");
     meleeConfig_.defaultMelee = rangeAt(meleeCfg_, 0x30);
     meleeConfig_.groundToAir = rangeAt(meleeCfg_, 0xa8);
     meleeConfig_.rageBonus = Get<Vec3>(meleeCfg_.data(), 0x6a8);
@@ -1072,6 +1093,25 @@ bool HostWam::query(st::WamAttack& q) {
 }
 
 wam::WamMove* HostWam::move(uint32_t handle) { return wam::MoveOf(*sys_, handle); }
+
+bool HostWam::queryTarget(st::WamAttack& q, int32_t kind, int32_t button, uint64_t actor, uint32_t flags) {
+    std::memset(&q, 0, sizeof q);  // 0xfc5590 as query()
+    q.start = -1.0f;
+    q.f08 = 0xe819c15e;
+    return wam::PickerQuery(*picker_, reinterpret_cast<wam::WamQuery&>(q), kind, button, actor, flags, nullptr, *engine_);
+}
+
+uint32_t HostWam::nextMove(uint32_t move) { return wam::NextMove(*picker_, move, *engine_); }
+
+uint32_t HostWam::pedHandle(int ped) const {
+    const auto it = pedHandles_.find(ped);
+    return it == pedHandles_.end() ? 0 : it->second;
+}
+
+const WorldPed* HostWam::pedInfo(uint64_t a) const {
+    const Actor& x = *reinterpret_cast<const Actor*>(a);
+    return x.ped ? &x.info : nullptr;
+}
 
 bool HostWam::start(uint32_t move, uint32_t flags) {
     startHits_.clear();

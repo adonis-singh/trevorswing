@@ -9,7 +9,8 @@
 // 0xfb0020), the active finisher kind 6 of types 0 and 1 (0xfaded0, the lock list refresh 0xfb56d0); the lock path
 // 0xfb7ce0; the fill 0xfad550; the pick 0xfb44e0 with 0xfb51d0 (finisher and knock-up tests), 0xfb4910, 0xfb6260,
 // 0xfb57e0 (knock-up point, ground reach test 0xfb7f70, WAMTarget bias blocks) and their WAMTarget helpers; the stick
-// update 0xfb7c80; 0xfc97e0. Not ported (they throw): targeting types 2-4, 6, 7, 9-16, and more sub-location
+// update 0xfb7c80; 0xfc97e0; the ranged types 2 (0xfb1d00), 3 (0xfb2590), 9 (0xfafee0). Not ported (they throw):
+// targeting types 4, 6, 7, 10-16, and more sub-location
 // candidates than a filter holds (MSM2 writes past the array).
 //
 // Everything outside the picker comes from a World the host implements: actors, their transforms and the
@@ -236,6 +237,8 @@ struct World {
   virtual void TraversalAdjust(Vec3* dir) = 0;
   // HeroRangedTargetProcessor (cache +0x138) 0x10dd760(proc, out, 0x80): its target handles (the vault pick's).
   virtual uint32_t RangedTargets(uint32_t* out, uint32_t max) = 0;
+  // HeroRangedTargetCollider (cache +0x128) 0x10481a0(coll, type, 1): its target of the type (targeting types 2, 3, 9).
+  virtual Actor CollTarget(uint32_t type) = 0;
   // HeroFreeRunTargeting (cache +0x240) 0x10a1170 and its +0x62f8: the free run's target handle (0xfb0020).
   virtual bool FreeRunTarget(uint32_t* handle) = 0;
   // HeroWAMUser (cache +0x1f0): present; 0xfb9c00 its finisher level; 0xfba4d0 (+0x16d bit 0: +0xb8).

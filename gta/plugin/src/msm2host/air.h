@@ -265,6 +265,8 @@ public:
     // HTM +0x2b0 TransitionLedgeGrab 0x1110150(flags, actor); true when it requested HeroStateScaledAnimToLedge or the
     // mount it calls requested HeroStateSprintMount.
     virtual bool ledgeGrab(uint32_t flags) = 0;
+    // HTM +0x260 TransitionWebLineFire 0x110c8a0(0, 1) (HostWebStrike): true when HeroStateWebLineFire was requested.
+    virtual bool webLineFire() = 0;
     // HTM +0x170 0x1108b50: the WAM attack query (HostWam) and HTM +0x168 0x1108c30 on its move; true when that
     // requested HeroStateMeleeAir or HeroStateMeleeTweakSync (meleeRequest()).
     virtual bool meleeAttack() = 0;
@@ -416,7 +418,7 @@ class AirDriver {
 public:
     enum class Result {
         None, Swing, Land, Zip, Glide, PointLaunch, LedgeCrest, WallRun, WallCrawl, Perch, SwingKick, SprintMount,
-        LedgeGrab, DodgeToWall, MeleeExit, MeleeSynced, WallFlop
+        LedgeGrab, DodgeToWall, MeleeExit, MeleeSynced, WallFlop, WebStrike
     };
     // The dodge state the driver runs: HeroStateTraversalDodge, HeroStateAirDodge or HeroStateJumpDodge.
     enum class Dodge : uint8_t { None, Traversal, Air, Jump };

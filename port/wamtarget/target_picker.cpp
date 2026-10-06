@@ -483,6 +483,23 @@ Slot* PickGiven(Picker& p, Filter& f, Actor a, const Vec3& dir, bool bypass, con
   return Pick(p, f, dir, cfg, w);
 }
 
+// 0xfb1d00 (type 2: the collider's type 2, entry flags 0x20), 0xfb2590 (type 3: type 1, 0x10), 0xfafee0 (type 9: type 3,
+// 0x40): the given target, else the HeroRangedTargetCollider's, as the slot's only entry (score 1, flags | 8 given).
+Slot* SelectRanged(Picker& p, Actor target, uint32_t collType, uint8_t flags, World& w) {
+  const Actor a = target ? target : w.CollTarget(collType);
+  if (!a) return nullptr;
+  Slot& s = OpenSlot(p);
+  s.best = 0;
+  s.count = 1;
+  Entry& e = s.entries[0];
+  e.flags = flags;
+  e.score = 1.0f;
+  e.handle = w.HandleOf(a);
+  e.point = PositionOf(a, w);
+  if (target) e.flags |= 8;
+  return &s;
+}
+
 Slot* SelectAir(Picker& p, const Vec3& dir, Actor lock, bool bypass, const MeleeConfig& c, World& w) {
   Filter f = NewFilter();
   f.flags |= 0x2806;
@@ -862,8 +879,20 @@ PickResult TargetPick(const AttackPickerView& amp, Picker& p, const Query& q, Ac
     case 8:
       result = target;
       break;
-    case 2: case 3: case 4: case 6: case 7: case 9: case 10: case 11: case 12: case 13: case 14: case 15: case 16:
-      NotPorted("targeting types 2-4, 6, 7, 9-16");
+    case 2:
+      s = SelectRanged(p, target, 2, 0x20, w);
+      id = p.resultId;
+      break;
+    case 3:
+      s = SelectRanged(p, target, 1, 0x10, w);
+      id = p.resultId;
+      break;
+    case 9:
+      s = SelectRanged(p, target, 3, 0x40, w);
+      id = p.resultId;
+      break;
+    case 4: case 6: case 7: case 10: case 11: case 12: case 13: case 14: case 15: case 16:
+      NotPorted("targeting types 4, 6, 7, 10-16");
     default:
       if (q.kind == 3) {
         s = SelectGroundHold(p, dir, target, bypass, c, w);

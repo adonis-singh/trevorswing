@@ -221,6 +221,7 @@ struct ReplayWorld : World {
     return *move;
   }
   uint32_t RangedTargets(uint32_t*, uint32_t) override { Missing("the ranged targets"); }
+  Actor CollTarget(uint32_t) override { Missing("the ranged collider's target"); }
   bool FreeRunTarget(uint32_t*) override { Missing("the free run target (0x10a1170)"); }
   bool HasUser() override { Missing("the WAMUser (filter flag 0x40)"); }
   uint32_t FinisherLevel() override { Missing("the finisher level (0xfb9c00)"); }

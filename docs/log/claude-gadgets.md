@@ -8,6 +8,14 @@ abilities as MSM2 runs them, against GTA peds.
 
 (kept current at the end of each entry)
 
+In: the air web strike (Y in the air with an enemy ped in front of the camera within 16 m): HeroStateWebLineFire,
+HeroStateTraversalStrikeFlight, TM +0x4f8 into the WAM's TraversalStrikeGround move (HeroStateMeleeSynced), on GTA
+peds, verified in GTA (session strike20). Videos: Mac ~/Desktop/trevorswing-videos/gadgets/gta_air_webstrike.mp4,
+sbs_air_webstrike.mp4 (MSM2 dev/gadgets-2 left). STAND-INs (gta/plugin/src/msm2host/webstrike.h): the ranged target
+(HeroRangedTargetCollider not ported), the flight's motion (plan speeds, not the clip's root motion), the line's far
+end on a ped. Next: the ground web strike (HeroStateWebRushToMelee motion), web yank, the webbed state on peds,
+gadgets, abilities, the focus bar, docs/menu.md for the controls.
+
 ## 10-06 18:20 Recon: MSM2's bindings, the save's kit, the entry points
 
 - Bindings (the host's HeroButtonCache, data/gta/tuning/buttons.tbc, Xbox names): Y kWebStrike 0x775e96e1 (press) and
@@ -111,3 +119,26 @@ abilities as MSM2 runs them, against GTA peds.
   has neither the 0x33d9820 flag, the collision entry's +0xb5 nor TargetData +0x4c bit 29; TM +0x168),
   port/state/traversal_strike_tm.cpp. state_traversal_strike_tm_oracle: 300,000 cases, 600,000 checks, 0 mismatches;
   mutants 4/4 (one more was equivalent: the query block's count is always 0 after 0xfc5590).
+
+
+## 10-06 20:45-22:45 The air web strike in GTA
+
+- Host: gta/plugin/src/msm2host/webstrike.h/.cpp (HostWebStrike): TM +0x260 from the air states' CheckTransitions
+  (Air Result::WebStrike), the WLF processor and Local, TM +0x4f0, the TSF processor and Local, TM +0x4f8 -> TM
+  +0x168 (Ported's melee transition: HeroStateMeleeSynced), the strike's web line through the kick web drawer.
+  Ported routes the line events (0xc2b52c3b / 0x430d2232) and the line batch to it.
+- HostWam: the full HeroMeleeConfig image (0xf88 bytes from dev/gadgets-cfg, gta/plugin/tools/wam_config.py ->
+  data/gta/tuning/hero_meleeconfig.bin; the old 0x740 wam_meleecfg.bin cut off +0x840..+0xbe0, which the flight's
+  speeds read). The ranged target picks 2 / 3 / 9 (port/wamtarget, target_oracle 1M cases 0 mismatches).
+  WAMDoesDriverExistNode 0xfd7ab0 and its bind 0xfcfcb0 (wam_nodes_oracle: bind 24 cases, handler 320 cases, 0
+  mismatches; a swapped slot mutant caught 24/24). Before the bind the node's True/False slots were 0, so the strike's
+  follow-up graph (WebStrikeIntro -> DoesDriverExist -> TargetLocationType -> TraversalStrikeGround) gave no move
+  and TM +0x4f8 never fired.
+- Host answers for what the host has not (wam.cpp): HeroStealthTakedownEvent / HeroTraversalStrikeTakedownEvent (no
+  listener), 0x8b5090 false, the traversal strike tracker end 0x10f8770, the takedown component 0x10f87d0 / 0x10f83c0
+  (no-ops), the involved attack 0x10b96b0 / 0x10b6b60 (only the manager's +0x140 bit 0).
+- GTA (gta5, session strike20, data/scratch/claude-gadgets/strikedemo.py strike_ped10: jump, Y, a ped 10 m ahead):
+  web_line_fire (websling_strike, 26 frames) -> traversal_strike_flight (traversalstrike_intro, 17 frames, 9 m) ->
+  melee_synced (traversalstrike_ground, the ped knocked down) -> idle; no fatal. The ped got up after (GTA's damage
+  rule, not this branch). Side by side with MSM2 dev/gadgets-2 (video 24.9 s): the line fire and the hit line up
+  within a few frames.

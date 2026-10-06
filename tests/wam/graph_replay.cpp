@@ -49,6 +49,7 @@ struct RecordedWorld final : World {
   bool TargetNearGround(uint64_t, float) override { throw std::runtime_error("replay: 0xfb5510 is not recorded"); }
   int32_t CharacterKind() override { throw std::runtime_error("replay: 0x1069280 is not recorded"); }
   bool HasItem(int64_t) override { throw std::runtime_error("replay: the inventory (0xfd8050) is not recorded"); }
+  bool DriverExists(uint64_t, uint32_t) override { throw std::runtime_error("replay: the anim drivers (0x3258070) are not recorded"); }
 };
 
 // A pre dump that may be unreadable (a null fn table, no runtime node): empty then.

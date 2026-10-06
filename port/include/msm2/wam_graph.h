@@ -107,6 +107,9 @@ class World {
   // The hero's inventory (0xf06f50, its +0xc8, 0x14b4290) vf+0x178(item, 1): owns the item config asset; false
   // without the inventory.
   virtual bool HasItem(int64_t item) = 0;
+  // 0x3258070(actor, hash, 1): the actor's anim component (0xba9e3a0, +0x70) has the graph driver hash (0x28f8cb0 on
+  // +0x88); false without the component.
+  virtual bool DriverExists(uint64_t actor, uint32_t hash) = 0;
 };
 
 class Instance;

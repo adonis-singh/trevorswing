@@ -140,6 +140,7 @@ enum class Move {
     MeleeSynced,   // HeroStateMeleeSynced: the ground combo and the other Synced WAM moves
     Ground,        // HeroStateIdle / HeroStateRun, with their own mover motion
     WallFlop,      // HeroStateWallFlop: the air hit reaction's impact on a wall, then its fall
+    WebStrike,     // HeroStateWebLineFire / HeroStateTraversalStrikeFlight: the air web strike (HostWebStrike)
 };
 
 struct AnimState {

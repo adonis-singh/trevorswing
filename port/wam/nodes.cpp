@@ -275,6 +275,18 @@ void IsTargetStealthable(Instance& in, uint8_t* n) {
   FireSlot(in, n, behind && !aware && b ? 0x28 : 0x2c);
 }
 
+// 0xfd7ab0 WAMDoesDriverExistNode: True (+0x2c) when the Actor input's (+0x28, value +8) actor has the DriverName
+// input's (+0x34, value +0x14 its crc32) anim graph driver, else False (+0x30); no actor, or a 0 name, is False. Both
+// inputs are pulled first. A plug the asset leaves out is the def's default plug (Actor +0x48, DriverName +0x70; the
+// value object at the plug +0x20), as MSM2 binds it (WAMComboDepthNode's Name likewise).
+void DoesDriverExist(Instance& in, uint8_t* n) {
+  const uint8_t* av = Slot(n, 0x28) ? in.Pull(Slot(n, 0x28)) : Def(n) + 0x48 + 0x20;
+  const uint64_t a = in.world().ActorOf(Get<uint32_t>(av, 8));
+  const uint8_t* dv = Slot(n, 0x34) ? in.Pull(Slot(n, 0x34)) : Def(n) + 0x70 + 0x20;
+  const uint32_t h = Get<uint32_t>(dv, 0x14);
+  FireSlot(in, n, a && h && in.world().DriverExists(a, h) ? 0x2c : 0x30);
+}
+
 // 0xfd8050 WAMHeroHasUpgradeNode: Yes (+0x28) when the def's item config (+0x94, an asset id, negative as an int64)
 // is in the hero's inventory, else No (+0x2c).
 void HeroHasUpgrade(Instance& in, uint8_t* n) {
@@ -556,6 +568,15 @@ void BindCheckNamedInsert(Instance& in, uint8_t* n, int32_t index, const std::ve
   Put<uint32_t>(n, 0x28, PlugHandle(in, index, 0x50, pe));
 }
 
+// 0xfcfcb0 WAMDoesDriverExistNode: True +0x2c (def +0xb8), False +0x30 (def +0xd8), Actor +0x28 (def +0x50),
+// DriverName +0x34 (def +0x78).
+void BindDoesDriverExist(Instance& in, uint8_t* n, int32_t index, const std::vector<int32_t>& pe) {
+  Put<uint32_t>(n, 0x2c, PlugHandle(in, index, 0xb8, pe));
+  Put<uint32_t>(n, 0x30, PlugHandle(in, index, 0xd8, pe));
+  Put<uint32_t>(n, 0x28, PlugHandle(in, index, 0x50, pe));
+  Put<uint32_t>(n, 0x34, PlugHandle(in, index, 0x78, pe));
+}
+
 // 0xfd0460 WAMStartSelectionNode: its StartSelection output (def +0x30) is the run's start signal (0xfcc260).
 void BindStartSelection(Instance& in, uint8_t*, int32_t index, const std::vector<int32_t>& pe) {
   in.SetStart(PlugHandle(in, index, 0x30, pe));
@@ -596,7 +617,7 @@ const NodeClass kClasses[] = {
     {C("WAMIsBehindTargetNodeDef"), 0x30, BindOutputs<0x50, 0x70>},
     {C("WAMCheckNamedInsertNodeDef"), 0x30, BindCheckNamedInsert},
     {C("WAMCollisionFeatureNodeDef"), 0x38, BindOutputs<0x50, 0x70, 0x90, 0xb0>},
-    {C("WAMDoesDriverExistNodeDef"), 0x38, nullptr},
+    {C("WAMDoesDriverExistNodeDef"), 0x38, BindDoesDriverExist},
     {C("WAMIsTargetStealthableNodeDef"), 0x30, BindOutputs<0x50, 0x70>},
     {C("WAMFindPerchNodeDef"), 0x38, nullptr},
     {C("WAMCanDoFinisherOnTargetNodeDef"), 0x30, BindOutputs<0x50, 0x70>},
@@ -612,7 +633,7 @@ const NodeClass kClasses[] = {
 template <const char* What> void Throw1(Instance&, uint8_t*) { NotPorted(What); }
 
 constexpr char kFinKill[] = "WAMCanFinisherKillTargetNode 0xfd7770",
-               kFinDo[] = "WAMCanDoFinisherOnTargetNode 0xfd7700", kDriver[] = "WAMDoesDriverExistNode 0xfd7ab0",
+               kFinDo[] = "WAMCanDoFinisherOnTargetNode 0xfd7700",
                kPerch[] = "WAMFindPerchNode 0xfd7b90",
                kParry[] = "WAMParryPowerSetTypeNode 0xfd8870";
 
@@ -636,7 +657,7 @@ const HandlerInfo kHandlers[] = {
     {C("WAMIsBehindTargetNodeDef"), kIn, 0xfd8390, nullptr, IsBehindTarget},
     {C("WAMCheckNamedInsertNodeDef"), kIn, 0xfd77d0, nullptr, CheckNamedInsert},
     {C("WAMCollisionFeatureNodeDef"), kIn, 0xfd78e0, nullptr, CollisionFeature},
-    {C("WAMDoesDriverExistNodeDef"), kIn, 0xfd7ab0, nullptr, Throw1<kDriver>},
+    {C("WAMDoesDriverExistNodeDef"), kIn, 0xfd7ab0, nullptr, DoesDriverExist},
     {C("WAMIsTargetStealthableNodeDef"), kIn, 0xfd8450, nullptr, IsTargetStealthable},
     {C("WAMFindPerchNodeDef"), kIn, 0xfd7b90, nullptr, Throw1<kPerch>},
     {C("WAMCanDoFinisherOnTargetNodeDef"), kIn, 0xfd7700, nullptr, Throw1<kFinDo>},

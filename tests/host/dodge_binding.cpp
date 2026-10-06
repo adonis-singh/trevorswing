@@ -1085,6 +1085,7 @@ struct Hooks final : AirHooks {
     bool perch(bool) override { return false; }
     void cameraSettle(const msm2::camera::CameraSettleDesc&) override { unused(); }
     bool ledgeGrab(uint32_t) override { return false; }
+    bool webLineFire() override { return false; }
     bool meleeAttack() override { return false; }
     bool meleeTransition(const st::WamAttack&) override { unused(); }
     const MeleeRequest& meleeRequest() override { unused(); }

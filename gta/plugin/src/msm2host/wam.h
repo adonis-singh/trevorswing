@@ -83,7 +83,7 @@ struct WamHit {
 
 class HostWam {
 public:
-    // twam: Peter's WAM graph snapshot; meleeCfg: his HeroMeleeConfig image (gta/plugin/tools/wam_config.py).
+    // twam: Peter's WAM graph snapshot; meleeCfg: his HeroMeleeConfig image (0xf88, gta/plugin/tools/wam_config.py).
     HostWam(const std::string& twam, const std::string& meleeCfg, WamHero& hero);
     ~HostWam();
     // A new traversal (the hero components' activation): picker, user, tags, target picker, pool and melee manager as
@@ -97,6 +97,13 @@ public:
     void update();
     // 0xfc5590(&q) and 0xfc7740([cache+0x208], &q, 0, 0, 0, 0, 0): true with a move in q.
     bool query(msm2::state::WamAttack& q);
+    // The web strike's queries (HostWebStrike): 0xfc5590(&q) and 0xfc7740([cache+0x208], &q, kind, button, actor,
+    // flags, 0) (TM +0x4f0's (1, 2, target, 0x20)); true with a move in q.
+    bool queryTarget(msm2::state::WamAttack& q, int32_t kind, int32_t button, uint64_t actor, uint32_t flags);
+    uint32_t nextMove(uint32_t move);               // 0xfc8c70([cache+0x208], &out, move): the move's follow-up
+    uint32_t pedHandle(int ped) const;              // a listed ped's handle, 0 for one the WAM does not hold
+    const WorldPed* pedInfo(uint64_t actor) const;  // a ped actor's WorldPed, null for the hero
+    const uint8_t* meleeConfig() const { return meleeCfg_.data(); }  // the HeroMeleeConfig image (0x10b7370)
     // 0xfbe2c0: the move of a handle, null for a stale or 0 handle.
     msm2::wam::WamMove* move(uint32_t handle);
     // 0x10b87a0([cache+0x178], move, flags): the melee manager's move start (the picker's 0xfca200 and the WAMUser's
