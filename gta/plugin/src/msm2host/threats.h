@@ -1,0 +1,73 @@
+// GTA's attackers as MSM2's bots for the hero's attack warnings (docs/log/claude-spidersense.md; threat_host.h the MSM2
+// side). While Trevor is hosted (MSM2 mode, fists) every armed ped in combat with him attacks as MSM2's gunmen do and
+// every melee ped's swing is posted as MSM2's melee bots post theirs:
+//
+// - Gunmen (GTA's combat AI on the player: gangs, cops while wanted, any ped Trevor fought): MSM2's Firing state
+//   (0xa240a0) takes an attack job, registers the attack (RegisterAttack 0x108fe30, the description's time to impact
+//   -1: the hero's dodge time) and fires when the record's impact time comes (0x108fbf0, then the end 0x108fb90). The
+//   host takes the ped's gun for the attack: TASK_AIM_GUN_AT_ENTITY from the job on (no GTA shot), at the impact one
+//   shot (SET_PED_SHOOTS_AT_COORD) at Trevor's chest, or beside him when MSM2's reaction (0x1088650) marked the attack
+//   dodged. Jobs follow MSM2's FightRing RangedAndMelee timing (configs/other/fightring.config: a job offered every
+//   OfferDelay 1.5 s, RepostDelay 1 s per attacker, MaxOnScreenAttackersA1 / MaxOffScreenAttackersA1 at the
+//   difficulty) - STAND-IN for MSM2's ranged job manager (JobManagerRangedAttack, not ported).
+// - Melee peds: GTA's own swing (IS_PED_PERFORMING_MELEE_ACTION on Trevor, GET_MELEE_TARGET_FOR_PED) registers a melee
+//   attack whose time to impact is GTA's swing to its hit (kMeleeImpact, measured on GTA's unarmed peds); its end
+//   unregisters it.
+// - The damage filter: GTA's damage from an attacker in MSM2's filter (a dodged attack's immunity) is undone before it
+//   becomes a hit packet.
+//
+// What GTA shows of MSM2's response: the halo on Trevor's head (MSM2's hero_danger_rings: SpiderSenseWarningStartEvent
+// .. the stop; red with SpiderSenseWarningImminentDangerStartEvent), the ranged warning between each warned shooter
+// and Trevor (SpiderSenseRangedWarning), MSM2's dodge time scale (SET_TIME_SCALE).
+#pragma once
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "coords.h"
+#include "herohit.h"
+#include "threat_host.h"
+
+namespace msm2host {
+
+class GtaWorld;
+
+class GtaThreats {
+public:
+    // Mode entry / exit: the attackers' guns go back to GTA's combat AI at the exit.
+    void begin(int ped);
+    void end(int ped);
+    // Before the hosted step: the attackers' state from GTA, their posts for MSM2 (Traversal::threat).
+    ThreatInput frame(int ped, float dt, const Mat4& camera);
+    // After the step: MSM2's answer (the shots' aim, the halo, the ranged warnings, the time scale).
+    void apply(int ped, const ThreatOutput& out, const Mat4& camera, float dt);
+    // GTA's hit on the ped this frame: true when its attacker is in MSM2's damage filter (the damage is undone).
+    bool filtered(int ped, const GtaHit& hit, const ThreatOutput& out);
+    std::string status() const;
+
+private:
+    struct Attacker {
+        enum class Phase { Idle, Aim, Cooldown } phase = Phase::Idle;
+        ThreatClass cls = ThreatClass::Melee;
+        bool gun = false, registered = false, dodged = false, melee = false, tasked = false, pendingHit = false;
+        float wait = 0;     // Idle: the repost delay; Cooldown: time left
+        float aimed = 0;    // seconds since the job started
+        int shots = 0;
+    };
+    std::unordered_map<int, Attacker> attackers_;
+    std::unordered_map<uint32_t, int> warnings_;   // ranged warning handle -> attacker
+    struct Tracer {
+        int attacker;
+        float age, lead, perfect;
+    };
+    std::vector<Tracer> tracers_;
+    float offer_ = 0;       // time to the next job offer
+    float halo_ = 0;        // the halo's fade (0..1)
+    float red_ = 0;         // its red (0..1)
+    float timeScale_ = 1;
+    bool textures_ = false;
+    std::string last_;
+};
+
+}  // namespace msm2host

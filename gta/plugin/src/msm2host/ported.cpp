@@ -30,6 +30,7 @@
 #include "mount.h"
 #include "mover.h"
 #include "predict.h"
+#include "threat_host.h"
 #include "msm2/abilities_swing_corner.h"
 #include "msm2/abilities_web_wings.h"
 #include "msm2/ability_lock.h"
@@ -355,6 +356,17 @@ public:
         wam_ = std::make_unique<HostWam>(tuningDir + "wam_peter.twam", tuningDir + "hero_meleeconfig.bin", wamHero_);
         hitTun_ = loadHitReactTuning(tuningDir + "hitreact.tshr");
         bodyTun_ = loadHeroBodyTuning(tuningDir + "herobody.tshb");
+        loadThreatTuning(tuningDir + "threat.tsth", threatTun_);
+        threats_ = std::make_unique<HostThreats>(dodge_, threatTun_,
+                                                 [this](uint32_t i) { return msm2::abilitylock::Locked(lock_, i, now_); });
+        // Start's counter recovery: 0x3256ed0(actor, 0xa1d4a502, 0), layer 0's first event of the type, -1 without.
+        dodge_.attachThreats(*threats_, [this] {
+            const auto& g = anim_.heroGraph();
+            const auto* c = g.Current(0);
+            if (!c) return -1.0f;
+            const auto e = g.FirstEvent(*c, 0xa1d4a502);
+            return e ? e->time : -1.0f;
+        });
         swingEngine_.o = this;
         kickWebWorld_.o = this;
         ropeEntities_.o = this;
@@ -706,6 +718,7 @@ public:
         dropoff_.reset(xf_);
         air_.reset();
         dodge_.reset();
+        threats_->reset();
         dodgeReq_.reset();
         if (!run_) run_ = std::make_unique<HostRun>(runPath_, anim_, hostMover_, rng_);
         if (!ground_) ground_ = std::make_unique<HostGround>(anim_, hostMover_, *run_, rng_);
@@ -783,6 +796,9 @@ public:
         dodge_.update(dt, {move_ == Move::Fall && air_.fall(),
                            move_ == Move::SwingKick || move_ == Move::MeleeSynced || air_.windup(),
                            move_ == Move::Swing});
+        // The attack records' component batches (HeroDodgeManager's drain and attack blocks, HeroSpiderSenseManager).
+        threats_->frame(now_, dt, uint32_t(frame_), pos_, xyz(tm().cam.r[3]),
+                        *reinterpret_cast<const uint32_t*>(reinterpret_cast<const uint8_t*>(&tm()) + 0xb64));
 
         cameraRemoveEffects();
         if (!entry) setActorPos(pos_);
@@ -940,6 +956,7 @@ public:
         o.pickType = wam_->pickLog().type;
         o.pickKind = wam_->pickLog().kind;
         o.wamPeds = wamPeds_;
+        o.threats = &threats_->output();
         o.meleeTargets = -1;
         o.meleeState = 0;
         if (const msm2::wam::WamMove* m = meleeReq_.move ? wam_->move(meleeReq_.move) : nullptr) {
@@ -5940,6 +5957,7 @@ private:
 
     void hit(const HeroHit& h) override { hits_.push_back(h); }
     std::string hitNote() override { return std::exchange(hitNote_, {}); }
+    void threat(const ThreatInput& in) override { threats_->input(in); }
 
     // GTA's hits since the last step (Traversal::hit), each through HeroHealth vf11 0xee4c00's knockback rule and vf12
     // 0xee5460's record (Health::RecordPacket 0x346ffc0: the packet applied at this frame's clock; the stagger meter).
@@ -7152,6 +7170,8 @@ private:
     static constexpr uint32_t kHitAttacker = 1;           // the entity id of a hit's attacker
     static constexpr uint32_t kClassHitReactLocal = 0xb231a00;  // HeroStateHitReactLocal's ClassInfo
     std::unique_ptr<HitReactTuning> hitTun_;
+    ThreatTuning threatTun_;
+    std::unique_ptr<HostThreats> threats_;  // GTA's attacks as the HeroDodgeManager's attack records
     st::HeroHealthView health_{};
     std::array<uint8_t, st::kPktSize> hitPacket_{};
     Vec3 hitAttackerPos_{};

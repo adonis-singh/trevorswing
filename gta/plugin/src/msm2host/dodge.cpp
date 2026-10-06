@@ -7,6 +7,8 @@
 
 #include "air.h"
 #include "msm2/buttons.h"
+#include "msm2/threat.h"
+#include "threat_host.h"
 #include "tminput.h"
 
 namespace msm2host {
@@ -31,10 +33,33 @@ constexpr uint64_t kHeroHandle = 1;  // the hero's entity handle in the requests
 
 }  // namespace
 
+// Start's decision 0x1088a70 over the attack records: each record's reaction 0x1088650 (ThreatReact) with the hero's
+// HeroDodgeConfig; the reaction event (HeroDodgeAttackerEvent) has no listener on the host.
+struct ReactionEnv final : st::DodgeReactionEnv {
+    HostDodge& d;
+    HostThreats& t;
+    ReactionEnv(HostDodge& dd, HostThreats& tt) : d(dd), t(tt) {}
+    void ConstructEvent(st::DodgeReactionEvent& e) override { e = {}; }
+    void ResetEvent(st::DodgeReactionEvent&) override {}
+    const void* Settings() override { return t.config(); }
+    uint32_t React(uint32_t index, const void* settings, st::DodgeReactionEvent& e, st::DodgeStartDecision* out) override {
+        const uint32_t attacker = at<uint32_t>(d.manager().b, 0x58 + size_t(index) * 0xa0 + 8);
+        const uint32_t r = st::ThreatReact(d.manager(), static_cast<const uint8_t*>(settings), e, index, out, t.dodgeEnv());
+        if (r) t.noteDodge(int(attacker), r);
+        return r;
+    }
+    bool CounterBlocked() override { return false; }  // cache +0x220: no counter component
+    uint32_t ActorId() override { return 0; }
+    void SendEvent(const st::DodgeReactionEvent&, uint32_t) override {}
+    void ClearEventFields(st::DodgeReactionEvent&) override {}
+    void DestroyEvent(st::DodgeReactionEvent&) override {}
+};
+
 struct HostDodge::Env final : st::DodgeStartEnv {
     HostDodge& o;
     explicit Env(HostDodge& d) : o(d) {}
-    void ClearDebugValue() override {}
+    // 0x2db0240(0x9f97420, 10, 0): time scale key 10 (the dodge's, 0x108a940) off.
+    void ClearDebugValue() override { o.threats_->timeScaleOff(); }
     float RecoveryCap() override { return o.config_.manager.recoveryCap; }
     bool HasFx() override { return false; }
     void StopFx(uint32_t) override { unreached("the hit FX component"); }
@@ -45,16 +70,26 @@ struct HostDodge::Env final : st::DodgeStartEnv {
     void ClearWamFlags(uint32_t) override {}
     void SetWamFlags(uint32_t) override {}
     st::DodgeStartDecision Decision(uint32_t target) override {
-        if (target || at<uint32_t>(o.m_.b, 0xa58)) unreached("an attacker's dodge decision");
-        return {};  // 0x1088a70 without attackers: mode 0, the zeroed flags
+        st::DodgeStartDecision out{};
+        ReactionEnv env(o, *o.threats_);
+        st::DodgeManagerDecision(o.m_, target, &out, env);
+        return out;
     }
     Vec3 ActorForward() override { unreached("a start without a direction"); }
     void NotifyDirection(uint32_t, const Vec3&, uint32_t, uint32_t) override {}
-    void DamageImmunity(uint32_t, uint32_t, float) override { unreached("a counter dodge's immunity"); }
-    float ActorRecoveryTime() override { unreached("a counter recovery"); }
-    void SetRecoveryMode(uint8_t) override { unreached("a counter recovery"); }
-    const void* ResolveTarget(uint32_t) override { unreached("a counter target"); }
-    void NotifyTarget(uint32_t, const void*) override { unreached("a counter target"); }
+    void DamageImmunity(uint32_t target, uint32_t flags, float duration) override {
+        st::ThreatDamageImmunity(o.m_, target, flags, duration, o.threats_->dodgeEnv());
+    }
+    float ActorRecoveryTime() override { return o.recoveryTime_(); }
+    void SetRecoveryMode(uint8_t chase) override { st::ThreatRecoveryTimeScale(o.m_, chase != 0, o.threats_->timeScaleEnv()); }
+    const void* ResolveTarget(uint32_t target) override {
+        if (target) unreached("a counter target");
+        return nullptr;
+    }
+    // 0x145a610(hero, 0x25 / 0x26, target): the accurate / perfect dodge message to the hero (no listener on the host).
+    void NotifyTarget(uint32_t, const void* target) override {
+        if (target) unreached("a counter target");
+    }
     bool HasSelector() override { return true; }
     int32_t SelectorMode() override { return 0; }
     bool FindCooldown() override { unreached("the takedown cooldown"); }
@@ -85,9 +120,17 @@ void HostDodge::reset() {
 
 st::DodgeStartEnv& HostDodge::env() { return *env_; }
 uint32_t HostDodge::active() const { return at<uint32_t>(m_.b, 0x1d30); }
-bool HostDodge::counterRecord(uint32_t) const {
-    if (at<uint32_t>(m_.b, 0xa58)) unreached("a counter record");
-    return false;
+bool HostDodge::counterRecord(uint32_t target) const {
+    const size_t r = st::ThreatRecordOf(m_, target);
+    return r && ((at<uint32_t>(m_.b, r + 0x88) >> 3) & 1);
+}
+void HostDodge::attachThreats(HostThreats& threats, std::function<float()> recoveryTime) {
+    threats_ = &threats;
+    recoveryTime_ = std::move(recoveryTime);
+}
+void HostDodge::decide() {
+    ReactionEnv env(*this, *threats_);
+    st::DodgeManagerDecision(m_, 0, nullptr, env);
 }
 void HostDodge::start(double now, uint32_t type, const Vec3& dir) { st::DodgeManagerStart(m_, now, type, 0, &dir, true, *env_); }
 void HostDodge::jumpStart(double now, uint32_t type, const Vec3& dir) { st::JumpProcDodgeStart(m_, now, type, dir, *env_); }
@@ -98,13 +141,7 @@ Vec3 HostDodge::hint() const { return st::DodgeManagerDirectionHint(m_); }
 void HostDodge::setHint(const Vec3& n) { std::memcpy(m_.b + 0x1d3c, &n, 12); }
 void HostDodge::clearHint() { std::memset(m_.b + 0x1d3c, 0, 12); }
 void HostDodge::clearCooldown() { std::memset(m_.b + 0x1cf4, 0, 4); }
-// 0x108a5f0: +0x1d98 bit 5 and +0x1d58 cleared, then each attacker entry's (+0xa58 of them) +0xb0, +0xf4 and +0xe4 bit
-// 21; the host has no attacker entries.
-void HostDodge::hitReset() {
-    m_.b[0x1d98] &= 0xdf;
-    std::memset(m_.b + 0x1d58, 0, 8);
-    if (at<uint32_t>(m_.b, 0xa58)) unreached("an attacker entry's reset");
-}
+void HostDodge::hitReset() { st::ThreatHitReset(m_); }  // 0x108a5f0
 Vec3 HostDodge::direction(const Vec3& d) { return st::DodgeManagerDirection(m_, d, *env_); }
 
 uint32_t HostDodge::typeId(DodgeStateRequest::Kind k) const {
