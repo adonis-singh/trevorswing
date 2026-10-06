@@ -1,12 +1,12 @@
 // GTA host dodges through the whole traversal (msm2host::makePorted) over half-space worlds: B in the air takes
 // TM +0xe0 TransitionJump 0x1105420 (HostDodge), near a wall the AirDodge's vf12 takes HeroStateDodgeToWall, and there
-// A is TM +0x158 0x1108580 (HeroStateJumpDodge 0x21 off the wall, landing in HeroStateJumpDodgeLand) and B is TM +0xc8
+// A is TM +0x158 0x1108580 (HeroStateJumpDodge 0x21 off the wall) and B is TM +0xc8
 // TransitionRoll 0x11048d0 (TransitionJump: an AirDodge away from the wall). Frames at 30 Hz from a fall seeded at the
 // height below, moving 2 m/s forward (under TransitionTraversalDodge's 4 m/s).
 //   dodge_air:       from 30 m: B 0.5 s in: AirDodge, its fall, the landing.
-//   dodge_wall_jump: from 30 m with a wall 5 m ahead: B toward it, A in DodgeToWall: JumpDodge 0x21 away from the
-//                    wall, JumpDodgeLand on the floor, Idle.
-//   dodge_wall_roll: as dodge_wall_jump with B in DodgeToWall: an AirDodge away from the wall.
+//   dodge_wall_jump: from 3 m with a wall 5 m ahead: B at once toward it, A in DodgeToWall: JumpDodge 0x21 away
+//                    from the wall, its fall, the landing.
+//   dodge_wall_roll: from 30 m with the wall, B 0.5 s in, B in DodgeToWall: an AirDodge away from the wall.
 // Checked: the states in order, no host query throws, the JumpDodge and the second AirDodge moving at least 1 m off the
 // wall. The JumpDodge leaves for HeroStateFall 0.9 s in, before it lands (from 3 m), so these runs do not reach
 // HeroStateJumpDodgeLand.
