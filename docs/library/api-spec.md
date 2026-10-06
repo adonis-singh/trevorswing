@@ -95,35 +95,32 @@ GTA bones; the library instead reads the wings from the install and returns them
 
 ```
             host mode  (the game owns its character)
-   entry: MSM2's ground jump check, RT press in the air,      |  ^  hand-back: landed, Back pressed,
-   or a host request (ENTER, PERCH, GROUND, SCRIPTED)          v  |  host TAKE_BACK / EXIT, unhosted state, or an error
-                                                                  (the host's fatal hand-back)
-            active mode (the library owns the hero)
+   entry: MSM2T_HOST_READY (Idle on the ground, Fall in the    |  ^  hand-back: host TAKE_BACK / EXIT, unhosted state,
+   air), or a host request (ENTER, PERCH, GROUND, SCRIPTED)    v  |  or an error (the host's fatal hand-back)
+            active mode (MSM2 mode: the library owns the hero)
 ```
 
 - Host mode, every frame: the library tracks the host character's air time (from `MSM2T_HOST_GROUNDED`), the camera
-  idle time (right stick above 1e-4 resets it), the RT edge, and runs dying web lines. With `MSM2T_HOST_READY` and no
-  `MSM2T_REQUEST_NO_ENTRY`: on the ground it runs MSM2's ground states' jump check (`Traversal::ground`) and enters
-  HeroStateJump when it fires; in the air a fresh RT press (rt > 0.12 after <= 0.12, as MSM2's swing trigger: pressed
-  > 0.12, released < 0.09) enters HeroStateFall, whose airborne CheckTransitions then start the swing through
-  TransitionSwing (`Host::tick`).
+  idle time (right stick above 1e-4 resets it), and runs dying web lines. With `MSM2T_HOST_READY` and no
+  `MSM2T_REQUEST_NO_ENTRY` it enters MSM2 mode at once: on the ground through TransitionIdle into MSM2's Idle (moving
+  faster than 0.5 m/s: TransitionRun into Run, the mover seeded with the host's velocity), in the air HeroStateFall
+  (`Host::tick`; the GTA host's policy is AGENTS.md "Phase 1": Trevor on foot with fists is always in MSM2 mode).
 - Entry seeds the traversal from `host_pos`, `host_vel`, `host_forward`, the camera and FOV the host rendered (MSM2's
   camera activation blend 0x2987f60 eases from it), the air time and the camera idle time (`Seed`).
 - Active mode: `host_pos` / `host_vel` are not read; the library's own position and velocity carry over between frames
   (host.cpp `state_`: GTA's physics step after the set falls ~0.5 m/s short horizontally on foot, and reading it back
   compounded that).
-- Hand-back (`out.handover`): `MSM2T_OUT_HANDBACK_GROUNDED` when the traversal reaches a ground state (or, with
-  host ground under the feet within 0.3 m, MSM2's Idle/Run with a single layer-0 instance: `groundHandBack`,
-  ported.cpp:5021); `MSM2T_OUT_HANDBACK_CANCELLED` on Back; `MSM2T_OUT_HANDBACK_HOST` on `MSM2T_HOST_TAKE_BACK` or
-  `MSM2T_REQUEST_EXIT`; `MSM2T_OUT_HANDBACK_STATE` when the MSM2 code requests a state the library does not run
-  (today HeroStateSwim and HeroStateWaterSkidLocal from TransitionSwim: `Ported::swim` throws `WaterEntry`, the GTA host
-  hands the ped to GTA's swimming, rebuilds the traversal and stays out until the ped leaves the water). With
-  `MSM2T_CFG_KEEP_GROUND` the grounded hand-back never fires: the hero stays in MSM2's Idle/Run (the offline host's
-  `nativeGround`; the GTA host's Phase 1 policy since 2026-10-06: on foot with fists Trevor is always in MSM2 mode, and
-  GTA gets him back only for a weapon, a vehicle, the phone, cutscenes, death or arrest, menus, all through
-  `MSM2T_HOST_TAKE_BACK`).
-- `MSM2T_HOST_TELEPORTED` restarts the ground jump check's history (`Host::teleported`): without it the mover reads
-  the teleport as ~1e5 m/s.
+- Hand-back (`out.handover`): the library never hands back by itself on the ground: landings end in MSM2's ground
+  states and stay there. `MSM2T_OUT_HANDBACK_HOST` on `MSM2T_HOST_TAKE_BACK` or `MSM2T_REQUEST_EXIT`;
+  `MSM2T_OUT_HANDBACK_STATE` when the MSM2 code requests a state the library does not run (today HeroStateSwim and
+  HeroStateWaterSkidLocal from TransitionSwim: `Ported::swim` throws `WaterEntry`, the GTA host hands the ped to GTA's
+  swimming, rebuilds the traversal and stays out until the ped is not swimming). `MSM2T_OUT_SETTLED` says when a
+  hand-back to the host's locomotion carries the pose over (Idle/Run with the class alone on layer 0,
+  `Ported::settled`): the GTA host takes the ped at once for death, arrest, a vehicle, a switch or cutscene, and waits
+  for it for a weapon in hand, the phone and the pad intents (LB weapon wheel, D-pad down character wheel, D-pad up
+  phone, Y near a vehicle) it then passes on to GTA's control (`Host::settledTakeBack`).
+- `MSM2T_HOST_TELEPORTED` ends MSM2 mode (the library's own position would put the character back) and the next entry
+  starts the traversal over at the new place (`Host::teleport`).
 
 ## 4. Per frame
 
@@ -149,8 +146,8 @@ GTA bones; the library instead reads the wings from the install and returns them
   memory (`msm2host/input.cpp`) and converts them back to XInput ranges (`rawPad`, ported.cpp:1151). A host with direct
   XInput (or SDL) access passes the device state as is.
 - The MSM2 mapping: A jump, B dodge / roll, X melee (the swing kick in the air), Y web wings, LT aim (zip, point launch
-  with RT), RT swing, Back cancels the traversal; the rest as MSM2's HeroButtonCache binds them. The host disables its own use of these buttons while the
-  library could take them (on foot, inside the covered world) and all of its actions while active.
+  with RT), RT swing (on the ground: sprint); the rest as MSM2's HeroButtonCache binds them. The host disables all of
+  its own actions while active (GTA: player control off) and acts on the presses it keeps for itself (section 3).
 
 ### 4.3 Hero output
 
@@ -176,7 +173,7 @@ Two outputs; a host uses one.
    does: `GraphSwingAnim::layer()`; anim/bake_classes.py). The host decides how to realise the blend in its animation
    system. GTA's `AnimDriver` (3 task priorities; more clips stack as a task crossfade) is GTA host code.
 
-The traversal moves the hero; the clips carry no root motion for the host to apply. At a grounded hand-back
+The traversal moves the hero; the clips carry no root motion for the host to apply. At a settled hand-back
 `handback_blend` is the seconds over which the host blends its own locomotion in over the held last pose (the graph's
 blend time for the last ground class, rule 0x28cff60; today `AnimDriver::handBack` / `release`).
 
@@ -496,7 +493,7 @@ These exist so a host can be compared with MSM2 recordings (host-guide.md sectio
 | `msm2t_reset` | `Host::restart` |
 | `msm2t_step`, host mode | `Host::tick` (host mode part) + `Traversal::ground` + `Traversal::enter` + `Traversal::handedBack` |
 | `msm2t_step`, active | `Traversal::step` + `AnimDriver` inputs + `Output` |
-| `msm2t_frame_in.host_*` | `Seed` (entry) / `Observed::hostGround` |
+| `msm2t_frame_in.host_*` | `Seed` (entry) |
 | `msm2t_frame_in.entities` | `GtaWorld::beginFrame` (vehicle records, velocities, ray-box flags) |
 | `msm2t_world` callbacks | `World::rays / sweeps / capsuleCasts / convexCasts / overlap` |
 | `out.layers` | `GraphSwingAnim::layer()` |

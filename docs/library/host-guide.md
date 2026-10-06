@@ -36,14 +36,12 @@ for (;;) {
     in.pad = read_xinput();                     /* raw: no dead zone */
     in.host = (on_foot && inside_world ? MSM2T_HOST_READY : 0) | (grounded ? MSM2T_HOST_GROUNDED : 0);
     in.host_pos = feet_msm2(); in.host_vel = vel_msm2(); in.host_forward = facing_msm2();
-    in.host_ground = feet_height_above_own_ground();
     in.camera = shown_camera_msm2(); in.fov = shown_fov_msm2();
     in.entities = nearby; in.entity_count = n; in.request = MSM2T_REQUEST_NONE;
     if (msm2t_step(ctx, &in, &out) != MSM2T_OK) { fatal_handback(); continue; }
     if (out.handover & MSM2T_OUT_ENTERED) take_character();
     if (out.active || out.handover) { place(out.pos, out.up, out.front); set_camera(out.camera, out.fov); animate(&out); }
-    if (out.handover & (MSM2T_OUT_HANDBACK_GROUNDED | MSM2T_OUT_HANDBACK_CANCELLED | MSM2T_OUT_HANDBACK_HOST |
-                        MSM2T_OUT_HANDBACK_STATE))
+    if (out.handover & (MSM2T_OUT_HANDBACK_HOST | MSM2T_OUT_HANDBACK_STATE))
         hand_back(out.vel, out.camera, out.handback_blend);
     msm2t_webs(ctx, &hands_where_drawn, &ropes, &nropes);
     draw_ropes(ropes, nropes);                  /* or msm2t_web_mesh */
@@ -144,11 +142,11 @@ times the leg scale (`kLocators`, host.cpp), read back with `GET_PED_BONE_COORDS
 
 ### 5.4 Hand-back animation
 
-On a grounded hand-back from MSM2's Idle/Run the GTA host forces GTA's motion state nearest the hero's horizontal speed
+On a settled hand-back from MSM2's Idle/Run (`MSM2T_OUT_SETTLED`) the GTA host forces GTA's motion state nearest the hero's horizontal speed
 (Trevor walk 1.85, run 4.65, sprint 6.39 m/s; midpoints between them), holds the graph's heaviest clip at its phase as a
 single clip, and blends it out over `handback_blend` once GTA reports it playing (it must start within 5 frames, else
-error: blending out a clip that had not started moved the pelvis 0.28 m and turned it 44 deg in one frame). A landing
-from an air state plays a landing clip; any other hand-back stops the clip.
+error: blending out a clip that had not started moved the pelvis 0.28 m and turned it 44 deg in one frame). Any other
+hand-back stops the clip.
 
 ## 6. World data
 
@@ -200,15 +198,19 @@ writes the extraction step for its game and reuses the rules.
 - Camera hand-back: MSM2 has none. GTA sets its gameplay camera's relative heading to the traversal camera's and its
   relative pitch (relative to GTA's current pitch bias, read from memory), then eases from the last traversal camera to
   its own over 1 s. The feel checks fail any camera cut at a hand-over or hand-back.
-- When GTA gets the ped back (Phase 1 policy since 2026-10-06, AGENTS.md): on foot with fists Trevor stays in MSM2
-  mode (`MSM2T_CFG_KEEP_GROUND`); the host sends `MSM2T_HOST_TAKE_BACK` for a weapon selected, a vehicle entered, the
-  phone, cutscenes and script control, death or arrest, menus, and on leaving the covered map. Water: when the MSM2
-  code asks for HeroStateSwim or HeroStateWaterSkid (`MSM2T_OUT_HANDBACK_STATE`) GTA swims, and the host keeps
-  `MSM2T_HOST_READY` clear until the ped is out of the water.
-- Character hand-back (`Host::exit`): thaw, player control on, ragdoll on, `SET_ENTITY_VELOCITY(out.vel)`; after a
-  grounded hand-back with GTA's fall task still running, `CLEAR_PED_TASKS_IMMEDIATELY` (GTA otherwise played its
-  high-fall landing, lying down and getting up after the landing clip); the animation of 5.4. The checks fail a GTA
-  fall, stumble or ragdoll within 2 s of a hosted landing.
+- When GTA gets the ped back (Phase 1 policy since 2026-10-06, AGENTS.md; docs/log/claude-ground.md): on foot with
+  fists Trevor is always in MSM2 mode. At once (any state) for death (`IS_PED_DEAD_OR_DYING`, or not
+  `IS_PLAYER_PLAYING`), arrest (`IS_PLAYER_BEING_ARRESTED`), a vehicle (`IS_PED_IN_ANY_VEHICLE` with getting in,
+  `IS_PED_GETTING_INTO_A_VEHICLE`), a switch, a cutscene, another character, and on leaving the covered map. From a
+  settled Idle/Run for a weapon in hand (`GET_SELECTED_PED_WEAPON`), the phone (`IS_PED_RUNNING_MOBILE_PHONE_TASK`), and
+  the pad intents GTA's control would have acted on (player control is off while hosted): LB (the weapon wheel opens
+  while it is held), D-pad down (character wheel), D-pad up (phone) and Y within 3 m of a vehicle's box (enter); the
+  last two are pressed again on GTA's controls after the hand-back (released for a frame, then held for 5). MSM2 mode
+  comes back once none of these hold, the player has control and GTA's rendered camera is within 15 m of the ped.
+  Water: when the MSM2 code asks for HeroStateSwim or HeroStateWaterSkid (`MSM2T_OUT_HANDBACK_STATE`) GTA swims, and the
+  host keeps `MSM2T_HOST_READY` clear until the ped is out of the water.
+- Character hand-back (`Host::exit`): thaw, player control on, ragdoll on, `SET_ENTITY_VELOCITY(out.vel)`; the
+  animation of 5.4. MSM2-mode landings never reach GTA's fall: no GTA fall damage, stumble or ragdoll.
 - Entities: GTA's vehicles go in `entities` every frame; `out.pushes` become GTA impulses (`crossgame.h`: 80 kg x the
   approach speed along the normal, gain 9 at half the lever arm, calibrated against GTA's own ragdoll-vs-vehicle
   impacts). Peds need nothing: GTA ragdolls them itself.

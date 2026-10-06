@@ -63,9 +63,8 @@ Each of these is a GTA assumption inside the library set; step numbers refer to 
 | `attach_world.h`, `hunter.cpp` include `world.h` | GtaWorld's declaration and, through it, the engine collision headers | include `traversal.h` only (2) |
 | `volume_index.h` includes `coords.h`; `VolumeIndex::load` asserts the .tsvol's gta_to_msm2 equals coords.h's R | GTA's axes inside the volume loader | the transform is generator metadata; the library checks the record layout and MSM2 space only (2) |
 | `Pad` floats + `rawPad` (ported.cpp:1151) | GTA's control values converted back to XInput inside the library | XInput at the boundary; the GTA host converts (5) |
-| `Host::tick` and `Game::step` | the host-mode logic (RT edge, air time, camera idle, ground jump check, dying webs) is written twice, once per host | one implementation inside `msm2t_step` (5) |
+| `Host::tick` and `Game::step` | the host-mode logic (entry, air time, camera idle, dying webs) is written twice, once per host | one implementation inside `msm2t_step` (5) |
 | `GtaWorld::beginFrame`, `segmentBox` / `capsuleBox` / `keep` | vehicle volumes and box hits are GTA host code but follow MSM2 rules | library, fed by `msm2t_entity` (6) |
-| `kHandBackGround = 0.3` (ported.cpp:91) | measured on GTA's ped standing on GTA's ground (1.00-1.08 m) | keep, document as the hand-back rule over `host_ground` (3) |
 | `RayHit` default flags 0x6bf | the test worlds' surface | callbacks always give flags (7) |
 | `perks.cpp` `g_perks`; `answers.cpp` log; thread_local pose scratch | process state | one context per process in v1; per context later (9) |
 | every throw is `std::runtime_error` / `logic_error` | no way to tell an unhosted path from a bug at the boundary | `Unhosted`, `DataError`, `HostError` types (4) |

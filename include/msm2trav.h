@@ -91,7 +91,7 @@ typedef struct msm2t_ctx msm2t_ctx;
 #define MSM2T_PAD_LEFT 0x0004u
 #define MSM2T_PAD_RIGHT 0x0008u
 #define MSM2T_PAD_START 0x0010u
-#define MSM2T_PAD_BACK 0x0020u /* cancels the traversal: hand-back */
+#define MSM2T_PAD_BACK 0x0020u /* MSM2's map; no traversal use */
 #define MSM2T_PAD_LS 0x0040u
 #define MSM2T_PAD_RS 0x0080u
 #define MSM2T_PAD_LB 0x0100u
@@ -199,9 +199,6 @@ typedef struct msm2t_entity {
 
 /* ---- Lifecycle (api-spec.md section 3) ----------------------------------------------------------------------- */
 
-#define MSM2T_CFG_KEEP_GROUND 0x1u /* the library keeps the hero in MSM2's Idle/Run on the ground and never hands
-                                      back on landing (a host with no locomotion of its own) */
-
 typedef struct msm2t_config {
     uint32_t size;          /* sizeof(msm2t_config) */
     uint32_t api_version;   /* MSM2T_VERSION */
@@ -215,7 +212,6 @@ typedef struct msm2t_config {
     const char* swing_volumes; /* .tsvol (volumes/runtime/tsvol.h), MSM2 space */
     const char* ledge_paths;   /* .tslp (volumes/runtime/tslp.h), MSM2 space */
     const char* perks;      /* skill-tree perks: "save" | "all" | "none", then ",Name" adds and ",-Name" removes */
-    uint32_t flags;         /* MSM2T_CFG_* */
     const char* answers_log; /* verification: write the answers log here (api-spec.md section 10); NULL: none */
     msm2t_world world;      /* copied */
 } msm2t_config;
@@ -233,15 +229,16 @@ MSM2T_API const char* msm2t_error(const msm2t_ctx* ctx);
 /* ---- Per frame (api-spec.md section 4) ----------------------------------------------------------------------- */
 
 /* msm2t_frame_in.host flags: what the host's own character is doing. */
-#define MSM2T_HOST_READY 0x1u      /* the library may take over this frame: on foot, not in a vehicle, not ragdolled,
-                                      not in a cutscene or switch, inside the world the callbacks cover */
+#define MSM2T_HOST_READY 0x1u      /* the library takes the hero this frame (MSM2 mode): the host's character is
+                                      free to move (GTA: Trevor on foot with fists, player control on, no phone, no
+                                      ragdoll, no cutscene or switch, inside the world the callbacks cover) */
 #define MSM2T_HOST_GROUNDED 0x2u   /* the host's character stands on ground (host mode) */
 #define MSM2T_HOST_TELEPORTED 0x4u /* the host moved its character discontinuously since the last frame */
 #define MSM2T_HOST_TAKE_BACK 0x8u  /* end traversal now: vehicle entry, death, left the covered world (active mode) */
 
 /* msm2t_frame_in.request */
 typedef enum msm2t_request {
-    MSM2T_REQUEST_NONE = 0,     /* the library's own entries: MSM2's ground jump check, an RT press in the air */
+    MSM2T_REQUEST_NONE = 0,     /* the library's own entry: with MSM2T_HOST_READY, Idle on the ground, Fall in the air */
     MSM2T_REQUEST_ENTER = 1,    /* enter now in HeroStateFall from the host's character (GTA: forceEnter) */
     MSM2T_REQUEST_PERCH = 2,    /* enter now in HeroStateBeamIdle on the ledge-path perch nearest host_pos */
     MSM2T_REQUEST_GROUND = 3,   /* enter now through TransitionIdle into MSM2's Idle/Run */
@@ -262,7 +259,6 @@ typedef struct msm2t_frame_in {
     msm2t_vec3 host_pos;     /* feet */
     msm2t_vec3 host_vel;     /* m/s */
     msm2t_vec3 host_forward; /* unit, horizontal facing */
-    float host_ground;       /* height of the feet above the host's own ground (m); hand-back on landing reads it */
     msm2t_mat4 camera;       /* the camera the host rendered last (entry blends from it) */
     float fov;               /* its FOV, MSM2 units (top of this file) */
     const msm2t_entity* entities; /* entities within 150 m of the hero, this frame */
@@ -281,8 +277,6 @@ typedef enum msm2t_move {
 
 /* msm2t_frame_out.handover */
 #define MSM2T_OUT_ENTERED 0x01u           /* the library took the hero this frame */
-#define MSM2T_OUT_HANDBACK_GROUNDED 0x02u /* hand back: landed (or in Idle/Run with host ground under the feet) */
-#define MSM2T_OUT_HANDBACK_CANCELLED 0x04u /* hand back: the player pressed Back */
 #define MSM2T_OUT_HANDBACK_HOST 0x08u     /* hand back: MSM2T_HOST_TAKE_BACK or MSM2T_REQUEST_EXIT */
 #define MSM2T_OUT_HANDBACK_STATE 0x10u    /* hand back: the MSM2 code requested a state the library does not run
                                              (today HeroStateSwim, HeroStateWaterSkidLocal: `state` is "swim" or
@@ -296,6 +290,9 @@ typedef enum msm2t_move {
 #define MSM2T_OUT_WINGS 0x04u     /* the web wings are shown (tracker +0x76e bit 2) */
 #define MSM2T_OUT_RIGHT_HAND 0x08u /* the swing's web line is in the right hand */
 #define MSM2T_OUT_KICK 0x10u      /* the swing kick started this frame */
+#define MSM2T_OUT_SETTLED 0x80u   /* MSM2's Idle/Run on the ground with the graph showing the class alone: a hand-back
+                                     to the host's locomotion now carries the pose over (wait for it before a
+                                     MSM2T_REQUEST_EXIT the player asked for: weapon, phone, vehicle) */
 #define MSM2T_OUT_RUMBLE_MESSAGE 0x20u /* the traversal shaker sent its rumble on/off message (rumble_on valid) */
 #define MSM2T_OUT_RUMBLE_SET 0x40u     /* the shaker set its "Swing_Rumble" value (rumble valid) */
 
