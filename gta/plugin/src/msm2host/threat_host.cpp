@@ -157,6 +157,8 @@ struct HostThreats::TimeScaleEnv final : st::ThreatTimeScaleEnv {
         o.slow_.duration = at<float>(prius, 0x44);
         o.slow_.blendIn = r && r->ramped ? at<float>(prius, 0x58) : 0.0f;
         o.slow_.exponent = r && r->ramped ? at<float>(prius, 0x5c) : 1.0f;
+        o.slow_.blendOut = r && r->ramped ? at<float>(prius, 0x60) : 0.0f;
+        o.slow_.outExponent = r && r->ramped ? at<float>(prius, 0x64) : 1.0f;
     }
 };
 
@@ -444,10 +446,23 @@ void HostThreats::frame(double now, float dt, uint32_t frame, const Vec3& heroPo
     out_.halo = sense_.b[0x3a0];
     out_.imminent = at<int32_t>(sense_.b, 0x390) > 0;
     if (slow_.on) {
-        // the game clock the scale itself slows (MSM2's dt) advances the blend
-        const float u = slow_.blendIn > 0 ? std::min(1.0f, slow_.t / slow_.blendIn) : 1.0f;
-        out_.timeScale = 1.0f + (slow_.scale - 1.0f) * std::pow(u, slow_.exponent);
-        slow_.t += dt;
+        // the envelope runs on real time (the recorded ramp: 1 -> 0.47 in the 0.15 s after a perfect roll's start,
+        // dev/spidersense-1 9188-9197, is 0.2 s of PerfectDodgeTimeScale's blend-in in real time); MSM2's dt is the
+        // scaled one
+        const float real = out_.timeScale > 0.0f ? dt / out_.timeScale : dt;
+        slow_.t += real;
+        const float t = slow_.t;
+        float s;
+        if (t < slow_.blendIn) s = 1.0f + (slow_.scale - 1.0f) * std::pow(t / slow_.blendIn, slow_.exponent);
+        else if (t < slow_.blendIn + slow_.duration) s = slow_.scale;
+        else if (t < slow_.blendIn + slow_.duration + slow_.blendOut)
+            s = slow_.scale + (1.0f - slow_.scale) *
+                                  std::pow((t - slow_.blendIn - slow_.duration) / slow_.blendOut, slow_.outExponent);
+        else {
+            s = 1.0f;
+            slow_.on = false;
+        }
+        out_.timeScale = s;
     } else {
         out_.timeScale = 1.0f;
     }
