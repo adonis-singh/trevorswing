@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -101,7 +102,8 @@ private:
     EnemyAnim anim_;
     msm2::wam::Graph reactData_;
     msm2::bot::ReactGraph react_;
-    double now_ = 0.0;  // the frame's game clock (the react graph's 0xc10e6e0)
+    double now_ = 0.0;
+    std::mt19937 rng_{0x7e5u};  // the reactions' variances (MSM2 draws them from its global Xorshift128)  // the frame's game clock (the react graph's 0xc10e6e0)
     std::map<int, std::unique_ptr<Bot>> bots_;
     World* world_ = nullptr;  // the last frame's (a new bot's matrix before its first frame)
     // Status counters: moves started on a ped, joins, moves that ended before the join; the last frame's hero.
