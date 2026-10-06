@@ -66,6 +66,26 @@ class Types:
             if name.endswith("NodeDef"):
                 for field in (name[:-3] + "s", name[:-3] + "Nodes"):
                     self.nodes_field[crc32_name(field)] = name
+        # The graph defs' node arrays (BotReactGraphDef BotReactCheckAirNodes: element type BotReactCheckAirNodeDef):
+        # node classes without members of their own are not in reflect.tsv; their name from the array's element type
+        # hash (data/re/hashnames.tsv, or the field name's "<X>Nodes" -> "<X>NodeDef" when its crc is that hash).
+        names = {}
+        for line in open(ROOT / "data/re/hashnames.tsv"):
+            f = line.rstrip("\n").split("\t")
+            if len(f) > 1:
+                names[int(f[0], 16)] = f[1]
+        for t in list(self.by_name.values()):
+            for m in t["members"]:
+                if m["code"] != 0xD or m["count"] != 0 or not m["name"].endswith("Nodes"):
+                    continue
+                field = crc32_name(m["name"])
+                if field in self.nodes_field:
+                    continue
+                guess = m["name"][:-5] + "NodeDef"
+                cls = self.by_hash[m["thash"]]["name"] if m["thash"] in self.by_hash else \
+                    names.get(m["thash"]) or (guess if crc32_name(guess) == m["thash"] else None)
+                assert cls is not None, f"node array {t['name']}.{m['name']}: element type {m['thash']:#x} unnamed"
+                self.nodes_field[field] = cls
 
     def member_type(self, m):
         return self.by_hash.get(m["thash"])
@@ -75,9 +95,19 @@ class Types:
         descriptor and size found by name by wam_type_defaults (WAMHeroStateType_SyncedToPerch: Synced's 0xd8 bytes)."""
         if name in self.by_name:
             return self.by_name[name]
+        if name in LAYOUT_OF:
+            sib = self.by_name[LAYOUT_OF[name]]
+            return {"name": name, "hash": crc32_name(name), "size": sib["size"], "desc": None, "members": sib["members"]}
         base = self.by_hash.get(defaults.base[name]) if defaults is not None and name in defaults.base else None
         return {"name": name, "hash": crc32_name(name), "size": None, "desc": None,
                 "members": base["members"] if base else []}
+
+
+# Node classes whose members reflect.tsv lacks (data/re's dump has no member table for them; wam_type_defaults finds
+# their descriptor by name): the class with the same layout. BotReactCheckAirNodeDef: LogicNodeBaseDef + Check (an
+# input signal plug at 0x28), Passed and Failed (output signal plugs at 0x48 / 0x68) in its 0x88-byte default image,
+# the asset's fields, and its handler 0x4d92d0 / bind offsets 0x50 / 0x70 as BotReactCheckProneNodeDef's.
+LAYOUT_OF = {"BotReactCheckAirNodeDef": "BotReactCheckProneNodeDef"}
 
 
 class Enums:
@@ -300,12 +330,12 @@ def node_defs(types, obj):
     return out
 
 
-def plugs_of(types, tname, values):
+def plugs_of(types, tname, values, defaults=None):
     """(field hash, def offset, plug id, plug type hash, output, element) of every plug field in member order. A plug
     field the asset leaves out still has its plug (MSM2 makes a signal for every output plug field of a loaded node);
     its id is 0 here (MSM2's loader gives it an id no connection names, e.g. 0x13)."""
     out = []
-    for m in types.by_name[tname]["members"]:
+    for m in types.get(tname, defaults)["members"]:
         mt = types.member_type(m)
         if m["code"] != 0xD or not is_plug(mt):
             continue
@@ -351,15 +381,16 @@ def main():
                 fh.write(f"{name} {t['desc']:x} {t['size']:x}\n" if t["desc"] is not None else f"{name} - -\n")
         return
     assert mode == "build"
-    b = Builder(types, Enums(), read_defaults(sys.argv[3]))
+    defaults = read_defaults(sys.argv[3])
+    b = Builder(types, Enums(), defaults)
     nodes, plugs = [], []
     for cls, values in defs:
         at = b.new(cls)
         b.fill(cls, at, values)
         if cls == "WAMActionNodeDef":
             b.damage_application(at)
-        ps = plugs_of(types, cls, values)
-        nodes.append((types.by_name[cls]["hash"], at, int(values["Id"]["value"], 16), len(ps), len(plugs)))
+        ps = plugs_of(types, cls, values, defaults)
+        nodes.append((types.get(cls, defaults)["hash"], at, int(values["Id"]["value"], 16), len(ps), len(plugs)))
         plugs += ps
     ids = {p[2] for p in plugs if p[2]}
     conns = [(int(c["SourcePlugId"], 16), int(c["TargetPlugId"], 16)) for c in obj(S_CONNECTIONS, False)["Connections"]]
