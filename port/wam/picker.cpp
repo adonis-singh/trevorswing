@@ -753,8 +753,92 @@ void LockOnEntry(state::WamLockOn* lock, WamPicker& p, uint32_t h, uint32_t anim
   if (anim != 0) e.ReleaseAnim(a);
 }
 
-bool LockOnRequest(WamPicker&, const uint8_t*, uint32_t, WamPickerEngine&) {
-  NotPorted("0xfc5a00 (the AttackTiming graph's lock-on request)");
+bool LockOnRequest(WamPicker& p, const WamAttackTiming* timing, uint32_t h, WamPickerEngine& e) {
+  (void)p;
+  if (!timing) return false;
+  const WamMove* m = MoveOf(e.System(), h);
+  if (!m) return false;
+  const float a = timing->anticipation, d = timing->recovery, c = timing->toCombo;
+  float b = timing->action;
+  if (!(a > 0.0f) && !(b > 0.0f) && !(d > 0.0f)) return false;
+  const uint32_t anim = Get<uint32_t>(m->variety, 0x14);
+  const uint32_t ah = e.AcquireAnim(anim);
+  const uint64_t asset = e.AnimAsset(ah);
+  if (!asset) return false;
+  e.AnimConfigBegin(asset);
+  const float e1 = e.AnimConfigFloat(0x841294e0);
+  const float e2 = e.AnimConfigFloat(0x5c8c0ec0);
+  const float e3 = e.AnimConfigFloat(0x7eff416);
+  float e4 = e.AnimConfigFloat(0x3bff28c9);
+  if (!(e4 >= 0.0f)) e4 = e.AnimLength(asset);
+  // The request (0x108, 0xfc5430): the anim, the count, 8 sections {tag, u8, -, from, to, value, 0, 0} (each section's
+  // +5..+7 the original's stack leftovers, 0 here).
+  uint8_t req[0x108] = {};
+  for (int k = 0; k < 8; ++k) {
+    Put<float>(req, 8 + 0x20 * size_t(k) + 8, -1e30f);
+    Put<float>(req, 8 + 0x20 * size_t(k) + 0xc, 1e30f);
+    Put<float>(req, 8 + 0x20 * size_t(k) + 0x10, 1.0f);
+  }
+  Put<uint32_t>(req, 0, anim);
+  int32_t n = 0;
+  auto add = [&](uint32_t tag, float from, float to, float value) {
+    if (n >= 8) return;
+    uint8_t* s = req + 8 + 0x20 * size_t(n);
+    Put<uint32_t>(s, 0, tag);
+    Put<float>(s, 8, from);
+    Put<float>(s, 0xc, to);
+    Put<float>(s, 0x10, value);
+    ++n;
+  };
+  float t = 0.0f;
+  // 0xfc5b82..0xfc5c5c, as the branches run.
+  bool atB = false, atBd = false, maxE2 = false;
+  if (a > 0.0f) {
+    if (e1 > 0.0f) {
+      add(0x26270aa, 0.0f, e1, a);
+      t = e1;
+      atB = true;
+    } else if (!(b > 0.0f)) {
+      maxE2 = true;
+    } else if (e1 >= 0.0f) {
+      atBd = true;
+    } else {
+      b = b + a;
+      atB = true;
+    }
+  } else if (a >= 0.0f) {
+    atB = true;
+  } else if (!(b > 0.0f)) {
+    maxE2 = true;
+  } else {
+    if (e1 > 0.0f) t = e1;
+    atBd = true;
+  }
+  if (atB) {
+    if (b > 0.0f) atBd = true;
+    else maxE2 = true;
+  }
+  if (atBd) {
+    if (e2 > 0.0f) {
+      add(0x79b4c2f5, t, e2, b);
+      t = MaxSS(e2, e2);
+    }
+  } else if (maxE2 && e2 > 0.0f) {
+    t = MaxSS(t, e2);
+  }
+  if (c > 0.0f) {
+    if (e3 > 0.0f) {
+      add(0x486a219a, t, e3, c);
+      t = e3;
+    }
+  } else if (e3 > 0.0f) {
+    t = MaxSS(t, e3);
+  }
+  if (d > 0.0f && e4 > 0.0f) add(0x9422eb9, t, e4, d);
+  Put<int32_t>(req, 4, n);
+  e.AnimRequest(req);
+  e.ReleaseAnim(ah);
+  return true;
 }
 
 void RemoveTags(WamPicker& p, uint64_t targetActor, WamPickerEngine& e) {
@@ -812,13 +896,19 @@ void PickerStart(WamPicker& p, uint32_t h, WamPickerEngine& e) {
     const WamMove* m2 = MoveOf(s, h);
     if (m2 && m2->node)
       if (Instance* in = e.GraphInstance(NodeGraph(m2->node))) {
-        // 0xfcca00: fires the action's AttackTiming output (+0x30) and runs the queue once (0xfccbf0) with the timing
-        // context (data object +0xb8: {hero handle, move, result byte}, +0xc0: the timing request); an output nothing is
-        // connected to runs no handler and the result stays 0.
-        const uint32_t t = Get<uint32_t>(m2->node, 0x30);
-        if (t && in->Connected(t, true))
-          NotPorted("0xfcca00's AttackTiming graph (WAMAttackTimingNode 0xfd7350 and its timing context)");
-        requested = false;
+        // 0xfcca00: fires the action's AttackTiming output (+0x30) and runs the queue once (0xfccbf0, Run without inserts)
+        // with the timing context (data object +0xb8: {hero handle, move}, +0xc0: {result byte, the timing request}).
+        WamAttackTiming timing{};
+        const uint32_t who[2] = {e.HeroHandle(), h};
+        uint8_t result[0x10] = {};
+        Put<WamAttackTiming*>(result, 8, &timing);
+        Context tctx;
+        std::memset(tctx.b, 0, sizeof tctx.b);
+        const AttackTimingRun run{who, result, &e};
+        std::memcpy(tctx.b, &run, sizeof run);
+        wam::Candidates none{};
+        RunFrom(*in, m2->node, 0x30, tctx, none);
+        if (result[0] && LockOnRequest(p, &timing, h, e)) requested = true;
       }
   }
   if (!requested) e.AnimPlay(anim);

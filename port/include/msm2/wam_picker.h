@@ -241,6 +241,32 @@ uint32_t MoveAlloc(WamSystem& s, class WamPickerEngine& e);
 // redrawn (two Random() calls).
 void VarietyStarted(WamSystem& s, const uint8_t* variety, class WamPickerEngine& e);
 
+// WAMAttackTiming (0x40): a move's timing as its AttackTiming graph picks it (0xfd7350) for the lock-on request 0xfc5a00.
+struct WamAttackTiming {
+  uint64_t vtable;          // +0x00
+  uint64_t set;             // +0x08 the fields set (bit 0 Distance .. bit 4 Recovery), also +0x18
+  uint64_t f10;
+  uint64_t set2;            // +0x18
+  uint64_t f20;
+  float distance;           // +0x28
+  float anticipation;       // +0x2c
+  float action;             // +0x30
+  float toCombo;            // +0x34
+  float recovery;           // +0x38
+  uint32_t pad3c;
+};
+static_assert(sizeof(WamAttackTiming) == 0x40 && offsetof(WamAttackTiming, anticipation) == 0x2c);
+
+class WamPickerEngine;
+
+// The AttackTiming run 0xfcca00 (the WAMGraphInstance's +0xb8 and +0xc0 while it runs): the graph runtime's context
+// bytes hold it during that run; WAMAttackTimingNode 0xfd7350 (port/wam/nodes.cpp) reads it.
+struct AttackTimingRun {
+  const uint32_t* who;      // {hero handle, move handle}
+  uint8_t* result;          // +0 set to 1 when a timing was picked, +8 the WamAttackTiming it fills
+  WamPickerEngine* engine;  // AnimParam
+};
+
 // Everything outside the picker, the move pool and the graph, one virtual per MSM2 call. Pointers to other components
 // are their MSM2 byte images (the other agents' ports keep those layouts).
 class WamPickerEngine : public World {
@@ -357,6 +383,9 @@ class WamPickerEngine : public World {
   virtual float AnimConfigFloat(uint32_t hash) = 0;
   virtual float AnimConfigRange(uint64_t asset, uint32_t hash) = 0;  // EntityConfig_Range 0x3257000(actor, asset, hash)
   virtual void AnimRequest(const uint8_t* request) = 0;    // 0x3b5da0(actor, request)
+  // WAMAttackTimingNode 0xfd7350: Actor_FindComponent(actor, anim component 0xba9e3a0) and 0x28d2a10(comp +0x70, &out,
+  // hash, 1): the actor's float anim parameter (0 without it).
+  virtual float AnimParam(uint64_t actor, uint32_t hash) = 0;
   virtual void AnimPlay(uint32_t anim) = 0;                // 0x3b5ec0(actor, anim)
 };
 
@@ -394,7 +423,9 @@ bool InLockOn(const WamPicker& p, int32_t kind, float t);  // 0xfc9d50
 bool ComboWindow(WamPicker& p, WamPickerEngine& e);  // 0xfc9d90
 void ClearBuffered(WamPicker& p, float window, double now);  // 0xfc6450
 void LockOnEntry(state::WamLockOn* lock, WamPicker& p, uint32_t move, uint32_t anim, WamPickerEngine& e);  // 0xfc5e30
-bool LockOnRequest(WamPicker& p, const uint8_t* timing, uint32_t move, WamPickerEngine& e);  // 0xfc5a00
+// 0xfc5a00(p, timing, move): the move's anim request with up to four timed sections from the timing; false without a
+// timing, a move, a positive anticipation / action / recovery or the anim's config.
+bool LockOnRequest(WamPicker& p, const WamAttackTiming* timing, uint32_t move, WamPickerEngine& e);
 void ApplyTags(WamPicker& p, uint32_t move, uint64_t targetActor, WamPickerEngine& e);  // 0xfc57a0
 void RemoveTags(WamPicker& p, uint64_t targetActor, WamPickerEngine& e);  // 0xfca5c0
 void LockComponentStart(uint8_t* c, uint32_t move, WamSystem& s);  // 0xfab200
