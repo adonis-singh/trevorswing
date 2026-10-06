@@ -102,6 +102,7 @@ void RegisterWin32User(std::map<std::string,Win32Handler>& h) {
         case 11: case 12: c.ret(32);return;  // SM_CXICON/SM_CYICON: map_to_dpi(32, system dpi 96)
         case 49: case 50: c.ret(16);return;  // SM_CXSMICON/SM_CYSMICON: map_to_dpi(16, 96) & ~1
         case 80: {Video();int n=0;SDL_free(SDL_GetDisplays(&n));c.ret(uint32_t(n));return;}  // SM_CMONITORS
+        case 0x1000: c.ret(0);return;  // SM_REMOTESESSION: get_system_metrics's default
         default: Stop("GetSystemMetrics("+std::to_string(int32_t(c.arg(0)))+")");
         }});
     U("GetDC",[](Win32Call& c){

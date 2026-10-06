@@ -10,6 +10,7 @@
 
 namespace tse {
 namespace {
+uint8_t Rd8(uint64_t p) {uint8_t v;std::memcpy(&v,reinterpret_cast<const void*>(p),1);return v;}
 struct Calls {
     Msm2Program& p;
     uint64_t base;
@@ -39,38 +40,42 @@ struct Calls {
     }
 };
 
-// The users system 9f97f00 as engine init's 2db8c50(c10f9c8) -> 2dba720 leaves it, built by the Game: 2dba720 is never
-// called (it starts with Steam 372770/372330 and the PSN PC SDK 43a4f00/43a5fb0; decision 2026-10-05). One local
-// offline user, user 0 (users+488). The values are the shipped game's at game init 374b30 (native snapshot,
-// tools/msm2/engine_init_oracle.py), on the fields game init and the Actor path read (read trace in
-// docs/log/claude-standalone.md). Fields 2dba720 sets that neither reads are not built: the user's name +310, its state
-// +394..+3b4, the event queue +8..+10f, the session slot +1488.
+// The users system 9f97f00 as engine init's 2db8c50(c10f9c8) -> 2dba720 leaves it, built by the Game from 2dba720's own
+// steps in its order: 2dba720 is never called (it starts with Steam 372770/372330 and the PSN PC SDK 43a4f00/43a5fb0;
+// decision 2026-10-05). Left out of it: the distribution platform query (372770/372330, natively 1: Steam), the PSN PC
+// SDK's init, its stack-local request tables and callback registrations (43a4f00, 43a5fb0, 43a47d0, 43a4ec0), and the
+// Steam branch after the session slot (372330 then the platform object's vf30). One local user, user 0 (users+488).
+// Checked against the shipped game's users system at game init 374b30 (tools/msm2/engine_init_oracle.py).
 bool UsersSystem(const Calls& c) {
     const uint64_t users=c.a(0x9f97f00),user0=users+0x488;
-    // 2dba720's first step 2db8ba0: the users' reset (2db9020) and each user's input mapping (29dd190 over the
-    // settings c145098..c1450ab)
+    constexpr uint8_t kSteam=1;  // 2dba720's esi: the distribution platform 372330 answers natively (1: Steam)
+    // 2db8ba0: the users' reset (2db9020) and each user's input mapping (29dd190 over the settings c145098..c1450ab)
     if(!c.ok(0x2db8ba0,{users}))return false;
-    // the users system's own event handler 2dbb1f0, registered as 2dba720 does: 2db8e80's free-slot search gives slot 2
-    // after the two engine-init handlers (2bb1730, 2bafe90)
+    // the users system's own event handler 2dbb1f0 with context 0 in the first free slot (2dbaaea..2dbab64; 2db8e80
+    // is the same registration): slot 2 after the two engine-init handlers (2bb1730, 2bafe90)
     if(c.call(0x2db8e80,{users,c.a(0x2dbb1f0),0})!=2)throw std::runtime_error("MSM2 users system: handler 2dbb1f0 not in slot 2");
-    // user 0 in the two user lists read by 2db8460 (the primary user): vf50 2db89d0 (+470, count +480) and vf48 2db8b00
-    // (+420, count +440)
-    c.write<uint64_t>(0x9f97f00+0x420,user0);c.write<uint32_t>(0x9f97f00+0x440,1);
-    c.write<uint64_t>(0x9f97f00+0x470,user0);c.write<uint32_t>(0x9f97f00+0x480,1);
+    c.call(0x2a2dd80,{c.a(0x9f0d4c0),kSteam});
+    // the session slot (2dbab80..2dbabc5): 4 with the setting c1450ac, else the first free slot of c95c000[0..3]
+    const uint8_t fixed=c.read<uint8_t>(0xc1450ac);
+    c.write<uint8_t>(0x9f97f00+0x148c,fixed);
+    if(fixed)c.write<uint32_t>(0x9f97f00+0x1488,4);
+    else {
+        uint32_t slot=0;
+        while(slot<4&&c.read<uint8_t>(0xc95c000+slot))++slot;
+        if(slot<4) {c.write<uint8_t>(0xc95c000+slot,1);c.write<uint32_t>(0x9f97f00+0x1488,slot);}
+    }
+    c.write<uint8_t>(0x9f97f00+0x148d,0);
+    // user 0 signed in (2dbb3e0: id and name through the platform's Steam user, "Player.<n>.<slot>") and added (2db9290)
+    c.call(0x2dbb3e0,{users,user0});
+    c.call(0x2db9290,{users,user0,1,0});
+    uint32_t state;std::memcpy(&state,reinterpret_cast<const void*>(user0+0x394),4);
+    if(!(state>>1&1)&&!c.call(0x2db8260,{users,user0,2})&&c.call(0x2db7c90,{users,user0,2}))c.call(0x2db9270,{user0,8});
     return true;
 }
 
 // 2a6b420's body, its calls in its order, with its tests of the settings (Engine/Render/Physics containers in the
 // module's data) and its two stores. In place of 2db8c50(c10f9c8) at 2a6b794 (the users system's initialiser 2dba720,
 // which runs Steam and the PSN PC SDK) the Game builds the users system (UsersSystem above). Left out:
-// - Sound::Initialize 2d2c090 at 2a6b80b: the Wwise sound engine (memory/stream managers, SoundEngine::Init, its
-//   audio thread opening the WASAPI output: CoCreateInstance(MMDeviceEnumerator) from 4dd1b4d), SoundEngineConfig and
-//   a second reference to sound/banks/Events.wwiselookup. Audio is outside the Actor path's scope (loading, animation,
-//   traversal, camera, rendering); the Actor path's admission gate baa0ee4 opens from WwiseLookupAssetManager's own
-//   acquire of that asset (vf0 2d54560, run by 295dae0(0x1ff7fff)) and its vf22 2d54650, not from Sound::Initialize.
-//   The sound state it writes (c0d64bc state byte, 9f6a5b8, 9f6ac20..38, c0d64c8/d8, the Sound objects 9f739a0,
-//   9f73930, 9f73ce0, 9f740f0, c0d6680, c0dd150, c0db6f8, c0dbe30, c0dd460, c0de040, c0de690, c0dedc0, the host IP
-//   string a018420) stays at its installed values, as after a run without sound.
 // - the movie player 2b69520(9f16e80) at 2a6b831 (when c142bd4): Bink (decision: not translated; movies are out of
 //   scope): BinkSetMemory/BinkSetSoundSystem through bink2w64.dll's delay-load imports, its WASAPI device
 //   (CoCreateInstance(MMDeviceEnumerator) at 2b696fb) and the movie objects 9f16e80, bd57010, bd570d0, bd57190,
@@ -146,6 +151,7 @@ bool EngineSubsystems(const Calls& c,Msm2Program& program) {
     if(!c.ok(0x2bc54b0,{c.a(0x9f47170)}))return false;
     if(!c.ok(0x2bc7010,{c.a(0x9f47270)}))return false;
     if(!c.ok(0x28b2ad0))return false;
+    c.call(0x2d2c090);  // Sound::Initialize (Wwise; its audio thread's output is the platform's WASAPI boundary)
     c.call(0x2adce30);
     c.call(0x2a2efb0,{c.a(0xbb50dc8)});
     c.call(0x2add590);
@@ -271,6 +277,37 @@ bool Msm2GameInit(Msm2Program& program) {
     // 373cb0's tail
     c.call(0x3676910,{app+0x920,0});
     c.call(0x1477860);
+    return true;
+}
+void Msm2RunnerPostInit(Msm2Program& program) {
+    const Calls c{program,program.moduleBase()};
+    if(!c.read<uint8_t>(0xc144400))return;
+    for(uint32_t i=0;i<4;++i) {
+        const uint64_t input=c.call(0x2db88b0,{c.a(0xc10f9c8),i})+8;  // user i's input object
+        c.call(0x29dbe90,{input,c.a(0xc1de6e0)});
+        c.call(0x29dbf60,{input,i|0x40000,0});
+        c.call(0x29dbf60,{input,i|0x50000,0});
+        c.call(0x29dbf60,{input,((c.read<uint32_t>(0xc279b80)+i)&0xffff)|0x30000,i?2u:1u});
+        c.call(0x29e0590,{input,c.read<uint64_t>(0xc1de710),c.a(0x839d508)});
+    }
+}
+
+bool Msm2EngineFrame(Msm2Program& program) {
+    const Calls c{program,program.moduleBase()};
+    const uint64_t app=program.application();
+    if(Rd8(app+0x8ac)) {
+        const uint64_t world=c.call(0x2cde290);
+        int32_t state=0;uint16_t pending=0;
+        if(world) {std::memcpy(&state,reinterpret_cast<const void*>(world+0x98),4);std::memcpy(&pending,reinterpret_cast<const void*>(world+0x5c),2);}
+        if(!world||(state<=1&&!pending)) {c.write<uint32_t>(0xc1b108c,1);return false;}
+    }
+    c.call(0x2af6620,{app});
+    c.call(0x3073a80);
+    // a frame limit from the settings (c142c24, c142c28 frames) asks the application to quit
+    if(c.read<uint8_t>(0xc142c24)&&c.read<uint64_t>(0xbae7c78)>=c.read<uint32_t>(0xc142c28)&&!Rd8(app+0x8ac)) {
+        const uint8_t one=1;const uint32_t zero=0;
+        std::memcpy(reinterpret_cast<void*>(app+0x8ac),&one,1);std::memcpy(reinterpret_cast<void*>(app+0x8a8),&zero,4);
+    }
     return true;
 }
 }  // namespace tse

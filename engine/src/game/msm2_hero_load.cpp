@@ -1,5 +1,6 @@
 #include "msm2_hero_load.h"
 #include "msm2_program.h"
+#include "msm2_engine_init.h"
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -12,11 +13,8 @@ constexpr uint32_t kActorManager=0x9efbfa0;  // ActorAssetManager (descriptor 9e
 constexpr uint32_t kAdmission=0xbaa0ee4;     // 2961410's admission byte, set by WwiseLookup vf22 2d54650 -> 2961d80
 // The record's state byte (+0): 4 loaded (2960330); the failure path 295f260 leaves 5.
 constexpr uint8_t kLoaded=4,kFailed=5;
-constexpr auto kTimeLimit=std::chrono::seconds(180);  // the loads run on the IO and job threads in real time
 // The installed BODY Actor assets (msm2::assets suit catalogue: the default suit's body of each hero).
 const char* const kBody[]={"actors/HRM_BDY_firstHero/Hero_SpiderMan.actor","actors/HRM_BDY_firstHero/Hero_MilesMorales.actor"};
-// Origin label kept by the record for diagnostics (2961000's origin argument).
-const char kOrigin[]="tse_game hero";
 // The asset managers by kind (descriptor table 9efd0a0; 11 c108d70 and 17 bd4d3b0 are .bss objects).
 constexpr uint32_t kManagers[25]={0x9f103f0,0x9f9ace0,0x9efbfa0,0x9f0c3a0,0x9f0c520,0x9eff460,0x9f16630,0x9efc1f0,0x9efc5e0,
     0x9f15f40,0x9f16170,0xc108d70,0x9efd5a0,0x9f99430,0x9f6adc0,0x9f15810,0x9f9abb0,0xbd4d3b0,0x9f46fe0,0x9efdb60,
@@ -57,35 +55,25 @@ ReferenceStates References(Msm2Program& program,uint64_t record) {
 }
 }  // namespace
 
-uint64_t Msm2LoadHeroBody(Msm2Program& program,Msm2Hero hero) {
-    const uint64_t base=program.moduleBase();
-    const char* path=kBody[hero==Msm2Hero::Peter?0:1];
-    // 2960f80(manager, path, consumer, parent, origin, policy) -> 3075160 path identity, 2961000
-    const uint64_t record=program.call(0x2960f80,{base+kActorManager,uint64_t(uintptr_t(path)),0,0,uint64_t(uintptr_t(kOrigin)),0});
-    if(!record)throw std::runtime_error(std::string("MSM2 hero load: no Actor record for ")+path);
-    // the engine frame's asset steps (2af6620: 295ea30(0) at 2af6884, 295f010 at 2af6c43)
-    std::string last;
-    const auto start=std::chrono::steady_clock::now();
-    for(int frame=0;std::chrono::steady_clock::now()-start<kTimeLimit;++frame) {
-        uint8_t state;std::memcpy(&state,reinterpret_cast<const void*>(record),1);
-        if(state==kLoaded) {
-            const ReferenceStates r=References(program,record);
-            char line[256];
-            std::snprintf(line,sizeof line,"references %d, loaded %d, pending %d, without a record %d, sound banks waiting "
-                          "for the sound engine %d",r.total,r.loaded,r.pending,r.missing,r.soundBanks);
-            if(line+r.detail!=last)
-                std::fprintf(stderr,"MSM2 hero BODY %s loaded, frame %d, %.1f s (admission %u): %s%s\n",path,frame,
-                             std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count(),
-                             Rd<uint8_t>(base+kAdmission),line,r.detail.c_str());
-            last=line+r.detail;
-            if(r.loaded+r.soundBanks==r.total)return record;
-        }
-        if(state==kFailed)throw std::runtime_error(std::string("MSM2 hero load: ")+path+" failed");
-        program.call(0x295ea30,{0});
-        program.call(0x295f010);
-    }
-    throw std::runtime_error(std::string("MSM2 hero load: ")+path+" not loaded after "+
-                             std::to_string(std::chrono::seconds(kTimeLimit).count())+" s of asset frames");
+uint64_t Msm2HeroBodyRecord(Msm2Program& program,Msm2Hero hero) {
+    const uint64_t identity=program.callerFrame();
+    // 2960f80's path identity 3075160(out, path): the AssetId at out+0
+    program.call(0x3075160,{identity,uint64_t(uintptr_t(kBody[hero==Msm2Hero::Peter?0:1]))});
+    return program.call(0x28a7760,{program.moduleBase()+kActorManager,Rd<uint64_t>(identity)});
+}
+
+bool Msm2HeroBodyLoaded(Msm2Program& program,uint64_t record) {
+    const uint8_t state=Rd<uint8_t>(record);
+    if(state==kFailed)throw std::runtime_error("MSM2 hero BODY: its load failed (record state 5)");
+    if(state!=kLoaded)return false;
+    const ReferenceStates r=References(program,record);
+    static std::string last;
+    char line[256];
+    std::snprintf(line,sizeof line,"MSM2 hero BODY loaded: references %d, loaded %d, pending %d, without a record %d, "
+                  "sound banks waiting for the sound engine %d",r.total,r.loaded,r.pending,r.missing,r.soundBanks);
+    if(line+r.detail!=last)std::fprintf(stderr,"%s%s\n",line,r.detail.c_str());
+    last=line+r.detail;
+    return r.loaded+r.soundBanks==r.total;
 }
 
 uint64_t Msm2CreateHeroActor(Msm2Program& program,uint64_t bodyRecord) {
@@ -104,5 +92,22 @@ uint64_t Msm2CreateHeroActor(Msm2Program& program,uint64_t bodyRecord) {
     std::fprintf(stderr,"MSM2 hero Actor %08x at %#llx: flags %08x, %u components\n",Rd<uint32_t>(id),
                  (unsigned long long)actor,Rd<uint32_t>(actor+0x10),Rd<uint16_t>(actor+0x70));
     return actor;
+}
+uint64_t Msm2FramesToHeroActor(Msm2Program& program,Msm2Hero hero,const std::function<void(long)>& beforeFrame,long& frame) {
+    constexpr auto kTimeLimit=std::chrono::seconds(180);  // the loads run on the IO and job threads in real time
+    const auto start=std::chrono::steady_clock::now();
+    uint64_t body=0;
+    for(;std::chrono::steady_clock::now()-start<kTimeLimit;) {
+        beforeFrame(frame);
+        if(!Msm2EngineFrame(program))throw std::runtime_error("MSM2 hero: the application quit at frame "+std::to_string(frame));
+        ++frame;
+        if(!body&&(body=Msm2HeroBodyRecord(program,hero)))std::fprintf(stderr,"MSM2 hero BODY requested by frame %ld\n",frame-1);
+        if(body&&Msm2HeroBodyLoaded(program,body))return Msm2CreateHeroActor(program,body);
+    }
+    throw std::runtime_error("MSM2 hero: the BODY not loaded after "+std::to_string(frame)+" frames");
+}
+
+void Msm2ReportHeroActor(Msm2Program&,uint64_t actor,long frame) {
+    std::fprintf(stderr,"[hero] frame %ld flags %08x\n",frame,Rd<uint32_t>(actor+0x10));
 }
 }  // namespace tse

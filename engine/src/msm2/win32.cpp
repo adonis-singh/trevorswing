@@ -120,6 +120,7 @@ struct Msm2Win32::Impl {
         RegisterWin32Window(handlers);
         RegisterWin32Input(handlers);
         RegisterWin32WinRT(handlers);
+        RegisterWin32Audio(handlers);
         RegisterWin32Network(handlers);
         RegisterWin32Timezone(handlers);
         RegisterWin32Locale(handlers);

@@ -221,6 +221,7 @@ void RegisterWin32User(std::map<std::string,Win32Handler>&);
 void RegisterWin32Window(std::map<std::string,Win32Handler>&);
 void RegisterWin32Input(std::map<std::string,Win32Handler>&);
 void RegisterWin32WinRT(std::map<std::string,Win32Handler>&);
+void RegisterWin32Audio(std::map<std::string,Win32Handler>&);
 void RegisterWin32Network(std::map<std::string,Win32Handler>&);
 void RegisterWin32Timezone(std::map<std::string,Win32Handler>&);
 // CoInitializeEx on the calling thread: S_OK the first time, S_FALSE after (RoInitialize is one).
