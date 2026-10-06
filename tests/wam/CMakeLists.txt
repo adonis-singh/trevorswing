@@ -2,3 +2,10 @@
 # Tool for gta/plugin/tools/wam_graph.py (not a test): default images of reflected config types from the exe.
 add_executable(wam_type_defaults type_defaults.cpp)
 target_link_libraries(wam_type_defaults PRIVATE swingoracle)
+
+# Replay of the graph runtime (port/wam) on recorded graph runs 0xfca810 of the WAM picker (sessions.txt; spec
+# data/scratch/claude-wam/take/wam5.spec): handler sequence, candidates, inserts.
+add_executable(wam_graph_replay graph_replay.cpp)
+target_link_libraries(wam_graph_replay PRIVATE msm2port tsrec)
+add_test(NAME wam_graph_replay COMMAND wam_graph_replay ${TS_RECORDINGS_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/sessions.txt
+         ${CMAKE_SOURCE_DIR}/data/gta/tuning/wam_peter.twam)
