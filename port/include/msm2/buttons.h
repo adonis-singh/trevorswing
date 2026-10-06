@@ -61,6 +61,13 @@ bool ButtonTapped(const ButtonCache& c, uint32_t hash, float window, float maxHo
                   double now);
 // 0x1056290(cache, hash): now - the slot's +0x40, 0 for an unbound or blocked action.
 float ButtonHoldTime(const ButtonCache& c, uint32_t hash, double now);
+// 0x10563c0(cache, hash): the slot's down time (+0x48), 0 for an unbound or blocked action.
+double ButtonDownTime(const ButtonCache& c, uint32_t hash);
+// 0x10560e0(cache, hash, window, anyPress): the slot's hold time (+0x60) while down (flags bit 1) or released within the
+// window; unless anyPress, only when not consumed since it went down. 0 otherwise.
+float ButtonHoldFor(const ButtonCache& c, uint32_t hash, float window, bool anyPress, double now);
+// 0x1056680(cache, hash): a pending press (+0x50 -1, or NaN) with the input held (flags bit 2).
+bool ButtonPendingHeld(const ButtonCache& c, uint32_t hash);
 // Input_ActionDown 0x1056910(cache, hash, downOnly).
 bool ButtonDown(const ButtonCache& c, uint32_t hash, bool downOnly);
 // HeroButtonCache_Consume 0x1056b90(cache, hash, window, skipHash, shared): suppresses new presses of the

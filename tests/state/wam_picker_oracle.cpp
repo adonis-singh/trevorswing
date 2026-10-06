@@ -31,8 +31,8 @@ int main(int argc, char** argv) {
     auto* b = reinterpret_cast<uint8_t*>(&a);
     for (size_t j = 0; j < sizeof a; ++j) b[j] = uint8_t(next());
     if (next() % 2) a.move = 0;
-    if (next() % 2) a.lockTarget = 0;
-    if (next() % 2) a.lockFollow = 0;
+    if (next() % 2) a.lock.move = 0;
+    if (next() % 2) a.lock.follow = 0;
     WamPicker p = a;
     k.eq_u32(WamPickerActive(p), oActive(&a), "0xfc9d20 result", i);
     const float* l = WamPickerLockOn(p);

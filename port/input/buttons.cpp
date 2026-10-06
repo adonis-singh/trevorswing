@@ -170,6 +170,28 @@ float ButtonHoldTime(const ButtonCache& c, uint32_t hash, double now) {
   return static_cast<float>(now - c.get<double>(slot(uint32_t(i)) + kSupp));
 }
 
+double ButtonDownTime(const ButtonCache& c, uint32_t hash) {
+  const int i = lookup(c, hash);
+  return i < 0 ? 0.0 : c.get<double>(slot(uint32_t(i)) + kDown);
+}
+
+float ButtonHoldFor(const ButtonCache& c, uint32_t hash, float window, bool anyPress, double now) {
+  const int i = lookup(c, hash);
+  if (i < 0) return 0.0f;
+  const uint32_t s = slot(uint32_t(i));
+  if (!anyPress && c.get<double>(s + kSupp) >= c.get<double>(s + kDown)) return 0.0f;
+  if (!(c.get<uint32_t>(s + kFlags) & 2) && now - c.get<double>(s + kRel) > static_cast<double>(window)) return 0.0f;
+  return c.get<float>(s + kHold);
+}
+
+bool ButtonPendingHeld(const ButtonCache& c, uint32_t hash) {
+  const int i = lookup(c, hash);
+  if (i < 0) return false;
+  const uint32_t s = slot(uint32_t(i));
+  const double p = c.get<double>(s + kPress);
+  return (c.get<uint32_t>(s + kFlags) >> 2 & 1) && !(p < -1.0 || p > -1.0);
+}
+
 bool ButtonDown(const ButtonCache& c, uint32_t hash, bool downOnly) {
   const int i = lookup(c, hash);
   if (i < 0) return false;
