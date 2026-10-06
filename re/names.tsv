@@ -492,3 +492,14 @@ f30000	Tracker_BonusCapC	float(trk): lerp(cfg+0xc04, cfg+0xc0c, Sat(sum +0xc of 
 33cf5f0	LockMask_Set	void(u32 mask[4], index): bit set when index < 0x80
 33cf610	LockMask_SetList	void(u32 mask[4], u32* indices, n)
 33cf7b0	LockMask_Clear	void(u32 mask[4])
+fc8320	WAM_TargetPick	(amp, &handle, &dir, &id, &flags, query, &point, override): HeroWAMTargetPicker selection by targeting type; docs/re/wam-targets.md
+faf920	TP_SelectAir	HeroWAMTargetPicker: AirMeleeRange 0x2806, then AirToGroundMeleeRange 0x215
+fb1a70	TP_SelectSwingKick	HeroWAMTargetPicker: SwingKickMeleeRange 0x104
+fb12f0	TP_SelectPerch	HeroWAMTargetPicker: PerchMeleeRange 0x205, halos A and B
+fad550	TP_FillFromHalo	(picker, haloHandle, filter, targetTypeMask, rangeIndex): HeroEnemyHalo hits as candidates
+fb44e0	TP_Pick	(picker, filter, dir): next ring slot, validate, score, fallback search
+fb51d0	TP_Valid	candidate validity (health, targetable, exclude, awareness, ground rules)
+fb57e0	TP_Score	candidate range / angle test and score
+fb7c80	TP_UpdateStick	picker +0x5c stick direction, +0x68 bit 0 (from 0xfcb280)
+fc97e0	WAM_ContextTarget	(amp, ctx +0x70, query): the WAM context's target part
+347f8b0	HeroEnemyHalo_Query	(halo, &n, radius, needC, needD, out[16 bytes], max)
