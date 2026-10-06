@@ -914,6 +914,17 @@ bool HostRun::frame(const RunFrame& f, RunHost& h) {
     Impl::ProcEnv pe(m);
     Impl::DriverEnv de(m, pe);
     m.next = st::RunNext::kNone;
+    // Run's update subscription 0x1307b90 (vf10 0x130275f, key AllowIdleTransitionEvent 0xba46060): every clip
+    // AllowIdleTransitionEvent sets +0x210 to its DriverName (+0x144) and +0x34f bit 3 to its flag (+0x148), so
+    // Move_Intro's second event (DriverName none) clears Move_Intro_ToOutro ~0.3 s into the start
+    // (dev/claude_ground_watch_allowidle2: writes at 0x1307b9c of 0x99e7ea4c, then 0).
+    for (const auto& e : m.graph.Events()) {
+        if (e.ev->type != kAllowIdle) continue;
+        const uint32_t* v = e.ev->Field(kDriverName);
+        const uint32_t* flag = e.ev->Field(kIdleFlag);
+        m.d.allowIdleValue = v ? int32_t(*v) : 0;
+        m.d.f34f = uint8_t((m.d.f34f & 0xf7) | ((flag ? *flag : 1) & 1) << 3);
+    }
     if (m.landing) {
         for (const auto& e : m.graph.Events()) {
             if (e.ev->type == 0x36671470 && m.stopTurn) st::JumpLandStopTurnEvent(m.landD);  // AllowStopTurnEvent
