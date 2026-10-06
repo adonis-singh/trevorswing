@@ -1,6 +1,7 @@
 // MSM2's attack queue and records (threat.h, docs/re/spider-sense.md). Each function follows the native body named
 // in its comment, call for call.
 #include "msm2/threat.h"
+#include <bit>
 #include <cstring>
 #include "msm2/math.h"
 
@@ -441,6 +442,520 @@ void ThreatAdd(DodgeManager& m, uint64_t actor, AttackDesc& d, ThreatEnv& env, T
   f = immune ? (f | 0x20000) : (f & ~0x20000u);
   put<uint32_t>(m, rec + 0x8c, f);
   if (fresh) put<uint32_t>(m, rec + 0x8c, f & 0xffffff7e);
+}
+
+}  // namespace msm2::state
+
+namespace msm2::state {
+namespace {
+ThreatMessage Summary(uint32_t hash, uint32_t hero) {
+  ThreatMessage m{hash, hero, 0, 0, 0, 0, 0, 1, 0.0f, 0.0f, 0, 0, false};
+  m.nullPayload = true;
+  return m;
+}
+float NonNeg(double x) { return float(narrow(dmax_sse(sd(x), sd(0.0)))); }
+}  // namespace
+
+void ThreatWindows(DodgeManager& m, bool force, ThreatWindowEnv& env) {
+  const uint32_t frame = env.Frame();
+  if (!force && get<uint32_t>(m, 0x1ce4) == frame) return;
+  put<uint32_t>(m, 0x1ce4, frame);
+  const uint64_t tracker = env.Tracker();
+  const uint8_t* cfg = env.Config();
+  const Vec3 pos = env.HeroPosition();
+  const double now = env.Now();
+  const float ts = env.ActorTimeStep();
+  const float acc = float(sf(ts) * sf(FloatFromBits(0x3dcccccd)));
+  float minLead = FloatFromBits(0x7149f2ca);
+  const uint8_t* cfg2 = env.Config();
+  const uint32_t level = env.DifficultyIndex();
+  const float maxBlock = get<float>(cfg2, 0x1170 + size_t(level) * 4);
+  const uint8_t old96 = m.b[0x1d96], old97 = m.b[0x1d97];
+  m.b[0x1d98] &= 0x9f;
+  m.b[0x1d96] = old96 & 7;
+  m.b[0x1d97] = old97 & 0xc0;
+  bool blockExpired = false;
+  {
+    const float x = get<float>(cfg, 0x116c);
+    const double t = get<double>(m, 0x1d78);
+    if (x > 0.0f && t > 0.0) blockExpired = double(sd(now) - sd(t)) > double(widen(sf(x)));
+  }
+  for (uint32_t i = 0; i < get<uint32_t>(m, kCount); ++i) {
+    const size_t rec = kRecords + size_t(i) * kRecordSize;
+    const uint64_t actor = env.FindActor(get<uint32_t>(m, rec + 8));
+    if (!actor) continue;
+    env.PickReaction(i);
+    if ((get<uint32_t>(m, rec + 0x88) >> 2) & 1) {
+      const uint64_t c = env.FindComponent(actor, 0xc1e0740);
+      bool on = c != 0;
+      if (c) {
+        if (const uint64_t obj = env.FindHandleObject(get<uint32_t>(m, rec + 0x24))) {
+          if (0.0f > get<float>(m, rec + 0x80)) {
+            if (const uint64_t ent = env.EntityLookup(env.HandleGet(obj)))
+              put<float>(m, rec + 0x80, env.ActorValue(actor, ent, 0x949cd751));
+          }
+          on = env.LayerTime(obj) > get<float>(m, rec + 0x80);
+        }
+      }
+      const uint32_t f = get<uint32_t>(m, rec + 0x8c);
+      if (!((f >> 5) & 1)) {
+        if (on) put<uint32_t>(m, rec + 0x8c, f | 0x20);
+      } else if (!on) {
+        put<uint32_t>(m, rec + 0x8c, f | 0x40);
+      }
+    }
+    {
+      const uint32_t e0 = get<uint32_t>(m, rec + 0x88);
+      if ((e0 >> 19) & 1) {
+        const double x0 = get<double>(m, rec + 0x50);
+        if (x0 > 0.0 && !(x0 >= now)) {
+          if (!env.ImpactBlocked()) {
+            put<uint32_t>(m, rec + 0x88, e0 | 0x1000000);
+            const double x1 = env.Now();
+            if (!(x1 >= x0)) put<double>(m, rec + 0x50, x1);
+          }
+          put<uint32_t>(m, rec + 4, 2);
+        }
+      }
+    }
+    if (((get<uint32_t>(m, rec + 0x8c) >> 4) & 1) && now >= get<double>(m, rec + 0x40)) ThreatActivate(m, rec, env);
+    const uint32_t e0 = get<uint32_t>(m, rec + 0x88);
+    const uint32_t e4 = get<uint32_t>(m, rec + 0x8c);
+    const bool notImpacted = !((e0 >> 24) & 1);
+    const bool active = ((e4 >> 3) & 1) && !((e4 >> 6) & 1);
+    const bool undodgeable = e0 >> 31;
+    const double impact = get<double>(m, rec + 0x50);
+    const double lead = impact > 0.0 ? double(sd(impact) - sd(now)) : -10000.0;
+    const float x3 = float(sf(acc) + sf(get<float>(m, rec + 0x70)));
+    bool perfectWin = false;
+    {
+      bool check = notImpacted;
+      if (!notImpacted) {
+        const double thr = ((e0 >> 3) & 1) ? std::bit_cast<double>(0xbfc126e980000000ull)
+                                           : std::bit_cast<double>(0xbfb9db22e0000000ull);
+        check = lead >= thr;
+      }
+      if (check) perfectWin = !(lead > double(widen(sf(x3)))) && x3 > 0.0f;
+    }
+    const float maxDist = get<float>(m, rec + 0x78);
+    const bool e4b7 = (e4 >> 7) & 1, e4b22 = (e4 >> 22) & 1, dodged = e4 & 1;
+    const bool dodgable = e0 & 1;
+    bool inRange = !(maxDist >= 0.0f);
+    if (!(0.0f >= get<float>(m, rec + 0x74)) && maxDist > 0.0f) {
+      const Vec3 p = env.AttackerPosition(actor);
+      const sf dx = sf(pos.x) - sf(p.x), dy = sf(pos.y) - sf(p.y), dz = sf(pos.z) - sf(p.z);
+      const sf d2 = (dy * dy + dx * dx) + dz * dz;
+      inRange = (sf(maxDist) * sf(maxDist)).v >= d2.v;
+    }
+    if (active && !dodged && !e4b7) {
+      m.b[0x1d96] |= 0x40;
+      if (!undodgeable) m.b[0x1d96] |= 0x80;
+    }
+    if (!((get<uint32_t>(m, rec + 0x88) >> 23) & 1)) {
+      if (env.ImpactBlocked() || (active && perfectWin && dodgable && inRange && !dodged && !e4b7))
+        put<uint32_t>(m, rec + 0x8c, get<uint32_t>(m, rec + 0x8c) | 0x2000);
+      else
+        put<uint32_t>(m, rec + 0x8c, get<uint32_t>(m, rec + 0x8c) & 0xffffdfff);
+    } else if (!(active && dodgable && !dodged && !e4b7)) {
+      put<uint32_t>(m, rec + 0x8c, get<uint32_t>(m, rec + 0x8c) & 0xffffdfff);
+    }
+    if ((get<uint32_t>(m, rec + 0x8c) >> 13) & 1) {
+      m.b[0x1d96] |= 8;
+      if ((get<uint32_t>(m, rec + 0x88) >> 7) & 1) m.b[0x1d96] |= 0x20;
+      if ((get<uint32_t>(m, rec + 0x88) >> 3) & 1) m.b[0x1d96] |= 0x10;
+    }
+    const float x6 = get<float>(m, rec + 0x70);
+    bool rescaled = false;
+    if (m.b[0x1d99] & 1) {
+      if (active) {
+        const uint8_t b = uint8_t(m.b[rec + 0x9c] + 1);
+        m.b[rec + 0x9c] = b;
+        m.b[rec + 0x9d] = b;
+      }
+      const uint8_t cnt = m.b[rec + 0x9c];
+      if (env.DebugMode() == 3) {
+        put<double>(m, rec + 0x58, double(widen(sf(x6)) + sd(now)));
+        rescaled = true;
+      } else {
+        float s = 1.0f;
+        if (!env.DebugNoPenalty() && cnt > 1 && get<uint32_t>(cfg, 0x12b8) != 0) {
+          uint32_t n = get<uint32_t>(cfg, 0x12b8) - 1;
+          const uint32_t k = uint32_t(cnt) - 2;
+          if (k < n) n = k;
+          s = env.ParryPenalty(cfg, n);
+        }
+        put<double>(m, rec + 0x58, double(widen(sf(s) * sf(x6)) + sd(now)));
+        rescaled = s > 0.0f;
+      }
+    }
+    const uint8_t parryButton = m.b[0x1d99] & 2;
+    float x1;
+    {
+      const uint8_t cnt = m.b[rec + 0x9c];
+      if (env.DebugMode() == 3) {
+        x1 = fmax_sse(float(sf(1.0f) * sf(x6)), ts);
+      } else {
+        float s = 1.0f;
+        if (!env.DebugNoPenalty() && cnt > 1 && get<uint32_t>(cfg, 0x12b8) != 0) {
+          uint32_t n = get<uint32_t>(cfg, 0x12b8) - 1;
+          const uint32_t k = uint32_t(cnt) - 2;
+          if (k < n) n = k;
+          s = env.ParryPenalty(cfg, n);
+        }
+        x1 = s > 0.0f ? fmax_sse(float(sf(s) * sf(x6)), ts) : 0.0f;
+      }
+    }
+    // 0x108b92b: past the impact (r14), in the dodge window (r15), in the perfect window (cl), in the parry window (r8).
+    bool past = false, dodgeWin = false, perfect = false, parry = false;
+    int at;  // 0x99e: dodge window test, 0x943: past it, 0x973: no parry
+    if (m.b[rec + 0x38] == 3) {
+      past = !(lead >= 0.0);
+      at = past ? 0x943 : 0x99e;
+    } else if (!notImpacted && !(lead >= 0.0)) {
+      past = true;
+      at = 0x973;
+    } else {
+      past = false;
+      at = 0x99e;
+    }
+    if (at == 0x99e) {
+      if (x6 > 0.0f && !(lead > double(widen(sf(x6))))) {
+        dodgeWin = true;
+        at = 0x94b;
+      } else {
+        at = 0x943;
+      }
+    }
+    if (at == 0x943) at = past ? 0x9b3 : 0x94b;
+    if (at == 0x94b) {
+      if (x1 > 0.0f && !(lead > double(widen(sf(x1))))) {
+        perfect = true;
+        at = 0x9ba;
+      } else {
+        at = 0x9b3;
+      }
+    }
+    if (at == 0x9b3) at = past ? 0x973 : 0x9ba;
+    if (at == 0x9ba) {
+      if (maxBlock > 0.0f && lead > double(widen(sf(maxBlock)))) parry = false;
+      else parry = active;
+    }
+    const bool kindOk = !(get<uint32_t>(m, rec + 0x3c) == 3 || ((get<uint32_t>(m, rec + 0x88) >> 3) & 1));
+    const bool dl = !e4b7 && kindOk;
+    uint32_t ecx;
+    bool toMin;
+    if (active && perfect && dl) {
+      m.b[0x1d97] |= 1;
+      ecx = get<uint32_t>(m, rec + 0x8c) | 0x1000000;
+      put<uint32_t>(m, rec + 0x8c, ecx);
+      if (rescaled) {
+        ecx |= 0x200000;
+        put<uint32_t>(m, rec + 0x8c, ecx);
+      }
+      toMin = true;
+    } else {
+      ecx = get<uint32_t>(m, rec + 0x8c) & 0xfedfffff;
+      put<uint32_t>(m, rec + 0x8c, ecx);
+      toMin = dl;
+    }
+    if (toMin && !past) minLead = fmin_sse(float(sf(float(narrow(sd(lead)))) - sf(get<float>(m, rec + 0x70))), minLead);
+    if ((ecx & 0x1200000) == 0x1200000) {
+      m.b[0x1d98] |= 0x20;
+      ecx = get<uint32_t>(m, rec + 0x8c);
+    }
+    if (parry && dl) {
+      m.b[0x1d97] |= 2;
+      ecx = get<uint32_t>(m, rec + 0x8c) | 0x80000000;
+      put<uint32_t>(m, rec + 0x8c, ecx);
+      if (parryButton) {
+        ecx |= 0x40000000;
+        put<uint32_t>(m, rec + 0x8c, ecx);
+      } else if (blockExpired) {
+        ecx &= ~0x40000000u;
+        put<uint32_t>(m, rec + 0x8c, ecx);
+      }
+    } else {
+      ecx &= 0x3fffffff;
+      put<uint32_t>(m, rec + 0x8c, ecx);
+    }
+    if ((ecx & 0xc0000000) == 0xc0000000) {
+      m.b[0x1d98] |= 0x40;
+      ecx = get<uint32_t>(m, rec + 0x8c);
+    }
+    const uint32_t target = get<uint32_t>(m, rec + 0xc);
+    if (active && undodgeable && !((ecx >> 29) & 1)) {
+      const uint32_t hero = env.HeroId();
+      uint8_t* msg = env.Post(Msg(0xa9a6e3b9, hero, target, 0, true));
+      put<float>(msg, 0x138, NonNeg(double(sd(lead) - widen(sf(x6)))));
+      put<float>(msg, 0x13c, NonNeg(lead));
+      OrBits(msg, 0x600);
+      u32(m, rec + 0x8c) |= 0x20000000;
+      ecx = get<uint32_t>(m, rec + 0x8c);
+    }
+    if (dodgeWin && kindOk && !((ecx >> 27) & 1)) {
+      const uint32_t hero = env.HeroId();
+      uint8_t* msg = env.Post(Msg(0xa37433d3, hero, target, 0, true));
+      put<float>(msg, 0x138, NonNeg(lead));
+      msg[0x13c] = undodgeable;
+      OrBits(msg, 0x600);
+      u32(m, rec + 0x8c) |= 0x8000000;
+      ecx = get<uint32_t>(m, rec + 0x8c);
+    }
+    if (past && ((ecx >> 27) & 1) && !((ecx >> 28) & 1)) {
+      const uint32_t hero = env.HeroId();
+      uint8_t* msg = env.Post(Msg(0x34e0f948, hero, target, 0, true));
+      msg[0x138] = undodgeable;
+      OrBits(msg, 0x200);
+      u32(m, rec + 0x8c) |= 0x10000000;
+      ecx = get<uint32_t>(m, rec + 0x8c);
+    }
+    if ((get<uint32_t>(m, rec + 0x88) >> 27) & 1) {
+      if (active && !((ecx >> 18) & 1)) {
+        const uint32_t hero = env.HeroId();
+        uint8_t* msg = env.Post(Msg(0x478cafbd, hero, target, 0, true));
+        put<float>(msg, 0x138, NonNeg(lead));
+        OrBits(msg, 0x200);
+        u32(m, rec + 0x8c) |= 0x40000;
+        ecx = get<uint32_t>(m, rec + 0x8c);
+      }
+      if (perfectWin && !((ecx >> 14) & 1)) {
+        const uint32_t hero = env.HeroId();
+        env.Post(Msg(0x2c88212d, hero, target, 0, true));
+        u32(m, rec + 0x8c) |= 0x4000;
+        ecx = get<uint32_t>(m, rec + 0x8c);
+      }
+    }
+    const bool hint = ((ecx >> 13) & 1) || (active && perfectWin && inRange);
+    if (!dodged && !e4b7 && !e4b22 && hint) env.SlowMoHint(rec);
+    {
+      const uint32_t f = get<uint32_t>(m, rec + 0x8c);
+      if (((f >> 3) & 1) && !((f >> 6) & 1)) {
+        if ((get<uint32_t>(m, rec + 0x88) >> 3) & 1) env.SetTargetBits(env.FindActor(get<uint32_t>(m, rec + 8)), 0x40);
+        else if (get<int32_t>(m, rec + 4) <= 1) env.SetTargetBits(env.FindActor(get<uint32_t>(m, rec + 8)), 0x80);
+      }
+    }
+    if (active && tracker) env.TrackAttacker(tracker, actor);
+    if ((get<uint32_t>(m, rec + 0x88) >> 31) && !((get<uint32_t>(m, rec + 0x8c) >> 6) & 1)) {
+      const uint32_t f = get<uint32_t>(m, rec + 0x8c);
+      if ((f >> 3) & 1) {
+        m.b[0x1d97] |= 0xc;
+        put<uint32_t>(m, 0x1d00, get<uint32_t>(cfg, 0xb8));
+      } else if ((f >> 4) & 1) {
+        m.b[0x1d97] |= 4;
+        put<uint32_t>(m, 0x1d00, get<uint32_t>(cfg, 0xb8));
+      }
+    }
+    if (((get<uint32_t>(m, rec + 0x88) >> 27) & 1) && !((get<uint32_t>(m, rec + 0x8c) >> 6) & 1) &&
+        ((get<uint32_t>(m, rec + 0x8c) >> 3) & 1))
+      m.b[0x1d97] |= 0x10;
+    if (((get<uint32_t>(m, rec + 0x88) >> 11) & 1) && active) m.b[0x1d97] |= 0x20;
+  }
+  for (uint32_t i = 0; i < get<uint32_t>(m, kCount); ++i) {
+    const size_t rec = kRecords + size_t(i) * kRecordSize;
+    const uint64_t actor = env.FindActor(get<uint32_t>(m, rec + 8));
+    const uint32_t f = get<uint32_t>(m, rec + 0x8c);
+    if (actor && !((f >> 6) & 1) &&
+        ((f & 0x18) || !(double(sd(now) - sd(get<double>(m, rec + 0x48))) > std::bit_cast<double>(0x3fc99999a0000000ull))))
+      continue;
+    ThreatClear(m, rec, env);
+    put<uint32_t>(m, kCount, get<uint32_t>(m, kCount) - 1);
+    std::memmove(m.b + rec, m.b + kRecords + size_t(get<uint32_t>(m, kCount)) * kRecordSize, kRecordSize);
+    --i;
+  }
+  if (m.b[0x1d96] & 2) {
+    const uint64_t sense = env.SpiderSense();
+    const auto edge = [&](uint8_t now_, uint8_t was, uint8_t bit, uint32_t on, uint32_t off) -> int {
+      if (now_ & bit) {
+        if (!(was & bit)) { env.Post(Summary(on, env.HeroId())); return 1; }
+      } else if (was & bit) {
+        env.Post(Summary(off, env.HeroId()));
+        return -1;
+      }
+      return 0;
+    };
+    const int imm = edge(m.b[0x1d96], old96, 8, 0xf2c81442, 0x17b0c78b);
+    if (imm > 0 && sense) env.ImminentOn(sense);
+    if (imm < 0 && sense) env.ImminentOff(sense);
+    edge(m.b[0x1d96], old96, 0x10, 0xe97de69d, 0x1c7bd3c);
+    edge(m.b[0x1d96], old96, 0x20, 0xe89cb5f2, 0xdccb20a6);
+    if (sense) env.SenseWindow(sense, m.b[0x1d97] & 1, minLead);
+    const int perf = edge(m.b[0x1d97], old97, 1, 0x7d65152d, 0xca321643);
+    if (perf > 0 && sense) env.ImminentOn(sense);
+    if (perf < 0 && sense) env.ImminentOff(sense);
+    edge(m.b[0x1d97], old97, 4, 0xf92b6736, 0xe2eedb4);
+    edge(m.b[0x1d97], old97, 8, 0x5e7dbaae, 0x97112747);
+    edge(m.b[0x1d97], old97, 0x10, 0x57310747, 0xad7da99f);
+  }
+  m.b[0x1d99] &= 0xfe;
+}
+
+}  // namespace msm2::state
+
+namespace msm2::state {
+
+void ThreatRegisterMessage(DodgeManager& m, size_t rec, ThreatEnv& env) {
+  if ((get<uint32_t>(m, rec + 0x8c) >> 12) & 1) return;
+  const uint32_t handle = get<uint32_t>(m, rec + 8);
+  uint8_t* msg = env.Post(Msg(0x5073f4b0, handle, handle, 1));
+  const uint32_t e0 = get<uint32_t>(m, rec + 0x88);
+  if ((e0 >> 15) & 1) { msg[0x138] = 1; OrBits(msg, 0x200); }
+  if (m.b[rec + 0x8a] & 1) { msg[0x139] = 1; OrBits(msg, 0x400); }
+  if ((get<uint32_t>(m, rec + 0x88) >> 18) & 1) { msg[0x13a] = 1; OrBits(msg, 0x800); }
+  if ((get<uint32_t>(m, rec + 0x88) >> 17) & 1) { msg[0x13b] = 1; OrBits(msg, 0x1000); }
+  if ((get<uint32_t>(m, rec + 0x88) >> 11) & 1) { msg[0x13c] = 1; OrBits(msg, 0x2000); }
+  u32(m, rec + 0x8c) |= 0x1000;
+}
+
+void ThreatSense(DodgeManager& m, ThreatSenseEnv& env) {
+  if (!env.HeroIsLocal()) return;
+  if (!(m.b[0x1d96] & 2)) {
+    env.TimeScaleClear();
+    return;
+  }
+  const uint64_t cam = env.Camera();
+  env.Config();
+  env.HeroPosition();
+  const bool heroComp = env.HeroHasComponent();
+  const bool busy = env.WebStateBusy();
+  const bool watch = (get<uint32_t>(m, 0x1d30) != 0 || uint32_t(env.Frame708() - env.ZipFrame()) < 0x1e) && !busy;
+  float minScale = 1.0f;
+  bool any = false;
+  for (uint32_t i = 0; i < get<uint32_t>(m, kCount); ++i) {
+    const size_t rec = kRecords + size_t(i) * kRecordSize;
+    const uint64_t actor = env.FindActor(get<uint32_t>(m, rec + 8));
+    if (!actor) continue;
+    const uint32_t e0 = get<uint32_t>(m, rec + 0x88);
+    const bool ranged = (e0 >> 3) & 1;
+    bool offScreenRanged = false, halo = false, sense = false, warn = false;
+    if (((get<uint32_t>(m, rec + 0x8c) >> 3) & 1)) {
+      if (get<int32_t>(m, rec + 4) < 2) {
+        float sphere[4];
+        if (const float* x = env.ActorTransform(actor)) {
+          const sf cx = sf(x[0x10]), cy = sf(x[0x11]), cz = sf(x[0x12]);
+          sphere[0] = float(cx * sf(x[0]) + cy * sf(x[4]) + cz * sf(x[8]) + sf(x[0xc]));
+          sphere[1] = float(sf(cx * sf(x[1]) + cy * sf(x[5])) + cz * sf(x[9]) + sf(x[0xd]));
+          sphere[2] = float(cx * sf(x[2]) + cy * sf(x[6]) + cz * sf(x[10]) + sf(x[0xe]));
+          const float s = fmax_sse(fmax_sse(fabs_bits(x[0x1e]), fabs_bits(x[0x1d])), fabs_bits(x[0x1c]));
+          sphere[3] = float(sf(s) * sf(x[0x13]));
+        } else {
+          sphere[0] = 0.0f;
+          sphere[1] = FloatFromBits(0xc9800000);
+          sphere[2] = 0.0f;
+          sphere[3] = 0.0f;
+        }
+        const bool vis = env.SphereVisible(cam, sphere, -1.0f);
+        env.AttackerPosition(actor);
+        const bool dodged = m.b[rec + 0x8c] & 1;
+        if (watch && ranged && !vis && (get<uint32_t>(m, rec + 0x88) & 1)) offScreenRanged = !dodged;
+        const uint32_t e0b = get<uint32_t>(m, rec + 0x88);
+        if (!((e0b >> 8) & 1) && !dodged && !(m.b[rec + 0x8c] & 0x82)) halo = true;
+        const uint32_t e4 = get<uint32_t>(m, rec + 0x8c);
+        if (!(e4 & 0x400083)) {
+          const float ts = get<float>(m, rec + 0x6c);
+          if (!(ts >= 1.0f)) minScale = fmin_sse(ts, minScale);
+        }
+        sense = ((e0b >> 12) & 1) || (watch && !dodged && !((e0b >> 6) & 1) && !(e4 & 0x82));
+        if (ranged) {
+          if (!vis && env.RangedWarnings()) {
+            sense = false;
+            offScreenRanged = false;
+          }
+          warn = (e0b & 1) && !dodged;
+        }
+        if ((e0b >> 26) & 1) warn = false;
+      }
+    }
+    bool haloOn = heroComp ? false : halo;
+    bool senseOn = heroComp ? false : sense;
+    bool shown = heroComp ? false : offScreenRanged;
+    if (env.SenseNeedsUnparryable() && !((get<uint32_t>(m, rec + 0x88) >> 12) & 1)) {
+      senseOn = false;
+      shown = false;
+    }
+    if (env.SenseDisabled()) haloOn = false;
+    if (haloOn) {
+      const uint32_t f = get<uint32_t>(m, rec + 0x8c);
+      if (!((f >> 25) & 1)) {
+        put<uint32_t>(m, rec + 0x8c, f | (1u << 25));
+        if (const uint64_t ss = env.SpiderSense()) env.SenseAdd(ss, get<uint32_t>(m, rec + 8));
+      }
+    } else {
+      const uint32_t f = get<uint32_t>(m, rec + 0x8c);
+      if ((f >> 25) & 1) {
+        put<uint32_t>(m, rec + 0x8c, f & ~(1u << 25));
+        if (const uint64_t ss = env.SpiderSense()) env.SenseRelease(ss, get<uint32_t>(m, rec + 8));
+      }
+    }
+    if (warn) {
+      shown = shown || senseOn;
+      uint32_t f = get<uint32_t>(m, rec + 0x8c);
+      if (env.RangedWarnings()) {
+        if (!((f >> 19) & 1)) {
+          const double impact = get<double>(m, rec + 0x50);
+          const float perfect = get<float>(m, rec + 0x70);
+          put<uint32_t>(m, rec + 0x8c, f | (1u << 19));
+          const double now = env.Now();
+          const double lead = impact > now ? double(sd(impact) - sd(now)) : 0.0;
+          const uint64_t a = env.FindActor(get<uint32_t>(m, rec + 8));
+          put<uint32_t>(m, rec + 0x18,
+                        env.CreateRangedWarning(a, get<uint32_t>(m, rec + 0x1c), float(narrow(sd(lead))), perfect,
+                                                get<uint32_t>(m, rec + 0x98)));
+        }
+      } else if ((f >> 19) & 1) {
+        put<uint32_t>(m, rec + 0x8c, f & ~(1u << 19));
+        env.ReleaseHandle(get<uint32_t>(m, rec + 0x18));
+      }
+    } else {
+      const uint32_t f = get<uint32_t>(m, rec + 0x8c);
+      if ((f >> 19) & 1) {
+        put<uint32_t>(m, rec + 0x8c, f & ~(1u << 19));
+        env.ReleaseHandle(get<uint32_t>(m, rec + 0x18));
+      }
+    }
+    if (shown) {
+      const uint32_t f = get<uint32_t>(m, rec + 0x8c);
+      if (!((f >> 8) & 1)) {
+        put<uint32_t>(m, rec + 0x8c, f | 0x100);
+        const uint64_t a = env.FindActor(get<uint32_t>(m, rec + 8));
+        const float r = get<float>(m, rec + 0x64);
+        if (!(r != FloatFromBits(0x7149f2ca) && r == r) && !((get<uint32_t>(m, rec + 0x88) >> 3) & 1) && a)
+          if (const uint64_t c = env.FindComponent(a, 0xad6ec60)) env.HitReactNotify(c);
+      }
+    } else {
+      const uint32_t f = get<uint32_t>(m, rec + 0x8c);
+      if ((f >> 8) & 1) {
+        put<uint32_t>(m, rec + 0x8c, f & ~0x100u);
+        env.FindActor(get<uint32_t>(m, rec + 8));
+      }
+    }
+    bool registered = shown;
+    if (shown || !senseOn) {
+      const uint32_t f = get<uint32_t>(m, rec + 0x8c);
+      if ((f >> 10) & 1) {
+        put<uint32_t>(m, rec + 0x8c, f & ~0x400u);
+        env.FindActor(get<uint32_t>(m, rec + 8));
+      }
+      if (!shown && !senseOn) ThreatWithdraw(m, rec, env);
+      else registered = true;
+    } else {
+      env.AttackerReact(rec);
+      registered = true;
+    }
+    if (registered) ThreatRegisterMessage(m, rec, env);
+    any = any || haloOn;
+  }
+  const uint8_t f96 = m.b[0x1d96];
+  if (any) {
+    if (!(f96 & 4)) {
+      m.b[0x1d96] = f96 | 4;
+      if (const uint64_t ss = env.SpiderSense()) env.SenseAdd(ss, 0);
+    }
+  } else if (f96 & 4) {
+    m.b[0x1d96] = f96 & 0xfb;
+    if (const uint64_t ss = env.SpiderSense()) env.SenseRelease(ss, 0);
+  }
+  if (!(minScale >= 1.0f)) env.TimeScaleSet(minScale, -1.0f);
+  else env.TimeScaleClear();
 }
 
 }  // namespace msm2::state
