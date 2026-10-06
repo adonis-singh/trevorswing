@@ -169,7 +169,8 @@ drift = |GTA position at tick start - commanded| on hosted rows.
 - The single layer-0 instance (Wall_Run_Intro_R f5b6c18d) was requested after the frame's advance (the ground states
   advance the graph in their motion); MSM2 composed that frame before it. layer() is empty when every layer-0 instance is
   unclocked (updates 0) and AnimDriver keeps the playing clips; clocked instances without a pose still throw, now naming
-  each instance's clock count. GTA fuzz 7000-7013 on this build: see below.
+  each instance's clock count. GTA fuzz 7000-7013 (gta5b, fuzzF-20261006-052457): 0 findings in 14 scripts (before:
+  1, 7001 mazebank_plaza; intermittent, so this is not proof).
 
 ### Wall crawl config
 
