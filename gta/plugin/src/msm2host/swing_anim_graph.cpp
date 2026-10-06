@@ -290,6 +290,8 @@ void GraphSwingAnim::frameStart(float dt) {
     clock_ += double(dt);  // the game clock 0xc10e6e0 (+= the frame's dt): the hero's actor time
     graph_.SetTime(clock_);
     graph_.Advance(dt, &emit);
+    advanced_.clear();
+    for (const ag::Instance* in : graph_.Layer(0)) advanced_.push_back(in->handle);
     cmds.Finish();
     const auto roots = msm2::pose::FrameRoots(cmds);
     frameRoot_ = {roots.frame.q, roots.frame.t};
@@ -587,11 +589,16 @@ ClipPlay GraphSwingAnim::play(const ag::Instance& in) const {
 
 ClipPlay GraphSwingAnim::current() const {
     const std::vector<ag::Instance*>& list = graph_.Layer(0);
-    if (list.empty()) throw std::runtime_error("swing anim: no graph instance on layer 0");
-    // A request made after this frame's advance (in the motion) has weight 0 until the next advance. 0x28d2b60's
+    // What MSM2 composed at the frame's advance: the instances frameStart clocked. A request made after it (in the
+    // motion or the next state's OnEnter) is not shown until the next advance, also when its blend time is 0 and it
+    // holds weight 1 already (web_wings_perch 336: Wall_Run_Out_2m requested from Wall_Run_Outro_Up). 0x28d2b60's
     // frozen clones (flag 0x80000000) fade out the clips their instance had: the instance is shown, its new clips
     // blending in (ClipPlay::variant).
-    auto shown = std::find_if(list.rbegin(), std::prev(list.rend()), [](const ag::Instance* i) {
+    std::vector<const ag::Instance*> clocked;
+    for (const ag::Instance* in : list)
+        if (std::find(advanced_.begin(), advanced_.end(), in->handle) != advanced_.end()) clocked.push_back(in);
+    if (clocked.empty()) throw std::runtime_error("swing anim: no layer-0 instance clocked by the last advance");
+    auto shown = std::find_if(clocked.rbegin(), std::prev(clocked.rend()), [](const ag::Instance* i) {
         return i->weight > 0 && !(i->flags & 0x80000000u);
     });
     return play(**shown);
@@ -611,10 +618,14 @@ std::vector<ClipPlay> GraphSwingAnim::layer() const {
         out.push_back(std::move(c));
     }
     // Every instance requested after the last advance (a state's motion ran it, then the next state's OnEnter
-    // requested its class, e.g. Wall_Run_Intro_R from Run): MSM2 composed this frame before them, from the instances
-    // that request dropped. The pose stays the last one shown until the next advance clocks them.
+    // requested its class, e.g. Wall_Run_Intro_R from Run; Insert's UpdateBlends drops the instances an earlier
+    // request of the same frame blended out in 0 s): MSM2 composed this frame at the advance, from instances that are
+    // gone now. The pose stays the last one shown until the next advance clocks the new ones. Insert's own first
+    // clock (0x28cff60, no command buffer) counts in `updates` but pushes nothing, so the advance's handles decide.
     const auto& list = graph_.Layer(0);
-    if (out.empty() && std::all_of(list.begin(), list.end(), [](const ag::Instance* in) { return in->updates == 0; }))
+    if (out.empty() && std::none_of(list.begin(), list.end(), [&](const ag::Instance* in) {
+            return std::find(advanced_.begin(), advanced_.end(), in->handle) != advanced_.end();
+        }))
         return out;
     if (out.empty()) {
         std::string what = "swing anim: no layer-0 instance pushed a pose (layer 0:";

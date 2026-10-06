@@ -100,13 +100,14 @@ public:
     const msm2::state::DodgeConfig& heroDodgeConfig() const override { return dodge_; }
 
     const msm2::animgraph::Graph& hero() const { return graph_; }
-    // The newest layer-0 instance with weight above 0 (the oldest while none has): what the graph shows. Throws when layer 0 is empty, on a class with no baked clip
+    // The newest layer-0 instance the last advance clocked with weight above 0 (the oldest of them while none has):
+    // what the graph shows. Throws when the advance clocked none, on a class with no baked clip
     // or on a fall mode the class's clip groups have no entry for. Read in the swing and the Jump / Fall states;
     // other states' classes (zip, wall run, ...) have no baked clips.
     ClipPlay current() const;
     // Every layer-0 instance whose last clock pushed a pose (0x28db140 kPushed), in slot order (blending out first,
     // 0x28d2b60's frozen clones included, the newest last), each with its entry weight. Empty when every layer-0
-    // instance was requested after the last advance (none clocked yet). Throws as current(), on an additive layer-0
+    // instance was requested after the last advance (frameStart did not clock it). Throws as current(), on an additive layer-0
     // instance and when clocked instances pushed no pose.
     std::vector<ClipPlay> layer() const;
     // The clip key each clip group key resolves to in baked variant `variant` of class cls (ClipPlay::variant).
@@ -208,6 +209,7 @@ private:
     msm2::animgraph::Graph graph_;
     double clock_ = 0.0;  // frameStart's dts summed: the actor time requests and the binding refresh blend by
     std::vector<msm2::pose::CommandEvent> nativeEvents_;
+    std::vector<uint32_t> advanced_;  // layer 0's instance handles at the last advance (frameStart)
     std::string bakedPath_;
     mutable std::unordered_map<uint32_t, Baked> baked_;
     mutable bool bakedLoaded_ = false;
