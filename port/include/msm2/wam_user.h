@@ -41,15 +41,19 @@ struct HeroWAMUser {
   float timeScale;         // +0x18 component time scale (the update passes get dt * timeScale)
   uint8_t pad1c[0x60 - 0x1c];
   uint32_t volume;         // +0x60 WAM volume id at the hero (0xfda370 entry +0x1c, 0 outside)
-  uint8_t pad64[0xc0 - 0x64];
+  uint32_t damageModifier; // +0x64 the damage modifier component's handle (0xfb8d00 runs 0xf104c0 on it)
+  uint8_t f68[0x28];       // +0x68 copied into the hit packet (custom 0x96f689f2) when its first word is nonzero
+  uint8_t pad90[0xc0 - 0x90];
   uint64_t cfgC0;          // +0xc0 WAMUserConfig +0x3c
   uint64_t cfgC8;          // +0xc8 WAMUserConfig +0x3c
-  uint8_t padd0[0xdc - 0xd0];
+  uint8_t padd0[0xd8 - 0xd0];
+  uint32_t moveHandle;     // +0xd8 the last started move (0xfbacb0)
   uint32_t fdc;            // +0xdc
   Vec3 facing;             // +0xe0 actor forward, blended (rate -6)
   uint32_t flags;          // +0xec WAMUserStateFlags
   uint32_t ff0;            // +0xf0 spider assault slot mask (1 once +0x100 runs out)
-  uint8_t padf4[0x100 - 0xf4];
+  uint8_t padf4[0xf8 - 0xf4];
+  double moveTime;         // +0xf8 its start time (0xc10e6f8, 0xfbacb0)
   float f100;              // +0x100 timer (counts down in the pre pass)
   float descentHeight;     // +0x104 mover height while kInAir, else 0 (WAMAttackDescentHeight)
   uint8_t pad108[0x118 - 0x108];
@@ -80,7 +84,9 @@ struct HeroWAMUser {
   uint8_t pad18c[0x190 - 0x18c];
 };
 static_assert(sizeof(HeroWAMUser) == 0x190 && offsetof(HeroWAMUser, volume) == 0x60 &&
-              offsetof(HeroWAMUser, cfgC0) == 0xc0 && offsetof(HeroWAMUser, facing) == 0xe0 &&
+              offsetof(HeroWAMUser, cfgC0) == 0xc0 &&
+              offsetof(HeroWAMUser, f68) == 0x68 && offsetof(HeroWAMUser, moveHandle) == 0xd8 &&
+              offsetof(HeroWAMUser, moveTime) == 0xf8 && offsetof(HeroWAMUser, facing) == 0xe0 &&
               offsetof(HeroWAMUser, flags) == 0xec && offsetof(HeroWAMUser, f100) == 0x100 &&
               offsetof(HeroWAMUser, parkourTime) == 0x118 && offsetof(HeroWAMUser, characterTag) == 0x12c &&
               offsetof(HeroWAMUser, comboTime) == 0x13c && offsetof(HeroWAMUser, lockCount) == 0x148 &&
