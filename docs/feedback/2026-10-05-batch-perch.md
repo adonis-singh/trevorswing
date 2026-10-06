@@ -151,3 +151,5 @@ He is climbing wierdly in fall landing perch. and clips into the wall at the end
 ## Triage (part 12)
 C1 handback-3 peter_fall_landing_perch: wall_run (11.7 m/s, X 0.86, around script frame 304) looks wrong — body orientation/pose odd at an outside corner (Peter is swinging there; path diverged).
 C2 same video, end (script frame ~696): wall_crawl at 0 m/s with Trevor half inside a louvred vent wall (penetration).
+rest is perfect dude. web wings look amazing btw.
+ACCEPTED (part 12): all handback-3 renders except peter_fall_landing_perch (C1, C2); the web wings model and glide pose (wings-2 pose_AFTER).
