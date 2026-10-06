@@ -959,3 +959,236 @@ void ThreatSense(DodgeManager& m, ThreatSenseEnv& env) {
 }
 
 }  // namespace msm2::state
+
+namespace msm2::state {
+namespace {
+size_t Entry(uint32_t i) { return 0x1ae0 + size_t(i) * 0x10; }
+}  // namespace
+
+void ThreatImmune(DodgeManager& m, size_t rec, uint32_t bits, ThreatImmunityEnv& env) {
+  for (uint32_t i = 0; i < get<uint32_t>(m, 0x1ce0); ++i) {
+    if (get<uint32_t>(m, Entry(i)) != get<uint32_t>(m, rec)) continue;
+    const uint32_t f = get<uint32_t>(m, Entry(i) + 8) & ~bits;
+    put<uint32_t>(m, Entry(i) + 8, f);
+    if (f == 0) {
+      std::memmove(m.b + Entry(i), m.b + Entry(get<uint32_t>(m, 0x1ce0) - 1), 0x10);
+      put<uint32_t>(m, 0x1ce0, get<uint32_t>(m, 0x1ce0) - 1);
+      break;
+    }
+  }
+  const uint32_t e4 = get<uint32_t>(m, rec + 0x8c);
+  if (e4 & bits) return;
+  put<uint32_t>(m, rec + 0x8c, e4 | bits);
+  env.AddFilter(get<uint32_t>(m, rec + 0xc));
+}
+
+void ThreatTimedImmune(DodgeManager& m, size_t rec, uint32_t bits, float time, int32_t mode, bool detach,
+                       ThreatImmunityEnv& env) {
+  if (!(get<uint32_t>(m, rec + 0x8c) & bits)) return;
+  const uint32_t n = get<uint32_t>(m, 0x1ce0);
+  for (uint32_t i = 0; i < n; ++i) {
+    const uint32_t s = get<uint32_t>(m, Entry(i));
+    if (s == get<uint32_t>(m, rec) || (s == 0 && get<uint32_t>(m, Entry(i) + 4) == get<uint32_t>(m, rec + 0xc))) {
+      if (mode == 0) put<float>(m, Entry(i) + 0xc, fmax_sse(get<float>(m, Entry(i) + 0xc), time));
+      else if (mode != 1) put<float>(m, Entry(i) + 0xc, time);
+      put<uint32_t>(m, Entry(i) + 8, get<uint32_t>(m, Entry(i) + 8) | bits);
+      if (detach) put<uint32_t>(m, Entry(i), 0);
+      return;
+    }
+  }
+  if (n >= 0x20) {
+    env.DropFilter(get<uint32_t>(m, rec + 0xc));
+    return;
+  }
+  put<uint32_t>(m, Entry(n), detach ? 0 : get<uint32_t>(m, rec));
+  put<uint32_t>(m, Entry(get<uint32_t>(m, 0x1ce0)) + 4, get<uint32_t>(m, rec + 0xc));
+  put<float>(m, Entry(get<uint32_t>(m, 0x1ce0)) + 0xc, time);
+  put<uint32_t>(m, Entry(get<uint32_t>(m, 0x1ce0)) + 8, bits);
+  u32(m, 0x1ce0) += 1;
+}
+
+void ThreatImmunityTick(DodgeManager& m, float dt, ThreatImmunityEnv& env) {
+  int32_t alive[32], expired[32];
+  int32_t na = 0, ne = 0;
+  const auto addTo = [](int32_t* list, int32_t& n, int32_t h) {
+    for (int32_t k = 0; k < n; ++k)
+      if (list[k] == h) return;
+    if (n < 0x20) list[n++] = h;
+  };
+  for (uint32_t i = 0; i < get<uint32_t>(m, 0x1ce0); ++i) {
+    const float t = get<float>(m, Entry(i) + 0xc);
+    if (t > dt || !(dt >= 0.0f)) {
+      put<float>(m, Entry(i) + 0xc, float(sf(t) - sf(dt)));
+      addTo(alive, na, get<int32_t>(m, Entry(i) + 4));
+      continue;
+    }
+    put<float>(m, Entry(i) + 0xc, 0.0f);
+    addTo(expired, ne, get<int32_t>(m, Entry(i) + 4));
+    if (get<uint32_t>(m, Entry(i)) != 0) {
+      for (uint32_t r = 0; r < get<uint32_t>(m, kCount); ++r) {
+        const size_t rec = kRecords + size_t(r) * kRecordSize;
+        if (get<uint32_t>(m, Entry(i)) != get<uint32_t>(m, rec)) continue;
+        u32(m, rec + 0x8c) &= ~get<uint32_t>(m, Entry(i) + 8);
+        break;
+      }
+    }
+    std::memmove(m.b + Entry(i), m.b + Entry(get<uint32_t>(m, 0x1ce0) - 1), 0x10);
+    put<uint32_t>(m, 0x1ce0, get<uint32_t>(m, 0x1ce0) - 1);
+    --i;
+  }
+  for (uint32_t r = 0; r < get<uint32_t>(m, kCount); ++r) {
+    const size_t rec = kRecords + size_t(r) * kRecordSize;
+    if (get<uint32_t>(m, rec + 0x8c) & 0x4018000) addTo(alive, na, get<int32_t>(m, rec + 0xc));
+  }
+  env.FilterObject();
+  for (int32_t k = 0; k < ne; ++k) {
+    bool kept = false;
+    for (int32_t j = 0; j < na; ++j)
+      if (alive[j] == expired[k]) { kept = true; break; }
+    if (!kept) env.DropFilter(uint32_t(expired[k]));
+  }
+}
+
+bool ThreatDodgeDirection(DodgeManager& m, size_t rec, const Vec3& dir, ThreatDodgeEnv& env) {
+  const uint64_t a = env.FindActor(get<uint32_t>(m, rec + 8));
+  if (!a) return false;
+  const uint32_t e0 = get<uint32_t>(m, rec + 0x88);
+  const uint32_t f = e0 & 0x78000;
+  if (f == 0 || f == 0x78000 || ((e0 >> 25) & 1)) return true;
+  const float* x = env.ActorMatrix(a);
+  const float c = FloatFromBits(0x3f3504e6), nc = FloatFromBits(0xbf3504e6);
+  const sf dx = sf(dir.x), dy = sf(dir.y), dz = sf(dir.z);
+  if ((e0 >> 15) & 1) {
+    if ((sf(x[1]) * dy + sf(x[0]) * dx) + sf(x[2]) * dz >= sf(c)) return true;
+  }
+  if ((e0 >> 16) & 1) {
+    if (!((sf(x[1]) * dy + sf(x[0]) * dx) + sf(x[2]) * dz > sf(nc))) return true;
+  }
+  if ((e0 >> 17) & 1) {
+    if ((sf(x[8]) * dx + sf(x[9]) * dy) + sf(x[10]) * dz >= sf(c)) return true;
+  }
+  if (!((e0 >> 18) & 1)) return false;
+  const sf t = (sf(x[10]) * sf(-1.0f)) * dz - ((sf(x[8]) * sf(1.0f)) * dx + (sf(x[9]) * sf(1.0f)) * dy);
+  return t >= sf(c);
+}
+
+uint32_t ThreatReact(DodgeManager& m, const uint8_t* cfg, DodgeReactionEvent& event, uint32_t index,
+                     DodgeStartDecision* out, ThreatDodgeEnv& env) {
+  const size_t rec = kRecords + size_t(index) * kRecordSize;
+  if (!env.FindActor(get<uint32_t>(m, rec + 8))) return 0;
+  {
+    const uint32_t e4 = get<uint32_t>(m, rec + 0x8c);
+    if (!((e4 >> 3) & 1)) return 0;
+    if (!((get<uint32_t>(m, rec + 0x88) >> 3) & 1) && ((e4 >> 7) & 1)) return 0;
+    if (get<int32_t>(m, rec + 4) >= 2) return 0;
+  }
+  const uint32_t type = get<uint32_t>(m, 0x1d30);
+  if (const uint64_t obj = env.FindHandleObject(get<uint32_t>(m, rec + 0x20)))
+    if (!env.ModifierAllows(obj, type)) return 0;
+  // Jump table 0x1088a0c over types 1..23: 0x400 (the dodge button), 0xc00 (either), 0x800 (16: the jump button).
+  static constexpr uint16_t kNeed[23] = {0x400, 0x400, 0x400, 0x400, 0x400, 0x400, 0x400, 0xc00, 0x400, 0x400, 0x400, 0xc00,
+                                         0x400, 0x400, 0xc00, 0x800, 0xc00, 0xc00, 0x400, 0xc00, 0xc00, 0x400, 0xc00};
+  const uint32_t need = type - 1 < 23 ? kNeed[type - 1] : 0;
+  if (!(get<uint32_t>(m, rec + 0x88) & need)) return 0;
+  if ((get<uint32_t>(m, rec + 0x8c) >> 17) & 1) return 0;
+  const bool dirOk = !m.b[0x1d95] || ThreatDodgeDirection(m, rec, get<Vec3>(m, 0x1d48), env);
+  if (get<uint32_t>(m, rec + 0x8c) & 1) return 0;
+  u32(m, rec + 0x8c) |= 1;
+  const uint32_t e4 = get<uint32_t>(m, rec + 0x8c);
+  uint32_t result;
+  if (((e4 >> 1) & 1) || !(get<uint32_t>(m, rec + 0x88) & 1) || !dirOk) {
+    result = 1;
+  } else {
+    if (((e4 >> 20) & 1) && env.HeroHasThreatSensor()) result = 2;
+    else result = ((get<uint32_t>(m, rec + 0x8c) >> 13) & 1) | 2;
+    if (get<uint32_t>(m, rec + 0x88) & 0x21) ThreatImmune(m, rec, 0x8000, env);
+    const uint32_t t = get<uint32_t>(m, 0x1d30);
+    if (t - 0xc > 2) {
+      float x3 = get<float>(m, rec + 0x7c);
+      bool immune = x3 >= 0.0f;
+      if (!immune && t == 0x17) {
+        x3 = get<float>(cfg, 0x10a0);
+        immune = x3 >= 0.0f;
+      }
+      if (!immune && cfg[0xbc] && result == 2) {
+        x3 = get<float>(cfg, 0x98 + size_t(env.DifficultyIndex()) * 4);
+        immune = true;
+      } else if (!immune && cfg[0xbd] && result == 3) {
+        x3 = fmax_sse(get<float>(cfg, 0x98 + size_t(env.DifficultyIndex()) * 4), get<float>(cfg, 0xac));
+        immune = true;
+      }
+      if (immune) ThreatTimedImmune(m, rec, 0x8000, x3, 0, false, env);
+    }
+  }
+  if (out) {
+    const uint32_t e0 = get<uint32_t>(m, rec + 0x88);
+    out->flags[9 - 4] |= uint8_t((e0 >> 20) & 1);
+    out->flags[8 - 4] |= uint8_t((e0 >> 30) & 1);
+    if (result == 3 && !((e0 >> 28) & 1)) out->flags[7 - 4] = 1;
+    if (((get<uint32_t>(m, rec + 0x88) >> 29) & 1) && result == 2) out->flags[7 - 4] = 1;
+  }
+  const uint32_t hero = env.HeroId();
+  uint8_t* msg = env.Post(Msg(0x49d7b75d, hero, hero));
+  put<uint32_t>(msg, 0x138, get<uint32_t>(m, rec + 8));
+  OrBits(msg, 0x200);
+  put<uint32_t>(msg, 0x13c, get<uint32_t>(m, rec + 0x88));
+  OrBits(msg, 0x400);
+  put<uint32_t>(event.b, 0x170, result);
+  OrBits(event.b, 0x1000);
+  env.SendTo(event, get<uint32_t>(m, rec + 8));
+  return result;
+}
+
+void ThreatBeatPass(DodgeManager& m, ThreatDodgeEnv& env) {
+  uint32_t target = 0;
+  int32_t move = 0;
+  const bool beat = env.BeatToThePunch(target, move);
+  env.PacketScope(0);
+  bool begun = false;
+  for (uint32_t i = 0; i < get<uint32_t>(m, kCount); ++i) {
+    const size_t rec = kRecords + size_t(i) * kRecordSize;
+    if (beat && get<uint32_t>(m, rec + 8) == target) {
+      const uint32_t e0 = get<uint32_t>(m, rec + 0x88);
+      if (!((e0 >> 3) & 1) && ((get<uint32_t>(m, rec + 0x8c) >> 3) & 1) && (e0 & 0x81) == 0x81 && !((e0 >> 21) & 1)) {
+        if (const uint64_t a = env.FindActor(get<uint32_t>(m, rec + 8))) {
+          if (const uint64_t c = env.FindComponent(a, 0xadf08f0)) {
+            if (!begun) {
+              begun = true;
+              env.PacketBegin(move);
+            }
+            if (env.Interrupts(c)) {
+              ThreatImmune(m, rec, 0x10000, env);
+              continue;
+            }
+          }
+        }
+      }
+    }
+    if (!(m.b[rec + 0x8e] & 1)) continue;
+    const uint32_t n = get<uint32_t>(m, 0x1ce0);
+    bool done = false;
+    for (uint32_t k = 0; k < n; ++k) {
+      const uint32_t s = get<uint32_t>(m, Entry(k));
+      if (s == get<uint32_t>(m, rec) || (s == 0 && get<uint32_t>(m, Entry(k) + 4) == get<uint32_t>(m, rec + 0xc))) {
+        put<float>(m, Entry(k) + 0xc, fmax_sse(get<float>(m, Entry(k) + 0xc), FloatFromBits(0x3d886595)));
+        put<uint32_t>(m, Entry(k) + 8, get<uint32_t>(m, Entry(k) + 8) | 0x10000);
+        done = true;
+        break;
+      }
+    }
+    if (done) continue;
+    if (n > 0x1f) {
+      env.DropFilter(get<uint32_t>(m, rec + 0xc));
+      continue;
+    }
+    put<uint32_t>(m, Entry(n), get<uint32_t>(m, rec));
+    put<uint32_t>(m, Entry(get<uint32_t>(m, 0x1ce0)) + 4, get<uint32_t>(m, rec + 0xc));
+    put<uint32_t>(m, Entry(get<uint32_t>(m, 0x1ce0)) + 0xc, 0x3d886595);
+    put<uint32_t>(m, Entry(get<uint32_t>(m, 0x1ce0)) + 8, 0x10000);
+    u32(m, 0x1ce0) += 1;
+  }
+  if (begun) env.PacketScope(1);
+  env.PacketScope(2);
+}
+
+}  // namespace msm2::state
