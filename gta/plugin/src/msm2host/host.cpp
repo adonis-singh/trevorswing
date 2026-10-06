@@ -776,6 +776,8 @@ void Host::shutdown() {
     endEase();
 }
 
+std::string Host::enemyRow() const { return enemies_->row(); }
+
 std::string Host::status() const {
     char buf[2200];
     const Output& o = last_.out;
