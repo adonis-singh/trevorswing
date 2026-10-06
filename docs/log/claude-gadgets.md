@@ -175,3 +175,26 @@ The MSM2 ground take dev/gadgets-ground1 has no strike (Peter faced a wall).
   Fly"), which the host does not run yet.
 - Videos (Mac ~/Desktop/trevorswing-videos/gadgets/): gta_air_webstrike.mp4, sbs_air_webstrike.mp4 (+ sheet),
   gta_ground_webstrike.mp4 (+ sheet).
+
+## 10-07 00:40 - 01:40 The strike camera (mode 0xb)
+
+- Port: the FollowController camera mode 0xb module (+0xbf8): SetTarget 0xf79810, Timer 0xf797b0, Release
+  0xf79850, Update 0xf798d0 with the aim 0xf79c10 (TargetFacing retarget or a new "AimContextTraversalStrike"
+  settle in slot 0). Its block comes from the holder's +0xd40 config (cameraaimcontext_traversalstrike), x offsets
+  mirrored by the hero's side of the camera->target line, timed z offsets -3w². camera_modeb_oracle 1M cases, 0
+  failed. CamBlock_FromConfig fix (affects every mode's config block): 0xf7b8b0 reads the down offsets (block 7..9)
+  from b's level offsets, not its own.
+- TSF Local vf19 0x13c3c90 ported: the rush vf19, then the strike camera mode, target, shake and timer (null
+  processor +0x19c throws as in MSM2's read). traversal_strike_oracle 1M, 0 mismatches.
+- Host: WebStrikeHooks force / clear the mode, set the module's target and timer, release the aim context, clear
+  slot 0, toggle the follower; CameraHero carries the target's position for mode 0xb. data/gta/tuning/camera.tct5
+  gained the 6th config (holder +0xd40), appended (backup data/scratch/claude-gadgets/camera.tct5.bak).
+  The shakes ("Traversal Strike", "Web Rush Fly") stay unhosted.
+- GTA (session strikecam, air + ground, straight and from the side): no fatal. The camera now closes from 4.6 m to
+  2.1 m on Trevor during the line fire (mode 0xb's offsets), as MSM2's does on Peter, then trails to 6.7 m during the
+  flight and recovers (before: a 4.6 m follow, then 6.4 m trailing).
+- Videos (Mac ~/Desktop/trevorswing-videos/gadgets/): gta_air_webstrike_cam.mp4, sbs_air_webstrike_cam.mp4 (+
+  sheet), gta_ground_webstrike_cam.mp4.
+- Next, (2) ranged targeting: the full size is ~72 KB, not 17 KB: the HeroRangedTargetProcessor update 0x10e5a40
+  (9 stages, 37 functions, 45 KB, plus 6 score callbacks 8 KB) and the HeroRangedTargetCollider / Resolver (per-
+  target ray visibility, 18 KB), 94 engine callees.
