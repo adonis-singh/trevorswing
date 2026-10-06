@@ -12,4 +12,7 @@ void start(const std::string& path);
 void beat();
 // Stops and joins the watchdog (core_shutdown).
 void stop();
+// "module+0xrva export+0x.." (the nearest export at or below `a`), "module+0xrva" without one, else the address; reads
+// the loader's module list without the loader lock.
+void name(DWORD64 a, char* out, size_t n);
 }  // namespace hangwatch

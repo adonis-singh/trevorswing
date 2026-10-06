@@ -433,8 +433,22 @@ std::string stateString() {
 
 uint64_t g_lastNative = 0;
 
+// %XX in a native's string argument is the byte XX (an IPL group name with spaces: s:mg-flight%20school%205).
+std::string unescape(const std::string& s) {
+    std::string out;
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == '%') {
+            out += static_cast<char>(std::stoi(s.substr(i + 1, 2), nullptr, 16));
+            i += 2;
+        } else {
+            out += s[i];
+        }
+    }
+    return out;
+}
+
 // Generic native call by NativeDB name:
-//   native <NAME> <ret v|i|f|s|b|x|v3> [i:INT u:UINT f:FLOAT s:STR b:0/1 o:BYTES l: ...]
+//   native <NAME> <ret v|i|f|s|b|x|v3> [i:INT u:UINT f:FLOAT s:STR (%XX escapes) b:0/1 o:BYTES l: ...]
 // o:N passes a pointer to an N-byte zeroed buffer; its contents are appended to the reply as hex words.
 // l: passes the raw return value of the previous native command (chain calls within one frame).
 std::string callNative(const std::vector<std::string>& a) {
@@ -453,7 +467,7 @@ std::string callNative(const std::vector<std::string>& a) {
             case 'u': nativePush(static_cast<uint32_t>(std::stoul(v, nullptr, 0))); break;
             case 'f': nativePush(std::stof(v)); break;
             case 'b': nativePush(static_cast<BOOL>(std::stoi(v))); break;
-            case 's': strs.push_back(v); nativePush(strs.back().c_str()); break;
+            case 's': strs.push_back(unescape(v)); nativePush(strs.back().c_str()); break;
             case 'o': outs.emplace_back((std::stoul(v) + 7) / 8, 0); nativePush(outs.back().data()); break;
             case 'l': nativePush(g_lastNative); break;
             default: throw std::runtime_error("bad arg " + arg);
@@ -1394,9 +1408,12 @@ LONG CALLBACK onFault(EXCEPTION_POINTERS* ep) {
     }
     if (!fatal && !coreFrame) return EXCEPTION_CONTINUE_SEARCH;
     // A fault in GTA code under one of our native calls may be handled by GTA, so it is reported but not fatal.
-    fprintf(g_out, "0 evt %s code=0x%08lX rip=%s0x%llx addr=0x%llx stack=%s\n", fatal ? "fatal fault" : "fault_outside",
-            code, inCore(ep->ContextRecord->Rip) ? "core+" : "",
-            ep->ContextRecord->Rip - (inCore(ep->ContextRecord->Rip) ? g_coreBase : 0),
+    char rip[160];
+    if (inCore(ep->ContextRecord->Rip))
+        snprintf(rip, sizeof rip, "core+0x%llx", ep->ContextRecord->Rip - g_coreBase);
+    else
+        hangwatch::name(ep->ContextRecord->Rip, rip, sizeof rip);
+    fprintf(g_out, "0 evt %s code=0x%08lX rip=%s addr=0x%llx stack=%s\n", fatal ? "fatal fault" : "fault_outside", code, rip,
             ep->ExceptionRecord->NumberParameters > 1 ? ep->ExceptionRecord->ExceptionInformation[1] : 0ull, stack);
     fflush(g_out);
     flushLog();

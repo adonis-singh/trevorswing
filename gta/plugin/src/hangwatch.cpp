@@ -1,5 +1,5 @@
 // Hang dump: a watchdog thread that, when the script fiber has not ticked for kHangMs, writes every thread's stack of
-// the process (module!export+offset, or module+offset) to <control dir>\hang.txt, again every kRepeatMs while the hang
+// the process (module+rva and the nearest export below it; gta/harness/fault_sym.py names the core's frames) to <control dir>\hang.txt, again every kRepeatMs while the hang
 // lasts. A deadlock in the script fiber freezes GTA with no message (wm-world4-20261006-030609).
 #include "hangwatch.h"
 
@@ -51,7 +51,8 @@ const LdrEntry* moduleOf(DWORD64 a) {
     return nullptr;
 }
 
-// "module!export+0x.." for the nearest export at or below a, else "module+0x..", else the address.
+}  // namespace
+
 void name(DWORD64 a, char* out, size_t n) {
     const LdrEntry* m = moduleOf(a);
     if (!m) {
@@ -79,10 +80,13 @@ void name(DWORD64 a, char* out, size_t n) {
         }
     }
     if (best)
-        snprintf(out, n, "%s!%s+0x%llx", mod, best, static_cast<unsigned long long>(rva - bestRva));
+        snprintf(out, n, "%s+0x%llx %s+0x%llx", mod, static_cast<unsigned long long>(rva), best,
+                 static_cast<unsigned long long>(rva - bestRva));
     else
         snprintf(out, n, "%s+0x%llx", mod, static_cast<unsigned long long>(rva));
 }
+
+namespace {
 
 // The suspended thread's return addresses: RtlVirtualUnwind where the module has unwind data, else a leaf frame.
 // The stack pointer stays inside the thread's stack (its TEB's, which SwitchToFiber keeps current).

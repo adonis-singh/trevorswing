@@ -118,7 +118,7 @@ def main() -> None:
         hang = gtactl.CTL / "hang.txt"  # the plugin's hang dump (hangwatch.cpp), emptied at each game start
         if hang.exists() and hang.stat().st_size and hang.stat().st_mtime >= t0:
             shutil.copy2(hang, sdir / "hang.txt")
-        if " fault" in (sdir / "ctl_out.txt").read_text(errors="replace"):
+        if " fault" in (sdir / "ctl_out.txt").read_text(errors="replace") or (sdir / "hang.txt").exists():
             for f in ("TrevorSwingCore.dll", "commit"):
                 shutil.copy2(ROOT / "gta/plugin/build" / f, sdir / f)
         subprocess.run([str(HARNESS / "gta.sh"), "stop"], check=False)
