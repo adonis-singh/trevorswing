@@ -132,7 +132,7 @@ other setters where the hosted hero states call them. Answers, with the dev/wamu
 | HasHealth / HealthVf0 / HealthEe6050 | HeroHealth present, vf0 false, 0xee6050 = 0 every frame | not hosted: Peter has HeroHealth; these values until a hit system exists |
 | HasTransform / TransformForward / TransformScale | [actor] +0x20 / +0x78 (scale 1) | the hosted hero matrix (forward row) |
 | WamVolume | 0xfda370 volume id (0) | no WAM volume in the GTA world: 0 |
-| CombatState | CombatTracker +0x48 (1) | not hosted (no combat tracker): 1 out of combat |
+| CombatState | CombatTracker +0x48 (1) | not hosted (no combat tracker): 1 out of combat; 2 / 3 in a fight (next section) |
 | ComboMode | global 0x99c9b50 (1, the image's value) | constant 1 |
 | Assault | HeroSpiderAssaultManager (bars 16.22 / 100, 0 / 100, 0 / 100, count 3, used 0) | not hosted: the save's bars |
 | HasItem | GameEquipInventory | kPeterTowerSkills (all four owned) |
@@ -140,7 +140,7 @@ other setters where the hosted hero states call them. Answers, with the dev/wamu
 | FinisherStorageBase / HasExtraFinisherStoragePerk / HasChainFinisherPerk | 0x106d3f0, perk components | perk set (msm2host/perks.h) |
 | Target* / Post* / SpawnMarker / StopEffect / HudLock / ComboEffect / SpendFocus / ActorEvent / FirstAttackHook | target components, messages, effects | the target side (claude-wam-targets) and the host's message / effect layer |
 | LockQuery | 0xfc7740(picker, q, .., 0x2c4) | the picker port (claude-wam) |
-| CharacterType / CharacterFlags15d / GameMode / SuitPowerBit / CharacterCheck10688b0 | ParryPowerSetType inputs | not recorded (the node needs [cache+0x168]; no parry in the test set) |
+| CharacterType / CharacterFlags15d / GameMode / SuitPowerBit / CharacterCheck10688b0 | ParryPowerSetType inputs | recorded: see the next section (result 1) |
 
 ## Tests (10-06)
 
@@ -162,6 +162,37 @@ other setters where the hosted hero states call them. Answers, with the dev/wamu
 - Not reached without an enemy (dev/wamuser-3 hooks them: no call): the move start 0xfba4f0, the lock query, the
   config apply 0xfbaf00 (runs at activation, before the recording), HasItem. A write watch on CombatTracker +0x48 saw
   no write (1 the whole session).
+
+## Recorded host answers (Peter; dev/wamuser-3 peter_tower no enemy, dev/wamuser-4 / -5 peter_motorpool fight)
+
+dev/wamuser-4 (take/wu4.spec + claude-wam-targets' nav specs, fight.py 2 rounds) is readable to frame 5621 (the game
+exited during the second "away" air combo; rec_stop never ran). dev/wamuser-5 (take/wu5.spec, fight.py 1 round)
+completed. In both Peter dies once (respawn on the perch: 4189 in -4, 4950 in -5).
+
+| Method | Value |
+|---|---|
+| FinisherStorageBase | never called: 0x106d3f0 is read only by the cap 0xfb9cf0 in combo mode 0, and the mode is 1 |
+| HasExtraFinisherStoragePerk, HasChainFinisherPerk | false: no config in the game's assets (data/msm2/asset_list.txt) carries these perks, so no save owns them; never looked up in the takes (the chain perk is read only by MoveStarted) |
+| CombatCameraHold | never asked: read only with +0x16c bit 2, which MoveStarted sets |
+| ComboDecayScale (f32 0x9f97430) | the game time scale: 1.0; 0.5 during slow motion (wamuser-4 frames 3885-3978), 0.95 for one frame after |
+| HasLockGate | true ([cache+0x128] present) |
+| LockGate(3) / LockGate(10) | 3: true on 248 frames between 3349 and 4525 in the fight, else false; 10: always false |
+| TmFrame / lockFrame | TM +0xb60 counts up (0xc0c..0x1335 in the fight, 0 again after the respawn); user +0x168 stays 0 (written only by the message handlers 0xfba340 / 0xfba2a0 with frame counter 0xc10e708 + 1), so the frame gate always passes |
+| AbilityLocked(0x38) / (3) | 0x38 never; 3 never in the fight, held on 2174 frames from 3958 on in the no-enemy take |
+| MarkerRule (byte 0x99c9b74) | 1 |
+| FirstAttackHook | [cache+0x150] is present: it would run 0xf10c30 and return true; never reached |
+| CharacterType / CharacterFlags15d | 1 / 0x08 (0x01 on the respawn frame); character index [cm+0x98] 0 |
+| GameMode (setting 100) | 0: settings 0xb6c9270 entry 100 = {0.0, 0.0, use the second 1}, 164 entries |
+| SuitPowerBit | false ([cache+0xc8] 0x14b4380 +0x24dd = 0x01, 0x03 on the respawn frame) |
+| CharacterCheck10688b0 | false every call |
+| ParryPowerSetType | 1 (type 1, mode 0, +0x15d bit 3 set, 0x10688b0 false), [cache+0x168] present: output +0x2c |
+| HasHealth / HealthVf0 / HealthEe6050 | true / false / 0.0 on every frame of the fights, also while Peter is hit and dies |
+| CombatState (CombatTracker +0x48) | wamuser-4: 2 from the start on the perch (2926), 3 from 3539 (on the ground among the hunters, 24 frames before the first air punch) to 4100, 2 to the death, 0 on the respawn frame 4189, 1 for 82 frames, 2 from 4272, 3 from 4524 to the end. wamuser-5: 2, 3 at 4132-4859 (the kick and combo at the low-roof hunter), 0 / 1 at the respawn (4950, 76 frames), then 2. Enum 0xa79ea80 is Passive / Searching / Engaged, so probably 1 Passive, 2 Searching, 3 Engaged (not confirmed in code; the writer was not caught: the watch arms but its changes are reported only through ctl `watch`, which fight.py does not call). ctx +0x6c bit 1 while 2, bit 0 while 3 |
+| WamVolume | 0 everywhere (tower, motorpool) |
+| SpiderAssault (peter_motorpool) | bars {fill, max} = {10.38, 100}, {0, 100}, {0, 100}; count +0x108 3, +0x10c 0, used 0, reserved 0, +0x118 0, +0xd9 0x18. Bar 0 rises with hits (12.78, 16.38), 8.3 after the respawn, then 10.7, 13.1. ctx +0x4c follows it |
+| MoveStarted (0xfba4f0) | did not run (hooked in wamuser-4: 0 calls). MeleeManager 0x10b87a0 calls it only for moves with +0xd0 bit 0 (finishers); the fights (and wamtgt-3, same driver) had no finisher, so no TargetExists / TargetFinisherLevel answers were asked |
+| Lock-on query | never ran: InCombo is false (SpiderAssault +0x118 0, depth 0, +0x16c bit 7 clear), so +0x140 / +0x148 / +0x164 stay 0 and no TargetFinisherLocked / TargetMarkerHeight is asked |
+| WAMUserConfig | ParkourPersistDuration 0.1, CharacterComboTag 20 (0xfbaf00 runs at the respawn, 3 calls at 4189-4190) |
 
 ## Not ported
 
