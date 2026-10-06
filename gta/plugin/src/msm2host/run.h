@@ -67,7 +67,7 @@ struct RunFrame {
     TmInputHost* inputHost;              // StickWorldDirection's hero reads
     HostAim* aim;                        // [cache+0x118] AimAngleGeneratorLocal
     msm2::tracker::Tracker* tracker;     // [cache+0x250] HeroTraversalTracker
-    const msm2::abilitylock::Lock* lock;  // [cache+0x60] HeroAbilityLock
+    msm2::abilitylock::Lock* lock;  // [cache+0x60] HeroAbilityLock
     int32_t aimType;                      // HeroAimManagerLocal [cache+0x128] +0x68 (HostAimManager)
     float macroTime;                      // HeroMacroState [cache+0xa8] +0x78 (GroundFrame::macroTime)
     const msm2::state::AvoidPoint* avoid = nullptr;  // the avoid list [cache+0x2c0] +0x178 (GroundFrame::avoid)

@@ -173,7 +173,7 @@ Result scenario(Kind kind, HostRun& run, HostMover& mover, const msm2::mover::Mo
   HostAimManager aimManager;  // inactive: aim type 0
   HostAim aim(anim, aimManager, [] { return 0u; });
   msm2::tracker::Tracker trk{};
-  const msm2::abilitylock::Lock lock{};
+  msm2::abilitylock::Lock lock{};
   run.reset();
   const Vec3 start{0.0f, 0.0f, 0.0f};
   *mover.mover = heroMover;
