@@ -1445,6 +1445,7 @@ const AirTuning::Kind& AirTuning::kind(uint32_t type) const {
         case kJumpCrawlPerch: return crawlPerchJump;
         case kJumpHandspring: return handspringJump;
         case kJumpCornerHook: return cornerHookJump;
+        case kJumpDodgeGround: return jumpDodgeGround;
         case kJumpAirDodge: return airDodge;
         case kJumpDodgePerch: return jumpDodge;
         case kJumpDodgeWall:
@@ -1486,13 +1487,14 @@ std::unique_ptr<AirTuning> loadAirTuning(const std::string& path) {
     };
     char magic[8];
     take(magic, 8);
-    if (std::memcmp(magic, "TSAIR019", 8) != 0) throw std::runtime_error("bad air tuning magic " + path);
+    if (std::memcmp(magic, "TSAIR020", 8) != 0) throw std::runtime_error("bad air tuning magic " + path);
     auto t = std::make_unique<AirTuning>();
     for (AirTuning::Kind* k :
          {&t->swingJump, &t->jump, &t->fall, &t->launchJump, &t->pointLaunchJump, &t->airTrick, &t->wallJump,
           &t->overLedge, &t->wallAttach, &t->meleeAir, &t->sprintJump, &t->standJump, &t->perchJump,
           &t->parkourLaunch, &t->ledgeDown, &t->ledgeHandPlant, &t->ledgeStepDown, &t->crawlPerchJump,
-          &t->handspringJump, &t->traversalDodge, &t->airDodge, &t->jumpDodge, &t->cornerHookJump}) {
+          &t->handspringJump, &t->traversalDodge, &t->airDodge, &t->jumpDodge, &t->cornerHookJump,
+          &t->jumpDodgeGround}) {
         take(k->drv, sizeof k->drv);
         take(k->data, sizeof k->data);
         take(k->cfg39, sizeof k->cfg39);
@@ -2421,9 +2423,12 @@ void AirDriver::exitTrick(const AirFrame& f) {
     tricking_ = false;
 }
 
+// A fall's configs are those of the jump type at driver +0x358. 0x3e (TransitionFall's default), 0xb and 0x2a (the
+// roll's AnimMotion fall, FallRequest +0x58) are the default cases of both 0xf3c0d0 (HeroTraversalConfig +0x7c8) and
+// 0xf3c610 (data/re/decomp): the Fall's own configs.
 const AirTuning::Kind& AirDriver::cfgKind() const {
     const uint32_t sub = reinterpret_cast<const FallDriver*>(drv_)->f358;
-    return !fall_ || sub == 0x3e || sub == kJumpFall ? *kind_ : t_.kind(sub);
+    return !fall_ || sub == 0x3e || sub == kJumpFall || sub == 0x2a ? *kind_ : t_.kind(sub);
 }
 
 namespace {

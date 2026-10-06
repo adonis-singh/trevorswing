@@ -4,10 +4,10 @@ dumps). Per hosted jump type the host starts each state from the driver and tran
 state's first OnEnter, and answers the config calls with what MSM2 returned in that state.
 
   airtuning.py <out> <session>...   each part from the first listed session that has it; one process per session
-  e.g. data/gta/tuning/high_swings.tsair19 testset/high_swings testset/falls_landings testset/point_launch
+  e.g. data/gta/tuning/high_swings.tsair20 testset/high_swings testset/falls_landings testset/point_launch
   testset/air_tricks dev/ground_jump testset/swing_jump_chain (dev/ground_jump has the HeroTraversalConfig dump)
 
-File (little endian): "TSAIR019", then for SwingJump (type 0x11, HeroStateJumpLocal_OnEnter), Jump (type 0,
+File (little endian): "TSAIR020", then for SwingJump (type 0x11, HeroStateJumpLocal_OnEnter), Jump (type 0,
 HeroStateJumpLocal_OnEnter), Fall (type 0xb, HeroStateFallLocal_OnEnter), the web zip's exit jump (SwingJump
 type 0x12), the point launch's jump (Jump type 0x2c, testset/point_launch), the air trick (HeroStateAirTrick2Local
 type 0x38, testset/air_tricks; its OnEnter 0x12c3ba0 calls HeroStateJumpLocal_OnEnter), the wall jump (Jump type 0x14,
@@ -23,8 +23,9 @@ airtuning/swing_jump_chain_1015 6284), the wall crawl perch's jump (Jump type 0x
 testset.1004-0159/swing_hang frame 2124) and JumpLand's handspring jump (Jump type 0x33, TM +0x2a8 from
 HeroStateJumpLand with the HandspringExitOn range, testset/swing_jump_chain frame 5773), then the dodges: HeroStateTraversalDodgeLocal (type 0x2c, the traversal dodge
 TM vf33 0x1106930), HeroStateAirDodgeLocal (type 0x24) and HeroStateJumpDodgeLocal (type 0x22), all three from
-testset/air_dodge, and the wall run corner hook's jump (Jump type 0x17, HeroStateWallRunCornerHook 0x12df2d0,
-airtuning/swing_jump_chain_0256); a kind is a (jump type, driver vtable) pair. In that order:
+testset/air_dodge, the wall run corner hook's jump (Jump type 0x17, HeroStateWallRunCornerHook 0x12df2d0,
+airtuning/swing_jump_chain_0256) and the roll's jump (HeroStateJumpDodgeLocal type 0x20: HeroStateRoll's TransitionJump
+TM vf+0xe0 kind 0 on the ground, DodgeType 0x1087060; dev/claude-interiors-rolljump-1); a kind is a (jump type, driver vtable) pair. In that order:
   driver pre-state 0x3c0, transition data 0xb0,
   driver +0x268..+0x2e4 (0x7c) and +0x35c (u32) after the state's first Motion (vf39 entity config),
   vf20 config 0x70, vf21 config 0x28, 0xf3c540 config 0x60 at the first vf41 (Fall: driver +0x358 0x3e or 0xb)
@@ -74,11 +75,11 @@ KINDS = [(0x11, "HeroStateJumpLocal_OnEnter", 0x5462ca8), (0, "HeroStateJumpLoca
          (9, "HeroStateJumpLocal_OnEnter", 0x5455e50), (0x19, "HeroStateJumpLocal_OnEnter", 0x5446e00),
          (0x33, "HeroStateJumpLocal_OnEnter", 0x5446e00), (0x2c, "HeroStateJumpLocal_OnEnter", 0x5463180),
          (0x24, "HeroStateJumpLocal_OnEnter", 0x5452900), (0x22, "HeroStateJumpLocal_OnEnter", 0x5456460),
-         (0x17, "HeroStateJumpLocal_OnEnter", 0x5446e00)]
+         (0x17, "HeroStateJumpLocal_OnEnter", 0x5446e00), (0x20, "HeroStateJumpLocal_OnEnter", 0x5456460)]
 KEYS = [(t, vt) for t, _, vt in KINDS]
 # Fall (0xb) runs with the config of jump type driver +0x358 (vf20 0x12e99e0, vf21 0x12e9a80); +0x358 == 0x3e
-# (TransitionFall's default request) and +0x358 == 0xb (the swing-fail dive's fall) both select the Fall config.
-FALL_OWN_CONFIG = (0x3e, 0xb)
+# (TransitionFall's default request) and +0x358 == 0xb (the swing-fail dive's fall) both select the Fall config, as does +0x358 == 0x2a (the roll's AnimMotion fall).
+FALL_OWN_CONFIG = (0x3e, 0xb, 0x2a)  # 0xf3c0d0's and 0xf3c610's default case (data/re/decomp)
 VF41_CFG = {"JumpLocal_vf20": ("post cfg", 0x70), "JumpLocal_vf21": ("post cfg", 0x28),
             "fn_f3c540": ("post cfg", 0x60), "fd_proc": ("post proc", 0x4e8)}
 
@@ -195,7 +196,7 @@ def main():
         sys.exit(f"not in these sessions: {missing}")
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "wb") as f:
-        f.write(b"TSAIR019")
+        f.write(b"TSAIR020")
         for k in KEYS:
             drv, data = entry[k]
             f.write(drv + data + cfgblock[k])

@@ -81,6 +81,7 @@ enum : uint32_t {
     kJumpHandspring = 0x33,
     kJumpAirTrick = 0x38,
     kJumpMeleeAir = 0x39,
+    kJumpDodgeGround = 0x20, // HeroStateJumpDodge from the ground (the roll's TransitionJump, DodgeType 0x1087060)
     kJumpDodgeWall = 0x21,   // HeroStateJumpDodge off a wall (TM +0x158 0x1108580 from HeroStateDodgeToWall)
     kJumpDodgePerch = 0x22,  // HeroStateJumpDodge, DodgeJumpFromPerch (TransitionJump with a kind)
     kJumpDodgeGrasp = 0x23,  // HeroStateJumpDodge off the dodge grasp (TM +0x158 0x1108580 from HeroStateWallGrasp)
@@ -102,7 +103,7 @@ struct AirTuning {
     };
     Kind swingJump, jump, fall, launchJump, pointLaunchJump, airTrick, wallJump, overLedge, wallAttach, meleeAir,
         sprintJump, standJump, perchJump, parkourLaunch, ledgeDown, ledgeHandPlant, ledgeStepDown, crawlPerchJump,
-        handspringJump, cornerHookJump;
+        handspringJump, cornerHookJump, jumpDodgeGround;
     // The dodges (testset/air_dodge): HeroStateTraversalDodgeLocal (type 0x2c, not looked up by type: kind(0x2c) is the
     // point launch's jump), HeroStateAirDodgeLocal (0x24) and HeroStateJumpDodgeLocal (0x22). jumpDodgeWall is the
     // JumpDodge off a wall (0x21, never recorded): jumpDodge's driver and processor images (the same state object),
@@ -130,7 +131,7 @@ struct AirTuning {
     msm2::state::JumpMotionConfig handspringMotion;  // 0xf3c0d0(actor, 0x33): HeroTraversalConfig +0x990
     msm2::state::GroundJumpSpeed handspringSpeed;    // 0xf3c610(actor, 0x33): +0x1b80
     alignas(16) uint8_t mover[0x690];
-    // tools/airdive_tuning.py snapshot (.tad next to the .tsair19).
+    // tools/airdive_tuning.py snapshot (.tad next to the .tsair20).
     struct Dive {
         msm2::abilities::SwingFailDiveData cfg;  // HeroTraversalConfig +0x7b0
         uint32_t requestType;  // .data 0xb24286c
