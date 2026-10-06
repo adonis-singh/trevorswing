@@ -315,6 +315,7 @@ void Host::enter(const float* velGta, const JumpSeed* jump, const float* perch, 
     // (task 422/423 from the first hosted jump; GTA fell 59 rows after corners_turns' second hand-back). exit() thaws him.
     ENTITY::FREEZE_ENTITY_POSITION(p, true);
     heroHits_.reset(p);
+    threats_.begin(p);
     // Frozen, GTA sees the hosted ped standing still on foot, and its story scripts task him like an idle player: the
     // drunk script of a drunk switch scene plays MOVE_M@DRUNK@TRANSITIONS VERY_TO_MODERATE (TASK_PLAY_ANIM flags 0x30,
     // upper body + secondary), which replaces the host's secondary clip task; the clip blends out and Trevor stands
@@ -373,6 +374,7 @@ void Host::heroAudio(const Output& prev, const Output& o, float dt) {
 void Host::exit(const char* why, bool holdPose) {
     Ped p = player();
     wings_.frame(p, false);
+    threats_.end(p);
     ENTITY::FREEZE_ENTITY_POSITION(p, false);
     PLAYER::SET_PLAYER_CONTROL(PLAYER::PLAYER_ID(), true, kHostedControlFlags);
     setRagdoll(p, true);
@@ -662,10 +664,14 @@ void Host::tick() {
     world_.beginFrame(obs.pos, 150.0f, p);
     // GTA's damage to the ped since the last frame (a lethal one handed him to GTA above) as MSM2's hit packet.
     if (const std::optional<GtaHit> hit = heroHits_.frame(p, world_)) {
-        const HeroHit h = heroHit(*hit, g(ENTITY::GET_ENTITY_COORDS(p, true)));
-        trav_->hit(h);
-        heroHitLog_.push_back({*hit, h, last_.out.state ? last_.out.state : "?"});
+        // An attacker in MSM2's damage filter (a dodged attack's immunity): the hero's Health ignores it.
+        if (!last_.out.threats || !threats_.filtered(p, *hit, *last_.out.threats)) {
+            const HeroHit h = heroHit(*hit, g(ENTITY::GET_ENTITY_COORDS(p, true)));
+            trav_->hit(h);
+            heroHitLog_.push_back({*hit, h, last_.out.state ? last_.out.state : "?"});
+        }
     }
+    trav_->threat(threats_.frame(p, dt, last_.out.camera));
     Output o;
     try {
         GameMxcsr game;
@@ -708,6 +714,7 @@ void Host::tick() {
 
     wings_.frame(p, o.wings && wingsMesh);
     webFrame(p, *o.webs, o.camera, o.cameraFov, dt);
+    threats_.apply(p, *o.threats, o.camera, dt);
     airPrev_ = o.anim.move != Move::Ground;
     if (control_ == ControlMode::Traversal) {
         if (o.grounded) exit("grounded", true);
@@ -791,13 +798,13 @@ std::string Host::status() const {
     snprintf(buf, sizeof buf,
              "enabled=%d active=%d cover=%.0f,%.0f,%.0f,%.0f traversal=%s state=%s enters=%d exits=%d last_exit=%s line=%d anchor=%.3f,%.3f,%.3f "
              "rt=%.3f lt=%.3f lx=%.3f ly=%.3f buttons=0x%04X perch_lock=%d perch_lock_ready=%d perch_found=%d perch_count=%u volumes=%zu vehicles=%zu impulses=%d impulse_vehicle=%d "
-             "impulse=%.1f,%.1f,%.1f impulse_at=%.2f,%.2f,%.2f hero_hit=\"%s\" %s %s %s %s",
+             "impulse=%.1f,%.1f,%.1f impulse_at=%.2f,%.2f,%.2f hero_hit=\"%s\" threats=\"%s\" %s %s %s %s",
              enabled, active_, world_.cover()[0], world_.cover()[1], world_.cover()[2], world_.cover()[3], trav_->name(), active_ ? o.state : "gta", enters_, exits_, lastExit_.c_str(), o.line,
              a.x, a.y, a.z, last_.pad.rt, last_.pad.lt, last_.pad.lx, last_.pad.ly, last_.pad.buttons, pl.lock,
              pl.lockReady, pl.found, pl.count, world_.staticCount(),
              world_.vehicleCount(), cross_.impulses, cross_.lastVehicle, cross_.lastImpulse.x, cross_.lastImpulse.y,
              cross_.lastImpulse.z, cross_.lastOffset.x, cross_.lastOffset.y, cross_.lastOffset.z,
-             heroHits_.last.c_str(), anim_.status().c_str(), clips_.status().c_str(), voice_.status().c_str(), enemies_->status().c_str());
+             heroHits_.last.c_str(), threats_.status().c_str(), anim_.status().c_str(), clips_.status().c_str(), voice_.status().c_str(), enemies_->status().c_str());
     return buf;
 }
 
