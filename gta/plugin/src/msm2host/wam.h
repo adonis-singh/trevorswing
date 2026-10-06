@@ -76,6 +76,9 @@ public:
 };
 
 // A hit the melee manager sent a ped (0x69bdc0's packet) this frame.
+// A ped's WAMTarget state flags (+0x108) as the host derives them from its WorldPed (in the air, on the ground, down).
+uint32_t PedTargetFlags(const WorldPed& p);
+
 struct WamHit {
     int ped;                          // the GTA ped (World::peds)
     msm2::melee::DamagePacket packet;

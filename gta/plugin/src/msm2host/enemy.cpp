@@ -91,26 +91,28 @@ ClipPlay BotGraph::shown() const {
 
 // ---- the bot ---------------------------------------------------------------------------------------------------
 
-// STAND-IN (enemy.h, until the react graph port lands): the reaction the hunter's react graph chose in
-// dev/enemyreact-2..7 for each packet, by its knockback level and the bot's state (docs/re/enemy-react.md "What a hit
-// does"): the synced reaction (the move's guest class), then BotStateKnockUp for a pop up or a hit while airborne,
-// BotStateFlung for a fly back, nothing on the ground. The KnockUp / Flung motions are ballistic with the hunter's
-// BotReactKnockUpNodeDef / FlyBack values (MSM2's 0x849a60 / BotStateFlung are not ported yet).
+// A hit bot: the react graph (msm2/bot_react.h) picks its reactions; the synced reaction follows the hero's synced
+// attack (the move's guest class on the guest anchor), its follow-up (the graph's full body pick) starts at the hero
+// clip's release. STAND-IN (enemy.h): the follow-up states are host motions with their node's values, not MSM2's
+// BotState* code (KnockUp 0x8497e0 / 0x849a60, BotStateFlung, BotStateHitReactGame are not ported yet).
 struct HostEnemies::Bot {
-    enum class Phase { Waiting, Synced, KnockUp, Flung, GroundFlop, GetUp, Done };
+    enum class Phase { Waiting, Synced, KnockUp, Flung, GroundFlop, GetUp, Done, HitReact };
     int ped;
     BotGraph graph;
     std::unique_ptr<ClipSink> sink;
     Mat4 world{};
     Phase phase = Phase::Waiting;
     msm2::melee::DamagePacket packet{};
+    const uint8_t* move = nullptr;  // the packet's move (moveStart)
     // The synced reaction: the guest class, the anchor its join set (the bot's "sync" joint in the world at the join),
-    // the hero clip's release time, the follow-up chosen for the release.
+    // the hero clip's release time, the follow-up node the join's react run picked (null: none).
     uint32_t guestClass = 0;
     bool joined = false;
     Mat4 anchor{};
     float release = -1.0f;
-    Phase followUp = Phase::Done;
+    const msm2::wam::GraphNode* follow = nullptr;
+    // The current reaction's name (the react context's +0x2cc: its node's Name crc, 0x4cb4a0), 0 when not reacting.
+    uint32_t reactName = 0;
     // KnockUp: BotReactKnockUpNodeDef's PeakHeight / TimeToPeak (the rise), DescendHeight / TimeToDescend (the slow
     // descent after it), TravelDistance (away from the hero over both), Drag; Flung: a flight with gravity.
     float peak = 0.0f, tPeak = 0.0f, descend = 0.0f, tDescend = 0.0f, travel = 0.0f, drag = 0.0f;
@@ -125,7 +127,21 @@ struct HostEnemies::Bot {
     Bot(int p, EnemyAnim& a) : ped(p), graph(a) {}
 };
 
-HostEnemies::HostEnemies(const std::string& dir, const std::string& msm2Dir) : anim_(dir, msm2Dir) {}
+namespace {
+std::vector<uint8_t> ReadFile(const std::string& p) {
+    std::FILE* f = std::fopen(p.c_str(), "rb");
+    if (!f) throw std::runtime_error("enemy: cannot read " + p);
+    std::vector<uint8_t> v;
+    uint8_t buf[1 << 16];
+    for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) v.insert(v.end(), buf, buf + n);
+    std::fclose(f);
+    return v;
+}
+constexpr uint64_t kHunterReactGraph = 0x8354eb3574d2f8fcull;  // Enm_kraven_melee_reacts.botreact.nodegraph
+}  // namespace
+
+HostEnemies::HostEnemies(const std::string& dir, const std::string& msm2Dir, const std::string& reactGraph)
+    : anim_(dir, msm2Dir), reactData_(ReadFile(reactGraph), kHunterReactGraph), react_(reactData_) {}
 HostEnemies::~HostEnemies() = default;
 
 namespace {
@@ -136,21 +152,161 @@ uint32_t ClassHash(const ag::Data& d, const char* name) {
 }
 }  // namespace
 
-void HostEnemies::moveStart(int ped, const msm2::melee::DamagePacket& packet) {
+
+// ---- the react graph's inputs ------------------------------------------------------------------------------------
+
+namespace {
+template <class T> T DefGet(const uint8_t* def, size_t off) {
+    T v;
+    std::memcpy(&v, def + off, sizeof v);
+    return v;
+}
+// A def string ({u64 chars, u32 length, u32 crc}) as text.
+std::string DefString(const uint8_t* def, size_t off) {
+    const char* p = DefGet<const char*>(def, off);
+    return p ? std::string(p, DefGet<uint32_t>(def, off + 8)) : std::string();
+}
+// A react node's Name crc (BotReactGraphBaseNode +0x28 Name: its crc word +0x34, the context's +0x2cc).
+uint32_t NodeName(const msm2::wam::GraphNode& n) { return DefGet<uint32_t>(n.def, 0x34); }
+constexpr uint32_t kCustomSpecialReact = msm2::wam::Crc32Name("CustomDamageSpecialReact");
+}  // namespace
+
+// The handlers' world for a run on bot b: its packet (custom data, the special react), the packet's move; the game
+// clock; guestWaiting: the DamageImpact run's guest test (the hero's manager holds the bot, not started), false for
+// DamageIncoming (no manager yet).
+struct HostEnemies::ReactWorldOf final : msm2::bot::ReactWorld {
+    const Bot& b;
+    double now;
+    bool waiting;
+    ReactWorldOf(const Bot& bot, double clock, bool guestWaiting) : b(bot), now(clock), waiting(guestWaiting) {}
+    const uint8_t* PacketMove(const msm2::bot::ReactContext&) override { return b.move; }
+    const uint8_t* Move(uint32_t handle) override {
+        if (handle) throw std::logic_error("enemy: the react context holds no move handles");
+        return nullptr;
+    }
+    bool SpecialMatches(uint32_t, const uint8_t*) override { throw std::logic_error("enemy: the bots keep no special react history"); }
+    int32_t SpecialReact(const msm2::bot::ReactContext&) override {  // 0xbe08d0: 0 without the entry
+        if (b.packet.Find(kCustomSpecialReact)) throw std::logic_error("enemy: a CustomDamageSpecialReact packet is not hosted");
+        return 0;
+    }
+    bool CustomData(const msm2::bot::ReactContext&, uint32_t hash) override { return b.packet.Find(hash) != nullptr; }
+    bool HeroHasItem(int64_t) override { throw std::logic_error("enemy: the hero's skill inventory is not hosted"); }
+    bool GuestWaiting(const msm2::bot::ReactContext&) override { return waiting; }
+    void ResetHitCount(const msm2::bot::ReactContext&) override {}  // the bots keep no WAM hit history (+0x350 empty)
+    float Now() override { return float(now); }
+};
+
+// STAND-IN (enemy.h): MSM2 fills the context from the bot's components (AI awareness, WAMTarget, mover, combo,
+// stagger meters, hit history); the host has the GTA ped and the bot below. Filled: the packet words, awareness (the
+// peds the hero fights are aware: +0x2c0 bit 2), hit reacting (bit 4), the current reaction's name, the hero's WAM
+// state, the height off the ground, the WAMTarget flags and pose (0x4ca7f0), the run flags (+0x8d4: bit 0 / 1 as the
+// recorded hunters', bit 2 the impact run). Left 0: movement / move phase, combo names and tags, angles, the hit and
+// special histories, the meters.
+void HostEnemies::context(msm2::bot::ReactContext& c, const Bot& b, const EnemyHero& hero, bool impact) const {
+    using C = msm2::bot::ReactContext;
+    std::memset(c.b, 0, sizeof c.b);
+    c.at<uint32_t>(C::kBot) = uint32_t(b.ped);
+    c.at<uint32_t>(C::kDamager) = b.packet.damager;
+    c.at<int32_t>(C::kKnockback) = b.packet.knockback;
+    c.at<uint32_t>(C::kDamageHash) = b.packet.damageHash;
+    const bool reacting = b.phase != Bot::Phase::Waiting && b.phase != Bot::Phase::Done;
+    c.at<uint32_t>(C::kFlags2c0) = 4u | (reacting ? 0x10u : 0u);
+    c.at<uint32_t>(C::kReactName) = b.reactName;
+    c.at<uint32_t>(C::kDamagerState) = hero.wamFlags;
+    // The mover's height above the ground (+0x6e0) below the bot's feet.
+    float height = 0.0f;
+    if (b.airborne) {
+        const Vec3 p = Pos(b.world);
+        RayHit hit{};
+        if (!world_->ray({p.x, p.y + 0.05f, p.z}, {p.x, p.y - 50.0f, p.z}, hit)) throw std::runtime_error("enemy: no ground below an airborne bot");
+        height = p.y - hit.pos.y;
+    }
+    c.at<float>(C::kHeight) = height;
+    WorldPed wp;
+    wp.inAir = b.airborne;
+    wp.heightAbove = height;
+    wp.ragdoll = b.phase == Bot::Phase::GroundFlop || b.phase == Bot::Phase::GetUp;
+    const uint32_t tf = PedTargetFlags(wp);
+    c.at<uint32_t>(C::kTargetFlags) = tf;
+    // 0x4ca7f0: 3 in the air, 2 down, else 1 when the damager is more than acos(0.1305) behind the bot's facing, 0.
+    int32_t pose;
+    if (tf & 0x888) pose = 3;
+    else if (tf & 4) pose = 2;
+    else {
+        Vec3 d = Pos(hero.world) - Pos(b.world);
+        const float l = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+        d = l > 0.0f ? d * (1.0f / l) : d;
+        const float facing = b.world.r[2].x * d.x + b.world.r[2].y * d.y + b.world.r[2].z * d.z;
+        pose = -facing > std::cos(1.43989f) ? 1 : 0;
+    }
+    c.at<int32_t>(C::kPose) = pose;
+    c.b[C::kFlags8d4] = uint8_t(3u | (impact ? 4u : 0u));
+}
+
+void HostEnemies::startReaction(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero) {
+    const ag::Data& d = *anim_.data;
+    const uint8_t* def = node.def;
+    b.reactName = NodeName(node);
+    b.joined = false;
+    if (node.cls == msm2::wam::Crc32Name("BotReactKnockUpNodeDef")) {
+        // The node's PeakHeight / TimeToPeak / DescendHeight / TimeToDescend / TravelDistance / Drag (its percent
+        // variances are not applied) and its driver clip (ReactDriverName; none keeps the playing clip).
+        b.peak = DefGet<float>(def, 0xd0), b.tPeak = DefGet<float>(def, 0xd4);
+        b.descend = DefGet<float>(def, 0xd8), b.tDescend = DefGet<float>(def, 0xdc);
+        b.travel = DefGet<float>(def, 0xf4), b.drag = DefGet<float>(def, 0xfc);
+        const std::string driver = DefString(def, 0xa8);
+        if (!driver.empty()) b.graph.request(ClassHash(d, driver.c_str()), -1.0f);
+        const Vec3 away = Pos(b.world) - Pos(hero.world);
+        const float l = std::sqrt(away.x * away.x + away.z * away.z);
+        b.dir = l > 1e-4f ? Vec3{away.x / l, 0.0f, away.z / l} : Vec3{b.world.r[2].x, 0.0f, b.world.r[2].z};
+        b.t = 0.0f;
+        b.y0 = Pos(b.world).y;
+        b.airborne = true;
+        b.phase = Bot::Phase::KnockUp;
+    } else if (node.cls == msm2::wam::Crc32Name("BotReactFlyBackNodeDef") ||
+               node.cls == msm2::wam::Crc32Name("BotReactFlyBackOverRailingNodeDef")) {
+        // The fly back's flight driver is the playing guest clip (FlightDriverAlreadyPlaying): the bot stays on the
+        // anchor through the clip, then falls.
+        b.vel = {0.0f, 0.0f, 0.0f};
+        b.gravity = 9.8f;
+        b.airborne = true;
+        b.phase = Bot::Phase::Flung;
+    } else if (node.cls == msm2::wam::Crc32Name("BotReactGenericNodeDef")) {
+        const std::string driver = DefString(def, 0x80);
+        if (driver.empty()) throw std::logic_error("enemy: a generic react without a driver is not hosted");
+        b.graph.request(ClassHash(d, driver.c_str()), -1.0f);
+        b.phase = Bot::Phase::HitReact;
+    } else {
+        char buf[96];
+        std::snprintf(buf, sizeof buf, "enemy: react node class 0x%08x is not hosted", node.cls);
+        throw std::logic_error(buf);
+    }
+}
+
+void HostEnemies::moveStart(int ped, const msm2::melee::DamagePacket& packet, const uint8_t* move) {
     ++starts_;
     auto& b = bots_[ped];
     if (!b) b = std::make_unique<Bot>(ped, anim_);
     b->packet = packet;
+    b->move = move;
     b->joined = false;
     b->guestClass = 0;
     // A new move's hit: the bot keeps its reaction until the move's join, where it takes the new synced reaction.
     b->pending = true;
-    if (!b->taken && world_) {
+    if (!world_) throw std::logic_error("enemy: a hit before the first enemy frame");
+    if (!b->taken) {
         world_->takePed(ped);
         b->sink = world_->pedClips(ped);
         b->world = world_->pedMatrix(ped);
         b->taken = true;
     }
+    // The react graph's DamageIncoming run (0x4c7390) on the packet's arrival.
+    msm2::bot::ReactContext ctx;
+    context(ctx, *b, hero_, false);
+    ReactWorldOf rw(*b, now_, false);
+    const msm2::bot::ReactResult r = react_.Incoming(ctx, rw);
+    if (r.synced || r.response) throw std::logic_error("enemy: a synced or response reaction on DamageIncoming is not hosted");
+    if (r.attack) startReaction(*b, *r.attack, hero_);
 }
 
 bool HostEnemies::anchor(int ped, uint32_t guestClass, float t, Mat4* out) {
@@ -196,6 +352,7 @@ std::string HostEnemies::row() const {
 
 void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
     world_ = &w;
+    now_ += double(dt);  // the react graph's game clock (only its history checks read it)
     hero_ = hero;
     if (!dictsLoaded_) {
         std::set<std::string> dicts;
@@ -220,23 +377,30 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             it = bots_.erase(it);
             continue;
         }
-        // The join: the hero clip at its SyncedAnimImpactEvent (the guest's t40 in dev/enemyreact-3's managers).
+        // The join: the hero clip at its SyncedAnimImpactEvent (the guest's t40 in dev/enemyreact-3's managers), where
+        // the react graph's DamageImpact run (0x4c76e0) picks the synced reaction and its follow-up.
         if (b.pending && guest && hero.attack && hero.time >= hero.impact) {
             b.pending = false;
-            b.guestClass = hero.guestClass;
-            b.release = hero.release;
-            b.graph.request(b.guestClass, 0.0f, hero.time);
-            b.graph.advance(0.0f);
-            const ag::Instance* in = b.graph.current();
-            b.anchor = msm2::Mul(b.graph.sync(*in, in->Time()), b.world);
-            b.joined = true;
             ++joins_;
-            // STAND-IN decision (see Bot).
-            const int kb = b.packet.knockback;
-            if (kb == 9 || (kb == 3 && b.airborne)) b.followUp = Bot::Phase::KnockUp;
-            else if (kb == 6 || kb == 10) b.followUp = Bot::Phase::Flung;
-            else b.followUp = Bot::Phase::Done;
-            b.phase = Bot::Phase::Synced;
+            msm2::bot::ReactContext ctx;
+            context(ctx, b, hero, true);
+            ReactWorldOf rw(b, now_, true);
+            const msm2::bot::ReactResult r = react_.Impact(ctx, rw);
+            if (r.response) throw std::logic_error("enemy: an attack response reaction is not hosted");
+            if (r.synced) {
+                b.guestClass = hero.guestClass;
+                b.release = hero.release;
+                b.graph.request(b.guestClass, 0.0f, hero.time);
+                b.graph.advance(0.0f);
+                const ag::Instance* in = b.graph.current();
+                b.anchor = msm2::Mul(b.graph.sync(*in, in->Time()), b.world);
+                b.joined = true;
+                b.reactName = NodeName(*r.synced);
+                b.follow = r.attack;
+                b.phase = Bot::Phase::Synced;
+            } else if (r.attack) {
+                startReaction(b, *r.attack, hero);
+            }
         }
         if (b.pending && !guest) {
             // The move ended without the guest joining (it missed): a bot that was not reacting goes back to GTA.
@@ -263,28 +427,10 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                                                      in->phase >= 1.0f || !guest);
                 if (!released) break;
                 b.joined = false;
-                if (b.followUp == Bot::Phase::KnockUp) {
-                    // The hunter's knock ups in dev/enemyreact-7: the launcher PeakHeight 2.64, TimeToPeak 0.568,
-                    // DescendHeight 0.4, TimeToDescend 0.35, TravelDistance 1.25; an air hit (AttackReactionAirOverrides)
-                    // PeakHeight 0, DescendHeight 0.25, TimeToDescend 0.5, TravelDistance 1.5, Drag -0.2.
-                    const bool air = b.airborne;
-                    b.peak = air ? 0.0f : 2.64f, b.tPeak = air ? 0.0f : 0.568f;
-                    b.descend = air ? 0.25f : 0.4f, b.tDescend = air ? 0.5f : 0.35f;
-                    b.travel = air ? 1.5f : 1.25f, b.drag = air ? -0.2f : 0.0f;
-                    const Vec3 away = Pos(b.world) - Pos(hero.world);
-                    const float l = std::sqrt(away.x * away.x + away.z * away.z);
-                    b.dir = l > 1e-4f ? Vec3{away.x / l, 0.0f, away.z / l} : Vec3{b.world.r[2].x, 0.0f, b.world.r[2].z};
-                    b.t = 0.0f;
-                    b.y0 = Pos(b.world).y;
-                    b.airborne = true;
-                    b.phase = Bot::Phase::KnockUp;
-                } else if (b.followUp == Bot::Phase::Flung) {
-                    // The fly back's flight driver is the playing guest clip (FlightDriverAlreadyPlaying): the bot
-                    // stays on the anchor through the clip, then falls.
-                    b.vel = {0.0f, 0.0f, 0.0f};
-                    b.gravity = 9.8f;
-                    b.airborne = true;
-                    b.phase = Bot::Phase::Flung;
+                if (b.follow) {
+                    const msm2::wam::GraphNode* n = b.follow;
+                    b.follow = nullptr;
+                    startReaction(b, *n, hero);
                 } else if (b.airborne) {
                     b.vel = {0.0f, 0.0f, 0.0f};
                     b.gravity = 9.8f;
@@ -293,6 +439,17 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                     b.phase = in->phase >= 1.0f ? Bot::Phase::Done : Bot::Phase::Synced;
                     if (b.phase == Bot::Phase::Synced) b.release = -1.0f;
                 }
+                break;
+            }
+            case Bot::Phase::HitReact: {
+                // The generic react's driver clip with its root motion in the bot's basis.
+                const msm2::pose::Root r = b.graph.frameRoot();
+                Vec3 p = Pos(b.world);
+                p = p + Vec3{b.world.r[0].x, b.world.r[0].y, b.world.r[0].z} * r.t.x +
+                    Vec3{b.world.r[1].x, b.world.r[1].y, b.world.r[1].z} * r.t.y +
+                    Vec3{b.world.r[2].x, b.world.r[2].y, b.world.r[2].z} * r.t.z;
+                SetPos(b.world, p);
+                if (in->phase >= 1.0f) b.phase = Bot::Phase::Done;
                 break;
             }
             case Bot::Phase::KnockUp: {
@@ -356,6 +513,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 break;
         }
         if (b.phase == Bot::Phase::Done) {
+            b.reactName = 0;
             w.releasePed(b.ped, false);
             it = bots_.erase(it);
             continue;
