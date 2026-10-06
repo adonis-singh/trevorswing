@@ -183,6 +183,9 @@ struct Output {
     uint32_t meleeMove;          // TM +0x168's last WAM move handle (0 none)
     int32_t meleeTargets;        // its target count (-1: the handle is stale)
     uint32_t meleeState;         // its HeroStateType hash
+    uint32_t pickCalls, pickHalo, pickHandle;  // HostWam::PickLog
+    int32_t pickType, pickKind;
+    uint32_t wamPeds;            // the peds HostWam got this frame
 };
 
 // An attachable volume in MSM2 space: a baked SwingVolumes record (static, from the .tsvol) or one built each

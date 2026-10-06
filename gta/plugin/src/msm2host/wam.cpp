@@ -560,6 +560,14 @@ uint32_t* HostWam::Engine::TargetPick(st::WamPicker* p, uint32_t* out, const uin
     q.flags = Get<uint32_t>(o6, 0x2c);
     const wt::PickResult r = wt::TargetPick(v, *o.tpick_, q, a8, o.meleeConfig_, *o.targets_);
     *out = r.handle;
+    {
+        wt::HaloHit hits[32];
+        o.pickLog_.halo = o.targets_->Halo(0, 16.0f, false, false, hits, 32);
+    }
+    ++o.pickLog_.calls;
+    o.pickLog_.type = q.type;
+    o.pickLog_.kind = q.kind;
+    o.pickLog_.handle = r.handle;
     std::memcpy(o6 + 4, &r.dir, sizeof r.dir);
     if (o4) *o4 = r.resultId;
     if (o5) *o5 = r.flags;
@@ -989,6 +997,7 @@ void HostWam::reset(double now) {
 }
 
 void HostWam::frame(double inputNow, double now, float dt, std::vector<WorldPed> peds) {
+    pickLog_ = {};
     now_ = now;
     inputNow_ = inputNow;
     dt_ = dt;

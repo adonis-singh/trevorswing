@@ -819,6 +819,7 @@ public:
             // with its hunter aim): the peds within the air melee's reach (HeroEnemyHalo's radius bound).
             std::vector<WorldPed> peds;
             world.peds(pos_, kWamPedRadius, peds);
+            wamPeds_ = uint32_t(peds.size());
             wam_->frame(inputNow_, now_, dt_, std::move(peds));
             wam_->update();
             tmInput();
@@ -911,6 +912,12 @@ public:
         o.transitionFlags802 = reinterpret_cast<const uint8_t*>(&tm())[0x802];
         o.combatState = combat_.state;
         o.meleeMove = meleeReq_.move;
+        o.pickCalls = wam_->pickLog().calls;
+        o.pickHalo = wam_->pickLog().halo;
+        o.pickHandle = wam_->pickLog().handle;
+        o.pickType = wam_->pickLog().type;
+        o.pickKind = wam_->pickLog().kind;
+        o.wamPeds = wamPeds_;
         o.meleeTargets = -1;
         o.meleeState = 0;
         if (const msm2::wam::WamMove* m = meleeReq_.move ? wam_->move(meleeReq_.move) : nullptr) {
@@ -6242,6 +6249,7 @@ private:
     HostLaunch launch_;
     HostSwingKick kick_;
     HostMeleeSynced synced_;
+    uint32_t wamPeds_ = 0;                      // the peds HostWam got this frame (the plugin log)
     std::vector<WorldEnemy> enemies_;           // this frame's TargetData set (World::enemies within kEnemyRadius)
     msm2::combat::CombatTracker combat_{};      // the hero's CombatTracker [cache+0x148]
     MeleeHooksImpl meleeHooks_;

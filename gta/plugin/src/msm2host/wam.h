@@ -107,6 +107,13 @@ public:
     // 0x10b81f0([cache+0x178]): the current move ends (the melee states' OnExit); removes the impact component.
     void endMove();
     const std::vector<WamHit>& hits() const { return hits_; }
+    // The target picks (0xfc8320) of this frame's queries, for the plugin log: their number, the last one's query type
+    // and kind, the halo A count it saw and the handle it picked.
+    struct PickLog {
+        uint32_t calls = 0, halo = 0, handle = 0;
+        int32_t type = -1, kind = -1;
+    };
+    const PickLog& pickLog() const { return pickLog_; }
     void clearHits() { hits_.clear(); }
     // The packets the last start() sent the peds (0x10b87a0's 0x69bdc0: a bot's synced reaction starts on it), taken
     // by the synced melee state (HostMeleeSynced), which hands them to the peds at the attack's impact.
@@ -176,6 +183,7 @@ private:
     uint32_t impactHandle_ = 0, impactSerial_ = 0;
     std::vector<WamHit> hits_;
     std::vector<WamHit> startHits_;
+    PickLog pickLog_;
     bool delivering_ = false;  // inside deliverDamage (0x10b7ff0): its packets are the peds' hits
     double now_ = 0, inputNow_ = 0;
     float dt_ = 0;
