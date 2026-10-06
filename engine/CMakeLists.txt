@@ -848,7 +848,7 @@ foreach(lib msm2lifted ucrtbaselifted vcruntime140lifted msvcp140lifted cfgmgr32
               src/core/lifted/crt.cpp)
   target_include_directories(${lib} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../port/include ${CMAKE_CURRENT_SOURCE_DIR}/include)
 endforeach()
-add_library(tse_msm2_win32 STATIC src/game/msm2_program.cpp src/game/msm2_engine_init.cpp src/game/msm2_hero_load.cpp src/msm2/lifted_loader.cpp src/msm2/win32.cpp src/msm2/win32_objects.cpp src/msm2/win32_handlers.cpp src/msm2/win32_files.cpp src/msm2/win32_modules.cpp src/msm2/win32_system.cpp src/msm2/win32_user.cpp src/msm2/win32_locale.cpp src/msm2/win32_registry.cpp src/msm2/win32_bcrypt.cpp src/msm2/win32_steam.cpp src/msm2/win32_env.cpp src/msm2/win32_storage.cpp src/msm2/win32_version.cpp src/msm2/win32_dll.cpp src/msm2/win32_resources.cpp src/msm2/win32_window.cpp src/msm2/win32_input.cpp src/msm2/win32_winrt.cpp src/msm2/win32_network.cpp src/msm2/win32_timezone.cpp src/msm2/msabi_call.S src/msm2/native_entry.S
+add_library(tse_msm2_win32 STATIC src/game/msm2_program.cpp src/game/msm2_engine_init.cpp src/game/msm2_hero_load.cpp src/msm2/lifted_loader.cpp src/msm2/win32.cpp src/msm2/win32_objects.cpp src/msm2/win32_handlers.cpp src/msm2/win32_files.cpp src/msm2/win32_modules.cpp src/msm2/win32_system.cpp src/msm2/win32_user.cpp src/msm2/win32_locale.cpp src/msm2/win32_registry.cpp src/msm2/win32_bcrypt.cpp src/msm2/win32_steam.cpp src/msm2/win32_env.cpp src/msm2/win32_storage.cpp src/msm2/win32_version.cpp src/msm2/win32_dll.cpp src/msm2/win32_resources.cpp src/msm2/win32_window.cpp src/msm2/win32_input.cpp src/msm2/win32_winrt.cpp src/msm2/win32_audio.cpp src/msm2/win32_network.cpp src/msm2/win32_timezone.cpp src/msm2/msabi_call.S src/msm2/native_entry.S
             src/msm2/world_queries_program.cpp)
 find_package(OpenSSL REQUIRED)
 target_link_libraries(tse_msm2_win32 PUBLIC SDL3::SDL3 tse_native_xinput tse_msm2_world_queries Vulkan::Vulkan OpenSSL::Crypto ${CMAKE_DL_LIBS} tse_msm2_jobs tse_msm2_io tse_winenls tse_d3d12_passthrough tse_d3d12_msabi tse_d3d12_recorder tse_winemath tse_msm2_settings_host tse_platform_sync)
@@ -860,8 +860,9 @@ target_compile_definitions(tse_msm2_win32 PRIVATE TSE_MSM2_LIFTED_LIB="$<TARGET_
                            TSE_MSM2_USER_REG="${CMAKE_CURRENT_SOURCE_DIR}/config/msm2-user.reg")
 target_include_directories(tse_msm2_win32 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../port/include)
 # Not part of `all`: the translation is ~3 GB of generated C++; build tse_msm2_program explicitly.
-add_executable(tse_msm2_program EXCLUDE_FROM_ALL src/msm2/program_main.cpp)
+add_executable(tse_msm2_program EXCLUDE_FROM_ALL src/msm2/program_main.cpp ${TSE_MSM2HOST}/padfile.cpp)
 target_link_libraries(tse_msm2_program PRIVATE tse_msm2_win32)
+target_include_directories(tse_msm2_program PRIVATE ${TSE_MSM2HOST} ${CMAKE_CURRENT_SOURCE_DIR}/../volumes/runtime ${CMAKE_CURRENT_SOURCE_DIR}/../port)
 add_executable(tse_msm2_engine_init_oracle EXCLUDE_FROM_ALL src/msm2/engine_init_oracle.cpp)
 target_link_libraries(tse_msm2_engine_init_oracle PRIVATE tse_msm2_win32)
 add_dependencies(tse_msm2_engine_init_oracle msm2lifted ucrtbaselifted vcruntime140lifted msvcp140lifted cfgmgr32lifted setupapilifted gfsdkssaolifted)

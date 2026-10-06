@@ -146,9 +146,10 @@ struct Game::Impl {
             std::fprintf(stderr,"MSM2 engine-init subsystems initialised\n");
             // MSM2's attach volumes: the Game's .tsvol in the program's SwingHintVolume database (claude-worldq).
             attachVolumes=std::make_unique<ProgramAttachVolumes>(*program,s.volumes);
-            const uint64_t body=Msm2LoadHeroBody(*program,hero=="peter"?Msm2Hero::Peter:Msm2Hero::Miles);
             if(!Msm2GameInit(*program))fatal("MSM2 game init: a subsystem initialiser failed");
-            heroActor=Msm2CreateHeroActor(*program,body);
+            Msm2RunnerPostInit(*program);
+            long frame=0;
+            heroActor=Msm2FramesToHeroActor(*program,hero=="peter"?Msm2Hero::Peter:Msm2Hero::Miles,[](long){},frame);
         } else {
             if (!nativeSettings.initializeSettings())
                 fatal("native Actor settings: " + nativeSettings.settings().parseFailure());
