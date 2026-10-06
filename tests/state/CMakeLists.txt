@@ -253,3 +253,5 @@ add_executable(state_melee_air_check_replay melee_air_check_replay.cpp)
 target_link_libraries(state_melee_air_check_replay PRIVATE swingoracle)
 add_test(NAME state_melee_air_check_replay COMMAND state_melee_air_check_replay ${TS_RECORDINGS_DIR}
          ${CMAKE_CURRENT_SOURCE_DIR}/melee_air_sessions.txt)
+difftest(state_hit_react_transition_oracle hit_react_transition_oracle.cpp)
+target_link_libraries(state_hit_react_transition_oracle PRIVATE swingoracle)
