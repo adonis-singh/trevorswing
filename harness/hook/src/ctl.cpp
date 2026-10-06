@@ -17,6 +17,8 @@
 //   stats                                 -> pad status and per-hook call counts
 //   calls                                 -> ok <hook>=<calls since install> ...
 //   watch                                 -> ok none | ok addr=... sites=... changes=<n>  (see watch.cpp)
+//   ak_post <event hex> <game object hex> -> ok <playing id>  (AK::SoundEngine::PostEvent export 0x4d5d620 on
+//                                            an existing game object; rumble bakes post haptic events alone)
 #include <winsock2.h>
 #include <ws2tcpip.h>
 
@@ -107,6 +109,16 @@ static std::string handle(const std::string& line) {
         return "ok";
     }
     if (cmd == "watch") return watch_report();
+    if (cmd == "ak_post") {
+        std::string e, o;
+        if (!(ls >> e >> o)) return "err usage: ak_post <event hex> <game object hex>";
+        // PostEvent(AkUniqueID, AkGameObjectID, flags, callback, cookie, externals count, externals, playing id)
+        using PostEvent = uint32_t (*)(uint32_t, uint64_t, uint32_t, void*, void*, uint32_t, void*, uint32_t);
+        uint32_t id = ((PostEvent)(g_image_base + 0x4d5d620))((uint32_t)strtoul(e.c_str(), nullptr, 16),
+                                                              strtoull(o.c_str(), nullptr, 16), 0, nullptr, nullptr, 0,
+                                                              nullptr, 0);
+        return "ok " + std::to_string(id);
+    }
     if (cmd == "calls") {
         std::string r = "ok";
         for (Hook* h : hooks_snapshot()) r += " " + h->name + "=" + std::to_string((long long)h->calls);

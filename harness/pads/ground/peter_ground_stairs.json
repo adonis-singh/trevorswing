@@ -1,0 +1,7 @@
+{
+  "save": "peter_govstairs",
+  "pad": "harness/pads/ground/peter_ground_stairs.pad",
+  "hero": "peter",
+  "covers": "Peter at the foot of a Midtown government building's front steps (3 m rise over 7 m): MSM2's ground locomotion walking, jogging and sprinting up and down stairs, as the GTA host's stairs reference (claude-polish).",
+  "pad_ms": [1000, 250, 4000, 383, 1000, 14667, 1500, 13333, 1500, 5500, 1500, 5000, 1500, 1500, 1500, 1167, 2500]
+}
