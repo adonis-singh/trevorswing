@@ -301,7 +301,7 @@ public:
            const std::string& wingsPath, const std::string& cameraPath, const std::string& inputPath,
            const std::string& perchPath, const std::string& launchPath, const std::string& ledgePath,
            const std::string& trickPath, const std::string& wallRunPath, const std::string& crawlPath,
-           const std::string& kickPath, const std::string& overLedgePath, const std::string& shakePath,
+           const std::string& tuningDir, const std::string& overLedgePath, const std::string& shakePath,
            const std::string& freeRunPath, const std::string& ledgeGrabPath, const std::string& heroMoverPath,
            const std::string& beamPath, const std::string& chargePath, const std::string& weblinePath,
            const std::string& runPath, SwingAnim& anim)
@@ -327,7 +327,7 @@ public:
           perch_(perchPath, *ledges_),
           shakes_(shakePath, rng_),
           launch_(launchPath, *ledges_, perch_, shakes_, anim, Perks()),
-          kick_(kickPath),
+          kick_(),
           dodge_(anim.heroDodgeConfig(), *airTun_),
           dodgeWall_(anim, anim.heroDodgeConfig(), dodge_),
           overLedgeTun_(loadOverLedgeTuning(overLedgePath)),
@@ -348,10 +348,7 @@ public:
         msm2::abilitylock::ApplyMoves(lock_, moveMask);
         jumpEnv_.o = this;
         wamHero_.o = this;
-        {
-            const std::string tdir = kickPath.substr(0, kickPath.find_last_of("/\\") + 1);
-            wam_ = std::make_unique<HostWam>(tdir + "wam_peter.twam", tdir + "wam_meleecfg.bin", wamHero_);
-        }
+        wam_ = std::make_unique<HostWam>(tuningDir + "wam_peter.twam", tuningDir + "wam_meleecfg.bin", wamHero_);
         swingEngine_.o = this;
         kickWebWorld_.o = this;
         stateLines_.o = this;
@@ -370,6 +367,7 @@ public:
         groundHost_.o = this;
         kickHost_.o = this;
         meleeHooks_.o = this;
+        kickClip_.o = this;
         dodgeWallHost_.o = this;
         freeRunLaunchEnv_.o = this;
         launchHost_.o = this;
@@ -3952,6 +3950,7 @@ private:
         f.web = &kickWeb_;
         f.wam = wam_.get();
         f.graph = &anim_.heroGraph();
+        f.clip = &kickClip_;
         f.moverBytes = mover_;
         // TweakSync vf21 0x12565b0 (move flag 11): targeting +0x14ec0 zero, +0x14ec8..+0x14ee0 -1, +0x14ee4 0 (its low
         // byte; the rest is stack), +0x1503e 1.
@@ -3983,7 +3982,7 @@ private:
     }
 
     KickCheckFrame kickCheckFrameIn() {
-        return {kick_.clipTime(), kick_.rate(), kick_.tuning().duration, moverFull().contactTime, moverVel(true), xf_,
+        return {kick_.clipTime(), kick_.rate(), kick_.duration(), moverFull().contactTime, moverVel(true), xf_,
                 st::TmGet<uint32_t>(tm(), 0x7c4)};
     }
 
@@ -6247,6 +6246,43 @@ private:
     msm2::camerashake::Shaker shaker_{};
     ShakerWorldImpl shakerWorld_;
     HostLaunch launch_;
+    // The TweakSync move's clip on the hero graph (KickClip): the instance of its class, its root motion from the clip
+    // start, the 'sync' joint of the instance's pose. STAND-IN for the root component's window (+0x94 / +0x98, set by
+    // MSM2's SyncedAnimManagerGame from the participants' clips, 0x369e430): the hero clip's SyncedAnimStartEvent to
+    // its SyncedAnimImpactEvent, which is MSM2's window on both recorded clips (Peter's swing kick 0x5d236361 0.336 ..
+    // 0.700 s, Miles' 0x40077f22 0.297 .. 0.604 s in testset/air_tricks).
+    struct GraphKickClip final : KickClip {
+        Ported* o = nullptr;
+        const msm2::animgraph::Instance& clip() {
+            const msm2::animgraph::Instance* c = o->anim_.heroGraph().CurrentOf(o->kick_.animClass());
+            if (!c) throw std::logic_error("TweakSync: its class is not playing on the hero graph");
+            return *c;
+        }
+        float duration() override { return clip().duration; }
+        msm2::animgraph::Graph::RootPose from0(float t) { return o->anim_.rootMotion(clip(), 0.0f, t); }
+        msm2::launch::RootDelta delta(float t0, float t1) override {
+            const auto a = from0(t0), b = from0(t1);
+            const Quat c{-a.q.x, -a.q.y, -a.q.z, a.q.w}, d = b.q;  // conj(a) * b (swingkick.cpp's product)
+            const Quat q{c.w * d.x + c.x * d.w + c.y * d.z - c.z * d.y, c.w * d.y - c.x * d.z + c.y * d.w + c.z * d.x,
+                         c.w * d.z + c.x * d.y - c.y * d.x + c.z * d.w, c.w * d.w - c.x * d.x - c.y * d.y - c.z * d.z};
+            return {q, {b.t.x - a.t.x, b.t.y - a.t.y, b.t.z - a.t.z}};
+        }
+        Vec3 rootTotal() override { return from0(clip().duration).t; }
+        Vec3 sync(float t) override {
+            const Mat4 m = o->anim_.instancePose(clip(), t).Joint(0xbc899af4);
+            return {m.r[3].x, m.r[3].y, m.r[3].z};
+        }
+        void window(float* start, float* end) override {
+            msm2::animgraph::Graph& g = o->anim_.heroGraph();
+            const auto s = g.FirstEvent(clip(), 0x89565fe0), e = g.FirstEvent(clip(), 0x5c8c0ec0);
+            if (!s || !e) throw std::logic_error("TweakSync: a clip without SyncedAnimStartEvent / SyncedAnimImpactEvent");
+            *start = s->time;
+            *end = e->time;
+        }
+        uint32_t tag(uint32_t name) override { return o->anim_.heroGraph().Tag(name); }
+        float windupDamp() override { return 0.2f; }  // .data 0x99e8044 (swing_kick.tssk's snapshot)
+        bool rateLocked() override { return false; }  // .data 0xb216100: 0 in every recorded kick
+    } kickClip_;
     HostSwingKick kick_;
     HostMeleeSynced synced_;
     uint32_t wamPeds_ = 0;                      // the peds HostWam got this frame (the plugin log)
@@ -6515,7 +6551,7 @@ std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, const std::
     return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), dir + "zip.tzt", dir + "wings.twt",
                                     dir + "camera.tct5", dir + "buttons.tbc", dir + "perch.tpt", dir + "launch.tpl",
                                     ledgePathsPath, dir + "air_tricks.tstrick",
-                                    dir + "wallrun.tswr8", dir + "wallcrawl.twc5", dir + "swing_kick.tssk",
+                                    dir + "wallrun.tswr8", dir + "wallcrawl.twc5", dir,
                                     dir + "overledge.tsol", dir + "camerashake.tcs", dir + "freerun.tsfr",
                                     dir + "ledgegrab.tslg", dir + "hero_mover.tmv", dir + "beam.tsbm3", dir + "charge.tscj",
                                     dir + "webline.tswl2", dir + "run.tsrn", anim);

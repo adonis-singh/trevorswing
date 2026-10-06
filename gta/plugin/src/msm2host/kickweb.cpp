@@ -236,8 +236,12 @@ struct HostKickWeb::Impl final : hu::HunterEngine, wl::LineEngine {
         const uint32_t* type = ev.Field(kFieldType);
         e.location_type = type ? *type : 0;
         if (e.location_type != wl::kLocationOffset) unhosted("a StartWebLineEvent location other than WebLineLocationOffset");
-        for (const uint32_t f : {kFieldX, kFieldY, kFieldZ})
-            if (const uint32_t* v = ev.Field(f); v && *v) unhosted("a WebLineLocationOffset offset other than 0");
+        // loc +0x50: the local offset (rotated by the facing to the far end in the port); an absent member is 0.
+        const auto member = [&](uint32_t f) {
+            const uint32_t* v = ev.Field(f);
+            return v ? __builtin_bit_cast(float, *v) : 0.0f;
+        };
+        e.offset = {member(kFieldX), member(kFieldY), member(kFieldZ)};
         const uint32_t* rope = ev.Field(kFieldRopeType);
         if (!rope || *rope != kRopeSwing) unhosted("a StartWebLineEvent rope type other than kSwing");
         e.rope_type = 2;

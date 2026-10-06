@@ -27,6 +27,7 @@
 
 #include "msm2/abilities_swing_kick.h"
 #include "msm2/animgraph.h"
+#include "msm2/launch.h"
 #include "msm2/melee_transition.h"
 #include "traversal.h"
 #include "wam.h"
@@ -49,6 +50,23 @@ struct KickTuning {
     std::vector<msm2::Vec3> sync;  // 'sync' joint, clip space
 };
 std::unique_ptr<KickTuning> loadKickTuning(const std::string& path);
+
+// The TweakSync clip's data the state reads: the hero graph's instance of the move's class in the host (Ported), the
+// tuning snapshot's tracks in tests/swingkick/host_test.cpp.
+struct KickClip {
+    virtual ~KickClip() = default;
+    virtual float duration() = 0;
+    // 0x28cbdd0: the root motion between two clip times, the rotation from t0 to t1 and the translation in the clip's
+    // own frame (unrotated, as the recorded answers are).
+    virtual msm2::launch::RootDelta delta(float t0, float t1) = 0;
+    virtual Vec3 rootTotal() = 0;            // 0x28cbcf0: the whole clip's root translation
+    virtual Vec3 sync(float t) = 0;          // the clip's 'sync' joint (0xbc899af4) at t, model space
+    // The root component's warp window (its +0x94 / +0x98), which MSM2's SyncedAnimManagerGame gives the move.
+    virtual void window(float* start, float* end) = 0;
+    virtual uint32_t tag(uint32_t name) = 0;  // the hero graph's tag (AnimTag 0x7e41973b)
+    virtual float windupDamp() = 0;           // .data 0x99e8044
+    virtual bool rateLocked() = 0;            // .data 0xb216100
+};
 
 // The kick's calls into the hero's MeleeSwingPointHunter and WebLineEventManager (HostKickWeb, kickweb.h).
 struct KickWebCalls {
@@ -77,6 +95,7 @@ struct KickFrame {
     KickWebCalls* web;  // the hero's hunter and web line manager
     HostWam* wam;       // the hero's WAM components (the move, the melee manager, the WAMUser)
     msm2::animgraph::Graph* graph;  // the hero graph (the kick class, its tags and the clip's events)
+    KickClip* clip;                 // the move's clip
     uint8_t* moverBytes;            // MoverStandard image (+0x5c8 rates, +0x77c flags the OnEnter writes)
     std::function<void()> armDodgeToWall;  // [cache+0x258] targeting +0x14ec0.. defaults, +0x1503e = 1 (vf21)
     std::function<void()> deliverDamage;   // the melee manager's hit 0x10b7ff0 (HostWam::deliverDamage)
@@ -94,7 +113,7 @@ struct KickMotion {
 
 class HostSwingKick {
 public:
-    explicit HostSwingKick(const std::string& tuningPath);
+    HostSwingKick();
     ~HostSwingKick();
     void begin(const KickFrame& f, World& w, const msm2::state::MeleeData& d);
     // The kick's start with the OnEnter's result given (a recorded TweakSync image after vf27): the closed-loop host
@@ -106,7 +125,6 @@ public:
     void webPoint(const KickFrame& f, World& w);
 
     bool active() const;
-    bool damageWindow() const;       // AnimDamageEvent <= clip time < AnimDamageClearEvent
     float clipTime() const;
     // The kick's hero graph class: TweakSync +0x150 of the snapshot (SwingKick 0x932e8f5d), which the melee base OnEnter
     // 0x1247170 requests on the hero graph (testset.1005-0709/swing_kick 509 and 622: request returns to 0x1247c4d).
@@ -116,7 +134,7 @@ public:
     // For writes MSM2 makes outside the motion: vf35's moving-platform follow (target, start, dir; the hero in the
     // air has no platform in LS) and the hunter's anchor (+0x530, +0x570 = 2).
     msm2::swingkick::TweakSync& state();
-    const KickTuning& tuning() const;
+    float duration() const;  // the clip's (KickClip::duration at the start)
 
 private:
     void start(const KickFrame& f, World& w);

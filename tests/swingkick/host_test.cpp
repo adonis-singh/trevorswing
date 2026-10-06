@@ -22,6 +22,7 @@
 //
 //   swingkick_host <recordings> <session list> <.tssk>
 #include <cmath>
+#include <cstring>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -33,6 +34,56 @@ using namespace msm2;
 using namespace msm2::swingkick;
 
 namespace {
+
+// The snapshot's clip tracks as the host's KickClip (linear between the root track's frames).
+struct TuningClip final : msm2host::KickClip {
+  const msm2host::KickTuning& t;
+  explicit TuningClip(const msm2host::KickTuning& k) : t(k) {}
+  float frameAt(float x, size_t* i) const {
+    const size_t n = t.root.size();
+    const float f = std::fmin(std::fmax(x * t.fps, 0.0f), float(n - 1));
+    *i = std::min(size_t(f), n - 2);
+    return f - float(*i);
+  }
+  static Vec3 lerp(const Vec3& a, const Vec3& b, float k) {
+    return {a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k};
+  }
+  static Quat lerp(const Quat& a, const Quat& b, float k) {
+    return {a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k, a.w + (b.w - a.w) * k};
+  }
+  Vec3 rootAt(float x) const {
+    size_t i;
+    const float k = frameAt(x, &i);
+    return lerp(t.root[i], t.root[i + 1], k);
+  }
+  Quat rotAt(float x) const {
+    size_t i;
+    const float k = frameAt(x, &i);
+    return lerp(t.rootRot[i], t.rootRot[i + 1], k);
+  }
+  float duration() override { return t.duration; }
+  msm2::launch::RootDelta delta(float t0, float t1) override {
+    const Quat c = rotAt(t0), d = rotAt(t1);
+    const Quat a{-c.x, -c.y, -c.z, c.w};
+    const Quat q{a.w * d.x + a.x * d.w + a.y * d.z - a.z * d.y, a.w * d.y - a.x * d.z + a.y * d.w + a.z * d.x,
+                 a.w * d.z + a.x * d.y - a.y * d.x + a.z * d.w, a.w * d.w - a.x * d.x - a.y * d.y - a.z * d.z};
+    const Vec3 r0 = rootAt(t0), r1 = rootAt(t1);
+    return {q, {r1.x - r0.x, r1.y - r0.y, r1.z - r0.z}};
+  }
+  Vec3 rootTotal() override { return t.root.back(); }
+  Vec3 sync(float x) override {
+    size_t i;
+    const float k = frameAt(x, &i);
+    return lerp(t.sync[i], t.sync[i + 1], k);
+  }
+  void window(float* start, float* end) override {
+    std::memcpy(start, t.state + 0x57c, 4);
+    std::memcpy(end, t.state + 0x578, 4);
+  }
+  uint32_t tag(uint32_t) override { return t.tag; }
+  float windupDamp() override { return t.windupDamp; }
+  bool rateLocked() override { return t.rateLocked; }
+};
 
 // Peter's SwingKick move +0xd0 (spiderman_default.wam.nodegraph: kSwingKick 0x800 | 0x20000).
 constexpr uint32_t kSwingKickMove = 0x20800;
@@ -184,7 +235,9 @@ int main(int argc, char** argv) {
       std::printf("%s: skipped, recorded without the swing kick replay hooks\n", dir.c_str());
       continue;
     }
-    msm2host::HostSwingKick host(argv[3]);
+    msm2host::HostSwingKick host;
+    const std::unique_ptr<msm2host::KickTuning> tuning = msm2host::loadKickTuning(argv[3]);
+    TuningClip clip(*tuning);
     const auto moveCalls = rec.calls("sk_move");
     const auto sweepCalls = rec.calls("sk_sweep"), hitCalls = rec.calls("sk_sweephit"), posCalls = rec.calls("sk_hitpos");
     const auto velCalls = rec.calls("sk_movervel");
@@ -232,7 +285,7 @@ int main(int argc, char** argv) {
     bool warped = false;  // the host's kick has set up its warp
     bool hosted = false;  // the current TweakSync move is the snapshot's kick
     size_t others = 0;
-    const msm2host::KickTuning& tun = host.tuning();
+    const msm2host::KickTuning& tun = *tuning;
     for (const Outer& o : outers) {
       const ts::Call& c = *o.c;
       if (o.kind == 0) {
@@ -263,6 +316,7 @@ int main(int argc, char** argv) {
       for (const ts::Call* s : zt::inner_all(rec, sweepCalls, c)) world.q.push_back(&sweeps.at(s));
       msm2host::KickFrame f{};
       f.web = &web;
+      f.clip = &clip;
       f.deliverDamage = [&] { damages++; };
       f.endMove = [] {};
       const auto clock = c.pre_dump("clock");

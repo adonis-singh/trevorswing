@@ -87,7 +87,6 @@ float len(const Vec3& v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); 
 }  // namespace
 
 struct HostSwingKick::Impl final : sk::EnterEngine {
-    std::unique_ptr<KickTuning> tun;
     alignas(16) sk::TweakSync s{};
     bool live = false;
     float time = 0.0f, prevTime = 0.0f;  // clip clock; prevTime: before the last advance
@@ -108,40 +107,12 @@ struct HostSwingKick::Impl final : sk::EnterEngine {
     uint32_t nextHandle = 1;
     uint64_t frames = 0;
 
-    explicit Impl(std::unique_ptr<KickTuning> t) : tun(std::move(t)) {
-        const sk::TweakSync& r = *reinterpret_cast<const sk::TweakSync*>(tun->state);
-        warpStart = r.startTime;
-        warpEnd = r.endTime;
-    }
-    // The kick clip's warp window (the root component's +0x94 / +0x98, which MSM2's SyncedAnimManagerGame gives the
-    // kick): the snapshot's recorded start and end times.
-    float warpStart = 0.0f, warpEnd = 0.0f;
+    float duration = 0.0f;  // the clip's, kept for HostSwingKick::duration
     const msm2::state::MeleeData* data = nullptr;
 
-    // ---- clip tracks ------------------------------------------------------------------------------------------
-    float frameAt(float t, size_t* i) const {
-        const size_t n = tun->root.size();
-        const float x = std::fmin(std::fmax(t * tun->fps, 0.0f), float(n - 1));
-        *i = std::min(size_t(x), n - 2);
-        return x - float(*i);
-    }
-    Vec3 rootAt(float t) const {
-        size_t i;
-        const float k = frameAt(t, &i);
-        return lerp(tun->root[i], tun->root[i + 1], k);
-    }
-    Quat rotAt(float t) const {
-        size_t i;
-        const float k = frameAt(t, &i);
-        return lerp(tun->rootRot[i], tun->rootRot[i + 1], k);
-    }
-    Vec3 syncAt(float t) const {
-        size_t i;
-        const float k = frameAt(t, &i);
-        return lerp(tun->sync[i], tun->sync[i + 1], k);
-    }
-    // 0x28cbdd0: root motion between two clip times, translation unrotated (as the recorded answers are).
-    L::RootDelta delta(float t0, float t1) const { return {mul(conj(rotAt(t0)), rotAt(t1)), sub(rootAt(t1), rootAt(t0))}; }
+    // ---- the clip (KickClip) ----------------------------------------------------------------------------------
+    Vec3 syncAt(float t) const { return f->clip->sync(t); }
+    L::RootDelta delta(float t0, float t1) const { return f->clip->delta(t0, t1); }
 
     // ---- Engine -------------------------------------------------------------------------------------------------
     float AnimTime() override { return time; }
@@ -160,7 +131,7 @@ struct HostSwingKick::Impl final : sk::EnterEngine {
     // follows the kick frame alignment (SetRootFrame) until the phase 3 root reset; only the last phase-1 frame
     // (anim time past the warp end) uses this answer then.
     void RootMotion(Vec3* disp, Vec3* dir) override {
-        const Vec3 d = sub(rootAt(time), rootAt(prevTime));
+        const Vec3 d = delta(prevTime, time).t;
         const Vec3 r = row(f->hero, 0), u = row(f->hero, 1), z = row(f->hero, 2);
         *disp = {r.x * d.x + u.x * d.y + z.x * d.z, r.y * d.x + u.y * d.y + z.y * d.z, r.z * d.x + u.z * d.y + z.z * d.z};
         *dir = z;
@@ -177,8 +148,8 @@ struct HostSwingKick::Impl final : sk::EnterEngine {
             return true;
         }
         bool Instance(float* phase, float* duration, float* rate) override {
-            *phase = m.time / m.tun->duration;
-            *duration = m.tun->duration;
+            *duration = m.f->clip->duration();
+            *phase = m.time / *duration;
             *rate = m.playRate;
             return true;
         }
@@ -213,7 +184,7 @@ struct HostSwingKick::Impl final : sk::EnterEngine {
     Vec3 AnimRootDelta(float t0, float t1) override { return delta(t0, t1).t; }
     // Anim +0x54c. STAND-IN at vf27, before the kick clip's first advance: MSM2 still holds the previous anim's pose
     // there; zero here (vf27 only uses it for the target the first step recomputes).
-    Vec3 RootPoseT() override { return sub(rootAt(time), rootAt(prevTime)); }
+    Vec3 RootPoseT() override { return delta(prevTime, time).t; }
     [[noreturn]] static void unhosted(const char* what) {
         throw std::logic_error(std::string("HostSwingKick: ") + what + " (target modes 0 and 1 are not hosted)");
     }
@@ -247,7 +218,8 @@ struct HostSwingKick::Impl final : sk::EnterEngine {
         Mat4 ActorTransform() override { return m.f->hero; }
         float Dt() override { return m.f->dt; }
         const msm2::anim::ClipClock* Clip() override {
-            clock = {m.prevTime / m.tun->duration, m.time / m.tun->duration, m.tun->duration};
+            const float d = m.f->clip->duration();
+            clock = {m.prevTime / d, m.time / d, d};
             return &clock;
         }
         bool RootHold() override {
@@ -296,7 +268,7 @@ struct HostSwingKick::Impl final : sk::EnterEngine {
         a.Comp = kCompHandle;
         a.Clip = kClipHandle;
         for (float& c : a.Config) c = -1.0f;
-        a.Duration = tun->duration;
+        a.Duration = f->clip->duration();
         a.HasComp = true;
         a.Complete = false;
         L::WarpInit(w, a, warp);
@@ -310,7 +282,7 @@ struct HostSwingKick::Impl final : sk::EnterEngine {
         *count = get<uint32_t>(o, 0xb0);
         return get<const sk::RateBand*>(o, 0xa8);
     }
-    bool RateLocked() override { return tun->rateLocked; }
+    bool RateLocked() override { return f->clip->rateLocked(); }
     Vec3 MoverVelocity() override { return f->moverVel; }
     void ReleaseRateWindow() override {}
     void DeliverDamage() override { f->deliverDamage(); }  // 0x10b7ff0([cache+0x178])
@@ -433,7 +405,7 @@ struct HostSwingKick::Impl final : sk::EnterEngine {
         throw std::runtime_error("HostSwingKick: the hero graph refused the kick class (" + std::to_string(res) + ")");
     }
     void AnimRateCap(float v) override { f->graph->SetLayerTime(0, v); }  // 0x28ce660(anim, v, 0)
-    Vec3 ClipRootTotal() override { return tun->root.back(); }        // 0x28cbcf0: the clip's whole root delta
+    Vec3 ClipRootTotal() override { return f->clip->rootTotal(); }  // 0x28cbcf0: the clip's whole root delta
     void RootCompRemove() override {}
     // The root component (0xb87e080): the host answers its motion from the clip (RootMotion, RootPoseT).
     uint32_t RootCompAdd(const sk::RootCompDesc&) override {
@@ -461,10 +433,7 @@ struct HostSwingKick::Impl final : sk::EnterEngine {
         return e ? e->time : -1.0f;
     }
     float ConfigFloat(uint32_t key) override { return clipRange(key); }
-    void RootCompWindow(float* start, float* end) override {
-        *start = warpStart;
-        *end = warpEnd;
-    }
+    void RootCompWindow(float* start, float* end) override { f->clip->window(start, end); }
     bool ClipOffset(float t, Vec3* p) override {  // 0x28da300's 'sync' joint at t (+0x30): the clip's sync track
         *p = syncAt(t);
         return true;
@@ -481,9 +450,9 @@ struct HostSwingKick::Impl final : sk::EnterEngine {
     }
     uint32_t AnimTag(uint32_t name) override {
         if (name != 0x7e41973b) throw std::logic_error("HostSwingKick: unexpected anim tag");
-        return tun->tag;
+        return f->clip->tag(name);
     }
-    float WindupDamp() override { return tun->windupDamp; }
+    float WindupDamp() override { return f->clip->windupDamp(); }
     void HuntTarget(uint32_t h) override { f->web->AimTarget(h, -1.0f, -1.0f); }  // 0xf3d8f0(h, handle, -1, -1)
     void HuntPoint(const Vec3& p) override { f->web->AimPoint(p, -1.0f, -1.0f); }  // 0xf3d860(h, &p, -1, -1)
     void MeleeEnd() override {}      // STAND-IN: melee component
@@ -539,7 +508,7 @@ struct HostSwingKick::Impl final : sk::EnterEngine {
     }
 };
 
-HostSwingKick::HostSwingKick(const std::string& tuningPath) : m_(std::make_unique<Impl>(loadKickTuning(tuningPath))) {}
+HostSwingKick::HostSwingKick() : m_(std::make_unique<Impl>()) {}
 HostSwingKick::~HostSwingKick() = default;
 
 // The kick's start: TweakSyncLocal's reset vf10 0x1256200 and OnEnter vf11 0x1256340 on the request (with vf22..vf29,
@@ -563,6 +532,7 @@ void HostSwingKick::begin(const KickFrame& f, World& w, const msm2::state::Melee
     sk::Reset(m.s, m);
     sk::Enter(m.s, d, kEnterGlobals, m);
     m.data = nullptr;
+    m.duration = f.clip->duration();
 }
 
 void HostSwingKick::beginRecorded(const KickFrame& f, World& w, std::span<const uint8_t> state, uint32_t moveFlags) {
@@ -570,6 +540,7 @@ void HostSwingKick::beginRecorded(const KickFrame& f, World& w, std::span<const 
     start(f, w);
     m_->moveFlags = moveFlags;
     m_->requested = true;
+    m_->duration = f.clip->duration();
     std::memcpy(&m_->s, state.data(), sizeof(sk::TweakSync));
 }
 
@@ -602,12 +573,11 @@ void HostSwingKick::webPoint(const KickFrame& f, World& w) {
 }
 
 bool HostSwingKick::active() const { return m_->live; }
-bool HostSwingKick::damageWindow() const { return m_->time >= m_->tun->damageStart && m_->time < m_->tun->damageEnd; }
 float HostSwingKick::clipTime() const { return m_->time; }
 float HostSwingKick::rate() const { return m_->playRate; }
 uint32_t HostSwingKick::animClass() const { return m_->s.animClass; }
 const sk::TweakSync& HostSwingKick::state() const { return m_->s; }
 sk::TweakSync& HostSwingKick::state() { return m_->s; }
-const KickTuning& HostSwingKick::tuning() const { return *m_->tun; }
+float HostSwingKick::duration() const { return m_->duration; }
 
 }  // namespace msm2host

@@ -104,6 +104,15 @@ EVENT_TYPES = {
     0x581166E2,  # AnimMeleeSpeedMatchOffEvent (+0x438, the rate window's end)
     0x6552220D,  # EnableJumpToAirTargetEvent (+0x456 bit 0)
     0xD6C41CA8,  # HeroAnimParryImpactEvent (the clip start time with move bit 21)
+    # The SyncedAnimManagerGame participant's ranges (0x369e430); SyncedAnimStartEvent with SyncedAnimImpactEvent is
+    # the TweakSync root component's warp window on the recorded clips (Ported::GraphKickClip).
+    0x89565FE0,  # SyncedAnimStartEvent
+    0x0948FE0D,  # SyncedAnimStartTransEvent
+    0xA469793B,  # SyncedAnimStartRotEvent
+    0x3F0578AE,  # SyncedAnimConnectTransEvent
+    0x6CBF87D9,  # SyncedAnimConnectRotEvent
+    0xF31C709E,  # SyncedAnimReleaseEvent
+    0xC5C71E93,  # SyncedAnimSetAnchorTypeEvent
     0x022988D2,  # HeroDisableGravityEvent, AllowSteppingOffLedges 0x37F6FBB5
     0x8795799C,  # HeroEnableGravityEvent
     0x3BFF28C9,  # AllowEarlyTransitionEvent
@@ -165,6 +174,9 @@ FLOAT_FIELDS = {
     0x6BB904B2,  # SwingTroughEvent MaxRiseAngle (+0x138)
     0xE57D12EA,  # SwingTroughEvent StartRiseTime (+0x13c)
     0x4BBD2AF8,  # HeroRopeAttachEvent AutoReleaseTime (+0x154; aggro_groupattack_grabfail_slam stores 2)
+    0x5E33418D,  # StartWebLineEvent WebLineLocationOffset X (loc +0x50)
+    0x2934711B,  # its Y (+0x54)
+    0xB03D20A1,  # its Z (+0x58; three clips store the integer -1)
 }
 # Native HeroTransition flags: names at .data 0x9ac67d0, values at 0x9ac67b0. The asset stores a string array.
 TRANSITION_FLAGS = {
