@@ -67,13 +67,13 @@ import graph_trace  # noqa: E402  (anim/, on the path sbs_host sets)
 
 ROOT = sbs_host.ROOT
 GROUND = {"", "Idle", "Run", "SprintMount", "JumpLand", "JumpLandIdle", "BeamEnter", "BeamIdle", "BeamMove", "BeamIdleChargeJump",
-          "AimModeIdle", "SlingshotPlant", "IdleChargeJump", "AlertedIdle", "Roll", "LedgeCrest", "MeleeSynced"}
+          "AimModeIdle", "SlingshotPlant", "IdleChargeJump", "AlertedIdle", "Roll", "LedgeCrest", "MeleeSynced", "JumpDodgeLand"}
 WALL = {"WallCrawlEnter", "WallCrawlIdle", "WallCrawlMove", "WallCrawlToJump", "WallCrawlToWallRun", "WallGrasp",
         "WallRunAnimToWallRun", "WallRunCornerHook", "WallRunMove", "WallRunToWallCrawl", "WallRunTopCrest",
         "ScaledAnimToLedge", "WallRunToLedge", "WallRunAnimEntry", "WallRunTopMount", "WallRunCornerSling", "WallCrawlCorner"}
 AIR = {"Jump", "Fall", "AirDive", "JumpDismount", "JumpOverLedge", "ParkourPivotToDismountJump", "Swing", "SwingJump",
        "WallRunJump", "WallRunLeap", "WebZip", "ZipToPointLaunch", "ScaledAnimToLedgeJump", "AirTrick2", "WingsuitGlide",
-       "TraversalDodge", "AirDodge", "WallCrawlToFall", "AutoLaunchSling", "MeleeAir", "MeleeTweakSync"}
+       "TraversalDodge", "AirDodge", "JumpDodge", "WallCrawlToFall", "AutoLaunchSling", "MeleeAir", "MeleeTweakSync"}
 KINDS = ("ground", "air", "wall", "attach", "perch")
 HOST_WALL = {"wall_run", "wall_crawl", "scaled_ledge"}
 HOST_PERCH = {"perch_enter", "beam_idle"}
