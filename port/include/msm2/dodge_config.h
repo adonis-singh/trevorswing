@@ -5,6 +5,7 @@
 
 #include "msm2/assets.h"
 #include "msm2/dodge_manager.h"
+#include "msm2/dodge_to_wall.h"
 #include "msm2/state_dodge.h"
 #include "msm2/state_transition_jump.h"
 
@@ -49,6 +50,11 @@ struct DodgeConfig {
   // +0x10c8 TraversalDodgeData BoostMagnitudeStart / Peak / Min / Accel / Decel (HeroTraversalDodgeData defaults
   // vf10 0x1f1f7b0: 5, 26, 2.25, 130, 55): TransitionTraversalDodge's request speeds.
   DodgeTuning traversal;
+  // +0x10f8 AirDodgeToWallData and +0x1118 JumpDodgeToWallData (the dodges' probe arming, state_dodge_batch.h).
+  DodgeToWallRange airToWall, jumpToWall;
+  // +0x128 JumpOffYankData PeakRelativeInputStart / End / TransitionTime (defaults vf10 0x1f1f0c0: -1, 0.1, 0):
+  // 0x1086c10's +0x128, the JumpDodge driver's +0x3c8.
+  Vec3 jumpOffYank;
   const DodgeEntry& entry(int32_t type) const;
   static uint32_t entryClass(int32_t type);
 };

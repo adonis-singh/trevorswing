@@ -58,6 +58,17 @@ struct DodgeWallConfig {
 };
 static_assert(sizeof(DodgeWallConfig) == 0x28);
 
+// HeroAirDodgeToWallData (HeroDodgeConfig +0x10f8 AirDodgeToWallData, +0x1118 JumpDodgeToWallData; defaults vf10
+// 0x1f1e030: 10, 4, 2, 0, 20, 3).
+struct DodgeToWallRange {
+  float maxRange;          // +0x08 MaxRange
+  float initialExtra;      // +0x0c InitialExtraRange
+  float finalExtra;        // +0x10 FinalExtraRange
+  float lookAhead;         // +0x14 LookAheadTime
+  float maxAngle;          // +0x18 MaxAngleDeviation
+  float minSpeed;          // +0x1c MinSpeed
+};
+
 // The targeting words the probes read: the hero matrix's up row (+0x64) and position (+0x84), the velocity (+0x148)
 // and speed (+0x178) of the context snapshot.
 struct DodgeWallHero {
