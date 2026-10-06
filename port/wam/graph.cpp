@@ -144,7 +144,20 @@ Instance::Instance(const Graph& g, World& world) : g_(g), world_(world) {
         signals_.emplace_back();
         s = int32_t(signals_.size() - 1);
         signals_[s].flags = 0xa;
-        signals_[s].value = n.def + p.defOff + 0x18;
+        if (p.element) {
+          // Element e of an array member ({u64 elements, u32 count, u32 capacity}; each element the plug object):
+          // e counts the node's element plugs of the same member before this one.
+          uint32_t e = 0;
+          for (uint32_t j = 0; j < k; ++j) {
+            const GraphPlug& q = g.plugs[n.firstPlug + j];
+            if (q.element && q.defOff == p.defOff) ++e;
+          }
+          uint8_t* elems = Get<uint8_t*>(n.def, p.defOff);
+          if (e >= Get<uint32_t>(n.def, p.defOff + 8)) throw std::logic_error("wam graph: element plug past its array");
+          signals_[s].value = elems + size_t(e) * (p.valueSize + 0x18u) + 0x18;
+        } else {
+          signals_[s].value = n.def + p.defOff + 0x18;
+        }
       }
       signals_[s].list.push_back(addEntry(int32_t(i), s, pi));
     }
