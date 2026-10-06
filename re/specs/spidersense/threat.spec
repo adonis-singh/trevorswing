@@ -95,3 +95,21 @@ hook ss_diff beac40
   callers 108ed90-108f020 1087420-1087650 108f320-108f340
   pre  regs
   post out    entry:@rdx 0x18
+hook ss_cfg 107db10
+  callers 108b1f0-108c620
+  max_calls_per_frame 1
+  post cfg rax 0x1410
+  post tsa [rax+0xe0] 0x68
+  post tsp [rax+0xf0] 0x68
+  post tsac [rax+0x100] 0x68
+  post tspc [rax+0x110] 0x68
+  post tsn [rax+0xe8] 0x20
+  post pen [rax+0x12b0] 0x40
+hook ss_set 107ddc0
+  callers 10846b0-1084cf4
+  post s rax 0x400
+hook ss_tm 108ceb0
+  max_calls_per_frame 1
+  pre tm [[rcx+0x48]+0xb8]+0xb60 0x10
+  pre glb img+0x99e7728 8
+  pre glb2 img+0xb220420 0x20
