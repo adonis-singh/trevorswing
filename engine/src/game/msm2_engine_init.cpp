@@ -310,4 +310,44 @@ bool Msm2EngineFrame(Msm2Program& program) {
     }
     return true;
 }
+
+void Msm2SkipMovies(Msm2Program& program) {
+    program.win32().setHook(0x2b69d50,[](Win32Call& h){
+        const uint64_t slot=h.arg(1);
+        const uint32_t none=0xffff;  // 2b69d7a's 0, then 2b6a253's word 0xffff
+        std::memcpy(reinterpret_cast<void*>(slot),&none,4);
+        h.ret(slot);
+    });
+    program.win32().setHook(0x2b69250,[](Win32Call& h){
+        if(uint16_t(h.arg(1))!=0xffff)throw std::runtime_error("MSM2 movie player: the status of a slot it never opened");
+        h.ret(3);
+    });
+}
+
+int32_t Msm2GameMode(Msm2Program& program) {
+    int32_t mode;std::memcpy(&mode,reinterpret_cast<const void*>(program.application()+0x900),4);
+    return mode;
+}
+
+bool Msm2Continue(Msm2Program& program) {
+    const Calls c{program,program.moduleBase()};
+    if(Msm2GameMode(program)!=4)return false;
+    const uint64_t save=c.a(0xb6c2a08);
+    int32_t state;uint16_t queued;
+    std::memcpy(&state,reinterpret_cast<const void*>(save+0x98),4);std::memcpy(&queued,reinterpret_cast<const void*>(save+0x5c),2);
+    if(state!=1||queued)return false;  // the save system's slot scan (requests from the lobby) still running
+    const uint32_t slots=uint32_t(c.call(0x1614d70,{save}));
+    if(slots==0)throw std::runtime_error("MSM2 Continue: no save slot in the program's save folder");
+    if(slots!=1)throw std::runtime_error("MSM2 Continue: "+std::to_string(slots)+" save slots (the menu's choice of the latest, d1ae60, is not ported)");
+    const uint64_t frame=program.callerFrame();
+    const int32_t slot=int32_t(c.call(0x1614d30,{save})),alt=-1;
+    std::memcpy(reinterpret_cast<void*>(frame),&slot,4);std::memcpy(reinterpret_cast<void*>(frame+8),&alt,4);
+    const uint64_t info=c.call(0x1614d60,{save,frame});
+    if(!c.read<uint8_t>(uint32_t(info+0x30-program.moduleBase())))throw std::runtime_error("MSM2 Continue: slot "+std::to_string(slot)+" has no save");
+    if(uint32_t(c.call(0x14d34f0))!=uint32_t(c.call(0x3074690)))
+        throw std::runtime_error("MSM2 Continue: the save's language differs (the menu's reload path 152af30/34cbcc0 is not ported)");
+    std::fprintf(stderr,"MSM2 Continue: load slot %d\n",slot);
+    c.call(0x16154f0,{save,frame,0,frame+8,0x80,uint64_t(int64_t(-1))});
+    return true;
+}
 }  // namespace tse

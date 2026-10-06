@@ -22,4 +22,19 @@ void Msm2RunnerPostInit(Msm2Program&);
 // One pass of the runner's frame loop 2af6590: the engine frame 2af6620(app), 3073a80 and the loop's exit test.
 // False when the loop would end (the application asked to quit).
 bool Msm2EngineFrame(Msm2Program&);
+// The movie player 9f16e80 (Bink, not translated; decision 2026-10-06: the boot movie and the title screen are skipped)
+// plays nothing: its open 2b69d50 gives no slot (0xffff, its own failure value at 2b6a253) and its stream status
+// 2b69250 of that slot is 3, past playing. The movie sequencer 15273d0 then ends the movie as for a slot that is gone
+// (states 5 -> 6 -> 7, 2b6bd20 and the other player calls return at once for 0xffff): the boot movie
+// movies/BootSequence/BootSequence_PC_4k.movie is over in its first frames.
+void Msm2SkipMovies(Msm2Program&);
+// The application's game mode (app+0x900: 0 Boot, 1 DebugFrontend, 2 Lobby, 3 Loading, 4 Gameplay,
+// 5 FullscreenMovie; the RTTI names of the mode objects registered by 375870).
+int32_t Msm2GameMode(Msm2Program&);
+// The title screen's Continue (the frontend handler d1a990..d1aa8f, Coherent UI left out): once the lobby world runs
+// in Gameplay mode and the save system has finished the lobby's slot scan, the only present slot (1614d70 == 1;
+// 1614d30, as the menu picks it at d1b9ae) is loaded with SaveSystemGame::LoadSlot 16154f0(save, &slot, 0, &-1, 0x80,
+// -1). False while not yet possible; throws on what the menu would handle otherwise (no slot, several slots, a
+// language reload).
+bool Msm2Continue(Msm2Program&);
 }  // namespace tse
