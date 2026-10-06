@@ -149,6 +149,7 @@ hospital respawn). While unarmed, reactions are MSM2's (hit reactions; big hits 
 ragdoll in MSM2 mode). No fall damage in MSM2 mode. Health reaching zero hands to GTA for the ragdoll, Wasted and respawn.
 Armed: fully GTA incl. ragdolls. Work order: (1) MSM2 ground movement always on with fists + the fists/weapon switch +
 Targets (user, 2026-10-06): "gta peds are also enemies, i wanna be able to attack anyone" — every GTA ped counts as an MSM2 enemy (targeting, melee range, combat state), using MSM2's own ranges and rules.
+Combat state (user, 2026-10-06): "in combat should only begin once fight begins". Anyone stays attackable, but MSM2's combat state (combat jump settings, trick-vs-melee, out-of-combat melee lock, AlertedIdle) only engages once a fight starts — Trevor hits a ped, a ped attacks/shoots Trevor, or a wanted level — and ends by MSM2's own rules. MSM2 sounds: not needed for now (user).
 phone/vehicle/death hand-backs, (2) ground combat, (3) MSM2 hit reactions on Trevor and on GTA peds, (4) web shooters,
 gadgets, abilities.
 
