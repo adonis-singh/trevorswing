@@ -291,6 +291,13 @@ bool HostSlingshot::frame(const SlingshotFrame& f, bool entry, SlingshotHost& h)
     return true;
 }
 
+void HostSlingshot::leave(const SlingshotFrame& f, SlingshotHost& h) {
+    Impl& m = *m_;
+    m.f = &f;
+    m.h = &h;
+    m.leave(true);
+}
+
 bool HostSlingshot::active() const { return m_->active; }
 const Mat4& HostSlingshot::pose() const { return m_->pose; }
 const ab::SlingshotLocal& HostSlingshot::local() const { return m_->d; }

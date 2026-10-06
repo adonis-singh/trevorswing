@@ -45,6 +45,14 @@ ScaledLedgeExit HostScaledLedge::check(const ScaledLedgeFrame& f, ScaledLedgeCam
     return m.exit;
 }
 
+void HostScaledLedge::leave(const ScaledLedgeFrame& f, ScaledLedgeCamera& cam, ScaledLedgeExits& exits) {
+    ScaledLedgeBase& m = m_->b;
+    m.frame(f, cam);
+    m.exits = &exits;
+    st::ScaledLedgeDriverOnExit(m.d, m.drv);
+    st::ScaledLedgeOnExit(m.p, m.proc);
+}
+
 HostScaledLedge::Motion HostScaledLedge::motion(const ScaledLedgeFrame& f, ScaledLedgeCamera& cam) {
     ScaledLedgeBase& m = m_->b;
     m.frame(f, cam);

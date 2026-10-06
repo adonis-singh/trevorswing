@@ -151,6 +151,16 @@ bool HostVaultDismount::check(const VaultDismountFrame& f, VaultDismountHost& h,
     return true;
 }
 
+void HostVaultDismount::leave(const VaultDismountFrame& f, VaultDismountHost& h, VaultDismountCamera& cam) {
+    Impl& m = *m_;
+    if (!m.active) throw std::logic_error("HostVaultDismount: leave without an active state");
+    m.begin(f, cam);
+    m.h = &h;
+    st::VaultDismountDriverOnExit(m.d, m);
+    st::VaultDismountOnExit(m);
+    m.active = false;
+}
+
 HostScaledLedge::Motion HostVaultDismount::motion(const VaultDismountFrame& f, VaultDismountCamera& cam) {
     Impl& m = *m_;
     m.begin(f, cam);

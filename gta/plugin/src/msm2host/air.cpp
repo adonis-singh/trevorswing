@@ -1815,6 +1815,8 @@ void AirDriver::reset() {
 void AirDriver::leaveFor(uint32_t driverClass, const AirFrame& f) {
     exitDriver(driverClass, f);
     leaveFall(kStateOther, nullptr, f);
+    diving_ = false;  // HeroStateAirDive runs outside the driver; nothing of it to exit (as its fall entry)
+    windup_ = false;
 }
 
 void AirDriver::stateChanged(double now) {

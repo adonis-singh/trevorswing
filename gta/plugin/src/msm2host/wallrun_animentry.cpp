@@ -168,10 +168,17 @@ bool HostWallRunAnimEntry::check(const wr::WallRunReentryTm& tm, WallRunAnimToHo
     if (!m.on) throw std::logic_error("wall run anim entry: check outside the state");
     m.h = &h;
     if (!wr::AnimEntryDriverCheckTransitions(m.d, h.WallProbe(), tm, m)) return false;
+    leave(h);
+    return true;
+}
+
+void HostWallRunAnimEntry::leave(WallRunAnimToHost& h) {
+    Impl& m = *m_;
+    if (!m.on) throw std::logic_error("wall run anim entry: leave outside the state");
+    m.h = &h;
     wr::AnimEntryDriverOnExit(m);
     wr::AnimEntryOnExit(m);
     m.on = false;
-    return true;
 }
 
 void HostWallRunAnimEntry::motion(WallRunAnimToHost& h) {

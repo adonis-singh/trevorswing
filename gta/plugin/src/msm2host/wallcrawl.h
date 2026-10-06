@@ -223,6 +223,14 @@ public:
     // One frame of the active crawl. false: the crawl was left through `h` (jump, fall, swing jump, ground, or from
     // Grasp a wall run or ledge grab; the crawl's OnExit pair ran) and nothing else of the crawl ran this frame.
     bool frame(const WallCrawlFrame& f, WallCrawlHost& h);
+    // TransitionHitReact's release on a wall (HTM +0x5a0 TransitionWallCrawlToFall 0x1126250(1, 0, 0), before the
+    // crawl state's CheckTransitions): true when it requested HeroStateWallCrawlToFall; hitReleaseEnter then runs the
+    // crawl state's OnExits, ToFall's OnEnters and this frame's batches.
+    bool hitRelease(const WallCrawlFrame& f, WallCrawlHost& h);
+    void hitReleaseEnter();
+    // TransitionHitReact took a reaction outside the crawl (Enter, ToJump, ToFall, ... carry no wall macro bit): the
+    // crawl state's OnExits toward it.
+    void leave(const WallCrawlFrame& f, WallCrawlHost& h);
     // The StateUpdateCameraCallbackEvent callback the active state registered, which HeroCameraManager::Update
     // 0x10665a0 runs before the camera target update 0x1064220.
     void cameraCallback(const WallCrawlFrame& f);

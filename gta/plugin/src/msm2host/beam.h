@@ -157,6 +157,8 @@ public:
     // One frame of the active perch state. false: the perch was left through `h` (the Local OnExit ran) and nothing
     // else of it ran this frame.
     bool frame(const BeamFrame& f, BeamHost& h);
+    // TransitionHitReact (HTM vf263, before CheckTransitions) took a hit reaction: the state's OnExits.
+    void leave(const BeamFrame& f, BeamHost& h);
 
     bool active() const;
     State state() const;

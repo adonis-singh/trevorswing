@@ -282,6 +282,9 @@ public:
     // through `h` and the OnExits ran. The wall run's jump and the jump's landing back on the wall switch states
     // here and return false.
     bool check(const WallRunFrame& f, WallRunHost& h);
+    // TransitionHitReact (HTM vf263, before CheckTransitions) took a hit reaction: the active wall run state's
+    // OnExits (HeroStateWallRunMove, its jump, idle, ToLedge or one of the entry / corner / leap / mount states).
+    void leave(const WallRunFrame& f, WallRunHost& h);
     struct Motion {
         Vec3 disp;    // hero displacement this frame (MoverStandard_Move from the receiver)
         Vec3 facing;  // hero forward

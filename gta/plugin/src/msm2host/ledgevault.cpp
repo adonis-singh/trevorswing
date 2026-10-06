@@ -105,6 +105,14 @@ bool HostLedgeVault::check(LedgeVaultExits& exits, LedgeVaultCamera& cam) {
     return true;
 }
 
+void HostLedgeVault::leave(LedgeVaultExits& exits, LedgeVaultCamera& cam) {
+    Impl& m = *m_;
+    m.cam = &cam;
+    m.exits = &exits;
+    st::LedgeVaultDriverOnExit(m);
+    st::LedgeVaultOnExit(m);
+}
+
 HostScaledLedge::Motion HostLedgeVault::motion(float dt, const Mat4& hero, uint8_t* mover) {
     Impl& m = *m_;
     m.hero = hero;

@@ -332,6 +332,8 @@ public:
     // Zip frame: CheckTransitions 0x1394750 (AutoLaunchSling: 0x1380170). true: the zip ended (through
     // host.SwingJump, or the sling's ledge crest through CrestHost::LedgeCrest).
     bool check(const ZipFrame& f, ZipHost& host);
+    // TransitionHitReact (HTM vf263, before CheckTransitions) took a hit reaction: the state's OnExits.
+    void leave(const ZipFrame& f, ZipHost& host);
     // Zip frame (also the entry frame): probes 0x1396a30, then the motion vf25: the hero's world displacement.
     Vec3 motion(const ZipFrame& f, World& w);
     // Batch A's mover up this frame (BatchUp), set before the move.

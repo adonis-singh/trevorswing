@@ -52,6 +52,8 @@ public:
     // The driver's CheckTransitions. true: an exit was taken through `h` (LeapWallRun or WallRunHost::fall) and
     // the OnExit ran.
     bool check(WallRunLeapHost& h);
+    // The state's OnExits (a hit reaction taken before its CheckTransitions).
+    void leave(WallRunLeapHost& h);
     void motion(WallRunLeapHost& h);
     void batch(WallRunLeapHost& h);
     // 0xf56fe0's basis while in the Leap: 0x1344d50 and 0x13452c0 on the processor, then its target wall normal.

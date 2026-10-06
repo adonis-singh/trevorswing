@@ -36,6 +36,8 @@ public:
     void enter(WallRunAnimToHost& h);
     // CheckTransitions 0x140f960. true: left (both OnExits ran); the re-entry went through h.RequestWallRun.
     bool check(const msm2::wallrun::WallRunReentryTm& tm, WallRunAnimToHost& h);
+    // The state's OnExits (a hit reaction taken before its CheckTransitions).
+    void leave(WallRunAnimToHost& h);
     // Processor batch 1: the step (MoverMove).
     void motion(WallRunAnimToHost& h);
     // The driver's batch 1, both frames batches and the camera event.

@@ -468,6 +468,15 @@ bool HostWings::check(const WingsFrame& f, WingsHost& host) {
     return true;
 }
 
+void HostWings::leave(const WingsFrame& f, WingsHost& host) {
+    Impl& o = *m_;
+    o.f = &f;
+    o.host = &host;
+    Impl::FrameEnv fe(o);
+    Impl::ExitEnv xe(o);
+    ab::WingsExit(o.d, fe, xe);
+}
+
 HostWings::Motion HostWings::update(const WingsFrame& f, WingsHost& host) {
     Impl& o = *m_;
     o.f = &f;

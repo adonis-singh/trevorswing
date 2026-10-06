@@ -237,10 +237,17 @@ bool HostWallRunTopMount::check(WallRunTopMountHost& h) {
     if (!m.on) throw std::logic_error("wall run top mount: check outside the state");
     m.h = &h;
     if (!wr::TopMountCheckTransitions(m.d, m)) return false;
+    leave(h);
+    return true;
+}
+
+void HostWallRunTopMount::leave(WallRunTopMountHost& h) {
+    Impl& m = *m_;
+    if (!m.on) throw std::logic_error("wall run top mount: leave outside the state");
+    m.h = &h;
     wr::TopMountLocalOnExit(m.d, m);
     wr::TopMountOnExit(m.p, m);
     m.on = false;
-    return true;
 }
 
 void HostWallRunTopMount::motion(WallRunTopMountHost& h) {

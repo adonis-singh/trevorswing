@@ -107,6 +107,8 @@ public:
     // jump: the request is the Jump variant's (HostLedgeGrab::jump()).
     void enter(const msm2::state::ScaledLedgeJumpData& r, bool jump, const ScaledLedgeFrame& f, ScaledLedgeCamera& cam);
     ScaledLedgeExit check(const ScaledLedgeFrame& f, ScaledLedgeCamera& cam, ScaledLedgeExits& exits);
+    // TransitionHitReact (HTM vf263, before CheckTransitions) took a hit reaction: the state's OnExits.
+    void leave(const ScaledLedgeFrame& f, ScaledLedgeCamera& cam, ScaledLedgeExits& exits);
     // MoverStandard_Move of the processor: the displacement and facing of this frame.
     struct Motion {
         Vec3 step;

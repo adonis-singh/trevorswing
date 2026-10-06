@@ -120,6 +120,8 @@ public:
     // One frame of the active state. false: it was left through `h` (both OnExits ran) and nothing else of the
     // state ran; else *motion is this frame's MoverStandard_Move.
     bool frame(const SprintMountFrame& f, SprintMountHost& h, SprintMountCamera& cam, HostScaledLedge::Motion* motion);
+    // TransitionHitReact (HTM vf263, before CheckTransitions) took a hit reaction: the state's OnExits.
+    void leave(const SprintMountFrame& f, SprintMountHost& h, SprintMountCamera& cam);
 
     bool active() const;
     bool toVault() const;  // the active state is HeroStateSprintMountToVault

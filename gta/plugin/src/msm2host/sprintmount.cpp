@@ -445,6 +445,16 @@ bool HostSprintMount::frame(const SprintMountFrame& f, SprintMountHost& h, Sprin
     return true;
 }
 
+void HostSprintMount::leave(const SprintMountFrame& f, SprintMountHost& h, SprintMountCamera& cam) {
+    Impl& m = *m_;
+    if (!m.active) throw std::logic_error("HostSprintMount: leave without an active state");
+    m.begin(f, h, cam);
+    st::SprintMountDriverOnExit(m.d, m.drv);
+    st::SprintMountOnExit(m.p, m.proc);
+    m.flush();
+    m.active = false;
+}
+
 bool HostSprintMount::active() const { return m_->active; }
 
 bool HostSprintMount::toVault() const { return m_->vault; }

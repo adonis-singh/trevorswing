@@ -2641,6 +2641,28 @@ struct HostWallCrawl::Impl : Core {
     }
 };
 
+bool HostWallCrawl::hitRelease(const WallCrawlFrame& f, WallCrawlHost& h) {
+    Impl& m = *m_;
+    if (m.st == State::None) unreachable("a hit release without a crawl state");
+    m.begin(f, h);
+    return wc::TransitionToFall(m.transInput(), true, false, false, m.trans);
+}
+void HostWallCrawl::hitReleaseEnter() {
+    Impl& m = *m_;
+    if (m.pend.to != State::ToFall) unreachable("a hit release entry without its ToFall request");
+    m.leave();
+    m.enter();
+    m.batches();
+}
+void HostWallCrawl::leave(const WallCrawlFrame& f, WallCrawlHost& h) {
+    Impl& m = *m_;
+    if (m.st == State::None) unreachable("a hit reaction's crawl exit without a crawl state");
+    m.begin(f, h);
+    m.pend.host = true;
+    m.leave();
+    m.st = State::None;
+}
+
 HostWallCrawl::HostWallCrawl(const std::string& tuningPath, World& world, SwingAnim& anim, HostWallHunter& hunter,
                              WallProbeWorld& probeWorld, HostMover& mover, const msm2::mover::History& history,
                              uint32_t (&rng)[4])

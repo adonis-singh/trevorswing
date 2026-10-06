@@ -153,6 +153,8 @@ public:
     // Glide frame: CheckTransitions 0x14378d0. true: the glide ended (OnExit ran); start the state the WingsHost
     // exit call accepted.
     bool check(const WingsFrame& f, WingsHost& host);
+    // TransitionHitReact (HTM vf263, before CheckTransitions) took a hit reaction: the state's OnExits.
+    void leave(const WingsFrame& f, WingsHost& host);
     // Glide frame when check() stayed, and the frame start() succeeded: config reload, Update (collider read of
     // last frame's sweeps).
     Motion update(const WingsFrame& f, WingsHost& host);

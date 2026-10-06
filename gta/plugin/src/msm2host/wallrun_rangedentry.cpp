@@ -233,11 +233,18 @@ bool HostWallRunRangedEntry::check(WallRunCornerHost& h) {
     if (!m.on) throw std::logic_error("wall run ranged entry: check outside the state");
     m.h = &h;
     if (!wr::RangedEntryCheckTransitions(m.d, m.p, m, m)) return false;
+    leave(h);
+    return true;
+}
+
+void HostWallRunRangedEntry::leave(WallRunCornerHost& h) {
+    Impl& m = *m_;
+    if (!m.on) throw std::logic_error("wall run ranged entry: leave outside the state");
+    m.h = &h;
     wr::RangedEntryLocalOnExit(m);
     wr::RangedEntryOnExit(m.p, m);
     m.on = false;
     m.events = m.eventsLive = false;
-    return true;
 }
 
 void HostWallRunRangedEntry::motion(WallRunCornerHost& h) {

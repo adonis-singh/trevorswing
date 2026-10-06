@@ -136,10 +136,17 @@ bool HostWallRunCornerHook::check(WallRunCornerHost& h) {
     if (!m.on) throw std::logic_error("wall run corner hook: check outside the state");
     m.h = &h;
     if (!wr::CornerHookCheckTransitions(m.d, m.p, m.t.jumpTypeId, m, m)) return false;
+    leave(h);
+    return true;
+}
+
+void HostWallRunCornerHook::leave(WallRunCornerHost& h) {
+    Impl& m = *m_;
+    if (!m.on) throw std::logic_error("wall run corner hook: leave outside the state");
+    m.h = &h;
     wr::CornerHookLocalOnExit(m.d, m);
     wr::CornerHookOnExit(m.p, m);
     m.on = false;
-    return true;
 }
 
 void HostWallRunCornerHook::motion(WallRunCornerHost& h) {

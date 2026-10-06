@@ -93,6 +93,8 @@ public:
     // One frame; entry: the frame of enter() (no CheckTransitions). false: the state was left through `h` (both
     // OnExits ran) and nothing else of it ran.
     bool frame(const SlingshotFrame& f, bool entry, SlingshotHost& h);
+    // TransitionHitReact (HTM vf263, before CheckTransitions) took a hit reaction: the state's OnExits.
+    void leave(const SlingshotFrame& f, SlingshotHost& h);
 
     bool active() const;
     const Mat4& pose() const;  // hero world matrix while active

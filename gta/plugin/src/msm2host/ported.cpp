@@ -5883,10 +5883,12 @@ private:
     // ---- hit reactions: HeroHealth's record of GTA's hits, TransitionHitReact 0x1115bc0 -------------------------
 
     void hit(const HeroHit& h) override { hits_.push_back(h); }
+    std::string hitNote() override { return std::exchange(hitNote_, {}); }
 
     // GTA's hits since the last step (Traversal::hit), each through HeroHealth vf11 0xee4c00's knockback rule and vf12
     // 0xee5460's record (Health::RecordPacket 0x346ffc0: the packet applied at this frame's clock; the stagger meter).
     void hitRecord() {
+        hitNoteDue_ = !hits_.empty();
         for (const HeroHit& h : hits_) {
             uint8_t* p = hitPacket_.data();
             std::memset(p, 0, st::kPktSize);
@@ -5971,7 +5973,11 @@ private:
         bool RequestWallCrawlHitReact(int8_t) override {
             throw std::logic_error("hit react: HeroStateWallCrawlHitReact (.data 0x99e7af8 is 1: not reached)");
         }
-        bool WallRelease() override { throw std::logic_error("hit react: the crawl's release TM vf+0x5a0 is not hosted"); }
+        // TM vf+0x5a0 TransitionWallCrawlToFall 0x1126250(1, 0, 0): the crawl's release (HostWallCrawl::hitRelease).
+        bool WallRelease() override {
+            if (o.move_ != Move::WallCrawl) throw std::logic_error("hit react: a wall release outside the crawl");
+            return o.hitRelease_ = o.crawl_->hitRelease(o.crawlFrameIn(), o.crawlHost_);
+        }
     };
 
     // HTM vf263 0x1133fd0 from TM vf12 0x1102720, before the state's CheckTransitions: its pre-checks (scripted,
@@ -5980,68 +5986,121 @@ private:
     bool hitReactCheck() {
         hitReq_.reset();
         airHitReq_.reset();
+        hitRelease_ = false;
         HitReactEnvImpl env(*this);
         const st::HitReactWorld w{&health_, reinterpret_cast<const st::HitReactMover*>(mover_), &hitTun_->react, now_,
                                   false, false, 0, 0};
-        if (!st::TransitionHitReact(tm(), w, env)) return false;
-        // The wall flop, the swing, the synced melee moves and the dodge onto a wall: their OnExits, then the
-        // reaction's entry.
-        if (move_ == Move::WallFlop || move_ == Move::Swing || move_ == Move::MeleeSynced ||
-            move_ == Move::DodgeToWall) {
-            hostMover_.actor = xf_;
-            if (move_ == Move::WallFlop) wallFlopExit();
-            else if (move_ == Move::Swing) swingOnExits();
-            else if (move_ == Move::MeleeSynced) synced_.exit(meleeFrameIn());
-            else dodgeWall_.exit(dodgeWallFrameIn(), dodgeWallHost_);
-            air_.stateChanged(now_);
-            if (airHitReq_) {
-                airHitReactStart();
-                return true;
-            }
-            ground_->request(*hitReq_);
-            groundEnter();
+        const double a00 = st::TmGet<double>(tm(), 0xa00), a08 = st::TmGet<double>(tm(), 0xa08);
+        const int a10 = st::TmGet<int8_t>(tm(), 0xa10);
+        const bool taken = st::TransitionHitReact(tm(), w, env);
+        if (hitNoteDue_) {
+            char b[256];
+            std::snprintf(b, sizeof b,
+                          "f7d0=%x f801=%x gap=%.3f f6e0=%.3f up_vy=%.2f since=%.3f a10=%d a00=%.2f a08=%.2f taken=%d%s",
+                          tm().f7d0, uint32_t(tm().f801), w.mover->groundGap, w.mover->f6e0,
+                          st::MoverUpVelocity(smover()).y, st::HeroHealthTimeSinceHit(health_, now_, false), a10,
+                          a00 - now_, a08 - now_, int(taken),
+                          !taken ? "" : airHitReq_ ? " air" : hitReq_ ? " ground" : hitRelease_ ? " release" : " other");
+            hitNote_ = b;
+            hitNoteDue_ = false;
+        }
+        if (!taken) return false;
+        if (hitRelease_) {  // on a wall: the crawl's release into HeroStateWallCrawlToFall, which the crawl runs on
+            hitRelease_ = false;
+            crawl_->hitReleaseEnter();
+            crawlPose();
             return true;
         }
-        if (airHitReq_) {
-            airHitReactEnter();
-            return true;
-        }
-        const st::HitReactRequest r = *hitReq_;
-        if (move_ == Move::Ground) {
+        if (move_ == Move::Ground && hitReq_) {  // a ground state's OnExits, then HeroStateHitReact (HostGround)
             hostMover_.actor = xf_;
             hostMover_.frameDt(dt_);
-            ground_->hitReact(groundFrameIn(), groundHost_, r);
+            ground_->hitReact(groundFrameIn(), groundHost_, *hitReq_);
             stateChange(groundZipState());
             xf_ = hostMover_.actor;
             forward_ = pedForward(xf_);
             disp_ = moverFull().queued - pos_;
             return true;
         }
-        const bool air = move_ == Move::Jump || move_ == Move::Fall || move_ == Move::SwingRelease ||
-                         move_ == Move::SwingJump || move_ == Move::LaunchAir;
-        if (!air || air_.diving() || air_.tricking() || air_.overLedge() || air_.dismount() || air_.windup())
-            throw std::logic_error(std::string("hit react: HeroStateHitReact from ") + stateName());
-        AirFrame af = airFrame();
-        air_.leaveFor(kClassHitReactLocal, af);
-        ground_->request(r);
+        hitLeave(airHitReq_.has_value());
+        if (airHitReq_) {
+            airHitReactStart();
+            return true;
+        }
+        ground_->request(*hitReq_);
         groundEnter();
         return true;
     }
 
-    // HeroStateAirHitReact requested by TransitionHitReact: the current state's OnExits (a ground state's, or the air
-    // driver's inside enterHitReact), then its OnEnters and first motion.
-    void airHitReactEnter() {
-        const bool air = move_ == Move::Jump || move_ == Move::Fall || move_ == Move::SwingRelease ||
-                         move_ == Move::SwingJump || move_ == Move::LaunchAir;
-        if (move_ == Move::Ground) {
-            hostMover_.actor = xf_;
-            hostMover_.frameDt(dt_);
-            ground_->leave(groundFrameIn(), groundHost_);
-            onGround_ = false;
-        } else if (!air || air_.diving() || air_.tricking() || air_.overLedge() || air_.dismount() || air_.windup()) {
-            throw std::logic_error(std::string("hit react: HeroStateAirHitReact from ") + stateName());
+    // TransitionHitReact took HeroStateAirHitReact (toAir: a HeroStateJump) or HeroStateHitReact before the current
+    // state's CheckTransitions: the current state's OnExits. The air driver's states leave inside the air reaction's
+    // entry (AirDriver::begin), else through AirDriver::leaveFor.
+    void hitLeave(bool toAir) {
+        hostMover_.actor = xf_;
+        hostMover_.frameDt(dt_);
+        switch (move_) {
+            case Move::Ground:
+                ground_->leave(groundFrameIn(), groundHost_);
+                onGround_ = false;
+                return;
+            case Move::Jump:
+            case Move::Fall:
+            case Move::SwingRelease:
+            case Move::SwingJump:
+            case Move::LaunchAir:
+                if (!toAir) air_.leaveFor(kClassHitReactLocal, airFrame());
+                return;
+            case Move::Swing: swingOnExits(); break;
+            case Move::Zip:
+                zip_.leave(zipFrameIn(), zipHost_);
+                msm2::zip::ProcExitMover(moverFull());
+                zip_.exitLines(0, stateLines_);
+                break;
+            case Move::LaunchPull:
+                launchEntry_ = false;
+                launch_.leave(launchFrameIn(), launchHost_);
+                break;
+            case Move::Glide: {
+                wings_.leave(wingsFrame(), *this);
+                namespace ab = msm2::abilities;
+                ab::WingsStateExit(toAir ? ab::WingsNext::Jump : ab::WingsNext::Other, 0, wingsState_);
+                break;
+            }
+            case Move::LedgeCrest: ledgeCrest_.exit(toAir, tracker(), trackerHost_, stateLines_); break;
+            case Move::WallRun:
+                if (wallRunEntry_) wallRunEntry_ = false;  // requested, not yet entered
+                else wallRun_->leave(wallRunFrameIn(), wallRunHost_);
+                break;
+            case Move::WallCrawl:
+                if (crawlEntry_) crawlEntry_ = false;  // requested, not yet entered
+                else crawl_->leave(crawlFrameIn(), crawlHost_);
+                break;
+            case Move::SwingKick:
+                kick_.exit(kickFrameIn(), *world_);
+                // vf13's ExitAnim: the hero graph's layer-0 rate back to 1 (0x28ce590) and 0x28cb150(anim, 0).
+                anim_.graph().SetRate(1.0f, 0);
+                anim_.graph().Restart(0);
+                zip_.dodgeWallClear();
+                break;
+            case Move::SprintMount: sprintMount_->leave(sprintMountFrameIn(), sprintMountHost_, sprintMountCam_); break;
+            case Move::PivotDismount: pivot_->exit(pivotFrameIn()); break;
+            case Move::Perch:
+                beam_.leave(beamFrameIn(), beamHost_);
+                beamState_ = HostBeam::State::None;
+                break;
+            case Move::ScaledLedge: scaledLedge_->leave(scaledLedgeFrameIn(), sprintMountCam_, scaledLedgeExits_); break;
+            case Move::LedgeVault: ledgeVault_->leave(ledgeVaultExits_, ledgeVaultCam_); break;
+            case Move::Slingshot:
+                slingEntry_ = false;
+                sling_.leave(slingFrameIn(), slingHost_);
+                break;
+            case Move::VaultDismount:
+                vaultDismount_->leave(vaultDismountFrameIn(), vaultDismountHost_, vaultDismountCam_);
+                break;
+            case Move::DodgeToWall: dodgeWall_.exit(dodgeWallFrameIn(), dodgeWallHost_); break;
+            case Move::MeleeSynced: synced_.exit(meleeFrameIn()); break;
+            case Move::WallFlop: wallFlopExit(); break;
         }
-        airHitReactStart();
+        air_.stateChanged(now_);
     }
     // The air reaction's OnEnters (the air driver's own state's OnExits first) and its first motion.
     void airHitReactStart() {
@@ -7041,6 +7100,9 @@ private:
     std::optional<st::HitReactRequest> hitReq_;
     std::optional<std::array<uint8_t, st::kAhrSize>> airHitReq_;  // TransitionHitReact's HeroStateAirHitReact request
     std::optional<st::WallFlopRequest> wallFlopReq_;              // TransitionWallFlop's request
+    std::string hitNote_;      // hitNote()
+    bool hitNoteDue_ = false;  // this step recorded hits
+    bool hitRelease_ = false;  // TransitionHitReact's crawl release (WallRelease) was taken
     st::WallFlopProcTail wallFlopP_{};
     st::WallFlopDriverTail wallFlopD_{};
     double wallFlopEnter_ = 0;  // the processor's State_OnEnter clock

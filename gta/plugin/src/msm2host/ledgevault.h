@@ -47,6 +47,8 @@ public:
     // tracker, now: the HeroTraversalTracker whose standing ledge the processor OnEnter sets, at game time now.
     void enter(const msm2::state::LedgeVaultData& d, LedgeVaultCamera& cam, msm2::tracker::Tracker& tracker, double now);
     bool check(LedgeVaultExits& exits, LedgeVaultCamera& cam);
+    // TransitionHitReact (HTM vf263, before CheckTransitions) took a hit reaction: the state's OnExits.
+    void leave(LedgeVaultExits& exits, LedgeVaultCamera& cam);
     // hero: the hero world matrix (feet origin) of this frame; mover: the MoverStandard image (+0x77c).
     HostScaledLedge::Motion motion(float dt, const Mat4& hero, uint8_t* mover);
 
