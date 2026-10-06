@@ -14,6 +14,10 @@ using CodeWalker.GameFiles;
 //   ycdtool find / extract / skeleton               see Main
 //   ycdtool rpf    <out.rpf> <OPEN|NONE|NG> <archive_path>=<file> ...   new RPF; archive_path may contain '/'
 //   ycdtool add    <gta_dir> <rpf rel. to gta_dir> <nested rpf inside it | .> <file>...   writes into the game RPF
+//   ycdtool toxml  <gta_dir> <out_dir> <archive path>...  game resources/metas (.ydd .ytd .ymt ...) as CodeWalker XML
+//                                                     (+ its textures as .dds in <out_dir>/<name>/)
+//   ycdtool fromxml <in.<ext>.xml> <out file>         CodeWalker XML -> the file, resources written in Enhanced's
+//                                                     gen9 layout (ydd 159, ytd 5; shaders by ShadersGen9Conversion.xml)
 static class Program
 {
     static RpfManager Rpfs(string gta)
@@ -168,6 +172,33 @@ static class Program
                     RpfFile.CreateFile(target.Root, Path.GetFileName(src), File.ReadAllBytes(src));
                     Console.WriteLine($"added {target.Path}\\{Path.GetFileName(src)} <- {src}");
                 }
+                return 0;
+            }
+            case "toxml":
+            {
+                var m = Rpfs(a[1]);
+                Directory.CreateDirectory(a[2]);
+                foreach (var path in a.Skip(3))
+                {
+                    var e = (RpfFileEntry)m.EntryDict[path.ToLowerInvariant().Replace('/', '\\')];
+                    var xml = MetaXml.GetXml(e, e.File.ExtractFile(e), out string fn, a[2]);
+                    File.WriteAllText(Path.Combine(a[2], fn), xml);
+                    Console.WriteLine($"wrote {Path.Combine(a[2], fn)} from {e.Path}");
+                }
+                return 0;
+            }
+            case "fromxml":
+            {
+                RpfManager.IsGen9 = true;
+                var doc = new XmlDocument();
+                doc.Load(a[1]);
+                var format = XmlMeta.GetXMLFormat(a[1].ToLowerInvariant(), out int trim);
+                // Textures are read from <dir>/<name without extensions>/ (CodeWalker ExploreForm's import).
+                var stem = Path.GetFullPath(a[1])[..^trim];
+                var data = XmlMeta.GetData(doc, format, Path.Combine(Path.GetDirectoryName(stem), Path.GetFileNameWithoutExtension(stem)));
+                if (data == null) throw new Exception("CodeWalker wrote nothing for " + a[1]);
+                File.WriteAllBytes(a[2], data);
+                Console.WriteLine($"wrote {a[2]} {data.Length} bytes ({format})");
                 return 0;
             }
             case "rpf":

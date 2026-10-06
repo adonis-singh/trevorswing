@@ -28,7 +28,7 @@
 #include "traversal.h"
 #include "voice.h"
 #include "webdraw.h"
-#include "wingsdraw.h"
+#include "wingsmodel.h"
 #include "world.h"
 
 namespace msm2host {
@@ -39,8 +39,6 @@ struct Frame {  // last frame, for status and CSV logging
     float dt = 0;
     GVec drift{};  // where GTA's physics step left the ped minus the position commanded for it (after the draw)
     bool cameraWritten = false;  // SET_CAM_* ran this tick, including the last hosted step before hand-back
-    uint32_t wingsTris = 0;      // web wings triangles drawn this tick
-    GVec wingsCentre{};          // mean of their skinned vertices
 };
 
 // swing_enter_jump's start: a HeroStateJump request (Seed::jump) and the hero's forward at it (MSM2 space).
@@ -158,8 +156,8 @@ private:
     void streamMap(int ped);      // GtaWorld::stream at the ped
     void endEase();  // destroys the camera the hand-back eases out of
     // The rope manager update with the ped's hands' locators, then the drawer in the view (camera, vertical FOV).
-    // The web lines, and the web wings while the traversal shows them, drawn for this camera.
-    void webFrame(int ped, WebRopes& webs, const Mat4& camera, float fov, float dt, bool wings);
+    // The web lines drawn for this camera.
+    void webFrame(int ped, WebRopes& webs, const Mat4& camera, float fov, float dt);
     // GTA's frame after the hand-back: the lines and ropes the traversal left dying (Traversal::handedBack) keep
     // updating and drawing in GTA's rendered view until they are gone.
     void handedBackWebs(int ped, float dt);
@@ -179,7 +177,7 @@ private:
     std::unique_ptr<GraphSwingAnim> swingAnim_;
     std::unique_ptr<Traversal> trav_;
     std::unique_ptr<WebDrawer> web_;
-    std::unique_ptr<WingsDrawer> wings_;
+    WingsModel wings_;
     bool active_ = false;
     bool websDrawn_ = false;
     bool handBackRelease_ = false;  // the hand-back's held pose blends out once it plays

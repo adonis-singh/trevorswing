@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
-"""Packages clip dictionaries (.ycd) as the DLC pack `trevorswing` and installs it for GTA V Enhanced.
+"""Packages clip dictionaries (.ycd) and the web wings ped component as the DLC pack `trevorswing` and installs it for
+GTA V Enhanced.
 
 Route (docs/anim.md): RageOpenV.asi (anim/loader/build_rageopenv.sh) mounts <game>/newmods/ over
 common:/, platform:/ and dlcpacks:/, allows OPEN (unencrypted) RPFs and skips the rpf.cache check. The pack is
   newmods/common/data/dlclist.xml            the game's update.rpf dlclist.xml + dlcpacks:/trevorswing/
   newmods/dlcpacks/trevorswing/dlc.rpf       OPEN RPF: setup2.xml, content.xml,
-                                             x64/anim/ingame/clip_trevorswing.rpf (OPEN, the .ycd files)
+                                             x64/anim/ingame/clip_trevorswing.rpf (OPEN, the .ycd files),
+                                             x64/models/cdimages/trevorswing_peds.rpf (OPEN: player_two_trevorswing/
+                                             task_000_u.ydd + task_diff_000_a_uni.ytd, player_two_trevorswing.ymt),
+                                             common/data/player_two_trevorswing_shop.meta
+The web wings files come from gta/plugin/tools/webwings.py (data/gta/webwings); the ped component route is mpheist's
+trevor_heist (RPF_FILE of the cdimage + SHOP_PED_APPAREL_META_FILE naming player_two and the dlc name).
 No original game file is modified. <game> is the directory of the instance GTA_INSTANCE (gta/harness/gtalock.py).
 
 Usage:
@@ -25,6 +31,8 @@ GTA = gtalock.GAME
 YCDTOOL = [str(ROOT / "data/tools/dotnet10/dotnet"), str(ROOT / "data/gta/ycdtool/ycdtool.dll")]  # project-local .NET 10 runtime
 BUILD = ROOT / "data" / "anim" / "pack"
 DLCLIST = ROOT / "data" / "anim" / "gtafiles" / "dlclist.xml"
+WINGS = ROOT / "data" / "gta" / "webwings"
+WINGS_PED = "player_two_trevorswing"
 ASI = ROOT / "data" / "anim" / "build" / "RageOpenV.asi"
 
 SETUP2 = """<?xml version="1.0" encoding="UTF-8"?>
@@ -67,6 +75,20 @@ CONTENT = """<?xml version="1.0" encoding="UTF-8"?>
       <disabled value="true" />
       <persistent value="true" />
     </Item>
+    <Item>
+      <filename>dlc_trevorswing:/%PLATFORM%/models/cdimages/trevorswing_peds.rpf</filename>
+      <fileType>RPF_FILE</fileType>
+      <overlay value="false" />
+      <disabled value="true" />
+      <persistent value="true" />
+    </Item>
+    <Item>
+      <filename>dlc_trevorswing:/common/data/player_two_trevorswing_shop.meta</filename>
+      <fileType>SHOP_PED_APPAREL_META_FILE</fileType>
+      <overlay value="false" />
+      <disabled value="true" />
+      <persistent value="false" />
+    </Item>
   </dataFiles>
   <contentChangeSets>
     <Item>
@@ -74,6 +96,8 @@ CONTENT = """<?xml version="1.0" encoding="UTF-8"?>
       <filesToDisable />
       <filesToEnable>
         <Item>dlc_trevorswing:/%PLATFORM%/anim/ingame/clip_trevorswing.rpf</Item>
+        <Item>dlc_trevorswing:/%PLATFORM%/models/cdimages/trevorswing_peds.rpf</Item>
+        <Item>dlc_trevorswing:/common/data/player_two_trevorswing_shop.meta</Item>
       </filesToEnable>
       <txdToLoad />
       <txdToUnload />
@@ -113,9 +137,14 @@ def build(ycds: list[Path]) -> Path:
     (BUILD / "content.xml").write_text(CONTENT)
     clips = BUILD / "clip_trevorswing.rpf"
     ycdtool("rpf", str(clips), "OPEN", *[f"{y.name}={y}" for y in ycds])
+    peds = BUILD / "trevorswing_peds.rpf"
+    ycdtool("rpf", str(peds), "OPEN", f"{WINGS_PED}/task_000_u.ydd={WINGS / 'task_000_u.ydd'}",
+            f"{WINGS_PED}/task_diff_000_a_uni.ytd={WINGS / 'task_diff_000_a_uni.ytd'}",
+            f"{WINGS_PED}.ymt={WINGS / (WINGS_PED + '.ymt')}")
     dlc = BUILD / "dlc.rpf"
     ycdtool("rpf", str(dlc), "OPEN", f"setup2.xml={BUILD / 'setup2.xml'}", f"content.xml={BUILD / 'content.xml'}",
-            f"x64/anim/ingame/clip_trevorswing.rpf={clips}")
+            f"x64/anim/ingame/clip_trevorswing.rpf={clips}", f"x64/models/cdimages/trevorswing_peds.rpf={peds}",
+            f"common/data/{WINGS_PED}_shop.meta={WINGS / (WINGS_PED + '_shop.meta')}")
     dlclist = DLCLIST.read_text()
     assert "dlcpacks:/trevorswing/" not in dlclist
     (BUILD / "dlclist.xml").write_text(dlclist.replace("\t</Paths>", "\t\t<Item>dlcpacks:/trevorswing/</Item>\n\t</Paths>"))
@@ -132,7 +161,7 @@ def install(ycds: list[Path]) -> None:
     shutil.copy2(dlc, mods / "dlcpacks" / "trevorswing" / "dlc.rpf")
     shutil.copy2(ASI, GTA / "RageOpenV.asi")
     (GTA / "RageOpenV.ini").write_text(INI)
-    print(f"installed RageOpenV.asi and newmods/ with {[y.name for y in ycds]}")
+    print(f"installed RageOpenV.asi and newmods/ with {[y.name for y in ycds]} and the web wings ({WINGS_PED})")
 
 
 def remove() -> None:

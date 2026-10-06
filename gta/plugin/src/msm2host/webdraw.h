@@ -17,9 +17,9 @@ namespace msm2host {
 class WebDrawer {
  public:
     explicit WebDrawer(const std::string& msm2Dir);
-    // Builds every live rope of webs for this view and draws its triangles that face the camera, within budget
-    // (SelectWebTris; kWebTriBudget less what else the frame draws with DRAW_POLY).
-    void draw(const WebRopes& webs, const WebView& view, uint32_t budget);
+    // Builds every live rope of webs for this view and draws its triangles that face the camera, within
+    // kWebTriBudget (SelectWebTris).
+    void draw(const WebRopes& webs, const WebView& view);
     // This frame's ropes, in rope order, and the triangles submitted.
     const std::vector<WebLineBuilt>& lines() const { return lines_; }
     uint32_t polys() const { return polys_; }

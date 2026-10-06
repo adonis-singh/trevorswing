@@ -107,7 +107,6 @@ void Host::init(const std::string& volumesPath, const std::string& ledgePathsPat
     swingAnim_ = std::make_unique<GraphSwingAnim>(animGraphDir, msm2Dir, "peter");
     swingAnim_->checkBaked();
     web_ = std::make_unique<WebDrawer>(msm2Dir);
-    wings_ = std::make_unique<WingsDrawer>(tuningPath.substr(0, tuningPath.find_last_of("/\\") + 1) + "webwings.tww");
     trav_ = makePorted(tuningPath, ledgePathsPath, *swingAnim_);
     trav_->webs().assets(web_->look(), world_);
     anim_.load(*swingAnim_);
@@ -283,6 +282,7 @@ void Host::enter(const float* velGta, const JumpSeed* jump, const float* perch, 
 
 void Host::exit(const char* why, bool settled) {
     Ped p = player();
+    wings_.frame(p, false);
     ENTITY::FREEZE_ENTITY_POSITION(p, false);
     PLAYER::SET_PLAYER_CONTROL(PLAYER::PLAYER_ID(), true, kHostedControlFlags);
     setRagdoll(p, true);
@@ -324,17 +324,13 @@ void Host::exit(const char* why, bool settled) {
     lastExit_ = why;
 }
 
-void Host::webFrame(int p, WebRopes& webs, const Mat4& camera, float fov, float dt, bool wings) {
+void Host::webFrame(int p, WebRopes& webs, const Mat4& camera, float fov, float dt) {
     WebRopes::Hand hands[2];
     for (int i = 0; i < 2; ++i) hands[i] = handLocators(p, i, *swingAnim_, last_.out.actor);
     GameMxcsr game;
     webs.update(hands, dt);
     const WebView view = MakeWebView(camera, fov, GRAPHICS::GET_ASPECT_RATIO(false));
-    // The wings' pieces come out of the same per-frame DRAW_POLY budget as the web lines (webmesh.h kWebTriBudget).
-    const uint32_t wingTris = wings ? wings_->draw(p, toGta(view.eye)) : 0;
-    last_.wingsTris = wingTris;
-    last_.wingsCentre = wings ? wings_->centre() : GVec{};
-    web_->draw(webs, view, kWebTriBudget - wingTris);
+    web_->draw(webs, view);
     websDrawn_ = true;
 }
 
@@ -345,7 +341,7 @@ void Host::handedBackWebs(int p, float dt) {
         GameMxcsr game;
         webs = trav_->handedBack(dt, toMsm2(at), toMsm2({v.x * dt, v.y * dt, v.z * dt}));
     }
-    if (webs) webFrame(p, *webs, renderedCamera(), CAMERA::GET_FINAL_RENDERED_CAM_FOV(), dt, false);
+    if (webs) webFrame(p, *webs, renderedCamera(), CAMERA::GET_FINAL_RENDERED_CAM_FOV(), dt);
 }
 
 Host::GtaPlayer Host::gtaPlayer(int p) const {
@@ -428,6 +424,7 @@ void Host::tick() {
     const float dt = padScriptDt(frameCount, clock_.step(frameTime));
     const double inputDt = padScriptInputDt(frameCount, frameTime);
     if (easeCam_ && (easeLeft_ -= frameTime) <= 0) endEase();
+    if (!active_) wings_.frame(p, false);
     if (PED::GET_PED_PARACHUTE_STATE(p) == -1) {
         pack_[0] = PED::GET_PED_DRAWABLE_VARIATION(p, kPackComponent);
         pack_[1] = PED::GET_PED_TEXTURE_VARIATION(p, kPackComponent);
@@ -564,7 +561,8 @@ void Host::tick() {
     CAMERA::SET_CAM_FOV(cam_, o.cameraFov);
     last_.cameraWritten = true;
 
-    webFrame(p, *o.webs, o.camera, o.cameraFov, dt, o.wings);
+    wings_.frame(p, o.wings);
+    webFrame(p, *o.webs, o.camera, o.cameraFov, dt);
     airPrev_ = o.anim.move != Move::Ground;
     // GTA's own wants that wait for MSM2's ground (a weapon, the phone, a car, the wheels) take the ped once Idle / Run
     // has settled: GTA's locomotion continues the pose (exit's hand-back), and the press the host took goes on to GTA.

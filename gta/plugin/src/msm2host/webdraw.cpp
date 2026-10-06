@@ -12,7 +12,7 @@ constexpr float kAlpha = 168.0f;  // 0.66 * 255: the web material's cm[4].w
 
 WebDrawer::WebDrawer(const std::string& msm2Dir) : mesh_(msm2::LoadWebLook(msm2::assets::Archives(msm2Dir))) {}
 
-void WebDrawer::draw(const WebRopes& webs, const WebView& view, uint32_t budget) {
+void WebDrawer::draw(const WebRopes& webs, const WebView& view) {
     tris_.clear();
     parts_.clear();
     lines_.clear();
@@ -22,7 +22,7 @@ void WebDrawer::draw(const WebRopes& webs, const WebView& view, uint32_t budget)
             lines_.push_back(mesh_.build(r, uint32_t(reinterpret_cast<uintptr_t>(r.pts) % 65535), view, webs.cone(r.splat),
                                          uint32_t(lines_.size()), tris_, parts_));
     });
-    SelectWebTris(tris_, parts_, toGta(view.eye), budget, lines_, drawn_);
+    SelectWebTris(tris_, parts_, toGta(view.eye), kWebTriBudget, lines_, drawn_);
     for (uint32_t i : drawn_) {
         const WebTri& t = tris_[i];
         GRAPHICS::DRAW_POLY(t.a.x, t.a.y, t.a.z, t.b.x, t.b.y, t.b.z, t.c.x, t.c.y, t.c.z, 255, 255, 255,
