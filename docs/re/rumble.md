@@ -28,8 +28,18 @@ spawns a camera shake, 0x10f1ed0 / 0x10ece70 on `[cache+0x188]` / `[cache+0x180]
    | HeroWallRunImpactEvent 70e48e0e | HAP_Hero_Swing_Hit_Building |
    | AirTrickRevolutionEvent 0d89b467, AirTrickTransitionOnEvent 2c38e1a9 (clip events) | HAP_Hero_Traversal_Tricks_Whooshes |
 
+   The authored Conduit is conduit\characters\hero\hero_aud_shared_spiderhero\hero_aud_shared_spiderhero.conduit
+   (section 0xCEB30E68, msm2lib.config): per event class hash, filters with selectors (event fields by reflected name,
+   the sender's kIsLocalHero, constants), ContinueType and responses (kSound: SoundEventName / SoundEventId). The
+   haptic filters test only kIsLocalHero except HeroOnJumpEvent (LaunchState +0x138, enum 0x95fb0cbb: kStationary 3
+   or kRun 0), HeroPointLaunchEvent (LaunchPower +0x138, enum 0xfa034b7d: kMax 2 posts _Perfect and, Continue,
+   _Standard) and HandspringExitOnEvent (JumpDriverName Fall_Land_Roll_ToHandspring). HAP_Wing_Suit_* come from the
+   suit's Conduit (data/scratch/character-audio/conduit-authored.json), HeroWingsuitStartEvent / StopEvent.
    Code posts without a Conduit: HAP_Hero_Jump_gen and HAP_Hero_Land_gen (SoundSource 0x2d37b10 <- 0x2d38e60 <-
-   0x29383a0), HAP_Webzip_LP, HAP_Hero_QuickRecovery_Launch / _Land. Other events also have Motion children (a web
+   0x29383a0 <- 0x29386f6 <- 0x28ce50e, the anim system's clip SoundEvents: type 0x3609711f, the event name's crc32
+   in field 0x9c64655a; HAP_Hero_Jump_gen is in 33 of Peter's clips, HAP_Hero_Land_gen in 51), HAP_Webzip_LP,
+   HAP_Hero_QuickRecovery_Launch / _Land. A landing often posts HAP_Hero_Land_gen twice (Conduit and clip, 4 frames
+   apart); a jump posts HAP_Hero_Jump_gen once (the clip, or the Conduit for a ground launch). Other events also have Motion children (a web
    shot's WPN_gdgt_webShooter_traversal_shoot / _impact sent both motors to 1.0 on dev/claude_polish_rum_peter_swing_launch
    frames 3052-3054), so the Motion mix is more than the HAP_ events.
 2. Mix. The Motion bus renders on the audio thread at 48 kHz in 512-sample frames. Sources are Sony's Seismix
@@ -62,4 +72,5 @@ motors 0; k < 0.1: heavy (+0x10) = (k / 0.1 x 70 + 50) / 120, light (+0x14) = 0;
 and heavy 0 below 0.9, else 120.0. The effect's apply (vtable 0x25ef110 slot 1 0x1ed1c00) sets the device's actuator
 0 to light and 1 to heavy. One frequency gives one of those pairs, so SET_CONTROL_SHAKE alone cannot give MSM2's
 (left, right) pairs; the host writes MSM2's two values into the control's active effect (CControl +0x283a8 heavy,
-+0x283ac light) after starting it.
++0x283ac light) after starting it. 0x4e9370 does nothing while CControl +0x285a8 is -4 (the last input came from
+keyboard / mouse; data/scratch/claude-polish/padcheck.py saw -4 in harness sessions with the hook's pad).
