@@ -1678,6 +1678,7 @@ extern "C" __declspec(dllexport) int core_tick() {
         g_host.tick();
         squareTick();
         hitTick();
+        for (const std::string& e : g_host.takeThreatEvents()) reply(0, "evt", "threat " + e);
         if (!g_host.notice.empty()) {
             reply(0, "evt", fmt("notice frame=%d %s", MISC::GET_FRAME_COUNT(), g_host.notice.c_str()));
             if (g_play && g_settings.notices) showNotice(g_host.notice);

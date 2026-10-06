@@ -23,6 +23,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "coords.h"
@@ -45,6 +46,9 @@ public:
     // GTA's hit on the ped this frame: true when its attacker is in MSM2's damage filter (the damage is undone).
     bool filtered(int ped, const GtaHit& hit, const ThreatOutput& out);
     std::string status() const;
+    // What happened since the last call, one line per event ("<what> frame=<GTA frame> ..."): the posts (register,
+    // hit, end), the halo / imminent starts and stops, the dodges, the shots and the filtered hits.
+    std::vector<std::string> takeEvents() { return std::exchange(events_, {}); }
 
 private:
     struct Attacker {
@@ -68,6 +72,8 @@ private:
     float timeScale_ = 1;
     bool textures_ = false;
     std::string last_;
+    std::vector<std::string> events_;
+    void note(const char* fmt, ...);
 };
 
 }  // namespace msm2host

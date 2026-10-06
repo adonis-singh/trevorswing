@@ -136,6 +136,7 @@ public:
         const char* stateBefore;  // the hero state the hit found
     };
     std::vector<HitLog> takeHeroHits() { return std::exchange(heroHitLog_, {}); }
+    std::vector<std::string> takeThreatEvents() { return threats_.takeEvents(); }
     const Voice& voice() const { return voice_; }
     const WebDrawer& webs() const { return *web_; }
     bool websDrawn() const { return websDrawn_; }  // the drawer ran this tick (webs().lines() are this frame's)
