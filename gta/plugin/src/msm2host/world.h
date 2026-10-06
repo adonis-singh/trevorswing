@@ -111,6 +111,7 @@ private:
     std::unique_ptr<tse::CollisionWorld> collision_;  // the built square
     std::array<float, 4> square_{};                   // its xy box (min x, min y, max x, max y)
     std::future<std::unique_ptr<tse::CollisionWorld>> next_;  // the square being built
+    std::future<void> freeing_;                               // the replaced square, freed on a worker
     std::array<float, 4> nextSquare_{};
     std::vector<tse::CollisionHit> contacts_;
     std::vector<RayHit> hits_;
