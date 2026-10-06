@@ -47,6 +47,7 @@ struct Frame {  // last frame, for status and CSV logging
     // MSM2's rumble after this frame as its XInputSetState would send it (0x3222230), and whether it sent this frame
     uint16_t rumbleLeft = 0, rumbleRight = 0;
     bool rumbleSent = false;
+    std::string rumblePosts;  // the haptic events posted this frame, hex ids joined by ';' 
 };
 
 // swing_enter_jump's start: a HeroStateJump request (Seed::jump) and the hero's forward at it (MSM2 space).

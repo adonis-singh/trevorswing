@@ -357,6 +357,12 @@ void Host::rumbleFrame(const Output& prev, const Output& o, float dt) {
     last_.rumbleLeft = msm2::rumble::XInputSpeed(m.left);
     last_.rumbleRight = msm2::rumble::XInputSpeed(m.right);
     last_.rumbleSent = m.sent;
+    last_.rumblePosts.clear();
+    for (uint32_t e : rumble_.posted()) {
+        char id[16];
+        std::snprintf(id, sizeof id, "%s%08x", last_.rumblePosts.empty() ? "" : ";", e);
+        last_.rumblePosts += id;
+    }
     if (padTest[0] < 0) {
         if (rumble) padMotors(m.left, m.right);
         else PAD::STOP_CONTROL_SHAKE(0);

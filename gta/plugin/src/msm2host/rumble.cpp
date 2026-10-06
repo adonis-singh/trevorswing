@@ -3,6 +3,7 @@
 #include <cstring>
 #include <fstream>
 #include <stdexcept>
+#include <utility>
 
 namespace msm2host {
 
@@ -42,7 +43,10 @@ void Rumble::load(const std::string& path) {
         stops_[WwiseId((std::string(loop) + "_STOP").c_str())] = WwiseId(loop);
 }
 
-void Rumble::post(uint32_t event) { pending_.push_back(event); }
+void Rumble::post(uint32_t event) {
+    pending_.push_back(event);
+    postedNext_.push_back(event);
+}
 
 void Rumble::actorEvent(uint32_t hash) {
     // Peter's Conduit responses seen on the rumble takes (cond_sound: the triggering event's class, crc32_name).
@@ -82,6 +86,8 @@ void Rumble::clipSound(uint32_t nameCrc) {
 void Rumble::clear() {
     voices_.clear();
     pending_.clear();
+    posted_.clear();
+    postedNext_.clear();
     sink_ = {};
     clock_ = 0;
     std::memset(published_, 0, sizeof published_);
@@ -89,6 +95,7 @@ void Rumble::clear() {
 }
 
 Rumble::Motors Rumble::frame(float dt) {
+    posted_ = std::exchange(postedNext_, {});
     motors_.sent = false;
     for (clock_ += dt; clock_ >= kAudioFrame; clock_ -= kAudioFrame) {
         for (uint32_t e : pending_) {

@@ -33,6 +33,7 @@ public:
     };
     Motors frame(float dt);
     void clear();  // stops every voice, resets the sink and the clock
+    const std::vector<uint32_t>& posted() const { return posted_; }  // the events posted since the last frame()
     bool active() const { return !voices_.empty(); }
 
 private:
@@ -54,6 +55,7 @@ private:
     std::unordered_map<uint32_t, uint32_t> byName_;  // crc32_name -> Wwise id
     std::vector<Voice> voices_;
     std::vector<uint32_t> pending_;  // posted since the last audio frame
+    std::vector<uint32_t> posted_, postedNext_;
     msm2::rumble::Sink sink_;
     float clock_ = 0;
     float published_[4] = {};
