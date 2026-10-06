@@ -321,6 +321,7 @@ public:
         kickWebWorld_.o = this;
         stateLines_.o = this;
         mountHost_.o = this;
+        rollHost_.o = this;
         sprintMountHost_.o = this;
         sprintMountCam_.o = this;
         slingCamera_.o = this;
@@ -1756,6 +1757,9 @@ private:
         f.htm389b0 = (tmb[0x7ff] >> 2) & 1;
         f.htm38620 = !(0.0001f >= st::TmGet<float>(tm(), 0xaf8)) || tmb[0xb00] != 0;
         f.macro = macro();
+        f.dodgePressed = dodgeButtonWallPress(*input_);
+        f.dodgeHint = dodge_.hint();
+        f.dodgeWallRange = dodge_.config().buttonWallRange;
         f.moverMode = moverMode716();
         f.swingState = move_ == Move::Swing;
         f.jumpState = move_ != Move::Swing && move_ != Move::Zip && move_ != Move::LaunchPull &&
@@ -3667,12 +3671,12 @@ private:
 
     // TM +0xd0 TransitionDodgeToWall 0x11050c0 into HeroStateDodgeToWall (HostDodgeToWall): the swing kick's vf27 and
     // the dodges' vf12; the request waits in dodgeWallReq_ for the state's OnExit.
-    bool transitionDodgeToWall() {
-        struct Env final : st::DodgeToWallEnv, st::CombatLocationCalls {
+    struct DodgeWallEnv final : st::DodgeToWallEnv, st::CombatLocationCalls {
             Ported& o;
-            explicit Env(Ported& o) : o(o) {}
+            explicit DodgeWallEnv(Ported& o) : o(o) {}
             bool TrackerTarget() override { return false; }  // the host never sets tracker +0xfc
             const st::DodgeWallBlock* Target() override { return o.zip_.dodgeWallTarget(*o.world_); }
+            const st::DodgeWallBlock* ButtonTarget() override { return o.zip_.dodgeButtonTarget(*o.world_); }
             uint32_t Stance() override { return st::CombatLocation(*this); }  // 0xfb9650([cache+0x1f0])
             // GTA's walls are no entities: id 0 has no handle (0x34d2ae0: 0x34d2ea0 of no entity is 0).
             uint64_t Handle(uint32_t id) override {
@@ -3693,9 +3697,21 @@ private:
                 return o.move_ == Move::WallCrawl && o.crawl_->state() == HostWallCrawl::State::Grasp;
             }
             float MoverF6dc() override { return o.moverFull().contactTime; }
-        } env(*this);
+    };
+    bool transitionDodgeToWall() {
+        DodgeWallEnv env(*this);
         return st::TransitionDodgeToWall(uint32_t(tm().f7c0), 0, env);
     }
+    // TM +0xd8 0x1105280(flags): the dodge button's wall (targeting block +0x14b60); the request waits in
+    // dodgeWallReq_ for the requesting state's OnExit (groundLeft: dodgeWallEnter).
+    bool transitionDodgeWallButton(uint8_t flags) {
+        DodgeWallEnv env(*this);
+        return st::TransitionDodgeWallButton(uint32_t(tm().f7c0), tm().f7d4, flags, 0, env);
+    }
+    struct DodgeRollHostImpl final : HostDodge::RollHost {
+        Ported* o = nullptr;
+        bool dodgeWallButton(uint8_t flags) override { return o->transitionDodgeWallButton(flags); }
+    };
 
     // HostKickCheck's TM transitions over the host's states.
     struct KickHostImpl final : KickHost {
@@ -3858,7 +3874,9 @@ private:
             return o->nativeGroundHost_.fall(vel, true, false) && next(DodgeNext::GroundLeft);
         }
         bool roll() override {
-            o->dodgeReq_ = o->dodge_.roll(o->dodgeFrameIn(false, true), 0.0f, nullptr, 0x82);
+            const HostDodge::RollResult r = o->dodge_.roll(o->dodgeFrameIn(false, true), 0.0f, nullptr, 0x82, o->rollHost_);
+            if (r.wall) throw std::logic_error("dodge to wall: TM +0xd8 with flags bit 7");
+            o->dodgeReq_ = r.dodge;
             return o->dodgeReq_ && next(DodgeNext::Dodge);
         }
         bool wallJump(const Vec3& n) override {
@@ -5014,11 +5032,12 @@ private:
         bool perchForce() override { return false; }  // STAND-IN as perch(): the ground TransitionPerch is not hosted
         void dodgeContinue() override { o->dodge_.cont(o->now_); }
         void dropoffDirection(const Vec3& v) override { o->dropoff_.requestDirection(v); }
-        // TM +0xc8 TransitionRoll: on the ground the dodge type is 0x20 (contact), the ground roll HeroStateRoll.
+        // TM +0xc8 TransitionRoll: on the ground the dodge type is 0x20 (contact): TM +0xd8's HeroStateDodgeToWall
+        // (dodgeWallReq_), else the ground roll HeroStateRoll.
         bool roll(float t) override {
-            if (o->dodge_.roll(o->dodgeFrameIn(false, false), t, nullptr, 0))
-                throw std::logic_error("ground: an air dodge from a ground state");
-            return false;
+            const HostDodge::RollResult r = o->dodge_.roll(o->dodgeFrameIn(false, false), t, nullptr, 0, o->rollHost_);
+            if (r.dodge) throw std::logic_error("ground: an air dodge from a ground state");
+            return r.wall;
         }
         bool freeRun() override {
             if (!o->groundFreeRunCheck()) return false;
@@ -5061,6 +5080,10 @@ private:
     // The state a ground state's (or the swing kick's) CheckTransitions requested through NativeGroundHost, after its
     // OnExits: the fall, the zip, or a jump, launch, mount, wall or ledge request.
     void groundLeft() {
+        if (dodgeWallReq_) {
+            dodgeWallEnter();
+            return;
+        }
         if (groundFallReq_) {
             groundFallReq_ = false;
             AirFrame af = airFrame();
@@ -5435,6 +5458,7 @@ private:
     // A dodge state a TM transition requested from outside the air driver (swing, launch, perch, glide, kick, dodge to
     // wall), entered after the requesting state's OnExit (dodgeEnter).
     std::optional<DodgeStateRequest> dodgeReq_;
+    DodgeRollHostImpl rollHost_;
     bool groundChargeReq_ = false, groundChargePrev_ = false;
     bool groundChargeCancelled_ = false;
     std::unique_ptr<HostRun> run_;

@@ -52,6 +52,8 @@ struct DodgeConfig {
   DodgeTuning traversal;
   // +0x10f8 AirDodgeToWallData and +0x1118 JumpDodgeToWallData (the dodges' probe arming, state_dodge_batch.h).
   DodgeToWallRange airToWall, jumpToWall;
+  // +0x10f0 DodgeToWallData MaxRange (HeroDodgeToWallData defaults vf10 0x1f1efc0: 4): the dodge button's wall probes.
+  float buttonWallRange;
   // +0x128 JumpOffYankData PeakRelativeInputStart / End / TransitionTime (defaults vf10 0x1f1f0c0: -1, 0.1, 0):
   // 0x1086c10's +0x128, the JumpDodge driver's +0x3c8.
   Vec3 jumpOffYank;

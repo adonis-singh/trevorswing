@@ -307,4 +307,38 @@ bool TransitionDodgeToWall(uint32_t tm7c0, uint32_t typeId, DodgeToWallEnv& env)
   return env.Request(d);
 }
 
+void DodgeWallButtonArm(DodgeWallBlock& b, bool pressed, const Vec3& dir, float range) {
+  b.flags &= 0xf7;
+  if (!pressed) return;
+  b.flags |= 8;
+  b.dir = dir;
+  b.range = range;
+  b.angle = 10.0f;
+  b.raise = 0.5f;
+  b.maxDot = -0.2f;
+}
+
+bool TransitionDodgeWallButton(uint32_t tm7c0, float stick, uint8_t flags, uint32_t typeId, DodgeToWallEnv& env) {
+  if (flags & 0x80) return false;
+  if ((tm7c0 >> 12) & 1) return false;
+  if ((tm7c0 >> 10) & 1) return false;
+  if (0.01f >= stick) return false;  // vcomiss / jae: a NaN stick goes on
+  if (env.TrackerTarget()) return false;
+  const DodgeWallBlock* c = env.ButtonTarget();
+  if (!c) return false;
+  const uint32_t stance = env.Stance();
+  DodgeToWallData d;
+  std::memset(&d, 0, sizeof d);
+  TransitionDataInitBase(d.base);
+  std::memcpy(d.base, &typeId, 4);
+  d.base[4] = 0x54;
+  d.normal = Norm({c->selNormal.x, 0.0f, c->selNormal.z});
+  d.pos = c->selPos;
+  d.handle = env.Handle(c->selId);
+  d.id = c->selId;
+  d.stance = stance;
+  d.material = c->selMaterial;
+  return env.Request(d);
+}
+
 }  // namespace msm2::state

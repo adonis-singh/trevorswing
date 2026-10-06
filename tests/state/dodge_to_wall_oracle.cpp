@@ -1,7 +1,7 @@
 // Oracle test of the dodge-to-wall probes and TransitionDodgeToWall (port/state/dodge_to_wall.cpp) on random
 // targeting states, hits and answers. From Spider-Man2.exe as they are: the evaluation 0x114d8f0, the arming
 // 0x1142eb0 (with State_Dt 0x29ba820 and EngineCos), the fan 0x114a9b0 (with 0x3129560), the candidates 0x114add0,
-// the getter 0x1148660 and TM +0xd0 0x11050c0 (with the data constructor 0x12cfc60), the hit accessors real; as
+// the getter 0x1148660, TM +0xd0 0x11050c0 and TM +0xd8 0x1105280 (with the data constructor 0x12cfc60), the hit accessors real; as
 // logging stubs Coll_GetResult 0x2beea10, Coll_IssueSweep 0x2c00900, Coll_IssueRay 0x2c006d0, the hit actor
 // 0x2bf1720, Actor_FindComponent 0x29bd860 / 0x29bea20, 0xb0e430 / 0xb0e410, the tracker target 0xf310a0, the
 // getter 0x1148660 (for 0x11050c0), 0xfb9650, 0x34d2ae0 and the state request. Compares the block / targeting bytes
@@ -45,7 +45,7 @@ float comp(Rng& r, float lo, float hi) { return r.chance(2) ? ext(r) : r.uni(lo,
 constexpr uint32_t kBlock2 = 0x14d10, kConfig = 0x14ec0, kArmed = 0x1503e;
 constexpr uint32_t kC225640 = 0xc225640, kBe27550 = 0xbe27550, kAe918a0 = 0xae918a0;
 
-enum Call : uint32_t { kResult = 1, kSweep, kRay, kActor, kComp, kB430, kB410, kTrk, kGet, kStance, kHandle, kReq };
+enum Call : uint32_t { kResult = 1, kSweep, kRay, kActor, kComp, kB430, kB410, kTrk, kGet, kStance, kHandle, kReq, kGetButton };
 
 // A handle names a slot of `hits`: 0 or a stale handle has no result.
 struct ResultObj {
@@ -170,6 +170,7 @@ MSABI bool s_b430(const uint8_t* comp) { return val(1, kB430), ownerOf(comp)->b4
 MSABI bool s_b410(const uint8_t* comp) { return val(1, kB410), ownerOf(comp)->b410; }
 MSABI bool s_trk(const uint8_t* t) { return need(t == c.tracker), val(1, kTrk), c.trk; }
 MSABI const DodgeWallBlock* s_get(const uint8_t* t) { return need(t == T), val(1, kGet), c.got; }
+MSABI const DodgeWallBlock* s_getButton(const uint8_t* t) { return need(t == T), val(1, kGetButton), c.got; }
 MSABI uint32_t s_stance(const uint8_t* p) { return need(p == c.cf0), val(1, kStance), c.stance; }
 MSABI uint64_t* s_handle(uint64_t* out, const uint32_t* id) {
   val(1, kHandle), val(1, *id);
@@ -213,6 +214,7 @@ struct Port final : DodgeWallEnv, DodgeToWallEnv {
 
   bool TrackerTarget() override { return c.hasTrk && (val(0, kTrk), c.trk); }
   const DodgeWallBlock* Target() override { return val(0, kGet), c.got; }
+  const DodgeWallBlock* ButtonTarget() override { return val(0, kGetButton), c.got; }
   uint32_t Stance() override { return val(0, kStance), c.stance; }
   uint64_t Handle(uint32_t id) override { return val(0, kHandle), val(0, id), c.handleOut; }
   bool Request(const DodgeToWallData& d) override { return val(0, kReq), logReq(0, d), c.reqAns; }
@@ -467,7 +469,31 @@ int main(int argc, char** argv) {
     logs(k, "0x11050c0 calls", i);
     requests += want;
   }
-  std::fprintf(stderr, "%d cases: %d passed evaluations, %d armed, %d candidates, %d requests\n", n, passed, armed,
-               candidates, requests);
+  // TM +0xd8 0x1105280(tm, flags) with the button block's getter 0x1148620 as a stub.
+  o.exe.patch_jump(0x1148620, (const void*)&s_getButton);
+  auto oButton = o.fn<MSABI bool (*)(uint8_t*, uint64_t)>(0x1105280);
+  int buttonRequests = 0;
+  for (int i = 0; i < n; ++i) {
+    const uint32_t f7c0 = r.chance(60) ? 0u : uint32_t(r.next()) & 0x1400;
+    put(c.tm + 0x7c0, f7c0);
+    const float stick = r.chance(70) ? r.uni(0.0f, 1.0f) : r.chance(50) ? 0.01f : ext(r);
+    put(c.tm + 0x7d4, stick);
+    const uint8_t flags = r.chance(80) ? uint8_t(r.next() & 0x7f) : uint8_t(r.next());
+    c.hasTrk = r.chance(50), c.trk = r.chance(30);
+    put64(c.cache + 0x250, c.hasTrk ? c.tracker : nullptr);
+    for (auto& b : c.gotBlock) b = uint8_t(r.next());
+    DodgeWallBlock& g = *reinterpret_cast<DodgeWallBlock*>(c.gotBlock);
+    g.selNormal = r.chance(5) ? Vec3{ext(r), ext(r), ext(r)} : r.chance(5) ? Vec3{0, r.uni(-1, 1), 0} : unit(r);
+    c.got = r.chance(70) ? &g : nullptr;
+    c.stance = uint32_t(r.next()), c.handleOut = r.next(), c.reqAns = r.chance(70);
+    for (auto& l : c.log) l.clear();
+    const bool want = oButton(c.tm, uint64_t(r.next() & ~0xffull) | flags);
+    const bool got = TransitionDodgeWallButton(f7c0, stick, flags, typeId, port);
+    k.eq_u32(got, want, "0x1105280 result", i);
+    logs(k, "0x1105280 calls", i);
+    buttonRequests += want;
+  }
+  std::fprintf(stderr, "%d cases: %d passed evaluations, %d armed, %d candidates, %d requests, %d button requests\n", n,
+               passed, armed, candidates, requests, buttonRequests);
   return k.report();
 }
