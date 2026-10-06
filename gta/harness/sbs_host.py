@@ -217,7 +217,7 @@ def entry_row(cfg: dict) -> int:
     if cfg.get("seed_attach"):
         return int(attach_fields(cfg)[0])
     if cfg.get("seed_wallrun"):
-        return int(msm2_wallrun(ROOT / cfg["msm2"]).read_text().split()[0])
+        return int(msm2_wallrun(cfg).read_text().split()[0])
     if cfg.get("seed_takeoff") or cfg.get("start_perch"):
         return int(msm2_rec(ROOT / cfg["msm2"])[1].read_text().split()[0])
     if cfg.get("start_ground"):
@@ -972,18 +972,21 @@ def attach_seed(cfg: dict) -> list:
             *map(float, camera.flat)]
 
 
-def msm2_wallrun(sdir: Path) -> Path:
-    """The first wall-run's recorded TransitionWallRun arguments and entry state, cached beside its export."""
+def msm2_wallrun(cfg: dict) -> Path:
+    """The recorded TransitionWallRun arguments and entry state of the first wall run from the config's window start,
+    cached beside its export."""
+    sdir, row = ROOT / cfg["msm2"], cfg["window"][0]
     export, _ = msm2_export(sdir)
-    out = export.with_name(export.name.replace("_game.csv", "_wallrun.txt"))
+    out = export.with_name(export.name.replace("_game.csv", f"_wallrun{row}.txt"))
     if not out.exists():
-        subprocess.run([HEAVY, sys.executable, __file__, "msm2wallrun", str(sdir), str(out)], check=True)
+        subprocess.run([HEAVY, sys.executable, __file__, "msm2wallrun", str(sdir), str(out), str(row)], check=True)
     return out
 
 
-def msm2wallrun(sdir: Path, out: Path) -> None:
-    """Read only through the first wr_onenter frame. Match the successful transition, its wall hit, and the
-    mover velocity inside OnEnter by thread and call times, rather than a frame's unrelated last query."""
+def msm2wallrun(sdir: Path, out: Path, row: int) -> None:
+    """Read only through the first wr_onenter frame at or after script frame `row`. Match the successful transition,
+    its wall hit, and the mover velocity inside OnEnter by thread and call times, rather than a frame's unrelated last
+    query."""
     sys.path.insert(0, str(ROOT / "harness"))
     import recording
     s0 = json.loads((sdir / "session.json").read_text())["script_start_frame"]
@@ -1016,10 +1019,10 @@ def msm2wallrun(sdir: Path, out: Path) -> None:
             continue
         # stream's data are mmap views and stay valid while the iterator is alive.
         pairs.setdefault(hook, {}).setdefault(c.seq, {})[c.phase] = c
-        if hook == "wr_onenter" and c.phase == 0 and c.frame >= s0 and enter is None:
+        if hook == "wr_onenter" and c.phase == 0 and c.frame >= s0 + row and enter is None:
             enter = c
     if enter is None:
-        raise RuntimeError(f"{sdir}: no wr_onenter after script frame 0")
+        raise RuntimeError(f"{sdir}: no wr_onenter after script frame {row}")
     regs = lambda c: recording.regs(dump(c, "regs"))
     inside = lambda pair, outer: (pair[0].tid == outer[0].tid and pair[0].qpc >= outer[0].qpc and
                                   pair[1].qpc <= outer[1].qpc)
@@ -1052,7 +1055,7 @@ def msm2wallrun(sdir: Path, out: Path) -> None:
 
 def wallrun_seed(cfg: dict) -> list:
     """swing_enter_wallrun / --enter-wallrun args, with the TM's vectors and its wall hit in the host frame."""
-    fields = msm2_wallrun(ROOT / cfg["msm2"]).read_text().split()
+    fields = msm2_wallrun(cfg).read_text().split()
     tm = bytearray.fromhex(fields[1])
     direction, point = seed_transform(cfg)
     # TM_TransitionWallRun's tm+0x700 overlay, matching wallrun_replay's WallRunEntryInput.
@@ -1810,9 +1813,10 @@ def main() -> None:
     c.add_argument("initanim", type=Path)
     c.add_argument("attach", type=Path)
     c.add_argument("line", type=Path)
-    w = sub.add_parser("msm2wallrun", help="First recorded wall-run transition and entry state (msm2_wallrun cache)")
+    w = sub.add_parser("msm2wallrun", help="First recorded wall-run transition and entry state from a script frame (msm2_wallrun cache)")
     w.add_argument("session", type=Path)
     w.add_argument("out", type=Path)
+    w.add_argument("row", type=int)
     g = sub.add_parser("msm2seedgraph", help="Recorded native graph predecessor for a scripted state entry")
     g.add_argument("session", type=Path)
     g.add_argument("row", type=int)
@@ -1838,7 +1842,7 @@ def main() -> None:
     elif a.cmd == "msm2rec":
         msm2rec(Path(a.session).resolve(), a.cam, a.takeoff, a.dt, a.hands, a.initanim, a.attach, a.line)
     elif a.cmd == "msm2wallrun":
-        msm2wallrun(a.session.resolve(), a.out)
+        msm2wallrun(a.session.resolve(), a.out, a.row)
     elif a.cmd == "msm2seedgraph":
         msm2seedgraph(a.session.resolve(), a.row, a.hook, a.out)
     elif a.cmd == "msm2swingtracker":
