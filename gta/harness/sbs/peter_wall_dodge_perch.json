@@ -1,0 +1,22 @@
+{
+ "msm2": "data/recordings/dev/peter_wall_dodge_ref",
+ "pad": "harness/pads/dodges/peter_wall_dodge.pad",
+ "hero": "peter",
+ "spot": {
+  "x": -322.1,
+  "y": -713.75,
+  "z": 51.74,
+  "heading": 292.0
+ },
+ "spot_source": "claude-crawl's peter_wallcrawl_perch_t1004 perch (GTA crawl-20261005-190018: the host grasps the glass facade at 167), turned to 292.0: tse_game at the claude-dodges build (data/scratch/claude-dodges/spot_follow.py) from headings 278.5-295 grasps after the traversal dodge only at 288-295; at 292 traversal_dodge 241, WallGrasp 257, JumpDodge 269 (Peter 241, 245, 265); sbs_spot's 40 perched and 272 takeoff-seeded spots found no GTA wall for this path",
+ "clock": [
+  14,
+  0
+ ],
+ "weather": "EXTRASUNNY",
+ "window": [
+  0,
+  425
+ ],
+ "start_perch": true
+}
