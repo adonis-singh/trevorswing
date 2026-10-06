@@ -215,9 +215,10 @@ public:
         return ev ? ev->time : -1.0f;
     }
     uint64_t StartWebLineCfg() override { return WebLineRopeOf(*cfgEvent_->ev); }
+    // JumpPeakEvent +0x138 AnimGoesToGround: the clip's value, else the DDL default 1 (vf10 0x39a6000).
     bool JumpPeakFlag() override {
         const uint32_t* v = cfgEvent_->ev->Field(kAnimGoesToGround);
-        return v && *v;
+        return v ? *v != 0 : true;
     }
     float StartLeansTime() override {
         const uint32_t* v = cfgEvent_->ev->Field(kBlendInTime);

@@ -116,7 +116,9 @@ struct Fill {
     const HostDodge::Frame& f;
     st::JumpMotionConfig motion(uint32_t type) const {
         if (type < 0x20 || type > 0x30 || (type >= 0x28 && type <= 0x2c)) unreached("0xf3c0d0 of a non-dodge type");
-        const st::DodgeEntry& e = d.config().entry(int32_t(type));
+        // 0xf3c0d0 takes the DodgeJumpFromWall entry (+0x798) for 0x23 as for 0x21; the other dodge types its
+        // entries as 0x10862e0 does.
+        const st::DodgeEntry& e = d.config().entry(type == 0x23 ? 0x21 : int32_t(type));
         return {e.jumpHeight, e.timeToPeak, e.timeToFall};
     }
     // [0x107db10(...) + offset]: an entry's anim name hash (+0xc of its name record).

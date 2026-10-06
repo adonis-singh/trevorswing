@@ -1421,8 +1421,8 @@ const AirTuning::Kind& AirTuning::kind(uint32_t type) const {
         case kJumpCornerHook: return cornerHookJump;
         case kJumpAirDodge: return airDodge;
         case kJumpDodgePerch: return jumpDodge;
-        case kJumpDodgeWall: return jumpDodgeWall;
-        case kJumpDodgeGrasp: return jumpDodgeGrasp;
+        case kJumpDodgeWall:
+        case kJumpDodgeGrasp: return jumpDodgeWall;
         default: throw std::runtime_error("air: no snapshot for jump type " + std::to_string(type));
     }
 }
@@ -1431,9 +1431,6 @@ void AirTuning::setDodgeConfig(const msm2::state::DodgeConfig& c) {
     jumpDodgeWall = jumpDodge;
     std::memcpy(&jumpDodgeWall.cfg, reinterpret_cast<const uint8_t*>(&c.entry(kJumpDodgeWall)) + 0x20,
                 sizeof jumpDodgeWall.cfg);
-    jumpDodgeGrasp = jumpDodge;
-    std::memcpy(&jumpDodgeGrasp.cfg, reinterpret_cast<const uint8_t*>(&c.entry(kJumpDodgeGrasp)) + 0x20,
-                sizeof jumpDodgeGrasp.cfg);
 }
 
 namespace {
@@ -1892,7 +1889,7 @@ void AirDriver::enterDodge(const DodgeStateRequest& request, const AirFrame& f) 
             break;
         case DodgeStateRequest::Kind::Jump:
             begin(data.type, false, f, kClassJumpDodgeLocal, kStateJumpDodge, &data);
-            kind_ = &t_.kind(data.type);  // jumpDodge (0x22), jumpDodgeWall (0x21) or jumpDodgeGrasp (0x23)
+            kind_ = &t_.kind(data.type);  // jumpDodge (0x22), jumpDodgeWall (0x21, 0x23)
             break;
     }
     // begin() took the images of the jump type's kind; the dodge's own state objects replace them.

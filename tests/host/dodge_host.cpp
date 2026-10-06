@@ -5,13 +5,12 @@
 // height below, moving 2 m/s forward (under TransitionTraversalDodge's 4 m/s).
 //   dodge_air:       from 30 m: B 0.5 s in: AirDodge, its fall, the landing.
 //   dodge_wall_jump: from 3 m with a wall 5 m ahead: B at once toward it, A in DodgeToWall: JumpDodge 0x21 away
-//                    from the wall, its fall, the landing.
+//                    from the wall, landing in HeroStateJumpDodgeLand.
 //   dodge_wall_roll: from 30 m with the wall, B 0.5 s in, B in DodgeToWall: an AirDodge away from the wall.
 //   dodge_ground_wall: from 1.5 m with a wall 3 m ahead: B with the stick toward it in JumpLandIdle: TM +0xd8
 //                    0x1105280 over the dodge button's wall probes (targeting block +0x14b60): DodgeToWall.
 // Checked: the states in order, no host query throws, the JumpDodge and the second AirDodge moving at least 1 m off the
-// wall. The JumpDodge leaves for HeroStateFall 0.9 s in, before it lands (from 3 m), so these runs do not reach
-// HeroStateJumpDodgeLand.
+// wall.
 // Usage: dodge_host <high_swings.tst> <data/anim/graph>
 #include <cmath>
 #include <cstdio>
@@ -102,7 +101,7 @@ int main(int argc, char** argv) {
   const std::vector<Plane> wall{{{0, 0, -1}, -5.0f}};
   scenario("dodge_air", 30.0f, 15, {}, 0, false, {"fall", "air_dodge", "fall", "jump_land_idle", "idle"}, argv[1], argv[2]);
   scenario("dodge_wall_jump", 3.0f, 2, wall, Pad::A, false,
-           {"fall", "air_dodge", "dodge_to_wall", "jump_dodge", "fall", "jump_land_idle", "idle"}, argv[1], argv[2]);
+           {"fall", "air_dodge", "dodge_to_wall", "jump_dodge", "jump_dodge_land", "idle"}, argv[1], argv[2]);
   scenario("dodge_wall_roll", 30.0f, 15, wall, Pad::B, false,
            {"fall", "air_dodge", "dodge_to_wall", "air_dodge", "fall", "jump_land_idle", "idle"}, argv[1], argv[2]);
   scenario("dodge_ground_wall", 1.5f, -1, {{{0, 0, -1}, -3.0f}}, 0, true, {"fall", "jump_land_idle", "dodge_to_wall", "fall", "jump_land_idle", "idle"},

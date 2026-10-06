@@ -105,10 +105,10 @@ struct AirTuning {
     // point launch's jump), HeroStateAirDodgeLocal (0x24) and HeroStateJumpDodgeLocal (0x22). jumpDodgeWall is the
     // JumpDodge off a wall (0x21, never recorded): jumpDodge's driver and processor images (the same state object),
     // its vf20 config 0xf3c0d0(actor, 0x21) = HeroDodgeConfig DodgeJumpFromWall +0x20 (setDodgeConfig); vf21 and
-    // 0xf3c540 are 0x22's (both 0xf3c610's default branch, both drag profile DodgeJump). jumpDodgeGrasp (0x23, off the
-    // dodge grasp, never recorded) likewise, with 0xf3c0d0's default entry DodgeJump (HeroDodgeConfig +0x578).
-    Kind traversalDodge, airDodge, jumpDodge, jumpDodgeWall, jumpDodgeGrasp;
-    // Fills jumpDodgeWall and jumpDodgeGrasp from jumpDodge and the hero's dodge config.
+    // 0xf3c540 are 0x22's (both 0xf3c610's default branch, both drag profile DodgeJump). 0xf3c0d0 gives 0x23 (off the
+    // wall grasp) the same DodgeJumpFromWall config: kind(0x23) is jumpDodgeWall.
+    Kind traversalDodge, airDodge, jumpDodge, jumpDodgeWall;
+    // Fills jumpDodgeWall from jumpDodge and the hero's dodge config.
     void setDodgeConfig(const msm2::state::DodgeConfig& c);
     float stickMin, stickDeadzone, ceilMargin, cfg1fe0;
     msm2::state::FallDiveConfig dive;

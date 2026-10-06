@@ -1,0 +1,10 @@
+# Peter (save peter_tower): the high_swings opening off the roof edge onto the lower roof (JumpLand at ~3.38 s game
+# time, dev/peter_land_probe), B with the stick neutral just after landing (HeroStateRoll), then idle.
+# frames buttons lt rt lx ly rx ry
+20 - 0 0 0 0 0 0
+60 - 0 0 0 0 32767 0
+10 - 0 0 0 0 0 0
+8 A 0 0 14000 32767 0 0
+42 - 0 0 14000 32767 0 0
+8 B 0 0 0 0 0 0
+150 - 0 0 0 0 0 0
