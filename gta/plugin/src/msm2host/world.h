@@ -10,6 +10,7 @@
 #include <future>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -81,6 +82,11 @@ public:
     void pushEntity(uint32_t entity, Vec3 pos, Vec3 normal) override;
     const std::vector<Push>& pushes() const { return pushes_; }
     void spheres(Vec3 c, float r, std::vector<const tsvol::Record*>& out) override;
+    // The living and dead peds but the player's within radius of center (MSM2 space), nearest first, as the WAM target
+    // pick reads them (wam.h); a ped's ground / air time runs between calls.
+    void peds(Vec3 center, float radius, std::vector<WorldPed>& out) override;
+    // GTA's reaction to a hero melee hit (crossgame.h kHeroMass): GTA's own damage, ragdoll and impulse.
+    void hitPed(const PedHit& h) override;
 
     // Brute-force version of spheres() over every record (check of the grid path).
     size_t spheresBrute(Vec3 c, float r) const;
@@ -133,6 +139,7 @@ private:
     float map_[4] = {};  // the cache's map: its loaded in-region entities' xy box less kCoverMargin
     float cover_[4] = {FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX};  // covers(): min x, min y, max x, max y (GTA space)
     std::vector<Push> pushes_;
+    std::unordered_map<int, float> pedGround_;  // a ped's seconds on the ground (> 0) or in the air (< 0)
 };
 
 }  // namespace msm2host

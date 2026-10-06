@@ -67,6 +67,10 @@ std::unique_ptr<KickTuning> loadKickTuning(const std::string& path) {
 namespace {
 
 constexpr uint32_t kHeroHandle = 1, kCompHandle = 2, kClipHandle = 3;  // the warp's handles (not resolved here)
+// .data words the kick's OnEnter reads: Mover_SetF5c8's degrees 0x99e8000 / 0x99e8004 / 0x99e8008, vf24's prediction
+// time, reach and close distance 0x99e8038 / 0x99e803c / 0x99e8040, the identity local frame 0xa019980.
+const sk::EnterGlobals kEnterGlobals{{-10.0f, -10.0f, 720.0f}, 0.3f, 5.0f, 3.0f,
+                                     {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}}};
 
 Vec3 sub(const Vec3& a, const Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 Vec3 lerp(const Vec3& a, const Vec3& b, float k) { return {a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k}; }
@@ -83,12 +87,13 @@ float len(const Vec3& v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); 
 
 }  // namespace
 
-struct HostSwingKick::Impl final : sk::Engine {
+struct HostSwingKick::Impl final : sk::EnterEngine {
     std::unique_ptr<KickTuning> tun;
     alignas(16) sk::TweakSync s{};
     bool live = false;
     float time = 0.0f, prevTime = 0.0f;  // clip clock; prevTime: before the last advance
     float playRate = 1.0f;
+    bool requested = false;  // the kick class was requested (vf25)
     const KickFrame* f = nullptr;
     World* world = nullptr;
     KickMotion out{};
@@ -103,7 +108,15 @@ struct HostSwingKick::Impl final : sk::Engine {
     uint32_t nextHandle = 1;
     uint64_t frames = 0;
 
-    explicit Impl(std::unique_ptr<KickTuning> t) : tun(std::move(t)) { std::memcpy(&s, tun->state, sizeof s); }
+    explicit Impl(std::unique_ptr<KickTuning> t) : tun(std::move(t)) {
+        const sk::TweakSync& r = *reinterpret_cast<const sk::TweakSync*>(tun->state);
+        warpStart = r.startTime;
+        warpEnd = r.endTime;
+    }
+    // The kick clip's warp window (the root component's +0x94 / +0x98, which MSM2's SyncedAnimManagerGame gives the
+    // kick): the snapshot's recorded start and end times.
+    float warpStart = 0.0f, warpEnd = 0.0f;
+    const msm2::state::MeleeData* data = nullptr;
 
     // ---- clip tracks ------------------------------------------------------------------------------------------
     float frameAt(float t, size_t* i) const {
@@ -132,7 +145,15 @@ struct HostSwingKick::Impl final : sk::Engine {
 
     // ---- Engine -------------------------------------------------------------------------------------------------
     float AnimTime() override { return time; }
-    void SetAnimRate(float r) override { playRate = r; }
+    // 0x28ce590(anim, r, 0): the layer's current instance; before the kick's request (vf25, MeleeData +0x33 bit 0)
+    // that is the state's previous anim, after it the kick clip (playRate).
+    void SetAnimRate(float r) override {
+        if (!requested) {
+            f->graph->SetRate(r, 0);
+            return;
+        }
+        playRate = r;
+    }
     // StateValue 0x3676890 on +0x560.
     float PhaseElapsed() override { return float(f->now) - s.phaseTime; }
     // Root component motion over the last clock advance in the hero's basis. STAND-IN: MSM2's root component also
@@ -267,7 +288,7 @@ struct HostSwingKick::Impl final : sk::Engine {
     bool RateLocked() override { return tun->rateLocked; }
     Vec3 MoverVelocity() override { return f->moverVel; }
     void ReleaseRateWindow() override {}
-    void DeliverDamage() override {}  // STAND-IN: MSM2's melee attack 0x10b7ff0
+    void DeliverDamage() override { f->deliverDamage(); }  // 0x10b7ff0([cache+0x178])
     // StateValue::Set 0x3676910. Flag bit 3 (set by the melee OnEnter): the clock of the actor +0x568, the hero,
     // whose clock is KickFrame::now.
     void SetPhase(sk::TweakSync& st, uint8_t v) override {
@@ -277,7 +298,151 @@ struct HostSwingKick::Impl final : sk::Engine {
         st.phaseTime = float(f->now);
         st.phase = v;
     }
-    void BaseBegin() override {}  // HeroStateMeleeBase::vf27 changed no state byte in any recording
+    // HeroStateMeleeBase::vf27 0x1247e20's callees: the melee manager's move start (HostWam), the dodge start (kind 5
+    // moves only), the target distance into the WAMUser, the combat target 0xf272a0.
+    bool MeleeStart(uint32_t move, uint32_t flags) override { return f->wam->start(move, flags); }
+    void DodgeStart(uint32_t, const Vec3&) override { unhosted("HeroDodgeManager_Start 0xd (a kind 5 kick)"); }
+    Vec3 LocationPos(const sk::TargetLocation&) override { unhosted("the target location 0x2afa310"); }
+    void SetTargetDistance(float d) override { f->wam->user().targetDistance = d; }
+    void CombatTarget() override {}  // HeroSuggestedCombatTarget 0xf272a0: its suggestions only (SuggestedTarget false)
+
+    // ---- EnterEngine (vf10 0x1256200, vf11 0x1256340 and the vf22..vf29 it runs)
+    void InitProcessor() override {}  // HeroState_InitProcessor: the kick runs no separate processor on the host
+    bool HeroEntity(Vec3* row2, float* scale) override {
+        *row2 = row(f->hero, 2);
+        *scale = 1.0f;
+        return true;
+    }
+    uint32_t ClockId() override { return f->wam->heroHandle(); }
+    Vec3 ActorPosition() override { return row(f->hero, 3); }
+    const msm2::state::WamMove& Move() override {
+        const auto* m = f->wam->move(data ? data->move : s.move);
+        if (!m) throw std::logic_error("HostSwingKick: the kick's move does not resolve");
+        return *reinterpret_cast<const msm2::state::WamMove*>(m);
+    }
+    const msm2::wam::WamMove& wamMove() { return reinterpret_cast<const msm2::wam::WamMove&>(Move()); }
+    const sk::MoveAnim& Anim() override {
+        anim = {get<uint32_t>(wamMove().variety, 0x14), get<uint32_t>(wamMove().variety, 0x24)};
+        return anim;
+    }
+    const sk::MoveAction& Action() override {
+        const uint8_t* d = wamMove().def;
+        action = {get<uint32_t>(d, 0x34), get<float>(d, 0x198), d[0x1f2]};
+        return action;
+    }
+    const sk::MeleeStateType* StateType() override {
+        const void* o = get<const void*>(wamMove().def, 0x258);
+        if (!f->wam->isA(o, 0x86a46881)) return nullptr;
+        const uint8_t* b = static_cast<const uint8_t*>(o);
+        stateType = {};
+        std::memcpy(&stateType, b + 0x28, sizeof stateType);
+        return &stateType;
+    }
+    const sk::TweakSyncType* TweakType() override {
+        const void* o = get<const void*>(wamMove().def, 0x258);
+        if (!f->wam->isA(o, 0x9643ec51)) return nullptr;
+        const uint8_t* b = static_cast<const uint8_t*>(o);
+        tweakType = {get<float>(b, 0xa0), b[0xa4]};
+        return &tweakType;
+    }
+    bool TargetEntity(uint32_t*) override {
+        if (s.object) unhosted("the kick's target entity");
+        return false;
+    }
+    void LocationJoint(sk::TargetLocation&, uint32_t) override { unhosted("a target sub-location"); }
+    // 0x29b9ef0: the state's anim event handlers; the host delivers the kick clip's events itself (Ported).
+    void AddEventHandler(uint32_t, uint32_t, uint32_t) override {}
+    void CushionerEnsure() override {}  // the CeilingCushioner (not hosted: CeilingCushion answers no change)
+    bool PrevStateIs() override { return false; }  // the host has no HeroStateWebRushToMelee
+    uint32_t TargetKey() override { unhosted("the kick's target key"); }
+    void TargetNotify(uint32_t, uint32_t, uint32_t) override { unhosted("0xbe0df0 to the kick's target"); }
+    void TargetMeleeStart(uint32_t, uint32_t) override { unhosted("0xfc2650 on the kick's target"); }
+    void ArmDodgeToWall() override { f->armDodgeToWall(); }
+    void VerticalAcquire(uint32_t, uint32_t) override {}  // [cache+0x228]: not hosted (VerticalOffset answers 0)
+    void EnterNotify(uint32_t) override {}                 // [cache+0xa8] vf10: the hero's state-flag listener
+    void MoverSetF5c8(float a, float b, float c) override {  // Mover_SetF5c8 0x3514e50: radians
+        constexpr float kDegToRad = 0.017453292f;
+        const float r[3] = {a * kDegToRad, b * kDegToRad, c * kDegToRad};
+        std::memcpy(f->moverBytes + 0x5c8, r, sizeof r);
+    }
+    void SetMoverFlags(uint32_t bits) override {
+        uint32_t v;
+        std::memcpy(&v, f->moverBytes + 0x77c, 4);
+        v |= bits;
+        std::memcpy(f->moverBytes + 0x77c, &v, 4);
+    }
+    // 0x10bb290([cache+0xf0], config 4): HeroMoverManager +0xe50..+0xe64 and +0xe9f; their reader is not hosted.
+    void MeleeConfig() override {}
+    void MeleeActive() override {}  // HeroMoverManager +0xf30 = 1 (no reader hosted)
+    void TargetLock(uint32_t, bool) override {}  // the character controller's target lock (no character collision)
+    void ActorFlags(uint32_t) override {}        // CVCMoveData +0xa0 (no character controller on the host)
+    void ActorRange(float) override {}           // CVCCollData +0x1bc
+    void AnimEnter() override { f->graph->Restart(0); }  // anim +0x74 bits (no word on the host graph), 0x28cb150
+    void UserRequest(uint32_t hash) override {  // 0xfbb0a0: kCombatLocation and user +0x124
+        f->graph->SetTag(0x3b8958d4, hash);
+        std::memcpy(reinterpret_cast<uint8_t*>(&f->wam->user()) + 0x124, &hash, 4);
+    }
+    void UserTarget(const Vec3& heading, uint32_t move, bool noStance) override {
+        f->wam->userAttack(*f->graph, 0, reinterpret_cast<const uint8_t*>(&heading), move, noStance);
+    }
+    float MeleePredict(float, Vec3*) override { unhosted("the melee component's prediction (vf27)"); }
+    void SetAnimTag(uint32_t name, uint32_t v) override { f->graph->SetTag(name, v); }
+    void SetAnimFloat(uint32_t name, float v) override { f->graph->SetVar(name, v); }
+    int32_t AnimRequest(uint32_t cls, float blend) override {
+        requested = true;
+        return int32_t(f->graph->Request(cls, blend));
+    }
+    void AnimRequestFailed(int32_t res) override {
+        throw std::runtime_error("HostSwingKick: the hero graph refused the kick class (" + std::to_string(res) + ")");
+    }
+    void AnimRateCap(float v) override { f->graph->SetLayerTime(0, v); }  // 0x28ce660(anim, v, 0)
+    Vec3 ClipRootTotal() override { return tun->root.back(); }        // 0x28cbcf0: the clip's whole root delta
+    void RootCompRemove() override {}
+    // The root component (0xb87e080): the host answers its motion from the clip (RootMotion, RootPoseT).
+    uint32_t RootCompAdd(const sk::RootCompDesc& d) override {
+        if (d.hasTarget) unhosted("the root component with a target (SyncedAnimManagerGame)");
+        return kCompHandle;
+    }
+    void RootCompAction(uint32_t) override {}
+    void UserRootComp() override {}
+    void RootCompClock(uint32_t) override {}
+    void ConfigBegin() override {}
+    void FillWindow(msm2::state::TransitionWindow& w) override {
+        const msm2::animgraph::Instance* c = f->graph->Current(0);
+        if (!c || c->cls->hash() != s.animClass) throw std::logic_error("HostSwingKick: the kick class is not playing");
+        msm2::state::TransitionWindowClip clip{clipRange(0x3bff28c9), clipRange(0x74afcc3f), clipRange(0xcfa2c928),
+                                               clipRange(0x07eff416), c->duration, {}};
+        for (const auto& e : f->graph->EventsOf(*c, 0xad5d536a)) {  // AllowHeroTransitionEvent
+            const auto* mask = e.ev->Field(0x6b90827d);
+            if (!mask) throw std::logic_error("HostSwingKick: AllowHeroTransitionEvent without AllowedTransitions");
+            clip.events.push_back({*mask, e.time});
+        }
+        msm2::state::TransitionWindowFill(w, &clip, false);
+    }
+    float clipRange(uint32_t key) {
+        const msm2::animgraph::Instance* c = f->graph->Current(0);
+        const auto e = f->graph->FirstEvent(*c, key);
+        return e ? e->time : -1.0f;
+    }
+    float ConfigFloat(uint32_t key) override { return clipRange(key); }
+    void RootCompWindow(float* start, float* end) override {
+        *start = warpStart;
+        *end = warpEnd;
+    }
+    bool ClipOffset(float t, Vec3* p) override {  // 0x28da300's 'sync' joint at t (+0x30): the clip's sync track
+        *p = syncAt(t);
+        return true;
+    }
+    void TargetHold(float) override { unhosted("0x1248fc0 (a target hold)"); }
+    sk::MoveAnim anim{};
+    sk::MoveAction action{};
+    sk::MeleeStateType stateType{};
+    sk::TweakSyncType tweakType{};
+    template <class T> static T get(const void* p, size_t off) {
+        T v;
+        std::memcpy(&v, static_cast<const uint8_t*>(p) + off, sizeof v);
+        return v;
+    }
     uint32_t AnimTag(uint32_t name) override {
         if (name != 0x7e41973b) throw std::logic_error("HostSwingKick: unexpected anim tag");
         return tun->tag;
@@ -298,10 +463,12 @@ struct HostSwingKick::Impl final : sk::Engine {
     void VerticalRelease() override {}
     void AirClip() override { throw std::logic_error("HostSwingKick: air clip (f56c 4 warp end)"); }
     void LandClip() override { throw std::logic_error("HostSwingKick: land clip (f56c 4 warp end)"); }
-    // HeroStateMeleeBase::vf13 0x12474f0: clears +0x454 bit 7 (the only state byte it changed in the recordings).
+    // HeroStateMeleeBase::vf13 0x12474f0: clears +0x454 bit 7 (the only state byte it changed in the recordings) and
+    // ends the move ([cache+0x178] 0x10b81f0).
     void BaseExit() override {
         s.f454 &= 0x7f;
         f->web->MeleeExit();
+        f->endMove();
     }
     void ExitAnim() override { playRate = 1.0f; }
     void ReleaseCushion() override {}
@@ -328,23 +495,33 @@ struct HostSwingKick::Impl final : sk::Engine {
 HostSwingKick::HostSwingKick(const std::string& tuningPath) : m_(std::make_unique<Impl>(loadKickTuning(tuningPath))) {}
 HostSwingKick::~HostSwingKick() = default;
 
-void HostSwingKick::begin(const KickFrame& f, World& w) {
+// The kick's start: TweakSyncLocal's reset vf10 0x1256200 and OnEnter vf11 0x1256340 on the request (with vf22..vf29,
+// Begin vf27 among them) at clip time 0.
+void HostSwingKick::start(const KickFrame& f, World& w) {
     Impl& m = *m_;
     if (m.live) throw std::logic_error("HostSwingKick::begin while a kick is active");
     m.frame(f, w);
-    uint8_t* st = reinterpret_cast<uint8_t*>(&m.s);
-    for (size_t i = 0; i < sizeof m.s; ++i)
-        if (m.tun->fresh[i]) st[i] = m.tun->state[i];
-    if (m.s.mode != 2 || m.s.object != 0) throw std::logic_error("HostSwingKick: snapshot is not a no-target kick");
-    // HTM vf45 0x1108c30 requests TweakSync with the move's direction (+0x14), else the stick when HTM +0x7d4 > 0.01,
-    // else the facing (HTM +0x700, the hero's forward); the melee base OnEnter 0x1247170 stores it as the heading.
-    // STAND-IN: the move's direction is 0 (the stick-or-facing pick gives every recorded kick's heading).
-    m.s.heading = f.stickMag > 0.01f ? f.stick : row(f.hero, 2);
     m.time = m.prevTime = 0.0f;
     m.playRate = 1.0f;
+    m.requested = false;
     m.live = true;
     f.web->MeleeEnter();
-    sk::Begin(m.s, m);
+}
+
+void HostSwingKick::begin(const KickFrame& f, World& w, const msm2::state::MeleeData& d) {
+    Impl& m = *m_;
+    start(f, w);
+    m.data = &d;
+    sk::Reset(m.s, m);
+    sk::Enter(m.s, d, kEnterGlobals, m);
+    m.data = nullptr;
+}
+
+void HostSwingKick::beginRecorded(const KickFrame& f, World& w, std::span<const uint8_t> state) {
+    if (state.size() < sizeof(sk::TweakSync)) throw std::logic_error("HostSwingKick::beginRecorded: short state");
+    start(f, w);
+    m_->requested = true;
+    std::memcpy(&m_->s, state.data(), sizeof(sk::TweakSync));
 }
 
 KickMotion HostSwingKick::step(const KickFrame& f, World& w) {
@@ -379,11 +556,7 @@ bool HostSwingKick::active() const { return m_->live; }
 bool HostSwingKick::damageWindow() const { return m_->time >= m_->tun->damageStart && m_->time < m_->tun->damageEnd; }
 float HostSwingKick::clipTime() const { return m_->time; }
 float HostSwingKick::rate() const { return m_->playRate; }
-uint32_t HostSwingKick::animClass() const {
-    uint32_t c;
-    std::memcpy(&c, m_->tun->state + 0x150, 4);
-    return c;
-}
+uint32_t HostSwingKick::animClass() const { return m_->s.animClass; }
 const sk::TweakSync& HostSwingKick::state() const { return m_->s; }
 sk::TweakSync& HostSwingKick::state() { return m_->s; }
 const KickTuning& HostSwingKick::tuning() const { return *m_->tun; }

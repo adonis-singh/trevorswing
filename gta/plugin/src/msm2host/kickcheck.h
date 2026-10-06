@@ -5,16 +5,15 @@
 // The driver's words are the no-target swing kick's: TweakSyncLocal's reset vf10 0x125c0b0 and OnEnter vf11 0x125c0c0
 // with vf19 0x124a6f0 / vf22 0x125c250 over the SwingKick move (spiderman_default.wam.nodegraph: HeroStateType
 // WAMHeroStateType_TweakSync with SpeedControls only, so UseLandingState and the base flags +0x2b / +0x2f unset; move
-// +0xd0 0x20800, so no web handle +0x184 (bit 10) and +0x188 0 (bit 8); no outro driver). The WAM attack picker
-// [cache+0x208] is held as constructed (0xfc6590): the host starts the kick without WAM's move start 0xfca200 (its
-// windup and kick picks are AirHooks::meleeWindup / meleeHeld), so its move +0x68 is 0 and the windows skip the attack
-// query 0xfc7740 (in MSM2 +0x68 is the SwingKick move and 0xfc7740 walks the WAM graph: not ported).
-// Not hosted, named: the AnimImpactEventManager (the kick hits nothing: no impact), HitPause (+0x60 0: nothing hit),
-// the melee manager [cache+0x178]'s notifications 0x10b85f0 / 0x10b8180, the slow-motion controller [cache+0xb0]
-// channel 4 (0x10b7f30: none started without a hit), CustomJumpAnim 0xb1f3fb0 (absent: jump type 0, HeroStateBaseLocal
-// vf16 0x119f390; flags 0xa0, vf17 0x119f3a0). The graph tag kCombatLocation (0x3b8958d4, which the air window's fall
-// tests against kCombatLocationGround) is not recorded during kicks: the check throws where the fall's outcome
-// depends on it (TransitionFall forced or not within 0.07 m of the ground).
+// +0xd0 0x20800, so no web handle +0x184 (bit 10) and +0x188 0 (bit 8); no outro driver). The WAM attack picker is the
+// hero's (HostWam), whose move +0x68 is the kick's; the windows run the combat query 0xfc7740 and TM +0x168 on its
+// buffer (MeleeGroundWindow / MeleeAirWindow, shared with HeroStateMeleeAirLocal's CheckTransitions in the air driver)
+// and TM +0xc8 after a combat hit (KickHost::airRoll). The AnimImpactEventManager is HostWam's.
+// Not hosted, named: HitPause (+0x60 0: nothing hit), the slow-motion controller [cache+0xb0] channel 4 (0x10b7f30:
+// none started without a hit), CustomJumpAnim 0xb1f3fb0 (absent: jump type 0, HeroStateBaseLocal vf16 0x119f390; flags
+// 0xa0, vf17 0x119f3a0). The graph tag kCombatLocation (0x3b8958d4, which the air window's fall tests against
+// kCombatLocationGround) is not recorded during kicks: the check throws where the fall's outcome depends on it
+// (TransitionFall forced or not within 0.07 m of the ground).
 #pragma once
 #include <cstdint>
 
@@ -25,6 +24,7 @@
 #include "msm2/state_run.h"
 #include "msm2/wam_picker.h"
 #include "traversal.h"
+#include "wam.h"
 
 namespace msm2host {
 
@@ -59,11 +59,24 @@ public:
     virtual bool groundPerch() = 0;                                    // TM +0x6d0(0)
     virtual bool aimIdle(uint32_t anim) = 0;                           // TM +0x298(anim, 0)
     virtual bool airMelee() = 0;                                       // TM +0x170(0.2) 0x1108b50
+    // TM +0xc8 0x11048d0(window, 0, flags) from a melee air window (the dodge button after a combat hit).
+    virtual bool airRoll(float window, uint32_t flags) = 0;
+    // TM +0x168 0x1108c30 on the combat query's buffer (the windows' 0xfc7740 hit).
+    virtual bool melee(const msm2::state::WamAttack& q) = 0;
+    virtual HostWam& wam() = 0;                                        // the hero's WAM components
     virtual bool airWebZip(uint32_t f04) = 0;                          // TM +0x3e0(0x20, f04, 0)
     virtual bool airPerch() = 0;                                       // TM +0x6d0(0)
     virtual bool airJump(float window, const msm2::state::SwingJumpData& d) = 0;  // TM +0xe0(window, .., 0x800, &d)
     virtual bool airSwing(const msm2::state::SwingRequest& r) = 0;     // TM +0x3b8 TransitionSwing(&r)
 };
+
+// The anim transition windows of a melee driver over the host's states: 0x11a0420 (ground) and 0x119fb80 (air). The
+// kick's TweakSyncLocal and HeroStateMeleeAirLocal answer the same: vf16 0x119f390 jump type 0, vf17 0x119f3a0 flags
+// 0xa0, 0x124bba0 a melee driver. f's clip is the driver's layer-0 clip.
+bool MeleeGroundWindow(const KickCheckFrame& f, KickHost& h, const msm2::state::TransitionWindow& w, uint32_t mask,
+                       const msm2::state::AnimTransitionRequest* q);
+bool MeleeAirWindow(const KickCheckFrame& f, KickHost& h, const msm2::state::TransitionWindow& w, uint32_t mask,
+                    const msm2::state::AnimTransitionRequest* q);
 
 class HostKickCheck {
 public:
@@ -71,11 +84,9 @@ public:
     void enter(const Mat4& hero);
     // 0x1249e80 on the kick state's window and words: true when a transition was requested.
     bool check(const KickCheckFrame& f, msm2::swingkick::TweakSync& s, uint32_t moveFlags, KickHost& h);
-    const msm2::state::WamPicker& picker() const { return picker_; }
 
 private:
     msm2::state::MeleeDriver d_{};
-    msm2::state::WamPicker picker_{};
 };
 
 }  // namespace msm2host

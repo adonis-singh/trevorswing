@@ -260,7 +260,8 @@ void HostKickWeb::frame(const Mat4& hero, uint32_t clock) {
     m_->clock = clock;
 }
 
-void HostKickWeb::wamAim(const Vec3& actor) { hu::AimPoint(m_->hunter, actor, 1.0f, -1.0f, *m_); }
+msm2::hunter::Hunter& HostKickWeb::hunterRef() { return m_->hunter; }
+msm2::hunter::HunterEngine& HostKickWeb::hunterEngine() { return *m_; }
 void HostKickWeb::AimPoint(const Vec3& p, float cone, float time) { hu::AimPoint(m_->hunter, p, cone, time, *m_); }
 void HostKickWeb::HuntReset() { hu::Reset(m_->hunter); }
 bool HostKickWeb::HuntResult(Vec3* p) {

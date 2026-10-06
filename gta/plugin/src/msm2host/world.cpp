@@ -9,6 +9,7 @@
 #include <stdexcept>
 
 #include "coords.h"
+#include "crossgame.h"
 #include "engine_world.h"
 #include "mxcsr.h"
 #include "natives.h"
@@ -503,6 +504,67 @@ Vec3 GtaWorld::entityVelocity(int entity) {
     for (size_t i = 0; i < vehEntities_.size(); ++i)
         if (vehEntities_[i] == entity) return vehVel_[i];
     throw std::runtime_error("entity " + std::to_string(entity) + " has no volume this frame");
+}
+
+void GtaWorld::peds(Vec3 center, float radius, std::vector<WorldPed>& out) {
+    out.clear();
+    const Ped player = PLAYER::PLAYER_PED_ID();
+    const float dt = MISC::GET_FRAME_TIME();
+    int arr[1024];
+    const int cnt = shv::worldGetAllPeds(arr, 1024);
+    std::unordered_map<int, float> ground;
+    for (int i = 0; i < cnt; ++i) {
+        const Ped e = arr[i];
+        if (e == player) continue;
+        const GVec gp = g(ENTITY::GET_ENTITY_COORDS(e, true));
+        Vec3 pos = toMsm2(gp);
+        pos.y -= kPedOrigin;  // the feet
+        if (length(pos - center) > radius) continue;
+        WorldPed p;
+        p.entity = e;
+        const Vec3 fwd = normalized(Vec3{m(ENTITY::GET_ENTITY_FORWARD_VECTOR(e)).x, 0.0f, m(ENTITY::GET_ENTITY_FORWARD_VECTOR(e)).z});
+        const Vec3 up{0.0f, 1.0f, 0.0f};
+        const Vec3 right = cross(up, fwd);
+        p.m.r[0] = {right.x, right.y, right.z, 0};
+        p.m.r[1] = {0, 1, 0, 0};
+        p.m.r[2] = {fwd.x, fwd.y, fwd.z, 0};
+        p.m.r[3] = {pos.x, pos.y, pos.z, 1};
+        p.velocity = m(ENTITY::GET_ENTITY_VELOCITY(e));
+        p.dead = PED::IS_PED_DEAD_OR_DYING(e, true);
+        p.ragdoll = PED::IS_PED_RAGDOLL(e);
+        p.inAir = ENTITY::IS_ENTITY_IN_AIR(e);
+        p.aware = PED::IS_PED_IN_COMBAT(e, player);
+        p.heightAbove = std::fmax(0.0f, ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(e) - kPedOrigin);
+        auto it = pedGround_.find(e);
+        float t = it == pedGround_.end() ? 0.0f : it->second;
+        if (p.inAir) t = t < 0.0f ? t - dt : -dt;
+        else t = t > 0.0f ? t + dt : dt;
+        p.groundTime = t;
+        ground[e] = t;
+        // A clear line from the hero's chest to the ped's (the halo's line of sight test), the player and the ped
+        // themselves ignored.
+        const GVec a = toGta(center + Vec3{0.0f, 1.2f, 0.0f}), b = toGta(pos + Vec3{0.0f, 1.2f, 0.0f});
+        const LosHit h = los(a, b, 1 | 16, player);
+        p.visible = !h.any || h.entity == e;
+        out.push_back(p);
+    }
+    pedGround_ = std::move(ground);
+    std::sort(out.begin(), out.end(), [&](const WorldPed& x, const WorldPed& y) {
+        const Vec3 a{x.m.r[3].x, x.m.r[3].y, x.m.r[3].z}, b{y.m.r[3].x, y.m.r[3].y, y.m.r[3].z};
+        return length(a - center) < length(b - center);
+    });
+}
+
+// The hit (MSM2's DamagePacket): GTA's damage of the packet's amount, and for a knockback (level 3 and up) GTA's
+// ragdoll with the hero's momentum into the ped as an impulse (kHeroMass * the hero's velocity, as CrossGame gives the
+// vehicles their jolt), 2 s for a knockdown and up (level 5+), 1 s below.
+void GtaWorld::hitPed(const PedHit& h) {
+    PED::APPLY_DAMAGE_TO_PED(h.entity, int(std::lround(h.amount)), false, 0, 0);
+    if (h.knockback < 3) return;
+    const int ms = h.knockback >= 5 ? 2000 : 1000;
+    PED::SET_PED_TO_RAGDOLL(h.entity, ms, ms, 0, false, false, false);
+    const GVec j = toGta(h.heroVelocity * kHeroMass);
+    ENTITY::APPLY_FORCE_TO_ENTITY(h.entity, 1, j.x, j.y, j.z, 0.0f, 0.0f, 0.0f, 0, false, true, true, false, true);
 }
 
 }  // namespace msm2host

@@ -19,12 +19,17 @@
 // natives.
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
 #include "msm2/abilities_swing_kick.h"
+#include "msm2/animgraph.h"
+#include "msm2/melee_transition.h"
 #include "traversal.h"
+#include "wam.h"
 
 namespace msm2host {
 
@@ -71,6 +76,12 @@ struct KickFrame {
     Vec3 stick;     // HTM +0x760 (world stick direction) after the input update 0x113d250
     float stickMag;  // HTM +0x7d4
     KickWebCalls* web;  // the hero's hunter and web line manager
+    HostWam* wam;       // the hero's WAM components (the move, the melee manager, the WAMUser)
+    msm2::animgraph::Graph* graph;  // the hero graph (the kick class, its tags and the clip's events)
+    uint8_t* moverBytes;            // MoverStandard image (+0x5c8 rates, +0x77c flags the OnEnter writes)
+    std::function<void()> armDodgeToWall;  // [cache+0x258] targeting +0x14ec0.. defaults, +0x1503e = 1 (vf21)
+    std::function<void()> deliverDamage;   // the melee manager's hit 0x10b7ff0 (HostWam::deliverDamage)
+    std::function<void()> endMove;         // the melee manager's move end 0x10b81f0 (HostWam::endMove)
 };
 
 struct KickMotion {
@@ -86,7 +97,10 @@ class HostSwingKick {
 public:
     explicit HostSwingKick(const std::string& tuningPath);
     ~HostSwingKick();
-    void begin(const KickFrame& f, World& w);
+    void begin(const KickFrame& f, World& w, const msm2::state::MeleeData& d);
+    // The kick's start with the OnEnter's result given (a recorded TweakSync image after vf27): the closed-loop host
+    // test of the steps (the OnEnter itself is the port's, checked by swingkick_replay).
+    void beginRecorded(const KickFrame& f, World& w, std::span<const uint8_t> state);
     KickMotion step(const KickFrame& f, World& w);
     void exit(const KickFrame& f, World& w);
     // The TweakSync batch's 0x125af80 after the step: the web line's far end (the hunter's result) into the manager.
@@ -106,6 +120,7 @@ public:
     const KickTuning& tuning() const;
 
 private:
+    void start(const KickFrame& f, World& w);
     struct Impl;
     std::unique_ptr<Impl> m_;
 };

@@ -1,0 +1,183 @@
+// MSM2's WAM combat components on the host (docs/re/wam.md, wam-picker.md, wam-targets.md, wam-user.md,
+// melee-start.md): the hero's WAMGraphAttackPicker [cache+0x208] (port/wam, msm2/wam_picker.h) running Peter's WAM
+// graph snapshot (wam_peter.twam, gta/plugin/tools/wam_graph.py), the WAMGraphSystem move pool, the HeroWAMUser
+// [cache+0x1f0] with its combo tag tracker (port/wamuser), the HeroWAMTargetPicker [cache+0x1e8] (port/wamtarget)
+// over the world's peds, and the HeroMeleeManager [cache+0x178] (port/melee: the move start 0x10b87a0, the hit
+// 0x10b7ff0). Ported calls frame() and update() once per hero frame before the hero states (the components' updates);
+// the states call query() (TM +0x170 0x1108b50 and the anim transition windows' combat queries), start() (the melee
+// states' move start) and deliverDamage() (the hit). The hits a ped took are hits().
+//
+// The MSM2 objects keep their byte layouts. Answers that come from MSM2 systems the host does not have are named
+// where they are given (wam.cpp); calls no recording reached throw.
+#pragma once
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "msm2/anim_impact.h"
+#include "msm2/buttons.h"
+#include "msm2/melee_manager.h"
+#include "msm2/melee_swing_hunter.h"
+#include "msm2/melee_transition.h"
+#include "msm2/animgraph.h"
+#include "msm2/state_melee_air.h"
+#include "msm2/state_melee_land.h"
+#include "msm2/wam_graph.h"
+#include "msm2/wam_picker.h"
+#include "msm2/wam_target.h"
+#include "msm2/wam_user.h"
+#include "traversal.h"
+
+namespace msm2host {
+
+// What the WAM components read from the hero this frame (Ported).
+class WamHero {
+public:
+    virtual ~WamHero() = default;
+    virtual Mat4 matrix() = 0;                              // the actor matrix (feet origin, scale 1)
+    virtual msm2::input::ButtonCache& buttons() = 0;        // HeroButtonCache [cache+0x68] (HostTmInput)
+    virtual float stickAmount() = 0;                        // 0x1136cb0: TM +0x7d4
+    virtual Vec3 stickDirection() = 0;                      // 0x1136c70: TM +0x760
+    // 0x1137d30(TM, 0, -1): TM +0xb60 not before the previous frame: 0.2 ([0x99e7aac]); else max(TM +0x9c, 0.2).
+    virtual float inputWindow() = 0;
+    virtual uint32_t tmFrame() = 0;                         // TM +0xb60
+    virtual float animTime() = 0;                           // 0x28cc750([cache+0x50], 0): layer 0's time
+    virtual uint8_t combatState() = 0;                      // [[cache+0x148]+0x48]: CombatTracker's state
+    virtual bool abilityLocked(uint32_t lock) = 0;          // HeroAbilityLock vf14 0x33cf2b0
+    virtual const uint8_t* mover() = 0;                     // MoverStandard [cache+0xf8] (+0x2bc .. +0x6e0)
+    virtual Vec3 moverVelocity() = 0;                       // GetVelocity 0x350f0e0(mover, 1)
+    virtual bool trackerSprint() = 0;                       // HeroTraversalTracker +0x770 bit 1
+    virtual msm2::hunter::Hunter& hunter() = 0;             // MeleeSwingPointHunter (HostKickWeb)
+    virtual msm2::hunter::HunterEngine& hunterEngine() = 0;
+    virtual bool swingAttachPoint(const Vec3& from) = 0;   // SPH_GetAttachPoint 0xf475b0([cache+0x280], from, ...)
+    virtual uint32_t* rng() = 0;                            // Xorshift128 0x307ec20's state (image 0xc149df8)
+    // The hero graph's anim component (the move start's 0xfbe120 / 0xfc5e30 / 0xfc5a00 and the hit's 0x10b6d60).
+    virtual uint32_t currentAnim() = 0;                     // Handle_Get 0x28d2480(anim comp +0x70)
+    virtual uint32_t probeAnim(uint32_t cls) = 0;           // 0x28ce180(comp, &out, cls, 0): an instance's handle
+    virtual void releaseAnim(uint32_t h) = 0;               // 0x28cc150(comp, h)
+    virtual float animDuration(uint32_t h) = 0;             // the instance's clip +0x400
+    virtual uint32_t animClass(uint32_t h) = 0;             // the instance's class (the registry entry's first word)
+    // EntityConfig_Float 0x3256e90 / _Range 0x3257000 of an instance's clip: its first event of that type, -1 none.
+    virtual float animEvent(uint32_t h, uint32_t hash) = 0;
+    virtual float animParam(uint32_t hash) = 0;             // 0x28d2a10(graph+0x70, &v = 0, hash, 1)
+    // EntityConfig_Begin(hero, an instance's clip asset, 0, 0x7149f2ca): the times of its events of a type, in order.
+    virtual std::vector<float> animEvents(uint32_t h, uint32_t hash) = 0;
+    // 0x28cc1a0(graph, cls): the current instance of the first layer whose current has class cls, null without.
+    virtual const msm2::animgraph::Instance* currentOf(uint32_t cls) = 0;
+    // 0xfb9650's reads (the combat location) and the swing tracker [cache+0x250] calls of the attack tags 0xfbb590.
+    virtual bool macro(uint32_t mask) = 0;                  // HeroMacroState [cache+0xa8] vf+0x60(mask)
+    virtual const uint8_t* beamIdle() = 0;                  // the hero's HeroStateBeamIdle component, null without
+    virtual bool wallGrasp() = 0;                           // the hero's HeroStateWallGrasp component exists
+    virtual void trackerFallMode0() = 0;                    // Tracker_SetFallMode 0xf329f0(tracker, 0, 0, 0)
+    virtual void trackerF146() = 0;                         // 0xf32b40: tracker +0x146 = 1
+    // The hit reaction the hero's own components run (HeroHealth / HitReact on the hero: not hosted, see wam.cpp).
+};
+
+// A hit the melee manager sent a ped (0x69bdc0's packet) this frame.
+struct WamHit {
+    int ped;                          // the GTA ped (World::peds)
+    msm2::melee::DamagePacket packet;
+};
+
+class HostWam {
+public:
+    // twam: Peter's WAM graph snapshot; meleeCfg: his HeroMeleeConfig image (gta/plugin/tools/wam_config.py).
+    HostWam(const std::string& twam, const std::string& meleeCfg, WamHero& hero);
+    ~HostWam();
+    // A new traversal (the hero components' activation): picker, user, tags, target picker, pool and melee manager as
+    // constructed.
+    void reset(double now);
+    // The frame's clocks (0xc10e6f8 the input clock, 0xc10e6e0 the game clock, 0xc10e6e8 dt, 0xc10e6a0 rate 1) and the
+    // peds within reach (World::peds).
+    void frame(double inputNow, double now, float dt, std::vector<WorldPed> peds);
+    // The hero's component updates: HeroWAMUser 0xfbc640 / 0xfbc870 (dt * +0x18) and 0xfbade0, then the attack
+    // picker's 0xfcb280.
+    void update();
+    // 0xfc5590(&q) and 0xfc7740([cache+0x208], &q, 0, 0, 0, 0, 0): true with a move in q.
+    bool query(msm2::state::WamAttack& q);
+    // 0xfbe2c0: the move of a handle, null for a stale or 0 handle.
+    msm2::wam::WamMove* move(uint32_t handle);
+    // 0x10b87a0([cache+0x178], move, flags): the melee manager's move start (the picker's 0xfca200 and the WAMUser's
+    // 0xfba4f0 inside); false when the handle has no move.
+    bool start(uint32_t move, uint32_t flags);
+    // 0x10b7ff0([cache+0x178]): the current move's hit; the peds' packets go to hits().
+    void deliverDamage();
+    // 0x10b81f0([cache+0x178]): the current move ends (the melee states' OnExit); removes the impact component.
+    void endMove();
+    const std::vector<WamHit>& hits() const { return hits_; }
+    void clearHits() { hits_.clear(); }
+    // The move's HeroStateType ([[move+0x90]+0x258] vf+0x8) and its WAMHeroStateType_Air object (vf+0x40).
+    uint32_t stateType(uint32_t move);
+    const msm2::state::MeleeAirStateType* airStateType(uint32_t move);
+    // An object of the graph's defs (the HeroStateType, the damage application) IsA typeHash (vf+0x40).
+    bool isA(const void* object, uint32_t typeHash) const;
+    uint32_t typeOf(const void* object) const;  // vf+0x8: its type hash
+
+    msm2::state::WamPicker& picker() { return *picker_; }
+    msm2::wamuser::HeroWAMUser& user() { return user_; }
+    msm2::melee::MeleeManager& meleeManager() { return mgr_; }
+    msm2::melee::MeleeEnv& meleeEnv();
+    // Actors: 0 none; the hero's handle; a ped's handle and transform (MSM2's [actor] object).
+    uint32_t heroHandle() const;
+    uint64_t actorOf(uint32_t handle) const;
+    int pedOf(uint32_t handle) const;
+    const msm2::wamtarget::Transform* transformOf(uint64_t actor) const;
+    const uint8_t* wamTargetOf(uint64_t actor) const;  // a ped's WAMTarget image (+0x108 / +0x10c flags), null the hero
+    // 0xfbb590(user, target actor, &dir, move, noStance): the attack's graph tags on the hero graph g.
+    void userAttack(msm2::animgraph::Graph& g, uint64_t target, const uint8_t* dir, uint32_t move, bool noStance);
+    // The melee manager's hit window: 0x10b85f0 from window start[1], 0x10b8180 from its end.
+    void hitWindowStart();
+    void hitWindowEnd();
+    // The hero's AnimImpactEventManager (0xae905c0, msm2/anim_impact.h): 0xaf7d50(c, 1); its words as MeleeImpact
+    // (false without); its image (null without).
+    void impactWindow();
+    bool impact(msm2::state::MeleeImpact* out);
+    const uint8_t* impactComponent() const { return impact_ ? impact_->data() : nullptr; }
+
+    struct Engine;
+    struct TargetWorld;
+    struct UserHost;
+    struct Melee;
+    struct Impact;
+
+private:
+    friend struct Engine;
+    friend struct TargetWorld;
+    friend struct UserHost;
+    friend struct Melee;
+    friend struct Impact;
+    struct Actor;
+    Actor* actor(uint32_t handle) const;
+    WamHero& hero_;
+    msm2::wam::Graph graph_;
+    std::vector<uint8_t> meleeCfg_;                  // the HeroMeleeConfig image the context's +0x18 points at
+    msm2::wamtarget::MeleeConfig meleeConfig_{};     // its ranges and input accuracy for the target picker
+    std::unordered_map<const void*, const uint8_t*> typeInfo_;  // def objects -> their type info (base chain)
+    std::unique_ptr<Engine> engine_;
+    std::unique_ptr<TargetWorld> targets_;
+    std::unique_ptr<UserHost> userHost_;
+    std::unique_ptr<Melee> melee_;
+    std::unique_ptr<msm2::wam::Instance> inst_;
+    std::unique_ptr<msm2::wam::WamSystem> sys_;
+    std::unique_ptr<msm2::state::WamPicker> picker_;
+    msm2::wamuser::HeroWAMUser user_{};
+    msm2::wamuser::ComboTagTracker tags_{};
+    msm2::wamuser::SpiderAssault assault_{};
+    std::unique_ptr<msm2::wamtarget::Picker> tpick_;
+    std::vector<uint8_t> finder_;                    // WAMCollisionFinder [picker +0x50] (records +0x50, 8 x 0x1b0)
+    msm2::melee::MeleeManager mgr_{};
+    std::unique_ptr<Impact> impactEnv_;
+    std::unique_ptr<msm2::animimpact::Component> impact_;  // added by a move start's 0x10b6d60, removed by the next
+    uint32_t impactHandle_ = 0, impactSerial_ = 0;
+    std::vector<WamHit> hits_;
+    double now_ = 0, inputNow_ = 0;
+    float dt_ = 0;
+    std::vector<std::unique_ptr<Actor>> actors_;     // [0] the hero, then this frame's peds
+    std::unordered_map<int, uint32_t> pedHandles_;   // a ped keeps its handle while it is listed
+    std::unordered_map<int, msm2::wamuser::ComboTagTracker> pedTags_;  // the peds' WAMComboTagTrackers
+    uint32_t nextHandle_ = 2;
+};
+
+}  // namespace msm2host

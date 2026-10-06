@@ -45,10 +45,6 @@ public:
     // stores at its first spawn).
     void frame(const Mat4& hero, uint32_t clock);
 
-    // STAND-IN for the WAM picker 0xfcb280 (0xfcbf56): AimPoint(Driver_ActorPosition, 1, -1) every frame of its
-    // graph window (0x1056430(.., 0x2221b6d3) / target +0x4c == 2; WAM is not ported). Recorded windows start at
-    // the MeleeAir windup's entry and last 53-75 frames; the host aims while the windup or the kick runs.
-    void wamAim(const Vec3& actor);
     // The TweakSync's calls (KickWebCalls).
     void AimPoint(const Vec3& p, float cone, float time) override;
     void HuntReset() override;
@@ -66,6 +62,9 @@ public:
     bool dying() const;        // a stopped line (state 2) waits for its Die
 
     const msm2::hunter::Hunter& hunter() const;
+    // The hunter and its engine for the WAM picker's aim (0xfcb280: AimPoint at the hero while melee is held).
+    msm2::hunter::Hunter& hunterRef();
+    msm2::hunter::HunterEngine& hunterEngine();
     const msm2::webline::WebLineEventManager& manager() const;
     std::vector<const msm2::webline::WebShooterLine*> lineList() const;  // the live lines
 

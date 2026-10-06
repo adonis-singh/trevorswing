@@ -31,6 +31,7 @@
 #include "msm2/state_fall.h"
 #include "msm2/state_fall_enter.h"
 #include "msm2/state_ground_jump.h"
+#include "msm2/melee_transition.h"
 #include "msm2/state_melee_air.h"
 #include "msm2/state_landing.h"
 #include "msm2/state_wall_attach_jump.h"
@@ -38,6 +39,7 @@
 #include "msm2/tracker_fall.h"
 #include "airtrick.h"
 #include "dodge.h"
+#include "kickcheck.h"
 #include "dismount.h"
 #include "fallproc.h"
 #include "overledge.h"
@@ -142,6 +144,16 @@ std::unique_ptr<AirTuning> loadAirTuning(const std::string& path);
 msm2::state::FallRequest airDiveFallRequest(const msm2::abilities::AirDiveFall& x);
 
 class AirHooks;
+class HostWam;
+
+// The state HTM +0x168 0x1108c30 requested for a WAM move (TM +0x170's query, or an anim transition window's combat
+// query): HeroStateMeleeAir with its data, or HeroStateMeleeTweakSync (the swing kick) with its melee data.
+struct MeleeRequest {
+    bool air = false;
+    msm2::state::MeleeAirData airData{};
+    msm2::state::MeleeData data{};
+    uint32_t move = 0;  // the move handle (data +0x9c / +0x2f)
+};
 class HostAim;
 class HostHunter;
 class HostStickLock;
@@ -234,10 +246,22 @@ public:
     // HTM +0x2b0 TransitionLedgeGrab 0x1110150(flags, actor); true when it requested HeroStateScaledAnimToLedge or the
     // mount it calls requested HeroStateSprintMount.
     virtual bool ledgeGrab(uint32_t flags) = 0;
-    // STAND-IN for the WAM attack picker ([[tm+0x658]+0x208] 0xfc7740) in HTM +0x170 0x1108b50: true when it would
-    // pick the swing kick's windup HeroStateMeleeAir (HTM +0x168 0x1108c30).
-    virtual bool meleeWindup() = 0;
-    virtual bool meleeHeld() = 0;
+    // HTM +0x170 0x1108b50: the WAM attack query (HostWam) and HTM +0x168 0x1108c30 on its move; true when that
+    // requested HeroStateMeleeAir or HeroStateMeleeTweakSync (meleeRequest()).
+    virtual bool meleeAttack() = 0;
+    // HTM +0x168 0x1108c30 on an anim transition window's combat query buffer.
+    virtual bool meleeTransition(const msm2::state::WamAttack& q) = 0;
+    virtual const MeleeRequest& meleeRequest() = 0;
+    virtual HostWam& wam() = 0;  // the hero's WAM components
+    // HeroStateMeleeAirLocal's anim transition windows (0x11a0420 on the ground, 0x119fb80 in the air), its vf28 TM
+    // +0x68 TransitionIdle(0, 0, 0, 0, -1, null, 1, ...) and TM +0x2a8(0, 4, 0, 0, 0.2): the requests the kick's
+    // CheckTransitions makes too (Ported's KickHost), entered after the air driver's exit (Result::MeleeExit).
+    virtual bool meleeWindow(bool ground, const KickCheckFrame& f, const msm2::state::TransitionWindow& w, uint32_t mask,
+                             const msm2::state::AnimTransitionRequest& q) = 0;
+    virtual bool meleeIdle() = 0;
+    virtual bool meleeGroundJump() = 0;
+    // The requested state's driver class for the air driver's OnExit (swing and web zip matter to it; 0 the others).
+    virtual uint32_t meleeExitClass() = 0;
     // HTM +0xd0 TransitionDodgeToWall 0x11050c0 (the dodges' vf12): true when HeroStateDodgeToWall was requested.
     virtual bool dodgeToWall() = 0;
     // HTM +0x678 0x112cac0, the dodges' wall grasp (their vf33): the state it requested.
@@ -362,7 +386,7 @@ class AirDriver {
 public:
     enum class Result {
         None, Swing, Land, Zip, Glide, PointLaunch, LedgeCrest, WallRun, WallCrawl, Perch, SwingKick, SprintMount,
-        LedgeGrab, DodgeToWall
+        LedgeGrab, DodgeToWall, MeleeExit
     };
     // The dodge state the driver runs: HeroStateTraversalDodge, HeroStateAirDodge or HeroStateJumpDodge.
     enum class Dodge : uint8_t { None, Traversal, Air, Jump };
@@ -410,11 +434,12 @@ public:
                                                     const msm2::state::SwingJumpData& d);
     std::optional<msm2::state::SwingStartData> transitionSwing(const AirFrame& f, AirHooks& hooks,
                                                                const msm2::state::SwingRequest& r);
-    // TM +0x170's pick of the air melee move (AirHooks::meleeWindup) as HTM +0x168 0x1108c30 requests it: the
-    // HeroStateMeleeAir data of kComboAir1 (MeleeAirRequest); false when 0x1108c30 declines.
-    bool windupRequest(const AirFrame& f);
-    // HeroStateMeleeAir from the last windupRequest: OnEnter 0x12444a0 around HeroStateJumpLocal_OnEnter.
-    void enterWindup(const AirFrame& f);
+    // HeroStateMeleeAir on AirHooks::meleeRequest(): OnEnter 0x12444a0 around HeroStateJumpLocal_OnEnter, the
+    // processor's OnEnter 0x1242f30 with the melee manager's move start (HostWam::start).
+    void enterWindup(const AirFrame& f, AirHooks& hooks);
+    // TM +0x170 or a window's TM +0x168 took a WAM move in a jump state: HeroStateMeleeAir (enterWindup) or the swing
+    // kick (Result::SwingKick, the driver left).
+    Result meleeTaken(const AirFrame& f, AirHooks& hooks);
     // A state change the driver does not see (swing, zip, launch pull): TransitionManager +0xa0.
     void stateChanged(double now);
     // Resets the TransitionManager (host mode entry).
@@ -473,7 +498,8 @@ private:
     // HeroStateAirTrick2Local OnExit 0x12c3ee0's tail.
     void exitTrick(const AirFrame& f);
     Result checkTrick(const AirFrame& f, AirHooks& hooks);
-    Result checkWindup(const AirFrame& f, AirHooks& hooks);
+    // HeroStateMeleeAirLocal CheckTransitions 0x1244950 (vf26 0x1245de0, vf28 0x1245e80, vf27 JumpVf27, vf29 0x1245d90).
+    Result checkMeleeAir(const AirFrame& f, AirHooks& hooks);
     msm2::state::OverLedgeTail& overLedgeTail() { return *reinterpret_cast<msm2::state::OverLedgeTail*>(drv_ + 0x3a0); }
     msm2::state::OverLedgeLine& overLedgeLine() { return *reinterpret_cast<msm2::state::OverLedgeLine*>(proc_ + 0x498); }
     // The jump processor's vf35 0x12dddb0 with its class's vf36 (OverLedge 0x12f3170 in JumpOverLedge and the top
@@ -524,7 +550,8 @@ private:
     uint8_t* camMgr_ = nullptr;
     msm2::ledge::RefLookup* ledges_ = nullptr;  // enterOverLedge's, for the OverLedge far end
     bool windup_ = false;
-    std::optional<msm2::state::MeleeAirData> windupData_;  // windupRequest's, consumed by enterWindup
+    msm2::state::MeleeAirStateType meleeType_{};  // the MeleeAir move's WAMHeroStateType_Air
+    uint32_t meleeAnimFlags_ = 0;  // anim +0x74 as HeroStateMeleeAir's processor OnEnter writes it (no reader hosted)
     Dodge dodge_ = Dodge::None;
     // The dodge's request (DodgeStateRequest bytes), kept for the processor's exit tests.
     alignas(16) uint8_t dodgeRequest_[0xc4] = {};

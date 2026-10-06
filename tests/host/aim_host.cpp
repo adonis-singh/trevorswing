@@ -131,7 +131,9 @@ void scenario(const char* name, bool sling, const char* tuning, const char* grap
   std::fflush(stdout);
 }
 
-// X held in the air from frame 5: HostAirDriver's melee windup plays its graph class on a baked clip.
+// X pressed in the air from frame 5 and held 23 frames (testset/swing_kick's 45 at 60 Hz): the WAM picker's air tap
+// (combo_air_1) takes HeroStateMeleeAir, whose class plays on a baked clip. There is no swing point over the floor, so
+// the hold takes no swing kick (kick_host has the kicks).
 void meleeAir(const char* tuning, const char* graph) {
   Floor floor;
   GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
@@ -144,31 +146,28 @@ void meleeAir(const char* tuning, const char* graph) {
   float windupTime = 0.0f;
   for (int f = 0; f < 120; ++f) {
     Pad pad;
-    if (f >= 5) pad.buttons = Pad::X;
+    if (f >= 5 && f < 28) pad.buttons = Pad::X;
     const Output out = traversal->step(1.0f / 30.0f, 1.0 / 30.0, pad, observed, floor);
     observed = {out.pos, out.vel};
+    if (last == "melee_air" && out.state != last) {
+      // MeleeAir OnEnter sets layer 0's rate to 1 after JumpOnEnter's 0.001: the clip plays.
+      if (!(windupTime > 0.1f)) fail("melee_air", f, "melee air clip held: " + std::to_string(windupTime));
+      std::printf("melee_air: %s %s@%d; class %08x played to %.3f s\n", sequence.c_str(), out.state, f, windup,
+                  windupTime);
+      return;
+    }
     if (last != out.state) {
       last = out.state;
       sequence += (sequence.empty() ? "" : " ") + last + "@" + std::to_string(f);
     }
     if (out.cancelled) fail("melee_air", f, "cancelled: " + sequence);
-    if (last == "melee_air" || last == "swing_kick") {
-      const uint32_t cls = anim.heroGraph().Current(0)->cls->hash();
+    if (last == "melee_air") {
       if (anim.current().clips[0].empty()) fail("melee_air", f, "no baked clip");
-      if (last == "melee_air") windup = cls, windupTime = anim.heroGraph().LayerTime(0);
-      // The kick's class is the melee OnEnter's request (TweakSync +0x150, SwingKick), on the graph from its first
-      // frame; the windup's clip does not stay held through the kick.
-      else if (cls != 0x932e8f5du) fail("melee_air", f, "swing kick without its graph class: " + sequence);
-      // MeleeAir OnEnter sets layer 0's rate to 1 after JumpOnEnter's 0.001: the windup clip plays.
-      else if (!(windupTime > 0.1f)) fail("melee_air", f, "windup clip held: " + std::to_string(windupTime));
-      else {
-        std::printf("melee_air: %s; class %08x played to %.3f s, kick class %08x\n", sequence.c_str(), windup,
-                    windupTime, cls);
-        return;
-      }
+      windup = anim.heroGraph().Current(0)->cls->hash();
+      windupTime = anim.heroGraph().LayerTime(0);
     }
   }
-  fail("melee_air", -1, "no melee windup and swing kick: " + sequence);
+  fail("melee_air", -1, "no melee air: " + sequence);
 }
 
 // The graph's Aim_Horizontal as its root 1-D blend holds it after the clock: children A (+0x34) and B (+0x35) and B's

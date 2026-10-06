@@ -7,6 +7,7 @@
 #include <cstring>
 #include <optional>
 #include <stdexcept>
+#include <unordered_map>
 #include <vector>
 
 #include "aim.h"
@@ -40,6 +41,8 @@
 #include "msm2/launch_tracker.h"
 #include "msm2/mover_history.h"
 #include "msm2/state.h"
+#include "msm2/melee_transition.h"
+#include "msm2/state_air_onexit.h"
 #include "msm2/state_enter.h"
 #include "msm2/state_jump_down.h"
 #include "msm2/state_perch_jump.h"
@@ -74,6 +77,7 @@
 #include "beam.h"
 #include "wallrun.h"
 #include "webropes.h"
+#include "wam.h"
 #include "wings.h"
 #include "zip.h"
 
@@ -91,6 +95,16 @@ constexpr Vec3 kUp{0, 1, 0};
 // ped origin reads 1.00-1.08 m above it (part8c corners_turns_perch 336-397).
 constexpr float kHandBackGround = 0.3f;
 // Input actions (HeroButtonCache hashes).
+// The WAM peds' radius: the air melee's reach (HeroEnemyHalo's query: the largest range * 1.415 + 3, the swing kick's
+// 9 m range -> 15.7 m) rounded up.
+constexpr float kWamPedRadius = 16.0f;
+constexpr float kTmDefaultWindow = 0.2f;  // .data 0x99e7aac
+// 0x107ddc0([cache+0x80]) +0x780: gravity, jump gravity and the fall speed cap TransitionMelee's MeleeAir data keeps
+// (dev/airmelee-sk, dev/wammelee-2).
+constexpr float kMeleeKeepConfig[3] = {20.0f, 2.0f, 1.0f};
+// The transition data type ids (.data, registered at start): HeroStateMeleeAir's 0xfbd02607 (global 0xb23ae1c, as
+// dev/airmelee-sk's requests carry it); the other states' data ids are unread by the host's OnEnters.
+constexpr msm2::state::MeleeTransitionGlobals kMeleeGlobals{0, 0, 0, 0, 0, 0, 0, 0, 0, 0xfbd02607};
 constexpr uint32_t kActSwing = 0x0cd07a28, kActJump = 0xd69724b0, kActDash = 0x775e96e1, kActSprint = 0x83646ce7;
 
 Vec3 xyz(const Vec4& v) { return {v.x, v.y, v.z}; }
@@ -319,6 +333,11 @@ public:
         msm2::abilitylock::MovesMask(anim.heroMoveAbilities(), moveMask);
         msm2::abilitylock::ApplyMoves(lock_, moveMask);
         jumpEnv_.o = this;
+        wamHero_.o = this;
+        {
+            const std::string tdir = kickPath.substr(0, kickPath.find_last_of("/\\") + 1);
+            wam_ = std::make_unique<HostWam>(tdir + "wam_peter.twam", tdir + "wam_meleecfg.bin", wamHero_);
+        }
         swingEngine_.o = this;
         kickWebWorld_.o = this;
         stateLines_.o = this;
@@ -626,6 +645,8 @@ public:
         moverDt_ = 0.0f;
         hunter_.reset();
         kickWeb_.reset();
+        wam_->reset(now_);
+        meleeReq_ = {};
         dropoff_.reset(xf_);
         air_.reset();
         dodge_.reset();
@@ -677,7 +698,6 @@ public:
                                                          *ledges_, moverHeight, anim_);
         ledgeVault_ = std::make_unique<HostLedgeVault>(*ledges_, anim_);
         vaultNext_ = VaultNext::None;
-        meleeHold_ = -1;
         st::TmSet<float>(tm(), 0xa8c, 1e30f);  // seconds since the last TransitionGroundJump: none
         runMomentum_ = {0.0f, 0.0f, 0.0f};
     }
@@ -702,7 +722,6 @@ public:
         }
         pad_ = pad;
         hostGround_ = obs.hostGround;
-        meleeHold_ = !(pad.buttons & Pad::X) ? -1.0f : meleeHold_ < 0 ? 0.0f : meleeHold_ + dt;
         kickStart_ = false;
         grounded_ = false;
         disp_ = {};
@@ -739,10 +758,14 @@ public:
             input_->consume(kActJump, 0.0f, 0, false);
             seedConsume_ = false;
         }
-        // STAND-IN (HostKickWeb::wamAim): the WAM picker's hunter aim at the actor, before the state machine.
-        prevFramePos_ = pos_;
-        wamAimed_ = kickWebWindow();
-        if (wamAimed_) kickWeb_.wamAim(pos_);
+        // The hero's WAM components before the state machine (HeroWAMUser's updates, the attack picker 0xfcb280 with
+        // its hunter aim): the peds within the air melee's reach (HeroEnemyHalo's radius bound).
+        if (!entry) {
+            std::vector<WorldPed> peds;
+            world.peds(pos_, kWamPedRadius, peds);
+            wam_->frame(inputNow_, now_, dt_, std::move(peds));
+            wam_->update();
+        }
         if (!entry) {
             tmInput();
             attitude_.phaseA(dt_, attitudeInputs());
@@ -1461,6 +1484,10 @@ private:
             kickEnter();
             return;
         }
+        if (r == AirDriver::Result::MeleeExit) {
+            meleeNext();
+            return;
+        }
         if (r == AirDriver::Result::SprintMount) {
             sprintMountEnter();
             return;
@@ -1605,9 +1632,138 @@ private:
         grabExit_ = exits.exit;
         return true;
     }
-    // The recorded no-target windups start 3 or 4 frames (0.05..0.067 s) after the melee press.
-    bool meleeWindup() override { return meleeHold_ >= 0.045f; }
-    bool meleeHeld() override { return meleeHold_ >= 0; }
+    // HTM +0x170 0x1108b50 (TM +0x7c0 bit 3 gates; TM +0xb60 / +0xb74 = the frame), the WAM attack query and HTM
+    // +0x168 0x1108c30 on its move.
+    bool meleeAttack() override {
+        struct Env final : st::MeleeAttackEnv {
+            Ported& o;
+            explicit Env(Ported& p) : o(p) {}
+            bool Busy() override { return false; }  // 0xf1f570([cache+0x2d8]): no such component on the host hero
+            bool Query(st::WamAttack& q) override { return o.wam_->query(q); }
+            bool Move(const st::WamAttack& q) override { return o.wam_->move(q.move) != nullptr; }
+            bool Melee(const st::WamAttack& q) override { return o.meleeTransition(q); }
+        } env(*this);
+        uint32_t b60 = st::TmGet<uint32_t>(tm(), 0xb60), b74 = st::TmGet<uint32_t>(tm(), 0xb74);
+        const bool r = st::TmMeleeAttack(st::TmGet<uint32_t>(tm(), 0x7c0), uint32_t(frame_), b60, b74, env);
+        st::TmSet<uint32_t>(tm(), 0xb60, b60);
+        st::TmSet<uint32_t>(tm(), 0xb74, b74);
+        return r;
+    }
+    // HTM +0x168 0x1108c30 on a WAM attack buffer: the request of the state the move's HeroStateType names; the host has
+    // HeroStateMeleeAir and the swing kick's HeroStateMeleeTweakSync, the other states throw.
+    bool meleeTransition(const st::WamAttack& q) override {
+        struct Env final : st::MeleeTransitionEnv, st::CombatLocationCalls {
+            Ported& o;
+            explicit Env(Ported& p) : o(p) {}
+            st::WamMove* Move(const st::WamAttack& a) override { return reinterpret_cast<st::WamMove*>(o.wam_->move(a.move)); }
+            bool Busy() override { return false; }  // 0xf1f570([cache+0x2d8])
+            float MoverF6dc() override { return o.moverFull().contactTime; }
+            void SetUserF128(uint32_t v) override {
+                std::memcpy(reinterpret_cast<uint8_t*>(&o.wam_->user()) + 0x128, &v, 4);
+            }
+            bool TargetActor(uint32_t t) override { return o.wam_->actorOf(t) != 0; }
+            bool WamTarget(uint32_t t) override { return o.wam_->wamTargetOf(o.wam_->actorOf(t)) != nullptr; }
+            bool WamTargetFlag(uint32_t t) override {  // 0xfdde50: +0x108 | +0x10c bit 26
+                const uint8_t* wt = o.wam_->wamTargetOf(o.wam_->actorOf(t));
+                uint32_t a, b;
+                std::memcpy(&a, wt + 0x108, 4);
+                std::memcpy(&b, wt + 0x10c, 4);
+                return ((a | b) >> 26) & 1;
+            }
+            // 0xfddcd0(component, hero, move): the WAMTarget's sub-location for the move; the peds have none.
+            bool WamTargetSub(uint32_t, uint32_t, uint32_t*) override { return false; }
+            uint32_t StateTypeHash(const st::WamMove& m) override { return o.wam_->stateType(handleOf(m)); }
+            const st::MeleeAirStateType* AirStateType(const st::WamMove& m) override {
+                return o.wam_->airStateType(handleOf(m));
+            }
+            bool ActionF1f2(const st::WamMove& m) override {
+                return reinterpret_cast<const msm2::wam::WamMove&>(m).def[0x1f2] != 0;
+            }
+            // HeroInterestData (0xb1f1c10) +0x4c bit 0 of the target: a ped has no such component.
+            bool TargetInterest(uint32_t) override { return false; }
+            // 0xfb55c0(actor): WAMTargetOnGround's answer, else the mover, else the WAMTarget kOnGround bit.
+            uint8_t TargetOnGround(uint32_t t) override {
+                const uint8_t* wt = o.wam_->wamTargetOf(o.wam_->actorOf(t));
+                uint32_t f;
+                std::memcpy(&f, wt + 0x108, 4);
+                return uint8_t((f >> 13) & 1);
+            }
+            uint32_t Stance() override { return st::CombatLocation(*this); }  // 0xfb9650([cache+0x1f0])
+            const st::AirMotionMover& Mover() override { return *reinterpret_cast<const st::AirMotionMover*>(o.mover_); }
+            const float* KeepConfig() override { return kMeleeKeepConfig; }
+            bool HasThrow() override { return false; }  // [cache+0x1c0]: no held-bot component on the host hero
+            bool HeldBot(uint64_t*) override { throw std::logic_error("melee: a held bot"); }
+            bool RequestThrowHeldBot(const st::ThrowHeldBotData&) override { return unhosted("HeroStateThrowHeldBot"); }
+            bool RequestGroundPound(const st::GroundPoundData&) override { return unhosted("HeroStateJumpGroundPound"); }
+            bool RequestGroundPoundLand(const st::GroundPoundLandData&) override {
+                return unhosted("HeroStateJumpGroundPoundLand");
+            }
+            bool RequestSyncedToPerch(const st::MeleeData&) override { return unhosted("HeroStateMeleeSyncedToPerch"); }
+            bool RequestSynced(const st::MeleeData&) override { return unhosted("HeroStateMeleeSynced"); }
+            bool RequestTweakSync(const st::MeleeData& d) override {
+                o.meleeReq_ = {};
+                o.meleeReq_.data = d;
+                o.meleeReq_.move = d.move;
+                return true;
+            }
+            bool RequestIronWhiplash(const st::MeleeData&) override { return unhosted("HeroStateMeleeIronWhiplash"); }
+            bool RequestUnsynced(const st::MeleeData&) override { return unhosted("HeroStateMeleeUnsynced"); }
+            bool RequestIntoCollision(const st::MeleeIntoCollisionData&) override {
+                return unhosted("HeroStateMeleeIntoCollision");
+            }
+            bool RequestMeleeAir(const st::MeleeAirData& d) override {
+                o.meleeReq_ = {};
+                o.meleeReq_.air = true;
+                o.meleeReq_.airData = d;
+                o.meleeReq_.move = d.move;
+                return true;
+            }
+            bool VaultIntro(const st::WamAttack&) override { return unhosted("HeroStateMeleeVaultIntro"); }
+            bool Pivot(const st::WamAttack&) override { return unhosted("HeroStateMeleeParkourPivot"); }
+            bool WebLineFire(const st::WamAttack&) override { return unhosted("HeroStateWebLineFire"); }
+            bool WebStrikeIntro(const st::WamAttack&) override { return unhosted("HeroStateWebRushToMelee"); }
+            bool SymbioteStrike(const st::WamAttack&) override { return unhosted("HeroStateSymbioteStrike"); }
+            bool JumpMelee(const st::WamAttack&) override { return unhosted("HeroStateJumpMelee"); }
+            // CombatLocationCalls (0xfb9650).
+            bool Macro(uint32_t mask) override { return (o.macro() & mask) != 0; }
+            const uint8_t* BeamIdle() override { throw std::logic_error("melee: the combat location's BeamIdle lookup"); }
+            bool WallGrasp() override {
+                return o.move_ == Move::WallCrawl && o.crawl_->state() == HostWallCrawl::State::Grasp;
+            }
+            uint32_t handleOf(const st::WamMove& m) { return reinterpret_cast<const msm2::wam::WamMove&>(m).handle; }
+            [[noreturn]] static bool unhosted(const char* what) {
+                throw std::logic_error(std::string("melee: TM +0x168 requested ") + what + ", which the host does not have");
+            }
+        } env(*this);
+        const st::MeleeTm mt{st::TmGet<uint32_t>(tm(), 0x7c0), st::TmGet<uint32_t>(tm(), 0x7c4),
+                             st::TmGet<uint32_t>(tm(), 0x7c8), st::TmGet<Vec3>(tm(), 0x700),
+                             st::TmGet<Vec3>(tm(), 0x760),     st::TmGet<float>(tm(), 0x7d4),
+                             {st::TmGet<uint32_t>(tm(), 0x784), st::TmGet<uint32_t>(tm(), 0x788),
+                              st::TmGet<uint32_t>(tm(), 0x78c)}};
+        uint32_t b60 = st::TmGet<uint32_t>(tm(), 0xb60);
+        const bool r = st::TransitionMelee(&q, mt, uint32_t(frame_), b60, kMeleeGlobals, env);
+        st::TmSet<uint32_t>(tm(), 0xb60, b60);
+        return r;
+    }
+    const MeleeRequest& meleeRequest() override { return meleeReq_; }
+    HostWam& wam() override { return *wam_; }
+    bool meleeWindow(bool ground, const KickCheckFrame& f, const st::TransitionWindow& w, uint32_t mask,
+                     const st::AnimTransitionRequest& q) override {
+        kickNext_ = KickNext::None;
+        return ground ? MeleeGroundWindow(f, kickHost_, w, mask, &q) : MeleeAirWindow(f, kickHost_, w, mask, &q);
+    }
+    bool meleeIdle() override {
+        kickNext_ = KickNext::None;
+        return kickHost_.idle({false, false, false, false, 0xffffffff, nullptr, 1.0f, false, false, false, false, 0.0f,
+                               false});
+    }
+    bool meleeGroundJump() override {
+        kickNext_ = KickNext::None;
+        return kickHost_.groundJump(0, 4, 0.2f);
+    }
+    uint32_t meleeExitClass() override {
+        return kickNext_ == KickNext::Swing ? st::kClassSwingLocal : kickNext_ == KickNext::Zip ? st::kClassWebZipLocal : 0;
+    }
     AirHooks::Crest ledgeCrest() override {
         switch (crest(false)) {
             case HostZip::Crest::None: return AirHooks::Crest::None;
@@ -3618,7 +3774,6 @@ private:
     // (vf30 does not touch the hunter). A windup entered this frame gets the WAM aim before batch A.
     void kickWebFrame(const Mat4& moved) {
         kickWeb_.frame(moved, uint32_t(frame_));
-        if (!wamAimed_ && kickWebWindow()) kickWeb_.wamAim(prevFramePos_);
         kickWeb_.batchA(dt_);
         if (move_ == Move::SwingKick) kick_.webPoint(kickFrameIn(), *world_);
         kickWeb_.batchB();
@@ -3640,11 +3795,19 @@ private:
         f.stick = stickDir_;
         f.stickMag = stickMag_;
         f.web = &kickWeb_;
+        f.wam = wam_.get();
+        f.graph = &anim_.heroGraph();
+        f.moverBytes = mover_;
+        // TweakSync vf21 0x12565b0 (move flag 11): targeting +0x14ec0 zero, +0x14ec8..+0x14ee0 -1, +0x14ee4 0 (its low
+        // byte; the rest is stack), +0x1503e 1.
+        f.deliverDamage = [this] { wam_->deliverDamage(); };
+        f.endMove = [this] { wam_->endMove(); };
+        f.armDodgeToWall = [this] { zip_.dodgeWallArm({{0.0f, 0.0f, 0.0f}, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, 0, {}}); };
         return f;
     }
 
-    enum class KickNext { None, Ground, GroundLeft, Windup, Dodge, Swing, Zip, PointLaunch, Perch, Grasp, WallRun, LedgeGrab,
-                          DodgeToWall };
+    enum class KickNext { None, Ground, GroundLeft, Windup, Kick, Dodge, Swing, Zip, PointLaunch, Perch, Grasp, WallRun,
+                          LedgeGrab, DodgeToWall };
 
     void kickEnter() {
         move_ = Move::SwingKick;
@@ -3653,12 +3816,8 @@ private:
         kickStart_ = true;
         camTarget_.stateChange();
         kickCheck_.enter(xf_);
-        // TweakSync vf21 0x12565b0 (move flag 11): targeting +0x14ec0 zero, +0x14ec8..+0x14ee0 -1, +0x14ee4 0 (its low
-        // byte; the rest is stack), +0x1503e 1. Not hosted, named: its [cache+0x228] 0x10536a0 and [cache+0xa8] vf+0x50.
-        zip_.dodgeWallArm({{0.0f, 0.0f, 0.0f}, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, 0, {}});
-        // HeroStateMeleeBase OnEnter 0x1247170 requests the move's class on the hero graph (blend < 0: graph +0x68).
-        anim_.graph().Request(kick_.animClass(), -1.0f);
-        kick_.begin(kickFrameIn(), *world_);
+        if (meleeReq_.air) throw std::logic_error("swing kick: entered on a HeroStateMeleeAir request");
+        kick_.begin(kickFrameIn(), *world_, meleeReq_.data);
         kickMotion();
     }
 
@@ -3675,7 +3834,7 @@ private:
         groundWall_ = GroundWall::None;
         downNext_ = DownNext::None;
         hostMover_.actor = xf_;
-        if (!kickCheck_.check(kickCheckFrameIn(), kick_.state(), kick_.tuning().move, kickHost_)) {
+        if (!kickCheck_.check(kickCheckFrameIn(), kick_.state(), uint32_t(wam_->move(kick_.state().move)->selector), kickHost_)) {
             kickMotion();
             return;
         }
@@ -3686,16 +3845,23 @@ private:
         anim_.graph().Restart(0);
         zip_.dodgeWallClear();
         air_.stateChanged(now_);
+        meleeNext();
+    }
+
+    // The state a melee driver's CheckTransitions requested through KickHost (the kick's, HeroStateMeleeAirLocal's),
+    // entered after that state's OnExit.
+    void meleeNext() {
         switch (kickNext_) {
             case KickNext::None: break;
             case KickNext::Ground: groundEnter(); return;
             case KickNext::GroundLeft: groundLeft(); return;
             case KickNext::Windup:
-                air_.enterWindup(airFrame());
+                air_.enterWindup(airFrame(), *this);
                 move_ = Move::Jump;  // HeroStateMeleeAir is a jump state (jump type 0x39)
                 stateChange(ZipState::Jump);
                 airMotion();
                 return;
+            case KickNext::Kick: kickEnter(); return;
             case KickNext::Dodge: dodgeEnter(); return;
             case KickNext::Swing:
                 startSwing(*kickSwing_);
@@ -3715,7 +3881,7 @@ private:
             case KickNext::LedgeGrab: ledgeGrabEnter(); return;
             case KickNext::DodgeToWall: dodgeWallEnter(); return;
         }
-        throw std::logic_error("swing kick: request");
+        throw std::logic_error("melee: request");
     }
 
     // TM +0xd0 TransitionDodgeToWall 0x11050c0 into HeroStateDodgeToWall (HostDodgeToWall): the swing kick's vf27 and
@@ -3806,8 +3972,18 @@ private:
             return o->ground_->requestAimIdle(o->groundFrameIn(), anim, o->nativeGroundHost_) && next(KickNext::Ground);
         }
         bool airMelee() override {
-            return o->meleeWindup() && o->air_.windupRequest(o->airFrame()) && next(KickNext::Windup);
+            return o->meleeAttack() && next(o->meleeReq_.air ? KickNext::Windup : KickNext::Kick);
         }
+        bool melee(const st::WamAttack& q) override {
+            return o->meleeTransition(q) && next(o->meleeReq_.air ? KickNext::Windup : KickNext::Kick);
+        }
+        bool airRoll(float window, uint32_t flags) override {
+            const HostDodge::RollResult r = o->dodge_.roll(o->dodgeFrameIn(false, false), window, nullptr, flags, o->rollHost_);
+            if (r.wall || r.roll) throw std::logic_error("melee air: a ground roll from TM +0xc8");
+            o->dodgeReq_ = r.dodge;
+            return o->dodgeReq_ && next(KickNext::Dodge);
+        }
+        HostWam& wam() override { return *o->wam_; }
         bool airWebZip(uint32_t f04) override {
             switch (o->webZip(0x20, f04)) {
                 case WebZipResult::None: return false;
@@ -3839,6 +4015,22 @@ private:
         std::memcpy(mover_ + 0x77c, &f77c, 4);
         if (m.vyLimitSet) std::memcpy(mover_ + 0x718, &m.vyLimit, 4);
         setActor(pos_, forward_);
+        sendHits();
+    }
+
+    // The melee manager's hits this frame (0x69bdc0 to each target's HitReactGame): GTA's reaction on the peds.
+    void sendHits() {
+        for (const WamHit& h : wam_->hits()) {
+            PedHit p;
+            p.entity = h.ped;
+            p.amount = h.packet.amount;
+            p.knockback = h.packet.knockback;
+            p.knockbackAmount = h.packet.knockbackAmount;
+            p.heroVelocity = moverVel(true);
+            p.heroPos = pos_;
+            world_->hitPed(p);
+        }
+        wam_->clearHits();
     }
 
     // ---- dodge to wall (HostDodgeToWall: HeroStateDodgeToWall, requested by the swing kick's TM +0xd0)
@@ -3881,7 +4073,7 @@ private:
             case DodgeNext::Ground: groundEnter(); return;
             case DodgeNext::GroundLeft: groundLeft(); return;
             case DodgeNext::Windup:
-                air_.enterWindup(airFrame());
+                air_.enterWindup(airFrame(), *this);
                 move_ = Move::Jump;  // HeroStateMeleeAir is a jump state (jump type 0x39)
                 stateChange(ZipState::Jump);
                 airMotion();
@@ -3918,7 +4110,9 @@ private:
                    next(DodgeNext::WallRun);
         }
         bool melee() override {
-            return o->meleeWindup() && o->air_.windupRequest(o->airFrame()) && next(DodgeNext::Windup);
+            if (!o->meleeAttack()) return false;
+            if (!o->meleeReq_.air) throw std::logic_error("dodge to wall: a swing kick from its melee transition");
+            return next(DodgeNext::Windup);
         }
         bool jumpPressed(float window) override { return o->input_->pressed(kActJump, window); }
         bool fall(const Vec3& vel) override {
@@ -5682,8 +5876,6 @@ private:
     ShakerWorldImpl shakerWorld_;
     HostLaunch launch_;
     HostSwingKick kick_;
-    bool wamAimed_ = false;  // the WAM aim ran at this frame's start
-    Vec3 prevFramePos_{};    // the actor position at this frame's start (the WAM aim's)
     HostKickCheck kickCheck_;
     KickNext kickNext_ = KickNext::None;  // the state the kick's CheckTransitions requested
 
@@ -5694,7 +5886,77 @@ private:
     std::optional<st::DodgeToWallData> dodgeWallReq_;  // TM +0xd0's request, entered after the kick's OnExit
     DodgeNext dodgeNext_ = DodgeNext::None;             // the state the dodge's CheckTransitions requested
     DodgeWallHostImpl dodgeWallHost_;
-    float meleeHold_ = -1;  // seconds X (melee) has been held since the frame it was pressed, -1 when up
+    // HostWam's view of the hero.
+    struct WamHeroImpl final : WamHero {
+        Ported* o = nullptr;
+        std::unordered_map<uint32_t, const msm2::animgraph::Instance*> probes;
+        msm2::animgraph::Graph& g() { return o->anim_.heroGraph(); }
+        const msm2::animgraph::Instance& inst(uint32_t h) {
+            if (const msm2::animgraph::Instance* c = g().Current(0); c && c->handle == h) return *c;
+            auto it = probes.find(h);
+            if (it == probes.end()) throw std::logic_error("HostWam: an anim instance handle the hero graph does not hold");
+            return *it->second;
+        }
+        Mat4 matrix() override { return o->xf_; }
+        msm2::input::ButtonCache& buttons() override { return o->input_->cache(); }
+        float stickAmount() override { return o->tm().f7d4; }                 // 0x1136cb0: TM +0x7d4
+        Vec3 stickDirection() override { return st::TmGet<Vec3>(o->tm(), 0x760); }  // 0x1136c70: TM +0x760
+        float inputWindow() override {  // 0x1137d30(TM, 0, -1)
+            const uint32_t b60 = st::TmGet<uint32_t>(o->tm(), 0xb60);
+            if (uint32_t(o->frame_) - 1u <= b60) return kTmDefaultWindow;
+            return msm2::fmax_sse(st::TmGet<float>(o->tm(), 0x9c), kTmDefaultWindow);
+        }
+        uint32_t tmFrame() override { return st::TmGet<uint32_t>(o->tm(), 0xb60); }
+        float animTime() override { return g().LayerTime(0); }
+        // [[cache+0x148]+0x48]: CombatTracker's state, 1 (Passive) on the host: GTA's peds do not feed MSM2's combat
+        // tracker (its writer is not located, docs/re/wam-user.md).
+        uint8_t combatState() override { return 1; }
+        bool abilityLocked(uint32_t lock) override { return msm2::abilitylock::Locked(o->lock_, lock, o->now_); }
+        const uint8_t* mover() override { return o->mover_; }
+        Vec3 moverVelocity() override { return o->moverVel(true); }
+        bool trackerSprint() override { return (o->tun_->trk[0x770] >> 1) & 1; }
+        msm2::hunter::Hunter& hunter() override { return o->kickWeb_.hunterRef(); }
+        msm2::hunter::HunterEngine& hunterEngine() override { return o->kickWeb_.hunterEngine(); }
+        bool swingAttachPoint(const Vec3& from) override {
+            msm2::attach::AttachPoint p;
+            return o->hunter_.attachPoint(from, &p);
+        }
+        uint32_t* rng() override { return o->rng_; }
+        uint32_t currentAnim() override {
+            const msm2::animgraph::Instance* c = g().Current(0);
+            return c ? c->handle : 0;
+        }
+        uint32_t probeAnim(uint32_t cls) override {
+            const msm2::animgraph::Instance& in = g().Probe(cls);
+            probes[in.handle] = &in;
+            return in.handle;
+        }
+        void releaseAnim(uint32_t h) override { probes.erase(h); }
+        float animDuration(uint32_t h) override { return inst(h).duration; }
+        uint32_t animClass(uint32_t h) override { return inst(h).cls->hash(); }
+        float animEvent(uint32_t h, uint32_t hash) override {
+            const auto ev = g().FirstEvent(inst(h), hash);
+            return ev ? ev->time : -1.0f;
+        }
+        float animParam(uint32_t hash) override { return g().Var(hash); }
+        std::vector<float> animEvents(uint32_t h, uint32_t hash) override {
+            std::vector<float> t;
+            for (const auto& ev : g().EventsOf(inst(h), hash)) t.push_back(ev.time);
+            return t;
+        }
+        const msm2::animgraph::Instance* currentOf(uint32_t cls) override { return g().CurrentOf(cls); }
+        bool macro(uint32_t mask) override { return (o->macro() & mask) != 0; }
+        const uint8_t* beamIdle() override {
+            throw std::logic_error("HostWam: the combat location's BeamIdle lookup outside a perch");
+        }
+        bool wallGrasp() override {
+            return o->move_ == Move::WallCrawl && o->crawl_->state() == HostWallCrawl::State::Grasp;
+        }
+        void trackerFallMode0() override { msm2::tracker::SetFallMode(o->tracker(), o->trackerHost_, 0, 0, false); }
+        void trackerF146() override { o->tun_->trk[0x146] = 1; }
+    } wamHero_;
+    std::unique_ptr<HostWam> wam_;  // the hero's WAM components (picker, user, target picker, melee manager)
+    MeleeRequest meleeReq_;         // HTM +0x168's last request (HeroStateMeleeAir or the swing kick)
     bool kickStart_ = false;
     LaunchHostImpl launchHost_;
     LaunchCameraImpl launchCam_;

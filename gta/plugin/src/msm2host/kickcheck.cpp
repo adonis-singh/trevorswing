@@ -29,24 +29,46 @@ constexpr st::TweakSyncVf27Globals kVf27{0.5f, 0.8f, 1};
 // The kick clip on layer 0: graph +0xa8 bit 0 once it has played to its end (non-looping, NearEnd(0)).
 bool ended(const KickCheckFrame& f) { return float(msm2::sf(f.clipDuration) - msm2::sf(f.clipTime)) <= 0.0f; }
 
+// The windows' combat query (0xfc9d20 on [cache+0x208], 0xfc5590 + 0xfc7740 into the buffer, 0xfbe2c0's kind) and the
+// melee manager's 0x10b6c30 after a hit: its slow-motion channel 4 off (no slow motion on the host) and +0x140 bit 5.
+struct Combat {
+    KickHost& h;
+    msm2::state::WamAttack q{};
+    explicit Combat(KickHost& host) : h(host) {}
+    bool active() { return st::WamPickerActive(h.wam().picker()); }
+    bool query(float* start) {
+        const bool hit = h.wam().query(q);
+        *start = q.start;
+        return hit;
+    }
+    int32_t kind() {
+        const msm2::wam::WamMove* m = h.wam().move(q.move);
+        if (!m) throw std::logic_error("melee window: the combat query's move does not resolve");
+        return m->kind;
+    }
+    void attackStart() { h.wam().meleeManager().flags &= 0xdf; }
+};
+
 // 0x11a0420's callees over the host's ground states.
 struct GroundEnv final : st::AnimTransitionEnv {
     const KickCheckFrame& f;
     KickHost& h;
-    const st::WamPicker& picker;
-    GroundEnv(const KickCheckFrame& f, KickHost& h, const st::WamPicker& p) : f(f), h(h), picker(p) {}
+    Combat c;
+    GroundEnv(const KickCheckFrame& f, KickHost& h) : f(f), h(h), c(h) {}
 
     float TimeInPhase() override { return f.clipTime; }
     bool LayerEnded() override { return ended(f); }
     bool ModeB() override { return false; }  // mode 3 at 0xb220430 is outside the host's Peter/Miles modes
     Vec3 MoverVelocity() override { return f.moverVel; }
-    bool Combat208(bool*, float*, int32_t*) override {
-        if (st::WamPickerActive(picker)) unreachable("the WAM attack query 0xfc7740 (picker move set)");
-        return false;
+    bool Combat208(bool* hit, float* start, int32_t* kind) override {
+        if (!c.active()) return false;
+        *hit = c.query(start);
+        if (*hit) *kind = c.kind();
+        return true;
     }
-    bool IsMelee() override { return true; }   // 0x124bba0: TweakSyncLocal is a HeroStateMeleeBaseLocal
-    uint8_t JumpType() override { return 0; }  // 0x124ad30 without CustomJumpAnim: 0x119f390
-    uint32_t JumpFlags() override { return 0xa0; }  // 0x124ad60 -> 0x119f3a0
+    bool IsMelee() override { return true; }   // 0x124bba0: TweakSyncLocal / MeleeAirLocal
+    uint8_t JumpType() override { return 0; }  // vf16 0x119f390 without CustomJumpAnim
+    uint32_t JumpFlags() override { return 0xa0; }  // vf17 0x119f3a0
     bool Alerted() override { return h.aimType() != 0; }
     bool ActionHeld(uint32_t action) override { return h.actionHeld(action); }
     void TmStamp() override { h.tmStamp(); }
@@ -57,8 +79,8 @@ struct GroundEnv final : st::AnimTransitionEnv {
     bool Parry(bool) override { return false; }
     bool Tm1c0() override { return false; }
     bool Tm688() override { return false; }
-    bool Roll(float, uint32_t) override { return false; }
-    bool Melee() override { unreachable("TM +0x168 after a combat hit"); }
+    bool Roll(float, uint32_t) override { unreachable("TM +0xc8 after a combat hit"); }
+    bool Melee() override { return h.melee(c.q); }
     bool Tm1f8() override { return false; }
     bool Tm170(float) override { return false; }
     bool Tm260() override { return false; }
@@ -81,20 +103,17 @@ struct GroundEnv final : st::AnimTransitionEnv {
 struct AirEnv final : st::AirTransitionEnv {
     const KickCheckFrame& f;
     KickHost& h;
-    const st::WamPicker& picker;
+    Combat c;
     bool tagRead = false;
-    AirEnv(const KickCheckFrame& f, KickHost& h, const st::WamPicker& p) : f(f), h(h), picker(p) {}
+    AirEnv(const KickCheckFrame& f, KickHost& h) : f(f), h(h), c(h) {}
 
     float TimeInPhase() override { return f.clipTime; }
     bool LayerEnded() override { return ended(f); }
     bool ModeB() override { return false; }
-    bool CombatActive() override {
-        if (st::WamPickerActive(picker)) unreachable("the WAM attack query 0xfc7740 (picker move set)");
-        return false;
-    }
-    bool CombatQuery(float*) override { unreachable("0xfc7740"); }
-    void AttackStart() override { unreachable("0x10b6c30 after a combat hit"); }
-    int32_t CombatKind() override { unreachable("0xfbe2c0 after a combat hit"); }
+    bool CombatActive() override { return c.active(); }
+    bool CombatQuery(float* start) override { return c.query(start); }
+    void AttackStart() override { c.attackStart(); }
+    int32_t CombatKind() override { return c.kind(); }
     Vec3 MoverVelocity() override { return f.moverVel; }
     float MoverF6dc() override { return f.moverF6dc; }
     uint32_t AnimTag(uint32_t key) override {
@@ -107,14 +126,14 @@ struct AirEnv final : st::AirTransitionEnv {
         *scale = 1.0f;
         return true;
     }
-    const uint32_t* AnimOverrideKey() override { unreachable("the request's +0x25 bit 0 (0x119fb80 gets no request)"); }
+    const uint32_t* AnimOverrideKey() override { unreachable("the request's +0x25 bit 0"); }
     void TmStamp() override { h.tmStamp(); }
 
     bool Swim() override { return h.swim(0x7855324c, false, nullptr); }
     bool Tm1c0() override { return false; }
     bool Parry(bool) override { return false; }
-    bool Roll(float, uint32_t) override { unreachable("TM +0xc8 after a combat hit"); }
-    bool Melee() override { unreachable("TM +0x168 after a combat hit"); }
+    bool Roll(float window, uint32_t flags) override { return h.airRoll(window, flags); }
+    bool Melee() override { return h.melee(c.q); }
     bool Tm1f8() override { return false; }
     bool Tm688() override { return false; }
     bool Tm98() override { return false; }
@@ -139,17 +158,31 @@ struct AirEnv final : st::AirTransitionEnv {
     }
 };
 
+}  // namespace
+
+bool MeleeGroundWindow(const KickCheckFrame& f, KickHost& h, const st::TransitionWindow& w, uint32_t mask,
+                       const st::AnimTransitionRequest* q) {
+    GroundEnv env(f, h);
+    return st::AnimTransition(w, mask, q, kDefaultWindow, f.tm7c4, env);
+}
+
+bool MeleeAirWindow(const KickCheckFrame& f, KickHost& h, const st::TransitionWindow& w, uint32_t mask,
+                    const st::AnimTransitionRequest* q) {
+    AirEnv env(f, h);
+    return st::AirTransition(w, mask, q, kDefaultWindow, env);
+}
+
+namespace {
+
 // 0x1249e80's callees.
 struct CheckEnv final : st::MeleeCheckEnv, st::TweakSyncVf27Env {
     const KickCheckFrame& f;
     msm2::swingkick::TweakSync& s;
     st::MeleeDriver& d;
-    st::WamPicker& picker;
     uint32_t moveFlags;
     KickHost& h;
-    CheckEnv(const KickCheckFrame& f, msm2::swingkick::TweakSync& s, st::MeleeDriver& d, st::WamPicker& p,
-             uint32_t moveFlags, KickHost& h)
-        : f(f), s(s), d(d), picker(p), moveFlags(moveFlags), h(h) {}
+    CheckEnv(const KickCheckFrame& f, msm2::swingkick::TweakSync& s, st::MeleeDriver& d, uint32_t moveFlags, KickHost& h)
+        : f(f), s(s), d(d), moveFlags(moveFlags), h(h) {}
 
     bool Impact(st::MeleeImpact*) override { return false; }
     float GraphTime() override { return f.clipTime; }
@@ -164,7 +197,7 @@ struct CheckEnv final : st::MeleeCheckEnv, st::TweakSyncVf27Env {
     bool TargetFlag8() override { unreachable("0xfdd430 (one target)"); }
     bool Tm138(uint32_t) override { unreachable("TM +0x138 (one target)"); }
     bool Tm148(const st::TransitionWindow&, float, bool, uint8_t*) override { unreachable("TM +0x148 (one target)"); }
-    const float* LockOn() override { return st::WamPickerLockOn(picker); }
+    const float* LockOn() override { return st::WamPickerLockOn(h.wam().picker()); }
     bool Move() override { return true; }
     bool MoveOutro(uint32_t*) override { return false; }
     bool RequestOutro(const st::MeleeOutroData&) override { unreachable("HeroStateMeleeOutro"); }
@@ -185,16 +218,12 @@ struct CheckEnv final : st::MeleeCheckEnv, st::TweakSyncVf27Env {
     bool Vf25() override { return true; }  // HeroStateMeleeBaseLocal vf25 0x124ad70
     bool Vf26() override { return true; }  // vf26 0x124ad80
     bool AnimTransition(const st::TransitionWindow& w, uint32_t mask) override {
-        GroundEnv env(f, h, picker);
-        return st::AnimTransition(w, mask, nullptr, kDefaultWindow, f.tm7c4, env);
+        return MeleeGroundWindow(f, h, w, mask, nullptr);
     }
     bool Notify178C() override { return false; }
     float GraphRate() override { return f.clipRate; }
-    void LockOnTick(const st::TransitionWindow& w) override { st::WamPickerWindow(picker, w, true); }
-    bool Window(const st::TransitionWindow& w, uint32_t mask) override {
-        AirEnv env(f, h, picker);
-        return st::AirTransition(w, mask, nullptr, kDefaultWindow, env);
-    }
+    void LockOnTick(const st::TransitionWindow& w) override { st::WamPickerWindow(h.wam().picker(), w, true); }
+    bool Window(const st::TransitionWindow& w, uint32_t mask) override { return MeleeAirWindow(f, h, w, mask, nullptr); }
 
     // ---- TweakSyncVf27Env
     uint32_t MoveFlags() override { return moveFlags; }
@@ -211,11 +240,10 @@ struct CheckEnv final : st::MeleeCheckEnv, st::TweakSyncVf27Env {
 void HostKickCheck::enter(const Mat4& hero) {
     d_ = {};
     d_.f170 = hero.r[3].y;  // vf10: the actor transform +0x34
-    picker_ = {};           // 0xfc6590: move 0, lock-on entry 0
 }
 
 bool HostKickCheck::check(const KickCheckFrame& f, msm2::swingkick::TweakSync& s, uint32_t moveFlags, KickHost& h) {
-    CheckEnv env(f, s, d_, picker_, moveFlags, h);
+    CheckEnv env(f, s, d_, moveFlags, h);
     return st::MeleeCheckTransitions(d_, reinterpret_cast<st::MeleeProc&>(s), kGlobals, env);
 }
 

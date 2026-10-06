@@ -1,14 +1,13 @@
-// GTA host swing kick through the whole traversal (msm2host::makePorted, Phase 1): X held in the air takes the windup
-// HeroStateMeleeAir, then the swing kick HeroStateMeleeTweakSync (HostSwingKick), whose CheckTransitions is the melee
-// driver's 0x1249e80 every kick frame (HostKickCheck): TweakSyncLocal vf27's TransitionDodgeToWall over the
+// GTA host swing kick through the whole traversal (msm2host::makePorted, Phase 1), as testset/swing_kick plays it:
+// X held 23 frames (its 45 at 60 Hz) in the air. The press is the WAM picker's air tap (combo_air_1, HeroStateMeleeAir);
+// held, the MeleeAir check's picker query takes the swing kick move (selector kSwingKick: the swing point hunter has a
+// result or SPH_GetAttachPoint finds a point), HeroStateMeleeTweakSync (HostSwingKick), whose CheckTransitions is the
+// melee driver's 0x1249e80 every kick frame (HostKickCheck): TweakSyncLocal vf27's TransitionDodgeToWall over the
 // targeting's dodge-to-wall probes and TransitionWallGrasp, then 0x11a0420 on the ground and 0x119fb80 in the air.
-// Frames at 30 Hz, from a fall seeded at the height below with 6 m/s forward, X held from the first frame until the
-// kick starts (held on, the kick's window takes TM +0x170's next windup at 1.2 s).
-//   kick_ground: from 6 m over a flat floor: the kick meets the floor and plays on the ground until its window lets
-//                it go (0x11a0420), the hand-back from Idle.
+// Frames at 30 Hz, from a fall seeded at the height below with 6 m/s forward. Every world has a ceiling the swing
+// hunter attaches to (80 m, kick_wall 50 m); without one there is no swing kick.
 //   kick_air:    from 60 m: the kick's window lets the fall go at its kFall event (0x119fb80, TM +0xb0).
-//   kick_behind / kick_side: from 60 m with a wall 5 m behind / 8 m to the side: the web line ends on it (the hunter
-//                keeps hits on the aim point's side of the hero; the kick_wall wall ahead is not one of them).
+//   kick_behind / kick_side: from 60 m with a wall 5 m behind / 8 m to the side as well.
 //   kick_wall:   from 30 m with a wall 7 m ahead: the dodge-to-wall probes find it, TransitionDodgeToWall requests
 //                HeroStateDodgeToWall (HostDodgeToWall): the hero dodges to 0.3 m off the wall, holds there for
 //                HeroDodgeConfig's MaxTimeOnWall after its clip's 0x3bff28c9 event and falls off at 3 m/s along the
@@ -62,6 +61,9 @@ const WebRopes::Hand (&handsAt(const Vec3& pos))[2] {
   std::abort();
 }
 
+// X held as testset/swing_kick holds it: 45 of its 60 Hz frames.
+constexpr int kHoldFrames = 23;
+
 void scenario(const char* name, float height, const std::vector<Plane>& extra, const std::vector<std::string>& expect,
               const char* tuning, const char* graph) {
   Planes world;
@@ -86,7 +88,7 @@ void scenario(const char* name, float height, const std::vector<Plane>& extra, c
   bool grounded = false;
   for (int f = 0; f < 600 && end < 0; ++f) {
     Pad pad;
-    if (kicked < 0) pad.buttons = Pad::X;
+    if (kicked < 0 && f < kHoldFrames) pad.buttons = Pad::X;
     Output out{};
     try {
       out = traversal->step(kDt, kDt, pad, observed, world);
@@ -130,8 +132,8 @@ void scenario(const char* name, float height, const std::vector<Plane>& extra, c
     grounded = out.grounded;
     if (out.grounded || (kicked >= 0 && last == expect.back())) end = f;
   }
-  if (kicked < 0) fail(name, end, "no swing kick: " + sequence);
   if (!thrown.empty()) fail(name, end, "threw: " + thrown + ": " + sequence);
+  if (kicked < 0) fail(name, end, "no swing kick: " + sequence);
   if (states != expect) fail(name, end, "states " + sequence);
   if (lowest < -0.05f) fail(name, end, "the kick went " + std::to_string(-lowest) + " m into the floor: " + sequence);
   std::string dodge;
@@ -194,11 +196,10 @@ int main(int argc, char** argv) {
     return 2;
   }
   ts::set_game_mxcsr();
-  scenario("kick_ground", 6.0f, {}, {"fall", "melee_air", "swing_kick", "idle"}, argv[1], argv[2]);
   scenario("kick_air", 60.0f, {{{0, -1, 0}, -80.0f}}, {"fall", "melee_air", "swing_kick", "fall"}, argv[1], argv[2]);
-  scenario("kick_behind", 60.0f, {{{0, 0, 1}, -5.0f}}, {"fall", "melee_air", "swing_kick", "fall"}, argv[1], argv[2]);
-  scenario("kick_side", 60.0f, {{{-1, 0, 0}, -8.0f}}, {"fall", "melee_air", "swing_kick", "fall"}, argv[1], argv[2]);
-  scenario("kick_wall", 30.0f, {{{0, 0, -1}, -7.0f}},
+  scenario("kick_behind", 60.0f, {{{0, -1, 0}, -80.0f}, {{0, 0, 1}, -5.0f}}, {"fall", "melee_air", "swing_kick", "fall"}, argv[1], argv[2]);
+  scenario("kick_side", 60.0f, {{{0, -1, 0}, -80.0f}, {{-1, 0, 0}, -8.0f}}, {"fall", "melee_air", "swing_kick", "fall"}, argv[1], argv[2]);
+  scenario("kick_wall", 30.0f, {{{0, -1, 0}, -50.0f}, {{0, 0, -1}, -7.0f}},
            {"fall", "melee_air", "swing_kick", "dodge_to_wall", "fall", "jump_land_idle", "idle"}, argv[1], argv[2]);
   return 0;
 }

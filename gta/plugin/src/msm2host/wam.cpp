@@ -1,0 +1,1033 @@
+// MSM2's WAM combat components on the host (wam.h).
+#include "wam.h"
+
+#include <cmath>
+#include <cstring>
+#include <fstream>
+#include <stdexcept>
+#include <string>
+
+#include "msm2/state.h"
+
+namespace msm2host {
+
+namespace st = msm2::state;
+namespace wam = msm2::wam;
+namespace wt = msm2::wamtarget;
+namespace wu = msm2::wamuser;
+namespace ml = msm2::melee;
+
+namespace {
+
+Vec3 xyz(const msm2::Vec4& v) { return {v.x, v.y, v.z}; }
+
+template <class T> T Get(const uint8_t* p, size_t off) {
+    T v;
+    std::memcpy(&v, p + off, sizeof v);
+    return v;
+}
+template <class T> void Put(uint8_t* p, size_t off, T v) { std::memcpy(p + off, &v, sizeof v); }
+
+[[noreturn]] void notHosted(const std::string& what) { throw std::logic_error("HostWam: " + what + " is not hosted"); }
+
+std::vector<uint8_t> readFile(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    if (!f) throw std::runtime_error("cannot read " + path);
+    return std::vector<uint8_t>(std::istreambuf_iterator<char>(f), {});
+}
+
+constexpr uint64_t kPeterGraph = 0x8e4a3f4bea4223ddull;  // spiderman_default.wam.nodegraph
+// Actor handles ((generation & 0x7ff) << 20 | index): the hero 1 << 20 | 1, the peds from index 2.
+constexpr uint32_t kHeroHandle = (1u << 20) | 1u;
+constexpr uint32_t kCacheHandle = 0x10;  // HeroPointerCache's component handle (move +0x00)
+// The picker's component handles (dev/wampick-2 / -tgt2: +0x50 WAMCollisionFinder, +0x54 MeleeSwingPointHunter,
+// +0x58 WAMGraphInstanceManager resolve; +0x5c the lock-on component and +0x60 do not).
+constexpr uint32_t kFinderHandle = 0x11, kHunterHandle = 0x12, kGraphsHandle = 0x13;
+constexpr uint64_t kGraphManager = 0x13;  // the context's +0xf0: the manager (the port only tests it for 0)
+constexpr uint32_t kGraphInstance = 0x500011;  // move +0xc: the graph instance's handle (dev/wampick-2)
+constexpr size_t kFinderSize = 0xdd0;
+
+// Globals the picker reads (dev/wampick-2, -tgt2: every update and query): 0x99c9b84 the press-and-hold limit
+// 0.26667, 0x99c9b90 the lock-on facing dot limit -0.707, 0x9efc0e4 game mode -1, 0xba9d9b0 0, 0xba9ba1c 0 (no
+// forced variety), 0xb216100 0 (AttackTiming graphs run), 0xc10e6a0 time rate 1.
+constexpr float kHoldLimit = 0.26666999f;
+constexpr float kFacingLimit = -0.707f;
+constexpr int32_t kGameMode = -1;
+// HeroWAMUser's WAMUserConfig (Peter's UniqueHeroConfig +0x228): CharacterComboTag 0x14, ParkourPersistDuration 0.1
+// (docs/re/wam-user.md "Recorded host answers").
+constexpr uint32_t kCharacterComboTag = 0x14;
+constexpr float kParkourPersist = 0.1f;
+// 0x1069280([cache+0x78]): Peter's character kind (dev/wampick-tgt2: 0 in all 25 calls).
+constexpr int32_t kCharacterKind = 0;
+// HeroSpiderAssaultManager in the peter_motorpool save: three bars of 100, the first at 10.38 (dev/wamuser-4/5).
+constexpr float kFocusBar0 = 10.38f;
+
+// The hunters MSM2's air punch and swing kick picked (dev/wamtgt-3 / -4, docs/re/wam-targets.md) are what a GTA ped
+// answers as a target: a WAMTarget with DefaultNearGroundHeight -1, no sub-locations, no graph, no ground provider and
+// a mover; TargetData kBot | kThrowable | kHeadTrackTarget (0x840002), targetable; Health; a MoverStandard and a
+// MoverManager; a HitReactGame; no exclude, awareness, on-ground or knock-up component; combo tags bit 20 (+0x48).
+// WAMTarget state flags: kOnGround | kNearGround 0x3000 standing, kInAir 0x800 off the ground, kFlung 0x80 thrown
+// (ragdolled in the air), kHitReact 0x40 in a hit reaction (ragdolled on the ground), kProneOnGround 4 lying,
+// kActiveFinisherVulnerable 0x40000 always, kAwareOfHero 0x200000 when the ped fights the player.
+constexpr uint32_t kPedTargetTypes = 0x840002;
+constexpr uint64_t kPedComboTags = 1ull << 20;
+constexpr float kPedBoundsStanding = 0.88f, kPedBoundsDown = 0.22f;  // bounds centre above the feet
+
+uint32_t pedFlags(const WorldPed& p) {
+    uint32_t f = 0x40000;
+    if (p.aware) f |= 0x200000;
+    if (p.inAir) {
+        f |= 0x800;
+        if (p.heightAbove <= 1.0f) f |= 0x1000;
+        if (p.ragdoll) f |= 0x80;
+    } else {
+        f |= 0x3000;
+        if (p.ragdoll) f |= 0x40 | 4;
+    }
+    return f;
+}
+
+// HeroMeleeRangeData at an image offset: the fields 0x1f47470 copies (+0x08..+0x20).
+wt::Range rangeAt(const std::vector<uint8_t>& c, size_t off) {
+    wt::Range r{};
+    r.maxXZ = Get<float>(c.data(), off + 0x08);
+    r.maxTop = Get<float>(c.data(), off + 0x0c);
+    r.maxBottom = Get<float>(c.data(), off + 0x10);
+    r.snapMin = Get<float>(c.data(), off + 0x14);
+    r.snapMax = Get<float>(c.data(), off + 0x18);
+    r.ignoreAngle = Get<float>(c.data(), off + 0x1c);
+    r.ignoreSnapNoInput = c[off + 0x20];
+    return r;
+}
+
+}  // namespace
+
+// An actor: its first qword is its transform (MSM2's [actor]); the handle words at +8 / +0xc as MSM2 keeps them.
+struct HostWam::Actor {
+    wt::Transform* xf;              // +0x00
+    uint16_t generation;            // +0x08
+    uint16_t pad0a;
+    uint32_t index;                 // +0x0c
+    uint32_t handle;
+    int ped;                        // 0: the hero
+    WorldPed info;
+    wt::Transform transform;
+    alignas(16) uint8_t wamTarget[0x150];  // the ped's WAMTarget image (+0x108 / +0x10c state flags)
+    alignas(16) uint8_t mover[0x780];      // the ped's MoverStandard image (+0x6dc, +0x6e0)
+};
+
+HostWam::Actor* HostWam::actor(uint32_t handle) const {
+    if (!handle) return nullptr;
+    for (const auto& a : actors_)
+        if (a->handle == handle) return a.get();
+    return nullptr;
+}
+uint32_t HostWam::heroHandle() const { return kHeroHandle; }
+uint64_t HostWam::actorOf(uint32_t handle) const { return reinterpret_cast<uint64_t>(actor(handle)); }
+int HostWam::pedOf(uint32_t handle) const {
+    const Actor* a = actor(handle);
+    return a ? a->ped : 0;
+}
+const wt::Transform* HostWam::transformOf(uint64_t a) const { return reinterpret_cast<const Actor*>(a)->xf; }
+const uint8_t* HostWam::wamTargetOf(uint64_t a) const {
+    const Actor& x = *reinterpret_cast<const Actor*>(a);
+    return x.ped ? x.wamTarget : nullptr;
+}
+
+// 0xfbb590 on the hero graph.
+void HostWam::userAttack(msm2::animgraph::Graph& g, uint64_t target, const uint8_t* dir, uint32_t move, bool stance) {
+    struct Env final : wu::AttackTagsEnv {
+        HostWam& o;
+        msm2::animgraph::Graph& g;
+        Env(HostWam& w, msm2::animgraph::Graph& gr) : o(w), g(gr) {}
+        const uint8_t* Move(uint32_t m) override { return reinterpret_cast<const uint8_t*>(o.move(m)); }
+        bool IsA(const void* obj, uint32_t h) override { return o.isA(obj, h); }
+        Vec3 HeroPosition() override { return xyz(o.actors_[0]->transform.m.r[3]); }
+        Vec3 TargetPosition(uint64_t a) override { return xyz(reinterpret_cast<const Actor*>(a)->transform.m.r[3]); }
+        const uint8_t* TargetTransform(uint64_t a) override {
+            return reinterpret_cast<const uint8_t*>(reinterpret_cast<const Actor*>(a)->xf);
+        }
+        bool TargetTag(uint64_t, uint32_t*) override { notHosted("a ped's 0xad6ec60 kind tag (0x3eef60)"); }
+        void SetTag(uint32_t key, uint32_t v) override { g.SetTag(key, v); }
+        void SetFloat(uint32_t key, float v) override { g.SetVar(key, v); }
+        bool Macro(uint32_t mask) override { return o.hero_.macro(mask); }
+        const uint8_t* BeamIdle() override { return o.hero_.beamIdle(); }
+        bool WallGrasp() override { return o.hero_.wallGrasp(); }
+        float MoverContactTime() override { return Get<float>(o.hero_.mover(), 0x6dc); }
+        void TrackerFallMode0() override { o.hero_.trackerFallMode0(); }
+        void TrackerF146() override { o.hero_.trackerF146(); }
+    } env(*this, g);
+    float d[3];
+    std::memcpy(d, dir, sizeof d);
+    wu::AttackTags(user_, target, d, move, stance, env);
+}
+// ---- the AnimImpactEventManager's env ----------------------------------------------------------------------------
+
+struct HostWam::Impact final : msm2::animimpact::Env {
+    HostWam& o;
+    explicit Impact(HostWam& w) : o(w) {}
+    const wam::WamMove& mv(uint32_t h) {
+        const wam::WamMove* m = wam::MoveOf(*o.sys_, h);
+        if (!m) throw std::logic_error("HostWam: the impact's move is stale");
+        if (reinterpret_cast<const uint8_t*>(m)[0x1b8] & 4) notHosted("a move with its own defs (+0x1b8 bit 2)");
+        return *m;
+    }
+    bool HasMove(uint32_t h) override { return wam::MoveOf(*o.sys_, h) != nullptr; }
+    // [def +0x268 +0x28]: the move's DamageApplicationType object.
+    bool MoveStateIsA(uint32_t h, uint32_t typeHash) override {
+        return o.isA(Get<const void*>(mv(h).def, 0x290), typeHash);
+    }
+    uint32_t MoveF2a4(uint32_t h) override { return Get<uint32_t>(mv(h).def, 0x2a4); }
+    uint8_t MoveF2c2(uint32_t h) override { return mv(h).def[0x2c2]; }
+    bool ClipPlaying(uint32_t clip) override { return o.hero_.currentOf(clip) != nullptr; }
+    float ClipTime(uint32_t clip, float dt) override {
+        const msm2::animgraph::Instance* in = o.hero_.currentOf(clip);
+        float a = dt * 0.1f * in->rate;  // [0x993a0c8] 0.1
+        a = a < 0.01f ? a : 0.01f;       // vminss 0x3c23d70a
+        return a + in->duration * in->phase;
+    }
+    std::vector<float> ImpactTimes(uint32_t clip) override {
+        const uint32_t h = o.hero_.probeAnim(clip);
+        std::vector<float> t = o.hero_.animEvents(h, msm2::animimpact::kImpactEvent);
+        o.hero_.releaseAnim(h);
+        return t;
+    }
+    float ConfigFloat(uint32_t clip, uint32_t hash) override {
+        const uint32_t h = o.hero_.probeAnim(clip);
+        const float v = o.hero_.animEvent(h, hash);
+        o.hero_.releaseAnim(h);
+        return v;
+    }
+    [[noreturn]] void Unhosted(const char* what) override { notHosted(what); }
+};
+
+void HostWam::impactWindow() {
+    if (impact_) impact_->Kind(true, *impactEnv_);
+}
+bool HostWam::impact(st::MeleeImpact* out) {
+    if (!impact_) return false;
+    const uint8_t* c = impact_->data();
+    out->f1164 = Get<int32_t>(c, 0x1164);
+    out->f1150 = Get<uint32_t>(c, 0x1150);
+    out->f1078 = Get<float>(c, 0x1078);
+    out->f1178 = Get<float>(c, 0x1178);
+    return true;
+}
+
+bool HostWam::isA(const void* object, uint32_t typeHash) const {
+    if (!object) throw std::logic_error("HostWam: IsA on no object (MSM2 calls vf+0x40 on it)");
+    auto it = typeInfo_.find(object);
+    if (it == typeInfo_.end()) throw std::logic_error("HostWam: IsA on an object outside the graph's defs");
+    const uint8_t* info = it->second;
+    if (Get<uint32_t>(info, 8) == typeHash) return true;
+    const uint32_t n = Get<uint32_t>(info, 0xc);
+    for (uint32_t i = 0; i < n; ++i)
+        if (Get<uint32_t>(info, 0x10 + 4 * size_t(i)) == typeHash) return true;
+    return false;
+}
+
+uint32_t HostWam::typeOf(const void* object) const {
+    auto it = typeInfo_.find(object);
+    if (it == typeInfo_.end()) throw std::logic_error("HostWam: the type of an object outside the graph's defs");
+    return Get<uint32_t>(it->second, 8);
+}
+
+// ---- the picker's engine ---------------------------------------------------------------------------------------
+
+struct HostWam::Engine final : wam::WamPickerEngine {
+    HostWam& o;
+    explicit Engine(HostWam& w) : o(w) {}
+    uint32_t cfgHandle = 0;  // the instance AnimConfigBegin named
+
+    // World (the graph's nodes and the picker).
+    uint64_t ActorOf(uint32_t h) override { return o.actorOf(h); }
+    uint32_t HandleOf(uint64_t a) override {
+        if (!a) throw std::logic_error("HostWam: the handle of no actor");
+        return reinterpret_cast<const Actor*>(a)->handle;
+    }
+    bool ActorPosition(uint64_t a, float out[3]) override {  // 0x378800: the transform's +0x30
+        const Vec3 p = xyz(reinterpret_cast<const Actor*>(a)->transform.m.r[3]);
+        out[0] = p.x;
+        out[1] = p.y;
+        out[2] = p.z;
+        return true;
+    }
+    const uint8_t* Move(uint32_t h) override { return reinterpret_cast<const uint8_t*>(wam::MoveOf(*o.sys_, h)); }
+    bool TargetNearGround(uint64_t a, float x) override;
+    int32_t CharacterKind() override { return kCharacterKind; }
+    // The hero's inventory: Peter's peter_tower save (msm2/wam_user.h kPeterTowerSkills: the graph's four upgrades).
+    bool HasItem(int64_t item) override {
+        for (uint64_t s : wu::kPeterTowerSkills)
+            if (uint64_t(item) == s) return true;
+        return false;
+    }
+
+    wam::WamSystem& System() override { return *o.sys_; }
+    msm2::input::ButtonCache& Buttons() override { return o.hero_.buttons(); }
+    float StickAmount() override { return o.hero_.stickAmount(); }
+    Vec3 StickDirection() override { return o.hero_.stickDirection(); }
+    // 0xf31670(actor, dir, amount, 1, 0.7, 0, 0): HeroTraversalTracker left both in every call of dev/wampick-2 and
+    // -tgt2 (its assist needs traversal targets; the host's tracker has none).
+    void StickAdjust(Vec3*, float*) override {}
+    float InputWindow() override { return o.hero_.inputWindow(); }
+    float AnimTime() override { return o.hero_.animTime(); }
+    // 0x381260(0x14ac3d400, input): the debug inputs 9 / 10 of slots 7 / 8 are unbound (0 in every call).
+    uint32_t InputAction(uint32_t) override { return 0; }
+    bool AbilityLocked(uint32_t lock) override { return o.hero_.abilityLocked(lock); }
+    const uint8_t* HeroMatrix() override { return reinterpret_cast<const uint8_t*>(o.actors_[0]->xf); }
+    uint32_t HeroHandle() override { return kHeroHandle; }
+    Vec3 HeroPosition() override { return xyz(o.actors_[0]->transform.m.r[3]); }
+    uint8_t TraversalMode() override { return o.hero_.combatState(); }
+    // 0x10a1170([cache+0x240]): no component answered in dev/wampick-2 / -tgt2.
+    const Vec3* HeroMotion() override { return nullptr; }
+    // HeroStateZipToPointLaunch: absent in every lookup of dev/wampick-2 / -tgt2.
+    bool HeroZipLaunching() override { return false; }
+    uint32_t HeroCacheHandle() override { return kCacheHandle; }
+    const uint8_t* HeroComponentAe905c0() override { return o.impactComponent(); }
+    double ActorClock() override { return o.now_; }  // 0x28a5340: the hero's clock (the host clock)
+    float ComboResetTime() override { return Get<float>(o.meleeCfg_.data(), 0x710); }
+    uint32_t Random() override { return st::Xorshift128(o.hero_.rng()); }
+    uint8_t* LockComponent() override { return nullptr; }  // picker +0x5c: does not resolve
+    void LockComponentUpdate(uint8_t*) override { throw std::logic_error("HostWam: 0xfab2f0 without its component"); }
+    msm2::hunter::Hunter* SwingHunter() override { return &o.hero_.hunter(); }
+    msm2::hunter::HunterEngine& HunterEngine() override { return o.hero_.hunterEngine(); }
+    bool SwingAttachPoint(const Vec3& from) override { return o.hero_.swingAttachPoint(from); }
+
+    // Target side.
+    void TargetPickerUpdate() override {  // 0xfb7c80
+        wt::UpdateStick(*o.tpick_, o.hero_.stickAmount(), o.hero_.stickDirection());
+    }
+    // 0xfada70: its HeroFreeRunTargeting answer (0x10a42c0 / 0x10a42a0) feeds the host's vaults nothing.
+    void TargetPickerPost() override;
+    uint8_t* TargetPickerComponent() override { return o.finder_.data(); }
+    uint32_t* TargetPick(st::WamPicker* p, uint32_t* out, const uint8_t* dir, uint32_t* o4, uint8_t* o5, uint8_t* o6,
+                         uint64_t* o7, uint64_t a8) override;
+    void TargetContext(st::WamPicker* p, uint8_t* tctx, const uint8_t* block) override;
+    void TargetList1(uint8_t* list, uint32_t id) override { targetList(list, id, wt::TargetList1); }
+    void TargetList2(uint8_t* list, uint32_t id) override { targetList(list, id, wt::TargetList2); }
+    void TargetList3(uint8_t* list, uint32_t id) override { targetList(list, id, wt::TargetList3); }
+    void targetList(uint8_t* list, uint32_t id, bool (*f)(const wt::Picker&, uint32_t, wt::TargetList&, wt::World&));
+    uint64_t TargetGraph(const uint8_t*) override { return 0; }  // 0xfddd50: a hunter's prius +0x14 is 0
+    bool HasTargetRecords() override { return true; }            // [cache+0x210]: present at every query
+    const float* TargetRecord190(uint32_t) override { notHosted("0xfbe9c0 ([cache+0x210] records)"); }
+    bool TargetReachable(uint32_t, uint64_t) override { notHosted("0x69a3d0"); }
+    bool MoveTargetCallback(const wam::WamMove&, uint8_t*) override { notHosted("a move's target callback"); }
+
+    // User side.
+    void UserContext(st::WamPicker* p, uint8_t* ctx, const uint8_t* block) override;
+    bool UserState(uint32_t mask) override { return wu::HasFlags(o.user_, mask); }
+    bool UserFba430() override;
+    bool UserFba480() override;
+    uint64_t UserGraph() override { return 0; }  // 0xfb9cb0: 0 in every call (no user graph)
+    bool UserKillingBlow(uint32_t move, uint64_t target) override;
+    void ComboTagsAdd(const uint64_t* tags) override { addTags(o.tags_, *tags); }
+    void ComboTagsRemove(const uint64_t* tags) override { removeTags(o.tags_, *tags); }
+    void TargetComboTagsAdd(uint64_t a, const uint64_t* tags) override { addTags(pedTags(a), *tags); }
+    void TargetComboTagsRemove(uint64_t a, const uint64_t* tags) override { removeTags(pedTags(a), *tags); }
+    // 0xfc30f0 / 0xfc37c0: each set bit through 0xfc2f60 / 0xfc36d0.
+    static void addTags(wu::ComboTagTracker& t, uint64_t m) {
+        for (uint32_t i = 0; i < 64; ++i)
+            if (m >> i & 1) wu::AddTag(t, i);
+    }
+    static void removeTags(wu::ComboTagTracker& t, uint64_t m) {
+        for (uint32_t i = 0; i < 64; ++i)
+            if (m >> i & 1) wu::RemoveTag(t, i);
+    }
+    wu::ComboTagTracker& pedTags(uint64_t a) {
+        const Actor& x = *reinterpret_cast<const Actor*>(a);
+        if (!x.ped) throw std::logic_error("HostWam: target combo tags on the hero");
+        return o.pedTags_.at(x.ped);
+    }
+
+    uint64_t GraphManager() override { return kGraphManager; }
+    uint32_t GraphInstanceHandle(const wam::Instance&) override { return kGraphInstance; }
+    wam::Instance* GraphInstance(uint64_t id) override {
+        if (id != kPeterGraph) throw std::logic_error("HostWam: a graph other than Peter's");
+        return o.inst_.get();
+    }
+    bool Comp60HasGraph(uint32_t) override { return false; }  // picker +0x60: does not resolve
+    uint64_t Comp60Graph() override { throw std::logic_error("HostWam: picker +0x60 does not resolve"); }
+
+    const uint8_t* WamTargetOf(uint64_t a) override {
+        const Actor& x = *reinterpret_cast<const Actor*>(a);
+        return x.ped ? x.wamTarget : nullptr;
+    }
+    const uint8_t* MoverOf(uint64_t a) override {
+        const Actor& x = *reinterpret_cast<const Actor*>(a);
+        return x.ped ? x.mover : o.hero_.mover();
+    }
+    const uint8_t* MatrixOf(uint64_t a) override {
+        return reinterpret_cast<const uint8_t*>(reinterpret_cast<const Actor*>(a)->xf);
+    }
+    bool DriverCheck(uint64_t, uint32_t) override { notHosted("0x3258070 (an actor's anim driver)"); }
+    bool Setting6c2978() override { notHosted("0x1613060"); }
+    int32_t Web1069210() override { notHosted("0x1069210"); }
+    bool Web10699a0() override { notHosted("0x10699a0"); }
+    bool HasWeb78() override { notHosted("[cache+0x78]"); }
+    bool Web10ede10(uint32_t) override { notHosted("0x10ede10"); }
+    bool HasEf70() override { notHosted("[cache+0x70]"); }
+    bool Ef6830() override { notHosted("0xef6830"); }
+    bool Ef6860() override { notHosted("0xef6860"); }
+
+    uint32_t CurrentAnim() override { return o.hero_.currentAnim(); }
+    uint32_t AcquireAnim(uint32_t cls) override { return o.hero_.probeAnim(cls); }
+    void ReleaseAnim(uint32_t h) override { o.hero_.releaseAnim(h); }
+    // 0x28b6720: the instance's registry entry; the host gives the instance handle as the entry (0 none).
+    uint64_t AnimAsset(uint32_t h) override { return h; }
+    float AnimLength(uint64_t asset) override { return o.hero_.animDuration(uint32_t(asset)); }
+    void AnimConfigBegin(uint64_t asset) override { cfgHandle = uint32_t(asset); }
+    float AnimConfigFloat(uint32_t hash) override { return o.hero_.animEvent(cfgHandle, hash); }
+    float AnimConfigRange(uint64_t asset, uint32_t hash) override { return o.hero_.animEvent(uint32_t(asset), hash); }
+    // 0x3b5da0 / 0x3b5ec0 go to the actor's pose info component 0xad68900, which the host does not have (as its
+    // landings, ground.cpp): nothing on the host reads them.
+    void AnimRequest(const uint8_t*) override {}
+    void AnimPlay(uint32_t) override {}
+    float AnimParam(uint64_t, uint32_t hash) override { return o.hero_.animParam(hash); }
+};
+
+// ---- the target picker's world: the hero and the peds ---------------------------------------------------------
+
+struct HostWam::TargetWorld final : wt::World, wt::ContextWorld {
+    HostWam& o;
+    explicit TargetWorld(HostWam& w) : o(w) {}
+    static const Actor& actor(wt::Actor a) { return *reinterpret_cast<const Actor*>(a); }
+
+    wt::Actor Hero() override { return reinterpret_cast<wt::Actor>(o.actors_[0].get()); }
+    const wt::Transform* TransformOf(wt::Actor a) override { return actor(a).xf; }
+    uint32_t HandleOf(wt::Actor a) override { return actor(a).handle; }
+    wt::Actor ActorOf(uint32_t h) override { return o.actorOf(h); }
+    // HeroEnemyHalo 0x347f8b0: halo A (heroes and bots with the line of sight test, needC) holds the peds the world
+    // gave with a clear line from the hero, nearest first; halo B (melee and throw targets) none.
+    uint32_t Halo(int halo, float radius, bool, bool, wt::HaloHit* out, uint32_t max) override {
+        if (halo != 0) return 0;
+        uint32_t n = 0;
+        const Vec3 h = xyz(o.actors_[0]->transform.m.r[3]);
+        for (size_t i = 1; i < o.actors_.size() && n < max; ++i) {
+            const Actor& a = *o.actors_[i];
+            if (!a.info.visible) continue;
+            const Vec3 p = xyz(a.transform.m.r[3]);
+            const float d = std::sqrt((p.x - h.x) * (p.x - h.x) + (p.y - h.y) * (p.y - h.y) + (p.z - h.z) * (p.z - h.z));
+            if (!(d <= radius)) continue;
+            out[n++] = {reinterpret_cast<wt::Actor>(&a), d, 1, 0};
+        }
+        return n;
+    }
+    void Info(wt::Actor a, wt::TargetInfo* t) override {
+        const Actor& x = actor(a);
+        *t = {};
+        if (!x.ped) throw std::logic_error("HostWam: target info of the hero");
+        t->hasWamTarget = true;
+        t->wamTarget = reinterpret_cast<uint64_t>(x.wamTarget);
+        t->wamFlags = Get<uint32_t>(x.wamTarget, 0x108) | Get<uint32_t>(x.wamTarget, 0x10c);
+        t->nearGroundHeight = -1.0f;
+        t->subLocations = 0;
+        t->graph = 0;
+        t->hasGroundProvider = false;
+        t->hasWtMover = true;
+        t->wtMoverHeight = Get<float>(x.mover, 0x6e0);
+        t->hasTargetData = true;
+        t->targetTypes = kPedTargetTypes;
+        t->targetable = 1;
+        t->hasHealth = true;
+        t->dead = x.info.dead;
+        t->healthFlags = 0;
+        t->hasMover = true;
+        t->moverGround = Get<float>(x.mover, 0x6dc);
+        t->moverHeight = Get<float>(x.mover, 0x6e0);
+        t->hasMoverManager = true;
+    }
+    bool Visible(wt::Actor) override { throw std::logic_error("HostWam: the awareness test without the hero's awareness"); }
+    bool HeroAwareness() override { return false; }  // picker +0x58's AwarenessTargetability never resolved (289/289)
+    bool GroundProvider(wt::Actor, float) override { throw std::logic_error("HostWam: a ped has no ground provider"); }
+    Vec3 SubLocation(wt::Actor, uint32_t) override { throw std::logic_error("HostWam: a ped has no sub-locations"); }
+    float Velocity(wt::Actor a, Vec3* dir) override {
+        const Vec3 v = actor(a).info.velocity;
+        const float s = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+        *dir = s > 0.0f ? Vec3{v.x / s, v.y / s, v.z / s} : xyz(actor(a).transform.m.r[2]);
+        return s;
+    }
+    float BoundsCenterY(wt::Actor a) override {
+        const Actor& x = actor(a);
+        return x.transform.m.r[3].y + (x.info.ragdoll && !x.info.inAir ? kPedBoundsDown : kPedBoundsStanding);
+    }
+    bool SuggestedTarget(uint32_t*) override { return false; }  // 0xf271a0: false in every call (78/78)
+    uint32_t MeleeTarget() override { return o.mgr_.comboTarget; }  // HeroMeleeManager +0x138
+    Vec3 MoveDirection() override { notHosted("HeroMoverManager vf 0xb8"); }
+    void TraversalAdjust(Vec3*) override {}  // 0xf31670: unchanged (as the picker's StickAdjust)
+    // HeroRangedTargetProcessor's targets: the peds the halo sees.
+    uint32_t RangedTargets(uint32_t* out, uint32_t max) override {
+        uint32_t n = 0;
+        for (size_t i = 1; i < o.actors_.size() && n < max; ++i)
+            if (o.actors_[i]->info.visible) out[n++] = o.actors_[i]->handle;
+        return n;
+    }
+
+    // ContextWorld.
+    Vec3 HeroPosition() override { return xyz(o.actors_[0]->transform.m.r[3]); }
+    // WAMCollisionFinder 0xfbe970(finder, handle): the record's location type (+0xa0). The finder's own update (the
+    // collision search that sets it) is not ported: a record keeps the 0 the picker's 0xfbec00 gives it.
+    bool Location(uint32_t handle, int32_t* type) override {
+        for (uint32_t i = 0; i < 8; ++i) {
+            const uint8_t* r = o.finder_.data() + 0x50 + 0x1b0 * i;
+            if (Get<uint32_t>(r, 0) == handle) {
+                *type = Get<int32_t>(r, 0xa0);
+                return true;
+            }
+        }
+        return false;
+    }
+    uint32_t OwnHandle() override { return kHeroHandle; }
+    bool UseOwnLocation() override { return o.picker_->flags & 0x20; }
+    bool HitReact(wt::Actor a) override { return actor(a).ped != 0; }  // a ped has a HitReactGame (25/25 true)
+    bool ComboTags(wt::Actor a, uint64_t* tags) override {
+        const Actor& x = actor(a);
+        if (!x.ped) return false;
+        *tags = wu::Tags(o.pedTags_.at(x.ped));
+        return true;
+    }
+    // 0xfc9d90(picker) and the current move (0xfbe2c0(picker +0x6c)): the handle among its targets, its +0xc0 tags.
+    bool MoveTags(uint32_t handle, uint64_t* tags) override {
+        if (!wam::ComboWindow(*o.picker_, *o.engine_)) return false;
+        const wam::WamMove* m = wam::MoveOf(*o.sys_, o.picker_->lastMove);
+        if (!m) return false;
+        for (int32_t i = 0; i < m->targetCount && i < 2; ++i)
+            if (m->targets[i] == handle) {
+                *tags = m->targetCombo;
+                return true;
+            }
+        return false;
+    }
+    bool Ranged(uint32_t, uint8_t[4]) override { notHosted("HeroRangedTargetCollider records"); }
+    int Stairs(wt::Actor) override { return -1; }  // no VolumeHunter on the peds
+};
+
+bool HostWam::Engine::TargetNearGround(uint64_t a, float x) {
+    wt::TargetInfo t{};
+    o.targets_->Info(a, &t);
+    return wt::NearGround(a, t, x, *o.targets_);
+}
+
+uint32_t* HostWam::Engine::TargetPick(st::WamPicker* p, uint32_t* out, const uint8_t* dir, uint32_t* o4, uint8_t* o5,
+                                      uint8_t* o6, uint64_t* o7, uint64_t a8) {
+    // 0xfc8320(amp, &handle, &dir, &id, &flags, q, &point, override): dir is q +0x04.
+    if (dir != o6 + 4) throw std::logic_error("HostWam: 0xfc8320's direction is not its query's +0x04");
+    wt::AttackPickerView v{};
+    const uint8_t* pb = reinterpret_cast<const uint8_t*>(p);
+    v.lockHandle = Get<uint32_t>(pb, 0x64);
+    v.locks = reinterpret_cast<const wt::LockEntry*>(pb + 0x78c);
+    v.lockCount = Get<int32_t>(pb, 0x798);
+    v.userFlags = o.user_.flags;
+    wt::Query q{};
+    q.dir = Get<Vec3>(o6, 0x04);
+    q.kind = Get<int32_t>(o6, 0x14);
+    q.type = Get<int32_t>(o6, 0x20);
+    q.flags = Get<uint32_t>(o6, 0x2c);
+    const wt::PickResult r = wt::TargetPick(v, *o.tpick_, q, a8, o.meleeConfig_, *o.targets_);
+    *out = r.handle;
+    std::memcpy(o6 + 4, &r.dir, sizeof r.dir);
+    if (o4) *o4 = r.resultId;
+    if (o5) *o5 = r.flags;
+    if (o7 && r.hasPoint) std::memcpy(o7, &r.point, sizeof r.point);
+    return out;
+}
+
+// ---- the HeroWAMUser's host (docs/re/wam-user.md "Recorded host answers") ---------------------------------------
+
+struct HostWam::UserHost final : wu::WamUserHost {
+    HostWam& o;
+    explicit UserHost(HostWam& w) : o(w) {}
+    const uint8_t* mv() { return o.hero_.mover(); }
+
+    float MoverHeight() override { return Get<float>(mv(), 0x6e0); }
+    float MoverContactTime() override { return Get<float>(mv(), 0x6dc); }
+    Vec3 MoverVelocity() override { return o.hero_.moverVelocity(); }
+    float MoverDt() override { return Get<float>(mv(), 0x450); }
+    Vec3 MoverMove() override { return Get<Vec3>(mv(), 0x2bc); }
+    Vec3 MoverUp() override { return Get<Vec3>(mv(), 0x2ec); }
+    bool TrackerSprint() override { return o.hero_.trackerSprint(); }
+    // HeroHealth: present; vf0 false and 0xee6050 0 in every frame of the fights, Peter hit or not.
+    bool HasHealth() override { return true; }
+    bool HealthVf0() override { return false; }
+    float HealthEe6050() override { return 0.0f; }
+    bool HasTransform() override { return true; }
+    Vec3 TransformForward() override { return xyz(o.actors_[0]->transform.m.r[2]); }
+    float TransformScale() override { return 1.0f; }
+    uint32_t WamVolume() override { return 0; }  // 0xfda370: 0 everywhere (tower and motorpool)
+    int CombatState() override { return o.hero_.combatState(); }
+    uint32_t ComboMode() override { return 1; }  // global 0x99c9b50
+    int FinisherStorageBase() override { throw std::logic_error("HostWam: 0x106d3f0 (combo mode 0 only)"); }
+    bool HasExtraFinisherStoragePerk() override { return false; }  // no config grants it
+    wu::SpiderAssault& Assault() override { return o.assault_; }
+    bool HasItem(uint64_t id) override {
+        for (uint64_t s : wu::kPeterTowerSkills)
+            if (s == id) return true;
+        return false;
+    }
+    int CharacterType() override { return 1; }
+    uint8_t CharacterFlags15d() override { return 0x08; }
+    int GameMode() override { return 0; }
+    bool SuitPowerBit() override { return false; }
+    bool CharacterCheck10688b0() override { return false; }
+    bool AbilityLocked(uint32_t index) override { return o.hero_.abilityLocked(index); }
+    // The finisher side of a move start (0xfba4f0 runs only for kActiveFinisher moves: none in the fights).
+    bool TargetExists(uint32_t t) override { return o.actorOf(t) != 0; }
+    bool TargetFinisherLevel(uint32_t, uint32_t*) override { notHosted("WAMFinisherStateTracker (finishers)"); }
+    bool TargetFinisherLocked(uint32_t) override { notHosted("0xfc4cc0 (finishers)"); }
+    float TargetMarkerHeight(uint32_t) override { notHosted("lock markers"); }
+    void PostTargetFinisher(uint32_t, uint8_t) override { notHosted("message 0xa8b23d43 (finishers)"); }
+    void PostSelfTarget(uint32_t) override { notHosted("message 0x259ccc86 (finishers)"); }
+    void PostSelf(uint32_t) override { notHosted("hero messages (finishers)"); }
+    bool FirstAttackHook() override { return true; }  // [cache+0x150] present: 0xf10c30 runs and answers true
+    void ActorEvent(uint32_t) override { notHosted("0x338b410 (finishers)"); }
+    void ComboEffect(int) override {}  // 0xa96b90: the combo's screen effect (no consumer on the host)
+    void SpendFocus(float) override { notHosted("0x10f1ed0 (finishers)"); }
+    void HudLock(bool) override {}     // the lock-on HUD (no HUD on the host)
+    bool HasChainFinisherPerk() override { return false; }
+    bool CombatCameraHold() override { notHosted("CombatCameraManager 0x103a550"); }
+    float ComboDecayScale() override { return 1.0f; }  // global 0x9f97430: the time scale (no slow motion hosted)
+    bool HasLockGate() override { return true; }
+    // 0x1049190([cache+0x128], id): the state driver's record id bit 1 (dev/wamuser takes: 3 true on 248 fight
+    // frames, 10 never). The host has no MSM2 driver records: false, so out of combo the gate passes and a lock query
+    // (LockQuery, not hosted) throws.
+    bool LockGate(int) override { return false; }
+    uint32_t TmFrame() override { return o.hero_.tmFrame(); }
+    void PickerMoveEnd() override { wam::PickerMoveEnd(*o.picker_, *o.engine_); }
+    // 0xfbda90: the hero (the damage type +0x38 1, [cache+0x1d8] IronArms, is not hosted); the hero's
+    // AnimDamageHandlerGame 0xad684b0 is not hosted (the host delivers the hit from the states' damage events).
+    void MoveDamageSourceEnd(uint32_t move) override {
+        const wam::WamMove* m = wam::MoveOf(*o.sys_, move);
+        if (!m) return;
+        if (reinterpret_cast<const uint8_t*>(m)[0x1b8] & 4) notHosted("a move with its own defs (+0x1b8 bit 2)");
+        if (Get<int32_t>(m->def, 0x268 + 0x38) == 1) notHosted("an IronArms damage source (0xfbda90)");
+    }
+    bool LockQuery(LockResult*) override { notHosted("the lock-on query (not in combo)"); }
+    bool MarkerRule() override { return true; }  // byte 0x99c9b74
+    uint32_t SpawnMarker(uint32_t, float) override { notHosted("lock markers"); }
+    void StopEffect(uint32_t) override { notHosted("lock markers"); }
+};
+
+void HostWam::Engine::targetList(uint8_t* list, uint32_t id,
+                                 bool (*f)(const wt::Picker&, uint32_t, wt::TargetList&, wt::World&)) {
+    wt::TargetList l;
+    std::memcpy(&l, list, sizeof l);
+    f(*o.tpick_, id, l, *o.targets_);
+    std::memcpy(list, &l, sizeof l);
+}
+
+// 0xfc9460(picker, ctx, block): the user part of the WAM context.
+void HostWam::Engine::UserContext(st::WamPicker* p, uint8_t* ctx, const uint8_t* block) {
+    const uint8_t* pb = reinterpret_cast<const uint8_t*>(p);
+    Put<uint64_t>(ctx, 0x00, reinterpret_cast<uint64_t>(o.actors_[0].get()));
+    Put<uint64_t>(ctx, 0x08, kCacheHandle);
+    Put<const uint8_t*>(ctx, 0x10, reinterpret_cast<const uint8_t*>(&o.user_));
+    Put<const uint8_t*>(ctx, 0x18, o.meleeCfg_.data());
+    Put<uint32_t>(ctx, 0x20, 0);
+    Put<uint32_t>(ctx, 0x24, Get<uint32_t>(block, 0x14));
+    Put<uint32_t>(ctx, 0x30, Get<uint32_t>(block, 0x2c));
+    Put<uint32_t>(ctx, 0x34, Get<uint32_t>(block, 0x18));
+    Put<uint32_t>(ctx, 0x38, Get<uint32_t>(block, 0x20));
+    const wu::UserContext u = wu::ReadUserContext(o.user_, o.tags_, *o.userHost_);
+    Put<uint32_t>(ctx, 0x54, u.flags);
+    Put<float>(ctx, 0x4c, u.focus);
+    Put<uint32_t>(ctx, 0x50, u.comboDepth);
+    Put<float>(ctx, 0x58, u.height);
+    std::memcpy(ctx + 0x5c, block + 4, 12);
+    Put<float>(ctx, 0x68, Get<float>(block, 0x10));
+    ctx[0x6c] = uint8_t((ctx[0x6c] & 0xfc) | (u.combatBits & 3));
+    Put<uint64_t>(ctx, 0x40, 0);  // 0x29bd7b0(picker +0x60): does not resolve
+    Put<uint64_t>(ctx, 0x28, u.tags);
+    Put<uint32_t>(ctx, 0x3c, block[0x48] ? Get<uint32_t>(pb, 0x6c) : 0u);
+    if (wam::ComboWindow(*p, *this))
+        if (const wam::WamMove* m = wam::MoveOf(*o.sys_, Get<uint32_t>(pb, 0x6c)))
+            Put<uint64_t>(ctx, 0x28, Get<uint64_t>(ctx, 0x28) | m->heroCombo);
+}
+
+void HostWam::Engine::TargetContext(st::WamPicker*, uint8_t* tctx, const uint8_t* block) {
+    wt::ContextQuery q{};
+    q.handle = Get<uint32_t>(block, 0x00);
+    q.resultId = Get<uint32_t>(block, 0x24);
+    q.entryFlags = block[0x28];
+    q.point = Get<Vec3>(block, 0x30);
+    wt::TargetContext t{};
+    std::memcpy(&t, tctx, sizeof t);
+    wt::FillContext(t, q, *o.targets_);
+    std::memcpy(tctx, &t, sizeof t);
+}
+
+void HostWam::Engine::TargetPickerPost() { wt::VaultPick(*o.tpick_, o.meleeConfig_, *o.targets_); }
+
+bool HostWam::Engine::UserFba430() { return wu::FreeToFight(o.user_, *o.userHost_); }
+bool HostWam::Engine::UserFba480() { return wu::InCombo(o.user_, *o.userHost_); }
+bool HostWam::Engine::UserKillingBlow(uint32_t move, uint64_t target) {
+    return ml::WouldKill(o.user_, move, target, o.meleeEnv());
+}
+
+// ---- the HeroMeleeManager's env ----------------------------------------------------------------------------------
+
+struct HostWam::Melee final : ml::MeleeEnv {
+    HostWam& o;
+    explicit Melee(HostWam& w) : o(w) {}
+    const uint8_t* MoveOf(uint32_t h) override { return reinterpret_cast<const uint8_t*>(wam::MoveOf(*o.sys_, h)); }
+    uint64_t Actor(uint32_t h) override { return o.actorOf(h); }
+    const uint8_t* Transform(uint64_t a) override { return reinterpret_cast<const uint8_t*>(o.transformOf(a)); }
+    uint64_t HeroActor() override { return reinterpret_cast<uint64_t>(o.actors_[0].get()); }
+    uint32_t HeroHandle() override { return kHeroHandle; }
+    uint32_t ActorHandle(uint64_t a) override { return reinterpret_cast<const HostWam::Actor*>(a)->handle; }
+    double GameTime() override { return o.now_; }
+    double Now() override { return o.inputNow_; }
+    bool IsA(const void* obj, uint32_t h) override { return o.isA(obj, h); }
+
+    // The packet: no boss, finisher tracker, combat camera, web character, perks, storm bringer or damage modifier
+    // on Peter in these saves (the hit's packet answers of dev/wamtgt-3: none of them asked).
+    bool TargetIsBoss(uint64_t) override { return false; }
+    bool FinisherDamage(uint64_t, float*) override { return false; }
+    bool FinisherReady(uint64_t) override { return false; }
+    bool CombatCameraOn(uint32_t) override { return false; }
+    bool HasWeb78() override { return true; }  // [cache+0x78] HeroCharacterManager
+    bool Web1069900() override { notHosted("0x1069900"); }
+    const float* AirDamagePerk() override { return nullptr; }
+    bool StormBringer(uint32_t*) override { return false; }
+    const float* EfficientPerk() override { return nullptr; }
+    const uint8_t* DamageModifier(uint32_t) override { return nullptr; }
+    uint32_t DamageModifierName() override { notHosted("global 0xb1f0f7c (a damage modifier)"); }
+    uint8_t Hero36a5f00() override { notHosted("0x36a5f00 (the kill check)"); }
+    void DamageOutgoing(ml::DamagePacket&, uint8_t, uint64_t) override { notHosted("0x3424ce0 (the kill check)"); }
+    void DamageIncoming(ml::DamagePacket&, uint64_t) override { notHosted("0x3424a70 (the kill check)"); }
+
+    bool HasTrackingSense() override { return false; }
+    wu::HeroWAMUser& User() override { return o.user_; }
+    float MoverContactTime() override { return Get<float>(o.hero_.mover(), 0x6dc); }
+    void PickerStart(uint32_t move) override { wam::PickerStart(*o.picker_, move, *o.engine_); }
+    bool SlottedAbility(uint32_t, uint32_t*) override { return false; }
+    void SlottedAbilityStart(uint32_t) override { throw std::logic_error("HostWam: a slotted ability start"); }
+    bool HasIronArms() override { return false; }
+    void IronArmsStart() override { throw std::logic_error("HostWam: IronArms"); }
+    bool HasMegaVenomBlast() override { return false; }
+    void MegaVenomBlastStart(uint32_t) override { throw std::logic_error("HostWam: MegaVenomBlast"); }
+    bool HasRage() override { return false; }
+    void RageKillingBlowStart() override { throw std::logic_error("HostWam: rage"); }
+    // The melee manager's +0x54 component (vtable 0x541f5b0, its move +0x220 and times): its start 0xfac120 and end
+    // 0xfac250 only feed its own update and messages, which the host does not run.
+    void Comp54Start(uint32_t) override {}
+    // [cache+0xa8] vf+0x50(0x200): the hero's state-flag component; nothing on the host reads it.
+    void CacheA8Vf50(uint32_t) override {}
+    void TrackingSenseAttack() override { throw std::logic_error("HostWam: TrackingSense without the component"); }
+    // HeroCombatActionEvent / takedown events: listeners are MSM2's HUD, audio and stats (none on the host).
+    void PostCombatAction(const ml::CombatActionEvent&) override {}
+    void PostStealthTakedown(uint32_t) override { notHosted("HeroStealthTakedownEvent"); }
+    void PostTraversalStrikeTakedown(uint32_t, const Vec3&) override { notHosted("HeroTraversalStrikeTakedownEvent"); }
+    void UserMoveStarted(uint32_t move) override {
+        const wam::WamMove* m = wam::MoveOf(*o.sys_, move);
+        if (!m) throw std::logic_error("HostWam: 0xfba4f0 of a stale move");
+        wu::MoveStart s{};
+        s.targetCount = m->targetCount;
+        for (int i = 0; i < 2 && i < m->targetCount; ++i) s.targets[i] = m->targets[i];
+        s.flags = m->selector;
+        s.fac = m->kind;
+        s.finisherByte = ml::Move{reinterpret_cast<const uint8_t*>(m)}.damage()[ml::kDpKillsTarget];
+        wu::MoveStarted(o.user_, s, *o.userHost_);
+    }
+    void StealthTakedownStart(const uint8_t*, uint32_t, bool) override { notHosted("0x10f87d0 (stealth takedowns)"); }
+    void InvolvedAttackStart() override { notHosted("0x10b96b0 (involved attacks)"); }
+    bool HasCombatTargets() override { return false; }
+    bool CombatTargets105dcd0(uint64_t) override { throw std::logic_error("HostWam: [cache+0x108] is absent"); }
+    bool SkirmishCrowded(uint64_t) override { return false; }  // the peds have no SkirmishJobHost
+    bool Hero8b5090() override { notHosted("0x8b5090"); }
+    void CombatCameraStart(uint32_t, bool) override {}  // 0x103a570: MSM2's combat camera (the host camera is its own)
+    bool ManagerVf30() override { return false; }
+    void HudAttack(uint32_t, uint32_t) override {}      // the HUD's attack notice (no HUD on the host)
+    bool HasHitReact(uint64_t a) override { return reinterpret_cast<const HostWam::Actor*>(a)->ped != 0; }
+    void SendHit(uint64_t a, uint32_t, ml::DamagePacket& p) override {
+        o.hits_.push_back({reinterpret_cast<const HostWam::Actor*>(a)->ped, p});
+    }
+    uint32_t CurrentAnim() override { return o.hero_.currentAnim(); }
+    bool AnimAsset(uint32_t anim, uint32_t* id) override {
+        if (!anim) return false;
+        *id = o.hero_.animClass(anim);
+        return true;
+    }
+    // 0x10b6d60: the hero's AnimImpactEventManager removed (0x29ba570) and added again for the move's anim.
+    uint32_t AnimDamageStart(uint32_t clip) override {
+        o.impact_.reset();
+        namespace ai = msm2::animimpact;
+        ai::MoveFacts f;
+        const wam::WamMove* m = wam::MoveOf(*o.sys_, o.mgr_.move);
+        if (m) {
+            if (reinterpret_cast<const uint8_t*>(m)[0x1b8] & 4) notHosted("a move with its own defs (+0x1b8 bit 2)");
+            f.present = true;
+            f.targets = m->targets;
+            f.targetCount = m->targetCount;
+            f.hitPause = Get<float>(m->def, 0x2bc);
+            f.defF3c4 = m->def[0x3c4];
+            const void* app = Get<const void*>(m->def, 0x290);
+            f.applicationType = o.typeOf(app);
+            f.synced = o.isA(app, 0x65f62a4b) && app;
+            f.syncedOff = m->def[0x2c5];
+        } else {
+            static const uint32_t kNone[2] = {};
+            f.targets = kNone;
+        }
+        o.impact_ = std::make_unique<ai::Component>();
+        o.impact_->Init(ai::AnimDamageInit(clip, o.mgr_.move, f), *o.impactEnv_);
+        return o.impactHandle_ = 0x600000u | (++o.impactSerial_ & 0xfffffu);
+    }
+    uint32_t WebLineEvents(const uint32_t*, int32_t) override { return 0; }
+    void TimeScaleClear(uint32_t) override {}  // the time scale channels: no slow motion on the host
+    void TimeScaleReset(uint32_t) override {}
+    bool HasTimedStrikeTarget(uint64_t) override { return false; }
+    void FinisherStat() override {}
+    void ReactTank(uint32_t) override {}
+    void ReactTwitch(uint32_t) override {}
+    void DisableReacts() override {}
+    void ReactInvulnerable() override {}
+    void ReactAbility(uint32_t) override {}
+    // The hit window (0x10b85f0 / 0x10b8180).
+    void InvolvedAttackEnd() override { throw std::logic_error("HostWam: an involved attack's end"); }
+    void StealthTakedownEnd(const uint8_t*, bool) override { notHosted("0x10f83c0 (stealth takedowns)"); }
+    bool HasUser() override { return true; }
+    void PickerHitStamp() override {}  // 0xfca1d0: the picker's lock-on component (+0x5c) does not resolve
+    void Comp54End() override {}
+    void UserFinisherHit() override { notHosted("0xfba930 (finishers)"); }
+    bool RageHit() override { return false; }  // [cache+0x220]: no rage component
+    void HudHitWindow() override {}            // the HUD (no HUD on the host)
+    // The hero's hit react settings (HeroHitReact [cache+0x90], ability lock [cache+0x60]): their start is a no-op
+    // too (ReactTank and the rest above): the host runs no hit reaction on the hero.
+    void ReactTankEnd(uint32_t) override {}
+    void EnableReacts() override {}
+    void ReactVulnerable() override {}
+    void ReactAbilityEnd() override {}
+    void SlottedAbilityHitEnd() override {}  // mgr +0x58: no slotted ability
+    // The move's end 0x10b81f0.
+    void CombatCameraHoldEnd() override {}  // MSM2's combat camera (the host camera is its own)
+    void UserMoveEnd() override { wu::MoveEnded(o.user_, *o.userHost_); }
+    void Comp54MoveEnd() override {}        // the +0x54 component: its own update and messages (see Comp54Start)
+    void CacheA8Vf58(uint32_t) override {}  // the hero's state-flag component (see CacheA8Vf50)
+    // 0x69bd40(the target's HitReactGame, hero, move): the ped's reaction is GTA's (World::hitPed from the hits).
+    void TargetAttackEnd(uint64_t, uint32_t) override {}
+    void TraversalStrikeEnd() override { notHosted("0x10f8770 (a traversal strike's end)"); }
+    void UserFinisherEnd() override { notHosted("0xfba8e0 (finishers)"); }
+    void IronArmsEnd() override { throw std::logic_error("HostWam: IronArms"); }
+    void MegaVenomBlastEnd() override { throw std::logic_error("HostWam: MegaVenomBlast"); }
+    bool TimeScaleActive(uint32_t) override { return true; }  // the time scale channels (no slow motion on the host)
+    void TimeScaleSet(uint32_t) override {}
+    void CombatCameraMoveEnd() override {}
+    void Comp68End() override {}  // mgr +0x68: 0xf1c880 on a component the host does not have (named)
+    void RemoveComponent(uint32_t h) override {
+        if (h == 0) return;
+        if (h != o.impactHandle_) throw std::logic_error("HostWam: 0x29bd730 of a component the host did not add");
+        o.impact_.reset();
+        o.impactHandle_ = 0;
+    }
+};
+
+ml::MeleeEnv& HostWam::meleeEnv() { return *melee_; }
+void HostWam::hitWindowStart() { ml::HitWindowStart(mgr_, *melee_); }
+void HostWam::hitWindowEnd() { ml::HitWindowEnd(mgr_, *melee_); }
+
+
+// ---- HostWam ------------------------------------------------------------------------------------------------------
+
+HostWam::HostWam(const std::string& twam, const std::string& meleeCfg, WamHero& hero)
+    : hero_(hero), graph_(readFile(twam), kPeterGraph), meleeCfg_(readFile(meleeCfg)) {
+    if (meleeCfg_.size() != 0x740) throw std::runtime_error("HostWam: " + meleeCfg + " is not a 0x740-byte config");
+    meleeConfig_.airMelee = rangeAt(meleeCfg_, 0x58);
+    meleeConfig_.airToGround = rangeAt(meleeCfg_, 0x80);
+    meleeConfig_.swingKick = rangeAt(meleeCfg_, 0xf8);
+    meleeConfig_.vault = rangeAt(meleeCfg_, 0x120);
+    meleeConfig_.perch = rangeAt(meleeCfg_, 0x1c0);
+    meleeConfig_.distNear = Get<float>(meleeCfg_.data(), 0x720);
+    meleeConfig_.distFar = Get<float>(meleeCfg_.data(), 0x724);
+    meleeConfig_.innerNear = Get<float>(meleeCfg_.data(), 0x728);
+    meleeConfig_.outerNear = Get<float>(meleeCfg_.data(), 0x72c);
+    meleeConfig_.innerFar = Get<float>(meleeCfg_.data(), 0x730);
+    meleeConfig_.outerFar = Get<float>(meleeCfg_.data(), 0x734);
+    // The action defs' polymorphic objects: the HeroStateType (+0x258, info +0x260) and the damage application
+    // (damage properties +0x268: +0x28, info +0x30).
+    for (const wam::GraphNode& n : graph_.nodes) {
+        if (n.cls != wam::Crc32Name("WAMActionNodeDef")) continue;
+        for (size_t off : {size_t(0x258), size_t(0x268 + 0x28)}) {
+            const void* obj = Get<const void*>(n.def, off);
+            const uint8_t* info = Get<const uint8_t*>(n.def, off + 8);
+            if (obj) typeInfo_[obj] = info;
+        }
+    }
+    engine_ = std::make_unique<Engine>(*this);
+    targets_ = std::make_unique<TargetWorld>(*this);
+    userHost_ = std::make_unique<UserHost>(*this);
+    melee_ = std::make_unique<Melee>(*this);
+    impactEnv_ = std::make_unique<Impact>(*this);
+    sys_ = std::make_unique<wam::WamSystem>();
+    picker_ = std::make_unique<st::WamPicker>();
+    tpick_ = std::make_unique<wt::Picker>();
+}
+
+HostWam::~HostWam() = default;
+
+void HostWam::reset(double now) {
+    now_ = now;
+    actors_.clear();
+    pedHandles_.clear();
+    pedTags_.clear();
+    hits_.clear();
+    impact_.reset();
+    impactHandle_ = 0;
+    nextHandle_ = 2;
+    auto hero = std::make_unique<Actor>();
+    *hero = {};
+    hero->generation = 1;
+    hero->index = 1;
+    hero->handle = kHeroHandle;
+    hero->transform.m = hero_.matrix();
+    hero->transform.scale = {1.0f, 1.0f, 1.0f};
+    hero->xf = &hero->transform;
+    actors_.push_back(std::move(hero));
+
+    // WAMGraphSystem 0xfd93e0: the pool and the two random words it draws.
+    const uint32_t r0 = st::Xorshift128(hero_.rng());
+    const uint32_t r1 = st::Xorshift128(hero_.rng());
+    sys_->Init(r0, r1);
+    // The graph instance (0xfcd320's, made at the activation).
+    inst_ = std::make_unique<wam::Instance>(graph_, *engine_);
+
+    // WAMGraphAttackPicker as dev/wampick-1 recorded it idle (frame 2913): the slots' input action hashes, slot 3
+    // linked to slot 1 and a hold slot, slots 7 / 8 on the debug inputs 9 / 10, every slot's taken time the
+    // activation's, +0xf0 bit 0, the record aims +0xf4 / +0xf8 -1, the melee window -1.
+    st::WamPicker& p = *picker_;
+    std::memset(&p, 0, sizeof p);
+    uint8_t* pb = reinterpret_cast<uint8_t*>(&p);
+    p.targetPickerC = kFinderHandle;
+    p.hunterC = kHunterHandle;
+    p.graphsC = kGraphsHandle;
+    p.flags = 1;
+    p.aimF4 = -1.0f;
+    p.aimF8 = -1.0f;
+    static constexpr uint32_t kActions[9] = {0, 0x2221b6d3, 0x3ad73fef, 0x2221b6d3, 0x775e96e1, 0x5f911068, 0x80012eae, 0, 0};
+    for (int i = 0; i < 9; ++i) {
+        p.slot[i].action = kActions[i];
+        p.slot[i].taken = now;
+    }
+    p.slot[3].linked = 1;
+    p.slot[3].flags = 1;
+    p.slot[7].input = 9;
+    p.slot[8].input = 10;
+    for (int i = 0; i < 11; ++i) Put<float>(pb, 0xb8 + 4 * size_t(i), -1.0f);
+
+    // HeroWAMUser 0xfb8380 (flags kNone, +0x13c -1, 2 markers, time scale 1) and its config 0xfbaf00.
+    user_ = {};
+    user_.flags = wu::kNone;
+    user_.timeScale = 1.0f;
+    user_.comboTime = -1.0f;
+    user_.markerCount = 2;
+    tags_ = {};
+    wu::WAMUserConfig cfg{};
+    cfg.characterComboTag = kCharacterComboTag;
+    std::memcpy(cfg.f3c, &kPeterGraph, 8);  // the WAMNodeGraph reference: Peter's graph (user +0xc0 / +0xc8)
+    cfg.parkourPersist = kParkourPersist;
+    wu::ApplyConfig(user_, &tags_, &cfg);
+    assault_ = {};
+    assault_.bars[0] = {kFocusBar0, 100.0f};
+    assault_.bars[1] = {0.0f, 100.0f};
+    assault_.bars[2] = {0.0f, 100.0f};
+    assault_.barCount = 3;
+    assault_.fd9 = 0x18;
+
+    std::memset(tpick_.get(), 0, sizeof *tpick_);
+    finder_.assign(kFinderSize, 0);
+    mgr_ = {};
+}
+
+void HostWam::frame(double inputNow, double now, float dt, std::vector<WorldPed> peds) {
+    now_ = now;
+    inputNow_ = inputNow;
+    dt_ = dt;
+    Actor& h = *actors_[0];
+    h.transform.m = hero_.matrix();
+    actors_.resize(1);
+    std::unordered_map<int, uint32_t> kept;
+    for (const WorldPed& p : peds) {
+        auto it = pedHandles_.find(p.entity);
+        uint32_t handle;
+        if (it != pedHandles_.end()) {
+            handle = it->second;
+        } else {
+            handle = (1u << 20) | (nextHandle_++ & 0xfffffu);
+            wu::ComboTagTracker t{};
+            wu::AddTag(t, 20);  // the hunters' tracker holds bit 20 (+0x48 0x100000)
+            pedTags_[p.entity] = t;
+        }
+        kept[p.entity] = handle;
+        auto a = std::make_unique<Actor>();
+        *a = {};
+        a->generation = 1;
+        a->index = handle & 0xfffff;
+        a->handle = handle;
+        a->ped = p.entity;
+        a->info = p;
+        a->transform.m = p.m;
+        a->transform.scale = {1.0f, 1.0f, 1.0f};
+        a->xf = &a->transform;
+        const uint32_t f = pedFlags(p);
+        Put<uint32_t>(a->wamTarget, 0x108, f);
+        Put<float>(a->mover, 0x6dc, p.groundTime);
+        Put<float>(a->mover, 0x6e0, p.heightAbove);
+        actors_.push_back(std::move(a));
+    }
+    for (auto it = pedTags_.begin(); it != pedTags_.end();)
+        it = kept.count(it->first) ? std::next(it) : pedTags_.erase(it);
+    pedHandles_ = std::move(kept);
+    Engine& e = *engine_;
+    e.now = inputNow;
+    e.gameTime = now;
+    e.rate = 1.0;
+    e.dt = dt;
+    e.holdLimit = kHoldLimit;
+    e.facingLimit = kFacingLimit;
+    e.forcedVariety = 0;
+    e.noAttackTiming = 0;
+    e.gameMode = kGameMode;
+    e.recordsOff = 0;
+}
+
+void HostWam::update() {
+    // The AnimImpactEventManager batch 0xaf4b70 (dt * +0x18, 1), then HeroWAMUser's update hooks (dt * +0x18), its
+    // update 0xfbade0 (the actor's dt), then the picker's 0xfcb280.
+    if (impact_) impact_->Update(dt_, *impactEnv_);
+    wu::PreUpdate(user_, *userHost_, dt_ * user_.timeScale);
+    wu::LocationUpdate(user_, *userHost_, dt_ * user_.timeScale);
+    wu::Update(user_, *userHost_, dt_);
+    wam::PickerUpdate(*picker_, *engine_);
+}
+
+bool HostWam::query(st::WamAttack& q) {
+    // 0xfc5590: +0 move 0, +4 -1, +8 0xe819c15e, +0xc..+0x17 0, 0xfbe600 on +0x18 (+0x18, +0x20, +0x7c 0), +0x80 0.
+    std::memset(&q, 0, sizeof q);
+    q.start = -1.0f;
+    q.f08 = 0xe819c15e;
+    static_assert(sizeof(st::WamAttack) == sizeof(wam::WamQuery));
+    return wam::PickerQuery(*picker_, reinterpret_cast<wam::WamQuery&>(q), 0, 0, 0, 0, nullptr, *engine_);
+}
+
+wam::WamMove* HostWam::move(uint32_t handle) { return wam::MoveOf(*sys_, handle); }
+
+bool HostWam::start(uint32_t move, uint32_t flags) { return ml::StartMove(mgr_, move, flags, *melee_); }
+
+void HostWam::deliverDamage() { ml::DeliverDamage(mgr_, *melee_); }
+
+void HostWam::endMove() { ml::EndMove(mgr_, *melee_); }
+
+uint32_t HostWam::stateType(uint32_t handle) {
+    const wam::WamMove* m = move(handle);
+    if (!m) throw std::logic_error("HostWam: the state type of a stale move");
+    const uint8_t* info = Get<const uint8_t*>(m->def, 0x260);
+    if (!info) throw std::logic_error("HostWam: a move without a HeroStateType");
+    return Get<uint32_t>(info, 8);
+}
+
+const st::MeleeAirStateType* HostWam::airStateType(uint32_t handle) {
+    const wam::WamMove* m = move(handle);
+    const void* obj = Get<const void*>(m->def, 0x258);
+    if (!isA(obj, st::kWamStateAir)) return nullptr;
+    return static_cast<const st::MeleeAirStateType*>(obj);
+}
+
+}  // namespace msm2host

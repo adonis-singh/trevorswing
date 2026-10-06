@@ -192,9 +192,38 @@ struct RayHit {
     uint64_t key = 0;
 };
 
+// A ped near the hero (MSM2 space) as the WAM target pick reads it (wam.h); GtaWorld fills it from GTA.
+struct WorldPed {
+    int entity = 0;
+    Mat4 m{};                // its world matrix: rows right, up, forward, position (the feet)
+    Vec3 velocity{};         // m/s
+    bool dead = false;       // dead or dying
+    bool inAir = false;      // not on the ground
+    bool ragdoll = false;    // in a ragdoll
+    bool aware = false;      // fighting the player
+    bool visible = false;    // a clear line from the hero's chest to its chest
+    float heightAbove = 0;   // its feet above the ground below them (0 standing)
+    float groundTime = 0;    // seconds on the ground (> 0), or minus the seconds in the air
+};
+
+// A hit the hero's melee sent a ped (msm2::melee::DamagePacket's values): GTA's reaction runs in the World.
+struct PedHit {
+    int entity = 0;
+    float amount = 0;        // DamageAmount
+    int32_t knockback = 0;   // KnockbackLevel (0 none, 1 twitch, 2 stagger, 3 knockback, 4 heavy, 5 knockdown, 6 fly
+                             // back, 7 heavy knockdown, 8 airborne, 9 pop up, 10 super fly back)
+    float knockbackAmount = 0;
+    Vec3 heroVelocity{};     // the hero's velocity at the hit (MSM2 space)
+    Vec3 heroPos{};
+};
+
 class World {
 public:
     virtual ~World() = default;
+    // The peds within radius of center (MSM2 space), nearest first. A world without peds has none.
+    virtual void peds(Vec3, float, std::vector<WorldPed>& out) { out.clear(); }
+    // GTA's reaction to a melee hit on a ped (GtaWorld). Worlds without peds get no hits.
+    virtual void hitPed(const PedHit&) { throw std::logic_error("this World has no peds"); }
     // Volumes whose XZ disc intersects the disc (center, radius): static records plus vehicle boxes.
     virtual void gather(Vec3 center, float radius, std::vector<Volume>& out) = 0;
     // Nearest hit of the segment a->b against map collision (GTA shape test, ped ignored) and vehicle boxes.
