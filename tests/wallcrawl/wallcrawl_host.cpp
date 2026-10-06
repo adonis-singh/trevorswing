@@ -223,7 +223,19 @@ struct Host final : WallCrawlHost {
     swingJumps++;
     return true;
   }
-  bool ground() override {
+  bool idle(const st::TransitionIdleArgs&) override {
+    grounds++;
+    return true;
+  }
+  bool run(const st::TransitionRunArgs&) override {
+    grounds++;
+    return true;
+  }
+  bool groundJump() override {
+    grounds++;
+    return true;
+  }
+  bool roll() override {
     grounds++;
     return true;
   }
