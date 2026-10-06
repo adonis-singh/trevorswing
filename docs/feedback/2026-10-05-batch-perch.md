@@ -131,3 +131,9 @@ F1 handback-2 peter_air_tricks_perch: in the hosted fall Trevor holds a standing
 (handback-part8 air_tricks: GTA took over mid-air and he died on landing — superseded by handback-2.)
 W1 web wings model on Trevor (MSM2's wing membranes).
 W2 web wings climb: in MSM2 he can climb after gaining a little speed; much harder in GTA. User will test live from Maze Bank.
+
+## Verbatim (part 10, 2026-10-06: dodges videos)
+also dodges videos don't have the web when he dodges, rest is perfect.
+
+## Triage (part 10)
+ACCEPTED: dodges renders (air_dodge, wall_jump_dodge, ground_roll, ground_wall_dodge) except: D1 the web lines MSM2 shoots during dodges are not drawn (only the swing kick clip's web line events reach the WebLineEventManager).

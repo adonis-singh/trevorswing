@@ -244,3 +244,9 @@ Owners since the user's 20:20 restructure (board 20:50):
   tse_game: camera-port; exit-video pipeline and GTA oracle recorder: gta-host; Euphoria: euphoria (NM side, from gta-re 22:05) and
   engine-ambient (RAGE ragdoll side); GTA MoVE network evaluator (row 3): engine-world (from gta-re 22:05).
 - Traversal dodge: lead (its one concrete row, user 22:05).
+
+## After Phase 1 (user, 2026-10-06): the MSM2 traversal port as a reusable library
+Package port/ (the ported MSM2 traversal, camera, anim graph) as a standalone library with a plain C API, a documented host
+interface (every world/input/time query it asks, everything it returns), and the tools (retarget/bake, swing volume and
+ledge generation, MSM2 reference recordings, sbs/feel checks), so a host for another game can be written without touching
+the MSM2 code. Queued by the user ("yeah sure that sounds like a good idea"); start after Phase 1 is done.
