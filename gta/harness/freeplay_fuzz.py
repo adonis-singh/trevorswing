@@ -303,7 +303,13 @@ def gta(a: argparse.Namespace) -> None:
         x, y, z, h = spots[start]
         if "active=1" in gtactl.send("swing 1"):
             gtactl.send("swing_exit")
-        gtactl.send(f"tp {x} {y} {z} {h}", 60)
+        try:
+            gtactl.send(f"tp {x} {y} {z} {h}", 60)
+        except gtactl.GtaError as e:  # the world did not load around the spot (qafuzz1 12014: Trevor at a hospital respawn)
+            findings.append({"script": str(pad), "seed": seed, "start": start, "frame": -1, "state": "gta",
+                             "kind": "tp failed", "message": str(e)[:300], "pad_history": []})
+            print(f"{seed} {start}: tp failed: {str(e)[:160]}", flush=True)
+            continue
         gtactl.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
         gtactl.send("native SET_ENTITY_HEALTH v i:%s i:200 i:0" % gtactl.send("native PLAYER_PED_ID i"))
         mark = ctl_out.stat().st_size
