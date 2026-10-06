@@ -28,7 +28,9 @@ const NodeClass* FindClass(uint32_t cls);
 void InitOutputValue(uint8_t* value, const uint8_t* plug, uint32_t valueSize);
 // 0xfdec50: a WAMSelectorTagList's tags (+0x20 elements, +0x28 count) as a 64-bit mask.
 uint64_t SelectorTagMask(const uint8_t* list);
-// 0x1435eb30: a WAMAnimVarietyPlug into a value object.
+// 0x435eb30 WAMAnimVarietyPlug::operator=: AnimName (+0x08) / ReactAnimName (+0x18) when the source has one (the
+// string's 0x10 bytes: its characters stay in the graph), Category +0x28, RandomWeight +0x2c, RequireReactAnimExists
+// +0x30, the exclusion flags +0x40..+0x48, RequiredSpace +0x4c, +0x50; nothing else.
 void AnimVarietyCopy(uint8_t* value, const uint8_t* plug);
 // 0xfd6b00: the named insert's name (its pulled string's crc32).
 uint32_t InsertName(Instance& in, uint8_t* insert);

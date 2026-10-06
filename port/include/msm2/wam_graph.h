@@ -74,11 +74,13 @@ struct Candidates {
   int32_t insertCount;      // +0x248
   uint8_t pad24c[0x268 - 0x24c];
   uint8_t perch[0x28];      // +0x268
-  uint8_t collisionRan;     // +0x290
-  uint8_t pad291[7];
+  uint8_t pad290;
+  uint8_t collisionRan;     // +0x291 (0xfd78e0)
+  uint8_t pad292[6];
 };
 static_assert(offsetof(Candidates, count) == 0x200 && offsetof(Candidates, insertCount) == 0x248 &&
-              offsetof(Candidates, perch) == 0x268 && sizeof(Candidates) == 0x298);
+              offsetof(Candidates, perch) == 0x268 && offsetof(Candidates, collisionRan) == 0x291 &&
+              sizeof(Candidates) == 0x298);
 
 // The WAM context a graph run reads (0xfc7b30's stack +0x6c8 .. 0x150 bytes, MSM2 layout; built by 0xfc9460 (user,
 // +0x00), 0xfc97e0 (target, +0x70), 0xfc9600 (graph ids, +0xf0), 0xfca810 (+0xc8.. the multi-target lists)).

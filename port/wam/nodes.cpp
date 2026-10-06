@@ -26,14 +26,14 @@ uint32_t Slot(const uint8_t* node, size_t off) { return Get<uint32_t>(node, off)
 void FireSlot(Instance& in, const uint8_t* node, size_t off) { in.Fire(Slot(node, off)); }
 
 // The handle of the node's plug whose object is at def + idOff - 8 (MSM2's instance map +0x10 by the plug's id at
-// idOff); element k of an array member at that offset.
+// idOff, 0x3093c70: none for id 0, a plug the asset leaves out); element k of an array member at that offset.
 uint32_t PlugHandle(Instance& in, int32_t index, uint32_t idOff, const std::vector<int32_t>& plugEntry, uint32_t k = 0) {
   const GraphNode& n = in.graph().nodes[index];
   uint32_t seen = 0;
   for (uint32_t i = 0; i < n.plugCount; ++i) {
     const GraphPlug& p = in.graph().plugs[n.firstPlug + i];
     if (p.defOff + 8 != idOff && !(p.element && p.defOff == idOff)) continue;
-    if (seen++ == k) return uint32_t(plugEntry[n.firstPlug + i] + 1);
+    if (seen++ == k) return p.id ? uint32_t(plugEntry[n.firstPlug + i] + 1) : 0u;
   }
   return 0;
 }
@@ -111,13 +111,13 @@ void HeroLocationType(Instance& in, uint8_t* n) {
 
 // 0x35745b0 OrSignalNode: its Out (def +0x40) for each input signal.
 void OrSignal(Instance& in, uint8_t* n) {
-  // The instance map lookup by the Out plug's id; Out is a signal output (kept).
+  // The instance map lookup by the Out plug's id (none for id 0); Out is a signal output (kept).
   const int32_t index = Index(n);
   const GraphNode& g = in.graph().nodes[index];
   for (uint32_t i = 0; i < g.plugCount; ++i) {
     const GraphPlug& p = in.graph().plugs[g.firstPlug + i];
     if (p.output && p.defOff + 8 == 0x40) {
-      in.Fire(in.HandleOfPlug(g.firstPlug + i));
+      in.Fire(p.id ? in.HandleOfPlug(g.firstPlug + i) : 0u);
       return;
     }
   }
@@ -129,10 +129,11 @@ void OrSignal(Instance& in, uint8_t* n) {
 void CheckBool(Instance& in, const GraphNode& g, uint64_t) {
   uint32_t bool_ = 0, t = 0, f = 0;
   for (uint32_t i = 0; i < g.plugCount; ++i) {
-    const uint32_t id = in.graph().plugs[g.firstPlug + i].defOff + 8;
-    if (id == 0x50) bool_ = in.HandleOfPlug(g.firstPlug + i);
-    if (id == 0x78) t = in.HandleOfPlug(g.firstPlug + i);
-    if (id == 0x98) f = in.HandleOfPlug(g.firstPlug + i);
+    const GraphPlug& p = in.graph().plugs[g.firstPlug + i];
+    const uint32_t h = p.id ? in.HandleOfPlug(g.firstPlug + i) : 0u;  // (the instance map has no id 0)
+    if (p.defOff + 8 == 0x50) bool_ = h;
+    if (p.defOff + 8 == 0x78) t = h;
+    if (p.defOff + 8 == 0x98) f = h;
   }
   const uint8_t* v = in.Pull(bool_);
   in.Fire(v[8] ? t : f);
@@ -140,9 +141,8 @@ void CheckBool(Instance& in, const GraphNode& g, uint64_t) {
 
 // 0xfd6f40 WAMActionNode: the action as a candidate (out +0x00.., max 16), with the context's target; on the
 // multi-target pass (ctx +0x20 == 1) only actions needing more than one target whose shape list holds the target,
-// and the pairwise distance limits of the shape (def +0x458 +0x28 / +0x2c). As in MSM2, an action not in the list
-// that cannot be added (a full list, or the multi-target pass) works on the entry at the list's count (the bytes past
-// the last entry; at 16, the count itself).
+// and the pairwise distance limits of the shape (def +0x458 +0x28 / +0x2c). An action not in the list that cannot be
+// added (a full list, or the multi-target pass) does nothing (0xfd6280).
 void Action(Instance& in, uint8_t* n) {
   Context& ctx = in.ctx();
   uint8_t* out = reinterpret_cast<uint8_t*>(&in.out());
@@ -169,17 +169,20 @@ void Action(Instance& in, uint8_t* n) {
     if (found < 0) return;
   }
   const int32_t count = Get<int32_t>(out, 0x200);
-  int32_t idx = count;
+  int32_t idx = -1;
   for (int32_t i = 0; i < count; ++i)
     if (Get<uint8_t*>(out, 0x20 * size_t(i)) == n) {
       idx = i;
       break;
     }
-  if (idx == count && count < 16 && pass != 1) {
+  if (idx < 0) {
+    if (count >= 16 || pass == 1) return;
+    idx = count;
     Put<int32_t>(out, 0x200, count + 1);
     Put<uint8_t*>(out, 0x20 * size_t(count), n);
     Put<uint32_t>(out, 0x20 * size_t(count) + 0x08, Get<uint32_t>(n, 0xc0));
     Put<int32_t>(out, 0x20 * size_t(count) + 0x18, pass);
+    if (idx < 0) return;  // added at a negative count: nothing more (0xfd630d)
   }
   uint8_t* e = out + 0x20 * size_t(idx);
   const int32_t target = ctx.at<int32_t>(0x70);
@@ -203,7 +206,8 @@ void Action(Instance& in, uint8_t* n) {
     Put<uint32_t>(e, 0x14, 0);
     return;
   }
-  // The multi-target shape: every pair of targets within [min, max] (a bound of 0 or less is off).
+  // The multi-target shape: every pair of targets within [min, max] (a bound of 0 or less is off; a NaN distance fails
+  // the min bound: comiss / jb).
   const uint8_t* shapeObj = Get<const uint8_t*>(def, 0x458);
   const float mn = Get<float>(shapeObj, 0x28), mx = Get<float>(shapeObj, 0x2c);
   if (!(0.0f < mn) && !(0.0f < mx)) return;
@@ -213,7 +217,7 @@ void Action(Instance& in, uint8_t* n) {
       throw std::logic_error("wam graph: a multi-target candidate's target has no actor");
   const float dz = pos[0][2] - pos[1][2];
   const float d2 = (pos[0][0] - pos[1][0]) * (pos[0][0] - pos[1][0]) + (pos[0][1] - pos[1][1]) * (pos[0][1] - pos[1][1]) + dz * dz;
-  if ((0.0f < mn && d2 < mn * mn) || (0.0f < mx && mx * mx < d2)) Put<uint32_t>(e, 0x14, 0);
+  if ((0.0f < mn && !(d2 >= mn * mn)) || (0.0f < mx && mx * mx < d2)) Put<uint32_t>(e, 0x14, 0);
 }
 
 // 0xfd89b0 WAMTargetLocationTypeNode: NoTarget (+0x28) without a target actor (ctx +0x78).
@@ -313,11 +317,13 @@ void CollisionFeature(Instance& in, uint8_t* n) {
 }
 
 // 0xfd79f0 WAMComboDepthNode: the current move's (ctx +0x3c) combo depth +0xd8 when its +0xdc is the Name input's
-// crc32, else 0; the Depth output of that index (+0x28.., count +0x68), clamped.
+// crc32, else 0; the Depth output of that index (+0x28.., count +0x68), clamped. Without a Name input (Peter's graph
+// leaves one out: slot 0) MSM2 reads the name only with a current move, from address 0x14 (a fault; here a throw).
 void ComboDepth(Instance& in, uint8_t* n) {
   const uint8_t* move = in.world().Move(in.ctx().at<uint32_t>(0x3c));
-  const uint8_t* name = in.Pull(Slot(n, 0x6c));
+  const uint8_t* name = Slot(n, 0x6c) ? in.Pull(Slot(n, 0x6c)) : nullptr;
   int32_t depth = 0;
+  if (move && !name) throw std::logic_error("wam graph: WAMComboDepthNode without its Name input, with a move");
   if (move && Get<int32_t>(move, 0xdc) == Get<int32_t>(name, 0x14)) depth = Get<int32_t>(move, 0xd8);
   int32_t i = Get<int32_t>(n, 0x68) - 1;
   if (depth < i) i = depth;
@@ -334,25 +340,30 @@ void TargetState(Instance& in, uint8_t* n) {
   if (m == 0 && flags != 0) FireSlot(in, n, 0x30);
 }
 
-// 0xfd8390 WAMIsBehindTargetNode: the facing angle (ctx +0xb4) beyond 180 - the config's +0x70c either way.
+// 0xfd8390 WAMIsBehindTargetNode: the facing angle (ctx +0xb4) beyond 180 - the config's +0x70c either way (a NaN
+// angle is behind: comiss / ja).
 void IsBehindTarget(Instance& in, uint8_t* n) {
   const float a = in.ctx().at<float>(0xb4);
   const float b = Get<float>(in.ctx().at<const uint8_t*>(0x18), 0x70c);
-  FireSlot(in, n, (180.0f - b <= a || a <= b - 180.0f) ? 0x28 : 0x2c);
+  FireSlot(in, n, (180.0f - b <= a || !(a > b - 180.0f)) ? 0x28 : 0x2c);
 }
 
+// ucomiss with jne / je: NaN compares equal.
+bool ZeroOrNaN(float x) { return !(x < 0.0f) && !(x > 0.0f); }
+
 // 0xfd88f0 WAMStickInputNode: Neutral (+0x28) without stick (ctx +0x68 == 0); TowardsTarget (+0x2c) when the stick
-// direction (ctx +0x5c..) is within the config's +0x708 degrees of the target direction (ctx +0xa0..).
+// direction (ctx +0x5c..) is within the config's +0x708 degrees of the target direction (ctx +0xa0..) (a NaN dot
+// product is not: comiss / jb).
 void StickInput(Instance& in, uint8_t* n) {
   Context& c = in.ctx();
-  if (c.at<float>(0x68) == 0.0f) {
+  if (ZeroOrNaN(c.at<float>(0x68))) {
     FireSlot(in, n, 0x28);
     return;
   }
-  if (c.at<float>(0x5c) == 0.0f && c.at<float>(0x60) == 0.0f && c.at<float>(0x64) == 0.0f) return;
+  if (ZeroOrNaN(c.at<float>(0x5c)) && ZeroOrNaN(c.at<float>(0x60)) && ZeroOrNaN(c.at<float>(0x64))) return;
   const float d = c.at<float>(0x60) * c.at<float>(0xa4) + c.at<float>(0x5c) * c.at<float>(0xa0) + c.at<float>(0x64) * c.at<float>(0xa8);
   const float lim = msm2::Cos(Get<float>(c.at<const uint8_t*>(0x18), 0x708) * 0.017453292f);
-  if (d < lim) return;
+  if (!(d >= lim)) return;
   FireSlot(in, n, 0x2c);
 }
 
@@ -363,7 +374,8 @@ void StickInput(Instance& in, uint8_t* n) {
 // 0xfce830 WAMActionNode: NextAction +0x28 (def +0xb8), KillingBlow +0x2c (def +0xd8), AttackTiming +0x30 (def +0x98),
 // priority +0xbc (def +0x1d4), required targets +0xc0 (def +0x454 unless Targetless def +0x451), flags +0xe0 (bit 4
 // Targetless, bit 2 / 3 NextAction / KillingBlow connected), the connected AnimVariety inputs +0x34.. (count +0xb4),
-// the selector tag mask +0xd8 (0xfdec50 over def +0x200), and the node in the data object's action list (+0x148).
+// the selector tag mask or'ed into +0xd8 (0xfdec50 over def +0x200), and the node in the data object's action list
+// (+0x148).
 void BindAction(Instance& in, uint8_t* n, int32_t index, const std::vector<int32_t>& pe) {
   const uint8_t* def = Def(n);
   Put<uint32_t>(n, 0x28, PlugHandle(in, index, 0xb8, pe));
@@ -386,7 +398,7 @@ void BindAction(Instance& in, uint8_t* n, int32_t index, const std::vector<int32
     Put<uint32_t>(n, 0x34 + 4 * Get<uint32_t>(n, 0xb4), h);
     Put<uint32_t>(n, 0xb4, Get<uint32_t>(n, 0xb4) + 1);
   }
-  Put<uint64_t>(n, 0xd8, SelectorTagMask(def + 0x200));
+  Put<uint64_t>(n, 0xd8, Get<uint64_t>(n, 0xd8) | SelectorTagMask(def + 0x200));
   in.AddAction(n);
 }
 
@@ -431,7 +443,7 @@ void BindStartSelection(Instance& in, uint8_t*, int32_t index, const std::vector
 }
 
 // 0xfd0610 WAMComboTagOutNode / 0xfcda70 WAMAnimVarietyOutputNode: unless Disabled (def +0x19), the Out signal's value
-// (+8) is the def's (+0x48 the tag; +0x40 the WAMAnimVarietyPlug, 0x1435eb30's copy).
+// (+8) is the def's (+0x48 the tag; +0x40 the WAMAnimVarietyPlug, 0x435eb30 assigns it).
 void BindComboTagOut(Instance& in, uint8_t* n, int32_t index, const std::vector<int32_t>& pe) {
   if (Def(n)[0x19]) return;
   Put<uint32_t>(in.ValueOf(PlugHandle(in, index, 0x30, pe)), 8, Get<uint32_t>(Def(n), 0x48));
@@ -548,6 +560,12 @@ uint64_t SelectorTagMask(const uint8_t* list) {
   return m;
 }
 
-void AnimVarietyCopy(uint8_t* value, const uint8_t* plug) { std::memcpy(value + 8, plug + 8, 0x58); }
+void AnimVarietyCopy(uint8_t* value, const uint8_t* plug) {
+  if (Get<uint64_t>(plug, 0x08)) std::memcpy(value + 0x08, plug + 0x08, 0x10);
+  if (Get<uint64_t>(plug, 0x18)) std::memcpy(value + 0x18, plug + 0x18, 0x10);
+  std::memcpy(value + 0x28, plug + 0x28, 9);
+  std::memcpy(value + 0x40, plug + 0x40, 9);
+  std::memcpy(value + 0x4c, plug + 0x4c, 5);
+}
 
 }  // namespace msm2::wam
