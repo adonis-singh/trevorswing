@@ -312,7 +312,7 @@ struct HostRun::Impl::ProcEnv final : st::RunProcEnv {
     void InitProcessor() override {}
     void SetProcFlags(uint32_t) override {}
     const st::RunSpeedTable& BaseSpeedTable() override { return m.tun->table; }
-    void AbilityUnlock() override {}  // STAND-IN: HeroAbilityLock not hosted for Run
+    void AbilityUnlock() override { msm2::abilitylock::Release(*m.f->lock, 1, 3); }  // 0x33cf200 vf11(1, 3)
     void CameraHint(uint32_t) override {}  // STAND-IN: MSM2's camera hint [cache+0x98] +0x6c
     void StateTag(int32_t) override {}     // no [cache+0x2d8] on the host
     void Subscribe() override {}           // the host runs the handlers directly
