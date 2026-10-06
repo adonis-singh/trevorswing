@@ -102,6 +102,7 @@ public:
     std::unique_ptr<ClipSink> pedClips(int ped) override;
     bool pedDead(int ped) override;
     void releasePed(int ped, bool ragdoll) override;
+    void pedBotState(int ped, bool airborne, bool down) override;
     // The hits since the last call (the plugin's melee_hit events).
     std::vector<PedHit> takeHits() { return std::exchange(pedHits_, {}); }
 
@@ -156,7 +157,11 @@ private:
     float map_[4] = {};  // the cache's map: its loaded in-region entities' xy box less kCoverMargin
     float cover_[4] = {FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX};  // covers(): min x, min y, max x, max y (GTA space)
     std::vector<Push> pushes_;
-    std::unordered_map<int, float> pedGround_;  // a ped's seconds on the ground (> 0) or in the air (< 0)
+    std::unordered_map<int, float> pedGround_;
+    struct BotPed {
+        bool airborne, down;
+    };
+    std::unordered_map<int, BotPed> botPeds_;  // the taken peds' MSM2 state (pedBotState)  // a ped's seconds on the ground (> 0) or in the air (< 0)
     std::vector<PedHit> pedHits_;                // hitPed since the last takeHits
     std::unordered_set<int> struck_;             // peds the hero hit, in the fight until they flee, die or leave enemies' radius
 };

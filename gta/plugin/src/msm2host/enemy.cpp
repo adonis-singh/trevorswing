@@ -120,6 +120,7 @@ struct HostEnemies::Bot {
     // The clip shown on the ped.
     uint32_t shownHandle = 0, shownVariant = 0;
     bool taken = false;
+    bool pending = false;  // a move hit it and has not joined it yet
 
     Bot(int p, EnemyAnim& a) : ped(p), graph(a) {}
 };
@@ -142,7 +143,8 @@ void HostEnemies::moveStart(int ped, const msm2::melee::DamagePacket& packet) {
     b->packet = packet;
     b->joined = false;
     b->guestClass = 0;
-    if (b->phase == Bot::Phase::Done) b->phase = Bot::Phase::Waiting;
+    // A new move's hit: the bot keeps its reaction until the move's join, where it takes the new synced reaction.
+    b->pending = true;
     if (!b->taken && world_) {
         world_->takePed(ped);
         b->sink = world_->pedClips(ped);
@@ -219,7 +221,8 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             continue;
         }
         // The join: the hero clip at its SyncedAnimImpactEvent (the guest's t40 in dev/enemyreact-3's managers).
-        if (b.phase == Bot::Phase::Waiting && guest && hero.attack && hero.time >= hero.impact) {
+        if (b.pending && guest && hero.attack && hero.time >= hero.impact) {
+            b.pending = false;
             b.guestClass = hero.guestClass;
             b.release = hero.release;
             b.graph.request(b.guestClass, 0.0f, hero.time);
@@ -235,12 +238,15 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             else b.followUp = Bot::Phase::Done;
             b.phase = Bot::Phase::Synced;
         }
-        if (b.phase == Bot::Phase::Waiting && !guest) {
-            // The move ended without the guest joining (it missed): GTA keeps the ped.
+        if (b.pending && !guest) {
+            // The move ended without the guest joining (it missed): a bot that was not reacting goes back to GTA.
             ++misses_;
-            w.releasePed(b.ped, false);
-            it = bots_.erase(it);
-            continue;
+            b.pending = false;
+            if (b.phase == Bot::Phase::Waiting) {
+                w.releasePed(b.ped, false);
+                it = bots_.erase(it);
+                continue;
+            }
         }
         if (b.phase == Bot::Phase::Waiting) {
             ++it;
@@ -252,8 +258,9 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             case Bot::Phase::Synced: {
                 // The guest anchored: its root follows the anchor through its clip's sync joint.
                 b.world = Upright(msm2::Mul(msm2::InverseRigid(b.graph.sync(*in, in->Time())), b.anchor));
-                const bool released = (b.release >= 0.0f && hero.attack && guest && hero.time >= b.release) ||
-                                      in->phase >= 1.0f || !guest;
+                // A pending move (a new hit) holds the reaction until its join.
+                const bool released = !b.pending && ((b.release >= 0.0f && hero.attack && guest && hero.time >= b.release) ||
+                                                     in->phase >= 1.0f || !guest);
                 if (!released) break;
                 b.joined = false;
                 if (b.followUp == Bot::Phase::KnockUp) {
@@ -366,6 +373,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             b.sink->setTimes(phases);
         }
         w.placePed(b.ped, b.world);
+        w.pedBotState(b.ped, b.airborne, b.phase == Bot::Phase::GroundFlop || b.phase == Bot::Phase::GetUp);
         ++it;
     }
 }
