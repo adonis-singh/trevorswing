@@ -232,15 +232,17 @@ def gta(row: dict) -> tuple[str, float | None, float | None] | None:
     cells = [CELL.match(c).groups() for c in row["anim_blend"].split("|")]
     w = [float(v) for v in row["anim_weights"].split("|")]
 
-    # The grid of the first clip's class: during a crossfade the other priorities may hold another class's clips.
-    own = [(wi, c) for wi, c in zip(w, cells) if c[0] == cells[0][0]]
+    # The grid of the heaviest clip's class: during a crossfade the other priorities may hold another class's clips, and
+    # the first priority can be faded out to weight 0 (skweb1-20261006-021042 5330: fall_cycle 0, combo_air_1 1).
+    lead = cells[max(range(len(w)), key=lambda k: w[k])]
+    own = [(wi, c) for wi, c in zip(w, cells) if c[0] == lead[0]]
 
     def axis(i):
-        if cells[0][i] is None:
+        if lead[i] is None:
             return None
         return sum(wi * int(c[i]) for wi, c in own) / sum(wi for wi, _ in own) / 10000  # basis points
 
-    return re.sub(r"_v[0-9a-f]{8}$", "", cells[0][0]), axis(1), axis(2)
+    return re.sub(r"_v[0-9a-f]{8}$", "", lead[0]), axis(1), axis(2)
 
 
 def label(t: tuple[str, float | None, float | None]) -> str:
