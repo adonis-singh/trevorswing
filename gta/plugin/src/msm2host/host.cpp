@@ -196,10 +196,11 @@ void Host::enter(const float* velGta, const JumpSeed* jump, const float* perch, 
     fallHold_ = false;
     handBackRelease_ = false;  // the traversal's clips replace a held one still waiting to play
     setRagdoll(p, false);
-    // The ped keeps GTA's collision while hosted: switching it off at any time in an episode (SET_ENTITY_COLLISION or
-    // SET_ENTITY_COMPLETELY_DISABLE_COLLISION, given back at the exit, the release, the landing or 0.35 s later) made
-    // the grounded hand-back's held clip vanish, Trevor upright in one frame (expcoll*-20261006 corners_turns_perch
-    // 397, hand_back_snap spine 1205-1369 vs 343; collision kept: no snap, held landing pose blends out over 0.3 s).
+    // The hosted ped is frozen (kinematic, collision kept): GTA's physics neither pushes him off the commanded position
+    // (collision on and dynamic: 0.5-1.3 m on 342 of 606 hosted rows of corners_turns_perch, hp-20261006-032647) nor
+    // starts its fall task under the hosted air states, whose landing and stumble then ran on after the hand-back
+    // (task 422/423 from the first hosted jump; GTA fell 59 rows after corners_turns' second hand-back). exit() thaws him.
+    ENTITY::FREEZE_ENTITY_POSITION(p, true);
     // GTA's tasks keep driving the ped and override SET_ENTITY_VELOCITY: the skydive task, the fall task once it
     // has taken the high-fall branch (drops of 8-15 m, 0.2 s in; voice3 legion_short), and on the ground the on-foot
     // task's horizontal velocity (demo13 street: the jump rose, x/y stayed). The clips blend over the pose.
@@ -228,6 +229,7 @@ void Host::enter(const float* velGta, const JumpSeed* jump, const float* perch, 
 
 void Host::exit(const char* why) {
     Ped p = player();
+    ENTITY::FREEZE_ENTITY_POSITION(p, false);
     setRagdoll(p, true);
     voice_.exited(p);
     const bool grounded = std::string(why) == "grounded";

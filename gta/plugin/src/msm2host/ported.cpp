@@ -4957,10 +4957,14 @@ private:
     // CheckTransitions take the fall: air_tricks' mount vault ended in Run over an 18 m drop, and the hand-back left
     // Trevor to GTA's fall and parachute (airmelee4-20261005-193513 peter_air_tricks_perch row 249). The host's own
     // ground must be under him too: that Run was on a parapet top the traversal's world has and GTA's does not (GTA
-    // height above ground 17.95 m; part8c-20261006-024625 rows 249-328: GTA ran him off it into its fall).
+    // height above ground 17.95 m; part8c-20261006-024625 rows 249-328: GTA ran him off it into its fall). The graph
+    // must show the Idle / Run class alone: on the state's first frame the landing (roll) clip still carries the pose
+    // and its crossfade into the class is MSM2's; GTA's motion state forced at the hand-back drops the held clip, so a
+    // landing pose handed over at run speed stood Trevor up in one frame (hpni-20261006-044504 corners_turns 397).
     void groundHandBack() {
         if (!nativeGround_ && moverFull().contactTime > 0.0f && hostGround_ < kHandBackGround &&
-            (ground_->state() == HostGround::State::Idle || ground_->state() == HostGround::State::Run))
+            (ground_->state() == HostGround::State::Idle || ground_->state() == HostGround::State::Run) &&
+            anim_.heroGraph().Layer(0).size() == 1)
             grounded_ = true;
     }
 
