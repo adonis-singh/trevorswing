@@ -302,6 +302,10 @@ VaultResult VaultPick(Picker& p, const MeleeConfig& c, World& w);
 // 0xfb7c80, run by the attack picker's update: bit 0 = the stick magnitude (0x1136cb0 of cache +0xb8) > 0,
 // stickDir = its world direction (0x1136c70).
 void UpdateStick(Picker& p, float magnitude, const Vec3& dir);
+// HeroWAMTargetPicker vf0 0xfacb00 (its activation): flags bits 1-2 off, result id and ring 0, every slot's generation 1,
+// the aim direction 0, aim mode 1 (the hero's forward: a pick without a direction and stick scores along it), no
+// fallback.
+void PickerActivate(Picker& p);
 
 // 0xfad550(picker, haloHandle, F, targetTypeMask, rangeIndex): the halo's actors within the filter ranges' reach
 // (max over ranges of XZ, |top|, |bottom|, * 1.415 + 3) as candidates; with a mask only actors without TargetData

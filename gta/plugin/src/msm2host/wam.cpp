@@ -992,6 +992,7 @@ void HostWam::reset(double now) {
     assault_.fd9 = 0x18;
 
     std::memset(tpick_.get(), 0, sizeof *tpick_);
+    wt::PickerActivate(*tpick_);  // its component's activation vf0 0xfacb00
     finder_.assign(kFinderSize, 0);
     mgr_ = {};
 }

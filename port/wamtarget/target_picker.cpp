@@ -357,6 +357,16 @@ bool PickDir(const Picker& p, Slot& s, Filter& f, const Vec3& dir, const MeleeCo
 
 }  // namespace
 
+void PickerActivate(Picker& p) {
+  p.flags &= 0xf9;
+  p.resultId = 0;
+  p.ring = 0;
+  for (Slot& s : p.slots) s.gen = 1;
+  p.aimDir = {0.0f, 0.0f, 0.0f};
+  p.aimMode = 1;
+  p.fallback = 0;
+}
+
 void UpdateStick(Picker& p, float magnitude, const Vec3& dir) {
   p.flags = uint8_t((0.0f < magnitude ? 1 : 0) | (p.flags & 0xfe));
   p.stickDir = dir;
