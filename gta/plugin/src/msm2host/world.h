@@ -99,6 +99,7 @@ public:
     bool pedDead(int ped) override;
     void releasePed(int ped, bool ragdoll, const Vec3& velocity) override;
     void pedBotState(int ped, bool airborne, bool down) override;
+    void pedFight(int ped) override;
     // The hits since the last call (the plugin's melee_hit events).
     std::vector<PedHit> takeHits() { return std::exchange(pedHits_, {}); }
 

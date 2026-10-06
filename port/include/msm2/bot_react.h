@@ -60,8 +60,6 @@ class ReactWorld {
   virtual const uint8_t* PacketMove(const ReactContext& ctx) = 0;
   // 0xfbe2c0 on a move handle the context keeps (CheckReactingTo, the hit history); null for none.
   virtual const uint8_t* Move(uint32_t handle) = 0;
-  // 0x3f8a10(special react, attack): the special react matches (0x692b60's records).
-  virtual bool SpecialMatches(uint32_t special, const uint8_t* attack) = 0;
   // 0xbe08d0(packet): the packet's special react, -1 without one.
   virtual int32_t SpecialReact(const ReactContext& ctx) = 0;
   // 0x3426850(packet, hash): the packet holds custom data `hash`.
