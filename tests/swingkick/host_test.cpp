@@ -34,6 +34,9 @@ using namespace msm2::swingkick;
 
 namespace {
 
+// Peter's SwingKick move +0xd0 (spiderman_default.wam.nodegraph: kSwingKick 0x800 | 0x20000).
+constexpr uint32_t kSwingKickMove = 0x20800;
+
 const char* kKeep[] = {"tws_update", "tws_motion", "tws_exit", "sk_sweep", "sk_sweephit", "sk_hitpos", "sk_movervel",
                         "sk_move", "ti_update", "tws_enter"};
 
@@ -238,10 +241,10 @@ int main(int argc, char** argv) {
         const auto entry = c.pre_dump("this");
         const float end = ts::at<float>(entry, 0x578), start = ts::at<float>(entry, 0x57c);
         const float kickEnd = ts::at<float>(tun.state, 0x578), kickStart = ts::at<float>(tun.state, 0x57c);
-        hosted = move == tun.move && end == kickEnd && start == kickStart;
+        hosted = move == kSwingKickMove && end == kickEnd && start == kickStart;
         if (!hosted) {
           std::printf("  frame %llu: move %08x window %.4g..%.4g, not the kick's %08x %.4g..%.4g\n",
-                      (unsigned long long)c.frame, move, start, end, tun.move, kickStart, kickEnd);
+                      (unsigned long long)c.frame, move, start, end, kSwingKickMove, kickStart, kickEnd);
           others++;
         }
       }
@@ -284,7 +287,7 @@ int main(int argc, char** argv) {
           f.stick = zt::vec(in->pre_dump("td"), 0x23);
           f.stickMag = 1.0f;
         }
-        host.beginRecorded(f, world, c.post_dump("this"));  // the OnEnter: swingkick_replay
+        host.beginRecorded(f, world, c.post_dump("this"), kSwingKickMove);  // the OnEnter: swingkick_replay
         warped = host.state().phase != 0;
         kicks++;
       } else if (o.kind == 1) {

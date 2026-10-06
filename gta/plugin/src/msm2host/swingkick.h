@@ -35,14 +35,12 @@ namespace msm2host {
 
 // tools/swingkick_tuning.py snapshot (.tssk).
 struct KickTuning {
-    alignas(16) uint8_t state[sizeof(msm2::swingkick::TweakSync)];  // state at vf27 entry
-    uint8_t fresh[sizeof(msm2::swingkick::TweakSync)];  // 1: OnEnter sets the byte to state[]; 0: previous kick's
-    uint32_t move;        // move +0xd0
+    // The snapshot's state at vf27 entry: its warp window (+0x578 / +0x57c); the file's fresh mask, move flags and rate
+    // bands are skipped (the kick's OnEnter, flags and bands come from its WAM move).
+    alignas(16) uint8_t state[sizeof(msm2::swingkick::TweakSync)];
     uint32_t tag;         // AnimTag(0x7e41973b)
     float windupDamp;     // .data 0x99e8044
     bool rateLocked;      // .data 0xb216100
-    uint32_t bandCount;   // 0: the recordings never asked
-    msm2::swingkick::RateBand bands[4];
     float fps, duration;
     float allowTransition;      // last AllowHeroTransitionEvent (the state's window +0x100 holds the events)
     float damageStart, damageEnd;  // AnimDamageEvent, AnimDamageClearEvent
@@ -101,7 +99,7 @@ public:
     void begin(const KickFrame& f, World& w, const msm2::state::MeleeData& d);
     // The kick's start with the OnEnter's result given (a recorded TweakSync image after vf27): the closed-loop host
     // test of the steps (the OnEnter itself is the port's, checked by swingkick_replay).
-    void beginRecorded(const KickFrame& f, World& w, std::span<const uint8_t> state);
+    void beginRecorded(const KickFrame& f, World& w, std::span<const uint8_t> state, uint32_t moveFlags);
     KickMotion step(const KickFrame& f, World& w);
     void exit(const KickFrame& f, World& w);
     // The TweakSync batch's 0x125af80 after the step: the web line's far end (the hunter's result) into the manager.

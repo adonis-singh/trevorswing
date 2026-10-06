@@ -36,16 +36,15 @@ std::unique_ptr<KickTuning> loadKickTuning(const std::string& path) {
     if (std::memcmp(magic, "TSSK0001", 8) != 0) throw std::runtime_error("bad swing kick tuning magic " + path);
     auto t = std::make_unique<KickTuning>();
     take(t->state, sizeof t->state);
-    take(t->fresh, sizeof t->fresh);
-    take(&t->move, 4);
+    uint8_t skip[sizeof(msm2::swingkick::TweakSync) + 4];  // the fresh mask, the move flags
+    take(skip, sizeof skip);
     take(&t->tag, 4);
     take(&t->windupDamp, 4);
     uint8_t lock[4];
     take(lock, 4);
     t->rateLocked = lock[0] != 0;
-    take(&t->bandCount, 4);
-    take(t->bands, sizeof t->bands);
-    if (t->bandCount > 4) throw std::runtime_error("swing kick tuning: more than 4 rate bands in " + path);
+    uint8_t bands[4 + 4 * sizeof(msm2::swingkick::RateBand)];  // count and 4 bands
+    take(bands, sizeof bands);
     uint32_t n;
     take(&n, 4);
     take(&t->fps, 4);
@@ -94,6 +93,7 @@ struct HostSwingKick::Impl final : sk::EnterEngine {
     float time = 0.0f, prevTime = 0.0f;  // clip clock; prevTime: before the last advance
     float playRate = 1.0f;
     bool requested = false;  // the kick class was requested (vf25)
+    uint32_t moveFlags = 0;  // the kick move's +0xd0
     const KickFrame* f = nullptr;
     World* world = nullptr;
     KickMotion out{};
@@ -301,11 +301,14 @@ struct HostSwingKick::Impl final : sk::EnterEngine {
         a.Complete = false;
         L::WarpInit(w, a, warp);
     }
-    bool MoveFlag11() override { return tun->move >> 11 & 1; }
+    bool MoveFlag11() override { return moveFlags >> 11 & 1; }
+    // 0x3098730 on the move's HeroStateType +0xa8 (WAMHeroStateType_TweakSync's SpeedControls array, 0x40-byte
+    // elements; MSM2 reads +0xa8 of a null object for another HeroStateType).
     const sk::RateBand* RateBands(uint32_t* count) override {
-        if (!tun->bandCount) throw std::logic_error("HostSwingKick: rate bands requested, the snapshot has none");
-        *count = tun->bandCount;
-        return tun->bands;
+        const void* o = get<const void*>(wamMove().def, 0x258);
+        if (!f->wam->isA(o, 0x9643ec51)) throw std::logic_error("HostSwingKick: rate bands of a move that is not TweakSync");
+        *count = get<uint32_t>(o, 0xb0);
+        return get<const sk::RateBand*>(o, 0xa8);
     }
     bool RateLocked() override { return tun->rateLocked; }
     Vec3 MoverVelocity() override { return f->moverVel; }
@@ -556,14 +559,16 @@ void HostSwingKick::begin(const KickFrame& f, World& w, const msm2::state::Melee
     Impl& m = *m_;
     start(f, w);
     m.data = &d;
+    m.moveFlags = m.wamMove().selector;
     sk::Reset(m.s, m);
     sk::Enter(m.s, d, kEnterGlobals, m);
     m.data = nullptr;
 }
 
-void HostSwingKick::beginRecorded(const KickFrame& f, World& w, std::span<const uint8_t> state) {
+void HostSwingKick::beginRecorded(const KickFrame& f, World& w, std::span<const uint8_t> state, uint32_t moveFlags) {
     if (state.size() < sizeof(sk::TweakSync)) throw std::logic_error("HostSwingKick::beginRecorded: short state");
     start(f, w);
+    m_->moveFlags = moveFlags;
     m_->requested = true;
     std::memcpy(&m_->s, state.data(), sizeof(sk::TweakSync));
 }
