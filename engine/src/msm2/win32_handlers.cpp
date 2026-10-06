@@ -169,10 +169,14 @@ void RegisterWin32Handlers(std::map<std::string,Win32Handler>& h) {
         char what[96];
         if(code!=0x406D1388u) {std::snprintf(what,sizeof what,"RaiseException %#x (SEH dispatch)",code);throw std::runtime_error(std::string("MSM2 program: ")+what);}
         if(count>=3&&Rd<uint64_t>(info)==0x1000) {
+            // set_native_thread_name(tid, name): the host thread's comm (a thread id is its host tid; an unknown
+            // one is skipped, as NtOpenThread fails)
             const uint32_t tid=uint32_t(Rd<uint64_t>(info+16));
-            if(tid!=0xffffffffu&&tid!=c.win.threadId())throw std::runtime_error("MSM2 program: naming another thread");
             std::string name;for(uint64_t p=Rd<uint64_t>(info+8);Rd<char>(p)&&name.size()<15;++p)name+=Rd<char>(p);
-            pthread_setname_np(pthread_self(),name.c_str());
+            if(tid==0xffffffffu||tid==c.win.threadId())pthread_setname_np(pthread_self(),name.c_str());
+            else if(FILE* f=std::fopen(("/proc/self/task/"+std::to_string(tid)+"/comm").c_str(),"w")) {
+                std::fputs(name.c_str(),f);std::fclose(f);
+            }
         }
         const uint8_t* m=c.win.image().base();
         const uint64_t base=uint64_t(uintptr_t(m));

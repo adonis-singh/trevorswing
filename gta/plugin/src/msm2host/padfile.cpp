@@ -51,15 +51,24 @@ std::vector<PadRow> loadPadFile(const std::string& path) {
         const float dt = hasDt ? std::stof(dtText) : 0.0f;
         const double inputDt = hasDt ? std::stod(inputDtText) : 0.0;
         if (hasDt && !(dt > 0.0f && inputDt > 0.0)) throw std::runtime_error(where + ": dt not positive");
+        const auto in = [&](long v, long lo, long hi) {
+            if (v < lo || v > hi) throw std::runtime_error(where + ": value outside XInput's range");
+            return v;
+        };
         Pad p;
         p.buttons = parseButtons(b);
+        if (p.buttons > 0xffff) throw std::runtime_error(where + ": buttons outside XInput's 16 bits");
+        const RawPad raw{static_cast<uint16_t>(p.buttons), static_cast<uint8_t>(in(lt, 0, 255)),
+                         static_cast<uint8_t>(in(rt, 0, 255)), static_cast<int16_t>(in(lx, -32768, 32767)),
+                         static_cast<int16_t>(in(ly, -32768, 32767)), static_cast<int16_t>(in(rx, -32768, 32767)),
+                         static_cast<int16_t>(in(ry, -32768, 32767))};
         p.lt = static_cast<float>(lt) / 255.0f;
         p.rt = static_cast<float>(rt) / 255.0f;
         p.lx = stick(lx);
         p.ly = stick(ly);
         p.rx = stick(rx);
         p.ry = stick(ry);
-        rows.insert(rows.end(), static_cast<size_t>(n), PadRow{p, dt, inputDt});
+        rows.insert(rows.end(), static_cast<size_t>(n), PadRow{p, raw, dt, inputDt});
     }
     return rows;
 }

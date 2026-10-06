@@ -1,6 +1,7 @@
 // System, synchronization extras, MSVC runtime and COM/shell imports of the MSM2 program platform.
 #include "win32.h"
 #include "../game/msm2_host_cpu.h"
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -58,6 +59,15 @@ uint32_t Win32CoInitializeEx() {thread_local int count=0;return count++?1:0;}
 
 void RegisterWin32System(std::map<std::string,Win32Handler>& h) {
     auto K=[&](const char* name,Win32Handler f) {h[std::string("kernel32.dll!")+name]=std::move(f);};
+    // SetThreadExecutionState: ntdll's NtSetThreadExecutionState stub: the previous state (process-wide, starting
+    // ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED | ES_USER_PRESENT); the new one is kept unless the current one is
+    // continuous and the new one is not.
+    K("SetThreadExecutionState",[](Win32Call& c){
+        static std::atomic<uint32_t> current{0x7};
+        const uint32_t next=uint32_t(c.arg(0));
+        uint32_t old=current.load();
+        while((!(old&0x80000000u)||(next&0x80000000u))&&!current.compare_exchange_weak(old,next)) {}
+        c.ret(old);});
     auto D=[&](const char* dll,const char* name,Win32Handler f) {h[std::string(dll)+"!"+name]=std::move(f);};
     // ---- version and machine ----
     K("GetVersionExW",[](Win32Call& c){

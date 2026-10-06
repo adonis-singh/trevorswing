@@ -1068,3 +1068,84 @@ program leaves that Steam startup out is a decision for the coordinator; not ana
 - Checks: tse_msm2_program reaches the hero Actor (33 components); the users-system oracle still 22/22.
 - UDS hook (game init's PSN universal data system 2bbd110: only its users-event registration 2bb21a0 runs): accepted
   by the coordinator. Known difference from native (natively its init succeeds and sets +260); no gameplay effect found.
+
+## 2026-10-06 (night) — native order: frames request the BODY; the users system's event; the frame needs Sound
+
+Native order (hook recordings from attach, canonical save; spec and scripts in data/scratch/claude-standalone/frame):
+- dev/standalone-order1 (hooks 2964f50 with 0x800 bytes of stack, 2af6620 as the frame): the shipped game requests
+  actors\HRM_BDY_firstHero\Hero_SpiderMan.actor (id a896ee61f3c11fb8) in its 3rd engine frame, from the frame's asset
+  step (2af6884 295ea30 -> 2960a78 -> 295faba -> 29d8770 -> 2964f50), as one of 6171 references (actors, configs,
+  materials, hero configs) the frame's newly loaded global assets resolve. Nothing requests it before the frames.
+  So the Game no longer requests it: Msm2HeroBodyRecord looks the record up by the path's AssetId (3075160, 28a7760)
+  after each engine frame, and the Actor is created once the record and its references are loaded
+  (Msm2FramesToHeroActor, used by tse_msm2_program and tse_game).
+- Order now: Msm2EngineInit -> Msm2GameInit -> Msm2RunnerPostInit (322e9d2..322ea7e: per user 2db88b0, 29dbe90 with
+  c1de6e0, three 29dbf60 bindings, 29e0590) -> Msm2EngineFrame (one pass of 2af6590: 2af6620(app), 3073a80, the
+  frame-limit quit; on the loop's exit c1b108c = 1).
+- Frame 0's fault (1538e60: the world component of system b6a91d0 not found): the world's frame step 1614f50 ->
+  2cdf5c0/2cdf6b0 takes users from the world's join queue (+0x58 head, +0x5a capacity, +0x5c count, +0x68 entries)
+  when the user's state +394 has 0x81, and 2ce08a0 loads the world for them (its components). The queue is filled
+  from the users system's event queue (+8..+10f; natively one event at 374b30: type 2 at +0x10, 1 at +0x14, count
+  +10c = 1) by the world's users-event handler (registered at 2cdf03e). The Game's UsersSystem wrote only the lists
+  (+420/+470), so no event and state 0: no world load.
+  Fix: UsersSystem runs 2dba720's own steps after its PSN/Steam part, in its order: 2db8ba0, handler 2dbb1f0 (slot 2),
+  2a2dd80(9f0d4c0, 1) (distribution platform: natively Steam), the session slot (+1488/+148c/+148d), 2dbb3e0 (user 0
+  signed in: id and persona name through the Steam boundary's ISteamUser GetSteamID / ISteamFriends GetPersonaName,
+  name "Player.1.0"), 2db9290(users, user0, 1, 0) (added: lists and the event), then 2db8260/2db7c90/2db9270(user, 8)
+  as 2dba720 tests them. Their call graphs reach no forbidden entry (372770 only: answered by the Steam boundary).
+  Left out of 2dba720: 372330 (distribution platform), the PSN PC SDK (43a4f00, 43a5fb0, 43a47d0, 43a4ec0), the Steam
+  branch after the session slot (372330 then the platform object's vf30). The manual list writes are gone.
+  Result: frame 0 passes the systems update (155a550 finds the component).
+- Frame 0 then faults in the sound frame step: 2af6f77 2d508b0 -> 2d4f1f0 -> 2c82a80 reads c0de040+8 (null), state
+  Sound::Initialize 2d2c090 sets. The engine frame calls the sound update unconditionally, so the frame loop needs the
+  sound engine: task 3 (WASAPI boundary) is on the frame loop's path. Sound::Initialize is called again at 2a6b80b; its
+  audio thread stops at ole32 CoCreateInstance (CLSID_MMDeviceEnumerator, IID_IMMDeviceEnumerator, CLSCTX_ALL) from
+  4dd1b4d.
+- Pad: tse_msm2_program <MSM2 dir> <pad script> <frames>: the pad script's rows (padfile.h RawPad: the file's
+  XINPUT_GAMEPAD values) on XInput user 0 through the gamepad boundary, one row per engine frame.
+- Sound::Initialize 2d2c090 is called again at 2a6b80b. WASAPI boundary (engine/src/msm2/win32_audio.cpp, new): ole32
+  CoCreateInstance(CLSID_MMDeviceEnumerator) and PropVariantClear; mmdevapi's enumerator, device collection, devices
+  (IMMDevice/IMMEndpoint), property store as Wine's devenum.c sets it (friendly names, form factor, physical speakers,
+  device/OEM format, driver "winepulse.drv", device path ROOT\MEDIA\<index>), winepulse's device list over SDL
+  ("PulseAudio Output" default first, then SDL's playback devices; mix format float32 at the device's rate and
+  channels; period = the device's buffer, floored to 10 ms by get_periods), IAudioClient (Initialize, GetMixFormat,
+  GetDevicePeriod, IsFormatSupported, GetBufferSize, GetStreamLatency, GetCurrentPadding, SetEventHandle, Start, Stop,
+  Reset, GetService(render), IsOffloadCapable, SetClientProperties), IAudioRenderClient, IAudioSessionManager2 /
+  IAudioSessionControl2 (SetDuckingPreference), ISpatialAudioClient (GetMaxDynamicObjectCount 0, as Wine). The stream
+  follows winepulse's pulse_stream: local ring buffer of 2x the buffer, held / pa_held bytes, one shared period timer
+  per (device, period) that writes to the "server" (an SDL audio stream; writable = tlength - queued), advances one
+  period and sets the event, with the timing adjust toward the stream's played time.
+  Wwise's call sequence seen (TSE_MSM2_TRACE): enumeration and ids, RegisterEndpointNotificationCallback, default
+  endpoint, spatial client (0 objects -> channel path), session control, GetMixFormat, IAudioClient2 offload checks,
+  GetDevicePeriod, Initialize(shared, EVENTCALLBACK, 533332), SetEventHandle, GetBufferSize, GetService(render),
+  silent prefill, Start, then the period loop (GetCurrentPadding, GetBuffer 0x200, ReleaseBuffer). Not yet checked
+  against Wine: no probe has run (next: a mingw probe exe replaying this sequence under GE-Proton11-3 in an own
+  prefix, compared with the boundary's answers).
+- Other platform answers on the way: SetThreadExecutionState (ntdll's stub), GetSystemMetrics(SM_REMOTESESSION) = 0
+  (get_system_metrics's default), RaiseException thread naming of another thread (set_native_thread_name: the host
+  thread's comm by its tid; was a stop).
+- Run now (tse_msm2_program, gamescope headless): engine init (with Sound) -> game init -> post-init -> engine frames;
+  the hero BODY is requested by frame 1 and its references load over the frames (21/50 seen). Two open problems:
+  1. Intermittent hang around frame 2 (untraced runs): the main thread waits in 2af6a1a 2c729f0 -> 2a6eb60 for the
+     previous frame's render job (c0afca8+0x20); render threads wait in 31cb5f0 -> 31cf150 and 317b110
+     (NxInternalRender). With TSE_MSM2_TRACE=1 the frames go on. Not analysed yet.
+  2. STOP (decision): the application update (2af6620 -> 373d30 -> 3507780 -> 1526fd0, the boot state machine) plays
+     the boot movie movies/BootSequence/BootSequence_PC_4k.movie through the Bink player 9f16e80 (15273d0 ->
+     2b69d50), which reaches bink2w64.dll's delay-load (LoadLibraryExA, no handler). The player's init 2b69520 is left
+     out by the earlier decision (Bink not translated; c142bd4 = 1, so natively it is initialised). After the movie
+     the boot flow goes to the title screen (Coherent UI, also left out). How the Game gets from boot to gameplay is
+     needed from the coordinator: (a) translate bink2w64.dll (as HBAO+) and run the movie player (its WASAPI device
+     now has a boundary), and the UI likewise; or (b) the Game enters gameplay itself (which state of 1526fd0 /
+     which save-load request), leaving the boot flow out.
+
+## Hand-off (2026-10-06 night, stopped by the coordinator)
+
+WIP committed on branch lead (not queued for merge: the frame loop does not run yet). Builds: tse_msm2_program and
+game.cpp's object compile. Not run: headcheck, ctest, the users-system oracle after the UsersSystem change (the oracle
+binary now runs Sound::Initialize too, so it needs the audio boundary; rerun tools/msm2/engine_init_oracle.py compare
+and extend USERS_READ with the event queue +8..+10f, user 0 +310..+3b4 and +1488..+148d).
+Next, in order: the coordinator's boot-flow decision (above); the render-job hang; the WASAPI probe under Proton; then
+the frame loop commit, Peter's Actor tick report (Msm2ReportHeroActor prints only flags now), engine-init oracle triage.
+Scripts: data/scratch/claude-standalone/run (prog.sh T= FRAMES= PAD= TRACE= ETRACE=; progbrk.sh BRK="rva..." STOP=;
+hang.sh), frame/ (native recordings: rec_early.py SPEC SESSION SECS [menu], order.py, refrun.py, regs.py, dumps.py).
+Native recordings made: dev/standalone-order1, dev/standalone-watch1, dev/standalone-wload1.
