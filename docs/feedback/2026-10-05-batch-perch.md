@@ -137,3 +137,10 @@ also dodges videos don't have the web when he dodges, rest is perfect.
 
 ## Triage (part 10)
 ACCEPTED: dodges renders (air_dodge, wall_jump_dodge, ground_roll, ground_wall_dodge) except: D1 the web lines MSM2 shoots during dodges are not drawn (only the swing kick clip's web line events reach the WebLineEventManager).
+
+## Verbatim (part 11, 2026-10-06: wings-2 mazebank_BEFORE_vs_AFTER)
+his hands seem too close to his body, but yes it does look and feel, up drift wise, muuuch better and like msm.
+
+## Triage (part 11)
+ACCEPTED: web wings climb / up drift (mover gravity off in glide, 103d5d59a).
+P1 glide pose: Trevor's hands/arms too close to his body (arms raised forward instead of spread like Peter's); with claude-wings2's finding that in the glide intro Peter is level and belly-down while Trevor is pitched head-down, feet up. Likely retarget/pose of the glide classes on Trevor's skeleton.
