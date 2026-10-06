@@ -3,6 +3,8 @@
 # that name).
 # Usage: gta.sh start|stop|status|pid|display|socket|shot <out.png>|key <xdotool keys...>|keydown <k>|keyup <k>
 # start requires the instance's lock: gtalock.py lock <workstream> and GTA_OWNER=<workstream>.
+# TREVORSWING_PLAY=1 gta.sh start runs the plugin as play.sh does (TrevorSwing.ini in the game folder, a fatal hands
+# Trevor back to GTA with a message).
 set -euo pipefail
 MAIN="$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")"
 # A worktree copy may be stale (the quiet wait): the main checkout's copy is the one that runs.
@@ -48,7 +50,7 @@ case "${1:-}" in
     tmux new-session -d -s "$SESSION" -x 200 -y 50 \
       "GTA_GAME='$GTA_GAME' GTA_PREFIX='$GTA_PREFIX' \
        TREVORSWING_CTL='$GTA_CTL' TREVORSWING_CORE='$CORE' $DATA_ENV \
-       TREVORSWING_MSM2='$HOME/Games/MSM2' \
+       TREVORSWING_MSM2='$HOME/Games/MSM2' ${TREVORSWING_PLAY:+TREVORSWING_PLAY=1} \
        '$ROOT/gta/harness/run-gta5.sh' 2>&1 | tee '$STATE/console.log'"
     # The pane runs a pipeline; the gamescope process is the pane shell's child.
     for _ in $(seq 50); do
