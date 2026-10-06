@@ -40,6 +40,43 @@ struct ClipPlay {
     float weight;
 };
 
+// The clips anim/bake_classes.py baked for an actor graph's layer-0 classes (<actor>_clips.tsv: dictionary, clip
+// prefix, phase variable, X / Y grids, the clip variants of the class's groups), loaded on first use.
+class BakedClips {
+public:
+    struct Class {
+        std::string dict;  // dictionary
+        std::string clip;  // clip name prefix
+        uint32_t phaseVar;  // 0: instance phase
+        uint32_t xVar;      // 0: Lean grid only
+        std::vector<float> xs, leans;  // leans: the Y grid
+        uint32_t leanVar;   // Y: Lean or Aim_Vertical; 0: X grid only (both 0: one clip)
+        bool xInt;          // X is an int variable (a select index)
+        // Clip sets per clip variant of the class's groups: suffix and the clip key each group key resolves to; empty:
+        // one set.
+        struct Variant {
+            uint32_t suffix;
+            std::vector<std::pair<uint32_t, uint32_t>> picks;
+        };
+        std::vector<Variant> variants;
+    };
+    explicit BakedClips(std::string path) : path_(std::move(path)) {}
+    const std::unordered_map<uint32_t, Class>& all() const { load(); return classes_; }
+    const Class& at(uint32_t cls) const;  // throws on a class the bake does not have
+    // Instance `in` of graph g as its class's baked clips, phase, rate and blend (weight 1). Throws on a class without
+    // baked clips, and when the clips its groups resolved have no baked variant.
+    ClipPlay play(const msm2::animgraph::Graph& g, const msm2::animgraph::Instance& in) const;
+
+private:
+    // The grid from the instance's bound variables: a Fall entry unbinds the mirrors and Lean from the playing
+    // instance (0x28db0d0) before it sets them for the next class.
+    void corners(const msm2::animgraph::Graph& g, const msm2::animgraph::Instance& in, const Class& b, ClipPlay& out) const;
+    void load() const;
+    std::string path_;
+    mutable std::unordered_map<uint32_t, Class> classes_;
+    mutable bool loaded_ = false;
+};
+
 // Clip event payloads (anim/graph_data.py fields) as the handlers' event objects. events() is read before the next
 // advance, so the source instance exists and no event is suppressed (0x32582c0).
 // AirTrickTransitionOnEvent 0x2c38e1a9 / AirTrickSetToFallDriverEvent 0xf5731f11: ToAirAnim / ToFallDriver (+0x144,
@@ -164,26 +201,6 @@ public:
     void setRate(float rate) override { graph_.SetRate(rate, 0); }
 
 private:
-    struct Baked {
-        std::string dict;  // dictionary
-        std::string clip;  // clip name prefix
-        uint32_t phaseVar;  // 0: instance phase
-        uint32_t xVar;      // 0: Lean grid only
-        std::vector<float> xs, leans;  // leans: the Y grid
-        uint32_t leanVar;   // Y: Lean or Aim_Vertical; 0: X grid only (both 0: one clip)
-        bool xInt;          // X is an int variable (a select index)
-        // Clip sets per clip variant of the class's groups: suffix and the clip key each group key resolves to; empty:
-        // one set.
-        struct Variant {
-            uint32_t suffix;
-            std::vector<std::pair<uint32_t, uint32_t>> picks;
-        };
-        std::vector<Variant> variants;
-    };
-    // The grid from the instance's bound variables: a Fall entry unbinds the mirrors and Lean from the playing
-    // instance (0x28db0d0) before it sets them for the next class.
-    void corners(const msm2::animgraph::Instance& in, const Baked& b, ClipPlay& out) const;
-    void loadBaked() const;
     ClipPlay play(const msm2::animgraph::Instance& in) const;  // in's baked clips, phase and blend; weight 1
 
     // The swing's engine calls. The joints are positions from the graph's pose (SwingVars reads only the position
@@ -222,9 +239,7 @@ private:
     double clock_ = 0.0;  // frameStart's dts summed: the actor time requests and the binding refresh blend by
     std::vector<msm2::pose::CommandEvent> nativeEvents_;
     std::vector<uint32_t> advanced_;  // layer 0's instance handles at the last advance (frameStart)
-    std::string bakedPath_;
-    mutable std::unordered_map<uint32_t, Baked> baked_;
-    mutable bool bakedLoaded_ = false;
+    BakedClips baked_;  // <hero>_clips.tsv
     msm2::assets::Archives archives_;
     msm2::abilities::HeroTrickConfig trickConfig_;
     int32_t defaultAttitude_;

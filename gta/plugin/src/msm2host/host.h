@@ -24,6 +24,7 @@
 #include "anim.h"
 #include "anim_gta.h"
 #include "crossgame.h"
+#include "enemy.h"
 #include "frameclock.h"
 #include "herohit.h"
 #include "ported.h"
@@ -202,6 +203,7 @@ private:
     std::string tuningPath_, ledgePathsPath_;
     std::unique_ptr<GraphSwingAnim> swingAnim_;
     std::unique_ptr<Traversal> trav_;
+    std::unique_ptr<HostEnemies> enemies_;  // the GTA peds' MSM2 reactions (every frame, MSM2 mode or not)
     std::unique_ptr<WebDrawer> web_;
     WingsModel wings_;
     bool active_ = false;

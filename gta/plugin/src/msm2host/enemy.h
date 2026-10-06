@@ -1,0 +1,93 @@
+// MSM2's enemy reactions on GTA peds (docs/re/enemy-react.md): every ped the hero's melee hits is, while it reacts,
+// an MSM2 bot (the unarmed Kraven hunter, docs/re/enemy-react.md "The hunter's data") whose state machine, anim graph
+// (data/anim/graph/hunter.tsag) and motion the host runs; GTA's AI, tasks and physics are off for the ped meanwhile
+// (World::takePed), its pose is the bot graph's baked clips (trevorswing@enemy, anim/bake_classes.py --actor hunter)
+// and its position the bot's (World::placePed). When the reaction ends with the bot back on its feet, or GTA's health
+// of the ped reaches 0, GTA takes the ped back (World::releasePed: GTA's AI, or GTA's ragdoll and death).
+//
+// MSM2's flow for a melee hit (dev/enemyreact-2..7): the hero's move start sends the packet; the bot's react graph runs
+// its DamageIncoming starts at once and its DamageImpact starts when the hero's SyncedAnimManager lets the guest join
+// (the hero clip at the guest's sync time); BehaviorBotReactGraph executes the chosen synced reaction
+// (BotStateSyncedHitReact: the move's guest class React_<attack>, joined to the hero's manager), then the attack
+// reaction the graph continued to (BotStateKnockUp, BotStateFlung, BotStateWallFlop, BotStateHitReactGame, ...), and the
+// follow-ups their ends request (BotStateGroundFlop, BotStateStunned's get-up). MSM2 space; call inside GameMxcsr.
+#pragma once
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "anim.h"
+#include "msm2/animgraph.h"
+#include "msm2/assets.h"
+#include "msm2/pose.h"
+#include "swing_anim_graph.h"
+#include "traversal.h"
+
+namespace msm2host {
+
+// The hunter's graph data, clips and rig, shared by every bot, and its bake (hunter_clips.tsv).
+struct EnemyAnim {
+    EnemyAnim(const std::string& animGraphDir, const std::string& msm2Dir);
+    std::shared_ptr<const msm2::animgraph::Data> data;  // hunter.tsag
+    std::shared_ptr<msm2::animgraph::VariantHistory> history = std::make_shared<msm2::animgraph::VariantHistory>();
+    msm2::assets::Archives archives;
+    msm2::pose::Rig rig;
+    msm2::animgraph::Clips clips;
+    BakedClips baked;
+};
+
+// One bot's anim graph: its requests, the frame's advance (root motion and events), and the instance poses the synced
+// alignment reads (the "sync" joint, docs/re/enemy-react.md).
+class BotGraph {
+public:
+    explicit BotGraph(EnemyAnim& a);
+    // 0x28c7080 AnimGraph_Request on layer 0: blend < 0 takes the class's own blend time.
+    void request(uint32_t cls, float blend, float startTime = 0.0f);
+    // The frame's advance (GraphSwingAnim::frameStart's): the clocks, the frame's root motion (graph +0x538), events.
+    void advance(float dt);
+    msm2::pose::Root frameRoot() const { return frameRoot_; }
+    // The current layer-0 instance (null before the first request).
+    const msm2::animgraph::Instance* current() const { return g_.Current(0); }
+    // The instance's "sync" joint (crc32_name 0xbc899af4, 0x369cad0's joint for participants 0 and 1) at instance time
+    // t, model space.
+    Mat4 sync(const msm2::animgraph::Instance& in, float t) const;
+    // RootMotion 0x28cbdd0 of the instance between instance times t0 and t1.
+    msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0, float t1) const;
+    // The first event of a payload type over the instance, its time; -1 without one.
+    float eventTime(const msm2::animgraph::Instance& in, uint32_t type) const;
+    // What the ped shows: the newest layer-0 instance the last advance clocked, as baked clips.
+    ClipPlay shown() const;
+    msm2::animgraph::Graph& graph() { return g_; }
+
+private:
+    EnemyAnim& a_;
+    msm2::animgraph::Graph g_;
+    double clock_ = 0.0;
+    msm2::pose::Root frameRoot_{{0, 0, 0, 1}, {0, 0, 0}};
+    std::vector<uint32_t> advanced_;
+    std::vector<uint8_t> scratch_ = std::vector<uint8_t>(1u << 18);
+};
+
+class HostEnemies final : public MeleeGuests {
+public:
+    HostEnemies(const std::string& animGraphDir, const std::string& msm2Dir);
+    ~HostEnemies() override;
+    void moveStart(int ped, const msm2::melee::DamagePacket& packet) override;
+    bool anchor(int ped, uint32_t guestClass, float t, Mat4* out) override;
+    // The frame: every reacting bot's state machine, motion and pose, the GTA ped placed and posed; bots back on
+    // their feet or dead go back to GTA.
+    void frame(World& w, double now, float dt, const EnemyHero& hero);
+    // The peds MSM2 drives now and their bot states (the plugin's log).
+    std::string status() const;
+
+    struct Bot;
+
+private:
+    EnemyAnim anim_;
+    std::map<int, std::unique_ptr<Bot>> bots_;
+    World* world_ = nullptr;  // the last frame's (a new bot's matrix before its first frame)
+};
+
+}  // namespace msm2host

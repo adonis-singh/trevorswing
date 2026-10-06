@@ -683,6 +683,11 @@ const NodeClass* FindClass(uint32_t cls) {
   return nullptr;
 }
 
+const Registry& WamRegistry() {
+  static const Registry r{FindHandler, FindClass};
+  return r;
+}
+
 uint32_t InsertName(Instance& in, uint8_t* insert) { return Get<uint32_t>(in.Pull(Slot(insert, 0x28)), 0x14); }
 
 void InitOutputValue(uint8_t* value, const uint8_t* plug, uint32_t valueSize) {

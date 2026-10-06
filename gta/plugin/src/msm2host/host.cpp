@@ -122,12 +122,15 @@ void Host::init(const std::string& volumesPath, const std::string& ledgePathsPat
     trav_ = makePorted(tuningPath, ledgePathsPath, *swingAnim_);
     trav_->webs().assets(web_->look(), world_);
     anim_.load(*swingAnim_);
+    enemies_ = std::make_unique<HostEnemies>(animGraphDir, msm2Dir);
+    trav_->setGuests(enemies_.get());
 }
 
 void Host::restart() {
     if (active_) exit("restart", false);
     trav_ = makePorted(tuningPath_, ledgePathsPath_, *swingAnim_);
     trav_->webs().assets(web_->look(), world_);
+    trav_->setGuests(enemies_.get());
     swingAnim_->reset();
     endEase();
     cross_.reset();
@@ -538,6 +541,13 @@ void Host::tick() {
         }
         if (!active_) {
             handedBackWebs(p, dt);
+            // The peds' reactions run on after the hand-back (a launched ped lands): the hero runs no synced attack.
+            EnemyHero hero;
+            Vec3 at = toMsm2(g(ENTITY::GET_ENTITY_COORDS(p, true)));
+            at.y -= kPedOrigin;
+            hero.world.r[3] = {at.x, at.y, at.z, 1.0f};
+            GameMxcsr game;
+            enemies_->frame(world_, 0.0, dt, hero);
             return;
         }
     }
@@ -573,6 +583,7 @@ void Host::tick() {
     try {
         GameMxcsr game;
         o = trav_->step(dt, inputDt, pad, obs, world_);
+        enemies_->frame(world_, 0.0, dt, o.enemy);
         // The first hosted frame has no evaluated pose yet (frameStart moves the next pose in): evaluate the class at
         // its clock, as tse_game does, for the web hands' igLoc_*_webEnd.
         if (!swingAnim_->initializePose()) throw std::runtime_error("hosted frame without a layer-0 pose source");

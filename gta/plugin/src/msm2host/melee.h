@@ -6,16 +6,18 @@
 // step() runs batch A 0x1249490 (the motion), B 0x12497f0 and C 0x1249910 after the graph advance.
 //
 // Not MSM2 here, named STAND-IN in melee.cpp:
-// - SyncedAnimManagerGame (0xb87e080, msm2/synced_anim.h): MSM2 builds it in vf25 from the move's guests and takes the
-//   hero's motion from its anchor solve 0x36a25d0, which needs the guests' clips (the bots' synced reactions). The host
-//   has no guest clips: its manager is a handle whose motion is the hero clip's frame root motion in the attack's
-//   heading basis plus a horizontal warp that brings the hero to kContactDistance from the target at the clip's
-//   impact time, facing the target as it was when the clip started; it is aligned from the start (no guest waits), and it sets the hero graph's
-//   participant tag 0x93c5124a = 0x7ad14d6d (0x369ee00, entry 0 the host) so the hero class picks its host variety.
-// - The bots' synced reaction: MSM2 sends the move start's damage packet (0x10b87a0) to each guest's HitReactGame,
-//   whose synced reaction applies it. A GTA ped gets that packet (HostWam::takeStartHits) as World::hitPed at the
-//   clip's impact time (+0x430: the first AnimImpactEvent range, else AnimDamageEvent; the clip start without both).
-//   Step 3 (MSM2 hit reactions on peds) replaces this seam.
+// - SyncedAnimManagerGame (0xb87e080, docs/re/enemy-react.md): MSM2 builds it in vf25 from the move's guests and takes
+//   the hero's motion from its anchor solve 0x36a25d0 over the participants' clips (each clip's "sync" joint is the
+//   pair's shared anchor in that clip's model space, 0x369cad0). The host's manager is the guest-anchored case the
+//   ground and air attacks take (dev/enemyreact-3: anchor participant +0xc48 = 1, the guest): the anchor is the
+//   guest's sync joint in the world (HostEnemies, MeleeGuests::anchor), and the hero's root is the anchor less his
+//   clip's sync joint at the clip time (from the guest's join at the hero clip's SyncedAnimImpactEvent; before it, the
+//   clip's root motion plus a warp that brings him there at the impact). The anchor modes, windows (0x369e430) and
+//   anchor modifiers are not ported. It sets the hero graph's participant tag 0x93c5124a = 0x7ad14d6d (0x369ee00,
+//   entry 0 the host) so the hero class picks its host variety.
+// - The start packets go to the guests at the move start (MeleeGuests::moveStart: the peds' MSM2 reactions); GTA's
+//   damage of a start packet is World::hitPed at the clip's impact time (+0x430: the first AnimImpactEvent range, else
+//   AnimDamageEvent; the clip start without both).
 // MSM2 space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
@@ -62,6 +64,7 @@ struct MeleeFrame {
     HostWam* wam;
     SwingAnim* anim;                               // the hero graph and its clips' root motion
     MeleeHooks* hooks;
+    MeleeGuests* guests;                           // the GTA peds' reactions (HostEnemies)
 };
 
 class HostMeleeSynced {
@@ -73,14 +76,12 @@ public:
     bool check(const MeleeFrame& f, const KickCheckFrame& k, KickHost& h);
     void step(const MeleeFrame& f);
     void exit(const MeleeFrame& f);
+    // The synced attack the guests follow (Output::enemy); attack false while the state is not active or has no guest.
+    EnemyHero enemy(const MeleeFrame& f) const;
     // vf40 / vf41 on a HeroDisableGravityEvent / HeroEnableGravityEvent of the hero graph.
     void gravityEvent(const MeleeFrame& f, const msm2::animgraph::Graph::Event& e);
     bool active() const;
     const msm2::state::MeleeSynced& state() const;
-
-    // The host manager's contact distance (STAND-IN, see above): hero root to target root at the impact, as MSM2's
-    // anchor solve left Peter at combo_ground_2's SyncedAnimImpactEvent (dev/combat-1 frame 3872: 0.56 m XZ).
-    static constexpr float kContactDistance = 0.56f;
 
 private:
     struct Impl;

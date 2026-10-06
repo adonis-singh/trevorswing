@@ -47,6 +47,15 @@ constexpr uint32_t kCombatLocation = 0x3b8958d4;
 constexpr uint32_t kManagerHandle = 0x5a11;  // the host manager's component handle (any nonzero)
 // HeroDisableGravityEvent's AllowSteppingOffLedges (+0x138, crc32_name).
 constexpr uint32_t kAllowSteppingOffLedges = 0x37f6fbb5;
+constexpr uint32_t kSyncJoint = 0xbc899af4;     // crc32_name("sync"): the participants' shared anchor (0x369cad0)
+constexpr uint32_t kReleaseEvent = 0xf31c709e;  // SyncedAnimReleaseEvent
+// The matrix with its rotation reduced to a yaw about +Y.
+Mat4 Upright(const Mat4& m) {
+    Vec3 fw{m.r[2].x, 0.0f, m.r[2].z};
+    const float l = std::sqrt(fw.x * fw.x + fw.z * fw.z);
+    fw = l > 1e-5f ? Vec3{fw.x / l, 0.0f, fw.z / l} : Vec3{0.0f, 0.0f, 1.0f};
+    return {{{fw.z, 0.0f, -fw.x, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {fw.x, 0.0f, fw.z, 0.0f}, m.r[3]}};
+}
 static_assert(sizeof(msm2::predict::TrajectoryResult) == 0x430 - 0x188);
 
 }  // namespace
@@ -59,12 +68,11 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     const st::MeleeData* data = nullptr;
     // The host manager (STAND-IN): its handle and the hits it holds for the impact.
     uint32_t manager = 0;
-    // The host manager's facing: toward the target when the manager starts (the hero's heading closer than 0.3 m or
-    // without a target), kept for the clip as MSM2's anchor solve keeps the hero's orientation to its guest.
-    Vec3 managerFace{0.0f, 0.0f, 1.0f};
-    bool managerFaceSet = false;
     std::vector<WamHit> pending;
     float hitTime = 0.0f;
+    // The guests the move started with (the peds of its start packets) and the move's guest class (anim +0x24).
+    std::vector<int> guestPeds;
+    uint32_t guestClass = 0;
     st::MeleeMoveAnim anim{};
     st::MeleeMoveAction action{};
     st::MeleeStateTypeBase typeBase{};
@@ -188,10 +196,10 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     void RemoveManager() override { manager = 0; }
     // STAND-IN (melee.h): the host manager. The hero graph's participant tag of entry 0 (0x369ee00) picks the host
     // variety of the attack class.
-    uint32_t AddManager(const ManagerDesc&) override {
+    uint32_t AddManager(const ManagerDesc& d) override {
         g().SetTag(0x93c5124a, 0x7ad14d6d);
         manager = kManagerHandle;
-        managerFaceSet = false;
+        guestClass = d.guestAnim;
         return manager;
     }
     uint32_t AnchorModifierType() override {
@@ -223,6 +231,11 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     bool MeleeStart(uint32_t move, uint32_t flags) override {
         const bool r = f->wam->start(move, flags);
         pending = f->wam->takeStartHits();
+        guestPeds.clear();
+        for (const WamHit& h : pending) {
+            f->guests->moveStart(h.ped, h.packet);
+            guestPeds.push_back(h.ped);
+        }
         return r;
     }
     void DodgeStart(uint32_t, const Vec3&) override { unhosted("HeroDodgeManager_Start 0xd (a kind 5 move)"); }
@@ -268,43 +281,41 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     bool TargetInterest(uint32_t) override { return false; }  // a ped has no HeroInterestData
     float TimeInPhase() override { return g().LayerTime(0); }
     bool Manager() override { return manager != 0; }
-    // STAND-IN (melee.h): the frame's clip root motion in the heading basis, with the horizontal warp that leaves the
-    // hero kContactDistance from the target at the impact, facing the target.
+    // STAND-IN (melee.h): the guest-anchored alignment. The hero's root target at clip time tq is the guest's anchor
+    // less his clip's sync joint at tq (upright); from the join (the clip at its impact) the hero is there, before it the
+    // frame's clip root motion in the target's basis plus the horizontal warp that brings the hero to the impact's
+    // target at the impact. Without a guest (or a guest that is no bot): the clip root motion in the heading basis.
     void ManagerMotion(Vec3* disp, Vec3* face) override {
         const msm2::animgraph::Instance& c = clip();
         const auto root = Layer0FrameRoot(*f->anim, g());
-        const Mat3 h = msm2::BasisFromDirY({0.0f, 1.0f, 0.0f}, s.heading);
+        const Vec3 hero = row(f->hero, 3);
+        const float t1 = c.Time(), t0 = c.prevPhase * c.duration, ti = std::fmax(s.window430, 0.0f);
+        Mat4 anchor;
+        const bool guest = !guestPeds.empty() && f->guests->anchor(guestPeds.front(), guestClass, std::fmax(t1, ti), &anchor);
+        Mat4 target{};
+        if (guest) {
+            const Mat4 sync = f->anim->instancePose(c, std::fmax(t1, ti)).Joint(kSyncJoint);
+            target = Upright(msm2::Mul(msm2::InverseRigid(sync), anchor));
+        }
+        const Vec3 heading = guest ? row(target, 2) : s.heading;
+        const Mat3 h = msm2::BasisFromDirY({0.0f, 1.0f, 0.0f}, heading);
         auto toWorld = [&](const Vec3& l) {
             return Vec3{l.x * h.r[0].x + l.y * h.r[1].x + l.z * h.r[2].x, l.x * h.r[0].y + l.y * h.r[1].y + l.z * h.r[2].y,
                         l.x * h.r[0].z + l.y * h.r[1].z + l.z * h.r[2].z};
         };
         *disp = toWorld(root.t);
-        const Vec3 hero = row(f->hero, 3);
-        const bool target = HasTargetObject();
-        const Vec3 t = target ? targetPos() : hero;
-        if (!managerFaceSet) {
-            managerFace = s.heading;
-            const float fx = t.x - hero.x, fz = t.z - hero.z, fl = std::sqrt(fx * fx + fz * fz);
-            if (target && fl > 0.3f) managerFace = {fx / fl, 0.0f, fz / fl};
-            managerFaceSet = true;
+        *face = heading;
+        if (!guest) return;
+        const Vec3 at = row(target, 3);
+        if (t1 >= ti) {
+            *disp = {at.x - hero.x, at.y - hero.y, at.z - hero.z};
+            return;
         }
-        *face = managerFace;
-        if (!target) return;
-        const float t1 = c.Time(), t0 = c.prevPhase * c.duration, ti = s.window430;
         if (!(ti > t0)) return;
-        // Where the clip alone leaves the hero at the impact, and the point kContactDistance from the target on the
-        // line from the target to there.
-        const Vec3 rest = toWorld(f->anim->rootMotion(c, std::fmin(t1, ti), ti).t);
-        const Vec3 at{hero.x + disp->x + rest.x, 0.0f, hero.z + disp->z + rest.z};
-        float ex = at.x - t.x, ez = at.z - t.z;
-        float el = std::sqrt(ex * ex + ez * ez);
-        if (!(el > 1e-4f)) {
-            ex = -face->x, ez = -face->z, el = 1.0f;
-        }
-        const float wx = t.x + ex / el * kContactDistance - at.x, wz = t.z + ez / el * kContactDistance - at.z;
+        const Vec3 rest = toWorld(f->anim->rootMotion(c, t1, ti).t);
         const float k = std::fmin((t1 - t0) / (ti - t0), 1.0f);
-        disp->x += wx * k;
-        disp->z += wz * k;
+        disp->x += (at.x - (hero.x + disp->x + rest.x)) * k;
+        disp->z += (at.z - (hero.z + disp->z + rest.z)) * k;
     }
     bool ManagerAligned() override { return true; }
     bool ManagerGuest4(uint32_t) override { return false; }
@@ -506,6 +517,8 @@ void HostMeleeSynced::begin(const MeleeFrame& f, const st::MeleeData& data) {
     m.s = {};
     m.manager = 0;
     m.pending.clear();
+    m.guestPeds.clear();
+    m.guestClass = 0;
     st::MeleeSyncedReset(m.s, m);
     st::MeleeSyncedEnter(m.s, data, kGlobals, m);
     m.data = nullptr;
@@ -566,6 +579,23 @@ void HostMeleeSynced::gravityEvent(const MeleeFrame& f, const msm2::animgraph::G
     } else {
         throw std::logic_error("HostMeleeSynced::gravityEvent: not a gravity event");
     }
+}
+
+EnemyHero HostMeleeSynced::enemy(const MeleeFrame& f) const {
+    const Impl& m = *m_;
+    EnemyHero e;
+    e.world = f.hero;
+    if (!m.live || m.guestPeds.empty() || !m.guestClass) return e;
+    const msm2::animgraph::Instance* c = f.anim->heroGraph().Current(0);
+    if (!c || c->cls->hash() != m.s.animClass) return e;
+    e.attack = true;
+    e.time = c->Time();
+    e.impact = std::fmax(m.s.window430, 0.0f);
+    const auto rel = f.anim->heroGraph().FirstEvent(*c, kReleaseEvent);
+    e.release = rel ? rel->time : -1.0f;
+    e.guestClass = m.guestClass;
+    e.guests = m.guestPeds;
+    return e;
 }
 
 bool HostMeleeSynced::active() const { return m_->live; }

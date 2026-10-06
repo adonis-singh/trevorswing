@@ -18,25 +18,6 @@
 
 namespace msm2host {
 
-// TASK_PLAY_ANIM flag bits.
-constexpr int kAnimLoop = 1, kAnimHoldLast = 2, kAnimSecondary = 32;
-
-struct ClipSink {
-    virtual ~ClipSink() = default;
-    // Starts dict/clip at phase (0..1), replacing the playing one. Blend times in seconds, 0 = cut. flags: kAnim* bits.
-    virtual void play(const char* dict, const char* clip, float blendIn, float blendOut, int flags, float phase) = 0;
-    // Starts a blend of three clips (clips[i] in dicts[i]; weights sum to 1) at their phases (0..1), replacing the
-    // playing clip or blend.
-    virtual void playBlend(const std::string (&dicts)[3], const std::string (&clips)[3], const float (&weights)[3],
-                           const float (&phases)[3], float blendIn, float blendOut, int flags) = 0;
-    virtual void setWeights(const float (&weights)[3]) = 0;  // the playing blend's weights
-    virtual void setTimes(const float (&phases)[3]) = 0;     // the playing blend's phases, 0..1
-    virtual void setRate(float rate) = 0;
-    virtual void stop(float blendOut) = 0;
-    // Requests the dictionary; true once it is resident.
-    virtual bool load(const char* dict) = 0;
-};
-
 class AnimDriver {
 public:
     explicit AnimDriver(ClipSink& sink) : sink_(sink) {}

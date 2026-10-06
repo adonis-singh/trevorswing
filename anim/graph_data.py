@@ -134,6 +134,13 @@ EVENT_TYPES = {
     0x3425FD39,
     0xC2B52C3B,  # zip payload (+0x138, +0x164)
     0x9716C2CB,  # (+0x144)
+    # The bot reaction states (the GTA peds' hunter graph, docs/re/enemy-react.md): the guest clips' gravity, motion,
+    # breakout and ragdoll events.
+    0x9DB015AF,  # BotDisableGravityEvent
+    0xA1ECA1DA,  # BotEnableGravityEvent
+    0x0FAAC5E2,  # AnimMotionStoppedEvent
+    0x271FA183,  # ReactBreakoutAvailableEvent
+    0x8B8BF08F,  # AnimRagdollEvent
     0x2C38E1A9,  # AirTrickTransitionOnEvent, the chainable range (port/abilities/air_tricks.cpp kTrickRangeKey)
     0x52CC806A,  # AirTrickTransitionOffEvent
     0xF5731F11,  # AirTrickSetToFallDriverEvent
