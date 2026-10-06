@@ -231,12 +231,16 @@ struct CrowdPed {
     Vec3 velocity{};  // m/s
 };
 
-// An MSM2 enemy for the hero's combat words (HTM vf12's TargetData set, CombatTracker's attackers): every living human
-// ped but the player's (the user's decision: all GTA peds are enemies; animals are not).
+// An MSM2 enemy: every living human ped but the player's (the user's decision: all GTA peds are enemies and stay
+// attackable; animals are not). fighting: the ped is in the fight with the hero, MSM2's TargetData set (the actors
+// targeting the hero, HTM vf12's combat words and CombatTracker's attackers) as GTA's attitude gives it (GtaWorld::
+// enemies): GTA's combat AI on the player, a ped the hero hit that has not fled, or a police ped while wanted. The
+// user's rule (AGENTS.md "Combat state"): MSM2's combat state only once a fight begins.
 struct WorldEnemy {
     int entity = 0;
-    Vec3 pos{};          // the feet (MSM2 space)
-    bool rider = false;  // in or on a vehicle (MSM2's RidableRider)
+    Vec3 pos{};             // the feet (MSM2 space)
+    bool rider = false;     // in or on a vehicle (MSM2's RidableRider)
+    bool fighting = false;  // in the fight (MSM2's TargetData set)
 };
 
 // A hit the hero's melee sent a ped (msm2::melee::DamagePacket's values): GTA's reaction runs in the World.
