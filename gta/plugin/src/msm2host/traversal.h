@@ -178,6 +178,8 @@ struct Output {
     Mat4 actor, previousActor;  // actual current/prior hero placement, MSM2 axes, feet origin, row vectors
     float moverContactTime;    // native MoverStandard +0x6dc, positive on ground, negative in air
     uint8_t transitionFlags801;  // actual HeroTransitionManager+801;cloth gravity reads bit1 via11387c0
+    uint8_t transitionFlags802;  // HeroTransitionManager +0x802 (bit 3 X is trick mode, bit 4 an enemy in range)
+    int8_t combatState;          // CombatTracker +0x48
 };
 
 // An attachable volume in MSM2 space: a baked SwingVolumes record (static, from the .tsvol) or one built each
