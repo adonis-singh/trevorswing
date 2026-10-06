@@ -1,0 +1,22 @@
+{
+ "msm2": "data/recordings/dev/peter_air_dodge_ref",
+ "pad": "harness/pads/dodges/peter_air_dodge.pad",
+ "hero": "peter",
+ "spot": {
+  "x": 120.4,
+  "y": -671.25,
+  "z": 114.58,
+  "heading": 153.6
+ },
+ "spot_source": "sbs_spot.py (start_perch, window 0-402) top 40 LS point perches oriented by Peter's recorded perch tangent; each played by tse_game at the claude-dodges build (data/scratch/claude-dodges/spot_follow.py): this perch follows Peter longest, path within 0.5 m to 200 and 2 m to 218, host camera query first compressed at None, first state difference [388, 'jump_land_idle', 'HeroStateFall'] (next best held to 171); 40 spots played",
+ "clock": [
+  14,
+  0
+ ],
+ "weather": "EXTRASUNNY",
+ "window": [
+  0,
+  402
+ ],
+ "start_perch": true
+}
