@@ -90,8 +90,8 @@ public:
                                                     float minTime, int32_t type);
     // TM +0xc8 0x11048d0 TransitionRoll(window, dir, flags): in the air its TransitionJump (dodge); on the ground TM
     // vf27 0x1105280, the dodge button's wall (wall: the HeroStateDodgeToWall request went to RollHost). STAND-IN,
-    // named: the ground roll HeroStateRoll (not ported) declines; the combat slots (parry vf24, vf244, vf34) decline as
-    // MSM2's do without combat.
+    // named: the ground roll's HeroStateRoll request (state_roll.h, not hosted) declines; the combat slots (parry vf24,
+    // vf244, vf34) decline as MSM2's do without combat.
     struct RollHost {
         virtual bool dodgeWallButton(uint8_t flags) = 0;  // TM vf27 +0xd8 0x1105280(flags)
     };

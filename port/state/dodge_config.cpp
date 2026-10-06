@@ -1,8 +1,10 @@
 #include "msm2/dodge_config.h"
 #include <cmath>
 #include <cstring>
+#include <stdexcept>
 
 namespace msm2::state {
+DodgeCounterAway DodgeCounterAwayDefaults() { return {3.0f, 1.0f, 60.0f}; }
 DodgeManagerConfig DodgeManagerConfigDefaults() {
   return {{2.0f, 0.8f, {0.0f, 0.2f, 0.4f, 0.6f, 0.4f}}, 0.1f};
 }
@@ -100,6 +102,26 @@ bool DodgeAirDefaults(DodgeAirEntry& e, DodgeConfigEnv& env) {
   return true;
 }
 
+bool DodgeGroundDefaults(DodgeGroundEntry& e, DodgeConfigEnv& env) {
+  if (!e.allocator) e.allocator = env.DefaultAllocator();
+  e.isEnabled = 1;
+  e.animStartTime = e.invulnerableTime = e.knockbackImmuneTime = 0;
+  e.translationDistance = 0;
+  e.travelTime = 0.9f;
+  e.stopDodgeTime = e.offensiveBreakoutTime = e.defensiveBreakoutTime = e.parryBreakoutTime = 0;
+  std::memset(e.animName, 0, sizeof e.animName);
+  std::memset(e.recoveryAnimName, 0, sizeof e.recoveryAnimName);
+  e.defaultBreakoutTime = 0;
+  e.forceRotateToTargetEndTime = -1;
+  e.noInputGoesBackward = 1;
+  e.waitForDodgeRecovery = 0;
+  env.SetName(e.animName, "Dodge", 0x883c064f, allocator(e.allocator, env));
+  env.SetName(e.recoveryAnimName, "", 0, allocator(e.allocator, env));
+  e.overrideTimeScaleValues = 0;
+  e.canCrouchDodge = 0;
+  return true;
+}
+
 uint32_t DodgeEntryOffset(int32_t type) {
   switch (type) {
     case 0x21: return 0x778;
@@ -119,6 +141,11 @@ const DodgeEntry& DodgeConfig::entry(int32_t type) const {
   const uint32_t off = DodgeEntryOffset(type);
   return off < 0xd80 ? static_cast<const DodgeEntry&>(jump[(off - 0x578) / 0x100])
                     : static_cast<const DodgeEntry&>(air[(off - 0xd80) / 0xd8]);
+}
+const DodgeGroundEntry& DodgeConfig::groundEntry(int32_t type) const {
+  const uint32_t off = DodgeGroundOffset(type);
+  if (!off) throw std::runtime_error("DodgeConfig: no HeroDodgeGround entry for the roll type");
+  return ground[(off - 0x138) / sizeof(DodgeGroundEntry)];
 }
 uint32_t DodgeConfig::entryClass(int32_t type) {
   return DodgeEntryOffset(type) < 0xd80 ? 0xc5043bf2 : 0xd92af381;

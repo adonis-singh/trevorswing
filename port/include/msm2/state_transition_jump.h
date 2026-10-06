@@ -8,6 +8,7 @@
 
 #include "msm2/state.h"
 #include "msm2/state_ground_jump.h"
+#include "msm2/state_roll.h"
 
 namespace msm2::state {
 
@@ -179,8 +180,12 @@ bool TransitionJumpDodgeOffWall(const TransitionManager& tm, const Vec3& normal,
 // the type: a target's jump-over (type 0x20, vf30), the spline dodge (0x2b, vf29) or, for the air types 0x24..0x26,
 // TM vf28 TransitionJump (then no roll). Then (unless TM +0xb8c) it stamps TM +0xb64, takes the second volume target
 // 0xfaf1c0, the spline dodge again, TM vf27 0x1105280 (the dodge button's wall), and with TM +0x7c0 bit 11 clear the
-// roll request (Roll(): 0x1086c10 .. [tm+0x50] vf+0x50(HeroStateRoll 0xb248220), the dodge button consumed).
-struct TransitionRollEnv {
+// roll (from 0x1104c85): the roll type 0x10865b0 (state_roll.h RollType, stick TM +0x760 or 0 below the stick
+// minimum), its HeroDodgeGround entry 0x1086f00, the direction (the call's, else the manager's hint 0x1087220, else
+// +-facing by NoInputGoesBackward; toward a type 2/3 target away from it, a type 0x16 target's side; the stick
+// unless flag bit 1) through 0x1085810, and the HeroStateRoll request (0x12fb200, 0x12fbb50) to [tm+0x50] vf+0x50
+// (0xb248220); the dodge button is consumed unless [tm+0x50] +0xe38. 0x1086c10's HeroDodgeConfig is read and unused.
+struct TransitionRollEnv : RollTypeEnv {
   virtual bool Parry() = 0;                                      // TM vf24 +0xc0
   virtual bool Pressed(float window) = 0;                        // 0x1056720([tm+0x60], 0x5f911068, window, 0, 0)
   virtual bool InputQueued() = 0;                                // 0x11382a0(tm)
@@ -195,11 +200,22 @@ struct TransitionRollEnv {
   // TM vf28 +0xe0 TransitionJump(window, dir, 0, flags, 0, 0, -1.0, -1).
   virtual bool TransitionJump(float window, const Vec3* dir, uint32_t flags) = 0;
   virtual bool DodgeToWall(uint32_t flags) = 0;                  // TM vf27 +0xd8 0x1105280(flags)
-  // From 0x1086c10 on: the roll request with the target (0 none), its handle and the flags.
-  virtual bool Roll(const void* target, uint64_t handle, uint32_t flags) = 0;
+  virtual const DodgeGroundEntry& GroundEntry(int32_t type) = 0;  // 0x1086f00([cache+0x168], type)
+  virtual Vec3 DirectionHint() = 0;                              // 0x1087220([cache+0x168], &out)
+  virtual Vec3 DodgeDirection(const Vec3& dir) = 0;              // 0x1085810([cache+0x168], &out, &dir)
+  // 0x12fbb50's platform 0x28a8970([cache+0x100] +0x88): with one 0x3535ac0(&out, &dir, platform), else dir.
+  virtual Vec3 PlatformDir(const Vec3& dir) = 0;
+  virtual bool Request(const RollRequest& r) = 0;                // [tm+0x50] vf+0x50(0xb248220, &r)
+  virtual bool InputHeld() = 0;                                  // [tm+0x50] byte +0xe38
+  virtual void Consume() = 0;                                    // 0x1056b90([tm+0x60], 0x5f911068, 0.0, 0, 0)
 };
-// 0x11048d0(tm, window, dir, flags). frameTime: global 0xc10e708 (bits).
-bool TransitionRoll(TransitionManager& tm, float window, const Vec3* dir, uint32_t flags, uint32_t frameTime,
+struct TransitionRollWorld {
+  uint32_t frameTime;  // global 0xc10e708 (bits)
+  float stickMin;      // global 0x99c181c
+  uint32_t typeId;     // global 0xb22e03c: the request's +0x00
+};
+// 0x11048d0(tm, window, dir, flags).
+bool TransitionRoll(TransitionManager& tm, float window, const Vec3* dir, uint32_t flags, const TransitionRollWorld& w,
                     TransitionRollEnv& env);
 
 }  // namespace msm2::state

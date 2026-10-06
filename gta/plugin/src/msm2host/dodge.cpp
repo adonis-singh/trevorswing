@@ -326,9 +326,25 @@ HostDodge::RollResult HostDodge::roll(const Frame& f, float window, const Vec3* 
             return out.dodge.has_value();
         }
         bool DodgeToWall(uint32_t flags) override { return out.wall = host.dodgeWallButton(uint8_t(flags)); }
-        bool Roll(const void*, uint64_t, uint32_t) override { return false; }  // STAND-IN: HeroStateRoll
+        // RollType 0x10865b0: the combat selector answers neither HeroVenom nor HeroMJ (mode 0, as recorded), no
+        // rage mode, no targets.
+        bool HasHeroMode() override { return false; }
+        uint32_t HeroModeId() override { unreached("the combat selector's hero mode"); }
+        int32_t HeroModeKind() override { unreached("the combat selector's hero mode"); }
+        bool RageMode() override { return false; }
+        Vec3 ActorPosition() override { unreached("a roll target"); }
+        Vec3 EntityPos(const void*) override { unreached("a roll target"); }
+        const st::DodgeCounterAway& CounterAway() override { return d.config().counterAway; }
+        const st::DodgeGroundEntry& GroundEntry(int32_t type) override { return d.config().groundEntry(type); }
+        Vec3 DirectionHint() override { return d.hint(); }
+        Vec3 DodgeDirection(const Vec3& v) override { return d.direction(v); }
+        Vec3 PlatformDir(const Vec3& v) override { return v; }  // no moving platform under the hero
+        bool Request(const st::RollRequest&) override { return false; }  // STAND-IN: HeroStateRoll not hosted
+        bool InputHeld() override { return false; }  // [tm+0x50] +0xe38
+        void Consume() override { f.input->consume(kDodgeButton, 0.0f, 0, false); }
     } env(*this, f, host);
-    const bool taken = st::TransitionRoll(*f.tm, window, dir, flags, f.frame, env);
+    const bool taken =
+        st::TransitionRoll(*f.tm, window, dir, flags, {f.frame, f.stickMin, 0 /* the request is not hosted */}, env);
     if (taken != (env.out.dodge.has_value() || env.out.wall)) unreached("0x11048d0 taken without a request");
     return env.out;
 }

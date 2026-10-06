@@ -22,6 +22,17 @@ void TransitionWindowInit(TransitionWindow& w, float v) {
   w.mask = 0;
 }
 
+void TransitionWindowDefensive(TransitionWindow& w, float v, float gate, bool modeB) {
+  if (!(sf(gate) > sf(w.start[0]))) w.start[0] = v;
+  if (!modeB && !(sf(gate) > sf(w.start[6]))) w.start[6] = v;
+}
+
+void TransitionWindowOffensive(TransitionWindow& w, float v, float gate, bool modeB) {
+  for (int i : {1, 4, 5})
+    if (!(sf(gate) > sf(w.start[i]))) w.start[i] = v;
+  if (modeB && !(sf(gate) > sf(w.start[6]))) w.start[6] = v;
+}
+
 bool TransitionWindowFill(TransitionWindow& w, const TransitionWindowClip* clip, bool modeB) {
   if (!clip) {
     for (float& s : w.start) s = kUnread;

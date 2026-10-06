@@ -34,7 +34,8 @@ void AirDodgeOnEnter(AirMotionDriver& d, AirDodgeTail& t, const uint8_t* request
   d.stickDir = dir;
   d.f198 = dir;
   if (const uint64_t e = c.Entity(t.target)) {
-    d.facing = FaceTarget(c.Forward(), c.Position(), d.stickDir, DodgeTypeOfJump(d.type), c.EntityPos(e)).facing;
+    const Vec3 pos = c.EntityPos(e);
+    d.facing = FaceTarget(c.Forward(), c.Position(), d.stickDir, DodgeTypeOfJump(d.type), &pos).facing;
     t.flags |= kAirDodgeTarget;
   } else if (!t.data->faceDodgeDirection) {
     d.facing = c.Forward();
@@ -237,7 +238,8 @@ void AirDodgeProcOnEnter(AirDodgeProc& p, const uint8_t* request, AirDodgeProcEn
   Vec3 dir;
   std::memcpy(&dir, request + 0x34, sizeof dir);
   if (const uint64_t e = c.Entity(p.target)) {
-    const DodgeFacing f = FaceTarget(c.ActorRows().r[2], c.Position(), dir, kind, c.EntityPos(e));
+    const Vec3 pos = c.EntityPos(e);
+    const DodgeFacing f = FaceTarget(c.ActorRows().r[2], c.Position(), dir, kind, &pos);
     const Mat3 rows = BasisFromDir(f.basis, {0.0f, 1.0f, 0.0f});
     c.SetTag(kDirection, DirectionTag(DirectionLocal(f.dir, rows), false, false, Cos(FloatFromBits(0x3f490fdbu))));
   } else {

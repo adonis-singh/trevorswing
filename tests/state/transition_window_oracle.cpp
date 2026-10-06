@@ -1,6 +1,6 @@
 // Oracle test of the hero's anim transition window (port/state/transition_window.cpp) on random windows, times,
-// requests and callee answers: 0x1456b20 (init) and 0x14568e0 (flags) run from Spider-Man2.exe as they are, with
-// [0xb220430] random; 0x1456490 (fill) on random clip configs with EntityConfig_Float and the event's reflection
+// requests and callee answers: 0x1456b20 (init), 0x1456a40 / 0x1456ab0 (the setters) and 0x14568e0 (flags) run from
+// Spider-Man2.exe as they are, with [0xb220430] random; 0x1456490 (fill) on random clip configs with EntityConfig_Float and the event's reflection
 // load as stubs; 0x11a0420 (AnimTransition) runs with 0x14568e0, 0x1138660 and 0x1134ec0 real and as logging
 // stubs TimeInPhase 0x3673d20, the layer check 0x3673dc0, the melee class check 0x124bba0, the TM stamp 0x113df70,
 // the input action lookup 0x29e1050 / 0x29de910, the combat query 0xfc9d20 / 0xfc5590 / 0xfc7740 / 0xfbe2c0, the
@@ -299,6 +299,8 @@ int main(int argc, char** argv) {
   // init and flags
   auto oInit = o.fn<MSABI void (*)(TransitionWindow*, float)>(0x1456b20);
   auto oFlags = o.fn<MSABI uint32_t (*)(const TransitionWindow*, float, uint8_t)>(0x14568e0);
+  auto oDefensive = o.fn<MSABI void (*)(TransitionWindow*, float, float)>(0x1456a40);
+  auto oOffensive = o.fn<MSABI void (*)(TransitionWindow*, float, float)>(0x1456ab0);
   for (int i = 0; i < n; ++i) {
     TransitionWindow a, b;
     const float t = r.chance(5) ? ext(r) : r.uni(-0.5f, 2.0f);
@@ -314,6 +316,20 @@ int main(int argc, char** argv) {
     const int32_t mode = r.chance(50) ? 3 : int32_t(r.next() % 5);
     o.exe.ref<int32_t>(0xb220430) = mode;
     k.eq_u32(TransitionWindowFlags(a, t, all, mode == 3), oFlags(&a, t, all), "0x14568e0 flags", i);
+    for (int setter = 0; setter < 2; ++setter) {
+      randomWindow(r, a, t);
+      b = a;
+      const float gate = r.chance(30) ? -1.0f : r.chance(20) ? a.start[r.next() % 7] : near(r, t);
+      if (setter) {
+        oOffensive(&a, v, gate);
+        TransitionWindowOffensive(b, v, gate, mode == 3);
+      } else {
+        oDefensive(&a, v, gate);
+        TransitionWindowDefensive(b, v, gate, mode == 3);
+      }
+      k.eq_bytes({reinterpret_cast<uint8_t*>(&b), sizeof b}, {reinterpret_cast<uint8_t*>(&a), sizeof a},
+                 setter ? "0x1456ab0 window" : "0x1456a40 window", i);
+    }
   }
 
   // fill: the config reads and the event's reflection load are stubs, 0x108ac00 is real

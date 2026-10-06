@@ -66,7 +66,7 @@ uint32_t DirectionTagNorthSouth(const Vec3& dir, const Mat3& rows, float cosLimi
 }
 
 DodgeFacing FaceTarget(const Vec3& forward, const Vec3& position, const Vec3& requestDir, uint32_t kind,
-                       const Vec3& targetPos) {
+                       const Vec3* targetPos) {
   switch (kind) {
     case 3:
     case 0xa:
@@ -75,7 +75,8 @@ DodgeFacing FaceTarget(const Vec3& forward, const Vec3& position, const Vec3& re
     case 5:
     case 6:
     case 0xb: {
-      const sf x = sf(targetPos.x) - position.x, z = sf(targetPos.z) - position.z;
+      const sf x = targetPos ? sf(targetPos->x) - position.x : sf(forward.x);
+      const sf z = targetPos ? sf(targetPos->z) - position.z : sf(forward.z);
       Vec3 toward = forward;
       if (fmax_sse(fmax_sse(fabs_bits(z), sf(0.0f)), fabs_bits(x)) > sf(0.0f)) {
         const XZ n = NormXZ_MaxZ0X(x, z);

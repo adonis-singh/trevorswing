@@ -3,7 +3,8 @@
 // directions: 0x119ed90 with 0x119e950 swapped for a stub (the local direction and arguments it passes, against
 // DirectionLocal), 0x119ed90 with BasisFromDirection 0x311d2f0 and 0x119e950 real (against DirectionLocal +
 // DirectionTag), 0x119e950 alone on random local directions (against DirectionTag), and the dodge facing 0x12fb650
-// on random actor and target transforms, request directions and kinds (against FaceTarget). Needs the game files.
+// on random actor and target transforms (or no target), request directions and kinds (against FaceTarget). Needs
+// the game files.
 // Usage: state_direction_oracle <recordings> <test set> [cases]
 #include <cmath>
 #include <cstdio>
@@ -140,9 +141,11 @@ int main(int argc, char** argv) {
     if (r.chance(10)) req = {c.xf[8], c.xf[9], c.xf[10]};
     const uint32_t kind = r.chance(90) ? uint32_t(r.next() % 0x10) : uint32_t(r.next());
     Vec3 out[4];
-    o_face(&out[0], &out[1], &out[2], &out[3], c.actor, &req, kind, c.target);
+    const bool noTarget = r.chance(10);
+    o_face(&out[0], &out[1], &out[2], &out[3], c.actor, &req, kind, noTarget ? nullptr : c.target);
+    const Vec3 targetPos{c.targetXf[12], c.targetXf[13], c.targetXf[14]};
     const DodgeFacing f = FaceTarget({c.xf[8], c.xf[9], c.xf[10]}, {c.xf[12], c.xf[13], c.xf[14]}, req, kind,
-                                     {c.targetXf[12], c.targetXf[13], c.targetXf[14]});
+                                     noTarget ? nullptr : &targetPos);
     auto bytes = [](const Vec3& v) { return std::span<const uint8_t>{reinterpret_cast<const uint8_t*>(&v), 12}; };
     k.eq_bytes(bytes(f.basis), bytes(out[0]), "0x12fb650 out0", i);
     k.eq_bytes(bytes(f.facing), bytes(out[1]), "0x12fb650 facing", i);

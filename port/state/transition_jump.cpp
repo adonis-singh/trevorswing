@@ -245,7 +245,7 @@ bool TransitionJumpDodgeOffWall(const TransitionManager& tm, const Vec3& normal,
   return true;
 }
 
-bool TransitionRoll(TransitionManager& tm, float window, const Vec3* dir, uint32_t flags, uint32_t frameTime,
+bool TransitionRoll(TransitionManager& tm, float window, const Vec3* dir, uint32_t flags, const TransitionRollWorld& w,
                     TransitionRollEnv& env) {
   if (env.Parry()) return true;
   if (tm.f7c0 >> 10 & 1) return false;
@@ -277,7 +277,7 @@ bool TransitionRoll(TransitionManager& tm, float window, const Vec3* dir, uint32
     }
   }
   if (TmGet<uint8_t>(tm, 0xb8c)) return false;
-  tm.jumpTime = frameTime;
+  tm.jumpTime = w.frameTime;
   if ((flags & 8) || !go) return false;
   if (!noVolume && !(target && (handle >> 33 & 1))) {
     handle = env.VolumeTarget2(flags >> 8 & 1);
@@ -287,7 +287,46 @@ bool TransitionRoll(TransitionManager& tm, float window, const Vec3* dir, uint32
   if (!target && !needTarget && env.DodgeToWall(flags)) return true;
   if (!roll) return false;
   if (needTarget && !target) return false;
-  return env.Roll(target, handle, flags);
+
+  const bool stickOn = !(sf(w.stickMin) > sf(tm.f7d4));
+  const int32_t rollType = RollType(target, stickOn ? tm.stick : Vec3{0.0f, 0.0f, 0.0f}, env);
+  const DodgeGroundEntry& e = env.GroundEntry(rollType);
+  Vec3 d;
+  const Vec3 h = env.DirectionHint();
+  if (NonZero(h.x) || NonZero(h.y) || NonZero(h.z)) d = env.DirectionHint();
+  else d = e.noInputGoesBackward ? -tm.facing : tm.facing;
+  if (dir) d = *dir;
+  if (target && uint32_t(rollType - 2) <= 1) {
+    // Away from the target in the plane, -facing when on it.
+    const Vec3 p = env.EntityPos(target);
+    const sf x = sf(tm.pos.x) - p.x, z = sf(tm.pos.z) - p.z;
+    if (fmax_sse(fmax_sse(fabs_bits(z), sf(0.0f)), fabs_bits(x)) > sf(0.0f)) {
+      const XZ n = NormXZ_MaxZ0X(x, z);
+      d = {float(n.x), 0.0f, float(n.z)};
+    } else {
+      d = -tm.facing;
+    }
+  } else if (target && rollType == 0x16) {
+    // Across the line to the target, on the facing's side.
+    const Vec3 p = env.EntityPos(target);
+    const Vec3 to = Norm({float(sf(p.x) - tm.pos.x), 0.0f, float(sf(p.z) - tm.pos.z)});
+    const Vec3 side = Norm({to.z, 0.0f, float(-sf(to.x))});
+    const sf dot = (sf(side.y) * tm.facing.y + sf(side.x) * tm.facing.x) + sf(side.z) * tm.facing.z;
+    d = dot >= sf(0.0f) ? side : -side;
+  }
+  if (stickOn && !(flags & 2)) d = tm.stick;
+  d = env.DodgeDirection(d);
+  RollRequest r;
+  std::memset(&r, 0, sizeof r);
+  r.typeId = w.typeId;
+  r.size = 0x30;
+  r.yaw = YawToByte(env.PlatformDir(d));
+  r.type = rollType;
+  r.flags = flags >> 6 & 1;
+  if (target && (handle >> 33 & 1)) r.target = EntityIdBits(target);
+  if (!env.Request(r)) return false;
+  if (!env.InputHeld()) env.Consume();
+  return true;
 }
 
 }  // namespace msm2::state

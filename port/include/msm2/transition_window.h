@@ -25,6 +25,11 @@ static_assert(sizeof(TransitionWindow) == 0x30 && offsetof(TransitionWindow, loc
 // 0x1456b20(w, v): start, end and combo = v, mask 0; the lock range is kept.
 void TransitionWindowInit(TransitionWindow& w, float v);
 
+// 0x1456a40(w, v, gate): start[0] = v unless gate > start[0]; outside mode B start[6] likewise.
+void TransitionWindowDefensive(TransitionWindow& w, float v, float gate, bool modeB);
+// 0x1456ab0(w, v, gate): start[1], start[4] and start[5] = v unless gate is above each; in mode B start[6] likewise.
+void TransitionWindowOffensive(TransitionWindow& w, float v, float gate, bool modeB);
+
 // What 0x14563e0 reads of the clip (EntityConfig_Begin 0x3256e60 over the instance, 0 to 1e30): EntityConfig_Float
 // of the four range keys (the first event's start, -1 without) and the AllowHeroTransitionEvents in its order.
 struct TransitionWindowClip {

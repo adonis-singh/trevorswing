@@ -14,6 +14,7 @@ struct Context {
   alignas(16) uint8_t image[0x100], original[0x100], expected[0x100];
   uint8_t tokens[3], manager[0x50]{}, cache[0x88]{}, config[0x1410]{}, settings[8]{};
   const void* vt[14]{};
+  const void* groundVt[14]{};
   size_t size;
   int side;
   uint64_t allocatorCalls = 0, clears = 0, sets = 0, queries = 0;
@@ -89,6 +90,7 @@ MSABI void setName(uint8_t* record, const char* name, uint32_t length, uint32_t 
 }
 MSABI void* config(void* settings) { need(settings == c.settings); ++c.queries; return c.config; }
 MSABI bool otherConfigDefaults(void*) { return true; }
+MSABI void timeScaleDefaults(void*) {}  // 0x1f223b0: HeroDodgeGround's DodgeTimeScale object, not modelled
 uint64_t rng = 0x5bcc51ba5a8e731dull;
 uint64_t next() {
   uint64_t z = (rng += 0x9e3779b97f4a7c15ull);
@@ -108,10 +110,12 @@ int main() {
   oracle.exe.patch_jump(0xf310a0, reinterpret_cast<const void*>(trackerTarget));
   oracle.exe.patch_jump(0xf30360, reinterpret_cast<const void*>(trackerMode));
   c.vt[9] = oracle.exe.at(0x1f1d390);
+  c.groundVt[9] = oracle.exe.at(0x1f1d370);
+  oracle.exe.patch_jump(0x1f223b0, reinterpret_cast<const void*>(timeScaleDefaults));
   put(c.manager + 0x48, static_cast<void*>(c.cache));
   put(c.cache + 0x80, static_cast<void*>(c.settings));
-  const uint32_t rvas[] = {0x1f1ee30, 0x1f1ec80, 0x1f1e1d0};
-  const size_t sizes[] = {sizeof(DodgeEntry), sizeof(DodgeJumpEntry), sizeof(DodgeAirEntry)};
+  const uint32_t rvas[] = {0x1f1ee30, 0x1f1ec80, 0x1f1e1d0, 0x1f1eb00};
+  const size_t sizes[] = {sizeof(DodgeEntry), sizeof(DodgeJumpEntry), sizeof(DodgeAirEntry), sizeof(DodgeGroundEntry)};
   uint64_t checked = 0, failed = 0;
   using Default = bool (MSABI *)(void*);
   using Select = void* (MSABI *)(void*, int32_t);
@@ -127,12 +131,13 @@ int main() {
   for (auto& slot : persistDefaults) slot = reinterpret_cast<const void*>(otherConfigDefaults);
   persistDefaults[10] = oracle.exe.at(0x1f1ef30);
   const DodgeManagerConfig managerDefaults = DodgeManagerConfigDefaults();
+  const DodgeCounterAway away = DodgeCounterAwayDefaults();
   const float expectedManager[] = {managerDefaults.start.airDodgeCooldown,
       managerDefaults.start.counterDamageImmunityTime, managerDefaults.recoveryCap,
       managerDefaults.start.persistTimes[0], managerDefaults.start.persistTimes[1],
       managerDefaults.start.persistTimes[2], managerDefaults.start.persistTimes[3],
-      managerDefaults.start.persistTimes[4]};
-  constexpr uint32_t managerOffsets[] = {0x50, 0xb0, 0xb4, 0xc8, 0xcc, 0xd0, 0xd4, 0xd8};
+      managerDefaults.start.persistTimes[4], away.maxDist, away.testDist, away.maxAngle};
+  constexpr uint32_t managerOffsets[] = {0x50, 0xb0, 0xb4, 0xc8, 0xcc, 0xd0, 0xd4, 0xd8, 0x58, 0x5c, 0x60};
   for (uint32_t test = 0; test < 200000; ++test) {
     for (auto& byte : c.config) byte = uint8_t(next());
     put(c.config + 0x30, static_cast<const void*>(windowDefaults));
@@ -149,20 +154,25 @@ int main() {
     }
   }
   for (uint32_t test = 0; test < 200000; ++test) {
-    for (size_t kind = 0; kind < 3; ++kind) {
+    for (size_t kind = 0; kind < 4; ++kind) {
       c.size = sizes[kind];
       for (auto& byte : c.original) byte = uint8_t(next());
-      put(c.original, static_cast<const void*>(c.vt));
+      put(c.original, static_cast<const void*>(kind == 3 ? c.groundVt : c.vt));
       void* baseAlloc = next() & 1 ? c.tokens : nullptr;
       void* jumpAlloc = next() & 1 ? c.tokens + 1 : nullptr;
-      put(c.original + 0xa8, baseAlloc);
-      put(c.original + 0x90, jumpAlloc);
+      if (kind == 3) {
+        put(c.original + 0x80, baseAlloc);
+      } else {
+        put(c.original + 0xa8, baseAlloc);
+        put(c.original + 0x90, jumpAlloc);
+      }
       c.log[0].clear(); c.log[1].clear();
       c.side = 0;
       std::memcpy(c.image, c.original, sizeof c.image);
       bool port = kind == 0 ? DodgeBaseDefaults(*reinterpret_cast<DodgeEntry*>(c.image), env)
                 : kind == 1 ? DodgeJumpDefaults(*reinterpret_cast<DodgeJumpEntry*>(c.image), env)
-                            : DodgeAirDefaults(*reinterpret_cast<DodgeAirEntry*>(c.image), env);
+                : kind == 2 ? DodgeAirDefaults(*reinterpret_cast<DodgeAirEntry*>(c.image), env)
+                            : DodgeGroundDefaults(*reinterpret_cast<DodgeGroundEntry*>(c.image), env);
       std::memcpy(c.expected, c.image, sizeof c.image);
       c.side = 1;
       std::memcpy(c.image, c.original, sizeof c.image);
@@ -181,6 +191,11 @@ int main() {
     ++checked;
     if (native - c.config != DodgeEntryOffset(type)) {
       if (failed++ < 8) std::printf("FAIL selector%08x\n", uint32_t(type));
+    }
+    const auto* ground = static_cast<uint8_t*>(oracle.fn<Select>(0x1086f00)(c.manager, type));
+    ++checked;
+    if ((ground ? uint32_t(ground - c.config) : 0) != DodgeGroundOffset(type)) {
+      if (failed++ < 8) std::printf("FAIL ground selector%08x\n", uint32_t(type));
     }
     char name[65];
     const size_t length = next() % 65;

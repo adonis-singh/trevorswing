@@ -98,6 +98,29 @@ void air(DodgeAirEntry& e, const Node* node) {
   number(e.startingDrag, *node, "StartingDrag");
   number(e.endingDrag, *node, "EndingDrag");
 }
+void ground(DodgeGroundEntry& e, const Node* node) {
+  DodgeGroundDefaults(e, names);
+  if (!node) return;
+  object(*node);
+  number(e.isEnabled, *node, "IsEnabled");
+  number(e.animStartTime, *node, "AnimStartTime");
+  number(e.invulnerableTime, *node, "InvulnerabeTime");
+  number(e.knockbackImmuneTime, *node, "KnockbackImmuneTime");
+  number(e.noInputGoesBackward, *node, "NoInputGoesBackward");
+  number(e.waitForDodgeRecovery, *node, "WaitForDodgeRecovery");
+  number(e.translationDistance, *node, "TranslationDistance");
+  number(e.travelTime, *node, "TravelTime");
+  number(e.stopDodgeTime, *node, "StopDodgeTime");
+  number(e.offensiveBreakoutTime, *node, "OffensiveBreakoutTime");
+  number(e.defensiveBreakoutTime, *node, "DefensiveBreakoutTime");
+  number(e.parryBreakoutTime, *node, "ParryBreakoutTime");
+  number(e.defaultBreakoutTime, *node, "DefaultBreakoutTime");
+  number(e.forceRotateToTargetEndTime, *node, "ForceRotateToTargetEndTime");
+  name(e.animName, *node, "AnimName");
+  name(e.recoveryAnimName, *node, "RecoveryAnimName");
+  number(e.overrideTimeScaleValues, *node, "OverrideTimeScaleValues");
+  number(e.canCrouchDodge, *node, "CanCrouchDodge");
+}
 }  // namespace
 
 DodgeConfig LoadDodgeConfig(const assets::Archives& archives) {
@@ -119,6 +142,13 @@ DodgeConfig LoadDodgeConfig(const assets::Archives& archives) {
   constexpr const char* airs[] = {"DodgeJumpFromAir", "DodgeCounterFromAirStrafe", "DodgeCounterFromAirAway"};
   for (size_t i = 0; i < out.jump.size(); ++i) jump(out.jump[i], config.content.find(jumps[i]));
   for (size_t i = 0; i < out.air.size(); ++i) air(out.air[i], config.content.find(airs[i]));
+  constexpr const char* grounds[] = {"DodgeGround", "DodgeCounterStrafe", "DodgeCounterAway", "DodgeGroundHeroVenom",
+      "DodgeCounterStrafeHeroVenom", "DodgeCounterAwayHeroVenom", "DodgeGroundRageMode", "DodgeGroundHeroMJ"};
+  for (size_t i = 0; i < out.ground.size(); ++i) ground(out.ground[i], config.content.find(grounds[i]));
+  out.counterAway = DodgeCounterAwayDefaults();
+  number(out.counterAway.maxDist, config.content, "CounterDodgeAwayMaxDist");
+  number(out.counterAway.testDist, config.content, "CounterDodgeAwayTestDist");
+  number(out.counterAway.maxAngle, config.content, "CounterDodgeAwayMaxAngle");
   out.maxTimeOnWall = FloatFromBits(0x3ea8f5c3);  // HeroDodgeOnWallData vf10 0x1f1efa0: 0.33
   if (const auto* onWall = config.content.find("DodgeOnWallData")) {
     object(*onWall);
