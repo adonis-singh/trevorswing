@@ -3952,6 +3952,7 @@ private:
         f.graph = &anim_.heroGraph();
         f.clip = &kickClip_;
         f.moverBytes = mover_;
+        f.history = &history_;
         // TweakSync vf21 0x12565b0 (move flag 11): targeting +0x14ec0 zero, +0x14ec8..+0x14ee0 -1, +0x14ee4 0 (its low
         // byte; the rest is stack), +0x1503e 1.
         f.deliverDamage = [this] { wam_->deliverDamage(); };

@@ -458,7 +458,8 @@ struct HostSwingKick::Impl final : sk::EnterEngine {
     void MeleeEnd() override {}      // STAND-IN: melee component
     void MeleeFlagEnd() override {}  // STAND-IN: melee component
     void StateExit() override {}     // vf36: never ran in the recordings
-    Vec3 MeleeVelocity(float) override { throw std::logic_error("HostSwingKick: melee velocity (f56c 2 warp end)"); }
+    // HeroMoverManager vf22 0x350b810(&out, window, 1): the mover history's average velocity off the platform.
+    Vec3 MeleeVelocity(float window) override { return msm2::mover::AverageVelocity(*f->history, window, true); }
     void ClearMoverFlags(uint32_t keep) override { out.moverKeep &= keep; }
     void SetMoverVyLimit(float vy) override {
         out.vyLimitSet = true;

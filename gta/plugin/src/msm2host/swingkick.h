@@ -29,6 +29,7 @@
 #include "msm2/animgraph.h"
 #include "msm2/launch.h"
 #include "msm2/melee_transition.h"
+#include "msm2/mover_history.h"
 #include "traversal.h"
 #include "wam.h"
 
@@ -97,6 +98,7 @@ struct KickFrame {
     msm2::animgraph::Graph* graph;  // the hero graph (the kick class, its tags and the clip's events)
     KickClip* clip;                 // the move's clip
     uint8_t* moverBytes;            // MoverStandard image (+0x5c8 rates, +0x77c flags the OnEnter writes)
+    const msm2::mover::History* history;  // HeroMoverManager's mover history (ported.cpp pushes it after each mover job)
     std::function<void()> armDodgeToWall;  // [cache+0x258] targeting +0x14ec0.. defaults, +0x1503e = 1 (vf21)
     std::function<void()> deliverDamage;   // the melee manager's hit 0x10b7ff0 (HostWam::deliverDamage)
     std::function<void()> endMove;         // the melee manager's move end 0x10b81f0 (HostWam::endMove)
