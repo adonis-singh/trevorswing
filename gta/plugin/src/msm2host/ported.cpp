@@ -2075,12 +2075,15 @@ private:
     // HeroStateZipToPointLaunch; then HeroStateJump with jump type 0x2c)
 
     // STAND-IN for the button prompt manager (not ported): slot 0xe of the input object prompts for HostPerch's
-    // target, as on every recorded launch frame (dev/launch-19/-20: flags 0x0b, code 6, id = the target's +0x9c;
-    // slot 4 and +0xba86 empty).
+    // target while the targeting holds it selected (Target +0x123 = targeting +0x18b; the record keeps its id after
+    // that), from the targeting of the frame before (flags 0x0b, code 6, id = the target's +0x9c; slot 4 and +0xba86
+    // empty). The 1005 references (docs/log/claude-lint.md): slot 14 == the frame before's gather target
+    // (selected ? +0x9c : 0) on every tm_pointlaunch frame except while +0xba86 is set (wall run; the host never
+    // sets it) and 33 SwingJump frames (air_tricks 474-483, swing_jump_chain, air_dodge) where MSM2 empties it.
     void promptFrame() {
         std::memset(prompt_, 0, sizeof prompt_);
         const msm2::launch::PerchRecord& r = perch_.targeting().Target;
-        if (r.Type == 0x10 || r.Id == 0) return;
+        if (!r.Selected) return;
         uint8_t* slot = prompt_ + 8 + 0xe * 0x34;
         const uint32_t code = 6;
         std::memcpy(slot, &r.Id, 4);
