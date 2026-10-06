@@ -19,12 +19,12 @@ endif()
 add_executable(air_host air_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/aimmanager.cpp ${MSM2HOST}/air.cpp ${MSM2HOST}/dodge.cpp ${MSM2HOST}/swing_anim_graph.cpp ${MSM2HOST}/answers.cpp ${MSM2HOST}/surface.cpp ${MSM2HOST}/fallproc.cpp ${MSM2HOST}/predict.cpp ${MSM2HOST}/perks.cpp ${MSM2HOST}/airtrick.cpp ${MSM2HOST}/tminput.cpp ${MSM2HOST}/overledge.cpp ${MSM2HOST}/camera.cpp ${MSM2HOST}/swing_anim_standin.cpp ${MSM2HOST}/wam.cpp)
 target_include_directories(air_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(air_host PRIVATE msm2port tsrec)
-add_test(NAME air_host COMMAND air_host ${TS_RECORDINGS_DIR} ${TS_TESTSET} ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tsair19)
+add_test(NAME air_host COMMAND air_host ${TS_RECORDINGS_DIR} ${TS_TESTSET} ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tsair20)
 
 add_executable(airdive_host airdive_host.cpp ${MSM2HOST}/aim.cpp ${MSM2HOST}/aimmanager.cpp ${MSM2HOST}/air.cpp ${MSM2HOST}/dodge.cpp ${MSM2HOST}/swing_anim_graph.cpp ${MSM2HOST}/answers.cpp ${MSM2HOST}/surface.cpp ${MSM2HOST}/fallproc.cpp ${MSM2HOST}/predict.cpp ${MSM2HOST}/perks.cpp ${MSM2HOST}/airtrick.cpp ${MSM2HOST}/tminput.cpp ${MSM2HOST}/overledge.cpp ${MSM2HOST}/camera.cpp ${MSM2HOST}/wam.cpp)
 target_include_directories(airdive_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(airdive_host PRIVATE msm2port tsrec)
-add_test(NAME airdive_host COMMAND airdive_host ${TS_RECORDINGS_DIR} ${TS_TESTSET} ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tsair19)
+add_test(NAME airdive_host COMMAND airdive_host ${TS_RECORDINGS_DIR} ${TS_TESTSET} ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tsair20)
 
 add_executable(overledge_host overledge_host.cpp ${MSM2HOST}/overledge.cpp ${MSM2HOST}/camera.cpp)
 target_include_directories(overledge_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
@@ -98,7 +98,7 @@ if(NOT CMAKE_CROSSCOMPILING)
   add_executable(dodge_binding dodge_binding.cpp)
   target_link_libraries(dodge_binding PRIVATE tse_traversal tsrec swingoracle)
   add_test(NAME dodge_binding COMMAND dodge_binding ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
-                            ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tsair19
+                            ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tsair20
                             ${CMAKE_SOURCE_DIR}/data/gta/tuning/buttons.tbc
                             ${CMAKE_SOURCE_DIR}/data/recordings/dev/peter_retained_graph_1004)
   # The host's map queries stop at GTA's see-through windows (a swing's path into a storefront, web_wings_perch).

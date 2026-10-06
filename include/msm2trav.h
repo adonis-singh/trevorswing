@@ -208,7 +208,7 @@ typedef struct msm2t_config {
     const char* graph_dir;  /* <hero>.tsag, swinganims.tsal, <hero>_clips.tsv (anim/graph_data.py,
                                anim/swing_anim_list.py, the host's bake) */
     const char* tuning_dir; /* the tuning pack (api-spec.md section 3.2) */
-    const char* tuning_set; /* the pack's swing set, e.g. "high_swings": <set>.tst and <set>.tsair19 */
+    const char* tuning_set; /* the pack's swing set, e.g. "high_swings": <set>.tst and <set>.tsair20 */
     const char* swing_volumes; /* .tsvol (volumes/runtime/tsvol.h), MSM2 space */
     const char* ledge_paths;   /* .tslp (volumes/runtime/tslp.h), MSM2 space */
     const char* perks;      /* skill-tree perks: "save" | "all" | "none", then ",Name" adds and ",-Name" removes */
