@@ -18,4 +18,4 @@ target_sources(msm2port PRIVATE landing.cpp jump_land.cpp jump_land_idle.cpp ani
                                aim_mode_idle.cpp melee_land.cpp transition_window_air.cpp dodge_to_wall.cpp dodge_to_wall_state.cpp wam_picker.cpp melee_air.cpp
                                melee_transition.cpp melee_air_check.cpp swim.cpp)
 target_sources(msm2port PRIVATE melee_air_enter.cpp)
-target_sources(msm2port PRIVATE hit_react_transition.cpp)
+target_sources(msm2port PRIVATE hit_react_transition.cpp hit_react_state.cpp)

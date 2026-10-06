@@ -255,3 +255,5 @@ add_test(NAME state_melee_air_check_replay COMMAND state_melee_air_check_replay 
          ${CMAKE_CURRENT_SOURCE_DIR}/melee_air_sessions.txt)
 difftest(state_hit_react_transition_oracle hit_react_transition_oracle.cpp)
 target_link_libraries(state_hit_react_transition_oracle PRIVATE swingoracle)
+difftest(state_hit_react_state_oracle hit_react_state_oracle.cpp)
+target_link_libraries(state_hit_react_state_oracle PRIVATE swingoracle)
