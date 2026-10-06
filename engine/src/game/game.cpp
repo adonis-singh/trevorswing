@@ -336,8 +336,17 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, double inputDt, co
                 if (k == 3) h.type = h.category = 2, h.knockback = 1, h.knockbackAmount = 15.0f;
                 i.trav->hit(h);
             }
+            const char* hitBefore = i.o.state;
             try {
                 i.o = i.trav->step(dt, inputDt, pad, i.state, i.world);
+                // TSE_HITS_LOG=FILE: one line per injected hit, the state it found and the state after the step.
+                if (hitsEvery > 0 && frame % uint32_t(hitsEvery) == 0 && std::getenv("TSE_HITS_LOG")) {
+                    if (FILE* lf = std::fopen(std::getenv("TSE_HITS_LOG"), "a")) {
+                        std::fprintf(lf, "%u %s %s %s\n", frame, hitBefore ? hitBefore : "-", i.o.state ? i.o.state : "-",
+                                     i.trav->hitNote().c_str());
+                        std::fclose(lf);
+                    }
+                }
             } catch (const mh::WaterEntry& w) {
                 waterStop(w);
             } catch (const mh::BelowAll& b) {
