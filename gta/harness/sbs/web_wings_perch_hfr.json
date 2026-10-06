@@ -1,0 +1,23 @@
+{
+ "msm2": "data/recordings/dev/web_wings_hfr_1006",
+ "pad": "harness/pads/testset/web_wings.pad",
+ "hero": "peter",
+ "spot": {
+  "x": -356.35,
+  "y": -141.5,
+  "z": 60.24,
+  "heading": 126.92
+ },
+ "spot_source": "sbs_spot.py (start_perch, window 0-560) top 40 LS point perches oriented by Peter's recorded perch tangent; each played by tse_game at the published head (data/scratch/claude-sbs/spot_follow.py): this perch follows Peter longest, path within 0.5 m to 212 and 2 m to 224, host camera query first compressed at 224, first state difference [222, 'swing', 'HeroStateWallRunMove'] (next best held to 207); 40 spots played",
+ "clock": [
+  14,
+  0
+ ],
+ "weather": "EXTRASUNNY",
+ "window": [
+  0,
+  1380
+ ],
+ "start_perch": true,
+ "msm2_source": "harness/present_reference.py take at a high frame rate (gamescope -r 144, MSM2 VSync off: 77.8 fps median under the recording hooks, dt 0.0129 s; web_wings_ref_1005c ran at 59 fps), the pad's first 16 lines (17.1 s): glide from 11.18 s to the take's end with the stick forward-right, released, a camera turn and the stick held back. video_map.csv has 1389 script rows (9 rows without their own image: the present map is not written). Heading: the perch's GTA tangent 167.82 (128.9 - -38.920, web_wings_perch) with this take's perch tangent -40.904."
+}
