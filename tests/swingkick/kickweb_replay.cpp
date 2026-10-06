@@ -52,6 +52,7 @@ std::vector<const ts::Call*> inside(const std::vector<ts::Call>& v, const ts::Ca
 }
 
 struct Replay final : msm2host::KickWebWorld {
+  bool EntityPos(uint32_t, Vec3*) override { throw std::logic_error("kickweb_replay: dev/swingkick-web2 kicks have no target"); }
   ts::Checker& chk;
   uint64_t frame = 0;
   // Ray answers for the next batch B's rays, in issue order (the next batch A's results).

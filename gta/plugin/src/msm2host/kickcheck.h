@@ -82,8 +82,9 @@ bool MeleeAirWindow(const KickCheckFrame& f, KickHost& h, const msm2::state::Tra
 
 class HostKickCheck {
 public:
-    // The driver's words at the kick's entry (vf10's f170: the actor transform +0x34).
-    void enter(const Mat4& hero);
+    // The driver's words at the kick's entry: vf10's f170 (the actor transform +0x34) and vf11 0x1249bb0's move (data
+    // +0x2f) with its first min(count, 2) targets (move +0x60 / +0x68).
+    void enter(const Mat4& hero, uint32_t move, const uint32_t* targets, int32_t count);
     // 0x1249e80 on the kick state's window and words: true when a transition was requested.
     bool check(const KickCheckFrame& f, msm2::swingkick::TweakSync& s, uint32_t moveFlags, KickHost& h);
 

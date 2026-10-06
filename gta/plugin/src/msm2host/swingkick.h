@@ -55,6 +55,7 @@ std::unique_ptr<KickTuning> loadKickTuning(const std::string& path);
 // The kick's calls into the hero's MeleeSwingPointHunter and WebLineEventManager (HostKickWeb, kickweb.h).
 struct KickWebCalls {
     virtual void AimPoint(const Vec3& p, float cone, float time) = 0;  // 0xf3d860
+    virtual void AimTarget(uint32_t handle, float cone, float time) = 0;  // 0xf3d8f0
     virtual void HuntReset() = 0;                                      // 0xf3d7a0
     virtual bool HuntResult(Vec3* p) = 0;                              // 0xf3d9b0(h, 0), *p = 0xf3d960(h, 0)
     virtual void SetPoint(const Vec3& p, int32_t slot) = 0;            // WebLineEventManager 0x10330e0

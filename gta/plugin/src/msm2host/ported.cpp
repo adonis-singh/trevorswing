@@ -3842,8 +3842,10 @@ private:
         air_.stateChanged(now_);
         kickStart_ = true;
         camTarget_.stateChange();
-        kickCheck_.enter(xf_);
         if (meleeReq_.air) throw std::logic_error("swing kick: entered on a HeroStateMeleeAir request");
+        const msm2::wam::WamMove* km = wam_->move(meleeReq_.move);
+        if (!km) throw std::logic_error("swing kick: its move does not resolve");
+        kickCheck_.enter(xf_, meleeReq_.move, km->targets, km->targetCount);
         kick_.begin(kickFrameIn(), *world_, meleeReq_.data);
         kickMotion();
     }
@@ -6068,6 +6070,13 @@ private:
     // The swing kick's hunter rays on the host World (preset 10, the targeting mask) and its lines on webs_.
     struct KickWebWorldImpl final : KickWebWorld {
         Ported* o = nullptr;
+        bool EntityPos(uint32_t handle, Vec3* pos) override {  // the actor's transform +0x30 (HostWam's actors)
+            const uint64_t a = o->wam_->actorOf(handle);
+            if (!a) return false;
+            const Vec4& p = o->wam_->transformOf(a)->m.r[3];
+            *pos = {p.x, p.y, p.z};
+            return true;
+        }
         bool Ray(const Vec3& from, const Vec3& to, Vec3* hit) override {
             coll::Hit h{};
             if (!coll::ray(*o->world_, from, to, coll::presetMask(10), h)) return false;

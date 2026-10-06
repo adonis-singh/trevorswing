@@ -70,7 +70,6 @@ constexpr float kFocusBar0 = 10.38f;
 // (ragdolled in the air), kHitReact 0x40 in a hit reaction (ragdolled on the ground), kProneOnGround 4 lying,
 // kActiveFinisherVulnerable 0x40000 always, kAwareOfHero 0x200000 when the ped fights the player.
 constexpr uint32_t kPedTargetTypes = 0x840002;
-constexpr uint64_t kPedComboTags = 1ull << 20;
 constexpr float kPedBoundsStanding = 0.88f, kPedBoundsDown = 0.22f;  // bounds centre above the feet
 
 uint32_t pedFlags(const WorldPed& p) {

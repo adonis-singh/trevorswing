@@ -32,6 +32,8 @@ struct KickWebWorld {
     virtual void FarEntity(uint32_t handle, uint32_t entity, const Vec3& p, bool local) = 0;     // 0xab5290
     virtual void FarJoint(uint32_t handle, uint32_t entity, uint32_t joint) = 0;                 // 0xab5230
     virtual void Release(uint32_t* handle, bool now, bool keep) = 0;                             // 0xab25e0
+    // 0x28a8970(&handle) and the object's +0x30 (the hunter's AimTarget): false when the handle has no actor.
+    virtual bool EntityPos(uint32_t handle, Vec3* pos) = 0;
 };
 
 class HostKickWeb final : public KickWebCalls {
@@ -47,6 +49,7 @@ public:
 
     // The TweakSync's calls (KickWebCalls).
     void AimPoint(const Vec3& p, float cone, float time) override;
+    void AimTarget(uint32_t handle, float cone, float time) override;
     void HuntReset() override;
     bool HuntResult(Vec3* p) override;
     void SetPoint(const Vec3& p, int32_t slot) override;

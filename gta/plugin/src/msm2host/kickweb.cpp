@@ -83,10 +83,7 @@ struct HostKickWeb::Impl final : hu::HunterEngine, wl::LineEngine {
 
     // ---- HunterEngine
     Mat4 HeroMatrix() override { return hero; }
-    bool EntityPos(uint32_t handle, Vec3*) override {
-        if (handle == 0) return false;
-        unhosted("the hunter's target object (AimTarget)");
-    }
+    bool EntityPos(uint32_t handle, Vec3* pos) override { return handle != 0 && world.EntityPos(handle, pos); }
     uint32_t IssueRay(const Vec3& from, const Vec3& to) override {
         Vec3 pos{};
         const bool hit = world.Ray(from, to, &pos);
@@ -263,6 +260,7 @@ void HostKickWeb::frame(const Mat4& hero, uint32_t clock) {
 msm2::hunter::Hunter& HostKickWeb::hunterRef() { return m_->hunter; }
 msm2::hunter::HunterEngine& HostKickWeb::hunterEngine() { return *m_; }
 void HostKickWeb::AimPoint(const Vec3& p, float cone, float time) { hu::AimPoint(m_->hunter, p, cone, time, *m_); }
+void HostKickWeb::AimTarget(uint32_t handle, float cone, float time) { hu::AimTarget(m_->hunter, handle, cone, time, *m_); }
 void HostKickWeb::HuntReset() { hu::Reset(m_->hunter); }
 bool HostKickWeb::HuntResult(Vec3* p) {
     if (!hu::HasResult(m_->hunter, 0)) return false;

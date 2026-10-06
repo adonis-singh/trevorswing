@@ -217,7 +217,24 @@ struct HostSwingKick::Impl final : sk::EnterEngine {
     [[noreturn]] static void unhosted(const char* what) {
         throw std::logic_error(std::string("HostSwingKick: ") + what + " (target modes 0 and 1 are not hosted)");
     }
-    Mat4 RootLocator() override { unhosted("root locator"); }
+    // STAND-IN for the root component's locator 0x36a0c80 (its entry +0x1e8, written by the synced anim root
+    // component's update, not ported): the hero root placed so the kick joint (KickLocator's sync joint, local (x, y,
+    // z) facing back) lands on the target, facing along the XZ direction from the hero to the target. In dev/wamtgt-3's
+    // seven target kicks MSM2's locator matches this within 0.11 m (data/scratch/claude-wam/loc.py; MSM2 lags the
+    // target one frame).
+    Mat4 RootLocator() override {
+        const Vec3 tp = TargetObjectPos(), hp = row(f->hero, 3);
+        Vec3 fwd{tp.x - hp.x, 0.0f, tp.z - hp.z};
+        const float l = std::sqrt(fwd.x * fwd.x + fwd.z * fwd.z);
+        fwd = l > 0.0f ? Vec3{fwd.x / l, 0.0f, fwd.z / l} : row(f->hero, 2);
+        const Vec3 right{fwd.z, 0.0f, -fwd.x}, j = syncAt(std::fmax(time, s.endTime));
+        Mat4 m{};
+        m.r[0] = {right.x, 0.0f, right.z, 0.0f};
+        m.r[1] = {0.0f, 1.0f, 0.0f, 0.0f};
+        m.r[2] = {fwd.x, 0.0f, fwd.z, 0.0f};
+        m.r[3] = {tp.x - right.x * j.x - fwd.x * j.z, tp.y - j.y, tp.z - right.z * j.x - fwd.z * j.z, 1.0f};
+        return m;
+    }
     void Trajectory(sk::TweakSync&, const Vec3&, const Vec3&) override { unhosted("trajectory probe"); }
     bool MoverTarget(Vec3*) override { unhosted("mover target"); }
     bool HasTargetObject() override { return s.object != 0; }
@@ -249,7 +266,12 @@ struct HostSwingKick::Impl final : sk::EnterEngine {
             {r.dir, r.f0c, r.f10, r.time, r.ahead, r.f19, r.f1a}, dir, facing);
     }
     float AnimRate() override { return playRate; }
-    Vec3 TargetObjectPos() override { unhosted("target object"); }
+    Vec3 TargetObjectPos() override {  // 0x378800(0x28a8970(+0x13c)): the target actor's transform +0x30
+        const uint64_t a = f->wam->actorOf(s.object);
+        if (!a) throw std::logic_error("HostSwingKick: the kick's target does not resolve");
+        const Vec4& p = f->wam->transformOf(a)->m.r[3];
+        return {p.x, p.y, p.z};
+    }
     // No AnimRateWindowController on the hero (as in every recording).
     bool RateWindowHeld() override { return false; }
     void HoldRateWindow() override {}
@@ -264,7 +286,7 @@ struct HostSwingKick::Impl final : sk::EnterEngine {
         *pos = syncAt(std::fmax(time, s.endTime));
         return true;
     }
-    bool TargetSpaceEntry() override { unhosted("target space"); }
+    bool TargetSpaceEntry() override { return false; }  // no TargetSpaceChecker (0xae97840) on the host hero
     bool TargetSpace(float, float, Vec3*) override { unhosted("target space"); }
     void SetRootFrame(const Mat4&) override {}
     // 0x32d1340(+0x45c, actor, anim entity, 0, 0): the kick clip has none of the window ranges.
@@ -302,7 +324,16 @@ struct HostSwingKick::Impl final : sk::EnterEngine {
     // moves only), the target distance into the WAMUser, the combat target 0xf272a0.
     bool MeleeStart(uint32_t move, uint32_t flags) override { return f->wam->start(move, flags); }
     void DodgeStart(uint32_t, const Vec3&) override { unhosted("HeroDodgeManager_Start 0xd (a kind 5 kick)"); }
-    Vec3 LocationPos(const sk::TargetLocation&) override { unhosted("the target location 0x2afa310"); }
+    // 0x2afa310: the location's entity transform applied to its local frame translation.
+    Vec3 LocationPos(const sk::TargetLocation& l) override {
+        const uint64_t a = f->wam->actorOf(l.handle);
+        if (!a || !(l.flags & 1)) throw std::logic_error("HostSwingKick: a target location without its entity");
+        const Mat4& m = f->wam->transformOf(a)->m;
+        const Vec3 p = l.pos;
+        return {m.r[3].x + m.r[0].x * p.x + m.r[1].x * p.y + m.r[2].x * p.z,
+                m.r[3].y + m.r[0].y * p.x + m.r[1].y * p.y + m.r[2].y * p.z,
+                m.r[3].z + m.r[0].z * p.x + m.r[1].z * p.y + m.r[2].z * p.z};
+    }
     void SetTargetDistance(float d) override { f->wam->user().targetDistance = d; }
     void CombatTarget() override {}  // HeroSuggestedCombatTarget 0xf272a0: its suggestions only (SuggestedTarget false)
 
@@ -345,18 +376,21 @@ struct HostSwingKick::Impl final : sk::EnterEngine {
         tweakType = {get<float>(b, 0xa0), b[0xa4]};
         return &tweakType;
     }
-    bool TargetEntity(uint32_t*) override {
-        if (s.object) unhosted("the kick's target entity");
-        return false;
+    bool TargetEntity(uint32_t* id) override {  // the target actor's entity and its handle (+0x64)
+        if (!f->wam->actorOf(s.object)) return false;
+        *id = s.object;
+        return true;
     }
     void LocationJoint(sk::TargetLocation&, uint32_t) override { unhosted("a target sub-location"); }
     // 0x29b9ef0: the state's anim event handlers; the host delivers the kick clip's events itself (Ported).
     void AddEventHandler(uint32_t, uint32_t, uint32_t) override {}
     void CushionerEnsure() override {}  // the CeilingCushioner (not hosted: CeilingCushion answers no change)
     bool PrevStateIs() override { return false; }  // the host has no HeroStateWebRushToMelee
-    uint32_t TargetKey() override { unhosted("the kick's target key"); }
-    void TargetNotify(uint32_t, uint32_t, uint32_t) override { unhosted("0xbe0df0 to the kick's target"); }
-    void TargetMeleeStart(uint32_t, uint32_t) override { unhosted("0xfc2650 on the kick's target"); }
+    uint32_t TargetKey() override { return s.object; }  // (+0x8 & 0x7ff) << 20 | (+0xc & 0xfffff): the actor's handle
+    // 0xbe0df0 / 0xfc2650: messages to the target's bot AI (its hit reaction states); a GTA ped's reaction is GTA's
+    // (World::hitPed from the melee manager's hits).
+    void TargetNotify(uint32_t, uint32_t, uint32_t) override {}
+    void TargetMeleeStart(uint32_t, uint32_t) override {}
     void ArmDodgeToWall() override { f->armDodgeToWall(); }
     void VerticalAcquire(uint32_t, uint32_t) override {}  // [cache+0x228]: not hosted (VerticalOffset answers 0)
     void EnterNotify(uint32_t) override {}                 // [cache+0xa8] vf10: the hero's state-flag listener
@@ -399,8 +433,7 @@ struct HostSwingKick::Impl final : sk::EnterEngine {
     Vec3 ClipRootTotal() override { return tun->root.back(); }        // 0x28cbcf0: the clip's whole root delta
     void RootCompRemove() override {}
     // The root component (0xb87e080): the host answers its motion from the clip (RootMotion, RootPoseT).
-    uint32_t RootCompAdd(const sk::RootCompDesc& d) override {
-        if (d.hasTarget) unhosted("the root component with a target (SyncedAnimManagerGame)");
+    uint32_t RootCompAdd(const sk::RootCompDesc&) override {
         return kCompHandle;
     }
     void RootCompAction(uint32_t) override {}
@@ -448,7 +481,7 @@ struct HostSwingKick::Impl final : sk::EnterEngine {
         return tun->tag;
     }
     float WindupDamp() override { return tun->windupDamp; }
-    void HuntTarget(uint32_t) override { unhosted("hunt target"); }
+    void HuntTarget(uint32_t h) override { f->web->AimTarget(h, -1.0f, -1.0f); }  // 0xf3d8f0(h, handle, -1, -1)
     void HuntPoint(const Vec3& p) override { f->web->AimPoint(p, -1.0f, -1.0f); }  // 0xf3d860(h, &p, -1, -1)
     void MeleeEnd() override {}      // STAND-IN: melee component
     void MeleeFlagEnd() override {}  // STAND-IN: melee component
@@ -481,7 +514,18 @@ struct HostSwingKick::Impl final : sk::EnterEngine {
     void ReleaseRootComp(uint32_t) override {}
     bool WebLineManager() override { return true; }  // the hero's WebLineEventManager (HostKickWeb)
     void WebLineSetPoint(const Vec3& p, int32_t slot) override { f->web->SetPoint(p, slot); }
-    Mat4 RootJoint() override { unhosted("root joint (target mode 0)"); }
+    // STAND-IN for 0x36a0c00(root, clock, 0), the root component entry's joint 0 (KickLocator's +0x30): MSM2 answers
+    // the kick joint in the root's frame facing back (dev/wamtgt-3: rows (-1, 0, 0), (0, 1, 0), (0, 0, -1)); its
+    // position is the clip's sync joint as KickLocator answers it.
+    Mat4 RootJoint() override {
+        const Vec3 j = syncAt(std::fmax(time, s.endTime));
+        Mat4 m{};
+        m.r[0] = {-1.0f, 0.0f, 0.0f, 0.0f};
+        m.r[1] = {0.0f, 1.0f, 0.0f, 0.0f};
+        m.r[2] = {0.0f, 0.0f, -1.0f, 0.0f};
+        m.r[3] = {j.x, j.y, j.z, 1.0f};
+        return m;
+    }
     bool HuntResult(Vec3* p) override { return f->web->HuntResult(p); }
 
     void frame(const KickFrame& fr, World& w) {

@@ -160,6 +160,7 @@ struct RecWorld final : msm2host::World {
 // the recording (kOutside).
 struct NoWeb final : msm2host::KickWebCalls {
   void AimPoint(const Vec3&, float, float) override {}
+  void AimTarget(uint32_t, float, float) override { throw std::logic_error("swingkick_host: no target kicks here"); }
   void HuntReset() override {}
   bool HuntResult(Vec3*) override { throw std::logic_error("swingkick_host: the web point is not replayed here"); }
   void SetPoint(const Vec3&, int32_t) override { throw std::logic_error("swingkick_host: the web point is not replayed here"); }

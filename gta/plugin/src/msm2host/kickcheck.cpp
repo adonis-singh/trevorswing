@@ -189,7 +189,7 @@ struct CheckEnv final : st::MeleeCheckEnv, st::TweakSyncVf27Env {
     bool GraphA0() override { return true; }
     bool GraphA8() override { return ended(f); }
     bool ActorF60() override { return false; }
-    bool Target() override { return false; }
+    bool Target() override { return h.wam().actorOf(d.target) != 0; }  // 0x28a8970(&+0x14c)
     float MoverF6dc() override { return f.moverF6dc; }
     bool JumpPressed(float window) override { return h.jumpPressed(window); }
     void Notify178A() override {}
@@ -237,9 +237,13 @@ struct CheckEnv final : st::MeleeCheckEnv, st::TweakSyncVf27Env {
 
 }  // namespace
 
-void HostKickCheck::enter(const Mat4& hero) {
+void HostKickCheck::enter(const Mat4& hero, uint32_t move, const uint32_t* targets, int32_t count) {
     d_ = {};
     d_.f170 = hero.r[3].y;  // vf10: the actor transform +0x34
+    d_.move = move;
+    d_.count = count < 2 ? count : 2;
+    for (int32_t i = 0; i < d_.count; ++i) d_.targets[i] = targets[i];
+    d_.target = d_.count > 0 ? d_.targets[0] : 0;
 }
 
 bool HostKickCheck::check(const KickCheckFrame& f, msm2::swingkick::TweakSync& s, uint32_t moveFlags, KickHost& h) {
