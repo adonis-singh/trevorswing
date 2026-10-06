@@ -30,6 +30,7 @@
 #include "ported.h"
 #include "settings.h"
 #include "swing_anim_graph.h"
+#include "threats.h"
 #include "traversal.h"
 #include "voice.h"
 #include "webdraw.h"
@@ -195,6 +196,7 @@ private:
     GtaWorld world_;
     CrossGame cross_;
     HeroHits heroHits_;
+    GtaThreats threats_;  // GTA's attackers as MSM2's bots for the attack warnings (threats.h)
     std::vector<HitLog> heroHitLog_;
     GtaClipSink clips_;
     AnimDriver anim_{clips_};

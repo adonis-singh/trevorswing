@@ -151,6 +151,8 @@ struct AnimState {
 };
 
 class WebRopes;
+struct ThreatInput;
+struct ThreatOutput;
 
 struct Output {
     Vec3 pos, vel;   // pos: the mover's placement after the state's move, as the ped's origin (kPedOrigin along up
@@ -188,6 +190,8 @@ struct Output {
     uint32_t pickCalls, pickHalo, pickHandle;  // HostWam::PickLog
     int32_t pickType, pickKind;
     uint32_t wamPeds;            // the peds HostWam got this frame
+    const ThreatOutput* threats;  // MSM2's attack warnings this frame (threat_host.h): the halo, the ranged warnings,
+                                  // the dodged attacks, the damage filter, the time scale
 };
 
 // An attachable volume in MSM2 space: a baked SwingVolumes record (static, from the .tsvol) or one built each
@@ -378,6 +382,9 @@ public:
     // TransitionHitReact's inputs and answer on the last step that recorded hits (HTM +0x7d0, the air test's mover
     // values, the re-react cooldown, taken or not), then cleared.
     virtual std::string hitNote() = 0;
+    // GTA's attacks on the ped since the last step (threat_host.h): posted to the hero's HeroDodgeManager queue at the
+    // next step's component batches.
+    virtual void threat(const ThreatInput& in) = 0;
     virtual PerchLock perchLock() = 0;
     // Where Seed::perch puts the ped standing at `pos` (MSM2 space, the ped origin kPedOrigin above the feet): on the
     // LS point perch nearest his feet.

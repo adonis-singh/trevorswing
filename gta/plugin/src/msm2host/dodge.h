@@ -4,16 +4,19 @@
 // HeroStateTraversalDodge, HeroStateAirDodge or HeroStateJumpDodge in the AirDriver (air.h). MSM2 space; call inside
 // GameMxcsr. No GTA natives: the standalone engine links this file too.
 //
-// Not on the host, named: the manager's attackers and counter targets (+0xa58 is 0: no MSM2 combatants in Los Santos;
-// Start's decision 0x1088a70 is then mode 0, its direction notification 0x103a810 finds no enemy and returns), its
+// The manager's attack records are GTA's attacks (HostThreats, threat_host.h): Start's decision 0x1088a70 runs each
+// record's dodge reaction 0x1088650, its counter immunity 0x108a410 and time scale 0x108a940 are HostThreats'. Not on
+// the host, named: counter targets (the counter-dodge volume target finds none, so every dodge starts without a target;
+// its direction notification 0x103a810 finds no enemy and returns), its
 // HeroWAMUser flags 0xfbb030 / 0xfb8ca0 (combat AI), the event bus 0x2a3eea0 (no listener), the hit FX stop
 // [cache+0x340] 0x3294980, the combat selector's takedown cooldown (selector mode 0x1069280 answers 0, as recorded),
 // the targeting's counter-dodge volume target 0xfae210 (no enemies) and the tracker's lock target (0xf310a0, never
 // set on the host), so TransitionJump never hands over to the spline dodge; TM vf244 0x11319b0 (combat choreography)
-// declines. The update 0x108dde0 runs only its air dodge cooldown block (DodgeManagerCooldown): its other blocks
-// count down the attackers' timers and recovery windows, all idle without attackers.
+// declines. The update 0x108dde0: its air dodge cooldown block here (DodgeManagerCooldown), its attack blocks in
+// HostThreats::frame.
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -30,6 +33,7 @@ namespace msm2host {
 
 using msm2::Vec3;
 class HostTmInput;
+class HostThreats;
 struct AirTuning;
 
 // A dodge state request of the TM transitions: HeroStateTraversalDodge (DodgeRequest, 0xc4 bytes), HeroStateAirDodge
@@ -54,8 +58,13 @@ public:
     const msm2::state::DodgeConfig& config() const { return config_; }
     msm2::state::DodgeManager& manager() { return m_; }
     uint32_t active() const;  // +0x1d30
-    // 0x1087740(mgr, target) +0x88 bit 3: the target's counter record. The host adds no records (+0xa58 count 0).
+    // 0x1087740(mgr, target) +0x88 bit 3: the target's counter record.
     bool counterRecord(uint32_t target) const;
+    // The attack records' owner (HostThreats) and the hero's 0x3256ed0(actor, 0xa1d4a502, 0) (the current clip's
+    // recovery event time, -1 without one): Start's counter recovery.
+    void attachThreats(HostThreats& threats, std::function<float()> recoveryTime);
+    // 0x108dde0's persist window block: the decision 0x1088a70(mgr, 0, 0).
+    void decide();
     // HeroDodgeManager_Start 0x1088d40(mgr, type, 0, &dir, 1).
     void start(double now, uint32_t type, const Vec3& dir);
     // HeroStateJump vf37 0x12de090 with its dodge type.
@@ -117,6 +126,8 @@ private:
     const AirTuning& air_;
     msm2::state::DodgeManager m_{};
     std::unique_ptr<Env> env_;
+    HostThreats* threats_ = nullptr;
+    std::function<float()> recoveryTime_;
 };
 
 }  // namespace msm2host
