@@ -119,3 +119,60 @@ side-by-sides. Worktree data/worktrees/claude-dodges, scratch data/scratch/claud
   DodgeToWall 353, Fall 421 on both sides; feel lint fails only penetration (camera in a hedge on rows 372, 379).
 - Videos with notes: ~/Desktop/trevorswing-videos/dodges/{air_dodge,wall_jump_dodge,ground_roll,ground_wall_dodge}
   _DIAGNOSTIC.{mp4,txt} and _sheet.png on the Mac.
+
+## 2026-10-06 (fifth pass) The dodge webs (feedback part 10 D1); the glide pose (part 11 P1)
+
+### Dodge webs
+- What MSM2 shoots: only Dodge_Air's clips (played by HeroStateAirDodge and HeroStateTraversalDodge) carry web events,
+  and they are not StartWebLineEvents: HeroRopeAttachEvent 0xe6c77d1f (0.067-0.1 s, AttachHand kLeftHand or the
+  default kRightHand, AutoReleaseTime 0.3 / 0.5 s) and HeroRopeReleaseEvent 0x9fe82ed8 (0.4-0.5 s). The rope
+  manager's init 0xaaa5a0 registers their handlers 0xaae010 / 0xaae380 for every hero clip; they create / release a
+  kind-7 rope on the hand's slot, not a WebLineEventManager line (claude-wam's work is the kick's WebLineEventManager;
+  nothing shared). Dodge_Jump, Dodge_Jump_Land, Dodge_FromWall(_Land), Dodge_Ground, Dodge_ToWall, WallGrasp_Dodge: no
+  web event of either kind (all 4 clips of each, data/scratch/claude-dodges/dodge_events_all.py). Peter's takes agree:
+  webs in the AirDodge and TraversalDodge, none in the JumpDodge, roll or DodgeToWall.
+- Kind-7 rope update 0xaaea70 before 0xaafef0 (TrackEventRope): while not released and not captured, the far end
+  follows the slot's igLoc_*_webEnd (manager +0x414) and a ray goes from the slot's webStart to 0.5 m past it;
+  a hit captures the far end (splat state 3). Hero vf+0x80 0x10e99f0 gives kinds other than 2..6 the config by
+  HeroMacroState 0x200 (+0x610) / 0x400 (+0x448) / else +0x280 (a dodge's macro has 0x400).
+- Oracles: webline_oracle "rope events" (0xaae010 + 0xaae380 on pools with kind-7 ropes, 23,772 pairs releasing a rope,
+  0 mismatches); webline_cone_oracle "kind-7 rope tracking" (1M checks against 0xaaea70, 24,756 captures, 10,121 on an
+  entity, 3,383 through a joint; 0 mismatches). dodge_host: a kind-7 web exactly in the AirDodge scenarios;
+  webdraw_host: the dodge rope captures the wall 4 m ahead, auto release after 0.3 s. wallrun_host fails on main too
+  (frame 0 Idle falls), not this change.
+- Host: Ported routes the two events while a dodge state runs (other states' clips carry them too, 24 of the 82 with a
+  HeroRopeConfig asset, which throws: not routed); the hand slots carry webEnd from MSM2's pose (igLoc x the actor, as
+  tse_game); Host::tick evaluates the graph pose on the first hosted frame (initializePose, as tse_game). The ray hits
+  GTA's collision (World).
+- e86bd5187. GTA gta5 sbs-dodgeweb-20261006-133404 (all four configs), renders --diagnostic: air_dodge: kind-7 ropes in
+  the AirDodge (4687-4801: 13.8 m, captured on the roof to the right, dissolving ~1 s) and the TraversalDodge
+  (4822-4936); contact frames looked at: rows 130-145 the web leaves Trevor's left hand and sticks on the next roof, as
+  Peter's; rows 298-322 the TraversalDodge's web toward the roof below. Checks as before plus lint camera_lag row 159
+  (4.89 m). wall_jump_dodge: the TraversalDodge's web sticks to the wall within 1 m (6068-6218), the splat stays by his
+  hand through the grasp and the jump off it, as Peter's. roll / ground wall dodge: no web on either side; checks as
+  in the fourth pass. Videos replaced on the Mac: ~/Desktop/trevorswing-videos/dodges/*_DIAGNOSTIC.{mp4,txt},
+  _sheet.png.
+
+### Glide pose: Trevor head-down with his arms in, Peter level with his arms out
+- Measured (data/scratch/claude-dodges/pose/gp3.py: the port's native pose (each joint's world matrix in
+  native_pose.csv) against Trevor's bones csv, wings2-after2-20261006-120148 wings_climb_d150_perch, rows 400-490):
+  Peter: spine +2..+37 deg (head up), belly down, upper arm to spine 102-137 deg, wrists 0.5-0.67 m out from the chest.
+  Trevor: spine -2..-34 deg, belly down, arm to spine 143-177 deg (raised forward past his head), wrists 0.22-0.47 m out.
+- Not the retarget: gp4.py (anim/retarget.py on the native pose, FK on Trevor's skeleton) matches Peter within 1 deg
+  and 0.03 m. Not the ped rotation: the ped is upright in both (rx = ry = 0 in the host; the native actor is upright,
+  the glide's pitch is a_body's local rotation in the clip, mapped to SKEL_ROOT). Not a mirror table: the bake's
+  evaluator at the native's variables matches the native pose (chain.py: 1-6 deg on every joint of the head and arm
+  chains; mc4.py v49665a6d median 1.4-3 deg).
+- The bake: the baked clip (wingsuit_intro_fromair_v49665a6d_x5000_l5000) already had Trevor's pose. The class binds
+  Bend and Yaw_Bend besides Direction_Pitch and Lean; anim/bake_classes.py set every non-grid variable to 0.5. The
+  glide writes them (WingsPose, web_wings.cpp: fade-in weight x a spring toward PoseCounter 0x1438640, the distance of
+  the pose blend past its middle while the stick pushes against it): 0 at rest, 0..0.13 over the whole take. Evaluator
+  at Bend 0.5: spine -17 deg, arm 147 deg, wrist 0.32 m; at 0: +20 deg, 123 deg, 0.50 m (data/scratch/claude-dodges/pose/
+  bendm.py). Classes binding them: Wingsuit_Fly, Wingsuit_Intro_FromAir, Wingsuit_Intro_FromLeft, Wingsuit_Stall,
+  WingSuit_Updraft, Wingsuit_Slipstream_Idle / _Intro / _Outro (the swings' Bend stays 0.5).
+- Fix: GLIDE_REST (Bend = Yaw_Bend = 0) for the Wingsuit_* classes. Rebaked staged (data/scratch/claude-dodges/stage,
+  931 classes, 8827 clips; the extra class is main's fastfall_towater), installed: dictionaries, peter_clips.tsv,
+  retarget / rootmotion, clips.tsc re-imported from data (14 dictionaries). New wingsuit_fly_x5000_l5000: spine +24..+27,
+  arm 128-139 deg, wrists 0.46-0.52 m (was -10..-12, 170-177 deg, 0.17-0.24 m).
+- Left: the plugin's grid has no Bend axis, so when the stick pushes against the pose (Bend up to 0.13 here, more in a
+  hard dive or pull) Trevor keeps the rest pose where MSM2 bends him.
