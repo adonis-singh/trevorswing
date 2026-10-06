@@ -535,6 +535,7 @@ void GtaWorld::peds(Vec3 center, float radius, std::vector<WorldPed>& out) {
         p.m.r[3] = {pos.x, pos.y, pos.z, 1};
         p.velocity = m(ENTITY::GET_ENTITY_VELOCITY(e));
         p.dead = PED::IS_PED_DEAD_OR_DYING(e, true);
+        p.health = float(ENTITY::GET_ENTITY_HEALTH(e));
         p.ragdoll = PED::IS_PED_RAGDOLL(e);
         p.inAir = ENTITY::IS_ENTITY_IN_AIR(e);
         if (const auto bot = botPeds_.find(e); bot != botPeds_.end()) {
