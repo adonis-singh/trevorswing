@@ -34,13 +34,14 @@ struct HostDodgeToWall::Impl final : st::DodgeToWallProcCalls, st::DodgeToWallDr
     SwingAnim& anim;
     ag::Graph& graph;
     const st::DodgeConfig& config;
+    HostDodge& dodge;
     alignas(16) st::DodgeToWallProc p{};
     alignas(16) st::DodgeToWallDriver d{};
     const DodgeWallFrame* f = nullptr;
     DodgeWallHost* h = nullptr;
     bool driverSide = false;  // BaseOnExit's object
 
-    Impl(SwingAnim& a, const st::DodgeConfig& c) : anim(a), graph(a.heroGraph()), config(c) {}
+    Impl(SwingAnim& a, const st::DodgeConfig& c, HostDodge& d) : anim(a), graph(a.heroGraph()), config(c), dodge(d) {}
 
     // 0x28c7f70's graph reads on the host graph's layer 0 (as HostWallRunRangedEntry's, with the graph's hold bit).
     struct WarpW final : msm2::anim::WarpWorld {
@@ -131,8 +132,8 @@ struct HostDodgeToWall::Impl final : st::DodgeToWallProcCalls, st::DodgeToWallDr
     void SetClipTime(float t) override { graph.SetLayerTime(0, t); }
     void MoverFlagsSet() override { f->mover->flags2 |= 0xa0; }
     void MoverLimits(float a, float b, float c) override { f->mover->facingRates = {a, b, c}; }
-    void DodgeClearCooldown() override {}
-    void DodgeStart(uint32_t, const Vec3&) override { unhosted("HeroDodgeManager_Start (request +0x50 0, TM +0xd8)"); }
+    void DodgeClearCooldown() override { dodge.clearCooldown(); }
+    void DodgeStart(uint32_t type, const Vec3& dir) override { dodge.start(f->now, type, dir); }
     void BodySize() override {}
     uint32_t WebLine(const Vec3&) override { return 0; }
     float LayerTime() override { return graph.LayerTime(0); }
@@ -140,8 +141,8 @@ struct HostDodgeToWall::Impl final : st::DodgeToWallProcCalls, st::DodgeToWallDr
     void SetRate(float rate) override { graph.SetRate(rate, 0); }
     bool HasMacro() override { return true; }
     void MacroClear(uint32_t) override {}
-    bool HasDodgeManager() override { return false; }
-    void DodgeContinue() override { throw std::logic_error("unreachable"); }
+    bool HasDodgeManager() override { return true; }
+    void DodgeContinue() override { dodge.cont(f->now); }
     bool HasTargetTracker() override { return false; }
     void TargetTrackerClear() override { throw std::logic_error("unreachable"); }
     void BodySizeClear() override {}
@@ -174,7 +175,7 @@ struct HostDodgeToWall::Impl final : st::DodgeToWallProcCalls, st::DodgeToWallDr
     void Cache138Normal(const Vec3&) override {}
     bool HasCache1e8() override { return true; }
     void Cache1e8Exit() override {}
-    void DodgeWallNormalClear() override { throw std::logic_error("unreachable"); }
+    void DodgeWallNormalClear() override { dodge.clearHint(); }
     bool HasCache110() override { return true; }
     void Cache110Exit() override {}
     uint8_t ProcFlags() override { return p.flags; }
@@ -184,7 +185,7 @@ struct HostDodgeToWall::Impl final : st::DodgeToWallProcCalls, st::DodgeToWallDr
     Vec3 ActorForward() override { return row(f->hero, 2); }
     void Cache288Normal(const Vec3& v) override { f->hunter->setWanted(v); }  // 0xf640c0
     void Cache1e8Normal(const Vec3&) override {}
-    void DodgeWallNormal(const Vec3&) override {}
+    void DodgeWallNormal(const Vec3& n) override { dodge.setHint(n); }
     bool LedgeGrab() override { return h->ledgeGrab(); }
     bool WallRun() override { return h->wallRun(); }
     bool Tm1c0() override { return false; }
@@ -194,17 +195,16 @@ struct HostDodgeToWall::Impl final : st::DodgeToWallProcCalls, st::DodgeToWallDr
     bool Tm260() override { return false; }
     float MoverHeight() override { return f->mover->heightAbove; }
     bool Tm688(uint32_t) override { return false; }
-    bool Roll() override { return false; }
+    bool Roll() override { return h->roll(); }
     // 0x1108580(tm, &normal, 0x21, 0.2, 0): HeroStateJumpDodge off the wall on the jump press, when TM +0x7c0 bit 5
     // is clear, the normal is not steeply down (y >= -0.5, or TM +0x7d0 bit 14) and DodgeJumpFromWall is enabled.
-    // HeroStateJumpDodge is not hosted: the jump press does nothing and the hero stays on the wall.
-    bool WallJump(const Vec3&) override { return false; }
+    bool WallJump(const Vec3& n) override { return h->wallJump(n); }
     float MaxTimeOnWall() override { return config.maxTimeOnWall; }
     bool Fall(const Vec3& vel) override { return h->fall(vel); }
 };
 
-HostDodgeToWall::HostDodgeToWall(SwingAnim& anim, const st::DodgeConfig& config)
-    : m_(std::make_unique<Impl>(anim, config)) {}
+HostDodgeToWall::HostDodgeToWall(SwingAnim& anim, const st::DodgeConfig& config, HostDodge& dodge)
+    : m_(std::make_unique<Impl>(anim, config, dodge)) {}
 HostDodgeToWall::~HostDodgeToWall() = default;
 
 const st::DodgeToWallProc& HostDodgeToWall::processor() const { return m_->p; }

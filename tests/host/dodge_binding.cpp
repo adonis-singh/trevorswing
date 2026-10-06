@@ -1,5 +1,5 @@
-// Borrowed TraversalDodge adapter lifecycle with an actual captured c4 request and installed Peter/Miles graphs.
-// Terminal actor services are controlled fixtures; this does not create a Game Actor or replay missing manager PRE.
+// The HeroDodgeManager constructor, initialize, lifetime and message delegates and the Jump base exit against the exe
+// (native oracles with controlled terminal services).
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -1087,172 +1087,12 @@ struct Hooks final : AirHooks {
     bool meleeHeld() override { return false; }
 };
 
-void lifecycle(const char* graph, const char* assets, const AirTuning& air, const char* buttons,
-               const st::DodgeRequest& captured, const char* hero) {
-    GraphSwingAnim anim(graph, assets, hero);
-    msm2::assets::Archives archives(assets);
-    const auto config = st::LoadDodgeConfig(archives);
-    const st::DodgeTuning tuning{2, 3, 4, 15, 6};  // controlled actor traversal settings
-    st::DodgeManager manager{};  // controlled oracle workspace, not a runtime-created component
-    Trace trace;
-    Manager managerServices(manager, config, trace);
-    Actor actor(manager, config, trace);
-    Base base(manager, managerServices, trace);
-    st::FallGlobals baseGlobals{0, 0, 0, .01f, {}};
-    Jump jump(config, tuning, trace);
-    AirDodgeBinding binding{manager, config, tuning, managerServices, managerServices, jump, jump, actor, actor, {base, baseGlobals},
-                           actor, actor, air.pointLaunchJump, get<uint32_t>(captured.jump, 0),
-                           [](const AirFrame& f) { st::TransitionJumpWorld w{}; w.frameTime = uint32_t(f.now);
-                             w.moverDt = f.dt; w.moverF6e0 = 30; w.stickMin = .1f; return w; }, [] { return false; }};
-    const st::FallMomentumConfig momentum{};
-    const TrickTuning trick{};
-    uint32_t vars[64]{};
-    vars[0] = 0x2236b6d6;  // captured kIndexOne, read by JumpOnEnter's +0x6db5aa73 tag
-    AirDriver driver(air, 24, momentum, trick, anim, anim, vars);
-    alignas(16) uint8_t mover[0x780]{};
-    std::memcpy(mover, air.mover, sizeof air.mover);
-    put(mover, 0x6dc, -1.0f);
-    put(mover, 0x6e0, 30.0f);
-    msm2::tracker::Tracker tracker{};
-    tracker.fallMode = -1;
-    Tracker trackerHost;
-    msm2::tracker::MomentumConfig momentumConfig{};
-    msm2::abilitylock::Lock lock{};
-    HostTmInput input(buttons);
-    input.frame({}, input.startTime() + 1, 1.0 / 30);
-    Input inputHost;
-    HostAimManager aimManager;  // inactive: aim type 0
-    HostAim aim(anim, aimManager, [] { return 0u; });
-    msm2::camera::CameraTargetBlender blender{};
-    uint8_t swingConfig[0x10a0]{};
-    HostSurfaces surfaces;
-    HostStickLock stickLock;
-    Camera camera;
-    Lines lines(trace);
-    World world;
-    msm2::zip::WebZipManager zip{};
-    zip.reset = zip.reset_b = -1;
-    msm2::mover::MoverLifts lifts = msm2::mover::InitialLifts();
-    AirFrame f{};
-    f.lifts = &lifts;
-    f.now = 100; f.dt = 1.0f / 30; f.inputDt = 1.0 / 30; f.xf = camera.matrix(); f.camera = camera.matrix();
-    f.vel = {0, 1, 12}; f.camForward = f.stickDir = {0, 0, 1};
-    f.mover = mover; f.tracker = &tracker; f.trackerHost = &trackerHost; f.momentum = &momentumConfig;
-    f.lock = &lock; f.input = &input; f.world = &world; f.platform = &surfaces; f.camTarget = &camera;
-    f.lines = &lines; f.stickLock = &stickLock; f.zipManager = &zip;
-    f.aim = &aim; f.inputHost = &inputHost; f.blender = &blender; f.swingCfg = swingConfig;
-    rejects([&] { driver.enterDodge(captured, f); }, "unbound Dodge entered");
-    check(trace.calls.empty(), "unbound entry changed services");
-    f.dodge = &binding;
-    auto refresh = std::move(binding.world);
-    binding.world = {};
-    rejects([&] { driver.enterDodge(captured, f); }, "partial binding entered");
-    check(trace.calls.empty(), "partial entry changed services");
-    binding.world = std::move(refresh);
-    driver.enterDodge(captured, f);
-    check(driver.dodging() && driver.type() == 0x2c, "Dodge type/state");
-    check(std::memcmp(driver.image() + 0x3a0, reinterpret_cast<const uint8_t*>(&captured) + 0xa4, 0x20) == 0,
-          "captured request tail");
-    check(get<Vec3>(driver.image(), 0x3c0).x == 0 && get<uint8_t>(driver.image(), 0x3cd) == 1,
-          "Dodge native initial velocity/stage");
-    check(zip.c4c == 1 && tracker.fallMode == 0, "Dodge zip/tracker entry");
-    check(trace.at("start") < trace.at("damage") && trace.at("damage") < trace.at("enterSound"), "native entry order");
-    check(trace.count("start") == 1 && trace.count("ignore") == 1, "native entry count");
-    check(trace.at("baseEvent") < trace.at("stats") && trace.at("stats") < trace.at("start") &&
-          trace.at("start") < trace.at("baseCamera") && trace.at("baseCamera") < trace.at("subscribe") &&
-          trace.at("subscribe") < trace.at("damage"), "base Actor/derived start/camera/subscription order");
-    check(trace.at("baseCache") < trace.at("activateSubscribe") && trace.at("activateSubscribe") < trace.at("baseMacroSet") &&
-          trace.at("baseMacroSet") < trace.at("baseEvent"), "native base activation order");
-    check(get<uint32_t>(base.event, 0x138) == 0x2c && get<uint32_t>(base.event, 0x13c) == captured.jump[0x92] &&
-          (get<uint64_t>(base.event, 8) & 0x600) == 0x600 && get<uint64_t>(base.event, 0x18) == 0x600,
-          "base native event payload");
-    check(base.graphFlags == 5, "borrowed native graph flags preserved");
-    check(anim.heroGraph().Current(0) && anim.heroGraph().Current(0)->cls->hash() == 0xbf687ec9, "native Dodge graph class");
-    rejects([&] { driver.reset(); }, "active Dodge reset without native exit");
-    anim.frameStart(f.dt);
-    f.now += f.dt;
-    const auto motion = driver.motion(f);
-    check(std::isfinite(motion.disp.x) && std::isfinite(motion.disp.y) && std::isfinite(motion.disp.z), "Dodge displacement");
-    check(trace.count("hint") && trace.count("push") && trace.count("clamp"), "native Dodge motion providers");
-    check(anim.heroGraph().Current(0)->rate == 1, "Dodge rate override");
-    if (std::string(hero) == "peter") {  // the GTA clip adapter (peter_clips.tsv) has Peter's bake only
-        // TraversalDodge's 0x28ce990 set kDirection; Dodge_Air's group resolved by it is the baked variant played.
-        constexpr uint32_t kDirection = 0x04548da6;
-        const uint32_t direction = anim.hero().Tag(kDirection);
-        const auto* in = anim.hero().Current(0);
-        uint32_t group;
-        std::memcpy(&group, in->blob.data() + 0x2c, 4);  // Dodge_Air's root clip node names Air_Dodge_Group
-        const auto* clip = anim.hero().NodeClip(*in, 0);
-        check(direction != 0 && clip, "Dodge kDirection tag and resolved clip");
-        // The entry with that value, else the group's default (the captured request's +0xa4 bit 5 sets 0xfc9d388b,
-        // which no entry names).
-        const msm2::animgraph::ClipDef& g = anim.hero().data().clips.at(group);
-        auto entry = g.group.begin() + std::min<size_t>(g.defaultEntry, g.group.size() - 1);
-        for (auto e = g.group.begin(); e != g.group.end(); ++e)
-            if (std::find(e->tags.begin(), e->tags.end(), std::pair<uint32_t, uint32_t>{kDirection, direction}) !=
-                e->tags.end())
-                entry = e;
-        check(std::find(entry->variants.begin(), entry->variants.end(), clip->key) != entry->variants.end(),
-              "Dodge clip of the kDirection entry");
-        const auto& picks = anim.bakedPicks(0xbf687ec9, anim.current().variant);
-        check(picks.size() == 1 && picks[0] == std::pair<uint32_t, uint32_t>{group, clip->key},
-              "Dodge plays the baked variant of the graph's clip");
-        std::printf("%s: Dodge_Air kDirection %08x plays clip %08x (%s)\n", hero, direction, clip->key,
-                    anim.current().clips[0].c_str());
-    }
-    check(get<uint8_t>(driver.image(), 0x3cc) == 1, "Dodge facing updated once");
-    auto normal = driver.jumpTemplate(kJumpSwing);
-    normal.f80 = 0;  // controlled eligible Jump; the snapshot's request may retain a transition hold.
-    driver.enterJumpData(kJumpSwing, normal, f);
-    check(!driver.dodging() && get<uint32_t>(manager.b, 0x1d30) == 0, "native Dodge exit retained state");
-    check(trace.count("baseEvent") == 1 && trace.count("stats") == 1 && trace.count("baseCamera") == 1,
-          "ordinary Jump did not use Dodge base services");
-    check(base.graphFlags == 0x105 && trace.count("baseMacroClear") == 1, "native base exit graph/macro services");
-    check(trace.at("hintClear") < trace.at("baseExit") && trace.at("baseExit") < trace.at("release") &&
-          trace.at("baseExit") < trace.at("continue") && trace.at("continue") < trace.at("release") &&
-          trace.at("release") < trace.at("macroClear") &&
-          trace.at("unignore") < trace.at("channel0") && trace.at("channel1") < trace.at("exitSound"), "native exit order");
-    check(trace.count("release") == 1 && trace.count("continue") == 1, "native exit exactly once");
-    // New requests must pass1105420/1106930; the original arguments and actual manager eligibility remain required.
-    driver.tm().f802 |= 4;
-    driver.tm().cam = f.camera;
-    driver.tm().facing = driver.tm().dodgeInput = {0, 0, 1};
-    // The mover velocity and the horizontal stick direction vf12 0x1102720 and 0x113d250 write before the states.
-    driver.tm().heroVel = f.vel;
-    driver.tm().camDir = f.stickDir;
-    Hooks hooks;
-    trace.calls.clear();
-    check(get<float>(manager.b, 0x1cf4) > 0, "native cooldown retained after exit");
-    driver.check(f, hooks);
-    check(!driver.dodging() && trace.count("request") == 0 && trace.count("consume") == 0,
-          "native live manager cooldown eligibility");
-    put(manager.b, 0x1cf4, 0.0f);  // controlled elapsed cooldown input, no runtime state patch
-    driver.check(f, hooks);
-    check(driver.dodging() && trace.count("request") == 1 && trace.count("consume") == 1,
-          "native Jump transition route");
-    check(zip.c4c == 2 && zip.lockout >= .6f, "retained rezip counter");
-    driver.enterJumpData(kJumpSwing, normal, f);
-    driver.reset();
-    std::printf("%s: captured request + native transition/motion/ordered lifecycle checks PASS\n", hero);
-}
 }  // namespace
 
 int main(int argc, char** argv) {
     if (argc != 6) return 2;
     ts::set_game_mxcsr();
     try {
-        auto rec = ts::Recording::load(argv[5], {"SSM_RequestState"});
-        st::DodgeRequest captured{};
-        size_t found = 0;
-        for (const auto& c : rec.calls("SSM_RequestState")) {
-            if (c.pre_dump("ret").size() != 8 || ts::at<uint64_t>(c.pre_dump("ret"), 0) != rec.image_base + 0x1107046) continue;
-            check(c.pre_dump("data").size() >= sizeof captured, "captured c4 request incomplete");
-            std::memcpy(&captured, c.pre_dump("data").data(), sizeof captured);
-            ++found;
-        }
-        check(found == 1 && captured.jump[4] == 0xc4 && captured.jump[0x91] == 0x2c, "native request source");
-        const auto air = loadAirTuning(argv[3]);
-        for (const char* hero : {"peter", "miles"}) lifecycle(argv[1], argv[2], *air, argv[4], captured, hero);
         originalBaseExit(argv[2]);
         originalManagerConstructor();
         originalManagerInitialize();

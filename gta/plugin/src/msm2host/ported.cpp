@@ -295,7 +295,8 @@ public:
           shakes_(shakePath, rng_),
           launch_(launchPath, *ledges_, perch_, shakes_, anim, Perks()),
           kick_(kickPath),
-          dodgeWall_(anim, anim.heroDodgeConfig()),
+          dodge_(anim.heroDodgeConfig(), *airTun_),
+          dodgeWall_(anim, anim.heroDodgeConfig(), dodge_),
           overLedgeTun_(loadOverLedgeTuning(overLedgePath)),
           overLedge_(*overLedgeTun_),
           freeRun_(freeRunPath),
@@ -305,6 +306,7 @@ public:
           webs_(tun_->cfg, weblinePath, *ledges_, rng_),
           sling_(zip_.slingshotConfig(), anim) {
         loadHeroMover(heroMoverPath, heroMover_);
+        airTun_->setDodgeConfig(anim.heroDodgeConfig());
         // HeroCharacterManager's character apply 0x106a110 at hero spawn: the character's move abilities as set-0
         // HeroAbilityLock locks (0x1068b10, 0x106b710; dev/claude_locks_load).
         uint32_t moveMask[4];
@@ -359,11 +361,6 @@ public:
     }
 
     const char* name() const override { return "msm2swing+msm2air"; }
-    void setDodgeBinding(AirDodgeBinding* binding) override {
-        if (air_.dodging()) throw std::logic_error("cannot rebind the active native Dodge");
-        if (binding) binding->validate();
-        dodgeBinding_ = binding;
-    }
     WebRopes& webs() override { return webs_; }
     Vec3 perchPoint(Vec3 pos) const override {
         return beam_.nearestPointPerch(pos - kUp * kPedOrigin).point + kUp * kPedOrigin;
@@ -375,6 +372,7 @@ public:
 
     bool ground(bool first, float dt, double inputDt, const Pad& pad, const Seed& s, World& world) override {
         if (first) reset(s, world);
+        dodge_.update(dt, {false, false, false});  // HeroDodgeManager's batch on MSM2's Idle / Run frames
         onGround_ = true;
         world_ = &world;
         cq_.world = &world;
@@ -616,6 +614,8 @@ public:
         kickWeb_.reset();
         dropoff_.reset(xf_);
         air_.reset();
+        dodge_.reset();
+        dodgeReq_.reset();
         nativeGround_ = false;
         groundChargeReq_ = groundChargePrev_ = groundChargeCancelled_ = false;
         if (!run_) run_ = std::make_unique<HostRun>(runPath_, anim_, hostMover_, rng_);
@@ -690,6 +690,9 @@ public:
         grounded_ = false;
         disp_ = {};
         zip_.frameStart(dt);
+        // HeroDodgeManager's batch 0x1083f40 (time scale 1); the state classes its cooldown block tests.
+        dodge_.update(dt, {move_ == Move::Fall && air_.fall(), move_ == Move::SwingKick || air_.windup(),
+                           move_ == Move::Swing});
 
         cameraRemoveEffects();
         if (!entry) {
@@ -1336,15 +1339,17 @@ private:
                 &tracker(), &trackerHost_, &momentumCfg(),
                 zip_.speedStacks(), st::TmGet<uint32_t>(tm(), 0xae0) != 0, &lock_, input_.get(), world_,
                 &camera_.blender(), tun_->cfg, &zip_.stickLock(), &surfaces_, &camTarget_,
-                &stateLines_, &aim_, this, dodgeBinding_, &zip_.manager(), frame_, &hostMover_.lifts, aimMgr_.type()};
+                &stateLines_, &aim_, this, &dodge_, &zip_.manager(), frame_, &hostMover_.lifts, aimMgr_.type(),
+                &hunter_, this, camera_.managerBytes(), cfgF(0xec8)};
     }
 
     void airFrame(float dt) {
-        const bool diving = air_.diving(), tricking = air_.tricking(), fall = air_.fall(), dodge = air_.dodging();
+        const bool diving = air_.diving(), tricking = air_.tricking(), fall = air_.fall();
+        const AirDriver::Dodge dodge = air_.dodge();
         AirDriver::Result r = air_.check(airFrame(), *this);
-        if (!dodge && air_.dodging()) {
+        if (air_.dodge() != AirDriver::Dodge::None && air_.dodge() != dodge) {
             move_ = Move::Jump;
-            stateChange(ZipState::TraversalDodge);
+            stateChange(dodgeZipState());
         }
         if (!diving && air_.diving()) stateChange(ZipState::AirDive);
         // HeroStateAirTrick2 is a HeroStateJump, the only class test the zip manager makes for it.
@@ -1404,6 +1409,40 @@ private:
             ledgeGrabEnter();
             return;
         }
+        if (r == AirDriver::Result::DodgeToWall) {
+            dodgeWallEnter();
+            return;
+        }
+        airMotion();
+    }
+
+    ZipState dodgeZipState() const {
+        switch (air_.dodge()) {
+            case AirDriver::Dodge::Traversal: return ZipState::TraversalDodge;
+            case AirDriver::Dodge::Air: return ZipState::AirDodge;
+            case AirDriver::Dodge::Jump: return ZipState::JumpDodge;
+            case AirDriver::Dodge::None: break;
+        }
+        throw std::logic_error("no dodge state");
+    }
+
+    // TM +0xe0 TransitionJump from a state outside the air driver (state classes neither HeroStateJumpBase nor
+    // HeroStateDodgeToWall); the request waits in dodgeReq_ for the state's OnExit.
+    bool dodgeJump(float window, const Vec3* dir, uint8_t kind, uint32_t flags) {
+        dodgeReq_ = dodge_.transitionJump(dodgeFrameIn(false, false), window, dir, kind, flags, nullptr, -1.0f, -1);
+        return dodgeReq_.has_value();
+    }
+    HostDodge::Frame dodgeFrameIn(bool jumpBase, bool dodgeToWall) {
+        const AirFrame f = airFrame();
+        return dodgeFrame(f, tm(), jumpBase, dodgeToWall, tun_->heroGravity, airTun_->stickMin);
+    }
+    // The requested dodge state after the requesting state's OnExit, and its first motion.
+    void dodgeEnter() {
+        air_.enterDodge(*dodgeReq_, airFrame());
+        dodgeReq_.reset();
+        move_ = Move::Jump;
+        afterZip_ = false;
+        stateChange(dodgeZipState());
         airMotion();
     }
 
@@ -1419,7 +1458,7 @@ private:
 
     void airMotion() {
         animAdvance();
-        AirDriver::Motion m = air_.motion(airFrame());
+        AirDriver::Motion m = air_.motion(airFrame(), *this);
         disp_ = m.disp;
         moverFull().facingRates = m.rates;
         moverFacing(m.facing, m.turn);
@@ -1430,6 +1469,21 @@ private:
     bool hunterPoint() override { return hunter_.attachPoint(actorPos(), &point_); }
     bool grounded() override { return air_.vy() <= 0 && groundAbove_ < 0.3f; }
     float groundHeight() override { return groundAbove_; }
+    bool dodgeToWall() override { return transitionDodgeToWall(); }
+    GraspResult dodgeWallGrasp() override {
+        crawlNext_ = CrawlNext::None;
+        if (!crawl_->dodgeGrasp(crawlFrameIn(), crawlHost_, dodge_.config().wallGraspMaxAngle)) return GraspResult::None;
+        const CrawlNext next = crawlNext_;
+        crawlNext_ = CrawlNext::None;
+        switch (next) {
+            case CrawlNext::None: return GraspResult::Grasp;
+            case CrawlNext::WallRunStart: return GraspResult::WallRun;
+            default: break;
+        }
+        throw std::logic_error("dodge wall grasp exit " + std::to_string(int(next)));
+    }
+    void dodgeWallArm(const st::DodgeWallConfig& c) override { zip_.dodgeWallArm(c); }
+    void dodgeWallClear() override { zip_.dodgeWallClear(); }
     // TM +0x3e0 TransitionWebZip 0x111b670(flags, type): its point launch +0x400 (webZipLaunch), then the web-zip
     // branch (HostZip::request: the input gate, HTM +0x7c0 bit 28, the zip).
     WebZipResult webZip(uint32_t flags, uint32_t type) override {
@@ -1588,6 +1642,10 @@ private:
         st::SwingDriverOnExit(s(), o, *this);
         st::SwingProcExitObjects po{mover_, false, true, false, false};
         st::SwingProcOnExit(p(), 0, po, *this);
+        if (dodgeReq_) {
+            dodgeEnter();
+            return;
+        }
         if (glideStart_) {
             glideEnter();
             return;
@@ -1638,7 +1696,9 @@ private:
         if (move_ == Move::Ground) return ground_->macro();
         // ground() frames are MSM2's Run/Idle: macro 0 (dev/dropoff-1, docs/re/dropoff-hunter.md).
         if (onGround_) return 0;
-        if (air_.dodging()) return 0x420;  // Jump base20 +native Dodge processor400
+        // The dodge processors' MacroSet(0x400) on the jump base's 0x20 (HeroStateJumpDodge's request +0xa4 bit 6
+        // skips it: the wall grasp's 0x23, not reached).
+        if (air_.dodging()) return 0x420;
         switch (move_) {
             case Move::Swing: return 0x1000;
             case Move::Zip: return 0x2000;
@@ -2086,6 +2146,7 @@ private:
                 break;
             }
             case LaunchNext::Perch: perchEntered(); return;
+            case LaunchNext::Dodge: dodgeEnter(); return;
             case LaunchNext::None: throw std::runtime_error("point launch left for a state the host does not run");
         }
         airMotion();
@@ -2154,8 +2215,12 @@ private:
             o->launchNext_ = LaunchNext::Fall;
             return true;
         }
-        // STAND-IN: TM_TransitionJump 0x1105420 is not ported; it declines as the swing's Jump() slot does.
-        bool TmJump(uint32_t) override { return false; }
+        // TM +0xe0 TransitionJump(0.2, 0, 0, flag, 0, 0, -1, -1): the dodge button during the pull.
+        bool TmJump(uint32_t flag) override {
+            if (!o->dodgeJump(0.2f, nullptr, 0, flag)) return false;
+            o->launchNext_ = LaunchNext::Dodge;
+            return true;
+        }
         // 0x1108b50 returns 0 without HeroPointerCache +0x208, which the host has no object for.
         bool Tm170(float) override { return false; }
         bool Tm86e0() override { return o->input_->pressed(0x5f911068, 0.2f); }  // 0x11386e0: Pressed(kRoll, 0.2)
@@ -2582,6 +2647,9 @@ private:
                 return;
             case CrawlNext::PointLaunch:
                 launchEnter();
+                return;
+            case CrawlNext::Dodge:
+                dodgeEnter();
                 return;
             case CrawlNext::WallRunStart:
                 wallRunEnter(false);
@@ -3346,6 +3414,10 @@ private:
         const BeamNext next = beamNext_;
         beamNext_ = BeamNext::None;
         switch (next) {
+            case BeamNext::Dodge:
+                air_.stateChanged(now_);
+                dodgeEnter();
+                return;
             case BeamNext::Jump:
                 air_.stateChanged(now_);
                 move_ = Move::Jump;
@@ -3403,8 +3475,13 @@ private:
                                         o->air_.jumpTemplate(kJumpGround).typeId, 0};
             return st::TransitionGroundJump(o->tm(), type, flags, dir, d, window, w, o->groundEnv_);
         }
-        // STAND-IN: TM_TransitionJump 0x1105420 is not hosted; it declines as the launch's TmJump does.
-        bool jump(float) override { return false; }
+        // TM +0xe0 TransitionJump(window, 0, 1, 0, 0, 0, -1, -1): the dodge button on a perch (kind 1: the
+        // DodgeJumpFromPerch HeroStateJumpDodge, type 0x22).
+        bool jump(float window) override {
+            if (!o->dodgeJump(window, nullptr, 1, 0)) return false;
+            o->beamNext_ = BeamNext::Dodge;
+            return true;
+        }
         bool fall(const Vec3& vel) override {
             o->beamFallVel_ = vel;
             o->beamNext_ = BeamNext::Fall;
@@ -3551,12 +3628,7 @@ private:
                 stateChange(ZipState::Jump);
                 airMotion();
                 return;
-            case KickNext::Dodge:
-                air_.enterDodge(*kickDodge_, airFrame());
-                move_ = Move::Jump;
-                stateChange(ZipState::TraversalDodge);
-                airMotion();
-                return;
+            case KickNext::Dodge: dodgeEnter(); return;
             case KickNext::Swing:
                 startSwing(*kickSwing_);
                 swingMotion(dt_);
@@ -3578,6 +3650,38 @@ private:
         throw std::logic_error("swing kick: request");
     }
 
+    // TM +0xd0 TransitionDodgeToWall 0x11050c0 into HeroStateDodgeToWall (HostDodgeToWall): the swing kick's vf27 and
+    // the dodges' vf12; the request waits in dodgeWallReq_ for the state's OnExit.
+    bool transitionDodgeToWall() {
+        struct Env final : st::DodgeToWallEnv, st::CombatLocationCalls {
+            Ported& o;
+            explicit Env(Ported& o) : o(o) {}
+            bool TrackerTarget() override { return false; }  // the host never sets tracker +0xfc
+            const st::DodgeWallBlock* Target() override { return o.zip_.dodgeWallTarget(*o.world_); }
+            uint32_t Stance() override { return st::CombatLocation(*this); }  // 0xfb9650([cache+0x1f0])
+            // GTA's walls are no entities: id 0 has no handle (0x34d2ae0: 0x34d2ea0 of no entity is 0).
+            uint64_t Handle(uint32_t id) override {
+                if (id != 0) throw std::logic_error("dodge to wall: an entity's wall on the host");
+                return 0;
+            }
+            bool Request(const st::DodgeToWallData& d) override {
+                o.dodgeWallReq_ = d;
+                return true;
+            }
+            // 0xfb9650's reads: HeroMacroState vf12 0x3480020 (any bit), the actor's BeamIdle and WallGrasp
+            // processors, mover +0x6dc. The kick and the dodges are no perch states: their macro has no 0x100000.
+            bool Macro(uint32_t mask) override { return (o.macro() & mask) != 0; }
+            const uint8_t* BeamIdle() override {
+                throw std::logic_error("dodge to wall: the combat location's BeamIdle lookup outside a perch");
+            }
+            bool WallGrasp() override {
+                return o.move_ == Move::WallCrawl && o.crawl_->state() == HostWallCrawl::State::Grasp;
+            }
+            float MoverF6dc() override { return o.moverFull().contactTime; }
+        } env(*this);
+        return st::TransitionDodgeToWall(uint32_t(tm().f7c0), 0, env);
+    }
+
     // HostKickCheck's TM transitions over the host's states.
     struct KickHostImpl final : KickHost {
         Ported* o = nullptr;
@@ -3589,36 +3693,7 @@ private:
         bool actionHeld(uint32_t action) override { return o->input_->analogAbove(action, 0.0f); }
         uint8_t aimType() override { return uint8_t(o->aimMgr_.type()); }
         void tmStamp() override { st::TmSet<float>(o->tm(), 0xb60, float(o->now_)); }
-        // TM +0xd0 TransitionDodgeToWall 0x11050c0 into HeroStateDodgeToWall (HostDodgeToWall).
-        bool dodgeToWall() override {
-            struct Env final : st::DodgeToWallEnv, st::CombatLocationCalls {
-                Ported& o;
-                explicit Env(Ported& o) : o(o) {}
-                bool TrackerTarget() override { return false; }  // the host never sets tracker +0xfc
-                const st::DodgeWallBlock* Target() override { return o.zip_.dodgeWallTarget(*o.world_); }
-                uint32_t Stance() override { return st::CombatLocation(*this); }  // 0xfb9650([cache+0x1f0])
-                // GTA's walls are no entities: id 0 has no handle (0x34d2ae0: 0x34d2ea0 of no entity is 0).
-                uint64_t Handle(uint32_t id) override {
-                    if (id != 0) throw std::logic_error("swing kick: an entity's wall on the host");
-                    return 0;
-                }
-                bool Request(const st::DodgeToWallData& d) override {
-                    o.dodgeWallReq_ = d;
-                    return true;
-                }
-                // 0xfb9650's reads: HeroMacroState vf12 0x3480020 (any bit), the actor's BeamIdle and WallGrasp
-                // processors, mover +0x6dc. The kick is no perch state, so its macro has no 0x100000.
-                bool Macro(uint32_t mask) override { return (o.macro() & mask) != 0; }
-                const uint8_t* BeamIdle() override {
-                    throw std::logic_error("swing kick: the combat location's BeamIdle lookup outside a perch");
-                }
-                bool WallGrasp() override {
-                    return o.move_ == Move::WallCrawl && o.crawl_->state() == HostWallCrawl::State::Grasp;
-                }
-                float MoverF6dc() override { return o.moverFull().contactTime; }
-            } env(*o);
-            return st::TransitionDodgeToWall(uint32_t(o->tm().f7c0), 0, env) && next(KickNext::DodgeToWall);
-        }
+        bool dodgeToWall() override { return o->transitionDodgeToWall() && next(KickNext::DodgeToWall); }
         bool wallGrasp(float a, bool p3, float p4, uint8_t p5) override {
             o->crawlNext_ = CrawlNext::None;
             if (!o->crawl_->airGrasp(o->crawlFrameIn(), o->crawlHost_, a, p3, p4, p5)) return false;
@@ -3662,8 +3737,8 @@ private:
         }
         bool airPerch() override { return o->perch(false) && next(KickNext::Perch); }
         bool airJump(float window, const st::SwingJumpData& d) override {
-            o->kickDodge_ = o->air_.transitionJump(o->airFrame(), *o, window, 0x800, d);
-            return o->kickDodge_ && next(KickNext::Dodge);
+            o->dodgeReq_ = o->air_.transitionJump(o->airFrame(), *o, window, 0x800, d);
+            return o->dodgeReq_ && next(KickNext::Dodge);
         }
         bool airSwing(const st::SwingRequest& r) override {
             o->kickSwing_ = o->air_.transitionSwing(o->airFrame(), *o, r);
@@ -3691,7 +3766,7 @@ private:
         return {now_, dt_, xf_, &moverFull(), &hostMover_.lifts, &history_, &tm(), &wallRun_->hunter()};
     }
 
-    enum class DodgeNext { None, GroundLeft, Windup, WallRun, LedgeGrab };
+    enum class DodgeNext { None, GroundLeft, Windup, WallRun, LedgeGrab, Dodge };
 
     // After the kick's OnExit: OnEnter, then this frame's batches.
     void dodgeWallEnter() {
@@ -3731,6 +3806,7 @@ private:
                 return;
             case DodgeNext::WallRun: wallRunEnter(false); return;
             case DodgeNext::LedgeGrab: ledgeGrabEnter(); return;
+            case DodgeNext::Dodge: dodgeEnter(); return;
         }
         throw std::logic_error("dodge to wall: request");
     }
@@ -3765,6 +3841,14 @@ private:
         bool jumpPressed(float window) override { return o->input_->pressed(kActJump, window); }
         bool fall(const Vec3& vel) override {
             return o->nativeGroundHost_.fall(vel, true, false) && next(DodgeNext::GroundLeft);
+        }
+        bool roll() override {
+            o->dodgeReq_ = o->dodge_.roll(o->dodgeFrameIn(false, true), 0.0f, nullptr, 0x82);
+            return o->dodgeReq_ && next(DodgeNext::Dodge);
+        }
+        bool wallJump(const Vec3& n) override {
+            o->dodgeReq_ = o->dodge_.jumpOffWall(o->dodgeFrameIn(false, true), n, 0x21, 0.2f, false);
+            return o->dodgeReq_ && next(DodgeNext::Dodge);
         }
     };
 
@@ -3936,6 +4020,12 @@ private:
             o->crawlNext_ = CrawlNext::WallRunStart;
             return true;
         }
+        bool jumpDodge(const Vec3& n, float window) override {
+            o->dodgeReq_ = o->dodge_.jumpOffWall(o->dodgeFrameIn(false, false), n, 0x23, window, false);
+            if (!o->dodgeReq_) return false;
+            o->crawlNext_ = CrawlNext::Dodge;
+            return true;
+        }
         bool ledgeGrab(uint32_t flags) override {
             if (!o->ledgeGrab(flags)) return false;
             o->crawlNext_ = CrawlNext::LedgeGrab;
@@ -4025,6 +4115,7 @@ private:
             case GlideNext::Land:
                 groundEnter();
                 return;
+            case GlideNext::Dodge: dodgeEnter(); return;
             case GlideNext::None: break;
         }
         throw std::runtime_error("glide left for a state the host does not run");
@@ -4058,14 +4149,14 @@ private:
             case Move::Fall:
             case Move::SwingRelease:
             case Move::SwingJump:
-            case Move::LaunchAir: return 2;
+            case Move::LaunchAir: return air_.dodge() == AirDriver::Dodge::Air ? 1 : 2;
             case Move::Swing:
             case Move::Ground: return 0;
             default: throw std::runtime_error(std::string("glide air state query in ") + stateName());
         }
     }
     float airStateTime() override { return static_cast<float>(now_ - air_.enterTime()); }
-    float airStateAirTime() override { return air_.timeToLand(); }
+    float airStateAirTime() override { return air_.timeToLand(mover_); }
     // The hero graph: 0x28cc750(graph, 0) layer 0's time, +0xa0 bit 0 (layer 0 holds an instance), +0xa8 bit 0 (a
     // non-looping one ended), 0x28cb900(graph, window, 0).
     float graphPhase() override { return anim_.graph().LayerTime(0); }
@@ -4138,6 +4229,11 @@ private:
     void blenderHoldEnd(float dt) override {
         msm2::camera::CameraTargetBlender_HoldRelease(camera_.blender());
         if (dt < 1.0f) msm2::camera::CameraTargetBlender_Catchup(camera_.blender(), 0.0f, 0.25f);
+    }
+    bool jump() override {
+        if (!dodgeJump(0.2f, nullptr, 0, 0)) return false;
+        glideNext_ = GlideNext::Dodge;
+        return true;
     }
     bool swing() override {
         glideNext_ = GlideNext::Swing;
@@ -4231,9 +4327,15 @@ private:
             if (ground_->state() == HostGround::State::AimModeIdle) return "aim_mode_idle";
             if (ground_->state() == HostGround::State::MeleeLand) return "melee_land";
             if (ground_->state() == HostGround::State::MeleeLandIdle) return "melee_land_idle";
+            if (ground_->state() == HostGround::State::JumpDodgeLand) return "jump_dodge_land";
             return "idle";
         }
-        if (air_.dodging()) return "traversal_dodge";
+        switch (air_.dodge()) {
+            case AirDriver::Dodge::Traversal: return "traversal_dodge";
+            case AirDriver::Dodge::Air: return "air_dodge";
+            case AirDriver::Dodge::Jump: return "jump_dodge";
+            case AirDriver::Dodge::None: break;
+        }
         if (air_.diving()) return "airdive";
         if (air_.tricking()) return "air_trick";
         if (air_.windup()) return "melee_air";
@@ -4610,7 +4712,8 @@ private:
     bool PointLaunch(uint32_t id) override { return launchReq_ = launchStart(0, id); }
     bool Tm450() override { return false; }
     bool Tm490() override { return false; }
-    bool Jump() override { return false; }
+    // TM +0xe0 TransitionJump(0.2, 0, 0, 0, 0, 0, -1, -1): the dodge button on the line.
+    bool Jump() override { return dodgeJump(0.2f, nullptr, 0, 0); }
 
     // ---- SwingUpdateEnv (Update 0x133bf70)
 
@@ -4770,6 +4873,7 @@ private:
             case HostGround::State::AimModeIdle: return ZipState::AimModeIdle;
             case HostGround::State::MeleeLand: return ZipState::MeleeLand;
             case HostGround::State::MeleeLandIdle: return ZipState::MeleeLandIdle;
+            case HostGround::State::JumpDodgeLand: return ZipState::JumpDodgeLand;
             default: throw std::logic_error("ground: no active state for HTM state change");
         }
     }
@@ -4778,6 +4882,7 @@ private:
         const auto* idle = std::get_if<st::JumpLandIdleData>(&request.data);
         const auto* run = std::get_if<st::JumpLandData>(&request.data);
         const auto* roll = std::get_if<st::AnimMotionData>(&request.data);
+        const auto* dodgeLand = std::get_if<st::JumpDodgeLandRequest>(&request.data);
         // AirDriver::check ran its driver/processor OnExits before returning this request.
         if (request.transform) {
             xf_ = *request.transform;
@@ -4786,7 +4891,8 @@ private:
         }
         if (idle) ground_->request(*idle);
         else if (run) ground_->request(*run);
-        else ground_->request(*roll);
+        else if (roll) ground_->request(*roll);
+        else ground_->request(*dodgeLand);
         groundEnter();
     }
 
@@ -4890,7 +4996,15 @@ private:
         // STAND-IN: ground TransitionPerchEnter/BeamMove and dodge roll need their own TM request adapters.
         bool perch() override { return false; }
         bool beamMove(uint8_t) override { return false; }
-        bool roll(float) override { return false; }
+        bool perchForce() override { return false; }  // STAND-IN as perch(): the ground TransitionPerch is not hosted
+        void dodgeContinue() override { o->dodge_.cont(o->now_); }
+        void dropoffDirection(const Vec3& v) override { o->dropoff_.requestDirection(v); }
+        // TM +0xc8 TransitionRoll: on the ground the dodge type is 0x20 (contact), the ground roll HeroStateRoll.
+        bool roll(float t) override {
+            if (o->dodge_.roll(o->dodgeFrameIn(false, false), t, nullptr, 0))
+                throw std::logic_error("ground: an air dodge from a ground state");
+            return false;
+        }
         bool freeRun() override {
             if (!o->groundFreeRunCheck()) return false;
             o->groundMountReq_ = !o->groundJumpReq_ && o->downNext_ == DownNext::None;
@@ -5303,7 +5417,9 @@ private:
     float hostGround_ = 0;  // Observed::hostGround of this frame
     bool onGround_ = false;  // ground() or standalone Idle/Run: ground macro and transition queries
     bool nativeGround_ = false;
-    AirDodgeBinding* dodgeBinding_ = nullptr;
+    // A dodge state a TM transition requested from outside the air driver (swing, launch, perch, glide, kick, dodge to
+    // wall), entered after the requesting state's OnExit (dodgeEnter).
+    std::optional<DodgeStateRequest> dodgeReq_;
     bool groundChargeReq_ = false, groundChargePrev_ = false;
     bool groundChargeCancelled_ = false;
     std::unique_ptr<HostRun> run_;
@@ -5352,7 +5468,7 @@ private:
     bool zipEnterMover_ = false;  // the zip's OnEnter mover flags wait for the left state's OnExit
     HostWings wings_;
     // The state the glide's CheckTransitions requested, entered after its OnExit.
-    enum class GlideNext { None, Swing, Zip, PointLaunch, Fall, Land };
+    enum class GlideNext { None, Swing, Zip, PointLaunch, Fall, Land, Dodge };
     GlideNext glideNext_ = GlideNext::None;
     bool glideStart_ = false;  // the swing's CheckTransitions requested the glide
     st::SwingStartData glideSwing_{};
@@ -5396,9 +5512,10 @@ private:
     Vec3 prevFramePos_{};    // the actor position at this frame's start (the WAM aim's)
     HostKickCheck kickCheck_;
     KickNext kickNext_ = KickNext::None;  // the state the kick's CheckTransitions requested
-    std::optional<st::DodgeRequest> kickDodge_;
+
     std::optional<st::SwingStartData> kickSwing_;
     KickHostImpl kickHost_;
+    HostDodge dodge_;  // HeroDodgeManager [cache+0x168]
     HostDodgeToWall dodgeWall_;
     std::optional<st::DodgeToWallData> dodgeWallReq_;  // TM +0xd0's request, entered after the kick's OnExit
     DodgeNext dodgeNext_ = DodgeNext::None;             // the state the dodge's CheckTransitions requested
@@ -5410,7 +5527,7 @@ private:
     LaunchFrame launchIn_{};                   // this frame's launch inputs (start, check, motion, then batch B)
     alignas(8) uint8_t prompt_[0x320] = {};    // input object +0xba80: the button prompt slots
     bool launchReq_ = false;                   // the swing's CheckTransitions requested the launch
-    enum class LaunchNext { None, Jump, Fall, Perch };  // the exit the launch's CheckTransitions took
+    enum class LaunchNext { None, Jump, Fall, Perch, Dodge };  // the exit the launch's CheckTransitions took
     LaunchNext launchNext_ = LaunchNext::None;
     st::FallData launchJump_{};
     Vec3 launchFallVel_{};
@@ -5430,7 +5547,7 @@ private:
     HostWallCrawl::State crawlState_ = HostWallCrawl::State::None;  // the crawl state the zip manager last saw
     // The exit the crawl took; WallRun is the re-entry from ToWallRun, WallRunStart WallGrasp's TransitionWallRun.
     // WallRunState: a HostWallRun state ToWallRun's TM slots requested, or TryTopMount's exit in wallNext_.
-    enum class CrawlNext { None, Jump, Fall, SwingJump, Ground, PointLaunch, WallRun, WallRunStart, LedgeGrab, WallRunState };
+    enum class CrawlNext { None, Jump, Fall, SwingJump, Ground, PointLaunch, WallRun, WallRunStart, LedgeGrab, WallRunState, Dodge };
     CrawlNext crawlNext_ = CrawlNext::None;
     st::FallData crawlJump_{};  // the crawl jump's HeroStateJump request
     st::FallRequest crawlFall_{};
@@ -5539,7 +5656,7 @@ private:
     StateLines stateLines_;
     BeamHostImpl beamHost_;
     HostBeam::State beamState_ = HostBeam::State::None;  // the perch state the zip manager last saw
-    enum class BeamNext { None, Jump, Fall, Zip, PointLaunch, Ground, Down };  // the exit the perch state took
+    enum class BeamNext { None, Jump, Fall, Zip, PointLaunch, Ground, Down, Dodge };  // the exit the perch state took
     BeamNext beamNext_ = BeamNext::None;
     HostSlingshot sling_;
     SlingHostImpl slingHost_;
@@ -5565,7 +5682,7 @@ private:
 
 std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& anim) {
     if (!tuningPath.ends_with(".tst")) throw std::runtime_error("tuning path does not end in .tst: " + tuningPath);
-    std::string airPath = tuningPath.substr(0, tuningPath.size() - 4) + ".tsair17";
+    std::string airPath = tuningPath.substr(0, tuningPath.size() - 4) + ".tsair18";
     std::string dir = tuningPath.substr(0, tuningPath.find_last_of("/\\") + 1);
     return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), dir + "zip.tzt", dir + "wings.twt",
                                     dir + "camera.tct5", dir + "buttons.tbc", dir + "perch.tpt", dir + "launch.tpl",

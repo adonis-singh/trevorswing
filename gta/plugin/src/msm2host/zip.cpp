@@ -622,6 +622,9 @@ void HostZip::stateChanged(ZipState s) {
     switch (s) {
         case ZipState::Jump: m.rva = z::kCiHeroStateJump, m.base = z::kCiHeroStateJump; break;
         case ZipState::TraversalDodge: m.rva = 0xb2547a0, m.base = z::kCiHeroStateJump; break;
+        case ZipState::AirDodge: m.rva = 0xb2429f0, m.base = z::kCiHeroStateJump; break;
+        case ZipState::JumpDodge: m.rva = 0xb2464b0, m.base = z::kCiHeroStateJump; break;
+        case ZipState::JumpDodgeLand: m.rva = 0xb2465b0, m.base = 0; break;  // Idle-derived, no Jump
         case ZipState::Fall: m.rva = 0xb244ea0, m.base = z::kCiHeroStateJump; break;
         case ZipState::SwingJump: m.rva = 0xb2544a0, m.base = z::kCiHeroStateJump; break;
         case ZipState::Swing: m.rva = z::kCiHeroStateSwing, m.base = 0; break;
