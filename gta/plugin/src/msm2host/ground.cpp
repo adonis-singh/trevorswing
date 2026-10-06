@@ -1,3 +1,4 @@
+#include "actor_events.h"
 #include "ground.h"
 
 #include <cstring>
@@ -1090,7 +1091,7 @@ struct HostGround::Impl::RollProcEnv final : st::AnimMotionProcEnv {
     bool HasGraph() override { return true; }
     float GraphTime7a0() override { return m.graph.LayerTime(0); }
     void SetGraphTime(float) override { unhosted("RollLand exit into Strafe"); }
-    void Event(uint32_t) override {} // 9cb6188b: no hosted receiver
+    void Event(uint32_t hash) override { sendActorEvent(hash); }
 };
 
 // AnimMotion's opaque clip pointers adapt the selected graph instances; its phases send real mover messages.
@@ -1285,7 +1286,7 @@ struct HostGround::Impl::DodgeRollProcEnv final : st::RollProcCalls {
     void IkChainSet(uint32_t) override { unhosted("leg IK"); }
     void GroupReset(uint64_t) override { unhosted("roll: the camera group"); }
     void GroupLeave(uint64_t, uint32_t) override { unhosted("roll: the camera group"); }
-    void Event(uint32_t) override {}  // 0x9cb6188b: no hosted receiver
+    void Event(uint32_t hash) override { sendActorEvent(hash); }
     bool MessageField(uint32_t hash, void* dst, uint32_t size) override {
         const auto it = m.msg.find(hash);
         if (it == m.msg.end()) return false;

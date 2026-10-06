@@ -791,10 +791,12 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path, handsf: Path, init
                 f.write(f"{fr.index - s0},{struct.unpack('<d', fr.dt)[0]:.17g},{idt},{pad},{p.source if p else ''}\n")
 
 
-def msm2_path_dir(sdir: Path) -> float:
-    """Angle (radians, atan2 in MSM2 (x, z)) of the hero's first 2 m of horizontal travel from script frame 0, the
-    direction sbs_spot.py turns onto the spot heading."""
-    export, s0 = msm2_export(sdir)
+def msm2_path_dir(cfg: dict) -> float:
+    """Angle (radians, atan2 in MSM2 (x, z)) of the hero's first 2 m of horizontal travel from script frame 0 (a
+    start_ground config: from window[0], where Trevor enters; the reference's opening before it can leave in another
+    direction, peter_ground_stairs' drop off the post), the direction sbs_spot.py turns onto the spot heading."""
+    export, s0 = msm2_export(ROOT / cfg["msm2"])
+    s0 += cfg["window"][0] if cfg.get("start_ground") else 0
     pos = [(float(r["px"]), float(r["pz"])) for r in csv.DictReader(open(export)) if int(r["frame"]) >= s0]
     u = next((x - pos[0][0], z - pos[0][1]) for x, z in pos if math.dist((x, z), pos[0]) > 2)
     return math.atan2(u[1], u[0])
@@ -806,7 +808,7 @@ def msm2_cam_off(cfg: dict, s: int) -> float:
     sdir = ROOT / cfg["msm2"]
     s0 = msm2_export(sdir)[1]
     yaw = {int(r["frame"]): float(r["yaw"]) for r in csv.DictReader(open(msm2_rec(sdir)[0]))}
-    return (math.degrees(msm2_path_dir(sdir)) - yaw[s0 + s] + 540) % 360 - 180
+    return (math.degrees(msm2_path_dir(cfg)) - yaw[s0 + s] + 540) % 360 - 180
 
 
 def msm2_perch_facing(cfg: dict) -> float:
@@ -815,7 +817,7 @@ def msm2_perch_facing(cfg: dict) -> float:
     BeamIdle never turns; the mode-4 perch's jump goes along the stick (no JumpDir)."""
     sdir = ROOT / cfg["msm2"]
     fx, fz = map(float, msm2_rec(sdir)[1].read_text().split()[2:4])
-    return (math.degrees(msm2_path_dir(sdir)) - math.degrees(math.atan2(fz, fx)) + 540) % 360 - 180
+    return (math.degrees(msm2_path_dir(cfg)) - math.degrees(math.atan2(fz, fx)) + 540) % 360 - 180
 
 
 def msm2_perch_tangent(cfg: dict) -> float:
@@ -833,7 +835,7 @@ def msm2_perch_tangent(cfg: dict) -> float:
     if c.frame != s0:
         raise RuntimeError(f"{sdir}: first BeamIdle check at recording frame {c.frame}, script frame 0 is {s0}")
     t = np.frombuffer({label[x.id]: x.data for x in c.dumps}[(0, "ref")], np.float32, 3, 0x1c)
-    return (math.degrees(msm2_path_dir(sdir)) - math.degrees(math.atan2(t[2], t[0])) + 540) % 360 - 180
+    return (math.degrees(msm2_path_dir(cfg)) - math.degrees(math.atan2(t[2], t[0])) + 540) % 360 - 180
 
 
 def msm2_perch_camera_idle(cfg: dict) -> float:
@@ -912,7 +914,7 @@ def takeoff_seed(cfg: dict) -> tuple[int, str, float, float]:
     sdir = ROOT / cfg["msm2"]
     row, hexdata, fx, fz = msm2_rec(sdir)[1].read_text().split()
     h = math.radians(cfg["spot"]["heading"])
-    a = math.atan2(-math.cos(h), -math.sin(h)) - msm2_path_dir(sdir)  # GTA forward (-sin h, cos h) in MSM2 (x, z)
+    a = math.atan2(-math.cos(h), -math.sin(h)) - msm2_path_dir(cfg)  # GTA forward (-sin h, cos h) in MSM2 (x, z)
     b = bytearray.fromhex(hexdata)[:FALL_DATA_SIZE]
     for o in FALL_DATA_UNTURNED:
         if any(struct.unpack_from("<3f", b, o)):

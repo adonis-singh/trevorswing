@@ -1,4 +1,5 @@
 // HostWallCrawl (wallcrawl.h): the ported wall crawl states over the host's hero, input, hunter and hero graph.
+#include "actor_events.h"
 #include "coll_answer.h"
 #include "wallcrawl.h"
 
@@ -1131,7 +1132,7 @@ struct SharedW final : wc::SharedWorld {
     Mat4 ActorTransform() override { return m.hm.actor; }
     void HmmFeet(const Vec3& v) override { m.liftFeet(v, true); }
     void HmmF38(float v) override { m.hm.liftResetRate = v; }
-    void ExitEvent() override {}
+    void ExitEvent() override { sendActorEvent(0x6aeec73f); }
     void HmmMoverUp(const Vec3& up) override { msm2::mover::SetUp(m.mv(), up); }
     void CameraBlend() override {}
     void MoverReset() override {}
@@ -1430,7 +1431,7 @@ struct MoveW final : wc::MoveWorld {
     const uint8_t* Contacts(int32_t*) override { return nullptr; }  // CVCResolver: MSM2 characters, not in GTA
     bool ActorQuery(uint32_t) override { return false; }
     bool Tm1138880() override { unreachable("TM 0x1138880"); }
-    void PostEvent(uint32_t) override {}
+    void PostEvent(uint32_t hash) override { sendActorEvent(hash); }
     bool Tm68(bool a, uint32_t hash) override { return m.hostExit(m.h->idle(crawlIdleForced(a, hash))); }
     bool TmJump() override { return false; }
     bool Tm250() override { return false; }

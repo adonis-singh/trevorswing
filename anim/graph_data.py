@@ -138,6 +138,11 @@ EVENT_TYPES = {
     0x52CC806A,  # AirTrickTransitionOffEvent
     0xF5731F11,  # AirTrickSetToFallDriverEvent
     0xD7B720C7,  # HeroSetFallModeEvent (tracker::OnSetFallModeEvent)
+    # The host's rumble (msm2host/rumble.h, docs/re/rumble.md): a SoundEvent's event name (crc32 field 0x9C64655A)
+    # posts haptic events; HandplantEvent and AirTrickRevolutionEvent are Conduit triggers.
+    0x3609711F,  # SoundEvent
+    0xE944BDD7,  # HandplantEvent
+    0x0D89B467,  # AirTrickRevolutionEvent
     0xC9305508,  # EnableSwingEvent (tracker::OnEnableSwingEvent; HostFall's entity range)
     # Wall crawl (HostWallCrawl).
     0x02AE5C33,

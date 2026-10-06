@@ -13,8 +13,3 @@ hook rumble_motor 31c12f0
 hook rumble_send 2d2b370
   pre sink rcx 0x18
   pre peaks [rcx+0x10] 16
-hook rumble_consume 4cf47b0
-  pre args reg:r8 8
-  pre sink rcx 0x18
-  pre buf rdx 0x18
-  pre samples [rdx] 0x2000

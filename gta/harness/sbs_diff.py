@@ -119,7 +119,7 @@ def sides(gdir: Path, name: str) -> tuple[dict, dict, int, int, dict]:
     mcam = {int(r["frame"]) - s0: r for r in csv.DictReader(open(camf))}
     mline = {int(r["frame"]) - s0: np.array([float(r[k]) for k in "xyz"])
              for r in csv.DictReader(open(recorded[6]))}
-    path_deg = math.degrees(sbs_host.msm2_path_dir(sdir))
+    path_deg = math.degrees(sbs_host.msm2_path_dir(cfg))
     erows, turn = sbs_host.gta_turn(cfg)
     graph = {f - s0: g for f, g in graph_trace.msm2_graph(sdir).items()}
     grid, names = graph_trace.baked(), graph_trace.class_names()
@@ -373,7 +373,7 @@ def engine_sides(outdir: Path) -> tuple[dict, dict, int, int, dict]:
         base = np.array([x, -z, y])
     else:
         base = hp(h - 1)
-    path_deg = math.degrees(sbs_host.msm2_path_dir(sdir))
+    path_deg = math.degrees(sbs_host.msm2_path_dir(cfg))
     m, g = {}, {}
     for s in range(h, end):
         r = rows[s]

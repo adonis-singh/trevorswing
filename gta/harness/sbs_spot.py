@@ -261,7 +261,7 @@ def main() -> None:
     print(f"build {BUILD.parent.name}", flush=True)
     cfg = json.loads(Path(a.config).read_text())
     checks = path_checks(cfg)
-    path_dir = sbs_host.msm2_path_dir(ROOT / cfg["msm2"])
+    path_dir = sbs_host.msm2_path_dir(cfg)
     if cfg.get("start_perch"):
         takeoff = sbs_host.entry_row(cfg)
         checks = [c for c in checks if c[0] >= takeoff or c[1] != "ground"]

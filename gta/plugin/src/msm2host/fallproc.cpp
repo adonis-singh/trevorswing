@@ -1,3 +1,4 @@
+#include "actor_events.h"
 #include "fallproc.h"
 
 #include <algorithm>
@@ -140,8 +141,9 @@ public:
     }
     float Faa920(uint64_t) override { unreached("component 0xb215ce0"); }
     bool AbilityLocked(uint32_t id) override { return msm2::abilitylock::Locked(*f_.lock, id, f_.now); }
-    // The host's events have no listener.
-    uint8_t* Event(const st::FallEvent&, uint32_t) override {
+    // The sent event's object: the host fills none of its fields (no listener reads them back).
+    uint8_t* Event(const st::FallEvent& e, uint32_t) override {
+        sendActorEvent(e.hash);
         std::memset(event_, 0, sizeof event_);
         return event_;
     }

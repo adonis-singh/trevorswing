@@ -1,3 +1,4 @@
+#include "actor_events.h"
 #include "coll_answer.h"
 #include "wings.h"
 
@@ -249,7 +250,7 @@ struct HostWings::Impl::FrameEnv final : ab::WingsFrameEnv {
     bool DivePressed() override { return o.host->divePressed(); }
     bool ViewVolume() override { return false; }  // no glide constraint volumes in Los Santos
     bool PushVolume() override { return false; }  // no push volumes in Los Santos
-    void PostEvent(uint32_t) override {}          // STAND-IN: audio/effect events
+    void PostEvent(uint32_t hash) override { sendActorEvent(hash); }
     Vec3 Slipstream(const Vec3& v) override { return v; }  // 0x102c870 with no slipstream (identity on every call)
     bool MoverDescends() override { return f().mover[0x716] != 0; }
     Vec3 MoverVelocity() override { return f().moverVel; }

@@ -1,0 +1,16 @@
+{
+ "msm2": "data/recordings/dev/peter_ground_stairs_ref",
+ "pad": "harness/pads/ground/peter_ground_stairs.pad",
+ "hero": "peter",
+ "spot": {
+  "x": -555.0,
+  "y": -614.7,
+  "z": 59.2,
+  "heading": 0.0
+ },
+ "spot_source": "a 37 m wide flight of steps at -555,-605 (2.6 m rise over 6 m, slope 0.43; MSM2's lower flight 3 m over 6.7 m, 0.45), found with data/scratch/claude-polish/stairsearch.py on the 1 m heightmap; the spot is 6.2 m before its foot, as Peter starts 6.2 m before his",
+ "clock": [14, 0],
+ "weather": "EXTRASUNNY",
+ "window": [660, 3735],
+ "start_ground": true
+}

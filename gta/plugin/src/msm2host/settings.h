@@ -15,6 +15,7 @@ struct Settings {
     ControlMode control = ControlMode::Fists;
     bool allPerks = false;     // every skill-tree traversal perk (else the recorded save's, with WingsuitDrag)
     bool wingsMesh = true;     // MSM2's web wings mesh drawn on Trevor while gliding
+    bool rumble = true;        // MSM2's controller rumble while MSM2 has Trevor (else the pad stays still)
     bool notices = true;       // the on-screen message of a fatal hand-back or of leaving the streamed map
     // Reads key=value lines; a missing file leaves the defaults, an unknown key or value throws.
     void load(const std::string& path);

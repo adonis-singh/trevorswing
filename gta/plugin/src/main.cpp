@@ -189,11 +189,12 @@ struct Menu {
     uint32_t prev = 0;  // pad buttons last frame
     bool keyPrev = false;  // F8 last frame
 } g_menu;
-constexpr int kMenuRows = 5;
+constexpr int kMenuRows = 6;
 
 void applySettings() {
     g_host.setControl(g_settings.control);
     g_host.wingsMesh = g_settings.wingsMesh;
+    g_host.rumble = g_settings.rumble;
     msm2host::SelectPerks(msm2host::PerkSet::parse(g_settings.allPerks ? "all" : "save,WingsuitDrag"));
 }
 
@@ -218,6 +219,8 @@ void menuChange(int row, int dir) {
     } else if (row == 2) {
         g_settings.wingsMesh = !g_settings.wingsMesh;
     } else if (row == 3) {
+        g_settings.rumble = !g_settings.rumble;
+    } else if (row == 4) {
         g_settings.notices = !g_settings.notices;
     }
     applySettings();
@@ -255,6 +258,7 @@ void menuTick() {
         std::string("Control: ") + kControl[static_cast<int>(g_settings.control)],
         std::string("Traversal perks: ") + (g_settings.allPerks ? "all" : "recorded save"),
         std::string("Web wings mesh: ") + (g_settings.wingsMesh ? "on" : "off"),
+        std::string("Controller rumble: ") + (g_settings.rumble ? "MSM2" : "off"),
         std::string("Error messages: ") + (g_settings.notices ? "on" : "off"),
         "Close",
     };
@@ -1138,7 +1142,7 @@ void handle(long id, const std::vector<std::string>& a) {
         g_host.forceEnter(has ? v : nullptr);
         reply(id, "ok", g_host.status());
     } else if (c == "settings") {
-        // settings [key=value ...] (TrevorSwing.ini's keys: control, all_perks, wings_mesh, notices): applied as the
+        // settings [key=value ...] (TrevorSwing.ini's keys: control, all_perks, wings_mesh, rumble, notices): applied as the
         // menu does (saved in play builds); replies the settings. `settings menu` opens or closes the menu.
         for (size_t i = 1; i < a.size(); ++i) {
             if (a[i] == "menu") {
@@ -1151,8 +1155,15 @@ void handle(long id, const std::vector<std::string>& a) {
         }
         applySettings();
         if (g_play && a.size() > 1) g_settings.save(g_iniPath);
-        reply(id, "ok", fmt("control=%s all_perks=%d wings_mesh=%d notices=%d menu=%d", msm2host::name(g_settings.control),
-                            g_settings.allPerks, g_settings.wingsMesh, g_settings.notices, g_menu.open));
+        reply(id, "ok", fmt("control=%s all_perks=%d wings_mesh=%d rumble=%s notices=%d menu=%d",
+                            msm2host::name(g_settings.control), g_settings.allPerks, g_settings.wingsMesh,
+                            g_settings.rumble ? "msm2" : "off", g_settings.notices, g_menu.open));
+    } else if (c == "pad_motors") {
+        // pad_motors <left> <right>: hold the pad's motors there every frame through the host's GTA pad path (the
+        // rumble's output test); pad_motors off: back to the rumble
+        if (a.at(1) == "off") g_host.padTest[0] = g_host.padTest[1] = -1;
+        else g_host.padTest[0] = f(a, 1), g_host.padTest[1] = f(a, 2);
+        reply(id, "ok", fmt("left=%.4f right=%.4f", g_host.padTest[0], g_host.padTest[1]));
     } else if (c == "swing_hold") {
         // swing_hold: end MSM2 mode now and keep the host's own entries off until a scripted entry (sbs_host's setup
         // runs in GTA mode: placement, camera calibration)
@@ -1618,7 +1629,8 @@ extern "C" __declspec(dllexport) void core_init() {
         };
         g_host.init(winPath("TREVORSWING_VOLUMES"), winPath("TREVORSWING_LEDGEPATHS"), winPath("TREVORSWING_TUNING"),
                     winPath("TREVORSWING_ANIMGRAPH"),
-                    winPath("TREVORSWING_ENGINE_CACHE"), winPath("TREVORSWING_IPL"), winPath("TREVORSWING_MSM2"));
+                    winPath("TREVORSWING_ENGINE_CACHE"), winPath("TREVORSWING_IPL"), winPath("TREVORSWING_MSM2"),
+                    winPath("TREVORSWING_RUMBLE"));
     } catch (const std::exception& e) {
         reply(0, "evt", std::string("init_error ") + e.what());
         std::abort();

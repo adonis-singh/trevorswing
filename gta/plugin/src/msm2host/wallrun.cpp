@@ -1,4 +1,5 @@
 // HostWallRun (wallrun.h): the ported wall run over the host's hero, input, hunter and probe.
+#include "actor_events.h"
 #include "coll_answer.h"
 #include "wallrun.h"
 
@@ -338,7 +339,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     uint8_t AssistSelector() override { return (tm().f7ff >> 2) & 1; }  // 0x11389b0: TM +0x7ff bit 2
     Vec3 MoverVelocity() override { return f->moverVel; }
     float WallInfoF128() override { return h->trackerF128(); }
-    void ImpactSound() override {}
+    void ImpactSound() override { sendActorEvent(0x70e48e0e); }  // HeroWallRunImpactEvent
     void Cache2d8Mode() override {}
     // 0x1060790's direction request (camera mover +0x240) is read only by the mover's activation vf12 0x999960, which
     // the host never runs (the hero camera stays active), and CameraExit clears it.

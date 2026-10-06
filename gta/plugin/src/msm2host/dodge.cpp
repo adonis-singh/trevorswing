@@ -1,4 +1,5 @@
 // The hero's dodge on the host (dodge.h).
+#include "actor_events.h"
 #include "dodge.h"
 
 #include <cstring>
@@ -39,7 +40,7 @@ struct HostDodge::Env final : st::DodgeStartEnv {
     bool HasFx() override { return false; }
     void StopFx(uint32_t) override { unreached("the hit FX component"); }
     uint32_t ActorId() override { return 0; }
-    void SendEvent(uint32_t, uint32_t) override {}
+    void SendEvent(uint32_t hash, uint32_t) override { sendActorEvent(hash); }
     Vec3 TargetDirection(std::span<const uint8_t>, const Vec3&, float) override { unreached("a counter target"); }
     const st::DodgeStartConfig& StartConfig() override { return o.config_.manager.start; }
     void ClearWamFlags(uint32_t) override {}
