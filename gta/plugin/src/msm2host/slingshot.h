@@ -13,7 +13,7 @@
 // once (HeroState_Move 0x119e880 without the mover); no rumble, sounds, rider component, the anchored
 // entities' pull 0x13111f0, anchor bone follow (LS anchors are world points), base state OnEnter / OnExit, combat
 // component or macro state. The web lines 0x1310fa0 and their release run on SlingshotFrame::lines. The cancel
-// TransitionIdle (aim released) hands the hero back to GTA's ground; the beam / perch slingshot (HTM +0x7d0 bits
+// TransitionIdle (aim released) enters MSM2's Idle; the beam / perch slingshot (HTM +0x7d0 bits
 // 19 / 20, TransitionBeamIdle) is not reached from the ground.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once

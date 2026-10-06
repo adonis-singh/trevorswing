@@ -1230,9 +1230,7 @@ private:
     }
 
     // MSM2's mover frame (msm2host/mover.h) from the mover position to the hero's, then the last facing (+0x680).
-    // The crawl runs the mover job in its own frame, with its actor and facing (HostWallCrawl). On ground() frames GTA's
-    // locomotion and collision move the ped, so the body is seated at it (exit11: a mover collided toward a ped the
-    // teleport left in the road stayed under the street for the whole session). groundAbove_ is the
+    // The crawl runs the mover job in its own frame, with its actor and facing (HostWallCrawl). groundAbove_ is the
     // hero's height above the ground point (+0x440, 9999999 without ground within the 50 m probe), groundValid_ the
     // ground record's found byte (+0x24c).
     void moverFrame() {
@@ -5134,7 +5132,7 @@ private:
         }
     };
 
-    // ---- standalone Idle/Run: the states submit their own motion and leave before a requested state enters
+    // ---- the ground states (HostGround): they submit their own motion and leave before a requested state enters
 
     GroundFrame groundFrameIn() {
         float sx, sy;
@@ -5442,7 +5440,7 @@ private:
             return msm2::input::ButtonHeld(o->input_->cache(), 0x83646ce7, 0.2f, -1.0f, false, false, o->input_->now());
         }
         bool Setting59() override { return o->input_->setting(0x59) == 1; }
-        uint32_t LocomotionState() override { return 0; }  // STAND-IN: GTA's locomotion holds the ground, no graph state
+        uint32_t LocomotionState() override { return 0; }  // STAND-IN: the hero graph's +0x70 state is not in the graph port
         uint32_t Random() override { return st::Xorshift128(o->rng_); }
         bool Mount(bool b, bool c) override { return o->mount_.freeRunLaunch(false, false, false, b, c); }
         bool WallRunEntry(const Vec3&, uint32_t) override { return false; }  // STAND-IN: TM +0x328 0x1114ba0
