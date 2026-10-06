@@ -227,7 +227,7 @@ public:
     // crawl state's CheckTransitions): true when it requested HeroStateWallCrawlToFall; hitReleaseEnter then runs the
     // crawl state's OnExits, ToFall's OnEnters and this frame's batches.
     bool hitRelease(const WallCrawlFrame& f, WallCrawlHost& h);
-    void hitReleaseEnter();
+    void hitReleaseEnter(const WallCrawlFrame& f, WallCrawlHost& h);
     // TransitionHitReact took a reaction outside the crawl (Enter, ToJump, ToFall, ... carry no wall macro bit): the
     // crawl state's OnExits toward it.
     void leave(const WallCrawlFrame& f, WallCrawlHost& h);
