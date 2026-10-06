@@ -12,7 +12,8 @@ Swing_Angle, Flop, WallRun_Angle, Perch_Grip, Aim_Horizontal or Direction_Pitch 
 index, when it has one): one clip per grid point. Aim_Horizontal / Aim_Vertical grids are the range ends of the
 1-D blends bound to them (between them the graph's weights, 0x28dc4e0, are linear in the variable), plus AIM_PHASES
 where Aim_Vertical is a clip phase (the pitch sweeps). Swing_Time and Swing_Angle2 follow the frame (as in
-trevorswing@swingvar); every other variable is 0.5. The plugin blends the three clips of the grid triangle holding
+trevorswing@swingvar); the glide classes' Bend and Yaw_Bend are 0 (GLIDE_REST), every other
+variable is 0.5. The plugin blends the three clips of the grid triangle holding
 the graph's (X, Y) with barycentric weights; for classes whose clips follow Swing_Time it plays them at that graph variable, for the
 others at the layer phase. A class whose clip nodes name clip groups is baked once per clip variant its groups can
 resolve to (the groups' tags select an entry, the entry's variants a clip, data/anim/graph/<hero>.tsag): for every
@@ -244,10 +245,19 @@ INDEX_VARS = {"SwingRelease_Mirror", "AirPose_Mirror"}  # int variables selectin
 # between grid points are within 0.65 deg of the line on the median sweep).
 AIM_PHASES = tuple(i / 10 for i in range(11))
 
-def variables(g, grid):
-    """Binding name -> value: FRAME_VARS follow the frame, the grid variables take the grid point, every other
-    variable sits at 0.5 (Twist, Lean, Bend, Pitch_Offset 0.5 are the neutral pose; the class blobs store 0)."""
-    return {name: "phase" if name in FRAME_VARS else grid.get(name, 0.5) for name in g.binding.values()}
+# Bend and Yaw_Bend in the glide's classes (Wingsuit_*, WingSuit_Updraft): the glide's pose update (WingsPose,
+# port/abilities/web_wings.cpp) writes the fade-in weight times a spring toward PoseCounter 0x1438640, how far the pose
+# blend is past its middle while the stick pushes against it: 0 at rest (0..0.13 over the glide of the
+# wings_climb_d150 take). At 0.5 Peter is pitched head-down with his arms raised forward and in (feedback part 11).
+GLIDE_REST = {"Bend": 0.0, "Yaw_Bend": 0.0}
+
+
+def variables(g, grid, cls):
+    """Binding name -> value: FRAME_VARS follow the frame, the grid variables take the grid point, the glide's classes
+    GLIDE_REST, every other variable 0.5 (Twist, Lean, Bend, Pitch_Offset 0.5 are the neutral pose of the swings and
+    jumps; the class blobs store 0)."""
+    rest = GLIDE_REST if cls.lower().startswith("wingsuit_") else {}
+    return {name: "phase" if name in FRAME_VARS else grid.get(name, rest.get(name, 0.5)) for name in g.binding.values()}
 
 
 def x_var(g):
@@ -430,7 +440,7 @@ def main():
                     grid = ({yv: y} if yv else {}) | ({xv: x} if xv else {})
                     cname = (clip + (f"_v{variant_suffix(picks)}" if picks else "") + (f"_x{bp(x)}" if xv else "")
                              + (f"_l{bp(y)}" if yv else ""))
-                    baked = bake(g, g.root, variables(g, grid))
+                    baked = bake(g, g.root, variables(g, grid, name))
                     sources.append((cname, baked, f"class {name} {picks} {grid}", False))
         if current and length(current) + length(sources) > DICT_FRAMES:
             retarget.build(rt, f"{DICT}{built}", current)
