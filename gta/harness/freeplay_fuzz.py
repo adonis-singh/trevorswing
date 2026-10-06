@@ -11,6 +11,9 @@ can throw.
       the same scripts in a booted GTA (GTA_INSTANCE, the caller holds the lock and has booted with boot.py) with
       `play 1`, so a throw hands back to GTA and is reported as `evt fatal_handback`; every one is a finding, as is
       the game ending and a hosted fall handed to GTA with nothing under it (last_exit below_all).
+  Every script with a finding keeps its run in <out>/runs/<seed>_<start> (offline: tse_game's output and stderr.txt;
+      gta: the plugin's fuzz_<seed>*.csv logs and ctl.txt, the ctl output of the script); findings.json names it ("run").
+  --start NAME: every script from that start (reproduces a finding: --seed S --count 1 --start NAME).
   --world: the whole map (data/engine/cache_host_world, the world volumes) from WORLD_STARTS (hills, beaches and sea,
       the Alamo Sea shore, Paleto, the rivers) instead of downtown's STARTS.
 
@@ -28,6 +31,7 @@ import json
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -250,11 +254,17 @@ def run_offline(tse_game: str, out: Path, seed: int, start: str, frames: int, wo
         table = table[:-1]  # an aborted tse_game leaves its last row cut off (11000-11063 offline2: x "-")
     frames = [(int(r["frame"]), int(r["frame"]) / 60.0, r["state"], float(r["x"]), float(r["y"]), float(r["z"]),
                int(r["frame"]) >= len(pads) or idle(pads[int(r["frame"])])) for r in table]
-    subprocess.run(["rm", "-rf", str(run)])
     found = [{"script": str(pad), "seed": seed, "start": start, "kind": "hang", "exit": p.returncode,
               "pad_history": history(rows, h["frame"]), **h} for h in hangs(frames)]
     found += [{"script": str(pad), "seed": seed, "start": start, "kind": "stuck", "exit": p.returncode,
                "pad_history": history(rows, s["frame"]), **s} for s in stuck(frames)]
+    # A run with a finding keeps its tse_game output (frames.csv ...) and stderr in <out>/runs/<seed>_<start>.
+    if p.returncode == 0 and not found:
+        subprocess.run(["rm", "-rf", str(run)])
+        return found
+    (run / "stderr.txt").write_text(p.stderr)
+    for f in found:
+        f["run"] = str(run)
     if p.returncode == 0:
         return found
     err = [l for l in p.stderr.splitlines() if not l.startswith(("MSM2 component", "renderer:"))]
@@ -264,14 +274,15 @@ def run_offline(tse_game: str, out: Path, seed: int, start: str, frames: int, wo
     else:
         frame, state, msg = -1, "?", " | ".join(err[-3:]) or f"exit {p.returncode}"
     return found + [{"script": str(pad), "seed": seed, "start": start, "frame": frame, "state": state, "kind": "throw",
-                     "message": msg, "exit": p.returncode, "pad_history": history(rows, frame) if frame >= 0 else []}]
+                     "message": msg, "exit": p.returncode, "run": str(run),
+                     "pad_history": history(rows, frame) if frame >= 0 else []}]
 
 
 def offline(a: argparse.Namespace) -> None:
     out = Path(a.out).resolve()
     (out / "pads").mkdir(parents=True, exist_ok=True)
     (out / "runs").mkdir(exist_ok=True)
-    starts = list(WORLD_STARTS if a.world else STARTS)
+    starts = [a.start] if a.start else list(WORLD_STARTS if a.world else STARTS)
     jobs = [(a.seed + i, starts[i % len(starts)]) for i in range(a.count)]
     findings = []
     with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
@@ -299,7 +310,7 @@ def gta(a: argparse.Namespace) -> None:
     gtactl.send("play 1")
     findings = []
     spots = WORLD_STARTS if a.world else STARTS
-    names = [s for s in spots if not s.startswith("air_")] + [s for s in spots if s.startswith("air_")]
+    names = [a.start] if a.start else [s for s in spots if not s.startswith("air_")] + [s for s in spots if s.startswith("air_")]
     for i in range(a.count):
         seed, start = a.seed + i, names[i % len(names)]
         pad = out / "pads" / f"{seed}_{start}.pad"
@@ -317,6 +328,7 @@ def gta(a: argparse.Namespace) -> None:
         gtactl.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
         gtactl.send("native SET_ENTITY_HEALTH v i:%s i:200 i:0" % gtactl.send("native PLAYER_PED_ID i"))
         mark = ctl_out.stat().st_size
+        before = len(findings)
         gtactl.send(f"log fuzz_{seed}")
         try:
             reply = gtactl.send(f"padscript {pad}", a.frames / 20 + 60)
@@ -357,14 +369,27 @@ def gta(a: argparse.Namespace) -> None:
                 findings.append({"script": str(pad), "seed": seed, "start": start, "kind": kind,
                                  "pad_history": history(rows, frame), **h, "frame": frame})
                 print(f"{seed} {start} frame {frame} {h['message']}", flush=True)
-            for path in [*gtalock.CTL.glob(f"fuzz_{seed}_*"), gtalock.CTL / f"fuzz_{seed}.csv"]:
-                path.unlink()
-        (out / "findings.json").write_text(json.dumps(findings, indent=1) + "\n")
-        print(f"{seed} {start}: {reply[:120]} | {gtactl.send('swing')[:160] if 'no reply' not in reply else ''}", flush=True)
         if "no reply" in reply:
             findings.append({"script": str(pad), "seed": seed, "start": start, "frame": -1, "state": "?",
                              "kind": "game ended", "message": reply, "pad_history": []})
+        # A script with a finding keeps its logs (fuzz_<seed>*.csv, answers) and its slice of the ctl output in
+        # <out>/runs/<seed>_<start>; the others are deleted.
+        logs = [*gtalock.CTL.glob(f"fuzz_{seed}_*"), *gtalock.CTL.glob(f"fuzz_{seed}.csv")]
+        if len(findings) > before:
+            run = out / "runs" / f"{seed}_{start}"
+            run.mkdir(parents=True, exist_ok=True)
+            (run / "ctl.txt").write_text(new)
+            for path in logs:
+                shutil.move(path, run / path.name)
+            for f in findings[before:]:
+                f["run"] = str(run)
+        else:
+            for path in logs:
+                path.unlink()
+        (out / "findings.json").write_text(json.dumps(findings, indent=1) + "\n")
+        if "no reply" in reply:
             break
+        print(f"{seed} {start}: {reply[:120]} | {gtactl.send('swing')[:160]}", flush=True)
     (out / "findings.json").write_text(json.dumps(findings, indent=1) + "\n")
     groups = Counter(f["kind"] + " " + key(re.sub(r"frame=\d+", "", f["message"])) for f in findings)
     print(f"\n{len(findings)} findings in {a.count} scripts; {len(groups)} distinct")
@@ -384,6 +409,7 @@ def main() -> None:
         s.add_argument("--seed", type=int, default=1)
         s.add_argument("--frames", type=int, default=1800)
         s.add_argument("--world", action="store_true")
+        s.add_argument("--start", help="every script from this start (a finding's seed and start, to reproduce it)")
     o.add_argument("--jobs", type=int, default=8)
     a = ap.parse_args()
     offline(a) if a.mode == "offline" else gta(a)
