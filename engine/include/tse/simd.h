@@ -1013,6 +1013,10 @@ inline double sub_sd(double a, double b) { return bits<double>(arith64(bits<uint
 inline double mul_sd(double a, double b) { return bits<double>(arith64(bits<uint64_t>(a), bits<uint64_t>(b), kMul)); }
 inline double div_sd(double a, double b) { return bits<double>(arith64(bits<uint64_t>(a), bits<uint64_t>(b), kDiv)); }
 inline double sqrt_sd(double a) { return bits<double>(sqrt64(bits<uint64_t>(a))); }
+inline float min_ss(float a, float b) { return bits<float>(min32(bits<uint32_t>(a), bits<uint32_t>(b))); }
+inline float max_ss(float a, float b) { return bits<float>(max32(bits<uint32_t>(a), bits<uint32_t>(b))); }
+inline double min_sd(double a, double b) { return bits<double>(min64(bits<uint64_t>(a), bits<uint64_t>(b))); }
+inline double max_sd(double a, double b) { return bits<double>(max64(bits<uint64_t>(a), bits<uint64_t>(b))); }
 inline double cvtss_sd(float a) { return bits<double>(widen32(bits<uint32_t>(a))); }
 inline float cvtsd_ss(double a) { return bits<float>(narrow64(bits<uint64_t>(a))); }
 
@@ -1327,6 +1331,28 @@ TSE_SIMD_INLINE float sqrt_ss(float a) {
 TSE_SIMD_INLINE double sqrt_sd(double a) {
   double r;
   __asm__("vsqrtsd %1, %1, %0" : "=x"(r) : "x"(a));
+  return r;
+}
+// vminss / vmaxss / vminsd / vmaxsd: src2 for NaN or two zeros, DAZ applied (a plain a < b ? a : b may compile to a
+// compare and blend that returns a denormal unflushed).
+TSE_SIMD_INLINE float min_ss(float a, float b) {
+  float r;
+  __asm__("vminss %2, %1, %0" : "=x"(r) : "x"(a), "x"(b));
+  return r;
+}
+TSE_SIMD_INLINE float max_ss(float a, float b) {
+  float r;
+  __asm__("vmaxss %2, %1, %0" : "=x"(r) : "x"(a), "x"(b));
+  return r;
+}
+TSE_SIMD_INLINE double min_sd(double a, double b) {
+  double r;
+  __asm__("vminsd %2, %1, %0" : "=x"(r) : "x"(a), "x"(b));
+  return r;
+}
+TSE_SIMD_INLINE double max_sd(double a, double b) {
+  double r;
+  __asm__("vmaxsd %2, %1, %0" : "=x"(r) : "x"(a), "x"(b));
   return r;
 }
 TSE_SIMD_INLINE double cvtss_sd(float a) {

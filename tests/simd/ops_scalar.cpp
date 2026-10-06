@@ -18,6 +18,14 @@ void ops_scalar([[maybe_unused]] const std::vector<In>& ins, [[maybe_unused]] co
   run<float, float, float>("div_ss(float)", ins, [](float a, float b) { return N::div_ss(a, b); },
                            [](float a, float b) { return P::div_ss(a, b); });
   run<float, float>("sqrt_ss(float)", ins, [](float a) { return N::sqrt_ss(a); }, [](float a) { return P::sqrt_ss(a); });
+  run<float, float, float>("min_ss(float)", ins, [](float a, float b) { return N::min_ss(a, b); },
+                           [](float a, float b) { return P::min_ss(a, b); });
+  run<float, float, float>("max_ss(float)", ins, [](float a, float b) { return N::max_ss(a, b); },
+                           [](float a, float b) { return P::max_ss(a, b); });
+  run<double, double, double>("min_sd(double)", ins, [](double a, double b) { return N::min_sd(a, b); },
+                              [](double a, double b) { return P::min_sd(a, b); });
+  run<double, double, double>("max_sd(double)", ins, [](double a, double b) { return N::max_sd(a, b); },
+                              [](double a, double b) { return P::max_sd(a, b); });
   run<double, double, double>("add_sd(double)", ins, [](double a, double b) { return N::add_sd(a, b); },
                               [](double a, double b) { return P::add_sd(a, b); });
   run<double, double, double>("sub_sd(double)", ins, [](double a, double b) { return N::sub_sd(a, b); },

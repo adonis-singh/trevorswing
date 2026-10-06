@@ -107,20 +107,20 @@ inline Vec3 operator*(float s, Vec3 a) { return {float(sf(s) * a.x), float(sf(s)
 
 // ---- SSE primitive semantics ----------------------------------------------------------------------
 // vmaxss a,b / vminss a,b: returns b when either is NaN or both are zero.
-inline float fmax_sse(float a, float b) { return a > b ? a : b; }
-inline float fmin_sse(float a, float b) { return a < b ? a : b; }
-inline double dmax_sse(double a, double b) { return a > b ? a : b; }
-inline double dmin_sse(double a, double b) { return a < b ? a : b; }
+inline float fmax_sse(float a, float b) { return simd::max_ss(a, b); }
+inline float fmin_sse(float a, float b) { return simd::min_ss(a, b); }
+inline double dmax_sse(double a, double b) { return simd::max_sd(a, b); }
+inline double dmin_sse(double a, double b) { return simd::min_sd(a, b); }
 // vandps with 0x7fffffff.
 inline float fabs_bits(float x) {
   uint32_t u = __builtin_bit_cast(uint32_t, x) & 0x7fffffffu;
   return __builtin_bit_cast(float, u);
 }
 
-inline sf fmax_sse(sf a, sf b) { return a > b ? a : b; }
-inline sf fmin_sse(sf a, sf b) { return a < b ? a : b; }
-inline sd dmax_sse(sd a, sd b) { return a > b ? a : b; }
-inline sd dmin_sse(sd a, sd b) { return a < b ? a : b; }
+inline sf fmax_sse(sf a, sf b) { return simd::max_ss(a.v, b.v); }
+inline sf fmin_sse(sf a, sf b) { return simd::min_ss(a.v, b.v); }
+inline sd dmax_sse(sd a, sd b) { return simd::max_sd(a.v, b.v); }
+inline sd dmin_sse(sd a, sd b) { return simd::min_sd(a.v, b.v); }
 inline sf fabs_bits(sf x) { return fabs_bits(x.v); }
 
 // Sat(x) = vminss(vmaxss(x, 0), 1). Inline idiom (no function in the binary).
