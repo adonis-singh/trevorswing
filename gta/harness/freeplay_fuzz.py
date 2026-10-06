@@ -40,8 +40,9 @@ HANG_S = 3.0
 HANG_M = 0.05
 STUCK_S = 20.0
 STUCK_M = 6.0
-# Hosted states MSM2 holds without input: a point perch and the wall crawl. "gta" is GTA's own control.
-REST = {"gta", "beam_idle", "wall_crawl"}
+# Hosted states MSM2 holds without input: a point perch, the wall crawl and, since the hero on foot is always hosted
+# (AGENTS.md Phase 1), standing idle. "gta" is GTA's own control.
+REST = {"gta", "beam_idle", "wall_crawl", "idle"}
 # x, y, z, heading: street level, a plaza, rooftops (ground z from GTA) and mid-air above downtown.
 STARTS = {
     "legion": (195.0, -933.0, 30.7, 150.0),
@@ -244,8 +245,11 @@ def run_offline(tse_game: str, out: Path, seed: int, start: str, frames: int, wo
                        stderr=subprocess.PIPE, text=True, timeout=600)
     pads = expand(rows)
     with open(run / "frames.csv") as fh:
-        frames = [(int(r["frame"]), int(r["frame"]) / 60.0, r["state"], float(r["x"]), float(r["y"]), float(r["z"]),
-                   int(r["frame"]) >= len(pads) or idle(pads[int(r["frame"])])) for r in csv.DictReader(fh)]
+        table = list(csv.DictReader(fh))
+    if p.returncode != 0:
+        table = table[:-1]  # an aborted tse_game leaves its last row cut off (11000-11063 offline2: x "-")
+    frames = [(int(r["frame"]), int(r["frame"]) / 60.0, r["state"], float(r["x"]), float(r["y"]), float(r["z"]),
+               int(r["frame"]) >= len(pads) or idle(pads[int(r["frame"])])) for r in table]
     subprocess.run(["rm", "-rf", str(run)])
     found = [{"script": str(pad), "seed": seed, "start": start, "kind": "hang", "exit": p.returncode,
               "pad_history": history(rows, h["frame"]), **h} for h in hangs(frames)]
