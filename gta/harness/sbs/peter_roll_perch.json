@@ -3,12 +3,12 @@
  "pad": "harness/pads/dodges/peter_roll.pad",
  "hero": "peter",
  "spot": {
-  "x": -155.6,
-  "y": -148.75,
-  "z": 101.3,
-  "heading": 147.1
+  "x": -964.47,
+  "y": -1055.68,
+  "z": 8.7,
+  "heading": 327.1
  },
- "spot_source": "sbs_spot.py (start_perch, window 0-500) top 40 LS point perches oriented by Peter's recorded perch tangent; each played by tse_game at the claude-dodges build (data/scratch/claude-dodges/spot_follow.py): of the spots where tse_game rolls, this one has Peter's states: jump_land 205, fall 213, jump_land_idle 242, roll 354 (Peter 354), idle 420 (Peter AlertedIdle 420), hand-back 440; path within 0.5 m to 203 and 2 m to 249. The longest-held spot (-298.35,-780.5) lands on a lower roof GTA does not end and hands back in Idle before the B.",
+ "spot_source": "sbs_spot.py (start_perch, window 0-500) top 40 LS point perches oriented by Peter's recorded perch tangent; each played by tse_game at the claude-dodges build (data/scratch/claude-dodges/spot_follow.py): of the spots where tse_game rolls from JumpLandIdle as Peter, this one: jump_land 204, fall 235 (Peter 211), jump_land_idle 260 (Peter 341), roll 354 (Peter 354), idle 420 (Peter AlertedIdle 420), hand-back 440; path within 0.5 m to 203 and 2 m to 235. Not used: the longest-held spot (-298.35,-780.5) lands on a roof GTA does not end and hands back in Idle before the B; -155.6,-148.75 (rolls as Peter) has GTA's camera 5.9 m off at the hand-over (sbs-dodges-roll-20261006-111432).",
  "clock": [
   14,
   0
