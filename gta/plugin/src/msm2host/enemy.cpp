@@ -10,6 +10,7 @@
 #include <unordered_set>
 
 #include "msm2/wam_graph.h"
+#include "wam.h"
 
 namespace msm2host {
 
