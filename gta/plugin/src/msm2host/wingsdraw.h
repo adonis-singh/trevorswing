@@ -18,6 +18,7 @@ class WingsDrawer {
     // Draws the wings on ped p; eye in GTA world. Returns the triangles submitted (every piece, one each).
     uint32_t draw(int ped, const GVec& eye);
     uint32_t pieces() const { return uint32_t(pieces_.size()); }
+    GVec centre() const;  // mean of the last draw's skinned vertices
 
  private:
     struct Segment {

@@ -123,4 +123,10 @@ uint32_t WingsDrawer::draw(int ped, const GVec& eye) {
     return uint32_t(pieces_.size());
 }
 
+GVec WingsDrawer::centre() const {
+    GVec c{};
+    for (const GVec& v : skinned_) c = add(c, v);
+    return mul(c, 1.0f / float(skinned_.size()));
+}
+
 }  // namespace msm2host
