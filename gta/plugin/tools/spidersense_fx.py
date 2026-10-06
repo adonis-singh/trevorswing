@@ -38,12 +38,13 @@ def halo():
     th = np.arctan2(y - c, x - c)
     a = np.zeros_like(r)
     # (radius, stroke length, strokes around, stroke width in radians, weight)
-    for radius, length, count, width, weight in ((0.46, 0.10, 72, 0.020, 1.0), (0.66, 0.08, 60, 0.022, 0.85),
-                                                 (0.84, 0.07, 48, 0.026, 0.7)):
+    # bold as MSM2's (dev/spidersense-1 3880-3896): the ticks long and wide, the outer rings nearly as bright
+    for radius, length, count, width, weight in ((0.46, 0.13, 72, 0.032, 1.0), (0.66, 0.11, 60, 0.034, 0.95),
+                                                 (0.84, 0.09, 48, 0.038, 0.85)):
         phase = (th * count / (2 * np.pi)) % 1.0
         stroke = np.clip(1.0 - np.abs(phase - 0.5) / (width * count / (2 * np.pi)), 0, 1)
         radial = np.clip(1.0 - np.abs(r - radius) / (length / 2), 0, 1) ** 1.5
-        ring = np.exp(-((r - radius) / 0.012) ** 2) * 0.55
+        ring = np.exp(-((r - radius) / 0.016) ** 2) * 0.75
         a = np.maximum(a, weight * np.maximum(stroke * radial, ring))
     a *= np.clip((1.0 - r) / 0.06, 0, 1)
     return a
