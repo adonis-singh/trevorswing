@@ -77,3 +77,22 @@ point, WebLineEventManager and the WebShooterLine entity), drawn by the host's w
 - kick_host (tests/host, half spaces): every scenario now has the line from kick+3 frames (30 Hz: 0.1 s, delivered
   the next frame); kick_air with a ceiling at 80 m: far end on the ceiling (y 80.00); kick_ground with nothing above:
   the start + (0, 50, 0) (y 51.81).
+
+## 10-06 02:15 GTA (gta5b) and the side-by-side
+
+- Merged 48f867b35 (17 commits: the ports, oracles, replays, HostKickWeb, the sbs config, docs).
+- Side-by-side config gta/harness/sbs/peter_swing_kick.json (testset/swing_kick, start_perch on a 153.85 m roof at
+  325.75,-11.12, window 0-715; spot and baseline by a helper, its notes summarized here): MSM2's first X hold is an air
+  punch (MeleeAir 63-105, no kick, the WAM pick); its kicks are at 509 (into a wall grasp) and 622-668. The host's
+  windup STAND-IN (air.cpp checkWindup) kicks at 71 whenever X is held, so sbs_diff fails from row 57 (class) on every
+  spot; the render is diagnostic only. The reference has 11 missing frames.
+- skweb1-20261006-021042 (the port): swing_kick 71-142 with the web line (sbs_peter_swing_kick_webs.csv: rope 0, kind 2,
+  slot 1, 112 rows from 5039 = kick+5 at GTA's frame rate); its far end goes to z 200.98 (GTA), 45 m above the hero:
+  no GTA surface within the hunter's rays over that roof, so 0x125af80's start + 50 m. Render
+  sbs_peter_swing_kick_diagnostic.mp4 (diagnostic: sbs_diff, landing_falls and a camera step at 513 fail as in the
+  baseline). Contact sheet data/scratch/claude-swingkick/out/sheet_skweb1b.jpg, looked at: during the kick a thin white
+  line runs from Trevor's raised hands straight up; Peter's kicks at 509-520 / 622-668 show his line to a building.
+  After the landing the host flips melee_air <-> jump_land_idle every frame at 359-374 and 617-630 (the windup /
+  landing STAND-INs, not the line); answer_diff 21,065 numerical differences (whole session, reported).
+- anim/graph_trace.py: the render threw on a row whose first blend priority had weight 0 (5330); the grid now follows
+  the heaviest clip's class.
