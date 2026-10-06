@@ -94,6 +94,9 @@ int main(int argc,char** argv) {
     }
 #ifdef TSE_BOOT_WORLD_FRAME
     Clock clock;tse::traffic::BootWorldFrame frame(clock,reinterpret_cast<uint64_t>(gTeb));
+    // The five calls are this oracle's controlled boundary on both sides: the frame's own body for one of them
+    // (0xd8cd20 PopulationTuning, entity_update_oracle's) is released first.
+    for(const auto& site:sites)tse::boot::setExternalCallback(G(site.target),{});
     for(const auto& site:sites)tse::boot::setExternalCallback(G(site.target),[target=G(site.target)](tse::boot::CallbackRegisters& r) {
         r.gpr[0]=active->call(r.gpr[4],target,r.gpr[1],r.gpr[2]);
     });
