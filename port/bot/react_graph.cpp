@@ -538,6 +538,7 @@ struct NoWamWorld final : wam::World {
   bool TargetNearGround(uint64_t, float) override { no(); }
   int32_t CharacterKind() override { no(); }
   bool HasItem(int64_t) override { no(); }
+  bool DriverExists(uint64_t, uint32_t) override { no(); }
 };
 
 }  // namespace
