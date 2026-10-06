@@ -97,6 +97,13 @@ void scenario(const char* name, float height, int press, const std::vector<Plane
   if (onWall && !(offWall > 1.0f)) fail(name, end, "the state after DodgeToWall does not move 1 m off the wall");
   std::printf("%s: %s", name, sequence.c_str());
   if (onWall) std::printf("; %.2f m off the wall in %s", offWall, states[3].c_str());
+  if (onLand == 2) {
+    // The roll's clips (layer-0 classes the GTA plugin needs baked, anim/bake_classes.py).
+    const auto& e = anim.heroDodgeConfig().groundEntry(1);
+    std::printf("; DodgeGround AnimName %08x RecoveryAnimName %08x WaitForDodgeRecovery %u",
+                msm2::state::NameRecordHash(e.animName), msm2::state::NameRecordHash(e.recoveryAnimName),
+                e.waitForDodgeRecovery);
+  }
   if (onLand == 2 || (onLand == 1 && extra.empty())) {
     // Neutral: the hero's facing (+z; Peter's DodgeGround NoInputGoesBackward is 0, no dodge hint); forward: the stick.
     const float along = rollMove.z;

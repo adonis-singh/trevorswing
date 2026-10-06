@@ -111,6 +111,9 @@ SOURCES = ("port/**/*.cpp", "port/**/*.h", "gta/plugin/src/msm2host/*.cpp")
 # text excluded): the jump data's entry classes (Combo_Air_1 of HeroStateMeleeAir, the wall run / wingsuit / trick
 # names), which the host requests from data rather than from a constant in the code.
 TUNING = "data/gta/tuning/*"
+# Then the classes the hero's config assets name for hosted states: HeroDodgeConfig DodgeGround AnimName
+# (HeroStateRoll, port/state/roll.cpp; its RecoveryAnimName is empty, tests/host/dodge_host prints both).
+CONFIGURED = """Dodge_Ground""".split()
 
 
 KANY = 0xfe3ea8d6  # tag value matching any
@@ -392,13 +395,15 @@ def main():
     print(f"{len(ported)} classes named in the ported code")
     tuned = [n for n in tuned_classes(stack, CLASSES + REQUESTED + families + ported) if playable(n)]
     print(f"{len(tuned)} classes named in the tuning snapshots: {' '.join(tuned)}")
+    configured = [n for n in CONFIGURED if n not in CLASSES + REQUESTED + families + ported + tuned and playable(n)]
+    print(f"{len(configured)} classes named in the config assets: {' '.join(configured)}")
     ycd = os.path.join(retarget.OUT, "ycd")
     for old in glob.glob(os.path.join(ycd, DICT + "*.ycd*")) + glob.glob(os.path.join(ycd, DICT + "*.roundtrip.xml")):
         os.remove(old)
     # The dictionary being filled ([(clip name, baked, label, mirrored)]); a full one is built and dropped.
     built, clips, current, rows = 0, 0, [], []
     length = lambda d: sum(len(c[1]["rot"]) for c in d)
-    for name in CLASSES + REQUESTED + families + ported + tuned:
+    for name in CLASSES + REQUESTED + families + ported + tuned + configured:
         bl = animset(name)
         b, _ = bl.blob(name)
         assert b[12] == 0, f"{name}: layer {b[12]}"
