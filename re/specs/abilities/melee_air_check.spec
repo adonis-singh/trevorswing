@@ -124,7 +124,7 @@ hook mc_fall 12ea620
 # ---- TM +0x168 0x1108c30 and its direct callees
 hook mt_melee 1108c30
   pre  regs
-  pre  tm     rcx+0x700 0x90
+  pre  tm     rcx+0x700 0xd8
   pre  buf    rdx 0x90
   pre  mover  [[rcx+0x658]+0xf8] 0x6e0
   pre  f128   [[rcx+0x658]+0x1f0]+0x128 4

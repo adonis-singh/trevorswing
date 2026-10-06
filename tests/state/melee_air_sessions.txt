@@ -1,0 +1,6 @@
+# Sessions for state_melee_air_check_replay: recorded with re/specs/abilities/melee_air_check.spec (every input),
+# or with the claude-airmelee spec (ma_tm168 / ma_move / ma_enter: the MeleeAir requests only).
+dev/wammelee-2
+dev/wammelee-3
+dev/wam-5
+dev/airmelee-sk

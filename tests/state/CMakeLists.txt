@@ -248,3 +248,8 @@ difftest(state_melee_transition_oracle melee_transition_oracle.cpp)
 target_link_libraries(state_melee_transition_oracle PRIVATE swingoracle)
 difftest(state_melee_air_check_oracle melee_air_check_oracle.cpp)
 target_link_libraries(state_melee_air_check_oracle PRIVATE swingoracle)
+# Replay on sessions recorded with re/specs/abilities/melee_air_check.spec (tests/state/melee_air_sessions.txt).
+add_executable(state_melee_air_check_replay melee_air_check_replay.cpp)
+target_link_libraries(state_melee_air_check_replay PRIVATE swingoracle)
+add_test(NAME state_melee_air_check_replay COMMAND state_melee_air_check_replay ${TS_RECORDINGS_DIR}
+         ${CMAKE_CURRENT_SOURCE_DIR}/melee_air_sessions.txt)
