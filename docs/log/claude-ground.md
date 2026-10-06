@@ -129,7 +129,6 @@ rows, cam_yaw except 1237-1290. Feel lint passes (sbs1 had camera lag at 798); f
 - The engine cache has no collision at Rockford Hills City Hall's plaza (-544,-190) (claude-interiors).
 - Test injection only: Y does not exit a vehicle through gtaControls (TASK_LEAVE_VEHICLE used), the weapon wheel's
   stick pick is not injected (SET_CURRENT_PED_WEAPON used while LB holds the wheel open).
-- beam_host and scaledledge_host fail on files this branch does not touch (claude-qa).
 
 ## 2026-10-06 (2): instant swap, settings menu, avoid list, AllowIdle, respawn walk-out
 
@@ -200,3 +199,5 @@ Ground items:
   camera lag lint now flags row 798 (Idle after a stop, now MSM2's Idle class): 5.12-5.14 m vs MSM2's largest Idle
   follow distance 5.09 m, while cam_dist matches Peter's within 0.5 m on every row. Each take had one 4-row run clip
   restart by GTA at a different row (796, then 653 and 959). Mac: ground/peter_ground_flat_DIAGNOSTIC.*
+- Host tests on the rebased branch (6e0a8aee7): all 44 `_host` / groundexit tests pass (ground_host's three
+  traversal-only scenarios, beam_host and scaledledge_host included).
