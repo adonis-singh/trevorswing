@@ -61,6 +61,7 @@
 #include "dodgewall.h"
 #include "kickcheck.h"
 #include "swingkick.h"
+#include "kickweb.h"
 #include "swing/arc.h"
 #include "swing/common.h"
 #include "swing/contact.h"
@@ -605,6 +606,7 @@ public:
         moverReset();
         moverDt_ = 0.0f;
         hunter_.reset();
+        kickWeb_.reset();
         dropoff_.reset(xf_);
         air_.reset();
         nativeGround_ = false;
@@ -709,6 +711,10 @@ public:
             input_->consume(kActJump, 0.0f, 0, false);
             seedConsume_ = false;
         }
+        // STAND-IN (HostKickWeb::wamAim): the WAM picker's hunter aim at the actor, before the state machine.
+        prevFramePos_ = pos_;
+        wamAimed_ = kickWebWindow();
+        if (wamAimed_) kickWeb_.wamAim(pos_);
         if (!entry) {
             tmInput();
             attitude_.phaseA(dt_, attitudeInputs());
@@ -763,6 +769,7 @@ public:
         // MSM2 issues the floor probes on a job after the hero update, from the matrix the next collect reads.
         Mat4 moved = xf_;
         moved.r[3] = {pos_.x + disp_.x, pos_.y + disp_.y, pos_.z + disp_.z, 1};
+        kickWebFrame(moved);
         dropoff_.issue({moved, (macro() & 0x14004) != 0, (macro() & 0x10001000) != 0, vel_}, *world_);
         if (move_ == Move::Glide) wings_.issue(moved, *world_);
         const PerchFrame pf = perchFrameIn(moved);
@@ -866,6 +873,10 @@ private:
                 msm2::tracker::OnEnableSwingEvent(tun_->trk, timersHost_, int32_t(EnableTypeOf(*e.ev)));
             else if (move_ == Move::LedgeCrest && (e.ev->type == 0xc2b52c3b || e.ev->type == 0x430d2232))
                 ledgeCrest_.lineEvent(e.ev->type, WebLineHandOf(*e.ev));
+            // The kick clip's StartWebLineEvent / StopWebLineEvent go to the hero's WebLineEventManager (handlers
+            // 0x1032d90 / 0x1032e70). Other states' clips' web line events are not routed to it.
+            else if (move_ == Move::SwingKick && (e.ev->type == 0xc2b52c3b || e.ev->type == 0x430d2232))
+                kickWeb_.clipEvent(*e.ev);
             else if (e.ev->type == 0xd7b720c7) {  // HeroSetFallModeEvent, the tracker's handler
                 const msm2::tracker::SetFallModeEvent fe = FallModeEventOf(*e.ev);
                 // No clip of peter.tsag sets Deferred; the held-event apply 0xf32640 is not hosted.
@@ -3440,6 +3451,24 @@ private:
         return true;
     }
 
+    // ---- the swing kick's web line (HostKickWeb)
+
+    // The WAM aim's window on the host: the MeleeAir windup and the kick.
+    bool kickWebWindow() const { return move_ == Move::SwingKick || (move_ == Move::Jump && air_.windup()); }
+
+    // The hero update's hunter and web line batches. MSM2 (dev/swingkick-web): batch A, the TweakSync batch (vf30, then
+    // 0x125af80), batch B, the line batch; the hero matrix the batches read is the one the next frame starts from
+    // (the WAM aim at frame N+1 equals batch B's at N), here the moved matrix, so batch A runs after the kick's step
+    // (vf30 does not touch the hunter). A windup entered this frame gets the WAM aim before batch A.
+    void kickWebFrame(const Mat4& moved) {
+        kickWeb_.frame(moved, *world_, uint32_t(frame_));
+        if (!wamAimed_ && kickWebWindow()) kickWeb_.wamAim(prevFramePos_);
+        kickWeb_.batchA(dt_);
+        if (move_ == Move::SwingKick) kick_.webPoint(kickFrameIn(), *world_);
+        kickWeb_.batchB();
+        kickWeb_.lineBatch(dt_);
+    }
+
     // ---- swing kick (HeroStateMeleeTweakSync, HostSwingKick), entered from the AirDriver windup
 
     KickFrame kickFrameIn() {
@@ -3454,6 +3483,7 @@ private:
         f.moverVel = moverVel(true);
         f.stick = stickDir_;
         f.stickMag = stickMag_;
+        f.web = &kickWeb_;
         return f;
     }
 
@@ -5318,6 +5348,8 @@ private:
     ShakerWorldImpl shakerWorld_;
     HostLaunch launch_;
     HostSwingKick kick_;
+    bool wamAimed_ = false;  // the WAM aim ran at this frame's start
+    Vec3 prevFramePos_{};    // the actor position at this frame's start (the WAM aim's)
     HostKickCheck kickCheck_;
     KickNext kickNext_ = KickNext::None;  // the state the kick's CheckTransitions requested
     std::optional<st::DodgeRequest> kickDodge_;
@@ -5399,6 +5431,7 @@ private:
     HostBeam beam_;
     HostCharge charge_;
     WebRopes webs_;
+    HostKickWeb kickWeb_{webs_};  // the hero's MeleeSwingPointHunter and WebLineEventManager (the swing kick's line)
     // The swing processor's engine: the graph's joints (SwingAnim::engine) and the swing line on webs_.
     struct SwingEngine final : an::SwingAnimEngine {
         Ported* o = nullptr;

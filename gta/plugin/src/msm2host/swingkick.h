@@ -47,6 +47,17 @@ struct KickTuning {
 };
 std::unique_ptr<KickTuning> loadKickTuning(const std::string& path);
 
+// The kick's calls into the hero's MeleeSwingPointHunter and WebLineEventManager (HostKickWeb, kickweb.h).
+struct KickWebCalls {
+    virtual void AimPoint(const Vec3& p, float cone, float time) = 0;  // 0xf3d860
+    virtual void HuntReset() = 0;                                      // 0xf3d7a0
+    virtual bool HuntResult(Vec3* p) = 0;                              // 0xf3d9b0(h, 0), *p = 0xf3d960(h, 0)
+    virtual void SetPoint(const Vec3& p, int32_t slot) = 0;            // WebLineEventManager 0x10330e0
+    // HeroStateMeleeBase vf13 0x12474f0 -> melee component 0x10b85xx -> WebLineEventManager vf3 0x1031fd0 (the
+    // manager's lines stop; dev/swingkick-web2 stack dumps of 0x1034720).
+    virtual void MeleeExit() = 0;
+};
+
 // What the kick reads from the hero and its mover this frame.
 struct KickFrame {
     double now;    // the hero actor's clock (StateValue times; the game clock 0xc10e6e0 in every recording)
@@ -56,6 +67,7 @@ struct KickFrame {
     Vec3 moverVel;  // MoverStandard vf16(out, 1)
     Vec3 stick;     // HTM +0x760 (world stick direction) after the input update 0x113d250
     float stickMag;  // HTM +0x7d4
+    KickWebCalls* web;  // the hero's hunter and web line manager
 };
 
 struct KickMotion {
@@ -74,6 +86,8 @@ public:
     void begin(const KickFrame& f, World& w);
     KickMotion step(const KickFrame& f, World& w);
     void exit(const KickFrame& f, World& w);
+    // The TweakSync batch's 0x125af80 after the step: the web line's far end (the hunter's result) into the manager.
+    void webPoint(const KickFrame& f, World& w);
 
     bool active() const;
     bool damageWindow() const;       // AnimDamageEvent <= clip time < AnimDamageClearEvent
@@ -82,8 +96,6 @@ public:
     // 0x1247170 requests on the hero graph (testset.1005-0709/swing_kick 509 and 622: request returns to 0x1247c4d).
     uint32_t animClass() const;
     float rate() const;
-    // The hunter's web anchor request at vf27 (MeleeSwingPointHunter 0xf3d860), for the web line.
-    Vec3 huntPoint() const;
     const msm2::swingkick::TweakSync& state() const;
     // For writes MSM2 makes outside the motion: vf35's moving-platform follow (target, start, dir; the hero in the
     // air has no platform in LS) and the hunter's anchor (+0x530, +0x570 = 2).

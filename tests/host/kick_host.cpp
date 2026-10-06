@@ -27,6 +27,7 @@
 #include "recording.h"
 #include "swing_anim_graph.h"
 #include "traversal.h"
+#include "webropes.h"
 
 using namespace msm2host;
 
@@ -123,6 +124,9 @@ void scenario(const char* name, float height, const std::vector<Plane>& extra, c
   // along the wall's normal on the fall's first frame.
   float closest = 1e30f, offWall = 0.0f;
   int holdFrom = -1, holdTo = -1, fallFrame = -1;
+  // The kick's web line (HostKickWeb: a kind-2 rope of the hero's WebRopes): the frames it is live and its far end.
+  int lineFrom = -1, lineTo = -1;
+  Vec3 lineFar{};
   for (int f = 0; f < 600 && end < 0; ++f) {
     Pad pad;
     if (kicked < 0) pad.buttons = Pad::X;
@@ -135,6 +139,19 @@ void scenario(const char* name, float height, const std::vector<Plane>& extra, c
       break;
     }
     observed = {out.pos, out.vel};
+    // host.cpp's rope manager update after the step, with the hands at the hero.
+    WebRopes::Hand hands[2];
+    for (int i = 0; i < 2; ++i) {
+      const Vec3 h{out.pos.x + (i ? 0.3f : -0.3f), out.pos.y + 0.5f, out.pos.z};
+      hands[i] = {h, h, h};
+    }
+    out.webs->update(hands, 1.0f / 30.0f);
+    out.webs->forEachLive([&](const msm2::webline::Rope& r) {
+      if (r.kind != 2) return;
+      if (lineFrom < 0) lineFrom = f;
+      lineTo = f;
+      lineFar = r.far_world;
+    });
     if (last != out.state) {
       if (last == "dodge_to_wall" && out.state == "fall") {
         fallFrame = f;
@@ -173,8 +190,12 @@ void scenario(const char* name, float height, const std::vector<Plane>& extra, c
                   holdTo, offWall);
     dodge = b;
   }
-  std::printf("%s: %s; kick ground contact %s, lowest feet %.3f m%s\n", name, sequence.c_str(),
-              contact < 0 ? "none" : ("@" + std::to_string(contact)).c_str(), lowest, dodge.c_str());
+  if (lineFrom < 0) fail(name, end, "no web line during the kick: " + sequence);
+  char web[160];
+  std::snprintf(web, sizeof web, "; web line @%d..@%d (kick+%d) far end (%.2f, %.2f, %.2f)", lineFrom, lineTo, lineFrom - kicked, lineFar.x,
+                lineFar.y, lineFar.z);
+  std::printf("%s: %s; kick ground contact %s, lowest feet %.3f m%s%s\n", name, sequence.c_str(),
+              contact < 0 ? "none" : ("@" + std::to_string(contact)).c_str(), lowest, dodge.c_str(), web);
   std::fflush(stdout);
 }
 
@@ -187,7 +208,7 @@ int main(int argc, char** argv) {
   }
   ts::set_game_mxcsr();
   scenario("kick_ground", 6.0f, {}, {"fall", "melee_air", "swing_kick", "idle"}, argv[1], argv[2]);
-  scenario("kick_air", 60.0f, {}, {"fall", "melee_air", "swing_kick", "fall"}, argv[1], argv[2]);
+  scenario("kick_air", 60.0f, {{{0, -1, 0}, -80.0f}}, {"fall", "melee_air", "swing_kick", "fall"}, argv[1], argv[2]);
   scenario("kick_wall", 30.0f, {{{0, 0, -1}, -7.0f}},
            {"fall", "melee_air", "swing_kick", "dodge_to_wall", "fall", "jump_land_idle", "idle"}, argv[1], argv[2]);
   return 0;

@@ -155,7 +155,19 @@ struct RecWorld final : msm2host::World {
 
 }  // namespace
 
+// The kick's hunter and web line manager calls: the replay compares the TweakSync alone (the hunter and the web line
+// have their own replays, swingkick_hunter_replay and webline_events_replay); the hunter's writes to the state come from
+// the recording (kOutside).
+struct NoWeb final : msm2host::KickWebCalls {
+  void AimPoint(const Vec3&, float, float) override {}
+  void HuntReset() override {}
+  bool HuntResult(Vec3*) override { throw std::logic_error("swingkick_host: the web point is not replayed here"); }
+  void SetPoint(const Vec3&, int32_t) override { throw std::logic_error("swingkick_host: the web point is not replayed here"); }
+  void MeleeExit() override {}
+};
+
 int main(int argc, char** argv) {
+  NoWeb web;
   if (argc != 4) return 2;
   ts::set_game_mxcsr();
   ts::Checker chk{"swingkick_host"};
@@ -245,6 +257,7 @@ int main(int argc, char** argv) {
       world.at = 0;
       for (const ts::Call* s : zt::inner_all(rec, sweepCalls, c)) world.q.push_back(&sweeps.at(s));
       msm2host::KickFrame f{};
+      f.web = &web;
       const auto clock = c.pre_dump("clock");
       f.now = ts::at<double>(clock, 0);
       if (o.kind != 2) {

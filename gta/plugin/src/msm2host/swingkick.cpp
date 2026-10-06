@@ -89,7 +89,6 @@ struct HostSwingKick::Impl final : sk::Engine {
     bool live = false;
     float time = 0.0f, prevTime = 0.0f;  // clip clock; prevTime: before the last advance
     float playRate = 1.0f;
-    Vec3 hunt{};
     const KickFrame* f = nullptr;
     World* world = nullptr;
     KickMotion out{};
@@ -285,7 +284,7 @@ struct HostSwingKick::Impl final : sk::Engine {
     }
     float WindupDamp() override { return tun->windupDamp; }
     void HuntTarget(uint32_t) override { unhosted("hunt target"); }
-    void HuntPoint(const Vec3& p) override { hunt = p; }
+    void HuntPoint(const Vec3& p) override { f->web->AimPoint(p, -1.0f, -1.0f); }  // 0xf3d860(h, &p, -1, -1)
     void MeleeEnd() override {}      // STAND-IN: melee component
     void MeleeFlagEnd() override {}  // STAND-IN: melee component
     void StateExit() override {}     // vf36: never ran in the recordings
@@ -300,22 +299,23 @@ struct HostSwingKick::Impl final : sk::Engine {
     void AirClip() override { throw std::logic_error("HostSwingKick: air clip (f56c 4 warp end)"); }
     void LandClip() override { throw std::logic_error("HostSwingKick: land clip (f56c 4 warp end)"); }
     // HeroStateMeleeBase::vf13 0x12474f0: clears +0x454 bit 7 (the only state byte it changed in the recordings).
-    void BaseExit() override { s.f454 &= 0x7f; }
+    void BaseExit() override {
+        s.f454 &= 0x7f;
+        f->web->MeleeExit();
+    }
     void ExitAnim() override { playRate = 1.0f; }
     void ReleaseCushion() override {}
     void ExitChannel(uint32_t, uint32_t) override {}  // STAND-IN: channel 7 (0xab2650)
     void AttackEnd() override {}                      // STAND-IN: melee attack
-    void HuntReset() override {}
+    void HuntReset() override { f->web->HuntReset(); }
     void ExitNotify(uint32_t) override {}
     void ClearTargetingFlag() override {}  // HostZip::dodgeWallClear after exit() (Ported::kickFrame)
     void VerticalReset() override {}
     void ReleaseRootComp(uint32_t) override {}
-    bool WebLineManager() override { throw std::logic_error("HostSwingKick: web line manager (0x125af80) not hosted yet"); }
-    void WebLineSetPoint(const Vec3&, int32_t) override {
-        throw std::logic_error("HostSwingKick: web line SetPoint (0x125af80) not hosted yet");
-    }
-    Mat4 RootJoint() override { throw std::logic_error("HostSwingKick: root joint (0x125af80) not hosted yet"); }
-    bool HuntResult(Vec3*) override { throw std::logic_error("HostSwingKick: hunter result (0x125af80) not hosted yet"); }
+    bool WebLineManager() override { return true; }  // the hero's WebLineEventManager (HostKickWeb)
+    void WebLineSetPoint(const Vec3& p, int32_t slot) override { f->web->SetPoint(p, slot); }
+    Mat4 RootJoint() override { unhosted("root joint (target mode 0)"); }
+    bool HuntResult(Vec3* p) override { return f->web->HuntResult(p); }
 
     void frame(const KickFrame& fr, World& w) {
         f = &fr;
@@ -366,6 +366,14 @@ void HostSwingKick::exit(const KickFrame& f, World& w) {
     m.live = false;
 }
 
+void HostSwingKick::webPoint(const KickFrame& f, World& w) {
+    Impl& m = *m_;
+    if (!m.live) throw std::logic_error("HostSwingKick::webPoint without a kick");
+    m.f = &f;  // the frame's inputs; the step's frame() already aged the sweeps
+    m.world = &w;
+    sk::WebPoint(m.s, m);
+}
+
 bool HostSwingKick::active() const { return m_->live; }
 bool HostSwingKick::damageWindow() const { return m_->time >= m_->tun->damageStart && m_->time < m_->tun->damageEnd; }
 float HostSwingKick::clipTime() const { return m_->time; }
@@ -375,7 +383,6 @@ uint32_t HostSwingKick::animClass() const {
     std::memcpy(&c, m_->tun->state + 0x150, 4);
     return c;
 }
-Vec3 HostSwingKick::huntPoint() const { return m_->hunt; }
 const sk::TweakSync& HostSwingKick::state() const { return m_->s; }
 sk::TweakSync& HostSwingKick::state() { return m_->s; }
 const KickTuning& HostSwingKick::tuning() const { return *m_->tun; }

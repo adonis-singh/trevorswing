@@ -61,6 +61,8 @@ public:
     void farJoint(uint32_t handle, uint32_t entity, uint32_t joint);
     void slot(uint32_t handle, int32_t slot);
     void release(uint32_t* handle, bool now, bool keep);
+    msm2::webline::Rope* lookup(uint32_t handle);                     // 0xab2790, null for a stale handle
+    void releaseRope(msm2::webline::Rope& r, bool now);               // 0xaae910
     void releaseAfter(const uint32_t* handle, float t);               // 0xab2710
     void singleHand(uint32_t handle);                                 // Hero 0x10ebd00
     void twoHands(uint32_t handle);                                   // Hero 0x10ebae0
