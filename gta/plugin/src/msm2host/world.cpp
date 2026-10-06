@@ -656,14 +656,18 @@ bool GtaWorld::pedDead(int ped) { return PED::IS_PED_DEAD_OR_DYING(ped, true); }
 
 void GtaWorld::pedBotState(int ped, bool airborne, bool down) { botPeds_[ped] = {airborne, down}; }
 
-void GtaWorld::releasePed(int ped, bool ragdoll) {
+void GtaWorld::releasePed(int ped, bool ragdoll, const Vec3& velocity) {
     botPeds_.erase(ped);
     ENTITY::FREEZE_ENTITY_POSITION(ped, false);
     ENTITY::SET_ENTITY_COLLISION(ped, true, true);
     PED::SET_PED_CAN_RAGDOLL(ped, true);
     PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, false);
     TASK::CLEAR_PED_TASKS(ped);
-    if (ragdoll) PED::SET_PED_TO_RAGDOLL(ped, 2000, 2000, 0, false, false, false);
+    if (!ragdoll) return;
+    // Euphoria's balance task (type 0 relaxes, 1 holds the pose stiff); 1-4 s on the ground before GTA's get-up.
+    PED::SET_PED_TO_RAGDOLL(ped, 1000, 4000, 0, false, false, false);
+    const GVec v = toGta(velocity);
+    ENTITY::SET_ENTITY_VELOCITY(ped, v.x, v.y, v.z);
 }
 
 }  // namespace msm2host

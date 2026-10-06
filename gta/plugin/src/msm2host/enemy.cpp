@@ -95,9 +95,14 @@ ClipPlay BotGraph::shown() const {
 // A hit bot: the react graph (msm2/bot_react.h) picks its reactions; the synced reaction follows the hero's synced
 // attack (the move's guest class on the guest anchor), its follow-up (the graph's full body pick) starts at the hero
 // clip's release. STAND-IN (enemy.h): the follow-up states are host motions with their node's values, not MSM2's
-// BotState* code (KnockUp 0x8497e0 / 0x849a60, BotStateFlung, BotStateHitReactGame are not ported yet).
+// BotState* code (KnockUp 0x8497e0 / 0x849a60, BotStateHitReactGame are not ported yet); a fly back and a knock up's
+// fall are GTA's ragdoll (Phase).
 struct HostEnemies::Bot {
-    enum class Phase { Waiting, Synced, KnockUp, Flung, GroundFlop, GetUp, Done, HitReact };
+    // The exchange boundary (the user's design): MSM2 drives the ped inside a combat exchange (synced reactions,
+    // staggers, launches, air juggles); GTA's physics (euphoria ragdoll) takes it at the end of one: Ragdoll on a
+    // knockdown (a knock up's fall) or a final blow (a fly back), and on death; Done hands a ped back to GTA's AI
+    // standing (an exchange that ends without a knockdown).
+    enum class Phase { Waiting, Synced, KnockUp, HitReact, Done, Ragdoll };
     int ped;
     BotGraph graph;
     std::unique_ptr<ClipSink> sink;
@@ -115,10 +120,11 @@ struct HostEnemies::Bot {
     // The current reaction's name (the react context's +0x2cc: its node's Name crc, 0x4cb4a0), 0 when not reacting.
     uint32_t reactName = 0;
     // KnockUp: BotReactKnockUpNodeDef's PeakHeight / TimeToPeak (the rise), DescendHeight / TimeToDescend (the slow
-    // descent after it), TravelDistance (away from the hero over both), Drag; Flung: a flight with gravity.
+    // descent after it), TravelDistance (away from the hero over both), Drag.
     float peak = 0.0f, tPeak = 0.0f, descend = 0.0f, tDescend = 0.0f, travel = 0.0f, drag = 0.0f;
-    Vec3 dir{}, vel{};
-    float gravity = 0.0f, t = 0.0f, y0 = 0.0f;
+    Vec3 dir{};
+    Vec3 vel{};  // m/s, the bot's motion (GTA's ragdoll starts with it)
+    float t = 0.0f, y0 = 0.0f;
     bool airborne = false;
     // The clip shown on the ped.
     uint32_t shownHandle = 0, shownVariant = 0;
@@ -226,7 +232,7 @@ void HostEnemies::context(msm2::bot::ReactContext& c, const Bot& b, const EnemyH
     WorldPed wp;
     wp.inAir = b.airborne;
     wp.heightAbove = height;
-    wp.ragdoll = b.phase == Bot::Phase::GroundFlop || b.phase == Bot::Phase::GetUp;
+    wp.ragdoll = false;
     const uint32_t tf = PedTargetFlags(wp);
     c.at<uint32_t>(C::kTargetFlags) = tf;
     // 0x4ca7f0: 3 in the air, 2 down, else 1 when the damager is more than acos(0.1305) behind the bot's facing, 0.
@@ -266,12 +272,16 @@ void HostEnemies::startReaction(Bot& b, const msm2::wam::GraphNode& node, const 
         b.phase = Bot::Phase::KnockUp;
     } else if (node.cls == msm2::wam::Crc32Name("BotReactFlyBackNodeDef") ||
                node.cls == msm2::wam::Crc32Name("BotReactFlyBackOverRailingNodeDef")) {
-        // The fly back's flight driver is the playing guest clip (FlightDriverAlreadyPlaying): the bot stays on the
-        // anchor through the clip, then falls.
-        b.vel = {0.0f, 0.0f, 0.0f};
-        b.gravity = 9.8f;
-        b.airborne = true;
-        b.phase = Bot::Phase::Flung;
+        // A final blow: GTA's ragdoll flies the ped, launched with the playing guest clip's motion over its next
+        // 0.1 s (the fly back's flight driver, FlightDriverAlreadyPlaying) on the guest anchor.
+        const ag::Instance* in = b.graph.current();
+        const float t0 = in->Time(), t1 = std::fmin(t0 + 0.1f, in->duration);
+        if (t1 > t0) {
+            const Vec3 p0 = Pos(Upright(msm2::Mul(msm2::InverseRigid(b.graph.sync(*in, t0)), b.anchor)));
+            const Vec3 p1 = Pos(Upright(msm2::Mul(msm2::InverseRigid(b.graph.sync(*in, t1)), b.anchor)));
+            b.vel = (p1 - p0) * (1.0f / (t1 - t0));
+        }
+        b.phase = Bot::Phase::Ragdoll;
     } else if (node.cls == msm2::wam::Crc32Name("BotReactGenericNodeDef")) {
         const std::string driver = DefString(def, 0x80);
         if (driver.empty()) throw std::logic_error("enemy: a generic react without a driver is not hosted");
@@ -326,8 +336,8 @@ bool HostEnemies::anchor(int ped, uint32_t guestClass, float t, Mat4* out) {
 
 std::string HostEnemies::status() const {
     char head[200];
-    std::snprintf(head, sizeof head, "enemy_starts=%d enemy_joins=%d enemy_misses=%d enemy_unreacted=%d enemy_hero=%d/%.3f/%.3f/%.3f/0x%08X/%zu enemy_bots=",
-                  starts_, joins_, misses_, unreacted_, int(hero_.attack), hero_.time, hero_.impact, hero_.release, hero_.guestClass,
+    std::snprintf(head, sizeof head, "enemy_starts=%d enemy_joins=%d enemy_misses=%d enemy_unreacted=%d enemy_ragdolls=%d enemy_hero=%d/%.3f/%.3f/%.3f/0x%08X/%zu enemy_bots=",
+                  starts_, joins_, misses_, unreacted_, ragdolls_, int(hero_.attack), hero_.time, hero_.impact, hero_.release, hero_.guestClass,
                   hero_.guests.size());
     std::string s;
     for (const auto& [p, b] : bots_) {
@@ -374,7 +384,8 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             b.taken = true;
         }
         if (w.pedDead(b.ped)) {
-            w.releasePed(b.ped, true);
+            ++ragdolls_;
+            w.releasePed(b.ped, true, b.vel);
             it = bots_.erase(it);
             continue;
         }
@@ -405,7 +416,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 ++unreacted_;
                 if (b.phase == Bot::Phase::Waiting) {
                     // The graph picked nothing for a bot that was not reacting: GTA keeps the ped.
-                    w.releasePed(b.ped, false);
+                    w.releasePed(b.ped, false, Vec3{});
                     it = bots_.erase(it);
                     continue;
                 }
@@ -416,7 +427,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             ++misses_;
             b.pending = false;
             if (b.phase == Bot::Phase::Waiting) {
-                w.releasePed(b.ped, false);
+                w.releasePed(b.ped, false, Vec3{});
                 it = bots_.erase(it);
                 continue;
             }
@@ -425,6 +436,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             ++it;
             continue;
         }
+        const Vec3 prevPos = Pos(b.world);
         b.graph.advance(dt);
         const ag::Instance* in = b.graph.current();
         switch (b.phase) {
@@ -441,9 +453,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                     b.follow = nullptr;
                     startReaction(b, *n, hero);
                 } else if (b.airborne) {
-                    b.vel = {0.0f, 0.0f, 0.0f};
-                    b.gravity = 9.8f;
-                    b.phase = Bot::Phase::Flung;
+                    b.phase = Bot::Phase::Ragdoll;  // an air reaction without a follow-up: the fall is GTA's
                 } else {
                     b.phase = in->phase >= 1.0f ? Bot::Phase::Done : Bot::Phase::Synced;
                     if (b.phase == Bot::Phase::Synced) b.release = -1.0f;
@@ -480,50 +490,25 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 p.x += b.dir.x * speed * dt;
                 p.z += b.dir.z * speed * dt;
                 p.y += height(b.t) - height(t0);
+                // The knockdown: past the slow descent (no air hit joined the bot) the fall is GTA's ragdoll, as is a
+                // landing before it.
                 RayHit hit{};
-                if (b.t > b.tPeak && w.ray({p.x, p.y + 1.0f, p.z}, {p.x, p.y - 0.05f, p.z}, hit)) {
-                    p.y = hit.pos.y;
-                    b.airborne = false;
-                    b.graph.request(ClassHash(d, "React_Ground_Flop"), 0.1f);
-                    b.phase = Bot::Phase::GroundFlop;
+                if (b.t > b.tPeak + b.tDescend ||
+                    (b.t > b.tPeak && w.ray({p.x, p.y + 1.0f, p.z}, {p.x, p.y - 0.05f, p.z}, hit))) {
+                    if (dt > 0.0f) b.vel = (p - Pos(b.world)) * (1.0f / dt);
+                    b.phase = Bot::Phase::Ragdoll;
                 }
                 SetPos(b.world, p);
                 break;
             }
-            case Bot::Phase::Flung: {
-                if (in->phase < 1.0f) {
-                    const Mat4 prev = b.world;
-                    b.world = Upright(msm2::Mul(msm2::InverseRigid(b.graph.sync(*in, in->Time())), b.anchor));
-                    if (dt > 0.0f) b.vel = (Pos(b.world) - Pos(prev)) * (1.0f / dt);
-                    break;
-                }
-                b.vel.y -= b.gravity * dt;
-                Vec3 p = Pos(b.world) + b.vel * dt;
-                RayHit hit{};
-                if (b.vel.y < 0.0f && w.ray({p.x, p.y + 1.0f, p.z}, {p.x, p.y - 0.05f, p.z}, hit)) {
-                    p.y = hit.pos.y;
-                    b.airborne = false;
-                    b.graph.request(ClassHash(d, "React_Ground_Flop"), 0.1f);
-                    b.phase = Bot::Phase::GroundFlop;
-                }
-                SetPos(b.world, p);
-                break;
-            }
-            case Bot::Phase::GroundFlop:
-                if (in->phase >= 1.0f) {
-                    b.graph.request(ClassHash(d, "React_Prone_GetUp"), 0.15f);
-                    b.phase = Bot::Phase::GetUp;
-                }
-                break;
-            case Bot::Phase::GetUp:
-                if (in->phase >= 1.0f) b.phase = Bot::Phase::Done;
-                break;
             default:
                 break;
         }
-        if (b.phase == Bot::Phase::Done) {
-            b.reactName = 0;
-            w.releasePed(b.ped, false);
+        if (b.phase != Bot::Phase::Ragdoll && dt > 0.0f) b.vel = (Pos(b.world) - prevPos) * (1.0f / dt);
+        if (b.phase == Bot::Phase::Done || b.phase == Bot::Phase::Ragdoll) {
+            if (b.phase == Bot::Phase::Ragdoll) ++ragdolls_;
+            w.placePed(b.ped, b.world);
+            w.releasePed(b.ped, b.phase == Bot::Phase::Ragdoll, b.phase == Bot::Phase::Ragdoll ? b.vel : Vec3{});
             it = bots_.erase(it);
             continue;
         }
@@ -540,7 +525,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             b.sink->setTimes(phases);
         }
         w.placePed(b.ped, b.world);
-        w.pedBotState(b.ped, b.airborne, b.phase == Bot::Phase::GroundFlop || b.phase == Bot::Phase::GetUp);
+        w.pedBotState(b.ped, b.airborne, false);
         ++it;
     }
 }
