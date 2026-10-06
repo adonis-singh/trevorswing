@@ -98,6 +98,14 @@ EVENT_TYPES = {
     0x737A70AB,  # AnimMeleeDamageEvent, HeroStateMeleeAirLocal vf39 0x1244e60 (the clip end)
     0x5C8C0EC0,  # SyncedAnimImpactEvent, vf39's clip end without a damage range
     0x34D4F71D,  # MeleeAirFallNoTargetEvent, vf39's fall time without a target
+    # HeroStateMeleeSynced / HeroStateMeleeBase (port/state/melee_synced.cpp, HostMeleeSynced): vf26's ranges and the
+    # clip's gravity events vf40 / vf41 take.
+    0x949CD751,  # AnimDamageEvent (+0x430 without a SyncedAnimImpactEvent)
+    0x581166E2,  # AnimMeleeSpeedMatchOffEvent (+0x438, the rate window's end)
+    0x6552220D,  # EnableJumpToAirTargetEvent (+0x456 bit 0)
+    0xD6C41CA8,  # HeroAnimParryImpactEvent (the clip start time with move bit 21)
+    0x022988D2,  # HeroDisableGravityEvent, AllowSteppingOffLedges 0x37F6FBB5
+    0x8795799C,  # HeroEnableGravityEvent
     0x3BFF28C9,  # AllowEarlyTransitionEvent
     0xA959982C,  # SwingAllowKickEvent
     0xBE47E933,  # SwingAllowFlopEvent
