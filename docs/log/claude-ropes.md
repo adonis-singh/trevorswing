@@ -63,3 +63,53 @@ state, with the HeroRopeConfig assets the host did not support; (2) the host tes
   choice is the WAM / trick-mode arbitration (TM +0xb01 / +0xb02), not this workstream. The wall run corner clip
   (Wall_Run_Corner_ToWallRun_4m, MSM2 swing_walls) is in no side-by-side config. Perch takeoffs: no web on either side.
 - Mac: ~/Desktop/trevorswing-videos/ropes/{air_dodge,wall_jump_dodge,air_tricks}_DIAGNOSTIC.{mp4,txt}, _sheet.png.
+
+## 2026-10-06 Test debt on main (head 0334cad98 / 2463a8e85)
+
+- wallrun_host (2 mismatches "frame 0 Idle falls", "the fall's velocity is twice the wall normal"): stale test.
+  2f2591919 hosted HeroStateWallRunIdle's TransitionWallCrawl (vf21: RT released, the probe's ledge point 0xf509c0, TM
+  +0x520 from 0.75 above the wall point); on the box face it is taken, so the release climbs onto the wall instead of
+  falling. The test now checks the crawl (point 0.75 m above the wall point, the face's normal) and the fall with the crawl
+  declined (fall velocity 2 x normal, 0.25 s lock). 133 checks, 0 mismatches.
+- state_ground_jump_oracle (247 mismatches in "0x110f620 calls"): real port mismatch, not data. FallData +0x5c (hspeed)
+  0x00001be0 against the exe's 0: maxSpeed (random, a denormal in 5% of cases) through fmin_sse, which was `a < b ? a : b`;
+  clang compiled it in TransitionGroundJump to a compare and blend that returns the denormal unflushed, where vminss under
+  the game's DAZ returns 0. fmin_sse / fmax_sse / dmin_sse / dmax_sse are now simd::min_ss .. max_sd (vminss / vmaxss /
+  vminsd / vmaxsd inline asm; portable min32 / max32 with DAZ), simd_test has the four ops (2517 ops, 0 mismatches; native
+  hashes added). state_ground_jump_oracle 2.2M checks, 0 mismatches; 453 port exe oracles (ctest -R oracle without the GTA
+  engine ones) pass.
+- zip_host (zip_host_aim web_wings 123 mismatches): test artifact. Every mismatch is byte 0x25 of the 40-byte AimState:
+  +0x25..+0x27 is padding MSM2 never writes; testset/web_wings has heap bytes 31 69 21 there (aimpad.py: 02316921 /
+  03316921 in all 128 aim updates). The test compares up to the flags byte. zip_host: all five parts PASS (aim 9,888
+  checks).
+- population_cycle_boot_oracle ("boot: external callback already bound"): the oracle binds its five call sites while
+  BootWorldFrame binds 0xd8cd20 (PopulationTuning) itself since d98994454. The oracle releases the frame's binding first
+  (the five calls are its controlled boundary on both sides; PopulationTuning is entity_update_oracle's). 1M checks, 0
+  mismatches. (GTA engine lift route, parked.)
+- cloth_take (0 checks): the test set has recorded no cl_fill since the 10-05 set (union.spec lacks the cloth spec), and
+  the dev takes cloth-arachknight1/2 start after the cloth's creation (3,393 of 6,786 mismatches by design). New take
+  dev/cloth_from_load (msm2b, save peter_tower_arachknight, high_swings pad, re/specs/cloth/arachknight.spec,
+  --from-load): 4,720 hero fills. cloth_take now runs on it (one take argument; the test-set mode, dead, removed).
+  Result: bit-exact for the first 1,130 fills (frames 2827-3957), then 3,589 of 9,438 checks mismatch, at most 1.2 m.
+  The divergence starts at frame 3958, the first frame the hero's cloth record (0xa3a20ae0) gets no fill while the world
+  steps 9 times (clsteps.py; also 4329 and 4701, the other record is filled every frame). Replaying 1 or 9 extra steps
+  there does not make it exact. Real mismatch (the skipped-fill frame of the cloth system), not data; cloth owner.
+- scaledledge_host (served-clip bone 0.19 m): known, real mismatch in the sync-bone sample (0x28da300 / 0x28db610), the
+  same one anim-blend and attach-port found on 10-02. Two of 11 samples: hitches 6495 class 8cc14d2c asked at 0.2006 s,
+  MSM2's pose equals the port's at 0.1716 s (0.0007 m), a 0.029 s offset; fall_rt100 4442 class 8753d1dc at 0.1667 s, no
+  time on the clip matches (best 0.016 m at 0.1684 s). The sampled instance is the clip node's fresh one (lookup +0x3f0:
+  clock 0, duration 0.3667 / 0.2667); the recording has nothing more of its state. Not fixed.
+- abilities_wings_leveling (0 cases): see below.
+- abilities_wings_leveling (0 cases; msm2-harness's board handoff 12:20 asked for a test-set glide deployed from a long
+  fall, unanswered): the 10-05 test set has no fast-entry glide. New take dev/wings_fast_entry (msm2b, Miles, save
+  midtown, A off the start roof, 2.5 s fall with the stick forward-right, Y; spec cm_ovr_ctx + state_enter): Fall 87 ->
+  WingsuitGlide 172 -> WallRunMove 372; 1 leveling request (0x105fce0 from 0x143fdcd). The test runs on
+  tests/abilities/wings_leveling_sessions.txt (that take): 3 checks, 0 mismatches, PASS. Four other pads from midtown and
+  peter_tower landed on a roof or met a wall within 6 frames of the deploy (deleted).
+
+## Gates at the end
+
+- PASS: wallrun_host, state_ground_jump_oracle, zip_host, population_cycle_boot_oracle, abilities_wings_leveling,
+  webline_oracle, webdraw_host, dodge_host, simd_test, 453 port exe oracles.
+- FAIL, real mismatches, evidenced above: cloth_take (cloth system's skipped-fill frame, from frame 3958 of
+  dev/cloth_from_load), scaledledge_host (sync-bone sample time / pose, 2 of 11 samples).
