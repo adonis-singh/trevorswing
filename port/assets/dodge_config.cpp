@@ -133,6 +133,27 @@ DodgeConfig LoadDodgeConfig(const assets::Archives& archives) {
     number(out.traversal.rate, *t, "BoostMagnitudeAccel");
     number(out.traversal.rate2, *t, "BoostMagnitudeDecel");
   }
+  const auto toWall = [&](DodgeToWallRange& r, const char* field) {
+    r = {10.0f, 4.0f, 2.0f, 0.0f, 20.0f, 3.0f};  // HeroAirDodgeToWallData vf10 0x1f1e030
+    if (const auto* n = config.content.find(field)) {
+      object(*n);
+      number(r.maxRange, *n, "MaxRange");
+      number(r.initialExtra, *n, "InitialExtraRange");
+      number(r.finalExtra, *n, "FinalExtraRange");
+      number(r.lookAhead, *n, "LookAheadTime");
+      number(r.maxAngle, *n, "MaxAngleDeviation");
+      number(r.minSpeed, *n, "MinSpeed");
+    }
+  };
+  toWall(out.airToWall, "AirDodgeToWallData");
+  toWall(out.jumpToWall, "JumpDodgeToWallData");
+  out.jumpOffYank = {-1.0f, 0.1f, 0.0f};
+  if (const auto* n = config.content.find("JumpOffYankData")) {
+    object(*n);
+    number(out.jumpOffYank.x, *n, "PeakRelativeInputStart");
+    number(out.jumpOffYank.y, *n, "PeakRelativeInputEnd");
+    number(out.jumpOffYank.z, *n, "PeakRelativeTransitionTime");
+  }
   return out;
 }
 }  // namespace msm2::state
