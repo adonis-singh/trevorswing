@@ -43,5 +43,9 @@ struct FrameIn {
 };
 
 void Frame(uint8_t* trk, FrameHost& h, TrackerHost& th, TimersHost& lock, const FrameIn& in);
+// 0xf33320(trk, show, delay): the wings mesh is to follow `show` after `delay` s (+0x76e bit 1, +0x30c, counted down
+// by Frame); a delay of 0 (or NaN) shows or hides it at once (0xf33370) and +0x30c = -1.
+void WingsMeshRequest(uint8_t* trk, FrameHost& h, bool show, float delay);
+void SetTimer308(uint8_t* trk, float t);  // 0xf33560(trk, t): +0x308 = t
 
 }  // namespace msm2::tracker

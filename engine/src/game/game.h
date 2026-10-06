@@ -109,6 +109,7 @@ public:
         bool playing;  // native layer0 has positive weight and an evaluated entity pose
         bool hostFall;
         std::optional<float> moverContactTime;  // absent when traversal did not step
+        bool wings;  // the traversal shows the web wings mesh (Output::wings)
         const char* poseSource;  // the character source actually drawn by render()/present()
         uint32_t nativeCharacterDraws;  // actual native suit meshes drawn this frame
         uint32_t nativePlaybackClass;  // positive-weight native layer0 with a ready pose, else0

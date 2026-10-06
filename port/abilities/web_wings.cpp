@@ -1564,6 +1564,30 @@ void WingsEnter(WingsuitGlideLocal& d, const WingsEnterData& a, const WingsuitSe
   env.EnterNotify(d.u8(0x830) & 0x40);
 }
 
+void WingsStateEnter(WingsStateEnv& env) {
+  env.MoverFlags(true);
+  env.WingsMesh(true, F(0x3e99999a));  // 0.3
+}
+
+void WingsStateExit(WingsNext next, uint32_t zipKind, WingsStateEnv& env) {
+  env.MoverFlags(false);
+  float delay = next == WingsNext::Jump ? 0.25f : 0.0f;
+  if (next == WingsNext::CombatChoreo) delay = F(0x3c23d70a);  // 0.01
+  if (next == WingsNext::WebZip) {
+    if (zipKind == 4) delay = 0.25f;
+    env.ZipExitHide();
+  }
+  if (next != WingsNext::Wingsuit) env.WingsMesh(false, delay);
+  if (!(delay >= F(0x38d1b717))) env.Timer308(F(0x3dcccccd));  // 1e-4, 0.1
+}
+
+bool WingsZipHide(bool intoSwingJump, WingsStateEnv& env) {
+  env.WingsMesh(false, intoSwingJump ? 0.25f : 0.0f);
+  return intoSwingJump;
+}
+
+void WingsSwingJumpHide(bool intoGlide, WingsStateEnv& env) { env.WingsMesh(false, intoGlide ? 0.25f : 0.0f); }
+
 void WingsExit(WingsuitGlideLocal& d, WingsFrameEnv& frame, WingsExitEnv& env) {
   const sf eps = F(0x38d1b717);
   env.BaseExit();

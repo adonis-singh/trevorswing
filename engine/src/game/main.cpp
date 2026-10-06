@@ -3,6 +3,7 @@
 //            --tuning <.tst> --anim-graph <data/anim/graph> [--frames-every N] [--frames-from ROW] [--cond 1300_EXTRASUNNY] [--audio <export dir>]
 //            [--enter-jump ROW HEX FX FZ] [--enter-perch ROW IDLE] [--initanim-rng STATES] [--camera RX RZ]
 //            [--camera-idle S] [--ground 1] [--actor-load 1] [--hero peter|miles] [--suit-choice FILE] [--answers <file>]
+//            [--perks SPEC]  (the host's traversal perks, msm2host::PerkSet::parse: the play build runs save,WingsuitDrag)
 // --suit-choice uses SuitMenu's saved hero/suit/variant format without changing the live menu preference.
 // --ground 1 starts the standalone Idle/Run loop when grounded; tse_play uses it by default.
 // --actor-load 1 runs MSM2's own asset startup toward the loaded hero Actor and stops at its first unported call.
@@ -49,6 +50,7 @@
 #include "answers.h"
 #include "game.h"
 #include "padfile.h"
+#include "perks.h"
 #include "msm2/animgraph.h"
 #include "msm2/pose.h"
 #include "msm2/suit_pose.h"
@@ -155,6 +157,7 @@ int main(int argc, char** argv) {
         else if (k == "--frames-from") framesFrom = std::stoi(v);
         else if (k == "--audio") setup.audioDir = v;
         else if (k == "--answers") mh::answers::open(v);
+        else if (k == "--perks") mh::SelectPerks(mh::PerkSet::parse(v));  // as the plugin's ctl `perks`
         else if (k == "--enter-perch") {
             if (i + 2 >= argc) fatal("--enter-perch ROW IDLE");
             perchRow = std::stoi(v);
@@ -327,7 +330,7 @@ int main(int argc, char** argv) {
     if (!csv) fatal("cannot write " + outDir);
     std::fprintf(csv, "frame,host,state,x,y,z,vx,vy,vz,heading,grounded,line,ax,ay,az,cx,cy,cz,fx,fy,fz,fov,rt,lx,ly,buttons,graph_class"
                       ",hero,anim_dict,anim_clip,anim_playing,pose_source,native_character_draws,native_playback_class,native_playback_handle,native_playback_weight,native_step,native_pose_ready,graph_handle,graph_flags,graph_time,graph_phase,graph_weight"
-                      ",host_fall,mover_contact_time,voice_available,speech,pain,ragdoll_available,ragdoll,root_qx,root_qy,root_qz,root_qw");
+                      ",host_fall,mover_contact_time,wings,voice_available,speech,pain,ragdoll_available,ragdoll,root_qx,root_qy,root_qz,root_qw");
     matrixHeader(csv, "actor");
     matrixHeader(csv, "previous_actor");
     matrixHeader(csv, "root_entity");
@@ -393,6 +396,7 @@ int main(int argc, char** argv) {
         else std::fprintf(csv, ",,,,,");
         std::fprintf(csv, ",%d,", playback.hostFall);
         if (playback.moverContactTime) std::fprintf(csv, "%.9g", *playback.moverContactTime);
+        std::fprintf(csv, ",%d", playback.wings);
         // Voice and ragdoll are not integrated; unavailable answers must never become passing zero values.
         std::fprintf(csv, ",0,,,0,");
         for (int c = 0; c < 4; ++c) {

@@ -809,6 +809,13 @@ bool HostZip::requestedSling() const {
     return m_->requested->sling;
 }
 
+uint32_t HostZip::requestedKind() const {
+    if (!m_->requested) throw std::logic_error("zip: no pending request");
+    uint32_t kind;
+    std::memcpy(&kind, m_->requested->data + 0x93, 4);
+    return kind;
+}
+
 void HostZip::enterRequested(const ZipFrame& f) {
     Impl& m = *m_;
     if (!m.requested) throw std::logic_error("zip: entry without a request");
