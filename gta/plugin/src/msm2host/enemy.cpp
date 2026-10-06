@@ -130,6 +130,17 @@ struct HostEnemies::Bot {
     uint32_t shownHandle = 0, shownVariant = 0;
     bool taken = false;
     bool pending = false;  // a move hit it and has not joined it yet
+    // HitReact: the reaction's clips (class, seconds held: < 0 until the clip ends), the playing one and its time;
+    // whether the reaction ends in GTA's ragdoll.
+    struct Clip {
+        uint32_t cls;
+        float hold;
+    };
+    std::vector<Clip> clips;
+    size_t clipIdx = 0;
+    float clipT = 0.0f;
+    bool endRagdoll = false;
+    bool fight = false;  // an attack response: GTA's AI takes the ped back fighting the hero
 
     Bot(int p, EnemyAnim& a) : ped(p), graph(a) {}
 };
@@ -191,13 +202,12 @@ struct HostEnemies::ReactWorldOf final : msm2::bot::ReactWorld {
         if (handle) throw std::logic_error("enemy: the react context holds no move handles");
         return nullptr;
     }
-    bool SpecialMatches(uint32_t, const uint8_t*) override { throw std::logic_error("enemy: the bots keep no special react history"); }
     int32_t SpecialReact(const msm2::bot::ReactContext&) override {  // 0xbe08d0: 0 without the entry
         if (b.packet.Find(kCustomSpecialReact)) throw std::logic_error("enemy: a CustomDamageSpecialReact packet is not hosted");
         return 0;
     }
     bool CustomData(const msm2::bot::ReactContext&, uint32_t hash) override { return b.packet.Find(hash) != nullptr; }
-    bool HeroHasItem(int64_t) override { throw std::logic_error("enemy: the hero's skill inventory is not hosted"); }
+    bool HeroHasItem(int64_t) override { return false; }  // Trevor has none of the MSM2 hero's skills
     bool GuestWaiting(const msm2::bot::ReactContext&) override { return waiting; }
     void ResetHitCount(const msm2::bot::ReactContext&) override {}  // the bots keep no WAM hit history (+0x350 empty)
     float Now() override { return float(now); }
@@ -282,16 +292,92 @@ void HostEnemies::startReaction(Bot& b, const msm2::wam::GraphNode& node, const 
             b.vel = (p1 - p0) * (1.0f / (t1 - t0));
         }
         b.phase = Bot::Phase::Ragdoll;
-    } else if (node.cls == msm2::wam::Crc32Name("BotReactGenericNodeDef")) {
-        const std::string driver = DefString(def, 0x80);
-        if (driver.empty()) throw std::logic_error("enemy: a generic react without a driver is not hosted");
-        b.graph.request(ClassHash(d, driver.c_str()), -1.0f);
-        b.phase = Bot::Phase::HitReact;
     } else {
+        startClipReaction(b, node, hero);
+    }
+}
+
+namespace {
+constexpr uint32_t C(const char* s) { return msm2::wam::Crc32Name(s); }
+}  // namespace
+
+// The other full body reactions the hunter's graph picks, by node class: the node's driver clips (their def offsets)
+// played in order on the bot with their root motion (a loop held for its node's duration), then the end of the
+// exchange: GTA's AI standing (staggers, stuns, web struggles) or GTA's ragdoll (knockdowns: slams, flops, bounces,
+// wall flops, takedowns), the user's boundary. STAND-IN (enemy.h): MSM2's BotState* motions (BotStateAirKnockDown's
+// slam, BotStateKnockback's Distance, BotStateYankFly's flight to the hero) are not ported; a stun without drivers
+// holds the baked Stunned class. A driver the bake lacks throws (ClassHash / BakedClips).
+void HostEnemies::startClipReaction(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero) {
+    const ag::Data& d = *anim_.data;
+    const uint8_t* def = node.def;
+    struct Kind {
+        uint32_t cls;
+        size_t drivers[3];  // def offsets of the clips in order (0: none)
+        size_t loop;        // which of them loops (index + 1; 0 none) and the duration field (float, 0: until it ends)
+        size_t duration;
+        bool ragdoll;       // the reaction ends the exchange in GTA's ragdoll
+    };
+    static const Kind kKinds[] = {
+        {C("BotReactGenericNodeDef"), {0x80, 0, 0}, 0, 0, false},
+        {C("BotReactKnockbackNodeDef"), {0xa0, 0, 0}, 0, 0, false},
+        {C("BotReactFaceWebNodeDef"), {0x80, 0, 0}, 0, 0, false},
+        {C("BotReactAttachedToWebNodeDef"), {0x80, 0, 0}, 0, 0, false},
+        {C("BotReactStuckToAttackerNodeDef"), {0x80, 0, 0}, 0, 0, false},
+        {C("BotReactYankedByGadgetNodeDef"), {0x90, 0xa0, 0}, 0, 0, false},
+        {C("BotReactGrabbedAndHeldNodeDef"), {0x80, 0, 0}, 0, 0, false},
+        {C("BotReactStunnedNodeDef"), {0x80, 0x90, 0xa0}, 2, 0xb0, false},
+        {C("BotReactWebStruggleNodeDef"), {0x80, 0x90, 0xa0}, 2, 0, false},
+        {C("BotReactStruggleWithHeroNodeDef"), {0, 0, 0}, 0, 0, false},
+        {C("BotReactWebFaceStruggleNodeDef"), {0, 0, 0}, 0, 0, false},
+        {C("BotReactAirKnockDownNodeDef"), {0, 0, 0}, 0, 0, true},
+        {C("BotReactGroundFlopNodeDef"), {0x80, 0, 0}, 0, 0, true},
+        {C("BotReactGroundBounceNodeDef"), {0x80, 0, 0}, 0, 0, true},
+        {C("BotReactKnockdownWebbedNodeDef"), {0x80, 0, 0}, 0, 0, true},
+        {C("BotReactMeleeWallFlopNodeDef"), {0x80, 0, 0}, 0, 0, true},
+        {C("BotReactWebBlanketNodeDef"), {0, 0, 0}, 0, 0, true},
+        {C("BotReactStealthKillNodeDef"), {0, 0, 0}, 0, 0, true},
+        {C("BotReactYankFlyNodeDef"), {0, 0, 0}, 0, 0, true},
+        {C("BotReactTentaclePunchImpactNodeDef"), {0, 0, 0}, 0, 0, true},
+    };
+    const Kind* k = nullptr;
+    for (const Kind& x : kKinds)
+        if (x.cls == node.cls) k = &x;
+    if (!k) {
         char buf[96];
         std::snprintf(buf, sizeof buf, "enemy: react node class 0x%08x is not hosted", node.cls);
         throw std::logic_error(buf);
     }
+    b.clips.clear();
+    for (size_t i = 0; i < 3; ++i) {
+        if (!k->drivers[i]) continue;
+        const std::string name = DefString(def, k->drivers[i]);
+        if (name.empty()) continue;
+        const float hold = k->loop == i + 1 && k->duration ? DefGet<float>(def, k->duration) : -1.0f;
+        b.clips.push_back({ClassHash(d, name.c_str()), hold});
+    }
+    if (k->loop && b.clips.empty()) {
+        const float hold = k->duration ? DefGet<float>(def, k->duration) : -1.0f;
+        b.clips.push_back({ClassHash(d, "Stunned"), hold});
+    }
+    b.endRagdoll = k->ragdoll;
+    if (node.cls == C("BotReactAirKnockDownNodeDef")) {
+        // The slam: the node's VerticalSpeed down, its HorizontalMomentumFactor of the bot's motion.
+        const float vy = DefGet<float>(def, 0xc4), hk = DefGet<float>(def, 0xe4);
+        b.vel = {b.vel.x * hk, -std::fabs(vy), b.vel.z * hk};
+    } else if (node.cls == C("BotReactYankFlyNodeDef")) {
+        // Pulled to the hero: GTA's ragdoll launched at him.
+        Vec3 to = Pos(hero.world) - Pos(b.world);
+        const float l = std::sqrt(to.x * to.x + to.z * to.z);
+        if (l > 1e-3f) b.vel = {to.x / l * 10.0f, 2.0f, to.z / l * 10.0f};
+    }
+    if (b.clips.empty()) {
+        b.phase = k->ragdoll ? Bot::Phase::Ragdoll : Bot::Phase::Done;
+        return;
+    }
+    b.clipIdx = 0;
+    b.clipT = 0.0f;
+    b.graph.request(b.clips[0].cls, -1.0f);
+    b.phase = Bot::Phase::HitReact;
 }
 
 void HostEnemies::moveStart(int ped, const msm2::melee::DamagePacket& packet, const uint8_t* move) {
@@ -316,8 +402,13 @@ void HostEnemies::moveStart(int ped, const msm2::melee::DamagePacket& packet, co
     context(ctx, *b, hero_, false);
     ReactWorldOf rw(*b, now_, false);
     const msm2::bot::ReactResult r = react_.Incoming(ctx, rw);
-    if (r.synced || r.response) throw std::logic_error("enemy: a synced or response reaction on DamageIncoming is not hosted");
-    if (r.attack) startReaction(*b, *r.attack, hero_);
+    if (r.synced) throw std::logic_error("enemy: a synced reaction on DamageIncoming is not hosted");
+    if (r.response) {
+        b->fight = true;
+        b->phase = Bot::Phase::Done;
+    } else if (r.attack) {
+        startReaction(*b, *r.attack, hero_);
+    }
 }
 
 bool HostEnemies::anchor(int ped, uint32_t guestClass, float t, Mat4* out) {
@@ -398,8 +489,12 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             context(ctx, b, hero, true);
             ReactWorldOf rw(b, now_, true);
             const msm2::bot::ReactResult r = react_.Impact(ctx, rw);
-            if (r.response) throw std::logic_error("enemy: an attack response reaction is not hosted");
-            if (r.synced) {
+            if (r.response) {
+                // An attack response (BotReactComboNodeDef: the bot counters with a combo of its own): the exchange ends
+                // and GTA's AI takes the ped back attacking the hero (the bots' combat AI is not hosted).
+                b.fight = true;
+                b.phase = Bot::Phase::Done;
+            } else if (r.synced) {
                 b.guestClass = hero.guestClass;
                 b.release = hero.release;
                 b.graph.request(b.guestClass, 0.0f, hero.time);
@@ -456,8 +551,11 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 ReactWorldOf rw(b, now_, false);
                 const size_t plug = atRelease ? msm2::bot::ReactGraph::kSyncedOnRelease : msm2::bot::ReactGraph::kSyncedOnDone;
                 const msm2::bot::ReactResult after = react_.Output(DefGet<uint64_t>(b.synced->def, plug + 8), ctx, rw);
-                if (after.response || after.synced) throw std::logic_error("enemy: a synced or response reaction after a synced one is not hosted");
-                if (after.attack) {
+                if (after.synced) throw std::logic_error("enemy: a synced reaction after a synced one is not hosted");
+                if (after.response) {
+                    b.fight = true;
+                    b.phase = Bot::Phase::Done;
+                } else if (after.attack) {
                     startReaction(b, *after.attack, hero);
                 } else if (b.airborne) {
                     b.phase = Bot::Phase::Ragdoll;  // an air reaction without a follow-up: the fall is GTA's
@@ -468,14 +566,22 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 break;
             }
             case Bot::Phase::HitReact: {
-                // The generic react's driver clip with its root motion in the bot's basis.
+                // The reaction's driver clips with their root motion in the bot's basis.
                 const msm2::pose::Root r = b.graph.frameRoot();
                 Vec3 p = Pos(b.world);
                 p = p + Vec3{b.world.r[0].x, b.world.r[0].y, b.world.r[0].z} * r.t.x +
                     Vec3{b.world.r[1].x, b.world.r[1].y, b.world.r[1].z} * r.t.y +
                     Vec3{b.world.r[2].x, b.world.r[2].y, b.world.r[2].z} * r.t.z;
                 SetPos(b.world, p);
-                if (in->phase >= 1.0f) b.phase = Bot::Phase::Done;
+                b.clipT += dt;
+                const float hold = b.clips[b.clipIdx].hold;
+                if (hold >= 0.0f ? b.clipT < hold : in->phase < 1.0f) break;
+                if (++b.clipIdx < b.clips.size()) {
+                    b.clipT = 0.0f;
+                    b.graph.request(b.clips[b.clipIdx].cls, -1.0f);
+                } else {
+                    b.phase = b.endRagdoll ? Bot::Phase::Ragdoll : Bot::Phase::Done;
+                }
                 break;
             }
             case Bot::Phase::KnockUp: {
@@ -516,6 +622,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             if (b.phase == Bot::Phase::Ragdoll) ++ragdolls_;
             w.placePed(b.ped, b.world);
             w.releasePed(b.ped, b.phase == Bot::Phase::Ragdoll, b.phase == Bot::Phase::Ragdoll ? b.vel : Vec3{});
+            if (b.fight) w.pedFight(b.ped);
             it = bots_.erase(it);
             continue;
         }

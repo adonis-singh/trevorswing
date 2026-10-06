@@ -657,6 +657,8 @@ bool GtaWorld::pedDead(int ped) { return PED::IS_PED_DEAD_OR_DYING(ped, true); }
 
 void GtaWorld::pedBotState(int ped, bool airborne, bool down) { botPeds_[ped] = {airborne, down}; }
 
+void GtaWorld::pedFight(int ped) { TASK::TASK_COMBAT_PED(ped, PLAYER::PLAYER_PED_ID(), 0, 16); }
+
 void GtaWorld::releasePed(int ped, bool ragdoll, const Vec3& velocity) {
     botPeds_.erase(ped);
     ENTITY::FREEZE_ENTITY_POSITION(ped, false);

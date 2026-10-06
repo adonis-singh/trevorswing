@@ -64,6 +64,15 @@ bool AttackMatches(const uint8_t* move, const uint8_t* attack) {
     default: return false;
   }
 }
+// 0x3f8a10(special, list): the special react's presence in the list (+0x28 ids, +0x30 count; 0x18d7f40) equals its
+// +0x20 flag; false without a list.
+bool SpecialMatches(int32_t special, const uint8_t* list) {
+  if (!list) return false;
+  bool found = false;
+  const uint32_t* ids = reinterpret_cast<const uint32_t*>(Elements(list + 0x28));
+  for (uint32_t i = 0; i < Get<uint32_t>(list, 0x30) && !found; ++i) found = int32_t(ids[i]) == special;
+  return found == (list[0x20] != 0);
+}
 // 0xfbd650(move, attacks, count): any of `count` WAMAttacks (0x78 bytes each) matches.
 bool MoveHasTags(const uint8_t* move, const uint8_t* attacks, uint32_t count) {
   for (uint32_t i = 0; i < count; ++i)
@@ -167,9 +176,9 @@ void CheckWAMAction(Instance& in, uint8_t* n) {  // 0x4db520: the packet's move 
   const uint8_t* move = PacketMove(in);
   Choose(in, n, move && AttackMatches(move, Def(n) + 0x48), 0x28, 0x2c);
 }
-// 0x480800 BotReactOfferInterceptShotJobNode's Offer: an AI job offer (the bot's intercept-shot job) the host has no
-// AI for.
-void OfferInterceptShotJob(Instance&, uint8_t*) { throw std::logic_error("react graph: OfferInterceptShotJob is not hosted"); }
+// 0x480800 BotReactOfferInterceptShotJobNode's Offer: an AI job offer to the bot's squad (intercept a shot); GTA's AI
+// has no such jobs: nothing.
+void OfferInterceptShotJob(Instance&, uint8_t*) {}
 void CheckWAMActionSwitch(Instance& in, uint8_t* n) {  // 0x4db5a0 (entries 0xb0 bytes, +0x20 the WAMAttack)
   const uint8_t* move = PacketMove(in);
   bool any = false;
@@ -219,7 +228,7 @@ bool History(const ReactContext& c, size_t at, size_t stride, int32_t count, flo
     const uint8_t* r = c.b + at + size_t(i) * stride;
     if (window < now - Get<float>(r, 4)) continue;
     const bool match = byMove ? (w.Move(Get<uint32_t>(r, 0)) && AttackMatches(w.Move(Get<uint32_t>(r, 0)), attack))
-                              : w.SpecialMatches(Get<uint32_t>(r, 0), attack);
+                              : SpecialMatches(Get<int32_t>(r, 0), attack);
     if (match && ++hits >= count) return true;
   }
   return false;
@@ -501,7 +510,7 @@ constexpr struct {
     {0x34eae0d6u, 0x050973c3u},  // BotReactYankFlyNodeDef : BotReactFullBodyNodeBaseDef
     {0x7da82756u, 0x050973c3u},  // BotReactYankedByGadgetNodeDef : BotReactFullBodyNodeBaseDef
 };
-constexpr uint32_t kSynced = 0x8fcb08bdu, kFullBody = 0x050973c3u, kResponse = 0xce972d0au, kCombo = 0x16d3923eu;
+constexpr uint32_t kSynced = 0x8fcb08bdu, kFullBody = 0x050973c3u, kResponse = 0xce972d0au;
 constexpr uint32_t kImpactStart = K("BotReactDamageImpactNodeDef"), kIncomingStart = K("BotReactDamageIncomingNodeDef");
 
 uint32_t BaseOf(uint32_t cls) {
@@ -671,7 +680,7 @@ struct ReactGraph::Impl {
       } else if (ReactDefIsA(n->cls, kFullBody)) {
         if (last || !out.attack) out.attack = n;
       } else if (ReactDefIsA(n->cls, kResponse)) {
-        if (ReactDefIsA(n->cls, kCombo)) throw std::logic_error("react graph: a BotReactComboNode response is not ported");
+        // (A BotReactComboNode's special path in 0x4c9c90, the bot's combo graph, is the host's: the response node.)
         if (last || !out.response) out.response = n;
       }
     }
