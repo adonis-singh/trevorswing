@@ -102,8 +102,9 @@ public:
     // other states' classes (zip, wall run, ...) have no baked clips.
     ClipPlay current() const;
     // Every layer-0 instance whose last clock pushed a pose (0x28db140 kPushed), in slot order (blending out first,
-    // 0x28d2b60's frozen clones included, the newest last), each with its entry weight. Throws as current() and on an
-    // additive layer-0 instance.
+    // 0x28d2b60's frozen clones included, the newest last), each with its entry weight. Empty when every layer-0
+    // instance was requested after the last advance (none clocked yet). Throws as current(), on an additive layer-0
+    // instance and when clocked instances pushed no pose.
     std::vector<ClipPlay> layer() const;
     // The clip key each clip group key resolves to in baked variant `variant` of class cls (ClipPlay::variant).
     // Throws on a class or variant the bake does not have.

@@ -84,6 +84,7 @@ void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing) {
         float phase, weight, rate;
     };
     const std::vector<ClipPlay> layer = swing.layer();
+    if (layer.empty()) return;  // the graph composed no new pose this frame: the playing clips stay
     std::vector<Slot> slots;
     float rest = 1.0f;
     for (size_t k = layer.size(); k-- > 0;) {

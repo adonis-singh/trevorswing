@@ -594,11 +594,17 @@ std::vector<ClipPlay> GraphSwingAnim::layer() const {
         c.weight = w / std::max(sum, FLT_MIN);
         out.push_back(std::move(c));
     }
+    // Every instance requested after the last advance (a state's motion ran it, then the next state's OnEnter
+    // requested its class, e.g. Wall_Run_Intro_R from Run): MSM2 composed this frame before them, from the instances
+    // that request dropped. The pose stays the last one shown until the next advance clocks them.
+    const auto& list = graph_.Layer(0);
+    if (out.empty() && std::all_of(list.begin(), list.end(), [](const ag::Instance* in) { return in->updates == 0; }))
+        return out;
     if (out.empty()) {
         std::string what = "swing anim: no layer-0 instance pushed a pose (layer 0:";
-        char buf[48];
+        char buf[64];
         for (const ag::Instance* in : graph_.Layer(0)) {
-            snprintf(buf, sizeof buf, " %08x flags %08x", in->cls->hash(), in->flags);
+            snprintf(buf, sizeof buf, " %08x flags %08x updates %u", in->cls->hash(), in->flags, in->updates);
             what += buf;
         }
         throw std::runtime_error(what + ")");
