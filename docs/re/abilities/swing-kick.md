@@ -245,3 +245,8 @@ Ported with exe oracles: msm2/melee_swing_hunter.h (`swingkick_hunter_oracle`, `
 swingkick::WebPoint, msm2/web_line_events.h (`webline_events_oracle`, `webline_events_replay`). Hosted:
 gta/plugin/src/msm2host/kickweb.{h,cpp} (HostKickWeb; `swingkick_kickweb_replay` 22,946 checks 0 mismatches on
 dev/swingkick-web2; kick_host). STAND-IN: the WAM aim's window (windup and kick). docs/log/claude-swingkick.md.
+
+## The air melee's transitions (claude-wam-melee, 10-06)
+
+HTM +0x168 0x1108c30 (all HeroStateType branches), +0x170 0x1108b50, +0x148 0x11083e0 and HeroStateMeleeAirLocal
+CheckTransitions 0x1244950 with vf26 / vf28 / vf29 are ported with exe oracles: [../melee-air.md](../melee-air.md).
