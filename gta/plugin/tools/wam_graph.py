@@ -1,0 +1,347 @@
+#!/usr/bin/env python3
+"""WAM combat graph for the GTA host (port/wam, msm2/wam_graph.h): the hero's WAM node graph asset as MSM2 loads it.
+Run with volumes/.venv. docs/re/wam.md.
+
+  wam_graph.py types <asset id> <types out> [<defaults>]
+      the reflected types the graph's node defs need (name, descriptor rva, size), for tests/wam wam_type_defaults;
+      types without members of their own take their base's (from a first defaults file), so: types, defaults, types
+      with the defaults, defaults
+  wam_graph.py build <asset id> <defaults> <out>
+      e.g. 8E4A3F4BEA4223DD (spiderman_default.wam.nodegraph, Peter) data/scratch/claude-wam/defaults.bin
+      data/gta/tuning/wam_peter.twam
+
+The asset (DAT1): section 0xe5065650 the graph header (GraphTypeHash), 0xd8110e80 `Nodes` (the node order; each entry
+names the node's section and the crc32 of "<Class>Nodes"), one section per node (its def as a reflected config
+object), 0x7884e530 `Connections`. MSM2 loads every node of a known class into a def object: the class's constructor
+and SetDefaults (wam_type_defaults), then the section's values. Nodes of classes without a NodeDef type (3 in Peter's
+graph, outputs unconnected) are not in the loaded graph (its +0x13c count, 393 of 396).
+
+Def images use MSM2's layout (data/re/reflect.tsv): scalars by reflect code, enums and flags by name (data/re/enums.tsv,
+class Enums), strings as {u64 chars, u32 length, u32 crc32 of the text}, dynamic
+arrays as {u64 elements, u32 count, u32 capacity}, polymorphic objects ({Type, Obj}) as {u64 object, u64 the type's
+descriptor VA}; pointers are blob offsets listed in the relocation table.
+
+File (little endian), "TSWAM001":
+  u32 graph type hash, u32 node count, u32 connection count, u32 blob size, u32 relocation count
+  nodes      n x {u32 class type hash, u32 def blob offset, u64 id, u32 plug count, u32 first plug index}
+  plugs      (sum of plug counts) x {u32 field name hash, u32 def offset of the plug, u64 plug id, u32 plug type hash,
+             u8 output, u8 array element, u16 pad}
+  connections  x {u64 source plug id, u64 target plug id} (between loaded nodes, asset order)
+  blob, relocations (u32 blob offsets of 8-byte pointers holding blob offsets)
+"""
+import struct
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "assets"))
+sys.path.insert(0, str(ROOT / "anim"))
+from graph_data import TocIndex  # noqa: E402
+from msm2lib import config  # noqa: E402
+from msm2lib.core import crc32_name, crc64_path, read_dat1_sections  # noqa: E402
+
+EXE_BASE = 0x140000000
+S_HEADER, S_NODES, S_CONNECTIONS = 0xE5065650, 0xD8110E80, 0x7884E530
+SCALAR = {0x0: "<B", 0x1: "<H", 0x2: "<I", 0x3: "<Q", 0x4: "<b", 0x5: "<h", 0x6: "<i", 0x7: "<q", 0x9: "<d",
+          0xF: "<B", 0x11: "<Q"}
+PLUG_BASES = ("InputPlug", "OutputPlug", "WAMAnimVarietyInputPlug", "WAMAnimVarietyOutputPlug", "WAMComboTagInputPlug",
+              "WAMComboTagOutputPlug", "WAMAttackTimingInputPlug", "WAMAttackTimingOutputPlug")
+
+
+class Types:
+    def __init__(self):
+        self.by_name, self.by_hash = {}, {}
+        for line in open(ROOT / "data/re/reflect.tsv"):
+            if line.startswith("#"):
+                continue
+            f = line.rstrip("\n").split("\t")
+            t = self.by_name.setdefault(f[0], {"name": f[0], "hash": int(f[1], 16), "size": int(f[2], 16),
+                                               "desc": int(f[3], 16), "members": []})
+            t["members"].append({"name": f[4], "off": int(f[5], 16), "code": int(f[6], 16), "count": int(f[7]),
+                                 "thash": int(f[8], 16)})
+            self.by_hash[t["hash"]] = t
+        self.nodes_field = {}
+        for name in self.by_name:
+            if name.endswith("NodeDef"):
+                for field in (name[:-3] + "s", name[:-3] + "Nodes"):
+                    self.nodes_field[crc32_name(field)] = name
+
+    def member_type(self, m):
+        return self.by_hash.get(m["thash"])
+
+    def get(self, name, defaults=None):
+        """A type without members (an abstract base such as WAMDamageApplicationType) is not in reflect.tsv: the base
+        descriptor and size found by name by wam_type_defaults (WAMHeroStateType_SyncedToPerch: Synced's 0xd8 bytes)."""
+        if name in self.by_name:
+            return self.by_name[name]
+        base = self.by_hash.get(defaults.base[name]) if defaults is not None and name in defaults.base else None
+        return {"name": name, "hash": crc32_name(name), "size": None, "desc": None,
+                "members": base["members"] if base else []}
+
+
+class Enums:
+    """data/re/enums.tsv by enum type hash, converted as MSM2's config loader 0x30a3510 does: a plain enum's value is
+    its name's index, 0xffffffff for a name the enum lacks (0x30bcfd0; DamageStatusData.StatusType kConcussive,
+    SelectorTags kPerk_LongStrike); a flags value ORs the bits of the names the type has and ignores the rest
+    (0x30bd4f0)."""
+
+    def __init__(self):
+        self.plain, self.flags = {}, {}
+        for line in open(ROOT / "data/re/enums.tsv"):
+            if line.startswith("#"):
+                continue
+            kind, thash, _, name, value = line.rstrip("\n").split("\t")
+            (self.plain if kind == "plain" else self.flags).setdefault(int(thash, 16), {})[name] = int(value)
+
+    def value(self, thash, name):
+        return self.plain[thash].get(name, 0xFFFFFFFF)
+
+    def mask(self, thash, names):
+        m = 0
+        for n in names:
+            m |= self.flags[thash].get(n, 0)
+        return m
+
+
+def is_plug(t):
+    return t is not None and any(t["name"] == b or t["name"].startswith(b) for b in PLUG_BASES)
+
+
+def load_asset(asset_id):
+    a = TocIndex().extract(asset_id)
+    dat1 = a[16:]
+    _, secs = read_dat1_sections(dat1)
+
+    def obj(tag, typed):
+        return config.Reader(dat1, secs[tag][0], typed).obj(secs[tag][0])[0]
+    return obj
+
+
+class Blob:
+    def __init__(self):
+        self.b = bytearray(16)  # offset 0 is never an object: 0 is the null pointer
+        self.relocs = []
+
+    def alloc(self, size, align=16, init=None):
+        while len(self.b) % align:
+            self.b.append(0)
+        off = len(self.b)
+        self.b += init if init is not None else bytes(size)
+        return off
+
+    def ptr(self, at, target):
+        struct.pack_into("<Q", self.b, at, target)
+        self.relocs.append(at)
+
+
+class Builder:
+    def __init__(self, types, enums, defaults):
+        self.t, self.e, self.d = types, enums, defaults
+        self.blob = Blob()
+
+    def new(self, tname):
+        t = self.t.get(tname)
+        img = self.d.img[tname]
+        assert t["size"] is None or len(img) == t["size"], tname
+        return self.blob.alloc(len(img), init=img)
+
+    def string(self, at, text):
+        raw = text.encode("utf-8")
+        chars = self.blob.alloc(len(raw) + 1, align=1, init=raw + b"\0")
+        self.blob.ptr(at, chars)
+        struct.pack_into("<II", self.blob.b, at + 8, len(raw), crc32_name(text))
+
+    def fill(self, tname, at, values):
+        """Loads values into the object at `at`. A config object gets each loaded member's bit (its reflect index) in both of its
+        header's masks, as the loader does: +0x08 and +0x18 after the vtable when the members start at +0x28
+        (ComboAir1's ActionProperties: 0x1c48 in both), +0x00 and +0x10 in a struct without a vtable whose members start
+        at +0x20 (its SelectorTags list: 1)."""
+        t = self.t.get(tname, self.d)
+        if not t["members"] and values:
+            raise ValueError(f"{tname}: values {sorted(values)} but no members (rerun types with the defaults)")
+        index = {m["name"]: i for i, m in enumerate(t["members"])}
+        first = min((m["off"] for m in t["members"]), default=0)
+        masks = (0x08, 0x18) if first >= 0x28 else (0x00, 0x10) if first == 0x20 else ()
+        for key, v in values.items():
+            i = index.get(key)
+            if i is None:
+                continue  # editor-only keys ("In 0": the array "In"'s elements again, X/Y layout in the editor)
+            m = t["members"][i]
+            self.member(m, at + m["off"], v)
+            for word in masks:
+                q = at + word + 8 * (i // 64)
+                struct.pack_into("<Q", self.blob.b, q, struct.unpack_from("<Q", self.blob.b, q)[0] | 1 << (i % 64))
+
+    def member(self, m, at, v):
+        code, typ, val = m["code"], v["type"], v["value"]
+        if m["count"] == 0 and code != 0xD:  # a dynamic array of scalars: {u64 elements, u32 count, u32 capacity}
+            size = 4 if code in (0x8, 0xB) else struct.calcsize(SCALAR[code])
+            arr = self.blob.alloc(size * len(val)) if val else 0
+            for i, x in enumerate(val):
+                self.member({**m, "count": 1}, arr + i * size, {"type": typ.rstrip("[]"), "value": x,
+                                                               **({"bits": v["bits"][i]} if "bits" in v else {})})
+            if val:
+                self.blob.ptr(at, arr)
+            struct.pack_into("<II", self.blob.b, at + 8, len(val), len(val))
+            return
+        if code == 0x8:  # an integer config value in a float field is converted (MaxResidualSpeedAtImpact: u8 2)
+            if typ == "f32":
+                struct.pack_into("<I", self.blob.b, at, int(v["bits"], 16))
+            else:
+                struct.pack_into("<f", self.blob.b, at, float(val))
+        elif code in SCALAR:
+            if code == 0x11 or typ == "u64id":
+                val = int(val, 16) if isinstance(val, str) else val
+            struct.pack_into(SCALAR[code], self.blob.b, at, int(val))
+        elif code == 0xA:
+            self.string(at, val)
+        elif code == 0xB:
+            struct.pack_into("<I", self.blob.b, at, self.e.value(m["thash"], val))
+        elif code == 0xC:
+            struct.pack_into("<I", self.blob.b, at, self.e.mask(m["thash"], val if isinstance(val, list) else [val]))
+        elif code == 0x10:
+            struct.pack_into("<Q", self.blob.b, at, crc64_path(val) if val else 0)
+        elif code == 0xD:
+            mt = self.t.member_type(m)
+            if m["count"] == 0:
+                assert typ == "object[]" or (typ == "null[]" and not val), (m, typ)
+                et = mt["name"]
+                arr = self.blob.alloc(mt["size"] * len(val)) if val else 0
+                for i, x in enumerate(val):
+                    off = arr + i * mt["size"]
+                    self.blob.b[off:off + mt["size"]] = self.d.img[et]
+                    self.fill(et, off, x["value"] if "value" in x else x)
+                if val:
+                    self.blob.ptr(at, arr)
+                struct.pack_into("<II", self.blob.b, at + 8, len(val), len(val))
+            elif mt is None:  # a polymorphic holder {Type, Obj}
+                ot = val["Type"]["value"]
+                obj = self.new(ot)
+                self.fill(ot, obj, val["Obj"]["value"] if "Obj" in val else {})
+                self.blob.ptr(at, obj)
+                struct.pack_into("<Q", self.blob.b, at + 8, EXE_BASE + self.d.desc[ot])
+            else:
+                assert m["count"] == 1 and typ == "object", (m, typ)
+                self.fill(mt["name"], at, val)
+        else:
+            raise ValueError(f"reflect code {code:#x} of {m['name']}")
+
+
+def collect_types(types, node_defs, defaults):
+    """Every type whose default image the build copies: node defs, array elements, polymorphic objects."""
+    need = set()
+
+    def walk(tname, values):
+        need.add(tname)
+        members = {m["name"]: m for m in types.get(tname, defaults)["members"]}
+        for key, v in values.items():
+            m = members.get(key)
+            if m is None or m["code"] != 0xD:
+                continue
+            val = v["value"]
+            if m["count"] == 0:
+                et = types.member_type(m)["name"]
+                need.add(et)
+                for x in val:
+                    walk(et, x["value"] if "value" in x else x)
+            elif types.member_type(m) is None:
+                walk(val["Type"]["value"], val["Obj"]["value"] if "Obj" in val else {})
+            else:
+                mt = types.member_type(m)
+                if mt is None:
+                    raise ValueError(f"{tname}.{key}: member type {m['thash']:#x} not in reflect.tsv: {str(val)[:200]}")
+                walk(mt["name"], val)
+    for tname, obj in node_defs:
+        walk(tname, obj)
+    return need
+
+
+def node_defs(types, obj):
+    out = []
+    for n in obj(S_NODES, False)["Nodes"]:
+        cls = types.nodes_field.get(n["FieldNameHash"])
+        if cls is None:
+            continue  # no NodeDef type: not loaded
+        out.append((cls, obj(n["BuiltNodeDataBufferNameHash"], True)))
+    return out
+
+
+def plugs_of(types, tname, values):
+    """(field hash, def offset, plug id, plug type hash, output, element) of every plug field in member order. A plug
+    field the asset leaves out still has its plug (MSM2 makes a signal for every output plug field of a loaded node);
+    its id is 0 here (MSM2's loader gives it an id no connection names, e.g. 0x13)."""
+    out = []
+    for m in types.by_name[tname]["members"]:
+        mt = types.member_type(m)
+        if m["code"] != 0xD or not is_plug(mt):
+            continue
+        output = "Output" in mt["name"]
+        v = values[m["name"]]["value"] if m["name"] in values else None
+        if m["count"] == 0:
+            for x in v or []:
+                x = x["value"] if "value" in x else x
+                out.append((crc32_name(m["name"]), m["off"], int(x["Id"]["value"], 16), mt["hash"], output, True))
+        else:
+            pid = int(v["Id"]["value"], 16) if v is not None else 0
+            out.append((crc32_name(m["name"]), m["off"], pid, mt["hash"], output, False))
+    return out
+
+
+def read_defaults(path):
+    """wam_type_defaults output: .img[name] the default image, .desc[name] the descriptor rva, .base[name] the base type hash."""
+    b = Path(path).read_bytes()
+    assert b[:8] == b"TSWDF001"
+    n, = struct.unpack_from("<I", b, 8)
+    o = 12
+    d = type("Defaults", (), {})()
+    d.img, d.desc, d.base = {}, {}, {}
+    for _ in range(n):
+        ln, = struct.unpack_from("<I", b, o)
+        name = b[o + 4:o + 4 + ln].decode()
+        desc, base, size = struct.unpack_from("<III", b, o + 4 + ln)
+        d.img[name] = bytes(b[o + 16 + ln:o + 16 + ln + size])
+        d.desc[name], d.base[name] = desc, base
+        o += 16 + ln + size
+    return d
+
+
+def main():
+    mode, asset = sys.argv[1], int(sys.argv[2], 16)
+    types = Types()
+    obj = load_asset(asset)
+    defs = node_defs(types, obj)
+    if mode == "types":
+        with open(sys.argv[3], "w") as fh:
+            for name in sorted(collect_types(types, defs, read_defaults(sys.argv[4]) if len(sys.argv) > 4 else None)):
+                t = types.get(name)
+                fh.write(f"{name} {t['desc']:x} {t['size']:x}\n" if t["desc"] is not None else f"{name} - -\n")
+        return
+    assert mode == "build"
+    b = Builder(types, Enums(), read_defaults(sys.argv[3]))
+    nodes, plugs = [], []
+    for cls, values in defs:
+        at = b.new(cls)
+        b.fill(cls, at, values)
+        ps = plugs_of(types, cls, values)
+        nodes.append((types.by_name[cls]["hash"], at, int(values["Id"]["value"], 16), len(ps), len(plugs)))
+        plugs += ps
+    ids = {p[2] for p in plugs if p[2]}
+    conns = [(int(c["SourcePlugId"], 16), int(c["TargetPlugId"], 16)) for c in obj(S_CONNECTIONS, False)["Connections"]]
+    conns = [c for c in conns if c[0] in ids and c[1] in ids]
+    head = obj(S_HEADER, False)
+    with open(sys.argv[4], "wb") as fh:
+        fh.write(b"TSWAM001")
+        fh.write(struct.pack("<5I", head["GraphTypeHash"], len(nodes), len(conns), len(b.blob.b), len(b.blob.relocs)))
+        for cls_hash, at, nid, np_, first in nodes:
+            fh.write(struct.pack("<IIQII", cls_hash, at, nid, np_, first))
+        for fhash, off, pid, ptype, output, elem in plugs:
+            fh.write(struct.pack("<IIQIBBH", fhash, off, pid, ptype, output, elem, 0))
+        for s, t in conns:
+            fh.write(struct.pack("<QQ", s, t))
+        fh.write(b.blob.b)
+        fh.write(struct.pack(f"<{len(b.blob.relocs)}I", *b.blob.relocs))
+    print(f"{len(nodes)} nodes, {len(plugs)} plugs, {len(conns)} connections, blob {len(b.blob.b)} -> {sys.argv[4]}")
+
+
+if __name__ == "__main__":
+    main()
