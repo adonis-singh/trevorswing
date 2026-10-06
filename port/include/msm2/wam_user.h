@@ -62,15 +62,31 @@ struct HeroWAMUser {
   uint32_t lastTarget;     // +0x134
   uint32_t comboDepth;     // +0x138
   float comboTime;         // +0x13c
-  uint8_t pad140[0x16c - 0x140];
-  uint8_t f16c;            // +0x16c bits (0x40 keeps the combo count, 0x80 in combo)
-  uint8_t pad16d[0x190 - 0x16d];
+  uint32_t lock[2];        // +0x140 lock-on query targets (the target picker 0xfc8320 reads +0x140 / +0x148 / +0x164)
+  int32_t lockCount;       // +0x148
+  uint32_t lockKept[2];    // +0x14c the lock targets left after the finisher-locked ones
+  int32_t lockKeptCount;   // +0x154
+  uint32_t moveTargets[2]; // +0x158 targets of the last started move
+  int32_t moveTargetCount; // +0x160
+  uint32_t lockHandle;     // +0x164 lock query result +0x84
+  uint32_t lockFrame;      // +0x168 no lock query while TM +0xb60 is below it
+  uint8_t f16c;            // +0x16c 2 locked, 4 / 8 set by a move start, 0x10 combo effect on, 0x20 first-attack hook
+                           //   ran, 0x40 keeps the combo count, 0x80 in combo
+  uint8_t pad16d[0x170 - 0x16d];
+  struct Marker {
+    uint32_t target, fx, fx2;
+  } markers[2];            // +0x170 lock markers
+  int32_t markerCount;     // +0x188 (2 from the ctor)
+  uint8_t pad18c[0x190 - 0x18c];
 };
 static_assert(sizeof(HeroWAMUser) == 0x190 && offsetof(HeroWAMUser, volume) == 0x60 &&
               offsetof(HeroWAMUser, cfgC0) == 0xc0 && offsetof(HeroWAMUser, facing) == 0xe0 &&
               offsetof(HeroWAMUser, flags) == 0xec && offsetof(HeroWAMUser, f100) == 0x100 &&
               offsetof(HeroWAMUser, parkourTime) == 0x118 && offsetof(HeroWAMUser, characterTag) == 0x12c &&
-              offsetof(HeroWAMUser, comboTime) == 0x13c && offsetof(HeroWAMUser, f16c) == 0x16c);
+              offsetof(HeroWAMUser, comboTime) == 0x13c && offsetof(HeroWAMUser, lockCount) == 0x148 &&
+              offsetof(HeroWAMUser, moveTargets) == 0x158 && offsetof(HeroWAMUser, lockHandle) == 0x164 &&
+              offsetof(HeroWAMUser, f16c) == 0x16c && offsetof(HeroWAMUser, markers) == 0x170 &&
+              offsetof(HeroWAMUser, markerCount) == 0x188);
 
 // WAM::WAMComboTagTracker ([hero cache +0x200], ClassInfo 0xb216920): tag bits +0x48 (128), blocked +0x58.
 struct ComboTagTracker {
@@ -152,6 +168,62 @@ class WamUserHost {
   virtual int GameMode() = 0;
   virtual bool SuitPowerBit() = 0;
   virtual bool CharacterCheck10688b0() = 0;
+
+  // Hero state queries [cache+0x60] vf 0x70(id) (0xfba430 asks 0x38 and 3).
+  virtual bool HeroState(uint32_t id) = 0;
+  // Targets by handle (0x28a8970): the actor exists; its WAMFinisherStateTracker (0xb216a40) finisher level 0xfc4500
+  // (false without a tracker) and its finisher lock 0xfc4cc0 (false without a tracker); its WAMTarget (0xb2173d0)
+  // marker height 0xfdd7f0 (2.0 without one).
+  virtual bool TargetExists(uint32_t target) = 0;
+  virtual bool TargetFinisherLevel(uint32_t target, uint32_t* level) = 0;
+  virtual bool TargetFinisherLocked(uint32_t target) = 0;
+  virtual float TargetMarkerHeight(uint32_t target) = 0;
+  // Messages 0x2a3eea0 / 0x2a3f080 (0xbb51c20): 0xa8b23d43 to the target with byte +0x138 = b; 0x259ccc86 to the hero
+  // with +0x138 = target; 0xf1d2f487 / 0x2f70cc77 to the hero (lock on / off).
+  virtual void PostTargetFinisher(uint32_t target, uint8_t b) = 0;
+  virtual void PostSelfTarget(uint32_t target) = 0;
+  virtual void PostSelf(uint32_t hash) = 0;
+  // Side effects on the hero: 0xf10c30([cache+0x150]) when the cache has it (returns whether it ran), 0x338b410(actor,
+  // id, 0), 0xa96b90(actor, n), 0x10f1ed0(SpiderAssault, amount, 10, "Used Finisher"), the HUD 0x17f7f60(0x9a84050,
+  // actor, 0x2f, 0) / 0x17f98f0(0x9a84050, actor, 0x2f).
+  virtual bool FirstAttackHook() = 0;
+  virtual void ActorEvent(uint32_t id) = 0;
+  virtual void ComboEffect(int n) = 0;
+  virtual void SpendFocus(float amount) = 0;
+  virtual void HudLock(bool on) = 0;
+  // ChainFinisherPerk (0xb6b01e0) on the hero.
+  virtual bool HasChainFinisherPerk() = 0;
+  // Combo depth decay: CombatCameraManager (0xb21eef0) 0x103a550(cam, 0); global f32 0x9f97430.
+  virtual bool CombatCameraHold() = 0;
+  virtual float ComboDecayScale() = 0;
+  // Lock query gate: [cache+0x128] present and 0x1049190([cache+0x128], 3 / 10); TM [cache+0xb8] +0xb60.
+  virtual bool HasLockGate() = 0;
+  virtual bool LockGate(int id) = 0;
+  virtual uint32_t TmFrame() = 0;
+  // The lock-on query 0xfc7740([cache+0x208], q, 0, 0, 0, 0x2c4, 0) on q set up by 0xfc5590 (picker port). Returns
+  // its result and fills the q fields the user reads: +0xc / +0x10 targets, +0x14 count, +0x84 lock handle, and
+  // `special` = the result move's (0xfbe2c0(q)) +0x194 byte (+0x1b8 bit 2) or [+0x90]+0x2c4 byte (false without one).
+  struct LockResult {
+    uint32_t targets[2];
+    int32_t count;
+    uint32_t handle;
+    bool special;
+  };
+  virtual bool LockQuery(LockResult* r) = 0;
+  // Global byte 0x99c9b74: drop a marker's second effect unless the lock move is special.
+  virtual bool MarkerRule() = 0;
+  // Effects: 0xdf59d0(&fx, target actor, 0xc, {0, height, 0}, 0, 0, 0) -> fx; 0xdf7820(fx, 0).
+  virtual uint32_t SpawnMarker(uint32_t target, float height) = 0;
+  virtual void StopEffect(uint32_t fx) = 0;
+};
+
+// The started WAM move as 0xfba4f0 reads it (0xfbe2c0(handle), MeleeManager 0x10b87a0).
+struct MoveStart {
+  uint32_t targets[2];  // move +0x60 (the first min(count, 2))
+  int32_t targetCount;  // +0x68
+  uint64_t flags;       // +0xd0
+  int32_t fac;          // +0xac
+  uint8_t finisherByte; // 0xfb9c30(move) +0x5c: (+0x1b8 bit 2 ? move +0x138 : [move +0x90] +0x268) +0x5c
 };
 
 // Item config asset ids of Peter's graph's WAMHeroHasUpgrade nodes.
@@ -201,6 +273,18 @@ bool InCombo(const HeroWAMUser& u, WamUserHost& h);
 int ComboCap(WamUserHost& h);
 // 0xfb8c40 (mode 0 only): count = min(count + 1, cap).
 void AddCombo(HeroWAMUser& u, WamUserHost& h);
+// 0xfba430: neither hero state 0x38 nor 3 (the picker update and the lock update test it).
+bool FreeToFight(const HeroWAMUser& u, WamUserHost& h);
+// 0xfba4f0 (MeleeManager 0x10b87a0 on a move start): the move's targets, their finisher messages, the combo depth
+// (+0x138 kept and decremented while the same fight goes on, else reset; 1 with ChainFinisherPerk) and the finisher
+// storage spend, +0x134 = the first target.
+void MoveStarted(HeroWAMUser& u, const MoveStart& m, WamUserHost& h);
+// 0xfbade0 (the HeroWAMUser update from 0xf07e30, dt = the actor's 0x28a5370): the combo depth timer +0x13c runs down
+// (scaled by 1 / (0x9f97430 * +0x18)), at 0 the depth ends; then the lock-on update 0xfbbe70 with the same dt.
+void Update(HeroWAMUser& u, WamUserHost& h, float dt);
+// 0xfbbe70: the lock-on query (when free to fight, in combo and the gate allows), finisher-locked targets dropped,
+// markers, +0x140..+0x16c.
+void LockUpdate(HeroWAMUser& u, WamUserHost& h);
 
 // ---- combo tags ---------------------------------------------------------------------------------------------------
 // 0xfc2f60: sets the tag unless blocked, zeroes its time (tags -1 and 0 ignored; negative tags only zero the time).

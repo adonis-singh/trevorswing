@@ -16,13 +16,14 @@
 
 #include "msm2/wam_user.h"
 #include "recording.h"
+#include "trap_host.h"
 
 using namespace msm2;
 using namespace msm2::wamuser;
 
 namespace {
 
-struct ReplayHost : WamUserHost {
+struct ReplayHost : wamtest::TrapHost {
   std::span<const uint8_t> mover, xf, c148;
   uint8_t trk = 0;
   bool hasHealth = false, vf0 = false;
@@ -52,15 +53,7 @@ struct ReplayHost : WamUserHost {
   uint32_t WamVolume() override { return volume; }
   int CombatState() override { return c148[0x48]; }
   uint32_t ComboMode() override { return mode; }
-  int FinisherStorageBase() override { __builtin_trap(); }
-  bool HasExtraFinisherStoragePerk() override { __builtin_trap(); }
   SpiderAssault& Assault() override { return assault; }
-  bool HasItem(uint64_t) override { __builtin_trap(); }
-  int CharacterType() override { __builtin_trap(); }
-  uint8_t CharacterFlags15d() override { __builtin_trap(); }
-  int GameMode() override { __builtin_trap(); }
-  bool SuitPowerBit() override { __builtin_trap(); }
-  bool CharacterCheck10688b0() override { __builtin_trap(); }
 };
 
 HeroWAMUser Load(std::span<const uint8_t> d) {

@@ -188,6 +188,146 @@ void AddCombo(HeroWAMUser& u, WamUserHost& h) {
   u.comboCount = int64_t(int32_t(c)) < int64_t(uint64_t(cap)) ? c : cap;
 }
 
+bool FreeToFight(const HeroWAMUser&, WamUserHost& h) { return !h.HeroState(0x38) && !h.HeroState(3); }
+
+void MoveStarted(HeroWAMUser& u, const MoveStart& m, WamUserHost& h) {
+  u.f16c |= 0xc;
+  const int32_t n = m.targetCount < 2 ? m.targetCount : 2;
+  u.moveTargetCount = n;
+  for (int32_t i = 0; i < n; i++) u.moveTargets[i] = m.targets[i];
+  if (!(u.f16c & 0x20) && h.FirstAttackHook()) u.f16c |= 0x20;
+  uint32_t level = 0;
+  for (int32_t i = 0; i < u.moveTargetCount; i++) {
+    const uint32_t t = u.moveTargets[i];
+    if (!h.TargetExists(t)) continue;
+    uint32_t lv;
+    if (h.TargetFinisherLevel(t, &lv)) level = level > lv ? level : lv;
+    h.PostTargetFinisher(t, m.finisherByte);
+    h.PostSelfTarget(t);
+  }
+  if ((m.flags >> 18 & 1) && m.fac != 6) level = 0;
+  const uint32_t spent = (m.flags >> 32 & 1) ? 0 : level;
+  const uint8_t bits = u.f16c;
+  if (!(bits & 0x40)) {
+    if (u.comboDepth != 0 && spent <= 1 && u.moveTargets[0] != u.lastTarget) {
+      u.comboDepth = u.comboDepth - 1;
+      if (u.comboDepth == 0 && (bits & 0x10)) {
+        h.ComboEffect(4);
+        u.f16c &= 0xef;
+      }
+    } else {
+      u.comboDepth = 0;
+      if (bits & 0x10) {
+        h.ComboEffect(4);
+        u.f16c &= 0xef;
+      }
+      if (h.HasChainFinisherPerk()) u.comboDepth = 1;
+      const uint32_t mode = h.ComboMode();
+      if (mode == 0) {
+        u.comboCount = spent <= u.comboCount ? u.comboCount - spent : 0;
+        const uint32_t cap = uint32_t(ComboCap(h));
+        const int32_t c = int32_t(u.comboCount);
+        u.comboCount = int64_t(c) < int64_t(uint64_t(cap)) ? uint32_t(c) : cap;
+      } else if (mode == 1) {
+        h.SpendFocus(float(sf(float(uint64_t(spent))) * sf(-100.0f)));
+      }
+    }
+  }
+  u.lastTarget = u.moveTargets[0];
+  h.ActorEvent(0xab);
+}
+
+void Update(HeroWAMUser& u, WamUserHost& h, float dt) {
+  const sf zero(0.0f);
+  if (u.comboDepth != 0 && !(zero >= sf(u.comboTime)) && !((u.f16c & 4) && h.CombatCameraHold())) {
+    const sf k = sf(h.ComboDecayScale()) * sf(u.timeScale);
+    sf d(dt);
+    if (k > zero) d = d / k;
+    const sf t(u.comboTime);
+    if (t > d || d < zero || d != d) {
+      u.comboTime = float(t - d);
+    } else {
+      const uint8_t bits = u.f16c;
+      u.comboDepth = 0;
+      u.comboTime = -1.0f;
+      if (bits & 0x10) {
+        h.ComboEffect(4);
+        u.f16c &= 0xef;
+      }
+    }
+  }
+  LockUpdate(u, h);
+}
+
+void LockUpdate(HeroWAMUser& u, WamUserHost& h) {
+  const bool blocked = !FreeToFight(u, h) || !InCombo(u, h);
+  const bool gate = !(u.f16c & 8) && h.HasLockGate() && !(u.lockFrame > h.TmFrame()) && !h.LockGate(3) &&
+                    !h.LockGate(10);
+  WamUserHost::LockResult q{};
+  uint32_t list[2] = {0, 0};
+  int32_t n = 0;
+  u.lockHandle = 0;
+  if (!blocked && gate && h.LockQuery(&q)) {
+    n = q.count < 2 ? q.count : 2;
+    for (int32_t i = 0; i < n; i++) list[i] = q.targets[i];
+    u.lockHandle = q.handle;
+    if (n > 1) n = 1;
+    for (int32_t i = n - 1; i >= 0; i--) {
+      if (h.TargetExists(list[i]) && h.TargetFinisherLocked(list[i]) && i < n) {
+        n--;
+        list[i] = list[n];
+      }
+    }
+  }
+  for (int32_t i = 0; i < u.markerCount; i++) {
+    HeroWAMUser::Marker& e = u.markers[i];
+    if (e.target == 0) continue;
+    bool found = false;
+    for (int32_t j = 0; j < n; j++) found |= list[j] == e.target;
+    if (found) continue;
+    h.StopEffect(e.fx);
+    h.StopEffect(e.fx2);
+    e = {0, 0, 0};
+  }
+  for (int32_t j = 0; j < n; j++) {
+    const uint32_t t = list[j];
+    int32_t idx = -1;
+    for (int32_t i = 0; i < u.markerCount; i++)
+      if (u.markers[i].target == t) {
+        idx = i;
+        break;
+      }
+    if (idx < 0) {
+      const float height = h.TargetExists(t) ? h.TargetMarkerHeight(t) : 2.0f;
+      const uint32_t fx = h.SpawnMarker(t, height);
+      for (int32_t i = 0; i < u.markerCount; i++)
+        if (u.markers[i].target == 0) {
+          u.markers[i].target = t;
+          u.markers[i].fx = fx;
+          idx = i;
+          break;
+        }
+    }
+    if (h.MarkerRule() && idx >= 0 && u.markers[idx].fx2 != 0 && !q.special) {
+      h.StopEffect(u.markers[idx].fx2);
+      u.markers[idx].fx2 = 0;
+    }
+  }
+  u.lockCount = q.count < 2 ? q.count : 2;
+  for (int32_t i = 0; i < u.lockCount; i++) u.lock[i] = q.targets[i];
+  u.lockKeptCount = n < 2 ? n : 2;
+  for (int32_t i = 0; i < u.lockKeptCount; i++) u.lockKept[i] = list[i];
+  const bool wasLocked = u.f16c & 2;
+  if (u.lockCount > 0) {
+    if (!wasLocked) h.PostSelf(0xf1d2f487);
+    h.HudLock(true);
+  } else {
+    if (wasLocked) h.PostSelf(0x2f70cc77);
+    h.HudLock(false);
+  }
+  u.f16c = uint8_t((u.f16c & 0xfd) | (u.lockCount > 0 ? 2 : 0));
+}
+
 void AddTag(ComboTagTracker& t, uint32_t tag) {
   if (tag + 1 <= 1) return;
   auto* b = reinterpret_cast<uint8_t*>(&t);

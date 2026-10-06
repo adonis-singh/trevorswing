@@ -15,6 +15,7 @@
 
 #include "msm2/wam_user.h"
 #include "oracle.h"
+#include "trap_host.h"
 
 using namespace msm2;
 using namespace msm2::wamuser;
@@ -121,7 +122,7 @@ MSABI uint32_t* s_handleGet(void*, uint32_t* out, uint32_t) {
 }
 MSABI void* s_null() { return nullptr; }
 
-struct Host : WamUserHost {
+struct Host : wamtest::TrapHost {
   float MoverHeight() override { return get<float>(g_mover, 0x6e0); }
   float MoverContactTime() override { return get<float>(g_mover, 0x6dc); }
   Vec3 MoverVelocity() override { return g_vel; }

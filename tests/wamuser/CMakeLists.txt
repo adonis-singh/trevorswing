@@ -9,3 +9,8 @@ target_link_libraries(wamuser_oracle PRIVATE swingoracle)
 add_executable(wamuser_replay user_replay.cpp)
 target_link_libraries(wamuser_replay PRIVATE msm2port tsrec)
 add_test(NAME wamuser_replay COMMAND wamuser_replay ${TS_RECORDINGS_DIR} dev/wamuser-2)
+
+# Oracle: the move start 0xfba4f0, the user update 0xfbade0 with the lock-on update 0xfbbe70, 0xfbbe70 and 0xfba430
+# from Spider-Man2.exe on random states, side effects logged (needs the game files).
+difftest(wamuser_combo_oracle combo_oracle.cpp)
+target_link_libraries(wamuser_combo_oracle PRIVATE swingoracle)
