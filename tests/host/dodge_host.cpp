@@ -9,6 +9,12 @@
 //   dodge_wall_roll: from 30 m with the wall, B 0.5 s in, B in DodgeToWall: an AirDodge away from the wall.
 //   dodge_ground_wall: from 1.5 m with a wall 3 m ahead: B with the stick toward it in JumpLandIdle: TM +0xd8
 //                    0x1105280 over the dodge button's wall probes (targeting block +0x14b60): DodgeToWall.
+//   dodge_ground_wall_roll: dodge_ground_wall with B in DodgeToWall: TM +0xc8 on the ground, HeroStateRoll away
+//                    from the wall, B 22 frames in (dev/air_dodge: JumpLandIdle 904, DodgeToWall 907 30.40 s, B again
+//                    at 31.12 s, Roll 925 31.19 s).
+//   dodge_ground_roll: from 1.5 m, no wall: B with the stick neutral in JumpLandIdle: HeroStateRoll (type 1) along
+//                    the hero's facing, at least 1 m.
+//   dodge_ground_roll_dir: the same with the stick forward: HeroStateRoll along the stick.
 // Checked: the states in order, no host query throws, the JumpDodge and the second AirDodge moving at least 1 m off the
 // wall.
 // Usage: dodge_host <high_swings.tst> <data/anim/graph>
@@ -39,10 +45,11 @@ const Mat4 kCamera = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 2, -4, 1}}}
   std::abort();
 }
 
-// press: the frame B goes down in the air (-1 none). onWall: A (wall jump) or B (roll) in DodgeToWall, 0 nothing.
-// onLand: B with the stick forward 2 frames into the first landing state.
-void scenario(const char* name, float height, int press, const std::vector<Plane>& extra, uint32_t onWall, bool onLand,
-              const std::vector<std::string>& expect, const char* tuning, const char* graph) {
+// press: the frame B goes down in the air (-1 none). onWall: A (wall jump) or B (roll) in DodgeToWall from its frame
+// wallAt, 0 nothing.
+// onLand: B 2 frames into the first landing state with the stick forward (1) or neutral (2), 0 nothing.
+void scenario(const char* name, float height, int press, const std::vector<Plane>& extra, uint32_t onWall, int onLand,
+              const std::vector<std::string>& expect, const char* tuning, const char* graph, int wallAt = 6) {
   Planes world;
   for (const Plane& p : extra) world.planes.push_back(p);
   GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
@@ -57,12 +64,14 @@ void scenario(const char* name, float height, int press, const std::vector<Plane
   Vec3 leftAt{};
   bool left = false;
   float offWall = 0.0f;
+  // HeroStateRoll's travel: where it starts, its horizontal (x, z) displacement when it ends.
+  Vec3 rollAt{}, rollMove{};
   for (int f = 0; f < 600 && end < 0; ++f) {
     Pad pad;
     if (press >= 0 && f >= press && f < press + 4) pad.buttons = Pad::B;
     if (onLand && states.size() == 2 && last.rfind("jump_land", 0) == 0 && f - enteredAt >= 2 && f - enteredAt < 6)
-      pad.buttons = Pad::B, pad.ly = 1.0f;
-    if (last == "dodge_to_wall" && f - enteredAt >= 6 && f - enteredAt < 10) pad.buttons = onWall;
+      pad.buttons = Pad::B, pad.ly = onLand == 1 ? 1.0f : 0.0f;
+    if (last == "dodge_to_wall" && f - enteredAt >= wallAt && f - enteredAt < wallAt + 4) pad.buttons = onWall;
     Output out{};
     try {
       out = traversal->step(1.0f / 30.0f, 1.0 / 30.0, pad, observed, world);
@@ -72,6 +81,8 @@ void scenario(const char* name, float height, int press, const std::vector<Plane
     observed = {out.pos, out.vel};
     if (last != out.state) {
       if (last == "dodge_to_wall") left = true, leftAt = out.pos;
+      if (last == "roll") rollMove = {out.pos.x - rollAt.x, 0.0f, out.pos.z - rollAt.z};
+      if (out.state == "roll") rollAt = out.pos;
       last = out.state;
       enteredAt = f;
       states.push_back(last);
@@ -86,6 +97,13 @@ void scenario(const char* name, float height, int press, const std::vector<Plane
   if (onWall && !(offWall > 1.0f)) fail(name, end, "the state after DodgeToWall does not move 1 m off the wall");
   std::printf("%s: %s", name, sequence.c_str());
   if (onWall) std::printf("; %.2f m off the wall in %s", offWall, states[3].c_str());
+  if (onLand == 2 || (onLand == 1 && extra.empty())) {
+    // Neutral: the hero's facing (+z; Peter's DodgeGround NoInputGoesBackward is 0, no dodge hint); forward: the stick.
+    const float along = rollMove.z;
+    if (!(along > 1.0f && std::fabs(rollMove.x) < 0.25f * along))
+      fail(name, end, "the roll moves (" + std::to_string(rollMove.x) + ", " + std::to_string(rollMove.z) + ")");
+    std::printf("; the roll moves (%.2f, %.2f)", rollMove.x, rollMove.z);
+  }
   std::printf("\n");
   std::fflush(stdout);
 }
@@ -99,12 +117,16 @@ int main(int argc, char** argv) {
   }
   ts::set_game_mxcsr();
   const std::vector<Plane> wall{{{0, 0, -1}, -5.0f}};
-  scenario("dodge_air", 30.0f, 15, {}, 0, false, {"fall", "air_dodge", "fall", "jump_land_idle", "idle"}, argv[1], argv[2]);
-  scenario("dodge_wall_jump", 3.0f, 2, wall, Pad::A, false,
+  scenario("dodge_air", 30.0f, 15, {}, 0, 0, {"fall", "air_dodge", "fall", "jump_land_idle", "idle"}, argv[1], argv[2]);
+  scenario("dodge_wall_jump", 3.0f, 2, wall, Pad::A, 0,
            {"fall", "air_dodge", "dodge_to_wall", "jump_dodge", "jump_dodge_land", "idle"}, argv[1], argv[2]);
-  scenario("dodge_wall_roll", 30.0f, 15, wall, Pad::B, false,
+  scenario("dodge_wall_roll", 30.0f, 15, wall, Pad::B, 0,
            {"fall", "air_dodge", "dodge_to_wall", "air_dodge", "fall", "jump_land_idle", "idle"}, argv[1], argv[2]);
-  scenario("dodge_ground_wall", 1.5f, -1, {{{0, 0, -1}, -3.0f}}, 0, true, {"fall", "jump_land_idle", "dodge_to_wall", "fall", "jump_land_idle", "idle"},
+  scenario("dodge_ground_wall", 1.5f, -1, {{{0, 0, -1}, -3.0f}}, 0, 1, {"fall", "jump_land_idle", "dodge_to_wall", "fall", "jump_land_idle", "idle"},
            argv[1], argv[2]);
+  scenario("dodge_ground_wall_roll", 1.5f, -1, {{{0, 0, -1}, -3.0f}}, Pad::B, 1, {"fall", "jump_land_idle", "dodge_to_wall", "roll", "idle"},
+           argv[1], argv[2], 22);
+  scenario("dodge_ground_roll", 1.5f, -1, {}, 0, 2, {"fall", "jump_land_idle", "roll", "idle"}, argv[1], argv[2]);
+  scenario("dodge_ground_roll_dir", 1.5f, -1, {}, 0, 1, {"fall", "jump_land_idle", "roll", "idle"}, argv[1], argv[2]);
   return 0;
 }

@@ -17,7 +17,9 @@
 // Idle with its overrides (state_aim_mode_idle.h): its frame is the check, the graph advance, its processor batch's
 // graph rate and Idle's phase B (its first driver batch builds no message).
 // HeroStateMeleeLandIdle is JumpLandIdle with its overrides and HeroStateMeleeLand JumpLand with its overrides
-// (state_melee_land.h), framed as those.
+// (state_melee_land.h), framed as those. HeroStateRoll (state_roll.h), the ground dodge roll TM +0xc8 requests, runs
+// its processor and HeroStateRollLocal: CheckTransitions, the graph advance, the processor's batches (the recovery
+// clip, the clip rate), the driver's (the motion message, the action message).
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
 #include <cstdint>
@@ -30,6 +32,7 @@
 #include "msm2/state_jump_dodge_land.h"
 #include "msm2/state_jump_land_idle.h"
 #include "msm2/state_melee_land.h"
+#include "msm2/state_roll.h"
 #include "msm2/state_run_request.h"
 #include "msm2/state_anim_motion.h"
 #include "msm2/tracker.h"
@@ -92,8 +95,21 @@ public:
     virtual void dodgeContinue() = 0;
     // 0xf0cb30 on the hero's DropoffHunter (JumpDodgeLand's motion).
     virtual void dropoffDirection(const Vec3& v) = 0;
-    // TM +0xc8 0x11048d0(t, 0, 0): the dodge roll.
+    // TM +0xc8 0x11048d0(t, 0, 0): the dodge roll. A HeroStateRoll request comes back through HostGround::request.
     virtual bool roll(float t) = 0;
+    // TM +0xe0 TransitionJump(window, dir, 0, flags, data, null, -1.0, -1): HeroStateRoll's jump (and its air exit).
+    virtual bool dodgeJump(float window, const Vec3* dir, uint32_t flags, const msm2::state::SwingJumpData* data) = 0;
+    // HeroDodgeManager [cache+0x168]: Start 0x1088d40(mgr, type, 0, &dir, 1), the counter record 0x1087740 +0x88 bit 3,
+    // the hint 0x108a800 and its clear 0x1085cb0 (HeroStateRoll).
+    virtual void dodgeStart(int32_t type, const Vec3& dir) = 0;
+    virtual bool dodgeCounterRecord(uint32_t target) = 0;
+    virtual void dodgeHint(const Vec3& dir) = 0;
+    virtual void dodgeHintClear() = 0;
+    // The hero's DropoffHunter [cache+0xe8] +0x490 = dir, +0x49c = 1 (HeroStateRoll); 0x11396f0 clears +0x49c at the
+    // next state change.
+    virtual void dropoffOverride(const Vec3& dir) = 0;
+    // PredictTrajectory 0x1455380 on a state's result block (HeroStateRoll's +0x110).
+    virtual bool predict(msm2::predict::TrajectoryResult& r, const msm2::predict::PredictArgs& a) = 0;
     // TM vf102 0x1114d00(0): the free-run launch off the ground.
     virtual bool freeRun() = 0;
     // 0x28d4560, the graph advance: after CheckTransitions and OnEnter, before the batches.
@@ -108,7 +124,7 @@ class HostGround {
 public:
     enum class State {
         None, Idle, Run, JumpLandIdle, JumpLand, IdleChargeJump, RollLand, AimModeIdle, MeleeLand, MeleeLandIdle,
-        JumpDodgeLand
+        JumpDodgeLand, Roll
     };
 
     // rng: the state of Xorshift128 0x307ec20 (image 0xc149df8). The stance tags come from run's tuning (gaitEnum).
@@ -131,6 +147,7 @@ public:
     void request(const msm2::state::MeleeLandData& data);
     void request(const msm2::state::MeleeLandIdleData& data);
     void request(const msm2::state::JumpDodgeLandRequest& data);  // HeroStateJumpDodgeLand 0xb2465b0 (JumpDodge vf28)
+    void request(const msm2::state::RollRequest& data);           // HeroStateRoll 0xb248220 (TM +0xc8 TransitionRoll)
     void enterRequested(const GroundFrame& f, GroundHost& h);
     // One frame of the active state. false: it was left through `h` and nothing else of it ran.
     bool frame(const GroundFrame& f, GroundHost& h);

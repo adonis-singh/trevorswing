@@ -19,6 +19,7 @@
 #include "msm2/state_aim_mode_idle.h"
 #include "msm2/state_idle_charge_jump.h"
 #include "msm2/state_run_request.h"
+#include "msm2/transition_window_air.h"
 #include "ported.h"
 #include "run.h"
 
@@ -49,6 +50,7 @@ constexpr float kFidgetData[6] = {0.0f, 0.0f, 3.0f, 8.0f, 10.0f, 18.0f};
 constexpr float kTmMinTime = FloatFromBits(0x3ecccccd);  // .data 0x99e7ab4 (0.4), JumpDodgeLand's batch A
 
 [[noreturn]] void unhosted(const char* what) { throw std::logic_error(std::string("HostGround: ") + what); }
+Vec3 xyz(const msm2::Vec4& v) { return {v.x, v.y, v.z}; }
 
 }  // namespace
 
@@ -87,6 +89,11 @@ struct HostGround::Impl {
         const ag::Instance* in;
     };
     std::map<uint32_t, RollClip> rollClips;
+    // HeroStateRoll's processor and driver; the clip its driver's config reads (EntityConfig_Begin).
+    st::RollProc rollP{};
+    st::RollDriver rollDr{};
+    const ag::Instance* rollConfig = nullptr;
+    bool falling = false;  // a TM +0xb0 TransitionFall of this frame was taken (HeroStateRoll's OnExit reads it)
     uint32_t flags = 0;  // [cache+0xa8]: landing sets/clears flag 0x40, queries 0x100
     int32_t combatMode = 3;  // inactive combat component +0x878; no hosted combat action reads it yet
     double drvEnter = 0, procEnter = 0;  // State +0xe0 of the driver and of the processor
@@ -103,7 +110,8 @@ struct HostGround::Impl {
     std::unordered_map<uint32_t, Clip> probes;
     // The ground state a TM request of this frame chose, entered once the current state's OnExits ran.
     std::variant<std::monostate, st::IdleData, st::RunEnterData, st::JumpLandData, st::JumpLandIdleData,
-                 st::AnimMotionData, st::MeleeLandData, st::MeleeLandIdleData, st::JumpDodgeLandRequest>
+                 st::AnimMotionData, st::MeleeLandData, st::MeleeLandIdleData, st::JumpDodgeLandRequest,
+                 st::RollRequest>
         next;
     uint32_t nextIdleClass = st::kIdleClass;
 
@@ -124,6 +132,28 @@ struct HostGround::Impl {
                 f->aimType};
     }
     const ag::Instance& probe(uint32_t h) const { return *probes.at(h).in; }
+    // An opaque clip image standing for a graph instance (hash +0, length +0x400), kept in rollClips by its handle.
+    const uint8_t* clipImage(const ag::Instance& in) {
+        RollClip& c = rollClips[in.handle];
+        const uint32_t hash = in.cls->hash();
+        std::memcpy(c.image, &hash, 4);
+        std::memcpy(c.image + 0x400, &in.duration, 4);
+        c.in = &in;
+        return c.image;
+    }
+    const ag::Instance& clipInstance(const uint8_t* clip) const {
+        for (const auto& [h, value] : rollClips)
+            if (clip == value.image) return *value.in;
+        unhosted("clip not in registry");
+    }
+    // 0x3256ed0(actor, hash, 0): layer 0's first event of the type, -1 without.
+    float actorValue(uint32_t hash) const {
+        const ag::Instance* c = graph.Current(0);
+        if (!c) return -1.0f;
+        const auto e = graph.FirstEvent(*c, hash);
+        return e ? e->time : -1.0f;
+    }
+    bool fall(const Vec3& vel, bool force) { return falling = h->fall(vel, force, false); }
     bool landIdle() const { return state == State::JumpLandIdle || state == State::MeleeLandIdle; }
 
     struct Requests;
@@ -143,6 +173,9 @@ struct HostGround::Impl {
     struct DodgeLandProcEnv;
     struct DodgeLandDriverEnv;
     struct DodgeLandFrameEnv;
+    struct DodgeRollProcEnv;
+    struct DodgeRollAir;
+    struct DodgeRollEnv;
 
     void idleEnter(const st::IdleData& data, uint32_t cls);
     void idleExit();
@@ -158,6 +191,9 @@ struct HostGround::Impl {
     void rollExit();
     void rollUpdate();
     void rollEvents();
+    void dodgeRollEnter(const st::RollRequest& r);
+    void dodgeRollUpdate();
+    void dodgeRollExit();
     bool enterNext();
 };
 
@@ -752,7 +788,7 @@ struct HostGround::Impl::LandTransitions final : st::AnimTransitionEnv {
     void TmStamp() override { st::TmSet<float>(m.tm(), 0xb60, m.now()); }
     bool Death() override { return false; }
     bool Swim() override { return false; }
-    bool Fall(const Vec3& vel, bool force) override { return m.h->fall(vel, force, false); }
+    bool Fall(const Vec3& vel, bool force) override { return m.fall(vel, force); }
     bool Parry(bool) override { return false; }
     bool Tm1c0() override { return false; }
     bool Tm688() override { return false; }
@@ -1039,19 +1075,8 @@ struct HostGround::Impl::RollEnv final : st::AnimMotionEnv, st::AnimMotionFrameE
     Impl& m;
     Requests& req;
     RollEnv(Impl& i, Requests& r) : m(i), req(r) {}
-    st::Clip clip(const ag::Instance* in) {
-        if (!in) return nullptr;
-        auto& c = m.rollClips[in->handle];
-        const uint32_t hash = in->cls->hash();
-        std::memcpy(c.image, &hash, 4);
-        std::memcpy(c.image + 0x400, &in->duration, 4);
-        c.in = in;
-        return c.image;
-    }
-    const ag::Instance& instance(st::Clip c) const {
-        for (const auto& [h, value] : m.rollClips) if (c == value.image) return *value.in;
-        unhosted("RollLand clip not in registry");
-    }
+    st::Clip clip(const ag::Instance* in) { return in ? m.clipImage(*in) : nullptr; }
+    const ag::Instance& instance(st::Clip c) const { return m.clipInstance(c); }
     void BaseOnEnter() override { m.drvEnter = m.f->now; m.msgTime = -1.0f; }
     uint64_t Tag(const char* name) override {
         // 3505f00 returns a descriptor; only message identity is read by this host.
@@ -1147,6 +1172,389 @@ struct HostGround::Impl::RollEnv final : st::AnimMotionEnv, st::AnimMotionFrameE
     void UpdateTime() override {} // replication message has no local processor inputs
     void SendUpdate() override { m.msgTime = m.now(); }
 };
+
+// HeroStateRoll (processor 0xb248220, driver 0xb248520; msm2/state_roll.h), requested by TM +0xc8 TransitionRoll.
+// The host has no targets (request +0x24 is 0), no moving platforms (+0x11 / +0x19 are 0), no combat, weapon, lock-on,
+// look or camera-group components, no invulnerability component and no hero IK: MSM2 answers without them; a target
+// or platform fails fast.
+namespace {
+// The request's platform handle (+0x11, 8 bytes): 0x34d2c40 is false on the empty handle.
+bool PlatformLive(const uint8_t* h) {
+    for (int i = 0; i < 8; i++)
+        if (h[i]) unhosted("roll: a platform handle");
+    return false;
+}
+}  // namespace
+
+struct HostGround::Impl::DodgeRollProcEnv final : st::RollProcCalls {
+    Impl& m;
+    explicit DodgeRollProcEnv(Impl& i) : m(i) {}
+    // vf10
+    void InitProcessor() override { m.procFlags = 0; }
+    void MacroSet(uint32_t bits) override { m.flags |= bits; }
+    void ProcFlags(uint32_t bits) override { m.procFlags |= bits; }
+    void ActorFlagSet() override {}  // 0xf19fa0(actor, 1): the damage component's flag, no damage on the host
+    void MoverRollSet() override { m.mv().flags2 |= 0x80000; }
+    void FxStart() override {}       // HeroAnimWebFXFireEvent +0x3b8: its listener is a target's hit reaction
+    // OnEnter
+    void StateOnEnter() override { m.procEnter = m.f->now; }
+    const st::DodgeGroundEntry& GroundEntry(int32_t type) override { return m.anim.heroDodgeConfig().groundEntry(type); }
+    void GraphRestart() override { m.graph.Restart(0); }
+    void SetGraphVar(uint32_t name, uint32_t value) override { m.graph.SetTag(name, value); }
+    const msm2::mover::MoverStandard& Mover() override { return m.mv(); }
+    bool HandleLive(const uint8_t* h) override { return PlatformLive(h); }
+    uint32_t HandleId(const uint8_t*) override { unhosted("roll: a platform handle"); }
+    Vec3 DirToWorld(const Vec3& dir, uint32_t entity) override {
+        if (entity) unhosted("roll: a platform's frame");
+        return dir;  // 0x35365e0 without an entity
+    }
+    void RollEffect(const msm2::Mat3&) override {}  // 0x2a3eea0 event 0xaf820ebb: no hosted receiver
+    bool HasCacheB8() override { return false; }     // no combat component [cache+0xb8]
+    void CacheB8() override { unhosted("roll: [cache+0xb8]"); }
+    const void* Entity(uint32_t id) override {
+        if (id) unhosted("roll: a target");
+        return nullptr;  // 0x28a8970 of the empty id
+    }
+    Vec3 Forward() override { return xyz(m.hm.actor.r[2]); }
+    Vec3 Position() override { return xyz(m.hm.actor.r[3]); }
+    Vec3 EntityPos(const void*) override { unhosted("roll: a target"); }
+    uint32_t GraphRequest(uint32_t anim) override { return m.graph.Request(anim, -1.0f); }
+    float ActorValue(uint32_t hash) override { return m.actorValue(hash); }
+    void SetRate(float rate) override { m.graph.SetRate(rate, 0); }
+    void ClipStarted(uint32_t) override {}  // 0x3b5fd0: the actor's 0xad68900 pose info, not hosted (JumpDodgeLand's)
+    void SetClipTime(float t) override { m.graph.SetLayerTime(0, t); }
+    uint64_t Group() override { return 0; }  // no look component [cache+0x110] (the AirDodge's Group)
+    uint32_t GraphTag(uint32_t) override { unhosted("roll: the camera group"); }
+    void GroupSet(uint64_t, uint32_t) override { unhosted("roll: the camera group"); }
+    void GroupTransition(uint64_t, uint32_t) override { unhosted("roll: the camera group"); }
+    bool CounterRecord(uint32_t target) override { return m.h->dodgeCounterRecord(target); }
+    void DodgeStart(int32_t type, uint32_t target, const Vec3& dir) override {
+        if (target) unhosted("roll: a target");
+        m.h->dodgeStart(type, dir);
+    }
+    void BlockComponent() override {}  // the actor's 0xb21c650 component: not on the host's hero
+    void MoverLimits(float a, float b, float c) override { m.mv().facingRates = {a, b, c}; }  // 0x3514e50
+    uint32_t Invulnerability(float, float, float) override { return 0; }  // 0xbdd8d0: no damage component
+    bool ClipFx(uint8_t*) override { unhosted("roll: a target's WebFX"); }
+    void MoverManagerF30() override {}  // HeroMoverManager [cache+0xf0] +0xf30: no hosted reader
+    bool HasCacheD0() override { return false; }  // no weapon component [cache+0xd0]
+    void CacheD0() override { unhosted("roll: [cache+0xd0]"); }
+    void ListenFx() override {}  // RollProcFxEvent: the WebFX event comes from a target's hit only
+    // OnExit
+    void BaseOnExit() override {}
+    void FxStop() override {}
+    bool HasGraph() override { return true; }
+    void ActorFlagClear() override {}
+    bool HasMacro() override { return true; }
+    void MacroClear(uint32_t bits) override { m.flags &= ~bits; }
+    bool HasMover() override { return true; }
+    void MoverRollClear() override { m.mv().flags2 &= ~0x80000u; }
+    void CollisionScaleClear() override {}  // 0x351fc80 / 0x351fd90: the CVC collision scale, not hosted
+    void CollisionScaleReset() override {}
+    void Release(uint32_t h) override {
+        if (h) unhosted("roll: an invulnerability handle");
+    }
+    bool HasDodgeManager() override { return true; }
+    void DodgeContinue() override { m.h->dodgeContinue(); }
+    bool HasIk() override { return false; }  // STAND-IN: leg IK [cache+0x318] not hosted (Idle's)
+    void IkPelvis(bool) override { unhosted("leg IK"); }
+    void IkChainOff(uint32_t) override { unhosted("leg IK"); }
+    void IkChainSet(uint32_t) override { unhosted("leg IK"); }
+    void GroupReset(uint64_t) override { unhosted("roll: the camera group"); }
+    void GroupLeave(uint64_t, uint32_t) override { unhosted("roll: the camera group"); }
+    void Event(uint32_t) override {}  // 0x9cb6188b: no hosted receiver
+    bool MessageField(uint32_t hash, void* dst, uint32_t size) override {
+        const auto it = m.msg.find(hash);
+        if (it == m.msg.end()) return false;
+        if (it->second.size() != size) unhosted("message member read at another size");
+        std::memcpy(dst, it->second.data(), size);
+        return true;
+    }
+    void MessageBase(bool turn) override {
+        ProcEnv p(m);
+        p.MessageBase(turn ? 1 : 0);
+    }
+    void HeroMessage() override {}  // 0x119e3d0: HeroStateBase's message fields, none in the roll's messages
+    // recovery
+    bool NearEnd(float window) override { return m.graph.NearEnd(window, 0); }
+    // motion
+    float GraphTime() override { return m.graph.LayerTime(0); }
+    Vec3 MoverVelocity() override { return st::MoverVelocity(m.smv(), true); }
+    void Predict(msm2::predict::TrajectoryResult& r, const Vec3& pos, const Vec3& vel, float accel) override {
+        m.h->predict(r, {pos, vel, accel, FloatFromBits(0x7149f2ca), 0.3f, nullptr, 0.0f, 1});
+    }
+    uint32_t GraphVar(uint32_t name) override { return m.graph.Tag(name); }
+    float TimeInPhase() override { return m.graph.LayerTime(0); }
+    // hit reaction (a target's)
+    const void* CounterOwner(const void*) override { unhosted("roll: a target"); }
+    bool CounterHit(const void*) override { unhosted("roll: a target"); }
+    bool Staggered(const void*) override { unhosted("roll: a target"); }
+    void* Melee() override { unhosted("roll: a target"); }
+    void MeleeHit(void*, const void*, uint8_t) override { unhosted("roll: a target"); }
+    void MeleeReact(void*, uint8_t, const void*, uint32_t, uint32_t) override { unhosted("roll: a target"); }
+};
+
+// 0x119fb80, the roll's exits off the ground (mover +0x6dc < 0).
+struct HostGround::Impl::DodgeRollAir final : st::AirTransitionEnv {
+    Impl& m;
+    Requests& req;
+    DodgeRollAir(Impl& i, Requests& r) : m(i), req(r) {}
+    float TimeInPhase() override { return m.graph.LayerTime(0); }
+    bool LayerEnded() override { return !m.graph.Current(0) || m.graph.NearEnd(0.0f, 0); }
+    bool ModeB() override { return false; }
+    bool CombatActive() override { return false; }  // no lock-on [cache+0x208]
+    bool CombatQuery(float*) override { unhosted("roll: the combat query"); }
+    void AttackStart() override { unhosted("roll: the combat query"); }
+    int32_t CombatKind() override { unhosted("roll: the combat query"); }
+    Vec3 MoverVelocity() override { return st::MoverVelocity(m.smv(), true); }
+    float MoverF6dc() override { return m.mv().contactTime; }
+    uint32_t AnimTag(uint32_t key) override { return m.graph.Tag(key); }
+    bool ActorForward(Vec3* row2, float* scale) override {
+        *row2 = xyz(m.hm.actor.r[2]);
+        *scale = 1.0f;
+        return true;
+    }
+    const uint32_t* AnimOverrideKey() override { unhosted("roll: an anim override key (q +0x25 bit 0)"); }
+    void TmStamp() override { st::TmSet<float>(m.tm(), 0xb60, m.now()); }
+    bool Swim() override { return false; }
+    bool Tm1c0() override { return false; }
+    bool Parry(bool) override { return false; }
+    bool Roll(float window, uint32_t flags) override {
+        if (flags) unhosted("roll: TM +0xc8 with flags");
+        return m.h->roll(window);
+    }
+    bool Melee() override { unhosted("roll: TM +0x168 after a combat hit"); }
+    bool Tm1f8() override { return false; }
+    bool Tm688() override { return false; }
+    bool Tm98() override { return false; }
+    bool Tm170(float) override { return false; }  // STAND-IN: the air melee windup is not hosted from a ground state
+    bool WebLineFire() override { return false; }
+    bool Tm4b0() override { return false; }
+    bool Tm140() override { return false; }
+    bool WebYank() override { return false; }
+    bool WebZip(uint32_t f04) override {
+        if (f04) unhosted("roll: TM +0x3e0 with +0x04");
+        return m.h->webZip(0x20);
+    }
+    bool Jump(float window, const st::SwingJumpData& d) override { return m.h->dodgeJump(window, nullptr, 0x800, &d); }
+    bool Perch() override { return m.h->perchForce(); }
+    bool Swing(const st::SwingRequest&) override { return false; }  // STAND-IN: TransitionSwing from a ground state
+    bool Fall(const Vec3& vel, bool force, const st::FallRequest* q) override {
+        if (q) unhosted("roll: a fall request with an anim key");
+        return m.fall(vel, force);
+    }
+    bool Idle() override {
+        return req.idle({true, false, false, false, 0xffffffff, nullptr, 1.0f, false, false, false, false, 0.0f, false});
+    }
+};
+
+struct HostGround::Impl::DodgeRollEnv final : st::RollDriverCalls {
+    Impl& m;
+    Requests& req;
+    DodgeRollEnv(Impl& i, Requests& r) : m(i), req(r) {}
+    // OnEnter
+    void BaseOnEnter() override {
+        m.drvEnter = m.f->now;
+        m.msgTime = -1.0f;
+    }
+    bool HandleLive(const uint8_t* h) override { return PlatformLive(h); }
+    uint32_t HandleId(const uint8_t*) override { unhosted("roll: a platform handle"); }
+    Vec3 DirToWorld(const Vec3& dir, uint32_t entity) override {
+        if (entity) unhosted("roll: a platform's frame");
+        return dir;
+    }
+    bool ModeB() override { return false; }  // mode 3 at 0xb220430 is outside the host's Peter/Miles modes
+    const st::DodgeGroundEntry& GroundEntry(int32_t type) override { return m.anim.heroDodgeConfig().groundEntry(type); }
+    const void* Entity(uint32_t id) override {
+        if (id) unhosted("roll: a target");
+        return nullptr;
+    }
+    Vec3 Forward() override { return xyz(m.hm.actor.r[2]); }
+    Vec3 Position() override { return xyz(m.hm.actor.r[3]); }
+    Vec3 EntityPos(const void*) override { unhosted("roll: a target"); }
+    // 0x3505f00 returns a descriptor; only the message identity is read on the host.
+    uint64_t Tag(const char* name) override {
+        if (!std::strcmp(name, "HeroStateRollUpdate")) return 1;
+        if (!std::strcmp(name, "HeroStateRollAction")) return 2;
+        unhosted("roll: message type");
+    }
+    void CameraModes() override { m.h->cameraTargetMode(1, 2); }
+    bool HasInterpolator() override { return true; }
+    void InterpolatorDir(const Vec3& dir) override { m.h->dropoffOverride(dir); }
+    void Cache1e8Enter() override {}  // [cache+0x1e8] the combat targeting: not on the host's hero
+    Vec3 ActorPosition() override { return xyz(m.hm.actor.r[3]); }
+    void Cache1e8Position(const Vec3&) override {}
+    void Cache208Enter() override {}  // [cache+0x208] lock-on with target 0 (MeleeLandIdle's LockOnSet)
+    const void* CounterOwner(const void*) override { unhosted("roll: a target"); }
+    void Lock(const void*) override { unhosted("roll: a target"); }
+    void Track(uint32_t) override { unhosted("roll: a target"); }
+    void Notify(uint32_t) override { unhosted("roll: a target"); }
+    void DodgeHint(const Vec3& dir) override { m.h->dodgeHint(dir); }
+    // CheckTransitions
+    float GraphTime() override { return m.graph.LayerTime(0); }
+    bool GraphA0() override { return m.graph.Current(0) != nullptr; }
+    bool GraphA8() override { return m.graph.NearEnd(0.0f, 0); }
+    const msm2::mover::MoverStandard& Mover() override { return m.mv(); }
+    const st::RollProc& Proc() override { return m.rollP; }
+    float GraphRate() override {
+        const ag::Instance* c = m.graph.Current(0);
+        if (!c) unhosted("roll: the graph rate without a clip");
+        return c->rate;
+    }
+    bool Tm660() override { return false; }  // 0x1138830: no TM +0x660 component on the host
+    bool TmVf15() override { unhosted("roll: TM vf+0x78"); }
+    bool Parry() override { return false; }
+    bool Roll(uint32_t flags) override {
+        if (flags) unhosted("roll: TM +0xc8 with flags (a drop edge)");
+        return m.h->roll(0.2f);
+    }
+    float TimeInState() override { return float(m.f->now - m.drvEnter); }
+    bool JumpPressed(float window) override { return m.f->input->pressed(0xd69724b0, window); }
+    bool Jump(const Vec3& dir) override { return m.h->dodgeJump(0.2f, &dir, 1, nullptr); }
+    void JumpConsume() override { m.f->input->consume(0xd69724b0, 0.0f, 0, false); }
+    bool GroundJump() override { return m.h->groundJump(0, 0x22, 0.2f); }
+    bool HasGraph() override { return true; }
+    bool HasCombat() override { return false; }  // no combat component [cache+0xd8]
+    bool Q115dfb0() override { unhosted("roll: [cache+0xd8]"); }
+    bool Q115c720() override { unhosted("roll: [cache+0xd8]"); }
+    bool Q115dd50() override { unhosted("roll: [cache+0xd8]"); }
+    bool Alerted() override { return m.f->aimType != 0; }  // [cache+0x128] +0x68
+    bool StrafeStand(bool) override { unhosted("roll: TM +0x6f0 without combat"); }
+    bool AnimTransition(const st::TransitionWindow& w, uint32_t allow, const st::AnimTransitionRequest& q) override {
+        if (m.mv().contactTime < 0.0f) {
+            DodgeRollAir env(m, req);
+            return st::AirTransition(w, allow, &q, 0.2f, env);
+        }
+        LandTransitions env(m, req);
+        return st::AnimTransition(w, allow, &q, 0.2f, m.tm().f7c4, env);
+    }
+    // OnExit
+    void BaseLocalOnExit() override {}  // 0x119f330: the driver's +0x138 bits, never set by the roll
+    bool HasCamera() override { return true; }
+    void CameraRelease() override { m.h->cameraTargetMode(0, 0); }  // 0x1060870(cam, 1, 0, 0)
+    bool HasCache1e8() override { return false; }
+    void Cache1e8Exit() override { unhosted("roll: [cache+0x1e8]"); }
+    bool HasCache208() override { return false; }
+    void Cache208Exit() override { unhosted("roll: [cache+0x208]"); }
+    bool HasTrack() override { return false; }  // [cache+0x118] AimAngleGenerator: its target tracking is idle
+    void TrackEnd() override { unhosted("roll: [cache+0x118] target tracking"); }
+    bool HasDodgeManager() override { return true; }
+    void DodgeHintClear() override { m.h->dodgeHintClear(); }
+    bool HasLock() override { return false; }  // no lock component [cache+0x1a8]
+    uint32_t LockedTarget() override { unhosted("roll: [cache+0x1a8]"); }
+    float LockTime() override { unhosted("roll: [cache+0x1a8]"); }
+    void LockSet(float) override { unhosted("roll: [cache+0x1a8]"); }
+    void LockClear(uint32_t) override { unhosted("roll: [cache+0x1a8]"); }
+    void GraphStop() override { m.graph.SetRate(0.0f, 0); }
+    void Cache300(uint32_t, float) override {}  // [cache+0x300] the combat notifier: no hosted receiver
+    // motion
+    void TmMinTime(float t) override { st::TmSet<float>(m.tm(), 0x9c, 0.2f > t ? 0.2f : t); }  // 0x113a470
+    uint32_t ClipHandle() override {
+        const ag::Instance* c = m.graph.Current(0);
+        if (!c) return 0;
+        m.clipImage(*c);
+        return c->handle;
+    }
+    const uint8_t* Lookup(uint32_t h) override {
+        const auto it = m.rollClips.find(h);
+        return it == m.rollClips.end() ? nullptr : it->second.image;
+    }
+    void ConfigBegin(const uint8_t* clip) override { m.rollConfig = &m.clipInstance(clip); }
+    float ConfigFloat(uint32_t key) override {
+        const auto e = m.graph.FirstEvent(*m.rollConfig, key);
+        return e ? e->time : -1.0f;
+    }
+    Vec3 RootDelta(float t0, float t1) override {
+        const ag::Instance* c = m.graph.Current(0);
+        if (!c) unhosted("roll: root motion without a clip");
+        return m.anim.rootMotion(*c, t0, t1).t;
+    }
+    Vec3 RootTotal() override {
+        const ag::Instance* c = m.graph.Current(0);
+        if (!c) unhosted("roll: root motion without a clip");
+        return m.anim.rootMotion(*c, 0.0f, c->duration).t;
+    }
+    float ActorValue(uint32_t hash) override { return m.actorValue(hash); }
+    float ClipRange(const uint8_t* clip, uint32_t key) override {
+        const auto e = m.graph.FirstEvent(m.clipInstance(clip), key);
+        return e ? e->time : -1.0f;
+    }
+    void DodgeContinue() override { m.h->dodgeContinue(); }
+    // 0x2daf300(.data 0x9f97420, 10): read only to gate Cache300, which has no receiver on the host.
+    float DebugValue(uint32_t) override { return 0.0f; }
+    msm2::Quat MoverTurn() override { return msm2::mover::RiderRotation(m.mv(), m.hm); }
+    void TrackFacing(Vec3*, Vec3*) override {}  // 0xf31e30: false in free roam (run.cpp's), the vectors unchanged
+    Vec3 FrameRootMove() override { return Layer0FrameRoot(m.anim, m.graph).t; }  // graph +0x54c
+    const Mat4* ActorMatrix() override { return &m.hm.actor; }
+    void RequestFacing(Vec3* facing, const msm2::wallrun::FacingRequest& r) override {
+        msm2host::GraphFacing w{m.anim, m.graph, m.hm.actor, m.f->dt};
+        msm2::anim::RequestFacing(r, facing, w);
+    }
+    void DropoffDirection(const Vec3& disp) override { m.h->dropoffDirection(disp); }  // 0xf0cb50 is 0xf0cb30
+    bool DropEdge() override {
+        float dist, height;
+        return msm2::dropoff::drop_edge(*m.f->dropoff, xyz(m.hm.actor.r[3]), 1.0f, 4.0f, &dist, &height);
+    }
+    void MessageBegin(uint64_t) override { m.msg.clear(); }
+    void MessageSet(uint32_t hash, const void* v, uint32_t size) override {
+        const uint8_t* b = static_cast<const uint8_t*>(v);
+        m.msg[hash].assign(b, b + size);
+    }
+    void SendMessageA() override {
+        m.msgTime = m.now();
+        DodgeRollProcEnv p(m);
+        st::RollProcMessage(p);  // processor vf15 0x12fac50
+    }
+    void UpdateDirection() override {}  // network replication only
+    float TimeSinceMessage() override { return m.msgTime == -1.0f ? 1e6f : float(m.f->now - double(m.msgTime)); }
+    void SendUpdate() override { m.msgTime = m.now(); }
+    // action batch
+    void AimUpdate() override { m.f->aim->update({m.f->dt, m.hm.actor, m.f->camera, m.f->input, m.f->inputHost}); }
+    float AimYaw() override { return m.f->aim->yaw(); }
+    float AimPitch() override { return m.f->aim->pitch(); }
+    bool HasCache348() override { return false; }  // no [cache+0x348] on the host
+    bool TransitionLocked() override { unhosted("roll: [cache+0x348]"); }
+    bool WeaponActive() override { unhosted("roll: [cache+0x348]"); }
+    void Cache348(bool, bool, bool) override { unhosted("roll: [cache+0x348]"); }
+    bool AlertedUnchecked() override { return m.f->aimType != 0; }
+};
+
+void HostGround::Impl::dodgeRollEnter(const st::RollRequest& r) {
+    state = State::Roll;
+    rollP = {};
+    rollDr = {};
+    rollClips.clear();
+    rollConfig = nullptr;
+    Requests rq(*this);
+    DodgeRollEnv env(*this, rq);
+    DodgeRollProcEnv proc(*this);
+    st::RollProcReset(rollP, proc);
+    st::RollOnEnter(rollDr, r, env);  // the driver's OnEnter, then the processor's (Idle's order)
+    st::RollProcOnEnter(rollP, r, proc);
+    dodgeRollUpdate();
+}
+
+// The graph advance, the processor's batches (ClassInfo +0x00 the recovery clip, +0x18 the motion), the driver's
+// (+0x00 the motion and its message, +0x18 the action message).
+void HostGround::Impl::dodgeRollUpdate() {
+    Requests rq(*this);
+    DodgeRollEnv env(*this, rq);
+    DodgeRollProcEnv proc(*this);
+    h->animAdvance();
+    st::RollProcRecovery(rollP, proc);
+    st::RollProcMotion(rollP, proc);
+    st::RollMotion(rollDr, f->dt, env);
+    st::RollAction(rollDr, env);
+}
+
+void HostGround::Impl::dodgeRollExit() {
+    Requests rq(*this);
+    DodgeRollEnv env(*this, rq);
+    DodgeRollProcEnv proc(*this);
+    st::RollOnExit(rollDr, falling, env);
+    st::RollProcOnExit(rollP, proc);
+    state = State::None;
+}
 
 // Run's exits: Idle and the blocked stop stay on the ground, the rest go to the host.
 struct HostGround::Impl::RunExits final : RunHost {
@@ -1413,6 +1821,10 @@ bool HostGround::Impl::enterNext() {
         dodgeLandEnter(*dodgeLand);
         return true;
     }
+    if (const auto* roll = std::get_if<st::RollRequest>(&n)) {
+        dodgeRollEnter(*roll);
+        return true;
+    }
     Requests rq(*this);
     RunExits rx(*this, rq);
     const RunFrame rf = runFrame();
@@ -1473,6 +1885,7 @@ void HostGround::request(const st::AnimMotionData& data) { m_->next = data; }
 void HostGround::request(const st::MeleeLandData& data) { m_->next = data; }
 void HostGround::request(const st::MeleeLandIdleData& data) { m_->next = data; }
 void HostGround::request(const st::JumpDodgeLandRequest& data) { m_->next = data; }
+void HostGround::request(const st::RollRequest& data) { m_->next = data; }
 
 void HostGround::enterRequested(const GroundFrame& f, GroundHost& h) {
     Impl& m = *m_;
@@ -1486,7 +1899,18 @@ bool HostGround::frame(const GroundFrame& f, GroundHost& h) {
     m.f = &f;
     m.h = &h;
     m.next = {};
+    m.falling = false;
     switch (m.state) {
+        case State::Roll: {
+            Impl::Requests rq(m);
+            Impl::DodgeRollEnv env(m, rq);
+            if (st::RollCheckTransitions(m.rollDr, env)) {  // vf12 0x12fcf70
+                m.dodgeRollExit();
+                return m.enterNext();
+            }
+            m.dodgeRollUpdate();
+            return true;
+        }
         case State::RollLand: {
             m.rollEvents();
             Impl::Requests rq(m); Impl::RollEnv env(m, rq);

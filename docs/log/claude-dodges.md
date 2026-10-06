@@ -17,8 +17,8 @@ side-by-sides. Worktree data/worktrees/claude-dodges, scratch data/scratch/claud
   TM +0x158 0x1108580 HeroStateJumpDodge 0x23 (the "wall jump dodge" of dev/peter_wall_dodge_ref).
 - Fall in tracker modes 2/4/5 (dive): vf71 0x12d39a0, the fall action: manager start type 9 and the
   'HeroStateFallAction' push the Fall processor's vf15 0x12d1840 stores (+0x4d9, +0x4dc).
-- Ground B: HeroStateRoll (not hosted: the roll's TransitionRoll declines at its HeroStateRoll request, STAND-IN in
-  dodge.cpp); TM +0xd8 0x1105280 (the ground dodge into a wall) is not hosted.
+- Ground B: HeroStateRoll (hosted in the third pass below; before it the TransitionRoll declined at its request, in
+  dodge.cpp); TM +0xd8 0x1105280 (the ground dodge into a wall) is hosted in the second pass.
 
 ## 2026-10-06 Ported (exe oracles, 0 mismatches)
 
@@ -67,3 +67,26 @@ side-by-sides. Worktree data/worktrees/claude-dodges, scratch data/scratch/claud
 - The spline dodge (HeroStateSplineDodge, TM vf29 0x1105fe0) needs dodge type 0x2b, which DodgeType returns only with
   a tracker target (0xf310a0 and tracker mode not 0/1); TransitionRoll and TransitionJump reach it only then. Targets
   are claude-wam's; not hosted here.
+
+## 2026-10-06 (third pass) JumpDodge 0x23 timing, HeroStateRoll hosted
+
+- JumpDodge 0x23 (the wall grasp's jump dodge) ran 0.87 s on the host against Peter's 1.53 s. dev/peter_wall_dodge_jd
+  (only the jump_dodge spec hooks, full frame rate): MSM2's 0x23 request has vy 11.11, gravity 24.69, processor
+  +0x474 0xc1 (bit 6: the clip fitted to the landing), rise rate 1.087, JumpDodge 238 -> Fall 327. Two host
+  differences: 0xf3c0d0 gives types 0x21 and 0x23 the same motion config (+0x798, DodgeJumpFromWall) and the host
+  used 0x23's own entry (vy 11.43, gravity 32.65); JumpPeakEvent's AnimGoesToGround (+0x138) defaults to 1 (DDL vf10
+  0x39a6000) when the clip's event has no value, and the host read 0, so +0x474 bit 6 stayed clear and the clip ended
+  at its own length. Fixed in dodge.cpp (Fill::motion) and fallproc.cpp (JumpPeakFlag). tse_game on the wall take:
+  jump_dodge 269 -> fall 361 (Peter 265 -> 358). dodge_host dodge_wall_jump now lands in HeroStateJumpDodgeLand.
+- HeroStateRoll (port/state/roll.cpp, state_roll_oracle) hosted in HostGround: State::Roll, request(RollRequest),
+  processor and HeroStateRollLocal envs (ground.cpp DodgeRollProcEnv / DodgeRollEnv / DodgeRollAir), frame order
+  CheckTransitions, graph advance, processor recovery + motion, driver motion + action. HostDodge::roll returns the
+  request (RollResult::roll); the ground states and DodgeToWall (B on the ground) enter it. The landing predictor
+  runs on the processor's +0x110 block (HostPredict::predict with a result block); the DropoffHunter direction
+  override +0x490/+0x49c is set by the roll and cleared at every state change (0x11396f0). Not on the host, named in
+  ground.cpp: targets, platforms, combat/lock/camera-group components, invulnerability, leg IK (STAND-IN as Idle's).
+- dodge_host: dodge_ground_roll / dodge_ground_roll_dir (JumpLandIdle, B: roll 34 frames = 1.13 s, 3.96 m; Peter on
+  dev/peter_roll_alerted_ref: AlertedIdle, B: Roll 7.03 -> 8.15 s = 1.12 s), dodge_ground_wall_roll (B in a ground
+  DodgeToWall: Roll 3.91 m away from the wall; dev/air_dodge 907 -> 925).
+- MSM2 takes: dev/peter_roll_alerted_ref (B in AlertedIdle: Roll), dev/peter_ground_roll_back_ref (B + stick back in
+  AlertedIdle: Run for 2 frames, then Roll; no wall within the dodge button's reach there).

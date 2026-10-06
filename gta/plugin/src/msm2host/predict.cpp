@@ -18,12 +18,16 @@ static_assert(offsetof(msm2::state::FallProc, timeToLand) == 0x108 + offsetof(mp
 }  // namespace
 
 bool HostPredict::predict(World& world, const uint8_t* mover, const mp::PredictArgs& a) {
+    return predict(world, mover, r_, a);
+}
+
+bool HostPredict::predict(World& world, const uint8_t* mover, mp::TrajectoryResult& r, const mp::PredictArgs& a) {
     world_ = &world;
     std::memcpy(&clamp_.f380, mover + 0x380, 4);
     std::memcpy(&clamp_.point, mover + 0x394, 12);
     clamp_.f45f = mover[0x45f];
     clamp_.active = mover[0x460];
-    return mp::PredictTrajectory(r_, a, *this);
+    return mp::PredictTrajectory(r, a, *this);
 }
 
 void HostPredict::velocity(msm2::state::FallProc& p, const Vec3& disp, double frameDt) {

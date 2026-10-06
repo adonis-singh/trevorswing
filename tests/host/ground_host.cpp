@@ -115,6 +115,14 @@ struct Host final : GroundHost {
   void dodgeContinue() override { std::abort(); }
   void dropoffDirection(const Vec3&) override { std::abort(); }
   bool roll(float) override { return false; }
+  // No HeroStateRoll in these recordings (roll() declines).
+  bool dodgeJump(float, const Vec3*, uint32_t, const st::SwingJumpData*) override { std::abort(); }
+  void dodgeStart(int32_t, const Vec3&) override { std::abort(); }
+  bool dodgeCounterRecord(uint32_t) override { std::abort(); }
+  void dodgeHint(const Vec3&) override { std::abort(); }
+  void dodgeHintClear() override { std::abort(); }
+  void dropoffOverride(const Vec3&) override { std::abort(); }
+  bool predict(msm2::predict::TrajectoryResult&, const msm2::predict::PredictArgs&) override { std::abort(); }
   bool freeRun() override { return false; }
   void animAdvance() override { anim->frameStart(dt); }
   void stateChange() override {}

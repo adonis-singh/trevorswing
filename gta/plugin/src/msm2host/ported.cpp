@@ -28,6 +28,7 @@
 #include "ledgeworld.h"
 #include "mount.h"
 #include "mover.h"
+#include "predict.h"
 #include "msm2/abilities_swing_corner.h"
 #include "msm2/abilities_web_wings.h"
 #include "msm2/ability_lock.h"
@@ -3799,7 +3800,7 @@ private:
         return {now_, dt_, xf_, &moverFull(), &hostMover_.lifts, &history_, &tm(), &wallRun_->hunter()};
     }
 
-    enum class DodgeNext { None, GroundLeft, Windup, WallRun, LedgeGrab, Dodge };
+    enum class DodgeNext { None, Ground, GroundLeft, Windup, WallRun, LedgeGrab, Dodge };
 
     // After the kick's OnExit: OnEnter, then this frame's batches.
     void dodgeWallEnter() {
@@ -3830,6 +3831,7 @@ private:
         air_.stateChanged(now_);
         switch (dodgeNext_) {
             case DodgeNext::None: break;
+            case DodgeNext::Ground: groundEnter(); return;
             case DodgeNext::GroundLeft: groundLeft(); return;
             case DodgeNext::Windup:
                 air_.enterWindup(airFrame());
@@ -3878,6 +3880,10 @@ private:
         bool roll() override {
             const HostDodge::RollResult r = o->dodge_.roll(o->dodgeFrameIn(false, true), 0.0f, nullptr, 0x82, o->rollHost_);
             if (r.wall) throw std::logic_error("dodge to wall: TM +0xd8 with flags bit 7");
+            if (r.roll) {  // on the ground (dev/air_dodge 925: DodgeToWall after JumpLandIdle, B: HeroStateRoll)
+                o->ground_->request(*r.roll);
+                return next(DodgeNext::Ground);
+            }
             o->dodgeReq_ = r.dodge;
             return o->dodgeReq_ && next(DodgeNext::Dodge);
         }
@@ -4363,6 +4369,7 @@ private:
             if (ground_->state() == HostGround::State::MeleeLand) return "melee_land";
             if (ground_->state() == HostGround::State::MeleeLandIdle) return "melee_land_idle";
             if (ground_->state() == HostGround::State::JumpDodgeLand) return "jump_dodge_land";
+            if (ground_->state() == HostGround::State::Roll) return "roll";
             return "idle";
         }
         switch (air_.dodge()) {
@@ -4909,6 +4916,7 @@ private:
             case HostGround::State::MeleeLand: return ZipState::MeleeLand;
             case HostGround::State::MeleeLandIdle: return ZipState::MeleeLandIdle;
             case HostGround::State::JumpDodgeLand: return ZipState::JumpDodgeLand;
+            case HostGround::State::Roll: return ZipState::Roll;
             default: throw std::logic_error("ground: no active state for HTM state change");
         }
     }
@@ -5039,11 +5047,25 @@ private:
         void dodgeContinue() override { o->dodge_.cont(o->now_); }
         void dropoffDirection(const Vec3& v) override { o->dropoff_.requestDirection(v); }
         // TM +0xc8 TransitionRoll: on the ground the dodge type is 0x20 (contact): TM +0xd8's HeroStateDodgeToWall
-        // (dodgeWallReq_), else the ground roll HeroStateRoll.
+        // (dodgeWallReq_), else the ground roll HeroStateRoll (requested on the ground states).
         bool roll(float t) override {
             const HostDodge::RollResult r = o->dodge_.roll(o->dodgeFrameIn(false, false), t, nullptr, 0, o->rollHost_);
             if (r.dodge) throw std::logic_error("ground: an air dodge from a ground state");
-            return r.wall;
+            if (r.roll) o->ground_->request(*r.roll);
+            return r.wall || r.roll;
+        }
+        bool dodgeJump(float window, const Vec3* dir, uint32_t flags, const st::SwingJumpData* data) override {
+            o->dodgeReq_ =
+                o->dodge_.transitionJump(o->dodgeFrameIn(false, false), window, dir, 0, flags, data, -1.0f, -1);
+            return o->dodgeReq_.has_value();
+        }
+        void dodgeStart(int32_t type, const Vec3& dir) override { o->dodge_.start(o->now_, uint32_t(type), dir); }
+        bool dodgeCounterRecord(uint32_t target) override { return o->dodge_.counterRecord(target); }
+        void dodgeHint(const Vec3& dir) override { o->dodge_.setHint(dir); }
+        void dodgeHintClear() override { o->dodge_.clearHint(); }
+        void dropoffOverride(const Vec3& dir) override { o->dropoff_.overrideDirection(dir); }
+        bool predict(msm2::predict::TrajectoryResult& r, const msm2::predict::PredictArgs& a) override {
+            return o->groundPredict_.predict(*o->world_, o->mover_, r, a);
         }
         bool freeRun() override {
             if (!o->groundFreeRunCheck()) return false;
@@ -5051,7 +5073,11 @@ private:
             return true;
         }
         void animAdvance() override { o->animAdvance(); }
-        void stateChange() override { o->camTarget_.stateChange(); }
+        // HTM 0x11396f0 before the next ground state's OnEnter: the camera target and the DropoffHunter's override.
+        void stateChange() override {
+            o->camTarget_.stateChange();
+            o->dropoff_.clearOverride();
+        }
     };
 
     void nativeGroundFrame() {
@@ -5086,6 +5112,11 @@ private:
     // The state a ground state's (or the swing kick's) CheckTransitions requested through NativeGroundHost, after its
     // OnExits: the fall, the zip, or a jump, launch, mount, wall or ledge request.
     void groundLeft() {
+        dropoff_.clearOverride();  // HTM 0x11396f0 at the state change
+        if (dodgeReq_) {
+            dodgeEnter();
+            return;
+        }
         if (dodgeWallReq_) {
             dodgeWallEnter();
             return;
@@ -5130,6 +5161,7 @@ private:
         if (move_ == Move::Ground) {
             const auto s = ground_->state();
             if (s == HostGround::State::RollLand) return 0; // RollLand derives from AnimMotion, not Idle or Run
+            if (s == HostGround::State::Roll) return 0;      // HeroStateRoll is neither Idle nor Run
             const bool run =
                 s == HostGround::State::Run || s == HostGround::State::JumpLand || s == HostGround::State::MeleeLand;
             return 1u << int(run ? CS::Run : CS::Idle);
@@ -5434,6 +5466,7 @@ private:
     JumpEnv jumpEnv_;
     HostHunter hunter_;
     HostDropoff dropoff_;
+    HostPredict groundPredict_;  // the landing predictor's casts for the ground states' result blocks (HeroStateRoll)
     msm2::attach::AttachPoint point_{};
     AirDriver air_;
     Move move_ = Move::Fall;

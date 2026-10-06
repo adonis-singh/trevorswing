@@ -59,6 +59,13 @@ public:
     const msm2::dropoff::DropoffHunter& state() const { return d_; }
     // 0xf0cb30: a state's requested direction (+0x438, its time +0x444), which the next issue probes along.
     void requestDirection(const Vec3& v) { msm2::dropoff::RequestDirection(d_, v); }
+    // +0x490 / +0x49c: a state's direction override (HeroStateRoll), which the next issue probes along; HTM 0x11396f0
+    // clears it at every state change.
+    void overrideDirection(const Vec3& v) {
+        d_.dirOverride = v;
+        d_.dirOverrideOn = 1;
+    }
+    void clearOverride() { d_.dirOverrideOn = 0; }
 
 private:
     msm2::dropoff::DropoffHunter d_;

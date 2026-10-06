@@ -19,6 +19,9 @@ public:
     // ground-normal part, -proc +0x3b8, remaining clip time or 1e30, radius 0.3, no up, offset 0, flags 1). `mover`
     // is the host's MoverStandard image (+0x380, +0x394, +0x45f, +0x460 are read).
     bool predict(World& world, const uint8_t* mover, const msm2::predict::PredictArgs& a);
+    // The same on a caller's result block (HeroStateRoll's processor +0x110), which keeps its own pending handles.
+    bool predict(World& world, const uint8_t* mover, msm2::predict::TrajectoryResult& r,
+                 const msm2::predict::PredictArgs& a);
     const msm2::predict::TrajectoryResult& result() const { return r_; }
     // Processor vf15 0x12dc5e0 from the driver's displacement message 0xcb86ef8f: +0x40c = disp / dt, +0x3dc = disp.y /
     // dt - dt * +0x3b8 * 0.5, dt = (float)frameDt * +0x18.

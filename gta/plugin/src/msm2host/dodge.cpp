@@ -341,13 +341,17 @@ HostDodge::RollResult HostDodge::roll(const Frame& f, float window, const Vec3* 
         Vec3 DirectionHint() override { return d.hint(); }
         Vec3 DodgeDirection(const Vec3& v) override { return d.direction(v); }
         Vec3 PlatformDir(const Vec3& v) override { return v; }  // no moving platform under the hero
-        bool Request(const st::RollRequest&) override { return false; }  // STAND-IN: HeroStateRoll not hosted
+        bool Request(const st::RollRequest& r) override {
+            out.roll = r;
+            return true;
+        }
         bool InputHeld() override { return false; }  // [tm+0x50] +0xe38
         void Consume() override { f.input->consume(kDodgeButton, 0.0f, 0, false); }
     } env(*this, f, host);
-    const bool taken =
-        st::TransitionRoll(*f.tm, window, dir, flags, {f.frame, f.stickMin, 0 /* the request is not hosted */}, env);
-    if (taken != (env.out.dodge.has_value() || env.out.wall)) unreached("0x11048d0 taken without a request");
+    // The request's +0x00 (global 0xb22e03c, a runtime type id): the host selects HeroStateRoll by the request's type.
+    const bool taken = st::TransitionRoll(*f.tm, window, dir, flags, {f.frame, f.stickMin, 0}, env);
+    if (taken != (env.out.dodge.has_value() || env.out.wall || env.out.roll.has_value()))
+        unreached("0x11048d0 taken without a request");
     return env.out;
 }
 
