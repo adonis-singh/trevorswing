@@ -60,9 +60,6 @@ class ReactWorld {
   virtual const uint8_t* PacketMove(const ReactContext& ctx) = 0;
   // 0xfbe2c0 on a move handle the context keeps (CheckReactingTo, the hit history); null for none.
   virtual const uint8_t* Move(uint32_t handle) = 0;
-  // 0xfbd650(move, tags, count): the move's selector tags hold the tags; 0xfbd800(move, attack): it matches a WAMAttack.
-  virtual bool MoveHasTags(const uint8_t* move, const uint32_t* tags, uint32_t count) = 0;
-  virtual bool MoveMatchesAttack(const uint8_t* move, const uint8_t* attack) = 0;
   // 0x3f8a10(special react, attack): the special react matches (0x692b60's records).
   virtual bool SpecialMatches(uint32_t special, const uint8_t* attack) = 0;
   // 0xbe08d0(packet): the packet's special react, -1 without one.

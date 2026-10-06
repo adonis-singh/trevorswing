@@ -48,6 +48,29 @@ ReactContext& C(Instance& in) { return *R(in).ctx; }
 
 const uint8_t* PacketMove(Instance& in) { return R(in).world->PacketMove(C(in)); }
 
+// 0xfbd800(move, attack): a WAMAttack's (+0x2c character, 0 any; +0x30 match mode; +0x38 its selector tag list, +0x60
+// the tag count, 0: any move) test of the move (+0x90 -> +0x34 its character, +0xd0 its selector tag mask). Modes: 0
+// any tag, 1 all tags, 2 none, 3 not all.
+bool AttackMatches(const uint8_t* move, const uint8_t* attack) {
+  const int32_t who = Get<int32_t>(attack, 0x2c);
+  if (who != 0 && who != Get<int32_t>(Get<const uint8_t*>(move, 0x90), 0x34)) return false;
+  const uint64_t mask = wam::SelectorTagMask(attack + 0x38), have = Get<uint64_t>(move, 0xd0) & mask;
+  if (Get<int32_t>(attack, 0x60) == 0) return true;
+  switch (Get<int32_t>(attack, 0x30)) {
+    case 0: return have != 0;
+    case 1: return have == mask;
+    case 2: return have == 0;
+    case 3: return have != mask;
+    default: return false;
+  }
+}
+// 0xfbd650(move, attacks, count): any of `count` WAMAttacks (0x78 bytes each) matches.
+bool MoveHasTags(const uint8_t* move, const uint8_t* attacks, uint32_t count) {
+  for (uint32_t i = 0; i < count; ++i)
+    if (AttackMatches(move, attacks + size_t(i) * 0x78)) return true;
+  return false;
+}
+
 // ---- handlers (0x2bc5ec0 + 0x2bc5dd0 inlined as Fire; 0x2bc5ec0 + 0x2bc23d0 + 0x2bc2430 as Pull) ----------------
 void Choose(Instance& in, const uint8_t* n, bool first, size_t a, size_t b) { in.Fire(Slot(n, first ? a : b)); }
 
@@ -147,7 +170,7 @@ void CheckWAMActionSwitch(Instance& in, uint8_t* n) {  // 0x4db5a0 (entries 0xb0
     const uint8_t* d = Def(n);
     for (uint32_t i = 0; i < Get<uint32_t>(d, 0x80); ++i) {
       const uint8_t* e = Elements(d + 0x78) + size_t(i) * 0xb0;
-      if (R(in).world->MoveMatchesAttack(move, e + 0x20)) any = FireEntry(in, e);
+      if (AttackMatches(move, e + 0x20)) any = FireEntry(in, e);
     }
   }
   in.Fire(Slot(n, any ? 0x2c : 0x28));
@@ -160,8 +183,7 @@ void SelectorCheck(Instance& in, uint8_t* n, const uint8_t* move, int32_t specia
   const uint8_t* bar = in.Pull(Slot(n, 0x2c));
   size_t out = 0x34;
   if (move) {
-    const bool has = R(in).world->MoveHasTags(move, reinterpret_cast<const uint32_t*>(Elements(tags + 0x38)),
-                                              Get<uint32_t>(tags, 0x40));
+    const bool has = MoveHasTags(move, Elements(tags + 0x38), Get<uint32_t>(tags, 0x40));
     if (has != (Get<int32_t>(tags, 0x30) == 0)) out = 0x30;
   } else if (special != 0) {
     bool found = false;
@@ -186,7 +208,7 @@ bool History(const ReactContext& c, size_t at, size_t stride, int32_t count, flo
   for (int i = 0; i < 8; ++i) {
     const uint8_t* r = c.b + at + size_t(i) * stride;
     if (window < now - Get<float>(r, 4)) continue;
-    const bool match = byMove ? (w.Move(Get<uint32_t>(r, 0)) && w.MoveMatchesAttack(w.Move(Get<uint32_t>(r, 0)), attack))
+    const bool match = byMove ? (w.Move(Get<uint32_t>(r, 0)) && AttackMatches(w.Move(Get<uint32_t>(r, 0)), attack))
                               : w.SpecialMatches(Get<uint32_t>(r, 0), attack);
     if (match && ++hits >= count) return true;
   }
@@ -216,15 +238,16 @@ void ResetWAMHitCount(Instance& in, uint8_t* n) {  // 0x4dc090
   R(in).world->ResetHitCount(C(in));
   in.Fire(Slot(n, 0x28));
 }
-// 0x4dc2c0 (every reaction node's Queue): the node's id and the data into the context's candidates (at most 32).
-void Queue(Instance& in, uint8_t* n) {
+// 0x4dc2c0 (every reaction node's Queue): the node's id (def +8) and the handler's data (the Queue plug's id) into the
+// context's candidates (at most 32). (Run as fn0 here: it reads only the def and the data.)
+void Queue(Instance& in, const GraphNode& g, uint64_t plug) {
   ReactContext& c = C(in);
   const int32_t k = c.at<int32_t>(ReactContext::kCandidateCount);
   if (k >= 0x20) return;
   c.at<int32_t>(ReactContext::kCandidateCount) = k + 1;
   uint8_t* e = c.b + ReactContext::kCandidates + size_t(k) * 0x18;
-  Put<uint64_t>(e, 0, Get<uint64_t>(Def(n), 8));
-  Put<uint64_t>(e, 8, 0);
+  Put<uint64_t>(e, 0, Get<uint64_t>(g.def, 8));
+  Put<uint64_t>(e, 8, plug);
   Put<int32_t>(e, 0x10, -1);
   Put<int32_t>(e, 0x14, 0);
 }
@@ -475,18 +498,16 @@ uint32_t BaseOf(uint32_t cls) {
 
 // The react graph's handlers: the BotReact checks, every reaction node's Queue (0x4dc2c0, registered per class under
 // "Queue"), and the generic nodes' (OrSignal, CheckBool) from the WAM registry.
-const HandlerInfo kQueue{0, K("Queue"), 0x4dc2c0, nullptr, Queue};
+const HandlerInfo kQueue{0, K("Queue"), 0x4dc2c0, Queue, nullptr};
 const HandlerInfo* FindReactHandler(uint32_t cls, uint32_t field) {
   for (const HandlerInfo& h : kHandlers)
     if (h.cls == cls && h.field == field) return &h;
   if (field == kQueue.field && ReactDefIsA(cls, kGraphBase)) return &kQueue;
   return wam::WamRegistry().handler(cls, field);
 }
-const NodeClass kReaction{0, 0x28, nullptr};  // a reaction node's runtime object: the def at +0x18 (Queue reads it)
 const NodeClass* FindReactClass(uint32_t cls) {
   for (const NodeClass& c : kClasses)
     if (c.cls == cls) return &c;
-  if (ReactDefIsA(cls, kGraphBase)) return &kReaction;
   return wam::WamRegistry().nodeClass(cls);
 }
 const wam::Registry kRegistry{FindReactHandler, FindReactClass};

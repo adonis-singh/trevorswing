@@ -116,6 +116,7 @@ public:
     const std::string& lastExit() const { return lastExit_; }
     const Frame& last() const { return last_; }
     std::string status() const;
+    std::string enemyRow() const;  // HostEnemies::row
     PerchLock perchLock() const { return trav_->perchLock(); }
     // The perched start's position for the ped where it stands (Traversal::perchPoint), GTA space.
     GVec perchPoint() const;

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <set>
 #include <stdexcept>
 #include <unordered_set>
 
@@ -178,9 +179,30 @@ std::string HostEnemies::status() const {
     return head + (s.empty() ? std::string("-") : s);
 }
 
+std::string HostEnemies::row() const {
+    std::string s;
+    for (const auto& [p, b] : bots_) {
+        char buf[200];
+        const ClipPlay c = b->phase == Bot::Phase::Waiting ? ClipPlay{} : b->graph.shown();
+        const Mat4 g = world_->pedMatrix(p);  // where GTA has the ped
+        std::snprintf(buf, sizeof buf, "%s%d:%d:%s:%.2f/%.2f/%.2f:%.2f/%.2f/%.2f", s.empty() ? "" : ";", p, int(b->phase),
+                      c.clips[0].c_str(), b->world.r[3].x, b->world.r[3].y, b->world.r[3].z, g.r[3].x, g.r[3].y, g.r[3].z);
+        s += buf;
+    }
+    return s.empty() ? "-" : s;
+}
+
 void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
     world_ = &w;
     hero_ = hero;
+    if (!dictsLoaded_) {
+        std::set<std::string> dicts;
+        for (const auto& [cls, b] : anim_.baked.all()) dicts.insert(b.dict);
+        const std::unique_ptr<ClipSink> loader = w.pedClips(0);
+        dictsLoaded_ = true;
+        for (const std::string& d : dicts) dictsLoaded_ &= loader->load(d.c_str());
+    }
+    if (!bots_.empty() && !dictsLoaded_) throw std::runtime_error("enemy: a ped hit before the enemy clips streamed in");
     const ag::Data& d = *anim_.data;
     for (auto it = bots_.begin(); it != bots_.end();) {
         Bot& b = *it->second;

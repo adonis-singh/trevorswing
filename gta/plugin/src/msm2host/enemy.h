@@ -81,6 +81,9 @@ public:
     void frame(World& w, double now, float dt, const EnemyHero& hero);
     // The peds MSM2 drives now and their bot states (the plugin's log).
     std::string status() const;
+    // The plugin log's per-frame column: each bot as ped:phase:clip:x/y/z (its MSM2 world):x/y/z (GTA's ped,
+    // MSM2 axes), ';'-separated.
+    std::string row() const;
 
     struct Bot;
 
@@ -90,6 +93,8 @@ private:
     World* world_ = nullptr;  // the last frame's (a new bot's matrix before its first frame)
     // Status counters: moves started on a ped, joins, moves that ended before the join; the last frame's hero.
     int starts_ = 0, joins_ = 0, misses_ = 0;
+    // The baked enemy dictionaries are streamed in (requested every frame from the first until all are loaded).
+    bool dictsLoaded_ = false;
     EnemyHero hero_;
 };
 
