@@ -147,6 +147,8 @@ DodgeConfig LoadDodgeConfig(const assets::Archives& archives) {
   };
   toWall(out.airToWall, "AirDodgeToWallData");
   toWall(out.jumpToWall, "JumpDodgeToWallData");
+  out.wallGraspMaxAngle = 60.0f;
+  number(out.wallGraspMaxAngle, config.content, "DodgeIntoWallGraspMaxAngle");
   out.jumpOffYank = {-1.0f, 0.1f, 0.0f};
   if (const auto* n = config.content.find("JumpOffYankData")) {
     object(*n);
