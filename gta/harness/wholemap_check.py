@@ -1,6 +1,7 @@
 """Whole-map host check on a booted GTA (run through session.py). At each spot: tp, wait until the host's collision
 square covers the spot, then (1) run + jump + RT hold + release + jump + land, (2) face the nearest wall the host's
-own map rays find, run at it, jump and hold RT. Each test is logged (plugin CSV) and checked with feelcheck.checks; the
+own map rays find, run at it, jump and hold RT, (3) run at each of the 3 nearest walls with RT held from the start
+(the first entry after the padscript start is a sprint mount). Each test is logged (plugin CSV) and checked with feelcheck.checks; the
 state sequence, frame times (CSV dt) and the game's RSS are printed. Writes $TS_SESSION_DIR/wholemap.json.
 `travel[:spot[:seconds]]` swings forward (the spot's heading) for `seconds` (default 56) from the spot (default legion)
 after a stop at Legion Square and lists the collision squares swapped in on the way (travel:fwy_south starts 290 m from
@@ -43,6 +44,9 @@ PADS = {
               f"70 - 0 255 0 {F} 0 0", f"20 - 0 0 0 {F} 0 0", f"8 A 0 0 0 {F} 0 0", "160 - 0 0 0 0 0 0"],
     "wallrun": ["20 - 0 0 0 0 0 0", f"30 - 0 0 0 {F} 0 0", f"6 A 0 0 0 {F} 0 0", f"220 - 0 255 0 {F} 0 0",
                 "160 - 0 0 0 0 0 0"],
+    # run at the wall with RT held from the start: the first entry after the padscript start (Host::restart) is a
+    # sprint mount from GTA's ground
+    "mount": ["20 - 0 0 0 0 0 0", f"240 - 0 255 0 {F} 0 0", "160 - 0 0 0 0 0 0"],
 }
 for k, rows in PADS.items():
     (SD / f"{k}.pad").write_text(f"# wholemap_check {k}\n# frames buttons lt rt lx ly rx ry\n" + "\n".join(rows) + "\n")
@@ -237,10 +241,17 @@ for name in sys.argv[1:] or SPOTS:
         r["wallrun"].append(t)
         if "wall_run" in t["states"]:
             break
+    r["mount"] = []
+    for d, wh in w[:3]:
+        place(x, y, z, wh)
+        t = run_pad(f"wm_{name}_mount{len(r['mount'])}", "mount.pad", [1.5, 2.5, 3.5])
+        t["wall"] = [round(d, 1), round(wh)]
+        r["mount"].append(t)
     r["rss_end_mb"] = rss_mb()
     result["spots"][name] = r
     wr = r["wallrun"][-1]["states"] if r["wallrun"] else "no wall"
     print(f"{name}: covered={r['covered']} wait={r['wait_s']}s cover={r['cover']} rss={r['rss_mb']}MB\n"
           f"  swing: {r['swing']['states']} feel={r['swing']['feelcheck_pass']} dt={r['swing']['dt_ms']} end={r['swing']['end']}\n"
-          f"  wallrun: {wr} feel={[t['feelcheck_pass'] for t in r['wallrun']]} walls={r['walls'][:3]}", flush=True)
+          f"  wallrun: {wr} feel={[t['feelcheck_pass'] for t in r['wallrun']]} walls={r['walls'][:3]}\n"
+          f"  mount: {[t['states'] for t in r['mount']]}", flush=True)
 (SD / "wholemap.json").write_text(json.dumps(result, indent=1))
