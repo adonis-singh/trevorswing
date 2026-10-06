@@ -214,6 +214,13 @@ void squareTick() {
                         sq.square[0], sq.square[1], sq.square[2], sq.square[3], sq.buildMs, sq.streamUs, qpcMicros()));
 }
 
+// One event per melee hit the hosted hero sent a ped (GtaWorld::hitPed): the packet's values.
+void hitTick() {
+    for (const msm2host::PedHit& h : g_host.world().takeHits())
+        reply(0, "evt", fmt("melee_hit frame=%d ped=%d amount=%.2f knockback=%d knockback_amount=%.2f", MISC::GET_FRAME_COUNT(),
+                            h.entity, h.amount, h.knockback, h.knockbackAmount));
+}
+
 void logTick() {
     if (!g_csv) return;
     Ped p = player();
@@ -1481,6 +1488,7 @@ extern "C" __declspec(dllexport) int core_tick() {
         msm2host::answers::frame(static_cast<uint32_t>(MISC::GET_FRAME_COUNT()));
         g_host.tick();
         squareTick();
+        hitTick();
         if (!g_host.notice.empty()) {
             reply(0, "evt", fmt("notice frame=%d %s", MISC::GET_FRAME_COUNT(), g_host.notice.c_str()));
             if (g_play) showNotice(g_host.notice);

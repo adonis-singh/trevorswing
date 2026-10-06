@@ -12,6 +12,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "coords.h"
@@ -87,6 +88,8 @@ public:
     void peds(Vec3 center, float radius, std::vector<WorldPed>& out) override;
     // GTA's reaction to a hero melee hit (crossgame.h kHeroMass): GTA's own damage, ragdoll and impulse.
     void hitPed(const PedHit& h) override;
+    // The hits since the last call (the plugin's melee_hit events).
+    std::vector<PedHit> takeHits() { return std::exchange(pedHits_, {}); }
 
     // Brute-force version of spheres() over every record (check of the grid path).
     size_t spheresBrute(Vec3 c, float r) const;
@@ -140,6 +143,7 @@ private:
     float cover_[4] = {FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX};  // covers(): min x, min y, max x, max y (GTA space)
     std::vector<Push> pushes_;
     std::unordered_map<int, float> pedGround_;  // a ped's seconds on the ground (> 0) or in the air (< 0)
+    std::vector<PedHit> pedHits_;                // hitPed since the last takeHits
 };
 
 }  // namespace msm2host

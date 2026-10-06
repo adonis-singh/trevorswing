@@ -559,6 +559,7 @@ void GtaWorld::peds(Vec3 center, float radius, std::vector<WorldPed>& out) {
 // ragdoll with the hero's momentum into the ped as an impulse (kHeroMass * the hero's velocity, as CrossGame gives the
 // vehicles their jolt), 2 s for a knockdown and up (level 5+), 1 s below.
 void GtaWorld::hitPed(const PedHit& h) {
+    pedHits_.push_back(h);
     PED::APPLY_DAMAGE_TO_PED(h.entity, int(std::lround(h.amount)), false, 0, 0);
     if (h.knockback < 3) return;
     const int ms = h.knockback >= 5 ? 2000 : 1000;
