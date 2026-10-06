@@ -28,6 +28,25 @@ MoverUpVelocity 0x1137ac0) and HeroReactConfig (SharedHeroConfig +0x9c8):
   React_Knockdown, ...), which recovers through HeroStateReactRecover (0xb231c00 / 0xb231d00).
 - air (level >= 3), and FlyBack (6) on the ground unless TM +0x801 bit 4: HeroStateAirHitReact (jump type 0xe).
 
+Gates before the level (in order): HTM +0x7d0 & 0x800800; dead; HeroHealth +0x100 bit 1; TimeSinceHit >= 0.1 s
+(a hit stays live for 0.1 s, so a hit a state declined is taken if the next state, entered within 0.1 s, does not:
+GTA take bulletwallrun, a wall run's hit taken by the sprint mount 6 frames later); invulnerable; the re-react
+cooldowns TM +0xa00 / +0xa08 for levels <= TM +0xa10; then TM +0x7c0 bit 1 or level 0 returns false.
+
+TM +0x7c0..+0x7cf is HeroAbilityLock's mask (ability_lock.h, copied by the HTM input update). Index 1 is a counted
+lock in set 3: taken by the wall run states (the base OnEnter 0x1414180, vf10 0x33cf040(1, 3, 0), and the anim
+entry, anim-to, idle, jump and to-ledge states' own OnEnters), by the crawl's enter, from-wall-run and
+to-wall-run states (InputMode / AbilityLock); released by their OnExits (wall run OnExit 0x1422f60, vf11 (1, 3)),
+and also by HeroStateIdle, HeroStateHitReact and HeroStateRun's processor OnEnter. While it is held no hit reacts:
+MSM2 ignores hits during a wall run and those crawl sub-states.
+
+Macro bits per hosted state (Ported::macro, from MSM2's states): web zip 0x2000, glide 0x10000000, wall run 4,
+crawl Idle / Move / Corner 0x4000 (other crawl states 0), perch 0x100002 / 0x180002, dodge to wall 0x20000, wall
+flop 0x20000000, air reaction 0x20000020, other air states 0x20. On a wall (& 0x14000) a level >= 2 hit takes the
+crawl's release: .data 0x99e7af8 is 1, which skips HeroStateWallCrawlHitReact, so TM vf180 0x1126250
+TransitionWallCrawlToFall(1, 0, 0) runs and the crawl falls (HeroStateWallCrawlToFall). Perch (bit 20) and bit 19
+turn levels 3 and 4 into 5. In the air a level below 3 does nothing.
+
 Live HeroReactConfig (dev/hitref-cfg): Knockback (1, 1, 0.2, 0), Knockdown (1, 1, 0, 0), AirKnockback (3, 0, 16, 22,
 .., 0.2, 0.666), AirKnockbackTraversal (0.25, 6, 7, 22), AirKnockdown (8, 2, 16, 22), Flyback (15, 5, 16, 22),
 PopUp (3, 8.75, 16, 15, .., 0.2, 0.333), Airborne (20, 25, 16, 22), SuperFlyback (25, 6, 16, 22).
@@ -41,6 +60,14 @@ state until DefaultAirReactBreakoutTime; vf28 lands into HeroStateReactRecover (
 JumpLandIdle. vf56 0x12c1440 is the base AirDisplacement 0x12ed990 along +0x3ac at magnitude 1; vf57 0x12c14a0 turns
 the facing by the clip's root rotation; vf58 0x12c1e40 keeps the facing while +0x198 is non-zero. Processor vf22
 (min rate 0.333 above level 3, else 0.8), vf24 (landing rate floor), vf31 empty (no air lean), vf32 the aim message.
+
+Body size: processor OnEnter calls 0x10bb290(HeroMoverManager, 7): +0xe9f = 1 (override) and +0xe48 = the size
+0x107c610(HeroMoverConfig_firstHero, mode) copies (0x3936730) from the config's size list (cfg +0x48 -> +0x3c0:
+list +0x80 / count +0x88, 0x30-byte items, +8 type, +0x10 MoverBodySize; the default at +0x60). kAirHitReact (7):
+bottom 1.06, top 1.3, radius 0.6, ground up 1.0, ground down 50, ground radius 0.12; default: 0.86, 1.3, 0.4, 1.0,
+50, 0.18; scale 1.0 (dev/hitref-body). OnExit 0x10ba890 clears the override. HeroMoverManager vf15 0x10b9ff0
+SelectHeroBodySize runs every frame from 0x10bc340 after the states and applies the override's size (vf16
+SetBodySize), every frame of the reaction (dev/hitref-trav2 6379..6414).
 
 ## TransitionWallFlop 0x112cdc0 (TM vf208) and HeroStateWallFlop (0xb24bc50, 0x148) / Local (0xb24bd40, 0x158)
 
