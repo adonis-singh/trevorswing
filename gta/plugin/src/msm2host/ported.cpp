@@ -6044,8 +6044,8 @@ private:
         if (hitNoteDue_) {
             char b[256];
             std::snprintf(b, sizeof b,
-                          "f7d0=%x f801=%x gap=%.3f f6e0=%.3f up_vy=%.2f since=%.3f a10=%d a00=%.2f a08=%.2f taken=%d%s",
-                          tm().f7d0, uint32_t(tm().f801), w.mover->groundGap, w.mover->f6e0,
+                          "f7d0=%x f801=%x l7c0=%x gap=%.3f f6e0=%.3f up_vy=%.2f since=%.3f a10=%d a00=%.2f a08=%.2f taken=%d%s",
+                          tm().f7d0, uint32_t(tm().f801), st::TmGet<uint32_t>(tm(), 0x7c0), w.mover->groundGap, w.mover->f6e0,
                           st::MoverUpVelocity(smover()).y, st::HeroHealthTimeSinceHit(health_, now_, false), a10,
                           a00 - now_, a08 - now_, int(taken),
                           !taken ? "" : airHitReq_ ? " air" : hitReq_ ? " ground" : hitRelease_ ? " release" : " other");
