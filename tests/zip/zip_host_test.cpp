@@ -41,6 +41,9 @@ using msm2host::RayHit;
 
 namespace {
 
+// The aim state up to its flags byte: +0x25..+0x27 is padding MSM2 never writes (web_wings: heap bytes 31 69 21).
+constexpr size_t kAimBytes = offsetof(msm2::webline::AimState, pad);
+
 bool al(const ts::Call* c) { return (c->post_regs().rax & 0xff) != 0; }
 
 [[noreturn]] void fail(const char* what, uint64_t frame) {
@@ -569,8 +572,8 @@ int main(int argc, char** argv) {
             aim.eq_f32(c.pre_regs().xmm_f(1), 0.0f, "entry dt", c.frame);
             ++aimEntries;  // enterRequested already made this update before its class request.
           } else {
-            aim.eq_bytes({reinterpret_cast<const uint8_t*>(&z.aimState()), sizeof z.aimState()},
-                         c.pre_dump("aim"), "retained aim input", c.frame);
+            aim.eq_bytes({reinterpret_cast<const uint8_t*>(&z.aimState()), kAimBytes},
+                         c.pre_dump("aim").first(kAimBytes), "retained aim input", c.frame);
             const ts::Call* motion = nullptr;
             for (const auto& x : lists[6])
               if (x.frame == c.frame && x.pre->tid == c.pre->tid &&
@@ -584,8 +587,8 @@ int main(int argc, char** argv) {
             z.updateAim(c.pre_regs().xmm_f(1), zt::load<Mat4>(actor));
             ++aimFrames;
           }
-          aim.eq_bytes({reinterpret_cast<const uint8_t*>(&z.aimState()), sizeof z.aimState()},
-                       c.post_dump("aim"), "native aim output", c.frame);
+          aim.eq_bytes({reinterpret_cast<const uint8_t*>(&z.aimState()), kAimBytes},
+                       c.post_dump("aim").first(kAimBytes), "native aim output", c.frame);
           for (const auto [key, value] : {std::pair<uint32_t, float>{msm2::anim::kVarDirectionYaw, z.aimState().yaw},
                                          std::pair<uint32_t, float>{msm2::anim::kVarDirectionPitch, z.aimState().pitch},
                                          std::pair<uint32_t, float>{msm2::anim::kVarAimHorizontal, z.aimState().yaw},
