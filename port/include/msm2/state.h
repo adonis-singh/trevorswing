@@ -58,6 +58,9 @@ Vec3 MoverVelocity(const MoverStandard& m, bool excludePlatform);
 
 // 0x1137960(mover +0x2bc, &v, 0, 1): MoverVelocity without the platform, less its component along the ground normal.
 Vec3 MoverPlanarVelocity(const MoverStandard& m);
+// 0x1137ac0(mover +0x2bc, &v, 0, 1): MoverVelocity without the platform along the mover's up (+0x2ec), v.up / up.up
+// (0 when |up.up| <= 1e-15).
+Vec3 MoverUpVelocity(const MoverStandard& m);
 
 // TransitionData_InitBase 0x3674cd0 into the first 0x23 bytes (+0x1d..+0x20 left as they are).
 inline void TransitionDataInitBase(uint8_t* b) {

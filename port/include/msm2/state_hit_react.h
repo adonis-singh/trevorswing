@@ -48,12 +48,31 @@ struct HeroHealthView {
   uint8_t pad101[0x1f0 - 0x101];
   double reactedTime;        // +0x1f0 clock of the last reaction a hit started (0xee6a10)
   float stagger;             // +0x1f8 KnockbackAmount accumulated
-  float staggerThreshold;    // +0x1fc > 0 and <= +0x1f8: the hit is at least kStagger
-  uint8_t pad200[0x238 - 0x200];
+  float staggerThreshold;    // +0x1fc > 0 and <= +0x1f8: the hit is at least kStagger (100 from the constructor 0xee49da)
+  uint8_t pad200[0x220 - 0x200];
+  uint64_t immunities;       // +0x220 bit per KnockbackLevel (0xee6940 sets, 0xee5d60 clears; HeroStateHitReact 2 and 3)
+  uint8_t pad228[0x238 - 0x228];
 };
 static_assert(offsetof(HeroHealthView, applied) == 0x68 && offsetof(HeroHealthView, appliedTime) == 0x80 &&
               offsetof(HeroHealthView, f100) == 0x100 && offsetof(HeroHealthView, reactedTime) == 0x1f0 &&
-              offsetof(HeroHealthView, staggerThreshold) == 0x1fc && sizeof(HeroHealthView) == 0x238);
+              offsetof(HeroHealthView, staggerThreshold) == 0x1fc && offsetof(HeroHealthView, immunities) == 0x220 &&
+              sizeof(HeroHealthView) == 0x238);
+
+// HeroHealth vf11 0xee4c00's knockback rule (its damage scaling, invulnerability and death branches are GTA's: the
+// host's amounts are GTA's): a packet whose KnockbackLevel has its immunity bit set becomes kTwitch with no
+// KnockbackAmount (the qword store 1 at +0x150), unless the hit is lethal (vf15 0x3470240), which on the host GTA
+// decides before the traversal steps (a lethal GTA hit hands the ped to GTA).
+void HeroHealthImmunity(uint8_t* packet, uint64_t immunities);
+// HeroHealth vf12 0xee5460 after Health::RecordPacket applied `packet` (the same update as 0xee7620): the stagger meter
+// restarts from the packet's KnockbackAmount when the previous applied hit (`previousApplied`, +0x80 before the record)
+// is more than `consecutiveHitTime` old (SharedHeroConfig Health.ConsecutiveHitTime +0x880 +0x48, or UniqueHeroConfig
+// UniqueHealth +0x38 +0x74 when its UseUniqueConsecutiveHitTime +0x70 is set), else adds it.
+void HeroHealthStagger(HeroHealthView& h, const uint8_t* packet, double previousApplied, double now,
+                       float consecutiveHitTime);
+// 0xee6260: seconds since the last applied hit (0x3470f90(h, 1), at least 0), 1e30 once a reaction started after it
+// (+0x1f0) or when the last recorded packet (+0x60) has ResponseFlags bit 2 or custom data 0xfa935c55
+// (`packetCustomFa935c55`, 0x3426850).
+float HeroHealthTimeSinceHit(const HeroHealthView& h, double now, bool packetCustomFa935c55);
 
 // HeroReactConfig (reflect 0xa93c6743) at HeroConfig +0x9c8 (0x107df20([cache+0x80])).
 struct HeroReactLevelData {
