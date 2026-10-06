@@ -1,0 +1,12 @@
+# Peter (save peter_tower): peter_ground_wall_dodge with the camera turning (right stick full right) from the frame
+# after the B toward the tower: through HeroStateDodgeToWall and its fall (harness/limits/peter_ground_wall_dodge_turn.json).
+# frames buttons lt rt lx ly rx ry
+20 - 0 0 0 0 0 0
+60 - 0 0 0 0 32767 0
+10 - 0 0 0 0 0 0
+8 A 0 0 14000 32767 0 0
+42 - 0 0 14000 32767 0 0
+150 - 0 0 0 0 0 0
+8 B 0 0 0 -32767 0 0
+70 - 0 0 0 0 32767 0
+80 - 0 0 0 0 0 0
