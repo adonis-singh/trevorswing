@@ -79,7 +79,8 @@ HOST_STATE = {"idle_charge_jump": "HeroStateIdleChargeJump", "jump": "HeroStateJ
               "jump_land_idle": "HeroStateJumpLandIdle", "roll_land": "HeroStateRollLand", "slingshot": "HeroStateSlingshotPlant",
               "scaled_ledge": "HeroStateScaledAnimToLedge", "aim_mode_idle": "HeroStateAimModeIdle", "melee_air": "HeroStateMeleeAir",
               "melee_land": "HeroStateMeleeLand", "dodge_to_wall": "HeroStateDodgeToWall", "melee_land_idle": "HeroStateMeleeLandIdle", "swing_kick": "HeroStateMeleeTweakSync",
-              "pivot_dismount": "HeroStateParkourPivotToDismountJump", "traversal_dodge": "HeroStateTraversalDodge"}
+              "pivot_dismount": "HeroStateParkourPivotToDismountJump", "traversal_dodge": "HeroStateTraversalDodge",
+              "air_dodge": "HeroStateAirDodge", "jump_dodge": "HeroStateJumpDodge", "jump_dodge_land": "HeroStateJumpDodgeLand"}
 MSM2_GROUP = {s: "HeroStateWallCrawl" for s in ("HeroStateWallGrasp", "HeroStateWallCrawlEnter", "HeroStateWallCrawlIdle",
                                              "HeroStateWallCrawlMove", "HeroStateWallCrawlToJump")}
 HOST_VAR = {0x14049A0B: "graph_swing_angle", 0xF8D44865: "graph_lean", 0x31B78A49: "graph_twist",
