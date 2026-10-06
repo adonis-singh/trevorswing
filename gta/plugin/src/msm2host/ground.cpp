@@ -2274,7 +2274,7 @@ void HostGround::hitReact(const GroundFrame& f, GroundHost& h, const st::HitReac
     m.h = &h;
     m.falling = false;
     m.next = data;
-    m.leaveActive();
+    if (m.state != State::None) m.leaveActive();  // the mode's first frame has no ground state yet
     if (!m.enterNext()) throw std::logic_error("HostGround: hit react without its request");
 }
 
@@ -2284,7 +2284,7 @@ void HostGround::leave(const GroundFrame& f, GroundHost& h) {
     m.h = &h;
     m.falling = false;
     m.next = {};
-    m.leaveActive();
+    if (m.state != State::None) m.leaveActive();  // the mode's first frame has no ground state yet
 }
 
 void HostGround::enterRequested(const GroundFrame& f, GroundHost& h) {

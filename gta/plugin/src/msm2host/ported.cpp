@@ -5207,10 +5207,12 @@ private:
     // such as the Pillbox Hill metro shaft, a building shell without a floor, under the map) has nothing that will ever
     // catch him: GTA takes the ped (BelowAll). The sweep is the hero mover's capsule radius: what his capsule would land
     // on (GTA's meshes have centimetre cracks a ray passes, the LS river bed at 835.17, -548.58; a fall 0.35 m past the
-    // metro shaft's floor edge at 355.0, -592.3 lands on it, as GTA's ped does).
+    // metro shaft's floor edge at 355.0, -592.3 lands on it, as GTA's ped does). The radius is the standing body's
+    // (HeroMoverConfig DefaultBodySize): the air reaction's 0.6 m body (kAirHitReact) dips into the floor it lands on
+    // (origin 0.57 m above it), where a sweep that starts inside the floor finds nothing (freeplay_fuzz --hits 9105).
     void belowAllCheck(const Vec3& origin) {
         RayHit h{};
-        if (world_->sweep(origin, {origin.x, kMapFloor, origin.z}, moverFull().capsule.radius, h)) return;
+        if (world_->sweep(origin, {origin.x, kMapFloor, origin.z}, bodyTun_->defaultSize.radius, h)) return;
         throw BelowAll{stateName(), origin};
     }
     bool freeFall() const {
