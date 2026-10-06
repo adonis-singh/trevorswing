@@ -105,3 +105,17 @@ side-by-sides. Worktree data/worktrees/claude-dodges, scratch data/scratch/claud
   back: Run 349, DodgeToWall 353 (5.93 s) -> Fall 421 -> JumpLandIdle 492. present_reference's map refused one take
   (the producer's last buffer with result -5 at the stop); the retake mapped.
 - sbs_spot.py: HeroStateDodgeToWall is a wall check (host state dodge_to_wall).
+- HeroStateRoll at a drop edge called TM +0xc8 with flags 0x40 and the host threw (tse_game spot 616.65,-604.08 of
+  the ground wall search); GroundHost::roll now takes the flags (HostDodge::roll passes them on).
+- anim/bake_classes.py CONFIGURED: Dodge_Ground (HeroDodgeConfig DodgeGround AnimName; RecoveryAnimName empty,
+  WaitForDodgeRecovery 0, printed by dodge_host). Rebaked (930 classes, 8826 clips, 5 dictionaries); the plugin had
+  stopped at the roll with "class ec2a937d has no baked clip" (sbs-dodges-roll-20261006-111809).
+- sbs-dodges-roll-20261006-113229 (spot -964.47,-1055.68 heading 327.1): roll 354 -> idle 420 as Peter's Roll 354 ->
+  AlertedIdle 420; checks pass; the state diff fails from 211 (GTA's lower roof is longer: Trevor runs off it at 235,
+  lands at 260 and waits in JumpLandIdle for the B). Trevor's roll speed is 0 from 379 at the canal edge (not logged
+  why; HeroStateRollLocal stops at a DropoffHunter drop 1 m ahead). The top-40 spot search's best spot landed on a roof
+  GTA does not end and handed back in Idle before the B; -155.6,-148.75 had GTA's camera 5.9 m off at the hand-over.
+- sbs-dodges-gwall-20261006-113722 (same spot, heading 325.4; 4 of 160 played perches reach DodgeToWall): Run 349,
+  DodgeToWall 353, Fall 421 on both sides; feel lint fails only penetration (camera in a hedge on rows 372, 379).
+- Videos with notes: ~/Desktop/trevorswing-videos/dodges/{air_dodge,wall_jump_dodge,ground_roll,ground_wall_dodge}
+  _DIAGNOSTIC.{mp4,txt} and _sheet.png on the Mac.
