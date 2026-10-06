@@ -85,3 +85,21 @@ So MeleeAir lands only from the window logic: the processor's stop bit sends it 
 requests of 0x11a0420), and in the air the landing needs the fall flag, +0x278 or KeepMomentum while falling, then
 mover contact (vf26) and JumpLanding (vf28). The GTA host's height test (Ported::grounded < 0.3 m) lands it without
 contact, which is why it flipped between melee_air and jump_land_idle.
+
+## Tests
+
+- `state_melee_transition_oracle` (tests/state/melee_transition_oracle.cpp): 0x1108c30 on random queries, moves, all 16
+  HeroStateType hashes plus unknown ones, targets, TM words and movers; 0x1108b50; 0x11083e0. 300,000 / 75,000 /
+  300,000 cases by default; 50,000-case run: 450,000 checks, 0 mismatches. Mutants (grounded with NaN, the lock range
+  compare, MeleeData +0x33 from q +0x08, GroundPound's gate order) fail it.
+- `state_melee_air_check_oracle`: 0x1244950 (500,000 cases by default; 100,000-case run 475,000 checks, 0 mismatches,
+  the ground window in 27 %), vf26 / vf28 / vf29. Mutants (non-sticky press bit, the mask bit 3 compare with NaN, keep
+  momentum with vy == 0, vf28's +0x278 > 0) fail it.
+- `state_melee_air_check_replay` on tests/state/melee_air_sessions.txt: dev/wammelee-2 (swing_kick pad) and
+  dev/wammelee-3 (claude-wam's air_combo pad, 5 taps per jump) recorded with re/specs/abilities/melee_air_check.spec
+  (every callee answer of the ported functions; ClassInfo_IsA of the processor and vf26's 0x29bd7b0 are not hooked),
+  and the MeleeAir requests of dev/wam-5 / dev/airmelee-sk (claude-airmelee's ma_tm168 / ma_move / ma_enter, compared
+  with the OnEnter data; the gates, stance and 0x107ddc0 (20, 2, 1 in wammelee-2) taken from the entered state). 616
+  checks of 0x1244950 (22 true, all in the air window), 587 vf26, 3 vf29, 264 of 0x1108c30 (40 requests: 22 MeleeAir,
+  13 MeleeSynced, 5 TweakSync), 3093 of 0x1108b50, 11 old-session MeleeAir requests: 14,499 checks, 0 mismatches.
+  None of the takes has a target, the ground window, vf28 or TM +0x148 (no enemies): those are covered by the oracles.
