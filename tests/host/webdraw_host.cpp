@@ -346,7 +346,7 @@ int main(int argc, char** argv) {
         Wall wall(4);
         w.assets(mesh.look(), wall);
         Scene s{"dodge rope", w, mesh, 4.0f};
-        w.ropeAttach(0, 0.3f);
+        w.ropeAttach(0, 0.3f, 0);
         int captured = -1, released = -1;
         for (int i = 0; i < 90; i++) {
             s.step({0, 0, 0});

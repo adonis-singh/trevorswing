@@ -249,6 +249,22 @@ uint64_t WebLineRopeOf(const ag::ClipEvent& e) {
     return it->second;
 }
 
+uint64_t HeroRopeConfigOf(const ag::ClipEvent& e) {
+    static constexpr uint32_t kHeroRopeConfig = 0x0de76c9f;
+    // msm2lib crc64_path of the paths, all three on peter.tsag's HeroRopeAttachEvents (hero_meleerope 7 events,
+    // FastTaut 3, HeliAttach 14).
+    static constexpr std::pair<uint32_t, uint64_t> kRopes[] = {
+        {0xeef74f8a, 0x8a3952f101c5e5be},  // configs/hero/hero_meleerope.config
+        {0x6cd0404e, 0x80f542bd5e909b31},  // configs/other/RopeConfig_FastTaut.config
+        {0xabb27089, 0x86b9bd21e4a819fe},  // configs/other/RopeConfig_HeliAttach.config
+    };
+    const uint32_t* v = e.Field(kHeroRopeConfig);
+    if (!v) return 0;
+    const auto it = std::find_if(std::begin(kRopes), std::end(kRopes), [&](const auto& r) { return r.first == *v; });
+    if (it == std::end(kRopes)) throw std::runtime_error("swing anim: rope event HeroRopeConfig path not in kRopes");
+    return it->second;
+}
+
 ag::Graph::RootPose GraphSwingAnim::rootMotion(const ag::Instance& in, float t0, float t1) const {
     return graph_.RootMotion(in, t0, t1, clips_);
 }

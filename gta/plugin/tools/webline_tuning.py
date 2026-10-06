@@ -5,22 +5,24 @@ in the host's .tst; this file has what they point to: the sway switch u8 0x9939d
 0xae8ae40, and per rope config (Hero vf+0x80 0x10e99f0's +0x280 / +0x448 / +0x610 / +0x9a0 and the wall run
 corner's +0x7d8) its sway type [[c+0x160]+8] and, for type 0xc5c00b23 (the only one the rope update reads besides
 0xbe72fe4f, which none has), the two floats [c+0x158]+8 / +0xc. All five point into one array of 16-byte entries
-and share one type object; the values are read from the recorded memory at the .tst's pointers, so each recorded
-config must equal the .tst's bytes (pointers included) at its offset. A config's offset comes from the swing line
+and share one type object; the values are read from the recorded memory at the recorded pointers, and each recorded
+config must equal the .tst in its reflected fields at its offset. A config's offset comes from the swing line
 (kind 2, created without a config: HeroSwingConfig +0x280).
 
-The three StartWebLineEvent RopeConfig assets (swing_anim_graph.cpp WebLineRopeOf) are built from their .config
-(read from the install): MSM2's HeroRopeConfig is the class defaults with the .config's fields that the exe's
-reflection (data/re/reflect.tsv, re/reflect.py) knows written over them; fields it does not know are ignored. A
-field's default is its value in every recorded HeroRopeConfig whose .config leaves it unset (HeroSwingConfig's five
-in hero_swingconfig.config, and the recorded asset configs); they must agree. Every recorded asset config (the rope
-configs outside HeroSwingConfig, told apart by their .config fields) must equal its build in every reflected field.
-None of the three .configs sets RopePhysics (+0x158), so all take the default sway, HeroSwingConfig +0x280's, which
-the recorded asset configs must have too. The bytes outside the reflected fields are HeroSwingConfig +0x280's
-(pointers the host does not follow).
+The six rope config assets that clip events name are built from their .config (read from the install): the three
+StartWebLineEvent RopeConfigs (swing_anim_graph.cpp WebLineRopeOf) and the three HeroRopeAttachEvent HeroRopeConfigs
+(HeroRopeConfigOf: hero_meleerope, RopeConfig_FastTaut, RopeConfig_HeliAttach). MSM2's HeroRopeConfig is the class
+defaults with the .config's fields that the exe's reflection (data/re/reflect.tsv, re/reflect.py) knows written over
+them; fields it does not know are ignored. A field's default is its value in every recorded HeroRopeConfig whose
+.config leaves it unset (HeroSwingConfig's five in hero_swingconfig.config, and the recorded asset configs); they
+must agree. Every recorded asset config (the rope configs outside HeroSwingConfig, told apart by their .config
+fields) must equal its build in every reflected field. None of the six .configs sets RopePhysics (+0x158), so all
+take the default sway, HeroSwingConfig +0x280's, which the recorded asset configs must have too. The bytes outside
+the reflected fields are HeroSwingConfig +0x280's (pointers the host does not follow); recorded HeroSwingConfig
+configs are compared with the .tst in the reflected fields (their pointers are per session).
 
   webline_tuning.py <out> <tst> <session> [<session> ...]
-      e.g. data/gta/tuning/webline.tswl2 data/gta/tuning/high_swings.tst dev/webline-3 testset.new/point_launch
+      e.g. data/gta/tuning/webline.tswl2 data/gta/tuning/high_swings.tst dev/webline-3 testset.1005-0709/point_launch
 
 File (little endian): "TSWL0002", u8 sway on, pad[3], default block 0x3c, u32 n, n x {u32 HeroSwingConfig offset,
 u32 type hash, f32 [c+0x158]+8, f32 [c+0x158]+0xc}, u32 m, m x {u64 asset id (crc64_path), 0x1c8 config, u32 type
@@ -49,7 +51,8 @@ ROPE_CONFIGS = {"SwingRopeConfig": 0x280, "ZipRopeConfig": 0x448, "YankRopeConfi
 SWAY_DEFAULT_TYPE = 0xc5c00b23
 HERO_SWING = "configs/hero/hero_swingconfig.config"
 ASSETS = ("configs/other/RopeConfig_PerchToPerch.config", "configs/other/ropeconfig_zip_fastfade.config",
-          "configs/other/ropeconfig_wallruncrest.config")
+          "configs/other/ropeconfig_wallruncrest.config", "configs/hero/hero_meleerope.config",
+          "configs/other/RopeConfig_FastTaut.config", "configs/other/RopeConfig_HeliAttach.config")
 LEAF_SIZE = {0x8: 4, 0xf: 1, 0x5: 2}  # reflection codes: float, bool, i16
 
 
@@ -161,8 +164,10 @@ def main():
         for addr, cfg in seen.items():
             off = addr - base
             if 0 <= off < SWING_CONFIG:
-                if cfg != swing[off:off + CONFIG]:
-                    sys.exit(f"{s}: HeroSwingConfig +{off:#x} differs from {sys.argv[2]}")
+                # The reflected fields; the pointers (sway block +0x158, dissolve material +0x188) are per session.
+                bad = [n for n in leaf if field(cfg, leaf, n) != field(swing[off:off + CONFIG], leaf, n)]
+                if bad:
+                    sys.exit(f"{s}: HeroSwingConfig +{off:#x} fields {bad} differ from {sys.argv[2]}")
                 continue
             match = [p for p, ov in asset_ov.items() if all(field(cfg, leaf, n) == e for n, e in ov.items())]
             if len(match) != 1:

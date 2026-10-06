@@ -1,8 +1,8 @@
 // The hero's web lines: MSM2's Hero::HeroRopeManager ([cache+0x2e8], port/webline, msm2/webline.h) with its 16
 // ropes and hero records, on the host. The traversal states make MSM2's calls on it (acquire, far end, slot,
 // release); once per frame the host gives it the hands' locator points and runs the manager update, then draws each
-// live rope's polyline. The rope configs are HeroSwingConfig's (the .tst) and the three StartWebLineEvent RopeConfig
-// assets; the assets and every config's sway come from data/gta/tuning/webline.tswl2
+// live rope's polyline. The rope configs are HeroSwingConfig's (the .tst), the three StartWebLineEvent RopeConfig
+// assets and the three HeroRopeAttachEvent HeroRopeConfig assets; the assets and every config's sway come from data/gta/tuning/webline.tswl2
 // (gta/plugin/tools/webline_tuning.py). Up is MSM2's fixed (0, 1, 0) (dev/webline-3:
 // 469 frames), no suit flag and no forced strands (no strands in any recorded rope). With assets() (the host's
 // drawer loads them from the MSM2 install) the manager has its knot list and end cone model as MSM2's does: a rope
@@ -81,8 +81,9 @@ public:
         Vec3 webStart, gunAttach, webAttach, webEnd;
     };
     // The hero's clip events the manager's init 0xaaa5a0 subscribes to: HeroRopeAttachEvent 0xaae010 (hand 0 left,
-    // 1 right; autoRelease -1 none) and HeroRopeReleaseEvent 0xaae380. The events carry no HeroRopeConfig asset.
-    void ropeAttach(int32_t hand, float autoRelease);
+    // 1 right; autoRelease -1 none; config: the event's HeroRopeConfig asset (asset(id)), 0 the kind's) and
+    // HeroRopeReleaseEvent 0xaae380.
+    void ropeAttach(int32_t hand, float autoRelease, uint64_t config);
     void ropeRelease(int32_t hand);
     // Hero vf10 0x10e9550: the manager update, after the frame's calls.
     void update(const Hand (&hands)[2], float dt);

@@ -56,6 +56,9 @@ uint8_t WebLineHandOf(const msm2::animgraph::ClipEvent& e);
 // set it. The graph data keeps the crc32_name of the config path; throws on a path not among the three of Peter's
 // and Miles' events.
 uint64_t WebLineRopeOf(const msm2::animgraph::ClipEvent& e);
+// A HeroRopeAttachEvent's HeroRopeConfig (field 0x0de76c9f, the crc32 of the .config path) as its asset id (crc64_path)
+// for WebRopes::asset; 0 without one.
+uint64_t HeroRopeConfigOf(const msm2::animgraph::ClipEvent& e);
 
 class GraphSwingAnim final : public SwingAnim, public TrickAnim {
 public:

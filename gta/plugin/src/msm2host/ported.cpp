@@ -919,8 +919,8 @@ private:
     }
 
     // A HeroRopeAttachEvent / HeroRopeReleaseEvent: AttachHand (enum 0x54a30759: kLeftHand 0, kRightHand 1, the iron
-    // arms and snatch slots not on Peter's dodges; DDL default 1, vf10 0x23b2930 / 0x23b2a20), AutoReleaseTime (default
-    // -1), HeroRopeConfig (an asset; none on the dodge clips).
+    // arms and snatch slots on no Peter clip; DDL default 1, vf10 0x23b2930 / 0x23b2a20), AutoReleaseTime (default -1),
+    // HeroRopeConfig (an asset: 0xaae010 resolves it with 0x3093c20, as StateLineCalls::RopeAsset).
     void ropeEvent(const msm2::animgraph::ClipEvent& ev) {
         int32_t hand = 1;
         if (const uint32_t* h = ev.Field(0x2f3b6036)) {
@@ -932,9 +932,9 @@ private:
             webs_.ropeRelease(hand);
             return;
         }
-        if (ev.Field(0x0de76c9f)) throw std::runtime_error("rope event: a HeroRopeConfig asset (not hosted)");
+        const uint64_t asset = HeroRopeConfigOf(ev);
         const uint32_t* t = ev.Field(0x4bbd2af8);
-        webs_.ropeAttach(hand, t ? __builtin_bit_cast(float, *t) : -1.0f);
+        webs_.ropeAttach(hand, t ? __builtin_bit_cast(float, *t) : -1.0f, asset ? webs_.asset(asset) : 0);
     }
 
     // The clip events of the last advance, delivered at the start of the next frame (before the hero state's
@@ -952,10 +952,8 @@ private:
             else if (move_ == Move::SwingKick && (e.ev->type == 0xc2b52c3b || e.ev->type == 0x430d2232))
                 kickWeb_.clipEvent(*e.ev);
             // HeroRopeAttachEvent / HeroRopeReleaseEvent go to the hero's rope manager (handlers 0xaae010 / 0xaae380,
-            // registered by its init 0xaaa5a0 for every clip). Routed from the dodge states' clips (Dodge_Air); other
-            // states' clips (the air tricks, some with a HeroRopeConfig asset) are not routed.
-            else if (move_ == Move::Jump && air_.dodge() != AirDriver::Dodge::None &&
-                     (e.ev->type == kRopeAttachEvent || e.ev->type == kRopeReleaseEvent))
+            // registered by its init 0xaaa5a0 for every hero clip, whatever the state).
+            else if (e.ev->type == kRopeAttachEvent || e.ev->type == kRopeReleaseEvent)
                 ropeEvent(*e.ev);
             else if (e.ev->type == 0xd7b720c7) {  // HeroSetFallModeEvent, the tracker's handler
                 const msm2::tracker::SetFallModeEvent fe = FallModeEventOf(*e.ev);

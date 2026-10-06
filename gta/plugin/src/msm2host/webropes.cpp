@@ -381,7 +381,9 @@ void WebRopes::hero(const Vec3& actor, const Vec3& move, uint32_t macro) {
     m_->macro = macro;
 }
 
-void WebRopes::ropeAttach(int32_t hand, float autoRelease) { wl::RopeAttachEvent(m_->m, hand, autoRelease, 0, *m_); }
+void WebRopes::ropeAttach(int32_t hand, float autoRelease, uint64_t config) {
+    wl::RopeAttachEvent(m_->m, hand, autoRelease, config, *m_);
+}
 void WebRopes::ropeRelease(int32_t hand) { wl::RopeReleaseEvent(m_->m, hand, *m_); }
 
 void WebRopes::update(const Hand (&hands)[2], float dt) {

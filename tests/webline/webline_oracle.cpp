@@ -813,7 +813,7 @@ int main(int argc, char** argv) {
   long created = 0, reused = 0, acquiredNew = 0, fades = 0, dissolves = 0, callbacks = 0, delayed = 0;
   long zipShots = 0, zipLinesShot = 0, zipAsset = 0, slingShots = 0, slingJoints = 0;
   long crestShots = 0, crestTaken = 0, crestStops = 0, crestDrops = 0;
-  long jumpShots = 0, jumpReleases = 0, overLedgeEnters = 0, attachEvents = 0;
+  long jumpShots = 0, jumpReleases = 0, overLedgeEnters = 0, attachEvents = 0, attachAssets = 0;
   long unitFailed[16] = {};
   static Rope r0, rExe, pool0[kPool], poolExe[kPool];
   static RopeManager m0, mExe;
@@ -1017,8 +1017,22 @@ int main(int argc, char** argv) {
       unitFailed[9]++;
     resetPool();
 
-    // HeroRopeAttachEvent 0xaae010 and HeroRopeReleaseEvent 0xaae380 on a pool with kind-7 ropes, the events without
-    // a HeroRopeConfig asset (+0x144 0).
+    // The asset table 0x9f0c528 (0x3093c20) for the rope events' HeroRopeConfig, the zip's, the slingshot's, the ledge
+    // crest's and the jumps' RopeConfig refs: g_assetRef resolves to an entry of a random kind whose +0x30 is the config.
+    const auto assetRef = [&] { return uint64_t(0x80000000u | uint32_t(rng.next())) << 32 | uint32_t(rng.next()); };
+    g_assetRef = assetRef();
+    g_assetCfg = g_cfg;
+    const uint64_t vt = reinterpret_cast<uint64_t>(g_assetVt), cfgp = reinterpret_cast<uint64_t>(&g_assetCfg);
+    std::memcpy(&g_assetCfg, &vt, 8);
+    g_assetEntry[0] = rng.chance(85) ? 4 : uint8_t(rng.next());
+    std::memcpy(g_assetEntry + 0x30, &cfgp, 8);
+    g_assetTypeId = rng.chance(50) ? kRopeTypeId : uint32_t(rng.next());
+    g_assetIsA = rng.chance(50);
+    g_assetIndex = uint32_t(rng.next() % 4);
+    o.exe.ref<uint64_t>(0x9f0c560) = reinterpret_cast<uint64_t>(g_assetEntry) - g_assetIndex * sizeof g_assetEntry;
+
+    // HeroRopeAttachEvent 0xaae010 and HeroRopeReleaseEvent 0xaae380 on a pool with kind-7 ropes; the attach's
+    // HeroRopeConfig asset ref (+0x144): none, g_assetRef or another ref.
     for (int i = 0; i < kPool; i++)
       if (g_pool[i].kind != 0 && rng.chance(40)) {
         g_pool[i].kind = 7;
@@ -1029,6 +1043,8 @@ int main(int argc, char** argv) {
       std::memset(ev, 0, sizeof ev);
       const int32_t hand = rng.chance(80) ? int32_t(rng.next() % 3) : (rng.chance(50) ? -1 : random_slot());
       const float autoRelease = rng.chance(40) ? -1.0f : rng.uni(0, 1);
+      const uint64_t ropeRef = rng.chance(40) ? 0 : rng.chance(80) ? g_assetRef : assetRef();
+      std::memcpy(ev + 0x144, &ropeRef, 8);
       std::memcpy(ev + 0x150, &hand, 4);
       std::memcpy(ev + 0x154, &autoRelease, 4);
       const int32_t releaseHand = rng.chance(80) ? int32_t(rng.next() % 3) : (rng.chance(50) ? -1 : random_slot());
@@ -1041,11 +1057,12 @@ int main(int argc, char** argv) {
                    std::memset(ev + 0x138, 0, 4);
                  },
                  [&] {
-                   RopeAttachEvent(g_m, hand, autoRelease, 0, g_calls);
+                   RopeAttachEvent(g_m, hand, autoRelease, g_stateCalls.RopeAsset(ropeRef), g_calls);
                    RopeReleaseEvent(g_m, releaseHand, g_calls);
                  }))
         unitFailed[15]++;
       attachEvents += g_n.release > 0;
+      attachAssets += g_stateCalls.RopeAsset(ropeRef) != 0;
     }
     resetPool();
 
@@ -1054,8 +1071,6 @@ int main(int argc, char** argv) {
     const uint64_t cache = reinterpret_cast<uint64_t>(g_zipCache), mgr = reinterpret_cast<uint64_t>(&g_m);
     std::memcpy(z.state_base + 0xf0, &cache, 8);
     std::memcpy(g_zipCache + 0x2e8, &mgr, 8);
-    const auto assetRef = [&] { return uint64_t(0x80000000u | uint32_t(rng.next())) << 32 | uint32_t(rng.next()); };
-    g_assetRef = assetRef();
     z.rope_ref = rng.chance(60) ? (rng.chance(80) ? g_assetRef : assetRef())
                                 : (rng.chance(50) ? 0 : rng.next() & 0x7fffffffffffffffull);
     z.target_entity = kHandles[rng.next() % 5];
@@ -1073,15 +1088,6 @@ int main(int argc, char** argv) {
     z.has168 = uint8_t(rng.chance(60));
     z.has174 = uint8_t(rng.chance(60));
     z.line_hands = uint32_t(rng.next() % 5);
-    g_assetCfg = g_cfg;
-    const uint64_t vt = reinterpret_cast<uint64_t>(g_assetVt), cfgp = reinterpret_cast<uint64_t>(&g_assetCfg);
-    std::memcpy(&g_assetCfg, &vt, 8);
-    g_assetEntry[0] = rng.chance(85) ? 4 : uint8_t(rng.next());
-    std::memcpy(g_assetEntry + 0x30, &cfgp, 8);
-    g_assetTypeId = rng.chance(50) ? kRopeTypeId : uint32_t(rng.next());
-    g_assetIsA = rng.chance(50);
-    g_assetIndex = uint32_t(rng.next() % 4);
-    o.exe.ref<uint64_t>(0x9f0c560) = reinterpret_cast<uint64_t>(g_assetEntry) - g_assetIndex * sizeof g_assetEntry;
     const zip::WebZipProc zStart = z;
     static zip::WebZipProc zExe;
     if (unitFailed[10] < 4 &&
@@ -1303,6 +1309,7 @@ int main(int argc, char** argv) {
               crestDrops);
   std::printf("jump lines: %ld shots, %ld delayed releases; far ends and %ld over-ledge enters checked\n", jumpShots,
               jumpReleases, overLedgeEnters);
-  std::printf("rope events: %ld attach/release pairs releasing a rope, %ld mismatches\n", attachEvents, unitFailed[15]);
+  std::printf("rope events: %ld attach/release pairs releasing a rope, %ld attaches with a HeroRopeConfig asset, %ld mismatches\n",
+              attachEvents, attachAssets, unitFailed[15]);
   return failed || unitFailed[15] ? 1 : 0;
 }
