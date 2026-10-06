@@ -176,3 +176,9 @@ side-by-sides. Worktree data/worktrees/claude-dodges, scratch data/scratch/claud
   arm 128-139 deg, wrists 0.46-0.52 m (was -10..-12, 170-177 deg, 0.17-0.24 m).
 - Left: the plugin's grid has no Bend axis, so when the stick pushes against the pose (Bend up to 0.13 here, more in a
   hard dive or pull) Trevor keeps the rest pose where MSM2 bends him.
+- GTA gta5 sbs-wingspose-20261006-134448 (96b366e18, the new bake), render --diagnostic --to 688: gp3.py rows 400-610
+  Trevor against the native Peter: spine within 1-6 deg, arm to spine within 1-4 deg, wrists 0.46-0.68 m out (before:
+  25-50 deg more head-down, 30-45 deg more raised, 0.22-0.47 m). Frames looked at (468, 512, 552, 591): level, belly
+  down, back to the camera, arms spread; the web wings membrane spans arm to waist on both sides. Mac:
+  ~/Desktop/trevorswing-videos/wings-2/sbs_dive_pullup_pose_AFTER.{mp4,txt}, _sheet.png,
+  pose_BEFORE_vs_AFTER_glide_frames.png.
