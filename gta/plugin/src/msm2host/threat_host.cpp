@@ -398,7 +398,9 @@ void HostThreats::frame(double now, float dt, uint32_t frame, const Vec3& heroPo
     senseEnv_->clock = now;
     senseEnv_->head = heroPos + Vec3{0.0f, 1.6f, 0.0f};
     senseEnv_->camera = cameraPos;
-    // The bots' calls since the last frame (RegisterAttack 0x108fe30 builds the description as 0x108e640 / 0x108f6a0 /
+    // Batch A 0x1083e60: the drain of what the bots posted during the last frame.
+    st::ThreatDrain(m, e, e);
+    // The bots' calls (RegisterAttack 0x108fe30 builds the description as 0x108e640 / 0x108f6a0 /
     // 0x108e6e0 do from the attack's BotAttackDodgeData: see ThreatOp).
     for (const ThreatOp& op : in_.ops) {
         const uint32_t h = uint32_t(op.attacker);
@@ -422,9 +424,9 @@ void HostThreats::frame(double now, float dt, uint32_t frame, const Vec3& heroPo
         put<float>(d.b, 0x5c, op.timeToImpact);
         st::ThreatQueueAdd(m, h, d);
     }
+    // The posts land in the queue after the drain: MSM2's bots update after the hero's batch A, so a post becomes a record at
+    // the next frame's drain (dev/spidersense-1: registration at game frame 3832, the warning on at 3833).
     in_.ops.clear();
-    // Batch A 0x1083e60: the drain.
-    st::ThreatDrain(m, e, e);
     // 0x108dde0's attack blocks, in its order.
     {
         const float t = at<float>(m.b, 0x1d00);
