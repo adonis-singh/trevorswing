@@ -343,25 +343,28 @@ uint64_t TagInputs(Instance& in, uint8_t* node, uint32_t member, uint32_t cacheO
   const GraphNode& g = in.graph().nodes[index];
   const uint32_t count = Get<uint32_t>(def, member + 8);
   uint32_t k = 0;
-  uint64_t mask = Get<uint64_t>(node, cacheOff);
   for (uint32_t i = 0; i < g.plugCount && k < count; ++i) {
     const GraphPlug& pl = in.graph().plugs[g.firstPlug + i];
     if (!pl.element || pl.defOff != member) continue;
     ++k;
-    const uint32_t h = in.HandleOfPlug(g.firstPlug + i);
     // The instance map lookup by the plug's id (0x3093c70) and the signal type check (0x30bc390 vf 0xf8 0x809a8c2d):
     // a plug the map lacks makes MSM2 read address 8.
     if (pl.id == 0) throw std::logic_error("wam picker: an action tag input without a plug id (MSM2 reads address 8)");
-    const int32_t tag = Get<int32_t>(in.Pull(h), 8);
+    // An unconnected element's private signal holds the element plug's own value (0x2bc2590: its +0x18; elements of
+    // WAMComboTagInputPlug are 0x28 bytes).
+    const uint32_t h = in.HandleOfPlug(g.firstPlug + i);
+    const uint8_t* v = in.Connected(h, false) ? in.Pull(h) : Get<const uint8_t*>(def, member) + 0x28 * size_t(k - 1) + 0x18;
+    const int32_t tag = Get<int32_t>(v, 8);
     if (uint32_t(tag) + 1 > 1 && tag >= 0) {
-      if (tag >= 64) throw std::logic_error("wam picker: an action tag past the node's 64-bit mask");
-      mask |= uint64_t(1) << tag;
+      // MSM2 sets bit tag & 63 of the word tag >> 6 from +cacheOff (tags past 63 land in the next masks).
+      const size_t w = cacheOff + 8 * (uint32_t(tag) >> 6);
+      if (w + 8 > 0xe0) throw std::logic_error("wam picker: an action tag past the node's masks (MSM2 writes past them): " + std::to_string(tag) + " plug " + std::to_string(pl.id) + " node " + std::to_string(index));
+      Put<uint64_t>(node, w, Get<uint64_t>(node, w) | uint64_t(1) << (tag & 63));
     }
   }
   if (k != count) throw std::logic_error("wam picker: an action's tag inputs are not all in the graph");
-  Put<uint64_t>(node, cacheOff, mask);
   node[0xe0] |= bit;
-  return mask;
+  return Get<uint64_t>(node, cacheOff);
 }
 
 }  // namespace
@@ -467,10 +470,10 @@ void ChooseVariety(WamSystem& s, uint8_t out[0x20], std::vector<VarietyEntry>& l
           const float hy = hm ? Get<float>(hm, 0x34) : kNoPosition.y;
           const float ty = tm ? Get<float>(tm, 0x34) : kNoPosition.y;
           const float d = std::fabs(ty - hy);
-          if (d <= 0.15f) {
+          if (!(d > 0.15f)) {
             if (c41 == 0) {
               const uint8_t* mv = e.MoverOf(target);
-              if (mv && 0.0f < Get<float>(mv, 0x6dc) && mv[0x45f] != 0 && Get<float>(mv, 0x374) < 0.96f) {
+              if (mv && !(0.0f >= Get<float>(mv, 0x6dc)) && mv[0x45f] != 0 && !(Get<float>(mv, 0x374) >= 0.96f)) {
                 c41 = 1;
                 excluded = 1;
                 goto decide;
@@ -570,7 +573,7 @@ void ChooseVariety(WamSystem& s, uint8_t out[0x20], std::vector<VarietyEntry>& l
       }
     decide:
       if (pass == 0 && !excluded) {
-        if (target && 0.0f < Get<float>(v, 0x4c)) {
+        if (target && !(0.0f >= Get<float>(v, 0x4c))) {
           if (!fetched && e.HasTargetRecords()) {
             if (const float* r = e.TargetRecord190(e.HandleOf(target))) {
               recA = r[0];
@@ -581,8 +584,8 @@ void ChooseVariety(WamSystem& s, uint8_t out[0x20], std::vector<VarietyEntry>& l
             fetched = true;
           }
           const float lim = Get<float>(v, 0x4c);
-          const bool a = recA < 0.0f || lim <= recA;
-          const bool b = v[0x50] == 0 || recB < 0.0f || lim < recB;
+          const bool a = !(recA >= 0.0f) || !(lim > recA);
+          const bool b = v[0x50] == 0 || !(recB >= 0.0f) || !(lim >= recB);
           excluded = (a && b) ? 0 : 1;
           any = true;
         }
@@ -600,7 +603,7 @@ void ChooseVariety(WamSystem& s, uint8_t out[0x20], std::vector<VarietyEntry>& l
         float r = float(word >> 8) * 5.960465e-08f * rem;
         for (int32_t k = 0; k < n; ++k) {
           if (bits[size_t(k) >> 6] >> (k & 63) & 1) continue;
-          if (r < list[k].weight || k == last) {
+          if (!(r >= list[k].weight) || k == last) {
             std::memcpy(out, &list[k], 0x20);
             Put<float>(out, 0x18, rem);
             out[0x1c] = noRecord;
@@ -610,7 +613,7 @@ void ChooseVariety(WamSystem& s, uint8_t out[0x20], std::vector<VarietyEntry>& l
         }
       }
       // Every remaining weight spent: the variety longest out of its cooldown (or the smallest random draw).
-      double best = 1e30;
+      double best = double(1e30f);
       int32_t bestIndex = -1;
       for (int32_t k = 0; k < n; ++k) {
         if (bits[size_t(k) >> 6] >> (k & 63) & 1) continue;
@@ -620,7 +623,7 @@ void ChooseVariety(WamSystem& s, uint8_t out[0x20], std::vector<VarietyEntry>& l
           const WamSystem::Category& cat = CategoryOf(s, Get<int32_t>(v, 0x28));
           if (e.gameTime - *c < double(cat.cooldown)) t = *c;
         }
-        if (t < best || bestIndex < 0) {
+        if (!(t >= best) || bestIndex < 0) {
           best = t;
           bestIndex = k;
         }

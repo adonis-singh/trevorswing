@@ -14,6 +14,6 @@ add_test(NAME wam_graph_replay COMMAND wam_graph_replay ${TS_RECORDINGS_DIR} ${C
 # engine answers, the original's engine calls stubbed into the same script.
 add_executable(wam_picker_oracle picker_oracle.cpp)
 target_link_libraries(wam_picker_oracle PRIVATE msm2port tsrec swingoracle)
-foreach(mode update small qsort)
-  add_test(NAME wam_picker_oracle_${mode} COMMAND wam_picker_oracle ${mode})
+foreach(mode update small qsort candidates variety result pick query next start)
+  add_test(NAME wam_picker_oracle_${mode} COMMAND wam_picker_oracle ${mode} 20000 ${CMAKE_SOURCE_DIR}/data/gta/tuning/wam_peter.twam)
 endforeach()

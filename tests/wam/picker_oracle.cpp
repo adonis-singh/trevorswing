@@ -20,6 +20,7 @@
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -99,6 +100,9 @@ constexpr uint64_t kPicker = 0x0000, kCache = 0x1000, kButtons = 0x2000, kBtnKey
                    kBlock = 0x14000, kMapKeys = 0x15000, kMapVals = 0x16000, kSpare = 0x18000;
 constexpr size_t kAe905Size = 0x1200;
 
+constexpr uint64_t kDataObj = 0x20000, kGraphRec = 0x20200, kEntries = 0x20400, kSigPool = 0x21000,
+                   kTypeObj = 0x25000, kAnimComp = 0x25800, kTCombo = 0x25900, kCbComp = 0x25a00, kCacheComp = 0x25b00,
+                   kAdfComp = 0x25c00, kCfgObj = 0x26000, kStackBuf = 0x28000, kMotionV = 0x2c000, kSigCount = 0x800;
 WamPicker& P() { return *reinterpret_cast<WamPicker*>(A(kPicker)); }
 input::ButtonCache& Btn() { return *reinterpret_cast<input::ButtonCache*>(A(kButtons)); }
 hunter::Hunter& Hun() { return *reinterpret_cast<hunter::Hunter*>(A(kHunter)); }
@@ -291,11 +295,7 @@ struct OracleEngine final : WamPickerEngine {
     sc.note(kTGraph, {uint64_t(c)});
     return r.chance(50) ? 0 : r.next();
   }
-  bool HasTargetRecords() override {
-    Rng r = sc.draw(kHasRec);
-    sc.note(kHasRec, {});
-    return r.chance(odds.hasRec);
-  }
+  bool HasTargetRecords() override { return Get<uint64_t>(A(kCache), 0x210) != 0; }
   const float* TargetRecord190(uint32_t t) override {
     Rng r = sc.draw(kTRec190);
     sc.note(kTRec190, {t});
@@ -873,6 +873,10 @@ void Load(const Snapshot& s, OracleEngine& e) {
   e.sys = *s.sys;
 }
 
+void MaskMoves(WamSystem& port, const WamSystem& orig);
+// Bytes of the arena a mode leaves to the original (its stack leftovers copied out), applied before the comparison.
+std::function<void(std::vector<uint8_t>&)> g_mask;
+
 // Runs the port and the original from the same state; compares the arena, the pool and the engine logs.
 void Compare(ts::Checker& k, OracleEngine& e, uint64_t seed, int i, const char* what, const std::function<void()>& port,
              const std::function<void()>& orig) {
@@ -890,6 +894,7 @@ void Compare(ts::Checker& k, OracleEngine& e, uint64_t seed, int i, const char* 
   SystemToExe(e.sys);
   orig();
   SystemFromExe(e.sys);
+  MaskMoves(*after.sys, e.sys);
   // The target records' aim words +0x1ac bits 4..7 and +0x1ad..+0x1af: the original's stack leftovers (0xfbe850 clears
   // the low nibble only).
   for (uint32_t r = 0; r < 8; ++r) {
@@ -897,6 +902,11 @@ void Compare(ts::Checker& k, OracleEngine& e, uint64_t seed, int i, const char* 
     after.arena[o] = uint8_t((after.arena[o] & 0x0f) | (A(0)[o] & 0xf0));
     for (size_t j = 1; j < 4; ++j) after.arena[o + j] = A(0)[o + j];
   }
+  if (g_mask) g_mask(after.arena);
+  // The stubs' own scratch (entries, the stack buffer, the motion vector, the cache component, the config word).
+  for (auto [o, len] : {std::pair<uint64_t, uint64_t>{kEntries, kSigPool - kEntries}, {kStackBuf, 0x4000}, {kMotionV, 0x100},
+                        {kCacheComp, 0x100}, {kCfgObj + 0x710, 4}})
+    std::memcpy(after.arena.data() + o, A(o), len);
   std::string w = std::string(what);
   if (std::getenv("WAM_ORACLE_DEBUG")) {
     for (size_t j = 0; j < kArenaSize; ++j)
@@ -1050,6 +1060,698 @@ std::vector<uint8_t> ReadFile(const std::string& p) {
   return std::vector<uint8_t>(std::istreambuf_iterator<char>(f), {});
 }
 
+// ---- The graph bridge and the other stubs ----------------------------------------------------------------------
+
+std::unique_ptr<Graph> g_graph;
+std::unique_ptr<Instance> g_inst;
+std::vector<uint8_t*> g_actions;   // the action nodes' runtime objects
+std::vector<uint32_t> g_animIds;   // the anim crcs of their varieties
+
+
+uint32_t g_entryRing = 0;
+MSABI const uint8_t* s_entry(const uint32_t* h) {
+  if (*h == 0) return nullptr;
+  if (*h >= kSigCount) throw std::logic_error("oracle: a handle past the signal pool");
+  uint8_t* e = A(kEntries) + 0x30 * (g_entryRing++ % 64);
+  std::memset(e, 0, 0x30);
+  Put<uint64_t>(e, 0x10, uint64_t(A(kSigPool) + 8 * *h));
+  return e;
+}
+uint32_t SigHandle(const uint8_t* sig) { return uint32_t((uint64_t(sig) - uint64_t(A(kSigPool))) / 8); }
+MSABI void s_pull(const uint8_t* sig, uint64_t, uint8_t) { g_inst->Pull(SigHandle(sig)); }
+// Unconnected array-element inputs: their own plug value (the graph runtime's private signal points elsewhere).
+std::map<uint32_t, const uint8_t*> g_elementValue;
+MSABI const uint8_t* s_value(const uint8_t* sig) {
+  const uint32_t h = SigHandle(sig);
+  if (auto it = g_elementValue.find(h); it != g_elementValue.end()) return it->second;
+  return g_inst->ValueOf(h);
+}
+uint32_t g_plugHandle;
+MSABI const uint32_t* s_plugmap(const void*, uint64_t id) {
+  for (size_t i = 0; i < g_graph->plugs.size(); ++i)
+    if (g_graph->plugs[i].id == id) {
+      g_plugHandle = g_inst->HandleOfPlug(uint32_t(i));
+      return &g_plugHandle;
+    }
+  return nullptr;
+}
+MSABI bool s_isa(uint32_t) { return true; }
+MSABI const uint8_t* s_typeinfo(const void*, uint32_t) { return A(kTypeObj); }
+MSABI uint8_t* s_instance(void*, uint64_t id) { return g_e->GraphInstance(id) ? A(kDataObj) : nullptr; }
+MSABI uint8_t* s_dataobj(const void*) { return A(kDataObj); }
+[[noreturn]] void Die(const char* where, const std::exception& x) {
+  std::fprintf(stderr, "oracle: %s threw inside the original's run: %s\n", where, x.what());
+  std::abort();
+}
+MSABI void s_run(void*, Candidates* out, Context* ctx) {
+  try {
+    g_inst->Run(*ctx, *out);
+  } catch (const std::exception& x) {
+    Die("0xfccf40", x);
+  }
+}
+uint32_t StartOf(Instance& in) {
+  const Graph& g = in.graph();
+  for (const GraphNode& n : g.nodes)
+    if (n.cls == Crc32Name("WAMStartSelectionNodeDef"))
+      for (uint32_t k = 0; k < n.plugCount; ++k)
+        if (g.plugs[n.firstPlug + k].output && g.plugs[n.firstPlug + k].defOff + 8 == 0x30)
+          return in.HandleOfPlug(n.firstPlug + k);
+  return 0;
+}
+void RunFromSlot(uint8_t* node, size_t slot, Context* ctx, Candidates* out) {
+  const uint32_t h = Get<uint32_t>(node, slot);
+  if (!h) return;
+  const uint32_t start = StartOf(*g_inst);
+  g_inst->SetStart(h);
+  try {
+    g_inst->Run(*ctx, *out);
+  } catch (const std::exception& x) {
+    Die("0xfccb10 / 0xfccb80", x);
+  }
+  g_inst->SetStart(start);
+}
+MSABI void s_runkb(void*, Candidates* out, Context* ctx, uint8_t* node) { RunFromSlot(node, 0x2c, ctx, out); }
+MSABI void s_runnext(void*, Candidates* out, Context* ctx, uint8_t* node) { RunFromSlot(node, 0x28, ctx, out); }
+MSABI void s_runtiming(void*, uint8_t*, const uint8_t*, uint8_t* node) {
+  if (Get<uint32_t>(node, 0x30) != 0) throw std::logic_error("oracle: an AttackTiming run (not ported)");
+}
+// Stack allocator scopes and the pick's map buffer (0x2af35f0 / 0x2af3660 / 0x2af4490).
+MSABI void s_scope(void*) {}
+MSABI uint8_t* s_stackalloc(uint64_t n, uint64_t, uint64_t) {
+  if (n > 0x4000) throw std::logic_error("oracle: stack alloc");
+  std::memset(A(kStackBuf), 0, n);
+  return A(kStackBuf);
+}
+MSABI void* s_memset(void* d, int c, size_t n) { return std::memset(d, c, n); }
+
+// Actor_FindComponent 0x29bd860(actor+0x80, cls) / 0x29bea20(actor+0x58, cls).
+uint64_t g_findActor = 0;
+const uint8_t* FindComponent(uint64_t actor, uint64_t cls) {
+  g_findActor = actor;
+  switch (cls - 0x140000000ull) {
+    case 0xae905c0: return actor == g_e->heroActor ? g_e->HeroComponentAe905c0() : nullptr;
+    case 0xb255bb0: return actor == g_e->heroActor && g_e->HeroZipLaunching() ? A(kSpare) : nullptr;
+    case 0xb1f26d0: Put<uint32_t>(A(kCacheComp), 0x1c, g_e->HeroCacheHandle()); return A(kCacheComp);
+    case 0xb2173d0: return g_e->WamTargetOf(actor);
+    case 0xc22b320: return g_e->MoverOf(actor);
+    case 0xba9e3a0: return A(kAnimComp);
+    case 0xadf08f0: return A(kAdfComp);
+    default: break;
+  }
+  char b[64];
+  std::snprintf(b, sizeof b, "oracle: FindComponent of class 0x%llx", (unsigned long long)cls);
+  throw std::logic_error(b);
+}
+MSABI const uint8_t* s_find80(uint64_t a, uint64_t cls) { return FindComponent(a - 0x80, cls); }
+MSABI const uint8_t* s_find58(uint64_t a, uint64_t cls) { return FindComponent(a - 0x58, cls); }
+MSABI const uint8_t* s_motion(void*) {
+  const Vec3* v = g_e->HeroMotion();
+  if (!v) return nullptr;
+  Put<Vec3>(A(kMotionV), 0x50, *v);
+  return A(kMotionV);
+}
+MSABI uint64_t s_actorof(const uint32_t* h) { return g_e->ActorOf(*h); }
+MSABI const float* s_actorpos(uint64_t a) {
+  static float p[3];
+  g_e->ActorPosition(a, p);
+  return p;
+}
+MSABI void s_uctx(WamPicker* p, uint8_t* ctx, const uint8_t* b) { g_e->UserContext(p, ctx, b); }
+MSABI void s_tctx(WamPicker* p, uint8_t* t, const uint8_t* b) { g_e->TargetContext(p, t, b); }
+MSABI void s_tlist1(void*, uint8_t* l, uint32_t t) { g_e->TargetList1(l, t); }
+MSABI void s_tlist2(void*, uint8_t* l, uint32_t t) { g_e->TargetList2(l, t); }
+MSABI void s_tlist3(void*, uint8_t* l, uint32_t t) { g_e->TargetList3(l, t); }
+MSABI uint64_t* s_tgraph(const uint8_t* c, uint64_t* out) {
+  *out = g_e->TargetGraph(c);
+  return out;
+}
+MSABI bool s_c60has(void*, uint32_t t) { return g_e->Comp60HasGraph(t); }
+MSABI uint64_t* s_c60graph(void*, uint64_t* out) {
+  *out = g_e->Comp60Graph();
+  return out;
+}
+MSABI uint64_t* s_ugraph(void*, uint64_t* out) {
+  *out = g_e->UserGraph();
+  return out;
+}
+MSABI bool s_kb(void*, uint32_t m, uint64_t t) { return g_e->UserKillingBlow(m, t); }
+MSABI bool s_sph(void*, const Vec3* from, void*, void*, void*, void*) { return g_e->SwingAttachPoint(*from); }
+MSABI bool s_driver(uint64_t a, uint32_t h, uint8_t one) {
+  if (one != 1) throw std::logic_error("oracle: 0x3258070 arguments");
+  return g_e->DriverCheck(a, h);
+}
+uint32_t g_reachMove = 0;
+MSABI void s_ctor(void*) {}
+MSABI void s_u8d00(void*, uint32_t m, uint32_t two, void*, uint8_t) {
+  if (two != 2) throw std::logic_error("oracle: 0xfb8d00 arguments");
+  g_reachMove = m;
+}
+MSABI bool s_reach(const uint8_t*, uint64_t, void*, void*, uint64_t) { return g_e->TargetReachable(g_reachMove, g_findActor); }
+MSABI double s_clock(void*) { return g_e->ActorClock(); }
+MSABI const uint8_t* s_cfg(void*) {
+  Put<float>(A(kCfgObj), 0x710, g_e->ComboResetTime());
+  return A(kCfgObj);
+}
+MSABI void s_tags(uint64_t comp, const uint64_t* t) {
+  if (comp == 0x2002002) g_e->ComboTagsAdd(t);
+  else g_e->TargetComboTagsAdd(g_findActor, t);
+}
+MSABI void s_untags(uint64_t comp, const uint64_t* t) {
+  if (comp == 0x2002002) g_e->ComboTagsRemove(t);
+  else g_e->TargetComboTagsRemove(g_findActor, t);
+}
+MSABI uint32_t* s_hget(const void*, uint32_t* out, uint64_t) {
+  *out = g_e->CurrentAnim();
+  return out;
+}
+MSABI uint32_t* s_hanim(const void*, uint32_t* out, uint32_t a, uint64_t) {
+  *out = g_e->AcquireAnim(a);
+  return out;
+}
+MSABI void s_hrel(const void*, uint32_t h) { g_e->ReleaseAnim(h); }
+MSABI uint64_t s_asset(const void*, uint32_t h) {
+  const uint64_t a = g_e->AnimAsset(h);
+  if (a) Put<float>(reinterpret_cast<uint8_t*>(a), 0x400, Get<float>(A(kSpare), 0x400));
+  return a;
+}
+MSABI void s_cfgbegin(void*, uint64_t, uint64_t asset, uint64_t, float) { g_e->AnimConfigBegin(asset); }
+MSABI float s_cfgfloat(void*, uint32_t h) { return g_e->AnimConfigFloat(h); }
+MSABI float s_cfgrange(uint64_t, uint64_t asset, uint32_t h) { return g_e->AnimConfigRange(asset, h); }
+MSABI void s_animreq(uint64_t, const uint8_t* req) { g_e->AnimRequest(req); }
+MSABI void s_animplay(uint64_t, uint32_t a) { g_e->AnimPlay(a); }
+MSABI bool s_setting(void*) { return g_e->Setting6c2978(); }
+MSABI int32_t s_web1(void*) { return g_e->Web1069210(); }
+MSABI bool s_web3(void*) { return g_e->Web10699a0(); }
+MSABI int32_t s_web2(void*, void*, uint32_t one, uint32_t mask) {
+  if (one != 1) throw std::logic_error("oracle: 0x10ede10 arguments");
+  return g_e->Web10ede10(mask);
+}
+MSABI bool s_ef1(void*) { return g_e->Ef6830(); }
+MSABI bool s_ef2(void*) { return g_e->Ef6860(); }
+MSABI const float* s_rec190(void*, uint32_t t) { return g_e->TargetRecord190(t); }
+MSABI bool s_movecb(uint8_t*, uint8_t* block, const WamMove* m) { return g_e->MoveTargetCallback(*m, block); }
+
+// 0x29bd7b0 beyond the picker's handles: the WAMTarget's combo component (+0x68) and a move's callback component.
+MSABI void* s_resolve2(const uint32_t* h) {
+  const uint8_t* q = reinterpret_cast<const uint8_t*>(h);
+  if (q == A(kWamTarget) + 0x68) return A(kTCombo);
+  const uint8_t* p = A(kPicker);
+  if (q >= p && q < p + 0x7a0) return s_resolve(h);
+  return A(kCbComp);  // a move's +0xe8
+}
+
+void PatchAll() {
+  PatchUpdate();
+  // The default position 0x14ac3cc60 as its guarded initializer leaves it (the guard counts as done here).
+  for (int j = 0; j < 3; ++j) Put<float>(Img(0xac3cc60), 4 * size_t(j), -1048576.0f);
+  auto& x = g_o->exe;
+  x.patch_jump(0x29bd7b0, (const void*)&s_resolve2);
+  x.patch_jump(0x2bc5ec0, (const void*)&s_entry);
+  x.patch_jump(0x2bc23d0, (const void*)&s_pull);
+  x.patch_jump(0x2bc2430, (const void*)&s_value);
+  x.patch_jump(0x3093c70, (const void*)&s_plugmap);
+  x.patch_jump(0x30bc390, (const void*)&s_typeinfo);
+  Put<uint64_t>(A(kTypeObj), 0xf8, uint64_t(&s_isa));
+  x.patch_jump(0xfcd320, (const void*)&s_instance);
+  x.patch_jump(0x2bbed00, (const void*)&s_dataobj);
+  x.patch_jump(0xfccf40, (const void*)&s_run);
+  x.patch_jump(0xfccb10, (const void*)&s_runkb);
+  x.patch_jump(0xfccb80, (const void*)&s_runnext);
+  x.patch_jump(0xfcca00, (const void*)&s_runtiming);
+  x.patch_jump(0x2af35f0, (const void*)&s_scope);
+  x.patch_jump(0x2af3660, (const void*)&s_scope);
+  x.patch_jump(0x2af4490, (const void*)&s_stackalloc);
+  x.set_import("vcruntime140.dll!memset", (const void*)&s_memset);
+  x.patch_jump(0x29bd860, (const void*)&s_find80);
+  x.patch_jump(0x29bea20, (const void*)&s_find58);
+  x.patch_jump(0x10a1170, (const void*)&s_motion);
+  x.patch_jump(0x28a8970, (const void*)&s_actorof);
+  x.patch_jump(0x378800, (const void*)&s_actorpos);
+  x.patch_jump(0xfc9460, (const void*)&s_uctx);
+  x.patch_jump(0xfc97e0, (const void*)&s_tctx);
+  x.patch_jump(0xfb2930, (const void*)&s_tlist1);
+  x.patch_jump(0xfb3600, (const void*)&s_tlist2);
+  x.patch_jump(0xfb31c0, (const void*)&s_tlist3);
+  x.patch_jump(0xfddd50, (const void*)&s_tgraph);
+  x.patch_jump(0x8b45b0, (const void*)&s_c60graph);
+  x.patch_jump(0xfb9cb0, (const void*)&s_ugraph);
+  x.patch_jump(0xfbcc30, (const void*)&s_kb);
+  x.patch_jump(0xf475b0, (const void*)&s_sph);
+  x.patch_jump(0x3258070, (const void*)&s_driver);
+  x.patch_jump(0x39ec800, (const void*)&s_ctor);
+  x.patch_jump(0x39ef460, (const void*)&s_ctor);
+  x.patch_jump(0x39eed40, (const void*)&s_ctor);
+  x.patch_jump(0x39ec9b0, (const void*)&s_ctor);
+  x.patch_jump(0xfb8d00, (const void*)&s_u8d00);
+  x.patch_jump(0x69a3d0, (const void*)&s_reach);
+  x.patch_jump(0x28a5340, (const void*)&s_clock);
+  x.patch_jump(0x10b7370, (const void*)&s_cfg);
+  x.patch_jump(0xfc30f0, (const void*)&s_tags);
+  x.patch_jump(0xfc37c0, (const void*)&s_untags);
+  x.patch_jump(0x28d2480, (const void*)&s_hget);
+  x.patch_jump(0x28ce180, (const void*)&s_hanim);
+  x.patch_jump(0x28cc150, (const void*)&s_hrel);
+  x.patch_jump(0x28b6720, (const void*)&s_asset);
+  x.patch_jump(0x3256630, (const void*)&s_cfgbegin);
+  x.patch_jump(0x3256e90, (const void*)&s_cfgfloat);
+  x.patch_jump(0x3257000, (const void*)&s_cfgrange);
+  x.patch_jump(0x3b5da0, (const void*)&s_animreq);
+  x.patch_jump(0x3b5ec0, (const void*)&s_animplay);
+  x.patch_jump(0x1613060, (const void*)&s_setting);
+  x.patch_jump(0x1069210, (const void*)&s_web1);
+  x.patch_jump(0x10699a0, (const void*)&s_web3);
+  x.patch_jump(0x10ede10, (const void*)&s_web2);
+  x.patch_jump(0xef6830, (const void*)&s_ef1);
+  x.patch_jump(0xef6860, (const void*)&s_ef2);
+  x.patch_jump(0xfbe9c0, (const void*)&s_rec190);
+  // comp60's vf 0x4b0.
+  Put<uint64_t>(A(kComp60), 0, uint64_t(A(kComp60) + 0x100));
+  Put<uint64_t>(A(kComp60) + 0x100, 0x4b0, uint64_t(&s_c60has));
+  Put<uint64_t>(A(kDataObj), 8, uint64_t(A(kGraphRec)));
+}
+
+// The action nodes' runtime objects: each action's In signal run once (its Action handler adds the node).
+void CollectActions() {
+  constexpr uint32_t kAction = Crc32Name("WAMActionNodeDef"), kIn = Crc32Name("In");
+  for (size_t i = 0; i < g_graph->nodes.size(); ++i) {
+    const GraphNode& n = g_graph->nodes[i];
+    if (n.cls != kAction) continue;
+    uint32_t in = 0;
+    for (uint32_t k = 0; k < n.plugCount; ++k)
+      if (!g_graph->plugs[n.firstPlug + k].output && g_graph->plugs[n.firstPlug + k].field == kIn)
+        in = g_inst->HandleOfPlug(n.firstPlug + k);
+    if (!in) continue;
+    Context ctx{};
+    ctx.at<uint64_t>(0x10) = uint64_t(A(kUser));
+    ctx.at<uint64_t>(0x18) = uint64_t(A(kCfgObj));
+    Candidates out{};
+    const uint32_t start = StartOf(*g_inst);
+    try {
+      g_inst->SetStart(in);
+      g_inst->Run(ctx, out);
+    } catch (const std::exception&) {
+    }
+    g_inst->SetStart(start);
+    for (int32_t j = 0; j < out.count; ++j) {
+      uint8_t* node = out.entry[j].node;
+      if (Get<uint64_t>(Get<const uint8_t*>(node, 0x18), 8) == n.id &&
+          std::find(g_actions.begin(), g_actions.end(), node) == g_actions.end())
+        g_actions.push_back(node);
+    }
+  }
+  for (uint8_t* node : g_actions) {
+    const uint8_t* def = Get<const uint8_t*>(node, 0x18);
+    if (Get<uint32_t>(def, 0x124)) g_animIds.push_back(Get<uint32_t>(def, 0x124));
+    for (int32_t a = 0; a < Get<int32_t>(node, 0xb4); ++a)
+      if (const uint8_t* v = g_inst->Pull(Get<uint32_t>(node, 0x34 + 4 * size_t(a))); v && Get<uint32_t>(v, 0x14))
+        g_animIds.push_back(Get<uint32_t>(v, 0x14));
+  }
+  for (const GraphNode& n : g_graph->nodes) {
+    std::map<uint32_t, uint32_t> ordinal;
+    for (uint32_t k = 0; k < n.plugCount; ++k) {
+      const GraphPlug& pl = g_graph->plugs[n.firstPlug + k];
+      if (pl.output || !pl.element) continue;
+      const uint32_t j = ordinal[pl.defOff]++;
+      const uint32_t h = g_inst->HandleOfPlug(n.firstPlug + k);
+      if (pl.type == 0xcb53a9a && !g_inst->Connected(h, false))
+        g_elementValue[h] = Get<const uint8_t*>(n.def, pl.defOff) + 0x28 * size_t(j) + 0x18;
+    }
+  }
+  std::fprintf(stderr, "oracle: %zu action nodes, %zu variety ids\n", g_actions.size(), g_animIds.size());
+}
+
+// The move bytes the original's stack leaves: the query block's +0x29..+0x2b, +0x3c..+0x3f, +0x49..+0x4f (move
+// +0x39.., +0x4c.., +0x59..) and 0xfbdc20's +0x104.
+void MaskMoves(WamSystem& port, const WamSystem& orig) {
+  static const std::pair<size_t, size_t> spans[] = {{0x39, 3}, {0x4c, 4}, {0x59, 7}, {0x104, 4}};
+  for (int i = 0; i < 256; ++i)
+    for (auto [o, n] : spans)
+      std::memcpy(reinterpret_cast<uint8_t*>(&port.moves[i]) + o, reinterpret_cast<const uint8_t*>(&orig.moves[i]) + o, n);
+}
+
+// The graph's variety plugs' filter bytes randomized for a case (restored after).
+struct VarietyFlags {
+  std::vector<std::pair<uint8_t*, std::vector<uint8_t>>> saved;
+  void randomize(Rng& r) {
+    for (uint8_t* node : g_actions) {
+      uint8_t* v = const_cast<uint8_t*>(Get<const uint8_t*>(node, 0x18)) + 0x110;
+      saved.emplace_back(v, std::vector<uint8_t>(v, v + 0x60));
+      if (!r.chance(40)) continue;
+      v[0x30] = r.chance(20);
+      for (int b = 0x40; b <= 0x48; ++b) v[b] = r.chance(15);
+      Put<float>(v, 0x4c, r.chance(70) ? 0.0f : r.pick({1.0f, 2.0f}));
+      v[0x50] = r.chance(50);
+      Put<int32_t>(v, 0x28, int32_t(r.next() % 2));
+      Put<float>(v, 0x2c, r.pick({0.0f, 1.0f, 2.0f}));
+    }
+  }
+  ~VarietyFlags() {
+    for (auto& [p, b] : saved) std::memcpy(p, b.data(), b.size());
+  }
+};
+
+// A random context of the kind the user / target parts build (fields the handlers and the picker read).
+void RandomContext(Rng& r, Context& ctx, OracleEngine& e) {
+  std::memset(ctx.b, 0, sizeof ctx.b);
+  ctx.at<uint64_t>(0) = r.chance(90) ? e.heroActor : 0;
+  ctx.at<uint64_t>(8) = uint64_t(A(kCache));
+  ctx.at<uint64_t>(0x10) = uint64_t(A(kUser));
+  ctx.at<uint64_t>(0x18) = uint64_t(A(kCfgObj));
+  ctx.at<int32_t>(0x24) = int32_t(r.next() % 8);
+  ctx.at<uint64_t>(0x28) = r.next() & r.next();
+  ctx.at<uint32_t>(0x30) = r.chance(20) ? 0x100 : 0;
+  ctx.at<int32_t>(0x34) = int32_t(r.next() % 9);
+  ctx.at<uint32_t>(0x3c) = r.chance(50) ? P().lastMove : 0;
+  ctx.at<uint64_t>(0x40) = r.chance(50) ? uint64_t(A(kComp60)) : 0;
+  ctx.at<float>(0x58) = r.pick({0.0f, 2.0f, 10.0f});
+  ctx.at<float>(0x5c) = r.pick({0.0f, 1.0f});
+  ctx.at<float>(0x64) = r.pick({0.0f, 1.0f});
+  ctx.at<float>(0x68) = r.pick({0.0f, 1.0f});
+  ctx.b[0x6c] = uint8_t(r.next() % 4);
+  const bool target = r.chance(40);
+  ctx.at<uint32_t>(0x70) = target ? e.targetHandle : 0;
+  ctx.at<uint64_t>(0x78) = target ? e.targetActor : 0;
+  ctx.at<uint64_t>(0x80) = target ? uint64_t(A(kWamTarget)) : 0;
+  ctx.at<uint32_t>(0x8c) = target ? e.targetHandle : 0;
+  ctx.at<uint64_t>(0x90) = r.next() & r.next();
+  ctx.at<int32_t>(0x98) = int32_t(r.next() % 5);
+  ctx.at<float>(0xa0) = r.pick({0.0f, 1.0f});
+  ctx.at<float>(0xa8) = r.pick({0.0f, 1.0f});
+  ctx.at<float>(0xac) = r.pick({1.0f, 5.0f, 20.0f});
+  ctx.at<float>(0xb4) = r.pick({10.0f, 170.0f});
+  ctx.at<float>(0xb8) = r.pick({0.0f, 3.0f});
+  ctx.at<uint32_t>(0xbc) = r.u32() & r.u32();
+  ctx.at<int32_t>(0x118) = 1 + int32_t(r.next() % 2);
+  ctx.at<uint64_t>(0xf8) = g_graph->id;
+  ctx.at<uint64_t>(0x100) = r.next();
+}
+
+void RandomUser(Rng& r) {
+  const uint32_t flags[] = {0, 2, 4, 8, 0x200, 0x400, 0x1000, 0x100000};
+  Put<uint32_t>(A(kUser), 0xec, flags[r.next() % 8] | (r.chance(30) ? flags[r.next() % 8] : 0));
+  Put<int64_t>(A(kUser), 0xc8, r.chance(80) ? int64_t(g_graph->id) : int64_t(r.next() >> 1));
+  Put<int64_t>(A(kUser), 0xd0, r.chance(70) ? int64_t(r.next() >> 1) : int64_t(r.next() | (1ull << 63)));
+  Put<float>(A(kUser), 0x104, r.pick({1.0f, 4.0f}));
+  for (size_t i = 0; i < 0x800; i += 4) Put<float>(A(kCfgObj), i, r.pick({30.0f, 45.0f, 2.0f}));
+}
+
+int CandidatesMode(int n) {
+  ts::Checker k{"wam_picker_oracle candidates 0xfc6bc0 / 0xfca810 / 0xfc9600"};
+  OracleEngine& e = *g_e;
+  auto oCands = g_o->fn<MSABI bool (*)(WamPicker*, Candidates*, Context*, const uint8_t*)>(0xfc6bc0);
+  auto oIds = g_o->fn<MSABI void (*)(WamPicker*, uint8_t*, const uint8_t*, Context*, uint8_t*)>(0xfc9600);
+  int skipped = 0;
+  for (int i = 0; i < n; ++i) {
+    Rng r(uint64_t(i) + 0x99);
+    RandomWorld(r, e);
+    RandomPicker(r, e);
+    RandomSystem(r, e, g_actions);
+    RandomUser(r);
+    Context& ctx = *reinterpret_cast<Context*>(A(kCtx));
+    RandomContext(r, ctx, e);
+    uint8_t* block = A(kBlock);
+    for (int j = 0; j < 0x50; ++j) block[j] = uint8_t(r.next());
+    Put<uint64_t>(block, 0x40, r.chance(70) ? 0 : uint64_t(A(kBlock) + 0x80));
+    Put<uint64_t>(block, 0x80, r.chance(50) ? g_graph->id : r.next());
+    Candidates& out = *reinterpret_cast<Candidates*>(A(kOut));
+    std::memset(&out, 0, sizeof out);
+    bool a = false, b = false;
+    try {
+      Snapshot s;
+      SystemToExe(e.sys);
+      Save(s, e);
+      e.sc.reset(1);
+      CollectCandidates(P(), out, ctx, block, e);
+      Load(s, e);
+    } catch (const std::exception&) {
+      ++skipped;
+      continue;
+    }
+    Compare(k, e, r.next(), i, "0xfc6bc0", [&] { a = CollectCandidates(P(), out, ctx, block, e); },
+            [&] { b = oCands(&P(), &out, &ctx, block); });
+    k.eq_u32(a, b, "0xfc6bc0 result", uint64_t(i));
+    Context& c2 = *reinterpret_cast<Context*>(A(kCtx));
+    std::memset(c2.b + 0xf0, 0, 0x60);
+    Compare(k, e, r.next(), i, "0xfc9600", [&] { GraphIds(P(), c2, block, e); },
+            [&] { oIds(&P(), c2.b + 0xf0, block, &c2, c2.b + 0x70); });
+  }
+  std::fprintf(stderr, "candidates: %d cases skipped (a graph handler not ported)\n", skipped);
+  return k.report();
+}
+
+int VarietyMode(int n) {
+  ts::Checker k{"wam_picker_oracle variety 0xfdb4d0 / 0xfda640 / 0xfbdc20"};
+  OracleEngine& e = *g_e;
+  auto oPick = g_o->fn<MSABI void* (*)(void*, uint8_t*, const Candidates*, int32_t, const uint8_t*)>(0xfdb4d0);
+  auto oBuild = g_o->fn<MSABI void (*)(WamMove*, Candidates*, const uint8_t*, const Context*)>(0xfbdc20);
+  for (int i = 0; i < n; ++i) {
+    Rng r(uint64_t(i) + 0x777);
+    RandomWorld(r, e);
+    RandomPicker(r, e);
+    RandomSystem(r, e, g_actions);
+    RandomUser(r);
+    VarietyFlags vf;
+    vf.randomize(r);
+    WamSystem& s = e.sys;
+    for (int j = 0; j < 8; ++j)
+      if (double* t = s.InsertCooldown(g_animIds[r.next() % g_animIds.size()])) *t = e.gameTime - r.uni(0, 400);
+    for (auto& c : s.category)
+      for (uint32_t& id : c.recent) id = r.chance(50) ? 0 : g_animIds[r.next() % g_animIds.size()];
+    if (r.chance(30)) e.forcedVariety = int32_t(g_animIds[r.next() % g_animIds.size()]);
+    Candidates& c = *reinterpret_cast<Candidates*>(A(kOut));
+    std::memset(&c, 0, sizeof c);
+    c.count = 1 + int32_t(r.next() % 16);
+    for (int32_t j = 0; j < c.count; ++j) {
+      c.entry[j].node = g_actions[r.next() % g_actions.size()];
+      c.entry[j].pass = uint32_t(r.next() % 4);
+      c.entry[j].targetCount = uint32_t(r.next() % 3);
+      c.entry[j].targets[0] = r.chance(50) ? e.targetHandle : r.u32();
+      c.entry[j].targets[1] = r.u32();
+    }
+    Put<uint64_t>(reinterpret_cast<uint8_t*>(&c), 0x268, r.chance(30) ? e.targetActor : 0);
+    for (int j = 0x270; j < 0x290; ++j) reinterpret_cast<uint8_t*>(&c)[j] = uint8_t(r.next());
+    Context& ctx = *reinterpret_cast<Context*>(A(kCtx));
+    RandomContext(r, ctx, e);
+    uint8_t* who = A(kWho);
+    Put<uint32_t>(who, 0, e.heroHandle);
+    Put<uint32_t>(who, 4, ctx.at<uint32_t>(0x70));
+    Put<uint64_t>(who, 8, uint64_t(A(kCache)));
+    Put<uint64_t>(who, 0x10, 0);
+    Put<uint64_t>(who, 0x18, uint64_t(ctx.b + 0x70));
+    uint8_t* out = A(kQuery);
+    const int32_t count = r.chance(5) ? 0 : c.count;
+    // The pick's +0x04..+0x07 and +0x1d..+0x1f: 0xfda640's stack leftovers.
+    g_mask = [](std::vector<uint8_t>& a) {
+      for (size_t j : {4, 5, 6, 7, 0x1d, 0x1e, 0x1f}) a[kQuery + j] = A(kQuery)[j];
+    };
+    Compare(k, e, r.next(), i, "0xfdb4d0", [&] { PickVariety(s, out, c, count, who, e); },
+            [&] { oPick(Img(kSys), out, &c, count, who); });
+    g_mask = nullptr;
+    uint8_t* block = A(kBlock);
+    for (int j = 0; j < 0x50; ++j) block[j] = uint8_t(r.next());
+    const uint32_t mi = r.u32() & 0xff;
+    // 0xfbd5d0's state of a fresh move.
+    WamMove& m = s.moves[mi];
+    m.flags &= 0xf9;
+    m.refs = 0;
+    m.comp60 = 0;
+    m.cbHandle = 0;
+    m.perchActor = 0;
+    m.fe0 = -1;
+    Snapshot before;
+    SystemToExe(s);
+    Save(before, e);
+    e.sc.reset(5);
+    BuildMove(m, c, block, ctx, e);
+    Snapshot portAfter;
+    Save(portAfter, e);
+    const Log portLog = e.sc.log;
+    Load(before, e);
+    e.sc.reset(5);
+    GlobalsToExe(e);
+    SystemToExe(e.sys);
+    oBuild(reinterpret_cast<WamMove*>(Img(kSys + 0x1010 + 0x1c0 * mi)), &c, block, &ctx);
+    SystemFromExe(e.sys);
+    MaskMoves(*portAfter.sys, e.sys);
+    k.eq_bytes({reinterpret_cast<uint8_t*>(&e.sys.moves[mi]), 0x1c0}, {reinterpret_cast<uint8_t*>(&portAfter.sys->moves[mi]), 0x1c0},
+               "0xfbdc20 move", uint64_t(i));
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(e.sc.log.data()), e.sc.log.size() * 8},
+               {reinterpret_cast<const uint8_t*>(portLog.data()), portLog.size() * 8}, "0xfbdc20 calls", uint64_t(i));
+  }
+  return k.report();
+}
+
+// Moves whose target callback (+0xf0) is the scripted one or none.
+void CallbackMoves(Rng& r, WamSystem& s) {
+  for (WamMove& m : s.moves) {
+    m.cbFn = r.chance(20) ? uint64_t(&s_movecb) : 0;
+    m.cbOffset = 0;
+    if (!m.variety && m.def) m.variety = m.def + 0x110;
+  }
+}
+
+// Runs a port step that may reach a path not ported (a graph handler, the follow-up graphs, the AttackTiming graph):
+// such cases are skipped.
+bool Reaches(const std::function<void()>& f, OracleEngine& e) {
+  Snapshot s;
+  SystemToExe(e.sys);
+  Save(s, e);
+  e.sc.reset(1);
+  bool ok = true;
+  try {
+    f();
+  } catch (const std::logic_error&) {
+    ok = false;
+  }
+  Load(s, e);
+  return ok;
+}
+
+int ResultMode(int n) {
+  ts::Checker k{"wam_picker_oracle result 0xfc68a0 / 0xfc6100 / 0xfc9d90 / 0xfc5e30 / 0xfc57a0 / 0xfca5c0"};
+  OracleEngine& e = *g_e;
+  auto oFill = g_o->fn<MSABI void (*)(WamPicker*, WamQuery*)>(0xfc68a0);
+  auto oValid = g_o->fn<MSABI bool (*)(WamPicker*, const Context*, uint32_t)>(0xfc6100);
+  auto oCombo = g_o->fn<MSABI bool (*)(WamPicker*)>(0xfc9d90);
+  auto oLockOn = g_o->fn<MSABI void (*)(state::WamLockOn*, uint64_t, uint32_t, uint32_t)>(0xfc5e30);
+  auto oApply = g_o->fn<MSABI void (*)(WamPicker*, uint32_t, uint64_t)>(0xfc57a0);
+  auto oRemove = g_o->fn<MSABI void (*)(WamPicker*, uint64_t)>(0xfca5c0);
+  for (int i = 0; i < n; ++i) {
+    Rng r(uint64_t(i) + 0x4242);
+    RandomWorld(r, e);
+    RandomPicker(r, e);
+    RandomSystem(r, e, g_actions);
+    CallbackMoves(r, e.sys);
+    RandomUser(r);
+    WamPicker& p = P();
+    auto handle = [&]() -> uint32_t {
+      const uint32_t j = r.u32() & 0xff;
+      return r.chance(90) ? e.sys.entry[j].generation << 8 | j : r.u32();
+    };
+    WamQuery& q = *reinterpret_cast<WamQuery*>(A(kQuery));
+    for (size_t j = 0; j < sizeof q; ++j) reinterpret_cast<uint8_t*>(&q)[j] = uint8_t(r.next());
+    q.move = handle();
+    if (!MoveOf(e.sys, q.move)) q.move = e.sys.entry[0].generation << 8;
+    q.targetCount = int32_t(r.next() % 3);
+    q.targets[0] = r.chance(50) ? e.targetHandle : r.u32();
+    if (r.chance(50)) {
+      // A move whose hero state is the type 0xfc68a0 copies the target record for.
+      WamMove* m = MoveOf(e.sys, q.move);
+      for (uint8_t* node : g_actions) {
+        const uint8_t* d = Get<const uint8_t*>(node, 0x18);
+        if (Get<const uint8_t*>(d, 0x258) && Get<uint32_t>(Get<const uint8_t*>(d, 0x260), 8) == 0xad6cf965u && r.chance(30)) {
+          m->node = node;
+          m->def = d;
+          break;
+        }
+      }
+    }
+    Compare(k, e, r.next(), i, "0xfc68a0", [&] { FillResult(p, q, e); }, [&] { oFill(&p, &q); });
+    Context& ctx = *reinterpret_cast<Context*>(A(kCtx));
+    RandomContext(r, ctx, e);
+    const uint32_t h = handle();
+    if (r.chance(50)) {
+      WamMove* m = MoveOf(e.sys, h);
+      if (m) {
+        m->selector = r.next() & (r.chance(50) ? 0xc00 : ~0ull);
+        m->flags = uint8_t(r.next() & 0xfb);
+      }
+    }
+    for (state::WamMoveFilter& f : p.filter) {
+      f.active = r.chance(30);
+      f.allow = r.chance(50);
+      f.name = r.chance(50) ? 0 : r.u32();
+      f.tagCount = r.chance(30) ? 0 : 1;
+      f.mode = int32_t(r.next() % 4);
+      f.tags = r.next() & r.next();
+    }
+    bool a = false, b = false;
+    Compare(k, e, r.next(), i, "0xfc6100", [&] { a = ValidMove(p, ctx, h, e); }, [&] { b = oValid(&p, &ctx, h); });
+    k.eq_u32(a, b, "0xfc6100 result", uint64_t(i));
+    Compare(k, e, r.next(), i, "0xfc9d90", [&] { a = ComboWindow(p, e); }, [&] { b = oCombo(&p); });
+    k.eq_u32(a, b, "0xfc9d90 result", uint64_t(i));
+    const uint32_t anim = r.chance(50) ? 0 : r.u32();
+    Compare(k, e, r.next(), i, "0xfc5e30", [&] { LockOnEntry(&p.lock, p, h, anim, e); },
+            [&] { oLockOn(&p.lock, p.actor, h, anim); });
+    const uint64_t ta = r.chance(50) ? e.targetActor : 0;
+    Compare(k, e, r.next(), i, "0xfc57a0", [&] { ApplyTags(p, h, ta, e); }, [&] { oApply(&p, h, ta); });
+    Compare(k, e, r.next(), i, "0xfca5c0", [&] { RemoveTags(p, ta, e); }, [&] { oRemove(&p, ta); });
+  }
+  return k.report();
+}
+
+// The pick, the query, the follow-up and the start on random pickers and pools.
+int PickMode(int n, const std::string& which) {
+  ts::Checker k{"wam_picker_oracle " + which};
+  OracleEngine& e = *g_e;
+  auto oPick = g_o->fn<MSABI bool (*)(WamPicker*, WamQuery*, int32_t, int32_t, uint64_t, uint32_t, const uint64_t*)>(0xfc7b30);
+  auto oQuery = g_o->fn<MSABI bool (*)(WamPicker*, WamQuery*, int32_t, int32_t, uint64_t, uint32_t, const uint64_t*)>(0xfc7740);
+  auto oNext = g_o->fn<MSABI uint32_t* (*)(WamPicker*, uint32_t*, uint32_t)>(0xfc8c70);
+  auto oStart = g_o->fn<MSABI void (*)(WamPicker*, uint32_t)>(0xfca200);
+  int skipped = 0, hits = 0;
+  for (int i = 0; i < n; ++i) {
+    Rng r(uint64_t(i) + 0x1357);
+    RandomWorld(r, e);
+    RandomPicker(r, e);
+    RandomSystem(r, e, g_actions);
+    CallbackMoves(r, e.sys);
+    RandomUser(r);
+    VarietyFlags vf;
+    if (r.chance(30)) vf.randomize(r);
+    e.odds.tpickHit = r.chance(50) ? 0 : 40;
+    WamPicker& p = P();
+    p.queryFlags = r.chance(70) ? 0 : (r.u32() & 0xc72);
+    WamQuery& q = *reinterpret_cast<WamQuery*>(A(kQuery));
+    for (size_t j = 0; j < sizeof q; ++j) reinterpret_cast<uint8_t*>(&q)[j] = uint8_t(r.next());
+    q.targetCount = int32_t(r.next() % 4) - 1;
+    const int32_t kind = r.chance(50) ? 0 : int32_t(r.next() % 9);
+    const int32_t button = r.chance(50) ? 0 : int32_t(r.next() % 9);
+    const uint64_t a5 = r.next();
+    const uint32_t flags = r.chance(50) ? 0 : (r.u32() & 0xcf2);
+    uint64_t* graph = r.chance(80) ? nullptr : reinterpret_cast<uint64_t*>(A(kBlock) + 0x100);
+    if (graph) *graph = r.chance(70) ? g_graph->id : r.next();
+    uint32_t h = 0;
+    {
+      const uint32_t j = r.u32() & 0xff;
+      h = r.chance(90) ? e.sys.entry[j].generation << 8 | j : r.u32();
+    }
+    bool a = false, b = false;
+    std::function<void()> port, orig;
+    if (which == "pick") {
+      port = [&] { a = PickerPick(p, q, kind, button, a5, flags, graph, e); };
+      orig = [&] { b = oPick(&p, &q, kind, button, a5, flags, graph); };
+    } else if (which == "query") {
+      port = [&] { a = PickerQuery(p, q, kind, button, a5, flags, graph, e); };
+      orig = [&] { b = oQuery(&p, &q, kind, button, a5, flags, graph); };
+    } else if (which == "next") {
+      port = [&] {
+        const uint32_t x = NextMove(p, h, e);
+        a = x != 0;
+        Put<uint32_t>(A(kSpare + 0x6000), 0, x);
+      };
+      orig = [&] {
+        uint32_t out = 0;
+        b = *oNext(&p, &out, h) != 0;
+        Put<uint32_t>(A(kSpare + 0x6000), 0, out);
+      };
+    } else {
+      if (WamMove* m = MoveOf(e.sys, h); m && !m->variety) m->variety = m->def + 0x110;
+      port = [&] { PickerStart(p, h, e); };
+      orig = [&] { oStart(&p, h); };
+    }
+    if (!Reaches(port, e)) {
+      ++skipped;
+      continue;
+    }
+    Compare(k, e, r.next(), i, which.c_str(), port, orig);
+    k.eq_u32(a, b, (which + " result").c_str(), uint64_t(i));
+    hits += a;
+  }
+  std::fprintf(stderr, "%s: %d cases, %d skipped (a path not ported), %d true\n", which.c_str(), n, skipped, hits);
+  return k.report();
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1072,8 +1774,18 @@ int main(int argc, char** argv) {
   static ScriptHunterEngine he;
   e.hunterEngine = &he;
   g_e = &e;
-  PatchUpdate();
+  PatchAll();
+  const std::string graphPath = argc > 3 ? argv[3] : "data/gta/tuning/wam_peter.twam";
+  g_graph = std::make_unique<Graph>(ReadFile(graphPath), 0x8e4a3f4bea4223ddull);
+  g_inst = std::make_unique<Instance>(*g_graph, e);
+  e.inst = g_inst.get();
+  Put<uint64_t>(A(kGraphRec), 8, g_graph->id);
+  CollectActions();
   if (mode == "update") return Update(n);
+  if (mode == "candidates") return CandidatesMode(n);
+  if (mode == "variety") return VarietyMode(n);
+  if (mode == "result") return ResultMode(n);
+  if (mode == "pick" || mode == "query" || mode == "next" || mode == "start") return PickMode(n, mode);
   if (mode == "small") return Small(n);
   if (mode == "qsort") return QsortMode(n);
   std::fprintf(stderr, "unknown mode %s\n", mode.c_str());
