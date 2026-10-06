@@ -13,7 +13,7 @@ SCRIPT is either
 
 Output: data/gta/sessions/<name>-<YYYYmmdd-HHMMSS>/ with session.json (script, exit code, boot time,
 duration, plugin commit and core hash), script.log (stdout+stderr), ctl_out.txt (the control-channel replies of this session),
-console.log (Proton/game console), ScriptHookV.log, CSVs written to the instance's control directory
+console.log (Proton/game console), ScriptHookV.log, hang.txt (the plugin's stack dump of a hang), CSVs written to the instance's control directory
 (gtalock.CTL) during the session, boot.png and final.png. Several scripts separated by `::` run in order in the
 same session (stopping at the first failure). Exit code: the script's, or 3 if the lock is held by someone else or OWNER's game is already running.
 If OWNER already holds the lock, it is kept afterwards; otherwise it is released.
@@ -115,6 +115,9 @@ def main() -> None:
             if csv.stat().st_mtime >= t0:
                 shutil.copy2(csv, sdir / csv.name)
         shutil.copy2(gtactl.CTL / "out.txt", sdir / "ctl_out.txt")
+        hang = gtactl.CTL / "hang.txt"  # the plugin's hang dump (hangwatch.cpp), emptied at each game start
+        if hang.exists() and hang.stat().st_size and hang.stat().st_mtime >= t0:
+            shutil.copy2(hang, sdir / "hang.txt")
         if " fault" in (sdir / "ctl_out.txt").read_text(errors="replace"):
             for f in ("TrevorSwingCore.dll", "commit"):
                 shutil.copy2(ROOT / "gta/plugin/build" / f, sdir / f)

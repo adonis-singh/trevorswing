@@ -315,22 +315,34 @@ void GtaWorld::loadCollision(const std::string& cacheDir, const std::string& ipl
 
 void GtaWorld::stream(float x, float y) {
     using namespace std::chrono_literals;
+    const auto t0 = std::chrono::steady_clock::now();
     if (next_.valid() && next_.wait_for(0s) == std::future_status::ready) {
         // Freeing the replaced square takes 18-30 ms (measured natively on 2.4-3.3 M primitive squares): a worker
         // does it, not the script thread.
         freeing_ = std::async(std::launch::async, [old = std::move(collision_)]() mutable { old.reset(); });
         collision_ = next_.get();
+        buildMs_ = std::chrono::duration<float, std::milli>(t0 - buildStart_).count();
+        ++swaps_;
         square_ = nextSquare_;
         cover_[0] = std::max(map_[0], square_[0] + kCoverMargin), cover_[1] = std::max(map_[1], square_[1] + kCoverMargin);
         cover_[2] = std::min(map_[2], square_[2] - kCoverMargin), cover_[3] = std::min(map_[3], square_[3] - kCoverMargin);
     }
     const float cx = (square_[0] + square_[2]) * 0.5f, cy = (square_[1] + square_[3]) * 0.5f;
-    if (next_.valid() || (collision_ && std::max(std::fabs(x - cx), std::fabs(y - cy)) <= kRestream)) return;
-    nextSquare_ = {x - kTile * 0.5f, y - kTile * 0.5f, x + kTile * 0.5f, y + kTile * 0.5f};
-    next_ = std::async(std::launch::async, [this, sq = nextSquare_] {
-        simd::setcsr(g_hostMxcsr);  // as on the script thread
-        return std::make_unique<tse::CollisionWorld>(*cache_, *view_, groups_, sq);
-    });
+    if (!next_.valid() && (!collision_ || std::max(std::fabs(x - cx), std::fabs(y - cy)) > kRestream)) {
+        nextSquare_ = {x - kTile * 0.5f, y - kTile * 0.5f, x + kTile * 0.5f, y + kTile * 0.5f};
+        buildStart_ = t0;
+        next_ = std::async(std::launch::async, [this, sq = nextSquare_] {
+            simd::setcsr(g_hostMxcsr);  // as on the script thread
+            return std::make_unique<tse::CollisionWorld>(*cache_, *view_, groups_, sq);
+        });
+    }
+    streamUs_ = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
+}
+
+GtaWorld::StreamLog GtaWorld::streamLog() const {
+    using namespace std::chrono_literals;
+    return {next_.valid() && next_.wait_for(0s) != std::future_status::ready,
+            freeing_.valid() && freeing_.wait_for(0s) != std::future_status::ready, streamUs_, swaps_, buildMs_, square_};
 }
 
 void GtaWorld::streamNow(float x, float y) {

@@ -2,9 +2,10 @@
 square covers the spot, then (1) run + jump + RT hold + release + jump + land, (2) face the nearest wall the host's
 own map rays find, run at it, jump and hold RT. Each test is logged (plugin CSV) and checked with feelcheck.checks; the
 state sequence, frame times (CSV dt) and the game's RSS are printed. Writes $TS_SESSION_DIR/wholemap.json.
-`travel[:spot]` swings south for 56 s from the spot (default legion) after a stop at Legion Square and lists the
-collision squares swapped in on the way (travel:fwy_south starts 290 m from Legion's square: 2-3 swaps).
-Usage: session.py --owner O --name wholemap gta/harness/wholemap_check.py [spot | travel[:spot] ...]  (default: every spot)"""
+`travel[:spot[:seconds]]` swings forward (the spot's heading) for `seconds` (default 56) from the spot (default legion)
+after a stop at Legion Square and lists the collision squares swapped in on the way (travel:fwy_south starts 290 m from
+Legion's square: 2-3 swaps).
+Usage: session.py --owner O --name wholemap gta/harness/wholemap_check.py [spot | travel[:spot[:seconds]] ...]  (default: every spot)"""
 import json
 import math
 import os
@@ -30,18 +31,31 @@ SPOTS = {  # x y z (ground, tse_ray on cache_host_world) heading
     "sandy_hangars": (1650.0, 3550.0, 34.6, 0.0),  # the densest swing volumes of Sandy Shores (26 in 100 m)
     "vinewood_hill": (700.0, 1200.0, 326.6, 0.0),
 }
+ROUTES = {  # travel starts only: x y z heading (the direction swung in)
+    "legion": SPOTS["legion"],
+    "fwy_south": SPOTS["fwy_south"],
+    "legion_north": (195.0, -933.0, 29.7, 0.0),  # north through downtown and Vinewood to the hills
+    "legion_west": (195.0, -933.0, 29.7, 90.0),  # west through Little Seoul and Vespucci to the beach
+    "delperro_east": (-1640.0, -1060.0, 12.2, 270.0),  # east from the pier through Del Perro and Rockford Hills
+}
 PADS = {
     "swing": ["20 - 0 0 0 0 0 0", f"40 - 0 0 0 {F} 0 0", f"6 A 0 0 0 {F} 0 0", f"20 - 0 0 0 {F} 0 0",
               f"70 - 0 255 0 {F} 0 0", f"20 - 0 0 0 {F} 0 0", f"8 A 0 0 0 {F} 0 0", "160 - 0 0 0 0 0 0"],
     "wallrun": ["20 - 0 0 0 0 0 0", f"30 - 0 0 0 {F} 0 0", f"6 A 0 0 0 {F} 0 0", f"220 - 0 255 0 {F} 0 0",
                 "160 - 0 0 0 0 0 0"],
 }
-# travel: from Legion Square, swing forward for 56 s (RT 70 frames, A (swing jump), 8 frames, repeated): far enough from the start
-# to make the host build and swap in the next collision square during the traversal.
-PADS["travel"] = ["20 - 0 0 0 0 0 0", f"30 - 0 0 0 {F} 0 0", f"6 A 0 0 0 {F} 0 0"] + \
-    [f"70 - 0 255 0 {F} 0 0", f"6 A 0 0 0 {F} 0 0", f"8 - 0 0 0 {F} 0 0"] * 40 + ["200 - 0 0 0 0 0 0"]
 for k, rows in PADS.items():
     (SD / f"{k}.pad").write_text(f"# wholemap_check {k}\n# frames buttons lt rt lx ly rx ry\n" + "\n".join(rows) + "\n")
+
+
+def travel_pad(seconds: float) -> str:
+    """Swing forward for `seconds` (RT 70 frames, A (swing jump), 8 frames, repeated: 84 frames a cycle): far enough
+    from the start to make the host build and swap in collision squares during the traversal."""
+    rows = ["20 - 0 0 0 0 0 0", f"30 - 0 0 0 {F} 0 0", f"6 A 0 0 0 {F} 0 0"] + \
+        [f"70 - 0 255 0 {F} 0 0", f"6 A 0 0 0 {F} 0 0", f"8 - 0 0 0 {F} 0 0"] * round(seconds * 60 / 84) + ["200 - 0 0 0 0 0 0"]
+    path = SD / f"travel_{round(seconds)}.pad"
+    path.write_text(f"# wholemap_check travel {seconds} s\n# frames buttons lt rt lx ly rx ry\n" + "\n".join(rows) + "\n")
+    return path.name
 
 
 def rss_mb() -> int:
@@ -147,18 +161,26 @@ result = {"boot_rss_mb": rss_mb(), "spots": {}}
 gtactl.send("swing 1")
 print("boot rss MB", result["boot_rss_mb"], flush=True)
 
-def travel(start="legion"):
-    """The travel pad from SPOTS[start] after a stop at Legion Square (so the square in use is Legion's: from the
-    freeway 290 m south of it the next square is built and swapped in during the traversal); the host's cover box
-    polled every 0.25 s (each change is a swapped square)."""
+travels = 0
+
+
+def travel(start="legion", seconds="56"):
+    """The travel pad (`seconds` of swinging) from ROUTES[start] after a stop at Legion Square (so the square in use is
+    Legion's: from the freeway 290 m south of it the next square is built and swapped in during the traversal); the
+    host's cover box polled every 0.25 s (each change is a swapped square). On a hang the plugin's hang.txt has the
+    stacks (hangwatch.cpp writes it 3 s into the hang; session.py keeps it)."""
+    global travels
+    travels += 1
+    log = f"wm_travel{travels}_{start}"
     place(*SPOTS["legion"])
     time.sleep(1.0)
-    x, y, z, h = SPOTS[start]
+    x, y, z, h = ROUTES[start]
     place(x, y, z, h)
-    gtactl.send("log wm_travel")
+    pad = travel_pad(float(seconds))
+    gtactl.send(f"log {log}")
     time.sleep(0.3)
     pos = gtactl.out_size()
-    cid = gtactl.post(f"padscript {SD / 'travel.pad'}")
+    cid = gtactl.post(f"padscript {SD / pad}")
     covers, shots, t0 = [], 0, time.time()
     while True:
         try:
@@ -175,13 +197,13 @@ def travel(start="legion"):
             covers.append((round(time.time() - t0, 2), st["cover"], st["state"], st["pos"] if "pos" in st else ""))
             print(f"  square {covers[-1]}", flush=True)
         if time.time() - t0 > 4 * shots + 2 and shots < 8:
-            subprocess.run([str(Path.cwd() / "gta.sh"), "shot", str(SD / f"wm_travel_{shots}.png")], check=False)
+            subprocess.run([str(Path.cwd() / "gta.sh"), "shot", str(SD / f"{log}_{shots}.png")], check=False)
             shots += 1
-        if time.time() - t0 > 120:
+        if time.time() - t0 > float(seconds) + 64:
             raise TimeoutError("travel pad did not finish")
     time.sleep(3.5)
     gtactl.send("log off")
-    rows, root = feelcheck.load(gtalock.CTL / "wm_travel")
+    rows, root = feelcheck.load(gtalock.CTL / log)
     frames = sorted(set(rows) & set(root))
     seq = [rows[s]["host"] for s in frames if s == frames[0] or rows[s]["host"] != rows[s - 1]["host"]]
     far = max(math.hypot(float(rows[s]["x"]) - x, float(rows[s]["y"]) - y) for s in frames)
@@ -194,7 +216,7 @@ def travel(start="legion"):
 
 for name in sys.argv[1:] or SPOTS:
     if name.startswith("travel"):
-        result[name] = travel(*name.split(":")[1:])
+        result[f"{name}#{travels + 1}"] = travel(*name.split(":")[1:])
         continue
     x, y, z, h = SPOTS[name]
     place(x, y, z, h)

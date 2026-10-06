@@ -6,6 +6,7 @@
 #pragma once
 #include <array>
 #include <cfloat>
+#include <chrono>
 #include <future>
 #include <memory>
 #include <string>
@@ -42,6 +43,16 @@ public:
         return x >= cover_[0] && x <= cover_[2] && y >= cover_[1] && y <= cover_[3];
     }
     const float* cover() const { return cover_; }
+    // The streaming's state for the per-frame log: a square build and a free running on their workers, the script
+    // thread's time in stream() this frame, the squares swapped in so far and the last one's build time.
+    struct StreamLog {
+        bool building, freeing;
+        long long streamUs;
+        int swaps;
+        float buildMs;
+        std::array<float, 4> square;
+    };
+    StreamLog streamLog() const;
     // Rebuilds vehicle volumes for vehicles within `radius` metres (GTA units) of `centerGta`.
     void beginFrame(Vec3 centerMsm2, float radius, int ignorePed);
 
@@ -113,6 +124,10 @@ private:
     std::future<std::unique_ptr<tse::CollisionWorld>> next_;  // the square being built
     std::future<void> freeing_;                               // the replaced square, freed on a worker
     std::array<float, 4> nextSquare_{};
+    std::chrono::steady_clock::time_point buildStart_;
+    long long streamUs_ = 0;
+    int swaps_ = 0;
+    float buildMs_ = 0;
     std::vector<tse::CollisionHit> contacts_;
     std::vector<RayHit> hits_;
     float map_[4] = {};  // the cache's map: its loaded in-region entities' xy box less kCoverMargin

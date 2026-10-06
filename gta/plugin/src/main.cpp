@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "hangwatch.h"
 #include "msm2host/anim_gta.h"
 #include "msm2host/answers.h"
 #include "msm2host/attach_world.h"
@@ -202,6 +203,17 @@ long long qpcMicros() {
     return static_cast<long long>(c.QuadPart / (f.QuadPart / 1000000));
 }
 
+// One event per collision square swapped in (GtaWorld::stream): its box, its build time and the script thread's time in
+// the swap.
+int g_swapsLogged = 0;
+void squareTick() {
+    const msm2host::GtaWorld::StreamLog sq = g_host.world().streamLog();
+    if (sq.swaps == g_swapsLogged) return;
+    g_swapsLogged = sq.swaps;
+    reply(0, "evt", fmt("square frame=%d box=%.0f,%.0f,%.0f,%.0f build_ms=%.0f swap_us=%lld qpc_us=%lld", MISC::GET_FRAME_COUNT(),
+                        sq.square[0], sq.square[1], sq.square[2], sq.square[3], sq.buildMs, sq.streamUs, qpcMicros()));
+}
+
 void logTick() {
     if (!g_csv) return;
     Ped p = player();
@@ -249,10 +261,11 @@ void logTick() {
     const msm2::animgraph::Graph& graph = g_host.heroGraph();
     const msm2::animgraph::Instance* layer0 = graph.Current(0);
     V3 hitNormal = v3(ENTITY::GET_COLLISION_NORMAL_OF_LAST_HIT_FOR_ENTITY(p));
+    const msm2host::GtaWorld::StreamLog sq = g_host.world().streamLog();
     int frame = MISC::GET_FRAME_COUNT();
     fprintf(g_csv, "%d,%d,%.6f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%.3f,%s,%.3f,%.3f,%.3f,%u,%d,"
                    "%.4f,%s,%d,%.4f,%d,%d,%d,%d,%d,%lld,%s,%d,%s,%s,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,0x%08X,"
-                   "0x%08X,%.4f,%.4f,%.4f,%.4f,%d,%.4f,%.4f,%.4f,%.3f,%d,%d,%d,%u,0x%08X,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%s,%d,0x%08X,%d,0x%08X,%.3f,%.3f,%.3f,%.6f,%.6f,%.6f,%d,%s,%.3f\n",
+                   "0x%08X,%.4f,%.4f,%.4f,%.4f,%d,%.4f,%.4f,%.4f,%.3f,%d,%d,%d,%u,0x%08X,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%s,%d,0x%08X,%d,0x%08X,%.3f,%.3f,%.3f,%.6f,%.6f,%.6f,%d,%s,%.3f,%d,%d,%lld,%d\n",
             frame, MISC::GET_GAME_TIMER(), MISC::GET_FRAME_TIME(), pos.x, pos.y, pos.z, vel.x,
             vel.y, vel.z, ENTITY::GET_ENTITY_HEADING(p), rot.x, rot.y, rot.z, ENTITY::IS_ENTITY_IN_AIR(p),
             PED::IS_PED_RAGDOLL(p), PED::CAN_PED_RAGDOLL(p), ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p),
@@ -271,7 +284,8 @@ void logTick() {
             graph.Var(msm2::anim::kVarDirectionPitch), hostRow,
             INTERIOR::GET_INTERIOR_FROM_ENTITY(p), INTERIOR::GET_ROOM_KEY_FROM_ENTITY(p),
             ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING(p), ENTITY::GET_LAST_MATERIAL_HIT_BY_ENTITY(p), hitNormal.x,
-            hitNormal.y, hitNormal.z, hf.dt, hf.pad.rx, hf.pad.ry, hf.cameraWritten, cameraRow, an.releaseSecs());
+            hitNormal.y, hitNormal.z, hf.dt, hf.pad.rx, hf.pad.ry, hf.cameraWritten, cameraRow, an.releaseSecs(), sq.building, sq.freeing,
+            sq.streamUs, sq.swaps);
 
     int bones = ENTITY::GET_ENTITY_BONE_COUNT(p);
     if (bones != g_boneCount) throw std::runtime_error(fmt("ped has %d bones, the log has %d", bones, g_boneCount));
@@ -628,7 +642,7 @@ void handle(long id, const std::vector<std::string>& a) {
             g_webs = open("_webs");
             msm2host::answers::open(g_dir + "\\" + a[1] + "_answers.bin");
             // Host::tick retains the actual pad read and its dt even while GTA owns locomotion.
-            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time,speech_any,speech_amb,falling,para,on_foot,qpc_us,voice,pain,anim_blend,anim_weights,cam_x,cam_y,cam_z,cam_rx,cam_ry,cam_rz,cam_fov,clock_h,clock_m,clock_s,weather_from,weather_to,weather_mix,drift_x,drift_y,drift_z,host_fall,anchor_x,anchor_y,anchor_z,lt,perch_lock,perch_lock_ready,perch_found,perch_count,graph_class,graph_swing_angle,graph_lean,graph_twist,graph_flop,graph_swing_time,graph_direction_pitch,hcam_x,hcam_y,hcam_z,hcam_rx,hcam_rz,host_dt,interior,room,collided,hit_material,hit_nx,hit_ny,hit_nz,input_dt,pad_rx,pad_ry,camera_written,host_cam_x,host_cam_y,host_cam_z,host_cam_rx,host_cam_ry,host_cam_rz,host_cam_fov,anim_release\n");
+            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time,speech_any,speech_amb,falling,para,on_foot,qpc_us,voice,pain,anim_blend,anim_weights,cam_x,cam_y,cam_z,cam_rx,cam_ry,cam_rz,cam_fov,clock_h,clock_m,clock_s,weather_from,weather_to,weather_mix,drift_x,drift_y,drift_z,host_fall,anchor_x,anchor_y,anchor_z,lt,perch_lock,perch_lock_ready,perch_found,perch_count,graph_class,graph_swing_angle,graph_lean,graph_twist,graph_flop,graph_swing_time,graph_direction_pitch,hcam_x,hcam_y,hcam_z,hcam_rx,hcam_rz,host_dt,interior,room,collided,hit_material,hit_nx,hit_ny,hit_nz,input_dt,pad_rx,pad_ry,camera_written,host_cam_x,host_cam_y,host_cam_z,host_cam_rx,host_cam_ry,host_cam_rz,host_cam_fov,anim_release,sq_build,sq_free,sq_us,sq_swaps\n");
             g_boneCount = ENTITY::GET_ENTITY_BONE_COUNT(p);
             fprintf(g_bones, "frame");
             for (int i = 0; i < g_boneCount; ++i) fprintf(g_bones, ",b%d_x,b%d_y,b%d_z,b%d_rx,b%d_ry,b%d_rz", i, i, i, i, i, i);
@@ -1426,11 +1440,13 @@ extern "C" __declspec(dllexport) void core_init() {
         std::abort();
     }
     g_play = getenv("TREVORSWING_PLAY") != nullptr;
+    hangwatch::start(g_dir + "\\hang.txt");
     reply(0, "evt", fmt("started frame=%d version=%d play=%d", MISC::GET_FRAME_COUNT(), shv::getGameVersion(), g_play));
 }
 
 // An exception must not leave the script fiber: it would abort GTA with no message.
 extern "C" __declspec(dllexport) int core_tick() {
+    hangwatch::beat();
     try {
         traceBones("start");
         pollCommands();
@@ -1442,6 +1458,7 @@ extern "C" __declspec(dllexport) int core_tick() {
         }
         msm2host::answers::frame(static_cast<uint32_t>(MISC::GET_FRAME_COUNT()));
         g_host.tick();
+        squareTick();
         if (!g_host.notice.empty()) {
             reply(0, "evt", fmt("notice frame=%d %s", MISC::GET_FRAME_COUNT(), g_host.notice.c_str()));
             if (g_play) showNotice(g_host.notice);
@@ -1480,6 +1497,7 @@ extern "C" __declspec(dllexport) int core_tick() {
 }
 
 extern "C" __declspec(dllexport) void core_shutdown() {
+    hangwatch::stop();
     RemoveVectoredExceptionHandler(g_faultHandler);
     g_host.shutdown();
     if (g_cam) {
