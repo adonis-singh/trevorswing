@@ -4,7 +4,8 @@
   present_reference.py record SESSION CONFIG [--seconds S] [--window N] [--like SESSION]
       CONFIG: a session json (save, pad, hero, pad_ms; e.g. harness/testset/high_swings.json). Takes the msm2 lock
       (MSM2_OWNER), records data/recordings/SESSION from the load with video, SPECS, the identity-observing gamescope
-      (harness/gamescope_capture.patch), the producer clock (harness/capture_clock.c) and the NVAPI marker trace,
+      (harness/gamescope_capture.patch), the producer clock (harness/capture_clock.c) and the NVAPI marker trace
+      (the caller's MSM2_ENV, e.g. TS_REFRESH, is kept),
       stops the game, releases the lock, then runs `finish`. --seconds plays only the leading pad lines that cover
       S seconds of game time (the take keeps the played pad as pad.pad).
   present_reference.py finish SESSION [--window N] [--like SESSION]
@@ -78,7 +79,7 @@ def record(session, config, seconds, window, like):
     staged.parent.mkdir(parents=True, exist_ok=True)
     staged.write_text(pad_text)
     os.environ["MSM2_ENV"] = " ".join([
-        f"TS_CAPTURE_CLOCK_SO={CLOCK_SO}", f"TS_CAPTURE_PRODUCER_CLOCK={out / 'video_producer.csv'}",
+        *os.environ.get("MSM2_ENV", "").split(), f"TS_CAPTURE_CLOCK_SO={CLOCK_SO}", f"TS_CAPTURE_PRODUCER_CLOCK={out / 'video_producer.csv'}",
         f"TS_CAPTURE_IDENTITY_LOG={out / 'video_identity'}", f"TS_CAPTURE_GAMESCOPE={COMPOSITOR / 'build/src/gamescope'}",
         f"TS_CAPTURE_LAYER_DIR={COMPOSITOR / 'implicit_layer.d'}",
         "DXVK_NVAPI_LOG_LEVEL=trace", "VKD3D_SWAPCHAIN_DEBUG_LATENCY=1"])

@@ -3,6 +3,7 @@
 # version.dll next to Spider-Man2.exe (the hook proxy) is loaded through the override.
 # MSM2_INSTANCE (default msm2; the same table as INSTANCES in harness/msm2.py): each instance has its own Wine prefix,
 # hook control port and log directory, Proton log directory and vkd3d shader cache; the game files are shared.
+# TS_REFRESH (default 60): the gamescope refresh rate; a take above 60 fps also needs the game's VSync off.
 case "${MSM2_INSTANCE:-msm2}" in
 msm2) port=27150 hookdir='data\hook' cache="$HOME/Games/MSM2" logs="$HOME/Games/logs" ;;
 msm2b) port=27151 hookdir='data\hook\msm2b' cache="$HOME/Games/prefixes/msm2b" logs="$HOME/Games/logs/msm2b" ;;
@@ -35,5 +36,5 @@ if [ -n "${TS_CAPTURE_PRODUCER_CLOCK:-}" ]; then
 fi
 mkdir -p "$WINEPREFIX" "$logs" "$HOME/Projects/trevorswing/${hookdir//\\//}"
 cd "$HOME/Games/MSM2"
-exec systemd-run --user --scope --quiet --slice=games.slice "${capture_env[@]}" "$gamescope_bin" --backend headless --prefer-vk-device 10de:2b85 -W 1920 -H 1080 -r 60 -- \
+exec systemd-run --user --scope --quiet --slice=games.slice "${capture_env[@]}" "$gamescope_bin" --backend headless --prefer-vk-device 10de:2b85 -W 1920 -H 1080 -r "${TS_REFRESH:-60}" -- \
     "${game_env[@]}" umu-run "$HOME/Games/MSM2/Spider-Man2.exe" -nolauncher "$@"
