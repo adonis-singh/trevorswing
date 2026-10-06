@@ -12,6 +12,7 @@
 #include "msm2/landing_predictor.h"
 #include "msm2/melee_manager.h"
 #include "msm2/state.h"
+#include "msm2/state_rate_scale.h"
 #include "msm2/wam_user.h"
 #include "msm2/wallrun.h"
 #include "ported.h"
@@ -233,7 +234,29 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
     void SetTargetDistance(float dist) override { f->wam->user().targetDistance = dist; }
     void CombatTarget() override {}  // HeroSuggestedCombatTarget 0xf272a0: its suggestions only
     // ---- vf28
-    void TargetHold(float) override { unhosted("0x1248fc0 (RateScaleToMatchIncomingSpeed)"); }
+    // 0x1248fc0(actor, target actor, t, &+0x160): RateScaleToMatchIncomingSpeed (msm2/state_rate_scale.h). The host
+    // hero has no AnimRateWindowController; its SyncedAnimManager is the host manager (+0xbb4 0).
+    void TargetHold(float t) override {
+        struct Env final : st::RateScaleEnv {
+            Impl& m;
+            explicit Env(Impl& i) : m(i) {}
+            bool RateWindow() override { return false; }
+            Vec3 MoverVelocity() override { return m.MoverVelocity(); }
+            Vec3 TargetPosition() override { return m.targetPos(); }
+            Vec3 LocationPos() override { return m.LocationPos(m.s.location); }
+            Vec3 HeroPosition() override { return row(m.f->hero, 3); }
+            bool Manager(uint32_t* fbb4) override {
+                if (!m.manager) return false;
+                *fbb4 = 0;
+                return true;
+            }
+            float AnimTime() override { return m.g().LayerTime(0); }
+            Vec3 AnimRootDelta(float t0, float t1) override { return m.AnimRootDelta(t0, t1); }
+            Mat4 HeroMatrix() override { return m.f->hero; }
+        } env(*this);
+        float rate;
+        if (st::RateScaleToMatchIncomingSpeed(HasTargetObject(), t, true, &rate, env)) g().SetRate(rate, 0);
+    }
     // ---- batch A
     Quat MoverRotation() override { return msm2::mover::RiderRotation(mv(), *f->moverWorld); }
     void MacroSet(uint32_t) override {}  // Ported::macro answers HeroStateMeleeSynced's 0x4000000
