@@ -120,6 +120,14 @@ uint32_t HostMover::cast(const Vec3& from, const Vec3& to, float radius, bool no
     return slot;
 }
 
+bool HostMover::Query(uint32_t filter, uint32_t, const Vec3& from, const Vec3& to, float radius, mv::WaterHit& hit) {
+    coll::Hit h{};
+    const uint16_t mask = coll::presetMask(filter);
+    if (!(radius > 0.0f ? coll::sweep(*world, from, to, radius, mask, h) : coll::ray(*world, from, to, mask, h))) return false;
+    hit = {h.pos, h.normal, h.flags, h.material};
+    return true;
+}
+
 uint64_t HostMover::Sweep(const Vec3& from, const Vec3& to, float radius) {
     const uint32_t slot = cast(from, to, radius, true);
     return hits_[slot].any ? slot + 1 : 0;
@@ -306,6 +314,9 @@ void HostMover::job() {
         rays_.any.clear();
         msm2::wallcrawl::SurfaceIssue(surface, proc.base, rays_);
     }
+    // The water processor's vf13 issues after the ground's in the collect batch; its vf11 reads them in the job.
+    mv::WaterUpdate(water, *this);
+    mv::WaterProcess(water, *this);
     m.flags &= ~0x80u;
     m.moveQueued = m.active;
     m.active = 0;

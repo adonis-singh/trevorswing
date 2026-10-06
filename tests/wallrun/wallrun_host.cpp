@@ -154,6 +154,8 @@ struct InputHost final : TmInputHost {
 };
 
 struct Host final : WallRunHost {
+    // The test set has no water (record_testset.py fails a session whose hero swims).
+    bool swim(uint32_t, bool, const uint8_t*) override { return false; }
   Vec3 info104{}, info110{}, info11c{};
   int locks = 0, jumpBlends = 0, jumpExits = 0, jumps = 0, falls = 0, overLedges = 0, topCrests = 0, timedLocks = 0;
   Vec3 fallVel{};

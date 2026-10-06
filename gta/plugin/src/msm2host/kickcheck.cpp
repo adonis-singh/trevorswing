@@ -52,7 +52,7 @@ struct GroundEnv final : st::AnimTransitionEnv {
     void TmStamp() override { h.tmStamp(); }
 
     bool Death() override { return false; }
-    bool Swim() override { return false; }
+    bool Swim() override { return h.swim(0, false, nullptr); }
     bool Fall(const Vec3& vel, bool force) override { return h.fall(vel, force, nullptr); }
     bool Parry(bool) override { return false; }
     bool Tm1c0() override { return false; }
@@ -110,7 +110,7 @@ struct AirEnv final : st::AirTransitionEnv {
     const uint32_t* AnimOverrideKey() override { unreachable("the request's +0x25 bit 0 (0x119fb80 gets no request)"); }
     void TmStamp() override { h.tmStamp(); }
 
-    bool Swim() override { return false; }
+    bool Swim() override { return h.swim(0x7855324c, false, nullptr); }
     bool Tm1c0() override { return false; }
     bool Parry(bool) override { return false; }
     bool Roll(float, uint32_t) override { unreachable("TM +0xc8 after a combat hit"); }

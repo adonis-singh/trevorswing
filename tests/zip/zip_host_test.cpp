@@ -155,6 +155,8 @@ struct NoLedges final : msm2::zip::NearLedgeWorld {
 };
 
 struct RecHost final : msm2host::ZipHost {
+    // The test set has no water (record_testset.py fails a session whose hero swims).
+    bool swim(uint32_t, bool, const uint8_t*) override { return false; }
   ts::Checker& chk;
   const ts::Call* jump = nullptr;  // TM_TransitionSwingJump inside the current zip check
   std::vector<const ts::Call*> downs, presses;

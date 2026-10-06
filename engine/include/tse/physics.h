@@ -32,11 +32,12 @@ constexpr uint32_t DynamicPropType = Object, DynamicPropInclude = 0x7f33ec4, Dyn
 }  // namespace typeflag
 
 // A query collides with a primitive when (prim type & typeMask) and (prim include & probeType), minus the materials
-// its options exclude, and, with `accept`, when it accepts the primitive's material type and its instance's entity
-// (-1 for a static ybn): a caller's own surface filter (MSM2's request masks, engine/src/traversal/engine_world.cpp).
+// its options exclude, and, with `accept`, when it accepts the primitive's material type, its instance's entity (-1 for
+// a static ybn) and its type flags: a caller's own surface filter (MSM2's request masks,
+// engine/src/traversal/engine_world.cpp).
 struct Probe {
     uint32_t typeMask, probeType, options;
-    const std::function<bool(uint32_t material, int32_t entity)>* accept = nullptr;
+    const std::function<bool(uint32_t material, int32_t entity, uint32_t typeFlags)>* accept = nullptr;
 };
 // Measured on rays1 (options 0 and 7 only): option 7 skips polygons and parts whose phMaterial has SEE_THROUGH or
 // SHOOT_THROUGH, and nothing by material type (map GLASS_* surfaces are hit). Which of bits 1 and 4 skips SHOOT_THROUGH
@@ -54,6 +55,7 @@ struct CollisionHit {
     uint32_t instance, part, poly;  // poly = fmt::kNone for an analytic part
     uint32_t materialType;          // index into collision.tsc "materialnames"
     int32_t entity;                 // world.tsc entity index, -1 for a static ybn
+    uint32_t typeFlags;             // the primitive's type flags (typeflag::MapRiver: GTA's water surfaces)
 };
 
 class CollisionWorld {

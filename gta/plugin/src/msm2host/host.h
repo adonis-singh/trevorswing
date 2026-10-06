@@ -119,6 +119,9 @@ private:
     void enter(const float* velGta, const JumpSeed* jump = nullptr, const float* perch = nullptr,
                const SwingSeed* swing = nullptr, const WallRunSeed* wallRun = nullptr);
     void exit(const char* why);
+    // TransitionSwim's request (WaterEntry): GTA takes the ped (its swimming), a fresh traversal replaces the one whose
+    // state machine stopped inside the request, and GTA keeps the ped until he is out of the water.
+    void waterEntry(const char* state);
     bool covered(int ped) const;  // GtaWorld::covers at the ped
     void streamMap(int ped);      // GtaWorld::stream at the ped
     void endEase();  // destroys the camera the hand-back eases out of
@@ -156,6 +159,9 @@ private:
     bool fallHold_ = false;  // GTA mode: ragdoll held off during GTA's fall (host.cpp gtaImpactHeight)
     bool airPrev_ = false;  // airborne last frame (GTA's fall or the traversal)
     bool groundPrev_ = false;  // GTA mode: last frame was a Traversal::ground frame
+    // MSM2's hero is in its water states (HeroStateSwim, HeroStateWaterSkidLocal), which the host does not run: GTA has
+    // the ped until IS_ENTITY_IN_WATER is false.
+    bool water_ = false;
     int pack_[3] = {};  // component 8 drawable, texture, palette while the parachute state was -1 (host.cpp kPackComponent)
     int cam_ = 0;
     int easeCam_ = 0;       // the last traversal camera, while GTA's camera eases out of it after the hand-back

@@ -723,13 +723,13 @@ void CollisionWorld::segmentBound(uint32_t ii, Vec3 wa, Vec3 wb, const Probe& pr
         for (uint32_t i = n.start; i < n.start + n.count; i++) {
             const Prim& p = prims_[i];
             if (!(p.typeFlags & probe.typeMask) || !(p.includeFlags & probe.probeType) || (p.ignore & probe.options)) continue;
-            if (probe.accept && !(*probe.accept)(p.material, in.entity)) continue;
+            if (probe.accept && !(*probe.accept)(p.material, in.entity, p.typeFlags)) continue;
             float t;
             V nn;
             if (!hitPrim(p, o, dir, near.bound(1.0f), t, nn)) continue;
             V wn = norm(xdir(in.toWorld.m.data(), nn));
             V wp = v(wa) + (v(wb) - v(wa)) * t;
-            near.add(t, {t, {wp.x, wp.y, wp.z}, {wn.x, wn.y, wn.z}, ii, p.part, p.poly, p.material, in.entity});
+            near.add(t, {t, {wp.x, wp.y, wp.z}, {wn.x, wn.y, wn.z}, ii, p.part, p.poly, p.material, in.entity, p.typeFlags});
         }
     }
 }
@@ -797,7 +797,7 @@ void CollisionWorld::nearPrims(const Instance& in, const float* lmn, const float
         for (uint32_t i = n.start; i < n.start + n.count; i++) {
             const Prim& p = prims_[i];
             if (!(p.typeFlags & probe.typeMask) || !(p.includeFlags & probe.probeType) || (p.ignore & probe.options)) continue;
-            if (probe.accept && !(*probe.accept)(p.material, in.entity)) continue;
+            if (probe.accept && !(*probe.accept)(p.material, in.entity, p.typeFlags)) continue;
             visit(p);
         }
     }
@@ -823,7 +823,8 @@ void CollisionWorld::capsule(Vec3 a, Vec3 b, float r, Vec3 move, const Probe& pr
             const D seg[2] = {dv(la), dv(lb)};
             if (!castPrim(p, seg, 2, r, dv(lm), near.bound(1.0), t, pos, n)) return;
             const float* W = in.toWorld.m.data();
-            near.add(t, {float(t), fv3(xpoint(W, fv(pos))), fv3(xdir(W, fv(n))), ii, p.part, p.poly, p.material, in.entity});
+            near.add(t, {float(t), fv3(xpoint(W, fv(pos))), fv3(xdir(W, fv(n))), ii, p.part, p.poly, p.material, in.entity,
+                         p.typeFlags});
         });
     });
 }
@@ -862,7 +863,8 @@ void CollisionWorld::convex(const Vec3* pts, int n, float r, Vec3 move, const Pr
             D pos, nrm;
             if (!castPrim(p, lq, n, r, dv(lm), near.bound(1.0), t, pos, nrm)) return;
             const float* W = in.toWorld.m.data();
-            near.add(t, {float(t), fv3(xpoint(W, fv(pos))), fv3(xdir(W, fv(nrm))), ii, p.part, p.poly, p.material, in.entity});
+            near.add(t, {float(t), fv3(xpoint(W, fv(pos))), fv3(xdir(W, fv(nrm))), ii, p.part, p.poly, p.material, in.entity,
+                         p.typeFlags});
         });
     });
 }
@@ -898,7 +900,7 @@ void CollisionWorld::overlap(Vec3 c, float r, const Probe& probe, std::vector<Co
             const D n = dist > 0 ? (pc - k) * (1 / dist) : insideNormal(p, k, pc - dv(v(p.a)));
             const float* W = in.toWorld.m.data();
             out.push_back({float(dist - kr), fv3(xpoint(W, fv(k + n * kr))), fv3(xdir(W, fv(n))), ii, p.part, p.poly,
-                           p.material, in.entity});
+                           p.material, in.entity, p.typeFlags});
         });
     });
 }

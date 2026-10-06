@@ -91,7 +91,7 @@ bool HostPivotDismount::frame(const PivotDismountFrame& f, PivotDismountHost& h,
         float AnimTime() override { return graph.LayerTime(0); }        // 0x28cc750(graph, 0)
         bool TmVf47() override { return false; }                        // 0x11097d0 returns 0
         bool TmVf223() override { return false; }  // STAND-IN: 0x112eb90 (the slot before Swim) is not ported
-        bool TmVf224() override { return false; }  // Swim 0x112ede0: no water states on the host
+        bool TmVf224() override { return h.swim(0, false, nullptr); }
         bool JumpDown(const st::JumpDownParams& p) override { return h.jumpDown(p); }
     } c{anim_.heroGraph(), h};
     if (st::PivotDismountCheck(drv_, c)) {

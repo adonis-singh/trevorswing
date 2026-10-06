@@ -123,6 +123,8 @@ struct RecWorld final : msm2host::World {
 
 // The WingsHost side answered from the recorded call being replayed.
 struct RecHost final : msm2host::WingsHost {
+    // The test set has no water (record_testset.py fails a session whose hero swims).
+    bool swim(uint32_t, bool, const uint8_t*) override { return false; }
   FrameEnv* fe = nullptr;       // ww_update, ww_check or ww_enter
   FrameEnv* xfe = nullptr;      // ww_exit
   TransitionEnv* te = nullptr;  // ww_transition (during start())

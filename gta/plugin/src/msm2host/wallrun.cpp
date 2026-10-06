@@ -356,7 +356,12 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     void SendRefresh(float, uint8_t) override {}  // the receiver returns at once without a displacement
 
     // WallRunExits: the states the host runs are the wall jump's HeroStateJump; the others decline.
-    bool TrySwim() override { return false; }
+    // 0x1422439: data {+0x18 1, +0x19 1} (0x1422418..0x1422421).
+    bool TrySwim() override {
+        uint8_t data[0x20] = {};
+        data[0x18] = data[0x19] = 1;
+        return h->swim(0x7855324c, false, data);
+    }
     bool TryWallRunJump(const Vec3& normal, const Vec3& velDir, float speed) override {
         const msm2::state::TransitionManager& m = tm();
         const wr::WallRunJumpTm j{tmGet<uint8_t>(m, 0x7c3), m.f7ff,  tmGet<Vec3>(m, 0x76c), m.f7d4, tmGet<Vec3>(m, 0x710),

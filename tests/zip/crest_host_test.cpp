@@ -116,6 +116,8 @@ struct Hero final : msm2host::ZipCrestLedges {
 };
 
 struct ZipInputs final : msm2host::ZipHost {
+    // The test set has no water (record_testset.py fails a session whose hero swims).
+    bool swim(uint32_t, bool, const uint8_t*) override { return false; }
   bool swingJump = false;
   bool Down(uint32_t) override { return false; }
   bool Pressed(uint32_t, float) override { return false; }

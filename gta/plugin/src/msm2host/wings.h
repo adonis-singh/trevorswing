@@ -52,6 +52,9 @@ struct WingsFrame {
 class WingsHost {
 public:
     virtual ~WingsHost() = default;
+    // HTM vf224 0x112ede0 TransitionSwim(arg, forced, data) (msm2/state_swim.h): its requests (HeroStateSwim,
+    // HeroStateWaterSkidLocal) hand the ped to GTA (WaterEntry).
+    virtual bool swim(uint32_t arg, bool forced, const uint8_t* data) = 0;
     // HeroButtonCache: Input_Axis 0x348aad0, Pressed 0x1056720, ActionDown 0x1056910, Consume 0x1056b90.
     virtual float axis(uint32_t action, float deadzone) = 0;
     virtual bool pressed(uint32_t action, float buffer) = 0;

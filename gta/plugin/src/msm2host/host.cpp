@@ -147,6 +147,15 @@ void Host::recover() {
     fatalPause_ = kFatalPause;
 }
 
+void Host::waterEntry(const char* state) {
+    if (active_) {
+        last_.out.vel = state_.vel;
+        exit(state);
+    }
+    restart();
+    water_ = true;
+}
+
 void Host::forceEnter(const float* velGta, const JumpSeed* jump, const float* perch, const SwingSeed* swing,
                       const WallRunSeed* wallRun) {
     if (active_) throw std::runtime_error("traversal already active");
@@ -341,6 +350,7 @@ void Host::tick() {
     }
     bool freefall = PED::IS_PED_IN_PARACHUTE_FREE_FALL(p);
     bool onFoot = (PED::IS_PED_ON_FOOT(p) || freefall) && !dead;
+    if (water_ && !ENTITY::IS_ENTITY_IN_WATER(p)) water_ = false;
     // Outside the map collision the host has (GtaWorld::covers) the traversal has no world: there the ped and
     // all his buttons are GTA's.
     streamMap(p);
@@ -385,8 +395,9 @@ void Host::tick() {
         // A character switch is GTA's: it places and moves the peds (sbslaunch5: fall momentum at its cap after the
         // boot's switch), and the first ground frame after it starts over.
         if (fatalPause_ > 0) fatalPause_ -= frameTime;
+        // In water GTA swims: MSM2's hero would be in HeroStateSwim, which the host does not run.
         bool ready = enabled && onFoot && !PED::IS_PED_RAGDOLL(p) && !STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() &&
-                     fatalPause_ <= 0 && inside;
+                     fatalPause_ <= 0 && inside && !water_ && !PED::IS_PED_SWIMMING(p);
         bool press = pad.rt > 0.12f && rtPrev_ <= 0.12f;
         rtPrev_ = pad.rt;
         // On the ground MSM2's ground states decide (A jumps; RT alone stays GTA's); in the air an RT press enters.
@@ -394,10 +405,12 @@ void Host::tick() {
         if (ground) {
             Seed s = seed(nullptr);
             world_.beginFrame(s.pos, 150.0f, p);
-            bool jump;
-            {
+            bool jump = false;
+            try {
                 GameMxcsr game;
                 jump = trav_->ground(!groundPrev_, dt, inputDt, pad, s, world_);
+            } catch (const WaterEntry& w) {
+                waterEntry(w.state);
             }
             if (jump) enter(nullptr);
         } else if (ready && press && ownEntry) {
@@ -435,9 +448,12 @@ void Host::tick() {
     }
     world_.beginFrame(obs.pos, 150.0f, p);
     Output o;
-    {
+    try {
         GameMxcsr game;
         o = trav_->step(dt, inputDt, pad, obs, world_);
+    } catch (const WaterEntry& w) {
+        waterEntry(w.state);
+        return;
     }
     last_.out = o;
     cross_.tick(cmdPrev_, toGta(o.pos), world_.pushes());

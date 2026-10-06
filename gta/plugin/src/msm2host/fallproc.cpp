@@ -9,6 +9,7 @@
 #include <string>
 
 #include "air.h"
+#include "msm2/state_swim.h"
 #include "swing_anim_graph.h"
 
 namespace msm2host {
@@ -21,7 +22,6 @@ using st::FallAnimInstance;
 constexpr uint32_t kStateSwim = 0xb24b330;
 constexpr uint64_t kTrackerHandle = 0x74726b31;  // any value no persisted processor handle (+0x4a0) holds
 constexpr uint64_t kHeroCache = 1;
-constexpr float kSwimDragSpeed = 14.0f;  // HeroTraversalConfig +0x364 SwimConfig.MinSpeedForDragFirst
 constexpr uint32_t kAnimGoesToGround = 0x3ab7d134, kBlendInTime = 0x69e34f4b;  // the DDL member name hashes
 
 [[noreturn]] void unreached(const char* what) {
@@ -132,7 +132,7 @@ public:
     // 0x1135ff0 over TM +0x7a8 (the hero velocity) and +0x7d0.
     bool TmLandCheck() override {
         const Vec3& v = tm_.heroVel;
-        if ((tm_.f7d0 & 0x100) || !(kSwimDragSpeed < std::sqrt(v.x * v.x + v.z * v.z))) return false;
+        if ((tm_.f7d0 & 0x100) || !(st::kSwimMinSpeedForDragFirst < std::sqrt(v.x * v.x + v.z * v.z))) return false;
         float t3f4;
         std::memcpy(&t3f4, reinterpret_cast<const uint8_t*>(f_.tracker) + 0x3f4, 4);
         return !(t3f4 > 0.0001f);

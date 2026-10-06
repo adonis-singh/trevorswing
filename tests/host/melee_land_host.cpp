@@ -89,6 +89,8 @@ struct InputHost final : TmInputHost {
 
 // Declines every exit but Idle's ground jump on the frame the test leaves Idle (no ledge, perch, wall or zip point).
 struct Host final : GroundHost {
+    // The test set has no water (record_testset.py fails a session whose hero swims).
+    bool swim(uint32_t, bool, const uint8_t*) override { return false; }
   SwingAnim* anim = nullptr;
   float dt = 0.0f;
   bool takeJump = false, jumped = false;

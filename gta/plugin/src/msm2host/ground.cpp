@@ -787,7 +787,7 @@ struct HostGround::Impl::LandTransitions final : st::AnimTransitionEnv {
     bool ActionHeld(uint32_t action) override { return m.f->input->analogAbove(action, 0.0f); }
     void TmStamp() override { st::TmSet<float>(m.tm(), 0xb60, m.now()); }
     bool Death() override { return false; }
-    bool Swim() override { return false; }
+    bool Swim() override { return m.h->swim(0, false, nullptr); }
     bool Fall(const Vec3& vel, bool force) override { return m.fall(vel, force); }
     bool Parry(bool) override { return false; }
     bool Tm1c0() override { return false; }
@@ -877,7 +877,7 @@ struct HostGround::Impl::LandDriverEnv final : st::JumpLandIdleEnv {
     bool Tm728() override { return false; }
     bool Tm2a8() override { return m.h->groundJump(3, 0x22, 0.2f); }
     bool Tm6f8() override { return false; }
-    bool Tm700() override { return false; }
+    bool Tm700() override { return m.h->swim(0, false, nullptr); }
     bool TmB0(const Vec3& vel) override { return m.h->fall(vel, false, false); }
     bool Tm7c0() override { return false; }  // slope slide state not hosted
     bool Tm68(uint8_t a, uint8_t b, uint32_t anim) override {
@@ -1135,7 +1135,7 @@ struct HostGround::Impl::RollEnv final : st::AnimMotionEnv, st::AnimMotionFrameE
     void CameraTag(const char*) override {} // diagnostic camera state label, not read by camera math
     void SubscribeRollLand() override {} // graph Handspring events below
     bool Tm6f8() override { return false; }
-    bool Tm700() override { return false; }
+    bool Tm700() override { return m.h->swim(0, false, nullptr); }
     bool TmB0(const Vec3& v) override { return m.h->fall(v, false, false); }
     bool Tm7c0() override { return false; } // no SlopeSlide state
     bool Tm68(uint8_t a, uint8_t b, uint32_t anim) override {
@@ -1316,7 +1316,7 @@ struct HostGround::Impl::DodgeRollAir final : st::AirTransitionEnv {
     }
     const uint32_t* AnimOverrideKey() override { unhosted("roll: an anim override key (q +0x25 bit 0)"); }
     void TmStamp() override { st::TmSet<float>(m.tm(), 0xb60, m.now()); }
-    bool Swim() override { return false; }
+    bool Swim() override { return m.h->swim(0x7855324c, false, nullptr); }
     bool Tm1c0() override { return false; }
     bool Parry(bool) override { return false; }
     bool Roll(float window, uint32_t flags) override { return m.h->roll(window, flags); }
@@ -1555,6 +1555,7 @@ struct HostGround::Impl::RunExits final : RunHost {
     Impl& m;
     Requests& req;
     RunExits(Impl& i, Requests& r) : m(i), req(r) {}
+    bool swim(uint32_t arg, bool forced, const uint8_t* data) override { return m.h->swim(arg, forced, data); }
     bool fall(const Vec3& vel, bool force, bool sprint) override { return m.h->fall(vel, force, sprint); }
     bool jump() override { return m.h->jump(); }
     // TM +0x68 TransitionIdle(0, 0, 0, flag, anim, dir, blend, 0, 0, 0, 0, 0.0, 0)

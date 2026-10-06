@@ -68,6 +68,9 @@ struct GroundFrame {
 class GroundHost {
 public:
     virtual ~GroundHost() = default;
+    // HTM vf224 0x112ede0 TransitionSwim(arg, forced, data) (msm2/state_swim.h): its requests (HeroStateSwim,
+    // HeroStateWaterSkidLocal) hand the ped to GTA (WaterEntry).
+    virtual bool swim(uint32_t arg, bool forced, const uint8_t* data) = 0;
     // TM +0xb0 TransitionFall 0x1103dc0(&vel, force, &request), the request with +0x98 bit 3 = sprint. Unforced it
     // falls only when -0.07 > MoverStandard +0x6dc; the host applies that.
     virtual bool fall(const Vec3& vel, bool force, bool sprint) = 0;

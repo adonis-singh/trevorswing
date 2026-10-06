@@ -249,6 +249,15 @@ struct Game::Impl {
 Game::Game(const GameSetup& s) : impl_(std::make_unique<Impl>(s)) {}
 Game::~Game() = default;
 
+namespace {
+
+// TransitionSwim's request (mh::WaterEntry): the standalone has no water states and no swimming ped.
+[[noreturn]] void waterStop(const mh::WaterEntry& w) {
+    throw std::runtime_error(std::string("the hero entered water (") + w.state + "): the standalone has no water states");
+}
+
+}  // namespace
+
 bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, double inputDt, const Enter* enter, bool armed) {
     Impl& i = *impl_;
     i.nativeDraws = 0;
@@ -290,7 +299,13 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, double inputDt, co
             start = true;
         }
         else if (!armed && i.nativeGround && i.ped.grounded) s.ground = true, start = true;
-        else start = i.ped.grounded ? !armed && i.trav->ground(!i.groundPrev, dt, inputDt, pad, s, i.world) : press;
+        else {
+            try {
+                start = i.ped.grounded ? !armed && i.trav->ground(!i.groundPrev, dt, inputDt, pad, s, i.world) : press;
+            } catch (const mh::WaterEntry& w) {
+                waterStop(w);
+            }
+        }
         i.groundPrev = i.ped.grounded && !start;
         if (start) {
             i.trav->enter(s, i.world);
@@ -302,7 +317,11 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, double inputDt, co
     if (i.active) {
         {
             mh::GameMxcsr game;
-            i.o = i.trav->step(dt, inputDt, pad, i.state, i.world);
+            try {
+                i.o = i.trav->step(dt, inputDt, pad, i.state, i.world);
+            } catch (const mh::WaterEntry& w) {
+                waterStop(w);
+            }
             // Idle's animation request is made by its first frame, not by OnEnter.
             // Evaluate only a missing entity pose at the class's existing native clock.
             if (!i.swingAnim->initializePose()) fatal("native traversal frame has no layer-0 pose source");

@@ -176,6 +176,9 @@ private:
 class ZipHost : public msm2::zip::ZipInput {
 public:
     virtual ~ZipHost() = default;
+    // HTM vf224 0x112ede0 TransitionSwim(arg, forced, data) (msm2/state_swim.h): its requests (HeroStateSwim,
+    // HeroStateWaterSkidLocal) hand the ped to GTA (WaterEntry).
+    virtual bool swim(uint32_t arg, bool forced, const uint8_t* data) = 0;
     // 0x1056b90(input, action): TM_TransitionWebZip consumes the jump press (0xd69724b0) when the zip starts.
     virtual void Consume(uint32_t action) = 0;
     // The zip's exit jump: HTM +0x3c0 TransitionSwingJump(vel, td, 0x12, flags); true when the jump state starts.

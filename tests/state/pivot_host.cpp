@@ -30,6 +30,8 @@ constexpr uint32_t kMountClass = 0xfe51892e;  // Sprint_Mount_LR, a one-shot
 constexpr float kDt = 1.0f / 30.0f;
 
 struct Host final : PivotDismountHost {
+    // The test set has no water (record_testset.py fails a session whose hero swims).
+    bool swim(uint32_t, bool, const uint8_t*) override { return false; }
     GraphSwingAnim* anim = nullptr;
     void animAdvance() override { anim->frameStart(kDt); }
     int camera = 0, freeRun = 0, jumps = 0;

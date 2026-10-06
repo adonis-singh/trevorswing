@@ -11,6 +11,7 @@
 #include "coll_answer.h"
 #include "msm2/mover.h"
 #include "msm2/mover_lift.h"
+#include "msm2/mover_water.h"
 #include "msm2/wallcorner.h"
 #include "msm2/wallcrawl_surface.h"
 #include "surface.h"
@@ -115,12 +116,14 @@ private:
 
 // The hero's mover and ground processor. Probes are evaluated at issue time (nearest hit only). A handle is a
 // slot; a result is slot + 1.
-class HostMover final : public msm2::mover::MoverWorld {
+class HostMover final : public msm2::mover::MoverWorld, public msm2::mover::WaterWorld {
 public:
     World* world = nullptr;
     msm2::mover::MoverStandard* mover = nullptr;
     HostSurfaces* surfaces = nullptr;  // the +0x740 rider, its vehicles already updated for this frame
     msm2::mover::GroundProc proc{};
+    // The +0x768 MoveProcessorWaterStandard: recordB, the water under the hero, from World's water surfaces.
+    msm2::mover::WaterProc water{};
     // Hero transform this frame, rows X, Y, Z, position; step() moves the position to the placement and turns the up
     // axis by vf24.
     Mat4 actor{};
@@ -227,6 +230,10 @@ public:
     void SetActorRotation(const msm2::Mat3& r) override;
     bool RiderStep() override { return surfaces->step(*mover); }
     const msm2::surface::Rider* Rider() override { return &surfaces->rider(); }
+    // The water processor's sweep (0x2c00900) and ray (0x2c006d0) at the contacts, the preset's mask; filter2 picks MSM2
+    // bodies, which GTA's surfaces are not.
+    bool Query(uint32_t filter, uint32_t, const Vec3& from, const Vec3& to, float radius,
+               msm2::mover::WaterHit& hit) override;
 
 private:
     static constexpr uint32_t kSlots = 32;  // 10 probes a frame

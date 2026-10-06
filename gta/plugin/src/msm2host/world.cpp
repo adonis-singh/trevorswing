@@ -369,7 +369,7 @@ bool GtaWorld::capsuleCast(Vec3 a, Vec3 b, float radius, Vec3 move, RayHit& hit)
 void GtaWorld::overlap(Vec3 c, float radius, std::vector<RayHit>& out) {
     tse::hostOverlap(map(), c, radius, contacts_, out);
     HostMxcsr host;
-    const tse::Msm2Surface car = tse::msm2Surface(map(), "CAR_METAL", true);
+    const tse::Msm2Surface car = tse::msm2Surface(map(), "CAR_METAL", true, tse::typeflag::Object);
     for (size_t i = 0; i < vehRecs_.size(); ++i) {
         RayHit h{};
         h.dist = boxClosest(vehRecs_[i], c, h.pos, h.normal);
@@ -411,7 +411,7 @@ void GtaWorld::probes(Vec3 a, Vec3 b, float grow, uint16_t maxHits, uint16_t mas
     else
         tse::hostRays(map(), a, b, maxHits, mask, contacts_, out);
     // Vehicles are props of car metal (msm2Surface).
-    const tse::Msm2Surface car = tse::msm2Surface(map(), "CAR_METAL", true);
+    const tse::Msm2Surface car = tse::msm2Surface(map(), "CAR_METAL", true, tse::typeflag::Object);
     const bool cars = !(mask & 0x7ff) || (car.flags & mask);
     std::vector<float> t;
     for (const RayHit& h : out) t.push_back(h.dist / segLen);
@@ -455,7 +455,7 @@ void GtaWorld::capsuleCasts(Vec3 a, Vec3 b, float radius, Vec3 move, uint16_t ma
                             std::vector<RayHit>& out) {
     tse::hostCapsuleCasts(map(), a, b, radius, move, maxHits, mask, contacts_, out);
     HostMxcsr host;
-    const tse::Msm2Surface car = tse::msm2Surface(map(), "CAR_METAL", true);
+    const tse::Msm2Surface car = tse::msm2Surface(map(), "CAR_METAL", true, tse::typeflag::Object);
     if ((mask & 0x7ff) && !(car.flags & mask)) return;
     const float len = length(move);
     std::vector<float> t;

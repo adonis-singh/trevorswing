@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Xml;
 using CodeWalker.GameFiles;
 using SharpDX;
 
@@ -193,6 +194,56 @@ sealed class CollisionImport
                 rep.Count("collision", "interior_ybn");
             }
         }
+    }
+
+    // GTA's water.xml quads (CWaterQuad: the ocean at z 0, the Alamo Sea, the reservoirs; minX..maxY at height z; Type 0
+    // the rectangle, 1-4 one of its halves, the corners CodeWalker's RenderableWaterQuad takes) that meet the region, as
+    // one static bound "water.xml" of one geometry part: triangles facing up, material WATER, type MapRiver and include
+    // 0x3e00000 as the river parts of the static ybns (GTA's other water surfaces), which no ped probe includes. GTA's
+    // water outside the quads (the ocean past x -4000..4500, y -4000..8000) is not in the file and not here.
+    public void RunWater(Region region)
+    {
+        const string rel = "common.rpf\\data\\levels\\gta5\\water.xml";
+        var doc = Program.Rpf.GetFileXml(rel) ?? throw new Exception("missing " + rel);
+        uint mat = (uint)BoundsMaterialTypes.Materials.FindIndex(m => m.Name == "WATER");
+        if (mat == uint.MaxValue) throw new Exception("materials.dat has no WATER");
+        uint vs = (uint)vert.Count, ps = (uint)poly.Count;
+        var mn = new Vector3(float.MaxValue); var mx = new Vector3(float.MinValue);
+        foreach (XmlNode it in doc.DocumentElement.SelectNodes("WaterQuads/Item"))
+        {
+            float F(string k) => float.Parse(it.SelectSingleNode(k).Attributes["value"].Value, System.Globalization.CultureInfo.InvariantCulture);
+            float x0 = F("minX"), x1 = F("maxX"), y0 = F("minY"), y1 = F("maxY"), z = F("z");
+            int type = (int)F("Type");
+            if (!region.OverlapsWithMargin(new Vector3(x0, y0, z), new Vector3(x1, y1, z))) continue;
+            var c = new[] { new Vector3(x0, y0, z), new Vector3(x1, y0, z), new Vector3(x0, y1, z), new Vector3(x1, y1, z) };
+            int[][] tris = type switch
+            {
+                0 => new[] { new[] { 0, 1, 3 }, new[] { 0, 3, 2 } },
+                1 => new[] { new[] { 0, 1, 2 } },
+                2 => new[] { new[] { 0, 3, 2 } },
+                3 => new[] { new[] { 1, 3, 2 } },
+                4 => new[] { new[] { 0, 1, 3 } },
+                _ => throw new Exception($"water.xml quad type {type}")
+            };
+            uint b = (uint)vert.Count - vs;
+            foreach (var p in c) { vert.F3(p); vert.End(); mn = Vector3.Min(mn, p); mx = Vector3.Max(mx, p); }
+            foreach (var t in tris)
+            {
+                // Counter-clockwise seen from above: the face normal is +z.
+                var (i, j, k) = Vector3.Cross(c[t[1]] - c[t[0]], c[t[2]] - c[t[0]]).Z > 0 ? (t[0], t[1], t[2]) : (t[0], t[2], t[1]);
+                poly.U(0); poly.U(mat); poly.U(0); poly.U(b + (uint)i); poly.U(b + (uint)j); poly.U(b + (uint)k); poly.U(0); poly.F(0);
+                poly.End();
+            }
+            Program.Rep.Count("collision", "water_quads");
+        }
+        if (poly.Count == ps) return;
+        uint part0 = (uint)part.Count;
+        Part(Matrix.Identity, 0, 0x8000000, 0x3e00000, 0, 0, Array.Empty<float>(), vs, (uint)vert.Count - vs, ps, (uint)poly.Count - ps);
+        var S = f.Str;
+        bnd.U(JenkHash.GenHash("water.xml")); bnd.U(S.Get("water.xml")); bnd.U(S.Get(rel)); bnd.U(0); bnd.U(0); bnd.U(0); bnd.U(S.Get(null));
+        bnd.U(part0); bnd.U(1);
+        bnd.F3(mn); bnd.F3(mx);
+        bnd.End();
     }
 
     // The static bounds store's file slots (docs/re-gta/bounds.md, Slots): each .ybn name the first time it occurs, in

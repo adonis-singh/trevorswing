@@ -18,7 +18,10 @@ namespace {
 // (165,519 on the test set): the map's solid polygons as its building walls (0x6bf, 81 %), entities' (props) as its
 // props (kDefault 0x43f), fences as its 0x4e7 railing hits (no projectile, targeting or crawl), foliage as its
 // kFoliage / kFoliageThick hits (0x42f: no targeting, camera obstruction, wall run or crawl), water as its water
-// (0x120, the web-zip recordings).
+// (0x120, the web-zip recordings). Water is GTA's water surfaces, the primitives of type MapRiver (river, pool and
+// fountain parts of the static ybns; the importer's water.xml bound), whatever their material: GTA's peds do not stand
+// on them (their probes do not include river). WATER and PUDDLE polygons of the other parts are ground GTA's peds
+// stand on (wet floors, puddles: 98 % face up), as MSM2's kWaterPuddle* render materials are its ground's.
 enum Class : uint8_t { kSolid, kFence, kFoliage, kWater };
 uint16_t classFlags(Class c, bool entity) {
     switch (c) {
@@ -163,7 +166,7 @@ const GtaMaterial kGtaMaterials[] = {
     {"CAR_GLASS_STRONG", 24, kSolid},
     {"CAR_GLASS_BULLETPROOF", 26, kSolid},
     {"CAR_GLASS_OPAQUE", 23, kSolid},
-    {"WATER", 79, kWater},
+    {"WATER", 79, kSolid},
     {"BLOOD", 3, kSolid},
     {"OIL", 59, kSolid},
     {"PETROL", 59, kSolid},
@@ -211,7 +214,7 @@ const GtaMaterial kGtaMaterials[] = {
     {"HEAD", 15, kSolid},
     {"ANIMAL_DEFAULT", 15, kSolid},
     {"CAR_ENGINE", 45, kSolid},
-    {"PUDDLE", 81, kWater},
+    {"PUDDLE", 81, kSolid},
     {"CONCRETE_PAVEMENT", 9, kSolid},
     {"BRICK_PAVEMENT", 9, kSolid},
     {"PHYS_DYNAMIC_COVER_BOUND", 0, kSolid},
@@ -349,9 +352,9 @@ const uint64_t kMaterialKeys[90] = {
     0xb354e7f521f4846bull,  // 89 kWoodThin (install)
 };
 
-// The surfaces by GTA material index (solid, entity), from the cache's names.
+// The surfaces by GTA material index (map, entity, water part), from the cache's names.
 struct SurfaceTable {
-    std::vector<Msm2Surface> map, entity;
+    std::vector<Msm2Surface> map, entity, water;
 };
 const SurfaceTable& surfaceTable(const CollisionWorld& w) {
     static const SurfaceTable table = [&] {
@@ -364,6 +367,7 @@ const SurfaceTable& surfaceTable(const CollisionWorld& w) {
             if (!m) throw std::runtime_error(std::string("GTA material without an MSM2 surface: ") + name);
             t.map.push_back({classFlags(m->cls, false), m->msm2, kMaterialKeys[m->msm2]});
             t.entity.push_back({classFlags(m->cls, true), m->msm2, kMaterialKeys[m->msm2]});
+            t.water.push_back({classFlags(kWater, false), m->msm2, kMaterialKeys[m->msm2]});
         }
         return t;
     }();
@@ -372,25 +376,26 @@ const SurfaceTable& surfaceTable(const CollisionWorld& w) {
 
 }  // namespace
 
-Msm2Surface msm2Surface(const CollisionWorld& w, uint32_t gtaMaterial, bool entity) {
+Msm2Surface msm2Surface(const CollisionWorld& w, uint32_t gtaMaterial, bool entity, uint32_t typeFlags) {
     const SurfaceTable& t = surfaceTable(w);
     if (gtaMaterial >= t.map.size()) throw std::runtime_error("GTA material type " + std::to_string(gtaMaterial));
-    return entity ? t.entity[gtaMaterial] : t.map[gtaMaterial];
+    return typeFlags & typeflag::MapRiver ? t.water[gtaMaterial] : entity ? t.entity[gtaMaterial] : t.map[gtaMaterial];
 }
 
-Msm2Surface msm2Surface(const CollisionWorld& w, const char* gtaMaterial, bool entity) {
+Msm2Surface msm2Surface(const CollisionWorld& w, const char* gtaMaterial, bool entity, uint32_t typeFlags) {
     for (uint32_t i = 0; std::string(w.materialName(i)) != "?"; ++i)
-        if (std::string(w.materialName(i)) == gtaMaterial) return msm2Surface(w, i, entity);
+        if (std::string(w.materialName(i)) == gtaMaterial) return msm2Surface(w, i, entity, typeFlags);
     throw std::runtime_error(std::string("no GTA material ") + gtaMaterial);
 }
 
 namespace {
 
-// The host's map queries: include flags map | vehicles | objects, options 0. GTA's peds collide with polygons whose
-// material is SEE_THROUGH or SHOOT_THROUGH (windows: bt1_02_0.ybn's GLASS_BULLETPROOF storefront at -380.9, -159.2,
-// 43.4 stops a ped); a shape test's options 1 and 2 skip them, and with them the swing of sbs-perch-c5-20261005-101822
-// (web_wings_perch, row 223) passed through that window into the building.
-const Probe kProbe = losProbe(1 | 2 | 16, 0);
+// The host's map queries: include flags map | vehicles | objects | river, options 0. GTA's peds collide with polygons
+// whose material is SEE_THROUGH or SHOOT_THROUGH (windows: bt1_02_0.ybn's GLASS_BULLETPROOF storefront at -380.9,
+// -159.2, 43.4 stops a ped); a shape test's options 1 and 2 skip them, and with them the swing of
+// sbs-perch-c5-20261005-101822 (web_wings_perch, row 223) passed through that window into the building. River: GTA's
+// water surfaces, MSM2's water (0x120), which only the queries whose mask meets it (or mask 0) see.
+const Probe kProbe = losProbe(1 | 2 | 16 | 128, 0);
 
 Vec3 gta(msm2host::Vec3 m) {
     msm2host::GVec g = msm2host::toGta(m);
@@ -406,7 +411,7 @@ msm2host::RayHit hostHit(const CollisionWorld& w, const CollisionHit& h, float d
     r.normal = msm2(h.normal);
     r.dist = dist;
     r.entity = h.entity >= 0 ? h.entity + 1 : 0;
-    const Msm2Surface m = msm2Surface(w, h.materialType, h.entity >= 0);
+    const Msm2Surface m = msm2Surface(w, h.materialType, h.entity >= 0, h.typeFlags);
     r.flags = m.flags, r.material = m.material, r.key = m.key;
     return r;
 }
@@ -414,12 +419,12 @@ msm2host::RayHit hostHit(const CollisionWorld& w, const CollisionHit& h, float d
 // The host probe keeping the primitives whose MSM2 flags meet `mask` (InsomniacCollisionFilter's mask test 0x2bd83c0:
 // any common bit; mask 0 skips the test). Every surface has a flag in 0x7ff, so 0x7ff keeps every one too.
 struct MaskedProbe {
-    std::function<bool(uint32_t, int32_t)> accept;
+    std::function<bool(uint32_t, int32_t, uint32_t)> accept;
     Probe probe = kProbe;
     MaskedProbe(const CollisionWorld& w, uint16_t mask) {
         const uint16_t m = mask & 0x7ff;
         if (!m || m == 0x7ff) return;
-        accept = [&w, m](uint32_t t, int32_t e) { return (msm2Surface(w, t, e >= 0).flags & m) != 0; };
+        accept = [&w, m](uint32_t t, int32_t e, uint32_t f) { return (msm2Surface(w, t, e >= 0, f).flags & m) != 0; };
         probe.accept = &accept;
     }
     MaskedProbe(const MaskedProbe&) = delete;

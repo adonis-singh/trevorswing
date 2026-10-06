@@ -11,11 +11,15 @@ can throw.
       the same scripts in a booted GTA (GTA_INSTANCE, the caller holds the lock and has booted with boot.py) with
       `play 1`, so a throw hands back to GTA and is reported as `evt fatal_handback`; every one is a finding, as is
       the game ending.
+  --world: the whole map (data/engine/cache_host_world, the world volumes) from WORLD_STARTS (hills, beaches and sea,
+      the Alamo Sea shore, Paleto, the rivers) instead of downtown's STARTS.
 
 Both modes also report hangs (kind "hang"): a hosted state other than REST that keeps the ped within HANG_M of one
 point, with no state change, for more than HANG_S while the pad is idle (no button, trigger or left stick), like the
 pole-top pivot_dismount that held Trevor until swing_exit (docs/log/claude-pivot.md). Scripts let go of the pad for
-3.5-5.5 s at random so every state gets the chance to end on its own.
+3.5-5.5 s at random so every state gets the chance to end on its own. And loops (kind "stuck"): hosted states, any of
+them and whatever the pad, that keep the ped within STUCK_M of one point for more than STUCK_S (the jump_land / jump
+loop at 267,-719 and the FIB facade's wall run / zip / swing jump loop, docs/log/claude-worldbugs.md).
 """
 import argparse
 import concurrent.futures
@@ -34,6 +38,8 @@ ROOT = Path(__file__).resolve().parents[2]
 F = 32767
 HANG_S = 3.0
 HANG_M = 0.05
+STUCK_S = 20.0
+STUCK_M = 6.0
 # Hosted states MSM2 holds without input: a point perch and the wall crawl. "gta" is GTA's own control.
 REST = {"gta", "beam_idle", "wall_crawl"}
 # x, y, z, heading: street level, a plaza, rooftops (ground z from GTA) and mid-air above downtown.
@@ -45,6 +51,25 @@ STARTS = {
     "air_integrity": (130.0, -640.0, 262.0, 160.0),
     "air_alta": (-260.0, -720.0, 120.0, 90.0),
     "air_low_strawberry": (60.0, -1100.0, 60.0, 0.0),
+}
+# The whole map (--world): ground z from tse_ray on cache_host_world plus the ped origin's 1 m.
+WORLD_STARTS = {
+    # facing the 62 deg rock slope of wm-hang2 travel 4 from the flat ground below it (tse_game's stand-in ped falls
+    # through ground steeper than 60 deg, so no start on the slope itself)
+    "hills_rockface": (-485.2, 304.0, 83.3, 0.0),
+    "air_hills_west": (-480.0, 400.0, 160.0, 0.0),
+    "vinewood_hill": (700.0, 1200.0, 327.7, 0.0),
+    "beach_vespucci": (-1500.0, -1200.0, 2.4, 240.0),  # facing the sea
+    "air_sea_lsia": (-1816.0, -2540.0, 60.0, 180.0),
+    "air_delperro_pier": (-1700.0, -1100.0, 40.0, 230.0),
+    "alamo_shore": (2000.0, 3700.0, 33.3, 0.0),
+    "air_alamo": (1900.0, 3860.0, 60.0, 0.0),
+    "paleto": (-150.0, 6400.0, 31.6, 45.0),
+    "air_paleto": (-200.0, 6350.0, 80.0, 45.0),
+    "air_ls_river": (800.0, -470.0, 60.0, 180.0),
+    "air_zancudo_river": (-1450.0, 2300.0, 50.0, 0.0),
+    "loop_267": (267.0, -719.0, 81.7, 0.0),
+    "air_fib_facade": (119.7, -726.1, 236.0, 340.0),
 }
 
 
@@ -178,17 +203,38 @@ def hangs(frames: list[tuple[int, float, str, float, float, float, bool]]) -> li
     return out
 
 
+def stuck(frames: list[tuple[int, float, str, float, float, float, bool]]) -> list[dict]:
+    """Spans longer than STUCK_S of hosted (not "gta") frames within STUCK_M of the span's first position, any states
+    and any pad."""
+    out = []
+    i = 0
+    while i < len(frames):
+        f0, t0, s0, x0, y0, z0, _ = frames[i]
+        j = i
+        while (j + 1 < len(frames) and frames[j + 1][2] != "gta" and s0 != "gta"
+               and ((frames[j + 1][3] - x0) ** 2 + (frames[j + 1][4] - y0) ** 2 + (frames[j + 1][5] - z0) ** 2) ** 0.5 <= STUCK_M):
+            j += 1
+        if s0 != "gta" and frames[j][1] - t0 > STUCK_S:
+            states = sorted({fr[2] for fr in frames[i:j + 1]})
+            out.append({"frame": f0, "state": s0, "seconds": round(frames[j][1] - t0, 2), "pos": [x0, y0, z0],
+                        "message": f"stuck: {'/'.join(states)} keep the ped within {STUCK_M} m for {frames[j][1] - t0:.1f} s"})
+        i = j + 1
+    return out
+
+
 def key(msg: str) -> str:
     """A message without its numbers, hashes and addresses, to group findings."""
     return re.sub(r"\b(0x)?[0-9a-fA-F]{6,}\b|-?\d+(\.\d+)?(e-?\d+)?", "#", msg)[:200]
 
 
-def run_offline(tse_game: str, out: Path, seed: int, start: str, frames: int) -> dict | None:
+def run_offline(tse_game: str, out: Path, seed: int, start: str, frames: int, world: bool) -> dict | None:
     pad = out / "pads" / f"{seed}_{start}.pad"
     rows = write_pad(pad, seed, frames)
     run = out / "runs" / f"{seed}_{start}"
-    x, y, z, h = STARTS[start]
-    p = subprocess.run([str(Path(tse_game).resolve()), "data/engine/cache", "data/engine/ipl_active.txt", "data/gta/volumes/gta_swing_volumes_v1.tsvol",
+    x, y, z, h = (WORLD_STARTS if world else STARTS)[start]
+    cache, volumes = (("data/engine/cache_host_world", "data/gta/volumes/gta_swing_volumes_world.tsvol") if world else
+                      ("data/engine/cache", "data/gta/volumes/gta_swing_volumes_v1.tsvol"))
+    p = subprocess.run([str(Path(tse_game).resolve()), cache, "data/engine/ipl_active.txt", volumes,
                         str(pad), str(run), str(x), str(y), str(z), str(h), "--gta", str(Path.home() / "Games/GTAV"),
                         "--msm2", str(Path.home() / "Games/MSM2"), "--tuning", "data/gta/tuning/high_swings.tst",
                         "--anim-graph", "data/anim/graph", "--hero", "peter", "--cond", "1200_EXTRASUNNY",
@@ -201,6 +247,8 @@ def run_offline(tse_game: str, out: Path, seed: int, start: str, frames: int) ->
     subprocess.run(["rm", "-rf", str(run)])
     found = [{"script": str(pad), "seed": seed, "start": start, "kind": "hang", "exit": p.returncode,
               "pad_history": history(rows, h["frame"]), **h} for h in hangs(frames)]
+    found += [{"script": str(pad), "seed": seed, "start": start, "kind": "stuck", "exit": p.returncode,
+               "pad_history": history(rows, s["frame"]), **s} for s in stuck(frames)]
     if p.returncode == 0:
         return found
     err = [l for l in p.stderr.splitlines() if not l.startswith(("MSM2 component", "renderer:"))]
@@ -217,16 +265,17 @@ def offline(a: argparse.Namespace) -> None:
     out = Path(a.out).resolve()
     (out / "pads").mkdir(parents=True, exist_ok=True)
     (out / "runs").mkdir(exist_ok=True)
-    jobs = [(a.seed + i, list(STARTS)[i % len(STARTS)]) for i in range(a.count)]
+    starts = list(WORLD_STARTS if a.world else STARTS)
+    jobs = [(a.seed + i, starts[i % len(starts)]) for i in range(a.count)]
     findings = []
     with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
-        for found in ex.map(lambda j: run_offline(a.tse_game, out, j[0], j[1], a.frames), jobs):
+        for found in ex.map(lambda j: run_offline(a.tse_game, out, j[0], j[1], a.frames, a.world), jobs):
             for f in found:
                 findings.append(f)
                 print(f"{f['seed']} {f['start']} frame {f['frame']} {f['kind']} state {f['state']}: {f['message'][:160]}", flush=True)
     (out / "findings.json").write_text(json.dumps(findings, indent=1) + "\n")
     throws = {f["seed"] for f in findings if f["kind"] == "throw"}
-    hung = {f["seed"] for f in findings if f["kind"] == "hang"}
+    hung = {f["seed"] for f in findings if f["kind"] in ("hang", "stuck")}
     groups = Counter(key(f["message"]) for f in findings)
     print(f"\n{len(throws)} of {a.count} scripts ended in a throw or abort, {len(hung)} had a hang; {len(groups)} distinct messages")
     for k, c in groups.most_common():
@@ -243,12 +292,13 @@ def gta(a: argparse.Namespace) -> None:
     ctl_out = gtalock.CTL / "out.txt"
     gtactl.send("play 1")
     findings = []
-    names = [s for s in STARTS if not s.startswith("air_")] + [s for s in STARTS if s.startswith("air_")]
+    spots = WORLD_STARTS if a.world else STARTS
+    names = [s for s in spots if not s.startswith("air_")] + [s for s in spots if s.startswith("air_")]
     for i in range(a.count):
         seed, start = a.seed + i, names[i % len(names)]
         pad = out / "pads" / f"{seed}_{start}.pad"
         rows = write_pad(pad, seed, a.frames)
-        x, y, z, h = STARTS[start]
+        x, y, z, h = spots[start]
         if "active=1" in gtactl.send("swing 1"):
             gtactl.send("swing_exit")
         gtactl.send(f"tp {x} {y} {z} {h}", 60)
@@ -280,9 +330,9 @@ def gta(a: argparse.Namespace) -> None:
                 frames = [(int(r["frame"]), float(r["game_ms"]) / 1000.0, r["host"], float(r["x"]), float(r["y"]),
                            float(r["z"]), r["buttons"] == "0" and float(r["lt"]) == float(r["rt"]) == float(r["lx"]) == float(r["ly"]) == 0.0)
                           for r in csv.DictReader(fh)]
-            for h in hangs(frames):
+            for kind, h in [("hang", h) for h in hangs(frames)] + [("stuck", s) for s in stuck(frames)]:
                 frame = h["frame"] - start_frame
-                findings.append({"script": str(pad), "seed": seed, "start": start, "kind": "hang",
+                findings.append({"script": str(pad), "seed": seed, "start": start, "kind": kind,
                                  "pad_history": history(rows, frame), **h, "frame": frame})
                 print(f"{seed} {start} frame {frame} {h['message']}", flush=True)
             for path in [*gtalock.CTL.glob(f"fuzz_{seed}_*"), gtalock.CTL / f"fuzz_{seed}.csv"]:
@@ -311,6 +361,7 @@ def main() -> None:
         s.add_argument("--count", type=int, default=200)
         s.add_argument("--seed", type=int, default=1)
         s.add_argument("--frames", type=int, default=1800)
+        s.add_argument("--world", action="store_true")
     o.add_argument("--jobs", type=int, default=8)
     a = ap.parse_args()
     offline(a) if a.mode == "offline" else gta(a)

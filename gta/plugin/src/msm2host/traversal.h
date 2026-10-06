@@ -259,6 +259,13 @@ struct PerchLock {
     uint32_t count;
 };
 
+// The hero entered a water state the host does not run (HeroStateSwim, HeroStateWaterSkidLocal): TransitionSwim's
+// request throws it (Ported::swim); the host hands the ped to GTA, whose swimming takes over, and starts a fresh
+// traversal (the state machine stopped inside the requesting state's checks).
+struct WaterEntry {
+    const char* state;  // "swim", "water_skid"
+};
+
 class Traversal {
 public:
     virtual ~Traversal() = default;

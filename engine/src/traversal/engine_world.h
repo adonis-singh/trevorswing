@@ -12,14 +12,15 @@
 namespace tse {
 
 // MSM2's surface of a GTA primitive: its triangle flags (hit +0x04), PhysicsAVMaterials index (+0x3a, +0x3c) and
-// material key (+0x30), by GTA material type and whether an entity (a prop) owns it.
+// material key (+0x30), by GTA material type, whether an entity (a prop) owns it and the primitive's type flags (a
+// MapRiver primitive is water).
 struct Msm2Surface {
     uint16_t flags;
     int16_t material;
     uint64_t key;
 };
-Msm2Surface msm2Surface(const CollisionWorld& w, uint32_t gtaMaterial, bool entity);
-Msm2Surface msm2Surface(const CollisionWorld& w, const char* gtaMaterial, bool entity);
+Msm2Surface msm2Surface(const CollisionWorld& w, uint32_t gtaMaterial, bool entity, uint32_t typeFlags);
+Msm2Surface msm2Surface(const CollisionWorld& w, const char* gtaMaterial, bool entity, uint32_t typeFlags);
 
 // msm2host::World's ray (map part), capsule cast and overlap answered by the engine collision world, for EngineWorld
 // and the GTA plugin's GtaWorld (the same query in both hosts). `scratch` holds the overlap's contacts between calls.

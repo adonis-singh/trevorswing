@@ -29,6 +29,9 @@ struct PivotDismountFrame {
 class PivotDismountHost {
 public:
     virtual ~PivotDismountHost() = default;
+    // HTM vf224 0x112ede0 TransitionSwim(arg, forced, data) (msm2/state_swim.h): its requests (HeroStateSwim,
+    // HeroStateWaterSkidLocal) hand the ped to GTA (WaterEntry).
+    virtual bool swim(uint32_t arg, bool forced, const uint8_t* data) = 0;
     virtual void cameraModes() = 0;   // [cache+0x108] +0x80 = 1, +0x84 = 2
     virtual void freeRunEnter() = 0;  // 0x10a3140([cache+0x240])
     // TM +0x320 TransitionJumpDownFromLedge 0x1113f00 (force set): true when it requested a state.

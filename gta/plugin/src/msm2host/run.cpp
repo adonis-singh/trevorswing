@@ -588,7 +588,7 @@ struct HostRun::Impl::DriverEnv final : st::RunLifeEnv, st::RunTransitionsEnv, s
     // 0x113b030: the TM transition to state 0xb256be0 while [cache+0xc0] +0x60 == 2 and +0x116; no such component here.
     bool TmBusy() override { return false; }
     bool Death() override { return false; }
-    bool Swim() override { return false; }
+    bool Swim() override { return m.h->swim(0, false, nullptr); }
     bool Drag() override { return false; }
     Vec3 FallVelocity() override { return st::MoverPlanarVelocity(m.smv()); }
     bool Fall(const Vec3& vel, bool force, bool sprint) override {
@@ -743,7 +743,7 @@ struct HostRun::Impl::LandCheckEnv final : st::JumpLandCheckEnv {
         return st::JumpLandJump(m.landD, env);
     }
     bool Tm6f8() override { return false; }
-    bool Tm700() override { return false; }
+    bool Tm700() override { return m.h->swim(0, false, nullptr); }
     bool TmB0(const Vec3& vel) override { return base.Fall(vel, false, false); }
     bool Tm7c0() override { return false; }
     bool Tm68(uint8_t force, uint8_t flag, uint32_t anim) override {

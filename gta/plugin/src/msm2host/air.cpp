@@ -21,6 +21,7 @@
 #include "msm2/camera_target.h"
 #include "msm2/jump_camera.h"
 #include "msm2/state_air_onexit.h"
+#include "msm2/state_swim.h"
 #include "msm2/state_jump_exit.h"
 #include "msm2/tm_update.h"
 #include "msm2/tracker_timers.h"
@@ -405,7 +406,28 @@ public:
                                                   *reinterpret_cast<const msm2::abilities::AirDiveMover*>(f_.mover),
                                                   dive->requestType, env);
     }
-    bool Vf35() override { return false; }
+    // HeroStateJumpLocal vf35 0x12ea990 (every air driver's): TransitionSwim with the to-water clip.
+    bool Vf35() override {
+        struct Calls final : msm2::state::JumpSwimEnv {
+            CheckEnv& o;
+            explicit Calls(CheckEnv& e) : o(e) {}
+            const msm2::mover::MoverStandard& Mover() override {
+                return *reinterpret_cast<const msm2::mover::MoverStandard*>(o.f_.mover);
+            }
+            int32_t TrackerJumpState() override { return int32_t(msm2::tracker::JumpState(*o.f_.tracker)); }
+            bool NoSwimVolume() override { return false; }  // GTA has none
+            // The probe lives until the next advance; 0x28cc150 drops the handle only.
+            bool ClipRange(uint32_t cls, uint32_t key, float* range) override {
+                auto& g = const_cast<msm2::animgraph::Graph&>(o.graph_);
+                const auto ev = g.FirstEvent(g.Probe(cls), key);
+                *range = ev ? ev->time : -1.0f;
+                return true;
+            }
+            float Dt() override { return o.f_.dt; }
+            bool Swim(uint32_t arg, bool forced, const uint8_t* data) override { return o.h_.swim(arg, forced, data); }
+        } c(*this);
+        return msm2::state::JumpSwimTransition(proc_, c);
+    }
     // HeroStateAirTrick2Local vf36 0x12c43d0 passes flags 0 and the anim id pair driver +0x3b0/+0x3b4, which the
     // host zip does not take.
     bool Vf36() override {

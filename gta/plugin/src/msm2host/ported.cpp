@@ -43,6 +43,7 @@
 #include "msm2/state_enter.h"
 #include "msm2/state_jump_down.h"
 #include "msm2/state_perch_jump.h"
+#include "msm2/state_swim.h"
 #include "msm2/state_swing_proc.h"
 #include "msm2/tm_update.h"
 #include "msm2/traversal_shaker.h"
@@ -858,6 +859,7 @@ public:
         o.state = stateName();
         o.freeFall = freeFall();
         o.wings = wingsShown_;
+        if (o.freeFall) belowAllCheck(o.pos);
         float arc = move_ == Move::Swing ? d().arc : 0.0f;
         o.anim = {move_, std::fmin(1.0f, std::fmax(0.0f, arc / 180.0f)), p().hand == 1, kickStart_};
         return o;
@@ -941,6 +943,28 @@ private:
     const st::HeroSwingConfig& scfg() { return *reinterpret_cast<const st::HeroSwingConfig*>(tun_->cfg); }
     msm2::MoverStandard& mover() { return *reinterpret_cast<msm2::MoverStandard*>(mover_); }
     msm2::mover::MoverStandard& moverFull() { return *reinterpret_cast<msm2::mover::MoverStandard*>(mover_); }
+
+    // HTM vf224 0x112ede0 over the host: GTA has no NoSwimVolume (0x1138880 false); HeroStateSwim and
+    // HeroStateWaterSkidLocal are not hosted, so their requests hand the ped to GTA (WaterEntry).
+    struct SwimHost final : st::SwimEnv {
+        Ported& o;
+        explicit SwimHost(Ported& p) : o(p) {}
+        bool NoSwimVolume() override { return false; }
+        const msm2::mover::MoverStandard* Mover() override { return &o.moverFull(); }
+        float MinSpeedForDragFirst() override { return st::kSwimMinSpeedForDragFirst; }
+        float Tracker3f4() override {
+            float v;
+            std::memcpy(&v, o.tun_->trk + 0x3f4, 4);
+            return v;
+        }
+        void ClearTracker3f4() override { std::memset(o.tun_->trk + 0x3f4, 0, 4); }
+        bool WaterSkid() override { throw WaterEntry{"water_skid"}; }
+        bool RequestSwim(uint32_t, const uint8_t*) override { throw WaterEntry{"swim"}; }
+    };
+    bool swim(uint32_t arg, bool forced, const uint8_t* data) override {
+        SwimHost h(*this);
+        return st::TransitionSwim(tm(), arg, forced, data, h);
+    }
     const st::MoverStandard& smover() { return *reinterpret_cast<const st::MoverStandard*>(mover_); }
     st::TransitionManager& tm() { return air_.tm(); }
     // Every hero state change, HTM 0x11396f0: WebZipManager_StateChange 0x1162000 and the TM fields. STAND-IN: its
@@ -1970,6 +1994,7 @@ private:
 
     struct ZipHostImpl final : ZipHost {
         Ported* o = nullptr;
+        bool swim(uint32_t arg, bool forced, const uint8_t* data) override { return o->swim(arg, forced, data); }
         bool Down(uint32_t action) override { return o->input_->down(action, true); }
         bool Pressed(uint32_t action, float window) override { return o->input_->pressed(action, window); }
         void Consume(uint32_t action) override { o->input_->consume(action, 0.0f, 0, false); }
@@ -2502,6 +2527,7 @@ private:
 
     struct WallRunHostImpl final : WallRunHost {
         Ported* o = nullptr;
+        bool swim(uint32_t arg, bool forced, const uint8_t* data) override { return o->swim(arg, forced, data); }
         uint8_t* trk() { return o->tun_->trk; }
         bool trackerF3e4() override {
             float v;
@@ -3157,6 +3183,7 @@ private:
 
     struct PivotDismountHostImpl final : PivotDismountHost {
         Ported* o = nullptr;
+        bool swim(uint32_t arg, bool forced, const uint8_t* data) override { return o->swim(arg, forced, data); }
         void animAdvance() override { o->animAdvance(); }
         void cameraModes() override {
             msm2::camera::CameraTargetSource& src = o->camTarget_.state().src;
@@ -3738,6 +3765,7 @@ private:
     // HostKickCheck's TM transitions over the host's states.
     struct KickHostImpl final : KickHost {
         Ported* o = nullptr;
+        bool swim(uint32_t arg, bool forced, const uint8_t* data) override { return o->swim(arg, forced, data); }
         bool next(KickNext n) {
             o->kickNext_ = n;
             return true;
@@ -4462,6 +4490,23 @@ private:
         }
     }
 
+    // The lowest point of GTA's map (MSM2 space y): the sea floor ends above it.
+    static constexpr float kMapFloor = -1000.0f;
+    // The sweep's radius: GTA's meshes have centimetre cracks a ray passes (the LS river bed at 835.17, -548.58: a 2 cm
+    // band of misses).
+    static constexpr float kBelowAllRadius = 0.25f;
+    // A hosted fall with no geometry straight under the ped's origin (`origin`, kPedOrigin above the feet: inside the
+    // terrain or under the map) has nothing that will ever catch him: a fatal, not an endless fall (the play build's
+    // fatal handler hands the ped to GTA).
+    void belowAllCheck(const Vec3& origin) {
+        RayHit h{};
+        if (world_->sweep(origin, {origin.x, kMapFloor, origin.z}, kBelowAllRadius, h)) return;
+        const GVec g = toGta(origin);
+        char what[160];
+        std::snprintf(what, sizeof what, "hosted %s below all geometry at %.1f %.1f %.1f (GTA): no surface under the ped",
+                      stateName(), g.x, g.y, g.z);
+        throw std::runtime_error(what);
+    }
     bool freeFall() const {
         if (move_ == Move::Ground) return false;
         if (air_.diving() || air_.tricking()) return true;
@@ -4783,7 +4828,7 @@ private:
         }
         throw std::logic_error("web zip result");
     }
-    bool Swim() override { return false; }
+    bool Swim() override { return swim(0x7855324c, false, nullptr); }
     bool SwingJump(const Vec3* vel, const st::SwingJumpData& data, uint32_t flags) override {
         return st::TransitionSwingJump(tm(), *vel, data, 0xff, flags, kUp, jumpEnv_);
     }
@@ -5032,6 +5077,7 @@ private:
 
     struct NativeGroundHost final : GroundHost {
         Ported* o = nullptr;
+        bool swim(uint32_t arg, bool forced, const uint8_t* data) override { return o->swim(arg, forced, data); }
         bool fall(const Vec3& vel, bool force, bool sprint) override {
             if (!force && !(-0.07f > o->moverFull().contactTime)) return false;
             o->groundFall_ = st::DefaultFallRequest();

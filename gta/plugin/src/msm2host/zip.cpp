@@ -443,7 +443,7 @@ struct HostZip::Impl final : z::FanWorld,
     bool VolumeHeight(const Vec3&, float&) override { return false; }
 
     // ---- CheckWorld (0x1394750)
-    bool TransitionSwim() override { return false; }
+    bool TransitionSwim() override { return host->swim(0x7855324c, false, nullptr); }
     bool EntityExit() override { throw std::runtime_error("web zip entity exit (+0x2fc) on the host"); }
     uint32_t ForceReturnTypeId() override { throw std::runtime_error("HeroStateForceReturnWebDodge is not hosted"); }
     bool RequestForceReturn(const uint8_t (&)[0x33]) override {

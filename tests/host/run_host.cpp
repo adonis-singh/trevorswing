@@ -109,6 +109,8 @@ const char* name(Exit e) {
 }
 
 struct Host final : RunHost {
+    // The test set has no water (record_testset.py fails a session whose hero swims).
+    bool swim(uint32_t, bool, const uint8_t*) override { return false; }
   SwingAnim* anim = nullptr;
   const msm2::mover::MoverStandard* mover = nullptr;
   const st::TransitionManager* tm = nullptr;

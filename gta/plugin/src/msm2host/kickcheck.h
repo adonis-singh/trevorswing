@@ -41,6 +41,9 @@ struct KickCheckFrame {
 class KickHost {
 public:
     virtual ~KickHost() = default;
+    // HTM vf224 0x112ede0 TransitionSwim(arg, forced, data) (msm2/state_swim.h): its requests (HeroStateSwim,
+    // HeroStateWaterSkidLocal) hand the ped to GTA (WaterEntry).
+    virtual bool swim(uint32_t arg, bool forced, const uint8_t* data) = 0;
     virtual bool jumpPressed(float window) = 0;  // HeroButtonCache_Pressed([cache+0x68], 0xd69724b0, window, 0, 0)
     virtual bool actionHeld(uint32_t action) = 0;  // [[tm+0x48]+0x50] 0x29e1050 / 0x29de910
     virtual uint8_t aimType() = 0;                 // [cache+0x128] +0x68 (0x11a0420's Alerted)

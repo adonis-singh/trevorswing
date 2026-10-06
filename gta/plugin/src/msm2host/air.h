@@ -197,6 +197,9 @@ HostDodge::Frame dodgeFrame(const AirFrame& f, msm2::state::TransitionManager& t
 class AirHooks {
 public:
     virtual ~AirHooks() = default;
+    // HTM vf224 0x112ede0 TransitionSwim(arg, forced, data) (msm2/state_swim.h): its requests (HeroStateSwim,
+    // HeroStateWaterSkidLocal) hand the ped to GTA (WaterEntry).
+    virtual bool swim(uint32_t arg, bool forced, const uint8_t* data) = 0;
     virtual bool hunterPoint() = 0;         // SwingPointHunter has an attach point this frame
     virtual void startSwing(const msm2::state::SwingStartData& d) = 0;  // HeroStateSwing requested with that point
     virtual bool grounded() = 0;            // HeroStateJumpLocal vf26: landing detected

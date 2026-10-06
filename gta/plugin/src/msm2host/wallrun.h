@@ -179,6 +179,9 @@ inline void wallRunMoverFlags(const WallRunFrame& f, bool on) {
 class WallRunHost {
 public:
     virtual ~WallRunHost() = default;
+    // HTM vf224 0x112ede0 TransitionSwim(arg, forced, data) (msm2/state_swim.h): its requests (HeroStateSwim,
+    // HeroStateWaterSkidLocal) hand the ped to GTA (WaterEntry).
+    virtual bool swim(uint32_t arg, bool forced, const uint8_t* data) = 0;
     virtual bool trackerF3e4() = 0;  // 0xf31010: HeroTraversalTracker +0x3e4 > 0
     // 0xf331d0: tracker +0x104 = normal, +0x110 = velDir, +0x11c = *dir (unchanged when dir is null).
     virtual void trackerWallInfo(const Vec3& normal, const Vec3& velDir, const Vec3* dir) = 0;

@@ -371,7 +371,7 @@ struct HostWings::Impl::CheckEnv final : ab::WingsCheckEnv {
     bool Drag() override { return false; }
     bool LedgeGrab() override { return false; }
     bool WallRun(uint32_t, float) override { return false; }
-    bool Swim() override { return false; }
+    bool Swim() override { return o.host->swim(0x7855324c, false, nullptr); }
     bool Pickup() override { return false; }
     bool WebYank() override { return false; }
     bool Tm668() override { return false; }
