@@ -16,7 +16,9 @@ follow-ups. RE notes: docs/re/wam.md.
   ComboDepth Name default and the melee ground window's TM +0xc8.
 - Works in GTA (melee3-20261006-133138, gta5): X press in a jump = combo_air_1 (HeroStateMeleeAir from the WAM pick),
   held = the swing kick from the MeleeAir check's query; taps = combo_air_1 -> 2 -> 3, landing, idle, hand-back.
-- Merged to main: d06a648a2 (the WIP, ComboDepth, ground window roll, swim). On the branch since: the swing kick into
+- Merged to main: d06a648a2 (the WIP, ComboDepth, ground window roll, swim), 0c67cd53a (the kick into a ped, rate
+  bands, impact, melee_hit events, ground targeting); then the ped hit only on the damage event, the air combo sbs
+  config. Videos: Mac ~/Desktop/trevorswing-videos/melee/ (5 diagnostic mp4 + txt). Earlier on the branch: the swing kick into
   a ped (TweakSync mode 0 with STAND-INs for the root component's locator / joint), the move's rate bands, the
   AnimImpactEventManager target impact (STAND-IN: no SyncedAnimManagerGame, the impact lands), melee_hit events,
   targeting type 0 on the ground (0xfb0580 / 0xfb0020).
@@ -107,4 +109,27 @@ follow-ups. RE notes: docs/re/wam.md.
   VaultMeleeRange as range 1, HeroFreeRunTargeting's target), the dispatch in 0xfc8320. wamtarget_oracle: new cases
   for both (300,000 cases all functions, 0 mismatches; the ground-to-air cases run without candidates because every
   candidate meets the unported flag 0x80 test; 6,292 ground cases reach the stubbed reach test, where the port throws).
+
+## 10-06 14:45-16:35 Hits, sessions, air tricks vs melee, videos
+
+- A ped's hit is the damage event's packet (0x10b7ff0, TweakSync WarpSetup with flags 0x20); the move start's packet
+  (0x10b87a0) starts a bot's synced reaction and is no GTA hit. meleevid2-20261006-154943: one melee_hit per kick 19
+  frames in (MSM2 dev/wamtgt-3: 18), amount 10, knockback 3; the near-ground air combo runs combo_air_1/2/3 (ground
+  targeting). dev/wamtgt-3's target kicks: data/scratch/claude-wam/win.py (warp windows, damage frames).
+- dev/air_combo_ref (msm2, testset/air_combo, every testset spec, video, 646 frames) for gta/harness/sbs/peter_air_combo.json
+  (the swing kick's perch). sbscombo-20261006-153406 rendered diagnostic: combo_air_1 -> 2 -> 3 both sides, the host's
+  follow-ups later (class from row 37), Peter's ground combos after landing (HeroStateMeleeSynced, not hosted).
+- peter_swing_kick sbs (sbskick-20261006-153021) is fatal at row ~63: the host has landed on the roof after the perch
+  jump (the old split at row 58-62), so the faithful pick is ComboGround (HeroStateMeleeSynced, not hosted).
+- Air trick vs melee (claude-ropes, peter_air_tricks_perch): MSM2 blocks the melee action while TM +0x802 bit 3 is set
+  (HTM vf12: tracker +0x76f bit 5 after a swing / ground jump / glide, no enemy in melee range), X is trick mode, the
+  picker never buffers X: dev/wampick-tricks2 (picker spec + lockadd spec) X at 3938, no buffered action from 3600 to
+  3990, 948 queries 0 picks (wam_picker_replay 0 mismatches), AirTrick at 3942. The host does the same (HostTmInput
+  blocks kMelee): the offline engine on the same pad and build gives swing_jump 667 -> air_trick 677. The GTA run
+  sbstricks-20261006-162110 splits from row 227 and is in a handspring jump at the X press, where X is melee. Rendered
+  diagnostic. Not done: +0x802 bit 4 (an enemy within melee range, the actor loop at 0x1102c20) is still 0 on the host
+  (named STAND-IN in Ported::tmInput); with GTA peds it should come from them (the "roof enemies turn X into MeleeAir"
+  case). Found on the way: HeroEmoteManager (0x1090400 / 0x1090480 batches, 0x1092690 / 0x1090660) holds ability lock 3
+  (TM +0x7c0 bit 3, gates TM +0x170) while passive, [cache+0x2c0] +0x184 set and the mover's vf18 mode 0, unless a halo
+  actor is within 10 m or a melee target within 2 m ahead (dev/lock-tricks: added at 3820 on a landing); not hosted.
 
