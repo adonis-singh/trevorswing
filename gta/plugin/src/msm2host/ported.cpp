@@ -96,6 +96,8 @@ constexpr Vec3 kUp{0, 1, 0};
 // 9 m range -> 15.7 m) rounded up.
 constexpr float kWamPedRadius = 16.0f;
 constexpr float kTmDefaultWindow = 0.2f;  // .data 0x99e7aac
+// Seed::ground: a planar speed above this (m/s) enters Run, below it Idle (GTA's walk is 1.85 m/s).
+constexpr float kGroundEntryMoving = 0.5f;
 // 0x107ddc0([cache+0x80]) +0x780: gravity, jump gravity and the fall speed cap TransitionMelee's MeleeAir data keeps
 // (dev/airmelee-sk, dev/wammelee-2).
 constexpr float kMeleeKeepConfig[3] = {20.0f, 2.0f, 1.0f};
@@ -470,6 +472,11 @@ public:
             anim_.seedPredecessor(s.graph->anim, s.graph->time);
         }
         if (s.ground) {
+            // A moving GTA ped (walk, run, sprint) enters Run with his speed: the mover as if its last job had moved
+            // him at it (step's first frame), and TransitionRun as the wall run's TryRun asks it, so Run continues the
+            // speed instead of starting from Idle (claude-ground moving-20261006: 1.84 m/s -> 0.35 -> 25 frames of Run
+            // start).
+            if (std::hypot(s.vel.x, s.vel.z) > kGroundEntryMoving) groundSeedVel_ = Vec3{s.vel.x, 0.0f, s.vel.z};
             ground_->reset();
             move_ = Move::Ground;
             stateChange(ZipState::Idle);
@@ -538,6 +545,7 @@ public:
         drawnUp_ = kUp;
         vel_ = s.vel;
         seedVelocity_.reset();
+        groundSeedVel_.reset();
         seedJump_.reset();
         seedSwing_.reset();
         seedSwingTracker_.reset();
@@ -635,6 +643,12 @@ public:
             moverFrame();
             pos_ = hostMover_.ActorPosition();
             setActorPos(pos_);
+            if (groundSeedVel_) {
+                msm2::mover::MoverStandard& m = moverFull();
+                m.actorDelta = *groundSeedVel_ * dt;
+                m.pub178 = m.velocity = Vec3{0.0f, 0.0f, 0.0f};
+                m.pubMoveTime = dt;
+            }
         }
         // The hero manager batch 0x10bbd60 runs before the hero states (mover_lift.spec: hmm_upd before hero_update).
         if (!hostMover_.crawling) hostMover_.liftUpdate(dt);
@@ -5304,8 +5318,13 @@ private:
         const GroundFrame f = groundFrameIn();
         bool alive;
         if (before == HostGround::State::None) {
-            alive = ground_->requestIdle(f, {true, false, false, false, 0xffffffff, nullptr, 1.0f, false, false, false,
-                                             false, 0.0f, false}, groundHost_);
+            alive = groundSeedVel_ &&
+                    ground_->requestRun(f, {1, false, false, false, 0xccf0abb4, 0xbc424c14, 0x6c5e4010, 0.0f, false, 0, 0.0f},
+                                        groundHost_);
+            groundSeedVel_.reset();
+            if (!alive)
+                alive = ground_->requestIdle(f, {true, false, false, false, 0xffffffff, nullptr, 1.0f, false, false,
+                                                 false, false, 0.0f, false}, groundHost_);
             if (alive) ground_->enterRequested(f, groundHost_);
         } else {
             alive = ground_->frame(f, groundHost_);
@@ -5663,6 +5682,7 @@ private:
     std::optional<SwingCameraStart> seedSwingCamera_;
     std::optional<cam::CameraNode> externalCamera_;
     std::optional<Vec3> seedVelocity_;
+    std::optional<Vec3> groundSeedVel_;  // Seed::ground's planar velocity when he was moving (enter)
     std::optional<st::FallData> seedJump_;
     std::optional<st::SwingEnterData> seedSwing_;
     Vec3 stickDir_{}, camForward_{0, 0, 1};

@@ -364,6 +364,29 @@ void gtaEntryChargeScenario(const char* tuning, const char* graph, bool external
               externalCamera, charged, crouch, jumped, settled, maxHeight, entryViewStep, entryFollowStep, entryFovStep);
 }
 
+// MSM2 mode entered from a running GTA ped (Seed::ground with GTA's run speed, the stick forward): Run from the first
+// frame, keeping most of the speed (no stop and Run start from standstill).
+void gtaMovingEntryScenario(const char* tuning, const char* graph) {
+  Floor floor;
+  GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
+  auto traversal = makePorted(tuning, anim);
+  Seed seed{{0, kPedOrigin, 0}, {0, 0, 4.65f}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
+  seed.ground = true;
+  traversal->enter(seed, floor);
+  Observed observed{seed.pos, seed.vel};
+  float slowest = 1e9f;
+  for (int f = 0; f < 15; ++f) {
+    Pad pad;
+    pad.ly = 1.0f;
+    const Output out = traversal->step(1.0f / 30.0f, 1.0 / 30.0, pad, observed, floor);
+    observed = {out.pos, out.vel};
+    if (std::strcmp(out.state, "run")) fail(Kind::Go, f, (std::string("moving entry is not Run: ") + out.state).c_str());
+    slowest = std::fmin(slowest, std::hypot(out.vel.x, out.vel.z));
+  }
+  if (!(slowest > 3.0f)) fail(Kind::Go, 0, ("moving entry lost its speed: " + std::to_string(slowest)).c_str());
+  std::printf("gta_moving_entry: Run from frame 0, slowest %.2f m/s of 4.65 over 15 frames\n", slowest);
+}
+
 // Phase 1 traversal fall onto GTA ground (MSM2 mode entered in the air): the ported Fall's landing choice enters its
 // hosted landing state, which plays its graph class (baked for the GTA ped) and settles (Output::settled) when it exits
 // into Idle or Run, with the state's velocity. Stick forward: JumpLand; released: JumpLandIdle.
@@ -595,6 +618,7 @@ int main(int argc, char** argv) {
     chargeScenario(argv[5], argv[3]);
     gtaEntryChargeScenario(argv[5], argv[3], false);
     gtaEntryChargeScenario(argv[5], argv[3], true);
+    gtaMovingEntryScenario(argv[5], argv[3]);
     gtaFallLandingScenario(argv[5], argv[3], true);
     gtaFallLandingScenario(argv[5], argv[3], false);
   }
