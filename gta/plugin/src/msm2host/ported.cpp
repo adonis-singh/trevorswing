@@ -910,6 +910,13 @@ public:
         o.transitionFlags801 = reinterpret_cast<const uint8_t*>(&tm())[0x801];
         o.transitionFlags802 = reinterpret_cast<const uint8_t*>(&tm())[0x802];
         o.combatState = combat_.state;
+        o.meleeMove = meleeReq_.move;
+        o.meleeTargets = -1;
+        o.meleeState = 0;
+        if (const msm2::wam::WamMove* m = meleeReq_.move ? wam_->move(meleeReq_.move) : nullptr) {
+            o.meleeTargets = m->targetCount;
+            o.meleeState = wam_->stateType(meleeReq_.move);
+        }
         o.settled = settled();
         o.grounded = grounded_;
         // Traversal-only mode's cancel is Back / View (user, 2026-10-05): MSM2 reads it only as the map, unused in
