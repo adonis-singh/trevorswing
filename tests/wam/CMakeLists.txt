@@ -9,3 +9,11 @@ add_executable(wam_graph_replay graph_replay.cpp)
 target_link_libraries(wam_graph_replay PRIVATE msm2port tsrec)
 add_test(NAME wam_graph_replay COMMAND wam_graph_replay ${TS_RECORDINGS_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/sessions.txt
          ${CMAKE_SOURCE_DIR}/data/gta/tuning/wam_peter.twam)
+
+# Oracle: the ported node handlers and binds (port/wam/nodes.cpp) against Spider-Man2.exe on Peter's graph and random
+# well-formed graphs built from its nodes (needs the game files).
+add_executable(wam_nodes_oracle nodes_oracle.cpp)
+target_include_directories(wam_nodes_oracle PRIVATE ${PROJECT_SOURCE_DIR}/port/wam)
+target_link_libraries(wam_nodes_oracle PRIVATE swingoracle)
+add_test(NAME wam_nodes_oracle COMMAND wam_nodes_oracle ${CMAKE_SOURCE_DIR}/data/gta/tuning/wam_peter.twam
+         ${CMAKE_SOURCE_DIR}/data/re/reflect.tsv)
