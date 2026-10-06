@@ -32,7 +32,8 @@
 //           or a connected path the finder's entry ahead turns the walk (the hero on the blend from the ref point to
 //           it). Paths with at most
 //           0.255 m of ledge on both sides (the BeamPathFinder's sides after the entry) stay in BeamIdle, as BeamMove
-//           0x1204860 requires.
+//           0x1204860 requires, unless the finder has an aligned entry within 1.25 m ahead (0xf93d70: BeamIdle then
+//           asks the move with mode bit 1, which skips the side length; LS path 2720's 0.24 m corner segment).
 //   side:   point perches, idleEntry on the point, from frame 30 the stick along the hero's forward with the free-run
 //           button held (TM +0x802 bit 6, TM +0xaa0 counting from 0): BeamIdle's side exit 0x1204be0 asks the host's
 //           free-run launch (TM vf102) on frame 30, unless the path has no side exit (flags bit 8) or more than 1.5 m
@@ -315,6 +316,7 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, const c
       moverEnv.place(hero);
       double idleSince = -1.0;
       float sides[2] = {};
+      bool entryAhead = false;  // BeamIdle's 0xf93d70: an aligned finder entry within 1.25 m ahead
       bool left = false, moved = false;
       int leftAt = -1;
       bool turned = false;
@@ -392,6 +394,7 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, const c
           if (!entered) fail(i, what, "entry declined");
           sides[0] = beam.finder().sideAhead;
           sides[1] = beam.finder().sideBehind;
+          entryAhead = st::BeamFinderAhead(beam.finder(), 1.25f, true) != nullptr;
         } else if (!beam.frame(bf, h)) {
           left = true;
           leftAt = f;
@@ -487,7 +490,7 @@ Stats run(const char* tuning, const char* buttons, const char* graphDir, const c
           s.falls++;
           continue;
         }
-        if (!(sides[0] > 0.255f) && !(sides[1] > 0.255f)) {
+        if (!(sides[0] > 0.255f) && !(sides[1] > 0.255f) && !entryAhead) {
           if (moved) fail(i, what, "BeamMove on a short path");
           s.shortPaths++;
           continue;
