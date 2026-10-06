@@ -10,7 +10,7 @@ can throw.
   freeplay_fuzz.py gta <out dir> [--count N] [--seed S] [--frames F]
       the same scripts in a booted GTA (GTA_INSTANCE, the caller holds the lock and has booted with boot.py) with
       `play 1`, so a throw hands back to GTA and is reported as `evt fatal_handback`; every one is a finding, as is
-      the game ending.
+      the game ending and a hosted fall handed to GTA with nothing under it (last_exit below_all).
   --world: the whole map (data/engine/cache_host_world, the world volumes) from WORLD_STARTS (hills, beaches and sea,
       the Alamo Sea shore, Paleto, the rivers) instead of downtown's STARTS.
 
@@ -339,9 +339,19 @@ def gta(a: argparse.Namespace) -> None:
             print(f"{seed} {start} frame {frame} {m[1]}: {m[2].strip()[:200]}", flush=True)
         if "no reply" not in reply:
             with open(gtalock.CTL / f"fuzz_{seed}.csv") as fh:
-                frames = [(int(r["frame"]), float(r["game_ms"]) / 1000.0, r["host"], float(r["x"]), float(r["y"]),
-                           float(r["z"]), r["buttons"] == "0" and float(r["lt"]) == float(r["rt"]) == float(r["lx"]) == float(r["ly"]) == 0.0)
-                          for r in csv.DictReader(fh)]
+                table = list(csv.DictReader(fh))
+            frames = [(int(r["frame"]), float(r["game_ms"]) / 1000.0, r["host"], float(r["x"]), float(r["y"]),
+                       float(r["z"]), r["buttons"] == "0" and float(r["lt"]) == float(r["rt"]) == float(r["lx"]) == float(r["ly"]) == 0.0)
+                      for r in table]
+            # A hosted fall with nothing under it hands the ped to GTA (msm2host BelowAll): a finding, as the fatal was.
+            for a, b in zip(table, table[1:]):
+                if b["last_exit"] == "below_all" and a["last_exit"] != "below_all":
+                    frame = int(b["frame"]) - start_frame
+                    f = {"script": str(pad), "seed": seed, "start": start, "frame": frame, "state": a["host"],
+                         "kind": "below_all", "message": f"hosted {a['host']} below all geometry at {float(a['x']):.1f} "
+                         f"{float(a['y']):.1f} {float(a['z']):.1f}: GTA took the ped", "pad_history": history(rows, frame)}
+                    findings.append(f)
+                    print(f"{seed} {start} frame {frame} below_all: {f['message']}", flush=True)
             for kind, h in [("hang", h) for h in hangs(frames)] + [("stuck", s) for s in stuck(frames)]:
                 frame = h["frame"] - start_frame
                 findings.append({"script": str(pad), "seed": seed, "start": start, "kind": kind,

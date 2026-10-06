@@ -258,6 +258,15 @@ namespace {
     throw std::runtime_error(std::string("the hero entered water (") + w.state + "): the standalone has no water states");
 }
 
+// A hosted fall with nothing under it (mh::BelowAll): the plugin hands the ped to GTA; the standalone has no GTA ped.
+[[noreturn]] void belowAllStop(const mh::BelowAll& b) {
+    const mh::GVec g = mh::toGta(b.pos);
+    char what[200];
+    std::snprintf(what, sizeof what, "hosted %s below all geometry at %.1f %.1f %.1f (GTA): the plugin hands the ped to "
+                  "GTA, the standalone has no GTA ped", b.state, g.x, g.y, g.z);
+    throw std::runtime_error(what);
+}
+
 }  // namespace
 
 bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, double inputDt, const Enter* enter, bool armed) {
@@ -314,6 +323,8 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, double inputDt, co
                 i.o = i.trav->step(dt, inputDt, pad, i.state, i.world);
             } catch (const mh::WaterEntry& w) {
                 waterStop(w);
+            } catch (const mh::BelowAll& b) {
+                belowAllStop(b);
             }
             // Idle's animation request is made by its first frame, not by OnEnter.
             // Evaluate only a missing entity pose at the class's existing native clock.

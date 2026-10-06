@@ -188,6 +188,13 @@ void Host::waterEntry(const char* state) {
     water_ = true;
 }
 
+void Host::belowAll() {
+    last_.out.vel = state_.vel;
+    exit("below_all", false);
+    restart();
+    belowAll_ = true;
+}
+
 void Host::teleport(bool begin) {
     if (begin && active_) exit("teleport", false);
     teleporting_ = begin;
@@ -505,6 +512,7 @@ void Host::tick() {
     if (!active_) {
         const bool airborne = PED::IS_PED_FALLING(p) || ENTITY::IS_ENTITY_IN_AIR(p) || gta.freefall;
         airTime_ = airborne ? airTime_ + frameTime : 0;
+        if (belowAll_ && !airborne) belowAll_ = false;
         if (enabled) {
             const GVec pos = g(ENTITY::GET_ENTITY_COORDS(p, true)), vel = g(ENTITY::GET_ENTITY_VELOCITY(p));
             voice_.frame(p, {pos.z, vel.z, ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p), airborne, false,
@@ -523,7 +531,7 @@ void Host::tick() {
             // enters MSM2's Idle, in the air its Fall.
             const bool ready = ownEntry && !teleporting_ && !immediateTakeBack(gta, inside) && !gta.armed &&
                                !gta.phone && !gta.wheel && gta.control && !gta.scripted && !gta.ragdoll && !gta.swimming && !water_ &&
-                               fatalPause_ <= 0 && gtaHold_ <= 0 && gta.cameraNear &&
+                               !belowAll_ && fatalPause_ <= 0 && gtaHold_ <= 0 && gta.cameraNear &&
                                !(pad.buttons & (Pad::LB | Pad::Down));
             if (ready) enter(nullptr, nullptr, nullptr, nullptr, nullptr, !airborne);
         }
@@ -563,6 +571,9 @@ void Host::tick() {
         if (!swingAnim_->initializePose()) throw std::runtime_error("hosted frame without a layer-0 pose source");
     } catch (const WaterEntry& w) {
         waterEntry(w.state);
+        return;
+    } catch (const BelowAll&) {
+        belowAll();
         return;
     }
     last_.out = o;
@@ -624,8 +635,8 @@ void Host::tick() {
 void Host::gtaFrameTraversal(int p, const GtaPlayer& gta, bool inside, bool airborne, const Pad& pad, float dt,
                              double inputDt) {
     const bool usable = !teleporting_ && !immediateTakeBack(gta, inside) && !gta.armed && !gta.phone && !gta.wheel &&
-                        gta.control && !gta.scripted && !gta.ragdoll && !gta.swimming && !water_ && fatalPause_ <= 0 &&
-                        gta.cameraNear;
+                        gta.control && !gta.scripted && !gta.ragdoll && !gta.swimming && !water_ && !belowAll_ &&
+                        fatalPause_ <= 0 && gta.cameraNear;
     if (usable) {
         // LT is MSM2's aim (zip, point launch chord with RT), not GTA's free aim
         PAD::DISABLE_CONTROL_ACTION(0, kInputAim, true);

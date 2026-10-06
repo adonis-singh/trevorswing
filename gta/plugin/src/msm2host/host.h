@@ -165,6 +165,7 @@ private:
     // TransitionSwim's request (WaterEntry): GTA takes the ped (its swimming), a fresh traversal replaces the one whose
     // state machine stopped inside the request, and GTA keeps the ped until he is out of the water.
     void waterEntry(const char* state);
+    void belowAll();
     bool covered(int ped) const;  // GtaWorld::covers at the ped
     void streamMap(int ped);      // GtaWorld::stream at the ped
     void endEase();  // destroys the camera the hand-back eases out of
@@ -212,6 +213,9 @@ private:
     // MSM2's hero is in its water states (HeroStateSwim, HeroStateWaterSkidLocal), which the host does not run: GTA has
     // the ped until IS_ENTITY_IN_WATER is false.
     bool water_ = false;
+    // A hosted fall left the host's collision downward (BelowAll): GTA has the ped until it is no longer airborne (it
+    // landed, or GTA put it back on the ground).
+    bool belowAll_ = false;
     int pack_[3] = {};  // component 8 drawable, texture, palette while the parachute state was -1 (host.cpp kPackComponent)
     int cam_ = 0;
     int easeCam_ = 0;       // the last traversal camera, while GTA's camera eases out of it after the hand-back

@@ -331,6 +331,17 @@ struct WaterEntry {
     const char* state;  // "swim", "water_skid"
 };
 
+// A hosted fall with nothing under the ped's origin down to the map's floor (the hero mover's capsule swept straight
+// down, Ported::belowAllCheck): no surface of the host's collision will catch him. GTA's own collision agrees there
+// (live probes at the Pillbox Hill metro shaft 335.4,-592.9, Paleto -152.6,6402.1 and West Vinewood -455.4,287.6:
+// nothing under any of them in either world); the host hands the falling ped to GTA, whose ped lands where GTA's
+// physics puts it (at the metro shaft on the floor edge 0.95 m away) or falls through the world as GTA's ped does
+// there, and starts a fresh traversal.
+struct BelowAll {
+    const char* state;  // the hosted state that fell
+    Vec3 pos;           // the ped origin (MSM2 space)
+};
+
 class Traversal {
 public:
     virtual ~Traversal() = default;

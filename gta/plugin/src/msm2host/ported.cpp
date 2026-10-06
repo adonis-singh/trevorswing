@@ -5008,19 +5008,15 @@ private:
 
     // The lowest point of GTA's map (MSM2 space y): the sea floor ends above it.
     static constexpr float kMapFloor = -1000.0f;
-    // A hosted fall with no geometry straight under the ped's origin (`origin`, kPedOrigin above the feet: inside the
-    // terrain or under the map) has nothing that will ever catch him: a fatal, not an endless fall (the play build's
-    // fatal handler hands the ped to GTA). The sweep is the hero mover's capsule radius: what his capsule would land on
-    // (GTA's meshes have centimetre cracks a ray passes, the LS river bed at 835.17, -548.58; a fall 0.35 m past the
-    // Pillbox Hill metro shaft's floor edge at 355.0, -592.3 lands on it, as GTA's ped does).
+    // A hosted fall with no geometry straight under the ped's origin (`origin`, kPedOrigin above the feet: an opening
+    // such as the Pillbox Hill metro shaft, a building shell without a floor, under the map) has nothing that will ever
+    // catch him: GTA takes the ped (BelowAll). The sweep is the hero mover's capsule radius: what his capsule would land
+    // on (GTA's meshes have centimetre cracks a ray passes, the LS river bed at 835.17, -548.58; a fall 0.35 m past the
+    // metro shaft's floor edge at 355.0, -592.3 lands on it, as GTA's ped does).
     void belowAllCheck(const Vec3& origin) {
         RayHit h{};
         if (world_->sweep(origin, {origin.x, kMapFloor, origin.z}, moverFull().capsule.radius, h)) return;
-        const GVec g = toGta(origin);
-        char what[160];
-        std::snprintf(what, sizeof what, "hosted %s below all geometry at %.1f %.1f %.1f (GTA): no surface under the ped",
-                      stateName(), g.x, g.y, g.z);
-        throw std::runtime_error(what);
+        throw BelowAll{stateName(), origin};
     }
     bool freeFall() const {
         if (move_ == Move::Ground) return false;
