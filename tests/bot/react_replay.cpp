@@ -121,11 +121,12 @@ int main(int argc, char** argv) {
               "rg_out", "rg_plug", "rg_node_out", "rw_move_out", "rw_special_out", "rw_cdhas_out", "rw_cdread_out", "rg_sel_out"});
     for (const char* par : {"inc", "imp", "out"}) {
       const std::string P = par;
-      if (!rec.hook_by_name("rg_" + P)) continue;  // takes before react5.spec have no outputs runs
+      // Output runs need react6.spec (rg_out 0x4c88f0 with rg_plug); earlier takes have none.
+      if (!rec.hook_by_name("rg_" + P) || (P == "out" && !rec.hook_by_name("rg_plug"))) continue;
       const auto rgs = rec.calls("rg_" + P);
       const auto nodes = rec.calls("rg_node_" + P);
-      const auto sels = rec.calls("rg_sel_" + P);
-      const auto looks = rec.calls("rg_plug");
+      const auto sels = rec.hook_by_name("rg_sel_" + P) ? rec.calls("rg_sel_" + P) : std::vector<ts::Call>{};
+      const auto looks = P == "out" ? rec.calls("rg_plug") : std::vector<ts::Call>{};
       std::vector<WorldCall> world;
       std::vector<std::vector<ts::Call>> keep;
       keep.reserve(4);
@@ -150,6 +151,7 @@ int main(int argc, char** argv) {
         const auto pre = P == "out" ? r.post_dump("ctx") : r.pre_dump("ctx");
         std::vector<std::pair<uint32_t, uint64_t>> want;
         for (; ni < nodes.size() && nodes[ni].pre < r.pre; ++ni) {}
+        const size_t firstNode = ni;
         for (; ni < nodes.size() && nodes[ni].pre < r.post; ++ni) {
           const auto fns = PreOpt(nodes[ni], "fns");
           const uint64_t fn = fns.empty() ? 0 : ts::at<uint64_t>(fns, 0) ? ts::at<uint64_t>(fns, 0) : ts::at<uint64_t>(fns, 8);
@@ -159,7 +161,10 @@ int main(int argc, char** argv) {
         }
         ScriptWorld w;
         w.frame = r.frame;
-        for (; wi < world.size() && world[wi].call->pre < r.pre; ++wi) {}
+        // An output run rebuilds its context first (vf12 reads the packet): its world calls count from its first handler.
+        const ts::CallRecord* begin = r.pre;
+        if (P == "out" && firstNode < ni) begin = nodes[firstNode].pre;
+        for (; wi < world.size() && world[wi].call->pre < begin; ++wi) {}
         // The run's world calls up to its selection 0x4c9c90 (which makes its own after the handlers).
         for (; si < sels.size() && sels[si].pre < r.pre; ++si) {}
         const ts::CallRecord* end = si < sels.size() && sels[si].pre < r.post ? sels[si].pre : r.post;
