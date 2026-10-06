@@ -39,7 +39,7 @@ public:
     explicit HostKickWeb(KickWebWorld& world);
     ~HostKickWeb();
     // A new traversal: the hunter and manager as the hero's components start (dev/swingkick-web's first images);
-    // lines of the last traversal die.
+    // lines of the last traversal are stopped (the manager's reset) and die 2 s after their stop.
     void reset();
     // The frame's hero (actor matrix, MSM2 world) and the frame number (the u32 frame clock 0xc10e6f4 the manager
     // stores at its first spawn).
