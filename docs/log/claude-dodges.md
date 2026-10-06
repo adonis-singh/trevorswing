@@ -90,3 +90,18 @@ side-by-sides. Worktree data/worktrees/claude-dodges, scratch data/scratch/claud
   DodgeToWall: Roll 3.91 m away from the wall; dev/air_dodge 907 -> 925).
 - MSM2 takes: dev/peter_roll_alerted_ref (B in AlertedIdle: Roll), dev/peter_ground_roll_back_ref (B + stick back in
   AlertedIdle: Run for 2 frames, then Roll; no wall within the dodge button's reach there).
+
+## 2026-10-06 (fourth pass) re-renders on main 47f7dcf71 (frozen hosted ped, settled hand-back)
+
+- sbs-dodges-fix-20261006-104900 (renders --diagnostic, ~/Desktop/trevorswing-videos/dodges on the Mac):
+  air_dodge: every state and start row equal to Peter's through 291 (JumpDodge 102, AirDodge 128, Fall 160, Swing 169,
+  SwingJump 242, TraversalDodge 259, Fall 291); feel lint passes; fails only root_step_max 61.3 deg at 130 (Peter's
+  own clip at the AirDodge's 2.7x rate, see the second pass; the lint's authored-cut exemption covers row 128 only).
+  wall_jump_dodge: jump_dodge 269 -> fall 361 (Peter 265 -> 358, was 0.87 s before the 0x23 fix); camera over MSM2's
+  0.1 on 13 rows from 270; GTA's landing (390) is after Peter's window.
+- MSM2 takes for the roll and the ground wall dodge press B in JumpLandIdle (5.85 s): the host hands back to GTA once
+  Idle settles, so a B in AlertedIdle (7.0 s) would reach GTA's own locomotion. dev/peter_roll_ref: JumpLandIdle 341,
+  Roll 354 (5.92 s) -> AlertedIdle 420 (1.10 s). dev/peter_ground_wall_dodge_ref: JumpLandIdle 338, B with the stick
+  back: Run 349, DodgeToWall 353 (5.93 s) -> Fall 421 -> JumpLandIdle 492. present_reference's map refused one take
+  (the producer's last buffer with result -5 at the stop); the retake mapped.
+- sbs_spot.py: HeroStateDodgeToWall is a wall check (host state dodge_to_wall).

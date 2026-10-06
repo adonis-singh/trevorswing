@@ -70,12 +70,13 @@ GROUND = {"", "Idle", "Run", "SprintMount", "JumpLand", "JumpLandIdle", "BeamEnt
           "AimModeIdle", "SlingshotPlant", "IdleChargeJump", "AlertedIdle", "Roll", "LedgeCrest", "MeleeSynced", "JumpDodgeLand"}
 WALL = {"WallCrawlEnter", "WallCrawlIdle", "WallCrawlMove", "WallCrawlToJump", "WallCrawlToWallRun", "WallGrasp",
         "WallRunAnimToWallRun", "WallRunCornerHook", "WallRunMove", "WallRunToWallCrawl", "WallRunTopCrest",
-        "ScaledAnimToLedge", "WallRunToLedge", "WallRunAnimEntry", "WallRunTopMount", "WallRunCornerSling", "WallCrawlCorner"}
+        "ScaledAnimToLedge", "WallRunToLedge", "WallRunAnimEntry", "WallRunTopMount", "WallRunCornerSling", "WallCrawlCorner",
+        "DodgeToWall"}
 AIR = {"Jump", "Fall", "AirDive", "JumpDismount", "JumpOverLedge", "ParkourPivotToDismountJump", "Swing", "SwingJump",
        "WallRunJump", "WallRunLeap", "WebZip", "ZipToPointLaunch", "ScaledAnimToLedgeJump", "AirTrick2", "WingsuitGlide",
        "TraversalDodge", "AirDodge", "JumpDodge", "WallCrawlToFall", "AutoLaunchSling", "MeleeAir", "MeleeTweakSync"}
 KINDS = ("ground", "air", "wall", "attach", "perch")
-HOST_WALL = {"wall_run", "wall_crawl", "scaled_ledge"}
+HOST_WALL = {"wall_run", "wall_crawl", "scaled_ledge", "dodge_to_wall"}
 HOST_PERCH = {"perch_enter", "beam_idle"}
 WALL_LAG = 2  # rows tse_game may reach or leave a wall before or after Peter (swing-port 20:03: wallrun_up 117 vs 122)
 PERCH_RUN = 30  # rows tse_game plays past the window for a point launch to perch
