@@ -1,0 +1,2 @@
+# WAM picker recordings (testset swing_kick pad, no enemies): data/scratch/claude-wam/take/wam5.spec.
+dev/wam-5

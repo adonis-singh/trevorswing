@@ -18,14 +18,15 @@ graph, outputs unconnected) are not in the loaded graph (its +0x13c count, 393 o
 
 Def images use MSM2's layout (data/re/reflect.tsv): scalars by reflect code, enums and flags by name (data/re/enums.tsv,
 class Enums), strings as {u64 chars, u32 length, u32 crc32 of the text}, dynamic
-arrays as {u64 elements, u32 count, u32 capacity}, polymorphic objects ({Type, Obj}) as {u64 object, u64 the type's
-descriptor VA}; pointers are blob offsets listed in the relocation table.
+arrays as {u64 elements, u32 count, u32 capacity}, polymorphic objects ({Type, Obj}) as {u64 object, u64 a type info
+whose +8 is the type hash (MSM2's descriptor: WAMActionNode 0xfd6f40 reads the multi-target shape's type there)};
+pointers are blob offsets listed in the relocation table.
 
 File (little endian), "TSWAM001":
   u32 graph type hash, u32 node count, u32 connection count, u32 blob size, u32 relocation count
   nodes      n x {u32 class type hash, u32 def blob offset, u64 id, u32 plug count, u32 first plug index}
   plugs      (sum of plug counts) x {u32 field name hash, u32 def offset of the plug, u64 plug id, u32 plug type hash,
-             u8 output, u8 array element, u16 pad}
+             u8 output, u8 array element, u16 value object size (the plug type's size - 0x18)}
   connections  x {u64 source plug id, u64 target plug id} (between loaded nodes, asset order)
   blob, relocations (u32 blob offsets of 8-byte pointers holding blob offsets)
 """
@@ -40,7 +41,6 @@ from graph_data import TocIndex  # noqa: E402
 from msm2lib import config  # noqa: E402
 from msm2lib.core import crc32_name, crc64_path, read_dat1_sections  # noqa: E402
 
-EXE_BASE = 0x140000000
 S_HEADER, S_NODES, S_CONNECTIONS = 0xE5065650, 0xD8110E80, 0x7884E530
 SCALAR = {0x0: "<B", 0x1: "<H", 0x2: "<I", 0x3: "<Q", 0x4: "<b", 0x5: "<h", 0x6: "<i", 0x7: "<q", 0x9: "<d",
           0xF: "<B", 0x11: "<Q"}
@@ -219,7 +219,9 @@ class Builder:
                 obj = self.new(ot)
                 self.fill(ot, obj, val["Obj"]["value"] if "Obj" in val else {})
                 self.blob.ptr(at, obj)
-                struct.pack_into("<Q", self.blob.b, at + 8, EXE_BASE + self.d.desc[ot])
+                info = self.blob.alloc(0x10)
+                struct.pack_into("<I", self.blob.b, info + 8, self.t.get(ot, self.d)["hash"])
+                self.blob.ptr(at + 8, info)
             else:
                 assert m["count"] == 1 and typ == "object", (m, typ)
                 self.fill(mt["name"], at, val)
@@ -335,7 +337,7 @@ def main():
         for cls_hash, at, nid, np_, first in nodes:
             fh.write(struct.pack("<IIQII", cls_hash, at, nid, np_, first))
         for fhash, off, pid, ptype, output, elem in plugs:
-            fh.write(struct.pack("<IIQIBBH", fhash, off, pid, ptype, output, elem, 0))
+            fh.write(struct.pack("<IIQIBBH", fhash, off, pid, ptype, output, elem, types.by_hash[ptype]["size"] - 0x18))
         for s, t in conns:
             fh.write(struct.pack("<QQ", s, t))
         fh.write(b.blob.b)
