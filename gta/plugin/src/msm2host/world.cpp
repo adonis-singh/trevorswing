@@ -316,6 +316,9 @@ void GtaWorld::loadCollision(const std::string& cacheDir, const std::string& ipl
 void GtaWorld::stream(float x, float y) {
     using namespace std::chrono_literals;
     if (next_.valid() && next_.wait_for(0s) == std::future_status::ready) {
+        // Freeing the replaced square takes 18-30 ms (measured natively on 2.4-3.3 M primitive squares): a worker
+        // does it, not the script thread.
+        freeing_ = std::async(std::launch::async, [old = std::move(collision_)]() mutable { old.reset(); });
         collision_ = next_.get();
         square_ = nextSquare_;
         cover_[0] = std::max(map_[0], square_[0] + kCoverMargin), cover_[1] = std::max(map_[1], square_[1] + kCoverMargin);
