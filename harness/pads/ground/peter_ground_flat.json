@@ -1,0 +1,29 @@
+{
+ "save": "peter_street",
+ "pad": "harness/pads/ground/peter_ground_flat.pad",
+ "hero": "peter",
+ "covers": "Peter on a Midtown sidewalk: MSM2's ground locomotion (walk, jog, run, sprint, stops, running turns, curbs, a turn on the spot) as the GTA host's ground reference (claude-ground).",
+ "pad_ms": [
+  1000,
+  250,
+  4000,
+  3000,
+  1500,
+  3000,
+  1500,
+  2500,
+  1500,
+  2500,
+  1500,
+  1500,
+  1250,
+  1000,
+  1000,
+  2000,
+  1000,
+  2000,
+  1000,
+  400,
+  2000
+ ]
+}

@@ -355,7 +355,7 @@ def run(cfg_path: Path) -> None:
     hold()
     s = ahead(0)
     entry = entry_row(cfg)
-    block = None if seeded else path_block(send, parse, s, gta_path(cfg, entry))
+    block = None if seeded or ground else path_block(send, parse, s, gta_path(cfg, entry))  # ground: held until entry
     if block:
         raise RuntimeError(f"GTA collision on the hero path at script frame {block[0]} ({block[1]}); pick another spot "
                            f"(sbs_host.py probe)")

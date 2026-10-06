@@ -1,0 +1,27 @@
+# Peter (save peter_street: perched on a construction-fence pole over a Midtown sidewalk, the road to the camera's left,
+# buildings to its right): RT + forward drops him to the sidewalk, then MSM2's ground locomotion for the GTA host's
+# ground references (claude-ground): walk, stop, jog, stop, run, stop, sprint (RT held), stop, a 180 deg turn while
+# running, a 90 deg turn left while running (off the curb across the road), a run back over the curb, a turn on the
+# spot, idle. No right turns (the buildings: a wall run). Frames at 60 fps.
+# frames buttons lt rt lx ly rx ry
+60 - 0 0 0 0 0 0
+15 - 0 255 0 32767 0 0
+240 - 0 0 0 0 0 0
+180 - 0 0 0 9000 0 0
+90 - 0 0 0 0 0 0
+180 - 0 0 0 20000 0 0
+90 - 0 0 0 0 0 0
+150 - 0 0 0 32767 0 0
+90 - 0 0 0 0 0 0
+150 - 0 255 0 32767 0 0
+90 - 0 0 0 0 0 0
+90 - 0 0 0 32767 0 0
+75 - 0 0 0 -32767 0 0
+60 - 0 0 0 0 0 0
+60 - 0 0 0 32767 0 0
+120 - 0 0 -32767 0 0 0
+60 - 0 0 0 0 0 0
+120 - 0 0 32767 0 0 0
+60 - 0 0 0 0 0 0
+24 - 0 0 -32767 0 0 0
+120 - 0 0 0 0 0 0

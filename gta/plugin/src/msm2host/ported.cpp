@@ -546,6 +546,7 @@ public:
         vel_ = s.vel;
         seedVelocity_.reset();
         groundSeedVel_.reset();
+        macroTime_ = 100.0f;  // HeroMacroState's constructor value (0xf1b250)
         seedJump_.reset();
         seedSwing_.reset();
         seedSwingTracker_.reset();
@@ -671,6 +672,9 @@ public:
             input_->consume(kActJump, 0.0f, 0, false);
             seedConsume_ = false;
         }
+        // HeroMacroState's batch 0xf1b930 (a component batch, before the hero states): +0x78 restarts while macro bit 0
+        // is set, else counts the frame's dt.
+        macroTime_ = (macro() & 1) ? 0.0f : macroTime_ + dt_;
         // The hero's WAM components before the state machine (HeroWAMUser's updates, the attack picker 0xfcb280 with
         // its hunter aim): the peds within the air melee's reach (HeroEnemyHalo's radius bound).
         {
@@ -5138,7 +5142,7 @@ private:
         float sx, sy;
         msm2::input::CameraStick(rawPad(pad_).rx, rawPad(pad_).ry, camTun_->stick_snap != 0, &sx, &sy);
         return {now_, dt_, double(dt_), cam_, sx, sy, &tm(), input_.get(), this, &aim_, &tracker(), &lock_,
-                &dropoff_.state(), aimMgr_.type()};
+                &dropoff_.state(), aimMgr_.type(), macroTime_};
     }
 
     ZipState groundZipState() const {
@@ -5685,6 +5689,7 @@ private:
     std::optional<cam::CameraNode> externalCamera_;
     std::optional<Vec3> seedVelocity_;
     std::optional<Vec3> groundSeedVel_;  // Seed::ground's planar velocity when he was moving (enter)
+    float macroTime_ = 100.0f;  // HeroMacroState +0x78 (GroundFrame::macroTime)
     std::optional<st::FallData> seedJump_;
     std::optional<st::SwingEnterData> seedSwing_;
     Vec3 stickDir_{}, camForward_{0, 0, 1};

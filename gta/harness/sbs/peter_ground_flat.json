@@ -1,0 +1,16 @@
+{
+ "msm2": "data/recordings/dev/peter_ground_flat_ref",
+ "pad": "harness/pads/ground/peter_ground_flat.pad",
+ "hero": "peter",
+ "spot": {
+  "x": 210.0,
+  "y": -905.0,
+  "z": 30.7,
+  "heading": 150.0
+ },
+ "spot_source": "Legion Square's plaza (flat, open to the south-east); not from sbs_spot.py: its spots are roof cells for paths from script frame 0, and this reference's ground segment starts after Peter's drop from his perch",
+ "clock": [14, 0],
+ "weather": "EXTRASUNNY",
+ "window": [330, 1300],
+ "start_ground": true
+}

@@ -61,6 +61,10 @@ struct GroundFrame {
     msm2::abilitylock::Lock* lock;        // [cache+0x60] HeroAbilityLock
     const msm2::dropoff::DropoffHunter* dropoff;  // the hero's DropoffHunter after this frame's collect
     int32_t aimType;  // HeroAimManagerLocal [cache+0x128] +0x68 after this frame's update (HostAimManager)
+    // HeroMacroState [cache+0xa8] +0x78: seconds since its macro bit 0 was last set (its batch 0xf1b930 zeroes it
+    // while bit 0 is set, else adds the frame's dt; 100 at construction, 0xf1b250). Run's activation starts with its
+    // start clip (move_intro) only above 0.1 (0x130268b).
+    float macroTime;
 };
 
 // The host side: the exits out of the ground states (true when the host requested the state; the states' OnExits

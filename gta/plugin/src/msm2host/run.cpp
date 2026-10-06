@@ -534,7 +534,7 @@ struct HostRun::Impl::DriverEnv final : st::RunLifeEnv, st::RunTransitionsEnv, s
     uint32_t ClockHandle() override { return 0; }
     void SetRunActive(uint32_t) override {}  // STAND-IN: [cache+0xd8] +0x870
     uint32_t DriftHandle() override { return 0; }
-    float ForcedObj78() override { return 0.0f; }
+    float ForcedObj78() override { return m.f->macroTime; }
     void GraphJumpFlag(bool on) override { m.graph.flags48 = on ? m.graph.flags48 | 2 : m.graph.flags48 & ~2u; }
     bool MoverPinned() override { return false; }
     void SubscribeUpdate() override {}

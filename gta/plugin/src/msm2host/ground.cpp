@@ -129,7 +129,7 @@ struct HostGround::Impl {
 
     RunFrame runFrame() const {
         return {f->now, f->dt, f->frameDt, f->camera, f->tm, f->input, f->inputHost, f->aim, f->tracker, f->lock,
-                f->aimType};
+                f->aimType, f->macroTime};
     }
     const ag::Instance& probe(uint32_t h) const { return *probes.at(h).in; }
     // An opaque clip image standing for a graph instance (hash +0, length +0x400), kept in rollClips by its handle.
