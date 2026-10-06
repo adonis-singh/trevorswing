@@ -350,7 +350,7 @@ Host::GtaPlayer Host::gtaPlayer(int p) const {
     r.switching = STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS();
     r.cutscene = CUTSCENE::IS_CUTSCENE_ACTIVE() || !PLAYER::IS_PLAYER_PLAYING(id);
     r.control = PLAYER::IS_PLAYER_CONTROL_ON(id);
-    r.ragdoll = PED::IS_PED_RAGDOLL(p) || PED::IS_PED_GETTING_UP(p);
+    r.ragdoll = PED::IS_PED_RAGDOLL(p) || TASK::IS_PED_GETTING_UP(p);
     r.water = ENTITY::IS_ENTITY_IN_WATER(p) || PED::IS_PED_SWIMMING(p);
     return r;
 }
