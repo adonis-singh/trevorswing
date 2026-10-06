@@ -128,6 +128,7 @@ struct Host final : GroundHost {
   const st::HeroReactConfig& reactConfig() override { std::abort(); }
   void animAdvance() override { anim->frameStart(dt); }
   bool melee() override { return false; }  // no WAM components in the closed-loop host test
+  bool webLineFire() override { return false; }
   void stateChange() override {}
 };
 

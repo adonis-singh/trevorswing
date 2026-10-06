@@ -1,12 +1,15 @@
-// MSM2's air web strike on the host (Y in the air at an enemy; docs/log/claude-gadgets.md): HTM +0x260
-// TransitionWebLineFire 0x110c8a0 (msm2/web_line_fire.h) requests HeroStateWebLineFire; its processor and Local
-// (msm2/state_web_line_fire.h, state_web_line_fire_local.h) fire the line at the target while the hero hangs, the
-// Local's CheckTransitions takes TM +0x4f0 0x1122670 into HeroStateTraversalStrikeFlight (msm2/state_traversal_strike.h),
-// which flies the hero to the target on the move's strike clip and hands it to the melee move through TM +0x4f8
-// 0x11227d0 -> TM +0x168 (Ported::meleeTransition: HeroStateMeleeSynced).
+// MSM2's web strike on the host (Y at an enemy, from the air states' and the ground states' TM +0x260;
+// docs/log/claude-gadgets.md): HTM +0x260 TransitionWebLineFire 0x110c8a0 (msm2/web_line_fire.h) requests
+// HeroStateWebLineFire; its processor and Local (msm2/state_web_line_fire.h, state_web_line_fire_local.h) fire the line
+// at the target, the Local's CheckTransitions takes TM +0x4f0 0x1122670 into HeroStateTraversalStrikeFlight, or TM
+// +0x168 -> +0x198 0x110a0c0 into HeroStateWebRushToMelee (msm2/state_traversal_strike.h); both fly the hero to the
+// target with the rush's motion (the TSF through its DriverUpdate, the parent class's batch A) and hand him to the
+// melee move through TM +0x4f8 0x11227d0 -> TM +0x168 (Ported::meleeTransition: HeroStateMeleeSynced).
 // Frame order (dev/gadgets-2): the requesting state's CheckTransitions takes TM +0x260, its OnExit, then the
 // processor's OnEnter and the Local's OnEnter; later frames the Local's CheckTransitions, then the batches (Local
 // batch A, processor update, Local batch B) after the graph advance.
+// The line's far end on a ped is the ped's object +0x40 (its bounds centre, HostWam::boundsCenterHeight) through its
+// matrix; the hero's ropes resolve HostWam actors (Ported::RopeEntities), so the far end follows the ped.
 //
 // Not MSM2 here, named STAND-IN in webstrike.cpp:
 // - HeroRangedTargetCollider / HeroRangedTargetProcessor ([cache+0x128] / [cache+0x138], 0x10481a0 / 0x10ddbd0, not
@@ -14,10 +17,6 @@
 //   kRangedTargetCone), the one the WAM knows (within its 16 m ped radius); the processor record is the camera's
 //   forward (+0..+8), the stick amount (+0xc) and the camera yaw (+0x14).
 // - The camera calls (strike camera, hit pause, time dilation, rumble): not run.
-// - The flight's motion: MSM2 moves the hero on the strike clip's root motion (HeroWebStrikeTargetEvent's receivers
-//   are not located); the host moves him from the processor's start to its destination along the clip's root motion
-//   progress, facing the target.
-// - The line's far end on a ped: the ped's position 1 m up (no ped joints).
 // MSM2 space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
@@ -81,6 +80,9 @@ public:
     // HeroStateWebLineFire (entered by enter() after that state's OnExit).
     bool transition(const WebStrikeFrame& f);
     void enter(const WebStrikeFrame& f);
+    // HTM +0x198 TransitionWebRushToMelee 0x110a0c0 (from TM +0x168 inside the line fire's TM +0x168 call): the follow
+    // move straight through TM +0x4f8, or HeroStateWebRushToMelee (the line fire's check() enters it).
+    bool rushTransition(const msm2::state::WamAttack& q);
     // The exit a CheckTransitions took.
     enum class Next {
         None,

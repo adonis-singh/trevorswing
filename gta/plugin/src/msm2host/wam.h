@@ -141,6 +141,8 @@ public:
     uint64_t actorOf(uint32_t handle) const;
     int pedOf(uint32_t handle) const;
     const msm2::wamtarget::Transform* transformOf(uint64_t actor) const;
+    // MSM2's bounds centre height of an actor (its object +0x40 y above the feet): a ped's, else the hero's standing.
+    float boundsCenterHeight(uint64_t actor) const;
     const uint8_t* wamTargetOf(uint64_t actor) const;  // a ped's WAMTarget image (+0x108 / +0x10c flags), null the hero
     // 0xfbb590(user, target actor, &dir, move, noStance): the attack's graph tags on the hero graph g.
     void userAttack(msm2::animgraph::Graph& g, uint64_t target, const uint8_t* dir, uint32_t move, bool noStance);

@@ -1,3 +1,6 @@
+// DriverUpdate 0x29ba030(this, cls, idx, dt) runs batch idx of cls's parent class ([cls +0x80]) on this instance:
+// TSF's batch A runs the rush's batch A (the flight's motion 0x1293170), TSF's Local batch the rush Local's batch.
+//
 // HeroStateTraversalStrikeFlight (ClassInfo 0xb258580, 0x490 bytes) and its Local (0xb258680, 0x150 bytes): the air
 // web strike. HeroStateWebLineFireLocal's CheckTransitions requests it through TM +0x4f0 (0x1122670) once the line
 // has reached the target; it flies the hero to the target on the strike clip and hands over to the melee move
@@ -7,8 +10,8 @@
 //     OnExit 0x128fa30 + 0x10f9020 on [cache+0x1a0]; batch A 0x13c39e0: DriverUpdate, then after 0.3 s vf20 0x13c3960
 //     (rush vf20 0x128fd80, the clip rate that lands the clip's end on the arrival time); batch B 0x13c3ab0 = rush
 //     0x1292ae0 (platforms, target tracking 0x1293f30, the stuck timer, the side sweeps 0x12912e0, the descent sweeps,
-//     the whoosh). The rush motion (0x1291670 / 0x1291e60 / 0x1293170 / 0x12939e0, rush batch A) is not run: the
-//     hero flies on the clip's root motion (HeroWebStrikeTargetEvent carries the flight time and offset).
+//     the whoosh). TSF's DriverUpdate runs the rush's batch A (0x1291670 / 0x1292260 / 0x1291e60 / 0x1293170 /
+//     0x12939e0): the flight's motion.
 //   Local: OnEnter 0x13c3c00 = rush 0x1294780, CheckTransitions = rush 0x1294950 (TM +0x4f8 when in range), OnExit
 //     0x13c3c10 (camera, then rush 0x1294810), vf20 0x13c3d80 empty, batch 0x13c3dd0 DriverUpdate only.
 //
@@ -83,8 +86,8 @@ struct WebRushLocal {
   uint8_t base[0x140];  // StateDriverLocal
   uint32_t move;        // +0x140 (data +0x2b)
   uint64_t target;      // +0x144 (data +0x23)
-  uint8_t f14c;         // +0x14c
-  uint8_t entered;      // +0x14d (rush batch 0x12957e0)
+  uint8_t f14c;         // +0x14c kJump during the rush (vf20 0x1295390): TM +0x140
+  uint8_t entered;      // +0x14d (rush Local batch 0x12955c0: vf19 ran)
   uint8_t pushOff;      // +0x14e (data +0x2f)
   uint8_t pad14f;
 };
@@ -235,6 +238,36 @@ struct TraversalStrikeEngine {
   virtual void FallRequestCtor() = 0;           // FallRequest_Ctor 0x1134e30 (the request's +0x58 = 0x12)
   virtual bool TmVfB0() = 0;                    // (&0, 1, &request)
   virtual bool TmVf68() = 0;                    // (1, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 0, 0)
+  // ---- HeroStateWebRushToMelee's own (the ground strike): batch A's sweeps, timing and motion
+  virtual const uint8_t* CollResult(const uint32_t* h) = 0;  // Coll_GetResult 0x2beea10 (null: none; u16 +0xa hits)
+  virtual Vec3 CollHitPosition(const uint8_t* r) = 0;        // CollResult_HitPosition 0x2bf1a40(r, 0)
+  virtual float FrameRate() = 0;                             // 0x2c82a80(0xc0b28b0)
+  virtual float G99e8088() = 0;                              // .data 0x99e8088 (0.1)
+  virtual float G99e808c() = 0;                              // .data 0x99e808c (50)
+  virtual void MoverMove(const Vec3& disp, const Vec3& face) = 0;  // MoverStandard_Move 0x35145b0(mover, &d, &f, 0, 0)
+  virtual uint8_t* MoverPlatform() = 0;                      // 0x29bd7b0(0x35139d0(mover) + 0x8c)
+  virtual Vec3 MoverVf78() = 0;                              // mover vf+0x78(&out)
+  virtual Vec3 PlatformPointVf68(uint8_t* obj, const Vec3& p) = 0;  // obj vf+0x68(&out, &p, -1)
+  // the hit's warning: the hero's TargetSpaceChecker (0xae97840) and [cache+0xf0]
+  virtual const uint8_t* SpaceEntry(const uint8_t* checker, uint32_t id) = 0;  // 0xb582f0(c, id, -1)
+  virtual void SpaceMark(const uint8_t* checker, uint32_t id) = 0;             // 0xb59070(c, id, 5, -1)
+  virtual void F0Clear() = 0;                                // 0x10ba8e0([cache+0xf0])
+  virtual void F0Begin() = 0;                                // 0x10baf30([cache+0xf0], 1)
+  virtual void F0Point(const Vec3& p) = 0;                   // 0x10bb320([cache+0xf0], &p)
+  // the Local's camera (vf19 / vf21) and its kJump check (vf20)
+  virtual bool G99e8080() = 0;                               // .data 0x99e8080
+  // [cache+0x108]: +0x80 = 1, +0x84 = 2, 0x1060870(c, 0, 1, 0), c vf+0xc0(&tmp, [0x107dad0([cache+0x80]) + 0x194],
+  // "Web Rush Fly", 1, 0)
+  virtual void RushCamera() = 0;
+  virtual uint32_t MoveDef34(uint32_t move) = 0;             // [move+0x90] +0x34 (the move found)
+  virtual void Rumble300Start(uint32_t a, uint32_t id) = 0;  // 0xaa1c30([cache+0x300], 0xb, a, id)
+  virtual bool Cache110Obj() = 0;                            // 0x1039690([cache+0x110]) != 0
+  virtual void Cache110ObjTarget(uint32_t id) = 0;           // 0x9d6d70(that, id, -1)
+  virtual void Cache250Start(const uint8_t* p) = 0;          // 0xf32e40([cache+0x250], p)
+  virtual bool CameraFovActive() = 0;                        // 0x105e100([cache+0x108], 0)
+  virtual void CameraFov(float v) = 0;                       // 0x103b7d0([cache+0x110], v, v, 1)
+  virtual bool ButtonPressed(uint32_t h, float window) = 0;  // HeroButtonCache_Pressed([cache+0x68], h, w, 0, 0)
+  virtual bool ButtonHeld(uint32_t h, float minHold, float maxAge, bool ev, bool ih) = 0;  // 0x1056430
 };
 
 // ---- the TM transitions around it (HeroTransitionManager): +0x4f0 0x1122670 requests the state for the line's target
@@ -258,6 +291,14 @@ struct TraversalStrikeTmEnv {
   virtual bool Coll140Flag(const uint8_t* o) = 0;             // 0x33d9950
   virtual const uint8_t* CollEntry(uint32_t actorId) = 0;     // 0x10d2f20([cache+0x130], id, -1)
   virtual bool TmVf168(const uint8_t q[0x90]) = 0;            // TM +0x168 (HeroStateMeleeSynced and the other WAM states)
+  // TM +0x198 0x110a0c0
+  virtual const uint8_t* MoveWamData(uint32_t move, uint32_t type) = 0;  // [[move+0x90]+0x258] vf+0x40(type) ? it : null
+  virtual uint32_t FollowMove(uint32_t move) = 0;             // 0xfc8c70([cache+0x208], &out, move)
+  virtual float Mover6dc() = 0;                               // [cache+0xf8] +0x6dc
+  virtual Vec3 ActorPosition(uint64_t actor) = 0;             // 0x378800
+  virtual Vec3 TmHeroPosition() = 0;                          // tm +0x710
+  virtual bool TmVf4f8(uint32_t follow, const Vec3& aim, float range) = 0;
+  virtual bool Cache1c0() = 0;                                // [cache+0x1c0] != 0
 };
 // The transition data classes' ids (.data 0xb23f96c HeroStateWebRushToMelee, 0xb2585fc HeroStateTraversalStrikeFlight).
 struct TraversalStrikeIds {
@@ -265,7 +306,13 @@ struct TraversalStrikeIds {
 };
 bool TransitionTraversalStrike(uint64_t target, const TraversalStrikeIds& ids, TraversalStrikeTmEnv& e);  // 0x1122670
 bool TransitionStrikeMelee(uint32_t follow, const Vec3& aim, float range, TraversalStrikeTmEnv& e);       // 0x11227d0
+// TM +0x198 0x110a0c0 TransitionWebRushToMelee (from TM +0x168 for a WAMHeroStateType_WebStrikeIntro move): the
+// follow move straight through TM +0x4f8 when the target is already within the move's StartAttackDistanceXZ and
+// height, else HeroStateWebRushToMelee.
+bool TransitionWebRushToMelee(const uint8_t q[0x90], const TraversalStrikeIds& ids, TraversalStrikeTmEnv& e);
 
+constexpr uint32_t kWebRushToMelee = 0xb23f8f0;
+constexpr uint32_t kWebRushToMeleeLocal = 0xb23fa00;
 constexpr uint32_t kTraversalStrikeFlight = 0xb258580;
 constexpr uint32_t kTraversalStrikeFlightLocal = 0xb258680;
 
@@ -279,5 +326,19 @@ void TsflOnEnter(WebRushLocal& l, const WebRushData& d, TraversalStrikeEngine& e
 bool TsflCheckTransitions(WebRushLocal& l, TraversalStrikeEngine& e);               // 0x1294950
 void TsflOnExit(WebRushLocal& l, TraversalStrikeEngine& e);                         // 0x13c3c10
 void TsflBatch(WebRushLocal& l, float dt, TraversalStrikeEngine& e);                // 0x13c3dd0 (one instance)
+
+// HeroStateWebRushToMelee (vtable 0x544ec70) and its Local (0x544ee00): the ground web strike. The processor runs its
+// motion itself (batch A: the side sweeps' vault 0x1291670, Steer, the replan 0x1291e60, the move 0x1293170, the
+// target's warning 0x12939e0); the Local's OnEnter is TSF's (0x1294780), its CheckTransitions the same 0x1294950 with
+// vf20 0x1295390 (kJump -> +0x14c), its batch runs the camera (vf19 once, vf21).
+void RushEnter(WebRushProc& p, const WebRushData& d, TraversalStrikeEngine& e);     // vf11 0x128f2f0
+void RushExit(WebRushProc& p, TraversalStrikeEngine& e);                            // vf13 0x128fa30
+// 0x128fee0 (one instance). tsf: a HeroStateTraversalStrikeFlight instance (its batch A's DriverUpdate runs this, the
+// parent class's batch 0 (0x29ba030 calls [ClassInfo +0x80] batch idx), with TSF's vf20 0x13c3960).
+void RushBatchAOne(WebRushProc& p, float dt, TraversalStrikeEngine& e, bool tsf);
+void RushBatchBOne(WebRushProc& p, float dt, TraversalStrikeEngine& e);             // 0x1290030 (one instance)
+bool RushLocalCheckTransitions(WebRushLocal& l, TraversalStrikeEngine& e);          // 0x1294950
+void RushLocalOnExit(WebRushLocal& l, TraversalStrikeEngine& e);                    // vf13 0x1294810
+void RushLocalBatch(WebRushLocal& l, float dt, TraversalStrikeEngine& e);           // 0x12955c0 (one instance)
 
 }  // namespace msm2::state

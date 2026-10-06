@@ -74,7 +74,9 @@ struct HostWebStrike::Impl final : wl::LineEngine {
     bool requested = false;        // sm +0xe38: a state was requested this check
     std::optional<st::WebLineFireData> lineReq;
     std::optional<st::WebRushData> flightReq;
+    bool flightRush = false;  // the request is HeroStateWebRushToMelee's
     bool meleeReq = false, fallReq = false, windowReq = false;
+    bool rush = false;  // Phase::Flight is HeroStateWebRushToMelee (the ground strike), else the TSF
     alignas(16) st::WebLineFireProc wlf{};
     alignas(16) st::WebLineFireLocal wlfl{};
     alignas(16) st::WebRushProc tsf{};
@@ -87,10 +89,15 @@ struct HostWebStrike::Impl final : wl::LineEngine {
     uint32_t nextLine = 0x100;
     // Collision sweeps by handle.
     std::unordered_map<uint32_t, std::pair<bool, Vec3>> sweeps;
+    // Coll_GetResult's record for the rush's sweeps (u16 +0xa the hit count) with the hit's position.
+    struct SweepRes {
+        alignas(8) uint8_t rec[0x10];
+        Vec3 pos;
+    };
+    std::unordered_map<uint32_t, SweepRes> sweepRes;
     uint32_t nextSweep = 1;
     // Event scratch (the engine's message pool): the host's events have no receivers.
     alignas(16) uint8_t msg[0x200]{};
-    // The flight's motion (STAND-IN): the root progress the last frame reached.
 
     // ---- the frame's world
     msm2::animgraph::Graph& g() { return f->anim->heroGraph(); }
@@ -152,6 +159,11 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         const uint32_t handle = nextSweep;
         nextSweep = nextSweep == 0xfffe ? 1 : nextSweep + 1;
         sweeps[handle] = {h, hit.normal};
+        SweepRes& res = sweepRes[handle];
+        std::memset(res.rec, 0, sizeof res.rec);
+        const uint16_t hits = h ? 1 : 0;
+        std::memcpy(res.rec + 0xa, &hits, 2);
+        res.pos = hit.pos;
         return handle;
     }
 
@@ -263,9 +275,9 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         out->object = true;
         out->kind = 0;
         out->matrix = wam().transformOf(a)->m;
-        // STAND-IN: a ped's object +0x40 (its bounds' center) 1 m above the feet.
-        const Vec3 p = actorPos(a);
-        out->center = {p.x, p.y + 1.0f, p.z};
+        // The object's +0x40: its local bounds centre (LocationPoint takes it through the matrix), the ped's
+        // bounds centre above its feet.
+        out->center = {0.0f, wam().boundsCenterHeight(a), 0.0f};
         return true;
     }
     uint64_t Component(uint64_t entity, uint32_t cls) override {
@@ -481,7 +493,15 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         void AwarenessOff(uint32_t) override {}
         void StrikeTarget(uint64_t, bool) override {}
         bool NextIs(uint64_t, uint32_t) override { return false; }
-        void ReleaseManager(uint32_t* h) override { *h = 0; }
+        // 0x29bd730: the manager component's removal; its vf3 0x1031fd0 stops the ring's lines.
+        void ReleaseManager(uint32_t* h) override {
+            if (*h == kManagerHandle && o.mgrLive) {
+                wl::Reset(o.mgr, o);
+                o.mgrLive = false;
+                o.purge();
+            }
+            *h = 0;
+        }
         bool TargetDataFlag(uint64_t) override { return false; }
         bool HasGraph() override { return true; }
         void GraphRestart() override { o.g().Restart(0); }
@@ -536,7 +556,7 @@ struct HostWebStrike::Impl final : wl::LineEngine {
             const uint64_t a = o.resolve(e);
             if (!a) return false;
             const Vec3 p = o.actorPos(a);
-            *out = {p.x, p.y + 1.0f, p.z};
+            *out = {p.x, p.y + o.wam().boundsCenterHeight(a), p.z};
             return true;
         }
         uint32_t LocEntity(uint32_t) override { return wl::LocationEntityOf(o.mgr.location, o); }
@@ -743,8 +763,9 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         Set<uint32_t>(q, 8, 0xe819c15e);
     }
     bool melee(const uint8_t q[0x90]) {
+        flightReq.reset();
         if (!f->hooks->meleeTransition(*reinterpret_cast<const st::WamAttack*>(q))) return false;
-        meleeReq = true;
+        if (!flightReq) meleeReq = true;  // TM +0x198 requested HeroStateWebRushToMelee instead
         return true;
     }
 
@@ -764,10 +785,12 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         }
         const uint8_t* ActorComp(uint64_t, uint32_t) override { return nullptr; }  // TargetData: none on a ped
         bool RequestState(uint32_t cls, const uint8_t* d) override {
-            if (cls != st::kTraversalStrikeFlight) unhosted("a state other than HeroStateTraversalStrikeFlight");
+            if (cls != st::kTraversalStrikeFlight && cls != st::kWebRushToMelee)
+                unhosted("a state other than HeroStateTraversalStrikeFlight / HeroStateWebRushToMelee");
             st::WebRushData r;
             std::memcpy(r.bytes, d, sizeof r.bytes);
             o.flightReq = r;
+            o.flightRush = cls == st::kWebRushToMelee;
             return true;
         }
         uint32_t TmF7c0() override { return uint32_t(o.f->tm->f7c0); }
@@ -788,6 +811,18 @@ struct HostWebStrike::Impl final : wl::LineEngine {
             return o.resolve(id) ? live.data() : nullptr;
         }
         bool TmVf168(const uint8_t q[0x90]) override { return o.melee(q); }
+        const uint8_t* MoveWamData(uint32_t m, uint32_t type) override {
+            const void* obj = Get<const void*>(o.wam().move(m)->def, 0x258);
+            return o.wam().isA(obj, type) ? static_cast<const uint8_t*>(obj) : nullptr;
+        }
+        uint32_t FollowMove(uint32_t m) override { return o.wam().nextMove(m); }
+        float Mover6dc() override { return Get<float>(o.f->mover, 0x6dc); }
+        Vec3 ActorPosition(uint64_t a) override { return o.actorPos(a); }
+        Vec3 TmHeroPosition() override { return o.heroPos(); }  // TM +0x710: the hero's position this frame
+        bool TmVf4f8(uint32_t follow, const Vec3& aim, float range) override {
+            return st::TransitionStrikeMelee(follow, aim, range, *this);
+        }
+        bool Cache1c0() override { return false; }
     };
 
     // ---- HeroStateTraversalStrikeFlight and its Local
@@ -799,7 +834,12 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         void LocalOnEnter() override {}
         void LocalOnExit() override {}
         void SetProcFlags(uint32_t) override {}
-        void DriverUpdate(uint32_t, float) override {}
+        // 0x29ba030: batch 0 of the class's parent on this instance (the TSF's: the rush's motion batch A and the rush
+        // Local's batch); the rush's parents' batches (HeroStateBase / HeroStateBaseLocal) are the host's frame.
+        void DriverUpdate(uint32_t cls, float dt) override {
+            if (cls == st::kTraversalStrikeFlight) st::RushBatchAOne(o.tsf, dt, *this, true);
+            else if (cls == st::kTraversalStrikeFlightLocal) st::RushLocalBatch(o.tsfl, dt, *this);
+        }
         float TimeInState() override { return o.tis(); }
         float TimeInPhase() override { return o.tis(); }
         float StateDt() override { return o.f->dt; }
@@ -848,9 +888,11 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         void AdjustDir(uint64_t, Vec3*, uint32_t) override {}
         bool Cache1f0() override { return false; }
         void Cache1f0Dist(float) override {}
-        void Cache2e8Begin(uint32_t* a, uint32_t* b) override { *a = *b = 0; }
-        bool Cache2e8() override { return false; }
-        void Cache2e8End(uint32_t* h) override { *h = 0; }
+        // The hero's rope manager: the line fire's stopped lines (released with keep, 0xab25e0) are the flight's until
+        // its StopWebLineEvent time.
+        void Cache2e8Begin(uint32_t* a, uint32_t* b) override { o.f->ropes->TakeDelayed(a, b); }
+        bool Cache2e8() override { return true; }
+        void Cache2e8End(uint32_t* h) override { o.f->ropes->Release(h, false, false); }
         void Cache230(uint32_t) override {}
         uint8_t* Mover() override { return o.f->mover; }
         void ActorSet3520520(float) override {}
@@ -930,29 +972,45 @@ struct HostWebStrike::Impl final : wl::LineEngine {
             o.fallReq = true;
             return true;
         }
+        // ---- HeroStateWebRushToMelee's own
+        const uint8_t* CollResult(const uint32_t* h) override {
+            const auto it = o.sweepRes.find(*h);
+            return it == o.sweepRes.end() ? nullptr : it->second.rec;
+        }
+        Vec3 CollHitPosition(const uint8_t* r) override { return reinterpret_cast<const SweepRes*>(r)->pos; }
+        // 0x2c82a80(0xc0b28b0): the game clock's frame rate; the host's is this frame's.
+        float FrameRate() override { return 1.0f / o.f->dt; }
+        float G99e8088() override { return 0.1f; }   // .data 0x99e8088 as the exe ships it
+        float G99e808c() override { return 50.0f; }  // .data 0x99e808c
+        void MoverMove(const Vec3& d, const Vec3& face) override { o.f->hooks->move(d, face, true); }
+        uint8_t* MoverPlatform() override { return nullptr; }  // the host's hero stands on no MSM2 platform
+        Vec3 MoverVf78() override { unhosted("a mover platform"); }
+        Vec3 PlatformPointVf68(uint8_t*, const Vec3&) override { unhosted("a mover platform"); }
+        // The hero's TargetSpaceChecker (HeroComp 0xae97840 is null on the host): never reached.
+        const uint8_t* SpaceEntry(const uint8_t*, uint32_t) override { unhosted("TargetSpaceChecker"); }
+        void SpaceMark(const uint8_t*, uint32_t) override { unhosted("TargetSpaceChecker"); }
+        void F0Clear() override {}  // [cache+0xf0] the combat camera's warning: the host camera is GTA's
+        void F0Begin() override {}
+        void F0Point(const Vec3&) override {}
+        bool G99e8080() override { return true; }  // .data 0x99e8080 = 1
+        void RushCamera() override {}             // the rush camera (the host camera is GTA's)
+        uint32_t MoveDef34(uint32_t m) override { return Get<uint32_t>(o.wam().move(m)->def, 0x34); }
+        void Rumble300Start(uint32_t, uint32_t) override {}
+        bool Cache110Obj() override { return false; }
+        void Cache110ObjTarget(uint32_t) override {}
+        void Cache250Start(const uint8_t*) override {}
+        bool CameraFovActive() override { return false; }
+        void CameraFov(float) override {}
+        bool ButtonPressed(uint32_t h, float w) override { return o.f->input->pressed(h, w, false, false); }
+        bool ButtonHeld(uint32_t h, float minHold, float maxAge, bool ev, bool ih) override {
+            return msm2::input::ButtonHeld(o.f->input->cache(), h, minHold, maxAge, ev, ih, o.f->input->now());
+        }
     };
     uint8_t* scratch() {
         std::memset(msg, 0, sizeof msg);
         return msg;
     }
 
-    // STAND-IN for the flight's motion (header): toward the processor's destination at its plan's speeds (0x1290ca0: the
-    // start speed |+0x158|, the acceleration +0x168 over the duration +0x16c), facing the strike point.
-    void flightMotion() {
-        const Vec3 h = heroPos();
-        const float t1 = tis(), t0 = std::max(t1 - f->dt, 0.0f);
-        const float s1 = len(tsf.vel), a = tsf.rise;
-        const float step = (s1 * t1 + 0.5f * a * t1 * t1) - (s1 * t0 + 0.5f * a * t0 * t0);
-        const Vec3 to = sub(tsf.dest, h);
-        const float l = len(to);
-        const float k = l > 1e-4f ? std::min(std::max(step, 0.0f), l) / l : 0.0f;
-        const Vec3 disp{to.x * k, to.y * k, to.z * k};
-        Vec3 face = sub(tsf.aim, h);
-        face.y = 0;
-        const float lf = len(face);
-        face = lf > 1e-4f ? Vec3{face.x / lf, 0, face.z / lf} : Vec3{f->hero.r[2].x, 0, f->hero.r[2].z};
-        f->hooks->move(disp, face, true);
-    }
 };
 
 HostWebStrike::HostWebStrike() : m_(std::make_unique<Impl>()) {}
@@ -1008,26 +1066,28 @@ HostWebStrike::Next HostWebStrike::check(const WebStrikeFrame& f) {
         if (m.meleeReq) return Next::Melee;
         if (m.windowReq) return Next::Window;
         if (!m.flightReq) unhosted("a HeroStateWebLineFireLocal exit other than the flight, the melee move and its window");
-        // The line fire's OnExit (to the flight), then the flight's OnEnter.
+        // The line fire's OnExit (to the flight or the rush), then its OnEnter.
         Impl::ProcEngine pe(m);
-        st::WlflOnExit(m.wlfl, st::kTraversalStrikeFlightLocal, le);
-        st::WlfOnExit(m.wlf, st::kTraversalStrikeFlight, pe);
+        m.rush = m.flightRush;
+        st::WlflOnExit(m.wlfl, m.rush ? st::kWebRushToMeleeLocal : st::kTraversalStrikeFlightLocal, le);
+        st::WlfOnExit(m.wlf, m.rush ? st::kWebRushToMelee : st::kTraversalStrikeFlight, pe);
         m.phase = Impl::Phase::Flight;
         m.enterTime = f.now;
         std::memset(&m.tsf, 0, sizeof m.tsf);
         std::memset(&m.tsfl, 0, sizeof m.tsfl);
         for (auto& s : m.tsf.sweeps) s.fwd = s.back = 0xffff;  // 0x12900a0's +0x1ea / +0x1ee
         Impl::FlightEngine fe(m);
-        st::TsfOnEnter(m.tsf, *m.flightReq, fe);
-        st::TsflOnEnter(m.tsfl, *m.flightReq, fe);
+        if (m.rush) st::RushEnter(m.tsf, *m.flightReq, fe);
+        else st::TsfOnEnter(m.tsf, *m.flightReq, fe);
+        st::TsflOnEnter(m.tsfl, *m.flightReq, fe);  // 0x1294780 for both
         return Next::None;
     }
     if (m.phase == Impl::Phase::Flight) {
         Impl::FlightEngine fe(m);
-        if (!st::TsflCheckTransitions(m.tsfl, fe)) return Next::None;
+        if (!(m.rush ? st::RushLocalCheckTransitions(m.tsfl, fe) : st::TsflCheckTransitions(m.tsfl, fe))) return Next::None;
         if (m.meleeReq) return Next::Melee;
         if (m.fallReq) return Next::Fall;
-        unhosted("a HeroStateTraversalStrikeFlightLocal exit other than the melee move and the fall");
+        unhosted("a HeroStateTraversalStrikeFlightLocal / HeroStateWebRushToMeleeLocal exit other than the melee move and the fall");
     }
     throw std::logic_error("HostWebStrike: check() without a state");
 }
@@ -1047,10 +1107,15 @@ void HostWebStrike::step(const WebStrikeFrame& f) {
     }
     if (m.phase == Impl::Phase::Flight) {
         Impl::FlightEngine fe(m);
-        st::TsfBatchA(m.tsf, f.dt, fe);
-        st::TsflBatch(m.tsfl, f.dt, fe);
-        m.flightMotion();
-        st::TsfBatchB(m.tsf, f.dt, fe);
+        if (m.rush) {
+            st::RushBatchAOne(m.tsf, f.dt, fe, false);
+            st::RushLocalBatch(m.tsfl, f.dt, fe);
+            st::RushBatchBOne(m.tsf, f.dt, fe);
+        } else {
+            st::TsfBatchA(m.tsf, f.dt, fe);
+            st::TsflBatch(m.tsfl, f.dt, fe);
+            st::TsfBatchB(m.tsf, f.dt, fe);
+        }
         return;
     }
     throw std::logic_error("HostWebStrike: step() without a state");
@@ -1066,10 +1131,22 @@ void HostWebStrike::exit(const WebStrikeFrame& f) {
         st::WlfOnExit(m.wlf, 0, pe);
     } else if (m.phase == Impl::Phase::Flight) {
         Impl::FlightEngine fe(m);
-        st::TsflOnExit(m.tsfl, fe);
-        st::TsfOnExit(m.tsf, fe);
+        if (m.rush) {
+            st::RushLocalOnExit(m.tsfl, fe);
+            st::RushExit(m.tsf, fe);
+        } else {
+            st::TsflOnExit(m.tsfl, fe);
+            st::TsfOnExit(m.tsf, fe);
+        }
     }
     m.phase = Impl::Phase::None;
+}
+
+bool HostWebStrike::rushTransition(const st::WamAttack& q) {
+    Impl& m = *m_;
+    Impl::TsfTm e(m);
+    const st::TraversalStrikeIds ids{0, 0};
+    return st::TransitionWebRushToMelee(reinterpret_cast<const uint8_t*>(&q), ids, e);
 }
 
 void HostWebStrike::clipEvent(const WebStrikeFrame& f, const ag::ClipEvent& ev) {
@@ -1093,7 +1170,8 @@ void HostWebStrike::lineBatch(const WebStrikeFrame& f) {
 bool HostWebStrike::active() const { return m_->phase != Impl::Phase::None; }
 bool HostWebStrike::flight() const { return m_->phase == Impl::Phase::Flight; }
 const char* HostWebStrike::stateName() const {
-    return m_->phase == Impl::Phase::Flight ? "traversal_strike_flight" : "web_line_fire";
+    if (m_->phase != Impl::Phase::Flight) return "web_line_fire";
+    return m_->rush ? "web_rush_to_melee" : "traversal_strike_flight";
 }
 
 }  // namespace msm2host

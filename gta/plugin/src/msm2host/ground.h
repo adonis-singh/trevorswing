@@ -145,6 +145,9 @@ public:
     // TM +0x170 0x1108b50(0.2): the WAM attack query and TM +0x168 on its move (Ported::meleeAttack); the melee state
     // it requested is entered after the ground state's OnExits.
     virtual bool melee() = 0;
+    // HTM +0x260 TransitionWebLineFire 0x110c8a0(0, 1) (Ported's HostWebStrike): true when HeroStateWebLineFire was
+    // requested; it is entered after the ground state's OnExits.
+    virtual bool webLineFire() = 0;
     // HTM 0x11396f0 at every hero state change, before the new state's OnEnter: HeroCameraManager vf34 0x1058d10's
     // target part (HostCamera::targetStateChange), which releases a traversal state's camera target (the Fall's
     // pinned point, mode 3) back to the hero.

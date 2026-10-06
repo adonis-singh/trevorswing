@@ -42,6 +42,9 @@ constexpr uint32_t kPitchUp = 0x133657d0, kPitchDiagonalUp = 0x56d6ad9, kPitchFl
 constexpr uint32_t kCompPlatform = 0xc22cdf0, kCompStrikePoint = 0xad99bb0, kCompAnchor = 0xb2173d0,
                    kCompReact = 0xadf08f0, kCompMover = 0xc22b320, kCompPush = 0xb6ba0f0,
                    kCompHero1013 = 0xb21c650, kCompHero254 = 0xb215ee0;
+constexpr uint32_t kTypeAir = 0xa8b625e1, kTypeSynced = 0x4e24ef8e;  // WAMHeroStateType_Air / _Synced
+constexpr uint32_t kJump = 0xd69724b0;
+constexpr uint32_t kCompSpace = 0xae97840;  // TargetSpaceChecker
 constexpr float kRushVf21 = 2.0f;  // HeroStateWebRushToMelee vf21 0x128fe40 (TSF keeps it)
 // vf22 0x128fe50 returns (0, 0, 0): the steer's lead offset.
 
@@ -264,9 +267,9 @@ void Steer(WebRushProc& p, F dt, E& e) {
     } else {
       tl = 0.0f;
     }
-    const F w = MinSS(MaxSS((tl - F(5.0f)) * F(0.0666667f), F(0.0f)), F(1.0f));
+    const F w = MinSS(MaxSS((tl - F(5.0f)) * Bits(0x3d888889), F(0.0f)), F(1.0f));
     const Vec3 vn = Norm(p.vel);
-    const F a3 = w * F(0.523599f);
+    const F a3 = w * Bits(0x3f060a92);
     const F dot = (ay * F(vn.y) + ax * F(vn.x)) + az * F(vn.z);
     const F cs = Cos(f(F(1.5707964f) - a3));
     const F ey = F(p.aim.y) - F(p.anchor.y);
@@ -438,7 +441,7 @@ void Vf20(WebRushProc& p, F dt, E& e) {
 }
 
 // 0x12943b0: the time the hero reaches the strike range (a quadratic over the speed and the arc), then vf20.
-void Arrive(WebRushProc& p, F dtArg, E& e) {
+void Arrive(WebRushProc& p, F dtArg, E& e, bool rush) {
   const Vec3 h = e.HeroPosition();
   const F dx = F(p.dest.x) - F(h.x), dy = F(p.dest.y) - F(h.y), dz = F(p.dest.z) - F(h.z);
   const F az = Abs(dz), ax = Abs(dx);
@@ -506,7 +509,8 @@ void Arrive(WebRushProc& p, F dtArg, E& e) {
     const F tis = e.TimeInState();
     p.arrive = f(MinSS(MaxSS(tis + t, F(0.0f)), dur));
   }
-  Vf20(p, dtArg, e);
+  if (rush) Rate(p, dtArg, e);  // HeroStateWebRushToMelee vf20 0x128fd80
+  else Vf20(p, dtArg, e);
 }
 
 // 0x12912e0: the 12 initial side sweeps along the flight, once.
@@ -544,7 +548,7 @@ void Sweeps(WebRushProc& p, E& e) {
 }
 
 // HeroStateWebRushToMelee vf11 0x128f2f0.
-void RushOnEnter(WebRushProc& p, const WebRushData& d, E& e) {
+void RushOnEnter(WebRushProc& p, const WebRushData& d, E& e, bool rush) {
   e.StateOnEnter();
   p.move = At<uint32_t>(d.bytes, 0x2b);
   p.target = At<uint64_t>(d.bytes, 0x23);
@@ -611,7 +615,7 @@ void RushOnEnter(WebRushProc& p, const WebRushData& d, E& e) {
   Track(p, 0.0f, e);
   Steer(p, 0.0f, e);
   Plan(p, e);
-  Arrive(p, 0.0f, e);
+  Arrive(p, 0.0f, e, rush);
   if (mv) e.MeleeMoveStart(p.move);
 }
 
@@ -722,6 +726,402 @@ void RushBatchB(WebRushProc& p, F dt, E& e) {
   }
 }
 
+// The flight-time quadratic the rush code inlines: the time t >= 0 at which (a t^2 + b t + c) reaches 0, the smaller
+// root when both are not negative, else the larger; FLT_MAX without a root. NaN coefficients take the zero branches
+// (vucomiss; jne).
+F Solve(F a, F b, F c) {
+  const F kMax = Bits(0x7f7fffff);
+  F rA, rB;
+  if (!(a < F(0.0f) || a > F(0.0f))) {
+    if (!(b < F(0.0f) || b > F(0.0f))) return kMax;
+    rB = (F(-1.0f) / b) * c;
+    rA = rB;
+  } else {
+    const F disc = b * b - (a * F(4.0f)) * c;
+    if (!(disc >= F(0.0f))) return kMax;
+    if (!(disc < F(0.0f) || disc > F(0.0f))) {
+      rB = (b * F(-0.5f)) / a;
+      rA = rB;
+    } else {
+      const F sq = Sqrt(MaxSS(disc, F(0.0f)));
+      const F q = !(b >= F(0.0f)) ? (b - sq) * F(-0.5f) : b * F(-0.5f) - sq * F(0.5f);
+      rA = q / a;
+      rB = c / q;
+    }
+  }
+  return (rA >= F(0.0f) && rB >= F(0.0f)) ? MinSS(rB, rA) : MaxSS(rB, rA);
+}
+
+// 0x1291670: once the 12 side sweeps are back, the widest free band of them sets the vault: the lift the hero
+// climbs (+0x170 the climb's end, +0x174 the descent's start, +0x17c / +0x180 the two accelerations, +0x178 the
+// climb speed).
+void SideResults(WebRushProc& p, E& e) {
+  if (!(p.flags0 & 0x40) || (p.flags0 & 0x80)) return;
+  p.flags0 |= 0x80;
+  int32_t gapStart = 0, gapEnd = 12, bestStart = -1, bestEnd = -1;
+  bool prevHit = true;
+  for (int32_t i = 0; i < 12; ++i) {
+    WebRushSweep& w = p.sweeps[i];
+    uint8_t* sb = reinterpret_cast<uint8_t*>(&w);
+    if (const uint8_t* r = e.CollResult(&w.fwd); r && At<uint16_t>(r, 0xa) > 0) {
+      sb[0x30] = 1;
+      Put<Vec3>(sb, 0x18, e.CollHitPosition(r));
+    }
+    if (const uint8_t* r = e.CollResult(&w.back); r && At<uint16_t>(r, 0xa) > 0) {
+      sb[0x31] = 1;
+      Put<Vec3>(sb, 0x24, e.CollHitPosition(r));
+    }
+    bool check;
+    if (!sb[0x30] && !sb[0x31]) {
+      if (prevHit) gapStart = i;
+      gapEnd = i;
+      prevHit = false;
+      check = true;
+    } else {
+      prevHit = true;
+      check = i == 11;
+    }
+    if (check && !(bestStart >= 0 && gapEnd - gapStart < bestEnd - bestStart)) {
+      bestStart = gapStart;
+      bestEnd = gapEnd;
+    }
+  }
+  const Vec3 h = e.HeroPosition();
+  const F dx = F(p.dest.x) - F(h.x), dy = F(p.dest.y) - F(h.y), dz = F(p.dest.z) - F(h.z);
+  const F ax = Abs(dx), az = Abs(dz);
+  const F m4 = MaxSS(ax, az);
+  const F k4 = F(1.0f) / m4;
+  const F Z4 = k4 * dz, X4 = k4 * dx;
+  const F hs = Sqrt(Z4 * Z4 + X4 * X4);
+  const F hd = F(0.0f) < m4 ? hs * m4 : F(0.0f);
+  const F m3 = MaxSS(MaxSS(Abs(dy), az), ax);
+  const F k3 = F(1.0f) / m3;
+  const F X3 = k3 * dx, Y3 = k3 * dy, Z3 = k3 * dz;
+  const F s3 = Sqrt((Y3 * Y3 + X3 * X3) + Z3 * Z3);
+  const F dist = F(0.0f) < m3 ? s3 * m3 : F(0.0f);
+  const F v = kRushVf21;
+  const F h13 = v + F(1.5f);
+  const F lift = Lift(dx, dy, dz);
+  const F k12 = Bits(0x3daaaaab);  // 1/12
+  const F lowH = (F(float(bestStart)) * h13) * k12;
+  const F lo5 = MinSS(lift, v);
+  const F highH = bestEnd == 12 ? F(1e30f) : (F(float(bestEnd)) * h13) * k12;
+  const F lift14 = MaxSS(MinSS(MaxSS(highH - F(1.5f), lowH), lo5), MinSS(lowH + F(0.2f), highH));
+  F lo = 0.4f, hi = 0.4f;
+  for (int32_t k = 0; k < bestStart; ++k) {
+    const uint8_t* sb = reinterpret_cast<const uint8_t*>(&p.sweeps[k]);
+    const F n = F(float(k + 1));
+    if (sb[0x30]) {
+      const F qx = F(At<float>(sb, 0x18)) - F(h.x), qz = F(At<float>(sb, 0x20)) - F(h.z);
+      const F m = MaxSS(Abs(qz), Abs(qx));
+      const F kk = F(1.0f) / m;
+      const F Z = qz * kk, X = qx * kk;
+      const F s = Sqrt(Z * Z + X * X);
+      const F d = F(0.0f) < m ? s * m : F(0.0f);
+      const F fr = MinSS(MaxSS(d / hd, F(0.0f)), F(1.0f));
+      if (!(fr >= F(0.4f))) lo = MinSS(MaxSS((fr * lift14) / ((n * k12) * h13), F(0.0f)), lo);
+    }
+    if (sb[0x31]) {
+      const F qx = F(At<float>(sb, 0x24)) - F(h.x), qz = F(At<float>(sb, 0x2c)) - F(h.z);
+      const F m = MaxSS(Abs(qx), Abs(qz));
+      const F kk = F(1.0f) / m;
+      const F Z = qz * kk, X = qx * kk;
+      const F s = Sqrt(Z * Z + X * X);
+      const F d = F(0.0f) < m ? s * m : F(0.0f);
+      const F fr = MinSS(MaxSS(d / hd, F(0.0f)), F(1.0f));
+      if (fr > F(0.4f)) hi = MaxSS(MinSS(MaxSS(F(1.0f) - ((F(1.0f) - fr) * lift14) / ((n * k12) * h13), hi), F(1.0f)), hi);
+    }
+  }
+  const F vx = p.vel.x, vy = p.vel.y, vz = p.vel.z;
+  const F a = F(0.5f) * F(p.rise);
+  const F mv = MaxSS(MaxSS(Abs(vz), Abs(vy)), Abs(vx));
+  const F kv = F(1.0f) / mv;
+  const F X = vx * kv, Y = vy * kv, Z = vz * kv;
+  const F sv = Sqrt((Y * Y + X * X) + Z * Z);
+  const F b = F(0.0f) < mv ? sv * mv : F(0.0f);
+  const F t1 = Solve(a, b, Neg(lo * dist));
+  const F t2 = Solve(a, b, Neg(hi * dist));
+  const F f170 = MaxSS(t1, F(0.1f));
+  p.f174 = f(MaxSS(f170, t2));
+  p.f170 = f(f170);
+  const F tis = e.TimeInState();
+  const F f188 = p.f184[1];
+  const F rem = MaxSS(f170 - tis, F(0.0f));
+  const F rem2 = F(p.duration) - F(p.f174);
+  const F up = MaxSS(lift14 - f188, F(0.0f));
+  const F top = f188 + up;
+  const F a1 = rem > F(1e-4f) ? (up * F(-2.0f)) / (rem * rem) : F(0.0f);
+  p.f17c = f(a1);
+  p.f180 = f(rem2 > F(1e-4f) ? (top * F(-2.0f)) / (rem2 * rem2) : F(0.0f));
+  p.f178 = f(Neg(a1 * rem));
+}
+
+// 0x1291e60: the remaining flight time from the speed, the acceleration and the distance left; a new arrival
+// (duration, descent, vertical acceleration capped at 400) when it changed, then the arrival time 0x12943b0.
+void Replan(WebRushProc& p, F dt, E& e, bool rush) {
+  const Vec3 h = e.HeroPosition();
+  const F vx = p.vel.x, vy = p.vel.y, vz = p.vel.z;
+  const F a = F(p.rise) * F(0.5f);
+  const F mv = MaxSS(MaxSS(Abs(vz), Abs(vy)), Abs(vx));
+  const F kv = F(1.0f) / mv;
+  const F X = vx * kv, Y = vy * kv, Z = vz * kv;
+  const F sv = Sqrt((Y * Y + X * X) + Z * Z);
+  const F b = F(0.0f) < mv ? sv * mv : F(0.0f);
+  const F dy = F(p.dest.y) - F(p.heroPrev.y), dx = F(p.dest.x) - F(p.heroPrev.x), dz = F(p.dest.z) - F(p.heroPrev.z);
+  const F m = MaxSS(MaxSS(Abs(dz), Abs(dy)), Abs(dx));
+  const F k = F(1.0f) / m;
+  const F Y2 = k * dy, Z2 = k * dz, X2 = k * dx;
+  const F s2 = Sqrt((Y2 * Y2 + X2 * X2) + Z2 * Z2);
+  const F dist = F(0.0f) < m ? s2 * m : F(0.0f);
+  const F t = Solve(a, b, Neg(dist));
+  const F tis = e.TimeInState();
+  const F q4 = p.f174;
+  const F left = q4 - tis;
+  bool plan = false;
+  if (left > F(0.0f)) {
+    if (t > F(0.0f)) {
+      const F x3 = left - F(e.G99e8088());
+      const F x2 = t - (F(p.duration) - q4);
+      if (x3 >= x2) plan = true;
+    }
+    if (!plan) {
+      if (!(tis >= F(p.f170))) return;
+      if (!(p.flags1 & 2)) return;
+    }
+  }
+  if (!plan && t > F(0.0f)) plan = true;
+  if (plan && !(t >= F(5.0f))) {
+    const F tis2 = e.TimeInState();
+    F dyh = F(p.heroPrev.y) - F(h.y);
+    p.duration = f(tis2 + t);
+    const F g = e.FrameRate();
+    const F lim = e.G99e808c();
+    const F step = MaxSS(MaxSS(F(1.0f) / g, dt), t);
+    if (Abs(dyh / step) > lim) dyh = (F(0.0f) <= dyh ? step : Neg(step)) * lim;
+    F q = MinSS(F(p.f174), tis);
+    p.f174 = f(q);
+    if (!(p.flags1 & 2) || (p.flags1 & 8)) {
+      q = MaxSS(F(p.duration) - F(0.033f), q);
+      p.f174 = f(q);
+    }
+    p.f170 = f(MinSS(F(p.f170), q));
+    const F e1 = dyh - step * F(p.f178);
+    p.f180 = f(MinSS(MaxSS((e1 + e1) / (step * step), F(-400.0f)), F(400.0f)));
+    Arrive(p, dt, e, rush);
+    return;
+  }
+  if (Abs(t) > F(1e-4f)) return;
+  p.duration = f(MinSS(F(p.duration), e.TimeInState()));
+  Arrive(p, dt, e, rush);
+}
+
+// 0x1293170: the rush's motion: the speed ramp, the vault's vertical speed, the step clipped to the destination,
+// the landing, the target platform's drift, MoverStandard_Move.
+void Move(WebRushProc& p, F dt, E& e) {
+  uint8_t* mv = e.Mover();
+  const F tis = e.TimeInState();
+  if (tis >= F(p.f174)) Or32(mv, 0x77c, 0x10000000);
+  if (tis > F(p.speed)) p.rise = 0.0f;
+  if (tis > F(p.duration) && (p.flags0 & 0x10)) p.f17c = 0.0f, p.f180 = 0.0f;
+  const F vy = p.vel.y, vz = p.vel.z, vx = p.vel.x;
+  const F up0 = vy + F(p.f178);
+  const F m = MaxSS(MaxSS(Abs(vz), Abs(vy)), Abs(vx));
+  const F k = F(1.0f) / m;
+  const F Y = vy * k, Z = vz * k, X = vx * k;
+  const F s = Sqrt((Y * Y + X * X) + Z * Z);
+  const F sp = F(0.0f) < m ? s * m : F(0.0f);
+  const F ns = sp + dt * F(p.rise);
+  const F q = (vy * vy + vx * vx) + vz * vz;
+  const F r = ns / Sqrt(q);
+  const bool small = q < F(1e-15f);
+  const F nvy = small ? F(0.0f) : vy * r, nvz = small ? F(0.0f) : vz * r, nvx = small ? ns : vx * r;
+  p.vel = {f(nvx), f(nvy), f(nvz)};
+  F up;
+  if (!(tis >= F(p.f170))) {
+    up = dt * F(p.f17c) + F(p.f178);
+    p.f178 = f(up);
+  } else if (tis >= F(p.f174)) {
+    up = dt * F(p.f180) + F(p.f178);
+    p.flags0 |= 0x10;
+    p.f178 = f(up);
+  } else {
+    p.f178 = 0.0f;
+    up = 0.0f;
+  }
+  const F hx = (vx + nvx) * F(0.5f), hz = (vz + nvz) * F(0.5f);
+  const F hy = ((up + nvy) + up0) * F(0.5f);
+  Vec3 d{f(hx * dt), f(hy * dt), f(hz * dt)};
+  Vec3 face{0.0f, 0.0f, 0.0f};
+  const F mf = MaxSS(MaxSS(Abs(hz), F(0.0f)), Abs(hx));
+  if (mf > F(0.0f)) {
+    const F kf = F(1.0f) / mf;
+    const F Zf = kf * hz, Xf = kf * hx;
+    const F sf2 = Sqrt(Zf * Zf + Xf * Xf);
+    const F rf = F(1.0f) / sf2;
+    face.x = f(rf * Xf), face.z = f(rf * Zf);
+  } else {
+    face.x = f(hx), face.z = f(hz);
+  }
+  bool clipped = false;
+  const Vec3 h = e.HeroPosition();
+  const F rz = F(p.dest.z) - F(h.z), rx = F(p.dest.x) - F(h.x);
+  const F mr = MaxSS(MaxSS(Abs(rz), F(0.0f)), Abs(rx));
+  F rem = 0.0f;
+  if (mr > F(0.0f)) {
+    const F kr = F(1.0f) / mr;
+    const F Xr = kr * rx, Zr = kr * rz;
+    rem = Sqrt(Zr * Zr + Xr * Xr) * mr;
+  }
+  const F sx = d.x, sz = d.z;
+  const F ms = MaxSS(Abs(sz), Abs(sx));
+  const F ks = F(1.0f) / ms;
+  const F Xs = ks * sx, Zs = sz * ks;
+  const F ss = Sqrt(Zs * Zs + Xs * Xs);
+  const F step = F(0.0f) < ms ? ss * ms : F(0.0f);
+  if (step >= rem) {
+    if (!(rx < F(0.0f) || rx > F(0.0f)) && !(rz < F(0.0f) || rz > F(0.0f))) {
+      d.x = 0.0f, d.z = 0.0f;
+    } else {
+      const F qq = rz * rz + rx * rx;
+      const F rr = rem / Sqrt(qq);
+      const bool sm = qq < F(1e-15f);
+      d.x = f(sm ? rem : rr * rx);
+      d.z = f(sm ? F(0.0f) : rr * rz);
+    }
+    clipped = true;
+  }
+  if (tis >= F(p.f174)) {
+    const Vec3 h2 = e.HeroPosition();
+    F dyv = d.y;
+    const F rise = F(p.dest.y) - F(h2.y);
+    bool hit = false, low = false;
+    if (!(rise >= F(0.0f))) low = true;
+    else if (dyv >= rise) dyv = MinSS(rise, F(0.0f)), hit = true;
+    else if (!(rise > F(0.0f))) low = true;
+    if (low && !(dyv > rise)) dyv = MaxSS(rise, F(0.0f)), hit = true;
+    if (hit) {
+      d.y = f(dyv);
+      p.f178 = 0.0f;
+      if (clipped) p.flags0 |= 4;
+    }
+  }
+  p.f184[0] = f(F(d.x) + F(p.f184[0]));
+  p.f184[1] = f(F(d.y) + F(p.f184[1]));
+  p.f184[2] = f(F(d.z) + F(p.f184[2]));
+  uint8_t* plat = e.Handle(p.platform);
+  if (e.MoverPlatform() != plat) {
+    const Vec3 o = e.MoverVf78();
+    const Vec3 rp = plat ? e.PlatformPointVf68(plat, p.dest) : Vec3{0.0f, 0.0f, 0.0f};
+    const F ex = F(rp.x) - F(o.x), ey = F(rp.y) - F(o.y), ez = F(rp.z) - F(o.z);
+    const F w = MinSS(MaxSS(F(e.TimeInState()) * F(4.0f), F(0.0f)), F(1.0f));
+    d.x = f((w * ex) * dt + F(d.x));
+    d.y = f((w * ey) * dt + F(d.y));
+    d.z = f((ez * w) * dt + F(d.z));
+  }
+  e.MoverMove(d, face);
+}
+
+// 0x12939e0: the hit's warning to the target (the hero's TargetSpaceChecker and [cache+0xf0]): flags1 bit 4 the
+// target is out of the follow move's sync reach, bit 3 out of its far reach (not for an air follow move).
+void Telegraph(WebRushProc& p, E& e) {
+  const uint64_t t = e.ResolveHandle(p.target);
+  const uint8_t* anc = t ? e.ActorComp(t, kCompAnchor) : nullptr;
+  p.flags1 &= 0xe7;
+  bool far8 = true, soon = false;
+  const uint32_t follow = e.FollowMove(p.move);
+  if (e.MoveExists(follow)) {
+    if (e.MoveWamData(follow, kTypeAir)) far8 = false;
+    else if (const uint8_t* w = e.MoveWamData(follow, kTypeSynced)) far8 = w[0x28] == 0;
+  }
+  const uint8_t* hc = e.HeroComp(kCompSpace);
+  if (!hc || !anc || !(((At<uint32_t>(anc, 0x10c) >> 13) | (At<uint32_t>(anc, 0x108) >> 13)) & 1)) {
+    e.F0Clear();
+    return;
+  }
+  if (const uint8_t* en = e.SpaceEntry(hc, e.IdOfHandle(p.target))) {
+    const F lim = (e.MoveExists(p.move) && ((e.MoveFlags(p.move) >> 12) & 1)) ? F(0.2f) : F(1.0f);
+    const F tis = e.TimeInState();
+    const F left = F(p.duration) - tis;
+    const F sd = F(p.syncDist) - F(0.5f);
+    const uint8_t b4 = sd > F(At<float>(en, 0)) ? 1 : 0;
+    const uint8_t b3 = (far8 && sd > F(At<float>(en, 0x20))) ? 8 : 0;
+    p.flags1 = uint8_t((((p.flags1 & 0xf7) | b3) & 0xef) | (b4 << 4));
+    soon = lim >= left;
+  }
+  e.SpaceMark(hc, e.IdOfHandle(p.target));
+  if (!soon || !(p.flags1 & 0x18)) {
+    e.F0Clear();
+    return;
+  }
+  e.F0Begin();
+  if (!e.ResolveHandle(p.target)) return;
+  const Vec3 h = e.HeroPosition();
+  const F ax = p.aim.x, az = p.aim.z;
+  F dz = az - F(h.z), dx = ax - F(h.x);
+  const F m = MaxSS(MaxSS(Abs(dz), F(0.0f)), Abs(dx));
+  if (m > F(0.0f)) {
+    const F k = F(1.0f) / m;
+    const F Z = dz * k, X = dx * k;
+    const F s = Sqrt(Z * Z + X * X);
+    const F r = F(1.0f) / s;
+    dx = r * X, dz = r * Z;
+  }
+  e.F0Point({f(ax - dx * F(0.1f)), f(F(p.aim.y) - F(0.0f) * F(0.1f)), f(az - dz * F(0.1f))});
+}
+
+// HeroStateWebRushToMelee batch A 0x128fee0 per instance (rush: the instance's vf20 is the rush's 0x128fd80, else
+// TSF's 0x13c3960, which reaches it through its DriverUpdate).
+void RushBatchA(WebRushProc& p, F dt, E& e, bool rush) {
+  SideResults(p, e);
+  if (p.flags1 & 1) {
+    const uint8_t* a = e.CollResult(&p.descentA);
+    const uint8_t* b = e.CollResult(&p.descentB);
+    p.flags1 = uint8_t((p.flags1 & 0xf9) | (a ? 0 : 2) | (b ? 0 : 4));
+  }
+  Steer(p, dt, e);
+  Replan(p, dt, e, rush);
+  Move(p, dt, e);
+  Telegraph(p, e);
+}
+
+// HeroStateWebRushToMeleeLocal vf19 0x1295220 (the batch's first run): the rush camera, the rumble, the focus.
+void RushLocalVf19(WebRushLocal& l, E& e) {
+  e.RushCamera();
+  if (e.ResolveHandle(l.target) && e.MoveExists(l.move)) {
+    const uint32_t a = e.MoveDef34(l.move);
+    e.Rumble300Start(a, e.IdOfHandle(l.target));
+  }
+  if (!e.G99e8080()) return;
+  if (e.Cache110Obj()) e.Cache110ObjTarget(e.IdOfHandle(l.target));
+  const uint8_t* c = Config(*e.Processor(), e);
+  if (c[0x30]) e.Cache250Start(c + 0x38);
+}
+
+// HeroStateWebRushToMeleeLocal vf21 0x1295420: the camera's field of view over the flight.
+void RushLocalVf21(WebRushLocal&, E& e) {
+  if (!e.G99e8080() || !e.CameraFovActive()) return;
+  const WebRushProc& p = *e.Processor();
+  const uint8_t* c = Config(p, e);
+  F span = At<float>(c, 0x2c);
+  const F a0 = At<float>(c, 0x20), a1 = At<float>(c, 0x24), a2 = At<float>(c, 0x28);
+  if (!(span > F(0.0f))) span = p.duration;
+  const F tis = e.TimeInState();
+  const F den = span + F(1e-4f);
+  F w = 0.0f;
+  if (Abs(den) > F(1e-4f)) w = MinSS(MaxSS(tis / den, F(0.0f)), F(1.0f));
+  else if (tis >= F(0.0f)) w = F(0.0f) < tis ? F(1.0f) : F(0.5f);
+  e.CameraFov(f((((a2 - a1) * w + a1) - a0) * w + a0));
+}
+
+// HeroStateWebRushToMeleeLocal vf20 0x1295390 (CheckTransitions' first call): kJump pressed or held -> +0x14c.
+void RushLocalVf20(WebRushLocal& l, E& e) {
+  e.Processor();
+  e.TimeInState();
+  const bool pr = e.ButtonPressed(kJump, 0.2f);
+  const bool hd = e.ButtonHeld(kJump, 0.0f, -1.0f, false, false);
+  if (pr || hd) l.f14c |= 1;
+}
+
 bool Runs(E& e) {
   const uint8_t b = e.BaseFlags25();
   return !(b & 2) && (b & 1);
@@ -730,7 +1130,7 @@ bool Runs(E& e) {
 }  // namespace
 
 void TsfOnEnter(WebRushProc& p, const WebRushData& d, E& e) {
-  RushOnEnter(p, d, e);
+  RushOnEnter(p, d, e, false);
   uint8_t* m = e.HeroEvent(kTraversalStart);
   Event(m, p.target);
   if (e.Cache1a0()) {
@@ -770,8 +1170,9 @@ void TsflOnEnter(WebRushLocal& l, const WebRushData& d, E& e) {
   if (const uint64_t t = e.ResolveHandle(l.target)) e.LockTarget(t);
 }
 
-bool TsflCheckTransitions(WebRushLocal& l, E& e) {
-  // vf20 0x13c3d80 is empty.
+namespace {
+bool LocalCheck(WebRushLocal& l, E& e, bool rush) {
+  if (rush) RushLocalVf20(l, e);  // TSF's vf20 0x13c3d80 is empty
   const WebRushProc& p = *e.Processor();
   if (e.TmVf6f8(0x85a6f299, 0)) return true;
   if (e.TmVf700()) return true;
@@ -886,10 +1287,17 @@ bool TsflCheckTransitions(WebRushLocal& l, E& e) {
   if (!up && e.TmVfB0()) return true;
   return e.TmVf68();
 }
+}  // namespace
 
-void TsflOnExit(WebRushLocal&, E& e) {
+bool TsflCheckTransitions(WebRushLocal& l, E& e) { return LocalCheck(l, e, false); }
+
+void TsflOnExit(WebRushLocal& l, E& e) {
   e.DilationEnd();
   e.CameraExit();
+  RushLocalOnExit(l, e);
+}
+
+void RushLocalOnExit(WebRushLocal&, E& e) {
   e.LocalOnExit();
   e.Unlock();
   if (uint8_t* c = e.HeroCompMut(kCompHero254)) c[0x254] = 1;
@@ -903,6 +1311,28 @@ void TsflOnExit(WebRushLocal&, E& e) {
 void TsflBatch(WebRushLocal&, float dt, E& e) {
   if (!Runs(e)) return;
   e.DriverUpdate(kTraversalStrikeFlightLocal, f(F(dt) * F(e.TimeScale())));
+}
+
+void RushEnter(WebRushProc& p, const WebRushData& d, E& e) { RushOnEnter(p, d, e, true); }
+void RushExit(WebRushProc& p, E& e) { RushOnExit(p, e); }
+void RushBatchAOne(WebRushProc& p, float dt, E& e, bool tsf) {
+  if (!Runs(e)) return;
+  RushBatchA(p, F(dt) * F(e.TimeScale()), e, !tsf);
+}
+void RushBatchBOne(WebRushProc& p, float dt, E& e) {
+  if (!Runs(e)) return;
+  RushBatchB(p, F(dt) * F(e.TimeScale()), e);
+}
+bool RushLocalCheckTransitions(WebRushLocal& l, E& e) { return LocalCheck(l, e, true); }
+void RushLocalBatch(WebRushLocal& l, float dt, E& e) {
+  if (!Runs(e)) return;
+  const F sdt = F(dt) * F(e.TimeScale());
+  if (!l.entered) {
+    RushLocalVf19(l, e);
+    l.entered = 1;
+  }
+  RushLocalVf21(l, e);
+  e.DriverUpdate(kWebRushToMeleeLocal, f(sdt));
 }
 
 }  // namespace msm2::state

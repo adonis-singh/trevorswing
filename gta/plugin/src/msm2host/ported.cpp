@@ -340,7 +340,7 @@ public:
           ledgeGrabTun_(loadLedgeGrabTuning(ledgeGrabPath)),
           beam_(beamPath, *ledges_, anim, rng_),
           charge_(chargePath),
-          webs_(tun_->cfg, weblinePath, *ledges_, rng_),
+          webs_(tun_->cfg, weblinePath, ropeEntities_, rng_),
           sling_(zip_.slingshotConfig(), anim) {
         loadHeroMover(heroMoverPath, heroMover_);
         airTun_->setDodgeConfig(anim.heroDodgeConfig());
@@ -356,6 +356,7 @@ public:
         hitTun_ = loadHitReactTuning(tuningDir + "hitreact.tshr");
         swingEngine_.o = this;
         kickWebWorld_.o = this;
+        ropeEntities_.o = this;
         webStrikeHooks_.o = this;
         stateLines_.o = this;
         mountHost_.o = this;
@@ -1919,7 +1920,10 @@ private:
             bool VaultIntro(const st::WamAttack&) override { return unhosted("HeroStateMeleeVaultIntro"); }
             bool Pivot(const st::WamAttack&) override { return unhosted("HeroStateMeleeParkourPivot"); }
             bool WebLineFire(const st::WamAttack&) override { return unhosted("HeroStateWebLineFire"); }
-            bool WebStrikeIntro(const st::WamAttack&) override { return unhosted("HeroStateWebRushToMelee"); }
+            bool WebStrikeIntro(const st::WamAttack& q) override {  // +0x198 0x110a0c0: only the line fire's move
+                if (o.move_ != Move::WebStrike) return unhosted("HeroStateWebRushToMelee outside HeroStateWebLineFire");
+                return o.webStrike_.rushTransition(q);
+            }
             bool SymbioteStrike(const st::WamAttack&) override { return unhosted("HeroStateSymbioteStrike"); }
             bool JumpMelee(const st::WamAttack&) override { return unhosted("HeroStateJumpMelee"); }
             // CombatLocationCalls (0xfb9650).
@@ -4133,7 +4137,7 @@ private:
     // (vf13 0x1256430, which clears targeting +0x1503e) for the state it requested.
     void kickFrame() {
         kickNext_ = KickNext::None;
-        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = groundMeleeReq_ = false;
+        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = groundMeleeReq_ = groundWebStrikeReq_ = false;
         groundWall_ = GroundWall::None;
         downNext_ = DownNext::None;
         hostMover_.actor = xf_;
@@ -4448,7 +4452,7 @@ private:
     // state.
     void syncedFrame() {
         kickNext_ = KickNext::None;
-        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = groundMeleeReq_ = false;
+        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = groundMeleeReq_ = groundWebStrikeReq_ = false;
         groundWall_ = GroundWall::None;
         downNext_ = DownNext::None;
         hostMover_.actor = xf_;
@@ -4492,7 +4496,7 @@ private:
     // CheckTransitions, then the batches; a transition leaves through the state's OnExit pair.
     void dodgeWallFrame() {
         dodgeNext_ = DodgeNext::None;
-        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = groundMeleeReq_ = false;
+        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = groundMeleeReq_ = groundWebStrikeReq_ = false;
         groundWall_ = GroundWall::None;
         downNext_ = DownNext::None;
         hostMover_.actor = xf_;
@@ -5864,6 +5868,11 @@ private:
             o->groundMeleeReq_ = true;
             return true;
         }
+        bool webLineFire() override {
+            if (!o->webStrike_.transition(o->webStrikeFrameIn())) return false;
+            o->groundWebStrikeReq_ = true;
+            return true;
+        }
         // HTM 0x11396f0 before the next ground state's OnEnter: the camera target and the DropoffHunter's override.
         void stateChange() override {
             o->camTarget_.stateChange();
@@ -6163,7 +6172,7 @@ private:
     }
 
     void groundFrame() {
-        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = groundMeleeReq_ = false;
+        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = groundMeleeReq_ = groundWebStrikeReq_ = false;
         groundWall_ = GroundWall::None;
         downNext_ = DownNext::None;
         hostMover_.actor = xf_;
@@ -6206,6 +6215,11 @@ private:
         }
         if (dodgeWallReq_) {
             dodgeWallEnter();
+            return;
+        }
+        if (groundWebStrikeReq_) {
+            groundWebStrikeReq_ = false;
+            webStrikeEnter();
             return;
         }
         if (groundMeleeReq_) {
@@ -6613,6 +6627,7 @@ private:
     GroundHostImpl groundHost_;
     bool groundFallReq_ = false;
     bool groundMeleeReq_ = false;  // a ground state's TM +0x170 took a WAM move (meleeReq_)
+    bool groundWebStrikeReq_ = false;  // a ground state's TM +0x260 requested HeroStateWebLineFire (HostWebStrike)
     Vec3 groundFallVel_{};
     st::FallRequest groundFall_{};
     bool jumpState_ = false;  // the air driver is the hero state at this frame's batch (batchFrame)
@@ -6893,6 +6908,23 @@ private:
     VaultDismountReq vaultDismountReq_{};  // SprintMountToVault's request
     HostBeam beam_;
     HostCharge charge_;
+    // The web ropes' far-end entities: HostWam's actors (a strike line's ped) as MSM2's object records (the actor's
+    // matrix, the bounds centre above its feet, type byte 0), else the ledge world's LedgePaths (handle = index + 1).
+    struct RopeEntities final : msm2::ledge::RefLookup {
+        Ported* o = nullptr;
+        msm2::ledge::CurveXform x{};
+        const msm2::ledge::CurveXform* resolve(uint64_t h, Vec3* joint) override {
+            if (const uint64_t a = o->wam_->actorOf(uint32_t(h))) {
+                x = {};
+                x.m = o->wam_->transformOf(a)->m;
+                x.center = {0.0f, o->wam_->boundsCenterHeight(a), 0.0f};
+                x.entity = uint32_t(h);
+                *joint = {0.0f, 0.0f, 0.0f};
+                return &x;
+            }
+            return o->ledges_->resolve(h, joint);
+        }
+    } ropeEntities_;
     WebRopes webs_;
     // The swing kick's hunter rays on the host World (preset 10, the targeting mask) and its lines on webs_.
     struct KickWebWorldImpl final : KickWebWorld {
@@ -6918,6 +6950,7 @@ private:
         void FarEntity(uint32_t h, uint32_t e, const Vec3& p, bool local) override { o->webs_.farEntity(h, e, p, local); }
         void FarJoint(uint32_t h, uint32_t e, uint32_t j) override { o->webs_.farJoint(h, e, j); }
         void Release(uint32_t* h, bool now, bool keep) override { o->webs_.release(h, now, keep); }
+        void TakeDelayed(uint32_t* h0, uint32_t* h1) override { o->webs_.takeDelayed(h0, h1); }
     } kickWebWorld_;
     HostKickWeb kickWeb_{kickWebWorld_};
     // The air web strike (HostWebStrike): HeroStateWebLineFire and HeroStateTraversalStrikeFlight with their lines.

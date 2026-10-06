@@ -142,3 +142,31 @@ gadgets, abilities, the focus bar, docs/menu.md for the controls.
   melee_synced (traversalstrike_ground, the ped knocked down) -> idle; no fatal. The ped got up after (GTA's damage
   rule, not this branch). Side by side with MSM2 dev/gadgets-2 (video 24.9 s): the line fire and the hit line up
   within a few frames.
+
+## 10-06 22:55 - 10-07 00:30 Ground web strike, the flight's real motion, the strike line on the ped
+
+- Port: HeroStateWebRushToMelee (the ground web strike) and TM +0x198 0x110a0c0 TransitionWebRushToMelee: batch A
+  0x128fee0 (the side sweeps' vault 0x1291670, Steer, the replan 0x1291e60, the motion 0x1293170 with
+  MoverStandard_Move, the target's warning 0x12939e0), batch B 0x1290030, Local CheckTransitions with vf20 0x1295390
+  (kJump), OnExit 0x1294810, batch 0x12955c0 (vf19 / vf21 camera). state_traversal_strike_oracle (15 entries) 1M cases
+  0 mismatches, mutants 16/17 (the band-edge one is equivalent); state_traversal_strike_tm_oracle 300k 0 mismatches.
+  Found by it: Steer's 1/15 and pi/6 were 6-digit literals a few ulps off (TSF only steered with dt 0 before).
+- DriverUpdate 0x29ba030(this, cls, idx, dt) runs batch idx of the parent class ([ClassInfo +0x80]) on the
+  instance: TSF's batch A runs the rush's batch A (its motion), TSF's Local batch the rush Local's (dev/gadgets-2: the
+  rush Local's vf21 runs every TSF frame). The host's flight STAND-IN (plan-speed motion) is gone: the flight moves
+  with 0x1293170, the oracle runs the rush batch A on a TSF instance too.
+- The strike line went sideways (user): the host gave the ped's object +0x40 as a world point, which LocationPoint
+  takes through the matrix (twice the position), and the hero's ropes could not resolve a HostWam ped handle. Now
+  +0x40 is the ped's bounds centre in its frame (0.88 m standing, 0.22 m down) and the ropes resolve HostWam actors:
+  the far end sits on the ped's body and follows it (session line4: far end within 0.4 m of the ped's centre while it
+  stands and falls). The line fire's manager removal (0x29bd730 -> vf3 0x1031fd0) now stops its lines as in MSM2
+  (they are released at the flight's start).
+- Ground: the idle / run / roll states' TM +0x260 reach HostWebStrike. With Peter's graph the ground query also
+  returns WebStrikeIntro, so the Local takes TM +0x4f0 (the TSF) on flat ground too; HeroStateWebRushToMelee is the
+  path when that query fails (hosted, not reached in GTA yet). Sessions rush1 (air + ground): line fire -> flight ->
+  melee_synced on the ped, no fatal.
+- Camera: the jump in the strike videos is the follow camera chasing the hero at ~0.5 m per frame (no cut in the
+  logged camera, no capture gap); MSM2 runs its strike cameras there ("Web Strike", "Traversal Strike", "Web Rush
+  Fly"), which the host does not run yet.
+- Videos (Mac ~/Desktop/trevorswing-videos/gadgets/): gta_air_webstrike.mp4, sbs_air_webstrike.mp4 (+ sheet),
+  gta_ground_webstrike.mp4 (+ sheet).

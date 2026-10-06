@@ -130,6 +130,10 @@ int HostWam::pedOf(uint32_t handle) const {
     return a ? a->ped : 0;
 }
 const wt::Transform* HostWam::transformOf(uint64_t a) const { return reinterpret_cast<const Actor*>(a)->xf; }
+float HostWam::boundsCenterHeight(uint64_t a) const {
+    const Actor& x = *reinterpret_cast<const Actor*>(a);
+    return x.ped && x.info.ragdoll && !x.info.inAir ? kPedBoundsDown : kPedBoundsStanding;
+}
 const uint8_t* HostWam::wamTargetOf(uint64_t a) const {
     const Actor& x = *reinterpret_cast<const Actor*>(a);
     return x.ped ? x.wamTarget : nullptr;

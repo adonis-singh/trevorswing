@@ -3,7 +3,10 @@
 // Local OnEnter 0x13c3c00, CheckTransitions 0x1294950, OnExit 0x13c3c10, batch 0x13c3dd0, with the HeroStateWebRushToMelee
 // code they reach (0x128f2f0, 0x128fa30, 0x128fd80, 0x1290440, 0x12904c0, 0x12905e0, 0x1290730, 0x1290a70, 0x1290ca0,
 // 0x12912e0, 0x1292260, 0x1292ae0, 0x1293f30, 0x12943b0, 0x1294780, 0x1294810, 0x12956f0) and the math library running
-// for real next to the port, through the real vtables 0x5466c98 / 0x5466d78; every engine call is a logging stub.
+// for real next to the port, through the real vtables 0x5466c98 / 0x5466d78; and HeroStateWebRushToMelee's own
+// entries through its vtables 0x544ec70 / 0x544ee00: OnEnter 0x128f2f0, OnExit 0x128fa30, batch A 0x128fee0 (0x1291670,
+// 0x1291e60, 0x1293170, 0x12939e0), batch B 0x1290030, Local CheckTransitions 0x1294950 (vf20 0x1295390), Local OnExit
+// 0x1294810, Local batch 0x12955c0 (vf19 0x1295220, vf21 0x1295420); every engine call is a logging stub.
 // Compares the state's bytes, the messages, the objects it writes and the call logs.
 // Usage: state_traversal_strike_oracle <recordings> <test set> [cases]
 #include <cmath>
@@ -49,13 +52,15 @@ enum Call : uint32_t {
   kC1a0B, kC1a0End, kTag, kReq, kClipEv, kGDur, kGTime, kGRate, kFS1, kFS2, kFS3, kFS4, kFS5, kHandle, kHPoint,
   kSPoint, kFdd, kAfa600, kAfa210, kFdde, kOnPl, kPPoint, kPVec, kMVel, kQ1, kQ2, kQ3, kQ4, kSweep, kQ5, kLock,
   kUnlock, kInAllows, kFn108, kPush, kDilEnd, kCamA, kCamB, kCamRel1, kCamRel2, kF9d8, kF9d8b, kC110a, kC110b,
-  kC110c, kC250, kRumble, kFallCtor, kTm,
+  kC110c, kC250, kRumble, kFallCtor, kTm, kCollRes, kHitPos, kFps, kMoverMove, kM351, kMv78, kPv68, kSpEntry,
+  kSpMark, kF0Begin, kF0Point, kC107, kCamC0, kRumbleStart, kC110t, kC250s, kFovAct, kFov, kBtnP, kBtnH,
 };
 
 constexpr int kTargets = 3;
-constexpr uint32_t kCls[8] = {0xc22cdf0, 0xad99bb0, 0xb2173d0, 0xadf08f0, 0xc22b320, 0xb21c650, 0xb215ee0, 0xb6ba0f0};
+constexpr int kSlots = 9;
+constexpr uint32_t kCls[kSlots] = {0xc22cdf0, 0xad99bb0, 0xb2173d0, 0xadf08f0, 0xc22b320, 0xb21c650, 0xb215ee0, 0xb6ba0f0, 0xae97840};
 int compSlot(uint32_t cls) {
-  for (int i = 0; i < 8; i++)
+  for (int i = 0; i < kSlots; i++)
     if (kCls[i] == cls) return i;
   std::fprintf(stderr, "component %x\n", cls);
   std::abort();
@@ -64,18 +69,23 @@ int compSlot(uint32_t cls) {
 struct Ctx {
   std::vector<uint8_t> log[2];
   alignas(16) uint8_t proc[0x490], local[0x150], tm[0x10], cache[0x400], cfg[0x1000], mover[0x800],
-      actor[kTargets + 1][0x100], xf[kTargets + 1][0x80], comps[kTargets + 1][8][0x500], moveRec[8][0x100],
+      actor[kTargets + 1][0x100], xf[kTargets + 1][0x80], comps[kTargets + 1][kSlots][0x500], moveRec[8][0x100],
       m98[8][0x20], m90[0x300], wam[0x40], msgs[8][0x160], imp[0x180], c1f0[0x200], c160[0x100], c108[0x1000],
       c110[0x10], c1a8[0x10], c60[0x10], c300[0x10], cA8[0x10], cF0[0x10], c1a0[0x10], c228[0x10], c2e8[0x10],
       c230[0x10], c250[0x10], entry[0x400], clip[0x10], hobj[0x40], fddRec[0x40], f9d8[0x10], c110obj[0x10],
-      graph[0x10];
+      graph[0x10], hobj2[0x40], collRes[16][0x40], m351[0x100], space[0x40], c68[0x10], c80[0x10], c107[0x200];
   const void* tmVt[0x120] = {};
   const void* wamVt[0x10] = {};
   const void* c60Vt[0x20] = {};
   const void* c300Vt[0x20] = {};
   const void* cA8Vt[0x20] = {};
   const void* hobjVt[0x20] = {};
-  bool hasComp[kTargets + 1][8], xfNull[kTargets + 1], moveOk[8], wamIsA, impOk, entryOk, syncOk, handleOk, fddOk,
+  const void* moverVt[0x20] = {};
+  const void* c108Vt[0x20] = {};
+  bool collOk[16], spaceOk, fovAct, btnP, btnH;
+  float fps;
+  Vec3 mv78;
+  bool hasComp[kTargets + 1][kSlots], xfNull[kTargets + 1], moveOk[8], wamIsA, impOk, entryOk, syncOk, handleOk, fddOk,
       adds, onPl, inAllows, fn108, f9d8Ok, c110Ok, tmRes[16], qr[kTargets + 1];
   int resolve[8];
   uint32_t idOfH, follow, lockH, c1a0b, sweepH;
@@ -121,7 +131,7 @@ int actorIndex(const void* a) {
 // a component block: (actor << 4) | slot
 uint32_t compId(const void* p) {
   for (int a = 0; a <= kTargets; a++)
-    for (int s = 0; s < 8; s++)
+    for (int s = 0; s < kSlots; s++)
       if (p == c.comps[a][s]) return uint32_t(a << 4 | s);
   NEED(false);
   return 0;
@@ -288,9 +298,10 @@ S() bool s_fs5(void* e, uint8_t* out, void* skel, float z, uint32_t key, uint64_
   if (c.syncOk) std::memcpy(out + 0x30, &c.sync, 12);
   return c.syncOk;
 }
-S() void* s_handle(const uint32_t* h) { return val(1, kHandle), val(1, *h), c.handleOk ? (void*)c.hobj : nullptr; }
+uint8_t* handleObj(uint32_t h) { return !c.handleOk ? nullptr : h % 3 == 0 ? c.hobj2 : c.hobj; }
+S() void* s_handle(const uint32_t* h) { return val(1, kHandle), val(1, *h), handleObj(*h); }
 S() float* s_hpoint(void* o, float* out, const float* p, int32_t m1) {
-  NEED(o == c.hobj && m1 == -1), val(1, kHPoint), put_bytes(1, p, 12);
+  NEED((o == c.hobj || o == c.hobj2) && m1 == -1), val(1, kHPoint), put_bytes(1, p, 12);
   out[0] = p[0] + c.hOff.x, out[1] = p[1] + c.hOff.y, out[2] = p[2] + c.hOff.z;
   return out;
 }
@@ -333,6 +344,7 @@ S() void* s_q2(void* a) { val(1, kQ2), val(1, actorIndex(a)); return c.qr[actorI
 S() void s_q3(void*, uint8_t* r) { val(1, kQ3), val(1, uint32_t(r - c.actor[0])); }
 S() void s_q4(void*, void* a) { val(1, kQ4), val(1, actorIndex(a)); }
 static uint32_t gSweep;
+static float gDtOverride = -1;
 S() uint32_t* s_sweep(void* sys, uint32_t* h, void*, const float* a, const float* b, float r, uint8_t two, const char* site) {
   NEED(sys == ld<void*>((const uint8_t*)img() + 0x9f57530) && two == 2);
   val(1, kSweep), put_bytes(1, a, 12), put_bytes(1, b, 12), val(1, bits(r));
@@ -351,7 +363,7 @@ S() void s_push(void* comp, void* t, const float* p) { val(1, kPush), val(1, com
 S() void s_dilEnd(void* o, uint32_t z) { NEED(rva(o) == 0x9f97420 && z == 0), val(1, kDilEnd); }
 S() void s_camA(uint8_t* p, uint8_t one) { NEED(p == c.c108 + 0x3a8 && one == 1), val(1, kCamA); }
 S() void s_camB(uint8_t* p) { NEED(p == c.c108 + 0xfa0), val(1, kCamB); }
-S() void s_camRel1(void* p, uint8_t a, uint8_t b, uint8_t z) { NEED(p == c.c108 && a == 1 && b == 1 && z == 0), val(1, kCamRel1); }
+S() void s_camRel1(void* p, uint8_t a, uint8_t b, uint8_t z) { NEED(p == c.c108), val(1, kCamRel1), val(1, a), val(1, b), val(1, z); }
 S() void s_camRel2(void* p, float m1) { NEED(p == c.c108 && m1 == -1.0f), val(1, kCamRel2); }
 S() void* s_f9d8(void* a) { return NEED(a == c.actor[0]), val(1, kF9d8), c.f9d8Ok ? (void*)c.f9d8 : nullptr; }
 S() void s_f9d8b(void* o) { NEED(o == c.f9d8), val(1, kF9d8b); }
@@ -393,6 +405,39 @@ S() bool s_tm68(void* tm, uint8_t a, uint64_t b, uint64_t d, uint8_t e, int32_t 
   NEED(tm == c.tm && a == 1 && b == 0 && d == 0 && e == 0 && f == -1 && g == 0 && h == 1.0f);
   val(1, kTm), val(1, 0x68u);
   return c.tmRes[9];
+}
+
+S() void* s_collRes(const uint32_t* h) { val(1, kCollRes), val(1, *h); return c.collOk[*h & 15] ? (void*)c.collRes[*h & 15] : nullptr; }
+S() float* s_hitPos(uint8_t* r, uint32_t z) { NEED(z == 0), val(1, kHitPos), val(1, uint32_t((r - c.collRes[0]) / 0x40)); return (float*)(r + 0x20); }
+S() float s_fps(void* o) { return NEED(rva(o) == 0xc0b28b0), val(1, kFps), c.fps; }
+S() void s_moverMove(void* m, const float* d, const float* f, uint64_t z, uint8_t b) {
+  NEED(m == c.mover && z == 0 && b == 0), val(1, kMoverMove), put_bytes(1, d, 12), put_bytes(1, f, 12);
+}
+S() void* s_m351(void* m) { return NEED(m == c.mover), val(1, kM351), (void*)c.m351; }
+S() float* s_mv78(void* m, float* out) { NEED(m == c.mover), val(1, kMv78); out[0] = c.mv78.x, out[1] = c.mv78.y, out[2] = c.mv78.z; return out; }
+S() float* s_pv68(void* o, float* out, const float* p, int32_t m1) {
+  NEED((o == c.hobj || o == c.hobj2) && m1 == -1), val(1, kPv68), val(1, o == c.hobj2 ? 2u : 1u), put_bytes(1, p, 12);
+  out[0] = p[0] - c.hOff.z, out[1] = p[1] + c.hOff.x, out[2] = p[2] + c.hOff.y;
+  return out;
+}
+S() void* s_spEntry(void* hc, uint32_t id, int32_t m1) { NEED(m1 == -1), val(1, kSpEntry), val(1, compId(hc)), val(1, id); return c.spaceOk ? (void*)c.space : nullptr; }
+S() void s_spMark(void* hc, uint32_t id, uint32_t five, int32_t m1) { NEED(five == 5 && m1 == -1), val(1, kSpMark), val(1, compId(hc)), val(1, id); }
+S() void s_f0Begin(void* o, uint8_t one) { NEED(o == c.cF0 && one == 1), val(1, kF0Begin); }
+S() void s_f0Point(void* o, const float* p) { NEED(o == c.cF0), val(1, kF0Point), put_bytes(1, p, 12); }
+S() void* s_c107(void* o) { return NEED(o == c.c80), val(1, kC107), (void*)c.c107; }
+S() void s_camC0(void* o, void*, uint64_t v, const char* name, uint8_t a, uint8_t b) {
+  NEED(o == c.c108 && std::strcmp(name, "Web Rush Fly") == 0 && a == 1 && b == 0), val(1, kCamC0), val(1, v);
+}
+S() void s_rumbleStart(void* o, uint32_t k, uint32_t a, uint32_t id) { NEED(o == c.c300 && k == 0xb), val(1, kRumbleStart), val(1, a), val(1, id); }
+S() void s_c110t(void* o, uint32_t id, float m1) { NEED(o == c.c110obj && m1 == -1.0f), val(1, kC110t), val(1, id); }
+S() void s_c250s(void* o, const uint8_t* p) { NEED(o == c.c250), val(1, kC250s), val(1, uint32_t(p - c.cfg)); }
+S() bool s_fovAct(void* o, uint8_t z) { return NEED(o == c.c108 && z == 0), val(1, kFovAct), c.fovAct; }
+S() void s_fov(void* o, float a, float b, uint8_t one) { NEED(o == c.c110 && one == 1), val(1, kFov), val(1, bits(a)), val(1, bits(b)); }
+S() bool s_btnP(void* o, uint32_t h, float w, uint32_t z, uint8_t b) {
+  return NEED(o == c.c68 && z == 0 && b == 0), val(1, kBtnP), val(1, h), val(1, bits(w)), c.btnP;
+}
+S() bool s_btnH(void* o, uint32_t h, float a, float b, uint8_t x, uint8_t y) {
+  return NEED(o == c.c68), val(1, kBtnH), val(1, h), val(1, bits(a)), val(1, bits(b)), val(1, x), val(1, y), c.btnH;
 }
 
 // ---- the port's engine
@@ -508,7 +553,8 @@ struct Port final : TraversalStrikeEngine {
   }
   uint32_t PlatformId(const uint8_t* comp) override {
     val(0, kHandle), val(0, ld<uint32_t>(comp + 0x8c));
-    return c.handleOk ? ld<uint32_t>(c.hobj + 0x1c) : 0;
+    const uint8_t* o = handleObj(ld<uint32_t>(comp + 0x8c));
+    return o ? ld<uint32_t>(o + 0x1c) : 0;
   }
   Vec3 StrikePoint(const uint8_t* comp) override { return val(0, kSPoint), val(0, compId(comp)), c.spoint[compId(comp) >> 4]; }
   bool AnchorBone(const uint8_t* comp, uint64_t t, uint32_t follow, Vec3* o) override {
@@ -530,7 +576,7 @@ struct Port final : TraversalStrikeEngine {
     val(0, kPVec), vec3(0, at), vec3(0, v);
     return {v.x + c.pOff.y, v.y - c.pOff.x, v.z + c.pOff.z};
   }
-  uint8_t* Handle(uint32_t h) override { return val(0, kHandle), val(0, h), c.handleOk ? c.hobj : nullptr; }
+  uint8_t* Handle(uint32_t h) override { return val(0, kHandle), val(0, h), handleObj(h); }
   Vec3 HandlePoint(uint8_t*, const Vec3& p) override {
     val(0, kHPoint), vec3(0, p);
     return {p.x + c.hOff.x, p.y + c.hOff.y, p.z + c.hOff.z};
@@ -572,7 +618,7 @@ struct Port final : TraversalStrikeEngine {
     if (ld<void*>(c.cache + 0x108)) val(0, kCamA), val(0, kCamB);
   }
   void CameraRelease() override {
-    if (ld<void*>(c.cache + 0x108)) val(0, kCamRel1), val(0, kCamRel2);
+    if (ld<void*>(c.cache + 0x108)) val(0, kCamRel1), val(0, uint8_t(1)), val(0, uint8_t(1)), val(0, uint8_t(0)), val(0, kCamRel2);
   }
   void Focus9d8() override {
     val(0, kF9d8);
@@ -605,6 +651,50 @@ struct Port final : TraversalStrikeEngine {
   void FallRequestCtor() override { val(0, kFallCtor); }
   bool TmVfB0() override { return val(0, kTm), val(0, 0xb0u), val(0, 0x12u), c.tmRes[8]; }
   bool TmVf68() override { return val(0, kTm), val(0, 0x68u), c.tmRes[9]; }
+  const uint8_t* CollResult(const uint32_t* h) override {
+    return val(0, kCollRes), val(0, *h), c.collOk[*h & 15] ? c.collRes[*h & 15] : nullptr;
+  }
+  Vec3 CollHitPosition(const uint8_t* r) override {
+    val(0, kHitPos), val(0, uint32_t((r - c.collRes[0]) / 0x40));
+    return v3(reinterpret_cast<const float*>(r + 0x20));
+  }
+  float FrameRate() override { return val(0, kFps), c.fps; }
+  float G99e8088() override { return ts::Oracle::get().exe.ref<float>(0x99e8088); }
+  float G99e808c() override { return ts::Oracle::get().exe.ref<float>(0x99e808c); }
+  void MoverMove(const Vec3& d, const Vec3& f) override { val(0, kMoverMove), vec3(0, d), vec3(0, f); }
+  uint8_t* MoverPlatform() override {
+    val(0, kM351), val(0, kHandle), val(0, ld<uint32_t>(c.m351 + 0x8c));
+    return handleObj(ld<uint32_t>(c.m351 + 0x8c));
+  }
+  Vec3 MoverVf78() override { return val(0, kMv78), c.mv78; }
+  Vec3 PlatformPointVf68(uint8_t* o, const Vec3& p) override {
+    val(0, kPv68), val(0, o == c.hobj2 ? 2u : 1u), vec3(0, p);
+    return {p.x - c.hOff.z, p.y + c.hOff.x, p.z + c.hOff.y};
+  }
+  const uint8_t* SpaceEntry(const uint8_t* hc, uint32_t id) override {
+    return val(0, kSpEntry), val(0, compId(hc)), val(0, id), c.spaceOk ? c.space : nullptr;
+  }
+  void SpaceMark(const uint8_t* hc, uint32_t id) override { val(0, kSpMark), val(0, compId(hc)), val(0, id); }
+  void F0Clear() override { val(0, kF0b); }
+  void F0Begin() override { val(0, kF0Begin); }
+  void F0Point(const Vec3& p) override { val(0, kF0Point), vec3(0, p); }
+  bool G99e8080() override { return ts::Oracle::get().exe.ref<uint8_t>(0x99e8080) != 0; }
+  void RushCamera() override {
+    put<uint32_t>(c.c108 + 0x80, 1), put<uint32_t>(c.c108 + 0x84, 2);
+    val(0, kCamRel1), val(0, uint8_t(0)), val(0, uint8_t(1)), val(0, uint8_t(0));
+    val(0, kC107), val(0, kCamC0), val(0, ld<uint64_t>(c.c107 + 0x194));
+  }
+  uint32_t MoveDef34(uint32_t m) override { return ld<uint32_t>(ld<uint8_t*>(moveRec(m) + 0x90) + 0x34); }
+  void Rumble300Start(uint32_t a, uint32_t id) override { val(0, kRumbleStart), val(0, a), val(0, id); }
+  bool Cache110Obj() override { return val(0, kC110b), c.c110Ok; }
+  void Cache110ObjTarget(uint32_t id) override { val(0, kC110t), val(0, id); }
+  void Cache250Start(const uint8_t* p) override { val(0, kC250s), val(0, uint32_t(p - c.cfg)); }
+  bool CameraFovActive() override { return val(0, kFovAct), c.fovAct; }
+  void CameraFov(float v) override { val(0, kFov), val(0, bits(v)), val(0, bits(v)); }
+  bool ButtonPressed(uint32_t h, float w) override { return val(0, kBtnP), val(0, h), val(0, bits(w)), c.btnP; }
+  bool ButtonHeld(uint32_t h, float a, float b, bool x, bool y) override {
+    return val(0, kBtnH), val(0, h), val(0, bits(a)), val(0, bits(b)), val(0, uint8_t(x)), val(0, uint8_t(y)), c.btnH;
+  }
   uint8_t* pb = nullptr;  // the port's processor (Cache2e8End's offsets)
 };
 
@@ -648,7 +738,12 @@ int main(int argc, char** argv) {
       {0xf79850, (const void*)&s_camB},       {0x1060870, (const void*)&s_camRel1},   {0x105c660, (const void*)&s_camRel2},
       {0x9d89b0, (const void*)&s_f9d8},       {0x9d87e0, (const void*)&s_f9d8b},      {0x10390a0, (const void*)&s_c110a},
       {0x1039690, (const void*)&s_c110b},     {0x9d6ce0, (const void*)&s_c110c},      {0xf2edc0, (const void*)&s_c250},
-      {0x1134e30, (const void*)&s_fallCtor},
+      {0x1134e30, (const void*)&s_fallCtor},  {0x2beea10, (const void*)&s_collRes},   {0x2bf1a40, (const void*)&s_hitPos},
+      {0x2c82a80, (const void*)&s_fps},       {0x35145b0, (const void*)&s_moverMove}, {0x35139d0, (const void*)&s_m351},
+      {0xb582f0, (const void*)&s_spEntry},    {0xb59070, (const void*)&s_spMark},     {0x10baf30, (const void*)&s_f0Begin},
+      {0x10bb320, (const void*)&s_f0Point},   {0x107dad0, (const void*)&s_c107},      {0xaa1c30, (const void*)&s_rumbleStart},
+      {0x9d6d70, (const void*)&s_c110t},      {0xf32e40, (const void*)&s_c250s},      {0x105e100, (const void*)&s_fovAct},
+      {0x103b7d0, (const void*)&s_fov},       {0x1056720, (const void*)&s_btnP},      {0x1056430, (const void*)&s_btnH},
   };
   for (auto [a, fn] : patches) o.exe.patch_jump(a, fn);
   c.tmVt[0x6f8 / 8] = (const void*)&s_tm6f8;
@@ -668,7 +763,14 @@ int main(int argc, char** argv) {
   c.cA8Vt[0x58 / 8] = (const void*)&s_unlock58;
   c.hobjVt[0x50 / 8] = (const void*)&s_hpoint;
   put64(c.tm, c.tmVt), put64(c.wam, c.wamVt), put64(c.c60, c.c60Vt), put64(c.c300, c.c300Vt);
-  put64(c.cA8, c.cA8Vt), put64(c.hobj, c.hobjVt);
+  put64(c.cA8, c.cA8Vt), put64(c.hobj, c.hobjVt), put64(c.hobj2, c.hobjVt);
+  c.hobjVt[0x68 / 8] = (const void*)&s_pv68;
+  c.moverVt[0x78 / 8] = (const void*)&s_mv78;
+  c.c108Vt[0xc0 / 8] = (const void*)&s_camC0;
+  put64(c.c108, c.c108Vt);
+  float& g88 = o.exe.ref<float>(0x99e8088);
+  float& g8c = o.exe.ref<float>(0x99e808c);
+  uint8_t& g8080 = o.exe.ref<uint8_t>(0x99e8080);
   // 0xa019980 holds the identity at run time
   {
     float* id = &o.exe.ref<float>(0xa019980);
@@ -687,11 +789,21 @@ int main(int argc, char** argv) {
   auto o_check = o.fn<FB>(0x1294950);
   auto o_lexit = o.fn<FD>(0x13c3c10);
   auto o_lb = o.fn<FL>(0x13c3dd0);
+  auto o_renter = o.fn<FD>(0x128f2f0);
+  auto o_rexit = o.fn<FD>(0x128fa30);
+  auto o_ra = o.fn<FL>(0x128fee0);
+  auto o_rb = o.fn<FL>(0x1290030);
+  auto o_rlexit = o.fn<FD>(0x1294810);
+  auto o_rlb = o.fn<FL>(0x12955c0);
   const char* names[] = {"OnEnter", "OnExit", "batch A", "batch B", "Local OnEnter", "CheckTransitions", "Local OnExit",
-                         "Local batch"};
-  int counts[8] = {}, trues = 0;
+                         "Local batch", "rush OnEnter", "rush OnExit", "rush batch A", "rush batch B",
+                         "rush CheckTransitions", "rush Local OnExit", "rush Local batch"};
+  constexpr int kWhich = 15;
+  int counts[kWhich] = {}, trues = 0;
   static const uint32_t kNext[] = {0, 0xb23b0c0, 0xb23ada0, 0xb23c3e0, 0xb258680};
   for (int i = 0; i < n; ++i) {
+    const int which = int(r.next() % kWhich);
+    const bool rush = which >= 8;
     // the processor and the Local
     for (size_t w = 0x100; w < sizeof c.proc; w += 4) put<float>(c.proc + w, pick(r, -3, 6));
     put<uint32_t>(c.proc + 0x100, uint32_t(r.next() % 8));
@@ -701,7 +813,8 @@ int main(int argc, char** argv) {
     put<uint32_t>(c.proc + 0x1a8, uint32_t(r.next())), put<uint32_t>(c.proc + 0x1ac, uint32_t(r.next()));
     c.proc[0x1b4] = uint8_t(r.next()), c.proc[0x1b5] = uint8_t(r.next());
     std::memset(c.proc, 0, 0x100);
-    put64(c.proc, (const void*)(img() + 0x5466c98));
+    const bool tsfA = which == 10 && r.chance(30);  // rush batch A on a TSF instance (its DriverUpdate's)
+    put64(c.proc, (const void*)(img() + (rush && !tsfA ? 0x544ec70 : 0x5466c98)));
     put64(c.proc + 0x10, c.actor[0]);
     put64(c.proc + 0xf0, c.cache);
     put<float>(c.proc + 0x18, r.chance(80) ? 1.0f : pick(r, 0, 2));
@@ -712,7 +825,7 @@ int main(int argc, char** argv) {
     put<uint64_t>(c.local + 0x144, r.next() % 8);
     c.local[0x14c] = r.chance(30), c.local[0x14e] = r.chance(50);
     std::memset(c.local, 0, 0x140);
-    put64(c.local, (const void*)(img() + 0x5466d78));
+    put64(c.local, (const void*)(img() + (rush ? 0x544ee00 : 0x5466d78)));
     put64(c.local + 0x10, c.actor[0]);
     put64(c.local + 0x110, c.tm);
     put64(c.local + 0x128, c.cache);
@@ -742,7 +855,7 @@ int main(int argc, char** argv) {
       put<uint16_t>(c.actor[a] + 0x88, r.chance(50) ? 0 : 2);
       put<uint16_t>(c.actor[a] + 8, uint16_t(a + 1 + (r.next() % 3) * 0x800)), put<uint32_t>(c.actor[a] + 0xc, uint32_t(r.next()));
       c.pos[a] = vec(r, 30), c.spoint[a] = vec(r, 30);
-      for (int s = 0; s < 8; s++) {
+      for (int s = 0; s < kSlots; s++) {
         c.hasComp[a][s] = r.chance(45);
         for (size_t w = 0; w < 0x500; w += 4) put<float>(c.comps[a][s] + w, pick(r, -3, 3));
         put<uint32_t>(c.comps[a][s] + 0x8c, uint32_t(r.next() % 16));
@@ -788,9 +901,61 @@ int main(int argc, char** argv) {
       for (auto& sp : c.spoint) sp = {aim.x + 1.5f, aim.y, aim.z};
       c.proc[0x1b4] |= 2;
     }
+    put64(c.mover, c.moverVt);
+    put64(c.cache + 0x68, c.c68), put64(c.cache + 0x80, c.c80);
+    for (int q = 0; q < 16; q++) {
+      c.collOk[q] = r.chance(50);
+      put<uint16_t>(c.collRes[q] + 0xa, uint16_t(r.chance(60) ? 1 + r.next() % 3 : 0));
+      put(c.collRes[q] + 0x20, vec(r, 30));
+    }
+    if (r.chance(30)) {  // the sweeps' hits near the hero (the band's fractions)
+      for (int q = 0; q < 16; q++) {
+        const float u = r.uni(0, 1.2f);
+        put(c.collRes[q] + 0x20, Vec3{c.heroPos.x + u * (ld<float>(c.proc + 0x140) - c.heroPos.x), 0.0f,
+                                       c.heroPos.z + u * (ld<float>(c.proc + 0x148) - c.heroPos.z)});
+      }
+    }
+    put<uint32_t>(c.m351 + 0x8c, uint32_t(r.next() % 16));
+    c.spaceOk = r.chance(70), c.fovAct = r.chance(60), c.btnP = r.chance(30), c.btnH = r.chance(30);
+    put<float>(c.space, pick(r, -1, 4)), put<float>(c.space + 0x20, pick(r, -1, 6));
+    put<uint64_t>(c.c107 + 0x194, r.next());
+    c.fps = r.chance(90) ? r.uni(20, 120) : pick(r, -1, 200), c.mv78 = vec(r, 30);
+    g88 = r.chance(90) ? 0.1f : pick(r, -1, 1), g8c = r.chance(90) ? 50.0f : pick(r, -1, 100), g8080 = r.chance(70);
+    if (rush && (which == 10 || which == 14)) {  // MSM2 dereferences these unchecked
+      put64(c.cache + 0xf8, c.mover), put64(c.cache + 0xf0, c.cF0), put64(c.cache + 0x108, c.c108);
+      put64(c.cache + 0x110, c.c110), put64(c.cache + 0x250, c.c250);
+    }
+    if (rush && (which == 11 || which == 12)) put64(c.cache + 0xf8, c.mover);
+    if (which == 10 && r.chance(30)) {  // the vault's flags set
+      c.proc[0x1b4] = uint8_t((c.proc[0x1b4] | 0x40) & 0x7f);
+    }
+    if (which == 10 && r.chance(20)) put<float>(c.proc + 0x174, c.tis);
+    if (which == 10 && r.chance(30)) {  // a side hit at exactly 0.4 of the way (hero at x 0, destination at x 10)
+      c.heroPos = {0.0f, c.heroPos.y, 0.0f};
+      put<float>(c.proc + 0x140, 10.0f), put<float>(c.proc + 0x148, 0.0f);
+      for (int q = 0; q < 16; q++) put(c.collRes[q] + 0x20, Vec3{r.chance(50) ? 4.0f : 6.0f, 0.0f, 0.0f});
+      put<float>(c.proc + 0x144, c.heroPos.y), put(c.proc + 0x158, Vec3{r.uni(1, 8), 0.0f, 0.0f});
+      c.proc[0x1b4] = uint8_t((c.proc[0x1b4] | 0x40) & 0x7f);
+    }
+    if (which == 10 && r.chance(10)) {  // the landing step exactly the height left (d.y == dest.y - hero.y)
+      put<float>(c.proc + 0x18, 1.0f);
+      put(c.proc + 0x158, Vec3{0.0f, 0.0f, 0.0f}), put<float>(c.proc + 0x168, 0.0f);
+      put<float>(c.proc + 0x178, 1.0f), put<float>(c.proc + 0x17c, 0.0f), put<float>(c.proc + 0x180, 0.0f);
+      put<float>(c.proc + 0x170, 0.25f), put<float>(c.proc + 0x174, 0.25f), c.tis = 0.5f;
+      c.heroPos.y = 0.0f, put<float>(c.proc + 0x144, 0.03125f);
+      gDtOverride = 0.03125f;
+    }
+    if (which == 10 && r.chance(10)) {  // the warning's time left exactly the limit
+      c.tis = 0.5f, put<float>(c.proc + 0x16c, r.chance(50) ? 1.5f : 0.7f);
+    }
+    if (which == 14 && r.chance(30))  // the camera's +0x30 flag byte alone
+      for (size_t off : {0xaa0, 0xb08, 0xb70}) c.cfg[off + 0x30] = r.chance(50) ? 0 : 1, c.cfg[off + 0x31] = r.chance(50) ? 0 : 1;
+    if (which == 14 && r.chance(15)) {  // the field of view's span + 1e-4 == 0 at time 0
+      put<float>(c.proc + 0x16c, -1e-4f), c.tis = r.chance(50) ? 0.0f : -0.0f;
+      for (size_t off : {0xaa0, 0xb08, 0xb70}) put<float>(c.cfg + off + 0x2c, -1.0f);
+    }
     // one entry
-    const int which = int(r.next() % 8);
-    if (which == 0) {  // MSM2 dereferences these on enter
+    if (which == 0 || which == 8) {  // MSM2 dereferences these on enter
       put64(c.cache + 0xf8, c.mover), put64(c.cache + 0x160, c.c160), put64(c.cache + 0xa8, c.cA8), c.wamIsA = true;
     }
     if (which == 3 || which == 5) put64(c.cache + 0xf8, c.mover);
@@ -799,17 +964,19 @@ int main(int argc, char** argv) {
     for (auto& b : d.bytes) b = uint8_t(r.next());
     put<uint64_t>(d.bytes + 0x23, r.chance(90) ? r.next() % 8 : r.next());
     put<uint32_t>(d.bytes + 0x2b, uint32_t(r.next() % 8));
-    if (which == 0) c.moveOk[d.bytes[0x2b] & 7] = true;
-    if (which == 0 && r.chance(15)) {  // the hero straight above / below the strike's target (the impulse's 0 distance)
+    if (which == 0 || which == 8) c.moveOk[d.bytes[0x2b] & 7] = true;
+    if ((which == 0 || which == 8) && r.chance(15)) {  // the hero straight above / below the strike's target (the impulse's 0 distance)
       const uint64_t h = ld<uint64_t>(d.bytes + 0x23);
       if (h < 8 && c.resolve[h] >= 0) c.heroPos.x = c.pos[c.resolve[h]].x, c.heroPos.z = c.pos[c.resolve[h]].z;
     }
-    const float dt = r.chance(5) ? ext(r) : r.uni(0, 0.05f);
+    float dt = r.chance(5) ? ext(r) : r.uni(0, 0.05f);
+    if (gDtOverride >= 0) dt = gDtOverride, gDtOverride = -1;
     WebRushProc pp;
     WebRushLocal pl;
     std::memcpy(&pp, c.proc, sizeof pp);
     std::memcpy(&pl, c.local, sizeof pl);
-    alignas(16) uint8_t moverB[0x800], c1f0B[0x200], c160B[0x100], impB[0x180], heroCompB[0x500];
+    alignas(16) uint8_t moverB[0x800], c1f0B[0x200], c160B[0x100], impB[0x180], heroCompB[0x500], c108B[0x10];
+    std::memcpy(c108B, c.c108 + 0x80, sizeof c108B);
     std::memcpy(moverB, c.mover, sizeof moverB), std::memcpy(c1f0B, c.c1f0, sizeof c1f0B);
     std::memcpy(c160B, c.c160, sizeof c160B), std::memcpy(impB, c.imp, sizeof impB);
     std::memcpy(heroCompB, c.comps[0][6], sizeof heroCompB);
@@ -829,7 +996,16 @@ int main(int argc, char** argv) {
       case 5: want = o_check(c.local); break;
       case 6: o_lexit(c.local, c.next); break;
       case 7: o_lb(llist, 1, dt); break;
+      case 8: o_renter(c.proc, d.bytes); break;
+      case 9: o_rexit(c.proc, c.next); break;
+      case 10: o_ra(plist, 1, dt); break;
+      case 11: o_rb(plist, 1, dt); break;
+      case 12: want = o_check(c.local); break;
+      case 13: o_rlexit(c.local, c.next); break;
+      case 14: o_rlb(llist, 1, dt); break;
     }
+    alignas(16) uint8_t c108W[0x10];
+    std::memcpy(c108W, c.c108 + 0x80, sizeof c108W), std::memcpy(c.c108 + 0x80, c108B, sizeof c108B);
     alignas(16) uint8_t wantProc[0x490], wantLocal[0x150], msgsW[8][0x160], moverW[0x800], c1f0W[0x200], c160W[0x100],
         impW[0x180], heroCompW[0x500];
     std::memcpy(wantProc, c.proc, sizeof wantProc), std::memcpy(wantLocal, c.local, sizeof wantLocal);
@@ -856,7 +1032,15 @@ int main(int argc, char** argv) {
       case 5: got = TsflCheckTransitions(pl, e); break;
       case 6: TsflOnExit(pl, e); break;
       case 7: TsflBatch(pl, dt, e); break;
+      case 8: RushEnter(port, d, e); break;
+      case 9: RushExit(port, e); break;
+      case 10: RushBatchAOne(port, dt, e, tsfA); break;
+      case 11: RushBatchBOne(port, dt, e); break;
+      case 12: got = RushLocalCheckTransitions(pl, e); break;
+      case 13: RushLocalOnExit(pl, e); break;
+      case 14: RushLocalBatch(pl, dt, e); break;
     }
+    k.eq_bytes({c.c108 + 0x80, 0x10}, {c108W, 0x10}, "cache 0x108", i);
     k.eq_bytes({c.proc + 0x100, 0x390}, {wantProc + 0x100, 0x390}, names[which], i);
     k.eq_bytes({reinterpret_cast<uint8_t*>(&pl) + 0x140, 0x10}, {wantLocal + 0x140, 0x10}, "Local", i);
     k.eq_bytes(c.log[0], c.log[1], "calls", i);
@@ -880,7 +1064,7 @@ int main(int argc, char** argv) {
           std::fprintf(stderr, "  +%03x got %08x want %08x\n", q, ld<uint32_t>(c.proc + q), ld<uint32_t>(wantProc + q));
     }
   }
-  for (int w = 0; w < 8; w++) std::fprintf(stderr, "%s: %d cases\n", names[w], counts[w]);
+  for (int w = 0; w < kWhich; w++) std::fprintf(stderr, "%s: %d cases\n", names[w], counts[w]);
   std::fprintf(stderr, "CheckTransitions true: %d\n", trues);
   return k.report();
 }

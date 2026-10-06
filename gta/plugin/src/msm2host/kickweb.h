@@ -32,6 +32,7 @@ struct KickWebWorld {
     virtual void FarEntity(uint32_t handle, uint32_t entity, const Vec3& p, bool local) = 0;     // 0xab5290
     virtual void FarJoint(uint32_t handle, uint32_t entity, uint32_t joint) = 0;                 // 0xab5230
     virtual void Release(uint32_t* handle, bool now, bool keep) = 0;                             // 0xab25e0
+    virtual void TakeDelayed(uint32_t* h0, uint32_t* h1) = 0;                                    // Hero 0x10ebfb0
     // 0x28a8970(&handle) and the object's +0x30 (the hunter's AimTarget): false when the handle has no actor.
     virtual bool EntityPos(uint32_t handle, Vec3* pos) = 0;
 };

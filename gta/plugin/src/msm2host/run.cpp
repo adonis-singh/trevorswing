@@ -608,7 +608,7 @@ struct HostRun::Impl::DriverEnv final : st::RunLifeEnv, st::RunTransitionsEnv, s
     bool Tm688() override { return false; }
     bool WebYank() override { return false; }
     bool WebZip(uint32_t mode) override { return m.exit(st::RunNext::kOther, m.h->webZip(mode)); }
-    bool WebLineFire() override { return false; }
+    bool WebLineFire() override { return m.exit(st::RunNext::kOther, m.h->webLineFire()); }
     bool RunJump() override { return m.exit(st::RunNext::kJump, m.h->jump()); }
     bool Roll(float t) override { return m.exit(st::RunNext::kOther, m.h->roll(t)); }
     bool Tm98() override { return false; }

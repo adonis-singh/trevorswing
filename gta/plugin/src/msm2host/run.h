@@ -115,6 +115,7 @@ public:
     virtual void animAdvance() = 0;
     // TM +0x170 0x1108b50: the WAM attack (GroundHost::melee).
     virtual bool melee() = 0;
+    virtual bool webLineFire() = 0;  // HTM +0x260 (GroundHost::webLineFire)
 };
 
 class HostRun {

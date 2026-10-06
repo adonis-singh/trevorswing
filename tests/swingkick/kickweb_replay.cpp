@@ -107,6 +107,7 @@ struct Replay final : msm2host::KickWebWorld {
   void FarJoint(uint32_t, uint32_t, uint32_t) override {
     throw std::runtime_error("kickweb replay: a far joint (not on the kick's path)");
   }
+  void TakeDelayed(uint32_t*, uint32_t*) override { throw std::logic_error("kickweb replay: Hero 0x10ebfb0 (no kick reaches it)"); }
   void Release(uint32_t* handle, bool now, bool keep) override {
     // wl_release records every release of the hero's ropes; the line's is the one with its handle.
     const auto it = std::find_if(releases.begin(), releases.end(), [&](const ts::Call* c) {
