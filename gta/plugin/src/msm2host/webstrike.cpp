@@ -707,8 +707,28 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         bool InputContextGlobal() override { return false; }
         void InputContext(bool) override {}
         bool InputContextAllows(uint32_t) override { return true; }
-        void CameraEnter(bool, uint32_t) override {}  // STAND-IN: the strike camera is not run
-        void CameraExit(bool, bool) override {}
+        void CameraEnter(bool strikeCam, uint32_t target) override {
+            WebStrikeHooks& h = *o.f->hooks;
+            if (strikeCam) {
+                h.camForceMode(0xb);
+                h.camStrikeTarget(target);
+            } else {
+                h.camForceMode(-1);
+            }
+            h.camTargetMode(1, 2);
+        }
+        void CameraExit(bool toFlight, bool strikeCam) override {
+            WebStrikeHooks& h = *o.f->hooks;
+            h.camTargetMode(1, 2);
+            if (toFlight) {
+                h.camForceMode(0xb);
+                return;
+            }
+            h.camStrikeRelease();
+            h.camClearSlot0();
+            h.camClearMode();
+            (void)strikeCam;  // 0x10f9020([cache+0x1a0]): no traversal strike tracker on the host
+        }
         uint32_t StrikeCameraRequest(uint32_t) override { return 0; }
         void StrikePause(uint32_t) override {}
         void Rumble3553(uint32_t) override {}
@@ -838,7 +858,7 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         // Local's batch); the rush's parents' batches (HeroStateBase / HeroStateBaseLocal) are the host's frame.
         void DriverUpdate(uint32_t cls, float dt) override {
             if (cls == st::kTraversalStrikeFlight) st::RushBatchAOne(o.tsf, dt, *this, true);
-            else if (cls == st::kTraversalStrikeFlightLocal) st::RushLocalBatch(o.tsfl, dt, *this);
+            else if (cls == st::kTraversalStrikeFlightLocal) st::RushLocalBatch(o.tsfl, dt, *this, true);
         }
         float TimeInState() override { return o.tis(); }
         float TimeInPhase() override { return o.tis(); }
@@ -946,8 +966,13 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         bool Fn108ac00() override { return false; }
         void HeroPush(const uint8_t*, uint64_t, const Vec3&) override {}
         void DilationEnd() override {}
-        void CameraExit() override {}
-        void CameraRelease() override {}
+        void CameraExit() override {  // TSF Local OnExit 0x13c3c10: 0xf7bfc0(+0x3a8, 1), 0xf79850(+0xfa0)
+            o.f->hooks->camClearMode();
+            o.f->hooks->camStrikeRelease();
+        }
+        // 0x1060870(c, 1, 1, 0), then 0x105c660(c, -1) (the camera's reset blend; not hosted: the host camera keeps
+        // its blend).
+        void CameraRelease() override { o.f->hooks->camFollower(true, true); }
         void Focus9d8() override {}
         void Cache110End() override {}
         void Cache250End() override {}
@@ -993,7 +1018,16 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         void F0Begin() override {}
         void F0Point(const Vec3&) override {}
         bool G99e8080() override { return true; }  // .data 0x99e8080 = 1
-        void RushCamera() override {}             // the rush camera (the host camera is GTA's)
+        // The rush camera: cm +0x80 = 1, +0x84 = 2, 0x1060870(cm, 0, 1, 0); the "Web Rush Fly" shake is not hosted.
+        void RushCamera() override {
+            o.f->hooks->camTargetMode(1, 2);
+            o.f->hooks->camFollower(false, true);
+        }
+        const st::WebRushProc* TsfProcessor() override { return o.rush ? nullptr : &o.tsf; }
+        void StrikeCameraMode() override { o.f->hooks->camForceMode(0xb); }
+        void StrikeCameraTarget(uint32_t id) override { o.f->hooks->camStrikeTarget(id); }
+        void StrikeShake() override {}  // the "Traversal Strike" shake (HeroCameraConfig +0x200) is not hosted
+        void StrikeTimer(float t) override { o.f->hooks->camStrikeTimer(t); }
         uint32_t MoveDef34(uint32_t m) override { return Get<uint32_t>(o.wam().move(m)->def, 0x34); }
         void Rumble300Start(uint32_t, uint32_t) override {}
         bool Cache110Obj() override { return false; }
@@ -1109,7 +1143,7 @@ void HostWebStrike::step(const WebStrikeFrame& f) {
         Impl::FlightEngine fe(m);
         if (m.rush) {
             st::RushBatchAOne(m.tsf, f.dt, fe, false);
-            st::RushLocalBatch(m.tsfl, f.dt, fe);
+            st::RushLocalBatch(m.tsfl, f.dt, fe, false);
             st::RushBatchBOne(m.tsf, f.dt, fe);
         } else {
             st::TsfBatchA(m.tsf, f.dt, fe);

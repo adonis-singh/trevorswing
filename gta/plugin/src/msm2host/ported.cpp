@@ -1237,6 +1237,13 @@ private:
             h.beamMoveAlong = h.beamMove && (beam_.moveLocal().f2ad & 0x20);
         }
         h.move[0] = disp_;  // STAND-IN: movement component +0x3c4 and +0x304 are not hosted (zero)
+        if (const uint32_t t = camera_.controller().mb_target) {
+            if (const uint64_t a = wam_->actorOf(t)) {
+                h.strikeTarget = true;
+                const Vec4& p = wam_->transformOf(a)->m.r[3];
+                h.strikeTargetPos = {p.x, p.y, p.z};
+            }
+        }
         msm2::input::CameraStick(raw(pad_.rx), raw(pad_.ry), camTun_->stick_snap != 0, &h.stickX, &h.stickY);
         return h;
     }
@@ -7080,6 +7087,18 @@ private:
         }
         bool meleeTransition(const st::WamAttack& q) override { return o->meleeTransition(q); }
         void hit(const PedHit& h) override { o->world_->hitPed(h); }
+        void camForceMode(int32_t mode) override {
+            o->camera_.forceMode(mode < 0 ? o->camera_.controller().mode : mode, 1);
+        }
+        void camClearMode() override { o->camera_.clearMode(1); }
+        void camTargetMode(int32_t mode, int32_t release) override { o->camera_.targetMode(mode, release); }
+        void camStrikeTarget(uint32_t id) override {
+            msm2::camera::ModeB_SetTarget(o->camera_.controller(), id, o->wam_->actorOf(id) != 0);
+        }
+        void camStrikeTimer(float t) override { msm2::camera::ModeB_SetTimer(o->camera_.controller(), t); }
+        void camStrikeRelease() override { msm2::camera::ModeB_Release(o->camera_.controller(), o->camera_.swingCalls()); }
+        void camClearSlot0() override { o->camera_.clearSlot(0, false); }
+        void camFollower(bool on, bool reset) override { o->camera_.followerEnable(on, reset, 0, o->now_); }
         bool animTransition(const st::TransitionWindow& w) override {
             o->kickNext_ = KickNext::None;
             const bool ground = !(o->moverFull().contactTime < 0.0f);  // 0x11a0de0: mover +0x6dc < 0 is the air's

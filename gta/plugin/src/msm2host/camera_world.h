@@ -74,6 +74,9 @@ struct CameraHero {
     // BeamIdleChargeJump, BeamMove), whether it IsA HeroStateBeamIdle with +0x1a8 bit 3, HeroStateBeamMoveLocal and
     // its +0x2ad bit 0x20. LS LedgePaths have no BendableLine; HeroStateBeamEnter is not hosted.
     bool beam = false, beamIdle = false, beamCharge = false, beamMove = false, beamMoveAlong = false;
+    // Camera mode 0xb's target (the web strike, FollowController module +0xbf8 +0x30): it resolves, its position.
+    bool strikeTarget = false;
+    msm2::Vec3 strikeTargetPos{};
 };
 
 // MSM2 camera data the host camera starts from and reads (tests/camhost/camera_tuning.cpp). Game addresses are the

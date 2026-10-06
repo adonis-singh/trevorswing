@@ -49,6 +49,18 @@ struct WebStrikeHooks {
     // 0x11a0de0(drv, &w, -1, 0): the clip's anim transition window (0x119fb80 in the air, 0x11a0420 on the ground) with
     // the melee states' requests (Ported's KickHost); true when it took one.
     virtual bool animTransition(const msm2::state::TransitionWindow& w) = 0;
+    // The hero camera ([cache+0x108] HeroCameraManager) the strike states drive: FollowController forced mode slot 1
+    // (0xf7df50; mode < 0: the current mode) and its clear 0xf7bfc0, the target mode / release (+0x80 / +0x84), the
+    // web strike camera module (mode 0xb: target 0xf79810, timer 0xf797b0, release 0xf79850), override slot 0's
+    // release 0x105c380(cm, 0, 0) and the Follower enable 0x1060870(cm, on, reset, 0).
+    virtual void camForceMode(int32_t mode) = 0;
+    virtual void camClearMode() = 0;
+    virtual void camTargetMode(int32_t mode, int32_t release) = 0;
+    virtual void camStrikeTarget(uint32_t id) = 0;
+    virtual void camStrikeTimer(float t) = 0;
+    virtual void camStrikeRelease() = 0;
+    virtual void camClearSlot0() = 0;
+    virtual void camFollower(bool on, bool reset) = 0;
 };
 
 struct WebStrikeFrame {

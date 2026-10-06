@@ -918,7 +918,22 @@ struct FollowController {  // 0xed0 bytes
   uint8_t m1_was_active;  // +0x8b8 set on the first active update, never cleared
   uint8_t pad_8b9[0x37];
   SwingCam swingcam;  // +0x8f0 SwingCam module (mode 8, block 0x1d8)
-  uint8_t pad_bf8[0xe8];
+  uint8_t pad_bf8[0xc];
+  uint32_t mb_entity;  // +0xc04 module 0xbf8 (mode 0xb, the web strike camera, 0xf798d0) +0xc: the hero's entity
+  uint32_t mb_h_cm;    // +0xc08 +0x10 the HeroCameraManager handle
+  uint32_t mb_h_cfg;   // +0xc0c +0x14 the HeroConfigManager handle (0x107d1d0: holder +0xd40)
+  uint8_t pad_c10[0x8];
+  uint64_t mb_block;   // +0xc18 +0x20 &mode_blocks[3] (game address)
+  uint32_t mb_h_cam;   // +0xc20 +0x28 the camera object's component (+0x100 platform, +0x108 object)
+  uint32_t mb_aim;     // +0xc24 +0x2c the aim context (FollowModifierTargetFacing) handle
+  uint32_t mb_target;  // +0xc28 +0x30 the target (0xf79810)
+  Mat4 mb_cam;         // +0xc2c +0x34 the camera object's vf 0x80 matrix of the last active update
+  float mb_time;       // +0xc6c +0x74 time since the timer started (0xf797b0)
+  float mb_sign;       // +0xc70 +0x78 +1 / -1: the hero's side of the camera -> target line, mirrors offsets x
+  float mb_dur;        // +0xc74 +0x7c the timer's duration (0xf797b0)
+  uint8_t mb_fresh;    // +0xc78 +0x80 a new target: the side is taken on the next active update
+  uint8_t mb_timed;    // +0xc79 +0x81 the timer runs: the block's offsets z close in by 3 w^2
+  uint8_t pad_c7a[0x66];
   uint64_t mf_cfg;  // +0xce0 module 0xcc0 (mode 0xf, 0xf71040) +0x20: config block chosen last update (game address)
   uint64_t mf_block;  // +0xce8 +0x28: block it writes, &mode_blocks[4] (game address)
   float mf_w;  // +0xcf0 +0x30: blend weight toward the chosen config's block

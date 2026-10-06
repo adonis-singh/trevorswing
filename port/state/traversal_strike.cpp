@@ -1097,6 +1097,18 @@ void RushLocalVf19(WebRushLocal& l, E& e) {
   if (c[0x30]) e.Cache250Start(c + 0x38);
 }
 
+// HeroStateTraversalStrikeFlightLocal vf19 0x13c3c90: the rush's vf19, then the strike camera: camera mode 0xb on
+// the target, the "Traversal Strike" shake and the camera timer over the arrival time.
+void TsflVf19(WebRushLocal& l, E& e) {
+  RushLocalVf19(l, e);
+  const WebRushProc* p = e.TsfProcessor();
+  e.StrikeCameraMode();
+  e.StrikeCameraTarget(e.IdOfHandle(l.target));
+  e.StrikeShake();
+  if (!p) throw std::logic_error("TSF Local vf19: the state machine's processor is not a TSF (MSM2 reads null +0x19c)");
+  e.StrikeTimer(p->arrive);
+}
+
 // HeroStateWebRushToMeleeLocal vf21 0x1295420: the camera's field of view over the flight.
 void RushLocalVf21(WebRushLocal&, E& e) {
   if (!e.G99e8080() || !e.CameraFovActive()) return;
@@ -1324,11 +1336,12 @@ void RushBatchBOne(WebRushProc& p, float dt, E& e) {
   RushBatchB(p, F(dt) * F(e.TimeScale()), e);
 }
 bool RushLocalCheckTransitions(WebRushLocal& l, E& e) { return LocalCheck(l, e, true); }
-void RushLocalBatch(WebRushLocal& l, float dt, E& e) {
+void RushLocalBatch(WebRushLocal& l, float dt, E& e, bool tsf) {
   if (!Runs(e)) return;
   const F sdt = F(dt) * F(e.TimeScale());
   if (!l.entered) {
-    RushLocalVf19(l, e);
+    if (tsf) TsflVf19(l, e);
+    else RushLocalVf19(l, e);
     l.entered = 1;
   }
   RushLocalVf21(l, e);

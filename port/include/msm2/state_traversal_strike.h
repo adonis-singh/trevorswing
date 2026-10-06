@@ -268,6 +268,14 @@ struct TraversalStrikeEngine {
   virtual void CameraFov(float v) = 0;                       // 0x103b7d0([cache+0x110], v, v, 1)
   virtual bool ButtonPressed(uint32_t h, float window) = 0;  // HeroButtonCache_Pressed([cache+0x68], h, w, 0, 0)
   virtual bool ButtonHeld(uint32_t h, float minHold, float maxAge, bool ev, bool ih) = 0;  // 0x1056430
+  // TSF Local vf19 0x13c3c90: 0x36743a0([this+0x48], 0) when it IsA HeroStateTraversalStrikeFlight (else null);
+  // [cache+0x108] (unchecked): 0xf7df50(+0x3a8, 0xb, 1), 0xf79810(+0xfa0, id), the shake cm vf+0xc0(&tmp,
+  // [0x107dad0([cache+0x80])+0x20c], "Traversal Strike", 1, 0), 0xf797b0(+0xfa0, the processor's +0x19c)
+  virtual const WebRushProc* TsfProcessor() = 0;
+  virtual void StrikeCameraMode() = 0;
+  virtual void StrikeCameraTarget(uint32_t id) = 0;
+  virtual void StrikeShake() = 0;
+  virtual void StrikeTimer(float t) = 0;
 };
 
 // ---- the TM transitions around it (HeroTransitionManager): +0x4f0 0x1122670 requests the state for the line's target
@@ -339,6 +347,8 @@ void RushBatchAOne(WebRushProc& p, float dt, TraversalStrikeEngine& e, bool tsf)
 void RushBatchBOne(WebRushProc& p, float dt, TraversalStrikeEngine& e);             // 0x1290030 (one instance)
 bool RushLocalCheckTransitions(WebRushLocal& l, TraversalStrikeEngine& e);          // 0x1294950
 void RushLocalOnExit(WebRushLocal& l, TraversalStrikeEngine& e);                    // vf13 0x1294810
-void RushLocalBatch(WebRushLocal& l, float dt, TraversalStrikeEngine& e);           // 0x12955c0 (one instance)
+// 0x12955c0 (one instance); tsf: a HeroStateTraversalStrikeFlightLocal instance (its DriverUpdate's), whose vf19 is
+// 0x13c3c90 (the strike camera).
+void RushLocalBatch(WebRushLocal& l, float dt, TraversalStrikeEngine& e, bool tsf);
 
 }  // namespace msm2::state
