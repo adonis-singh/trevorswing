@@ -298,12 +298,15 @@ std::optional<DodgeStateRequest> HostDodge::transitionJump(const Frame& f, float
     return out;
 }
 
-std::optional<DodgeStateRequest> HostDodge::roll(const Frame& f, float window, const Vec3* dir, uint32_t flags) {
+bool dodgeButtonWallPress(HostTmInput& in) { return in.pressed(kDodgeButton, 1.0f, false, true) || inputQueued(in); }
+
+HostDodge::RollResult HostDodge::roll(const Frame& f, float window, const Vec3* dir, uint32_t flags, RollHost& host) {
     struct RollEnv final : st::TransitionRollEnv {
         HostDodge& d;
         const Frame& f;
-        std::optional<DodgeStateRequest> out;
-        RollEnv(HostDodge& h, const Frame& fr) : d(h), f(fr) {}
+        RollHost& host;
+        RollResult out;
+        RollEnv(HostDodge& h, const Frame& fr, RollHost& rh) : d(h), f(fr), host(rh) {}
         bool Parry() override { return false; }
         bool Pressed(float w) override { return f.input->pressed(kDodgeButton, w); }
         bool InputQueued() override { return inputQueued(*f.input); }
@@ -319,14 +322,14 @@ std::optional<DodgeStateRequest> HostDodge::roll(const Frame& f, float window, c
         bool JumpOver(const void*, bool, uint32_t) override { unreached("the jump over a target"); }
         bool SplineDodge() override { unreached("the spline dodge without a tracker target"); }
         bool TransitionJump(float w, const Vec3* dir, uint32_t flags) override {
-            out = d.transitionJump(f, w, dir, 0, flags, nullptr, -1.0f, -1);
-            return out.has_value();
+            out.dodge = d.transitionJump(f, w, dir, 0, flags, nullptr, -1.0f, -1);
+            return out.dodge.has_value();
         }
-        bool DodgeToWall(uint32_t) override { return false; }  // STAND-IN: TM vf27 0x1105280
+        bool DodgeToWall(uint32_t flags) override { return out.wall = host.dodgeWallButton(uint8_t(flags)); }
         bool Roll(const void*, uint64_t, uint32_t) override { return false; }  // STAND-IN: HeroStateRoll
-    } env(*this, f);
+    } env(*this, f, host);
     const bool taken = st::TransitionRoll(*f.tm, window, dir, flags, f.frame, env);
-    if (taken != env.out.has_value()) unreached("0x11048d0 taken without a dodge request");
+    if (taken != (env.out.dodge.has_value() || env.out.wall)) unreached("0x11048d0 taken without a request");
     return env.out;
 }
 
