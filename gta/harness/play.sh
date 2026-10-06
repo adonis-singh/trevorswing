@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Play Phase 1 on adipc's own screen with a controller: build the plugin from main's HEAD and install it as boot.py
 # does (the 100% story save, TrevorSwing.asi, the trevorswing clip pack), then start GTA V Enhanced on the desktop
-# session (KDE Wayland). Holds the gta5 lock while GTA runs, so no harness session starts the game meanwhile.
+# session (KDE Wayland). The in-game settings menu (L3 + R3 or F8, docs/menu.md) keeps its choices in
+# TrevorSwing.ini in the game folder, read at start. Holds the gta5 lock while GTA runs, so no harness session starts the game meanwhile.
 # Every launch resets the story save to the 100% save; switch to Trevor with the character wheel (hold D-pad down).
 set -euo pipefail
 ROOT="$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")"
@@ -43,8 +44,6 @@ while True:
     if st["char"] == "trevor" and st["control"] == "1" and st["switching"] == "0":
         break
 gtactl.send("tp 195.0 -933.0 30.7 150.0", 60)
-# The recorded Peter save lacks WingsuitDrag (15% more glide drag); the play build plays fully upgraded wings.
-gtactl.send("perks save,WingsuitDrag")
 gtactl.send("native SET_FOLLOW_PED_CAM_VIEW_MODE v i:1")
 gtactl.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
 ' "$ROOT/gta/harness" &
