@@ -150,7 +150,7 @@ struct WamMove {
   uint32_t cacheHandle;   // +0x00 the hero's HeroPointerCache component handle
   uint32_t hero;          // +0x04 the hero actor handle
   uint32_t handle;        // +0x08 its own handle
-  uint32_t graph;         // +0x0c the graph id's low word
+  uint32_t graph;         // +0x0c its graph instance's handle
   uint8_t query[0x50];    // +0x10 the query block it was built for (+0x10 its target, kept when the first)
   uint32_t targets[2];    // +0x60
   int32_t targetCount;    // +0x68
@@ -323,6 +323,8 @@ class WamPickerEngine : public World {
 
   // The graphs.
   virtual uint64_t GraphManager() = 0;                 // 0x29bd7b0(picker+0x58) (context +0xf0)
+  // [[0x2bbed00(node)]+8]+8: the handle of the graph instance an action node belongs to (a move's +0xc).
+  virtual uint32_t GraphInstanceHandle(const Instance& in) = 0;
   virtual Instance* GraphInstance(uint64_t id) = 0;    // 0xfcd320(manager, id), null without
   virtual bool Comp60HasGraph(uint32_t target) = 0;    // 0x29bd7b0(picker+0x60) vf 0x4b0(target), false without
   virtual uint64_t Comp60Graph() = 0;                  // 0x8b45b0(comp, &out)

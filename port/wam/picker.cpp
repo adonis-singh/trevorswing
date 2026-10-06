@@ -811,10 +811,13 @@ void PickerStart(WamPicker& p, uint32_t h, WamPickerEngine& e) {
   if (!e.noAttackTiming && MoveOf(s, h)) {
     const WamMove* m2 = MoveOf(s, h);
     if (m2 && m2->node)
-      if (e.GraphInstance(NodeGraph(m2->node))) {
-        // 0xfcca00: fire the action's AttackTiming output (+0x30) and run the queue once (0xfccbf0); without a connected
-        // AttackTiming nothing runs and its result stays 0.
-        if (Get<uint32_t>(m2->node, 0x30) != 0) NotPorted("0xfcca00's AttackTiming graph (WAMAttackTimingNode 0xfd7350)");
+      if (Instance* in = e.GraphInstance(NodeGraph(m2->node))) {
+        // 0xfcca00: fires the action's AttackTiming output (+0x30) and runs the queue once (0xfccbf0) with the timing
+        // context (data object +0xb8: {hero handle, move, result byte}, +0xc0: the timing request); an output nothing is
+        // connected to runs no handler and the result stays 0.
+        const uint32_t t = Get<uint32_t>(m2->node, 0x30);
+        if (t && in->Connected(t, true))
+          NotPorted("0xfcca00's AttackTiming graph (WAMAttackTimingNode 0xfd7350 and its timing context)");
         requested = false;
       }
   }
