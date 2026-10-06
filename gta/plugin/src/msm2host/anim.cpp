@@ -10,6 +10,10 @@ namespace {
 
 constexpr float kBlend = 0.25f;   // one-shots
 constexpr float kRegrid = 0.1f;   // crossfade when the graph's variables move into another grid triangle
+// The first task after MSM2 mode starts (nothing of ours playing) blends in over GTA's pose: MSM2 has no hand-over, and
+// cut in it turned the root 26-90 deg in one frame at the entries after the wheel, the phone, a car and a respawn
+// (claude-ground modeswitch-20261006).
+constexpr float kEntryBlend = kBlend;
 
 // The moves whose ported states request their classes on the hero graph's layer 0: the swing, the Jump and Fall
 // states of the air driver (HostFallProc), the point launch (HostLaunch), the wall run (HostWallRun) and
@@ -60,7 +64,7 @@ void AnimDriver::stack(const GraphSwingAnim& swing) {
                            top.clips[0] == blendClips_[0] && top.clips[1] == blendClips_[1] &&
                            top.clips[2] == blendClips_[2];
     if (layered_ || top.handle != handle_ || top.variant != variant_)
-        playBlend(dicts, top.clips, top.weights, phases, top.blendIn);
+        playBlend(dicts, top.clips, top.weights, phases, clip_ ? top.blendIn : kEntryBlend);
     else if (!sameClips) playBlend(dicts, top.clips, top.weights, phases, kRegrid);
     layered_ = false;
     handle_ = top.handle;
@@ -124,8 +128,8 @@ void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing) {
         dicts[c] = slots[k].dict, clips[c] = slots[k].clip, weights[c] = slots[k].weight, phases[c] = slots[k].phase;
         rates[c] = slots[k].rate;
     }
-    // A new task cuts: the weights are the graph's from its first frame.
-    if (!same) playBlend(dicts, clips, weights, phases, 0.0f);
+    // A new task cuts (the weights are the graph's from its first frame), except the first after MSM2 mode starts.
+    if (!same) playBlend(dicts, clips, weights, phases, clip_ ? 0.0f : kEntryBlend);
     layered_ = true;
     handle_ = layer.back().handle;
     variant_ = layer.back().variant;
