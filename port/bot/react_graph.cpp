@@ -259,7 +259,8 @@ template <uint32_t... Offs> void Bind(Instance& in, uint8_t* node, int32_t index
   for (uint32_t off : {Offs...}) {
     uint32_t h = 0;
     for (uint32_t k = 0; k < g.plugCount; ++k)
-      if (in.graph().plugs[g.firstPlug + k].defOff == off) h = pe[g.firstPlug + k] >= 0 ? uint32_t(pe[g.firstPlug + k] + 1) : 0;
+      if (in.graph().plugs[g.firstPlug + k].defOff + 8 == off)  // the plug id word (plug +8); id 0: no handle
+        h = in.graph().plugs[g.firstPlug + k].id ? uint32_t(pe[g.firstPlug + k] + 1) : 0u;
     Put<uint32_t>(node, slot, h);
     slot += 4;
   }
