@@ -121,3 +121,58 @@ web_wings, jump_zips), build 0d1fbef50 (main + the handoff commits + the fixes a
   goes zip, swing jump, fall, land; the accepted config's recording testset.1004-0159 was deleted, and the 1005 test set's
   peter_wallcrawl has other frame times (the same pad gives another path).
 - Branch claude-bones left as it was (f4b9da9ff).
+
+## 2026-10-06 (2): kinematic hosted ped, hand-back on a settled Idle / Run, Jump type 0x17, wall crawl config
+
+### Ped physics while hosted (host.cpp enter / exit)
+
+Experiment switch (not kept) over corners_turns, slingshot, web_wings, jump_zips, fall_landing (hp-20261006-032647):
+drift = |GTA position at tick start - commanded| on hosted rows.
+
+| mode | drift | GTA fall task while hosted | corners_turns hand-back 397 |
+|---|---|---|---|
+| collision on, dynamic (main) | 0.5-1.3 m on 278-759 rows per config | yes (tasks 422/423 from the first hosted jump; GTA landing, stumble, fall 59 rows after 849) | pose kept: GTA's fall task ignored the forced motion state |
+| collision off (keepPhysics) | up to 1.08 m (the set velocity integrated) | no | upright in one frame |
+| FREEZE_ENTITY_POSITION | 0.0 m on every hosted row | no | upright in one frame |
+
+- The upright-in-one-frame snap is FORCE_PED_MOTION_STATE at the hand-back: on a ped whose GTA tasks are its idle
+  on-foot ones (6, 10, 35, 38) the forced run drops the held secondary clip. Seen in the video, not in the bones csv
+  (bones show a one-frame 20-27 deg Spine1-3 step only): video frames are the check for this. Tried and not helping:
+  shouldReset / updateState / forceAIPreCameraUpdate, TASK_FORCE_MOTION_STATE, forcing one tick later (the drop moves
+  with it), forcing during hosted ground states (the drop moves into jump_land), torso / head / arm IK off, ambient anims
+  off, AF_NOT_INTERRUPTABLE on the held clip. No force: the pose holds but GTA brakes from 5 to 0.7 m/s (jump_zips walks
+  away from a run); SET_PED_MIN_MOVE_BLEND_RATIO for 0.6 s does not stop the brake.
+- Kept: frozen while hosted, thawed first thing in exit(). Hand-back on Idle / Run only once the hero graph's layer 0
+  holds that class alone (ported.cpp groundHandBack): MSM2's crossfade from the landing / roll into Idle or Run plays
+  hosted, the held clip is the Idle / Run class's, and the forced run replaces a run pose with GTA's run.
+- hb2a-20261006-045327 / hb2b-20261006-050013 (renders --diagnostic, ~/Desktop/trevorswing-videos/handback-2 on the Mac):
+  drift 0.0 m on every hosted row of all six; landing_falls empty on all six; hand_back_snap empty on all six.
+  corners_turns hands back from Run at 414 (8.4 m/s) and 863 (9.4): runs on into GTA's run, every feel check passes.
+  slingshot: the roll's end blends into Idle hosted, hand-back at 750 standing (was the sitting -> standing snap).
+  jump_zips: Run at 555 (4.6 m/s) runs on. air_tricks: hand-back from Idle at 782. Remaining failures are not at the
+  hand-back: slingshot root step 92 deg at 650 and swing_jump camera lag, jump_zips clavicle pose snap 454, web_wings
+  glide camera step 738-740 and wall-run foot slide, air_tricks path divergence from 227 (camera inside Trevor ~690).
+- Hand-over camera "0.26 m cut" (gta>jump, corners_turns 738): only in the raw follow-camera check (hcam, the Follow
+  node). The displayed camera (SET_CAM = the blend from GTA's view node into Follow) passes camera_over_msm2 on all six.
+- Not covered: a car driving into a frozen hosted ped hits a fixed body (the mover's own pushes still move vehicles).
+
+### Jump type 0x17 (wall run corner hook's jump)
+
+- Fuzz seed 3118 air_low_strawberry threw at 2261 in the fall after CornerHook's jump: the jump ran on the wall jump's
+  kind (stand-in) and its fall read the config of driver +0x358 = 0x17. AirTuning kind 0x17 (driver vtable 0x5446e00,
+  airtuning/swing_jump_chain_0256 seq 57), TSAIR019 = tsair18 + the kind (data/scratch/claude-freeplay/t17/splice19b.py);
+  the wall jump stand-in is gone (enterJumpData(wallJump_.type)). Seed 3118 runs to the end (2457 rows); air_host passes
+  (testset/abilities_ground has 26 Jump 0x17 vf41s, 0 mismatches).
+
+### wall_run "no layer-0 instance pushed a pose"
+
+- The single layer-0 instance (Wall_Run_Intro_R f5b6c18d) was requested after the frame's advance (the ground states
+  advance the graph in their motion); MSM2 composed that frame before it. layer() is empty when every layer-0 instance is
+  unclocked (updates 0) and AnimDriver keeps the playing clips; clocked instances without a pose still throw, now naming
+  each instance's clock count. GTA fuzz 7000-7013 on this build: see below.
+
+### Wall crawl config
+
+- gta/harness/sbs/peter_wallcrawl_perch.json: same perch, heading 300 (tse_game over 21 headings 278.5-303 and 0.5 m
+  shifts). GTA crawl2-20261006-050556: grasp 266 (Peter 251), crawl to the jump off at 439 (Peter 439), fall 484 (484),
+  landing 569 (653). Same pilaster beside the glass as the accepted t1004 crawl (both videos in handback-2).
