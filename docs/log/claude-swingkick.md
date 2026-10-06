@@ -96,3 +96,38 @@ point, WebLineEventManager and the WebShooterLine entity), drawn by the host's w
   landing STAND-INs, not the line); answer_diff 21,065 numerical differences (whole session, reported).
 - anim/graph_trace.py: the render threw on a row whose first blend priority had weight 0 (5330); the grid now follows
   the heaviest clip's class.
+
+## 10-06 03:40 GTA free-play kicks next to towers (kickdemo7-20261006-033702, gta5)
+
+- data/scratch/claude-swingkick/kickdemo.py with kick_ground.pad (60 fps rows: A + stick forward 12 frames, then X
+  held 68 frames, in the air). The spots are flat ground 14 m from a tower facade, facing away from it
+  (data/scratch/claude-swingkick/canyon.py on the 1 m heightmap). Per-line log, far end (GTA):
+  - Maze Bank (-38.5,-819.5): (-53.37,-827.18,116.10), on the tower 72 m up;
+  - (95.5,-641.5): (106.33,-650.04,124.40), 80 m up;
+  - (-158.5,-1039.5): (-154.14,-1047.98,44.63), 17 m up.
+  Each line shoots for about 40 frames, then sticks. Contact sheet out/sheet_towers.jpg, looked at: a white knotted line
+  goes from Trevor's raised right hand up out of frame; Maze Bank: the kick ends against a plaza pillar
+  (dodge_to_wall). Legion Square, Peter's roof spot and open air: no surface within the rays' 30 deg cone, so the line
+  goes to start + 50 m (kickdemo5).
+- Offline (tse_game, temporary prints, not kept) at the Maze Bank spot: the kick's own rays (aimed at +0x524) hit the
+  tower from its first frame. The batch A after it rejects them: the WAM aim point is the frame-start position, so the
+  side test keeps only hits behind the frame's motion, and during the warp's approach the kick moves toward the tower.
+  The tower hit is taken 12 frames into the kick, and the far end moves there. This is the port's selection (bit
+  exact in the replays) under the host's WAM-aim STAND-IN.
+- Without play mode, a kick that ends within 0.07 s of the ground throws in HostKickCheck (kCombatLocation not
+  recorded; claude-zipkick's named throw): kickdemo6 Maze Bank fatal at 3323. In play mode the plugin hands back
+  (kickdemo7).
+- Videos (Mac ~/Desktop/trevorswing-videos/swingkick/): sbs_peter_swing_kick_webline_diagnostic.mp4 (+ .txt),
+  kick_towers_diagnostic.mp4 (+ .txt), and the baseline before the port, baseline_swingkick_main-d594b220a_*.mp4.
+
+## Left
+
+- Enemy targets: the kick into a GTA ped (TweakSync mode 0: the WAM attack pick with a target, AimTarget 0xf3d8f0 on
+  the ped, the root joint 0x36a0c00, the target-object and target-space paths that throw in HostSwingKick). GTA peds
+  are not in the host World, so the hunter's rays cannot hit them.
+- The WAM aim window (STAND-IN), the windup pick (air.cpp checkWindup: MSM2 punched at row 63 where the host kicks)
+  and so a READY side-by-side: sbs_diff fails from row 57 before any kick.
+- IronWhiplash's half of the hunter, the line ray 0x1033910 and the tentacle impact 0x1033c60 (not reached by the
+  kick).
+- After a hand-back the host stops updating WebRopes, so a dying line freezes until the next traversal (MSM2 keeps
+  it 2 s). Other states' StartWebLineEvents are not routed to the manager.
