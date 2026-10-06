@@ -122,11 +122,90 @@ wm-final-20261006-040303: sbs + every spot + travel:fwy_south (765 m, 3 swaps) +
 
 ## Left
 
-- IPL groups: 187 map groups of the whole-map cache were never queried by ipl_state.py (iplq.json in
-  wm-world-20261006-023025; `mg-flight school 5` has a space and cannot be queried); 64 are active in the 100%
-  save, 25 of them with collision, 18 of those outside downtown (canyonriver01, chophillskennel, trevorstrailer,
-  trailerpark{a..e}_grp2, dockcrane1, plane_crash_trench, methtrailer_grp3, ...). The host treats them as inactive:
-  no collision there. data/engine/ipl_active.txt is shared with tse_game and the renderer, and 17 of the 64 are in
-  downtown's cache (7 with collision), so adding them changes downtown; not done.
-- Sandy Shores and other low towns have few volumes (the generator is tuned on downtown).
-- HostSprintMount fatal above.
+- IPL groups, the sprint mount fatal and the freeze: next section. Low towns' volumes: its own section.
+
+## 2026-10-06 morning: freeze hunt, IPL state, sprint mount fatal
+
+### Freeze 4 s after a square swap (wm-world4-20261006-030609)
+
+- Instrumentation (merged with this section): the plugin CSV has `sq_build` (a square build running on its worker),
+  `sq_free` (the replaced square being freed on its worker), `sq_us` (the script thread's time in GtaWorld::stream that
+  frame) and `sq_swaps`; ctl_out.txt has one `evt square frame=.. box=.. build_ms=.. swap_us=..` per square swapped in.
+- Hang dump (gta/plugin/src/hangwatch.cpp): a watchdog thread in the core; when core_tick has not run for 3 s it
+  writes every thread's stack of the GTA process (module+rva and the nearest export) to `<ctl>/hang.txt`, up to 3
+  times 10 s apart. It reads the loader's module list and each module's .pdata itself (no ntdll lookup that could
+  wait on a lock a suspended thread holds), no heap. session.py keeps hang.txt and the core DLL; fault_sym.py names
+  the core's frames. Checked with the new `stall 5000` command (wm-hang2-20261006-051220): the script thread's stack is
+  Sleep <- the core's stall handler <- core_tick <- TrevorSwing.asi <- ScriptHookV's fiber; 150 threads dumped; GTA's
+  own hang watchdog (0x12c4c0, docs/re-gta/boot.md) is the thread sleeping at GTA5_Enhanced.exe+0x12c6a4.
+  The dump also runs in play.sh sessions, so a freeze while the user plays leaves its stacks in hang.txt.
+- Not reproduced: 10 swing runs of 120-180 s (wholemap_check travel, started from Legion, the freeway south of it
+  and the Del Perro pier) in wm-hang-20261006-042652, wm-ipl-20261006-044122 and wm-iplsbs-20261006-050028 (gta5b):
+  51 squares swapped in during the traversals (75 square events with the teleports), up to 2.7 km from the start, no
+  hang, no fatal.
+- Per square: build 0.27-1.94 s on the worker, the swap frame's stream() 140 us to 1.9 ms. Of 105,824 travel frames
+  2.2 % had a build running; of the 463 frames over 34 ms, 12.3 % (57) did: a build on the worker makes a slow frame
+  about 5 times as likely (the box ran at load 20-40 with MSM2 and builds beside it). No slow frame had a free
+  running.
+- What the old freeze was not: no plugin wait on a worker happens 4 s after a swap (the script thread joins the build
+  thread at the swap, in next_.get(), and the previous free thread when it starts the next free; both at the swap
+  frame), and the square's replacement holds no handle into the old square (hits carry entity ids, not instance
+  indices). GTA froze the same way before the whole map: GTA's own hang watchdog crash (60 missed main-loop heartbeats)
+  is in the CrashLogs of both instances from 09-30, 10-02 and 10-05 (claude-freeplay: once with the game idle at
+  Legion for 15 min). Cause still open; the next occurrence has hang.txt.
+- Found on the way (not this task): the travel pad gets the hero stuck for minutes in hosted loops at two places:
+  (267,-719, z 81.6), jump_land <-> jump moving 2 m in 50 s (wm-hang-20261006-042652 travel 1), and the FIB tower
+  facade (119.7,-726.1, z 235.85), wall_run (wall_run_outro_up) -> zip -> swing_jump -> wall_run for over 2 min
+  (wm-iplsbs travel 1, both with RT and the stick held).
+
+### IPL state (data/engine/ipl_active.txt, shared)
+
+- engine/src/core/world.cpp had `a scripted ymap never loads` before the group test, and the importer flags every
+  map-group ymap scripted (World.cs Scripted(): CMapData's script flag): no map-group ymap ever loaded, in the host,
+  tse_game or the renderer; ipl_active.txt only switched static ybns (BoundMapGroup). Now a map-group ymap loads when its
+  group is active, another scripted root ymap when it is active by its own name (REQUEST_IPL of a ymap).
+- gta/harness/ipl_state.py queries every map group and scripted root ymap of data/engine/cache and cache_host_world
+  (ymaps and static bounds) besides its old sources; `s:` native arguments take %XX escapes (`mg-flight school 5`).
+  Run in wm-ipl-20261006-044122 (12:00, the 100% save as boot.py loads it): 709 names, 141 active (was 382 queried,
+  32 active). engine/tools/ipl_active.py wrote the new data/engine/ipl_active.txt (141 lines; the old one is in
+  data/scratch/claude-wholemap/ipl_active_old.txt). No group of the old file is inactive.
+- Scripted root ymaps active: the `_lod` ymaps of the active groups and two occluder ymaps (occl_meth_grp1,
+  ship_occ_grp2); none has collision.
+- What the host gains (data/scratch/claude-wholemap/ipl_diff.py, CollisionWorld's selection): whole map 1,590
+  entities with collision and 39 ybns, nothing lost: Vespucci and Chumash day props (vb_30/33/34/35/36_day, ch1_01_day,
+  ch1_12_props_day), the Sandy and Grapeseed trailer parks and Trevor's trailer (trailerpark{a..e}_grp2,
+  trevorstrailer, methtrailer_grp3), canyonriver01, dockcrane1, plane_crash_trench, farm_burnt_props, triathlon props,
+  golf flags, fruit stalls, ... Downtown's cache: 50 entities (FIB atrium glass atriumglstatic 38 at z 263,
+  dt1_03_shutter, dt1_21_prop_lift_on, golf flags, id2_14_pre_no_int) and 9 ybns (carwashes, dt1_03 shutter and
+  garage, fakeint, id2_14).
+- Day/night: the day groups (vb_*_day, ch1_01_day/morning) are GTA's state at 12:00 (and at the side-by-sides' 14:00).
+  GTA swaps them by the hour; the file holds the day state.
+- Downtown side-by-sides: the nearest changed collision to any config's last GTA hero path (all 29 configs, their
+  latest sbs CSV) is 83 m away (bounding sphere; dt1_03_shutter for high_swings_perch and peter_fall_landing_perch),
+  farther than the host's map queries reach (kCoverMargin 60 m). Rerun on the new state in wm-iplsbs-20261006-050028
+  (scratch sbs_cmp.py, aligned on the padscript start):
+  | config | previous run | same host state | first row over 1 cm | at the end | state sequence |
+  |---|---|---|---|---|---|
+  | high_swings_perch | slingfix-20261005-231059 | 673 of 673 | 192 | 0.22 m | same |
+  | peter_fall_landing_perch | part8e-20261006-030533 | 865 of 900 (first difference row 224) | 183 | 0.04 m | same |
+  | peter_swing_launch_perch | wm-final-20261006-040303 | 664 of 665 (row 240) | 177 | 2.29 m | same |
+  Two earlier runs of each on unchanged state differ more (high_swings_perch 589 of 673, 24 m at the end;
+  fall_landing_perch 506 of 900; swing_launch_perch row 240 and 1 cm at 192): the reruns are within GTA's run-to-run
+  variation.
+- Engine tests on the new file and rule (worktree build): collision_query 0 failures (capsule hits 274 -> 275),
+  world_queries_host PASS (rays hitting a prop 60 -> 61), world_queries_oracle PASS (26,809 checks), map_probe_host
+  PASS.
+
+### HostSprintMount "no clip playing on layer 0 at entry" + access violation
+
+- The three sessions with the fatal (handoff1-20261005-201946, wm-world-20261006-023025, wm-world2-20261006-024256)
+  ran plugins built before 9ba6c9c17 (claude-freeplay: a mount from GTA's ground requests the Run layer).
+- Current tree (main + this branch), wm-ipl-20261006-044122: the same Sandy Shores wall test that hit it in wm-world2
+  (wall 2, heading 68: gta, jump, fall, jump_land, gta, sprint_mount) and a new mount test (run at the wall with RT held
+  from the padscript start: the first entry after Host::restart is a sprint mount from GTA's ground; Sandy wall 1:
+  gta, sprint_mount, jump, sprint_mount, jump, jump_land_idle) enter the mount with no fatal. At the other walls
+  (Paleto, Legion, Sandy hangars) the RT run enters nothing (GTA keeps the ped).
+- The access violation after it is the plugin's own std::abort(): a fatal outside play mode aborts (core_tick), and
+  the fault's core frame is core_tick.cold right after `call abort` (fault_sym.py on wm-world2's DLL: core+0x3e82a7;
+  objdump: the return address of `call 328387378 <abort>`); the faulting rip 0x6ffff52ac9fe is in a Wine DLL under it.
+  Fault reports now name the module and nearest export of a non-core rip.
