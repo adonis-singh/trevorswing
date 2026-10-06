@@ -401,12 +401,65 @@ constexpr double kOverlap = 1e-3;
 // The most query points a cast takes: hknpCylinderShape's 2 x 64 vertices (msm2/cylinder.h).
 constexpr int kMaxQueryPoints = 128;
 
+// The query hull q[0..nq) grown by r with points inside a primitive's core (closestCore returned 0, onCore a common
+// point): of the directions that can separate them (a box's six face normals; a cylinder's axis both ways and the
+// radial one through onCore; a sphere's or capsule's radial one through the hull's centroid), the one that needs the
+// least shift. depth that shift, normal it, pos the deepest query point moved onto the primitive's surface.
+void penetration(const CollisionWorld::Prim& p, const D* q, int nq, double r, D onCore, double& depth, D& normal,
+                 D& pos) {
+    const D a = dv(v(p.a)), b = dv(v(p.b));
+    D mid{};
+    for (int j = 0; j < nq; j++) mid = mid + q[j] * (1.0 / nq);
+    D dirs[6];
+    int nd = 0;
+    auto add = [&](D d) {
+        const double l = std::sqrt(dot(d, d));
+        if (l > 0) dirs[nd++] = d * (1 / l);
+    };
+    switch (p.type) {
+        case CollisionWorld::Box:
+            for (const D e : {b, dv(v(p.c)), dv(v(p.d))}) add(e), add(e * -1.0);
+            break;
+        case CollisionWorld::Cylinder: {
+            const D ax = b - a;
+            add(ax), add(ax * -1.0);
+            add(cross(cross(ax, onCore - a), ax));
+            break;
+        }
+        case CollisionWorld::Sphere: add(mid - a); break;
+        case CollisionWorld::Capsule: {
+            const D ax = b - a;
+            const double t = std::clamp(dot(mid - a, ax) / dot(ax, ax), 0.0, 1.0);
+            add(mid - (a + ax * t));
+            break;
+        }
+        case CollisionWorld::Tri: fatal("collision: a triangle's penetration");
+    }
+    if (nd == 0) fatal("collision: a cast starting with its centre on a sphere's or capsule's core");
+    const double kr = coreRadius(p);
+    depth = INFINITY;
+    for (int i = 0; i < nd; i++) {
+        const D n = dirs[i];
+        const double top = dot(support(p, n), n) + kr;
+        int lo = 0;
+        for (int j = 1; j < nq; j++)
+            if (dot(n, q[j]) < dot(n, q[lo])) lo = j;
+        const double o = dot(n, q[lo]), shift = top + r - o;
+        if (shift < depth) depth = shift, normal = n, pos = q[lo] - n * (o - top);
+    }
+}
+
 // First t in [0, tMax] at which the convex hull of q[0..nq) grown by r (a capsule: the segment q[0]-q[1]) moved by
-// t * move touches the primitive, by
-// conservative advancement along the separating direction (van den Bergen's GJK ray cast; exact for convex shapes
-// under translation). A capsule touching at t = 0 and moving away does not hit; one that starts more than kOverlap
-// inside the primitive does not either (the overlap query finds it): MSM2's body cast 0x2c00830 leaves a standing capsule
-// half inside the crawled face through WallCrawlToWallRun (testset, 14 turns, steps <= 0.143 m) and ToJump.
+// t * move touches the primitive, by conservative advancement along the separating direction (van den Bergen's GJK
+// ray cast; exact for convex shapes under translation). A capsule touching at t = 0 and moving away does not hit.
+// One that starts more than kOverlap inside:
+// - a box, sphere, capsule or cylinder (MSM2's hknpBoxShape / convex shapes): hits whatever the move, at t = minus the
+//   depth (the fraction 0x2bf1a80 reads is hknp's signed distance, metres, not a share of the move), normal out of the
+//   primitive, pos on its surface. claude-fixes' MSM2 takes against boxes added to tile_m24 (docs/log/claude-fixes.md):
+//   a capsule 0.223 m inside a box gets fraction -0.223 on every cast, any move direction; the body's slide then
+//   pushes it out by the skin (vf11) or holds it.
+// - a triangle: no hit. MSM2's mesh walls do not report a standing capsule whose axis lies in the crawled face
+//   (testset zip_wall 9384, WallCrawlToJump; perch-issue 10-02).
 bool castPrim(const CollisionWorld::Prim& p, const D* q, int nq, double r, D move, double tMax, double& t, D& pos,
               D& normal) {
     const double kr = coreRadius(p), rr = r + kr;
@@ -416,10 +469,22 @@ bool castPrim(const CollisionWorld::Prim& p, const D* q, int nq, double r, D mov
         D at[kMaxQueryPoints];
         for (int i = 0; i < nq; i++) at[i] = q[i] + move * t;
         const double dist = closestCore(at, nq, p, a, k);
+        if (it == 0 && dist - rr < -kOverlap) {
+            if (p.type == CollisionWorld::Tri) return false;
+            if (dist > 0) {
+                normal = (a - k) * (1 / dist);
+                pos = k + normal * kr;
+                t = dist - rr;
+            } else {
+                double depth;
+                penetration(p, q, nq, r, k, depth, normal, pos);
+                t = -depth;
+            }
+            return t <= tMax;
+        }
         if (dist == 0) return false;
         const D n = (a - k) * (1 / dist);
         const double gap = dist - rr, closing = -dot(move, n);
-        if (it == 0 && gap < -kOverlap) return false;
         if (closing <= 0) return false;
         if (gap <= kTouch) return pos = k + n * kr, normal = n, true;
         t += gap / closing;

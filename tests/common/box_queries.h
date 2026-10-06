@@ -87,23 +87,9 @@ inline bool cast(const Box* first, const Box* last, const Vec3& a, const Vec3& b
     return found;
 }
 
-// The capsule (axis a-b, radius r) moved by `move` against box x, as 5 spheres along its axis (CollisionWorld::capsule's
-// rule: a box the capsule starts overlapping does not hit), each swept by cast.
-inline bool capsule(const Box& x, const Vec3& a, const Vec3& b, float r, const Vec3& move, RayHit& hit) {
-    bool any = false;
-    for (int i = 0; i <= 4; i++) {
-        const float t = i * 0.25f;
-        const Vec3 p = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
-        RayHit h{};
-        if (touch(x, p, r, h)) return false;
-        if (cast(&x, &x + 1, p, {p.x + move.x, p.y + move.y, p.z + move.z}, r, h) && (!any || h.dist < hit.dist))
-            hit = h, any = true;
-    }
-    return any;
-}
-
 // The convex hull of `pts` grown by r (the crawl body's cylinder, msm2/cylinder.h) moved by `move` against box x, as
-// CollisionWorld::convex casts it (its castConvexPrim on the box as a primitive).
+// CollisionWorld::convex casts it (its castConvexPrim on the box as a primitive). A start inside the box hits at minus
+// the depth (dist = t * |move|).
 inline bool convex(const Box& x, const std::vector<Vec3>& pts, float r, const Vec3& move, RayHit& h) {
     std::vector<tse::Vec3> q;
     for (const Vec3& p : pts) q.push_back({p.x, p.y, p.z});
@@ -119,6 +105,11 @@ inline bool convex(const Box& x, const std::vector<Vec3>& pts, float r, const Ve
     h.pos = {pos.x, pos.y, pos.z}, h.normal = {nrm.x, nrm.y, nrm.z};
     h.dist = t * std::sqrt(move.x * move.x + move.y * move.y + move.z * move.z);
     return true;
+}
+
+// The capsule (axis a-b, radius r) moved by `move` against box x, as CollisionWorld::capsule casts it.
+inline bool capsule(const Box& x, const Vec3& a, const Vec3& b, float r, const Vec3& move, RayHit& hit) {
+    return convex(x, {a, b}, r, move, hit);
 }
 
 // One hit per box (`hit(box, RayHit&)`) whose surface `mask` meets (World::meets; every box has the map's flags),

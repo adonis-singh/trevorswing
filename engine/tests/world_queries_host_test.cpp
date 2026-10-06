@@ -105,7 +105,8 @@ bool nearest(const std::vector<tse::CollisionHit>& all, const std::vector<tse::C
     auto same = [](const tse::CollisionHit& a, const tse::CollisionHit& b) {
         return a.instance == b.instance && a.part == b.part && a.poly == b.poly && a.t == b.t;
     };
-    float far = 0;
+    // Casts that start inside a box or another convex primitive hit at minus the depth (castPrim): t may be negative.
+    float far = -INFINITY;
     for (const auto& k : kept) {
         bool found = false;
         for (const auto& h : all) found |= same(h, k);
@@ -115,7 +116,7 @@ bool nearest(const std::vector<tse::CollisionHit>& all, const std::vector<tse::C
     for (const auto& h : all) {
         bool in = false;
         for (const auto& k : kept) in |= same(h, k);
-        if (!in && h.t < far * (1.0f - 1e-6f)) return false;
+        if (!in && h.t < far - 1e-6f * std::fabs(far)) return false;
     }
     return true;
 }
