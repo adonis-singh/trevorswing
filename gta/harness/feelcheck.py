@@ -19,12 +19,18 @@ over LAG_ROWS rows: the parked camera of a landing), foot slide (a hero on the g
 in the state after its entry rows, or legs standing still while he travels), pose snap (a bone turning faster than
 MSM2's clips of the state turn it), hand-back snap (the same pose limit and MSM2's largest speed change into
 an on-foot state, across a host -> GTA hand-back), penetration (the body or the camera inside GTA's collision, tse_ray).
+
+Authored cuts (authored_cuts): a layer-0 class whose blend-in in MSM2's graph data is 0 s (Fastfall_Land_Roll,
+Crawl_ToWallJump) cuts to its clip's first frame in one frame in MSM2 too (claude-feel 10-06); the pose step of that one
+row is not held to a clip rate, neither by pose_snap nor by the root step. Every other row, and every class change with
+a non-zero blend-in, is.
 """
 import csv
 import functools
 import itertools
 import json
 import math
+import struct
 import subprocess
 from pathlib import Path
 
@@ -209,8 +215,9 @@ def checks(rows: dict[int, dict], root: dict[int, Mat], frames: list[int], *, ca
     pose = camera_pose if camera_source == 'follow' else displayed_camera_pose
     trav = [s for s in frames if rows[s]["host"] != "gta" and s + 1 in rows]
     playing = sum(rows[s + 1]["anim_playing"] == "1" for s in trav)
+    cuts = authored_cuts(rows)
     steps = [(turn_deg(root[s], root[s + 1]), s) for s in frames
-             if s + 1 in rows and (rows[s]["host"], rows[s + 1]["host"]) != ("gta", "gta")]
+             if s + 1 in rows and (rows[s]["host"], rows[s + 1]["host"]) != ("gta", "gta") and s + 1 not in cuts]
     # voice keeps the last line's name after it ends (sbs-20261002-101652: SUPER_HIGH_FALL with speech_any 0)
     fall_line = lambda r: "FALL" in r["voice"] and "1" in (r["speech_any"], r["pain"])  # noqa: E731
     in_fall = lambda r: r["host_fall"] == "1" or (r["host"] == "gta" and r["falling"] == "1")  # noqa: E731
@@ -296,6 +303,38 @@ def skeleton() -> tuple[dict[str, int], list[int]]:
     return {b["name"]: b["index"] for b in bones}, [b["parent"] for b in bones]
 
 
+@functools.cache
+def class_blends() -> dict[int, tuple[float, dict[int, float]]]:
+    """Layer-0 class hash -> (word 14: blend-in s from another class, {class: s} its transition table), from the hero
+    graph (graph_trace.class_records: peter.tsag). Graph::Insert 0x28cff60 (port/animgraph/graph.cpp): the blend-in is
+    the current class's transition entry for the new class, else the new class's word 14, times the request's blend."""
+    from sbs_host import graph_trace  # sbs_host imports this module
+    out = {}
+    for w, blob in graph_trace.class_records():
+        if w[12] == 0:
+            out[w[0]] = (struct.unpack("<f", struct.pack("<I", w[14]))[0],
+                         dict(struct.iter_unpack("<If", blob[w[11]:w[11] + 8 * w[10]])))
+    return out
+
+
+def authored_cuts(rows: dict[int, dict]) -> set[int]:
+    """Rows whose pose step is a cut MSM2's graph data authors: the host's layer-0 class changes on row c to one whose
+    blend-in from the class before is 0 s (class_blends); GTA starts the new clip on c or c + 1 (anim_time -1) and the
+    bones show the cut on the row after that (wallcrawl 431 -> 432, slingshot 650 -> 651, jump_zips 453 -> 454)."""
+    blends, out = class_blends(), set()
+    for c in sorted(rows):
+        if c - 1 not in rows or "gta" in (rows[c]["host"], rows[c - 1]["host"]):
+            continue
+        a, b = int(rows[c - 1]["graph_class"], 16), int(rows[c]["graph_class"], 16)
+        if a == b or blends[a][1].get(b, blends[b][0]) != 0.0:
+            continue
+        start = next((g for g in (c, c + 1) if g in rows and float(rows[g]["anim_time"]) == -1.0), None)
+        if start is None:
+            raise RuntimeError(f"row {c}: 0 s class {b:08x} without a clip start on GTA on this row or the next")
+        out.add(start + 1)
+    return out
+
+
 def lint_limits(path: Path = MSM2_LIMITS) -> dict:
     return json.loads(path.read_text())["lint"]
 
@@ -366,12 +405,13 @@ def lint(rows: dict[int, dict], bones: dict[int, np.ndarray], frames: list[int],
     """The user's feel complaints as checks on host rows, each a list of findings (empty = pass), limits from `path`:
     camera_lag [row, state, eye to feet distance m, MSM2's largest in the state, "dist"]: the follow camera further from
       the hero than MSM2's camera ever is in that state; [row, state, growth over LAG_ROWS host rows in a row, MSM2's largest, "grow"].
-    foot_slide [row, state, ground speed m/s, MSM2's largest in the state after ENTRY_ROWS rows, "speed"]: faster than
-      that for RUN rows, in a SLIDE_STATES state; [row, state, speed, feet-to-pelvis travel over speed, "legs"]: over
-      SLIDE_ROWS rows at SLIDE_V_MIN m/s or more, the feet move relative to the pelvis less than STRIDE_MIN of his travel.
+    foot_slide [row, state, the feet's ground speed m/s, MSM2's largest in the state after ENTRY_ROWS rows, "speed"]:
+      faster than that for RUN rows, in a SLIDE_STATES state; [row, state, the feet's speed, feet-to-pelvis travel over
+      speed, "legs"]: over SLIDE_ROWS rows at SLIDE_V_MIN m/s or more, the feet move relative to the pelvis less than
+      STRIDE_MIN of his travel.
     pose_snap [row, state, worst bone, deg/s, limit, bones over]: a POSE_BONES bone's parent-relative rotation turns
       SNAP_MARGIN times faster than MSM2's clips of the state (POSE_CATEGORIES, and of the state before for BLEND_ROWS
-      rows) turn its source joint.
+      rows) turn its source joint; not on an authored_cuts row.
     hand_back_snap [row, "pose", worst bone, deg/s, limit, bones over]: the same on the two rows from a host -> GTA
       hand-back, against the state before; [row, "speed", change m/s, limit]: the speed change over the hand-back against
       MSM2's largest change into an on-foot state from the state before (ground_dv).
@@ -383,7 +423,6 @@ def lint(rows: dict[int, dict], bones: dict[int, np.ndarray], frames: list[int],
     names, _ = skeleton()
     pos = lambda s: np.array([float(rows[s][k]) for k in "xyz"])  # noqa: E731
     speed = lambda s: float(np.linalg.norm(pos(s) - pos(s - 1))) / row_dt(rows[s])  # noqa: E731
-    ground = lambda s: math.hypot(*(pos(s) - pos(s - 1))[:2]) / row_dt(rows[s])  # noqa: E731
     # camera lag
     lag = []
     dist = {s: math.dist(camera_pose(rows, s)[0], pos(s) - [0, 0, PED_ORIGIN_M]) for s in host
@@ -397,31 +436,34 @@ def lint(rows: dict[int, dict], bones: dict[int, np.ndarray], frames: list[int],
             lag.append([s, rows[s]["host"], round(dist[s], 2), round(top, 2), "dist"])
         elif all(g in dist for g in range(s - LAG_ROWS, s)) and dist[s] - dist[s - LAG_ROWS] > grow:
             lag.append([s, rows[s]["host"], round(dist[s] - dist[s - LAG_ROWS], 2), round(grow, 2), "grow"])
-    # foot slide
+    # foot slide, measured at the feet (the midpoint of the foot bones): the ped origin is PED_ORIGIN_M along the actor's
+    # up and swings when the actor turns while its position holds (crawl_towalljump turns him upright off the wall)
     slide, since = [], {}
     for s in sorted(host):
         since[s] = since[s - 1] + 1 if s - 1 in since and rows[s - 1]["host"] == rows[s]["host"] else 0
-    over = [s for s in host if rows[s]["host"] in SLIDE_STATES and since[s] >= ENTRY_ROWS
-            and (hits := msm2_states(rows[s]["host"], states))
-            and ground(s) > max(states[h]["ground_v"][0] for h in hits)]
-    for s in runs(over, RUN):
-        hits = msm2_states(rows[s]["host"], states)
-        slide.append([s, rows[s]["host"], round(float(ground(s)), 1), round(max(states[h]["ground_v"][0] for h in hits), 1), "speed"])
     feet = [names["SKEL_L_Foot"], names["SKEL_R_Foot"]]
     pelvis = names["SKEL_Pelvis"]
+    walk = {s: (bones[s][feet, :3].mean(axis=0) - bones[s - 1][feet, :3].mean(axis=0)) / row_dt(rows[s])
+            for s in host if s in bones and s - 1 in bones}
+    over = [s for s in host if rows[s]["host"] in SLIDE_STATES and since[s] >= ENTRY_ROWS and s in walk
+            and (hits := msm2_states(rows[s]["host"], states))
+            and math.hypot(*walk[s][:2]) > max(states[h]["ground_v"][0] for h in hits)]
+    for s in runs(over, RUN):
+        hits = msm2_states(rows[s]["host"], states)
+        slide.append([s, rows[s]["host"], round(math.hypot(*walk[s][:2]), 1), round(max(states[h]["ground_v"][0] for h in hits), 1), "speed"])
     stride = {s: max(np.linalg.norm((bones[s][f, :3] - bones[s][pelvis, :3]) - (bones[s - 1][f, :3] - bones[s - 1][pelvis, :3]))
-                     for f in feet) / row_dt(rows[s]) for s in host if s in bones and s - 1 in bones}
+                     for f in feet) / row_dt(rows[s]) for s in walk}
     for s in host:
         win = range(s - SLIDE_ROWS + 1, s + 1)
         if rows[s]["host"] in SLIDE_STATES and since[s] >= SLIDE_ROWS - 1 and all(g in stride for g in win):
-            v, st = np.mean([speed(g) for g in win]), np.mean([stride[g] for g in win])
+            v, st = np.mean([np.linalg.norm(walk[g]) for g in win]), np.mean([stride[g] for g in win])
             if v >= SLIDE_V_MIN and st < STRIDE_MIN * v:
                 slide.append([s, rows[s]["host"], round(float(v), 1), round(float(st / v), 2), "legs"])
     # pose snap
     steps = local_steps(bones, frames)
-    snaps = []
+    snaps, cuts = [], authored_cuts(rows)
     for s in host:
-        if s not in steps:
+        if s not in steps or s in cuts:
             continue
         # the MSM2 clips of this state and, just after a state change, of the one before
         ago = next((k for k in range(BLEND_ROWS) if s - k - 1 in rows and rows[s - k - 1]["host"] != rows[s]["host"]), None)
