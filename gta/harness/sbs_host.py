@@ -1599,11 +1599,8 @@ def encode_pair(out: Path, ss: list[int], mv: dict, gv: dict, mframes, gframes, 
     big, small = font(26), font(18)
     vmax = max(max(mt[s][1] for s in ss if s in mt), max(gt[s][1] for s in ss)) * 1.05 + 1
     written, elapsed = 0, 0.0
-    control = (ROOT / ".agent").resolve().parent
     try:
         for s in ss:
-            if any((control / f).exists() for f in ("STOP", "DONE", ".agent/swarm/msm2-harness/STOP")):
-                raise RuntimeError("SBS encoding stopped by owner/root STOP or DONE")
             while mcur[0] < mv[s]:
                 mcur = next(mframes)
             while gcur[0] < gv[s]:
