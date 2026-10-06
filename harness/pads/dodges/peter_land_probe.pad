@@ -1,0 +1,8 @@
+# Peter (save peter_tower): the high_swings opening off the roof edge onto the lower roof, no RT; to time the landing.
+# frames buttons lt rt lx ly rx ry
+20 - 0 0 0 0 0 0
+60 - 0 0 0 0 32767 0
+10 - 0 0 0 0 0 0
+8 A 0 0 14000 32767 0 0
+42 - 0 0 14000 32767 0 0
+180 - 0 0 0 0 0 0
