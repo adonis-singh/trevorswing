@@ -78,8 +78,9 @@ public:
     bool active() const;
     const msm2::state::MeleeSynced& state() const;
 
-    // The host manager's contact distance (STAND-IN, see above): hero root to target root at the impact.
-    static constexpr float kContactDistance = 1.0f;
+    // The host manager's contact distance (STAND-IN, see above): hero root to target root at the impact, as MSM2's
+    // anchor solve left Peter at combo_ground_2's SyncedAnimImpactEvent (dev/combat-1 frame 3872: 0.56 m XZ).
+    static constexpr float kContactDistance = 0.56f;
 
 private:
     struct Impl;
