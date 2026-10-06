@@ -124,3 +124,48 @@ Density is driven by facade area, not footprint. MSM2 has more volumes per facad
 kit-built detail (1,260 point boxes, 356 stacked boxes, narrow 1 m panels on pilasters); v1 has one panel per
 simplified run. The hunter gather (radius 62 + 3 = 65 m, stop at 128 records, docs/re/attach-points.md) saturates in
 76% of Midtown positions and 39% of LS high-rise positions, so the cap binds in both.
+
+## s7 Low-rise districts (Queens/Brooklyn) and objects by class
+
+Tiles: of the 509 Queens/Brooklyn tiles with volumes, 66 have building-sized model instances whose tops reach at most
+20 m above the tile street (p90, model AABBs). `msm2/object_conventions.py` measured those 66 on a 1 m heightmap; the
+14 whose buildings (heightmap tiers > 3 m above the street, not trees or pole objects) cover at least 10% of the tile
+with a cell-weighted p90 height of at most 20 m are the low-rise set: Queens tile_aa15, tile_af18, tile_af19,
+tile_ae20, tile_x21, tile_ae22; Brooklyn tile_ad54, tile_ai51, tile_af52, tile_ae52, tile_ag51, tile_af53, tile_ah52,
+tile_ah50 (0.23 km2; building p90 8.5 to 19.8 m). Queens/Brooklyn has no detached-house districts: the lowest built-up
+tiles are 3 to 5 storey rows. Outputs `data/gta/msm2_conventions/lowrise_*`.
+
+| measurement | MSM2 low-rise (14 tiles) | MSM2 Midtown |
+|---|---|---|
+| volumes per tile p25 / p50 / p75 | 23 / 33 / 58 (2,677 per km2) | 79 / 115 / 177 |
+| per km2: box / point / slab / panel | 1,229 / 1,103 / 188 / 157 | |
+| panels per tile p50 | 0 | 67 |
+| facade coverage at street level p50; by height band 0-10 / 10-30 m | 0.07; 0.08 / 0.21 | 0.45; 0.25 / 0.62 |
+| volumes per 1000 m2 of facade p50 | 1.59 | 1.96 |
+| mean building height p50 / footprint share p50 | 13.3 m / 0.34 | 64.3 m / 0.49 |
+| what the volumes sit on (614) | trees 367 (60%); building and other models 201, of them light poles 71 (industrial, zoo and stadium light poles, boxes and panels); street-light heads 17; billboards 8; HVAC 6; antennas 5 | |
+| buildings wrapped (half the wall within 1.5 m of a volume), 3-6 / 6-9 / 9-12 / 12-20 m | 1% / 7% / 17% / 46% (118 / 82 / 85 / 54 buildings) | |
+| hunter gather (65 m at street + 30 m) p50 / p95, over the 14 tiles' bounding box | 43 / 114 | 188 / 324 |
+| ledge paths per tile p50: parkour / roof edge / railing / point perch / street-light perch | 134 / 31 / 32 / 20 / 0 | 369 / 55 / 35 / 78 / 8 |
+
+Objects by class, every tile of the district (`object_conventions.py objects`, model AABBs; marked = a volume centre in
+the AABB with 0.5 m pad, or a volume containing its centre; for trees only points and six-face boxes no larger than the
+crown count):
+
+| object (family, height) | Queens/Brooklyn marked | Midtown marked | markup |
+|---|---|---|---|
+| trees 8-12 / 12-16 / 16-20 / 20-30 / 30+ m | 5% / 51% / 84% / 97% / 99% (18,640 trees) | 6% / 94% / 95% / 100% / 4 of 4 (3,747) | QB: flags-17 boxes p50 2.0 x 1.4 x 2.0 (12-16 m) to 3.5 x 2.0 x 4.7 m (20-30 m) and 2 m cubes, 2 to 4 per tree (8 at 30 m+); Midtown: 1 m cubes, flags 0/16, 4 per tree. Centre at 0.76 of the tree height in both |
+| tall street light jn_tall_street_light, 14.3 m | 142 / 142 | 25 / 25 | one 1.6 x 0.6 x 1.6 m flags-16 volume on the lamp head (top + 0.05 m) |
+| parking-lot light, 15-24 m | 189 / 192 | 29 / 29 | 10 x 2 x 2 m flags-1 slab or 0.5 x 0.6 x 6.4 m |
+| short street light rb_street_light_short, 6.5 m | 58 / 184 | 0 / 36 | 0.9 x 0.3 x 0.4 m flags-1 slab |
+| globe, park and modern lamps, 3.2-3.7 m | 12 / 1,226 | 1 / 363 | none |
+| powerline pole powerline_pole_simple, 11.6 m | 31 / 212 (16 with a 2.8 x 0.6 x 0.6 m crossarm box and a 1.3 x 2 x 1.2 m cube) | none in Midtown | not a rule |
+| telephone pole, train powerline masts | 0 / 4, 0 / 146 | | |
+| billboard boards and stands (jp_billboard_8x3, 4x3, 12x3, stands) | 161/166, 119/121, 44/46, 329/329 | 91/98, 46/48, 39/41, 170/171 | 8 x 8 x 0.8 m flags-2 panel over the board, or flags-0 boxes 8 x 0.4 x 2.9 / 8 x 6 x 0.9 m |
+| wooden water tower jp_wood_watertower, 10.5 m | 166 / 434 | 92 / 94 | 3.2 x 3.6 x 3.2 m flags-0 box on the tank |
+| water tower jn_water_tower, 16 m | 65 / 76 | 43 / 54 | 4 x 4.4 x 4 m flags-0 box |
+
+Billboards, water towers and tall street lights are marked in Midtown as in Queens/Brooklyn; s3's "0 marked" for street
+lights counted the pole instance, whose head is a separate instance. What differs by district is the size of the tree
+markup (bigger six-face boxes in Queens/Brooklyn) and the low-rise buildings, which carry almost no volumes. The GTA
+comparison and why the generator was not changed: `docs/log/claude-wholemap.md`, "Low-town swing points".
