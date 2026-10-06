@@ -137,6 +137,11 @@ Vec3 AirHitReactVf57(AirHitReactTail& t, AirHitReactVf57Calls& c);
 // vf58 0x12c1e40: the facing of +0x144 is kept while the initial air velocity direction +0x198 is non-zero.
 bool AirHitReactVf58(const AirMotionDriver& d);
 
+// vf41 0x12eb300 of a HeroStateAirHitReactLocal (port/state/air_motion.cpp): the base air motion with vf56 0x12c1440
+// (the base displacement along +0x3ac at magnitude 1), vf57 (AirHitReactVf57) and vf58 (AirHitReactVf58).
+void AirMotionHitReact(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGlobals& g, AirMotionEnv& env,
+                       AirHitReactVf57Calls& calls);
+
 // ---- processor --------------------------------------------------------------------------------------------
 
 struct AirHitReactProcTail {   // processor +0x498
