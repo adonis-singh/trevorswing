@@ -4,6 +4,7 @@
 #include "msm2/hero_tricks.h"
 #include "msm2/state.h"
 #include "msm2/state_fall_enter.h"
+#include "msm2/state_roll.h"
 
 #include <algorithm>
 #include <bit>
@@ -24,6 +25,7 @@ namespace msm2host {
 namespace {
 
 namespace ag = msm2::animgraph;
+namespace st = msm2::state;
 
 constexpr uint32_t kFallMode = 0xcf48f8a7, kFallModeAirPose = 0xc2b934e1, kIndex = 0x6db5aa73,
                    kIndexOne = 0x0434dc07;
@@ -486,9 +488,88 @@ std::vector<std::string> GraphSwingAnim::bakedDicts() const {
     return {dicts.begin(), dicts.end()};
 }
 
+std::set<uint32_t> GraphSwingAnim::dataClasses() const {
+    loadBaked();
+    std::set<uint32_t> named;
+    for (const st::DodgeJumpEntry& e : dodge_.jump) {
+        named.insert(st::NameRecordHash(e.jumpAnimName));
+        named.insert(st::NameRecordHash(e.landAnimName));
+    }
+    for (const st::DodgeAirEntry& e : dodge_.air) named.insert(st::NameRecordHash(e.animName));
+    for (const st::DodgeGroundEntry& e : dodge_.ground) {
+        named.insert(st::NameRecordHash(e.animName));
+        named.insert(st::NameRecordHash(e.recoveryAnimName));
+    }
+    for (const msm2::anim::SwingAnimEntry& s : list_)
+        for (const msm2::anim::SwingAnimHand* h : {&s.item.right, &s.item.left})
+            for (const msm2::anim::SwingAnimName* n : {&h->main, &h->intro, &h->kick, &h->flop}) named.insert(n->hash);
+    const auto& t = trickConfig_;
+    for (const msm2::abilities::TrickModeData* m : {&t.up, &t.down, &t.left, &t.right, &t.reverseFall, &t.fastFall}) {
+        named.insert(m->intoPose);
+        named.insert(m->pose);
+        for (const auto* c : {&m->up, &m->down, &m->left, &m->right}) {
+            named.insert(c->name);
+            named.insert(c->loop);
+        }
+    }
+    auto layer0 = [&](uint32_t h) {
+        const auto c = data_->classes.find(h);
+        return c != data_->classes.end() && c->second.layer() == 0;
+    };
+    std::set<uint32_t> out;
+    std::vector<uint32_t> todo;
+    for (const uint32_t h : named)
+        if (layer0(h)) out.insert(h), todo.push_back(h);
+    for (const auto& [h, b] : baked_) todo.push_back(h);
+    while (!todo.empty()) {
+        const ag::ClassDef& cls = data_->Class(todo.back());
+        todo.pop_back();
+        if (!cls.nodes()) continue;
+        for (const uint32_t off : ag::ReachableNodes(cls)) {
+            if (cls.blob[off + 4] != 1) continue;  // node type: clip
+            uint32_t key;
+            std::memcpy(&key, cls.blob.data() + off + 0x2c, 4);
+            const auto c = data_->clips.find(key);
+            if (c == data_->clips.end()) continue;
+            std::vector<const ag::ClipDef*> clips{&c->second};
+            if (c->second.kind == ag::ClipDef::Group) {
+                clips.clear();
+                for (const ag::GroupEntry& e : c->second.group)
+                    for (const uint32_t v : e.variants) clips.push_back(&data_->clips.at(v));
+            }
+            for (const ag::ClipDef* clip : clips)
+                for (const ag::ClipEvent& e : clip->events)
+                    for (const auto& [field, v] : e.fields)
+                        if (layer0(v) && !baked_.count(v) && out.insert(v).second) todo.push_back(v);
+        }
+    }
+    return out;
+}
+
 std::pair<size_t, size_t> GraphSwingAnim::checkBaked() const {
     constexpr uint32_t kOtherTag = 1;  // no clip group entry names tag key 1
     loadBaked();
+    std::string unbaked;
+    for (const uint32_t h : dataClasses()) {
+        if (baked_.count(h)) continue;
+        // anim/bake_classes.py playable(): nodes, and every clip node the root reaches has a clip lookup key.
+        const ag::ClassDef& cls = data_->Class(h);
+        const std::vector<uint32_t> nodes = cls.nodes() ? ag::ReachableNodes(cls) : std::vector<uint32_t>{};
+        const bool playable = cls.nodes() && std::all_of(nodes.begin(), nodes.end(), [&](uint32_t off) {
+            if (cls.blob[off + 4] != 1) return true;
+            uint32_t key;
+            std::memcpy(&key, cls.blob.data() + off + 0x2c, 4);
+            const auto c = data_->clips.find(key);
+            return c != data_->clips.end() && c->second.kind != ag::ClipDef::Missing;
+        });
+        if (!playable) continue;
+        char m[16];
+        std::snprintf(m, sizeof m, " %08x", h);
+        unbaked += m;
+    }
+    if (!unbaked.empty())
+        throw std::runtime_error("swing anim: classes the configs or clip events name have no baked clip "
+                                 "(anim/bake_classes.py):" + unbaked);
     std::string missing;
     size_t sets = 0, misses = 0;
     static const std::vector<uint32_t> kNone{0};

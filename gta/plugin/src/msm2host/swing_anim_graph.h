@@ -4,6 +4,7 @@
 #include <array>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -114,12 +115,20 @@ public:
     // The clip key each clip group key resolves to in baked variant `variant` of class cls (ClipPlay::variant).
     // Throws on a class or variant the bake does not have.
     const std::vector<std::pair<uint32_t, uint32_t>>& bakedPicks(uint32_t cls, uint32_t variant) const;
-    // Every baked class against the graph data, at boot: for every tag set (each tag key the entries of the clip groups
-    // its root reaches name unset, kTagAny or one of the values an entry names, another value matching as unset does;
-    // a key none of them names unset or kTagAny), the entry 0x28f7245 selects in each group and every combination of
-    // those entries' variants: a baked variant holds those picks. Throws listing every class and pick set without one.
+    // The bake against the graph data and the loaded configs, at boot. First every playable class of dataClasses() has
+    // a baked clip (the classes the ported code and the tuning snapshots name are baked by anim/bake_classes.py's
+    // lists). Then every baked class: for every tag set (each tag key the entries of the clip groups its root reaches
+    // name unset, kTagAny or one of the values an entry names, another value matching as unset does; a key none of
+    // them names unset or kTagAny), the entry 0x28f7245 selects in each group and every combination of those entries'
+    // variants: a baked variant holds those picks. Throws listing every class or class and pick set without one.
     // Returns {classes, pick sets}.
     std::pair<size_t, size_t> checkBaked() const;
+    // The layer-0 classes the hosted states take from data: the HeroDodgeConfig entries' anim names (HeroStateRoll,
+    // the jump and air dodges, JumpDodgeLand), the swing anim list's and the trick config's names, and, transitively,
+    // every layer-0 class a clip event field names (HeroParkourTransitionEvent: JumpDodgeLand's request +0x64 and the
+    // sprint mount's exits; AllowIdleTransitionEvent; HeroReswingEvent) in the clips (every variant of a group) the
+    // root of a baked class or of one of these reaches. anim/bake_classes.py config_classes / event_classes.
+    std::set<uint32_t> dataClasses() const;
     // The dictionaries the baked classes are in (<hero>_clips.tsv's last column), sorted.
     std::vector<std::string> bakedDicts() const;
     msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0,
