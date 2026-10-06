@@ -873,6 +873,12 @@ class Lifter:
             parts.insert(0, f"reinterpret_cast<uint64_t>({self.prog.gs})")
         return "(" + " + ".join(parts or ["0"]) + ")"
 
+    # a LOCK-prefixed instruction's memory operand, for simd::locked* (tse/simd.h)
+    def lptr(self, i, op):
+        if op.type != x86.X86_OP_MEM:
+            raise SystemExit(f"LOCK {i.mnemonic} without a memory operand at 0x{i.address - BASE:x}")
+        return f"reinterpret_cast<void*>(P({self.addr(i, op)}, {op.size}))"
+
     # integer operand read (zero-extended) / write
     def iread(self, i, op):
         if op.type == x86.X86_OP_IMM:
@@ -1493,8 +1499,12 @@ class Lifter:
             ty = UTYPE[bits]
             E(f"{{ const int64_t off = static_cast<{STYPE[bits]}>({self.iread(i, s)});"
               f" const uint64_t ea = {self.addr(i, d)} + static_cast<uint64_t>((off >> {bits.bit_length() - 1}) * {bits // 8});"
-              f" const uint64_t n = static_cast<uint64_t>(off) & {bits - 1}, b = 1ull << n; uint64_t a = rd<{ty}>(ea);"
-              f" cf = (a >> n) & 1; wr<{ty}>(ea, static_cast<{ty}>({op})); }}")
+              f" const uint64_t n = static_cast<uint64_t>(off) & {bits - 1}, b = 1ull << n;")
+            if i.mnemonic.startswith("lock "):
+                E(f"  uint64_t a = simd::lockedUpdate<{ty}>(reinterpret_cast<void*>(P(ea, {bits // 8})), "
+                  f"[b](uint64_t a) {{ return static_cast<{ty}>({op}); }}); cf = (a >> n) & 1; }}")
+            else:
+                E(f"  uint64_t a = rd<{ty}>(ea); cf = (a >> n) & 1; wr<{ty}>(ea, static_cast<{ty}>({op})); }}")
             return
         if m in ("bts", "btr", "btc"):
             d, s = ops
@@ -1502,6 +1512,11 @@ class Lifter:
             if d.type != x86.X86_OP_REG and s.type != x86.X86_OP_IMM:
                 raise SystemExit(f"{m} with a memory operand and a register bit index at 0x{rva:x}")
             op = {"bts": "a | b", "btr": "a & ~b", "btc": "a ^ b"}[m]
+            if i.mnemonic.startswith("lock "):
+                ty = UTYPE[bits]
+                E(f"{{ uint64_t n = {self.iread(i, s)} & {bits - 1}, b = 1ull << n, a = simd::lockedUpdate<{ty}>("
+                  f"{self.lptr(i, d)}, [b](uint64_t a) {{ return static_cast<{ty}>({op}); }}); cf = (a >> n) & 1; }}")
+                return
             E(f"{{ uint64_t a = {self.iread(i, d)}, n = {self.iread(i, s)} & {bits - 1}, b = 1ull << n;"
               f" cf = (a >> n) & 1;")
             E("  " + self.iwrite(i, d, f"({op})"))
@@ -1689,14 +1704,20 @@ class Lifter:
             if s.type == x86.X86_OP_IMM:
                 b = f"(static_cast<uint64_t>(static_cast<int64_t>({s.imm})) & {MASK[bits]})"
             op = {"add": "+", "sub": "-", "cmp": "-", "and": "&", "or": "|", "xor": "^", "test": "&"}[m]
-            E(f"{{ uint64_t a = {a}, b = {b}, r = (a {op} b) & {MASK[bits]}; {self.flags_logic('r', bits)}")
+            locked = i.mnemonic.startswith("lock ")
+            if locked:
+                ty = UTYPE[bits]
+                a = (f"simd::lockedUpdate<{ty}>({self.lptr(i, d)}, [b](uint64_t a) {{ return static_cast<{ty}>(a {op} b); }})")
+                E(f"{{ uint64_t b = {b}, a = {a}, r = (a {op} b) & {MASK[bits]}; {self.flags_logic('r', bits)}")
+            else:
+                E(f"{{ uint64_t a = {a}, b = {b}, r = (a {op} b) & {MASK[bits]}; {self.flags_logic('r', bits)}")
             if m in ("add",):
                 E(f"  cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> {bits - 1}) & 1;")
             elif m in ("sub", "cmp"):
                 E(f"  cf = a < b; of = (((a ^ b) & (a ^ r)) >> {bits - 1}) & 1;")
             else:
                 E("  cf = of = false;")
-            if m not in ("cmp", "test"):
+            if m not in ("cmp", "test") and not locked:
                 E("  " + self.iwrite(i, d, "r"))
             E("}")
             return
@@ -1721,27 +1742,46 @@ class Lifter:
               "g[0], g[2], g[3], g[1]);")
             return
         if m in ("xadd", "cmpxchg"):
-            # lock prefix: the translations run on one thread, so the plain read-modify-write is the same
             d, s = ops
             bits = d.size * 8
-            a, b = self.iread(i, d), self.iread(i, s)
+            ty = UTYPE[bits]
+            locked = i.mnemonic.startswith("lock ")
             if m == "xadd":
-                E(f"{{ uint64_t a = {a}, b = {b}, r = (a + b) & {MASK[bits]}; {self.flags_logic('r', bits)}")
+                if locked:
+                    E(f"{{ uint64_t b = {self.iread(i, s)}, a = simd::lockedAdd<{ty}>({self.lptr(i, d)}, static_cast<{ty}>(b)), "
+                      f"r = (a + b) & {MASK[bits]}; {self.flags_logic('r', bits)}")
+                else:
+                    E(f"{{ uint64_t a = {self.iread(i, d)}, b = {self.iread(i, s)}, r = (a + b) & {MASK[bits]}; "
+                      f"{self.flags_logic('r', bits)}")
                 E(f"  cf = r < a; of = ((~(a ^ b) & (a ^ r)) >> {bits - 1}) & 1;")
-                E("  " + self.iwrite(i, d, "r"))
+                if not locked:
+                    E("  " + self.iwrite(i, d, "r"))
                 E("  " + self.iwrite(i, s, "a"))
             else:
                 acc = {64: "g[0] = b;", 32: "g[0] = b & 0xffffffffull;"}.get(
                     bits, f"g[0] = (g[0] & ~{MASK[bits]}) | (b & {MASK[bits]});")
-                E(f"{{ uint64_t a = (g[0] & {MASK[bits]}), b = {a}, r = (a - b) & {MASK[bits]}; "
-                  f"{self.flags_logic('r', bits)}")
-                E(f"  cf = a < b; of = (((a ^ b) & (a ^ r)) >> {bits - 1}) & 1;")
-                E(f"  if (zf) {{ {self.iwrite(i, d, b)} }} else {{ {acc} }}")
+                if locked:
+                    E(f"{{ uint64_t a = (g[0] & {MASK[bits]}), b = simd::lockedCmpxchg<{ty}>({self.lptr(i, d)}, "
+                      f"static_cast<{ty}>(a), static_cast<{ty}>({self.iread(i, s)})), r = (a - b) & {MASK[bits]}; "
+                      f"{self.flags_logic('r', bits)}")
+                    E(f"  cf = a < b; of = (((a ^ b) & (a ^ r)) >> {bits - 1}) & 1;")
+                    E(f"  if (!zf) {{ {acc} }}")
+                else:
+                    E(f"{{ uint64_t a = (g[0] & {MASK[bits]}), b = {self.iread(i, d)}, r = (a - b) & {MASK[bits]}; "
+                      f"{self.flags_logic('r', bits)}")
+                    E(f"  cf = a < b; of = (((a ^ b) & (a ^ r)) >> {bits - 1}) & 1;")
+                    E(f"  if (zf) {{ {self.iwrite(i, d, self.iread(i, s))} }} else {{ {acc} }}")
             E("}")
             return
         if m == "xchg":
-            # implicitly locked with a memory operand; the translations run on one thread
             d, s = ops
+            if d.type == x86.X86_OP_MEM or s.type == x86.X86_OP_MEM:
+                # implicitly locked with a memory operand
+                mem, reg = (d, s) if d.type == x86.X86_OP_MEM else (s, d)
+                ty = UTYPE[mem.size * 8]
+                E(f"{{ uint64_t a = simd::lockedXchg<{ty}>({self.lptr(i, mem)}, static_cast<{ty}>({self.iread(i, reg)})); "
+                  f"{self.iwrite(i, reg, 'a')} }}")
+                return
             E(f"{{ uint64_t a = {self.iread(i, d)}, b = {self.iread(i, s)}; {self.iwrite(i, d, 'b')} "
               f"{self.iwrite(i, s, 'a')} }}")
             return
@@ -1749,13 +1789,10 @@ class Lifter:
             (d,) = ops
             bits = d.size * 8
             expr = {"inc": "a + 1", "dec": "a - 1", "neg": "0 - a", "not": "~a"}[m]
-            locked = i.mnemonic.startswith("lock ") and m in ("inc", "dec")
+            locked = i.mnemonic.startswith("lock ")
             if locked:
-                if d.type != x86.X86_OP_MEM:
-                    raise SystemExit(f"LOCK {m} requires memory at 0x{rva:x}")
-                delta = "1" if m == "inc" else MASK[bits]
-                before = (f"simd::lockedAdd<{UTYPE[bits]}>(reinterpret_cast<void*>(P({self.addr(i, d)}, {d.size})), "
-                          f"static_cast<{UTYPE[bits]}>({delta}))")
+                ty = UTYPE[bits]
+                before = (f"simd::lockedUpdate<{ty}>({self.lptr(i, d)}, [](uint64_t a) {{ return static_cast<{ty}>({expr}); }})")
             else:
                 before = self.iread(i, d)
             E(f"{{ uint64_t a = {before}, r = ({expr}) & {MASK[bits]};")
