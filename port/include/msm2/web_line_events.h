@@ -168,7 +168,7 @@ struct LineEngine {
   // 0x29ba570(line, 0): destroy the component (vf8, vf3 = OnDestroy 0x1033340, unregister; flags bit 0 cleared, bit 1
   // set).
   virtual void DestroyLine(WebShooterLine& line) = 0;
-  virtual void ComponentReset(WebShooterLine& line) = 0;  // 0x29b9e30, the component base's vf3
+  virtual void ComponentReset(void* component) = 0;  // 0x29b9e30(component), the component base's vf3
   virtual WebShooterLine* Line(uint32_t handle) = 0;  // 0x29bd7b0
   virtual std::vector<WebShooterLine*> Lines() = 0;  // 0x29be8a0 / 0x29be600: the hero's WebShooterLine components
   virtual uint64_t ActorId() = 0;  // the hero's entity record (component +0x10)
@@ -212,7 +212,6 @@ struct LineEngine {
   virtual void FarEntity(uint64_t m, uint32_t handle, uint32_t entity, const Vec3& p, bool local) = 0;  // 0xab5290
   virtual void FarJoint(uint64_t m, uint32_t handle, uint32_t entity, uint32_t joint) = 0;  // 0xab5230
   virtual void ReleaseHandle(uint64_t m, uint32_t* handle, bool now, bool keep) = 0;  // 0xab25e0
-  virtual void Release(uint64_t m, Rope& r, bool now) = 0;  // 0xaae910
   // HeroTentacle (the symbiote's web, +0xdc): HeroPointerCache 0x1460d70(cache, type, 0, 0) and the new
   // component's handle (false when it returns null), the component by handle (0x29bd7b0), its attach target's
   // position (0x2afa310 on +0x58), shoot 0xf2b9d0(t, 0, rate), retract 0xf2bab0(t, 0, time), and aim 0xf2bed0 at
@@ -239,7 +238,7 @@ void StopSide(WebLineEventManager& m, uint8_t side, LineEngine& e);
 void StoreLine(WebLineEventManager& m, uint8_t side, uint32_t handle, LineEngine& e);
 // 0x10330e0(m, &p, slot): the slot's point (slot -1 or past 10: every slot).
 void SetPoint(WebLineEventManager& m, const Vec3& p, int32_t slot);
-// 0x1031fd0 (vf3) without the base 0x29b9e30: Stop every line of both rings.
+// 0x1031fd0 (vf3): the base 0x29b9e30, then Stop every line of both rings.
 void Reset(WebLineEventManager& m, LineEngine& e);
 // 0x1032350(m, &out, slot, event): spawns and attaches a line; its handle, 0 when none.
 uint32_t Spawn(WebLineEventManager& m, int32_t slot, const WebLineEvent& ev, LineEngine& e);
@@ -260,7 +259,7 @@ void Update(WebShooterLine& l, float dt, LineEngine& e);
 void UpdateBatch(WebShooterLine* const* lines, int32_t n, float dt, LineEngine& e);
 // 0x1034720.
 void Stop(WebShooterLine& l, LineEngine& e);
-// 0x1033eb0: release the rope (0xaae910, not now).
+// 0x1033eb0: release the rope (0xab25e0, not now, the handle kept).
 void ReleaseRope(WebShooterLine& l, LineEngine& e);
 // 0x1033870: release the rope handle (kept) and destroy the line.
 void Die(WebShooterLine& l, LineEngine& e);
@@ -268,7 +267,7 @@ void Die(WebShooterLine& l, LineEngine& e);
 void RetractTentacle(WebShooterLine& l, LineEngine& e);
 // 0x10347e0: spawn the tentacle for hands 0 / 1.
 bool SpawnTentacle(WebShooterLine& l, LineEngine& e);
-// vf3 0x1033340 without the base 0x29b9e30: the engine's destroy calls it.
+// vf3 0x1033340: the engine's destroy (DestroyLine) calls it.
 void OnDestroy(WebShooterLine& l, LineEngine& e);
 
 // ---- WebLineLocation ----

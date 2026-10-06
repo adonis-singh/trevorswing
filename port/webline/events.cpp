@@ -478,9 +478,7 @@ void UpdateBatch(WebShooterLine* const* lines, int32_t n, float dt, LineEngine& 
 // 0x1033eb0
 void ReleaseRope(WebShooterLine& l, LineEngine& e) {
   if (l.rope == 0) return;
-  const uint64_t m = e.Component(e.ActorId(), kRopeManagerClass);
-  if (!m) return;
-  if (Rope* r = e.RopeAt(m, l.rope)) e.Release(m, *r, false);
+  if (const uint64_t m = e.Component(e.ActorId(), kRopeManagerClass)) e.ReleaseHandle(m, &l.rope, false, true);
 }
 
 // 0x1034720
@@ -511,7 +509,7 @@ void OnDestroy(WebShooterLine& l, LineEngine& e) {
   if (l.rope != 0) {
     if (const uint64_t m = e.Component(e.ActorId(), kRopeManagerClass)) e.ReleaseHandle(m, &l.rope, false, true);
   }
-  e.ComponentReset(l);
+  e.ComponentReset(&l);
   if (const uint64_t t = e.TentacleAt(l.tentacle)) {
     e.TentacleRetract(t, -1.0f);
     l.tentacle = 0;
@@ -694,8 +692,9 @@ void SetPoint(WebLineEventManager& m, const Vec3& p, int32_t slot) {
   for (Vec3& q : m.points) q = p;
 }
 
-// 0x1031fd0 (vf3) without its base 0x29b9e30.
+// 0x1031fd0 (vf3)
 void Reset(WebLineEventManager& m, LineEngine& e) {
+  e.ComponentReset(&m);
   for (int i = 0; i < 4; i++)
     if (WebShooterLine* l = e.Line(m.ring[1][i])) Stop(*l, e);
   m.ring_index[1] = 0;
