@@ -86,3 +86,22 @@ abilities as MSM2 runs them, against GTA peds.
   HeroStateWebRushToMelee). It uses the rush OnEnter 0x128f2f0, OnExit 0x128fa30, 0x128fd80 after 0.3 s, the rush
   batch B 0x1292ae0, the rush Local's OnEnter 0x1294780 / CheckTransitions 0x1294950 / 0x1294810 / 0x1295220, ~16.6
   KB with callees. The rush motion (0x1291670 / 0x1291e60 / 0x1293170 / 0x12939e0) is only the ground strike's.
+
+## 10-06 20:00-20:45 HeroStateTraversalStrikeFlight (the air web strike's flight) and its Local
+
+- Port: port/state/traversal_strike.cpp, msm2/state_traversal_strike.h (processor 0x490 bytes, Local 0x150): TSF
+  OnEnter 0x13c37d0 over the HeroStateWebRushToMelee OnEnter 0x128f2f0 (start / target events, the strike's damage
+  packet and impulse, StartClip 0x1290730 (the pitch tag kPitchUp..kPitchDown and the move's clip), Ranges 0x1290a70
+  (WAM WebStrikeIntro +0x30 / +0x34 or the follow move's 'sync' offset), Track 0x1293f30, Steer 0x1292260, Plan
+  0x1290ca0 (speeds by distance from HeroMeleeConfig +0xaa0 / +0xb08 / +0xb70, the duration, the arc, the
+  HeroWebStrikeTargetEvent), Arrive 0x12943b0 (the arrival time quadratic)), OnExit 0x13c38e0 / 0x128fa30, batch A
+  0x13c39e0 (vf20 0x13c3960 -> 0x128fd80: the clip rate after 0.3 s), batch B 0x13c3ab0 = 0x1292ae0 (platforms, stuck
+  timer, the 12 side sweeps 0x12912e0, descent sweeps, whoosh); Local OnEnter 0x1294780, CheckTransitions 0x1294950
+  (TM +0x6f8 / +0x700 / +0x668 / +0xc8 / +0x140 / +0x788 / +0xf8, TM +0x4f8 to the melee move when the hero is in the
+  WebStrikeIntro range of the strike point, else the fall: TM +0xb0 / +0x68), OnExit 0x13c3c10 / 0x1294810. The
+  ground rush's motion (0x1291670 / 0x1291e60 / 0x1293170 / 0x12939e0) is not reached by TSF.
+- state_traversal_strike_oracle (originals through the real vtables 0x5466c98 / 0x5466d78, the math library real,
+  ~95 logging stubs; compares the state bytes, messages, the mover / cache objects / impulse it writes and the
+  calls): 1,000,000 cases, 10,000,000 checks, 0 mismatches. Mutants: 10/10 caught (data/scratch/claude-gadgets/
+  mut_tsf.sh); three first-round mutants were equivalent (Steer only runs with dt 0 in TSF, so its turn rate limit
+  never applies; NaN cases the following code maps to the same value).
