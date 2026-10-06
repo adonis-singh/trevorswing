@@ -1,6 +1,7 @@
 // Hang dump: a watchdog thread that, when the script fiber has not ticked for kHangMs, writes every thread's stack of
-// the process (module+rva and the nearest export below it; gta/harness/fault_sym.py names the core's frames) to <control dir>\hang.txt, again every kRepeatMs while the hang
-// lasts. A deadlock in the script fiber freezes GTA with no message (wm-world4-20261006-030609).
+// the process (module+rva and the nearest export below it; gta/harness/fault_sym.py names the core's frames) to
+// <control dir>\hang.txt, up to kDumps times kRepeatMs apart while the hang lasts. A hang of GTA's main thread freezes the
+// game with no message, and GTA's own watchdog ends it after 60 s (wm-world4-20261006-030609, docs/re-gta/boot.md).
 #include "hangwatch.h"
 
 #include <winternl.h>
@@ -13,6 +14,7 @@ namespace hangwatch {
 namespace {
 
 constexpr ULONGLONG kHangMs = 3000, kRepeatMs = 10000;
+constexpr int kDumps = 3;
 constexpr int kMaxThreads = 512, kMaxFrames = 48;
 
 std::atomic<ULONGLONG> g_beat{0};
@@ -88,6 +90,31 @@ void name(DWORD64 a, char* out, size_t n) {
 
 namespace {
 
+// The unwind entry of pc in its module's .pdata, found without ntdll (RtlLookupFunctionEntry may take a lock that the
+// suspended thread holds, and that thread then stays suspended).
+PRUNTIME_FUNCTION lookup(DWORD64 pc, DWORD64* imageBase) {
+    const LdrEntry* m = moduleOf(pc);
+    if (!m) return nullptr;
+    auto* base = static_cast<const char*>(m->base);
+    auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    const IMAGE_DATA_DIRECTORY& dd = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXCEPTION];
+    auto* f = reinterpret_cast<RUNTIME_FUNCTION*>(const_cast<char*>(base) + dd.VirtualAddress);
+    const DWORD rva = static_cast<DWORD>(pc - reinterpret_cast<DWORD64>(base));
+    size_t lo = 0, hi = dd.VirtualAddress ? dd.Size / sizeof(RUNTIME_FUNCTION) : 0;
+    while (lo < hi) {
+        const size_t mid = (lo + hi) / 2;
+        if (rva < f[mid].BeginAddress)
+            hi = mid;
+        else if (rva >= f[mid].EndAddress)
+            lo = mid + 1;
+        else {
+            *imageBase = reinterpret_cast<DWORD64>(base);
+            return &f[mid];
+        }
+    }
+    return nullptr;
+}
+
 // The suspended thread's return addresses: RtlVirtualUnwind where the module has unwind data, else a leaf frame.
 // The stack pointer stays inside the thread's stack (its TEB's, which SwitchToFiber keeps current).
 int walk(HANDLE t, DWORD64* out) {
@@ -109,7 +136,7 @@ int walk(HANDLE t, DWORD64* out) {
         out[n++] = ctx.Rip;
         if (ctx.Rsp < lo || ctx.Rsp + 8 > hi) break;
         DWORD64 imageBase;
-        PRUNTIME_FUNCTION fe = RtlLookupFunctionEntry(ctx.Rip, &imageBase, nullptr);
+        PRUNTIME_FUNCTION fe = lookup(ctx.Rip, &imageBase);
         if (fe) {
             PVOID handlerData;
             DWORD64 frame;
@@ -173,14 +200,16 @@ void dump(ULONGLONG stalledMs) {
 
 DWORD WINAPI watch(LPVOID) {
     ULONGLONG lastDump = 0;
+    int dumps = 0;
     while (!g_stop.load()) {
         Sleep(250);
         const ULONGLONG now = GetTickCount64(), beat = g_beat.load();
-        if (beat && now - beat > kHangMs && (!lastDump || now - lastDump > kRepeatMs)) {
+        if (now - beat <= kHangMs) {
+            dumps = 0;
+        } else if (dumps < kDumps && (!dumps || now - lastDump > kRepeatMs)) {
             dump(now - beat);
             lastDump = now;
-        } else if (now - beat <= kHangMs) {
-            lastDump = 0;
+            ++dumps;
         }
     }
     return 0;
