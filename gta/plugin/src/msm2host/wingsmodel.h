@@ -12,7 +12,9 @@ class WingsModel {
     static constexpr int kComponent = 9;  // task
     // player_two's task drawables: task_000_u..task_007_u in streamedpeds_players.rpf, then the pack's.
     static constexpr int kDrawable = 8;
-    // Every tick: wears the wings while shown, puts the component's previous drawable back when not.
+    static constexpr unsigned kModel = 0x9B810FA2;  // player_two: the pack adds the wings to Trevor's variations only
+    // Every tick: wears the wings while shown, puts the component's previous drawable back when not. Michael and
+    // Franklin have no wings drawable.
     void frame(int ped, bool shown);
 
  private:

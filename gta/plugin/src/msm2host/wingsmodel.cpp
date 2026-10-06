@@ -8,6 +8,7 @@
 namespace msm2host {
 
 void WingsModel::frame(int ped, bool shown) {
+    if (ENTITY::GET_ENTITY_MODEL(ped) != kModel) return;
     if (ped != ped_) {
         const int n = PED::GET_NUMBER_OF_PED_DRAWABLE_VARIATIONS(ped, kComponent);
         if (n != kDrawable + 1)
