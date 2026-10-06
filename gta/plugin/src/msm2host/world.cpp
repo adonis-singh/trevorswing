@@ -36,6 +36,7 @@ Vec3 m(const Vector3& v) { return toMsm2(g(v)); }
 constexpr int kRayOptions = 0;
 constexpr int kVehicleFlag = 2;
 constexpr int kEntityVehicle = 2;  // GET_ENTITY_TYPE
+constexpr int kPedTypeCop = 6, kPedTypeSwat = 27, kPedTypeArmy = 29;  // GET_PED_TYPE: the police after a wanted player
 
 struct LosHit {
     bool any;
@@ -571,19 +572,37 @@ void GtaWorld::crowd(Vec3 center, float radius, std::vector<CrowdPed>& out) {
     }
 }
 
+// The fight (WorldEnemy::fighting), MSM2's actors targeting the hero as GTA's attitude gives them: MSM2's bots join
+// the hero's combat when their AI attacks him (alerted, hostile) and leave it when they flee or die; civilians flee and
+// never count. GTA's equivalents: its combat AI on the player (IS_PED_IN_COMBAT: a ped attacking or shooting Trevor,
+// police after him), a ped Trevor hit until it flees (its AI has not switched to combat or flight yet; a ragdolled ped
+// counts), the police peds while Trevor is wanted. CombatTracker then leaves combat by MSM2's rule (CombatEndedQuietTime
+// with no attacker).
 void GtaWorld::enemies(Vec3 center, float radius, std::vector<WorldEnemy>& out) {
     out.clear();
     const Ped player = PLAYER::PLAYER_PED_ID();
+    const bool wanted = PLAYER::GET_PLAYER_WANTED_LEVEL(PLAYER::PLAYER_ID()) > 0;
     int arr[1024];
     const int cnt = shv::worldGetAllPeds(arr, 1024);
+    std::unordered_set<int> struck;
     for (int i = 0; i < cnt; ++i) {
         const Ped e = arr[i];
         if (e == player || !PED::IS_PED_HUMAN(e) || PED::IS_PED_DEAD_OR_DYING(e, true)) continue;
         Vec3 pos = toMsm2(g(ENTITY::GET_ENTITY_COORDS(e, true)));
         pos.y -= kPedOrigin;
         if (length(pos - center) > radius) continue;
-        out.push_back({e, pos, PED::IS_PED_IN_ANY_VEHICLE(e, false) || PED::IS_PED_ON_MOUNT(e)});
+        bool fighting = PED::IS_PED_IN_COMBAT(e, player);
+        if (struck_.count(e) && !PED::IS_PED_FLEEING(e)) {
+            struck.insert(e);
+            fighting = true;
+        }
+        if (wanted) {
+            const int type = PED::GET_PED_TYPE(e);
+            fighting |= type == kPedTypeCop || type == kPedTypeSwat || type == kPedTypeArmy;
+        }
+        out.push_back({e, pos, PED::IS_PED_IN_ANY_VEHICLE(e, false) || PED::IS_PED_ON_MOUNT(e), fighting});
     }
+    struck_ = std::move(struck);
     std::sort(out.begin(), out.end(),
               [&](const WorldEnemy& x, const WorldEnemy& y) { return length(x.pos - center) < length(y.pos - center); });
 }
@@ -593,6 +612,7 @@ void GtaWorld::enemies(Vec3 center, float radius, std::vector<WorldEnemy>& out) 
 // vehicles their jolt), 2 s for a knockdown and up (level 5+), 1 s below.
 void GtaWorld::hitPed(const PedHit& h) {
     pedHits_.push_back(h);
+    struck_.insert(h.entity);
     PED::APPLY_DAMAGE_TO_PED(h.entity, int(std::lround(h.amount)), false, 0, 0);
     if (h.knockback < 3) return;
     const int ms = h.knockback >= 5 ? 2000 : 1000;

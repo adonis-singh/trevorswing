@@ -820,8 +820,11 @@ public:
             macroTime_ = (macro() & 1) ? 0.0f : macroTime_ + dt_;
             avoidFill();
             // CombatTracker's batch 0xa589b0 (a component batch before the hero states): its attackers are the
-            // TargetData set's enemies.
+            // TargetData set, the enemies in the fight.
             world.enemies(pos_, kEnemyRadius, enemies_);
+            fighters_.clear();
+            for (const WorldEnemy& e : enemies_)
+                if (e.fighting) fighters_.push_back(e);
             {
                 CombatEnv env(*this);
                 msm2::combat::CombatTrackerUpdate(combat_, dt_, env);
@@ -1351,7 +1354,7 @@ private:
             f7ff = static_cast<uint8_t>((f7ff & 0xfc) | (layer0 ? 1 : 0) | (rising ? 2 : 0));
         }
         // HTM vf12 0x1102a83..0x1102d85: the combat words from the actors targeting the hero (TargetData [TM+0x668]
-        // +0x140 through 0x36a8a70, at most 32: the enemies_, nearest first). +0x802 bit 0 = CombatTracker state 3, bit
+        // +0x140 through 0x36a8a70, at most 32: the fighters_, nearest first). +0x802 bit 0 = CombatTracker state 3, bit
         // 1 = an aim target (0x10481a0 types 8 / 1: none on the host, aim.h), bit 4 = an enemy within 50 m (20 m while
         // the previous frame's bit 3 is set) that is not a rider (no ChaseController 0xae77f60 or RidableRider
         // 0xad98d80); +0x7ec the nearest distance (1e30 without); +0x801 bit 7 any enemy, bit 6 one within 50 m.
@@ -1367,9 +1370,9 @@ private:
             const bool aim = false;  // 0x10481a0: no aim target on the host
             f802 = uint8_t((f802 & 0xfd) | (aim ? 2 : 0));
             const Vec3 hero = st::TmGet<Vec3>(t, 0x710);
-            const size_t n = enemies_.size() < 32 ? enemies_.size() : 32;
+            const size_t n = fighters_.size() < 32 ? fighters_.size() : 32;
             for (size_t i = 0; i < n; ++i) {
-                const WorldEnemy& en = enemies_[i];
+                const WorldEnemy& en = fighters_[i];
                 const msm2::sf dy = msm2::sf(en.pos.y) - msm2::sf(hero.y), dx = msm2::sf(en.pos.x) - msm2::sf(hero.x),
                                dz = msm2::sf(en.pos.z) - msm2::sf(hero.z);
                 const msm2::sf m = msm2::fmax_sse(msm2::fmax_sse(msm2::fabs_bits(dz), msm2::fabs_bits(dy)),
@@ -4364,7 +4367,7 @@ private:
         int32_t Mode() override { return 0; }  // .data 0xc1e5a60: no scripted combat in free roam
         // The component at +0x58: its +0xfff4 counts the actors targeting the hero (the TargetData set).
         bool Attackers(int32_t* n) override {
-            *n = int32_t(o.enemies_.size());
+            *n = int32_t(o.fighters_.size());
             return true;
         }
         // +0x5c, the passive mode's melee interactable yank POIs (YankPOITimerOff / On): not hosted, none.
@@ -6733,7 +6736,8 @@ private:
     HostSwingKick kick_;
     HostMeleeSynced synced_;
     uint32_t wamPeds_ = 0;                      // the peds HostWam got this frame (the plugin log)
-    std::vector<WorldEnemy> enemies_;           // this frame's TargetData set (World::enemies within kEnemyRadius)
+    std::vector<WorldEnemy> enemies_;           // this frame's enemies (World::enemies within kEnemyRadius): all attackable
+    std::vector<WorldEnemy> fighters_;          // the ones in the fight: MSM2's TargetData set (the combat words, CombatTracker)
     msm2::combat::CombatTracker combat_{};      // the hero's CombatTracker [cache+0x148]
     MeleeHooksImpl meleeHooks_;
     HostKickCheck kickCheck_;
@@ -6768,8 +6772,7 @@ private:
         }
         uint32_t tmFrame() override { return st::TmGet<uint32_t>(o->tm(), 0xb60); }
         float animTime() override { return g().LayerTime(0); }
-        // [[cache+0x148]+0x48]: CombatTracker's state, 1 (Passive) on the host: GTA's peds do not feed MSM2's combat
-        // tracker (its writer is not located, docs/re/wam-user.md).
+        // [[cache+0x148]+0x48]: CombatTracker's state (combat_, its attackers the peds in the fight).
         uint8_t combatState() override { return uint8_t(o->combat_.state); }
         bool abilityLocked(uint32_t lock) override { return msm2::abilitylock::Locked(o->lock_, lock, o->now_); }
         const uint8_t* mover() override { return o->mover_; }
