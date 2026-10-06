@@ -122,7 +122,7 @@ private:
     // GTA's side of the mode switch this frame.
     struct GtaPlayer {
         bool trevor = false;     // GET_ENTITY_MODEL == player_two
-        bool dead = false;       // IS_PED_DEAD_OR_DYING
+        bool dead = false;       // IS_PED_DEAD_OR_DYING, or not IS_PLAYER_PLAYING without an arrest
         bool arrested = false;   // IS_PLAYER_BEING_ARRESTED
         bool freefall = false;   // IS_PED_IN_PARACHUTE_FREE_FALL
         bool onFoot = false;     // IS_PED_ON_FOOT or freefall
@@ -131,7 +131,7 @@ private:
         bool phone = false;      // IS_PED_RUNNING_MOBILE_PHONE_TASK
         bool wheel = false;      // the weapon wheel shown (IS_HUD_COMPONENT_ACTIVE HUD_WEAPON_WHEEL)
         bool switching = false;  // IS_PLAYER_SWITCH_IN_PROGRESS
-        bool cutscene = false;   // IS_CUTSCENE_ACTIVE or not IS_PLAYER_PLAYING
+        bool cutscene = false;   // IS_CUTSCENE_ACTIVE
         bool control = false;    // IS_PLAYER_CONTROL_ON (GTA's scripts give the player control)
         bool ragdoll = false;    // IS_PED_RAGDOLL or IS_PED_GETTING_UP
         bool water = false;      // IS_ENTITY_IN_WATER (shallow water too)
@@ -192,6 +192,8 @@ private:
     Intent intent_ = Intent::None;
     uint32_t intentPrev_ = 0;  // the pad's buttons last frame (presses)
     float gtaHold_ = 0;  // seconds left of kIntentHold
+    Intent replay_ = Intent::None;  // the press passed on to GTA after the hand-back
+    int replayFrames_ = 0;          // frames of it left
     // MSM2's hero is in its water states (HeroStateSwim, HeroStateWaterSkidLocal), which the host does not run: GTA has
     // the ped until IS_ENTITY_IN_WATER is false.
     bool water_ = false;

@@ -46,8 +46,10 @@ constexpr int kPackComponent = 8;
 constexpr Hash kTrevor = 0x9B810FA2, kUnarmed = 0xA2719263;
 // HUD_WEAPON_WHEEL (IS_HUD_COMPONENT_ACTIVE).
 constexpr int kHudWeaponWheel = 19;
-// GTA's controls the pad intents hand to GTA (control 0): INPUT_PHONE (D-pad up), INPUT_ENTER (Y).
-constexpr int kInputPhone = 27, kInputEnter = 23;
+// GTA's controls the pad intents hand to GTA: INPUT_PHONE 27 and INPUT_CELLPHONE_UP 172 (D-pad up), INPUT_ENTER 23 (Y),
+// pressed on the player and frontend controls for kReplayFrames after the hand-back.
+constexpr int kInputPhone = 27, kInputCellphoneUp = 172, kInputEnter = 23;
+constexpr int kReplayFrames = 6;
 // Seconds after a hand-back for a pad intent in which MSM2 mode is not entered again: GTA's phone and enter-vehicle
 // tasks start from the press the host passes on; when they do not, MSM2 mode comes back after it.
 constexpr float kIntentHold = 0.5f;
@@ -352,7 +354,8 @@ Host::GtaPlayer Host::gtaPlayer(int p) const {
     r.phone = PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(p);
     r.wheel = HUD::IS_HUD_COMPONENT_ACTIVE(kHudWeaponWheel);
     r.switching = STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS();
-    r.cutscene = CUTSCENE::IS_CUTSCENE_ACTIVE() || !PLAYER::IS_PLAYER_PLAYING(id);
+    r.dead = r.dead || (!PLAYER::IS_PLAYER_PLAYING(id) && !r.arrested);  // GTA's player is not playing once dead
+    r.cutscene = CUTSCENE::IS_CUTSCENE_ACTIVE();
     r.control = PLAYER::IS_PLAYER_CONTROL_ON(id);
     r.ragdoll = PED::IS_PED_RAGDOLL(p) || TASK::IS_PED_GETTING_UP(p);
     r.water = ENTITY::IS_ENTITY_IN_WATER(p);
@@ -456,6 +459,17 @@ void Host::tick() {
             if (!inside) notice = "Left the map collision the mod has streamed: GTA has control until it catches up.";
         }
     }
+    if (!active_ && replayFrames_ > 0) {
+        --replayFrames_;
+        for (int control : {0, 2}) {
+            if (replay_ == Intent::Phone) {
+                PAD::SET_CONTROL_VALUE_NEXT_FRAME(control, kInputPhone, 1.0f);
+                PAD::SET_CONTROL_VALUE_NEXT_FRAME(control, kInputCellphoneUp, 1.0f);
+            } else {
+                PAD::SET_CONTROL_VALUE_NEXT_FRAME(control, kInputEnter, 1.0f);
+            }
+        }
+    }
     if (!active_) {
         const bool airborne = PED::IS_PED_FALLING(p) || ENTITY::IS_ENTITY_IN_AIR(p) || gta.freefall;
         airTime_ = airborne ? airTime_ + frameTime : 0;
@@ -549,9 +563,11 @@ void Host::tick() {
     // has settled: GTA's locomotion continues the pose (exit's hand-back), and the press the host took goes on to GTA.
     if (const char* why = settledTakeBack(gta); why && o.settled) {
         exit(why, true);
-        if (intent_ == Intent::Phone) PAD::SET_CONTROL_VALUE_NEXT_FRAME(0, kInputPhone, 1.0f);
-        if (intent_ == Intent::Enter) PAD::SET_CONTROL_VALUE_NEXT_FRAME(0, kInputEnter, 1.0f);
-        if (intent_ == Intent::Phone || intent_ == Intent::Enter) gtaHold_ = kIntentHold;
+        if (intent_ == Intent::Phone || intent_ == Intent::Enter) {
+            replay_ = intent_;
+            replayFrames_ = kReplayFrames;
+            gtaHold_ = kIntentHold;
+        }
         intent_ = Intent::None;
     }
 }
