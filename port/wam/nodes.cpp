@@ -7,6 +7,7 @@
 #include <string>
 
 #include "msm2/math.h"
+#include "msm2/wam_picker.h"
 #include "wam_nodes.h"
 
 namespace msm2::wam {
@@ -367,6 +368,68 @@ void StickInput(Instance& in, uint8_t* n) {
   FireSlot(in, n, 0x2c);
 }
 
+// 0xfd7350 WAMAttackTimingNode (runs only inside 0xfcca00, the context bytes holding the AttackTimingRun): of the def's
+// Timings (+0x40, 0x40 each, keyed by Distance +0x28) the one at or below and the one at or above the hero's anim
+// parameter 0xe69327f1; with InterpolateTiming (+0x38) both blended (fields below 0 taken from the other), else the
+// nearer (below unless the one above is nearer); the request filled (0x19597a0 when one).
+void AttackTiming(Instance& in, uint8_t* n) {
+  const AttackTimingRun& run = *reinterpret_cast<const AttackTimingRun*>(in.ctx().b);
+  const uint8_t* def = Def(n);
+  const uint64_t actor = in.world().ActorOf(run.who[0]);
+  if (!in.world().Move(run.who[1])) return;
+  const float t = run.engine->AnimParam(actor, 0xe69327f1);
+  const uint8_t* timings = Get<const uint8_t*>(def, 0x40);
+  const uint32_t count = Get<uint32_t>(def, 0x48);
+  const uint8_t *below = nullptr, *above = nullptr;
+  float bd = 1e30f, ad = 1e30f;
+  for (uint32_t i = 0; i < count; ++i) {
+    const float x = t - Get<float>(timings + 0x40 * i, 0x28);
+    if (x >= 0.0f && !(x >= bd)) {
+      below = timings + 0x40 * i;
+      bd = x;
+    }
+  }
+  for (uint32_t i = 0; i < count; ++i) {
+    const float x = Get<float>(timings + 0x40 * i, 0x28) - t;
+    if (x >= 0.0f && !(x >= ad)) {
+      above = timings + 0x40 * i;
+      ad = x;
+    }
+  }
+  if (!def[0x38]) {
+    if (bd > ad) below = nullptr;
+    else above = nullptr;
+  }
+  uint8_t* req = Get<uint8_t*>(run.result, 8);
+  const uint8_t* one = below ? (above ? nullptr : below) : above;
+  if (!below && !above) return;
+  if (one) {
+    // 0x19597a0
+    std::memcpy(req + 0x28, one + 0x28, 0x14);
+    Put<uint64_t>(req, 8, Get<uint64_t>(req, 8) | 0x1f);
+    Put<uint64_t>(req, 0x18, Get<uint64_t>(req, 0x18) | 0x1f);
+  } else {
+    const float d1 = Get<float>(below, 0x28), span = Get<float>(above, 0x28) - d1;
+    float w;
+    if (std::fabs(span) > 1e-4f) {
+      const float x = (t - d1) / span;
+      const float y = x > 0.0f ? x : 0.0f;
+      w = y < 1.0f ? y : 1.0f;
+    } else {
+      w = t >= d1 ? (d1 < t ? 1.0f : 0.5f) : 0.0f;
+    }
+    for (uint32_t k = 0; k < 4; ++k) {
+      const size_t f = 0x2c + 4 * k;
+      const float a = Get<float>(below, f), b = Get<float>(above, f);
+      const float v = !(a >= 0.0f) ? b : !(b >= 0.0f) ? a : (b - a) * w + a;
+      Put<float>(req, f, v);
+      Put<uint64_t>(req, 8, Get<uint64_t>(req, 8) | uint64_t(2) << k);
+      Put<uint64_t>(req, 0x18, Get<uint64_t>(req, 0x18) | uint64_t(2) << k);
+    }
+  }
+  run.result[0] = 1;
+}
+
 [[noreturn]] void NotPorted(const char* what) { throw std::logic_error(std::string("wam graph: ") + what + " is not ported"); }
 
 // ---- binds -------------------------------------------------------------------------------------------------------
@@ -495,7 +558,7 @@ template <const char* What> void Throw1(Instance&, uint8_t*) { NotPorted(What); 
 constexpr char kStealth[] = "WAMIsTargetStealthableNode 0xfd8450", kFinKill[] = "WAMCanFinisherKillTargetNode 0xfd7770",
                kFinDo[] = "WAMCanDoFinisherOnTargetNode 0xfd7700", kDriver[] = "WAMDoesDriverExistNode 0xfd7ab0",
                kPerch[] = "WAMFindPerchNode 0xfd7b90", kUpgrade[] = "WAMHeroHasUpgradeNode 0xfd8050",
-               kParry[] = "WAMParryPowerSetTypeNode 0xfd8870", kTiming[] = "WAMAttackTimingNode 0xfd7350";
+               kParry[] = "WAMParryPowerSetTypeNode 0xfd8870";
 
 const HandlerInfo kHandlers[] = {
     {C("WAMActionNodeDef"), kIn, 0xfd6f40, nullptr, Action},
@@ -504,7 +567,7 @@ const HandlerInfo kHandlers[] = {
     {C("WAMHasComboTagNodeDef"), kIn, 0xfd7dd0, nullptr, HasComboTag},
     {C("WAMTargetNodeDef"), C("Target"), 0xfd91e0, nullptr, Target},
     {C("WAMSelfNodeDef"), C("Self"), 0xfd9010, nullptr, Self},
-    {C("WAMAttackTimingNodeDef"), kIn, 0xfd7350, nullptr, Throw1<kTiming>},
+    {C("WAMAttackTimingNodeDef"), kIn, 0xfd7350, nullptr, AttackTiming},
     {C("WAMTargetLocationTypeNodeDef"), kIn, 0xfd89b0, nullptr, TargetLocationType},
     {C("WAMTargetStateNodeDef"), kIn, 0xfd8ba0, nullptr, TargetState},
     {C("WAMHeroLocationTypeNodeDef"), kIn, 0xfd80f0, nullptr, HeroLocationType},

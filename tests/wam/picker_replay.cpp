@@ -379,7 +379,11 @@ struct ReplayEngine final : WamPickerEngine {
     Expect(uint32_t(c.pre_regs().rdx) == h, "0x28b6720 handle");
     return c.post_regs().rax;
   }
-  float AnimLength(uint64_t) override { throw Mismatch("the anim asset's +0x400 is not recorded"); }
+  float AnimLength(uint64_t asset) override {
+    for (const ts::Call* c : ch->q["wp_asset"])
+      if (c->post_regs().rax == asset) return ts::at<float>(Opt(*c, 1, "len"), 0);
+    throw Mismatch("the anim asset's +0x400 is not recorded");
+  }
   void AnimConfigBegin(uint64_t asset) override { Expect(Next("wp_ecbeg").pre_regs().r8 == asset, "EntityConfig_Begin asset"); }
   float AnimConfigFloat(uint32_t h) override {
     const ts::Call& c = Next("wp_ecf");
@@ -392,7 +396,16 @@ struct ReplayEngine final : WamPickerEngine {
     return c.post_regs().xmm_f(0);
   }
   void AnimRequest(const uint8_t* req) override {
-    Expect(std::memcmp(req, Opt(Next("wp_animreq"), 0, "req").data(), 0x108) == 0, "0x3b5da0 request");
+    // Sections' +5..+7: the original's stack leftovers (0xfc5430 leaves them).
+    const auto r = Opt(Next("wp_animreq"), 0, "req");
+    std::vector<uint8_t> want(r.begin(), r.begin() + 0x108);
+    for (int k = 0; k < 8; ++k) std::memcpy(want.data() + 8 + 0x20 * k + 5, req + 8 + 0x20 * k + 5, 3);
+    Expect(std::memcmp(req, want.data(), 0x108) == 0, "0x3b5da0 request");
+  }
+  float AnimParam(uint64_t, uint32_t hash) override {
+    const ts::Call& c = Next("wp_aparam");
+    Expect(uint32_t(c.pre_regs().r8) == hash && uint8_t(c.pre_regs().r9) == 1, "0x28d2a10 arguments");
+    return ts::at<float>(Opt(c, 1, "v"), 0);
   }
   void AnimPlay(uint32_t a) override { Expect(uint32_t(Next("wp_animplay").pre_regs().rdx) == a, "0x3b5ec0 anim"); }
   uint64_t ActorOf(uint32_t h) override {
@@ -625,5 +638,5 @@ int main(int argc, char** argv) {
   std::printf("wam_picker_replay: %llu updates, %llu queries (%llu picked), %llu starts, %llu stopped at a path not ported\n",
               (unsigned long long)updates, (unsigned long long)queries, (unsigned long long)picked,
               (unsigned long long)starts, (unsigned long long)thrown);
-  return k.report();
+  return k.report() | (thrown ? 1 : 0);
 }
