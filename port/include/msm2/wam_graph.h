@@ -148,6 +148,7 @@ class Instance {
   uint64_t PlugOf(uint32_t handle) const;     // 0x2bc5ec0 + 0x2bc5e80: the entry's plug id
   uint8_t* ValueOf(uint32_t handle);          // the value object of the entry's signal (0x2bc2430)
   uint32_t HandleOfPlug(uint32_t plug) const; // the entry handle of a graph plug (the instance map +0x10)
+  uint32_t HandleOfPlugId(uint64_t id) const; // the same by plug id (0x2bc5b30's map); 0 for id 0
   // The graph's connections from (asSource: its +0x108 map) or into (+0xe0) the entry's plug.
   bool Connected(uint32_t handle, bool asSource) const;
   void SetStart(uint32_t handle) { start_ = handle; }        // 0xfcc260

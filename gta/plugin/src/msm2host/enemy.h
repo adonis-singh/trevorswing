@@ -88,6 +88,9 @@ private:
     EnemyAnim anim_;
     std::map<int, std::unique_ptr<Bot>> bots_;
     World* world_ = nullptr;  // the last frame's (a new bot's matrix before its first frame)
+    // Status counters: moves started on a ped, joins, moves that ended before the join; the last frame's hero.
+    int starts_ = 0, joins_ = 0, misses_ = 0;
+    EnemyHero hero_;
 };
 
 }  // namespace msm2host

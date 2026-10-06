@@ -191,6 +191,13 @@ uint8_t* Instance::ValueOf(uint32_t handle) {
 
 uint32_t Instance::HandleOfPlug(uint32_t plug) const { return uint32_t(plugEntry_[plug] + 1); }
 
+uint32_t Instance::HandleOfPlugId(uint64_t id) const {
+  if (!id) return 0;
+  for (size_t i = 0; i < g_.plugs.size(); ++i)
+    if (g_.plugs[i].id == id) return HandleOfPlug(uint32_t(i));
+  throw std::logic_error("wam graph: no plug with that id");
+}
+
 bool Instance::Connected(uint32_t handle, bool asSource) const {
   const uint64_t id = PlugOf(handle);
   if (!id) return false;
