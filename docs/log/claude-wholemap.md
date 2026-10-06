@@ -141,8 +141,16 @@ wm-final-20261006-040303: sbs + every spot + travel:fwy_south (765 m, 3 swaps) +
   The dump also runs in play.sh sessions, so a freeze while the user plays leaves its stacks in hang.txt.
 - Not reproduced: 14 swing runs of 120-180 s (wholemap_check travel, started from Legion, the freeway south of it
   and the Del Perro pier) in wm-hang-20261006-042652, wm-ipl-20261006-044122, wm-iplsbs-20261006-050028 (gta5b) and
-  wm-hang2-20261006-051220, then 15 min idle in wm-hang2: 82 squares swapped in during the traversals (114 square
-  events with the teleports), up to 2.7 km from the start, no hang, no fatal.
+  wm-hang2-20261006-051220, then 15 min idle in wm-hang2, and 5 more in wm-hang3-20261006-055545: 82 squares swapped in
+  during the first 14 traversals (114 square events with the teleports), up to 3 km from the start, no freeze, no
+  fatal.
+- One dump in wm-hang3 (hang.txt, 05:58:23): a 3.2 s stall during the teleports before the first travel (no gap in the
+  travel CSV; between the square events of frames 2201 and 3024). GTA's game-loop thread (the one that runs the
+  script fibers) was in GTA5_Enhanced.exe+0x78268f -> sl.reflex.dll -> sl.common.dll -> nvapi64.dll -> d3d12core.dll
+  (vkd3d-proton) -> winevulkan.dll (frame pacing: NVIDIA Streamline Reflex through dxvk-nvapi into a Vulkan wait),
+  the render thread was recording a command list and a vkd3d fence thread was in vkWaitForFences; no plugin frame on
+  any thread. settings.xml has ReflexMode 0 on both instances. Whether the freeze is this wait never returning is not
+  shown: the next freeze leaves its hang.txt.
 - Per square: build 0.27-1.94 s on the worker, the swap frame's stream() 140 us to 1.9 ms. Of 151,101 travel frames
   2.5 % had a build running; of the 779 frames over 34 ms, 9.9 % (77) did: a build on the worker makes a slow frame
   about 4 times as likely (the box ran at load 20-40 with MSM2 and builds beside it). No slow frame had a free
@@ -165,6 +173,12 @@ wm-final-20261006-040303: sbs + every spot + travel:fwy_south (765 m, 3 swaps) +
   at y 423, where a host ray from above first hits a roof at z 105), is at z -87 at frame 48724 and z 118.9 at 48824, then stays in hosted
   `fall` with vz -100 m/s until the pad ends (frame 49723) while his z rises from 124 to 150. 15 min later (idle) he
   stands on the ground at (-476,558,119).
+- Found on the way (not this task): the sea (wm-hang3 travel 5, frames 58637-62127, west of LSIA): Trevor zips over
+  the water hosted, goes under the surface at (-1816,-2540) (frame 58665, zip), keeps zipping and swing-jumping under
+  water, lands on the sea bed at z -18.8 (jump_land) and later traverses at z -140 to -280 (through the sea bed) while
+  GTA puts him back at (-1828,-2826, z 14) on alternate frames: the host's square flips between the two places, 38
+  squares in 9 s (builds of 67-166 ms). The host world has no water and the ported Swim() transition answers false, so
+  nothing hands him to GTA in water; downtown never reached the sea.
 
 ### IPL state (data/engine/ipl_active.txt, shared)
 
