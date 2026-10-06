@@ -355,7 +355,8 @@ Host::GtaPlayer Host::gtaPlayer(int p) const {
     r.cutscene = CUTSCENE::IS_CUTSCENE_ACTIVE() || !PLAYER::IS_PLAYER_PLAYING(id);
     r.control = PLAYER::IS_PLAYER_CONTROL_ON(id);
     r.ragdoll = PED::IS_PED_RAGDOLL(p) || TASK::IS_PED_GETTING_UP(p);
-    r.water = ENTITY::IS_ENTITY_IN_WATER(p) || PED::IS_PED_SWIMMING(p);
+    r.water = ENTITY::IS_ENTITY_IN_WATER(p);
+    r.swimming = PED::IS_PED_SWIMMING(p);
     const GVec cam = g(CAMERA::GET_FINAL_RENDERED_CAM_COORD()), at = g(ENTITY::GET_ENTITY_COORDS(p, true));
     r.cameraNear = std::hypot(cam.x - at.x, cam.y - at.y, cam.z - at.z) < kCameraReach;
     return r;
@@ -468,11 +469,11 @@ void Host::tick() {
         airPrev_ = airborne;
         // MSM2 mode (AGENTS.md "Phase 1"): Trevor on foot with fists, GTA giving the player control, nothing GTA is
         // in the middle of (ragdoll or get-up, a wheel held open, the phone, a pad intent's hold), its rendered camera
-        // at the ped (kCameraReach), inside the map
-        // collision the host has and out of the water (the host does not run HeroStateSwim). On the ground he enters
-        // MSM2's Idle, in the air its Fall.
+        // at the ped (kCameraReach), inside the map collision the host has and not swimming (the host does not run
+        // HeroStateSwim; shallow water such as Legion Square's fountain is MSM2's). On the ground he enters MSM2's
+        // Idle, in the air its Fall.
         const bool ready = ownEntry && !teleporting_ && !immediateTakeBack(gta, inside) && !gta.armed && !gta.phone &&
-                           !gta.wheel && gta.control && !gta.ragdoll && !gta.water && !water_ && fatalPause_ <= 0 &&
+                           !gta.wheel && gta.control && !gta.ragdoll && !gta.swimming && !water_ && fatalPause_ <= 0 &&
                            gtaHold_ <= 0 && gta.cameraNear && !(pad.buttons & (Pad::LB | Pad::Down));
         if (ready) enter(nullptr, nullptr, nullptr, nullptr, nullptr, !airborne);
         if (!active_) {
