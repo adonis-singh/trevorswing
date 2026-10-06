@@ -106,6 +106,9 @@ struct Seed {
 // Per-frame observation of the ped after GTA's own collision resolved last frame's motion.
 struct Observed {
     Vec3 pos, vel;
+    // The host's own ground below the feet (m): GTA's GET_ENTITY_HEIGHT_ABOVE_GROUND less kPedOrigin. 0 where the
+    // traversal's world is the only ground (tse_game, the host tests).
+    float hostGround = 0;
 };
 
 // Traversal state as the animation driver needs it (docs/anim.md section 5).

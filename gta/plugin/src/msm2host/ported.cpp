@@ -85,6 +85,9 @@ using msm2::Quat;
 using msm2::Vec4;
 
 constexpr Vec3 kUp{0, 1, 0};
+// groundHandBack: the host ground (Observed::hostGround) under the feet within this (m); standing on GTA's ground the
+// ped origin reads 1.00-1.08 m above it (part8c corners_turns_perch 336-397).
+constexpr float kHandBackGround = 0.3f;
 // Input actions (HeroButtonCache hashes).
 constexpr uint32_t kActSwing = 0x0cd07a28, kActJump = 0xd69724b0, kActDash = 0x775e96e1, kActSprint = 0x83646ce7;
 
@@ -681,6 +684,7 @@ public:
             pos_ = obs.pos - drawnUp_ * kPedOrigin;
         }
         pad_ = pad;
+        hostGround_ = obs.hostGround;
         meleeHold_ = !(pad.buttons & Pad::X) ? -1.0f : meleeHold_ < 0 ? 0.0f : meleeHold_ + dt;
         kickStart_ = false;
         grounded_ = false;
@@ -4813,9 +4817,11 @@ private:
     // Phase 1 borrows MSM2's ground states only until they reach Idle or Run on the ground (the mover's contact time
     // +0x6dc positive); there GTA locomotion takes over. Off the ground MSM2's state keeps running and its own
     // CheckTransitions take the fall: air_tricks' mount vault ended in Run over an 18 m drop, and the hand-back left
-    // Trevor to GTA's fall and parachute (airmelee4-20261005-193513 peter_air_tricks_perch row 249).
+    // Trevor to GTA's fall and parachute (airmelee4-20261005-193513 peter_air_tricks_perch row 249). The host's own
+    // ground must be under him too: that Run was on a parapet top the traversal's world has and GTA's does not (GTA
+    // height above ground 17.95 m; part8c-20261006-024625 rows 249-328: GTA ran him off it into its fall).
     void groundHandBack() {
-        if (!nativeGround_ && moverFull().contactTime > 0.0f &&
+        if (!nativeGround_ && moverFull().contactTime > 0.0f && hostGround_ < kHandBackGround &&
             (ground_->state() == HostGround::State::Idle || ground_->state() == HostGround::State::Run))
             grounded_ = true;
     }
@@ -5294,6 +5300,7 @@ private:
     Vec3 stickDir_{}, camForward_{0, 0, 1};
     float stickMag_ = 0, groundAbove_ = 100.0f;
     bool grounded_ = false, steep_ = false, landReq_ = false;
+    float hostGround_ = 0;  // Observed::hostGround of this frame
     bool onGround_ = false;  // ground() or standalone Idle/Run: ground macro and transition queries
     bool nativeGround_ = false;
     AirDodgeBinding* dodgeBinding_ = nullptr;

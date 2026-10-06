@@ -369,7 +369,8 @@ void Host::tick() {
     // GTA keeps shaking the pad for its own idea of the ped (falls, landings, impacts) while MSM2 moves him; MSM2's
     // rumble is not ported (STAND-IN), so the pad stays still during traversal.
     PAD::STOP_CONTROL_SHAKE(0);
-    const Observed obs = state_;
+    Observed obs = state_;
+    obs.hostGround = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p) - kPedOrigin;
     {
         GVec now = g(ENTITY::GET_ENTITY_COORDS(p, true)), want = toGta(obs.pos);
         last_.drift = {now.x - want.x, now.y - want.y, now.z - want.z};
