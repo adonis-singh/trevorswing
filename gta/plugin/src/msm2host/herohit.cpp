@@ -17,6 +17,9 @@ constexpr float kCarReach = 20.0f;        // m: vehicles tracked for contacts
 constexpr float kCarContact = 0.45f;      // m between the ped's position and the vehicle's model box
 constexpr float kCarClosingMin = 2.0f;    // m/s: slower contacts are pushes, not hits (GTA's 3.6 m/s hit did nothing)
 constexpr int kBoomFrames = 20;  // frames after an explosion its damage still counts as the explosion's
+// m: an explosion this close can have hurt the ped (a thrown grenade 2.5 m away took 157; GTA's blasts kill inside
+// about 5.5 m); a farther one does not make a sniper's bullet an explosion's (gta5b 10-06, snipewallrun 10206).
+constexpr float kBoomReach = 12.0f;
 constexpr float kExplosionReach = 30.0f;  // m: the box the explosion's centre is searched in
 
 GVec sub(GVec a, GVec b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
@@ -159,7 +162,7 @@ std::optional<GtaHit> HeroHits::frame(int ped, const GtaWorld& world) {
 
     {
         GVec p;
-        if (explosionCenter(at, &p)) boomAt_ = p, boomAge_ = 0;
+        if (explosionCenter(at, &p) && len(sub(p, at)) <= kBoomReach) boomAt_ = p, boomAge_ = 0;
         else if (boomAge_ >= 0 && ++boomAge_ > kBoomFrames) boomAge_ = -1;
     }
     const int health = ENTITY::GET_ENTITY_HEALTH(ped) + PED::GET_PED_ARMOUR(ped);
@@ -177,7 +180,7 @@ std::optional<GtaHit> HeroHits::frame(int ped, const GtaWorld& world) {
 
     GtaHit hit;
     hit.amount = lost;
-    // An explosion within kExplosionReach in the last kBoomFrames frames makes the loss an explosion's: ADD_EXPLOSION's
+    // An explosion within kBoomReach in the last kBoomFrames frames makes the loss an explosion's: ADD_EXPLOSION's
     // blasts damage the ped without a weapon GTA reports (HAS_PED_BEEN_DAMAGED_BY_WEAPON(WEAPON_EXPLOSION) false).
     const bool boom = boomAge_ >= 0;
     const GVec boomAt = boomAt_;
