@@ -512,6 +512,7 @@ struct HostGround::Impl::DriverEnv final : st::IdleDriverEnv {
             case 0x6b8: return m.h->beamMove(0);
             case 0x640: return m.h->wallEngage();
             case 0x298: return req.aimIdle(0x1622dd14, false);
+            case 0x170: return m.h->melee();
             default: return false;
         }
     }
@@ -795,7 +796,7 @@ struct HostGround::Impl::LandTransitions final : st::AnimTransitionEnv {
     bool Roll(float window, uint32_t flags) override { return m.h->roll(window, flags); }
     bool Melee() override { return false; }
     bool Tm1f8() override { return false; }
-    bool Tm170(float) override { return false; }
+    bool Tm170(float) override { return m.h->melee(); }
     bool Tm260() override { return false; }
     bool Tm4b0() override { return false; }
     bool Idle(bool a4) override {
@@ -1324,7 +1325,7 @@ struct HostGround::Impl::DodgeRollAir final : st::AirTransitionEnv {
     bool Tm1f8() override { return false; }
     bool Tm688() override { return false; }
     bool Tm98() override { return false; }
-    bool Tm170(float) override { return false; }  // STAND-IN: the air melee windup is not hosted from a ground state
+    bool Tm170(float) override { return m.h->melee(); }
     bool WebLineFire() override { return false; }
     bool Tm4b0() override { return false; }
     bool Tm140() override { return false; }
@@ -1584,6 +1585,7 @@ struct HostGround::Impl::RunExits final : RunHost {
     bool freeRun() override { return m.h->freeRun(); }
     bool roll(float t) override { return m.h->roll(t, 0); }
     void animAdvance() override { m.h->animAdvance(); }
+    bool melee() override { return m.h->melee(); }
 };
 
 void HostGround::Impl::idleEnter(const st::IdleData& data, uint32_t cls) {

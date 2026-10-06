@@ -190,7 +190,7 @@ MSABI void* s_animReq(void* g, int32_t* res, uint32_t cls, uint64_t z, float ble
 }
 MSABI const char* s_err(const int32_t* r) { return val(1, kReqFail), val(1, *r), "err"; }
 MSABI void s_log(const void*, const void*, const void*, const void*, const void*) {}
-MSABI void s_rateCap(void* g, float v, uint32_t a) { need(g == c.graph && a == 0), val(1, kRateCap), val(1, v); }
+MSABI void s_startTime(void* g, float v, uint32_t a) { need(g == c.graph && a == 0), val(1, kRateCap), val(1, v); }
 void* compOf(const uint8_t* actor, const void* cls) {
   const uint32_t k = rva(cls);
   val(1, kComp), val(1, k), val(1, actor == c.tgtActor);
@@ -461,7 +461,7 @@ struct Port final : MeleeSyncedEngine {
     if (!c.isBase) return nullptr;
     static MeleeStateTypeBase b;
     b.f28 = c.hst[0x28], b.f29 = c.hst[0x29], b.f2a = c.hst[0x2a], b.f2d = c.hst[0x2d], b.f2e = c.hst[0x2e];
-    b.rateCap = ld<float>(c.hst + 0x30);
+    b.startTime = ld<float>(c.hst + 0x30);
     b.lockMode = ld<int32_t>(c.hst + 0x34);
     return &b;
   }
@@ -523,7 +523,7 @@ struct Port final : MeleeSyncedEngine {
   void SetAnimRate(float rate) override { val(0, kRate), val(0, rate); }
   int32_t AnimRequest(uint32_t cls, float blend) override { return val(0, kAnimReq), val(0, cls), val(0, blend), c.reqRes; }
   void AnimRequestFailed(int32_t res) override { val(0, kReqFail), val(0, res); }
-  void AnimRateCap(float v) override { val(0, kRateCap), val(0, v); }
+  void AnimStartTime(float v) override { val(0, kRateCap), val(0, v); }
   bool DamageSynced() override { return val(0, kDmgIsA), c.dmgSynced; }
   double TargetF140(uint32_t target) override {
     val(0, kActor), val(0, target);
@@ -842,7 +842,7 @@ void setup() {
       {0x3520520, (const void*)&s_actRange},   {0x28cb150, (const void*)&s_graphRestart}, {0xfbb0a0, (const void*)&s_userReq},
       {0xfbb590, (const void*)&s_userTarget},  {0x28ce590, (const void*)&s_rate},      {0x28c7080, (const void*)&s_animReq},
       {0x3098730, (const void*)&s_relArray},   {0x28b5460, (const void*)&s_err},       {0x3c6900, (const void*)&s_log},
-      {0x28ce660, (const void*)&s_rateCap},    {0x29bd860, (const void*)&s_compB},     {0x29bea20, (const void*)&s_compA},
+      {0x28ce660, (const void*)&s_startTime},    {0x29bd860, (const void*)&s_compB},     {0x29bea20, (const void*)&s_compA},
       {0x29ba570, (const void*)&s_removeComp}, {0x1c6c910, (const void*)&s_priusCtor}, {0x1c6c9e0, (const void*)&s_priusInit},
       {0x1c6c9d0, (const void*)&s_priusNop},   {0x1c6c950, (const void*)&s_priusNop},  {0x369cf80, (const void*)&s_guest},
       {0x29bd7b0, (const void*)&s_resolve},    {0x29ba730, (const void*)&s_clock},     {0x28a42c0, (const void*)&s_addComp},

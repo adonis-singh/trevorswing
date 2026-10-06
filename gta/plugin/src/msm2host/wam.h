@@ -108,6 +108,9 @@ public:
     void endMove();
     const std::vector<WamHit>& hits() const { return hits_; }
     void clearHits() { hits_.clear(); }
+    // The packets the last start() sent the peds (0x10b87a0's 0x69bdc0: a bot's synced reaction starts on it), taken
+    // by the synced melee state (HostMeleeSynced), which hands them to the peds at the attack's impact.
+    std::vector<WamHit> takeStartHits() { return std::move(startHits_); }
     // The move's HeroStateType ([[move+0x90]+0x258] vf+0x8) and its WAMHeroStateType_Air object (vf+0x40).
     uint32_t stateType(uint32_t move);
     const msm2::state::MeleeAirStateType* airStateType(uint32_t move);
@@ -172,6 +175,7 @@ private:
     std::unique_ptr<msm2::animimpact::Component> impact_;  // added by a move start's 0x10b6d60, removed by the next
     uint32_t impactHandle_ = 0, impactSerial_ = 0;
     std::vector<WamHit> hits_;
+    std::vector<WamHit> startHits_;
     bool delivering_ = false;  // inside deliverDamage (0x10b7ff0): its packets are the peds' hits
     double now_ = 0, inputNow_ = 0;
     float dt_ = 0;

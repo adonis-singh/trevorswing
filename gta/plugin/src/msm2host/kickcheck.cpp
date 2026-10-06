@@ -82,7 +82,7 @@ struct GroundEnv final : st::AnimTransitionEnv {
     bool Roll(float window, uint32_t flags) override { return h.groundRoll(window, flags); }
     bool Melee() override { return h.melee(c.q); }
     bool Tm1f8() override { return false; }
-    bool Tm170(float) override { return false; }
+    bool Tm170(float) override { return h.airMelee(); }
     bool Tm260() override { return false; }
     bool Tm4b0() override { return false; }
     bool Idle(bool a4) override {
@@ -118,6 +118,7 @@ struct AirEnv final : st::AirTransitionEnv {
     float MoverF6dc() override { return f.moverF6dc; }
     uint32_t AnimTag(uint32_t key) override {
         if (key != kCombatLocation) unreachable("anim tag");
+        if (f.graph) return f.graph->Tag(key);
         tagRead = true;
         return 0;
     }

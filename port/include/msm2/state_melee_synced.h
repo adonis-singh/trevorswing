@@ -67,7 +67,7 @@ struct MeleeSynced {
   float window440;        // +0x440 window start[3]: the landing rate control from here (vf34)
   float window444;        // +0x444 the clip's 0x85074850 range: the landing time
   float window448;        // +0x448 with +0x455 bit 4: +0x430, else window start[3]
-  float rateCap;          // +0x44c the HeroStateType's +0x30, Synced: the clip's 0xd6c41ca8 with move bit 21
+  float startTime;          // +0x44c the HeroStateType's +0x30, Synced: the clip's 0xd6c41ca8 with move bit 21
   float f450;             // +0x450 the anim request's blend (-1; 0 with move bit 21)
   uint8_t f454;           // +0x454 bit 0 range 100, 1 limit the fall speed, 2 kind 5 (dodge start), 3 not after a
                           // web rush (target distance), 4 target hold, 5 gravity off, 6 gravity event, 7 locked
@@ -91,7 +91,7 @@ static_assert(offsetof(MeleeSynced, self) == 0x1c && offsetof(MeleeSynced, state
               offsetof(MeleeSynced, location) == 0x160 && offsetof(MeleeSynced, probe) == 0x188 &&
               offsetof(MeleeSynced, probePos) == 0x3d4 && offsetof(MeleeSynced, probeTime) == 0x424 &&
               offsetof(MeleeSynced, probeHit) == 0x42c && offsetof(MeleeSynced, window430) == 0x430 &&
-              offsetof(MeleeSynced, rateCap) == 0x44c && offsetof(MeleeSynced, f454) == 0x454 &&
+              offsetof(MeleeSynced, startTime) == 0x44c && offsetof(MeleeSynced, f454) == 0x454 &&
               offsetof(MeleeSynced, managerComp) == 0x458 && offsetof(MeleeSynced, f46c) == 0x46c &&
               sizeof(MeleeSynced) == 0x470);
 
@@ -113,7 +113,7 @@ struct MeleeStateTypeBase {
   uint8_t f2a;          // +0x2a +0x454 bit 4
   uint8_t f2d;          // +0x2d +0x454 bit 0
   uint8_t f2e;          // +0x2e +0x455 bit 5
-  float rateCap;        // +0x30 +0x44c
+  float startTime;        // +0x30 +0x44c
   int32_t lockMode;     // +0x34 vf23's target lock mode
 };
 // The HeroStateType when it IsA WAMHeroStateType_Synced 0x4e24ef8e (its +0xa0..+0xaf).
@@ -170,7 +170,7 @@ struct MeleeSyncedEngine {
   virtual void SetAnimRate(float rate) = 0;                  // 0x28ce590(graph, rate, 0)
   virtual int32_t AnimRequest(uint32_t cls, float blend) = 0;  // AnimGraph_Request 0x28c7080(graph, &res, cls, 0, blend, 0)
   virtual void AnimRequestFailed(int32_t res) = 0;           // 0x3c6900 "Failed to play hero melee driver %s, error '%s'"
-  virtual void AnimRateCap(float v) = 0;                     // 0x28ce660(graph, v, 0)
+  virtual void AnimStartTime(float v) = 0;                   // 0x28ce660(graph, v, 0): layer 0 jumps to clip time v
   virtual bool DamageSynced() = 0;  // the move's DamageApplicationType ([def +0x268] / move +0x138, +0x28) IsA 0x65f62a4b
   virtual double TargetF140(uint32_t target) = 0;  // the target's WAMTarget +0x140 (0 without the actor or component)
   // The SyncedAnimManagerGame: an old one removed (0x29ba570), a new one added (0x28a42c0(actor, 0xb87e080, &prius))

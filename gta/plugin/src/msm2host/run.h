@@ -113,6 +113,8 @@ public:
     virtual bool roll(float t) = 0;
     // 0x28d4560, the graph advance: after CheckTransitions and OnEnter, before phase A.
     virtual void animAdvance() = 0;
+    // TM +0x170 0x1108b50: the WAM attack (GroundHost::melee).
+    virtual bool melee() = 0;
 };
 
 class HostRun {

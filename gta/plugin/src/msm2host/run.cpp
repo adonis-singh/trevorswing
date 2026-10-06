@@ -604,7 +604,7 @@ struct HostRun::Impl::DriverEnv final : st::RunLifeEnv, st::RunTransitionsEnv, s
     bool Parry() override { return false; }
     bool Tm1f8() override { return false; }
     bool BotStruggle() override { return false; }
-    bool Tm170(float) override { return false; }  // 0x1108b50 is 0 without HeroPointerCache +0x208
+    bool Tm170(float) override { return m.exit(st::RunNext::kOther, m.h->melee()); }
     bool Tm688() override { return false; }
     bool WebYank() override { return false; }
     bool WebZip(uint32_t mode) override { return m.exit(st::RunNext::kOther, m.h->webZip(mode)); }

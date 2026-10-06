@@ -122,6 +122,7 @@ struct Host final : GroundHost {
   bool predict(msm2::predict::TrajectoryResult&, const msm2::predict::PredictArgs&) override { std::abort(); }
   bool freeRun() override { return false; }
   void animAdvance() override { anim->frameStart(dt); }
+  bool melee() override { return false; }  // no WAM components in the closed-loop host test
   void stateChange() override {}
 };
 

@@ -166,7 +166,7 @@ MSABI bool s_ahead(void *hunter, float *dist, float *drop, float maxDist,
   need(hunter == &c.hunter);
   return ahead(1, maxDist, minHeight, dist, drop);
 }
-struct Env final : GroundMotionEnv {
+struct Env final : GroundMotionTowardEnv {
   uint64_t SyncedAnim() override { return uint64_t(lookup(0, Synced)); }
   const mover::MoverStandard *Mover() override {
     return static_cast<const mover::MoverStandard *>(lookup(0, ::Mover));

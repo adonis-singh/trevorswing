@@ -29,7 +29,7 @@ bool GroundMotionBlocked(bool hasActor, float distance, float height,
 
 bool GroundMotionBlockedToward(bool hasActor, const Vec3 &target,
                                const Vec3 &disp, float distance, float height,
-                               GroundMotionEnv &e) {
+                               GroundMotionTowardEnv &e) {
   if (!hasActor)
     return false;
   const sf zero = 0.0f;

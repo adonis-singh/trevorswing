@@ -141,6 +141,7 @@ struct Host final : RunHost {
   bool freeRun() override { return false; }
   bool roll(float) override { return false; }
   void animAdvance() override { anim->frameStart(dt); }
+  bool melee() override { return false; }  // no WAM components in the closed-loop host test
 };
 
 enum class Kind { Forward, Sprint, Turn, Stop, Reverse };

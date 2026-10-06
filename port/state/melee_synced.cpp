@@ -66,7 +66,7 @@ void BaseVf21(MeleeSynced& s, MeleeSyncedEngine& e) {
   if (const MeleeStateTypeBase* t = e.StateTypeBase()) {
     s.f454 = uint8_t((((t->f29 << 1) ^ s.f454) & 2) ^ s.f454);
     s.f454 = uint8_t((((t->f2a << 4) ^ s.f454) & 0x10) ^ s.f454);
-    s.rateCap = t->rateCap;
+    s.startTime = t->startTime;
     if (t->f28) s.f454 |= 0x20;
     if (t->f2d) s.f454 |= 1;
     if (t->f2e) s.f455 |= 0x20;
@@ -201,7 +201,7 @@ void Vf25(MeleeSynced& s, MeleeSyncedEngine& e) {
   e.Move();
   const int32_t res = e.AnimRequest(s.animClass, s.f450);
   if (res == 0 || res < 0) e.AnimRequestFailed(res);
-  if (sf(s.rateCap) > sf(0.0f)) e.AnimRateCap(s.rateCap);
+  if (sf(s.startTime) > sf(0.0f)) e.AnimStartTime(s.startTime);
 
   const WamMove& m = e.Move();
   e.StateTypeSynced();
@@ -268,8 +268,8 @@ void Vf26(MeleeSynced& s, MeleeSyncedEngine& e) {
   if (e.Move().fd0 >> 21 & 1) {
     const float r = e.ConfigFloat(0xd6c41ca8);
     if (sf(r) >= zero) {
-      s.rateCap = r;
-      e.AnimRateCap(r);
+      s.startTime = r;
+      e.AnimStartTime(r);
     }
   }
 }
@@ -521,7 +521,7 @@ void MeleeSyncedReset(MeleeSynced& s, MeleeSyncedEngine& e) {
   s.f154 = 0;
   s.subLocation = 0;
   s.stance = 0;
-  s.window43c = s.window434 = s.window440 = s.window444 = s.window448 = s.window430 = s.rateCap = s.f450 = kMinusOne;
+  s.window43c = s.window434 = s.window440 = s.window444 = s.window448 = s.window430 = s.startTime = s.f450 = kMinusOne;
   s.f454 = 0x08;
   s.f455 = 0x0a;
   ProbeReset(s);

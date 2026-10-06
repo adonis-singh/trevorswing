@@ -127,6 +127,9 @@ public:
     virtual bool freeRun() = 0;
     // 0x28d4560, the graph advance: after CheckTransitions and OnEnter, before the batches.
     virtual void animAdvance() = 0;
+    // TM +0x170 0x1108b50(0.2): the WAM attack query and TM +0x168 on its move (Ported::meleeAttack); the melee state
+    // it requested is entered after the ground state's OnExits.
+    virtual bool melee() = 0;
     // HTM 0x11396f0 at every hero state change, before the new state's OnEnter: HeroCameraManager vf34 0x1058d10's
     // target part (HostCamera::targetStateChange), which releases a traversal state's camera target (the Fall's
     // pinned point, mode 3) back to the hero.

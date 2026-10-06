@@ -18,6 +18,7 @@
 #include <cstdint>
 
 #include "msm2/abilities_swing_kick.h"
+#include "msm2/animgraph.h"
 #include "msm2/state.h"
 #include "msm2/state_fall_enter.h"
 #include "msm2/state_melee_land.h"
@@ -35,6 +36,9 @@ struct KickCheckFrame {
     Vec3 moverVel;                           // MoverStandard vf16(out, 1)
     Mat4 hero;                               // the actor transform (scale +0x78 1)
     uint32_t tm7c4;                          // TM +0x7c4
+    // The hero graph, whose kCombatLocation tag the air window's fall reads (HostMeleeSynced's OnEnter sets it); null
+    // for the kick, whose frames never recorded it.
+    const msm2::animgraph::Graph* graph = nullptr;
 };
 
 // The TM transitions the check takes; each records its request for after the kick's OnExit (Ported).
@@ -66,6 +70,11 @@ public:
     // TM +0x168 0x1108c30 on the combat query's buffer (the windows' 0xfc7740 hit).
     virtual bool melee(const msm2::state::WamAttack& q) = 0;
     virtual HostWam& wam() = 0;                                        // the hero's WAM components
+    // UseLandingState (HeroStateType +0x2c, HostMeleeSynced): the landing's reads and requests.
+    virtual float stickMag() = 0;                                      // 0x1136cb0: TM +0x7d4
+    virtual uint8_t tmStance() = 0;                                    // 0x1138820: TM +0x800 bit 0
+    virtual bool meleeLand(const msm2::state::MeleeLandData& d) = 0;   // HeroStateMeleeLand 0xb23b6c0
+    virtual bool meleeLandIdle(const msm2::state::MeleeLandIdleData& d) = 0;  // HeroStateMeleeLandIdle 0xb23b7c0
     virtual bool airWebZip(uint32_t f04) = 0;                          // TM +0x3e0(0x20, f04, 0)
     virtual bool airPerch() = 0;                                       // TM +0x6d0(0)
     virtual bool airJump(float window, const msm2::state::SwingJumpData& d) = 0;  // TM +0xe0(window, .., 0x800, &d)

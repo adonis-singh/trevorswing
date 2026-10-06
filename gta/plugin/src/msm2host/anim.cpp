@@ -27,7 +27,7 @@ bool onGraph(Move m) {
            m == Move::LaunchPull || m == Move::WallRun || m == Move::WallCrawl || m == Move::SprintMount ||
            m == Move::PivotDismount || m == Move::Perch || m == Move::ScaledLedge || m == Move::LedgeVault ||
            m == Move::Slingshot || m == Move::VaultDismount || m == Move::Ground || m == Move::SwingKick ||
-           m == Move::Glide || m == Move::DodgeToWall;
+           m == Move::Glide || m == Move::DodgeToWall || m == Move::MeleeSynced;
 }
 
 }  // namespace

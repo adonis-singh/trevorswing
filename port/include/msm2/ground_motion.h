@@ -17,8 +17,10 @@ struct GroundMotionEnv {
   virtual bool
   DropEdge(float distance,
            float height) = 0; // f0c660(actor,&dist,&height,distance,height)
-  // 1458a50: actor position 378800; hunter drop-off ahead f0bdd0(hunter, &dist,
-  // &height, maxDist, minHeight).
+};
+// 1458a50's further calls: the actor position 378800 and the hunter's drop-off
+// ahead f0bdd0(hunter, &dist, &height, maxDist, minHeight).
+struct GroundMotionTowardEnv : GroundMotionEnv {
   virtual Vec3 ActorPosition() = 0;
   virtual bool DropAhead(float maxDist, float minHeight, float *dist,
                          float *height) = 0;
@@ -35,7 +37,7 @@ bool GroundMotionBlocked(bool hasActor, float distance, float height,
 // when negative) is deeper than the limit.
 bool GroundMotionBlockedToward(bool hasActor, const Vec3 &target,
                                const Vec3 &disp, float distance, float height,
-                               GroundMotionEnv &); // 1458a50
+                               GroundMotionTowardEnv &); // 1458a50
 } // namespace msm2::state
 
 namespace msm2::dropoff {

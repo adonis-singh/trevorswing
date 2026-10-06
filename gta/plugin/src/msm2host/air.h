@@ -151,6 +151,7 @@ class HostWam;
 // query): HeroStateMeleeAir with its data, or HeroStateMeleeTweakSync (the swing kick) with its melee data.
 struct MeleeRequest {
     bool air = false;
+    bool synced = false;  // HeroStateMeleeSynced (HostMeleeSynced); neither: the swing kick's HeroStateMeleeTweakSync
     msm2::state::MeleeAirData airData{};
     msm2::state::MeleeData data{};
     uint32_t move = 0;  // the move handle (data +0x9c / +0x2f)
@@ -387,7 +388,7 @@ class AirDriver {
 public:
     enum class Result {
         None, Swing, Land, Zip, Glide, PointLaunch, LedgeCrest, WallRun, WallCrawl, Perch, SwingKick, SprintMount,
-        LedgeGrab, DodgeToWall, MeleeExit
+        LedgeGrab, DodgeToWall, MeleeExit, MeleeSynced
     };
     // The dodge state the driver runs: HeroStateTraversalDodge, HeroStateAirDodge or HeroStateJumpDodge.
     enum class Dodge : uint8_t { None, Traversal, Air, Jump };
@@ -438,8 +439,8 @@ public:
     // HeroStateMeleeAir on AirHooks::meleeRequest(): OnEnter 0x12444a0 around HeroStateJumpLocal_OnEnter, the
     // processor's OnEnter 0x1242f30 with the melee manager's move start (HostWam::start).
     void enterWindup(const AirFrame& f, AirHooks& hooks);
-    // TM +0x170 or a window's TM +0x168 took a WAM move in a jump state: HeroStateMeleeAir (enterWindup) or the swing
-    // kick (Result::SwingKick, the driver left).
+    // TM +0x170 or a window's TM +0x168 took a WAM move in a jump state: HeroStateMeleeAir (enterWindup), the swing
+    // kick (Result::SwingKick) or HeroStateMeleeSynced (Result::MeleeSynced), the driver left.
     Result meleeTaken(const AirFrame& f, AirHooks& hooks);
     // A state change the driver does not see (swing, zip, launch pull): TransitionManager +0xa0.
     void stateChanged(double now);
@@ -460,6 +461,7 @@ public:
     bool overLedge() const { return overLedge_; }
     bool dismount() const { return dismountLock_ != nullptr; }
     bool windup() const { return windup_; }
+    float ceilMargin() const { return t_.ceilMargin; }  // .data 0x99e81d0
     bool dodging() const { return dodge_ != Dodge::None; }
     Dodge dodge() const { return dodge_; }
 

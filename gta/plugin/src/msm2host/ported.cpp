@@ -65,6 +65,7 @@
 #include "swing_anim_graph.h"
 #include "dodgewall.h"
 #include "kickcheck.h"
+#include "melee.h"
 #include "swingkick.h"
 #include "kickweb.h"
 #include "swing/arc.h"
@@ -359,6 +360,7 @@ public:
         groundEnv_.o = this;
         groundHost_.o = this;
         kickHost_.o = this;
+        meleeHooks_.o = this;
         dodgeWallHost_.o = this;
         freeRunLaunchEnv_.o = this;
         launchHost_.o = this;
@@ -745,7 +747,8 @@ public:
         disp_ = {};
         zip_.frameStart(dt);
         // HeroDodgeManager's batch 0x1083f40 (time scale 1); the state classes its cooldown block tests.
-        dodge_.update(dt, {move_ == Move::Fall && air_.fall(), move_ == Move::SwingKick || air_.windup(),
+        dodge_.update(dt, {move_ == Move::Fall && air_.fall(),
+                           move_ == Move::SwingKick || move_ == Move::MeleeSynced || air_.windup(),
                            move_ == Move::Swing});
 
         cameraRemoveEffects();
@@ -824,6 +827,7 @@ public:
         else if (move_ == Move::WallRun) wallRunFrame();
         else if (move_ == Move::WallCrawl) crawlFrame();
         else if (move_ == Move::SwingKick) kickFrame();
+        else if (move_ == Move::MeleeSynced) syncedFrame();
         else if (move_ == Move::SprintMount) sprintMountFrame();
         else if (move_ == Move::PivotDismount) pivotFrame();
         else if (move_ == Move::Perch) perchFrame();
@@ -976,6 +980,10 @@ private:
             // 0x1032d90 / 0x1032e70). Other states' clips' web line events are not routed to it.
             else if (move_ == Move::SwingKick && (e.ev->type == 0xc2b52c3b || e.ev->type == 0x430d2232))
                 kickWeb_.clipEvent(*e.ev);
+            // HeroDisableGravityEvent / HeroEnableGravityEvent go to the melee state's vf40 / vf41 (its handlers
+            // 0x1248d90 / 0x1248d9c, registered by the melee base OnEnter).
+            else if (move_ == Move::MeleeSynced && (e.ev->type == 0x022988d2 || e.ev->type == 0x8795799c))
+                synced_.gravityEvent(meleeFrameIn(), e);
             // HeroRopeAttachEvent / HeroRopeReleaseEvent go to the hero's rope manager (handlers 0xaae010 / 0xaae380,
             // registered by its init 0xaaa5a0 for every hero clip, whatever the state).
             else if (e.ev->type == kRopeAttachEvent || e.ev->type == kRopeReleaseEvent)
@@ -1532,6 +1540,10 @@ private:
             kickEnter();
             return;
         }
+        if (r == AirDriver::Result::MeleeSynced) {
+            syncedEnter();
+            return;
+        }
         if (r == AirDriver::Result::MeleeExit) {
             meleeNext();
             return;
@@ -1698,7 +1710,7 @@ private:
         return r;
     }
     // HTM +0x168 0x1108c30 on a WAM attack buffer: the request of the state the move's HeroStateType names; the host has
-    // HeroStateMeleeAir and the swing kick's HeroStateMeleeTweakSync, the other states throw.
+    // HeroStateMeleeAir, the swing kick's HeroStateMeleeTweakSync and HeroStateMeleeSynced, the other states throw.
     bool meleeTransition(const st::WamAttack& q) override {
         struct Env final : st::MeleeTransitionEnv, st::CombatLocationCalls {
             Ported& o;
@@ -1747,7 +1759,13 @@ private:
                 return unhosted("HeroStateJumpGroundPoundLand");
             }
             bool RequestSyncedToPerch(const st::MeleeData&) override { return unhosted("HeroStateMeleeSyncedToPerch"); }
-            bool RequestSynced(const st::MeleeData&) override { return unhosted("HeroStateMeleeSynced"); }
+            bool RequestSynced(const st::MeleeData& d) override {
+                o.meleeReq_ = {};
+                o.meleeReq_.synced = true;
+                o.meleeReq_.data = d;
+                o.meleeReq_.move = d.move;
+                return true;
+            }
             bool RequestTweakSync(const st::MeleeData& d) override {
                 o.meleeReq_ = {};
                 o.meleeReq_.data = d;
@@ -1976,6 +1994,7 @@ private:
             case Move::Perch: return beamCharge() ? 0x180002 : 0x100002;
             case Move::Slingshot: return 0x2000;  // the processor's MacroSet(0x2000) on a ground state's 0
             case Move::DodgeToWall: return 0x20000;  // the processor's MacroSet(0x20000) (OnEnter 0x12cf4b0)
+            case Move::MeleeSynced: return 0x4000000;  // batch A's MacroSet(0x4000000)
             default: return afterZip_ ? 0x2020 : 0x20;
         }
     }
@@ -3864,7 +3883,11 @@ private:
     }
 
     enum class KickNext { None, Ground, GroundLeft, Windup, Kick, Dodge, Swing, Zip, PointLaunch, Perch, Grasp, WallRun,
-                          LedgeGrab, DodgeToWall };
+                          LedgeGrab, DodgeToWall, Synced };
+    // The melee state TM +0x168's last request names.
+    KickNext meleeRequested() const {
+        return meleeReq_.air ? KickNext::Windup : meleeReq_.synced ? KickNext::Synced : KickNext::Kick;
+    }
 
     void kickEnter() {
         move_ = Move::SwingKick;
@@ -3889,7 +3912,7 @@ private:
     // (vf13 0x1256430, which clears targeting +0x1503e) for the state it requested.
     void kickFrame() {
         kickNext_ = KickNext::None;
-        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = false;
+        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = groundMeleeReq_ = false;
         groundWall_ = GroundWall::None;
         downNext_ = DownNext::None;
         hostMover_.actor = xf_;
@@ -3921,6 +3944,7 @@ private:
                 airMotion();
                 return;
             case KickNext::Kick: kickEnter(); return;
+            case KickNext::Synced: syncedEnter(); return;
             case KickNext::Dodge: dodgeEnter(); return;
             case KickNext::Swing:
                 startSwing(*kickSwing_);
@@ -4031,10 +4055,10 @@ private:
             return o->ground_->requestAimIdle(o->groundFrameIn(), anim, o->groundHost_) && next(KickNext::Ground);
         }
         bool airMelee() override {
-            return o->meleeAttack() && next(o->meleeReq_.air ? KickNext::Windup : KickNext::Kick);
+            return o->meleeAttack() && next(o->meleeRequested());
         }
         bool melee(const st::WamAttack& q) override {
-            return o->meleeTransition(q) && next(o->meleeReq_.air ? KickNext::Windup : KickNext::Kick);
+            return o->meleeTransition(q) && next(o->meleeRequested());
         }
         bool airRoll(float window, uint32_t flags) override {
             const HostDodge::RollResult r = o->dodge_.roll(o->dodgeFrameIn(false, false), window, nullptr, flags, o->rollHost_);
@@ -4053,6 +4077,16 @@ private:
             return next(KickNext::Ground);
         }
         HostWam& wam() override { return *o->wam_; }
+        float stickMag() override { return o->tm().f7d4; }
+        uint8_t tmStance() override { return o->tm().f800 & 1; }
+        bool meleeLand(const st::MeleeLandData& d) override {
+            o->ground_->request(d);
+            return next(KickNext::Ground);
+        }
+        bool meleeLandIdle(const st::MeleeLandIdleData& d) override {
+            o->ground_->request(d);
+            return next(KickNext::Ground);
+        }
         bool airWebZip(uint32_t f04) override {
             switch (o->webZip(0x20, f04)) {
                 case WebZipResult::None: return false;
@@ -4089,7 +4123,11 @@ private:
 
     // The melee manager's hits this frame (0x69bdc0 to each target's HitReactGame): GTA's reaction on the peds.
     void sendHits() {
-        for (const WamHit& h : wam_->hits()) {
+        pedHits(wam_->hits());
+        wam_->clearHits();
+    }
+    void pedHits(const std::vector<WamHit>& hits) {
+        for (const WamHit& h : hits) {
             PedHit p;
             p.entity = h.ped;
             p.amount = h.packet.amount;
@@ -4099,7 +4137,68 @@ private:
             p.heroPos = pos_;
             world_->hitPed(p);
         }
-        wam_->clearHits();
+    }
+
+    // ---- HeroStateMeleeSynced (HostMeleeSynced): the ground combo and the other Synced moves, entered after the
+    // requesting state's OnExit
+
+    struct MeleeHooksImpl final : MeleeHooks {
+        Ported* o = nullptr;
+        void move(const Vec3& disp, const Vec3& face, bool turn) override {
+            o->disp_ = disp;
+            o->moverFacing(face, turn);
+        }
+        bool predict(msm2::predict::TrajectoryResult& r, const msm2::predict::PredictArgs& a) override {
+            return o->groundPredict_.predict(*o->world_, o->mover_, r, a);
+        }
+        void dodgeContinue() override { o->dodge_.cont(o->now_); }
+        void dropoffDirection(const Vec3& v) override { o->dropoff_.requestDirection(v); }
+        void hits(const std::vector<WamHit>& h) override { o->pedHits(h); }
+    };
+    MeleeFrame meleeFrameIn() {
+        return {now_, dt_, xf_, mover_, &hostMover_, &dropoff_.state(), air_.ceilMargin(), wam_.get(), &anim_,
+                &meleeHooks_};
+    }
+    KickCheckFrame syncedCheckFrameIn() {
+        msm2::animgraph::Graph& g = anim_.heroGraph();
+        const msm2::animgraph::Instance* c = g.Current(0);
+        KickCheckFrame k{g.LayerTime(0), c ? c->rate : 1.0f, g.LayerDuration(0), moverFull().contactTime,
+                         moverVel(true), xf_, st::TmGet<uint32_t>(tm(), 0x7c4)};
+        k.graph = &g;
+        return k;
+    }
+    void syncedEnter() {
+        if (!meleeReq_.synced) throw std::logic_error("melee synced: entered without its request");
+        move_ = Move::MeleeSynced;
+        afterZip_ = false;
+        air_.stateChanged(now_);
+        camTarget_.stateChange();
+        hostMover_.actor = xf_;
+        synced_.begin(meleeFrameIn(), meleeReq_.data);
+        syncedMotion();
+    }
+    // CheckTransitions 0x1249e80 before the batches, as in MSM2; a transition leaves through vf13 for the requested
+    // state.
+    void syncedFrame() {
+        kickNext_ = KickNext::None;
+        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = groundMeleeReq_ = false;
+        groundWall_ = GroundWall::None;
+        downNext_ = DownNext::None;
+        hostMover_.actor = xf_;
+        if (!synced_.check(meleeFrameIn(), syncedCheckFrameIn(), kickHost_)) {
+            syncedMotion();
+            return;
+        }
+        if (kickNext_ == KickNext::None) throw std::logic_error("melee synced: a transition without a hosted request");
+        synced_.exit(meleeFrameIn());
+        air_.stateChanged(now_);
+        meleeNext();
+    }
+    void syncedMotion() {
+        animAdvance();
+        hostMover_.actor = xf_;
+        synced_.step(meleeFrameIn());
+        sendHits();
     }
 
     // ---- dodge to wall (HostDodgeToWall: HeroStateDodgeToWall, requested by the swing kick's TM +0xd0)
@@ -4108,7 +4207,7 @@ private:
         return {now_, dt_, xf_, &moverFull(), &hostMover_.lifts, &history_, &tm(), &wallRun_->hunter()};
     }
 
-    enum class DodgeNext { None, Ground, GroundLeft, Windup, WallRun, LedgeGrab, Dodge };
+    enum class DodgeNext { None, Ground, GroundLeft, Windup, WallRun, LedgeGrab, Dodge, Synced };
 
     // After the kick's OnExit: OnEnter, then this frame's batches.
     void dodgeWallEnter() {
@@ -4126,7 +4225,7 @@ private:
     // CheckTransitions, then the batches; a transition leaves through the state's OnExit pair.
     void dodgeWallFrame() {
         dodgeNext_ = DodgeNext::None;
-        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = false;
+        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = groundMeleeReq_ = false;
         groundWall_ = GroundWall::None;
         downNext_ = DownNext::None;
         hostMover_.actor = xf_;
@@ -4150,6 +4249,7 @@ private:
             case DodgeNext::WallRun: wallRunEnter(false); return;
             case DodgeNext::LedgeGrab: ledgeGrabEnter(); return;
             case DodgeNext::Dodge: dodgeEnter(); return;
+            case DodgeNext::Synced: syncedEnter(); return;
         }
         throw std::logic_error("dodge to wall: request");
     }
@@ -4180,6 +4280,7 @@ private:
         }
         bool melee() override {
             if (!o->meleeAttack()) return false;
+            if (o->meleeReq_.synced) return next(DodgeNext::Synced);
             if (!o->meleeReq_.air) throw std::logic_error("dodge to wall: a swing kick from its melee transition");
             return next(DodgeNext::Windup);
         }
@@ -4759,6 +4860,7 @@ private:
             case Move::WallRun: return wallRun_->jumping() ? "wall_run_jump" : "wall_run";
             case Move::WallCrawl: return "wall_crawl";
             case Move::SwingKick: return "swing_kick";
+            case Move::MeleeSynced: return "melee_synced";
             case Move::SprintMount: return sprintMount_->toVault() ? "sprint_mount_vault" : "sprint_mount";
             case Move::PivotDismount: return "pivot_dismount";
             case Move::Perch:
@@ -5475,6 +5577,11 @@ private:
             return true;
         }
         void animAdvance() override { o->animAdvance(); }
+        bool melee() override {
+            if (!o->meleeAttack()) return false;
+            o->groundMeleeReq_ = true;
+            return true;
+        }
         // HTM 0x11396f0 before the next ground state's OnEnter: the camera target and the DropoffHunter's override.
         void stateChange() override {
             o->camTarget_.stateChange();
@@ -5483,7 +5590,7 @@ private:
     };
 
     void groundFrame() {
-        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = false;
+        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = groundMeleeReq_ = false;
         groundWall_ = GroundWall::None;
         downNext_ = DownNext::None;
         hostMover_.actor = xf_;
@@ -5526,6 +5633,13 @@ private:
         }
         if (dodgeWallReq_) {
             dodgeWallEnter();
+            return;
+        }
+        if (groundMeleeReq_) {
+            groundMeleeReq_ = false;
+            air_.stateChanged(now_);
+            kickNext_ = meleeRequested();
+            meleeNext();
             return;
         }
         if (groundFallReq_) {
@@ -5917,6 +6031,7 @@ private:
     std::unique_ptr<HostGround> ground_;
     GroundHostImpl groundHost_;
     bool groundFallReq_ = false;
+    bool groundMeleeReq_ = false;  // a ground state's TM +0x170 took a WAM move (meleeReq_)
     Vec3 groundFallVel_{};
     st::FallRequest groundFall_{};
     bool jumpState_ = false;  // the air driver is the hero state at this frame's batch (batchFrame)
@@ -6001,6 +6116,8 @@ private:
     ShakerWorldImpl shakerWorld_;
     HostLaunch launch_;
     HostSwingKick kick_;
+    HostMeleeSynced synced_;
+    MeleeHooksImpl meleeHooks_;
     HostKickCheck kickCheck_;
     KickNext kickNext_ = KickNext::None;  // the state the kick's CheckTransitions requested
 

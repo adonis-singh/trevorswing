@@ -24,6 +24,7 @@
 #include "msm2/state_swim.h"
 #include "msm2/state_melee_air_check.h"
 #include "msm2/state_melee_air_enter.h"
+#include "msm2/state_melee_synced.h"
 #include "msm2/melee_manager.h"
 #include "msm2/abilities_swing_kick.h"
 #include "msm2/state_jump_exit.h"
@@ -1858,6 +1859,7 @@ uint32_t AirDriver::resultClass(Result r, bool sling) const {
         case Result::WallCrawl: return kClassWallCrawlEnterLocal;
         case Result::Perch: return kClassPerchEnterLocal;
         case Result::SwingKick: return kClassMeleeTweakSyncLocal;
+        case Result::MeleeSynced: return msm2::state::kMeleeSyncedLocalClass;
         case Result::SprintMount: return kClassSprintMountLocal;
         case Result::LedgeGrab: return kClassScaledAnimToLedgeLocal;
         case Result::None: break;
@@ -2303,9 +2305,10 @@ AirDriver::Result AirDriver::meleeTaken(const AirFrame& f, AirHooks& hooks) {
         enterWindup(f, hooks);
         return Result::None;
     }
-    exitDriver(kClassMeleeTweakSyncLocal, f);
+    const Result r = hooks.meleeRequest().synced ? Result::MeleeSynced : Result::SwingKick;
+    exitDriver(resultClass(r, false), f);
     leaveFall(kStateOther, nullptr, f);
-    return Result::SwingKick;
+    return r;
 }
 
 AirDriver::Result AirDriver::checkMeleeAir(const AirFrame& f, AirHooks& hooks) {

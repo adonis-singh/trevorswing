@@ -137,6 +137,7 @@ enum class Move {
     Slingshot,     // HeroStateSlingshotPlant: the ground slingshot's charge (then HeroStateSwingJump type 0x12)
     VaultDismount,  // HeroStateVaultDismount: the drop down the far side of a wall after SprintMountToVault
     DodgeToWall,   // HeroStateDodgeToWall: the dodge onto a wall the swing kick meets, the hold there
+    MeleeSynced,   // HeroStateMeleeSynced: the ground combo and the other Synced WAM moves
     Ground,        // HeroStateIdle / HeroStateRun, with their own mover motion
 };
 
