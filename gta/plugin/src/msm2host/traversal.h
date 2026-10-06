@@ -97,6 +97,9 @@ struct Seed {
     const SwingTrackerStart* swingTracker = nullptr;  // prior-frame numeric context, scripted Swing only
     const SwingCameraStart* swingCamera = nullptr;  // recorded pre-entry local camera history, scripted Swing only
     bool ground = false;  // entry on the ground: TransitionIdle, then MSM2's Idle/Run states
+    // Traversal-only mode (the settings' control mode): GTA keeps the ground; the traversal hands the hero back once a
+    // ground state settles (Output::grounded) and Back cancels it (Output::cancelled).
+    bool handBack = false;
     // A fresh natural GTA hand-over: GTA's rendered FOV (vertical, degrees) with `camera` is the previous camera node
     // MSM2's activation blend 0x2987f60 eases from to the Follow camera's own lens. 0: none (recorded camera
     // histories stay internal).
@@ -106,6 +109,9 @@ struct Seed {
 // Per-frame observation of the ped after GTA's own collision resolved last frame's motion.
 struct Observed {
     Vec3 pos, vel;
+    // The host's own ground below the feet (m): GTA's GET_ENTITY_HEIGHT_ABOVE_GROUND less kPedOrigin (traversal-only
+    // mode's hand-back reads it). 0 where the traversal's world is the only ground (tse_game, the host tests).
+    float hostGround = 0;
 };
 
 // Traversal state as the animation driver needs it (docs/anim.md section 5).
@@ -159,6 +165,8 @@ struct Output {
     // (MSM2's crossfade out of a landing or roll is over): a hand-back to GTA locomotion now carries the pose over
     // without a snap (docs/log/claude-freeplay.md "kinematic hosted ped").
     bool settled;
+    bool grounded;   // traversal-only mode: settled with the host's ground under the feet: hand back to GTA
+    bool cancelled;  // traversal-only mode: Back / View pressed: hand back to GTA (falls under GTA's own control)
     bool line;       // the hero hangs on a web line (swing, launch pull); lineAnchor is its world end
     Vec3 lineAnchor;
     WebRopes* webs;    // the hero's web lines (the traversal's): the host runs their update and draws them
@@ -298,7 +306,11 @@ class Traversal {
 public:
     virtual ~Traversal() = default;
     virtual const char* name() const = 0;
-    // The seed's entry: on the ground (Seed::ground), a jump request, a perch, a swing or wall run, else a fall.
+    // Traversal-only mode: one frame of GTA's ped on the ground (`first`: the last frame was not one): MSM2's ground
+    // states' jump check. True when it requested a state; enter() then starts it.
+    virtual bool ground(bool first, float dt, double inputDt, const Pad& pad, const Seed& seed, World& world) = 0;
+    // A state ground() requested, else the seed's entry: on the ground (Seed::ground), a jump request, a perch, a
+    // swing or wall run, else a fall.
     virtual void enter(const Seed& seed, World& world) = 0;
     // dt: MSM2's game dt f64 0xc10e6e8; inputDt: its raw frame time f64 0xc10e700, the step of its input clock
     // 0xc10e6f8 and the input histories' and hold timers' dt.

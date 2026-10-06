@@ -42,6 +42,21 @@ constexpr int kMelee[] = {140, 141, 142, 143, 257, 263, 264};
 // (para5-20261001-181754: GTA does not set the pack again during that skydive).
 constexpr int kPackComponent = 8;
 
+// Traversal-only mode (Settings::control): GTA's melee actions, disabled with aim, attack and jump while GTA has Trevor
+// on foot with fists, so A, RT, LT and X are MSM2's.
+constexpr int kMelee[] = {140, 141, 142, 143, 257, 263, 264};
+
+// Traversal-only mode: height above the ground at which GTA ragdolls a long fall before impact (8 native falls of
+// 20-400 m, sessions voice1/voice2: 6.4-8.4 m at 18-34 m/s, least-squares fit, residuals within 0.6 m).
+float gtaImpactHeight(float fallSpeed) { return 4.86f + 0.093f * fallSpeed; }
+
+// Traversal-only mode, GTA mode: while GTA's ped falls higher above the ground than GTA's own pre-impact ragdoll
+// height its ragdoll is held off, so a trigger press always finds an animated fall pose to blend the swing from. This
+// removes only GTA's early ragdoll of some 8-15 m drops (its fall task still screams); GTA's impact ragdoll and landing
+// are untouched. The hold ends kHoldLead seconds of fall before that height: GTA decides once, and a hold released on
+// the trigger frame itself cost the impact ragdoll (voice3 gta_drop_45m).
+constexpr float kHoldLead = 0.1f;
+
 // MSM2 mode's player (AGENTS.md "Phase 1"): Trevor's model player_two and the fists, WEAPON_UNARMED.
 constexpr Hash kTrevor = 0x9B810FA2, kUnarmed = 0xA2719263;
 // HUD_WEAPON_WHEEL (IS_HUD_COMPONENT_ACTIVE).
@@ -125,6 +140,9 @@ void Host::restart() {
     airTime_ = 0;
     cameraIdle_ = 0;
     airPrev_ = false;
+    rtPrev_ = 1;
+    fallHold_ = false;
+    groundPrev_ = false;
     intent_ = Intent::None;
     intentPrev_ = 0;
     gtaHold_ = 0;
@@ -176,9 +194,17 @@ void Host::waterEntry(const char* state) {
 void Host::teleport(bool begin) {
     if (begin && active_) exit("teleport", false);
     teleporting_ = begin;
+    groundPrev_ = false;
     // GTA's physics puts the thawed ped on its floor over the next frames; entered at once, MSM2's mover kept him where
     // the teleport left him, 0.68 m into the Galileo Observatory's floor (claude-ground probe -425,1110).
     if (!begin) gtaHold_ = kTeleportSettle;
+}
+
+void Host::setControl(ControlMode mode) {
+    if (mode == control_) return;
+    if (active_) exit("settings", false);
+    restart();
+    control_ = mode;
 }
 
 void Host::holdOff() {
@@ -221,6 +247,7 @@ void Host::enter(const float* velGta, const JumpSeed* jump, const float* perch, 
     Ped p = player();
     Seed s = seed(velGta);
     s.ground = ground;
+    s.handBack = control_ == ControlMode::Traversal;
     s.graph = seedGraph ? &*seedGraph : nullptr;
     s.swingTracker = seedSwingTracker ? &*seedSwingTracker : nullptr;
     if (jump) s.jump = jump->req, s.forward = jump->forward;
@@ -280,7 +307,7 @@ void Host::enter(const float* velGta, const JumpSeed* jump, const float* perch, 
     ++enters_;
 }
 
-void Host::exit(const char* why, bool settled) {
+void Host::exit(const char* why, bool holdPose) {
     Ped p = player();
     wings_.frame(p, false);
     ENTITY::FREEZE_ENTITY_POSITION(p, false);
@@ -303,8 +330,8 @@ void Host::exit(const char* why, bool settled) {
     cam_ = 0;
     cross_.reset();
     clips_.ped = p;
-    if (settled) {
-        // A settled Idle / Run becomes GTA's walk, run or sprint at the carried velocity: GTA's motion state nearest the
+    if (holdPose) {
+        // MSM2's ground state becomes GTA's walk, run or sprint at the carried velocity: GTA's motion state nearest the
         // hero's horizontal speed (Trevor: walk 1.85, run 4.65, sprint 6.39 m/s, docs/log/gta-re.md), with the graph's
         // last pose held over it and blended out from the next frame.
         const float speed = std::hypot(v.x, v.y);
@@ -386,7 +413,7 @@ bool Host::vehicleNear(int p) const {
 // GTA needs the ped now, whatever MSM2's state: death (GTA's ragdoll, Wasted, respawn), arrest, a vehicle, a switch
 // or cutscene, another character, the mod switched off, or the map collision the host has left behind.
 const char* Host::immediateTakeBack(const GtaPlayer& gta, bool inside) const {
-    if (!enabled) return "disabled";
+    if (!enabled || control_ == ControlMode::Off) return "disabled";
     if (gta.dead) return "dead";
     if (gta.arrested) return "arrested";
     if (gta.vehicle || !gta.onFoot) return "vehicle";
@@ -397,10 +424,10 @@ const char* Host::immediateTakeBack(const GtaPlayer& gta, bool inside) const {
     return nullptr;
 }
 
-// GTA wants the ped for something that waits for MSM2's settled ground: a weapon in hand (a script gave one), the
-// phone (a call), or a pad intent the host took with GTA's control off: the weapon wheel (LB held), the character
+// GTA wants the ped for something it takes on MSM2's ground: a weapon in hand (a script gave one), the phone (a call),
+// or a pad intent the host took with GTA's control off: the weapon wheel (LB held), the character
 // wheel (D-pad down held), the phone (D-pad up), entering a vehicle (Y near one).
-const char* Host::settledTakeBack(const GtaPlayer& gta) const {
+const char* Host::groundTakeBack(const GtaPlayer& gta) const {
     if (gta.armed) return "weapon";
     if (gta.phone) return "phone";
     switch (intent_) {
@@ -439,7 +466,8 @@ void Host::tick() {
     // Outside the map collision the host has (GtaWorld::covers) the traversal has no world: there the ped is GTA's.
     streamMap(p);
     const bool inside = covered(p);
-    Pad pad = readPad();
+    // The settings menu has the pad while it is open (main.cpp): MSM2 sees a released pad.
+    Pad pad = menuOpen ? Pad{} : readPad();
     cameraIdle_ = cameraIdleAfter(cameraIdle_, pad, frameTime);
     last_.pad = pad;
     last_.dt = dt;
@@ -485,24 +513,30 @@ void Host::tick() {
             voice_.idle(p);
         }
         airPrev_ = airborne;
-        // MSM2 mode (AGENTS.md "Phase 1"): Trevor on foot with fists, GTA giving the player control, nothing GTA is
-        // in the middle of (ragdoll or get-up, a wheel held open, the phone, a pad intent's hold), its rendered camera
-        // at the ped (kCameraReach), inside the map collision the host has and not swimming (the host does not run
-        // HeroStateSwim; shallow water such as Legion Square's fountain is MSM2's). On the ground he enters MSM2's
-        // Idle, in the air its Fall.
-        const bool ready = ownEntry && !teleporting_ && !immediateTakeBack(gta, inside) && !gta.armed && !gta.phone &&
-                           !gta.wheel && gta.control && !gta.ragdoll && !gta.swimming && !water_ && fatalPause_ <= 0 &&
-                           gtaHold_ <= 0 && gta.cameraNear && !(pad.buttons & (Pad::LB | Pad::Down));
-        if (ready) enter(nullptr, nullptr, nullptr, nullptr, nullptr, !airborne);
+        if (control_ == ControlMode::Traversal) {
+            gtaFrameTraversal(p, gta, inside, airborne, pad, dt, inputDt);
+        } else {
+            // MSM2 mode (AGENTS.md "Phase 1"): Trevor on foot with fists, GTA giving the player control, nothing GTA
+            // is in the middle of (ragdoll or get-up, a wheel held open, the phone, a pad intent's hold), its rendered
+            // camera at the ped (kCameraReach), inside the map collision the host has and not swimming (the host does
+            // not run HeroStateSwim; shallow water such as Legion Square's fountain is MSM2's). On the ground he
+            // enters MSM2's Idle, in the air its Fall.
+            const bool ready = ownEntry && !teleporting_ && !immediateTakeBack(gta, inside) && !gta.armed &&
+                               !gta.phone && !gta.wheel && gta.control && !gta.ragdoll && !gta.swimming && !water_ &&
+                               fatalPause_ <= 0 && gtaHold_ <= 0 && gta.cameraNear &&
+                               !(pad.buttons & (Pad::LB | Pad::Down));
+            if (ready) enter(nullptr, nullptr, nullptr, nullptr, nullptr, !airborne);
+        }
         if (!active_) {
             handedBackWebs(p, dt);
             return;
         }
     }
     // The pad intents GTA's control would have acted on (MSM2 mode keeps GTA's player control off): a held wheel
-    // button while it is held, a press until the ground settles; a press made off the ground is dropped when MSM2
-    // leaves its ground states.
-    if (pad.buttons & Pad::LB) intent_ = Intent::WeaponWheel;
+    // button while it is held, a press until MSM2 is on the ground; a press made off the ground is dropped when MSM2
+    // leaves its ground states. Traversal-only mode has none: its traversal ends on the ground by itself.
+    if (control_ == ControlMode::Traversal) intent_ = Intent::None;
+    else if (pad.buttons & Pad::LB) intent_ = Intent::WeaponWheel;
     else if (pad.buttons & Pad::Down) intent_ = Intent::CharacterWheel;
     else if (intent_ == Intent::WeaponWheel || intent_ == Intent::CharacterWheel) intent_ = Intent::None;
     if (pressed & Pad::Up) intent_ = Intent::Phone;
@@ -514,6 +548,7 @@ void Host::tick() {
     // rumble is not ported (STAND-IN), so the pad stays still during traversal.
     PAD::STOP_CONTROL_SHAKE(0);
     Observed obs = state_;
+    obs.hostGround = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p) - kPedOrigin;
     {
         GVec now = g(ENTITY::GET_ENTITY_COORDS(p, true)), want = toGta(obs.pos);
         last_.drift = {now.x - want.x, now.y - want.y, now.z - want.z};
@@ -561,12 +596,18 @@ void Host::tick() {
     CAMERA::SET_CAM_FOV(cam_, o.cameraFov);
     last_.cameraWritten = true;
 
-    wings_.frame(p, o.wings);
+    wings_.frame(p, o.wings && wingsMesh);
     webFrame(p, *o.webs, o.camera, o.cameraFov, dt);
     airPrev_ = o.anim.move != Move::Ground;
-    // GTA's own wants that wait for MSM2's ground (a weapon, the phone, a car, the wheels) take the ped once Idle / Run
-    // has settled: GTA's locomotion continues the pose (exit's hand-back), and the press the host took goes on to GTA.
-    if (const char* why = settledTakeBack(gta); why && o.settled) {
+    if (control_ == ControlMode::Traversal) {
+        if (o.grounded) exit("grounded", true);
+        else if (o.cancelled) exit("cancelled", false);
+        return;
+    }
+    // GTA's own wants (a weapon, the phone, a car, the wheels) take the ped at once on MSM2's ground (instant swap,
+    // user 2026-10-06): GTA continues the pose (exit's held clip blended out over GTA's locomotion), and the press the
+    // host took goes on to GTA. In the air they wait for the landing.
+    if (const char* why = groundTakeBack(gta); why && o.anim.move == Move::Ground) {
         exit(why, true);
         if (intent_ == Intent::Phone || intent_ == Intent::Enter) {
             replay_ = intent_;
@@ -575,6 +616,48 @@ void Host::tick() {
         }
         intent_ = Intent::None;
     }
+}
+
+// Traversal-only mode, GTA mode (the accepted Phase 1 behaviour before 2026-10-06): GTA owns the ground; MSM2's ground
+// states' jump check runs on GTA's ped (Traversal::ground) and its jump enters the traversal, in the air an RT press
+// does (MSM2's swing trigger: pressed > 0.12, released < 0.09). With fists only (a weapon is GTA's aim and fire).
+void Host::gtaFrameTraversal(int p, const GtaPlayer& gta, bool inside, bool airborne, const Pad& pad, float dt,
+                             double inputDt) {
+    const bool usable = !teleporting_ && !immediateTakeBack(gta, inside) && !gta.armed && !gta.phone && !gta.wheel &&
+                        gta.control && !gta.ragdoll && !gta.swimming && !water_ && fatalPause_ <= 0 &&
+                        gta.cameraNear;
+    if (usable) {
+        // LT is MSM2's aim (zip, point launch chord with RT), not GTA's free aim
+        PAD::DISABLE_CONTROL_ACTION(0, kInputAim, true);
+        PAD::DISABLE_CONTROL_ACTION(0, kInputAttack, true);
+        PAD::DISABLE_CONTROL_ACTION(0, kInputJump, true);
+        for (int a : kMelee) PAD::DISABLE_CONTROL_ACTION(0, a, true);
+    }
+    const float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p);
+    const float fallSpeed = std::fmax(0.0f, -ENTITY::GET_ENTITY_VELOCITY(p).z);
+    const bool hold = usable && airborne && height > gtaImpactHeight(fallSpeed) + fallSpeed * kHoldLead;
+    if (hold != fallHold_) PED::SET_PED_CAN_RAGDOLL(p, !hold);
+    fallHold_ = hold;
+    const bool press = pad.rt > 0.12f && rtPrev_ <= 0.12f;
+    rtPrev_ = pad.rt;
+    // On the ground MSM2's ground states decide (A jumps; RT alone stays GTA's); in the air an RT press enters.
+    const bool ground = usable && !airborne && ownEntry;
+    if (ground) {
+        Seed s = seed(nullptr);
+        s.handBack = true;
+        world_.beginFrame(s.pos, 150.0f, p);
+        bool jump = false;
+        try {
+            GameMxcsr game;
+            jump = trav_->ground(!groundPrev_, dt, inputDt, pad, s, world_);
+        } catch (const WaterEntry& w) {
+            waterEntry(w.state);
+        }
+        if (jump) enter(nullptr);
+    } else if (usable && press && ownEntry) {
+        enter(nullptr);
+    }
+    groundPrev_ = ground && !active_;
 }
 
 void Host::endEase() {

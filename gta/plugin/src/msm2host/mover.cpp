@@ -271,7 +271,10 @@ const msm2::wallcrawl::RayHit* HostMover::SurfaceRays::Result(uint32_t handle) {
 
 void HostMover::step(float dt) {
     queue(dt);
-    collide();
+    if (posed)
+        seat(ActorPosition());
+    else
+        collide();
     job();
 }
 

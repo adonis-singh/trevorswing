@@ -387,6 +387,87 @@ void gtaMovingEntryScenario(const char* tuning, const char* graph) {
   std::printf("gta_moving_entry: Run from frame 0, slowest %.2f m/s of 4.65 over 15 frames\n", slowest);
 }
 
+// Traversal-only mode follows Host::gtaFrameTraversal: observe GTA ground, then enter/step only when ground() requests
+// ownership; landing settles and hands back, Back cancels.
+void gtaChargeScenario(const char* tuning, const char* graph, int mode, bool externalCamera = false) {
+  const bool cancel = mode == 1, unwind = mode == 2;
+  Floor floor;
+  GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
+  auto traversal = makePorted(tuning, anim);
+  Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
+  seed.handBack = true;
+  if (externalCamera) {
+    seed.externalFov = 50.0f;  // GTA's gameplay camera FOV (vertical) in that session
+    // charge_cancel-20261003-204310 initial GTA view, translated so the actor's feet are at this floor origin.
+    seed.camera = cameraFromGta({1.9078f, 4.1044f, 1.7970f}, {-1.151f, -1.013f, 148.491f});
+    seed.forward = toMsm2(forwardOfHeading(150.0f));
+  }
+  Observed observed{seed.pos, seed.vel};
+  bool active = false, first = true;
+  int charged = -1, jumped = -1, returned = -1, crouch = 0, entries = 0;
+  float maxHeight = 0, entryViewStep = 0, entryFollowStep = 0, entryFovStep = 0;
+  for (int f = 0; f < (unwind ? 160 : 420); ++f) {
+    Pad pad;
+    pad.rt = f >= 30 && f < (unwind ? 80 : cancel ? 81 : 184) ? 1.0f : 0.0f;
+    if (f >= 40 && f < (cancel ? 81 : 180)) pad.buttons = Pad::A;
+    if (cancel && f == 80) pad.buttons |= Pad::Back; // Cancel while held, without a simultaneous jump release.
+    if (!active) {
+      seed.pos = observed.pos;
+      seed.vel = observed.vel;
+      if (traversal->ground(first, 1.0f / 30.0f, 1.0 / 30.0, pad, seed, floor)) {
+        if (f < 40 || returned >= 0) fail(Kind::Stand, f, "GTA ground unexpectedly taken over");
+        anim.reset(); // Host::enter resets graph instances, while retaining the ground request/tracker.
+        traversal->enter(seed, floor);
+        active = true;
+        ++entries;
+      }
+      first = false;
+    }
+    if (!active) continue;
+    const Output out = traversal->step(1.0f / 30.0f, 1.0 / 30.0, pad, observed, floor);
+    if (externalCamera && entries == 1 && charged < 0) {
+      auto step = [&](const Mat4& m) {
+        const Vec3 d{m.r[3].x - seed.camera.r[3].x, m.r[3].y - seed.camera.r[3].y,
+                     m.r[3].z - seed.camera.r[3].z};
+        return std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+      };
+      entryViewStep = step(out.camera);
+      entryFollowStep = step(out.cameraFollow);
+      // Same native Idle cut-p99 as the actual Phase1 diagnostic; the raw Follow camera remains separately labeled.
+      if (!(entryViewStep < 0.016f && entryViewStep < entryFollowStep))
+        fail(Kind::Stand, f, "external previous view did not blend the first visible camera step");
+      // MSM2's activation blend eases the FOV from GTA's too: no zoom step at the hand-over.
+      entryFovStep = std::fabs(out.cameraFov - seed.externalFov);
+      if (!(entryFovStep < 1.0f)) fail(Kind::Stand, f, "external previous view did not blend the first FOV step");
+    }
+    observed = {out.pos, out.vel};
+    maxHeight = std::fmax(maxHeight, out.pos.y - kPedOrigin);
+    if (!(out.up.y > 0.999f)) fail(Kind::Stand, f, "GTA charged jump tilts the actor");
+    const ClipPlay clip = anim.current(); // Every shown native class must also exist in the GTA bake.
+    if (clip.clips[0].empty()) fail(Kind::Stand, f, "GTA charge lacks a playable clip");
+    if (std::strcmp(out.state, "idle_charge_jump") == 0) {
+      if (charged < 0) charged = f;
+      if (anim.heroGraph().Current(0)->cls->hash() == 0x966648f2) ++crouch;
+      if (std::fabs(out.pos.y - kPedOrigin) >= 0.01f) fail(Kind::Stand, f, "GTA charge left floor");
+    }
+    if (std::strcmp(out.state, "jump") == 0 && jumped < 0) jumped = f;
+    if (out.grounded || out.cancelled) {
+      if (out.cancelled != cancel) fail(Kind::Stand, f, "wrong GTA handback reason");
+      returned = f;
+      active = false;
+      first = out.anim.move != Move::Ground; // Host::exit retains borrowed ground input history.
+      observed.vel = {}; // Subsequent stationary GTA observations, not traversal motion.
+    }
+  }
+  if (charged != 42 || entries != 1 || active) fail(Kind::Stand, charged, "GTA charge entry timing/ownership");
+  if (unwind ? (returned <= 80 || returned >= 160 || jumped >= 0 || maxHeight >= 0.01f) :
+      cancel ? (returned != 80 || jumped >= 0) : (jumped != 180 || returned <= jumped || !crouch || maxHeight < 20))
+    fail(Kind::Stand, returned, "GTA charge release/cancel/landing sequence");
+  std::printf("gta_charge: mode%d external%d entry%d loop%d jump%d handback%d height%.2f entry_view%.9f/follow%.9f fov%.6f\n",
+              mode, externalCamera, charged, crouch, jumped, returned, maxHeight, entryViewStep, entryFollowStep,
+              entryFovStep);
+}
+
 // Phase 1 traversal fall onto GTA ground (MSM2 mode entered in the air): the ported Fall's landing choice enters its
 // hosted landing state, which plays its graph class (baked for the GTA ped) and settles (Output::settled) when it exits
 // into Idle or Run, with the state's velocity. Stick forward: JumpLand; released: JumpLandIdle.
@@ -618,6 +699,12 @@ int main(int argc, char** argv) {
     chargeScenario(argv[5], argv[3]);
     gtaEntryChargeScenario(argv[5], argv[3], false);
     gtaEntryChargeScenario(argv[5], argv[3], true);
+    gtaChargeScenario(argv[5], argv[3], 0);
+    gtaChargeScenario(argv[5], argv[3], 1);
+    gtaChargeScenario(argv[5], argv[3], 2);
+    gtaChargeScenario(argv[5], argv[3], 0, true);
+    gtaChargeScenario(argv[5], argv[3], 1, true);
+    gtaChargeScenario(argv[5], argv[3], 2, true);
     gtaMovingEntryScenario(argv[5], argv[3]);
     gtaFallLandingScenario(argv[5], argv[3], true);
     gtaFallLandingScenario(argv[5], argv[3], false);

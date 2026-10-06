@@ -91,6 +91,9 @@ using msm2::Quat;
 using msm2::Vec4;
 
 constexpr Vec3 kUp{0, 1, 0};
+// groundHandBack (traversal-only mode): the host ground (Observed::hostGround) under the feet within this (m); standing
+// on GTA's ground the ped origin reads 1.00-1.08 m above it (part8c corners_turns_perch 336-397).
+constexpr float kHandBackGround = 0.3f;
 // Input actions (HeroButtonCache hashes).
 // The WAM peds' radius: the air melee's reach (HeroEnemyHalo's query: the largest range * 1.415 + 3, the swing kick's
 // 9 m range -> 15.7 m) rounded up.
@@ -404,29 +407,114 @@ public:
         return {t.Lock != 0, t.LockReady != 0, t.Found != 0, t.Count};
     }
 
-    // The state a ground state's CheckTransitions requested (groundLeft), after its OnExits. The host camera keeps
-    // running, as MSM2's does across a state change (placing it again restarted it at the Follow lens: a 7.4 deg FOV
-    // step at the crawl re-entry, phase1-fall-landing-20261005-035414 4439).
-    void enterRequested() {
+    // Traversal-only mode (Seed::handBack): one frame of GTA's ped on the ground; MSM2's ground states' jump, launch,
+    // wall and mount checks run on its position. True when one requested a state, which enter() then starts.
+    bool ground(bool first, float dt, double inputDt, const Pad& pad, const Seed& s, World& world) override {
+        if (first) reset(s, world);
+        dodge_.update(dt, {false, false, false});  // HeroDodgeManager's batch on MSM2's Idle / Run frames
+        onGround_ = true;
+        world_ = &world;
+        cq_.world = &world;
+        dt_ = dt;
+        inputDt_ = inputDt;
+        now_ += dt;
+        ++frame_;
+        animAdvanced_ = false;
+        prevPos_ = pos_;
+        pos_ = s.pos - kUp * kPedOrigin;
+        drawnUp_ = kUp;
+        vel_ = s.vel;
+        forward_ = s.forward;
+        cam_ = s.camera;
+        camRendered_ = s.camera;
+        pad_ = pad;
+        setActor(pos_, forward_);
+        moverFrame();
+        trackerFrame();
+        dropoff_.collect(xf_);
+        hunterFrame(dt);
+        inputNow_ += inputDt_;
+        input_->frame(rawPad(pad), inputNow_, inputDt_);
+        macroTime_ = (macro() & 1) ? 0.0f : macroTime_ + dt_;
+        tmInput();
+        attitude_.phaseA(dt_, attitudeInputs());
+        mount_.frame(mountFrameIn(), inputDt_);
+        wallHunterFrame();
+        promptFrame();
+        deliverEvents();
+        groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundChargeReq_ = false;
+        groundWall_ = GroundWall::None;
+        downNext_ = DownNext::None;
+        if (!(groundLaunchReq_ = groundLaunchCheck()) && !groundSlingReq_ && !groundChargeCancelled_) groundJumpCheck();
+        if (!groundLaunchReq_ && !groundSlingReq_ && !groundJumpReq_) groundWallCheck();
+        // STAND-IN for MSM2's choice of ground state, as in groundJumpCheck: Run with the stick out of the dead zone.
+        // Run's vf27 jump goes first; its vf28 0x1304730 calls TM vf102 before its other exits, and a launch there is
+        // a mount or a ground jump.
+        if (!groundLaunchReq_ && !groundSlingReq_ && !groundJumpReq_ && groundWall_ == GroundWall::None &&
+            tm().f7d4 > airTun_->stickMin && groundFreeRunCheck())
+            groundMountReq_ = !groundJumpReq_ && downNext_ == DownNext::None;
+        // GTA owns ordinary Idle/Run. IdleDriverStance 0x1364060 reads the charge bit written by
+        // IdleDriverPhaseA 0x1364850 on the prior frame; TransitionIdle 0x1103080 selects IdleChargeJump.
+        const bool idleCharge = tm().f7d4 <= airTun_->stickMin && tracker().charge > 0.0001f;
+        if (!(tracker().charge > 0.0001f)) groundChargeCancelled_ = false;
+        groundChargeReq_ = !groundChargeCancelled_ && groundChargePrev_ && idleCharge && !groundLaunchReq_ && !groundSlingReq_ &&
+                           !groundJumpReq_ && !groundMountReq_ && groundWall_ == GroundWall::None &&
+                           downNext_ == DownNext::None;
+        groundChargePrev_ = idleCharge;
+        // MSM2 enters the requested state and runs it in the same frame: enter() and step() finish this one.
+        groundEntry_ =
+            groundJumpReq_ || groundLaunchReq_ || groundSlingReq_ || groundMountReq_ || groundWall_ != GroundWall::None ||
+            downNext_ != DownNext::None || groundChargeReq_;
+        if (groundEntry_) return true;
+        batchFrame(false);
+        dropoff_.issue({xf_, (macro() & 0x14004) != 0, (macro() & 0x10001000) != 0, vel_}, *world_);
+        const PerchFrame pf = perchFrameIn(xf_);
+        perch_.update(pf, *world_);
+        freeRun_.frame(freeRunFrameIn(xf_), freeRunPaths_, *world_);
+        zipTarget(xf_);
+        perch_.issue(pf, *world_);
+        moverDt_ = dt;
+        attitude_.phaseB(dt_, attitudeInputs());
+        return false;
+    }
+
+    // The state a ground frame requested (GTA's ground through Host::enter, or the host's own native ground). Only
+    // GTA's hands the camera over: from the host's ground the host camera keeps running, as MSM2's does across a
+    // state change (placing it again restarted it at the Follow lens: a 7.4 deg FOV step at the crawl re-entry,
+    // phase1-fall-landing-20261005-035414 4439).
+    bool enterRequested(const Seed& s, bool place) {
+        if (groundChargeReq_) {
+            groundChargeReq_ = false;
+            if (place) placeCamera(s);
+            ground_->reset();
+            move_ = Move::Ground;
+            // step() enters through TransitionIdle with the live tracker; no reset of charge or input clocks.
+            return true;
+        }
         if (groundSlingReq_) {
             groundSlingReq_ = false;
+            if (place) placeCamera(s);
             sling_.enter(slingFrameIn());
             move_ = Move::Slingshot;
             slingEntry_ = true;
             stateChange(ZipState::Slingshot);
-            return;
+            return true;
         }
         if (groundLaunchReq_) {
             groundLaunchReq_ = false;
+            if (place) placeCamera(s);
             launchStateEnter();
             launchEntry_ = true;
-            return;
+            return true;
         }
         if (downNext_ != DownNext::None) {
+            if (place) placeCamera(s);
+            if (downNext_ == DownNext::Mount) groundRunLayer(place);
             downEnter(false);
-            return;
+            return true;
         }
         if (groundWall_ != GroundWall::None) {
+            if (place) placeCamera(s);
             if (groundWall_ == GroundWall::Crawl) {
                 move_ = Move::WallCrawl;
                 crawlEntry_ = true;
@@ -435,20 +523,28 @@ public:
                 wallRunEntry_ = true;
             }
             groundWall_ = GroundWall::None;
-            return;
+            return true;
         }
         if (groundMountReq_) {
             groundMountReq_ = false;
+            if (place) placeCamera(s);
+            groundRunLayer(place);
             sprintMountEnter();
-            return;
+            return true;
         }
-        groundJumpReq_ = false;
-        air_.enterJumpData(groundJump_.type, groundJump_, airFrame());
-        move_ = Move::Jump;
-        stateChange(ZipState::Jump);
+        if (groundJumpReq_) {
+            groundJumpReq_ = false;
+            if (place) placeCamera(s);
+            air_.enterJumpData(groundJump_.type, groundJump_, airFrame());
+            move_ = Move::Jump;
+            stateChange(ZipState::Jump);
+            return true;
+        }
+        return false;
     }
 
     void enter(const Seed& s, World& world) override {
+        if (enterRequested(s, true)) return;
         reset(s, world);
         if (s.swingCamera) {
             if (!s.swing) throw std::runtime_error("Swing camera seed requires a scripted Swing entry");
@@ -546,6 +642,9 @@ public:
         vel_ = s.vel;
         seedVelocity_.reset();
         groundSeedVel_.reset();
+        handBackOnGround_ = s.handBack;
+        groundChargeReq_ = groundChargePrev_ = groundChargeCancelled_ = false;
+        runMomentum_ = {0.0f, 0.0f, 0.0f};
         macroTime_ = 100.0f;  // HeroMacroState's constructor value (0xf1b250)
         seedJump_.reset();
         seedSwing_.reset();
@@ -625,15 +724,23 @@ public:
         world_ = &world;
         cq_.world = &world;
         wallRun_->probeWorld().world = &world;
-        dt_ = dt;
-        inputDt_ = inputDt;
-        now_ += dt;
-        ++frame_;
-        animAdvanced_ = false;
-        prevPos_ = pos_;
-        pos_ = obs.pos - drawnUp_ * kPedOrigin;
+        // After a ground() that requested this state, the frame's clock, input, mover, tracker and prompt ran there.
+        const bool entry = groundEntry_;
+        groundEntry_ = false;
+        onGround_ = move_ == Move::Ground;
+        if (!entry) {
+            dt_ = dt;
+            inputDt_ = inputDt;
+            now_ += dt;
+            ++frame_;
+            animAdvanced_ = false;
+            prevPos_ = pos_;
+            pos_ = obs.pos - drawnUp_ * kPedOrigin;
+        }
         pad_ = pad;
+        hostGround_ = obs.hostGround;
         kickStart_ = false;
+        grounded_ = false;
         disp_ = {};
         zip_.frameStart(dt);
         // HeroDodgeManager's batch 0x1083f40 (time scale 1); the state classes its cooldown block tests.
@@ -641,9 +748,9 @@ public:
                            move_ == Move::Swing});
 
         cameraRemoveEffects();
-        setActorPos(pos_);
+        if (!entry) setActorPos(pos_);
         // A seeded entry has no host frame before it: the mover job of MSM2's frame before runs here, at the seed.
-        if (frame_ == 1) {
+        if (!entry && frame_ == 1) {
             moverDt_ = dt;
             moverFrame();
             pos_ = hostMover_.ActorPosition();
@@ -655,42 +762,44 @@ public:
                 m.pubMoveTime = dt;
             }
         }
-        // The hero manager batch 0x10bbd60 runs before the hero states (mover_lift.spec: hmm_upd before hero_update).
-        if (!hostMover_.crawling) hostMover_.liftUpdate(dt);
-        trackerFrame();
-        if (seedSwingTracker_) {
-            // The first trackerFrame represents the previous host frame. The recorded prior-frame context
-            // replaces that initial numeric result before SwingOnEnter; following frames run normally.
-            restoreSwingTracker(*seedSwingTracker_);
-            seedSwingTracker_.reset();
+        if (!entry) {
+            // The hero manager batch 0x10bbd60 runs before the hero states (mover_lift.spec: hmm_upd before hero_update).
+            if (!hostMover_.crawling) hostMover_.liftUpdate(dt);
+            trackerFrame();
+            if (seedSwingTracker_) {
+                // The first trackerFrame represents the previous host frame. The recorded prior-frame context
+                // replaces that initial numeric result before SwingOnEnter; following frames run normally.
+                restoreSwingTracker(*seedSwingTracker_);
+                seedSwingTracker_.reset();
+            }
+            dropoff_.collect(xf_);
+            hunterFrame(dt);
+            inputNow_ += inputDt_;
+            input_->frame(rawPad(pad), inputNow_, inputDt_);
         }
-        dropoff_.collect(xf_);
-        hunterFrame(dt);
-        inputNow_ += inputDt_;
-        input_->frame(rawPad(pad), inputNow_, inputDt_);
         if (seedConsume_) {
             input_->consume(kActJump, 0.0f, 0, false);
             seedConsume_ = false;
         }
-        // HeroMacroState's batch 0xf1b930 (a component batch, before the hero states): +0x78 restarts while macro bit 0
-        // is set, else counts the frame's dt.
-        macroTime_ = (macro() & 1) ? 0.0f : macroTime_ + dt_;
-        // The hero's WAM components before the state machine (HeroWAMUser's updates, the attack picker 0xfcb280 with
-        // its hunter aim): the peds within the air melee's reach (HeroEnemyHalo's radius bound).
-        {
+        if (!entry) {
+            // HeroMacroState's batch 0xf1b930 (a component batch, before the hero states): +0x78 restarts while macro
+            // bit 0 is set, else counts the frame's dt.
+            macroTime_ = (macro() & 1) ? 0.0f : macroTime_ + dt_;
+            // The hero's WAM components before the state machine (HeroWAMUser's updates, the attack picker 0xfcb280
+            // with its hunter aim): the peds within the air melee's reach (HeroEnemyHalo's radius bound).
             std::vector<WorldPed> peds;
             world.peds(pos_, kWamPedRadius, peds);
             wam_->frame(inputNow_, now_, dt_, std::move(peds));
             wam_->update();
+            tmInput();
+            attitude_.phaseA(dt_, attitudeInputs());
+            mount_.frame(mountFrameIn(), inputDt_);
+            wallHunterFrame();
+            promptFrame();
+            deliverEvents();
+            aimManagerFrame();
+            aimFrame();
         }
-        tmInput();
-        attitude_.phaseA(dt_, attitudeInputs());
-        mount_.frame(mountFrameIn(), inputDt_);
-        wallHunterFrame();
-        promptFrame();
-        deliverEvents();
-        aimManagerFrame();
-        aimFrame();
 
         if (seedJump_) {
             const st::FallData data = *seedJump_;
@@ -728,7 +837,7 @@ public:
         msm2::wallprobe::WallBasis crawlBasis;
         if (crawl_->wallBasis(crawlFrameIn(), crawlHost_, &crawlBasis)) wallRun_->probeBasis(crawlBasis);
         wallRun_->probeFrame(wallRunFrameIn());
-        batchFrame((move_ == Move::Jump || move_ == Move::Fall || move_ == Move::SwingRelease ||
+        batchFrame(!grounded_ && (move_ == Move::Jump || move_ == Move::Fall || move_ == Move::SwingRelease ||
                                   move_ == Move::SwingJump || move_ == Move::LaunchAir));
         vel_ = disp_ * (1.0f / dt);
         moverDt_ = dt;
@@ -769,6 +878,12 @@ public:
         o.moverContactTime = moverFull().contactTime;
         o.transitionFlags801 = reinterpret_cast<const uint8_t*>(&tm())[0x801];
         o.settled = settled();
+        o.grounded = grounded_;
+        // Traversal-only mode's cancel is Back / View (user, 2026-10-05): MSM2 reads it only as the map, unused in
+        // traversal; B is MSM2's dodge (circle, HeroButtonCache 0x5f911068 through HostTmInput).
+        o.cancelled = handBackOnGround_ && (pad.buttons & Pad::Back) != 0;
+        // GTA's explicit cancel must survive the native charge release grace period before another Idle entry.
+        if (o.cancelled && move_ == Move::Ground) groundChargeCancelled_ = true;
         o.forward = forward_;
         const bool posed = move_ == Move::WallCrawl || move_ == Move::Perch || move_ == Move::LaunchPull;
         o.up = posed ? xyz(xf_.r[1]) : kUp;
@@ -1059,7 +1174,7 @@ private:
         activateExternalCamera();
         // A landing frame is JumpLand's by the camera update, which registers no callback; HeroStateAirDiveLocal's
         // vf10 0x119f2a0 registers none either (AirTrick2 0x12c3b60 and MeleeAir run the Jump's 0x12e7c20).
-        if (h.jumpState && !air_.diving())
+        if (h.jumpState && !grounded_ && !air_.diving())
             air_.cameraCallback(dt, xyz(moved.r[3]), mover_, camTarget_);
         // The web-zip driver OnEnter 0x1394260 (zip and AutoLaunchSling) registers 0x1396a10 -> vf20 0x1395320:
         // with +0x314 (the entry effects set camera mode 3), 0x1061090(cm, 0, actor position, 0).
@@ -1239,6 +1354,7 @@ private:
     // ground record's found byte (+0x24c).
     void moverFrame() {
         msm2::mover::MoverStandard& m = moverFull();
+        hostMover_.posed = onGround_ && move_ != Move::Ground;
         if (move_ == Move::WallCrawl) {
             carry_ = {};
         } else {
@@ -1840,6 +1956,8 @@ private:
     }
     uint32_t macro() const {
         if (move_ == Move::Ground) return ground_->macro();
+        // ground() frames are MSM2's Run/Idle: macro 0 (dev/dropoff-1, docs/re/dropoff-hunter.md).
+        if (onGround_) return 0;
         // The dodge processors' MacroSet(0x400) on the jump base's 0x20 (HeroStateJumpDodge's request +0xa4 bit 6
         // skips it: the wall grasp's 0x23, not reached).
         if (air_.dodging()) return 0x420;
@@ -2177,13 +2295,14 @@ private:
         // have 8 on some (landing allowed), SwingJump and Swing never, 0x10 no state.
         // STAND-IN: bit 8 from the host's landing test, as the camera's.
         bool StateFlag(uint32_t mask) override {
+            if (o->onGround_) return false;  // ground() frames are Run/Idle, not the Jump/Fall move_ still holds
             const Move m = o->move_;
             if (mask == 0x20) return m == Move::Fall;
             const bool jump = m == Move::Jump || m == Move::Fall || m == Move::SwingRelease || m == Move::LaunchAir;
             return mask == 8 && jump && o->grounded();
         }
         bool FallLocal(float* diveTime, bool* dive) override {
-            if (o->move_ != Move::Fall) return false;
+            if (o->onGround_ || o->move_ != Move::Fall) return false;
             std::memcpy(diveTime, o->air_.image() + 0x3a0, 4);
             *dive = o->air_.image()[0x3a8] != 0;
             return true;
@@ -2914,6 +3033,15 @@ private:
         f.moverImage = mover_;
         f.tracker = &tracker();
         return f;
+    }
+
+    // STAND-IN for HeroStateRun's layer 0 while the ground is GTA's (gtaGround: enterRequested from enter()) or the
+    // request came from a hosted non-ground state (traversal-only mode). Run plays Move (0xdfaef7c8), the class the
+    // mount's clip pick reads (SprintMountPick::prev). On GTA's ground it is requested even when the last hosted state
+    // was Idle or Run (move_ Ground): the graph's layer 0 had emptied while GTA ran (handoff1-20261005-201946 air_tricks
+    // 8955: "no clip playing on layer 0" at a mount 46 frames after the hand-back).
+    void groundRunLayer(bool gtaGround) {
+        if (handBackOnGround_ && (gtaGround || move_ != Move::Ground)) anim_.heroGraph().Request(0xdfaef7c8, 0.0f);
     }
 
     // The request frame: the air OnExit is not hosted; SprintMount's OnEnters and batches run this frame.
@@ -5047,6 +5175,15 @@ private:
         return launchStart(flags, 0);
     }
 
+    bool groundLaunchCheck() {
+        // STAND-IN for MSM2's choice of ground state, as in groundJumpCheck: Run (0x102) with the stick out of the
+        // dead zone, else Idle (2).
+        const uint32_t flags = tm().f7d4 > airTun_->stickMin ? 0x102 : 0x2;
+        if (webZipLaunch(flags)) return true;
+        groundSlingReq_ = slingshotCheck(flags);
+        return false;
+    }
+
     // ---- ground slingshot: 0x111b670 -> TransitionSlingshot +0x3e8 with its ZipTarget, after the point launch
     // (HostSlingshot: HeroStateSlingshotPlant, launch into HeroStateSwingJump type 0x12)
 
@@ -5192,6 +5329,7 @@ private:
     // The ground state HostGround holds the request for, entered after the requesting state's OnExits ran.
     void groundEnter() {
         move_ = Move::Ground;
+        onGround_ = true;
         hostMover_.actor = xf_;
         hostMover_.frameDt(dt_);
         ground_->enterRequested(groundFrameIn(), groundHost_);
@@ -5199,6 +5337,7 @@ private:
         xf_ = hostMover_.actor;
         forward_ = pedForward(xf_);
         disp_ = moverFull().queued - pos_;
+        groundHandBack();
     }
 
     // Output::settled: Idle or Run on the ground (the mover's contact time +0x6dc positive) with the graph showing the
@@ -5209,6 +5348,16 @@ private:
         return move_ == Move::Ground && moverFull().contactTime > 0.0f &&
                (ground_->state() == HostGround::State::Idle || ground_->state() == HostGround::State::Run) &&
                anim_.heroGraph().Layer(0).size() == 1;
+    }
+
+    // Traversal-only mode borrows MSM2's ground states only until they settle (Output::settled); there GTA locomotion
+    // takes over. Off the ground MSM2's state keeps running and its own CheckTransitions take the fall: air_tricks'
+    // mount vault ended in Run over an 18 m drop, and the hand-back left Trevor to GTA's fall and parachute
+    // (airmelee4-20261005-193513 peter_air_tricks_perch row 249). The host's own ground must be under him too: that Run
+    // was on a parapet top the traversal's world has and GTA's does not (GTA height above ground 17.95 m;
+    // part8c-20261006-024625 rows 249-328: GTA ran him off it into its fall).
+    void groundHandBack() {
+        if (handBackOnGround_ && hostGround_ < kHandBackGround && settled()) grounded_ = true;
     }
 
     st::GroundJumpWorld groundJumpWorld() {
@@ -5340,8 +5489,10 @@ private:
             xf_ = hostMover_.actor;
             forward_ = pedForward(xf_);
             disp_ = moverFull().queued - pos_;
+            groundHandBack();
             return;
         }
+        onGround_ = false;
         groundLeft();
     }
 
@@ -5374,7 +5525,8 @@ private:
         if (!(groundJumpReq_ || groundLaunchReq_ || groundMountReq_ || groundSlingReq_ ||
               groundWall_ != GroundWall::None || downNext_ != DownNext::None))
             throw std::logic_error("ground: state left without a hosted request");
-        enterRequested();
+        const Seed s{pos_ + kUp * kPedOrigin, moverVel(false), forward_, cam_, 0.0f, 0.0f};
+        enterRequested(s, false);
         switch (move_) {
             case Move::Jump: airMotion(); return;
             case Move::LaunchPull: launchFrame(); return;
@@ -5401,6 +5553,7 @@ private:
                 s == HostGround::State::Run || s == HostGround::State::JumpLand || s == HostGround::State::MeleeLand;
             return 1u << int(run ? CS::Run : CS::Idle);
         }
+        if (onGround_) return 1u << int(tm().f7d4 > airTun_->stickMin ? CS::Run : CS::Idle);
         if (move_ == Move::Perch) return 1u << int(CS::BeamBase);
         if (move_ == Move::SprintMount) return 1u << int(CS::SprintMount);
         return 0;
@@ -5413,6 +5566,35 @@ private:
         if (!crawl_->groundEngage(crawlFrameIn(), crawlHost_)) return;
         groundWall_ = crawlNext_ == CrawlNext::WallRunStart ? GroundWall::WallRun : GroundWall::Crawl;
         crawlNext_ = CrawlNext::None;
+    }
+
+    void groundJumpCheck() {
+        float gap;
+        std::memcpy(&gap, mover_ + 0x6dc, 4);
+        // ground() runs only while GTA's ped is on the ground: MoverStandard +0x45c (in the air) is 0. The tracker's
+        // jump type global 0xb22e03c is never read: TrackerTarget is false.
+        const st::GroundJumpWorld w{false, false, gap, trkF(0x2fc), airTun_->stickMin,
+                                    air_.jumpTemplate(kJumpGround).typeId, 0};
+        // STAND-IN for MSM2's choice of ground state: Run with the stick out of the dead zone, else Idle.
+        if (tm().f7d4 > airTun_->stickMin) {
+            st::RunJumpIn in{};
+            // STAND-IN for Run +0x241 (sprinting): the sprint action held, HTM +0x802 bit 6.
+            in.sprint = (reinterpret_cast<const uint8_t*>(&tm())[0x802] >> 6) & 1;
+            in.cache1c0 = false;
+            // Run's motion processor ran GTA's last step; STAND-IN: Run +0x144 is never 3.
+            runMomentum_ = in.sprint ? st::SprintMomentum(runMomentum_, pos_ - prevPos_, forward_, dt_,
+                                                          airTun_->sprintMomentum)
+                                     : Vec3{0.0f, 0.0f, 0.0f};
+            in.move = runMomentum_;
+            in.facing = forward_;
+            in.maxAngle = airTun_->sprintAngleMax;
+            in.sprintMove = airTun_->sprintMoveStart;
+            const st::RunJump j = st::RunJumpRequest(in, groundEnv_);
+            st::TransitionGroundJump(tm(), j.type, 0x22, nullptr, &j.data, 0.2f, w, groundEnv_);
+        } else {
+            runMomentum_ = {0.0f, 0.0f, 0.0f};  // Run OnEnter 0x13022e0 from Idle
+            st::TransitionGroundJump(tm(), kJumpStand, 0x22, nullptr, nullptr, 0.2f, w, groundEnv_);
+        }
     }
 
     // ---- free-run launch off the ground: TM vf102 0x1114d00 (vf98 0x1113b30, vf100 0x1113f00)
@@ -5539,6 +5721,10 @@ private:
                 return true;
             }
             o->groundJump_ = d;
+            // STAND-IN for the ground states' layer-0 classes (traversal-only mode): in MSM2 Idle and Run hold layer 0,
+            // so the jump class starts at phase 0. While the ground is GTA's (not a hosted ground state) layer 0 may
+            // still hold the last jump's class: the request is forced (+0x9a bit 0).
+            if (o->handBackOnGround_ && o->move_ != Move::Ground) o->groundJump_.f9a |= 1;
             o->groundJumpReq_ = true;
             return true;
         }
@@ -5693,7 +5879,14 @@ private:
     std::optional<st::SwingEnterData> seedSwing_;
     Vec3 stickDir_{}, camForward_{0, 0, 1};
     float stickMag_ = 0, groundAbove_ = 100.0f;
-    bool steep_ = false, landReq_ = false;
+    bool grounded_ = false, steep_ = false, landReq_ = false;
+    float hostGround_ = 0;  // Observed::hostGround of this frame
+    bool onGround_ = false;  // ground() frames or a ground state: ground macro and transition queries
+    bool handBackOnGround_ = false;  // Seed::handBack: traversal-only mode
+    bool groundChargeReq_ = false, groundChargePrev_ = false;
+    bool groundChargeCancelled_ = false;
+    bool groundEntry_ = false;  // ground() requested a state this frame and ran the frame's start
+    Vec3 runMomentum_{};  // Run +0x24c on GTA's ground (groundJumpCheck)
     // A dodge state a TM transition requested from outside the air driver (swing, launch, perch, glide, kick, dodge to
     // wall), entered after the requesting state's OnExit (dodgeEnter).
     std::optional<DodgeStateRequest> dodgeReq_;

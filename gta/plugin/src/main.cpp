@@ -25,6 +25,7 @@
 #include "msm2host/padscript.h"
 #include "msm2host/perks.h"
 #include "msm2host/selftest.h"
+#include "msm2host/settings.h"
 #include "native_table.h"
 #include "natives.h"
 
@@ -139,6 +140,100 @@ bool g_hud = true;
 bool g_play = false;
 std::string g_notice;    // shown top-left while g_noticeLeft > 0
 float g_noticeLeft = 0;  // seconds
+
+// The settings menu (docs/menu.md): L3 + R3 together on the pad, or F8, opens and closes it; the D-pad moves and
+// changes, A changes, B closes. Play builds keep the settings in TrevorSwing.ini beside GTA's exe and TrevorSwing.asi;
+// harness sessions run on the defaults (their scripts set what they test).
+msm2host::Settings g_settings;
+std::string g_iniPath;
+struct Menu {
+    bool open = false;
+    int row = 0;
+    uint32_t prev = 0;  // pad buttons last frame
+    bool keyPrev = false;  // F8 last frame
+} g_menu;
+constexpr int kMenuRows = 5;
+
+void applySettings() {
+    g_host.setControl(g_settings.control);
+    g_host.wingsMesh = g_settings.wingsMesh;
+    msm2host::SelectPerks(msm2host::PerkSet::parse(g_settings.allPerks ? "all" : "save,WingsuitDrag"));
+}
+
+void menuText(const std::string& text, float x, float y, float scale, int r, int g, int b) {
+    HUD::SET_TEXT_FONT(0);
+    HUD::SET_TEXT_SCALE(0.0f, scale);
+    HUD::SET_TEXT_COLOUR(r, g, b, 255);
+    HUD::SET_TEXT_DROPSHADOW(1, 0, 0, 0, 255);
+    HUD::BEGIN_TEXT_COMMAND_DISPLAY_TEXT("STRING");
+    HUD::ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME(text.c_str());
+    HUD::END_TEXT_COMMAND_DISPLAY_TEXT(x, y, 0);
+}
+
+// One step of row `row`'s value (dir -1 / +1).
+void menuChange(int row, int dir) {
+    using msm2host::ControlMode;
+    if (row == 0) {
+        const int m = (static_cast<int>(g_settings.control) + dir + 3) % 3;
+        g_settings.control = static_cast<ControlMode>(m);
+    } else if (row == 1) {
+        g_settings.allPerks = !g_settings.allPerks;
+    } else if (row == 2) {
+        g_settings.wingsMesh = !g_settings.wingsMesh;
+    } else if (row == 3) {
+        g_settings.notices = !g_settings.notices;
+    }
+    applySettings();
+    if (g_play) g_settings.save(g_iniPath);
+}
+
+void menuTick() {
+    using msm2host::Pad;
+    const Pad pad = msm2host::readPad();
+    const uint32_t pressed = pad.buttons & ~g_menu.prev;
+    g_menu.prev = pad.buttons;
+    const bool key = (GetAsyncKeyState(VK_F8) & 0x8000) != 0;
+    const bool keyPressed = key && !g_menu.keyPrev;
+    g_menu.keyPrev = key;
+    const bool combo = (pad.buttons & (Pad::LS | Pad::RS)) == (Pad::LS | Pad::RS) && (pressed & (Pad::LS | Pad::RS));
+    if (combo || keyPressed) g_menu.open = !g_menu.open;
+    g_host.menuOpen = g_menu.open;
+    if (!g_menu.open) return;
+    // GTA's own use of the pad stops while the menu has it (the D-pad is GTA's phone, wheel and radio).
+    PAD::DISABLE_ALL_CONTROL_ACTIONS(0);
+    if (pressed & Pad::Up) g_menu.row = (g_menu.row + kMenuRows - 1) % kMenuRows;
+    if (pressed & Pad::Down) g_menu.row = (g_menu.row + 1) % kMenuRows;
+    if (pressed & (Pad::Left | Pad::Right | Pad::A)) {
+        if (g_menu.row == kMenuRows - 1) {
+            if (pressed & Pad::A) g_menu.open = false;
+        } else {
+            menuChange(g_menu.row, (pressed & Pad::Left) ? -1 : 1);
+        }
+    }
+    if (pressed & Pad::B) g_menu.open = false;
+    g_host.menuOpen = g_menu.open;
+
+    static const char* kControl[] = {"MSM2 on foot with fists", "MSM2 for traversal only", "Off (GTA only)"};
+    const std::string rows[kMenuRows] = {
+        std::string("Control: ") + kControl[static_cast<int>(g_settings.control)],
+        std::string("Traversal perks: ") + (g_settings.allPerks ? "all" : "recorded save"),
+        std::string("Web wings mesh: ") + (g_settings.wingsMesh ? "on" : "off"),
+        std::string("Error messages: ") + (g_settings.notices ? "on" : "off"),
+        "Close",
+    };
+    const float x = 0.03f, w = 0.30f, top = 0.18f, h = 0.035f;
+    GRAPHICS::DRAW_RECT(x + w / 2, top - h / 2, w, h, 20, 20, 20, 230, false);
+    menuText("TrevorSwing settings", x + 0.006f, top - h + 0.004f, 0.42f, 255, 255, 255);
+    for (int i = 0; i < kMenuRows; ++i) {
+        const float y = top + h * i;
+        const bool sel = i == g_menu.row;
+        GRAPHICS::DRAW_RECT(x + w / 2, y + h / 2, w, h, sel ? 230 : 0, sel ? 230 : 0, sel ? 230 : 0, sel ? 230 : 170,
+                            false);
+        menuText(rows[i], x + 0.006f, y + 0.004f, 0.36f, sel ? 0 : 255, sel ? 0 : 255, sel ? 0 : 255);
+    }
+    menuText("D-pad: move / change   A: change   B: close", x + 0.006f, top + h * kMenuRows + 0.004f, 0.30f, 200, 200,
+             200);
+}
 
 void showNotice(std::string text) {
     std::replace(text.begin(), text.end(), '~', '-');  // GTA text tokens
@@ -1027,6 +1122,22 @@ void handle(long id, const std::vector<std::string>& a) {
         if (has) v[0] = f(a, 1), v[1] = f(a, 2), v[2] = f(a, 3);
         g_host.forceEnter(has ? v : nullptr);
         reply(id, "ok", g_host.status());
+    } else if (c == "settings") {
+        // settings [key=value ...] (TrevorSwing.ini's keys: control, all_perks, wings_mesh, notices): applied as the
+        // menu does (saved in play builds); replies the settings. `settings menu` opens or closes the menu.
+        for (size_t i = 1; i < a.size(); ++i) {
+            if (a[i] == "menu") {
+                g_menu.open = !g_menu.open;
+                continue;
+            }
+            const size_t eq = a[i].find('=');
+            if (eq == std::string::npos) throw std::runtime_error("settings: want key=value or menu, not " + a[i]);
+            g_settings.set(a[i].substr(0, eq), a[i].substr(eq + 1));
+        }
+        applySettings();
+        if (g_play && a.size() > 1) g_settings.save(g_iniPath);
+        reply(id, "ok", fmt("control=%s all_perks=%d wings_mesh=%d notices=%d menu=%d", msm2host::name(g_settings.control),
+                            g_settings.allPerks, g_settings.wingsMesh, g_settings.notices, g_menu.open));
     } else if (c == "swing_hold") {
         // swing_hold: end MSM2 mode now and keep the host's own entries off until a scripted entry (sbs_host's setup
         // runs in GTA mode: placement, camera calibration)
@@ -1498,6 +1609,18 @@ extern "C" __declspec(dllexport) void core_init() {
         std::abort();
     }
     g_play = getenv("TREVORSWING_PLAY") != nullptr;
+    if (g_play) {
+        char exe[MAX_PATH];
+        GetModuleFileNameA(nullptr, exe, MAX_PATH);
+        g_iniPath = std::string(exe).substr(0, std::string(exe).find_last_of("\\/") + 1) + "TrevorSwing.ini";
+        try {
+            g_settings.load(g_iniPath);
+        } catch (const std::exception& e) {
+            reply(0, "evt", std::string("init_error ") + e.what());
+            std::abort();
+        }
+        applySettings();
+    }
     hangwatch::start(g_dir + "\\hang.txt");
     reply(0, "evt", fmt("started frame=%d version=%d play=%d", MISC::GET_FRAME_COUNT(), shv::getGameVersion(), g_play));
 }
@@ -1515,12 +1638,13 @@ extern "C" __declspec(dllexport) int core_tick() {
                 ++i;
         }
         msm2host::answers::frame(static_cast<uint32_t>(MISC::GET_FRAME_COUNT()));
+        menuTick();
         g_host.tick();
         squareTick();
         hitTick();
         if (!g_host.notice.empty()) {
             reply(0, "evt", fmt("notice frame=%d %s", MISC::GET_FRAME_COUNT(), g_host.notice.c_str()));
-            if (g_play) showNotice(g_host.notice);
+            if (g_play && g_settings.notices) showNotice(g_host.notice);
             g_host.notice.clear();
         }
         noticeTick();
@@ -1550,7 +1674,7 @@ extern "C" __declspec(dllexport) int core_tick() {
             fprintf(f, "%lld frame=%d state=%s %s\n", static_cast<long long>(time(nullptr)), MISC::GET_FRAME_COUNT(), state, e.what());
             fclose(f);
         }
-        showNotice(fmt("TrevorSwing error in %s (GTA has control, swinging is back in 3 s): %s", state, e.what()));
+        if (g_settings.notices) showNotice(fmt("TrevorSwing error in %s (GTA has control, swinging is back in 3 s): %s", state, e.what()));
     }
     return g_reload;
 }

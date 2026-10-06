@@ -24,6 +24,7 @@
 #include "crossgame.h"
 #include "frameclock.h"
 #include "ported.h"
+#include "settings.h"
 #include "swing_anim_graph.h"
 #include "traversal.h"
 #include "voice.h"
@@ -96,6 +97,12 @@ public:
     std::string notice;
 
     bool enabled = true;
+    // The settings' control mode (MSM2 on foot with fists, MSM2 only for traversal, off): ends MSM2 mode and rebuilds
+    // the traversal when it changes.
+    void setControl(ControlMode mode);
+    ControlMode control() const { return control_; }
+    bool wingsMesh = true;  // Settings::wingsMesh
+    bool menuOpen = false;  // the settings menu has the pad (MSM2 sees a released pad)
     // The host's own entries into MSM2 mode; off while a scripted entry waits for its frame (holdOff).
     bool ownEntry = true;
     std::optional<SwingTrackerStart> seedSwingTracker;  // next scripted Swing, retained across padscript restart
@@ -142,13 +149,17 @@ private:
     bool vehicleNear(int ped) const;  // a vehicle model box within kEnterReach (host.cpp)
     // Why GTA takes the ped now, or null.
     const char* immediateTakeBack(const GtaPlayer& gta, bool inside) const;
-    // Why GTA takes the ped once MSM2's Idle / Run settles, or null.
-    const char* settledTakeBack(const GtaPlayer& gta) const;
+    // Why GTA takes the ped on MSM2's ground (any ground state), or null.
+    const char* groundTakeBack(const GtaPlayer& gta) const;
+    // Traversal-only mode while GTA has the ped: its control disables, fall ragdoll hold, ground jump check, RT entry.
+    void gtaFrameTraversal(int ped, const GtaPlayer& gta, bool inside, bool airborne, const Pad& pad, float dt,
+                           double inputDt);
     Seed seed(const float* velGta) const;
     void enter(const float* velGta, const JumpSeed* jump = nullptr, const float* perch = nullptr,
                const SwingSeed* swing = nullptr, const WallRunSeed* wallRun = nullptr, bool ground = false);
-    // settled: from a settled Idle / Run (exit holds the graph's pose over GTA's locomotion), else the clip stops.
-    void exit(const char* why, bool settled);
+    // holdPose: from MSM2's ground (exit holds the graph's pose over GTA's locomotion, GTA's walk / run / sprint by
+    // the speed), else the clip stops.
+    void exit(const char* why, bool holdPose);
     // TransitionSwim's request (WaterEntry): GTA takes the ped (its swimming), a fresh traversal replaces the one whose
     // state machine stopped inside the request, and GTA keeps the ped until he is out of the water.
     void waterEntry(const char* state);
@@ -187,6 +198,10 @@ private:
     float cameraIdle_ = 0;  // Seed::cameraIdle
     bool airPrev_ = false;  // airborne last frame (GTA's fall or the traversal)
     bool teleporting_ = false;  // between teleport(true) and teleport(false)
+    ControlMode control_ = ControlMode::Fists;
+    float rtPrev_ = 1;  // traversal-only mode: RT last frame (entry needs a fresh press)
+    bool fallHold_ = false;  // traversal-only mode: ragdoll held off during GTA's fall (host.cpp gtaImpactHeight)
+    bool groundPrev_ = false;  // traversal-only mode: last frame was a Traversal::ground frame
     Intent intent_ = Intent::None;
     uint32_t intentPrev_ = 0;  // the pad's buttons last frame (presses)
     float gtaHold_ = 0;  // seconds left of kIntentHold
