@@ -53,8 +53,9 @@ struct WebRopes::Impl final : wl::RopeCalls, wl::ConeCalls {
     uint32_t (&rng)[4];
     const msm2::WebLook* look = nullptr;
     World* world = nullptr;
-    // The cone instances (0x2ce6290), handle = index + 1; the cone queries' results by handle (issued in one update,
-    // read in the next: kept for two updates).
+    // The cone instances (0x2ce6290), handle = index + 1; the cone queries' results by handle. MSM2's frame recycle
+    // 0x2bf4010 frees every result one frame after it completes, taken or not: a result is kept for the update after
+    // its issue only, a later read finds it gone (update() erases it).
     struct ConeInstance {
         bool live = false;
         Cone c;
@@ -66,7 +67,9 @@ struct WebRopes::Impl final : wl::RopeCalls, wl::ConeCalls {
         RayHit h;
     };
     std::map<uint32_t, Query> queries;
-    uint32_t nextQuery = 0;
+    // Handles from 0x10000 up: never 0 (Create's) nor 0xffff (KillRope's and a consumed handle's), which MSM2's Live
+    // 0x2beead0 reads as no query (generation 0).
+    uint32_t nextQuery = 0xffff;
     bool swayOn = false;
     wl::SwayBlock swayDefault{};
     std::vector<Asset> assets;  // sized once: sways point into it
@@ -184,12 +187,16 @@ struct WebRopes::Impl final : wl::RopeCalls, wl::ConeCalls {
     }
     bool EntityJoint(uint32_t, int32_t, Mat4*) override { return false; }  // LedgePaths have no joints
     void Retain(wl::RopeManager&, uint32_t) override {}
-    // The host's World answers at once (MSM2's queries complete a frame later or more).
-    bool Ready(uint32_t) override { return true; }
+    // The host's World answers at once (MSM2's queries complete a frame later or more). Live 0x2beead0: the handle's
+    // result still exists (a rope that skipped the update after the issue, e.g. its delay ran out, reads a freed one).
+    bool Ready(uint32_t query) override { return queries.contains(query); }
+    // Coll_GetResult 0x2beea10 -> 0x2bf3110: the handle becomes 0xffff; the result only when it still exists and has a
+    // hit (count +0x3a > 0), else null.
     uint64_t Result(uint32_t* query) override {
         const uint32_t q = *query;
-        *query = 0;
-        return q;
+        *query = 0xffff;
+        const auto it = queries.find(q);
+        return it != queries.end() && it->second.hit ? q : 0;
     }
     int32_t HitCount(uint64_t result) override { return queries.at(uint32_t(result)).hit ? 1 : 0; }
     wl::ConeHit Hit(uint64_t result, int32_t index) override {

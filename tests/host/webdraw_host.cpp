@@ -8,7 +8,7 @@
 // splat machine settles (state 6), places the cone at the far end and ends the polyline on it at the wall; the cone is
 // drawn once placed. A HeroRopeAttachEvent's kind-7 rope (the AirDodge's, auto release 0.3 s) from the left hand
 // aims at the hand's web end 6 m ahead, captures its far end where its ray meets the wall 4 m ahead, and is released
-// by its auto release.
+// by its auto release; dodge ropes released on each of their first 10 updates read their freed cone queries as gone.
 //   webdraw_host <high_swings.tst> <webline.tswl2> <MSM2 install>
 #include <algorithm>
 #include <cmath>
@@ -364,6 +364,31 @@ int main(int argc, char** argv) {
         std::printf("dodge rope: captured at frame %d, released at frame %d\n", captured, released);
         report(s, 1);
     }
+    // Dodge ropes whose auto release runs out on each of their first 10 updates. The update the delay runs out in
+    // releases the rope and skips its update (UpdateBase's `continue`), so the end cone's sweep or leg rays issued the
+    // update before are read two updates after their issue, when MSM2's frame recycle 0x2bf4010 has freed them: Live
+    // 0x2beead0 is false and Coll_GetResult null (GTA fuzz seed 14031's `map::at` in air_dodge). Each rope dies.
+    for (int k = 1; k <= 10; k++) {
+        WebRopes w(swing, argv[2], ledges, rng);
+        Wall wall(4);
+        w.assets(mesh.look(), wall);
+        w.ropeAttach(0, (float(k) - 0.5f) / 30.0f, 0);
+        const Vec3 p{0.3f, 1.5f, 0};
+        const WebRopes::Hand hands[2] = {{p + Vec3{-0.6f, 0, 0}, p + Vec3{-0.5f, 0, 0}, p + Vec3{-0.6f, 0.01f, 0},
+                                          p + Vec3{-0.6f, 0, 6}},
+                                         {p, p + Vec3{0.1f, 0, 0}, p + Vec3{0, 0.01f, 0}, p + Vec3{0, 0, 6}}};
+        std::string states;
+        for (int i = 0; i < 120; i++) {
+            w.hero(p, {0, 0, 0}, 0);
+            w.update(hands, 1.0f / 30.0f);
+            if (i < 12) w.forEachLive([&](const wl::Rope& r) { states += char('0' + r.splat_state); });
+        }
+        int live = 0;
+        w.forEachLive([&](const wl::Rope&) { ++live; });
+        check(live == 0, "the released dodge rope dies", "dodge rope delays", k);
+        std::printf("dodge rope released on update %d: splat states %s\n", k, states.c_str());
+    }
+    std::printf("dodge rope delays: 10 ropes released on their updates 1-10\n");
     std::printf(g_fail ? "FAIL %d of %d checks\n" : "PASS %d checks\n", g_fail ? g_fail : g_checks, g_checks);
     return g_fail ? 1 : 0;
 }
