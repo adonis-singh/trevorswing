@@ -4,14 +4,19 @@ Owner: claude-fixes (Claude), worktree data/worktrees/claude-fixes, scratch data
 Tasks (2026-10-06, from claude-qa's fuzz): (1) classes the hosted states can request that are not baked, with a boot
 check; (2) "ground: an air dodge from a ground state"; (3) the below-all fatals at 13019, 11036, 11042; (4) camera-turn
 limits of 0 deg for Roll, AirDodge, JumpDodge, DodgeToWall, BeamIdleChargeJump; (5) the GTA fuzz again.
+Round 2 (2026-10-06 evening, section 6): the wall pass-through against MSM2 takes, 14031 map::at, 14037's roll branch,
+14033 stuck, 11010 below all, and the GTA fuzz again.
 
 ## Handoff
 
-- Merged: bake_classes config + event classes (6e9e14878), ground air dodge (308bece6d), checkBaked's data classes
-  (db423b331), limits takes (f146365f4, c7a14ddfe), BelowAll hand-back (2e1664e8d). Bake from main 6e9e14878 installed
-  19:58. msm2_limits.json regenerated and installed 20:20.
-- Nothing of claude-fixes is running; no game, lock or unit is held. Open items: section 5's findings and the wall
-  pass-through in section 3.
+- Merged (round 1): bake_classes config + event classes (6e9e14878), ground air dodge (308bece6d), checkBaked's data
+  classes (db423b331), limits takes (f146365f4, c7a14ddfe), BelowAll hand-back (2e1664e8d). Bake from main 6e9e14878
+  installed 19:58. msm2_limits.json regenerated and installed 20:20.
+- Merged (round 2, main 9ad3f4073): fuzzer keeps finding runs + --start (82e102353), web rope freed-query fix for
+  14031's map::at (471ed43e9), the roll's web zip with a type for 14037 (2a8f7ca70), convex start-inside casts at
+  minus the depth (4f849afec), the wall crawl's HeroMoverManager lifts and the state-change lift reset (432727026).
+- Nothing of claude-fixes is running; no game, lock or unit is held. The lsmap install in ~/Games/MSM2-lsmap is back
+  as it was (byte-identical toc and d/mods/lsmap). Open: tse_game water states; the offline stucks are input, not loops.
 
 ## 1. Classes the hosted states request that were not baked
 
@@ -77,7 +82,9 @@ segments, then Trevor put at the fatal point in GTA control (settings control=of
   - 11036: during the crawl's corner class 0x479D08A5 the standing capsule is half inside the crawled cs1_04_0 box
     (as MSM2 leaves it, collision.cpp's note); the jump off the crawl curves back toward the wall and passes into the
     Paleto Bank apartment shell (no floor in either world).
-  Both follow the ported code; whether MSM2 itself would pass through needs an MSM2 take at such a wall. Not changed.
+  Both follow the ported code; whether MSM2 itself would pass through needs an MSM2 take at such a wall. Not changed
+  here; section 6 has the takes: MSM2's casts report a start inside a box, and the crawl exits lift the capsule off
+  the face. Fixed there.
 - Handling: what GTA's ped does there is fall (and land where GTA's physics puts it). Ported::belowAllCheck now throws
   BelowAll (traversal.h) instead of a fatal; Host::belowAll hands the ped to GTA with its velocity (exit "below_all"),
   starts a fresh traversal and holds MSM2 mode off while GTA's ped is airborne. tse_game (no GTA ped) stops with
@@ -119,3 +126,128 @@ segments, then Trevor put at the fatal point in GTA control (settings control=of
   hedge box), 11040 loop_267 293.2,-700.3,37.4 (under dt1_06_0's roof box at 86.87: inside the Pillbox hospital shell),
   11010 air_ls_river 875.1,-470.3,45.7 (under prop_bush_med_03, nothing down to -100). No wamtarget, no class or ground
   dodge throw (offline2 on 6a4eca492 had 26 wamtarget throws).
+
+## 6. Second round (2026-10-06 21:00-23:30): wall pass-through, map::at, roll web zip, stuck, 11010
+
+### Fuzzer keeps every finding's run (82e102353)
+
+- freeplay_fuzz.py: a script with a finding keeps its run in `<out>/runs/<seed>_<start>` (gta: the plugin's
+  fuzz_<seed>*.csv logs and ctl.txt, the script's slice of the ctl output; offline: tse_game's output and stderr.txt);
+  findings.json names it ("run"). Scripts without a finding are deleted as before. `--start NAME` runs every script
+  from one start, so `--seed S --count 1 --start NAME` reruns one finding's pad.
+- Reruns of 14031 / 14037 / 14033 in a fresh GTA boot (gta5b, session repro1-20261006-210348, main 6b2b701b6): none
+  reproduced (the originals were the 32nd-38th scripts of a session; peds and frame timing differ).
+
+### 14031 map::at in air_dodge: a web rope reads a freed cone query (471ed43e9)
+
+- Found by reading, then reproduced: msm2host/webropes.cpp kept the end cone's query results in a std::map for two
+  updates and answered `Ready` true for any handle. A rope whose auto release runs out skips that update (UpdateBase's
+  `continue` after Release), so the cone's sweep or its four leg rays issued the update before are read two updates
+  after their issue: `queries.at` throws `map::at`. The dodge ropes (kind 7, AutoReleaseTime 0.3 s) hit this when the
+  release lands on the update after the cone's leg rays (splat state 4).
+- MSM2 (disassembly): Live 0x2beead0 is false for a handle of generation 0 or slot 0xffff and for a slot the frame
+  recycle 0x2bf4010 freed; Coll_GetResult 0x2beea10 -> 0x2bf3110 always writes 0xffff to the handle and returns the
+  result only when the slot's generation matches and it has hits (+0x3a > 0), else null.
+- Fix: Ready = the result still exists; Result returns 0 for a freed result or one without hits and sets the handle to
+  0xffff; host handles start at 0x10000 (never 0 or 0xffff).
+- Test: webdraw_host releases a dodge rope on each of its first 10 updates. The old webropes.cpp aborts with
+  `std::out_of_range: map::at` (the fuzz message) on update 3 (splat states 1 4 4 5: state 4 held over the skipped
+  update); the new one passes. webropes_host, dodge_host, kick_host pass.
+
+### 14037 roll: TM +0x3e0 with +0x04 hosted (2a8f7ca70)
+
+- HeroStateRoll's air exit (0x119fb80 on a roll that left the ground) calls TM +0x3e0 TransitionWebZip(0x20, request
+  +0x04, 0). The type (r8d) only picks the zip press window, and with flags bit 5 the window is 0.2 s whatever the
+  type (webzip.md, ZipPressWindow). GroundHost::webZip now takes the type and passes it to the zip request; the roll's
+  `unhosted` throw is gone. ground_host, melee_land_host pass.
+
+### Wall pass-through (11042, 11036, 11000, 11040): what MSM2 does
+
+MSM2 takes in lsmap's hard-linked copy of the install (~/Games/MSM2-lsmap; the shipped install is never written): a
+scratch script (data/scratch/claude-fixes/wall/boxes.py, lsmap's collision/zone/install modules, lsmap/ untouched)
+adds hknpBoxShape walls (surface flags 0x6BF, as GTA's map polygons) to tile_m24's collision around the peter_street
+save's spawn (Peter on a fence pole at 216.80, 7.48, -23.89). Hooks (wall/wallpass.spec, msm2b): the hero's mover
+every frame, the body processor's vf10 / vf11 / vf13, its slide's picked hits (vf15), the capsule casts of vf16 and
+the morph (0x2c007d0 / 0x2c00830), the morph's overlaps 0x2c006c0, the crawl casts. Reader wall/ana.py. The lsmap
+install was backed up and put back byte for byte afterwards. Takes (data/recordings/dev/claude-fixes-wall-*):
+
+| take | boxes | what MSM2 did |
+|---|---|---|
+| gap5-jump | one 1.34 m box, face 5 cm off the capsule | jump slid along the face; hits 1 cm off the face (the box keeps the template's ~1 cm convex radius), the capsule held 0-0.3 cm off its surface |
+| in13-jump | 1.34 m box 1.3 cm into the capsule (11042's depth and ss1_12_0's thickness) | the hero was already 2.6 cm out of it at the script's first frame (0.3 cm off the rounded surface: the skin) |
+| in10-jump | 1.34 m box 10 cm in | 11.3 cm out at the first frame, same skin gap; the perch pulled him back in each frame, every cast hit at a positive fraction |
+| thin10-jump | four 0.3 m boxes 10 cm into the capsule from all sides | the load pushed him 11.3 cm out of two of them and 22 cm into the other two; then every body cast reports one of them at fraction **-0.223** (= minus the depth), normal out of the box, position on its surface, for moves along x, z or up; he could not move sideways at all through the jump and fall |
+| crawl-crawl2 | four 1.34 m walls 2.4 m off, 30 m tall | jump, fall, crawl on a box wall, WallCrawlToJump: the capsule offset (mover +0x4c) is (-0.5, -1, 0) world (half the wall normal, 1 m down), the standing capsule 0.5 m off the face; it decays at 5.59 m/s through the jump. Steered back into the wall: stopped 1.1 cm off it, fell to the ground |
+| crawl-corner | same ring | ran into a corner and held there in Run, jumped in the corner (up 1.9 m and down), ran into the other corner, jumped into a crawl. No pass-through |
+
+What MSM2 does differently from the host:
+1. hknp's shape cast reports a start inside a box: a hit at fraction = minus the penetration depth (metres), every
+   cast, any move direction. vf11 takes a fraction below 1e-4 as 0 and pushes the capsule out of the hit position by
+   the skin (or, held from two sides, does not move it). The host's castPrim gave no hit for any start more than 1 mm
+   inside a primitive, so a capsule that started a move inside a GTA box went through it.
+2. The wall crawl's exit states hand the hero mover HeroMoverManager offsets (0x350d190 capsule, 0x350d2f0 probe,
+   0x350d030 lift4, world, snapped): ExitVelocity 0x13dad90 is that offset, not a velocity. The host stored it as a
+   jump velocity it never used, so its standing capsule began the jump on the crawled face (11036). The other crawl
+   states' feet / speed calls and Shared LeaveCrawl's +0xf38 were STAND-INs too, and HTM 0x11396f0's lift reset on
+   every state change was not run.
+GTA's collision is not thinner or one-sided than MSM2's in these spots: ss1_12_0 and cs1_04_0 are solid boxes in both
+games (claude-fixes section 3 probes).
+
+Fixes:
+- 4f849afec engine collision castPrim: a start more than 1 mm inside a box, sphere, capsule or cylinder hits at t =
+  minus the depth (dist > 0: rr - dist, normal from the primitive's closest point; core inside: the separating
+  direction of least shift: box faces, cylinder axis both ways and radial, sphere / capsule radial); `t <= tMax`
+  keeps the nearest-hits bound. Triangles keep the old rule: MSM2's mesh walls do not report the standing capsule
+  whose axis lies in the crawled face (testset zip_wall 9384, perch-issue 10-02). Coll records carry the negative
+  fraction (dist = t |move|). The test box worlds (tests/common/box_queries.h) cast like CollisionWorld
+  (castConvexPrim); world_queries_host's nearest check takes negative t.
+- 432727026 wall crawl: HeroVelocity / HeroSpeed (ToJump, ToFall), EnterState HeroMove / HeroTimeScale, Shared
+  HmmFeet / HmmF38, ToWallRun Feet / HmmSpeed, FromWallRun HeroMove / HmmCapsuleLift, Perch HmmFeet / HmmSpeed,
+  Grasp Feet / FeetReach (+0xd98) set HostMover's lift channels as MSM2's setters do; HostMover::stateChangeReset (HTM
+  0x11396f0 -> 0x10bae50 -> 0x350cfe0 -> vf14 0x350ada0, disassembled: every channel toward 0 at +0xf38, 1 when
+  negative, the rate kept when the target is already 0) runs in Ported::stateChange. WallCrawlHost::jump lost its
+  unused velocity. wallcrawl_host checks the capsule held off the face at ToJump's jump: (0, -1, -0.5) on its -z face,
+  MSM2's (-0.5, -1, 0) on an east wall.
+- Before the crawl lifts, the box worlds showed what the collision rule alone does: crawl_perch_host's perch jump on a
+  box face fell 4.8 m in one frame (PushAlong down the capsule axis, the axis on the face) and below all geometry.
+  With the lifts it jumps 2+ m out and lands, as before.
+- Checks (this branch's build): 37 host tests pass (wallcrawl, crawl_perch, groundexit, wallrun, wallprobe, ground,
+  run, air, dodge, kick, zip, launch, perch, beam, mover_host, world_queries_host, collision_query, ...). camera_host
+  ran past ctest's 280 s limit here (a test-set replay, not collision); not compared.
+- Offline, tse_game of this branch on cache_host_world: 11042 / 11036 / 11000 / 11040 / 11010 (their pads and starts)
+  no longer go below all geometry.
+
+### 14033 stuck: input in a covered recess, no host loop
+
+- The stuck point 246.3,-677.4,37.7 (GTA) is a 2.2 m pocket under dt1_06_0's canopy (ceiling 38.97, floor 36.74),
+  bulletproof glass 0.44 m east and 1.2 m north/south, open to the west (tse_ray on cache_host_world). GTA's own ped
+  put there stands on the same floor (37.74). The pad from frame 700: RT + stick into the walls for 118 and 147 frames,
+  304 frames idle, charge jumps of 50 / 72 / 28 frames: under a 2.2 m ceiling against glass the jumps, wall runs and
+  crawls stay within 6 m. Same pattern in the two offline "stuck" findings below (a 3.5 m recess under dt1_14_0 at
+  342,-766, walls on three sides; a street-level wall at Paleto, with 4-5 s of idle each). No repeating state cycle
+  under an idle pad; not changed.
+
+### 11010 below all under a bush: a hole in GTA's own world
+
+- The hero went into id2_21_a_tun1's tunnel by the LS river (swinging under its overhang at 864.7,-472.7, legit
+  geometry), crawled and zipped inside, then swing-jumped north past the end of the tunnel's ramp box (y -470.5) under
+  an opening in the terrain covered by prop_bush_med_03 and ferns. Probe (gta5b, session gfuzz2-20261006-220357,
+  data/scratch/claude-fixes/holes2_probe.py): every downward ray agrees between GTA's LOS probe and the host (nothing
+  down to -60 under the point; 14 of 203 rays differ, all upward rays hitting tree / bush undersides GTA's probe sees);
+  GTA's own ped put at 875.1,-470.3,45.7 falls along the ramp and through the world (z -11.6 after 3.8 s). The
+  below-all hand-back gives GTA the ped as it should. Not changed.
+
+### Fuzz after these fixes
+
+- GTA (gta5b, main 9ad3f4073 = this branch rebased, session gfuzz2-20261006-220841, play 1, 1800 rows, seeds
+  15000-15041: 3 scripts on each of the 14 WORLD_STARTS; data/scratch/claude-fixes/gfuzz2): **0 findings in 42
+  scripts**. No fatal hand-back, no below-all hand-back, no hang, no stuck. (Before, 14000-14041: 4 findings.)
+- Offline (tse_game of this branch, --world, 2400 rows, 64 scripts; data/scratch/claude-fixes/ofuzz2 = seeds
+  11000-11037 with claude-qa's offline2 starts, ofuzz2b = seeds 11038-11063 restarted from start 0 with 2 jobs to keep
+  the load under 15): 22 findings. Water 20 (tse_game has no water states), stuck 2: 11012 loop_267 frame 866 (the
+  recess under dt1_14_0 at 342,-766, section above) and 11037 air_paleto frame 1131 (street-level wall at Paleto,
+  4.5 s idle). No below-all, no throw of any other kind. (Before, 11000-11063: 25 findings: water 19, stuck 1, below
+  all 5.)
+- What remains: the two offline stucks (input in recesses, not host loops) and tse_game's missing water states. The
+  earlier GTA findings 14024 (air_paleto below all at -183.6,6331.2) and 14033 did not come back in 42 scripts; their
+  seeds' runs were not kept by the old fuzzer and did not reproduce in a fresh boot.
