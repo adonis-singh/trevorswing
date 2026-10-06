@@ -29,3 +29,51 @@ point, WebLineEventManager and the WebShooterLine entity), drawn by the host's w
   component framework 0x29ba68b -> WebLineEventManager vf3 0x1031fd0 (stops both sides' rings, +0xb8 / +0xbc = 0).
   The same reset runs at every melee state exit (the MeleeAir windup's exit into the kick: 3901 before the kick's
   state_enter). The clip's StopWebLineEvent stops it through 0x1032e70 -> 0x1032f50 when the kick runs to 1.2 s.
+
+## 10-06 02:10 Ported (exe oracles, replays)
+
+- MeleeSwingPointHunter's swing-kick half (msm2/melee_swing_hunter.h, port/abilities/swing_kick_hunter.cpp; AimPoint
+  0xf3d860, AimTarget 0xf3d8f0, Reset 0xf3d7a0, HasResult 0xf3d9b0, Result 0xf3d960, rays 0xf3de10, results 0xf3ed70,
+  batch bodies 0xf3d2d0 / 0xf3d350) and TweakSync's web point 0x125af80 (swingkick::WebPoint, modes 0 and 1):
+  `swingkick_hunter_oracle` 10M cases (about 1M per function), 0 mismatches, mutants fail;
+  `swingkick_hunter_replay` dev/swingkick-web 1,105,023 checks, 0 mismatches. The 24 rays go from the hero (+1.5 m)
+  to the aim point (+1.5 m) + 100 m x RotY(RotX((0,1,0), j cone 2/3 - cone), i 0.628319). IronWhiplash's half
+  (0xf3d9e0 / 0xf3e1e0, aim bits 1/2) throws.
+- WebLineEventManager, WebShooterLine and WebLineLocation (msm2/web_line_events.h, port/webline/events.cpp; 27
+  functions: Start/Stop handlers 0x1032d90 / 0x1032e70, Spawn 0x1032350 with all four OverrideLocation types, Reset vf3
+  0x1031fd0, SetPoint 0x10330e0, Attach 0x1034080, Update 0x1034e00, batch 0x1033490, Stop 0x1034720, ReleaseRope
+  0x1033eb0 (= 0xab25e0 now 0 keep 1), Die 0x1033870, OnDestroy vf3 0x1033340, the location functions):
+  `webline_events_oracle` 27 x 100k cases, 0 mismatches; `webline_events_replay` dev/swingkick-web 1,199 checks, 0
+  mismatches. Not ported (throw): the line ray 0x1033910 (+0xe8 bit 0, no setter calls it), the tentacle impact
+  0x1033c60 (+0xe8 bit 2, HeroStateWebYankGeneric only), the manager init 0x1031e60.
+
+## Hosted (gta/plugin/src/msm2host/kickweb.{h,cpp}, HostKickWeb)
+
+- HostKickWeb owns the hero's hunter and WebLineEventManager and the WebShooterLines; KickWebWorld answers its rays
+  (Ported: World ray with preset 10, the targeting mask 0x10: GTA's map collision and vehicles; GTA peds are not in
+  World) and rope calls (WebRopes: acquire, 0xab2790 lookup, far point / entity / joint, release). The lines' ropes are
+  kind 2 on the hero's WebRopes, so webdraw draws them inside its 40k triangle budget like every other rope.
+- HostSwingKick calls it through KickWebCalls: vf27's AimPoint(start, -1, -1), HuntReset, the web point's HuntResult
+  and SetPoint (HostSwingKick::webPoint = 0x125af80 after each step), MeleeEnter (the manager starts fresh at each
+  kick: rings, spawn count, point mask cleared before the first SetPoint, dev/swingkick-web2 3901 / 4192) and
+  MeleeExit (the vf13 chain's manager reset).
+- Ported's frame (MSM2 order, dev/swingkick-web): the kick clip's StartWebLineEvent / StopWebLineEvent at the frame
+  start (deliverEvents, while the kick runs); the WAM aim; the state machine; then batch A, the kick's web point,
+  batch B and the line batch, all on the moved matrix (the hero matrix MSM2's batches read is the one the next frame
+  starts from: the WAM aim at N+1 equals batch B's hero at N). The hunter leaves its batches after the frame's batch B
+  when batch A clears its flags (2nd take 3926: batch B still zeroes the ray count). Rays not read before the next
+  issue are dropped.
+- STAND-IN (kickweb.h wamAim): the WAM picker's per-frame AimPoint(actor, 1, -1) runs while the MeleeAir windup or
+  the kick runs. MSM2's window is its combat graph's (starts at the windup entry, 53-75 frames); only the kick's
+  first frames read it (the result fixes the point, +0x570 = 2).
+- The event: built from the clip's payload fields (HandType kRightHand -> 1, Type WebLineLocationOffset 0xe0f919f8,
+  Offset 0 (other values throw), OverrideRopeType kSwing -> 2); loc +0x28 index 1 as recorded (synced manager:
+  SyncedEntity answers 0 for any index, so the location has no entity and the far end is the slot point).
+- `swingkick_kickweb_replay` (tests/swingkick/kickweb_replay.cpp): HostKickWeb driven by dev/swingkick-web2's recorded
+  hunter / manager / event calls in recorded order, rays answered with the recorded results: 22,946 checks, 0
+  mismatches (hunter after every batch, ray from / to, the web point results, the manager at each StartWebLine, every
+  acquire (kind 2, slot 1, cfg 0, user 5, f984 0), all 321 far points, the 6 releases, 319 line updates' location,
+  kind, rope, state, timer, hand, side, flags). Excluded: the host's own ray / component handles, line pad +0xc5.
+- kick_host (tests/host, half spaces): every scenario now has the line from kick+3 frames (30 Hz: 0.1 s, delivered
+  the next frame); kick_air with a ceiling at 80 m: far end on the ceiling (y 80.00); kick_ground with nothing above:
+  the start + (0, 50, 0) (y 51.81).
