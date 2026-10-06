@@ -1510,6 +1510,8 @@ const pose::Clip& Clips::Get(uint32_t key, bool bulk) const {
 std::string HeroActor(std::string_view hero) {
   if (hero == "peter") return "actors/HRM_BDY_firstHero/Hero_SpiderMan.actor";
   if (hero == "miles") return "actors/HRM_BDY_firstHero/Hero_MilesMorales.actor";
+  // The GTA peds' MSM2 enemy (docs/re/enemy-react.md): the unarmed Kraven hunter.
+  if (hero == "hunter") return "characters/enemy/enm_kraven_unarmed/actors/enm_kraven_melee.actor";
   Fail("no body actor for this hero");
 }
 
@@ -1522,6 +1524,8 @@ std::string HeroModel(std::string_view hero) {
   // ground-outputs modifier +0x54 identifies Peter's base model; the suit catalogue resolves Miles' base likewise.
   if (hero == "peter") return R"(characters\hero\hero_spiderman_base\hero_spiderman_base.model)";
   if (hero == "miles") return R"(characters\hero\hero_spiderman_miles_base\hero_spiderman_miles_base.model)";
+  // The hunter's body parts share one rig (assets/extract_skeleton.py hunter).
+  if (hero == "hunter") return R"(characters\enemy\enm_kraven_machete_male\export\tor_04.model)";
   Fail("no model for this hero");
 }
 

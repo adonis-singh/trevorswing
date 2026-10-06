@@ -89,8 +89,15 @@ public:
     // The living peds on foot but the player within radius of center (MSM2 space), as MSM2's avoid list query.
     void crowd(Vec3 center, float radius, std::vector<CrowdPed>& out) override;
     void enemies(Vec3 center, float radius, std::vector<WorldEnemy>& out) override;
-    // GTA's reaction to a hero melee hit (crossgame.h kHeroMass): GTA's own damage, ragdoll and impulse.
+    // A hero melee hit: GTA's damage of the packet's amount (GTA's health decides death); the reaction is MSM2's
+    // (enemy.h).
     void hitPed(const PedHit& h) override;
+    void takePed(int ped) override;
+    Mat4 pedMatrix(int ped) override;
+    void placePed(int ped, const Mat4& m) override;
+    std::unique_ptr<ClipSink> pedClips(int ped) override;
+    bool pedDead(int ped) override;
+    void releasePed(int ped, bool ragdoll) override;
     // The hits since the last call (the plugin's melee_hit events).
     std::vector<PedHit> takeHits() { return std::exchange(pedHits_, {}); }
 

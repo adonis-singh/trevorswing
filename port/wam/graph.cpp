@@ -85,7 +85,7 @@ struct Instance::Signal {
   std::unique_ptr<uint8_t[]> owned;
 };
 
-Instance::Instance(const Graph& g, World& world) : g_(g), world_(world) {
+Instance::Instance(const Graph& g, World& world, const Registry& registry) : g_(g), world_(world) {
   const size_t nn = g.nodes.size();
   nodes_.resize(nn);
   std::unordered_map<uint64_t, int32_t> sourceOf;  // input plug id -> the signal of its connected output (pass 1)
@@ -93,13 +93,13 @@ Instance::Instance(const Graph& g, World& world) : g_(g), world_(world) {
   plugEntry.assign(g.plugs.size(), -1);
   auto addEntry = [&](int32_t node, int32_t signal, int32_t plug) {
     const GraphPlug& p = g.plugs[plug];
-    entries_.push_back(Entry{node, signal, FindHandler(g.nodes[node].cls, p.field), p.id, plug});
+    entries_.push_back(Entry{node, signal, registry.handler(g.nodes[node].cls, p.field), p.id, plug});
     plugEntry[plug] = int32_t(entries_.size() - 1);
     return int32_t(entries_.size() - 1);
   };
   for (size_t i = 0; i < nn; ++i) {
     const GraphNode& n = g.nodes[i];
-    const NodeClass* c = FindClass(n.cls);
+    const NodeClass* c = registry.nodeClass(n.cls);
     if (c && c->size) {
       nodes_[i].reset(new (std::align_val_t(16)) uint8_t[c->size]());
       std::memcpy(nodes_[i].get() + 0x18, &n.def, 8);
@@ -161,7 +161,7 @@ Instance::Instance(const Graph& g, World& world) : g_(g), world_(world) {
       }
       signals_[s].list.push_back(addEntry(int32_t(i), s, pi));
     }
-    if (const NodeClass* c = FindClass(n.cls); c && c->bind) c->bind(*this, nodes_[i].get(), int32_t(i), plugEntry);
+    if (const NodeClass* c = registry.nodeClass(n.cls); c && c->bind) c->bind(*this, nodes_[i].get(), int32_t(i), plugEntry);
   }
   queue_.reserve(kQueueCapacity);
 }
@@ -219,6 +219,11 @@ void Instance::RunQueue() {
   }
   queue_.clear();
   head_ = 0;
+}
+
+void Instance::RunSignal(uint32_t handle) {
+  Fire(handle);
+  RunQueue();
 }
 
 void Instance::Run(Context& ctx, Candidates& out) {
