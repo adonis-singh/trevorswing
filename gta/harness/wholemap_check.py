@@ -31,6 +31,8 @@ SPOTS = {  # x y z (ground, tse_ray on cache_host_world) heading
     "sandy": (1900.0, 3800.0, 31.3, 120.0),
     "sandy_hangars": (1650.0, 3550.0, 34.6, 0.0),  # the densest swing volumes of Sandy Shores (26 in 100 m)
     "vinewood_hill": (700.0, 1200.0, 326.6, 0.0),
+    "grapeseed": (1700.0, 4800.0, 40.8, 0.0),
+    "harmony": (550.0, 2700.0, 41.2, 0.0),
 }
 ROUTES = {  # travel starts only: x y z heading (the direction swung in)
     "legion": SPOTS["legion"],
