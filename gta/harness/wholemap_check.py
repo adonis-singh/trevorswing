@@ -220,7 +220,8 @@ def travel(start="legion", seconds="56"):
 
 for name in sys.argv[1:] or SPOTS:
     if name.startswith("travel"):
-        result[f"{name}#{travels + 1}"] = travel(*name.split(":")[1:])
+        r = travel(*name.split(":")[1:])
+        result[f"{name}#{travels}"] = r
         continue
     x, y, z, h = SPOTS[name]
     place(x, y, z, h)
