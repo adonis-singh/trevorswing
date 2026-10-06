@@ -75,7 +75,7 @@ struct WamPicker {
   uint32_t target;           // +0x64 the current move's target handle
   uint32_t move;             // +0x68 the current move handle (0xfbe2c0), 0 from the constructor
   uint32_t lastMove;         // +0x6c the last started move
-  uint32_t pad70;
+  uint32_t hitMove;          // +0x70 the last ended move whose impact fired (0xfca0b0; held)
   uint32_t prevMove;         // +0x74 the move before (0xfc5da0)
   uint32_t tagMove;          // +0x78 the move whose combo tags are applied (0xfc57a0 / 0xfca5c0)
   Vec3 stick;                // +0x7c stick direction (0x1136c70, then 0xf31670)
@@ -428,6 +428,10 @@ void LockOnEntry(state::WamLockOn* lock, WamPicker& p, uint32_t move, uint32_t a
 bool LockOnRequest(WamPicker& p, const WamAttackTiming* timing, uint32_t move, WamPickerEngine& e);
 void ApplyTags(WamPicker& p, uint32_t move, uint64_t targetActor, WamPickerEngine& e);  // 0xfc57a0
 void RemoveTags(WamPicker& p, uint64_t targetActor, WamPickerEngine& e);  // 0xfca5c0
+// 0xfca0b0 (HeroWAMUser 0xfbabf0 at a move's end): +0x74 / +0x70 take the move by the AnimImpactEventManager's last
+// fired impact (+0x1184), the lock-on component's +0x58 cleared (0xfab1e0), the target's combo tags removed, the move
+// and the last move released, the lock-on entry, the window (-1) and the combo time cleared.
+void PickerMoveEnd(WamPicker& p, WamPickerEngine& e);
 void LockComponentStart(uint8_t* c, uint32_t move, WamSystem& s);  // 0xfab200
 bool MoveFilterMatch(const WamMove& m, const state::WamMoveFilter& f, const uint64_t* tags);  // 0xfbd980
 // 0x307f6a0 (via 0x3080580): MSM2's qsort (Bentley-McIlroy) on n elements of es bytes.

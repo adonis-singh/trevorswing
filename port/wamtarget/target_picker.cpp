@@ -60,6 +60,8 @@ bool OnGround(const TargetInfo& t) {
 // 0xfdd860 / the default of 0xfdde70: the prius DefaultNearGroundHeight, [0x99c9b40] 1.0 when negative.
 float NearGroundHeight(const TargetInfo& t) { return t.nearGroundHeight < 0.0f ? 1.0f : t.nearGroundHeight; }
 
+}  // namespace
+
 // 0xfb5510(a, x) with 0xfdde70: near the ground within x (x < 0: the near-ground height).
 bool NearGround(Actor a, const TargetInfo& t, float x, World& w) {
   if (t.hasWamTarget) {
@@ -70,6 +72,8 @@ bool NearGround(Actor a, const TargetInfo& t, float x, World& w) {
   if (t.hasMover) return t.moverHeight <= 1.0f;
   return true;
 }
+
+namespace {
 
 // 0xfb51d0: whether a candidate may be picked.
 bool Valid(const Picker& p, const Filter& f, Actor a, bool awareness, World& w) {

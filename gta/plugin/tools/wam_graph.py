@@ -157,6 +157,29 @@ class Builder:
         assert t["size"] is None or len(img) == t["size"], tname
         return self.blob.alloc(len(img), init=img)
 
+    def holder(self, at, ot, obj):
+        """A polymorphic holder {u64 object, u64 type info} at `at` holding obj of type ot."""
+        self.blob.ptr(at, obj)
+        chain = self.base_chain(ot)
+        info = self.blob.alloc(0x10 + 4 * len(chain))
+        struct.pack_into("<I", self.blob.b, info + 8, self.t.get(ot, self.d)["hash"])
+        struct.pack_into("<I", self.blob.b, info + 0xc, len(chain))
+        for i, h in enumerate(chain):
+            struct.pack_into("<I", self.blob.b, info + 0x10 + 4 * i, h)
+        self.blob.ptr(at + 8, info)
+
+    def damage_application(self, at):
+        """WAMActionNodeDef +0x290 (its DamageProperties +0x28): the damage application object is not a reflected
+        member and not in the asset; MSM2's loader makes it (where is not located). STAND-IN:
+        WAMDamageApplicationType_Synced as in every recorded hero move (dev/animimpact-1/3/4, 0x699ec0's object:
+        vtable 0x5537810, +0x18 mask 0, +0x28 1)."""
+        if struct.unpack_from("<Q", self.blob.b, at + 0x290)[0]:
+            return
+        ot = "WAMDamageApplicationType_Synced"
+        obj = self.new(ot)
+        struct.pack_into("<Q", self.blob.b, obj + 0x18, 0)
+        self.holder(at + 0x290, ot, obj)
+
     def string(self, at, text):
         raw = text.encode("utf-8")
         chars = self.blob.alloc(len(raw) + 1, align=1, init=raw + b"\0")
@@ -230,14 +253,7 @@ class Builder:
                 ot = val["Type"]["value"]
                 obj = self.new(ot)
                 self.fill(ot, obj, val["Obj"]["value"] if "Obj" in val else {})
-                self.blob.ptr(at, obj)
-                chain = self.base_chain(ot)
-                info = self.blob.alloc(0x10 + 4 * len(chain))
-                struct.pack_into("<I", self.blob.b, info + 8, self.t.get(ot, self.d)["hash"])
-                struct.pack_into("<I", self.blob.b, info + 0xc, len(chain))
-                for i, h in enumerate(chain):
-                    struct.pack_into("<I", self.blob.b, info + 0x10 + 4 * i, h)
-                self.blob.ptr(at + 8, info)
+                self.holder(at, ot, obj)
             else:
                 assert m["count"] == 1 and typ == "object", (m, typ)
                 self.fill(mt["name"], at, val)
@@ -340,6 +356,8 @@ def main():
     for cls, values in defs:
         at = b.new(cls)
         b.fill(cls, at, values)
+        if cls == "WAMActionNodeDef":
+            b.damage_application(at)
         ps = plugs_of(types, cls, values)
         nodes.append((types.by_name[cls]["hash"], at, int(values["Id"]["value"], 16), len(ps), len(plugs)))
         plugs += ps

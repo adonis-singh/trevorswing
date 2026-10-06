@@ -473,6 +473,7 @@ struct OracleEngine final : WamPickerEngine {
   const uint8_t* Move(uint32_t h) override { return reinterpret_cast<const uint8_t*>(MoveOf(sys, h)); }
   bool TargetNearGround(uint64_t, float) override { throw std::logic_error("picker oracle: 0xfb5510"); }
   int32_t CharacterKind() override { throw std::logic_error("picker oracle: 0x1069280"); }
+  bool HasItem(int64_t) override { throw std::logic_error("picker oracle: the inventory (0xfd8050)"); }
 };
 
 OracleEngine* g_e = nullptr;
@@ -1674,6 +1675,7 @@ int ResultMode(int n) {
   auto oLockOn = g_o->fn<MSABI void (*)(state::WamLockOn*, uint64_t, uint32_t, uint32_t)>(0xfc5e30);
   auto oApply = g_o->fn<MSABI void (*)(WamPicker*, uint32_t, uint64_t)>(0xfc57a0);
   auto oRemove = g_o->fn<MSABI void (*)(WamPicker*, uint64_t)>(0xfca5c0);
+  auto oMoveEnd = g_o->fn<MSABI void (*)(WamPicker*)>(0xfca0b0);
   for (int i = 0; i < n; ++i) {
     Rng r(uint64_t(i) + 0x4242);
     RandomWorld(r, e);
@@ -1746,6 +1748,9 @@ int ResultMode(int n) {
     const uint64_t ta = r.chance(50) ? e.targetActor : 0;
     Compare(k, e, r.next(), i, "0xfc57a0", [&] { ApplyTags(p, h, ta, e); }, [&] { oApply(&p, h, ta); });
     Compare(k, e, r.next(), i, "0xfca5c0", [&] { RemoveTags(p, ta, e); }, [&] { oRemove(&p, ta); });
+    if (r.chance(50)) p.target = e.targetHandle;
+    if (A(kAe905)[kAe905Size - 1]) Put<int32_t>(A(kAe905), 0x1184, r.chance(50) ? -1 : int32_t(r.next() % 3));
+    Compare(k, e, r.next(), i, "0xfca0b0", [&] { PickerMoveEnd(p, e); }, [&] { oMoveEnd(&p); });
   }
   return k.report();
 }

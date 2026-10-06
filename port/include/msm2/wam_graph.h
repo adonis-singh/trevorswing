@@ -104,6 +104,9 @@ class World {
   virtual bool TargetNearGround(uint64_t actor, float x) = 0;
   // 0x1069280([cache+0x78]): the hero's character kind (HeroCharacterManager); -1 without that component.
   virtual int32_t CharacterKind() = 0;
+  // The hero's inventory (0xf06f50, its +0xc8, 0x14b4290) vf+0x178(item, 1): owns the item config asset; false
+  // without the inventory.
+  virtual bool HasItem(int64_t item) = 0;
 };
 
 class Instance;

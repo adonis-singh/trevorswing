@@ -844,6 +844,42 @@ bool LockOnRequest(WamPicker& p, const WamAttackTiming* timing, uint32_t h, WamP
   return true;
 }
 
+// ---- 0xfca0b0 ----------------------------------------------------------------------------------------------------
+
+void PickerMoveEnd(WamPicker& p, WamPickerEngine& e) {
+  WamSystem& s = e.System();
+  if (const uint8_t* c = e.HeroComponentAe905c0()) {
+    uint32_t* held;
+    if (Get<int32_t>(c, 0x1184) < 0) {
+      const uint32_t v = p.hitMove;
+      MoveRelease(s, p.prevMove);
+      p.prevMove = v;
+      held = &p.prevMove;
+    } else {
+      const uint32_t v = p.lastMove;
+      MoveRelease(s, p.prevMove);
+      p.prevMove = v;
+      MoveAddRef(s, p.prevMove);
+      const uint32_t w = p.lastMove;
+      MoveRelease(s, p.hitMove);
+      p.hitMove = w;
+      held = &p.hitMove;
+    }
+    MoveAddRef(s, *held);
+  }
+  if (uint8_t* lc = e.LockComponent()) Put<uint32_t>(lc, 0x58, 0);  // 0xfab1e0
+  RemoveTags(p, e.ActorOf(p.target), e);
+  MoveRelease(s, p.lastMove);
+  p.lastMove = 0;
+  MoveRelease(s, p.move);
+  p.flags &= 0xfd;
+  p.target = 0;
+  p.move = 0;
+  p.lock.move = 0;
+  TransitionWindowInit(p.window, -1.0f);
+  p.comboTime = 0.0;
+}
+
 void RemoveTags(WamPicker& p, uint64_t targetActor, WamPickerEngine& e) {
   WamSystem& s = e.System();
   if (const WamMove* m = MoveOf(s, p.tagMove)) {

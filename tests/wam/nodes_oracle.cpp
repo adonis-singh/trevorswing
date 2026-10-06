@@ -248,7 +248,8 @@ const std::map<uint32_t, uint32_t> kBinds = {
 // The tested handlers (the ported ones).
 const std::set<uint32_t> kTestedHandlers = {0xfd8170, 0xfd7670, 0xfd80f0, 0x35745b0, 0x3573f80, 0xfd6f40, 0xfd89b0,
                                             0xfd9010, 0xfd91e0, 0xfd7dd0, 0xfd77d0, 0x3578480, 0xfd6980, 0xfd6ec0,
-                                            0xfd6e70, 0xfd6e10, 0xfd78e0, 0xfd79f0, 0xfd8ba0, 0xfd8390, 0xfd88f0, 0xfd8450};
+                                            0xfd6e70, 0xfd6e10, 0xfd78e0, 0xfd79f0, 0xfd8ba0, 0xfd8390, 0xfd88f0, 0xfd8450,
+                                            0xfd8050};
 const char* HandlerName(uint32_t rva) {
   switch (rva) {
     case 0xfd8170: return "MacroAttackType 0xfd8170";
@@ -259,6 +260,7 @@ const char* HandlerName(uint32_t rva) {
     case 0xfd6f40: return "Action 0xfd6f40";
     case 0xfd89b0: return "TargetLocationType 0xfd89b0";
     case 0xfd8450: return "IsTargetStealthable 0xfd8450";
+    case 0xfd8050: return "HeroHasUpgrade 0xfd8050";
     case 0xfd9010: return "Self 0xfd9010";
     case 0xfd91e0: return "Target 0xfd91e0";
     case 0xfd7dd0: return "HasComboTag 0xfd7dd0";
@@ -523,7 +525,24 @@ MSABI int32_t s_kind(uint64_t mgr) {
   g_kindArg = mgr;
   return g_kind;
 }
+// The hero's inventory for 0xfd8050: 0xf06f50's object (+0xc8 its inventory owner), 0x14b4290's inventory and its
+// vf+0x178(item, 1).
+alignas(16) uint8_t g_player[0x100], g_inv[0x10];
+void* g_vtInv[0x40];
+bool g_hasPlayer, g_hasInv, g_itemAnswer;
+std::vector<std::pair<uint64_t, uint32_t>> g_itemCalls, g_portItemCalls;
+MSABI void* s_player() { return g_hasPlayer ? g_player : nullptr; }
+MSABI void* s_inventory() { return g_hasInv ? g_inv : nullptr; }
+MSABI uint8_t s_hasItem(void*, int64_t item, uint32_t n) {
+  g_itemCalls.emplace_back(uint64_t(item), n);
+  return g_itemAnswer;
+}
 struct OracleWorld final : World {
+  bool HasItem(int64_t item) override {
+    if (!g_hasPlayer || !Get<uint64_t>(g_player, 0xc8) || !g_hasInv) return false;
+    g_portItemCalls.emplace_back(uint64_t(item), 1u);
+    return g_itemAnswer;
+  }
   int32_t CharacterKind() override { return Get<const uint8_t*>(g_cache, 0x78) ? g_kind : -1; }
   bool TargetNearGround(uint64_t a, float x) override {
     g_portNearCalls.emplace_back(a, __builtin_bit_cast(uint32_t, x));
@@ -815,6 +834,10 @@ void Install() {
   e.patch_jump(0x435eb30, reinterpret_cast<const void*>(&s_animCopy));
   e.patch_jump(0xfb5510, reinterpret_cast<const void*>(&s_near));
   e.patch_jump(0x1069280, reinterpret_cast<const void*>(&s_kind));
+  e.patch_jump(0xf06f50, reinterpret_cast<const void*>(&s_player));
+  e.patch_jump(0x14b4290, reinterpret_cast<const void*>(&s_inventory));
+  g_vtInv[0x178 / 8] = reinterpret_cast<void*>(&s_hasItem);
+  Put<void*>(g_inv, 0, g_vtInv);
   std::memcpy(&e.ref<float>(0xac3cc60), kNoEntity, 12);  // 0x378800's static, its guard passed (thread_setup)
 }
 
@@ -1090,6 +1113,12 @@ void HandlerCase(Rng& r, Mirror& m, const HandlePool& hp, int32_t ni, const Hand
     g_kind = r.chance(40) ? 4 : r.chance(50) ? 1 : int32_t(r.next());
     if (r.chance(70)) ctx0.at<uint32_t>(0x54) &= ~0x2000u;
   }
+  if (hi->rva == 0xfd8050) {  // the inventory and its answer
+    g_hasPlayer = r.chance(85);
+    Put<uint64_t>(g_player, 0xc8, r.chance(85) ? 1 : 0);
+    g_hasInv = r.chance(85);
+    g_itemAnswer = r.chance(50);
+  }
   if (hi->rva == 0xfd89b0) {  // the target branch: WAMTarget flags and hero flags biased to the tested bits
     if (r.chance(30)) ctx0.at<uint64_t>(0x78) = 0;
     if (r.chance(70)) ctx0.at<uint32_t>(0xbc) &= 0x24007844u | uint32_t(r.next());
@@ -1156,6 +1185,8 @@ void HandlerCase(Rng& r, Mirror& m, const HandlePool& hp, int32_t ni, const Hand
   // MSM2 reads address 0x14: a combo depth without a Name, with a move.
   OracleWorld world;
   g_nearCalls.clear();
+  g_itemCalls.clear();
+  g_portItemCalls.clear();
   const bool expectThrow = (hi->rva == 0xfd8450 && ((ctx0.at<uint32_t>(0x54) & 0x2000) ||
                                                     (world.CharacterKind() == 4 && (ctx0.at<uint8_t>(0xc0) & 1)))) ||
                            (hi->rva == 0xfd79f0 && !Get<uint32_t>(node, 0x6c) && world.Move(ctx0.at<uint32_t>(0x3c)));
@@ -1224,6 +1255,7 @@ void HandlerCase(Rng& r, Mirror& m, const HandlePool& hp, int32_t ni, const Hand
     if (g_locks || g_lockErrors) why += " locks";
     if (g_pullErrors) why += " pull of an unknown plug";
     if (g_nearCalls != g_portNearCalls) why += " 0xfb5510 calls";
+    if (g_itemCalls != g_portItemCalls) why += " inventory calls";
     st.fires += o.fires.size();
     st.pulls += o.pulls.size();
     st.outChanged += std::memcmp(o.out.b, out0.b, sizeof out0.b) != 0;

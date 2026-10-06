@@ -212,6 +212,9 @@ struct World {
 // 0xfddd50(wt, &out): the WAMTarget's graph, its prius +0x14 (a hunter's is 0; some bot types have one).
 inline uint64_t TargetGraph(const TargetInfo& t) { return t.graph; }
 
+// 0xfb5510(a, x) with 0xfdde70: the actor is near the ground within x (x < 0: its WAMTarget's near-ground height).
+bool NearGround(Actor a, const TargetInfo& t, float x, World& w);
+
 // The target lists the WAM graph reads (ctx +0xcc / +0xd8 / +0xe4, 0xfc9770 / 0xfca810): from the result slot of
 // `id` (generation id >> 4, at least two entries, a best one), the best entry's handle then a partner entry's are
 // appended while the list holds fewer than 2. Partners: another handle whose score is not below 0 (a NaN score

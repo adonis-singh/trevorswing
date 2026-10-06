@@ -53,6 +53,10 @@ alignas(16) uint8_t g_status[kM][2][4][0x38];
 alignas(16) uint8_t g_tank[kM][4][4];
 alignas(16) uint8_t g_boss[kT][0x10], g_tracker[kT][0x80], g_hitReact[kT][0x10], g_skirm[kT][0x60], g_job[kT][0x20],
     g_jobComp[kT][0x10], g_timed[kT][0x10];
+alignas(16) uint8_t g_rage[0x100], g_slot58[0x80], g_hudObj[0x10];
+void* g_vtSlot[32];
+constexpr uint32_t kSlotHandle = 0x7703, kComp68Handle = 0x7704;
+alignas(16) uint8_t g_comp68[0x80], g_camHold[0x10];
 alignas(16) uint8_t g_sense[0x10], g_stash[0x10], g_modifier[0x80], g_comp54[0x10], g_ability[0x20], g_animDmg[0x20],
     g_webEv[0x20];
 alignas(16) uint8_t g_air[0x10], g_airA[0x20], g_airB[0x10], g_eff[0x10], g_effA[0x20], g_effB[0x10], g_storm[0x10],
@@ -70,6 +74,7 @@ uint32_t g_assetWord;
 const uint8_t kNoTargetsCheck[0x10] = {};
 
 struct World {
+  bool slot58;
   bool exists[kT], hasXf[kT], bossComp[kT], tracker[kT], hitReact[kT], skirm[kT], job[kT], jobComp[kT], timed[kT];
   int32_t bossKind[kT], jobCount[kT];
   float finDmg[kT];
@@ -78,6 +83,7 @@ struct World {
   uint32_t modName;
   // start
   bool sense, ability, c1d8, c1b8, c220, c108, check105, b5090, vf30, asset;
+  bool camHold, ts0, ts15;  // 0x10b81f0: 0x10395c0 answers, 0x2daf320 of channels 0 / 0x15
   uint32_t abilityHandle, anim, assetId, animDmgHandle, webHandle;
   // kill check
   bool stash, spec;
@@ -248,6 +254,8 @@ MSABI void* s_find(uint8_t* table, const void* cls) {
 MSABI void* s_comp(const uint32_t* h) {
   if (*h == kModHandle) return W.modifier ? g_modifier : nullptr;
   if (*h == kComp54Handle) return g_comp54;
+  if (*h == kSlotHandle) return W.slot58 ? g_slot58 : nullptr;
+  if (*h == kComp68Handle) return g_comp68;
   for (int i = 0; i < kT; i++)
     if (*h == kJobHandles[i]) return W.jobComp[i] ? g_jobComp[i] : nullptr;
   return nullptr;
@@ -416,7 +424,7 @@ MSABI void s_megaVenom(void* c, uint32_t m) {
   Log(0x34, m);
 }
 MSABI void s_rage(void* c) {
-  if (c != g_dummy[5]) ERR;
+  if (c != g_rage) ERR;
   Log(0x35);
 }
 MSABI void s_comp54(void* c, uint32_t m) {
@@ -467,7 +475,7 @@ MSABI uint8_t s_vf30(void* m) {
   return W.vf30;
 }
 MSABI uint8_t s_hud(void* c, int32_t k, uint32_t name, uint32_t t) {
-  if (c != g_dummy[9] || k != 0xb) ERR;
+  if (c != g_hudObj || k != 0xb) ERR;
   Log(0x3e, name, t);
   return 0;
 }
@@ -498,8 +506,8 @@ MSABI void s_tsClear(void* g, uint32_t ch) {
   Log(0x41, ch);
 }
 MSABI void s_tsReset(void* g, uint32_t ch, uint8_t f) {
-  if (g != ts::Oracle::get().exe.at(0x9f97420) || f) ERR;
-  Log(0x42, ch);
+  if (g != ts::Oracle::get().exe.at(0x9f97420) || f > 1) ERR;
+  Log(f ? 0x68 : 0x42, ch);
 }
 MSABI void s_finStat(uint32_t v) { Log(0x43, v); }
 MSABI void s_tank(void* c, uint32_t l) {
@@ -517,6 +525,54 @@ MSABI void s_invuln(void* c, uint8_t a, uint8_t b) {
 MSABI void s_reactAbility(void* c, uint32_t n) {
   if (c != g_dummy[11]) ERR;
   Log(0x47, n);
+}
+
+// The hit window's callees.
+MSABI void s_involvedEnd(void* m) {
+  if (m != g_mgr) ERR;
+  Log(0x50);
+}
+MSABI void s_stealthEnd(void* c, const uint8_t* targets, uint8_t kept) {
+  if (c != g_dummy[6]) ERR;
+  Log(0x51, uint64_t(get<uint32_t>(targets, 0)) | uint64_t(get<uint32_t>(targets, 4)) << 32,
+      uint64_t(uint32_t(get<int32_t>(targets, 8))) | uint64_t(kept) << 40);
+}
+MSABI void s_pickerStamp(void* u) {
+  if (u != g_user) ERR;
+  Log(0x52);
+}
+MSABI void s_comp54End(void* c) {
+  if (c != g_comp54) ERR;
+  Log(0x53);
+}
+MSABI void s_userFinisher(void* u) {
+  if (u != g_user) ERR;
+  Log(0x54);
+}
+MSABI void s_rageHit(void* c) {
+  if (c != g_rage) ERR;
+  Log(0x55);
+}
+MSABI void s_hudWindow(void* c, int32_t k, float t) {
+  if (c != g_hudObj || k != 0xb || __builtin_bit_cast(uint32_t, t) != 0xbf800000u) ERR;
+  Log(0x56);
+}
+MSABI void s_tankEnd(void* c, uint32_t l) {
+  if (c != g_dummy[11]) ERR;
+  Log(0x57, l);
+}
+MSABI void s_enable(void* o, uint32_t a, uint32_t b) {
+  if (o != g_obj60) ERR;
+  Log(0x58, a, b);
+}
+MSABI void s_abilityEnd(void* c) {
+  if (c != g_dummy[11]) ERR;
+  Log(0x59);
+}
+MSABI void s_slottedHit(void*, uint32_t h) { Log(0x5a, h); }
+MSABI void s_slottedVf90(void* c) {
+  if (c != g_slot58) ERR;
+  Log(0x5b);
 }
 
 // ---- the port's env ----
@@ -644,6 +700,51 @@ struct Env final : MeleeEnv {
   void DisableReacts() override { Log(0x45, 1, 2); }
   void ReactInvulnerable() override { Log(0x46, 1, 0); }
   void ReactAbility(uint32_t n) override { Log(0x47, n); }
+  void InvolvedAttackEnd() override { Log(0x50); }
+  void StealthTakedownEnd(const uint8_t* t, bool kept) override {
+    Log(0x51, uint64_t(get<uint32_t>(t, 0)) | uint64_t(get<uint32_t>(t, 4)) << 32,
+        uint64_t(uint32_t(get<int32_t>(t, 8))) | uint64_t(kept) << 40);
+  }
+  bool HasUser() override { return true; }
+  void PickerHitStamp() override { Log(0x52); }
+  void Comp54End() override { Log(0x53); }
+  void UserFinisherHit() override { Log(0x54); }
+  bool RageHit() override {
+    if (W.c220 && (g_rage[0x90] & 1)) {
+      Log(0x55);
+      return true;
+    }
+    return false;
+  }
+  void HudHitWindow() override { Log(0x56); }
+  void CombatCameraHoldEnd() override {
+    if (W.camHold) Log(0x60, kHero, 4, 0x101);
+  }
+  void UserMoveEnd() override { Log(0x6c); }
+  void Comp54MoveEnd() override { Log(0x61); }
+  void CacheA8Vf58(uint32_t v) override { Log(0x62, v); }
+  void TargetAttackEnd(uint64_t a, uint32_t move) override {
+    Log(0x63, uint64_t(TargetOfActor(reinterpret_cast<const uint8_t*>(a))), uint64_t(kHero) | uint64_t(move) << 32);
+  }
+  void TraversalStrikeEnd() override { Log(0x64); }
+  void UserFinisherEnd() override { Log(0x65); }
+  void IronArmsEnd() override { Log(0x66, 4); }
+  void MegaVenomBlastEnd() override { Log(0x67); }
+  bool TimeScaleActive(uint32_t ch) override { return ch ? W.ts15 : W.ts0; }
+  void TimeScaleSet(uint32_t ch) override { Log(0x68, ch); }
+  void CombatCameraMoveEnd() override { Log(0x69); }
+  void Comp68End() override { Log(0x6a, 1); }
+  void RemoveComponent(uint32_t h) override { Log(0x6b, h); }
+  void ReactTankEnd(uint32_t l) override { Log(0x57, l); }
+  void EnableReacts() override { Log(0x58, 1, 2); }
+  void ReactVulnerable() override { Log(0x46, 0, 0); }
+  void ReactAbilityEnd() override { Log(0x59); }
+  void SlottedAbilityHitEnd() override {
+    if (!W.slot58 || !get<int32_t>(g_slot58, 0x60)) return;
+    Log(0x5a, get<uint32_t>(g_slot58, 0x54));
+    Log(0x5b);
+    put<int32_t>(g_slot58, 0x60, 0);
+  }
 };
 
 uint32_t RandomHandle(Rng& r) {
@@ -747,6 +848,7 @@ void RandomWorld(Rng& r) {
   W.sense = r.chance(50), W.ability = r.chance(60), W.c1d8 = r.chance(70), W.c1b8 = r.chance(70);
   W.c220 = r.chance(70), W.c108 = r.chance(70), W.check105 = r.chance(30), W.b5090 = r.chance(50);
   W.vf30 = r.chance(50), W.asset = r.chance(70);
+  W.camHold = r.chance(50), W.ts0 = r.chance(50), W.ts15 = r.chance(50);
   W.abilityHandle = uint32_t(r.next()), W.anim = uint32_t(r.next()), W.assetId = uint32_t(r.next());
   W.animDmgHandle = uint32_t(r.next()), W.webHandle = uint32_t(r.next());
   W.stash = r.chance(70), W.spec = r.chance(70), W.ctxByte = uint8_t(r.next() % 3);
@@ -790,8 +892,8 @@ void RandomWorld(Rng& r) {
   put<void*>(g_cache, 0x1d8, W.c1d8 ? g_dummy[3] : nullptr);
   put<void*>(g_cache, 0x1f0, g_user);
   put<void*>(g_cache, 0x208, g_dummy[1]);
-  put<void*>(g_cache, 0x220, W.c220 ? g_dummy[5] : nullptr);
-  put<void*>(g_cache, 0x300, g_dummy[9]);
+  put<void*>(g_cache, 0x220, W.c220 ? g_rage : nullptr);
+  put<void*>(g_cache, 0x300, g_hudObj);
   put<uint32_t>(g_ability, 0x1c, W.abilityHandle);
   for (auto& b : g_obj98) b = uint8_t(r.next());
 }
@@ -802,12 +904,79 @@ void RandomUser(Rng& r) {
   put<uint32_t>(g_user, 0x64, r.chance(80) ? kModHandle : uint32_t(r.next()));
   if (r.chance(50)) put<int32_t>(g_user, 0x68, 0);
 }
+// The move end's callees.
+MSABI void* s_camLookup(void* c) {
+  if (c != g_dummy[8]) ERR;
+  return W.camHold ? g_camHold : nullptr;
+}
+MSABI void s_camHoldSend(void* c, const uint8_t* m) {
+  if (c != g_camHold) ERR;
+  Log(0x60, get<uint32_t>(m, 0), get<uint64_t>(m, 4), get<uint16_t>(m, 0xc));
+}
+MSABI void s_userMoveEnd(void* u) {
+  if (u != g_user) ERR;
+  Log(0x6c);
+}
+MSABI void s_comp54MoveEnd(void* c) {
+  if (c != g_comp54) ERR;
+  Log(0x61);
+}
+MSABI void s_a8vf58(void* o, uint32_t v) {
+  if (o != g_objA8) ERR;
+  Log(0x62, v);
+}
+MSABI void s_attackEnd(void* c, uint32_t hero, uint32_t move) {
+  int t = -1;
+  for (int i = 0; i < kT; i++)
+    if (c == g_hitReact[i]) t = i;
+  if (t < 0) ERR;
+  Log(0x63, uint64_t(t), uint64_t(hero) | uint64_t(move) << 32);
+}
+MSABI void s_strikeEnd(void* c) {
+  if (c != g_dummy[6]) ERR;
+  Log(0x64);
+}
+MSABI void s_userFinEnd(void* u) {
+  if (u != g_user) ERR;
+  Log(0x65);
+}
+MSABI void s_ironEnd(void* c, uint32_t k) {
+  if (c != g_dummy[3]) ERR;
+  Log(0x66, k);
+}
+MSABI void s_venomEnd(void* c) {
+  if (c != g_dummy[4]) ERR;
+  Log(0x67);
+}
+MSABI uint8_t s_tsActive(void* g, uint32_t ch) {
+  if (g != ts::Oracle::get().exe.at(0x9f97420) || (ch != 0 && ch != 0x15)) ERR;
+  return ch ? W.ts15 : W.ts0;
+}
+MSABI void s_camMoveEnd(void* c) {
+  if (c != g_dummy[8]) ERR;
+  Log(0x69);
+}
+MSABI void s_comp68End(void* c, uint8_t f) {
+  if (c != g_comp68) ERR;
+  Log(0x6a, f);
+}
+MSABI uint64_t s_remove(uint32_t* h) {
+  Log(0x6b, *h);
+  *h = 0;
+  return 0;
+}
+
 void RandomManager(Rng& r) {
   for (auto& b : g_mgr) b = uint8_t(r.next());
   put<void*>(g_mgr, 0, g_vtMgr);
   put<void*>(g_mgr, 0x10, g_hero);
   put<void*>(g_mgr, 0x48, g_cache);
   put<uint32_t>(g_mgr, 0x54, kComp54Handle);
+  put<uint32_t>(g_mgr, 0x58, kSlotHandle);
+  W.slot58 = r.chance(30);
+  put<int32_t>(g_slot58, 0x60, r.chance(50) ? 0 : int32_t(r.next()));
+  put<uint32_t>(g_slot58, 0x54, uint32_t(r.next()));
+  g_rage[0x90] = uint8_t(r.next());
   put<uint32_t>(g_mgr, 0x118, RandomMove(r));
 }
 
@@ -874,11 +1043,38 @@ int main(int argc, char** argv) {
   e.patch_jump(0xee6940, (const void*)&s_tank);
   e.patch_jump(0x34717c0, (const void*)&s_invuln);
   e.patch_jump(0xee69d0, (const void*)&s_reactAbility);
+  e.patch_jump(0x10b6b60, (const void*)&s_involvedEnd);
+  e.patch_jump(0x10f83c0, (const void*)&s_stealthEnd);
+  e.patch_jump(0xfbaca0, (const void*)&s_pickerStamp);
+  e.patch_jump(0xfac110, (const void*)&s_comp54End);
+  e.patch_jump(0xfba930, (const void*)&s_userFinisher);
+  e.patch_jump(0x10d0a70, (const void*)&s_rageHit);
+  e.patch_jump(0xee5d60, (const void*)&s_tankEnd);
+  e.patch_jump(0xee5df0, (const void*)&s_abilityEnd);
+  e.patch_jump(0x10edb80, (const void*)&s_slottedHit);
+  e.patch_jump(0x10395c0, (const void*)&s_camLookup);
+  e.patch_jump(0x9c86b0, (const void*)&s_camHoldSend);
+  e.patch_jump(0xfac0f0, (const void*)&s_comp54MoveEnd);
+  e.patch_jump(0xfbabf0, (const void*)&s_userMoveEnd);
+  e.patch_jump(0x69bd40, (const void*)&s_attackEnd);
+  e.patch_jump(0x10f8770, (const void*)&s_strikeEnd);
+  e.patch_jump(0xfba8e0, (const void*)&s_userFinEnd);
+  e.patch_jump(0x10b4640, (const void*)&s_ironEnd);
+  e.patch_jump(0x1156d40, (const void*)&s_venomEnd);
+  e.patch_jump(0x2daf320, (const void*)&s_tsActive);
+  e.patch_jump(0x103b000, (const void*)&s_camMoveEnd);
+  e.patch_jump(0xf1c880, (const void*)&s_comp68End);
+  e.patch_jump(0x29bd730, (const void*)&s_remove);
+  g_vtSlot[0x90 / 8] = (void*)&s_slottedVf90;
+  put<void*>(g_slot58, 0, g_vtSlot);
+  put<void*>(g_slot58, 0x48, g_cache);
   g_vtBoss[0x328 / 8] = (void*)&s_bossKind;
   g_vtHst[0x40 / 8] = (void*)&s_isA;
   g_vtApp[0x40 / 8] = (void*)&s_isA;
   g_vtA8[0x50 / 8] = (void*)&s_a8vf50;
+  g_vtA8[0x58 / 8] = (void*)&s_a8vf58;
   g_vt60[0x50 / 8] = (void*)&s_disable;
+  g_vt60[0x58 / 8] = (void*)&s_enable;
   g_vtMgr[0x30 / 8] = (void*)&s_vf30;
   put<void*>(g_hst, 0, g_vtHst);
   put<void*>(g_app, 0, g_vtApp);
@@ -912,6 +1108,12 @@ int main(int argc, char** argv) {
   const auto oSpecial = o.fn<MSABI uint8_t (*)(uint32_t)>(0x145a070);
   const auto oStart = o.fn<MSABI uint8_t (*)(void*, uint32_t, uint32_t)>(0x10b87a0);
   const auto oDeliver = o.fn<MSABI void (*)(void*)>(0x10b7ff0);
+  const auto oHitStart = o.fn<MSABI void (*)(void*)>(0x10b85f0);
+  const auto oHitEnd = o.fn<MSABI void (*)(void*)>(0x10b8180);
+  const auto oEnd = o.fn<MSABI void (*)(void*)>(0x10b81f0);
+  static void* vtHud[16];
+  vtHud[0x58 / 8] = (void*)&s_hudWindow;
+  put<void*>(g_hudObj, 0, vtHud);
   Env env;
   int sent = 0, kills = 0, started = 0, statusN = 0;
   auto run = [&](const char* what, int i, auto orig, auto port) {
@@ -998,6 +1200,30 @@ int main(int argc, char** argv) {
         });
     sent += int(std::count(g_log.begin(), g_log.end(), 0x9000));
     RandomManager(r);
+    put<uint8_t>(g_mgr, 0x140, uint8_t(r.next() & (r.chance(50) ? 0xf8 : 0xff)));
+    run("0x10b85f0", i,
+        [&] {
+          oHitStart(g_mgr);
+          return uint64_t(0);
+        },
+        [&] {
+          HitWindowStart(*reinterpret_cast<MeleeManager*>(g_mgrP), env);
+          return uint64_t(0);
+        });
+    const int32_t slot60 = get<int32_t>(g_slot58, 0x60);  // both sides start from the slotted ability's +0x60
+    run("0x10b8180", i,
+        [&] {
+          oHitEnd(g_mgr);
+          return uint64_t(0);
+        },
+        [&] {
+          const int32_t after = get<int32_t>(g_slot58, 0x60);
+          put<int32_t>(g_slot58, 0x60, slot60);
+          HitWindowEnd(*reinterpret_cast<MeleeManager*>(g_mgrP), env);
+          k.eq_u32(uint32_t(get<int32_t>(g_slot58, 0x60)), uint32_t(after), "0x10b8180 slotted +0x60", uint64_t(i));
+          return uint64_t(0);
+        });
+    RandomManager(r);
     run("0x10b7ff0", i,
         [&] {
           oDeliver(g_mgr);
@@ -1005,6 +1231,23 @@ int main(int argc, char** argv) {
         },
         [&] {
           DeliverDamage(*reinterpret_cast<MeleeManager*>(g_mgrP), env);
+          return uint64_t(0);
+        });
+    RandomManager(r);
+    put<uint32_t>(g_mgr, 0x68, kComp68Handle);
+    if (r.chance(10)) put<uint32_t>(g_mgr, 0x118, 0);
+    if (r.chance(30)) put<uint32_t>(g_mgr, 0x138, 0);
+    const int32_t endSlot60 = get<int32_t>(g_slot58, 0x60);
+    run("0x10b81f0", i,
+        [&] {
+          oEnd(g_mgr);
+          return uint64_t(0);
+        },
+        [&] {
+          const int32_t after = get<int32_t>(g_slot58, 0x60);
+          put<int32_t>(g_slot58, 0x60, endSlot60);
+          EndMove(*reinterpret_cast<MeleeManager*>(g_mgrP), env);
+          k.eq_u32(uint32_t(get<int32_t>(g_slot58, 0x60)), uint32_t(after), "0x10b81f0 slotted +0x60", uint64_t(i));
           return uint64_t(0);
         });
   }

@@ -275,6 +275,14 @@ void IsTargetStealthable(Instance& in, uint8_t* n) {
   FireSlot(in, n, behind && !aware && b ? 0x28 : 0x2c);
 }
 
+// 0xfd8050 WAMHeroHasUpgradeNode: Yes (+0x28) when the def's item config (+0x94, an asset id, negative as an int64)
+// is in the hero's inventory, else No (+0x2c).
+void HeroHasUpgrade(Instance& in, uint8_t* n) {
+  int64_t item;
+  std::memcpy(&item, Def(n) + 0x94, 8);
+  FireSlot(in, n, item < 0 && in.world().HasItem(item) ? 0x28 : 0x2c);
+}
+
 // 0xfd9010 WAMSelfNode / 0xfd91e0 WAMTargetNode: the hero's (ctx +0x00) / the target's (ctx +0x78) actor handle.
 void Self(Instance& in, uint8_t* n) { Put<uint32_t>(Value(in, n, 0x28), 8, in.world().HandleOf(in.ctx().at<uint64_t>(0x00))); }
 void Target(Instance& in, uint8_t* n) {
@@ -604,7 +612,7 @@ template <const char* What> void Throw1(Instance&, uint8_t*) { NotPorted(What); 
 
 constexpr char kFinKill[] = "WAMCanFinisherKillTargetNode 0xfd7770",
                kFinDo[] = "WAMCanDoFinisherOnTargetNode 0xfd7700", kDriver[] = "WAMDoesDriverExistNode 0xfd7ab0",
-               kPerch[] = "WAMFindPerchNode 0xfd7b90", kUpgrade[] = "WAMHeroHasUpgradeNode 0xfd8050",
+               kPerch[] = "WAMFindPerchNode 0xfd7b90",
                kParry[] = "WAMParryPowerSetTypeNode 0xfd8870";
 
 const HandlerInfo kHandlers[] = {
@@ -621,7 +629,7 @@ const HandlerInfo kHandlers[] = {
     {C("CompareFloatsNodeDef"), C("Compare"), 0x3578480, nullptr, CompareFloats},
     {C("WAMButtonTypeNodeDef"), kIn, 0xfd7670, nullptr, ButtonType},
     {C("WAMCanFinisherKillTargetNodeDef"), kIn, 0xfd7770, nullptr, Throw1<kFinKill>},
-    {C("WAMHeroHasUpgradeNodeDef"), kIn, 0xfd8050, nullptr, Throw1<kUpgrade>},
+    {C("WAMHeroHasUpgradeNodeDef"), kIn, 0xfd8050, nullptr, HeroHasUpgrade},
     {C("WAMComboDepthNodeDef"), kIn, 0xfd79f0, nullptr, ComboDepth},
     {C("WAMTargetDistanceXZNodeDef"), C("Distance"), 0xfd6980, nullptr, TargetDistanceXZ},
     {C("WAMIsBehindTargetNodeDef"), kIn, 0xfd8390, nullptr, IsBehindTarget},

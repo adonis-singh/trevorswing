@@ -121,6 +121,7 @@ struct GraphWorld final : World {
   bool TargetNearGround(uint64_t a, float x) override { return near(a, x); }
   std::function<int32_t()> kind;
   int32_t CharacterKind() override { return kind(); }
+  bool HasItem(int64_t) override { throw std::runtime_error("replay: the inventory (0xfd8050) is not recorded"); }
 };
 
 struct ReplayEngine final : WamPickerEngine {
@@ -451,6 +452,7 @@ struct ReplayEngine final : WamPickerEngine {
   }
   // 0x1069280([cache+0x78]) (spec data/scratch/claude-wam/take/wamnode.spec): [cache+0x78] is set on the hero.
   int32_t CharacterKind() override { return int32_t(Next("wn_char").post_regs().rax); }
+  bool HasItem(int64_t) override { throw std::runtime_error("replay: the inventory (0xfd8050) is not recorded"); }
 };
 
 struct NoHunterEngine final : hunter::HunterEngine {

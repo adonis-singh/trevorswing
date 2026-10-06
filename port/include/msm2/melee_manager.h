@@ -179,7 +179,7 @@ struct MeleeManager {
   uint8_t pad5c[4];
   uint32_t animDamage;     // +0x60 0x10b6d60's component handle
   uint32_t webEvents;      // +0x64 the move's WebLineEventManager handle
-  uint8_t pad68[4];
+  uint32_t comp68;         // +0x68 the component 0x10b81f0 ends (0xf1c880)
   int32_t f6c;             // +0x6c -1 from a start
   uint32_t targets[2];     // +0x70 the move's first targets
   int32_t targetCount;     // +0x78 min(count, 2) (kept when the move has none)
@@ -187,7 +187,7 @@ struct MeleeManager {
   uint32_t ffc;            // +0xfc 0 from a start
   double targetTime;       // +0x100 the start time of the last move with targets
   double startTime;        // +0x108 game time (0xc10e6e0) at the start
-  uint8_t pad110[8];
+  double endTime;          // +0x110 game time at the move's end (0x10b81f0)
   uint32_t move;           // +0x118 the current move handle
   uint8_t pad11c[0x138 - 0x11c];
   uint32_t comboTarget;    // +0x138 the first target of a kAirCombo + kComboEnder move
@@ -288,6 +288,40 @@ class MeleeEnv {
   virtual void DisableReacts() = 0;                     // [cache+0x60] vf+0x50(1, 2, 0)
   virtual void ReactInvulnerable() = 0;                 // 0x34717c0([cache+0x90], 1, 0)
   virtual void ReactAbility(uint32_t actionName) = 0;   // 0xee69d0([cache+0x90], name)
+
+  // ---- the hit window (0x10b85f0 / 0x10b8180) and the react undo 0x10b6a50 ----
+  virtual void InvolvedAttackEnd() = 0;                 // 0x10b6b60(mgr) (+0x140 bit 0: an involved attack)
+  // 0x10f83c0([cache+0x1a0], move targets, kept): the stealth takedown's end.
+  virtual void StealthTakedownEnd(const uint8_t* targets, bool kept) = 0;
+  virtual bool HasUser() = 0;                           // [cache+0x1f0]
+  virtual void PickerHitStamp() = 0;                    // 0xfbaca0(user) -> 0xfca1d0([cache+0x208])
+  virtual void Comp54End() = 0;                         // 0xfac110(0x29bd7b0(mgr+0x54)) -> 0xfac250
+  virtual void UserFinisherHit() = 0;                   // 0xfba930([cache+0x1f0]) (a kActiveFinisher move)
+  virtual bool RageHit() = 0;                           // [cache+0x220] and its +0x90 bit 0: then 0x10d0a70
+  virtual void HudHitWindow() = 0;                      // [cache+0x300] vf+0x58(0xb, -1.0)
+  virtual void ReactTankEnd(uint32_t level) = 0;        // 0xee5d60([cache+0x90], level): clears its bit +0x220
+  virtual void EnableReacts() = 0;                      // [cache+0x60] vf+0x58(1, 2)
+  virtual void ReactVulnerable() = 0;                   // 0x34717c0([cache+0x90], 0, 0)
+  virtual void ReactAbilityEnd() = 0;                   // 0xee5df0([cache+0x90])
+  // 0x29bd7b0(mgr+0x58) the slotted ability component with its +0x60 set: 0x10edb80 then vf+0x90, +0x60 = 0.
+  virtual void SlottedAbilityHitEnd() = 0;
+
+  // ---- the move's end 0x10b81f0 ----
+  // 0x10395c0([cache+0x110]) and, when it answers, 0x9c86b0(it, {hero handle, 4, 0x101}): the combat camera's hold.
+  virtual void CombatCameraHoldEnd() = 0;
+  virtual void UserMoveEnd() = 0;                       // 0xfbabf0([cache+0x1f0]) when present (wamuser::MoveEnded)
+  virtual void Comp54MoveEnd() = 0;                     // 0xfac0f0(0x29bd7b0(mgr+0x54)): 0xfac250, its +0x220 = 0
+  virtual void CacheA8Vf58(uint32_t bits) = 0;          // [cache+0xa8] vf+0x58(bits) when present
+  virtual void TargetAttackEnd(uint64_t actor, uint32_t move) = 0;  // 0x69bd40(its HitReactGame, hero handle, move)
+  virtual void TraversalStrikeEnd() = 0;                // 0x10f8770([cache+0x1a0])
+  virtual void UserFinisherEnd() = 0;                   // 0xfba8e0([cache+0x1f0])
+  virtual void IronArmsEnd() = 0;                       // 0x10b4640([cache+0x1d8], 4)
+  virtual void MegaVenomBlastEnd() = 0;                 // 0x1156d40([cache+0x1b8])
+  virtual bool TimeScaleActive(uint32_t channel) = 0;   // 0x2daf320(0x9f97420, channel)
+  virtual void TimeScaleSet(uint32_t channel) = 0;      // 0x2db0240(0x9f97420, channel, 1)
+  virtual void CombatCameraMoveEnd() = 0;               // 0x103b000([cache+0x110])
+  virtual void Comp68End() = 0;                         // 0xf1c880(0x29bd7b0(mgr+0x68), 1)
+  virtual void RemoveComponent(uint32_t handle) = 0;    // 0x29bd730(&handle)
 };
 
 // 0xfb8d00(user, move, kind, packet, flag): the packet a target gets for the move. kind 2 is a hit; kinds 0 / 1 carry
@@ -304,6 +338,19 @@ bool WouldKill(const wamuser::HeroWAMUser& user, uint32_t move, uint64_t target,
 bool StartMove(MeleeManager& m, uint32_t move, uint32_t flags, MeleeEnv& e);
 // 0x10b7ff0(mgr): the current move's hit to each target with a HitReactGame.
 void DeliverDamage(MeleeManager& m, MeleeEnv& e);
+// 0x10b85f0(mgr): the attack's hit window opens (once per move: +0x140 bit 1): the involved attack's end, the
+// stealth takedown's, the picker's lock stamp, the +0x54 component's end, the finisher hit, the react undo for moves
+// with def +0x328, rage, the HUD when vf+0x30 answers.
+void HitWindowStart(MeleeManager& m, MeleeEnv& e);
+// 0x10b8180(mgr): the hit window closes (once: +0x140 bit 2): the react undo unless def +0x328, the slotted ability.
+void HitWindowEnd(MeleeManager& m, MeleeEnv& e);
+// 0x10b81f0(mgr): the current move ends (the melee states' exits): the combat camera's hold, the hit window opened
+// (0x10b85f0, unless +0x140 bit 1) and closed (0x10b8180, inlined), the WAMUser's move end, the +0x54 / +0x68
+// components, the targets' HitReactGame, the traversal strike, finisher, IronArms and MegaVenomBlast ends, time scale
+// channels 0 and 0x15, the anim damage (AnimImpactEventManager) and WebLineEventManager components removed.
+void EndMove(MeleeManager& m, MeleeEnv& e);
+// 0x10b6a50(mgr): with +0x140 bit 3, the react settings of the move's start undone.
+void ReactEnd(MeleeManager& m, MeleeEnv& e);
 // 0x145a420(hero, move, target actor): the HeroCombatActionEvent of a start (target 0: none).
 CombatActionEvent CombatAction(uint32_t move, uint64_t target, MeleeEnv& e);
 // 0x1459880: the move's CombatAction (enum 0x93437cb0).

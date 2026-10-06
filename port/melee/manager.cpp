@@ -230,4 +230,97 @@ void DeliverDamage(MeleeManager& g, MeleeEnv& e) {
   }
 }
 
+void ReactEnd(MeleeManager& g, MeleeEnv& e) {
+  if (!(g.flags & 8)) return;
+  g.flags &= 0xf7;
+  const uint8_t* m = e.MoveOf(g.move);
+  if (!m) return;
+  // 0x195c4c0(def +0x2e8, i): the element i of the def's level list (its self-relative elements at +0x318).
+  for (uint32_t i = 0; i < Rd<uint32_t>(Rd<const uint8_t*>(m, 0x90), 0x320); i++)
+    e.ReactTankEnd(Rd<uint32_t>(SelfRel(Rd<const uint8_t*>(m, 0x90) + 0x318), 4 * size_t(i)));
+  const uint8_t* d = Rd<const uint8_t*>(m, 0x90);
+  if (d[0x310]) e.EnableReacts();
+  if (Rd<const uint8_t*>(m, 0x90)[0x311]) e.ReactVulnerable();
+  if ((Rd<uint32_t>(m, 0xd0) >> 15) & 1) e.ReactAbilityEnd();
+}
+
+void HitWindowStart(MeleeManager& g, MeleeEnv& e) {
+  if (g.flags & 2) return;
+  g.flags |= 2;
+  const uint8_t* m = e.MoveOf(g.move);
+  if (g.flags & 1) e.InvolvedAttackEnd();
+  bool stealth = false, finisher = false;
+  if (m) {
+    stealth = (Rd<uint32_t>(m, 0xd0) >> 10) & 1;
+    finisher = m[0xd0] & 1;
+  }
+  if (stealth) {
+    const uint64_t f = Rd<uint64_t>(m, 0xd0);
+    const bool kept = (m[0xd0] & 0x80) || ((f >> 20) & 1);
+    e.StealthTakedownEnd(TargetList(e, g.move), kept);
+  }
+  if (e.HasUser()) e.PickerHitStamp();
+  e.Comp54End();
+  if (finisher) e.UserFinisherHit();
+  if (m && Rd<const uint8_t*>(m, 0x90)[0x328]) ReactEnd(g, e);
+  if (e.RageHit()) {}
+  if (e.ManagerVf30()) e.HudHitWindow();
+}
+
+void HitWindowEnd(MeleeManager& g, MeleeEnv& e) {
+  if (g.flags & 4) return;
+  g.flags |= 4;
+  const uint8_t* m = e.MoveOf(g.move);
+  if (m && Rd<const uint8_t*>(m, 0x90)[0x328] == 0) ReactEnd(g, e);
+  e.SlottedAbilityHitEnd();
+}
+
+// ---- 0x10b81f0 ------------------------------------------------------------------------------------------------------
+
+void EndMove(MeleeManager& g, MeleeEnv& e) {
+  if (g.move == 0) return;
+  const uint8_t* mp = e.MoveOf(g.move);
+  if (mp) {
+    const uint8_t* def = Move{mp}.def();
+    if (((!(g.flags & 2) && def[0x3e8]) || def[0x3e9]) && e.ManagerVf30()) e.CombatCameraHoldEnd();
+  }
+  if (!(g.flags & 2)) HitWindowStart(g, e);
+  HitWindowEnd(g, e);
+  if (e.HasUser()) e.UserMoveEnd();
+  e.Comp54MoveEnd();
+  e.CacheA8Vf58(0x200);
+  const uint8_t* list = TargetList(e, g.move);
+  const uint32_t sel = mp ? Rd<uint32_t>(mp, 0xd0) : 0;
+  const bool finisher = mp && (sel & 1);
+  const bool strike = mp && ((sel >> 12) & 1);
+  for (int32_t i = 0; i < Rd<int32_t>(list, 8); i++) {
+    const uint64_t a = e.Actor(Rd<uint32_t>(list, 4 * size_t(i)));
+    if (a && e.HasHitReact(a)) e.TargetAttackEnd(a, g.move);
+  }
+  if (strike) e.TraversalStrikeEnd();
+  if (finisher && e.HasUser()) e.UserFinisherEnd();
+  if (mp) {
+    if (((sel >> 19) & 1) && !((sel >> 15) & 1) && e.HasIronArms()) e.IronArmsEnd();
+    if (((sel >> 26) & 1) && e.HasMegaVenomBlast()) e.MegaVenomBlastEnd();
+  }
+  if (!e.TimeScaleActive(0)) e.TimeScaleSet(0);
+  if (!e.TimeScaleActive(0x15)) e.TimeScaleSet(0x15);
+  e.TimeScaleClear(0);
+  e.TimeScaleClear(0x15);
+  e.CombatCameraMoveEnd();
+  if (g.comboTarget != 0) g.comboTime = 0.5f;
+  const double now = e.GameTime();
+  g.endTime = now;
+  if (Rd<int32_t>(list, 8) > 0) g.targetTime = now;
+  e.Comp68End();
+  e.RemoveComponent(g.animDamage);
+  g.animDamage = 0;
+  e.RemoveComponent(g.webEvents);
+  g.flags &= 0xfd;
+  g.webEvents = 0;
+  g.move = 0;
+  g.ability = 0;
+  g.ffc = 0;
+}
+
 }  // namespace msm2::melee
