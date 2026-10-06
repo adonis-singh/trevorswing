@@ -177,3 +177,53 @@ drift = |GTA position at tick start - commanded| on hosted rows.
 - gta/harness/sbs/peter_wallcrawl_perch.json: same perch, heading 300 (tse_game over 21 headings 278.5-303 and 0.5 m
   shifts). GTA crawl2-20261006-050556: grasp 266 (Peter 251), crawl to the jump off at 439 (Peter 439), fall 484 (484),
   landing 569 (653). Same pilaster beside the glass as the accepted t1004 crawl (both videos in handback-2).
+
+## 2026-10-06 (3): Trevor standing in a hosted fall / swing (feedback part 9 F1, wings-2 dive_pullup)
+
+### What happened
+
+- hb2b-20261006-050013 peter_air_tricks_perch rows 1310-1383 (fall, webzip_jump_fastfall_rh, phase 0.24) and
+  wings2-before-20261006-114322 wings_climb_d150_perch rows 858-896 (swing, web_swing_kick_2rh_pull, phase 0.67): the
+  host kept requesting the same clip, GTA stopped playing it (IS_ENTITY_PLAYING_ANIM 0), the pose blended to GTA's
+  standing pose over 14 rows (the task's 0.25 s blend-out) and stayed until the graph requested a new clip. Same in
+  crawl2-20261006-050556 wallcrawl rows 1250-1261 (zip). The clips are baked and were playing; nothing was missing.
+- Cause (hook trace, gta-re TrevorSwingRE.asi on CTaskScriptedAnimation ShouldAbort 0x1a08be0 and the TASK_PLAY_ANIM
+  handler 0x225d860; hb3idlerec-20261006-115555, hb3pa-20261006-120724): a story script, called from the script VM,
+  plays MOVE_M@DRUNK@TRANSITIONS VERY_TO_MODERATE on the player with TASK_PLAY_ANIM flags 0x30 (upper body +
+  secondary). A new secondary task aborts the running one (ShouldAbort priority 0, no event), so the host's
+  TASK_SCRIPTED_ANIMATION ends. This is the drunk switch scenes' script (boot scenes -3068,130 / -146,867 /
+  118,-1286 / 419,-788; the hb2b, crawl2 and wings2-before sessions all booted into one). It plays the transition
+  ~24 s after the switch at -3068,130 and -146,867, once.
+- Why only since the freeze (0c6e7ca8d): a frozen ped is not in the air or falling for GTA, so the script sees an
+  idle player and plays the transition while hosted. Dynamic, the hosted ped was falling for GTA and the script
+  waited: 0 drops of more than 3 rows in 148 renders of 10-05 / 10-06 before the freeze.
+- Reproduction without the traversal (data/scratch/claude-freeplay/hb3/idle_drop.py: Trevor frozen, the host's
+  blend sink holding a clip): drop at 24.5 / 24.1 / 24.7 s in hb3idle, hb3idlerec, hb3pa (drunk scenes, player control
+  on); no drop in 60 s with player control off at the same scenes (hb3e1 at -146,867, hb3scene3 at -3068,130).
+  AF_NOT_INTERRUPTABLE would not help: ShouldAbort aborts any scripted animation when the abort has no event.
+
+### Fix (host.cpp)
+
+- enter(): SET_PLAYER_CONTROL(false) after the freeze, exit() gives it back right after the thaw; recover() thaws and
+  gives control back when enter() threw. Flags SPC_LEAVE_CAMERA_CONTROL_ON | ALLOW_PLAYER_DAMAGE |
+  DONT_STOP_OTHER_CARS_AROUND_PLAYER | PREVENT_EVERYBODY_BACKOFF | ALLOW_PAD_SHAKE, so GTA treats the world around him
+  as before. The pad still reaches the host (it reads the player control's ioValues; all eight configs played their
+  pad scripts through, hb3-20261006-122828).
+
+### Check (feelcheck.py anim_dropped)
+
+- Fails a run when more than ANIM_DROP_MAX_ROWS = 3 consecutive traversal rows request a clip GTA does not play
+  (anim_playing on the next row). New tasks start within 3 rows on all 148 renders; the 90 % anim_playing ratio let a
+  74-row drop pass on a long run. Old sessions: hb2b air_tricks [360, 74, fall, webzip_jump_fastfall_rh], crawl2
+  wallcrawl [156, 12, zip], wings2-before wings_climb (swing 858-896, 39 rows); every other handback-2 config [].
+
+### Renders (hb3-20261006-122828, --diagnostic, ~/Desktop/trevorswing-videos/handback-3 on the Mac)
+
+- All eight: anim_dropped [] (corners_turns, air_tricks, fall_landing, slingshot, web_wings, jump_zips, wallcrawl,
+  wings_climb_d150 --to 688). Frames looked at: air_tricks fastfall pose through the whole fall (305-411), wings_climb
+  kick pull pose through the swing (239-335). This session booted a sober scene, so these renders show no regression;
+  the drunk case is covered by the idle reproduction above.
+- Accepted behaviour kept: landing_falls [] and hand_back_snap [] on all except corners_turns landing_falls
+  [[863, 980]]: after the hand-back at 863 GTA's own run (stick still forward) reaches the parapet 0.5 m further than in
+  hb2a (frame times under load 28 vs idle; same velocities row for row from the hand-back at 414) and GTA vaults it and
+  drops 1.7 m, landing upright at 993. GTA's locomotion, not the hand-back.
