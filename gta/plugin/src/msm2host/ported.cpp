@@ -5997,8 +5997,10 @@ private:
         uint32_t WebF1f0() override { return st::CombatLocation(*this); }  // 0xfb9650([cache+0x1f0])
         // 0xfb9650's reads as DodgeWallEnv answers them: the macro, the actor's BeamIdle and WallGrasp, mover +0x6dc.
         bool Macro(uint32_t mask) override { return (o.macro() & mask) != 0; }
+        // The perch states' HeroStateBeamIdle processor (HostBeam's; macro 0x100000 is set only while perched).
         const uint8_t* BeamIdle() override {
-            throw std::logic_error("hit react: the combat location's BeamIdle lookup outside a perch");
+            if (o.move_ != Move::Perch) throw std::logic_error("hit react: the combat location's BeamIdle lookup outside a perch");
+            return reinterpret_cast<const uint8_t*>(&o.beam_.idleProc());
         }
         bool WallGrasp() override {
             return o.move_ == Move::WallCrawl && o.crawl_->state() == HostWallCrawl::State::Grasp;
