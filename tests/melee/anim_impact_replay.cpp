@@ -28,6 +28,7 @@ struct Inside {
 };
 
 struct ReplayEnv : ai::Env {
+  void SyncedImpact(uint32_t) override { throw std::runtime_error("anim_impact_replay: the takes have no target impacts"); }
   const ts::Call* call = nullptr;
   std::map<std::string, Inside>* hooks = nullptr;
   std::span<const uint8_t> post;

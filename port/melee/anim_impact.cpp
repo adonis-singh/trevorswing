@@ -115,9 +115,14 @@ void Component::Fire(float dt, Env& e) {
   }
   for (uint32_t i = 0; i < get<uint32_t>(0x1150); i++) {
     if (b_[0x1138 + i] != 0 || !(get<float>(0x1078 + 4 * size_t(i)) <= t)) continue;
-    // 0xaf61f0: kinds 2, 5, 6 with a move and the impact's data hit their targets.
-    if ((kind == 2 || kind - 5u <= 1) && get<uint32_t>(0x1160) != 0)
-      e.Unhosted("AnimImpactEventManager target impact 0xaf61f0");
+    // 0xaf61f0: kinds 2, 5, 6 with a move and the impact's data (its record +0x138, nonzero in every recorded hero
+    // impact) hit their targets: unsynced 0xaf55e0 on the first target, synced through the SyncedAnimManagerGame; then
+    // the hit result +0x1164 = 2.
+    if ((kind == 2 || kind - 5u <= 1) && get<uint32_t>(0x1160) != 0) {
+      if (!(b_[0x1188] & 4)) e.Unhosted("AnimImpactEventManager unsynced target hit 0xaf55e0");
+      e.SyncedImpact(i);
+      put<int32_t>(0x1164, 2);
+    }
     put<int32_t>(0x1184, int32_t(i));
     // The impact data's record +0x138 is nonzero in every recorded hero impact (dev/animimpact-1..3): the effects of
     // an impact without it (hit pause 0x342a450, 0xaf6870 / 0xaf6f70 / 0xaf5510) do not run.

@@ -197,6 +197,10 @@ struct HostWam::Impact final : msm2::animimpact::Env {
         o.hero_.releaseAnim(h);
         return v;
     }
+    // STAND-IN for the synced branch of 0xaf61f0: the hero has no SyncedAnimManagerGame (0xc24eb60), so its sync
+    // target, joint and gate 0xaf9be0 are not asked; the impact lands (the caller's +0x1164 = 2). The ped's hit is the
+    // melee manager's (0x10b7ff0 on the move's damage event: HostWam::deliverDamage, World::hitPed).
+    void SyncedImpact(uint32_t) override {}
     [[noreturn]] void Unhosted(const char* what) override { notHosted(what); }
 };
 

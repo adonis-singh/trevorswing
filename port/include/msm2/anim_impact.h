@@ -50,6 +50,10 @@ struct Env {
   // EntityConfig_Float of a hash (-1 without).
   virtual std::vector<float> ImpactTimes(uint32_t clip) = 0;
   virtual float ConfigFloat(uint32_t clip, uint32_t hash) = 0;
+  // 0xaf61f0's synced branch for impact i (the state type IsA Synced, +0x1188 bit 2): the hero's SyncedAnimManagerGame
+  // (0xc24eb60) target of the impact data's sync index (0x36a0940), its joint, the gate 0xaf9be0 and the hit 0xaf55e0,
+  // or the hit message (0x2412170) to the hero and the target. The caller then sets the hit result +0x1164 = 2.
+  virtual void SyncedImpact(uint32_t i) = 0;
   // An impact's data object (+0x58 + i * 0x158, record +0x138): not hosted.
   [[noreturn]] virtual void Unhosted(const char* what) = 0;
 };
