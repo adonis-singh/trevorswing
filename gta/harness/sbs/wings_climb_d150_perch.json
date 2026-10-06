@@ -1,0 +1,23 @@
+{
+ "msm2": "data/recordings/dev/wings_climb_d150",
+ "pad": "harness/pads/abilities/wings_climb_d150.pad",
+ "hero": "peter",
+ "spot": {
+  "x": 100.44,
+  "y": -702.54,
+  "z": 57.23,
+  "heading": 272.7
+ },
+ "spot_source": "high_swings_perch.json (the same opening: perch, jump, first swing, swing jump)",
+ "clock": [
+  14,
+  0
+ ],
+ "weather": "EXTRASUNNY",
+ "window": [
+  0,
+  860
+ ],
+ "start_perch": true,
+ "msm2_source": "harness/present_reference.py take (claude-wings2) of harness/pads/abilities/wings_climb_d150.pad with the high_swings opening pad_ms: the high_swings opening, Y at script row 365, stick forward 1.5 s, full back 4 s; glide 8.5 s to a wall run at 859"
+}

@@ -16,7 +16,8 @@ The host draws it with DRAW_POLY (unlit, flat colour per triangle) on Trevor's b
   z = x cross y, in metres). Trevor's frames, built the same way from his bone positions, put it back.
 - The colour texture's alpha holds the web: strands 255, the cells between them 161-250. Each triangle is split
   (4-way, up to DEPTH levels) while its texture samples span strand and cell, and each piece gets the mean colour
-  and alpha of its samples (the SD mips' largest level, 1024 x 1024).
+  and alpha of its samples (the SD mips' largest level, 1024 x 1024), the colour scaled so the brightest piece is white
+  (DRAW_POLY is unlit).
 
 File (little endian): "TSWW0001", u32 segments n, n x u16 bone tags {origin, end, reference}; u32 vertices n,
 n x {u8 count, count x {u8 segment, f32 weight, f32 x, y, z}}; u32 triangles n, n x u16[3]; u32 pieces n,
@@ -229,6 +230,11 @@ def main():
     all_pieces = []
     for ti, t in enumerate(tris):
         all_pieces += [(ti, c, rgba) for c, rgba in pieces(uv[list(t)], tex)]
+    # DRAW_POLY is unlit: the colour is scaled so that the texture's brightest piece draws white (MSM2 shows the sheet
+    # lit near white; the web lines draw white too). Alpha stays the texture's.
+    k = 255.0 / max(max(rgba[:3]) for _, _, rgba in all_pieces)
+    all_pieces = [(ti, c, np.concatenate([np.minimum(np.round(rgba[:3] * k), 255), rgba[3:]]).astype(int))
+                  for ti, c, rgba in all_pieces]
     b += struct.pack("<I", len(all_pieces))
     for ti, c, rgba in all_pieces:
         b += struct.pack("<H6f4B", ti, *c.ravel(), *rgba)
