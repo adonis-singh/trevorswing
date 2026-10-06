@@ -7,22 +7,62 @@
 
 #include "msm2/launch.h"
 #include "msm2/math.h"
+#include "msm2/melee_transition.h"
+#include "msm2/transition_window.h"
 
 namespace msm2::swingkick {
 
+// HeroStateMeleeBase target location (0x28 bytes at +0x160): 0x2afae80 (sub-location 0) or 0x2afa600 fill it,
+// 0x2afa310 reads its world position.
+struct TargetLocation {
+  uint32_t handle;    // +0x00 the target entity's handle (entity +0x64)
+  Quat rot;           // +0x04 the local frame's rotation (MatrixToQuat 0x3123850)
+  Vec3 pos;           // +0x14 the local frame's translation
+  uint32_t joint;     // +0x20 0 here (0x2afa600: the joint)
+  uint16_t jointIdx;  // +0x24 0xffff here
+  uint8_t flags;      // +0x26 bit 0 entity set, 1 joint, 2 local frame
+  uint8_t pad27;
+};
+static_assert(sizeof(TargetLocation) == 0x28 && offsetof(TargetLocation, pos) == 0x14 &&
+              offsetof(TargetLocation, flags) == 0x26);
+
 struct TweakSync {
-  uint8_t pad0[0x13c];
-  uint32_t object;      // +0x13c target object handle (0x28a8970 resolves it)
+  uint8_t pad0[0x1c];
+  uint32_t self;        // +0x1c the state's handle (0xfc2650, 0x10536a0, 0x1053560)
+  uint8_t pad20[0xe8 - 0x20];
+  uint8_t stateFlags;   // +0xe8 bit 2 set by State_OnEnter 0x3673ab0
+  uint8_t enterKind;    // +0xe9 TransitionData +0x21
+  uint8_t padea[0x100 - 0xea];
+  state::TransitionWindow window;  // +0x100 0x1456490 over the kick clip (base vf26)
+  int32_t targets[2];   // +0x130 the move's targets (at most 2)
+  int32_t targetCount;  // +0x138
+  uint32_t object;      // +0x13c target object handle (0x28a8970 resolves it): targets[0], 0 without
   uint32_t move;        // +0x140 melee move handle (0xfbe2c0 resolves it)
   Vec3 heading;         // +0x144 target modes 1/2 move along it
-  uint8_t pad150[0x3d4 - 0x150];
-  Vec3 probePos;        // +0x3d4 trajectory probe (state at +0x188) hit position
-  uint8_t pad3e0[0x42c - 0x3e0];
+  uint32_t animClass;   // +0x150 the move anim's +0x14: the hero graph class requested (base vf25)
+  uint32_t f154;        // +0x154 MeleeData +0x33; bit 0: anim rate 0 before the request
+  uint32_t subLocation; // +0x158 MeleeData +0x37 (0 without a target)
+  uint32_t stance;      // +0x15c MeleeData +0x3b
+  TargetLocation location;  // +0x160
+  uint8_t probe[0x24c]; // +0x188 trajectory probe state (0x1456130 resets it)
+  Vec3 probePos;        // +0x3d4 trajectory probe hit position
+  uint8_t probe258[0x2a4 - 0x258];
   uint8_t probeHit;     // +0x42c
-  uint8_t pad42d[0x454 - 0x42d];
-  uint8_t f454;         // +0x454 bit 5 cleared when the warp ends
-  uint8_t f455;         // +0x455 bit 7: AlignFrame runs once (flags bit 1)
-  uint8_t pad456[0x458 - 0x456];
+  uint8_t pad42d[3];
+  float window430;      // +0x430 the clip's 0x5c8c0ec0 range (else 0x949cd751)
+  float window434;      // +0x434 window start[2]
+  float window438;      // +0x438 the clip's 0x581166e2 range (else +0x430): vf28 hold time
+  float window43c;      // +0x43c window start[1]
+  float window440;      // +0x440 window start[3] (TweakSync vf26: -1)
+  float window444;      // +0x444 the clip's 0x85074850 range (TweakSync vf26: -1)
+  float window448;      // +0x448 with +0x455 bit 4: +0x430, else window start[3]
+  float rateCap;        // +0x44c the HeroStateType's +0x30: 0x28ce660 when > 0
+  float f450;           // +0x450 -1: the anim request's blend
+  uint8_t f454;         // +0x454 bit 0, 1 (mover vertical speed), 2 (kind 5), 3, 4 (vf28 hold), 5 (warp end / mover
+                        // flags), 7 (vf23 ran)
+  uint8_t f455;         // +0x455 bit 0 synced target, 4, 5, 7: AlignFrame runs once (flags bit 1)
+  uint8_t f456;         // +0x456 bit 0 the clip's 0x6552220d range >= 0, bit 1 the melee start's flag 4
+  uint8_t pad457;
   uint32_t rootComp;    // +0x458 root component handle (0x29bd7b0), released on exit
 
   launch::MotionWarp warp;  // +0x45c phase 1 motion warp toward target
@@ -64,7 +104,11 @@ struct TweakSync {
   uint8_t flags2;       // +0x5c5
   uint8_t pad5c6[2];
 };
-static_assert(offsetof(TweakSync, locator) == 0x554 &&
+static_assert(offsetof(TweakSync, locator) == 0x554 && offsetof(TweakSync, self) == 0x1c &&
+              offsetof(TweakSync, stateFlags) == 0xe8 && offsetof(TweakSync, window) == 0x100 &&
+              offsetof(TweakSync, targets) == 0x130 && offsetof(TweakSync, animClass) == 0x150 &&
+              offsetof(TweakSync, location) == 0x160 && offsetof(TweakSync, probe) == 0x188 &&
+              offsetof(TweakSync, window430) == 0x430 && offsetof(TweakSync, rateCap) == 0x44c &&
               offsetof(TweakSync, object) == 0x13c && offsetof(TweakSync, move) == 0x140 &&
               offsetof(TweakSync, f454) == 0x454 && offsetof(TweakSync, f455) == 0x455 &&
               offsetof(TweakSync, rootComp) == 0x458 && offsetof(TweakSync, exitId) == 0x5c0 && offsetof(TweakSync, offset) == 0x53c && offsetof(TweakSync, approach) == 0x548 &&
@@ -156,7 +200,14 @@ struct Engine {
   virtual void DeliverDamage() = 0;                     // 0x10b7ff0([cache+0x178]), flags bit 5
   virtual void SetPhase(TweakSync& s, uint8_t phase) = 0;  // 0x3676910(+0x560, phase)
   // Begin.
-  virtual void BaseBegin() = 0;                         // HeroStateMeleeBase::vf27 0x1247e20
+  // HeroStateMeleeBase::vf27 0x1247e20 (MeleeBaseBegin) callees.
+  // The melee manager's move start 0x10b87a0([cache+0x178], move, flags): true when it started the attack.
+  virtual bool MeleeStart(uint32_t move, uint32_t flags) = 0;
+  virtual void DodgeStart(uint32_t target, const Vec3& heading) = 0;  // HeroDodgeManager_Start 0x1088d40(.., 0xd, .., 1)
+  // 0x2afa310(&location, &out): the location's world position (MSM2 reads its output without the return value).
+  virtual Vec3 LocationPos(const TargetLocation& l) = 0;
+  virtual void SetTargetDistance(float d) = 0;          // [cache+0x1f0] +0x108
+  virtual void CombatTarget() = 0;                      // 0xf272a0([cache+0x1a8], target actor, 0x10000, -1, -1, 4)
   virtual uint32_t AnimTag(uint32_t name) = 0;          // 0x28f3ac0(anim +0x158, name)
   virtual float WindupDamp() = 0;                       // f32 .data 0x99e8044 (0.2 in the image)
   // The hero's MeleeSwingPointHunter (ClassInfo 0xb1f40b0): 0xf3d8f0(hunter, handle, -1, -1) /
@@ -254,6 +305,11 @@ void WarpSetup(TweakSync& s, Engine& e);
 // point), f598 15, f5a0 10; vel.y = 0, accel = |speed - targetSpeed| / startTime; phase 0.
 void WindupSetup(TweakSync& s, Engine& e);
 
+// HeroStateMeleeBase::vf27 0x1247e20: the melee manager's move start (flags: +0x456 bit 1 doubled), with +0x454 bit 2
+// the dodge start toward the heading, with bit 3 the target distance (0 without a target) into the WAM user, and
+// with a target the combat target 0xf272a0.
+void MeleeBaseBegin(TweakSync& s, Engine& e);
+
 // vf27 0x1257030, the kick start: the melee base start, target by mode (0: root locator; 1/2: hero + heading at
 // the root's remaining XZ distance times scale, y + the root's remaining height), WarpSetup when startTime <= 0
 // else WindupSetup, and with hunter == 1 the hunter aims at the target object or at start.
@@ -282,5 +338,169 @@ void Exit(TweakSync& s, Engine& e);
 // (hunter 2, hunter reset), else webPoint = start + (0, 50, 0) with the hunter aimed at start when there is no target
 // object; set as every manager point.
 void WebPoint(TweakSync& s, Engine& e);
+
+// ---- the kick's start from its move: the state's reset vf10 0x1256200 and OnEnter vf11 0x1256340 ----------------
+
+// The move's anim (move +0x98).
+struct MoveAnim {
+  uint32_t animClass;   // +0x14 the hero graph class (state +0x150)
+  uint32_t f24;         // +0x24 the root component descriptor's anim
+};
+// The move's WAM action def (move +0x90).
+struct MoveAction {
+  uint32_t f34;         // +0x34 0x16ed1a0's argument on the root component
+  float approachTime;   // +0x198 > 0: vf24 compares the target distance and the mover's prediction
+  uint8_t synced;       // +0x1f2
+};
+// The action's HeroStateType ([move+0x90] +0x258) when it IsA 0x86a46881 (HeroStateMeleeBase's config).
+struct MeleeStateType {
+  uint8_t f28;          // +0x28 +0x454 bit 5
+  uint8_t f29;          // +0x29 +0x454 bit 1
+  uint8_t f2a;          // +0x2a +0x454 bit 4
+  uint8_t pad2b[2];
+  uint8_t f2d;          // +0x2d +0x454 bit 0
+  uint8_t f2e;          // +0x2e +0x455 bit 5
+  uint8_t pad2f;
+  float rateCap;        // +0x30 +0x44c
+  int32_t lockMode;     // +0x34 vf23's target lock mode
+};
+// The HeroStateType when it IsA WAMHeroStateType_TweakSync 0x9643ec51 (bands: Engine::RateBands).
+struct TweakSyncType {
+  float distance;       // +0xa0 > 0: mode 2 travels this far (scale = distance / the clip's root XZ length)
+  uint8_t airEnd;       // +0xa4 f56c 2 -> 4 (the warp ends into the air clip)
+};
+
+// The root component (class 0xb87e080) vf25's tail 0x1259530 adds: the descriptor fields it sets.
+struct RootCompDesc {
+  uint32_t animClass;   // +0x08 move anim +0x14
+  uint32_t f2c;         // +0x2c 1
+  uint8_t hasTarget;    // +0x30
+  uint32_t f20, f24;    // +0x20 3, +0x24 5
+  uint32_t f48;         // +0x48 1 for a synced action, else 3
+  uint32_t target;      // 0x369cf80's target handle (+0x13c)
+  uint32_t anim;        // its anim (move anim +0x24)
+  uint32_t subLocation; // its sub-location (+0x158)
+};
+
+// .data words OnEnter reads.
+struct EnterGlobals {
+  float moverF5c8[3];   // 0x99e8000 / 0x99e8004 / 0x99e8008 (deg; Mover_SetF5c8 gets it in radians)
+  float predictTime;    // 0x99e8038 vf24's mover prediction time
+  float predictReach;   // 0x99e803c above it the windup keeps its tag
+  float predictClose;   // 0x99e8040 at most it: tag 0xbe49abbe
+  Mat4 localFrame;      // 0xa019980: the target location's local frame (0x2afae80)
+};
+
+struct EnterEngine : Engine {
+  // vf10.
+  virtual void InitProcessor() = 0;                     // HeroState_InitProcessor 0x119deb0
+  // [[this+0x10]]: the hero entity, false without; its row 2 (+0x20) and scale (+0x78).
+  virtual bool HeroEntity(Vec3* row2, float* scale) = 0;
+  virtual uint32_t ClockId() = 0;                       // *0x29ba730(this)
+  virtual Vec3 ActorPosition() = 0;                     // 0x378800([this+0x10])
+  // vf11.
+  virtual const state::WamMove& Move() = 0;             // 0xfbe2c0(+0x140)
+  virtual const MoveAnim& Anim() = 0;                   // move +0x98
+  virtual const MoveAction& Action() = 0;               // move +0x90
+  virtual const MeleeStateType* StateType() = 0;        // null when the HeroStateType is not 0x86a46881
+  virtual const TweakSyncType* TweakType() = 0;         // null when it is not 0x9643ec51
+  // *0x28a8970(+0x13c), the target's entity: false without; *id its handle (+0x64).
+  virtual bool TargetEntity(uint32_t* id) = 0;
+  virtual void LocationJoint(TargetLocation& l, uint32_t sub) = 0;  // 0x2afa600(&l, entity, sub, .., ..)
+  // 0x29b9ef0(this, {handler, 0, 0, [type], 0, flags}): an anim event handler of the state.
+  virtual void AddEventHandler(uint32_t handler, uint32_t type, uint32_t flags) = 0;
+  virtual void CushionerEnsure() = 0;                   // 0xafa480([this+0x10])
+  // vf21.
+  virtual bool PrevStateIs() = 0;  // 0x3674330(+0x48, 0) non-null and ClassInfo_IsA(it, 0xb23f8f0)
+  virtual uint32_t TargetKey() = 0;  // the target actor's (+0x8 & 0x7ff) << 20 | (+0xc & 0xfffff)
+  virtual void TargetNotify(uint32_t key, uint32_t code, uint32_t clockId) = 0;  // 0xbe0df0
+  virtual void TargetMeleeStart(uint32_t self, uint32_t move) = 0;  // 0xfc2650(target actor, &{self, move})
+  virtual void ArmDodgeToWall() = 0;    // [cache+0x258] +0x14ec0..+0x14ee4 defaults, +0x1503e = 1
+  virtual void VerticalAcquire(uint32_t move, uint32_t self) = 0;  // 0x10536a0([cache+0x228], move, self)
+  virtual void EnterNotify(uint32_t id) = 0;            // [cache+0xa8] vf10(id)
+  // vf22.
+  virtual void MoverSetF5c8(float a, float b, float c) = 0;  // Mover_SetF5c8 0x3514e50
+  virtual void SetMoverFlags(uint32_t bits) = 0;        // MoverStandard +0x77c |= bits
+  virtual void MeleeConfig() = 0;  // 0x10bb290([cache+0xf0], 0x107c610([cache+0x80], 4))
+  virtual void MeleeActive() = 0;  // [cache+0xf0] +0xf30 = 1
+  // vf23.
+  virtual void TargetLock(uint32_t target, bool synced) = 0;  // 0x351fa10 / 0x351f9a0(actor, 0x28a8970(&target))
+  virtual void ActorFlags(uint32_t bits) = 0;           // 0x35206b0(actor, bits)
+  virtual void ActorRange(float v) = 0;                 // 0x3520520(actor, v)
+  // vf24.
+  virtual void AnimEnter() = 0;  // anim +0x74 = (+0x74 & ~0x100) | 4, then 0x28cb150(anim, 0)
+  virtual void UserRequest(uint32_t hash) = 0;          // 0xfbb0a0([cache+0x1f0], hash)
+  // 0xfbb590([cache+0x1f0], target actor, &heading, move, noStance).
+  virtual void UserTarget(const Vec3& heading, uint32_t move, bool noStance) = 0;
+  virtual float MeleePredict(float t, Vec3* p) = 0;     // the melee component [cache+0xf0] vf27(&p, t, 1, 0)
+  virtual void SetAnimTag(uint32_t name, uint32_t v) = 0;  // 0x28ce990(anim, name, v)
+  virtual void SetAnimFloat(uint32_t name, float v) = 0;   // 0x28cebc0(anim, name, v)
+  // vf25.
+  // AnimGraph_Request 0x28c7080(anim, &res, class, 0, f450, 0): res; res <= 0 is reported (0x3c6900).
+  virtual int32_t AnimRequest(uint32_t cls, float f450) = 0;
+  virtual void AnimRequestFailed(int32_t res) = 0;      // 0x3c6900 "Failed to play hero melee driver %s, error '%s'"
+  virtual void AnimRateCap(float v) = 0;                // 0x28ce660(anim, v, 0)
+  virtual Vec3 ClipRootTotal() = 0;                     // 0x28cbcf0(anim, &out): out +0x14 (x, y, z)
+  virtual void RootCompRemove() = 0;  // the hero's component 0xb87e080 exists: 0x29ba570(it, 0)
+  virtual uint32_t RootCompAdd(const RootCompDesc& d) = 0;  // 0x28a42c0(actor, 0xb87e080, &desc): its +0x1c
+  virtual void RootCompAction(uint32_t v) = 0;          // 0x16ed1a0(comp, v)
+  virtual void UserRootComp() = 0;                      // 0xfb9900([cache+0x1f0], comp, 0, 0)
+  virtual void RootCompClock(uint32_t clockId) = 0;     // 0x369cc80(comp, clockId)
+  // vf29: Handle_Get(anim +0x70), EntityRegistry_Lookup 0xba9da60, EntityConfig_Begin 0x3256630(cfg, actor, clip,
+  // 0, 1e30): the clip's config ConfigFloat reads.
+  virtual void ConfigBegin() = 0;
+  // vf26.
+  // 0x1456490(actor, &w, clip, &cfg) with the clip of Handle_Get(anim +0x70), EntityRegistry_Lookup 0xba9da60
+  // (state::TransitionWindowFill over the clip's events).
+  virtual void FillWindow(state::TransitionWindow& w) = 0;
+  virtual float ConfigFloat(uint32_t key) = 0;          // EntityConfig_Float 0x3256e90 of vf29's config
+  virtual void RootCompWindow(float* start, float* end) = 0;  // root component +0x94 / +0x98
+  // The clip (as FillWindow) exists: *p = 0x28da300(clip, &out, entity, t, 0xbc899af4, 0x2af4760()) +0x30.
+  virtual bool ClipOffset(float t, Vec3* p) = 0;
+  // vf28.
+  virtual void TargetHold(float t) = 0;  // 0x1248fc0(actor, target actor, t, &+0x160)
+};
+
+// 0x1456130(probe, 1): the trajectory probe at +0x188 reset (all of it).
+void ProbeReset(TweakSync& s);
+
+// vf10 0x1256200, before each OnEnter: the base reset 0x1247060 (InitProcessor, window 1e30, heading = the entity's
+// row 2 / scale, base fields, probe reset), then the clock source, probe reset, dir / web point / offset zero, start
+// = target = the actor position, rates 1, scale 1, flags, locator (0, 0, 0.5), hunter and mode 0, f56c 2.
+void Reset(TweakSync& s, EnterEngine& e);
+
+// 0x2afae80(&l, entity, M, 0): the location on the target entity with the local frame M.
+void LocationInit(TargetLocation& l, bool entity, uint32_t id, const Mat4& m);
+
+// vf11 0x1256340: HeroStateMeleeBase::vf11 0x1247170 (State_OnEnter; move, f154, sub-location, stance from d; the
+// move's targets; the heading from d +0x23 above 0.01, else the entity's row 2; the target location; vf21 0x12565b0;
+// five event handlers), the CeilingCushioner, two event handlers, then vf29 0x1248060: vf22 0x1256940, vf23
+// 0x12569d0, vf24 0x1256a20, vf25 0x1256dc0, vf26 0x1256f30, vf27 Begin, vf28 0x1247ff0.
+void Enter(TweakSync& s, const state::MeleeData& d, const EnterGlobals& g, EnterEngine& e);
+
+// The hero's TargetSpaceChecker (ClassInfo 0xae97840) entry of a target (0x150 bytes at checker +0x48 + i 0x150).
+struct TargetSpaceSlot {
+  uint32_t handle;      // +0x00 the target's handle
+  uint8_t pad04[0x14 - 0x04];
+  float step;           // +0x14 the angle between directions (rad)
+  Vec3 base;            // +0x18 direction 0 (direction i: base turned about Y by i * step)
+  uint8_t pad24[0x26 - 0x24];
+  uint8_t flags;        // +0x26 bit 0 used
+  uint8_t pad27[0xf8 - 0x27];
+  float free[21];       // +0xf8 the free distance along each direction
+  uint8_t valid;        // +0x14c
+  uint8_t pad14d[0x150 - 0x14d];
+};
+static_assert(sizeof(TargetSpaceSlot) == 0x150 && offsetof(TargetSpaceSlot, free) == 0xf8 &&
+              offsetof(TargetSpaceSlot, valid) == 0x14c);
+
+// 0xb58280(checker, handle, -1): the used slot of the handle (the first of 16), null when that slot is not valid.
+const TargetSpaceSlot* TargetSpaceFind(const TargetSpaceSlot (&slots)[16], uint32_t handle);
+
+// 0xb580b0(checker, &dir, slot, reach, minDot) with the slot's target resolved (0x28a8970) at tpos: of the 21
+// directions with a free distance above reach whose XZ dot with the direction from the target to the hero is at
+// least minDot, the one with the largest dot.
+bool TargetSpaceQuery(const TargetSpaceSlot& slot, bool resolved, const Vec3& hero, const Vec3& tpos, float reach,
+                      float minDot, Vec3* dir);
 
 }  // namespace msm2::swingkick

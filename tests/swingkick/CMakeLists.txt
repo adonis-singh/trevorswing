@@ -14,7 +14,7 @@ difftest(swingkick_replay replay_test.cpp)
 # live-driven dev/swingkick-3/4 (tests/swingkick/sessions.txt) and the test set (testset/swing_kick; the Miles
 # TweakSync moves in testset/air_tricks are counted, not hosted).
 set(SK_MSM2HOST ${CMAKE_SOURCE_DIR}/gta/plugin/src/msm2host)
-add_executable(swingkick_host host_test.cpp ${SK_MSM2HOST}/swingkick.cpp)
+add_executable(swingkick_host host_test.cpp ${SK_MSM2HOST}/swingkick.cpp ${SK_MSM2HOST}/wam.cpp)
 target_include_directories(swingkick_host PRIVATE ${SK_MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
 target_link_libraries(swingkick_host PRIVATE msm2port tsrec)
 add_test(NAME swingkick_host COMMAND swingkick_host ${TS_RECORDINGS_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/sessions.txt

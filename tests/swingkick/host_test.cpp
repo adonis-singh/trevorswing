@@ -173,7 +173,7 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   ts::Checker chk{"swingkick_host"};
   std::set<std::string> keep(std::begin(kKeep), std::end(kKeep));
-  uint64_t kicks = 0, steps = 0, exits = 0, full = 0, aligns = 0, totalOthers = 0;
+  uint64_t kicks = 0, steps = 0, exits = 0, full = 0, aligns = 0, totalOthers = 0, damages = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir, keep);
     if (!rec.hook_by_name("sk_sweephit")) {
@@ -259,6 +259,8 @@ int main(int argc, char** argv) {
       for (const ts::Call* s : zt::inner_all(rec, sweepCalls, c)) world.q.push_back(&sweeps.at(s));
       msm2host::KickFrame f{};
       f.web = &web;
+      f.deliverDamage = [&] { damages++; };
+      f.endMove = [] {};
       const auto clock = c.pre_dump("clock");
       f.now = ts::at<double>(clock, 0);
       if (o.kind != 2) {
@@ -281,9 +283,8 @@ int main(int argc, char** argv) {
           f.stick = zt::vec(in->pre_dump("td"), 0x23);
           f.stickMag = 1.0f;
         }
-        host.begin(f, world);
+        host.beginRecorded(f, world, c.post_dump("this"));  // the OnEnter: swingkick_replay
         warped = host.state().phase != 0;
-        eq_state(chk, host.state(), c.post_dump("this"), c.frame, true, warped);
         kicks++;
       } else if (o.kind == 1) {
         f.dt = ts::at<float>(c.pre_dump("stk"), 0x28);
@@ -317,9 +318,10 @@ int main(int argc, char** argv) {
     totalOthers += others;
   }
   std::printf("swingkick_host: %llu kicks, %llu steps (%llu at the end of phase 1), %llu exits (%llu full length); "
-              "%llu other TweakSync moves not hosted\n",
+              "%llu other TweakSync moves not hosted; %llu damage deliveries\n",
               (unsigned long long)kicks, (unsigned long long)steps, (unsigned long long)aligns,
-              (unsigned long long)exits, (unsigned long long)full, (unsigned long long)totalOthers);
+              (unsigned long long)exits, (unsigned long long)full, (unsigned long long)totalOthers,
+              (unsigned long long)damages);
   for (auto& [g, e] : g_err)
     std::printf("  %-7s %llu floats, %llu bit-exact, max |error| %.3g\n", g.c_str(), (unsigned long long)e.n,
                 (unsigned long long)e.exact, e.max);

@@ -53,7 +53,7 @@ void patch_site(uint64_t site, void* target, uint8_t op) {
   static uint8_t* page = nullptr;
   static int used = 0;
   if (!page) {
-    page = (uint8_t*)mmap((void*)(g_exe.base - 0x10000), 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC,
+    page = (uint8_t*)mmap((void*)(g_exe.base - 0x10000), 0x2000, PROT_READ | PROT_WRITE | PROT_EXEC,
                           MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     if (page != (uint8_t*)(g_exe.base - 0x10000)) {
       std::perror("trampoline mmap");
@@ -183,6 +183,26 @@ struct Case {
   uint8_t rootC8c;
   float moverVy;
   uint8_t targFlag;
+  // Melee base begin 0x1247e20.
+  bool meleeStarted;
+  Vec3 locPos;
+  // Reset / Enter / target space / location.
+  bool isTweak, isBase, prevExists, prevIsA, heroEntity, targetEntity, rootExists, clipExists, synced, tsResolved;
+  uint32_t tid, rootHandle, kind, fd0, animClass, animF24, actionF34, slotHandle;
+  int32_t reqRes, count;
+  uint32_t targets[2];
+  uint16_t key8;
+  uint32_t keyC;
+  float heroScale, approachTime, predictT, cfg[5], rootWin[2], reach, minDot;
+  Vec3 actorPos, clipTotal, predictP, clipOff;
+  uint8_t asset[0x100];
+  state::TransitionWindow window;
+  state::MeleeData d;
+  float globals[6];
+  Mat4 localFrame;
+  alignas(16) TargetSpaceSlot slots[16];
+  uint8_t loc[0x28];
+  bool locEntity;
 };
 Case g_case;
 
@@ -190,13 +210,21 @@ enum {
   kElapsed, kRate, kRoot, kAnimTime, kSample, kSweepHit, kIssue, kAnimRoot, kLocator, kTraj, kTurn, kCushion,
   kInitWarp, kDamage, kSetPhase, kKickLoc, kSpace, kBaseBegin, kHuntTarget, kHuntPoint, kMeleeEnd, kMeleeFlag,
   kStateExit, kMeleeVel, kVRelease, kAnimReq, kBaseExit, kAnimReset, kCushRel, kChannel, kAttackEnd, kHuntReset,
-  kNotify, kVReset, kRootRel
+  kNotify, kVReset, kRootRel, kMeleeStart, kDodge, kLocPos, kCombat, kInitProc, kLocJoint, kEvent, kCushEnsure,
+  kNotifyTgt, kTgtMelee, kVAcquire, kEnterNotify, kMoverF5c8, kMeleeCfg, kResolve, kLock, kActorFlags, kActorRange,
+  kUserTarget, kPredict, kSetTag, kSetFloat, kAnimRequest, kReqFail, kRateCap, kClipTotal, kRootRemove, kDescSet,
+  kRootAdd, kRootAction, kUserRoot, kRootClock, kCfgBegin, kFillWindow, kCfgFloat, kClipOffset, kHold
 };
 const char* kNames[] = {"Elapsed", "Rate",       "Root",   "AnimTime", "Sample",   "SweepHit", "Issue",   "AnimRoot",
                         "Locator", "Trajectory", "Turn",   "Cushion",  "InitWarp", "Damage",   "SetPhase",
                         "KickLoc", "Space",   "BaseBegin", "HuntTarget", "HuntPoint", "MeleeEnd", "MeleeFlag",
                         "StateExit", "MeleeVel", "VRelease", "AnimReq", "BaseExit", "AnimReset", "CushRel",
-                        "Channel", "AttackEnd", "HuntReset", "Notify", "VReset", "RootRel"};
+                        "Channel", "AttackEnd", "HuntReset", "Notify", "VReset", "RootRel", "MeleeStart", "Dodge", "LocPos",
+                        "Combat", "InitProc", "LocJoint", "Event", "CushEnsure", "NotifyTgt", "TgtMelee", "VAcquire",
+                        "EnterNotify", "MoverF5c8", "MeleeCfg", "Resolve", "Lock", "ActorFlags", "ActorRange",
+                        "UserTarget", "Predict", "SetTag", "SetFloat", "AnimRequest", "ReqFail", "RateCap", "ClipTotal",
+                        "RootRemove", "DescSet", "RootAdd", "RootAction", "UserRoot", "RootClock", "CfgBegin",
+                        "FillWindow", "CfgFloat", "ClipOffset", "Hold"};
 
 struct Call {
   int kind;
@@ -242,9 +270,11 @@ alignas(16) uint8_t g_mover[0x800];
 alignas(16) uint8_t g_rateWin[0x200], g_cushion[0x10], g_object[0x10], g_vert[0x10];
 alignas(16) uint8_t g_entity[0x80];
 alignas(16) void* g_actor[0x20];  // [0] entity, +0x88 component count
-uint8_t g_anim[0x10];
+alignas(16) uint8_t g_anim[0x200];
 alignas(16) uint8_t g_rootComp[0x1000];
-alignas(16) uint8_t g_melee[0x10], g_graph[0x10], g_chan[0x10], g_notify[0x10];
+alignas(16) uint8_t g_melee[0x1000], g_graph[0x200], g_chan[0x10], g_notify[0x10];
+alignas(16) uint8_t g_moveAnim[0x40], g_tentity[0x80], g_prevState[0x10], g_oldRoot[0x10], g_dodge[0x10], g_combat[0x10],
+    g_cfgSrc[0x10], g_checker[0x48 + 16 * 0x150];
 alignas(16) uint8_t g_targeting[0x15040];
 void* g_notifyVt[16];
 void* g_meleeVt[32];
@@ -336,6 +366,7 @@ MSABI void* o_findcomp(void* list, const void* info) {
   if (info == (const void*)RVA(0xae90720)) return g_case.cushion ? g_cushion : nullptr;
   if (info == (const void*)RVA(0xae97840)) return g_case.tsc ? g_tsc : nullptr;
   if (info == (const void*)RVA(0xb1f40b0)) return g_hunter;
+  if (info == (const void*)RVA(0xb87e080)) return g_case.rootExists ? g_oldRoot : nullptr;
   std::abort();
 }
 MSABI float o_animrate(void* a, uint64_t) {
@@ -347,10 +378,6 @@ MSABI bool o_vertical(void* c, float* dy) {
   *dy = 0.0f;
   if (g_case.vertHas) *dy = g_case.vertDy;
   return g_case.vertHas;
-}
-MSABI void o_basebegin(void* t) {
-  if (t != g_this) std::abort();
-  g_olog.add(kBaseBegin);
 }
 MSABI uint32_t o_animtag(void* p, uint32_t name) {
   if (p != g_anim + 0x158 || name != 0x7e41973b) std::abort();
@@ -405,8 +432,10 @@ MSABI void* o_move(const uint32_t* h) {
   return g_move;
 }
 MSABI bool o_isa(void* a, uint32_t hash) {
-  if (a != g_asset || hash != 0x9643ec51) std::abort();
-  return true;
+  if (a != g_asset) std::abort();
+  if (hash == 0x9643ec51) return g_case.isTweak;
+  if (hash == 0x86a46881) return g_case.isBase;
+  std::abort();
 }
 MSABI const RateBand* o_bands(void* p) {
   if (p != g_asset + 0xa8) std::abort();
@@ -531,6 +560,219 @@ MSABI void o_traj(void** actor, uint8_t* probe, const Vec3* from, const Vec3* ve
   std::memcpy(g_this + 0x3d4, &g_case.probePos, 12);
 }
 
+// ---- OnEnter / reset / melee base begin / target space stubs ------------------------------------------------
+MSABI bool o_meleestart(void* m, uint32_t move, uint32_t flags) {
+  if (m != g_dmg) std::abort();
+  g_olog.add(kMeleeStart, W(move, flags));
+  return g_case.meleeStarted;
+}
+MSABI void o_dodge(void* dm, uint32_t kind, uint32_t target, const Vec3* heading, uint8_t one) {
+  if (dm != g_dodge || kind != 0xd || one != 1) std::abort();
+  g_olog.add(kDodge, W(target, *heading));
+}
+MSABI bool o_locpos(void* loc, Vec3* out) {
+  if (loc != g_this + 0x160) std::abort();
+  g_olog.add(kLocPos);
+  *out = g_case.locPos;
+  return true;
+}
+MSABI void o_combat(void* c, void* actor, uint32_t a, float b, float d, uint32_t e) {
+  if (c != g_combat || actor != g_object || a != 0x10000 || b != -1.0f || d != -1.0f || e != 4) std::abort();
+  g_olog.add(kCombat);
+}
+MSABI void o_initproc(void* t) {
+  if (t != g_this) std::abort();
+  g_olog.add(kInitProc);
+}
+MSABI const Vec3* o_actorpos(void* a) {
+  if (a != g_actor) std::abort();
+  return &g_case.actorPos;
+}
+MSABI bool o_locjoint(uint8_t* loc, void* ent, uint32_t sub, void*, void*) {
+  if (loc != g_this + 0x160 || ent != (g_case.targetEntity ? (void*)g_tentity : nullptr)) std::abort();
+  g_olog.add(kLocJoint, W(sub));
+  loc[0x20] = 0x51;
+  return true;
+}
+MSABI void o_event(void* t, const uint8_t* spec) {
+  if (t != g_this) std::abort();
+  uint64_t h, type;
+  uint32_t flags;
+  std::memcpy(&h, spec, 8);
+  std::memcpy(&type, spec + 0x18, 8);
+  std::memcpy(&flags, spec + 0x28, 4);
+  g_olog.add(kEvent, W(uint32_t(h - g_exe.base), uint32_t(type), uint32_t(type >> 32), flags));
+}
+MSABI void* o_cushensure(void* a) {
+  if (a != g_actor) std::abort();
+  g_olog.add(kCushEnsure);
+  return nullptr;
+}
+MSABI void* o_prevstate(void*, uint64_t) { return g_case.prevExists ? g_prevState : nullptr; }
+MSABI bool o_classisa(void* o, const void* cls) {
+  if (o != g_prevState || cls != (const void*)RVA(0xb23f8f0)) std::abort();
+  return g_case.prevIsA;
+}
+MSABI void o_notifytgt(uint32_t key, uint32_t code, uint32_t clock) { g_olog.add(kNotifyTgt, W(key, code, clock)); }
+MSABI void o_tgtmelee(void* actor, const uint32_t* pair) {
+  if (actor != g_object) std::abort();
+  g_olog.add(kTgtMelee, W(pair[0], pair[1]));
+}
+MSABI void o_vacquire(void* v, uint32_t move, uint32_t self) {
+  if (v != g_vert) std::abort();
+  g_olog.add(kVAcquire, W(move, self));
+}
+MSABI void o_enternotify(void* n, uint32_t id) {
+  if (n != g_notify) std::abort();
+  g_olog.add(kEnterNotify, W(id));
+}
+MSABI void o_moverf5c8(void* m, float a, float b, float c) {
+  if (m != g_mover) std::abort();
+  g_olog.add(kMoverF5c8, W(fb(a), fb(b), fb(c)));
+}
+MSABI void* o_cfg4(void* c, uint32_t k) {
+  if (c != g_cfgSrc || k != 4) std::abort();
+  return (void*)0x55;
+}
+MSABI void o_meleecfg(void* m, void* x) {
+  if (m != g_melee || x != (void*)0x55) std::abort();
+  g_olog.add(kMeleeCfg);
+}
+MSABI void* o_tgtresolve(const uint32_t* h) {
+  g_olog.add(kResolve, W(*h));
+  return g_object;
+}
+MSABI void o_lockS(void* a, void* t) {
+  if (a != g_actor || t != g_object) std::abort();
+  g_olog.add(kLock, W(1u));
+}
+MSABI void o_lockU(void* a, void* t) {
+  if (a != g_actor || t != g_object) std::abort();
+  g_olog.add(kLock, W(0u));
+}
+MSABI void o_actorflags(void* a, uint32_t bits) {
+  if (a != g_actor) std::abort();
+  g_olog.add(kActorFlags, W(bits));
+}
+MSABI void o_actorrange(void* a, float v) {
+  if (a != g_actor) std::abort();
+  g_olog.add(kActorRange, W(fb(v)));
+}
+MSABI void o_usertarget(void* u, void* actor, const Vec3* heading, uint32_t move, uint8_t noStance) {
+  if (u != g_graph || heading != (const void*)(g_this + 0x144)) std::abort();
+  g_olog.add(kUserTarget, W(*heading, move, uint32_t(noStance), uint32_t(actor == g_object)));
+}
+MSABI float o_meleepredict(void* m, Vec3* out, float t, uint8_t one, uint8_t zero) {
+  if (m != g_melee || one != 1 || zero != 0) std::abort();
+  g_olog.add(kPredict, W(fb(t)));
+  *out = g_case.predictP;
+  return g_case.predictT;
+}
+MSABI void o_settag(void* a, uint32_t name, uint32_t v) {
+  if (a != g_anim) std::abort();
+  g_olog.add(kSetTag, W(name, v));
+}
+MSABI void o_setfloat(void* a, uint32_t name, float v) {
+  if (a != g_anim) std::abort();
+  g_olog.add(kSetFloat, W(name, fb(v)));
+}
+MSABI void o_animrequest(void* a, int32_t* res, uint32_t cls, uint64_t r9, float f450, uint64_t z) {
+  if (a != g_anim || r9 || z) std::abort();
+  g_olog.add(kAnimRequest, W(cls, fb(f450)));
+  *res = g_case.reqRes;
+}
+MSABI const char* o_name(void*) { return "move"; }
+MSABI const char* o_errstr(void*) { return "error"; }
+MSABI void o_report(...) { g_olog.add(kReqFail); }
+MSABI void o_ratecap(void* a, float v, uint64_t) {
+  if (a != g_anim) std::abort();
+  g_olog.add(kRateCap, W(fb(v)));
+}
+MSABI void o_cliptotal(void* a, uint8_t* out) {
+  if (a != g_anim) std::abort();
+  g_olog.add(kClipTotal);
+  std::memset(out, 0, 0x40);
+  std::memcpy(out + 0x14, &g_case.clipTotal, 12);
+}
+MSABI void o_rootremove(void* c, uint64_t z) {
+  if (c != g_oldRoot || z) std::abort();
+  g_olog.add(kRootRemove);
+}
+MSABI void o_descinit(uint8_t* d) { std::memset(d, 0, 0x58); }
+MSABI void o_descnoop(void*) {}
+MSABI void o_descset(uint8_t*, uint32_t target, uint32_t anim, uint32_t sub) {
+  g_olog.add(kDescSet, W(target, anim, sub));
+}
+MSABI void* o_rootadd(void* actor, const void* cls, const uint8_t* d) {
+  if (actor != g_actor || cls != (const void*)RVA(0xb87e080)) std::abort();
+  uint32_t w[6];
+  std::memcpy(&w[0], d + 0x08, 4);
+  std::memcpy(&w[1], d + 0x2c, 4);
+  w[2] = d[0x30];
+  std::memcpy(&w[3], d + 0x20, 4);
+  std::memcpy(&w[4], d + 0x24, 4);
+  std::memcpy(&w[5], d + 0x48, 4);
+  g_olog.add(kRootAdd, W(w));
+  std::memcpy(g_rootComp + 0x1c, &g_case.rootHandle, 4);
+  return g_rootComp;
+}
+MSABI void o_rootaction(void* c, uint32_t v) {
+  if (c != g_rootComp) std::abort();
+  g_olog.add(kRootAction, W(v));
+}
+MSABI void o_userroot(void* u, void* c, uint64_t a, uint64_t b) {
+  if (u != g_graph || c != g_rootComp || a || b) std::abort();
+  g_olog.add(kUserRoot);
+}
+MSABI void o_rootclock(void* c, uint32_t id) {
+  if (c != g_rootComp) std::abort();
+  g_olog.add(kRootClock, W(id));
+}
+MSABI uint64_t o_zero() { return 0; }
+MSABI void* o_entlookupE(void*, uint32_t id) {
+  if (id != 0x77) std::abort();
+  return g_case.clipExists ? g_animEnt : nullptr;
+}
+MSABI void o_clipoffset(void* clip, uint8_t* out, void*, float t, uint32_t key, uint64_t) {
+  if (clip != g_animEnt) std::abort();
+  g_olog.add(kClipOffset, W(fb(t), key));
+  std::memset(out, 0, 0x40);
+  std::memcpy(out + 0x30, &g_case.clipOff, 12);
+}
+float cfg_value(uint32_t key) {
+  const uint32_t keys[5] = {0x5c8c0ec0, 0x949cd751, 0x581166e2, 0x85074850, 0x6552220d};
+  for (int i = 0; i < 5; ++i)
+    if (keys[i] == key) return g_case.cfg[i];
+  std::abort();
+}
+MSABI float o_cfgfloat(void*, uint32_t key) {
+  g_olog.add(kCfgFloat, W(key));
+  return cfg_value(key);
+}
+MSABI void o_cfgbegin(void*, void* actor, void* clip, uint64_t, float) {
+  if (actor != g_actor || clip != (g_case.clipExists ? (void*)g_animEnt : nullptr)) std::abort();
+  g_olog.add(kCfgBegin);
+}
+MSABI bool o_fillwindow(void* actor, state::TransitionWindow* w, void* clip, void*) {
+  if (actor != g_actor || (uint8_t*)w != g_this + 0x100 || clip != (g_case.clipExists ? (void*)g_animEnt : nullptr))
+    std::abort();
+  g_olog.add(kFillWindow);
+  *w = g_case.window;
+  return true;
+}
+MSABI void o_hold(void* actor, void* tactor, float t, void* loc) {
+  if (actor != g_actor || loc != g_this + 0x160) std::abort();
+  g_olog.add(kHold, W(fb(t), uint32_t(tactor == g_object)));
+}
+MSABI void* o_tsresolve(const uint32_t* h) {
+  if ((const uint8_t*)h < g_checker || (const uint8_t*)h >= g_checker + sizeof g_checker) std::abort();
+  return g_case.tsResolved ? g_object : nullptr;
+}
+MSABI const Vec3* o_tsheropos(void* c) {
+  if (c != g_checker) std::abort();
+  return &g_case.hp;
+}
+
 void install() {
   // 0x1259840 target update
   patch_call(0x1259861, (void*)&o_handle);
@@ -555,7 +797,118 @@ void install() {
   patch_call(0x125ba36, (void*)&o_locator);
   patch_call(0x125bae0, (void*)&o_turn);
   // vf27 0x1257030 begin, 0x1258e10 windup setup
-  patch_call(0x1257049, (void*)&o_basebegin);
+  // 0x1247e20 melee base begin (vf27 calls it directly)
+  patch_call(0x1247e4c, (void*)&o_hastarget);
+  patch_call(0x1247e6c, (void*)&o_meleestart);
+  patch_call(0x1247ea4, (void*)&o_dodge);
+  patch_call(0x1247ef8, (void*)&o_locpos);
+  patch_call(0x1247f00, (void*)&o_heropos);
+  patch_call(0x1247fd4, (void*)&o_combat);
+  // vf10 0x1256200 reset with the base 0x1247060
+  patch_call(0x1247069, (void*)&o_initproc);
+  patch_call(0x125621a, (void*)&o_id);
+  patch_call(0x1256270, (void*)&o_actorpos);
+  // vf11 0x1256340 with the base 0x1247170
+  patch_call(0x125635e, (void*)&o_cushensure);
+  for (uint64_t s : {0x12563a8ull, 0x12563f0ull, 0x124738bull, 0x12473cfull, 0x1247417ull, 0x124745full, 0x12474a7ull})
+    patch_call(s, (void*)&o_event);
+  patch_call(0x12471bc, (void*)&o_move);
+  patch_call(0x12472f2, (void*)&o_hastarget);
+  patch_call(0x124731e, (void*)&o_locjoint);
+  // vf21 0x12565b0 with the base 0x1247760
+  patch_call(0x1247774, (void*)&o_move);
+  patch_call(0x1247853, (void*)&o_prevstate);
+  patch_call(0x1247863, (void*)&o_prevstate);
+  patch_call(0x1247872, (void*)&o_classisa);
+  patch_call(0x12565d8, (void*)&o_hastarget);
+  patch_call(0x12565f2, (void*)&o_heropos);
+  patch_call(0x12565fd, (void*)&o_objpos);
+  patch_call(0x1256699, (void*)&o_move);
+  patch_call(0x1256717, (void*)&o_id);
+  patch_call(0x1256726, (void*)&o_notifytgt);
+  patch_call(0x125674d, (void*)&o_tgtmelee);
+  patch_call(0x12567b1, (void*)&o_vacquire);
+  patch_call(0x1256890, (void*)&o_id);
+  patch_call(0x12568a3, (void*)&o_notifytgt);
+  // vf29 0x1248060
+  patch_call(0x12480ad, (void*)&o_handleget);
+  patch_call(0x12480bd, (void*)&o_entlookupE);
+  patch_call(0x12480e0, (void*)&o_cfgbegin);
+  // vf22 0x1256940 with the base 0x12478b0
+  patch_call(0x12478ee, (void*)&o_moverf5c8);
+  patch_call(0x125697f, (void*)&o_move);
+  patch_call(0x12569a6, (void*)&o_cfg4);
+  patch_call(0x12569b1, (void*)&o_meleecfg);
+  // vf23 0x12569d0 with the base 0x1247960
+  patch_call(0x1247982, (void*)&o_move);
+  patch_call(0x1247aaf, (void*)&o_tgtresolve);
+  patch_call(0x1247ac8, (void*)&o_tgtresolve);
+  patch_call(0x1247aba, (void*)&o_lockS);
+  patch_call(0x1247ad3, (void*)&o_lockU);
+  patch_call(0x1247af4, (void*)&o_actorflags);
+  patch_call(0x1247b01, (void*)&o_actorrange);
+  patch_call(0x12569f7, (void*)&o_actorflags);
+  patch_jmp(0x1256a0d, (void*)&o_actorrange);
+  // vf24 0x1256a20 with the base 0x1247b30
+  patch_call(0x1247b61, (void*)&o_animreset);
+  patch_call(0x1247b81, (void*)&o_animreq);
+  patch_call(0x1247b97, (void*)&o_hastarget);
+  patch_call(0x1247bb4, (void*)&o_usertarget);
+  patch_call(0x1256a65, (void*)&o_move);
+  patch_call(0x1256ad0, (void*)&o_hastarget);
+  patch_call(0x1256af3, (void*)&o_heropos);
+  patch_call(0x1256afe, (void*)&o_objpos);
+  patch_call(0x1256c58, (void*)&o_settag);
+  for (uint64_t s : {0x1256c76ull, 0x1256c8bull, 0x1256d4full}) patch_call(s, (void*)&o_setfloat);
+  patch_call(0x1256ca4, (void*)&o_hastarget);
+  patch_call(0x1256cb8, (void*)&o_heropos);
+  patch_call(0x1256cc3, (void*)&o_objpos);
+  patch_call(0x1256da9, (void*)&o_animreq);
+  // vf25 0x1256dc0 with the base 0x1247bd0 and the tail 0x1259530
+  patch_call(0x1247c0b, (void*)&o_setrate);
+  patch_call(0x1247c17, (void*)&o_move);
+  patch_call(0x1247c48, (void*)&o_animrequest);
+  patch_call(0x1247c67, (void*)&o_name);
+  patch_call(0x1247c78, (void*)&o_errstr);
+  patch_call(0x1247c96, (void*)&o_report);
+  patch_call(0x1247cc4, (void*)&o_ratecap);
+  patch_call(0x1256df6, (void*)&o_cliptotal);
+  patch_call(0x1256e02, (void*)&o_move);
+  patch_call(0x1256e4a, (void*)&o_hastarget);
+  patch_call(0x1259567, (void*)&o_findcomp);
+  patch_call(0x1259572, (void*)&o_findcomp);
+  patch_call(0x1259581, (void*)&o_rootremove);
+  patch_call(0x125958d, (void*)&o_move);
+  patch_call(0x125959c, (void*)&o_hastarget);
+  patch_call(0x12595a9, (void*)&o_descinit);
+  patch_call(0x12595c5, (void*)&o_descnoop);
+  patch_call(0x1259609, (void*)&o_descset);
+  patch_call(0x1259645, (void*)&o_rootadd);
+  patch_call(0x1259663, (void*)&o_rootaction);
+  patch_call(0x125967f, (void*)&o_userroot);
+  patch_call(0x125969c, (void*)&o_objpos);
+  patch_call(0x12596a6, (void*)&o_heropos);
+  patch_call(0x1259715, (void*)&o_id);
+  patch_call(0x125971f, (void*)&o_rootclock);
+  patch_call(0x125972f, (void*)&o_descnoop);
+  patch_call(0x1259739, (void*)&o_descnoop);
+  // vf26 0x1256f30 with the base 0x1247cd0
+  patch_call(0x1247cfd, (void*)&o_handleget);
+  patch_call(0x1247d0d, (void*)&o_entlookupE);
+  patch_call(0x1247d23, (void*)&o_fillwindow);
+  for (uint64_t s : {0x1247d30ull, 0x1247d4full, 0x1247d70ull, 0x1247d9full, 0x1247de7ull}) patch_call(s, (void*)&o_cfgfloat);
+  patch_call(0x1256f49, (void*)&o_rootcomp);
+  patch_call(0x1256f94, (void*)&o_handleget);
+  patch_call(0x1256fa7, (void*)&o_entlookupE);
+  patch_call(0x1256fd0, (void*)&o_zero);
+  patch_call(0x1256ff5, (void*)&o_clipoffset);
+  // vf28 0x1247ff0
+  patch_call(0x1248031, (void*)&o_hastarget);
+  patch_call(0x1248043, (void*)&o_hold);
+  // target space 0xb580b0
+  patch_call(0xb580ea, (void*)&o_tsresolve);
+  patch_call(0xb58121, (void*)&o_tsheropos);
+  patch_call(0xb58130, (void*)&o_objpos);
   patch_call(0x1257055, (void*)&o_rootcomp);
   patch_call(0x12570cd, (void*)&o_animtime);
   patch_call(0x12570e6, (void*)&o_animroot);
@@ -678,7 +1031,7 @@ void setup_original(const Case& c) {
 
 // ---- port side ----------------------------------------------------------------------------------------------
 
-struct PortEngine : Engine {
+struct PortEngine : EnterEngine {
   const Case& c;
   Log log;
   uint8_t win158, rootC8c;
@@ -732,7 +1085,136 @@ struct PortEngine : Engine {
   void ClearTargetingFlag() override { targFlag = 0; }
   void VerticalReset() override { log.add(kVReset); }
   void ReleaseRootComp(uint32_t h) override { log.add(kRootRel, W(h)); }
-  void BaseBegin() override { log.add(kBaseBegin); }
+  // Melee base begin.
+  float graph108 = 0.0f;
+  bool MeleeStart(uint32_t move, uint32_t flags) override {
+    log.add(kMeleeStart, W(move, flags));
+    return c.meleeStarted;
+  }
+  void DodgeStart(uint32_t target, const Vec3& heading) override { log.add(kDodge, W(target, heading)); }
+  Vec3 LocationPos(const TargetLocation&) override {
+    log.add(kLocPos);
+    return c.locPos;
+  }
+  void SetTargetDistance(float d) override { graph108 = d; }
+  void CombatTarget() override { log.add(kCombat); }
+  // Reset / Enter.
+  state::WamMove move{};
+  MoveAnim anim{};
+  MoveAction action{};
+  uint32_t anim74 = 0;
+  uint8_t meleeF30 = 0, targ[0x25] = {};
+  void InitProcessor() override { log.add(kInitProc); }
+  bool HeroEntity(Vec3* row2, float* scale) override {
+    if (!c.heroEntity) return false;
+    *row2 = c.heroFwd;
+    *scale = c.heroScale;
+    return true;
+  }
+  uint32_t ClockId() override { return g_id; }
+  Vec3 ActorPosition() override { return c.actorPos; }
+  const state::WamMove& Move() override { return move; }
+  const MoveAnim& Anim() override { return anim; }
+  const MoveAction& Action() override { return action; }
+  const MeleeStateType* StateType() override {
+    return c.isBase ? reinterpret_cast<const MeleeStateType*>(c.asset + 0x28) : nullptr;
+  }
+  const TweakSyncType* TweakType() override {
+    return c.isTweak ? reinterpret_cast<const TweakSyncType*>(c.asset + 0xa0) : nullptr;
+  }
+  bool TargetEntity(uint32_t* id) override {
+    if (!c.targetEntity) return false;
+    *id = c.tid;
+    return true;
+  }
+  void LocationJoint(TargetLocation& l, uint32_t sub) override {
+    log.add(kLocJoint, W(sub));
+    reinterpret_cast<uint8_t*>(&l)[0x20] = 0x51;
+  }
+  void AddEventHandler(uint32_t handler, uint32_t type, uint32_t flags) override {
+    uint64_t v;
+    std::memcpy(&v, (const void*)RVA(type), 8);
+    log.add(kEvent, W(handler, uint32_t(v), uint32_t(v >> 32), flags));
+  }
+  void CushionerEnsure() override { log.add(kCushEnsure); }
+  bool PrevStateIs() override { return c.prevExists && c.prevIsA; }
+  uint32_t TargetKey() override { return uint32_t(c.key8 & 0x7ff) << 20 | (c.keyC & 0xfffff); }
+  void TargetNotify(uint32_t key, uint32_t code, uint32_t clock) override { log.add(kNotifyTgt, W(key, code, clock)); }
+  void TargetMeleeStart(uint32_t self, uint32_t mv) override { log.add(kTgtMelee, W(self, mv)); }
+  void ArmDodgeToWall() override {
+    const uint32_t w[9] = {0, 0, 0, 0xbf800000u, 0xbf800000u, 0xbf800000u, 0xbf800000u, 0xbf800000u, 0xbf800000u};
+    std::memcpy(targ, w, 0x24);
+    targ[0x24] = 0;
+    targFlag = 1;
+  }
+  void VerticalAcquire(uint32_t mv, uint32_t self) override { log.add(kVAcquire, W(mv, self)); }
+  void EnterNotify(uint32_t id) override { log.add(kEnterNotify, W(id)); }
+  void MoverSetF5c8(float a, float b, float x) override { log.add(kMoverF5c8, W(fb(a), fb(b), fb(x))); }
+  void SetMoverFlags(uint32_t bits) override { moverFlags |= bits; }
+  void MeleeConfig() override { log.add(kMeleeCfg); }
+  void MeleeActive() override { meleeF30 = 1; }
+  void TargetLock(uint32_t target, bool synced) override {
+    log.add(kResolve, W(target));
+    log.add(kLock, W(uint32_t(synced)));
+  }
+  void ActorFlags(uint32_t bits) override { log.add(kActorFlags, W(bits)); }
+  void ActorRange(float v) override { log.add(kActorRange, W(fb(v))); }
+  void AnimEnter() override {
+    anim74 = (anim74 & ~0x100u) | 4u;
+    log.add(kAnimReset);
+  }
+  void UserRequest(uint32_t hash) override { log.add(kAnimReq, W(hash)); }
+  void UserTarget(const Vec3& heading, uint32_t mv, bool noStance) override {
+    log.add(kUserTarget, W(heading, mv, uint32_t(noStance), uint32_t(c.hasTarget)));
+  }
+  float MeleePredict(float t, Vec3* p) override {
+    log.add(kPredict, W(fb(t)));
+    *p = c.predictP;
+    return c.predictT;
+  }
+  void SetAnimTag(uint32_t name, uint32_t v) override { log.add(kSetTag, W(name, v)); }
+  void SetAnimFloat(uint32_t name, float v) override { log.add(kSetFloat, W(name, fb(v))); }
+  int32_t AnimRequest(uint32_t cls, float f450) override {
+    log.add(kAnimRequest, W(cls, fb(f450)));
+    return c.reqRes;
+  }
+  void AnimRequestFailed(int32_t) override { log.add(kReqFail); }
+  void AnimRateCap(float v) override { log.add(kRateCap, W(fb(v))); }
+  Vec3 ClipRootTotal() override {
+    log.add(kClipTotal);
+    return c.clipTotal;
+  }
+  void RootCompRemove() override {
+    if (c.rootExists) log.add(kRootRemove);
+  }
+  uint32_t RootCompAdd(const RootCompDesc& d) override {
+    log.add(kDescSet, W(d.target, d.anim, d.subLocation));
+    log.add(kRootAdd, W(d.animClass, d.f2c, uint32_t(d.hasTarget), d.f20, d.f24, d.f48));
+    return c.rootHandle;
+  }
+  void RootCompAction(uint32_t v) override { log.add(kRootAction, W(v)); }
+  void UserRootComp() override { log.add(kUserRoot); }
+  void RootCompClock(uint32_t id) override { log.add(kRootClock, W(id)); }
+  void ConfigBegin() override { log.add(kCfgBegin); }
+  void FillWindow(state::TransitionWindow& w) override {
+    log.add(kFillWindow);
+    w = c.window;
+  }
+  float ConfigFloat(uint32_t key) override {
+    log.add(kCfgFloat, W(key));
+    return cfg_value(key);
+  }
+  void RootCompWindow(float* start, float* end) override {
+    *start = c.rootWin[0];
+    *end = c.rootWin[1];
+  }
+  bool ClipOffset(float t, Vec3* p) override {
+    if (!c.clipExists) return false;
+    log.add(kClipOffset, W(fb(t), 0xbc899af4u));
+    *p = c.clipOff;
+    return true;
+  }
+  void TargetHold(float t) override { log.add(kHold, W(fb(t), uint32_t(c.hasTarget))); }
   uint32_t AnimTag(uint32_t) override { return c.animTag; }
   float WindupDamp() override { return c.damp; }
   void HuntTarget(uint32_t handle) override { log.add(kHuntTarget, W(handle, fb(-1.0f), fb(-1.0f))); }
@@ -756,6 +1238,7 @@ struct PortEngine : Engine {
   }
   bool MoveFlag11() override { return c.flag11; }
   const RateBand* RateBands(uint32_t* count) override {
+    if (!c.isTweak) std::abort();  // MSM2 reads the bands of a null HeroStateType
     *count = c.bandCount;
     return c.bands;
   }
@@ -904,7 +1387,7 @@ void make_case(Rng& r, Case& c) {
   c.mover.move = r.v(0.5f);
   c.mover.dt = r.chance(85) ? r.uni(0.005f, 0.05f) : r.f(0.1f);
   c.mover.normal = r.chance(50) ? Vec3{0, 1, 0} : r.dir();
-  c.fn = int(r.next() % 9);
+  c.fn = int(r.next() % 13);
   c.animTag = r.chance(50) ? 0xbe49abbeu : uint32_t(r.next());
   c.damp = r.chance(80) ? 0.2f : r.f(1.0f);
   s.hunter = r.chance(70) ? 1 : int32_t(r.next() % 3);
@@ -988,6 +1471,80 @@ void make_case(Rng& r, Case& c) {
   c.moverFlags = uint32_t(r.next());
   c.moverVy = r.f(10.0f);
   c.targFlag = uint8_t(r.next() | 1);
+  c.meleeStarted = r.chance(60);
+  c.locPos = r.chance(85) ? Vec3{c.hp.x + r.uni(-5, 5), c.hp.y + r.uni(-3, 3), c.hp.z + r.uni(-5, 5)} : r.v(30.0f);
+  c.fd0 = uint32_t(r.next()) & ~0x800u;
+  if (r.chance(60)) c.fd0 &= ~0x1c2u;  // the kick's branch (bit 11) is often alone
+  c.fd0 |= c.flag11 ? 0x800u : 0u;
+  c.isTweak = c.fn != 10 || r.chance(80);
+  c.isBase = r.chance(70);
+  c.prevExists = r.chance(60);
+  c.prevIsA = r.chance(50);
+  c.heroEntity = c.fn != 9 || r.chance(80);
+  c.heroScale = r.chance(80) ? r.uni(0.5f, 2.0f) : r.f(2.0f);
+  c.targetEntity = r.chance(90);
+  c.tid = uint32_t(r.next());
+  c.key8 = uint16_t(r.next());
+  c.keyC = uint32_t(r.next());
+  c.rootExists = r.chance(50);
+  c.clipExists = r.chance(85);
+  c.rootHandle = uint32_t(r.next());
+  c.kind = r.chance(20) ? 5u : uint32_t(r.next() % 8);
+  c.animClass = uint32_t(r.next());
+  c.animF24 = uint32_t(r.next());
+  c.actionF34 = uint32_t(r.next());
+  c.synced = r.chance(30);
+  c.approachTime = r.chance(70) ? r.uni(0.5f, 8.0f) : r.f(5.0f);
+  c.reqRes = r.chance(70) ? int32_t(1 + r.next() % 5) : int32_t(r.next() % 3) - 1;
+  c.count = r.chance(10) ? int32_t(r.next() % 5) - 1 : int32_t(r.next() % 4);
+  c.targets[0] = r.chance(85) ? uint32_t(r.next()) : 0u;
+  c.targets[1] = uint32_t(r.next());
+  c.predictT = r.chance(85) ? r.uni(0.0f, 1.0f) : r.f(1.0f);
+  c.predictP = r.chance(85) ? Vec3{r.uni(-15, 15), r.uni(-5, 5), r.uni(-15, 15)} : r.v(20.0f);
+  for (float& f : c.cfg) f = r.chance(40) ? -1.0f : r.f(2.0f);
+  c.rootWin[0] = r.chance(70) ? r.uni(0.0f, 0.5f) : r.f(1.0f);
+  c.rootWin[1] = r.chance(80) ? r.uni(0.3f, 1.0f) : r.f(1.0f);
+  c.actorPos = r.chance(80) ? c.hp : r.v(30.0f);
+  c.clipTotal = r.chance(10) ? Vec3{0.0f, 0.0f, 0.0f} : r.v(15.0f);
+  c.clipOff = r.v(5.0f);
+  for (auto& b : c.asset) b = uint8_t(r.next());
+  for (int o : {0x28, 0x29, 0x2a, 0x2d, 0x2e, 0xa4}) c.asset[o] = r.chance(50) ? 0 : (r.chance(80) ? 1 : uint8_t(r.next()));
+  {
+    const float rc = r.chance(50) ? -1.0f : r.f(3.0f), dist = r.chance(40) ? -1.0f : r.f(12.0f);
+    const int32_t lm = r.chance(80) ? int32_t(r.next() % 4) : int32_t(r.next());
+    std::memcpy(c.asset + 0x30, &rc, 4);
+    std::memcpy(c.asset + 0x34, &lm, 4);
+    std::memcpy(c.asset + 0xa0, &dist, 4);
+  }
+  fill_floats(r, &c.window, sizeof c.window, 2.0f);
+  c.window.mask = uint32_t(r.next());
+  for (size_t o = 0; o < sizeof c.d; ++o) ((uint8_t*)&c.d)[o] = uint8_t(r.next());
+  c.d.dir = r.chance(30) ? Vec3{r.uni(-0.01f, 0.01f), r.uni(-0.01f, 0.01f), r.uni(-0.01f, 0.01f)} : r.dir();
+  c.d.subLocation = r.chance(70) ? 0u : uint32_t(r.next());
+  c.globals[0] = r.chance(80) ? -10.0f : r.f(20.0f);
+  c.globals[1] = r.chance(80) ? -10.0f : r.f(20.0f);
+  c.globals[2] = r.chance(80) ? 720.0f : r.f(800.0f);
+  c.globals[3] = r.chance(80) ? 0.3f : r.f(1.0f);
+  c.globals[4] = r.chance(80) ? 5.0f : r.f(10.0f);
+  c.globals[5] = r.chance(80) ? 3.0f : r.f(10.0f);
+  fill_floats(r, &c.localFrame, sizeof c.localFrame, 2.0f);
+  if (r.chance(50)) c.localFrame = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+  for (auto& t : c.slots) {
+    for (size_t o = 0; o < sizeof t; ++o) ((uint8_t*)&t)[o] = uint8_t(r.next());
+    t.handle = uint32_t(r.next() % 4);
+    t.flags = uint8_t(r.next());
+    t.valid = r.chance(70) ? 1 : 0;
+    t.step = r.chance(80) ? 0.29919930034f : r.f(1.0f);
+    t.base = r.dir();
+    for (float& f : t.free) f = r.chance(80) ? r.uni(0.0f, 3.0f) : r.f(5.0f);
+  }
+  c.slotHandle = uint32_t(r.next() % 4);
+  c.tsResolved = r.chance(85);
+  c.reach = r.chance(80) ? r.uni(0.0f, 2.0f) : r.f(3.0f);
+  c.minDot = r.chance(70) ? r.uni(-1.0f, 1.0f) : r.f(2.0f);
+  for (auto& b : c.loc) b = uint8_t(r.next());
+  c.locEntity = r.chance(80);
+  if (c.fn == 10 && !c.isTweak && !(c.rootWin[0] > 0.0f)) c.rootWin[0] = 0.1f;
   void* tvt = g_thisVt;
   std::memcpy(c.state, &tvt, 8);
 }
@@ -1043,6 +1600,18 @@ int main(int argc, char** argv) {
   p = g_graph;
   std::memcpy(g_cache + 0x1f0, &p, 8);
   g_thisVt[36] = (void*)&o_stateexit;
+  for (auto [slot, rva] : {std::pair{9, 0x12561d0ull}, {21, 0x12565b0ull}, {22, 0x1256940ull}, {23, 0x12569d0ull},
+                            {24, 0x1256a20ull}, {25, 0x1256dc0ull}, {26, 0x1256f30ull}, {27, 0x1257030ull},
+                            {28, 0x1247ff0ull}, {29, 0x1248060ull}})
+    g_thisVt[slot] = (void*)RVA(rva);
+  g_meleeVt[27] = (void*)&o_meleepredict;
+  g_notifyVt[10] = (void*)&o_enternotify;
+  for (auto [off, buf] : {std::pair{0x168, (void*)g_dodge}, {0x1a8, (void*)g_combat}, {0x80, (void*)g_cfgSrc}})
+    std::memcpy(g_cache + off, &buf, 8);
+  {
+    void* ma = g_moveAnim;
+    std::memcpy(g_move + 0x98, &ma, 8);
+  }
   p = g_chan;
   std::memcpy(g_cache + 0x2e8, &p, 8);
   g_notifyVt[11] = (void*)&o_notify;
@@ -1079,6 +1648,7 @@ int main(int argc, char** argv) {
                 total[0], value[0], nanOnly[0], total[1], value[1], nanOnly[1]);
     return 0;
   }
+  long resets = 0, enters[3] = {}, enterTargets = 0, spaces[2] = {}, locations = 0;
   long bad = 0, warped = 0, faded = 0, avoided = 0, issued = 0, viaTranslate = 0, phase1 = 0, probes = 0;
   long targets[3] = {}, phase0[2] = {}, phase0Target = 0, avoided0 = 0, phase2 = 0, stopShort = 0, held = 0,
        cushions = 0, setups = 0, rated = 0, damaged = 0, aligned[2] = {}, begins[2] = {}, steps[5] = {}, ends[3] = {},
@@ -1094,7 +1664,36 @@ int main(int argc, char** argv) {
     g_mover[0x24c] = c.moverHas;
     std::memcpy(g_mover + 0x6dc, &c.mover.f6dc, 4);
     g_rateWin[0x158] = c.win158;
-    g_move[0xd1] = c.flag11 ? 0x08 : 0x00;
+    std::memcpy(g_move + 0xd0, &c.fd0, 4);
+    std::memcpy(g_move + 0x60, c.targets, 8);
+    std::memcpy(g_move + 0x68, &c.count, 4);
+    std::memcpy(g_move + 0xac, &c.kind, 4);
+    std::memcpy(g_moveAnim + 0x14, &c.animClass, 4);
+    std::memcpy(g_moveAnim + 0x24, &c.animF24, 4);
+    std::memcpy(g_moveA + 0x34, &c.actionF34, 4);
+    std::memcpy(g_moveA + 0x198, &c.approachTime, 4);
+    g_moveA[0x1f2] = c.synced;
+    std::memcpy(g_asset + 0x28, c.asset + 0x28, 0x10);
+    std::memcpy(g_asset + 0xa0, c.asset + 0xa0, 8);
+    // The hero entity is missing only in reset cases (MSM2 reads it directly elsewhere).
+    g_actor[0] = c.fn == 9 && !c.heroEntity ? nullptr : g_entity;
+    std::memcpy(g_entity + 0x78, &c.heroScale, 4);
+    {
+      void* te = c.targetEntity ? g_tentity : nullptr;
+      std::memcpy(g_object, &te, 8);
+      std::memcpy(g_object + 8, &c.key8, 2);
+      std::memcpy(g_object + 0xc, &c.keyC, 4);
+      std::memcpy(g_tentity + 0x64, &c.tid, 4);
+    }
+    const uint32_t anim74 = uint32_t(c.keyC * 2654435761u);
+    std::memcpy(g_anim + 0x74, &anim74, 4);
+    g_melee[0xf30] = 0;
+    std::memcpy(g_graph + 0x108, &c.reach, 4);
+    std::memset(g_targeting + 0x14ec0, 0xcc, 0x25);
+    std::memcpy(g_rootComp + 0x94, c.rootWin, 8);
+    for (int k = 0; k < 3; ++k) std::memcpy((void*)RVA(0x99e8000 + 4 * k), &c.globals[k], 4);
+    for (int k = 0; k < 3; ++k) std::memcpy((void*)RVA(0x99e8038 + 4 * k), &c.globals[3 + k], 4);
+    std::memcpy((void*)RVA(0xa019980), &c.localFrame, sizeof(Mat4));
     std::memcpy(g_asset + 0xb0, &c.bandCount, 4);
     *(uint8_t*)RVA(0xb216100) = c.rateLocked;
     std::memset(g_rootComp + 0xc08, 0xab, sizeof(Mat4));
@@ -1114,6 +1713,22 @@ int main(int argc, char** argv) {
     TweakSync ps;
     std::memcpy(&ps, c.state, sizeof ps);
     PortEngine pe(c);
+    pe.move.count = c.count;
+    std::memcpy(pe.move.targets, c.targets, 8);
+    pe.move.kind = int32_t(c.kind);
+    pe.move.fd0 = c.fd0;
+    pe.anim = {c.animClass, c.animF24};
+    pe.action = {c.actionF34, c.approachTime, uint8_t(c.synced)};
+    pe.anim74 = anim74;
+    pe.graph108 = c.reach;
+    std::memset(pe.targ, 0xcc, sizeof pe.targ);
+    EnterGlobals eg;
+    std::memcpy(eg.moverF5c8, c.globals, 12);
+    eg.predictTime = c.globals[3];
+    eg.predictReach = c.globals[4];
+    eg.predictClose = c.globals[5];
+    eg.localFrame = c.localFrame;
+    std::string why0;
     const TweakSync& s0 = *(const TweakSync*)c.state;
     if (c.fn == 0) {
       ((Phase1Fn)RVA(0x125b330))(g_this, &od, &odir, &oflag, c.dt);
@@ -1140,6 +1755,47 @@ int main(int argc, char** argv) {
       ((TargetFn)RVA(0x1256430))(g_this);
       Exit(ps, pe);
       exits++;
+    } else if (c.fn == 9) {
+      ((TargetFn)RVA(0x1256200))(g_this);
+      Reset(ps, pe);
+      resets++;
+    } else if (c.fn == 10) {
+      using EnterFn = MSABI void (*)(void*, const state::MeleeData*);
+      ((EnterFn)RVA(0x1256340))(g_this, &c.d);
+      Enter(ps, c.d, eg, pe);
+      enters[(c.fd0 >> 11 & 1) ? (ps.mode == 0 ? 0 : 1) : 2]++;
+      if (c.hasTarget && ps.object) enterTargets++;
+    } else if (c.fn == 11) {
+      std::memcpy(g_checker + 0x48, c.slots, sizeof c.slots);
+      using FindFn = MSABI const uint8_t* (*)(void*, uint32_t, int32_t);
+      using QueryFn = MSABI bool (*)(void*, Vec3*, const void*, float, float);
+      const uint8_t* oe = ((FindFn)RVA(0xb58280))(g_checker, c.slotHandle, -1);
+      const TargetSpaceSlot* pe2 = TargetSpaceFind(c.slots, c.slotHandle);
+      const long oi = oe ? long(oe - (g_checker + 0x48)) : -1;
+      const long pi = pe2 ? long((const uint8_t*)pe2 - (const uint8_t*)c.slots) : -1;
+      if (oi != pi) why0 += " find";
+      const int si = oe ? int(oi / 0x150) : int(c.slotHandle);
+      Vec3 oo{1e9f, 1e9f, 1e9f}, po{1e9f, 1e9f, 1e9f};
+      const bool ok = ((QueryFn)RVA(0xb580b0))(g_checker, &oo, g_checker + 0x48 + si * 0x150, c.reach, c.minDot);
+      const bool pk = TargetSpaceQuery(c.slots[si], c.tsResolved, c.hp, c.objPos, c.reach, c.minDot, &po);
+      if (ok != pk || (ok && std::memcmp(&oo, &po, 12))) {
+        why0 += " query";
+        std::fprintf(stderr, "  query orig %d %08x %08x %08x port %d %08x %08x %08x reach %08x min %08x step %08x\n", ok,
+                     fb(oo.x), fb(oo.y), fb(oo.z), pk, fb(po.x), fb(po.y), fb(po.z), fb(c.reach), fb(c.minDot),
+                     fb(c.slots[si].step));
+      }
+      spaces[ok]++;
+      std::memcpy(g_this, &ps, sizeof ps);
+    } else if (c.fn == 12) {
+      using LocFn = MSABI bool (*)(void*, void*, const Mat4*, uint8_t);
+      alignas(16) uint8_t ol[0x28], pl[0x28];
+      std::memcpy(ol, c.loc, 0x28);
+      std::memcpy(pl, c.loc, 0x28);
+      ((LocFn)RVA(0x2afae80))(ol, c.locEntity ? g_tentity : nullptr, &c.localFrame, 0);
+      LocationInit(*(TargetLocation*)pl, c.locEntity, c.tid, c.localFrame);
+      if (std::memcmp(ol, pl, 0x28)) why0 += " location";
+      locations++;
+      std::memcpy(g_this, &ps, sizeof ps);
     } else if (c.fn == 6) {
       ((TargetFn)RVA(0x1257030))(g_this);
       Begin(ps, pe);
@@ -1181,6 +1837,13 @@ int main(int argc, char** argv) {
     if (std::memcmp(g_mover + 0x77c, &pe.moverFlags, 4) || std::memcmp(g_mover + 0x718, &pe.moverVy, 4))
       why += " mover";
     if (g_targeting[0x1503e] != pe.targFlag) why += " targeting";
+    why += why0;
+    if (c.fn == 9 || c.fn == 10) {
+      if (std::memcmp(g_anim + 0x74, &pe.anim74, 4)) why += " anim74";
+      if (g_melee[0xf30] != pe.meleeF30) why += " melee";
+      if (std::memcmp(g_graph + 0x108, &pe.graph108, 4)) why += " user108";
+      if (std::memcmp(g_targeting + 0x14ec0, pe.targ, sizeof pe.targ)) why += " dodgewall";
+    }
     if (!why.empty()) {
       bool sampled = false;
       for (auto& k : g_olog.calls) sampled |= k.kind == kSample;
@@ -1196,7 +1859,8 @@ int main(int argc, char** argv) {
         }
       }
       bad++;
-      std::fprintf(stderr, "case %ld flags %02x sampled %d ok %d:%s\n", i, s0.flags, sampled, c.sampleOk, why.c_str());
+      std::fprintf(stderr, "case %ld fn %d flags %02x sampled %d ok %d:%s\n", i, c.fn, s0.flags, sampled, c.sampleOk,
+                   why.c_str());
       std::fprintf(stderr, "  disp orig %08x %08x %08x port %08x %08x %08x\n", fb(od.x), fb(od.y), fb(od.z), fb(pd.x),
                    fb(pd.y), fb(pd.z));
       for (size_t k = 0; k < sizeof ps; k += 4)
@@ -1209,6 +1873,10 @@ int main(int argc, char** argv) {
       }
     }
   }
+  std::printf("swingkick_motion_oracle: reset %ld; enter %ld (kick with a target %ld, kick without %ld, other moves %ld; "
+              "%ld with a resolved target object); target space %ld found, %ld none; location %ld\n",
+              resets, enters[0] + enters[1] + enters[2], enters[0], enters[1], enters[2], enterTargets, spaces[1],
+              spaces[0], locations);
   std::printf("swingkick_motion_oracle: %ld cases; phase 1: %ld (%ld warp samples, %ld with fade, %ld with avoidance, "
               "%ld issued sweeps); target update: mode 0 %ld, mode 1 %ld (%ld probes), mode 2 %ld; phase 0: root pose %ld, "
               "approach %ld, %ld toward a target object, %ld with avoidance; phases 2-4: %ld (%ld stop short of a target "
