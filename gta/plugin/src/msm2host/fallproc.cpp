@@ -141,12 +141,8 @@ public:
     }
     float Faa920(uint64_t) override { unreached("component 0xb215ce0"); }
     bool AbilityLocked(uint32_t id) override { return msm2::abilitylock::Locked(*f_.lock, id, f_.now); }
-    // The sent event's object: the host fills none of its fields (no listener reads them back).
-    uint8_t* Event(const st::FallEvent& e, uint32_t) override {
-        sendActorEvent(e.hash);
-        std::memset(event_, 0, sizeof event_);
-        return event_;
-    }
+    // The sent event's object, which the state fills (HeroOnJumpEvent.LaunchState +0x138, ...).
+    uint8_t* Event(const st::FallEvent& e, uint32_t) override { return sendActorEvent(e.hash); }
     void PredictLanding(st::FallProc& p, const Vec3& pos, const Vec3& vel, float negF3b8, float remaining) override {
         o_.predict_.predict(*f_.world, f_.mover, {pos, vel, negF3b8, remaining, 0.3f, nullptr, 0.0f, 1});
         std::memcpy(reinterpret_cast<uint8_t*>(&p) + 0x108, &o_.predict_.result(), sizeof(msm2::predict::TrajectoryResult));
@@ -312,7 +308,6 @@ private:
     std::optional<ag::Graph::Event> cfgEvent_;
     float record_[3] = {};
     uint32_t graphFlags_ = 0;
-    alignas(8) uint8_t event_[0x180];
 };
 
 void HostFallProc::enter(st::FallProc& p, const st::FallData& d, const AirFrame& f, const st::TransitionManager& tm) {

@@ -5,11 +5,11 @@
 namespace msm2host {
 
 namespace {
-std::vector<uint32_t> g_events;
+std::deque<ActorEvent> g_events;  // a deque keeps each payload in place while later events are queued
 }
 
-void sendActorEvent(uint32_t hash) { g_events.push_back(hash); }
+uint8_t* sendActorEvent(uint32_t hash) { return g_events.emplace_back(ActorEvent{hash, {}}).payload.data(); }
 
-std::vector<uint32_t> takeActorEvents() { return std::exchange(g_events, {}); }
+std::deque<ActorEvent> takeActorEvents() { return std::exchange(g_events, {}); }
 
 }  // namespace msm2host

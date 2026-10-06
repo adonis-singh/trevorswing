@@ -48,8 +48,9 @@ void Rumble::post(uint32_t event) {
     postedNext_.push_back(event);
 }
 
-void Rumble::actorEvent(uint32_t hash) {
-    // Peter's Conduit responses seen on the rumble takes (cond_sound: the triggering event's class, crc32_name).
+void Rumble::actorEvent(uint32_t hash, const uint8_t* payload) {
+    // Peter's Conduit responses with haptic events (hero_aud_shared_spiderhero.conduit, Peter's suit conduit; the
+    // take's cond_sound hook for HandplantEvent and the charge jump). Every filter also requires the local hero.
     struct Response {
         uint32_t hash;
         const char* event;
@@ -59,22 +60,50 @@ void Rumble::actorEvent(uint32_t hash) {
         {0xcdd16db5, "HAP_Hero_Swing_LP_STOP"},              // PlayerSwingCompleteEvent
         {0xef6e3c2a, "HAP_Hero_Web_Swing_Traversal_Shoot"},  // HeroRopeFiredEvent
         {0x0b47a06a, "HAP_Hero_Land_gen"},                   // HeroOnLandEvent
-        {0x2903bc21, "HAP_Hero_Jump_gen"},                   // HeroOnJumpEvent
-        {0x2d62526c, "HAP_Hero_Land_Roll"},                  // HandspringExitOnEvent (clip)
+        {0x2d62526c, "HAP_Hero_Land_Roll"},                  // HandspringExitOnEvent (the host passes the roll's only)
         {0xe944bdd7, "HAP_HERO_hand_default_plant"},         // HandplantEvent (clip)
         {0xf1554854, "HAP_Hero_Dive_LP"},                    // HeroDiveStartEvent
         {0x54595073, "HAP_Hero_Dive_LP_STOP"},               // HeroDiveEndEvent
+        {0x90f87a42, "HAP_Hero_Dive_Impact"},                // HeroDiveImpactEvent
         {0xe2d240ca, "HAP_Wing_Suit_LP"},                    // HeroWingsuitStartEvent
         {0x09e4ff0a, "HAP_Wing_Suit_LP_STOP"},               // HeroWingsuitStopEvent
+        {0xda6c3af3, "HAP_Wing_Suit_Slipstream_LP"},         // WingsuitSlipstreamEnterEvent
+        {0xda6c3af3, "HAP_Wing_Suit_Slipstream_Enter"},
+        {0x89bc39c2, "HAP_Wing_Suit_Slipstream_LP_STOP"},    // WingsuitSlipstreamExitEvent
+        {0x89bc39c2, "HAP_Wing_Suit_Slipstream_Exit"},
         {0x23a215dc, "HAP_Hero_Jump_Charge_Charging"},       // HeroJumpChargeStart
         {0x1ba4fc2e, "HAP_Hero_Jump_Charge_Abort"},          // HeroJumpChargeEnd
-        {0xdad04fc5, "HAP_Hero_Swing_Release_Jump_Let_Go"},  // HeroWebSwingLetGoLowEvent
-        {0xe5b5a000, "HAP_Hero_Swing_Release_Jump_Medium"},  // HeroWebSwingJumpMediumEvent
         {0xbfd0639a, "HAP_Hero_Swing_Release_Jump_High"},    // HeroWebSwingJumpHighEvent
+        {0xe5b5a000, "HAP_Hero_Swing_Release_Jump_Medium"},  // HeroWebSwingJumpMediumEvent
+        {0x3f77347e, "HAP_Hero_Swing_Release_Jump_Medium"},  // HeroWebSwingJumpLowEvent
+        {0x28a12f2b, "HAP_Hero_Swing_Release_Jump_Let_Go"},  // HeroWebSwingLetGoEvent
+        {0xdad04fc5, "HAP_Hero_Swing_Release_Jump_Let_Go"},  // HeroWebSwingLetGoLowEvent
+        {0xa8c72762, "HAP_Hero_Swing_Release_Jump_Let_Go"},  // HeroWebSwingLetGoMediumEvent
+        {0xe386aee5, "HAP_Hero_Swing_Release_Jump_Let_Go"},  // HeroWebSwingLetGoHighEvent
         {0x70e48e0e, "HAP_Hero_Swing_Hit_Building"},         // HeroWallRunImpactEvent
+        {0xb2d0c359, "HAP_Hero_Slingshot_Launch"},           // HeroSlingshotPlantLaunchEvent
+        {0x6cf989ce, "HAP_Hero_Slingshot_Tension_LP_STOP"},  // HeroSlingshotPlantCancelEvent
+        {0x46e8149e, "HAP_Hero_Parry"},                      // HeroParriedAttackerEvent
+        {0x0fb573a8, "HAP_Hero_Traversal_Tricks_Whooshes"},  // StartAirTrickEvent
+        {0x8d92bc1b, "HAP_Hero_Traversal_Tricks_Whooshes"},  // AirTrickSpinStartEvent
         {0x0d89b467, "HAP_Hero_Traversal_Tricks_Whooshes"},  // AirTrickRevolutionEvent (clip)
         {0x2c38e1a9, "HAP_Hero_Traversal_Tricks_Whooshes"},  // AirTrickTransitionOnEvent (clip)
     };
+    auto field = [&](uint32_t offset) {
+        uint32_t v;
+        std::memcpy(&v, payload + offset, 4);
+        return v;
+    };
+    if (hash == 0x2903bc21) {  // HeroOnJumpEvent: LaunchState (+0x138, enum 0x95fb0cbb) kStationary 3 or kRun 0
+        const uint32_t launch = field(0x138);
+        if (launch == 3 || launch == 0) post(WwiseId("HAP_Hero_Jump_gen"));
+        return;
+    }
+    if (hash == 0x66e6ec03) {  // HeroPointLaunchEvent: LaunchPower (+0x138, enum 0xfa034b7d) kMax 2 also posts Perfect
+        if (field(0x138) == 2) post(WwiseId("HAP_Hero_Jump_Point_Launch_Perfect"));
+        post(WwiseId("HAP_Hero_Jump_Point_Launch_Standard"));
+        return;
+    }
     for (const Response& r : kResponses)
         if (r.hash == hash) post(WwiseId(r.event));
 }

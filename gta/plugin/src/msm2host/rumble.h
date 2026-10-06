@@ -19,9 +19,10 @@ public:
     // A haptic Wwise event (its id): plays from the next audio frame. An event without baked output (no motion
     // output in MSM2) plays nothing. A _STOP event ends its loop: the loop's voice continues with the _STOP's frames.
     void post(uint32_t event);
-    // An MSM2 actor event (actor_events.h) or hero graph clip event type: the haptic event Peter's Conduits post for
-    // it (docs/re/rumble.md), if any.
-    void actorEvent(uint32_t hash);
+    // An MSM2 actor event (actor_events.h, its payload) or a hero graph clip event type (payload null): the haptic
+    // events Peter's Conduits post for it (conduit\\characters\\hero\\hero_aud_shared_spiderhero and the suit's;
+    // docs/re/rumble.md), if any.
+    void actorEvent(uint32_t hash, const uint8_t* payload);
     // A hero graph SoundEvent (clip event 0x3609711f): its event name's crc32_name (field 0x9c64655a); posts the event
     // when it is a baked haptic event (MSM2 plays clip sound events through SoundSource 0x2d37b10).
     void clipSound(uint32_t nameCrc);

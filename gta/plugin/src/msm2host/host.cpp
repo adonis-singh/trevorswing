@@ -338,21 +338,26 @@ void padMotors(float left, float right) {
 constexpr uint32_t kClipSoundEvent = 0x3609711f, kClipSoundName = 0x9c64655a;  // SoundEvent, its event name's crc
 constexpr uint32_t kRopeAttachEvent = 0xe6c77d1f, kRopeFiredEvent = 0xef6e3c2a;  // HeroRopeAttachEvent, HeroRopeFiredEvent
 constexpr uint32_t kOnLandEvent = 0x0b47a06a, kWingsuitStart = 0xe2d240ca, kWingsuitStop = 0x09e4ff0a;
+constexpr uint32_t kHandspringExitOn = 0x2d62526c;
 }  // namespace
 
 // MSM2's rumble for this hosted frame: the actor events the states sent, the graph's clip events, and the events MSM2
 // sends from code the host does not run (landing, web wings) from the output's changes; then the audio clock.
 void Host::rumbleFrame(const Output& prev, const Output& o, float dt) {
-    for (uint32_t e : takeActorEvents()) rumble_.actorEvent(e);
+    for (const ActorEvent& e : takeActorEvents()) rumble_.actorEvent(e.hash, e.payload.data());
     for (const msm2::animgraph::Graph::Event& e : swingAnim_->events()) {
         if (e.ev->type == kClipSoundEvent) {
             if (const uint32_t* name = e.ev->Field(kClipSoundName)) rumble_.clipSound(*name);
+        } else if (e.ev->type == kHandspringExitOn) {
+            // the Conduit's filter: JumpDriverName (field 0x3f6b1c39, crc32) Fall_Land_Roll_ToHandspring
+            if (const uint32_t* driver = e.ev->Field(0x3f6b1c39); driver && *driver == 0x5cd5161f)
+                rumble_.actorEvent(e.ev->type, nullptr);
         } else {
-            rumble_.actorEvent(e.ev->type == kRopeAttachEvent ? kRopeFiredEvent : e.ev->type);
+            rumble_.actorEvent(e.ev->type == kRopeAttachEvent ? kRopeFiredEvent : e.ev->type, nullptr);
         }
     }
-    if (prev.anim.move != Move::Ground && o.anim.move == Move::Ground) rumble_.actorEvent(kOnLandEvent);
-    if (o.wings != prev.wings) rumble_.actorEvent(o.wings ? kWingsuitStart : kWingsuitStop);
+    if (prev.anim.move != Move::Ground && o.anim.move == Move::Ground) rumble_.actorEvent(kOnLandEvent, nullptr);
+    if (o.wings != prev.wings) rumble_.actorEvent(o.wings ? kWingsuitStart : kWingsuitStop, nullptr);
     const Rumble::Motors m = rumble_.frame(dt);
     last_.rumbleLeft = msm2::rumble::XInputSpeed(m.left);
     last_.rumbleRight = msm2::rumble::XInputSpeed(m.right);
