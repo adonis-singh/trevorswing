@@ -3,12 +3,12 @@
  "pad": "harness/pads/dodges/peter_ground_wall_dodge.pad",
  "hero": "peter",
  "spot": {
-  "x": 465.15,
-  "y": -222.5,
-  "z": 59.57,
+  "x": -964.47,
+  "y": -1055.68,
+  "z": 8.7,
   "heading": 325.4
  },
- "spot_source": "sbs_spot.py (start_perch, window 0-514) top 40 LS point perches oriented by Peter's recorded perch tangent; each played by tse_game at the claude-dodges build (data/scratch/claude-dodges/spot_follow.py): this perch follows Peter longest, path within 0.5 m to 221 and 2 m to 231, host camera query first compressed at None, first state difference [199, 'fall', 'HeroStateJumpLand'] (next best held to 219); 39 spots played",
+ "spot_source": "sbs_spot.py (start_perch, window 0-514) top 160 LS point perches oriented by Peter's recorded perch tangent, each played by tse_game at the claude-dodges build (data/scratch/claude-dodges/spot_follow.py): 4 of 160 reach HeroStateDodgeToWall; this one as Peter: jump_land 203, fall 240 (Peter 208), jump_land_idle 265 (Peter 338), run 349 (349), dodge_to_wall 353 (353), fall 421 (421), jump_land_idle 437 (492); path within 0.5 m to 202 and 2 m to 232. The top-40 search's longest-held spot (465.15,-222.5) lands on a roof GTA does not end and hands back in Idle before the B.",
  "clock": [
   14,
   0
