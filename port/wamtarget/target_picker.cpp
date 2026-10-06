@@ -484,6 +484,31 @@ Slot* SelectPerch(Picker& p, const Vec3& dir, Actor lock, bool bypass, const Mel
   return Pick(p, f, dir, c, w);
 }
 
+VaultResult VaultPick(Picker& p, const MeleeConfig& c, World& w) {
+  p.vaultRan = 1;
+  Filter f = NewFilter();
+  f.flags |= 0x205;
+  SetRange(f, c.vault, p);
+  uint32_t handles[0x80]{};
+  const uint32_t n = w.RangedTargets(handles, 0x80);
+  for (uint32_t i = 0; i < n; ++i) {
+    if (f.count > 0x1f) break;
+    const Actor a = w.ActorOf(handles[i]);
+    if (!a) continue;
+    f.cands[f.count].actor = a;
+    f.cands[f.count].point = PositionOf(a, w);
+    f.count++;
+  }
+  VaultResult r{};
+  if (const Slot* s = Pick(p, f, Vec3{0.0f, 0.0f, 0.0f}, c, w)) {
+    r.hasTarget = true;
+    r.handle = s->entries[s->best].handle;
+    return r;
+  }
+  r.dir = (p.flags & 1) ? p.stickDir : HeroRow(w, 2, {0.0f, 0.0f, 1.0f});
+  return r;
+}
+
 namespace {
 
 // 0xfc8320's direction toward an actor: (x, 0, z) of its position minus the hero's, robust-normalized with

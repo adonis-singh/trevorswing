@@ -121,10 +121,61 @@ The host implements `World` (and `ContextWorld` for 0xfc97e0):
   take: 283 checks, 0 mismatches (picker after the call, handle, direction, point, the query's id and flags as
   0xfc9460 reads them). 88 picks on the ground (type 0 without the in-air flag) are not ported and are skipped.
 
+## Target lists, graph, vault pick (10-06, for claude-wam's picker)
+
+- 0xfb2930 / 0xfb3600 / 0xfb31c0 (TargetList1/2/3, the WAM graph's ctx +0xcc / +0xd8 / +0xe4, called from 0xfc9770 and
+  0xfca810 with the query's result id): from that result slot (generation id >> 4, count >= 2, a best entry) append
+  the best handle and one partner handle to a {u32 handles[2]; i32 count} list while count < 2; return whether a
+  partner was found. Partners: another handle (integer compare) whose score is not below 0. 1: score 0.4 * (1 -
+  |d - d0| / 6) + 0.6 * (cos between the partner's direction from the hero and the best one's projected on the hero's
+  horizontal plane + 1) / 2. 2: the partner's XZ distance within 1.5 m of the best one's, at most 2 m from it, and the
+  line between them roughly across the hero's view (|cos| <= 0.5): 0.4 * (1 - |d0 - sep| / 6) + 0.6 * (1 - |cos|).
+  3: the hero between the two (projection 0 < t < 1, off the segment by at most 0.2 + (len * 0.35 - 0.2) at the
+  middle): 0.3 * (1 - off^2 / r^2) + 0.7 * (1 - len / 12). dev/wamtgt-4 (tg.spec) recorded none of them called.
+- 0xfddd50 TargetGraph: the WAMTarget prius +0x14 (8 bytes). The hunters' is 0 (25 calls in dev/wamtgt-4, 0 each).
+- 0xfada70 vault pick (per frame, 0xfcb280): sets picker +0x31a0, candidates from HeroRangedTargetProcessor 0x10dd760
+  (up to 0x80 handles, the first 32 that resolve), VaultMeleeRange (Peter: 10, 2.2, -2.2, 90, 70, 1.35, ignore 1),
+  flags 0x205, the pick 0xfb44e0 with no direction (stick, or the aim mode). A pick hands its handle to
+  HeroFreeRunTargeting 0x10a42c0; none hands the stick direction (or the hero forward without input) to 0x10a42a0.
+  With no candidates no ring slot is opened (0xfb44e0 returns at count 0); with candidates and no pick a slot is used.
+- Port: TargetList1/2/3, TargetGraph (TargetInfo::graph), VaultPick (World::RangedTargets, MeleeConfig::vault).
+  wamtarget_oracle covers all of them (seeds 1-6: 6,000,000 cases, 0 mismatches).
+
+## What MSM2's hunters answer (dev/wamtgt-3 and dev/wamtgt-4, the picked targets; values3/4/5.py in scratch)
+
+- WAMTarget: present. +0x108 | +0x10c at the query: 0x43000 (kNearGround|kOnGround|kActiveFinisherVulnerable) when
+  unaware, 0x243000 (+kAwareOfHero) aware, 0x243040 (+kHitReact), 0x243004 (+kProneOnGround, knocked down). In the
+  air after a hit (every frame of wt_upd): 0x240880 (kFlung|kInAir|kActiveFinisherVulnerable|kAwareOfHero), 0x240840
+  (kHitReact|kInAir), 0x241880 (kFlung|kInAir|kNearGround). kKnockedUp never set. DefaultNearGroundHeight -1 (so 1.0),
+  +0x11e 1 but SubLocations count 0 (no sub-locations), graph 0, ground provider none (+0x70 handle 0), mover handle
+  +0x5c set (+0x6e0 0.0 standing; 0xfdde70 with x -1 answered 1), prius AutoUpdateGroundState 1, IsGiant 0,
+  ThreatLevel 0, WAMFlags 0.
+- TargetData: targetTypes 0x840002 (kBot | kThrowable 0x40000 | kHeadTrackTarget 0x800000) or 0x800002; targetable 1.
+- Health: present, vf 0x50 false (351 of 351), +0x100 0. WAMTargetExclude, WAMTargetOnGround, BotStateKnockUp: none.
+- AwarenessTargetability: not looked up: the hero's own (picker +0x58) never resolves (289 of 289), so Visible is
+  never asked (HeroAwareness false).
+- MoverStandard: +0x6e0 0.0 (all 348), +0x6dc about 154.3-154.7 (a growing value, > 0). MoverManager: present,
+  speed 0 standing, up to 6.4 m/s running (velocity direction).
+- Halo: needC 1, needD 0, max 32, 0-5 hits per query.
+- Entity_WorldBounds: centre = position + (0, 0.87..0.89, 0), radius 1.0 standing (0.22 up when down).
+- HeroSuggestedCombatTarget 0xf271a0: false in all 78 calls. MeleeTarget (HeroMeleeManager +0x138): 0 in all picks.
+- Context: location type (WAMCollisionFinder 0xfbe970) 0 (38), 3 (19), 2 (16), 1 (4), none -> 4 (7); ranged state 0
+  (halo picks skip the collider); hit react 0x69a2d0 true (25 of 25); combo tags (WAMComboTagTracker +0x48 / +0x50):
+  0x100000 / 0 most, also 0, 0x2, 0x20002, 0x20000; 0xfc9d90 false 71, true 4; the move 0xfbe2c0 null in all 25
+  context calls; VolumeHunter never looked up (Stairs none).
+- [cache +0x210] (HasTargetRecords): present at every query; its records (8 x 0x1b0 at +0x50, flags +0xc 0x3) hold
+  two floats at +0x190, e.g. (5.377, 5.825) or (1e30, 5.374). TargetRecord190 0xfbe9c0 and TargetReachable 0x69a3d0
+  were not called in these takes.
+- Peter's HeroMeleeConfig (XZ, top, bottom, snap at min, snap at max, ignore angle, ignore snap without input):
+  AirMelee (8, 5, -10, 110, 90, 1.35, 1), AirToGround (5.5, -1, -10, 180, 180, 1.35, 1), SwingKick (9, 1.2, -10,
+  90, 70, 2.0, 0), Perch (5.5, 1.2, -3.25, 90, 70, 1.35, 1), Vault (10, 2.2, -2.2, 90, 70, 1.35, 1); InputAccuracy
+  (near 0.5, far 3.0, inner near 45, outer near 45, inner far 5, outer far 25).
+
 ## Left
 
 - Type 0 on the ground (0xfb0580 / 0xfb0020 with 0xfb7de0 and the ground reach test 0xfb7f70), the perch / lock
-  paths' finishers (0xfaded0, 0xfb56d0), the vault pick 0xfada70 (ring ids).
+  paths' finishers (0xfaded0, 0xfb56d0).
+- No take calls the target lists or the vault pick with candidates, so they have the oracle only.
 - The context replay: wamtgt-3 does not record 0xfc97e0's engine answers (location record, ranged collider, combo
   tags, hit react, stairs); the oracle covers it.
 - A reproducible enemy test set: the base's AI diverges between runs of the same pad.

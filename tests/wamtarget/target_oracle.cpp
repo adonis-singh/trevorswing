@@ -105,6 +105,9 @@ alignas(16) uint8_t g_hmm[0x40];    // HeroMoverManager
 alignas(16) uint8_t g_user[0x200];
 alignas(16) uint8_t g_coll[0x40];
 alignas(16) uint8_t g_input[0x40];
+alignas(16) uint8_t g_ft[0x40];      // HeroFreeRunTargeting (cache +0x240)
+uint32_t g_ranged_n;
+uint32_t g_ranged_h[0x80];
 alignas(16) uint8_t g_cfg[0x740];
 alignas(16) uint8_t g_haloA[0x60], g_haloB[0x60], g_ownAware[0x20], g_finder[0x60];
 alignas(16) uint8_t g_move[0x100];
@@ -333,6 +336,19 @@ MSABI void* s_stairs(void* vh, const void* cls) {
   if (cls != Cls(0xb2610c0)) { g_errors++; g_errWhere = "s_stairs"; }
   return f->stairsVal ? g_stairs : nullptr;
 }
+MSABI uint32_t s_rangedList(void* p, uint32_t* out, uint32_t max) {
+  if (p != g_rtp || max != 0x80) { g_errors++; g_errWhere = "s_rangedList"; }
+  for (uint32_t i = 0; i < g_ranged_n; ++i) out[i] = g_ranged_h[i];
+  return g_ranged_n;
+}
+MSABI void s_vaultDir(void* ft, const Vec3* d) {
+  if (ft != g_ft) { g_errors++; g_errWhere = "s_vaultDir"; }
+  g_olog.add(0x7d17, {fb(d->x), fb(d->y), fb(d->z)});
+}
+MSABI void s_vaultTarget(void* ft, uint32_t h) {
+  if (ft != g_ft) { g_errors++; g_errWhere = "s_vaultTarget"; }
+  g_olog.add(0x7d18, {h});
+}
 MSABI float s_stickMag(void* in) {
   if (in != g_input) { g_errors++; g_errWhere = "s_stickMag"; }
   return g_stickMag;
@@ -374,6 +390,7 @@ struct PortWorld : World {
       std::memcpy(&y, f.wt + 0x10c, 4);
       o->wamFlags = x | y;
       std::memcpy(&o->nearGroundHeight, f.prius + 0xb8, 4);
+      std::memcpy(&o->graph, f.prius + 0x14, 8);
       if (f.wt[0x11e]) std::memcpy(&o->subLocations, f.prius + 0x70, 4);
       o->hasGroundProvider = f.hasGprov;
       o->hasWtMover = f.hasWtMover;
@@ -431,6 +448,10 @@ struct PortWorld : World {
   void TraversalAdjust(Vec3* dir) override {
     g_plog.add(0x7a7a, {fb(dir->x), fb(dir->y), fb(dir->z)});
     if (g_travChange) *dir = g_travDir;
+  }
+  uint32_t RangedTargets(uint32_t* out, uint32_t max) override {
+    for (uint32_t i = 0; i < g_ranged_n && i < max; ++i) out[i] = g_ranged_h[i];
+    return g_ranged_n;
   }
 };
 
@@ -516,6 +537,7 @@ void RandomConfig(Rng& r) {
   g_c.airToGround = RandomRange(r);
   g_c.swingKick = RandomRange(r);
   g_c.perch = RandomRange(r);
+  g_c.vault = RandomRange(r);
   g_c.distNear = r.f(0.0f, 6.0f);
   g_c.distFar = r.chance(10) ? g_c.distNear : r.f(2.0f, 15.0f);
   g_c.innerNear = r.f(0.0f, 30.0f);
@@ -526,6 +548,7 @@ void RandomConfig(Rng& r) {
   PutRange(g_cfg + 0x80, g_c.airToGround);
   PutRange(g_cfg + 0xf8, g_c.swingKick);
   PutRange(g_cfg + 0x1c0, g_c.perch);
+  PutRange(g_cfg + 0x120, g_c.vault);
   std::memcpy(g_cfg + 0x720, &g_c.distNear, 24);
 }
 
@@ -579,6 +602,8 @@ void RandomFake(Rng& r, Fake& f, int i, const Vec3& hero) {
   f.wt[0x11e] = r.chance(15);
   const uint32_t nsub = r.chance(70) ? 0 : 1 + r.u(3);
   std::memcpy(f.prius + 0x70, &nsub, 4);
+  const uint64_t graph = r.chance(50) ? 0 : r.next();
+  std::memcpy(f.prius + 0x14, &graph, 8);
   const float ng = r.chance(30) ? r.f(-2.0f, -0.1f) : r.f(0.0f, 3.0f);
   std::memcpy(f.prius + 0xb8, &ng, 4);
   const uint32_t h70 = 0x500 + uint32_t(i) * 4, h5c = h70 + 1;
@@ -755,6 +780,9 @@ void install(ts::Oracle& o) {
   e.patch_jump(0x33ddbe0, (const void*)&s_stairs);
   e.patch_jump(0x1136cb0, (const void*)&s_stickMag);
   e.patch_jump(0x1136c70, (const void*)&s_stickDir);
+  e.patch_jump(0x10dd760, (const void*)&s_rangedList);
+  e.patch_jump(0x10a42a0, (const void*)&s_vaultDir);
+  e.patch_jump(0x10a42c0, (const void*)&s_vaultTarget);
   g_vtHealth[0x50 / 8] = (void*)&s_dead;
   g_vtGround[0x50 / 8] = (void*)&s_onGround;
   g_vtGprov[0x58 / 8] = (void*)&s_gprov;
@@ -773,6 +801,7 @@ void install(ts::Oracle& o) {
   put(0x1f0, g_user);
   put(0x130, g_coll);
   put(0xb8, g_input);
+  put(0x240, g_ft);
 }
 
 // The selection functions build their filter on the stack and never initialize its +0xc4 (the ground reach test
@@ -791,9 +820,29 @@ void dump(const char* what, const uint8_t* a, const uint8_t* b, size_t n) {
                    *(const uint32_t*)(b + k));
 }
 
-enum Fn { kFill, kAir, kKick, kPerch, kPick, kContext, kStick, kScore, kFns };
+enum Fn { kFill, kAir, kKick, kPerch, kPick, kContext, kStick, kScore, kList1, kList2, kList3, kVault, kGraph, kFns };
 const char* kFnNames[] = {"fill 0xfad550", "air 0xfaf920", "swing kick 0xfb1a70", "perch 0xfb12f0",
-                          "target pick 0xfc8320", "context 0xfc97e0", "stick 0xfb7c80", "pick 0xfb44e0"};
+                          "target pick 0xfc8320", "context 0xfc97e0", "stick 0xfb7c80", "pick 0xfb44e0",
+                          "list 0xfb2930", "list 0xfb3600", "list 0xfb31c0", "vault 0xfada70", "graph 0xfddd50"};
+
+// A result slot for the lists: entries of the case's actors (some repeated) near the hero, some scores negative.
+uint32_t ListSlot(Rng& r, Picker& p) {
+  const uint32_t si = r.u(16);
+  Slot& s = p.slots[si];
+  s.count = r.chance(10) ? r.u(2) : 2 + r.u(31);
+  s.best = r.chance(8) ? 0x20 + r.u(4) : (s.count ? r.u(s.count) : 0);
+  const Vec3 h{Hero().xf.m.r[3].x, Hero().xf.m.r[3].y, Hero().xf.m.r[3].z};
+  for (uint32_t k = 0; k < s.count; ++k) {
+    Entry& e = s.entries[k];
+    e.handle = g_n && r.chance(85) ? HandleOfFake(g_a[r.u(uint32_t(g_n))])
+                                   : (r.chance(50) ? uint32_t(r.u(8)) << 20 | r.u(0x100) : uint32_t(r.next()));
+    e.score = r.chance(15) ? r.f(-2.0f, -0.01f) : r.f(0.0f, 4.0f);
+    const float spread = r.chance(50) ? 3.0f : 12.0f;
+    e.point = {h.x + r.f(-spread, spread), h.y + r.f(-spread / 2, spread / 2), h.z + r.f(-spread, spread)};
+  }
+  const uint32_t gen = s.gen;
+  return r.chance(8) ? ((gen + 1) << 4 | si) : (gen << 4 | si);
+}
 
 }  // namespace
 
@@ -1044,6 +1093,50 @@ int main(int argc, char** argv) {
           const long oi = os ? ((uint8_t*)os - g_tp) : -1, pi = ps ? ((uint8_t*)ps - ptp) : -1;
           if (oi != pi) why += " slot";
           picked += os != nullptr;
+          break;
+        }
+        case kList1:
+        case kList2:
+        case kList3: {
+          const uint32_t id = ListSlot(r, pp);
+          std::memcpy(g_tp, ptp, sizeof ptp);
+          TargetList ol{}, pl{};
+          ol.count = int32_t(r.u(3));
+          for (auto& x : ol.handles) x = uint32_t(r.next());
+          pl = ol;
+          using ListFn = MSABI uint8_t (*)(void*, TargetList*, uint32_t);
+          const uint64_t rva = fn == kList1 ? 0xfb2930 : fn == kList2 ? 0xfb3600 : 0xfb31c0;
+          ScrubStack();
+          const bool oret = o.fn<ListFn>(rva)(g_tp, &ol, id) & 1;
+          const bool pret = fn == kList1 ? TargetList1(pp, id, pl, pw) : fn == kList2 ? TargetList2(pp, id, pl, pw)
+                                                                                     : TargetList3(pp, id, pl, pw);
+          if (oret != pret) why += " return";
+          if (std::memcmp(&ol, &pl, sizeof ol)) why += " list";
+          picked += oret;
+          break;
+        }
+        case kVault: {
+          g_ranged_n = r.chance(15) ? 0 : r.u(40);
+          for (uint32_t k = 0; k < g_ranged_n; ++k)
+            g_ranged_h[k] = g_n && r.chance(85) ? HandleOfFake(g_a[r.u(uint32_t(g_n))]) : uint32_t(r.next());
+          ScrubStack();
+          o.fn<StickFn>(0xfada70)(g_tp);
+          const VaultResult vr = VaultPick(pp, g_c, pw);
+          if (vr.hasTarget) g_plog.add(0x7d18, {vr.handle});
+          else g_plog.add(0x7d17, {fb(vr.dir.x), fb(vr.dir.y), fb(vr.dir.z)});
+          picked += vr.hasTarget;
+          break;
+        }
+        case kGraph: {
+          if (!g_n) break;
+          Fake& f = g_a[r.u(uint32_t(g_n))];
+          if (!f.hasWt) break;
+          uint64_t og = 0;
+          using GraphFn = MSABI uint64_t* (*)(void*, uint64_t*);
+          o.fn<GraphFn>(0xfddd50)(f.wt, &og);
+          TargetInfo ti;
+          pw.Info((Actor)f.obj, &ti);
+          if (og != TargetGraph(ti)) why += " graph";
           break;
         }
         default: std::abort();
