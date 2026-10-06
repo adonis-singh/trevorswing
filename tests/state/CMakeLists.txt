@@ -266,3 +266,5 @@ target_link_libraries(state_web_line_fire_oracle PRIVATE swingoracle)
 # Oracle: HeroStateMeleeSynced (port/state/melee_synced.cpp) vs Spider-Man2.exe on random states (needs the game files).
 difftest(state_melee_synced_oracle melee_synced_oracle.cpp)
 target_link_libraries(state_melee_synced_oracle PRIVATE swingoracle)
+difftest(state_combat_tracker_oracle combat_tracker_oracle.cpp)
+target_link_libraries(state_combat_tracker_oracle PRIVATE swingoracle)

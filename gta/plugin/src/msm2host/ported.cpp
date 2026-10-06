@@ -33,6 +33,7 @@
 #include "msm2/abilities_swing_corner.h"
 #include "msm2/abilities_web_wings.h"
 #include "msm2/ability_lock.h"
+#include "msm2/combat_tracker.h"
 #include "msm2/attach_collider.h"
 #include "msm2/buttons.h"
 #include "msm2/input.h"
@@ -99,6 +100,13 @@ constexpr float kHandBackGround = 0.3f;
 // The WAM peds' radius: the air melee's reach (HeroEnemyHalo's query: the largest range * 1.415 + 3, the swing kick's
 // 9 m range -> 15.7 m) rounded up.
 constexpr float kWamPedRadius = 16.0f;
+// The TargetData set HTM vf12 and CombatTracker read (the actors targeting the hero): every living human ped (the user's
+// decision) within the largest range vf12 tests, 50 m (.rdata 0x52fd0f8).
+constexpr float kEnemyRadius = 50.0f;
+// CombatTrackerPrius's DDL defaults (0x1a86820): CombatEndedQuietTime 3, YankPOITimerOff 2.5, YankPOITimerOn 2,
+// NoYankPOIStates 0x3024. The hero's own asset values are not read yet.
+constexpr float kCombatEndedQuietTime = 3.0f, kYankPOITimerOff = 2.5f, kYankPOITimerOn = 2.0f;
+constexpr uint32_t kNoYankPOIStates = 0x3024;
 constexpr float kTmDefaultWindow = 0.2f;  // .data 0x99e7aac
 // Seed::ground: a planar speed above this (m/s) enters Run, below it Idle (GTA's walk is 1.85 m/s).
 constexpr float kGroundEntryMoving = 0.5f;
@@ -669,6 +677,15 @@ public:
         hunter_.reset();
         kickWeb_.reset();
         wam_->reset(now_);
+        // CombatTracker vf0 0xa585a0 with the prius defaults: state 0 until its first update.
+        combat_ = {};
+        combat_.f88 = kCombatEndedQuietTime;
+        combat_.f98 = kNoYankPOIStates;
+        combat_.fa0 = kYankPOITimerOff;
+        combat_.fa4 = kYankPOITimerOn;
+        combat_.fa8 = 2;
+        combat_.f9c = kYankPOITimerOff;
+        combat_.f84 = -1.0f;
         meleeReq_ = {};
         dropoff_.reset(xf_);
         air_.reset();
@@ -790,6 +807,13 @@ public:
             // bit 0 is set, else counts the frame's dt.
             macroTime_ = (macro() & 1) ? 0.0f : macroTime_ + dt_;
             avoidFill();
+            // CombatTracker's batch 0xa589b0 (a component batch before the hero states): its attackers are the
+            // TargetData set's enemies.
+            world.enemies(pos_, kEnemyRadius, enemies_);
+            {
+                CombatEnv env(*this);
+                msm2::combat::CombatTrackerUpdate(combat_, dt_, env);
+            }
             // The hero's WAM components before the state machine (HeroWAMUser's updates, the attack picker 0xfcb280
             // with its hunter aim): the peds within the air melee's reach (HeroEnemyHalo's radius bound).
             std::vector<WorldPed> peds;
@@ -1290,13 +1314,51 @@ private:
             st::TmSet<float>(t, 0x7e8, track);
             f7ff = static_cast<uint8_t>((f7ff & 0xfc) | (layer0 ? 1 : 0) | (rising ? 2 : 0));
         }
-        // HTM vf12 0x1102720: +0x802 bit 3 (airborne, X is trick mode rather than melee) = tracker +0x76f bit 5 (set
-        // by the tracker frame after a swing, ground jump or glide) && !bit 4 && !(+0x7d0 bit 14). STAND-IN: bit 4,
-        // an enemy within melee range (the actor loop at 0x1102c20), is 0: the host has no enemies.
-        uint8_t& f802 = reinterpret_cast<uint8_t*>(&t)[0x802];
+        // HTM vf12 0x1102a83..0x1102d85: the combat words from the actors targeting the hero (TargetData [TM+0x668]
+        // +0x140 through 0x36a8a70, at most 32: the enemies_, nearest first). +0x802 bit 0 = CombatTracker state 3, bit
+        // 1 = an aim target (0x10481a0 types 8 / 1: none on the host, aim.h), bit 4 = an enemy within 50 m (20 m while
+        // the previous frame's bit 3 is set) that is not a rider (no ChaseController 0xae77f60 or RidableRider
+        // 0xad98d80); +0x7ec the nearest distance (1e30 without); +0x801 bit 7 any enemy, bit 6 one within 50 m.
+        uint8_t* tb = reinterpret_cast<uint8_t*>(&t);
+        uint8_t& f802 = tb[0x802];
+        uint8_t& f801 = tb[0x801];
+        {
+            const msm2::sf range = (f802 & 8) ? msm2::sf(20.0f) : msm2::sf(50.0f);
+            f802 &= 0xed;
+            f801 &= 0x3f;
+            msm2::sf nearest = msm2::FloatFromBits(0x7149f2ca);
+            f802 = uint8_t((f802 & 0xfe) | (combat_.state == 3 ? 1 : 0));
+            const bool aim = false;  // 0x10481a0: no aim target on the host
+            f802 = uint8_t((f802 & 0xfd) | (aim ? 2 : 0));
+            const Vec3 hero = st::TmGet<Vec3>(t, 0x710);
+            const size_t n = enemies_.size() < 32 ? enemies_.size() : 32;
+            for (size_t i = 0; i < n; ++i) {
+                const WorldEnemy& en = enemies_[i];
+                const msm2::sf dy = msm2::sf(en.pos.y) - msm2::sf(hero.y), dx = msm2::sf(en.pos.x) - msm2::sf(hero.x),
+                               dz = msm2::sf(en.pos.z) - msm2::sf(hero.z);
+                const msm2::sf m = msm2::fmax_sse(msm2::fmax_sse(msm2::fabs_bits(dz), msm2::fabs_bits(dy)),
+                                                  msm2::fabs_bits(dx));
+                const msm2::sf inv = msm2::sf(1.0f) / m;
+                const msm2::sf y = inv * dy, z = inv * dz, x = inv * dx;
+                const msm2::sf l = msm2::sqrt_ss((y * y + x * x) + z * z) * m;
+                const msm2::sf dist = msm2::sf(0.0f) < m ? l : msm2::sf(0.0f);
+                nearest = msm2::fmin_sse(nearest, dist);
+                const bool near50 = (f801 & 0x40) || !(dist >= msm2::sf(50.0f)) || (f802 & 2);
+                f801 = uint8_t((f801 & 0xbf) | (near50 ? 0xc0 : 0x80));
+                if (f802 & 0x10) continue;
+                if (dist >= range && !(f802 & 2)) continue;
+                if (en.rider) continue;
+                f802 |= 0x10;
+            }
+            st::TmSet<float>(t, 0x7ec, float(nearest));
+        }
+        // HTM vf12 0x1102dc3: +0x802 bit 3 (airborne, X is trick mode rather than melee) = tracker +0x76f bit 5 (set
+        // by the tracker frame after a swing, ground jump or glide) && !bit 4 && !(+0x7d0 bit 14).
         const bool air = (reinterpret_cast<const uint8_t*>(&tracker())[0x76f] & 0x20) && !(f802 & 0x10) &&
                          !((t.f7d0 >> 14) & 1);
         f802 = static_cast<uint8_t>((f802 & 0xf7) | (air ? 8 : 0));
+        // 0x1102e44: without an enemy, +0x801 bit 7 = CombatTracker state 2 or 3.
+        if (!(f801 & 0x80)) f801 = uint8_t((f801 & 0x7f) | (combat_.state == 2 || combat_.state == 3 ? 0x80 : 0));
         // vf12 0x1102e6a..0x1102ea0: +0x802 bit 2 (TransitionTraversalDodge's gate) = tracker +0x76f bit 5 && the
         // mover not standing (+0x45c, its published mode) && !(+0x7ff bit 2).
         const bool traversal = (reinterpret_cast<const uint8_t*>(&tracker())[0x76f] & 0x20) && moverFull().pubMode != 0 &&
@@ -4139,6 +4201,52 @@ private:
         }
     }
 
+    // ---- CombatTracker [cache+0x148] (msm2/combat_tracker.h): its update 0xa596f0 and the state setters' words.
+    struct CombatEnv final : msm2::combat::CombatTrackerEnv {
+        Ported& o;
+        explicit CombatEnv(Ported& p) : o(p) {}
+        int32_t Mode() override { return 0; }  // .data 0xc1e5a60: no scripted combat in free roam
+        // The component at +0x58: its +0xfff4 counts the actors targeting the hero (the TargetData set).
+        bool Attackers(int32_t* n) override {
+            *n = int32_t(o.enemies_.size());
+            return true;
+        }
+        // +0x5c, the passive mode's melee interactable yank POIs (YankPOITimerOff / On): not hosted, none.
+        bool Near(uint32_t, bool*) override { return false; }
+        // 0xa59330 / 0xa59450 / 0xa59530: their tracker words (their devstats, effects 0x2a3eea0 and 0xa59220 are
+        // telemetry and audio).
+        void Enter3() override {
+            msm2::combat::CombatTracker& t = o.combat_;
+            if (t.state == 3) return;
+            t.f80 = 6;
+            t.f84 = -1.0f;
+            t.f68 = t.f70 = o.now_;
+            t.f8c |= 4;
+            t.state = 3;
+        }
+        void Enter2() override {
+            msm2::combat::CombatTracker& t = o.combat_;
+            if (t.state == 2) return;
+            t.f80 = 2;
+            t.f84 = -1.0f;
+            if (t.state == 3) t.f78 = o.now_;
+            t.f8c |= 4;
+            t.f68 = o.now_;
+            t.state = 2;
+        }
+        void Enter1() override {
+            msm2::combat::CombatTracker& t = o.combat_;
+            if (t.state == 1) return;
+            if (t.f8c & 4) {
+                if (t.state == 3) t.f78 = o.now_;
+                t.f8c &= ~4u;
+            }
+            t.fa8 |= 2;
+            t.f9c = t.fa0;
+            t.state = 1;
+        }
+    };
+
     // ---- HeroStateMeleeSynced (HostMeleeSynced): the ground combo and the other Synced moves, entered after the
     // requesting state's OnExit
 
@@ -6117,6 +6225,8 @@ private:
     HostLaunch launch_;
     HostSwingKick kick_;
     HostMeleeSynced synced_;
+    std::vector<WorldEnemy> enemies_;           // this frame's TargetData set (World::enemies within kEnemyRadius)
+    msm2::combat::CombatTracker combat_{};      // the hero's CombatTracker [cache+0x148]
     MeleeHooksImpl meleeHooks_;
     HostKickCheck kickCheck_;
     KickNext kickNext_ = KickNext::None;  // the state the kick's CheckTransitions requested
@@ -6152,7 +6262,7 @@ private:
         float animTime() override { return g().LayerTime(0); }
         // [[cache+0x148]+0x48]: CombatTracker's state, 1 (Passive) on the host: GTA's peds do not feed MSM2's combat
         // tracker (its writer is not located, docs/re/wam-user.md).
-        uint8_t combatState() override { return 1; }
+        uint8_t combatState() override { return uint8_t(o->combat_.state); }
         bool abilityLocked(uint32_t lock) override { return msm2::abilitylock::Locked(o->lock_, lock, o->now_); }
         const uint8_t* mover() override { return o->mover_; }
         Vec3 moverVelocity() override { return o->moverVel(true); }

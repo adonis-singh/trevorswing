@@ -222,6 +222,14 @@ struct CrowdPed {
     Vec3 velocity{};  // m/s
 };
 
+// An MSM2 enemy for the hero's combat words (HTM vf12's TargetData set, CombatTracker's attackers): every living human
+// ped but the player's (the user's decision: all GTA peds are enemies; animals are not).
+struct WorldEnemy {
+    int entity = 0;
+    Vec3 pos{};          // the feet (MSM2 space)
+    bool rider = false;  // in or on a vehicle (MSM2's RidableRider)
+};
+
 // A hit the hero's melee sent a ped (msm2::melee::DamagePacket's values): GTA's reaction runs in the World.
 struct PedHit {
     int entity = 0;
@@ -240,6 +248,8 @@ public:
     virtual void peds(Vec3, float, std::vector<WorldPed>& out) { out.clear(); }
     // The peds on foot within radius of center (MSM2 space), no line of sight test. A world without peds has none.
     virtual void crowd(Vec3, float, std::vector<CrowdPed>& out) { out.clear(); }
+    // The enemies within radius of center, nearest first. A world without peds has none.
+    virtual void enemies(Vec3, float, std::vector<WorldEnemy>& out) { out.clear(); }
     // GTA's reaction to a melee hit on a ped (GtaWorld). Worlds without peds get no hits.
     virtual void hitPed(const PedHit&) { throw std::logic_error("this World has no peds"); }
     // Volumes whose XZ disc intersects the disc (center, radius): static records plus vehicle boxes.

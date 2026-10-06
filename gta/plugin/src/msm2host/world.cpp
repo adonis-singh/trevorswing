@@ -516,6 +516,8 @@ void GtaWorld::peds(Vec3 center, float radius, std::vector<WorldPed>& out) {
     for (int i = 0; i < cnt; ++i) {
         const Ped e = arr[i];
         if (e == player) continue;
+        // Animals are no MSM2 enemies; a ped in or on a vehicle is a rider (WorldEnemy::rider), no melee target.
+        if (!PED::IS_PED_HUMAN(e) || PED::IS_PED_IN_ANY_VEHICLE(e, false) || PED::IS_PED_ON_MOUNT(e)) continue;
         const GVec gp = g(ENTITY::GET_ENTITY_COORDS(e, true));
         Vec3 pos = toMsm2(gp);
         pos.y -= kPedOrigin;  // the feet
@@ -568,6 +570,23 @@ void GtaWorld::crowd(Vec3 center, float radius, std::vector<CrowdPed>& out) {
         if (length(pos - center) > radius) continue;
         out.push_back({e, pos, m(ENTITY::GET_ENTITY_VELOCITY(e))});
     }
+}
+
+void GtaWorld::enemies(Vec3 center, float radius, std::vector<WorldEnemy>& out) {
+    out.clear();
+    const Ped player = PLAYER::PLAYER_PED_ID();
+    int arr[1024];
+    const int cnt = shv::worldGetAllPeds(arr, 1024);
+    for (int i = 0; i < cnt; ++i) {
+        const Ped e = arr[i];
+        if (e == player || !PED::IS_PED_HUMAN(e) || PED::IS_PED_DEAD_OR_DYING(e, true)) continue;
+        Vec3 pos = toMsm2(g(ENTITY::GET_ENTITY_COORDS(e, true)));
+        pos.y -= kPedOrigin;
+        if (length(pos - center) > radius) continue;
+        out.push_back({e, pos, PED::IS_PED_IN_ANY_VEHICLE(e, false) || PED::IS_PED_ON_MOUNT(e)});
+    }
+    std::sort(out.begin(), out.end(),
+              [&](const WorldEnemy& x, const WorldEnemy& y) { return length(x.pos - center) < length(y.pos - center); });
 }
 
 // The hit (MSM2's DamagePacket): GTA's damage of the packet's amount, and for a knockback (level 3 and up) GTA's
