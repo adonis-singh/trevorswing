@@ -156,3 +156,9 @@ gadgets, abilities.
 ## Phase 2 dropped (user, 2026-10-06): "Let's fuck phase 2 dude, just focus on phase 1 being perfected."
 No Phase 2 work of either kind (translation or Los Santos inside MSM2). lsmap/ (the Maze Bank feasibility converter,
 docs/msm2-world-format.md) and the lead branch stay in the repo, untouched. All effort goes to Phase 1.
+
+## Background jobs (2026-10-07)
+Start every long job as `systemd-run --user --slice=swarm.slice --unit=<agent>-<job> ...` (games: --slice=games.slice).
+A plain `systemd-run --user` lands in app.slice, and tools/strays.sh then moves its processes into swarm-strays.service,
+so `systemctl --user stop <unit>` no longer stops them and they outlive the agent. Keep machine load < 15: check
+`uptime` before starting parallel runs; load reached 34 on 2026-10-06 with several agents running sweeps at once.
