@@ -454,7 +454,12 @@ def run(cfg_path: Path) -> None:
         place(0)
     elif ground:
         hand = entry
-        cam_row, cam_off, turn = hand, msm2_cam_off(cfg, hand), 0.0
+        # The prefix before the entry plays with Trevor held, and its right stick turns GTA's camera
+        # (peter_ground_stairs turns MSM2's camera to the steps): the plugin sets the camera again CAMERA_SET_ROWS rows
+        # before the entry (padscript_camera below).
+        cam_row, cam_off, turn = hand - CAMERA_SET_ROWS, msm2_cam_off(cfg, hand), 0.0
+        if any(int(r[5]) or int(r[6]) for r in rows[cam_row:hand]):
+            raise RuntimeError(f"right stick in rows {cam_row}-{hand - 1}, where the camera is set")
         cam_rel = cam_off
         cam_yaw_want = (s["heading"] + cam_off + 540) % 360 - 180
         cam_pitch_want = msm2_cam(cfg, hand, "pitch")
@@ -501,6 +506,7 @@ def run(cfg_path: Path) -> None:
         send("swing_enter_wallrun " + " ".join(map(str, wallrun)))
     elif ground:
         send(f"swing_enter_ground {hand}")
+        send(f"padscript_camera {cam_row} {cam_yaw_want} {cam_pitch_want}")
     elif perch:
         send(f"swing_enter_perch 0 {msm2_perch_camera_idle(cfg)!r}")
     else:

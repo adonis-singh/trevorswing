@@ -1,15 +1,18 @@
 # Peter (save peter_govstairs: perched on the corner post at MSM2 (99.3, 7.4, -22.2) facing -x, by the front steps of
 # a Midtown government building; the lower flight rises 3 m from x 93 to a landing at x 86, y 4). RT + right drops
 # him to the sidewalk at (99.15, 1, -39.8) facing -z; 23 frames of right stick left turn the camera to face the steps
-# (-x); 6 s standing let MSM2 leave AlertedIdle (the drop lands by peds) for Idle before the walk. Measured part,
-# along z -39 .. -37: walk up (stick 16000), stop near the top, walk down, jog up (25000) and down, sprint (RT) up to
-# the landing and down, as the GTA host's stairs reference (claude-polish). Frames at 60 fps.
+# (-x); a 10-frame step turns Peter to them; 6 s standing let MSM2 leave AlertedIdle (the drop lands by peds) for
+# Idle before the walk. Measured part, along z -39 .. -37: walk up (stick 16000), stop near the top, walk down, jog
+# up (25000) and down, sprint (RT) up to the landing and down, as the GTA host's stairs reference (claude-polish).
+# Frames at 60 fps.
 # frames buttons lt rt lx ly rx ry
 60 - 0 0 0 0 0 0
 15 - 0 255 32767 0 0 0
 240 - 0 0 0 0 0 0
 23 - 0 0 0 0 -32767 0
-360 - 0 0 0 0 0 0
+60 - 0 0 0 0 0 0
+10 - 0 0 0 16000 0 0
+300 - 0 0 0 0 0 0
 880 - 0 0 0 16000 0 0
 90 - 0 0 0 0 0 0
 800 - 0 0 0 -16000 0 0

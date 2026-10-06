@@ -354,6 +354,9 @@ void Host::rumbleFrame(const Output& prev, const Output& o, float dt) {
     if (prev.anim.move != Move::Ground && o.anim.move == Move::Ground) rumble_.actorEvent(kOnLandEvent);
     if (o.wings != prev.wings) rumble_.actorEvent(o.wings ? kWingsuitStart : kWingsuitStop);
     const Rumble::Motors m = rumble_.frame(dt);
+    last_.rumbleLeft = msm2::rumble::XInputSpeed(m.left);
+    last_.rumbleRight = msm2::rumble::XInputSpeed(m.right);
+    last_.rumbleSent = m.sent;
     if (padTest[0] < 0) {
         if (rumble) padMotors(m.left, m.right);
         else PAD::STOP_CONTROL_SHAKE(0);
