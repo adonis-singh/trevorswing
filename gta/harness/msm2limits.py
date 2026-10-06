@@ -1,4 +1,10 @@
-"""MSM2's own limits on the test set's recordings that feelcheck holds the host to.
+"""MSM2's own limits on the current MSM2 references that feelcheck holds the host to.
+
+References (references()): every session of tests/testset.txt in the given test set, and every dev recording a
+side-by-side config names as its MSM2 side (gta/harness/sbs/*.json "msm2" under data/recordings/dev: the references
+the renders are compared with). Each limit is the largest over all of them, with the recording it came from. One test
+set alone is not MSM2's range: testset.1005-0709 swing_jump_chain gave SwingJump dist_m 7.06 m while the slingshot's own
+reference dev/peter_slingshot_ref_1005 reaches 7.79 m (claude-feel 10-06).
 
 Camera, per MSM2 hero state: the largest per-frame change of the camera's offset from the hero (m) and of its view
 direction (deg) (user 10-02 13:05: no camera step larger than MSM2's own for that state), and the 99th percentile of
@@ -11,8 +17,8 @@ Swing facing, per swing class: the largest angle between the actor's horizontal 
 actor is the clip's own (kick_2rh_pull faces the camera in MSM2 too, lead 10-02 20:29), so the host is held to this
 on its entity facing; the clip and phase are sbs_diff's to compare.
 
-  msm2limits.py <test set dir>              every session in tests/testset.txt -> data/gta/msm2_limits.json
-  msm2limits.py lint <test set dir>         adds the "lint" limits (feelcheck.lint) to data/gta/msm2_limits.json
+  msm2limits.py <test set dir>              every reference -> data/gta/msm2_limits.json
+  msm2limits.py lint <test set dir>         adds the "lint" limits (feelcheck.lint) over every reference
   msm2limits.py camera <session> <out>      one recording's per-frame camera (run through tools/heavy.sh)
   msm2limits.py facing <session> <out> [graph dir]  one recording's swing facing; optional retained graph metadata
 
@@ -40,6 +46,8 @@ import graph_trace  # on sys.path through sbs_host
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "data/gta/msm2_limits.json"
+SBS_CONFIGS = ROOT / "gta/harness/sbs"
+DEV = ROOT / "data/recordings/dev"
 SWING_TIME = 0xE47DA57F
 ON_FOOT = ("HeroStateIdle", "HeroStateRun", "HeroStateAlertedIdle")  # what GTA's ped is after a hand-back
 
@@ -179,12 +187,26 @@ def pose_rates() -> dict[str, dict[str, float]]:
     return rates
 
 
+def references(testset: Path) -> dict[str, Path]:
+    """Name ("testset/<session>" or "dev/<recording>") -> recording dir: the test set's sessions and the side-by-side
+    configs' dev references."""
+    out = {name: testset / name.removeprefix("testset/") for name in
+           (l.strip() for l in open(ROOT / "tests/testset.txt")) if name and not name.startswith("#")}
+    for cfg in sorted(SBS_CONFIGS.glob("*.json")):
+        src = ROOT / json.loads(cfg.read_text())["msm2"]
+        if src.parent.resolve() == DEV.resolve():
+            if not (src / "rec.bin").is_file():
+                raise FileNotFoundError(f"{cfg.name}: MSM2 reference {src} has no rec.bin")
+            out[f"dev/{src.name}"] = src
+    return out
+
+
 def lint_main(testset: Path) -> None:
-    sessions = [l.strip() for l in open(ROOT / "tests/testset.txt") if l.strip() and not l.startswith("#")]
     states: dict[str, dict] = {}
     dv: dict[str, list] = {}
-    for name in sessions:
-        per_state, changes = session_lint(testset / name.removeprefix("testset/"))
+    refs = references(testset)
+    for name, sdir in refs.items():
+        per_state, changes = session_lint(sdir)
         for state, m in per_state.items():
             lim = states.setdefault(state, {k: [0.0, None] for k in m})
             for k, v in m.items():
@@ -195,18 +217,19 @@ def lint_main(testset: Path) -> None:
                 dv[before] = [v, name, f]
         print(name, flush=True)
     data = json.loads(OUT.read_text())
-    data["lint"] = {"testset": testset.resolve().name, "states": states, "ground_dv": dv, "pose_dps": pose_rates()}
+    data["lint"] = {"testset": testset.resolve().name, "references": sorted(refs), "states": states, "ground_dv": dv,
+                    "pose_dps": pose_rates()}
     OUT.write_text(json.dumps(data, indent=1) + "\n")
     print(f"wrote {OUT} lint: {len(states)} states, {len(data['lint']['pose_dps'])} clip categories")
 
 
 def main(testset: Path) -> None:
-    sessions = [l.strip() for l in open(ROOT / "tests/testset.txt") if l.strip() and not l.startswith("#")]
     limits: dict[str, dict] = {}
     cuts: dict[str, list[float]] = {}
     swing: dict[str, list] = {}
-    for name in sessions:
-        for state, f, pos, ang, cut in session_steps(testset / name.removeprefix("testset/")):
+    refs = references(testset)
+    for name, sdir in refs.items():
+        for state, f, pos, ang, cut in session_steps(sdir):
             lim = limits.setdefault(state, {"offset_m": [0.0, None, 0], "view_deg": [0.0, None, 0], "frames": 0})
             lim["frames"] += 1
             for k, v in (("offset_m", pos), ("view_deg", ang)):
@@ -214,7 +237,7 @@ def main(testset: Path) -> None:
                     lim[k] = [v, name, f]
             if cut is not None:
                 cuts.setdefault(state, []).append(cut)
-        for r in session_facing(testset / name.removeprefix("testset/")):
+        for r in session_facing(sdir):
             lim = swing.setdefault(r["class"], {"off_deg": [0.0, None, 0], "frames": 0})
             lim["frames"] += 1
             if float(r["off_deg"]) > lim["off_deg"][0]:
@@ -222,8 +245,9 @@ def main(testset: Path) -> None:
         print(name, flush=True)
     for state, c in cuts.items():
         limits[state]["cut_p99_m"] = float(np.percentile(c, 99))
-    OUT.write_text(json.dumps({"testset": testset.resolve().name, "states": limits, "swing_facing": swing}, indent=1)
-                   + "\n")
+    data = json.loads(OUT.read_text())
+    data |= {"testset": testset.resolve().name, "references": sorted(refs), "states": limits, "swing_facing": swing}
+    OUT.write_text(json.dumps(data, indent=1) + "\n")
     print(f"wrote {OUT}: {len(limits)} states, {len(swing)} swing classes")
 
 
