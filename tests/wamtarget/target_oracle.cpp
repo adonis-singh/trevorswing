@@ -105,7 +105,8 @@ alignas(16) uint8_t g_hmm[0x40];    // HeroMoverManager
 alignas(16) uint8_t g_user[0x200];
 alignas(16) uint8_t g_coll[0x40];
 alignas(16) uint8_t g_input[0x40];
-alignas(16) uint8_t g_ft[0x40];      // HeroFreeRunTargeting (cache +0x240)
+alignas(16) uint8_t g_ft[0x6300];    // HeroFreeRunTargeting (cache +0x240): its target handle +0x62f8 (0xfb0020)
+bool g_ftHas = false;                // 0x10a1170
 uint32_t g_ranged_n;
 uint32_t g_ranged_h[0x80];
 alignas(16) uint8_t g_cfg[0x740];
@@ -345,6 +346,16 @@ MSABI void s_vaultDir(void* ft, const Vec3* d) {
   if (ft != g_ft) { g_errors++; g_errWhere = "s_vaultDir"; }
   g_olog.add(0x7d17, {fb(d->x), fb(d->y), fb(d->z)});
 }
+// 0xfb7f70, the ground reach test (not ported: the port throws where the original calls it).
+bool g_reachCalled = false;
+MSABI uint8_t s_reach(void*, void*, void*, void*) {
+  g_reachCalled = true;
+  return 0;
+}
+MSABI void* s_ftTarget(void* ft) {
+  if (ft != g_ft) { g_errors++; g_errWhere = "s_ftTarget"; }
+  return g_ftHas ? ft : nullptr;
+}
 MSABI void s_vaultTarget(void* ft, uint32_t h) {
   if (ft != g_ft) { g_errors++; g_errWhere = "s_vaultTarget"; }
   g_olog.add(0x7d18, {h});
@@ -453,6 +464,10 @@ struct PortWorld : World {
     for (uint32_t i = 0; i < g_ranged_n && i < max; ++i) out[i] = g_ranged_h[i];
     return g_ranged_n;
   }
+  bool FreeRunTarget(uint32_t* h) override {
+    if (g_ftHas) std::memcpy(h, g_ft + 0x62f8, 4);
+    return g_ftHas;
+  }
 };
 
 struct PortContextWorld : ContextWorld {
@@ -533,6 +548,10 @@ void PutRange(uint8_t* at, const Range& g) {  // +8..+0x20 of a HeroMeleeRangeDa
 MeleeConfig g_c;
 void RandomConfig(Rng& r) {
   std::memset(g_cfg, 0, sizeof g_cfg);
+  g_c.defaultMelee = RandomRange(r);
+  g_c.groundToAir = RandomRange(r);
+  g_c.rageBonus = {r.f(0.0f, 3.0f), r.f(-1.0f, 1.0f), r.f(-2.0f, 0.0f)};
+  g_c.venomBonus = {r.f(0.0f, 3.0f), r.f(-1.0f, 1.0f), r.f(-2.0f, 0.0f)};
   g_c.airMelee = RandomRange(r);
   g_c.airToGround = RandomRange(r);
   g_c.swingKick = RandomRange(r);
@@ -544,6 +563,10 @@ void RandomConfig(Rng& r) {
   g_c.outerNear = r.f(10.0f, 90.0f);
   g_c.innerFar = r.f(0.0f, 30.0f);
   g_c.outerFar = r.f(10.0f, 90.0f);
+  PutRange(g_cfg + 0x30, g_c.defaultMelee);
+  PutRange(g_cfg + 0xa8, g_c.groundToAir);
+  std::memcpy(g_cfg + 0x6a8, &g_c.rageBonus, 12);
+  std::memcpy(g_cfg + 0x6c0, &g_c.venomBonus, 12);
   PutRange(g_cfg + 0x58, g_c.airMelee);
   PutRange(g_cfg + 0x80, g_c.airToGround);
   PutRange(g_cfg + 0xf8, g_c.swingKick);
@@ -783,6 +806,8 @@ void install(ts::Oracle& o) {
   e.patch_jump(0x10dd760, (const void*)&s_rangedList);
   e.patch_jump(0x10a42a0, (const void*)&s_vaultDir);
   e.patch_jump(0x10a42c0, (const void*)&s_vaultTarget);
+  e.patch_jump(0x10a1170, (const void*)&s_ftTarget);
+  e.patch_jump(0xfb7f70, (const void*)&s_reach);
   g_vtHealth[0x50 / 8] = (void*)&s_dead;
   g_vtGround[0x50 / 8] = (void*)&s_onGround;
   g_vtGprov[0x58 / 8] = (void*)&s_gprov;
@@ -820,10 +845,12 @@ void dump(const char* what, const uint8_t* a, const uint8_t* b, size_t n) {
                    *(const uint32_t*)(b + k));
 }
 
-enum Fn { kFill, kAir, kKick, kPerch, kPick, kContext, kStick, kScore, kList1, kList2, kList3, kVault, kGraph, kFns };
+enum Fn { kFill, kAir, kKick, kPerch, kPick, kContext, kStick, kScore, kList1, kList2, kList3, kVault, kGraph, kGroundAir,
+          kGround, kFns };
 const char* kFnNames[] = {"fill 0xfad550", "air 0xfaf920", "swing kick 0xfb1a70", "perch 0xfb12f0",
                           "target pick 0xfc8320", "context 0xfc97e0", "stick 0xfb7c80", "pick 0xfb44e0",
-                          "list 0xfb2930", "list 0xfb3600", "list 0xfb31c0", "vault 0xfada70", "graph 0xfddd50"};
+                          "list 0xfb2930", "list 0xfb3600", "list 0xfb31c0", "vault 0xfada70", "graph 0xfddd50",
+                          "ground-to-air 0xfb0580", "ground 0xfb0020"};
 
 // A result slot for the lists: entries of the case's actors (some repeated) near the hero, some scores negative.
 uint32_t ListSlot(Rng& r, Picker& p) {
@@ -869,7 +896,7 @@ int main(int argc, char** argv) {
   const auto oStick = o.fn<StickFn>(0xfb7c80);
   PortWorld pw;
   PortContextWorld pcw(pw);
-  long cases[kFns] = {}, bad[kFns] = {}, totalBad = 0, picked = 0, slots = 0, cands = 0, thrown = 0;
+  long cases[kFns] = {}, bad[kFns] = {}, totalBad = 0, picked = 0, slots = 0, cands = 0, thrown = 0, reachSkips = 0;
   alignas(16) static uint8_t ptp[0x31a8];
   alignas(16) static uint8_t ofilter[0x3d0];
   for (long i = 0; i < n; ++i) {
@@ -942,6 +969,44 @@ int main(int argc, char** argv) {
           Slot* ps = fn == kAir    ? SelectAir(pp, dir, (Actor)lock, bypass, g_c, pw)
                      : fn == kKick ? SelectSwingKick(pp, dir, (Actor)lock, bypass, g_c, pw)
                                    : SelectPerch(pp, dir, (Actor)lock, bypass, g_c, pw);
+          const long oi = os ? ((uint8_t*)os - g_tp) : -1, pi = ps ? ((uint8_t*)ps - ptp) : -1;
+          if (oi != pi) why += " slot";
+          picked += os != nullptr;
+          break;
+        }
+        case kGroundAir: {
+          // Without candidates (each candidate meets the unported filter flag 0x80 test in the port) or a lock: the
+          // filter, the halo query and no slot.
+          g_halo[0].n = g_halo[1].n = 0;
+          const Vec3 dir = RandomDir(r);
+          ScrubStack();
+          void* os = o.fn<SelFn>(0xfb0580)(g_tp, &dir, nullptr, 0);
+          Slot* ps = SelectGroundToAir(pp, dir, 0, false, g_c, pw);
+          if (os || ps) why += " slot";
+          break;
+        }
+        case kGround: {
+          const Vec3 dir = RandomDir(r);
+          void* lock = g_n && r.chance(10) ? g_a[r.u(uint32_t(g_n))].obj : nullptr;
+          const uint8_t bypass = r.chance(50);
+          g_ftHas = r.chance(40);
+          const uint32_t fth = g_n && r.chance(80) ? HandleOfFake(g_a[r.u(uint32_t(g_n))]) : uint32_t(r.next());
+          std::memcpy(g_ft + 0x62f8, &fth, 4);
+          g_reachCalled = false;
+          ScrubStack();
+          void* os = o.fn<SelFn>(0xfb0020)(g_tp, &dir, lock, bypass);
+          Slot* ps = nullptr;
+          try {
+            ps = SelectGround(pp, dir, (Actor)lock, bypass, g_c, pw);
+          } catch (const std::runtime_error& ex) {
+            if (!g_reachCalled || !std::strstr(ex.what(), "0xfb7f70")) throw;
+            // The reach test: the original went on with the stub's answer; nothing to compare.
+            reachSkips++;
+            std::memcpy(ptp, g_tp, sizeof ptp);
+            g_plog.v = g_olog.v;
+            break;
+          }
+          if (g_reachCalled) why += " reach test (port did not call it)";
           const long oi = os ? ((uint8_t*)os - g_tp) : -1, pi = ps ? ((uint8_t*)ps - ptp) : -1;
           if (oi != pi) why += " slot";
           picked += os != nullptr;
@@ -1163,8 +1228,8 @@ int main(int argc, char** argv) {
   }
   for (int f = 0; f < kFns; ++f) std::printf("  %-24s %9ld cases %ld mismatches\n", kFnNames[f], cases[f], bad[f]);
   std::printf("wamtarget_oracle: %ld cases, %ld mismatches; %ld picks with a target, %ld candidates filled, %ld "
-              "threw; component lookups %d hashed %d listed\n",
-              n, totalBad, picked, cands, thrown, g_lookups[0], g_lookups[1]);
+              "threw, %ld ground cases at the unported reach test; component lookups %d hashed %d listed\n",
+              n, totalBad, picked, cands, thrown, reachSkips, g_lookups[0], g_lookups[1]);
   (void)slots;
   return totalBad ? 1 : 0;
 }

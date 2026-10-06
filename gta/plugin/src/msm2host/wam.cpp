@@ -457,6 +457,8 @@ struct HostWam::TargetWorld final : wt::World, wt::ContextWorld {
     uint32_t MeleeTarget() override { return o.mgr_.comboTarget; }  // HeroMeleeManager +0x138
     Vec3 MoveDirection() override { notHosted("HeroMoverManager vf 0xb8"); }
     void TraversalAdjust(Vec3*) override {}  // 0xf31670: unchanged (as the picker's StickAdjust)
+    // HeroFreeRunTargeting's target (0x10a1170): none (the picker's HeroMotion answered none in every recorded call).
+    bool FreeRunTarget(uint32_t*) override { return false; }
     // HeroRangedTargetProcessor's targets: the peds the halo sees.
     uint32_t RangedTargets(uint32_t* out, uint32_t max) override {
         uint32_t n = 0;
@@ -833,6 +835,10 @@ void HostWam::hitWindowEnd() { ml::HitWindowEnd(mgr_, *melee_); }
 HostWam::HostWam(const std::string& twam, const std::string& meleeCfg, WamHero& hero)
     : hero_(hero), graph_(readFile(twam), kPeterGraph), meleeCfg_(readFile(meleeCfg)) {
     if (meleeCfg_.size() != 0x740) throw std::runtime_error("HostWam: " + meleeCfg + " is not a 0x740-byte config");
+    meleeConfig_.defaultMelee = rangeAt(meleeCfg_, 0x30);
+    meleeConfig_.groundToAir = rangeAt(meleeCfg_, 0xa8);
+    meleeConfig_.rageBonus = Get<Vec3>(meleeCfg_.data(), 0x6a8);
+    meleeConfig_.venomBonus = Get<Vec3>(meleeCfg_.data(), 0x6c0);
     meleeConfig_.airMelee = rangeAt(meleeCfg_, 0x58);
     meleeConfig_.airToGround = rangeAt(meleeCfg_, 0x80);
     meleeConfig_.swingKick = rangeAt(meleeCfg_, 0xf8);

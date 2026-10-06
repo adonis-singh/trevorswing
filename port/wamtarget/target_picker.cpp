@@ -219,7 +219,9 @@ bool Score(const Filter& f, Entry& out, const Cand& c, const Vec3& d, bool hasIn
   // In range: above the bottom (vcomiss / jbe) and not at or over the top (jb, NaN passes). Filters with the
   // ground reach test (+0xc4) are not ported (0xfb0f90 / 0xfb0020 / 0xfaded0); MSM2 leaves +0xc4 unset in these
   // filters, the port takes it as 0.
-  const bool heightOk = (hh > bot && !(hh >= top)) || (bd > bot && !(bd >= top));
+  const bool band = (hh > bot && !(hh >= top)) || (bd > bot && !(bd >= top));
+  if (!band && f.reachTest) NotPorted("the ground reach test 0xfb7f70 ([cache+0x2f0] contacts)");
+  const bool heightOk = band;
   const bool ok = heightOk && !(de >= xz);
   const sf snap = sf(0.017453292f) * (((sf(R.snapMax) - R.snapMin) * tt + R.snapMin));
   const bool angleOk = !(ang > snap) || !(dist > sf(R.ignoreAngle));
@@ -488,6 +490,64 @@ Slot* SelectPerch(Picker& p, const Vec3& dir, Actor lock, bool bypass, const Mel
   return Pick(p, f, dir, c, w);
 }
 
+// 0xfb0580: GroundToAirMeleeRange, flags 0xa6, lead 0.2; its result must pass 0xfb7de0.
+Slot* SelectGroundToAir(Picker& p, const Vec3& dir, Actor lock, bool bypass, const MeleeConfig& c, World& w) {
+  Filter f = NewFilter();
+  f.flags |= 0xa6;
+  f.leadTime = FloatFromBits(0x3e4ccccd);
+  SetRange(f, c.groundToAir, p);
+  Slot* s;
+  if (lock) {
+    s = PickGiven(p, f, lock, dir, bypass, c, w);
+  } else {
+    Fill(f, 0, 0, 0, w);
+    s = Pick(p, f, dir, c, w);
+  }
+  if (s) NotPorted("the ground-to-air pick's check 0xfb7de0");
+  return nullptr;
+}
+
+// 0xfb0020: DefaultMeleeRange (flags 0x120d, the reach test, plus the rage / venom range bonus vectors), halo A and
+// halo B (kMeleeTarget), VaultMeleeRange as a second range, the free run's target as a candidate of that range.
+Slot* SelectGround(Picker& p, const Vec3& dir, Actor lock, bool bypass, const MeleeConfig& c, World& w) {
+  Filter f = NewFilter();
+  f.flags |= 0x120d;
+  SetRange(f, c.defaultMelee, p);
+  if (!(p.flags & 1)) f.flags |= 0x100;
+  f.reachTest = true;
+  Range& r = f.ranges[0];
+  if (p.flags & 2) {
+    r.maxXZ = float(sf(r.maxXZ) + sf(c.rageBonus.x));
+    r.maxTop = float(sf(r.maxTop) + sf(c.rageBonus.y));
+    r.maxBottom = float(sf(r.maxBottom) + sf(c.rageBonus.z));
+  }
+  if (p.flags & 4) {
+    r.maxXZ = float(sf(r.maxXZ) + sf(c.venomBonus.x));
+    r.maxTop = float(sf(r.maxTop) + sf(c.venomBonus.y));
+    r.maxBottom = float(sf(r.maxBottom) + sf(c.venomBonus.z));
+  }
+  if (lock) return PickGiven(p, f, lock, dir, bypass, c, w);
+  Fill(f, 0, 0, 0, w);
+  Fill(f, 1, 0x4000, 0, w);  // [0x99c9b48]: TargetData kMeleeTarget
+  Filter v = NewFilter();
+  SetRange(v, c.vault, p);
+  if (f.rangeCount < 3) f.ranges[f.rangeCount++] = v.ranges[0];
+  if (f.count < 0x1f) {
+    uint32_t h;
+    if (w.FreeRunTarget(&h)) {
+      if (const Actor a = w.ActorOf(h)) {
+        Cand& e = f.cands[f.count];
+        e.actor = a;
+        e.flags |= 2;
+        e.rangeIndex = 1;
+        e.point = PositionOf(a, w);
+        f.count++;
+      }
+    }
+  }
+  return Pick(p, f, dir, c, w);
+}
+
 VaultResult VaultPick(Picker& p, const MeleeConfig& c, World& w) {
   p.vaultRan = 1;
   Filter f = NewFilter();
@@ -582,8 +642,12 @@ PickResult TargetPick(const AttackPickerView& amp, Picker& p, const Query& q, Ac
     default:
       if (q.kind == 3) NotPorted("targeting type 0 kind 3 (0xfb0f90)");
       if (q.kind == 6) NotPorted("targeting kind 6 (0xfaded0 / 0xfb56d0)");
-      if (!(amp.userFlags & 4)) NotPorted("targeting type 0 on the ground (0xfb0580 / 0xfb0020)");
-      s = SelectAir(p, dir, target, bypass, c, w);
+      if (amp.userFlags & 4) {
+        s = SelectAir(p, dir, target, bypass, c, w);
+      } else {
+        s = SelectGroundToAir(p, dir, target, bypass, c, w);
+        if (!s || s->best > 0x1f) s = SelectGround(p, dir, target, bypass, c, w);
+      }
       id = p.resultId;
       break;
   }

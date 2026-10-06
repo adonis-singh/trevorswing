@@ -221,6 +221,7 @@ struct ReplayWorld : World {
     return *move;
   }
   uint32_t RangedTargets(uint32_t*, uint32_t) override { Missing("the ranged targets"); }
+  bool FreeRunTarget(uint32_t*) override { Missing("the free run target (0x10a1170)"); }
   void TraversalAdjust(Vec3* dir) override {
     if (travNext >= trav.size()) Missing("the traversal adjustment");
     auto& [in, out] = trav[travNext++];

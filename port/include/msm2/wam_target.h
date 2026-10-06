@@ -5,7 +5,8 @@
 // slots (0xfb44e0). 0xfc97e0 then describes the picked target for the WAM graph.
 //
 // Ported: 0xfc8320 for targeting types 1 (air melee 0xfaf920, swing kick 0xfb1a70), 5 (perch 0xfb12f0), 8 (none)
-// and type 0 in the air (0xfaf920); the lock path 0xfb7ce0; the fill 0xfad550; the pick 0xfb44e0 with 0xfb51d0,
+// and type 0 (in the air 0xfaf920, on the ground 0xfb0580 then 0xfb0020 up to their candidates' unported tests: the
+// filter flag 0x80, the reach test 0xfb7f70, the ground-to-air check 0xfb7de0); the lock path 0xfb7ce0; the fill 0xfad550; the pick 0xfb44e0 with 0xfb51d0,
 // 0xfb4910, 0xfb6260, 0xfb57e0 and their WAMTarget helpers; the stick update 0xfb7c80; 0xfc97e0. Not ported (they
 // throw): type 0 on the ground (0xfb0f90 / 0xfb0580 / 0xfb0020), the lock-list and finisher kind 6 (0xfb56d0 /
 // 0xfaded0), types 2-4, 6, 7, 9-16, and the filter features only those use (flags 0x40 / 0x80, the ground reach test).
@@ -45,11 +46,15 @@ struct Range {
 
 // The HeroMeleeConfig values these functions read (0x10b7370 of the hero's HeroMeleeManager).
 struct MeleeConfig {
+  Range defaultMelee;   // +0x30 DefaultMeleeRange
+  Range groundToAir;    // +0xa8 GroundToAirMeleeRange
   Range airMelee;       // +0x58 AirMeleeRange
   Range airToGround;    // +0x80 AirToGroundMeleeRange
   Range swingKick;      // +0xf8 SwingKickMeleeRange
   Range perch;          // +0x1c0 PerchMeleeRange
   Range vault;          // +0x120 VaultMeleeRange (the vault pick 0xfada70)
+  Vec3 rageBonus;       // +0x6a8 added to DefaultMeleeRange's XZ / top / bottom with picker +0x68 bit 1
+  Vec3 venomBonus;      // +0x6c0 the same with bit 2
   // InputAccuracy (HeroMeleeInputAccuracyData at +0x718).
   float distNear;       // +0x720 DistForNearAccuracy
   float distFar;        // +0x724 DistForFarAccuracy
@@ -125,6 +130,7 @@ struct Filter {
   Actor aimActor;       // +0xa8
   Actor fallbackActor;  // +0xb0 passes the angle test
   Actor suggested;      // +0xb8 HeroSuggestedCombatTarget's target (flags & 0x1100)
+  bool reachTest;       // +0xc4 the ground reach test 0xfb7f70 for targets outside the height band (0xfb0020)
   Cand cands[32];       // +0xc8
   uint32_t count;       // +0x3c8
 };
@@ -207,6 +213,8 @@ struct World {
   virtual void TraversalAdjust(Vec3* dir) = 0;
   // HeroRangedTargetProcessor (cache +0x138) 0x10dd760(proc, out, 0x80): its target handles (the vault pick's).
   virtual uint32_t RangedTargets(uint32_t* out, uint32_t max) = 0;
+  // HeroFreeRunTargeting (cache +0x240) 0x10a1170 and its +0x62f8: the free run's target handle (0xfb0020).
+  virtual bool FreeRunTarget(uint32_t* handle) = 0;
 };
 
 // 0xfddd50(wt, &out): the WAMTarget's graph, its prius +0x14 (a hunter's is 0; some bot types have one).
@@ -263,6 +271,8 @@ Slot* PickGiven(Picker& p, Filter& f, Actor a, const Vec3& dir, bool bypass, con
 Slot* SelectAir(Picker& p, const Vec3& dir, Actor lock, bool bypass, const MeleeConfig& c, World& w);        // 0xfaf920
 Slot* SelectSwingKick(Picker& p, const Vec3& dir, Actor lock, bool bypass, const MeleeConfig& c, World& w);  // 0xfb1a70
 Slot* SelectPerch(Picker& p, const Vec3& dir, Actor lock, bool bypass, const MeleeConfig& c, World& w);      // 0xfb12f0
+Slot* SelectGroundToAir(Picker& p, const Vec3& dir, Actor lock, bool bypass, const MeleeConfig& c, World& w);  // 0xfb0580
+Slot* SelectGround(Picker& p, const Vec3& dir, Actor lock, bool bypass, const MeleeConfig& c, World& w);   // 0xfb0020
 
 // The WAMGraphAttackPicker (0xb216b50) fields 0xfc8320 reads.
 struct LockEntry {
