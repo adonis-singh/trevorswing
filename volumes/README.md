@@ -52,6 +52,7 @@ The standalone engine (tse_game, side-by-sides) keeps downtown's files: MSM2's a
 | Side-by-side render | `volumes/.venv/bin/python volumes/render_compare.py tile_l24 <gta x0> <gta y0> <out.png> [eye dx dy dz]` | PNG in `data/gta/renders/` |
 | Area render (perspective + top view) | `volumes/.venv/bin/python volumes/render_area.py <gta cx> <cy> <half> <out.png> [eye dx dy dz]` | PNG |
 | Candidate render | `volumes/.venv/bin/python volumes/candidates.py render <gta cx> <cy> <half> <out.png>` | PNG |
+| GTA area vs MSM2 low-rise (object_conventions.py's measurements on a GTA area) | `TS_GTA_DATA=<tile dir> volumes/.venv/bin/python volumes/compare_lowrise.py <volumes.npz> <out.json> name:cx:cy:half ...` | JSON |
 
 Extractor arguments: `<gta_dir> <out_dir> <xmin> <xmax> <ymin> <ymax> <min_prop_height>`. The extractor also
 writes `entities.json`: every default-state HD/orphan-HD placement in the region with its archetype bounding box,
@@ -65,6 +66,9 @@ MSM2 measurement (`volumes/msm2/`, reads MSM2 game files through `assets/msm2lib
 | Point volumes vs model instances | `../.venv/bin/python point_volumes.py midtown midtown` | `points_midtown.json` |
 | Summary numbers | `../.venv/bin/python analyze_conventions.py midtown` | `midtown_summary.json` |
 | Setback, box, tree, light measurements | `../.venv/bin/python extra_conventions.py midtown` | `midtown_extra.json` |
+| Low-rise tiles (Queens/Brooklyn) | the four steps above with `lowrise <tile ...>` (tiles in `MSM2_CONVENTIONS.md` s7) | `lowrise_{panel,box,cube,slab}.npz`, `lowrise_{tiles,summary,extra}.json`, `points_lowrise.json` |
+| What volumes sit on: buildings by height, objects by class | `../.venv/bin/python object_conventions.py <label> <tile ...>`; `subset <label> <new label> <tile ...>` re-summarises some of them | `<label>_objects.json` |
+| Objects only (model AABBs, whole districts) | `../.venv/bin/python object_conventions.py objects <label> <i>of<n> <district ...>` for i = 0..n-1, then `merge_objects <label> <n>` | `<label>_objects.json` |
 | MSM2 render | `../.venv/bin/python render_msm2.py <tile> <out.png>` | PNG |
 | Decode LedgePaths of all 1,797 tiles | `../.venv/bin/python ledgepaths.py` (16 s) | `data/msm2/ledgepaths/ledgepaths.npz` |
 | LedgePaths vs Midtown geometry | `../.venv/bin/python measure_ledgepaths.py midtown/<i>of4` for i = 0..3 (about 17 min each, in parallel), then `measure_ledgepaths.py merge midtown 4` | `midtown_ledgepaths{.npz,_tiles.json}` |

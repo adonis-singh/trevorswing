@@ -42,7 +42,7 @@ def tile_name(c, r):
     while c:
         c, k = divmod(c - 1, 26)
         s = chr(97 + k) + s
-    return f"tile_{s}{r}"
+    return f"tile_{s}{r:02d}"  # rows are written with two digits (tile_aa04)
 
 
 def tile_origin(name):

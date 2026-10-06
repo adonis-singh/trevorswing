@@ -231,3 +231,88 @@ wm-final-20261006-040303: sbs + every spot + travel:fwy_south (765 m, 3 swaps) +
   the fault's core frame is core_tick.cold right after `call abort` (fault_sym.py on wm-world2's DLL: core+0x3e82a7;
   objdump: the return address of `call 328387378 <abort>`); the faulting rip 0x6ffff52ac9fe is in a Wine DLL under it.
   Fault reports now name the module and nearest export of a non-core rip.
+
+## Low-town swing points (MSM2 low-rise rules) (2026-10-06, branch claude-wholemap-vol)
+
+Task: Sandy Shores, Paleto Bay, Grapeseed and Harmony have few swing volumes; measure what MSM2 does in its own
+low-rise areas and make the generator apply those rules, leaving downtown's output byte-identical, or stop and report
+when a rule would change downtown too. Result: stopped. The generator is unchanged, no tile was rebuilt, and
+data/gta/volumes/gta_swing_volumes_world.tsvol and data/gta/ledgepaths/gta_ledgepaths_world.tslp are untouched. The
+MSM2 rules that would add volumes in the low towns (billboards, water towers, tall street lights) hold in Midtown as well,
+and downtown has the same objects without volumes on them, so they would change downtown. The other low-rise rules
+would not add swing points in the towns.
+
+### MSM2 measurement (numbers in volumes/MSM2_CONVENTIONS.md s7)
+
+- Tiles: the 509 Queens/Brooklyn tiles with volumes, pre-filtered on model-AABB heights to 66 tiles, measured on a 1 m
+  heightmap (msm2/object_conventions.py): 14 tiles whose buildings cover >= 10% of the tile with a cell-weighted p90
+  height <= 20 m. Queens tile_aa15, tile_af18, tile_af19, tile_ae20, tile_x21, tile_ae22; Brooklyn tile_ad54, tile_ai51,
+  tile_af52, tile_ae52, tile_ag51, tile_af53, tile_ah52, tile_ah50. MSM2 has no detached-house districts; these are 3-5
+  storey rows (mean building height p50 13.3 m). measure_conventions, point_volumes, analyze_conventions and
+  extra_conventions were run on them as `lowrise` (measure_conventions' tile_name dropped the leading zero of
+  one-digit rows, so Queens neighbours like tile_ab08 were missed; fixed).
+- Density: 614 volumes, 2,677 per km2 (per 128 m tile p25 / p50 / p75 23 / 33 / 58; Midtown 79 / 115 / 177). Per km2:
+  boxes 1,229, points 1,103, slabs 188, panels 157. Panels per tile p50 0 (Midtown 67). Hunter gather (65 m at street
+  + 30 m) p50 43, p95 114 (Midtown 188 / 324).
+- What they sit on: trees 367 (60%; flags-17 six-face boxes 2-5 m and 2 m cubes, 2-4 per tree, 8 on trees over 30 m);
+  light poles 71 (industrial, zoo and stadium light poles); street-light heads 17; billboards 8; HVAC 6; antennas 5;
+  the rest roofs and kit parts.
+- Low buildings carry almost no volumes: wrapped (half of the wall within 1.5 m of a volume) 1% of 3-6 m buildings, 7%
+  of 6-9 m, 17% of 9-12 m, 46% of 12-20 m. Facade coverage at street level p50 0.07 (Midtown 0.45).
+- Objects over all Queens/Brooklyn and all Midtown tiles (object_conventions.py objects): tall street lights (14.3 m)
+  142/142 and 25/25 marked, one 1.6 x 0.6 x 1.6 m flags-16 volume on the head; 6.5 m lights 58/184 and 0/36 (0.9 m
+  flags-1 slab); 3-4 m lamps 12/1,226 and 1/363; powerline poles 31/212 (Midtown has none), telephone poles 0/4, train
+  powerline masts 0/146; billboard boards 97-100% in both (8 x 8 x 0.8 m flags-2 panel or 8 x 6 x 0.9 m box); wooden
+  water towers 166/434 and 92/94, metal ones 65/76 and 43/54 (3.2 x 3.6 x 3.2 m or 4 x 4.4 x 4 m box on the tank);
+  trees 12-16 / 16-20 / 20-30 m 51% / 84% / 97% and 94% / 95% / 100%.
+- Ledge paths per tile p50 (low-rise / Midtown): parkour 134 / 369, roof edges 31 / 55, railings 32 / 35, point perches
+  20 / 78, street-light perches 0 / 8. Nothing to add: LS already perches on every pole top.
+
+### GTA low towns now (volumes/compare_lowrise.py, same definitions, world volumes)
+
+Inputs: each tile re-extracted into data/scratch/claude-wholemap-vol/gta/<tile> (run_world.sh's steps, collision kept;
+its v1 npz equals data/gta/world/1500_3000's array for array). Squares: Sandy Shores 700 m at (1900, 3750), Sandy
+hangars 300 m at (1650, 3550), Paleto Bay 700 m at (-200, 6350), Grapeseed 600 m at (1700, 4800), Harmony 400 m at
+(550, 2700); downtown 1,600 m at (-200, -700) with downtown's own volumes.
+
+| area | volumes | per km2 | gather p50 / p95 | buildings wrapped 3-6 / 6-9 / 9-12 / 12-20 m | trees >= 12 m marked | utility poles marked | street lights marked | billboards marked | water towers marked |
+|---|---|---|---|---|---|---|---|---|---|
+| Sandy Shores | 211 | 431 | 4 / 23 | 2% / 21% / 43% / 31% (83 / 34 / 7 / 13) | 49 / 60 | 2 / 205 | 0 / 37 (prop_oldlight 4.3 m) | 0 / 6 | 0 / 2 (prop_air_watertank1) |
+| Sandy hangars | 70 | 778 | 7 / 32 | 5% / 13% / 0% / 67% | 18 / 22 | 0 / 43 | 0 / 9 | 0 / 7 | 0 / 2 |
+| Paleto Bay | 961 | 1,961 | 25 / 64 | 11% / 49% / 68% / 77% | 108 / 131 | 4 / 264 | 11 / 88 (23 prop_streetlight 9 m) | 0 / 3 | 1 / 1 |
+| Grapeseed | 284 | 789 | 8 / 25 | 5% / 32% / 43% / 78% | 67 / 80 | 1 / 66 | 1 / 37 (14 prop_streetlight) | 0 / 1 | - |
+| Harmony | 90 | 563 | 5 / 25 | 0% / 86% / 50% / 70% | 7 / 7 | 0 / 38 | 1 / 14 (3 prop_streetlight) | 0 / 1 | - |
+| downtown | 9,362 | 3,657 | 59 / 105 | 15% / 53% / 70% / 74% | 1,271 / 1,532 | 24 / 442 | 293 / 1,938 (1,678 prop_streetlight) | 33 / 58 | 10 / 14 |
+
+Utility poles are prop_telegraph (Sandy 9 m p50, Paleto 14 m). The towns' other tall objects are bushes, cacti and
+rocks (Sandy: 587 non-pole, non-tree entities >= 4 m, p50 5.7 m).
+
+### Each MSM2 rule against the towns and downtown
+
+| rule (MSM2 measurement) | towns | downtown | done |
+|---|---|---|---|
+| low buildings: 1% / 7% / 17% / 46% wrapped by height band, panels per tile p50 0 | the towns already wrap more (Sandy 6-9 m 21%, Paleto 49%); applied, the rule removes panels | removes panels | no |
+| trees: marked share by height (51% / 84% / 97-99% for 12-16 / 16-20 / 20+ m) | already 82-84% of trees >= 12 m (generator: >= 12 m, 7 m apart) | already 83% | nothing to change |
+| tree markup size: flags-17 boxes 2-5 m and 2 m cubes in Queens/Brooklyn, 1 m cubes in Midtown | bigger targets, not more of them (2-4 per tree, as now; 8 on trees over 30 m) | unchanged only if downtown counts as Midtown and the rest of the map as Queens/Brooklyn: a district mapping for the lead to decide | no |
+| utility poles: 31/212 powerline poles, 0/4 telephone poles, 0/146 train masts | no rule: Sandy's 205 and Paleto's 264 telegraph poles stay without volumes | - | no |
+| billboards: 97-100% in both districts | +6 Sandy, +7 hangars (same boards partly), +3 Paleto, +1 Grapeseed, +1 Harmony | +25 boards (33 of 58 marked now, by tiers that pass through them) | stopped: changes downtown |
+| water towers: 38-98% (wood), 80-86% (metal) | +2 Sandy (if the airfield tanks count) | +4 (10 of 14 marked now) | stopped: changes downtown |
+| tall street lights: >= 14 m 100% in both districts, 6.5 m 32% / 0%, 3-4 m 1% | prop_oldlight (4.3 m) none; prop_streetlight (9 m: Paleto 23, Grapeseed 14, Harmony 3) lies between MSM2's measured heights | 1,678 prop_streetlight | stopped: changes downtown, and 9 m is not decided by the data |
+
+So MSM2's rules applied to the towns add about 10 volumes in Sandy (211 now: 6 billboards, 2 tanks) and at most about 30
+in Paleto (961 now: 3 billboards, and 23 prop_streetlight if 9 m lights count). The density gap
+to MSM2's low-rise tiles (Sandy 431 per km2 and gather p50 4, against 2,677 and 43) is geometry: 60% of MSM2's low-rise
+volumes sit on 20-35 m trees and the rest on 3-5 storey rows, and Sandy has 60 trees of 12 m or more in 0.49 km2 and
+one-storey houses.
+
+### Checks and files
+
+- Downtown regenerated with this branch's gen_volumes_v1.py into data/scratch/claude-wholemap-vol/downtown_base:
+  `cmp` against data/gta/volumes/gta_swing_volumes_v1.tsvol: identical. merge_world.py not run (no generator change).
+- Renders of the current volumes (render_area.py's views, world volumes): data/scratch/claude-wholemap-vol/
+  render_sandy_shores_current.png (500 m at (1880, 3740), 181 volumes: panels on the few 6 m+ buildings and the antenna
+  tower, tree cubes on palms; the telegraph poles along every street and the one-storey houses carry nothing) and
+  render_paleto_current.png (500 m at (-180, 6330), 803 volumes: most two-storey buildings wrapped, cedars marked).
+- New: volumes/msm2/object_conventions.py, volumes/compare_lowrise.py; measurements in data/gta/msm2_conventions/
+  lowrise_*, queens_brooklyn_objects.json, midtown_objects.json; GTA results in data/scratch/claude-wholemap-vol/
+  world_*.json.
