@@ -135,6 +135,7 @@ uint32_t ClassHash(const ag::Data& d, const char* name) {
 }  // namespace
 
 void HostEnemies::moveStart(int ped, const msm2::melee::DamagePacket& packet) {
+    ++starts_;
     auto& b = bots_[ped];
     if (!b) b = std::make_unique<Bot>(ped, anim_);
     b->packet = packet;
@@ -164,17 +165,22 @@ bool HostEnemies::anchor(int ped, uint32_t guestClass, float t, Mat4* out) {
 }
 
 std::string HostEnemies::status() const {
+    char head[160];
+    std::snprintf(head, sizeof head, "enemy_starts=%d enemy_joins=%d enemy_misses=%d enemy_hero=%d/%.3f/%.3f/%.3f/0x%08X/%zu enemy_bots=",
+                  starts_, joins_, misses_, int(hero_.attack), hero_.time, hero_.impact, hero_.release, hero_.guestClass,
+                  hero_.guests.size());
     std::string s;
     for (const auto& [p, b] : bots_) {
         char buf[64];
         std::snprintf(buf, sizeof buf, "%s%d:%d", s.empty() ? "" : ",", p, int(b->phase));
         s += buf;
     }
-    return s.empty() ? "-" : s;
+    return head + (s.empty() ? std::string("-") : s);
 }
 
 void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
     world_ = &w;
+    hero_ = hero;
     const ag::Data& d = *anim_.data;
     for (auto it = bots_.begin(); it != bots_.end();) {
         Bot& b = *it->second;
@@ -199,6 +205,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
             const ag::Instance* in = b.graph.current();
             b.anchor = msm2::Mul(b.graph.sync(*in, in->Time()), b.world);
             b.joined = true;
+            ++joins_;
             // STAND-IN decision (see Bot).
             const int kb = b.packet.knockback;
             if (kb == 9 || (kb == 3 && b.airborne)) b.followUp = Bot::Phase::KnockUp;
@@ -208,6 +215,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
         }
         if (b.phase == Bot::Phase::Waiting && !guest) {
             // The move ended without the guest joining (it missed): GTA keeps the ped.
+            ++misses_;
             w.releasePed(b.ped, false);
             it = bots_.erase(it);
             continue;
