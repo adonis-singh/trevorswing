@@ -104,7 +104,7 @@ struct Host final : GroundHost {
   bool landingFall(const Vec3&, const st::FallRequest&) override { return false; }
   bool wallEngage() override { return false; }
   bool wallRun() override { return false; }
-  bool webZip(uint32_t) override { return false; }
+  bool webZip(uint32_t, uint32_t) override { return false; }
   bool perch() override { return false; }
   bool beamMove(uint8_t) override { return false; }
   // No JumpDodgeLand in these recordings.

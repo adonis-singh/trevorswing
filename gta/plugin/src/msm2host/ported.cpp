@@ -4176,7 +4176,7 @@ private:
         bool groundJump(uint8_t type, uint32_t flags, float window) override {
             return o->groundHost_.groundJump(type, flags, window) && next(KickNext::GroundLeft);
         }
-        bool groundWebZip() override { return o->groundHost_.webZip(0x22) && next(KickNext::GroundLeft); }
+        bool groundWebZip() override { return o->groundHost_.webZip(0x22, 0) && next(KickNext::GroundLeft); }
         // TM +0x6d0 TransitionPerch(0), on the ground as in the air.
         bool groundPerch() override { return airPerch(); }
         bool aimIdle(uint32_t anim) override {
@@ -5715,13 +5715,13 @@ private:
         }
         // 0x111b670: the point launch +0x400, TransitionSlingshot +0x3e8 (slingshotCheck; the slots between them as
         // webZipLaunch says), then the web zip.
-        bool webZip(uint32_t mode) override {
+        bool webZip(uint32_t mode, uint32_t type) override {
             if (o->webZipLaunch(mode)) {
                 o->groundLaunchReq_ = true;
                 return true;
             }
             if ((o->groundSlingReq_ = o->slingshotCheck(mode))) return true;
-            return o->zipStart(mode, 0);
+            return o->zipStart(mode, type);
         }
         // STAND-IN: ground TransitionPerchEnter/BeamMove and dodge roll need their own TM request adapters.
         bool perch() override { return false; }

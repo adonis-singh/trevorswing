@@ -102,8 +102,9 @@ public:
     virtual bool wallEngage() = 0;
     // TM +0x5c8 TransitionWallRun 0x1127070(8, 0, 0, 0.0).
     virtual bool wallRun() = 0;
-    // TM +0x3e0 TransitionWebZip 0x111b670(mode, 0, 0).
-    virtual bool webZip(uint32_t mode) = 0;
+    // TM +0x3e0 TransitionWebZip 0x111b670(mode, type, 0): type is the jump type of the zip press window (used
+    // without mode bit 5).
+    virtual bool webZip(uint32_t mode, uint32_t type) = 0;
     // TM +0x6b0 0x112d740 (PerchEnter) and +0x6b8 0x112d910(a) (BeamMove: Run 1, Idle 0).
     virtual bool perch() = 0;
     virtual bool beamMove(uint8_t a) = 0;

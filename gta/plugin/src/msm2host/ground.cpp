@@ -526,7 +526,7 @@ struct HostGround::Impl::DriverEnv final : st::IdleDriverEnv {
     bool Tm(uint32_t vf) override {
         switch (vf) {
             case 0xb0: return m.h->fall({0.0f, 0.0f, 0.0f}, false, false);
-            case 0x3e0: return m.h->webZip(2);
+            case 0x3e0: return m.h->webZip(2, 0);
             case 0x6b0: return m.h->perch();
             case 0x2a8: return m.h->groundJump(3, 0x22, 0.2f);
             case 0xc8: return m.h->roll(0.2f, 0);
@@ -827,7 +827,7 @@ struct HostGround::Impl::LandTransitions final : st::AnimTransitionEnv {
         return m.h->groundJump(type, flags, window);
     }
     bool WebYank() override { return false; }
-    bool WebZip() override { return m.h->webZip(0x22); }
+    bool WebZip() override { return m.h->webZip(0x22, 0); }
     bool AimPreFire(uint32_t) override { return false; }
     bool Perch() override { return m.h->perch(); }
     bool AimIdle(uint32_t anim) override { return req.aimIdle(anim, false); }
@@ -1351,10 +1351,7 @@ struct HostGround::Impl::DodgeRollAir final : st::AirTransitionEnv {
     bool Tm4b0() override { return false; }
     bool Tm140() override { return false; }
     bool WebYank() override { return false; }
-    bool WebZip(uint32_t f04) override {
-        if (f04) unhosted("roll: TM +0x3e0 with +0x04");
-        return m.h->webZip(0x20);
-    }
+    bool WebZip(uint32_t f04) override { return m.h->webZip(0x20, f04); }
     bool Jump(float window, const st::SwingJumpData& d) override { return m.h->dodgeJump(window, nullptr, 0x800, &d); }
     bool Perch() override { return m.h->perchForce(); }
     bool Swing(const st::SwingRequest&) override { return false; }  // STAND-IN: TransitionSwing from a ground state
@@ -1928,7 +1925,7 @@ struct HostGround::Impl::RunExits final : RunHost {
     bool blockedStop() override { return req.blockedStop(true, nullptr); }  // vf+0x88(1, 0)
     bool wallEngage() override { return m.h->wallEngage(); }
     bool wallRun() override { return m.h->wallRun(); }
-    bool webZip(uint32_t mode) override { return m.h->webZip(mode); }
+    bool webZip(uint32_t mode) override { return m.h->webZip(mode, 0); }
     bool perch() override { return m.h->perch(); }
     bool beamMove() override { return m.h->beamMove(1); }
     bool freeRun() override { return m.h->freeRun(); }
