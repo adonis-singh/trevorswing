@@ -276,7 +276,7 @@ uint64_t module_off(int32_t mode) {
 // the 6/7 module 0xf71640 is active in its modes even when idle).
 bool other_module_mode(int32_t mode) {
   switch (mode) {
-    case 0xb: case 0x18: case 0x19: case 0x1a: case 0x1b:
+    case 0x18: case 0x19: case 0x1a: case 0x1b:
       return true;
     default:
       return false;
@@ -288,6 +288,69 @@ const CamBlockConfig& cfg_of(const CamBlockConfig* cfg, const char* mode) {
   if (!cfg) throw std::runtime_error(std::string("FollowController_Update: no config for camera ") + mode);
   return *cfg;
 }
+
+// 0xf79c10: the aim context along the entity -> target direction (a live one retargeted, else a new
+// "AimContextTraversalStrike" settle in override slot 0).
+void ModeB_Aim(FollowController& c, const ModeBGame& g) {
+  const sf x = sf(g.target_pos.x) - g.entity_pos.x, y = sf(g.target_pos.y) - g.entity_pos.y,
+           z = sf(g.target_pos.z) - g.entity_pos.z;
+  const float m = fmax_sse(fmax_sse(fabs_bits(float(z)), fabs_bits(float(y))), fabs_bits(float(x)));
+  Vec3 dir{float(x), float(y), float(z)};
+  if (m > 0.0f) {
+    const sf k = sf(F(0x3f800000)) / m;
+    const sf Y = k * y, Z = k * z, X = k * x;
+    const sf s = sqrt_ss(float((Y * Y + X * X) + Z * Z));
+    const sf r = sf(F(0x3f800000)) / s;
+    dir = {float(r * X), float(r * Y), float(r * Z)};
+  }
+  if (c.mb_aim && g.calls->aimLive(c.mb_aim)) {
+    g.calls->aimUpdate(c.mb_aim, dir, F(0xc0400000), F(0xc0400000), F(0x44340000));
+    return;
+  }
+  CameraSettleDesc d{};
+  d.dir = dir;
+  d.acc = F(0xc0400000), d.dec = F(0xc0400000), d.vmax = F(0x44340000);  // -3, -3, 720
+  d.tolerance = F(0x3f000000);                                           // 0.5
+  d.yaw_off_max = 0.0f, d.pitch_off_max = 0.0f, d.off_rate = 0.0f;
+  d.min_active = F(0xbf800000), d.delay = F(0xbf800000), d.timer = F(0xbf800000);
+  d.flags = 0xa;
+  d.mode = 0;
+  c.mb_aim = g.calls->aimCreate(d);
+}
+
+}  // namespace
+
+// 0xf798d0, mode 0xb module (ctrl+0xbf8): the strike camera's block from the config, mirrored to the hero's side of the
+// camera -> target line and (timed) closing in, and the aim context.
+void ModeB_Update(FollowController& c, float dt, bool active, const ModeBGame& g) {
+  if (!active) return;
+  if (!g.target) return;  // f79905: no target leaves the fresh flag
+  c.mb_cam = g.cam;
+  if (c.mb_fresh) {
+    const float mx = c.mb_cam.r[3].x, mz = c.mb_cam.r[3].z;
+    const float a = (g.hero_pos.x - mx) * (g.target_pos.z - mz);
+    const float b = (g.hero_pos.z - mz) * (g.target_pos.x - mx);
+    c.mb_sign = 0.0f <= a - b ? F(0x3f800000) : F(0xbf800000);
+  }
+  CamBlock& blk = c.mode_blocks[(0x20c - 0x170) / 0x34];
+  blk = CamBlock_FromConfig(cfg_of(g.cfg, "mode 0xb (web strike)"), nullptr, 0.0f);
+  blk.v[7] = c.mb_sign * blk.v[7];
+  blk.v[10] = c.mb_sign * blk.v[10];
+  blk.v[4] = c.mb_sign * blk.v[4];
+  if (c.mb_timed) {
+    float w = F(0x3f800000);
+    if (c.mb_dur > 0.0f) w = fmin_sse(fmax_sse(c.mb_time / c.mb_dur, 0.0f), F(0x3f800000));
+    const float k = (w * w) * F(0x40400000);
+    blk.v[9] = blk.v[9] - k;
+    blk.v[12] = blk.v[12] - k;
+    blk.v[6] = blk.v[6] - k;
+  }
+  ModeB_Aim(c, g);
+  if (c.mb_timed) c.mb_time = dt + c.mb_time;
+  c.mb_fresh = 0;
+}
+
+namespace {
 
 // 0xf72ea0, mode 1 module (ctrl+0x878), active path.
 void Mode1_Update(FollowController& c, float dt, const FollowControllerGame& g) {
@@ -507,7 +570,9 @@ CamBlock CamBlock_FromConfig(const CamBlockConfig& a, const CamBlockConfig* b, f
   const float w = fmin_sse(fmax_sse(t, 0.0f), F(0x3f800000));
   const CamBlock fa = CamBlock_Copy(a), fe = CamBlock_Copy(b ? *b : a);
   CamBlock out;
-  for (int i = 0; i < 13; ++i) out.v[i] = (fe.v[i] - fa.v[i]) * w + fa.v[i];
+  // The down offsets (v[7..9]) blend from b's level offsets: 0xf7b8b0 drops b's +0x70 read and uses its +0x40 Vec3
+  // there (with b null, b is a copy of a's block).
+  for (int i = 0; i < 13; ++i) out.v[i] = (fe.v[uint32_t(i - 7) < 3 ? i - 3 : i] - fa.v[i]) * w + fa.v[i];
   return out;
 }
 
@@ -623,6 +688,7 @@ void FollowController_Update(FollowController& c, bool snap, const FollowControl
   }
   SwingCam_Update(c.swingcam, dt, c.mode == 8 && !idle, c.snap, *g.swing_cfg, c.mode_blocks[(0x1d8 - 0x170) / 0x34],
                   g.swing, g.swing_world, out.swing);
+  ModeB_Update(c, dt, c.mode == 0xb && !idle, g.mb);
   ModeF_Update(c, dt, c.mode == 0xf && !idle, g.mf);
   if (c.mode == 3 && !idle) {
     if (!c.m3_active) {
@@ -655,6 +721,26 @@ void FollowController_Update(FollowController& c, bool snap, const FollowControl
     out.release_dd8 = true;
   }
   c.dd8_keep = 0;
+}
+
+void ModeB_SetTarget(FollowController& c, uint32_t target, bool resolves) {
+  c.mb_target = target;
+  c.mb_timed = 0;
+  c.mb_time = 0.0f;
+  c.mb_sign = F(0x3f800000);
+  c.mb_fresh = resolves ? 1 : 0;
+}
+
+void ModeB_SetTimer(FollowController& c, float duration) {
+  c.mb_dur = duration;
+  c.mb_timed = 1;
+  c.mb_time = 0.0f;
+}
+
+void ModeB_Release(FollowController& c, SwingCamCalls& calls) {
+  if (c.mb_aim && calls.aimLive(c.mb_aim)) calls.aimRelease(c.mb_aim);
+  c.mb_aim = 0;
+  c.mb_target = 0;
 }
 
 }  // namespace msm2::camera

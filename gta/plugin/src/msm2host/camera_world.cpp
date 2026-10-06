@@ -261,6 +261,16 @@ void GtaCameraWorld::controller(const cam::FollowController& c, bool, cam::Follo
     g.m6 = cam::Mode6_Queries(c, m6);
     g.m6.cfg[0] = m6Cfg_;
     g.m6.cfg[1] = &t_.m7_cfg;
+    // Mode 0xb (the web strike): the hero's actor stands for the camera manager's and the module's entity, the
+    // camera object's matrix is the camera's (no platform), the config is the holder's +0xd40 (camera.tct5).
+    if (c.mode == 0xb) {
+        g.mb.target = h.strikeTarget;
+        g.mb.target_pos = h.strikeTargetPos;
+        g.mb.hero_pos = g.mb.entity_pos = row3(h.actor, 3);
+        g.mb.cam = cam_->matrix();
+        g.mb.cfg = &config(t_.holder[(0xd40 - 0xb00) / 8]);
+        g.mb.calls = &cam_->swingCalls();
+    }
 }
 
 bool GtaCameraWorld::UpChecks::upHit(uint32_t probe, const msm2::Vec3& a, const msm2::Vec3& b, msm2::Vec3& hit) {

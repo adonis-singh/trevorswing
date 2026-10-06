@@ -690,6 +690,27 @@ public:
 };
 
 // Engine reads of FollowController::Update 0xf7ee30.
+// Mode 0xb module 0xf798d0 (ctrl +0xbf8, the web strike camera; the hero's web strike states set its target 0xf79810
+// and timer 0xf797b0 and release it 0xf79850), read while it is active.
+struct ModeBGame {
+  bool target = false;      // 0x28a8970(&module+0x30) resolves
+  Vec3 target_pos;          // 0x378800(target)
+  Vec3 hero_pos;            // Driver_ActorPosition(0x29bd7b0(&module+0x10)): the camera manager's actor
+  Vec3 entity_pos;          // 0x378800(0x28a8970(&module+0xc))
+  Mat4 cam;                 // module+0x28's camera object vf 0x80 matrix, its platform (+0x100, 0x3533b60) applied
+  const CamBlockConfig* cfg = nullptr;  // 0x107d1d0(0x29bd7b0(&module+0x14)): HeroConfigManager holder +0xd40
+  SwingCamCalls* calls = nullptr;       // the aim context calls (0x29bd7b0 / IsA TargetFacing, 0x9ad7c0 + vf 0x80,
+                                        // 0x105fce0(cm, &h, 0, desc), the release of 0xf79850)
+};
+// 0xf798d0(module, dt, active): FollowController::Update runs it every update (active in mode 0xb).
+void ModeB_Update(FollowController& c, float dt, bool active, const ModeBGame& g);
+// 0xf79810: target, time 0, sign 1, the timer off, fresh = the target resolves.
+void ModeB_SetTarget(FollowController& c, uint32_t target, bool resolves);
+// 0xf797b0: the timer on for `duration` from 0.
+void ModeB_SetTimer(FollowController& c, float duration);
+// 0xf79850: the aim context released (when it resolves), aim and target handles 0.
+void ModeB_Release(FollowController& c, SwingCamCalls& calls);
+
 struct FollowControllerGame {
   double clock_dt = 0;     // img+0xc10e6e8
   double clock_ui = 0;     // img+0xc10e700: dt of the pivot, blend and output in mode 0xf
@@ -715,6 +736,7 @@ struct FollowControllerGame {
   Mode3Game m3;                             // mode 3 module 0xf7b800, read while it is active
   Mode6Game m6;                             // mode 6 / 7 module 0xf71640, read in modes 6 and 7
   ModeFGame mf;                             // mode 0xf module 0xf71040, read while it is active
+  ModeBGame mb;                             // mode 0xb module 0xf798d0, read while it is active
 };
 struct FollowControllerOut {
   SwingCamUpdateOut swing;
@@ -810,7 +832,7 @@ const CameraStickConfig* MoverConfig_Select(const MoverConfigSet& s, const Mover
 // +0xd0, then the Vec3s through 0x2ffe460).
 CamBlock CamBlock_Copy(const CamBlockConfig& s);
 // 0xf7b8b0: camera block from config a toward config b (b = a when null) by clamp(t, 0, 1), per float
-// (b - a) * t + a.
+// (b - a) * t + a, except the down offsets (block 7-9), which take b's level offsets as b (the original's).
 CamBlock CamBlock_FromConfig(const CamBlockConfig& a, const CamBlockConfig* b, float t);
 
 // HeroCameraManager vf20 0x10595b0 (+0xa0), read by Swing_Steering 0x1331c40: stick X of the mover of

@@ -2,7 +2,7 @@
 // recordings: each part from the first listed session that has it.
 //   camera_tuning <out> <recordings dir> <session>...
 //   data/gta/tuning/camera.tct5: camera_tuning data/gta/tuning/camera.tct5 data/recordings dev/camera-set7 dev/camera-set8
-//     testset.1002-1507/web_wings testset.1002-1507/point_launch dev/camera-sling1
+//     testset.1002-1507/web_wings testset.1002-1507/point_launch dev/camera-sling1 dev/gadgets-camcfg
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -51,6 +51,11 @@ struct Builder {
 
   void session(const std::string& root, const std::string& name, const std::string& curves) {
     auto rec = ts::Recording::load(root + "/" + name);
+    // The web strike camera's config (mode 0xb, HeroConfigManager holder +0xd40) as dev/gadgets-camcfg's ms_b2 dumps
+    // it (claude-gadgets, data/scratch/claude-gadgets/take/camcfg.spec).
+    if (auto strike = camtest::calls_if(rec, "ms_b2"); !strike.empty() && need("strike_cfg", name))
+      configs.emplace(ts::at<uint64_t>(strike.front().pre_dump("h"), 0xd40 - 0xb00),
+                      camtest::load<CamBlockConfig>(strike.front().pre_dump("d40")));
     camtest::CtrlInputs ci(rec);
     if (!ci.present || !rec.hook_by_name("mover_frame_a")) {
       std::printf("  %s: no camera update hooks, skipped\n", name.c_str());

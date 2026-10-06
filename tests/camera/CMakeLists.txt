@@ -38,3 +38,7 @@ add_test(NAME camera_activate_oracle COMMAND camera_activate_oracle)
 add_executable(launch_camera_oracle launch_camera_oracle.cpp)
 target_link_libraries(launch_camera_oracle PRIVATE msm2port swingoracle)
 add_test(NAME launch_camera_oracle COMMAND launch_camera_oracle)
+# Camera mode 0xb module 0xf798d0 (the web strike camera, port/camera/controller.cpp ModeB_Update) against the original.
+add_executable(camera_modeb_oracle camera_modeb_oracle.cpp)
+target_link_libraries(camera_modeb_oracle PRIVATE msm2port swingoracle)
+add_test(NAME camera_modeb_oracle COMMAND camera_modeb_oracle)

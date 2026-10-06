@@ -53,7 +53,8 @@ enum Call : uint32_t {
   kSPoint, kFdd, kAfa600, kAfa210, kFdde, kOnPl, kPPoint, kPVec, kMVel, kQ1, kQ2, kQ3, kQ4, kSweep, kQ5, kLock,
   kUnlock, kInAllows, kFn108, kPush, kDilEnd, kCamA, kCamB, kCamRel1, kCamRel2, kF9d8, kF9d8b, kC110a, kC110b,
   kC110c, kC250, kRumble, kFallCtor, kTm, kCollRes, kHitPos, kFps, kMoverMove, kM351, kMv78, kPv68, kSpEntry,
-  kSpMark, kF0Begin, kF0Point, kC107, kCamC0, kRumbleStart, kC110t, kC250s, kFovAct, kFov, kBtnP, kBtnH,
+  kSpMark, kF0Begin, kF0Point, kC107, kCamC0, kRumbleStart, kC110t, kC250s, kFovAct, kFov, kBtnP, kBtnH, kDrvSlot,
+  kStrikeMode, kStrikeTarget, kStrikeTimer,
 };
 
 constexpr int kTargets = 3;
@@ -426,13 +427,19 @@ S() void s_f0Begin(void* o, uint8_t one) { NEED(o == c.cF0 && one == 1), val(1, 
 S() void s_f0Point(void* o, const float* p) { NEED(o == c.cF0), val(1, kF0Point), put_bytes(1, p, 12); }
 S() void* s_c107(void* o) { return NEED(o == c.c80), val(1, kC107), (void*)c.c107; }
 S() void s_camC0(void* o, void*, uint64_t v, const char* name, uint8_t a, uint8_t b) {
-  NEED(o == c.c108 && std::strcmp(name, "Web Rush Fly") == 0 && a == 1 && b == 0), val(1, kCamC0), val(1, v);
+  NEED(o == c.c108 && a == 1 && b == 0), val(1, kCamC0), val(1, v), val(1, uint8_t(name[0]));
 }
 S() void s_rumbleStart(void* o, uint32_t k, uint32_t a, uint32_t id) { NEED(o == c.c300 && k == 0xb), val(1, kRumbleStart), val(1, a), val(1, id); }
 S() void s_c110t(void* o, uint32_t id, float m1) { NEED(o == c.c110obj && m1 == -1.0f), val(1, kC110t), val(1, id); }
 S() void s_c250s(void* o, const uint8_t* p) { NEED(o == c.c250), val(1, kC250s), val(1, uint32_t(p - c.cfg)); }
 S() bool s_fovAct(void* o, uint8_t z) { return NEED(o == c.c108 && z == 0), val(1, kFovAct), c.fovAct; }
 S() void s_fov(void* o, float a, float b, uint8_t one) { NEED(o == c.c110 && one == 1), val(1, kFov), val(1, bits(a)), val(1, bits(b)); }
+S() void* s_drvSlot(void*, int32_t idx) { return NEED(idx == 0), val(1, kDrvSlot), (void*)c.proc; }
+S() void s_strikeMode(uint8_t* ctrl, int32_t mode, int32_t slot) {
+  NEED(ctrl == c.c108 + 0x3a8 && mode == 0xb && slot == 1), val(1, kStrikeMode);
+}
+S() void s_strikeTarget(uint8_t* m, uint32_t id) { NEED(m == c.c108 + 0xfa0), val(1, kStrikeTarget), val(1, id); }
+S() void s_strikeTimer(uint8_t* m, float t) { NEED(m == c.c108 + 0xfa0), val(1, kStrikeTimer), val(1, bits(t)); }
 S() bool s_btnP(void* o, uint32_t h, float w, uint32_t z, uint8_t b) {
   return NEED(o == c.c68 && z == 0 && b == 0), val(1, kBtnP), val(1, h), val(1, bits(w)), c.btnP;
 }
@@ -682,7 +689,7 @@ struct Port final : TraversalStrikeEngine {
   void RushCamera() override {
     put<uint32_t>(c.c108 + 0x80, 1), put<uint32_t>(c.c108 + 0x84, 2);
     val(0, kCamRel1), val(0, uint8_t(0)), val(0, uint8_t(1)), val(0, uint8_t(0));
-    val(0, kC107), val(0, kCamC0), val(0, ld<uint64_t>(c.c107 + 0x194));
+    val(0, kC107), val(0, kCamC0), val(0, ld<uint64_t>(c.c107 + 0x194)), val(0, uint8_t('W'));
   }
   uint32_t MoveDef34(uint32_t m) override { return ld<uint32_t>(ld<uint8_t*>(moveRec(m) + 0x90) + 0x34); }
   void Rumble300Start(uint32_t a, uint32_t id) override { val(0, kRumbleStart), val(0, a), val(0, id); }
@@ -695,6 +702,14 @@ struct Port final : TraversalStrikeEngine {
   bool ButtonHeld(uint32_t h, float a, float b, bool x, bool y) override {
     return val(0, kBtnH), val(0, h), val(0, bits(a)), val(0, bits(b)), val(0, uint8_t(x)), val(0, uint8_t(y)), c.btnH;
   }
+  const WebRushProc* TsfProcessor() override {
+    val(0, kDrvSlot), val(0, kIsA), val(0, 0xb258580u);
+    return ld<uint64_t>(c.proc) == img() + 0x5466c98 ? reinterpret_cast<const WebRushProc*>(c.proc) : nullptr;
+  }
+  void StrikeCameraMode() override { val(0, kStrikeMode); }
+  void StrikeCameraTarget(uint32_t id) override { val(0, kStrikeTarget), val(0, id); }
+  void StrikeShake() override { val(0, kC107), val(0, kCamC0), val(0, ld<uint64_t>(c.c107 + 0x20c)), val(0, uint8_t('T')); }
+  void StrikeTimer(float t) override { val(0, kStrikeTimer), val(0, bits(t)); }
   uint8_t* pb = nullptr;  // the port's processor (Cache2e8End's offsets)
 };
 
@@ -744,6 +759,8 @@ int main(int argc, char** argv) {
       {0x10bb320, (const void*)&s_f0Point},   {0x107dad0, (const void*)&s_c107},      {0xaa1c30, (const void*)&s_rumbleStart},
       {0x9d6d70, (const void*)&s_c110t},      {0xf32e40, (const void*)&s_c250s},      {0x105e100, (const void*)&s_fovAct},
       {0x103b7d0, (const void*)&s_fov},       {0x1056720, (const void*)&s_btnP},      {0x1056430, (const void*)&s_btnH},
+      {0x36743a0, (const void*)&s_drvSlot},   {0xf7df50, (const void*)&s_strikeMode}, {0xf79810, (const void*)&s_strikeTarget},
+      {0xf797b0, (const void*)&s_strikeTimer},
   };
   for (auto [a, fn] : patches) o.exe.patch_jump(a, fn);
   c.tmVt[0x6f8 / 8] = (const void*)&s_tm6f8;
@@ -814,7 +831,8 @@ int main(int argc, char** argv) {
     c.proc[0x1b4] = uint8_t(r.next()), c.proc[0x1b5] = uint8_t(r.next());
     std::memset(c.proc, 0, 0x100);
     const bool tsfA = which == 10 && r.chance(30);  // rush batch A on a TSF instance (its DriverUpdate's)
-    put64(c.proc, (const void*)(img() + (rush && !tsfA ? 0x544ec70 : 0x5466c98)));
+    const bool tsfL = which == 14 && r.chance(40);  // the rush Local batch on a TSF Local (vf19 0x13c3c90)
+    put64(c.proc, (const void*)(img() + (rush && !tsfA && !tsfL ? 0x544ec70 : 0x5466c98)));
     put64(c.proc + 0x10, c.actor[0]);
     put64(c.proc + 0xf0, c.cache);
     put<float>(c.proc + 0x18, r.chance(80) ? 1.0f : pick(r, 0, 2));
@@ -823,9 +841,9 @@ int main(int argc, char** argv) {
     for (size_t w = 0x140; w < sizeof c.local; w += 4) put<uint32_t>(c.local + w, uint32_t(r.next()));
     put<uint32_t>(c.local + 0x140, r.chance(20) ? 0 : uint32_t(r.next() % 8));
     put<uint64_t>(c.local + 0x144, r.next() % 8);
-    c.local[0x14c] = r.chance(30), c.local[0x14e] = r.chance(50);
+    c.local[0x14c] = r.chance(30), c.local[0x14e] = r.chance(50), c.local[0x14d] = r.chance(50);
     std::memset(c.local, 0, 0x140);
-    put64(c.local, (const void*)(img() + (rush ? 0x544ee00 : 0x5466d78)));
+    put64(c.local, (const void*)(img() + (rush && !tsfL ? 0x544ee00 : 0x5466d78)));
     put64(c.local + 0x10, c.actor[0]);
     put64(c.local + 0x110, c.tm);
     put64(c.local + 0x128, c.cache);
@@ -1038,7 +1056,7 @@ int main(int argc, char** argv) {
       case 11: RushBatchBOne(port, dt, e); break;
       case 12: got = RushLocalCheckTransitions(pl, e); break;
       case 13: RushLocalOnExit(pl, e); break;
-      case 14: RushLocalBatch(pl, dt, e); break;
+      case 14: RushLocalBatch(pl, dt, e, tsfL); break;
     }
     k.eq_bytes({c.c108 + 0x80, 0x10}, {c108W, 0x10}, "cache 0x108", i);
     k.eq_bytes({c.proc + 0x100, 0x390}, {wantProc + 0x100, 0x390}, names[which], i);
