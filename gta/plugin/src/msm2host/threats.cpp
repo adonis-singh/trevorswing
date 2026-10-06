@@ -251,9 +251,13 @@ void GtaThreats::apply(int self, const ThreatOutput& out, const Mat4& camera, fl
         MISC::SET_TIME_SCALE(out.timeScale);
         timeScale_ = out.timeScale;
     }
+    double lead = -1;  // the next impact's time to impact
+    for (const ThreatOutput::Impact& im : out.impacts)
+        if (im.lead > 0 && (lead < 0 || im.lead < lead)) lead = im.lead;
     char buf[200];
-    snprintf(buf, sizeof buf, "attacks=%zu halo=%d red=%d warnings=%zu immune=%zu scale=%.2f", out.attacks.size(),
-             int(out.halo), int(out.imminent), tracers_.size(), out.immune.size(), out.timeScale);
+    snprintf(buf, sizeof buf, "attacks=%zu halo=%d red=%d lead=%.3f warnings=%zu immune=%zu scale=%.2f",
+             out.attacks.size(), int(out.halo), int(out.imminent), lead, tracers_.size(), out.immune.size(),
+             out.timeScale);
     last_ = buf;
 }
 
