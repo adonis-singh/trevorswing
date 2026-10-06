@@ -119,6 +119,7 @@ public:
     // Exits the host has (HTM slots and the landing requests). true: the state accepted; the host enters it after
     // check() returns true (MSM2 runs the glide's OnExit first).
     virtual bool swing() = 0;                  // +0x3b8 TransitionSwing(0)
+    virtual bool jump() = 0;                   // +0xe0 TransitionJump(0.2, 0, 0, 0, 0, 0, -1, -1): the dodge button
     virtual bool webZip(uint32_t flags) = 0;   // +0x3e0 TransitionWebZip(flags, 0, 0)
     virtual bool fall(const Vec3& vel, uint32_t hash, uint32_t hashC, bool flag) = 0;  // +0xb0 TransitionFall
     virtual bool landIdle(const msm2::abilities::WingsLandIdle& r) = 0;  // HeroStateJumpLandIdle

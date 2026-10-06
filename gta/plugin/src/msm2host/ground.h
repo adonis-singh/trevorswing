@@ -27,6 +27,7 @@
 #include "msm2/dropoff.h"
 #include "msm2/state.h"
 #include "msm2/state_idle.h"
+#include "msm2/state_jump_dodge_land.h"
 #include "msm2/state_jump_land_idle.h"
 #include "msm2/state_melee_land.h"
 #include "msm2/state_run_request.h"
@@ -85,6 +86,12 @@ public:
     // TM +0x6b0 0x112d740 (PerchEnter) and +0x6b8 0x112d910(a) (BeamMove: Run 1, Idle 0).
     virtual bool perch() = 0;
     virtual bool beamMove(uint8_t a) = 0;
+    // TM +0x6d0 TransitionPerch(1) 0x112e110, HeroStateJumpDodgeLand's check.
+    virtual bool perchForce() = 0;
+    // HeroDodgeManager_Continue 0x1089220 (JumpDodgeLand's processor OnExit).
+    virtual void dodgeContinue() = 0;
+    // 0xf0cb30 on the hero's DropoffHunter (JumpDodgeLand's motion).
+    virtual void dropoffDirection(const Vec3& v) = 0;
     // TM +0xc8 0x11048d0(t, 0, 0): the dodge roll.
     virtual bool roll(float t) = 0;
     // TM vf102 0x1114d00(0): the free-run launch off the ground.
@@ -100,7 +107,8 @@ public:
 class HostGround {
 public:
     enum class State {
-        None, Idle, Run, JumpLandIdle, JumpLand, IdleChargeJump, RollLand, AimModeIdle, MeleeLand, MeleeLandIdle
+        None, Idle, Run, JumpLandIdle, JumpLand, IdleChargeJump, RollLand, AimModeIdle, MeleeLand, MeleeLandIdle,
+        JumpDodgeLand
     };
 
     // rng: the state of Xorshift128 0x307ec20 (image 0xc149df8). The stance tags come from run's tuning (gaitEnum).
@@ -122,6 +130,7 @@ public:
     void request(const msm2::state::AnimMotionData& data);
     void request(const msm2::state::MeleeLandData& data);
     void request(const msm2::state::MeleeLandIdleData& data);
+    void request(const msm2::state::JumpDodgeLandRequest& data);  // HeroStateJumpDodgeLand 0xb2465b0 (JumpDodge vf28)
     void enterRequested(const GroundFrame& f, GroundHost& h);
     // One frame of the active state. false: it was left through `h` and nothing else of it ran.
     bool frame(const GroundFrame& f, GroundHost& h);

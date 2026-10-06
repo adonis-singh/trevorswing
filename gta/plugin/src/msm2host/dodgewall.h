@@ -8,18 +8,17 @@
 // no entities, so it only recomputes the target from the unchanged point. Its CheckTransitions runs first in the frame.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 //
-// Not on the host, named: the HeroDodgeManager ([cache+0x168]: Traversal::setDodgeBinding is unbound on the hosts;
-// the fields this state writes, +0x1cf4 by 0x108a5a0 and +0x1d3c by 0x108a800 / 0x1085cb0, are read only by the
-// manager's dodge transitions, which the host does not run; its HeroDodgeManager_Start runs only for request +0x50 0,
-// which TM +0xd8's dodge-button probe makes and TM +0xd0 never does: it throws); the web line WebLineEventManager
+// The HeroDodgeManager ([cache+0x168]) is HostDodge: the state clears its air dodge cooldown (0x108a5a0), keeps the
+// wall normal in its direction hint +0x1d3c (0x108a800, cleared by 0x1085cb0), which TM +0xe0 TransitionJump turns
+// the dodge away from, and continues it on OnExit. Not on the host, named: the web line WebLineEventManager
 // 0x28a42c0 / 0x10330e0 / 0x29bd730 (visual; the handle stays 0); the CVC collision scale 0x3520520 / 0x351fd90 (no
 // MSM2 characters); the body size override 0x10bb290 / 0x10ba890 (HostMover's radius STAND-IN); the HeroCameraManager
 // call 0x9d89b0 / 0x9d87f0, [cache+0x110] 0x10391f0 / 0x10391c0, [cache+0x1e8] 0xfb7110 / 0xfb6360, [cache+0x138]
 // +0xa1e4 and the render z bias +0x9c (0x13daca0 / 0x2cf6400); HeroTargetTrackerGame [cache+0x140] (0xf2b370 /
 // 0xf2b220). The state's TM exits to states the host does not run decline, as the swing kick's and WallGrasp's do:
 // TM +0x1c0 0x110aa60, +0xf8 Parry 0x11064e0, +0x1f8 0x110af30 (combat), +0x260 0x110c8a0, +0x688 0x112d0b0,
-// +0xc8 Roll 0x11048d0 (the dodge button's ground roll); TM +0x158 0x1108580 throws where it would
-// request HeroStateJumpDodge (the jump press with DodgeJumpFromWall enabled).
+// +0xc8 Roll 0x11048d0 (the dodge button: in the air TransitionJump, AirDodge away from the wall); TM +0x158 0x1108580
+// requests HeroStateJumpDodge off the wall (the jump press with DodgeJumpFromWall enabled).
 #pragma once
 #include <cstdint>
 #include <memory>
@@ -30,6 +29,7 @@
 #include "msm2/mover_lift.h"
 #include "msm2/state.h"
 #include "msm2/state_dodge_to_wall.h"
+#include "dodge.h"
 #include "ported.h"
 
 namespace msm2host {
@@ -61,12 +61,14 @@ public:
     virtual bool melee() = 0;                          // TM +0x170(0.2) 0x1108b50
     virtual bool jumpPressed(float window) = 0;        // HeroButtonCache_Pressed([tm+0x60], 0xd69724b0, window, 0, 0)
     virtual bool fall(const Vec3& vel) = 0;            // TM +0xb0 TransitionFall(&vel, 1, null)
+    virtual bool roll() = 0;                           // TM +0xc8 0x11048d0(0.0, 0, 0x82)
+    virtual bool wallJump(const Vec3& normal) = 0;     // TM +0x158 0x1108580(&normal, 0x21, 0.2, 0)
 };
 
 class HostDodgeToWall {
 public:
-    // config: the hero's HeroDodgeConfig (SwingAnim::heroDodgeConfig).
-    HostDodgeToWall(SwingAnim& anim, const msm2::state::DodgeConfig& config);
+    // config: the hero's HeroDodgeConfig (SwingAnim::heroDodgeConfig); dodge: the hero's HeroDodgeManager.
+    HostDodgeToWall(SwingAnim& anim, const msm2::state::DodgeConfig& config, HostDodge& dodge);
     ~HostDodgeToWall();
     // The request entered: the driver's OnEnter 0x12d0ce0, then the processor's 0x12cf4b0.
     void enter(const msm2::state::DodgeToWallData& r, const DodgeWallFrame& f, DodgeWallHost& h);

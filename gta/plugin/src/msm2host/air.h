@@ -23,7 +23,11 @@
 #include "msm2/state_air.h"
 #include "msm2/state_air_motion.h"
 #include "msm2/dodge_config.h"
+#include "msm2/state_air_dodge.h"
 #include "msm2/state_dodge.h"
+#include "msm2/state_dodge_batch.h"
+#include "msm2/state_jump_dodge.h"
+#include "msm2/state_jump_dodge_land.h"
 #include "msm2/state_fall.h"
 #include "msm2/state_fall_enter.h"
 #include "msm2/state_ground_jump.h"
@@ -33,6 +37,7 @@
 #include "msm2/tracker.h"
 #include "msm2/tracker_fall.h"
 #include "airtrick.h"
+#include "dodge.h"
 #include "dismount.h"
 #include "fallproc.h"
 #include "overledge.h"
@@ -72,7 +77,12 @@ enum : uint32_t {
     kJumpPointLaunch = 0x2c,
     kJumpHandspring = 0x33,
     kJumpAirTrick = 0x38,
-    kJumpMeleeAir = 0x39
+    kJumpMeleeAir = 0x39,
+    kJumpDodgeWall = 0x21,   // HeroStateJumpDodge off a wall (TM +0x158 0x1108580 from HeroStateDodgeToWall)
+    kJumpDodgePerch = 0x22,  // HeroStateJumpDodge, DodgeJumpFromPerch (TransitionJump with a kind)
+    kJumpDodgeGrasp = 0x23,  // HeroStateJumpDodge off the dodge grasp (TM +0x158 0x1108580 from HeroStateWallGrasp)
+    kJumpAirDodge = 0x24,    // HeroStateAirDodge, DodgeJumpFromAir (TransitionJump in the air)
+    kJumpTraversalDodge = 0x2c  // HeroStateTraversalDodge (TM vf33 0x1106930)
 };
 
 // tools/airtuning.py snapshot.
@@ -90,6 +100,15 @@ struct AirTuning {
     Kind swingJump, jump, fall, launchJump, pointLaunchJump, airTrick, wallJump, overLedge, wallAttach, meleeAir,
         sprintJump, standJump, perchJump, parkourLaunch, ledgeDown, ledgeHandPlant, ledgeStepDown, crawlPerchJump,
         handspringJump;
+    // The dodges (testset/air_dodge): HeroStateTraversalDodgeLocal (type 0x2c, not looked up by type: kind(0x2c) is the
+    // point launch's jump), HeroStateAirDodgeLocal (0x24) and HeroStateJumpDodgeLocal (0x22). jumpDodgeWall is the
+    // JumpDodge off a wall (0x21, never recorded): jumpDodge's driver and processor images (the same state object),
+    // its vf20 config 0xf3c0d0(actor, 0x21) = HeroDodgeConfig DodgeJumpFromWall +0x20 (setDodgeConfig); vf21 and
+    // 0xf3c540 are 0x22's (both 0xf3c610's default branch, both drag profile DodgeJump). jumpDodgeGrasp (0x23, off the
+    // dodge grasp, never recorded) likewise, with 0xf3c0d0's default entry DodgeJump (HeroDodgeConfig +0x578).
+    Kind traversalDodge, airDodge, jumpDodge, jumpDodgeWall, jumpDodgeGrasp;
+    // Fills jumpDodgeWall and jumpDodgeGrasp from jumpDodge and the hero's dodge config.
+    void setDodgeConfig(const msm2::state::DodgeConfig& c);
     float stickMin, stickDeadzone, ceilMargin, cfg1fe0;
     msm2::state::FallDiveConfig dive;
     float divePad;
@@ -108,7 +127,7 @@ struct AirTuning {
     msm2::state::JumpMotionConfig handspringMotion;  // 0xf3c0d0(actor, 0x33): HeroTraversalConfig +0x990
     msm2::state::GroundJumpSpeed handspringSpeed;    // 0xf3c610(actor, 0x33): +0x1b80
     alignas(16) uint8_t mover[0x690];
-    // tools/airdive_tuning.py snapshot (.tad next to the .tsair17).
+    // tools/airdive_tuning.py snapshot (.tad next to the .tsair18).
     struct Dive {
         msm2::abilities::SwingFailDiveData cfg;  // HeroTraversalConfig +0x7b0
         uint32_t requestType;  // .data 0xb24286c
@@ -121,9 +140,10 @@ std::unique_ptr<AirTuning> loadAirTuning(const std::string& path);
 // The fall request HeroStateAirDiveLocal CheckTransitions 0x12bd530 builds for TM +0xb0 TransitionFall.
 msm2::state::FallRequest airDiveFallRequest(const msm2::abilities::AirDiveFall& x);
 
+class AirHooks;
 class HostAim;
+class HostHunter;
 class HostStickLock;
-struct AirDodgeBinding;
 
 // What the host knows each airborne frame.
 struct AirFrame {
@@ -157,38 +177,20 @@ struct AirFrame {
     msm2::webline::StateLineCalls* lines;  // the state web line calls on the hero's rope manager [cache+0x2e8]
     HostAim* aim;                          // [cache+0x118] AimAngleGeneratorLocal
     TmInputHost* inputHost;                // the aim update's stick
-    AirDodgeBinding* dodge = nullptr;     // borrowed native component/services; absent until actor creation
+    HostDodge* dodge = nullptr;           // HeroDodgeManager [cache+0x168] and the dodge transitions
     msm2::zip::WebZipManager* zipManager = nullptr;
     uint32_t frame = 0;  // frame counter 0xc10e708
     msm2::mover::MoverLifts* lifts = nullptr;  // HeroMoverManager [cache+0xf0] +0xd18 (HostMover::lifts)
     int32_t aimType = 0;  // HeroAimManagerLocal [cache+0x128] +0x68 (HostAimManager)
+    HostHunter* hunter = nullptr;  // SwingPointHunter [cache+0x280] (the traversal dodge's velocity override)
+    AirHooks* hooks = nullptr;  // the swing side (exits outside check() reach the targeting through it)
+    uint8_t* camMgr = nullptr;  // HeroCameraManager bytes (the hint +0x14c..+0x158 the traversal dodge writes)
+    float swingCfgEc8 = 0;      // HeroSwingConfig +0xec8 (the traversal dodge's tracker speed limit)
 };
 
-// Required native actor boundary, borrowed for the traversal's lifetime. A real HeroDodgeManager must be
-// constructed/updated by its component owner; recordings and a zero-filled manager are not runtime providers.
-// The ported functions retain manager/config/state, while actor allocation, damage, collision, sound and
-// event services remain the caller's responsibility. Refresh world inputs from the current native frame.
-struct AirDodgeBinding {
-    msm2::state::DodgeManager& manager;
-    const msm2::state::DodgeConfig& config;
-    const msm2::state::DodgeTuning& tuning;
-    msm2::state::DodgeManagerEnv& managerEnv;
-    msm2::state::DodgeStartEnv& startEnv;
-    msm2::state::TransitionJumpEnv& jumpEnv;
-    msm2::state::DodgeTransitionCalls& transitionEnv;
-    msm2::state::DodgeProcCalls& actorEnter;
-    msm2::state::DodgeProcExitCalls& actorExit;
-    // Base12db620/12dc930 terminal Actor/event/component/config services. Graph/mover/predictor stay host-owned.
-    HostFallProc::JumpServices processorServices;
-    msm2::state::TraversalDodgeCalls& motionEnv;
-    msm2::state::DodgeLeaveCalls& leaveEnv;
-    const AirTuning::Kind& air;
-    uint32_t typeId;  // native global b25481c, not a clip or class hash
-    std::function<msm2::state::TransitionJumpWorld(const AirFrame&)> world;
-    std::function<bool()> animDone;  // native3673dc0 on the active driver's graph
-
-    void validate() const;
-};
+// HostDodge's view of the hero this frame from an air frame; jumpBase / dodgeToWall: the current state's class.
+HostDodge::Frame dodgeFrame(const AirFrame& f, msm2::state::TransitionManager& tm, bool jumpBase, bool dodgeToWall,
+                            float heroGravity, float stickMin);
 
 // What the swing side provides to the checks.
 class AirHooks {
@@ -232,6 +234,13 @@ public:
     // pick the swing kick's windup HeroStateMeleeAir (HTM +0x168 0x1108c30).
     virtual bool meleeWindup() = 0;
     virtual bool meleeHeld() = 0;
+    // HTM +0xd0 TransitionDodgeToWall 0x11050c0 (the dodges' vf12): true when HeroStateDodgeToWall was requested.
+    virtual bool dodgeToWall() = 0;
+    // HTM +0x678 0x112cac0, the dodges' wall grasp (their vf33): the state it requested.
+    virtual GraspResult dodgeWallGrasp() = 0;
+    // The dodge drivers' +0x10 batches: the targeting's dodge-to-wall probe config, +0x1503e set (HostZip).
+    virtual void dodgeWallArm(const msm2::state::DodgeWallConfig& c) = 0;
+    virtual void dodgeWallClear() = 0;  // targeting +0x1503e = 0 (AirDodge OnExit's [cache+0x258])
 };
 
 // Objects outside the driver that the OnEnters write. Air time 0xb24710c and facing blend 0xb247134 live in
@@ -248,7 +257,7 @@ struct AirEnterObjects {
 // host gets from GTA (stick, camera, mover) and the anim from a recording.
 class HostAirMotionEnv : public msm2::state::AirMotionEnv {
 public:
-    enum class Processor { Jump, Fall, MeleeAir };
+    enum class Processor { Jump, Fall, MeleeAir, AirDodge, JumpDodge };
     HostAirMotionEnv(const AirTuning& t, const AirTuning::Kind& k, const AirFrame& f, const msm2::state::TransitionManager& tm,
                      uint8_t* proc, double enterTime, SwingAnim& anim, Processor processor = Processor::Jump)
         : t_(t), k_(k), f_(f), tm_(tm), proc_(proc), enterTime_(enterTime), processor_(processor), anim_(anim) {}
@@ -335,11 +344,13 @@ protected:
     SwingAnim& anim_;
 };
 
-// The landing state the driver's vf28 (FallLanding 0x12d3d70 / JumpLanding 0x12ea100) requested: HeroStateRollLand
-// (HeroStateAnimMotion data), HeroStateJumpLand or HeroStateJumpLandIdle, and the actor matrix FallLanding set
-// (JumpLandIdle's turn to the driver's velocity).
+// The landing state the driver's vf28 (FallLanding 0x12d3d70 / JumpLanding 0x12ea100 / HeroStateJumpDodgeLocal
+// 0x12e34a0) requested: HeroStateRollLand (HeroStateAnimMotion data), HeroStateJumpLand, HeroStateJumpLandIdle or
+// HeroStateJumpDodgeLand, and the actor matrix FallLanding set (JumpLandIdle's turn to the driver's velocity).
 struct LandRequest {
-    std::variant<msm2::state::AnimMotionData, msm2::state::JumpLandData, msm2::state::JumpLandIdleData> data;
+    std::variant<msm2::state::AnimMotionData, msm2::state::JumpLandData, msm2::state::JumpLandIdleData,
+                 msm2::state::JumpDodgeLandRequest>
+        data;
     std::optional<Mat4> transform;
 };
 
@@ -347,8 +358,10 @@ class AirDriver {
 public:
     enum class Result {
         None, Swing, Land, Zip, Glide, PointLaunch, LedgeCrest, WallRun, WallCrawl, Perch, SwingKick, SprintMount,
-        LedgeGrab
+        LedgeGrab, DodgeToWall
     };
+    // The dodge state the driver runs: HeroStateTraversalDodge, HeroStateAirDodge or HeroStateJumpDodge.
+    enum class Dodge : uint8_t { None, Traversal, Air, Jump };
     // The processor's motion message handler vf15 0x12dc5e0: vf41's facing spring rates, then MoverStandard_Move
     // with the driver's displacement, facing and turn.
     struct Motion {
@@ -368,7 +381,8 @@ public:
     msm2::state::FallData jumpTemplate(uint32_t type) const;
     // HeroStateJump OnEnter with jump data `d` of jump type `type`.
     void enterJumpData(uint32_t type, const msm2::state::FallData& d, const AirFrame& f);
-    void enterDodge(const msm2::state::DodgeRequest& request, const AirFrame& f);
+    // The dodge state of a TM transition's request (dodge.h): its driver and processor OnEnters.
+    void enterDodge(const DodgeStateRequest& request, const AirFrame& f);
     // HeroStateJumpOverLedge / HeroStateWallRunTopCrest from `ol`'s last request: JumpOnEnter, then the OverLedge
     // OnEnter tail (TopCrest: and its own). camMgr: the HeroCameraManager bytes, kept until the state is left.
     void enterOverLedge(const HostOverLedge& ol, const AirFrame& f, msm2::ledge::RefLookup& ledges, HostCamera& camera,
@@ -388,8 +402,8 @@ public:
     // TM +0xe0 TransitionJump(window, null, 0, flags, &d, null, -1, -1) and HTM +0x3b8 TransitionSwing(&r) as this
     // driver's CheckTransitions answers them, from a state outside the driver (the swing kick's air window 0x119fb80):
     // the dodge or swing requested, entered after that state's OnExit (enterDodge, AirHooks::startSwing).
-    std::optional<msm2::state::DodgeRequest> transitionJump(const AirFrame& f, AirHooks& hooks, float window,
-                                                            uint32_t flags, const msm2::state::SwingJumpData& d);
+    std::optional<DodgeStateRequest> transitionJump(const AirFrame& f, AirHooks& hooks, float window, uint32_t flags,
+                                                    const msm2::state::SwingJumpData& d);
     std::optional<msm2::state::SwingStartData> transitionSwing(const AirFrame& f, AirHooks& hooks,
                                                                const msm2::state::SwingRequest& r);
     // TM +0x170's pick of the air melee move (AirHooks::meleeWindup) as HTM +0x168 0x1108c30 requests it: the
@@ -405,7 +419,7 @@ public:
     // driver until its fall transition, the air trick HeroStateAirTrick2 (entered from vf32) until it leaves.
     Result check(const AirFrame& f, AirHooks& hooks);
     // Motion (Fall: batch A) and Update of this frame; the AirDive motion batch 0x12bd6e0 while diving.
-    Motion motion(const AirFrame& f);
+    Motion motion(const AirFrame& f, AirHooks& hooks);
     // HTM batch update 0x113cf10 after the states of the frame. airborne: the hero is in a state this driver runs.
     void tmUpdate(float dt, uint32_t frame, uint8_t mover716, bool airborne);
     // The jump states' camera callback 0x12ec730 (jump_camera.h), from HeroCameraManager::Update before the camera
@@ -416,7 +430,8 @@ public:
     bool overLedge() const { return overLedge_; }
     bool dismount() const { return dismountLock_ != nullptr; }
     bool windup() const { return windup_; }
-    bool dodging() const { return dodge_ != nullptr; }
+    bool dodging() const { return dodge_ != Dodge::None; }
+    Dodge dodge() const { return dodge_; }
 
     uint32_t type() const { return drv().type; }
     float vy() const { return drv().vy; }
@@ -427,7 +442,7 @@ public:
     msm2::state::TransitionManager& tm() { return tm_; }
     bool fall() const { return fall_; }
     // Processor vf28 0x12dce10: the landing predictor's time to land.
-    float timeToLand() const { return msm2::state::JumpVf28(*reinterpret_cast<const msm2::state::FallProc*>(proc_)); }
+    float timeToLand(const uint8_t* mover) const;
     // The live processor's procFlags +0xf8 (0x119e2a0 tests them; bit 3 is set by the processor update FallUpdate).
     uint32_t procFlags() const { return reinterpret_cast<const msm2::state::FallProc*>(proc_)->procFlags; }
     // The live state's vf19 as the tracker frame 0xf348e0 calls it: HeroStateJumpLocal 0x12e9910 (JumpCanDive) or
@@ -486,7 +501,7 @@ private:
     const msm2::state::FallMomentumConfig& momentum_;
     const AirTuning::Kind* kind_ = nullptr;
     alignas(16) uint8_t drv_[0x4f8] = {};
-    alignas(16) uint8_t proc_[0x4e8] = {};
+    alignas(16) uint8_t proc_[0x608] = {};  // HeroStateAirDodge's is the largest processor
     msm2::state::TransitionManager tm_{};
     AirEnterObjects obj_;
     msm2::state::AirMotionGlobals ag_{};
@@ -506,7 +521,9 @@ private:
     msm2::ledge::RefLookup* ledges_ = nullptr;  // enterOverLedge's, for the OverLedge far end
     bool windup_ = false;
     std::optional<msm2::state::MeleeAirData> windupData_;  // windupRequest's, consumed by enterWindup
-    AirDodgeBinding* dodge_ = nullptr;  // retained until native driver and processor exits both complete
+    Dodge dodge_ = Dodge::None;
+    // The dodge's request (DodgeStateRequest bytes), kept for the processor's exit tests.
+    alignas(16) uint8_t dodgeRequest_[0xc4] = {};
     HostFallProc fallProc_;
     // The HeroStateFall processor between Fall entries; proc_ while in Fall.
     alignas(16) uint8_t fallImage_[0x4e8];

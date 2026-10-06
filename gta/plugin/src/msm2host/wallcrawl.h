@@ -127,6 +127,9 @@ public:
     // HeroStateJump of type 0x19. true when the host took it.
     virtual bool perchJump(const Vec3& fwd, float window) = 0;
     virtual bool perchDrop(const Vec3& fwd, float window) = 0;
+    // The dodge grasp's jump press (grasp request +0xa4 bit 6): TM +0x158 0x1108580(&normal, 0x23, window, 0),
+    // HeroStateJumpDodge away from the wall. true when the host took it.
+    virtual bool jumpDodge(const Vec3& normal, float window) = 0;
     // TM vf+0xb0 TransitionFall(&vel, force, r): ToFall's end and the swing grasp's (force 1, a request), ToWallRun's
     // (force 1, r null), the wall grasp's (0x112c300 / 0x112c7e0: force 0, r null). true when taken.
     virtual bool fall(const Vec3& vel, const msm2::state::FallRequest* r, bool force) = 0;
@@ -201,6 +204,8 @@ public:
     // the hit's): as airGrasp, HeroStateWallGrasp (enterRequested follows the swing's OnExit) or the wall run through
     // `h`.
     bool swingGrasp(const WallCrawlFrame& f, WallCrawlHost& h, const Vec3& vel, const Vec3& normal);
+    // HTM vf207 0x112cac0, the dodges' wall grasp (maxAngle: HeroDodgeConfig DodgeIntoWallGraspMaxAngle): as airGrasp.
+    bool dodgeGrasp(const WallCrawlFrame& f, WallCrawlHost& h, float maxAngle);
     // The wall run's TransitionWallCrawl (TM +0x520, 0x1123280) from TryWallCrawlTransition 0x1427930, inside the wall
     // run's CheckTransitions: true when it requested HeroStateWallRunToWallCrawl (point, normal and dir in entity
     // space). The host then runs the wall run's OnExits and enterFromWallRun.
