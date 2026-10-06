@@ -236,11 +236,10 @@ wm-final-20261006-040303: sbs + every spot + travel:fwy_south (765 m, 3 swaps) +
 
 Task: Sandy Shores, Paleto Bay, Grapeseed and Harmony have few swing volumes; measure what MSM2 does in its own
 low-rise areas and make the generator apply those rules, leaving downtown's output byte-identical, or stop and report
-when a rule would change downtown too. Result: stopped. The generator is unchanged, no tile was rebuilt, and
-data/gta/volumes/gta_swing_volumes_world.tsvol and data/gta/ledgepaths/gta_ledgepaths_world.tslp are untouched. The
-MSM2 rules that would add volumes in the low towns (billboards, water towers, tall street lights) hold in Midtown as well,
-and downtown has the same objects without volumes on them, so they would change downtown. The other low-rise rules
-would not add swing points in the towns.
+when a rule would change downtown too. The measurement first stopped there (the billboard, water-tower and tree rules
+hold in Midtown too, so rerunning downtown with them changes it); the lead decided by the task's wording ("rebuild only
+the affected tiles; downtown's volumes must stay byte-identical"): the generator applies the rules wherever it runs,
+downtown is not regenerated. Implemented below ("Rules implemented").
 
 ### MSM2 measurement (numbers in volumes/MSM2_CONVENTIONS.md s7)
 
@@ -308,7 +307,7 @@ one-storey houses.
 ### Checks and files
 
 - Downtown regenerated with this branch's gen_volumes_v1.py into data/scratch/claude-wholemap-vol/downtown_base:
-  `cmp` against data/gta/volumes/gta_swing_volumes_v1.tsvol: identical. merge_world.py not run (no generator change).
+  `cmp` against data/gta/volumes/gta_swing_volumes_v1.tsvol: identical (the generator before the rules below).
 - Renders of the current volumes (render_area.py's views, world volumes): data/scratch/claude-wholemap-vol/
   render_sandy_shores_current.png (500 m at (1880, 3740), 181 volumes: panels on the few 6 m+ buildings and the antenna
   tower, tree cubes on palms; the telegraph poles along every street and the one-storey houses carry nothing) and
@@ -316,3 +315,40 @@ one-storey houses.
 - New: volumes/msm2/object_conventions.py, volumes/compare_lowrise.py; measurements in data/gta/msm2_conventions/
   lowrise_*, queens_brooklyn_objects.json, midtown_objects.json; GTA results in data/scratch/claude-wholemap-vol/
   world_*.json.
+
+### Rules implemented (gen_volumes_v1.py, commit on claude-wholemap-vol)
+
+- billboard_box (flags 0): one box over the board of every prop_billboard not already inside a tier or roof box: the
+  board's length, the prop's depth, 7.3 m tall, top 0.18 m above the prop (MSM2's 12 m board box 0.7 x 7.3 x 12 m).
+- water_tank_box (flags 0): one box on the tank of every water tower/tank prop >= 5 m tall (MSM2's smallest marked
+  tower piece 5.5 m): MSM2's wooden tower box scaled to the GTA tower (0.71 of its width, 0.34 of its height, centre
+  0.35 of the height below the top).
+- tree_crown (flags 17): Queens/Brooklyn's tree markup (2 boxes 2 x 1.44 x 2 m on 12-16 m trees, 2 of 2.72 x 1.9 x
+  3.16 m on 16-20 m, 4 of 3.5 x 2 x 4.68 m on 20-30 m, 8 of 4 x 2 x 5.65 m over 30 m; crown height and offset the band
+  p50s) on trees >= TREE_MIN_H in low-rise cells: 128 m cells (MSM2's tile) on the world grid whose building tiers
+  cover >= 10 % with a p90 height <= 20 m above their street, the criterion that picked MSM2's low-rise tiles. Other
+  trees keep Midtown's 1 m cubes (tree_point).
+- Not generated: utility poles (16 of MSM2's 212 powerline poles carry a volume, in two places: no rule), 7-13 m street
+  lights (GTA's prop_streetlight, 9 m, between MSM2's unmarked 6.5 m and always-marked 14 m lights).
+- Downtown, if it were regenerated with these rules (data/scratch/claude-wholemap-vol/downtown_new): 10,231 -> 10,550
+  volumes (billboard_box +57, water_tank_box +5, tree_crown +932, tree_point 2,412 -> 1,737). It is not regenerated:
+  data/gta/volumes/gta_swing_volumes_v1.* stay as run.sh wrote them on 09-30.
+- Rebuilt: the volume step (cwextract 3.0, render.py heightmap, gen_volumes_v1.py npz) of all 45 world tiles
+  (data/scratch/claude-wholemap-vol/rebuild_volumes.sh, 06:07-06:36; the extractions are deleted again), then
+  merge_world.py (11:43): data/gta/volumes/gta_swing_volumes_world.{npz,tsvol,_stats.json} 93,776 -> 94,876 volumes
+  (billboard_box 245, water_tank_box 53, tree_crown 3,170, tree_point 29,299 -> 26,931). merge_world.py's checks pass:
+  downtown's 10,231 records byte-identical to gta_swing_volumes_v1.tsvol; gta_ledgepaths_world.tslp unchanged (sha256
+  710358bf... before and after). The previous world files are in data/scratch/claude-wholemap-vol/world_before/.
+- Per town (the squares above, world volumes before -> after):
+  | town | before | after | change |
+  |---|---|---|---|
+  | Sandy Shores | 211 | 224 | tree_crown +27, tree_point -17, water_tank_box +2, billboard_box +1 |
+  | Sandy hangars | 70 | 84 | tree_crown +20, tree_point -9, water_tank_box +2, billboard_box +1 |
+  | Paleto Bay | 961 | 964 | tree_crown +100, tree_point -99, billboard_box +2 |
+  | Grapeseed | 284 | 281 | tree_crown +4, tree_point -8, billboard_box +1 |
+  | Harmony | 90 | 91 | billboard_box +1 |
+  The towns stay far below MSM2's low-rise density (Sandy 458 per km2 against 2,677): their geometry has few tall
+  trees and one-storey houses.
+- Renders after: data/scratch/claude-wholemap-vol/render_sandy_shores_after.png (pink crown boxes on Sandy's trees, a
+  billboard box south of the town, 187 volumes in the 500 m square) and render_paleto_after.png (crown boxes on the
+  cedars along the main street, 797 volumes).
