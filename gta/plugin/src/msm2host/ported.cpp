@@ -1298,7 +1298,7 @@ private:
     }
     bool abilityBusy(uint32_t) override { return false; }  // no ability manager in the host
     int32_t moverMode() override { return 1; }             // 1 in every recording
-    bool inAirTrick() override { return false; }           // the host has no air tricks
+    bool inAirTrick() override { return air_.tricking(); }  // HeroStateAirTrick2 (AirDriver::enterTrick .. exitTrick)
 
     void setActor(Vec3 pos, Vec3 fwd) {
         Vec3 z = normalized(Vec3{fwd.x, 0, fwd.z});
