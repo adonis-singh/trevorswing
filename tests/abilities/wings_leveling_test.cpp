@@ -3,7 +3,7 @@
 // 0x143fbe0 (cm_ovr_ctx with return address 0x143fdcd) is replayed: its vf16 matrix is 0x143fbe0's local at
 // rbp-0x40, which the call's stack dump holds at +0xc8. The slot (r8) must be 0 and the description (r9) must match
 // in +0x00..+0x38 and the mode +0x40; the debug name pointer +0x38 is not kept and +0x44 is not written.
-// Usage: abilities_wings_leveling <recordings> <test set>
+// Usage: abilities_wings_leveling <recordings> <session list> (tests/abilities/wings_leveling_sessions.txt)
 #include <cstdio>
 #include <cstring>
 
@@ -37,7 +37,7 @@ int main(int argc, char** argv) {
     all.add(chk, st::session_name(dir));
   }
   if (!total) {
-    std::fprintf(stderr, "no wings leveling request in the test set\n");
+    std::fprintf(stderr, "no wings leveling request in the sessions\n");
     return 1;
   }
   return all.report();

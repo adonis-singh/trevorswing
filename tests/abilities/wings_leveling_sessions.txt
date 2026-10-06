@@ -1,0 +1,4 @@
+# Sessions with a fast-entry glide (deploy with carried vy < -40 m/s): the only ones 0x143fbe0 asks 0x105fce0 for the
+# leveling settle in. The 10-05 test set has none. dev/wings_fast_entry: Miles, save midtown, A off the start roof, 2.5 s
+# fall with the stick forward-right, Y (its script.pad), spec cm_ovr_ctx + state_enter (camera.spec's cm_ovr_ctx).
+dev/wings_fast_entry
