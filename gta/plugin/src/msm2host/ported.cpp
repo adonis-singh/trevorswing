@@ -5882,10 +5882,16 @@ private:
         const st::HitReactWorld w{&health_, reinterpret_cast<const st::HitReactMover*>(mover_), &hitTun_->react, now_,
                                   false, false, 0, 0};
         if (!st::TransitionHitReact(tm(), w, env)) return false;
-        // The wall flop and the swing: their OnExits, then the reaction's entry.
-        if (move_ == Move::WallFlop || move_ == Move::Swing) {
+        // The wall flop, the swing, the synced melee moves and the dodge onto a wall: their OnExits, then the
+        // reaction's entry.
+        if (move_ == Move::WallFlop || move_ == Move::Swing || move_ == Move::MeleeSynced ||
+            move_ == Move::DodgeToWall) {
+            hostMover_.actor = xf_;
             if (move_ == Move::WallFlop) wallFlopExit();
-            else swingOnExits();
+            else if (move_ == Move::Swing) swingOnExits();
+            else if (move_ == Move::MeleeSynced) synced_.exit(meleeFrameIn());
+            else dodgeWall_.exit(dodgeWallFrameIn(), dodgeWallHost_);
+            air_.stateChanged(now_);
             if (airHitReq_) {
                 airHitReactStart();
                 return true;
