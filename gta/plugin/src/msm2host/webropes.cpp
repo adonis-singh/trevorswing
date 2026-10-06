@@ -378,6 +378,13 @@ void WebRopes::update(const Hand (&hands)[2], float dt) {
     wl::UpdateManager(m_->m, dt, *m_);
 }
 
+bool WebRopes::releasing() const {
+    if (m_->m.release_handle != 0 || m_->m.delay_timer > 0.0f) return true;
+    for (const wl::Rope& r : m_->ropes)
+        if ((r.flags & 1) && r.kind != 0 && (r.flags & 2)) return true;
+    return false;
+}
+
 WebRopes::Span WebRopes::ropes() const { return {m_->ropes, m_->ropes + kRopes}; }
 
 }  // namespace msm2host
