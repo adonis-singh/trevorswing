@@ -7,8 +7,7 @@
 // 0x1031fd0). The drawer draws the rope like every other (webdraw, its triangle budget).
 // Frame order (dev/swingkick-web): the last advance's clip events (start / stop), the WAM aim, the state machine, then
 // the hero update: batchA, the kick's step and web point, batchB, lineBatch; the rope manager update after.
-// The rays are the host World's (map collision and vehicles), answered at issue and read the next frame as MSM2's
-// async rays are. MSM2 space; call inside GameMxcsr.
+// MSM2 space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
 #include <memory>
@@ -22,18 +21,29 @@
 
 namespace msm2host {
 
-class WebRopes;
+// What the hunter and the lines ask outside the hero's components: the hunter's rays (Coll_IssueRay 0x2c006d0, preset 10
+// the targeting mask 0x10, answered at issue and read the next frame) and the hero's rope manager (msm2/webline.h).
+// Ported answers them with the host World and WebRopes.
+struct KickWebWorld {
+    virtual bool Ray(const Vec3& from, const Vec3& to, Vec3* hit) = 0;
+    virtual bool Acquire(uint32_t* handle, int32_t kind, int32_t slot, uint64_t cfg, uint32_t user, uint32_t f984) = 0;
+    virtual msm2::webline::Rope* Lookup(uint32_t handle) = 0;                                    // 0xab2790
+    virtual void FarPoint(uint32_t handle, const Vec3& p) = 0;                                   // 0xab51d0
+    virtual void FarEntity(uint32_t handle, uint32_t entity, const Vec3& p, bool local) = 0;     // 0xab5290
+    virtual void FarJoint(uint32_t handle, uint32_t entity, uint32_t joint) = 0;                 // 0xab5230
+    virtual void Release(uint32_t* handle, bool now, bool keep) = 0;                             // 0xab25e0
+};
 
 class HostKickWeb final : public KickWebCalls {
 public:
-    explicit HostKickWeb(WebRopes& webs);
+    explicit HostKickWeb(KickWebWorld& world);
     ~HostKickWeb();
     // A new traversal: the hunter and manager as the hero's components start (dev/swingkick-web's first images);
     // lines of the last traversal die.
     void reset();
-    // The frame's hero (actor matrix, MSM2 world), the World the rays ask, and the frame number (the u32 frame
-    // clock 0xc10e6f4 the manager stores at its first spawn).
-    void frame(const Mat4& hero, World& world, uint32_t clock);
+    // The frame's hero (actor matrix, MSM2 world) and the frame number (the u32 frame clock 0xc10e6f4 the manager
+    // stores at its first spawn).
+    void frame(const Mat4& hero, uint32_t clock);
 
     // STAND-IN for the WAM picker 0xfcb280 (0xfcbf56): AimPoint(Driver_ActorPosition, 1, -1) every frame of its
     // graph window (0x1056430(.., 0x2221b6d3) / target +0x4c == 2; WAM is not ported). Recorded windows start at

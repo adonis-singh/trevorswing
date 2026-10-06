@@ -6,8 +6,6 @@
 #include <string>
 #include <unordered_map>
 
-#include "coll_answer.h"
-#include "webropes.h"
 
 namespace msm2host {
 
@@ -36,24 +34,23 @@ constexpr uint32_t kHandNames[] = {0x5a5b5a9f, 0xcd169386, 0xeb643a7d, 0x3a04c16
 }  // namespace
 
 struct HostKickWeb::Impl final : hu::HunterEngine, wl::LineEngine {
-    WebRopes& webs;
+    KickWebWorld& world;
     hu::Hunter hunter{};
     bool hunterListed = false;  // in the hunter's batches (0x29ba9f0 / 0x29ba130 bits 1 | 0x10)
     wl::WebLineEventManager mgr{};
     std::vector<std::unique_ptr<wl::WebShooterLine>> lines;
     uint32_t nextLine = 1;
     Mat4 hero{};
-    World* world = nullptr;
     uint32_t clock = 0;
     // Ray answers by handle, read the frame after the issue.
     std::unordered_map<uint32_t, std::pair<bool, Vec3>> rays;
     uint32_t nextRay = 1;
 
-    explicit Impl(WebRopes& w) : webs(w) { reset(); }
+    explicit Impl(KickWebWorld& w) : world(w) { reset(); }
 
     void reset() {
         for (auto& l : lines)
-            if (l->rope && !(l->flags & 2)) webs.release(&l->rope, false, false);
+            if (l->rope && !(l->flags & 2)) world.Release(&l->rope, false, false);
         lines.clear();
         rays.clear();
         // MeleeSwingPointHunter as dev/swingkick-web's first issue (3121) has it: time scale 1, active, no aim.
@@ -76,11 +73,11 @@ struct HostKickWeb::Impl final : hu::HunterEngine, wl::LineEngine {
         unhosted("the hunter's target object (AimTarget)");
     }
     uint32_t IssueRay(const Vec3& from, const Vec3& to) override {
-        coll::Hit h{};
-        const bool hit = coll::ray(*world, from, to, coll::presetMask(10), h);
+        Vec3 pos{};
+        const bool hit = world.Ray(from, to, &pos);
         const uint32_t handle = nextRay;
         nextRay = nextRay == 0xfffe ? 1 : nextRay + 1;
-        rays[handle] = {hit, h.pos};
+        rays[handle] = {hit, pos};
         return handle;
     }
     bool RayHit(uint32_t handle, Vec3* pos) override {
@@ -121,7 +118,7 @@ struct HostKickWeb::Impl final : hu::HunterEngine, wl::LineEngine {
     void purge() {
         std::erase_if(lines, [](const auto& p) { return (p->flags & 2) != 0; });
     }
-    void ComponentReset(wl::WebShooterLine&) override {}  // the component base's vf3 0x29b9e30: the engine's books
+    void ComponentReset(void*) override {}  // the component base's vf3 0x29b9e30: the engine's books
     wl::WebShooterLine* Line(uint32_t handle) override {
         if (handle == 0) return nullptr;
         for (auto& l : lines)
@@ -189,18 +186,17 @@ struct HostKickWeb::Impl final : hu::HunterEngine, wl::LineEngine {
     int32_t RopeManagerMode(uint64_t) override { return 0; }  // +0x500, 0 in every dev/swingkick-web frame
     bool Acquire(uint64_t, uint32_t* handle, int32_t kind, int32_t slot, uint64_t cfg, uint32_t user,
                  uint32_t f984) override {
-        return webs.acquire(handle, kind, slot, cfg, user, f984);
+        return world.Acquire(handle, kind, slot, cfg, user, f984);
     }
-    wl::Rope* RopeAt(uint64_t, uint32_t handle) override { return webs.lookup(handle); }
-    void FarPoint(uint64_t, uint32_t handle, const Vec3& p) override { webs.farPoint(handle, p); }
+    wl::Rope* RopeAt(uint64_t, uint32_t handle) override { return world.Lookup(handle); }
+    void FarPoint(uint64_t, uint32_t handle, const Vec3& p) override { world.FarPoint(handle, p); }
     void FarEntity(uint64_t, uint32_t handle, uint32_t entity, const Vec3& p, bool local) override {
-        webs.farEntity(handle, entity, p, local);
+        world.FarEntity(handle, entity, p, local);
     }
     void FarJoint(uint64_t, uint32_t handle, uint32_t entity, uint32_t joint) override {
-        webs.farJoint(handle, entity, joint);
+        world.FarJoint(handle, entity, joint);
     }
-    void ReleaseHandle(uint64_t, uint32_t* handle, bool now, bool keep) override { webs.release(handle, now, keep); }
-    void Release(uint64_t, wl::Rope& r, bool now) override { webs.releaseRope(r, now); }
+    void ReleaseHandle(uint64_t, uint32_t* handle, bool now, bool keep) override { world.Release(handle, now, keep); }
     bool SpawnTentacle(uint64_t, int32_t, uint32_t*) override { unhosted("HeroTentacle"); }
     uint64_t TentacleAt(uint32_t handle) override {
         if (handle == 0) return 0;
@@ -236,14 +232,13 @@ struct HostKickWeb::Impl final : hu::HunterEngine, wl::LineEngine {
     }
 };
 
-HostKickWeb::HostKickWeb(WebRopes& webs) : m_(std::make_unique<Impl>(webs)) {}
+HostKickWeb::HostKickWeb(KickWebWorld& world) : m_(std::make_unique<Impl>(world)) {}
 HostKickWeb::~HostKickWeb() = default;
 
 void HostKickWeb::reset() { m_->reset(); }
 
-void HostKickWeb::frame(const Mat4& hero, World& world, uint32_t clock) {
+void HostKickWeb::frame(const Mat4& hero, uint32_t clock) {
     m_->hero = hero;
-    m_->world = &world;
     m_->clock = clock;
 }
 

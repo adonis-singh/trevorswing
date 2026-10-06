@@ -309,6 +309,7 @@ public:
         msm2::abilitylock::ApplyMoves(lock_, moveMask);
         jumpEnv_.o = this;
         swingEngine_.o = this;
+        kickWebWorld_.o = this;
         stateLines_.o = this;
         mountHost_.o = this;
         sprintMountHost_.o = this;
@@ -3461,7 +3462,7 @@ private:
     // (the WAM aim at frame N+1 equals batch B's at N), here the moved matrix, so batch A runs after the kick's step
     // (vf30 does not touch the hunter). A windup entered this frame gets the WAM aim before batch A.
     void kickWebFrame(const Mat4& moved) {
-        kickWeb_.frame(moved, *world_, uint32_t(frame_));
+        kickWeb_.frame(moved, uint32_t(frame_));
         if (!wamAimed_ && kickWebWindow()) kickWeb_.wamAim(prevFramePos_);
         kickWeb_.batchA(dt_);
         if (move_ == Move::SwingKick) kick_.webPoint(kickFrameIn(), *world_);
@@ -5431,7 +5432,25 @@ private:
     HostBeam beam_;
     HostCharge charge_;
     WebRopes webs_;
-    HostKickWeb kickWeb_{webs_};  // the hero's MeleeSwingPointHunter and WebLineEventManager (the swing kick's line)
+    // The swing kick's hunter rays on the host World (preset 10, the targeting mask) and its lines on webs_.
+    struct KickWebWorldImpl final : KickWebWorld {
+        Ported* o = nullptr;
+        bool Ray(const Vec3& from, const Vec3& to, Vec3* hit) override {
+            coll::Hit h{};
+            if (!coll::ray(*o->world_, from, to, coll::presetMask(10), h)) return false;
+            *hit = h.pos;
+            return true;
+        }
+        bool Acquire(uint32_t* h, int32_t kind, int32_t slot, uint64_t cfg, uint32_t user, uint32_t f984) override {
+            return o->webs_.acquire(h, kind, slot, cfg, user, f984);
+        }
+        msm2::webline::Rope* Lookup(uint32_t h) override { return o->webs_.lookup(h); }
+        void FarPoint(uint32_t h, const Vec3& p) override { o->webs_.farPoint(h, p); }
+        void FarEntity(uint32_t h, uint32_t e, const Vec3& p, bool local) override { o->webs_.farEntity(h, e, p, local); }
+        void FarJoint(uint32_t h, uint32_t e, uint32_t j) override { o->webs_.farJoint(h, e, j); }
+        void Release(uint32_t* h, bool now, bool keep) override { o->webs_.release(h, now, keep); }
+    } kickWebWorld_;
+    HostKickWeb kickWeb_{kickWebWorld_};  // the hero's MeleeSwingPointHunter and WebLineEventManager (the kick's line)
     // The swing processor's engine: the graph's joints (SwingAnim::engine) and the swing line on webs_.
     struct SwingEngine final : an::SwingAnimEngine {
         Ported* o = nullptr;
