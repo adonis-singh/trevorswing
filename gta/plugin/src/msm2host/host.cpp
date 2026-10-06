@@ -57,6 +57,7 @@ constexpr float kHoldLead = 0.1f;
 constexpr Hash kTrevor = 0x9B810FA2, kUnarmed = 0xA2719263;
 // HUD_WEAPON_WHEEL (IS_HUD_COMPONENT_ACTIVE).
 constexpr int kHudWeaponWheel = 19;
+constexpr Hash kScriptTaskAny = 0x55966344;  // joaat("SCRIPT_TASK_ANY")
 // GTA's controls the pad intents hand to GTA: INPUT_PHONE 27 and INPUT_CELLPHONE_UP 172 (D-pad up), INPUT_ENTER 23 (Y),
 // pressed on the player and frontend controls after the hand-back: released for its first frame (the pad's own press
 // began while GTA's control was off, so GTA saw no press start: the button was already down when control came back,
@@ -383,6 +384,9 @@ Host::GtaPlayer Host::gtaPlayer(int p) const {
     r.dead = r.dead || (!PLAYER::IS_PLAYER_PLAYING(id) && !r.arrested);  // GTA's player is not playing once dead
     r.cutscene = CUTSCENE::IS_CUTSCENE_ACTIVE();
     r.control = PLAYER::IS_PLAYER_CONTROL_ON(id);
+    // GET_SCRIPT_TASK_STATUS: 0 waiting to start, 1 performing; 3 / 7 none (the host's own clip tasks read 3).
+    const int task = TASK::GET_SCRIPT_TASK_STATUS(p, kScriptTaskAny);
+    r.scripted = task == 0 || task == 1;
     r.ragdoll = PED::IS_PED_RAGDOLL(p) || TASK::IS_PED_GETTING_UP(p);
     r.water = ENTITY::IS_ENTITY_IN_WATER(p);
     r.swimming = PED::IS_PED_SWIMMING(p);
@@ -512,13 +516,13 @@ void Host::tick() {
         if (control_ == ControlMode::Traversal) {
             gtaFrameTraversal(p, gta, inside, airborne, pad, dt, inputDt);
         } else {
-            // MSM2 mode (AGENTS.md "Phase 1"): Trevor on foot with fists, GTA giving the player control, nothing GTA
+            // MSM2 mode (AGENTS.md "Phase 1"): Trevor on foot with fists, GTA giving the player control and no GTA script task on him (the respawn walk-out), nothing GTA
             // is in the middle of (ragdoll or get-up, a wheel held open, the phone, a pad intent's hold), its rendered
             // camera at the ped (kCameraReach), inside the map collision the host has and not swimming (the host does
             // not run HeroStateSwim; shallow water such as Legion Square's fountain is MSM2's). On the ground he
             // enters MSM2's Idle, in the air its Fall.
             const bool ready = ownEntry && !teleporting_ && !immediateTakeBack(gta, inside) && !gta.armed &&
-                               !gta.phone && !gta.wheel && gta.control && !gta.ragdoll && !gta.swimming && !water_ &&
+                               !gta.phone && !gta.wheel && gta.control && !gta.scripted && !gta.ragdoll && !gta.swimming && !water_ &&
                                fatalPause_ <= 0 && gtaHold_ <= 0 && gta.cameraNear &&
                                !(pad.buttons & (Pad::LB | Pad::Down));
             if (ready) enter(nullptr, nullptr, nullptr, nullptr, nullptr, !airborne);
@@ -620,7 +624,7 @@ void Host::tick() {
 void Host::gtaFrameTraversal(int p, const GtaPlayer& gta, bool inside, bool airborne, const Pad& pad, float dt,
                              double inputDt) {
     const bool usable = !teleporting_ && !immediateTakeBack(gta, inside) && !gta.armed && !gta.phone && !gta.wheel &&
-                        gta.control && !gta.ragdoll && !gta.swimming && !water_ && fatalPause_ <= 0 &&
+                        gta.control && !gta.scripted && !gta.ragdoll && !gta.swimming && !water_ && fatalPause_ <= 0 &&
                         gta.cameraNear;
     if (usable) {
         // LT is MSM2's aim (zip, point launch chord with RT), not GTA's free aim

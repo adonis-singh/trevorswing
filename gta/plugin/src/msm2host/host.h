@@ -138,6 +138,8 @@ private:
         bool switching = false;  // IS_PLAYER_SWITCH_IN_PROGRESS
         bool cutscene = false;   // IS_CUTSCENE_ACTIVE
         bool control = false;    // IS_PLAYER_CONTROL_ON (GTA's scripts give the player control)
+        bool scripted = false;   // a GTA script task drives the ped (SCRIPT_TASK_ANY waiting or performing): the
+                                 // hospital / police station walk-out after a respawn, mission moves
         bool ragdoll = false;    // IS_PED_RAGDOLL or IS_PED_GETTING_UP
         bool water = false;      // IS_ENTITY_IN_WATER (shallow water too)
         bool swimming = false;   // IS_PED_SWIMMING
