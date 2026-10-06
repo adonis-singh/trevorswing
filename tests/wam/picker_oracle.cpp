@@ -192,6 +192,8 @@ struct OracleEngine final : WamPickerEngine {
   float InputWindow() override {
     Rng r = sc.draw(kInWin);
     sc.note(kInWin, {});
+    // Sometimes exactly the buffered action's age (the update's window boundary).
+    if (r.chance(25)) return float(now - P().bufferedAt);
     return r.pick({0.2f, 0.4f, 0.6f, 1.0f});
   }
   float AnimTime() override {
@@ -738,21 +740,22 @@ void RandomPicker(Rng& r, OracleEngine& e) {
   // A buffered slot index is one of the 9 slots (-1 only without a buffered action, as the game keeps it).
   p.buffered = !p.isBuffered && r.chance(5) ? -1 : int32_t(r.next() % 9);
   p.kind = r.chance(5) ? -1 : int32_t(r.next() % 9);
-  p.bufferedAt = now - r.uni(-0.1, 1.5);
+  // Sometimes exactly a window's age (the update's boundaries; now is a whole number then).
+  p.bufferedAt = r.chance(30) ? now - double(r.pick({0.2f, 0.4f, 0.6f, 0.26667f})) : now - r.uni(-0.1, 1.5);
   p.lockWindow = r.chance(30);
   p.forced = r.chance(30);
   p.lock.move = r.chance(60) ? r.u32() | 1 : 0;
   p.lock.from = r.pick({0.0f, 0.3f});
   p.lock.to = r.pick({0.5f, 1.0f});
-  p.lock.time = r.pick({0.2f, 0.6f});
+  p.lock.time = r.pick({0.0f, 0.2f, 0.6f});
   p.lock.follow = r.chance(50);
   p.flags = uint8_t(r.next());
   p.aimF4 = r.pick({-1.0f, 0.5f});
   p.aimF8 = r.pick({-1.0f, 0.5f});
   p.stickAmount = r.pick({0.0f, 1.0f});
-  p.window.start[0] = r.pick({-1.0f, 0.3f});
-  p.window.start[1] = r.pick({-1.0f, 0.4f});
-  p.window.end = r.pick({-1.0f, 0.8f});
+  p.window.start[0] = r.pick({-1.0f, 0.0f, 0.3f});
+  p.window.start[1] = r.pick({-1.0f, 0.0f, 0.4f});
+  p.window.end = r.pick({-1.0f, 0.0f, 0.8f});
   p.comboTime = r.chance(50) ? 0.0 : e.gameTime - r.uni(0, 2);
   p.filterCount = r.chance(60) ? 0 : r.u32() % 9;
   p.lastKind = int32_t(r.next() % 9);
@@ -771,6 +774,7 @@ void RandomSystem(Rng& r, OracleEngine& e, const std::vector<uint8_t*>& actionNo
     for (size_t k = 0; k < sizeof m; ++k) mb[k] = uint8_t(r.next());
     m.refs = r.chance(70) ? 0 : 1 + r.u32() % 3;
     m.flags &= 0xfb;  // no live anim request (0xfbe120 is not ported)
+    Put<uint64_t>(m.query, 0x40, 0);  // the query block's graph override (+0x40 of the block): none, as queries pass
     m.kind = int32_t(r.next() % 9) - 1;
     m.targetCount = int32_t(r.next() % 3);
     if (!actionNodes.empty()) {
@@ -803,7 +807,7 @@ void RandomSystem(Rng& r, OracleEngine& e, const std::vector<uint8_t*>& actionNo
 }
 
 void RandomWorld(Rng& r, OracleEngine& e) {
-  e.now = r.uni(10, 1000);
+  e.now = r.chance(50) ? double(10 + r.next() % 990) : r.uni(10, 1000);
   e.gameTime = r.uni(10, 1000);
   e.rate = r.chance(10) ? 0.0 : r.uni(0.5, 1.5);
   e.dt = r.uni(0.01, 0.05);
@@ -954,6 +958,18 @@ int Update(int n) {
     RandomPicker(r, e);
     RandomSystem(r, e, {});
     RandomButtons(r, e.now);
+    if (r.chance(30)) {
+      // A buffered press at the window's edge: neither spent nor past the hold time, its age the window.
+      WamPicker& p = P();
+      p.isBuffered = 1;
+      p.lockWindow = 0;
+      p.buffered = 1 + int32_t(r.next() % 8);
+      p.kind = p.buffered == 6 ? 1 : p.buffered;
+      p.slot[p.buffered].flags &= 0xfe;
+      p.bufferedAt = e.now - double(r.pick({0.75f, 1.0f}));
+      p.slot[p.buffered].taken = p.bufferedAt - 1.0;
+      p.slot[p.kind].action = 0;
+    }
     Compare(k, e, r.next(), i, "0xfcb280", [&] { PickerUpdate(P(), e); }, [&] { orig(&P()); });
   }
   return k.report();
@@ -1505,6 +1521,22 @@ int CandidatesMode(int n) {
     Put<uint64_t>(block, 0x80, r.chance(50) ? g_graph->id : r.next());
     Candidates& out = *reinterpret_cast<Candidates*>(A(kOut));
     std::memset(&out, 0, sizeof out);
+    // Priorities (+0xbc) and required targets (+0xc0) varied (all 0 / 1 in Peter's graph), restored after.
+    std::vector<std::pair<uint32_t, uint32_t>> keep;
+    for (uint8_t* a : g_actions) {
+      keep.emplace_back(Get<uint32_t>(a, 0xbc), Get<uint32_t>(a, 0xc0));
+      if (r.chance(50)) Put<uint32_t>(a, 0xbc, uint32_t(r.next() % 3));
+      if (r.chance(10)) Put<uint32_t>(a, 0xc0, uint32_t(r.next() % 3));
+    }
+    struct RestoreNodes {
+      std::vector<std::pair<uint32_t, uint32_t>>& k;
+      ~RestoreNodes() {
+        for (size_t j = 0; j < g_actions.size(); ++j) {
+          Put<uint32_t>(g_actions[j], 0xbc, k[j].first);
+          Put<uint32_t>(g_actions[j], 0xc0, k[j].second);
+        }
+      }
+    } restoreNodes{keep};
     bool a = false, b = false;
     const uint64_t seed = r.next();
     if (!Reaches([&] { CollectCandidates(P(), out, ctx, block, e); }, e, seed)) {
@@ -1670,7 +1702,19 @@ int ResultMode(int n) {
         }
       }
     }
+    if (r.chance(30))
+      if (WamMove* qm = MoveOf(e.sys, q.move))
+        if (WamMove* cm = MoveOf(e.sys, p.move)) {
+          // The same action again (its re-entrance delay +0x1f8 applies).
+          cm->node = qm->node;
+          cm->def = qm->def;
+        }
+    // The re-entrance delay (+0x1f8, mostly 0 in Peter's graph) varied for the case.
+    uint8_t* qdef = MoveOf(e.sys, q.move) ? const_cast<uint8_t*>(MoveOf(e.sys, q.move)->def) : nullptr;
+    const float delay = qdef ? Get<float>(qdef, 0x1f8) : 0.0f;
+    if (qdef && r.chance(50)) Put<float>(qdef, 0x1f8, r.pick({0.0f, 0.2f}));
     Compare(k, e, r.next(), i, "0xfc68a0", [&] { FillResult(p, q, e); }, [&] { oFill(&p, &q); });
+    if (qdef) Put<float>(qdef, 0x1f8, delay);
     Context& ctx = *reinterpret_cast<Context*>(A(kCtx));
     RandomContext(r, ctx, e);
     const uint32_t h = handle();
@@ -1725,14 +1769,27 @@ int PickMode(int n, const std::string& which) {
     if (r.chance(30)) vf.randomize(r);
     e.odds.tpickHit = r.chance(50) ? 0 : 40;
     WamPicker& p = P();
+    // Mostly states the game queries in: an X press or hold buffered, no move filters, a hero location the graph knows.
+    if (r.chance(70)) {
+      p.isBuffered = 1;
+      p.buffered = r.chance(50) ? 1 : 3;
+      p.kind = p.buffered;
+      p.filterCount = 0;
+      p.flags &= 0x7f;
+      const uint32_t loc[] = {2, 4, 8};
+      Put<uint32_t>(A(kUser), 0xec, loc[r.next() % 3]);
+      e.odds.driver = 90;
+    } else {
+      e.odds.driver = 50;
+    }
     p.queryFlags = r.chance(70) ? 0 : (r.u32() & 0xc72);
     WamQuery& q = *reinterpret_cast<WamQuery*>(A(kQuery));
     for (size_t j = 0; j < sizeof q; ++j) reinterpret_cast<uint8_t*>(&q)[j] = uint8_t(r.next());
     q.targetCount = int32_t(r.next() % 4) - 1;
-    const int32_t kind = r.chance(50) ? 0 : int32_t(r.next() % 9);
-    const int32_t button = r.chance(50) ? 0 : int32_t(r.next() % 9);
+    const int32_t kind = r.chance(70) ? 0 : int32_t(r.next() % 9);
+    const int32_t button = r.chance(70) ? 0 : int32_t(r.next() % 9);
     const uint64_t a5 = r.next();
-    const uint32_t flags = r.chance(50) ? 0 : (r.u32() & 0xcf2);
+    const uint32_t flags = r.chance(70) ? 0 : (r.u32() & 0xcf2);
     uint64_t* graph = r.chance(80) ? nullptr : reinterpret_cast<uint64_t*>(A(kBlock) + 0x100);
     if (graph) *graph = r.chance(70) ? g_graph->id : r.next();
     uint32_t h = 0;
@@ -1749,6 +1806,18 @@ int PickMode(int n, const std::string& which) {
       port = [&] { a = PickerQuery(p, q, kind, button, a5, flags, graph, e); };
       orig = [&] { b = oQuery(&p, &q, kind, button, a5, flags, graph); };
     } else if (which == "next") {
+      // A move whose action has NextAction connected (most of them, so the follow-up graph runs).
+      if (WamMove* m = MoveOf(e.sys, h); m && r.chance(80)) {
+        std::vector<uint8_t*> withNext;
+        for (uint8_t* a : g_actions)
+          if (a[0xe0] & 4) withNext.push_back(a);
+        if (!withNext.empty()) {
+          m->node = withNext[r.next() % withNext.size()];
+          m->def = Get<const uint8_t*>(m->node, 0x18);
+          m->variety = m->def + 0x110;
+          m->kind = p.kind;
+        }
+      }
       port = [&] {
         const uint32_t x = NextMove(p, h, e);
         a = x != 0;

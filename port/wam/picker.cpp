@@ -102,10 +102,13 @@ uint32_t StartHandle(Instance& in) {
 void RunFrom(Instance& in, uint8_t* node, size_t slot, Context& ctx, Candidates& out) {
   const uint32_t h = Get<uint32_t>(node, slot);
   if (!h) return;  // nothing fires; the queue is empty
-  const uint32_t start = StartHandle(in);
+  struct Restore {
+    Instance& in;
+    uint32_t start;
+    ~Restore() { in.SetStart(start); }
+  } restore{in, StartHandle(in)};
   in.SetStart(h);
   in.Run(ctx, out);
-  in.SetStart(start);
 }
 
 uint64_t NodeGraph(const uint8_t* node) { return Get<Instance*>(node, 8)->graph().id; }

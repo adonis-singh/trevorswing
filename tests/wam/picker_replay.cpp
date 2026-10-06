@@ -514,8 +514,10 @@ int main(int argc, char** argv) {
     e.base = rec.image_base;
     e.handles = &gw.handles;
     gw.sys = &e.sys;
-    Instance in(g, gw);
-    e.inst = &in;
+    // The graph runtime is not exception safe (a run stopped by a throw leaves its queue): a call that stops gets a
+    // fresh instance after it.
+    auto in = std::make_unique<Instance>(g, gw);
+    e.inst = in.get();
     e.sys.Init(0, 0);
     bool synced = false;
     // A cursor per child hook over its calls sorted by pre record.
@@ -581,8 +583,17 @@ int main(int argc, char** argv) {
           std::memcpy(&q, P.pre_dump("q").data(), sizeof q);
           const uint64_t graphPtr = ts::at<uint64_t>(stk, 0x38);
           if (graphPtr) throw Mismatch("a query with a graph override (not recorded)");
+          std::vector<Instance::Step> steps;
+          const bool trace = std::getenv("WAM_REPLAY_TRACE") != nullptr;
+          if (trace) e.inst->trace = &steps;
           const bool got = PickerQuery(p, q, int32_t(r.r8), int32_t(r.r9), ts::at<uint64_t>(stk, 0x28),
                                        ts::at<uint32_t>(stk, 0x30), nullptr, e);
+          e.inst->trace = nullptr;
+          if (trace && got) {
+            std::printf("frame %llu pick %x kind %d:", (unsigned long long)P.frame, q.move, p.kind);
+            for (const Instance::Step& st : steps) std::printf(" %d:%x", st.node, st.fn);
+            std::printf("\n");
+          }
           k.eq_u32(got, uint8_t(P.post_regs().rax), "query result", P.frame);
           k.eq_bytes({reinterpret_cast<uint8_t*>(&q), sizeof q}, P.post_dump("q"), "query", P.frame);
           picked += got;
@@ -628,9 +639,13 @@ int main(int argc, char** argv) {
         for (const std::string& l : left) k.eq_u32(0, 1, ("recorded call not asked: " + l).c_str(), P.frame);
       } catch (const Mismatch& x) {
         k.eq_u32(0, 1, (std::string(P.hook->name) + ": " + x.what()).c_str(), P.frame);
+        in = std::make_unique<Instance>(g, gw);
+        e.inst = in.get();
       } catch (const std::logic_error& x) {
         ++thrown;
         ++notPorted[x.what()];
+        in = std::make_unique<Instance>(g, gw);
+        e.inst = in.get();
       }
     }
   }
