@@ -83,6 +83,7 @@
 #include "wings.h"
 #include "zip.h"
 #include "msm2/state_hit_react.h"
+#include "msm2/state_wall_flop.h"
 #include "hitreact.h"
 
 namespace msm2host {
@@ -871,6 +872,7 @@ public:
         else if (move_ == Move::Slingshot) slingFrame();
         else if (move_ == Move::VaultDismount) vaultDismountFrame();
         else if (move_ == Move::DodgeToWall) dodgeWallFrame();
+        else if (move_ == Move::WallFlop) wallFlopFrame();
         else airFrame(dt);
         animAdvance();
         attitude_.phaseB(dt_, attitudeInputs());
@@ -1648,6 +1650,10 @@ private:
             dodgeWallEnter();
             return;
         }
+        if (r == AirDriver::Result::WallFlop) {
+            wallFlopEnter();
+            return;
+        }
         airMotion();
     }
 
@@ -1719,6 +1725,29 @@ private:
     }
     void dodgeWallArm(const st::DodgeWallConfig& c) override { zip_.dodgeWallArm(c); }
     void dodgeWallClear() override { zip_.dodgeWallClear(); }
+    std::optional<DodgeStateRequest> airRoll(float window, uint32_t flags) override {
+        const HostDodge::RollResult r = dodge_.roll(dodgeFrameIn(true, false), window, nullptr, flags, rollHost_);
+        if (r.wall || r.roll) throw std::logic_error("air hit react: a ground roll from TM +0xc8 in the air");
+        return r.dodge;
+    }
+    bool wallFlop(uint32_t handle, float c6) override {
+        struct Env final : st::WallFlopEnv {
+            // GTA's walls are no entities; the reaction's attacker id has no handle.
+            uint64_t Handle(uint32_t id) override {
+                if (id != 0) throw std::logic_error("wall flop: an entity handle on the host");
+                return 0;
+            }
+            bool Request(const st::WallFlopRequest& r) override {
+                req = r;
+                return true;
+            }
+            std::optional<st::WallFlopRequest> req;
+        } env;
+        if (!st::TransitionWallFlop(tm(), *reinterpret_cast<const msm2::mover::MoverStandard*>(mover_), handle, c6, 0, env)) return false;
+        wallFlopReq_ = env.req;
+        return true;
+    }
+    const st::HeroReactConfig& reactConfig() override { return hitTun_->react; }
     // TM +0x3e0 TransitionWebZip 0x111b670(flags, type): its point launch +0x400 (webZipLaunch), then the web-zip
     // branch (HostZip::request: the input gate, HTM +0x7c0 bit 28, the zip).
     WebZipResult webZip(uint32_t flags, uint32_t type) override {
@@ -2007,15 +2036,22 @@ private:
     }
 
     void exitSwing() {
+        swingOnExits();
+        if (dodgeReq_) {
+            dodgeEnter();
+            return;
+        }
+        exitSwingNext();
+    }
+    // The swing's driver and processor OnExits.
+    void swingOnExits() {
         st::SwingExitObjects o{&cacheD0_, &obj258_, &perch_.targeting(), reinterpret_cast<st::TraversalTrackerExit*>(tun_->trk),
                                camera_.managerBytes(), &tm(), false, false, false};
         st::SwingDriverOnExit(s(), o, *this);
         st::SwingProcExitObjects po{mover_, false, true, false, false};
         st::SwingProcOnExit(p(), 0, po, *this);
-        if (dodgeReq_) {
-            dodgeEnter();
-            return;
-        }
+    }
+    void exitSwingNext() {
         if (glideStart_) {
             glideEnter();
             return;
@@ -2069,6 +2105,8 @@ private:
         // The dodge processors' MacroSet(0x400) on the jump base's 0x20 (HeroStateJumpDodge's request +0xa4 bit 6
         // skips it: the wall grasp's 0x23, not reached).
         if (air_.dodging()) return 0x420;
+        // HeroStateAirHitReact's processor MacroSet(0x20000000) on the jump base's 0x20.
+        if (air_.hitReacting()) return 0x20000020;
         switch (move_) {
             case Move::Swing: return 0x1000;
             case Move::Zip: return 0x2000;
@@ -2083,6 +2121,7 @@ private:
             case Move::Slingshot: return 0x2000;  // the processor's MacroSet(0x2000) on a ground state's 0
             case Move::DodgeToWall: return 0x20000;  // the processor's MacroSet(0x20000) (OnEnter 0x12cf4b0)
             case Move::MeleeSynced: return 0x4000000;  // batch A's MacroSet(0x4000000)
+            case Move::WallFlop: return 0x20000000;  // the processor's MacroSet(0x20000000) (OnEnter 0x133ea40)
             default: return afterZip_ ? 0x2020 : 0x20;
         }
     }
@@ -4980,6 +5019,7 @@ private:
             case AirDriver::Dodge::Jump: return "jump_dodge";
             case AirDriver::Dodge::None: break;
         }
+        if (air_.hitReacting()) return "air_hit_react";
         if (air_.diving()) return "airdive";
         if (air_.tricking()) return "air_trick";
         if (air_.windup()) return "melee_air";
@@ -5015,6 +5055,7 @@ private:
             case Move::Slingshot: return "slingshot";
             case Move::VaultDismount: return "vault_dismount";
             case Move::DodgeToWall: return "dodge_to_wall";
+            case Move::WallFlop: return "wall_flop";
             default: return "?";
         }
     }
@@ -5567,9 +5608,11 @@ private:
             pos_ = xyz(xf_.r[3]);
             forward_ = pedForward(xf_);
         }
+        const auto* recover = std::get_if<st::ReactRecoverRequest>(&request.data);
         if (idle) ground_->request(*idle);
         else if (run) ground_->request(*run);
         else if (roll) ground_->request(*roll);
+        else if (recover) ground_->request(*recover);
         else ground_->request(*dodgeLand);
         groundEnter();
     }
@@ -5763,7 +5806,7 @@ private:
         hits_.clear();
     }
 
-    struct HitReactEnvImpl final : st::HitReactEnv {
+    struct HitReactEnvImpl final : st::HitReactEnv, st::CombatLocationCalls {
         Ported& o;
         explicit HitReactEnvImpl(Ported& p) : o(p) {}
         bool HealthDead() override { return false; }  // GTA owns death: a dead ped is GTA's before the step
@@ -5803,13 +5846,24 @@ private:
             if (e != &o.hitAttackerPos_) throw std::logic_error("hit react: a handle of another entity");
             return kHitAttacker;
         }
-        uint32_t WebF1f0() override { throw std::logic_error("hit react: 0xfb9650 (the air reaction is not hosted)"); }
+        uint32_t WebF1f0() override { return st::CombatLocation(*this); }  // 0xfb9650([cache+0x1f0])
+        // 0xfb9650's reads as DodgeWallEnv answers them: the macro, the actor's BeamIdle and WallGrasp, mover +0x6dc.
+        bool Macro(uint32_t mask) override { return (o.macro() & mask) != 0; }
+        const uint8_t* BeamIdle() override {
+            throw std::logic_error("hit react: the combat location's BeamIdle lookup outside a perch");
+        }
+        bool WallGrasp() override {
+            return o.move_ == Move::WallCrawl && o.crawl_->state() == HostWallCrawl::State::Grasp;
+        }
+        float MoverF6dc() override { return o.moverFull().contactTime; }
         bool RequestHitReact(const st::HitReactRequest& r) override {
             o.hitReq_ = r;
             return true;
         }
-        bool RequestAirHitReact(const st::AirHitReactBytes&) override {
-            throw std::logic_error("hit react: HeroStateAirHitReact (the air reaction) is not hosted");
+        bool RequestAirHitReact(const st::AirHitReactBytes& r) override {
+            o.airHitReq_.emplace();
+            std::memcpy(o.airHitReq_->data(), r, sizeof r);
+            return true;
         }
         bool EnvironmentVentVolume() override { return false; }
         bool RequestWallCrawlHitReact(int8_t) override {
@@ -5823,10 +5877,27 @@ private:
     // entered here, after the current state's OnExits.
     bool hitReactCheck() {
         hitReq_.reset();
+        airHitReq_.reset();
         HitReactEnvImpl env(*this);
         const st::HitReactWorld w{&health_, reinterpret_cast<const st::HitReactMover*>(mover_), &hitTun_->react, now_,
                                   false, false, 0, 0};
         if (!st::TransitionHitReact(tm(), w, env)) return false;
+        // The wall flop and the swing: their OnExits, then the reaction's entry.
+        if (move_ == Move::WallFlop || move_ == Move::Swing) {
+            if (move_ == Move::WallFlop) wallFlopExit();
+            else swingOnExits();
+            if (airHitReq_) {
+                airHitReactStart();
+                return true;
+            }
+            ground_->request(*hitReq_);
+            groundEnter();
+            return true;
+        }
+        if (airHitReq_) {
+            airHitReactEnter();
+            return true;
+        }
         const st::HitReactRequest r = *hitReq_;
         if (move_ == Move::Ground) {
             hostMover_.actor = xf_;
@@ -5847,6 +5918,149 @@ private:
         ground_->request(r);
         groundEnter();
         return true;
+    }
+
+    // HeroStateAirHitReact requested by TransitionHitReact: the current state's OnExits (a ground state's, or the air
+    // driver's inside enterHitReact), then its OnEnters and first motion.
+    void airHitReactEnter() {
+        const bool air = move_ == Move::Jump || move_ == Move::Fall || move_ == Move::SwingRelease ||
+                         move_ == Move::SwingJump || move_ == Move::LaunchAir;
+        if (move_ == Move::Ground) {
+            hostMover_.actor = xf_;
+            hostMover_.frameDt(dt_);
+            ground_->leave(groundFrameIn(), groundHost_);
+            onGround_ = false;
+        } else if (!air || air_.diving() || air_.tricking() || air_.overLedge() || air_.dismount() || air_.windup()) {
+            throw std::logic_error(std::string("hit react: HeroStateAirHitReact from ") + stateName());
+        }
+        airHitReactStart();
+    }
+    // The air reaction's OnEnters (the air driver's own state's OnExits first) and its first motion.
+    void airHitReactStart() {
+        air_.enterHitReact(*reinterpret_cast<const st::AirHitReactBytes*>(airHitReq_->data()), airFrame());
+        airHitReq_.reset();
+        move_ = Move::Jump;
+        onGround_ = false;
+        afterZip_ = false;
+        stateChange(ZipState::AirHitReact);
+        airMotion();
+    }
+
+    // ---- wall flop: HeroStateWallFlop (processor 0x133ea40..) and HeroStateWallFlopLocal (driver 0x133f5b0..),
+    // requested by the air reaction's TM vf208 (wallFlopReq_).
+    struct WallFlopCalls final : st::WallFlopProcEnterCalls, st::WallFlopProcExitCalls, st::WallFlopBatchCalls,
+                                 st::WallFlopDriverEnterCalls, st::WallFlopDriverExitCalls {
+        Ported& o;
+        msm2::animgraph::Graph& g;
+        explicit WallFlopCalls(Ported& p) : o(p), g(p.anim_.heroGraph()) {}
+        // processor OnEnter
+        void StateOnEnter() override { o.wallFlopEnter_ = o.now_; }
+        const Mat4& Transform() override { return o.xf_; }
+        uint32_t HandleId(const uint8_t* h) override {
+            uint32_t id;
+            std::memcpy(&id, h, 4);
+            return id;
+        }
+        void GraphRestart() override { g.Restart(0); }
+        void SetGraphVar(uint32_t name, uint32_t value) override { g.SetTag(name, value); }
+        void GraphRequest(uint32_t cls) override { g.Request(cls, -1.0f); }
+        float ActorValue(uint32_t hash) override {  // 0x3256ed0: layer 0's first event of the type, -1 without
+            const auto* c = g.Current(0);
+            if (!c) return -1.0f;
+            const auto e = g.FirstEvent(*c, hash);
+            return e ? e->time : -1.0f;
+        }
+        float LayerDuration() override { return g.LayerDuration(0); }
+        void MoverFlags() override { o.moverFull().flags2 |= 0xa0u; }
+        void MoverSetF5c8(float a, float b, float c) override {  // Mover_SetF5c8 0x3514e50: radians
+            constexpr float kDegToRad = 0.017453292f;
+            o.moverFull().facingRates = {a * kDegToRad, b * kDegToRad, c * kDegToRad};
+        }
+        Vec3 MoverVelocity() override { return o.moverVel(false); }  // vf+0x80(&v, 0)
+        void ImpactEffect(const Mat4&) override {}  // HeroWallGraspStartEvent: no effect receiver on the host
+        void MacroSet(uint32_t) override {}         // Ported::macro() answers the state's macro bits
+        // The wall's damage packet to the hero: Amount c6 (0 from the host's air reactions, whose requests carry no
+        // custom value), KnockbackLevel 0. GTA owns the health: no damage to apply, no reaction to take.
+        void SelfDamage(const Vec3&, const Vec3&, const Vec3&, uint32_t, float c6) override {
+            if (c6 != 0.0f) throw std::logic_error("wall flop: a damage amount from a custom value");
+        }
+        // processor OnExit
+        void BaseOnExit() override {}
+        void MoverFlagsClear() override { o.moverFull().flags2 &= ~0xa0u; }
+        void MacroClear(uint32_t) override {}
+        // batch
+        Vec3 ActorPosition() override { return o.pos_; }
+        Vec3 PlatformDir(const Vec3&, const Vec3& d) override { return o.surfaces_.dir(d); }
+        Vec3 PlatformPoint(const Vec3& p) override { return o.surfaces_.point(p); }
+        float TimeInPhase() override { return float(o.now_ - o.wallFlopEnter_); }
+        void HeroMove(const Vec3& disp, const Vec3& facing) override {
+            o.disp_ = disp;
+            o.moverFacing(facing, false);
+        }
+        void WallFeet(const Vec3& v) override { msm2::mover::WallFeet(o.hostMover_.lifts, o.moverFull(), v); }
+        // driver OnEnter
+        void BaseOnEnter() override {}
+        // The actor's transform block: the matrix, then its scales at +0x70 (the hero's are 1).
+        struct ActorBlock {
+            Mat4 m;
+            uint8_t pad[0x30];
+            float scale[3];
+        } actor{};
+        const uint8_t* Actor() override {
+            actor.m = o.xf_;
+            actor.scale[0] = actor.scale[1] = actor.scale[2] = 1.0f;
+            return reinterpret_cast<const uint8_t*>(&actor);
+        }
+        // HeroCameraConfig +0x1b8 ShakeWebRushLandWall (camerashake_webrush_land_wallcrawl.config), "Wall Flop Impact".
+        void CameraShake() override { o.shakes_.spawn(0xa37eda1d1357005d, true, false); }
+        void HunterWanted(const Vec3& v) override { o.wallRun_->hunter().setWanted(v); }
+        // driver OnExit
+        void BaseLocalOnExit() override {}
+        bool HasHunter() override { return true; }
+        void HunterExit() override { o.wallRun_->hunter().setWanted({0.0f, 0.0f, 0.0f}); }
+    };
+
+    // After the air reaction's OnExits: the driver's OnEnter, the processor's, then this frame's batch.
+    void wallFlopEnter() {
+        move_ = Move::WallFlop;
+        afterZip_ = false;
+        air_.stateChanged(now_);
+        stateChange(ZipState::WallFlop);
+        camTarget_.stateChange();
+        WallFlopCalls c(*this);
+        st::WallFlopDriverOnEnter(wallFlopD_, *wallFlopReq_, c);
+        st::WallFlopProcOnEnter(wallFlopP_, *wallFlopReq_, c);
+        wallFlopReq_.reset();
+        wallFlopBatch();
+    }
+    void wallFlopBatch() {
+        animAdvance();
+        WallFlopCalls c(*this);
+        st::WallFlopBatch(wallFlopP_, dt_, c);
+    }
+    void wallFlopExit() {
+        WallFlopCalls c(*this);
+        st::WallFlopDriverOnExit(c);
+        st::WallFlopProcOnExit(c);
+    }
+    // CheckTransitions (the fall once the clip ends), then the batch.
+    void wallFlopFrame() {
+        groundFallReq_ = false;
+        hostMover_.actor = xf_;
+        struct Check final : st::WallFlopCheckCalls {
+            Ported& o;
+            explicit Check(Ported& p) : o(p) {}
+            bool LayerDone() override { return o.anim_.heroGraph().NearEnd(0.0f, 0); }  // 0x3673dc0, as LedgeVault's
+            Vec3 MoverVelocity() override { return o.moverVel(true); }  // vf+0x80(&v, 1)
+            bool Fall(const Vec3& vel) override { return o.groundHost_.fall(vel, true, false); }  // TM +0xb0
+        } c(*this);
+        if (!st::WallFlopCheck(wallFlopD_, c)) {
+            wallFlopBatch();
+            return;
+        }
+        wallFlopExit();
+        air_.stateChanged(now_);
+        groundLeft();
     }
 
     void groundFrame() {
@@ -6194,7 +6408,8 @@ private:
         std::memcpy(&c.f1050, tun_->cfg + 0x1050, 12);
         return c;
     }
-    bool NextIsJump() override { return jumpReq_ != nullptr; }
+    // HeroStateAirHitReact is a HeroStateJump too.
+    bool NextIsJump() override { return jumpReq_ != nullptr || airHitReq_.has_value(); }
     bool HasNext() override { return true; }
     void TraversalConfig(float* a, float* b) override { *a = *b = 0; }
     void RumbleA(float) override {}
@@ -6674,6 +6889,11 @@ private:
     Vec3 hitAttackerPos_{};
     std::vector<HeroHit> hits_;
     std::optional<st::HitReactRequest> hitReq_;
+    std::optional<std::array<uint8_t, st::kAhrSize>> airHitReq_;  // TransitionHitReact's HeroStateAirHitReact request
+    std::optional<st::WallFlopRequest> wallFlopReq_;              // TransitionWallFlop's request
+    st::WallFlopProcTail wallFlopP_{};
+    st::WallFlopDriverTail wallFlopD_{};
+    double wallFlopEnter_ = 0;  // the processor's State_OnEnter clock
     LedgeVaultCameraImpl ledgeVaultCam_;
     enum class VaultNext { None, GroundJump, Ground };  // the exit LedgeVault's CheckTransitions took
     VaultNext vaultNext_ = VaultNext::None;

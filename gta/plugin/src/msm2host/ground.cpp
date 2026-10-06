@@ -2279,6 +2279,15 @@ void HostGround::hitReact(const GroundFrame& f, GroundHost& h, const st::HitReac
     if (!m.enterNext()) throw std::logic_error("HostGround: hit react without its request");
 }
 
+void HostGround::leave(const GroundFrame& f, GroundHost& h) {
+    Impl& m = *m_;
+    m.f = &f;
+    m.h = &h;
+    m.falling = false;
+    m.next = {};
+    m.leaveActive();
+}
+
 void HostGround::enterRequested(const GroundFrame& f, GroundHost& h) {
     Impl& m = *m_;
     m.f = &f;

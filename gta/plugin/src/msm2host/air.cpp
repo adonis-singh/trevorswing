@@ -18,6 +18,7 @@
 #include "msm2/mover.h"
 #include "msm2/airdive_motion.h"
 #include "msm2/animgraph.h"
+#include "msm2/assets.h"
 #include "msm2/camera_target.h"
 #include "msm2/jump_camera.h"
 #include "msm2/state_air_onexit.h"
@@ -116,9 +117,17 @@ public:
     float TimeInState() override { return timeInState_; }
     float TimeToLand() override { return ProcVf28(jumpDodge_, reinterpret_cast<const uint8_t*>(&p_), mover_); }
     // HeroStateJumpDodge's vf22..vf25 0.75, 2.0, 0.33, 2.0 (dodge.md).
-    float LandMinRate() override { return jumpDodge_ ? 0.33f : msm2host::LandMinRate(p_, dismount_, overLedge_); }
+    float LandMinRate() override {
+        if (landMinRate) return landMinRate();
+        return jumpDodge_ ? 0.33f : msm2host::LandMinRate(p_, dismount_, overLedge_);
+    }
     float LandMaxRate() override { return jumpDodge_ ? 2.0f : 5.0f; }
-    float MinRate() override { return jumpDodge_ ? 0.75f : dismount_ ? 1.0f : 0.5f; }
+    float MinRate() override {
+        if (minRate) return minRate();
+        return jumpDodge_ ? 0.75f : dismount_ ? 1.0f : 0.5f;
+    }
+    // HeroStateAirHitReact's vf22 0x12c0c00 (MinRate) and vf24 0x12c0c30 (LandMinRate).
+    std::function<float()> minRate, landMinRate;
     float MaxRate() override { return jumpDodge_ ? 2.0f : 1.2f; }
     void SetRate(float r) override { g_.SetRate(r, 0); }
 
@@ -236,6 +245,10 @@ public:
     // SwingProcOnEnter sets).
     std::optional<SwingStartData> swing;
     std::optional<DodgeStateRequest> dodgeRequest;
+    // HeroStateAirHitReactLocal: its vf25 0x12c18b0, vf27 0x12c18f0 (vf28 is AirDriver::land's); diveTest: the
+    // driver's vf19 0x12e9910.
+    AirHitReactTail* hitReact = nullptr;
+    std::function<bool()> diveTest;
 
     // ---- AirExitEnv
     void StickDirection(Vec3* dir, float* mag, float) override {
@@ -261,6 +274,7 @@ public:
     void FallDistanceStat(float) override {}
     // HeroStateAirDodgeLocal vf25 0x12bfa90, HeroStateJumpDodgeLocal vf25 0x12e3410; JumpLocal's is false.
     bool Vf25() override {
+        if (hitReact) return AirHitReactVf25(*hitReact, TimeInState());
         if (dodge == AirDriver::Dodge::Air) {
             struct Calls final : AirDodgeEarlyCalls {
                 CheckEnv& o;
@@ -315,6 +329,19 @@ public:
                         mover.surfaceNormal.y, mover.contactTime);
     }
     bool Vf27() override {
+        if (hitReact) {
+            struct Calls final : AirHitReactVf27Calls {
+                CheckEnv& o;
+                HeroObj50 g;
+                explicit Calls(CheckEnv& e) : o(e), g(e.hero50()) {}
+                bool LandingAnim() override { return (reinterpret_cast<const FallProc&>(o.proc_).flags474 >> 6) & 1; }
+                bool Vf25() override { return o.Vf25(); }
+                const HeroObj50& Graph() override { return g; }
+                bool Dive() override { return o.diveTest(); }
+                bool JumpVf27() override { return o.jumpVf27(); }
+            } c(*this);
+            return AirHitReactVf27(d_, *hitReact, c);
+        }
         if (dodge == AirDriver::Dodge::Air) {
             const auto& mover = *reinterpret_cast<const msm2::mover::MoverStandard*>(f_.mover);
             return AirDodgeVf27(airTail(), mover.contactTime, hero50());
@@ -790,7 +817,9 @@ constexpr uint32_t kClassFallLocal = 0xb244fa0, kClassAirTrick2Local = 0xb243000
                    kClassSprintMountLocal = 0xb24a2e0, kClassScaledAnimToLedgeLocal = 0xb2390e0,
                    kClassLedgeCrestLocal = 0xb2384e0, kClassTraversalDodgeLocal = 0xb2548a0,
                    kClassAirDodgeLocal = 0xb242af0, kClassJumpDodgeLocal = 0xb2467b0,
-                   kClassJumpDodgeLandLocal = 0xb2466b0, kClassDodgeToWallLocal = 0xb244d70;
+                   kClassJumpDodgeLandLocal = 0xb2466b0, kClassDodgeToWallLocal = 0xb244d70,
+                   kClassAirHitReactLocal = 0xb242d10, kClassReactRecoverLocal = 0xb231d00,
+                   kClassWallFlopLocal = 0xb24bd40;
 
 // IsA HeroStateJumpLocal 0xb247140 among those states: its C++ children in data/re/rtti.tsv (AirDive, LedgeCrest,
 // JumpLand and the rest are not). The testset's recorded 0x29ba530 calls agree for Fall and JumpLand.
@@ -805,7 +834,8 @@ bool JumpChild(uint32_t cls) {
         case kClassSwingJumpLocal:
         case kClassTraversalDodgeLocal:
         case kClassAirDodgeLocal:
-        case kClassJumpDodgeLocal: return true;
+        case kClassJumpDodgeLocal:
+        case kClassAirHitReactLocal: return true;
         default: return false;
     }
 }
@@ -950,6 +980,8 @@ public:
     // Set in HeroStateMeleeAirLocal: its vf39 0x1244e60 and vf41 overrides.
     msm2::state::MeleeAirMotionCalls* melee = nullptr;
     msm2::state::MeleeAirVf39Calls* meleeVf39 = nullptr;
+    // Set in HeroStateAirHitReactLocal: its vf56 / vf57 / vf58 overrides.
+    AirHitReactVf57Calls* hitReact = nullptr;
 
     float timeInState() const { return static_cast<float>(f_.now - d_.enterTime); }
     msm2::state::AirDriver& driver() { return d_; }
@@ -1038,6 +1070,7 @@ public:
         else if (airDodge) AirMotionAirDodge(d, dt, f_.xf, ag_, air_, *airDodge);
         else if (jumpDodge) AirMotionJumpDodge(d, dt, f_.xf, ag_, air_, *jumpDodge);
         else if (crest) AirMotionOverLedge(d, dt, f_.xf, ag_, air_, *crest);
+        else if (hitReact) AirMotionHitReact(d, dt, f_.xf, ag_, air_, *hitReact);
         else AirMotion(d, fall_, dt, f_.xf, ag_, air_);
     }
     void FallingFlag(bool) override {}
@@ -1452,6 +1485,7 @@ const AirTuning::Kind& AirTuning::kind(uint32_t type) const {
         case kJumpDodgePerch: return jumpDodge;
         case kJumpDodgeWall:
         case kJumpDodgeGrasp: return jumpDodgeWall;
+        case kJumpHitReact: return hitReact;
         default: throw std::runtime_error("air: no snapshot for jump type " + std::to_string(type));
     }
 }
@@ -1471,6 +1505,32 @@ void loadAirDive(const std::string& path, AirTuning::Dive& d) {
     fclose(f);
     if (n != 8 + sizeof d || std::memcmp(b, "TSDIVE01", 8) != 0) throw std::runtime_error("bad air dive tuning " + path);
     std::memcpy(&d, b + 8, sizeof d);
+}
+
+// tools/airhitreact_tuning.py: "TSAHR001" and one Kind in loadAirTuning's order.
+void loadHitReactKind(const std::string& path, AirTuning::Kind& k) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) throw std::runtime_error("cannot open " + path);
+    constexpr size_t kSize = sizeof k.drv + sizeof k.data + sizeof k.cfg39 + 4 + sizeof k.cfg + sizeof k.cfg2 +
+                             sizeof k.cfg3 + sizeof k.proc;
+    std::vector<uint8_t> b(8 + kSize + 1);
+    const size_t n = fread(b.data(), 1, b.size(), f);
+    fclose(f);
+    if (n != 8 + kSize || std::memcmp(b.data(), "TSAHR001", 8) != 0)
+        throw std::runtime_error("bad air hit react tuning " + path);
+    size_t o = 8;
+    const auto take = [&](void* dst, size_t sz) {
+        std::memcpy(dst, b.data() + o, sz);
+        o += sz;
+    };
+    take(k.drv, sizeof k.drv);
+    take(k.data, sizeof k.data);
+    take(k.cfg39, sizeof k.cfg39);
+    take(&k.entityId, 4);
+    take(&k.cfg, sizeof k.cfg);
+    take(&k.cfg2, sizeof k.cfg2);
+    take(&k.cfg3, sizeof k.cfg3);
+    take(k.proc, sizeof k.proc);
 }
 }  // namespace
 
@@ -1600,6 +1660,7 @@ std::unique_ptr<AirTuning> loadAirTuning(const std::string& path) {
     take(t->mover, sizeof t->mover);
     if (o != b.size()) throw std::runtime_error("trailing bytes in air tuning file " + path);
     loadAirDive(path.substr(0, path.rfind('.')) + ".tad", t->airDive);
+    loadHitReactKind(path.substr(0, path.rfind('/')) + "/airhitreact.tsahr", t->hitReact);
     return t;
 }
 
@@ -1744,6 +1805,7 @@ void AirDriver::reset() {
     inJump_ = false;
     driverLive_ = false;
     dodge_ = Dodge::None;
+    hitReact_ = false;
 }
 
 void AirDriver::leaveFor(uint32_t driverClass, const AirFrame& f) {
@@ -1821,7 +1883,36 @@ void AirDriver::leaveFall(uint32_t next, const FallData* nextData, const AirFram
             fallProc_.jumpExit(p, next, nextData, f, tm_, vf38);
             inJump_ = false;
         };
-        switch (dodge_) {
+        if (hitReact_) {  // OnExit 0x12c09e0
+            struct Calls final : AirHitReactProcExitCalls {
+                const std::function<void()>& exit;
+                const msm2::animgraph::Graph& g;
+                bool recover;
+                Calls(const std::function<void()>& x, const msm2::animgraph::Graph& gr, bool r)
+                    : exit(x), g(gr), recover(r) {}
+                void JumpOnExit() override { exit(); }
+                void ActorFlag11Clear() override {}  // the damage component's flag 0x11 (ActorFlag11): no reader hosted
+                bool NextIsRecover() override { return recover; }
+                bool CurrentClip(uint32_t* id) override {
+                    const msm2::animgraph::Instance* c = g.Current(0);
+                    if (!c) return false;
+                    *id = c->cls->hash();
+                    return true;
+                }
+                void CameraGroupLeave() override {}  // no camera group [cache+0x110] on the host's hero
+                void Targeting2c8(bool) override {}  // no [cache+0x2c8] component on the host's hero
+                void Actor9d8840() override {}       // the actor's damage component: GTA's on the host
+                void MacroClear(uint32_t) override {}  // Ported::macro() answers the state's macro bits
+                void BodySizeClear() override {}       // BodySize's (STAND-IN there)
+            };
+            const std::function<void()> exit = baseExit;
+            const bool recover = next == kStateReactRecover;
+            Calls calls(exit, anim_.heroGraph(), recover);
+            const uint8_t* nextRequest =
+                recover ? reinterpret_cast<const uint8_t*>(&std::get<ReactRecoverRequest>(landing_.data)) : nullptr;
+            AirHitReactProcOnExit(nextRequest, calls);
+            hitReact_ = false;
+        } else switch (dodge_) {
             case Dodge::Traversal: {
                 TraversalProcHost calls({f, anim_.heroGraph(), p, {}, baseExit});
                 DodgeProcOnExit(*reinterpret_cast<const DodgeProcTail*>(proc_ + 0x498), calls);
@@ -1865,6 +1956,16 @@ void AirDriver::exitDriver(uint32_t next, const AirFrame& f) {
     const std::function<void()> jumpExit = [&] { JumpDriverOnExit(as<FallDriver>(), next, o, env); };
     if (fall_) {
         FallDriverOnExit(as<FallDriver>(), next, o, env);
+    } else if (hitReact_) {  // OnExit 0x12c13f0
+        struct Calls final : AirHitReactExitCalls {
+            const std::function<void()>& exit;
+            AirHooks& h;
+            Calls(const std::function<void()>& x, AirHooks& hk) : exit(x), h(hk) {}
+            void JumpOnExit() override { exit(); }
+            void TargetingClear() override { h.dodgeWallClear(); }
+            void CameraGroupLeave() override {}  // no camera group [cache+0x110] on the host's hero
+        } calls(jumpExit, *f.hooks);
+        AirHitReactOnExit(calls);
     } else if (dodge_ == Dodge::Traversal) {
         struct Calls final : DodgeLeaveCalls {
             const std::function<void()>& exit;
@@ -1919,7 +2020,8 @@ uint32_t AirDriver::resultClass(Result r, bool sling) const {
                 case 0: return kClassRollLandLocal;  // AnimMotionData
                 case 1: return kClassJumpLandLocal;
                 case 2: return kClassJumpLandIdleLocal;
-                default: return kClassJumpDodgeLandLocal;
+                case 3: return kClassJumpDodgeLandLocal;
+                default: return kClassReactRecoverLocal;
             }
         case Result::DodgeToWall: return kClassDodgeToWallLocal;
         case Result::Zip: return sling ? kClassAutoLaunchSlingLocal : kClassWebZipLocal;
@@ -1933,6 +2035,7 @@ uint32_t AirDriver::resultClass(Result r, bool sling) const {
         case Result::MeleeSynced: return msm2::state::kMeleeSyncedLocalClass;
         case Result::SprintMount: return kClassSprintMountLocal;
         case Result::LedgeGrab: return kClassScaledAnimToLedgeLocal;
+        case Result::WallFlop: return kClassWallFlopLocal;
         case Result::None: break;
     }
     throw std::logic_error("air: no state for result None");
@@ -1956,6 +2059,7 @@ void AirDriver::begin(uint32_t type, bool fall, const AirFrame& f, uint32_t next
     overLedge_ = false;
     windup_ = false;
     dodge_ = Dodge::None;
+    hitReact_ = false;
     driverLive_ = true;
     tm_.stateTime = f.now;
 }
@@ -2093,6 +2197,74 @@ void AirDriver::jumpProcEnter(const FallData& d, const AirFrame& f) {
     else if (dodge_ == Dodge::Jump)  // HeroStateJump vf37 0x12de090 with vf39 0x12e0e50
         vf37 = [&] { f.dodge->jumpStart(f.now, JumpDodgeProcVf39(*reinterpret_cast<const JumpDodgeProc*>(proc_)), p.dir); };
     fallProc_.jumpEnter(p, d, f, tm_, jumpProcClass(d.type), std::move(vf37));
+}
+
+void AirDriver::enterHitReact(const AirHitReactBytes& request, const AirFrame& f) {
+    FallData data{};
+    std::memcpy(&data, request, sizeof data);
+    if (data.type != kJumpHitReact) throw std::logic_error("air: an air hit react request of jump type " +
+                                                           std::to_string(data.type));
+    begin(data.type, false, f, kClassAirHitReactLocal, kStateAirHitReact, &data);
+    // The tails past the HeroStateJumpLocal record (+0x3a0) and the HeroStateJump processor (+0x498) are the
+    // OnEnters'.
+    std::memset(drv_ + 0x3a0, 0, sizeof drv_ - 0x3a0);
+    std::memset(proc_ + 0x498, 0, sizeof proc_ - 0x498);
+    hitReact_ = true;
+    struct Calls final : AirHitReactEnterCalls {
+        AirDriver& o;
+        const FallData& d;
+        const AirFrame& f;
+        Calls(AirDriver& a, const FallData& dd, const AirFrame& fr) : o(a), d(dd), f(fr) {}
+        void JumpOnEnter() override { o.driverEnter(d, f); }
+        const Mat4& Transform() override { return f.xf; }
+        uint32_t ConfigId() override { return 0; }  // only ConfigLookup reads it, whose results are unused
+        uint32_t HandleId(const uint8_t* handle) override {
+            uint32_t id;
+            std::memcpy(&id, handle, 4);
+            return id;
+        }
+        void TargetingArm(const uint8_t* bytes) override {
+            DodgeWallConfig c;
+            std::memcpy(&c, bytes, 0x20);
+            c.lookAhead = -1.0f;
+            std::memcpy(&c.flag0, bytes + 0x24, 4);
+            f.hooks->dodgeWallArm(c);
+        }
+        void CameraGroup() override {}  // no camera group [cache+0x110] on the host's hero
+        const HeroReactConfig& ReactConfig() override { return f.hooks->reactConfig(); }
+        void DodgeReset() override { f.dodge->hitReset(); }
+        // The landing damage 0x12c2100 listener: LandingDamage (vf28) sends nothing without a custom value (c6).
+        void ListenDamage() override {}
+    } calls(*this, data, f);
+    AirHitReactOnEnter(as<AirMotionDriver>(), hitTail(), request, calls);
+    struct ProcCalls final : AirHitReactProcEnterCalls {
+        AirDriver& o;
+        const FallData& d;
+        const AirFrame& f;
+        msm2::animgraph::Graph& g;
+        ProcCalls(AirDriver& a, const FallData& dd, const AirFrame& fr, msm2::animgraph::Graph& gr)
+            : o(a), d(dd), f(fr), g(gr) {}
+        void GraphRestart() override { g.Restart(0); }
+        void ActorFlag11() override {}  // 0xf12750(actor, 0x11, ...): the damage component's flag, no reader hosted
+        void KnockdownComponent() override {}  // the actor's component 0xb1f1400: none on the host's hero
+        void SetGraphInt(uint32_t name, int32_t value) override { g.SetVarInt(name, value); }
+        void SetGraphVar(uint32_t name, uint32_t value) override { g.SetTag(name, value); }
+        // 0xfbb0a0([cache+0x1f0], value): the graph tag kCombatLocation 0x3b8958d4 and the WAM user's +0x124.
+        void CombatLocation(uint32_t value) override {
+            g.SetTag(0x3b8958d4, value);
+            std::memcpy(reinterpret_cast<uint8_t*>(&f.hooks->wam().user()) + 0x124, &value, 4);
+        }
+        void MacroSet(uint32_t) override {}  // Ported::macro() answers the state's macro bits
+        void JumpOnEnter() override { o.jumpProcEnter(d, f); }
+        void CameraGroupEnter(const uint8_t*) override {}  // no camera group [cache+0x110] on the host's hero
+        void Targeting2c8(bool) override {}  // no [cache+0x2c8] component on the host's hero
+        void StartedEvent(int32_t) override {}  // event 0xe7481ee0: no hosted receiver
+        // STAND-IN: 0x10bb290([cache+0xf0], the config's body size 7) sets HeroMoverManager's body size for the
+        // reaction; not ported (the capsule stays the hero's).
+        void BodySize() override {}
+        void Listen() override {}  // 0x12c0f50 is an empty handler
+    } proc(*this, data, f, anim_.heroGraph());
+    AirHitReactProcOnEnter(hitProcTail(), request, msm2::assets::NameHash("Direction"), proc);
 }
 
 void AirDriver::enterSwingJump(const SwingJumpRequest& r, const AirFrame& f) {
@@ -2615,6 +2787,12 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
     env.overLedge = overLedge_;
     env.dodge = dodge_;
     env.stickMin = t_.stickMin;
+    if (hitReact_) {
+        Result hr = Result::None;
+        if (checkHitReact(f, hooks, hr)) return hr;
+        env.hitReact = &hitTail();
+        env.diveTest = [&] { return diveTest(f.now, f.mover); };
+    }
     bool taken = false;
     // HeroStateAirDodgeLocal vf12 0x12bf100 / HeroStateJumpDodgeLocal vf12 0x12e2300: TM vf26 +0xd0
     // TransitionDodgeToWall before the base CheckTransitions.
@@ -2666,11 +2844,46 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
         leaveFall(r == Result::LedgeCrest    ? kStateJumpOverLedge
                   : r == Result::DodgeToWall ? kStateDodgeToWall
                   : r == Result::Land && landing_.data.index() == 3 ? kStateJumpDodgeLand
+                  : r == Result::Land && landing_.data.index() == 4 ? kStateReactRecover
                                                                     : kStateOther,
                   nullptr, f);
     }
     if (env.swing) hooks.startSwing(*env.swing);
     return r;
+}
+
+bool AirDriver::checkHitReact(const AirFrame& f, AirHooks& hooks, Result& r) {
+    struct Calls final : AirHitReactCheckCalls {
+        const AirFrame& f;
+        AirHooks& h;
+        double enterTime;
+        std::optional<DodgeStateRequest> dodge;
+        bool wall = false, flop = false;
+        Calls(const AirFrame& fr, AirHooks& hk, double t) : f(fr), h(hk), enterTime(t) {}
+        // 0x1104390: the dodge manager's queued roll (+0x1d98 & 0xc) as TM +0xc8(0.2, 0, 0).
+        bool TmB8() override { return (f.dodge->manager().b[0x1d98] & 0xc) != 0 && Roll(0.2f, 0); }
+        bool DodgePressed() override { return f.input->pressed(0x5f911068, 0.0f); }
+        bool TmVf26() override { return wall = h.dodgeToWall(); }
+        float InputDt() override { return static_cast<float>(f.inputDt); }
+        bool WallFlop(uint32_t handle, float c6) override { return flop = h.wallFlop(handle, c6); }
+        void ConfigLookup(uint32_t) override {}
+        float TimeInState() override { return static_cast<float>(f.now - enterTime); }
+        bool Roll(float window, uint32_t flags) override {
+            dodge = h.airRoll(window, flags);
+            return dodge.has_value();
+        }
+    } calls(f, hooks, drv().enterTime);
+    if (!AirHitReactCheck(hitTail(), calls)) return false;
+    if (calls.dodge) {
+        enterDodge(*calls.dodge, f);
+        r = Result::None;
+        return true;
+    }
+    r = calls.wall ? Result::DodgeToWall : calls.flop ? Result::WallFlop : Result::None;
+    if (r == Result::None) throw std::logic_error("air hit react: left without a request");
+    exitDriver(resultClass(r, false), f);
+    leaveFall(r == Result::DodgeToWall ? kStateDodgeToWall : kStateWallFlop, nullptr, f);
+    return true;
 }
 
 float AirDriver::timeToLand(const uint8_t* mover) const { return ProcVf28(dodge_ == Dodge::Jump, proc_, mover); }
@@ -2706,12 +2919,45 @@ AirDriver::Result AirDriver::land(const AirFrame& f, AirHooks& hooks) {
                      t_.diveImpactTime);
     // The transition data type ids are unread by the landing states' OnEnters.
     const LandGlobals g{0, 0, 0, t_.stickMin};
-    const bool landed = fall_ ? FallLanding(as<JumpLocal>(), *reinterpret_cast<FallLocalTail*>(drv_ + 0x3a0),
-                                            *reinterpret_cast<const FallProc*>(proc_), g, env)
-                              : JumpLanding(as<JumpLocal>(), g, env);
-    if (!landed) throw std::logic_error("air: the landing vf28 refused with every request accepted");
+    const auto base = [&] {
+        const bool landed = fall_ ? FallLanding(as<JumpLocal>(), *reinterpret_cast<FallLocalTail*>(drv_ + 0x3a0),
+                                                *reinterpret_cast<const FallProc*>(proc_), g, env)
+                                  : JumpLanding(as<JumpLocal>(), g, env);
+        if (!landed) throw std::logic_error("air: the landing vf28 refused with every request accepted");
+        if (!env.perch) landing_ = *env.request;
+        return true;
+    };
+    if (hitReact_) {  // vf28 0x12c1990
+        struct Calls final : AirHitReactVf28Calls {
+            const AirFrame& f;
+            LandRequest& landing;
+            const std::function<bool()>& base;
+            Calls(const AirFrame& fr, LandRequest& l, const std::function<bool()>& b) : f(fr), landing(l), base(b) {}
+            const MoverStandard& Mover() override { return *reinterpret_cast<const MoverStandard*>(f.mover); }
+            const Mat4* Transform() override { return &f.xf; }
+            uint32_t JumpLandIdleTypeId() override { return 0; }
+            bool RequestJumpLandIdle(const JumpLandIdleData& d) override {
+                landing = LandRequest{d, std::nullopt};
+                return true;
+            }
+            uint32_t ReactRecoverTypeId() override { return 0; }
+            bool RequestReactRecover(const ReactRecoverRequest& r) override {
+                landing = LandRequest{r, std::nullopt};
+                return true;
+            }
+            void LandingDamage(const Vec3&, const Vec3&) override {
+                throw std::logic_error("air hit react: the landing damage 0x12c2020 (a custom value c6 > 0)");
+            }
+            bool JumpLanding() override { return base(); }
+        };
+        const std::function<bool()> b = base;
+        Calls calls(f, landing_, b);
+        if (!AirHitReactVf28(as<JumpLocal>(), hitTail(), calls))
+            throw std::logic_error("air hit react: the landing vf28 refused with every request accepted");
+    } else {
+        base();
+    }
     if (env.perch) return Result::Perch;
-    landing_ = *env.request;
     return Result::Land;
 }
 
@@ -2722,6 +2968,7 @@ void AirDriver::tmUpdate(float dt, uint32_t frame, uint8_t mover716, bool airbor
                      : dodge_ == Dodge::Traversal ? kStateTraversalDodge
                      : dodge_ == Dodge::Air ? kStateAirDodge
                      : dodge_ == Dodge::Jump ? kStateJumpDodge
+                     : hitReact_ ? kStateAirHitReact
                                  : kStateJump,
                      airborne && !diving_);
     TmUpdate(tm_, dt, __builtin_bit_cast(float, frame), mover716, env);
@@ -2898,8 +3145,20 @@ void AirDriver::jumpRate(const FallProc& p, const AirFrame& f) {
     if (tricking_) return g.SetRate(1.0f, 0);
     if (windup_) return;
     putJumpProbe(answers::Kind::JumpRate, as<JumpLocal>(), p, f, g);
-    JumpRateCalls env(g, p, static_cast<float>(f.now - as<msm2::state::AirDriver>().enterTime), dismount(), overLedge_,
-                      false, f.mover);
+    const float t = static_cast<float>(f.now - as<msm2::state::AirDriver>().enterTime);
+    JumpRateCalls env(g, p, t, dismount(), overLedge_, false, f.mover);
+    struct HitRate final : AirHitReactProcVf24Calls {
+        msm2::animgraph::Graph& g;
+        float t;
+        HitRate(msm2::animgraph::Graph& gr, float tt) : g(gr), t(tt) {}
+        float TimeInState() override { return t; }
+        float GraphPhase() override { return g.LayerPhase(0); }       // 0x28cc7a0
+        float GraphDuration() override { return g.LayerDuration(0); }  // 0x28cc330
+    } hitRate(g, t);
+    if (hitReact_) {
+        env.minRate = [&] { return AirHitReactProcVf22(hitProcTail()); };
+        env.landMinRate = [&] { return AirHitReactProcVf24(hitProcTail(), hitRate); };
+    }
     JumpVf30(p, env);
 }
 
@@ -3055,6 +3314,23 @@ AirDriver::Motion AirDriver::motion(const AirFrame& f, AirHooks& hooks) {
         }
         Vec3 Cushion(const Vec3& disp, float) override { return disp; }  // STAND-IN: CeilingCushioner 0xafa230
     } dodgeCalls(f, anim_, g, air, dt, t_.ceilMargin);
+    // HeroStateAirHitReactLocal vf57 0x12c14a0's calls.
+    struct HitFacing final : AirHitReactVf57Calls {
+        const AirFrame& f;
+        const SwingAnim& anim;
+        const msm2::animgraph::Graph& g;
+        double enterTime;
+        HitFacing(const AirFrame& fr, const SwingAnim& a, const msm2::animgraph::Graph& gr, double t)
+            : f(fr), anim(a), g(gr), enterTime(t) {}
+        float TimeInState() override { return static_cast<float>(f.now - enterTime); }
+        GraphRootMotion ClipFacing() override {  // 0x28ccad0: the +0x538 record's rotation and translation
+            const auto r = Layer0FrameRoot(anim, g);
+            return {r.q, r.t};
+        }
+        const Mat4& Transform() override { return f.xf; }
+        Quat FrameRoot() override { return Layer0FrameRoot(anim, g).q; }  // graph +0x53c
+    } hitFacing(f, anim_, g, d.enterTime);
+    if (hitReact_) env.hitReact = &hitFacing;
     if (dodge_ == Dodge::Traversal) env.dodge = &dodgeCalls;
     if (dodge_ == Dodge::Air) env.airDodge = &dodgeCalls;
     if (dodge_ == Dodge::Jump) env.jumpDodge = &dodgeCalls;
@@ -3121,8 +3397,9 @@ AirDriver::Motion AirDriver::motion(const AirFrame& f, AirHooks& hooks) {
         fallProc_.update(p, f, tm_);
     } else {
         predict_.air(*f.world, f.mover, p, row(f.xf, 3), air.res, f.dt);
-        // Batch A 0x12df410 in order: vf29, vf31 (the air lean; HeroStateMeleeAir's 0x1243bf0 is empty), vf30.
-        if (!windup_) fallProc_.jumpLean(p, f, tm_);
+        // Batch A 0x12df410 in order: vf29, vf31 (the air lean; HeroStateMeleeAir's 0x1243bf0 and
+        // HeroStateAirHitReact's 0x12c0d00 are empty), vf30.
+        if (!windup_ && !hitReact_) fallProc_.jumpLean(p, f, tm_);
         jumpRate(p, f);
         if (jumpClass(p.type) != kStateMeleeAir) jumpLines(f);
     }

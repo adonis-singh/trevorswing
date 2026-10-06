@@ -35,7 +35,8 @@ bool isA(uint64_t cls, uint32_t base) {
     if (cls == base) return true;
     return base == kStateJump && (cls == kStateFall || cls == kStateSwingJump || cls == kStateJumpOverLedge ||
                                   cls == kStateJumpDismount || cls == kStateAirTrick2 || cls == kStateMeleeAir ||
-                                  cls == kStateTraversalDodge || cls == kStateAirDodge || cls == kStateJumpDodge);
+                                  cls == kStateTraversalDodge || cls == kStateAirDodge || cls == kStateJumpDodge ||
+                                  cls == kStateAirHitReact);
 }
 
 // 0xf3c960

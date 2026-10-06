@@ -24,6 +24,7 @@
 #include "msm2/state_air_motion.h"
 #include "msm2/dodge_config.h"
 #include "msm2/state_air_dodge.h"
+#include "msm2/state_air_hit_react.h"
 #include "msm2/state_dodge.h"
 #include "msm2/state_dodge_batch.h"
 #include "msm2/state_jump_dodge.h"
@@ -70,6 +71,7 @@ enum : uint32_t {
     kJumpLedgeStepDown = 9,
     kJumpLedgeHandPlant = 0xa,
     kJumpFall = 0xb,
+    kJumpHitReact = 0xe,  // HeroStateAirHitReact (TransitionHitReact 0x1115bc0)
     kJumpSwing = 0x11,
     kJumpLaunch = 0x12,
     kJumpWall = 0x14,
@@ -117,6 +119,9 @@ struct AirTuning {
     // 0xf3c540 are 0x22's (both 0xf3c610's default branch, both drag profile DodgeJump). 0xf3c0d0 gives 0x23 (off the
     // wall grasp) the same DodgeJumpFromWall config: kind(0x23) is jumpDodgeWall.
     Kind traversalDodge, airDodge, jumpDodge, jumpDodgeWall;
+    // HeroStateAirHitReactLocal (type 0xe): tools/airhitreact_tuning.py's airhitreact.tsahr next to the .tsair20
+    // (dev/hitref-ahr). Its driver image is the HeroStateJumpLocal record; AirHitReactOnEnter writes the tail.
+    Kind hitReact;
     // Fills jumpDodgeWall from jumpDodge and the hero's dodge config.
     void setDodgeConfig(const msm2::state::DodgeConfig& c);
     // HeroTraversalConfig's override entries (OverrideMode 0, the one entry of each set that has one; dev/combat-1
@@ -283,6 +288,12 @@ public:
     // The dodge drivers' +0x10 batches: the targeting's dodge-to-wall probe config, +0x1503e set (HostZip).
     virtual void dodgeWallArm(const msm2::state::DodgeWallConfig& c) = 0;
     virtual void dodgeWallClear() = 0;  // targeting +0x1503e = 0 (AirDodge OnExit's [cache+0x258])
+    // HeroStateAirHitReactLocal's vf12: TM +0xc8 0x11048d0(window, 0, flags) in the air (HostDodge::roll): the dodge
+    // state it requested.
+    virtual std::optional<DodgeStateRequest> airRoll(float window, uint32_t flags) = 0;
+    // TM vf208 +0x680 TransitionWallFlop 0x112cdc0(handle, c6): true when HeroStateWallFlop was requested.
+    virtual bool wallFlop(uint32_t handle, float c6) = 0;
+    virtual const msm2::state::HeroReactConfig& reactConfig() = 0;  // SharedHeroConfig +0x9c8 React (0x107df20)
 };
 
 // Objects outside the driver that the OnEnters write. Air time 0xb24710c and facing blend 0xb247134 live in
@@ -396,7 +407,7 @@ protected:
 // HeroStateJumpDodgeLand, and the actor matrix FallLanding set (JumpLandIdle's turn to the driver's velocity).
 struct LandRequest {
     std::variant<msm2::state::AnimMotionData, msm2::state::JumpLandData, msm2::state::JumpLandIdleData,
-                 msm2::state::JumpDodgeLandRequest>
+                 msm2::state::JumpDodgeLandRequest, msm2::state::ReactRecoverRequest>
         data;
     std::optional<Mat4> transform;
 };
@@ -405,7 +416,7 @@ class AirDriver {
 public:
     enum class Result {
         None, Swing, Land, Zip, Glide, PointLaunch, LedgeCrest, WallRun, WallCrawl, Perch, SwingKick, SprintMount,
-        LedgeGrab, DodgeToWall, MeleeExit, MeleeSynced
+        LedgeGrab, DodgeToWall, MeleeExit, MeleeSynced, WallFlop
     };
     // The dodge state the driver runs: HeroStateTraversalDodge, HeroStateAirDodge or HeroStateJumpDodge.
     enum class Dodge : uint8_t { None, Traversal, Air, Jump };
@@ -430,6 +441,9 @@ public:
     void enterJumpData(uint32_t type, const msm2::state::FallData& d, const AirFrame& f);
     // The dodge state of a TM transition's request (dodge.h): its driver and processor OnEnters.
     void enterDodge(const DodgeStateRequest& request, const AirFrame& f);
+    // HeroStateAirHitReact from TransitionHitReact's request (after the current state's OnExits): driver OnEnter
+    // 0x12c0fb0 around HeroStateJumpLocal_OnEnter, processor OnEnter 0x12c0630 around HeroStateJump_OnEnter.
+    void enterHitReact(const msm2::state::AirHitReactBytes& request, const AirFrame& f);
     // HeroStateJumpOverLedge / HeroStateWallRunTopCrest from `ol`'s last request: JumpOnEnter, then the OverLedge
     // OnEnter tail (TopCrest: and its own). camMgr: the HeroCameraManager bytes, kept until the state is left.
     void enterOverLedge(const HostOverLedge& ol, const AirFrame& f, msm2::ledge::RefLookup& ledges, HostCamera& camera,
@@ -483,6 +497,7 @@ public:
     bool windup() const { return windup_; }
     float ceilMargin() const { return t_.ceilMargin; }  // .data 0x99e81d0
     bool dodging() const { return dodge_ != Dodge::None; }
+    bool hitReacting() const { return hitReact_; }
     Dodge dodge() const { return dodge_; }
 
     uint32_t type() const { return drv().type; }
@@ -584,6 +599,14 @@ private:
     bool inFall_ = false;  // the Fall processor was entered and not exited
     bool inJump_ = false;  // a jump state's processor OnEnter mover writes ran and its vf13's did not
     LandRequest landing_;
+    // HeroStateAirHitReact: the driver tail +0x3a0 and processor tail +0x498 are drv_'s and proc_'s.
+    bool hitReact_ = false;
+    msm2::state::AirHitReactTail& hitTail() { return *reinterpret_cast<msm2::state::AirHitReactTail*>(drv_ + 0x3a0); }
+    msm2::state::AirHitReactProcTail& hitProcTail() {
+        return *reinterpret_cast<msm2::state::AirHitReactProcTail*>(proc_ + 0x498);
+    }
+    // HeroStateAirHitReactLocal vf12 0x12c1cf0 before JumpLocal_CheckTransitions: true when it left the state (r set).
+    bool checkHitReact(const AirFrame& f, AirHooks& hooks, Result& r);
     bool driverLive_ = false;  // a Jump-derived driver was entered and its OnExit did not run
 };
 

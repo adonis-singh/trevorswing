@@ -82,7 +82,8 @@ HeroHit heroHit(const GtaHit& g, GVec pedPos) {
         case GtaHit::Kind::Sniper: h.type = h.category = 2, h.knockback = 5, h.knockbackAmount = 15.0f; break;
         case GtaHit::Kind::Explosion: {
             h.type = h.category = 4;  // kExplosion: not in 0x1115bc0's attacker mask, the direction is HitDirection
-            h.knockback = 5;
+            h.knockback = 5;  // MSM2's enemy rockets (rocket_fisk_enemy_weapon's explosion): kKnockdown, amount 35
+            h.knockbackAmount = 35.0f;
             h.attacker = false;
             if (g.center) {
                 const GVec d = sub(pedPos, g.explosionPos);

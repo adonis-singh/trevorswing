@@ -139,6 +139,7 @@ enum class Move {
     DodgeToWall,   // HeroStateDodgeToWall: the dodge onto a wall the swing kick meets, the hold there
     MeleeSynced,   // HeroStateMeleeSynced: the ground combo and the other Synced WAM moves
     Ground,        // HeroStateIdle / HeroStateRun, with their own mover motion
+    WallFlop,      // HeroStateWallFlop: the air hit reaction's impact on a wall, then its fall
 };
 
 struct AnimState {

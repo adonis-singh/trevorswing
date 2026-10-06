@@ -183,6 +183,8 @@ public:
     // TransitionHitReact 0x1115bc0 from TM vf12 0x1102720 before the active ground state's CheckTransitions: its OnExits,
     // then HeroStateHitReact's entry with `data`.
     void hitReact(const GroundFrame& f, GroundHost& h, const msm2::state::HitReactRequest& data);
+    // TransitionHitReact into a state outside the ground (HeroStateAirHitReact): the active state's OnExits.
+    void leave(const GroundFrame& f, GroundHost& h);
     void enterRequested(const GroundFrame& f, GroundHost& h);
     // One frame of the active state. false: it was left through `h` and nothing else of it ran.
     bool frame(const GroundFrame& f, GroundHost& h);

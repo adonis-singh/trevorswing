@@ -636,6 +636,8 @@ void HostZip::stateChanged(ZipState s) {
         case ZipState::Roll: m.rva = 0xb248220, m.base = 0; break;  // HeroStateRoll
         case ZipState::HitReact: m.rva = 0xb231600, m.base = 0; break;  // HeroStateHitReact
         case ZipState::ReactRecover: m.rva = 0xb231c00, m.base = 0; break;  // HeroStateReactRecover
+        case ZipState::AirHitReact: m.rva = 0xb242c00, m.base = z::kCiHeroStateJump; break;  // HeroStateAirHitReact
+        case ZipState::WallFlop: m.rva = 0xb24bc50, m.base = 0; break;  // HeroStateWallFlop
         case ZipState::Fall: m.rva = 0xb244ea0, m.base = z::kCiHeroStateJump; break;
         case ZipState::SwingJump: m.rva = 0xb2544a0, m.base = z::kCiHeroStateJump; break;
         case ZipState::Swing: m.rva = z::kCiHeroStateSwing, m.base = 0; break;

@@ -32,6 +32,9 @@ enum : uint32_t {
     kStateJumpDodge = 0xb2464b0,
     kStateDodgeToWall = 0xb244c70,
     kStateJumpDodgeLand = 0xb2465b0,
+    kStateAirHitReact = 0xb242c00,
+    kStateReactRecover = 0xb231c00,
+    kStateWallFlop = 0xb24bc50,
     kStateOther = 1,  // the host's states outside the air driver (swing, zip, glide, ground), none Jump-derived
 };
 
