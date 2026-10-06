@@ -1667,6 +1667,9 @@ void HostWallRun::batch(const WallRunFrame& f, WallRunHost& h) {
 
 void HostWallRun::probeFrame(const WallRunFrame& f) {
     Impl& m = *m_;
+    // The probe's lane fan reads the camera through Impl (Lane's LaneCamera: f->camera); the frame of the last bind
+    // is a caller's temporary that is gone by now.
+    m.f = &f;
     m.pw.actor = row(f.hero, 3);
     msm2::wallprobe::WallBasis b{};
     // HeroMacroState bit 2, which every wall run state's vf10 0x1413780 holds; RangedEntry's vf10 is HeroState's
@@ -1680,7 +1683,6 @@ void HostWallRun::probeFrame(const WallRunFrame& f) {
         b.rawNormal = -m.jp.grav_dir;
     } else if (m.animEntry.active()) {
         // 0xf56fe0's WallRunAnimEntry component: its normal, up from the actor's forward, no offset.
-        m.f = &f;
         b.rawNormal = m.animEntry.probeNormal(m);
         b.up = msm2::wallprobe::state_up(row(f.hero, 2), b.rawNormal);
     } else if (m.toLedge || m.idle || m.animTo.active() || m.cornerHook.active() || m.cornerSling.active() ||
@@ -1690,7 +1692,6 @@ void HostWallRun::probeFrame(const WallRunFrame& f) {
         b.rawNormal = m.probe.state().rawNormal;
     } else if (m.leap.active()) {
         // 0xf56fe0's WallRunLeap component: up (0, 1, 0), no offset, the target wall normal.
-        m.f = &f;
         b.up = {0.0f, 1.0f, 0.0f};
         b.rawNormal = m.leap.probeNormal(m);
     } else {
