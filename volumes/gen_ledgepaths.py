@@ -8,7 +8,8 @@ Kinds (label: MSM2 header values, copied from the dominant baked combination of 
               (open paths up to 552 m, loops around whole roofs), so neither do we. Each candidate segment is first
               snapped onto the edge it marks with the probe that measured MSM2's placement (snap_segments): the path
               lies where that probe reads MSM2's median (edge 0.1 m outside), on the surface under it; segments
-              without an edge under them are dropped and cut their chain.
+              without an edge under them are dropped and cut their chain, and so are those whose surface keeps
+              rising inside the edge (TOP_RISE: no top to stand on, rock slopes).
   light_perch PerchType 1, InteractType 0, flags 0x140048, flags2 0x40: a 2-point path of LIGHT_LEN on the top of
               every street-light / signal prop, like MSM2's perches on its (breakable, dynamic) street lights, whose
               link id names the light actor; GTA props have no MSM2 actor, so link = 0.
@@ -92,6 +93,13 @@ KIND = {"roof_edge": dict(flags=0xED, flags2=0x00, perch=3, material=0),
 LIGHT_RX = re.compile(r"streetlight|traffic|oldlight|_light_", re.I)
 LIGHT_LEN = 0.44     # MSM2 PerchType-1 path length (all 0.44 m)
 EDGE_SAMPLE = 0.1    # m: MSM2's first sample past the edge lies 0.1 m outside the path (midtown_ledge_inset.json p50)
+# (m, m inside the path): an edge whose surface rises more than both of these above the path (0.2 m and 1 m inside
+# it) has no top to stand on. MSM2's roof edges have one (midtown_ledge_inset.json dy = path - the surface 0.3 m
+# inside the edge, p10 -0.011, p90 0.15); GTA's steep rock slopes rise on (62 deg: 0.38 m at 0.2 m, 1.9 m at 1 m): a
+# sprint mount onto such an edge left the hero's capsule inside the slope, and the casts, which ignore a primitive
+# they start inside, let him fall through the hill (docs/log/claude-worldbugs.md). The second test keeps the edges
+# of GTA's roofs with a lip a step below the roof behind it.
+TOP_RISE = ((0.15, 0.2), (1.0, 1.0))
 DY = 0.0             # m above the surface under the path (MSM2: 0.0 above the surface 0.3 m inside, p50)
 PROBE_AT = (0.25, 0.5, 0.75)
 PROBE_S = 3.0        # m either side of the candidate line (tier outlines are simplified with 1.5 m tolerance)
@@ -150,7 +158,8 @@ def corner_point(p0, p1, q0, q1):
 def snap_segments(c, sc):
     """Put every candidate ledge segment on the edge it marks, with the probe used on MSM2 (msm2/ledge_inset.py): at
     PROBE_AT along the segment, downward rays from above the roof at s = -PROBE_S .. +PROBE_S along the outward
-    normal; the edge sample is the first one whose surface lies more than 1 m below the surface 0.3 m further in.
+    normal; the edge sample is the first one whose surface lies more than 1 m below the surface 0.3 m further in,
+    kept unless the surface keeps rising inside the path (TOP_RISE).
     Returns per segment the outward shift that leaves the edge sample EDGE_SAMPLE outside the path, the surface
     height under the path, and whether at least 2 of the 3 probes found an edge."""
     a, b = c["ledge_p0"].astype(np.float64), c["ledge_p1"].astype(np.float64)
@@ -175,7 +184,11 @@ def probe(sc, p, n):
     found = drop.any(1)
     k = np.argmax(drop, 1) + k6
     kp = k - int(round(EDGE_SAMPLE / PROBE_STEP))
-    found &= np.isfinite(h[np.arange(len(p)), kp])
+    i = np.arange(len(p))
+    rising = np.ones(len(p), bool)
+    for rise, inside in TOP_RISE:
+        rising &= h[i, np.maximum(kp - int(round(inside / PROBE_STEP)), 0)] - h[i, kp] > rise
+    found &= np.isfinite(h[i, kp]) & ~rising
     return (np.where(found, S[k], np.nan), np.where(found, h[np.arange(len(p)), kp], np.nan), found)
 
 
