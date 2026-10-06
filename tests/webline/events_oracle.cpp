@@ -712,7 +712,7 @@ uint64_t RandomRef(Rng& r) {
   return k == 6 ? 0 : k == 7 ? 0xdead0000beefull : (uint64_t(r.below(kRecords) + 1) << 32 | 0x77);
 }
 void RandomLocation(LineLocation& loc, Rng& r) {
-  loc.ref = RandomRef(r);
+  SetRef(loc, RandomRef(r));
   loc.entity = RandomEntityHandle(r);
   for (auto& s : loc.side) {
     s.type = uint8_t(r.chance(5) ? 4 : r.below(4));
@@ -1202,7 +1202,7 @@ int main(int argc, char** argv) {
       k.eq_u32(uint32_t(got >> 32), uint32_t(want >> 32), (what + " result hi").c_str(), uint64_t(i));
       if (std::getenv("WEBEV_DEBUG") && std::memcmp(&g_port, &g_exe, sizeof(Set)) != 0) {
         auto dump = [](const char* name, const LineLocation& l) {
-          std::fprintf(stderr, "  %s ref %llx ent %x", name, (unsigned long long)l.ref, l.entity);
+          std::fprintf(stderr, "  %s ref %llx ent %x", name, (unsigned long long)Ref(l), l.entity);
           for (auto& sd : l.side)
             std::fprintf(stderr, " | t%u e%x j%x p(%g %g %g)", sd.type, sd.entity, sd.joint, sd.point.x, sd.point.y,
                          sd.point.z);
