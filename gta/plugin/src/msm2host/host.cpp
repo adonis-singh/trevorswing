@@ -42,10 +42,6 @@ constexpr int kMelee[] = {140, 141, 142, 143, 257, 263, 264};
 // (para5-20261001-181754: GTA does not set the pack again during that skydive).
 constexpr int kPackComponent = 8;
 
-// Traversal-only mode (Settings::control): GTA's melee actions, disabled with aim, attack and jump while GTA has Trevor
-// on foot with fists, so A, RT, LT and X are MSM2's.
-constexpr int kMelee[] = {140, 141, 142, 143, 257, 263, 264};
-
 // Traversal-only mode: height above the ground at which GTA ragdolls a long fall before impact (8 native falls of
 // 20-400 m, sessions voice1/voice2: 6.4-8.4 m at 18-34 m/s, least-squares fit, residuals within 0.6 m).
 float gtaImpactHeight(float fallSpeed) { return 4.86f + 0.093f * fallSpeed; }
