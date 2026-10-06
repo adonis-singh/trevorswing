@@ -76,6 +76,9 @@ public:
     bool check(const MeleeFrame& f, const KickCheckFrame& k, KickHost& h);
     void step(const MeleeFrame& f);
     void exit(const MeleeFrame& f);
+    // A hand-back to GTA mid-move (Trevor died, a fatal hand-back): the state is gone without its OnExit; the next
+    // entry starts a fresh hero.
+    void drop();
     // The synced attack the guests follow (Output::enemy); attack false while the state is not active or has no guest.
     EnemyHero enemy(const MeleeFrame& f) const;
     // vf40 / vf41 on a HeroDisableGravityEvent / HeroEnableGravityEvent of the hero graph.
