@@ -24,6 +24,9 @@ constexpr ButtonAction kButtons[] = {
     {Pad::LS, 209}, {Pad::RS, 210}, {Pad::Up, 172}, {Pad::Down, 173}, {Pad::Left, 174}, {Pad::Right, 175},
     {Pad::Start, 199}, {Pad::Back, 217},
 };
+// The phone's own select and cancel (INPUT_CELLPHONE_SELECT 176, _CANCEL 177), bound to A and B on a pad: injected
+// with the buttons above so a test pad works the phone as a real one does.
+constexpr ButtonAction kPhoneButtons[] = {{Pad::A, 176}, {Pad::B, 177}};
 
 // The player's CControl (.data 0x3d7ec30, docs/re-gta/vehicles.md) holds one 0x48-byte rage::ioValue per input id
 // from +0x9fe0, value +0x00 and scale +0x04 (docs/re-gta/locomotion.md, port-gta/include/gta/input.h). Its
@@ -63,6 +66,8 @@ void applyInjection() {
     const GtaControls c = gtaControls(p, PED::IS_PED_IN_ANY_VEHICLE(PLAYER::PLAYER_PED_ID(), false));
     for (int i = 0; i < c.n; ++i) PAD::SET_CONTROL_VALUE_NEXT_FRAME(kPlayer, c.v[i].action, c.v[i].value);
     for (const ButtonAction& b : kButtons)
+        PAD::SET_CONTROL_VALUE_NEXT_FRAME(kFrontend, b.action, (p.buttons & b.bit) ? 1.0f : 0.0f);
+    for (const ButtonAction& b : kPhoneButtons)
         PAD::SET_CONTROL_VALUE_NEXT_FRAME(kFrontend, b.action, (p.buttons & b.bit) ? 1.0f : 0.0f);
 }
 
