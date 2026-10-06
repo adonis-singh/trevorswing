@@ -86,6 +86,8 @@ public:
     // The living and dead peds but the player's within radius of center (MSM2 space), nearest first, as the WAM target
     // pick reads them (wam.h); a ped's ground / air time runs between calls.
     void peds(Vec3 center, float radius, std::vector<WorldPed>& out) override;
+    // The living peds on foot but the player within radius of center (MSM2 space), as MSM2's avoid list query.
+    void crowd(Vec3 center, float radius, std::vector<CrowdPed>& out) override;
     // GTA's reaction to a hero melee hit (crossgame.h kHeroMass): GTA's own damage, ragdoll and impulse.
     void hitPed(const PedHit& h) override;
     // The hits since the last call (the plugin's melee_hit events).

@@ -436,6 +436,7 @@ public:
         inputNow_ += inputDt_;
         input_->frame(rawPad(pad), inputNow_, inputDt_);
         macroTime_ = (macro() & 1) ? 0.0f : macroTime_ + dt_;
+        avoidFill();
         tmInput();
         attitude_.phaseA(dt_, attitudeInputs());
         mount_.frame(mountFrameIn(), inputDt_);
@@ -785,6 +786,7 @@ public:
             // HeroMacroState's batch 0xf1b930 (a component batch, before the hero states): +0x78 restarts while macro
             // bit 0 is set, else counts the frame's dt.
             macroTime_ = (macro() & 1) ? 0.0f : macroTime_ + dt_;
+            avoidFill();
             // The hero's WAM components before the state machine (HeroWAMUser's updates, the attack picker 0xfcb280
             // with its hunter aim): the peds within the air melee's reach (HeroEnemyHalo's radius bound).
             std::vector<WorldPed> peds;
@@ -5278,7 +5280,25 @@ private:
         float sx, sy;
         msm2::input::CameraStick(rawPad(pad_).rx, rawPad(pad_).ry, camTun_->stick_snap != 0, &sx, &sy);
         return {now_, dt_, double(dt_), cam_, sx, sy, &tm(), input_.get(), this, &aim_, &tracker(), &lock_,
-                &dropoff_.state(), aimMgr_.type(), macroTime_};
+                &dropoff_.state(), aimMgr_.type(), macroTime_, avoid_.data(), int32_t(avoid_.size())};
+    }
+
+    // The avoid list [cache+0x2c0] (fn_1095540, a component batch before the hero states): the entities within 10 m of the hero's position (0x52f9bec), at
+    // most 64 (+0x180 = 0x40, 0x1094d99), each with its id (+0), position (+4), velocity (+0x10) and distance from
+    // the hero (+0x1c). The bump byte (+0x22: a ped that started touching the hero, 0x1095995) stays 0 here as on
+    // the whole MSM2 flat take (dev/claude_ground_watch_avoid).
+    void avoidFill() {
+        world_->crowd(actorPos(), 10.0f, crowd_);
+        avoid_.clear();
+        for (const CrowdPed& c : crowd_) {
+            if (avoid_.size() == 64) break;
+            msm2::state::AvoidPoint p{};
+            std::memcpy(p.pad0, &c.entity, 4);
+            p.pos = c.pos;
+            std::memcpy(p.pad10, &c.velocity, 12);
+            p.radius = length(c.pos - actorPos());
+            avoid_.push_back(p);
+        }
     }
 
     ZipState groundZipState() const {
@@ -5875,6 +5895,8 @@ private:
     std::optional<Vec3> seedVelocity_;
     std::optional<Vec3> groundSeedVel_;  // Seed::ground's planar velocity when he was moving (enter)
     float macroTime_ = 100.0f;  // HeroMacroState +0x78 (GroundFrame::macroTime)
+    std::vector<CrowdPed> crowd_;                     // avoidFill's query
+    std::vector<msm2::state::AvoidPoint> avoid_;      // GroundFrame::avoid
     std::optional<st::FallData> seedJump_;
     std::optional<st::SwingEnterData> seedSwing_;
     Vec3 stickDir_{}, camForward_{0, 0, 1};

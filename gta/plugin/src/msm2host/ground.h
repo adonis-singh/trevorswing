@@ -33,6 +33,7 @@
 #include "msm2/state_jump_land_idle.h"
 #include "msm2/state_melee_land.h"
 #include "msm2/state_roll.h"
+#include "msm2/state_run.h"
 #include "msm2/state_run_request.h"
 #include "msm2/state_anim_motion.h"
 #include "msm2/tracker.h"
@@ -65,6 +66,10 @@ struct GroundFrame {
     // while bit 0 is set, else adds the frame's dt; 100 at construction, 0xf1b250). Run's activation starts with its
     // start clip (move_intro) only above 0.1 (0x130268b).
     float macroTime;
+    // The avoid list [cache+0x2c0] (fn_1095540, every frame before the hero state): the entities within 10 m of the
+    // hero (at most 64, +0x180), each with its position, velocity and distance; the host's are GTA's peds on foot.
+    const msm2::state::AvoidPoint* avoid = nullptr;
+    int32_t avoidCount = 0;
 };
 
 // The host side: the exits out of the ground states (true when the host requested the state; the states' OnExits

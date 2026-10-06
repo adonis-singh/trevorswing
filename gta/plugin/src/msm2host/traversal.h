@@ -213,6 +213,14 @@ struct WorldPed {
     float groundTime = 0;    // seconds on the ground (> 0), or minus the seconds in the air
 };
 
+// A ped near the hero (MSM2 space) as MSM2's avoid list [cache+0x2c0] reads it (fn_1095540): Run steers around and
+// slows for the ones within 2 m ahead (RunAvoid).
+struct CrowdPed {
+    int entity = 0;
+    Vec3 pos{};       // the feet
+    Vec3 velocity{};  // m/s
+};
+
 // A hit the hero's melee sent a ped (msm2::melee::DamagePacket's values): GTA's reaction runs in the World.
 struct PedHit {
     int entity = 0;
@@ -229,6 +237,8 @@ public:
     virtual ~World() = default;
     // The peds within radius of center (MSM2 space), nearest first. A world without peds has none.
     virtual void peds(Vec3, float, std::vector<WorldPed>& out) { out.clear(); }
+    // The peds on foot within radius of center (MSM2 space), no line of sight test. A world without peds has none.
+    virtual void crowd(Vec3, float, std::vector<CrowdPed>& out) { out.clear(); }
     // GTA's reaction to a melee hit on a ped (GtaWorld). Worlds without peds get no hits.
     virtual void hitPed(const PedHit&) { throw std::logic_error("this World has no peds"); }
     // Volumes whose XZ disc intersects the disc (center, radius): static records plus vehicle boxes.

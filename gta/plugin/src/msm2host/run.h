@@ -12,7 +12,8 @@
 // run.cpp): the foot effects and sounds, the drift handle and its component, the timers 0x119f570 / 0x119f540, the
 // combat mode +0x888 and the message subscriptions (the host runs the handlers directly). The transitions to states
 // the host does not run decline (Death, Swim, Drag, Captured, pickups and carryables, Parry, BotStruggle, yanks, the
-// strafe and aim states, the other TM slots); LS has no avoid points, goto targets or crowds.
+// strafe and aim states, the other TM slots); no goto targets. The avoid list is GTA's peds on foot within 10 m
+// (RunFrame::avoid); its flags +0x174 stay 0 as on MSM2's flat take.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
 #include <cstdint>
@@ -69,6 +70,8 @@ struct RunFrame {
     const msm2::abilitylock::Lock* lock;  // [cache+0x60] HeroAbilityLock
     int32_t aimType;                      // HeroAimManagerLocal [cache+0x128] +0x68 (HostAimManager)
     float macroTime;                      // HeroMacroState [cache+0xa8] +0x78 (GroundFrame::macroTime)
+    const msm2::state::AvoidPoint* avoid = nullptr;  // the avoid list [cache+0x2c0] +0x178 (GroundFrame::avoid)
+    int32_t avoidCount = 0;                           // +0x184
 };
 
 // The host side: Run's exits and the graph advance. An exit returns true when the host requested its state; HostRun

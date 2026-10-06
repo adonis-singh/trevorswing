@@ -170,7 +170,7 @@ struct HostRun::Impl {
         in.stickMin = kStickMin;
         in.walkBand = kWalkBand;
         in.frameDt = f->frameDt;
-        in.avoid = {nullptr, 0, kAvoid, {kAvoidSlow[0], kAvoidSlow[1]}};
+        in.avoid = {f->avoid, f->avoidCount, kAvoid, {kAvoidSlow[0], kAvoidSlow[1]}};
         in.tm800 = nullptr;  // null without [cache+0x2c8] (the goto object; none on the host)
         return in;
     }
@@ -261,7 +261,7 @@ struct HostRun::Impl::ProcEnv final : st::RunProcEnv {
     uint32_t VariantCount() override { return uint32_t(m.tun->variants.size()); }
     const st::RunVariant& Variant(uint32_t i) override { return m.tun->variants.at(i); }
     uint32_t Random() override { return msm2::anim::Xorshift128(m.rng); }
-    uint32_t AvoidFlags() override { return 0; }  // no avoid list [cache+0x2c0] on the host
+    uint32_t AvoidFlags() override { return 0; }  // [cache+0x2c0] +0x174: 0 on MSM2's flat take
     bool WeaponActive() override { return false; }  // STAND-IN: combat [cache+0xd0] not hosted
     void* LinkedGraph() override { return nullptr; }  // no component 0xbae4b00 on the hero
     void* Instance(void* graph, uint32_t cls) override {

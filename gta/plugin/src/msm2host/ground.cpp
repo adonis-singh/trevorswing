@@ -129,7 +129,7 @@ struct HostGround::Impl {
 
     RunFrame runFrame() const {
         return {f->now, f->dt, f->frameDt, f->camera, f->tm, f->input, f->inputHost, f->aim, f->tracker, f->lock,
-                f->aimType, f->macroTime};
+                f->aimType, f->macroTime, f->avoid, f->avoidCount};
     }
     const ag::Instance& probe(uint32_t h) const { return *probes.at(h).in; }
     // An opaque clip image standing for a graph instance (hash +0, length +0x400), kept in rollClips by its handle.
@@ -527,7 +527,7 @@ struct HostGround::Impl::DriverEnv final : st::IdleDriverEnv {
     bool TmStrafeStand(bool) override { return false; }
     bool Alerted() override { return m.f->aimType != 0; }  // [cache+0x128] +0x68
     int32_t CombatStance() override { return 0; }   // no combat component [cache+0x2a8]
-    bool HoldButton() override { return false; }    // no avoid list [cache+0x2c0]
+    bool HoldButton() override { return false; }    // [cache+0x2c0] +0x174: 0 on MSM2's flat take
     float ProcTimeInPhase() override { return m.graph.LayerTime(0); }
     bool Vf20() override;
     bool Vf21() override;

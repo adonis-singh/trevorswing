@@ -555,6 +555,21 @@ void GtaWorld::peds(Vec3 center, float radius, std::vector<WorldPed>& out) {
     });
 }
 
+void GtaWorld::crowd(Vec3 center, float radius, std::vector<CrowdPed>& out) {
+    out.clear();
+    const Ped player = PLAYER::PLAYER_PED_ID();
+    int arr[1024];
+    const int cnt = shv::worldGetAllPeds(arr, 1024);
+    for (int i = 0; i < cnt; ++i) {
+        const Ped e = arr[i];
+        if (e == player || PED::IS_PED_DEAD_OR_DYING(e, true) || PED::IS_PED_IN_ANY_VEHICLE(e, false)) continue;
+        Vec3 pos = toMsm2(g(ENTITY::GET_ENTITY_COORDS(e, true)));
+        pos.y -= kPedOrigin;  // the feet
+        if (length(pos - center) > radius) continue;
+        out.push_back({e, pos, m(ENTITY::GET_ENTITY_VELOCITY(e))});
+    }
+}
+
 // The hit (MSM2's DamagePacket): GTA's damage of the packet's amount, and for a knockback (level 3 and up) GTA's
 // ragdoll with the hero's momentum into the ped as an impulse (kHeroMass * the hero's velocity, as CrossGame gives the
 // vehicles their jolt), 2 s for a knockdown and up (level 5+), 1 s below.
