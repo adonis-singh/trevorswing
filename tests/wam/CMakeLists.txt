@@ -17,3 +17,10 @@ target_link_libraries(wam_picker_oracle PRIVATE msm2port tsrec swingoracle)
 foreach(mode update small qsort candidates variety result pick query next start)
   add_test(NAME wam_picker_oracle_${mode} COMMAND wam_picker_oracle ${mode} 20000 ${CMAKE_SOURCE_DIR}/data/gta/tuning/wam_peter.twam)
 endforeach()
+
+# Replay of the attack picker (update 0xfcb280, query 0xfc7740, start 0xfca200) on dev sessions recorded with
+# data/scratch/claude-wam-picker/take/wampick1.spec (picker_sessions.txt).
+add_executable(wam_picker_replay picker_replay.cpp)
+target_link_libraries(wam_picker_replay PRIVATE msm2port tsrec)
+add_test(NAME wam_picker_replay COMMAND wam_picker_replay ${TS_RECORDINGS_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/picker_sessions.txt
+         ${CMAKE_SOURCE_DIR}/data/gta/tuning/wam_peter.twam)

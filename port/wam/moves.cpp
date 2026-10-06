@@ -692,7 +692,7 @@ void BuildMove(WamMove& m, Candidates& c, const uint8_t* block, const Context& c
   Instance& in = *Get<Instance*>(node, 0x08);
   m.node = node;
   m.def = Get<const uint8_t*>(node, 0x18);
-  m.graph = uint32_t(in.graph().id);
+  m.graph = e.GraphInstanceHandle(in);
   m.heroTags = HeroTagsOf(in, node);
   m.targetTags = TargetTagsOf(in, node);
   m.selector = Get<uint64_t>(node, 0xd8);

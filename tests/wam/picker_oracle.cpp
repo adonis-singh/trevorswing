@@ -344,6 +344,7 @@ struct OracleEngine final : WamPickerEngine {
   void TargetComboTagsAdd(uint64_t a, const uint64_t* t) override { sc.note(kTTagAdd, {a, *t}); }
   void TargetComboTagsRemove(uint64_t a, const uint64_t* t) override { sc.note(kTTagRem, {a, *t}); }
   uint64_t GraphManager() override { return 0x5150515; }
+  uint32_t GraphInstanceHandle(const Instance&) override { return Get<uint32_t>(A(kGraphRec), 8); }
   Instance* GraphInstance(uint64_t id) override {
     Rng r = sc.draw(kGInst);
     sc.note(kGInst, {});
