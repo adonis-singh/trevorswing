@@ -126,3 +126,12 @@ Read `swarm/DELIVERY.md` and follow it before choosing another task. The immedia
   the Steam client or its accounts, or anything outside `~/Projects/trevorswing`, `~/Games`, and the
   Wine/Proton prefixes you create.
 - Installing tools with `sudo pacman` is allowed. Nothing else with sudo.
+
+## Phase 2 redirected (user, 2026-10-06): Los Santos inside MSM2
+Phase 2 is now the "flipped" route: native MSM2 (under Proton) with GTA V's world converted into MSM2's asset formats as a
+new map (a converter that reads the user's own GTA files and writes an MSM2 mod). Everything Spider-Man is MSM2's own
+code; the world's geometry, textures and gameplay data (collision, swing volumes, perches, ledges) come from GTA. Lighting
+is MSM2's renderer (the user accepted that). The whole-exe translation route (engine/tools/lift.py, the `lead` branch,
+docs/log/claude-standalone.md) is parked, not deleted. Systems Phase 1 still lacks (combat, gadgets, ...) are hand-ported
+for Phase 1 and the reusable C library. First step: a feasibility test — one GTA building (Maze Bank Tower) with its
+collision and swing points placed in native MSM2, swung off as Peter.
