@@ -46,3 +46,24 @@ side-by-sides. Worktree data/worktrees/claude-dodges, scratch data/scratch/claud
 - TM inputs: +0x802 bit 2 (vf12 0x1102720's traversal-dodge gate: tracker +0x76f bit 5, mover +0x45c not standing,
   !(+0x7ff bit 2)); game setting 0x6a (= 0, dev/dodge_setting, re/specs/abilities/dodge_setting.spec) in
   buttons.tbc.
+
+## 2026-10-06 (second pass) TM +0xd8, the AirDodge root step, the spline dodge
+
+- TM +0xd8 0x1105280 (the dodge button's wall) ported: TransitionDodgeWallButton (port/state/dodge_to_wall.cpp) with
+  a mode in state_dodge_to_wall_oracle (100,000 cases, 0 mismatches together with the existing modes; the vcomiss
+  / jae stick gate lets a NaN stick through; 3/3 mutations caught). Block +0x14b60 (0x1151b60: armed for one frame
+  by HeroButtonCache_Pressed(0x5f911068, 1.0, 0, 1) or the queued input 0x11382a0, along the targeting stick +0x184
+  above 0.05 or the manager hint 0x1087220, range DodgeToWallData MaxRange (default 4, vf10 0x1f1efc0), fan 10 deg,
+  raise 0.5, maxDot -0.2) hosted in HostZip next to block +0x14d10 (evaluate, arm, issue, candidates); 0x1148620 is
+  HostZip::dodgeButtonTarget. HostDodge::roll's TM vf27 slot calls it; a granted request enters HeroStateDodgeToWall
+  after the ground state's OnExit. dodge_host dodge_ground_wall: JumpLandIdle, B with the stick toward a wall 3 m
+  ahead: DodgeToWall 4 frames later (Peter on dev/air_dodge: JumpLandIdle 904, DodgeToWall 907).
+- AirDodge start root step (61.3 deg at 130 on sbs-dodges-20261006-034411): tse_game's native Peter (MSM2's clips
+  through the ported graph) turns 43.7, 58.4, 61.3, 41.1 deg on rows 128-131, the same as Trevor. The dodge_air clip
+  turns Peter's torso 24.2 deg per clip frame (30 fps) at its start (data/anim/retarget/dodge_air_vc82e3fa0.npz;
+  Trevor's retarget 21.6) and the AirDodge rate function (vf30 0x12be6f0, state_air_dodge 1,046 checks 0 mismatches on
+  testset/air_dodge) plays it at 2.7x for the first 6 rows, while the dodge_jump clip blends out. The step is Peter's
+  animation; the feel-check limit (60 deg) is what fails, not the port.
+- The spline dodge (HeroStateSplineDodge, TM vf29 0x1105fe0) needs dodge type 0x2b, which DodgeType returns only with
+  a tracker target (0xf310a0 and tracker mode not 0/1); TransitionRoll and TransitionJump reach it only then. Targets
+  are claude-wam's; not hosted here.
