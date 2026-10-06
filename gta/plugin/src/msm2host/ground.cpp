@@ -13,6 +13,7 @@
 #include "mover.h"
 #include "msm2/anim_facing.h"
 #include "msm2/anim_initanim.h"
+#include "msm2/ground_motion.h"
 #include "msm2/animgraph.h"
 #include "msm2/mover.h"
 #include "msm2/state_aim_mode_idle.h"
@@ -45,6 +46,7 @@ constexpr uint32_t kEnableIntros = 0x8e660680;  // its EnableIntros (+0x138)
 // HeroFlavorAnimFidgetData as vf29 reads it (+8 FidgetIntervalMin .. +0x14 LongFidgetIntervalMax): the class defaults
 // (vf10 0x1f03050: 3, 5, 30, 60) under heroconfigshared.config's FlavorAnim.FidgetData (Max 8, LongMin 10, LongMax 18).
 constexpr float kFidgetData[6] = {0.0f, 0.0f, 3.0f, 8.0f, 10.0f, 18.0f};
+constexpr float kTmMinTime = FloatFromBits(0x3ecccccd);  // .data 0x99e7ab4 (0.4), JumpDodgeLand's batch A
 
 [[noreturn]] void unhosted(const char* what) { throw std::logic_error(std::string("HostGround: ") + what); }
 
@@ -72,6 +74,11 @@ struct HostGround::Impl {
     // AimModeIdle's driver extends the Idle driver image (its processor is Idle's).
     st::AimModeIdleDriver& aimD = *reinterpret_cast<st::AimModeIdleDriver*>(&landD);
     static_assert(sizeof(st::AimModeIdleDriver) <= sizeof(st::JumpLandIdleDriver));
+    // JumpDodgeLand's images extend Idle's (processor 0x180, driver 0x1d8 bytes) within MeleeLandIdle's storage.
+    st::JumpDodgeLandProc& dodgeP = *reinterpret_cast<st::JumpDodgeLandProc*>(&meleeP);
+    st::JumpDodgeLandDriver& dodgeD = *reinterpret_cast<st::JumpDodgeLandDriver*>(&meleeD);
+    static_assert(sizeof(st::JumpDodgeLandProc) <= sizeof(st::MeleeLandIdleProc) &&
+                  sizeof(st::JumpDodgeLandDriver) <= sizeof(st::MeleeLandIdleDriver));
     st::RollLandDriver rollD{};
     uint32_t procFlags = 0;
     uint8_t rollCamera[0x90]{}, rollCombat[0x750]{};
@@ -96,7 +103,7 @@ struct HostGround::Impl {
     std::unordered_map<uint32_t, Clip> probes;
     // The ground state a TM request of this frame chose, entered once the current state's OnExits ran.
     std::variant<std::monostate, st::IdleData, st::RunEnterData, st::JumpLandData, st::JumpLandIdleData,
-                 st::AnimMotionData, st::MeleeLandData, st::MeleeLandIdleData>
+                 st::AnimMotionData, st::MeleeLandData, st::MeleeLandIdleData, st::JumpDodgeLandRequest>
         next;
     uint32_t nextIdleClass = st::kIdleClass;
 
@@ -133,12 +140,20 @@ struct HostGround::Impl {
     struct AimDriverEnv;
     struct MeleeProcEnv;
     struct MeleeDriverEnv;
+    struct DodgeLandProcEnv;
+    struct DodgeLandDriverEnv;
+    struct DodgeLandFrameEnv;
 
     void idleEnter(const st::IdleData& data, uint32_t cls);
     void idleExit();
     void idleUpdate();
     void landIdleEnter(const st::JumpLandIdleData& data);
     void meleeIdleEnter(const st::MeleeLandIdleData& data);
+    void dodgeLandEnter(const st::JumpDodgeLandRequest& data);
+    // The hero's HeroDodgeConfig (0x1086810's entries).
+    const st::DodgeJumpEntry& dodgeEntry(uint8_t type) const {
+        return static_cast<const st::DodgeJumpEntry&>(anim.heroDodgeConfig().entry(type));
+    }
     void rollEnter(const st::AnimMotionData& data);
     void rollExit();
     void rollUpdate();
@@ -425,7 +440,7 @@ struct HostGround::Impl::DriverEnv final : st::IdleDriverEnv {
         m.msgTime = m.now();
         if (building == m.d.moveType) st::IdleProcMessage(m.p, proc);
     }
-    void Vf19(float dt) override { st::IdleDriverMotion(m.d, m.p, dt, *this); }
+    void Vf19(float dt) override;
     bool Has1a0() override { return false; }  // STAND-IN: [cache+0x1a0] effect not hosted
     bool TmCharging() override { unhosted("TM vf+0x6a8 without the [cache+0x1a0] effect"); }
     void Toggle1a0(bool) override { unhosted("the [cache+0x1a0] effect"); }
@@ -639,7 +654,54 @@ bool HostGround::Impl::DriverEnv::Vf21() {
     return st::AimModeIdleDriverExit(env);
 }
 
+// HeroStateJumpDodgeLand (processor 0x5456250, driver 0x5456378): Idle with the overrides of state_jump_dodge_land.h.
+// No targets on the host (request +0x40 is 0): the target start / focus / end and the aim lock stay idle.
+struct HostGround::Impl::DodgeLandProcEnv final : st::JumpDodgeLandProcEnv {
+    Impl& m;
+    ProcEnv& base;
+    DodgeLandProcEnv(Impl& i, ProcEnv& b) : m(i), base(b) {}
+    // 0x1360320 on the request's first 0x40 bytes, an IdleData (0x12e15a0 builds it on Idle's 0x1361be0).
+    void IdleOnEnter(const st::JumpDodgeLandRequest& d) override {
+        st::IdleProcOnEnter(m.p, reinterpret_cast<const st::IdleData&>(d), base);
+    }
+    void IdleOnExit() override { st::IdleProcOnExit(base); }
+    uint32_t HandleValue(const uint8_t* h) override {
+        uint32_t v;
+        std::memcpy(&v, h, 4);
+        return v;
+    }
+    uint8_t* Traversal2d8() override { return nullptr; }  // no [cache+0x2d8] on the host
+    uint32_t Anim(int32_t mode) override { return base.Vf25(mode); }
+    // STAND-IN: 0x3b5ec0's actor component 0xad68900 (the landing clip's pose info) is not hosted.
+    void ActorAnim(uint32_t) override {}
+    void SetMacro(uint32_t flag) override { m.flags |= flag; }
+    void ClearMacro(uint32_t flag) override { m.flags &= ~flag; }
+    void MoverLimits(float a, float b, float c) override { m.mv().facingRates = {a, b, c}; }  // 0x3514e50
+    uint32_t Layer0Class() override {
+        const ag::Instance* c = m.graph.Current(0);
+        return c ? c->cls->hash() : 0;
+    }
+    uint32_t ComponentHandle() override { return 0; }
+    uint64_t Entity(uint32_t h) override {
+        if (h) unhosted("JumpDodgeLand: a dodge target");
+        return 0;
+    }
+    bool TargetStart(uint64_t, uint32_t, uint32_t) override { unhosted("JumpDodgeLand: a dodge target"); }
+    void TargetFocus(uint32_t) override { unhosted("JumpDodgeLand: a dodge target"); }
+    void DodgeContinue() override { m.h->dodgeContinue(); }
+    uint8_t* TargetComponent(uint64_t) override { unhosted("JumpDodgeLand: a dodge target"); }
+    void TargetMode(uint8_t*, uint32_t) override { unhosted("JumpDodgeLand: a dodge target"); }
+    bool HasTargetControl() override { return false; }
+    void TargetUnfocus() override { unhosted("JumpDodgeLand: a dodge target"); }
+    void TargetEnd() override { unhosted("JumpDodgeLand: a dodge target"); }
+    const st::DodgeJumpEntry& Entry(uint8_t type) override { return m.dodgeEntry(type); }
+};
+
 uint32_t HostGround::Impl::ProcEnv::Vf25(int32_t mode) {
+    if (m.state == State::JumpDodgeLand) {  // vf25 0x12e14a0
+        DodgeLandProcEnv env(m, *this);
+        return st::JumpDodgeLandProcAnim(m.dodgeP, env);
+    }
     if (m.state == State::AimModeIdle) {
         AimProcEnv env(m, *this);
         return st::AimModeIdleProcAnim(m.p, mode, env);
@@ -787,6 +849,110 @@ struct HostGround::Impl::LandDriverEnv final : st::JumpLandIdleEnv {
     }
     bool Tm70(uint32_t mode) override { return req.runRequest(int32_t(mode)); }
 };
+
+struct HostGround::Impl::DodgeLandDriverEnv final : st::JumpDodgeLandDriverEnv {
+    Impl& m;
+    DriverEnv& base;
+    Requests& req;
+    DodgeLandDriverEnv(Impl& i, DriverEnv& b, Requests& r) : m(i), base(b), req(r) {}
+    void IdleOnEnter(const st::JumpDodgeLandRequest& d) override {
+        st::IdleDriverOnEnter(m.d, reinterpret_cast<const st::IdleData&>(d), base);
+    }
+    void IdleOnExit() override { st::IdleDriverOnExit(m.d, base); }
+    const st::DodgeJumpEntry& Entry(uint8_t type) override { return m.dodgeEntry(type); }
+    uint64_t ResolveEntity(const uint8_t* h) override {
+        uint32_t v;
+        std::memcpy(&v, h, 4);
+        if (v) unhosted("JumpDodgeLand: a dodge target");
+        return 0;
+    }
+    void AimTarget(uint64_t) override { unhosted("JumpDodgeLand: a dodge target"); }
+    float GraphTime() override { return m.graph.LayerTime(0); }
+    bool BeamMove() override { return m.h->perchForce(); }
+    // 0x11a0420(driver, window, mask, null): the landing's transition window, as JumpLandIdle's.
+    bool AnimTransition(const st::TransitionWindow& w, uint32_t mask) override {
+        LandTransitions env(m, req);
+        return st::AnimTransition(w, mask, nullptr, 0.2f, m.tm().f7c4, env);
+    }
+    void EndCache208() override {}
+    void ReleaseAim() override {}
+    uint8_t* Mark138() override { return nullptr; }
+    const Mat4* ActorMatrix() override { return &m.hm.actor; }
+    st::RootMotion FrameRoot() override {
+        const auto r = Layer0FrameRoot(m.anim, m.graph);
+        st::RootMotion out{};
+        out.rot = r.q;
+        out.disp = r.t;
+        return out;
+    }
+    // 0xf0cb30: the DropoffHunter's requested direction (+0x438) and its time (+0x444).
+    void RequestDirection(const Vec3& v) override { m.h->dropoffDirection(v); }
+    // 0x1458ce0(actor, -1, -1): no SyncedAnimManagerGame on the host hero.
+    bool MotionBlocked() override {
+        struct Env final : st::GroundMotionEnv {
+            Impl& m;
+            explicit Env(Impl& i) : m(i) {}
+            uint64_t SyncedAnim() override { return 0; }
+            const msm2::mover::MoverStandard* Mover() override { return &m.mv(); }
+            const msm2::dropoff::DropoffHunter* Hunter() override { return m.f->dropoff; }
+            bool OwnsHeight(uint64_t) override { unhosted("a synced anim's height"); }
+            uint32_t HeightQuery(uint64_t, float) override { unhosted("a synced anim's height"); }
+            float HeightResult(uint64_t, uint32_t) override { unhosted("a synced anim's height"); }
+            bool DropEdge(float distance, float height) override {
+                const msm2::Vec4 p = m.hm.actor.r[3];
+                float d, h;
+                return msm2::dropoff::drop_edge(*m.f->dropoff, {p.x, p.y, p.z}, distance, height, &d, &h);
+            }
+        } env(m);
+        return st::GroundMotionBlocked(true, -1.0f, -1.0f, env);
+    }
+    // 0x3093b20 / 0x3505730 on the Idle motion message being built: the field index stands for its name hash.
+    int32_t MessageField(uint32_t hash) override { return int32_t(hash); }
+    void MessageSet(int32_t index, const Vec3& v) override { base.MessageSet(uint32_t(index), &v, 12); }
+};
+
+// JumpDodgeLand's batch bodies 0x12e1f00 (A) and Idle's phase B, over the Idle driver's.
+struct HostGround::Impl::DodgeLandFrameEnv final : st::JumpDodgeLandFrameEnv {
+    Impl& m;
+    DriverEnv& base;
+    DodgeLandFrameEnv(Impl& i, DriverEnv& b) : m(i), base(b) {}
+    void SetMinTime(float t) override { st::TmSet<float>(m.tm(), 0x9c, 0.2f > t ? 0.2f : t); }  // 0x113a470
+    // 0x14563e0(actor, window, 0): the window from the landing clip's events, as JumpLandIdle's WindowReset.
+    void FillWindow(st::TransitionWindow& w) override {
+        const auto* c = m.graph.Current(0);
+        if (!c) {
+            st::TransitionWindowFill(w, nullptr, false);
+            return;
+        }
+        const auto range = [&](uint32_t key) {
+            const auto e = m.graph.FirstEvent(*c, key);
+            return e ? e->time : -1.0f;
+        };
+        st::TransitionWindowClip clip{range(0x3bff28c9), range(0x74afcc3f), range(0xcfa2c928), range(0x07eff416),
+                                      c->duration, {}};
+        for (const auto& e : m.graph.EventsOf(*c, 0xad5d536a)) {
+            const auto* mask = e.ev->Field(0x6b90827d);
+            if (!mask) unhosted("AllowHeroTransitionEvent without AllowedTransitions");
+            clip.events.push_back({*mask, e.time});
+        }
+        st::TransitionWindowFill(w, &clip, false);
+    }
+    float ActorValue(uint32_t hash) override {
+        const auto* c = m.graph.Current(0);
+        if (!c) return -1.0f;
+        const auto e = m.graph.FirstEvent(*c, hash);
+        return e ? e->time : -1.0f;
+    }
+    float LayerLength() override { return m.graph.LayerDuration(0); }
+    void IdlePhaseA(float dt) override { st::IdleDriverPhaseA(m.d, dt, base); }
+    void IdlePhaseB(float dt) override { st::IdleDriverPhaseB(m.d, m.p, dt, base); }
+};
+
+void HostGround::Impl::DriverEnv::Vf19(float dt) {
+    if (m.state != State::JumpDodgeLand) return st::IdleDriverMotion(m.d, m.p, dt, *this);
+    DodgeLandDriverEnv env(m, *this, req);
+    st::JumpDodgeLandDriverMotion(m.dodgeD, env);  // vf19 0x12e1870
+}
 
 bool HostGround::Impl::DriverEnv::Vf23() {
     if (!m.landIdle()) return st::IdleDriverStrafeStand(*this);
@@ -1089,11 +1255,37 @@ void HostGround::Impl::meleeIdleEnter(const st::MeleeLandIdleData& data) {
     st::IdleDriverPhaseB(d, p, f->dt, de);
 }
 
+void HostGround::Impl::dodgeLandEnter(const st::JumpDodgeLandRequest& data) {
+    ProcEnv pe(*this);
+    Requests rq(*this);
+    DriverEnv de(*this, pe, rq);
+    DodgeLandProcEnv dp(*this, pe);
+    DodgeLandDriverEnv dd(*this, de, rq);
+    DodgeLandFrameEnv df(*this, de);
+    meleeD = {};
+    meleeP = {};
+    probes.clear();
+    state = State::JumpDodgeLand;
+    st::JumpDodgeLandInitWindow(dodgeD);  // constructor 0x12e1e30 (a fresh state object)
+    st::IdleDriverReset(d, de);           // vf10 Idle's
+    st::IdleProcReset(p, kIdleGlobals, pe);
+    st::JumpDodgeLandDriverOnEnter(dodgeD, data, dd);
+    st::JumpDodgeLandProcOnEnter(dodgeP, data, dp);
+    h->animAdvance();
+    st::JumpDodgeLandPhaseA(dodgeD, f->dt, kTmMinTime, df);  // batch A 0x12e1c90
+    df.IdlePhaseB(f->dt);                                    // batch B 0x12e1dc0
+}
+
 void HostGround::Impl::idleExit() {
     ProcEnv pe(*this);
     Requests rq(*this);
     DriverEnv de(*this, pe, rq);
-    if (landIdle()) {
+    if (state == State::JumpDodgeLand) {
+        DodgeLandDriverEnv dd(*this, de, rq);
+        DodgeLandProcEnv dp(*this, pe);
+        st::JumpDodgeLandDriverOnExit(dd);
+        st::JumpDodgeLandProcOnExit(dodgeP, dp);
+    } else if (landIdle()) {
         LandDriverEnv ld(*this, de, rq);
         LandProcEnv lp(*this, pe);
         if (state == State::MeleeLandIdle) {
@@ -1131,6 +1323,13 @@ void HostGround::Impl::idleUpdate() {
         // Its processor batch 0x13570e0 sets the graph rate only; its first driver batch 0x1357800 builds no message.
         pe.SetGraphRate(st::AimModeIdleProcRate(kGameTimeScale, kStateTimeScale));
         st::IdleDriverPhaseB(d, p, f->dt, de);
+        return;
+    }
+    if (state == State::JumpDodgeLand) {
+        st::IdleProcUpdate(p, f->dt, pe);  // its processor batch is Idle's
+        DodgeLandFrameEnv df(*this, de);
+        st::JumpDodgeLandPhaseA(dodgeD, f->dt, kTmMinTime, df);
+        df.IdlePhaseB(f->dt);
         return;
     }
     if (landIdle()) {
@@ -1210,6 +1409,10 @@ bool HostGround::Impl::enterNext() {
         rollEnter(*roll);
         return true;
     }
+    if (const auto* dodgeLand = std::get_if<st::JumpDodgeLandRequest>(&n)) {
+        dodgeLandEnter(*dodgeLand);
+        return true;
+    }
     Requests rq(*this);
     RunExits rx(*this, rq);
     const RunFrame rf = runFrame();
@@ -1269,6 +1472,7 @@ void HostGround::request(const st::JumpLandData& data) { m_->next = data; }
 void HostGround::request(const st::AnimMotionData& data) { m_->next = data; }
 void HostGround::request(const st::MeleeLandData& data) { m_->next = data; }
 void HostGround::request(const st::MeleeLandIdleData& data) { m_->next = data; }
+void HostGround::request(const st::JumpDodgeLandRequest& data) { m_->next = data; }
 
 void HostGround::enterRequested(const GroundFrame& f, GroundHost& h) {
     Impl& m = *m_;
@@ -1296,12 +1500,16 @@ bool HostGround::frame(const GroundFrame& f, GroundHost& h) {
         case State::IdleChargeJump:
         case State::JumpLandIdle:
         case State::MeleeLandIdle:
+        case State::JumpDodgeLand:
         case State::AimModeIdle: {
             Impl::ProcEnv pe(m);
             Impl::Requests rq(m);
             Impl::DriverEnv de(m, pe, rq);
             bool leave;
-            if (m.state == State::MeleeLandIdle) {
+            if (m.state == State::JumpDodgeLand) {
+                Impl::DodgeLandDriverEnv dd(m, de, rq);
+                leave = st::JumpDodgeLandDriverCheck(m.dodgeD, dd);  // vf12 0x12e1750
+            } else if (m.state == State::MeleeLandIdle) {
                 Impl::MeleeDriverEnv md(m, de, rq);
                 leave = st::MeleeLandIdleCheckTransitions(m.meleeD, kMeleeLandIdleGlobals, md);
             } else if (m.state == State::JumpLandIdle) {

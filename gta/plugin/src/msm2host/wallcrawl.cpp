@@ -2156,7 +2156,7 @@ struct GraspW final : wc::GraspHunterCalls, wc::GraspBatchCalls, wc::GraspCheckC
     bool Tm260() override { return false; }
     bool CrawlEnter() override { return wc::HunterCrawlEnter(0xad8ebbfe, 0.24f, *this); }
     bool Tm2c8(const Vec3&) override { return false; }
-    bool Tm158(const Vec3&, float) override { return false; }
+    bool Tm158(const Vec3& n, float t) override { return m.hostExit(m.h->jumpDodge(n, t)); }
     bool HasButtons() override { return true; }
     bool Pressed(uint32_t hash) override { return m.pressed(hash, 0.2f); }
     void Consume(uint32_t hash) override { m.consume(hash); }
@@ -2550,6 +2550,20 @@ struct HostWallCrawl::Impl : Core {
         return wc::TransitionSwingWallGrasp(in, vel, normal, graspTrans);
     }
 
+    bool dodgeGrasp(const WallCrawlFrame& fr, WallCrawlHost& host, float maxAngle) {
+        if (st != State::None) unreachable("the wall grasp while crawling");
+        hm.actor = fr.hero;
+        begin(fr, host);
+        const msm2::state::TransitionManager& m = tm();
+        const msm2::mover::MoverStandard& v = mv();
+        // As airGrasp's contact (STAND-IN: vehicles are not grasped); [cache+0x1c0] null.
+        const wc::GraspContact k{v.f1a8 != 0 && v.contactEntity == 0, v.contactEntity, v.contact160, v.contact16c,
+                                 v.contactFlags, v.move, v.moveTime};
+        const wc::GraspInput in{uint32_t(m.f7c0), m.f7d4, tmGet<Vec3>(m, 0x760), m.f802, tmGet<float>(m, 0x714),
+                                false, k};
+        return wc::TransitionDodgeWallGrasp(in, maxAngle, graspTrans);
+    }
+
     bool requestFromWallRun(const WallCrawlFrame& fr, WallCrawlHost& host, const Vec3& point, const Vec3& normal,
                             uint32_t entity, const Vec3& dir) {
         if (st != State::None) unreachable("the wall run entry while crawling");
@@ -2646,6 +2660,9 @@ bool HostWallCrawl::airGrasp(const WallCrawlFrame& f, WallCrawlHost& h, float a,
 }
 bool HostWallCrawl::swingGrasp(const WallCrawlFrame& f, WallCrawlHost& h, const Vec3& vel, const Vec3& normal) {
     return m_->swingGrasp(f, h, vel, normal);
+}
+bool HostWallCrawl::dodgeGrasp(const WallCrawlFrame& f, WallCrawlHost& h, float maxAngle) {
+    return m_->dodgeGrasp(f, h, maxAngle);
 }
 bool HostWallCrawl::requestFromWallRun(const WallCrawlFrame& f, WallCrawlHost& h, const Vec3& point, const Vec3& normal,
                                        uint32_t entity, const Vec3& dir) {

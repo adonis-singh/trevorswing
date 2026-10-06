@@ -367,7 +367,7 @@ struct HostWings::Impl::CheckEnv final : ab::WingsCheckEnv {
     bool WebLineFire() override { return false; }
     bool SwingCorner(uint32_t) override { return false; }
     bool AirTrick(float) override { return false; }
-    bool Jump() override { return false; }
+    bool Jump() override { return o.host->jump(); }
     bool Drag() override { return false; }
     bool LedgeGrab() override { return false; }
     bool WallRun(uint32_t, float) override { return false; }

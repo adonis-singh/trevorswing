@@ -62,6 +62,13 @@ public:
     // CommitHistory 0xf4a070: call when a swing starts from the attach point.
     void commit();
     const msm2::attach::Hunter& state() const { return *h_; }
+    // 0xf4a6a0: the velocity override +0xfa78 = v, +0xfa84 = 0 (the traversal dodge's motion each frame).
+    void velocityOverride(const msm2::Vec3& v) {
+        h_->velOverride = v;
+        h_->velOverrideOn = 0;
+    }
+    // 0xf41820: +0xfa84 = 1 (the traversal dodge's OnExit): the next input state takes the override once.
+    void velocityOverrideOn() { h_->velOverrideOn = 1; }
 
 private:
     std::unique_ptr<msm2::attach::Hunter> h_;

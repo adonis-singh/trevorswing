@@ -28,17 +28,15 @@ enum : uint32_t {
     kStateMeleeAir = 0xb23ada0,
     kStateAirDive = 0xb2427f0,
     kStateTraversalDodge = 0xb2547a0,
+    kStateAirDodge = 0xb2429f0,
+    kStateJumpDodge = 0xb2464b0,
+    kStateDodgeToWall = 0xb244c70,
+    kStateJumpDodgeLand = 0xb2465b0,
     kStateOther = 1,  // the host's states outside the air driver (swing, zip, glide, ground), none Jump-derived
 };
 
 class HostFallProc {
 public:
-    // Borrowed native Actor/component services and mutable 0xb245df8/0x993a5ec/sound-id globals.
-    // Only the bound Dodge processor uses these; existing Jump/Fall callers retain their environment.
-    struct JumpServices {
-        msm2::state::FallProcEnv& calls;
-        msm2::state::FallGlobals& globals;
-    };
     // animVars: [[0x9e9ba70]+0x20]+0x88, 64 entries.
     HostFallProc(msm2::animgraph::Graph& graph, HostPredict& predict, const uint32_t* animVars)
         : graph_(graph), predict_(predict), animVars_(animVars) {}
@@ -46,19 +44,20 @@ public:
     // The state machine's vf10 then OnEnter, on the processor image that persists across Fall entries.
     void enter(msm2::state::FallProc& p, const msm2::state::FallData& d, const AirFrame& f,
                const msm2::state::TransitionManager& tm);
-    // HeroStateJump_OnEnter for the Jump states, on the processor image of the state's snapshot.
+    // HeroStateJump_OnEnter for the Jump states, on the processor image of the state's snapshot. vf37: the class's
+    // DodgeStart (HeroStateJump 0x12de090 unless given).
     void jumpEnter(msm2::state::FallProc& p, const msm2::state::FallData& d, const AirFrame& f,
                    const msm2::state::TransitionManager& tm, const msm2::state::JumpClass& c,
-                   std::function<void()> vf37 = {}, JumpServices* services = nullptr);
-    // Full native Jump exit for the bound Dodge processor, before its derived modifier/component tail.
-    void jumpExit(msm2::state::FallProc& p, uint32_t next, const msm2::state::FallData* nextData,
-                  const AirFrame& f, const msm2::state::TransitionManager& tm, JumpServices& services);
+                   std::function<void()> vf37 = {});
+    // HeroStateJump_OnExit 0x12dc930 for the Jump states. vf38: the class's DodgeEnd (HeroStateJump 0x12de0f0 unless
+    // given; the port's JumpOnExit applies 0x12de0f0's test for HeroStateDodgeToWall itself).
+    void jumpExit(msm2::state::FallProc& p, uint32_t next, const msm2::state::FallData* nextData, const AirFrame& f,
+                  const msm2::state::TransitionManager& tm, std::function<void()> vf38 = {});
     // One Fall frame after the driver's Motion: batch A (dt = frame dt x +0x18), then batch B.
     void update(msm2::state::FallProc& p, const AirFrame& f, const msm2::state::TransitionManager& tm);
     // A Jump state's air lean: batch A 0x12df410's vf31 0x12dd330 (every Jump-derived processor's but
     // HeroStateMeleeAir's; their vf44 is 0x12de770, false), dt = frame dt x +0x18.
-    void jumpLean(msm2::state::FallProc& p, const AirFrame& f, const msm2::state::TransitionManager& tm,
-                  JumpServices* services = nullptr);
+    void jumpLean(msm2::state::FallProc& p, const AirFrame& f, const msm2::state::TransitionManager& tm);
     // next: a ClassInfo above; nextData: the next Fall's transition data (read only when next is Fall).
     void exit(msm2::state::FallProc& p, uint32_t next, const msm2::state::FallData* nextData, const AirFrame& f,
               const msm2::state::TransitionManager& tm);

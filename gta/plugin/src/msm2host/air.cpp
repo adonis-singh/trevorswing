@@ -12,6 +12,10 @@
 #include "answers.h"
 #include "camera.h"
 #include "coords.h"
+#include "graph_facing.h"
+#include "hunter.h"
+#include "msm2/anim_facing.h"
+#include "msm2/mover.h"
 #include "msm2/airdive_motion.h"
 #include "msm2/animgraph.h"
 #include "msm2/camera_target.h"
@@ -39,158 +43,20 @@ const msm2::state::AirGlobals kCheckGlobals{0.12f, 2.2f, 0.2f, {{}, {}, -DBL_MAX
 
 [[noreturn]] void unhosted(const char* what) { throw std::runtime_error(std::string("air: not hosted: ") + what); }
 
-//1105420 must own the input/eligibility route; only its vf33 dispatch enters TraversalDodge.
-class DodgeTransitionHost final : public DodgeTransitionCalls {
-public:
-    DodgeTransitionHost(AirDodgeBinding& b, std::optional<DodgeRequest>& request) : b_(b), request_(request) {}
-    Vec3 DodgeDirection(const Vec3& d) override { return DodgeManagerDirection(b_.manager, d, b_.managerEnv); }
-    float JumpGravity() override { return b_.transitionEnv.JumpGravity(); }
-    void TrackerSpeedLimit() override { b_.transitionEnv.TrackerSpeedLimit(); }
-    uint64_t HeroHandle() override { return b_.transitionEnv.HeroHandle(); }
-    const DodgeTuning& Tuning() override { return b_.tuning; }
-    bool Request(const DodgeRequest& r) override {
-        if (!b_.transitionEnv.Request(r)) return false;
-        request_ = r;
-        return true;
-    }
-    bool InputHeld() override { return b_.transitionEnv.InputHeld(); }
-    void Consume() override { b_.transitionEnv.Consume(); }
-private:
-    AirDodgeBinding& b_;
-    std::optional<DodgeRequest>& request_;
-};
-
-class DodgeJumpHost final : public TransitionJumpEnv {
-public:
-    DodgeJumpHost(AirDodgeBinding& b, msm2::zip::WebZipManager& zip, std::optional<DodgeRequest>& request,
-                  const TransitionManager& tm)
-        : b_(b), zip_(zip), request_(request), tm_(tm) {}
-    JumpMotionConfig MotionConfig(uint32_t t) override { return b_.jumpEnv.MotionConfig(t); }
-    float StickInput() override { return b_.jumpEnv.StickInput(); }
-    uint32_t TraversalAnim(uint32_t o) override { return b_.jumpEnv.TraversalAnim(o); }
-    bool OverrideAnim(uint32_t* a) override { return b_.jumpEnv.OverrideAnim(a); }
-    float HeroGravity() override { return b_.jumpEnv.HeroGravity(); }
-    int32_t DodgeType(uint8_t k, const SwingJumpData* d, float s, bool bit) override {
-        return b_.jumpEnv.DodgeType(k, d, s, bit);
-    }
-    bool TrackerTarget() override { return b_.jumpEnv.TrackerTarget(); }
-    int32_t TrackerMode() override { return b_.jumpEnv.TrackerMode(); }
-    bool RequestTrackerJump(const TrackerJumpRequest&) override { unhosted("SplineDodge processor"); }
-    bool PressedAlt(uint32_t b, float w) override { return b_.jumpEnv.PressedAlt(b, w); }
-    bool Held(uint32_t b) override { return b_.jumpEnv.Held(b); }
-    bool ActionDown(uint32_t a) override { return b_.jumpEnv.ActionDown(a); }
-    bool Pressed(uint32_t b, float w) override { return b_.jumpEnv.Pressed(b, w); }
-    bool InputQueued() override { return b_.jumpEnv.InputQueued(); }
-    const DodgeEntry& Entry(int32_t t) override { entryType_ = t; return b_.config.entry(t); }
-    Vec3 DirectionHint() override { return DodgeManagerDirectionHint(b_.manager); }
-    uint64_t VolumeHandle() override { return b_.jumpEnv.VolumeHandle(); }
-    const void* Resolve(uint64_t h) override { return b_.jumpEnv.Resolve(h); }
-    Vec3 EntityPos(const void* e) override { return b_.jumpEnv.EntityPos(e); }
-    int32_t TargetKind(const void* e, const Vec3& d) override { return b_.jumpEnv.TargetKind(e, d); }
-    Vec3 DodgeDirection(const Vec3& d) override { return DodgeManagerDirection(b_.manager, d, b_.managerEnv); }
-    uint32_t EntryClass(const DodgeEntry&) override { return DodgeConfig::entryClass(entryType_); }
-    bool LedgeTangent(Vec3& t) override { return b_.jumpEnv.LedgeTangent(t); }
-    bool AssistMode() override { return b_.jumpEnv.AssistMode(); }
-    bool JumpOffTarget(uint32_t& f) override { return b_.jumpEnv.JumpOffTarget(f); }
-    Vec3 MoverVelocity() override { return b_.jumpEnv.MoverVelocity(); }
-    bool AirDodgeBlocked() override { return b_.jumpEnv.AirDodgeBlocked(); }
-    bool TraversalDodge(const void*) override {
-        DodgeTransitionHost calls(b_, request_);
-        return TransitionTraversalDodge(tm_, zip_, b_.typeId, calls);
-    }
-    uint64_t EntityHandle(const void* e) override { return b_.jumpEnv.EntityHandle(e); }
-    bool Request(uint32_t, const JumpDodgeRequest&) override { unhosted("JumpDodge/AirDodge processor"); }
-    bool InputHeld() override { return b_.jumpEnv.InputHeld(); }
-    void Consume() override { b_.jumpEnv.Consume(); }
-private:
-    AirDodgeBinding& b_;
-    msm2::zip::WebZipManager& zip_;
-    std::optional<DodgeRequest>& request_;
-    const TransitionManager& tm_;
-    int32_t entryType_ = 0;
-};
-
-// The base Jump lifecycle uses the host's owned records; terminal actor services retain their real provider.
-class DodgeProcEnterHost final : public DodgeProcCalls {
-public:
-    DodgeProcEnterHost(AirDodgeBinding& b, FallProc& proc, std::function<void()> enter,
-                       const Mat4& actor, msm2::animgraph::Graph& graph)
-        : b_(b), proc_(proc), enter_(std::move(enter)), actor_(actor), graph_(graph) {}
-    msm2::Mat3 ActorRows() override {
-        return {{{actor_.r[0].x, actor_.r[0].y, actor_.r[0].z},
-                {actor_.r[1].x, actor_.r[1].y, actor_.r[1].z},
-                {actor_.r[2].x, actor_.r[2].y, actor_.r[2].z}}};
-    }
-    void SetTag(uint32_t v, uint32_t t) override { graph_.SetTag(v, t); }
-    void JumpOnEnter() override { enter_(); }
-    uint64_t DodgeDataOf(uint8_t type) override {
-        //1086810 returns10862e0 only for actual HeroDodgeJump class; no replacement entry.
-        if (DodgeConfig::entryClass(type) != 0xc5043bf2) unhosted("TraversalDodge's HeroDodgeJump data");
-        return reinterpret_cast<uint64_t>(&b_.config.entry(type));
-    }
-    void MacroSet(uint32_t f) override { b_.actorEnter.MacroSet(f); }
-    void ProcFlags(uint32_t f) override { proc_.procFlags |= f; }  //119e120
-    uint32_t DamageModifier(float a, float b, float d) override { return b_.actorEnter.DamageModifier(a, b, d); }
-    uint32_t HandleId(const uint8_t* h) override { return b_.actorEnter.HandleId(h); }
-    bool EntityExists(uint32_t h) override { return b_.actorEnter.EntityExists(h); }
-    bool CollisionObject() override { return b_.actorEnter.CollisionObject(); }
-    void Ignore(uint32_t h) override { b_.actorEnter.Ignore(h); }
-    bool HasGraph() override { return b_.actorEnter.HasGraph(); }
-    void PinTag(uint32_t v) override {
-        //1387fce resolves layer0's actual instance before28daca0; a graph with no instance does not pin.
-        if (graph_.LayerInstance(0)) graph_.PinTag(v, true);
-    }
-    void Sound(uint32_t h) override { b_.actorEnter.Sound(h); }
-private:
-    AirDodgeBinding& b_;
-    FallProc& proc_;
-    std::function<void()> enter_;
-    const Mat4& actor_;
-    msm2::animgraph::Graph& graph_;
-};
-
-class DodgeProcExitHost final : public DodgeProcExitCalls {
-public:
-    DodgeProcExitHost(AirDodgeBinding& b, double now, std::function<void()> exit)
-        : b_(b), now_(now), exit_(std::move(exit)) {}
-    void JumpOnExit() override { exit_(); }
-    void Release(uint32_t h) override { b_.actorExit.Release(h); }
-    bool HasDodgeManager() override { return true; }  // mandatory borrowed component
-    void DodgeContinue() override { DodgeManagerContinue(b_.manager, now_, b_.managerEnv); }
-    bool HasMacro() override { return b_.actorExit.HasMacro(); }
-    void MacroClear(uint32_t f) override { b_.actorExit.MacroClear(f); }
-    bool CollisionObject() override { return b_.actorExit.CollisionObject(); }
-    bool EntityExists(uint32_t h) override { return b_.actorExit.EntityExists(h); }
-    void Unignore(uint32_t h) override { b_.actorExit.Unignore(h); }
-    bool HasRope() override { return b_.actorExit.HasRope(); }
-    void ExitChannel(uint32_t a, uint32_t b) override { b_.actorExit.ExitChannel(a, b); }
-    void Sound(uint32_t h) override { b_.actorExit.Sound(h); }
-private:
-    AirDodgeBinding& b_;
-    double now_;
-    std::function<void()> exit_;
-};
-
-class DodgeStartHost final : public DodgeStartCalls {
-public:
-    DodgeStartHost(AirDodgeBinding& b, double now) : b_(b), now_(now) {}
-    uint32_t DodgeManagerActive() override {
-        uint32_t active; std::memcpy(&active, b_.manager.b + 0x1d30, 4); return active;
-    }
-    void DodgeStart(uint32_t type, const Vec3& dir) override {
-        DodgeManagerStart(b_.manager, now_, type, 0, &dir, true, b_.startEnv);
-    }
-private:
-    AirDodgeBinding& b_;
-    double now_;
-};
-
 constexpr float kDiveMinHeight = 16.0f;  // .data 0x99c1880
 
 // Processor vf24, the landing rate floor: HeroStateJump 0x12dcd80, HeroStateJumpDismount 0x12e00c0 (0.1),
 // HeroStateJumpOverLedge 0x12f3160 (0.25).
 float LandMinRate(const FallProc& p, bool dismount, bool overLedge) {
     return dismount ? 0.1f : overLedge ? 0.25f : JumpProcessorRate(p);
+}
+
+// The processor's vf28, the time to land: HeroStateJumpDodge's 0x12e0c50 (mover +0x6e0 the height), else HeroStateJump's.
+float ProcVf28(bool jumpDodge, const uint8_t* proc, const uint8_t* mover) {
+    if (!jumpDodge) return JumpVf28(*reinterpret_cast<const FallProc*>(proc));
+    float h;
+    std::memcpy(&h, mover + 0x6e0, 4);
+    return JumpDodgeProcVf28(*reinterpret_cast<const JumpDodgeProc*>(proc), h);
 }
 
 // Capture the live host records before the native rate/exit translations consume them.
@@ -228,8 +94,10 @@ void putJumpProbe(answers::Kind kind, const JumpLocal& driver, const FallProc& p
 // HeroStateJump vf30 0x12dd030's calls: layer 0 and rate virtuals vf22-vf25/vf28.
 class JumpRateCalls final : public JumpRateEnv {
 public:
-    JumpRateCalls(msm2::animgraph::Graph& g, const FallProc& p, float timeInState, bool dismount, bool overLedge)
-        : g_(g), p_(p), timeInState_(timeInState), dismount_(dismount), overLedge_(overLedge) {
+    JumpRateCalls(msm2::animgraph::Graph& g, const FallProc& p, float timeInState, bool dismount, bool overLedge,
+                  bool jumpDodge, const uint8_t* mover)
+        : g_(g), p_(p), timeInState_(timeInState), dismount_(dismount), overLedge_(overLedge), jumpDodge_(jumpDodge),
+          mover_(mover) {
         const msm2::animgraph::Instance* in = g.Current(0);
         clock_ = {in != nullptr, in ? in->flags : 0, in ? in->phase : 0, in ? in->duration : 0, in ? in->rate : 0};
     }
@@ -238,11 +106,12 @@ public:
     float LayerDuration() override { return g_.LayerDuration(0); }
     float LayerRate() override { return clock_.present ? clock_.rate : 1.0f; }  // 0x28cc700: 1 without an instance
     float TimeInState() override { return timeInState_; }
-    float TimeToLand() override { return JumpVf28(p_); }
-    float LandMinRate() override { return msm2host::LandMinRate(p_, dismount_, overLedge_); }
-    float LandMaxRate() override { return 5.0f; }
-    float MinRate() override { return dismount_ ? 1.0f : 0.5f; }
-    float MaxRate() override { return 1.2f; }
+    float TimeToLand() override { return ProcVf28(jumpDodge_, reinterpret_cast<const uint8_t*>(&p_), mover_); }
+    // HeroStateJumpDodge's vf22..vf25 0.75, 2.0, 0.33, 2.0 (dodge.md).
+    float LandMinRate() override { return jumpDodge_ ? 0.33f : msm2host::LandMinRate(p_, dismount_, overLedge_); }
+    float LandMaxRate() override { return jumpDodge_ ? 2.0f : 5.0f; }
+    float MinRate() override { return jumpDodge_ ? 0.75f : dismount_ ? 1.0f : 0.5f; }
+    float MaxRate() override { return jumpDodge_ ? 2.0f : 1.2f; }
     void SetRate(float r) override { g_.SetRate(r, 0); }
 
 private:
@@ -250,7 +119,8 @@ private:
     const FallProc& p_;
     ClipClock clock_;
     float timeInState_;
-    bool dismount_, overLedge_;
+    bool dismount_, overLedge_, jumpDodge_;
+    const uint8_t* mover_;
 };
 
 // ---- the landing vf28: FallLanding 0x12d3d70 with its landed step 0x12d4b40, JumpLanding 0x12ea100
@@ -343,13 +213,14 @@ public:
     TransitionManager* tm = nullptr;
     HostAirTrick* trick = nullptr;
     float heroGravity = 0;
+    float stickMin = 0;
     bool trickRequested = false;
     bool meleeRequested = false;
     bool inTrick = false;
     bool fall = false;
     bool dismount = false;  // HeroStateJumpDismountLocal's vf38 and vf64
     bool overLedge = false;
-    bool dodging = false;
+    AirDriver::Dodge dodge = AirDriver::Dodge::None;
     const FrameClock* clk = nullptr;
     const AirTuning::Dive* dive = nullptr;
     std::optional<msm2::abilities::AirDiveRequest> diveRequest;
@@ -357,7 +228,7 @@ public:
     // The requested swing starts after the current state's OnExit (the fall's clears mover +0x77c 0xa0, which
     // SwingProcOnEnter sets).
     std::optional<SwingStartData> swing;
-    std::optional<DodgeRequest> dodgeRequest;
+    std::optional<DodgeStateRequest> dodgeRequest;
 
     // ---- AirExitEnv
     void StickDirection(Vec3* dir, float* mag, float) override {
@@ -381,20 +252,70 @@ public:
     bool FallGate() override { return false; }
     void LandedEvent() override {}
     void FallDistanceStat(float) override {}
-    bool Vf25() override { return false; }
+    // HeroStateAirDodgeLocal vf25 0x12bfa90, HeroStateJumpDodgeLocal vf25 0x12e3410; JumpLocal's is false.
+    bool Vf25() override {
+        if (dodge == AirDriver::Dodge::Air) {
+            struct Calls final : AirDodgeEarlyCalls {
+                CheckEnv& o;
+                explicit Calls(CheckEnv& e) : o(e) {}
+                float TimeInState() override { return o.TimeInState(); }
+                float AnimDuration() override { return const_cast<msm2::animgraph::Graph&>(o.graph_).LayerDuration(0); }
+                float AnimTime() override { return const_cast<msm2::animgraph::Graph&>(o.graph_).LayerTime(0); }
+            } c(*this);
+            return AirDodgeVf25(airTail(), reinterpret_cast<const JumpLocal&>(d_).f270, c);
+        }
+        if (dodge == AirDriver::Dodge::Jump) {
+            JumpDodgeTimes c(*this);
+            return JumpDodgeVf25(jumpTail(), c);
+        }
+        return false;
+    }
     bool Vf26() override {
-        if (dodging) {
-            DodgeExitHost calls(*this);
-            return DodgeVf26(calls);
+        switch (dodge) {
+            case AirDriver::Dodge::Traversal: {
+                DodgeExitHost calls(*this);
+                return DodgeVf26(calls);
+            }
+            case AirDriver::Dodge::Air: return AirDodgeVf26(hero50(), [&] { return jumpLanding(); });
+            case AirDriver::Dodge::Jump: return JumpDodgeVf26(jumpTail(), hero50(), [&] { return jumpLanding(); });
+            case AirDriver::Dodge::None: break;
         }
         return jumpLanding();
     }
+    AirDodgeTail& airTail() { return *reinterpret_cast<AirDodgeTail*>(reinterpret_cast<uint8_t*>(&d_) + 0x3a0); }
+    JumpDodgeTail& jumpTail() { return *reinterpret_cast<JumpDodgeTail*>(reinterpret_cast<uint8_t*>(&d_) + 0x3a0); }
+    // Graph +0xa0 / +0xa8 bit 0 as ExitEnv answers them.
+    HeroObj50 hero50() {
+        ExitEnv env(*this);
+        return env.Hero50();
+    }
+    // HeroStateJumpDodgeLocal vf25 / vf64 / vf67's reads.
+    class JumpDodgeTimes final : public JumpDodgeTimeCalls {
+    public:
+        explicit JumpDodgeTimes(CheckEnv& o) : o_(o) {}
+        bool Cache178Busy() override { return false; }  // 0x10b7f30([cache+0x178]): the combat hit window, idle
+        float TimeInState() override { return o_.TimeInState(); }
+        bool TypeTimed() override { return typeTimed(o_.d_.type); }
+        // 0xf3c940: the jump-off-target dodge types 0x2d..0x30.
+        static bool typeTimed(uint32_t t) { return t >= 0x2d && t <= 0x30; }
+
+    private:
+        CheckEnv& o_;
+    };
     bool jumpLanding() {
         const auto& mover = *reinterpret_cast<const msm2::mover::MoverStandard*>(f_.mover);
         return JumpVf26(d_, Entity(), reinterpret_cast<const FallProc&>(proc_).flags474,
                         mover.surfaceNormal.y, mover.contactTime);
     }
     bool Vf27() override {
+        if (dodge == AirDriver::Dodge::Air) {
+            const auto& mover = *reinterpret_cast<const msm2::mover::MoverStandard*>(f_.mover);
+            return AirDodgeVf27(airTail(), mover.contactTime, hero50());
+        }
+        if (dodge == AirDriver::Dodge::Jump) return JumpDodgeVf27(hero50(), [&] { return jumpVf27(); });
+        return jumpVf27();
+    }
+    bool jumpVf27() {
         ExitEnv env(*this);
         putJumpProbe(answers::Kind::JumpExit, d_, reinterpret_cast<const FallProc&>(proc_), f_,
                      graph_, &env.Hero50());
@@ -405,9 +326,13 @@ public:
         return true;
     }
     bool Vf29() override {
-        if (dodging) {
+        if (dodge == AirDriver::Dodge::Traversal) {
             DodgeExitHost calls(*this);
             return DodgeVf29(d_, calls);
+        }
+        if (dodge == AirDriver::Dodge::Air) {
+            FallEnv env(*this);
+            return AirDodgeVf29(d_, mover_, env);
         }
         return jumpFall();
     }
@@ -427,7 +352,9 @@ public:
         }
         float height;
         std::memcpy(&height, f_.mover + 0x6e0, 4);
-        if (!trick->slot(*tm, d_.type, d_.gravity, JumpVf28(reinterpret_cast<const FallProc&>(proc_)), TimeInState(),
+        if (!trick->slot(*tm, d_.type, d_.gravity,
+                         ProcVf28(dodge == AirDriver::Dodge::Jump, reinterpret_cast<const uint8_t*>(&proc_), f_.mover),
+                         TimeInState(),
                          height, fa0, heroGravity))
             return false;
         trickRequested = true;
@@ -435,6 +362,18 @@ public:
     }
     // HeroStateJumpLocal vf33 0x12ea880 (the fall drivers' too).
     bool Vf33() override {
+        if (dodge == AirDriver::Dodge::Air) {
+            struct Calls final : AirDodgeVf33Calls {
+                CheckEnv& o;
+                explicit Calls(CheckEnv& e) : o(e) {}
+                float TimeInState() override { return o.TimeInState(); }
+                float AnimTime() override { return const_cast<msm2::animgraph::Graph&>(o.graph_).LayerTime(0); }
+                bool CacheB8Vf678() override { return o.dodgeGrasp(); }
+            } c(*this);
+            return AirDodgeVf33(airTail(), c);
+        }
+        if (dodge == AirDriver::Dodge::Jump)
+            return JumpDodgeVf33(reinterpret_cast<const uint8_t*>(&d_)[0x36a], [&] { return dodgeGrasp(); });
         float a;
         if (!msm2::wallcrawl::JumpGraspArg(d_.type, reinterpret_cast<const uint8_t*>(&d_)[0x36a] != 0, TimeInState(), &a))
             return false;
@@ -445,6 +384,16 @@ public:
             case AirHooks::GraspResult::LedgeGrab: result = AirDriver::Result::LedgeGrab; return true;
         }
         throw std::logic_error("wall grasp result");
+    }
+    // HTM +0x678 0x112cac0, the dodges' wall grasp.
+    bool dodgeGrasp() {
+        switch (h_.dodgeWallGrasp()) {
+            case AirHooks::GraspResult::None: return false;
+            case AirHooks::GraspResult::Grasp: result = AirDriver::Result::WallCrawl; return true;
+            case AirHooks::GraspResult::WallRun: result = AirDriver::Result::WallRun; return true;
+            case AirHooks::GraspResult::LedgeGrab: break;
+        }
+        throw std::logic_error("dodge wall grasp result");
     }
     // HeroStateJumpLocal vf34 0x12ea910.
     bool Vf34() override {
@@ -475,10 +424,21 @@ public:
         throw std::logic_error("web zip result");
     }
     uint32_t Vf38() override { return dismount ? HostDismount::kVf38 : 4; }
-    bool Vf64() override { return !dismount || HostDismount::vf64(TimeInState(), JumpVf28(reinterpret_cast<const FallProc&>(proc_))); }
+    bool Vf64() override {
+        if (dodge == AirDriver::Dodge::Jump) {
+            JumpDodgeTimes c(*this);
+            return JumpDodgeVf64(c);
+        }
+        return !dismount || HostDismount::vf64(TimeInState(), JumpVf28(reinterpret_cast<const FallProc&>(proc_)));
+    }
     bool Vf66() override { return true; }
-    bool Vf67() override { return true; }
-    bool Vf68() override { return true; }
+    // HeroStateJumpDodgeLocal vf67 0x12e3780 / vf68 0x12e37e0 with .data 0x99e7ab4 (0.4).
+    bool Vf67() override { return dodge != AirDriver::Dodge::Jump || jumpDodgeVf67(); }
+    bool Vf68() override { return dodge != AirDriver::Dodge::Jump || jumpDodgeVf67(); }
+    bool jumpDodgeVf67() {
+        JumpDodgeTimes c(*this);
+        return JumpDodgeVf67(0.4f, c);
+    }
     bool Pickup() override { return false; }
     bool Idle() override { return false; }
     bool Tm308(const Vec3& fwd, bool apex) override {
@@ -494,18 +454,11 @@ public:
     }
     bool Jump(const SwingJumpData& data) override { return jump(0.2f, 0, data); }
     // TM +0xe0 TransitionJump(window, null, 0, flags, &data, null, -1, -1).
+    // The air driver's states are all HeroStateJumpBase children.
     bool jump(float window, uint32_t flags, const SwingJumpData& data) {
-        // Without the dodge states (no Dodge actor/component binding on this host) the dodge button does nothing in
-        // the air: TransitionJump declines, as it does in MSM2 while the button is up.
-        if (!f_.dodge) return false;
-        f_.dodge->validate();
-        if (!f_.zipManager) unhosted("Dodge WebZipManager");
-        TransitionJumpWorld world = f_.dodge->world(f_);
-        //1105420 reads the actual live manager's predicates, not a copied/synthetic eligibility answer.
-        world.managerFlags = f_.dodge->manager.b[0x1d96];
-        std::memcpy(&world.managerF1cf4, f_.dodge->manager.b + 0x1cf4, 4);
-        DodgeJumpHost calls(*f_.dodge, *f_.zipManager, dodgeRequest, *tm);
-        return TransitionJump(*tm, window, nullptr, 0, flags, &data, nullptr, -1.0f, -1, world, calls);
+        const HostDodge::Frame df = dodgeFrame(f_, *tm, true, false, heroGravity, stickMin);
+        dodgeRequest = f_.dodge->transitionJump(df, window, nullptr, 0, flags, &data, -1.0f, -1);
+        return dodgeRequest.has_value();
     }
     bool Tm6d0() override {
         if (!h_.perch(false)) return false;
@@ -603,8 +556,12 @@ private:
     class DodgeExitHost final : public DodgeExitCalls {
     public:
         explicit DodgeExitHost(CheckEnv& o) : o_(o) {}
-        bool AnimDone() override { return o_.f_.dodge->animDone(); }
-        float JumpGravity() override { return o_.f_.dodge->transitionEnv.JumpGravity(); }
+        // 0x3673dc0(this, 0): layer 0's clip ended, or no layer-0 request.
+        bool AnimDone() override {
+            const HeroObj50 h = o_.hero50();
+            return !(h.fa0 & 1) || (h.fa8 & 1);
+        }
+        float JumpGravity() override { return o_.heroGravity; }  // 0xf2fcf0
         bool JumpVf26() override { return o_.jumpLanding(); }
         bool JumpVf29() override { return o_.jumpFall(); }
     private:
@@ -659,7 +616,7 @@ private:
         explicit FallEnv(CheckEnv& o) : o_(o) {}
         Vec3 Velocity() override {
             const Vec3 velocity = MoverVelocity(*reinterpret_cast<const MoverStandard*>(o_.f_.mover), true);
-            if (!o_.dodging) return velocity;
+            if (o_.dodge != AirDriver::Dodge::Traversal) return velocity;  // vf50 0x1388550
             const auto& tail = *reinterpret_cast<const DodgeTail*>(reinterpret_cast<const uint8_t*>(&o_.d_) + 0x3a0);
             return DodgeVf50(velocity, tail);
         }
@@ -803,7 +760,9 @@ constexpr uint32_t kClassFallLocal = 0xb244fa0, kClassAirTrick2Local = 0xb243000
                    kClassWallRunMoveLocal = 0xb25eed0, kClassWallCrawlEnterLocal = 0xb25a4e0,
                    kClassPerchEnterLocal = 0xb24d280, kClassMeleeTweakSyncLocal = 0xb23c4d0,
                    kClassSprintMountLocal = 0xb24a2e0, kClassScaledAnimToLedgeLocal = 0xb2390e0,
-                   kClassLedgeCrestLocal = 0xb2384e0, kClassTraversalDodgeLocal = 0xb2548a0;
+                   kClassLedgeCrestLocal = 0xb2384e0, kClassTraversalDodgeLocal = 0xb2548a0,
+                   kClassAirDodgeLocal = 0xb242af0, kClassJumpDodgeLocal = 0xb2467b0,
+                   kClassJumpDodgeLandLocal = 0xb2466b0, kClassDodgeToWallLocal = 0xb244d70;
 
 // IsA HeroStateJumpLocal 0xb247140 among those states: its C++ children in data/re/rtti.tsv (AirDive, LedgeCrest,
 // JumpLand and the rest are not). The testset's recorded 0x29ba530 calls agree for Fall and JumpLand.
@@ -816,14 +775,16 @@ bool JumpChild(uint32_t cls) {
         case kClassJumpDismountLocal:
         case kClassJumpOverLedgeLocal:
         case kClassSwingJumpLocal:
-        case kClassTraversalDodgeLocal: return true;
+        case kClassTraversalDodgeLocal:
+        case kClassAirDodgeLocal:
+        case kClassJumpDodgeLocal: return true;
         default: return false;
     }
 }
 
 // The Jump/Fall driver OnExit's objects outside the tracker and TM: the host has none of the components it finds
 // (move input lock, trick rewards, stuck-fall tracker, moving surface rider, wingsuit manager, camera shaker)
-// nor live handles. The optional native Dodge binding supplies that component when it exists.
+// nor live handles.
 class DriverExitEnv final : public AirOnExitEnv {
 public:
     DriverExitEnv(uint32_t next, const AirFrame& f) : next_(next), f_(f) {}
@@ -845,15 +806,8 @@ public:
     // STAND-IN as FrameEnv::CameraPitchLimits: the host camera takes no pitch limits from the Fall.
     void CameraPitchLimits(const uint8_t[0x38]) override {}
     bool AbilityLocked(uint32_t id) override { return msm2::abilitylock::Locked(*f_.lock, id, f_.now); }
-    uint32_t Dodge1d30() override {
-        uint32_t active = 0;
-        if (f_.dodge) std::memcpy(&active, f_.dodge->manager.b + 0x1d30, 4);
-        return active;
-    }
-    void DodgeContinue() override {
-        if (!f_.dodge) unhosted("Dodge manager");
-        DodgeManagerContinue(f_.dodge->manager, f_.now, f_.dodge->managerEnv);
-    }
+    uint32_t Dodge1d30() override { return f_.dodge->active(); }
+    void DodgeContinue() override { f_.dodge->cont(f_.now); }
     void LandingEvent(uint32_t, const Mat4&) override { unhosted("driver OnExit: moving surface landing event"); }
     SwingDiveExitConfig DiveExitConfig() override {
         const auto g = [&](uint32_t off) {
@@ -962,6 +916,9 @@ public:
     // Set in HeroStateJumpOverLedgeLocal and HeroStateWallRunTopCrestLocal (their vf56 / vf57 overrides).
     msm2::state::AirCrestCalls* crest = nullptr;
     TraversalDodgeCalls* dodge = nullptr;
+    // Set in HeroStateAirDodgeLocal and HeroStateJumpDodgeLocal: their vf39 and vf41 overrides.
+    AirDodgeMotionCalls* airDodge = nullptr;
+    JumpDodgeMotionCalls* jumpDodge = nullptr;
     // Set in HeroStateMeleeAirLocal: its vf39 0x1244e60 and vf41 overrides.
     msm2::state::MeleeAirMotionCalls* melee = nullptr;
     msm2::state::MeleeAirVf39Calls* meleeVf39 = nullptr;
@@ -1022,6 +979,25 @@ public:
     }
     const uint8_t* WingEvent() override { return event_; }
     void Vf39(msm2::state::AirDriver& d) override {
+        uint8_t* b = reinterpret_cast<uint8_t*>(&d);
+        if (airDodge || jumpDodge) {
+            struct Calls final : AirDodgeVf39Calls, JumpDodgeVf39Calls {
+                FrameEnv& o;
+                msm2::state::AirDriver& d;
+                Calls(FrameEnv& e, msm2::state::AirDriver& dr) : o(e), d(dr) {}
+                void LoadEntityConfig() override { msm2::state::JumpLocalLoadEntityConfig(d, o); }
+                float ActorValue(uint32_t hash) override {  // 0x3256ed0: layer 0's first event of the type, -1 without
+                    const auto* c = o.g_.Current(0);
+                    if (!c) return -1.0f;
+                    const auto e = o.g_.FirstEvent(*c, hash);
+                    return e ? e->time : -1.0f;
+                }
+            } c(*this, d);
+            if (airDodge)
+                return AirDodgeVf39(*reinterpret_cast<AirDodgeTail*>(b + 0x3a0), b[0x360],
+                                    *reinterpret_cast<float*>(b + 0x278), c);
+            return JumpDodgeVf39(*reinterpret_cast<JumpDodgeTail*>(b + 0x3a0), b[0x360], c);
+        }
         if (!meleeVf39) return JumpMotionEnv::Vf39(d);
         msm2::state::MeleeAirVf39(*reinterpret_cast<AirMotionDriver*>(&d),
                                   *reinterpret_cast<msm2::state::MeleeAirTail*>(reinterpret_cast<uint8_t*>(&d) + 0x3a0),
@@ -1031,6 +1007,8 @@ public:
         auto& d = *reinterpret_cast<AirMotionDriver*>(&d_);
         if (melee) AirMotionMeleeAir(d, dt, f_.xf, ag_, air_, *melee);
         else if (dodge) AirMotionDodge(d, dt, f_.xf, ag_, air_, *dodge);
+        else if (airDodge) AirMotionAirDodge(d, dt, f_.xf, ag_, air_, *airDodge);
+        else if (jumpDodge) AirMotionJumpDodge(d, dt, f_.xf, ag_, air_, *jumpDodge);
         else if (crest) AirMotionOverLedge(d, dt, f_.xf, ag_, air_, *crest);
         else AirMotion(d, fall_, dt, f_.xf, ag_, air_);
     }
@@ -1069,15 +1047,8 @@ public:
     void Motion(float dt) override { JumpLocalMotion(d_, dt, tm_, frameValue(), ag_.airTime, *this); }
     int TrackerMode() override { return msm2::tracker::JumpState(*f_.tracker); }
     bool AbilityLocked(uint32_t id) override { return msm2::abilitylock::Locked(*f_.lock, id, f_.now); }
-    uint32_t DodgeCount() override {
-        uint32_t active = 0;
-        if (f_.dodge) std::memcpy(&active, f_.dodge->manager.b + 0x1d30, 4);
-        return active;
-    }
-    void DodgeContinue() override {
-        if (!f_.dodge) unhosted("Dodge manager");
-        DodgeManagerContinue(f_.dodge->manager, f_.now, f_.dodge->managerEnv);
-    }
+    uint32_t DodgeCount() override { return f_.dodge->active(); }
+    void DodgeContinue() override { f_.dodge->cont(f_.now); }
     bool ButtonPressed(uint32_t id, float window) override { return f_.input->pressed(id, window); }
     void ButtonConsume(uint32_t id) override { f_.input->consume(id, 0.0f, 0, false); }
     float Axis(uint32_t, float) override { unhosted("air dodge axis"); }
@@ -1192,6 +1163,226 @@ FallRequest airDiveFallRequest(const msm2::abilities::AirDiveFall& x) {
     return r;
 }
 
+namespace {
+
+// ---- The dodge states' engine calls (HeroStateTraversalDodge, HeroStateAirDodge, HeroStateJumpDodge) on the host.
+// Their processors' components have no host counterpart and are answered empty, named here: the damage modifier /
+// invulnerability components 0xbdd8d0 (no MSM2 damage; handle 0, released as nothing), the collision ignore of the
+// request's entity (no MSM2 collision object), the WebFX fire event (visual), the sounds 0x2a3eea0 (no sound
+// component), the CVC collision scale and move data 0x351fc80 / 0x351fd90 / 0x35206b0 / 0x3520520 (no MSM2
+// characters), the TrackingSenseComponent 0x1013280 (AI), the rope channel 7 exit 0xab2650 (no dodge web line), the
+// HeroMacroState writes (Ported::macro() derives the macro from the state), the vertical offset component
+// [cache+0x228] (AirDodge's vf37 starts mode 6 and its OnExit stops it; no AirDodge function reads its offset; the
+// JumpDodge off a wall never starts it: request +0x9c is 0, so 0x1053150 answers false), the CeilingCushioner
+// 0xafa480 / 0xafa230 / 0xafa4a0 (STAND-IN: the JumpDodge's displacement is not cushioned under ceilings) and the
+// target lock, tracking, notification and camera group calls (no targets). [cache+0x1e8] 0xfb7150 / 0xfb6360,
+// [cache+0x208] 0xfc6630 / 0xfc5da0, [cache+0x138] +0x1000c, [cache+0x178], [cache+0x1a8] and the timescale request 9
+// are combat components the host does not have.
+[[noreturn]] void dodgeUnreached(const char* what) {
+    throw std::logic_error(std::string("dodge processor: ") + what + " is not reached on the host");
+}
+
+// What the three dodge processors share.
+struct DodgeProcCtx {
+    const AirFrame& f;
+    msm2::animgraph::Graph& g;
+    FallProc& p;
+    std::function<void()> enter, exit;  // HeroStateJump OnEnter 0x12db620 / OnExit 0x12dc930 on the host
+    msm2::Mat3 rows() const {
+        return {{{f.xf.r[0].x, f.xf.r[0].y, f.xf.r[0].z},
+                 {f.xf.r[1].x, f.xf.r[1].y, f.xf.r[1].z},
+                 {f.xf.r[2].x, f.xf.r[2].y, f.xf.r[2].z}}};
+    }
+    static uint32_t handleId(const uint8_t* h) {
+        uint32_t id;
+        std::memcpy(&id, h, 4);
+        return id;
+    }
+    // 0x3256ed0(actor, hash, 0): layer 0's first event of the type, -1 without.
+    float actorValue(uint32_t hash) const {
+        const auto* c = g.Current(0);
+        if (!c) return -1.0f;
+        const auto e = g.FirstEvent(*c, hash);
+        return e ? e->time : -1.0f;
+    }
+    // 0x1387fce resolves layer 0's current instance before 0x28daca0; a graph with no instance does not pin.
+    void pinTag(uint32_t v) {
+        if (g.LayerInstance(0)) g.PinTag(v, true);
+    }
+};
+
+class TraversalProcHost final : public DodgeProcCalls, public DodgeProcExitCalls, public DodgeStartCalls {
+public:
+    explicit TraversalProcHost(DodgeProcCtx c) : c_(std::move(c)) {}
+    msm2::Mat3 ActorRows() override { return c_.rows(); }
+    void SetTag(uint32_t v, uint32_t t) override { c_.g.SetTag(v, t); }
+    void JumpOnEnter() override { c_.enter(); }
+    uint64_t DodgeDataOf(uint8_t type) override {
+        // 0x1086810 answers the HeroDodgeJump entry of the type (the default entry for 0x2c).
+        if (DodgeConfig::entryClass(type) != 0xc5043bf2) dodgeUnreached("0x1086810 of a HeroDodgeAir type");
+        return reinterpret_cast<uint64_t>(&c_.f.dodge->config().entry(type));
+    }
+    void MacroSet(uint32_t) override {}
+    void ProcFlags(uint32_t flags) override { c_.p.procFlags |= flags; }  // 0x119e120
+    uint32_t DamageModifier(float, float, float) override { return 0; }
+    uint32_t HandleId(const uint8_t* h) override { return DodgeProcCtx::handleId(h); }
+    bool EntityExists(uint32_t) override { return false; }
+    bool CollisionObject() override { return false; }
+    void Ignore(uint32_t) override { dodgeUnreached("a collision ignore"); }
+    bool HasGraph() override { return true; }
+    void PinTag(uint32_t v) override { c_.pinTag(v); }
+    void Sound(uint32_t) override {}
+    void JumpOnExit() override { c_.exit(); }
+    void Release(uint32_t) override {}
+    bool HasDodgeManager() override { return true; }
+    void DodgeContinue() override { c_.f.dodge->cont(c_.f.now); }
+    bool HasMacro() override { return true; }
+    void MacroClear(uint32_t) override {}
+    void Unignore(uint32_t) override { dodgeUnreached("a collision ignore"); }
+    bool HasRope() override { return true; }
+    void ExitChannel(uint32_t, uint32_t) override {}
+    uint32_t DodgeManagerActive() override { return c_.f.dodge->active(); }
+    void DodgeStart(uint32_t type, const Vec3& dir) override { c_.f.dodge->start(c_.f.now, type, dir); }
+
+private:
+    DodgeProcCtx c_;
+};
+
+class AirProcHost final : public AirDodgeProcEnterCalls, public AirDodgeProcExitCalls, public AirDodgeStartCalls,
+                          public AirDodgeEndCalls {
+public:
+    explicit AirProcHost(DodgeProcCtx c) : c_(std::move(c)) {}
+    // AirDodgeRateCalls (through AirDodgeProcEnterCalls)
+    float AnimTime() override { return c_.g.LayerTime(0); }
+    float AnimDuration() override { return c_.g.LayerDuration(0); }
+    void SetGraphSpeed(float s) override { c_.g.SetRate(s, 0); }
+    // AirDodgeProcEnterCalls
+    uint32_t HandleId(const uint8_t* h) override { return DodgeProcCtx::handleId(h); }
+    const DodgeAirEntry* DataOf(uint32_t type) override {
+        if (DodgeConfig::entryClass(int32_t(type)) != 0xd92af381) dodgeUnreached("0x10862b0 of a HeroDodgeJump type");
+        return &static_cast<const DodgeAirEntry&>(c_.f.dodge->config().entry(int32_t(type)));
+    }
+    bool CounterRecord(uint32_t) override { dodgeUnreached("a counter target"); }
+    uint64_t Entity(uint32_t) override { return 0; }
+    msm2::Mat3 ActorRows() override { return c_.rows(); }
+    Vec3 Position() override { return row(c_.f.xf, 3); }
+    Vec3 EntityPos(uint64_t) override { dodgeUnreached("a dodge target"); }
+    void SetTag(uint32_t v, uint32_t t) override { c_.g.SetTag(v, t); }
+    void JumpOnEnter() override { c_.enter(); }
+    void MacroSet(uint32_t) override {}
+    void ProcFlags(uint32_t flags) override { c_.p.procFlags |= flags; }
+    float ActorValue(uint32_t hash) override { return c_.actorValue(hash); }
+    void FxStart() override {}
+    uint32_t Invulnerability(float, float, float) override { return 0; }
+    bool HasGraph() override { return true; }
+    void PinTag(uint32_t v) override { c_.pinTag(v); }
+    bool CollisionObject() override { return false; }
+    void Ignore(uint32_t) override { dodgeUnreached("a collision ignore"); }
+    bool IsLocal() override { return true; }
+    void Lock(uint64_t) override { dodgeUnreached("a dodge target"); }
+    void Notify(uint64_t) override { dodgeUnreached("a dodge target"); }
+    void Track(uint64_t) override { dodgeUnreached("a dodge target"); }
+    uint64_t Group() override { dodgeUnreached("the camera group of a dodge target"); }
+    uint32_t GraphTag(uint32_t) override { dodgeUnreached("the camera group of a dodge target"); }
+    void GroupSet(uint64_t, uint32_t) override { dodgeUnreached("the camera group of a dodge target"); }
+    void GroupTransition(uint64_t, uint32_t) override { dodgeUnreached("the camera group of a dodge target"); }
+    void Sound(uint32_t) override {}
+    // AirDodgeProcExitCalls
+    void JumpOnExit() override { c_.exit(); }
+    void FxStop() override {}
+    void CollisionScaleReset() override {}
+    void Release(uint32_t) override {}
+    bool HasMacro() override { return true; }
+    void MacroClear(uint32_t) override {}
+    void Unignore(uint32_t) override { dodgeUnreached("a collision ignore"); }
+    bool HasRope() override { return true; }
+    void ExitChannel(uint32_t, uint32_t) override {}
+    void GroupReset(uint64_t) override { dodgeUnreached("the camera group of a dodge target"); }
+    void GroupLeave(uint64_t, uint32_t) override { dodgeUnreached("the camera group of a dodge target"); }
+    bool HasCache228() override { return true; }
+    void Cache228Exit() override {}
+    // AirDodgeStartCalls
+    uint32_t DodgeManagerActive() override { return c_.f.dodge->active(); }
+    void DodgeStart(uint32_t type, uint32_t target, const Vec3& dir) override {
+        if (target) dodgeUnreached("a dodge target");
+        c_.f.dodge->start(c_.f.now, type, dir);
+    }
+    void DodgeChain() override { c_.f.dodge->chain(); }
+    void ListenFx() override { dodgeUnreached("a dodge target's WebFX handler"); }
+    void Cache228(uint32_t a, uint32_t, uint32_t) override {
+        if (a != 6) dodgeUnreached("[cache+0x228] in another mode than the air dodge's");
+    }
+    // AirDodgeEndCalls
+    void Cache300Vf11(uint32_t, float) override { dodgeUnreached("a dodge target"); }
+    bool HasLock() override { dodgeUnreached("a dodge target"); }
+    uint32_t LockedTarget() override { dodgeUnreached("a dodge target"); }
+    float LockTime() override { dodgeUnreached("a dodge target"); }
+    void LockSet(float) override { dodgeUnreached("a dodge target"); }
+    bool HasTrack() override { dodgeUnreached("a dodge target"); }
+    void TrackEnd() override { dodgeUnreached("a dodge target"); }
+    bool HasDodgeManager() override { return true; }
+    void DodgeContinue() override { c_.f.dodge->cont(c_.f.now); }
+
+private:
+    DodgeProcCtx c_;
+};
+
+class JumpProcHost final : public JumpDodgeProcCalls {
+public:
+    JumpProcHost(DodgeProcCtx c, std::function<void(float)> vf30, std::function<void()> vf15 = {})
+        : c_(std::move(c)), vf30_(std::move(vf30)), vf15_(std::move(vf15)) {}
+    const DodgeJumpEntry* DataOf(uint32_t type) override {
+        if (DodgeConfig::entryClass(int32_t(type)) != 0xc5043bf2) dodgeUnreached("0x1086810 of a HeroDodgeAir type");
+        return &static_cast<const DodgeJumpEntry&>(c_.f.dodge->config().entry(int32_t(type)));
+    }
+    void SetTag(uint32_t v, uint32_t t) override { c_.g.SetTag(v, t); }
+    msm2::Mat3 ActorRows() override { return c_.rows(); }
+    void JumpOnEnter() override { c_.enter(); }
+    void MacroSet(uint32_t) override {}
+    float ActorValue(uint32_t hash) override { return c_.actorValue(hash); }
+    void ActorF35206b0() override {}
+    bool MoveFlagOn() override { return false; }  // .data byte 0xb2465a1, 0 in the exe
+    void MoveFlag(uint8_t) override {}
+    uint32_t Invulnerability(float, float, float) override { return 0; }
+    void AnimJump(float t) override { c_.g.SetLayerTime(0, t); }
+    uint64_t Entity(uint32_t) override { return 0; }
+    bool CollisionObject() override { return false; }
+    void Ignore(uint32_t) override { dodgeUnreached("a collision ignore"); }
+    void TrackingSense() override {}
+    void Cache228(uint32_t, uint32_t, uint32_t) override { dodgeUnreached("[cache+0x228] from a JumpDodge request"); }
+    void JumpOnExit() override { c_.exit(); }
+    void ActorF351fc80() override {}
+    void CollisionScaleReset() override {}
+    void Release(uint32_t) override {}
+    bool HasMacro() override { return true; }
+    void MacroClear(uint32_t) override {}
+    void Unignore(uint32_t) override { dodgeUnreached("a collision ignore"); }
+    bool HasCache228() override { return true; }
+    void Cache228Exit() override {}
+    // vf15 on the motion message: HeroStateJump vf15 0x12dc5e0; the message is HeroStateJumpAction.
+    void JumpVf15() override {
+        if (!vf15_) dodgeUnreached("JumpDodge vf15 outside the motion message");
+        vf15_();
+    }
+    bool JumpAction() override { return vf15_ != nullptr; }
+    float AnimTime() override { return c_.g.LayerTime(0); }
+    void JumpVf30(float dt) override { vf30_(dt); }
+    float AnimRate() override {  // 0x28cc700: 1 without an instance
+        const auto* c = c_.g.Current(0);
+        return c ? c->rate : 1.0f;
+    }
+    void SetGraphSpeed(float s) override { c_.g.SetRate(s, 0); }
+    bool HasDodgeManager() override { return true; }
+    void DodgeContinue() override { c_.f.dodge->cont(c_.f.now); }
+
+private:
+    DodgeProcCtx c_;
+    std::function<void(float)> vf30_;
+    std::function<void()> vf15_;
+};
+
+}  // namespace
+
 // ---- tuning
 
 const AirTuning::Kind& AirTuning::kind(uint32_t type) const {
@@ -1215,8 +1406,21 @@ const AirTuning::Kind& AirTuning::kind(uint32_t type) const {
         case kJumpLedgeStepDown: return ledgeStepDown;
         case kJumpCrawlPerch: return crawlPerchJump;
         case kJumpHandspring: return handspringJump;
+        case kJumpAirDodge: return airDodge;
+        case kJumpDodgePerch: return jumpDodge;
+        case kJumpDodgeWall: return jumpDodgeWall;
+        case kJumpDodgeGrasp: return jumpDodgeGrasp;
         default: throw std::runtime_error("air: no snapshot for jump type " + std::to_string(type));
     }
+}
+
+void AirTuning::setDodgeConfig(const msm2::state::DodgeConfig& c) {
+    jumpDodgeWall = jumpDodge;
+    std::memcpy(&jumpDodgeWall.cfg, reinterpret_cast<const uint8_t*>(&c.entry(kJumpDodgeWall)) + 0x20,
+                sizeof jumpDodgeWall.cfg);
+    jumpDodgeGrasp = jumpDodge;
+    std::memcpy(&jumpDodgeGrasp.cfg, reinterpret_cast<const uint8_t*>(&c.entry(kJumpDodgeGrasp)) + 0x20,
+                sizeof jumpDodgeGrasp.cfg);
 }
 
 namespace {
@@ -1246,13 +1450,13 @@ std::unique_ptr<AirTuning> loadAirTuning(const std::string& path) {
     };
     char magic[8];
     take(magic, 8);
-    if (std::memcmp(magic, "TSAIR017", 8) != 0) throw std::runtime_error("bad air tuning magic " + path);
+    if (std::memcmp(magic, "TSAIR018", 8) != 0) throw std::runtime_error("bad air tuning magic " + path);
     auto t = std::make_unique<AirTuning>();
     for (AirTuning::Kind* k :
          {&t->swingJump, &t->jump, &t->fall, &t->launchJump, &t->pointLaunchJump, &t->airTrick, &t->wallJump,
           &t->overLedge, &t->wallAttach, &t->meleeAir, &t->sprintJump, &t->standJump, &t->perchJump,
           &t->parkourLaunch, &t->ledgeDown, &t->ledgeHandPlant, &t->ledgeStepDown, &t->crawlPerchJump,
-          &t->handspringJump}) {
+          &t->handspringJump, &t->traversalDodge, &t->airDodge, &t->jumpDodge}) {
         take(k->drv, sizeof k->drv);
         take(k->data, sizeof k->data);
         take(k->cfg39, sizeof k->cfg39);
@@ -1378,6 +1582,24 @@ void HostAirMotionEnv::MsgSend() {
             host.turn = turn;
         }
     } calls(*this, p, const_cast<uint8_t*>(f_.mover));
+    // The processor's vf15 on the message: HeroStateAirDodge 0x12be530 / HeroStateJumpDodge 0x12e0bb0 around
+    // HeroStateJump's 0x12dc5e0.
+    msm2::animgraph::Graph& g = anim_.heroGraph();
+    if (processor_ == Processor::AirDodge) {
+        struct Vf15 final : AirDodgeVf15Calls {
+            std::function<void()> base;
+            msm2::animgraph::Graph& g;
+            Vf15(std::function<void()> b, msm2::animgraph::Graph& gr) : base(std::move(b)), g(gr) {}
+            void JumpVf15() override { base(); }
+            bool JumpAction() override { return true; }
+            float AnimTime() override { return g.LayerTime(0); }
+        } vf15([&] { JumpAction(p, calls); }, g);
+        return AirDodgeProcVf15(*reinterpret_cast<AirDodgeProc*>(proc_), vf15);
+    }
+    if (processor_ == Processor::JumpDodge) {
+        JumpProcHost vf15({f_, g, p, {}, {}}, {}, [&] { JumpAction(p, calls); });
+        return JumpDodgeProcVf15(*reinterpret_cast<JumpDodgeProc*>(proc_), vf15);
+    }
     JumpAction(p, calls);
 }
 
@@ -1391,11 +1613,14 @@ bool HostAirMotionEnv::Vertical(float, float, float, float*) { unhosted("0xfaa7b
 
 float HostAirMotionEnv::TmTurnScale() { return TmGet<float>(tm_, 0xaf8); }
 
-// ---- AirDriver
 
-void AirDodgeBinding::validate() const {
-    if (!world || !animDone) throw std::logic_error("air: incomplete native Dodge binding");
+HostDodge::Frame dodgeFrame(const AirFrame& f, TransitionManager& tm, bool jumpBase, bool dodgeToWall,
+                            float heroGravity, float stickMin) {
+    return {&tm, f.input, f.mover, f.tracker, f.zipManager, heroGravity, f.swingCfgEc8, stickMin, f.frame, jumpBase,
+            dodgeToWall};
 }
+
+// ---- AirDriver
 
 AirDriver::AirDriver(const AirTuning& t, float heroGravity, const msm2::state::FallMomentumConfig& momentum,
                      const TrickTuning& trick, TrickAnim& trickAnim, SwingAnim& anim, const uint32_t* animVars)
@@ -1405,7 +1630,6 @@ AirDriver::AirDriver(const AirTuning& t, float heroGravity, const msm2::state::F
 }
 
 void AirDriver::reset() {
-    if (dodge_) throw std::logic_error("air: active Dodge requires its native exit before reset");
     if (dismountLock_) exitDismount();
     tm_ = {};
     diving_ = false;
@@ -1414,7 +1638,7 @@ void AirDriver::reset() {
     inFall_ = false;
     inJump_ = false;
     driverLive_ = false;
-    dodge_ = nullptr;
+    dodge_ = Dodge::None;
 }
 
 void AirDriver::stateChanged(double now) {
@@ -1423,13 +1647,6 @@ void AirDriver::stateChanged(double now) {
 }
 
 namespace {
-// MoverStandard +0x77c, which HeroStateJumpBase's OnEnter and vf13 write.
-void moverFlags(uint8_t* mover, uint32_t keep, uint32_t set) {
-    uint32_t v;
-    std::memcpy(&v, mover + 0x77c, 4);
-    v = (v & keep) | set;
-    std::memcpy(mover + 0x77c, &v, 4);
-}
 
 void putJumpEnter(const FallData& d, const AirFrame& f) {
     answers::JumpEnter a;
@@ -1476,20 +1693,43 @@ const msm2::state::JumpClass& jumpProcClass(uint32_t type) {
 
 void AirDriver::leaveFall(uint32_t next, const FallData* nextData, const AirFrame& f) {
     if (inJump_) {
+        auto& p = *reinterpret_cast<FallProc*>(proc_);
+        const bool toDodgeToWall = next == kStateDodgeToWall;
+        std::function<void()> vf38;
+        if (dodge_ == Dodge::Air) {
+            vf38 = [&] {  // vf38 0x12be850 (JumpOnExit calls it unless the next state is HeroStateDodgeToWall)
+                AirProcHost calls({f, anim_.heroGraph(), p, {}, {}});
+                AirDodgeProcEnd(*reinterpret_cast<const AirDodgeProc*>(proc_), toDodgeToWall, calls);
+            };
+        } else if (dodge_ == Dodge::Jump) {
+            vf38 = [&] {  // vf38 0x12e0e70
+                JumpProcHost calls({f, anim_.heroGraph(), p, {}, {}}, {});
+                JumpDodgeProcVf38(next != 0, next == kStateJumpDodgeLand, calls);
+            };
+        }
         const auto baseExit = [&] {
-            if (dodge_)
-                fallProc_.jumpExit(*reinterpret_cast<FallProc*>(proc_), next, nextData, f, tm_, dodge_->processorServices);
-            else {
-                moverFlags(f.mover, 0xefffff5f, 0);  // Existing unbound Jump vf13 adapter.
-                f.lines->ReleaseDelayed();
-            }
+            fallProc_.jumpExit(p, next, nextData, f, tm_, vf38);
             inJump_ = false;
         };
-        if (dodge_) {
-            DodgeProcExitHost calls(*dodge_, f.now, baseExit);
-            DodgeProcOnExit(*reinterpret_cast<const DodgeProcTail*>(proc_ + 0x498), calls);
-            dodge_ = nullptr;
-        } else baseExit();
+        switch (dodge_) {
+            case Dodge::Traversal: {
+                TraversalProcHost calls({f, anim_.heroGraph(), p, {}, baseExit});
+                DodgeProcOnExit(*reinterpret_cast<const DodgeProcTail*>(proc_ + 0x498), calls);
+                break;
+            }
+            case Dodge::Air: {
+                AirProcHost calls({f, anim_.heroGraph(), p, {}, baseExit});
+                AirDodgeProcOnExit(*reinterpret_cast<const AirDodgeProc*>(proc_), calls);
+                break;
+            }
+            case Dodge::Jump: {
+                JumpProcHost calls({f, anim_.heroGraph(), p, {}, baseExit}, {});
+                JumpDodgeProcOnExit(*reinterpret_cast<const JumpDodgeProc*>(proc_), calls);
+                break;
+            }
+            case Dodge::None: baseExit(); break;
+        }
+        dodge_ = Dodge::None;
     }
     if (!inFall_) return;
     auto& p = *reinterpret_cast<FallProc*>(proc_);
@@ -1507,20 +1747,50 @@ void AirDriver::exitDriver(uint32_t next, const AirFrame& f) {
     const AirExitObjects o{nullptr, nullptr, &anim_.heroGraph().flags48, nullptr,
                            reinterpret_cast<TraversalTrackerExit*>(f.tracker),
                            reinterpret_cast<uint8_t*>(&tm_) + 0xae0, false, f.lifts != nullptr, nullptr, &f.xf};
-    if (fall_)
+    const auto jumpExit = [&] { JumpDriverOnExit(as<FallDriver>(), next, o, env); };
+    if (fall_) {
         FallDriverOnExit(as<FallDriver>(), next, o, env);
-    else if (dodge_) {
+    } else if (dodge_ == Dodge::Traversal) {
         struct Calls final : DodgeLeaveCalls {
-            std::function<void()> exit;
-            DodgeLeaveCalls& services;
-            Calls(std::function<void()> x, DodgeLeaveCalls& s) : exit(std::move(x)), services(s) {}
+            const std::function<void()>& exit;
+            const AirFrame& f;
+            Calls(const std::function<void()>& x, const AirFrame& fr) : exit(x), f(fr) {}
             void JumpOnExit() override { exit(); }
-            void CameraHintClear() override { services.CameraHintClear(); }
-            void HunterVelocityOverride() override { services.HunterVelocityOverride(); }
-        } calls([&] { JumpDriverOnExit(as<FallDriver>(), next, o, env); }, dodge_->leaveEnv);
+            void CameraHintClear() override { std::memset(f.camMgr + 0x14c, 0, 0x10); }
+            void HunterVelocityOverride() override { f.hunter->velocityOverrideOn(); }
+        } calls(jumpExit, f);
         DodgeOnExit(calls);
-    } else
-        JumpDriverOnExit(as<FallDriver>(), next, o, env);
+    } else if (dodge_ == Dodge::Air) {
+        struct Calls final : AirDodgeExitCalls {
+            const std::function<void()>& exit;
+            AirHooks& h;
+            Calls(const std::function<void()>& x, AirHooks& hk) : exit(x), h(hk) {}
+            void Cache1e8Exit() override {}
+            void Cache258Clear() override { h.dodgeWallClear(); }  // targeting +0x1503e = 0
+            void Cache208Exit() override {}
+            void Cache178Exit() override {}
+            void JumpOnExit() override { exit(); }
+        } calls(jumpExit, *f.hooks);
+        AirDodgeOnExit(*reinterpret_cast<const AirDodgeTail*>(drv_ + 0x3a0), calls);
+    } else if (dodge_ == Dodge::Jump) {
+        struct Calls final : JumpDodgeExitCalls {
+            const std::function<void()>& exit;
+            Calls(const std::function<void()>& x) : exit(x) {}
+            void Cache1e8Exit() override {}
+            void Cache208Exit() override {}
+            void Cache138Unmark() override {}
+            void Cache1a8Release() override {}
+            uint64_t Entity(uint32_t) override { return 0; }
+            void TargetRelease(uint64_t) override { throw std::logic_error("JumpDodge OnExit: a target"); }
+            void TimescaleEnd() override {}
+            void Cache178Exit() override {}
+            void RemoveCushion() override {}
+            void JumpOnExit() override { exit(); }
+        } calls(jumpExit);
+        JumpDodgeOnExit(*reinterpret_cast<const JumpDodgeTail*>(drv_ + 0x3a0), next == kClassJumpDodgeLandLocal, calls);
+    } else {
+        jumpExit();
+    }
     if (tricking_) exitTrick(f);
     if (overLedge_) exitOverLedge();
     if (dismountLock_) exitDismount();
@@ -1533,8 +1803,10 @@ uint32_t AirDriver::resultClass(Result r, bool sling) const {
             switch (landing_.data.index()) {
                 case 0: return kClassRollLandLocal;  // AnimMotionData
                 case 1: return kClassJumpLandLocal;
-                default: return kClassJumpLandIdleLocal;
+                case 2: return kClassJumpLandIdleLocal;
+                default: return kClassJumpDodgeLandLocal;
             }
+        case Result::DodgeToWall: return kClassDodgeToWallLocal;
         case Result::Zip: return sling ? kClassAutoLaunchSlingLocal : kClassWebZipLocal;
         case Result::Glide: return kClassWingsuitGlideLocal;
         case Result::PointLaunch: return kClassZipToPointLaunchLocal;
@@ -1557,7 +1829,9 @@ void AirDriver::begin(uint32_t type, bool fall, const AirFrame& f, uint32_t next
     if (!fall) leaveFall(nextProc ? nextProc : jumpClass(type), nextData, f);
     kind_ = &t_.kind(type);
     std::memcpy(drv_, kind_->drv, sizeof kind_->drv);
-    std::memcpy(proc_, fall ? fallImage_ : kind_->proc, sizeof proc_);
+    std::memset(drv_ + sizeof kind_->drv, 0, sizeof drv_ - sizeof kind_->drv);
+    std::memcpy(proc_, fall ? fallImage_ : kind_->proc, sizeof kind_->proc);
+    std::memset(proc_ + sizeof kind_->proc, 0, sizeof proc_ - sizeof kind_->proc);
     as<msm2::state::AirDriver>().enterTime = f.now;
     reinterpret_cast<JumpProcessor*>(proc_)->start = row(f.xf, 3);
     fall_ = fall;
@@ -1565,7 +1839,7 @@ void AirDriver::begin(uint32_t type, bool fall, const AirFrame& f, uint32_t next
     tricking_ = false;
     overLedge_ = false;
     windup_ = false;
-    dodge_ = nullptr;
+    dodge_ = Dodge::None;
     driverLive_ = true;
     tm_.stateTime = f.now;
 }
@@ -1590,43 +1864,119 @@ void AirDriver::onEnter(const FallData& d, const AirFrame& f) {
     if (!fall_) jumpProcEnter(d, f);
 }
 
-void AirDriver::enterDodge(const DodgeRequest& request, const AirFrame& f) {
-    if (!f.dodge || !f.zipManager) unhosted("Dodge actor/component binding");
-    f.dodge->validate();
-    FallData data;
-    std::memcpy(&data, &request, sizeof data);
-    // Preserve the actual request memory for base readers; both Dodge tails consume the complete c4 request.
-    begin(data.type, false, f, kClassTraversalDodgeLocal, kStateTraversalDodge, &data);
-    kind_ = &f.dodge->air;
+void AirDriver::enterDodge(const DodgeStateRequest& request, const AirFrame& f) {
+    FallData data{};
+    std::memcpy(&data, request.bytes, sizeof data);
+    const uint8_t* bytes = request.bytes;
+    switch (request.kind) {
+        case DodgeStateRequest::Kind::Traversal:
+            begin(data.type, false, f, kClassTraversalDodgeLocal, kStateTraversalDodge, &data);
+            kind_ = &t_.traversalDodge;
+            break;
+        case DodgeStateRequest::Kind::Air:
+            begin(data.type, false, f, kClassAirDodgeLocal, kStateAirDodge, &data);
+            kind_ = &t_.airDodge;
+            break;
+        case DodgeStateRequest::Kind::Jump:
+            begin(data.type, false, f, kClassJumpDodgeLocal, kStateJumpDodge, &data);
+            kind_ = &t_.kind(data.type);  // jumpDodge (0x22), jumpDodgeWall (0x21) or jumpDodgeGrasp (0x23)
+            break;
+    }
+    // begin() took the images of the jump type's kind; the dodge's own state objects replace them.
     std::memcpy(drv_, kind_->drv, sizeof kind_->drv);
+    std::memset(drv_ + sizeof kind_->drv, 0, sizeof drv_ - sizeof kind_->drv);
     std::memcpy(proc_, kind_->proc, 0x498);
+    std::memset(proc_ + 0x498, 0, sizeof proc_ - 0x498);
     as<msm2::state::AirDriver>().enterTime = f.now;
     reinterpret_cast<JumpProcessor*>(proc_)->start = row(f.xf, 3);
-    dodge_ = f.dodge;
-    struct Calls final : DodgeEnterCalls {
-        std::function<void()> enter;
-        const AirFrame& frame;
-        Calls(std::function<void()> e, const AirFrame& f) : enter(std::move(e)), frame(f) {}
-        void JumpOnEnter() override { enter(); }
-        void TrackerFallMode0() override { msm2::tracker::SetFallMode(*frame.tracker, *frame.trackerHost, 0, 0, false); }
-        msm2::zip::WebZipManager& ZipManager() override { return *frame.zipManager; }
-    } calls([&] { driverEnter(data, f); }, f);
-    const auto* bytes = reinterpret_cast<const uint8_t*>(&request);
-    DodgeOnEnter(drv_[0x362], *reinterpret_cast<DodgeTail*>(drv_ + 0x3a0), bytes, calls);
+    dodge_ = request.kind == DodgeStateRequest::Kind::Traversal ? Dodge::Traversal
+             : request.kind == DodgeStateRequest::Kind::Air     ? Dodge::Air
+                                                                : Dodge::Jump;
+    std::memcpy(dodgeRequest_, request.bytes, sizeof dodgeRequest_);
+    const auto driverJump = [&] { driverEnter(data, f); };
     auto& proc = *reinterpret_cast<FallProc*>(proc_);
-    DodgeProcEnterHost enter(*dodge_, proc, [&] { jumpProcEnter(data, f); }, f.xf, anim_.heroGraph());
-    DodgeProcOnEnter(proc.leanAnim, *reinterpret_cast<DodgeProcTail*>(proc_ + 0x498), bytes, enter);
+    const DodgeProcCtx ctx{f, anim_.heroGraph(), proc, [&] { jumpProcEnter(data, f); }, {}};
+    switch (dodge_) {
+        case Dodge::Traversal: {
+            struct Calls final : DodgeEnterCalls {
+                const std::function<void()>& enter;
+                const AirFrame& frame;
+                Calls(const std::function<void()>& e, const AirFrame& fr) : enter(e), frame(fr) {}
+                void JumpOnEnter() override { enter(); }
+                void TrackerFallMode0() override { msm2::tracker::SetFallMode(*frame.tracker, *frame.trackerHost, 0, 0, false); }
+                msm2::zip::WebZipManager& ZipManager() override { return *frame.zipManager; }
+            } calls(driverJump, f);
+            DodgeOnEnter(drv_[0x362], *reinterpret_cast<DodgeTail*>(drv_ + 0x3a0), bytes, calls);
+            TraversalProcHost proc(ctx);
+            DodgeProcOnEnter(reinterpret_cast<FallProc&>(proc_).leanAnim, *reinterpret_cast<DodgeProcTail*>(proc_ + 0x498),
+                             bytes, proc);
+            break;
+        }
+        case Dodge::Air: {
+            struct Calls final : AirDodgeEnterCalls {
+                const std::function<void()>& enter;
+                const AirFrame& frame;
+                Calls(const std::function<void()>& e, const AirFrame& fr) : enter(e), frame(fr) {}
+                uint32_t HandleId(const uint8_t* h) override { return DodgeProcCtx::handleId(h); }
+                void JumpOnEnter() override { enter(); }
+                const DodgeAirEntry* DataOf(uint32_t type) override {
+                    return &static_cast<const DodgeAirEntry&>(frame.dodge->config().entry(int32_t(type)));
+                }
+                uint64_t Entity(uint32_t) override { return 0; }
+                Vec3 Forward() override { return row(frame.xf, 2); }
+                Vec3 Position() override { return row(frame.xf, 3); }
+                Vec3 EntityPos(uint64_t) override { throw std::logic_error("AirDodge OnEnter: a target"); }
+                void Cache1e8Enter() override {}
+                void TrackerFallMode0() override { msm2::tracker::SetFallMode(*frame.tracker, *frame.trackerHost, 0, 0, false); }
+                void Cache208Enter() override {}
+            } calls(driverJump, f);
+            AirDodgeOnEnter(as<AirMotionDriver>(), *reinterpret_cast<AirDodgeTail*>(drv_ + 0x3a0), bytes, calls);
+            AirProcHost proc(ctx);
+            AirDodgeProcOnEnter(*reinterpret_cast<AirDodgeProc*>(proc_), bytes, proc);
+            break;
+        }
+        case Dodge::Jump: {
+            struct Calls final : JumpDodgeEnterCalls {
+                const std::function<void()>& enter;
+                const AirFrame& frame;
+                Calls(const std::function<void()>& e, const AirFrame& fr) : enter(e), frame(fr) {}
+                const DodgeJumpEntry* DataOf(uint8_t type) override {
+                    return &static_cast<const DodgeJumpEntry&>(frame.dodge->config().entry(type));
+                }
+                void JumpOnEnter() override { enter(); }
+                void AddCushion() override {}
+                Vec3 Params128() override { return frame.dodge->config().jumpOffYank; }
+                Vec3 Forward() override { return row(frame.xf, 2); }
+                void Cache1e8Enter() override {}
+                void Cache208Enter() override {}
+                void Cache138Mark() override {}
+            } calls(driverJump, f);
+            JumpDodgeOnEnter(as<AirMotionDriver>(), *reinterpret_cast<JumpDodgeTail*>(drv_ + 0x3a0), bytes, calls);
+            JumpProcHost proc(ctx, {});
+            JumpDodgeProcOnEnter(*reinterpret_cast<JumpDodgeProc*>(proc_), bytes, proc);
+            break;
+        }
+        case Dodge::None: throw std::logic_error("air: a dodge request without a dodge");
+    }
 }
 
 void AirDriver::jumpProcEnter(const FallData& d, const AirFrame& f) {
     inJump_ = true;
     std::function<void()> vf37;
-    if (dodge_) vf37 = [&] {
-        DodgeStartHost start(*dodge_, f.now);
-        DodgeProcStart(*reinterpret_cast<const DodgeProcTail*>(proc_ + 0x498), start);
-    };
-    fallProc_.jumpEnter(*reinterpret_cast<FallProc*>(proc_), d, f, tm_, jumpProcClass(d.type), std::move(vf37),
-                        dodge_ ? &dodge_->processorServices : nullptr);
+    auto& p = *reinterpret_cast<FallProc*>(proc_);
+    if (dodge_ == Dodge::Traversal)
+        vf37 = [&] {  // vf37 0x1388160 (vf39 9)
+            TraversalProcHost calls({f, anim_.heroGraph(), p, {}, {}});
+            DodgeProcStart(*reinterpret_cast<const DodgeProcTail*>(proc_ + 0x498), calls);
+        };
+    else if (dodge_ == Dodge::Air)
+        vf37 = [&] {  // vf37 0x12be590
+            AirProcHost calls({f, anim_.heroGraph(), p, {}, {}});
+            AirDodgeProcStart(*reinterpret_cast<const AirDodgeProc*>(proc_), calls);
+        };
+    else if (dodge_ == Dodge::Jump)  // HeroStateJump vf37 0x12de090 with vf39 0x12e0e50
+        vf37 = [&] { f.dodge->jumpStart(f.now, JumpDodgeProcVf39(*reinterpret_cast<const JumpDodgeProc*>(proc_)), p.dir); };
+    fallProc_.jumpEnter(p, d, f, tm_, jumpProcClass(d.type), std::move(vf37));
 }
 
 void AirDriver::enterSwingJump(const SwingJumpRequest& r, const AirFrame& f) {
@@ -1730,7 +2080,7 @@ void AirDriver::enterFall(const AirFrame& f, const FallRequest* req) {
     FallData tmpl;
     std::memcpy(&tmpl, t_.fall.data, sizeof tmpl);
     TransitionFall(tm_, f.vel, true, req, *reinterpret_cast<const TransitionFallMover*>(f.mover), tmpl.typeId, env);
-    if (dodge_) exitDriver(kClassFallLocal, f);
+    if (dodging()) exitDriver(kClassFallLocal, f);
     leaveFall(kStateFall, &env.data, f);
     begin(kJumpFall, true, f);
     onEnter(env.data, f);
@@ -1944,9 +2294,23 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
     env.fall = fall_;
     env.dismount = dismountLock_ != nullptr;
     env.overLedge = overLedge_;
-    env.dodging = dodging();
-    bool taken;
-    if (overLedge_)
+    env.dodge = dodge_;
+    env.stickMin = t_.stickMin;
+    bool taken = false;
+    // HeroStateAirDodgeLocal vf12 0x12bf100 / HeroStateJumpDodgeLocal vf12 0x12e2300: TM vf26 +0xd0
+    // TransitionDodgeToWall before the base CheckTransitions.
+    struct Vf12Calls final : AirDodgeCheckCalls, JumpDodgeCheckCalls {
+        msm2::animgraph::Graph& g;
+        AirHooks& h;
+        Vf12Calls(msm2::animgraph::Graph& gr, AirHooks& hk) : g(gr), h(hk) {}
+        float AnimTime() override { return g.LayerTime(0); }
+        bool TmVf26() override { return h.dodgeToWall(); }
+    } vf12(anim_.heroGraph(), hooks);
+    if (dodge_ == Dodge::Air && AirDodgeVf12(*reinterpret_cast<const AirDodgeTail*>(drv_ + 0x3a0), as<JumpLocal>().f268, vf12))
+        env.result = Result::DodgeToWall, taken = true;
+    else if (dodge_ == Dodge::Jump && JumpDodgeVf12(*reinterpret_cast<const JumpDodgeTail*>(drv_ + 0x3a0), vf12))
+        env.result = Result::DodgeToWall, taken = true;
+    else if (overLedge_)
         taken = HostOverLedge::check(as<FallDriver>().vy, overLedgeTail(), [&] {
             return AirCheckTransitions(as<JumpLocal>(), tm_, clk, kCheckGlobals, env);
         });
@@ -1983,13 +2347,45 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
     const Result r = taken ? env.result : Result::None;
     if (r != Result::None) {
         exitDriver(resultClass(r, env.sling), f);
-        leaveFall(r == Result::LedgeCrest ? kStateJumpOverLedge : kStateOther, nullptr, f);
+        leaveFall(r == Result::LedgeCrest    ? kStateJumpOverLedge
+                  : r == Result::DodgeToWall ? kStateDodgeToWall
+                  : r == Result::Land && landing_.data.index() == 3 ? kStateJumpDodgeLand
+                                                                    : kStateOther,
+                  nullptr, f);
     }
     if (env.swing) hooks.startSwing(*env.swing);
     return r;
 }
 
+float AirDriver::timeToLand(const uint8_t* mover) const { return ProcVf28(dodge_ == Dodge::Jump, proc_, mover); }
+
 AirDriver::Result AirDriver::land(const AirFrame& f, AirHooks& hooks) {
+    if (dodge_ == Dodge::Jump) {  // vf28 0x12e34a0: TM +0x6d0(1), else HeroStateJumpDodgeLand
+        struct Calls final : JumpDodgeVf28Calls {
+            AirHooks& h;
+            const msm2::animgraph::Graph& g;
+            std::optional<JumpDodgeLandRequest> req;
+            bool perch = false;
+            Calls(AirHooks& hk, const msm2::animgraph::Graph& gr) : h(hk), g(gr) {}
+            bool TmVf6d0() override { return perch = h.perch(true); }
+            uint32_t ParkourIdleClip() override {
+                const msm2::animgraph::Instance* in = g.Current(0);
+                SprintMountEvent e;
+                if (!in || !TransitionEvent(g, *in, &e)) return 0;
+                return e.clipIdle;
+            }
+            bool RequestLand(const JumpDodgeLandRequest& r) override {
+                req = r;
+                return true;
+            }
+        } calls(hooks, anim_.heroGraph());
+        if (!JumpDodgeVf28(as<AirMotionDriver>(), *reinterpret_cast<const JumpDodgeTail*>(drv_ + 0x3a0),
+                           0, calls))  // the type id global 0xb24662c is unread by JumpDodgeLand OnEnter
+            throw std::logic_error("air: the JumpDodge landing refused with every request accepted");
+        if (calls.perch) return Result::Perch;
+        landing_ = LandRequest{*calls.req, std::nullopt};
+        return Result::Land;
+    }
     LandingCalls env(f, hooks, tm_, anim_.heroGraph(), static_cast<float>(f.now - as<JumpLocal>().enterTime),
                      t_.diveImpactTime);
     // The transition data type ids are unread by the landing states' OnEnters.
@@ -2007,7 +2403,9 @@ void AirDriver::tmUpdate(float dt, uint32_t frame, uint8_t mover716, bool airbor
     TmUpdateHost env(!airborne ? kStateOther
                      : diving_  ? kStateAirDive
                      : tricking_ ? kStateAirTrick2
-                     : dodge_ ? 0xb2547a0
+                     : dodge_ == Dodge::Traversal ? kStateTraversalDodge
+                     : dodge_ == Dodge::Air ? kStateAirDodge
+                     : dodge_ == Dodge::Jump ? kStateJumpDodge
                                  : kStateJump,
                      airborne && !diving_);
     TmUpdate(tm_, dt, __builtin_bit_cast(float, frame), mover716, env);
@@ -2100,11 +2498,13 @@ AirDriver::Result AirDriver::checkTrick(const AirFrame& f, AirHooks& hooks) {
 }
 
 // TransitionSwing's environment reads nothing of the driver record.
-std::optional<DodgeRequest> AirDriver::transitionJump(const AirFrame& f, AirHooks& hooks, float window, uint32_t flags,
-                                                       const SwingJumpData& d) {
+std::optional<DodgeStateRequest> AirDriver::transitionJump(const AirFrame& f, AirHooks& hooks, float window,
+                                                           uint32_t flags, const SwingJumpData& d) {
     CheckEnv env(as<JumpLocal>(), f, hooks, *reinterpret_cast<const JumpProcessor*>(proc_),
                  *reinterpret_cast<const AirMover*>(f.mover), anim_.heroGraph());
     env.tm = &tm_;
+    env.heroGravity = heroGravity_;
+    env.stickMin = t_.stickMin;
     if (!env.jump(window, flags, d)) return std::nullopt;
     if (!env.dodgeRequest) throw std::logic_error("air: TransitionJump took no dodge request");
     return env.dodgeRequest;
@@ -2163,7 +2563,7 @@ bool AirDriver::diveTest(double now, const uint8_t* mover) const {
 
 void AirDriver::jumpRate(const FallProc& p, const AirFrame& f) {
     msm2::animgraph::Graph& g = anim_.heroGraph();
-    if (dodge_) {
+    if (dodge_ == Dodge::Traversal) {
         struct Calls final : DodgeRateCalls {
             msm2::animgraph::Graph& graph;
             explicit Calls(msm2::animgraph::Graph& g) : graph(g) {}
@@ -2171,10 +2571,23 @@ void AirDriver::jumpRate(const FallProc& p, const AirFrame& f) {
         } calls(g);
         return DodgeProcRate(calls);
     }
+    if (dodge_ == Dodge::Air) {  // vf30 0x12be6f0
+        AirProcHost calls({f, g, const_cast<FallProc&>(p), {}, {}});
+        return AirDodgeProcRate(*reinterpret_cast<AirDodgeProc*>(proc_), calls);
+    }
+    if (dodge_ == Dodge::Jump) {  // vf30 0x12e0da0 around HeroStateJump vf30 with JumpDodge's vf22..vf25
+        const float t = static_cast<float>(f.now - as<msm2::state::AirDriver>().enterTime);
+        JumpProcHost calls({f, g, const_cast<FallProc&>(p), {}, {}}, [&](float) {
+            JumpRateCalls env(g, p, t, false, false, true, f.mover);
+            JumpVf30(p, env);
+        });
+        return JumpDodgeProcVf30(*reinterpret_cast<const JumpDodgeProc*>(proc_), f.dt * p.dtScale, calls);
+    }
     if (tricking_) return g.SetRate(1.0f, 0);
     if (windup_) return;
     putJumpProbe(answers::Kind::JumpRate, as<JumpLocal>(), p, f, g);
-    JumpRateCalls env(g, p, static_cast<float>(f.now - as<msm2::state::AirDriver>().enterTime), dismount(), overLedge_);
+    JumpRateCalls env(g, p, static_cast<float>(f.now - as<msm2::state::AirDriver>().enterTime), dismount(), overLedge_,
+                      false, f.mover);
     JumpVf30(p, env);
 }
 
@@ -2251,7 +2664,7 @@ private:
 };
 }  // namespace
 
-AirDriver::Motion AirDriver::motion(const AirFrame& f) {
+AirDriver::Motion AirDriver::motion(const AirFrame& f, AirHooks& hooks) {
     if (diving_) {
         // STAND-IN: the batch's anim time 0x28cc750 is the time in state; driver +0x18 is 1.
         const Vec3 disp = msm2::airdive::Motion(dive_, f.dt, 1.0f, static_cast<float>(f.now - diveEnter_));
@@ -2266,19 +2679,128 @@ AirDriver::Motion AirDriver::motion(const AirFrame& f) {
     ag_.frameDt = f.dt;
     auto& d = as<msm2::state::AirDriver>();
     float dt = BatchDt(d, f.dt);
-    HostAirMotionEnv air(t_, cfgKind(), f, tm_, proc_, d.enterTime, anim_, windup_ ? HostAirMotionEnv::Processor::MeleeAir :
-                         fall_ ? HostAirMotionEnv::Processor::Fall : HostAirMotionEnv::Processor::Jump);
-    FrameEnv env(d, fall_, f, tm_, proc_, ag_, air, momentum_, t_.dive, anim_.heroGraph());
+    const HostAirMotionEnv::Processor kind = windup_ ? HostAirMotionEnv::Processor::MeleeAir
+                                             : fall_ ? HostAirMotionEnv::Processor::Fall
+                                             : dodge_ == Dodge::Air ? HostAirMotionEnv::Processor::AirDodge
+                                             : dodge_ == Dodge::Jump ? HostAirMotionEnv::Processor::JumpDodge
+                                                                     : HostAirMotionEnv::Processor::Jump;
+    HostAirMotionEnv air(t_, cfgKind(), f, tm_, proc_, d.enterTime, anim_, kind);
+    msm2::animgraph::Graph& g = anim_.heroGraph();
+    FrameEnv env(d, fall_, f, tm_, proc_, ag_, air, momentum_, t_.dive, g);
     OverLedgeMotionCalls crest(row(f.xf, 3), camMgr_);
     if (overLedge_) env.crest = &crest;
-    MeleeAirCalls melee(env, f, anim_.heroGraph(), proc_, d.enterTime, kComboAir1Type);
+    MeleeAirCalls melee(env, f, g, proc_, d.enterTime, kComboAir1Type);
     if (windup_) {
         env.melee = &melee;
         env.meleeVf39 = &melee;
     }
-    if (dodge_) env.dodge = &dodge_->motionEnv;
-    if (fall_) FallFrameA(d, dt, ag_.airTime, camFlag_, env);
-    else env.Motion(dt);
+    // The dodges' motion calls: the floor clamp 0x145a970 on the hero mover, the camera hint, the hunter's velocity
+    // override, the hero graph's root block and facing request.
+    struct DodgeMotion final : TraversalDodgeCalls, AirDodgeMotionCalls, JumpDodgeMotionCalls {
+        const AirFrame& f;
+        const SwingAnim& anim;
+        msm2::animgraph::Graph& g;
+        HostAirMotionEnv& air;
+        float dt, ceilMargin;
+        DodgeMotion(const AirFrame& fr, const SwingAnim& a, msm2::animgraph::Graph& gr, HostAirMotionEnv& e, float d,
+                    float c)
+            : f(fr), anim(a), g(gr), air(e), dt(d), ceilMargin(c) {}
+        Vec3 FloorClamp(const Vec3& r) override {
+            return msm2::mover::FloorClamp(*reinterpret_cast<msm2::mover::MoverStandard*>(f.mover), f.xf.r[3].y, r, true,
+                                           ceilMargin);
+        }
+        void CameraVelHint(const Vec3& v) override {
+            std::memcpy(f.camMgr + 0x14c, &v, 12);
+            f.camMgr[0x158] = 1;
+        }
+        void Push(const Vec3& p) override { f.hunter->velocityOverride(p); }
+        Vec3 LayerRootTranslation() override { return Layer0FrameRoot(anim, g).t; }  // 0x28ccad0 out +0x14
+        RootMotion GraphRoot() override {
+            const auto r = Layer0FrameRoot(anim, g);
+            RootMotion m{};
+            m.rot = r.q;
+            m.disp = r.t;
+            return m;
+        }
+        float AnimTime() override { return g.LayerTime(0); }
+        float TimeInPhase() override { return g.LayerTime(0); }  // 0x3673d20 -> 0x28cc750
+        void RequestFacing(Vec3* facing, const msm2::wallrun::FacingRequest& r) override {
+            GraphFacing w(anim, g, f.xf, dt);
+            msm2::anim::RequestFacing(r, facing, w);
+        }
+        void SendRootMotion(const Vec3& disp, const Vec3& facing) override {
+            const uint8_t one = 1;
+            air.MsgSet(0xcb86ef8f, &disp, 12);
+            air.MsgSet(0xb37847ee, &facing, 12);
+            air.MsgSet(0x7a248ff0, &one, 1);
+            air.MsgSend();
+        }
+        float StateDt() override { return dt; }
+        // 0x1053150: the vertical offset component has no entity (the JumpDodge off a wall does not start it).
+        bool Lift(float* lift) override {
+            *lift = 0.0f;
+            return false;
+        }
+        Vec3 Cushion(const Vec3& disp, float) override { return disp; }  // STAND-IN: CeilingCushioner 0xafa230
+    } dodgeCalls(f, anim_, g, air, dt, t_.ceilMargin);
+    if (dodge_ == Dodge::Traversal) env.dodge = &dodgeCalls;
+    if (dodge_ == Dodge::Air) env.airDodge = &dodgeCalls;
+    if (dodge_ == Dodge::Jump) env.jumpDodge = &dodgeCalls;
+    if (fall_) {
+        FallFrameA(d, dt, ag_.airTime, camFlag_, env);
+    } else if (dodge_ == Dodge::Air) {  // batch A 0x12bfe10
+        struct Calls final : AirDodgeBatchCalls {
+            FrameEnv& env;
+            const AirFrame& f;
+            float dt;
+            Calls(FrameEnv& e, const AirFrame& fr, float d) : env(e), f(fr), dt(d) {}
+            void Cache178Exit() override {}
+            float TargetDelay() override { throw std::logic_error("AirDodge batch: a target's hold"); }
+            float TimeInState() override { return env.TimeInState(); }
+            void Cache178Start() override { throw std::logic_error("AirDodge batch: a target's hold"); }
+            void Motion() override { env.Motion(dt); }
+        } calls(env, f, dt);
+        AirDodgeBatchA(as<AirMotionDriver>(), *reinterpret_cast<AirDodgeTail*>(drv_ + 0x3a0), calls);
+    } else if (dodge_ == Dodge::Jump) {  // batch A 0x12e3ab0
+        struct Calls final : JumpDodgeBatchCalls {
+            FrameEnv& env;
+            const AirFrame& f;
+            TransitionManager& tm;
+            msm2::animgraph::Graph& g;
+            float dt;
+            Calls(FrameEnv& e, const AirFrame& fr, TransitionManager& t, msm2::animgraph::Graph& gr, float d)
+                : env(e), f(fr), tm(t), g(gr), dt(d) {}
+            void Motion() override { env.Motion(dt); }
+            uint64_t Cache178Lock() override { throw std::logic_error("JumpDodge batch: a target's lock"); }
+            float ActorValue(uint32_t) override { throw std::logic_error("JumpDodge batch: a target's lock"); }
+            float Lock7e0(uint64_t) override { throw std::logic_error("JumpDodge batch: a target's lock"); }
+            void Cache178Set(float) override { throw std::logic_error("JumpDodge batch: a target's lock"); }
+            float AnimTime() override { return g.LayerTime(0); }
+            uint64_t Entity(uint32_t) override { return 0; }
+            void TargetFlag(uint64_t, bool) override { throw std::logic_error("JumpDodge batch: a target"); }
+            void Cache1a8Clear() override { throw std::logic_error("JumpDodge batch: a target"); }
+            float TimeInState() override { return env.TimeInState(); }
+            void Consume(uint32_t b) override { f.input->consume(b, 0.0f, 0, false); }
+            void TmMinTime(float t) override { TmSet<float>(tm, 0x9c, 0.2f > t ? 0.2f : t); }  // 0x113a470
+        } calls(env, f, tm_, g, dt);
+        uint8_t* b = drv_;
+        JumpDodgeBatchA(as<AirMotionDriver>(), b[0x360], b[0x36a], as<JumpLocal>().f268,
+                        *reinterpret_cast<JumpDodgeTail*>(drv_ + 0x3a0), calls);
+    } else {
+        env.Motion(dt);
+    }
+    // The dodge drivers' +0x10 batches 0x12c0000 / 0x12e3d70: the targeting's dodge-to-wall probes. AirDodge's last
+    // step 0x3533ae0 turns its intro velocity +0x3c4 by [cache+0x100]'s platform entity, which the host does not have.
+    if (dodge_ == Dodge::Air || dodge_ == Dodge::Jump) {
+        const float f270 = as<JumpLocal>().f270;
+        const float end = f270 > 0.0f ? f270 : g.LayerDuration(0);
+        const float progress = DodgeWallProgress(end, g.LayerTime(0));
+        const DodgeConfig& c = f.dodge->config();
+        hooks.dodgeWallArm(dodge_ == Dodge::Air
+                               ? AirDodgeWallProbe(progress, c.airToWall)
+                               : JumpDodgeWallProbe(progress, as<AirMotionDriver>().hvel, as<AirMotionDriver>().vy,
+                                                    c.jumpToWall));
+    }
     UpdateEnv uenv(d, f);
     JumpLocalUpdate(d, dt, f.now, uenv);
     auto& p = *reinterpret_cast<FallProc*>(proc_);
@@ -2288,7 +2810,7 @@ AirDriver::Motion AirDriver::motion(const AirFrame& f) {
     } else {
         predict_.air(*f.world, f.mover, p, row(f.xf, 3), air.res, f.dt);
         // Batch A 0x12df410 in order: vf29, vf31 (the air lean; HeroStateMeleeAir's 0x1243bf0 is empty), vf30.
-        if (!windup_) fallProc_.jumpLean(p, f, tm_, dodge_ ? &dodge_->processorServices : nullptr);
+        if (!windup_) fallProc_.jumpLean(p, f, tm_);
         jumpRate(p, f);
         if (jumpClass(p.type) != kStateMeleeAir) jumpLines(f);
     }

@@ -3,6 +3,7 @@
 // floor probes) and 0xf0baa0 (swing physics). Contract: docs/re/dropoff-hunter.md. Everything is MSM2 space;
 // call inside GameMxcsr.
 #pragma once
+#include "msm2/ground_motion.h"
 #include <cstdint>
 
 #include "msm2/dropoff.h"
@@ -56,6 +57,8 @@ public:
     // 0xf0baa0 / 0xf0b700: nearest floor point to `a`.
     bool nearest(const Vec3& a, Vec3* out) const;
     const msm2::dropoff::DropoffHunter& state() const { return d_; }
+    // 0xf0cb30: a state's requested direction (+0x438, its time +0x444), which the next issue probes along.
+    void requestDirection(const Vec3& v) { msm2::dropoff::RequestDirection(d_, v); }
 
 private:
     msm2::dropoff::DropoffHunter d_;

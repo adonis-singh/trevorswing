@@ -258,7 +258,6 @@ struct PerchLock {
     uint32_t count;
 };
 
-struct AirDodgeBinding;
 class Traversal {
 public:
     virtual ~Traversal() = default;
@@ -276,8 +275,6 @@ public:
     virtual Vec3 perchPoint(Vec3 pos) const = 0;
     // The hero's web lines (the rope manager the states call).
     virtual WebRopes& webs() = 0;
-    // Borrowed actor binding must outlive this traversal; rebind only after its Dodge has exited.
-    virtual void setDodgeBinding(AirDodgeBinding* binding) = 0;
 };
 
 }  // namespace msm2host

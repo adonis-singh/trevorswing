@@ -110,6 +110,10 @@ struct Host final : GroundHost {
   bool webZip(uint32_t) override { return false; }
   bool perch() override { return false; }
   bool beamMove(uint8_t) override { return false; }
+  // No JumpDodgeLand in these recordings.
+  bool perchForce() override { std::abort(); }
+  void dodgeContinue() override { std::abort(); }
+  void dropoffDirection(const Vec3&) override { std::abort(); }
   bool roll(float) override { return false; }
   bool freeRun() override { return false; }
   void animAdvance() override { anim->frameStart(dt); }

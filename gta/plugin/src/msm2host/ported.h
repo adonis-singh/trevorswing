@@ -95,7 +95,6 @@ public:
     virtual msm2::pose::Pose instancePose(const msm2::animgraph::Instance& in, float t) const = 0;
 };
 
-// Native Dodge requires Traversal::setDodgeBinding; air.h defines its borrowed actor/service contract.
 std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& anim);
 
 // STAND-IN for the hosts that run without the hero graph data (air_host): every clip lasts 1 s, graph variables

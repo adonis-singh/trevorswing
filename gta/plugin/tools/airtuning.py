@@ -4,10 +4,10 @@ dumps). Per hosted jump type the host starts each state from the driver and tran
 state's first OnEnter, and answers the config calls with what MSM2 returned in that state.
 
   airtuning.py <out> <session>...   each part from the first listed session that has it; one process per session
-  e.g. data/gta/tuning/high_swings.tsair17 testset/high_swings testset/falls_landings testset/point_launch
+  e.g. data/gta/tuning/high_swings.tsair18 testset/high_swings testset/falls_landings testset/point_launch
   testset/air_tricks dev/ground_jump testset/swing_jump_chain (dev/ground_jump has the HeroTraversalConfig dump)
 
-File (little endian): "TSAIR017", then for SwingJump (type 0x11, HeroStateJumpLocal_OnEnter), Jump (type 0,
+File (little endian): "TSAIR018", then for SwingJump (type 0x11, HeroStateJumpLocal_OnEnter), Jump (type 0,
 HeroStateJumpLocal_OnEnter), Fall (type 0xb, HeroStateFallLocal_OnEnter), the web zip's exit jump (SwingJump
 type 0x12), the point launch's jump (Jump type 0x2c, testset/point_launch), the air trick (HeroStateAirTrick2Local
 type 0x38, testset/air_tricks; its OnEnter 0x12c3ba0 calls HeroStateJumpLocal_OnEnter), the wall jump (Jump type 0x14,
@@ -21,7 +21,9 @@ HeroStateJumpDismount's ledge jump down, hand-plant down and step down (Jump typ
 TransitionJumpDownFromLedge 0x1113f00, testset/high_swings, airtuning/swing_jump_chain_0256 and
 airtuning/swing_jump_chain_1015 6284), the wall crawl perch's jump (Jump type 0x19, TM vf91 0x1112620,
 testset.1004-0159/swing_hang frame 2124) and JumpLand's handspring jump (Jump type 0x33, TM +0x2a8 from
-HeroStateJumpLand with the HandspringExitOn range, testset/swing_jump_chain frame 5773) in that order:
+HeroStateJumpLand with the HandspringExitOn range, testset/swing_jump_chain frame 5773), then the dodges: HeroStateTraversalDodgeLocal (type 0x2c, the traversal dodge
+TM vf33 0x1106930), HeroStateAirDodgeLocal (type 0x24) and HeroStateJumpDodgeLocal (type 0x22), all three from
+testset/air_dodge; a kind is a (jump type, driver vtable) pair. In that order:
   driver pre-state 0x3c0, transition data 0xb0,
   driver +0x268..+0x2e4 (0x7c) and +0x35c (u32) after the state's first Motion (vf39 entity config),
   vf20 config 0x70, vf21 config 0x28, 0xf3c540 config 0x60 at the first vf41 (Fall: driver +0x358 0x3e or 0xb)
@@ -69,7 +71,9 @@ KINDS = [(0x11, "HeroStateJumpLocal_OnEnter", 0x5462ca8), (0, "HeroStateJumpLoca
          (0x1c, "HeroStateJumpLocal_OnEnter", 0x5446e00), (2, "HeroStateJumpLocal_OnEnter", 0x5446e00),
          (8, "HeroStateJumpLocal_OnEnter", 0x5455e50), (0xa, "HeroStateJumpLocal_OnEnter", 0x5455e50),
          (9, "HeroStateJumpLocal_OnEnter", 0x5455e50), (0x19, "HeroStateJumpLocal_OnEnter", 0x5446e00),
-         (0x33, "HeroStateJumpLocal_OnEnter", 0x5446e00)]
+         (0x33, "HeroStateJumpLocal_OnEnter", 0x5446e00), (0x2c, "HeroStateJumpLocal_OnEnter", 0x5463180),
+         (0x24, "HeroStateJumpLocal_OnEnter", 0x5452900), (0x22, "HeroStateJumpLocal_OnEnter", 0x5456460)]
+KEYS = [(t, vt) for t, _, vt in KINDS]
 # Fall (0xb) runs with the config of jump type driver +0x358 (vf20 0x12e99e0, vf21 0x12e9a80); +0x358 == 0x3e
 # (TransitionFall's default request) and +0x358 == 0xb (the swing-fail dive's fall) both select the Fall config.
 FALL_OWN_CONFIG = (0x3e, 0xb)
@@ -84,6 +88,9 @@ def scan(src):
     stacks = {}  # tid -> [(name, seq, pre dumps)]
     with open(src / "rec.bin", "rb") as f:
         (base,) = struct.unpack_from("<Q", f.read(16), 8)
+
+    def key(drv):  # the driver's (jump type +0x354, vtable)
+        return struct.unpack_from("<I", drv, 0x354)[0], struct.unpack_from("<Q", drv, 0)[0] - base
     for typ, p in records(src):
         if typ == recording.HOOKDEF:
             hid, _, _ = struct.unpack_from("<IQB", p, 0)
@@ -114,10 +121,9 @@ def scan(src):
             st.append((name, seq, d))
             parent = st[-2][0] if len(st) > 1 else None
             if name in ("HeroStateJumpLocal_OnEnter", "HeroStateFallLocal_OnEnter") and parent != "HeroStateFallLocal_OnEnter":
-                t = d["pre data"][0x91]
-                vt = struct.unpack_from("<Q", d["pre drv"], 0)[0] - base
-                if (t, name, vt) in KINDS and t not in entry:
-                    entry[t] = (d["pre drv"][:0x3c0], d["pre data"][:0xb0])
+                k = (d["pre data"][0x91], struct.unpack_from("<Q", d["pre drv"], 0)[0] - base)
+                if (k[0], name, k[1]) in KINDS and k not in entry:
+                    entry[k] = (d["pre drv"][:0x3c0], d["pre data"][:0xb0])
             if name == "gj_cfg":
                 glob.setdefault("travcfg", d["pre cfg"])
             if name == "JumpLocal_vf41":
@@ -136,18 +142,19 @@ def scan(src):
         if name == "HeroStateJumpLocal_Motion":
             if "pre drv" not in pre:
                 continue  # the driver dump was unreadable (testset.1004-0159/swing_hang has such calls)
-            t = struct.unpack_from("<I", pre["pre drv"], 0x354)[0]
+            k = key(pre["pre drv"])
             post = d["post drv"]
-            if t in entry and t not in cfgblock and post[0x360] == 1:
-                cfgblock[t] = post[0x268:0x2e4] + post[0x35c:0x360]
+            if k in entry and k not in cfgblock and post[0x360] == 1:
+                cfgblock[k] = post[0x268:0x2e4] + post[0x35c:0x360]
         elif name in VF41_CFG and enclosing41 is not None:
-            t, sub = struct.unpack_from("<II", enclosing41[2]["pre drv"], 0x354)
-            if t == 0xb and sub not in FALL_OWN_CONFIG:
+            k = key(enclosing41[2]["pre drv"])
+            sub = struct.unpack_from("<I", enclosing41[2]["pre drv"], 0x358)[0]
+            if k[0] == 0xb and sub not in FALL_OWN_CONFIG:
                 continue
             label, size = VF41_CFG[name]
             v = d[label][:size]
-            vf41.setdefault(t, {}).setdefault(name, Counter())[v] += 1
-            first41.setdefault(t, {}).setdefault(name, v)
+            vf41.setdefault(k, {}).setdefault(name, Counter())[v] += 1
+            first41.setdefault(k, {}).setdefault(name, v)
         elif name == "fn_f3c610" and st and st[-1][0] == "TM_TransitionFall":
             glob.setdefault("f3c610", d["post cfg"][0x10:0x14])
     return src, entry, cfgblock, vf41, first41, glob
@@ -169,7 +176,7 @@ def main():
         for t, e in s_entry.items():
             if t not in have:
                 entry[t] = e
-                print(f"  type {t:#x} entry from {src}")
+                print(f"  type {t[0]:#x} {t[1]:#x} entry from {src}")
                 if t in s_cfgblock:
                     cfgblock[t] = s_cfgblock[t]
         for t in s_first41.keys() - have:
@@ -178,27 +185,27 @@ def main():
                 vf41.setdefault(t, {}).setdefault(n, Counter()).update(s_vf41[t][n])
         for k, v in s_glob.items():
             glob.setdefault(k, v)
-    missing = [f"{part} {t:#x}" for t, _, _ in KINDS for part, have in
-               (("entry", entry), ("vf39 config", cfgblock), ("vf41 configs", first41)) if t not in have]
+    missing = [f"{part} {t:#x}/{vt:#x}" for t, vt in KEYS for part, have in
+               (("entry", entry), ("vf39 config", cfgblock), ("vf41 configs", first41)) if (t, vt) not in have]
     need = ["mover", "gk", "g81d0", "travcfg", "f3c610"]
     missing += [k for k in need if k not in glob]
     if missing:
         sys.exit(f"not in these sessions: {missing}")
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "wb") as f:
-        f.write(b"TSAIR017")
-        for t, _, _ in KINDS:
-            drv, data = entry[t]
-            f.write(drv + data + cfgblock[t])
+        f.write(b"TSAIR018")
+        for k in KEYS:
+            drv, data = entry[k]
+            f.write(drv + data + cfgblock[k])
             for name in VF41_CFG:
-                f.write(first41[t][name])
+                f.write(first41[k][name])
         gk, cfg = glob["gk"], glob["travcfg"]
         f.write(gk[0:4] + gk[8:12] + glob["g81d0"] + fields(cfg, HEAD_CFG) + glob["f3c610"] + fields(cfg, TAIL_CFG)
                 + glob["mover"])
     print(f"{out}:")
-    for t, _, _ in KINDS:
-        spread = ", ".join(f"{n} {len(c)} distinct in {sum(c.values())}" for n, c in vf41[t].items())
-        print(f"  type {t:#x}: {spread}")
+    for k in KEYS:
+        spread = ", ".join(f"{n} {len(c)} distinct in {sum(c.values())}" for n, c in vf41[k].items())
+        print(f"  type {k[0]:#x} {k[1]:#x}: {spread}")
 
 
 if __name__ == "__main__":

@@ -218,6 +218,7 @@ struct RecHost final : msm2host::WingsHost {
   void blenderHold(float) override {}
   void blenderHoldEnd(float) override {}
   bool swing() override { return ce->Swing(); }
+  bool jump() override { return ce->Jump(); }
   bool webZip(uint32_t flags) override { return ce->WebZipEarly(flags); }
   bool fall(const Vec3& vel, uint32_t hash, uint32_t hashC, bool flag) override {
     return ce->Fall(vel, hash, hashC, flag);
@@ -251,7 +252,7 @@ Mat4 identity() {
 const char* unhosted_exit(const st::Node& check) {
   static const std::pair<const char*, const char*> slots[] = {
       {"ww_tm7a0", "+0x7a0"},          {"ww_tmstop", "WingsuitStop"},       {"fn_110c8a0", "WebLineFire"},
-      {"TM_TransitionSwingCorner", "SwingCorner"}, {"ww_airtrick", "AirTrick"}, {"TM_TransitionJump", "Jump"},
+      {"TM_TransitionSwingCorner", "SwingCorner"}, {"ww_airtrick", "AirTrick"},
       {"fn_11210b0", "Drag"},          {"fn_1110150", "LedgeGrab"},         {"TM_TransitionWallRun", "WallRun"},
       {"fn_112ede0", "Swim"},          {"fn_1130c50", "Pickup"},            {"fn_110dd50", "WebYank"},
       {"ww_tm668", "WallGrasp"},       {"fn_1107910", "PowerJump"},         {"fn_11076e0", "VenomDash"}};
