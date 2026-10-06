@@ -170,8 +170,12 @@ std::optional<GtaHit> HeroHits::frame(int ped, const GtaWorld& world) {
 
     GtaHit hit;
     hit.amount = lost;
+    // An explosion within kExplosionReach this frame makes the loss an explosion's: ADD_EXPLOSION's blasts damage the
+    // ped without a weapon GTA reports (HAS_PED_BEEN_DAMAGED_BY_WEAPON(WEAPON_EXPLOSION) false; gta5b 10-06).
+    GVec boomAt{};
+    const bool boom = explosionCenter(at, &boomAt);
     if (WEAPON::HAS_PED_BEEN_DAMAGED_BY_WEAPON(ped, 0, 1)) hit.kind = GtaHit::Kind::Melee;
-    else if (WEAPON::HAS_PED_BEEN_DAMAGED_BY_WEAPON(ped, kWeaponExplosion, 0)) hit.kind = GtaHit::Kind::Explosion;
+    else if (boom || WEAPON::HAS_PED_BEEN_DAMAGED_BY_WEAPON(ped, kWeaponExplosion, 0)) hit.kind = GtaHit::Kind::Explosion;
     else if (WEAPON::HAS_PED_BEEN_DAMAGED_BY_WEAPON(ped, kWeaponFire, 0)) hit.kind = GtaHit::Kind::Fire;
     else if (WEAPON::HAS_PED_BEEN_DAMAGED_BY_WEAPON(ped, kWeaponRammedByCar, 0) ||
              WEAPON::HAS_PED_BEEN_DAMAGED_BY_WEAPON(ped, kWeaponRunOverByCar, 0))
@@ -197,7 +201,10 @@ std::optional<GtaHit> HeroHits::frame(int ped, const GtaWorld& world) {
     if (hit.kind == GtaHit::Kind::Bullet && hit.attacker && ENTITY::IS_ENTITY_A_PED(hit.attacker) &&
         WEAPON::GET_WEAPONTYPE_GROUP(WEAPON::GET_SELECTED_PED_WEAPON(hit.attacker)) == kGroupSniper)
         hit.kind = GtaHit::Kind::Sniper;
-    if (hit.kind == GtaHit::Kind::Explosion) hit.center = explosionCenter(at, &hit.explosionPos);
+    if (hit.kind == GtaHit::Kind::Explosion) {
+        hit.center = boom;
+        hit.explosionPos = boomAt;
+    }
     ENTITY::CLEAR_ENTITY_LAST_DAMAGE_ENTITY(ped);
     WEAPON::CLEAR_PED_LAST_WEAPON_DAMAGE(ped);
     char buf[200];
