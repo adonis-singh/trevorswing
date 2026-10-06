@@ -5675,13 +5675,16 @@ private:
         bool perchForce() override { return false; }  // STAND-IN as perch(): the ground TransitionPerch is not hosted
         void dodgeContinue() override { o->dodge_.cont(o->now_); }
         void dropoffDirection(const Vec3& v) override { o->dropoff_.requestDirection(v); }
-        // TM +0xc8 TransitionRoll: on the ground the dodge type is 0x20 (contact): TM +0xd8's HeroStateDodgeToWall
-        // (dodgeWallReq_), else the ground roll HeroStateRoll (requested on the ground states).
+        // TM +0xc8 TransitionRoll: with mover contact (+0x6dc > 0) the dodge type is 0x20: TM +0xd8's
+        // HeroStateDodgeToWall (dodgeWallReq_), else the ground roll HeroStateRoll (requested on the ground states).
+        // Without contact (a ground state keeps running until contact is below -0.07 s: Run off a curb or down a
+        // slope) 0x1087060 gives 0x24 and 0x11048d0 takes TransitionJump: HeroStateAirDodge, entered after the ground
+        // state's OnExit (groundLeft's dodgeEnter), as from the air.
         bool roll(float t, uint32_t flags) override {
             const HostDodge::RollResult r = o->dodge_.roll(o->dodgeFrameIn(false, false), t, nullptr, flags, o->rollHost_);
-            if (r.dodge) throw std::logic_error("ground: an air dodge from a ground state");
+            if (r.dodge) o->dodgeReq_ = r.dodge;
             if (r.roll) o->ground_->request(*r.roll);
-            return r.wall || r.roll;
+            return r.dodge || r.wall || r.roll;
         }
         bool dodgeJump(float window, const Vec3* dir, uint32_t flags, const st::SwingJumpData* data) override {
             o->dodgeReq_ =
