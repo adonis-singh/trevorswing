@@ -199,9 +199,13 @@ std::unique_ptr<Tuning> loadTuning(const std::string& path) {
 std::unique_ptr<tslp::LedgeWorld> loadLedgeWorld(const std::string& path, std::vector<uint8_t>& file) {
     FILE* f = fopen(path.c_str(), "rb");
     if (!f) throw std::runtime_error("cannot open " + path);
-    uint8_t chunk[65536];
-    for (size_t n; (n = fread(chunk, 1, sizeof chunk, f)) > 0;) file.insert(file.end(), chunk, chunk + n);
+    // One read into a buffer of the file's size: the whole map's file is 105 MB (Host::restart reloads it).
+    fseek(f, 0, SEEK_END);
+    file.resize(static_cast<size_t>(ftell(f)));
+    fseek(f, 0, SEEK_SET);
+    const size_t n = fread(file.data(), 1, file.size(), f);
     fclose(f);
+    if (n != file.size()) throw std::runtime_error("short read of " + path);
     return std::make_unique<tslp::LedgeWorld>(file.data());
 }
 
