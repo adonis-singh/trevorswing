@@ -1,0 +1,23 @@
+{
+  "msm2": "data/recordings/testset.1005-0709/swing_walls",
+  "pad": "harness/pads/swing/swing_walls.pad",
+  "hero": "miles",
+  "spot": {
+    "x": 43.727,
+    "y": -809.967,
+    "z": 129.105,
+    "heading": 280.238
+  },
+  "spot_source": "data/scratch/claude-qa/corner/search.py (the window's wall run seeded on 300+400 downtown facade points in tse_game, kept where the host plays Wall_Run_Corner_ToWallRun_4m): 3 of 338 facades; this one seeds the wall run on the facade at 88.44,-841.44,66.56 (normal -0.94,0.34); the spot is the row-0 feet that maps the recorded wall point there. Corner class from row 8, the clip's two webs at rows 18 and 21 (MSM2: class 1259 + ropes 1267/1270 rows).",
+  "clock": [
+    14,
+    0
+  ],
+  "weather": "EXTRASUNNY",
+  "window": [
+    1230,
+    1300
+  ],
+  "seed_wallrun": true,
+  "msm2_source": "testset swing_walls (Miles, midtown): the only MSM2 recording with Wall_Run_Corner_ToWallRun_4m; no Peter take reaches it (14 peter_tower pads tried, data/scratch/claude-qa/corner)"
+}
