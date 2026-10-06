@@ -113,8 +113,10 @@ SOURCES = ("port/**/*.cpp", "port/**/*.h", "gta/plugin/src/msm2host/*.cpp")
 # names), which the host requests from data rather than from a constant in the code.
 TUNING = "data/gta/tuning/*"
 # Then the classes the hero's config assets name for hosted states: HeroDodgeConfig DodgeGround AnimName
-# (HeroStateRoll, port/state/roll.cpp; its RecoveryAnimName is empty, tests/host/dodge_host prints both).
-CONFIGURED = """Dodge_Ground""".split()
+# (HeroStateRoll, port/state/roll.cpp; its RecoveryAnimName is empty, tests/host/dodge_host prints both), and the
+# idle class Move_Intro's AllowIdleTransition event names (RunAllowIdleTransitions: Run's TransitionIdle anim when it
+# stops during its start; dev/peter_ground_flat_ref 1231).
+CONFIGURED = """Dodge_Ground Move_Intro_ToOutro""".split()
 
 
 KANY = 0xfe3ea8d6  # tag value matching any
