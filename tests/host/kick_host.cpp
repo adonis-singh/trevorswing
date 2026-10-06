@@ -7,6 +7,8 @@
 //   kick_ground: from 6 m over a flat floor: the kick meets the floor and plays on the ground until its window lets
 //                it go (0x11a0420), the hand-back from Idle.
 //   kick_air:    from 60 m: the kick's window lets the fall go at its kFall event (0x119fb80, TM +0xb0).
+//   kick_behind / kick_side: from 60 m with a wall 5 m behind / 8 m to the side: the web line ends on it (the hunter
+//                keeps hits on the aim point's side of the hero; the kick_wall wall ahead is not one of them).
 //   kick_wall:   from 30 m with a wall 7 m ahead: the dodge-to-wall probes find it, TransitionDodgeToWall requests
 //                HeroStateDodgeToWall (HostDodgeToWall): the hero dodges to 0.3 m off the wall, holds there for
 //                HeroDodgeConfig's MaxTimeOnWall after its clip's 0x3bff28c9 event and falls off at 3 m/s along the
@@ -209,6 +211,8 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   scenario("kick_ground", 6.0f, {}, {"fall", "melee_air", "swing_kick", "idle"}, argv[1], argv[2]);
   scenario("kick_air", 60.0f, {{{0, -1, 0}, -80.0f}}, {"fall", "melee_air", "swing_kick", "fall"}, argv[1], argv[2]);
+  scenario("kick_behind", 60.0f, {{{0, 0, 1}, -5.0f}}, {"fall", "melee_air", "swing_kick", "fall"}, argv[1], argv[2]);
+  scenario("kick_side", 60.0f, {{{-1, 0, 0}, -8.0f}}, {"fall", "melee_air", "swing_kick", "fall"}, argv[1], argv[2]);
   scenario("kick_wall", 30.0f, {{{0, 0, -1}, -7.0f}},
            {"fall", "melee_air", "swing_kick", "dodge_to_wall", "fall", "jump_land_idle", "idle"}, argv[1], argv[2]);
   return 0;
