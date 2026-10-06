@@ -54,18 +54,36 @@ inline std::optional<uint64_t> hardwareTimestampCounter() {
 
 // The streamer's full memory barrier (GTA 0x127987f); C++ keeps it portable across host architectures.
 inline void mfence() { std::atomic_thread_fence(std::memory_order_seq_cst); }
-// LOCK INC/DEC (GTA a91950): serialize the complete update, including packed
-// unaligned storage. One mutex across widths preserves overlapping updates.
+// LOCK-prefixed read-modify-writes (XADD, CMPXCHG, XCHG with memory, ADD/SUB/AND/OR/XOR, BTS/BTR/BTC, INC/DEC; GTA
+// a91950, MSM2's job counters 2c72c0c): atomic for every thread of the translated program. f(before) is the value
+// written; the result is the value before. A naturally aligned operand is updated with the host's compare-exchange;
+// a misaligned one (packed storage, a split lock) under one mutex shared by the misaligned updates of every width.
 inline std::mutex& lockedScalarMutex() { static std::mutex mutex;return mutex; }
-template<class T>
-inline T lockedAdd(void* memory,T delta) {
+template<class T,class F>
+inline T lockedUpdate(void* memory,F f) {
   static_assert(std::is_unsigned_v<T>);
-  std::lock_guard lock(lockedScalarMutex());
-  std::atomic_thread_fence(std::memory_order_seq_cst);
-  T before;std::memcpy(&before,memory,sizeof before);
-  const T after=T(before+delta);std::memcpy(memory,&after,sizeof after);
-  std::atomic_thread_fence(std::memory_order_seq_cst);
+  if(reinterpret_cast<uintptr_t>(memory)%sizeof(T)) {
+    std::lock_guard lock(lockedScalarMutex());
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    T before;std::memcpy(&before,memory,sizeof before);
+    const T after=T(f(before));std::memcpy(memory,&after,sizeof after);
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    return before;
+  }
+  T* p=static_cast<T*>(memory);
+  T before=__atomic_load_n(p,__ATOMIC_SEQ_CST);
+  while(!__atomic_compare_exchange_n(p,&before,T(f(before)),false,__ATOMIC_SEQ_CST,__ATOMIC_SEQ_CST)) {}
   return before;
+}
+template<class T>
+inline T lockedAdd(void* memory,T delta) {return lockedUpdate<T>(memory,[delta](T a){return T(a+delta);});}
+template<class T>
+inline T lockedXchg(void* memory,T value) {return lockedUpdate<T>(memory,[value](T){return value;});}
+// CMPXCHG: desired is written when the memory holds expected (otherwise its own value, as the locked instruction);
+// the result is the value before, equal to expected when desired was written.
+template<class T>
+inline T lockedCmpxchg(void* memory,T expected,T desired) {
+  return lockedUpdate<T>(memory,[expected,desired](T a){return a==expected?desired:a;});
 }
 // GTA 0x1279890 flushes completed read buffers before their callback; portable hosts use coherent RAM.
 inline void clflush(const void* p) {

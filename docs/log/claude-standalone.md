@@ -1149,3 +1149,74 @@ the frame loop commit, Peter's Actor tick report (Msm2ReportHeroActor prints onl
 Scripts: data/scratch/claude-standalone/run (prog.sh T= FRAMES= PAD= TRACE= ETRACE=; progbrk.sh BRK="rva..." STOP=;
 hang.sh), frame/ (native recordings: rec_early.py SPEC SESSION SECS [menu], order.py, refrun.py, regs.py, dumps.py).
 Native recordings made: dev/standalone-order1, dev/standalone-watch1, dev/standalone-wload1.
+
+## 2026-10-06 (night, resumed) — the render-job hang was the translator; boot to the save's loading; audio and oracle checks
+
+Render-job hang near frame 2 (fixed): the main thread waited in 2a6ec40 on a job whose completion count (+0x9c) stayed
+below its total (+0xa0) with every job worker idle. The job executor 2c72b70 adds its finished count with
+`lock xadd [rbx+0x9c]`; engine/tools/lift.py translated LOCK-prefixed read-modify-writes as plain read/add/write
+("the translations run on one thread"), so concurrent completions were lost. The whole program now runs on many
+threads: lift.py emits LOCK XADD, CMPXCHG, ADD/SUB/AND/OR/XOR, BTS/BTR/BTC, INC/DEC/NEG/NOT and XCHG with a memory
+operand through tse/simd.h's lockedUpdate / lockedAdd / lockedXchg / lockedCmpxchg (the host's compare-exchange on
+naturally aligned operands, the one mutex for misaligned ones). Spider-Man2.exe has 4665 lock xadd, 1438 lock inc,
+982 lock cmpxchg, 413 lock or, 472 xchg with memory, 241 lock dec, 241 lock add, 139 lock and, 10 lock bts/btr. After
+re-lifting, the frames run without the hang (10736 frames in one run). The GTA translations committed under
+engine/src/*/lifted were made by the older lift.py and keep the plain forms (not re-lifted here).
+Also fixed on the way: TryEnterCriticalSection as Wine's RtlTryEnterCriticalSection (LockCount -1 -> 0, then the host
+lock; it stopped when an EnterCriticalSection had counted itself in first).
+
+Boot without the movie and the title screen (coordinator decision (b), 2026-10-06):
+- Native flow (recordings dev/standalone-cont2, -push1, -lobby1; RTTI names of the mode objects): the application's
+  game modes app+0x8c0.. (registered by 375870): 0 ModeBoot, 1 ModeDebugFrontend, 2 ModeLobby, 3 ModeLoading,
+  4 ModeGameplay, 5 ModeFullscreenMovie; app+0x900 current, +0x908 requested (3507a00). Boot (1526fd0) queues the
+  boot movie, waits for it and for the save system, then 15272a0 requests Lobby. The Lobby (152aaa0) loads the lobby
+  world itself (152b110 -> 1615710(save, &7, ...): kLobbySlot) and requests Loading, then Gameplay: the title screen
+  is the UI over Gameplay mode with the lobby world. The title's Continue is the frontend handler d1a990..d1aa8f: with
+  one present slot (1614d70 == 1) the slot is 1614d30's, and if the save's language matches (14d34f0 == 3074690)
+  SaveSystemGame::LoadSlot 16154f0(save b6c2a08, &slot, 0, &-1, 0x80, -1); then Loading and Gameplay again.
+- The Game: Msm2SkipMovies (the movie player 9f16e80 plays nothing: open 2b69d50 gives no slot 0xffff, its status
+  2b69250 of that slot is 3; the movie sequencer 15273d0 ends the movie through its own 0xffff handling, states
+  5-6-7-8-9-0 in 7 frames); Msm2Continue (the handler's steps above, issued once Gameplay runs and the save system is
+  idle; throws for no slot, several slots or a language reload); Msm2FramesToHero; Msm2HeroActor finds the hero as the
+  live Actor (actor array [c0bec50], 0xc0 each) with a HeroPointerCache (ClassInfo b1f26d0). The Game's own hero BODY
+  load and Actor creation are gone (the game spawns the hero from the save). The save is the harness's peter_tower,
+  copied into the program's save folder (Documents\Marvel's Spider-Man 2\<the Steam boundary's id>).
+- Known differences from the shipped run, skipped boot steps: the boot movie (BootSequence_PC_4k.movie) is not
+  decoded or shown (Bink not translated); the title screen UI (Coherent UI) is not run, so its menu state (frontend
+  object fields such as +0x95078, the lobby's UI-driven sub-states) is not set; Continue is issued by the Game.
+- Run (tse_msm2_program, gamescope headless): Boot 0 -> Lobby 2 at frame 57 -> Loading 3 at frame 93.
+  STOP: Loading reaches the DirectStorage layer's object read 32265b0 -> 3228310 (kind 2: a read into a D3D12
+  resource; the storage device answers "supports GPU decompression" as under Proton), which the IO boundary
+  (win32_storage.cpp) does not answer yet. Next: object reads (kinds 2 and 3) in Msm2IoSystem into the program's
+  D3D12 resources, with the GDeflate decompression dstorage.dll does on the GPU.
+- Platform answers added: WinHttpConnect / OpenRequest / AddRequestHeaders / SetOption / SendRequest as Wine's
+  winhttp without a network (the analytics client 9f0d4c0's thread 30ced50; SendRequest fails with 12007
+  ERROR_WINHTTP_NAME_NOT_RESOLVED; decision taken here: the program has no network, the analytics posts fail as on
+  an offline host); K32GetProcessMemoryInfo (fill_vm_counters over /proc/self/status); SetFilePointer.
+- Not yet: the save folder's prefs-autosave.save is not found ("Loading Slotless: latest save Missing" three times;
+  natively the second finds it). Not analysed.
+
+Proton audio check (data/scratch/claude-standalone/audio/probe.cpp: Wwise's WASAPI sequence, run under GE-Proton11-3
+in its own prefix ~/Games/prefixes/audio-probe):
+- Same as the boundary: the default endpoint's properties (DeviceDesc "Speakers", FormFactor 1, PhysicalSpeakers the
+  OR of all sinks (7), DeviceFormat 16-bit PCM of the mix format), GetMixFormat (float32 2 ch 48 kHz, mask 3),
+  ISpatialAudioClient 0 objects, SetDuckingPreference, IsOffloadCapable 0, SetClientProperties S_OK, Initialize(shared,
+  EVENTCALLBACK, 533332) S_OK, GetBufferSize 2560, GetStreamLatency 200000 (minreq + period at a 10 ms period),
+  padding after one event = buffer - one period.
+- Differs: GetDevicePeriod: Wine def 100000 / min 53333 (pulse's minreq for a 1-frame request: 256 frames), the
+  boundary def/min = SDL's device buffer (1024 frames: 213333). So Wwise's event period is 21.3 ms here vs 10 ms
+  under Proton. Wine's endpoint list order follows its registry (DualSense first); the boundary's is the server
+  default first, then SDL's order. Wine lists 3 render endpoints, SDL 3 playback devices + the default.
+  Open: the minimum period needs the server's minreq, which SDL does not give.
+
+Engine-init oracle triage (tse_msm2_engine_init_oracle against dev/standalone-engine-init1, after this session's
+changes; compare output data/scratch/claude-standalone/oracle/compare.txt): users system 22/22 fields match. Steps:
+28 same; the others differ only in
+- heap pointers (native 0x1_25xx_xxxx, ours 0x55b0_xxxx_xxxx; 2db31f0, 2ce9f90, 2c82a80/2c82be0): addresses, not values;
+- Win32 handle values (2c7fff0, 2c7fcf0: Wine's 0x188, 0x18c, ... ours 0xa66db, ...): the platform's handle numbering
+  is not Wine's (multiples of 4 from a small base). Recorded as a difference; nothing found that reads a handle's value;
+- random identifiers (2ba6290 +c0, 2bae9e0 +80: 128-bit values from the random source);
+- QueryPerformanceCounter values (2dad300 +0: both "since boot", different boots);
+- stack frames passed as rcx (2a249e0, 2a24db0, 2a25000, 2a24d90): not objects.
+13 steps are the Game's own (users system 2dba720's steps, 2d2c090, graphics Init 3179b50/317ac50, 2af6040) and have
+no native top-level record (the hook DLL attaches after them or they run inside 2dba720 natively).
