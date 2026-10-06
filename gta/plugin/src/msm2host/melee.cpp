@@ -567,6 +567,14 @@ void HostMeleeSynced::exit(const MeleeFrame& f) {
     m.live = false;
 }
 
+void HostMeleeSynced::drop() {
+    Impl& m = *m_;
+    m.pending.clear();
+    m.guestPeds.clear();
+    m.guestClass = 0;
+    m.live = false;
+}
+
 void HostMeleeSynced::gravityEvent(const MeleeFrame& f, const msm2::animgraph::Graph::Event& e) {
     Impl& m = *m_;
     if (!m.live) throw std::logic_error("HostMeleeSynced::gravityEvent without a melee state");

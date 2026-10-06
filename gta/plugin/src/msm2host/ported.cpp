@@ -664,6 +664,7 @@ public:
         runMomentum_ = {0.0f, 0.0f, 0.0f};
         macroTime_ = 100.0f;  // HeroMacroState's constructor value (0xf1b250)
         // HeroHealth as a fresh hero has it: no hit, no reaction, an empty stagger meter and no immunities.
+        synced_.drop();  // a melee move the hand-back cut off (MSM2's hero states start fresh at the entry)
         health_ = {};
         health_.appliedTime = hitTun_->appliedTime;
         health_.reactedTime = hitTun_->reactedTime;
