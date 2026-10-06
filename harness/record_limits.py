@@ -3,7 +3,8 @@
 
   MSM2_OWNER=<you> [MSM2_INSTANCE=msm2b] record_limits.py [SESSION ...] [--take N]
 
-Each SESSION (default: every harness/testset/*.json) is played with its save, pad, hero and stall into
+Each SESSION (default: every harness/testset/*.json and harness/limits/*.json, the takes made only for the limits:
+camera turns in states no test-set session turns the camera in) is played with its save, pad, hero and stall into
 data/recordings/limits/<SESSION>[_<N>] with only testset/frame.spec, testset/state.spec and limits.spec (the test set's
 union runs MSM2 at ~15 fps; per-frame limits from it are a different frame rate than the renders). A finished take
 (session.json present) is kept. The lock is taken and released per take, like record_testset.py.
@@ -17,7 +18,7 @@ from pathlib import Path
 
 import msm2
 
-SESSIONS = msm2.REPO / "harness/testset"
+SESSIONS = (msm2.REPO / "harness/testset", msm2.REPO / "harness/limits")
 SPECS = [msm2.REPO / "harness/hook/specs/testset/frame.spec", msm2.REPO / "harness/hook/specs/testset/state.spec",
          msm2.REPO / "harness/hook/specs/limits.spec"]
 OUT = msm2.RECORDINGS / "limits"
@@ -29,8 +30,8 @@ def main():
     ap.add_argument("--take", type=int)
     a = ap.parse_args()
     owner = os.environ["MSM2_OWNER"]
-    for name in a.sessions or sorted(p.stem for p in SESSIONS.glob("*.json")):
-        cfg = json.loads((SESSIONS / f"{name}.json").read_text())
+    for name in a.sessions or sorted(p.stem for d in SESSIONS for p in d.glob("*.json")):
+        cfg = json.loads(next(d / f"{name}.json" for d in SESSIONS if (d / f"{name}.json").exists()).read_text())
         out = f"limits/{name}" + (f"_{a.take}" if a.take else "")
         if (msm2.RECORDINGS / out / "session.json").exists():
             print(f"{out}: recorded")

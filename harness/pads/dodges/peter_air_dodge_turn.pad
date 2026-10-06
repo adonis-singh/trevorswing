@@ -1,0 +1,17 @@
+# Peter (save peter_tower): peter_air_dodge with the camera turning (right stick full right) through the AirDodge
+# (B in the perch drop's slow fall) and the TraversalDodge after the swing jump (harness/limits/peter_air_dodge_turn.json).
+# frames buttons lt rt lx ly rx ry
+20 - 0 0 0 0 0 0
+60 - 0 0 0 0 32767 0
+10 - 0 0 0 0 0 0
+8 B 0 0 0 0 0 0
+20 - 0 0 0 0 0 0
+8 B 0 0 0 0 32767 0
+40 - 0 0 0 0 32767 0
+90 - 0 255 12000 32767 0 0
+8 A 0 255 12000 32767 0 0
+4 - 0 0 12000 32767 0 0
+6 - 0 0 0 0 0 0
+8 B 0 0 0 0 32767 0
+60 - 0 0 0 0 32767 0
+120 - 0 0 0 0 0 0

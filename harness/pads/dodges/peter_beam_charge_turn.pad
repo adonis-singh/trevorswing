@@ -1,0 +1,12 @@
+# Peter (save peter_tower): on the spire perch (BeamIdle) after the perch takes' camera turn, RT then A held (the
+# charged jump from the perch, HeroStateBeamIdleChargeJump), released: the jump, with the camera turning (right stick
+# full right) from the A press through the charge, the jump and 1 s of its fall (harness/limits/peter_beam_charge_turn.json).
+# frames buttons lt rt lx ly rx ry
+20 - 0 0 0 0 0 0
+60 - 0 0 0 0 32767 0
+10 - 0 0 0 0 0 0
+20 - 0 255 0 0 0 0
+90 A 0 255 0 0 32767 0
+4 - 0 255 0 0 32767 0
+60 - 0 0 0 0 32767 0
+180 - 0 0 0 0 0 0

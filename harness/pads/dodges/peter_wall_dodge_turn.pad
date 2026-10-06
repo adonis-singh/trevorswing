@@ -1,0 +1,18 @@
+# Peter (save peter_tower): peter_wall_dodge with the camera turning (right stick full right) from the frame after the
+# B into the facade: through DodgeToWall, the JumpDodge off it (A) and its fall (harness/limits/peter_wall_dodge_turn.json).
+# frames buttons lt rt lx ly rx ry
+20 - 0 0 0 0 0 0
+60 - 0 0 0 0 32767 0
+10 - 0 0 0 0 0 0
+8 A 0 0 0 32767 0 0
+45 - 0 0 0 32767 0 0
+8 A 0 0 7000 32767 0 0
+30 - 0 0 7000 32767 0 0
+8 A 0 0 7000 32767 0 0
+30 - 0 0 7000 32767 0 0
+6 - 0 0 0 32767 0 0
+8 B 0 0 0 32767 0 0
+20 - 0 0 0 32767 32767 0
+8 A 0 0 0 0 32767 0
+60 - 0 0 0 0 32767 0
+90 - 0 0 0 0 0 0

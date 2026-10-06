@@ -1,0 +1,1 @@
+{"save": "peter_tower", "pad": "harness/pads/dodges/peter_wall_dodge_turn.pad", "hero": "peter", "covers": "Peter: peter_wall_dodge with the camera turning through HeroStateDodgeToWall, HeroStateJumpDodge and its fall.", "pad_ms": [343, 1104, 184, 146, 750, 146, 500, 146, 520, 103, 146, 344, 146, 1000, 1600]}

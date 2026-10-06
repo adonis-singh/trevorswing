@@ -1,0 +1,13 @@
+# Peter (save peter_tower): peter_roll with the camera turning (right stick full right) through the roll: B with the
+# stick neutral in JumpLandIdle (HeroStateRoll) and rx held for 1 s from the press (harness/limits/peter_roll_turn.json,
+# a limits take for the roll's camera view limit).
+# frames buttons lt rt lx ly rx ry
+20 - 0 0 0 0 0 0
+60 - 0 0 0 0 32767 0
+10 - 0 0 0 0 0 0
+8 A 0 0 14000 32767 0 0
+42 - 0 0 14000 32767 0 0
+150 - 0 0 0 0 0 0
+8 B 0 0 0 0 32767 0
+60 - 0 0 0 0 32767 0
+90 - 0 0 0 0 0 0
