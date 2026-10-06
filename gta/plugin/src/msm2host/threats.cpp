@@ -99,7 +99,11 @@ ThreatInput GtaThreats::frame(int self, float dt, const Mat4&) {
             continue;
         const GVec chest = bone(ped, kBoneChest);
         const float d = len(sub(chest, at));
-        if (d > kReach || !PED::IS_PED_IN_COMBAT(ped, self)) continue;
+        // A gunman the host tasked stays an attacker: TASK_AIM_GUN_AT_ENTITY replaces his combat task, so
+        // IS_PED_IN_COMBAT no longer answers for him.
+        const auto known = attackers_.find(ped);
+        const bool tasked = known != attackers_.end() && known->second.tasked;
+        if (d > kReach || !(tasked || PED::IS_PED_IN_COMBAT(ped, self))) continue;
         seen[ped] = true;
         Attacker& a = attackers_[ped];
         a.cls = classOf(ped, a.gun);
