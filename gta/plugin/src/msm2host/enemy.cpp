@@ -408,7 +408,10 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 b.anchor = msm2::Mul(b.graph.sync(*in, in->Time()), b.world);
                 b.joined = true;
                 b.reactName = NodeName(*r.synced);
-                b.follow = r.attack;
+                // vf15 0x4a9080 -> 0x4c8b60: the synced node's OnRelease / OnDone run picks what follows it.
+                const msm2::bot::ReactResult after = react_.Outputs(*r.synced, ctx, rw);
+                if (after.response) throw std::logic_error("enemy: an attack response reaction is not hosted");
+                b.follow = after.attack;
                 b.phase = Bot::Phase::Synced;
             } else if (r.attack) {
                 startReaction(b, *r.attack, hero);
