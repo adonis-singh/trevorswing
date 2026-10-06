@@ -117,3 +117,17 @@ S1 one-frame snaps/teleports (speed-chart spikes): corners_turns after landing, 
 H1 hand-back to GTA snaps to GTA's position/pose: slingshot, jump_zips (after a get-up that slides with still legs).
 G1 air_tricks: first jump is handed to GTA mid-air (host "gta" at 14.9 m/s: GTA skydive pose, parachute appears) before traversal resumes, then nearly out of frame.
 V1 air_tricks wall vault: sprint_vault_flip_alt_lr with X 6.68 / Lean -1.74 (out of 0..1 range) - looks weird.
+
+## Verbatim (part 9, 2026-10-06: handback-part8 and handback-2 renders, wings-feel)
+In peter air tricks perch trevor during the fall just stands still, this hasn't in this clip previously, weird.
+in peter air tricks handback part 8 (previous feedback was handback-2) rather than just standing in the air, he goes below the camera. and then we see him crumpled. I prefer handback 2 where he doesn't fucking fall and die every landing he makes lol.
+everything else is essentially perfect but 2 caveats:
+I only like handback 2, part 8 feels unbaked. 2 is good.
+web wings. talk to me about it dude. first of all, give him the web wings model, if possible. second dude I really feel like in msm he can fly up after gaining a little speed from web wings and it's way harder to do that in gta. I will need to test the fixes out myself falling from maze bank or smt though. Feel wise it looks all perfect.
+
+## Triage (part 9)
+ACCEPTED: handback-2 renders (current main hand-back: frozen ped, blend-complete hand-back), except air_tricks.
+F1 handback-2 peter_air_tricks_perch: in the hosted fall Trevor holds a standing pose (host state fall, graph webzip_jump_fastfall_rh, clip not shown on the ped) — regression, likely the ped freeze while hosted.
+(handback-part8 air_tricks: GTA took over mid-air and he died on landing — superseded by handback-2.)
+W1 web wings model on Trevor (MSM2's wing membranes).
+W2 web wings climb: in MSM2 he can climb after gaining a little speed; much harder in GTA. User will test live from Maze Bank.
