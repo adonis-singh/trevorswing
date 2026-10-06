@@ -1,9 +1,11 @@
 // The swing kick's CheckTransitions on the host (kickcheck.h).
 #include "kickcheck.h"
 
+#include <cstring>
 #include <stdexcept>
 #include <string>
 
+#include "msm2/melee_transition.h"
 #include "msm2/state_idle.h"
 #include "msm2/transition_window.h"
 #include "msm2/transition_window_air.h"
@@ -176,7 +178,7 @@ bool MeleeAirWindow(const KickCheckFrame& f, KickHost& h, const st::TransitionWi
 namespace {
 
 // 0x1249e80's callees.
-struct CheckEnv final : st::MeleeCheckEnv, st::TweakSyncVf27Env {
+struct CheckEnv final : st::MeleeCheckEnv, st::TweakSyncVf27Env, st::MeleeTargetEnv {
     const KickCheckFrame& f;
     msm2::swingkick::TweakSync& s;
     st::MeleeDriver& d;
@@ -195,9 +197,28 @@ struct CheckEnv final : st::MeleeCheckEnv, st::TweakSyncVf27Env {
     bool JumpPressed(float window) override { return h.jumpPressed(window); }
     void Notify178A() override {}
     void Notify178B() override {}
-    bool TargetFlag8() override { unreachable("0xfdd430 (one target)"); }
-    bool Tm138(uint32_t) override { unreachable("TM +0x138 (one target)"); }
-    bool Tm148(const st::TransitionWindow&, float, bool, uint8_t*) override { unreachable("TM +0x148 (one target)"); }
+    // A kick at a ped (one target): 0xfdd430(target, 8) its WAMTarget (+0x108 | +0x10c) & 8 (launched), TM +0x148
+    // 0x11083e0 the melee target window (as HeroStateMeleeSyncedLocal's, melee.cpp).
+    bool TargetFlag8() override {
+        const uint8_t* wt = h.wam().wamTargetOf(h.wam().actorOf(d.target));
+        if (!wt) return false;
+        uint32_t a, b;
+        std::memcpy(&a, wt + 0x108, 4);
+        std::memcpy(&b, wt + 0x10c, 4);
+        return ((a | b) & 8) != 0;
+    }
+    bool Tm138(uint32_t) override { unreachable("TM +0x138 TransitionJumpToAirTarget (a launched target)"); }
+    bool Tm148(const st::TransitionWindow& w, float time, bool impact, uint8_t* out) override {
+        return st::TmMeleeTarget(Target(), w, time, impact, out, *this);
+    }
+    bool LockOn(float* f08) override {
+        const st::WamPicker& p = h.wam().picker();
+        if (!p.lock.move) return false;
+        *f08 = p.lock.to;
+        return true;
+    }
+    // TM +0x140 0x1108130 (HeroStateJumpToAirTarget after a hit) is not hosted: it declines.
+    bool Attack() override { return false; }
     const float* LockOn() override { return st::WamPickerLockOn(h.wam().picker()); }
     bool Move() override { return true; }
     bool MoveOutro(uint32_t*) override { return false; }
