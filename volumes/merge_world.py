@@ -14,6 +14,7 @@ import numpy as np
 
 import gta_collision as gc
 import gen_ledgepaths as gl
+import gen_volumes_v1 as gv
 import runtime
 from msm2lib.core import crc64_path
 
@@ -33,6 +34,12 @@ def tiles():
         if (d / "done").exists():
             x, y = map(float, d.name.split("_"))
             yield d, (x, x + TILE, y, y + TILE)
+
+
+def labels_of(v):
+    """A part's label names are gen_volumes_v1.LABELS or its start (downtown's file predates the later generators)."""
+    names = [str(x) for x in v["label_names"]]
+    assert names == gv.LABELS[:len(names)], names
 
 
 def paths_of(npz, ids):
@@ -63,11 +70,13 @@ def main():
     downtown = json.loads((D / "collision" / "index.json").read_text())["region_xy"]
     keys = ["transform", "half_extents", "center", "radius", "u0", "flags", "label"]
     v = np.load(D / "volumes" / "gta_swing_volumes_v1.npz")
+    labels_of(v)
     parts, counts = [{k: v[k] for k in keys}], {"downtown": len(v["label"])}
     paths = paths_of(D / "ledgepaths" / "gta_ledgepaths.npz", lambda label, i: crc64_path(f"trevorswing/ls/ledgepath/{label}/{i}"))
     counts_lp = {"downtown": len(paths)}
     for d, core in tiles():
         t = np.load(d / "volumes" / "gta_swing_volumes_v1.npz")
+        labels_of(t)
         keep = inside(t["center"], core) & ~inside(t["center"], downtown) & (t["center"][:, 2] >= SEA_BED)
         parts.append({k: t[k][keep] for k in keys})
         counts[d.name] = int(keep.sum())
@@ -78,7 +87,7 @@ def main():
         paths += [p for p, k in zip(tp, keep) if k]
         counts_lp[d.name] = int(keep.sum())
     arrays = {k: np.concatenate([p[k] for p in parts]) for k in keys}
-    arrays["label_names"] = v["label_names"]
+    arrays["label_names"] = np.array(gv.LABELS)
     out = D / "volumes" / "gta_swing_volumes_world"
     np.savez_compressed(out.with_suffix(".npz"), **arrays)
     runtime.write(out.with_suffix(".tsvol"), arrays["transform"], arrays["half_extents"], arrays["flags"], arrays["label"])
