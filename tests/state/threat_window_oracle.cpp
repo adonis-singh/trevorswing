@@ -302,7 +302,8 @@ MSABI void* sCreate(void* actor, uint8_t* cls, void*) { need(cls == O->exe.at(0x
 MSABI void sNotify(void* comp) { env.HitReactNotify(uint64_t(comp)); }
 MSABI void sReact(void* mgr, uint8_t* rec) { need(mgr == &c.manager); env.AttackerReact(size_t(rec - c.manager.b)); }
 MSABI void sTsClear(void* o, uint32_t k, uint8_t f) {
-  need(o == O->exe.at(0x9f97420) && k == 3);
+  need(o == O->exe.at(0x9f97420) && (k == 3 || k == 10));
+  if (k == 10) { need(f == 1); tag(80); return; }
   if (f == 0) env.TimeScaleClear(); else { tag(50); }
 }
 MSABI void sTsSet(void* o, uint32_t k, float s, float t, void* p, uint32_t z) {
@@ -325,6 +326,20 @@ MSABI void sPacketFill(void* w, int32_t move, uint32_t k, void*, uint8_t z) { ne
 MSABI bool sInterrupts(void* comp, uint64_t a, uint64_t b, void*, uint8_t z) { need(a == 0 && b == 0 && z == 0); return denv.Interrupts(uint64_t(comp)); }
 MSABI void sPacketEnd(void*) { tag(71); }
 MSABI void sPacketDtor(void*) { tag(72); }
+
+alignas(16) uint8_t priusObj[4][0x80], nameObj[4][0x10];
+struct TsEnv final : ThreatTimeScaleEnv {
+  void Enable() override { tag(80); }
+  const uint8_t* Config() override { tag(20); return config; }
+  const uint8_t* Prius(size_t off) override { return get<const uint8_t*>(config + off); }
+  uint32_t NameHash(size_t off) override { const uint8_t* n = get<const uint8_t*>(config + off + 8); return n ? get<uint32_t>(n + 0xc) : 0; }
+  void Apply(const uint8_t* p, uint32_t name) override { tag(81); append(name); tag(8); tag(82); append(uint64_t(p)); append(name); append(c.heroId); }
+} tsenv;
+MSABI void* sNameObj(void* tbl, uint32_t name) { need(tbl == O->exe.at(0xbae4948)); tag(81); append(name); return reinterpret_cast<void*>(uint64_t(name) | 0x100000000ull); }
+MSABI void sTsApply(void* o, void* out, const uint8_t* p, void* nobj, uint32_t hero) {
+  need(o == O->exe.at(0x9f97420) && out != nullptr);
+  tag(82); append(uint64_t(p)); append(uint32_t(uint64_t(nobj))); append(hero);
+}
 
 void randomWorld() {
   for (int i = 0; i < 7; ++i) {
@@ -484,7 +499,7 @@ int main() {
       {0x29ba890, (const void*)sSendTo}, {0x10b71f0, (const void*)sMeleeTarget}, {0xfb9dc0, (const void*)sMoveObj},
       {0x3b68e0, (const void*)sMoveFrac}, {0x39ec800, (const void*)sPacketCtor}, {0x39ef460, (const void*)sPacketVf10},
       {0xfb8d00, (const void*)sPacketFill}, {0x69a3d0, (const void*)sInterrupts}, {0x39eed40, (const void*)sPacketEnd},
-      {0x39ec9b0, (const void*)sPacketDtor}};
+      {0x39ec9b0, (const void*)sPacketDtor}, {0x29bfbe0, (const void*)sNameObj}, {0x2daf1b0, (const void*)sTsApply}};
   for (const auto& [rva, fn] : patches) oracle.exe.patch_jump(rva, fn);
   put(cache + 0x80, static_cast<void*>(settings));
   put(cache + 0xb8, static_cast<void*>(webObj));
@@ -518,11 +533,14 @@ int main() {
   using TImm = void (MSABI*)(void*, void*, uint32_t, float, int32_t, uint8_t);
   using Tick = void (MSABI*)(void*, float);
   using Beat = void (MSABI*)(void*);
+  using DImm = void (MSABI*)(void*, uint32_t, uint32_t, float);
+  using RecOf = uint8_t* (MSABI*)(void*, uint32_t);
+  using Rec = void (MSABI*)(void*, uint8_t);
   for (uint32_t test = 0; test < 500000; ++test) {
     randomWorld();
     for (auto& a : actors) put(a.b, static_cast<void*>(a.xf));  // 0x10883f0 reads the attacker's matrix unchecked
     randomManager(c.original);
-    const int kind = int(test % 5);
+    const int kind = int(test % 9);
     const uint32_t idx = uint32_t(next() % 16);
     const size_t rec = 0x58 + size_t(idx) * 0xa0;
     put(c.original.b + 0x1d30, uint32_t(next() % 26));
@@ -544,6 +562,19 @@ int main() {
       put(c.original.b + 0x1d30, uint32_t(1 + next() % 23));
       if (next() & 1) put(r + 0x7c, -1.0f);
     }
+    if (kind == 8) {
+      for (size_t off : {0xe0u, 0xf0u, 0x100u, 0x110u, 0x138u + 0x68, 0x1c0u + 0x68, 0x248u + 0x68, 0x2d0u + 0x68,
+                         0x358u + 0x68, 0x3e0u + 0x68, 0x468u + 0x68, 0x4f0u + 0x68}) {
+        put(config + off, (next() & 3) ? static_cast<void*>(priusObj[next() % 4]) : nullptr);
+        put(config + off + 8, (next() & 1) ? static_cast<void*>(nameObj[next() % 4]) : nullptr);
+      }
+      for (size_t e : {0x138u, 0x1c0u, 0x248u, 0x2d0u, 0x358u, 0x3e0u, 0x468u, 0x4f0u}) config[e + 0x60] = next() & 1;
+      for (auto& p : priusObj) put(p + 0x40, value());
+      for (auto& n : nameObj) put(n + 0xc, uint32_t(next()));
+      c.original.b[0x1d98] = uint8_t(next());
+      put(c.original.b + 0x1d34, uint32_t(next() % 5));
+    }
+    if (kind == 5) for (uint32_t r = 0; r < 16; ++r) c.original.b[0x58 + r * 0xa0 + 0x9e] = uint8_t(next());
     const uint32_t bits = (next() & 1) ? 0x8000u : uint32_t(next());
     const float t = value();
     const int32_t mode = int32_t(next() % 3);
@@ -563,7 +594,11 @@ int main() {
       case 1: ThreatImmune(c.manager, rec, bits, denv); break;
       case 2: ThreatTimedImmune(c.manager, rec, bits, t, mode, detach, denv); break;
       case 3: ThreatImmunityTick(c.manager, t, denv); break;
-      default: ThreatBeatPass(c.manager, denv); break;
+      case 4: ThreatBeatPass(c.manager, denv); break;
+      case 5: ThreatDamageImmunity(c.manager, handles[idx % 8], bits, t, denv); break;
+      case 6: ThreatHitReset(c.manager); break;
+      case 7: rp = uint32_t(ThreatRecordOf(c.manager, handles[idx % 8])); break;
+      default: ThreatRecoveryTimeScale(c.manager, detach, tsenv); break;
     }
     c.expected = c.manager;
     std::memcpy(c.senseExp, sense, sizeof sense);
@@ -573,18 +608,22 @@ int main() {
       case 1: oracle.fn<Imm>(0x1085220)(&c.manager, c.manager.b + rec, bits); break;
       case 2: oracle.fn<TImm>(0x108a2b0)(&c.manager, c.manager.b + rec, bits, t, mode, detach); break;
       case 3: oracle.fn<Tick>(0x108cb90)(&c.manager, t); break;
-      default: oracle.fn<Beat>(0x108c620)(&c.manager); break;
+      case 4: oracle.fn<Beat>(0x108c620)(&c.manager); break;
+      case 5: oracle.fn<DImm>(0x108a410)(&c.manager, handles[idx % 8], bits, t); break;
+      case 6: oracle.fn<Beat>(0x108a5f0)(&c.manager); break;
+      case 7: { uint8_t* p = oracle.fn<RecOf>(0x1087740)(&c.manager, handles[idx % 8]); rn = p ? uint32_t(p - c.manager.b) : 0; break; }
+      default: oracle.fn<Rec>(0x108a940)(&c.manager, detach); break;
     }
-    const char* names[] = {"react", "immune", "timed", "tick", "beat"};
+    const char* names[] = {"react", "immune", "timed", "tick", "beat", "dimmune", "hitreset", "recordof", "timescale"};
     bool ok = compare(names[kind], test, checked, failed);
     ++checked;
-    if (kind == 0 && (rp != rn || std::memcmp(evP.b, evN.b, sizeof evP.b) != 0 || std::memcmp(&outP, &outN, 10) != 0)) {
+    if ((kind == 0 || kind == 7) && (rp != rn || std::memcmp(evP.b, evN.b, sizeof evP.b) != 0 || std::memcmp(&outP, &outN, 10) != 0)) {
       ok = false;
       if (failed++ < 12) std::printf("FAIL react result case%u port %u native %u\n", test, rp, rn);
     }
     if (ok) { ++c.stats[4 + kind]; if (kind == 0 && rn >= 2) ++c.stats[9]; }
   }
-  std::printf("dodge part: react %llu (accurate/perfect %llu), immune %llu, timed %llu, tick %llu, beat %llu\n",
+  std::printf("dodge part: react %llu (accurate/perfect %llu), immune %llu, timed %llu, tick %llu, beat %llu (and 4 more kinds)\n",
               (unsigned long long)c.stats[4], (unsigned long long)c.stats[9], (unsigned long long)c.stats[5],
               (unsigned long long)c.stats[6], (unsigned long long)c.stats[7], (unsigned long long)c.stats[8]);
   std::printf("threat_window_oracle: %llu checks / %llu mismatches; windows %llu (with messages %llu), sense %llu (with messages %llu)\n",

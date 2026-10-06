@@ -1192,3 +1192,78 @@ void ThreatBeatPass(DodgeManager& m, ThreatDodgeEnv& env) {
 }
 
 }  // namespace msm2::state
+
+namespace msm2::state {
+
+void ThreatDamageImmunity(DodgeManager& m, uint32_t target, uint32_t bits, float time, ThreatImmunityEnv& env) {
+  for (uint32_t i = 0; i < get<uint32_t>(m, kCount); ++i) {
+    const size_t rec = kRecords + size_t(i) * kRecordSize;
+    const bool hit = m.b[rec + 0x9e] & 2;
+    if (!((get<uint32_t>(m, rec + 8) == target && !hit) || (get<uint32_t>(m, rec + 0xc) == target && hit))) continue;
+    if (!(get<uint32_t>(m, rec + 0x8c) & bits)) continue;
+    const uint32_t n = get<uint32_t>(m, 0x1ce0);
+    bool done = false;
+    for (uint32_t k = 0; k < n; ++k) {
+      const uint32_t s = get<uint32_t>(m, Entry(k));
+      if (s == get<uint32_t>(m, rec) || (s == 0 && get<uint32_t>(m, Entry(k) + 4) == get<uint32_t>(m, rec + 0xc))) {
+        const float t = fmax_sse(time, get<float>(m, Entry(k) + 0xc));
+        put<uint32_t>(m, Entry(k) + 8, get<uint32_t>(m, Entry(k) + 8) | bits);
+        put<float>(m, Entry(k) + 0xc, t);
+        done = true;
+        break;
+      }
+    }
+    if (done) continue;
+    if (n >= 0x20) {
+      env.DropFilter(get<uint32_t>(m, rec + 0xc));
+      continue;
+    }
+    put<uint32_t>(m, Entry(n), get<uint32_t>(m, rec));
+    put<uint32_t>(m, Entry(get<uint32_t>(m, 0x1ce0)) + 4, get<uint32_t>(m, rec + 0xc));
+    put<float>(m, Entry(get<uint32_t>(m, 0x1ce0)) + 0xc, time);
+    put<uint32_t>(m, Entry(get<uint32_t>(m, 0x1ce0)) + 8, bits);
+    u32(m, 0x1ce0) += 1;
+  }
+}
+
+void ThreatHitReset(DodgeManager& m) {
+  m.b[0x1d98] &= 0xdf;
+  put<uint64_t>(m, 0x1d58, 0);
+  for (uint32_t i = 0; i < get<uint32_t>(m, kCount); ++i) {
+    const size_t rec = kRecords + size_t(i) * kRecordSize;
+    put<uint64_t>(m, rec + 0x58, 0);
+    m.b[rec + 0x9c] = 0;
+    u32(m, rec + 0x8c) &= 0xffdfffff;
+  }
+}
+
+size_t ThreatRecordOf(const DodgeManager& m, uint32_t handle) {
+  for (uint32_t i = 0; i < get<uint32_t>(m, kCount); ++i)
+    if (get<uint32_t>(m, kRecords + size_t(i) * kRecordSize + 8) == handle) return kRecords + size_t(i) * kRecordSize;
+  return 0;
+}
+
+void ThreatRecoveryTimeScale(DodgeManager& m, bool chase, ThreatTimeScaleEnv& env) {
+  if (!(m.b[0x1d98] & 0x10)) return;
+  env.Config();
+  env.Enable();
+  size_t ref = chase ? 0x100 : 0xe0;
+  if (get<uint32_t>(m, 0x1d34) == 3) ref = chase ? 0x110 : 0xf0;
+  const uint8_t* prius = env.Prius(ref);
+  uint32_t name = env.NameHash(ref);
+  const uint8_t* cfg = env.Config();
+  // Jump table 0x108aadc over dodge types 1..22: the HeroDodgeGround entries of types 1..7 and 22.
+  static constexpr uint16_t kEntry[22] = {0x138, 0x1c0, 0x248, 0x2d0, 0x358, 0x3e0, 0x4f0, 0, 0, 0, 0,
+                                          0,     0,     0,     0,     0,     0,     0,     0,     0,     0, 0x468};
+  const uint32_t type = get<uint32_t>(m, 0x1d30);
+  if (type - 1 < 22 && kEntry[type - 1] != 0) {
+    const size_t e = kEntry[type - 1];
+    if (cfg[e + 0x60]) {
+      prius = env.Prius(e + 0x68);
+      name = env.NameHash(e + 0x68);
+    }
+  }
+  if (prius && 1.0f > get<float>(prius, 0x40)) env.Apply(prius, name);
+}
+
+}  // namespace msm2::state
