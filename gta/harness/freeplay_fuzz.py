@@ -344,12 +344,12 @@ def gta(a: argparse.Namespace) -> None:
                        float(r["z"]), r["buttons"] == "0" and float(r["lt"]) == float(r["rt"]) == float(r["lx"]) == float(r["ly"]) == 0.0)
                       for r in table]
             # A hosted fall with nothing under it hands the ped to GTA (msm2host BelowAll): a finding, as the fatal was.
-            for a, b in zip(table, table[1:]):
-                if b["last_exit"] == "below_all" and a["last_exit"] != "below_all":
-                    frame = int(b["frame"]) - start_frame
-                    f = {"script": str(pad), "seed": seed, "start": start, "frame": frame, "state": a["host"],
-                         "kind": "below_all", "message": f"hosted {a['host']} below all geometry at {float(a['x']):.1f} "
-                         f"{float(a['y']):.1f} {float(a['z']):.1f}: GTA took the ped", "pad_history": history(rows, frame)}
+            for r0, r1 in zip(table, table[1:]):
+                if r1["last_exit"] == "below_all" and r0["last_exit"] != "below_all":
+                    frame = int(r1["frame"]) - start_frame
+                    f = {"script": str(pad), "seed": seed, "start": start, "frame": frame, "state": r0["host"],
+                         "kind": "below_all", "message": f"hosted {r0['host']} below all geometry at {float(r0['x']):.1f} "
+                         f"{float(r0['y']):.1f} {float(r0['z']):.1f}: GTA took the ped", "pad_history": history(rows, frame)}
                     findings.append(f)
                     print(f"{seed} {start} frame {frame} below_all: {f['message']}", flush=True)
             for kind, h in [("hang", h) for h in hangs(frames)] + [("stuck", s) for s in stuck(frames)]:
