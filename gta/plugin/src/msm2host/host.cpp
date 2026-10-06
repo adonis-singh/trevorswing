@@ -47,7 +47,9 @@ constexpr Hash kTrevor = 0x9B810FA2, kUnarmed = 0xA2719263;
 // HUD_WEAPON_WHEEL (IS_HUD_COMPONENT_ACTIVE).
 constexpr int kHudWeaponWheel = 19;
 // GTA's controls the pad intents hand to GTA: INPUT_PHONE 27 and INPUT_CELLPHONE_UP 172 (D-pad up), INPUT_ENTER 23 (Y),
-// pressed on the player and frontend controls for kReplayFrames after the hand-back.
+// pressed on the player and frontend controls after the hand-back: released for its first frame (the pad's own press
+// began while GTA's control was off, so GTA saw no press start: the button was already down when control came back,
+// claude-ground modes3), then held for the rest of kReplayFrames.
 constexpr int kInputPhone = 27, kInputCellphoneUp = 172, kInputEnter = 23;
 constexpr int kReplayFrames = 6;
 // Seconds after a hand-back for a pad intent in which MSM2 mode is not entered again: GTA's phone and enter-vehicle
@@ -460,13 +462,13 @@ void Host::tick() {
         }
     }
     if (!active_ && replayFrames_ > 0) {
-        --replayFrames_;
+        const float v = replayFrames_-- == kReplayFrames ? 0.0f : 1.0f;
         for (int control : {0, 2}) {
             if (replay_ == Intent::Phone) {
-                PAD::SET_CONTROL_VALUE_NEXT_FRAME(control, kInputPhone, 1.0f);
-                PAD::SET_CONTROL_VALUE_NEXT_FRAME(control, kInputCellphoneUp, 1.0f);
+                PAD::SET_CONTROL_VALUE_NEXT_FRAME(control, kInputPhone, v);
+                PAD::SET_CONTROL_VALUE_NEXT_FRAME(control, kInputCellphoneUp, v);
             } else {
-                PAD::SET_CONTROL_VALUE_NEXT_FRAME(control, kInputEnter, 1.0f);
+                PAD::SET_CONTROL_VALUE_NEXT_FRAME(control, kInputEnter, v);
             }
         }
     }
