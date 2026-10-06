@@ -1,5 +1,7 @@
 #include "world.h"
 
+#include "anim_gta.h"
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -10,7 +12,6 @@
 #include <stdexcept>
 
 #include "coords.h"
-#include "crossgame.h"
 #include "engine_world.h"
 #include "mxcsr.h"
 #include "natives.h"
@@ -631,18 +632,55 @@ void GtaWorld::enemies(Vec3 center, float radius, std::vector<WorldEnemy>& out) 
               [&](const WorldEnemy& x, const WorldEnemy& y) { return length(x.pos - center) < length(y.pos - center); });
 }
 
-// The hit (MSM2's DamagePacket): GTA's damage of the packet's amount, and for a knockback (level 3 and up) GTA's
-// ragdoll with the hero's momentum into the ped as an impulse (kHeroMass * the hero's velocity, as CrossGame gives the
-// vehicles their jolt), 2 s for a knockdown and up (level 5+), 1 s below.
+// The hit (MSM2's DamagePacket): GTA's damage of the packet's amount, no GTA reaction (the ped's reaction is MSM2's,
+// HostEnemies).
 void GtaWorld::hitPed(const PedHit& h) {
     pedHits_.push_back(h);
     struck_.insert(h.entity);
     PED::APPLY_DAMAGE_TO_PED(h.entity, int(std::lround(h.amount)), false, 0, 0);
-    if (h.knockback < 3) return;
-    const int ms = h.knockback >= 5 ? 2000 : 1000;
-    PED::SET_PED_TO_RAGDOLL(h.entity, ms, ms, 0, false, false, false);
-    const GVec j = toGta(h.heroVelocity * kHeroMass);
-    ENTITY::APPLY_FORCE_TO_ENTITY(h.entity, 1, j.x, j.y, j.z, 0.0f, 0.0f, 0.0f, 0, false, true, true, false, true);
+}
+
+// MSM2 drives the ped: GTA's tasks cleared, its events blocked, no ragdoll, its position frozen and its collision off
+// (the bot's motion is MSM2's, placePed sets it every frame).
+void GtaWorld::takePed(int ped) {
+    TASK::CLEAR_PED_TASKS_IMMEDIATELY(ped);
+    PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, true);
+    PED::SET_PED_CAN_RAGDOLL(ped, false);
+    ENTITY::FREEZE_ENTITY_POSITION(ped, true);
+    ENTITY::SET_ENTITY_COLLISION(ped, false, false);
+}
+
+Mat4 GtaWorld::pedMatrix(int ped) {
+    Vec3 pos = toMsm2(g(ENTITY::GET_ENTITY_COORDS(ped, true)));
+    pos.y -= kPedOrigin;
+    const Vec3 f = toMsm2(forwardOfHeading(ENTITY::GET_ENTITY_HEADING(ped)));
+    return {{{f.z, 0.0f, -f.x, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {f.x, 0.0f, f.z, 0.0f}, {pos.x, pos.y, pos.z, 1.0f}}};
+}
+
+void GtaWorld::placePed(int ped, const Mat4& m) {
+    const Vec3 up{m.r[1].x, m.r[1].y, m.r[1].z}, front{m.r[2].x, m.r[2].y, m.r[2].z};
+    const GVec at = toGta(Vec3{m.r[3].x + up.x * kPedOrigin, m.r[3].y + up.y * kPedOrigin, m.r[3].z + up.z * kPedOrigin});
+    // keepTasks: the clip task stays (0 flushes it, host.cpp's ped set).
+    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, at.x, at.y, at.z, true, true, false);
+    const GQuat q = entityQuaternion(toGta(front), toGta(up));
+    ENTITY::SET_ENTITY_QUATERNION(ped, q.x, q.y, q.z, q.w);
+}
+
+std::unique_ptr<ClipSink> GtaWorld::pedClips(int ped) {
+    auto s = std::make_unique<GtaClipSink>();
+    s->ped = ped;
+    return s;
+}
+
+bool GtaWorld::pedDead(int ped) { return PED::IS_PED_DEAD_OR_DYING(ped, true); }
+
+void GtaWorld::releasePed(int ped, bool ragdoll) {
+    ENTITY::FREEZE_ENTITY_POSITION(ped, false);
+    ENTITY::SET_ENTITY_COLLISION(ped, true, true);
+    PED::SET_PED_CAN_RAGDOLL(ped, true);
+    PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, false);
+    TASK::CLEAR_PED_TASKS(ped);
+    if (ragdoll) PED::SET_PED_TO_RAGDOLL(ped, 2000, 2000, 0, false, false, false);
 }
 
 }  // namespace msm2host

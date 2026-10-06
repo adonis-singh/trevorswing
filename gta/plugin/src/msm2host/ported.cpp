@@ -412,6 +412,7 @@ public:
 
     const char* name() const override { return "msm2swing+msm2air"; }
     WebRopes& webs() override { return webs_; }
+    void setGuests(MeleeGuests* guests) override { guests_ = guests; }
     WebRopes* handedBack(float dt, const Vec3& pos, const Vec3& move) override {
         if (!kickWeb_.dying() && !webs_.releasing()) return nullptr;
         kickWeb_.lineBatch(dt);
@@ -937,6 +938,7 @@ public:
         o.transitionFlags802 = reinterpret_cast<const uint8_t*>(&tm())[0x802];
         o.combatState = combat_.state;
         o.meleeMove = meleeReq_.move;
+        o.enemy = synced_.active() ? synced_.enemy(meleeFrameIn()) : EnemyHero{xf_};
         o.pickCalls = wam_->pickLog().calls;
         o.pickHalo = wam_->pickLog().halo;
         o.pickHandle = wam_->pickLog().handle;
@@ -4424,8 +4426,6 @@ private:
             p.amount = h.packet.amount;
             p.knockback = h.packet.knockback;
             p.knockbackAmount = h.packet.knockbackAmount;
-            p.heroVelocity = moverVel(true);
-            p.heroPos = pos_;
             world_->hitPed(p);
         }
     }
@@ -4494,7 +4494,7 @@ private:
     };
     MeleeFrame meleeFrameIn() {
         return {now_, dt_, xf_, mover_, &hostMover_, &dropoff_.state(), air_.ceilMargin(), wam_.get(), &anim_,
-                &meleeHooks_};
+                &meleeHooks_, guests_};
     }
     KickCheckFrame syncedCheckFrameIn() {
         msm2::animgraph::Graph& g = anim_.heroGraph();
@@ -6884,6 +6884,7 @@ private:
     } kickClip_;
     HostSwingKick kick_;
     HostMeleeSynced synced_;
+    MeleeGuests* guests_ = nullptr;  // the host's HostEnemies (setGuests)
     uint32_t wamPeds_ = 0;                      // the peds HostWam got this frame (the plugin log)
     std::vector<WorldEnemy> enemies_;           // this frame's enemies (World::enemies within kEnemyRadius): all attackable
     std::vector<WorldEnemy> fighters_;          // the ones in the fight: MSM2's TargetData set (the combat words, CombatTracker)

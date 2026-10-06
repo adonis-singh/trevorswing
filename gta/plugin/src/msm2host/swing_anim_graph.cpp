@@ -107,7 +107,7 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir, const std::string& msm2Di
                                const std::string& model)
     : data_(ag::Data::Load(dir + "/" + hero + ".tsag")),
       graph_(data_, history_),
-      bakedPath_(dir + "/" + hero + "_clips.tsv"),
+      baked_(dir + "/" + hero + "_clips.tsv"),
       archives_(msm2Dir),
       trickConfig_(msm2::abilities::LoadHeroTrickConfig(archives_, hero)),
       defaultAttitude_(defaultAttitude(archives_, hero)),
@@ -121,10 +121,10 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir, const std::string& msm2Di
     reset();
 }
 
-void GraphSwingAnim::loadBaked() const {
-    if (bakedLoaded_) return;
-    std::ifstream f(bakedPath_);
-    if (!f) throw std::runtime_error("cannot read " + bakedPath_);
+void BakedClips::load() const {
+    if (loaded_) return;
+    std::ifstream f(path_);
+    if (!f) throw std::runtime_error("cannot read " + path_);
     std::string line;
     auto hex = [](const std::string& v) { return uint32_t(std::stoul(v, nullptr, 16)); };
     auto floats = [](const std::string& v) {
@@ -136,12 +136,12 @@ void GraphSwingAnim::loadBaked() const {
     };
     // <suffix>:<group>=<clip>,...;...
     auto variants = [&](const std::string& v) {
-        std::vector<Baked::Variant> out;
+        std::vector<Class::Variant> out;
         if (v == "-") return out;
         std::istringstream s(v);
         for (std::string x; std::getline(s, x, ';');) {
             const size_t colon = x.find(':');
-            Baked::Variant var{hex(x.substr(0, colon)), {}};
+            Class::Variant var{hex(x.substr(0, colon)), {}};
             std::istringstream p(x.substr(colon + 1));
             for (std::string pick; std::getline(p, pick, ',');)
                 var.picks.emplace_back(hex(pick.substr(0, pick.find('='))), hex(pick.substr(pick.find('=') + 1)));
@@ -153,11 +153,22 @@ void GraphSwingAnim::loadBaked() const {
         std::istringstream s(line);
         std::string cls, clip, var, frames, xVar, xs, leanVar, leans, vars, xInt, dict;
         s >> cls >> clip >> var >> frames >> xVar >> xs >> leanVar >> leans >> vars >> xInt >> dict;
-        if (dict.empty()) throw std::runtime_error(bakedPath_ + ": old format, rerun anim/bake_classes.py");
-        baked_[hex(cls)] = {dict, clip, hex(var), hex(xVar), floats(xs), floats(leans), hex(leanVar), xInt == "1",
+        if (dict.empty()) throw std::runtime_error(path_ + ": old format, rerun anim/bake_classes.py");
+        classes_[hex(cls)] = {dict, clip, hex(var), hex(xVar), floats(xs), floats(leans), hex(leanVar), xInt == "1",
                             variants(vars)};
     }
-    bakedLoaded_ = true;
+    loaded_ = true;
+}
+
+const BakedClips::Class& BakedClips::at(uint32_t cls) const {
+    load();
+    const auto it = classes_.find(cls);
+    if (it == classes_.end()) {
+        char m[96];
+        std::snprintf(m, sizeof m, "baked clips: class %08x has no baked clip (anim/bake_classes.py)", cls);
+        throw std::runtime_error(path_ + ": " + m);
+    }
+    return it->second;
 }
 
 void GraphSwingAnim::reset() {
@@ -400,7 +411,7 @@ float clipPhase(const ag::Graph& g, const ag::Instance& in) {
 
 }  // namespace
 
-void GraphSwingAnim::corners(const ag::Instance& in, const Baked& b, ClipPlay& out) const {
+void BakedClips::corners(const ag::Graph& graph_, const ag::Instance& in, const Class& b, ClipPlay& out) const {
     std::string set = b.clip;
     out.variant = 0;
     if (!b.variants.empty()) {
@@ -408,7 +419,7 @@ void GraphSwingAnim::corners(const ag::Instance& in, const Baked& b, ClipPlay& o
         // the instance's tags, +0x58 when it is frozen or pinned): the variant baked with the same picks. Only the
         // nodes the instance's last clock reached count: a 1-D blend or a select reaches its current children, the
         // others keep the clip of the tags of their last visit and are not in the pose.
-        auto same = [&](const Baked::Variant& v) {
+        auto same = [&](const Class::Variant& v) {
             for (size_t w = 0; w < in.clipOf.size(); ++w) {
                 const ag::ClipDef* c = in.clipOf[w];
                 if (!c || !in.Reached(w)) continue;
@@ -422,7 +433,7 @@ void GraphSwingAnim::corners(const ag::Instance& in, const Baked& b, ClipPlay& o
         };
         auto v = std::find_if(b.variants.begin(), b.variants.end(), same);
         if (v == b.variants.end()) {
-            std::string m = "swing anim: " + b.clip + " has no baked variant for its resolved clips";
+            std::string m = "baked clips: " + b.clip + " has no baked variant for its resolved clips";
             for (size_t w = 0; w < in.clipOf.size(); ++w)
                 if (const ag::ClipDef* c = in.clipOf[w]; c && in.Reached(w)) {
                     char k[12];
@@ -474,22 +485,19 @@ void GraphSwingAnim::corners(const ag::Instance& in, const Baked& b, ClipPlay& o
 }
 
 const std::vector<std::pair<uint32_t, uint32_t>>& GraphSwingAnim::bakedPicks(uint32_t cls, uint32_t variant) const {
-    loadBaked();
-    const Baked& b = baked_.at(cls);
-    for (const Baked::Variant& v : b.variants)
+    const BakedClips::Class& b = baked_.at(cls);
+    for (const BakedClips::Class::Variant& v : b.variants)
         if (v.suffix == variant) return v.picks;
     throw std::runtime_error("swing anim: " + b.clip + " has no baked variant " + std::to_string(variant));
 }
 
 std::vector<std::string> GraphSwingAnim::bakedDicts() const {
-    loadBaked();
     std::set<std::string> dicts;
-    for (const auto& [cls, b] : baked_) dicts.insert(b.dict);
+    for (const auto& [cls, b] : baked_.all()) dicts.insert(b.dict);
     return {dicts.begin(), dicts.end()};
 }
 
 std::set<uint32_t> GraphSwingAnim::dataClasses() const {
-    loadBaked();
     std::set<uint32_t> named;
     for (const st::DodgeJumpEntry& e : dodge_.jump) {
         named.insert(st::NameRecordHash(e.jumpAnimName));
@@ -520,7 +528,7 @@ std::set<uint32_t> GraphSwingAnim::dataClasses() const {
     std::vector<uint32_t> todo;
     for (const uint32_t h : named)
         if (layer0(h)) out.insert(h), todo.push_back(h);
-    for (const auto& [h, b] : baked_) todo.push_back(h);
+    for (const auto& [h, b] : baked_.all()) todo.push_back(h);
     while (!todo.empty()) {
         const ag::ClassDef& cls = data_->Class(todo.back());
         todo.pop_back();
@@ -540,7 +548,7 @@ std::set<uint32_t> GraphSwingAnim::dataClasses() const {
             for (const ag::ClipDef* clip : clips)
                 for (const ag::ClipEvent& e : clip->events)
                     for (const auto& [field, v] : e.fields)
-                        if (layer0(v) && !baked_.count(v) && out.insert(v).second) todo.push_back(v);
+                        if (layer0(v) && !baked_.all().count(v) && out.insert(v).second) todo.push_back(v);
         }
     }
     return out;
@@ -548,10 +556,9 @@ std::set<uint32_t> GraphSwingAnim::dataClasses() const {
 
 std::pair<size_t, size_t> GraphSwingAnim::checkBaked() const {
     constexpr uint32_t kOtherTag = 1;  // no clip group entry names tag key 1
-    loadBaked();
     std::string unbaked;
     for (const uint32_t h : dataClasses()) {
-        if (baked_.count(h)) continue;
+        if (baked_.all().count(h)) continue;
         // anim/bake_classes.py playable(): nodes, and every clip node the root reaches has a clip lookup key.
         const ag::ClassDef& cls = data_->Class(h);
         const std::vector<uint32_t> nodes = cls.nodes() ? ag::ReachableNodes(cls) : std::vector<uint32_t>{};
@@ -573,7 +580,7 @@ std::pair<size_t, size_t> GraphSwingAnim::checkBaked() const {
     std::string missing;
     size_t sets = 0, misses = 0;
     static const std::vector<uint32_t> kNone{0};
-    for (const auto& [hash, b] : baked_) {
+    for (const auto& [hash, b] : baked_.all()) {
         const ag::ClassDef& cls = data_->Class(hash);
         std::vector<const ag::ClipDef*> groups;  // the clip groups the class's root reaches
         for (const uint32_t off : ag::ReachableNodes(cls)) {
@@ -629,7 +636,7 @@ std::pair<size_t, size_t> GraphSwingAnim::checkBaked() const {
         for (const std::vector<uint32_t>& p : picks) {
             ++sets;
             const bool resolves = std::any_of(p.begin(), p.end(), [](uint32_t c) { return c != 0; });
-            const bool found = !resolves || std::any_of(b.variants.begin(), b.variants.end(), [&](const Baked::Variant& v) {
+            const bool found = !resolves || std::any_of(b.variants.begin(), b.variants.end(), [&](const BakedClips::Class::Variant& v) {
                 for (size_t i = 0; i < groups.size(); ++i) {
                     if (!p[i]) continue;
                     auto q = std::find_if(v.picks.begin(), v.picks.end(),
@@ -651,22 +658,18 @@ std::pair<size_t, size_t> GraphSwingAnim::checkBaked() const {
     if (misses)
         throw std::runtime_error("swing anim: " + std::to_string(misses) + " of " + std::to_string(sets) +
                                  " resolvable clip pick sets have no baked variant (anim/bake_classes.py):" + missing);
-    return {baked_.size(), sets};
+    return {baked_.all().size(), sets};
 }
 
-ClipPlay GraphSwingAnim::play(const ag::Instance& in) const {
-    loadBaked();
-    auto it = baked_.find(in.cls->hash());
-    if (it == baked_.end()) {
-        char m[80];
-        std::snprintf(m, sizeof m, "swing anim: class %08x has no baked clip (anim/bake_classes.py)", in.cls->hash());
-        throw std::runtime_error(m);
-    }
+ClipPlay GraphSwingAnim::play(const ag::Instance& in) const { return baked_.play(graph_, in); }
+
+ClipPlay BakedClips::play(const ag::Graph& g, const ag::Instance& in) const {
+    const Class& b = at(in.cls->hash());
     ClipPlay c{};
-    c.dict = it->second.dict;
-    corners(in, it->second, c);
-    c.phase = it->second.phaseVar ? graph_.Var(it->second.phaseVar) : clipPhase(graph_, in);
-    c.rate = it->second.phaseVar ? 0.0f : in.rate;
+    c.dict = b.dict;
+    corners(g, in, b, c);
+    c.phase = b.phaseVar ? g.Var(b.phaseVar) : clipPhase(g, in);
+    c.rate = b.phaseVar ? 0.0f : in.rate;
     c.blendIn = in.blendSecs, c.handle = in.handle, c.weight = 1.0f;
     return c;
 }

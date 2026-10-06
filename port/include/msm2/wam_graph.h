@@ -114,18 +114,33 @@ class World {
 
 class Instance;
 using Handler = void (*)(Instance&, uint8_t* node);
+struct HandlerInfo;
+struct NodeClass;
+// The node classes and handlers a graph instance binds (the type registry 0x2bc6240 and the (node type, plug field)
+// handler registry 0x2bc6220): the WAM graph's (port/wam/nodes.cpp), or another graph's (the bot react graph,
+// port/bot/react_graph.cpp).
+struct Registry {
+  const HandlerInfo* (*handler)(uint32_t cls, uint32_t field);
+  const NodeClass* (*nodeClass)(uint32_t cls);
+};
+const Registry& WamRegistry();
 
 // One graph instance (0x2bc3d90's 0x138-byte instance with its signals, entries and runtime nodes, and the
 // WAMGraphInstance data object +0x118).
 class Instance {
  public:
-  Instance(const Graph& g, World& world);
+  Instance(const Graph& g, World& world, const Registry& registry = WamRegistry());
   ~Instance();
   Instance(const Instance&) = delete;
   Instance& operator=(const Instance&) = delete;
 
   // 0xfccf40 + 0xfccc50: one run of the graph on ctx, adding candidates to out.
   void Run(Context& ctx, Candidates& out);
+  // 0x2bc5dd0 + 0x2bc4c30: the signal of entry `handle` queued, then the queue run (a run another graph's runner
+  // drives: the bot react graph's start nodes, port/bot/react_graph.cpp).
+  void RunSignal(uint32_t handle);
+  // The other graph's runner data its handlers read (the bot react graph: msm2::bot::ReactRun).
+  void* user = nullptr;
 
   // Handler services (the NodeGraph runtime functions they call).
   void Fire(uint32_t handle);                 // 0x2bc5ec0 + 0x2bc5dd0: queue the entry's signal
