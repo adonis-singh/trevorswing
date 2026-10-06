@@ -21,6 +21,7 @@
 #include "anim.h"
 #include "msm2/animgraph.h"
 #include "msm2/assets.h"
+#include "msm2/bot_react.h"
 #include "msm2/pose.h"
 #include "swing_anim_graph.h"
 #include "traversal.h"
@@ -72,9 +73,10 @@ private:
 
 class HostEnemies final : public MeleeGuests {
 public:
-    HostEnemies(const std::string& animGraphDir, const std::string& msm2Dir);
+    // reactGraph: the hunter's react graph snapshot (react_hunter.twam, gta/plugin/tools/wam_graph.py).
+    HostEnemies(const std::string& animGraphDir, const std::string& msm2Dir, const std::string& reactGraph);
     ~HostEnemies() override;
-    void moveStart(int ped, const msm2::melee::DamagePacket& packet) override;
+    void moveStart(int ped, const msm2::melee::DamagePacket& packet, const uint8_t* move) override;
     bool anchor(int ped, uint32_t guestClass, float t, Mat4* out) override;
     // The frame: every reacting bot's state machine, motion and pose, the GTA ped placed and posed; bots back on
     // their feet or dead go back to GTA.
@@ -86,9 +88,18 @@ public:
     std::string row() const;
 
     struct Bot;
+    struct ReactWorldOf;
 
 private:
+    // The react context of a hit on bot b (BotReactGraphComponent vf12 0x4c58c0 with 0x4cb4a0 / 0x4ca7f0, from the
+    // host's bot and hero state; impact: the DamageImpact run's, 0x4c58c0's last argument).
+    void context(msm2::bot::ReactContext& c, const Bot& b, const EnemyHero& hero, bool impact) const;
+    // A follow-up reaction node (the react graph's BotReactFullBodyNodeBaseDef pick) starts on b.
+    void startReaction(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero);
     EnemyAnim anim_;
+    msm2::wam::Graph reactData_;
+    msm2::bot::ReactGraph react_;
+    double now_ = 0.0;  // the frame's game clock (the react graph's 0xc10e6e0)
     std::map<int, std::unique_ptr<Bot>> bots_;
     World* world_ = nullptr;  // the last frame's (a new bot's matrix before its first frame)
     // Status counters: moves started on a ped, joins, moves that ended before the join; the last frame's hero.
