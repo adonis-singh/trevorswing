@@ -2,7 +2,9 @@
 // 1. Clip reads: every recorded processor OnEnter (harness/hook/specs/testset/scaled_ledge.spec) against the host
 //    hero graph (GraphSwingAnim(data/anim/graph)): the clip exists, its length, the five config events (0x430d2232,
 //    0x4ca735f3, 0x3425fd39, 0x2bb08463, 0xafea2dde: event time, -1 without), the sync bone 0xbc899af4 at the
-//    sample times (translation) and the whole root translation 0x28cbd40. Checked for the TransitionLedgeGrab
+//    sample times (translation; the replay plays no clip, so the host samples the resident frames, as MSM2 did on
+//    every recorded sample of a clip with a bulk part: its record's +0xb0 was null, sal_proc_clipcmd) and the whole
+//    root translation 0x28cbd40. Checked for the TransitionLedgeGrab
 //    clips the host serves; the other requesters' clips (free-run mount 0x8c, SprintMount 0xa0) are printed. Their
 //    vault clips blend on Vault_Distance 0x76830dab, which SprintMount sets after these reads and which stays on the
 //    graph: the recorded SetVars (sprint_mount.spec smp_var, smd_var) are replayed in record order, 0 at each session
@@ -17,7 +19,8 @@
 //    (wall run, free-run launch, jump down) decline and are counted.
 // Checked: the clip reads (lengths and events exact, bone and root within 1 mm); every run leaves within 6 s with no
 // host query throwing; on clips with a sample time (SyncedAnimConnectEvent 0x2bb08463) the sync bone is within
-// 0.15 m of the ledge point on the first frame at or past it (the processor maps that bone onto the ledge); every
+// 0.15 m of the ledge point on the first frame at or past it, sampled with the bulk parts the OnEnter had (the
+// processor maps that bone onto the ledge); every
 // camera position vf19 sets (on a camera curve for the path5 picks, request +0x65) is within 10 m of the ledge point;
 // every LedgeVault leaves within 6 s with the hero within 1 mm of the vault height (the request's vault point, or
 // the ledge point's when that is zero).
@@ -33,6 +36,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <unordered_set>
 #include <stdexcept>
 #include <utility>
 
@@ -79,12 +83,14 @@ bool Served(uint32_t cls) {
 
 struct ClipReads {
   int entries = 0, noClip = 0, missing = 0, lengthBad = 0, configs = 0, configBad = 0, samples = 0, roots = 0;
+  int bulkRecorded = 0, bulkIn = 0;  // samples with their clip record (sal_proc_clipcmd), of those with +0xb0 set
   float boneErr = 0.0f, rootErr = 0.0f;
   int failures() const { return missing + lengthBad + configBad + (boneErr > 1e-3f) + (rootErr > 1e-3f); }
   void print(const char* what) const {
     std::fprintf(stderr, "%s: %d processor OnEnters (%d without a clip), %d missing classes, %d length mismatches, "
-                 "%d/%d events mismatched, bone %d samples max %.2g m, root %d max %.2g m\n", what, entries, noClip,
-                 missing, lengthBad, configBad, configs, samples, boneErr, roots, rootErr);
+                 "%d/%d events mismatched, bone %d samples max %.2g m (%d with the clip record, bulk part in on %d), "
+                 "root %d max %.2g m\n", what, entries, noClip, missing, lengthBad, configBad, configs, samples, boneErr,
+                 bulkRecorded, bulkIn, roots, rootErr);
   }
 };
 
@@ -147,6 +153,13 @@ void clipReads(const st::Node& on, msm2host::GraphSwingAnim& anim, ClipReads& se
         r.configBad++;
       }
     } else if (n == "sal_proc_sample") {
+      // The host samples a clip it has not played with the resident frames (GraphSwingAnim::jointPosition); this
+      // replay plays none. The recorded clip record says whether MSM2's bulk part was in.
+      for (const st::Node* c : k->kids)
+        if (c->name() == "sal_proc_clipcmd") {
+          r.bulkRecorded++;
+          r.bulkIn += st::load<uint64_t>(c->pre_dump("rec"), 0xb0) != 0;
+        }
       ag::Instance at = *in;
       at.phase = at.prevPhase = k->pre_regs().xmm_f(3) / at.duration;
       const Vec3 got = anim.jointPosition(at, kSyncBone);
@@ -312,6 +325,8 @@ int main(int argc, char** argv) {
         msm2host::ScaledLedgeFrame fr{dt, 1, Facing(hero, facing), 0.35f, &tm, false, &world, mover, &trk, 1.5,
                                       targeting.get()};
         float overrideErr = 0.0f;
+        // The clips whose bulk part was in at the OnEnter's sample (the clips earlier runs played).
+        const std::unordered_set<uint32_t> attached = anim.playedClips();
         msm2host::ScaledLedgeExit exit = msm2host::ScaledLedgeExit::None;
         const Vec3 ledgePoint = e.point;
         float boneErr = -1.0f;
@@ -342,7 +357,9 @@ int main(int argc, char** argv) {
             if (boneErr >= 0.0f || !c || c->cls->hash() != pk.anim) continue;
             const auto e = anim.heroGraph().FirstEvent(*c, kSampleEvent);
             if (!e || c->Time() < e->time) continue;
-            const Vec3 j = anim.jointPosition(*c, kSyncBone);
+            const Mat4 jm = anim.hero().InstancePose(*c, c->duration * c->phase, anim.clips(), anim.nativeRig(), &attached)
+                                .Joint(kSyncBone);
+            const Vec3 j{jm.r[3].x, jm.r[3].y, jm.r[3].z};
             const Mat4 h = Facing(hero, facing);
             const Vec3 w{j.x * h.r[0].x + j.y * h.r[1].x + j.z * h.r[2].x + h.r[3].x,
                          j.x * h.r[0].y + j.y * h.r[1].y + j.z * h.r[2].y + h.r[3].y,

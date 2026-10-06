@@ -1023,7 +1023,9 @@ void Graph::Evaluate(Instance& in, uint32_t off, const Emit* emit, uint32_t* cli
           if (in.flags & 0x10000000) Fail("clip node of an instance with flag 0x10000000 (0x291fba0, not ported)");
           // 0x28dbef0 resolves the clip and its animset/model modifier together (0x28f87c0). A recorded blob's
           // +0x48 is a game-pool handle; the host builds the same modifier from this stack's bone data.
-          if (uint8_t* cmd = cmds->ClipModified(emit->clips.Get(c->key), emit->clips.Modifier(c->key),
+          if (emit->played) emit->played->insert(c->key);
+          const bool bulk = !emit->attached || emit->attached->count(c->key);
+          if (uint8_t* cmd = cmds->ClipModified(emit->clips.Get(c->key, bulk), emit->clips.Modifier(c->key),
                                                t, t, t0, flags, tag)) {
             // 28de0e4..28de267: instance/node event time mapping and delivery identity after the emitter.
             auto put = [cmd]<class T>(uint32_t offset, T value) { std::memcpy(cmd + offset, &value, sizeof value); };
@@ -1241,7 +1243,7 @@ std::vector<pose::CommandEvent> Graph::InstanceEvents(const Instance& in, uint32
                                                      const pose::Rig& rig, std::span<uint8_t> scratch,
                                                      uint32_t maxEvents) const {
   pose::Commands commands(0x2000, 0x32, 0);
-  EvaluateAt(in, 0.f, FLT_MAX, commands, clips);
+  EvaluateAt(in, 0.f, FLT_MAX, commands, clips, nullptr);
   commands.Finish();
   return pose::Events(commands, rig, scratch, type, maxEvents);
 }
@@ -1312,7 +1314,7 @@ Graph::RootPose Graph::RootMotion(const Instance& in, float t0, float t1, const 
     t0 = t1 = MinSS(end, t0);
   }
   pose::Commands cmds(0x2000, 0x32, 0);
-  EvaluateAt(in, t0, t1, cmds, clips);
+  EvaluateAt(in, t0, t1, cmds, clips, nullptr);
   cmds.Finish();
   const pose::Root r = pose::RootMotion(cmds);
   return {r.q, r.t};
@@ -1368,7 +1370,8 @@ void Graph::Clock(Instance& in, float dt, const SyncRecord* src, bool sync, cons
   in.window = Rec(in.blob, in.cls->root());
 }
 
-void Graph::EvaluateAt(Instance c, float t0, float t, pose::Commands& cmds, const Clips& clips) const {
+void Graph::EvaluateAt(Instance c, float t0, float t, pose::Commands& cmds, const Clips& clips,
+                       const std::unordered_set<uint32_t>* attached) const {
   if (c.cls->nodes() == 0) {
     cmds.Empty(1, uint8_t(c.layer));
     return;
@@ -1390,13 +1393,14 @@ void Graph::EvaluateAt(Instance c, float t0, float t, pose::Commands& cmds, cons
   c.prevLoops = 0;
   c.stepPhase = c.step * inv;
   c.duration = dur;
-  const Emit emit{cmds, clips};
+  const Emit emit{cmds, clips, attached};
   Evaluate(c, c.cls->root(), &emit);
 }
 
-pose::Pose Graph::InstancePose(const Instance& in, float t, const Clips& clips, const pose::Rig& rig) const {
+pose::Pose Graph::InstancePose(const Instance& in, float t, const Clips& clips, const pose::Rig& rig,
+                               const std::unordered_set<uint32_t>* attached) const {
   pose::Commands cmds(0x2000, 0x32, 0x20);
-  EvaluateAt(in, 0.0f, t, cmds, clips);
+  EvaluateAt(in, 0.0f, t, cmds, clips, attached);
   cmds.Finish();
   pose::Matrix identity{};
   for (int i = 0; i < 4; ++i) identity.m[i][i] = 1.0f;
@@ -1484,17 +1488,23 @@ const ClipEvent* Clips::FindEvent(const Data& data, const pose::CommandEvent& ev
   Fail("native event payload not owned by clips");
 }
 
-const pose::Clip& Clips::Get(uint32_t key) const {
+const pose::Clip& Clips::Get(uint32_t key, bool bulk) const {
   auto it = loaded_.find(key);
   if (it == loaded_.end()) {
     auto a = assets_.find(key);
     if (a == assets_.end()) Fail("clip key in no animset of the stack", key);
     Loaded l;
-    l.clip = std::make_unique<assets::AnimClip>(archives_.Extract(a->second));
+    std::vector<uint8_t> asset = archives_.Extract(a->second);
+    l.clip = std::make_unique<assets::AnimClip>(asset, assets::AnimClip::Frames::kBulk);
     l.record = std::make_unique<pose::Clip>(*l.clip);
+    if (l.clip->HasBulk()) {
+      l.resident = std::make_unique<assets::AnimClip>(std::move(asset), assets::AnimClip::Frames::kResident);
+      l.residentRecord = std::make_unique<pose::Clip>(*l.resident);
+    }
     it = loaded_.emplace(key, std::move(l)).first;
   }
-  return *it->second.record;
+  const Loaded& l = it->second;
+  return bulk || !l.residentRecord ? *l.record : *l.residentRecord;
 }
 
 std::string HeroActor(std::string_view hero) {

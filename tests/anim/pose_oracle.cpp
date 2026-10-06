@@ -175,7 +175,7 @@ int main(int argc, char** argv) {
     if (!path.ends_with(".animclip")) continue;
     auto c = std::make_unique<ClipPair>();
     std::vector<uint8_t> asset = archives.Extract(path);
-    c->clip = std::make_unique<msm2::assets::AnimClip>(asset);
+    c->clip = std::make_unique<msm2::assets::AnimClip>(asset, msm2::assets::AnimClip::Frames::kBulk);
     if (!(c->clip->flags & 1) || c->clip->Header()[0x15] == 2) continue;
     c->port = std::make_unique<msm2::pose::Clip>(*c->clip);
     c->exeAsset = asset;

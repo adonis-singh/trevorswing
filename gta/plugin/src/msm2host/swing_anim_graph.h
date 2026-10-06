@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "msm2/anim_initanim.h"
@@ -130,13 +131,15 @@ public:
     msm2::pose::Pose* ikPose() override { return pose_ ? &*pose_ : nullptr; }
     const msm2::pose::Rig& heroRig() const override { return rig_; }
     msm2::pose::Pose instancePose(const msm2::animgraph::Instance& in, float t) const override {
-        return graph_.InstancePose(in, t, clips_, rig_);
+        return graph_.InstancePose(in, t, clips_, rig_, nullptr);
     }
     // Entity-space matrices in MSM2 axes, row-vector convention, indexed by Pose::hashes (helpers included).
     // Null until the entity's first pose is ready. The renderer applies the model's inverse binds by hash.
     const msm2::pose::Pose* nativePose() const { return pose_ ? &*pose_ : nullptr; }
     const msm2::pose::Pose* previousNativePose() const { return previous_ ? &*previous_ : nullptr; }
-    const msm2::pose::Rig& nativeRig() const { return rig_; }  // same skeleton/order as nativePose(); owned by this graph
+    const msm2::pose::Rig& nativeRig() const { return rig_; }
+    const msm2::animgraph::Clips& clips() const { return clips_; }
+    const std::unordered_set<uint32_t>& playedClips() const { return played_; }  // same skeleton/order as nativePose(); owned by this graph
 
     // TrickAnim: HostAirTrick's clips on the hero graph. The entity of a request is its instance handle.
     const msm2::abilities::HeroTrickConfig* heroTrickConfig() const override { return &trickConfig_; }
@@ -220,6 +223,9 @@ private:
     msm2::state::DodgeConfig dodge_;          // msm2::state::LoadDodgeConfig
     msm2::pose::Rig rig_;
     msm2::animgraph::Clips clips_;
+    // The clips the entity has played (frameStart's emissions): their bulk part is in from then on (MSM2's streamer
+    // brings it in on the clip's first played frame and mostly keeps it; dev/claude-qa-emitclip).
+    std::unordered_set<uint32_t> played_;
     std::vector<uint8_t> eventScratch_ = std::vector<uint8_t>(1u << 20);  // native retained event-query arena
     uint32_t character_;
     // The entity's pose (entity +0xd8, AnimTreeEvaluateJob 0x2922830): the pose VM on the commands of the advance

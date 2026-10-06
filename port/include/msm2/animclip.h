@@ -23,9 +23,15 @@ struct JointPose {
 
 class AnimClip {
  public:
-  // asset: as Archives::Extract returns it; the bulk frames (DAT1 section 0x02EA708A) follow the clip's DAT1 when the
-  // clip has them, otherwise the resident frames (0x8A9598E1) are sampled.
-  explicit AnimClip(std::vector<uint8_t> asset);
+  // Which frames 0x28b8c60 samples: the bulk part's (DAT1 section 0x02EA708A after the clip's DAT1, at the header's
+  // frames and fps) while the record's +0xb0 holds it, else the resident ones (0x8A9598E1, resident frames +0x3e at
+  // resident fps +0x40). MSM2 streams a clip's bulk part in and out at run time (scaled_ledge.spec clip_init: no
+  // AnimClip_Init gets it; emitted clip records gain and lose +0xb0, dev/claude-qa-emitclip), so a clip is either.
+  enum class Frames { kBulk, kResident };
+  // asset: as Archives::Extract returns it. kBulk on a clip without a bulk part samples its resident frames, as the
+  // engine does (its record's +0xb0 stays null).
+  AnimClip(std::vector<uint8_t> asset, Frames part);
+  bool HasBulk() const { return hasBulk_; }
 
   uint32_t flags;
   float fps, duration;
@@ -65,6 +71,7 @@ class AnimClip {
   uint32_t frameBytes_;
   uint16_t streamFrames_;
   float streamFps_;
+  bool hasBulk_;
 };
 
 }  // namespace msm2::assets

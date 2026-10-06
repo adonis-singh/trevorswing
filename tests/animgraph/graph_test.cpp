@@ -862,7 +862,7 @@ int main(int, char** argv) {
                          gf[worst], ts::at<float>(want, 4u * worst));
         };
         if (name == "anim_joint_anim") {
-          check(g.InstancePose(*g.Current(0), P->xmm_f(3), heroClips, rig).Locator(rig, hash), s.jointAnim, "instance");
+          check(g.InstancePose(*g.Current(0), P->xmm_f(3), heroClips, rig, nullptr).Locator(rig, hash), s.jointAnim, "instance");
         } else if (prevPose) {
           const uint64_t failed = s.jointEntity.failed;
           check(name == "anim_joint_a" ? prevPose->Joint(hash) : prevPose->Locator(rig, hash), s.jointEntity, "entity");

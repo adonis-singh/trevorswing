@@ -186,7 +186,7 @@ bool GraphSwingAnim::initializePose() {
     }
     const ag::Instance* in = graph_.Current(0);
     if (!in) return false;
-    pose_ = graph_.InstancePose(*in, in->Time(), clips_, rig_);
+    pose_ = graph_.InstancePose(*in, in->Time(), clips_, rig_, nullptr);
     next_ = pose_;
     previous_ = pose_;
     return true;
@@ -199,7 +199,7 @@ void GraphSwingAnim::seedPredecessor(uint32_t cls, float time) {
         throw std::runtime_error("swing anim: predecessor seed must name a hero layer-0 class");
     graph_.Request(cls, 0.0f);
     graph_.SetLayerTime(0, time);
-    pose_ = graph_.InstancePose(*graph_.Current(0), time, clips_, rig_);
+    pose_ = graph_.InstancePose(*graph_.Current(0), time, clips_, rig_, nullptr);
     next_ = pose_;
     previous_ = pose_;
     graph_.SetFrameEvents({});
@@ -270,7 +270,10 @@ ag::Graph::RootPose GraphSwingAnim::rootMotion(const ag::Instance& in, float t0,
 }
 
 msm2::Vec3 GraphSwingAnim::jointPosition(const ag::Instance& in, uint32_t hash) const {
-    const msm2::Mat4 m = graph_.InstancePose(in, in.duration * in.phase, clips_, rig_).Joint(hash);
+    // 0x28da300 samples a clip the entity may not be playing: its bulk part is in only once the host has played it
+    // (MSM2 streams it in when the clip plays; testset fall_rt100 4442, hitches 6495: the scaled ledge's OnEnter
+    // sample of a clip not played before reads the resident frames).
+    const msm2::Mat4 m = graph_.InstancePose(in, in.duration * in.phase, clips_, rig_, &played_).Joint(hash);
     return {m.r[3].x, m.r[3].y, m.r[3].z};
 }
 
@@ -286,7 +289,7 @@ std::optional<msm2::Mat4> GraphSwingAnim::posedJoint(uint32_t hash) const {
 
 void GraphSwingAnim::frameStart(float dt) {
     msm2::pose::Commands cmds(0x4000, 0x32, 0);
-    const ag::Graph::Emit emit{cmds, clips_};
+    const ag::Graph::Emit emit{cmds, clips_, nullptr, &played_};
     clock_ += double(dt);  // the game clock 0xc10e6e0 (+= the frame's dt): the hero's actor time
     graph_.SetTime(clock_);
     graph_.Advance(dt, &emit);
@@ -320,7 +323,7 @@ msm2::Mat4 GraphSwingAnim::Engine::JointB(uint32_t hash) { return a_.entityPose(
 msm2::Mat4 GraphSwingAnim::Engine::JointAnim(uint32_t hash) {
     const ag::Instance* in = a_.graph_.Current(0);
     if (!in) throw std::runtime_error("swing anim: instance joint read with layer 0 empty");
-    return a_.graph_.InstancePose(*in, 0.0f, a_.clips_, a_.rig_).Locator(a_.rig_, hash);
+    return a_.graph_.InstancePose(*in, 0.0f, a_.clips_, a_.rig_, nullptr).Locator(a_.rig_, hash);
 }
 
 namespace {

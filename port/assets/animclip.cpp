@@ -58,7 +58,7 @@ const JointPose kPadding{{1.0f, 1.0f, 1.0f}, 0x3f800000u, {0, 0, 0, 1.0f}, {0, 0
 // Built header 0x9DF23F77 as 0x28b6a50 reads it for the bit-packed codec: +8 flags, +0xc fps, +0x10 duration,
 // u16 +0x20 joints, +0x22 frames, +0x24 channels, +0x28 frame bytes, u16 +0x2c overrides, +0x2e masks, +0x3e resident
 // frames, f32 +0x40 resident fps, +0x44 second-pass channels.
-AnimClip::AnimClip(std::vector<uint8_t> asset) : asset_(std::move(asset)) {
+AnimClip::AnimClip(std::vector<uint8_t> asset, Frames part) : asset_(std::move(asset)) {
   if (Get<uint32_t>(asset_.data()) != 0x41DFFB44) Fail("not an animclip");
   const Dat1 d(asset_);
   const uint8_t* h = d.Section(0x9DF23F77).data();
@@ -77,6 +77,8 @@ AnimClip::AnimClip(std::vector<uint8_t> asset) : asset_(std::move(asset)) {
   header_ = d.Section(0x9DF23F77);
   base_ = d.Find(0x2BB5BC8F);
   motion_ = d.Find(0xE08AA35F);
+  const uint8_t* end = d.base + d.size;
+  hasBulk_ = end < asset_.data() + asset_.size();
   if (joints == 0) return;
 
   hashes_ = As<uint32_t>(d.Section(0xA3B26640), joints);
@@ -90,9 +92,8 @@ AnimClip::AnimClip(std::vector<uint8_t> asset) : asset_(std::move(asset)) {
   for (uint32_t m = 0; m < masks_; ++m)
     if (Get<uint16_t>(base_.data() + joints * 16 + overrides_ * 32 + 4 * m) >= ((joints + 3u) & ~3u))
       Fail("mask record outside the mask");
-  // 0x28b8c60's frame count and rate: the bulk frames' when the clip has them, otherwise the resident ones'.
-  const uint8_t* end = d.base + d.size;
-  const bool bulk = end < asset_.data() + asset_.size();
+  // 0x28b8c60's frame count and rate: the bulk frames' while the bulk part is in, otherwise the resident ones'.
+  const bool bulk = hasBulk_ && part == Frames::kBulk;
   streamFrames_ = bulk ? frames : Get<uint16_t>(h + 0x3e);
   streamFps_ = bulk ? fps : Get<float>(h + 0x40);
   if (channels == 0) return;

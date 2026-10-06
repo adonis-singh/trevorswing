@@ -1,10 +1,12 @@
 """MSM2's own limits on the current MSM2 references that feelcheck holds the host to.
 
-References (references()): every session of tests/testset.txt in the given test set, and every dev recording a
+References (references()): every session of tests/testset.txt in the given test set, every dev recording a
 side-by-side config names as its MSM2 side (gta/harness/sbs/*.json "msm2" under data/recordings/dev: the references
-the renders are compared with). Each limit is the largest over all of them, with the recording it came from. One test
-set alone is not MSM2's range: testset.1005-0709 swing_jump_chain gave SwingJump dist_m 7.06 m while the slingshot's own
-reference dev/peter_slingshot_ref_1005 reaches 7.79 m (claude-feel 10-06).
+the renders are compared with) and every take under data/recordings/limits (harness/record_limits.py: the test set's
+sessions at MSM2's normal frame rate; the test set's union runs it at ~15 fps). Each limit is the largest over all of
+them, with the recording it came from. One test set alone is not MSM2's range: testset.1005-0709 swing_jump_chain gave
+SwingJump dist_m 7.06 m while the slingshot's own reference dev/peter_slingshot_ref_1005 reaches 7.79 m (claude-feel
+10-06).
 
 Camera, per MSM2 hero state: the largest per-frame change of the camera's offset from the hero (m) and of its view
 direction (deg) (user 10-02 13:05: no camera step larger than MSM2's own for that state), and the 99th percentile of
@@ -48,6 +50,7 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "data/gta/msm2_limits.json"
 SBS_CONFIGS = ROOT / "gta/harness/sbs"
 DEV = ROOT / "data/recordings/dev"
+LIMITS = ROOT / "data/recordings/limits"
 SWING_TIME = 0xE47DA57F
 ON_FOOT = ("HeroStateIdle", "HeroStateRun", "HeroStateAlertedIdle")  # what GTA's ped is after a hand-back
 
@@ -188,8 +191,8 @@ def pose_rates() -> dict[str, dict[str, float]]:
 
 
 def references(testset: Path) -> dict[str, Path]:
-    """Name ("testset/<session>" or "dev/<recording>") -> recording dir: the test set's sessions and the side-by-side
-    configs' dev references."""
+    """Name ("testset/<session>", "dev/<recording>" or "limits/<take>") -> recording dir: the test set's sessions, the
+    side-by-side configs' dev references and the normal-frame-rate takes."""
     out = {name: testset / name.removeprefix("testset/") for name in
            (l.strip() for l in open(ROOT / "tests/testset.txt")) if name and not name.startswith("#")}
     for cfg in sorted(SBS_CONFIGS.glob("*.json")):
@@ -198,6 +201,9 @@ def references(testset: Path) -> dict[str, Path]:
             if not (src / "rec.bin").is_file():
                 raise FileNotFoundError(f"{cfg.name}: MSM2 reference {src} has no rec.bin")
             out[f"dev/{src.name}"] = src
+    for take in sorted(LIMITS.iterdir()):
+        if (take / "session.json").is_file():
+            out[f"limits/{take.name}"] = take
     return out
 
 

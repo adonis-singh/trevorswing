@@ -86,7 +86,7 @@ int main(int argc, char** argv) {
       if (!path.ends_with(".animclip")) continue;
       if (taken++ == limit) break;
       std::vector<uint8_t> asset = archives.Extract(path);
-      const msm2::assets::AnimClip port(asset);
+      const msm2::assets::AnimClip port(asset, msm2::assets::AnimClip::Frames::kBulk);
 
       std::vector<uint8_t> exeAsset = asset;
       uint8_t* dat1 = const_cast<uint8_t*>(Dat1Start(exeAsset));

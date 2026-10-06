@@ -143,7 +143,7 @@ int main(int argc, char** argv) {
     look.parts.push_back({"kTypeBareTorsoAndArms", "characters/hero/hero_spiderman/hero_spiderman_body.model"});
     Msm2Hero hero(archives, look, cache);
     const msm2::pose::Rig rig(archives.Extract(hero.parts[0].path));
-    const msm2::assets::AnimClip nativeClip(archives.Extract("characters/hero/hero_spiderman/animations/stand_chargejump_idle_spiderman.animclip"));
+    const msm2::assets::AnimClip nativeClip(archives.Extract("characters/hero/hero_spiderman/animations/stand_chargejump_idle_spiderman.animclip"), msm2::assets::AnimClip::Frames::kBulk);
     const msm2::pose::Clip clip(nativeClip);
     const auto skin = msm2::programs::CachedTranslate(cache, msm2::programs::ExeProgram(install, "CS_ModelSkinning"));
     Context context({}, true);

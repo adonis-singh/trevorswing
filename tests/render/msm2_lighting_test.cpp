@@ -815,7 +815,7 @@ int HeroFrameMode(tse::vk::Context& context,VkOracle& gpu,const std::string& ins
   look.parts.push_back({"kTypeBareTorsoAndArms","characters/hero/hero_spiderman/hero_spiderman_body.model"});
   Msm2Hero hero(archives,look,"data/engine/cache/msm2_programs");
   const msm2::pose::Rig rig(archives.Extract(hero.parts[0].path));
-  const msm2::assets::AnimClip animation(archives.Extract("characters/hero/hero_spiderman/animations/stand_chargejump_idle_spiderman.animclip"));
+  const msm2::assets::AnimClip animation(archives.Extract("characters/hero/hero_spiderman/animations/stand_chargejump_idle_spiderman.animclip"), msm2::assets::AnimClip::Frames::kBulk);
   const msm2::pose::Clip clip(animation);
   HeroFrameGpu resident(gpu,hero,kW,kH,install,"data/engine/cache/msm2_programs");
   const VkFormat hdrFormat=VK_FORMAT_R16G16B16A16_SFLOAT;

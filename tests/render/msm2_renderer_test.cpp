@@ -169,8 +169,8 @@ int main(int argc,char** argv) {
         std::unique_ptr<msm2::pose::SuitPose> parts;
         for(uint32_t frame=0;frame<6;++frame) {
             const float time=instance->duration*(.1f+.12f*float(frame));
-            const auto current=graph.InstancePose(*instance,time,clips,rig);
-            const auto previous=graph.InstancePose(*instance,std::max(0.f,time-1/60.f),clips,rig);
+            const auto current=graph.InstancePose(*instance,time,clips,rig,nullptr);
+            const auto previous=graph.InstancePose(*instance,std::max(0.f,time-1/60.f),clips,rig,nullptr);
             // Placed above the downtown roof for a shader/pose diagnostic, without a traversal claim.
             const Vec3 feet{116.f+.05f*float(frame),-942,94};
             std::array<float,16> actor{};for(size_t i=0;i<4;++i)actor[i*5]=1;
@@ -291,8 +291,8 @@ int main(int argc,char** argv) {
             if(presented&&!output.empty())savePresented(renderer,presented,camera,output+"/"+name+"_"+std::to_string(frame)+".png");
         }
         if(cones) {
-            const auto current=liveFrames?graph.InstancePose(*instance,instance->duration*.4f,clips,rig):retained.current;
-            const auto previous=liveFrames?graph.InstancePose(*instance,instance->duration*.38f,clips,rig):retained.previous;
+            const auto current=liveFrames?graph.InstancePose(*instance,instance->duration*.4f,clips,rig,nullptr):retained.current;
+            const auto previous=liveFrames?graph.InstancePose(*instance,instance->duration*.38f,clips,rig,nullptr):retained.previous;
             std::array<float,16> actor{};for(size_t i=0;i<4;++i)actor[i*5]=1;
             actor[12]=116;actor[13]=94;actor[14]=942;
             if(!liveFrames)actor=retained.actor;
@@ -319,8 +319,8 @@ int main(int argc,char** argv) {
             std::chrono::steady_clock::time_point start;
             for(int frame=-3;frame<liveFrames;++frame) {
                 const float time=instance->duration*(.1f+.12f*float((frame+3)%6));
-                const auto current=graph.InstancePose(*instance,time,clips,rig);
-                const auto previous=graph.InstancePose(*instance,std::max(0.f,time-1/60.f),clips,rig);
+                const auto current=graph.InstancePose(*instance,time,clips,rig,nullptr);
+                const auto previous=graph.InstancePose(*instance,std::max(0.f,time-1/60.f),clips,rig,nullptr);
                 std::array<float,16> actor{};for(size_t i=0;i<4;++i)actor[i*5]=1;
                 actor[12]=116;actor[13]=94;actor[14]=942;
                 msm2::pose::Matrix placement;std::memcpy(&placement,actor.data(),64);

@@ -10,6 +10,7 @@
 #include <span>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "msm2/anim.h"
@@ -82,7 +83,9 @@ struct Data;
 class Clips {
  public:
   Clips(const assets::Archives& archives, std::span<const std::string> animsets, const pose::Rig& rig);
-  const pose::Clip& Get(uint32_t key) const;  // fails on a key no animset has
+  // The clip's record sampling its bulk frames (bulk) or its resident ones (assets::AnimClip::Frames); fails on a key no
+  // animset has.
+  const pose::Clip& Get(uint32_t key, bool bulk) const;
   const pose::Modifier* Modifier(uint32_t key) const;
   // Adds native audio payloads to traversal metadata in the install's original table order.
   // Verifies every existing event against that table; never sorts equal-time events by type.
@@ -93,8 +96,8 @@ class Clips {
 
  private:
   struct Loaded {
-    std::unique_ptr<assets::AnimClip> clip;
-    std::unique_ptr<pose::Clip> record;
+    std::unique_ptr<assets::AnimClip> clip, resident;  // resident: only for a clip with a bulk part
+    std::unique_ptr<pose::Clip> record, residentRecord;
   };
   const assets::Archives& archives_;
   std::unordered_map<uint32_t, uint64_t> assets_;
@@ -365,6 +368,10 @@ class Graph final : public anim::AnimGraph {
   struct Emit {
     pose::Commands& cmds;
     const Clips& clips;
+    // The clips whose bulk part is in (AnimClip record +0xb0, Clips::Get); the others' resident frames are sampled.
+    // Null: every clip's.
+    const std::unordered_set<uint32_t>* attached = nullptr;
+    std::unordered_set<uint32_t>* played = nullptr;  // gets the key of every clip node this emission plays
   };
   // Starts with 0x28d2b60: when the graph's tags changed since the last advance (their fingerprint), every active
   // instance that is not blending out and has been clocked whose clips the new tags change (0x28d7b40 against
@@ -497,7 +504,9 @@ class Graph final : public anim::AnimGraph {
   // it. 0x28db610 on a copy: durations without sync, the clock set to 0 .. min(t, duration - 1e-4), its pose
   // commands (0x28d75c0) into a 0x2000-byte buffer of stack depth 0x32 (header flag 0x20), run on the rig under
   // the identity.
-  pose::Pose InstancePose(const Instance& in, float t, const Clips& clips, const pose::Rig& rig) const;
+  // attached: as Emit::attached.
+  pose::Pose InstancePose(const Instance& in, float t, const Clips& clips, const pose::Rig& rig,
+                          const std::unordered_set<uint32_t>* attached) const;
 
   // anim::AnimGraph
   void SetVar(uint32_t hash, float v) override;
@@ -582,7 +591,8 @@ class Graph final : public anim::AnimGraph {
   void Evaluate(Instance& in, uint32_t off, const Emit* emit, uint32_t* clipHash = nullptr) const;
   // 0x28db610 on a copy of the instance: durations without sync (0x28d9da0), the clock set to t0 .. min(t,
   // duration - 1e-4) (FLT_MAX: the end), its pose commands (0x28d75c0) into cmds.
-  void EvaluateAt(Instance c, float t0, float t, pose::Commands& cmds, const Clips& clips) const;
+  void EvaluateAt(Instance c, float t0, float t, pose::Commands& cmds, const Clips& clips,
+                  const std::unordered_set<uint32_t>* attached) const;
 };
 
 }  // namespace msm2::animgraph
