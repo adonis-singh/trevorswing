@@ -157,11 +157,13 @@ def gta_point(r: dict, k: str) -> np.ndarray:
 
 def gta_turn(cfg: dict) -> tuple[dict[int, dict], Callable[[np.ndarray], np.ndarray]]:
     """The MSM2 export rows by script frame, and the turn of an MSM2 offset (GTA axes) onto the spot heading, as
-    sbs_spot.py turns it: the hero's first 2 m of horizontal travel point along the heading."""
+    sbs_spot.py turns it: the hero's first 2 m of horizontal travel (from window[0] for start_ground, msm2_path_dir)
+    point along the heading."""
     export, s0 = msm2_export(ROOT / cfg["msm2"])
     rows = {int(r["frame"]) - s0: r for r in csv.DictReader(open(export))}
-    u = next(v[:2] / np.linalg.norm(v[:2]) for v in (gta_point(rows[s], "p") - gta_point(rows[0], "p")
-                                                     for s in sorted(rows) if s >= 0) if np.linalg.norm(v[:2]) > 2)
+    start = cfg["window"][0] if cfg.get("start_ground") else 0
+    u = next(v[:2] / np.linalg.norm(v[:2]) for v in (gta_point(rows[s], "p") - gta_point(rows[start], "p")
+                                                     for s in sorted(rows) if s >= start) if np.linalg.norm(v[:2]) > 2)
     h = math.radians(cfg["spot"]["heading"])
     f, r = np.array([-math.sin(h), math.cos(h)]), np.array([math.cos(h), math.sin(h)])
     return rows, lambda v: np.array([*((v[:2] @ u) * f + (v[:2] @ np.array([u[1], -u[0]])) * r), v[2]])
