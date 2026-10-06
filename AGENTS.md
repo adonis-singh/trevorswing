@@ -135,3 +135,12 @@ is MSM2's renderer (the user accepted that). The whole-exe translation route (en
 docs/log/claude-standalone.md) is parked, not deleted. Systems Phase 1 still lacks (combat, gadgets, ...) are hand-ported
 for Phase 1 and the reusable C library. First step: a feasibility test — one GTA building (Maze Bank Tower) with its
 collision and swing points placed in native MSM2, swung off as Peter.
+
+## Phase 1: MSM2 always on, on foot with fists (user, 2026-10-06)
+Free roam only, no missions. Trevor on foot with fists (unarmed) is always in MSM2 mode: MSM2's ground movement, combat
+and traversal, no hand-back to GTA on the ground. GTA control only for: a weapon selected (GTA aiming/shooting and GTA's
+hit reactions while armed; back to MSM2 when fists are selected), vehicles (getting in hands to GTA, getting out hands
+back), the phone (hand-back), cutscenes/script control, death/arrest, menus. Getting hit while unarmed: MSM2's hit
+reactions/knockdowns. User quotes: "When I select a gun let me shoot from it normally, as gta. I have to be in my fists to
+be in msm mode." "opening phone would have to be a handback." "getting hit would be msm's, unless if I have a weapon
+equipped, then it's GTA." "only free roam, no missions."
