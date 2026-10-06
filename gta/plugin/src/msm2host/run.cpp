@@ -966,6 +966,29 @@ bool HostRun::frame(const RunFrame& f, RunHost& h) {
     return true;
 }
 
+void HostRun::leave(const RunFrame& f, RunHost& h) {
+    Impl& m = *m_;
+    m.f = &f;
+    m.h = &h;
+    Impl::ProcEnv pe(m);
+    Impl::DriverEnv de(m, pe);
+    m.next = st::RunNext::kOther;
+    if (m.melee) {
+        Impl::MeleeEnv env(m, pe, de);
+        st::MeleeLandDriverOnExit(m.meleeD, env);
+    } else {
+        st::RunExit(m.d, m.next, m.restart, de);
+    }
+    if (m.landing) {
+        Impl::LandProcEnv env(m, pe);
+        st::JumpLandProcOnExit(env);
+    } else st::RunProcExit(m.p, pe);
+    m.landing = false;
+    m.melee = false;
+    m.stopTurn = false;
+    m.active = false;
+}
+
 bool HostRun::active() const { return m_->active; }
 uint32_t HostRun::macro() const { return m_->flags; }
 const RunTuning& HostRun::tuning() const { return *m_->tun; }

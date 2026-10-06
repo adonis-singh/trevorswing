@@ -634,6 +634,8 @@ void HostZip::stateChanged(ZipState s) {
         case ZipState::JumpDodge: m.rva = 0xb2464b0, m.base = z::kCiHeroStateJump; break;
         case ZipState::JumpDodgeLand: m.rva = 0xb2465b0, m.base = 0; break;  // Idle-derived, no Jump
         case ZipState::Roll: m.rva = 0xb248220, m.base = 0; break;  // HeroStateRoll
+        case ZipState::HitReact: m.rva = 0xb231600, m.base = 0; break;  // HeroStateHitReact
+        case ZipState::ReactRecover: m.rva = 0xb231c00, m.base = 0; break;  // HeroStateReactRecover
         case ZipState::Fall: m.rva = 0xb244ea0, m.base = z::kCiHeroStateJump; break;
         case ZipState::SwingJump: m.rva = 0xb2544a0, m.base = z::kCiHeroStateJump; break;
         case ZipState::Swing: m.rva = z::kCiHeroStateSwing, m.base = 0; break;
@@ -684,6 +686,7 @@ void HostZip::stateChanged(ZipState s) {
 }
 
 bool HostZip::stateIsJump() const { return m_->IsA(z::kCiHeroStateJump); }
+uint32_t HostZip::stateClass() const { return m_->rva; }
 
 void HostZip::target(const ZipFrame& f, World& w, ZipPoints& points, const ZipLedges& ledges) {
     Impl& m = *m_;

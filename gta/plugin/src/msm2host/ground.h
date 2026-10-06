@@ -20,6 +20,10 @@
 // (state_melee_land.h), framed as those. HeroStateRoll (state_roll.h), the ground dodge roll TM +0xc8 requests, runs
 // its processor and HeroStateRollLocal: CheckTransitions, the graph advance, the processor's batches (the recovery
 // clip, the clip rate), the driver's (the motion message, the action message).
+// HeroStateHitReact (state_hit_react_state.h), the hit reaction TransitionHitReact requests (HostGround::hitReact from
+// any ground state, request() from another move's exit), and HeroStateReactRecover (state_react_recover.h), the get-up
+// a knockdown's HitReact requests, run their processors and drivers in Roll's frame order: CheckTransitions, the graph
+// advance, the processor batch, the driver's action and update batches.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
 #include <cstdint>
@@ -28,12 +32,14 @@
 #include "msm2/ability_lock.h"
 #include "msm2/dropoff.h"
 #include "msm2/state.h"
+#include "msm2/state_hit_react_state.h"
 #include "msm2/state_idle.h"
 #include "msm2/state_jump_dodge_land.h"
 #include "msm2/state_jump_land_idle.h"
 #include "msm2/state_melee_land.h"
 #include "msm2/state_roll.h"
 #include "msm2/state_run.h"
+#include "msm2/state_react_recover.h"
 #include "msm2/state_run_request.h"
 #include "msm2/state_anim_motion.h"
 #include "msm2/tracker.h"
@@ -125,6 +131,14 @@ public:
     virtual bool predict(msm2::predict::TrajectoryResult& r, const msm2::predict::PredictArgs& a) = 0;
     // TM vf102 0x1114d00(0): the free-run launch off the ground.
     virtual bool freeRun() = 0;
+    // HeroHealth [cache+0x90] 0xee6940 (on) / 0xee5d60 (off): the immunity bit of a KnockbackLevel (HeroStateHitReact).
+    virtual void immunity(uint32_t bit, bool on) = 0;
+    // HeroDodgeManager [cache+0x168] 0x108a5f0 (HeroStateHitReact's OnEnter).
+    virtual void dodgeReset() = 0;
+    // HeroDodgeManager +0x1d98 & 0xc: TM +0xb8 0x1104390 takes the dodge roll TM +0xc8(0.2, 0, 0) then.
+    virtual bool dodgeQueued() = 0;
+    // SharedHeroConfig +0x9c8 React (0x107df20).
+    virtual const msm2::state::HeroReactConfig& reactConfig() = 0;
     // 0x28d4560, the graph advance: after CheckTransitions and OnEnter, before the batches.
     virtual void animAdvance() = 0;
     // TM +0x170 0x1108b50(0.2): the WAM attack query and TM +0x168 on its move (Ported::meleeAttack); the melee state
@@ -140,7 +154,7 @@ class HostGround {
 public:
     enum class State {
         None, Idle, Run, JumpLandIdle, JumpLand, IdleChargeJump, RollLand, AimModeIdle, MeleeLand, MeleeLandIdle,
-        JumpDodgeLand, Roll
+        JumpDodgeLand, Roll, HitReact, ReactRecover
     };
 
     // rng: the state of Xorshift128 0x307ec20 (image 0xc149df8). The stance tags come from run's tuning (gaitEnum).
@@ -164,6 +178,11 @@ public:
     void request(const msm2::state::MeleeLandIdleData& data);
     void request(const msm2::state::JumpDodgeLandRequest& data);  // HeroStateJumpDodgeLand 0xb2465b0 (JumpDodge vf28)
     void request(const msm2::state::RollRequest& data);           // HeroStateRoll 0xb248220 (TM +0xc8 TransitionRoll)
+    void request(const msm2::state::HitReactRequest& data);       // HeroStateHitReact 0xb231600 (TransitionHitReact)
+    void request(const msm2::state::ReactRecoverRequest& data);   // HeroStateReactRecover 0xb231c00
+    // TransitionHitReact 0x1115bc0 from TM vf12 0x1102720 before the active ground state's CheckTransitions: its OnExits,
+    // then HeroStateHitReact's entry with `data`.
+    void hitReact(const GroundFrame& f, GroundHost& h, const msm2::state::HitReactRequest& data);
     void enterRequested(const GroundFrame& f, GroundHost& h);
     // One frame of the active state. false: it was left through `h` and nothing else of it ran.
     bool frame(const GroundFrame& f, GroundHost& h);

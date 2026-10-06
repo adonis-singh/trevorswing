@@ -18,11 +18,14 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "anim.h"
 #include "anim_gta.h"
 #include "crossgame.h"
 #include "frameclock.h"
+#include "herohit.h"
 #include "ported.h"
 #include "settings.h"
 #include "swing_anim_graph.h"
@@ -119,6 +122,13 @@ public:
     const AnimDriver& anim() const { return anim_; }
     const msm2::animgraph::Graph& heroGraph() const { return swingAnim_->heroGraph(); }
     CrossGame& cross() { return cross_; }
+    // GTA's hits on the hosted ped since the last call (HeroHits: what GTA dealt, the packet the traversal got).
+    struct HitLog {
+        GtaHit gta;
+        HeroHit msm2;
+        const char* stateBefore;  // the hero state the hit found
+    };
+    std::vector<HitLog> takeHeroHits() { return std::exchange(heroHitLog_, {}); }
     const Voice& voice() const { return voice_; }
     const WebDrawer& webs() const { return *web_; }
     bool websDrawn() const { return websDrawn_; }  // the drawer ran this tick (webs().lines() are this frame's)
@@ -178,6 +188,8 @@ private:
 
     GtaWorld world_;
     CrossGame cross_;
+    HeroHits heroHits_;
+    std::vector<HitLog> heroHitLog_;
     GtaClipSink clips_;
     AnimDriver anim_{clips_};
     Voice voice_;

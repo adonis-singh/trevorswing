@@ -116,7 +116,7 @@ enum class ZipState {
     WallRunToWallCrawl, WallCrawlCorner, JumpOverLedge, TopCrest, SprintMount, PerchEnter, BeamIdle, BeamIdleChargeJump,
     BeamMove, ScaledLedge, ScaledLedgeJump, LedgeVault, Slingshot, VaultDismount,
     SprintMountToVault, WallGrasp, Idle, Run, JumpLandIdle, IdleChargeJump, RollLand, TraversalDodge, WallCrawlPerch,
-    AimModeIdle, MeleeLand, MeleeLandIdle, DodgeToWall, AirDodge, JumpDodge, JumpDodgeLand, Roll
+    AimModeIdle, MeleeLand, MeleeLandIdle, DodgeToWall, AirDodge, JumpDodge, JumpDodgeLand, Roll, HitReact, ReactRecover
 };
 
 // HTM vf129 0x111d9d0's HTM fields (the rest come from ZipFrame).
@@ -276,6 +276,7 @@ public:
     void stateChanged(ZipState s);
     // The last stateChanged state IsA HeroStateJump 0xb245e90.
     bool stateIsJump() const;
+    uint32_t stateClass() const;  // the ClassInfo of the hero state stateChanged last named
     // 0x1162150 from outside the zip (slingshot launch 0x1311f20: lockout(1, false)).
     void lockout(float t, bool inc);
     // The hero's stick lock: the host's swing and air states read it, the swing renews it, the host updates it after

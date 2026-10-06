@@ -126,6 +126,11 @@ struct Host final : GroundHost {
   void dropoffOverride(const Vec3&) override { std::abort(); }
   bool predict(msm2::predict::TrajectoryResult&, const msm2::predict::PredictArgs&) override { std::abort(); }
   bool freeRun() override { return false; }
+  // No hit reactions in these recordings (no hits).
+  void immunity(uint32_t, bool) override { std::abort(); }
+  void dodgeReset() override { std::abort(); }
+  bool dodgeQueued() override { std::abort(); }
+  const st::HeroReactConfig& reactConfig() override { std::abort(); }
   void animAdvance() override { anim->frameStart(dt); }
   bool melee() override { return false; }  // no WAM components in the closed-loop host test
   void stateChange() override {}

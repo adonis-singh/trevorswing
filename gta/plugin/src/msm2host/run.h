@@ -132,6 +132,8 @@ public:
     // One frame of the active Run: CheckTransitions, then (none taken) the graph advance, phase A and phase B. false:
     // an exit through `h` was requested, Run's OnExits ran, and nothing else of Run ran this frame.
     bool frame(const RunFrame& f, RunHost& h);
+    // The active state's OnExits for a transition its CheckTransitions did not take (TransitionHitReact from TM vf12).
+    void leave(const RunFrame& f, RunHost& h);
 
     bool active() const;
     uint32_t macro() const;

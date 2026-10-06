@@ -248,6 +248,19 @@ struct PedHit {
     Vec3 heroPos{};
 };
 
+// A hit GTA dealt the hosted ped this frame, as the fields of MSM2's DamagePacket (msm2/state_hit_react.h kPkt*) the
+// host's mapping (herohit.h) fills: the hero's HeroHealth records it and TransitionHitReact picks the reaction.
+struct HeroHit {
+    int32_t type = 0;            // Type (kMelee 1, kBullet 2, kFire 3, kExplosion 4, kScript 6, kKinetic 7)
+    int32_t category = 0;        // Category (the same enum; 1, 2, 7 and 36 take the direction from the attacker)
+    float amount = 0;            // GTA's health and armour lost
+    int32_t knockback = 0;       // KnockbackLevel (PedHit's)
+    float knockbackAmount = 0;   // what HeroHealth's stagger meter adds
+    bool attacker = false;       // attackerPos holds the attacking entity's position
+    Vec3 attackerPos{};          // MSM2 space
+    Vec3 hitDirection{};         // HitDirection, MSM2 space (0: none)
+};
+
 class World {
 public:
     virtual ~World() = default;
@@ -354,6 +367,8 @@ public:
     // dt: MSM2's game dt f64 0xc10e6e8; inputDt: its raw frame time f64 0xc10e700, the step of its input clock
     // 0xc10e6f8 and the input histories' and hold timers' dt.
     virtual Output step(float dt, double inputDt, const Pad& pad, const Observed& obs, World& world) = 0;
+    // A hit GTA dealt the ped since the last step; the next step records it before the hero state runs.
+    virtual void hit(const HeroHit& h) = 0;
     virtual PerchLock perchLock() = 0;
     // Where Seed::perch puts the ped standing at `pos` (MSM2 space, the ped origin kPedOrigin above the feet): on the
     // LS point perch nearest his feet.

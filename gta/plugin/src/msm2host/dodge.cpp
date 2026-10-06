@@ -98,6 +98,13 @@ Vec3 HostDodge::hint() const { return st::DodgeManagerDirectionHint(m_); }
 void HostDodge::setHint(const Vec3& n) { std::memcpy(m_.b + 0x1d3c, &n, 12); }
 void HostDodge::clearHint() { std::memset(m_.b + 0x1d3c, 0, 12); }
 void HostDodge::clearCooldown() { std::memset(m_.b + 0x1cf4, 0, 4); }
+// 0x108a5f0: +0x1d98 bit 5 and +0x1d58 cleared, then each attacker entry's (+0xa58 of them) +0xb0, +0xf4 and +0xe4 bit
+// 21; the host has no attacker entries.
+void HostDodge::hitReset() {
+    m_.b[0x1d98] &= 0xdf;
+    std::memset(m_.b + 0x1d58, 0, 8);
+    if (at<uint32_t>(m_.b, 0xa58)) unreached("an attacker entry's reset");
+}
 Vec3 HostDodge::direction(const Vec3& d) { return st::DodgeManagerDirection(m_, d, *env_); }
 
 uint32_t HostDodge::typeId(DodgeStateRequest::Kind k) const {

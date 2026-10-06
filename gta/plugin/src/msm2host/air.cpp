@@ -1746,6 +1746,11 @@ void AirDriver::reset() {
     dodge_ = Dodge::None;
 }
 
+void AirDriver::leaveFor(uint32_t driverClass, const AirFrame& f) {
+    exitDriver(driverClass, f);
+    leaveFall(kStateOther, nullptr, f);
+}
+
 void AirDriver::stateChanged(double now) {
     if (driverLive_) throw std::logic_error("air: a state entered with the jump driver not left");
     tm_.stateTime = now;

@@ -459,6 +459,9 @@ public:
     // TM +0x170 or a window's TM +0x168 took a WAM move in a jump state: HeroStateMeleeAir (enterWindup), the swing
     // kick (Result::SwingKick) or HeroStateMeleeSynced (Result::MeleeSynced), the driver left.
     Result meleeTaken(const AirFrame& f, AirHooks& hooks);
+    // A transition TM vf12 took before the state's CheckTransitions (TransitionHitReact 0x1115bc0) into a state
+    // outside the driver with driver ClassInfo `driverClass`: the jump driver's OnExit, then the processor's.
+    void leaveFor(uint32_t driverClass, const AirFrame& f);
     // A state change the driver does not see (swing, zip, launch pull): TransitionManager +0xa0.
     void stateChanged(double now);
     // Resets the TransitionManager (host mode entry).

@@ -15,6 +15,7 @@
 #include "msm2/anim_initanim.h"
 #include "msm2/ground_motion.h"
 #include "msm2/animgraph.h"
+#include "msm2/assets.h"
 #include "msm2/mover.h"
 #include "msm2/state_aim_mode_idle.h"
 #include "msm2/state_idle_charge_jump.h"
@@ -93,6 +94,12 @@ struct HostGround::Impl {
     st::RollProc rollP{};
     st::RollDriver rollDr{};
     const ag::Instance* rollConfig = nullptr;
+    // HeroStateHitReact's and HeroStateReactRecover's processors and drivers.
+    st::HitReactProc hitP{};
+    st::HitReactDriver hitD{};
+    st::ReactRecoverProc recP{};
+    st::ReactRecoverDriver recD{};
+    bool msgAction = false;  // the message being delivered is the state's action message (HeroStateHitReactAction)
     bool falling = false;  // a TM +0xb0 TransitionFall of this frame was taken (HeroStateRoll's OnExit reads it)
     uint32_t flags = 0;  // [cache+0xa8]: landing sets/clears flag 0x40, queries 0x100
     int32_t combatMode = 3;  // inactive combat component +0x878; no hosted combat action reads it yet
@@ -111,7 +118,7 @@ struct HostGround::Impl {
     // The ground state a TM request of this frame chose, entered once the current state's OnExits ran.
     std::variant<std::monostate, st::IdleData, st::RunEnterData, st::JumpLandData, st::JumpLandIdleData,
                  st::AnimMotionData, st::MeleeLandData, st::MeleeLandIdleData, st::JumpDodgeLandRequest,
-                 st::RollRequest>
+                 st::RollRequest, st::HitReactRequest, st::ReactRecoverRequest>
         next;
     uint32_t nextIdleClass = st::kIdleClass;
 
@@ -176,6 +183,10 @@ struct HostGround::Impl {
     struct DodgeRollProcEnv;
     struct DodgeRollAir;
     struct DodgeRollEnv;
+    struct HitProcEnv;
+    struct HitDriverEnv;
+    struct RecoverProcEnv;
+    struct RecoverDriverEnv;
 
     void idleEnter(const st::IdleData& data, uint32_t cls);
     void idleExit();
@@ -194,6 +205,16 @@ struct HostGround::Impl {
     void dodgeRollEnter(const st::RollRequest& r);
     void dodgeRollUpdate();
     void dodgeRollExit();
+    void hitEnter(const st::HitReactRequest& r);
+    void hitUpdate();
+    void hitExit();
+    void recoverEnter(const st::ReactRecoverRequest& r);
+    void recoverUpdate();
+    void recoverExit();
+    // 0x14563e0(actor, window, 0): the window from layer 0's clip events (JumpDodgeLand's FillWindow).
+    void fillWindow(st::TransitionWindow& w);
+    // The active state's OnExits for a transition its CheckTransitions did not take (TransitionHitReact).
+    void leaveActive();
     bool enterNext();
 };
 
@@ -1551,6 +1572,334 @@ void HostGround::Impl::dodgeRollExit() {
     state = State::None;
 }
 
+// HeroStateHitReact (processor 0xb231600, driver 0xb231a00; msm2/state_hit_react_state.h) and HeroStateReactRecover
+// (processor 0xb231c00, driver 0xb231d00; msm2/state_react_recover.h). The host's attacker is a GTA entity: no
+// EnviroInteract lock, no Condition component, no camera group or combat component, no death phase (GTA owns death:
+// a lethal hit hands the ped to GTA before the traversal steps), no moving platforms; MSM2 answers without them.
+void HostGround::Impl::fillWindow(st::TransitionWindow& w) {
+    const auto* c = graph.Current(0);
+    if (!c) {
+        st::TransitionWindowFill(w, nullptr, false);
+        return;
+    }
+    const auto range = [&](uint32_t key) {
+        const auto e = graph.FirstEvent(*c, key);
+        return e ? e->time : -1.0f;
+    };
+    st::TransitionWindowClip clip{range(0x3bff28c9), range(0x74afcc3f), range(0xcfa2c928), range(0x07eff416),
+                                  c->duration, {}};
+    for (const auto& e : graph.EventsOf(*c, 0xad5d536a)) {  // AllowHeroTransitionEvent
+        const auto* mask = e.ev->Field(0x6b90827d);
+        if (!mask) unhosted("AllowHeroTransitionEvent without AllowedTransitions");
+        clip.events.push_back({*mask, e.time});
+    }
+    st::TransitionWindowFill(w, &clip, false);
+}
+
+struct HostGround::Impl::HitProcEnv final : st::HitReactProcEnv {
+    Impl& m;
+    explicit HitProcEnv(Impl& i) : m(i) {}
+    void InitProcessor() override { m.procFlags = 0; }
+    void ProcFlags(uint32_t bits) override { m.procFlags |= bits; }
+    uint32_t StateId() override { return 0xb231600; }  // *0x29ba730(this): the state value's owner, read by nothing hosted
+    void StateOnEnter() override { m.procEnter = m.f->now; }
+    void GraphRestart() override { m.graph.Restart(0); }
+    uint32_t ElevationValue(int8_t index) override { return m.gaitHash(index); }  // [[0x9e9ba70] +0x20][index]
+    void SetGraphVar(uint32_t name, uint32_t value) override { m.graph.SetTag(name, value); }
+    void ActorFlag11() override {}  // 0xf12750(actor, 0x11, 1.0, -1.0): the damage component's flag, read by nothing hosted
+    bool HasCondition() override { return false; }
+    void ConditionApply(int8_t) override { unhosted("hit react: a Condition"); }
+    void Lock60Hold() override { msm2::abilitylock::Release(*m.f->lock, 1, 3); }  // [cache+0x60] vf11 (Idle's Lock60Set)
+    void CombatKnockdown() override {}  // [cache+0xd0] vf+0xc8: no weapon component on the host's hero
+    uint32_t HandleId(const uint8_t* handle) override {
+        uint32_t id;
+        std::memcpy(&id, handle, 4);
+        return id;
+    }
+    bool EnviroLock(uint32_t) override { return false; }  // a GTA attacker has no EnviroInteract component
+    void MoverFlag20() override { m.mv().flags2 |= 0x20; }
+    void MacroSet(uint32_t bits) override { m.flags |= bits; }
+    void CameraGroupEnter(const uint8_t*) override {}  // no camera group [cache+0x110] on the host's hero
+    void StartedEvent(int32_t) override {}  // event 0xe7481ee0: no hosted receiver
+    void BaseOnExit() override {}
+    void ConditionRemove(int8_t) override { unhosted("hit react: a Condition"); }
+    void EnviroUnlock(uint32_t) override { unhosted("hit react: an EnviroInteract lock"); }
+    void ActorFlag11Clear() override {}
+    void Actor347b610() override {}  // 0x347b610(actor): the Health component's, GTA's health on the host
+    void MacroClear(uint32_t bits) override { m.flags &= ~bits; }
+    void CameraGroupLeave() override {}
+    void ReleaseClip(uint32_t) override { unhosted("hit react: the death clip"); }
+    void ReleaseHeadClip(uint32_t) override { unhosted("hit react: the death head clip"); }
+    bool MessageIsAction() override { return m.msgAction; }
+    bool MessageField(uint32_t hash, void* dst, uint32_t size) override { return ProcEnv(m).MessageField(hash, dst, size); }
+    bool MessageDirty(uint32_t hash) override { return m.msg.count(hash) != 0; }
+    void MessageBase(uint8_t turn) override { ProcEnv(m).MessageBase(turn); }
+    void HeroMessage() override {}  // 0x119e3d0: HeroStateBase's message fields, none in these messages
+    const st::HeroReactConfig* ReactConfig() override { return &m.h->reactConfig(); }
+    bool ReactTagWaits() override { return false; }  // no ReactTag component on the host's hero
+    float TimeInState() override { return float(m.f->now - m.procEnter); }
+    float StateClockNow() override { return float(m.f->now); }
+    uint32_t DirectionVar() override { return msm2::assets::NameHash("Direction"); }
+    void SetGraphInt(uint32_t name, int32_t value) override { m.graph.SetVarInt(name, value); }
+    uint32_t GraphRequest(uint32_t anim) override { return m.graph.Request(anim, -1.0f); }
+    bool ClipLive(uint32_t handle) override { return m.graph.ByHandle(handle) != nullptr; }
+    void SetGraphRate(float rate) override { m.graph.SetRate(rate, 0); }
+    float ActorValue(uint32_t hash) override { return m.actorValue(hash); }
+    float GraphTime() override { return m.graph.LayerTime(0); }
+    void Clock(float) override {}
+    bool MoverF150() override { return m.mv().active != 0; }
+    void MoverStop() override { msm2::mover::Hold(m.mv(), m.hm); }
+};
+
+struct HostGround::Impl::HitDriverEnv final : st::HitReactDriverEnv {
+    Impl& m;
+    Requests& req;
+    HitDriverEnv(Impl& i, Requests& r) : m(i), req(r) {}
+    void InitDriver() override {}
+    void BaseOnEnter() override {
+        m.drvEnter = m.f->now;
+        m.msgTime = -1.0f;
+    }
+    const Mat4& Transform() override { return m.hm.actor; }
+    float MoverGroundGap() override { return m.mv().contactTime; }
+    void Combat744() override {}  // [cache+0xd8]: no combat component on the host's hero
+    void Consume(uint32_t action) override { m.f->input->consume(action, 0.0f, 0, false); }
+    void DodgeReset() override { m.h->dodgeReset(); }
+    const st::HitReactProc& Proc() override { return m.hitP; }
+    bool GraphA0() override { return true; }  // graph +0xa0 bit 0: the graph runs
+    bool GraphA8() override { return m.graph.NearEnd(0.0f, 0); }
+    bool Death() override { return false; }  // TM +0x6f8: GTA owns death
+    bool Swim() override { return m.h->swim(0x7855324c, false, nullptr); }
+    Vec3 MoverVelocity() override { return st::MoverVelocity(m.smv(), true); }
+    bool Fall(const Vec3& vel) override { return m.fall(vel, false); }
+    bool TmB8() override { return m.h->dodgeQueued() && m.h->roll(0.2f, 0); }
+    float DefaultWindow() override { return kTmMinTime; }
+    float GraphTime() override { return m.graph.LayerTime(0); }
+    bool Alerted() override { return m.f->aimType != 0; }
+    bool StrafeStand(bool) override { return false; }  // TM +0x6f0: no strafe without combat
+    bool AnimTransition(const st::TransitionWindow& w, uint32_t allow, const st::AnimTransitionRequest& q) override {
+        if (m.mv().contactTime < 0.0f) {
+            DodgeRollAir env(m, req);
+            return st::AirTransition(w, allow, &q, 0.2f, env);
+        }
+        LandTransitions env(m, req);
+        return st::AnimTransition(w, allow, &q, 0.2f, m.tm().f7c4, env);
+    }
+    const st::HeroReactLevelData* ProcLevelData() override {
+        HitProcEnv p(m);
+        return st::HitReactProcLevelData(m.hitP, p);
+    }
+    bool RequestRecover(uint32_t anim) override {
+        st::ReactRecoverRequest r = st::ReactRecoverRequestBase(0);  // type ids only stamp an in-process request
+        r.anim = anim;
+        m.next = r;
+        return true;
+    }
+    bool Idle() override {
+        return req.idle({true, false, false, false, 0xffffffff, nullptr, 1.0f, false, false, false, false, 0.0f, false});
+    }
+    bool HasHealth() override { return true; }
+    void Immunity(uint32_t bit, bool on) override { m.h->immunity(bit, on); }
+    void BaseLocalOnExit() override {}  // 0x119f330: the driver's +0x138 bits, never set here
+    float ActorValue(uint32_t hash) override { return m.actorValue(hash); }
+    st::GraphRootMotion RootMotion() override {
+        const ag::Graph::RootPose r = Layer0FrameRoot(m.anim, m.graph);
+        return {r.q, r.t};
+    }
+    // 0x28ccad0: the +0x538 record's rotation (+4) and translation (+0x14), as the air states' LayerRootTranslation.
+    st::GraphFacing ClipFacing() override {
+        const ag::Graph::RootPose r = Layer0FrameRoot(m.anim, m.graph);
+        return {r.q, r.t};
+    }
+    float FacingTurnLimit() override { return 20.0f; }  // .data 0x99e7e08
+    Vec3 FacingRequest(const st::GraphFacingRequest& q) override {
+        Vec3 out = q.dir;
+        msm2host::GraphFacing w{m.anim, m.graph, m.hm.actor, m.f->dt};
+        msm2::anim::RequestFacing(msm2::wallrun::FacingRequest{q.dir, q.rate, q.f10, q.f14, uint8_t(q.f18),
+                                                               uint8_t(q.f18 >> 8), q.f1a},
+                                  &out, w);
+        return out;
+    }
+    void TrackFacing(Vec3*, Vec3*) override {}  // 0xf31e30: false in free roam (run.cpp's), the vectors unchanged
+    void DropoffDirection(const Vec3& v) override { m.h->dropoffDirection(v); }
+    bool DropEdge() override {
+        float dist, height;
+        return msm2::dropoff::drop_edge(*m.f->dropoff, xyz(m.hm.actor.r[3]), 1.0f, 1.25f, &dist, &height);  // .data 0x99e7e04, 0x99e7e00
+    }
+    void Clock(int32_t, float) override {}
+    Vec3 RiderDir(const Vec3& v) override { return v; }  // no moving platform under the hero
+    void DropoffOverride(const Vec3& dir) override { m.h->dropoffOverride(dir); }
+    void WindowReset() override { m.fillWindow(m.hitD.window); }
+    void SendAction(const Vec3& vel, const Vec3& facing, uint8_t turn) override {
+        m.msg.clear();
+        m.msg[0xcb86ef8f].assign(reinterpret_cast<const uint8_t*>(&vel), reinterpret_cast<const uint8_t*>(&vel) + 12);
+        m.msg[0xb37847ee].assign(reinterpret_cast<const uint8_t*>(&facing),
+                                 reinterpret_cast<const uint8_t*>(&facing) + 12);
+        m.msg[0x7a248ff0].assign(&turn, &turn + 1);
+        m.msgTime = m.now();
+        m.msgAction = true;
+        HitProcEnv p(m);
+        st::HitReactProcMessage(m.hitP, p);  // processor vf15 0x11c7db0
+        m.msgAction = false;
+    }
+    void Combat348() override {}  // no [cache+0x348] on the host
+    float TimeInState() override { return float(m.f->now - m.drvEnter); }
+    float TimeSinceMessage() override { return m.msgTime == -1.0f ? 1e6f : float(m.f->now - double(m.msgTime)); }
+    void SendUpdate() override { m.msgTime = m.now(); }
+};
+
+void HostGround::Impl::hitEnter(const st::HitReactRequest& r) {
+    state = State::HitReact;
+    hitP = {};
+    hitD = {};
+    Requests rq(*this);
+    HitDriverEnv env(*this, rq);
+    HitProcEnv proc(*this);
+    st::HitReactProcReset(hitP, proc);
+    st::HitReactDriverReset(hitD, env);
+    st::HitReactDriverOnEnter(hitD, r, env);  // the driver's OnEnter, then the processor's (Idle's order)
+    st::HitReactProcOnEnter(hitP, r, proc);
+    hitUpdate();
+}
+
+// The graph advance, the processor's batch (ClassInfo +0x00 0x11c8780: the phase), the driver's (+0x00 0x11ca560: the
+// action message, +0x18 0x11ca5d0: the update message).
+void HostGround::Impl::hitUpdate() {
+    Requests rq(*this);
+    HitDriverEnv env(*this, rq);
+    HitProcEnv proc(*this);
+    h->animAdvance();
+    st::HitReactProcBatch(hitP, f->dt, proc);
+    st::HitReactDriverAction(hitD, f->dt, env);
+    st::HitReactDriverUpdate(hitD, f->dt, env);
+}
+
+void HostGround::Impl::hitExit() {
+    Requests rq(*this);
+    HitDriverEnv env(*this, rq);
+    HitProcEnv proc(*this);
+    st::HitReactDriverOnExit(hitD, env);
+    st::HitReactProcOnExit(hitP, proc);
+    state = State::None;
+}
+
+struct HostGround::Impl::RecoverProcEnv final : st::ReactRecoverProcEnv {
+    Impl& m;
+    explicit RecoverProcEnv(Impl& i) : m(i) {}
+    void InitProcessor() override { m.procFlags = 0; }
+    void ProcFlags(uint32_t bits) override { m.procFlags |= bits; }
+    void StateOnEnter() override { m.procEnter = m.f->now; }
+    void SetGraphRate(float rate) override { m.graph.SetRate(rate, 0); }
+    bool GraphPlaying(uint32_t anim) override { return m.graph.CurrentOf(anim) != nullptr; }
+    void MacroSet(uint32_t bits) override { m.flags |= bits; }
+    void BaseOnExit() override {}
+    void MacroClear(uint32_t bits) override { m.flags &= ~bits; }
+    void CameraGroupLeave() override {}  // no camera group [cache+0x110] on the host's hero
+    uint32_t GraphRequest(uint32_t anim) override { return m.graph.Request(anim, -1.0f); }
+    // 0x28daca0(clip, kDirection, 1) on the requested clip: its kDirection tag pinned, as the graph's request keeps it.
+    void ClipDirection(uint32_t handle) override {
+        if (!m.graph.ByHandle(handle)) unhosted("react recover: the requested clip did not resolve");
+    }
+    void CameraGroupEnter(uint32_t) override {}
+    void Clock(float) override {}
+    bool NearEnd(float window) override { return m.graph.NearEnd(window, 0); }
+    bool MoverF150() override { return m.mv().active != 0; }
+    void MoverStop() override { msm2::mover::Hold(m.mv(), m.hm); }
+    bool MessageDirty(uint32_t hash) override { return m.msg.count(hash) != 0; }
+    bool MessageField(uint32_t hash, void* dst, uint32_t size) override { return ProcEnv(m).MessageField(hash, dst, size); }
+    void MessageBase(uint8_t turn) override { ProcEnv(m).MessageBase(turn); }
+};
+
+struct HostGround::Impl::RecoverDriverEnv final : st::ReactRecoverDriverEnv {
+    Impl& m;
+    Requests& req;
+    RecoverDriverEnv(Impl& i, Requests& r) : m(i), req(r) {}
+    void InitDriver() override {}
+    void Combat744() override {}  // [cache+0xd8]: no combat component on the host's hero
+    void BaseOnEnter() override {
+        m.drvEnter = m.f->now;
+        m.msgTime = -1.0f;
+    }
+    const Mat4& Transform() override { return m.hm.actor; }
+    bool Fall() override { return m.fall({0.0f, 0.0f, 0.0f}, false); }
+    bool AnimTransition(const st::TransitionWindow& w, uint32_t allow) override {
+        if (m.mv().contactTime < 0.0f) {
+            DodgeRollAir env(m, req);
+            return st::AirTransition(w, allow, nullptr, 0.2f, env);
+        }
+        LandTransitions env(m, req);
+        return st::AnimTransition(w, allow, nullptr, 0.2f, m.tm().f7c4, env);
+    }
+    void Clock(int32_t, float) override {}
+    const st::ReactRecoverProc& Proc() override { return m.recP; }
+    void WindowReset() override { m.fillWindow(m.recD.window); }
+    uint32_t CurrentClip() override {
+        const ag::Instance* c = m.graph.Current(0);
+        return c ? c->handle : 0;
+    }
+    // STAND-IN: [cache+0x50] +0x4c0 is the graph's other frame root record; the host has the +0x538 one (frameRoot),
+    // the same motion while layer 0 holds the recovery clip alone.
+    st::GraphRootMotion RootMotion() override {
+        const ag::Graph::RootPose r = Layer0FrameRoot(m.anim, m.graph);
+        return {r.q, r.t};
+    }
+    float GraphTime() override { return m.graph.LayerTime(0); }
+    float ActorValue(uint32_t hash) override { return m.actorValue(hash); }
+    float ClipLength() override { return m.graph.LayerDuration(0); }
+    const uint8_t* Mover() override { return reinterpret_cast<const uint8_t*>(&m.mv()); }
+    float TimeInState() override { return float(m.f->now - m.drvEnter); }
+    bool HasTracker() override { return false; }  // TrackFacing 0xf31e30 is false in free roam (run.cpp's)
+    void TrackFacing(Vec3*, Vec3*) override { unhosted("react recover: the tracker's facing"); }
+    void DropoffDirection(const Vec3& v) override { m.h->dropoffDirection(v); }
+    bool DropEdge() override {
+        float dist, height;
+        return msm2::dropoff::drop_edge(*m.f->dropoff, xyz(m.hm.actor.r[3]), 1.0f, 1.25f, &dist, &height);  // .data 0x99e7e04, 0x99e7e00
+    }
+    void SendAction(const Vec3& move, const Vec3& facing) override {
+        m.msg.clear();
+        m.msg[0xcb86ef8f].assign(reinterpret_cast<const uint8_t*>(&move), reinterpret_cast<const uint8_t*>(&move) + 12);
+        m.msg[0xb37847ee].assign(reinterpret_cast<const uint8_t*>(&facing),
+                                 reinterpret_cast<const uint8_t*>(&facing) + 12);
+        m.msgTime = m.now();
+        RecoverProcEnv p(m);
+        st::ReactRecoverProcMessage(p);  // processor vf15 0x119dfd0
+    }
+    float TimeSinceMessage() override { return m.msgTime == -1.0f ? 1e6f : float(m.f->now - double(m.msgTime)); }
+    void SendUpdate() override { m.msgTime = m.now(); }
+};
+
+void HostGround::Impl::recoverEnter(const st::ReactRecoverRequest& r) {
+    state = State::ReactRecover;
+    recP = {};
+    recD = {};
+    Requests rq(*this);
+    RecoverDriverEnv env(*this, rq);
+    RecoverProcEnv proc(*this);
+    st::ReactRecoverProcReset(proc);
+    st::ReactRecoverDriverReset(recD, env);
+    st::ReactRecoverDriverOnEnter(recD, r, env);
+    st::ReactRecoverProcOnEnter(recP, r, proc);
+    recoverUpdate();
+}
+
+// The graph advance, the processor's batch (+0x00 0x11caff0: the clip start), the driver's (+0x00 0x11cb5c0: the
+// motion and its action message, +0x18 0x11cb6b0: the update message).
+void HostGround::Impl::recoverUpdate() {
+    Requests rq(*this);
+    RecoverDriverEnv env(*this, rq);
+    RecoverProcEnv proc(*this);
+    h->animAdvance();
+    st::ReactRecoverProcBatch(recP, f->dt, proc);
+    st::ReactRecoverDriverAction(recD, f->dt, env);
+    st::ReactRecoverDriverUpdate(env, f->dt);
+}
+
+void HostGround::Impl::recoverExit() {
+    RecoverProcEnv proc(*this);
+    st::ReactRecoverProcOnExit(proc);  // the driver's OnExit is HeroStateBaseLocal 0x119f330: nothing set to clear
+    state = State::None;
+}
+
 // Run's exits: Idle and the blocked stop stay on the ground, the rest go to the host.
 struct HostGround::Impl::RunExits final : RunHost {
     Impl& m;
@@ -1822,6 +2171,14 @@ bool HostGround::Impl::enterNext() {
         dodgeRollEnter(*roll);
         return true;
     }
+    if (const auto* hit = std::get_if<st::HitReactRequest>(&n)) {
+        hitEnter(*hit);
+        return true;
+    }
+    if (const auto* recover = std::get_if<st::ReactRecoverRequest>(&n)) {
+        recoverEnter(*recover);
+        return true;
+    }
     Requests rq(*this);
     RunExits rx(*this, rq);
     const RunFrame rf = runFrame();
@@ -1834,6 +2191,32 @@ bool HostGround::Impl::enterNext() {
         run.enter(rf, std::get<st::RunEnterData>(n), rx); state = State::Run;
     }
     return true;
+}
+
+void HostGround::Impl::leaveActive() {
+    switch (state) {
+        case State::Roll: dodgeRollExit(); return;
+        case State::RollLand: rollExit(); return;
+        case State::HitReact: hitExit(); return;
+        case State::ReactRecover: recoverExit(); return;
+        case State::Idle:
+        case State::IdleChargeJump:
+        case State::JumpLandIdle:
+        case State::MeleeLandIdle:
+        case State::JumpDodgeLand:
+        case State::AimModeIdle: idleExit(); return;
+        case State::Run:
+        case State::JumpLand:
+        case State::MeleeLand: {
+            Requests rq(*this);
+            RunExits rx(*this, rq);
+            run.leave(runFrame(), rx);
+            state = State::None;
+            return;
+        }
+        case State::None: break;
+    }
+    throw std::logic_error("HostGround: leave without a ground state");
 }
 
 HostGround::HostGround(SwingAnim& anim, HostMover& mover, HostRun& run, uint32_t (&rng)[4])
@@ -1883,6 +2266,18 @@ void HostGround::request(const st::MeleeLandData& data) { m_->next = data; }
 void HostGround::request(const st::MeleeLandIdleData& data) { m_->next = data; }
 void HostGround::request(const st::JumpDodgeLandRequest& data) { m_->next = data; }
 void HostGround::request(const st::RollRequest& data) { m_->next = data; }
+void HostGround::request(const st::HitReactRequest& data) { m_->next = data; }
+void HostGround::request(const st::ReactRecoverRequest& data) { m_->next = data; }
+
+void HostGround::hitReact(const GroundFrame& f, GroundHost& h, const st::HitReactRequest& data) {
+    Impl& m = *m_;
+    m.f = &f;
+    m.h = &h;
+    m.falling = false;
+    m.next = data;
+    m.leaveActive();
+    if (!m.enterNext()) throw std::logic_error("HostGround: hit react without its request");
+}
 
 void HostGround::enterRequested(const GroundFrame& f, GroundHost& h) {
     Impl& m = *m_;
@@ -1898,6 +2293,26 @@ bool HostGround::frame(const GroundFrame& f, GroundHost& h) {
     m.next = {};
     m.falling = false;
     switch (m.state) {
+        case State::HitReact: {
+            Impl::Requests rq(m);
+            Impl::HitDriverEnv env(m, rq);
+            if (st::HitReactCheckTransitions(m.hitD, env)) {  // vf12 0x11c9910
+                m.hitExit();
+                return m.enterNext();
+            }
+            m.hitUpdate();
+            return true;
+        }
+        case State::ReactRecover: {
+            Impl::Requests rq(m);
+            Impl::RecoverDriverEnv env(m, rq);
+            if (st::ReactRecoverCheckTransitions(m.recD, env)) {  // vf12 0x11cb4f0
+                m.recoverExit();
+                return m.enterNext();
+            }
+            m.recoverUpdate();
+            return true;
+        }
         case State::Roll: {
             Impl::Requests rq(m);
             Impl::DodgeRollEnv env(m, rq);

@@ -69,6 +69,7 @@ public:
     void setHint(const Vec3& n);       // 0x108a800: +0x1d3c (HeroStateDodgeToWall's wall normal)
     void clearHint();                  // 0x1085cb0
     void clearCooldown();              // 0x108a5a0: +0x1cf4 = 0
+    void hitReset();                   // 0x108a5f0 (HeroStateHitReact's OnEnter)
     Vec3 direction(const Vec3& d);     // 0x1085810
 
     // What the TM transitions read of the hero this frame.

@@ -82,6 +82,8 @@
 #include "wam.h"
 #include "wings.h"
 #include "zip.h"
+#include "msm2/state_hit_react.h"
+#include "hitreact.h"
 
 namespace msm2host {
 
@@ -349,6 +351,7 @@ public:
         jumpEnv_.o = this;
         wamHero_.o = this;
         wam_ = std::make_unique<HostWam>(tuningDir + "wam_peter.twam", tuningDir + "wam_meleecfg.bin", wamHero_);
+        hitTun_ = loadHitReactTuning(tuningDir + "hitreact.tshr");
         swingEngine_.o = this;
         kickWebWorld_.o = this;
         stateLines_.o = this;
@@ -656,6 +659,12 @@ public:
         groundChargeReq_ = groundChargePrev_ = groundChargeCancelled_ = false;
         runMomentum_ = {0.0f, 0.0f, 0.0f};
         macroTime_ = 100.0f;  // HeroMacroState's constructor value (0xf1b250)
+        // HeroHealth as a fresh hero has it: no hit, no reaction, an empty stagger meter and no immunities.
+        health_ = {};
+        health_.appliedTime = hitTun_->appliedTime;
+        health_.reactedTime = hitTun_->reactedTime;
+        health_.staggerThreshold = hitTun_->staggerThreshold;
+        hits_.clear();
         seedJump_.reset();
         seedSwing_.reset();
         seedSwingTracker_.reset();
@@ -842,7 +851,9 @@ public:
             seedSwing_.reset();
             enterSwing(data);
         }
-        if (move_ == Move::Ground) groundFrame();
+        hitRecord();
+        if (hitReactCheck()) {
+        } else if (move_ == Move::Ground) groundFrame();
         else if (move_ == Move::Swing) swingFrame(dt);
         else if (move_ == Move::Zip) zipFrame();
         else if (move_ == Move::Glide) glideFrame(dt);
@@ -4959,6 +4970,8 @@ private:
             if (ground_->state() == HostGround::State::MeleeLandIdle) return "melee_land_idle";
             if (ground_->state() == HostGround::State::JumpDodgeLand) return "jump_dodge_land";
             if (ground_->state() == HostGround::State::Roll) return "roll";
+            if (ground_->state() == HostGround::State::HitReact) return "hit_react";
+            if (ground_->state() == HostGround::State::ReactRecover) return "react_recover";
             return "idle";
         }
         switch (air_.dodge()) {
@@ -5537,6 +5550,8 @@ private:
             case HostGround::State::MeleeLandIdle: return ZipState::MeleeLandIdle;
             case HostGround::State::JumpDodgeLand: return ZipState::JumpDodgeLand;
             case HostGround::State::Roll: return ZipState::Roll;
+            case HostGround::State::HitReact: return ZipState::HitReact;
+            case HostGround::State::ReactRecover: return ZipState::ReactRecover;
             default: throw std::logic_error("ground: no active state for HTM state change");
         }
     }
@@ -5700,6 +5715,13 @@ private:
             o->groundMountReq_ = !o->groundJumpReq_ && o->downNext_ == DownNext::None;
             return true;
         }
+        void immunity(uint32_t bit, bool on) override {
+            if (bit >= 64) throw std::logic_error("HeroHealth immunity past +0x220's qword");
+            o->health_.immunities = on ? o->health_.immunities | (1ull << bit) : o->health_.immunities & ~(1ull << bit);
+        }
+        void dodgeReset() override { o->dodge_.hitReset(); }
+        bool dodgeQueued() override { return (o->dodge_.manager().b[0x1d98] & 0xc) != 0; }
+        const st::HeroReactConfig& reactConfig() override { return o->hitTun_->react; }
         void animAdvance() override { o->animAdvance(); }
         bool melee() override {
             if (!o->meleeAttack()) return false;
@@ -5712,6 +5734,120 @@ private:
             o->dropoff_.clearOverride();
         }
     };
+
+    // ---- hit reactions: HeroHealth's record of GTA's hits, TransitionHitReact 0x1115bc0 -------------------------
+
+    void hit(const HeroHit& h) override { hits_.push_back(h); }
+
+    // GTA's hits since the last step (Traversal::hit), each through HeroHealth vf11 0xee4c00's knockback rule and vf12
+    // 0xee5460's record (Health::RecordPacket 0x346ffc0: the packet applied at this frame's clock; the stagger meter).
+    void hitRecord() {
+        for (const HeroHit& h : hits_) {
+            uint8_t* p = hitPacket_.data();
+            std::memset(p, 0, st::kPktSize);
+            const auto put = [p](uint32_t off, const auto& v) { std::memcpy(p + off, &v, sizeof v); };
+            put(st::kPktDamager, h.attacker ? kHitAttacker : 0u);
+            put(st::kPktType, h.type);
+            put(st::kPktCategory, h.category);
+            put(st::kPktAmount, h.amount);
+            put(st::kPktKnockback, h.knockback);
+            put(st::kPktKnockbackAmount, h.knockbackAmount);
+            put(st::kPktHitDirection, h.hitDirection);
+            if (h.attacker) hitAttackerPos_ = h.attackerPos;
+            st::HeroHealthImmunity(p, health_.immunities);
+            const double previous = health_.appliedTime;
+            health_.packet = health_.applied = p;
+            health_.appliedTime = now_;
+            st::HeroHealthStagger(health_, p, previous, now_, hitTun_->consecutiveHitTime);
+        }
+        hits_.clear();
+    }
+
+    struct HitReactEnvImpl final : st::HitReactEnv {
+        Ported& o;
+        explicit HitReactEnvImpl(Ported& p) : o(p) {}
+        bool HealthDead() override { return false; }  // GTA owns death: a dead ped is GTA's before the step
+        float TimeSinceHit() override { return st::HeroHealthTimeSinceHit(o.health_, o.now_, false); }
+        // 0xee5bd0 is false while HeroHealth +0x230 bit 5 is clear (Peter in free roam: dev/hitref-cfg).
+        bool Invulnerable(const uint8_t*) override { return false; }
+        void Reacted() override { o.health_.reactedTime = o.now_; }
+        void ClearStagger() override { o.health_.stagger = 0.0f; }
+        Vec3 NormalVelocity() override { return st::MoverUpVelocity(o.smover()); }
+        uint32_t StateClass() override { return o.zip_.stateClass(); }
+        // The host's states derive from none of the classes TransitionHitReact asks about (HeroStatePileOnBase,
+        // HeroStateWallCrawlSplineIdle / Move).
+        bool StateIsA(uint32_t, uint32_t) override { return false; }
+        bool SyncedAttacker() override { return false; }  // no synced attacks in GTA
+        const void* Entity(uint32_t handle) override { return handle == kHitAttacker ? &o.hitAttackerPos_ : nullptr; }
+        Vec3 EntityPos(const void* e) override { return *static_cast<const Vec3*>(e); }
+        bool EntityEnviroInteract(const void*) override { return false; }
+        bool EntityTrainCar(const void*) override { return false; }
+        Vec3 TrackerUp() override { return {o.trkF(0x64), o.trkF(0x68), o.trkF(0x6c)}; }
+        bool CustomData(uint32_t, void*, uint32_t) override { return false; }  // the host's packets carry none
+        bool CustomOverride(st::CustomOverrideHeroReact*) override { return false; }
+        bool CustomAirHang(st::CustomDamagedAirHang*) override { return false; }
+        bool CustomStuckToAttacker() override { return false; }
+        bool CustomThrowTarget() override { return false; }
+        bool CustomKnockdownTarget() override { return false; }
+        bool AutoDodge(const void*, const Vec3&, int32_t) override { return false; }  // no HeroAutoDodgeDamage attacker
+        bool MacroActive() override { return (o.macro() & 0x10) == 0x10; }  // HeroMacroStateBase vf13 0x3480030(0x10)
+        int8_t ElevationIndex() override {
+            const uint32_t tag = o.anim_.heroGraph().Tag(0x6341694);
+            const auto& e = o.run_->tuning().gaitEnum;
+            for (size_t i = 0; i < e.size(); ++i)
+                if (e[i] == tag) return int8_t(i);
+            return -1;  // 0x30bcfd0: not in the table
+        }
+        bool Coop() override { return false; }
+        uint64_t Handle(const void* e) override {
+            if (e != &o.hitAttackerPos_) throw std::logic_error("hit react: a handle of another entity");
+            return kHitAttacker;
+        }
+        uint32_t WebF1f0() override { throw std::logic_error("hit react: 0xfb9650 (the air reaction is not hosted)"); }
+        bool RequestHitReact(const st::HitReactRequest& r) override {
+            o.hitReq_ = r;
+            return true;
+        }
+        bool RequestAirHitReact(const st::AirHitReactBytes&) override {
+            throw std::logic_error("hit react: HeroStateAirHitReact (the air reaction) is not hosted");
+        }
+        bool EnvironmentVentVolume() override { return false; }
+        bool RequestWallCrawlHitReact(int8_t) override {
+            throw std::logic_error("hit react: HeroStateWallCrawlHitReact (.data 0x99e7af8 is 1: not reached)");
+        }
+        bool WallRelease() override { throw std::logic_error("hit react: the crawl's release TM vf+0x5a0 is not hosted"); }
+    };
+
+    // HTM vf263 0x1133fd0 from TM vf12 0x1102720, before the state's CheckTransitions: its pre-checks (scripted,
+    // death and interaction states: none on the host) and TransitionHitReact 0x1115bc0. A reaction it requested is
+    // entered here, after the current state's OnExits.
+    bool hitReactCheck() {
+        hitReq_.reset();
+        HitReactEnvImpl env(*this);
+        const st::HitReactWorld w{&health_, reinterpret_cast<const st::HitReactMover*>(mover_), &hitTun_->react, now_,
+                                  false, false, 0, 0};
+        if (!st::TransitionHitReact(tm(), w, env)) return false;
+        const st::HitReactRequest r = *hitReq_;
+        if (move_ == Move::Ground) {
+            hostMover_.actor = xf_;
+            hostMover_.frameDt(dt_);
+            ground_->hitReact(groundFrameIn(), groundHost_, r);
+            stateChange(groundZipState());
+            xf_ = hostMover_.actor;
+            forward_ = pedForward(xf_);
+            disp_ = moverFull().queued - pos_;
+            return true;
+        }
+        const bool air = move_ == Move::Jump || move_ == Move::Fall || move_ == Move::SwingRelease ||
+                         move_ == Move::SwingJump || move_ == Move::LaunchAir;
+        if (!air || air_.diving() || air_.tricking() || air_.overLedge() || air_.dismount() || air_.windup())
+            throw std::logic_error(std::string("hit react: HeroStateHitReact from ") + stateName());
+        AirFrame af = airFrame();
+        air_.leaveFor(kClassHitReactLocal, af);
+        ground_->request(r);
+        groundEnter();
+        return true;
+    }
 
     void groundFrame() {
         groundJumpReq_ = groundLaunchReq_ = groundMountReq_ = groundSlingReq_ = groundFallReq_ = groundMeleeReq_ = false;
@@ -6529,6 +6665,15 @@ private:
     enum class GrabExit { ScaledLedge, Mount, WallRun };
     GrabExit grabExit_ = GrabExit::ScaledLedge;  // the state the last ledge grab requested
     LedgeVaultExitsImpl ledgeVaultExits_;
+    // HeroHealth [cache+0x90] as the hit reactions read it, GTA's hits as MSM2 packets (hitRecord).
+    static constexpr uint32_t kHitAttacker = 1;           // the entity id of a hit's attacker
+    static constexpr uint32_t kClassHitReactLocal = 0xb231a00;  // HeroStateHitReactLocal's ClassInfo
+    std::unique_ptr<HitReactTuning> hitTun_;
+    st::HeroHealthView health_{};
+    std::array<uint8_t, st::kPktSize> hitPacket_{};
+    Vec3 hitAttackerPos_{};
+    std::vector<HeroHit> hits_;
+    std::optional<st::HitReactRequest> hitReq_;
     LedgeVaultCameraImpl ledgeVaultCam_;
     enum class VaultNext { None, GroundJump, Ground };  // the exit LedgeVault's CheckTransitions took
     VaultNext vaultNext_ = VaultNext::None;

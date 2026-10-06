@@ -316,6 +316,15 @@ void hitTick() {
     for (const msm2host::PedHit& h : g_host.world().takeHits())
         reply(0, "evt", fmt("melee_hit frame=%d ped=%d amount=%.2f knockback=%d knockback_amount=%.2f", MISC::GET_FRAME_COUNT(),
                             h.entity, h.amount, h.knockback, h.knockbackAmount));
+    // One event per GTA hit on the hosted hero (HeroHits): GTA's side, the packet MSM2 got, the state it found and the
+    // state after this frame's step.
+    for (const msm2host::Host::HitLog& h : g_host.takeHeroHits())
+        reply(0, "evt", fmt("hero_hit frame=%d kind=%s damage=%d attacker=%d closing=%.2f center=%d type=%d category=%d "
+                            "knockback=%d knockback_amount=%.1f state_before=%s state_after=%s",
+                            MISC::GET_FRAME_COUNT(), msm2host::kindName(h.gta.kind), h.gta.amount, h.gta.attacker,
+                            h.gta.closing, h.gta.center, h.msm2.type, h.msm2.category, h.msm2.knockback,
+                            h.msm2.knockbackAmount, h.stateBefore,
+                            g_host.active() && g_host.last().out.state ? g_host.last().out.state : "gta"));
 }
 
 void logTick() {
