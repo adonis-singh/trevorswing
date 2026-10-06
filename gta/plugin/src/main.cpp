@@ -283,7 +283,7 @@ void logTick() {
     }
     fprintf(g_bones, "\n");
 
-    if (g_host.active())
+    if (g_host.websDrawn())
         for (const msm2host::WebLineBuilt& w : g_host.webs().lines())
             fprintf(g_webs, "%d,%u,%d,%d,0x%02X,%u,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.5f,%.4f,%u,%u,%u,%u,%u,%u\n", frame, w.index,
                     w.kind, w.slot, w.flags, w.points, w.nearEnd.x, w.nearEnd.y, w.nearEnd.z, w.farEnd.x, w.farEnd.y,

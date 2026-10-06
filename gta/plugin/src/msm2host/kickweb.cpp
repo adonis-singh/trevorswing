@@ -298,6 +298,10 @@ void HostKickWeb::lineBatch(float dt) {
     m_->purge();
 }
 
+bool HostKickWeb::dying() const {
+    return std::any_of(m_->lines.begin(), m_->lines.end(), [](const auto& l) { return !(l->flags & 2) && l->state == 2; });
+}
+
 const hu::Hunter& HostKickWeb::hunter() const { return m_->hunter; }
 const wl::WebLineEventManager& HostKickWeb::manager() const { return m_->mgr; }
 std::vector<const wl::WebShooterLine*> HostKickWeb::lineList() const {
