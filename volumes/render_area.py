@@ -15,11 +15,12 @@ import gta_collision as gc
 import tiers as tr
 
 COLORS = {"facade_panel": "tab:green", "tier_box": "tab:blue", "roof_box": "tab:cyan", "tree_point": "tab:purple",
-          "mast_point": "tab:red", "flag_point": "tab:olive", "deck_slab": "tab:orange", "deck_light": "tab:brown"}
+          "mast_point": "tab:red", "flag_point": "tab:olive", "deck_slab": "tab:orange", "deck_light": "tab:brown",
+          "tree_crown": "tab:pink", "billboard_box": "gold", "water_tank_box": "tab:gray"}
 EDGES = [(0, 1), (2, 3), (4, 5), (6, 7), (0, 2), (1, 3), (4, 6), (5, 7), (0, 4), (1, 5), (2, 6), (3, 7)]
 
 
-def load_volumes(path=gc.REPO / "data" / "gta" / "volumes" / "gta_swing_volumes_v1.npz"):
+def load_volumes(path=gc.DATA / "volumes" / "gta_swing_volumes_v1.npz"):  # the pipeline's data dir: data/gta or a world tile
     v = np.load(path)
     names = [str(x) for x in v["label_names"]]
     return v["transform"].astype(np.float64), v["half_extents"].astype(np.float64), v["flags"], [names[i] for i in v["label"]]

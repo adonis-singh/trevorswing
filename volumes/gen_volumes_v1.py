@@ -14,12 +14,24 @@ Generators (label: flags), all from tiers.py (building tiers of the 1 m heightma
                      the street-box size range: one box from the street to the tier roof instead of panels (s2)
   roof_box       0   a small tier standing on a roof (HVAC, bulkheads, water tanks, upper stages): box from the roof
                      around it to its top (s2)
-  tree_point     16/0  1 m cubes in the crown of trees >= TREE_MIN_H (s3)
+  tree_point     16/0  1 m cubes in the crown of trees >= TREE_MIN_H (s3), Midtown's markup: trees outside low-rise cells
+  tree_crown     17  Queens/Brooklyn's markup on trees >= TREE_MIN_H in low-rise cells (s7): 2 to 8 six-face boxes of
+                     2 to 5.7 m in the crown by tree height; a low-rise cell is a CELL m square (MSM2's tile, on the
+                     world grid) whose building tiers cover >= LOWRISE_COVER of it with a cell-weighted p90 height
+                     <= LOWRISE_P90 above their street, the criterion that picked MSM2's low-rise tiles
   mast_point     0   2 m cube near the top of masts and antennas standing on roofs (s3)
   flag_point     2   0.5 m panel just above flag poles (s3)
   deck_slab      1   3 m slabs with the top on the road surface of elevated decks, ~16 m pieces (s4)
   deck_light     1   0.95 m cubes 0.2 m below the top of street lights standing on decks (s4)
-Not generated, following MSM2 (s3, s5): ordinary street lights and traffic signals, canopies and overhangs.
+  billboard_box  0   one box over the board of every prop_billboard (s7): board length, the prop's depth, 7.3 m tall,
+                     top 0.18 m above the prop (MSM2's 12 m boards; GTA's boards are 9 to 19 m long)
+  water_tank_box 0   one box on the tank of every water tower or tank prop >= 5 m tall (s7): MSM2's wooden tower box
+                     scaled to the GTA tower (0.71 of its width, 0.34 of its height, centre 0.35 of the height below the
+                     top; GTA's towers, 6 to 12 m by 2 to 4.5 m, are nearer the wooden 10.5 x 4.5 m than the metal 16 x 8 m)
+Billboards and water towers already inside a tier or roof box get no second box.
+Not generated, following MSM2 (s3, s5, s7): ordinary street lights, traffic signals, utility poles (16 of 212 powerline
+poles marked, in two places), canopies and overhangs. Street lights of 7 to 13 m (GTA's prop_streetlight, 9 m) lie
+between MSM2's unmarked 6.5 m and marked 14 m lights and get none.
 """
 import json
 import re
@@ -37,7 +49,8 @@ import tiers as tr
 F = gc.DATA / "features"
 OUT = gc.DATA / "volumes"
 UP = np.array([0.0, 0.0, 1.0])
-LABELS = ["facade_panel", "tier_box", "roof_box", "tree_point", "mast_point", "flag_point", "deck_slab", "deck_light"]
+LABELS = ["facade_panel", "tier_box", "roof_box", "tree_point", "mast_point", "flag_point", "deck_slab", "deck_light",
+          "tree_crown", "billboard_box", "water_tank_box"]
 
 # s1 panels
 PANEL_THICK = 0.4
@@ -68,6 +81,24 @@ TREE_RX = re.compile(r"(^|_)(tree|palm|cedar|pine|oak|maple|cypress|birch|olive|
 MAST_RX = re.compile(r"radiomast|antenna|aerial|mast", re.I)
 MAST_CUBE = 2.0
 MAST_TOP_GAP = 1.16
+# s7 Queens/Brooklyn tree markup per tree-height band (lower bound m): boxes per tree, box size x/y/z (p50; local Z
+# radial), crown centre height / tree height, horizontal offset / half crown width (all p50 of the band)
+TREE_CROWN = [(30.0, 8, (4.0, 2.0, 5.65), 0.64, 0.65), (20.0, 4, (3.5, 2.0, 4.68), 0.73, 0.58),
+              (16.0, 2, (2.72, 1.9, 3.16), 0.76, 0.46), (TREE_MIN_H, 2, (2.0, 1.44, 2.0), 0.76, 0.44)]
+TREE_CROWN_STAGGER = 0.1      # box heights alternate +- this x tree height (centre height p10 / p90 0.52 / 0.93)
+CELL = 128.0                  # MSM2 tile
+LOWRISE_COVER = 0.10
+LOWRISE_P90 = 20.0
+GROUND_MATERIALS = ("GRASS", "DIRT", "GRAVEL", "ROCK", "SAND", "SOIL", "MUD", "CLAY", "SNOW", "MARSH", "LEAVES", "TWIGS",
+                    "WOODCHIPS", "BUSHES", "STONE", "HAY")
+BILLBOARD_RX = re.compile(r"^prop_billboard", re.I)
+BILLBOARD_H = 7.3             # MSM2 12 m board box 0.7 x 7.3 x 12 m
+BILLBOARD_ABOVE = 0.18        # box top above the board top
+WATER_RX = re.compile(r"water_?tower|water_?tank", re.I)
+WATER_MIN_H = 5.0             # smallest marked MSM2 water-tower piece (jp_water_tower_top 5.5 m)
+WATER_W = 3.2 / 4.5           # MSM2 wooden tower: 3.2 x 3.6 x 3.2 m box on a 10.5 x 4.5 m tower, centre 3.72 m below the top
+WATER_H = 3.6 / 10.5
+WATER_BELOW_TOP = 3.72 / 10.5
 FLAG_RX = re.compile(r"^prop_flag", re.I)
 FLAG_SIZE = 0.5
 FLAG_ABOVE = 0.22
@@ -160,7 +191,9 @@ def in_region(p, region):
     return x0 <= p[0] <= x1 and y0 <= p[1] <= y1
 
 
-def tree_points(entities, region):
+def tree_points(entities, region, lowrise):
+    """Trees >= TREE_MIN_H, tallest first, TREE_SPACING apart: Queens/Brooklyn markup (tree_crown) where
+    lowrise(xy), else Midtown's (tree_point)."""
     trees = []
     for i, e in enumerate(entities):
         if e["scripted"] or e["map_group"] or not TREE_RX.search(e["name"]):
@@ -183,6 +216,9 @@ def tree_points(entities, region):
     out = []
     ex = np.array([1.0, 0, 0])
     for h, w, xy, top, yaw, i in chosen:
+        if lowrise(xy):
+            out += tree_crown(h, w, xy, top, yaw, i)
+            continue
         flags = 0 if h >= TREE_FLAGS0_H else 16
         if w >= TREE_WIDE:
             zc = top - TREE_TOP_GAP_4
@@ -194,6 +230,90 @@ def tree_points(entities, region):
         else:
             out.append(volume(np.array([*xy, top - TREE_TOP_GAP_1]), ex, [TREE_CUBE / 2] * 3, flags, "tree_point", {"entity": i}))
     return out, len(trees), len(chosen)
+
+
+def tree_crown(h, w, xy, top, yaw, i):
+    n, size, zc, off = next((n, size, zc, off) for lo, n, size, zc, off in TREE_CROWN if h >= lo)
+    out = []
+    for k in range(n):
+        a = yaw + np.pi / 4 + k * 2 * np.pi / n
+        radial = np.array([np.cos(a), np.sin(a), 0.0])
+        c = np.array([*(xy + off * w / 2 * radial[:2]), top - h + h * (zc + (TREE_CROWN_STAGGER if k % 2 else -TREE_CROWN_STAGGER))])
+        out.append(volume(c, np.cross(UP, radial), np.array(size) / 2, 17, "tree_crown", {"entity": i}))
+    return out
+
+
+def lowrise_cells(T, col, hm):
+    """lowrise(xy): the CELL square on the world grid holding xy has building tiers over >= LOWRISE_COVER of its
+    heightmap cells, with a p90 tier height (tier top minus its street, per heightmap cell) <= LOWRISE_P90. A building
+    tier is one whose top is mostly not ground or road (MSM2's buildings were the non-vegetation models above its
+    street; GTA's terrain is collision like its buildings, and the ground estimate leaves hills and plateaus as tiers)."""
+    xs, ys, lab = T["xs"], T["ys"], T["lab"]
+    mats = np.array(col.index["materials"])
+    ground_top = np.array([m in tr.ROAD or m.startswith(GROUND_MATERIALS) for m in mats])
+    top_ground = ground_top[col.tri_material[np.maximum(hm["tri"], 0)]] & (hm["tri"] >= 0)
+    height = np.zeros(lab.max() + 1)
+    for t in T["tiers"]:
+        height[t["id"]] = t["top"] - t["ground"]
+    terrain = ndimage.mean(top_ground, lab, np.arange(lab.max() + 1)) > 0.5
+    lab = np.where(terrain[lab], 0, lab)
+    cx, cy = np.floor(xs / CELL).astype(int), np.floor(ys / CELL).astype(int)
+    ok = np.isfinite(T["H"])
+    low = set()
+    for gy in np.unique(cy):
+        for gx in np.unique(cx):
+            sl = (slice(*np.nonzero(cy == gy)[0][[0, -1]] + [0, 1]), slice(*np.nonzero(cx == gx)[0][[0, -1]] + [0, 1]))
+            b = lab[sl][ok[sl] & (lab[sl] > 0)]
+            if len(b) >= LOWRISE_COVER * ok[sl].sum() > 0 and np.percentile(height[b], 90) <= LOWRISE_P90:
+                low.add((int(gx), int(gy)))
+    return lambda p: (int(np.floor(p[0] / CELL)), int(np.floor(p[1] / CELL))) in low
+
+
+def entity_box(e):
+    """World AABB of an entity's archetype box (scaled, rotated), and its horizontal long axis and the two sizes."""
+    lo, hi = np.array(e["bb_min"]), np.array(e["bb_max"])
+    sxy, sz = e["scale_xy_z"]
+    c = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]) * [sxy, sxy, sz]
+    w = np.array([quat_rotate(e["rotation_xyzw"], p) for p in c]) + e["position"]
+    ax = quat_rotate(e["rotation_xyzw"], np.array([1.0, 0, 0]))
+    dx, dy = (hi[0] - lo[0]) * sxy, (hi[1] - lo[1]) * sxy
+    if dy > dx:
+        ax, dx, dy = quat_rotate(e["rotation_xyzw"], np.array([0, 1.0, 0])), dy, dx
+    return w.min(0), w.max(0), np.array([ax[0], ax[1], 0.0]), dx, dy
+
+
+def inside_any(p, boxes):
+    return any(np.all(np.abs((p - b["center"]) @ b["transform"][:3, :3].T) <= b["half_extents"]) for b in boxes)
+
+
+def billboard_boxes(entities, region, boxes):
+    out = []
+    for i, e in enumerate(entities):
+        if e["scripted"] or e["map_group"] or not BILLBOARD_RX.search(e["name"]) or not in_region(e["position"], region):
+            continue
+        lo, hi, ax, length, depth = entity_box(e)
+        top = hi[2] + BILLBOARD_ABOVE
+        c = np.array([*(lo[:2] + hi[:2]) / 2, top - BILLBOARD_H / 2])
+        if inside_any(np.array([*c[:2], hi[2] - 1.0]), boxes):
+            continue
+        out.append(volume(c, ax, [length / 2, BILLBOARD_H / 2, depth / 2], 0, "billboard_box", {"entity": i}))
+    return out
+
+
+def water_tank_boxes(entities, region, boxes):
+    out = []
+    for i, e in enumerate(entities):
+        if e["scripted"] or e["map_group"] or not WATER_RX.search(e["name"]) or not in_region(e["position"], region):
+            continue
+        lo, hi, ax, length, depth = entity_box(e)
+        h = hi[2] - lo[2]
+        if h < WATER_MIN_H:
+            continue
+        c = np.array([*(lo[:2] + hi[:2]) / 2, hi[2] - WATER_BELOW_TOP * h])
+        if inside_any(c, boxes):
+            continue
+        out.append(volume(c, ax, [WATER_W * length / 2, WATER_H * h / 2, WATER_W * depth / 2], 0, "water_tank_box", {"entity": i}))
+    return out
 
 
 def mast_points(records, T, region):
@@ -288,8 +408,10 @@ def generate():
     T = tr.extract(col, sc, hm)
     entities = json.loads((gc.COLLISION_DIR / "entities.json").read_text())
     vols, kinds = tier_volumes(T)
-    tp, ntrees, nchosen = tree_points(entities, region)
+    tp, ntrees, nchosen = tree_points(entities, region, lowrise_cells(T, col, hm))
+    boxes = [v for v in vols if v["label"] in ("tier_box", "roof_box")]
     vols += tp + mast_points(col.records, T, region) + flag_points(entities, region) + deck_slabs(T) + deck_lights(entities, T, region)
+    vols += billboard_boxes(entities, region, boxes) + water_tank_boxes(entities, region, boxes)
     vols = [v for v in vols if in_region(v["center"], region)]
     info = {"tiers": len(T["tiers"]), "facade_runs": len(T["pieces"]), **kinds, "trees_considered": ntrees,
             "trees_chosen": nchosen, "deck_cells": int(T["deck"].sum()), "canopy_cells_skipped": int(T["canopy"].sum())}
