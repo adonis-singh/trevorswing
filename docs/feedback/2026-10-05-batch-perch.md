@@ -144,3 +144,10 @@ his hands seem too close to his body, but yes it does look and feel, up drift wi
 ## Triage (part 11)
 ACCEPTED: web wings climb / up drift (mover gravity off in glide, 103d5d59a).
 P1 glide pose: Trevor's hands/arms too close to his body (arms raised forward instead of spread like Peter's); with claude-wings2's finding that in the glide intro Peter is level and belly-down while Trevor is pitched head-down, feet up. Likely retarget/pose of the glide classes on Trevor's skeleton.
+
+## Verbatim (part 12, 2026-10-06: handback-3 peter_fall_landing_perch)
+He is climbing wierdly in fall landing perch. and clips into the wall at the end
+
+## Triage (part 12)
+C1 handback-3 peter_fall_landing_perch: wall_run (11.7 m/s, X 0.86, around script frame 304) looks wrong — body orientation/pose odd at an outside corner (Peter is swinging there; path diverged).
+C2 same video, end (script frame ~696): wall_crawl at 0 m/s with Trevor half inside a louvred vent wall (penetration).
