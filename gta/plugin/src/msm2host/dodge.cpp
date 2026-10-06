@@ -85,6 +85,10 @@ void HostDodge::reset() {
 
 st::DodgeStartEnv& HostDodge::env() { return *env_; }
 uint32_t HostDodge::active() const { return at<uint32_t>(m_.b, 0x1d30); }
+bool HostDodge::counterRecord(uint32_t) const {
+    if (at<uint32_t>(m_.b, 0xa58)) unreached("a counter record");
+    return false;
+}
 void HostDodge::start(double now, uint32_t type, const Vec3& dir) { st::DodgeManagerStart(m_, now, type, 0, &dir, true, *env_); }
 void HostDodge::jumpStart(double now, uint32_t type, const Vec3& dir) { st::JumpProcDodgeStart(m_, now, type, dir, *env_); }
 void HostDodge::chain() { st::DodgeManagerChain(m_, *env_); }
