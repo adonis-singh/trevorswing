@@ -36,7 +36,9 @@ constexpr uint32_t kHandNames[] = {0x5a5b5a9f, 0xcd169386, 0xeb643a7d, 0x3a04c16
 struct HostKickWeb::Impl final : hu::HunterEngine, wl::LineEngine {
     KickWebWorld& world;
     hu::Hunter hunter{};
-    bool hunterListed = false;  // in the hunter's batches (0x29ba9f0 / 0x29ba130 bits 1 | 0x10)
+    // In the hunter's batches (0x29ba9f0 / 0x29ba130 bits 1 | 0x10). A clear in batch A takes the hunter out after the
+    // frame's batch B (dev/swingkick-web2 3926: the reset aim's batch A clears, batch B still zeroes the ray count).
+    bool hunterListed = false, hunterLeaving = false;
     wl::WebLineEventManager mgr{};
     std::vector<std::unique_ptr<wl::WebShooterLine>> lines;
     uint32_t nextLine = 1;
@@ -53,13 +55,23 @@ struct HostKickWeb::Impl final : hu::HunterEngine, wl::LineEngine {
             if (l->rope && !(l->flags & 2)) world.Release(&l->rope, false, false);
         lines.clear();
         rays.clear();
-        // MeleeSwingPointHunter as dev/swingkick-web's first issue (3121) has it: time scale 1, active, no aim.
+        // MeleeSwingPointHunter before its first aim (dev/swingkick-web2 3021): time scale 1, active, +0x64 and +0x8c 3,
+        // every ray handle 0xffff, cone 30.
         hunter = {};
         hunter.timeScale = 1.0f;
         hunter.enable = 1;
-        hunterListed = false;
-        // WebLineEventManager as the first StartWebLine (3844) finds it: +0x57 synced 1, the location template
-        // cleared with +0x3d 0xff, no spawn yet (+0xc4 0xffffffff), no points.
+        hunter.f64 = 3;
+        hunter.f8c = 3;
+        for (uint32_t& r : hunter.rays) r = 0xffff;
+        for (uint32_t& r : hunter.iwRays) r = 0xffff;
+        for (uint32_t& r : hunter.iwRays2) r = 0xffff;
+        hunter.cone = 30.0f;
+        hunterListed = hunterLeaving = false;
+        freshManager();
+    }
+    // WebLineEventManager as each kick finds it before its first SetPoint (dev/swingkick-web2): +0x57 synced 1, the
+    // location template cleared with +0x3d 0xff, no line in the rings, no spawn (+0xc4 0xffffffff), no point.
+    void freshManager() {
         mgr = {};
         mgr.synced = 1;
         mgr.location.f3d = 0xff;
@@ -89,10 +101,13 @@ struct HostKickWeb::Impl final : hu::HunterEngine, wl::LineEngine {
         return r.first;
     }
     void SetBatchFlags(uint16_t bits) override {
-        if (bits & 0x11) hunterListed = true;
+        if (bits != 0x1 && bits != 0x10) throw std::logic_error("HostKickWeb: hunter batch flags other than 1 / 0x10");
+        hunterListed = true;
+        hunterLeaving = false;
     }
     void ClearBatchFlags(uint16_t bits) override {
-        if (bits & 0x11) hunterListed = false;
+        if (bits != 0x1 && bits != 0x10) throw std::logic_error("HostKickWeb: hunter batch flags other than 1 / 0x10");
+        hunterLeaving = true;
     }
 
     // ---- LineEngine
@@ -250,6 +265,7 @@ bool HostKickWeb::HuntResult(Vec3* p) {
     *p = hu::Result(m_->hunter, 0);
     return true;
 }
+void HostKickWeb::MeleeEnter() { m_->freshManager(); }
 void HostKickWeb::SetPoint(const Vec3& p, int32_t slot) { wl::SetPoint(m_->mgr, p, slot); }
 void HostKickWeb::MeleeExit() {
     wl::Reset(m_->mgr, *m_);
@@ -270,8 +286,11 @@ void HostKickWeb::batchA(float dt) {
 }
 void HostKickWeb::batchB() {
     Impl& m = *m_;
+    // A ray's answer lives until the next batch A reads it (Coll_GetResult consumes the handle); the ones it did not
+    // read (the aim was reset in between) are dropped with the new issue.
+    m.rays.clear();
     if (m.hunterListed && (m.hunter.enable & 3) == 1) hu::BatchIssue(m.hunter, m);
-    // A ray's answer lives until the next batch A reads it (Coll_GetResult consumes the handle).
+    if (m.hunterLeaving) m.hunterListed = m.hunterLeaving = false;
 }
 void HostKickWeb::lineBatch(float dt) {
     std::vector<wl::WebShooterLine*> v = m_->Lines();
@@ -281,6 +300,11 @@ void HostKickWeb::lineBatch(float dt) {
 
 const hu::Hunter& HostKickWeb::hunter() const { return m_->hunter; }
 const wl::WebLineEventManager& HostKickWeb::manager() const { return m_->mgr; }
-size_t HostKickWeb::lines() const { return m_->lines.size(); }
+std::vector<const wl::WebShooterLine*> HostKickWeb::lineList() const {
+    std::vector<const wl::WebShooterLine*> v;
+    for (const auto& l : m_->lines)
+        if (!(l->flags & 2)) v.push_back(l.get());
+    return v;
+}
 
 }  // namespace msm2host

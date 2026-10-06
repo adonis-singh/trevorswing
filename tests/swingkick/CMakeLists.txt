@@ -32,3 +32,10 @@ add_test(NAME swingkick_hunter_oracle COMMAND swingkick_hunter_oracle)
 add_executable(swingkick_hunter_replay hunter_replay.cpp)
 target_link_libraries(swingkick_hunter_replay PRIVATE msm2port tsrec)
 add_test(NAME swingkick_hunter_replay COMMAND swingkick_hunter_replay ${TS_RECORDINGS_DIR} dev/swingkick-web)
+
+# The GTA host's swing kick web line (gta/plugin/src/msm2host/kickweb.cpp) driven by the recorded hunter, manager and
+# event calls of dev/swingkick-web2: hunter state, rays, the web point's result, manager, rope calls and lines bit for bit.
+add_executable(swingkick_kickweb_replay kickweb_replay.cpp ${SK_MSM2HOST}/kickweb.cpp)
+target_include_directories(swingkick_kickweb_replay PRIVATE ${SK_MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
+target_link_libraries(swingkick_kickweb_replay PRIVATE msm2port tsrec)
+add_test(NAME swingkick_kickweb_replay COMMAND swingkick_kickweb_replay ${TS_RECORDINGS_DIR} dev/swingkick-web2)

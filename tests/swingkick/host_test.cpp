@@ -164,6 +164,7 @@ struct NoWeb final : msm2host::KickWebCalls {
   bool HuntResult(Vec3*) override { throw std::logic_error("swingkick_host: the web point is not replayed here"); }
   void SetPoint(const Vec3&, int32_t) override { throw std::logic_error("swingkick_host: the web point is not replayed here"); }
   void MeleeExit() override {}
+  void MeleeEnter() override {}
 };
 
 int main(int argc, char** argv) {

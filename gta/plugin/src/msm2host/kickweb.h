@@ -54,6 +54,7 @@ public:
     void HuntReset() override;
     bool HuntResult(Vec3* p) override;
     void SetPoint(const Vec3& p, int32_t slot) override;
+    void MeleeEnter() override;
     void MeleeExit() override;
     // A StartWebLineEvent / StopWebLineEvent of the kick clip.
     void clipEvent(const msm2::animgraph::ClipEvent& ev);
@@ -65,7 +66,7 @@ public:
 
     const msm2::hunter::Hunter& hunter() const;
     const msm2::webline::WebLineEventManager& manager() const;
-    size_t lines() const;
+    std::vector<const msm2::webline::WebShooterLine*> lineList() const;  // the live lines
 
 private:
     struct Impl;

@@ -53,6 +53,9 @@ struct KickWebCalls {
     virtual void HuntReset() = 0;                                      // 0xf3d7a0
     virtual bool HuntResult(Vec3* p) = 0;                              // 0xf3d9b0(h, 0), *p = 0xf3d960(h, 0)
     virtual void SetPoint(const Vec3& p, int32_t slot) = 0;            // WebLineEventManager 0x10330e0
+    // The melee move's WebLineEventManager starts fresh: before each kick's first SetPoint its rings, spawn count and
+    // point mask are cleared (dev/swingkick-web2 3901 / 4192; 0x1031e60's init, not hooked).
+    virtual void MeleeEnter() = 0;
     // HeroStateMeleeBase vf13 0x12474f0 -> melee component 0x10b85xx -> WebLineEventManager vf3 0x1031fd0 (the
     // manager's lines stop; dev/swingkick-web2 stack dumps of 0x1034720).
     virtual void MeleeExit() = 0;

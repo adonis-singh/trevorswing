@@ -343,6 +343,7 @@ void HostSwingKick::begin(const KickFrame& f, World& w) {
     m.time = m.prevTime = 0.0f;
     m.playRate = 1.0f;
     m.live = true;
+    f.web->MeleeEnter();
     sk::Begin(m.s, m);
 }
 
