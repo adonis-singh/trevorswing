@@ -28,6 +28,7 @@
 #include "traversal.h"
 #include "voice.h"
 #include "webdraw.h"
+#include "wingsdraw.h"
 #include "world.h"
 
 namespace msm2host {
@@ -120,7 +121,8 @@ private:
     void streamMap(int ped);      // GtaWorld::stream at the ped
     void endEase();  // destroys the camera the hand-back eases out of
     // The rope manager update with the ped's hands' locators, then the drawer in the view (camera, vertical FOV).
-    void webFrame(int ped, WebRopes& webs, const Mat4& camera, float fov, float dt);
+    // The web lines, and the web wings while the traversal shows them, drawn for this camera.
+    void webFrame(int ped, WebRopes& webs, const Mat4& camera, float fov, float dt, bool wings);
     // GTA's frame after the hand-back: the lines and ropes the traversal left dying (Traversal::handedBack) keep
     // updating and drawing in GTA's rendered view until they are gone.
     void handedBackWebs(int ped, float dt);
@@ -140,6 +142,7 @@ private:
     std::unique_ptr<GraphSwingAnim> swingAnim_;
     std::unique_ptr<Traversal> trav_;
     std::unique_ptr<WebDrawer> web_;
+    std::unique_ptr<WingsDrawer> wings_;
     bool active_ = false;
     bool websDrawn_ = false;
     bool handBackRelease_ = false;  // the hand-back's held pose blends out once it plays
