@@ -21,6 +21,10 @@ template <class T> T Get(const uint8_t* p, size_t off) {
 }
 template <class T> void Put(uint8_t* p, size_t off, T v) { std::memcpy(p + off, &v, sizeof v); }
 
+constexpr float kNearGroundReach = 1.0f;  // .data 0x99c9b44
+
+[[noreturn]] void NotPorted(const char* what) { throw std::logic_error(std::string("wam graph: ") + what + " is not ported"); }
+
 const uint8_t* Def(const uint8_t* node) { return Get<const uint8_t*>(node, 0x18); }
 int32_t Index(const uint8_t* node) { return Get<int32_t>(node, 0x10); }
 uint32_t Slot(const uint8_t* node, size_t off) { return Get<uint32_t>(node, off); }
@@ -221,10 +225,54 @@ void Action(Instance& in, uint8_t* n) {
   if ((0.0f < mn && !(d2 >= mn * mn)) || (0.0f < mx && mx * mx < d2)) Put<uint32_t>(e, 0x14, 0);
 }
 
-// 0xfd89b0 WAMTargetLocationTypeNode: NoTarget (+0x28) without a target actor (ctx +0x78).
+// 0xfd89b0 WAMTargetLocationTypeNode: slot +0x28 without a target actor (ctx +0x78). With one, from its WAMTarget
+// flags f (ctx +0xbc) and the hero's WAMUser flags (ctx +0x54: bit 1 kOnGround, bit 2 kInAir): slot +0x34 with f bit
+// 14, else +0x2c with f & 0x3000, else +0x30 with f bit 11, else none; f bit 26 with f & 0x3000 and not bit 2 (unless
+// the hero is on the ground and ctx +0xb0 is not below -1) takes +0x30 instead; f bit 29 with both: a hero in the air
+// drops +0x2c unless f bit 13, or 0xfb5510(target, [0x99c9b44] 1.0) with f bit 6; a hero on the ground drops +0x30.
 void TargetLocationType(Instance& in, uint8_t* n) {
-  if (in.ctx().at<uint64_t>(0x78) != 0) throw std::logic_error("wam graph: WAMTargetLocationTypeNode with a target is not ported");
-  FireSlot(in, n, 0x28);
+  const Context& c = in.ctx();
+  const uint64_t t = c.at<uint64_t>(0x78);
+  if (!t) {
+    FireSlot(in, n, 0x28);
+    return;
+  }
+  const uint32_t f = c.at<uint32_t>(0xbc);
+  const uint8_t hero = c.at<uint8_t>(0x54);
+  bool b11 = (f >> 11) & 1, b12 = (f & 0x3000) != 0, b14 = (f >> 14) & 1;
+  if (((f >> 26) & 1) && (f & 0x3000) && !(f & 4) && (!(hero & 2) || -1.0f > c.at<float>(0xb0))) {
+    b12 = false;
+    b11 = true;
+    b14 = false;
+  }
+  if (((f >> 29) & 1) && b12 && b11) {
+    if (hero & 4) {
+      const bool low = in.world().TargetNearGround(t, kNearGroundReach);
+      if (!((f >> 13) & 1) && (!low || !((c.at<uint32_t>(0xbc) >> 6) & 1))) b12 = false;
+    }
+    if (hero & 2) b11 = false;
+  }
+  if (b14) FireSlot(in, n, 0x34);
+  else if (b12) FireSlot(in, n, 0x2c);
+  else if (b11) FireSlot(in, n, 0x30);
+}
+
+// 0xfd8450 WAMIsTargetStealthableNode: Yes (+0x28) when the target is behind the hero (the facing angle ctx +0xb4 not
+// within 180 - the config's +0x70c either way, as IsBehindTarget), not aware of him (WAMTarget flags ctx +0xbc bit 21)
+// and ctx +0xc0 bit 0; else No (+0x2c). Not ported (throw): the hero invisible (ctx +0x54 kInvisible 0x2000: [cache
+// +0x170] 0x10ae140) and character kind 4 (0x1069280([cache+0x78])) with ctx +0xc0 bit 0 (the combat action 0x115bac0
+// and the target's AI state 0x3675a90).
+void IsTargetStealthable(Instance& in, uint8_t* n) {
+  const Context& c = in.ctx();
+  const bool aware = (c.at<uint32_t>(0xbc) >> 21) & 1;
+  const bool b = c.at<uint8_t>(0xc0) & 1;
+  const bool kind4 = in.world().CharacterKind() == 4;
+  if (c.at<uint32_t>(0x54) & 0x2000) NotPorted("WAMIsTargetStealthableNode 0xfd8450 with the hero invisible");
+  if (kind4 && b) NotPorted("WAMIsTargetStealthableNode 0xfd8450 for character kind 4");
+  const float a = c.at<float>(0xb4);
+  const float lim = Get<float>(c.at<const uint8_t*>(0x18), 0x70c);
+  const bool behind = 180.0f - lim <= a || !(a > lim - 180.0f);
+  FireSlot(in, n, behind && !aware && b ? 0x28 : 0x2c);
 }
 
 // 0xfd9010 WAMSelfNode / 0xfd91e0 WAMTargetNode: the hero's (ctx +0x00) / the target's (ctx +0x78) actor handle.
@@ -430,7 +478,6 @@ void AttackTiming(Instance& in, uint8_t* n) {
   run.result[0] = 1;
 }
 
-[[noreturn]] void NotPorted(const char* what) { throw std::logic_error(std::string("wam graph: ") + what + " is not ported"); }
 
 // ---- binds -------------------------------------------------------------------------------------------------------
 
@@ -555,7 +602,7 @@ const NodeClass kClasses[] = {
 
 template <const char* What> void Throw1(Instance&, uint8_t*) { NotPorted(What); }
 
-constexpr char kStealth[] = "WAMIsTargetStealthableNode 0xfd8450", kFinKill[] = "WAMCanFinisherKillTargetNode 0xfd7770",
+constexpr char kFinKill[] = "WAMCanFinisherKillTargetNode 0xfd7770",
                kFinDo[] = "WAMCanDoFinisherOnTargetNode 0xfd7700", kDriver[] = "WAMDoesDriverExistNode 0xfd7ab0",
                kPerch[] = "WAMFindPerchNode 0xfd7b90", kUpgrade[] = "WAMHeroHasUpgradeNode 0xfd8050",
                kParry[] = "WAMParryPowerSetTypeNode 0xfd8870";
@@ -581,7 +628,7 @@ const HandlerInfo kHandlers[] = {
     {C("WAMCheckNamedInsertNodeDef"), kIn, 0xfd77d0, nullptr, CheckNamedInsert},
     {C("WAMCollisionFeatureNodeDef"), kIn, 0xfd78e0, nullptr, CollisionFeature},
     {C("WAMDoesDriverExistNodeDef"), kIn, 0xfd7ab0, nullptr, Throw1<kDriver>},
-    {C("WAMIsTargetStealthableNodeDef"), kIn, 0xfd8450, nullptr, Throw1<kStealth>},
+    {C("WAMIsTargetStealthableNodeDef"), kIn, 0xfd8450, nullptr, IsTargetStealthable},
     {C("WAMFindPerchNodeDef"), kIn, 0xfd7b90, nullptr, Throw1<kPerch>},
     {C("WAMCanDoFinisherOnTargetNodeDef"), kIn, 0xfd7700, nullptr, Throw1<kFinDo>},
     {C("WAMTargetHeightAboveGroundNodeDef"), C("Height"), 0xfd6ec0, nullptr, TargetHeightAboveGround},

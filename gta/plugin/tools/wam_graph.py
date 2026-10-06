@@ -19,7 +19,8 @@ graph, outputs unconnected) are not in the loaded graph (its +0x13c count, 393 o
 Def images use MSM2's layout (data/re/reflect.tsv): scalars by reflect code, enums and flags by name (data/re/enums.tsv,
 class Enums), strings as {u64 chars, u32 length, u32 crc32 of the text}, dynamic
 arrays as {u64 elements, u32 count, u32 capacity}, polymorphic objects ({Type, Obj}) as {u64 object, u64 a type info
-whose +8 is the type hash (MSM2's descriptor: WAMActionNode 0xfd6f40 reads the multi-target shape's type there)};
+whose +8 is the type hash (MSM2's descriptor: WAMActionNode 0xfd6f40 reads the multi-target shape's type there), +0xc
+the count and +0x10 the hashes of its bases, nearest first (the host's IsA)};
 pointers are blob offsets listed in the relocation table.
 
 File (little endian), "TSWAM001":
@@ -139,6 +140,17 @@ class Builder:
         self.t, self.e, self.d = types, enums, defaults
         self.blob = Blob()
 
+    def base_chain(self, tname):
+        """The type hashes of tname's bases, nearest first (the descriptor's base hash +0x10, as wam_type_defaults
+        reads it), for the host's IsA on the object (MSM2's vf+0x40)."""
+        by_hash = {self.t.get(n, self.d)["hash"]: n for n in self.d.base}
+        chain, h = [], self.d.base.get(tname, 0)
+        while h:
+            chain.append(h)
+            n = by_hash.get(h)
+            h = self.d.base.get(n, 0) if n else 0
+        return chain
+
     def new(self, tname):
         t = self.t.get(tname)
         img = self.d.img[tname]
@@ -219,8 +231,12 @@ class Builder:
                 obj = self.new(ot)
                 self.fill(ot, obj, val["Obj"]["value"] if "Obj" in val else {})
                 self.blob.ptr(at, obj)
-                info = self.blob.alloc(0x10)
+                chain = self.base_chain(ot)
+                info = self.blob.alloc(0x10 + 4 * len(chain))
                 struct.pack_into("<I", self.blob.b, info + 8, self.t.get(ot, self.d)["hash"])
+                struct.pack_into("<I", self.blob.b, info + 0xc, len(chain))
+                for i, h in enumerate(chain):
+                    struct.pack_into("<I", self.blob.b, info + 0x10 + 4 * i, h)
                 self.blob.ptr(at + 8, info)
             else:
                 assert m["count"] == 1 and typ == "object", (m, typ)

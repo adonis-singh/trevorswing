@@ -46,6 +46,8 @@ struct RecordedWorld final : World {
     if (it == moves.end()) throw std::runtime_error("replay: an unrecorded move");
     return it->second.data();
   }
+  bool TargetNearGround(uint64_t, float) override { throw std::runtime_error("replay: 0xfb5510 is not recorded"); }
+  int32_t CharacterKind() override { throw std::runtime_error("replay: 0x1069280 is not recorded"); }
 };
 
 // A pre dump that may be unreadable (a null fn table, no runtime node): empty then.

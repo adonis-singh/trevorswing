@@ -471,6 +471,8 @@ struct OracleEngine final : WamPickerEngine {
     return true;
   }
   const uint8_t* Move(uint32_t h) override { return reinterpret_cast<const uint8_t*>(MoveOf(sys, h)); }
+  bool TargetNearGround(uint64_t, float) override { throw std::logic_error("picker oracle: 0xfb5510"); }
+  int32_t CharacterKind() override { throw std::logic_error("picker oracle: 0x1069280"); }
 };
 
 OracleEngine* g_e = nullptr;

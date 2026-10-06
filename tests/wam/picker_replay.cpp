@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
@@ -116,6 +117,10 @@ struct GraphWorld final : World {
   }
   bool ActorPosition(uint64_t, float[3]) override { throw Mismatch("graph: actor positions are not recorded"); }
   const uint8_t* Move(uint32_t h) override { return reinterpret_cast<const uint8_t*>(MoveOf(*sys, h)); }
+  std::function<bool(uint64_t, float)> near;  // the engine answers 0xfb5510 from the query being replayed
+  bool TargetNearGround(uint64_t a, float x) override { return near(a, x); }
+  std::function<int32_t()> kind;
+  int32_t CharacterKind() override { return kind(); }
 };
 
 struct ReplayEngine final : WamPickerEngine {
@@ -320,8 +325,18 @@ struct ReplayEngine final : WamPickerEngine {
   void ComboTagsRemove(const uint64_t* t) override {
     Expect(ts::at<uint64_t>(Opt(Next("wp_untags"), 0, "t"), 0) == *t, "0xfc37c0 tags");
   }
-  void TargetComboTagsAdd(uint64_t, const uint64_t*) override { throw Mismatch("target combo tags are not recorded"); }
-  void TargetComboTagsRemove(uint64_t, const uint64_t*) override { throw Mismatch("target combo tags are not recorded"); }
+  // The target's WAMTarget (Actor_FindComponent), its WAMComboTagTracker (+0x68 handle, 0x29bd7b0), then 0xfc30f0 on it.
+  void TargetComboTagsAdd(uint64_t, const uint64_t* t) override {
+    if (!Find(0xb2173d0).post_regs().rax) return;  // its WAMTarget
+    if (!Next("wp_comp").post_regs().rax) return;
+    Expect(ts::at<uint64_t>(Opt(Next("wp_tags"), 0, "t"), 0) == *t, "0xfc30f0 target tags");
+  }
+  // The target's WAMTarget (Actor_FindComponent), its WAMComboTagTracker (+0x68 handle, 0x29bd7b0), then 0xfc37c0 on it.
+  void TargetComboTagsRemove(uint64_t, const uint64_t* t) override {
+    if (!Find(0xb2173d0).post_regs().rax) return;  // its WAMTarget
+    if (!Next("wp_comp").post_regs().rax) return;
+    Expect(ts::at<uint64_t>(Opt(Next("wp_untags"), 0, "t"), 0) == *t, "0xfc37c0 target tags");
+  }
   uint64_t GraphManager() override { return Resolve(0x58); }
   Instance* GraphInstance(uint64_t id) override {
     Resolve(0x58);
@@ -429,6 +444,13 @@ struct ReplayEngine final : WamPickerEngine {
     return true;
   }
   const uint8_t* Move(uint32_t h) override { return reinterpret_cast<const uint8_t*>(MoveOf(sys, h)); }
+  bool TargetNearGround(uint64_t a, float x) override {  // 0xfb5510 (spec data/scratch/claude-wam/take/wamnode.spec)
+    const ts::Call& c = Next("wn_near");
+    Expect(c.pre_regs().rcx == a && c.pre_regs().xmm_f(1) == x, "0xfb5510 arguments");
+    return uint8_t(c.post_regs().rax) != 0;
+  }
+  // 0x1069280([cache+0x78]) (spec data/scratch/claude-wam/take/wamnode.spec): [cache+0x78] is set on the hero.
+  int32_t CharacterKind() override { return int32_t(Next("wn_char").post_regs().rax); }
 };
 
 struct NoHunterEngine final : hunter::HunterEngine {
@@ -501,7 +523,7 @@ int main(int argc, char** argv) {
     std::set<std::string> parents = {"wp_upd", "wp_query", "wp_start"};
     std::map<std::string, std::vector<ts::Call>> calls;
     for (auto& [id, h] : rec.hooks)
-      if (h.name.rfind("wp_", 0) == 0) calls[h.name] = rec.calls(h.name);
+      if (h.name.rfind("wp_", 0) == 0 || h.name.rfind("wn_", 0) == 0) calls[h.name] = rec.calls(h.name);
     std::vector<const ts::Call*> order;
     for (const std::string& p : parents)
       for (const ts::Call& c : calls[p]) order.push_back(&c);
@@ -514,6 +536,8 @@ int main(int argc, char** argv) {
     e.base = rec.image_base;
     e.handles = &gw.handles;
     gw.sys = &e.sys;
+    gw.near = [&](uint64_t a, float x) { return e.TargetNearGround(a, x); };
+    gw.kind = [&] { return e.CharacterKind(); };
     // The graph runtime is not exception safe (a run stopped by a throw leaves its queue): a call that stops gets a
     // fresh instance after it.
     auto in = std::make_unique<Instance>(g, gw);
@@ -643,6 +667,7 @@ int main(int argc, char** argv) {
         e.inst = in.get();
       } catch (const std::logic_error& x) {
         ++thrown;
+        if (std::getenv("WAM_REPLAY_STOPS")) std::printf("frame %llu %s stopped: %s\n", (unsigned long long)P.frame, P.hook->name.c_str(), x.what());
         ++notPorted[x.what()];
         in = std::make_unique<Instance>(g, gw);
         e.inst = in.get();

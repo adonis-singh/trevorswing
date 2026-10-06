@@ -245,10 +245,10 @@ const std::map<uint32_t, uint32_t> kBinds = {
     {C("WAMHeightAboveGroundNodeDef"), 0xfd2500},
 };
 
-// The tested handlers (the ported ones; TargetLocationType only without a target).
+// The tested handlers (the ported ones).
 const std::set<uint32_t> kTestedHandlers = {0xfd8170, 0xfd7670, 0xfd80f0, 0x35745b0, 0x3573f80, 0xfd6f40, 0xfd89b0,
                                             0xfd9010, 0xfd91e0, 0xfd7dd0, 0xfd77d0, 0x3578480, 0xfd6980, 0xfd6ec0,
-                                            0xfd6e70, 0xfd6e10, 0xfd78e0, 0xfd79f0, 0xfd8ba0, 0xfd8390, 0xfd88f0};
+                                            0xfd6e70, 0xfd6e10, 0xfd78e0, 0xfd79f0, 0xfd8ba0, 0xfd8390, 0xfd88f0, 0xfd8450};
 const char* HandlerName(uint32_t rva) {
   switch (rva) {
     case 0xfd8170: return "MacroAttackType 0xfd8170";
@@ -258,6 +258,7 @@ const char* HandlerName(uint32_t rva) {
     case 0x3573f80: return "CheckBool 0x3573f80";
     case 0xfd6f40: return "Action 0xfd6f40";
     case 0xfd89b0: return "TargetLocationType 0xfd89b0";
+    case 0xfd8450: return "IsTargetStealthable 0xfd8450";
     case 0xfd9010: return "Self 0xfd9010";
     case 0xfd91e0: return "Target 0xfd91e0";
     case 0xfd7dd0: return "HasComboTag 0xfd7dd0";
@@ -504,8 +505,30 @@ const float kNoEntity[3] = {-1048576.0f, -1048576.0f, -1048576.0f};
 
 uint32_t ActorHandle(uint32_t i) { return (Get<uint16_t>(g_actors[i], 8) & 0x7ffu) << 20 | (Get<uint32_t>(g_actors[i], 0xc) & 0xfffffu); }
 
+// 0xfb5510(actor, x) stubbed in the original: the answer is chosen per case; the calls are logged.
+bool g_nearAnswer = false;
+std::vector<std::pair<uint64_t, uint32_t>> g_nearCalls;
+MSABI bool s_near(uint64_t actor, float x) {
+  g_nearCalls.emplace_back(actor, __builtin_bit_cast(uint32_t, x));
+  return g_nearAnswer;
+}
+
 // The port's World over the same tables (the exe functions it stands for, per msm2/wam_graph.h).
+std::vector<std::pair<uint64_t, uint32_t>> g_portNearCalls;
+// The hero cache [ctx+0x08] the handlers read: +0x78 HeroCharacterManager (null or g_charMgr), +0xd0, +0x170 null.
+alignas(16) uint8_t g_cache[0x400], g_charMgr[0x100];
+int32_t g_kind = 0;
+uint64_t g_kindArg = 0;
+MSABI int32_t s_kind(uint64_t mgr) {
+  g_kindArg = mgr;
+  return g_kind;
+}
 struct OracleWorld final : World {
+  int32_t CharacterKind() override { return Get<const uint8_t*>(g_cache, 0x78) ? g_kind : -1; }
+  bool TargetNearGround(uint64_t a, float x) override {
+    g_portNearCalls.emplace_back(a, __builtin_bit_cast(uint32_t, x));
+    return g_nearAnswer;
+  }
   uint64_t ActorOf(uint32_t h) override {  // 0x28a8970
     const uint32_t gen = h >> 20 & 0x7ff, idx = h & 0xfffff;
     const ts::PeImage& e = ts::Oracle::get().exe;
@@ -790,6 +813,8 @@ void Install() {
   e.patch_jump(0x30bc390, reinterpret_cast<const void*>(&s_typeLookup));
   Put<const void*>(g_typeObj, 0xf8, reinterpret_cast<const void*>(&s_isA));
   e.patch_jump(0x435eb30, reinterpret_cast<const void*>(&s_animCopy));
+  e.patch_jump(0xfb5510, reinterpret_cast<const void*>(&s_near));
+  e.patch_jump(0x1069280, reinterpret_cast<const void*>(&s_kind));
   std::memcpy(&e.ref<float>(0xac3cc60), kNoEntity, 12);  // 0x378800's static, its guard passed (thread_setup)
 }
 
@@ -896,6 +921,7 @@ struct OutBuf {
 void RandomContext(Rng& r, Context& ctx, Mirror& m, bool pass1Safe) {
   for (auto& b : ctx.b) b = uint8_t(r.next());
   ctx.at<uint64_t>(0x00) = reinterpret_cast<uint64_t>(g_actors[0]);
+  ctx.at<uint8_t*>(0x08) = g_cache;
   ctx.at<uint8_t*>(0x10) = g_user;
   ctx.at<uint8_t*>(0x18) = g_cfg;
   const uint32_t pass = r.u(10);
@@ -1058,7 +1084,18 @@ void HandlerCase(Rng& r, Mirror& m, const HandlePool& hp, int32_t ni, const Hand
       for (int k = 0; k < 3; ++k) Put<float>(g_xforms[i], 0x30 + 4 * k, r.chance(85) ? r.uni(-40.0f, 40.0f) : r.f(1e4f));
       Put<const uint8_t*>(g_actors[i], 0, r.chance(10) ? nullptr : g_xforms[i]);
     }
-  if (hi->rva == 0xfd89b0 && r.chance(85)) ctx0.at<uint64_t>(0x78) = 0;  // the port has only the no-target branch
+  if (hi->rva == 0xfd8450) {  // the hero cache's character manager and its kind
+    std::memset(g_cache, 0, sizeof g_cache);
+    if (r.chance(80)) Put<const uint8_t*>(g_cache, 0x78, g_charMgr);
+    g_kind = r.chance(40) ? 4 : r.chance(50) ? 1 : int32_t(r.next());
+    if (r.chance(70)) ctx0.at<uint32_t>(0x54) &= ~0x2000u;
+  }
+  if (hi->rva == 0xfd89b0) {  // the target branch: WAMTarget flags and hero flags biased to the tested bits
+    if (r.chance(30)) ctx0.at<uint64_t>(0x78) = 0;
+    if (r.chance(70)) ctx0.at<uint32_t>(0xbc) &= 0x24007844u | uint32_t(r.next());
+    if (r.chance(50)) ctx0.at<uint32_t>(0x54) = uint32_t(r.u(8));
+    g_nearAnswer = r.chance(50);
+  }
   std::vector<uint8_t> node0(node, node + nsize);
   // Def fields read by the handler: a scratch copy of the def.
   alignas(16) static uint8_t def[0x480];
@@ -1116,9 +1153,11 @@ void HandlerCase(Rng& r, Mirror& m, const HandlePool& hp, int32_t ni, const Hand
 
   // The original.
   Side o, p;
-  // Not ported: TargetLocationType with a target. MSM2 reads address 0x14: a combo depth without a Name, with a move.
+  // MSM2 reads address 0x14: a combo depth without a Name, with a move.
   OracleWorld world;
-  const bool expectThrow = (hi->rva == 0xfd89b0 && ctx0.at<uint64_t>(0x78) != 0) ||
+  g_nearCalls.clear();
+  const bool expectThrow = (hi->rva == 0xfd8450 && ((ctx0.at<uint32_t>(0x54) & 0x2000) ||
+                                                    (world.CharacterKind() == 4 && (ctx0.at<uint8_t>(0xc0) & 1)))) ||
                            (hi->rva == 0xfd79f0 && !Get<uint32_t>(node, 0x6c) && world.Move(ctx0.at<uint32_t>(0x3c)));
   if (!expectThrow) {
     o.ctx = ctx0;
@@ -1150,6 +1189,7 @@ void HandlerCase(Rng& r, Mirror& m, const HandlePool& hp, int32_t ni, const Hand
   Binder::head(in) = 0;
   std::vector<Instance::Step> steps;
   in.trace = &steps;
+  g_portNearCalls.clear();
   try {
     if (hi->f1)
       hi->f1(in, node);
@@ -1183,6 +1223,7 @@ void HandlerCase(Rng& r, Mirror& m, const HandlePool& hp, int32_t ni, const Hand
     if (std::memcmp(o.ctx.b, p.ctx.b, sizeof o.ctx.b)) why += " ctx";
     if (g_locks || g_lockErrors) why += " locks";
     if (g_pullErrors) why += " pull of an unknown plug";
+    if (g_nearCalls != g_portNearCalls) why += " 0xfb5510 calls";
     st.fires += o.fires.size();
     st.pulls += o.pulls.size();
     st.outChanged += std::memcmp(o.out.b, out0.b, sizeof out0.b) != 0;

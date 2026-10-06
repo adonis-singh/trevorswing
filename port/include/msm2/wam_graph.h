@@ -99,6 +99,11 @@ class World {
   virtual uint32_t HandleOf(uint64_t actor) = 0;                // (actor +8 & 0x7ff) << 20 | actor +0xc & 0xfffff
   virtual bool ActorPosition(uint64_t actor, float out[3]) = 0;  // 0x378800
   virtual const uint8_t* Move(uint32_t handle) = 0;             // 0xfbe2c0: the move object, null for none
+  // 0xfb5510(actor, x): the actor's WAMTarget near the ground within x (0xfdde70), else its MoverStandard +0x6e0 <=
+  // [0x99c9b40], else true.
+  virtual bool TargetNearGround(uint64_t actor, float x) = 0;
+  // 0x1069280([cache+0x78]): the hero's character kind (HeroCharacterManager); -1 without that component.
+  virtual int32_t CharacterKind() = 0;
 };
 
 class Instance;
