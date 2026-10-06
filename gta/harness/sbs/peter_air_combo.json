@@ -1,0 +1,22 @@
+{
+ "msm2": "data/recordings/dev/air_combo_ref",
+ "pad": "harness/pads/testset/air_combo.pad",
+ "hero": "peter",
+ "spot": {
+  "x": 325.75,
+  "y": -11.12,
+  "z": 153.85,
+  "heading": 333.7
+ },
+ "spot_source": "peter_swing_kick.json's perch (the same peter_tower start perch and perch jump; the first try of the air_combo pad: jump forward from the perch, five X taps in the air)",
+ "clock": [
+  14,
+  0
+ ],
+ "weather": "EXTRASUNNY",
+ "window": [
+  0,
+  250
+ ],
+ "start_perch": true
+}
