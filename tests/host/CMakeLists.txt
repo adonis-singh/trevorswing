@@ -122,6 +122,10 @@ if(NOT CMAKE_CROSSCOMPILING)
   add_executable(kick_host kick_host.cpp)
   target_link_libraries(kick_host PRIVATE tse_traversal tsrec)
   add_test(NAME kick_host COMMAND kick_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph)
+  # The dodges (HostDodge): B in the air, into a wall, and A / B in HeroStateDodgeToWall.
+  add_executable(dodge_host dodge_host.cpp)
+  target_link_libraries(dodge_host PRIVATE tse_traversal tsrec)
+  add_test(NAME dodge_host COMMAND dodge_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph)
   # Perched takeoffs and the perch's hand pose (Seed::perch on an LS point perch) through the whole traversal over a box world.
   add_executable(perch_takeoff_host perch_takeoff_host.cpp)
   target_link_libraries(perch_takeoff_host PRIVATE tse_traversal tsrec)
