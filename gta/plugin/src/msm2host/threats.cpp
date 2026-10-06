@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdarg>
 #include <cstdio>
 
 #include "natives.h"
@@ -56,7 +57,22 @@ void quad(GVec a, GVec b, GVec side, int r, int gg, int bb, int alpha) {
     }
 }
 
+const char* className(ThreatClass c) {
+    static const char* const names[] = {"melee", "pistol", "rifle", "sniper", "shotgun"};
+    return names[int(c)];
+}
+
 }  // namespace
+
+void GtaThreats::note(const char* fmt, ...) {
+    char buf[256];
+    const int n = snprintf(buf, sizeof buf, "frame=%d ms=%d ", MISC::GET_FRAME_COUNT(), MISC::GET_GAME_TIMER());
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf + n, sizeof buf - n, fmt, ap);
+    va_end(ap);
+    events_.emplace_back(buf);
+}
 
 void GtaThreats::begin(int) {
     attackers_.clear();
@@ -162,20 +178,33 @@ ThreatInput GtaThreats::frame(int self, float dt, const Mat4&) {
                 break;
         }
     }
+    for (const ThreatOp& op : in.ops)
+        note("%s attacker=%d class=%s ranged=%d tti=%.3f",
+             op.kind == ThreatOp::Kind::Register ? "register" : op.kind == ThreatOp::Kind::Hit ? "hit" : "end",
+             op.attacker, className(op.cls), int(op.ranged), op.timeToImpact);
     for (auto it = attackers_.begin(); it != attackers_.end();) {
         if (seen.count(it->first)) {
             ++it;
             continue;
         }
-        if (it->second.registered) in.ops.push_back({ThreatOp::Kind::End, it->first, it->second.cls, it->second.gun, -1.0f});
+        if (it->second.registered) {
+            in.ops.push_back({ThreatOp::Kind::End, it->first, it->second.cls, it->second.gun, -1.0f});
+            note("end attacker=%d gone=1", it->first);
+        }
         it = attackers_.erase(it);
     }
     return in;
 }
 
 void GtaThreats::apply(int self, const ThreatOutput& out, const Mat4& camera, float dt) {
-    for (const ThreatOutput::Dodged& d : out.dodged)
+    if (out.haloStarts) note("halo_start");
+    if (out.imminentStarts) note("imminent_start");
+    if (out.imminentStops) note("imminent_stop");
+    if (out.haloStops) note("halo_stop");
+    for (const ThreatOutput::Dodged& d : out.dodged) {
+        note("dodged attacker=%d result=%u", d.attacker, d.result);
         if (auto it = attackers_.find(d.attacker); it != attackers_.end()) it->second.dodged = true;
+    }
     // The impacts: each gun's shot when its record's impact time comes (lead <= 0).
     const GVec chest = bone(self, kBoneChest);
     for (const ThreatOutput::Impact& im : out.impacts) {
@@ -192,6 +221,8 @@ void GtaThreats::apply(int self, const ThreatOutput& out, const Mat4& camera, fl
         }
         PED::SET_PED_ACCURACY(im.attacker, 100);
         PED::SET_PED_SHOOTS_AT_COORD(im.attacker, aim.x, aim.y, aim.z, true);
+        note("shot attacker=%d class=%s dodged=%d lead=%.3f", im.attacker, className(a.cls), int(a.dodged || im.dodged),
+             im.lead);
         ++a.shots;
         a.phase = Attacker::Phase::Cooldown;
         a.wait = kCooldown;
@@ -199,6 +230,7 @@ void GtaThreats::apply(int self, const ThreatOutput& out, const Mat4& camera, fl
     }
     for (const ThreatOutput::Ranged& r : out.rangedNew) {
         warnings_[r.handle] = r.attacker;
+        note("ranged_warning attacker=%d lead=%.3f perfect=%.3f", r.attacker, r.lead, r.perfect);
         tracers_.push_back({r.attacker, 0.0f, r.lead, r.perfect});
     }
     for (uint32_t h : out.rangedReleased) {
@@ -264,6 +296,7 @@ void GtaThreats::apply(int self, const ThreatOutput& out, const Mat4& camera, fl
 bool GtaThreats::filtered(int ped, const GtaHit& hit, const ThreatOutput& out) {
     if (!hit.attacker || std::find(out.immune.begin(), out.immune.end(), hit.attacker) == out.immune.end()) return false;
     ENTITY::SET_ENTITY_HEALTH(ped, ENTITY::GET_ENTITY_HEALTH(ped) + hit.amount, 0, 0);  // armour loss stays (GTA's)
+    note("filtered attacker=%d amount=%d", hit.attacker, hit.amount);
     return true;
 }
 
