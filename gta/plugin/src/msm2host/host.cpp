@@ -55,6 +55,8 @@ constexpr int kReplayFrames = 6;
 // Seconds after a hand-back for a pad intent in which MSM2 mode is not entered again: GTA's phone and enter-vehicle
 // tasks start from the press the host passes on; when they do not, MSM2 mode comes back after it.
 constexpr float kIntentHold = 0.5f;
+// Seconds after a teleport before MSM2 mode is entered (Host::teleport).
+constexpr float kTeleportSettle = 0.5f;
 // Y is GTA's enter-vehicle within this distance (m) of a vehicle's model box (GET_MODEL_DIMENSIONS).
 constexpr float kEnterReach = 3.0f;
 // MSM2 mode starts from GTA's rendered camera (Seed::camera): only once it is this close (m) to the ped. After a
@@ -175,6 +177,9 @@ void Host::waterEntry(const char* state) {
 void Host::teleport(bool begin) {
     if (begin && active_) exit("teleport", false);
     teleporting_ = begin;
+    // GTA's physics puts the thawed ped on its floor over the next frames; entered at once, MSM2's mover kept him where
+    // the teleport left him, 0.68 m into the Galileo Observatory's floor (claude-ground probe -425,1110).
+    if (!begin) gtaHold_ = kTeleportSettle;
 }
 
 void Host::holdOff() {

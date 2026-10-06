@@ -30,9 +30,10 @@ reports MSM2's hands).
 Standalone seeds can also restore recorded tracker/SwingCam history and, with `seed_follow_turn`,
 the selected entry's two native follower angular rates once. Follower history requires `seed_swing_camera`;
 it supplies no per-frame input or world-query answers and has no plugin command.
-`start_ground` (true): Trevor stands on the spot from script frame 0 in MSM2 mode (plugin `swing_enter_ground 0`,
-HeroStateIdle), GTA's camera placed at MSM2's camera offset, pitch and distance of row 0 (the host's camera starts from
-it); tse_game enters its Idle on frame 0 as well. Every config's setup (placement, camera calibration) runs with the
+`start_ground` (true): Trevor enters MSM2 mode standing on the spot at script frame window[0] (plugin
+`swing_enter_ground <row>`, HeroStateIdle; the reference's opening, e.g. Peter's drop off his perch, plays before it
+with Trevor held there), GTA's camera placed at MSM2's camera offset, pitch and distance of that row (the host's camera
+starts from it). Every config's setup (placement, camera calibration) runs with the
 host held out of MSM2 mode (`swing_hold`) until its entry.
 
 run: Trevor stands on the spot facing its heading (GTA turns a moving ped towards the stick direction gradually, so
@@ -220,7 +221,7 @@ def entry_row(cfg: dict) -> int:
     if cfg.get("seed_takeoff") or cfg.get("start_perch"):
         return int(msm2_rec(ROOT / cfg["msm2"])[1].read_text().split()[0])
     if cfg.get("start_ground"):
-        return 0
+        return cfg["window"][0]
     return next(i for i, r in enumerate(pad_rows(cfg)) if float(r[2]))
 
 
@@ -452,12 +453,13 @@ def run(cfg_path: Path) -> None:
         cam_yaw_want, cam_pitch_want, cam_dist_want = s["heading"], None, None
         place(0)
     elif ground:
-        cam_row, cam_off, turn = 0, msm2_cam_off(cfg, 0), 0.0
+        hand = entry
+        cam_row, cam_off, turn = hand, msm2_cam_off(cfg, hand), 0.0
         cam_rel = cam_off
         cam_yaw_want = (s["heading"] + cam_off + 540) % 360 - 180
-        cam_pitch_want = msm2_cam(cfg, 0, "pitch")
-        hand, msm2_m = 0, 0.0
-        cam_dist_want = msm2_cam(cfg, 0, "dist")
+        cam_pitch_want = msm2_cam(cfg, hand, "pitch")
+        msm2_m = 0.0
+        cam_dist_want = msm2_cam(cfg, hand, "dist")
         place(cam_rel, cam_pitch_want, cam_dist_want)
     elif perch:
         cam_row, cam_off, turn = 0, msm2_cam_off(cfg, 0), 0.0
@@ -498,7 +500,7 @@ def run(cfg_path: Path) -> None:
     elif wallrun:
         send("swing_enter_wallrun " + " ".join(map(str, wallrun)))
     elif ground:
-        send("swing_enter_ground 0")
+        send(f"swing_enter_ground {hand}")
     elif perch:
         send(f"swing_enter_perch 0 {msm2_perch_camera_idle(cfg)!r}")
     else:
