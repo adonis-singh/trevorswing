@@ -42,8 +42,8 @@ enum : uint32_t {
 
 // WebLineLocation (0x40 bytes; line +0x4c, manager template +0x58): an entity and per side (0, 1) a point, joint or
 // attached entity.
-struct __attribute__((packed, aligned(4))) LineLocation {
-  uint64_t ref;  // +0x00 entity reference (0x34d2ae0 of the entity)
+struct LineLocation {
+  uint32_t ref[2];  // +0x00 entity reference (0x34d2ae0 of the entity), 4-aligned at line +0x4c: Ref / SetRef
   uint32_t entity;  // +0x08 entity handle
   struct Side {  // 0x18 bytes
     uint8_t type;  // +0x0c 0 the entity, 1 an attached entity (HitReactGame), 2 a point, 3 a joint
@@ -226,6 +226,12 @@ struct LineEngine {
   virtual void TentacleAimEntity(uint64_t t, uint64_t entity, const Vec3& p) = 0;
   virtual void TentacleAimJoint(uint64_t t, uint64_t entity, uint32_t joint) = 0;
 };
+
+inline uint64_t Ref(const LineLocation& l) { return uint64_t(l.ref[1]) << 32 | l.ref[0]; }
+inline void SetRef(LineLocation& l, uint64_t ref) {
+  l.ref[0] = uint32_t(ref);
+  l.ref[1] = uint32_t(ref >> 32);
+}
 
 // ---- WebLineEventManager ----
 // 0x1032d90: StartWebLineEvent.

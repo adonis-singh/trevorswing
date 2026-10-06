@@ -51,7 +51,7 @@ uint8_t LocationType(const LineLocation& loc, uint8_t side) { return side < 2 ? 
 // 0x11602a0: no entity when both sides are points; the reference's entity while it resolves; else +8.
 uint32_t LocationEntityOf(const LineLocation& loc, LineEngine& e) {
   if (loc.side[0].type == 2 && loc.side[1].type == 2) return 0;
-  if (loc.ref != 0 && e.RefLive(loc.ref)) return e.RefHandle(loc.ref);  // 0x34d2bc0, 0x34d2c40, 0x34d2e50
+  if (Ref(loc) != 0 && e.RefLive(Ref(loc))) return e.RefHandle(Ref(loc));  // 0x34d2bc0, 0x34d2c40, 0x34d2e50
   return loc.entity;
 }
 
@@ -226,7 +226,7 @@ void LocationSetAttached(LineLocation& loc, uint32_t joint, uint8_t side, LineEn
 // 0x11610d0
 void LocationSetEntity(LineLocation& loc, uint32_t handle, LineEngine& e) {
   if (handle == loc.entity) return;
-  loc.ref = e.EntityRef(handle);
+  SetRef(loc, e.EntityRef(handle));
   loc.entity = handle;
   loc.side[0].entity = 0;
   loc.side[1].entity = 0;
