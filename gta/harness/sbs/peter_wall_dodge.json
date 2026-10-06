@@ -1,0 +1,22 @@
+{
+ "msm2": "data/recordings/dev/peter_wall_dodge_ref",
+ "pad": "harness/pads/dodges/peter_wall_dodge.pad",
+ "hero": "peter",
+ "spot": {
+  "x": 0.0,
+  "y": 0.0,
+  "z": 0.0,
+  "heading": 0.0
+ },
+ "spot_source": "pending",
+ "clock": [
+  14,
+  0
+ ],
+ "weather": "EXTRASUNNY",
+ "window": [
+  0,
+  425
+ ],
+ "seed_takeoff": true
+}
