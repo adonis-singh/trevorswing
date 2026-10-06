@@ -139,13 +139,13 @@ wm-final-20261006-040303: sbs + every spot + travel:fwy_south (765 m, 3 swaps) +
   Sleep <- the core's stall handler <- core_tick <- TrevorSwing.asi <- ScriptHookV's fiber; 150 threads dumped; GTA's
   own hang watchdog (0x12c4c0, docs/re-gta/boot.md) is the thread sleeping at GTA5_Enhanced.exe+0x12c6a4.
   The dump also runs in play.sh sessions, so a freeze while the user plays leaves its stacks in hang.txt.
-- Not reproduced: 10 swing runs of 120-180 s (wholemap_check travel, started from Legion, the freeway south of it
-  and the Del Perro pier) in wm-hang-20261006-042652, wm-ipl-20261006-044122 and wm-iplsbs-20261006-050028 (gta5b):
-  51 squares swapped in during the traversals (75 square events with the teleports), up to 2.7 km from the start, no
-  hang, no fatal.
-- Per square: build 0.27-1.94 s on the worker, the swap frame's stream() 140 us to 1.9 ms. Of 105,824 travel frames
-  2.2 % had a build running; of the 463 frames over 34 ms, 12.3 % (57) did: a build on the worker makes a slow frame
-  about 5 times as likely (the box ran at load 20-40 with MSM2 and builds beside it). No slow frame had a free
+- Not reproduced: 14 swing runs of 120-180 s (wholemap_check travel, started from Legion, the freeway south of it
+  and the Del Perro pier) in wm-hang-20261006-042652, wm-ipl-20261006-044122, wm-iplsbs-20261006-050028 (gta5b) and
+  wm-hang2-20261006-051220, then 15 min idle in wm-hang2: 82 squares swapped in during the traversals (114 square
+  events with the teleports), up to 2.7 km from the start, no hang, no fatal.
+- Per square: build 0.27-1.94 s on the worker, the swap frame's stream() 140 us to 1.9 ms. Of 151,101 travel frames
+  2.5 % had a build running; of the 779 frames over 34 ms, 9.9 % (77) did: a build on the worker makes a slow frame
+  about 4 times as likely (the box ran at load 20-40 with MSM2 and builds beside it). No slow frame had a free
   running.
 - What the old freeze was not: no plugin wait on a worker happens 4 s after a swap (the script thread joins the build
   thread at the swap, in next_.get(), and the previous free thread when it starts the next free; both at the swap
@@ -157,6 +157,14 @@ wm-final-20261006-040303: sbs + every spot + travel:fwy_south (765 m, 3 swaps) +
   (267,-719, z 81.6), jump_land <-> jump moving 2 m in 50 s (wm-hang-20261006-042652 travel 1), and the FIB tower
   facade (119.7,-726.1, z 235.85), wall_run (wall_run_outro_up) -> zip -> swing_jump -> wall_run for over 2 min
   (wm-iplsbs travel 1, both with RT and the stick held).
+- Found on the way (not this task): through a steep slope into an endless fall (wm-hang2-20261006-051220 travel 4,
+  frames 48306-49723, Vinewood hills west, x -485): Trevor lands hosted on a 62 deg rock slope (ch2_07d_0.ybn, the
+  host's ground ray hits z 96.12 at (-485.2,311.4), he stands at 96.14), does stand_sprint_jump_backflip uphill (+y) and
+  is 4 m inside the slope 18 frames later (z 94.96 at y 315.6, the slope rises about 1.8 m per m there); GTA's
+  height-above-ground reads his z from then on (no ground under him). He swings and falls on inside the hill (z 39
+  at y 423, where a host ray from above first hits a roof at z 105), is at z -87 at frame 48724 and z 118.9 at 48824, then stays in hosted
+  `fall` with vz -100 m/s until the pad ends (frame 49723) while his z rises from 124 to 150. 15 min later (idle) he
+  stands on the ground at (-476,558,119).
 
 ### IPL state (data/engine/ipl_active.txt, shared)
 
