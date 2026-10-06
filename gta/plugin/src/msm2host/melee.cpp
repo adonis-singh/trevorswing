@@ -233,7 +233,9 @@ struct HostMeleeSynced::Impl final : st::MeleeSyncedEngine {
         pending = f->wam->takeStartHits();
         guestPeds.clear();
         for (const WamHit& h : pending) {
-            f->guests->moveStart(h.ped, h.packet);
+            uint32_t mh = 0;
+            if (!h.packet.ReadCustom(msm2::melee::kCdMove, &mh, 4)) throw std::logic_error("HostMeleeSynced: a start packet without its move");
+            f->guests->moveStart(h.ped, h.packet, reinterpret_cast<const uint8_t*>(f->wam->move(mh)));
             guestPeds.push_back(h.ped);
         }
         return r;
@@ -595,6 +597,7 @@ EnemyHero HostMeleeSynced::enemy(const MeleeFrame& f) const {
     e.release = rel ? rel->time : -1.0f;
     e.guestClass = m.guestClass;
     e.guests = m.guestPeds;
+    e.wamFlags = f.wam->user().flags;
     return e;
 }
 

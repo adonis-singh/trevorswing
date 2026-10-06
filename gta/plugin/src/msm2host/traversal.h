@@ -162,13 +162,15 @@ struct EnemyHero {
     float time = 0.0f, impact = -1.0f, release = -1.0f;
     uint32_t guestClass = 0;
     std::vector<int> guests;
+    uint32_t wamFlags = 0;  // the hero's HeroWAMUser +0xec WAMUserStateFlags (the react context's damager state)
 };
 
 // The guests' side of the hero's synced attacks (HostEnemies, enemy.h).
 struct MeleeGuests {
     virtual ~MeleeGuests() = default;
-    // The hero's move started with this target ped and its packet (0x10b87a0's 0x69bdc0).
-    virtual void moveStart(int ped, const msm2::melee::DamagePacket& packet) = 0;
+    // The hero's move started with this target ped and its packet (0x10b87a0's 0x69bdc0); move: the packet's move
+    // (its kCdMove handle's 0xfbe2c0 image, the react graph's selectors read it).
+    virtual void moveStart(int ped, const msm2::melee::DamagePacket& packet, const uint8_t* move) = 0;
     // The anchor of the ped's synced reaction (the bot's "sync" joint in the world): the one its join set, or, before
     // the join, the one a join with the guest class at guest instance time t would set from the bot's matrix now. False
     // when the ped is no bot.

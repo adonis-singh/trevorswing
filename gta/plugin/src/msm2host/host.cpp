@@ -122,7 +122,8 @@ void Host::init(const std::string& volumesPath, const std::string& ledgePathsPat
     trav_ = makePorted(tuningPath, ledgePathsPath, *swingAnim_);
     trav_->webs().assets(web_->look(), world_);
     anim_.load(*swingAnim_);
-    enemies_ = std::make_unique<HostEnemies>(animGraphDir, msm2Dir);
+    enemies_ = std::make_unique<HostEnemies>(animGraphDir, msm2Dir,
+                                             tuningPath.substr(0, tuningPath.find_last_of("/\\") + 1) + "react_hunter.twam");
     trav_->setGuests(enemies_.get());
 }
 

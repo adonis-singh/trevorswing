@@ -75,19 +75,6 @@ constexpr float kFocusBar0 = 10.38f;
 constexpr uint32_t kPedTargetTypes = 0x840002;
 constexpr float kPedBoundsStanding = 0.88f, kPedBoundsDown = 0.22f;  // bounds centre above the feet
 
-uint32_t pedFlags(const WorldPed& p) {
-    uint32_t f = 0x40000 | 0x200000;
-    if (p.inAir) {
-        f |= 0x800;
-        if (p.heightAbove <= 1.0f) f |= 0x1000;
-        if (p.ragdoll) f |= 0x80;
-    } else {
-        f |= 0x3000;
-        if (p.ragdoll) f |= 0x40 | 4;
-    }
-    return f;
-}
-
 // HeroMeleeRangeData at an image offset: the fields 0x1f47470 copies (+0x08..+0x20).
 wt::Range rangeAt(const std::vector<uint8_t>& c, size_t off) {
     wt::Range r{};
@@ -102,6 +89,19 @@ wt::Range rangeAt(const std::vector<uint8_t>& c, size_t off) {
 }
 
 }  // namespace
+
+uint32_t PedTargetFlags(const WorldPed& p) {
+    uint32_t f = 0x40000 | 0x200000;
+    if (p.inAir) {
+        f |= 0x800;
+        if (p.heightAbove <= 1.0f) f |= 0x1000;
+        if (p.ragdoll) f |= 0x80;
+    } else {
+        f |= 0x3000;
+        if (p.ragdoll) f |= 0x40 | 4;
+    }
+    return f;
+}
 
 // An actor: its first qword is its transform (MSM2's [actor]); the handle words at +8 / +0xc as MSM2 keeps them.
 struct HostWam::Actor {
@@ -1051,7 +1051,7 @@ void HostWam::frame(double inputNow, double now, float dt, std::vector<WorldPed>
         a->transform.m = p.m;
         a->transform.scale = {1.0f, 1.0f, 1.0f};
         a->xf = &a->transform;
-        const uint32_t f = pedFlags(p);
+        const uint32_t f = PedTargetFlags(p);
         Put<uint32_t>(a->wamTarget, 0x108, f);
         Put<float>(a->mover, 0x6dc, p.groundTime);
         Put<float>(a->mover, 0x6e0, p.heightAbove);
