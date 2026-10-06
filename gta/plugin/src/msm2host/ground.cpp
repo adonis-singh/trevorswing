@@ -508,7 +508,7 @@ struct HostGround::Impl::DriverEnv final : st::IdleDriverEnv {
             case 0x3e0: return m.h->webZip(2);
             case 0x6b0: return m.h->perch();
             case 0x2a8: return m.h->groundJump(3, 0x22, 0.2f);
-            case 0xc8: return m.h->roll(0.2f);
+            case 0xc8: return m.h->roll(0.2f, 0);
             case 0x6b8: return m.h->beamMove(0);
             case 0x640: return m.h->wallEngage();
             case 0x298: return req.aimIdle(0x1622dd14, false);
@@ -792,7 +792,7 @@ struct HostGround::Impl::LandTransitions final : st::AnimTransitionEnv {
     bool Parry(bool) override { return false; }
     bool Tm1c0() override { return false; }
     bool Tm688() override { return false; }
-    bool Roll(float window, uint32_t) override { return m.h->roll(window); }
+    bool Roll(float window, uint32_t flags) override { return m.h->roll(window, flags); }
     bool Melee() override { return false; }
     bool Tm1f8() override { return false; }
     bool Tm170(float) override { return false; }
@@ -1319,10 +1319,7 @@ struct HostGround::Impl::DodgeRollAir final : st::AirTransitionEnv {
     bool Swim() override { return false; }
     bool Tm1c0() override { return false; }
     bool Parry(bool) override { return false; }
-    bool Roll(float window, uint32_t flags) override {
-        if (flags) unhosted("roll: TM +0xc8 with flags");
-        return m.h->roll(window);
-    }
+    bool Roll(float window, uint32_t flags) override { return m.h->roll(window, flags); }
     bool Melee() override { unhosted("roll: TM +0x168 after a combat hit"); }
     bool Tm1f8() override { return false; }
     bool Tm688() override { return false; }
@@ -1404,10 +1401,7 @@ struct HostGround::Impl::DodgeRollEnv final : st::RollDriverCalls {
     bool Tm660() override { return false; }  // 0x1138830: no TM +0x660 component on the host
     bool TmVf15() override { unhosted("roll: TM vf+0x78"); }
     bool Parry() override { return false; }
-    bool Roll(uint32_t flags) override {
-        if (flags) unhosted("roll: TM +0xc8 with flags (a drop edge)");
-        return m.h->roll(0.2f);
-    }
+    bool Roll(uint32_t flags) override { return m.h->roll(0.2f, flags); }
     float TimeInState() override { return float(m.f->now - m.drvEnter); }
     bool JumpPressed(float window) override { return m.f->input->pressed(0xd69724b0, window); }
     bool Jump(const Vec3& dir) override { return m.h->dodgeJump(0.2f, &dir, 1, nullptr); }
@@ -1587,7 +1581,7 @@ struct HostGround::Impl::RunExits final : RunHost {
     bool perch() override { return m.h->perch(); }
     bool beamMove() override { return m.h->beamMove(1); }
     bool freeRun() override { return m.h->freeRun(); }
-    bool roll(float t) override { return m.h->roll(t); }
+    bool roll(float t) override { return m.h->roll(t, 0); }
     void animAdvance() override { m.h->animAdvance(); }
 };
 

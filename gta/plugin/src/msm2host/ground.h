@@ -95,8 +95,9 @@ public:
     virtual void dodgeContinue() = 0;
     // 0xf0cb30 on the hero's DropoffHunter (JumpDodgeLand's motion).
     virtual void dropoffDirection(const Vec3& v) = 0;
-    // TM +0xc8 0x11048d0(t, 0, 0): the dodge roll. A HeroStateRoll request comes back through HostGround::request.
-    virtual bool roll(float t) = 0;
+    // TM +0xc8 0x11048d0(t, 0, flags): the dodge roll. A HeroStateRoll request comes back through HostGround::request.
+    // flags: 0, or 0x40 from HeroStateRoll at a drop edge (the next roll's request +0x2d bit 0).
+    virtual bool roll(float t, uint32_t flags) = 0;
     // TM +0xe0 TransitionJump(window, dir, 0, flags, data, null, -1.0, -1): HeroStateRoll's jump (and its air exit).
     virtual bool dodgeJump(float window, const Vec3* dir, uint32_t flags, const msm2::state::SwingJumpData* data) = 0;
     // HeroDodgeManager [cache+0x168]: Start 0x1088d40(mgr, type, 0, &dir, 1), the counter record 0x1087740 +0x88 bit 3,

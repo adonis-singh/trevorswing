@@ -5048,8 +5048,8 @@ private:
         void dropoffDirection(const Vec3& v) override { o->dropoff_.requestDirection(v); }
         // TM +0xc8 TransitionRoll: on the ground the dodge type is 0x20 (contact): TM +0xd8's HeroStateDodgeToWall
         // (dodgeWallReq_), else the ground roll HeroStateRoll (requested on the ground states).
-        bool roll(float t) override {
-            const HostDodge::RollResult r = o->dodge_.roll(o->dodgeFrameIn(false, false), t, nullptr, 0, o->rollHost_);
+        bool roll(float t, uint32_t flags) override {
+            const HostDodge::RollResult r = o->dodge_.roll(o->dodgeFrameIn(false, false), t, nullptr, flags, o->rollHost_);
             if (r.dodge) throw std::logic_error("ground: an air dodge from a ground state");
             if (r.roll) o->ground_->request(*r.roll);
             return r.wall || r.roll;
