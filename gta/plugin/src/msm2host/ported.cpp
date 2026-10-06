@@ -3983,6 +3983,16 @@ private:
             o->dodgeReq_ = r.dodge;
             return o->dodgeReq_ && next(KickNext::Dodge);
         }
+        // On the ground the dodge type is 0x20 (contact): TM +0xd8's HeroStateDodgeToWall (dodgeWallReq_) or the
+        // ground roll HeroStateRoll, entered after the melee state's OnExit.
+        bool groundRoll(float window, uint32_t flags) override {
+            const HostDodge::RollResult r = o->dodge_.roll(o->dodgeFrameIn(false, false), window, nullptr, flags, o->rollHost_);
+            if (r.dodge) throw std::logic_error("melee ground window: an air dodge from TM +0xc8");
+            if (r.wall) return next(KickNext::DodgeToWall);
+            if (!r.roll) return false;
+            o->ground_->request(*r.roll);
+            return next(KickNext::Ground);
+        }
         HostWam& wam() override { return *o->wam_; }
         bool airWebZip(uint32_t f04) override {
             switch (o->webZip(0x20, f04)) {

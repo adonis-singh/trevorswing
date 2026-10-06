@@ -79,7 +79,7 @@ struct GroundEnv final : st::AnimTransitionEnv {
     bool Parry(bool) override { return false; }
     bool Tm1c0() override { return false; }
     bool Tm688() override { return false; }
-    bool Roll(float, uint32_t) override { unreachable("TM +0xc8 after a combat hit"); }
+    bool Roll(float window, uint32_t flags) override { return h.groundRoll(window, flags); }
     bool Melee() override { return h.melee(c.q); }
     bool Tm1f8() override { return false; }
     bool Tm170(float) override { return false; }

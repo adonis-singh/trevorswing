@@ -59,8 +59,10 @@ public:
     virtual bool groundPerch() = 0;                                    // TM +0x6d0(0)
     virtual bool aimIdle(uint32_t anim) = 0;                           // TM +0x298(anim, 0)
     virtual bool airMelee() = 0;                                       // TM +0x170(0.2) 0x1108b50
-    // TM +0xc8 0x11048d0(window, 0, flags) from a melee air window (the dodge button after a combat hit).
+    // TM +0xc8 0x11048d0(window, 0, flags) from a melee window after a combat hit (the dodge button): in the air an air
+    // dodge, on the ground the roll or the dodge to a wall.
     virtual bool airRoll(float window, uint32_t flags) = 0;
+    virtual bool groundRoll(float window, uint32_t flags) = 0;
     // TM +0x168 0x1108c30 on the combat query's buffer (the windows' 0xfc7740 hit).
     virtual bool melee(const msm2::state::WamAttack& q) = 0;
     virtual HostWam& wam() = 0;                                        // the hero's WAM components
