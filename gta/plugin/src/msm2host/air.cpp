@@ -1660,7 +1660,7 @@ std::unique_ptr<AirTuning> loadAirTuning(const std::string& path) {
     take(t->mover, sizeof t->mover);
     if (o != b.size()) throw std::runtime_error("trailing bytes in air tuning file " + path);
     loadAirDive(path.substr(0, path.rfind('.')) + ".tad", t->airDive);
-    loadHitReactKind(path.substr(0, path.rfind('/')) + "/airhitreact.tsahr", t->hitReact);
+    loadHitReactKind(path.substr(0, path.find_last_of("/\\") + 1) + "airhitreact.tsahr", t->hitReact);
     return t;
 }
 
