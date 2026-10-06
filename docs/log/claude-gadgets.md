@@ -51,3 +51,17 @@ abilities as MSM2 runs them, against GTA peds.
   PropCarryableBody of a null actor (the port throws there).
 - The target comes from the HeroRangedTargetCollider [cache+0x128] (0x10481a0: types 2 then 1, its 25 slots +0xba88)
   over the HeroRangedTargetProcessor [cache+0x138] (0x10040 bytes, update 0x10e5eb0 / 0x10e3bd0): not ported.
+
+## 10-06 19:00-20:40 HeroStateWebLineFire's processor
+
+- Port: port/state/web_line_fire.cpp, msm2/state_web_line_fire.h: vf10 0x1286630, OnEnter 0x1286710, OnExit
+  0x1286c20, the TargetAction / YankReaction messages (vf15 0x1286e00), the update 0x12897d0 with vf21 (fire clip,
+  rate), vf22 (target position / heading), vf23 (the vertical plan), vf24 (the motion), vf25 (facing), 0x1288610
+  (motion record), 0x1288cd0 (blocked target / sweep stop), 0x1289d40, 0x1289350 (line events: the hero's and the
+  target's messages and the target's reaction packet, kind 0xf strike / 0x20 pull), 0x1288f40 (attach clip),
+  0x12888b0 (the two side sweeps), 0x1289270, 0x1288350 (the WebLineEventManager on the target), 0x1287ff0 (pull
+  clip), 0x1289db0 (yank location). Every MSM2 call is a WebLineFireEngine virtual.
+- state_web_line_fire_oracle (originals through the real vtable 0x544e648, ~110 logging stubs): 3,000,000 cases,
+  12,000,000 checks, 0 mismatches; with equal-value boundary sampling 300,000 cases 0 mismatches; mutants 6/6
+  caught (data/scratch/claude-gadgets/mut_wlf.sh). Oracle lesson: 0x1032d80 writes a Vec3 (the decompile's 48-byte
+  local overlapped the xmm7 save slot: the stub's 0x30-byte write clobbered the caller's dt).
