@@ -88,14 +88,15 @@ static_assert(sizeof(HeroWAMUser) == 0x190 && offsetof(HeroWAMUser, volume) == 0
               offsetof(HeroWAMUser, f16c) == 0x16c && offsetof(HeroWAMUser, markers) == 0x170 &&
               offsetof(HeroWAMUser, markerCount) == 0x188);
 
-// WAM::WAMComboTagTracker ([hero cache +0x200], ClassInfo 0xb216920): tag bits +0x48 (128), blocked +0x58.
+// WAM::WAMComboTagTracker ([hero cache +0x200], ClassInfo 0xb216920, 0x130 bytes): tag bits +0x48 (128), blocked +0x58,
+// per-tag times +0x60 (26 of them: the tags in use are below 26).
 struct ComboTagTracker {
   uint8_t pad0[0x48];
   uint64_t tags[2];        // +0x48
   uint64_t blocked;        // +0x58 (the add tests +0x58 + 8 * (tag >> 6))
-  double times[128];       // +0x60 per tag (the add zeroes +0x60 + 8 * tag, tag a signed index)
+  double times[26];        // +0x60 per tag (the add zeroes +0x60 + 8 * tag, tag a signed index)
 };
-static_assert(offsetof(ComboTagTracker, tags) == 0x48 && offsetof(ComboTagTracker, times) == 0x60);
+static_assert(sizeof(ComboTagTracker) == 0x130 && offsetof(ComboTagTracker, times) == 0x60);
 
 // Hero::HeroSpiderAssaultManager ([hero cache +0x188]): the focus bars.
 struct SpiderAssault {
@@ -169,8 +170,8 @@ class WamUserHost {
   virtual bool SuitPowerBit() = 0;
   virtual bool CharacterCheck10688b0() = 0;
 
-  // Hero state queries [cache+0x60] vf 0x70(id) (0xfba430 asks 0x38 and 3).
-  virtual bool HeroState(uint32_t id) = 0;
+  // HeroAbilityLock [cache+0x60] vf14 0x33cf2b0(index) (port/include/msm2/ability_lock.h); 0xfba430 asks 0x38 and 3.
+  virtual bool AbilityLocked(uint32_t index) = 0;
   // Targets by handle (0x28a8970): the actor exists; its WAMFinisherStateTracker (0xb216a40) finisher level 0xfc4500
   // (false without a tracker) and its finisher lock 0xfc4cc0 (false without a tracker); its WAMTarget (0xb2173d0)
   // marker height 0xfdd7f0 (2.0 without one).
@@ -196,7 +197,8 @@ class WamUserHost {
   // Combo depth decay: CombatCameraManager (0xb21eef0) 0x103a550(cam, 0); global f32 0x9f97430.
   virtual bool CombatCameraHold() = 0;
   virtual float ComboDecayScale() = 0;
-  // Lock query gate: [cache+0x128] present and 0x1049190([cache+0x128], 3 / 10); TM [cache+0xb8] +0xb60.
+  // Lock query gate: [cache+0x128] present and 0x1049190([cache+0x128], 3 / 10); HeroTransitionManager [cache+0xb8]
+  // +0xb60 (frame count against +0x168).
   virtual bool HasLockGate() = 0;
   virtual bool LockGate(int id) = 0;
   virtual uint32_t TmFrame() = 0;
@@ -231,6 +233,9 @@ constexpr uint64_t kSkillPassiveGroundStrike = 0x82979c700157cb1dull;  // config
 constexpr uint64_t kSkillAirSwap = 0x9b5a4c9f946c2103ull;              // configs/equipment/skill_air_swap.config
 constexpr uint64_t kSkillWallThrash = 0x92f41e5962511c54ull;           // configs/equipment/skill_wall_thrash.config
 constexpr uint64_t kSkillSwingKickCombo = 0x910776d718787a92ull;       // configs/equipment/skill_swing_kick_combo.config
+// The peter_tower save (test set swing_kick) owns all four: its inventory (slot1-autosave.save section 0x65f6fa6e,
+// PerkItemPrius entries) lists each ItemConfigHash with ItemCount 1, so HasItem answers true for them.
+constexpr uint64_t kPeterTowerSkills[] = {kSkillPassiveGroundStrike, kSkillAirSwap, kSkillWallThrash, kSkillSwingKickCombo};
 
 // ---- HeroWAMUser state flags --------------------------------------------------------------------------------------
 // 0xfb8c80 (also 0xfb8ca0 by actor): flags = (flags | bits) & ~kNone, kNone when that is 0.
@@ -273,7 +278,7 @@ bool InCombo(const HeroWAMUser& u, WamUserHost& h);
 int ComboCap(WamUserHost& h);
 // 0xfb8c40 (mode 0 only): count = min(count + 1, cap).
 void AddCombo(HeroWAMUser& u, WamUserHost& h);
-// 0xfba430: neither hero state 0x38 nor 3 (the picker update and the lock update test it).
+// 0xfba430: neither ability lock 0x38 nor 3 held (the picker update 0xfcb280 and the lock update test it).
 bool FreeToFight(const HeroWAMUser& u, WamUserHost& h);
 // 0xfba4f0 (MeleeManager 0x10b87a0 on a move start): the move's targets, their finisher messages, the combo depth
 // (+0x138 kept and decremented while the same fight goes on, else reset; 1 with ChainFinisherPerk) and the finisher

@@ -188,7 +188,7 @@ void AddCombo(HeroWAMUser& u, WamUserHost& h) {
   u.comboCount = int64_t(int32_t(c)) < int64_t(uint64_t(cap)) ? c : cap;
 }
 
-bool FreeToFight(const HeroWAMUser&, WamUserHost& h) { return !h.HeroState(0x38) && !h.HeroState(3); }
+bool FreeToFight(const HeroWAMUser&, WamUserHost& h) { return !h.AbilityLocked(0x38) && !h.AbilityLocked(3); }
 
 void MoveStarted(HeroWAMUser& u, const MoveStart& m, WamUserHost& h) {
   u.f16c |= 0xc;

@@ -70,7 +70,7 @@ alignas(16) uint8_t g_trk[0x780];
 alignas(16) uint8_t g_hh[0x60];
 alignas(16) uint8_t g_c148[0x50];
 alignas(16) uint8_t g_assault[0x120];
-alignas(16) uint8_t g_tags[0x460], g_tagsP[0x460];
+alignas(16) uint8_t g_tags[0x130], g_tagsP[0x130];
 alignas(16) uint8_t g_cm[0x60], g_cmObj[0x5a0], g_cfg[0x80];
 alignas(16) uint8_t g_macro[0x80];
 alignas(16) uint8_t g_c50[0x100];
@@ -160,13 +160,13 @@ void RandomUser(Rng& r) {
   put<float>(g_user, 0x120, r.f(2.0f, {0.0f, 0.016f}));
   put<uint32_t>(g_user, 0x130, r.chance(50) ? 0 : uint32_t(r.next() % 4));
   put<uint32_t>(g_user, 0x138, r.chance(50) ? 0 : uint32_t(r.next() % 4));
-  put<uint32_t>(g_user, 0x12c, r.chance(20) ? 0x15 : uint32_t(r.next() % 130) - 2);
+  put<uint32_t>(g_user, 0x12c, r.chance(20) ? 0x15 : uint32_t(r.next() % 28) - 2);
   put<Vec3>(g_user, 0xe0, r.chance(80) ? Vec3{r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)}
                                        : Vec3{r.f(2), r.f(2), r.f(2)});
 }
 
 void RandomTracker(Rng& r, uint8_t* t) {
-  for (size_t i = 0; i < 0x460; i++) t[i] = uint8_t(r.next());
+  for (size_t i = 0; i < 0x130; i++) t[i] = uint8_t(r.next());
   if (r.chance(50)) put<uint64_t>(t, 0x58, 0);
   if (r.chance(30)) put<uint64_t>(t, 0x58, r.next() & r.next() & r.next());
 }
@@ -297,7 +297,7 @@ int main(int argc, char** argv) {
       const bool hasTags = r.chance(80), hasCfg = r.chance(80);
       put<void*>(g_cache, 0x200, hasTags ? (void*)g_tags : nullptr);
       put<void*>(g_cache, 0x80, hasCfg ? (void*)g_cm : nullptr);
-      put<uint32_t>(g_cfg, 0x74, r.chance(20) ? 0x15 : uint32_t(r.next() % 130) - 2);
+      put<uint32_t>(g_cfg, 0x74, r.chance(20) ? 0x15 : uint32_t(r.next() % 28) - 2);
       put<uint64_t>(g_cfg, 0x3c, r.next());
       sync();
       oCfg(g_user);
@@ -390,7 +390,7 @@ int main(int argc, char** argv) {
       RandomTracker(r, g_tags);
       std::memcpy(g_tagsP, g_tags, sizeof g_tags);
       for (int j = 0; j < 4; j++) {
-        const uint32_t tag = r.chance(10) ? uint32_t(int32_t(r.next() % 13) - 12) : uint32_t(r.next() % 128);
+        const uint32_t tag = r.chance(10) ? uint32_t(int32_t(r.next() % 13) - 12) : uint32_t(r.next() % 26);
         if (r.chance(60)) {
           oAddTag(g_tags, tag);
           AddTag(pt, tag);

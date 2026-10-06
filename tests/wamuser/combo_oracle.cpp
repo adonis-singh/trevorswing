@@ -5,7 +5,7 @@
 // hook). Stubbed: handle lookups 0x28a8970 / 0xfbe2c0, component lookups 0x29bea20 / 0x29bd860, WAMFinisherStateTracker
 // 0xfc4500 / 0xfc4cc0, WAMTarget 0xfdd7f0, messages 0x2a3f080 / 0x2a3eea0, 0xf10c30, 0x338b410, 0xa96b90, 0x10f1ed0,
 // 0x17f7f60 / 0x17f98f0, 0x103a550, 0x28a5370, the hero state vf 0x70, 0x1049190, the lock query 0xfc7740, effects
-// 0xdf59d0 / 0xdf7820. Real: 0x29ba730, 0xfb9c30, 0xfb9cf0 (0x106d3f0 stubbed), 0xfc5590, 0xfba480.
+// 0xdf59d0 / 0xdf7820, 0x29ba730 (as the original computes it). Real: 0xfb9c30, 0xfb9cf0 (0x106d3f0 stubbed), 0xfc5590, 0xfba480.
 // Usage: wamuser_combo_oracle <recordings dir> <test set file> [cases]
 #include <cmath>
 #include <cstdio>
@@ -97,6 +97,8 @@ struct Pending {
 std::vector<Pending> g_pending;
 int g_nmsg;
 int g_err;
+int g_errLine;
+#define ERR (g_err++, g_errLine = __LINE__)
 uint32_t g_fxNext;  // effect ids handed out by both sides, from 0x9000 per run
 
 void Log(uint64_t tag, uint64_t a = 0, uint64_t b = 0) {
@@ -117,7 +119,7 @@ MSABI void* s_find(uint8_t* table, const void* cls) {
     if (c == 0xb6b01e0) return W.chainPerk ? g_perk : nullptr;
     if (c == 0xb6b11e0) return W.extraPerk ? g_perk : nullptr;
     if (c == 0xb21eef0) return W.hasCam ? g_cam : nullptr;
-    g_err++;
+    ERR;
     return nullptr;
   }
   for (int i = 0; i < kTargets; i++)
@@ -125,81 +127,81 @@ MSABI void* s_find(uint8_t* table, const void* cls) {
       if (c == 0xb216a40) return W.hasTracker[i] ? g_tracker[i] : nullptr;
       if (c == 0xb2173d0) return W.hasWT[i] ? g_wamTarget[i] : nullptr;
     }
-  g_err++;
+  ERR;
   return nullptr;
 }
 MSABI uint32_t s_level(uint8_t* t) {
   for (int i = 0; i < kTargets; i++)
     if (t == g_tracker[i]) return W.level[i];
-  g_err++;
+  ERR;
   return 0;
 }
 MSABI uint8_t s_locked(uint8_t* t) {
   for (int i = 0; i < kTargets; i++)
     if (t == g_tracker[i]) return W.locked[i];
-  g_err++;
+  ERR;
   return 0;
 }
 MSABI float s_height(uint8_t* t) {
   for (int i = 0; i < kTargets; i++)
     if (t == g_wamTarget[i]) return W.height[i];
-  g_err++;
+  ERR;
   return 0;
 }
 MSABI void* s_msgTo(void*, uint32_t hash, uint32_t from, const uint32_t* to) {
-  if (hash != 0xa8b23d43 || from != kHero || !to) g_err++;
+  if (hash != 0xa8b23d43 || from != kHero || !to) ERR;
   g_pending.push_back({1, g_nmsg, to ? *to : 0});
   std::memset(g_msgs[g_nmsg], 0, 0x200);
   return g_msgs[g_nmsg++];
 }
 MSABI void* s_msgSelf(void*, uint32_t hash, uint32_t from, const void* to) {
-  if (from != kHero || to) g_err++;
+  if (from != kHero || to) ERR;
   g_pending.push_back({hash == 0x259ccc86 ? 2 : 3, g_nmsg, hash});
   std::memset(g_msgs[g_nmsg], 0, 0x200);
   return g_msgs[g_nmsg++];
 }
 MSABI void s_firstHook(void* p) {
-  if (p != g_cam) g_err++;
+  if (p != g_cam) ERR;
   g_pending.push_back({4, 0, 0});
 }
 MSABI void s_actorEvent(void* a, uint32_t id, uint32_t z) {
-  if (a != g_hero || z) g_err++;
+  if (a != g_hero || z) ERR;
   g_pending.push_back({5, 0, id});
 }
 MSABI void s_effect(void* a, uint32_t n) {
-  if (a != g_hero) g_err++;
+  if (a != g_hero) ERR;
   g_pending.push_back({6, 0, n});
 }
 MSABI void s_spend(void* s, float amount, uint32_t reason, const char*) {
-  if (s != g_assault || reason != 10) g_err++;
+  if (s != g_assault || reason != 10) ERR;
   g_pending.push_back({7, 0, __builtin_bit_cast(uint32_t, amount)});
 }
 MSABI void s_hudOn(void*, void* a, uint32_t id, float v) {
-  if (a != g_hero || id != 0x2f || __builtin_bit_cast(uint32_t, v) != 0) g_err++;
+  if (a != g_hero || id != 0x2f || __builtin_bit_cast(uint32_t, v) != 0) ERR;
   g_pending.push_back({8, 0, 1});
 }
 MSABI void s_hudOff(void*, void* a, uint32_t id) {
-  if (a != g_hero || id != 0x2f) g_err++;
+  if (a != g_hero || id != 0x2f) ERR;
   g_pending.push_back({8, 0, 0});
 }
 MSABI uint8_t s_camHold(void* c, uint32_t z) {
-  if (c != g_cam || z) g_err++;
+  if (c != g_cam || z) ERR;
   return W.camHold;
 }
 MSABI float s_actorDt(void* a) {
-  if (a != g_hero) g_err++;
+  if (a != g_hero) ERR;
   return W.dt;
 }
 MSABI uint8_t s_state(void* o, uint32_t id) {
-  if (o != g_stateObj) g_err++;
-  return id == 0x38 ? W.state38 : id == 3 ? W.state3 : (g_err++, 0);
+  if (o != g_stateObj) ERR;
+  return id == 0x38 ? W.state38 : id == 3 ? W.state3 : (ERR, 0);
 }
 MSABI uint8_t s_gate(void* o, uint32_t id) {
-  if (o != g_gate) g_err++;
-  return id == 3 ? W.gate3 : id == 10 ? W.gate10 : (g_err++, 0);
+  if (o != g_gate) ERR;
+  return id == 3 ? W.gate3 : id == 10 ? W.gate10 : (ERR, 0);
 }
 MSABI uint8_t s_query(void* p, uint8_t* q, uint32_t a, uint32_t b, uint64_t c, uint32_t flags, uint64_t d) {
-  if (p != g_picker || a || b || c || d || flags != 0x2c4) g_err++;
+  if (p != g_picker || a || b || c || d || flags != 0x2c4) ERR;
   put<uint32_t>(q, 0, W.lockMove ? W.lockMoveHandle : 0);
   put<uint32_t>(q, 0xc, W.lock.targets[0]);
   put<uint32_t>(q, 0x10, W.lock.targets[1]);
@@ -216,16 +218,22 @@ MSABI uint32_t* s_spawn(uint32_t* out, void* actor, uint32_t kind, const Vec3* v
   int t = -1;
   for (int i = 0; i < kTargets; i++)
     if (actor == g_tact[i]) t = i;
-  if (kind != 0xc || v->x != 0.0f || v->z != 0.0f) g_err++;
+  if (kind != 0xc || v->x != 0.0f || v->z != 0.0f) ERR;
   g_pending.push_back({9, int(t), __builtin_bit_cast(uint32_t, v->y)});
   *out = g_fxNext++;
   return out;
 }
 MSABI void s_stop(uint32_t fx, uint32_t z) {
-  if (z) g_err++;
+  if (z) ERR;
   g_pending.push_back({11, 0, fx});
 }
 MSABI void* s_storage(void*) { return nullptr; }
+// 0x29ba730 (the shared oracle stubs it to 0): the component's actor handle from [comp+0x10] +8 / +0xc.
+MSABI uint32_t* s_actorHandle(const uint8_t* comp, uint32_t* out) {
+  const uint8_t* actor = get<const uint8_t*>(comp, 0x10);
+  *out = uint32_t(get<uint16_t>(actor, 8) & 0x7ff) << 20 | (get<uint32_t>(actor, 0xc) & 0xfffff);
+  return out;
+}
 
 // Flushes the original's pending log after the call (message payloads are written after the stub returns).
 void Flush() {
@@ -246,7 +254,7 @@ struct Host : wamtest::TrapHost {
   int FinisherStorageBase() override { return 1; }
   bool HasExtraFinisherStoragePerk() override { return W.extraPerk; }
   SpiderAssault& Assault() override { return *reinterpret_cast<SpiderAssault*>(g_assault); }
-  bool HeroState(uint32_t id) override { return id == 0x38 ? W.state38 : W.state3; }
+  bool AbilityLocked(uint32_t id) override { return id == 0x38 ? W.state38 : W.state3; }
   bool TargetExists(uint32_t t) override {
     const int i = TargetIndex(t);
     return i >= 0 && W.exists[i];
@@ -318,7 +326,7 @@ void RandomWorld(Rng& r) {
   W.dt = r.chance(80) ? r.uni(0, 0.05f) : r.f(1.0f);
   W.scale = r.chance(70) ? 1.0f : r.f(2.0f);
   W.lockOk = r.chance(70), W.lockMove = r.chance(60);
-  W.lock.count = r.chance(85) ? int32_t(r.next() % 4) : int32_t(r.next());
+  W.lock.count = int32_t(r.next() % 4);  // counts are >= 0 (a negative one walks the original off its list)
   W.lock.targets[0] = RandomHandle(r), W.lock.targets[1] = RandomHandle(r);
   W.lock.handle = uint32_t(r.next());
   W.lock.special = r.chance(50);
@@ -376,6 +384,7 @@ int main(int argc, char** argv) {
   e.patch_jump(0xdf59d0, (const void*)&s_spawn);
   e.patch_jump(0xdf7820, (const void*)&s_stop);
   e.patch_jump(0x106d3f0, (const void*)&s_storage);
+  e.patch_jump(0x29ba730, (const void*)&s_actorHandle);
   g_stateVt[14] = (void*)&s_state;
   put<void*>(g_stateObj, 0, g_stateVt);
   put<uint16_t>(g_hero, 8, 0x123);
@@ -428,7 +437,7 @@ int main(int argc, char** argv) {
     // The started move: +0x60 targets, +0x68 count, +0xd0 flags, +0xac, the finisher byte by +0x1b8 bit 2.
     MoveStart m{};
     m.targets[0] = RandomHandle(r), m.targets[1] = RandomHandle(r);
-    m.targetCount = r.chance(90) ? int32_t(r.next() % 4) : int32_t(r.next());
+    m.targetCount = int32_t(r.next() % 4);
     m.flags = r.next() & r.next();
     if (r.chance(30)) m.flags |= 1ull << 18;
     m.fac = r.chance(50) ? 6 : int32_t(r.next() % 8);
@@ -461,6 +470,7 @@ int main(int argc, char** argv) {
       run("0xfbbe70", i, [&] { oLock(g_user, W.dt); }, [&] { LockUpdate(pu, host); });
     }
     k.eq_u32(FreeToFight(pu, host), oFree(g_user), "0xfba430", uint64_t(i));
+    if (g_err) std::fprintf(stderr, "case %d: stub check at line %d\n", i, g_errLine);
     k.eq_u32(uint32_t(g_err), 0, "stub argument checks", uint64_t(i));
     g_err = 0;
   }

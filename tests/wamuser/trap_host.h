@@ -30,7 +30,7 @@ struct TrapHost : msm2::wamuser::WamUserHost {
   int GameMode() override { __builtin_trap(); }
   bool SuitPowerBit() override { __builtin_trap(); }
   bool CharacterCheck10688b0() override { __builtin_trap(); }
-  bool HeroState(uint32_t) override { __builtin_trap(); }
+  bool AbilityLocked(uint32_t) override { __builtin_trap(); }
   bool TargetExists(uint32_t) override { __builtin_trap(); }
   bool TargetFinisherLevel(uint32_t, uint32_t*) override { __builtin_trap(); }
   bool TargetFinisherLocked(uint32_t) override { __builtin_trap(); }
