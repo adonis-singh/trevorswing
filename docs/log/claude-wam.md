@@ -8,14 +8,18 @@ follow-ups. RE notes: docs/re/wam.md.
 
 ## Handoff
 
-- Merged: nothing yet from this branch. Merged by a helper: the dying web line after hand-back (below).
-- On branch claude-wam: the WAM graph snapshot tool and the graph runtime with the no-target node handlers
-  (wam_graph_replay 0 mismatches on dev/wam-5). Helper branches in progress: claude-wam-targets (enemy reference +
-  HeroWAMTargetPicker), claude-wam-user (HeroWAMUser and the other user-side context inputs), claude-wam-oracle (exe
-  oracle of the node handlers), claude-wam-picker (WAMGraphAttackPicker: update, query, pick, moves), claude-wam-melee
-  (MeleeAir CheckTransitions 0x1244950 with vf26 / vf28, HTM +0x168 0x1108c30 complete).
-- Next: integrate the picker into the GTA host (TM +0x170, the windows' combat queries, MeleeAir's check, the swing
-  kick's move), the target side with GTA peds, the kick's target paths and the ped reaction, GTA sessions and videos.
+- Owner since 10-06 12:57: a new claude-wam session (the first died with the session; its helpers' worktrees
+  data/worktrees/claude-wam-* hold nothing more: claude-wam-kick's WIP equals what was in claude-wam, claude-wam-impact's
+  spec is now re/specs/abilities/anim_impact.spec).
+- On branch claude-wam (rebased on main b1a40c3dc): the WIP committed in groups (AnimImpactEventManager, WAMUser attack
+  tags, the swing kick OnEnter from its move, melee manager hit window / move end, HostWam and its wiring), plus the
+  ComboDepth Name default and the melee ground window's TM +0xc8.
+- Works in GTA (melee3-20261006-133138, gta5): X press in a jump = combo_air_1 (HeroStateMeleeAir from the WAM pick),
+  held = the swing kick from the MeleeAir check's query; taps = combo_air_1 -> 2 -> 3, landing, idle, hand-back.
+- Throws (named, not ported): targeting type 0 on the ground (0xfb0580 / 0xfb0020, with 0xfb7de0, 0xfb7f70 and the
+  filter flag 0x80 test): an air combo tap while the hero is below kInAir height; the kick into a target (TweakSync
+  mode 0: root locator, root joint, target object; HostSwingKick), the air attack into a target (MeleeAir enter
+  RateScale 0x1248fc0 and SyncedAnimManagerGame).
 
 ## 10-06 03:45-05:00 Recon and the graph runtime
 
@@ -52,3 +56,22 @@ follow-ups. RE notes: docs/re/wam.md.
   re-requests MeleeAir every frame because meleeWindup() is a hold time (MSM2's picker takes the X press only once,
   HeroButtonCache_Pressed window 0 in 0xfcb280). MSM2 lands MeleeAir through 0x1244950's window and vf26 0x1245de0
   (contact time >= 0). Both are replaced by the WAM port (picker, MeleeAir check).
+
+## 10-06 13:00-13:40 The WIP committed, HostWam in GTA
+
+- The previous session's 54 uncommitted files read and kept: they build (clang and mingw) and 45 tests pass
+  (swingkick_*, melee_*, wam_*, wamuser_*, wamtarget_*, kick_host, air_host, aim_host, anim_impact_replay ...).
+  Moved WAMTargetNearGround out of target_picker.cpp's anonymous namespace (was a second namespace block).
+- GTA melee1/2 (gta5): two fatal hand-backs, fixed:
+  - air combo second tap: `WAMComboDepthNode without its Name input, with a move`. MSM2 binds every def plug; the
+    combo depth nodes' Name plug is absent from the asset (4 of 5 nodes), so MSM2 reads the def's default plug value
+    (crc 0) and takes the move's depth when its +0xdc is 0. wam_graph_replay on dev/wam-combo-1 (air_combo pad, wam5
+    spec): 118 runs, 9171 checks, 0 mismatches with that; added to tests/wam/sessions.txt. wam_nodes_oracle skips the
+    unbound-Name-with-a-move case (the original reads address 0x14 there; MSM2 never has it unbound).
+  - the kick's ground window after a combat hit: TM +0xc8 (KickHost::groundRoll: HeroStateRoll or the dodge to a
+    wall, like the ground states' roll).
+- melee3-20261006-133138 (gta5, data/scratch/claude-wam/meleedemo.py, pads kick_ground.pad / combo_ground.pad at the
+  Maze Bank spot): kick_mazebank stand_jump -> combo_air_1 -> swingkick -> dodge_towall -> fall -> land -> idle;
+  punch_ped combo_air_1 -> combo_air_2 -> combo_air_3 -> land -> idle (the ped was behind Trevor: the jump follows the
+  camera, not the spawn heading); combo_mazebank combo_air_1 -> combo_air_2 then the type 0 ground targeting throw.
+
