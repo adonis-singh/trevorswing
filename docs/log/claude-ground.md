@@ -97,14 +97,27 @@ peter_motorpool are a sidewalk, a tower and a hunter base) and the harness has n
 - Not tested in GTA: an arrest (natives in place), script control taken while hosted (IS_PLAYER_CONTROL_ON is ours
   while hosted; cutscene and switch natives cover the free-roam cases).
 
-## Side-by-side (diagnostic)
+## Entry blend (anim.cpp)
 
-sbs1/sbs2-20261006 peter_ground_flat (Legion Square 210,-905 heading 150, start_ground at 330, rows 330-1290):
-state within 2 rows on all 960 rows (Idle/Run sequence as Peter); cam_dist / cam_yaw / cam_pitch within on all rows.
-sbs1 (before the macro timer): class differs from 374 (Move vs Move_Intro). Position drifts from 590 (the run start
-used the loop's speed). Feel: root step 58.8 deg at 330 (the entry: GTA turned the held ped toward Peter's opening pad
-rows before the scripted entry; an sbs artifact), camera 0.48 m vs 0.43 at the entry, a 4-row anim drop at 959
-(move_turn180), camera lag at 798.
+The first task after MSM2 mode starts blended in over 0 s: root steps of 26-90 deg in one frame at the entries after
+the wheel, the phone, a car and a respawn (modeswitch-20261006 first take). It now blends in over kBlend (0.25 s);
+second take (ms2): 27, 20, 17, 18 deg over 1-2 frames, then nothing; the hand-backs stay under 4 deg.
+
+## Bake
+
+Move_Intro_ToOutro (0x99e7ea4c, Move_Intro's AllowIdleTransition value) added to bake_classes.py CONFIGURED; the
+plugin had stopped with "class 99e7ea4c has no baked clip" at a stop once Run's start played (sbs2). Baked from the
+branch and installed 15:58 (data/scratch/claude-ground/bake.sh, install.sh, under data/locks/bake): class0 95.3 MB,
+class1 81.0, class2 53.7, class3 113.7 (the largest, under 128 MiB), class4 34.1.
+
+## Side-by-side (diagnostic, ~/Desktop/trevorswing-videos/ground on the Mac)
+
+peter_ground_flat (Legion Square 210,-905 heading 150, start_ground at 330, rows 330-1290), session
+data/scratch/claude-ground/sbs3 (61b51208b + the bake): state within 2 rows on all 960 rows; class equal to Peter's
+through 499 (sbs1, before the macro timer: from 374, Move vs Move_Intro); from 500 the stop's Idle class (open below);
+Lean 0 vs 0.5 from 398; position from 589 (the plaza is not Peter's street); cam_dist and cam_pitch within on all
+rows, cam_yaw except 1237-1290. Feel lint passes (sbs1 had camera lag at 798); feel checks: root step 50.8 deg at 926
+(the 180), camera 0.48 m vs MSM2's 0.43 at the entry; no dropped clip (sbs1: 4 rows at 959).
 
 ## Open
 
