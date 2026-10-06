@@ -144,3 +144,9 @@ back), the phone (hand-back), cutscenes/script control, death/arrest, menus. Get
 reactions/knockdowns. User quotes: "When I select a gun let me shoot from it normally, as gta. I have to be in my fists to
 be in msm mode." "opening phone would have to be a handback." "getting hit would be msm's, unless if I have a weapon
 equipped, then it's GTA." "only free roam, no missions."
+Death/damage (user agreed 2026-10-06): health and damage are GTA's (bullets, explosions, cars; police; GTA death and
+hospital respawn). While unarmed, reactions are MSM2's (hit reactions; big hits = MSM2 knockdown/launch and get-up; no GTA
+ragdoll in MSM2 mode). No fall damage in MSM2 mode. Health reaching zero hands to GTA for the ragdoll, Wasted and respawn.
+Armed: fully GTA incl. ragdolls. Work order: (1) MSM2 ground movement always on with fists + the fists/weapon switch +
+phone/vehicle/death hand-backs, (2) ground combat, (3) MSM2 hit reactions on Trevor and on GTA peds, (4) web shooters,
+gadgets, abilities.
