@@ -201,3 +201,9 @@ Ground items:
   restart by GTA at a different row (796, then 653 and 959). Mac: ground/peter_ground_flat_DIAGNOSTIC.*
 - Host tests on the rebased branch (6e0a8aee7): all 44 `_host` / groundexit tests pass (ground_host's three
   traversal-only scenarios, beam_host and scaledledge_host included).
+- Play-build settings (merged main 9ee173e9c, gta5 booted with TREVORSWING_PLAY=1 through gta.sh twice): no ini at
+  the first start (defaults); `settings control=traversal notices=0` wrote ~/Games/GTAV/TrevorSwing.ini with those
+  values; the second start replied control=traversal notices=0 (read at start). Error messages row: moving the hosted
+  ped to Sandy Shores (outside the streamed collision) logged the "Left the map collision" notice both times; on
+  screen with notices=1, not drawn with notices=0 (shots data/scratch/claude-ground/out/play). The test ini was
+  removed afterwards, so the next play.sh starts on the defaults.
