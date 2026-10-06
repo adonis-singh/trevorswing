@@ -332,7 +332,23 @@ hook sal_proc_sample 28da300
   callers 121bc90-121ed00
   pre  regs
   pre  stk    rsp+0x28 0x10
+  pre  inst   rcx 0x470
+  pre  blob   [rcx+0x20] bytes:w[rcx+0xe] 0x1000
   post out    @rdx 0x40
+# The clip node's command 0x291fea0 (from 0x28dddf0) inside the sample: rdx is the AnimClip record (0x28b6a50 layout:
+# +0xa8 resident frames, +0xb0 bulk frames, null while the clip's bulk part is not loaded; 0x28b8c60 samples the bulk
+# frames when +0xb0 is set, else the resident ones at the resident rate +0xc6 / +0xc8).
+hook sal_proc_clipcmd 291fea0
+  within sal_proc_sample
+  pre  regs
+  pre  rec    rdx 0xe0
+# Every AnimClip_Init: the first load (AnimClipManager vf21 0x28bfa10 -> 0x28b69b0, bulk r9 null when the load request
+# has one part), the bulk part's arrival (0x28bfe30 -> 0x28b69b0) and the in-place re-init without bulk (0x28b75c0).
+hook clip_init 28b6a50
+  pre  regs
+  pre  hdr    rdx 0x60
+  post regs
+  post rec    @rcx 0xe0
 hook sal_proc_pos 29ba760
   callers 121bc90-121ed00
   post pos    rax 0xc
