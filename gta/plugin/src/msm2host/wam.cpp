@@ -148,7 +148,12 @@ void HostWam::userAttack(msm2::animgraph::Graph& g, uint64_t target, const uint8
         const uint8_t* TargetTransform(uint64_t a) override {
             return reinterpret_cast<const uint8_t*>(reinterpret_cast<const Actor*>(a)->xf);
         }
-        bool TargetTag(uint64_t, uint32_t*) override { notHosted("a ped's 0xad6ec60 kind tag (0x3eef60)"); }
+        // 0x3eef60 on the ped's 0xad6ec60 component: the hunters' kind tag, 0x19fdf677 in every call of
+        // dev/enemyreact-12 (accept1.spec).
+        bool TargetTag(uint64_t, uint32_t* t) override {
+            *t = 0x19fdf677u;
+            return true;
+        }
         void SetTag(uint32_t key, uint32_t v) override { g.SetTag(key, v); }
         void SetFloat(uint32_t key, float v) override { g.SetVar(key, v); }
         bool Macro(uint32_t mask) override { return o.hero_.macro(mask); }
@@ -320,7 +325,9 @@ struct HostWam::Engine final : wam::WamPickerEngine {
     uint64_t TargetGraph(const uint8_t*) override { return 0; }  // 0xfddd50: a hunter's prius +0x14 is 0
     bool HasTargetRecords() override { return true; }            // [cache+0x210]: present at every query
     const float* TargetRecord190(uint32_t) override { notHosted("0xfbe9c0 ([cache+0x210] records)"); }
-    bool TargetReachable(uint32_t, uint64_t) override { notHosted("0x69a3d0"); }
+    // 0xfb8d00's packet to the target's HitReactGame 0x69a3d0: the hunters accepted it in every call of
+    // dev/enemyreact-12 (accept1.spec: 7 of 7, their reaction behavior's vf26).
+    bool TargetReachable(uint32_t, uint64_t) override { return true; }
     bool MoveTargetCallback(const wam::WamMove&, uint8_t*) override { notHosted("a move's target callback"); }
 
     // User side.
