@@ -352,3 +352,11 @@ one-storey houses.
 - Renders after: data/scratch/claude-wholemap-vol/render_sandy_shores_after.png (pink crown boxes on Sandy's trees, a
   billboard box south of the town, 187 volumes in the 500 m square) and render_paleto_after.png (crown boxes on the
   cedars along the main street, 797 volumes).
+- GTA check on the new world volumes (wm-towns-20261006-114954, main 4f221d866 + the Grapeseed and Harmony spots in
+  wholemap_check, gta5b, no fatal, no hang dump): Paleto wall test 2 swings from a tree_crown box (the swing anchors'
+  nearest world volume) onto a roof; Sandy hangars swings from a tree; Grapeseed swing test swing -> zip -> swing jump
+  (anchor on a tier box); Harmony swing test swing -> zip -> swing jump -> wall_crawl (anchor near a flag_point);
+  Sandy Shores' spot still has nothing to swing from (jump, land, run). Sandy and Grapeseed mount tests enter
+  sprint_mount from GTA's ground with no fatal. Contact sheet (contact_sheet.png there): Trevor wall running a Paleto
+  shop front, swinging from a Paleto tree onto a flat roof, jumping over a Grapeseed container yard, swinging from a
+  pole by the Harmony pet store.
