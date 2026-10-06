@@ -1,0 +1,15 @@
+# Peter (save peter_tower): the high_swings opening (perch, jump, first swing, swing jump), then
+# Y deploys the web wings, stick forward 1.50 s (dive), then full back 4 s (pull-up). claude-wings2.
+# frames buttons lt rt lx ly rx ry
+20 - 0 0 0 0 0 0
+60 - 0 0 0 0 32767 0
+10 - 0 0 0 0 0 0
+8 A 0 0 14000 32767 0 0
+30 - 0 0 14000 32767 0 0
+170 - 0 255 14000 32767 0 0
+8 A 0 255 14000 32767 0 0
+4 - 0 0 14000 32767 0 0
+12 - 0 0 0 0 0 0
+6 Y 0 0 0 0 0 0
+90 - 0 0 0 32767 0 0
+240 - 0 0 0 -32767 0 0
