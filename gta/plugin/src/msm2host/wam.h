@@ -172,6 +172,7 @@ private:
     std::unique_ptr<msm2::animimpact::Component> impact_;  // added by a move start's 0x10b6d60, removed by the next
     uint32_t impactHandle_ = 0, impactSerial_ = 0;
     std::vector<WamHit> hits_;
+    bool delivering_ = false;  // inside deliverDamage (0x10b7ff0): its packets are the peds' hits
     double now_ = 0, inputNow_ = 0;
     float dt_ = 0;
     std::vector<std::unique_ptr<Actor>> actors_;     // [0] the hero, then this frame's peds

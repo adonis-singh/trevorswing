@@ -742,8 +742,10 @@ struct HostWam::Melee final : ml::MeleeEnv {
     bool ManagerVf30() override { return false; }
     void HudAttack(uint32_t, uint32_t) override {}      // the HUD's attack notice (no HUD on the host)
     bool HasHitReact(uint64_t a) override { return reinterpret_cast<const HostWam::Actor*>(a)->ped != 0; }
+    // 0x69bdc0 to the target's HitReactGame. The move start's packet (0x10b87a0) starts a bot's synced reaction; a GTA
+    // ped reacts (World::hitPed) to the damage event's (0x10b7ff0), when the attack connects.
     void SendHit(uint64_t a, uint32_t, ml::DamagePacket& p) override {
-        o.hits_.push_back({reinterpret_cast<const HostWam::Actor*>(a)->ped, p});
+        if (o.delivering_) o.hits_.push_back({reinterpret_cast<const HostWam::Actor*>(a)->ped, p});
     }
     uint32_t CurrentAnim() override { return o.hero_.currentAnim(); }
     bool AnimAsset(uint32_t anim, uint32_t* id) override {
@@ -1020,7 +1022,11 @@ wam::WamMove* HostWam::move(uint32_t handle) { return wam::MoveOf(*sys_, handle)
 
 bool HostWam::start(uint32_t move, uint32_t flags) { return ml::StartMove(mgr_, move, flags, *melee_); }
 
-void HostWam::deliverDamage() { ml::DeliverDamage(mgr_, *melee_); }
+void HostWam::deliverDamage() {
+    delivering_ = true;
+    ml::DeliverDamage(mgr_, *melee_);
+    delivering_ = false;
+}
 
 void HostWam::endMove() { ml::EndMove(mgr_, *melee_); }
 
