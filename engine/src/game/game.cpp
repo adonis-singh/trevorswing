@@ -15,6 +15,7 @@
 #include "swing_anim_graph.h"
 #include "webropes.h"
 #include "msm2/suit_pose.h"
+#include "msm2/web_look.h"
 #include "tse/ambient.h"
 #include "tse/gta_image.h"
 #include "tse/gta_player.h"
@@ -123,6 +124,7 @@ struct Game::Impl {
           audioWorld(cache.heightmap),
           suitArchives(s.msm2Dir),
           look(s.suit ? *s.suit : defaultLook(suitArchives, s.hero)),
+          webLook(msm2::LoadWebLook(suitArchives)),
           aim(s.aim),
           hero(s.hero), animGraph(s.animGraph), msm2Dir(s.msm2Dir), tuning(s.tuning), initAnimRng(s.initAnimRng),
           cameraIdle(s.cameraIdle) {
@@ -181,6 +183,7 @@ struct Game::Impl {
         swingAnim = std::make_unique<mh::GraphSwingAnim>(s.animGraph, s.msm2Dir, hero);
         swingAnim->initAnimRng(s.initAnimRng);
         trav = mh::makePorted(s.tuning.c_str(), *swingAnim);
+        trav->webs().assets(webLook, world);  // as Host::init: the ropes' cones and kind-7 tracking query the World
         msm2::cloth::HeroGravityInit(clothGravity);
     }
 
@@ -222,6 +225,7 @@ struct Game::Impl {
     size_t audioBefore = 0;
     msm2::assets::Archives suitArchives;
     msm2::SuitLook look;
+    msm2::WebLook webLook;  // the rope manager's knot list and end cone, as the plugin's WebDrawer loads them
     std::unique_ptr<Renderer> renderer;
     uint32_t nativeDraws = 0;
     uint32_t nativeWebDraws = 0;
@@ -411,6 +415,7 @@ void Game::selectHero(const std::string& hero) {
     auto graph = std::make_unique<mh::GraphSwingAnim>(i.animGraph, i.msm2Dir, hero);
     graph->initAnimRng(i.initAnimRng);
     auto traversal = mh::makePorted(i.tuning.c_str(), *graph);
+    traversal->webs().assets(i.webLook, i.world);
     mh::Seed seed{m(i.ped.pos), m(i.ped.vel), mh::toMsm2(mh::forwardOfHeading(i.ped.heading)),
                   i.cam, i.airTime, i.cameraIdle};
     seed.ground = i.ped.grounded;
