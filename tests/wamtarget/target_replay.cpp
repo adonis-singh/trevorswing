@@ -222,6 +222,16 @@ struct ReplayWorld : World {
   }
   uint32_t RangedTargets(uint32_t*, uint32_t) override { Missing("the ranged targets"); }
   bool FreeRunTarget(uint32_t*) override { Missing("the free run target (0x10a1170)"); }
+  bool HasUser() override { Missing("the WAMUser (filter flag 0x40)"); }
+  uint32_t FinisherLevel() override { Missing("the finisher level (0xfb9c00)"); }
+  bool UserFba4d0() override { Missing("0xfba4d0"); }
+  bool FinisherAllowed(Actor, uint32_t) override { Missing("0xfc4580"); }
+  float RangedValue(uint32_t) override { Missing("the ranged target value (0x10ddb10)"); }
+  uint32_t AttackPickerTarget() override { Missing("the attack picker's +0x64"); }
+  bool MeleeManagerHas(uint32_t) override { Missing("0x10b7060"); }
+  bool NavPointAt(uint32_t, NavPoint*) override { Missing("the nav position tracker"); }
+  bool NavPosition(uint32_t, Vec3*) override { Missing("the nav position tracker"); }
+  bool NavRay(const NavPoint&, const Vec3&, const Vec3&, Vec3*) override { Missing("a navmesh ray"); }
   void TraversalAdjust(Vec3* dir) override {
     if (travNext >= trav.size()) Missing("the traversal adjustment");
     auto& [in, out] = trav[travNext++];

@@ -31,6 +31,7 @@ Filter NewFilter() {
   Filter f{};
   f.leadTime = FloatFromBits(0x3ecccccd);
   f.rangeCount = 1;
+  f.key = -1;
   return f;
 }
 
@@ -91,14 +92,18 @@ bool Valid(const Picker& p, const Filter& f, Actor a, bool awareness, World& w) 
     if (!NearGround(a, t, -1.0f, w)) return false;
   }
   if (f.flags & 2) {
-    if (f.flags & 0x80) NotPorted("filter flag 0x80 (BotStateKnockUpCommunicator)");
-    if (OnGround(t)) {
+    // An active knock-up (BotStateKnockUpCommunicator +0x5c) passes with flag 0x80.
+    if (!((f.flags & 0x80) && t.hasKnockUp && t.knockUpActive) && OnGround(t)) {
       if (!(f.flags & 0x800)) return false;
       if (!t.hasWamTarget) return false;
       if (!((t.wamFlags >> 26) & 1)) return false;
     }
   }
-  if (f.flags & 0x40) NotPorted("filter flag 0x40 (finisher state)");
+  if ((f.flags & 0x40) && w.HasUser()) {
+    const uint32_t level = w.FinisherLevel();
+    if (!t.hasFinisherTracker) return false;
+    return w.FinisherAllowed(a, level);
+  }
   return true;
 }
 
@@ -126,10 +131,13 @@ bool Score(const Filter& f, Entry& out, const Cand& c, const Vec3& d, bool hasIn
   const Range& R = f.ranges[c.rangeIndex];
   const Vec3 up = HeroRow(w, 1, {0.0f, 1.0f, 0.0f});
   const sf ux = up.x, uy = up.y, uz = up.z;
-  const Vec3 P = c.point;
-  const Vec3 T = PositionOf(a, w);
-  bool scoreOn = true;
-  if (f.flags & 0x80) NotPorted("filter flag 0x80 (knock-up point)");
+  Vec3 P = c.point;
+  Vec3 T = PositionOf(a, w);
+  bool scoreOn = true, useVel = true;
+  if ((f.flags & 0x80) && t.hasKnockUp && t.knockUpActive) {
+    P = T = t.knockUpPoint;
+    useVel = false;
+  }
   sf az = sf(P.z) - f.origin.z, ay = sf(P.y) - f.origin.y, ax = sf(P.x) - f.origin.x;
   sf bz = sf(T.z) - f.evalOrigin.z, by = sf(T.y) - f.evalOrigin.y, bx = sf(T.x) - f.evalOrigin.x;
   sf h = (ax * ux + ay * uy) + az * uz;
@@ -189,7 +197,7 @@ bool Score(const Filter& f, Entry& out, const Cand& c, const Vec3& d, bool hasIn
     scoreOn = false;
   }
   sf vxz = 0.0f, vy = 0.0f;
-  if (f.flags & 0x38) {
+  if (useVel && (f.flags & 0x38)) {
     if (t.hasMoverManager) {
       Vec3 u{};
       const sf speed = w.Velocity(a, &u);
@@ -216,23 +224,33 @@ bool Score(const Filter& f, Entry& out, const Cand& c, const Vec3& d, bool hasIn
   if ((f.flags & 0x2000) && w.HandleOf(a) == w.MeleeTarget()) xz = fmax_sse(xz * sf(0.5f), xz - sf(3.0f));
   const sf de = vxz + dist;
   const sf hh = vy + h;
-  // In range: above the bottom (vcomiss / jbe) and not at or over the top (jb, NaN passes). Filters with the
-  // ground reach test (+0xc4) are not ported (0xfb0f90 / 0xfb0020 / 0xfaded0); MSM2 leaves +0xc4 unset in these
-  // filters, the port takes it as 0.
+  // In range: above the bottom (vcomiss / jbe) and not at or over the top (jb, NaN passes), else the ground reach
+  // test when the filter has it.
   const bool band = (hh > bot && !(hh >= top)) || (bd > bot && !(bd >= top));
-  if (!band && f.reachTest) NotPorted("the ground reach test 0xfb7f70 ([cache+0x2f0] contacts)");
-  const bool heightOk = band;
+  const bool heightOk = band || (f.reachTest && ReachTest(f, a, w));
   const bool ok = heightOk && !(de >= xz);
   const sf snap = sf(0.017453292f) * (((sf(R.snapMax) - R.snapMin) * tt + R.snapMin));
   const bool angleOk = !(ang > snap) || !(dist > sf(R.ignoreAngle));
   if (!ok || (f.fallbackActor != a && !angleOk)) return false;
   sf mulD = 1.0f, mulA = 1.0f, addD = 0.0f, addA = 0.0f;
   if (!(f.flags & 0x100) || f.suggested != a) {
-    // MSM2 also asks HeroRangedTargetProcessor (0x10ddb10) and the WAMTarget score blocks (0xfdd820) here with the
-    // filter key +0xc0; the default key -1 is never a block (0xfdd820 takes keys 0..2), so they change nothing.
-    if (scoreOn && (!t.hasTargetData || (t.targetTypes & 3) == 0)) {
-      mulD = mulD * sf(1.333f);
-      mulA = mulA * sf(1.333f);
+    if (scoreOn) {
+      // A filter key with a WAMTarget: below 0.95 of HeroRangedTargetProcessor's value, the WAMTarget's bias block of
+      // the key (0xfdd820: keys 0..2) replaces the scale and adds.
+      bool block = false;
+      // (MSM2 asks the processor for any nonzero key; its answer only matters for keys 0..2.)
+      if (uint32_t(f.key) <= 2 && f.key != 0 && t.hasWamTarget && !(sf(w.RangedValue(w.HandleOf(a))) >= sf(0.95f))) {
+        const float* b = t.bias[f.key];
+        mulD = b[2];
+        addD = b[0];
+        mulA = b[3];
+        addA = sf(b[1]) * sf(0.017453292f);
+        block = true;
+      }
+      if (!block && (!t.hasTargetData || (t.targetTypes & 3) == 0)) {
+        mulD = mulD * sf(1.333f);
+        mulA = mulA * sf(1.333f);
+      }
     }
   } else {
     ang = 0.0f;
@@ -490,6 +508,43 @@ Slot* SelectPerch(Picker& p, const Vec3& dir, Actor lock, bool bypass, const Mel
   return Pick(p, f, dir, c, w);
 }
 
+// 0xfb7de0: a ground-to-air pick is kept when the WAMUser says so (0xfba4d0), without a best entry, or for a target
+// that is knocked up (WAMTarget flag 8), or hovering (flag 0x20000000) for 3 s, unless it is not the suggested target,
+// the suggested target is another, or the attack picker's lock is another, and the melee manager does not list it.
+bool KeepGroundToAir(const Picker&, const Slot* s, World& w) {
+  if (!s) return false;
+  if (w.UserFba4d0()) return true;
+  if (s->best >= 0x20) return true;
+  const Entry& e = s->entries[s->best];
+  bool notSuggested = true;
+  uint32_t lockTarget = 0;
+  bool skipFirst = false;
+  if (const Actor a = w.ActorOf(e.handle)) {
+    TargetInfo t{};
+    w.Info(a, &t);
+    if (t.hasWamTarget) {
+      if (t.wamFlags & 8) {
+        skipFirst = true;
+      } else {
+        if (!((t.wamFlags >> 29) & 1)) return false;
+        if (!(t.hoverTime >= 3.0f)) return false;
+      }
+    }
+  }
+  lockTarget = w.AttackPickerTarget();
+  if (skipFirst) {
+    notSuggested = false;
+  } else {
+    uint32_t h;
+    notSuggested = !(w.SuggestedTarget(&h) && e.handle == h);
+  }
+  uint32_t h2;
+  const bool otherSuggested = w.SuggestedTarget(&h2) && e.handle != h2;
+  const bool otherLock = lockTarget != 0 && e.handle != lockTarget;
+  if (!notSuggested && !otherSuggested && !otherLock) return true;
+  return w.MeleeManagerHas(e.handle);
+}
+
 // 0xfb0580: GroundToAirMeleeRange, flags 0xa6, lead 0.2; its result must pass 0xfb7de0.
 Slot* SelectGroundToAir(Picker& p, const Vec3& dir, Actor lock, bool bypass, const MeleeConfig& c, World& w) {
   Filter f = NewFilter();
@@ -503,8 +558,7 @@ Slot* SelectGroundToAir(Picker& p, const Vec3& dir, Actor lock, bool bypass, con
     Fill(f, 0, 0, 0, w);
     s = Pick(p, f, dir, c, w);
   }
-  if (s) NotPorted("the ground-to-air pick's check 0xfb7de0");
-  return nullptr;
+  return KeepGroundToAir(p, s, w) ? s : nullptr;
 }
 
 // 0xfb0020: DefaultMeleeRange (flags 0x120d, the reach test, plus the rage / venom range bonus vectors), halo A and
@@ -546,6 +600,152 @@ Slot* SelectGround(Picker& p, const Vec3& dir, Actor lock, bool bypass, const Me
     }
   }
   return Pick(p, f, dir, c, w);
+}
+
+Slot* SelectGroundHold(Picker& p, const Vec3& dir, Actor lock, bool bypass, const MeleeConfig& c, World& w) {
+  Filter f = NewFilter();
+  f.flags |= 0x120d;
+  SetRange(f, c.defaultMelee, p);
+  if (!(p.flags & 1)) f.flags |= 0x100;
+  f.reachTest = true;
+  Range& r = f.ranges[0];
+  if (p.flags & 2) {
+    r.maxXZ = float(sf(r.maxXZ) + sf(c.rageBonus.x));
+    r.maxTop = float(sf(r.maxTop) + sf(c.rageBonus.y));
+    r.maxBottom = float(sf(r.maxBottom) + sf(c.rageBonus.z));
+  }
+  if (p.flags & 4) {
+    r.maxXZ = float(sf(r.maxXZ) + sf(c.venomBonus.x));
+    r.maxTop = float(sf(r.maxTop) + sf(c.venomBonus.y));
+    r.maxBottom = float(sf(r.maxBottom) + sf(c.venomBonus.z));
+  }
+  if (lock) return PickGiven(p, f, lock, dir, bypass, c, w);
+  Fill(f, 0, 0, 0, w);
+  Fill(f, 1, 0x4000, 0, w);  // [0x99c9b48]: TargetData kMeleeTarget
+  return Pick(p, f, dir, c, w);
+}
+
+Slot* SelectFinisher(Picker& p, const Vec3& dir, Actor lock, bool bypass, bool inAir, bool venom, const MeleeConfig& c,
+                     World& w) {
+  Filter f = NewFilter();
+  if (venom) {
+    f.flags |= 0x345;
+    f.reachTest = true;
+    SetRange(f, c.finisherVenom, p);
+  } else if (inAir) {
+    f.flags |= 0x946;
+    SetRange(f, c.finisherAir, p);
+  } else {
+    f.flags |= 0x345;
+    f.reachTest = true;
+    SetRange(f, c.finisher, p);
+  }
+  f.key = 2;
+  if (lock) {
+    if (Slot* s = PickGiven(p, f, lock, dir, bypass, c, w)) return s;
+  } else {
+    Fill(f, 0, 0, 0, w);
+    if (Slot* s = Pick(p, f, dir, c, w)) return s;
+  }
+  Filter g = NewFilter();
+  if (inAir) {
+    g.flags |= 0x345;
+    SetRange(g, c.finisherAirToGround, p);
+    g.key = 2;
+  } else {
+    g.flags |= 0xa2;
+    g.leadTime = FloatFromBits(0x3e4ccccd);
+    SetRange(g, c.jumpToAir, p);
+    g.flags |= 0x40;
+  }
+  if (lock) return PickGiven(p, g, lock, dir, bypass, c, w);
+  Fill(g, 0, 0, 0, w);
+  return Pick(p, g, dir, c, w);
+}
+
+Slot* RefreshSlot(Picker& p, const uint32_t* handles, int32_t count, uint32_t id) {
+  Slot& s = p.slots[id & 0xf];
+  if (s.gen != id >> 4) return nullptr;
+  for (uint32_t i = 0; i < s.count; i++) {
+    bool found = false;
+    for (int32_t k = 0; k < count; k++)
+      if (s.entries[i].handle == handles[k]) {
+        found = true;
+        break;
+      }
+    if (found) continue;
+    s.entries[i] = s.entries[s.count - 1];
+    s.count--;
+    i--;
+  }
+  s.best = 0x20;
+  s.bestScore = -1.0f;
+  sf best = -1.0f;
+  for (uint32_t j = 0; j < s.count; j++)
+    if (sf(s.entries[j].score) > best) {
+      s.bestScore = s.entries[j].score;
+      s.best = j;
+      best = s.entries[j].score;
+    }
+  return &s;
+}
+
+bool ReachTest(const Filter& f, Actor a, World& w) {
+  TargetInfo t{};
+  w.Info(a, &t);
+  if (!NearGround(a, t, -1.0f, w)) return false;
+  const Vec3 T = PositionOf(a, w);
+  const sf zero = 0.0f, one = 1.0f;
+  const sf dx = sf(T.x) - f.origin.x, dy = sf(T.y) - f.origin.y, dz = sf(T.z) - f.origin.z;
+  const sf az = fabs_bits(dz), ax = fabs_bits(dx);
+  sf nx = dx, ny = dy, nz = dz;
+  {
+    const sf m = fmax_sse(fmax_sse(fabs_bits(dy), az), ax);
+    if (m > zero) {
+      const sf k = one / m;
+      const sf y = k * dy, x = k * dx, z = k * dz;
+      const sf inv = one / sqrt_ss((y * y + x * x) + z * z);
+      ny = inv * y;
+      nz = inv * z;
+      nx = inv * x;
+    }
+  }
+  sf hlen;
+  {
+    const sf m = fmax_sse(az, ax);
+    const sf k = one / m;
+    const sf z = k * dz, x = k * dx;
+    const sf l = sqrt_ss(z * z + x * x) * m;
+    hlen = zero < m ? l : zero;
+  }
+  if (fabs_bits(sf(Atan2(float(dy), float(hlen)))) > sf(0.785398f)) return false;
+  for (uint32_t i = 0; i < 5; i++) {
+    NavPoint rec{};
+    if (!w.NavPointAt(i, &rec)) continue;
+    Vec3 p;
+    if (!w.NavPosition(i, &p)) continue;
+    const sf vx = sf(p.x) - f.origin.x, vy = sf(p.y) - f.origin.y;
+    sf vz = sf(p.z) - f.origin.z;
+    if ((vy * vy + vx * vx) + vz * vz > one) continue;
+    const sf proj = (vy * ny + vx * nx) + vz * nz;
+    const sf wy = vy - proj * ny, wx = vx - nx * proj, wz = vz - proj * nz;
+    sf len;
+    {
+      const sf m = fmax_sse(fmax_sse(fabs_bits(wz), fabs_bits(wy)), fabs_bits(wx));
+      const sf k = one / m;
+      const sf y = k * wy, z = k * wz, x = k * wx;
+      const sf l = sqrt_ss((y * y + x * x) + z * z) * m;
+      len = zero < m ? l : zero;
+    }
+    const sf c = fmin_sse(fmax_sse(len, zero), one) / len;
+    const sf sc = zero < len ? c : zero;
+    const Vec3 end{float(sc * wx + sf(T.x)), float(sc * wy + sf(T.y)), float(sc * wz + sf(T.z))};
+    Vec3 hit;
+    if (!w.NavRay(rec, p, end, &hit)) return true;
+    const sf ex = sf(hit.x) - end.x, ey = sf(hit.y) - end.y, ez = sf(hit.z) - end.z;
+    if (!((ey * ey + ex * ex) + ez * ez >= sf(0.5625f))) return true;
+  }
+  return false;
 }
 
 VaultResult VaultPick(Picker& p, const MeleeConfig& c, World& w) {
@@ -624,9 +824,24 @@ PickResult TargetPick(const AttackPickerView& amp, Picker& p, const Query& q, Ac
   Slot* s = nullptr;
   Actor result = 0;
   uint32_t id = 0;
+  // Kind 6 (the active finisher) of types 0 and 1: the WAMUser's lock list refreshes its earlier result (without a
+  // best entry its first handle is the target), else 0xfaded0.
+  auto finisher = [&] {
+    if (!target && amp.userLockCount > 0 && !(q.flags & 4)) {
+      result = w.ActorOf(amp.userLocks[0]);
+      id = amp.userLockId;
+      s = RefreshSlot(p, amp.userLocks, amp.userLockCount, id);
+      return;
+    }
+    s = SelectFinisher(p, dir, target, bypass, amp.userFlags & 4, amp.userFlags & 0x20000, c, w);
+    id = p.resultId;
+  };
   switch (q.type) {
     case 1:
-      if (q.kind == 6) NotPorted("targeting kind 6 (0xfaded0 / 0xfb56d0)");
+      if (q.kind == 6) {
+        finisher();
+        break;
+      }
       s = q.kind == 3 ? SelectSwingKick(p, dir, target, bypass, c, w) : SelectAir(p, dir, target, bypass, c, w);
       id = p.resultId;
       break;
@@ -640,8 +855,15 @@ PickResult TargetPick(const AttackPickerView& amp, Picker& p, const Query& q, Ac
     case 2: case 3: case 4: case 6: case 7: case 9: case 10: case 11: case 12: case 13: case 14: case 15: case 16:
       NotPorted("targeting types 2-4, 6, 7, 9-16");
     default:
-      if (q.kind == 3) NotPorted("targeting type 0 kind 3 (0xfb0f90)");
-      if (q.kind == 6) NotPorted("targeting kind 6 (0xfaded0 / 0xfb56d0)");
+      if (q.kind == 3) {
+        s = SelectGroundHold(p, dir, target, bypass, c, w);
+        id = p.resultId;
+        break;
+      }
+      if (q.kind == 6) {
+        finisher();
+        break;
+      }
       if (amp.userFlags & 4) {
         s = SelectAir(p, dir, target, bypass, c, w);
       } else {

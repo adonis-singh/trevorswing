@@ -5,11 +5,12 @@
 // slots (0xfb44e0). 0xfc97e0 then describes the picked target for the WAM graph.
 //
 // Ported: 0xfc8320 for targeting types 1 (air melee 0xfaf920, swing kick 0xfb1a70), 5 (perch 0xfb12f0), 8 (none)
-// and type 0 (in the air 0xfaf920, on the ground 0xfb0580 then 0xfb0020 up to their candidates' unported tests: the
-// filter flag 0x80, the reach test 0xfb7f70, the ground-to-air check 0xfb7de0); the lock path 0xfb7ce0; the fill 0xfad550; the pick 0xfb44e0 with 0xfb51d0,
-// 0xfb4910, 0xfb6260, 0xfb57e0 and their WAMTarget helpers; the stick update 0xfb7c80; 0xfc97e0. Not ported (they
-// throw): type 0 on the ground (0xfb0f90 / 0xfb0580 / 0xfb0020), the lock-list and finisher kind 6 (0xfb56d0 /
-// 0xfaded0), types 2-4, 6, 7, 9-16, and the filter features only those use (flags 0x40 / 0x80, the ground reach test).
+// and type 0 (in the air 0xfaf920; on the ground the X hold 0xfb0f90, else 0xfb0580 with its check 0xfb7de0 then
+// 0xfb0020), the active finisher kind 6 of types 0 and 1 (0xfaded0, the lock list refresh 0xfb56d0); the lock path
+// 0xfb7ce0; the fill 0xfad550; the pick 0xfb44e0 with 0xfb51d0 (finisher and knock-up tests), 0xfb4910, 0xfb6260,
+// 0xfb57e0 (knock-up point, ground reach test 0xfb7f70, WAMTarget bias blocks) and their WAMTarget helpers; the stick
+// update 0xfb7c80; 0xfc97e0. Not ported (they throw): targeting types 2-4, 6, 7, 9-16, and more sub-location
+// candidates than a filter holds (MSM2 writes past the array).
 //
 // Everything outside the picker comes from a World the host implements: actors, their transforms and the
 // component fields MSM2 reads, the halo query, the awareness visibility test.
@@ -53,6 +54,11 @@ struct MeleeConfig {
   Range swingKick;      // +0xf8 SwingKickMeleeRange
   Range perch;          // +0x1c0 PerchMeleeRange
   Range vault;          // +0x120 VaultMeleeRange (the vault pick 0xfada70)
+  Range finisher;       // +0x1e8 ActiveFinisherMeleeRange
+  Range finisherAir;    // +0x210 ActiveFinisherAirMeleeRange
+  Range finisherAirToGround;  // +0x238 ActiveFinisherAirToGroundMeleeRange
+  Range finisherVenom;  // +0x260 HeroVenomActiveFinisherMeleeRange
+  Range jumpToAir;      // +0x288 JumpToAirTargetRange
   Vec3 rageBonus;       // +0x6a8 added to DefaultMeleeRange's XZ / top / bottom with picker +0x68 bit 1
   Vec3 venomBonus;      // +0x6c0 the same with bit 2
   // InputAccuracy (HeroMeleeInputAccuracyData at +0x718).
@@ -130,7 +136,8 @@ struct Filter {
   Actor aimActor;       // +0xa8
   Actor fallbackActor;  // +0xb0 passes the angle test
   Actor suggested;      // +0xb8 HeroSuggestedCombatTarget's target (flags & 0x1100)
-  bool reachTest;       // +0xc4 the ground reach test 0xfb7f70 for targets outside the height band (0xfb0020)
+  int32_t key;          // +0xc0 the WAMTarget bias block (0xfdd820 takes 0..2; ctor -1, 0xfaded0 2)
+  bool reachTest;       // +0xc4 the ground reach test 0xfb7f70 for targets outside the height band
   Cand cands[32];       // +0xc8
   uint32_t count;       // +0x3c8
 };
@@ -177,6 +184,22 @@ struct TargetInfo {
   float moverHeight;           // +0x6e0 height above ground
   // MoverManager (0xc22b210).
   bool hasMoverManager;
+  // BotStateKnockUpCommunicator (0xae3caf0): +0x5c an active knock-up, +0x6c its point.
+  bool hasKnockUp;
+  uint8_t knockUpActive;
+  Vec3 knockUpPoint;
+  // WAMFinisherStateTracker (0xb216a40); World::FinisherAllowed asks it.
+  bool hasFinisherTracker;
+  // The WAMTarget's HeroMeleeBiasValues blocks (wt +0x78 + key * 0x18; 0xfdd820 / 0x1f45ec0): +0x08 distance add,
+  // +0x0c angle add (deg), +0x10 distance scale, +0x14 angle scale.
+  float bias[3][4];
+  // 0xfddd30(wt): the seconds since it started hovering (the ground-to-air check 0xfb7de0).
+  float hoverTime;
+};
+
+// A HeroNavPositionTracker point (0x3549420's 0x14 bytes) and the navmesh ray 0x2b7c970 casts from it.
+struct NavPoint {
+  uint8_t rec[0x14];
 };
 
 struct World {
@@ -215,7 +238,31 @@ struct World {
   virtual uint32_t RangedTargets(uint32_t* out, uint32_t max) = 0;
   // HeroFreeRunTargeting (cache +0x240) 0x10a1170 and its +0x62f8: the free run's target handle (0xfb0020).
   virtual bool FreeRunTarget(uint32_t* handle) = 0;
+  // HeroWAMUser (cache +0x1f0): present; 0xfb9c00 its finisher level; 0xfba4d0 (+0x16d bit 0: +0xb8).
+  virtual bool HasUser() = 0;
+  virtual uint32_t FinisherLevel() = 0;
+  virtual bool UserFba4d0() = 0;
+  // 0xfc4580(the actor's WAMFinisherStateTracker, level).
+  virtual bool FinisherAllowed(Actor a, uint32_t level) = 0;
+  // HeroRangedTargetProcessor (cache +0x138) 0x10ddb10(proc, handle): its value for the target, 0 unknown.
+  virtual float RangedValue(uint32_t handle) = 0;
+  // The WAMGraphAttackPicker (cache +0x208) +0x64: its lock target's handle.
+  virtual uint32_t AttackPickerTarget() = 0;
+  // HeroMeleeManager (cache +0x178) 0x10b7060(mm, handle): the handle is in its +0x7c list.
+  virtual bool MeleeManagerHas(uint32_t handle) = 0;
+  // HeroNavPositionTracker (cache +0x2f0): point i (0x3549420(t, &rec, 0, i)) when valid (0x2b7afe0), its position
+  // (0x3549040(t, &p, 0, i, 0.25)), and the navmesh ray from it (0x2b7c970 then 0x2b7aeb0: true on a hit, *hit its
+  // +0x28 point).
+  virtual bool NavPointAt(uint32_t i, NavPoint* rec) = 0;
+  virtual bool NavPosition(uint32_t i, Vec3* p) = 0;
+  virtual bool NavRay(const NavPoint& rec, const Vec3& from, const Vec3& to, Vec3* hit) = 0;
 };
+
+// 0xfb7f70(picker, F, a, &P): a near the ground (0xfb5510 with -1), within 45 deg of elevation from the filter's origin,
+// and reachable on the navmesh from one of the hero's 5 nav points within 1 m of the origin: a ray from that point to
+// the target shifted by the point's offset across the line (capped at 1 m) without a hit, or hitting within 0.75 m of
+// its end.
+bool ReachTest(const Filter& f, Actor a, World& w);
 
 // 0xfddd50(wt, &out): the WAMTarget's graph, its prius +0x14 (a hunter's is 0; some bot types have one).
 inline uint64_t TargetGraph(const TargetInfo& t) { return t.graph; }
@@ -273,6 +320,15 @@ Slot* SelectSwingKick(Picker& p, const Vec3& dir, Actor lock, bool bypass, const
 Slot* SelectPerch(Picker& p, const Vec3& dir, Actor lock, bool bypass, const MeleeConfig& c, World& w);      // 0xfb12f0
 Slot* SelectGroundToAir(Picker& p, const Vec3& dir, Actor lock, bool bypass, const MeleeConfig& c, World& w);  // 0xfb0580
 Slot* SelectGround(Picker& p, const Vec3& dir, Actor lock, bool bypass, const MeleeConfig& c, World& w);   // 0xfb0020
+Slot* SelectGroundHold(Picker& p, const Vec3& dir, Actor lock, bool bypass, const MeleeConfig& c, World& w);  // 0xfb0f90
+// 0xfaded0 (kind 6, the active finisher): HeroVenomActiveFinisherMeleeRange with WAMUser state 0x20000, else in the air
+// (state 4) ActiveFinisherAirMeleeRange, else ActiveFinisherMeleeRange; nothing picked: in the air
+// ActiveFinisherAirToGroundMeleeRange, else JumpToAirTargetRange. `inAir` / `venom` are 0xfb94e0(user, 4 / 0x20000).
+Slot* SelectFinisher(Picker& p, const Vec3& dir, Actor lock, bool bypass, bool inAir, bool venom, const MeleeConfig& c,
+                     World& w);
+// 0xfb56d0(picker, list, id): the result slot of id (generation id >> 4) keeps only the entries whose handle is in
+// the list and re-picks its best (strictly higher score from -1); null when the slot's generation moved on.
+Slot* RefreshSlot(Picker& p, const uint32_t* handles, int32_t count, uint32_t id);
 
 // The WAMGraphAttackPicker (0xb216b50) fields 0xfc8320 reads.
 struct LockEntry {
@@ -285,6 +341,10 @@ struct AttackPickerView {
   const LockEntry* locks;  // +0x78c
   int32_t lockCount;    // +0x798
   uint32_t userFlags;   // HeroWAMUser +0xec
+  // HeroWAMUser's lock list (+0x140 handles, +0x148 count) and its result id +0x164 (kind 6).
+  const uint32_t* userLocks;
+  int32_t userLockCount;
+  uint32_t userLockId;
 };
 // The query fields (0xfc7b30's stack query).
 struct Query {

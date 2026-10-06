@@ -438,6 +438,8 @@ struct HostWam::TargetWorld final : wt::World, wt::ContextWorld {
         t->moverGround = Get<float>(x.mover, 0x6dc);
         t->moverHeight = Get<float>(x.mover, 0x6e0);
         t->hasMoverManager = true;
+        // No BotStateKnockUpCommunicator, WAMFinisherStateTracker or hover on a ped (MSM2's bot states); the
+        // WAMTarget image's bias blocks are zero.
     }
     bool Visible(wt::Actor) override { throw std::logic_error("HostWam: the awareness test without the hero's awareness"); }
     bool HeroAwareness() override { return false; }  // picker +0x58's AwarenessTargetability never resolved (289/289)
@@ -459,6 +461,32 @@ struct HostWam::TargetWorld final : wt::World, wt::ContextWorld {
     void TraversalAdjust(Vec3*) override {}  // 0xf31670: unchanged (as the picker's StickAdjust)
     // HeroFreeRunTargeting's target (0x10a1170): none (the picker's HeroMotion answered none in every recorded call).
     bool FreeRunTarget(uint32_t*) override { return false; }
+    bool HasUser() override { return true; }
+    uint32_t FinisherLevel() override;  // after UserHost
+    bool UserFba4d0() override {
+        const uint8_t* u = reinterpret_cast<const uint8_t*>(&o.user_);
+        return (u[0x16d] & 1) && u[0xb8];
+    }
+    bool FinisherAllowed(wt::Actor, uint32_t) override { throw std::logic_error("HostWam: a ped's finisher tracker"); }
+    // HeroRangedTargetProcessor 0x10ddb10: the host has no ranged target processor; its answer for a handle it does not
+    // track is 0. It is read only with a filter key and a WAMTarget, where it gates the bias blocks (zero on a ped).
+    float RangedValue(uint32_t) override { return 0.0f; }
+    uint32_t AttackPickerTarget() override { return Get<uint32_t>(reinterpret_cast<const uint8_t*>(o.picker_.get()), 0x64); }
+    bool MeleeManagerHas(uint32_t h) override {
+        const uint8_t* m = reinterpret_cast<const uint8_t*>(&o.mgr_);
+        const int32_t n = Get<int32_t>(m, 0xfc);
+        for (int32_t i = 0; i < n; ++i)
+            if (Get<uint32_t>(m, 0x7c + 4 * size_t(i)) == h) return true;
+        return false;
+    }
+    // STAND-IN for HeroNavPositionTracker [cache+0x2f0]: MSM2 keeps the hero's last positions on its navmesh; GTA's
+    // world has no MSM2 navmesh, so the host's tracker has no valid point and the ground reach test 0xfb7f70 fails
+    // (it only matters for a target outside the range's height band).
+    bool NavPointAt(uint32_t, wt::NavPoint*) override { return false; }
+    bool NavPosition(uint32_t, Vec3*) override { throw std::logic_error("HostWam: a nav point position"); }
+    bool NavRay(const wt::NavPoint&, const Vec3&, const Vec3&, Vec3*) override {
+        throw std::logic_error("HostWam: a navmesh ray");
+    }
     // HeroRangedTargetProcessor's targets: the peds the halo sees.
     uint32_t RangedTargets(uint32_t* out, uint32_t max) override {
         uint32_t n = 0;
@@ -522,6 +550,9 @@ uint32_t* HostWam::Engine::TargetPick(st::WamPicker* p, uint32_t* out, const uin
     v.locks = reinterpret_cast<const wt::LockEntry*>(pb + 0x78c);
     v.lockCount = Get<int32_t>(pb, 0x798);
     v.userFlags = o.user_.flags;
+    v.userLocks = o.user_.lock;
+    v.userLockCount = o.user_.lockCount;
+    v.userLockId = o.user_.lockHandle;
     wt::Query q{};
     q.dir = Get<Vec3>(o6, 0x04);
     q.kind = Get<int32_t>(o6, 0x14);
@@ -610,6 +641,8 @@ struct HostWam::UserHost final : wu::WamUserHost {
     uint32_t SpawnMarker(uint32_t, float) override { notHosted("lock markers"); }
     void StopEffect(uint32_t) override { notHosted("lock markers"); }
 };
+
+uint32_t HostWam::TargetWorld::FinisherLevel() { return wu::ComboCount(o.user_, *o.userHost_); }
 
 void HostWam::Engine::targetList(uint8_t* list, uint32_t id,
                                  bool (*f)(const wt::Picker&, uint32_t, wt::TargetList&, wt::World&)) {
@@ -846,6 +879,11 @@ HostWam::HostWam(const std::string& twam, const std::string& meleeCfg, WamHero& 
     meleeConfig_.swingKick = rangeAt(meleeCfg_, 0xf8);
     meleeConfig_.vault = rangeAt(meleeCfg_, 0x120);
     meleeConfig_.perch = rangeAt(meleeCfg_, 0x1c0);
+    meleeConfig_.finisher = rangeAt(meleeCfg_, 0x1e8);
+    meleeConfig_.finisherAir = rangeAt(meleeCfg_, 0x210);
+    meleeConfig_.finisherAirToGround = rangeAt(meleeCfg_, 0x238);
+    meleeConfig_.finisherVenom = rangeAt(meleeCfg_, 0x260);
+    meleeConfig_.jumpToAir = rangeAt(meleeCfg_, 0x288);
     meleeConfig_.distNear = Get<float>(meleeCfg_.data(), 0x720);
     meleeConfig_.distFar = Get<float>(meleeCfg_.data(), 0x724);
     meleeConfig_.innerNear = Get<float>(meleeCfg_.data(), 0x728);
