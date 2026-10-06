@@ -202,11 +202,12 @@ struct Host final : WallRunHost {
     return true;
   }
   int crawls = 0;
+  bool crawlOk = true;  // false: HTM +0x520 declines the crawl
   Vec3 crawlPoint{}, crawlNormal{}, crawlDir{};
   bool wallCrawl(const Vec3& point, const Vec3& normal, uint32_t, const Vec3& velDir) override {
     crawls++;
     crawlPoint = point, crawlNormal = normal, crawlDir = velDir;
-    return true;
+    return crawlOk;
   }
   int mounts = 0, groundJumps = 0, runs = 0, idles = 0;
   bool mount(const st::MountTarget&) override {
@@ -873,14 +874,32 @@ int main(int argc, char** argv) {
   k.eq_u32(i.topY > i.idleY1 + 3.0f, 1, "the run goes on up the face", 0);
   k.eq_u32(hi.timedLocks, 0, "no timed lock after the re-entry (lock_time 0)", 0);
 
+  // RT released in Idle: HeroStateWallRunIdle vf21 asks for the wall crawl from 0.75 m above the wall point first
+  // (TM +0x520, the probe's ledge point 0xf509c0 found on the crawlable face); the box face takes it.
+  Host hc;
+  const Run lc = fly(wr, anim, input, inputNow, hc, {.stickOff = 10, .rtOff = 40}, ledges, lh);
+  std::printf("idle crawl: idle frames %d..%d, exit frame %d, crawls %d at (%.2f, %.2f, %.2f) normal (%.2f, %.2f, %.2f), "
+              "falls %d, timed locks %d, locks %d\n",
+              lc.idleFrame, lc.idleEnd, lc.exitFrame, hc.crawls, hc.crawlPoint.x, hc.crawlPoint.y, hc.crawlPoint.z,
+              hc.crawlNormal.x, hc.crawlNormal.y, hc.crawlNormal.z, hc.falls, hc.timedLocks, hc.locks);
+  k.eq_u32(lc.idleFrame >= 0 && lc.idleEnd == lc.exitFrame, 1, "RT released in Idle leaves the wall run", 0);
+  k.eq_u32(hc.crawls == 1 && hc.falls == 0, 1, "Idle's RT release enters the wall crawl", 0);
+  k.eq_u32(hc.crawlNormal.x == 0.0f && hc.crawlNormal.y == 0.0f && hc.crawlNormal.z == -1.0f, 1,
+           "the crawl on the face's normal", 0);
+  k.eq_u32(std::fabs(hc.crawlPoint.y - (lc.idleY1 + 0.75f)) < 0.01f && hc.crawlPoint.z == 0.0f, 1,
+           "the crawl from 0.75 m above the wall point", 0);
+  k.eq_u32(hc.timedLocks == 1 && hc.locks == 0, 1, "OnExit locks ability 0x16 (crawl), lock released", 0);
+
+  // The same release with the crawl declined falls off the face.
   Host hf;
+  hf.crawlOk = false;
   const Run l = fly(wr, anim, input, inputNow, hf, {.stickOff = 10, .rtOff = 40}, ledges, lh);
-  std::printf("idle fall: idle frames %d..%d, exit frame %d, falls %d, vel (%.2f, %.2f, %.2f), timed locks %d (%.2f s), "
-              "locks %d\n",
-              l.idleFrame, l.idleEnd, l.exitFrame, hf.falls, hf.fallVel.x, hf.fallVel.y, hf.fallVel.z, hf.timedLocks,
-              hf.lockTime, hf.locks);
+  std::printf("idle fall: idle frames %d..%d, exit frame %d, crawls %d, falls %d, vel (%.2f, %.2f, %.2f), timed locks %d "
+              "(%.2f s), locks %d\n",
+              l.idleFrame, l.idleEnd, l.exitFrame, hf.crawls, hf.falls, hf.fallVel.x, hf.fallVel.y, hf.fallVel.z,
+              hf.timedLocks, hf.lockTime, hf.locks);
   k.eq_u32(l.idleFrame >= 0 && l.idleEnd == l.exitFrame, 1, "RT released in Idle leaves the wall", 0);
-  k.eq_u32(hf.falls, 1, "Idle falls", 0);
+  k.eq_u32(hf.crawls == 1 && hf.falls == 1, 1, "Idle falls when the crawl is declined", 0);
   k.eq_u32(hf.fallVel.x == 0.0f && hf.fallVel.y == 0.0f && hf.fallVel.z == -2.0f, 1,
            "the fall's velocity is twice the wall normal", 0);
   k.eq_u32(hf.timedLocks == 1 && hf.lockTime == 0.25f, 1, "OnExit locks ability 0x16 for 0.25 s", 0);
