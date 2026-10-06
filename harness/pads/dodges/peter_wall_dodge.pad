@@ -1,0 +1,18 @@
+# Peter (save peter_tower): peter_wallcrawl's opening (off the spire, air zip, swing jump, second air zip, swing jump
+# into the gray tower's facade), then B towards the facade (a dodge into the wall: DodgeToWall or the dodge grasp),
+# A off it (HeroStateJumpDodge, type 0x21 / 0x23), fall and land.
+# frames buttons lt rt lx ly rx ry
+20 - 0 0 0 0 0 0
+60 - 0 0 0 0 32767 0
+10 - 0 0 0 0 0 0
+8 A 0 0 0 32767 0 0
+45 - 0 0 0 32767 0 0
+8 A 0 0 7000 32767 0 0
+30 - 0 0 7000 32767 0 0
+8 A 0 0 7000 32767 0 0
+30 - 0 0 7000 32767 0 0
+6 - 0 0 0 32767 0 0
+8 B 0 0 0 32767 0 0
+20 - 0 0 0 32767 0 0
+8 A 0 0 0 0 0 0
+150 - 0 0 0 0 0 0
