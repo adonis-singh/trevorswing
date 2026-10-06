@@ -15,7 +15,7 @@ constexpr Hash kWeaponExplosion = 0x2024F4E8, kWeaponFire = 0xDF8E89EB, kWeaponR
 constexpr float kAttackerReach = 150.0f;  // m: peds farther than this are not asked about
 constexpr float kCarReach = 20.0f;        // m: vehicles tracked for contacts
 constexpr float kCarContact = 0.45f;      // m between the ped's position and the vehicle's model box
-constexpr float kCarClosingMin = 2.0f;    // m/s: slower contacts are pushes, not hits
+constexpr float kCarClosingMin = 2.0f;    // m/s: slower contacts are pushes, not hits (GTA's 3.6 m/s hit did nothing)
 constexpr float kExplosionReach = 30.0f;  // m: the box the explosion's centre is searched in
 
 GVec sub(GVec a, GVec b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
@@ -101,9 +101,19 @@ HeroHit heroHit(const GtaHit& g, GVec pedPos) {
     return h;
 }
 
+// GTA's own loss (health + armour) of the unhosted Trevor standing on Legion Square's road when a blista driven along it
+// hits him at its speed before the contact (gta5 2026-10-06, data/scratch/claude-hitreact/calib.py): 3.6 m/s 0,
+// 5.2 m/s 1, 6.6 m/s 27, 7.7 m/s 41, 9.6 m/s 44, 11.6 m/s 35, 13.6 m/s 41, 17.6 m/s 87. Linear between the points,
+// the last segment's slope above them, 0 below.
 int carDamage(float closing) {
-    // STAND-IN until the GTA-only calibration (docs/log/claude-hitreact.md): GTA's blista hits on the unhosted Trevor.
-    return int(std::lround(std::fmax(0.0f, closing - kCarClosingMin) * 3.0f));
+    static constexpr float kV[] = {3.6f, 5.2f, 6.6f, 7.7f, 9.6f, 11.6f, 13.6f, 17.6f};
+    static constexpr float kD[] = {0.0f, 1.0f, 27.0f, 41.0f, 44.0f, 35.0f, 41.0f, 87.0f};
+    constexpr int n = 8;
+    if (closing <= kV[0]) return 0;
+    int i = 1;
+    while (i < n - 1 && closing > kV[i]) ++i;
+    const float t = (closing - kV[i - 1]) / (kV[i] - kV[i - 1]);
+    return int(std::lround(kD[i - 1] + t * (kD[i] - kD[i - 1])));
 }
 
 void HeroHits::reset(int ped) {

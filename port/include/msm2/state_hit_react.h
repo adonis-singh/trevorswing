@@ -148,6 +148,7 @@ enum : uint32_t {
   kAhrBc = 0xbc,         // u32 0xfb9650([cache+0x1f0])
   kAhrDir = 0xc0,        // u16 UnitVectorPack of the hit direction (0x12c0f60)
   kAhrFlags = 0xc2,      // u16 bits 1, 2 (knockdown), 3, 4 (knockback), 6 (traversal speed), 7, 8, 9
+  kAhrDirection = 0xc4,  // i8 the graph's Direction (TransitionHitReact never writes it: stack bytes in MSM2, 0 here)
   kAhrLevel = 0xc5,      // i8 knockback level
   kAhrC6 = 0xc6,         // f32 custom data 0xcf9b0169
   kAhrHandle = 0xca,     // EntityHandle (8) with +0xc6

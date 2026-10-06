@@ -18,5 +18,5 @@ target_sources(msm2port PRIVATE landing.cpp jump_land.cpp jump_land_idle.cpp ani
                                aim_mode_idle.cpp melee_land.cpp transition_window_air.cpp dodge_to_wall.cpp dodge_to_wall_state.cpp wam_picker.cpp melee_air.cpp
                                melee_transition.cpp melee_air_check.cpp swim.cpp
                                web_line_fire_tm.cpp web_line_fire.cpp web_line_fire_local.cpp traversal_strike.cpp traversal_strike_tm.cpp)
-target_sources(msm2port PRIVATE hit_react_transition.cpp hit_react_state.cpp react_recover.cpp hit_react_health.cpp)
+target_sources(msm2port PRIVATE hit_react_transition.cpp hit_react_state.cpp react_recover.cpp hit_react_health.cpp air_hit_react.cpp)
 target_sources(msm2port PRIVATE melee_air_enter.cpp melee_synced.cpp combat_tracker.cpp rate_scale.cpp)

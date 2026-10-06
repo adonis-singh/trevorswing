@@ -36,7 +36,7 @@ struct GtaHit {
 
 // The mapping table (docs/log/claude-hitreact.md "Mapping").
 HeroHit heroHit(const GtaHit& g, GVec pedPos);
-// GTA's damage for a vehicle closing at `closing` m/s (fitted to GTA's own hits on the unhosted Trevor).
+// GTA's damage for a vehicle closing at `closing` m/s (GTA's own hits on the unhosted Trevor, herohit.cpp).
 int carDamage(float closing);
 const char* kindName(GtaHit::Kind k);
 
