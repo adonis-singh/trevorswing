@@ -59,6 +59,27 @@ uint32_t Win32CoInitializeEx() {thread_local int count=0;return count++?1:0;}
 
 void RegisterWin32System(std::map<std::string,Win32Handler>& h) {
     auto K=[&](const char* name,Win32Handler f) {h[std::string("kernel32.dll!")+name]=std::move(f);};
+    // K32GetProcessMemoryInfo(GetCurrentProcess(), counters, cb): kernelbase GetProcessMemoryInfo over ntdll's
+    // ProcessVmCounters for this process, fill_vm_counters on /proc/self/status (VmHWM, VmRSS, RssAnon + VmSwap as the
+    // page file usage and its peak); the fault count and pool quotas stay 0.
+    K("K32GetProcessMemoryInfo",[](Win32Call& c){
+        if(c.arg(0)!=~0ull)Stop("K32GetProcessMemoryInfo of another process");
+        if(uint32_t(c.arg(2))<72) {c.win.setLastError(122);c.ret(0);return;}
+        uint64_t peak=0,rss=0,pagefile=0;
+        FILE* f=std::fopen("/proc/self/status","r");
+        if(!f)Stop("/proc/self/status");
+        char line[256];unsigned long v;
+        while(std::fgets(line,sizeof line,f)) {
+            if(std::sscanf(line,"VmHWM: %lu",&v)==1)peak=v*1024ull;
+            else if(std::sscanf(line,"VmRSS: %lu",&v)==1)rss=v*1024ull;
+            else if(std::sscanf(line,"RssAnon: %lu",&v)==1)pagefile+=v*1024ull;
+            else if(std::sscanf(line,"VmSwap: %lu",&v)==1)pagefile+=v*1024ull;
+        }
+        std::fclose(f);
+        const uint64_t pmc=c.arg(1);
+        std::memset(reinterpret_cast<void*>(pmc),0,72);
+        Wr<uint32_t>(pmc,72);Wr<uint64_t>(pmc+8,peak);Wr<uint64_t>(pmc+16,rss);Wr<uint64_t>(pmc+56,pagefile);Wr<uint64_t>(pmc+64,pagefile);
+        c.ret(1);});
     // SetThreadExecutionState: ntdll's NtSetThreadExecutionState stub: the previous state (process-wide, starting
     // ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED | ES_USER_PRESENT); the new one is kept unless the current one is
     // continuous and the new one is not.
@@ -381,11 +402,23 @@ void RegisterWin32System(std::map<std::string,Win32Handler>& h) {
         Wr<uint8_t>(out+8,uint8_t(num(19,2)));Wr<uint8_t>(out+9,uint8_t(num(21,2)));
         for(int k=0;k<6;++k)Wr<uint8_t>(out+10+uint64_t(k),uint8_t(num(24+2*k,2)));
         c.ret(0);});
-    // WinHTTP sessions: the handle of a session object; no request is made through one yet (WinHttpConnect and the
-    // request functions have no handler). Wine sets last error 0 on success.
-    D("winhttp.dll","WinHttpOpen",[](Win32Call& c){
+    // WinHTTP (the analytics client 9f0d4c0's thread 30ced50, synchronous session): the program has no network, so it
+    // answers as Wine's winhttp on a host without one: session, connection and request handles are objects (Wine makes
+    // no network call for them; last error 0), header and option setting succeed, and WinHttpSendRequest fails with
+    // ERROR_WINHTTP_NAME_NOT_RESOLVED (12007), the host name's lookup failing. Receiving a response has no handler.
+    auto handle=[](Win32Call& c){
         Win32Objects::Object o{Win32Objects::Object::Kind::Other};
-        c.ret(c.win.objects().add(o));c.win.setLastError(0);});
+        c.ret(c.win.objects().add(o));c.win.setLastError(0);};
+    D("winhttp.dll","WinHttpOpen",handle);
+    D("winhttp.dll","WinHttpConnect",[handle](Win32Call& c){
+        if(!c.win.objects().get(c.arg(0))||!c.arg(1)) {c.win.setLastError(6);c.ret(0);return;}
+        handle(c);});
+    D("winhttp.dll","WinHttpOpenRequest",[handle](Win32Call& c){
+        if(!c.win.objects().get(c.arg(0))) {c.win.setLastError(6);c.ret(0);return;}
+        handle(c);});
+    D("winhttp.dll","WinHttpAddRequestHeaders",[](Win32Call& c){c.win.setLastError(0);c.ret(1);});
+    D("winhttp.dll","WinHttpSetOption",[](Win32Call& c){c.win.setLastError(0);c.ret(1);});
+    D("winhttp.dll","WinHttpSendRequest",[](Win32Call& c){c.win.setLastError(12007);c.ret(0);});
     D("winhttp.dll","WinHttpCloseHandle",[](Win32Call& c){
         const bool ok=c.win.objects().close(c.arg(0));c.win.setLastError(ok?0:6);c.ret(ok);});
     // AreFileApisANSI: kernelbase's !oem_file_apis (no SetFileApisToOEM on this platform)

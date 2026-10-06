@@ -1,15 +1,16 @@
 // tse_msm2_program: runs Spider-Man2.exe's translated code (msm2/lifted.h) from its entry point on this host's
 // platform (win32.h) up to the engine-init phase, then the runner's steps in the shipped order: the Game's engine-init
 // subsystems (Msm2EngineInit), game init (Msm2GameInit), the runner's post-init (Msm2RunnerPostInit) and its engine
-// frames (Msm2EngineFrame) with the gamepad playing a pad script. Once the hero's BODY (requested by the frames, as
-// natively) and its references are loaded, the Game creates the hero Actor and the frames go on.
-//   tse_msm2_program <MSM2 dir> <pad script> <frames> [arguments...]
+// frames (Msm2EngineFrame) with the gamepad playing a pad script: the boot (its movie skipped) to the lobby world,
+// the title screen's Continue on the save in the program's save folder, gameplay with the hero the game spawns; then
+// the pad script's frames with one line per frame on the hero Actor.
+//   tse_msm2_program <MSM2 dir> <pad script> <frames of gameplay> [arguments...]
 #include "win32.h"
 #include "../game/msm2_platform.h"
 #include "../game/msm2_process.h"
 #include "../game/msm2_program.h"
 #include "../game/msm2_engine_init.h"
-#include "../game/msm2_hero_load.h"
+#include "../game/msm2_hero.h"
 #include "padfile.h"
 #include "tse/native_xinput.h"
 #include "tse/platform_sync.h"
@@ -23,12 +24,13 @@
 #include <vector>
 
 namespace {
-// The pad script on XInput user 0 (harness/pads/*.pad: one row per engine frame, the row's XINPUT_GAMEPAD); a neutral
-// pad after its last row. Users 1-3 are disconnected; the scripted pad has no motors.
+// The pad script on XInput user 0 (harness/pads/*.pad: one row per engine frame of gameplay, the row's XINPUT_GAMEPAD);
+// a neutral pad before gameplay and after its last row. Users 1-3 are disconnected; the scripted pad has no motors.
 struct PadScript final : tse::NativeXInputServices {
     explicit PadScript(const std::string& path):rows(msm2host::loadPadFile(path)) {}
-    void frame(size_t f) {
-        const msm2host::RawPad r=f<rows.size()?rows[f].raw:msm2host::RawPad{};
+    void frame(size_t f) {set(f<rows.size()?rows[f].raw:msm2host::RawPad{});}
+    void neutral() {set({});}
+    void set(const msm2host::RawPad& r) {
         const tse::NativeXInputGamepad g{r.buttons,r.lt,r.rt,r.lx,r.ly,r.rx,r.ry};
         if(std::memcmp(&g,&state.gamepad,sizeof g)) {state.gamepad=g;++state.packet;}
     }
@@ -73,12 +75,12 @@ int main(int argc,char** argv) {
             tse::Msm2RunnerPostInit(program);
             std::fprintf(stderr,"MSM2 program: game init and the runner's post-init done\n");
             long frame=0;
-            const uint64_t actor=tse::Msm2FramesToHeroActor(program,tse::Msm2Hero::Peter,[&](long f){pad.frame(size_t(f));},frame);
-            std::fprintf(stderr,"MSM2 program: hero Actor created after frame %ld\n",frame-1);
-            for(;frame<frames;++frame) {
-                pad.frame(size_t(frame));
+            const uint64_t hero=tse::Msm2FramesToHero(program,[&](long){pad.neutral();},frame);
+            std::fprintf(stderr,"MSM2 program: hero Actor %#llx in gameplay after frame %ld\n",(unsigned long long)hero,frame-1);
+            for(long row=0;row<frames;++row,++frame) {
+                pad.frame(size_t(row));
                 if(!tse::Msm2EngineFrame(program)) {std::fprintf(stderr,"MSM2 program: the application quit at frame %ld\n",frame);break;}
-                tse::Msm2ReportHeroActor(program,actor,frame);
+                tse::Msm2ReportHero(program,hero,frame);
             }
         } catch(const std::exception& e) {
             std::fprintf(stderr,"%s\n",e.what());std::fflush(stderr);_exit(1);

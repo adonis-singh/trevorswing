@@ -427,9 +427,11 @@ void RegisterWin32Handlers(std::map<std::string,Win32Handler>& h) {
             c.win.sync().lock(reinterpret_cast<void*>(cs));
             __atomic_add_fetch(lockCount(cs),1,__ATOMIC_SEQ_CST);Wr<int32_t>(cs+12,Rd<int32_t>(cs+12)+1);c.ret(1);return;
         }
-        if(!c.win.sync().tryLock(reinterpret_cast<void*>(cs))) {c.ret(0);return;}
-        if(!__atomic_compare_exchange_n(lockCount(cs),&expected,0,false,__ATOMIC_SEQ_CST,__ATOMIC_SEQ_CST))
-            Stop("a critical section free on the host and taken in its memory");
+        // Wine's RtlTryEnterCriticalSection: free only when LockCount goes from -1 to 0. The host lock follows the
+        // count: a previous owner has already counted itself out (LeaveCriticalSection) and is about to release it,
+        // and an EnterCriticalSection that counts itself in after this waits for it.
+        if(!__atomic_compare_exchange_n(lockCount(cs),&expected,0,false,__ATOMIC_SEQ_CST,__ATOMIC_SEQ_CST)) {c.ret(0);return;}
+        c.win.sync().lock(reinterpret_cast<void*>(cs));
         Wr<uint64_t>(cs+16,self);Wr<int32_t>(cs+12,1);c.ret(1);});
     K("InitializeConditionVariable",[](Call& c){Wr<uint64_t>(c.arg(0),0);});
     K("WakeConditionVariable",[](Call& c){c.win.sync().wake(reinterpret_cast<void*>(c.arg(0)));});
