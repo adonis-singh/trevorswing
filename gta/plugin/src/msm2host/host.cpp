@@ -289,6 +289,8 @@ void Host::webFrame(int p, WebRopes& webs, const Mat4& camera, float fov, float 
     const WebView view = MakeWebView(camera, fov, GRAPHICS::GET_ASPECT_RATIO(false));
     // The wings' pieces come out of the same per-frame DRAW_POLY budget as the web lines (webmesh.h kWebTriBudget).
     const uint32_t wingTris = wings ? wings_->draw(p, toGta(view.eye)) : 0;
+    last_.wingsTris = wingTris;
+    last_.wingsCentre = wings ? wings_->centre() : GVec{};
     web_->draw(webs, view, kWebTriBudget - wingTris);
     websDrawn_ = true;
 }

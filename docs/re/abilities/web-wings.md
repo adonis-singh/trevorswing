@@ -244,6 +244,26 @@ side slots are first reset to (length, zero, zero) at +0x2cc/+0x2dc, +0x2ec/+0x3
   and 0x831 bit 5 to the swing component, consumes button 0x5f911068 unless 0x831 bit 4, posts the
   intensity stop events (0x9c5ea59f, 0xed583225) and 0xfe23525a (0x831 bit 6). The updraft phase change
   0x1441a30 is a no-op while 0x5d8 is 0.
+- State OnEnter vf11 0x14368f0 (HeroStateWingsuitGlide) = HeroStateWingsuitBase vf11 0x1436430 (State::OnEnter
+  0x3673ab0, HeroMacroState |= 0x10000000, mover +0x77c |= 0xa0 via 0x119e1c0, the driver's OnEnter through vf20
+  unless TransitionData +0x23), then 0xf33320(tracker, 1, 0.3): the wings mesh shows 0.3 s after the deploy. The
+  mover bits keep MoverStandard vf22's own fall (+0x61c -10 m/s^2 to +0x620 -60 m/s) off: every recorded glide frame
+  has +0x77c 0x80a0 and vyLimit 0 (testset web_wings, ct_update mover dump, 763 frames).
+- State OnExit vf13 0x1436940 = 0x1436490 (State::OnExit 0x3674a80, macro &= ~0x10000000, mover +0x77c &= ~0xa0 via
+  0x119e210, an effect 0x2a3eea0 hash 0x9e4ff0a unless the next state IsA HeroStateWingsuitBase 0xb25fdc0), then the
+  wings hide delay by the next state's class: IsA HeroStateJump 0.25, HeroStateCombatChoreoBase 0.01, else 0; into
+  HeroStateWebZip 0.25 when its td +0x93 is 4 (the zip button held) and 0xf2d4a0(tracker, 0x1436ff0, 1); unless the
+  next is a HeroStateWingsuitBase, 0xf33320(tracker, 0, delay); delay below 1e-4: tracker +0x308 = 0.1 (0xf33560).
+  0x1436ff0 (next state change): into HeroStateSwingJump registers 0x1436f70 and hides 0.25 s later, else at once;
+  0x1436f70: 0.25 s into HeroStateWingsuitGlide, else at once. Ported: WingsStateEnter / WingsStateExit /
+  WingsZipHide / WingsSwingJumpHide (web_wings.cpp), tracker WingsMeshRequest (0xf33320) and SetTimer308.
+- The wings mesh (0xf33370 on tracker +0x76e bit 2): with .data 0x99c9701 and 0x99c9702 both 1 (shipped),
+  HeroWingsuitManager 0xb224720 shows (0x1162e80, spawning the actor HeroWingsuit,
+  characters/hero/hero_spiderman_webwings/hero_spiderman_webwings.actor, look by the suit's WingsuitLook) or hides
+  (0x1162e40) it; with 0x99c9702 0, SkinManager's models get the mesh part "wings" (crc32 0xb295ab42) set (0x2b1e4b0).
+  hero_spiderman_webwings.model: 3 meshes, materials hero_spiderman_webwings_advanced (Peter, 528 triangles, 338
+  vertices), _symbiote (same geometry), hero_spiderman_miles_webwings (316 triangles); positions int16 x +0x18
+  without the record's +0x30 offset (the inverse binds place it), UVs half2 at vertex +0xc.
 - CheckTransitions 0x14378d0 tries, in order: +0x7a0; Swing +0x3b8 (0x828 = 0.8 before 0.75 s in state,
   else 0.5) and WingsuitStop +0x470 when 0x831 bit 0; push volume 0x143d5e0; WebZip +0x3e0 (0x831 |= 0x20)
   and web line +0x260; SwingCorner +0x3c8 (0x831 |= 0x10); AirTrick +0x808 (after 0x820 s in phase, 0.05 s
