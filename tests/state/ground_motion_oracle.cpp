@@ -39,6 +39,8 @@ enum Call : uint32_t {
   Query,
   Height,
   Edge,
+  Position,
+  Ahead,
   Count
 };
 struct Context {
@@ -47,8 +49,9 @@ struct Context {
   dropoff::DropoffHunter hunter;
   uint64_t base;
   uint32_t query;
-  float height;
-  bool hasSynced, hasMover, hasHunter, owns, edge;
+  float height, aheadDist, aheadDrop;
+  Vec3 position;
+  bool hasSynced, hasMover, hasHunter, owns, edge, ahead;
   std::vector<uint8_t> log[2];
   uint64_t counts[Count]{};
 } c;
@@ -142,6 +145,27 @@ MSABI bool s_edge(void *actor, float *, float *, float distance, float h) {
   need(actor == c.actor);
   return edge(1, distance, h);
 }
+const Vec3 *position(int s) {
+  call(s, Position);
+  return &c.position;
+}
+bool ahead(int s, float maxDist, float minHeight, float *dist, float *drop) {
+  call(s, Ahead);
+  val(s, maxDist);
+  val(s, minHeight);
+  *dist = c.aheadDist;
+  *drop = c.aheadDrop;
+  return c.ahead;
+}
+MSABI const Vec3 *s_position(void *actor) {
+  need(actor == c.actor);
+  return position(1);
+}
+MSABI bool s_ahead(void *hunter, float *dist, float *drop, float maxDist,
+                   float minHeight) {
+  need(hunter == &c.hunter);
+  return ahead(1, maxDist, minHeight, dist, drop);
+}
 struct Env final : GroundMotionEnv {
   uint64_t SyncedAnim() override { return uint64_t(lookup(0, Synced)); }
   const mover::MoverStandard *Mover() override {
@@ -163,6 +187,11 @@ struct Env final : GroundMotionEnv {
     return height(0, q);
   }
   bool DropEdge(float d, float h) override { return edge(0, d, h); }
+  Vec3 ActorPosition() override { return *position(0); }
+  bool DropAhead(float maxDist, float minHeight, float *dist,
+                 float *drop) override {
+    return ahead(0, maxDist, minHeight, dist, drop);
+  }
 };
 } // namespace
 
@@ -176,7 +205,11 @@ int main() {
   o.exe.patch_jump(0x369ffe0, reinterpret_cast<const void *>(&s_query));
   o.exe.patch_jump(0x36a09c0, reinterpret_cast<const void *>(&s_height));
   o.exe.patch_jump(0xf0c660, reinterpret_cast<const void *>(&s_edge));
+  o.exe.patch_jump(0x378800, reinterpret_cast<const void *>(&s_position));
+  o.exe.patch_jump(0xf0bdd0, reinterpret_cast<const void *>(&s_ahead));
   auto blockedFn = o.fn<MSABI bool (*)(void *, float, float)>(0x1458ce0);
+  auto towardFn = o.fn<MSABI bool (*)(void *, const Vec3 *, const Vec3 *,
+                                       float, float)>(0x1458a50);
   auto requestFn = o.fn<MSABI void (*)(void *, const Vec3 *)>(0xf0cb30);
   ts::Checker check{"state_ground_motion_oracle"};
   Rng r;
@@ -204,6 +237,23 @@ int main() {
     const bool got = GroundMotionBlocked(hasActor, distance, minimum, e);
     check.eq_u32(got, want, "edge guard", i);
     check.eq_bytes(c.log[0], c.log[1], "ordered calls/threshold bits", i);
+    c.mover.stepA = r.number();
+    c.ahead = r.next() % 4 != 0;
+    c.aheadDist = r.number();
+    c.aheadDrop = r.next() & 1 ? r.number() : c.mover.stepA * 0.98f;
+    c.position = {r.number(), r.number(), r.number()};
+    const Vec3 target{r.number(), r.number(), r.number()};
+    Vec3 disp{r.number(), r.number(), r.number()};
+    if (r.next() % 8 == 0)
+      disp = {c.position.x - target.x, 0, c.position.z - target.z};
+    c.log[0].clear();
+    c.log[1].clear();
+    const bool wantToward = towardFn(hasActor ? c.actor : nullptr, &target,
+                                     &disp, distance, minimum);
+    const bool gotToward =
+        GroundMotionBlockedToward(hasActor, target, disp, distance, minimum, e);
+    check.eq_u32(gotToward, wantToward, "edge guard toward target", i);
+    check.eq_bytes(c.log[0], c.log[1], "toward ordered calls", i);
     const auto before = c.hunter;
     const Vec3 direction{r.number(), r.number(), r.number()};
     requestFn(&c.hunter, &direction);
@@ -217,10 +267,12 @@ int main() {
     if (check.failed >= 20)
       return check.report();
   }
-  std::printf("200000 cases; synced%llu, height%llu, edge%llu; exact direction "
-              "writes\n",
+  std::printf("200000 cases; synced%llu, height%llu, edge%llu, position%llu, "
+              "ahead%llu; exact direction writes\n",
               (unsigned long long)c.counts[Owns],
               (unsigned long long)c.counts[Height],
-              (unsigned long long)c.counts[Edge]);
+              (unsigned long long)c.counts[Edge],
+              (unsigned long long)c.counts[Position],
+              (unsigned long long)c.counts[Ahead]);
   return check.report();
 }
