@@ -101,8 +101,13 @@ What the frames show (contact sheets looked at; zooms of GTA capture frames at 1
 - That glide pose is the class bake in data/anim/ycd (trevorswing@class0-4 rebuilt 15:58 today), not the wings; the
   wings-2 pose fix (580e7ffc5, Bend/Yaw_Bend 0) was described as level, belly-down; in these runs he is not.
 
+- wingsmodel6-20261006-164417 (gta5, main a6f85132d = this branch merged): the delivered renders. mb_glide model_d180:
+  shown 18 frames (0.299 s) after the deploy; pull at 3.05 s (z 269.4), low 242.2 at 3.98 s, peak 294.1 at 6.71 s: +51.9 m
+  over the low, +24.7 m over the pull height (wings-2: +51.9 / +24.7). sbs wings_climb_d150_perch: shown 17 frames (0.258 s)
+  after the deploy.
+
 Videos and notes: Mac ~/Desktop/trevorswing-videos/wings-3/ (wings_climb_d150_perch, sbs_dive_pullup,
-mazebank_DRAWPOLY_vs_MODEL (left wings2-after2 mb_after2_d180, right wingsmodel3 mb_model_d180), mazebank_MODEL_fullres,
+mazebank_DRAWPOLY_vs_MODEL (left wings2-after2 mb_after2_d180, right wingsmodel6 mb_model_d180), mazebank_MODEL_fullres,
 wings_MSM2_vs_GTA_stills.png).
 
 ## Handoff / not done
