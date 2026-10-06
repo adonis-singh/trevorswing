@@ -595,18 +595,16 @@ struct ReactGraph::Impl {
     in.user = nullptr;
     return Select(ctx, false);
   }
-  // 0x4c8b60 (BehaviorBotReactGraph vf15 0x4a9080 through 0x4c8a70, on a result with a synced reaction): the synced
-  // node's OnRelease (def +0x60) and OnDone (+0x80) signals fired, the queue run, then 0x4c9c90 with its last argument
-  // 1 (a later candidate replaces an earlier one): the reactions that follow the synced one.
-  ReactResult Outputs(const GraphNode& synced, ReactContext& ctx, ReactWorld& w, std::vector<wam::Instance::Step>& trace) {
+  // 0x4c88f0(manager, handle, graph): one output signal of a reaction node fired (a synced reaction's OnRelease at its
+  // SyncedAnimReleaseEvent, its OnDone at its end, by the reaction states' callbacks), the queue run on the context
+  // vf12 rebuilt, then 0x4c9c90 with its last argument 1 (a later candidate replaces an earlier one).
+  ReactResult Output(uint64_t plugId, ReactContext& ctx, ReactWorld& w, std::vector<wam::Instance::Step>& trace) {
     struct Run r{&ctx, &w};
     in.user = &r;
     trace.clear();
     in.trace = &trace;
     ctx.at<int32_t>(ReactContext::kCandidateCount) = 0;
-    in.Fire(in.HandleOfPlugId(Get<uint64_t>(synced.def, 0x68)));
-    in.Fire(in.HandleOfPlugId(Get<uint64_t>(synced.def, 0x88)));
-    in.RunSignal(0);
+    in.RunSignal(in.HandleOfPlugId(plugId));
     in.trace = nullptr;
     in.user = nullptr;
     return Select(ctx, true);
@@ -637,8 +635,6 @@ ReactGraph::ReactGraph(const wam::Graph& g) : m_(new Impl(g)) {}
 ReactGraph::~ReactGraph() { delete m_; }
 ReactResult ReactGraph::Impact(ReactContext& ctx, ReactWorld& w) { return m_->Run(m_->impact, ctx, w, trace); }
 ReactResult ReactGraph::Incoming(ReactContext& ctx, ReactWorld& w) { return m_->Run(m_->incoming, ctx, w, trace); }
-ReactResult ReactGraph::Outputs(const wam::GraphNode& synced, ReactContext& ctx, ReactWorld& w) {
-  return m_->Outputs(synced, ctx, w, trace);
-}
+ReactResult ReactGraph::Output(uint64_t plugId, ReactContext& ctx, ReactWorld& w) { return m_->Output(plugId, ctx, w, trace); }
 
 }  // namespace msm2::bot

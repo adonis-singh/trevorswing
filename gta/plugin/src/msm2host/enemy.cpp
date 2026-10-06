@@ -111,12 +111,12 @@ struct HostEnemies::Bot {
     msm2::melee::DamagePacket packet{};
     const uint8_t* move = nullptr;  // the packet's move (moveStart)
     // The synced reaction: the guest class, the anchor its join set (the bot's "sync" joint in the world at the join),
-    // the hero clip's release time, the follow-up node the join's react run picked (null: none).
+    // the hero clip's release time, the synced reaction's node (its OnRelease / OnDone pick the follow-up).
     uint32_t guestClass = 0;
     bool joined = false;
     Mat4 anchor{};
     float release = -1.0f;
-    const msm2::wam::GraphNode* follow = nullptr;
+    const msm2::wam::GraphNode* synced = nullptr;  // the synced reaction's node
     // The current reaction's name (the react context's +0x2cc: its node's Name crc, 0x4cb4a0), 0 when not reacting.
     uint32_t reactName = 0;
     // KnockUp: BotReactKnockUpNodeDef's PeakHeight / TimeToPeak (the rise), DescendHeight / TimeToDescend (the slow
@@ -408,10 +408,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 b.anchor = msm2::Mul(b.graph.sync(*in, in->Time()), b.world);
                 b.joined = true;
                 b.reactName = NodeName(*r.synced);
-                // vf15 0x4a9080 -> 0x4c8b60: the synced node's OnRelease / OnDone run picks what follows it.
-                const msm2::bot::ReactResult after = react_.Outputs(*r.synced, ctx, rw);
-                if (after.response) throw std::logic_error("enemy: an attack response reaction is not hosted");
-                b.follow = after.attack;
+                b.synced = r.synced;
                 b.phase = Bot::Phase::Synced;
             } else if (r.attack) {
                 startReaction(b, *r.attack, hero);
@@ -451,10 +448,17 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                                                      in->phase >= 1.0f || !guest);
                 if (!released) break;
                 b.joined = false;
-                if (b.follow) {
-                    const msm2::wam::GraphNode* n = b.follow;
-                    b.follow = nullptr;
-                    startReaction(b, *n, hero);
+                // The synced node's OnRelease (at the release) or OnDone (the clip ended first) run (0x4c88f0) on the
+                // context as it is now picks what follows.
+                const bool atRelease = in->phase < 1.0f;
+                msm2::bot::ReactContext ctx;
+                context(ctx, b, hero, false);
+                ReactWorldOf rw(b, now_, false);
+                const size_t plug = atRelease ? msm2::bot::ReactGraph::kSyncedOnRelease : msm2::bot::ReactGraph::kSyncedOnDone;
+                const msm2::bot::ReactResult after = react_.Output(DefGet<uint64_t>(b.synced->def, plug + 8), ctx, rw);
+                if (after.response || after.synced) throw std::logic_error("enemy: a synced or response reaction after a synced one is not hosted");
+                if (after.attack) {
+                    startReaction(b, *after.attack, hero);
                 } else if (b.airborne) {
                     b.phase = Bot::Phase::Ragdoll;  // an air reaction without a follow-up: the fall is GTA's
                 } else {
