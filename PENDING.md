@@ -250,3 +250,9 @@ Package port/ (the ported MSM2 traversal, camera, anim graph) as a standalone li
 interface (every world/input/time query it asks, everything it returns), and the tools (retarget/bake, swing volume and
 ledge generation, MSM2 reference recordings, sbs/feel checks), so a host for another game can be written without touching
 the MSM2 code. Queued by the user ("yeah sure that sounds like a good idea"); start after Phase 1 is done.
+
+## Later (user, 2026-10-06): game-feel handbook
+A write-up of the feel mechanisms found while matching MSM2 and hosting in GTA (commitment timers, speed-for-height glide,
+radial stick dead zone, authored 0 s cuts vs soft blends, data-driven variants, camera lag/sway/shake rules, assist rules
+for attach/wall run/swing point placement, frame-time averaging; GTA's script/task takeover, draw budgets, world data
+quirks), with real numbers, from the agents' logs and RE docs. Design knowledge only, no code/data. Not started.
