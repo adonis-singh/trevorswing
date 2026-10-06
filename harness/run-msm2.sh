@@ -4,6 +4,7 @@
 # MSM2_INSTANCE (default msm2; the same table as INSTANCES in harness/msm2.py): each instance has its own Wine prefix,
 # hook control port and log directory, Proton log directory and vkd3d shader cache; the game files are shared.
 # TS_REFRESH (default 60): the gamescope refresh rate; a take above 60 fps also needs the game's VSync off.
+# MSM2_GAME_DIR (default ~/Games/MSM2): the install to run, e.g. lsmap's hard-linked copy with its modded toc.
 case "${MSM2_INSTANCE:-msm2}" in
 msm2) port=27150 hookdir='data\hook' cache="$HOME/Games/MSM2" logs="$HOME/Games/logs" ;;
 msm2b) port=27151 hookdir='data\hook\msm2b' cache="$HOME/Games/prefixes/msm2b" logs="$HOME/Games/logs/msm2b" ;;
@@ -35,6 +36,7 @@ if [ -n "${TS_CAPTURE_PRODUCER_CLOCK:-}" ]; then
     game_env=(env -u TS_CAPTURE_PRODUCER_CLOCK -u TS_CAPTURE_CLOCK_SO "LD_PRELOAD=${LD_PRELOAD:-}")
 fi
 mkdir -p "$WINEPREFIX" "$logs" "$HOME/Projects/trevorswing/${hookdir//\\//}"
-cd "$HOME/Games/MSM2"
+game="${MSM2_GAME_DIR:-$HOME/Games/MSM2}"
+cd "$game"
 exec systemd-run --user --scope --quiet --slice=games.slice "${capture_env[@]}" "$gamescope_bin" --backend headless --prefer-vk-device 10de:2b85 -W 1920 -H 1080 -r "${TS_REFRESH:-60}" -- \
-    "${game_env[@]}" umu-run "$HOME/Games/MSM2/Spider-Man2.exe" -nolauncher "$@"
+    "${game_env[@]}" umu-run "$game/Spider-Man2.exe" -nolauncher "$@"
