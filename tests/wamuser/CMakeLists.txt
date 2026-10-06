@@ -1,0 +1,11 @@
+# HeroWAMUser and the other user-side WAM context inputs (port/wamuser, docs/re/wam-user.md).
+# Oracle: the originals from Spider-Man2.exe on random states vs the port (needs the game files).
+difftest(wamuser_oracle user_oracle.cpp)
+target_link_libraries(wamuser_oracle PRIVATE swingoracle)
+
+# Replay of the recorded HeroWAMUser producers on dev/wamuser-2 (data/scratch/claude-wam-user/take/wu2.spec): each
+# pre / location pass pre -> post bit for bit, the flag set / clear and macro calls, the user context fields of
+# 0xfc9460, and the flags chained through every recorded writer over the session.
+add_executable(wamuser_replay user_replay.cpp)
+target_link_libraries(wamuser_replay PRIVATE msm2port tsrec)
+add_test(NAME wamuser_replay COMMAND wamuser_replay ${TS_RECORDINGS_DIR} dev/wamuser-2)
