@@ -69,7 +69,9 @@ WORLD_STARTS = {
     "air_ls_river": (800.0, -470.0, 60.0, 180.0),
     "air_zancudo_river": (-1450.0, 2300.0, 50.0, 0.0),
     "loop_267": (267.0, -719.0, 81.7, 0.0),
-    "air_fib_facade": (119.7, -726.1, 236.0, 340.0),
+    # 7 m in front of the FIB tower's north face, facing it (the old 119.7,-726.1,236.0 is inside the tower: on v_fib01's
+    # floor at 233.95 under its slab at 236.55, the interior collision imported since)
+    "air_fib_facade": (122.0, -716.0, 240.0, 160.0),
 }
 
 
