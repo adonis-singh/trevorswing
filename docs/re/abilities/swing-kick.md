@@ -231,3 +231,17 @@ would detect the ped along the swing arc, play the kick clip and apply a ragdoll
 The kick motion is about 1,500 decompiled lines (vf27, vf30 and its three phases, the warp setup, the motion
 warp, the integrator) plus the hunter and the melee clip's root motion. The WAM graph pick is not needed: the
 host triggers the kick itself (in the air, ped within SwingKickMeleeRange, melee held).
+
+## The web line (claude-swingkick, 10-06)
+
+MSM2 (dev/swingkick-web / -web2): the kick's TweakSync aims MeleeSwingPointHunter at its start (vf27, 0xf3d860(start,
+-1, -1)); each frame 0x125af80 takes the hunter's result (24 rays up around the aim point, the highest-closest hit in
+front) as the web point +0x530 (mode 2), else start + (0, 50, 0), and sets it as every WebLineEventManager point. The
+clip's StartWebLineEvent (0.1 s, kRightHand, WebLineLocationOffset, kSwing) spawns a WebShooterLine that acquires a
+kind-2 rope (slot 1, user 5) and moves its far end to the manager's point every frame; StopWebLineEvent (1.2 s) or the
+melee exit (HeroStateMeleeBase vf13 -> manager vf3 0x1031fd0) releases it; the line dies 2 s later. The WAM picker
+also aims the hunter at the hero every frame of its window (from the windup's entry).
+Ported with exe oracles: msm2/melee_swing_hunter.h (`swingkick_hunter_oracle`, `swingkick_hunter_replay`),
+swingkick::WebPoint, msm2/web_line_events.h (`webline_events_oracle`, `webline_events_replay`). Hosted:
+gta/plugin/src/msm2host/kickweb.{h,cpp} (HostKickWeb; `swingkick_kickweb_replay` 22,946 checks 0 mismatches on
+dev/swingkick-web2; kick_host). STAND-IN: the WAM aim's window (windup and kick). docs/log/claude-swingkick.md.
