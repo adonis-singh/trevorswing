@@ -564,7 +564,7 @@ void GtaWorld::peds(Vec3 center, float radius, std::vector<WorldPed>& out) {
         p.inAir = ENTITY::IS_ENTITY_IN_AIR(e);
         if (const auto bot = botPeds_.find(e); bot != botPeds_.end()) {
             p.inAir = bot->second.airborne;
-            p.ragdoll = bot->second.down;
+            p.botFlags = bot->second.flags;
         }
         p.heightAbove = std::fmax(0.0f, ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(e) - kPedOrigin);
         auto it = pedGround_.find(e);
@@ -679,7 +679,7 @@ std::unique_ptr<ClipSink> GtaWorld::pedClips(int ped) {
 
 bool GtaWorld::pedDead(int ped) { return PED::IS_PED_DEAD_OR_DYING(ped, true); }
 
-void GtaWorld::pedBotState(int ped, bool airborne, bool down) { botPeds_[ped] = {airborne, down}; }
+void GtaWorld::pedBotState(int ped, bool airborne, uint32_t flags) { botPeds_[ped] = {airborne, flags}; }
 
 void GtaWorld::pedFight(int ped) { TASK::TASK_COMBAT_PED(ped, PLAYER::PLAYER_PED_ID(), 0, 16); }
 

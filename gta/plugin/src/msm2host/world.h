@@ -102,7 +102,7 @@ public:
     std::unique_ptr<ClipSink> pedClips(int ped) override;
     bool pedDead(int ped) override;
     void releasePed(int ped, bool ragdoll, const Vec3& velocity) override;
-    void pedBotState(int ped, bool airborne, bool down) override;
+    void pedBotState(int ped, bool airborne, uint32_t flags) override;
     void pedFight(int ped) override;
     // The hits since the last call (the plugin's melee_hit events).
     std::vector<PedHit> takeHits() { return std::exchange(pedHits_, {}); }
@@ -160,7 +160,8 @@ private:
     std::vector<Push> pushes_;
     std::unordered_map<int, float> pedGround_;
     struct BotPed {
-        bool airborne, down;
+        bool airborne;
+        uint32_t flags;
     };
     std::unordered_map<int, BotPed> botPeds_;  // the taken peds' MSM2 state (pedBotState)  // a ped's seconds on the ground (> 0) or in the air (< 0)
     std::vector<PedHit> pedHits_;                // hitPed since the last takeHits
