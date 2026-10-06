@@ -220,3 +220,59 @@ void ThreatRegisterMessage(DodgeManager& m, size_t rec, ThreatEnv& env);
 void ThreatSense(DodgeManager& m, ThreatSenseEnv& env);
 
 }  // namespace msm2::state
+
+namespace msm2::state {
+
+// The hero's damage filter (manager +0x1ae0, 32 entries of 0x10: record serial (0 = detached), attacker handle,
+// flags (0x8000 dodge immunity, 0x10000 beat to the punch, 0x4018000 kept while the record lives), time left; count
+// +0x1ce0): the Health component ignores the listed attackers' damage (0x341efb0 adds a handle, 0x341f150 removes it).
+struct ThreatImmunityEnv {
+  virtual ~ThreatImmunityEnv() = default;
+  virtual void AddFilter(uint32_t handle) = 0;     // 0x29bd7b0(manager +0x50), 0x341efb0
+  virtual void DropFilter(uint32_t handle) = 0;    // 0x29bd7b0(manager +0x50), 0x341f150
+  virtual void FilterObject() = 0;                 // 0x108cb90's one 0x29bd7b0(manager +0x50) before its drops
+};
+// 0x1085220(manager, record, bits): the record's entry loses `bits` (removed when none are left); the record takes
+// `bits` and the attacker is added to the filter.
+void ThreatImmune(DodgeManager& m, size_t rec, uint32_t bits, ThreatImmunityEnv& env);
+// 0x108a2b0(manager, record, bits, time, mode, detach): a timed entry for an attacker whose record has `bits` (mode 0
+// keeps the longer time, 1 the old one, else the new).
+void ThreatTimedImmune(DodgeManager& m, size_t rec, uint32_t bits, float time, int32_t mode, bool detach,
+                       ThreatImmunityEnv& env);
+// 0x108cb90(manager, dt): the filter's countdown; expired entries clear their record's bits and leave the filter
+// unless another entry or a living record (0x4018000) keeps the attacker.
+void ThreatImmunityTick(DodgeManager& m, float dt, ThreatImmunityEnv& env);
+
+// The calls of the dodge reaction 0x1088650 and the beat-to-the-punch pass 0x108c620.
+struct ThreatDodgeEnv : ThreatImmunityEnv {
+  virtual uint64_t FindActor(uint32_t handle) = 0;             // 0x28a8970
+  virtual uint64_t FindHandleObject(uint32_t handle) = 0;      // 0x29bd7b0
+  virtual bool ModifierAllows(uint64_t object, uint32_t dodgeType) = 0;  // 0xa91100 (DodgeableAttackModifier)
+  virtual const float* ActorMatrix(uint64_t actor) = 0;        // [actor]
+  virtual bool HeroHasThreatSensor() = 0;                      // the hero's HeroThreatSensor 0xb1f3850 component
+  virtual uint32_t DifficultyIndex() = 0;                      // 0x1086c20
+  virtual uint32_t HeroId() = 0;                               // 0x29ba730
+  virtual uint8_t* Post(const ThreatMessage& m) = 0;           // 0x2a3eea0
+  virtual void SendTo(DodgeReactionEvent& event, uint32_t handle) = 0;  // 0x29ba890(manager, event, handle)
+  // 0x108c620's first block: the hero's melee move on a target lands first ([cache +0x178] +0x118 and +0x6c, the
+  // move component 0xae905c0, its time 0x28cc750 against +0x1150 ? +0x1078 : +0x1178, 0xfb9dc0 / 0x3b68e0);
+  // `target` from 0x10b71f0, `move` = [cache +0x178] +0x118.
+  virtual bool BeatToThePunch(uint32_t& target, int32_t& move) = 0;
+  virtual uint64_t FindComponent(uint64_t actor, uint32_t classInfo) = 0;  // the attacker's HitReactGame 0xadf08f0
+  virtual void PacketBegin(int32_t move) = 0;   // 0x39ef460 and 0xfb8d00([cache +0x1f0], move, 2, &packet, 0)
+  virtual bool Interrupts(uint64_t component) = 0;  // 0x69a3d0(component, 0, 0, &packet, 0)
+  // The DamagePacket's construction 0x39ec800 (stage 0), 0x39eed40 after a begin (1), destruction 0x39ec9b0 (2).
+  virtual void PacketScope(int stage) = 0;
+};
+// 0x10883f0(manager, record, dir): the dodge direction against the attack's DodgeLeft/Right/Away/Toward (desc flags
+// 0x8000 / 0x10000 / 0x20000 / 0x40000) in the attacker's frame.
+bool ThreatDodgeDirection(DodgeManager& m, size_t rec, const Vec3& dir, ThreatDodgeEnv& env);
+// 0x1088650(manager, config, event, index, out): the active dodge (+0x1d30) against record `index`: 0 not this
+// attack, 1 dodged, 2 accurate, 3 perfect; the dodged message to the hero, the record's immunity.
+uint32_t ThreatReact(DodgeManager& m, const uint8_t* config, DodgeReactionEvent& event, uint32_t index,
+                     DodgeStartDecision* out, ThreatDodgeEnv& env);
+// 0x108c620: beat to the punch (records hit first by the hero's melee move take immunity 0x10000) and the 0x10000
+// entries' refresh.
+void ThreatBeatPass(DodgeManager& m, ThreatDodgeEnv& env);
+
+}  // namespace msm2::state

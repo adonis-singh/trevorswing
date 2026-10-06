@@ -38,12 +38,12 @@ float value() {
 }
 ts::Oracle* O;
 constexpr uint32_t kClasses[] = {0xae8b270, 0xae888d0, 0xba9e3a0, 0xad6ec60, 0xb6c9cc0, 0xc247f40, 0xad790a0,
-                                 0xc1e0740, 0xb8786c0};
+                                 0xc1e0740, 0xb8786c0, 0xb1f3850, 0xadf08f0, 0xae905c0};
 struct Actor {
   alignas(16) uint8_t b[0x90]{};
   uint32_t handle = 0;
-  bool comp[9]{};
-  alignas(16) uint8_t compObj[9][0x130]{};
+  bool comp[12]{};
+  alignas(16) uint8_t compObj[12][0x1200]{};
   alignas(16) float xf[0x20]{};
   float pos[3];
 };
@@ -53,6 +53,8 @@ alignas(16) uint8_t cache[0x200], settings[0x10], config[0x1410], sense[0x3b0], 
     webObj[0xc00], webIface[0x10], damageFilter[0x10], handleObj[3][0x100], entity[0x10], penalty[0x40],
     rangedObj[0x100], rangedInfo[0x100], rangedComp[0x40];
 void* webVt[16];
+alignas(16) uint8_t meleeMgr[0x200], wamUser[0x10], moveObj[0x100], heroAnim[0x10];
+uint8_t eventBuf[0x178];
 struct Ctx {
   DodgeManager manager, original, expected;
   uint8_t senseExp[0x3b0], senseOrig[0x3b0];
@@ -64,6 +66,9 @@ struct Ctx {
   float ts, actorValue, layerTime;
   uint32_t got;
   float pos[3];
+  bool allows, interrupts, moveObjNull;
+  float moveTime, moveFrac;
+  uint32_t meleeTarget;
   uint64_t stats[16]{};
   int visIdx = 0;
 } c;
@@ -200,6 +205,42 @@ struct Env final : ThreatSenseEnv {
   void TimeScaleSet(float s, float t) override { tag(49); append(std::bit_cast<uint32_t>(s)); append(std::bit_cast<uint32_t>(t)); }
 } env;
 
+
+struct DodgeEnvO final : ThreatDodgeEnv {
+  void AddFilter(uint32_t h) override { tag(60); append(h); }
+  void DropFilter(uint32_t h) override { tag(16); append(h); }
+  void FilterObject() override {}
+  uint64_t FindActor(uint32_t h) override { return findActor(h); }
+  uint64_t FindHandleObject(uint32_t h) override { return handleObject(h); }
+  bool ModifierAllows(uint64_t o, uint32_t t) override { tag(61); append(o); append(t); return c.allows; }
+  const float* ActorMatrix(uint64_t a) override { return get<const float*>(reinterpret_cast<uint8_t*>(a)); }
+  bool HeroHasThreatSensor() override { return findComponent(reinterpret_cast<uint64_t>(actors[6].b), 0xb1f3850) != 0; }
+  uint32_t DifficultyIndex() override { tag(10); return c.override_ ? 0 : c.level; }
+  uint32_t HeroId() override { tag(8); return c.heroId; }
+  uint8_t* Post(const ThreatMessage& m) override { return post(m); }
+  void SendTo(DodgeReactionEvent& e, uint32_t h) override { tag(62); append(h); c.log[c.side].insert(c.log[c.side].end(), e.b, e.b + sizeof e.b); }
+  bool BeatToThePunch(uint32_t& target, int32_t& move) override {
+    move = get<int32_t>(meleeMgr + 0x118);
+    tag(63); target = c.meleeTarget;
+    if (move == 0 || get<int32_t>(meleeMgr + 0x6c) != -1) return false;
+    const uint64_t comp = findComponent(reinterpret_cast<uint64_t>(actors[6].b), 0xae905c0);
+    if (!comp) return false;
+    const uint8_t* cp = reinterpret_cast<const uint8_t*>(comp);
+    const float th = get<uint32_t>(cp + 0x1150) != 0 ? get<float>(cp + 0x1078) : get<float>(cp + 0x1178);
+    tag(27); append(reinterpret_cast<uint64_t>(heroAnim));
+    if (c.layerTime > th) return false;
+    tag(64);
+    tag(65); append(std::bit_cast<uint32_t>(c.layerTime)); append(std::bit_cast<uint32_t>(th));
+    if (c.moveObjNull) return false;
+    if (!(c.moveFrac >= 0.0f)) return false;  // jb: unordered skips
+    return !(c.moveFrac > get<float>(moveObj + 0x64));  // cmovbe: unordered counts
+  }
+  uint64_t FindComponent(uint64_t a, uint32_t cls) override { return findComponent(a, cls); }
+  void PacketBegin(int32_t move) override { tag(66); tag(67); append(move); }
+  bool Interrupts(uint64_t comp) override { tag(68); append(comp); return c.interrupts; }
+  void PacketScope(int stage) override { tag(70 + stage); }
+} denv;
+
 // Native stubs.
 MSABI void* sFindActor(const uint32_t* h) { return reinterpret_cast<void*>(findActor(*h)); }
 MSABI void* sFindIndexed(uint8_t* list, uint8_t* cls) { return reinterpret_cast<void*>(findComponent(uint64_t(list - 0x80), uint32_t(cls - O->exe.at(0)))); }
@@ -271,6 +312,20 @@ MSABI void sTsSet(void* o, uint32_t k, float s, float t, void* p, uint32_t z) {
   env.TimeScaleSet(s, t);
 }
 
+MSABI void sAddFilter(void* obj, uint32_t h) { need(obj == damageFilter); denv.AddFilter(h); }
+MSABI bool sAllows(void* o, uint32_t t) { return denv.ModifierAllows(uint64_t(o), t); }
+MSABI uint32_t sDiffIdx() { return denv.DifficultyIndex(); }
+MSABI void sSendTo(void* mgr, uint8_t* e, uint32_t h) { need(mgr == &c.manager); denv.SendTo(*reinterpret_cast<DodgeReactionEvent*>(e), h); }
+MSABI uint32_t* sMeleeTarget(void* mm, uint32_t* out) { need(mm == meleeMgr); tag(63); *out = c.meleeTarget; return out; }
+MSABI void* sMoveObj(void* w) { need(w == wamUser); tag(64); return c.moveObjNull ? nullptr : moveObj; }
+MSABI float sMoveFrac(void* a, float t, float th) { need(a == actors[6].b); tag(65); append(std::bit_cast<uint32_t>(t)); append(std::bit_cast<uint32_t>(th)); return c.moveFrac; }
+MSABI void* sPacketCtor(void* p) { tag(70); return p; }
+MSABI void sPacketVf10(void*) { tag(66); }
+MSABI void sPacketFill(void* w, int32_t move, uint32_t k, void*, uint8_t z) { need(w == wamUser && k == 2 && z == 0); tag(67); append(move); }
+MSABI bool sInterrupts(void* comp, uint64_t a, uint64_t b, void*, uint8_t z) { need(a == 0 && b == 0 && z == 0); return denv.Interrupts(uint64_t(comp)); }
+MSABI void sPacketEnd(void*) { tag(71); }
+MSABI void sPacketDtor(void*) { tag(72); }
+
 void randomWorld() {
   for (int i = 0; i < 7; ++i) {
     Actor& a = actors[i];
@@ -307,6 +362,11 @@ void randomWorld() {
   c.got = uint32_t(next());
   for (auto& p : c.pos) p = (next() & 1) ? value() : float(int32_t(next() % 200) - 100) / 10.0f;
   c.heroLocal = (next() % 8) != 0;
+  c.allows = next() & 1; c.interrupts = next() & 1; c.moveObjNull = (next() % 4) == 0;
+  c.moveFrac = value(); c.meleeTarget = handles[next() % 8];
+  put(meleeMgr + 0x118, (next() & 1) ? 0 : int32_t(next()));
+  put(meleeMgr + 0x6c, (next() % 4) ? -1 : int32_t(next()));
+  for (size_t k = 0; k < sizeof moveObj; k += 4) put(moveObj + k, value());
   c.webBusy = (next() % 4) == 0;
   for (auto& v : c.vis) v = next() & 1;
   c.visIdx = 0;
@@ -381,6 +441,8 @@ bool compare(const char* what, uint32_t test, uint64_t& checked, uint64_t& faile
         if (f == 1) {
           size_t i = 0;
           while (i < c.log[0].size() && i < c.log[1].size() && c.log[0][i] == c.log[1][i]) ++i;
+          if (getenv("DUMPLOG")) std::printf("  frac %08x obj64 %08x null %d target %08x\n", std::bit_cast<uint32_t>(c.moveFrac), get<uint32_t>(moveObj + 0x64), c.moveObjNull, c.meleeTarget);
+          if (getenv("DUMPLOG")) for (int sd = 0; sd < 2; ++sd) { std::printf("  side%d:", sd); for (size_t k = 0; k + 4 <= c.log[sd].size(); k += 4) std::printf(" %08x", get<uint32_t>(&c.log[sd][k])); std::printf("\n"); }
           std::printf("  logs %zu / %zu bytes, first difference at %zu (port tag %u native tag %u)\n", c.log[0].size(),
                       c.log[1].size(), i, i + 4 <= c.log[0].size() ? get<uint32_t>(&c.log[0][i & ~3ull]) : 0,
                       i + 4 <= c.log[1].size() ? get<uint32_t>(&c.log[1][i & ~3ull]) : 0);
@@ -417,10 +479,18 @@ int main() {
       {0x28a5b60, (const void*)sLocal}, {0x2c9faa0, (const void*)sCamera}, {0x1137b90, (const void*)sWeb},
       {0x2c6e280, (const void*)sVisible}, {0xa24a30, (const void*)sRangedFind}, {0xa24b30, (const void*)sRangedInfo},
       {0xab9c90, (const void*)sRangedPrius}, {0x28a42c0, (const void*)sCreate}, {0x3efba0, (const void*)sNotify},
-      {0x1085010, (const void*)sReact}, {0x2db0240, (const void*)sTsClear}, {0x2db0190, (const void*)sTsSet}};
+      {0x1085010, (const void*)sReact}, {0x2db0240, (const void*)sTsClear}, {0x2db0190, (const void*)sTsSet},
+      {0x341efb0, (const void*)sAddFilter}, {0xa91100, (const void*)sAllows}, {0x1086c20, (const void*)sDiffIdx},
+      {0x29ba890, (const void*)sSendTo}, {0x10b71f0, (const void*)sMeleeTarget}, {0xfb9dc0, (const void*)sMoveObj},
+      {0x3b68e0, (const void*)sMoveFrac}, {0x39ec800, (const void*)sPacketCtor}, {0x39ef460, (const void*)sPacketVf10},
+      {0xfb8d00, (const void*)sPacketFill}, {0x69a3d0, (const void*)sInterrupts}, {0x39eed40, (const void*)sPacketEnd},
+      {0x39ec9b0, (const void*)sPacketDtor}};
   for (const auto& [rva, fn] : patches) oracle.exe.patch_jump(rva, fn);
   put(cache + 0x80, static_cast<void*>(settings));
   put(cache + 0xb8, static_cast<void*>(webObj));
+  put(cache + 0x178, static_cast<void*>(meleeMgr));
+  put(cache + 0x1f0, static_cast<void*>(wamUser));
+  put(cache + 0x50, static_cast<void*>(heroAnim));
   webVt[14] = reinterpret_cast<void*>(sWebVf);
   put(webIface, static_cast<void*>(webVt));
   using Win = void (MSABI*)(void*, bool);
@@ -442,6 +512,81 @@ int main() {
       if (!c.msgs[1].empty()) ++c.stats[2 + sensePass];
     }
   }
+
+  using React = uint32_t (MSABI*)(void*, const void*, void*, int32_t, void*);
+  using Imm = void (MSABI*)(void*, void*, uint32_t);
+  using TImm = void (MSABI*)(void*, void*, uint32_t, float, int32_t, uint8_t);
+  using Tick = void (MSABI*)(void*, float);
+  using Beat = void (MSABI*)(void*);
+  for (uint32_t test = 0; test < 500000; ++test) {
+    randomWorld();
+    for (auto& a : actors) put(a.b, static_cast<void*>(a.xf));  // 0x10883f0 reads the attacker's matrix unchecked
+    randomManager(c.original);
+    const int kind = int(test % 5);
+    const uint32_t idx = uint32_t(next() % 16);
+    const size_t rec = 0x58 + size_t(idx) * 0xa0;
+    put(c.original.b + 0x1d30, uint32_t(next() % 26));
+    c.original.b[0x1d95] = next() & 1;
+    put(c.original.b + 0x1d48, Vec3{value(), value(), value()});
+    put(c.original.b + 0x1ce0, uint32_t(next() % 33));
+    for (uint32_t k = 0; k < 32; ++k) {
+      if (next() & 1) put(c.original.b + 0x1ae0 + k * 0x10, get<uint32_t>(c.original.b + 0x58 + (next() % 16) * 0xa0));
+      if (next() & 1) put(c.original.b + 0x1ae0 + k * 0x10, 0u);
+      put(c.original.b + 0x1ae4 + k * 0x10, handles[next() % 8]);
+      put(c.original.b + 0x1aec + k * 0x10, value());
+    }
+    if (kind == 0 && (next() & 3)) {  // a live, active, undodged attack the dodge can match
+      uint8_t* r = c.original.b + rec;
+      put(r + 8, actors[next() % 6].handle);
+      put(r + 4, int32_t(next() % 2));
+      put(r + 0x8c, (get<uint32_t>(r + 0x8c) & ~0x200083u) | 8u);
+      put(r + 0x88, get<uint32_t>(r + 0x88) | 0xc01u);
+      put(c.original.b + 0x1d30, uint32_t(1 + next() % 23));
+      if (next() & 1) put(r + 0x7c, -1.0f);
+    }
+    const uint32_t bits = (next() & 1) ? 0x8000u : uint32_t(next());
+    const float t = value();
+    const int32_t mode = int32_t(next() % 3);
+    const bool detach = next() & 1;
+    DodgeStartDecision outP{}, outN{};
+    for (auto& f : outP.flags) f = uint8_t(next() & 1);
+    outN = outP;
+    const bool withOut = next() & 1;
+    for (size_t k = 0; k < sizeof eventBuf; k += 8) put(eventBuf + k, next());
+    DodgeReactionEvent evP, evN;
+    std::memcpy(evP.b, eventBuf, sizeof evP.b);
+    std::memcpy(evN.b, eventBuf, sizeof evN.b);
+    uint32_t rp = 0, rn = 0;
+    begin(0); c.manager = c.original;
+    switch (kind) {
+      case 0: rp = ThreatReact(c.manager, config, evP, idx, withOut ? &outP : nullptr, denv); break;
+      case 1: ThreatImmune(c.manager, rec, bits, denv); break;
+      case 2: ThreatTimedImmune(c.manager, rec, bits, t, mode, detach, denv); break;
+      case 3: ThreatImmunityTick(c.manager, t, denv); break;
+      default: ThreatBeatPass(c.manager, denv); break;
+    }
+    c.expected = c.manager;
+    std::memcpy(c.senseExp, sense, sizeof sense);
+    begin(1); c.manager = c.original;
+    switch (kind) {
+      case 0: rn = oracle.fn<React>(0x1088650)(&c.manager, config, evN.b, int32_t(idx), withOut ? &outN : nullptr); break;
+      case 1: oracle.fn<Imm>(0x1085220)(&c.manager, c.manager.b + rec, bits); break;
+      case 2: oracle.fn<TImm>(0x108a2b0)(&c.manager, c.manager.b + rec, bits, t, mode, detach); break;
+      case 3: oracle.fn<Tick>(0x108cb90)(&c.manager, t); break;
+      default: oracle.fn<Beat>(0x108c620)(&c.manager); break;
+    }
+    const char* names[] = {"react", "immune", "timed", "tick", "beat"};
+    bool ok = compare(names[kind], test, checked, failed);
+    ++checked;
+    if (kind == 0 && (rp != rn || std::memcmp(evP.b, evN.b, sizeof evP.b) != 0 || std::memcmp(&outP, &outN, 10) != 0)) {
+      ok = false;
+      if (failed++ < 12) std::printf("FAIL react result case%u port %u native %u\n", test, rp, rn);
+    }
+    if (ok) { ++c.stats[4 + kind]; if (kind == 0 && rn >= 2) ++c.stats[9]; }
+  }
+  std::printf("dodge part: react %llu (accurate/perfect %llu), immune %llu, timed %llu, tick %llu, beat %llu\n",
+              (unsigned long long)c.stats[4], (unsigned long long)c.stats[9], (unsigned long long)c.stats[5],
+              (unsigned long long)c.stats[6], (unsigned long long)c.stats[7], (unsigned long long)c.stats[8]);
   std::printf("threat_window_oracle: %llu checks / %llu mismatches; windows %llu (with messages %llu), sense %llu (with messages %llu)\n",
               (unsigned long long)checked, (unsigned long long)failed, (unsigned long long)c.stats[0],
               (unsigned long long)c.stats[2], (unsigned long long)c.stats[1], (unsigned long long)c.stats[3]);
