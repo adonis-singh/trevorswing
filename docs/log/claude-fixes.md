@@ -10,7 +10,8 @@ limits of 0 deg for Roll, AirDodge, JumpDodge, DodgeToWall, BeamIdleChargeJump; 
 - Merged: bake_classes config + event classes (6e9e14878), ground air dodge (308bece6d), checkBaked's data classes
   (db423b331), limits takes (f146365f4, c7a14ddfe), BelowAll hand-back (2e1664e8d). Bake from main 6e9e14878 installed
   19:58. msm2_limits.json regenerated and installed 20:20.
-- Running or open: see "5. GTA fuzz" below.
+- Nothing of claude-fixes is running; no game, lock or unit is held. Open items: section 5's findings and the wall
+  pass-through in section 3.
 
 ## 1. Classes the hosted states request that were not baked
 
@@ -98,6 +99,23 @@ segments, then Trevor put at the fatal point in GTA control (settings control=of
   (percentiles over more frames). Swing facing unchanged.
 - Lint rerun (data/scratch/claude-fixes/lint.sh, rerun2.py: the 20 configs' latest renders with the old and the new limits): peter_roll_perch (sbs-dodgeweb-20261006-133404) passes again (camera_over 27 -> 0); peter_wall_dodge_perch camera_over 91 -> 0 (still fails on its other checks, as before); peter_air_dodge_perch camera_lag 1 -> 0. No other change.
 
-## 5. GTA fuzz after the fixes
+## 5. Fuzz after the fixes
 
-(filled in below)
+- GTA (gta5, main 2e1664e8d + the fuzzer fix f93460dfb, session fixfuzz-20261006-202753, play 1, 1800 rows, seeds
+  14000-14041, 3 scripts on each of the 14 WORLD_STARTS; data/scratch/claude-fixes/gfuzz): 4 findings in 42 scripts.
+  No "no baked clip", no "air dodge from a ground state", no wamtarget throw.
+  - 14024 air_paleto frame 994 below_all: hosted jump at -183.6,6331.2,33.6, GTA took the ped (the new hand-back).
+  - 14031 alamo_shore frame 1101 fatal_handback in air_dodge: `map::at` (a std::map / unordered_map lookup of a key it
+    lacks; the pad mashes LB, X, A+B, RB+Y with both triggers during the AirDodge). Not reproduced offline (tse_game on
+    the same pad: Run, jump, air_dodge 1024-1059, no throw). Not traced: the fuzzer deletes the run's csv.
+  - 14037 air_alamo frame 813 fatal_handback in roll: `HostGround: roll: TM +0x3e0 with +0x04` (ground.cpp:1334, an
+    unhosted HeroStateRoll branch; B, B with the stick back-left).
+  - 14033 loop_267 frame 703 stuck: 21.1 s within 6 m over air_dodge / dodge_to_wall / fall / idle / jump / melee /
+    run / swing_jump / wall_crawl / wall_run / zip (a button mash at the loop_267 roof).
+- Offline (tse_game of this branch, --world, 2400 rows, seeds 11000-11063 as claude-qa's offline2): 25 findings in 64.
+  Water 19 (tse_game has no water states), stuck 1 (11015 air_hills_west, as before), below all 5, now stopped by
+  BelowAll's message: 11036 and 11042 (section 3) and three more, each with nothing under the point and a box of the
+  host's world above it: 11000 hills_rockface -484.5,306.2,83.3 (under ss1_12_0's BUSHES box, bottom 83.52: inside the
+  hedge box), 11040 loop_267 293.2,-700.3,37.4 (under dt1_06_0's roof box at 86.87: inside the Pillbox hospital shell),
+  11010 air_ls_river 875.1,-470.3,45.7 (under prop_bush_med_03, nothing down to -100). No wamtarget, no class or ground
+  dodge throw (offline2 on 6a4eca492 had 26 wamtarget throws).
