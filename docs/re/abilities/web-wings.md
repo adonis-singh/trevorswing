@@ -336,8 +336,13 @@ enter time sits at driver `+0xe0` as in MSM2's State base; the ability table is 
 from the snapshot (1 in the Peter save: every recorded start leaves HTM `+0xae6` = 1 and `+0xaec` = 0.7, and
 the pad deploys with Y alone, RT released, about 4 frames after the press: `kWingsuit` 0xa8f5e0e4 is Y, `kRoll`
 0x5f911068 is B, `kFallDive` 0xce39bb4c is LS).
-STAND-INs: camera leveling and shakes, audio, render parameters, rewards, events, dodge. Sweeps resolve at
-issue time through `World::sweep`. The rest comes from the host through `WingsHost` (input, anim graph
+STAND-INs: audio, render parameters, rewards, events, dodge. The camera calls are MSM2's on the host camera:
+the deploy leveling (0x105fce0, 0x1061950), the deploy shake 0x143dec0 (`WingsDeployShake`: HeroCameraConfig
+ShakeWingsuitDeploy, amplitude from the carried vertical speed, -40..-20 m/s x0.8 at OnEnter, -30..-10 m/s with the
+fast-entry leveling), the looping ShakeWingsuitGlide (amplitude and time rate Sat((t - 0.3) / 0.7), stopped with a
+0.5 s fade at OnExit), the heading 0x143f4b0 into cm +0x14c / +0x158 and SwingCam +0x220 / +0x22c (both cleared at
+OnExit, 0xf73920) and the fast entry's CameraTargetBlender hold 0x33341a0(0.35) with its release 0x143f3b0
+(0x33336a0, then 0x3333fe0(0, 0.25)). Sweeps resolve at issue time through `World::sweep`. The rest comes from the host through `WingsHost` (input, anim graph
 phase, air state, dropoff hunter, swing tracker carry, landing prediction, exit states).
 
 Measured in dev wings7 (5 glides):
