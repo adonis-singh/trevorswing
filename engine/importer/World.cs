@@ -13,6 +13,9 @@ sealed class ImpYmap
 sealed class ImpEntity
 {
     public ImpYmap Ymap; public YmapEntityDef Def; public int Archetype; public int Parent = -1; public bool InRegion;
+    // An MLO instance's room entity (CMloArchetypeDef entities, Def at its world placement, Def.Index past the ymap's
+    // own entities): its CEntityDef rotation composed with the instance's (Rotation), no LOD parent.
+    public bool MloRoom; public Quaternion Rotation;
 }
 
 sealed class ImpArchetype
@@ -103,7 +106,8 @@ sealed class WorldImport
 
         // Entities in region (+margin), every LOD / SLOD1-4 entity of the map (what GTA draws in the distance and
         // what replaces a SLOD parent near the region), and their LOD ancestor chains. MLO instances (interiors) are
-        // not entities here; the region's give their interior collision (CollisionImport.RunInteriors).
+        // not entities here; the region's give their interior collision (CollisionImport.RunInteriors) and their rooms'
+        // entities (below).
         var include = new HashSet<(uint, int)>();
         var inRegion = new HashSet<(uint, int)>();
         foreach (var (yh, y) in files)
@@ -204,6 +208,36 @@ sealed class WorldImport
                 rep.Count("entities_by_lod", d._CEntityDef.lodLevel.ToString());
             }
         }
+        // The rooms' entities of the region's MLO instances, placed as CodeWalker's MloInstanceData places them (the
+        // instance's position plus its orientation applied to the entity's offset; orientation the instance's times the
+        // entity's inverted CEntityDef rotation). The entity sets (script-toggled props) are left out, as their default
+        // state is off.
+        foreach (var (yh, e) in MloInstances)
+        {
+            if (Program.Gfc.GetArchetype(e._CEntityDef.archetypeName) is not MloArchetype ma)
+                throw new Exception($"MLO instance {e.Name} in {Program.Name(yh)}: archetype is not a CMloArchetypeDef");
+            var iy = GetYmap(yh);
+            var ents = ma.entities ?? Array.Empty<MCEntityDef>();
+            for (int k = 0; k < ents.Length; k++)
+            {
+                var d = new YmapEntityDef(e, ents[k], files[yh].AllEntities.Length + k);
+                var arch = Program.Gfc.GetArchetype(ents[k]._Data.archetypeName);
+                if (arch == null)
+                {
+                    rep.Fail("mlo_room_entity_no_archetype", $"{e.Name} {Program.Name(ents[k]._Data.archetypeName)}");
+                    continue;
+                }
+                if (!archIndex.TryGetValue(arch.Hash, out var ai))
+                {
+                    ai = Archetypes.Count; archIndex[arch.Hash] = ai;
+                    Archetypes.Add(new ImpArchetype { Arch = arch });
+                }
+                var q = d.Orientation == Quaternion.Identity ? Quaternion.Identity : Quaternion.Normalize(Quaternion.Invert(d.Orientation));
+                Archetypes[ai].Users.Add(Entities.Count);
+                Entities.Add(new ImpEntity { Ymap = iy, Def = d, InRegion = true, MloRoom = true, Rotation = q, Archetype = ai });
+                rep.Count("world", "mlo_room_entities");
+            }
+        }
         rep.Count("world", "entities_in_region_margin", inRegion.Count);
         rep.Count("world", "entities_imported", Entities.Count);
         rep.Count("world", "archetypes", Archetypes.Count);
@@ -220,6 +254,7 @@ sealed class WorldImport
         {
             var e = Entities[i];
             Archetypes[e.Archetype].Users.Add(i);
+            if (e.MloRoom) continue;
             var p = ParentOf(e.Ymap.Hash, e.Def.Index);
             if (p != null) e.Parent = entIndex[p.Value];
         }
@@ -271,7 +306,7 @@ sealed class WorldImport
         var es = f.Add("entities", 92);
         foreach (var e in Entities)
         {
-            var cd = e.Def._CEntityDef; var r = cd.rotation;
+            var cd = e.Def._CEntityDef; var r = e.MloRoom ? new Vector4(e.Rotation.X, e.Rotation.Y, e.Rotation.Z, e.Rotation.W) : cd.rotation;
             var bd = Archetypes[e.Archetype].Arch._BaseArchetypeDef;
             es.U((uint)e.Archetype); es.U((uint)e.Ymap.Index); es.I(e.Parent); es.U(cd.numChildren);
             es.F3(e.Def.Position); es.F(r.X); es.F(r.Y); es.F(r.Z); es.F(r.W);

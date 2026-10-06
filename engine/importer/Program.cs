@@ -143,6 +143,49 @@ static class Program
             }
             return 0;
         }
+        if (args[0] == "--entities-at")
+        {
+            // Diagnostic: per point, every entity of every .ymap in the archives (mounted by story mode or not) whose
+            // archetype box (MLOs: the rooms' boxes) holds it in xy and within 15 m in z, with its ymap, whether
+            // story mode's YmapDict uses that file, the ymap's scripted flag and map group, and the archetype's bound.
+            Init(args[1]);
+            var pts = new List<Vector3>();
+            for (int i = 2; i + 2 < args.Length; i += 3) pts.Add(new Vector3(float.Parse(args[i]), float.Parse(args[i + 1]), float.Parse(args[i + 2])));
+            var groups = new Dictionary<uint, string>();
+            foreach (var man in Gfc.AllManifests)
+                if (man.MapDataGroups != null) foreach (var g in man.MapDataGroups) groups[g.Name] = Name(g.Name);
+            BoundingBox Box(Vector3 mn, Vector3 mx, Quaternion q, Vector3 t) => BoundingBox.FromPoints(new BoundingBox(mn, mx).GetCorners().Select(c => t + Vector3.Transform(c, q)).ToArray());
+            foreach (var r in Rpf.AllRpfs)
+                foreach (var fe in r.AllEntries.OfType<RpfFileEntry>().Where(e => e.NameLower.EndsWith(".ymap")))
+                {
+                    YmapFile ym;
+                    try { ym = Rpf.GetFile<YmapFile>(fe); } catch { continue; }
+                    if (ym?.AllEntities == null) continue;
+                    uint yh = JenkHash.GenHash(fe.NameLower[..^5]);
+                    bool active = Gfc.YmapDict.TryGetValue(yh, out var ae) && ae == fe;
+                    foreach (var e in ym.AllEntities)
+                    {
+                        var a = Gfc.GetArchetype(e._CEntityDef.archetypeName);
+                        if (a == null) continue;
+                        BoundingBox wb;
+                        if (a is MloArchetype ma)
+                        {
+                            var rooms = (ma.rooms ?? Array.Empty<MCMloRoomDef>()).Where(rm => rm._Data.bbMin != rm._Data.bbMax).ToArray();
+                            if (rooms.Length == 0) continue;
+                            wb = Box(rooms.Select(rm => rm._Data.bbMin).Aggregate(Vector3.Min), rooms.Select(rm => rm._Data.bbMax).Aggregate(Vector3.Max), e.Orientation, e.Position);
+                        }
+                        else wb = Box(a.BBMin * e.Scale, a.BBMax * e.Scale, e.Orientation, e.Position);
+                        foreach (var p in pts)
+                        {
+                            if (p.X < wb.Minimum.X || p.X > wb.Maximum.X || p.Y < wb.Minimum.Y || p.Y > wb.Maximum.Y || p.Z < wb.Minimum.Z - 15 || p.Z > wb.Maximum.Z + 15) continue;
+                            if (e._CEntityDef.lodLevel is not (rage__eLodType.LODTYPES_DEPTH_HD or rage__eLodType.LODTYPES_DEPTH_ORPHANHD)) continue;
+                            string bound = a is MloArchetype ? "mlo" : DrawableImport.Find(a).bound?.GetType().Name ?? "none";
+                            Console.WriteLine($"point {p}\t{a.Name}\t{fe.Path}\tactive={active}\tscripted={ym.IsScripted}\tgroup={(groups.TryGetValue(yh, out var gn) ? gn : "-")}\tlod={e._CEntityDef.lodLevel}\tbound={bound}\tbox {wb.Minimum} {wb.Maximum}");
+                        }
+                    }
+                }
+            return 0;
+        }
         if (args[0] == "--ybn-plane")
         {
             // Diagnostic: per geometry child of every ybn whose path contains the substring, the vertices with |y - Y| < tol.

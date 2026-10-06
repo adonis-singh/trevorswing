@@ -154,7 +154,7 @@ sealed class DrawableImport
         return fmtTexUnresolved;
     }
 
-    static (DrawableBase d, string src, uint kind, Bounds bound) Find(Archetype a)
+    public static (DrawableBase d, string src, uint kind, Bounds bound) Find(Archetype a)
     {
         var gfc = Program.Gfc; var rep = Program.Rep;
         if (a.DrawableDict != 0)
