@@ -20,8 +20,8 @@ On Trevor it is the drawable player_two_trevorswing/task_000_u (component 9, tas
   both sides.
 - Skeleton: the bone set of Trevor's uppr_001_u (trevor_heist pack: pelvis, spine 0-3, clavicles, arms with their roll
   and elbow bones, thigh rolls), copied from the game with its signature words.
-- Shader ped_alpha (alpha blended, lit, bucket 1): DiffuseSampler = task_diff_000_a_uni.ytd (the _c texture's blocks,
-  all 9 mips), BumpSampler = the _n texture's blocks (BC5, as GTA's ped normal maps), SpecSampler from _g: rgb = g
+- Shader ped_alpha (alpha blended, lit, bucket 1): DiffuseSampler = task_diff_000_a_uni.ytd (MSM2's own _c mips from
+  1024^2, decoded, alpha times OPACITY, A8R8G8B8), BumpSampler = the _n texture's blocks (BC5, as GTA's ped normal maps), SpecSampler from _g: rgb = g
   (MSM2's sqrt-encoded specular), alpha = 1 - sqrt(r) (gloss).
 - player_two_trevorswing.ymt (CPedVariationInfo "trevorswing": one task drawable, propMask 9 as Trevor's alpha hair)
   and player_two_trevorswing_shop.meta (ShopPedApparel, SCR_CHAR_TREVOR), the route of mpheist's trevor_heist.
@@ -55,6 +55,12 @@ DRAWABLE = "task_000_u"
 DIFFUSE = "task_diff_000_a_uni"
 NORMAL = "task_normal_000"
 SPEC = "task_spec_000"
+# MSM2 shows the wings less opaque than their colour texture's alpha: in dev/wings_climb_d150 Peter's strands (alpha
+# 255) over light and dark bands of the same facade (video 12.2 s, 10.0 s) solve to an opacity of 0.6, and the cells
+# (alpha 166-250) show the facade through. GTA's ped_alpha blends with the texture's alpha alone, so it carries the
+# factor (docs/log/claude-wingslook.md).
+OPACITY = 0.6
+DIFFUSE_MIP = 1  # MSM2's 1024^2 mip and down: the A8R8G8B8 chain from 2048^2 would be 22 MB
 
 # name: (origin, end, reference) MSM2 joints; Trevor's bones by anim/bonemap.tsv.
 SEGMENTS = {
@@ -230,18 +236,56 @@ def spec_texture(path, size=512):
     levels = []
     while True:
         s = g.shape[0]
-        a = np.empty((s, s, 4), np.uint8)  # B G R A in memory = DXGI B8G8R8A8
+        a = np.empty((s, s, 4), np.uint8)
         a[..., 0] = a[..., 1] = a[..., 2] = np.round(g[..., 1] * 255)
         a[..., 3] = np.round((1 - np.sqrt(g[..., 0])) * 255)
-        levels.append(a.tobytes())
+        levels.append(a)
         if s == 4:
             break
         g = np.asarray(Image.fromarray(np.round(g * 255).astype(np.uint8)).resize((s // 2, s // 2), Image.BOX)) / 255.0
-    hdr = struct.pack("<7I", 124, 0x1 | 0x2 | 0x4 | 0x1000 | 0x20000 | 0x8, size, size, size * 4, 0, len(levels))
+    argb_dds(path, levels)
+    return len(levels)
+
+
+def argb_dds(path, levels):
+    """A8R8G8B8 DDS (B G R A in memory = DXGI B8G8R8A8) from (s, s, 4) RGBA uint8 mips, largest first."""
+    s = levels[0].shape[0]
+    hdr = struct.pack("<7I", 124, 0x1 | 0x2 | 0x4 | 0x1000 | 0x20000 | 0x8, s, s, s * 4, 0, len(levels))
     hdr += b"\0" * 44 + struct.pack("<8I", 32, 0x41, 0, 32, 0xff0000, 0xff00, 0xff, 0xff000000)
     hdr += struct.pack("<5I", 0x1000 | 0x400000 | 0x8, 0, 0, 0, 0)
-    path.write_bytes(b"DDS " + hdr + b"".join(levels))
-    return len(levels)
+    path.write_bytes(b"DDS " + hdr + b"".join(np.ascontiguousarray(a[..., [2, 1, 0, 3]]).tobytes() for a in levels))
+
+
+def diffuse_texture(path):
+    """task_diff (A8R8G8B8): MSM2's own _c mips from DIFFUSE_MIP down to 8x8, alpha times OPACITY. Returns the
+    width, height and mip count."""
+    fmt, w, h, mips, data = texture("c")
+    assert fmt in (98, 99), f"_c format {fmt}"
+    levels, at = [], 0
+    for m in range(mips):
+        mw, mh = w >> m, h >> m
+        n = (mw // 4) * (mh // 4) * MIP_BYTES[fmt]
+        if m >= DIFFUSE_MIP:
+            rgba = bc7_rgba(mw, mh, data[at:at + n])
+            rgba[..., 3] = np.round(rgba[..., 3] * OPACITY)
+            levels.append(rgba)
+        at += n
+    assert at == len(data), "_c mip chain size"
+    argb_dds(path, levels)
+    return levels[0].shape[1], levels[0].shape[0], len(levels)
+
+
+def bc7_rgba(w, h, blocks):
+    """One BC7 mip as stored values, (h, w, 4) RGBA uint8 (ImageMagick decodes a DX10 DDS)."""
+    tmp = ROOT / "data/scratch/webwings_bc7.dds"
+    dds(tmp, 98, w, h, 1, blocks)
+    png = tmp.with_suffix(".png")
+    subprocess.run(["magick", str(tmp), "PNG32:" + str(png)], check=True)
+    rgba = np.array(Image.open(png).convert("RGBA"))
+    tmp.unlink()
+    png.unlink()
+    assert rgba.shape == (h, w, 4), f"decoded {rgba.shape}"
+    return rgba
 
 
 def mesh(model):
@@ -480,7 +524,7 @@ def ytd_xml(w, h, mips):
   <Width value="{w}" />
   <Height value="{h}" />
   <MipLevels value="{mips}" />
-  <Format>D3DFMT_BC7</Format>
+  <Format>D3DFMT_A8R8G8B8</Format>
   <FileName>{DIFFUSE}.dds</FileName>
  </Item>
 </TextureDictionary>
@@ -601,11 +645,8 @@ def main():
     spec_tex = (512, 512, spec_mips, "D3DFMT_A8R8G8B8")
     (xml / f"{DRAWABLE}.ydd.xml").write_text(ydd_xml(skeleton_xml, bones, P, N, T, TW, UV, W, TRIS, normal_tex, spec_tex))
 
-    fmt, w, h, mips, data = texture("c")
-    assert fmt in (98, 99), f"_c format {fmt}"
     (xml / DIFFUSE).mkdir()
-    dds(xml / DIFFUSE / f"{DIFFUSE}.dds", 98, w, h, mips, data)
-    (xml / f"{DIFFUSE}.ytd.xml").write_text(ytd_xml(w, h, mips))
+    (xml / f"{DIFFUSE}.ytd.xml").write_text(ytd_xml(*diffuse_texture(xml / DIFFUSE / f"{DIFFUSE}.dds")))
     (xml / f"player_two_{DLC}.ymt.xml").write_text(YMT)
 
     ycdtool("fromxml", str(xml / f"{DRAWABLE}.ydd.xml"), str(out / f"{DRAWABLE}.ydd"))
