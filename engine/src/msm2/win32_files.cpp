@@ -94,6 +94,20 @@ void RegisterWin32Files(std::map<std::string,Win32Handler>& h) {
         if(at<0) {c.win.setLastError(131);c.ret(0);return;}
         if(c.arg(2))Wr<int64_t>(c.arg(2),int64_t(at));
         c.ret(1);});
+    // SetFilePointer(handle, low, high*, method): kernelbase's, over SetFilePointerEx: the distance is low (sign
+    // extended) or high:low; INVALID_SET_FILE_POINTER on failure; a new position whose low half is 0xffffffff sets
+    // last error 0.
+    K("SetFilePointer",[](Win32Call& c){
+        auto o=c.win.objects().get(c.arg(0));
+        if(!o||o->kind!=Kind::File) {c.win.setLastError(6);c.ret(0xffffffff);return;}
+        const uint64_t high=c.arg(2);
+        const int64_t distance=high?int64_t(uint64_t(Rd<uint32_t>(high))<<32|uint32_t(c.arg(1))):int64_t(int32_t(c.arg(1)));
+        const int whence=c.arg(3)==0?SEEK_SET:c.arg(3)==1?SEEK_CUR:SEEK_END;
+        const off_t at=lseek(o->fd,off_t(distance),whence);
+        if(at<0) {c.win.setLastError(131);c.ret(0xffffffff);return;}
+        if(high)Wr<uint32_t>(high,uint32_t(uint64_t(at)>>32));
+        if(uint32_t(at)==0xffffffffu)c.win.setLastError(0);
+        c.ret(uint32_t(at));});
     // The current directory: the module's directory (the shipped game is started from its install directory).
     K("GetCurrentDirectoryW",[](Win32Call& c){
         const std::u16string dir=c.win.moduleDirectory();

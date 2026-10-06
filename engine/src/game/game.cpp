@@ -30,7 +30,7 @@
 #include "msm2_component_registry.h"
 #include "msm2_program.h"
 #include "msm2_engine_init.h"
-#include "msm2_hero_load.h"
+#include "msm2_hero.h"
 #include "../msm2/world_queries_program.h"
 #include "msm2_platform.h"
 #include "msm2/installed_image.h"
@@ -149,7 +149,7 @@ struct Game::Impl {
             if(!Msm2GameInit(*program))fatal("MSM2 game init: a subsystem initialiser failed");
             Msm2RunnerPostInit(*program);
             long frame=0;
-            heroActor=Msm2FramesToHeroActor(*program,hero=="peter"?Msm2Hero::Peter:Msm2Hero::Miles,[](long){},frame);
+            heroActor=Msm2FramesToHero(*program,[](long){},frame);
         } else {
             if (!nativeSettings.initializeSettings())
                 fatal("native Actor settings: " + nativeSettings.settings().parseFailure());
