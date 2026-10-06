@@ -348,6 +348,7 @@ public:
         trackerHost_.o = this;
         timersHost_.o = this;
         frameHost_.o = this;
+        wingsState_.o = this;
         wallRunHost_.o = this;
         crawlHost_.o = this;
         overLedgeHero_.o = this;
@@ -639,6 +640,9 @@ public:
         wings_.reset();
         glideStart_ = false;
         glideNext_ = GlideNext::None;
+        // A hand-back ends a glide without its OnExit; the wings mesh goes with it (the tracker outlives the hand-back).
+        msm2::tracker::WingsMeshRequest(tun_->trk, frameHost_, false, 0.0f);
+        wingsHide_ = WingsHide::None;
         perch_.reset();
         shakes_.reset();
         shaker_ = {};
@@ -853,6 +857,7 @@ public:
         o.cameraFov = verticalFov(viewFov_);
         o.state = stateName();
         o.freeFall = freeFall();
+        o.wings = wingsShown_;
         float arc = move_ == Move::Swing ? d().arc : 0.0f;
         o.anim = {move_, std::fmin(1.0f, std::fmax(0.0f, arc / 180.0f)), p().hand == 1, kickStart_};
         return o;
@@ -941,6 +946,20 @@ private:
     // Every hero state change, HTM 0x11396f0: WebZipManager_StateChange 0x1162000 and the TM fields. STAND-IN: its
     // other component calls (camera manager vf34, tracker 0xf322b0, ...) are not made here.
     void stateChange(ZipState s) {
+        // The tracker callbacks the glide's exit into a web zip registers (0xf2d4a0): 0x1436ff0 at the state change
+        // after the zip's own, then 0x1436f70 at the one after that.
+        switch (wingsHide_) {
+            case WingsHide::None: break;
+            case WingsHide::Arming: wingsHide_ = WingsHide::Zip; break;
+            case WingsHide::Zip:
+                wingsHide_ = msm2::abilities::WingsZipHide(s == ZipState::SwingJump, wingsState_) ? WingsHide::SwingJump
+                                                                                                   : WingsHide::None;
+                break;
+            case WingsHide::SwingJump:
+                msm2::abilities::WingsSwingJumpHide(s == ZipState::Glide, wingsState_);
+                wingsHide_ = WingsHide::None;
+                break;
+        }
         zip_.stateChanged(s);
         st::TmStateChange(tm(), zip_.stateIsJump());
         transitioned_ = true;
@@ -2042,7 +2061,7 @@ private:
         Ported* o = nullptr;
         void Effects(float) override {}    // speed lines, hand contrails and the screen effect are not drawn
         void Charge(float dt) override { o->charge_.update(o->tun_->trk, o->tm(), o->chargeStates(), dt); }
-        void WingsMesh(bool) override {}   // Trevor has no wings mesh
+        void WingsMesh(bool show) override { o->wingsShown_ = show; }
         // HeroStateBase: never HeroStateAirDrag or HeroStateAirTrick2, which the host does not have.
         uint32_t StateClass() override { return 0xb22dfc0; }
         // procFlags in dev/tracker-frame-1..3: HeroStateFall has 0x20 on every frame, HeroStateJump and HeroStateFall
@@ -4119,6 +4138,7 @@ private:
         const WingsFrame f = wingsFrame();
         camTarget_.stateChange();
         wings_.enter(f, *this);
+        msm2::abilities::WingsStateEnter(wingsState_);
         move_ = Move::Glide;
         stateChange(ZipState::Glide);
         glideMotion(f);
@@ -4133,6 +4153,19 @@ private:
         }
         const GlideNext next = glideNext_;
         glideNext_ = GlideNext::None;
+        // HeroStateWingsuitGlide's state OnExit by the next state's class: Fall and the dodge jump are HeroStateJump, the
+        // zip HeroStateWebZip (its kind from the request), the others none of the classes it tests.
+        {
+            namespace ab = msm2::abilities;
+            ab::WingsNext cls = ab::WingsNext::Other;
+            uint32_t kind = 0;
+            if (next == GlideNext::Fall || next == GlideNext::Dodge) cls = ab::WingsNext::Jump;
+            if (next == GlideNext::Zip) {
+                cls = ab::WingsNext::WebZip;
+                kind = zip_.requestedKind();
+            }
+            ab::WingsStateExit(cls, kind, wingsState_);
+        }
         switch (next) {
             case GlideNext::Swing:
                 startSwing(glideSwing_);
@@ -4161,6 +4194,19 @@ private:
         }
         throw std::runtime_error("glide left for a state the host does not run");
     }
+
+    struct WingsStateHost final : msm2::abilities::WingsStateEnv {
+        Ported* o = nullptr;
+        void MoverFlags(bool set) override {
+            uint32_t& f = o->moverFull().flags2;
+            f = set ? f | 0xa0u : f & ~0xa0u;
+        }
+        void WingsMesh(bool show, float delay) override {
+            msm2::tracker::WingsMeshRequest(o->tun_->trk, o->frameHost_, show, delay);
+        }
+        void Timer308(float t) override { msm2::tracker::SetTimer308(o->tun_->trk, t); }
+        void ZipExitHide() override { o->wingsHide_ = WingsHide::Arming; }
+    };
 
     void glideMotion(const WingsFrame& f) {
         animAdvance();
@@ -5517,6 +5563,10 @@ private:
     TrackerUpdateHostImpl trackerUpdateHost_;
     TimersHostImpl timersHost_;
     FrameHostImpl frameHost_;
+    WingsStateHost wingsState_;
+    bool wingsShown_ = false;  // FrameHost::WingsMesh: the tracker's +0x76e bit 2
+    enum class WingsHide { None, Arming, Zip, SwingJump };
+    WingsHide wingsHide_ = WingsHide::None;
     msm2::abilitylock::Lock lock_{};  // HeroAbilityLock [cache+0x60]
     ZipCameraImpl zipCamera_;
     CameraTargetImpl camTarget_;

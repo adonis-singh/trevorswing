@@ -485,7 +485,7 @@ Game::Playback Game::playback() const {
     if (i.suitPose)
         for (size_t p = 0; p < i.suitPose->Parts(); ++p) clothParts += i.suitPose->Part(p).HasCloth();
     return {shown ? "msm2_graph" : nullptr, nullptr, playing, i.stepped && i.o.freeFall,
-            i.stepped ? std::optional<float>(i.o.moverContactTime) : std::nullopt,
+            i.stepped ? std::optional<float>(i.o.moverContactTime) : std::nullopt, i.stepped && i.o.wings,
             i.nativeDraws ? "msm2_native_pose" : "unrendered", i.nativeDraws,
             playing ? shown->cls->hash() : 0, playing ? shown->handle : 0, playing ? shown->weight : 0,
             i.nativeWebDraws, uint32_t(i.webs.size()), webPoints,

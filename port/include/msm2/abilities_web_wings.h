@@ -275,6 +275,33 @@ struct WingsExitEnv {
 // 0x1437f10 HeroStateWingsuitGlideLocal::OnExit.
 void WingsExit(WingsuitGlideLocal& d, WingsFrameEnv& frame, WingsExitEnv& env);
 
+// HeroStateWingsuitGlide's state OnEnter vf11 0x14368f0 / OnExit vf13 0x1436940, with HeroStateWingsuitBase vf11
+// 0x1436430 / vf13 0x1436490, around the driver's OnEnter / OnExit above. Their HeroMacroState 0x10000000 is the
+// host's macro for the glide; the state object's +0x100 / +0x104 (read by 0x1436f17's check) are not hosted.
+struct WingsStateEnv {
+  virtual void MoverFlags(bool set) = 0;               // 0x119e1c0 / 0x119e210(actor): mover +0x77c |= / &= ~0xa0
+  virtual void WingsMesh(bool show, float delay) = 0;  // 0xf33320(tracker, show, delay)
+  virtual void Timer308(float t) = 0;                  // 0xf33560(tracker, t)
+  // 0xf2d4a0(tracker, 0x1436ff0, 1): WingsZipHide runs at the state change that ends the web zip.
+  virtual void ZipExitHide() = 0;
+};
+// The next state as 0x1436940 tests it (0x29ba530): IsA HeroStateJump 0xb245e90 (Fall and the jumps),
+// HeroStateCombatChoreoBase 0xb22f4c0, HeroStateWebZip 0xb2550a0, HeroStateWingsuitBase 0xb25fdc0.
+enum class WingsNext { Jump, CombatChoreo, WebZip, Wingsuit, Other };
+// The mover's own fall off (+0x77c 0xa0, as on every recorded glide frame: 0x80a0, vyLimit 0), then the wings mesh
+// shown 0.3 s after the deploy.
+void WingsStateEnter(WingsStateEnv& env);
+// The mover flags cleared; the mesh hides 0.25 s after the exit into a HeroStateJump or a web zip of kind 4 (td
+// +0x93: the zip button held), 0.01 s into combat choreo, else at once (then +0x308 = 0.1); not into another
+// wingsuit state. Every web zip registers ZipExitHide. The effect 0x2a3eea0 (hash 0x9e4ff0a) 0x1436490 spawns is
+// not ported.
+void WingsStateExit(WingsNext next, uint32_t zipKind, WingsStateEnv& env);
+// 0x1436ff0 (state change after ZipExitHide): into HeroStateSwingJump 0xb2544a0 the mesh hides 0.25 s later and
+// 0x1436f70 is registered for the next state change (returns true); else it hides at once.
+bool WingsZipHide(bool intoSwingJump, WingsStateEnv& env);
+// 0x1436f70: hides 0.25 s later into HeroStateWingsuitGlide 0xb25ffc0, else at once.
+void WingsSwingJumpHide(bool intoGlide, WingsStateEnv& env);
+
 // Landing requests of 0x143d9d0 (HeroState_RequestTransition 0x119fac0). JumpLandIdle 0xb250bc0, data from
 // 0x1365e90: +0x40, +0x44, +0x48 hash, +0x33 = f33; settled: +0x4c dword 0x101000c, +0x50 word 0x100; else
 // +0x4c byte 0xb, +0x4f byte 1.

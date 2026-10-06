@@ -305,6 +305,7 @@ public:
     void enterRequested(const ZipFrame& f);
     bool requested() const;
     bool requestedSling() const;
+    uint32_t requestedKind() const;  // the requested td's zip kind +0x93 (4: TransitionWebZip flags bit 15)
     // 0x111b670's ZipTarget (0x111b85e) for the transitions it tries before the web zip, and the world they read
     // through it (target entry 0x1148ac0 with the fallback target, zip points, attach handles): TransitionSlingshot
     // +0x3e8.

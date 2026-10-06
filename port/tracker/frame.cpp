@@ -111,6 +111,18 @@ void WingsMesh(uint8_t* trk, FrameHost& h, bool show) {
 
 }  // namespace
 
+void WingsMeshRequest(uint8_t* trk, FrameHost& h, bool show, float delay) {
+  if (!(delay < 0.0f || delay > 0.0f)) {
+    WingsMesh(trk, h, show);
+    S(trk, 0x30c, -1.0f);
+    return;
+  }
+  SetBit(trk[0x76e], 2, show);
+  S(trk, 0x30c, delay);
+}
+
+void SetTimer308(uint8_t* trk, float t) { S(trk, 0x308, t); }
+
 void Frame(uint8_t* trk, FrameHost& h, TrackerHost& th, TimersHost& lock, const FrameIn& in) {
   const float dt = in.dt;
   h.Effects(dt);

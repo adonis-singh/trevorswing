@@ -165,6 +165,7 @@ struct Output {
     WebRopes* webs;    // the hero's web lines (the traversal's): the host runs their update and draws them
     const char* state;  // name of the active traversal state (logging)
     bool freeFall;      // a jump/fall-family state, held by no line, wall or wings: GTA's fall task for the voice
+    bool wings;         // the web wings mesh is shown (HeroTraversalTracker +0x76e bit 2, 0xf33370)
     AnimState anim;
     Mat4 actor, previousActor;  // actual current/prior hero placement, MSM2 axes, feet origin, row vectors
     float moverContactTime;    // native MoverStandard +0x6dc, positive on ground, negative in air
