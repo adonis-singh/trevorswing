@@ -237,6 +237,35 @@ struct TraversalStrikeEngine {
   virtual bool TmVf68() = 0;                    // (1, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 0, 0)
 };
 
+// ---- the TM transitions around it (HeroTransitionManager): +0x4f0 0x1122670 requests the state for the line's target
+// (HeroStateWebLineFireLocal's CheckTransitions), +0x4f8 0x11227d0 hands the hero to the follow move (TM +0x168).
+struct TraversalStrikeTmEnv {
+  virtual ~TraversalStrikeTmEnv() = default;
+  virtual void QueryInit(uint8_t q[0x90]) = 0;                // 0xfc5590
+  virtual bool WamQuery(uint8_t q[0x90], uint64_t target) = 0;  // 0xfc7740([cache+0x208], q, 1, 2, target, 0x20, 0)
+  virtual uint64_t TargetHandle(uint32_t actorId) = 0;        // 0x34d2ae0
+  virtual uint32_t ActorId(uint64_t actor) = 0;               // (actor+8 & 0x7ff) << 20 | (actor+0xc & 0xfffff)
+  virtual const uint8_t* HeroComp(uint32_t cls) = 0;          // Actor_FindComponent / 0x29bea20 on [tm+0x10]
+  virtual const uint8_t* ActorComp(uint64_t actor, uint32_t cls) = 0;
+  virtual bool RequestState(uint32_t classInfo, const uint8_t* data) = 0;  // [tm+0x50] vf+0x50(cls, data)
+  virtual uint32_t TmF7c0() = 0;                              // tm +0x7c0
+  virtual Vec3 HeroPosition() = 0;                            // Driver_ActorPosition 0x29ba760
+  virtual bool MoveExists(uint32_t move) = 0;                 // 0xfbe2c0
+  virtual int32_t MoveTargetCount(uint32_t move) = 0;         // the move found: +0x68
+  virtual uint32_t MoveTarget0(uint32_t move) = 0;            // the move found: +0x60
+  virtual uint64_t Resolve(uint32_t id) = 0;                  // 0x28a8970
+  virtual const uint8_t* Coll140(uint32_t actorId) = 0;       // 0x33d9820([cache+0x140], id, -1)
+  virtual bool Coll140Flag(const uint8_t* o) = 0;             // 0x33d9950
+  virtual const uint8_t* CollEntry(uint32_t actorId) = 0;     // 0x10d2f20([cache+0x130], id, -1)
+  virtual bool TmVf168(const uint8_t q[0x90]) = 0;            // TM +0x168 (HeroStateMeleeSynced and the other WAM states)
+};
+// The transition data classes' ids (.data 0xb23f96c HeroStateWebRushToMelee, 0xb2585fc HeroStateTraversalStrikeFlight).
+struct TraversalStrikeIds {
+  uint32_t rushId, tsfId;
+};
+bool TransitionTraversalStrike(uint64_t target, const TraversalStrikeIds& ids, TraversalStrikeTmEnv& e);  // 0x1122670
+bool TransitionStrikeMelee(uint32_t follow, const Vec3& aim, float range, TraversalStrikeTmEnv& e);       // 0x11227d0
+
 constexpr uint32_t kTraversalStrikeFlight = 0xb258580;
 constexpr uint32_t kTraversalStrikeFlightLocal = 0xb258680;
 

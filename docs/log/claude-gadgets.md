@@ -105,3 +105,9 @@ abilities as MSM2 runs them, against GTA peds.
   calls): 1,000,000 cases, 10,000,000 checks, 0 mismatches. Mutants: 10/10 caught (data/scratch/claude-gadgets/
   mut_tsf.sh); three first-round mutants were equivalent (Steer only runs with dt 0 in TSF, so its turn rate limit
   never applies; NaN cases the following code maps to the same value).
+- Port: HTM +0x4f0 0x1122670 TransitionTraversalStrike (WAM query (1, 2, target, 0x20), the TSF data: target handle,
+  the move, the WebLineFire component's +0x1d9 bit 5; requests 0xb258580) and +0x4f8 0x11227d0 TransitionStrikeMelee
+  (the follow move when the strike point is within the range, 3 m when negative, its first target unless that target
+  has neither the 0x33d9820 flag, the collision entry's +0xb5 nor TargetData +0x4c bit 29; TM +0x168),
+  port/state/traversal_strike_tm.cpp. state_traversal_strike_tm_oracle: 300,000 cases, 600,000 checks, 0 mismatches;
+  mutants 4/4 (one more was equivalent: the query block's count is always 0 after 0xfc5590).
