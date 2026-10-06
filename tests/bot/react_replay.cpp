@@ -3,8 +3,8 @@
 // queued a node of it) runs the port on the recorded context. The world calls the run made (move lookups 0xfbe2c0 with
 // the move images, the special react 0xbe08d0, custom data checks 0x3426850 and reads 0x3426610) are its script: the
 // port's ReactWorld calls must come in the same order with the same arguments and get the recorded answers. Checked:
-// the handler entries run (0x2bc5cb0: the handler, and the node's def id where the node has a runtime object), every
-// world call consumed, the candidates (the post context +0x8d8: node id, data, pass; the count +0xbd8).
+// the handler entries run (0x2bc5cb0: the handler; its owner dump is no def for the react nodes, so not the node), every
+// world call before the selection 0x4c9c90 consumed, the candidates (the post context +0x8d8: node id, data, pass; the count +0xbd8).
 // Usage: bot_react_replay <recordings> <sessions file> <graph .twam>
 #include <algorithm>
 #include <cstdio>
@@ -61,15 +61,14 @@ struct ScriptWorld final : bot::ReactWorld {
     const WorldCall& r = Pop(WorldCall::kCdRead, "PacketMove (0x3426610)");
     if (uint32_t(r.call->pre_regs().r9) != kCdMove) throw std::runtime_error("replay: PacketMove read another custom data");
     const uint32_t h = (r.call->post_regs().rax & 0xff) ? ts::at<uint32_t>(r.call->post_dump("out"), 0) : 0u;
+    // 0xfbe2c0 takes the handle by pointer: the read's out word.
     const WorldCall& m = Pop(WorldCall::kMove, "PacketMove (0xfbe2c0)");
-    if (uint32_t(m.call->pre_regs().rcx) != h) throw std::runtime_error("replay: PacketMove looked up another move");
+    if (m.call->pre_regs().rcx != r.call->pre_regs().rcx) throw std::runtime_error("replay: PacketMove looked up another move");
+    (void)h;
     return Image(*m.call);
   }
-  const uint8_t* Move(uint32_t handle) override {
-    const WorldCall& m = Pop(WorldCall::kMove, "Move (0xfbe2c0)");
-    if (uint32_t(m.call->pre_regs().rcx) != handle) throw std::runtime_error("replay: Move looked up another move");
-    return Image(*m.call);
-  }
+  // The context's move handles (0xfbe2c0 by pointer into the context): the recorded lookup's answer.
+  const uint8_t* Move(uint32_t) override { return Image(*Pop(WorldCall::kMove, "Move (0xfbe2c0)").call); }
   bool SpecialMatches(uint32_t, const uint8_t*) override { throw std::runtime_error("replay: 0x3f8a10 is not recorded"); }
   int32_t SpecialReact(const ReactContext&) override {
     return int32_t(Pop(WorldCall::kSpecial, "SpecialReact (0xbe08d0)").call->post_regs().rax);
@@ -117,11 +116,12 @@ int main(int argc, char** argv) {
   for (const std::string& dir : ts::testset(argv[1], argv[2])) {
     const ts::Recording rec = ts::Recording::load(
         dir, {"rg_inc", "rg_imp", "rg_node_inc", "rg_node_imp", "rw_move_inc", "rw_move_imp", "rw_special_inc",
-              "rw_special_imp", "rw_cdhas_inc", "rw_cdhas_imp", "rw_cdread_inc", "rw_cdread_imp"});
+              "rw_special_imp", "rw_cdhas_inc", "rw_cdhas_imp", "rw_cdread_inc", "rw_cdread_imp", "rg_sel_inc", "rg_sel_imp"});
     for (const char* par : {"inc", "imp"}) {
       const std::string P = par;
       const auto rgs = rec.calls("rg_" + P);
       const auto nodes = rec.calls("rg_node_" + P);
+      const auto sels = rec.calls("rg_sel_" + P);
       std::vector<WorldCall> world;
       std::vector<std::vector<ts::Call>> keep;
       keep.reserve(4);
@@ -140,7 +140,7 @@ int main(int argc, char** argv) {
           if (ids.count(ts::at<uint64_t>(post, ReactContext::kCandidates + 0x18 * size_t(i))))
             hunters.insert(ts::at<uint32_t>(post, ReactContext::kBot));
       }
-      size_t ni = 0, wi = 0;
+      size_t ni = 0, wi = 0, si = 0;
       for (const ts::Call& r : rgs) {
         const auto pre = r.pre_dump("ctx");
         std::vector<std::pair<uint32_t, uint64_t>> want;
@@ -155,7 +155,11 @@ int main(int argc, char** argv) {
         ScriptWorld w;
         w.frame = r.frame;
         for (; wi < world.size() && world[wi].call->pre < r.pre; ++wi) {}
-        for (; wi < world.size() && world[wi].call->pre < r.post; ++wi) w.script.push_back(world[wi]);
+        // The run's world calls up to its selection 0x4c9c90 (which makes its own after the handlers).
+        for (; si < sels.size() && sels[si].pre < r.pre; ++si) {}
+        const ts::CallRecord* end = si < sels.size() && sels[si].pre < r.post ? sels[si].pre : r.post;
+        for (; wi < world.size() && world[wi].call->pre < end; ++wi) w.script.push_back(world[wi]);
+        for (; wi < world.size() && world[wi].call->pre < r.post; ++wi) {}
         if (!hunters.count(ts::at<uint32_t>(pre, ReactContext::kBot))) continue;
         ++runs;
         auto ctx = std::make_unique<ReactContext>();
@@ -169,10 +173,18 @@ int main(int argc, char** argv) {
           continue;
         }
         const auto& got = graph.trace;
+        static int shown = 0;
+        bool same = got.size() == want.size();
+        for (size_t i = 0; same && i < got.size(); ++i) same = got[i].fn == want[i].first;
+        if (!same && shown++ < 3) {
+          std::printf("frame %llu rg_%s handler sequences (port | MSM2):\n", (unsigned long long)r.frame, par);
+          for (size_t i = 0; i < std::max(got.size(), want.size()); ++i)
+            std::printf("  %3zu  %8x %-6d | %8x\n", i, i < got.size() ? got[i].fn : 0u, i < got.size() ? got[i].node : -1,
+                        i < want.size() ? want[i].first : 0u);
+        }
         k.eq_u32(uint32_t(got.size()), uint32_t(want.size()), "handler entries run", r.frame);
         for (size_t i = 0; i < got.size() && i < want.size(); ++i) {
           k.eq_u32(got[i].fn, want[i].first, "handler", r.frame);
-          if (want[i].second) k.eq_u32(uint32_t(g.nodes[got[i].node].id >> 32), uint32_t(want[i].second >> 32), "handler node", r.frame);
         }
         k.eq_u32(uint32_t(w.next), uint32_t(w.script.size()), "world calls consumed", r.frame);
         const auto post = r.post_dump("ctx");
