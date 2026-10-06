@@ -89,6 +89,7 @@ void Host::init(const std::string& volumesPath, const std::string& ledgePathsPat
     swingAnim_ = std::make_unique<GraphSwingAnim>(animGraphDir, msm2Dir, "peter");
     swingAnim_->checkBaked();
     web_ = std::make_unique<WebDrawer>(msm2Dir);
+    wings_ = std::make_unique<WingsDrawer>(tuningPath.substr(0, tuningPath.find_last_of("/\\") + 1) + "webwings.tww");
     trav_ = makePorted(tuningPath, ledgePathsPath, *swingAnim_);
     trav_->webs().assets(web_->look(), world_);
     anim_.load(*swingAnim_);
@@ -280,12 +281,15 @@ void Host::exit(const char* why) {
     lastExit_ = why;
 }
 
-void Host::webFrame(int p, WebRopes& webs, const Mat4& camera, float fov, float dt) {
+void Host::webFrame(int p, WebRopes& webs, const Mat4& camera, float fov, float dt, bool wings) {
     WebRopes::Hand hands[2];
     for (int i = 0; i < 2; ++i) hands[i] = handLocators(p, i);
     GameMxcsr game;
     webs.update(hands, dt);
-    web_->draw(webs, MakeWebView(camera, fov, GRAPHICS::GET_ASPECT_RATIO(false)));
+    const WebView view = MakeWebView(camera, fov, GRAPHICS::GET_ASPECT_RATIO(false));
+    // The wings' pieces come out of the same per-frame DRAW_POLY budget as the web lines (webmesh.h kWebTriBudget).
+    const uint32_t wingTris = wings ? wings_->draw(p, toGta(view.eye)) : 0;
+    web_->draw(webs, view, kWebTriBudget - wingTris);
     websDrawn_ = true;
 }
 
@@ -296,7 +300,7 @@ void Host::handedBackWebs(int p, float dt) {
         GameMxcsr game;
         webs = trav_->handedBack(dt, toMsm2(at), toMsm2({v.x * dt, v.y * dt, v.z * dt}));
     }
-    if (webs) webFrame(p, *webs, renderedCamera(), CAMERA::GET_FINAL_RENDERED_CAM_FOV(), dt);
+    if (webs) webFrame(p, *webs, renderedCamera(), CAMERA::GET_FINAL_RENDERED_CAM_FOV(), dt, false);
 }
 
 void Host::tick() {
@@ -449,7 +453,7 @@ void Host::tick() {
     CAMERA::SET_CAM_FOV(cam_, o.cameraFov);
     last_.cameraWritten = true;
 
-    webFrame(p, *o.webs, o.camera, o.cameraFov, dt);
+    webFrame(p, *o.webs, o.camera, o.cameraFov, dt, o.wings);
     airPrev_ = !o.grounded;
     if (o.grounded) exit("grounded");
     else if (o.cancelled) exit("cancelled");
