@@ -1,2 +1,2 @@
-# WAM attack picker recordings (testset swing_kick pad, no enemies): data/scratch/claude-wam-picker/take/wampick1.spec.
-dev/wampick-1
+# WAM attack picker recordings (testset swing_kick pad, no enemies): data/scratch/claude-wam-picker/take/wampick2.spec.
+dev/wampick-2

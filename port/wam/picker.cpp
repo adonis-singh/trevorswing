@@ -496,7 +496,7 @@ uint32_t FollowUps(WamPicker&, Context& ctx, const uint8_t*, uint32_t h, WamPick
 namespace {
 
 // The KillingBlow pass (0xfc7b30 / 0xfc8c70): a one-target move whose action has KillingBlow connected runs it.
-uint32_t KillingBlow(WamPicker& p, Context& ctx, const uint8_t* block, uint32_t h, WamPickerEngine& e) {
+uint32_t KillingBlow(Context& ctx, const uint8_t* block, uint32_t h, WamPickerEngine& e) {
   WamSystem& s = e.System();
   wam::Candidates kb{};
   const WamMove* m = MoveOf(s, h);
@@ -601,7 +601,7 @@ bool PickerPick(WamPicker& p, WamQuery& q, int32_t kind, int32_t button, uint64_
   if (!h) throw std::logic_error("wam picker: the move pool is exhausted (0xfda130 returned 0; MSM2 crashes)");
   BuildMove(*MoveOf(s, h), c, block, ctx, e);
   h = FollowUps(p, ctx, block, h, e);
-  h = KillingBlow(p, ctx, block, h, e);
+  h = KillingBlow(ctx, block, h, e);
   if (!ValidMove(p, ctx, h, e)) return false;
   const WamMove* m = MoveOf(s, h);
   if (!m) return false;
@@ -650,7 +650,7 @@ uint32_t NextMove(WamPicker& p, uint32_t h, WamPickerEngine& e) {
   if (!h2) throw std::logic_error("wam picker: the move pool is exhausted (0xfda130 returned 0; MSM2 crashes)");
   BuildMove(*MoveOf(s, h2), c, block, ctx, e);
   h2 = FollowUps(p, ctx, block, h2, e);
-  h2 = KillingBlow(p, ctx, block, h2, e);
+  h2 = KillingBlow(ctx, block, h2, e);
   if (WamMove* m2 = MoveOf(s, h2)) m2->flags |= 2;
   return ValidMove(p, ctx, h2, e) ? h2 : 0;
 }
