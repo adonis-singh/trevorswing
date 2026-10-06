@@ -16,10 +16,13 @@ follow-ups. RE notes: docs/re/wam.md.
   ComboDepth Name default and the melee ground window's TM +0xc8.
 - Works in GTA (melee3-20261006-133138, gta5): X press in a jump = combo_air_1 (HeroStateMeleeAir from the WAM pick),
   held = the swing kick from the MeleeAir check's query; taps = combo_air_1 -> 2 -> 3, landing, idle, hand-back.
-- Throws (named, not ported): targeting type 0 on the ground (0xfb0580 / 0xfb0020, with 0xfb7de0, 0xfb7f70 and the
-  filter flag 0x80 test): an air combo tap while the hero is below kInAir height; the kick into a target (TweakSync
-  mode 0: root locator, root joint, target object; HostSwingKick), the air attack into a target (MeleeAir enter
-  RateScale 0x1248fc0 and SyncedAnimManagerGame).
+- Merged to main: d06a648a2 (the WIP, ComboDepth, ground window roll, swim). On the branch since: the swing kick into
+  a ped (TweakSync mode 0 with STAND-INs for the root component's locator / joint), the move's rate bands, the
+  AnimImpactEventManager target impact (STAND-IN: no SyncedAnimManagerGame, the impact lands), melee_hit events,
+  targeting type 0 on the ground (0xfb0580 / 0xfb0020).
+- Throws (named, not ported): the air attack into a target (MeleeAir enter RateScale 0x1248fc0 and
+  SyncedAnimManagerGame) - a ped within 8 m at the X press; the type 0 ground candidates' tests (filter flag 0x80,
+  reach test 0xfb7f70, 0xfb7de0); the kick check's one-target paths with a jump press (0xfdd430, TM +0x138 / +0x148).
 
 ## 10-06 03:45-05:00 Recon and the graph runtime
 
@@ -74,4 +77,34 @@ follow-ups. RE notes: docs/re/wam.md.
   Maze Bank spot): kick_mazebank stand_jump -> combo_air_1 -> swingkick -> dodge_towall -> fall -> land -> idle;
   punch_ped combo_air_1 -> combo_air_2 -> combo_air_3 -> land -> idle (the ped was behind Trevor: the jump follows the
   camera, not the spawn heading); combo_mazebank combo_air_1 -> combo_air_2 then the type 0 ground targeting throw.
+
+## 10-06 13:40-14:45 The kick into a ped, ground targeting
+
+- The swing kick needs a swing point (its move's kSwingKick selector: the hunter's result or SPH_GetAttachPoint), so
+  the ped tests face the Maze Bank facade (heading 117, 14 m) with the camera reset behind Trevor
+  (meleedemo.py kick_tower*; a ped 8.5-9 m ahead is outside AirMeleeRange 8 m at the X press and inside
+  SwingKickMeleeRange 9 m at the hold). Ambient plaza peds get picked too.
+- TweakSync mode 0 hosted (HostSwingKick): TargetObjectPos / LocationPos / TargetEntity / TargetKey from HostWam's
+  actors, the hunter's AimTarget (KickWebWorld::EntityPos), the kick driver's targets from the move (vf11 0x1249bb0:
+  move, min(count, 2) targets). STAND-INs: the root component locator 0x36a0c80 = the root placed so the kick joint
+  (KickLocator's sync joint) lands on the target, facing the XZ direction hero -> target; dev/wamtgt-3's seven target
+  kicks match it within 0.11 m (data/scratch/claude-wam/loc.py; MSM2 lags the target one frame); the root joint
+  0x36a0c00 = that joint facing back (rows (-1,0,0), (0,1,0), (0,0,-1) as recorded). Bot AI messages 0xbe0df0 /
+  0xfc2650 are no-ops (the ped's reaction is World::hitPed).
+- WarpSetup asks the rate bands in mode 0: 0x3098730 on the move's HeroStateType +0xa8 (WAMHeroStateType_TweakSync
+  SpeedControls, 0x40-byte elements); the move flags +0xd0 come from the move (the snapshot's fresh mask, move flags
+  and bands are skipped when loading swing_kick.tssk).
+- AnimImpactEventManager 0xaf61f0 (kinds 2/5/6 with a move): synced impacts set +0x1164 = 2 after Env::SyncedImpact
+  (host STAND-IN: no SyncedAnimManagerGame, the impact lands; the ped's hit is the melee manager's 0x10b7ff0 on the
+  move's damage event); the unsynced hit 0xaf55e0 throws.
+- melee8-20261006-141835 (gta5): kick_tower_ped9 / _ped85 / kick_tower: combo_air_1 -> swingkick -> fall -> land ->
+  idle, no fatal. Contact sheet data/scratch/claude-wam/out/sheet_kick_ped9.jpg, looked at: Trevor jumps toward the
+  facade, the kick carries him onto the suited ped by the stairs with the web line up to the awning, the ped crouches,
+  Trevor hangs and drops; the camera clips into an awning grate for two frames. Plugin melee_hit events added to see
+  the packets (GtaWorld::takeHits).
+- Targeting type 0 on the ground: 0xfb0580 (GroundToAirMeleeRange +0xa8, flags 0xa6, lead 0.2, then 0xfb7de0) and
+  0xfb0020 (DefaultMeleeRange +0x30, flags 0x120d, reach test on, rage / venom bonus +0x6a8 / +0x6c0, halos A and B,
+  VaultMeleeRange as range 1, HeroFreeRunTargeting's target), the dispatch in 0xfc8320. wamtarget_oracle: new cases
+  for both (300,000 cases all functions, 0 mismatches; the ground-to-air cases run without candidates because every
+  candidate meets the unported flag 0x80 test; 6,292 ground cases reach the stubbed reach test, where the port throws).
 
