@@ -1088,7 +1088,9 @@ uint32_t HostWam::stateType(uint32_t handle) {
     const wam::WamMove* m = move(handle);
     if (!m) throw std::logic_error("HostWam: the state type of a stale move");
     const uint8_t* info = Get<const uint8_t*>(m->def, 0x260);
-    if (!info) throw std::logic_error("HostWam: a move without a HeroStateType");
+    if (!info)
+        throw std::logic_error("HostWam: a move without a HeroStateType (action " +
+                               std::string(Get<const char*>(m->def, 0x28), Get<uint32_t>(m->def, 0x30)) + ")");
     return Get<uint32_t>(info, 8);
 }
 
