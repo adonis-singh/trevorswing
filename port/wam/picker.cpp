@@ -395,47 +395,47 @@ void FillResult(WamPicker& p, WamQuery& q, WamPickerEngine& e) {
       }
       if (!(p.flags & 1)) q.tag = p.resultTag;
     }
-    float t = q.time;
-    if (t == -1.0f && p.isBuffered && p.lockWindow) {
-      t = p.lock.time;
-      q.time = t;
+    // ucomiss against -1: NaN counts as -1 (no time yet).
+    auto unset = [](float x) { return !(x < -1.0f || x > -1.0f); };
+    float x = q.time;
+    if (unset(x) && p.isBuffered && p.lockWindow) {
+      x = p.lock.time;
+      q.time = x;
     }
-    float r = t;
-    bool shift = false;
-    if (t != -1.0f || p.window.start[1] < 0.0f) {
-      if (t == -1.0f && 0.0f <= p.window.end) {
-        r = p.window.end;
-        q.time = r;
-        shift = true;
-      } else if (t != -1.0f) {
-        shift = true;
-      }
-    } else {
-      r = p.window.start[1];
-      q.time = r;
+    float x2 = x;
+    bool shift;
+    if (unset(x) && p.window.start[1] >= 0.0f) {
+      x2 = p.window.start[1];
+      q.time = x2;
       shift = true;
+    } else if (unset(x) && p.window.end >= 0.0f) {
+      x2 = p.window.end;
+      q.time = x2;
+      shift = true;
+    } else {
+      shift = !unset(x2);
     }
+    float r = x2;
     if (shift) {
       const float d = Get<float>(qm->def, 0x1a0);
-      if (d != 0.0f) {
-        r = MaxSS(d + r, 0.0f);
+      if (d < 0.0f || d > 0.0f) {
+        r = MaxSS(d + x2, 0.0f);
         q.time = r;
       }
     }
-    if (qm->kind == 5 && 0.0f <= p.window.start[0]) {
+    if (qm->kind == 5 && !(0.0f > p.window.start[0])) {
       const uint8_t* c = e.HeroComponentAe905c0();
-      float v = p.window.start[0];
+      r = p.window.start[0];
       if (c) {
-        const float x = Get<int32_t>(c, 0x1150) == 0 ? Get<float>(c, 0x1178) : Get<float>(c, 0x1078);
-        if (!(Get<int32_t>(c, 0x1164) < 1 || x < 0.0f)) v = MaxSS(x + 0.1f, p.window.start[0]);
+        const float v = Get<int32_t>(c, 0x1150) == 0 ? Get<float>(c, 0x1178) : Get<float>(c, 0x1078);
+        if (Get<int32_t>(c, 0x1164) >= 1 && v >= 0.0f) r = MaxSS(v + 0.1f, p.window.start[0]);
       }
-      r = v;
       q.time = r;
     }
-    if (0.0f <= r && Get<uint32_t>(cur->def, 0x34) == Get<uint32_t>(qm->def, 0x34))
+    if (r >= 0.0f && Get<uint32_t>(cur->def, 0x34) == Get<uint32_t>(qm->def, 0x34))
       q.time = MaxSS(Get<float>(cur->def, 0x1f8), 0.0f) + r;
-    if (0.0 < p.comboTime && qm->kind == 1 && qm->targetCount == 0 && qm->def[0x451] == 0 &&
-        e.gameTime - p.comboTime <= double(e.ComboResetTime())) {
+    if (!(0.0 >= p.comboTime) && qm->kind == 1 && qm->targetCount == 0 && qm->def[0x451] == 0 &&
+        !(e.gameTime - p.comboTime > double(e.ComboResetTime()))) {
       q.time = p.window.end;
       ClearBuffered(p, 0.0f, e.now);
     }
@@ -723,8 +723,8 @@ void LockOnEntry(state::WamLockOn* lock, WamPicker& p, uint32_t h, uint32_t anim
   const float f4 = e.AnimConfigFloat(0x3bff28c9);
   const float early = f4 < 0.0f ? 1e30f : f4;
   float lo = f1;
-  if (f1 < 0.0f) {
-    if (f2 < 0.0f && f3 < 0.0f) {
+  if (!(f1 >= 0.0f)) {
+    if (!(f2 >= 0.0f) && !(f3 >= 0.0f)) {
       if (anim != 0) e.ReleaseAnim(a);
       return;
     }
@@ -734,19 +734,19 @@ void LockOnEntry(state::WamLockOn* lock, WamPicker& p, uint32_t h, uint32_t anim
     bool ranged = false;
     if (!combo) {
       const float r = e.AnimConfigRange(asset, 0x5c8c0ec0);
-      if (0.0f <= r) {
+      if (r >= 0.0f) {
         lo = MaxSS(r - 0.1f, 0.1f);
         ranged = true;
       }
     }
-    if (!ranged) lo = f3 <= 0.0f ? 0.3f : MaxSS(f3 - 0.3f, 0.1f);
+    if (!ranged) lo = f3 > 0.0f ? MaxSS(f3 - 0.3f, 0.1f) : 0.3f;
   }
   float to = f2;
-  if (f2 < 0.0f) to = MaxSS(early, lo);
+  if (!(f2 >= 0.0f)) to = MaxSS(early, lo);
   float time = f3;
-  if (f3 < 0.0f) time = MaxSS(to, lo);
+  if (!(f3 >= 0.0f)) time = MaxSS(to, lo);
   lock->move = h;
-  lock->follow = f3 < 0.0f;
+  lock->follow = !(f3 >= 0.0f);
   lock->from = lo;
   lock->to = to;
   lock->time = time;
