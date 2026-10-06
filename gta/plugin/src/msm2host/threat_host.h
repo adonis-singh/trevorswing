@@ -141,11 +141,11 @@ private:
     std::unique_ptr<SenseEnv> senseEnv_;
     std::unique_ptr<TimeScaleEnv> timeScaleEnv_;
     // The dodge's time scale (STAND-IN for MSM2's time scale manager 0x2daf1b0 on key 10: the TimeScaleRampedPrius
-    // blended in from 1 over BlendInDuration with BlendInExponent, held, and cut to 1 when the key goes off, as the
-    // recorded game dt shows: dev/spidersense-1 9188-9198).
+    // blended in from 1 over BlendInDuration with BlendInExponent, held for Duration, blended out over BlendOutDuration,
+    // in real time; cut to 1 when the key goes off, as the recorded game dt shows: dev/spidersense-1 9188-9198).
     struct Slow {
         bool on = false;
-        float scale = 1, blendIn = 0, exponent = 1, duration = 0, t = 0;
+        float scale = 1, blendIn = 0, exponent = 1, duration = 0, blendOut = 0, outExponent = 1, t = 0;
     } slow_;
     msm2::state::SpiderSense sense_{};
     ThreatInput in_;
