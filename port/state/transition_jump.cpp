@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "msm2/abilities_swing_corner.h"
+#include "msm2/state_air.h"
 
 namespace msm2::state {
 
@@ -242,6 +243,51 @@ bool TransitionJumpDodgeOffWall(const TransitionManager& tm, const Vec3& normal,
   if (!env.Request(r)) return false;
   if (!env.InputHeld()) env.Consume();
   return true;
+}
+
+bool TransitionRoll(TransitionManager& tm, float window, const Vec3* dir, uint32_t flags, uint32_t frameTime,
+                    TransitionRollEnv& env) {
+  if (env.Parry()) return true;
+  if (tm.f7c0 >> 10 & 1) return false;
+  const bool press = (flags & 1) || env.Pressed(window) || env.InputQueued();
+  const bool stickOk = !(flags & 0x100) || !(sf(0.0f) >= sf(tm.f7d4));
+  const bool go = press && stickOk;
+  const bool noVolume = (flags & 0x10) || (tm.f7c4 >> 23 & 1);
+  bool roll = !(tm.f7c0 >> 11 & 1);
+  const bool needTarget = flags >> 9 & 1;
+  if (go) {
+    if (env.Tm7a0()) return true;
+    if (env.Tm110()) return true;
+  }
+  uint64_t handle = 0;
+  if (!noVolume && go) handle = env.VolumeTarget(flags & 0x100);
+  const void* target = env.Resolve(handle);
+  const int32_t type = env.DodgeType(tm.f7d4);
+  if (!TmGet<uint8_t>(tm, 0x85)) {
+    if (type == 0x20) {
+      if (target) {
+        if ((handle >> 33 & 1) && env.JumpOver(target, true, flags)) return true;
+        if (!needTarget && (handle >> 32 & 1) && env.JumpOver(target, false, flags)) return true;
+      }
+    } else if (type == 0x2b) {
+      if (go && !needTarget && env.SplineDodge()) return true;
+    } else if (uint32_t(type - 0x24) <= 2) {
+      roll = false;
+      if (env.TransitionJump(window, dir, flags)) return true;
+    }
+  }
+  if (TmGet<uint8_t>(tm, 0xb8c)) return false;
+  tm.jumpTime = frameTime;
+  if ((flags & 8) || !go) return false;
+  if (!noVolume && !(target && (handle >> 33 & 1))) {
+    handle = env.VolumeTarget2(flags >> 8 & 1);
+    target = env.Resolve(handle);
+  }
+  if (type == 0x2b && !needTarget && roll && env.SplineDodge()) return true;
+  if (!target && !needTarget && env.DodgeToWall(flags)) return true;
+  if (!roll) return false;
+  if (needTarget && !target) return false;
+  return env.Roll(target, handle, flags);
 }
 
 }  // namespace msm2::state
