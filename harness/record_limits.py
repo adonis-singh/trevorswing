@@ -11,6 +11,7 @@ union runs MSM2 at ~15 fps; per-frame limits from it are a different frame rate 
 import argparse
 import json
 import os
+import shutil
 import time
 from pathlib import Path
 
@@ -34,6 +35,7 @@ def main():
         if (msm2.RECORDINGS / out / "session.json").exists():
             print(f"{out}: recorded")
             continue
+        shutil.rmtree(msm2.RECORDINGS / out, ignore_errors=True)  # a take that died before its session.json
         while not msm2.try_lock(owner, second=True):
             time.sleep(30)
         try:
