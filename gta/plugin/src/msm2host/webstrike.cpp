@@ -401,7 +401,7 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         bool TargetNearGround(uint64_t t) override { return TargetOnGround(t); }
         uint32_t YankType(uint64_t) override { return 0; }  // 0x1460ac0: a ped has no web yank type
         bool TmVf268(uint64_t, uint32_t) override { return false; }
-        uint32_t Stance() override { return o.f->stance; }
+        uint32_t Stance() override { return o.f->stance(); }
         uint64_t TargetHandle(uint64_t t) override { return idOf(t); }
         bool StateIs(uint32_t cls) override { return cls == kLineFireClass && o.phase == Phase::LineFire; }
         bool LineFireComponent(uint8_t* b) override {
@@ -537,7 +537,7 @@ struct HostWebStrike::Impl final : wl::LineEngine {
             }
         }
         void GraphFace(Vec3*, const uint8_t*) override {}
-        uint32_t Stance() override { return o.f->stance; }
+        uint32_t Stance() override { return o.f->stance(); }
         void StanceSet(uint32_t) override {}
         bool UserState8() override { return false; }
         void FaceReset() override {}

@@ -4054,7 +4054,15 @@ private:
         Ported& o;
         explicit WebStrikeStance(Ported& p) : o(p) {}
         bool Macro(uint32_t mask) override { return (o.macro() & mask) != 0; }
-        const uint8_t* BeamIdle() override { throw std::logic_error("web strike: the combat location's BeamIdle lookup"); }
+        // The actor's HeroStateBeamIdle component: the perch's idle processor (+0x1a8 bit 3 charge mode) while the
+        // perch is in BeamIdle or its charge jump, else none.
+        const uint8_t* BeamIdle() override {
+            const HostBeam::State s = o.beam_.state();
+            if (s != HostBeam::State::BeamIdle && s != HostBeam::State::ChargeJump) return nullptr;
+            static uint8_t comp[0x1b0];
+            comp[0x1a8] = uint8_t(o.beam_.idleProc().flags);
+            return comp;
+        }
         bool WallGrasp() override { return false; }
         float MoverF6dc() override { return o.moverFull().contactTime; }
     };
@@ -4068,8 +4076,10 @@ private:
         f.tm = &tm();
         f.input = input_.get();
         f.moverVel = moverVel(true);
-        WebStrikeStance stance(*this);
-        f.stance = st::CombatLocation(stance);
+        f.stance = [this] {
+            WebStrikeStance s(*this);
+            return st::CombatLocation(s);
+        };
         f.camera = cam_;
         f.stickAmount = tm().f7d4;
         f.enemies = &enemies_;

@@ -20,6 +20,7 @@
 // MSM2 space; call inside GameMxcsr.
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -59,7 +60,7 @@ struct WebStrikeFrame {
     msm2::state::TransitionManager* tm = nullptr;
     HostTmInput* input = nullptr;            // HeroButtonCache [TM +0x60] (HostTmInput)
     Vec3 moverVel{};                          // GetVelocity 0x350f0e0(mover, 1)
-    uint32_t stance = 0;                      // 0xfb9650([cache+0x1f0]): the combat location
+    std::function<uint32_t()> stance;         // 0xfb9650([cache+0x1f0]): the combat location, read where MSM2 reads it
     Mat4 camera{};                            // rows X, Y (up), Z (forward), translation
     float stickAmount = 0;                    // TM +0x7d4
     const std::vector<WorldEnemy>* enemies = nullptr;
