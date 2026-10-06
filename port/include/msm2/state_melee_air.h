@@ -181,10 +181,10 @@ struct MeleeAirRequestCalls {
   virtual bool Request(const MeleeAirData& d) = 0;  // [tm+0x50] vf+0x50(0xb23ada0, &d)
 };
 
-// HTM +0x168 0x1108c30(tm, &query) for a move whose HeroStateType is WAMHeroStateType_Air and that has no target
-// (query +0x14 < 1): the gates, then the HeroStateMeleeAir request (the velocity from the mover, clamped to
-// MaxInitialSpeedWithNoTarget, with KeepMomentumWithNoTarget turned toward the move direction). query: the 0x90-byte
-// attack buffer (+0x00 move handle, +0x08, +0x80); frame: 0xc10e708 (-> TM +0xb60); f128: [cache+0x1f0] +0x128.
+// HTM +0x168 0x1108c30 for a move whose HeroStateType is WAMHeroStateType_Air and that has no target (query +0x14 < 1),
+// through TransitionMelee (msm2/melee_transition.h) with the move, HeroStateType and TM words given. query: the
+// 0x90-byte attack buffer; frame: 0xc10e708 (-> TM +0xb60); f128: [cache+0x1f0] +0x128. The GTA host's ComboAir1
+// windup uses it; TransitionMelee is the whole function.
 bool MeleeAirRequest(MeleeAirMove& m, const MeleeAirStateType& hst, const uint32_t* query, const MeleeAirTm& tm,
                      const AirMotionMover& mover, uint32_t frame, uint32_t typeId, uint32_t* tmB60, uint32_t* f128,
                      MeleeAirRequestCalls& c);
