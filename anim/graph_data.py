@@ -156,6 +156,7 @@ S_EVENT_HEAD, S_EVENT_DATA = 0xDBF17DE9, 0x6962F7DE
 FLOAT_FIELDS = {
     0x6BB904B2,  # SwingTroughEvent MaxRiseAngle (+0x138)
     0xE57D12EA,  # SwingTroughEvent StartRiseTime (+0x13c)
+    0x4BBD2AF8,  # HeroRopeAttachEvent AutoReleaseTime (+0x154; aggro_groupattack_grabfail_slam stores 2)
 }
 # Native HeroTransition flags: names at .data 0x9ac67d0, values at 0x9ac67b0. The asset stores a string array.
 TRANSITION_FLAGS = {
