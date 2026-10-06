@@ -22,11 +22,12 @@ What MSM2 places in the world and where it lives (details: docs/msm2-world-forma
 
 Smoke tests (MSM2 native, save `midtown`, Miles perched at (182, 93.7, -26) in tile_m24):
 1. Patched toc + raw archive replacing tile_m24_ground.zone: the game opens `d/mods/lsmap` and boots normally.
-2. Moving every model instance of tile_m24 up 30 m in place: the whole tile's buildings rise (screenshot
-   data/scratch/claude-lsmap/smoke3.png). Zone records are what the renderer draws.
+2. Moving every model instance of tile_m24 up 30 m in place: the whole tile's buildings rise. Zone records are what
+   the renderer draws.
 3. Three NEW instance records (copies of a ground slab, appended to 0x06ABCAB2 + 0x6987F172) placed in the air:
-   rendered (smoke5.png). The world format takes new placements; no wall there. (Two earlier attempts looked like a
-   failure only because the copied surfaces faced up and the camera was below them: backface culled.)
+   rendered. The world format takes new placements; no wall there (smoke-test screenshots were scratch, deleted). Two
+   earlier attempts looked like a failure only because the copied surfaces faced up and the camera was below them
+   (backface culled).
 
 Plan (doing it now):
 1. Converter `lsmap/` (Python, run with volumes/.venv): read GTA's Maze Bank Tower (`dt1_11_dt1_tower`, drawable
@@ -72,12 +73,12 @@ first, so the query evidently computes child = data[0] + slot. Rebuilt breadth-f
 wall-runs on it. The core was hollow (12 m deep facade boxes); boxes now reach the outline's inradius.
 
 Takes (data/recordings, native MSM2, specs frame + swing + state, video.mp4):
-- lsmap_maze_bank_1 (harness record, pad lsmap/pads/maze_bank.pad): swing anchored on the tower's west face
-  (184, 105, -65), then away; no wall run (RT pressed in the air means swing).
-- lsmap_maze_bank_2 (live): same opening swing on the tower.
-- 3, 4, 5, 6: route tuning (4 circled the tower in a horizontal wall run; 5 ran up but held RT too long and sprinted off
+- take 1 (harness record with a pad script): swing anchored on the tower's west face (184, 105, -65), then away; no wall
+  run (RT pressed in the air means swing).
+- lsmap_maze_bank_2 (live, kept): same opening swing on the tower.
+- takes 3-6 (deleted): route tuning (4 circled the tower in a horizontal wall run; 5 ran up but held RT too long and sprinted off
   the roof; 6 complete but the dive-off swing anchored 200 m lower).
-- lsmap_maze_bank_7 (lsmap/take.py): jump, sprint, WallRunMove up the south face 100 -> 286 m in 13 s, JumpOverLedge
+- lsmap_maze_bank_7 (lsmap/take.py, kept): jump, sprint, WallRunMove up the south face 100 -> 286 m in 13 s, JumpOverLedge
   over the setbacks, JumpLandIdle on the roof, Idle, Run, Jump off the north edge, AirDive, Swing (neighbour at y 95),
   land. MSM2 only swings when an anchor is above the hero: off the top of the tallest tower around, the first anchor is
   far down. That is MSM2's rule, not a missing volume.
