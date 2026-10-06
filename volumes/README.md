@@ -28,7 +28,8 @@ volumes/run_world.sh   # run.sh's pipeline on 1.5 km tiles (+150 m margin) of th
 tile's volumes and paths whose centre lies in the tile, outside downtown and above 2 m under sea level (the
 ground estimate, tuned on downtown, takes the sea bed's relief for buildings: about 1 in 3 of the first southern
 tiles' volumes were under water; the Alamo Sea's bed and steep terrain are not filtered). Tiles with no collision in the
-default IPL state (open sea, North Yankton) fail in candidates.py and are listed in `data/gta/world/failed.txt`.
+default IPL state or without land in the tile (open sea, North Yankton) fail in one of the steps and are listed in
+`data/gta/world/failed.txt` (18 of the 63 on 2026-10-06; 45 done).
 The standalone engine (tse_game, side-by-sides) keeps downtown's files: MSM2's attach database holds 20K volumes.
 
 `run.sh` steps, which can also be run on their own:
