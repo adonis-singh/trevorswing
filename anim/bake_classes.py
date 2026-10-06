@@ -45,8 +45,9 @@ import zlib
 
 sys.path.insert(0, os.path.dirname(__file__))
 import retarget  # noqa: E402
-from animset_nodes import Blobs  # noqa: E402
-from msm2lib.core import crc32_name  # noqa: E402
+from animset_nodes import NODE_SIZE, Blobs  # noqa: E402
+from msm2lib.config import parse_config  # noqa: E402
+from msm2lib.core import crc32_name, extract_by_name  # noqa: E402
 from bake_swing import Graph, bake  # noqa: E402
 from graph_data import animsets  # noqa: E402
 
@@ -112,26 +113,44 @@ SOURCES = ("port/**/*.cpp", "port/**/*.h", "gta/plugin/src/msm2host/*.cpp")
 # text excluded): the jump data's entry classes (Combo_Air_1 of HeroStateMeleeAir, the wall run / wingsuit / trick
 # names), which the host requests from data rather than from a constant in the code.
 TUNING = "data/gta/tuning/*"
-# Then the classes the hero's config assets name for hosted states: HeroDodgeConfig DodgeGround AnimName
-# (HeroStateRoll, port/state/roll.cpp; its RecoveryAnimName is empty, tests/host/dodge_host prints both), and the
-# idle class Move_Intro's AllowIdleTransition event names (RunAllowIdleTransitions: Run's TransitionIdle anim when it
-# stops during its start; dev/peter_ground_flat_ref 1231).
-CONFIGURED = """Dodge_Ground Move_Intro_ToOutro""".split()
+# Then the classes the hero's config assets name for hosted states: the entries port/assets/dodge_config.cpp
+# LoadDodgeConfig reads (the jump dodges' JumpAnimName / LandAnimName, the air dodges' AnimName, HeroStateRoll's
+# AnimName / RecoveryAnimName) and hero_trickconfig_<hero>'s names (port/assets/hero_tricks.cpp).
+DODGE_CONFIG = "configs/hero/hero_dodgeconfig.config"
+DODGE_ENTRIES = (
+    (("JumpAnimName", "LandAnimName"), ("DodgeJumpDefault", "DodgeJumpFromPerch", "DodgeJumpFromWall", "DodgeJumpOver",
+                                        "DodgeJumpOffTarget", "DodgeJumpOffTargetNeutralInput", "DodgeJumpOffTargetAir",
+                                        "DodgeJumpOffTargetNeutralInputAir")),
+    (("AnimName",), ("DodgeJumpFromAir", "DodgeCounterFromAirStrafe", "DodgeCounterFromAirAway")),
+    (("AnimName", "RecoveryAnimName"), ("DodgeGround", "DodgeCounterStrafe", "DodgeCounterAway", "DodgeGroundHeroVenom",
+                                        "DodgeCounterStrafeHeroVenom", "DodgeCounterAwayHeroVenom",
+                                        "DodgeGroundRageMode", "DodgeGroundHeroMJ")),
+)
+TRICK_CONFIG = "configs/hero/hero_trickconfig_peter.config"
+# Then, transitively, every layer-0 class a field of a clip event (anim/graph_data.py EVENT_TYPES: the events the
+# hosted states read) names in the clips a listed class's root reaches: HeroParkourTransitionEvent's land and outro
+# classes (JumpDodge's land request +0x64 Crawl_ToJump_Land, the sprint mount's exits), AllowIdleTransitionEvent's idle
+# (Run's TransitionIdle, Move_Intro_ToOutro), HeroReswingEvent's reswing intro and kick. GraphSwingAnim::checkBaked
+# computes the config and event classes from the loaded configs and the graph data at plugin init and fails when one
+# has no baked clip.
 
 
 KANY = 0xfe3ea8d6  # tag value matching any
 OTHER_TAG = 1  # a tag key no clip group entry names
 
 
-def tsag_groups(path):
-    """Clip group key -> (default entry, [(tags {key: value}, [variant clip keys])]) of a TSAG0004 file
-    (anim/graph_data.py)."""
+def tsag_read(path):
+    """({class hash: (record words, node blob)}, {clip group key: (default entry, [(tags {key: value}, [variant clip
+    keys])])}, {clip key: [(event payload type, [(field hash, u32 value)])]}) of a TSAG0004 file (anim/graph_data.py)."""
     b = open(path, "rb").read()
     assert b[:8] == b"TSAG0004", b[:8]
     o = 12
+    classes = {}
     for _ in range(struct.unpack_from("<I", b, 8)[0]):
-        o += 84 + struct.unpack_from("<I", b, o + 80)[0]
-    groups = {}
+        words, (size,) = struct.unpack_from("<20I", b, o), struct.unpack_from("<I", b, o + 80)
+        classes[words[0]] = (words, b[o + 84:o + 84 + size])
+        o += 84 + size
+    groups, events = {}, {}
     (n,) = struct.unpack_from("<I", b, o)
     o += 4
     for _ in range(n):
@@ -142,8 +161,11 @@ def tsag_groups(path):
             o += 28 + (sync + 3) // 4 * 4
             (ec,) = struct.unpack_from("<I", b, o)
             o += 4
+            events[key] = []
             for _ in range(ec):
-                o += 16 + 8 * struct.unpack_from("<I", b, o + 12)[0]
+                (t,), (fc,) = struct.unpack_from("<I", b, o), struct.unpack_from("<I", b, o + 12)
+                events[key].append((t, [struct.unpack_from("<II", b, o + 16 + 8 * i) for i in range(fc)]))
+                o += 16 + 8 * fc
         elif kind == 1:
             default, count = struct.unpack_from("<II", b, o)
             o += 8
@@ -157,7 +179,7 @@ def tsag_groups(path):
                 o += 4 + 4 * vc + 8 + (vc + 3) // 4 * 4
                 entries.append((dict(zip(t[::2], t[1::2])), list(v)))
             groups[key] = (default, entries)
-    return groups
+    return classes, groups, events
 
 
 def group_entry(group, tags):
@@ -374,6 +396,73 @@ def tuned_classes(stack, skip):
     return sorted(n for n, b in (built[h] for h in found if h in built) if b[12] == 0 and n not in skip)
 
 
+def config_classes(stack, skip):
+    """Layer-0 classes DODGE_ENTRIES and TRICK_CONFIG name, except skip."""
+    built = {n: bl.by_name[n][0] for bl in reversed(stack) for n in bl.by_name}
+    dodge = parse_config(extract_by_name(DODGE_CONFIG), typed=False)["Content"]
+    found = {dodge[e][f] for fields, entries in DODGE_ENTRIES for e in entries if e in dodge
+             for f in fields if f in dodge[e]}
+
+    def strings(o):
+        if isinstance(o, dict):
+            for v in o.values():
+                yield from strings(v)
+        elif isinstance(o, list):
+            for v in o:
+                yield from strings(v)
+        elif isinstance(o, str):
+            yield o
+    found.update(strings(parse_config(extract_by_name(TRICK_CONFIG), typed=False)["Content"]))
+    return sorted(n for n in found if n in built and built[n][12] == 0 and n not in skip)
+
+
+def event_classes(tsag, listed):
+    """Layer-0 class hashes not in listed that a clip event field names in the clips a listed class's root reaches
+    (both entries of a clip group: every variant), transitively."""
+    classes, groups, events = tsag
+    layer0 = {h for h, (w, _) in classes.items() if w[12] == 0}
+    out, todo = set(), list(listed)
+    while todo:
+        words, blob = classes[todo.pop()]
+        for k in tsag_reachable(words, blob):
+            key, = struct.unpack_from("<I", blob, k * 4 + 0x2c)
+            for clip in ([v for _, vs in groups[key][1] for v in vs] if key in groups else [key]):
+                for _, fields in events.get(clip, ()):
+                    for _, v in fields:
+                        if v in layer0 and v not in listed and v not in out:
+                            out.add(v)
+                            todo.append(v)
+    return out
+
+
+def tsag_reachable(words, blob):
+    """The clip nodes (word offsets) a TSAG class's root reaches, as port/animgraph ReachableNodes."""
+    if not words[5]:
+        return []
+    types = {}
+    o = 0
+    for _ in range(words[5]):
+        types[o // 4] = blob[o + 4]
+        o += NODE_SIZE[blob[o + 4]]
+    seen, todo = set(), [words[4] // 4]
+    while todo:
+        k = todo.pop()
+        if k in seen:
+            continue
+        seen.add(k)
+        o, t = k * 4, types[k]
+        if t == 2:
+            todo += struct.unpack_from("<HH", blob, o + 0x28)
+        elif t in (5, 7, 9):
+            cnt, lst = struct.unpack_from("<HH", blob, o + (0x28 if t == 9 else 0x2a))
+            todo += struct.unpack_from(f"<{cnt}H", blob, lst * 4)
+        elif t == 10:
+            todo += struct.unpack_from("<H", blob, o + 0x28)
+        else:
+            assert t == 1, f"node type {t}"
+    return [k for k in seen if types[k] == 1]
+
+
 def main():
     data = sys.argv[1] if len(sys.argv) > 1 else os.path.join(REPO, "data")
     retarget.OUT = os.path.join(data, "anim")
@@ -383,7 +472,8 @@ def main():
     def animset(name):  # the first animset of the hero's stack with the class
         return next(bl for bl in stack if name in bl.by_name)
 
-    groups = tsag_groups(os.path.join(data, "anim/graph/peter.tsag"))
+    tsag = tsag_read(os.path.join(data, "anim/graph/peter.tsag"))
+    groups = tsag[1]
     def label(clip):  # a clip lookup key's label in the first animset of the stack that has it
         return next(bl.label(clip) for bl in stack if clip in bl.set.lookup)
 
@@ -407,15 +497,19 @@ def main():
     print(f"{len(ported)} classes named in the ported code")
     tuned = [n for n in tuned_classes(stack, CLASSES + REQUESTED + families + ported) if playable(n)]
     print(f"{len(tuned)} classes named in the tuning snapshots: {' '.join(tuned)}")
-    configured = [n for n in CONFIGURED if n not in CLASSES + REQUESTED + families + ported + tuned and playable(n)]
+    configured = [n for n in config_classes(stack, CLASSES + REQUESTED + families + ported + tuned) if playable(n)]
     print(f"{len(configured)} classes named in the config assets: {' '.join(configured)}")
+    listed = CLASSES + REQUESTED + families + ported + tuned + configured
+    named = {crc32_name(n): n for bl in stack for n in bl.by_name}
+    evented = [n for n in sorted(named[h] for h in event_classes(tsag, {crc32_name(n) for n in listed})) if playable(n)]
+    print(f"{len(evented)} classes named by the clip events: {' '.join(evented)}")
     ycd = os.path.join(retarget.OUT, "ycd")
     for old in glob.glob(os.path.join(ycd, DICT + "*.ycd*")) + glob.glob(os.path.join(ycd, DICT + "*.roundtrip.xml")):
         os.remove(old)
     # The dictionary being filled ([(clip name, baked, label, mirrored)]); a full one is built and dropped.
     built, clips, current, rows = 0, 0, [], []
     length = lambda d: sum(len(c[1]["rot"]) for c in d)
-    for name in CLASSES + REQUESTED + families + ported + tuned + configured:
+    for name in listed + evented:
         bl = animset(name)
         b, _ = bl.blob(name)
         assert b[12] == 0, f"{name}: layer {b[12]}"
