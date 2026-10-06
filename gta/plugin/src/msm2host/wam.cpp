@@ -68,13 +68,15 @@ constexpr float kFocusBar0 = 10.38f;
 // MoverManager; a HitReactGame; no exclude, awareness, on-ground or knock-up component; combo tags bit 20 (+0x48).
 // WAMTarget state flags: kOnGround | kNearGround 0x3000 standing, kInAir 0x800 off the ground, kFlung 0x80 thrown
 // (ragdolled in the air), kHitReact 0x40 in a hit reaction (ragdolled on the ground), kProneOnGround 4 lying,
-// kActiveFinisherVulnerable 0x40000 always, kAwareOfHero 0x200000 when the ped fights the player.
+// kActiveFinisherVulnerable 0x40000 always, kAwareOfHero 0x200000 always: every GTA ped is an enemy fighting the hero
+// (the user's decision), so no ped is stealthable (WAMIsTargetStealthableNode 0xfd8450) and X never picks the ground
+// stealth takedowns StealthKill / StealthKillFront. Those actions have no HeroStateType (def +0x258 null in the asset),
+// which TM +0x168 0x1108c30 dereferences (1108e52), so MSM2 starts them outside it; that route is not hosted.
 constexpr uint32_t kPedTargetTypes = 0x840002;
 constexpr float kPedBoundsStanding = 0.88f, kPedBoundsDown = 0.22f;  // bounds centre above the feet
 
 uint32_t pedFlags(const WorldPed& p) {
-    uint32_t f = 0x40000;
-    if (p.aware) f |= 0x200000;
+    uint32_t f = 0x40000 | 0x200000;
     if (p.inAir) {
         f |= 0x800;
         if (p.heightAbove <= 1.0f) f |= 0x1000;

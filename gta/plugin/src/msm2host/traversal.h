@@ -216,7 +216,6 @@ struct WorldPed {
     bool dead = false;       // dead or dying
     bool inAir = false;      // not on the ground
     bool ragdoll = false;    // in a ragdoll
-    bool aware = false;      // fighting the player
     bool visible = false;    // a clear line from the hero's chest to its chest
     float heightAbove = 0;   // its feet above the ground below them (0 standing)
     float groundTime = 0;    // seconds on the ground (> 0), or minus the seconds in the air

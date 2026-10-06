@@ -535,7 +535,6 @@ void GtaWorld::peds(Vec3 center, float radius, std::vector<WorldPed>& out) {
         p.dead = PED::IS_PED_DEAD_OR_DYING(e, true);
         p.ragdoll = PED::IS_PED_RAGDOLL(e);
         p.inAir = ENTITY::IS_ENTITY_IN_AIR(e);
-        p.aware = PED::IS_PED_IN_COMBAT(e, player);
         p.heightAbove = std::fmax(0.0f, ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(e) - kPedOrigin);
         auto it = pedGround_.find(e);
         float t = it == pedGround_.end() ? 0.0f : it->second;
