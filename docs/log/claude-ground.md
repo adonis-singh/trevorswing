@@ -121,18 +121,82 @@ rows, cam_yaw except 1237-1290. Feel lint passes (sbs1 had camera lag at 798); f
 
 ## Open
 
-- Run's AllowIdleTransition value: with the start clip now playing, Run keeps Move_Intro's event value
-  (Move_Intro_ToOutro 0x99e7ea4c) after the start, so later stops enter Idle with Move_Intro_ToOutro where MSM2 uses
-  0xc4a88e8a. MSM2's driver (dev/peter_ground run_dmotion, +0x210) holds 0x99e7ea4c only for the first ~26 frames of
-  each start, then 0, with f204 unchanged: a second reader of the clip's events that RunAllowIdleTransitions (it
-  returns once f204 >= 0) does not model. Baked Move_Intro_ToOutro so it plays.
-- MSM2's pushes against peds: Run's avoid list [cache+0x2c0] (RunAvoid: points, push, slow-down) is empty on the host;
-  its builder is not reverse engineered. Peds bump the frozen ped (GTA's physics) as before.
-- AlertedIdle (after landings near peds / combat) is declined: host Idle where Peter is in AlertedIdle.
+- AlertedIdle comes with the combat component (see 2026-10-06 (2)).
 - JumpDown's LocomotionState (the hero graph's +0x70 state) is a STAND-IN 0.
-- The engine cache has no collision at Rockford Hills City Hall's plaza (-544,-190): a hosted Fall there is the
-  "below all geometry" fatal (hard fatal outside play mode).
+- MSM2 stairs / slope references: none yet.
+- The avoid list's bump byte (+0x22) and AvoidBump ([cache+0x2b0] reaction and sound) are not hosted; the bump
+  stays 0 as on MSM2's flat take.
+- The engine cache has no collision at Rockford Hills City Hall's plaza (-544,-190) (claude-interiors).
 - Test injection only: Y does not exit a vehicle through gtaControls (TASK_LEAVE_VEHICLE used), the weapon wheel's
   stick pick is not injected (SET_CURRENT_PED_WEAPON used while LB holds the wheel open).
-- beam_host fails on the gta_ledgepaths.tslp written at 14:59 today (path 2720 "BeamMove on a short path"); it passed
-  at 14:12 on this branch and the test links no file this branch changes but mover.cpp's dead `posed`.
+- beam_host and scaledledge_host fail on files this branch does not touch (claude-qa).
+
+## 2026-10-06 (2): instant swap, settings menu, avoid list, AllowIdle, respawn walk-out
+
+User feedback: the weapon / fists swap must be instant; a settings menu with the old traversal-only way as a choice.
+
+- Instant swap: on MSM2's ground (any ground state, not only a settled Idle / Run) GTA's wants (weapon, phone, car,
+  wheels) hand Trevor back at once (Host groundTakeBack); fists put him in MSM2 at once (moving entries continue in
+  Run). GTA check (gta5, swap.csv, settings_test.py): weapon picked while running or standing: host -> GTA on the
+  pick's frame, GTA's free aim on frame +2 with LT held (the injected LT reaches GTA the next frame); fists picked:
+  hosted Run / Idle on the pick's frame, moving from it; ped position steps 0.03-0.17 m per frame across both
+  swaps, heading unchanged (no snap).
+- Settings menu (main.cpp menuTick, msm2host/settings.{h,cpp}, docs/menu.md for the user): L3 + R3 or F8 opens and
+  closes it, drawn with DRAW_RECT / text natives; D-pad up/down moves, left/right or A changes, B closes; GTA's pad
+  is disabled while it is open and MSM2 sees a released pad. Rows: Control (MSM2 on foot with fists | MSM2 for
+  traversal only | Off), Traversal perks (recorded save + WingsuitDrag | all), Web wings mesh (on | off), Error
+  messages (on | off), Close. Play builds read and write TrevorSwing.ini next to the game exe; harness sessions use
+  the defaults and the `settings key=value | menu` ctl command. play.sh no longer sends its perks line.
+- Traversal-only mode is the deleted hand-back path restored as it was accepted (user's explicit exception to one
+  codepath): GTA walks and runs, A on the ground (Traversal::ground) or RT in the air enters, GTA's fall ragdoll held
+  off above its impact height, the traversal hands back once a ground state settles with the host's ground under the
+  feet (Output::grounded), Back cancels (Output::cancelled). ground_host's gtaChargeScenario passes for all three
+  modes again.
+- GTA checks of the menu (gta5): L3+R3 opened it (screenshot), Down + A set all_perks=1 (`perks` replied all 18),
+  Right / Left toggled wings_mesh, Up Up Right set control=traversal, B closed it, F8 (gta.sh key) opened and closed it.
+  control=traversal: GTA running, A -> MSM2 jump, landed -> last_exit=grounded; A then Back -> cancelled; A + RT swing
+  -> grounded. control=off: A and RT left GTA in control. control=fists: MSM2 Idle at once. wings_mesh (main's ped
+  drawable): glide from a 90 m fall with Y: Trevor's wings drawable 8 on all 162 glide rows with the row on, 0 on
+  all 193 with it off. Repeated on this branch rebased on main (6e0a8aee7) with the same results.
+- Hero (Peter / Miles moveset) is left out: only Peter's classes are baked. Miles needs his classes baked with all
+  variants, the boot check passing with them, his traversal tuning, and his moves checked against MSM2 Miles takes.
+
+Ground items:
+- Wrong idle after a stop: MSM2's second writer of Run +0x210 is Run's update subscription 0x1307b90 (registered in
+  vf10 at 0x130275f on key 0xba46060 = AllowIdleTransitionEvent): every clip AllowIdleTransitionEvent sets +0x210 to
+  its DriverName and +0x34f bit 3 to its flag (watch take dev/claude_ground_watch_allowidle2: writes at 0x1307b9c of
+  0x99e7ea4c, then 0). Ported in HostRun::frame (every graph event of the last advance), so Move_Intro's second event
+  clears Move_Intro_ToOutro and stops idle with 0xc4a88e8a as MSM2 does.
+- Ped avoidance: MSM2's avoid list [cache+0x2c0] is filled every frame by fn_1095540: an entity query within 10 m of
+  the hero (0x52f9bec), at most 64 (+0x180 = 0x40 at 0x1094d99), each entry {id +0, position +4, velocity +0x10,
+  distance +0x1c, +0x20 a contact flag, +0x21 AI state 2, +0x22 bump}, then a second list (0x2cf8190) appended. On
+  MSM2's flat take it held 1-9 pedestrians, flags 0, bump never set (dev/claude_ground_watch_avoid). The host now
+  fills it from GTA's living peds on foot within 10 m (GtaWorld::crowd); Run's RunAvoid steers and slows for those
+  within 2 m ahead. Vehicles are not in it (MSM2's entries on the flat take are all pedestrians).
+- AlertedIdle: TransitionIdle requests it when Hero::Attitude's mode (+0x50 of [cache+0x2a8]) is 1 or 2. MSM2's
+  attitude goes there from combat inputs (combat720 / combat770, the attitude message counts +0x5c / +0x60, the
+  combat timer) that the host does not have: on the flat take Peter lands on a pedestrian (a hit) and AlertedIdle
+  follows. It comes with the combat component (claude-combat's area), not with locomotion; left open.
+- The 50.8 deg root step in the 180: the actor's per-frame yaw steps match MSM2's (MSM2 36.7 / 35.4 deg peaks at the
+  two turns, host 35.7 / 35.3); the extra on the root bone is the baked clip's pose. MSM2-correct as far as the
+  actor goes; the recordings have no root bone track to compare the pose part.
+- The 0.48 m camera step at the entry (MSM2's largest one-frame step in the state 0.43 m): it is the hand-over from
+  GTA's rendered camera to MSM2's follow camera, which MSM2 itself never has; 0.05 m over MSM2's own largest step.
+  Left as is.
+- Stairs / slope references in MSM2: still none (no Peter save near stairs; travelling there in a take needs a
+  route found on MSM2's map first). Not done.
+- Respawn walk-out (claude-interiors): MSM2 mode no longer starts while a GTA script task drives the ped
+  (GET_SCRIPT_TASK_STATUS(SCRIPT_TASK_ANY) waiting or performing; the host's own clip tasks read 3). GTA checks:
+  Pillbox (death in Legion): walk-out task performing 12.2-16.9 s with control off, A pressed throughout, MSM2 Idle
+  only at 17.4 s after the walk-out, outside. Mount Zonah (death at -447,-343 in GTA mode): walk-out 12.2-14 s,
+  MSM2 Idle at 14.3 s at -451.1,-345.3 z 34.50 on a floor, jumps there landed at 34.50, no fatal.
+- Class bake: my 15:58 bake ran from this worktree's anim/bake_classes.py before 580e7ffc5 and put Trevor head-down
+  in the glide again. Rebaked from main HEAD c1200b7e8 and installed 17:09 (class0 95.3 MB, class1 81.0, class2 53.7,
+  class3 113.7, class4 34.1). sbs wings_climb_d150_perch rows 468-591: Trevor level, belly-down, back to the camera,
+  arms spread, like Peter. Move_Intro_ToOutro still in (class4). Mac: ground/glide_pose_after_rebake.*
+- Side-by-side again (gta5, peter_ground_flat, sessions data/scratch/claude-ground/sbs4 and sbs5, 6e0a8aee7 + the
+  17:09 bake): state within 2 rows on all 960 rows; class within 2 rows to 775 (was 499), 3/439 rows over; Lean,
+  position from 591 and cam_yaw 1236-1290 as before. Feel: root step 50.8 deg at 926, entry camera 0.48 m; the
+  camera lag lint now flags row 798 (Idle after a stop, now MSM2's Idle class): 5.12-5.14 m vs MSM2's largest Idle
+  follow distance 5.09 m, while cam_dist matches Peter's within 0.5 m on every row. Each take had one 4-row run clip
+  restart by GTA at a different row (796, then 653 and 959). Mac: ground/peter_ground_flat_DIAGNOSTIC.*
