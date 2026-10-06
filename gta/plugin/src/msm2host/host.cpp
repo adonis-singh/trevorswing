@@ -117,6 +117,9 @@ void Host::restart() {
 namespace {
 // Seconds the host's own entries stay off after Host::recover().
 constexpr float kFatalPause = 3.0f;
+// SET_PLAYER_CONTROL flags (eSetPlayerControlFlag): SPC_LEAVE_CAMERA_CONTROL_ON, SPC_ALLOW_PLAYER_DAMAGE,
+// SPC_DONT_STOP_OTHER_CARS_AROUND_PLAYER, SPC_PREVENT_EVERYBODY_BACKOFF, SPC_ALLOW_PAD_SHAKE.
+constexpr int kHostedControlFlags = 1 << 8 | 1 << 9 | 1 << 10 | 1 << 11 | 1 << 12;
 }  // namespace
 
 bool Host::covered(int p) const {
@@ -135,7 +138,10 @@ void Host::recover() {
         last_.out.vel = state_.vel;
         exit("fatal");
     } else {
-        setRagdoll(p, true);  // enter() turns it off before the traversal's enter
+        // enter() freezes him, takes player control and turns ragdoll off before the traversal's enter
+        ENTITY::FREEZE_ENTITY_POSITION(p, false);
+        PLAYER::SET_PLAYER_CONTROL(PLAYER::PLAYER_ID(), true, kHostedControlFlags);
+        setRagdoll(p, true);
     }
     restart();
     fatalPause_ = kFatalPause;
@@ -202,6 +208,14 @@ void Host::enter(const float* velGta, const JumpSeed* jump, const float* perch, 
     // starts its fall task under the hosted air states, whose landing and stumble then ran on after the hand-back
     // (task 422/423 from the first hosted jump; GTA fell 59 rows after corners_turns' second hand-back). exit() thaws him.
     ENTITY::FREEZE_ENTITY_POSITION(p, true);
+    // Frozen, GTA sees the hosted ped standing still on foot, and its story scripts task him like an idle player: the
+    // drunk script of a drunk switch scene plays MOVE_M@DRUNK@TRANSITIONS VERY_TO_MODERATE (TASK_PLAY_ANIM flags 0x30,
+    // upper body + secondary), which replaces the host's secondary clip task; the clip blends out and Trevor stands
+    // in mid-air until the graph requests a new clip (hb2b-20261006-050013 air_tricks fall rows 1310-1383,
+    // wings2-before-20261006-114322 swing 858-896; hook trace hb3pa-20261006-120724). With player control off the
+    // scripts leave him alone (hb3e1-20261006-121252: same scene, no transition). The flags keep everything else
+    // GTA does around a player in control: camera, damage, traffic, pedestrians, pad shake.
+    PLAYER::SET_PLAYER_CONTROL(PLAYER::PLAYER_ID(), false, kHostedControlFlags);
     // GTA's tasks keep driving the ped and override SET_ENTITY_VELOCITY: the skydive task, the fall task once it
     // has taken the high-fall branch (drops of 8-15 m, 0.2 s in; voice3 legion_short), and on the ground the on-foot
     // task's horizontal velocity (demo13 street: the jump rose, x/y stayed). The clips blend over the pose.
@@ -231,6 +245,7 @@ void Host::enter(const float* velGta, const JumpSeed* jump, const float* perch, 
 void Host::exit(const char* why) {
     Ped p = player();
     ENTITY::FREEZE_ENTITY_POSITION(p, false);
+    PLAYER::SET_PLAYER_CONTROL(PLAYER::PLAYER_ID(), true, kHostedControlFlags);
     setRagdoll(p, true);
     voice_.exited(p);
     const bool grounded = std::string(why) == "grounded";

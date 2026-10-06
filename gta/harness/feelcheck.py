@@ -1,7 +1,9 @@
 """The user's failure checks on a plugin log (board 10-02 01:50) and the contact sheet every RESULT shows.
 
 On traversal frames a clip plays (anim_playing, read on frame + 1: it reports one tick late, anim-blend 14:59) on at
-least 90% and the root bone turns at most 60 deg per frame, the hand-over step included; a fall line (voice *FALL*
+least 90%, and no run of more than ANIM_DROP_MAX_ROWS traversal rows asks for a clip GTA does not play (anim_dropped:
+a new task starts within 3 rows on 148 renders of 10-05 / 10-06; hb2b-20261006-050013 air_tricks lost its fall clip
+for 74 rows and Trevor stood upright in the air), and the root bone turns at most 60 deg per frame, the hand-over step included; a fall line (voice *FALL*
 while speech_any or pain) starts only in a fall (host_fall: the host's fall-task flag the voice uses, bc9d8faa; or
 GTA's own) and is not playing once Trevor is on the ground. In a swing the entity (the host's actor) faces off the
 velocity no more than MSM2's actor in that swing class and phase (msm2limits.py; user 18:31). From the user's 13:05 rule: for LANDING_S after a hand-back GTA's ped neither falls
@@ -37,6 +39,7 @@ from pathlib import Path
 import numpy as np
 
 ANIM_PLAYING_MIN = 0.9
+ANIM_DROP_MAX_ROWS = 3
 ROOT_STEP_MAX = 60.0
 LANDING_S = 2.0
 UPRIGHT_MIN = 0.5  # root bone z axis . world up; crouch landing >= 0.85, lying after it <= 0.1 (demo30 4124: -0.13)
@@ -209,12 +212,27 @@ def swing_facing(rows: dict[int, dict], frames: list[int]) -> tuple[list, list[s
     return over, sorted(unknown)
 
 
+def anim_dropped(rows: dict[int, dict], trav: list[int]) -> list[list]:
+    """Runs of more than ANIM_DROP_MAX_ROWS consecutive traversal rows whose requested clip (anim_clip) GTA does not
+    play on the next row: [first row, rows, host state, clip]."""
+    runs = []
+    for s in trav:
+        if rows[s]["anim_clip"] == "-" or rows[s + 1]["anim_playing"] == "1":
+            continue
+        if runs and runs[-1][0] + runs[-1][1] == s:
+            runs[-1][1] += 1
+        else:
+            runs.append([s, 1, rows[s]["host"], rows[s]["anim_clip"]])
+    return [r for r in runs if r[1] > ANIM_DROP_MAX_ROWS]
+
+
 def checks(rows: dict[int, dict], root: dict[int, Mat], frames: list[int], *, camera_source: str = 'follow') -> dict:
     if camera_source not in ('follow', 'displayed'):
         raise ValueError(f'unknown camera source {camera_source}')
     pose = camera_pose if camera_source == 'follow' else displayed_camera_pose
     trav = [s for s in frames if rows[s]["host"] != "gta" and s + 1 in rows]
     playing = sum(rows[s + 1]["anim_playing"] == "1" for s in trav)
+    dropped = anim_dropped(rows, trav)
     cuts = authored_cuts(rows)
     steps = [(turn_deg(root[s], root[s + 1]), s) for s in frames
              if s + 1 in rows and (rows[s]["host"], rows[s + 1]["host"]) != ("gta", "gta") and s + 1 not in cuts]
@@ -264,13 +282,13 @@ def checks(rows: dict[int, dict], root: dict[int, Mat], frames: list[int], *, ca
             if (x := cut_excess(eye, ped)) > lim:
                 over.append([g, "cut " + ">".join((rows[s - 1]["host"], rows[s]["host"])), round(x, 2), round(lim, 2)])
     turned, no_facing = swing_facing(rows, frames)
-    c = {"anim_playing": f"{playing}/{len(trav)}", "root_step_max": [round(worst[0], 1), worst[1]],
+    c = {"anim_playing": f"{playing}/{len(trav)}", "anim_dropped": dropped, "root_step_max": [round(worst[0], 1), worst[1]],
          "fall_line_starts_outside_fall": bad_start, "fall_line_on_ground": landed[:1] + landed[-1:],
          "landing_falls": landing, "landing_window_short": short,
          "camera_over_msm2": [len(over), over[0] if over else None],
          "camera_no_msm2_state": sorted({h for hs in held.values() for h in hs} - limits.keys()),
          "swing_facing_over_msm2": [len(turned), turned[0] if turned else None], "swing_facing_no_msm2": no_facing}
-    c["pass"] = (playing >= ANIM_PLAYING_MIN * len(trav) and worst[0] <= ROOT_STEP_MAX and not bad_start
+    c["pass"] = (playing >= ANIM_PLAYING_MIN * len(trav) and not dropped and worst[0] <= ROOT_STEP_MAX and not bad_start
                  and not landed and not landing and not short and not over and not c["camera_no_msm2_state"]
                  and not turned and not no_facing)
     return c
