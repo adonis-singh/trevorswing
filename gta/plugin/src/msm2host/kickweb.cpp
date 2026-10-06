@@ -51,9 +51,12 @@ struct HostKickWeb::Impl final : hu::HunterEngine, wl::LineEngine {
     explicit Impl(KickWebWorld& w) : world(w) { reset(); }
 
     void reset() {
-        for (auto& l : lines)
-            if (l->rope && !(l->flags & 2)) world.Release(&l->rope, false, false);
-        lines.clear();
+        // The last traversal's lines: the manager's reset (vf3 0x1031fd0, as at a melee exit) stops the held ones; the
+        // stopped ones keep dying in the line batch (after a hand-back and in the new traversal).
+        wl::Reset(mgr, *this);
+        purge();
+        for (const auto& l : lines)
+            if (l->state == 1) throw std::logic_error("HostKickWeb: a held web line outside the manager's rings");
         rays.clear();
         // MeleeSwingPointHunter before its first aim (dev/swingkick-web2 3021): time scale 1, active, +0x64 and +0x8c 3,
         // every ray handle 0xffff, cone 30.
