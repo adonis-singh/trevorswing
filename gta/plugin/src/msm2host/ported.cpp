@@ -354,6 +354,7 @@ public:
         wamHero_.o = this;
         wam_ = std::make_unique<HostWam>(tuningDir + "wam_peter.twam", tuningDir + "hero_meleeconfig.bin", wamHero_);
         hitTun_ = loadHitReactTuning(tuningDir + "hitreact.tshr");
+        bodyTun_ = loadHeroBodyTuning(tuningDir + "herobody.tshb");
         swingEngine_.o = this;
         kickWebWorld_.o = this;
         ropeEntities_.o = this;
@@ -665,6 +666,8 @@ public:
         macroTime_ = 100.0f;  // HeroMacroState's constructor value (0xf1b250)
         // HeroHealth as a fresh hero has it: no hit, no reaction, an empty stagger meter and no immunities.
         health_ = {};
+        heroLifts_ = {};
+        bodyOverrideLast_ = false;
         health_.appliedTime = hitTun_->appliedTime;
         health_.reactedTime = hitTun_->reactedTime;
         health_.staggerThreshold = hitTun_->staggerThreshold;
@@ -1464,7 +1467,43 @@ private:
     // The crawl runs the mover job in its own frame, with its actor and facing (HostWallCrawl). groundAbove_ is the
     // hero's height above the ground point (+0x440, 9999999 without ground within the 50 m probe), groundValid_ the
     // ground record's found byte (+0x24c).
+    // HeroMoverManager's per-frame body-size selection vf15 0x10b9ff0 (from 0x10bc340, after the hero states; every
+    // frame in MSM2: dev/hitref-trav2 6375..6402), hosted for the override 0x10bb290 sets (the air reaction's
+    // kAirHitReact size) and the frame it is cleared on; the per-state sizes (macro 0x4000's crawl size, the web rush,
+    // targeting and the other overrides' callers) stay the host's standing capsule.
+    struct BodyWorld final : msm2::mover::BodySelectionWorld {
+        Ported& o;
+        explicit BodyWorld(Ported& p) : o(p) {}
+        bool HasConfig() override { return true; }
+        float BodyScale() override { return o.bodyTun_->scale; }
+        bool HasMacro() override { return true; }
+        bool Macro(uint32_t mask) override { return (o.macro() & mask) != 0; }  // HeroMacroState vf 0x60
+        bool HasClass() override { return true; }
+        // IsA HeroStateWebRushToMelee 0xb23f8f0: it and HeroStateTraversalStrikeFlight 0xb258580 (data/re/rtti.tsv).
+        bool ClassKind3() override {
+            const uint32_t c = o.zip_.stateClass();
+            return c == 0xb23f8f0 || c == 0xb258580;
+        }
+        bool HasTargeting() override { return true; }
+        uint32_t TargetKind() override { return 0; }  // 0x1097d70: no carried target on the host
+        bool ActorHeightOn() override {
+            throw std::logic_error("body size: the crawl size (macro 0x4000) is not hosted");
+        }
+        const msm2::mover::BodySize& SizeConfig(uint32_t mode) override { return o.bodyTun_->size(mode); }
+        void ApplySize(const msm2::mover::BodySize& size, float scale) override {  // vf16(size, scale, 0, 1)
+            msm2::mover::SetBodySize(o.hostMover_.lifts, o.moverBody_, o.moverFull(), size, scale, nullptr);
+        }
+    };
+    void bodySizeFrame() {
+        if (heroLifts_.bodyOverride || bodyOverrideLast_) {
+            BodyWorld w(*this);
+            msm2::mover::SelectHeroBodySize(heroLifts_, hostMover_.lifts, bodyOverride_, w);
+        }
+        bodyOverrideLast_ = heroLifts_.bodyOverride != 0;
+    }
+
     void moverFrame() {
+        bodySizeFrame();
         msm2::mover::MoverStandard& m = moverFull();
         hostMover_.posed = onGround_ && move_ != Move::Ground;
         if (move_ == Move::WallCrawl) {
@@ -1764,6 +1803,11 @@ private:
         return true;
     }
     const st::HeroReactConfig& reactConfig() override { return hitTun_->react; }
+    void bodySize(uint32_t mode) override {
+        heroLifts_.bodyOverride = 1;
+        bodyOverride_ = bodyTun_->size(mode);
+    }
+    void bodySizeClear() override { heroLifts_.bodyOverride = 0; }
     // TM +0x3e0 TransitionWebZip 0x111b670(flags, type): its point launch +0x400 (webZipLaunch), then the web-zip
     // branch (HostZip::request: the input gate, HTM +0x7c0 bit 28, the zip).
     WebZipResult webZip(uint32_t flags, uint32_t type) override {
@@ -7100,6 +7144,11 @@ private:
     std::optional<st::HitReactRequest> hitReq_;
     std::optional<std::array<uint8_t, st::kAhrSize>> airHitReq_;  // TransitionHitReact's HeroStateAirHitReact request
     std::optional<st::WallFlopRequest> wallFlopReq_;              // TransitionWallFlop's request
+    std::unique_ptr<HeroBodyTuning> bodyTun_;
+    msm2::mover::HeroLifts heroLifts_{};       // HeroMoverManager +0xe8c..: the override flag +0xe9f, +0xebc
+    msm2::mover::BodySize bodyOverride_{};     // +0xe48
+    msm2::mover::MoverBody moverBody_{2, 7, 2, {}, {}};  // +0xdb4: the constructor's filters
+    bool bodyOverrideLast_ = false;            // bodySizeFrame ran the selection for the override last frame
     std::string hitNote_;      // hitNote()
     bool hitNoteDue_ = false;  // this step recorded hits
     bool hitRelease_ = false;  // TransitionHitReact's crawl release (WallRelease) was taken

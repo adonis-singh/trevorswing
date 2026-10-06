@@ -296,6 +296,10 @@ public:
     // TM vf208 +0x680 TransitionWallFlop 0x112cdc0(handle, c6): true when HeroStateWallFlop was requested.
     virtual bool wallFlop(uint32_t handle, float c6) = 0;
     virtual const msm2::state::HeroReactConfig& reactConfig() = 0;  // SharedHeroConfig +0x9c8 React (0x107df20)
+    // 0x10bb290([cache+0xf0], 0x107c610([cache+0x80], mode)): HeroMoverManager +0xe9f = 1 and +0xe48 = the mode's
+    // body size, which the per-frame body-size selection vf15 0x10b9ff0 applies; 0x10ba890 clears +0xe9f.
+    virtual void bodySize(uint32_t mode) = 0;
+    virtual void bodySizeClear() = 0;
 };
 
 // Objects outside the driver that the OnEnters write. Air time 0xb24710c and facing blend 0xb247134 live in

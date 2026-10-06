@@ -1894,8 +1894,9 @@ void AirDriver::leaveFall(uint32_t next, const FallData* nextData, const AirFram
                 const std::function<void()>& exit;
                 const msm2::animgraph::Graph& g;
                 bool recover;
-                Calls(const std::function<void()>& x, const msm2::animgraph::Graph& gr, bool r)
-                    : exit(x), g(gr), recover(r) {}
+                AirHooks& h;
+                Calls(const std::function<void()>& x, const msm2::animgraph::Graph& gr, bool r, AirHooks& hk)
+                    : exit(x), g(gr), recover(r), h(hk) {}
                 void JumpOnExit() override { exit(); }
                 void ActorFlag11Clear() override {}  // the damage component's flag 0x11 (ActorFlag11): no reader hosted
                 bool NextIsRecover() override { return recover; }
@@ -1909,11 +1910,11 @@ void AirDriver::leaveFall(uint32_t next, const FallData* nextData, const AirFram
                 void Targeting2c8(bool) override {}  // no [cache+0x2c8] component on the host's hero
                 void Actor9d8840() override {}       // the actor's damage component: GTA's on the host
                 void MacroClear(uint32_t) override {}  // Ported::macro() answers the state's macro bits
-                void BodySizeClear() override {}       // BodySize's (STAND-IN there)
+                void BodySizeClear() override { h.bodySizeClear(); }  // 0x10ba890([cache+0xf0])
             };
             const std::function<void()> exit = baseExit;
             const bool recover = next == kStateReactRecover;
-            Calls calls(exit, anim_.heroGraph(), recover);
+            Calls calls(exit, anim_.heroGraph(), recover, *f.hooks);
             const uint8_t* nextRequest =
                 recover ? reinterpret_cast<const uint8_t*>(&std::get<ReactRecoverRequest>(landing_.data)) : nullptr;
             AirHitReactProcOnExit(nextRequest, calls);
@@ -2266,9 +2267,7 @@ void AirDriver::enterHitReact(const AirHitReactBytes& request, const AirFrame& f
         void CameraGroupEnter(const uint8_t*) override {}  // no camera group [cache+0x110] on the host's hero
         void Targeting2c8(bool) override {}  // no [cache+0x2c8] component on the host's hero
         void StartedEvent(int32_t) override {}  // event 0xe7481ee0: no hosted receiver
-        // STAND-IN: 0x10bb290([cache+0xf0], the config's body size 7) sets HeroMoverManager's body size for the
-        // reaction; not ported (the capsule stays the hero's).
-        void BodySize() override {}
+        void BodySize() override { f.hooks->bodySize(7); }  // 0x107c610 mode 7: kAirHitReact
         void Listen() override {}  // 0x12c0f50 is an empty handler
     } proc(*this, data, f, anim_.heroGraph());
     AirHitReactProcOnEnter(hitProcTail(), request, msm2::assets::NameHash("Direction"), proc);
