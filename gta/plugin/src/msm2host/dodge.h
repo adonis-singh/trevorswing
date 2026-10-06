@@ -48,6 +48,8 @@ public:
     const msm2::state::DodgeConfig& config() const { return config_; }
     msm2::state::DodgeManager& manager() { return m_; }
     uint32_t active() const;  // +0x1d30
+    // 0x1087740(mgr, target) +0x88 bit 3: the target's counter record. The host adds no records (+0xa58 count 0).
+    bool counterRecord(uint32_t target) const;
     // HeroDodgeManager_Start 0x1088d40(mgr, type, 0, &dir, 1).
     void start(double now, uint32_t type, const Vec3& dir);
     // HeroStateJump vf37 0x12de090 with its dodge type.

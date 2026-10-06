@@ -1262,7 +1262,7 @@ public:
         if (DodgeConfig::entryClass(int32_t(type)) != 0xd92af381) dodgeUnreached("0x10862b0 of a HeroDodgeJump type");
         return &static_cast<const DodgeAirEntry&>(c_.f.dodge->config().entry(int32_t(type)));
     }
-    bool CounterRecord(uint32_t) override { dodgeUnreached("a counter target"); }
+    bool CounterRecord(uint32_t target) override { return c_.f.dodge->counterRecord(target); }
     uint64_t Entity(uint32_t) override { return 0; }
     msm2::Mat3 ActorRows() override { return c_.rows(); }
     Vec3 Position() override { return row(c_.f.xf, 3); }
@@ -1282,7 +1282,9 @@ public:
     void Lock(uint64_t) override { dodgeUnreached("a dodge target"); }
     void Notify(uint64_t) override { dodgeUnreached("a dodge target"); }
     void Track(uint64_t) override { dodgeUnreached("a dodge target"); }
-    uint64_t Group() override { dodgeUnreached("the camera group of a dodge target"); }
+    // 0x10395c0([cache+0x110]): the handle +0x5c of the hero's look component, which the host's hero does not have
+    // (DodgeToWall's LookAway / Cache110Exit are no-ops too): no camera group to reset or leave.
+    uint64_t Group() override { return 0; }
     uint32_t GraphTag(uint32_t) override { dodgeUnreached("the camera group of a dodge target"); }
     void GroupSet(uint64_t, uint32_t) override { dodgeUnreached("the camera group of a dodge target"); }
     void GroupTransition(uint64_t, uint32_t) override { dodgeUnreached("the camera group of a dodge target"); }
@@ -1747,7 +1749,7 @@ void AirDriver::exitDriver(uint32_t next, const AirFrame& f) {
     const AirExitObjects o{nullptr, nullptr, &anim_.heroGraph().flags48, nullptr,
                            reinterpret_cast<TraversalTrackerExit*>(f.tracker),
                            reinterpret_cast<uint8_t*>(&tm_) + 0xae0, false, f.lifts != nullptr, nullptr, &f.xf};
-    const auto jumpExit = [&] { JumpDriverOnExit(as<FallDriver>(), next, o, env); };
+    const std::function<void()> jumpExit = [&] { JumpDriverOnExit(as<FallDriver>(), next, o, env); };
     if (fall_) {
         FallDriverOnExit(as<FallDriver>(), next, o, env);
     } else if (dodge_ == Dodge::Traversal) {
@@ -1893,7 +1895,7 @@ void AirDriver::enterDodge(const DodgeStateRequest& request, const AirFrame& f) 
              : request.kind == DodgeStateRequest::Kind::Air     ? Dodge::Air
                                                                 : Dodge::Jump;
     std::memcpy(dodgeRequest_, request.bytes, sizeof dodgeRequest_);
-    const auto driverJump = [&] { driverEnter(data, f); };
+    const std::function<void()> driverJump = [&] { driverEnter(data, f); };
     auto& proc = *reinterpret_cast<FallProc*>(proc_);
     const DodgeProcCtx ctx{f, anim_.heroGraph(), proc, [&] { jumpProcEnter(data, f); }, {}};
     switch (dodge_) {
