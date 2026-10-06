@@ -68,7 +68,9 @@ own rays find, run, A, hold RT. States from the plugin CSV, feelcheck.checks per
 
 Baseline: main's core (d594b220a), downtown data, wm-base-20261006-020150. Whole map: this branch,
 wm-world-20261006-023025, wm-world2-20261006-024256, wm-world3-20261006-025336, wm-travel2-20261006-035108,
-wm-travel3-20261006-035523 (contact_sheet.png in wm-world-*023025, wm-world3, wm-world4, wm-travel3).
+wm-travel3-20261006-035523 (contact_sheet.png in wm-world-*023025, wm-world3, wm-world4, wm-travel3), and after the
+rebase on main's 9baca9731 (vehicle boxes in capsule casts and overlaps, now on the streamed square)
+wm-final-20261006-040303: sbs + every spot + travel:fwy_south (765 m, 3 swaps) + Paleto, rc 0, no fatal.
 
 | spot | baseline (downtown data) | whole map |
 |---|---|---|
@@ -101,18 +103,20 @@ wm-travel3-20261006-035523 (contact_sheet.png in wm-world-*023025, wm-world3, wm
 
 | | baseline | whole map |
 |---|---|---|
-| frames after the padscript start, all spots | median 16.65 ms, p99 20.5, 5 over 33 ms in 6,826 | median 16.67, p99 23.0, 11 over 33 in 7,966 |
-| hosted frames | median 16.80, p99 23.2 (312, downtown only) | median 16.71, p99 23.9, 3 over 33 in 3,757 |
+| frames after the padscript start, all spots | median 16.65 ms, p99 20.5, 5 over 33 ms in 6,826 | median 16.67, p99 22.5, 8 over 33 in 13,447 (wm-final) |
+| hosted frames | median 16.80, p99 23.2 (312, downtown only) | median 16.68, p99 23.6, 6 over 33 in 7,795 (wm-final) |
 | padscript start (Host::restart) | 45-64 ms frame on some runs | 67 ms frame on every run (reloads the 105 MB .tslp: 156 K curve objects) |
 | GTA RSS at boot | 5,811 MB | 5,795-6,504 MB (3 boots) |
-| GTA RSS after the 6 spots | 6,153 MB | 6,987-7,045 MB |
+| GTA RSS after the 6 spots | 6,153 MB | 6,987-7,045 MB; 7,655 MB after 6 spots + 765 m travel (wm-final) |
 
 ## Downtown as before
 
 - sbs peter_swing_launch_perch (worktree config) on the whole-map build vs its last result
-  (batch-peter_swing_launch_perch-20261005-202319): same host state on all 672 rows (beam_idle, jump, fall, swing,
-  point_launch, launch_jump, fall, jump_land, gta), position within 1 cm to row 205, 2.5 m at the end; the two
-  earlier runs of that config differ the same way (1 cm to row 178, 1.4 m at the end).
+  (batch-peter_swing_launch_perch-20261005-202319): same state sequence (beam_idle, jump, fall, swing,
+  point_launch, launch_jump, fall, jump_land, gta); wm-world-*023025: same host state on all 672 rows, position
+  within 1 cm to row 205, 2.5 m at the end; wm-final (rebased): 671 of 672 rows (row 240), 1 cm to row 199, 0.41 m
+  at the end. The two earlier runs of that config differ the same way (1 cm to row 178, 1.4 m at the end).
+- Legion swing test: wm-final has baseline's sequence (swing, swing_release, zip, swing_jump, fall, jump_land_idle).
 - Main's current core leaves the covered area there: the route ends at y -1504, south of downtown's cover (y > -1440),
   so main hands back at row 353 (`uncovered`); the whole-map build does not.
 
