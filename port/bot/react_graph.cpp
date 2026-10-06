@@ -501,9 +501,7 @@ constexpr struct {
     {0x34eae0d6u, 0x050973c3u},  // BotReactYankFlyNodeDef : BotReactFullBodyNodeBaseDef
     {0x7da82756u, 0x050973c3u},  // BotReactYankedByGadgetNodeDef : BotReactFullBodyNodeBaseDef
 };
-constexpr uint32_t kGraphBase = 0xaade28b0u;  // BotReactGraphBaseNode
-constexpr uint32_t kSynced = 0x8fcb08bdu, kFullBody = 0x050973c3u, kResponse = 0xce972d0au, kCombo = 0x16d3923eu,
-                   kPartial = 0x5902509fu, kDamageMod = 0xeaf39ce8u;
+constexpr uint32_t kSynced = 0x8fcb08bdu, kFullBody = 0x050973c3u, kResponse = 0xce972d0au, kCombo = 0x16d3923eu;
 constexpr uint32_t kImpactStart = K("BotReactDamageImpactNodeDef"), kIncomingStart = K("BotReactDamageIncomingNodeDef");
 
 uint32_t BaseOf(uint32_t cls) {
@@ -512,13 +510,63 @@ uint32_t BaseOf(uint32_t cls) {
   return 0;
 }
 
-// The react graph's handlers: the BotReact checks, every reaction node's Queue (0x4dc2c0, registered per class under
-// "Queue"), and the generic nodes' (OrSignal, CheckBool) from the WAM registry.
-const HandlerInfo kQueue{0, K("Queue"), 0x4dc2c0, Queue, nullptr};
+// The react graph's handlers: the BotReact checks, the reaction nodes' Queue (0x4dc2c0, kQueueFields), and the generic
+// nodes' (OrSignal, CheckBool) from the WAM registry.
+// 0x4dc2c0's registrations (type, field): every reaction node's Queue, and ContinueSyncedReact of the follow-ups a
+// synced reaction's OnRelease / OnDone continue into.
+constexpr struct {
+  uint32_t cls, field;
+} kQueueFields[] = {
+    {0x945ca7c8u, K("Queue")},  // BotReactAirKnockDownNodeDef
+    {0x1111a067u, K("Queue")},  // BotReactAttachedToWebNodeDef
+    {0x9605b017u, K("Queue")},  // BotReactBlockDamageNodeDef
+    {0x835072d4u, K("Queue")},  // BotReactBlockNodeDef
+    {0x38b50049u, K("Queue")},  // BotReactBlockStatusNodeDef
+    {0x16d3923eu, K("Queue")},  // BotReactComboNodeDef
+    {0x4eb69c99u, K("Queue")},  // BotReactDamageModForceKillNodeDef
+    {0xab1bbfb1u, K("Queue")},  // BotReactDamageMultNodeDef
+    {0x865071b7u, K("Queue")},  // BotReactDeathAnimNodeDef
+    {0x8d0b3354u, K("Queue")},  // BotReactFaceWebNodeDef
+    {0x8a175c3du, K("ContinueSyncedReact")},  // BotReactFlyBackNodeDef
+    {0x8a175c3du, K("Queue")},  // BotReactFlyBackNodeDef
+    {0xf1c83d9au, K("Queue")},  // BotReactFlyBackOverRailingNodeDef
+    {0xcdf88244u, K("Queue")},  // BotReactGenericNodeDef
+    {0x591970a2u, K("Queue")},  // BotReactGrabbedAndHeldNodeDef
+    {0x863768a1u, K("Queue")},  // BotReactGroundBounceNodeDef
+    {0xb99b3561u, K("Queue")},  // BotReactGroundFlopNodeDef
+    {0x925e85cau, K("ContinueSyncedReact")},  // BotReactKnockUpNodeDef
+    {0x925e85cau, K("Queue")},  // BotReactKnockUpNodeDef
+    {0x1e0ba6c3u, K("ContinueSyncedReact")},  // BotReactKnockbackNodeDef
+    {0x1e0ba6c3u, K("Queue")},  // BotReactKnockbackNodeDef
+    {0x4037bbf9u, K("Queue")},  // BotReactKnockdownWebbedNodeDef
+    {0x708e0ed5u, K("Queue")},  // BotReactLimitKnockbackNodeDef
+    {0x103b9074u, K("Queue")},  // BotReactMeleeWallFlopNodeDef
+    {0xd5e20fa3u, K("Queue")},  // BotReactPartialNodeDef
+    {0xe5797a58u, K("Queue")},  // BotReactStealthKillNodeDef
+    {0x03171c36u, K("Queue")},  // BotReactStruggleWithHeroNodeDef
+    {0x84552ef5u, K("Queue")},  // BotReactStuckToAttackerNodeDef
+    {0x54bf1bb1u, K("Queue")},  // BotReactStunnedNodeDef
+    {0x8d7d41b9u, K("Queue")},  // BotReactSyncedNodeDef
+    {0xd684e308u, K("Queue")},  // BotReactSyncedThrowNodeDef
+    {0x30a12468u, K("Queue")},  // BotReactTankFullBodyReactNodeDef
+    {0xa1a167ebu, K("Queue")},  // BotReactTankPartialReactNodeDef
+    {0x37360fa0u, K("ContinueSyncedReact")},  // BotReactTentaclePunchImpactNodeDef
+    {0x37360fa0u, K("Queue")},  // BotReactTentaclePunchImpactNodeDef
+    {0xb019c55bu, K("Queue")},  // BotReactWebBlanketNodeDef
+    {0xd9374815u, K("Queue")},  // BotReactWebFaceStruggleNodeDef
+    {0x0d473048u, K("Queue")},  // BotReactWebStruggleNodeDef
+    {0x34eae0d6u, K("Queue")},  // BotReactYankFlyNodeDef
+    {0x7da82756u, K("Queue")},  // BotReactYankedByGadgetNodeDef
+    {0x94dfa713u, K("Queue")},  // BotReactLizardSewerWallCrawlVaultNodeDef
+    {0x9a5712acu, K("ContinueSyncedReact")},  // BotReactScreamKnockUpNodeDef
+    {0x9a5712acu, K("Queue")},  // BotReactScreamKnockUpNodeDef
+};
+const HandlerInfo kQueue{0, 0, 0x4dc2c0, Queue, nullptr};
 const HandlerInfo* FindReactHandler(uint32_t cls, uint32_t field) {
   for (const HandlerInfo& h : kHandlers)
     if (h.cls == cls && h.field == field) return &h;
-  if (field == kQueue.field && ReactDefIsA(cls, kGraphBase)) return &kQueue;
+  for (const auto& q : kQueueFields)
+    if (q.cls == cls && q.field == field) return &kQueue;
   return wam::WamRegistry().handler(cls, field);
 }
 const NodeClass* FindReactClass(uint32_t cls) {
