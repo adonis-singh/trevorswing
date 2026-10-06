@@ -1,7 +1,6 @@
 #include "take.h"
 
 #include <cstring>
-#include <filesystem>
 #include <fstream>
 #include <iterator>
 
@@ -37,18 +36,6 @@ void ClothTake::sources(msm2::cloth::Rig& rig, size_t call) const {
         rig.setWind(slot, ts::at<msm2::cloth::WindSource>(wind, 0x18 + 0x34 * slot));
       break;
     }
-}
-
-std::vector<std::string> clothSessions(const std::string& recordings, const std::string& testset) {
-  std::vector<std::string> dirs = ts::testset(recordings, testset);
-  std::vector<std::string> out;
-  for (const std::string& dir : dirs) {
-    std::ifstream spec(dir + "/spec.spec");
-    const std::string text{std::istreambuf_iterator<char>(spec), {}};
-    if (text.find("hook cl_fill ") != std::string::npos && std::filesystem::exists(dir + "/rec.bin"))
-      out.push_back(dir);
-  }
-  return out;
 }
 
 std::vector<ClothTake> loadClothTakes(const std::string& session, const msm2::assets::Archives& archives) {

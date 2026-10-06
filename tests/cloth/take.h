@@ -24,8 +24,6 @@ struct ClothTake {
   void sources(msm2::cloth::Rig& rig, size_t call) const;
 };
 
-// Only the supplied test set's sessions with cloth hooks; dev takes are passed explicitly to the executables.
-std::vector<std::string> clothSessions(const std::string& recordings, const std::string& testset);
 // The hero cloth records of a session (none if no record matches a cloth suit).
 std::vector<ClothTake> loadClothTakes(const std::string& session, const msm2::assets::Archives& archives);
 

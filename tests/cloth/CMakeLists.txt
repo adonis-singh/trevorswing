@@ -9,7 +9,11 @@ add_test(NAME cloth_task_graph_lifetime COMMAND cloth_oracle --frames 3600 --cyc
 add_test(NAME cloth_gravity_cycles COMMAND cloth_oracle --frames 300 --warmup --gravity-cycles --lifted)
 add_test(NAME suit_part_pose COMMAND cloth_oracle --frames 300 --cycles 3 --gravity-cycles --part-pose)
 # The cloth takes against msm2::cloth::Rig (needs the game files).
-difftest(cloth_take cloth_take_test.cpp take.cpp)
+# The test set records no cloth (cl_fill); dev/cloth_from_load is a take from the save's load (the cloth's creation
+# included), re/specs/cloth/arachknight.spec, high_swings pad.
+add_executable(cloth_take cloth_take_test.cpp take.cpp)
+target_link_libraries(cloth_take PRIVATE msm2port tsrec)
+add_test(NAME cloth_take COMMAND cloth_take ${TS_RECORDINGS_DIR}/dev/cloth_from_load)
 difftest(cloth_hero_wind_oracle hero_wind_oracle.cpp)
 target_link_libraries(cloth_hero_wind_oracle PRIVATE swingoracle)
 difftest(cloth_finish_load_oracle finish_load_oracle.cpp)
