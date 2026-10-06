@@ -80,6 +80,9 @@ public:
     };
     // Hero vf10 0x10e9550: the manager update, after the frame's calls.
     void update(const Hand (&hands)[2], float dt);
+    // A live rope released (flags bit 1, dissolving until its config's release_time) or a release pending (the
+    // manager's ReleaseAfter handle 0xab2710, the delayed pair's timer 0x10ebbc0): updates that end on their own.
+    bool releasing() const;
     // f(rope) for each live rope.
     template <class F>
     void forEachLive(F&& f) const {

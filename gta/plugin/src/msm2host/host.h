@@ -109,6 +109,7 @@ public:
     CrossGame& cross() { return cross_; }
     const Voice& voice() const { return voice_; }
     const WebDrawer& webs() const { return *web_; }
+    bool websDrawn() const { return websDrawn_; }  // the drawer ran this tick (webs().lines() are this frame's)
 
 private:
     Seed seed(const float* velGta) const;
@@ -118,6 +119,11 @@ private:
     bool covered(int ped) const;  // GtaWorld::covers at the ped
     void streamMap(int ped);      // GtaWorld::stream at the ped
     void endEase();  // destroys the camera the hand-back eases out of
+    // The rope manager update with the ped's hands' locators, then the drawer in the view (camera, vertical FOV).
+    void webFrame(int ped, WebRopes& webs, const Mat4& camera, float fov, float dt);
+    // GTA's frame after the hand-back: the lines and ropes the traversal left dying (Traversal::handedBack) keep
+    // updating and drawing in GTA's rendered view until they are gone.
+    void handedBackWebs(int ped, float dt);
 
     GtaWorld world_;
     CrossGame cross_;
@@ -135,6 +141,7 @@ private:
     std::unique_ptr<Traversal> trav_;
     std::unique_ptr<WebDrawer> web_;
     bool active_ = false;
+    bool websDrawn_ = false;
     bool handBackRelease_ = false;  // the hand-back's held pose blends out once it plays
     int handBackWait_ = 0;  // ticks it has waited to play
     float rtPrev_ = 1;  // RT last frame: entry needs a fresh press

@@ -366,6 +366,12 @@ public:
 
     const char* name() const override { return "msm2swing+msm2air"; }
     WebRopes& webs() override { return webs_; }
+    WebRopes* handedBack(float dt, const Vec3& pos, const Vec3& move) override {
+        if (!kickWeb_.dying() && !webs_.releasing()) return nullptr;
+        kickWeb_.lineBatch(dt);
+        webs_.hero(pos - kUp * kPedOrigin, move);
+        return &webs_;
+    }
     Vec3 perchPoint(Vec3 pos) const override {
         return beam_.nearestPointPerch(pos - kUp * kPedOrigin).point + kUp * kPedOrigin;
     }

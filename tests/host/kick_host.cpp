@@ -16,6 +16,10 @@
 // Checked: the states in order, no host query throws, the kick never more than 5 cm into the floor, the dodge never
 // closer to the wall than its target and holding at it, the fall moving off the wall; prints each run's states, the
 // kick's ground contact and its lowest feet height, and the dodge's hold.
+// After a hand-back (Host::handedBackWebs: Traversal::handedBack each GTA frame, the host's rope manager update while
+// it returns the manager): the kick's line, stopped before the hand-back (its rope released), keeps updating every
+// frame until 2 s after its stop (WebShooterLine's Die 0x1033870 at the end of its timer, its rope's dissolve), and
+// then nothing is left.
 // Usage: kick_host <high_swings.tst> <data/anim/graph>
 #include <cmath>
 #include <cstdio>
@@ -41,6 +45,17 @@ using planes::Planes;
 using planes::dot;
 
 const Mat4 kCamera = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 2, -4, 1}}};
+constexpr float kDt = 1.0f / 30.0f;
+
+// The hands' locators the host gives the rope manager, at the hero.
+const WebRopes::Hand (&handsAt(const Vec3& pos))[2] {
+  static WebRopes::Hand hands[2];
+  for (int i = 0; i < 2; ++i) {
+    const Vec3 h{pos.x + (i ? 0.3f : -0.3f), pos.y + 0.5f, pos.z};
+    hands[i] = {h, h, h};
+  }
+  return hands;
+}
 
 [[noreturn]] void fail(const char* scenario, int frame, const std::string& msg) {
   std::fprintf(stderr, "%s frame %d: %s\n", scenario, frame, msg.c_str());
@@ -67,12 +82,14 @@ void scenario(const char* name, float height, const std::vector<Plane>& extra, c
   // The kick's web line (HostKickWeb: a kind-2 rope of the hero's WebRopes): the frames it is live and its far end.
   int lineFrom = -1, lineTo = -1;
   Vec3 lineFar{};
+  int stopped = -1;  // the frame its rope was released (the line's Stop)
+  bool grounded = false;
   for (int f = 0; f < 600 && end < 0; ++f) {
     Pad pad;
     if (kicked < 0) pad.buttons = Pad::X;
     Output out{};
     try {
-      out = traversal->step(1.0f / 30.0f, 1.0 / 30.0, pad, observed, world);
+      out = traversal->step(kDt, kDt, pad, observed, world);
     } catch (const std::exception& e) {
       thrown = e.what();
       end = f;
@@ -80,17 +97,13 @@ void scenario(const char* name, float height, const std::vector<Plane>& extra, c
     }
     observed = {out.pos, out.vel};
     // host.cpp's rope manager update after the step, with the hands at the hero.
-    WebRopes::Hand hands[2];
-    for (int i = 0; i < 2; ++i) {
-      const Vec3 h{out.pos.x + (i ? 0.3f : -0.3f), out.pos.y + 0.5f, out.pos.z};
-      hands[i] = {h, h, h};
-    }
-    out.webs->update(hands, 1.0f / 30.0f);
+    out.webs->update(handsAt(out.pos), kDt);
     out.webs->forEachLive([&](const msm2::webline::Rope& r) {
       if (r.kind != 2) return;
       if (lineFrom < 0) lineFrom = f;
       lineTo = f;
       lineFar = r.far_world;
+      if (stopped < 0 && (r.flags & 2)) stopped = f;
     });
     if (last != out.state) {
       if (last == "dodge_to_wall" && out.state == "fall") {
@@ -114,6 +127,7 @@ void scenario(const char* name, float height, const std::vector<Plane>& extra, c
     if (kicked < 0 && last == "swing_kick") kicked = f;
     if (kicked >= 0 && contact < 0 && last == "swing_kick" && out.pos.y - kPedOrigin < 0.05f) contact = f;
     if (last == "swing_kick") lowest = std::fmin(lowest, out.pos.y - kPedOrigin);
+    grounded = out.grounded;
     if (out.grounded || (kicked >= 0 && last == expect.back())) end = f;
   }
   if (kicked < 0) fail(name, end, "no swing kick: " + sequence);
@@ -134,8 +148,41 @@ void scenario(const char* name, float height, const std::vector<Plane>& extra, c
   char web[160];
   std::snprintf(web, sizeof web, "; web line @%d..@%d (kick+%d) far end (%.2f, %.2f, %.2f)", lineFrom, lineTo, lineFrom - kicked, lineFar.x,
                 lineFar.y, lineFar.z);
-  std::printf("%s: %s; kick ground contact %s, lowest feet %.3f m%s%s\n", name, sequence.c_str(),
-              contact < 0 ? "none" : ("@" + std::to_string(contact)).c_str(), lowest, dodge.c_str(), web);
+  char fade[200] = "";
+  if (grounded && lineTo == end) {
+    if (stopped < 0) fail(name, end, "the kick's line was not stopped before the hand-back: " + sequence);
+    int updated = -1, gone = -1;
+    float released = -1.0f;
+    for (int f = end + 1; f < end + 200; ++f) {
+      WebRopes* webs = traversal->handedBack(kDt, observed.pos, {0, 0, 0});
+      if (!webs) {
+        gone = f;
+        break;
+      }
+      webs->update(handsAt(observed.pos), kDt);
+      const msm2::webline::Rope* line = nullptr;
+      webs->forEachLive([&](const msm2::webline::Rope& r) {
+        if (r.kind == 2) line = &r;
+      });
+      if (!line) continue;
+      if (!(line->flags & 2)) fail(name, f, "the line's rope is not released after the hand-back");
+      if (std::fabs(line->released - (released < 0 ? line->released : released + kDt)) > 1e-4f)
+        fail(name, f, "the line's rope did not update after the hand-back");
+      released = line->released;
+      updated = f;
+    }
+    if (updated < 0) fail(name, end, "no line update after the hand-back");
+    if (gone < 0) fail(name, end, "the line still dying 200 frames after the hand-back");
+    if (traversal->handedBack(kDt, observed.pos, {0, 0, 0})) fail(name, gone + 1, "a line or rope after nothing was left");
+    // The frame before `gone` ran the batch in which the line died (its timer, 2 s from the stop frame's batch).
+    const float life = float(gone - 1 - stopped) * kDt;
+    if (std::fabs(life - 2.0f) > 0.5f * kDt)
+      fail(name, gone, "the line died " + std::to_string(life) + " s after its stop, not 2 s");
+    std::snprintf(fade, sizeof fade, "; hand-back @%d %.3f s after the line's stop @%d: updated to @%d, died @%d (%.3f s)",
+                  end, float(end - stopped) * kDt, stopped, updated, gone - 1, life);
+  }
+  std::printf("%s: %s; kick ground contact %s, lowest feet %.3f m%s%s%s\n", name, sequence.c_str(),
+              contact < 0 ? "none" : ("@" + std::to_string(contact)).c_str(), lowest, dodge.c_str(), web, fade);
   std::fflush(stdout);
 }
 

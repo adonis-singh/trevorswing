@@ -63,6 +63,7 @@ public:
     void batchA(float dt);   // hunter 0xf3d350
     void batchB();           // hunter 0xf3d2d0
     void lineBatch(float dt);  // WebShooterLine 0x1033490
+    bool dying() const;        // a stopped line (state 2) waits for its Die
 
     const msm2::hunter::Hunter& hunter() const;
     const msm2::webline::WebLineEventManager& manager() const;
