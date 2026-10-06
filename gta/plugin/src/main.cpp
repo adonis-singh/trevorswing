@@ -1306,6 +1306,10 @@ void handle(long id, const std::vector<std::string>& a) {
         }
     } else if (c == "native") {
         reply(id, "ok", callNative(a));
+    } else if (c == "stall") {
+        // stall MS: hold the script fiber (GTA's main thread) MS ms; over 3 s the plugin writes a hang dump (hangwatch)
+        Sleep(static_cast<DWORD>(n(a, 1)));
+        reply(id, "ok", "");
     } else if (c == "reload") {
         g_reload = true;
         reply(id, "ok", "reloading");
