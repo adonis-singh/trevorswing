@@ -102,6 +102,11 @@ struct ZipFrame {
     // Read by the entry effects. HeroCameraManager +0xd4: the mode 0x1061090 last applied (3 at every recorded
     // web-zip entry, 1 at 4 of 5 AutoLaunchSling entries after a swing); 0x105cfe0(cam, 0).
     uint32_t camD4, camMode;
+    // Block +0x14b60's arming (DodgeWallButtonArm): the dodge button pressed this frame (0x1056720(0x5f911068, 1.0,
+    // 0, 1) or 0x11382a0), HeroDodgeManager's hint 0x1087220 and HeroDodgeConfig DodgeToWallData MaxRange.
+    bool dodgePressed;
+    Vec3 dodgeHint;
+    float dodgeWallRange;
 };
 
 // Hero states as the re-zip manager sees them (HTM 0x11396f0 -> 0x1162000 on every state change).
@@ -262,6 +267,8 @@ public:
     void dodgeWallClear();
     // 0x1148660: this frame's best passed candidate, null without one.
     const msm2::state::DodgeWallBlock* dodgeWallTarget(World& w);
+    // 0x1148620: the same for block +0x14b60, the dodge button's (TM +0xd8 0x1105280).
+    const msm2::state::DodgeWallBlock* dodgeButtonTarget(World& w);
     // Every hero state change the host makes (also the stick lock's).
     void stateChanged(ZipState s);
     // The last stateChanged state IsA HeroStateJump 0xb245e90.

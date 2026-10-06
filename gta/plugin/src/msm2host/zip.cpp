@@ -322,6 +322,7 @@ struct HostZip::Impl final : z::FanWorld,
     // Targeting block +0x14d10 with its config +0x14ec0 and flag +0x1503e; the frame counts frameStart() calls (the
     // evaluation's once-per-frame stamp, .data 0xc10e708 in MSM2).
     st::DodgeWallBlock dodgeWall{};
+    st::DodgeWallBlock dodgeButton{};  // block +0x14b60, armed by the dodge button
     st::DodgeWallConfig dodgeWallCfg{};
     bool dodgeWallArmed = false;
     uint32_t frame = 0;
@@ -375,6 +376,7 @@ struct HostZip::Impl final : z::FanWorld,
         stickLock = {};
         requested.reset();
         dodgeWall = {};
+        dodgeButton = {};
         dodgeWallCfg = {};
         dodgeWallArmed = false;
     }
@@ -608,6 +610,12 @@ st::DodgeWallHero dodgeWallHero(const z::TargetingCtx& c) {
 }
 }  // namespace
 
+const st::DodgeWallBlock* HostZip::dodgeButtonTarget(World& w) {
+    Impl& m = *m_;
+    m.dodgeWallQ.world = &w;
+    return st::DodgeWallTarget(m.dodgeButton, dodgeWallHero(m.ctx), m.frame, m.dodgeWallQ);
+}
+
 const st::DodgeWallBlock* HostZip::dodgeWallTarget(World& w) {
     Impl& m = *m_;
     m.dodgeWallQ.world = &w;
@@ -716,14 +724,19 @@ void HostZip::target(const ZipFrame& f, World& w, ZipPoints& points, const ZipLe
     z::IssueAltSweeps(m.pool, m.pick, o, m.perchLines);
     m.perchLines.world = nullptr;
     z::Fan(m.ctx, m.entry, m.fl, o, m);
-    // 0x1151b60's block +0x14d10 (0x114d8f0, 0x1142eb0 with State_Dt 0x29ba820 at time scale 1, 0x114a9b0), then
-    // 0x11520c0's 0x114add0. Block +0x14b60 (armed by the dodge button, read by TM +0xd8 0x1105280) is not hosted.
+    // 0x1151b60's blocks +0x14b60 (the dodge button's) and +0x14d10 (0x114d8f0, the button arming, 0x1142eb0 with
+    // State_Dt 0x29ba820 at time scale 1, 0x114a9b0), then 0x11520c0's 0x114add0 for both.
     m.dodgeWallQ.world = &w;
     m.dodgeWallQ.frame();
     const st::DodgeWallHero hero = dodgeWallHero(m.ctx);
+    st::DodgeWallEvaluate(m.dodgeButton, hero, m.frame, m.dodgeWallQ);
     st::DodgeWallEvaluate(m.dodgeWall, hero, m.frame, m.dodgeWallQ);
+    st::DodgeWallButtonArm(m.dodgeButton, f.dodgePressed, m.ctx.stick_mag > 0.05f ? m.ctx.stick_dir : f.dodgeHint,
+                           f.dodgeWallRange);
     st::DodgeWallArm(m.dodgeWall, m.dodgeWallCfg, m.dodgeWallArmed, hero, f.dt);
+    st::DodgeWallIssue(m.dodgeButton, hero, m.dodgeWallQ);
     st::DodgeWallIssue(m.dodgeWall, hero, m.dodgeWallQ);
+    st::DodgeWallCandidates(m.dodgeButton, m.dodgeWallQ);
     st::DodgeWallCandidates(m.dodgeWall, m.dodgeWallQ);
 }
 

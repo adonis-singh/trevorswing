@@ -114,6 +114,11 @@ void DodgeWallEvaluate(DodgeWallBlock& b, const DodgeWallHero& h, uint32_t stamp
 // 0x1142eb0(targeting): arms block +0x14d10 from the config while `armed` (targeting +0x1503e). stateDt:
 // 0x29ba820(targeting), the game dt times the targeting's time scale +0x18.
 void DodgeWallArm(DodgeWallBlock& b, const DodgeWallConfig& c, bool armed, const DodgeWallHero& h, float stateDt);
+// 0x1151b60 0x1151d9a..0x1151e3e: block +0x14b60 armed for this frame by the dodge button (HeroButtonCache_Pressed
+// 0x1056720(0x5f911068, 1.0, 0, 1) or the queued input 0x11382a0): along dir (the targeting stick +0x184 when its
+// magnitude +0x1d8 is above 0.05, else HeroDodgeManager 0x1087220's hint), range HeroDodgeConfig DodgeToWallData
+// MaxRange (+0x10f0), fan 10 deg, raise 0.5, maxDot -0.2.
+void DodgeWallButtonArm(DodgeWallBlock& b, bool pressed, const Vec3& dir, float range);
 // 0x114a9b0(targeting, filterA, filterB, block): the 18 fan sweeps of an armed block.
 void DodgeWallIssue(DodgeWallBlock& b, const DodgeWallHero& h, DodgeWallEnv& env);
 // 0x114add0(targeting, ..., block): the candidates from the fan's hits and their verification probes.
@@ -141,11 +146,16 @@ static_assert(offsetof(DodgeToWallData, pos) == 0x24 && offsetof(DodgeToWallData
 struct DodgeToWallEnv {
   virtual bool TrackerTarget() = 0;  // [cache+0x250] non-null and 0xf310a0 on it
   virtual const DodgeWallBlock* Target() = 0;  // 0x1148660([cache+0x258])
+  virtual const DodgeWallBlock* ButtonTarget() = 0;  // 0x1148620([cache+0x258]): block +0x14b60
   virtual uint32_t Stance() = 0;     // 0xfb9650([cache+0x1f0])
   virtual uint64_t Handle(uint32_t id) = 0;  // 0x34d2ae0(&out, &id)
   virtual bool Request(const DodgeToWallData& d) = 0;  // HeroState_RequestTransition([tm+0x50] vf+0x50, 0xb244c70)
 };
 // TM +0xd0 TransitionDodgeToWall 0x11050c0: nothing while TM +0x7c0 bit 12 or 10, or with a tracker target.
 bool TransitionDodgeToWall(uint32_t tm7c0, uint32_t typeId, DodgeToWallEnv& env);
+// TM +0xd8 0x1105280(tm, flags): the dodge button's wall (block +0x14b60): nothing with flags bit 7, TM +0x7c0 bit 12
+// or 10, the stick (+0x7d4) at most 0.01 (NaN goes on), or a tracker target. The data's normal goes through Normalize 0x38a3d0 and
+// its +0x50 stays 0.
+bool TransitionDodgeWallButton(uint32_t tm7c0, float stick, uint8_t flags, uint32_t typeId, DodgeToWallEnv& env);
 
 }  // namespace msm2::state

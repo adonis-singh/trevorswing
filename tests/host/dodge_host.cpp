@@ -7,6 +7,8 @@
 //   dodge_wall_jump: from 3 m with a wall 5 m ahead: B at once toward it, A in DodgeToWall: JumpDodge 0x21 away
 //                    from the wall, its fall, the landing.
 //   dodge_wall_roll: from 30 m with the wall, B 0.5 s in, B in DodgeToWall: an AirDodge away from the wall.
+//   dodge_ground_wall: from 1.5 m with a wall 3 m ahead: B with the stick toward it in JumpLandIdle: TM +0xd8
+//                    0x1105280 over the dodge button's wall probes (targeting block +0x14b60): DodgeToWall.
 // Checked: the states in order, no host query throws, the JumpDodge and the second AirDodge moving at least 1 m off the
 // wall. The JumpDodge leaves for HeroStateFall 0.9 s in, before it lands (from 3 m), so these runs do not reach
 // HeroStateJumpDodgeLand.
@@ -38,8 +40,9 @@ const Mat4 kCamera = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 2, -4, 1}}}
   std::abort();
 }
 
-// In DodgeToWall: A (wall jump) or B (roll); 0 presses nothing there.
-void scenario(const char* name, float height, int press, const std::vector<Plane>& extra, uint32_t onWall,
+// press: the frame B goes down in the air (-1 none). onWall: A (wall jump) or B (roll) in DodgeToWall, 0 nothing.
+// onLand: B with the stick forward 2 frames into the first landing state.
+void scenario(const char* name, float height, int press, const std::vector<Plane>& extra, uint32_t onWall, bool onLand,
               const std::vector<std::string>& expect, const char* tuning, const char* graph) {
   Planes world;
   for (const Plane& p : extra) world.planes.push_back(p);
@@ -57,7 +60,9 @@ void scenario(const char* name, float height, int press, const std::vector<Plane
   float offWall = 0.0f;
   for (int f = 0; f < 600 && end < 0; ++f) {
     Pad pad;
-    if (f >= press && f < press + 4) pad.buttons = Pad::B;
+    if (press >= 0 && f >= press && f < press + 4) pad.buttons = Pad::B;
+    if (onLand && states.size() == 2 && last.rfind("jump_land", 0) == 0 && f - enteredAt >= 2 && f - enteredAt < 6)
+      pad.buttons = Pad::B, pad.ly = 1.0f;
     if (last == "dodge_to_wall" && f - enteredAt >= 6 && f - enteredAt < 10) pad.buttons = onWall;
     Output out{};
     try {
@@ -79,9 +84,9 @@ void scenario(const char* name, float height, int press, const std::vector<Plane
     if (out.grounded) end = f;
   }
   if (states != expect) fail(name, end, "states " + sequence);
-  if (extra.size() && !(offWall > 1.0f)) fail(name, end, "the state after DodgeToWall does not move 1 m off the wall");
+  if (onWall && !(offWall > 1.0f)) fail(name, end, "the state after DodgeToWall does not move 1 m off the wall");
   std::printf("%s: %s", name, sequence.c_str());
-  if (extra.size()) std::printf("; %.2f m off the wall in %s", offWall, states[3].c_str());
+  if (onWall) std::printf("; %.2f m off the wall in %s", offWall, states[3].c_str());
   std::printf("\n");
   std::fflush(stdout);
 }
@@ -95,10 +100,12 @@ int main(int argc, char** argv) {
   }
   ts::set_game_mxcsr();
   const std::vector<Plane> wall{{{0, 0, -1}, -5.0f}};
-  scenario("dodge_air", 30.0f, 15, {}, 0, {"fall", "air_dodge", "fall", "jump_land_idle", "idle"}, argv[1], argv[2]);
-  scenario("dodge_wall_jump", 3.0f, 2, wall, Pad::A,
+  scenario("dodge_air", 30.0f, 15, {}, 0, false, {"fall", "air_dodge", "fall", "jump_land_idle", "idle"}, argv[1], argv[2]);
+  scenario("dodge_wall_jump", 3.0f, 2, wall, Pad::A, false,
            {"fall", "air_dodge", "dodge_to_wall", "jump_dodge", "fall", "jump_land_idle", "idle"}, argv[1], argv[2]);
-  scenario("dodge_wall_roll", 30.0f, 15, wall, Pad::B,
+  scenario("dodge_wall_roll", 30.0f, 15, wall, Pad::B, false,
            {"fall", "air_dodge", "dodge_to_wall", "air_dodge", "fall", "jump_land_idle", "idle"}, argv[1], argv[2]);
+  scenario("dodge_ground_wall", 1.5f, -1, {{{0, 0, -1}, -3.0f}}, 0, true, {"fall", "jump_land_idle", "dodge_to_wall", "fall", "jump_land_idle", "idle"},
+           argv[1], argv[2]);
   return 0;
 }

@@ -33,6 +33,11 @@ struct AirTuning;
 
 // A dodge state request of the TM transitions: HeroStateTraversalDodge (DodgeRequest, 0xc4 bytes), HeroStateAirDodge
 // or HeroStateJumpDodge (JumpDodgeRequest, 0xa5 bytes); the bytes past the request's size are zero.
+class HostTmInput;
+// 0x1151b60's press for the dodge button's wall probes (block +0x14b60): HeroButtonCache_Pressed 0x1056720(0x5f911068,
+// 1.0, 0, 1) or the queued input 0x11382a0.
+bool dodgeButtonWallPress(HostTmInput& in);
+
 struct DodgeStateRequest {
     enum class Kind : uint8_t { Traversal, Air, Jump } kind;
     alignas(16) uint8_t bytes[0xc4];
@@ -83,10 +88,18 @@ public:
     std::optional<DodgeStateRequest> transitionJump(const Frame& f, float window, const Vec3* dir, uint8_t kind,
                                                     uint32_t flags, const msm2::state::SwingJumpData* data,
                                                     float minTime, int32_t type);
-    // TM +0xc8 0x11048d0 TransitionRoll(window, dir, flags): in the air its TransitionJump. STAND-INs, named: TM vf27
-    // 0x1105280 (the dodge button's wall probe block +0x14b60, not hosted) and the ground roll HeroStateRoll (not
-    // ported) decline; the combat slots (parry vf24, vf244, vf34) decline as MSM2's do without combat.
-    std::optional<DodgeStateRequest> roll(const Frame& f, float window, const Vec3* dir, uint32_t flags);
+    // TM +0xc8 0x11048d0 TransitionRoll(window, dir, flags): in the air its TransitionJump (dodge); on the ground TM
+    // vf27 0x1105280, the dodge button's wall (wall: the HeroStateDodgeToWall request went to RollHost). STAND-IN,
+    // named: the ground roll HeroStateRoll (not ported) declines; the combat slots (parry vf24, vf244, vf34) decline as
+    // MSM2's do without combat.
+    struct RollHost {
+        virtual bool dodgeWallButton(uint8_t flags) = 0;  // TM vf27 +0xd8 0x1105280(flags)
+    };
+    struct RollResult {
+        std::optional<DodgeStateRequest> dodge;
+        bool wall = false;
+    };
+    RollResult roll(const Frame& f, float window, const Vec3* dir, uint32_t flags, RollHost& host);
     // TM +0x158 0x1108580(&normal, type, window, force): HeroStateJumpDodge away from a wall (DodgeToWall 0x21, the
     // wall grasp 0x23).
     std::optional<DodgeStateRequest> jumpOffWall(const Frame& f, const Vec3& normal, uint32_t type, float window,

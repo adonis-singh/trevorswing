@@ -145,6 +145,11 @@ DodgeConfig LoadDodgeConfig(const assets::Archives& archives) {
       number(r.minSpeed, *n, "MinSpeed");
     }
   };
+  out.buttonWallRange = 4.0f;  // HeroDodgeToWallData vf10 0x1f1efc0
+  if (const auto* n = config.content.find("DodgeToWallData")) {
+    object(*n);
+    number(out.buttonWallRange, *n, "MaxRange");
+  }
   toWall(out.airToWall, "AirDodgeToWallData");
   toWall(out.jumpToWall, "JumpDodgeToWallData");
   out.wallGraspMaxAngle = 60.0f;
