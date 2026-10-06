@@ -157,3 +157,8 @@ ACCEPTED (part 12): all handback-3 renders except peter_fall_landing_perch (C1, 
 ## Verbatim (part 13, 2026-10-06: ropes)
 ropes seems perfect looking at ground now
 ACCEPTED (part 13): ropes renders (air_dodge, wall_dodge clip webs). air_tricks' missing trick is with claude-wam.
+
+## Verbatim (part 14, 2026-10-06: ground)
+ground seems fine except the things u already mentioned. also ensure the swap when getting a gun is instant, and vice versa when equipping a fist. also maybe a settings menu where u can configure this, whether they want handoff based on fist/weapons, or the old way where only traversal is msm, and whatever else you think gives good useful choice.
+ACCEPTED (part 14): ground renders, except the known open items (idle after stop, AlertedIdle, ped avoidance, stairs/slope refs).
+G1 instant weapon/fists swap both ways. G2 in-game settings menu incl. control mode (fists/weapon split vs traversal-only, the user's explicit exception to one codepath). Both with claude-ground.
