@@ -87,9 +87,9 @@ The pack is fixed: the file names above, each with its magic and version. `msm2t
 library reads; a file with another version is `MSM2T_E_VERSION`. (Today the versions are in the file names and magics:
 `tct5`, `tswr8`, `twc5`, `tsbm3`, `tsair19`, `tswl2`.)
 
-Every pack file except `webwings.tww` is MSM2-only data (no GTA content). `webwings.tww` holds the wings mesh mapped onto
-GTA bones; the library instead reads the wings from the install and returns them skinned to MSM2's rig
-(`msm2t_wings`, section 4.6). Wings drawn on another skeleton are the host's job.
+Every pack file is MSM2-only data (no GTA content). The wings are not in the pack: the GTA host builds them into a ped
+component of its own (`webwings.py`); the library reads the wings from the install and returns them skinned to MSM2's
+rig (`msm2t_wings`, section 4.6). Wings drawn on another skeleton are the host's job.
 
 ### 3.3 Modes
 
@@ -201,7 +201,8 @@ The rope sweeps and rays (splat cone placement) go through the world callbacks.
 `MSM2T_OUT_WINGS` says the wings are shown (HeroTraversalTracker +0x76e bit 2, set by 0xf33370 on its delays).
 `msm2t_wings` returns the suit's wings mesh (characters/hero/hero_spiderman_webwings, its WingsuitLook; Peter: 528
 triangles over 167 joints) skinned to `msm2t_rig`, with a flat colour and alpha per triangle. The host skins it on its
-own skeleton through its bone map (GTA today: `webwings.py` segments onto Trevor's bones, `WingsDrawer`).
+own skeleton through its bone map (GTA today: `webwings.py` writes a ped component of Trevor skinned to his bones,
+`WingsModel` wears it).
 
 ### 4.7 Camera
 
@@ -500,7 +501,7 @@ These exist so a host can be compared with MSM2 recordings (host-guide.md sectio
 | `msm2t_pose`, `msm2t_rig` | `GraphSwingAnim::nativePose / previousNativePose / nativeRig` |
 | `msm2t_webs` | `WebRopes::update(hands, dt)` + `forEachLive` |
 | `msm2t_web_mesh` | `WebMesh::build` |
-| `msm2t_wings` | new (today `webwings.py` + `WingsDrawer`, GTA bones) |
+| `msm2t_wings` | new (today `webwings.py` + `WingsModel`, a GTA ped component) |
 | `out.events` | the `Event(...)` overrides and `SwingAnim::events()` |
 | `out.rumble*` | `ShakerOut` (port/camerashake/traversal_shaker) |
 | `out.pushes` | `World::pushEntity` |

@@ -69,7 +69,7 @@ Each of these is a GTA assumption inside the library set; step numbers refer to 
 | `perks.cpp` `g_perks`; `answers.cpp` log; thread_local pose scratch | process state | one context per process in v1; per context later (9) |
 | every throw is `std::runtime_error` / `logic_error` | no way to tell an unhosted path from a bug at the boundary | `Unhosted`, `DataError`, `HostError` types (4) |
 | `world.h` comment on `sweep` | says the map part ignores the radius; `GtaWorld::probes` casts a sphere (`hostCapsuleCasts(a, a, r, b - a)`) | stale comment, fix in passing |
-| `webwings.py` / `WingsDrawer` | the wings mesh is written onto GTA bones | extract MSM2's skinned mesh from the install (8) |
+| `webwings.py` / `WingsModel` | the wings mesh is written as a GTA ped component on Trevor's bones | extract MSM2's skinned mesh from the install (8) |
 
 ## 4. Refactor steps (after Phase 1)
 
