@@ -7,7 +7,10 @@ and the flags +0x68: never pressed) and the cache's last press +0x27dc/+0x27e0 c
 f64 0xc10e6f8 at that update (MSM2's slots start as never pressed at time 0 with this clock past every press window,
 so the host's input clock starts there).
 
-  buttons_tuning.py <out> <session>      e.g. data/gta/tuning/buttons.tbc dev/port-abilities-buttons2
+  buttons_tuning.py <out> <session> [<settings session>...]
+      e.g. data/gta/tuning/buttons.tbc dev/port-abilities-buttons2 dev/dodge_setting
+  A settings session adds the game settings its hook `dodge_setting` (0x3603cd0 from TransitionJump's held-B queue
+  0x11382a0, re/specs/abilities/dodge_setting.spec) read: 0x6a.
 
 File (little endian): "TSBTN002", f64 input clock, the cache 0x2808, u8 0xbb50cf8, u8 0xbb50cf9, pad[2], u32 n + n x {id u32,
 value u8, pad[3]} game settings (0x3603cd0).
@@ -23,8 +26,27 @@ import recording  # noqa: E402
 CACHE = 0x2808
 
 
+def recorded_settings(session, hook):
+    """{id: value} of every call of `hook` (0x3603cd0: pre id, post regs) in a session; one value per id."""
+    rec = recording.load(ROOT / "data/recordings" / session, {hook})
+    hooks = {h.id: h for h in rec.hooks.values()}
+    labels = {(h.id, d.id): d.label for h in rec.hooks.values() for d in h.dumps}
+    out, sid = {}, None
+    for c in rec.calls:
+        if hooks[c.hook].name != hook:
+            continue
+        d = {labels[(c.hook, x.id)]: x.data for x in c.dumps}
+        if c.phase == 0:
+            sid = struct.unpack("<I", d["id"])[0]
+        else:
+            v = recording.regs(d["regs"])["rax"] & 0xFF
+            assert out.setdefault(sid, v) == v, (hex(sid), v)
+    assert out, f"{session}: no {hook} calls"
+    return out
+
+
 def main():
-    out, session = Path(sys.argv[1]), sys.argv[2]
+    out, session, extra = Path(sys.argv[1]), sys.argv[2], sys.argv[3:]
     rec = recording.load(ROOT / "data/recordings" / session, {"bc_update", "ti_update", "ww_setting"})
     hooks = {h.id: h for h in rec.hooks.values()}
     labels = {(h.id, d.id): d.label for h in rec.hooks.values() for d in h.dumps}
@@ -53,6 +75,9 @@ def main():
                 v = recording.regs(dump(c, "regs"))["rax"] & 0xFF
                 assert settings.setdefault(setting_id, v) == v, (hex(setting_id), v)
     assert cache is not None and len(cache) == CACHE and flags[2] == 0
+    for s in extra:
+        for k, v in recorded_settings(s, "dodge_setting").items():
+            assert settings.setdefault(k, v) == v, (hex(k), v)
     n = struct.unpack_from("<I", cache, 0x27E8)[0]
     for i in range(n):
         s = 0x9D8 + i * 0x78
