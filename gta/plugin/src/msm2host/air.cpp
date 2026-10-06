@@ -1051,10 +1051,20 @@ public:
     void DodgeContinue() override { f_.dodge->cont(f_.now); }
     bool ButtonPressed(uint32_t id, float window) override { return f_.input->pressed(id, window); }
     void ButtonConsume(uint32_t id) override { f_.input->consume(id, 0.0f, 0, false); }
-    float Axis(uint32_t, float) override { unhosted("air dodge axis"); }
-    msm2::Mat3 CameraBasis() override { unhosted("air dodge camera"); }
-    void Dodge(const Vec3&) override { unhosted("air dodge"); }
-    void SendFallAction(const Vec3&) override { unhosted("air dodge"); }
+    float Axis(uint32_t id, float window) override { return f_.input->axis(id, window); }
+    // [cache+0x108] vf15 0x1058fd0: the rotation of the camera matrix (vf16).
+    msm2::Mat3 CameraBasis() override {
+        const Mat4& m = f_.camera;
+        return {{{m.r[0].x, m.r[0].y, m.r[0].z}, {m.r[1].x, m.r[1].y, m.r[1].z}, {m.r[2].x, m.r[2].y, m.r[2].z}}};
+    }
+    void Dodge(const Vec3& dir) override { f_.dodge->start(f_.now, 9, dir); }
+    // 0x3678bf0 delivers 'HeroStateFallAction' to the Fall processor's vf15 0x12d1840: field 0xdb8be1ed (12 bytes)
+    // into +0x4dc and +0x4d9 = 1, the push the air motion applies (AirMotionProc push / pushDir).
+    void SendFallAction(const Vec3& dir) override {
+        auto& p = reinterpret_cast<msm2::state::AirMotionProc&>(proc());
+        p.pushDir = dir;
+        p.push = 1;
+    }
     const FallMomentumConfig& MomentumConfig() override { return momentum_; }
     void TrackerMomentum(float a, float b, float c) override {
         msm2::tracker::FallMomentum(*f_.tracker, *f_.trackerHost, *f_.momentum, a, b, c);
