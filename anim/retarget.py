@@ -1,4 +1,4 @@
-"""Retarget MSM2 hero clips (peter_spiderman, Y up) onto the GTA V ped skeleton (player_two, Z up) as .ycd dictionaries.
+"""Retarget MSM2 hero clips (peter_spiderman, Y up; or the GTA peds' enemy's, SOURCES) onto the GTA V ped skeleton (player_two, Z up) as .ycd dictionaries.
 
 Usage: data/venv/bin/python anim/retarget.py [dict ...]      (default: every dictionary in DICTS)
 
@@ -34,10 +34,14 @@ sys.path.insert(0, os.path.dirname(__file__))
 import ycdxml
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-MSM2_SKEL = os.path.join(REPO, "data/msm2/skeleton/peter_spiderman.json")
 GTA_SKEL = os.path.join(REPO, "data/anim/gta_skeleton_player_two.json")
 CLIPS = os.path.join(REPO, "data/msm2/anim/peter")
-BONEMAP = os.path.join(REPO, "anim/bonemap.tsv")
+# Source actor -> (MSM2 skeleton, exported clips, bone map): Peter, and the GTA peds' enemy (anim/graph_data.py hunter).
+SOURCES = {
+    "peter": (os.path.join(REPO, "data/msm2/skeleton/peter_spiderman.json"), CLIPS, os.path.join(REPO, "anim/bonemap.tsv")),
+    "hunter": (os.path.join(REPO, "data/msm2/skeleton/hunter.json"), os.path.join(REPO, "data/msm2/anim/hunter"),
+               os.path.join(REPO, "anim/bonemap_hunter.tsv")),
+}
 OUT = os.path.join(REPO, "data/anim")
 YCDTOOL = [os.path.join(REPO, "data/tools/dotnet10/dotnet"), os.path.join(REPO, "data/gta/ycdtool/ycdtool.dll")]  # project-local .NET 10 runtime
 
@@ -94,8 +98,8 @@ class Skel:
         assert all(p < j for j, p in enumerate(self.parent))
 
 
-def load_msm2():
-    sk = json.load(open(MSM2_SKEL))
+def load_msm2(path):
+    sk = json.load(open(path))
     js = sk["joints"]
     return Skel([j["name"] for j in js], [j["parent"] for j in js],
                 [j["local"]["translation"] for j in js], [j["local"]["rotation"] for j in js], sk["mirror"])
@@ -109,8 +113,8 @@ def load_gta():
     return sk
 
 
-def load_map():
-    rows = [r for r in csv.reader((l for l in open(BONEMAP) if not l.startswith("#")), delimiter="\t")]
+def load_map(path):
+    rows = [r for r in csv.reader((l for l in open(path) if not l.startswith("#")), delimiter="\t")]
     head = rows[0]
     return [dict(zip(head, r)) for r in rows[1:]]
 
@@ -166,10 +170,12 @@ def frame(d, e):
 
 
 class Retargeter:
-    def __init__(self):
-        self.src = load_msm2()
+    def __init__(self, actor="peter"):
+        skel, self.clips, bonemap = SOURCES[actor]
+        self.src = load_msm2(skel)
+        self.src.clips = self.clips  # the source's exported clips (anim/bake_swing.py Graph.clip reads them there)
         self.tgt = load_gta()
-        self.map = load_map()
+        self.map = load_map(bonemap)
         self.by_tgt = {self.tgt.idx[r["gta"]]: r for r in self.map}
         self.tr0, self.tp0 = (a[0] for a in fk(self.tgt.parent, mats(self.tgt.q0[None]), self.tgt.t0[None]))
         sp0 = source_fk(self.src, self.src.q0[None], self.src.t0[None], False)[1]
@@ -200,7 +206,7 @@ class Retargeter:
         return q
 
     def clip(self, path, mirror):
-        return self.clip_arrays(np.load(os.path.join(CLIPS, path + ".npz")), mirror)
+        return self.clip_arrays(np.load(os.path.join(self.clips, path + ".npz")), mirror)
 
     def clip_arrays(self, npz, mirror, perch=False):
         tg, sk = self.tgt, self.src

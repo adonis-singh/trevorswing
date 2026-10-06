@@ -36,13 +36,17 @@ HEROES = {
               r"characters\hero\hero_spiderman\hero_spiderman_body.model"),
     "miles": (r"characters\hero\hero_spiderman_milesmorales\miles_spiderman_traversal.animset",
               r"characters\hero\hero_spiderman_milesmorales\hero_spiderman_milesmorales.model"),
+    # The GTA peds' MSM2 enemy: the unarmed Kraven hunter's actor animsets (anim/graph_data.py hunter) on its rig.
+    "hunter": (r"characters\enemy\enm_kraven_unarmed\enm_Kraven_unarmed.animset",
+               r"characters\enemy\enm_kraven_machete_male\export\tor_04.model"),
 }
 # Further animsets of the hero's graph stack (anim/graph_data.py STACKS) whose clips are exported too.
 EXTRA_ANIMSETS = {"peter": [r"characters\hero\hma_master\spiderman_base.animset",
                             r"characters\hero\hma_master\spiderman_combat.animset",
                             r"characters\hero\hma_master\miles_spiderman_combat.animset",
                             r"characters\hero\hero_spiderman\spiderman_swim.animset",
-                            r"characters\hero\hero_spiderman\spiderman_vehicle.animset"], "miles": []}
+                            r"characters\hero\hero_spiderman\spiderman_vehicle.animset"], "miles": [],
+                  "hunter": [r"characters\enemy\enm_thug_street\enm_thug.animset"]}
 CATEGORIES = [
     ("fall", r"^(air_\d_|fall_cycle_|skydive_|fastfall_|air_tofastfall_|skydive_tofastfall_|stand_jump_)"),
     ("swing_release", r"^web_swing_release"),
@@ -67,6 +71,7 @@ KEY = {
               "webzip_tohandplant_fwd_short_spiderman", "handplant_kong_tocrouch_fwd_1m_land_spiderman",
               "air_toland_spiderman"],
     "miles": ["web_swing_rh_a_spiderman_miles", "web_swing_release_mid_spiderman_miles", "web_zip_fwd_spiderman_miles"],
+    "hunter": [],
 }
 F_ADDITIVE = 0x40
 

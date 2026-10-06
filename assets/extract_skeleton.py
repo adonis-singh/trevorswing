@@ -1,7 +1,7 @@
-"""Extract hero skeletons to data/msm2/skeleton/<name>.json and render the bind pose.
+"""Extract hero (and the GTA peds' enemy) skeletons to data/msm2/skeleton/<name>.json and render the bind pose.
 
 Checks that world(bind pose) * inverse_bind == identity for every joint.
-Usage: python assets/extract_skeleton.py
+Usage: python assets/extract_skeleton.py [name ...]     (default: every model in MODELS)
 """
 import json
 import os
@@ -23,6 +23,8 @@ MODELS = {
     "peter_spiderman": r"characters\hero\hero_spiderman\hero_spiderman_body.model",
     "miles_spiderman": r"characters\hero\hero_spiderman_milesmorales\hero_spiderman_milesmorales.model",
     "spiderman_base_rig": r"characters\hero\hero_spiderman_base\hero_spiderman_base.model",
+    # The GTA peds' MSM2 enemy (anim/graph_data.py hunter): a Kraven hunter body part; the parts share one rig.
+    "hunter": r"characters\enemy\enm_kraven_machete_male\export\tor_04.model",
 }
 
 
@@ -52,7 +54,8 @@ def render(skel, world, path, title):
 def main():
     os.makedirs(os.path.join(DATA, "skeleton"), exist_ok=True)
     os.makedirs(os.path.join(DATA, "renders"), exist_ok=True)
-    for key, path in MODELS.items():
+    for key in sys.argv[1:] or MODELS:
+        path = MODELS[key]
         skel = Skeleton(extract_by_name(path))
         w = skel.world()
         err = max(np.abs(w[i] @ skel.inv_bind[i] - np.eye(4)).max() for i in range(len(skel.names)))

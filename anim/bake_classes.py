@@ -464,15 +464,19 @@ def tsag_reachable(words, blob):
 
 
 def main():
-    data = sys.argv[1] if len(sys.argv) > 1 else os.path.join(REPO, "data")
+    args = sys.argv[1:]
+    actor = "peter"
+    if args[:1] == ["--actor"]:
+        actor, args = args[1], args[2:]
+    data = args[0] if args else os.path.join(REPO, "data")
     retarget.OUT = os.path.join(data, "anim")
-    rt = retarget.Retargeter()
-    stack = [Blobs(a) for a in animsets("peter")]
+    rt = retarget.Retargeter(actor)
+    stack = [Blobs(a) for a in animsets(actor)]
     inv = {v: k for bl in reversed(stack) for k, v in bl.set.names.items()}
     def animset(name):  # the first animset of the hero's stack with the class
         return next(bl for bl in stack if name in bl.by_name)
 
-    tsag = tsag_read(os.path.join(data, "anim/graph/peter.tsag"))
+    tsag = tsag_read(os.path.join(data, f"anim/graph/{actor}.tsag"))
     groups = tsag[1]
     def label(clip):  # a clip lookup key's label in the first animset of the stack that has it
         return next(bl.label(clip) for bl in stack if clip in bl.set.lookup)
@@ -482,7 +486,7 @@ def main():
         return k, groups[k]
 
     def exported(labels):
-        return all(glob.glob(os.path.join(retarget.CLIPS, "*", c.removeprefix("clip ").removesuffix(".animclip")
+        return all(glob.glob(os.path.join(rt.clips, "*", c.removeprefix("clip ").removesuffix(".animclip")
                                           + ".npz")) for c in labels)
 
     def playable(n):  # nodes, and every clip node the root reaches has a key in the clip lookup
@@ -491,6 +495,8 @@ def main():
         g = Graph(animset(n), n, rt.src)
         return all(g.nodes[k]["clip"] for k in reachable(g) if g.nodes[k]["type"] == 1)
 
+    if actor != "peter":
+        return bake_enemy(data, rt, stack, animset, label, group_of, exported, playable)
     families = [n for n in sorted({n for bl in stack for n in bl.by_name if n.startswith(CLASS_PREFIXES)})
                 if n not in CLASSES + REQUESTED and animset(n).by_name[n][0][12] == 0 and playable(n)]
     ported = [n for n in ported_classes(stack, CLASSES + REQUESTED + families) if playable(n)]
@@ -503,20 +509,28 @@ def main():
     named = {crc32_name(n): n for bl in stack for n in bl.by_name}
     evented = [n for n in sorted(named[h] for h in event_classes(tsag, {crc32_name(n) for n in listed})) if playable(n)]
     print(f"{len(evented)} classes named by the clip events: {' '.join(evented)}")
+    rows, built, clips = bake_dicts(rt, DICT, listed + evented, animset, label, group_of, inv, exported)
+    write_clips_tsv(os.path.join(data, "anim/graph/peter_clips.tsv"), rows, built, clips)
+    import_clips(data)
+
+
+def bake_dicts(rt, dict_name, names, animset, label, group_of, inv, exported):
+    """Bakes the classes `names` into dictionaries <dict_name>0, 1, ... (see the module doc); returns the clips.tsv
+    rows, the dictionary count and the clip count."""
     ycd = os.path.join(retarget.OUT, "ycd")
-    for old in glob.glob(os.path.join(ycd, DICT + "*.ycd*")) + glob.glob(os.path.join(ycd, DICT + "*.roundtrip.xml")):
+    for old in glob.glob(os.path.join(ycd, dict_name + "*.ycd*")) + glob.glob(os.path.join(ycd, dict_name + "*.roundtrip.xml")):
         os.remove(old)
     # The dictionary being filled ([(clip name, baked, label, mirrored)]); a full one is built and dropped.
     built, clips, current, rows = 0, 0, [], []
     length = lambda d: sum(len(c[1]["rot"]) for c in d)
-    for name in listed + evented:
+    for name in names:
         bl = animset(name)
         b, _ = bl.blob(name)
         assert b[12] == 0, f"{name}: layer {b[12]}"
         clip = name.lower()
         g = Graph(bl, name, rt.src)
         variants = clip_variants(g, group_of)
-        plain = [n["clip"] for n in g.nodes.values() if n["type"] == 1 and n["clip"].startswith("clip ")]
+        plain = [g.nodes[k]["clip"] for k in reachable(g) if g.nodes[k]["type"] == 1 and g.nodes[k]["clip"].startswith("clip ")]
         missing = [p for p in variants if not exported(plain + [label(c) for c in p.values()])]
         if missing:
             # Clips of animsets assets/extract_anims.py does not export (the combat sets' aggro_* clips): the plugin
@@ -539,16 +553,18 @@ def main():
                     baked = bake(g, g.root, variables(g, grid, name))
                     sources.append((cname, baked, f"class {name} {picks} {grid}", False))
         if current and length(current) + length(sources) > DICT_FRAMES:
-            retarget.build(rt, f"{DICT}{built}", current)
+            retarget.build(rt, f"{dict_name}{built}", current)
             built, clips, current = built + 1, clips + len(current), []
         current += sources
         pv = phase_var(g)
         rows.append((b[0], clip, inv[pv] if pv else 0, len(baked["rot"]), inv[xv] if xv else 0,
                      xs if xv else (), xv in INDEX_VARS, inv[yv] if yv else 0, ys if yv else (),
-                     [p for p in variants if p], f"{DICT}{built}"))
-    retarget.build(rt, f"{DICT}{built}", current)
-    built, clips = built + 1, clips + len(current)
-    out = os.path.join(data, "anim/graph/peter_clips.tsv")
+                     [p for p in variants if p], f"{dict_name}{built}"))
+    retarget.build(rt, f"{dict_name}{built}", current)
+    return rows, built + 1, clips + len(current)
+
+
+def write_clips_tsv(out, rows, built, clips):
     with open(out, "w") as f:
         for h, clip, pv, frames, xh, xs, xi, lh, ls, fm, dn in rows:
             xl = ",".join(f"{x:.9g}" for x in xs) or "-"
@@ -557,6 +573,26 @@ def main():
                           for p in fm) or "-"
             f.write(f"{h:08x}\t{clip}\t{pv:08x}\t{frames}\t{xh:08x}\t{xl}\t{lh:08x}\t{ll}\t{fl}\t{int(xi)}\t{dn}\n")
     print(f"{out}: {len(rows)} classes, {clips} clips in {built} dictionaries")
+
+
+# The GTA peds' MSM2 enemy (--actor hunter): its reaction classes, every class named React_* plus these (the hit
+# react config's drivers and states outside that prefix: stun, float, pop up, get up, death).
+ENEMY_DICT = "trevorswing@enemy"
+ENEMY_CLASSES = """Stunned Stunned_Stumble DazedStanding_Idle GetUp_Back_Idle PopUp_Flail FullBodyPopUpFlail Float_Idle
+Float_Prone_Idle ProneGround_Knockback Dodge_Under_Slam WebZipVictim KnockedOut_Breathe ShootoutGetUp Death""".split()
+
+
+def bake_enemy(data, rt, stack, animset, label, group_of, exported, playable):
+    inv = {v: k for bl in reversed(stack) for k, v in bl.set.names.items()}
+    names = sorted({n for bl in stack for n in bl.by_name if n.startswith("React_")}) + ENEMY_CLASSES
+    def additive(n):  # a class whose root pose is additive (FullBodyPopUpFlail's flail): no pose of its own
+        g = Graph(animset(n), n, rt.src)
+        picks = clip_variants(g, group_of)[0]
+        return ClassGraph(animset(n), n, rt.src, picks, label, inv).eval(g.root, variables(g, {}, n) | {"time": 0.0}).additive
+    layer0 = [n for n in names if animset(n).by_name[n][0][12] == 0 and playable(n) and not additive(n)]
+    print(f"{len(layer0)} of {len(names)} enemy classes are layer 0, playable and not additive")
+    rows, built, clips = bake_dicts(rt, ENEMY_DICT, layer0, animset, label, group_of, inv, exported)
+    write_clips_tsv(os.path.join(data, "anim/graph/hunter_clips.tsv"), rows, built, clips)
     import_clips(data)
 
 

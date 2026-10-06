@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Extracts a hero's animation graph data from the player's MSM2 install for port/animgraph (msm2/animgraph.h).
 
-usage: data/venv/bin/python anim/graph_data.py <peter|miles> [out]     default out: data/anim/graph/<hero>.tsag
+usage: data/venv/bin/python anim/graph_data.py <peter|miles|hunter> [out]     default out: data/anim/graph/<hero>.tsag
 
-The hero's graph reads the ordered AnimControllerComponent.AnimSets of its installed body actor. A class or
+The actor's graph (a hero, or the GTA peds' enemy) reads the ordered AnimControllerComponent.AnimSets of its installed body actor. A class or
 clip lookup key comes from the first animset in that list that has it (native28f8cb0/28f9460).
 The runtime's additional local animset is not an installed named asset; its dynamic overrides remain separate.
 
@@ -52,6 +52,8 @@ from msm2lib.core import crc64_path, normalize_path, read_dat1_sections, toc  # 
 ACTORS = {
     "peter": "actors/HRM_BDY_firstHero/Hero_SpiderMan.actor",
     "miles": "actors/HRM_BDY_firstHero/Hero_MilesMorales.actor",
+    # The GTA peds' MSM2 enemy (docs/log/claude-enemyreact.md): the unarmed Kraven hunter of the motorpool fights.
+    "hunter": "characters/enemy/enm_kraven_unarmed/actors/enm_kraven_melee.actor",
 }
 
 # Node byte size by type (table at 0x9efc4c0, read by AnimInstance_Init 0x28d8ef0).

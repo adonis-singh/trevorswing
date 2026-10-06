@@ -84,7 +84,7 @@ class Graph:
     def clip(self, label):
         name = self.resolve(label)
         if name not in self.clips:
-            paths = glob.glob(os.path.join(retarget.CLIPS, "*", name + ".npz"))
+            paths = glob.glob(os.path.join(self.sk.clips, "*", name + ".npz"))
             assert len(paths) == 1, f"clip {name}: {len(paths)} exported (assets/extract_anims.py)"
             path, = paths
             with np.load(path) as f:  # read now: an open NpzFile holds a file descriptor until a GC cycle
