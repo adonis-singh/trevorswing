@@ -8,7 +8,6 @@ namespace msm2host {
 
 namespace {
 
-constexpr const char* kLandDict = "trevorswing@land";
 constexpr float kBlend = 0.25f;   // one-shots
 constexpr float kRegrid = 0.1f;   // crossfade when the graph's variables move into another grid triangle
 
@@ -30,7 +29,7 @@ bool onGraph(Move m) {
 }  // namespace
 
 bool AnimDriver::load(const GraphSwingAnim& swing) {
-    bool all = sink_.load(kLandDict);
+    bool all = true;
     for (const std::string& d : swing.bakedDicts()) all &= sink_.load(d.c_str());
     return all;
 }
@@ -134,11 +133,6 @@ void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing) {
     for (int i = 0; i < 3; i++) blendWeights_[i] = weights[i], blendPhases_[i] = phases[i], blendRates_[i] = rates[i];
     sink_.setRate(0.0f);
     sink_.setTimes(phases);
-}
-
-void AnimDriver::land() {
-    play(kLandDict, "land_tocrouch", 0.0f, 0);
-    handle_ = 0;
 }
 
 void AnimDriver::handBack(const GraphSwingAnim& swing) {

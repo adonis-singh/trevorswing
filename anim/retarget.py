@@ -58,9 +58,6 @@ DICTS = {
     "trevorswing@zip": [
         ("web_zip_fwd", "web_zip/web_zip_fwd_spiderman", False),
     ],
-    "trevorswing@land": [
-        ("land_tocrouch", "landing/land_tocrouch_spiderman", False),
-    ],
 }
 
 

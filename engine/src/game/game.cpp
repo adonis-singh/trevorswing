@@ -124,7 +124,6 @@ struct Game::Impl {
           suitArchives(s.msm2Dir),
           look(s.suit ? *s.suit : defaultLook(suitArchives, s.hero)),
           aim(s.aim),
-          nativeGround(s.nativeGround),
           hero(s.hero), animGraph(s.animGraph), msm2Dir(s.msm2Dir), tuning(s.tuning), initAnimRng(s.initAnimRng),
           cameraIdle(s.cameraIdle) {
         if (hero != "peter" && hero != "miles") fatal("hero must be peter or miles");
@@ -230,7 +229,6 @@ struct Game::Impl {
     float deltaTime = 1.0f / 60.0f;
     StandInPed ped;
     CameraAim aim;
-    bool nativeGround;
     std::string hero, animGraph, msm2Dir, tuning, initAnimRng;
     std::unique_ptr<mh::GraphSwingAnim> swingAnim;
     std::unique_ptr<mh::Traversal> trav;
@@ -238,8 +236,8 @@ struct Game::Impl {
     uint32_t clothTasks = 0;
     msm2::cloth::HeroGravity clothGravity;
     std::optional<msm2::cloth::Gravity> gravityCommand;
-    bool active = false, groundPrev = false, stepped = false;
-    float rtPrev = 1, airTime = 0, cameraIdle;
+    bool active = false, stepped = false;
+    float airTime = 0, cameraIdle;
     mh::Output o{};
     mh::Observed state{};
     mh::Mat4 cam{};
@@ -277,8 +275,6 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, double inputDt, co
     if (!i.active) {
         i.ped.step(i.world, frameTime, true);
         i.airTime = i.ped.grounded ? 0 : i.airTime + frameTime;
-        bool press = pad.rt > 0.12f && i.rtPrev <= 0.12f;
-        i.rtPrev = pad.rt;
         mh::Seed s{m(i.ped.pos), m(i.ped.vel), mh::toMsm2(mh::forwardOfHeading(i.ped.heading)), i.cam, i.airTime,
                    i.cameraIdle};
         s.externalFov = i.fov;  // as Host::seed: the natural hand-over activates from the shown camera
@@ -298,15 +294,8 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, double inputDt, co
             s.externalFov = 0;
             start = true;
         }
-        else if (!armed && i.nativeGround && i.ped.grounded) s.ground = true, start = true;
-        else {
-            try {
-                start = i.ped.grounded ? !armed && i.trav->ground(!i.groundPrev, dt, inputDt, pad, s, i.world) : press;
-            } catch (const mh::WaterEntry& w) {
-                waterStop(w);
-            }
-        }
-        i.groundPrev = i.ped.grounded && !start;
+        // MSM2 mode whenever no scripted entry waits (as the plugin's own entries): Idle on the ground, else Fall.
+        else if (!armed) s.ground = i.ped.grounded, start = true;
         if (start) {
             i.trav->enter(s, i.world);
             i.state = {s.pos, s.vel};
@@ -331,10 +320,6 @@ bool Game::step(uint32_t frame, const mh::Pad& pad, float dt, double inputDt, co
         i.ped.grounded = i.o.moverContactTime > 0.0f;
         i.ped.heading = mh::headingOf(mh::toGta(i.o.forward));
         i.cam = i.o.camera, i.fov = i.o.cameraFov;
-        if (i.o.grounded || i.o.cancelled) {
-            i.active = false;
-            i.rtPrev = 1;
-        }
     }
     if (i.stepped && i.o.webs) {
         if (const auto* pose = i.swingAnim->nativePose()) {
@@ -428,7 +413,7 @@ void Game::selectHero(const std::string& hero) {
     auto traversal = mh::makePorted(i.tuning.c_str(), *graph);
     mh::Seed seed{m(i.ped.pos), m(i.ped.vel), mh::toMsm2(mh::forwardOfHeading(i.ped.heading)),
                   i.cam, i.airTime, i.cameraIdle};
-    seed.ground = i.nativeGround && i.ped.grounded;
+    seed.ground = i.ped.grounded;
     traversal->enter(seed, i.world);
     // Destroy the former traversal before its graph; construct/evaluate the replacement before changing Game.
     i.webs.clear();
@@ -445,8 +430,7 @@ void Game::selectHero(const std::string& hero) {
     i.gravityCommand.reset();
     i.state = {seed.pos, seed.vel};
     i.active = true;
-    i.stepped = i.groundPrev = false;
-    i.rtPrev = 1;
+    i.stepped = false;
 }
 void Game::wear(const msm2::SuitLook& look) {
     impl_->look = look;

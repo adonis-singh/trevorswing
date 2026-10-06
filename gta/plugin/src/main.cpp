@@ -105,6 +105,7 @@ struct ArmedJump {
 // swing_enter_perch: the row of the next padscript on which the traversal starts perched (-1: none) and its
 // Seed::perchCameraIdle.
 int g_armedPerch = -1;
+int g_armedGround = -1;  // swing_enter_ground's row
 float g_armedPerchCameraIdle;
 
 // swing_enter_swing: the swing the next padscript starts in on the frame that reads `row` (-1: none).
@@ -272,7 +273,7 @@ void logTick() {
     int frame = MISC::GET_FRAME_COUNT();
     fprintf(g_csv, "%d,%d,%.6f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%.3f,%s,%.3f,%.3f,%.3f,%u,%d,"
                    "%.4f,%s,%d,%.4f,%d,%d,%d,%d,%d,%lld,%s,%d,%s,%s,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,0x%08X,"
-                   "0x%08X,%.4f,%.4f,%.4f,%.4f,%d,%.4f,%.4f,%.4f,%.3f,%d,%d,%d,%u,0x%08X,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%s,%d,0x%08X,%d,0x%08X,%.3f,%.3f,%.3f,%.6f,%.6f,%.6f,%d,%s,%.3f,%d,%d,%lld,%d,%d,%u,%.3f,%.3f,%.3f\n",
+                   "0x%08X,%.4f,%.4f,%.4f,%.4f,%d,%.4f,%.4f,%.4f,%.3f,%d,%d,%d,%u,0x%08X,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%s,%d,0x%08X,%d,0x%08X,%.3f,%.3f,%.3f,%.6f,%.6f,%.6f,%d,%s,%.3f,%d,%d,%lld,%d,%d,%u,%.3f,%.3f,%.3f,%d,0x%08X,%d,%d,%s\n",
             frame, MISC::GET_GAME_TIMER(), MISC::GET_FRAME_TIME(), pos.x, pos.y, pos.z, vel.x,
             vel.y, vel.z, ENTITY::GET_ENTITY_HEADING(p), rot.x, rot.y, rot.z, ENTITY::IS_ENTITY_IN_AIR(p),
             PED::IS_PED_RAGDOLL(p), PED::CAN_PED_RAGDOLL(p), ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p),
@@ -284,7 +285,7 @@ void logTick() {
             msm2host::painPlaying(p), blend.c_str(), weights, cam.x, cam.y, cam.z, camRot.x, camRot.y, camRot.z,
             CAMERA::GET_FINAL_RENDERED_CAM_FOV(), CLOCK::GET_CLOCK_HOURS(), CLOCK::GET_CLOCK_MINUTES(),
             CLOCK::GET_CLOCK_SECONDS(), weatherFrom, weatherTo, weatherMix, drift.x, drift.y, drift.z,
-            g_host.active() && hf.out.freeFall && !hf.out.grounded, anchor.x, anchor.y, anchor.z, hf.pad.lt, pl.lock,
+            g_host.active() && hf.out.freeFall, anchor.x, anchor.y, anchor.z, hf.pad.lt, pl.lock,
             pl.lockReady, pl.found, pl.count, layer0 ? layer0->cls->hash() : 0u,
             graph.Var(msm2::anim::kVarSwingAngle), graph.Var(msm2::anim::kVarLean), graph.Var(msm2::anim::kVarTwist),
             graph.Var(msm2::anim::kVarFlop), graph.Var(msm2::anim::kVarSwingTime),
@@ -293,7 +294,8 @@ void logTick() {
             ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING(p), ENTITY::GET_LAST_MATERIAL_HIT_BY_ENTITY(p), hitNormal.x,
             hitNormal.y, hitNormal.z, hf.dt, hf.pad.rx, hf.pad.ry, hf.cameraWritten, cameraRow, an.releaseSecs(), sq.building, sq.freeing,
             sq.streamUs, sq.swaps, g_host.active() && hf.out.wings, hf.wingsTris, hf.wingsCentre.x, hf.wingsCentre.y,
-            hf.wingsCentre.z);
+            hf.wingsCentre.z, ENTITY::GET_ENTITY_HEALTH(p), WEAPON::GET_SELECTED_PED_WEAPON(p),
+            PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(p), g_host.active() && hf.out.settled, g_host.lastExit().c_str());
 
     int bones = ENTITY::GET_ENTITY_BONE_COUNT(p);
     if (bones != g_boneCount) throw std::runtime_error(fmt("ped has %d bones, the log has %d", bones, g_boneCount));
@@ -508,10 +510,10 @@ void handle(long id, const std::vector<std::string>& a) {
         reply(id, "ok", stateString());
     } else if (c == "tp") {
         V3 t{f(a, 1), f(a, 2), f(a, 3)};
+        g_host.teleport(true);
         ENTITY::FREEZE_ENTITY_POSITION(p, true);
         ENTITY::SET_ENTITY_COORDS(p, t.x, t.y, t.z, false, false, false, false);
         if (a.size() > 4) ENTITY::SET_ENTITY_HEADING(p, f(a, 4));
-        g_host.teleported();
         STREAMING::NEW_LOAD_SCENE_START_SPHERE(t.x, t.y, t.z, 200.0f, 0);
         int start = MISC::GET_FRAME_COUNT();
         g_tasks.push_back({id, [id, start]() {
@@ -520,6 +522,7 @@ void handle(long id, const std::vector<std::string>& a) {
                                if (!loaded && waited < 900) return false;
                                STREAMING::NEW_LOAD_SCENE_STOP();
                                ENTITY::FREEZE_ENTITY_POSITION(player(), false);
+                               g_host.teleport(false);
                                reply(id, loaded ? "ok" : "err", fmt("loaded=%d frames=%d ", loaded, waited) + stateString());
                                return true;
                            }});
@@ -664,7 +667,7 @@ void handle(long id, const std::vector<std::string>& a) {
             g_webs = open("_webs");
             msm2host::answers::open(g_dir + "\\" + a[1] + "_answers.bin");
             // Host::tick retains the actual pad read and its dt even while GTA owns locomotion.
-            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time,speech_any,speech_amb,falling,para,on_foot,qpc_us,voice,pain,anim_blend,anim_weights,cam_x,cam_y,cam_z,cam_rx,cam_ry,cam_rz,cam_fov,clock_h,clock_m,clock_s,weather_from,weather_to,weather_mix,drift_x,drift_y,drift_z,host_fall,anchor_x,anchor_y,anchor_z,lt,perch_lock,perch_lock_ready,perch_found,perch_count,graph_class,graph_swing_angle,graph_lean,graph_twist,graph_flop,graph_swing_time,graph_direction_pitch,hcam_x,hcam_y,hcam_z,hcam_rx,hcam_rz,host_dt,interior,room,collided,hit_material,hit_nx,hit_ny,hit_nz,input_dt,pad_rx,pad_ry,camera_written,host_cam_x,host_cam_y,host_cam_z,host_cam_rx,host_cam_ry,host_cam_rz,host_cam_fov,anim_release,sq_build,sq_free,sq_us,sq_swaps,wings,wings_tris,wings_x,wings_y,wings_z\n");
+            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time,speech_any,speech_amb,falling,para,on_foot,qpc_us,voice,pain,anim_blend,anim_weights,cam_x,cam_y,cam_z,cam_rx,cam_ry,cam_rz,cam_fov,clock_h,clock_m,clock_s,weather_from,weather_to,weather_mix,drift_x,drift_y,drift_z,host_fall,anchor_x,anchor_y,anchor_z,lt,perch_lock,perch_lock_ready,perch_found,perch_count,graph_class,graph_swing_angle,graph_lean,graph_twist,graph_flop,graph_swing_time,graph_direction_pitch,hcam_x,hcam_y,hcam_z,hcam_rx,hcam_rz,host_dt,interior,room,collided,hit_material,hit_nx,hit_ny,hit_nz,input_dt,pad_rx,pad_ry,camera_written,host_cam_x,host_cam_y,host_cam_z,host_cam_rx,host_cam_ry,host_cam_rz,host_cam_fov,anim_release,sq_build,sq_free,sq_us,sq_swaps,wings,wings_tris,wings_x,wings_y,wings_z,health,weapon,phone,settled,last_exit\n");
             g_boneCount = ENTITY::GET_ENTITY_BONE_COUNT(p);
             fprintf(g_bones, "frame");
             for (int i = 0; i < g_boneCount; ++i) fprintf(g_bones, ",b%d_x,b%d_y,b%d_z,b%d_rx,b%d_ry,b%d_rz", i, i, i, i, i, i);
@@ -874,7 +877,7 @@ void handle(long id, const std::vector<std::string>& a) {
         if (a.size() > 1) g_play = n(a, 1);
         reply(id, "ok", fmt("play=%d", g_play));
     } else if (c == "swing") {
-        // swing [0|1]: arm/disarm the RT mode switch; replies the host status
+        // swing [0|1]: the mod on (MSM2 mode whenever Trevor is on foot with fists) or off (GTA's); replies the host status
         if (a.size() > 1) g_host.enabled = n(a, 1);
         reply(id, "ok", g_host.status());
     } else if (c == "perks") {
@@ -979,6 +982,15 @@ void handle(long id, const std::vector<std::string>& a) {
                                    reply(0, "evt", fmt("enter_perch frame=%d row=%d", frame, g_armedPerch));
                                    g_armedPerch = -1;
                                }
+                               if (g_armedGround >= 0)
+                                   ENTITY::FREEZE_ENTITY_POSITION(PLAYER::PLAYER_PED_ID(),
+                                                                  frame < msm2host::g_padScript.startFrame + g_armedGround);
+                               if (g_armedGround >= 0 && frame == msm2host::g_padScript.startFrame + g_armedGround) {
+                                   g_host.ownEntry = true;
+                                   g_host.forceEnter(nullptr, nullptr, nullptr, nullptr, nullptr, true);
+                                   reply(0, "evt", fmt("enter_ground frame=%d row=%d", frame, g_armedGround));
+                                   g_armedGround = -1;
+                               }
                                if (g_armedCamera.row >= 0 && frame == msm2host::g_padScript.startFrame + g_armedCamera.row) {
                                    const float rel = g_armedCamera.yaw - ENTITY::GET_ENTITY_HEADING(PLAYER::PLAYER_PED_ID());
                                    CAMERA::SET_GAMEPLAY_CAM_RELATIVE_HEADING(std::fmod(rel + 540.0f, 360.0f) - 180.0f);
@@ -1000,6 +1012,8 @@ void handle(long id, const std::vector<std::string>& a) {
                                    throw std::runtime_error(fmt("swing_enter_wallrun: row %d past the script", g_armedWallRun.row));
                                if (done && g_armedPerch >= 0)
                                    throw std::runtime_error(fmt("swing_enter_perch: row %d past the script", g_armedPerch));
+                               if (done && g_armedGround >= 0)
+                                   throw std::runtime_error(fmt("swing_enter_ground: row %d past the script", g_armedGround));
                                if (done && g_armedCamera.row >= 0)
                                    throw std::runtime_error(fmt("padscript_camera: row %d past the script", g_armedCamera.row));
                                if (done) g_host.initAnimRng("");
@@ -1013,8 +1027,23 @@ void handle(long id, const std::vector<std::string>& a) {
         if (has) v[0] = f(a, 1), v[1] = f(a, 2), v[2] = f(a, 3);
         g_host.forceEnter(has ? v : nullptr);
         reply(id, "ok", g_host.status());
+    } else if (c == "swing_hold") {
+        // swing_hold: end MSM2 mode now and keep the host's own entries off until a scripted entry (sbs_host's setup
+        // runs in GTA mode: placement, camera calibration)
+        g_host.holdOff();
+        reply(id, "ok", g_host.status());
+    } else if (c == "swing_own") {
+        // swing_own: the host's own entries back on (MSM2 mode whenever Trevor is on foot with fists)
+        g_host.ownEntry = true;
+        reply(id, "ok", g_host.status());
+    } else if (c == "swing_enter_ground") {
+        // swing_enter_ground ROW: for the next padscript, enter MSM2 mode on the ground (Idle) on the frame that reads
+        // row ROW, the ped held in place until then (the ground side-by-sides start with Peter standing)
+        g_armedGround = n(a, 1);
+        g_host.holdOff();
+        reply(id, "ok", fmt("armed ground row=%d", g_armedGround));
     } else if (c == "swing_exit") {
-        // swing_exit: end traversal mode now if it is active (sbs_host between configs)
+        // swing_exit: end MSM2 mode now if it is active (it comes back on the next tick unless swing_hold)
         const bool was = g_host.active();
         if (was) g_host.forceExit();
         reply(id, "ok", fmt("was_active=%d ", was) + g_host.status());
@@ -1032,7 +1061,7 @@ void handle(long id, const std::vector<std::string>& a) {
             g_armedJump.seed.req[i] = uint8_t(std::stoul(h.substr(2 * i, 2), nullptr, 16));
         g_armedJump.seed.forward = {std::stof(a.at(3)), 0.0f, std::stof(a.at(4))};
         g_armedJump.row = n(a, 1);
-        g_host.ownEntry = false;
+        g_host.holdOff();
         reply(id, "ok", fmt("armed row=%d", g_armedJump.row));
     } else if (c == "initanim_rng") {
         // initanim_rng STATES: for the next padscript, MSM2's RNG state at each swing InitAnim (32 hex digits per
@@ -1078,7 +1107,7 @@ void handle(long id, const std::vector<std::string>& a) {
         // the perch rounded to 0.01 m: airmelee4-20261005-193513 peter_air_tricks_perch moved 0.015 m at the entry).
         g_armedPerch = n(a, 1);
         g_armedPerchCameraIdle = f(a, 2);
-        g_host.ownEntry = false;
+        g_host.holdOff();
         const msm2host::GVec at = g_host.perchPoint();
         ENTITY::FREEZE_ENTITY_POSITION(p, true);
         ENTITY::SET_ENTITY_COORDS_NO_OFFSET(p, at.x, at.y, at.z, false, false, false);
@@ -1102,7 +1131,7 @@ void handle(long id, const std::vector<std::string>& a) {
         for (int r = 0; r < 4; ++r)
             s.camera.r[r] = {f(a, 11 + 3 * r), f(a, 12 + 3 * r), f(a, 13 + 3 * r), r == 3 ? 1.0f : 0.0f};
         g_armedSwing.row = n(a, 1);
-        g_host.ownEntry = false;
+        g_host.holdOff();
         reply(id, "ok", fmt("armed swing row=%d", g_armedSwing.row));
     } else if (c == "swing_enter_wallrun") {
         // ROW TMHEX FLAGS DIRHEX-or-- ANIM MINSPEED point3 normal3 pos3 vel3 FX FZ camera12, all in MSM2 space.
@@ -1143,7 +1172,7 @@ void handle(long id, const std::vector<std::string>& a) {
         for (int r = 0; r < 4; ++r)
             s.camera.r[r] = {f(a, 21 + 3 * r), f(a, 22 + 3 * r), f(a, 23 + 3 * r), r == 3 ? 1.0f : 0.0f};
         g_armedWallRun.row = n(a, 1);
-        g_host.ownEntry = false;
+        g_host.holdOff();
         reply(id, "ok", fmt("armed wallrun row=%d", g_armedWallRun.row));
     } else if (c == "padscript_camera") {
         // padscript_camera ROW YAW PITCH: for the next padscript, turn the gameplay camera to world yaw YAW and pitch

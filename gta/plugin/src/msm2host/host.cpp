@@ -42,16 +42,17 @@ constexpr int kMelee[] = {140, 141, 142, 143, 257, 263, 264};
 // (para5-20261001-181754: GTA does not set the pack again during that skydive).
 constexpr int kPackComponent = 8;
 
-// Height above the ground at which GTA ragdolls a long fall before impact (8 native falls of 20-400 m, sessions
-// voice1/voice2: 6.4-8.4 m at 18-34 m/s, least-squares fit, residuals within 0.6 m).
-float gtaImpactHeight(float fallSpeed) { return 4.86f + 0.093f * fallSpeed; }
-
-// GTA mode, mod enabled: while GTA's ped falls higher above the ground than GTA's own pre-impact ragdoll height its
-// ragdoll is held off, so a trigger press always finds an animated fall pose to blend the swing from. This removes
-// only GTA's early ragdoll of some 8-15 m drops (its fall task still screams); GTA's impact ragdoll and landing are
-// untouched. The hold ends kHoldLead seconds of fall before that height: GTA decides once, and a hold released on
-// the trigger frame itself cost the impact ragdoll (voice3 gta_drop_45m).
-constexpr float kHoldLead = 0.1f;
+// MSM2 mode's player (AGENTS.md "Phase 1"): Trevor's model player_two and the fists, WEAPON_UNARMED.
+constexpr Hash kTrevor = 0x9B810FA2, kUnarmed = 0xA2719263;
+// HUD_WEAPON_WHEEL (IS_HUD_COMPONENT_ACTIVE).
+constexpr int kHudWeaponWheel = 19;
+// GTA's controls the pad intents hand to GTA (control 0): INPUT_PHONE (D-pad up), INPUT_ENTER (Y).
+constexpr int kInputPhone = 27, kInputEnter = 23;
+// Seconds after a hand-back for a pad intent in which MSM2 mode is not entered again: GTA's phone and enter-vehicle
+// tasks start from the press the host passes on; when they do not, MSM2 mode comes back after it.
+constexpr float kIntentHold = 0.5f;
+// Y is GTA's enter-vehicle within this distance (m) of a vehicle's model box (GET_MODEL_DIMENSIONS).
+constexpr float kEnterReach = 3.0f;
 
 // Ticks the hand-back's held clip may take to start playing before that is an error.
 constexpr int kHeldStartFrames = 5;
@@ -103,7 +104,7 @@ void Host::init(const std::string& volumesPath, const std::string& ledgePathsPat
 }
 
 void Host::restart() {
-    if (active_) throw std::runtime_error("restart while traversal is active");
+    if (active_) exit("restart", false);
     trav_ = makePorted(tuningPath_, ledgePathsPath_, *swingAnim_);
     trav_->webs().assets(web_->look(), world_);
     swingAnim_->reset();
@@ -112,12 +113,12 @@ void Host::restart() {
     anim_.stop();
     cmdPrev_ = {};
     state_ = {};
-    rtPrev_ = 1;
     airTime_ = 0;
     cameraIdle_ = 0;
-    fallHold_ = false;
     airPrev_ = false;
-    groundPrev_ = false;
+    intent_ = Intent::None;
+    intentPrev_ = 0;
+    gtaHold_ = 0;
     last_ = {};
 }
 
@@ -143,7 +144,7 @@ void Host::recover() {
     Ped p = player();
     if (active_) {
         last_.out.vel = state_.vel;
-        exit("fatal");
+        exit("fatal", false);
     } else {
         // enter() freezes him, takes player control and turns ragdoll off before the traversal's enter
         ENTITY::FREEZE_ENTITY_POSITION(p, false);
@@ -157,28 +158,37 @@ void Host::recover() {
 void Host::waterEntry(const char* state) {
     if (active_) {
         last_.out.vel = state_.vel;
-        exit(state);
+        exit(state, false);
     }
     restart();
     water_ = true;
 }
 
+void Host::teleport(bool begin) {
+    if (begin && active_) exit("teleport", false);
+    teleporting_ = begin;
+}
+
+void Host::holdOff() {
+    ownEntry = false;
+    if (active_) exit("scripted", false);
+}
+
 void Host::forceEnter(const float* velGta, const JumpSeed* jump, const float* perch, const SwingSeed* swing,
-                      const WallRunSeed* wallRun) {
-    if (active_) throw std::runtime_error("traversal already active");
+                      const WallRunSeed* wallRun, bool ground) {
+    if (active_) exit("scripted", false);
     const Vector3 at = ENTITY::GET_ENTITY_COORDS(player(), true);
     world_.streamNow(at.x, at.y);
     if (!covered(player())) throw std::runtime_error("the ped is outside the map collision the host has (GtaWorld::covers)");
-    enter(velGta, jump, perch, swing, wallRun);
+    enter(velGta, jump, perch, swing, wallRun, ground);
 }
-
 GVec Host::perchPoint() const {
     return toGta(trav_->perchPoint(toMsm2(g(ENTITY::GET_ENTITY_COORDS(player(), true)))));
 }
 
 void Host::forceExit() {
     if (!active_) throw std::runtime_error("traversal not active");
-    exit("command");
+    exit("command", false);
 }
 
 Seed Host::seed(const float* velGta) const {
@@ -195,9 +205,10 @@ Seed Host::seed(const float* velGta) const {
 }
 
 void Host::enter(const float* velGta, const JumpSeed* jump, const float* perch, const SwingSeed* swing,
-                 const WallRunSeed* wallRun) {
+                 const WallRunSeed* wallRun, bool ground) {
     Ped p = player();
     Seed s = seed(velGta);
+    s.ground = ground;
     s.graph = seedGraph ? &*seedGraph : nullptr;
     s.swingTracker = seedSwingTracker ? &*seedSwingTracker : nullptr;
     if (jump) s.jump = jump->req, s.forward = jump->forward;
@@ -216,7 +227,6 @@ void Host::enter(const float* velGta, const JumpSeed* jump, const float* perch, 
         ENTITY::SET_ENTITY_COORDS_NO_OFFSET(p, at.x, at.y, at.z, false, false, false);
         ENTITY::SET_ENTITY_VELOCITY(p, v.x, v.y, v.z);
     }
-    fallHold_ = false;
     handBackRelease_ = false;  // the traversal's clips replace a held one still waiting to play
     setRagdoll(p, false);
     // The hosted ped is frozen (kinematic, collision kept): GTA's physics neither pushes him off the commanded position
@@ -258,18 +268,12 @@ void Host::enter(const float* velGta, const JumpSeed* jump, const float* perch, 
     ++enters_;
 }
 
-void Host::exit(const char* why) {
+void Host::exit(const char* why, bool settled) {
     Ped p = player();
     ENTITY::FREEZE_ENTITY_POSITION(p, false);
     PLAYER::SET_PLAYER_CONTROL(PLAYER::PLAYER_ID(), true, kHostedControlFlags);
     setRagdoll(p, true);
     voice_.exited(p);
-    const bool grounded = std::string(why) == "grounded";
-    // GTA's fall task runs through the hosted air time (IS_PED_FALLING at the hand-back) and plays its high-fall
-    // landing, lying down and getting up, once the land clip ends (demo30 4130-4250); the IMMEDIATELY variant ends
-    // it (land2-20261002-135753, upright 2.5 s). After a hosted landing GTA is not falling, and clearing would drop
-    // the held landing clip the same frame (airmelee1-20261005-183548 corners_turns 4929: not playing, Trevor upright).
-    if (grounded && PED::IS_PED_FALLING(p)) TASK::CLEAR_PED_TASKS_IMMEDIATELY(p);
     GVec v = toGta(last_.out.vel);
     ENTITY::SET_ENTITY_VELOCITY(p, v.x, v.y, v.z);
     // GTA's camera starts at the traversal camera's last pose and eases to its own (MSM2 has no hand-back), aimed
@@ -286,12 +290,10 @@ void Host::exit(const char* why) {
     cam_ = 0;
     cross_.reset();
     clips_.ped = p;
-    if (grounded && last_.out.anim.move != Move::Ground) {
-        anim_.land();
-    } else if (grounded) {
-        // A landing becomes GTA's walk, run or sprint at the carried velocity (GOAL "Mode switch"): GTA's motion state
-        // nearest the hero's horizontal speed (Trevor: walk 1.85, run 4.65, sprint 6.39 m/s, docs/log/gta-re.md), with
-        // the graph's last pose held over it and blended out from the next frame.
+    if (settled) {
+        // A settled Idle / Run becomes GTA's walk, run or sprint at the carried velocity: GTA's motion state nearest the
+        // hero's horizontal speed (Trevor: walk 1.85, run 4.65, sprint 6.39 m/s, docs/log/gta-re.md), with the graph's
+        // last pose held over it and blended out from the next frame.
         const float speed = std::hypot(v.x, v.y);
         if (speed >= 0.5f * kGtaWalk)
             PED::FORCE_PED_MOTION_STATE(p, speed >= 0.5f * (kGtaRun + kGtaSprint)   ? kMotionSprint
@@ -304,10 +306,7 @@ void Host::exit(const char* why) {
     } else {
         anim_.stop();
     }
-    // Charged Idle borrowed the ground input stream. Keep its held-button history on hand-back to GTA.
-    groundPrev_ = last_.out.anim.move == Move::Ground && (grounded || std::string(why) == "cancelled");
     active_ = false;
-    rtPrev_ = 1;
     ++exits_;
     lastExit_ = why;
 }
@@ -336,6 +335,71 @@ void Host::handedBackWebs(int p, float dt) {
     if (webs) webFrame(p, *webs, renderedCamera(), CAMERA::GET_FINAL_RENDERED_CAM_FOV(), dt, false);
 }
 
+Host::GtaPlayer Host::gtaPlayer(int p) const {
+    GtaPlayer r;
+    const Player id = PLAYER::PLAYER_ID();
+    r.trevor = ENTITY::GET_ENTITY_MODEL(p) == kTrevor;
+    r.dead = PED::IS_PED_DEAD_OR_DYING(p, true);
+    r.arrested = PLAYER::IS_PLAYER_BEING_ARRESTED(id, true);
+    r.freefall = PED::IS_PED_IN_PARACHUTE_FREE_FALL(p);
+    r.onFoot = PED::IS_PED_ON_FOOT(p) || r.freefall;
+    r.vehicle = PED::IS_PED_IN_ANY_VEHICLE(p, true) || PED::IS_PED_GETTING_INTO_A_VEHICLE(p);
+    r.armed = WEAPON::GET_SELECTED_PED_WEAPON(p) != kUnarmed;
+    r.phone = PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(p);
+    r.wheel = HUD::IS_HUD_COMPONENT_ACTIVE(kHudWeaponWheel);
+    r.switching = STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS();
+    r.cutscene = CUTSCENE::IS_CUTSCENE_ACTIVE() || !PLAYER::IS_PLAYER_PLAYING(id);
+    r.control = PLAYER::IS_PLAYER_CONTROL_ON(id);
+    r.ragdoll = PED::IS_PED_RAGDOLL(p) || PED::IS_PED_GETTING_UP(p);
+    r.water = ENTITY::IS_ENTITY_IN_WATER(p) || PED::IS_PED_SWIMMING(p);
+    return r;
+}
+
+// Y near a vehicle: the ped within kEnterReach of a nearby vehicle's model box, in the vehicle's frame.
+bool Host::vehicleNear(int p) const {
+    const Vector3 at = ENTITY::GET_ENTITY_COORDS(p, true);
+    for (int v : world_.vehicles()) {
+        Vector3 lo, hi;
+        MISC::GET_MODEL_DIMENSIONS(ENTITY::GET_ENTITY_MODEL(v), &lo, &hi);
+        const Vector3 l = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(v, at.x, at.y, at.z);
+        const float dx = std::fmax(0.0f, std::fmax(lo.x - l.x, l.x - hi.x));
+        const float dy = std::fmax(0.0f, std::fmax(lo.y - l.y, l.y - hi.y));
+        const float dz = std::fmax(0.0f, std::fmax(lo.z - l.z, l.z - hi.z));
+        if (dx * dx + dy * dy + dz * dz <= kEnterReach * kEnterReach) return true;
+    }
+    return false;
+}
+
+// GTA needs the ped now, whatever MSM2's state: death (GTA's ragdoll, Wasted, respawn), arrest, a vehicle, a switch
+// or cutscene, another character, the mod switched off, or the map collision the host has left behind.
+const char* Host::immediateTakeBack(const GtaPlayer& gta, bool inside) const {
+    if (!enabled) return "disabled";
+    if (gta.dead) return "dead";
+    if (gta.arrested) return "arrested";
+    if (gta.vehicle || !gta.onFoot) return "vehicle";
+    if (gta.switching) return "switch";
+    if (gta.cutscene) return "cutscene";
+    if (!gta.trevor) return "character";
+    if (!inside) return "uncovered";
+    return nullptr;
+}
+
+// GTA wants the ped for something that waits for MSM2's settled ground: a weapon in hand (a script gave one), the
+// phone (a call), or a pad intent the host took with GTA's control off: the weapon wheel (LB held), the character
+// wheel (D-pad down held), the phone (D-pad up), entering a vehicle (Y near one).
+const char* Host::settledTakeBack(const GtaPlayer& gta) const {
+    if (gta.armed) return "weapon";
+    if (gta.phone) return "phone";
+    switch (intent_) {
+        case Intent::WeaponWheel: return "weapon_wheel";
+        case Intent::CharacterWheel: return "character_wheel";
+        case Intent::Phone: return "phone";
+        case Intent::Enter: return "enter_vehicle";
+        case Intent::None: break;
+    }
+    return nullptr;
+}
+
 void Host::tick() {
     last_.cameraWritten = false;
     websDrawn_ = false;
@@ -347,7 +411,6 @@ void Host::tick() {
     const float dt = padScriptDt(frameCount, clock_.step(frameTime));
     const double inputDt = padScriptInputDt(frameCount, frameTime);
     if (easeCam_ && (easeLeft_ -= frameTime) <= 0) endEase();
-    bool dead = ENTITY::IS_ENTITY_DEAD(p, false);
     if (PED::GET_PED_PARACHUTE_STATE(p) == -1) {
         pack_[0] = PED::GET_PED_DRAWABLE_VARIATION(p, kPackComponent);
         pack_[1] = PED::GET_PED_TEXTURE_VARIATION(p, kPackComponent);
@@ -355,24 +418,19 @@ void Host::tick() {
     } else if (enabled && PED::GET_PED_DRAWABLE_VARIATION(p, kPackComponent) != pack_[0]) {
         PED::SET_PED_COMPONENT_VARIATION(p, kPackComponent, pack_[0], pack_[1], pack_[2]);
     }
-    bool freefall = PED::IS_PED_IN_PARACHUTE_FREE_FALL(p);
-    bool onFoot = (PED::IS_PED_ON_FOOT(p) || freefall) && !dead;
-    if (water_ && !ENTITY::IS_ENTITY_IN_WATER(p)) water_ = false;
-    // Outside the map collision the host has (GtaWorld::covers) the traversal has no world: there the ped and
-    // all his buttons are GTA's.
+    const GtaPlayer gta = gtaPlayer(p);
+    if (water_ && !gta.water) water_ = false;
+    if (fatalPause_ > 0) fatalPause_ -= frameTime;
+    if (gtaHold_ > 0) gtaHold_ -= frameTime;
+    // Outside the map collision the host has (GtaWorld::covers) the traversal has no world: there the ped is GTA's.
     streamMap(p);
     const bool inside = covered(p);
-    if (enabled && onFoot && inside) {
-        // LT is MSM2's aim (zip, point launch chord with RT), not GTA's free aim
-        PAD::DISABLE_CONTROL_ACTION(0, kInputAim, true);
-        PAD::DISABLE_CONTROL_ACTION(0, kInputAttack, true);
-        PAD::DISABLE_CONTROL_ACTION(0, kInputJump, true);
-        for (int a : kMelee) PAD::DISABLE_CONTROL_ACTION(0, a, true);
-    }
     Pad pad = readPad();
     cameraIdle_ = cameraIdleAfter(cameraIdle_, pad, frameTime);
     last_.pad = pad;
     last_.dt = dt;
+    const uint32_t pressed = pad.buttons & ~intentPrev_;
+    intentPrev_ = pad.buttons;
 
     // The held clip blends out once GTA plays it: TASK_PLAY_ANIM had not started on the hand-back row, so the
     // next tick's stop had nothing to blend from (airmelee4-20261005-193513 slingshot 730 -> 731: the pelvis moved
@@ -383,72 +441,53 @@ void Host::tick() {
     } else if (handBackRelease_ && ++handBackWait_ > kHeldStartFrames) {
         throw std::runtime_error("the hand-back's held clip did not start playing");
     }
+    if (active_) {
+        if (const char* why = immediateTakeBack(gta, inside)) {
+            last_.out.vel = state_.vel;
+            exit(why, false);
+            intent_ = Intent::None;
+            if (!inside) notice = "Left the map collision the mod has streamed: GTA has control until it catches up.";
+        }
+    }
     if (!active_) {
-        bool airborne = PED::IS_PED_FALLING(p) || ENTITY::IS_ENTITY_IN_AIR(p) || freefall;
+        const bool airborne = PED::IS_PED_FALLING(p) || ENTITY::IS_ENTITY_IN_AIR(p) || gta.freefall;
         airTime_ = airborne ? airTime_ + frameTime : 0;
-        float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p);
-        GVec vel = g(ENTITY::GET_ENTITY_VELOCITY(p));
-        float fallSpeed = std::fmax(0.0f, -vel.z);
-        bool hold = enabled && inside && airborne && height > gtaImpactHeight(fallSpeed) + fallSpeed * kHoldLead;
-        if (hold != fallHold_) PED::SET_PED_CAN_RAGDOLL(p, !hold);
-        fallHold_ = hold;
         if (enabled) {
-            GVec pos = g(ENTITY::GET_ENTITY_COORDS(p, true));
-            voice_.frame(p, {pos.z, vel.z, height, airborne, false, airPrev_ && !airborne, false, freefall});
+            const GVec pos = g(ENTITY::GET_ENTITY_COORDS(p, true)), vel = g(ENTITY::GET_ENTITY_VELOCITY(p));
+            voice_.frame(p, {pos.z, vel.z, ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p), airborne, false,
+                             airPrev_ && !airborne, false, gta.freefall});
         } else {
             voice_.idle(p);
         }
         airPrev_ = airborne;
-        // A character switch is GTA's: it places and moves the peds (sbslaunch5: fall momentum at its cap after the
-        // boot's switch), and the first ground frame after it starts over.
-        if (fatalPause_ > 0) fatalPause_ -= frameTime;
-        // In water GTA swims: MSM2's hero would be in HeroStateSwim, which the host does not run.
-        bool ready = enabled && onFoot && !PED::IS_PED_RAGDOLL(p) && !STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() &&
-                     fatalPause_ <= 0 && inside && !water_ && !PED::IS_PED_SWIMMING(p);
-        bool press = pad.rt > 0.12f && rtPrev_ <= 0.12f;
-        rtPrev_ = pad.rt;
-        // On the ground MSM2's ground states decide (A jumps; RT alone stays GTA's); in the air an RT press enters.
-        bool ground = ready && !airborne && ownEntry;
-        if (ground) {
-            Seed s = seed(nullptr);
-            world_.beginFrame(s.pos, 150.0f, p);
-            bool jump = false;
-            try {
-                GameMxcsr game;
-                jump = trav_->ground(!groundPrev_, dt, inputDt, pad, s, world_);
-            } catch (const WaterEntry& w) {
-                waterEntry(w.state);
-            }
-            if (jump) enter(nullptr);
-        } else if (ready && press && ownEntry) {
-            enter(nullptr);
-        }
-        groundPrev_ = ground && !active_;
+        // MSM2 mode (AGENTS.md "Phase 1"): Trevor on foot with fists, GTA giving the player control, nothing GTA is
+        // in the middle of (ragdoll or get-up, a wheel held open, the phone, a pad intent's hold), inside the map
+        // collision the host has and out of the water (the host does not run HeroStateSwim). On the ground he enters
+        // MSM2's Idle, in the air its Fall.
+        const bool ready = ownEntry && !teleporting_ && !immediateTakeBack(gta, inside) && !gta.armed && !gta.phone &&
+                           !gta.wheel && gta.control && !gta.ragdoll && !gta.water && !water_ && fatalPause_ <= 0 &&
+                           gtaHold_ <= 0 && !(pad.buttons & (Pad::LB | Pad::Down));
+        if (ready) enter(nullptr, nullptr, nullptr, nullptr, nullptr, !airborne);
         if (!active_) {
             handedBackWebs(p, dt);
             return;
         }
     }
-    if (dead || PED::IS_PED_IN_ANY_VEHICLE(p, true)) {
-        exit("not_on_foot");
-        handedBackWebs(p, dt);
-        return;
-    }
-    // The traversal carried him to the edge of the covered area: GTA takes the ped where he is, with his velocity
-    // (on the ground its on-foot task, in the air its fall).
-    if (!inside) {
-        exit("uncovered");
-        notice = "Left the swing area (downtown Los Santos): GTA has control until you are back inside.";
-        handedBackWebs(p, dt);
-        return;
-    }
+    // The pad intents GTA's control would have acted on (MSM2 mode keeps GTA's player control off): a held wheel
+    // button while it is held, a press until the ground settles; a press made off the ground is dropped when MSM2
+    // leaves its ground states.
+    if (pad.buttons & Pad::LB) intent_ = Intent::WeaponWheel;
+    else if (pad.buttons & Pad::Down) intent_ = Intent::CharacterWheel;
+    else if (intent_ == Intent::WeaponWheel || intent_ == Intent::CharacterWheel) intent_ = Intent::None;
+    if (pressed & Pad::Up) intent_ = Intent::Phone;
+    if ((pressed & Pad::Y) && vehicleNear(p)) intent_ = Intent::Enter;
+    if ((intent_ == Intent::Phone || intent_ == Intent::Enter) && last_.out.anim.move != Move::Ground) intent_ = Intent::None;
 
     PAD::DISABLE_ALL_CONTROL_ACTIONS(0);
     // GTA keeps shaking the pad for its own idea of the ped (falls, landings, impacts) while MSM2 moves him; MSM2's
     // rumble is not ported (STAND-IN), so the pad stays still during traversal.
     PAD::STOP_CONTROL_SHAKE(0);
     Observed obs = state_;
-    obs.hostGround = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p) - kPedOrigin;
     {
         GVec now = g(ENTITY::GET_ENTITY_COORDS(p, true)), want = toGta(obs.pos);
         last_.drift = {now.x - want.x, now.y - want.y, now.z - want.z};
@@ -472,9 +511,9 @@ void Host::tick() {
     {
         GVec pos = toGta(obs.pos), vel = toGta(o.vel);
         float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p);
-        // The fall ends on the ground at the hand-back or in a hosted ground (landing) state.
-        const bool landed = o.grounded || o.anim.move == Move::Ground;
-        voice_.frame(p, {pos.z, vel.z, height, o.freeFall && !o.grounded, o.line, landed, true, false});
+        // The fall ends in a hosted ground (landing) state.
+        const bool landed = o.anim.move == Move::Ground;
+        voice_.frame(p, {pos.z, vel.z, height, o.freeFall, o.line, landed, true, false});
         voice_.nearMiss(p, &pos.x, &vel.x, world_.vehicles(), cross_.touching());
     }
 
@@ -497,9 +536,16 @@ void Host::tick() {
     last_.cameraWritten = true;
 
     webFrame(p, *o.webs, o.camera, o.cameraFov, dt, o.wings);
-    airPrev_ = !o.grounded;
-    if (o.grounded) exit("grounded");
-    else if (o.cancelled) exit("cancelled");
+    airPrev_ = o.anim.move != Move::Ground;
+    // GTA's own wants that wait for MSM2's ground (a weapon, the phone, a car, the wheels) take the ped once Idle / Run
+    // has settled: GTA's locomotion continues the pose (exit's hand-back), and the press the host took goes on to GTA.
+    if (const char* why = settledTakeBack(gta); why && o.settled) {
+        exit(why, true);
+        if (intent_ == Intent::Phone) PAD::SET_CONTROL_VALUE_NEXT_FRAME(0, kInputPhone, 1.0f);
+        if (intent_ == Intent::Enter) PAD::SET_CONTROL_VALUE_NEXT_FRAME(0, kInputEnter, 1.0f);
+        if (intent_ == Intent::Phone || intent_ == Intent::Enter) gtaHold_ = kIntentHold;
+        intent_ = Intent::None;
+    }
 }
 
 void Host::endEase() {
@@ -509,7 +555,7 @@ void Host::endEase() {
 }
 
 void Host::shutdown() {
-    if (active_) exit("shutdown");
+    if (active_) exit("shutdown", false);
     endEase();
 }
 

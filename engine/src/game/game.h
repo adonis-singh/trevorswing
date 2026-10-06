@@ -50,7 +50,6 @@ struct GameSetup {
     float cameraIdle = 0;  // seconds since the player last turned the camera before the first frame
     bool actorLoad = false;
     std::string platformSettings;  // MSM2 platform answers (tse::Msm2Platform); empty: its default path  // run MSM2's own asset startup toward the loaded hero Actor (FileSystem 2a418d0 onward)
-    bool nativeGround = false;  // standalone Idle/Run; scripted oracle runs opt in explicitly
     bool render = false;   // load the renderer and the native hero's suit
     std::vector<const char*> instanceExtensions;  // the renderer's, for a window's presentation (tse::Renderer)
 };
@@ -75,10 +74,10 @@ public:
         const msm2host::SwingTrackerStart* swingTracker = nullptr;
         const msm2host::SwingCameraStart* swingCamera = nullptr;
     };
-    // Frame `frame` (from 0) on `pad`; the traversal steps `dt` with input dt `inputDt`, everything else 1/60 s. On the
-    // ground the traversal's jump check hands the ped over, in the air a fresh RT press, unless `enter` starts it now or
-    // `armed` says a scripted start is still to come (then the ped makes no ground jump of its own). Grounded or
-    // cancelled hands it back. Returns whether the traversal started on this frame.
+    // Frame `frame` (from 0) on `pad`; the traversal steps `dt` with input dt `inputDt`, everything else 1/60 s. MSM2
+    // mode starts now (Idle on the ground, else Fall) unless `enter` starts it in a scripted state or `armed` says a
+    // scripted start is still to come; once started it keeps the hero. Returns whether the traversal started on this
+    // frame.
     bool step(uint32_t frame, const msm2host::Pad& pad, float dt, double inputDt, const Enter* enter, bool armed);
     // Draw the native hero pose and selected suit from the active camera at 1280x720 (setup.render).
     void render(const std::string& png);

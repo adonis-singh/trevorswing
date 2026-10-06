@@ -153,7 +153,6 @@ void scenario(Kind kind, const char* tuning, const char* graph, const Perch& per
     }
     const Output out = traversal->step(1.0f / 30.0f, 1.0 / 30.0, pad, observed, street);
     observed = {out.pos, out.vel};
-    if (out.grounded || out.cancelled) fail(kind, i, "handed back to GTA");
     const Vec3 feet{out.pos.x, out.pos.y - kPedOrigin, out.pos.z};
     if (jumped < 0 && std::strcmp(out.state, "jump") == 0) jumped = i;
     if (pivoted < 0 && std::strcmp(out.state, "pivot_dismount") == 0) pivoted = i;

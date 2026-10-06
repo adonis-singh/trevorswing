@@ -125,12 +125,11 @@ void scenario(const char* name, float height, const std::vector<Plane>& extra, c
         holdTo = f;
       }
     }
-    if (out.cancelled) fail(name, f, "cancelled: " + sequence);
     if (kicked < 0 && last == "swing_kick") kicked = f;
     if (kicked >= 0 && contact < 0 && last == "swing_kick" && out.pos.y - kPedOrigin < 0.05f) contact = f;
     if (last == "swing_kick") lowest = std::fmin(lowest, out.pos.y - kPedOrigin);
-    grounded = out.grounded;
-    if (out.grounded || (kicked >= 0 && last == expect.back())) end = f;
+    grounded = out.settled;
+    if (out.settled || (kicked >= 0 && last == expect.back())) end = f;
   }
   if (!thrown.empty()) fail(name, end, "threw: " + thrown + ": " + sequence);
   if (kicked < 0) fail(name, end, "no swing kick: " + sequence);

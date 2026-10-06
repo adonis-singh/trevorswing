@@ -1,5 +1,5 @@
-// Interface between the GTA host adapter (host.cpp) and the traversal that drives the ped while the swing
-// trigger mode is active. Everything here is in MSM2 space (Y up, metres, seconds); host.cpp converts.
+// Interface between the GTA host adapter (host.cpp) and the traversal that drives the ped while MSM2 mode is active
+// (Trevor on foot with fists, AGENTS.md "Phase 1: MSM2 always on"). Everything here is in MSM2 space (Y up, metres, seconds); host.cpp converts.
 //
 // The ported MSM2 hero states (port/state, port/swing, port/attach, port/zip, port/launch, port/camera) are
 // wrapped behind Traversal (ported.h: swing; air.h: Jump, Fall, SwingJump; wings.h: glide).
@@ -96,7 +96,7 @@ struct Seed {
     const GraphStart* graph = nullptr;  // recorded predecessor, evaluated before the scripted state's OnEnter
     const SwingTrackerStart* swingTracker = nullptr;  // prior-frame numeric context, scripted Swing only
     const SwingCameraStart* swingCamera = nullptr;  // recorded pre-entry local camera history, scripted Swing only
-    bool ground = false;  // standalone entry through TransitionIdle, then MSM2's Idle/Run states
+    bool ground = false;  // entry on the ground: TransitionIdle, then MSM2's Idle/Run states
     // A fresh natural GTA hand-over: GTA's rendered FOV (vertical, degrees) with `camera` is the previous camera node
     // MSM2's activation blend 0x2987f60 eases from to the Follow camera's own lens. 0: none (recorded camera
     // histories stay internal).
@@ -106,9 +106,6 @@ struct Seed {
 // Per-frame observation of the ped after GTA's own collision resolved last frame's motion.
 struct Observed {
     Vec3 pos, vel;
-    // The host's own ground below the feet (m): GTA's GET_ENTITY_HEIGHT_ABOVE_GROUND less kPedOrigin. 0 where the
-    // traversal's world is the only ground (tse_game, the host tests).
-    float hostGround = 0;
 };
 
 // Traversal state as the animation driver needs it (docs/anim.md section 5).
@@ -158,8 +155,10 @@ struct Output {
     Mat4 cameraFollow;  // the follow camera after FollowCameraMover frame B, before the roll / pitch effects and the
                         // shakes: what MSM2 recordings give as its camera (mover_frame_b post 'cam')
     float cameraFov;    // the MSM2 camera system's FOV as GTA's vertical FOV in degrees (SET_CAM_FOV)
-    bool grounded;   // traversal reached a ground state: hand back to GTA locomotion
-    bool cancelled;  // player cancelled traversal (Back / View): hand back to GTA (falls under GTA's own control)
+    // The hero is in HeroStateIdle or HeroStateRun on the ground and the hero graph's layer 0 holds that class alone
+    // (MSM2's crossfade out of a landing or roll is over): a hand-back to GTA locomotion now carries the pose over
+    // without a snap (docs/log/claude-freeplay.md "kinematic hosted ped").
+    bool settled;
     bool line;       // the hero hangs on a web line (swing, launch pull); lineAnchor is its world end
     Vec3 lineAnchor;
     WebRopes* webs;    // the hero's web lines (the traversal's): the host runs their update and draws them
@@ -299,12 +298,10 @@ class Traversal {
 public:
     virtual ~Traversal() = default;
     virtual const char* name() const = 0;
-    // One frame of GTA's ped on the ground (`first`: the last frame was not one): MSM2's ground states' jump check.
-    // True when it requested a jump; enter() then starts it. dt: MSM2's game dt f64 0xc10e6e8; inputDt: its raw frame
-    // time f64 0xc10e700, the step of its input clock 0xc10e6f8 and the input histories' and hold timers' dt.
-    virtual bool ground(bool first, float dt, double inputDt, const Pad& pad, const Seed& seed, World& world) = 0;
-    // A jump ground() requested, else the seed's jump request, else a fall from the seed.
+    // The seed's entry: on the ground (Seed::ground), a jump request, a perch, a swing or wall run, else a fall.
     virtual void enter(const Seed& seed, World& world) = 0;
+    // dt: MSM2's game dt f64 0xc10e6e8; inputDt: its raw frame time f64 0xc10e700, the step of its input clock
+    // 0xc10e6f8 and the input histories' and hold timers' dt.
     virtual Output step(float dt, double inputDt, const Pad& pad, const Observed& obs, World& world) = 0;
     virtual PerchLock perchLock() = 0;
     // Where Seed::perch puts the ped standing at `pos` (MSM2 space, the ped origin kPedOrigin above the feet): on the

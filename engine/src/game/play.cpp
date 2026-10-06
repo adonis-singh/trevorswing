@@ -39,7 +39,6 @@ int main(int argc, char** argv) {
     setup.heading = std::stof(argv[7]);
     setup.cond.hour = 13, setup.cond.minute = 0, setup.cond.weather = "EXTRASUNNY";
     setup.render = true;
-    setup.nativeGround = true;
     long frames = -1;
     std::string tracePath;
     for (int i = 8; i + 1 < argc; i += 2) {

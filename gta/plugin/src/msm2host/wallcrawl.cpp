@@ -50,6 +50,18 @@ using msm2::Quat;
 
 namespace {
 
+namespace st = msm2::state;
+// The crawl's ground requests (msm2/wallcrawl.h, wallcrawl_tostand.h, wallcrawl_corner.h): TM +0x70
+// TransitionRun(1, 0, 0, 0, 0xccf0abb4, 0xbc424c14, 0x6c5e4010, 0.0, 0, 0, 0.0) and TM +0x68
+// TransitionIdle(0, 0, 0, 0, -1, 0, 1.0, 0, 0, 0, 0, 0.0, 0); Idle's check forces TransitionIdle (1, 0, 0, a, hash, ...).
+constexpr st::TransitionRunArgs kCrawlRun{1, false, false, false, 0xccf0abb4, 0xbc424c14, 0x6c5e4010, 0.0f, false, 0, 0.0f};
+constexpr st::TransitionIdleArgs kCrawlIdle{false, false, false, false, 0xffffffff, nullptr, 1.0f,
+                                            false, false, false, false, 0.0f, false};
+st::TransitionIdleArgs crawlIdleForced(bool animFlag, uint32_t anim) {
+    return {true, false, false, animFlag, anim, nullptr, 1.0f, false, false, false, false, 0.0f, false};
+}
+
+
 // ClassInfo RVAs of the drivers (Local) and the shared states.
 constexpr uint32_t kBaseLocal = 0xb259fe0, kEnterLocal = 0xb25a4e0, kIdleLocal = 0xb25ab00, kMoveLocal = 0xb25ad40,
                    kToFallLocal = 0xb25bfa0, kToJumpLocal = 0xb25c1a0, kToStandLocal = 0xb25c3a0,
@@ -1399,7 +1411,7 @@ struct MoveW final : wc::MoveWorld {
     bool ActorQuery(uint32_t) override { return false; }
     bool Tm1138880() override { unreachable("TM 0x1138880"); }
     void PostEvent(uint32_t) override {}
-    bool Tm68(bool, uint32_t) override { return m.hostExit(m.h->ground()); }
+    bool Tm68(bool a, uint32_t hash) override { return m.hostExit(m.h->idle(crawlIdleForced(a, hash))); }
     bool TmJump() override { return false; }
     bool Tm250() override { return false; }
     bool Tm260() override { return false; }
@@ -1478,7 +1490,7 @@ struct MoveW final : wc::MoveWorld {
     float AimYaw() override { return m.f->aim->yaw(); }
     float AimPitch() override { return m.f->aim->pitch(); }
     int32_t ActionBusy() override { return 0; }
-    bool Tm70() override { return m.hostExit(m.h->ground()); }
+    bool Tm70() override { return m.hostExit(m.h->run(kCrawlRun)); }
     bool Tm660() override { return false; }
 };
 
@@ -1572,8 +1584,8 @@ struct ToStandW final : ExitW<wc::ToStandWorld> {
     }
     float ClipLength() override { return m.clip->duration; }
     bool GraphHasAnim(uint32_t anim) override { return m.findAnim(anim) != nullptr; }
-    bool TmMove() override { return m.hostExit(m.h->ground()); }
-    bool TmIdle() override { return m.hostExit(m.h->ground()); }
+    bool TmMove() override { return m.hostExit(m.h->run(kCrawlRun)); }
+    bool TmIdle() override { return m.hostExit(m.h->idle(kCrawlIdle)); }
     void CameraExit() override {
         m.cam().clearMode(1);
         m.cam().pivotRelease();
@@ -2052,10 +2064,10 @@ struct CornerW final : wc::CornerWorld {
     float StickMag() override { return m.tm().f7d4; }
     float StickFull() override { return m.t->speed.slowMag; }
     void GraphRate(float r) override { m.graph.SetRate(r, 0); }
-    bool Tm2a8() override { return m.hostExit(m.h->ground()); }
-    bool TmC8() override { return m.hostExit(m.h->ground()); }
-    bool Tm70() override { return m.hostExit(m.h->ground()); }
-    bool Tm68() override { return m.hostExit(m.h->ground()); }
+    bool Tm2a8() override { return m.hostExit(m.h->groundJump()); }
+    bool TmC8() override { return m.hostExit(m.h->roll()); }
+    bool Tm70() override { return m.hostExit(m.h->run(kCrawlRun)); }
+    bool Tm68() override { return m.hostExit(m.h->idle(kCrawlIdle)); }
     bool Tm538() override { return wc::TransitionMove(m.transInput(), false, tr); }
     bool Tm530() override { return wc::TransitionIdle(m.transInput(), -1.0f, 0, nullptr, 0, false, false, tr); }
 };

@@ -2,10 +2,9 @@
 //   tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <GTA dir> --msm2 <MSM2 dir>
 //            --tuning <.tst> --anim-graph <data/anim/graph> [--frames-every N] [--frames-from ROW] [--cond 1300_EXTRASUNNY] [--audio <export dir>]
 //            [--enter-jump ROW HEX FX FZ] [--enter-perch ROW IDLE] [--initanim-rng STATES] [--camera RX RZ]
-//            [--camera-idle S] [--ground 1] [--actor-load 1] [--hero peter|miles] [--suit-choice FILE] [--answers <file>]
+//            [--camera-idle S] [--actor-load 1] [--hero peter|miles] [--suit-choice FILE] [--answers <file>]
 //            [--perks SPEC]  (the host's traversal perks, msm2host::PerkSet::parse: the play build runs save,WingsuitDrag)
 // --suit-choice uses SuitMenu's saved hero/suit/variant format without changing the live menu preference.
-// --ground 1 starts the standalone Idle/Run loop when grounded; tse_play uses it by default.
 // --actor-load 1 runs MSM2's own asset startup toward the loaded hero Actor and stops at its first unported call.
 // --gta is the player's GTA V Enhanced directory: its exe's data sections are mapped at boot (tse::mapGtaImage) for
 // the translated GTA systems, whose timers there (tse::timer) advance once per frame. --msm2 is the player's Marvel's
@@ -29,9 +28,9 @@
 // --initanim-rng is the plugin's initanim_rng: MSM2's RNG state at each swing InitAnim (GraphSwingAnim::initAnimRng).
 // --camera-idle: seconds since the player last turned the camera before row 0 (Seed::cameraIdle; default 0).
 // --camera points the follow camera stand-in along GTA's camera rotation (order 2) until the traversal's camera takes over. The player ped starts
-// at the GTA position (ped origin). As the GTA plugin's host does (gta/plugin/src/msm2host/host.cpp), on the ground
-// the ported traversal's ground jump check runs every frame and its jump hands the ped over (msm2host::makePorted,
-// tuning from gta/plugin/tools/tuning.py); in the air a fresh RT press does; grounded or cancelled hands it back. Writes <out_dir>/frames.csv and, every N
+// at the GTA position (ped origin). As the GTA plugin's host does (gta/plugin/src/msm2host/host.cpp), MSM2 mode
+// starts on the first frame no scripted entry waits for: the ported traversal (msm2host::makePorted, tuning from
+// gta/plugin/tools/tuning.py) in MSM2's Idle on the ground, else its Fall, and it keeps the hero. Writes <out_dir>/frames.csv and, every N
 // frames, <out_dir>/frames/NNNNN.png rendered from the active camera with the selected native hero/suit.
 // Native graph current/prior entity poses feed the renderer; native_pose.csv records that source.
 // --cond sets the clock and
@@ -118,7 +117,7 @@ int main(int argc, char** argv) {
               "--anim-graph <dir> [--frames-every N] [--frames-from ROW] [--cond HHMM_WEATHER] [--audio <export dir>] [--enter-jump ROW HEX FX FZ] [--enter-perch ROW IDLE] "
               "[--enter-swing ROW HEX P V FX FZ C0..C11] [--enter-wallrun ROW TMHEX FLAGS DIRHEX ANIM MINSPEED point3 normal3 pos3 vel3 FX FZ camera12] "
               "[--seed-graph CLASS TIME NV NT VARS TAGS] [--seed-swing-tracker HEX] [--seed-swing-camera HEX] [--seed-follow-turn YAW PITCH] "
-              "[--initanim-rng STATES] [--camera RX RZ] [--camera-idle S] [--ground 1] [--actor-load 1] [--hero peter|miles] [--suit-choice FILE] [--answers <file>]");
+              "[--initanim-rng STATES] [--camera RX RZ] [--camera-idle S] [--actor-load 1] [--hero peter|miles] [--suit-choice FILE] [--answers <file>]");
     GameSetup setup;
     setup.cache = argv[1], setup.iplActive = argv[2], setup.volumes = argv[3];
     setup.pos = {std::stof(argv[6]), std::stof(argv[7]), std::stof(argv[8])};
@@ -165,7 +164,6 @@ int main(int argc, char** argv) {
             i += 1;
         } else if (k == "--initanim-rng") setup.initAnimRng = v;
         else if (k == "--camera-idle") setup.cameraIdle = std::stof(v);
-        else if (k == "--ground") setup.nativeGround = std::stoi(v) != 0;
         else if (k == "--actor-load") setup.actorLoad = std::stoi(v) != 0;
         else if (k == "--platform-settings") setup.platformSettings = v;
         else if (k == "--seed-follow-turn") {

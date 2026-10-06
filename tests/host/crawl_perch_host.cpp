@@ -117,7 +117,6 @@ void scenario(const Expect& e, const char* tuning, const char* graph) {
       last = out.state;
       sequence += (sequence.empty() ? "" : " ") + last + "@" + std::to_string(f);
     }
-    if (out.cancelled) fail(e.name, f, "cancelled");
     if (crawl < 0 && last == "wall_crawl") crawl = f;
     if (perch < 0 && last == "wall_crawl" && anim.heroGraph().Current(0)->cls->hash() == kWallPerchIdle) perch = f;
     if (jump < 0 && last == "jump") jump = f, jumpZ = out.pos.z - kOrigin.z;
@@ -126,13 +125,13 @@ void scenario(const Expect& e, const char* tuning, const char* graph) {
       if (!(out.up.y > 0.999f && std::fabs(out.pos.y - kPedOrigin - kOrigin.y) < 0.2f))
         fail(e.name, f, "landing not upright on the floor: " + sequence);
     }
-    if (out.grounded && jump < 0) fail(e.name, f, "handed back before the perch jump: " + sequence);
-    if (out.grounded) back = f;
+    if (out.settled && jump < 0) fail(e.name, f, "settled before the perch jump: " + sequence);
+    if (out.settled) back = f;
   }
   answers::close();
   if (perch < 0 || press < 0) fail(e.name, -1, "no perch: " + sequence);
   if (jump < 0 || jump < press) fail(e.name, -1, "no jump after the press: " + sequence);
-  if (ground < 0 || back < 0) fail(e.name, -1, "no landing and hand-back: " + sequence);
+  if (ground < 0 || back < 0) fail(e.name, -1, "no landing that settles: " + sequence);
   int requests = 0;
   uint8_t type = 0;
   uint32_t anim2c = 0;
@@ -149,7 +148,7 @@ void scenario(const Expect& e, const char* tuning, const char* graph) {
     std::memcpy(&jg, r.data.data() + 0x64, 4);
   }
   std::printf("%s: %s; perch %d, press %d, jump %d (request type %#x anim %08x vy %.4f speed %.4f gravity %.4f jump "
-              "gravity %.4f, z %.2f), ground %d at z %.2f, hand-back %d\n",
+              "gravity %.4f, z %.2f), ground %d at z %.2f, settled %d\n",
               e.name, sequence.c_str(), perch, press, jump, type, anim2c, vy, hs, g, jg, jumpZ, ground, landZ, back);
   if (requests != 1 || type != 0x19 || anim2c != e.anim || vy != e.vy || hs != e.speed || g != e.gravity)
     fail(e.name, jump, "jump request");

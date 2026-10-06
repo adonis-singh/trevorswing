@@ -59,6 +59,8 @@
 #include "msm2/mover_history.h"
 #include "msm2/state.h"
 #include "msm2/state_fall_enter.h"
+#include "msm2/state_idle.h"
+#include "msm2/state_run_request.h"
 #include "msm2/wallcrawl.h"
 #include "msm2/wallcrawl_entry.h"
 #include "msm2/wallcrawl_grasp.h"
@@ -136,9 +138,14 @@ public:
     // TransitionToFall's swing jump: TM vf+0x3c0(&(-0, -1, -0), jd, 0xff, 0), jd = SwingJumpData 0xf3b840 with
     // +0 0xaa782917 and +0x18 / +0x1c = gravity.
     virtual bool swingJump(float gravity) = 0;
-    // Move's TM +0x68 and Idle's TM +0x70 when the hero stands upright on the floor: the ground idle / move
-    // states (HeroStateIdle, HeroStateMove).
-    virtual bool ground() = 0;
+    // The ground states when the hero stands upright on the floor: TM +0x68 TransitionIdle 0x1103080 and TM +0x70
+    // TransitionRun 0x1103340 with the crawl's arguments (Idle's and Move's checks, ToStand's end, the corner's end),
+    // TM +0x2a8 TransitionGroundJump 0x110f620(3, 0x22, no direction, no data, 0.2) and TM +0xc8 TransitionRoll
+    // 0x11048d0(0.2, 0, 0) (the corner's end). true when the host took it.
+    virtual bool idle(const msm2::state::TransitionIdleArgs& a) = 0;
+    virtual bool run(const msm2::state::TransitionRunArgs& a) = 0;
+    virtual bool groundJump() = 0;
+    virtual bool roll() = 0;
     // Idle's and Move's TM +0x3e0 TransitionWebZip 0x111b670(flags, 0, 0): true when the host took the point launch.
     virtual bool webZip(uint32_t flags) = 0;
     // The wall run side (HostWallRun) of crawl to wall run.

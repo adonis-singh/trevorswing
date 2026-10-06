@@ -1,19 +1,19 @@
-// GTA host adapter for the MSM2 traversal (GOAL.md "Mode switch").
+// GTA host adapter for the MSM2 traversal (AGENTS.md "Phase 1: MSM2 always on, on foot with fists").
 //
-// GTA mode: the ped is GTA's. On foot, not aiming, not ragdolled, a fresh RT (INPUT_ATTACK) press enters traversal
-// mode. The traversal starts in MSM2's HeroStateJump (ped on the ground) or HeroStateFall (airborne); the ported
-// airborne CheckTransitions then starts the swing through TransitionSwing (air.h), as in MSM2.
-// Traversal mode: the Traversal is seeded with the ped's position, velocity, facing and the gameplay camera;
-// each frame it gets GTA's frame time and the pad, and returns a position and velocity (set on the ped, which has no
-// GTA collision while hosted: the traversal meets GTA's world through the host's answers), facing and camera
-// (scripted camera).
-// GTA's player controls are disabled and ragdoll is off. When the traversal reports grounded or cancelled,
-// control returns to GTA with the traversal's velocity and the gameplay camera turned to the traversal
-// camera's heading.
-// Controls in traversal mode (user, 2026-10-05): the pad is MSM2's (A jump, B dodge / roll, X melee, Y, LB, RB, LT
-// aim, RT swing, sticks), read by the ported HeroButtonCache (HostTmInput); Back / View cancels the traversal (hands back
-// to GTA). B in the air reaches TransitionJump's dodge, which throws while the dodge states are not hosted
-// (docs/log/claude-dodgeaim.md).
+// MSM2 mode: Trevor on foot with fists is always MSM2's hero. The host enters MSM2's Idle on the ground (or its Fall in
+// the air) whenever GTA lets the player move him: Trevor, on foot, unarmed, player control on, no phone, no wheel, no
+// ragdoll, no switch or cutscene, out of the water, inside the map collision the host has streamed. The traversal is
+// seeded with the ped's position, velocity, facing and the rendered camera; each frame it gets GTA's frame time and the
+// pad, and returns a position and velocity (set on the frozen ped: the traversal meets GTA's world through the host's
+// answers), facing and camera (a scripted camera).
+// While hosted, GTA's player control is off (so story scripts leave the frozen ped alone) and ragdoll is off. GTA takes
+// the ped back at once on death (its ragdoll, Wasted and respawn), arrest, a vehicle, a switch or cutscene; and once
+// MSM2's Idle / Run has settled (Output::settled) for a weapon in hand, the phone, or the pad intents GTA's control
+// would have taken: LB (weapon wheel), D-pad down (character wheel), D-pad up (phone, passed on to GTA) and Y near a
+// vehicle (enter, passed on to GTA). The hand-back carries the traversal's velocity, its last pose blended out over
+// GTA's locomotion, and GTA's camera eased from the traversal camera's.
+// Controls in MSM2 mode: the pad is MSM2's (A jump, B dodge / roll, X melee, Y, RB, LT aim, RT swing, sticks), read by
+// the ported HeroButtonCache (HostTmInput).
 #pragma once
 #include <memory>
 #include <optional>
@@ -70,20 +70,24 @@ public:
               const std::string& msm2Dir);
     void tick();
     void shutdown();
-    // Enter traversal mode now (scripted start, as MSM2's 0x113f010), optionally seeding this velocity (GTA space),
-    // in HeroStateJump with `jump` (Seed::jump, facing its forward) when given, perched (Seed::perch) with `perch`
-    // (Seed::perchCameraIdle),
-    // in HeroStateSwing with `swing` (the ped moved to its position), else in Fall.
+    // Enter MSM2 mode now (scripted start, as MSM2's 0x113f010; an active traversal ends first), optionally seeding
+    // this velocity (GTA space), in HeroStateJump with `jump` (Seed::jump, facing its forward) when given, perched
+    // (Seed::perch) with `perch` (Seed::perchCameraIdle), in HeroStateSwing with `swing` (the ped moved to its
+    // position), in Idle with `ground`, else in Fall.
     void forceEnter(const float* velGta, const JumpSeed* jump = nullptr, const float* perch = nullptr,
-                    const SwingSeed* swing = nullptr, const WallRunSeed* wallRun = nullptr);
-    // End traversal mode now and hand the ped back to GTA with the traversal's last velocity.
+                    const SwingSeed* swing = nullptr, const WallRunSeed* wallRun = nullptr, bool ground = false);
+    // End MSM2 mode now and hand the ped back to GTA with the traversal's last velocity.
     void forceExit();
-    // The ped was moved by a teleport: the next ground() frame starts over (Traversal reset), so the jump is not
-    // mover motion (else the mover speed is distance/dt, ~1e5 m/s, and the tracker's held fall momentum maxes out).
-    void teleported() { groundPrev_ = false; }
+    // A teleport moves the ped (main.cpp tp): MSM2 mode ends at its begin (the traversal's own position would put him
+    // back) and is not entered until its end, when the next entry starts the traversal over at the new place.
+    void teleport(bool begin);
+    // A scripted entry is armed (swing_enter_*): MSM2 mode ends now and the host's own entries stay off (ownEntry)
+    // until the padscript's entry row.
+    void holdOff();
     // Back to the host init() left, keeping what was armed for the next padscript (initAnimRng,
-    // ownEntry, seedGraph): the traversal is rebuilt, since its tracker, perch, launch and camera state live across entries
-    // (sbs-20261003-003232: the tracker kept charge_jump's position into rt140, which took another swing point).
+    // ownEntry, seedGraph): MSM2 mode ends and the traversal is rebuilt, since its tracker, perch, launch and camera
+    // state live across entries (sbs-20261003-003232: the tracker kept charge_jump's position into rt140, which took
+    // another swing point).
     void restart();
 
     // Live play (main.cpp g_play): after an exception left tick(), hands the ped back to GTA if the traversal was
@@ -94,13 +98,13 @@ public:
     std::string notice;
 
     bool enabled = true;
-    // The host's own entries: MSM2's ground jump check on foot (Traversal::ground) and an RT press in the air; off
-    // while a scripted entry waits for its frame (Peter's RT press before his recorded attach).
+    // The host's own entries into MSM2 mode; off while a scripted entry waits for its frame (holdOff).
     bool ownEntry = true;
     std::optional<SwingTrackerStart> seedSwingTracker;  // next scripted Swing, retained across padscript restart
     std::optional<GraphStart> seedGraph;  // next scripted entry's predecessor; retained across padscript restart
     void initAnimRng(const std::string& states) { swingAnim_->initAnimRng(states); }  // GraphSwingAnim::initAnimRng
     bool active() const { return active_; }
+    const std::string& lastExit() const { return lastExit_; }
     const Frame& last() const { return last_; }
     std::string status() const;
     PerchLock perchLock() const { return trav_->perchLock(); }
@@ -115,10 +119,36 @@ public:
     bool websDrawn() const { return websDrawn_; }  // the drawer ran this tick (webs().lines() are this frame's)
 
 private:
+    // GTA's side of the mode switch this frame.
+    struct GtaPlayer {
+        bool trevor = false;     // GET_ENTITY_MODEL == player_two
+        bool dead = false;       // IS_PED_DEAD_OR_DYING
+        bool arrested = false;   // IS_PLAYER_BEING_ARRESTED
+        bool freefall = false;   // IS_PED_IN_PARACHUTE_FREE_FALL
+        bool onFoot = false;     // IS_PED_ON_FOOT or freefall
+        bool vehicle = false;    // IS_PED_IN_ANY_VEHICLE (getting in counts) or IS_PED_GETTING_INTO_A_VEHICLE
+        bool armed = false;      // GET_SELECTED_PED_WEAPON is not WEAPON_UNARMED
+        bool phone = false;      // IS_PED_RUNNING_MOBILE_PHONE_TASK
+        bool wheel = false;      // the weapon wheel shown (IS_HUD_COMPONENT_ACTIVE HUD_WEAPON_WHEEL)
+        bool switching = false;  // IS_PLAYER_SWITCH_IN_PROGRESS
+        bool cutscene = false;   // IS_CUTSCENE_ACTIVE or not IS_PLAYER_PLAYING
+        bool control = false;    // IS_PLAYER_CONTROL_ON (GTA's scripts give the player control)
+        bool ragdoll = false;    // IS_PED_RAGDOLL or IS_PED_GETTING_UP
+        bool water = false;      // IS_ENTITY_IN_WATER or IS_PED_SWIMMING
+    };
+    // A pad press GTA's control would have taken while MSM2 mode keeps it off.
+    enum class Intent { None, WeaponWheel, CharacterWheel, Phone, Enter };
+    GtaPlayer gtaPlayer(int ped) const;
+    bool vehicleNear(int ped) const;  // a vehicle model box within kEnterReach (host.cpp)
+    // Why GTA takes the ped now, or null.
+    const char* immediateTakeBack(const GtaPlayer& gta, bool inside) const;
+    // Why GTA takes the ped once MSM2's Idle / Run settles, or null.
+    const char* settledTakeBack(const GtaPlayer& gta) const;
     Seed seed(const float* velGta) const;
     void enter(const float* velGta, const JumpSeed* jump = nullptr, const float* perch = nullptr,
-               const SwingSeed* swing = nullptr, const WallRunSeed* wallRun = nullptr);
-    void exit(const char* why);
+               const SwingSeed* swing = nullptr, const WallRunSeed* wallRun = nullptr, bool ground = false);
+    // settled: from a settled Idle / Run (exit holds the graph's pose over GTA's locomotion), else the clip stops.
+    void exit(const char* why, bool settled);
     // TransitionSwim's request (WaterEntry): GTA takes the ped (its swimming), a fresh traversal replaces the one whose
     // state machine stopped inside the request, and GTA keeps the ped until he is out of the water.
     void waterEntry(const char* state);
@@ -152,13 +182,14 @@ private:
     bool websDrawn_ = false;
     bool handBackRelease_ = false;  // the hand-back's held pose blends out once it plays
     int handBackWait_ = 0;  // ticks it has waited to play
-    float rtPrev_ = 1;  // RT last frame: entry needs a fresh press
     float fatalPause_ = 0;  // seconds left of recover()'s pause
     float airTime_ = 0;  // seconds GTA's ped has been falling (GTA mode)
     float cameraIdle_ = 0;  // Seed::cameraIdle
-    bool fallHold_ = false;  // GTA mode: ragdoll held off during GTA's fall (host.cpp gtaImpactHeight)
     bool airPrev_ = false;  // airborne last frame (GTA's fall or the traversal)
-    bool groundPrev_ = false;  // GTA mode: last frame was a Traversal::ground frame
+    bool teleporting_ = false;  // between teleport(true) and teleport(false)
+    Intent intent_ = Intent::None;
+    uint32_t intentPrev_ = 0;  // the pad's buttons last frame (presses)
+    float gtaHold_ = 0;  // seconds left of kIntentHold
     // MSM2's hero is in its water states (HeroStateSwim, HeroStateWaterSkidLocal), which the host does not run: GTA has
     // the ped until IS_ENTITY_IN_WATER is false.
     bool water_ = false;

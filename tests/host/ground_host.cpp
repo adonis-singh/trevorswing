@@ -234,7 +234,6 @@ void traversalScenario(const char* tuning, const char* graph, bool jump) {
     if (jump && f == 70) pad.buttons = Pad::A;
     out = traversal->step(1.0f / 30.0f, 1.0 / 30.0, pad, observed, floor);
     observed = {out.pos, out.vel};
-    if (out.grounded || out.cancelled) fail(Kind::Go, f, "Traversal handed back during the ground/jump scenario");
     if (std::strcmp(out.state, "run") == 0 && ran < 0) ran = f;
     if (ran >= 0 && std::strcmp(out.state, "idle") == 0 && stopped < 0) stopped = f;
     if (std::strcmp(out.state, "jump") == 0 && jumped < 0) {
@@ -283,7 +282,6 @@ void chargeScenario(const char* tuning, const char* graph) {
     out = traversal->step(1.0f / 30.0f, 1.0 / 30.0, pad, observed, floor);
     observed = {out.pos, out.vel};
     maxHeight = std::fmax(maxHeight, out.pos.y - kPedOrigin);
-    if (out.grounded || out.cancelled) fail(Kind::Stand, f, "charged jump handed back to GTA");
     if (!(out.up.y > 0.999f)) fail(Kind::Stand, f, "charged jump tilts the actor capsule");
     const auto* clip = anim.heroGraph().Current(0);
     if (!clip) fail(Kind::Stand, f, "charged jump has no native graph class");
@@ -307,43 +305,31 @@ void chargeScenario(const char* tuning, const char* graph) {
               charged, crouchFrames, jumped, maxHeight, landed, settled);
 }
 
-// Phase 1 follows Host::tick: observe GTA ground, then enter/step only when ground() requests ownership.
-void gtaChargeScenario(const char* tuning, const char* graph, int mode, bool externalCamera = false) {
-  const bool cancel = mode == 1, unwind = mode == 2;
+// MSM2 mode's entry from GTA's ground (Host::tick: Trevor on foot with fists enters Idle), with and without GTA's
+// rendered camera as the previous camera node, then the standing charge, its release and the landing back in Idle.
+void gtaEntryChargeScenario(const char* tuning, const char* graph, bool externalCamera) {
   Floor floor;
   GraphSwingAnim anim(graph, std::string(std::getenv("HOME")) + "/Games/MSM2", "peter");
   auto traversal = makePorted(tuning, anim);
   Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
+  seed.ground = true;
   if (externalCamera) {
     seed.externalFov = 50.0f;  // GTA's gameplay camera FOV (vertical) in that session
     // charge_cancel-20261003-204310 initial GTA view, translated so the actor's feet are at this floor origin.
     seed.camera = cameraFromGta({1.9078f, 4.1044f, 1.7970f}, {-1.151f, -1.013f, 148.491f});
     seed.forward = toMsm2(forwardOfHeading(150.0f));
   }
+  traversal->enter(seed, floor);
   Observed observed{seed.pos, seed.vel};
-  bool active = false, first = true;
-  int charged = -1, jumped = -1, returned = -1, crouch = 0, entries = 0;
+  int charged = -1, jumped = -1, settled = -1, crouch = 0;
   float maxHeight = 0, entryViewStep = 0, entryFollowStep = 0, entryFovStep = 0;
-  for (int f = 0; f < (unwind ? 160 : 420); ++f) {
+  Output out{};
+  for (int f = 0; f < 420; ++f) {
     Pad pad;
-    pad.rt = f >= 30 && f < (unwind ? 80 : cancel ? 81 : 184) ? 1.0f : 0.0f;
-    if (f >= 40 && f < (cancel ? 81 : 180)) pad.buttons = Pad::A;
-    if (cancel && f == 80) pad.buttons |= Pad::Back; // Cancel while held, without a simultaneous jump release.
-    if (!active) {
-      seed.pos = observed.pos;
-      seed.vel = observed.vel;
-      if (traversal->ground(first, 1.0f / 30.0f, 1.0 / 30.0, pad, seed, floor)) {
-        if (f < 40 || returned >= 0) fail(Kind::Stand, f, "GTA ground unexpectedly taken over");
-        anim.reset(); // Host::enter resets graph instances, while retaining the ground request/tracker.
-        traversal->enter(seed, floor);
-        active = true;
-        ++entries;
-      }
-      first = false;
-    }
-    if (!active) continue;
-    const Output out = traversal->step(1.0f / 30.0f, 1.0 / 30.0, pad, observed, floor);
-    if (externalCamera && entries == 1 && charged < 0) {
+    pad.rt = f >= 30 && f < 184 ? 1.0f : 0.0f;
+    if (f >= 40 && f < 180) pad.buttons = Pad::A;
+    out = traversal->step(1.0f / 30.0f, 1.0 / 30.0, pad, observed, floor);
+    if (externalCamera && f == 0) {
       auto step = [&](const Mat4& m) {
         const Vec3 d{m.r[3].x - seed.camera.r[3].x, m.r[3].y - seed.camera.r[3].y,
                      m.r[3].z - seed.camera.r[3].z};
@@ -369,26 +355,18 @@ void gtaChargeScenario(const char* tuning, const char* graph, int mode, bool ext
       if (std::fabs(out.pos.y - kPedOrigin) >= 0.01f) fail(Kind::Stand, f, "GTA charge left floor");
     }
     if (std::strcmp(out.state, "jump") == 0 && jumped < 0) jumped = f;
-    if (out.grounded || out.cancelled) {
-      if (out.cancelled != cancel) fail(Kind::Stand, f, "wrong GTA handback reason");
-      returned = f;
-      active = false;
-      first = out.anim.move != Move::Ground; // Host::exit retains borrowed ground input history.
-      observed.vel = {}; // Subsequent stationary GTA observations, not traversal motion.
-    }
+    if (jumped >= 0 && settled < 0 && out.settled) settled = f;
   }
-  if (charged != 42 || entries != 1 || active) fail(Kind::Stand, charged, "GTA charge entry timing/ownership");
-  if (unwind ? (returned <= 80 || returned >= 160 || jumped >= 0 || maxHeight >= 0.01f) :
-      cancel ? (returned != 80 || jumped >= 0) : (jumped != 180 || returned <= jumped || !crouch || maxHeight < 20))
-    fail(Kind::Stand, returned, "GTA charge release/cancel/landing sequence");
-  std::printf("gta_charge: mode%d external%d entry%d loop%d jump%d handback%d height%.2f entry_view%.9f/follow%.9f fov%.6f\n",
-              mode, externalCamera, charged, crouch, jumped, returned, maxHeight, entryViewStep, entryFollowStep,
-              entryFovStep);
+  if (charged < 40 || charged >= 60 || !crouch) fail(Kind::Stand, charged, "GTA charge entry timing");
+  if (jumped < 180 || jumped > 184 || settled <= jumped || maxHeight < 20 || std::strcmp(out.state, "idle"))
+    fail(Kind::Stand, settled, "GTA charge release/landing sequence");
+  std::printf("gta_entry_charge: external%d charge%d loop%d jump%d settled%d height%.2f entry_view%.9f/follow%.9f fov%.6f\n",
+              externalCamera, charged, crouch, jumped, settled, maxHeight, entryViewStep, entryFollowStep, entryFovStep);
 }
 
-// Phase 1 traversal fall onto GTA ground (Host::tick after an RT press in the air): the ported Fall's landing choice
-// enters its hosted landing state, which plays its graph class (baked for the GTA ped) and hands back to GTA locomotion
-// when it exits into Idle or Run, with the state's velocity. Stick forward: JumpLand; released: JumpLandIdle.
+// Phase 1 traversal fall onto GTA ground (MSM2 mode entered in the air): the ported Fall's landing choice enters its
+// hosted landing state, which plays its graph class (baked for the GTA ped) and settles (Output::settled) when it exits
+// into Idle or Run, with the state's velocity. Stick forward: JumpLand; released: JumpLandIdle.
 // The landing's state change releases the Fall's camera target (HTM 0x11396f0 -> HeroCameraManager vf34), so the
 // follow camera keeps its distance to the hero (before: it stayed on the Fall's last target point while the hero ran
 // on); the GTA ped plays the baked variant of the clip the instance's groups resolved (its kSpeed entry, not the
@@ -424,9 +402,9 @@ void gtaFallLandingScenario(const char* tuning, const char* graph, bool stick) {
       landCam = camPos(out);
       landPos = out.pos;
     }
-    if (landed < 0 && (out.grounded || out.cancelled)) fail(Kind::Go, f, "handed back before a landing state");
+    if (landed < 0 && out.settled) fail(Kind::Go, f, "settled before a landing state");
     if (landed >= 0) {
-      if (out.anim.move != Move::Ground) fail(Kind::Go, f, "landing left the ground states before the hand-back");
+      if (out.anim.move != Move::Ground) fail(Kind::Go, f, "landing left the ground states before settling");
       if (!(out.up.y > 0.999f && std::fabs(out.pos.y - kPedOrigin) < 0.01f)) fail(Kind::Go, f, "landing off the floor");
       landMove = std::hypot(out.pos.x - landPos.x, out.pos.z - landPos.z);
       camMove = std::hypot(camPos(out).x - landCam.x, camPos(out).z - landCam.z);
@@ -435,16 +413,15 @@ void gtaFallLandingScenario(const char* tuning, const char* graph, bool stick) {
       if (f > landed && slip > 1e-3f) fail(Kind::Go, f, "landing displacement is not the state's motion");
     }
     prevPos = out.pos;
-    if (out.cancelled) fail(Kind::Go, f, "landing cancelled");
-    if (out.grounded) back = f, backState = out.state;
+    if (out.settled) back = f, backState = out.state;
   }
-  if (landed < 0 || back < 0) fail(Kind::Go, back, "fall did not land and hand back within 10 s");
+  if (landed < 0 || back < 0) fail(Kind::Go, back, "fall did not land and settle within 10 s");
   const float speed = std::hypot(out.vel.x, out.vel.z);
   if (stick ? backState != "run" || !(speed > 1.0f) : backState != "idle" || speed > 0.5f)
-    fail(Kind::Go, back, "hand-back state or carried velocity");
+    fail(Kind::Go, back, "settled state or carried velocity");
   if (!landVariant) fail(Kind::Go, landed, "landing class played without its resolved clip variant");
   if (camMove < 0.5f * landMove) fail(Kind::Go, back, "follow camera left behind during the landing state");
-  std::printf("gta_fall_landing: stick%d %s at %d class %08x clip %s, hand-back %d in %s at %.2f m/s, moved %.2f m, "
+  std::printf("gta_fall_landing: stick%d %s at %d class %08x clip %s, settled %d in %s at %.2f m/s, moved %.2f m, "
               "camera moved %.2f m\n", stick, landing, landed, landClass, landClip.c_str(), back,
               backState.c_str(), speed, landMove, camMove);
 }
@@ -616,12 +593,8 @@ int main(int argc, char** argv) {
     traversalScenario(argv[5], argv[3], false);
     traversalScenario(argv[5], argv[3], true);
     chargeScenario(argv[5], argv[3]);
-    gtaChargeScenario(argv[5], argv[3], 0);
-    gtaChargeScenario(argv[5], argv[3], 1);
-    gtaChargeScenario(argv[5], argv[3], 2);
-    gtaChargeScenario(argv[5], argv[3], 0, true);
-    gtaChargeScenario(argv[5], argv[3], 1, true);
-    gtaChargeScenario(argv[5], argv[3], 2, true);
+    gtaEntryChargeScenario(argv[5], argv[3], false);
+    gtaEntryChargeScenario(argv[5], argv[3], true);
     gtaFallLandingScenario(argv[5], argv[3], true);
     gtaFallLandingScenario(argv[5], argv[3], false);
   }

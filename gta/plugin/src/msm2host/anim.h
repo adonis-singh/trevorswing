@@ -45,12 +45,7 @@ public:
     // In the states on the graph, plays swing.layer(); other states keep GTA-side one-shots and never read the graph
     // clips.
     void update(const AnimState& a, const GraphSwingAnim& swing);
-    // STAND-IN for the landing of the wall crawl's ground exit (HostWallCrawl's ground(), not a hosted ground state
-    // yet; every other ground exit enters the ground state MSM2 requests and hands back from its Idle / Run):
-    // land_tocrouch cut in (the hand-back cleared GTA's tasks, so GTA's idle pose is all there is to blend from; the
-    // clip starts at the impact), then GTA locomotion takes over when it ends.
-    void land();
-    // A grounded hand-back from a hosted ground state: the heaviest clip of the graph blend from its phase as a single
+    // A hand-back from a settled Idle / Run (Output::settled): the heaviest clip of the graph blend from its phase as a single
     // clip, cut in over the cleared tasks and running on at its instance's rate (MSM2's outgoing instance keeps its
     // clock through a crossfade); release() on the next frame blends it out over GTA's locomotion in the
     // seconds the graph blends the class the ground state requested last (the Run / Idle class, 0x28cff60's rule) in.

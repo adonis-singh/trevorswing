@@ -4,8 +4,7 @@
 //
 // Mapping (GTA control action ids from the game's control list):
 //   sticks   left = INPUT_MOVE_LR/UD (30/31), right = INPUT_LOOK_LR/UD (1/2); GTA's UD is +down, negated here
-//   RT       INPUT_ATTACK (24): the swing trigger. On foot and not aiming, the host disables 24 and the melee
-//            attacks so GTA does not punch or hip-fire with it; while aiming (INPUT_AIM held) RT stays GTA's.
+//   RT       INPUT_ATTACK (24): the swing trigger (MSM2 mode disables all of GTA's player controls)
 //   LT       INPUT_AIM (25)
 //   buttons  frontend actions, which are bound to the physical pad buttons: A 201, B 202, X 203, Y 204,
 //            LB 205, RB 206, LS 209, RS 210, dpad 172-175, Start 199, Back 217 (keyboard: GTA's frontend keys)

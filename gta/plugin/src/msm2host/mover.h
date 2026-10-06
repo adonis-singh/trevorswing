@@ -129,8 +129,6 @@ public:
     Mat4 actor{};
 
     HostBody body;
-    // GTA's ground frames seat the body at the ped; hosted states submit motion and run body collision.
-    bool posed = false;
     // HeroMoverManager's crawl mode (0x10bb120): body MoveProcessorBodyWallCrawl, ground MoveProcessorGroundWallCrawl
     // (the standard ground probes plus the surface probes, whose mean normal is +0x600, toward which vf24 turns refUp
     // with the crawl activation's +0x624 = 1).
@@ -158,7 +156,7 @@ public:
     // +0x150 set) keeps it; for the others the motion holds all of the move, so the queued position +0x11c (MSM2's
     // mover position plus the states' moves and vf22's gravity) is the actor position; vf27 then carries it by the
     // surface it rides (ground offset and lift).
-    void step(float dt);  // queue(), collide() (seat() at the actor while posed), job()
+    void step(float dt);  // queue(), collide(), job()
     void queue(float dt);
     void collide();
     void job();

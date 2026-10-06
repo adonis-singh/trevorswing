@@ -6,7 +6,7 @@
 // aim type has been 0 for over 1 s. Frames at 30 Hz.
 //   aim_slingshot: a fall from 40 m with the stick released (gta_fall_landing's): JumpLandIdle; LT from the landing's
 //                  next frame; A with LT 10 frames into AimModeIdle: HeroStateSlingshotPlant.
-//   aim_release:   the same with LT let go 10 frames into AimModeIdle: AimModeIdle -> Idle after 1 s, the hand-back.
+//   aim_release:   the same with LT let go 10 frames into AimModeIdle: AimModeIdle -> Idle after 1 s, settled.
 //   melee_air:     a fall from 40 m with X held from frame 5: the air melee windup (HeroStateMeleeAir, class Combo_Air_1
 //                  from the air tuning's jump data), then the swing kick (HeroStateMeleeTweakSync) on its class SwingKick.
 //   aim_weights:   aim_release's AimModeIdle with LT held and Aim_Horizontal / Aim_Vertical set on the graph each frame
@@ -17,7 +17,7 @@
 //                  AimAngleGeneratorLocal's source 0x40 aims at the aim manager's camera view point, so the graph's
 //                  Aim_Horizontal (Idle's vf28 0x13615e0 from the driver's look message) leaves the centre with the
 //                  camera and Aim_Vertical follows the camera's pitch; the baked clips' weights put the pose there.
-// Checked: no host query throws; the states in that order, no hand-back before the expected one; AimModeIdle plays a
+// Checked: no host query throws; the states in that order, not settled before the expected one; AimModeIdle plays a
 // graph class on a baked GTA clip (so does the melee windup's); the hero stays upright on the floor in the ground
 // states.
 // Usage: aim_host <high_swings.tst> <data/anim/graph>
@@ -107,7 +107,6 @@ void scenario(const char* name, bool sling, const char* tuning, const char* grap
       last = out.state;
       sequence += (sequence.empty() ? "" : " ") + last + "@" + std::to_string(f);
     }
-    if (out.cancelled) fail(name, f, "cancelled: " + sequence);
     if (landed < 0 && last == "jump_land_idle") landed = f;
     if (aimed < 0 && last == "aim_mode_idle") {
       if (landed < 0) fail(name, f, "AimModeIdle before the landing: " + sequence);
@@ -119,14 +118,14 @@ void scenario(const char* name, bool sling, const char* tuning, const char* grap
     }
     if (out.anim.move == Move::Ground && !(out.up.y > 0.999f && std::fabs(out.pos.y - kPedOrigin) < 0.01f))
       fail(name, f, "ground state off the floor: " + sequence);
-    if (out.grounded) {
-      if (sling) fail(name, f, "handed back: " + sequence);
+    if (out.settled) {
+      if (sling) fail(name, f, "settled: " + sequence);
       back = f;
     }
     if (aimed >= 0 && last == expect && (sling || back >= 0)) after = f;
   }
   if (landed < 0 || aimed < 0 || after < 0) fail(name, -1, "states: " + sequence);
-  if (!sling && last != "idle") fail(name, back, "hand-back from " + last + ": " + sequence);
+  if (!sling && last != "idle") fail(name, back, "settled in " + last + ": " + sequence);
   std::printf("%s: %s; AimModeIdle class %08x\n", name, sequence.c_str(), aimClass);
   std::fflush(stdout);
 }
@@ -160,7 +159,6 @@ void meleeAir(const char* tuning, const char* graph) {
       last = out.state;
       sequence += (sequence.empty() ? "" : " ") + last + "@" + std::to_string(f);
     }
-    if (out.cancelled) fail("melee_air", f, "cancelled: " + sequence);
     if (last == "melee_air") {
       if (anim.current().clips[0].empty()) fail("melee_air", f, "no baked clip");
       windup = anim.heroGraph().Current(0)->cls->hash();
@@ -219,7 +217,6 @@ void aimWeights(const char* tuning, const char* graph) {
       last = out.state;
       sequence += (sequence.empty() ? "" : " ") + last + "@" + std::to_string(f);
     }
-    if (out.cancelled) fail("aim_weights", f, "cancelled: " + sequence);
     landed |= last == "jump_land_idle";
     if (last != "aim_mode_idle") {
       if (aimed >= 0) fail("aim_weights", f, "left AimModeIdle: " + sequence);
@@ -281,7 +278,6 @@ void aimView(const char* tuning, const char* graph) {
       last = out.state;
       sequence += (sequence.empty() ? "" : " ") + last + "@" + std::to_string(f);
     }
-    if (out.cancelled) fail("aim_view", f, "cancelled: " + sequence);
     landed |= last == "jump_land_idle";
     if (last != "aim_mode_idle") {
       if (aimed >= 0) fail("aim_view", f, "left AimModeIdle: " + sequence);

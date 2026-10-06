@@ -111,8 +111,7 @@ void scenario(const char* name, float height, int press, const std::vector<Plane
     }
     if (left && states.size() >= 2 && states[states.size() - 2] == "dodge_to_wall")
       offWall = std::fmax(offWall, dot(world.planes.back().n, {out.pos.x - leftAt.x, out.pos.y - leftAt.y, out.pos.z - leftAt.z}));
-    if (out.cancelled) fail(name, f, "cancelled: " + sequence);
-    if (out.grounded) end = f;
+    if (out.settled) end = f;
   }
   if (states != expect) fail(name, end, "states " + sequence);
   const bool airDodge = std::find(states.begin(), states.end(), "air_dodge") != states.end();
