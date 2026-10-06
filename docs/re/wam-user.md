@@ -153,10 +153,15 @@ other setters where the hosted hero states call them. Answers, with the dev/wamu
 - Mutants (data/scratch/claude-wam-user/mutants.py, 20 one-line changes of user.cpp): 18 fail an oracle; the two that
   pass are equivalent (FocusAvailable `r > 0` vs `r >= 0`: -0 is unreachable; the commuted sum in the sprint test only
   changes a NaN payload that the compare ignores).
-- `wamuser_replay` (user_replay.cpp) on dev/wamuser-2: 0xfbc640 / 0xfbc870 pre -> post on 3810 frames each, 3816 flag
-  set / clear calls, 4698 macro calls, 356 user contexts of 0xfc9460 (+0x28, +0x4c, +0x50, +0x54, +0x58, +0x6c): 30061
-  checks, 1 mismatch: the chained flags at frame 4476 gain kParkour from 0xfbadc0, which take 2 did not hook (take 3
-  hooks every writer).
+- `wamuser_replay` (user_replay.cpp, ctest on dev/wamuser-3, take/wu3.spec): 0xfbc640 / 0xfbc870 / 0xfbade0 (with
+  0xfbbe70: actor dt, ability locks 0x38 / 3, lock gate) pre -> post on 3745 frames each, 0xfbadc0 / 0xfbad50, 3749
+  flag set / clear calls (22 by actor), 4710 macro calls, and the flags chained through every +0xec writer of the
+  session: 30936 checks, 0 mismatches. On dev/wamuser-2 (take/wu2.spec) it also checks 356 user contexts of 0xfc9460
+  (+0x28, +0x4c, +0x50, +0x54, +0x58, +0x6c): 30061 checks, 1 mismatch, the chained flags at frame 4476 gaining
+  kParkour from 0xfbadc0, which take 2 did not hook.
+- Not reached without an enemy (dev/wamuser-3 hooks them: no call): the move start 0xfba4f0, the lock query, the
+  config apply 0xfbaf00 (runs at activation, before the recording), HasItem. A write watch on CombatTracker +0x48 saw
+  no write (1 the whole session).
 
 ## Not ported
 
