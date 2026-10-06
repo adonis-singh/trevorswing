@@ -242,9 +242,9 @@ struct HostKickWeb::Impl final : hu::HunterEngine, wl::LineEngine {
             return v ? __builtin_bit_cast(float, *v) : 0.0f;
         };
         e.offset = {member(kFieldX), member(kFieldY), member(kFieldZ)};
+        // OverrideRopeType: kSwing is 2 (rope kind 2); the port takes any other value as rope kind 5 (events.cpp).
         const uint32_t* rope = ev.Field(kFieldRopeType);
-        if (!rope || *rope != kRopeSwing) unhosted("a StartWebLineEvent rope type other than kSwing");
-        e.rope_type = 2;
+        e.rope_type = rope && *rope == kRopeSwing ? 2 : 0;
         // loc +0x28: the WebLineLocationOffset's entity index; 1 in the recorded event (no clip sets it).
         e.index = 1;
         return e;
