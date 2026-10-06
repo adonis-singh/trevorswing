@@ -12,9 +12,9 @@ Round 2 (2026-10-06 evening, section 6): the wall pass-through against MSM2 take
 - Merged (round 1): bake_classes config + event classes (6e9e14878), ground air dodge (308bece6d), checkBaked's data
   classes (db423b331), limits takes (f146365f4, c7a14ddfe), BelowAll hand-back (2e1664e8d). Bake from main 6e9e14878
   installed 19:58. msm2_limits.json regenerated and installed 20:20.
-- Merged (round 2, main 9ad3f4073): fuzzer keeps finding runs + --start (82e102353), web rope freed-query fix for
-  14031's map::at (471ed43e9), the roll's web zip with a type for 14037 (2a8f7ca70), convex start-inside casts at
-  minus the depth (4f849afec), the wall crawl's HeroMoverManager lifts and the state-change lift reset (432727026).
+- Merged (round 2, main 9ad3f4073): fuzzer keeps finding runs + --start (427987d5a), web rope freed-query fix for
+  14031's map::at (31e26e324), the roll's web zip with a type for 14037 (53dc3e973), convex start-inside casts at
+  minus the depth (29e25d403), the wall crawl's HeroMoverManager lifts and the state-change lift reset (9ad3f4073).
 - Nothing of claude-fixes is running; no game, lock or unit is held. The lsmap install in ~/Games/MSM2-lsmap is back
   as it was (byte-identical toc and d/mods/lsmap). Open: tse_game water states; the offline stucks are input, not loops.
 
@@ -129,7 +129,7 @@ segments, then Trevor put at the fatal point in GTA control (settings control=of
 
 ## 6. Second round (2026-10-06 21:00-23:30): wall pass-through, map::at, roll web zip, stuck, 11010
 
-### Fuzzer keeps every finding's run (82e102353)
+### Fuzzer keeps every finding's run (427987d5a)
 
 - freeplay_fuzz.py: a script with a finding keeps its run in `<out>/runs/<seed>_<start>` (gta: the plugin's
   fuzz_<seed>*.csv logs and ctl.txt, the script's slice of the ctl output; offline: tse_game's output and stderr.txt);
@@ -138,7 +138,7 @@ segments, then Trevor put at the fatal point in GTA control (settings control=of
 - Reruns of 14031 / 14037 / 14033 in a fresh GTA boot (gta5b, session repro1-20261006-210348, main 6b2b701b6): none
   reproduced (the originals were the 32nd-38th scripts of a session; peds and frame timing differ).
 
-### 14031 map::at in air_dodge: a web rope reads a freed cone query (471ed43e9)
+### 14031 map::at in air_dodge: a web rope reads a freed cone query (31e26e324)
 
 - Found by reading, then reproduced: msm2host/webropes.cpp kept the end cone's query results in a std::map for two
   updates and answered `Ready` true for any handle. A rope whose auto release runs out skips that update (UpdateBase's
@@ -154,7 +154,7 @@ segments, then Trevor put at the fatal point in GTA control (settings control=of
   `std::out_of_range: map::at` (the fuzz message) on update 3 (splat states 1 4 4 5: state 4 held over the skipped
   update); the new one passes. webropes_host, dodge_host, kick_host pass.
 
-### 14037 roll: TM +0x3e0 with +0x04 hosted (2a8f7ca70)
+### 14037 roll: TM +0x3e0 with +0x04 hosted (53dc3e973)
 
 - HeroStateRoll's air exit (0x119fb80 on a roll that left the ground) calls TM +0x3e0 TransitionWebZip(0x20, request
   +0x04, 0). The type (r8d) only picks the zip press window, and with flags bit 5 the window is 0.2 s whatever the
@@ -194,14 +194,14 @@ GTA's collision is not thinner or one-sided than MSM2's in these spots: ss1_12_0
 games (claude-fixes section 3 probes).
 
 Fixes:
-- 4f849afec engine collision castPrim: a start more than 1 mm inside a box, sphere, capsule or cylinder hits at t =
+- 29e25d403 engine collision castPrim: a start more than 1 mm inside a box, sphere, capsule or cylinder hits at t =
   minus the depth (dist > 0: rr - dist, normal from the primitive's closest point; core inside: the separating
   direction of least shift: box faces, cylinder axis both ways and radial, sphere / capsule radial); `t <= tMax`
   keeps the nearest-hits bound. Triangles keep the old rule: MSM2's mesh walls do not report the standing capsule
   whose axis lies in the crawled face (testset zip_wall 9384, perch-issue 10-02). Coll records carry the negative
   fraction (dist = t |move|). The test box worlds (tests/common/box_queries.h) cast like CollisionWorld
   (castConvexPrim); world_queries_host's nearest check takes negative t.
-- 432727026 wall crawl: HeroVelocity / HeroSpeed (ToJump, ToFall), EnterState HeroMove / HeroTimeScale, Shared
+- 9ad3f4073 wall crawl: HeroVelocity / HeroSpeed (ToJump, ToFall), EnterState HeroMove / HeroTimeScale, Shared
   HmmFeet / HmmF38, ToWallRun Feet / HmmSpeed, FromWallRun HeroMove / HmmCapsuleLift, Perch HmmFeet / HmmSpeed,
   Grasp Feet / FeetReach (+0xd98) set HostMover's lift channels as MSM2's setters do; HostMover::stateChangeReset (HTM
   0x11396f0 -> 0x10bae50 -> 0x350cfe0 -> vf14 0x350ada0, disassembled: every channel toward 0 at +0xf38, 1 when
