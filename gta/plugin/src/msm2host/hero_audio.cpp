@@ -441,15 +441,18 @@ void HeroAudio::movementParameters(const HeroAudioFrame& f) {
 
 // HeroRaycastSoundSource::UpdateAsync 0xf233f0 ("Hero down raycast sound"): a ray from the locator
 // (igLoc_chest) straight down DownRaycastDistance; the distance to its hit (the ray's length without one) is smoothed
-// d' = (1 - s) d + s d' (DistanceToGroundSmoothing) and set globally as Height_Above_Ground. MSM2's ray is
-// asynchronous: the value set in a frame is the last frame's ray. The down sound (DownRaycastSound, no event) and the
-// water volume check (AboveWaterConfig) are not hosted.
+// d' = (1 - s) d + s d' (DistanceToGroundSmoothing) and set globally as Height_Above_Ground; water (MSM2's water
+// volume query 0x2e0b1c0, AboveWaterConfig; GTA's water height on the host) closer than the ray's length and nearer
+// than the hit counts instead. MSM2's ray is asynchronous: the value set in a frame is the last frame's ray. The down
+// sound (DownRaycastSound, no event) is not hosted.
 void HeroAudio::groundDistance(const HeroAudioFrame& f) {
     groundDistance_ = (1.0f - groundSmoothing_) * groundHit_ + groundSmoothing_ * groundDistance_;
     engine_.rtpc(groundParameter_, groundDistance_, ~0ull);
     const Vec3 at = locatorPos(groundLocator_, f);
     RayHit hit{};
     groundHit_ = f.ray(at, {at.x, at.y - groundRay_, at.z}, hit) ? at.y - hit.pos.y : groundRay_;
+    float surface;
+    if (f.water(at, surface) && at.y - surface < groundRay_) groundHit_ = std::min(groundHit_, at.y - surface);
 }
 
 void HeroAudio::place(const HeroAudioFrame& f) {

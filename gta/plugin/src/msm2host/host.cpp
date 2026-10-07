@@ -358,7 +358,11 @@ void Host::enter(const float* velGta, const JumpSeed* jump, const float* perch, 
 // MSM2's audio for this hosted frame (hero_audio.h), and its rumble on the pad.
 void Host::heroAudio(const Output& prev, const Output& o, float dt) {
     audio_->frame({dt, o, prev, swingAnim_->events(), swingAnim_->nativePose(), swingAnim_->nativeRig(),
-                   [this](Vec3 a, Vec3 b, RayHit& h) { return world_.ray(a, b, h); }});
+                   [this](Vec3 a, Vec3 b, RayHit& h) { return world_.ray(a, b, h); },
+                   [](Vec3 p, float& height) {
+                       const GVec g = toGta(p);
+                       return WATER::GET_WATER_HEIGHT(g.x, g.y, g.z, &height) != 0;  // GTA's z is MSM2's y
+                   }});
     last_.audioPosts = audio_->takePosts();
     float left, right;
     if (audio_->rumble(left, right)) last_.rumbleLeft = left, last_.rumbleRight = right;

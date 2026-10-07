@@ -566,6 +566,7 @@ void SwingAnimUpdate(SwingAnimProc& p, float dt, const SwingAnimIn& in, AnimGrap
   SwingBend(p, dt, g);
   SwingRate(p, dt, g);
   SwingWeb(p, dt, in, e);
+  if (p.stats) e.SwingTimeParameter(SwingSpeedRatio(p, in));
   if (p.active && sf(0.0f) > sf(p.vel.y)) p.active = 0;
   p.stats = 0;
   p.yawPrev = p.yaw;
