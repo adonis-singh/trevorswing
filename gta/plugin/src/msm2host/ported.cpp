@@ -2532,6 +2532,8 @@ private:
         bool JumpLocalDive() override { return o->jumpState_ && o->air_.diveTest(o->now_, o->mover_); }
         bool SwingStateIsWallRunIdle() override { return false; }  // the host's wall states: WallRunMove, WallRunJump
         Vec3 CameraZ() override { return {o->cam_.r[2].x, o->cam_.r[2].y, o->cam_.r[2].z}; }
+        void AudioEvent(uint32_t hash, float value) override { std::memcpy(sendActorEvent(hash) + 0x138, &value, 4); }
+        void AudioUpdate(float flow, float momentum, uint32_t exertion) override { setTraversalAudio(flow, momentum, exertion); }
     };
 
     // MSM2's registered zip points: none in LS until a generator places them.

@@ -43,4 +43,14 @@ inline void setSoundParameter(uint32_t id, float value) { g_soundParameters.push
 inline void resetSoundParameter(uint32_t id) { g_soundParameters.push_back({id, 0.0f, true}); }
 inline std::deque<SoundParameter> takeSoundParameters() { return std::exchange(g_soundParameters, {}); }
 
+// HeroTraversalTracker::UpdateAudio's values this frame (tracker_frame.h FrameHost::AudioUpdate).
+struct TraversalAudio {
+    float flow = 0, momentum = 0;
+    uint32_t exertion = 1;
+    bool set = false;
+};
+inline TraversalAudio g_traversalAudio;
+inline void setTraversalAudio(float flow, float momentum, uint32_t exertion) { g_traversalAudio = {flow, momentum, exertion, true}; }
+inline TraversalAudio takeTraversalAudio() { return std::exchange(g_traversalAudio, {}); }
+
 }  // namespace msm2host

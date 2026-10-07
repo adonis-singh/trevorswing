@@ -94,6 +94,13 @@ HeroAudio::HeroAudio(const std::string& msm2Dir, const std::string& tlsDllPath, 
     const auto* up = boom.find("TargetUpOffset");
     targetUpOffset_ = up ? up->f32() : 0.0f;
     boomTarget_ = msm2::assets::NameHash(boom.at("TargetLocator").text);
+    const auto flow = msm2::assets::LoadConfig(archives_, "configs/hero/hero_swingconfig.config").content.at("MomentumConfig").at("AudioData");
+    flowParameter_ = WwiseId(flow.at("RTCPNameFlow").text.c_str());
+    momentumParameter_ = WwiseId(flow.at("RTCPNameMomentum").text.c_str());
+    flowGroup_ = WwiseId(flow.at("SwitchGroupName").text.c_str());
+    flowDefault_ = WwiseId(flow.at("SwitchGroupDefault").text.c_str());
+    for (const auto& item : flow.at("SwitchGroupItemList").items)
+        flowValues_.push_back({item.at("MomentumValue").f32(), WwiseId(item.at("SwitchGroupValue").text.c_str())});
 
     // The globals the hero's Conduits read: Peter (the actor "Spider-Man", Hero_SpiderMan.actor) in free roam, no
     // mission or objective, default suit, no symbiote or Anti-Venom abilities, his mover's ground material.
@@ -148,6 +155,8 @@ uint64_t HeroAudio::object(uint32_t locator) {
 }
 
 void HeroAudio::sourceSwitch(uint32_t group, uint32_t value) {
+    const auto it = switches_.find(group);
+    if (it != switches_.end() && it->second == value) return;  // 0x2d38b30: an unchanged switch is not sent
     switches_[group] = value;
     for (const Locator& l : locators_) engine_.setSwitch(group, value, l.obj);
 }
@@ -242,6 +251,22 @@ void HeroAudio::clipEvent(const msm2::animgraph::ClipEvent& ev, const HeroAudioF
     respond(e);
 }
 
+// HeroTraversalTracker::UpdateAudio 0xf33910's sound calls (its values come from the ported tracker,
+// tracker_frame.h AudioUpdate): the flow, global; the momentum on the source; the flow switch, the last of its items
+// at or below the flow (else the default); Exert_Swinging by the exertion.
+void HeroAudio::traversalAudio() {
+    const TraversalAudio t = takeTraversalAudio();
+    if (!t.set) return;
+    engine_.rtpc(flowParameter_, t.flow, ~0ull);
+    sourceParameter(momentumParameter_, t.momentum);
+    uint32_t value = flowDefault_;
+    for (const auto& [at, v] : flowValues_)
+        if (at <= t.flow) value = v;
+    sourceSwitch(flowGroup_, value);
+    static const uint32_t kExertion[] = {WwiseId("Normal"), WwiseId("Exerting"), WwiseId("Wingsuit")};
+    sourceSwitch(WwiseId("Exert_Swinging"), kExertion[t.exertion - 1]);
+}
+
 void HeroAudio::movementParameters(const HeroAudioFrame& f) {
     // HeroCameraManager_BatchC 0x105a760: CameraHeight, the camera's height, on the hero's source and globally.
     const float camY = f.out.camera.r[3].y;
@@ -333,6 +358,7 @@ void HeroAudio::frame(const HeroAudioFrame& f) {
         for (const Locator& l : locators_) engine_.resetRtpc(p.id, l.obj);
     }
     movementParameters(f);
+    traversalAudio();
     // GROUND_MATERIAL: the surface under the hero's root while on the ground (the mover's ground material).
     if (f.out.anim.move == Move::Ground) {
         const Vec3 at = row(f.out.actor, 3), u = f.out.up;
@@ -349,6 +375,7 @@ void HeroAudio::frame(const HeroAudioFrame& f) {
 void HeroAudio::idle() {
     takeActorEvents();
     takeSoundParameters();
+    takeTraversalAudio();
     engine_.render();
 }
 

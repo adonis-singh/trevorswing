@@ -1,7 +1,7 @@
 // HeroTraversalTracker second frame update 0xf348e0(trk, dt), run after the hero state's motion and the HTM batch
 // update. In order: effects 0xf36860 (speed lines, hand contrails, screen effect; host), the +0x3e8 fall mode
-// timer, UpdateAudio 0xf33910 (its tracker fields; the audio calls and the audio-only bytes +0x404, +0x410, +0x411
-// are not ported), timers 0xf35280, wall run time 0xf376e0, +0x1bc, +0x771 bit 0, charge jump 0xf34cb0 (host),
+// timer, UpdateAudio 0xf33910 (its tracker fields and its sound events and values, FrameHost::AudioEvent /
+// AudioUpdate; the host keeps the switch caches +0x404, +0x410, +0x411), timers 0xf35280, wall run time 0xf376e0, +0x1bc, +0x771 bit 0, charge jump 0xf34cb0 (host),
 // +0x308, the wings mesh delay +0x30c (0xf33370), the +0x328 lock 0x2a and the camera-space stick +0x3a0.
 #pragma once
 #include <cstdint>
@@ -30,6 +30,14 @@ class FrameHost {
   virtual bool JumpLocalDive() = 0;            // HeroStateJumpLocal component (0xb247140) vf19 0x12e9910
   virtual bool SwingStateIsWallRunIdle() = 0;  // [.data 0xb223c48] IsA HeroStateWallRunIdle 0xb25df00
   virtual Vec3 CameraZ() = 0;                  // [cache+0x108] vf 0x80 matrix, row 2
+  // UpdateAudio's sends 0x2a3eea0(0xbb51c20, hash, the tracker's actor): HeroAudioFlowBreakEvent 0x945a6d89 (value:
+  // PreviousFlow +0x138, the flow +0x408 before the break), HeroTraversingStart / StopEvent 0xd032e07 / 0xd9a1849,
+  // HeroTraversingNonJumpStart / StopEvent 0xac90a9e2 / 0x4f8e83e8 (value 0).
+  virtual void AudioEvent(uint32_t hash, float value) = 0;
+  // Its values after the flow update (0xf33fbc..): the flow +0x408 (MomentumConfig AudioData RTCPNameFlow, global,
+  // and the SwitchGroupName switch by its SwitchGroupItemList), the momentum +0x338 (RTCPNameMomentum, on the hero's
+  // sound source) and the exertion (switch Exert_Swinging: 1 Normal, 2 Exerting, 3 Wingsuit).
+  virtual void AudioUpdate(float flow, float momentum, uint32_t exertion) = 0;
 };
 
 struct FrameIn {

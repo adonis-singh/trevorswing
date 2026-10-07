@@ -25,7 +25,7 @@ Vec3 V(const uint8_t* p, uint32_t off) {
 }
 void SetBit(uint8_t& b, uint8_t bit, bool on) { b = uint8_t((b & ~bit) | (on ? bit : 0)); }
 
-// 0xf33910: the tracker fields of UpdateAudio.
+// 0xf33910 UpdateAudio: its tracker fields, events and values (the host sets the sound parameters and switches).
 void UpdateAudio(uint8_t* trk, FrameHost& h, const FrameIn& in) {
   const float dt = in.dt;
   const uint32_t m = U32(in.tm, 0x7d0);
@@ -53,10 +53,13 @@ void UpdateAudio(uint8_t* trk, FrameHost& h, const FrameIn& in) {
   SetBit(d, 0x40, b6);
   trk[0x76f] = d;
   if ((d & 0x20) && !exert) {
+    h.AudioEvent(0x945a6d89, G(trk, 0x408));
     S(trk, 0x408, fmin_sse(G(trk, 0x408), G(in.swingCfg, 0x1008)));
     S(trk, 0x40c, fmax_sse(G(trk, 0x40c), G(in.swingCfg, 0x100c)));
   }
+  if (bool((trk[0x76f] >> 4) & 1) != air) h.AudioEvent(air ? 0xd032e07 : 0xd9a1849, 0.0f);
   SetBit(trk[0x76f], 0x10, air);
+  if (bool((trk[0x76f] >> 5) & 1) != exert) h.AudioEvent(exert ? 0xac90a9e2 : 0x4f8e83e8, 0.0f);
   SetBit(trk[0x76f], 0x20, exert);
 
   float diveTime;
@@ -81,6 +84,8 @@ void UpdateAudio(uint8_t* trk, FrameHost& h, const FrameIn& in) {
   const float cur = G(trk, 0x408), target = G(trk, 0x338);
   if (!(G(trk, 0x40c) > 1e-4f) || cur >= target)
     S(trk, 0x408, MoveTowards(cur, target, target > cur ? G(ex, 0x58) : G(ex, 0x5c), dt));
+  const uint32_t exertion = (f770 & 8) ? 3 : ((trk[0x76f] & 0x20) || in.webSwingMode3) ? 2 : 1;
+  h.AudioUpdate(G(trk, 0x408), G(trk, 0x338), exertion);
 }
 
 // 0xf376e0: wall run time +0x128 and distance +0x12c (HTM +0x7d0 bit 2), the +0x3ec / +0x3f0 / +0x3f4 timers and
