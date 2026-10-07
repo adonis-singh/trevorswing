@@ -80,8 +80,19 @@ ConduitEvent DecodeClipEvent(uint32_t cls, std::span<const std::pair<uint32_t, u
     for (const ReflectField& f : kReflectFields) {
         if (f.cls != cls) continue;
         const uint32_t name = msm2::assets::NameHash(f.name);
-        for (const auto& [h, v] : fields)
-            if (h == name) e.fields[f.name] = decode(f, v);
+        for (const auto& [h, v] : fields) {
+            if (h != name) continue;
+            if (f.kind != FieldKind::Enum) {
+                e.fields[f.name] = decode(f, v);
+                continue;
+            }
+            // A clip payload serializes an enum value as its name: the field holds the name's CRC.
+            const ReflectEnum* hit = nullptr;
+            for (const ReflectEnum& en : kReflectEnums)
+                if (en.type == f.enumType && msm2::assets::NameHash(en.name) == v) hit = &en;
+            if (!hit) fail(std::string("clip event field ") + f.name + ": no enum value with CRC " + std::to_string(v));
+            e.fields[f.name] = ConduitValue::Str(hit->name);
+        }
     }
     return e;
 }

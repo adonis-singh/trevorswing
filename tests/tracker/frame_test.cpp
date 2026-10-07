@@ -44,6 +44,8 @@ struct RecHost final : FrameHost {
   std::optional<Vec3> camZ;
   int nfx = 0, ncharge = 0, nwings = 0, nbeam = 0, nwr = 0, ncam = 0;
 
+  void AudioEvent(uint32_t, float) override {}         // sound only: no tracker field
+  void AudioUpdate(float, float, uint32_t) override {}
   void Effects(float) override {
     if (fxPost.size() != kTrackerSize) fail("0xf36860 not recorded", frame);
     std::memcpy(trk, fxPost.data(), kTrackerSize);

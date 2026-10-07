@@ -75,6 +75,10 @@ private:
     std::vector<Locator> locators_;
     std::unordered_map<uint32_t, uint32_t> switches_;  // the source's cached switches (group -> value)
     std::unordered_map<uint32_t, float> parameters_;   // and parameters
+    // HeroSwingConfig MomentumConfig.AudioData (HeroTraversalTracker::UpdateAudio's names, config +0xfa8..0xfe0).
+    uint32_t flowParameter_, momentumParameter_, flowGroup_, flowDefault_;
+    std::vector<std::pair<float, uint32_t>> flowValues_;  // (MomentumValue, switch value), in order
+    void traversalAudio();
     std::string groundMaterial_;
     double now_ = 0;
     float speedWindow_ = 0;  // HeroMoverManager +0xe84
